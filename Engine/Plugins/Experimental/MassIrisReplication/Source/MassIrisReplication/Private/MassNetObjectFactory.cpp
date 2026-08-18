@@ -137,10 +137,12 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UMassNetObjectFactory::CreateAndFi
 	{
 		for (const FMassNetFragmentFieldDesc& FragDesc : Proxy->Profile->Fragments)
 		{
-			if (FragDesc.FragmentType)
-			{
-				Header->FragmentTypePaths.Add(FragDesc.FragmentType->GetPathName());
-			}
+			Header->FragmentTypePaths.Add(FragDesc.FragmentType->GetPathName());
+		}
+		// Payload-less scope markers, which the receiver cannot derive from the fragment list.
+		for (const FName Marker : Proxy->Profile->ExtraScopePaths)
+		{
+			Header->ExtraScopePaths.Add(Marker.ToString());
 		}
 	}
 
@@ -193,12 +195,7 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UMassNetObjectFactory::CreateAndFi
 				{
 					break;   // outer-loop abort: matches the sync processor's bAbortPack pattern
 				}
-				// Guard FragmentType before GetFragmentDataStruct (which check()s it), matching the
-				// defensive pattern used elsewhere in this file. A null-type desc carries no
-				// InitialOnlyProperties, so the inner loop simply does not run.
-				const uint8* FragmentData = FragDesc.FragmentType
-					? EntityView.GetFragmentDataStruct(FragDesc.FragmentType).GetMemory()
-					: nullptr;
+				const uint8* FragmentData = EntityView.GetFragmentDataStruct(FragDesc.FragmentType).GetMemory();
 				for (const FProperty* Prop : FragDesc.InitialOnlyProperties)
 				{
 					const uint32 Size = static_cast<uint32>(Prop->GetSize());
@@ -296,6 +293,30 @@ bool UMassNetObjectFactory::SerializeHeader(
 		}
 	}
 
+	// Write the armed payload-less scope markers. Same caps and encoding as the fragment paths above; a
+	// compliant sender writes a 16-bit zero here in the common case.
+	const int32 NumExtraScopesSigned = MassHeader->ExtraScopePaths.Num();
+	checkf(NumExtraScopesSigned >= 0
+		&& NumExtraScopesSigned <= int32(UE::MassNetWireLimits::MaxFragmentTypesPerHeader)
+		, TEXT("Profile has %d extra scope paths; wire-format cap is %u.")
+		, NumExtraScopesSigned, UE::MassNetWireLimits::MaxFragmentTypesPerHeader);
+	Writer->WriteBits(static_cast<uint32>(NumExtraScopesSigned), 16);
+	for (const FString& Path : MassHeader->ExtraScopePaths)
+	{
+		FTCHARToUTF8 Utf8(*Path);
+		const int32 LenSigned = Utf8.Length();
+		checkf(LenSigned >= 0
+			&& LenSigned <= int32(UE::MassNetWireLimits::MaxFragmentTypePathBytes)
+			, TEXT("Scope-marker path '%s' is %d bytes; wire-format cap is %u.")
+			, *Path, LenSigned, UE::MassNetWireLimits::MaxFragmentTypePathBytes);
+		const uint32 Len = static_cast<uint32>(LenSigned);
+		Writer->WriteBits(Len, 16);
+		for (uint32 ByteIdx = 0; ByteIdx < Len; ++ByteIdx)
+		{
+			Writer->WriteBits(static_cast<uint8>(Utf8.Get()[ByteIdx]), 8);
+		}
+	}
+
 	// Write the initial-only field blob (ReplicateOnce bytes shipped once at spawn) at the END.
 	const int32 BlobLenSigned = MassHeader->InitialFieldBlob.Num();
 	checkf(BlobLenSigned >= 0 && BlobLenSigned <= int32(UE::MassNetWireLimits::MaxInitialBlobBytes)
@@ -379,6 +400,36 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UMassNetObjectFactory::CreateAndDe
 			Utf8Bytes[ByteIdx] = static_cast<uint8>(Reader->ReadBits(8));
 		}
 		Header->FragmentTypePaths.Add(FString(FUTF8ToTCHAR(reinterpret_cast<const ANSICHAR*>(Utf8Bytes.GetData()), Len)));
+	}
+
+	// Read the armed payload-less scope markers, mirroring the write order above. A hostile list can only
+	// arm rules the sender did not, which changes what this end classifies and lands on the SchemaId reject.
+	const uint32 NumExtraScopes = Reader->ReadBits(16);
+	if (NumExtraScopes > UE::MassNetWireLimits::MaxFragmentTypesPerHeader)
+	{
+		UE_LOGF(LogMassIrisReplication, Warning
+			, "[Factory] Header rejected: NumExtraScopes=%u exceeds cap %u - likely corrupt or hostile peer."
+			, NumExtraScopes, UE::MassNetWireLimits::MaxFragmentTypesPerHeader);
+		return nullptr;
+	}
+	Header->ExtraScopePaths.Reserve(NumExtraScopes);
+	for (uint32 ScopeIdx = 0; ScopeIdx < NumExtraScopes; ++ScopeIdx)
+	{
+		const uint32 Len = Reader->ReadBits(16);
+		if (Len > UE::MassNetWireLimits::MaxFragmentTypePathBytes)
+		{
+			UE_LOGF(LogMassIrisReplication, Warning
+				, "[Factory] Header rejected: scope-marker path Len=%u (entry %u/%u) exceeds cap %u."
+				, Len, ScopeIdx, NumExtraScopes, UE::MassNetWireLimits::MaxFragmentTypePathBytes);
+			return nullptr;
+		}
+		TArray<uint8> Utf8Bytes;
+		Utf8Bytes.SetNumUninitialized(Len);
+		for (uint32 ByteIdx = 0; ByteIdx < Len; ++ByteIdx)
+		{
+			Utf8Bytes[ByteIdx] = static_cast<uint8>(Reader->ReadBits(8));
+		}
+		Header->ExtraScopePaths.Add(FString(FUTF8ToTCHAR(reinterpret_cast<const ANSICHAR*>(Utf8Bytes.GetData()), Len)));
 	}
 
 	// Read the initial-only field blob. This MUST stay BEFORE the trailing IsOverflown() check
@@ -475,7 +526,8 @@ UNetObjectFactory::FInstantiateResult UMassNetObjectFactory::InstantiateReplicat
 
 	if (!Profile.IsValid() && MassHeader->FragmentTypePaths.Num() > 0)
 	{
-		Profile = ClientSubsystem->BuildClientProfile(MassHeader->SchemaId, MassHeader->FragmentTypePaths);
+		Profile = ClientSubsystem->BuildClientProfile(MassHeader->SchemaId, MassHeader->FragmentTypePaths
+			, MassHeader->ExtraScopePaths);
 		UE_LOGF(LogMassIrisReplication, Log
 			, "UMassNetObjectFactory: Built client profile from header FragmentTypes=%d SchemaId=0x%08X => %s"
 			, MassHeader->FragmentTypePaths.Num(), MassHeader->SchemaId
@@ -488,7 +540,7 @@ UNetObjectFactory::FInstantiateResult UMassNetObjectFactory::InstantiateReplicat
 	// as a creation failure, no NetRefHandle is registered, no proxy UObject is created.
 	//
 	// Setting FailureDiagnosticMessage routes through UObjectReplicationBridge's
-	// SetErrorDiagnostic, which `ensureMsgf(bSuppressCreateInstanceFailedEnsure, …)` in
+	// SetErrorDiagnostic, which `ensureMsgf(bSuppressCreateInstanceFailedEnsure, ...)` in
 	// non-Shipping. We deliberately keep the ensure: a SchemaId mismatch or unresolvable
 	// fragment-type path is a real bug (build skew, missing module, archetype divergence)
 	// that should be loud during development. A consumer who runs intentionally mixed
@@ -515,7 +567,7 @@ UNetObjectFactory::FInstantiateResult UMassNetObjectFactory::InstantiateReplicat
 	//
 	// Same ensureMsgf-in-non-Shipping behavior as the schema-mismatch path above -
 	// FailureDiagnosticMessage trips UObjectReplicationBridge::SetErrorDiagnostic which
-	// routes through ensureMsgf(bSuppressCreateInstanceFailedEnsure, …). Empty paths means
+	// routes through ensureMsgf(bSuppressCreateInstanceFailedEnsure, ...). Empty paths means
 	// the server shipped a broken proxy and the ensure is the intended diagnostic. Suppress
 	// via the bridge subclass flag if the team's workflow routinely produces it.
 	if (!Profile.IsValid())
@@ -751,11 +803,7 @@ void UMassNetObjectFactory::PostInstantiation(const FPostInstantiationContext& C
 						{
 							break;   // outer-loop abort, mirrors the server pack guard
 						}
-						// Guard FragmentType before GetFragmentDataStruct (which check()s it). A null-type
-						// desc carries no InitialOnlyProperties, so the inner loop does not run.
-						uint8* FragmentData = FragDesc.FragmentType
-							? EntityView.GetFragmentDataStruct(FragDesc.FragmentType).GetMemory()
-							: nullptr;
+						uint8* FragmentData = EntityView.GetFragmentDataStruct(FragDesc.FragmentType).GetMemory();
 						for (const FProperty* Prop : FragDesc.InitialOnlyProperties)
 						{
 							const uint32 Size = static_cast<uint32>(Prop->GetSize());

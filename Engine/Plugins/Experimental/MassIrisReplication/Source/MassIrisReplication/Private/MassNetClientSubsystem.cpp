@@ -52,6 +52,9 @@ void UMassNetClientSubsystem::OnReloadComplete(EReloadCompleteReason /*Reason*/)
 			 "hold the stale layout; a client restart is required for full correctness."
 		, ProfileRegistry.Num());
 	ProfileRegistry.Empty();
+
+	// A reload can supply the missing type or change the layout, so let later refusals report again.
+	ReportedRefusalCauses.Empty();
 }
 #endif
 
@@ -68,7 +71,7 @@ void UMassNetClientSubsystem::Deinitialize()
 	// Broadcast per-NetID unbinds before dropping the map and before UnregisterProvider so
 	// consumers caching NetID->Entity (UMassAgentSubsystem via UMassNetworkSubsystem's
 	// OnEntityUnbound delegate, plus any future provider-aware listener) see the lifecycle
-	// ending. Lookup is consolidated with UnregisterProvider - single GetSubsystem call.
+	// ending.
 	if (UMassNetworkSubsystem* NetworkSub = UWorld::GetSubsystem<UMassNetworkSubsystem>(GetWorld()))
 	{
 		for (const TPair<FMassNetworkID, FMassEntityHandle>& KV : NetIDToEntity)
@@ -82,10 +85,9 @@ void UMassNetClientSubsystem::Deinitialize()
 	}
 	NetIDToEntity.Empty();
 
-	// Iterate a snapshot. DestroyClientEntity is inert against ClientProxies today (client
-	// entities don't carry FMassNetReplicationFragment, so UMassNetDeregistrationObserver
-	// doesn't fire and doesn't touch ClientProxies). Any future change that puts the rep
-	// fragment on client entities would corrupt this iteration.
+	// Copied before iterating. DestroyClientEntity leaves ClientProxies alone today (client entities
+	// carry no FMassNetReplicationFragment, so UMassNetDeregistrationObserver never fires), but putting
+	// the rep fragment on client entities would make the destroy re-enter this list.
 	TArray<TObjectPtr<UMassNetGenericProxy>> ClientProxiesSnapshot = ClientProxies;
 	for (UMassNetGenericProxy* Proxy : ClientProxiesSnapshot)
 	{
@@ -97,6 +99,7 @@ void UMassNetClientSubsystem::Deinitialize()
 	}
 	ClientProxies.Empty();
 	ProfileRegistry.Empty();
+	ReportedRefusalCauses.Empty();
 
 	Super::Deinitialize();
 }
@@ -139,11 +142,8 @@ void UMassNetClientSubsystem::UnbindNetID(FMassNetworkID NetID, FMassEntityHandl
 		return;
 	}
 
-	// Staleness gate: Iris can deliver a delayed DetachedFromReplication for ProxyA after
-	// the same NetID has already been re-bound to ProxyB (out-of-range -> in-range cycle).
-	// If the stored entity no longer matches the caller's expectation, the binding belongs
-	// to a fresher proxy and must not be removed. ExpectedEntity.IsSet() == false disables
-	// the gate (force-remove path, currently unused).
+	// Staleness gate, see this function's declaration for why. A default-constructed ExpectedEntity
+	// disables it (force-remove path, currently unused).
 	const FMassEntityHandle* Found = NetIDToEntity.Find(NetID);
 	if (!Found)
 	{
@@ -177,10 +177,31 @@ void UMassNetClientSubsystem::UnbindNetID(FMassNetworkID NetID, FMassEntityHandl
 
 // - Client Entity Management -
 
-TSharedPtr<const FMassNetReplicationProfile> UMassNetClientSubsystem::BuildClientProfile(
-	FMassNetSchemaId SchemaId, const TArray<FString>& FragmentTypePaths)
+bool UMassNetClientSubsystem::ShouldReportRefusal(FMassNetSchemaId SchemaId, EMassNetClientRefusal Cause) const
 {
-	// Check if we already have this profile.
+	const uint8* Causes = ReportedRefusalCauses.Find(SchemaId);
+	return Causes == nullptr || (*Causes & (1u << static_cast<uint8>(Cause))) == 0;
+}
+
+TSharedPtr<const FMassNetReplicationProfile> UMassNetClientSubsystem::RefuseProfile(
+	FMassNetSchemaId SchemaId, EMassNetClientRefusal Cause)
+{
+	const uint8 Bit = static_cast<uint8>(1u << static_cast<uint8>(Cause));
+	if (uint8* Causes = ReportedRefusalCauses.Find(SchemaId))
+	{
+		*Causes |= Bit;
+	}
+	else if (ReportedRefusalCauses.Num() < MaxReportedRefusals)
+	{
+		ReportedRefusalCauses.Add(SchemaId, Bit);
+	}
+	return nullptr;
+}
+
+TSharedPtr<const FMassNetReplicationProfile> UMassNetClientSubsystem::BuildClientProfile(
+	FMassNetSchemaId SchemaId, const TArray<FString>& FragmentTypePaths
+	, const TArray<FString>& ExtraScopePaths)
+{
 	if (TSharedPtr<const FMassNetReplicationProfile> Existing = GetProfile(SchemaId))
 	{
 		return Existing;
@@ -188,21 +209,17 @@ TSharedPtr<const FMassNetReplicationProfile> UMassNetClientSubsystem::BuildClien
 
 	if (FragmentTypePaths.IsEmpty())
 	{
-		UE_LOGF(LogMassIrisReplication, Warning
+		UE_CLOGF(ShouldReportRefusal(SchemaId, EMassNetClientRefusal::NoPaths), LogMassIrisReplication, Warning
 			, "[ClientSubsystem] BuildClientProfile: No fragment type paths for SchemaId=0x%08X"
 			, SchemaId);
-		return nullptr;
+
+		return RefuseProfile(SchemaId, EMassNetClientRefusal::NoPaths);
 	}
 
-	// Resolve UScriptStruct* from path names.
-	TArray<FMassNetFragmentFieldDesc> ReplicatedFragments;
-	ReplicatedFragments.Reserve(FragmentTypePaths.Num());
-
-	// Same exclusions snapshot the server uses, so per-property NotReplicated / ReplicateOnce
-	// classification matches and the rebuilt SchemaId agrees by construction (a divergent INI is
-	// caught by the SchemaId reject below, not silently mis-applied). No whole-fragment skip here:
-	// the server already filtered FragmentTypePaths, so a whole-excluded fragment's path is absent.
-	const FMassNetReplicationExclusions& Exclusions = FMassNetReplicationExclusions::GetProjectDefault();
+	// Resolve every path before scanning any of them: a marker-scoped rule is a predicate over the whole
+	// fragment set, so the set must be complete before the first classification decision.
+	TArray<const UScriptStruct*> FragmentTypes;
+	FragmentTypes.Reserve(FragmentTypePaths.Num());
 
 	for (const FString& Path : FragmentTypePaths)
 	{
@@ -212,16 +229,18 @@ TSharedPtr<const FMassNetReplicationProfile> UMassNetClientSubsystem::BuildClien
 #if UE_BUILD_SHIPPING
 			// Shipping clients must not perform a server-path-driven synchronous LoadObject: a hostile
 			// or compromised server could otherwise force arbitrary package loads on the GT net-receive
-			// path. Fragment UScriptStructs are native and always resident, so a miss here means a bad
-			// or hostile header - leave FragmentType null and let the rejection below handle it.
-			UE_LOGF(LogMassIrisReplication, Warning
+			// path. A miss here is either a type whose module has not loaded yet or a bad header, and
+			// without the load there is no way to tell them apart, so leave FragmentType null for the
+			// rejection below.
+			UE_CLOGF(ShouldReportRefusal(SchemaId, EMassNetClientRefusal::UnresolvedTypes), LogMassIrisReplication, Warning
 				, "[ClientSubsystem] BuildClientProfile: Fragment type '%ls' not resident; LoadObject "
 					 "fallback is disabled on shipping clients - rejecting profile for SchemaId=0x%08X."
 				, *Path, SchemaId);
 #else
-			// Non-shipping: the package isn't already loaded, so LoadObject is a synchronous disk load
-			// on the GT net-receive path. If the package isn't resident this stalls the frame. Log it
-			// loudly so the hitch is attributable. Kept for dev/content-iteration convenience only.
+			// Non-shipping only, for content iteration: LoadObject here is a synchronous disk load on the
+			// GT net-receive path and stalls the frame when the package is not resident, so log it loudly
+			// to keep the hitch attributable. Ungated, since the load may succeed and this is not a refusal
+			// diagnostic.
 			UE_LOGF(LogMassIrisReplication, Warning
 				, "[ClientSubsystem] BuildClientProfile: Fragment type '%ls' not resident; falling back to "
 					 "synchronous LoadObject on the net-receive path (may stall the frame)."
@@ -231,7 +250,7 @@ TSharedPtr<const FMassNetReplicationProfile> UMassNetClientSubsystem::BuildClien
 		}
 		if (!FragmentType)
 		{
-			UE_LOGF(LogMassIrisReplication, Warning
+			UE_CLOGF(ShouldReportRefusal(SchemaId, EMassNetClientRefusal::UnresolvedTypes), LogMassIrisReplication, Warning
 				, "[ClientSubsystem] BuildClientProfile: Failed to resolve fragment type '%ls'"
 				, *Path);
 			continue;
@@ -239,26 +258,77 @@ TSharedPtr<const FMassNetReplicationProfile> UMassNetClientSubsystem::BuildClien
 
 		// Defense-in-depth: fragment type paths arrive over the wire. A well-behaved server only ever
 		// sends FMassFragment-derived types (its profile is built from FMassFragmentBitSet), so a
-		// non-fragment here means a corrupt or hostile header. Reject the whole profile rather than feed
-		// an arbitrary UScriptStruct - and a synchronously loaded one - to CreateArchetype.
+		// non-fragment here means a corrupt or hostile header. Rejecting the whole profile keeps an
+		// arbitrary UScriptStruct, possibly one just loaded synchronously, out of CreateArchetype.
 		//
-		// Reject-all (return nullptr), not skip-one (continue): unlike the resolve-failure path above -
-		// which continues so it can log EVERY unresolved type before the eventual SchemaId-mismatch
-		// reject - a non-fragment path is a corruption/hostile signal, and a profile missing any
-		// fragment could never match the server's SchemaId anyway, so there is nothing to salvage.
+		// Returns rather than continuing: nothing in a corrupt header is salvageable, and a profile
+		// missing any fragment could never match the server's SchemaId. (The resolve-failure path above
+		// continues so it can log every unresolved type before the count-equality reject below.)
 		if (!FragmentType->IsChildOf(FMassFragment::StaticStruct()))
 		{
-			UE_LOGF(LogMassIrisReplication, Warning
+			UE_CLOGF(ShouldReportRefusal(SchemaId, EMassNetClientRefusal::NonFragmentType), LogMassIrisReplication, Warning
 				, "[ClientSubsystem] BuildClientProfile: resolved type '%ls' is not a FMassFragment - "
 					 "rejecting profile for SchemaId=0x%08X."
 				, *Path, SchemaId);
-			return nullptr;
+
+			return RefuseProfile(SchemaId, EMassNetClientRefusal::NonFragmentType);
 		}
 
+		FragmentTypes.Add(FragmentType);
+	}
+
+	// Count equality is the test because the loop above appends one entry per resolved path, and a path
+	// resolving to a non-fragment has already returned. A single unresolved path is fatal: the fragment is
+	// missing from the profile, so this end can never hash the server's SchemaId. Caught here rather than
+	// by the mismatch below, because the snapshot call underneath closes the exclusion registration window
+	// process-wide and would do so on behalf of a header that cannot produce a usable profile.
+	if (FragmentTypes.Num() != FragmentTypePaths.Num())
+	{
+		UE_CLOGF(ShouldReportRefusal(SchemaId, EMassNetClientRefusal::UnresolvedTypes), LogMassIrisReplication, Warning
+			, "[ClientSubsystem] BuildClientProfile: Only %d of %d fragment type(s) resolved for "
+				 "SchemaId=0x%08X - see the preceding 'Failed to resolve fragment type' warning(s)."
+			, FragmentTypes.Num(), FragmentTypePaths.Num(), SchemaId);
+		return RefuseProfile(SchemaId, EMassNetClientRefusal::UnresolvedTypes);
+	}
+
+	// This call caches the process-wide snapshot and closes the exclusion registration window, so it gets a
+	// line of its own to keep that visible. On the client the trigger is the first creation header whose
+	// paths all resolve, which makes the latch time traffic-driven: a module registering after it loses its
+	// rules on this end only. See the LIFECYCLE block on FMassNetReplicationExclusionRegistry.
+	const FMassNetReplicationExclusions& ProjectExclusions =
+		FMassNetReplicationExclusions::GetProjectDefaultUnresolved();
+
+	// The server resolves against its raw archetype composition and ships any marker that armed but carries
+	// no payload, so the marker sets match on both ends (see MARKERS on FMassNetReplicationExclusionRegistry).
+	// What still diverges into the SchemaId reject below is the two ends registering different rule sets. No
+	// whole-fragment skip is needed, since the server already filtered FragmentTypePaths.
+	// Wire fragments plus the sender's armed payload-less markers. Matched by path, so a marker whose type
+	// is not resident still arms its rules here exactly as it did on the sender.
+	TArray<FName> ScopePaths;
+	ScopePaths.Reserve(FragmentTypes.Num() + ExtraScopePaths.Num());
+	TStringBuilder<256> PathBuilder;
+	for (const UScriptStruct* FragmentType : FragmentTypes)
+	{
+		PathBuilder.Reset();
+		FragmentType->GetPathName(nullptr, PathBuilder);
+		ScopePaths.Add(FName(PathBuilder.ToView()));
+	}
+	for (const FString& Path : ExtraScopePaths)
+	{
+		ScopePaths.AddUnique(FName(*Path));
+	}
+
+	const FMassNetResolvedExclusions Resolved = ProjectExclusions.ResolveForFragmentPaths(ScopePaths);
+
+	TArray<FMassNetFragmentFieldDesc> ReplicatedFragments;
+	ReplicatedFragments.Reserve(FragmentTypes.Num());
+
+	for (const UScriptStruct* FragmentType : FragmentTypes)
+	{
 		// Scan fragment payload the same way the server does (POD UPROPERTYs minus CPF_RepSkip,
 		// matching UE's FRepLayout convention for struct members; or a custom serializer).
-		FMassNetFragmentFieldDesc Desc = FMassNetProfileBuilder::ScanFragment(FragmentType, Exclusions);
-		if (Desc.Properties.Num() > 0 || Desc.InitialOnlyProperties.Num() > 0 || Desc.Serializer != nullptr)
+		FMassNetFragmentFieldDesc Desc = FMassNetProfileBuilder::ScanFragment(*FragmentType, Resolved);
+		if (Desc.HasPayload())
 		{
 			// Share the per-fragment audit-log format with the server build path so client-
 			// and server-side diagnostics carry the same (name, CPP type, size) triple.
@@ -269,30 +339,31 @@ TSharedPtr<const FMassNetReplicationProfile> UMassNetClientSubsystem::BuildClien
 
 	if (ReplicatedFragments.IsEmpty())
 	{
-		UE_LOGF(LogMassIrisReplication, Warning
+		UE_CLOGF(ShouldReportRefusal(SchemaId, EMassNetClientRefusal::NoPayload), LogMassIrisReplication, Warning
 			, "[ClientSubsystem] BuildClientProfile: No replicated fragments resolved for SchemaId=0x%08X"
 			, SchemaId);
-		return nullptr;
+		return RefuseProfile(SchemaId, EMassNetClientRefusal::NoPayload);
 	}
 
-	// Build the profile.
 	TSharedPtr<FMassNetReplicationProfile> Profile = MakeShared<FMassNetReplicationProfile>();
 	Profile->Fragments = MoveTemp(ReplicatedFragments);
 	Profile->SchemaId = FMassNetProfileBuilder::ComputeSchemaId(Profile->Fragments);
 
-	// Hard reject on SchemaId mismatch. A mismatch means client and server have incompatible
-	// fragment layouts OR the client failed to resolve some of the wire fragment type paths
-	// (the resulting partial profile hashes differently). Either way, applying the bytes
-	// would silently corrupt state. Refuse to build instead of warn-and-fall-through.
+	// Hard reject on SchemaId mismatch. Every path resolved to get here, so the two ends classified the
+	// same fragment set differently: incompatible layouts, or exclusion rule sets that differ. Applying
+	// the bytes would silently corrupt state.
 	if (Profile->SchemaId != SchemaId)
 	{
-		UE_LOGF(LogMassIrisReplication, Error
+		UE_CLOGF(ShouldReportRefusal(SchemaId, EMassNetClientRefusal::SchemaMismatch), LogMassIrisReplication, Error
 			, "[ClientSubsystem] BuildClientProfile: SchemaId mismatch - server=0x%08X client=0x%08X. "
-				 "Refusing to build profile; client and server have incompatible fragment layouts "
-				 "(or one or more fragment types failed to resolve on this client - see preceding "
-				 "'Failed to resolve fragment type' warnings)."
+				 "Refusing to build profile; client and server have incompatible fragment layouts or "
+				 "differing exclusion rules."
 			, SchemaId, Profile->SchemaId);
-		return nullptr;
+
+		// This compares the header's own path list against the SchemaId it claims, so it is a verdict on
+		// the header. A later header for the same archetype may carry a different list, and gets its own
+		// build attempt (the Error above reports once per SchemaId).
+		return RefuseProfile(SchemaId, EMassNetClientRefusal::SchemaMismatch);
 	}
 
 	uint32 TotalSize = 0;
@@ -327,15 +398,11 @@ FMassEntityHandle UMassNetClientSubsystem::SpawnClientEntity(const FMassNetRepli
 
 	FMassEntityManager& EM = MassSub->GetMutableEntityManager();
 
-	// Build archetype from the profile's fragment types.
 	TArray<const UScriptStruct*> FragmentTypes;
 	FragmentTypes.Reserve(Profile.Fragments.Num());
 	for (const FMassNetFragmentFieldDesc& FragDesc : Profile.Fragments)
 	{
-		if (FragDesc.FragmentType)
-		{
-			FragmentTypes.Add(FragDesc.FragmentType);
-		}
+		FragmentTypes.Add(FragDesc.FragmentType);
 	}
 
 	if (FragmentTypes.IsEmpty())
@@ -355,10 +422,9 @@ FMassEntityHandle UMassNetClientSubsystem::SpawnClientEntity(const FMassNetRepli
 
 	// Profile-based fallback archetype: replicated fragment types ONLY, no tags. In particular it
 	// carries no FMassNetClientActorReplicatedTag, so tag-gated client processors (movement/
-	// interpolation) will NOT run on these entities - fragment state is still applied directly by
-	// ApplyProxyStateToEntity, but the tag-driven client behavior is absent. This is an intentional,
-	// documented limitation: the fallback delivers fragment data only. Full client behavior requires
-	// the template-based spawn path to succeed (which carries the tags).
+	// interpolation) will NOT run on these entities - ApplyProxyStateToEntity still applies fragment
+	// state, but the tag-driven client behavior is absent. Full client behavior requires the
+	// template-based spawn path to succeed (which carries the tags).
 	FMassArchetypeHandle Archetype = EM.CreateArchetype(FragmentTypes);
 	if (!Archetype.IsValid())
 	{
@@ -437,7 +503,6 @@ bool UMassNetClientSubsystem::ApplyProxyStateToEntity(
 	const TArray<uint8>& SourceBuffer = Proxy.ReplicatedStateBuffer;
 	if (SourceBuffer.Num() == 0)
 	{
-		// No replicated data received yet -- nothing to apply.
 		return false;
 	}
 
@@ -535,10 +600,8 @@ void UMassNetClientSubsystem::UnregisterClientProxy(UMassNetGenericProxy* Proxy)
 
 void UMassNetClientSubsystem::TickClientProxies()
 {
-	// Flat-array scan, no LOD or distance gate. Cost is O(N) cold-cache pointer chasing per
-	// frame. Acceptable for current sub-thousand scenarios. A spatial-cell variant would
-	// amortise this to O(N/K); making this LOD-aware here in isolation would just move the
-	// cost.
+	// Flat-array scan, no LOD or distance gate. Cost is O(N) cold-cache pointer chasing per frame,
+	// acceptable for current sub-thousand scenarios. A spatial-cell variant would amortise it to O(N/K).
 	if (ClientProxies.IsEmpty())
 	{
 		return;
@@ -551,12 +614,10 @@ void UMassNetClientSubsystem::TickClientProxies()
 		if (Proxy && Proxy->ClientEntityHandle.IsValid() && Proxy->Profile.IsValid()
 			&& Proxy->bReplicatedStateDirty)
 		{
-			// Only apply when Iris delivered new data (OnRep set the flag).
-			// Between updates, skip to let the client interpolation processor advance
-			// the position smoothly using velocity-based dead reckoning.
-			// Clear the dirty flag only on a successful apply so a failed apply (size mismatch,
-			// buffer overrun, transient invalid entity) retries next frame instead of waiting
-			// for the next OnRep.
+			// OnRep sets the dirty flag, so between updates this skips and lets the client interpolation
+			// processor dead-reckon the position from velocity. Cleared only on a successful apply, so a
+			// failed one (size mismatch, buffer overrun, transient invalid entity) retries next frame
+			// instead of waiting for the next OnRep.
 			if (ApplyProxyStateToEntity(*Proxy, Proxy->ClientEntityHandle))
 			{
 				Proxy->bReplicatedStateDirty = false;

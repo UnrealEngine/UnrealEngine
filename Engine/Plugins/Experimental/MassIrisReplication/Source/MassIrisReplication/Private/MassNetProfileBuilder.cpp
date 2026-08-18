@@ -28,39 +28,48 @@ TSharedPtr<FMassNetReplicationProfile> FMassNetProfileBuilder::BuildFromComposit
 	TArray<FMassNetFragmentFieldDesc> ReplicatedFragments;
 	ReplicatedFragments.Reserve(FragmentTypes.Num());
 
-	// Exclusions is one snapshot for the whole build (passed in; defaults to the project snapshot),
-	// so every fragment in this profile is classified against the same INI state.
+	// One snapshot for the whole build, so every fragment is classified against the same rule set.
+	// Evaluated against the RAW composition, not the post-exclusion replicated set: that set is this
+	// resolution's output, so feeding it back in would be circular.
+	TArray<FName> ArmedMarkers;
+	const FMassNetResolvedExclusions Resolved = Exclusions.ResolveForFragmentSet(FragmentTypes, &ArmedMarkers);
+
 	for (const UScriptStruct* FragmentType : FragmentTypes)
 	{
+		// ExportTypes yields live types only. Skipped rather than assumed, since ScanFragment takes a
+		// reference. Contributes nothing either way, as no payload means no profile entry.
+		if (FragmentType == nullptr)
+		{
+			continue;
+		}
+
 		// Whole-fragment exclusion (server-only): an excluded fragment never enters the profile, so
 		// it is absent from FragmentTypePaths and the client never receives it. Logged distinctly
-		// from the no-UPROPERTY-fields path below so the two reasons are not conflated.
-		if (Exclusions.IsFragmentExcluded(FragmentType))
+		// from the zero-payload path below so the two reasons are not conflated.
+		if (Resolved.IsFragmentExcluded(FragmentType))
 		{
 			UE_LOGF(LogMassIrisReplication, Log
-				, "[ProfileBuilder]   Fragment '%ls': excluded by INI (whole-fragment exclusion)"
+				, "[ProfileBuilder]   Fragment '%ls': excluded by config (whole-fragment exclusion)"
 				, *FragmentType->GetName());
 			continue;
 		}
 
-		FMassNetFragmentFieldDesc Desc = ScanFragment(FragmentType, Exclusions);
-		const bool bHasPayload = Desc.Properties.Num() > 0
-			|| Desc.InitialOnlyProperties.Num() > 0
-			|| Desc.Serializer != nullptr;
-		if (bHasPayload)
+		FMassNetFragmentFieldDesc Desc = ScanFragment(*FragmentType, Resolved);
+		if (Desc.HasPayload())
 		{
 			LogReplicatedFragmentSummary(TEXT("ProfileBuilder"), FragmentType, Desc);
 			ReplicatedFragments.Add(MoveTemp(Desc));
 		}
 		else
 		{
-			// Surface zero-payload fragments at Log level - these are USTRUCTs in the archetype
-			// with no UPROPERTY-annotated fields. Includes MassIrisReplication plumbing fragments
-			// (FMassNetReplicationFragment, FMassNetSchemaFragment) and any author USTRUCT that
-			// the author may have meant to add UPROPERTYs to. Tags live in FMassTagBitSet and
-			// never reach this loop, so this branch is not noise from a tag-heavy archetype.
+			// Surface zero-payload fragments at Log level. Either the USTRUCT declares no UPROPERTYs, or
+			// the scan dropped every one it had (per-property exclusion, or non-POD / FName / editor-only
+			// / CPF_RepSkip). Includes MassIrisReplication plumbing fragments (FMassNetReplicationFragment,
+			// FMassNetSchemaFragment) and any author USTRUCT that the author may have meant to add
+			// UPROPERTYs to. Tags live in FMassTagBitSet and never reach this loop, so this branch is not
+			// noise from a tag-heavy archetype.
 			UE_LOGF(LogMassIrisReplication, Log
-				, "[ProfileBuilder]   Fragment '%ls': contributes no UPROPERTY fields to the wire"
+				, "[ProfileBuilder]   Fragment '%ls': no scannable UPROPERTY fields left for the wire"
 				, *FragmentType->GetName());
 		}
 	}
@@ -74,7 +83,41 @@ TSharedPtr<FMassNetReplicationProfile> FMassNetProfileBuilder::BuildFromComposit
 
 	TSharedPtr<FMassNetReplicationProfile> Profile = MakeShared<FMassNetReplicationProfile>();
 	Profile->Fragments = MoveTemp(ReplicatedFragments);
+
+	// Markers that armed here but carry no payload never reach the wire, so the receiver cannot see them.
+	// Shipping them is what lets it arm the same rules instead of hashing a different SchemaId.
+	if (!ArmedMarkers.IsEmpty())
+	{
+		TSet<FName> WirePaths;
+		WirePaths.Reserve(Profile->Fragments.Num());
+		TStringBuilder<256> PathBuilder;
+		for (const FMassNetFragmentFieldDesc& Desc : Profile->Fragments)
+		{
+			PathBuilder.Reset();
+			Desc.FragmentType->GetPathName(nullptr, PathBuilder);
+			WirePaths.Add(FName(PathBuilder.ToView()));
+		}
+		for (const FName Marker : ArmedMarkers)
+		{
+			if (!WirePaths.Contains(Marker))
+			{
+				Profile->ExtraScopePaths.Add(Marker);
+			}
+		}
+	}
+
 	Profile->SchemaId = ComputeSchemaId(Profile->Fragments);
+
+	// Belt and braces on ComputeSchemaId's empty-set contract. Unreachable today, since the empty check
+	// above already returned, and a descriptor can no longer carry a null type.
+	if (Profile->SchemaId == InvalidMassNetSchemaId)
+	{
+		UE_LOGF(LogMassIrisReplication, Warning
+			, "[ProfileBuilder] No SchemaId could be computed for this composition (%d fragments); "
+				 "refusing to build a profile."
+			, Profile->Fragments.Num());
+		return nullptr;
+	}
 
 	uint32 TotalSize = 0;
 	for (const FMassNetFragmentFieldDesc& Desc : Profile->Fragments)
@@ -108,56 +151,53 @@ TSharedPtr<FMassNetReplicationProfile> FMassNetProfileBuilder::BuildFromComposit
 	return Profile;
 }
 
-FMassNetFragmentFieldDesc FMassNetProfileBuilder::ScanFragment(const UScriptStruct* FragmentType
-	, const FMassNetReplicationExclusions& Exclusions)
+FMassNetFragmentFieldDesc FMassNetProfileBuilder::ScanFragment(const UScriptStruct& FragmentType
+	, const FMassNetResolvedExclusions& Exclusions
+	, EMassNetScanLogging Logging)
 {
-	FMassNetFragmentFieldDesc Desc;
-	Desc.FragmentType = FragmentType;
+	const bool bLog = (Logging == EMassNetScanLogging::Enabled);
 
-	if (FragmentType == nullptr)
-	{
-		return Desc;
-	}
+	FMassNetFragmentFieldDesc Desc(FragmentType);
 
 	// Custom-serializer path: a fragment that opts into IMassNetFragmentSerializer bypasses
 	// the per-property POD scan entirely. The opaque slot's size, layout, and version are
 	// declared by the serializer; the profile records only its presence.
 	if (const IMassNetFragmentSerializer* CustomSerializer =
-		FMassNetFragmentSerializerRegistry::Get().Find(FragmentType))
+		FMassNetFragmentSerializerRegistry::Get().Find(&FragmentType))
 	{
 		Desc.Serializer = CustomSerializer;
 		Desc.TotalFieldSize = CustomSerializer->GetSlotSize();
-		UE_LOGF(LogMassIrisReplication, Log
+		UE_CLOGF(bLog, LogMassIrisReplication, Log
 			, "[ProfileBuilder]     Fragment '%ls' uses custom serializer (slot=%u bytes, version=%ls)."
-			, *FragmentType->GetName(), Desc.TotalFieldSize, *CustomSerializer->GetVersionTag().ToString());
+			, *FragmentType.GetName(), Desc.TotalFieldSize, *CustomSerializer->GetVersionTag().ToString());
 
-		// Per-property INI lists do not apply to a custom-serialized fragment - its slot is opaque,
-		// so individual fields can be neither dropped nor marked ReplicateOnce. Warn (and ignore) if
-		// the config names such a property, so the author learns the entry is inert rather than
-		// silently mis-believing the field is excluded / shipped-once.
-		if (Exclusions.ExcludedPropsByFragment.Contains(FragmentType->GetFName())
-			|| Exclusions.ReplicateOnceByFragment.Contains(FragmentType->GetFName()))
+		// Per-property rules do not apply to a custom-serialized fragment - its slot is opaque, so
+		// individual fields can be neither dropped nor marked ReplicateOnce. Warn (and ignore) if the
+		// config names such a property, so the author learns the entry is inert rather than silently
+		// mis-believing the field is excluded / shipped-once.
+		if (Exclusions.ExcludedPropsByFragment.Contains(FragmentType.GetFName())
+			|| Exclusions.ReplicateOnceByFragment.Contains(FragmentType.GetFName()))
 		{
-			UE_LOGF(LogMassIrisReplication, Warning
-				, "[ProfileBuilder]     Fragment '%ls' has a custom serializer; per-property INI exclusion / "
+			UE_CLOGF(bLog, LogMassIrisReplication, Warning
+				, "[ProfileBuilder]     Fragment '%ls' has a custom serializer; per-property exclusion / "
 					 "ReplicateOnce entries for it are ignored (the serialized slot is opaque). Use whole-fragment "
-					 "exclusion (ExcludedFragments) if you want to drop it entirely."
-				, *FragmentType->GetName());
+					 "exclusion if you want to drop it entirely."
+				, *FragmentType.GetName());
 		}
 		return Desc;
 	}
 
 	uint32 FieldSizeAccum = 0;
 
-	for (TFieldIterator<FProperty> It(FragmentType, EFieldIteratorFlags::IncludeSuper); It; ++It)
+	for (TFieldIterator<FProperty> It(&FragmentType, EFieldIteratorFlags::IncludeSuper); It; ++It)
 	{
 		const FProperty* Property = *It;
 
 		if (Property->HasAllPropertyFlags(CPF_RepSkip))
 		{
-			UE_LOGF(LogMassIrisReplication, Verbose
+			UE_CLOGF(bLog, LogMassIrisReplication, Verbose
 				, "[ProfileBuilder]     Property '%ls::%ls' has CPF_RepSkip - excluded"
-				, *FragmentType->GetName(), *Property->GetName());
+				, *FragmentType.GetName(), *Property->GetName());
 			continue;
 		}
 
@@ -167,20 +207,33 @@ FMassNetFragmentFieldDesc FMassNetProfileBuilder::ScanFragment(const UScriptStru
 		// across build configurations.
 		if (Property->IsEditorOnlyProperty())
 		{
-			UE_LOGF(LogMassIrisReplication, Verbose
+			UE_CLOGF(bLog, LogMassIrisReplication, Verbose
 				, "[ProfileBuilder]     Property '%ls::%ls' is editor-only - excluded"
-				, *FragmentType->GetName(), *Property->GetName());
+				, *FragmentType.GetName(), *Property->GetName());
 			continue;
 		}
 
-		// Per-property NotReplicated (INI): additive to CPF_RepSkip, reaches engine fragments the
-		// licensee cannot annotate. Load-bearing on the client: both sides run the same scan with the
-		// same exclusions snapshot, so dropping the same property keeps the SchemaId in agreement.
-		if (Exclusions.IsPropertyExcluded(FragmentType, Property))
+		// Per-property NotReplicated (INI or registry): additive to CPF_RepSkip, reaches engine fragments
+		// the licensee cannot annotate. Load-bearing on the client, so both ends must classify alike, and
+		// nothing here makes them: an INI entry relies on both installs carrying the same config, a registry
+		// entry on both ends registering the same set before their first snapshot build, and a marker-scoped
+		// one additionally on the marker meeting its constraint. Divergence in any of them surfaces as the
+		// client-side SchemaId reject rather than a silent mis-apply. See
+		// FMassNetReplicationExclusionRegistry for the registration contract.
+		if (Exclusions.IsPropertyExcluded(&FragmentType, Property))
 		{
-			UE_LOGF(LogMassIrisReplication, Verbose
-				, "[ProfileBuilder]     Property '%ls::%ls' excluded (INI)"
-				, *FragmentType->GetName(), *Property->GetName());
+			UE_CLOGF(bLog, LogMassIrisReplication, Verbose
+				, "[ProfileBuilder]     Property '%ls::%ls' excluded (config)"
+				, *FragmentType.GetName(), *Property->GetName());
+
+			// Exclusion is tested first, so naming the same field ReplicateOnce has no effect. Reported here
+			// because this is the only point where the fragment and property are unambiguous: a scan of the
+			// rule sets sees candidate name keys, not types.
+			UE_CLOGF(bLog && Exclusions.IsPropertyReplicateOnce(&FragmentType, Property), LogMassIrisReplication
+				, Warning
+				, "[ProfileBuilder]     Property '%ls::%ls' is both excluded and ReplicateOnce; exclusion wins, "
+					 "so the ReplicateOnce designation is ignored."
+				, *FragmentType.GetName(), *Property->GetName());
 			continue;
 		}
 
@@ -191,10 +244,10 @@ FMassNetFragmentFieldDesc FMassNetProfileBuilder::ScanFragment(const UScriptStru
 		// that corrupt when binary-copied between staging buffers.
 		if (!Property->HasAllPropertyFlags(CPF_IsPlainOldData))
 		{
-			UE_LOGF(LogMassIrisReplication, Warning
+			UE_CLOGF(bLog, LogMassIrisReplication, Warning
 				, "[ProfileBuilder]     Property '%ls::%ls' is NOT plain-old-data (type: %ls) - excluded from replication. "
 					"Mark UPROPERTY(NotReplicated) to suppress this warning."
-				, *FragmentType->GetName(), *Property->GetName(), *Property->GetCPPType());
+				, *FragmentType.GetName(), *Property->GetName(), *Property->GetCPPType());
 			continue;
 		}
 
@@ -206,33 +259,33 @@ FMassNetFragmentFieldDesc FMassNetProfileBuilder::ScanFragment(const UScriptStru
 		// a custom IMassNetFragmentSerializer for that fragment.
 		if (Property->IsA<FNameProperty>())
 		{
-			UE_LOGF(LogMassIrisReplication, Warning
+			UE_CLOGF(bLog, LogMassIrisReplication, Warning
 				, "[ProfileBuilder]     Property '%ls::%ls' is an FName - excluded from replication. "
 					"FName is a per-process name-table index that resolves to garbage after a raw copy; "
 					"provide a custom IMassNetFragmentSerializer to replicate a name."
-				, *FragmentType->GetName(), *Property->GetName());
+				, *FragmentType.GetName(), *Property->GetName());
 			continue;
 		}
 
-		// ReplicateOnce (INI): partitions a POD field into the initial-only set - shipped once in
+		// ReplicateOnce (INI or registry): partitions a POD field into the initial-only set - shipped once in
 		// the creation header at spawn, never in the per-frame state slot. Initial-only bytes go to
 		// InitialOnlyFieldSize, never FieldSizeAccum / TotalFieldSize, so the per-frame absent-fragment
 		// buffer advance in sync/apply stays correct.
-		if (Exclusions.IsPropertyReplicateOnce(FragmentType, Property))
+		if (Exclusions.IsPropertyReplicateOnce(&FragmentType, Property))
 		{
 			Desc.InitialOnlyProperties.Add(Property);
 			Desc.InitialOnlyFieldSize += static_cast<uint32>(Property->GetSize());
-			UE_LOGF(LogMassIrisReplication, Verbose
+			UE_CLOGF(bLog, LogMassIrisReplication, Verbose
 				, "[ProfileBuilder]     Property '%ls::%ls' size=%d - INITIAL-ONLY (ReplicateOnce, creation header)"
-				, *FragmentType->GetName(), *Property->GetName(), Property->GetSize());
+				, *FragmentType.GetName(), *Property->GetName(), Property->GetSize());
 		}
 		else
 		{
 			Desc.Properties.Add(Property);
 			FieldSizeAccum += static_cast<uint32>(Property->GetSize());
-			UE_LOGF(LogMassIrisReplication, Verbose
+			UE_CLOGF(bLog, LogMassIrisReplication, Verbose
 				, "[ProfileBuilder]     Property '%ls::%ls' size=%d - INCLUDED (POD)"
-				, *FragmentType->GetName(), *Property->GetName(), Property->GetSize());
+				, *FragmentType.GetName(), *Property->GetName(), Property->GetSize());
 		}
 	}
 
@@ -252,17 +305,17 @@ namespace UE::Mass::Net::Private
 	// FName, and FName::LexicalLess alone would be an unstable tie whose order could differ between
 	// server and client (changing the SchemaId and hard-rejecting otherwise-identical builds). Break
 	// the tie on the module-qualified GetPathName() - the same key the hash folds in - for a total
-	// order. A null FragmentType sorts first deterministically.
+	// order.
 	static bool FragmentDescLexicalLess(const FMassNetFragmentFieldDesc& A, const FMassNetFragmentFieldDesc& B)
 	{
-		const FName NameA = A.FragmentType ? A.FragmentType->GetFName() : NAME_None;
-		const FName NameB = B.FragmentType ? B.FragmentType->GetFName() : NAME_None;
+		const FName NameA = A.FragmentType->GetFName();
+		const FName NameB = B.FragmentType->GetFName();
 		if (NameA != NameB)
 		{
 			return NameA.LexicalLess(NameB);
 		}
-		const FString PathA = A.FragmentType ? A.FragmentType->GetPathName() : FString();
-		const FString PathB = B.FragmentType ? B.FragmentType->GetPathName() : FString();
+		const FString PathA = A.FragmentType->GetPathName();
+		const FString PathB = B.FragmentType->GetPathName();
 		return PathA < PathB;
 	}
 }
@@ -378,11 +431,6 @@ void FMassNetProfileBuilder::LogReplicatedFragmentSummary(
 	, const UScriptStruct* FragmentType
 	, const FMassNetFragmentFieldDesc& Desc)
 {
-	if (FragmentType == nullptr)
-	{
-		return;
-	}
-
 	if (Desc.Serializer)
 	{
 		UE_LOGF(LogMassIrisReplication, Log
@@ -482,7 +530,7 @@ void FMassNetProfileBuilder::BuildSlotLayout(FMassNetReplicationProfile& Profile
 
 	Profile.SlotSize = CurrentOffset;
 
-	// Second pass: sum the initial-only (ReplicateOnce, INI-classified) fields across all fragments
+	// Second pass: sum the initial-only (ReplicateOnce, config-classified) fields across all fragments
 	// into a single contiguous header-blob region. The FName sort above already made the order
 	// deterministic; pack/apply recompute per-field offsets inline in the same order.
 	//

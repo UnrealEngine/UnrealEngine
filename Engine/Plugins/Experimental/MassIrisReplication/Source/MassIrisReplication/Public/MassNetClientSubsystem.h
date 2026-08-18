@@ -30,6 +30,20 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnMassNetClientProxyAttached, UMassNetGener
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnMassNetClientProxyDetached, UMassNetGenericProxy*);
 
 /**
+ * Why a creation header was refused. Reporting is gated per (SchemaId, cause), so a transient refusal
+ * cannot mask a later one with a different cause for the same archetype.
+ */
+enum class EMassNetClientRefusal : uint8
+{
+	NoPaths,
+	UnresolvedTypes,
+	NonFragmentType,
+	NoPayload,
+	SchemaMismatch,
+	Count
+};
+
+/**
  * Client-side network subsystem for MassIrisReplication.
  *
  * Owns:
@@ -90,9 +104,19 @@ public:
 		ProfileRegistry.RegisterProfile(Profile);
 	}
 
+	/**
+	 * Cap on each of the reported-refusal sets. Past it a SchemaId is never recorded, so it logs on every
+	 * header that carries it instead of once.
+	 */
+	static constexpr int32 MaxReportedRefusals = 256;
+
 	// - Client Entity Management -
 
-	UE_API TSharedPtr<const FMassNetReplicationProfile> BuildClientProfile(FMassNetSchemaId SchemaId, const TArray<FString>& FragmentTypePaths);
+	/** ExtraScopePaths are scope markers the sender armed that carry no payload, so they are absent from
+	 *  FragmentTypePaths; resolution needs both to arm the same rules the sender did. */
+	UE_API TSharedPtr<const FMassNetReplicationProfile> BuildClientProfile(FMassNetSchemaId SchemaId
+		, const TArray<FString>& FragmentTypePaths
+		, const TArray<FString>& ExtraScopePaths = {});
 	UE_API FMassEntityHandle SpawnClientEntity(const FMassNetReplicationProfile& Profile);
 	UE_API void DestroyClientEntity(FMassEntityHandle Entity);
 	/** Apply replicated state from the proxy's buffer to the entity's fragments. Returns true only
@@ -128,6 +152,23 @@ private:
 #endif
 
 	FMassNetProfileRegistry ProfileRegistry;
+
+	/**
+	 * Causes already reported per refused SchemaId, one bit per EMassNetClientRefusal. Every entity of a
+	 * refused archetype arrives with the same header, so without this the rejection would log once per entity.
+	 * Diagnostics only: no classification or profile-building decision consults it, so a refused header is
+	 * rebuilt in full every time it arrives and a later header carrying the same SchemaId gets a full,
+	 * independent attempt. Grows with the number of distinct archetypes the server sends, bounded by
+	 * MaxReportedRefusals. Cleared wherever ProfileRegistry is.
+	 */
+	TMap<FMassNetSchemaId, uint8> ReportedRefusalCauses;
+	static_assert(static_cast<uint8>(EMassNetClientRefusal::Count) <= 8, "Cause mask is a uint8.");
+
+	/** Whether this SchemaId has yet to report this cause. */
+	bool ShouldReportRefusal(FMassNetSchemaId SchemaId, EMassNetClientRefusal Cause) const;
+
+	/** Records the cause and returns null, so each refusal site ends in one return. */
+	TSharedPtr<const FMassNetReplicationProfile> RefuseProfile(FMassNetSchemaId SchemaId, EMassNetClientRefusal Cause);
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMassNetGenericProxy>> ClientProxies;

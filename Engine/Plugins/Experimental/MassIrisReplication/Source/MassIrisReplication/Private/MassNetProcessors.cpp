@@ -111,18 +111,22 @@ void UMassNetRegistrationProcessor::Execute(FMassEntityManager& EntityManager, F
 						FMassArchetypeHandle Archetype = EntityManager.GetArchetypeForEntityUnsafe(Entity);
 						FMassArchetypeCompositionDescriptor Composition = EntityManager.GetArchetypeComposition(Archetype);
 
+						// Passed explicitly rather than defaulted: this call is what caches the project
+						// snapshot and closes the exclusion registration window for the process, so it
+						// should be visible here rather than hidden in a default argument.
 						TSharedPtr<FMassNetReplicationProfile> NewProfile =
-							FMassNetProfileBuilder::BuildFromComposition(Composition);
+							FMassNetProfileBuilder::BuildFromComposition(Composition
+								, FMassNetReplicationExclusions::GetProjectDefaultUnresolved());
 						if (!NewProfile.IsValid() || NewProfile->IsEmpty())
 						{
-							// BuildFromComposition returns null for several distinct reasons (no fragment
-							// types, no replicated properties, or an over-cap initial-only blob) and logs
-							// the specific cause itself. Don't assert a single cause here - defer to that
-							// preceding [ProfileBuilder] log.
+							// BuildFromComposition returns null for any of several reasons (enumerated on
+							// its declaration) and logs the specific cause itself, so defer to the
+							// preceding [ProfileBuilder] line rather than naming a cause here.
 							UE_LOGF(LogMassIrisReplication, Warning
 								, "[RegProc] No usable replication profile for archetype (see preceding "
-									 "[ProfileBuilder] log for the reason). Skipping chunk of %d entities."
-								, NumEntities);
+									 "[ProfileBuilder] log for the reason). Skipping the remaining %d of %d "
+									 "entities in this chunk."
+								, NumEntities - i, NumEntities);
 							return;
 						}
 
@@ -170,8 +174,7 @@ void UMassNetRegistrationProcessor::Execute(FMassEntityManager& EntityManager, F
 					checkSlow(RepFragment.SchemaId == ChunkSchemaId);
 				}
 
-				// Allocate proxy if not yet assigned.
-				// Note: the ChunkProfile dependency here only gates NEW allocations. An already-allocated
+				// The ChunkProfile dependency here only gates NEW allocations. An already-allocated
 				// proxy holds its own Profile via the shared_ptr it was handed, so emptying ProfileRegistry
 				// (e.g. OnReloadComplete) does NOT invalidate it - the sync path keeps working and Iris
 				// registration below proceeds off the Proxy, not ChunkProfile. The registry only matters
@@ -239,7 +242,7 @@ void UMassNetRegistrationProcessor::Execute(FMassEntityManager& EntityManager, F
 						// (location tracked) and the spatial prioritizer (order by distance) but NO spatial filter
 						// - the per-object cull distance we feed via GetWorldInfo sits in FWorldLocations unused.
 						// Opt in explicitly to UObjectReplicationBridgeConfig::DefaultSpatialFilterName ("Spatial"
-						// in BaseEngine.ini → UNetObjectGridWorldLocFilter).
+						// in BaseEngine.ini -> UNetObjectGridWorldLocFilter).
 						Params.bUseExplicitDynamicFilter = true;
 						Params.ExplicitDynamicFilterName = TEXT("Spatial");
 
@@ -457,13 +460,11 @@ void UMassNetProxySyncProcessor::Execute(FMassEntityManager& EntityManager, FMas
 							bAbortPack = true;
 							break;
 						}
-						// Custom serializer: produce one opaque slot of FragDesc.TotalFieldSize bytes.
 						FragDesc.Serializer->Pack(FragmentData, Proxy->StateBuffer.GetData() + BufferOffset);
 						BufferOffset += FragDesc.TotalFieldSize;
 					}
 					else
 					{
-						// POD fast path: per-property memcpy.
 						for (const FProperty* Prop : FragDesc.Properties)
 						{
 							if (BufferOffset + Prop->GetSize() > static_cast<uint32>(StateBufferSize))
@@ -520,7 +521,7 @@ void UMassNetProxySyncProcessor::Execute(FMassEntityManager& EntityManager, FMas
 //----------------------------------------------------------------------//
 UMassNetClientApplyProcessor::UMassNetClientApplyProcessor()
 {
-	// GT-only because TickClientProxies → ApplyProxyStateToEntity calls
+	// GT-only because TickClientProxies -> ApplyProxyStateToEntity calls
 	// FMassEntityManager::GetMutableEntityManager and writes fragment memory; the latter
 	// is safe outside GT only with explicit fragment-write reservations on a query, which
 	// this processor doesn't have (it iterates the subsystem's proxy list directly).

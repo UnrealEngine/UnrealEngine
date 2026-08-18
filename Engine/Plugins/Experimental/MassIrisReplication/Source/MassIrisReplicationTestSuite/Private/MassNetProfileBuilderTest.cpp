@@ -22,27 +22,12 @@ namespace FMassNetProfileBuilderTest
 // FMassNetProfileBuilder::ScanFragment
 //-----------------------------------------------------------------------------
 
-struct FScan_NullFragmentType : FAITestBase
-{
-	virtual bool InstantTest() override
-	{
-		const FMassNetFragmentFieldDesc Desc = FMassNetProfileBuilder::ScanFragment(nullptr);
-
-		AITEST_NULL("Null fragment type is expected to produce an empty descriptor (no FragmentType)", Desc.FragmentType);
-		AITEST_EQUAL("Null fragment type is expected to produce zero properties", Desc.Properties.Num(), 0);
-		AITEST_NULL("Null fragment type is expected to produce no serializer", Desc.Serializer);
-		AITEST_EQUAL("Null fragment type is expected to produce zero TotalFieldSize", static_cast<int32>(Desc.TotalFieldSize), 0);
-		return true;
-	}
-};
-IMPLEMENT_AI_INSTANT_TEST(FScan_NullFragmentType, "System.Mass.IrisReplication.ProfileBuilder.ScanFragment.Null");
-
-
 struct FScan_PODProperty : FAITestBase
 {
 	virtual bool InstantTest() override
 	{
-		const FMassNetFragmentFieldDesc Desc = FMassNetProfileBuilder::ScanFragment(FTestFragment_Int::StaticStruct());
+		const FMassNetFragmentFieldDesc Desc = FMassNetProfileBuilder::ScanFragment(
+			*FTestFragment_Int::StaticStruct(), FMassNetResolvedExclusions());
 
 		AITEST_EQUAL("FTestFragment_Int's UPROPERTY int32 is expected to be picked up", Desc.Properties.Num(), 1);
 		AITEST_NULL("FTestFragment_Int has no custom serializer registered", Desc.Serializer);
@@ -59,7 +44,8 @@ struct FScan_NoUProperty : FAITestBase
 	{
 		// FTestFragment_Float has a bare `float Value` field (no UPROPERTY annotation) so reflection
 		// yields zero FProperty entries.
-		const FMassNetFragmentFieldDesc Desc = FMassNetProfileBuilder::ScanFragment(FTestFragment_Float::StaticStruct());
+		const FMassNetFragmentFieldDesc Desc = FMassNetProfileBuilder::ScanFragment(
+			*FTestFragment_Float::StaticStruct(), FMassNetResolvedExclusions());
 
 		AITEST_EQUAL("A fragment with no UPROPERTYs is expected to produce zero replicated fields", Desc.Properties.Num(), 0);
 		AITEST_EQUAL("Empty property set is expected to produce zero TotalFieldSize", static_cast<int32>(Desc.TotalFieldSize), 0);
@@ -77,7 +63,8 @@ struct FScan_NonPODExcluded : FAITestBase
 		// out (with a Warning) by the profile builder.
 		GetTestRunner().AddExpectedErrorPlain(TEXT("is NOT plain-old-data"), EAutomationExpectedErrorFlags::Contains, 1);
 
-		const FMassNetFragmentFieldDesc Desc = FMassNetProfileBuilder::ScanFragment(FTestFragment_Array::StaticStruct());
+		const FMassNetFragmentFieldDesc Desc = FMassNetProfileBuilder::ScanFragment(
+			*FTestFragment_Array::StaticStruct(), FMassNetResolvedExclusions());
 
 		AITEST_EQUAL("Non-POD UPROPERTY (TArray<int32>) is expected to be excluded", Desc.Properties.Num(), 0);
 		AITEST_EQUAL("All-excluded fragment is expected to produce zero TotalFieldSize", static_cast<int32>(Desc.TotalFieldSize), 0);
@@ -93,7 +80,8 @@ struct FScan_LargeFixedArray : FAITestBase
 	{
 		// FTestFragment_Large carries a UPROPERTY uint8 Value[64] - a C-style fixed array of POD,
 		// expected to be picked up at exactly 64 bytes.
-		const FMassNetFragmentFieldDesc Desc = FMassNetProfileBuilder::ScanFragment(FTestFragment_Large::StaticStruct());
+		const FMassNetFragmentFieldDesc Desc = FMassNetProfileBuilder::ScanFragment(
+			*FTestFragment_Large::StaticStruct(), FMassNetResolvedExclusions());
 
 		AITEST_EQUAL("FTestFragment_Large's fixed-array UPROPERTY is expected to be picked up", Desc.Properties.Num(), 1);
 		AITEST_EQUAL("TotalFieldSize for uint8[64] is expected to be 64", static_cast<int32>(Desc.TotalFieldSize), 64);
@@ -111,7 +99,7 @@ namespace SchemaIdHelpers
 {
 	FMassNetFragmentFieldDesc MakeDesc(const UScriptStruct* Type)
 	{
-		return FMassNetProfileBuilder::ScanFragment(Type);
+		return FMassNetProfileBuilder::ScanFragment(*Type, FMassNetResolvedExclusions());
 	}
 }
 
@@ -198,11 +186,13 @@ struct FBuild_EmptyCompositionIsNull : FExecutionTestBase
 {
 	virtual bool InstantTest() override
 	{
-		// Builder logs a Warning on empty composition; suppress so the test passes cleanly.
 		GetTestRunner().AddExpectedErrorPlain(TEXT("No fragment types found in composition"), EAutomationExpectedErrorFlags::Contains, 1);
 
 		FMassArchetypeCompositionDescriptor EmptyComposition;
-		const TSharedPtr<FMassNetReplicationProfile> Profile = FMassNetProfileBuilder::BuildFromComposition(EmptyComposition);
+		// A hand-built snapshot, not the project one: building that closes the registration window for the
+		// rest of the process.
+		const TSharedPtr<FMassNetReplicationProfile> Profile = FMassNetProfileBuilder::BuildFromComposition(
+			EmptyComposition, FMassNetReplicationExclusions());
 
 		AITEST_NULL("BuildFromComposition is expected to return nullptr for an empty composition", Profile.Get());
 		return true;
@@ -223,7 +213,9 @@ struct FBuild_PayloadlessCompositionIsNull : FExecutionTestBase
 		const FMassArchetypeHandle Archetype = EntityManager->CreateArchetype(MakeArrayView(&FloatType, 1));
 		const FMassArchetypeCompositionDescriptor Composition = EntityManager->GetArchetypeComposition(Archetype);
 
-		const TSharedPtr<FMassNetReplicationProfile> Profile = FMassNetProfileBuilder::BuildFromComposition(Composition);
+		// Explicit rather than defaulted - see FBuild_EmptyCompositionIsNull.
+		const TSharedPtr<FMassNetReplicationProfile> Profile = FMassNetProfileBuilder::BuildFromComposition(
+			Composition, FMassNetReplicationExclusions());
 
 		AITEST_NULL("Composition built from a no-UPROPERTY fragment is expected to produce no profile", Profile.Get());
 		return true;
@@ -236,13 +228,13 @@ struct FBuild_FromArchetype : FExecutionTestBase
 {
 	virtual bool InstantTest() override
 	{
-		// Build an archetype with both Int (POD UPROPERTY) and Large (POD UPROPERTY fixed array)
-		// fragments.
 		UScriptStruct* FragmentTypes[] = { FTestFragment_Int::StaticStruct(), FTestFragment_Large::StaticStruct() };
 		const FMassArchetypeHandle Archetype = EntityManager->CreateArchetype(MakeArrayView(FragmentTypes, UE_ARRAY_COUNT(FragmentTypes)));
 		const FMassArchetypeCompositionDescriptor Composition = EntityManager->GetArchetypeComposition(Archetype);
 
-		const TSharedPtr<FMassNetReplicationProfile> Profile = FMassNetProfileBuilder::BuildFromComposition(Composition);
+		// Explicit rather than defaulted - see FBuild_EmptyCompositionIsNull.
+		const TSharedPtr<FMassNetReplicationProfile> Profile = FMassNetProfileBuilder::BuildFromComposition(
+			Composition, FMassNetReplicationExclusions());
 
 		AITEST_NOT_NULL("BuildFromComposition is expected to return a profile for payload-bearing fragments", Profile.Get());
 		if (!Profile.IsValid())
@@ -272,14 +264,15 @@ struct FBuild_SlotOffsetsAreCumulative : FExecutionTestBase
 		const FMassArchetypeHandle Archetype = EntityManager->CreateArchetype(MakeArrayView(FragmentTypes, UE_ARRAY_COUNT(FragmentTypes)));
 		const FMassArchetypeCompositionDescriptor Composition = EntityManager->GetArchetypeComposition(Archetype);
 
-		const TSharedPtr<FMassNetReplicationProfile> Profile = FMassNetProfileBuilder::BuildFromComposition(Composition);
+		// Explicit rather than defaulted - see FBuild_EmptyCompositionIsNull.
+		const TSharedPtr<FMassNetReplicationProfile> Profile = FMassNetProfileBuilder::BuildFromComposition(
+			Composition, FMassNetReplicationExclusions());
 		AITEST_NOT_NULL("Expected a valid profile to inspect slot offsets", Profile.Get());
 		if (!Profile.IsValid())
 		{
 			return false;
 		}
 
-		// Offsets must be monotonically non-decreasing and lie inside the slot.
 		uint32 PreviousOffset = 0;
 		for (int32 Idx = 0; Idx < Profile->SlotFieldOffsets.Num(); ++Idx)
 		{
@@ -319,32 +312,32 @@ IMPLEMENT_AI_INSTANT_TEST(FBuild_SlotOffsetsAreCumulative, "System.Mass.IrisRepl
 
 
 //-----------------------------------------------------------------------------
-// ReplicatedOnce + exclusions: INI-driven classifier
+// ReplicatedOnce + exclusions: the resolved classifier (INI and registry rules both land here)
 //-----------------------------------------------------------------------------
 
 namespace ExclusionHelpers
 {
-	// Build an exclusions snapshot by hand (no global INI dependency). The runtime lookups key by
-	// UScriptStruct::GetFName() / FProperty::GetFName(), so we populate the maps the same way -
-	// the prefix-normalization in FMassNetReplicationExclusions::Parse is a parse-time concern that
-	// does not apply to these directly-populated maps.
-	FMassNetReplicationExclusions MakeReplicateOnce(const UScriptStruct* FragmentType, const TCHAR* PropertyName)
+	// Build already-resolved exclusions by hand (no global INI dependency). Returns the resolved type, not
+	// the unresolved snapshot: these carry no scoped rules, so a caller that needs the snapshot form passes
+	// the result to its constructor. The runtime lookups key by GetFName(), so the maps
+	// are populated the same way; Parse's prefix normalization is a parse-time concern that does not apply.
+	FMassNetResolvedExclusions MakeReplicateOnce(const UScriptStruct* FragmentType, const TCHAR* PropertyName)
 	{
-		FMassNetReplicationExclusions Exclusions;
+		FMassNetResolvedExclusions Exclusions;
 		Exclusions.ReplicateOnceByFragment.FindOrAdd(FragmentType->GetFName()).Add(FName(PropertyName));
 		return Exclusions;
 	}
 
-	FMassNetReplicationExclusions MakeExcludedProperty(const UScriptStruct* FragmentType, const TCHAR* PropertyName)
+	FMassNetResolvedExclusions MakeExcludedProperty(const UScriptStruct* FragmentType, const TCHAR* PropertyName)
 	{
-		FMassNetReplicationExclusions Exclusions;
+		FMassNetResolvedExclusions Exclusions;
 		Exclusions.ExcludedPropsByFragment.FindOrAdd(FragmentType->GetFName()).Add(FName(PropertyName));
 		return Exclusions;
 	}
 
-	FMassNetReplicationExclusions MakeExcludedFragment(const UScriptStruct* FragmentType)
+	FMassNetResolvedExclusions MakeExcludedFragment(const UScriptStruct* FragmentType)
 	{
-		FMassNetReplicationExclusions Exclusions;
+		FMassNetResolvedExclusions Exclusions;
 		// Keyed by path name to match IsFragmentExcluded / Parse (see MassNetReplicationExclusions.cpp).
 		Exclusions.ExcludedFragments.Add(FName(*FragmentType->GetPathName()));
 		return Exclusions;
@@ -358,9 +351,9 @@ struct FReplicatedOnce_ScanPartitions : FAITestBase
 	virtual bool InstantTest() override
 	{
 		const UScriptStruct* Type = FReplicatedOnceTestFragment_Mixed::StaticStruct();
-		const FMassNetReplicationExclusions Exclusions = ExclusionHelpers::MakeReplicateOnce(Type, TEXT("Cosmetic"));
+		const FMassNetResolvedExclusions Exclusions = ExclusionHelpers::MakeReplicateOnce(Type, TEXT("Cosmetic"));
 
-		const FMassNetFragmentFieldDesc Desc = FMassNetProfileBuilder::ScanFragment(Type, Exclusions);
+		const FMassNetFragmentFieldDesc Desc = FMassNetProfileBuilder::ScanFragment(*Type, Exclusions);
 
 		AITEST_EQUAL("The non-listed int32 is expected in the per-frame Properties set", Desc.Properties.Num(), 1);
 		AITEST_EQUAL("The ReplicateOnce-listed int32 is expected in the InitialOnlyProperties set", Desc.InitialOnlyProperties.Num(), 1);
@@ -378,9 +371,9 @@ struct FReplicatedOnce_TotalFieldSizeInvariant : FAITestBase
 	virtual bool InstantTest() override
 	{
 		const UScriptStruct* Type = FReplicatedOnceTestFragment_Mixed::StaticStruct();
-		const FMassNetReplicationExclusions Exclusions = ExclusionHelpers::MakeReplicateOnce(Type, TEXT("Cosmetic"));
+		const FMassNetResolvedExclusions Exclusions = ExclusionHelpers::MakeReplicateOnce(Type, TEXT("Cosmetic"));
 
-		const FMassNetFragmentFieldDesc Desc = FMassNetProfileBuilder::ScanFragment(Type, Exclusions);
+		const FMassNetFragmentFieldDesc Desc = FMassNetProfileBuilder::ScanFragment(*Type, Exclusions);
 
 		AITEST_EQUAL("TotalFieldSize is expected to cover only the per-frame field (sizeof(int32))"
 			, static_cast<int32>(Desc.TotalFieldSize), static_cast<int32>(sizeof(int32)));
@@ -410,13 +403,11 @@ struct FReplicatedOnce_SchemaIdPartition : FAITestBase
 			return false;
 		}
 
-		FMassNetFragmentFieldDesc AsPerFrame;
-		AsPerFrame.FragmentType = Type;
+		FMassNetFragmentFieldDesc AsPerFrame(*Type);
 		AsPerFrame.Properties.Add(Prop);
 		AsPerFrame.TotalFieldSize = static_cast<uint32>(Prop->GetSize());
 
-		FMassNetFragmentFieldDesc AsInitialOnly;
-		AsInitialOnly.FragmentType = Type;
+		FMassNetFragmentFieldDesc AsInitialOnly(*Type);
 		AsInitialOnly.InitialOnlyProperties.Add(Prop);
 		AsInitialOnly.InitialOnlyFieldSize = static_cast<uint32>(Prop->GetSize());
 
@@ -446,13 +437,13 @@ struct FReplicatedOnce_SchemaIdDiverges : FAITestBase
 	{
 		const UScriptStruct* Type = FReplicatedOnceTestFragment_Mixed::StaticStruct();
 
-		const FMassNetReplicationExclusions WithReplicateOnce = ExclusionHelpers::MakeReplicateOnce(Type, TEXT("Cosmetic"));
-		const FMassNetReplicationExclusions WithoutReplicateOnce; // empty - all per-frame
+		const FMassNetResolvedExclusions WithReplicateOnce = ExclusionHelpers::MakeReplicateOnce(Type, TEXT("Cosmetic"));
+		const FMassNetResolvedExclusions WithoutReplicateOnce; // empty - all per-frame
 
 		TArray<FMassNetFragmentFieldDesc> SetA;
-		SetA.Add(FMassNetProfileBuilder::ScanFragment(Type, WithReplicateOnce));
+		SetA.Add(FMassNetProfileBuilder::ScanFragment(*Type, WithReplicateOnce));
 		TArray<FMassNetFragmentFieldDesc> SetB;
-		SetB.Add(FMassNetProfileBuilder::ScanFragment(Type, WithoutReplicateOnce));
+		SetB.Add(FMassNetProfileBuilder::ScanFragment(*Type, WithoutReplicateOnce));
 
 		const FMassNetSchemaId IdA = FMassNetProfileBuilder::ComputeSchemaId(SetA);
 		const FMassNetSchemaId IdB = FMassNetProfileBuilder::ComputeSchemaId(SetB);
@@ -465,17 +456,16 @@ struct FReplicatedOnce_SchemaIdDiverges : FAITestBase
 IMPLEMENT_AI_INSTANT_TEST(FReplicatedOnce_SchemaIdDiverges, "System.Mass.IrisReplication.ProfileBuilder.ReplicatedOnce.SchemaIdDivergesOnConfig");
 
 
-// Empty config == baseline: with no exclusions, every POD field stays per-frame and the
-// initial-only set is empty. Proves the feature is purely additive - absent INI entries leave the
-// pre-feature behavior unchanged.
+// Empty config == baseline: with no exclusions, every POD field stays per-frame and the initial-only set
+// is empty, so the classifier is purely additive.
 struct FReplicatedOnce_EmptyConfigIsBaseline : FAITestBase
 {
 	virtual bool InstantTest() override
 	{
 		const UScriptStruct* Type = FReplicatedOnceTestFragment_Mixed::StaticStruct();
-		const FMassNetReplicationExclusions Empty;
+		const FMassNetResolvedExclusions Empty;
 
-		const FMassNetFragmentFieldDesc Desc = FMassNetProfileBuilder::ScanFragment(Type, Empty);
+		const FMassNetFragmentFieldDesc Desc = FMassNetProfileBuilder::ScanFragment(*Type, Empty);
 
 		AITEST_EQUAL("With no exclusions both fields are expected in the per-frame Properties set", Desc.Properties.Num(), 2);
 		AITEST_EQUAL("With no exclusions the InitialOnlyProperties set is expected to be empty", Desc.InitialOnlyProperties.Num(), 0);
@@ -492,9 +482,9 @@ struct FReplicatedOnce_ExcludedPropertyDropped : FAITestBase
 	virtual bool InstantTest() override
 	{
 		const UScriptStruct* Type = FReplicatedOnceTestFragment_Mixed::StaticStruct();
-		const FMassNetReplicationExclusions Exclusions = ExclusionHelpers::MakeExcludedProperty(Type, TEXT("Cosmetic"));
+		const FMassNetResolvedExclusions Exclusions = ExclusionHelpers::MakeExcludedProperty(Type, TEXT("Cosmetic"));
 
-		const FMassNetFragmentFieldDesc Desc = FMassNetProfileBuilder::ScanFragment(Type, Exclusions);
+		const FMassNetFragmentFieldDesc Desc = FMassNetProfileBuilder::ScanFragment(*Type, Exclusions);
 
 		AITEST_EQUAL("Only the non-excluded field is expected in the per-frame Properties set", Desc.Properties.Num(), 1);
 		AITEST_EQUAL("An excluded property is expected in neither set (InitialOnly empty)", Desc.InitialOnlyProperties.Num(), 0);
@@ -515,9 +505,9 @@ struct FReplicatedOnce_InitialOnlyAdmitted : FAITestBase
 	virtual bool InstantTest() override
 	{
 		const UScriptStruct* Type = FReplicatedOnceTestFragment_ConfigOnly::StaticStruct();
-		const FMassNetReplicationExclusions Exclusions = ExclusionHelpers::MakeReplicateOnce(Type, TEXT("Cosmetic"));
+		const FMassNetResolvedExclusions Exclusions = ExclusionHelpers::MakeReplicateOnce(Type, TEXT("Cosmetic"));
 
-		const FMassNetFragmentFieldDesc Desc = FMassNetProfileBuilder::ScanFragment(Type, Exclusions);
+		const FMassNetFragmentFieldDesc Desc = FMassNetProfileBuilder::ScanFragment(*Type, Exclusions);
 
 		AITEST_EQUAL("An initial-only-only fragment is expected to contribute zero per-frame fields", Desc.Properties.Num(), 0);
 		AITEST_EQUAL("An initial-only-only fragment is expected to have one InitialOnly field", Desc.InitialOnlyProperties.Num(), 1);
@@ -543,8 +533,8 @@ struct FReplicatedOnce_WholeFragmentExcluded : FExecutionTestBase
 		const FMassArchetypeHandle Archetype = EntityManager->CreateArchetype(MakeArrayView(FragmentTypes, UE_ARRAY_COUNT(FragmentTypes)));
 		const FMassArchetypeCompositionDescriptor Composition = EntityManager->GetArchetypeComposition(Archetype);
 
-		const FMassNetReplicationExclusions Exclusions =
-			ExclusionHelpers::MakeExcludedFragment(FTestFragment_Int::StaticStruct());
+		const FMassNetReplicationExclusions Exclusions(
+			ExclusionHelpers::MakeExcludedFragment(FTestFragment_Int::StaticStruct()));
 
 		const TSharedPtr<FMassNetReplicationProfile> Profile =
 			FMassNetProfileBuilder::BuildFromComposition(Composition, Exclusions);
@@ -575,7 +565,7 @@ struct FReplicatedOnce_ExcludeAllYieldsNull : FExecutionTestBase
 		const FMassArchetypeHandle Archetype = EntityManager->CreateArchetype(MakeArrayView(&IntType, 1));
 		const FMassArchetypeCompositionDescriptor Composition = EntityManager->GetArchetypeComposition(Archetype);
 
-		const FMassNetReplicationExclusions Exclusions = ExclusionHelpers::MakeExcludedFragment(IntType);
+		const FMassNetReplicationExclusions Exclusions(ExclusionHelpers::MakeExcludedFragment(IntType));
 
 		const TSharedPtr<FMassNetReplicationProfile> Profile =
 			FMassNetProfileBuilder::BuildFromComposition(Composition, Exclusions);
@@ -610,7 +600,7 @@ struct FReplicatedOnce_ParseResolvesPrefixedName : FAITestBase
 		Settings->ReplicateOnceProperties.Add(TEXT("FReplicatedOnceTestFragment_Mixed::Cosmetic"));
 		Settings->ExcludedProperties.Add(TEXT("FReplicatedOnceTestFragment_Mixed::PerFrame"));
 
-		const FMassNetReplicationExclusions Parsed = FMassNetReplicationExclusions::Parse(*Settings);
+		const FMassNetResolvedExclusions Parsed = FMassNetReplicationExclusions::Parse(*Settings);
 
 		// Lookups key on the live type's GetFName() (prefix-less); the prefixed authored entry must
 		// still match through the registered candidate key.
@@ -645,7 +635,7 @@ struct FReplicatedOnce_ParseResolvesPrefixlessName : FAITestBase
 		Settings->ReplicateOnceProperties.Empty();
 		Settings->ReplicateOnceProperties.Add(TEXT("ReplicatedOnceTestFragment_Mixed::Cosmetic"));
 
-		const FMassNetReplicationExclusions Parsed = FMassNetReplicationExclusions::Parse(*Settings);
+		const FMassNetResolvedExclusions Parsed = FMassNetReplicationExclusions::Parse(*Settings);
 
 		const FProperty* CosmeticProp = Type->FindPropertyByName(TEXT("Cosmetic"));
 		AITEST_NOT_NULL("Expected to find the Cosmetic property by reflection", CosmeticProp);
@@ -664,7 +654,6 @@ struct FReplicatedOnce_ParseExcludedFragmentPicker : FAITestBase
 {
 	virtual bool InstantTest() override
 	{
-		// The blank row below must produce exactly one "unset entry" warning.
 		GetTestRunner().AddExpectedErrorPlain(TEXT("ExcludedFragments entry is unset"), EAutomationExpectedErrorFlags::Contains, 1);
 
 		const UScriptStruct* Type = FReplicatedOnceTestFragment_Mixed::StaticStruct();
@@ -677,15 +666,14 @@ struct FReplicatedOnce_ParseExcludedFragmentPicker : FAITestBase
 		FInstancedStruct Picked;
 		Picked.InitializeAs(Type);
 		Settings->ExcludedFragments.Add(Picked);
-		// A blank/unset row must be tolerated (warned + ignored) without affecting the picked entry.
 		Settings->ExcludedFragments.Add(FInstancedStruct());
 
-		const FMassNetReplicationExclusions Parsed = FMassNetReplicationExclusions::Parse(*Settings);
+		const FMassNetResolvedExclusions Parsed = FMassNetReplicationExclusions::Parse(*Settings);
 
 		AITEST_TRUE("FInstancedStruct-picked fragment is expected to be excluded after Parse"
 			, Parsed.IsFragmentExcluded(Type));
 		// Pin path-keying specifically: the stored key must be the module-qualified path name, NOT the
-		// short FName. This would fail under the old short-name keying, so it guards the C4 fix itself.
+		// short FName, so a same-short-named fragment from another module stays unaffected.
 		AITEST_TRUE("ExcludedFragments is expected to be keyed by GetPathName()"
 			, Parsed.ExcludedFragments.Contains(FName(*Type->GetPathName())));
 		AITEST_FALSE("ExcludedFragments must NOT be keyed by the short FName"
@@ -696,15 +684,13 @@ struct FReplicatedOnce_ParseExcludedFragmentPicker : FAITestBase
 IMPLEMENT_AI_INSTANT_TEST(FReplicatedOnce_ParseExcludedFragmentPicker, "System.Mass.IrisReplication.ProfileBuilder.ReplicatedOnce.ParseExcludedFragmentPicker");
 
 
-// A property listed in BOTH ExcludedProperties and ReplicateOnceProperties: exclusion wins, and Parse
-// emits one conflict warning. Authored in the prefix-less form so FragmentNameCandidates yields a single
-// key (one warning, deterministic count).
-struct FReplicatedOnce_ParseConflictWarns : FAITestBase
+// A property listed in BOTH ExcludedProperties and ReplicateOnceProperties: Parse records both, and
+// exclusion wins at scan time. The diagnostic lives in ScanFragment (see ScanReportsDeadReplicateOnce),
+// so nothing here asserts a warning.
+struct FReplicatedOnce_ParseConflictExclusionWins : FAITestBase
 {
 	virtual bool InstantTest() override
 	{
-		GetTestRunner().AddExpectedErrorPlain(TEXT("BOTH ExcludedProperties and ReplicateOnceProperties"), EAutomationExpectedErrorFlags::Contains, 1);
-
 		const UScriptStruct* Type = FReplicatedOnceTestFragment_Mixed::StaticStruct();
 
 		UMassIrisReplicationSettings* Settings = NewObject<UMassIrisReplicationSettings>();
@@ -714,7 +700,7 @@ struct FReplicatedOnce_ParseConflictWarns : FAITestBase
 		Settings->ExcludedProperties.Add(TEXT("ReplicatedOnceTestFragment_Mixed::Cosmetic"));
 		Settings->ReplicateOnceProperties.Add(TEXT("ReplicatedOnceTestFragment_Mixed::Cosmetic"));
 
-		const FMassNetReplicationExclusions Parsed = FMassNetReplicationExclusions::Parse(*Settings);
+		const FMassNetResolvedExclusions Parsed = FMassNetReplicationExclusions::Parse(*Settings);
 
 		const FProperty* CosmeticProp = Type->FindPropertyByName(TEXT("Cosmetic"));
 		AITEST_NOT_NULL("Expected to find the Cosmetic property by reflection", CosmeticProp);
@@ -725,19 +711,18 @@ struct FReplicatedOnce_ParseConflictWarns : FAITestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FReplicatedOnce_ParseConflictWarns, "System.Mass.IrisReplication.ProfileBuilder.ReplicatedOnce.ParseConflictWarns");
+IMPLEMENT_AI_INSTANT_TEST(FReplicatedOnce_ParseConflictExclusionWins
+	, "System.Mass.IrisReplication.ProfileBuilder.ReplicatedOnce.ParseConflictExclusionWins");
 
 
 // Same conflict, authored in the PREFIXED form ("FReplicatedOnceTestFragment_Mixed::Cosmetic").
 // FragmentNameCandidates expands it to two keys ({FReplicatedOnceTestFragment_Mixed,
-// ReplicatedOnceTestFragment_Mixed}) in both maps; the conflict diagnostic must still warn exactly
-// ONCE (de-duplicated on the prefix-stripped name), not twice. count==1 pins the dedup.
-struct FReplicatedOnce_ParseConflictWarnsPrefixedDedup : FAITestBase
+// ReplicatedOnceTestFragment_Mixed}) in both maps; either spelling must still resolve to the same
+// classification.
+struct FReplicatedOnce_ParseConflictPrefixedForm : FAITestBase
 {
 	virtual bool InstantTest() override
 	{
-		GetTestRunner().AddExpectedErrorPlain(TEXT("BOTH ExcludedProperties and ReplicateOnceProperties"), EAutomationExpectedErrorFlags::Contains, 1);
-
 		const UScriptStruct* Type = FReplicatedOnceTestFragment_Mixed::StaticStruct();
 
 		UMassIrisReplicationSettings* Settings = NewObject<UMassIrisReplicationSettings>();
@@ -747,7 +732,7 @@ struct FReplicatedOnce_ParseConflictWarnsPrefixedDedup : FAITestBase
 		Settings->ExcludedProperties.Add(TEXT("FReplicatedOnceTestFragment_Mixed::Cosmetic"));
 		Settings->ReplicateOnceProperties.Add(TEXT("FReplicatedOnceTestFragment_Mixed::Cosmetic"));
 
-		const FMassNetReplicationExclusions Parsed = FMassNetReplicationExclusions::Parse(*Settings);
+		const FMassNetResolvedExclusions Parsed = FMassNetReplicationExclusions::Parse(*Settings);
 
 		const FProperty* CosmeticProp = Type->FindPropertyByName(TEXT("Cosmetic"));
 		AITEST_NOT_NULL("Expected to find the Cosmetic property by reflection", CosmeticProp);
@@ -756,7 +741,564 @@ struct FReplicatedOnce_ParseConflictWarnsPrefixedDedup : FAITestBase
 		return true;
 	}
 };
-IMPLEMENT_AI_INSTANT_TEST(FReplicatedOnce_ParseConflictWarnsPrefixedDedup, "System.Mass.IrisReplication.ProfileBuilder.ReplicatedOnce.ParseConflictWarnsPrefixedDedup");
+IMPLEMENT_AI_INSTANT_TEST(FReplicatedOnce_ParseConflictPrefixedForm
+	, "System.Mass.IrisReplication.ProfileBuilder.ReplicatedOnce.ParseConflictPrefixedForm");
+
+
+// The dead-ReplicateOnce conflict is reported by the scan, which is the only point where the fragment and
+// the property are real rather than candidate name keys.
+struct FReplicatedOnce_ScanReportsDeadReplicateOnce : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		GetTestRunner().AddExpectedErrorPlain(TEXT("is both excluded and ReplicateOnce")
+			, EAutomationExpectedErrorFlags::Contains, 1);
+
+		const UScriptStruct* Type = FReplicatedOnceTestFragment_Mixed::StaticStruct();
+
+		FMassNetResolvedExclusions Exclusions;
+		Exclusions.ExcludedPropsByFragment.FindOrAdd(Type->GetFName()).Add(FName("Cosmetic"));
+		Exclusions.ReplicateOnceByFragment.FindOrAdd(Type->GetFName()).Add(FName("Cosmetic"));
+
+		const FMassNetFragmentFieldDesc Desc = FMassNetProfileBuilder::ScanFragment(*Type, Exclusions);
+
+		AITEST_EQUAL("The conflicting field is expected to be dropped, not shipped once"
+			, Desc.InitialOnlyProperties.Num(), 0);
+		AITEST_EQUAL("The fragment's other field is expected to survive", Desc.Properties.Num(), 1);
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FReplicatedOnce_ScanReportsDeadReplicateOnce
+	, "System.Mass.IrisReplication.ProfileBuilder.ReplicatedOnce.ScanReportsDeadReplicateOnce");
+
+
+//-----------------------------------------------------------------------------
+// Marker-scoped exclusions: ResolveForFragmentSet
+//-----------------------------------------------------------------------------
+
+namespace ScopedHelpers
+{
+	// Stands in for a real marker: two plain POD UPROPERTYs, so it is payload-bearing by default.
+	// FScoped_ExcludedMarkerShipsInHeader deliberately excludes it to build the negative control.
+	const UScriptStruct* Marker()
+	{
+		return FReplicatedOnceTestFragment_BothPerFrame::StaticStruct();
+	}
+
+	/**
+	 * Register through the registry rather than hand-building FMassNetScopedExclusionEntry, so these
+	 * tests also cover IsWellFormed, the FindPropertyByName validation and AppendTo's fold.
+	 *
+	 * Stops at AppendTo, which is all the project snapshot does beyond parsing the INI. The one part no
+	 * test reaches is the late-registration latch, which needs a process-wide snapshot.
+	 *
+	 * A caller-owned registry, not the singleton: nothing leaks between tests, and RegisterRule's
+	 * late-registration latch is keyed on `this == &Get()` so a local instance is exempt. Keep it that
+	 * way - rules registered on the singleton only take effect once folded into the project snapshot, and
+	 * building that snapshot latches the registration window shut for every module that loads later.
+	 */
+	FMassNetReplicationExclusions MakeViaRegistry(TFunctionRef<void(FMassNetReplicationExclusionRegistry&)> Register)
+	{
+		FMassNetReplicationExclusionRegistry Registry;
+		Register(Registry);
+
+		FMassNetReplicationExclusions Exclusions;
+		Registry.AppendTo(Exclusions);
+		return Exclusions;
+	}
+
+	// Two helpers, one per rule shape, rather than one taking an optional PropertyName: whole-fragment
+	// ReplicateOnce is not representable, and a combined helper could only reject it at runtime.
+	FMassNetReplicationExclusions MakeScopedProperty(const UScriptStruct* Target, FName PropertyName
+		, EMassNetScopedRuleKind Kind, const UScriptStruct* RequiresFragment)
+	{
+		return MakeViaRegistry([Target, PropertyName, Kind, RequiresFragment](FMassNetReplicationExclusionRegistry& Registry)
+		{
+			if (Kind == EMassNetScopedRuleKind::Exclude)
+			{
+				Registry.RegisterExcludedProperty(Target, PropertyName, RequiresFragment, "TestSuite");
+			}
+			else
+			{
+				Registry.RegisterReplicateOnceProperty(Target, PropertyName, RequiresFragment, "TestSuite");
+			}
+		});
+	}
+
+	FMassNetReplicationExclusions MakeScopedFragment(const UScriptStruct* Target, const UScriptStruct* RequiresFragment)
+	{
+		return MakeViaRegistry([Target, RequiresFragment](FMassNetReplicationExclusionRegistry& Registry)
+		{
+			Registry.RegisterExcludedFragment(Target, RequiresFragment, "TestSuite");
+		});
+	}
+
+	// The set a client recovers from the creation header: the fragments that survived the server's pass.
+	// Set, not order (BuildSlotLayout has already FName-sorted these, and SchemaId is order-invariant).
+	TArray<const UScriptStruct*> WireFragmentTypes(const FMassNetReplicationProfile& Profile)
+	{
+		TArray<const UScriptStruct*> Types;
+		Types.Reserve(Profile.Fragments.Num());
+		for (const FMassNetFragmentFieldDesc& Desc : Profile.Fragments)
+		{
+			Types.Add(Desc.FragmentType);
+		}
+		return Types;
+	}
+
+	/**
+	 * Re-derives a SchemaId the way a client would: resolve against the wire set, rescan, hash. Shared by
+	 * the two SchemaId tests so they cannot drift apart from each other.
+	 *
+	 * Covers the classification half of BuildClientProfile only. Its path-name resolution and its
+	 * IsChildOf(FMassFragment) reject are covered by MassNetClientRefusalTest.cpp; the "No replicated
+	 * fragments resolved" reject and the SchemaId-mismatch reject are covered nowhere.
+	 */
+	FMassNetSchemaId ReplayClientSchemaId(const FMassNetReplicationExclusions& Exclusions
+		, TConstArrayView<const UScriptStruct*> WireTypes
+		, TConstArrayView<FName> ExtraScopePaths = {})
+	{
+		// Mirrors UMassNetClientSubsystem::BuildClientProfile: resolve against the wire set plus whatever
+		// payload-less markers the header carried.
+		TArray<FName> ScopePaths;
+		TStringBuilder<256> PathBuilder;
+		for (const UScriptStruct* FragmentType : WireTypes)
+		{
+			PathBuilder.Reset();
+			FragmentType->GetPathName(nullptr, PathBuilder);
+			ScopePaths.Add(FName(PathBuilder.ToView()));
+		}
+		for (const FName Extra : ExtraScopePaths)
+		{
+			ScopePaths.AddUnique(Extra);
+		}
+		const FMassNetResolvedExclusions Resolved = Exclusions.ResolveForFragmentPaths(ScopePaths);
+
+		TArray<FMassNetFragmentFieldDesc> ClientFragments;
+		for (const UScriptStruct* FragmentType : WireTypes)
+		{
+			FMassNetFragmentFieldDesc Desc = FMassNetProfileBuilder::ScanFragment(*FragmentType, Resolved);
+			if (Desc.HasPayload())
+			{
+				ClientFragments.Add(MoveTemp(Desc));
+			}
+		}
+		return FMassNetProfileBuilder::ComputeSchemaId(ClientFragments);
+	}
+}
+
+// A scoped rule applies when its marker is in the fragment set.
+struct FScoped_FiresWhenMarkerPresent : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		const UScriptStruct* Type = FReplicatedOnceTestFragment_Mixed::StaticStruct();
+		const FMassNetReplicationExclusions Exclusions = ScopedHelpers::MakeScopedProperty(
+			Type, "Cosmetic", EMassNetScopedRuleKind::Exclude, ScopedHelpers::Marker());
+
+		const TArray<const UScriptStruct*> WithMarker = { Type, ScopedHelpers::Marker() };
+		const FMassNetResolvedExclusions Resolved = Exclusions.ResolveForFragmentSet(WithMarker);
+
+		const FProperty* CosmeticProp = Type->FindPropertyByName(TEXT("Cosmetic"));
+		AITEST_NOT_NULL("Expected to find the Cosmetic property by reflection", CosmeticProp);
+		AITEST_TRUE("A scoped exclusion is expected to apply once its marker is in the fragment set"
+			, Resolved.IsPropertyExcluded(Type, CosmeticProp));
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FScoped_FiresWhenMarkerPresent, "System.Mass.IrisReplication.ProfileBuilder.Scoped.FiresWhenMarkerPresent");
+
+
+// The point of scoping: the same rule must NOT touch an archetype without the marker.
+struct FScoped_InertWhenMarkerAbsent : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		const UScriptStruct* Type = FReplicatedOnceTestFragment_Mixed::StaticStruct();
+		const FMassNetReplicationExclusions Exclusions = ScopedHelpers::MakeScopedProperty(
+			Type, "Cosmetic", EMassNetScopedRuleKind::Exclude, ScopedHelpers::Marker());
+
+		const TArray<const UScriptStruct*> WithoutMarker = { Type, FTestFragment_Int::StaticStruct() };
+		const FMassNetResolvedExclusions Resolved = Exclusions.ResolveForFragmentSet(WithoutMarker);
+
+		const FProperty* CosmeticProp = Type->FindPropertyByName(TEXT("Cosmetic"));
+		AITEST_NOT_NULL("Expected to find the Cosmetic property by reflection", CosmeticProp);
+		AITEST_FALSE("A scoped exclusion is expected to be inert without its marker"
+			, Resolved.IsPropertyExcluded(Type, CosmeticProp));
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FScoped_InertWhenMarkerAbsent, "System.Mass.IrisReplication.ProfileBuilder.Scoped.InertWhenMarkerAbsent");
+
+
+// A scoped ReplicateOnce rule routes its field to the initial-only set, same as the INI list does.
+struct FScoped_ReplicateOnceFires : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		const UScriptStruct* Type = FReplicatedOnceTestFragment_Mixed::StaticStruct();
+		const FMassNetReplicationExclusions Exclusions = ScopedHelpers::MakeScopedProperty(
+			Type, "Cosmetic", EMassNetScopedRuleKind::ReplicateOnce, ScopedHelpers::Marker());
+
+		const TArray<const UScriptStruct*> WithMarker = { Type, ScopedHelpers::Marker() };
+		const FMassNetFragmentFieldDesc Desc =
+			FMassNetProfileBuilder::ScanFragment(*Type, Exclusions.ResolveForFragmentSet(WithMarker));
+
+		AITEST_EQUAL("A scoped ReplicateOnce field is expected to leave one per-frame field", Desc.Properties.Num(), 1);
+		AITEST_EQUAL("A scoped ReplicateOnce field is expected to land in the initial-only set"
+			, Desc.InitialOnlyProperties.Num(), 1);
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FScoped_ReplicateOnceFires, "System.Mass.IrisReplication.ProfileBuilder.Scoped.ReplicateOnceFires");
+
+
+// Both resolution paths: with no scoped rules the flat set survives resolution unchanged, and with a
+// scoped rule whose marker is absent the bake runs but contributes nothing.
+struct FScoped_EmptyRulesPassThrough : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		const UScriptStruct* Type = FReplicatedOnceTestFragment_Mixed::StaticStruct();
+		const FMassNetReplicationExclusions Exclusions(
+			ExclusionHelpers::MakeExcludedProperty(Type, TEXT("Cosmetic")));
+
+		const TArray<const UScriptStruct*> AnySet = { Type };
+		const FMassNetResolvedExclusions Resolved = Exclusions.ResolveForFragmentSet(AnySet);
+
+		const FProperty* CosmeticProp = Type->FindPropertyByName(TEXT("Cosmetic"));
+		AITEST_NOT_NULL("Expected to find the Cosmetic property by reflection", CosmeticProp);
+		AITEST_TRUE("Flat exclusions are expected to survive resolution untouched"
+			, Resolved.IsPropertyExcluded(Type, CosmeticProp));
+
+		// The same flat exclusion alongside a scoped rule whose marker is absent: the flat one still applies,
+		// the scoped one must not leak into the result. The bake runs here because scoped rules exist, and
+		// arms nothing - which a snapshot carrying no scoped rules at all could not distinguish.
+		const FMassNetReplicationExclusions WithInertScope = ScopedHelpers::MakeViaRegistry(
+			[Type](FMassNetReplicationExclusionRegistry& Registry)
+			{
+				Registry.RegisterExcludedProperty(Type, "PerFrame", ScopedHelpers::Marker(), "TestSuite");
+				Registry.RegisterExcludedProperty(Type, "Cosmetic", nullptr, "TestSuite");
+			});
+
+		const TArray<const UScriptStruct*> NoMarker = { Type };
+		const FMassNetResolvedExclusions InertResolved = WithInertScope.ResolveForFragmentSet(NoMarker);
+
+		const FProperty* PerFrameProp = Type->FindPropertyByName(TEXT("PerFrame"));
+		AITEST_NOT_NULL("Expected to find the PerFrame property by reflection", PerFrameProp);
+		AITEST_TRUE("The flat exclusion is expected to apply regardless of the inert scoped rule"
+			, InertResolved.IsPropertyExcluded(Type, CosmeticProp));
+		AITEST_FALSE("The scoped rule's target must not be excluded when its marker is absent"
+			, InertResolved.IsPropertyExcluded(Type, PerFrameProp));
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FScoped_EmptyRulesPassThrough, "System.Mass.IrisReplication.ProfileBuilder.Scoped.EmptyRulesPassThrough");
+
+
+// A scoped whole-fragment rule drops its target only when the marker is in the archetype.
+struct FScoped_WholeFragmentByArchetype : FExecutionTestBase
+{
+	virtual bool InstantTest() override
+	{
+		const UScriptStruct* Excluded = FTestFragment_Int::StaticStruct();
+		const FMassNetReplicationExclusions Exclusions = ScopedHelpers::MakeScopedFragment(
+			Excluded, ScopedHelpers::Marker());
+
+		// Through Marker() and Excluded, not the literal types: the rule is built from both, so hard-coding
+		// either here would let a repoint silently decouple the archetype from the rule and leave the
+		// assertions vacuous.
+		const UScriptStruct* WithMarkerTypes[] = { Excluded, FTestFragment_Large::StaticStruct()
+			, ScopedHelpers::Marker() };
+		const FMassArchetypeHandle WithMarkerArchetype =
+			EntityManager->CreateArchetype(MakeArrayView(WithMarkerTypes, UE_ARRAY_COUNT(WithMarkerTypes)));
+		const TSharedPtr<FMassNetReplicationProfile> WithMarkerProfile = FMassNetProfileBuilder::BuildFromComposition(
+			EntityManager->GetArchetypeComposition(WithMarkerArchetype), Exclusions);
+
+		AITEST_NOT_NULL("Expected a profile for the marker-bearing archetype", WithMarkerProfile.Get());
+		if (!WithMarkerProfile.IsValid())
+		{
+			return false;
+		}
+		AITEST_EQUAL("The scoped whole-fragment rule is expected to drop its target, leaving two fragments"
+			, WithMarkerProfile->Fragments.Num(), 2);
+		AITEST_FALSE("The scoped-out fragment is expected to be absent from the profile"
+			, ScopedHelpers::WireFragmentTypes(*WithMarkerProfile).Contains(Excluded));
+
+		const UScriptStruct* NoMarkerTypes[] = { Excluded, FTestFragment_Large::StaticStruct() };
+		const FMassArchetypeHandle NoMarkerArchetype =
+			EntityManager->CreateArchetype(MakeArrayView(NoMarkerTypes, UE_ARRAY_COUNT(NoMarkerTypes)));
+		const TSharedPtr<FMassNetReplicationProfile> NoMarkerProfile = FMassNetProfileBuilder::BuildFromComposition(
+			EntityManager->GetArchetypeComposition(NoMarkerArchetype), Exclusions);
+
+		AITEST_NOT_NULL("Expected a profile for the marker-less archetype", NoMarkerProfile.Get());
+		if (!NoMarkerProfile.IsValid())
+		{
+			return false;
+		}
+		AITEST_TRUE("Without the marker the same fragment is expected to keep replicating"
+			, ScopedHelpers::WireFragmentTypes(*NoMarkerProfile).Contains(Excluded));
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FScoped_WholeFragmentByArchetype, "System.Mass.IrisReplication.ProfileBuilder.Scoped.WholeFragmentByArchetype");
+
+
+// The determinism contract. Server resolves against the RAW composition, client against only the
+// fragments that reached the wire. A marker surviving with payload is in both, so both derive the same
+// SchemaId; a regression here hard-rejects the connection and breaks replication outright.
+struct FScoped_ServerAndClientAgreeOnSchemaId : FExecutionTestBase
+{
+	virtual bool InstantTest() override
+	{
+		const UScriptStruct* Target = FReplicatedOnceTestFragment_Mixed::StaticStruct();
+		const FMassNetReplicationExclusions Exclusions = ScopedHelpers::MakeScopedProperty(
+			Target, "Cosmetic", EMassNetScopedRuleKind::Exclude, ScopedHelpers::Marker());
+
+		// FTestFragment_Float has no UPROPERTYs, so it is dropped for zero payload and the client's set is
+		// a strict subset of the server's. Without it the two sets would be identical and this test would
+		// not exercise the divergence it exists to cover.
+		const UScriptStruct* FragmentTypes[] = { Target
+			, ScopedHelpers::Marker(), FTestFragment_Int::StaticStruct()
+			, FTestFragment_Float::StaticStruct() };
+		const FMassArchetypeHandle Archetype =
+			EntityManager->CreateArchetype(MakeArrayView(FragmentTypes, UE_ARRAY_COUNT(FragmentTypes)));
+
+		const TSharedPtr<FMassNetReplicationProfile> ServerProfile = FMassNetProfileBuilder::BuildFromComposition(
+			EntityManager->GetArchetypeComposition(Archetype), Exclusions);
+		AITEST_NOT_NULL("Expected the server to build a profile", ServerProfile.Get());
+		if (!ServerProfile.IsValid())
+		{
+			return false;
+		}
+
+		const TArray<const UScriptStruct*> WireTypes = ScopedHelpers::WireFragmentTypes(*ServerProfile);
+		AITEST_TRUE("The client's set is expected to be strictly smaller than the server's raw composition"
+			, WireTypes.Num() < UE_ARRAY_COUNT(FragmentTypes));
+		AITEST_TRUE("The marker is expected to survive into the client's set", WireTypes.Contains(ScopedHelpers::Marker()));
+
+		// Asserted before the SchemaId comparison: a rule that stopped arming would leave both ends
+		// classifying Cosmetic as per-frame, so the SchemaIds would still match and the equality below
+		// would pass over a broken scan.
+		const FMassNetFragmentFieldDesc* TargetDesc = ServerProfile->Fragments.FindByPredicate(
+			[Target](const FMassNetFragmentFieldDesc& Desc) { return Desc.FragmentType == Target; });
+		AITEST_NOT_NULL("Expected the scoped rule's target fragment in the server profile", TargetDesc);
+		if (TargetDesc == nullptr)
+		{
+			return false;
+		}
+		AITEST_EQUAL("The armed scoped rule is expected to have dropped 'Cosmetic', leaving one per-frame field"
+			, TargetDesc->Properties.Num(), 1);
+
+		AITEST_EQUAL("Server and client are expected to derive the same SchemaId from a payload-bearing marker"
+			, ScopedHelpers::ReplayClientSchemaId(Exclusions, WireTypes), ServerProfile->SchemaId);
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FScoped_ServerAndClientAgreeOnSchemaId, "System.Mass.IrisReplication.ProfileBuilder.Scoped.ServerAndClientAgreeOnSchemaId");
+
+
+// Negative control for the marker constraint: excluding the marker hides it from the wire, so the client
+// resolves a DIFFERENT rule set and the SchemaIds diverge. The cached project snapshot drops such rules
+// before this can happen, but this test builds its snapshot explicitly and so bypasses that - which is
+// also the one path where the divergence remains reachable in production.
+struct FScoped_ExcludedMarkerShipsInHeader : FExecutionTestBase
+{
+	virtual bool InstantTest() override
+	{
+		const UScriptStruct* Target = FReplicatedOnceTestFragment_Mixed::StaticStruct();
+		const FMassNetReplicationExclusions Exclusions = ScopedHelpers::MakeViaRegistry(
+			[Target](FMassNetReplicationExclusionRegistry& Registry)
+			{
+				Registry.RegisterExcludedProperty(Target, "Cosmetic", ScopedHelpers::Marker(), "TestSuite");
+				Registry.RegisterExcludedFragment(ScopedHelpers::Marker(), nullptr, "TestSuite");
+			});
+
+		// Through Marker() for the same reason as FScoped_WholeFragmentByArchetype: hard-coding it would
+		// make the wire-set assertion below pass vacuously if Marker() were ever repointed.
+		const UScriptStruct* FragmentTypes[] = { Target, ScopedHelpers::Marker() };
+		const FMassArchetypeHandle Archetype =
+			EntityManager->CreateArchetype(MakeArrayView(FragmentTypes, UE_ARRAY_COUNT(FragmentTypes)));
+
+		const TSharedPtr<FMassNetReplicationProfile> ServerProfile = FMassNetProfileBuilder::BuildFromComposition(
+			EntityManager->GetArchetypeComposition(Archetype), Exclusions);
+		AITEST_NOT_NULL("Expected the server to build a profile", ServerProfile.Get());
+		if (!ServerProfile.IsValid())
+		{
+			return false;
+		}
+
+		const TArray<const UScriptStruct*> WireTypes = ScopedHelpers::WireFragmentTypes(*ServerProfile);
+		AITEST_FALSE("An excluded marker is expected to be absent from the wire fragment set"
+			, WireTypes.Contains(ScopedHelpers::Marker()));
+
+		AITEST_FALSE("An armed marker absent from the wire set is expected to ship in the header"
+			, ServerProfile->ExtraScopePaths.IsEmpty());
+		AITEST_EQUAL("Shipping the marker is expected to keep the two ends on one SchemaId"
+			, ScopedHelpers::ReplayClientSchemaId(Exclusions, WireTypes, ServerProfile->ExtraScopePaths)
+			, ServerProfile->SchemaId);
+
+		// Without it the client cannot know the marker was there, which is the divergence the header field
+		// exists to remove.
+		AITEST_NOT_EQUAL("Dropping the shipped marker is expected to diverge the SchemaId again"
+			, ScopedHelpers::ReplayClientSchemaId(Exclusions, WireTypes), ServerProfile->SchemaId);
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FScoped_ExcludedMarkerShipsInHeader, "System.Mass.IrisReplication.ProfileBuilder.Scoped.ExcludedMarkerShipsInHeader");
+
+
+//-----------------------------------------------------------------------------
+// FMassNetReplicationExclusionRegistry: validation and folding
+//-----------------------------------------------------------------------------
+
+// A property name that resolves to nothing does not reach the folded snapshot, so it cannot become a rule
+// that silently matches nothing. Asserted on the fold, not on the registry's own state.
+struct FRegistry_RejectsUnknownProperty : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		GetTestRunner().AddExpectedErrorPlain(TEXT("does not exist"), EAutomationExpectedErrorFlags::Contains, 1);
+
+		const FMassNetReplicationExclusions Exclusions = ScopedHelpers::MakeViaRegistry(
+			[](FMassNetReplicationExclusionRegistry& Registry)
+			{
+				Registry.RegisterExcludedProperty(FReplicatedOnceTestFragment_Mixed::StaticStruct()
+					, "NoSuchProperty", ScopedHelpers::Marker(), "TestSuite");
+			});
+
+		AITEST_TRUE("A rule naming a non-existent property is expected to be dropped", Exclusions.IsEmpty());
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FRegistry_RejectsUnknownProperty, "System.Mass.IrisReplication.ProfileBuilder.Registry.RejectsUnknownProperty");
+
+
+// The target must be an FMassFragment; anything else could never appear in a profile.
+struct FRegistry_RejectsNonFragmentTarget : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		GetTestRunner().AddExpectedErrorPlain(TEXT("is not an FMassFragment"), EAutomationExpectedErrorFlags::Contains, 1);
+
+		const FMassNetReplicationExclusions Exclusions = ScopedHelpers::MakeViaRegistry(
+			[](FMassNetReplicationExclusionRegistry& Registry)
+			{
+				Registry.RegisterExcludedFragment(TBaseStructure<FVector>::Get(), ScopedHelpers::Marker(), "TestSuite");
+			});
+
+		AITEST_TRUE("A rule targeting a non-fragment struct is expected to be dropped", Exclusions.IsEmpty());
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FRegistry_RejectsNonFragmentTarget, "System.Mass.IrisReplication.ProfileBuilder.Registry.RejectsNonFragmentTarget");
+
+
+// NAME_None is how a whole-fragment rule is spelled, so a per-property entry point must not accept it -
+// otherwise the caller silently gets a far wider exclusion than they asked for.
+struct FRegistry_RejectsNonePropertyName : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		GetTestRunner().AddExpectedErrorPlain(TEXT("has no property name"), EAutomationExpectedErrorFlags::Contains, 1);
+
+		const FMassNetReplicationExclusions Exclusions = ScopedHelpers::MakeViaRegistry(
+			[](FMassNetReplicationExclusionRegistry& Registry)
+			{
+				Registry.RegisterExcludedProperty(FReplicatedOnceTestFragment_Mixed::StaticStruct()
+					, NAME_None, ScopedHelpers::Marker(), "TestSuite");
+			});
+
+		AITEST_TRUE("A per-property rule with no property name is expected to be dropped", Exclusions.IsEmpty());
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FRegistry_RejectsNonePropertyName, "System.Mass.IrisReplication.ProfileBuilder.Registry.RejectsNonePropertyName");
+
+
+// A null marker means unconditional, which folds straight into the flat maps: it needs no per-build
+// resolution and must behave exactly like the equivalent INI entry.
+struct FRegistry_UnconditionalFoldsFlat : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		const UScriptStruct* Type = FReplicatedOnceTestFragment_Mixed::StaticStruct();
+		const FMassNetReplicationExclusions Exclusions = ScopedHelpers::MakeViaRegistry(
+			[Type](FMassNetReplicationExclusionRegistry& Registry)
+			{
+				Registry.RegisterExcludedProperty(Type, "Cosmetic", /*RequiresFragment=*/nullptr, "TestSuite");
+			});
+
+		AITEST_EQUAL("An unconditional rule is expected to leave no scoped rules to resolve"
+			, Exclusions.ScopedRules.Num(), 0);
+
+		const FProperty* CosmeticProp = Type->FindPropertyByName(TEXT("Cosmetic"));
+		AITEST_NOT_NULL("Expected to find the Cosmetic property by reflection", CosmeticProp);
+		AITEST_TRUE("An unconditional rule is expected to apply against any fragment set"
+			, Exclusions.ResolveForFragmentSet({}).IsPropertyExcluded(Type, CosmeticProp));
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FRegistry_UnconditionalFoldsFlat, "System.Mass.IrisReplication.ProfileBuilder.Registry.UnconditionalFoldsFlat");
+
+
+// UnregisterBySource must take only the named owner's rules, so one module unloading cannot disarm
+// another's replication contract.
+struct FRegistry_UnregisterBySourceIsScoped : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		const UScriptStruct* Type = FReplicatedOnceTestFragment_Mixed::StaticStruct();
+		const FMassNetReplicationExclusions Exclusions = ScopedHelpers::MakeViaRegistry(
+			[Type](FMassNetReplicationExclusionRegistry& Registry)
+			{
+				Registry.RegisterExcludedProperty(Type, "Cosmetic", ScopedHelpers::Marker(), "GoingAway");
+				Registry.RegisterExcludedProperty(Type, "PerFrame", ScopedHelpers::Marker(), "Staying");
+				Registry.UnregisterBySource("GoingAway");
+			});
+
+		AITEST_EQUAL("Only the surviving owner's rule is expected to remain", Exclusions.ScopedRules.Num(), 1);
+		if (Exclusions.ScopedRules.Num() != 1)
+		{
+			return false;
+		}
+		AITEST_EQUAL("The remaining rule is expected to belong to the owner that stayed"
+			, Exclusions.ScopedRules[0].SourceOwner, FName("Staying"));
+		AITEST_EQUAL("The remaining rule is expected to keep its property", Exclusions.ScopedRules[0].Property, FName("PerFrame"));
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FRegistry_UnregisterBySourceIsScoped, "System.Mass.IrisReplication.ProfileBuilder.Registry.UnregisterBySourceIsScoped");
+
+
+// The three name fields a folded entry is built from, checked against the type they were derived from.
+// Pointer-free-ness itself is a property of FMassNetScopedExclusionEntry's declaration, not something
+// these assertions can catch - adding a UScriptStruct* member would leave this test passing.
+struct FRegistry_FoldedEntriesAreNameOnly : FAITestBase
+{
+	virtual bool InstantTest() override
+	{
+		const UScriptStruct* Type = FReplicatedOnceTestFragment_Mixed::StaticStruct();
+		const FMassNetReplicationExclusions Exclusions = ScopedHelpers::MakeScopedProperty(
+			Type, "Cosmetic", EMassNetScopedRuleKind::Exclude, ScopedHelpers::Marker());
+
+		AITEST_EQUAL("Expected exactly one folded scoped entry", Exclusions.ScopedRules.Num(), 1);
+		if (Exclusions.ScopedRules.Num() != 1)
+		{
+			return false;
+		}
+
+		const FMassNetScopedExclusionEntry& Entry = Exclusions.ScopedRules[0];
+		AITEST_EQUAL("The target path is expected to be the module-qualified name"
+			, Entry.TargetPath, FName(*Type->GetPathName()));
+		AITEST_EQUAL("The target short name is expected to key the per-property maps"
+			, Entry.TargetName, Type->GetFName());
+		AITEST_EQUAL("The marker is expected to be stored as a path name"
+			, Entry.RequiresFragmentPath, FName(*ScopedHelpers::Marker()->GetPathName()));
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FRegistry_FoldedEntriesAreNameOnly, "System.Mass.IrisReplication.ProfileBuilder.Registry.FoldedEntriesAreNameOnly");
 
 } // FMassNetProfileBuilderTest
 

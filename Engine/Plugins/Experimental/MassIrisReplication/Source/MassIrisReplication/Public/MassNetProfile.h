@@ -19,8 +19,14 @@ class IMassNetFragmentSerializer;
  */
 struct FMassNetFragmentFieldDesc
 {
-	/** The Mass fragment type. */
-	const UScriptStruct* FragmentType = nullptr;
+	explicit FMassNetFragmentFieldDesc(const UScriptStruct& InFragmentType)
+		: FragmentType(&InFragmentType)
+	{
+	}
+
+	/** The Mass fragment type. Never null: identity and slot layout are derived from separate traversals,
+	 *  so a descriptor they disagree about is made unrepresentable rather than detected. */
+	const UScriptStruct* FragmentType;
 
 	/**
 	 * Properties to replicate via the POD fast path. Empty when Serializer is set.
@@ -37,10 +43,10 @@ struct FMassNetFragmentFieldDesc
 	TArray<const FProperty*> Properties;
 
 	/**
-	 * ReplicateOnce POD fields: shipped once in the creation header at spawn, never in the
-	 * per-frame state slot. Classified by the project replication-exclusion settings, not by an
-	 * in-code marker, so they can be designated without editing the fragment. Same lifetime caveat
-	 * as Properties (dangle on hot-reload).
+	 * ReplicateOnce POD fields: shipped once in the creation header at spawn, never in the per-frame
+	 * state slot. Classified by the project replication-exclusion settings or a registry rule, not by an
+	 * in-code marker, so they can be designated without editing the fragment. Same lifetime caveat as
+	 * Properties (dangle on hot-reload).
 	 */
 	TArray<const FProperty*> InitialOnlyProperties;
 
@@ -59,6 +65,16 @@ struct FMassNetFragmentFieldDesc
 
 	/** Sum of InitialOnlyProperties sizes (this fragment's contribution to the header blob). */
 	uint32 InitialOnlyFieldSize = 0;
+
+	/**
+	 * True if the descriptor carries anything to send. Only the false direction is decisive: no payload
+	 * means the fragment is omitted, but true does not mean it reaches the wire - whole-fragment
+	 * exclusion is a separate decision the caller makes before scanning.
+	 */
+	bool HasPayload() const
+	{
+		return !Properties.IsEmpty() || !InitialOnlyProperties.IsEmpty() || Serializer != nullptr;
+	}
 };
 
 /**
@@ -73,6 +89,14 @@ struct FMassNetReplicationProfile
 
 	/** All fragments that have at least one replicated property. */
 	TArray<FMassNetFragmentFieldDesc> Fragments;
+
+	/**
+	 * Path names of scope markers that armed a rule for this archetype but carry no payload, so they are
+	 * absent from Fragments. Shipped in the creation header because the receiver resolves against the wire
+	 * set and could not otherwise know they were present. Not hashed into SchemaId: it is an input to the
+	 * classification the SchemaId already describes. Empty on a client-built profile and in the common case.
+	 */
+	TArray<FName> ExtraScopePaths;
 
 	/** Sum of per-frame replicated field sizes across all fragments (excludes initial-only). */
 	uint32 TotalReplicatedSize = 0;

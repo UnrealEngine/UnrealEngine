@@ -22,7 +22,7 @@ namespace UE::Net
  * changes in a way an older receiver would mis-deserialize. SchemaId covers fragment-
  * layout drift; this constant covers the header itself.
  */
-inline constexpr uint32 MassNetProtocolVersion = 2;
+inline constexpr uint32 MassNetProtocolVersion = 3;
 
 /**
  * Creation header for Mass Iris replication.
@@ -42,6 +42,14 @@ public:
 
 	/** Fragment type paths for client-side profile reconstruction. */
 	TArray<FString> FragmentTypePaths;
+
+	/**
+	 * Scope markers that armed a rule on the sender but are absent from FragmentTypePaths, so the receiver
+	 * cannot derive them. Resolution input, not payload: the client resolves against FragmentTypePaths plus
+	 * these, which is what makes the two ends arm the same rules. Normally empty, since a marker usually
+	 * replicates in its own right.
+	 */
+	TArray<FString> ExtraScopePaths;
 
 	/**
 	 * Packed initial-only (ReplicateOnce) field bytes, in fragment-sorted then property-iteration
