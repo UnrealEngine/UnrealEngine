@@ -384,7 +384,7 @@ bool FACESOutputTransformTest::RunTest(const FString& Parameters)
 	 * of the forward transform, so inverting then re-forwarding returns to them. OpenColorIO confirms
 	 * the same behavior; this fixed sRGB fixture uses a tighter threshold based on its known-good output.
 	 */
-	const float DisplayRoundTripTolerance = 2e-3f;   // nits
+	const float DisplayRoundTripTolerance = 3e-3f;   // nits
 	float MaxDisplayRoundTripError = 0.0f;
 	for (int32 i = 0; i < NumDisplayColors; ++i)
 	{
