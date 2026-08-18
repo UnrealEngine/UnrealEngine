@@ -11,6 +11,7 @@
 #include "Filters/FilterBase.h"
 #include "Filters/GenericFilter.h"
 #include "Filters/SBasicFilterBar.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/UICommandList.h"
 #include "IDetailsView.h"
 #include "ILiveLinkClient.h"
@@ -160,7 +161,8 @@ public:
 		SAssignNew(TextEntry, STextEntryPopup)
 			.Label(LOCTEXT("AddVirtualSubjectName", "New Virtual Subject Name"))
 			.DefaultText(FText::FromName(VirtualSubjectName))
-			.OnTextChanged(this, &SVirtualSubjectCreateDialog::HandleAddVirtualSubjectChanged);
+			.OnTextChanged(this, &SVirtualSubjectCreateDialog::HandleAddVirtualSubjectChanged)
+			.AutoFocus(false);
 
 		VirtualSubjectTextWidget = TextEntry;
 
@@ -243,6 +245,8 @@ public:
 			[
 				AsShared()
 			];
+
+		Window->GetOnWindowActivatedEvent().AddSP(this, &SVirtualSubjectCreateDialog::HandleWindowActivated);
 
 		PickerWindow = Window;
 
@@ -347,6 +351,22 @@ private:
 			return FReply::Handled();
 		}
 		return SWidget::OnKeyDown(MyGeometry, InKeyEvent);
+	}
+
+	/**
+	 * Puts keyboard focus on the subject name box so it can be typed into without clicking it first.
+	 *
+	 * This is why the text entry is built with AutoFocus disabled: that built-in auto-focus only triggers once
+	 * something in the window already holds focus, which ends up being the Add button on the user's first click.
+	 * Taking focus away from a pressed SButton releases it, so the button never reports that click.
+	 */
+	void HandleWindowActivated()
+	{
+		const TSharedPtr<STextEntryPopup> VirtualSubjectTextWidgetPin = VirtualSubjectTextWidget.Pin();
+		if (VirtualSubjectTextWidgetPin.IsValid() && FSlateApplication::Get().FindWidgetWindow(VirtualSubjectTextWidgetPin.ToSharedRef()).IsValid())
+		{
+			VirtualSubjectTextWidgetPin->FocusDefaultWidget();
+		}
 	}
 
 	/** Handles setting the error when changing the name of a new virtual subject. */
