@@ -77,10 +77,21 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefWorldCacheSampleMaterial)
 		if (bValidRayHit)
 		{
 			FGBufferData GBufferData = GetGBufferDataFromPayload(Payload);
-			EnvBRDFApproxFullyRough(GBufferData.DiffuseColor, GBufferData.SpecularColor);
 
 			Material.BaseColor = GBufferData.DiffuseColor;
 			Material.Emissive = Payload.GetRadiance();
+
+			EnvBRDFApproxFullyRough(Material.BaseColor, GBufferData.SpecularColor);
+
+			// Match the logic in BasePassPixelShader.usf
+			// MATERIAL_SHADINGMODEL_SUBSURFACE_PROFILE and MATERIAL_SHADINGMODEL_EYE are ignored from the following logic as the subsurface color does not contribute to them
+			if (GBufferData.ShadingModelID == SHADINGMODELID_SUBSURFACE 
+				|| GBufferData.ShadingModelID == SHADINGMODELID_PREINTEGRATED_SKIN 
+				|| GBufferData.ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE 
+				|| GBufferData.ShadingModelID == SHADINGMODELID_CLOTH)
+			{
+				Material.BaseColor += ExtractSubsurfaceColor(GBufferData);
+			}
 		}
 	}
 
