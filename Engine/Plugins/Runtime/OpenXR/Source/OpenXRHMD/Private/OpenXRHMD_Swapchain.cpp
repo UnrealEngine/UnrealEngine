@@ -260,7 +260,20 @@ XrSwapchain FOpenXRSwapchain::CreateSwapchain(XrSession InSession, uint32 Platfo
 	info.faceCount = (Dimension == ETextureDimension::TextureCube) ? 6 : 1;
 	info.arraySize = ArraySize;
 	info.mipCount = NumMips;
-	if (!XR_ENSURE(xrCreateSwapchain(InSession, &info, &Swapchain)))
+
+	XrResult Result = xrCreateSwapchain(InSession, &info, &Swapchain);
+	if (XR_FAILED(Result) && (Usage & XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT) != 0)
+	{
+		// Runtimes are allowed to not support XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT, in which case
+		// the spec requires failing with XR_ERROR_FEATURE_UNSUPPORTED (some, e.g. PICO OS 5.x,
+		// return XR_ERROR_VALIDATION_FAILURE instead). The bit is only needed for copies/clears
+		// into the swapchain images, so retry without it rather than failing creation entirely.
+		UE_LOGF(LogHMD, Error, "xrCreateSwapchain failed with result: %ls, retrying without XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT", OpenXRResultToString(Result));
+		info.usageFlags = Usage & ~XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT;
+		Result = xrCreateSwapchain(InSession, &info, &Swapchain);
+	}
+
+	if (!XR_ENSURE_WITH_CALLINFO(Result, "xrCreateSwapchain(InSession, &info, &Swapchain)"))
 	{
 		return XR_NULL_HANDLE;
 	}
