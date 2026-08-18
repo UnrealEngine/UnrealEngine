@@ -29,27 +29,27 @@ struct FSubmixEffectReverbSettings
 	bool bBypassEarlyReflections = false;
 
 	/** Reflections Delay - 0.0 < 0.007 < 0.3 Seconds - the time between the listener receiving the direct path sound and the first reflection */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = EarlyReflections, meta = (DisplayName = "Reflections Delay (seconds)", ClampMin = "0.0", ClampMax = "0.3", EditCondition = "!bBypass && !bBypassEarlyReflections"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = EarlyReflections, meta = (DisplayName = "Reflections Delay", ClampMin = "0.0", ClampMax = "0.3", EditCondition = "!bBypass && !bBypassEarlyReflections", Units = "Seconds"))
 	float ReflectionsDelay = 0.007f;
 
-	/** Reverb Gain High Frequency - 0.0 < 0.89 < 1.0 - attenuates the high frequency reflected sound */
+	/** Reverb Gain High Frequency - 0.0 < 1.0 - attenuates the high frequency reflected sound */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = EarlyReflections, meta = (DisplayName = "High Frequency Gain", ClampMin = "0.0", ClampMax = "1.0", EditCondition = "!bBypass && !bBypassEarlyReflections"))
 	float GainHF = 0.89f;
 
 	/** Reflections Gain - 0.0 < 0.05 < 3.16 - controls the amount of initial reflections */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = EarlyReflections, meta = (ClampMin = "0.0", ClampMax = "3.16", EditCondition = "!bBypass && !bBypassEarlyReflections"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = EarlyReflections, meta = (DisplayName = "Reflections Gain", ClampMin = "0.0", ClampMax = "3.16", EditCondition = "!bBypass && !bBypassEarlyReflections"))
 	float ReflectionsGain = 0.05f;
 
 	/** Bypasses late reflections. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = LateReflections)
 	bool bBypassLateReflections = false;
 
-	/** Late Reverb Delay - 0.0 < 0.011 < 0.1 Seconds - time difference between late reverb and first reflections */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = LateReflections, meta = (DisplayName = "Late Delay (seconds)", ClampMin = "0.0", ClampMax = "0.1", EditCondition = "!bBypass && !bBypassLateReflections"))
+	/** Late Reverb Delay - 0.0 to 0.1 Seconds - time difference between late reverb and first reflections */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = LateReflections, meta = (DisplayName = "Late Delay", ClampMin = "0.0", ClampMax = "0.1", EditCondition = "!bBypass && !bBypassLateReflections", Units = "Seconds"))
 	float LateDelay = 0.1f;
 
 	/** Decay Time - 0.1 < 1.49 < 20.0 Seconds - larger is more reverb */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = LateReflections, meta = (DisplayName = "Decay Time (seconds)", ClampMin = "0.1", ClampMax = "20.0", EditCondition = "!bBypass && !bBypassLateReflections"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = LateReflections, meta = (DisplayName = "Decay Time", ClampMin = "0.1", ClampMax = "20.0", EditCondition = "!bBypass && !bBypassLateReflections", Units = "Seconds"))
 	float DecayTime = 1.49f;
 
 	/** Density - 0.0 < 0.85 < 1.0 - Coloration of the late reverb - lower value is more grainy */
@@ -77,11 +77,11 @@ struct FSubmixEffectReverbSettings
 	float Gain = 0.0f;
 
 	// Overall wet level of the reverb effect
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Routing, meta = (EditCondition = "!bBypass", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "10.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Routing, meta = (DisplayName = "Wet Level", EditCondition = "!bBypass", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "10.0"))
 	float WetLevel = 0.3f;
 
 	// Overall dry level of the reverb effect
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Routing, meta = (EditCondition = "!bBypass", ClampMin = "0.0", ClampMax = "1.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Routing, meta = (DisplayName = "Dry Level", EditCondition = "!bBypass", ClampMin = "0.0", ClampMax = "1.0"))
 	float DryLevel = 0.0f;
 
 	/** Bypasses reverb */

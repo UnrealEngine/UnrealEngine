@@ -25,11 +25,11 @@ namespace Audio
 UENUM(BlueprintType)
 enum class ESubmixEffectDynamicsProcessorType : uint8
 {
-	Compressor = 0,
-	Limiter,
-	Expander,
-	Gate,
-	UpwardsCompressor,
+	Compressor = 0 UMETA(ToolTip="Reduces dynamic range when the audio signal crosses the threshold"),
+	Limiter UMETA(ToolTip="Aggressively reduces dynamic range, preventing audio going over the threshold"),
+	Expander UMETA(ToolTip="Increases dynamic range by attenuating signals below the threshold; signals above the threshold are unaffected"),
+	Gate UMETA(ToolTip="Aggressive Expander that mutes or aggressively reduces volume relative to the threshold"),
+	UpwardsCompressor UMETA(ToolTip="Reduces dynamic range by raising up quiet sounds relative to the threshold"),
 	Count UMETA(Hidden)
 };
 
@@ -146,11 +146,11 @@ struct FSubmixEffectDynamicProcessorFilterSettings
 	uint8 bEnabled : 1;
 
 	// The cutoff frequency of the HPF applied to key signal
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Filter, meta = (DisplayName = "Cutoff (Hz)", EditCondition = "bEnabled", ClampMin = "20.0", ClampMax = "20000.0", UIMin = "20.0", UIMax = "20000.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Filter, meta = (DisplayName = "Cutoff Frequency", EditCondition = "bEnabled", ClampMin = "20.0", ClampMax = "20000.0", UIMin = "20.0", UIMax = "20000.0", Units = "Hertz"))
 	float Cutoff;
 
 	// The gain of the filter shelf applied to the key signal
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Filter, meta = (DisplayName = "Gain (dB)", EditCondition = "bEnabled", ClampMin = "-60.0", ClampMax = "6.0", UIMin = "-60.0", UIMax = "6.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Filter, meta = (DisplayName = "Gain", EditCondition = "bEnabled", ClampMin = "-60.0", ClampMax = "6.0", UIMin = "-60.0", UIMax = "6.0", Units = "Decibels"))
 	float GainDb;
 
 	FSubmixEffectDynamicProcessorFilterSettings()
@@ -180,11 +180,11 @@ struct FSubmixEffectDynamicsProcessorSettings
 	ESubmixEffectDynamicsChannelLinkMode LinkMode = ESubmixEffectDynamicsChannelLinkMode::Average;
 
 	// The input gain of the dynamics processor
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = General, meta = (DisplayName = "Input Gain (dB)", UIMin = "-12.0", UIMax = "20.0", EditCondition = "!bBypass"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = General, meta = (DisplayName = "Input Gain", UIMin = "-12.0", UIMax = "20.0", EditCondition = "!bBypass", Units = "Decibels"))
 	float InputGainDb = 0.0f;
 
 	// The threshold at which to perform a dynamics processing operation
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Dynamics, meta = (DisplayName = "Threshold (dB)", ClampMin = "-60.0", ClampMax = "0.0", UIMin = "-60.0", UIMax = "0.0", EditCondition = "!bBypass"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Dynamics, meta = (DisplayName = "Threshold", ClampMin = "-60.0", ClampMax = "0.0", UIMin = "-60.0", UIMax = "0.0", EditCondition = "!bBypass", Units = "Decibels"))
 	float ThresholdDb = -6.0f;
 
 	// The dynamics processor ratio used for compression/expansion
@@ -194,19 +194,19 @@ struct FSubmixEffectDynamicsProcessorSettings
 	float Ratio = 1.5f;
 
 	// The knee bandwidth of the processor to use
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Dynamics, meta = (DisplayName = "Knee (dB)", ClampMin = "0.0", ClampMax = "20.0", UIMin = "0.0", UIMax = "20.0", EditCondition = "!bBypass"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Dynamics, meta = (DisplayName = "Knee", ClampMin = "0.0", ClampMax = "20.0", UIMin = "0.0", UIMax = "20.0", EditCondition = "!bBypass", Units = "Decibels"))
 	float KneeBandwidthDb = 10.0f;
 
 	// The amount of time to look ahead of the current audio (Allows for transients to be included in dynamics processing)
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Response,  meta = (DisplayName = "Look Ahead (ms)", ClampMin = "0.0", ClampMax = "50.0", UIMin = "0.0", UIMax = "50.0", EditCondition = "!bBypass"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Response,  meta = (DisplayName = "Look Ahead", ClampMin = "0.0", ClampMax = "50.0", UIMin = "0.0", UIMax = "50.0", EditCondition = "!bBypass", ForceUnits = "Milliseconds"))
 	float LookAheadMsec = 3.0f;
 
 	// The amount of time to ramp into any dynamics processing effect
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Response, meta = (DisplayName = "AttackTime (ms)", ClampMin = "1.0", ClampMax = "300.0", UIMin = "1.0", UIMax = "200.0", EditCondition = "!bBypass"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Response, meta = (DisplayName = "Attack Time", ClampMin = "1.0", ClampMax = "300.0", UIMin = "1.0", UIMax = "200.0", EditCondition = "!bBypass", ForceUnits = "Milliseconds"))
 	float AttackTimeMsec = 10.0f;
 
 	// The amount of time to release the dynamics processing effect
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Response, meta = (DisplayName = "Release Time (ms)", ClampMin = "20.0", ClampMax = "5000.0", UIMin = "20.0", UIMax = "5000.0", EditCondition = "!bBypass"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Response, meta = (DisplayName = "Release Time", ClampMin = "20.0", ClampMax = "5000.0", UIMin = "20.0", UIMax = "5000.0", EditCondition = "!bBypass", ForceUnits = "Milliseconds"))
 	float ReleaseTimeMsec = 100.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Sidechain, meta = (EditCondition = "!bBypass"))
@@ -237,14 +237,14 @@ struct FSubmixEffectDynamicsProcessorSettings
 
 	// Gain to apply to key signal if key source not set to default (input).
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Sidechain, meta = (
-		DisplayName = "External Input Gain (dB)",
+		DisplayName = "External Input Gain",
 		EditCondition = "!bBypass && KeySource != ESubmixEffectDynamicsKeySource::Default",
-		UIMin = "-60.0", UIMax = "30.0")
+		UIMin = "-60.0", UIMax = "30.0", Units = "Decibels")
 	)
 	float KeyGainDb = 0.0f;
 
 	// The output gain of the dynamics processor
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Output, meta = (DisplayName = "Output Gain (dB)", UIMin = "-60.0", UIMax = "30.0", EditCondition = "!bBypass"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Output, meta = (DisplayName = "Output Gain", UIMin = "-60.0", UIMax = "30.0", EditCondition = "!bBypass", Units = "Decibels"))
 	float OutputGainDb = 0.0f;
 
 	// High Shelf filter settings for key signal (external signal if supplied or input signal if not)

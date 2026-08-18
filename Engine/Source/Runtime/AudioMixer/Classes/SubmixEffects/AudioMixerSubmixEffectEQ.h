@@ -19,7 +19,7 @@ struct FSubmixEffectEQBand
 	GENERATED_USTRUCT_BODY()
 
 	// Cutoff frequency (in hz) of the EQ band
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Equalizer, meta = (EditCondition = "bEnabled", DisplayName = "Cutoff Frequency (hz)", ClampMin = "20.0", ClampMax = "20000.0", UIMin = "20.0", UIMax = "15000.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Equalizer, meta = (EditCondition = "bEnabled", DisplayName = "Cutoff Frequency", ClampMin = "20.0", ClampMax = "20000.0", UIMin = "20.0", UIMax = "15000.0", Units = "Hertz"))
 	float Frequency = 500.0f;
 
 	// The bandwidth, in octaves, of the EQ band
@@ -27,7 +27,7 @@ struct FSubmixEffectEQBand
 	float Bandwidth = 2.0f;
 
 	// The gain in decibels of the EQ band
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Equalizer, meta = (EditCondition = "bEnabled", DisplayName = "Gain (dB)", ClampMin = "-90.0", ClampMax = "20.0", UIMin = "-90.0", UIMax = "20.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Equalizer, meta = (EditCondition = "bEnabled", DisplayName = "Gain", ClampMin = "-90.0", ClampMax = "20.0", UIMin = "-90.0", UIMax = "20.0", Units = "Decibels"))
 	float GainDb = 0.0f;
 
 	// Whether or not the EQ band is enabled

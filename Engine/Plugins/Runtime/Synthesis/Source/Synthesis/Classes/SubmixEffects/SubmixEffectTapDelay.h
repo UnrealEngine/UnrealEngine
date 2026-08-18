@@ -52,11 +52,11 @@ struct FTapDelayInfo
 	ETapLineMode TapLineMode;
 
 	// Amount of time before this echo is heard in milliseconds.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Realtime, meta = (DisplayName = "Delay Length (ms)", ClampMin = "0.0", ClampMax = "10000"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Realtime, meta = (DisplayName = "Delay Length", ClampMin = "0.0", ClampMax = "10000", ForceUnits = "Milliseconds"))
 	float DelayLength;
 
 	// How loud this echo should be, in decibels.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Realtime, meta = (ClampMin = "-60.0", ClampMax = "6.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Realtime, meta = (ClampMin = "-60.0", ClampMax = "6.0", Units = "Decibels"))
 	float Gain;
 
 	// When the Tap Line Mode is set to Send To Channel, designates index of channel from which the echo should play.
@@ -66,7 +66,7 @@ struct FTapDelayInfo
 	// When the Tap Line Mode is set to Panning, designates the angle at which the echo should be panned.
 	// On Surround systems, 0 is directly in front of the listener, -90 is left, 90 is right, and 180/-180 is directly behind the listener.
 	// On Stereo systems, <-90 is fully in the left ear, and >90 is fully in the right ear
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Realtime, meta = (EditCondition = "TapLineMode == ETapLineMode::Panning", ClampMin = "-180.0", ClampMax = "180.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Realtime, meta = (DisplayName = "Pan Angle", EditCondition = "TapLineMode == ETapLineMode::Panning", ClampMin = "-180.0", ClampMax = "180.0", ForceUnits = "Degrees"))
 	float PanInDegrees;
 
 	UPROPERTY(Transient, meta = (IgnoreForMemberInitializationTest))
@@ -88,11 +88,11 @@ struct FSubmixEffectTapDelaySettings
 	GENERATED_USTRUCT_BODY()
 
 	// Maximum possible length for a delay, in milliseconds. Changing this at runtime will reset the effect.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Initialization, meta = (DisplayName = "Maximum Delay Length (ms)", ClampMin = "10.0", UIMin = "10.0", UIMax = "20000.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Initialization, meta = (DisplayName = "Maximum Delay Length", ClampMin = "10.0", UIMin = "10.0", UIMax = "20000.0", ForceUnits = "Milliseconds"))
 	float MaximumDelayLength = 10000.0f;
 
 	// Number of milliseconds over which a tap will reach it's set length and gain. Smaller values are more responsive, while larger values will make pitching less dramatic.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Realtime, meta = (DisplayName = "Interpolation Time (ms)", ClampMin = "0.0", UIMin = "0.0", UIMax = "20000.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Realtime, meta = (DisplayName = "Interpolation Time", ClampMin = "0.0", UIMin = "0.0", UIMax = "20000.0", ForceUnits = "Milliseconds"))
 	float InterpolationTime = 400.0f;
 
 	// Each tap's metadata

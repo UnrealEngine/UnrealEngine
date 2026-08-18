@@ -26,11 +26,11 @@ struct FSubmixEffectConvolutionReverbSettings
 	float NormalizationVolumeDb;
 
 	// Controls how much of the wet signal is mixed into the output, in Decibels
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixEffectPreset, meta = (DisplayName = "Wet Volume (dB)", ClampMin = "-96.0", ClampMax = "0.0"));
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixEffectPreset, meta = (DisplayName = "Wet Volume", ClampMin = "-96.0", ClampMax = "0.0", Units = "Decibels"))
 	float WetVolumeDb;
 
 	// Controls how much of the dry signal is mixed into the output, in Decibels
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixEffectPreset, meta = (DisplayName = "Dry Volume (dB)", ClampMin = "-96.0", ClampMax = "0.0"));
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixEffectPreset, meta = (DisplayName = "Dry Volume", ClampMin = "-96.0", ClampMax = "0.0", Units = "Decibels"))
 	float DryVolumeDb;
 
 	/* If true, input audio is directly routed to output audio with applying any effect. */
@@ -52,11 +52,11 @@ struct FSubmixEffectConvolutionReverbSettings
 	bool bMixReverbOutputToOutputChannelFormat;
 
 	/* Amount of audio to be sent to rear channels in quad/surround configurations */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SubmixEffectPreset|Surround", meta = (DisplayName = "Surround Rear Channel Bleed (dB)", EditCondition = "bMixReverbOutputToOutputChannelFormat && !bBypass", ClampMin = "-60.0", UIMin = "-60.0", ClampMax = "15.0", UIMax = "15.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SubmixEffectPreset|Surround", meta = (DisplayName = "Surround Rear Channel Bleed", EditCondition = "bMixReverbOutputToOutputChannelFormat && !bBypass", ClampMin = "-60.0", UIMin = "-60.0", ClampMax = "15.0", UIMax = "15.0", Units = "Decibels"))
 	float SurroundRearChannelBleedDb;
 
 	/* If true, rear channel bleed sends will have their phase inverted. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SumixEffectPreset|Surround", meta = (EditCondition = "bMixReverbOutputToOutputChannelFormat && !bBypass"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SubmixEffectPreset|Surround", meta = (EditCondition = "bMixReverbOutputToOutputChannelFormat && !bBypass"))
 	bool bInvertRearChannelBleedPhase;
 
 	/* If true, send Surround Rear Channel Bleed Amount sends front left to back right and vice versa */

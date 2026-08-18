@@ -19,7 +19,7 @@ struct FSubmixEffectStereoToQuadSettings
 	bool bFlipChannels = false;
 
 	// The gain (in decibels) of the rear channels
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "StereoToQuad")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "StereoToQuad", meta = (DisplayName = "Rear Channel Gain", ClampMin = "-90.0", ClampMax = "20.0", UIMin = "-90.0", UIMax = "20.0", Units = "Decibels"))
 	float RearChannelGain = 0.0f;
 };
 

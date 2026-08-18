@@ -19,7 +19,7 @@ struct FSubmixEffectStereoDelaySettings
 	EStereoDelaySourceEffect DelayMode = EStereoDelaySourceEffect::PingPong;
 
 	// The base amount of delay in the left and right channels of the delay line.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Delay", meta = (ClampMin = "0.0", ClampMax = "2000.0", UIMin = "0.0", UIMax = "2000.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Delay", meta = (DisplayName = "Delay Time", ClampMin = "0.0", ClampMax = "2000.0", UIMin = "0.0", UIMax = "2000.0", ForceUnits = "Milliseconds"))
 	float DelayTimeMsec = 500.0f;
 
 	// The amount of audio to feedback into the delay line once the delay has been tapped.
@@ -47,11 +47,11 @@ struct FSubmixEffectStereoDelaySettings
 	EStereoDelayFiltertype FilterType = EStereoDelayFiltertype::Lowpass;
 
 	// Cutoff frequency of the filter
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Delay", meta = (ClampMin = "20.0", ClampMax = "20000", UIMin = "20.0", UIMax = "20000", EditCondition = "bFilterEnabled"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Delay", meta = (DisplayName = "Filter Frequency", ClampMin = "20.0", ClampMax = "20000", UIMin = "20.0", UIMax = "20000", EditCondition = "bFilterEnabled", Units = "Hertz"))
 	float FilterFrequency = 20000.0f;
 
 	// Q of the filter
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Delay", meta = (ClampMin = "0.5", ClampMax = "10.0", UIMin = "0.5", UIMax = "10.0", EditCondition = "bFilterEnabled"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Delay", meta = (DisplayName = "Filter Q", ClampMin = "0.5", ClampMax = "10.0", UIMin = "0.5", UIMax = "10.0", EditCondition = "bFilterEnabled"))
 	float FilterQ = 2.0f;
 };
 

@@ -22,15 +22,15 @@ struct FSubmixEffectDelaySettings
 	GENERATED_USTRUCT_BODY()
 
 	// Maximum possible length for a delay, in milliseconds. Changing this at runtime will reset the effect.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Initialization, meta = (DisplayName = "Maximum Delay Length (ms)", ClampMin = "10.0", UIMin = "10.0", UIMax = "20000.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Initialization, meta = (DisplayName = "Maximum Delay Length", ClampMin = "10.0", UIMin = "10.0", UIMax = "20000.0", ForceUnits = "Milliseconds"))
 	float MaximumDelayLength = 2000.0f;
 
 	// Number of milliseconds over which a tap will reach it's set length and gain. Smaller values are more responsive, while larger values will make pitching less dramatic.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Realtime, meta = (DisplayName = "Interpolation Time (ms)", ClampMin = "0.0", UIMin = "0.0", UIMax = "20000.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Realtime, meta = (DisplayName = "Interpolation Time", ClampMin = "0.0", UIMin = "0.0", UIMax = "20000.0", ForceUnits = "Milliseconds"))
 	float InterpolationTime = 400.0f;
 
-	// Number of milliseconds of delay.  Caps at max delay at runtime.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Realtime, meta = (DisplayName = "Delay Length (ms)", ClampMin = "0.0", UIMin = "0.0", UIMax = "20000.0"))
+	// Number of milliseconds of delay. Clamped to Maximum Delay Length at runtime.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Realtime, meta = (DisplayName = "Delay Length", ClampMin = "0.0", UIMin = "0.0", UIMax = "20000.0", ForceUnits = "Milliseconds"))
 	float DelayLength = 1000.0f;
 };
 

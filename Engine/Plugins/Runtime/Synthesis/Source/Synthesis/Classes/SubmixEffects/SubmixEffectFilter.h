@@ -11,10 +11,10 @@
 UENUM(BlueprintType)
 enum class ESubmixFilterType : uint8
 {
-	LowPass = 0,
-	HighPass,
-	BandPass,
-	BandStop,
+	LowPass = 0 UMETA(ToolTip="Reduces frequencies above the Cutoff Frequency, reducing the higher frequency content"),
+	HighPass UMETA(ToolTip="Reduces frequencies below the Cutoff Frequency, reducing the lower frequency content"),
+	BandPass UMETA(ToolTip="Lets frequencies pass within a range of the Cutoff Frequency, with the range controlled by Resonance (Q)"),
+	BandStop UMETA(DisplayName="Notch", ToolTip="Reduces frequencies directly at the Cutoff Frequency, with the total affected frequencies controlled by Resonance (Q)"),
 	Count UMETA(Hidden)
 };
 
@@ -46,7 +46,7 @@ struct FSubmixEffectFilterSettings
 	ESubmixFilterAlgorithm FilterAlgorithm = ESubmixFilterAlgorithm::OnePole;
 
 	// The output filter cutoff frequency (hz) [0.0, 20000.0]
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Filter, meta = (DisplayName = "Cutoff Frequency (hz)", ClampMin = "0.0", ClampMax = "20000.0", UIMin = "0.0", UIMax = "20000.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Filter, meta = (DisplayName = "Cutoff Frequency", ClampMin = "0.0", ClampMax = "20000.0", UIMin = "0.0", UIMax = "20000.0", Units = "Hertz"))
 	float FilterFrequency = 20000.0f;
 
 	// The output filter resonance (Q) [0.5, 10]

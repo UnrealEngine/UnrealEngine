@@ -13,16 +13,16 @@ struct FSubmixEffectFlexiverbSettings
 {
 	GENERATED_USTRUCT_BODY()
 	
-	/** PreDelay - 0.01 < 10.0 < 40.0 - Amount of delay to the first echo in milliseconds. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ReverbParameters, meta = (DisplayName = "Pre Delay (ms)", ClampMin = "0.01", ClampMax = "30"))
+	/** PreDelay - 0.01 < 10.0 < 30.0 - Amount of delay to the first echo in milliseconds. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ReverbParameters, meta = (DisplayName = "Pre Delay", ClampMin = "0.01", ClampMax = "30", ForceUnits = "Milliseconds"))
 	float PreDelay;
 
 	/** Time in seconds it will take for the impulse response to decay to -60 dB. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ReverbParameters, meta = (DisplayName = "Decay Time (seconds)", ClampMin = "0.4", ClampMax = "5.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ReverbParameters, meta = (DisplayName = "Decay Time", ClampMin = "0.4", ClampMax = "5.0", Units = "Seconds"))
 	float DecayTime;
 
-	/** Room Dampening - 0.0 < 0.85 < 1.0 - Frequency at which the room dampens.*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ReverbParameters, meta = (ClampMin = "60.0", ClampMax = "12000.0"))
+	/** Room Dampening - Frequency at which the room dampens.*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ReverbParameters, meta = (ClampMin = "60.0", ClampMax = "12000.0", Units = "Hertz"))
 	float RoomDampening;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ReverbParameters, meta = (ClampMin = "2", ClampMax = "6"))
