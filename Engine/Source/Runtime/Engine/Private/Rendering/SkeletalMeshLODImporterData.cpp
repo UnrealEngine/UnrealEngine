@@ -2217,7 +2217,7 @@ bool FSkeletalMeshImportData::GetMeshDescription(const USkeletalMesh* InSkeletal
 			}
 		}
 
-		if (bAlignWithMaterialSlots)
+		if (bAlignWithMaterialSlots && InSkeletalMesh)
 		{
 			const TArray<FSkeletalMaterial>& MeshMaterials = InSkeletalMesh->GetMaterials();
 			OutMeshDescription.ReserveNewPolygonGroups(MeshMaterials.Num());
