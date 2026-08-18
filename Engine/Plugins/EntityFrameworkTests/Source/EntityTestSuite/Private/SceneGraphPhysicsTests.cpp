@@ -1,10 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SceneGraphPhysicsTests.h"
+#include "AutoRTFM.h"
 #include "EntityTestUtils.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/App.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "EntityVerseEngineSubsystem.h"
 #include "Modules/ModuleManager.h"
+#include "ProfilingDebugging/MiscTrace.h"
+#include "ProfilingDebugging/TraceAuxiliary.h"
 #include "Templates/Function.h"
 #include "Tests/EnsureScope.h"
 #include "Tests/NetTestHelpers.h"
@@ -14,10 +23,23 @@
 #include "VerseString.h"
 #include "VerseVM/VVMExecutionContext.h"
 #include "VerseVM/VVMNames.h"
+#include "VerseVM/VVMVerseEnum.h"
 #include "Chaos/ChaosScene.h"
 #include "Chaos/PBDRigidsEvolutionGBF.h"
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
+
+// Only pulled in for the recording code, which is compiled out with it. EntityTestSuite.Build.cs takes the
+// modules these live in on the same condition, so unguarded they would not resolve in a build without CVD.
+#if WITH_CHAOS_VISUAL_DEBUGGER
+#include "Chaos/Framework/PhysicsSolverBase.h"
+#include "ChaosSolversModule.h"
+#include "ChaosVDRuntimeModule.h"
+#include "ChaosVisualDebugger/ChaosVDOptionalDataChannel.h"
+#include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
+#include "RemoteSessionsManager.h"
+#include "TraceDataRelayTransport.h"
+#endif // WITH_CHAOS_VISUAL_DEBUGGER
 
 #include "Component.h"
 #include "Entity.h"
@@ -33,6 +55,8 @@
 #include "ReplicationEntityComponent.h"
 #include "TransformEntityComponent.h"
 
+#include "EntityTestSuite.EntityTestSuite.TestPhysicsHook.gen.ipp"
+#include "EntityTestSuite.TestPhysicsHook.physics_test.gen.ipp"
 #include "EntityTestSuite.TestPhysicsHook.test_physics_result.gen.ipp"
 #include "EntityTestSuite.TestPhysicsHook.test_physics_component.gen.ipp"
 #include "EntityTestSuite.TestPhysicsHook.test_physics_predicts_component.gen.ipp"
@@ -40,6 +64,606 @@
 #include "EntityTestSuite.TestPhysicsHook.test_physics_sphere_mesh_component.gen.ipp"
 #include "EntityTestSuite.TestPhysicsHook.test_physics_cube_part.gen.ipp"
 #include "EntityTestSuite.TestPhysicsHook.test_physics_cube_mesh_component.gen.ipp"
+
+namespace verse
+{
+	namespace TestPhysicsHook
+	{
+#if WITH_CHAOS_VISUAL_DEBUGGER
+		/** Where the traces and the file naming them go. EngineDir works out the branch, so this is right anywhere. */
+		static FString GetTestOutputDirectory()
+		{
+			return FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Programs/AutomationTool/Saved/Logs/SceneGraphPhysicsTests"));
+		}
+
+		// Which CVD data channels were on before BeginCVD changed them. Cleared between recordings, so a restart
+		// cannot save our own narrowed set as if it were the original.
+		static TMap<FName, bool> SavedDataChannelStates;
+
+		// Testcases that called BeginCVD but not yet EndCVD. Overlapping testcases share one recording, which
+		// stays open until this empties. The same name twice means two entries, so it takes two EndCVD calls.
+		static TArray<FString> OutstandingTestcaseNames;
+
+		// File listing which testcases went into the current recording. Empty when no recording is open.
+		static FString CurrentMappingFilePath;
+
+		// The trace the open testcases are recording into, and whether anything worth looking at happened in it.
+		// One recording can hold several testcases, so one failure keeps it on behalf of all of them.
+		static FString CurrentRecordingPath;
+		static bool bKeepRecording = false;
+
+		// How much recording time the open testcases asked for, and how much has gone by. When the second passes
+		// the first the recording stops, so a testcase that never calls EndCVD cannot keep it open for a whole
+		// automation run. Only AwaitPhysTask counts time, so nothing stops it on the visualizer path.
+		static float ReservedRecordingSeconds = 0.0f;
+		static float RecordedSeconds = 0.0f;
+
+		/**
+		 * Gives a testcase the recording time it asked for, counted from now so one joining a recording already in
+		 * progress still gets its full share. Only ever raises the limit, so a short testcase cannot cut a long
+		 * one short.
+		 * @param Timeout Seconds of recording this testcase needs from here.
+		 */
+		static void ReserveRecordingTime(const double Timeout)
+		{
+			ReservedRecordingSeconds = FMath::Max(ReservedRecordingSeconds, RecordedSeconds + static_cast<float>(Timeout));
+		}
+
+		/** Appends one line to the mapping naming the current recording. Does nothing when there is no mapping. */
+		static void AppendToTestcaseMapping(const FString& Line)
+		{
+			if (CurrentMappingFilePath.IsEmpty())
+			{
+				return;
+			}
+
+			// Written as each name arrives rather than at the end, so a testcase that takes the process down with
+			// it still leaves a record of which trace was its own
+			if (!FFileHelper::SaveStringToFile(Line + LINE_TERMINATOR, *CurrentMappingFilePath,
+				FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append))
+			{
+				UE_LOGF(LogEntity, Warning, "Failed to append to the CVD testcase mapping '%ls'", *CurrentMappingFilePath);
+			}
+		}
+
+		/**
+		 * Records only the solver data these tests care about. OverrideDefaultEnabledDataChannels replaces the whole
+		 * set rather than adding to it, so the capture comes out the same whatever was toggled on beforehand.
+		 */
+		static void SaveAndOverrideDataChannels()
+		{
+			using namespace Chaos::VisualDebugger;
+
+			FChaosVDDataChannelsManager& ChannelsManager = FChaosVDDataChannelsManager::Get();
+
+			if (SavedDataChannelStates.IsEmpty())
+			{
+				ChannelsManager.EnumerateDataChannels([](const TWeakPtr<FChaosVDOptionalDataChannel>& WeakChannel)
+				{
+					if (const TSharedPtr<FChaosVDOptionalDataChannel> Channel = WeakChannel.Pin())
+					{
+						// The rest are locked, and are exactly the ones OverrideDefaultEnabledDataChannels leaves alone
+						if (Channel->CanChangeEnabledState())
+						{
+							SavedDataChannelStates.Add(Channel->GetId(), Channel->IsChannelEnabled());
+						}
+					}
+
+					return true;
+				});
+			}
+
+			const TArray<TSharedPtr<FChaosVDOptionalDataChannel>> ChannelsWanted
+			{
+				CVDDC_Default,
+				CVDDC_EvolutionEnd,
+				CVDDC_EvolutionStart,
+				CVDDC_PostIntegrate,
+				CVDDC_PreConstraintSolve,
+				CVDDC_PostConstraintSolve,
+				CVDDC_CollisionDetectionNarrowPhase,
+				CVDDC_EndOfEvolutionCollisionConstraints,
+				CVDDC_JointLinearConstraints,
+				CVDDC_JointNonLinearConstraints,
+				CVDDC_SceneQueries,
+				CVDDC_ResimDetails,
+				CVDDC_CameraPaths,
+			};
+
+			TArray<FString> ChannelIdsToEnable;
+			ChannelIdsToEnable.Reserve(ChannelsWanted.Num());
+
+			for (const TSharedPtr<FChaosVDOptionalDataChannel>& Channel : ChannelsWanted)
+			{
+				if (Channel)
+				{
+					ChannelIdsToEnable.Add(Channel->GetId().ToString());
+				}
+			}
+
+			FChaosVisualDebuggerTrace::OverrideDefaultEnabledDataChannels(ChannelIdsToEnable);
+		}
+
+		/**
+		 * Puts back the data channels BeginCVD narrowed. Does nothing when there was no override to undo.
+		 *
+		 * Restoring the per channel flags is the whole undo, despite what the name of the call being undone
+		 * suggests. OverrideDefaultEnabledDataChannels keeps no list: it calls SetChannelEnabled on every channel
+		 * that allows it and returns, so the saved flags are the only state it touched. The one override that does
+		 * outlive a recording is -CVDDataChannelsOverride, which the engine re-reads from the command line each
+		 * time recording starts and is not ours to put back.
+		 */
+		static void RestoreOverriddenDataChannels()
+		{
+			using namespace Chaos::VisualDebugger;
+
+			FChaosVDDataChannelsManager& ChannelsManager = FChaosVDDataChannelsManager::Get();
+
+			for (const TPair<FName, bool>& SavedChannelState : SavedDataChannelStates)
+			{
+				if (const TSharedPtr<FChaosVDOptionalDataChannel> Channel = ChannelsManager.GetChannelById(SavedChannelState.Key).Pin())
+				{
+					Channel->SetChannelEnabled(SavedChannelState.Value);
+				}
+			}
+
+			SavedDataChannelStates.Empty();
+		}
+
+		/** Whether the running testcase has already logged a real error. Expected messages do not count, and there
+		 *  is no current test outside an automation run. */
+		static bool CurrentTestcaseHasErrors()
+		{
+			const FAutomationTestBase* CurrentTest = FAutomationTestFramework::Get().GetCurrentTest();
+			return CurrentTest && CurrentTest->HasAnyErrors();
+		}
+
+		/**
+		 * Waits for the trace to actually shut down. StopRecording does not do it: it asks the trace worker thread
+		 * to close, and that lands a few milliseconds later. So anything that depends on the trace being down has
+		 * to wait for this rather than for StopRecording returning. The worker closes the file before clearing the
+		 * flag IsConnected reads, which is what makes the flag a safe signal.
+		 *
+		 * IsConnected asks about the process rather than about our recording, which is the right question here:
+		 * Trace has no multi session support, so StartRecording takes over any session already running instead of
+		 * joining it. Whatever connection this is waiting on is therefore the one we started.
+		 * @return Whether the trace went down before the wait ran out.
+		 */
+		static bool WaitForTraceShutdown()
+		{
+			constexpr double MaxWaitSeconds = 5.0;
+			const double WaitStartedSeconds = FPlatformTime::Seconds();
+
+			while (FTraceAuxiliary::IsConnected())
+			{
+				if (FPlatformTime::Seconds() - WaitStartedSeconds > MaxWaitSeconds)
+				{
+					return false;
+				}
+
+				FPlatformProcess::Sleep(0.01f);
+			}
+
+			return true;
+		}
+
+		/**
+		 * Removes a trace file. Only call once WaitForTraceShutdown has said the trace let go of it, since deleting
+		 * one that might still be open is worse than keeping one nobody wanted.
+		 * @param TracePath Full path of the .utrace to remove.
+		 * @return Whether the file is gone.
+		 */
+		static bool DeleteClosedTrace(const FString& TracePath)
+		{
+			if (TracePath.IsEmpty())
+			{
+				return false;
+			}
+
+			constexpr bool bRequireExists = false;
+			constexpr bool bEvenReadOnly = false;
+			constexpr bool bQuiet = true;
+			if (!IFileManager::Get().Delete(*TracePath, bRequireExists, bEvenReadOnly, bQuiet))
+			{
+				UE_LOGF(LogEntity, Warning, "Could not delete the CVD trace '%ls'", *FPaths::GetCleanFilename(TracePath));
+				return false;
+			}
+
+			return true;
+		}
+
+		/**
+		 * Deletes the recording that just stopped, for when every testcase in it passed and nobody wants it. Only
+		 * the ones worth looking at are left behind, because this folder is uploaded rather than cleaned up.
+		 * @param bTraceClosed Whether the stop that preceded this saw the trace all the way down.
+		 */
+		static void DiscardRecording(const bool bTraceClosed)
+		{
+			if (CurrentRecordingPath.IsEmpty())
+			{
+				return;
+			}
+
+			if (!bTraceClosed)
+			{
+				UE_LOGF(LogEntity, Warning, "CVD trace '%ls' was still open after being stopped, so it is being kept", *FPaths::GetCleanFilename(CurrentRecordingPath));
+				return;
+			}
+
+			if (DeleteClosedTrace(CurrentRecordingPath))
+			{
+				// The mapping already names this trace, so say it is gone rather than leaving a line pointing at nothing
+				AppendToTestcaseMapping(TEXT("    (all passed, trace deleted)"));
+			}
+		}
+
+		/** Drops the holds and reservations tied to a recording that is over, whether EndCVD ended it or not. */
+		static void ForgetRecording()
+		{
+			OutstandingTestcaseNames.Empty();
+			CurrentMappingFilePath.Empty();
+			CurrentRecordingPath.Empty();
+			bKeepRecording = false;
+			ReservedRecordingSeconds = 0.0f;
+			RecordedSeconds = 0.0f;
+			RestoreOverriddenDataChannels();
+		}
+
+		/**
+		 * Holds every physics solver still for as long as it exists.
+		 *
+		 * Recording is not live when StartRecording returns. The trace system finishes connecting on its own thread
+		 * and switches recording on later, at a moment nobody picks. If that lands part way through a solver frame,
+		 * that frame began with recording off and so never wrote its opening marker, and its remaining steps then
+		 * ensure on the marker they cannot find. An ensure logs an error, which fails whichever testcase is running.
+		 *
+		 * Draining the solvers and putting them in single threaded mode means no frame is in flight while we wait,
+		 * so there is nothing for it to land inside. Single threaded does not mean nothing runs, it means an
+		 * advance would run here on the game thread, and the game thread is busy waiting, so nothing asks for one.
+		 * FPhysScene_Chaos saves and restores the threading mode around its resim work the same way.
+		 */
+		struct FScopedHeldSolvers
+		{
+			FScopedHeldSolvers()
+			{
+				using namespace Chaos;
+
+				if (const FChaosSolversModule* ChaosModule = FChaosSolversModule::GetModule())
+				{
+					// Copied, because SetThreadingMode_External can run queued game thread work, and anything that
+					// added a solver would resize the module's own array while we are walking it
+					const TArray<FPhysicsSolverBase*> Solvers = ChaosModule->GetAllSolvers();
+					for (FPhysicsSolverBase* Solver : Solvers)
+					{
+						if (Solver)
+						{
+							RestoreModes.Emplace(Solver, Solver->GetThreadingMode());
+
+							// Waits out an advance already running, and keeps the next one off a worker thread
+							Solver->SetThreadingMode_External(EThreadingModeTemp::SingleThread);
+						}
+					}
+				}
+			}
+
+			~FScopedHeldSolvers()
+			{
+				for (const TPair<Chaos::FPhysicsSolverBase*, Chaos::EThreadingModeTemp>& RestoreMode : RestoreModes)
+				{
+					RestoreMode.Key->SetThreadingMode_External(RestoreMode.Value);
+				}
+			}
+
+			FScopedHeldSolvers(const FScopedHeldSolvers&) = delete;
+			FScopedHeldSolvers& operator=(const FScopedHeldSolvers&) = delete;
+
+		private:
+			// Raw pointers are safe because only a world tick makes or destroys a solver, and holding this never
+			// gets back to one. It does get back to Slate and queued game thread work, so do not read it as
+			// nothing else running.
+			TArray<TPair<Chaos::FPhysicsSolverBase*, Chaos::EThreadingModeTemp>> RestoreModes;
+		};
+
+		/**
+		 * Stops with the solvers held, for the same reason starting holds them. The engine only closes a frame's
+		 * opening marker while recording is still on, so stopping mid frame leaves that marker behind. The next
+		 * frame finds the stale one instead of nothing, and files its steps under the wrong solver in silence.
+		 *
+		 * Waits for the trace to go down before returning, rather than just for StopRecording. Trace finishes
+		 * closing on its own thread a few milliseconds later, and while that close is pending it refuses to open
+		 * another file at all, so a testcase starting its recording inside that window would silently get none.
+		 * @return Whether the trace was down by the time this returned.
+		 */
+		static bool StopSharedRecording(FChaosVDRuntimeModule& CVDModule)
+		{
+			FScopedHeldSolvers HeldSolvers;
+
+			// May have stopped itself already, which StopRecording warns about
+			if (CVDModule.IsRecording())
+			{
+				CVDModule.StopRecording();
+			}
+
+			return WaitForTraceShutdown();
+		}
+
+		/** The debugger still picks the file name, so traces are named as usual. We only pick the folder. */
+		static FString BuildRecordingPath(const FChaosVDRuntimeModule& CVDModule)
+		{
+			FString FileName;
+			CVDModule.GenerateRecordingFileName(FileName);
+
+			return GetTestOutputDirectory() / FileName;
+		}
+
+		/**
+		 * Starts the recording that overlapping testcases share, and names it in the mapping.
+		 * @param Timeout Seconds of recorded time the first testcase needs.
+		 * @return Whether the recording started.
+		 */
+		static bool StartSharedRecording(FChaosVDRuntimeModule& CVDModule, const double Timeout)
+		{
+			using namespace UE::TraceBasedDebuggers;
+
+			const FString RecordingPath = BuildRecordingPath(CVDModule);
+
+			// Trace would create this folder itself, but the mapping file is written with FFileHelper, which will not
+			const FString RecordingDirectory = FPaths::GetPath(RecordingPath);
+			if (!IFileManager::Get().DirectoryExists(*RecordingDirectory)
+				&& !IFileManager::Get().MakeDirectory(*RecordingDirectory, /*Tree*/ true))
+			{
+				UE_LOGF(LogEntity, Warning, "Could not create the CVD recording directory '%ls'", *RecordingDirectory);
+				return false;
+			}
+
+			ReserveRecordingTime(Timeout);
+
+			// Set before starting, the same order the engine uses for a remote CVD session. Anyone who passed
+			// -CVDDataChannelsOverride still wins.
+			SaveAndOverrideDataChannels();
+
+			// Naming a target means the debugger skips generating a name, and skips its default folder with it
+			FStartRecordingCommandMessage StartCommand;
+			StartCommand.RecordingMode = ERecordingMode::File;
+			StartCommand.TransportMode = ETraceTransportMode::FileSystem;
+			StartCommand.Target = RecordingPath;
+
+			// Marks the recording as ours, not a remote session's. Leaving it unset trips an ensure, which would
+			// fail the very testcase we are recording
+			StartCommand.InstanceId = FApp::GetInstanceId();
+
+			{
+				// Held across both the start and the wait, so recording cannot come up mid frame
+				FScopedHeldSolvers HeldSolvers;
+
+				CVDModule.StartRecording(StartCommand);
+
+				if (!CVDModule.IsRecording())
+				{
+					// Returning false leaves nothing that would call EndCVD, so undo it here
+					ForgetRecording();
+					return false;
+				}
+
+				// StartRecording returns before recording is actually live. Waiting here is what makes the hold
+				// above worth having, and it also stops the recording missing the first frames of the testcase.
+				constexpr float MaxWaitForRecordingSeconds = 5.0f;
+				if (!CVDModule.WaitForTraceChannelsEnabled(MaxWaitForRecordingSeconds))
+				{
+					// Give the capture up rather than break the testcase it was meant to help
+					UE_LOGF(LogEntity, Warning, "CVD recording did not come up within %.0f seconds, so '%ls' is not being recorded", MaxWaitForRecordingSeconds, *FPaths::GetCleanFilename(RecordingPath));
+
+					// Asked while the session is still up, because once it stops there is no target left to read
+					const FString AbandonedPath = CVDModule.GetCurrentTraceConnectionDetails().TraceTarget;
+
+					if (CVDModule.IsRecording())
+					{
+						CVDModule.StopRecording();
+					}
+
+					// Still holding the solvers, because a connection that was mid flight can switch recording on
+					// after StopRecording returns. Releasing before the trace is down would let that land part way
+					// through a frame, which is the one thing the hold is for.
+					const bool bTraceClosed = WaitForTraceShutdown();
+
+					// Trace opens its file when it connects, so giving up here still leaves one behind. Nothing
+					// usable reached it, since the channels it was waiting on never came up, and no mapping line
+					// names it, so keeping it would only put an unexplained trace in a folder that gets uploaded.
+					if (bTraceClosed)
+					{
+						DeleteClosedTrace(AbandonedPath.IsEmpty() ? RecordingPath : AbandonedPath);
+					}
+
+					ForgetRecording();
+					return false;
+				}
+			}
+
+			// Read back instead of reusing our own path: with -tracefiletimestamps trace adds a stamp to the file
+			// name, and the mapping has to name the file that really exists. Only the name changes, not the folder
+			const FString StartedPath = CVDModule.GetCurrentTraceConnectionDetails().TraceTarget;
+			CurrentRecordingPath = StartedPath.IsEmpty() ? RecordingPath : StartedPath;
+
+			CurrentMappingFilePath = RecordingDirectory / TEXT("TestcaseMapping.txt");
+			AppendToTestcaseMapping(FPaths::GetCleanFilename(CurrentRecordingPath));
+			return true;
+		}
+#endif // WITH_CHAOS_VISUAL_DEBUGGER
+
+		bool BeginCVD(verse::string const& TestcaseName, double Timeout)
+		{
+			bool bRecording = false;
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
+			// Starting a trace opens files and spawns threads, so it cannot run inside a transaction. That suits
+			// us anyway, since a recording the test asked for should outlive a rolled back one.
+			UE_AUTORTFM_OPEN
+			{
+				const FString Name = VerseStringToFString(TestcaseName);
+
+				// A physics_test is missing from ToString in SceneGraphPhysicsTests.native.verse, so every such
+				// testcase arrives under this one name and the mapping cannot tell them apart. A warning rather
+				// than an error: the automation framework fails a testcase that logs an error, and a gap in this
+				// recording's bookkeeping says nothing about whether the physics under test works.
+				if (Name == TEXT("Unknown physics_test"))
+				{
+					UE_LOGF(LogEntity, Warning, "A physics_test is missing from ToString in SceneGraphPhysicsTests.native.verse, so its recording cannot be told apart from any other unmapped testcase");
+				}
+
+				FChaosVDRuntimeModule& CVDModule = FChaosVDRuntimeModule::Get();
+
+				if (CVDModule.IsRecording() && OutstandingTestcaseNames.IsEmpty())
+				{
+					// Someone else is already recording, most likely from the CVD panel. Starting ours would take
+					// their session over and EndCVD would cut it short, so leave it alone and report no recording.
+					UE_LOGF(LogEntity, Warning, "BeginCVD found a recording it did not start, so '%ls' is not being recorded", *Name);
+				}
+				else if (CVDModule.IsRecording())
+				{
+					// An overlapping testcase already has one open. Share it, because a second recording would
+					// orphan the first testcase's capture.
+					ReserveRecordingTime(Timeout);
+					bRecording = true;
+				}
+				else
+				{
+					if (!OutstandingTestcaseNames.IsEmpty())
+					{
+						// The recording ended without EndCVD: it ran out of reserved time, or someone stopped it from
+						// the CVD panel or with p.Chaos.StopVDRecording. Those names belong to a trace that is
+						// already closed, so drop them instead of listing this testcase alongside them.
+						UE_LOGF(LogEntity, Warning, "The CVD recording stopped before EndCVD ran for %d outstanding testcase(s)", OutstandingTestcaseNames.Num());
+						ForgetRecording();
+					}
+
+					bRecording = StartSharedRecording(CVDModule, Timeout);
+				}
+
+				if (bRecording)
+				{
+					OutstandingTestcaseNames.Add(Name);
+
+					// Indented under the recording's file name, which StartSharedRecording wrote
+					AppendToTestcaseMapping(FString(TEXT("    ")) + Name);
+				}
+			};
+#endif // WITH_CHAOS_VISUAL_DEBUGGER
+
+			return bRecording;
+		}
+
+		void EndCVD(verse::string const& TestcaseName, bool bPassed)
+		{
+#if WITH_CHAOS_VISUAL_DEBUGGER
+			UE_AUTORTFM_OPEN
+			{
+				const FString Name = VerseStringToFString(TestcaseName);
+
+				// Releases the newest hold with this name, so a name used twice releases the one that is ending
+				const int32 HoldToRelease = OutstandingTestcaseNames.FindLast(Name);
+				if (HoldToRelease == INDEX_NONE)
+				{
+					UE_LOGF(LogEntity, Warning, "EndCVD called for '%ls' with no outstanding BeginCVD", *Name);
+				}
+				else
+				{
+					OutstandingTestcaseNames.RemoveAt(HoldToRelease);
+
+					// The result is the testcase's own verdict. The error check catches what the verdict cannot yet
+					// know about, such as an ensure the testcase tripped, because the framework is only told the
+					// verdict itself after this returns.
+					if (!bPassed || CurrentTestcaseHasErrors())
+					{
+						bKeepRecording = true;
+					}
+
+					// Anything still outstanding is being captured into this same recording
+					if (OutstandingTestcaseNames.IsEmpty())
+					{
+						const bool bTraceClosed = StopSharedRecording(FChaosVDRuntimeModule::Get());
+
+						if (!bKeepRecording)
+						{
+							// Before ForgetRecording, which clears what this needs
+							DiscardRecording(bTraceClosed);
+						}
+
+						ForgetRecording();
+					}
+				}
+			};
+#endif // WITH_CHAOS_VISUAL_DEBUGGER
+		}
+
+		/**
+		 * Counts recording time and stops the recording once the open testcases' reserved time runs out. Must be
+		 * called from AwaitPhysTask's loop, because that is the only place an awaited testcase's time passes, and
+		 * that loop never ticks the timer FRuntimeModule would otherwise use.
+		 *
+		 * A backstop for a testcase that never calls EndCVD, not a limit on slow ones. What a testcase reserves is
+		 * CVDTestcaseTimeoutSeconds, which is deliberately far longer than any TEST_PHYS_TASK budget in the spec,
+		 * so AwaitPhysTask gives up on a merely slow testcase long before this fires. Do not read the reservation
+		 * as the same budget the spec passes to TEST_PHYS_TASK; they are separate, and this one is the larger.
+		 *
+		 * Not static, so a build without AwaitPhysTask does not leave this unreferenced.
+		 * @param DeltaSeconds Seconds of test world time that just passed.
+		 */
+		void TickCVDRecording(const float DeltaSeconds)
+		{
+#if WITH_CHAOS_VISUAL_DEBUGGER
+			if (OutstandingTestcaseNames.IsEmpty())
+			{
+				return;
+			}
+
+			RecordedSeconds += DeltaSeconds;
+			if (RecordedSeconds < ReservedRecordingSeconds)
+			{
+				return;
+			}
+
+			UE_LOGF(LogEntity, Warning, "The CVD recording ran past the %.1f seconds its %d outstanding testcase(s) reserved, so it is being stopped", ReservedRecordingSeconds, OutstandingTestcaseNames.Num());
+
+			StopSharedRecording(FChaosVDRuntimeModule::Get());
+
+			// Kept whatever those testcases go on to report. Their EndCVD calls land after the holds below are
+			// dropped, so there is no verdict left to weigh by then, and a testcase that ran this far past its
+			// budget is worth a look regardless of how it ends.
+			AppendToTestcaseMapping(TEXT("    (ran over reserved time, trace kept)"));
+
+			ForgetRecording();
+#endif // WITH_CHAOS_VISUAL_DEBUGGER
+		}
+
+		/**
+		 * Ends a recording whose testcases never released it, and puts the data channels back. Call from teardown.
+		 *
+		 * A task that times out is abandoned rather than resumed, so its EndCVD never runs and its name stays
+		 * outstanding. The reserved time backstop cannot cover that, because it only counts from AwaitPhysTask's
+		 * loop: if nothing is awaited after the testcase that timed out, the recording would stay open and the
+		 * channels stay narrowed for the rest of the process.
+		 * Not static, so a build without the spec does not leave this unreferenced.
+		 */
+		void AbandonCVDRecording()
+		{
+#if WITH_CHAOS_VISUAL_DEBUGGER
+			if (OutstandingTestcaseNames.IsEmpty())
+			{
+				return;
+			}
+
+			UE_LOGF(LogEntity, Warning, "The CVD recording still had %d testcase(s) outstanding at teardown, so it is being stopped and kept", OutstandingTestcaseNames.Num());
+
+			StopSharedRecording(FChaosVDRuntimeModule::Get());
+
+			// Kept: a testcase that never released the recording did not finish, and there is no verdict to weigh
+			AppendToTestcaseMapping(TEXT("    (outstanding at teardown, trace kept)"));
+
+			ForgetRecording();
+#endif // WITH_CHAOS_VISUAL_DEBUGGER
+		}
+	}
+}
 
 #if WITH_EDITOR
 #if WITH_AUTOMATION_WORKER
@@ -102,16 +726,24 @@ namespace FEntityTest
 	// Keep ticking the world until a task is completed, or timeout. Returns false if the task timed out. 
 	bool AwaitPhysTask(const FVerseTask& Task, const float TimeoutSeconds)
 	{
-		// Suppress messages that we may encounter to keep the test green even if there's a warning or error.
-		AddExpectedMessagePlain("already exist on this entity", EAutomationExpectedMessageFlags::Contains, -1);
-
 		float TestDuration = 0.0f;
 		bool bTimedOut = TestDuration > TimeoutSeconds;
 		while (!Task.Completed() && !bTimedOut)
 		{
 			bTimedOut = TestDuration > TimeoutSeconds;
+
+			// CVD has no timeline of its own, it uses the engine's game frame events, and those are only sent from
+			// FEngineLoop::Tick. This loop never gets back there, so without these CVD has physics frames it
+			// cannot place in time, and shows nothing.
+			TRACE_BEGIN_FRAME(TraceFrameType_Game);
 			TestWorld->TickAll(1);
-			TestDuration += TestWorld->GetTickDeltaSeconds();
+			TRACE_END_FRAME(TraceFrameType_Game);
+
+			const float TickDeltaSeconds = TestWorld->GetTickDeltaSeconds();
+			TestDuration += TickDeltaSeconds;
+
+			// The only place a testcase's time passes, so a CVD recording's reserved time has to be spent here
+			verse::TestPhysicsHook::TickCVDRecording(TickDeltaSeconds);
 		}
 		FString ErrorStr = FString::Printf(TEXT("Task \"%s\" timed out"), *GetTestFullName());
 		TestAndLog(ErrorStr, !bTimedOut);
@@ -353,6 +985,18 @@ namespace FEntityTest
 				AddExpectedErrorPlain(TEXT("GameplayCueNotify"), EAutomationExpectedErrorFlags::Contains, -1);
 				AddExpectedErrorPlain(TEXT("If polymorphic types are registered"), EAutomationExpectedErrorFlags::Contains, -1);
 
+				// RunTest prints its result through Verse, which hands it to the Valkyrie diagnostics. Those want an
+				// open VK project so they can link back to the Verse source, and an automation test has none. The
+				// message is still logged; only the link is lost.
+				// Registered here rather than in AwaitPhysTask because a testcase that never suspends, such as one
+				// of the disabled ones, finishes inside the RunTest call itself and prints before AwaitPhysTask runs.
+				AddExpectedMessagePlain("RecordDiagnosticMessage failed", EAutomationExpectedMessageFlags::Contains, -1);
+
+				// A wait for CVD that runs its full length takes one step too many on an engine progress bar,
+				// because the steps are floats and do not add up to exactly the time asked for. Only happens when
+				// a recording fails to start, which StartSharedRecording already warns about.
+				AddExpectedMessagePlain("Work overflow in slow task", EAutomationExpectedMessageFlags::Contains, -1);
+
 				// Swallows the replication_component ensure that detects that a replicated physics_scene_component cannot be added to an entity
 				//TODO: Must be removed when UE-385708 is fixed
 				AddExpectedErrorPlain(TEXT("RegisterComponentsToEntity failed to add"), EAutomationExpectedErrorFlags::Contains, -1);
@@ -360,7 +1004,6 @@ namespace FEntityTest
 					{
 						return Args.Message != nullptr && FCString::Strstr(Args.Message, TEXT("Could not add components to entity")) != nullptr;
 					});
-
 				SetupNetTests.SetReplicationSystem(EReplicationSystem::Iris);
 				SetupNetTests.BeforeEach();
 
@@ -412,6 +1055,10 @@ namespace FEntityTest
 
 		AfterEach([this]()
 			{
+				// Before the world goes away, so a recording left open by a timed out task ends on the testcase's
+				// own last frame rather than on teardown
+				verse::TestPhysicsHook::AbandonCVDRecording();
+
 				if (ServerEntity.Entity)
 				{
 					ServerEntity.Entity->RemoveFromParent();
@@ -442,7 +1089,7 @@ namespace FEntityTest
 						{
 							SERVER_SCOPE();
 
-							FVerseTask Task = ServerTestPhysicsComponent->Test_SetDynamic(verse::FExecutionContext::GetActiveContext());
+							FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_SetDynamic, /*bDoCleanup=*/ false, TOptional<FVVector3>());
 							TEST_PHYS_TASK(Task, 3.0f);
 						}
 					});
@@ -544,7 +1191,7 @@ namespace FEntityTest
 					{
 						SERVER_SCOPE();
 
-						FVerseTask Task = ServerTestPhysicsComponent->Test_ApplyLinearImpulse(verse::FExecutionContext::GetActiveContext());
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_ApplyLinearImpulse, /*bDoCleanup=*/ false, TOptional<FVVector3>());
 						TEST_PHYS_TASK(Task, 1.0f);
 					});
 
@@ -552,7 +1199,7 @@ namespace FEntityTest
 					{
 						SERVER_SCOPE();
 
-						FVerseTask Task = ServerTestPhysicsComponent->Test_LUF(verse::FExecutionContext::GetActiveContext());
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_LUF, /*bDoCleanup=*/ false, TOptional<FVVector3>());
 						TEST_PHYS_TASK(Task, 40.0f);
 					});
 			});
@@ -563,7 +1210,7 @@ namespace FEntityTest
 					{
 						SERVER_SCOPE();
 
-						FVerseTask Task = ServerTestPhysicsComponent->Test_CollisionEvents(verse::FExecutionContext::GetActiveContext());
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_CollisionEvents, /*bDoCleanup=*/ false, TOptional<FVVector3>());
 						TEST_PHYS_TASK(Task, 4.0f);
 					});
 
@@ -573,7 +1220,7 @@ namespace FEntityTest
 					{
 						SERVER_SCOPE();
 
-						FVerseTask Task = ServerTestPhysicsComponent->Test_AssociationNOOP(verse::FExecutionContext::GetActiveContext());
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_AssociationNOOP, /*bDoCleanup=*/ false, TOptional<FVVector3>());
 						TEST_PHYS_TASK(Task, 5.0f);
 					});
 
@@ -581,7 +1228,7 @@ namespace FEntityTest
 					{
 						SERVER_SCOPE();
 
-						FVerseTask Task = ServerTestPhysicsComponent->Test_CollisionEventMeshPartFiltering(verse::FExecutionContext::GetActiveContext());
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_CollisionEventMeshPartFiltering, /*bDoCleanup=*/ false, TOptional<FVVector3>());
 						TEST_PHYS_TASK(Task, 8.0f);
 					});
 
@@ -589,7 +1236,7 @@ namespace FEntityTest
 					{
 						SERVER_SCOPE();
 
-						FVerseTask Task = ServerTestPhysicsComponent->Test_CollisionEventNOOP(verse::FExecutionContext::GetActiveContext());
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_CollisionEventNOOP, /*bDoCleanup=*/ false, TOptional<FVVector3>());
 						TEST_PHYS_TASK(Task, 8.0f);
 					});
 
@@ -597,7 +1244,7 @@ namespace FEntityTest
 					{
 						SERVER_SCOPE();
 
-						FVerseTask Task = ServerTestPhysicsComponent->Test_OverlapEnteredEventFires(verse::FExecutionContext::GetActiveContext());
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_OverlapEnteredEventFires, /*bDoCleanup=*/ false, TOptional<FVVector3>());
 						TEST_PHYS_TASK(Task, 3.0f);
 					});
 
@@ -605,7 +1252,7 @@ namespace FEntityTest
 					{
 						SERVER_SCOPE();
 
-						FVerseTask Task = ServerTestPhysicsComponent->Test_OverlapExitedEventFires(verse::FExecutionContext::GetActiveContext());
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_OverlapExitedEventFires, /*bDoCleanup=*/ false, TOptional<FVVector3>());
 						TEST_PHYS_TASK(Task, 3.0f);
 					});
 
@@ -613,7 +1260,7 @@ namespace FEntityTest
 					{
 						SERVER_SCOPE();
 
-						FVerseTask Task = ServerTestPhysicsComponent->Test_OverlapPerMeshPartScoping(verse::FExecutionContext::GetActiveContext());
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_OverlapPerMeshPartScoping, /*bDoCleanup=*/ false, TOptional<FVVector3>());
 						TEST_PHYS_TASK(Task, 5.0f);
 					});
 
@@ -621,7 +1268,7 @@ namespace FEntityTest
 					{
 						SERVER_SCOPE();
 
-						FVerseTask Task = ServerTestPhysicsComponent->Test_OverlapHitPayload(verse::FExecutionContext::GetActiveContext());
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_OverlapHitPayload, /*bDoCleanup=*/ false, TOptional<FVVector3>());
 						TEST_PHYS_TASK(Task, 3.0f);
 					});
 
@@ -629,7 +1276,7 @@ namespace FEntityTest
 					{
 						SERVER_SCOPE();
 
-						FVerseTask Task = ServerTestPhysicsComponent->Test_FindOverlapHits_MeshParts(verse::FExecutionContext::GetActiveContext());
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_FindOverlapHits_MeshParts, /*bDoCleanup=*/ false, TOptional<FVVector3>());
 						TEST_PHYS_TASK(Task, 3.0f);
 					});
 
@@ -637,7 +1284,7 @@ namespace FEntityTest
 					{
 						SERVER_SCOPE();
 
-						FVerseTask Task = ServerTestPhysicsComponent->Test_FindSweepHits_MeshParts(verse::FExecutionContext::GetActiveContext());
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_FindSweepHits_MeshParts, /*bDoCleanup=*/ false, TOptional<FVVector3>());
 						TEST_PHYS_TASK(Task, 3.0f);
 					});
 
@@ -872,14 +1519,14 @@ namespace FEntityTest
 					{
 						SERVER_SCOPE();
 
-						FVerseTask Task = ServerTestPhysicsComponent->Test_UE_Collision_Material(verse::FExecutionContext::GetActiveContext());
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_UE_Collision_Material, /*bDoCleanup=*/ false, TOptional<FVVector3>());
 						TEST_PHYS_TASK(Task, 5.0f);
 					});
 				It("CollisionMaterialPublicAPI", [this]()
 					{
 						SERVER_SCOPE();
 
-						FVerseTask Task = ServerTestPhysicsComponent->Test_UE_Collision_Material_PublicAPI_Interaction(verse::FExecutionContext::GetActiveContext());
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_UE_Collision_Material_PublicAPI_Interaction, /*bDoCleanup=*/ false, TOptional<FVVector3>());
 						TEST_PHYS_TASK(Task, 5.0f);
 					});
 			});
@@ -946,7 +1593,7 @@ namespace FEntityTest
 					{
 						SERVER_SCOPE();
 
-						FVerseTask Task = ServerTestPhysicsComponent->Test_Gravity(verse::FExecutionContext::GetActiveContext());
+						FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_Gravity, /*bDoCleanup=*/ false, TOptional<FVVector3>());
 						TEST_PHYS_TASK(Task, 0.5f);
 					});
 
@@ -968,7 +1615,7 @@ namespace FEntityTest
 						{
 							SERVER_SCOPE();
 
-							FVerseTask Task = ServerTestPhysicsComponent->Test_MaxAngularVelocity(verse::FExecutionContext::GetActiveContext());
+							FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_MaxAngularVelocity, /*bDoCleanup=*/ false, TOptional<FVVector3>());
 							TEST_PHYS_TASK(Task, 2.0f);
 						}
 					});
@@ -978,7 +1625,7 @@ namespace FEntityTest
 						{
 							SERVER_SCOPE();
 
-							FVerseTask Task = ServerTestPhysicsComponent->Test_SleepType(verse::FExecutionContext::GetActiveContext());
+							FVerseTask Task = ServerTestPhysicsComponent->RunTest(verse::FExecutionContext::GetActiveContext(), Ephysics_test::Test_SleepType, /*bDoCleanup=*/ false, TOptional<FVVector3>());
 							TEST_PHYS_TASK(Task, 1.0f);
 						}
 					});

@@ -49,6 +49,21 @@ namespace UnrealBuildTool.Rules
 					"VerseTagsTestSuite",
 				]);
 			
+			// SceneGraphPhysicsTests records CVD traces from the BeginCVD/EndCVD Verse natives. Starting and
+			// stopping a recording lives in TraceBasedDebuggers, and the data channels live in Chaos, so both are
+			// listed on the same condition as the code that calls them. Chaos gets away with being conditional
+			// because the spec's Chaos::FPhysicsSolver use, which came before any of this and sits outside the CVD
+			// guard, already leans on Engine re-exporting Chaos publicly.
+			SetupModuleChaosVisualDebuggerSupport(Target);
+			if (IsChaosVisualDebuggerSupported(Target))
+			{
+				PrivateDependencyModuleNames.AddRange(
+					[
+						"Chaos",
+						"TraceBasedDebuggers",
+					]);
+			}
+
 			if (Target.bBuildEditor == true)
 			{
 				PrivateDependencyModuleNames.AddRange(

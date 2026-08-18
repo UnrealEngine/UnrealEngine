@@ -15,8 +15,24 @@ TestPhysicsHook<epic_internal> := module:
 
     UE_KINDA_SMALL_NUMBER:float = 1e-4
 
+    # Starts a CVD recording, or joins one an overlapping testcase already started, and adds TestcaseName to the
+    # recording's TestcaseMapping.txt. Returns false when something else is already recording, since taking that
+    # over would lose its capture.
+    # Timeout = seconds of recording this testcase needs. Going past it stops the recording, so a testcase that
+    # never calls EndCVD cannot keep it open for a whole automation run. Nothing counts that time on the
+    # physics_test_visualizer_component path, where the recording lasts until someone stops it.
+    BeginCVD<epic_internal><native>(TestcaseName:string, Timeout:float):logic
+    # Releases TestcaseName's hold on the recording, stopping it once every testcase that called BeginCVD has
+    # called EndCVD. bPassed decides whether the .utrace is kept: one whose testcases all passed is deleted,
+    # because the folder it sits in is uploaded and only the failures are worth reading.
+    EndCVD<epic_internal><native>(TestcaseName:string, bPassed:logic):void
+
+    # Recorded seconds RunTest reserves per testcase. Nothing here is measured yet, so this is one flat
+    # assumption picked to clear the slowest testcase by a wide margin (Test_LUF asks for 40s).
+    CVDTestcaseTimeoutSeconds:float = 120.0
+
     @available{MinUploadedAtFNVersion := 4100}
-    physics_test<epic_internal> := enum<open>:
+    physics_test<epic_internal><native> := enum<open>:
         Test_SetDynamic
         Test_ApplyLinearImpulse
         Test_LUF
@@ -45,6 +61,44 @@ TestPhysicsHook<epic_internal> := module:
         Test_TargetMeshPart_CollisionExitIsPerPart
         Test_CanAffectNavigation
         Test_CanAffectNavigationIsIndependentOfCollidable
+
+    # These names key the CVD recording, so they have to stay stable and match the spelling the automation spec uses.
+    @available{MinUploadedAtFNVersion := 4100}
+    ToString(In:physics_test)<transacts>:string =
+        Mapping:[physics_test]string := map:
+            physics_test.Test_SetDynamic => "Test_SetDynamic"
+            physics_test.Test_ApplyLinearImpulse => "Test_ApplyLinearImpulse"
+            physics_test.Test_LUF => "Test_LUF"
+            physics_test.Test_CollisionEvents => "Test_CollisionEvents"
+            physics_test.Test_OverlapEnteredEventFires => "Test_OverlapEnteredEventFires"
+            physics_test.Test_OverlapExitedEventFires => "Test_OverlapExitedEventFires"
+            physics_test.Test_OverlapPerMeshPartScoping => "Test_OverlapPerMeshPartScoping"
+            physics_test.Test_OverlapHitPayload => "Test_OverlapHitPayload"
+            physics_test.Test_FindOverlapHits_MeshParts => "Test_FindOverlapHits_MeshParts"
+            physics_test.Test_FindSweepHits_MeshParts => "Test_FindSweepHits_MeshParts"
+            physics_test.Test_Gravity => "Test_Gravity"
+            physics_test.Test_MaxAngularVelocity => "Test_MaxAngularVelocity"
+            physics_test.Test_SleepType => "Test_SleepType"
+            physics_test.Test_Collision_Material => "Test_Collision_Material"
+            physics_test.Test_UE_Collision_Material => "Test_UE_Collision_Material"
+            physics_test.Test_UE_Collision_Material_PublicAPI_Interaction => "Test_UE_Collision_Material_PublicAPI_Interaction"
+            physics_test.Test_AssociationNOOP => "Test_AssociationNOOP"
+            physics_test.Test_CollisionEventNOOP => "Test_CollisionEventNOOP"
+            physics_test.Test_CollisionEventMeshPartFiltering => "Test_CollisionEventMeshPartFiltering"
+            physics_test.Test_SourceMeshPart_UnsetForComponentQuery => "Test_SourceMeshPart_UnsetForComponentQuery"
+            physics_test.Test_SourceMeshPart_SetForMeshPartOverlapEvent => "Test_SourceMeshPart_SetForMeshPartOverlapEvent"
+            physics_test.Test_SourceMeshPart_SetForMeshPartCollisionEvent => "Test_SourceMeshPart_SetForMeshPartCollisionEvent"
+            physics_test.Test_SourceMeshPart_UnsetForMeshComponentCollisionEvent => "Test_SourceMeshPart_UnsetForMeshComponentCollisionEvent"
+            physics_test.Test_TargetMeshPart_UnsetForOverlapQuery => "Test_TargetMeshPart_UnsetForOverlapQuery"
+            physics_test.Test_TargetMeshParts_MultipleHits => "Test_TargetMeshParts_MultipleHits"
+            physics_test.Test_TargetMeshPart_CollisionExitIsPerPart => "Test_TargetMeshPart_CollisionExitIsPerPart"
+            physics_test.Test_CanAffectNavigation => "Test_CanAffectNavigation"
+            physics_test.Test_CanAffectNavigationIsIndependentOfCollidable => "Test_CanAffectNavigationIsIndependentOfCollidable"
+        if:
+            String := Mapping[In]
+        then:
+            return String
+        return "Unknown physics_test"
 
     # Intentionally no @hide_in_editor
     # For running tests locally in real time in UEFN
@@ -281,13 +335,16 @@ TestPhysicsHook<epic_internal> := module:
 
         # For running tests in real time (See: physics_test_visualizer_component)
         @experimental
-        RunTest<internal>(TestToRun:physics_test, bDoCleanup:logic, ?Offset:vector3 = vector3{Forward := 0.0, Left := 0.0, Up := 0.0})<suspends>:test_physics_result = 
+        RunTest<epic_internal><native_callable>(TestToRun:physics_test, bDoCleanup:logic, ?Offset:vector3 = vector3{Forward := 0.0, Left := 0.0, Up := 0.0})<suspends>:test_physics_result = 
             # TODO: Once ""Script error 3502: Accessing instance member `Test_SetDynamic` from this scope is not yet implemented." is fixed
             # physics_test_func<epic_internal> := type{_()<suspends>:test_physics_result}
             # PhysicsTestMap<epic_internal>:[physics_test]physics_test_func = map{physics_test.Test_SetDynamic => Test_SetDynamic}
             # Instead of case()
 
             set LocationOffset = Offset
+
+            TestcaseName:string = ToString(TestToRun)
+            bIsRecordingCVD:logic = BeginCVD(TestcaseName, CVDTestcaseTimeoutSeconds)
 
             var Result:test_physics_result = Fail("RunTest initialization failed")
 
@@ -351,6 +408,14 @@ TestPhysicsHook<epic_internal> := module:
                 _ =>
                     Print("physics_test wasn't added to RunTest. Cannot be tested in real time.")
 
+            # Released before the listener and entity cleanup, so the capture ends on the testcase's own last
+            # frame rather than on teardown.
+            # A cancelled RunTest never gets here. In an automation run its hold is dropped when the recording runs
+            # out of reserved time, and until then later testcases join it instead of starting their own. Outside
+            # automation nothing counts that time, so the hold stays.
+            if (bIsRecordingCVD?):
+                EndCVD(TestcaseName, Result.Success)
+
             Print("Result: {if(Result.Success?) then "Success" else "Failure"}{if(Result.What <> "") then ": " else ""}{Result.What}")
 
             # Post Test Execution Cleanup
@@ -408,7 +473,7 @@ TestPhysicsHook<epic_internal> := module:
 
         # When a mesh_part has has_dynamics but no bodies or has_collision but no shapes, do those API's correctly NO-OP?
         @experimental
-        Test_AssociationNOOP<epic_internal><native_callable>()<suspends>:test_physics_result =
+        Test_AssociationNOOP<epic_internal>()<suspends>:test_physics_result =
             if:
                 Sim := Entity.GetSimulationEntity[]
             then:
@@ -475,7 +540,7 @@ TestPhysicsHook<epic_internal> := module:
         # ----------------------------------------------------------------------
 
         @experimental
-        Test_SetDynamic<epic_internal><native_callable>()<suspends>:test_physics_result =
+        Test_SetDynamic<epic_internal>()<suspends>:test_physics_result =
             if:
                 Sim := Entity.GetSimulationEntity[]
             then:
@@ -494,7 +559,7 @@ TestPhysicsHook<epic_internal> := module:
             return Fail("Failed to find simulation entity")
 
         @experimental
-        Test_ApplyLinearImpulse<epic_internal><native_callable>()<suspends>:test_physics_result =
+        Test_ApplyLinearImpulse<epic_internal>()<suspends>:test_physics_result =
             if:
                 Sim := Entity.GetSimulationEntity[]
             then:
@@ -514,7 +579,7 @@ TestPhysicsHook<epic_internal> := module:
 
         # Make sure physics' API's move in accordance to UEFN'S Left-Up-Forward right-handed coordinate system
         @experimental
-        Test_LUF<epic_internal><native_callable>()<suspends>:test_physics_result =
+        Test_LUF<epic_internal>()<suspends>:test_physics_result =
             if:
                 Sim := Entity.GetSimulationEntity[]
             then:
@@ -629,7 +694,7 @@ TestPhysicsHook<epic_internal> := module:
             set OverlapHistory += GeneratorToOverlapEntries(Hits, overlap_history_type.OverlapExited)
 
         @experimental 
-        Test_CollisionEvents<epic_internal><native_callable>()<suspends>:test_physics_result = 
+        Test_CollisionEvents<epic_internal>()<suspends>:test_physics_result = 
             # Temp disabled: Known (UE-368790)
             # Passes when run on its own in the editor, but fails headless and is flaky in CI, so it
             # is the environment rather than the product. The first check to fail is the continuous
@@ -699,7 +764,7 @@ TestPhysicsHook<epic_internal> := module:
         CollisionEventMeshPartFiltering_RightHit<private>(Hits:generator(collision_hit)):void = 
             set CollisionEventMeshPartFiltering_WasRightHit = true
         @experimental 
-        Test_CollisionEventMeshPartFiltering<epic_internal><native_callable>()<suspends>:test_physics_result = 
+        Test_CollisionEventMeshPartFiltering<epic_internal>()<suspends>:test_physics_result = 
             set CollisionEventMeshPartFiltering_WasLeftHit = false
             set CollisionEventMeshPartFiltering_WasRightHit = false
             if:
@@ -744,7 +809,7 @@ TestPhysicsHook<epic_internal> := module:
         CollisionEventNOOP_Valid<private>(Hits:generator(collision_hit)):void = 
             set CollisionEventNOOP_ValidGotHit = true
         @experimental
-        Test_CollisionEventNOOP<epic_internal><native_callable>()<suspends>:test_physics_result =
+        Test_CollisionEventNOOP<epic_internal>()<suspends>:test_physics_result =
             set CollisionEventNOOP_NOOPGotHit = false
             set CollisionEventNOOP_ValidGotHit = false
             if:
@@ -836,7 +901,7 @@ TestPhysicsHook<epic_internal> := module:
             return (Sphere1MaxHeight, Sphere2MaxHeight)
 
         @experimental
-        Test_Collision_Material<epic_internal><native_callable>()<suspends>:test_physics_result =
+        Test_Collision_Material<epic_internal>()<suspends>:test_physics_result =
             Ret := SpawnRestitutionTest()
             if:
                 RetVals := Ret?
@@ -856,7 +921,7 @@ TestPhysicsHook<epic_internal> := module:
             return Fail("Failed to SpawnRestitutionTest")
 
         @experimental
-        Test_OverlapEnteredEventFires<epic_internal><native_callable>()<suspends>:test_physics_result =
+        Test_OverlapEnteredEventFires<epic_internal>()<suspends>:test_physics_result =
             if:
                 Sim := Entity.GetSimulationEntity[]
             then:
@@ -875,7 +940,7 @@ TestPhysicsHook<epic_internal> := module:
             return Fail("Failed to find simulation entity")
 
         @experimental
-        Test_OverlapExitedEventFires<epic_internal><native_callable>()<suspends>:test_physics_result =
+        Test_OverlapExitedEventFires<epic_internal>()<suspends>:test_physics_result =
             if:
                 Sim := Entity.GetSimulationEntity[]
             then:
@@ -904,7 +969,7 @@ TestPhysicsHook<epic_internal> := module:
             return Fail("Failed to find simulation entity")
 
         @experimental
-        Test_OverlapPerMeshPartScoping<epic_internal><native_callable>()<suspends>:test_physics_result =
+        Test_OverlapPerMeshPartScoping<epic_internal>()<suspends>:test_physics_result =
             if:
                 Sim := Entity.GetSimulationEntity[]
             then:
@@ -952,7 +1017,7 @@ TestPhysicsHook<epic_internal> := module:
             return Fail("Failed to find simulation entity")
 
         @experimental
-        Test_OverlapHitPayload<epic_internal><native_callable>()<suspends>:test_physics_result =
+        Test_OverlapHitPayload<epic_internal>()<suspends>:test_physics_result =
             if:
                 Sim := Entity.GetSimulationEntity[]
             then:
@@ -993,7 +1058,7 @@ TestPhysicsHook<epic_internal> := module:
         # exactly as the equivalent sweep does in Test_FindSweepHits_MeshParts.
         @experimental
         @available{MinUploadedAtFNVersion := 4300}
-        Test_FindOverlapHits_MeshParts<epic_internal><native_callable>()<suspends>:test_physics_result =
+        Test_FindOverlapHits_MeshParts<epic_internal>()<suspends>:test_physics_result =
             # Skipped: overlap results carry a -1 shape index, so only mesh_parts claiming the whole body
             # are returned, and the LeftRightCube's halves claim shapes. The target part comes back unset
             # and the assertions below cannot pass. The old behaviour of returning every part could not
@@ -1045,7 +1110,7 @@ TestPhysicsHook<epic_internal> := module:
             #>
 
         @experimental
-        Test_FindSweepHits_MeshParts<epic_internal><native_callable>()<suspends>:test_physics_result =
+        Test_FindSweepHits_MeshParts<epic_internal>()<suspends>:test_physics_result =
             if:
                 Sim := Entity.GetSimulationEntity[]
             then:
@@ -1375,7 +1440,7 @@ TestPhysicsHook<epic_internal> := module:
         # ----------------------------------------------------------------------
 
         @experimental
-        Test_Gravity<epic_internal><native_callable>()<suspends>:test_physics_result =
+        Test_Gravity<epic_internal>()<suspends>:test_physics_result =
             if:
                 Sim := Entity.GetSimulationEntity[]
             then:
@@ -1431,7 +1496,7 @@ TestPhysicsHook<epic_internal> := module:
             return TestPredictsComponent
 
         @experimental
-        Test_MaxAngularVelocity<epic_internal><native_callable>()<suspends>:test_physics_result =
+        Test_MaxAngularVelocity<epic_internal>()<suspends>:test_physics_result =
             if:
                 Sim := Entity.GetSimulationEntity[]
             then:
@@ -1462,7 +1527,7 @@ TestPhysicsHook<epic_internal> := module:
             return Fail("Failed to find simulation entity")
 
         @experimental
-        Test_SleepType<epic_internal><native_callable>()<suspends>:test_physics_result =
+        Test_SleepType<epic_internal>()<suspends>:test_physics_result =
             if:
                 Sim := Entity.GetSimulationEntity[]
             then:
@@ -1477,7 +1542,7 @@ TestPhysicsHook<epic_internal> := module:
             return Fail("Failed to find simulation entity")
 
         @experimental
-        Test_UE_Collision_Material<epic_internal><native_callable>()<suspends>:test_physics_result =
+        Test_UE_Collision_Material<epic_internal>()<suspends>:test_physics_result =
             # Temp disabled: Known (UE-372408)
             return Succeed(?AdditionalInfo := "Test_UE_Collision_Material is disabled skipping...")
             <#
@@ -1507,7 +1572,7 @@ TestPhysicsHook<epic_internal> := module:
 
         # How the <epic_internal> ue_collision_material interacts when <public> collision_material API runs
         @experimental
-        Test_UE_Collision_Material_PublicAPI_Interaction<epic_internal><native_callable>()<suspends>:test_physics_result =
+        Test_UE_Collision_Material_PublicAPI_Interaction<epic_internal>()<suspends>:test_physics_result =
             Ret := SpawnRestitutionTest()
             if:
                 RetVals := Ret?
