@@ -30,25 +30,6 @@ void CacheMaterialInstanceUniformExpressions(const UMaterialInstance* MaterialIn
  */
 void RecacheMaterialInstanceUniformExpressions(const UMaterialInterface* ParentMaterial, bool bRecreateUniformBuffer);
 
-namespace UE::MaterialInstance
-{
-	/** Upper bound on parent-chain walks, likely above any legitimate instance hierarchy, so exceeding it means a cyclic chain and the walk degrades to the default material. */
-	inline constexpr int32 MaxParentChainDepth = 16;
-
-	/** When a UMaterialInstanceDynamic creates its FMaterialInstanceRenderProxy (r.Material.MIDRenderProxyCreationMode); each mode strictly extends the previous one. */
-	enum class EMIDRenderProxyCreationMode : int32
-	{
-		/** Legacy: create the proxy eagerly in PostInitProperties. */
-		Eager = 0,
-		/** Create the proxy on the first parameter set. */
-		OnFirstParameterSet = 1,
-		/** As OnFirstParameterSet, but also defer past sets whose values all equal the parent's (cooked/runtime only). */
-		ElideWhileRedundant = 2,
-	};
-
-	EMIDRenderProxyCreationMode GetMIDRenderProxyCreationMode();
-}
-
 /** Protects the members of a UMaterialInstanceConstant from re-entrance. */
 class FMICReentranceGuard
 {

@@ -16,8 +16,6 @@
 #include "Components/BrushComponent.h"
 #include "PrimitiveSceneInfo.h"
 #include "Materials/Material.h"
-#include "Materials/MaterialInstance.h"
-#include "Materials/MaterialInstanceSupport.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "MaterialDomain.h"
 #include "MaterialShared.h"
@@ -1726,48 +1724,17 @@ bool FPrimitiveSceneProxy::VerifyUsedMaterial(const FMaterialRenderProxy* Materi
 #if WITH_EDITOR
 	if (bVerifyUsedMaterials)
 	{
-		if (const UMaterialInterface* RenderProxyMaterial = MaterialRenderProxy->GetMaterialInterface())
+		const UMaterialInterface* MaterialInterface = MaterialRenderProxy->GetMaterialInterface();
+
+		if (MaterialInterface 
+			&& !UsedMaterialsForVerification.Contains(MaterialInterface)
+			&& MaterialInterface != UMaterial::GetDefaultMaterial(MD_Surface)
+			&& MaterialInterface != GEngine->NaniteHiddenSectionMaterial)
 		{
-			if (RenderProxyMaterial != UMaterial::GetDefaultMaterial(MD_Surface)
-				&& RenderProxyMaterial != GEngine->NaniteHiddenSectionMaterial)
-			{
-
-				// Instances use parent proxies until a CopyOnWrite occurs, so we have to walk the chain and check in case a parent proxy is being used
-				auto UsedMaterialsPredicate([RenderProxyMaterial](const UMaterialInterface* UsedMaterial) -> bool
-				{
-						if (!UsedMaterial)
-						{
-							return false;
-						}
-
-						if (RenderProxyMaterial == UsedMaterial)
-						{
-							return true;
-						}
-
-						// Only a proxy-less (lazily-created) instance legitimately renders through an ancestor's proxy; the depth cap defends against cyclic parent chains.
-						const UMaterialInstance* UsedInstance = Cast<UMaterialInstance>(UsedMaterial);
-						for (int32 Depth = 0; UsedInstance && !UsedInstance->GetInstanceRenderProxy() && Depth < UE::MaterialInstance::MaxParentChainDepth; ++Depth)
-						{
-							if (UsedInstance->Parent == RenderProxyMaterial)
-							{
-								return true;
-							}
-
-							UsedInstance = Cast<UMaterialInstance>(UsedInstance->Parent);
-						}
-
-						return false;
-				});
-
-				if (!UsedMaterialsForVerification.ContainsByPredicate(UsedMaterialsPredicate))
-				{
-					// Shader compiling uses GetUsedMaterials to detect which components need their scene proxy recreated, so we can only render with materials present in that list
-					ensureMsgf(false, TEXT("PrimitiveComponent tried to render with Material %s, which was not present in the component's GetUsedMaterials results\n    Owner: %s, Resource: %s"), *RenderProxyMaterial->GetName(), *GetOwnerName().ToString(), *GetResourceName().ToString());
-					return false;
-				}
-			}
-		}		
+			// Shader compiling uses GetUsedMaterials to detect which components need their scene proxy recreated, so we can only render with materials present in that list
+			ensureMsgf(false, TEXT("PrimitiveComponent tried to render with Material %s, which was not present in the component's GetUsedMaterials results\n    Owner: %s, Resource: %s"), *MaterialInterface->GetName(), *GetOwnerName().ToString(), *GetResourceName().ToString());
+			return false;
+		}
 	}
 #endif
 	return true;
