@@ -225,6 +225,10 @@ bool DynamicWindOccupancyTestBounds(
 			return true;
 		}
 	}
+
+	// Unreachable: FloorLevel <= StartLevel, so the loop above always returns.
+	// Some shader compilers cannot prove a condition-less loop terminates and reject the function without a trailing return.
+	return true;
 #endif
 }
 
