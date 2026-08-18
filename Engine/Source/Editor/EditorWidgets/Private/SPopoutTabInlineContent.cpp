@@ -7,6 +7,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "InputCoreTypes.h"
 #include "Interfaces/IMainFrameModule.h"
+#include "Layout/ChildrenBase.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 #include "Styling/StyleColors.h"
@@ -261,6 +262,8 @@ void SPopoutTabInlineContent::UnregisterTab()
 
 TSharedRef<SDockTab> SPopoutTabInlineContent::SpawnTab(const FSpawnTabArgs& InArgs)
 {
+	bHasAutosizedWhenFloating = false;
+
 	const TSharedPtr<SWidget> ContentWidget = WeakContentWidget.IsValid()
 		? WeakContentWidget.Pin() : DetachedContentWidget;
 
@@ -314,7 +317,10 @@ void SPopoutTabInlineContent::CloseTab()
 
 void SPopoutTabInlineContent::OnTabActivated(const TSharedRef<SDockTab> InDockTab, const ETabActivationCause InActivationCause)
 {
-	RegisterAutoSizeTimer(InDockTab);
+	if (bAutosize)
+	{
+		RegisterAutoSizeTimer(InDockTab);
+	}
 
 	BroadcastPopoutStateChanged(true);
 }
@@ -518,7 +524,7 @@ EVisibility SPopoutTabInlineContent::GetContentBorderVisibility() const
 void SPopoutTabInlineContent::RegisterAutoSizeTimer(const TSharedPtr<SDockTab>& InDockTab)
 {
 	// This function and the timer it creates is only used for auto-sizing when popped out
-	if (!bAutosize && !bAutosizeWhenFloating)
+	if (!bAutosize && (!bAutosizeWhenFloating || bHasAutosizedWhenFloating))
 	{
 		return;
 	}
@@ -592,7 +598,9 @@ EActiveTimerReturnType SPopoutTabInlineContent::HandleAutoSizeWindowTimer(const 
 		return EActiveTimerReturnType::Continue;
 	}
 
-	const bool bShouldAutosizeFloating = bAutosizeWhenFloating && IsTabFloating(ExistingTab.ToSharedRef());
+	const bool bShouldAutosizeFloating = bAutosizeWhenFloating
+		&& IsTabFloating(ExistingTab.ToSharedRef())
+		&& IsOnlyTabInParentWindow(ExistingTab.ToSharedRef());
 	if (!bAutosize && !bShouldAutosizeFloating)
 	{
 		SetupWindowTimerHandle.Reset();
@@ -600,14 +608,29 @@ EActiveTimerReturnType SPopoutTabInlineContent::HandleAutoSizeWindowTimer(const 
 	}
 
 	// An auto-sized tab only sets the size of the tab to the contents when the tab is first displayed.
-	// Switch to a fixed layout after we use the auto-sized content to get the desired size.
-	// Temporarily enable auto sizing and force a layout pass to measure the widget tree's final
-	// desired size, then use this to set the size of the window based on the content
+	// Temporarily enable auto-sizing and force a layout pass to measure the widget tree's final
+	// desired size, then use this to set the size of the window based on the content.
+	// Persistent Autosize callers stay fixed to their content; AutosizeWhenFloating callers get
+	// the initial fit-to-content pass and then return to normal user sizing.
+	//
+	// Prepass at the floating window's own layout scale (application scale * the window's DPI),
+	// not this inline widget's scale. The inline widget lives in the source window and is collapsed
+	// while popped out, so its layout scale can differ from the popout window's when the two are on
+	// monitors with different DPI - using the wrong scale would fit the window to a mis-scaled size.
+	// GetDesiredSizeDesktopPixels() then reports that measured size with the layout scale already
+	// baked in, which is the client size SWindow::Resize expects. This mirrors SWindow's own
+	// autosize-on-show path (see SWindow::ShowWindow).
+	const float WindowLayoutScale = FSlateApplication::Get().GetApplicationScale() * Window->GetDPIScaleFactor();
+
 	Window->SetSizingRule(ESizingRule::Autosized);
-	Window->SlatePrepass(GetPrepassLayoutScaleMultiplier());
-	Window->Resize(Window->GetDesiredSize());
-	// FixedSize prevents the user from dragging window edges to resize
-	Window->SetSizingRule(ESizingRule::FixedSize);
+	Window->SlatePrepass(WindowLayoutScale);
+	Window->Resize(Window->GetDesiredSizeDesktopPixels());
+	Window->SetSizingRule(bAutosize ? ESizingRule::FixedSize : ESizingRule::UserSized);
+
+	if (bShouldAutosizeFloating)
+	{
+		bHasAutosizedWhenFloating = true;
+	}
 
 	SetupWindowTimerHandle.Reset();
 
@@ -720,6 +743,54 @@ bool SPopoutTabInlineContent::IsTabFloating(const TSharedRef<SDockTab>& InDockTa
 
 	const bool bFloating = MainParentWindow.IsValid() && TabParentWindow.IsValid() && (MainParentWindow != TabParentWindow);
 	return bFloating;
+}
+
+bool SPopoutTabInlineContent::IsOnlyTabInParentWindow(const TSharedRef<SDockTab>& InDockTab)
+{
+	const TSharedPtr<SWindow> ParentWindow = InDockTab->GetParentWindow();
+	if (!ParentWindow.IsValid())
+	{
+		return false;
+	}
+
+	const FName DockTabType = InDockTab->GetType();
+
+	bool bFoundTargetTab = false;
+	int32 NumDockTabsInWindow = 0;
+
+	TArray<TSharedRef<SWidget>> WidgetsToVisit;
+	WidgetsToVisit.Add(ParentWindow->GetContent());
+
+	while (WidgetsToVisit.Num() > 0)
+	{
+		const TSharedRef<SWidget> Widget = WidgetsToVisit.Pop(EAllowShrinking::No);
+
+		if (Widget->GetType() == DockTabType)
+		{
+			// A second dock tab means this isn't the only one - no need to keep walking
+			if (++NumDockTabsInWindow > 1)
+			{
+				return false;
+			}
+
+			bFoundTargetTab |= Widget == InDockTab;
+
+			// Don't descend into a tab's own content: docking lays tabs out as siblings within
+			// tab stacks, never nested inside another tab's panel. Skipping the panel subtree keeps
+			// the count to the window's layout tabs and avoids walking each tab's (deep) content.
+			continue;
+		}
+
+		if (FChildren* const Children = Widget->GetAllChildren())
+		{
+			for (int32 ChildIndex = 0; ChildIndex < Children->Num(); ++ChildIndex)
+			{
+				WidgetsToVisit.Add(Children->GetChildAt(ChildIndex));
+			}
+		}
+	}
+
+	return bFoundTargetTab && NumDockTabsInWindow == 1;
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -160,6 +160,8 @@ private:
 
 	/** @return True if the tab is popped out and the tab is undocked */
 	static bool IsTabFloating(const TSharedRef<SDockTab>& InDockTab);
+	/** @return True if the tab is the only dock tab in its parent window */
+	static bool IsOnlyTabInParentWindow(const TSharedRef<SDockTab>& InDockTab);
 
 	/** Cached slate constructor arguments */
 	TWeakPtr<SWidget> WeakContentWidget;
@@ -171,6 +173,7 @@ private:
 	TWeakPtr<FWorkspaceItem> WeakTabGroup;
 	bool bAutosize = false;
 	bool bAutosizeWhenFloating = false;
+	bool bHasAutosizedWhenFloating = false;
 	bool bCanDragToPopout = false;
 	bool bShowDragBorder = true;
 	bool bHideDockTabStackTab = false;
