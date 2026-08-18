@@ -686,6 +686,13 @@ FProcHandle LaunchCrashReportClient_AnyThread(void** OutWritePipe, void** OutRea
 					FCString::StrncatTruncateDest(CrashReporterClientArgs, CR_CLIENT_MAX_ARGS_LEN, TEXT(" -CleanCrashReports"));
 				}
 
+				// Enable telemetry testing in the CRC process too, if enabled for the current process.
+				if (FParse::Param(ArgList[It], TEXT("TelemetryTesting")) ||
+					FParse::Param(ArgList[It], TEXT("AnalyticsDisableCaching")))
+				{
+					FCString::StrncatTruncateDest(CrashReporterClientArgs, CR_CLIENT_MAX_ARGS_LEN, TEXT(" -TelemetryTesting"));
+				}
+
 #if !(UE_BUILD_SHIPPING)
 				if (FParse::Param(ArgList[It], TEXT("waitforattachmonitorcrc")))
 				{
@@ -1188,6 +1195,13 @@ int32 ReportCrashUsingCrashReportClient(FWindowsPlatformCrashContext& InContext,
 			if (!DownstreamStorage.IsEmpty())
 			{
 				CrashReportClientArguments += FString(" -DebugSymbols=") + DownstreamStorage;
+			}
+
+			// Enable telemetry testing in the CRC process too, if enabled for the current process.
+			if (FParse::Param(FCommandLine::Get(), TEXT("TelemetryTesting")) ||
+				FParse::Param(FCommandLine::Get(), TEXT("AnalyticsDisableCaching")))
+			{
+				CrashReportClientArguments += TEXT(" -TelemetryTesting");
 			}
 
 			// CrashReportClient.exe should run without dragging in binaries from an inherited dll directory
