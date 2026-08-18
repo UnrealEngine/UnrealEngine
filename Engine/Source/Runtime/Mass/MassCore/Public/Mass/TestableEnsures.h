@@ -68,6 +68,21 @@ namespace UE::Mass::Test
 		return false; \
 		} ()))
 
+#define testableEnsureAlwaysMsgf(InExpression, InFormat, ... ) \
+	(LIKELY(!!(InExpression)) || ([&]() \
+		{ \
+			if (UNLIKELY(UE::Mass::Test::TestsInProgress > 0)) \
+			{ \
+				UE_LOG(LogMassTestableEnsures, Warning, InFormat, ##__VA_ARGS__); \
+			} \
+			else \
+			{ \
+				/* deliberately not passing InExpression: a side-effecting or racing condition must not be evaluated a second time */ \
+				ensureAlwaysMsgf(false, InFormat, ##__VA_ARGS__); \
+			} \
+		return false; \
+		} ()))
+
 #define testableCheckf(InExpression, InFormat, ... ) \
 	if (UNLIKELY(UE::Mass::Test::TestsInProgress > 0)) \
 	{ \
@@ -115,6 +130,7 @@ namespace UE::Mass::Test
 }
 
 #define testableEnsureMsgf(InExpression, InFormat, ... ) ensureMsgf(InExpression, TEXT("%hs"), *FUtf8String::Printf(InFormat, ##__VA_ARGS__))
+#define testableEnsureAlwaysMsgf(InExpression, InFormat, ... ) ensureAlwaysMsgf(InExpression, TEXT("%hs"), *FUtf8String::Printf(InFormat, ##__VA_ARGS__))
 #define testableCheckf(InExpression, InFormat, ... ) checkf(InExpression, TEXT("%hs"), *FUtf8String::Printf(InFormat, ##__VA_ARGS__))
 #define testableCheckfReturn(InExpression, ReturnValue, InFormat, ... ) checkf(InExpression, TEXT("%hs"), *FUtf8String::Printf(InFormat, ##__VA_ARGS__))
 
