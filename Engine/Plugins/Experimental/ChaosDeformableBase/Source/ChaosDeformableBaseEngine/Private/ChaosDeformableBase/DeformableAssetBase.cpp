@@ -159,14 +159,16 @@ void UChaosDeformableAssetBase::RegisterOnPackageReloadedDelegate()
 	UnregisterOnPackageReloadedDelegate();
 	FCoreUObjectDelegates::OnPackageReloaded.AddWeakLambda(this, [this](const EPackageReloadPhase PackageReloadPhase, FPackageReloadedEvent* PackageReloadedEvent)
 		{
-			UObject* ReloadedObject;
-			if (PackageReloadPhase == EPackageReloadPhase::PostPackageFixup &&
-				PackageReloadedEvent && PackageReloadedEvent->GetRepointedObject(this, ReloadedObject))
+			if (PackageReloadPhase == EPackageReloadPhase::PostPackageFixup && PackageReloadedEvent)
 			{
-				if (UChaosDeformableAssetBase* const ReloadedAsset = Cast<UChaosDeformableAssetBase>(ReloadedObject))
+				for (const TPair<UObject*, UObject*>& RepointPair : PackageReloadedEvent->GetRepointedObjects())
 				{
-					constexpr bool bReregisterComponents = true;
-					ReloadedAsset->OnAssetChanged(bReregisterComponents);
+					if (RepointPair.Value == this)  // this new object is the one that was reloaded
+					{
+						constexpr bool bReregisterComponents = true;
+						OnAssetChanged(bReregisterComponents);
+						break;
+					}
 				}
 			}
 		});

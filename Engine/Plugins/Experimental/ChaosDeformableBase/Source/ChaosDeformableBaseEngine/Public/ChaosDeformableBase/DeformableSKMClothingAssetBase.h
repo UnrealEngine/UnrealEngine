@@ -98,12 +98,15 @@ protected:
 
 	//~ Begin UObject Interface
 #if WITH_EDITOR
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void BeginDestroy() override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	//~ End UObject Interface
 
 #if WITH_EDITOR
 	UE_API void OnModelChanged();
+	UE_API void OnPostMeshCached(USkeletalMesh* SkeletalMesh);
 
 	/** Update SimulationModelIndex from the SimulationModelId dropdown string. */
 	UE_API void ResolveModelIndexFromId();

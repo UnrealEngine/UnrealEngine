@@ -256,6 +256,40 @@ void UDeformableSKMClothingAssetBase::OnAssetChanged(const bool bReregisterCompo
 	}
 }
 
+void UDeformableSKMClothingAssetBase::PostLoad()
+{
+	Super::PostLoad();
+
+	// Subscribe to PostMeshCached to keep the stored model id in sync when the Skeletal Mesh reloads or rebuilds
+	if (USkeletalMesh* const SkeletalMesh = Cast<USkeletalMesh>(GetOuter()))
+	{
+		SkeletalMesh->OnPostMeshCached().AddUObject(this, &UDeformableSKMClothingAssetBase::OnPostMeshCached);
+	}
+}
+
+void UDeformableSKMClothingAssetBase::BeginDestroy()
+{
+	Super::BeginDestroy();
+
+	if (USkeletalMesh* const SkeletalMesh = Cast<USkeletalMesh>(GetOuter()))
+	{
+		SkeletalMesh->OnPostMeshCached().RemoveAll(this);
+	}
+}
+
+void UDeformableSKMClothingAssetBase::OnPostMeshCached(USkeletalMesh* /*SkeletalMesh*/)
+{
+	// The mesh derived data was just cached against the live model guid, so re-sync the stored id here.
+	// Assign directly, no OnModelChanged (would re-enter the build) and no Modify (the id re-derives every load).
+	using namespace UE::Chaos::Deformable::Private;
+	if (SimulationModelIndex >= 0 && SimulationModelIndex < GetNumSimulationModels())
+	{
+		SimulationModelId = MakeSimulationModelIdString(
+			GetSimulationModelNameForIndex(SimulationModelIndex),
+			GetSimulationModelGuidForIndex(SimulationModelIndex));
+	}
+}
+
 void UDeformableSKMClothingAssetBase::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
