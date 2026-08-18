@@ -601,9 +601,14 @@ bool FPCGGenerateMeshTerrainScatteringDataElement::ExecuteInternal(FPCGContext* 
 	{
 		PCGLog::LogErrorOnGraph(LOCTEXT("GrassMaskFailed", "Failed to generate grass mask."), Context);
 	}
+	else if (PositionMaskData || GrassMapsData)
+	{
+		PCGLog::LogWarningOnGraph(LOCTEXT("MissingGrassMaskInputs", "Position Mask and Grass Maps texture inputs are both required to generate the grass mask."), Context);
+	}
 	else
 	{
-		PCGLog::LogWarningOnGraph(LOCTEXT("MissingGrassMaskInputs", "Position Mask and Grass Maps inputs are required to generate the grass mask."), Context);
+		// Both inputs empty is normal for partition cells with no grass coverage; required-pin culling already handles unwired pins.
+		UE_LOGF(LogPCGMegaMeshInterop, Verbose, "Grass mask skipped: Position Mask and Grass Maps inputs are empty.");
 	}
 
 	return true;
