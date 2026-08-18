@@ -288,10 +288,57 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 	}
 
 	[TestMethod]
+	public async Task Sync_WithChangedClientNameAfterFinalizedPreflight_ShouldFlushNotWipe_Async()
+	{
+		// Finalize a preflight so the clean state retains its shelved changelist but no dirty files.
+		CancellationToken ct = CancellationToken.None;
+		LogCapture log = new(LoggerFactory.CreateLogger("PM"));
+		using PerforceMaterializer pm = CreatePm(PerforceSnapshot.FooMain, logger: log);
+
+		await pm.SyncAsync(7, 8, new SyncOptions { RemoveUntracked = false }, ct);
+		PerforceSnapshot.GetSnapshot().GetStream(PerforceSnapshot.FooMain).GetWorkspace(7, 8).AssertDepotFiles(pm.SyncDir.FullName);
+		await pm.FinalizeAsync(ct);
+
+		PerforceMaterializer.State? state = await pm.LoadStateForTestAsync(ct);
+		Assert.IsNotNull(state);
+		Assert.AreEqual(PerforceMaterializer.TransactionStatus.Clean, state!.Status);
+		Assert.AreEqual(7, state.Changelist);
+		Assert.AreEqual(8, state.ShelvedChangelist);
+		Assert.AreEqual(0, state.DirtyFiles.Count);
+
+		string markerPath = Path.Join(pm.SyncDir.FullName, "_finalized_preflight_marker.txt");
+		await File.WriteAllTextAsync(markerPath, "marker", ct);
+
+		// Change only the persisted client name to simulate an edge server switch.
+		state = state with { Client = "Horde+PM+FAKE+id+fakeEdge" };
+		string stateFilePath = Path.Join(pm.BaseDir.FullName, "State.json");
+		await File.WriteAllTextAsync(stateFilePath, JsonSerializer.Serialize(state, new JsonSerializerOptions { WriteIndented = true }), ct);
+
+		log.Messages.Clear();
+
+		await pm.SyncAsync(9, 8, new SyncOptions { RemoveUntracked = false }, ct);
+
+		Assert.IsFalse(log.Messages.Any(m => m.Contains("Deleting local workspace files", StringComparison.Ordinal)));
+		Assert.IsTrue(File.Exists(markerPath));
+
+		File.Delete(markerPath);
+		PerforceSnapshot.GetSnapshot().GetStream(PerforceSnapshot.FooMain).GetWorkspace(9, 8).AssertDepotFiles(pm.SyncDir.FullName);
+
+		await pm.FinalizeAsync(ct);
+		PerforceMaterializer.State? finalState = await pm.LoadStateForTestAsync(ct);
+		Assert.IsNotNull(finalState);
+		Assert.AreEqual(PerforceMaterializer.TransactionStatus.Clean, finalState!.Status);
+		Assert.AreEqual(9, finalState.Changelist);
+		Assert.AreEqual(8, finalState.ShelvedChangelist);
+		Assert.AreEqual(0, finalState.DirtyFiles.Count);
+	}
+
+	[TestMethod]
 	public async Task Sync_WithChangedClientNameAndDirtyFiles_ShouldRevertAndSync_Async()
 	{
 		CancellationToken ct = CancellationToken.None;
-		using PerforceMaterializer pm = CreatePm(PerforceSnapshot.FooMain);
+		LogCapture log = new(LoggerFactory.CreateLogger("PM"));
+		using PerforceMaterializer pm = CreatePm(PerforceSnapshot.FooMain, logger: log);
 
 		// Sync to CL 2 and finalize so state is saved to disk
 		await pm.SyncAsync(2, -1, new SyncOptions { RemoveUntracked = false }, ct);
@@ -301,7 +348,7 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 		string markerPath = Path.Join(pm.SyncDir.FullName, "_edge_dirty_marker.txt");
 		await File.WriteAllTextAsync(markerPath, "marker", ct);
 
-		// Tamper with State.json to simulate an edge server switch with leftover DirtyFiles
+		// Simulate an edge switch with an applied preflight overlay recorded in DirtyFiles.
 		PerforceMaterializer.State? state = await pm.LoadStateForTestAsync(ct);
 		Assert.IsNotNull(state);
 		string oldClientName = "Horde+PM+FAKE+id+fakeEdge";
@@ -310,16 +357,22 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 		{
 			Client = oldClientName,
 			Status = PerforceMaterializer.TransactionStatus.Clean,
+			ShelvedChangelist = 8,
 			DirtyFiles = [new PerforceMaterializer.WorkspaceFile($"//{oldClientName}/{relativePath}", Path.Join(pm.SyncDir.FullName, relativePath))]
 		};
 		string stateFilePath = Path.Join(pm.BaseDir.FullName, "State.json");
 		await File.WriteAllTextAsync(stateFilePath, JsonSerializer.Serialize(state, new JsonSerializerOptions { WriteIndented = true }), ct);
 
-		// Sync to CL 5 - should not crash; the fix remaps DirtyFiles to the current client
+		log.Messages.Clear();
+
+		// Dirty files should be restored through the remapped client without wiping the workspace.
 		await pm.SyncAsync(5, -1, new SyncOptions { RemoveUntracked = false }, ct);
 
-		// Marker file should still exist (workspace was not wiped)
+		Assert.IsFalse(log.Messages.Any(m => m.Contains("Deleting local workspace files", StringComparison.Ordinal)));
 		Assert.IsTrue(File.Exists(markerPath));
+
+		File.Delete(markerPath);
+		PerforceSnapshot.GetSnapshot().GetStream(PerforceSnapshot.FooMain).GetWorkspace(5).AssertDepotFiles(pm.SyncDir.FullName);
 	}
 
 	[TestMethod]
@@ -351,6 +404,58 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 
 		// Step 5: Assert the marker file was deleted (workspace was wiped because isDirty was true)
 		Assert.IsFalse(File.Exists(markerPath));
+	}
+
+	[TestMethod]
+	[DataRow("version", "version mismatch", DisplayName = "State written by an incompatible version")]
+	[DataRow("status", "previous transaction did not complete", DisplayName = "Previous transaction did not complete")]
+	[DataRow("identifier", "identifier mismatch", DisplayName = "Workspace identifier changed")]
+	[DataRow("stream", "stream mismatch", DisplayName = "Stream changed")]
+	[DataRow("changelist", "no valid changelist", DisplayName = "No valid changelist in state")]
+	[DataRow("missing", "missing state", DisplayName = "No state at all")]
+	public async Task Sync_WithGenuineDirtyCause_ShouldStillWipe_Async(string cause, string expectedReason)
+	{
+		// Each incompatible state also carries a historical shelf and an edge-switched client.
+		CancellationToken ct = CancellationToken.None;
+		LogCapture log = new(LoggerFactory.CreateLogger("PM"));
+		using PerforceMaterializer pm = CreatePm(PerforceSnapshot.FooMain, logger: log);
+
+		await pm.SyncAsync(2, -1, new SyncOptions { RemoveUntracked = false }, ct);
+		await pm.FinalizeAsync(ct);
+
+		string markerPath = Path.Join(pm.SyncDir.FullName, "_edge_wipe_marker.txt");
+		await File.WriteAllTextAsync(markerPath, "marker", ct);
+
+		string stateFilePath = Path.Join(pm.BaseDir.FullName, "State.json");
+		if (cause == "missing")
+		{
+			File.Delete(stateFilePath);
+		}
+		else
+		{
+			PerforceMaterializer.State? state = await pm.LoadStateForTestAsync(ct);
+			Assert.IsNotNull(state);
+			state = state with { Client = "Horde+PM+FAKE+id+fakeEdge", ShelvedChangelist = 8 };
+			state = cause switch
+			{
+				"version" => state with { Version = PerforceMaterializer.CurrentStateVersion - 1 },
+				"status" => state with { Status = PerforceMaterializer.TransactionStatus.Dirty },
+				"identifier" => state with { Identifier = "some-other-workspace" },
+				"stream" => state with { Stream = "//Foo/OtherStream" },
+				"changelist" => state with { Changelist = -1 },
+				_ => throw new ArgumentException($"Unhandled cause '{cause}'", nameof(cause))
+			};
+			await File.WriteAllTextAsync(stateFilePath, JsonSerializer.Serialize(state, new JsonSerializerOptions { WriteIndented = true }), ct);
+		}
+
+		log.Messages.Clear();
+
+		await pm.SyncAsync(5, -1, new SyncOptions { RemoveUntracked = false }, ct);
+
+		Assert.IsTrue(log.Messages.Any(m => m.Contains("Deleting local workspace files", StringComparison.Ordinal)));
+		Assert.IsTrue(log.Messages.Any(m => m.Contains("Wiping the workspace and re-syncing from scratch", StringComparison.Ordinal) && m.Contains(expectedReason, StringComparison.Ordinal)));
+		Assert.IsFalse(File.Exists(markerPath));
+		PerforceSnapshot.GetSnapshot().GetStream(PerforceSnapshot.FooMain).GetWorkspace(5).AssertDepotFiles(pm.SyncDir.FullName);
 	}
 
 	[TestMethod]

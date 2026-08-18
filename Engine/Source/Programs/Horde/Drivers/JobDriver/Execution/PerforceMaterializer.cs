@@ -328,31 +328,52 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		// avoid a fleet-wide re-sync on the first post-deploy edge switch (see the !havePreviousView branch).
 		bool detectedRealViewChange = !currentViewParseFailed && !string.IsNullOrEmpty(state?.StreamViewHash) && state.StreamViewHash != currentViewHash;
 
-		// Check if only the client name changed (edge server switch scenario)
-		// In this case, don't mark as dirty - the flush + smart import handling will take care of it
-		// CRITICAL: Even if view changed, we can handle it without marking dirty
+		// A persisted shelve may already have been finalized. DirtyFiles tracks any applied overlay,
+		// and RevertInternalAsync restores those files before the edge-switch flush below.
 		bool isClientNameChange = state != null
 			&& state.Version == CurrentStateVersion
 			&& state.Status != TransactionStatus.Dirty
 			&& state.Identifier == Identifier
 			&& state.Stream == _options.AgentWorkspace.Stream
 			&& state.Client != _perforceSettings!.ClientName
-			&& state.Changelist != -1
-			// No active shelf. The no-shelf sentinel is -1 (tests pass shelveChangeNum -1; the proto3
-			// PreflightChange defaults to 0), so both -1 and 0 mean "no shelf". Using == 0 would treat a
-			// no-shelf sync (persisted -1) as shelved, fail this clause, and wipe the workspace on edge
-			// switch. Only a real shelf (> 0) should stay off the flush path.
-			&& state.ShelvedChangelist <= 0;
- 
-		bool isDirty = state == null
-			|| state.Version != CurrentStateVersion
-			|| state.Status == TransactionStatus.Dirty
-			|| state.Identifier != Identifier
-			|| state.Stream != _options.AgentWorkspace.Stream
-			|| (!isClientNameChange && state.Client != _perforceSettings!.ClientName)
-			|| state.Changelist == -1;
-		
-		_logger.LogInformation("Status: {Status}\nVersion: {PrevVersion} -> {Version}\nClient: {PrevClient} -> {Client}\nIdentifier: {PrevId} -> {Id}\nStream: {PrevStream} -> {Stream}\nCL: {PrevCl} -> {Cl}\nShelve: {PrevShelve} -> {Shelve}\nView Changed: {ViewChanged}\nDirty: {Dirty}",
+			&& state.Changelist != -1;
+
+		// Derive the decision from the logged reasons so diagnostics and behavior stay consistent.
+		List<string> dirtyReasons = [];
+		if (state == null)
+		{
+			dirtyReasons.Add("missing state");
+		}
+		else
+		{
+			if (state.Version != CurrentStateVersion)
+			{
+				dirtyReasons.Add($"version mismatch ({state.Version} -> {CurrentStateVersion})");
+			}
+			if (state.Status == TransactionStatus.Dirty)
+			{
+				dirtyReasons.Add("previous transaction did not complete (dirty status)");
+			}
+			if (state.Identifier != Identifier)
+			{
+				dirtyReasons.Add($"identifier mismatch ({state.Identifier} -> {Identifier})");
+			}
+			if (state.Stream != _options.AgentWorkspace.Stream)
+			{
+				dirtyReasons.Add($"stream mismatch ({state.Stream} -> {_options.AgentWorkspace.Stream})");
+			}
+			if (!isClientNameChange && state.Client != _perforceSettings!.ClientName)
+			{
+				dirtyReasons.Add($"client mismatch that is not a plain edge server switch ({state.Client} -> {_perforceSettings.ClientName})");
+			}
+			if (state.Changelist == -1)
+			{
+				dirtyReasons.Add("no valid changelist in state");
+			}
+		}
+		bool isDirty = dirtyReasons.Count > 0;
+
+		_logger.LogInformation("Status: {Status}\nVersion: {PrevVersion} -> {Version}\nClient: {PrevClient} -> {Client}\nIdentifier: {PrevId} -> {Id}\nStream: {PrevStream} -> {Stream}\nCL: {PrevCl} -> {Cl}\nShelve: {PrevShelve} -> {Shelve}\nView Changed: {ViewChanged}\nClient Name Change: {ClientNameChange}\nDirty: {Dirty}",
 			state?.Status,
 			state?.Version,
 			CurrentStateVersion,
@@ -362,6 +383,7 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 			state?.Changelist, changeNum,
 			state?.ShelvedChangelist, shelveChangeNum,
 			streamViewChanged,
+			isClientNameChange,
 			isDirty);
 
 		if (streamViewChanged)
@@ -373,6 +395,8 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 
 		if (isDirty)
 		{
+			_logger.LogInformation("Wiping the workspace and re-syncing from scratch. Reason(s): {Reasons}", String.Join("; ", dirtyReasons));
+
 			using TelemetrySpan deleteSpan = _tracer.StartActiveSpan($"{nameof(PerforceMaterializer)}.{nameof(SyncAsync)}.Delete");
 			using ILoggerProgress status = _logger.BeginProgressScope("Deleting local workspace files...");
 			Stopwatch deleteTimer = Stopwatch.StartNew();
