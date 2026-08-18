@@ -265,7 +265,7 @@ TArray64<uint8>	FBatchSaver::Write(TArray<FStructId>* OutRuntimeIds) const
 	WriteAlignmentPadding<uint32>(Out);
 	WriteInt(Out, Magics[1]);
 	TArray64<uint8> Tmp;
-	Writer.WriteSchemas(/* Out */ Tmp);
+	Writer.WriteSchemas(Tmp);
 	WriteNumAndArray(Out, TArrayView<const uint8, int64>(Tmp));
 	Tmp.Reset();
 
@@ -273,9 +273,9 @@ TArray64<uint8>	FBatchSaver::Write(TArray<FStructId>* OutRuntimeIds) const
 	WriteInt(Out, Magics[2]);
 	for (const FSavedObject& Object : SavedObjects)
 	{
-		WriteInt(/* out */ Tmp, Magics[3]);
-		WriteInt(/* out */ Tmp, Writer.GetWriteId(Object.Id).Get().Idx);
-		Writer.WriteMembers(/* out */ Tmp, Object.Id, *Object.Built);
+		WriteInt(Tmp, Magics[3]);
+		WriteInt(Tmp, Writer.GetWriteId(Object.Id).Get().Idx);
+		Writer.WriteMembers(Tmp, Object.Id, *Object.Built);
 		WriteSkippableSlice(Out, Tmp);
 		Tmp.Reset();
 	}
@@ -292,9 +292,9 @@ TArray64<uint8>	FBatchSaver::Write(TArray<FStructId>* OutRuntimeIds) const
 	for (int32 DefaultIndex = 0; DefaultIndex < SavedDefaults.Num(); ++DefaultIndex)
 	{
 		const FSavedDefault& Default = SavedDefaults[DefaultIndex];
-		WriteInt(/* out */ Tmp, Default.ObjectIndex);
-		WriteInt(/* out */ Tmp, Writer.GetWriteId(Default.Id).Get().Idx);
-		Writer.WriteMembers(/* out */ Tmp, Default.Id, *Default.Built);
+		WriteInt(Tmp, Default.ObjectIndex);
+		WriteInt(Tmp, Writer.GetWriteId(Default.Id).Get().Idx);
+		Writer.WriteMembers(Tmp, Default.Id, *Default.Built);
 		WriteSkippableSlice(Out, Tmp);
 		Tmp.Reset();
 	}
@@ -306,8 +306,8 @@ TArray64<uint8>	FBatchSaver::Write(TArray<FStructId>* OutRuntimeIds) const
 	WriteInt(Out, Magics[6]);
 	for (const FSavedObject& Object : SavedPropertyBags)
 	{
-		WriteInt(/* out */ Tmp, Writer.GetWriteId(Object.Id).Get().Idx);
-		Writer.WriteMembers(/* out */ Tmp, Object.Id, *Object.Built);
+		WriteInt(Tmp, Writer.GetWriteId(Object.Id).Get().Idx);
+		Writer.WriteMembers(Tmp, Object.Id, *Object.Built);
 		WriteSkippableSlice(Out, Tmp);
 		Tmp.Reset();
 	}
