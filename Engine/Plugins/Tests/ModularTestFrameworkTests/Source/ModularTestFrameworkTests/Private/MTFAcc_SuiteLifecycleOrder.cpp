@@ -2,6 +2,7 @@
 
 #include "MTFAcc_SuiteLifecycleOrder.h"
 #include "Misc/AutomationTest.h"
+#include "ModularTestRunner.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MTFAcc_SuiteLifecycleOrder)
 
@@ -137,6 +138,12 @@ void UMTFAcc_LifecycleOrderVerifySpec::Define()
 				return;
 			}
 
+			if (UE::MTF::IsEnvRecycleRequested(*GetDefault<UMTFAcc_LifecycleOrderFixtureSuite>()))
+			{
+				AddMessage(TEXT("Env recycle forced; shared-bucket lifecycle is not the mode under test; nothing to verify."));
+				return;
+			}
+
 			const TArray<FString>& Events = FMTFLifecycleOrderRecorder::Get();
 
 			const int32 SetupIndex = Events.IndexOfByKey(TEXT("SuiteSetup"));
@@ -163,6 +170,12 @@ void UMTFAcc_LifecycleOrderVerifySpec::Define()
 			if (!IsLifecycleFixtureRegistered(TEXT("LifecycleOrderFixtureA")))
 			{
 				AddMessage(TEXT("Fixture bucket not selected by this run's filter; nothing to verify."));
+				return;
+			}
+
+			if (UE::MTF::IsEnvRecycleRequested(*GetDefault<UMTFAcc_LifecycleOrderFixtureSuite>()))
+			{
+				AddMessage(TEXT("Env recycle forced; shared-bucket lifecycle is not the mode under test; nothing to verify."));
 				return;
 			}
 

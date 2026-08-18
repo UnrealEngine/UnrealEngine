@@ -1982,6 +1982,13 @@ void USelfTest_HotBucketReuse::RunTest_Implementation(UModularTestSuite* Suite)
 {
 	UHotBucketCountSuite* Typed = Cast<UHotBucketCountSuite>(Suite);
 	TEST_REQUIRE_TRUE(TEXT("Suite cast succeeds"), Typed != nullptr);
+
+	if (UE::MTF::IsEnvRecycleRequested(*Suite))
+	{
+		AddMessage(TEXT("Env recycle forced; shared-bucket reuse is not the mode under test; nothing to verify."));
+		return;
+	}
+
 	AssertEqual_Int(TEXT("Setup fired exactly once regardless of dispatch count"), Typed->SetupCount, 1);
 	AssertEqual_Int(TEXT("Teardown has not fired mid-bucket"), Typed->TeardownCount, 0);
 }
