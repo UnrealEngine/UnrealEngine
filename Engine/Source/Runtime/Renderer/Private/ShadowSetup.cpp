@@ -236,6 +236,16 @@ static TAutoConsoleVariable<int32> CVarInsetDownscaleFactor(
 	ECVF_RenderThreadSafe
 );
 
+static int32 GNearShadowStaticMeshLODBias = 0;
+static FAutoConsoleVariableRef CVarNearShadowStaticMeshLODBias(
+	TEXT("r.Shadow.NearShadowStaticMeshLODBias"),
+	GNearShadowStaticMeshLODBias,
+	TEXT("LOD bias applied to static meshes only in CSM near cascades (on top of the shadow view's own distance/screen-size LOD)\n")
+	TEXT("Note: Only applied to casters that are NOT drawn in the main view(off-screen/occluded), so on-screen casters keep their view-matched shadow LOD\n")
+	TEXT("0 = off (default). Positive values force coarser LODs"),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 /**
  * NOTE: This flag is intended to be kept only as long as deemed neccessary to be sure that no artifacts were introduced.
  *       This allows a quick hot-fix to disable the change if need be.
@@ -482,7 +492,7 @@ static TAutoConsoleVariable<int32> CVarCSMDynamicResolution(
 	-1,
 	TEXT("Independent shadow-map resolution for the dynamic-only split pass\n")
 	TEXT("-1: Inherit the cascade resolution (current default)\n")
-	TEXT(">0: Use this resolution for the dynamic-only pass; the static pass resolution is unchanged\n")
+	TEXT(">0: Use this resolution for the dynamic-only pass (clamped to the cascade resolution). The static pass resolution is unchanged\n")
 	TEXT("Only affects a cascade's uncached dynamic-only pass, which requires ALL of:\n")
 	TEXT("  - r.Shadow.CSMShadowDepthReuse 1\n")
 	TEXT("  - r.Shadow.CSMShadowDepthReuse.SeparateDynamic 1\n")
@@ -2499,9 +2509,35 @@ FLODMask FProjectedShadowInfo::CalcAndUpdateLODToRender(FViewInfo& CurrentView, 
 		}
 	}
 
+
+	// Mirrors the far-shadow bias below but for regular near cascades, and only for casters NOT drawn in the main view
+	const int32 NearShadowLODBias = GNearShadowStaticMeshLODBias;
+	if (NearShadowLODBias > 0
+		&& bWholeSceneShadow && bDirectionalLight
+		&& !CascadeSettings.bFarShadowCascade
+		&& !ShadowLODToRender.IsLODRange()
+		&& ShadowLODToRender.IsValid()     
+		&& !CurrentView.PrimitiveVisibilityMap[ScenePrimitiveId])
+	{
+		const int32 DesiredLOD = ShadowLODToRender.LODIndex0 + NearShadowLODBias;
+		int8 BestLOD = ShadowLODToRender.LODIndex0;
+		for (int32 Index = 0; Index < PrimitiveSceneInfo->StaticMeshRelevances.Num(); ++Index)
+		{
+			const int8 LOD = PrimitiveSceneInfo->StaticMeshRelevances[Index].GetLODIndex();
+			if (LOD > BestLOD && LOD <= DesiredLOD)
+			{
+				BestLOD = LOD;
+			}
+		}
+		if (BestLOD != ShadowLODToRender.LODIndex0)
+		{
+			ShadowLODToRender.SetLOD(BestLOD);
+		}
+	}
+
 	if (CascadeSettings.bFarShadowCascade)
 	{
-		if (!ShadowLODToRender.IsLODRange()) // todo: GPU LOD doesn't support this bias.
+		if (!ShadowLODToRender.IsLODRange() && ShadowLODToRender.IsValid()) // todo: GPU LOD doesn't support this bias.
 		{
 			extern ENGINE_API int32 GFarShadowStaticMeshLODBias;
 			int8 LODToRenderScan = ShadowLODToRender.LODIndex0 + GFarShadowStaticMeshLODBias;
@@ -6549,16 +6585,22 @@ void FSceneRenderer::AddViewDependentWholeSceneShadowsForView(
 					
 						const int32 MaxCSMResolution = GetCachedScalabilityCVars().MaxCSMShadowResolution;
 						const int32 MinCSMResolution = 32;
-						FIntPoint ShadowBufferResolution = FIntPoint( FMath::Clamp( MaxCSMResolution, MinCSMResolution, (int32)GMaxShadowDepthBufferSizeX ) - ShadowBorder * 2,
-																	  FMath::Clamp( MaxCSMResolution, MinCSMResolution, (int32)GMaxShadowDepthBufferSizeY ) - ShadowBorder * 2 );
+
+						// Clamp a requested CSM resolution to the valid range and reserve the atlas border on both axes
+						auto MakeCSMBufferResolution = [MinCSMResolution, ShadowBorder](int32 Resolution) -> FIntPoint
+						{
+							return FIntPoint(
+								FMath::Clamp(Resolution, MinCSMResolution, (int32)GMaxShadowDepthBufferSizeX) - ShadowBorder * 2,
+								FMath::Clamp(Resolution, MinCSMResolution, (int32)GMaxShadowDepthBufferSizeY) - ShadowBorder * 2);
+						};
+
+						FIntPoint ShadowBufferResolution = MakeCSMBufferResolution(MaxCSMResolution);
 
 						// Allow far-shadow cascades to set their own independent resolution from near cascades
 						const int32 FarShadowResolution = CVarFarShadowResolution.GetValueOnRenderThread();
 						if (ProjectedShadowInitializer.CascadeSettings.bFarShadowCascade && FarShadowResolution > 0)
 						{
-							ShadowBufferResolution = FIntPoint(
-								FMath::Clamp(FarShadowResolution, MinCSMResolution, (int32)GMaxShadowDepthBufferSizeX) - ShadowBorder * 2,
-								FMath::Clamp(FarShadowResolution, MinCSMResolution, (int32)GMaxShadowDepthBufferSizeY) - ShadowBorder * 2);
+							ShadowBufferResolution = MakeCSMBufferResolution(FarShadowResolution);
 						}
 
 						int32 NumShadowMaps = 1;
@@ -6587,6 +6629,7 @@ void FSceneRenderer::AddViewDependentWholeSceneShadowsForView(
 															&& ShouldSplitCascadeStaticDynamic(CascadeIndex, bFarShadowCascade);
 						const int32 BaseDepthReuseIndex = ComputeBaseDepthReuseIndex(CascadeIndex, NumNearCascades);
 						const int32 NumDepthReuseSplits = bSplitStaticAndDynamic ? 2 : 1;
+						const int32 DynamicResolution = CVarCSMDynamicResolution.GetValueOnRenderThread();
 
 						for (int32 SplitIndex = 0; SplitIndex < NumDepthReuseSplits; SplitIndex++)
 						{
@@ -6594,12 +6637,10 @@ void FSceneRenderer::AddViewDependentWholeSceneShadowsForView(
 							{
 								// Allow the CSM dynamic split pass to use its own independent resolution from the static CSM
 								FIntPoint PassResolution = ShadowBufferResolution;
-								const int32 DynamicResolution = CVarCSMDynamicResolution.GetValueOnRenderThread();
 								if (bSplitStaticAndDynamic && SplitIndex == 1 && CacheMode[CacheModeIndex] == SDCM_Uncached && DynamicResolution > 0)
 								{
-									PassResolution = FIntPoint(
-										FMath::Clamp(DynamicResolution, (int32)MinCSMResolution, (int32)GMaxShadowDepthBufferSizeX) - ShadowBorder * 2,
-										FMath::Clamp(DynamicResolution, (int32)MinCSMResolution, (int32)GMaxShadowDepthBufferSizeY) - ShadowBorder * 2);
+									// Clamp so the dynamic-only pass(when CSM is using split static/dynamic) never exceeds the cascade's static resolution
+									PassResolution = MakeCSMBufferResolution(FMath::Min(DynamicResolution, MaxCSMResolution));
 								}
 
 								// Create the projected shadow info.
