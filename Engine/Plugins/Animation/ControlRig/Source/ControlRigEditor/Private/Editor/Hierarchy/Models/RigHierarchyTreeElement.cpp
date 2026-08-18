@@ -2,6 +2,7 @@
 
 #include "RigHierarchyTreeElement.h"
 
+#include "ControlRigEditorStyle.h"
 #include "Editor/Hierarchy/Widgets/SRigHierarchyItem.h"
 #include "Editor/Hierarchy/Widgets/SRigHierarchyTreeView.h"
 #include "Framework/Application/SlateApplication.h"
@@ -91,9 +92,12 @@ void FRigHierarchyTreeElement::RefreshDisplaySettings(const URigHierarchy* InHie
 		IconColor = FilterResult == ERigTreeFilterResult::Shown ? FSlateColor::UseForeground() : FSlateColor(FLinearColor::Gray * 0.5f);
 	}
 
+	const FSlateColor ProceduralColor = FControlRigEditorStyle::Get().GetColor("ControlRig.Colors.Procedural");
+	const FSlateColor SubduedProceduralColor = FControlRigEditorStyle::Get().GetColor("ControlRig.Colors.Procedural.Subdued");
+
 	TextColor = FilterResult == ERigTreeFilterResult::Shown ?
-		(bIsProcedural ? FSlateColor(FLinearColor(0.9f, 0.8f, 0.4f)) : FSlateColor::UseForeground()) :
-		(bIsProcedural ? FSlateColor(FLinearColor(0.9f, 0.8f, 0.4f) * 0.5f) : FSlateColor(FLinearColor::Gray * 0.5f));
+		(bIsProcedural ? ProceduralColor : FSlateColor::UseForeground()) :
+		(bIsProcedural ? SubduedProceduralColor : FSlateColor(FLinearColor::Gray * 0.5f));
 }
 
 FSlateColor FRigHierarchyTreeElement::GetIconColor() const

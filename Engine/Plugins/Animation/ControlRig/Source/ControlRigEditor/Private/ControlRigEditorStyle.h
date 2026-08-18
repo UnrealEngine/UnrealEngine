@@ -160,7 +160,11 @@ public:
 			}
 		}
 
-
+		// Colors shared by the views that list hierarchy elements
+		{
+			Set("ControlRig.Colors.Procedural", FLinearColor(0.9f, 0.8f, 0.4f));
+			Set("ControlRig.Colors.Procedural.Subdued", FLinearColor(0.9f, 0.8f, 0.4f) * 0.5f);
+		}
 
 		// Font?
 		{
