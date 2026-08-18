@@ -351,7 +351,6 @@ public:
 	{
 		// Read and mount schemas
 		FByteReader It(Data);
-		verify(It.Grab<uint32>() == Magics[0]);
 		verify(It.Grab<uint32>() == Magics[1]);
 		It.SkipAlignmentPadding<uint32>();
 		uint32 SchemasSize = It.Grab<uint32>();

@@ -254,10 +254,10 @@ TArray64<uint8>	FBatchSaver::Write(TArray<FStructId>* OutRuntimeIds) const
 	FWriter Writer(GUE.Names, Types, Schemas, Format);
 	TArray64<uint8> Out;
 
-	WriteInt(Out, Magics[0]);
 	// Write out FNames when using StableNames
 	if (!OutRuntimeIds)
 	{
+		WriteInt(Out, Magics[0]);
 		WriteStableNames(Out, Writer.GetUsedNames());
 	}
 

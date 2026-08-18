@@ -35,7 +35,7 @@ inline consteval uint32 MakeMagic(const char (&Value)[4])
 enum { MagicSize = 3 };
 
 inline constexpr uint32 Magics[] = {
-	MakeMagic("nam"), // [0] Header + stable names
+	MakeMagic("nam"), // [0] Stable names
 	MakeMagic("sch"), // [1] Schemas
 	MakeMagic("obj"), // [2] Objects
 	MakeMagic("mrk"), // [3] Per-object slice marker
@@ -85,7 +85,7 @@ public:
 	bool			HasNames() const { return SectionOffsets[(int32)ESection::Names] != UnreadOffset; }
 
 private:
-	// Offset 0 can never be a real section offset (the leading Magics[0] occupies bytes 0..3), so it
+	// Offset 0 can never be a real section offset (any leading magic occupies bytes 0..3), so it
 	// doubles as "not recorded": Schemas marks whether the TOC was read at all, and a zero Names offset
 	// marks an absent names section (InMemoryNames packets have none - see GetNameStream).
 	static constexpr uint32 UnreadOffset = 0;

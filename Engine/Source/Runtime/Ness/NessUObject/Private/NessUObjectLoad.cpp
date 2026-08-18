@@ -103,9 +103,9 @@ void FUObjectPacketToc::Read(FMemoryView Data, ESchemaFormat Format)
 
 	// Header + stable names. InMemoryNames packets have no names section, so leave its offset at
 	// UnreadOffset (0) to mark it absent - GetNameStream checks this.
-	verify(It.Grab<uint32>() == Magics[0]);
 	if (Format == ESchemaFormat::StableNames)
 	{
+		verify(It.Grab<uint32>() == Magics[0]);
 		RecordOffset(ESection::Names);
 		(void)GrabNumAndArray<uint8>(It);	// name batch
 		(void)GrabNumAndArray<int32>(It);	// name numbers
