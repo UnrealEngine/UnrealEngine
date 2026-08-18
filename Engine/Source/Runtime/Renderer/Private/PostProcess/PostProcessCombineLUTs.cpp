@@ -333,17 +333,6 @@ ETonemappingMethod GetTonemappingMethod(const FPostProcessSettings& Settings)
 		ETonemappingMethod::StandardACES : ETonemappingMethod::Filmic;
 }
 
-ETonemappingMethod GetTonemappingMethod(const FSceneView& View)
-{
-	// Resolves the method against the settings the LUT bake uses: the defaults while color grading is
-	// disabled. The method selects the LUT index shaper, so a sampling pass must agree with the bake.
-	const FPostProcessSettings& Settings = (
-		View.Family->EngineShowFlags.ColorGrading && CVarColorGrading.GetValueOnRenderThread() != 0)
-		? View.FinalPostProcessSettings
-		: FPostProcessSettings::GetDefault();
-	return GetTonemappingMethod(Settings);
-}
-
 float GetTonemappingMax(const FTonemapperOutputDeviceParameters& Parameters, ETonemappingMethod TonemappingMethod)
 {
 	float LUTMax = 1.f;

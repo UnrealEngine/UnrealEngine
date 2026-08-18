@@ -604,7 +604,7 @@ bool ShouldOverrideOutputLoadActionToClear(const FScreenPassRenderTarget& Output
 	return bShouldOverride;
 }
 
-extern ETonemappingMethod GetTonemappingMethod(const FSceneView& View);
+extern ETonemappingMethod GetTonemappingMethod(const FPostProcessSettings& Settings);
 extern float GetTonemappingMax(const FTonemapperOutputDeviceParameters& Parameters, ETonemappingMethod TonemappingMethod);
 FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FTonemapInputs& Inputs)
 {
@@ -935,7 +935,7 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 			}
 		}
 	}
-	const ETonemappingMethod TonemappingMethod = GetTonemappingMethod(View);
+	const ETonemappingMethod TonemappingMethod = GetTonemappingMethod(View.FinalPostProcessSettings);
 	CommonParameters.LUTMax = GetTonemappingMax(CommonParameters.OutputDevice, TonemappingMethod);
 	CommonParameters.LUTMethodACES = TonemappingMethod == ETonemappingMethod::StandardACES ? 1 : 0;
 	CommonParameters.LUTSize = LUTSize;
@@ -1202,7 +1202,7 @@ void RenderMobileCustomResolve(FRHICommandList& RHICmdList, const FViewInfo& Vie
 	PSShaderParameters.ColorGradingLUT = ColorGradingLUT ? ColorGradingLUT->GetRHI() : GBlackVolumeTexture->TextureRHI.GetReference();
 	PSShaderParameters.ColorGradingLUTSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	const FTonemapperOutputDeviceParameters OutputDeviceParameters = GetTonemapperOutputDeviceParameters(*View.Family);
-	const ETonemappingMethod TonemappingMethod = GetTonemappingMethod(View);
+	const ETonemappingMethod TonemappingMethod = GetTonemappingMethod(View.FinalPostProcessSettings);
 	PSShaderParameters.LUTMax = GetTonemappingMax(OutputDeviceParameters, TonemappingMethod);
 	PSShaderParameters.LUTSize = LUTSize;
 	PSShaderParameters.InvLUTSize = 1.0f / LUTSize;
