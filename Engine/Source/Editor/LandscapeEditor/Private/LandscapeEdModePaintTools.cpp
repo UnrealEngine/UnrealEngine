@@ -273,7 +273,10 @@ public:
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FLandscapeToolStrokePaint_Apply);
 
-		if (!this->LandscapeInfo) return;
+		if (!this->LandscapeInfo)
+		{
+			return;
+		}
 
 		// Invert when holding Shift
 		const bool bInvert = InteractorPositions.Last().bModifierPressed;
@@ -555,7 +558,10 @@ public:
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FLandscapeToolStrokeErase_Apply);
 
-		if (!this->LandscapeInfo) return;
+		if (!this->LandscapeInfo)
+		{
+			return;
+		}
 
 		// Get list of verts to update
 		FLandscapeBrushData BrushInfo = Brush->ApplyBrush(InteractorPositions);
@@ -647,7 +653,10 @@ public:
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FLandscapeToolStrokeSculpt_Apply);
 
-		if (!this->LandscapeInfo) return;
+		if (!this->LandscapeInfo)
+		{
+			return;
+		}
 
 		// Invert when holding Shift
 		const bool bInvert = InteractorPositions.Last().bModifierPressed;
@@ -938,7 +947,10 @@ public:
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FLandscapeToolStrokeSmooth_Apply);
 
-		if (!this->LandscapeInfo) return;
+		if (!this->LandscapeInfo)
+		{
+			return;
+		}
 
 		ALandscape* Landscape = this->LandscapeInfo->LandscapeActor.Get();
 		const bool bTargetIsHeightmap = (ToolTarget::TargetType == ELandscapeToolTargetType::Heightmap);
@@ -1119,7 +1131,10 @@ public:
 
 	void Apply(FEditorViewportClient* ViewportClient, FLandscapeBrush* Brush, const ULandscapeEditorObject* UISettings, const TArray<FLandscapeToolInteractorPosition>& InteractorPositions)
  	{
-		if (!this->LandscapeInfo) return;
+		if (!this->LandscapeInfo)
+		{
+			return;
+		}
 
 		ALandscape* Landscape = this->LandscapeInfo->LandscapeActor.Get();
 		const bool bTargetIsHeightmap = (ToolTarget::TargetType == ELandscapeToolTargetType::Heightmap);
@@ -1570,7 +1585,10 @@ public:
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FLandscapeToolStrokeNoise_Apply);
 
-		if (!this->LandscapeInfo) return;
+		if (!this->LandscapeInfo)
+		{
+			return;
+		}
 
 		// Get list of verts to update
 		FLandscapeBrushData BrushInfo = Brush->ApplyBrush(InteractorPositions);
