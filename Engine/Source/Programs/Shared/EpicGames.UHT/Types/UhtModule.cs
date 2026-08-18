@@ -208,10 +208,11 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		public void PrepareHeaders()
 		{
-			PrepareHeaders(Module.ClassesHeaders, UhtHeaderFileType.Classes);
-			PrepareHeaders(Module.PublicHeaders, UhtHeaderFileType.Public);
-			PrepareHeaders(Module.InternalHeaders, UhtHeaderFileType.Internal);
-			PrepareHeaders(Module.PrivateHeaders, UhtHeaderFileType.Private);
+			int headerIndexInModule = 0;
+			headerIndexInModule = PrepareHeaders(Module.ClassesHeaders, UhtHeaderFileType.Classes, headerIndexInModule);
+			headerIndexInModule = PrepareHeaders(Module.PublicHeaders, UhtHeaderFileType.Public, headerIndexInModule);
+			headerIndexInModule = PrepareHeaders(Module.InternalHeaders, UhtHeaderFileType.Internal, headerIndexInModule);
+			headerIndexInModule = PrepareHeaders(Module.PrivateHeaders, UhtHeaderFileType.Private, headerIndexInModule);
 		}
 
 		/// <summary>
@@ -260,7 +261,9 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		/// <param name="headerFiles">Collection of header names</param>
 		/// <param name="headerFileType">Type of the headers</param>
-		private void PrepareHeaders(IEnumerable<string> headerFiles, UhtHeaderFileType headerFileType)
+		/// <param name="headerIndexInModule">Index of the header in the module</param>
+		/// <returns>Index of the next header in the module</returns>
+		private int PrepareHeaders(IEnumerable<string> headerFiles, UhtHeaderFileType headerFileType, int headerIndexInModule)
 		{
 			string typeDirectory = headerFileType.ToString() + '/';
 			string normalizedModuleBaseFullFilePath = GetNormalizedFullFilePath(Module.BaseDirectory);
@@ -271,6 +274,7 @@ namespace EpicGames.UHT.Types
 				string normalizedFullFilePath = GetNormalizedFullFilePath(headerFilePath);
 				UhtHeaderFile headerFile = new(this, headerFilePath);
 				headerFile.HeaderFileType = headerFileType;
+				headerFile.HeaderIndexInModule = headerIndexInModule++;
 				_headers.Add(headerFile);
 
 				// Save metadata for the class path, both for it's include path and relative to the module base directory
@@ -292,6 +296,7 @@ namespace EpicGames.UHT.Types
 					headerFile.IncludeFilePath = normalizedFullFilePath[stripLength..];
 				}
 			}
+			return headerIndexInModule;
 		}
 
 		/// <summary>
@@ -339,8 +344,8 @@ namespace EpicGames.UHT.Types
 			}
 			anonymousTypes.Sort((x, y) =>
 			{
-				int xHeaderIndex = x.RootType.HeaderFile.HeaderFileTypeIndex;
-				int yHeaderIndex = y.RootType.HeaderFile.HeaderFileTypeIndex;
+				int xHeaderIndex = x.RootType.HeaderFile.HeaderIndexInModule;
+				int yHeaderIndex = y.RootType.HeaderFile.HeaderIndexInModule;
 				if (xHeaderIndex != yHeaderIndex)
 				{
 					return xHeaderIndex < yHeaderIndex ? -1 : 1;
