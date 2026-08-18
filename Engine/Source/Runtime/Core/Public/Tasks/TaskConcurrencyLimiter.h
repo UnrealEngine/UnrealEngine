@@ -135,7 +135,7 @@ void FPimpl::Push(const TCHAR* DebugName, TaskFunctionType&& TaskFunction)
 			//       This balances AddRef done in ProcessQueue.
 			// Note that if we reach here in the waitthread, then we have already removed the task from
 			// ScheduledTasks and this call to exchange is a noop and we set bOwnLimiterTask=false.
-			bool bOwnLimiterTask = ScheduledTasks[ConcurrencySlot].Task.exchange(nullptr, std::memory_order_release) != nullptr;
+			bool bOwnLimiterTask = ScheduledTasks[ConcurrencySlot].Task.exchange(nullptr, std::memory_order_acq_rel) != nullptr;
 			if (bOwnLimiterTask)
 			{
 				// Whomever obtains the task from ScheduledTasks must release the reference
