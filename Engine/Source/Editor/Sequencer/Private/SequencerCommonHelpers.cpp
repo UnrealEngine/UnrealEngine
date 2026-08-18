@@ -254,6 +254,15 @@ void SequencerHelpers::PerformDefaultSelection(FSequencer& Sequencer, const FPoi
 
 void SequencerHelpers::RemoveDuplicateKeys(const UE::Sequencer::FKeySelection& KeySelection, TArrayView<FKeyHandle> KeyHandles)
 {
+	RemoveDuplicateKeys(KeyHandles, [&KeySelection](const FKeyHandle InKeyHandle)
+		{
+			return KeySelection.GetModelForKey(InKeyHandle);
+		});
+}
+
+void SequencerHelpers::RemoveDuplicateKeys(TArrayView<FKeyHandle> KeyHandles
+	, TFunctionRef<UE::Sequencer::TViewModelPtr<UE::Sequencer::FChannelModel>(FKeyHandle)> InGetChannelModelForKey)
+{
 	using namespace UE::Sequencer;
 
 	TMap<TViewModelPtr<FChannelModel>, TArray<FKeyHandle> > ChannelToKeyHandles;
@@ -302,7 +311,7 @@ void SequencerHelpers::RemoveDuplicateKeys(const UE::Sequencer::FKeySelection& K
 	
 	for (const FKeyHandle& KeyHandle : KeyHandles)
 	{
-		TViewModelPtr<FChannelModel> ChannelModel = KeySelection.GetModelForKey(KeyHandle);
+		TViewModelPtr<FChannelModel> ChannelModel = InGetChannelModelForKey(KeyHandle);
 		if (ChannelModel)
 		{
 			if (!ShouldCheckChannel(ChannelModel))
