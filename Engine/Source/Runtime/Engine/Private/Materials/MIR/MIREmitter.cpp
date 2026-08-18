@@ -5559,6 +5559,9 @@ static FValueRef AnalyticalPartialDerivativeImplInner(FEmitter& E, FValueRef Val
 
 	switch (Value->Kind)
 	{
+		case VK_AnalysisError:
+			return Value;
+
 		case VK_Builtin:
 		{
 			return E.Cast(E.ConstantZero(Value->Type.GetPrimitive().ScalarKind), Value->Type);
@@ -5758,15 +5761,15 @@ FValueRef FEmitter::VertexInterpolator(FValueRef VertexValue)
 	// StageSwitch wrapping the incoming value to its vertex arm.
 	VertexValue = VertexValue.To(VertexValue->GetStageValue(MIR::Stage_Vertex));
 
-	// Create the set/get pair of vertex interpolator instructions
+	// Create the paired vertex write and interpolated read.
 	FSetVertexInterpolator SetInstrProto = MakePrototype<FSetVertexInterpolator>(FType::MakeVoid());
 	SetInstrProto.Arg = VertexValue;
 
-	// PixelStageOnly is no longer a per-value flag; GetVertexInterpolator_Analyze stamps it onto the per-EP linkage on every reach.
 	FGetVertexInterpolator GetInstrProto = MakePrototype<FGetVertexInterpolator>(VertexValue->Type);
 	GetInstrProto.SetInstr = EmitPrototype(*this, SetInstrProto)->As<FSetVertexInterpolator>();
+	FValueRef InterpolatedValue = EmitPrototype(*this, GetInstrProto);
 
-	return EmitPrototype(*this, GetInstrProto);
+	return StageSwitch(VertexValue->Type, VertexValue, InterpolatedValue, InterpolatedValue);
 }
 
 static void SetFunctionFromDesc(FFunction& Function, FFunctionKind Kind, const FFunctionDesc& Desc)

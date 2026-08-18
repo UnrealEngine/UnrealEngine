@@ -580,10 +580,10 @@ struct FShadingModel : TValue<VK_ShadingModel>
 	EMaterialShadingModel Id;
 };
 
-// Value used to retrieve (in the pixel stage) a value interpolated in the vertex stage.
+// Non-vertex-stage value that reads the value written by its paired vertex-stage instruction.
 struct FGetVertexInterpolator : TValue<VK_GetVertexInterpolator>
 {
-	// Associated Set- instruction create at the time of emission.
+	// Paired vertex-stage write.
 	struct FSetVertexInterpolator* SetInstr;
 };
 
@@ -693,7 +693,6 @@ struct TInstruction : FInstruction
 	// dynamic number of uses, in which case NumStaticUses is 0.
 	static constexpr uint32 NumStaticUses = TNumStaticUses;
 };
-
 // A "no operation" instruction is a dummy instruction used to perform analysis on a value (and its dependencies)
 // but not push it to the list of instructions in a block.
 // A NOP instructions should effectively bahave as the default value of Arg type.
@@ -1252,15 +1251,22 @@ struct FPartialDerivative : TInstruction<VK_PartialDerivative, 1>
 };
 
 // Instruction executed in the vertex stage that sets the value of some interpolated data, available
-// in the pixel stage via its matching Get- value.
+// in the pixel and compute stages via its matching Get- value.
 struct FSetVertexInterpolator : TInstruction<VK_SetVertexInterpolator, 1>
 {
+	struct FComponentAllocation
+	{
+		uint8 PageIndex;
+		uint8 SlotIndex;
+	};
+
+	static constexpr int32 MaxNumComponents = 4;
+
 	// The value being set to the interpolator.
 	FValue* Arg;
 
-	// Interpolator registers are abstracted as an array of float scalars. This field, determined at
-	// analysis time, is assigned to the index of the first float register occupied by this interpolator.
-	uint32 Analysis_BaseInterpolatorFloatRegister;
+	// Backend-neutral allocation computed during analysis for each value component.
+	FComponentAllocation Analysis_ComponentAllocations[MaxNumComponents];
 };
 
 // Kind of user-specified function.

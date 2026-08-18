@@ -723,8 +723,8 @@ struct FMaterialVertexParameters
 	half4 VertexColor;
 
 #if NUM_MATERIAL_TEXCOORDS_VERTEX || NUM_TEX_COORD_INTERPOLATORS
-	// Holds the mesh UVs (NUM_MATERIAL_TEXCOORDS_VERTEX) and the user vertex interpolators packed above them
-	// (up to NUM_TEX_COORD_INTERPOLATORS), so size it to the larger. Selected via #if so the dimension stays a literal.
+	// Holds mesh UVs. Keep enough room for both the vertex input count and the TexCoord interpolant span.
+	// Use #if so the array dimension remains a literal.
 	#if NUM_MATERIAL_TEXCOORDS_VERTEX > NUM_TEX_COORD_INTERPOLATORS
 		float2 TexCoords[NUM_MATERIAL_TEXCOORDS_VERTEX];
 	#else

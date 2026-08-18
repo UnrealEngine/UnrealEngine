@@ -721,6 +721,10 @@ struct MIR::Internal::FModuleAnalyzer
 	// Hooks read this to address per-entry-point linkage (graph properties, num users, blocks, ...).
 	int32 CurrentEntryPointIndex{ INDEX_NONE };
 
+	// Current position in the vertex interpolator allocation.
+	int32 CurrentVertexInterpolatorPageIndex{ INDEX_NONE };
+	int32 CurrentVertexInterpolatorSlotIndex{};
+
 	// Maps default values to their default-value offset, as used in UniformExpressionSet (e.g. UniformExpressionSet.AddDefaultParameterValue() and UniformExpressionSet.FindOrAddNumericParameter()).
 	TMap<UE::Shader::FValue, uint32> UniformPrimitiveDefaultValueOffsets{};
 
@@ -1316,35 +1320,46 @@ struct MIR::Internal::FModuleAnalyzer
 
 	void GetVertexInterpolator_Analyze(MIR::FGetVertexInterpolator* GetVertexInterpolator)
 	{
-		// GetVertexInterpolator is intrinsically pixel-only. Stamp the property onto every entry point so that any walk reaching
-		// this value carries the flag upward, regardless of which entry point happens to discover it first.
-		GetVertexInterpolator->SetGraphProperties(MIR::EGraphProperties::PixelStageOnly);
-
 		// Record in the compilation output that the material is using vertex interpolators
 		Module->GetCompilationOutput().bUsesVertexInterpolator = true;
 
 		// Since this value is being analyzed it means it is actually used by the material to compute some output.
 		// Push its paired set instruction to the list of vertex stage entry points to make it enabled and visible, so that it gets analyzed too.
-		Module->GetEntryPoint(MIR::EStage::Stage_Vertex).Outputs.Push(GetVertexInterpolator->SetInstr);
+		Module->GetEntryPoint(MIR::EStage::Stage_Vertex).Outputs.AddUnique(GetVertexInterpolator->SetInstr);
 	}
 
 	void SetVertexInterpolator_Analyze(MIR::FSetVertexInterpolator* SetVertexInterpolator)
 	{
-		int32& NumInterpRegisters = Module->GetStatistics().NumUsedVertexInterpolatorFloatRegisters;
+		const int32 NumComponents = SetVertexInterpolator->Arg->Type.GetPrimitive().NumComponents();
+		check(NumComponents <= MIR::FSetVertexInterpolator::MaxNumComponents);
+		Module->GetStatistics().NumUsedVertexInterpolatorScalars += NumComponents;
 
-		// Allocate the appropriat number of slots (float scalars) used by this interpolator.
-		SetVertexInterpolator->Analysis_BaseInterpolatorFloatRegister = NumInterpRegisters;
-		NumInterpRegisters += SetVertexInterpolator->Arg->Type.GetPrimitive().NumComponents();
-
-		// Validate that not too many interpolators are being used.
-		// NumInterpRegisters tracks float scalars and the codegen packs two scalars per float2
-		// TexCoord entry, so the budget is 16 entries * 2 = 32 scalars.
-		// @massimo.tristano todo: expose a way to control the maximum number of interpolators.
-		const int32 MaxNumVertexInterpolatorScalars = 8 * 2 * 2;
-		if (NumInterpRegisters > MaxNumVertexInterpolatorScalars)
+		// Allocate one component at a time because a value can cross page boundaries.
+		for (int32 ComponentIndex = 0; ComponentIndex < NumComponents; ++ComponentIndex)
 		{
-			ReportError(SetVertexInterpolator, FString::Printf(TEXT("Maximum number of vertex interpolator scalars exceeded (%d / %d)."), NumInterpRegisters, MaxNumVertexInterpolatorScalars));
-			return;
+			if (CurrentVertexInterpolatorPageIndex != INDEX_NONE && CurrentVertexInterpolatorSlotIndex < Params.NumVertexInterpolatorSlotsPerPage)
+			{
+				SetVertexInterpolator->Analysis_ComponentAllocations[ComponentIndex] = { IntCastChecked<uint8>(CurrentVertexInterpolatorPageIndex), IntCastChecked<uint8>(CurrentVertexInterpolatorSlotIndex++) };
+				continue;
+			}
+
+			++CurrentVertexInterpolatorPageIndex;
+
+			// TexCoords and custom interpolators share pages, so skip occupied TexCoord pages.
+			while (CurrentVertexInterpolatorPageIndex < Params.MaxNumVertexInterpolatorPages
+				&& (Module->GetStatistics().InterpolatedTexCoordsMask & (1u << CurrentVertexInterpolatorPageIndex)) != 0)
+			{
+				++CurrentVertexInterpolatorPageIndex;
+			}
+
+			if (CurrentVertexInterpolatorPageIndex >= Params.MaxNumVertexInterpolatorPages)
+			{
+				ReportError(SetVertexInterpolator, FString::Printf(TEXT("Maximum number of vertex interpolator pages exceeded (%d / %d pages)."), CurrentVertexInterpolatorPageIndex + 1, Params.MaxNumVertexInterpolatorPages));
+				return;
+			}
+
+			CurrentVertexInterpolatorSlotIndex = 0;
+			SetVertexInterpolator->Analysis_ComponentAllocations[ComponentIndex] = { IntCastChecked<uint8>(CurrentVertexInterpolatorPageIndex), IntCastChecked<uint8>(CurrentVertexInterpolatorSlotIndex++) };
 		}
 	}
 
@@ -1848,7 +1863,7 @@ struct MIR::Internal::FModuleAnalyzer
 					 const MIR::FSetMaterialOutput* SetMaterialOutput = MIR::As<MIR::FSetMaterialOutput>(Instr);
 					 return SetMaterialOutput
 						 && IsMaterialPropertyCustomizedUV(SetMaterialOutput->Property)
-						 && (Module->GetStatistics().InterpolatedTexCoordsMask & (1 << (SetMaterialOutput->Property - MP_CustomizedUVs0))) == 0;
+						 && (Module->GetStatistics().InterpolatedTexCoordsMask & (1u << (SetMaterialOutput->Property - MP_CustomizedUVs0))) == 0;
 				 });
 			}
 
@@ -2301,32 +2316,10 @@ struct MIR::Internal::FModuleAnalyzer
 		CompilationOutput.NumPreshaderOutputs = (uint16)Preshader.OutputCount;
 
 		// NumUsedUVScalars
-		CompilationOutput.NumUsedUVScalars = Module->Statistics.NumInterpolatedTexCoords * 2;
+		const int32 NumInterpolatedTexCoords = 32 - static_cast<int32>(FMath::CountLeadingZeros(Module->Statistics.InterpolatedTexCoordsMask));
+		CompilationOutput.NumUsedUVScalars = NumInterpolatedTexCoords * Params.NumVertexInterpolatorSlotsPerPage;
 
-		CompilationOutput.NumUsedCustomInterpolatorScalars = Module->Statistics.NumUsedVertexInterpolatorFloatRegisters;
-
-		// Interpolated mesh UVs plus user vertex interpolators (packed two scalars per float2 entry) must fit in 16
-		// float2 entries, the same budget as the MaxNumScalars check in FHLSLMaterialTranslator::TranslateMaterial.
-		// Only what crosses the VS->PS boundary counts: a UV channel read solely by the vertex graph claims no
-		// interpolant slot, and the vertex stage holds the interpolator block in its own storage
-		// (see GetUserVertexInterpolatorInterpolantBaseEntry in MIRToHLSLTranslator.cpp).
-		{
-			const int32 NumUserInterpEntries = FMath::DivideAndRoundUp(Module->Statistics.NumUsedVertexInterpolatorFloatRegisters, 2);
-
-			// EmitTexCoord rejects UV indices >= 8, so the texcoord statistics are at most 8.
-			const int32 UserInterpolatorBaseEntry = Module->Statistics.NumInterpolatedTexCoords;
-			const int32 TotalEntries = UserInterpolatorBaseEntry + NumUserInterpEntries;
-			const int32 MaxEntries = 8 * 2;
-			if (TotalEntries > MaxEntries)
-			{
-				Module->AddError(nullptr, FString::Printf(TEXT("Maximum number of vertex interpolators exceeded. (%d / %d float2 entries) (interpolated mesh UVs: %d, custom interpolators: %d entries [%d scalars]). The vertex stage reads up to %d UV channels, but only channels the pixel stage also reads consume an entry."),
-					TotalEntries, MaxEntries,
-					UserInterpolatorBaseEntry,
-					NumUserInterpEntries,
-					Module->Statistics.NumUsedVertexInterpolatorFloatRegisters,
-					Module->Statistics.NumVertexTexCoords));
-			}
-		}
+		CompilationOutput.NumUsedCustomInterpolatorScalars = Module->Statistics.NumUsedVertexInterpolatorScalars;
 
 		// NumVirtualTextureFeedbackRequests / EstimatedNumVirtualTextureLookups
 		int32 NumVirtualTextureFeedbackRequests = 0;
@@ -2608,6 +2601,12 @@ struct MIR::Internal::FModuleAnalyzer
 
 bool AnalyzeModule(const FAnalyzeModuleParams& Params, FModule& Module)
 {
+	if (Params.NumVertexInterpolatorSlotsPerPage <= 0 || Params.MaxNumVertexInterpolatorPages <= 0 || Params.MaxNumVertexInterpolatorPages > 32)
+	{
+		Module.AddError(nullptr, TEXT("Invalid vertex interpolator layout: slot and page counts must be positive, and the page count must fit the TexCoord occupancy mask."));
+		return false;
+	}
+
 	FMemMark MemMark { FMemStack::Get() };
 	return Internal::FModuleAnalyzer{ Params, Module }.Run();
 }

@@ -87,7 +87,7 @@ static FAutoConsoleVariableSink CNewMaterialTranslatorSink(FConsoleCommandDelega
 // Bump this GUID when changing anything that affects what we serialize into MIR DDC entries
 //
 // When MIR is no longer experimental, promote this to FDevSystemGuids::MaterialIRTranslationDDCVersion for branch-overridable versioning.
-static FGuid const GMaterialIRTranslationDDCVersion(0x52F8672B, 0x03794828, 0xB9A69DCE, 0x098F792C);
+static FGuid const GMaterialIRTranslationDDCVersion(0xF6ABCD4A, 0x8D104427, 0xBAFD43EF, 0x45BA8ABA);
 
 static TAutoConsoleVariable<bool> CVarMaterialIREnableDumpIRGraph(
 	TEXT("r.Material.Translator.EnableDumpIRGraph"),
@@ -223,6 +223,8 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 		.TargetInsights = Params.TargetInsights,
 		.bDefaultParametersHalf = BuildParams.bDefaultParametersHalf,
 		.bAllowPixelDepthOffset = Params.bAllowPixelDepthOffset,
+		.NumVertexInterpolatorSlotsPerPage = FMaterialIRToHLSLTranslation::NumVertexInterpolatorSlotsPerPage,
+		.MaxNumVertexInterpolatorPages = FMaterialIRToHLSLTranslation::MaxNumVertexInterpolatorPages,
 	};
 
 	// Analyze the graph: it is crawled backwards from the output instructions of each entry point to let

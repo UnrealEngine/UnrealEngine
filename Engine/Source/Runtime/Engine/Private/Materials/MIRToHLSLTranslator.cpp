@@ -356,17 +356,7 @@ static constexpr FStringView UserVertexInterpolatorsMemberName = TEXTVIEW("UserV
 // Interpolators are packed two float scalars per entry.
 static int32 GetNumUserVertexInterpolatorEntries(MIR::FModule const* Module)
 {
-	return FMath::DivideAndRoundUp(Module->GetStatistics().NumUsedVertexInterpolatorFloatRegisters, 2);
-}
-
-// Entry at which the user vertex interpolator block begins in the array that crosses the VS->PS boundary,
-// which is also FMaterialPixelParameters::TexCoords. Only the UV channels the pixel stage reads cross that
-// boundary, so a UV channel read solely by the vertex graph claims no interpolant slot and the block packs
-// directly above the interpolated channels. The vertex stage writes the block to its own storage instead
-// (see UserVertexInterpolatorsMemberName), so the two index spaces are deliberately independent.
-static int32 GetUserVertexInterpolatorInterpolantBaseEntry(MIR::FModule const* Module)
-{
-	return Module->GetStatistics().NumInterpolatedTexCoords;
+	return FMath::DivideAndRoundUp(Module->GetStatistics().NumUsedVertexInterpolatorScalars, FMaterialIRToHLSLTranslation::NumVertexInterpolatorSlotsPerPage);
 }
 
 // This struct encapsulates the full state and logic required to translate a single Material IR entry point into HLSL. It outputs
@@ -833,43 +823,19 @@ struct FEntryPointCodeGen
 
 	void LowerGetVertexInterpolator(const MIR::FGetVertexInterpolator* GetVertexInterpolator, const TCHAR* Suffix = TEXT(""))
 	{
-		// A read reached from a vertex-stage terminal happens before GetCustomInterpolators has packed the block into
-		// the interpolant array, so it has to come back out of the dedicated storage. EGraphProperties::PixelStageOnly
-		// does not rule this out: it is only enforced against the arguments of per-vertex FSetMaterialOutputs, and
-		// FSetVertexInterpolator is a vertex terminal too.
-		const bool bReadFromVertexStorage = CurrentStage == MIR::Stage_Vertex;
-
-		// Only FMaterialPixelParameters carries the TexCoords_DDX/_DDY arrays, and a per-vertex value has no screen-space derivative to report anyway.
-		// So answer zero the way vertex stage externs do with EExternFlags::ZeroDifferentials.
-		if (bReadFromVertexStorage && *Suffix != TEXT('\0'))
-		{
-			Printer << GetVertexInterpolator->Type << TEXTVIEW("(0)");
-			return;
-		}
-
 		if (GetVertexInterpolator->Type.GetPrimitive().NumComponents() > 1)
 		{
 			Printer << GetVertexInterpolator->Type << TEXT('(');
 		}
 
-		const int32 BaseEntry = bReadFromVertexStorage ? 0 : GetUserVertexInterpolatorInterpolantBaseEntry(Module);
-
-		ComputeUserVertexInterpolatorAllocation(GetVertexInterpolator->SetInstr, [this, Suffix, BaseEntry, bReadFromVertexStorage](int32 Index, int32 RegisterIndex, FStringView RegisterSwizzle, FStringView)
+		ComputeUserVertexInterpolatorAllocation(GetVertexInterpolator->SetInstr, [this, Suffix](int32 Index, int32 RegisterIndex, FStringView RegisterSwizzle, FStringView)
 		{
 			if (Index > 0)
 			{
 				Printer << TEXTVIEW(", ");
 			}
-			Printer << TEXTVIEW("Parameters.");
-			if (bReadFromVertexStorage)
-			{
-				Printer << UserVertexInterpolatorsMemberName;
-			}
-			else
-			{
-				Printer << TEXTVIEW("TexCoords") << Suffix;
-			}
-			Printer << TEXT('[') << (BaseEntry + RegisterIndex) << TEXTVIEW("].") << RegisterSwizzle;
+			Printer << TEXTVIEW("Parameters.TexCoords") << Suffix;
+			Printer << TEXT('[') << RegisterIndex << TEXTVIEW("].") << RegisterSwizzle;
 		});
 
 		if (GetVertexInterpolator->Type.GetPrimitive().NumComponents() > 1)
@@ -2489,12 +2455,22 @@ struct FEntryPointCodeGen
 			{
 				Printer << EndOfStatement;
 			}
-			Printer << TEXTVIEW("Parameters.") << UserVertexInterpolatorsMemberName << TEXT('[') << RegisterIndex << TEXTVIEW("].") << RegisterSwizzle << TEXTVIEW(" = _") << Local;
+			const int32 StoragePageIndex = GetVertexInterpolatorStoragePageIndex(RegisterIndex);
+			Printer << TEXTVIEW("Parameters.") << UserVertexInterpolatorsMemberName << TEXT('[') << StoragePageIndex << TEXTVIEW("].") << RegisterSwizzle << TEXTVIEW(" = _") << Local;
 			if (!ArgumentSwizzle.IsEmpty())
 			{
 				Printer << TEXTVIEW(".") << ArgumentSwizzle;
 			}
 		});
+	}
+
+	// Maps an interpolator page to its compact index in the dedicated vertex-stage storage.
+	int32 GetVertexInterpolatorStoragePageIndex(int32 InterpolatorPageIndex) const
+	{
+		// Remove TexCoord pages that appear before this interpolator page.
+		const uint32 EarlierPageMask = (1u << InterpolatorPageIndex) - 1u;
+		const int32 NumEarlierTexCoordPages = FMath::CountBits(Module->GetStatistics().InterpolatedTexCoordsMask & EarlierPageMask);
+		return InterpolatorPageIndex - NumEarlierTexCoordPages;
 	}
 
 	void LowerCall(const MIR::FCall* Call)
@@ -2815,51 +2791,43 @@ struct FEntryPointCodeGen
 		Printer << EndArgs;
 	}
 
-	// Helper function that generates the mappings between the float2 entries of the interpolator block and given
-	// VertexInterpolators, taking care of spilling to subsequent registers and appropriate swizzling.
+	// Maps the allocation computed by MIR analysis to HLSL entries and swizzles.
 	//  - Index is the assignment index
-	//  - RegisterIndex is the entry this mapping targets, relative to the start of the interpolator block.
-	//    The vertex and pixel stages hold the block at different bases, so each caller adds its own (zero for the
-	//    vertex stage's dedicated storage, GetUserVertexInterpolatorInterpolantBaseEntry for the pixel stage).
+	//  - RegisterIndex is the allocated interpolant page
 	//  - RegisterSwizzle is the entry swizzle for this mapping, one of "xy", "x" or "y" because entries are float2
 	//  - ArgumentSwizzle is the components of SetVertexInterpolator->Arg for this mapping
-	// For instance, a float3 Arg based at float register 1 spills across two entries
-	//    0) [0].y  <==> Arg.x
-	//    1) [1].xy <==> Arg.yz
+	// For instance, this may generate mappings like so when TexCoords[0] is occupied (Arg is a float3)
+	//    0) TexCoords[1].xy <==> Arg.xy
+	//    1) TexCoords[2].x <==> Arg.z
 	void ComputeUserVertexInterpolatorAllocation(const MIR::FSetVertexInterpolator* SetVertexInterpolator, TFunctionRef<void(int32 MappingIndex, int32 RegisterIndex, FStringView RegisterSwizzle, FStringView ArgumentSwizzle)> Function)
 	{
 		static const TCHAR* SwizzleComponents = TEXT("xyzw");
 
 		int MappingIndex = 0;
-
-		const int BaseSlot = SetVertexInterpolator->Analysis_BaseInterpolatorFloatRegister;
 		const int NumComponents = SetVertexInterpolator->Arg->Type.GetPrimitive().NumComponents();
 
-		int SlotBegin = BaseSlot;
-		const int SlotEnd = BaseSlot + NumComponents;
-
-		while (SlotBegin < SlotEnd)
+		int ComponentBegin = 0;
+		while (ComponentBegin < NumComponents)
 		{
-			const int RegisterIndex = SlotBegin / 2;
-			const int RegisterSlotOffset = SlotBegin % 2;
+			const MIR::FSetVertexInterpolator::FComponentAllocation Allocation = SetVertexInterpolator->Analysis_ComponentAllocations[ComponentBegin];
+			const int RegisterIndex = Allocation.PageIndex;
+			const int RegisterSlotOffset = Allocation.SlotIndex;
 
-			// How many components fit in the current float2 from this offset. The minimum between the remaining
-			// slots in the register and the those remaining to write
-			const int PlaceableSlots = FMath::Min(2 - RegisterSlotOffset, SlotEnd - SlotBegin);
+			// Keep this mapping within the current float2.
+			const int PlaceableSlots = FMath::Min(FMaterialIRToHLSLTranslation::NumVertexInterpolatorSlotsPerPage - RegisterSlotOffset, NumComponents - ComponentBegin);
 
 			FStringView RegisterSwizzle{ &SwizzleComponents[RegisterSlotOffset], PlaceableSlots };
 			FStringView ArgumentSwizzle{};
 
-			// If we are writing a subset, swizzle the RHS to match this chunk.
-			const int ArgComponentOffset = SlotBegin - BaseSlot; // 0..NumComponents-1
-			if (!(ArgComponentOffset == 0 && PlaceableSlots == NumComponents))
+			// Swizzle the argument when this mapping uses only part of it.
+			if (!(ComponentBegin == 0 && PlaceableSlots == NumComponents))
 			{
-				ArgumentSwizzle = { &SwizzleComponents[ArgComponentOffset], PlaceableSlots };
+				ArgumentSwizzle = { &SwizzleComponents[ComponentBegin], PlaceableSlots };
 			}
 
 			Function(MappingIndex, RegisterIndex, RegisterSwizzle, ArgumentSwizzle);
 
-			SlotBegin += PlaceableSlots;
+			ComponentBegin += PlaceableSlots;
 			++MappingIndex;
 		}
 	}
@@ -3288,16 +3256,20 @@ static void GenerateOtherTemplateStringParameters(const FMaterial* Material, con
 		OutParameters.Add(TEXT("pixel_material_inputs"), MoveTemp(Printer.Buffer));
 	}
 
+	// The highest used TexCoord index defines the interpolated TexCoord span.
+	const int32 NumInterpolatedTexCoords = 32 - static_cast<int32>(FMath::CountLeadingZeros(ModuleStatistics.InterpolatedTexCoordsMask));
 	const int32 NumUserVertexInterpolators = GetNumUserVertexInterpolatorEntries(Module);
-	const int32 UserInterpolatorBaseEntry = GetUserVertexInterpolatorInterpolantBaseEntry(Module);
-	const int32 NumTexCoordInterpolators = UserInterpolatorBaseEntry + NumUserVertexInterpolators;
+	// Custom interpolators fill unused pages before extending the span.
+	const int32 NumUnusedPagesWithinTexCoordSpan = NumInterpolatedTexCoords - FMath::CountBits(ModuleStatistics.InterpolatedTexCoordsMask);
+	const int32 NumTexCoordInterpolators = NumInterpolatedTexCoords + FMath::Max(NumUserVertexInterpolators - NumUnusedPagesWithinTexCoordSpan, 0);
+	// Mesh UV-attribute count drives the vertex factory's TexCoord input declaration and fetch loop. It must
+	// cover every UV channel either stage reads without including user interpolators, which use separate storage.
+	const int32 NumVertexTexCoords = FMath::Max(ModuleStatistics.NumVertexTexCoords, NumInterpolatedTexCoords);
 
 	// get_material_customized_u_vs
 	{
-		// Stops at the interpolated UV channels because get_custom_interpolators owns the entries above them, which
-		// is safe only because every vertex factory reading those entries calls both functions on the same array.
 		FPrinter Printer { MaterialAggregatesRequiringDeclaration, 1 };
-		for (int32 i = 0; i < UserInterpolatorBaseEntry; i++)
+		for (int32 i = 0; i < NumInterpolatedTexCoords; i++)
 		{
 			const bool bIsCustomizedUV = i < MP_NumCustomizedUVs && Module->IsMaterialPropertyUsed((EMaterialProperty)(MP_CustomizedUVs0 + i));
 			Printer << TEXTVIEW("OutTexCoords[") << i << TEXTVIEW("] = Parameters.");
@@ -3309,24 +3281,23 @@ static void GenerateOtherTemplateStringParameters(const FMaterial* Material, con
 
 	// get_custom_interpolators
 	{
-		// The base has to match the one LowerGetVertexInterpolator reads at, or the pixel stage misses the block.
 		FPrinter Printer { MaterialAggregatesRequiringDeclaration, 1 };
-		for (int32 i = 0; i < NumUserVertexInterpolators; i++)
+		int32 StoragePageIndex = 0;
+		for (int32 InterpolatorPageIndex = 0; InterpolatorPageIndex < NumTexCoordInterpolators && StoragePageIndex < NumUserVertexInterpolators; ++InterpolatorPageIndex)
 		{
-			Printer << TEXTVIEW("OutTexCoords[") << (UserInterpolatorBaseEntry + i) << TEXTVIEW("] = Parameters.");
-			Printer << UserVertexInterpolatorsMemberName << TEXT('[') << i << TEXT(']') << EndOfStatement;
+			if ((ModuleStatistics.InterpolatedTexCoordsMask & (1u << InterpolatorPageIndex)) != 0)
+			{
+				continue;
+			}
+			Printer << TEXTVIEW("OutTexCoords[") << InterpolatorPageIndex << TEXTVIEW("] = Parameters.");
+			Printer << UserVertexInterpolatorsMemberName << TEXT('[') << StoragePageIndex++ << TEXT(']') << EndOfStatement;
 		}
 		OutParameters.Add(TEXT("get_custom_interpolators"), MoveTemp(Printer.Buffer));
 	}
 
 	// texcoords parameters
 	{
-		// Mesh UV-attribute count: drives the vertex factory's TexCoord vertex-input declaration and the fetch loop that
-		// fills FMaterialVertexParameters::TexCoords, so it must cover every UV channel either stage reads and must NOT
-		// include user interpolators (those have their own storage and the count is capped at the 8 mesh UV attributes).
-		const int32 NumVertexTexCoords = FMath::Max(ModuleStatistics.NumVertexTexCoords, ModuleStatistics.NumInterpolatedTexCoords);
-
-		OutParameters.Add(TEXT("num_material_texcoords"), FString::FromInt(ModuleStatistics.NumInterpolatedTexCoords));
+		OutParameters.Add(TEXT("num_material_texcoords"), FString::FromInt(NumInterpolatedTexCoords));
 		OutParameters.Add(TEXT("num_material_texcoords_vertex"), FString::FromInt(NumVertexTexCoords));
 		OutParameters.Add(TEXT("num_custom_vertex_interpolators"), FString::FromInt(NumUserVertexInterpolators));
 		OutParameters.Add(TEXT("num_tex_coord_interpolators"), FString::FromInt(NumTexCoordInterpolators));

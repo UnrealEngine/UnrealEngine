@@ -9,6 +9,11 @@
 // Used to translate a generated Material MIR module into the material HLSL shader.
 struct FMaterialIRToHLSLTranslation
 {
+	// HLSL stores vertex interpolators in at most sixteen float2 pages.
+	static constexpr int32 NumVertexInterpolatorSlotsPerPage = 2;
+	static constexpr int32 MaxNumVertexInterpolatorPages = 16;
+	static_assert(NumVertexInterpolatorSlotsPerPage == 2, "Material HLSL vertex interpolator pages must match float2 TexCoords.");
+
 	// The Material IR module, which contains the intermediate representation of the material graph.
 	const MIR::FModule* Module{};
 

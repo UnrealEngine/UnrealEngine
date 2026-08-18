@@ -7242,12 +7242,12 @@ void UMaterialExpressionSpeedTree::Build(MIR::FEmitter& Em)
 		void Analyze(MIR::FExternAnalysisContext& Context)
 		{
 			Context.Module->AddEnvironmentDefine(TEXT("USES_SPEEDTREE"));
-			Context.Module->GetStatistics().NumInterpolatedTexCoords = FMath::Max(Context.Module->GetStatistics().NumInterpolatedTexCoords, 8);
 		}
 
 		void AnalyzeInStage(MIR::FExternAnalysisContext& Context, MIR::EStage Stage)
 		{
 			Context.CheckStage(Stage, MIR::EStageMask::Vertex, TEXT("MaterialExpressionSpeedTree"));
+			Context.Module->GetStatistics().NumVertexTexCoords = FMath::Max(Context.Module->GetStatistics().NumVertexTexCoords, 8);
 		}
 
 		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const

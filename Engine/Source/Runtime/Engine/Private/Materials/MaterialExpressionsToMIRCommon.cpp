@@ -341,7 +341,7 @@ MIR::FValueRef EmitTexCoord(MIR::FEmitter& Em, int32 Index)
 	check(Index >= 0);
 	if (Index >= 8)
 	{
-		Em.Errorf(TEXT("Texture coordinate %d out of bounds (max is 8)"), Index);
+		Em.Errorf(TEXT("Texture coordinate %d out of bounds (maximum index is 7)"), Index);
 		return Em.Poison();
 	}
 
@@ -373,8 +373,7 @@ MIR::FValueRef EmitTexCoord(MIR::FEmitter& Em, int32 Index)
 			}
 
 			// Pixel/Compute stages: these texcoords are interpolated across the VS->PS boundary.
-			Statistics.NumInterpolatedTexCoords = FMath::Max(Statistics.NumInterpolatedTexCoords, Index + 1);
-			Statistics.InterpolatedTexCoordsMask |= 1 << Index;
+			Statistics.InterpolatedTexCoordsMask |= 1u << Index;
 		}
 	
 		void ToHLSL(MIR::FExternPrinterHLSL& Printer) const

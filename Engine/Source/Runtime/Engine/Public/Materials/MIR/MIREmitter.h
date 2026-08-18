@@ -877,8 +877,7 @@ public:
 	UE_API FValueRef TryAnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis Axis);
 
 	// Creates a vertex to pixel interpolator for the given value.
-	// The value is computed in the vertex stage, linearly interpolated across the primitive,
-	// and exposed in the pixel stage. The returned value is thus valid only in the pixel stage.
+	// The result uses VertexValue directly in the vertex stage and its interpolated value in the pixel and compute stages.
 	UE_API FValueRef VertexInterpolator(FValueRef VertexValue);
 
 	// Emits an extern instruction based on a user-specified definition struct.

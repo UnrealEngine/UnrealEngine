@@ -34,19 +34,20 @@ public:
 	};
 
 	// Stores information about the resources used by the translated material.
+	// MIR_TODO: MIR should treat texture coordinates like any other interpolated value.
+	// Alternatively, interpolation could live outside MIR because vertex-to-pixel data flow is material-specific.
+	// MIR entry points should not require fixed vertex, pixel, or compute semantics.
 	struct FStatistics
 	{
-		// Mask to identify which TexCoord indices are actually used in the pixel/compute stages.
-		int32 InterpolatedTexCoordsMask{};
-
-		// Number of texture coordinates used by the material in the pixel/compute stages.
-		int32 NumInterpolatedTexCoords{};
+		// TexCoords used in the pixel/compute stages. The highest set bit defines the interpolated span,
+		// and each clear bit identifies a page available to custom vertex interpolators.
+		uint32 InterpolatedTexCoordsMask{};
 
 		// Number of texture coordinates used by the material in the vertex stage.
 		int32 NumVertexTexCoords{};
 
-		// Total number of user vertex-interpolator float registers used by the material.
-		int32 NumUsedVertexInterpolatorFloatRegisters{};
+		// Total number of user vertex-interpolator scalars used by the material.
+		int32 NumUsedVertexInterpolatorScalars{};
 
 		// Dynamic particle parameter indices used by this material.
 		uint32 DynamicParticleParameterMask{};

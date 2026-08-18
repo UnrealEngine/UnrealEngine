@@ -79,6 +79,12 @@ struct FAnalyzeModuleParams
 	// Mirrors FMaterial::AllowPixelDepthOffset. Combined with the platform gate to decide whether the
 	// module reports using pixel depth offset.
 	bool bAllowPixelDepthOffset = true;
+
+	// Required. Number of scalar slots available on each vertex interpolator page.
+	int32 NumVertexInterpolatorSlotsPerPage{};
+
+	// Required. Maximum number of vertex interpolator pages available to the backend.
+	int32 MaxNumVertexInterpolatorPages{};
 };
 
 // Builds the IR graph implementing the material into Module. On return the graph is complete but
