@@ -56,7 +56,20 @@ namespace UnrealBuildTool
 		/// </summary>
 		[CommandLine("-SelectModules")]
 		string SelectModules = String.Empty;
+
+		/// <summary>
+		/// Whether this build needs code coverage. Read here too (not just via TargetRules.bCodeCoverage) so
+		/// -SelectModules can scope instrumentation - see AnalyzeDependencyGraph.
+		/// </summary>
+		[CommandLine("-CodeCoverage", Value = "true")]
+		bool bCodeCoverage = false;
 #pragma warning restore IDE0044
+
+		/// <summary>
+		/// Set by AnalyzeDependencyGraph when -CodeCoverage and -SelectModules are both used: path to a
+		/// generated filter list, re-injected into the target's arguments like SelectModules.
+		/// </summary>
+		string? CodeCoverageFilterFilesListPath = null;
 
 		/// <summary>
 		/// Main entry point
@@ -123,6 +136,16 @@ namespace UnrealBuildTool
 			{
 				AdditionalArgs.Add($"-SelectModules={SelectModules}");
 			}
+			if (bCodeCoverage)
+			{
+				// Consumed above into this mode's field, dropped from AdditionalArguments; re-inject so
+				// TargetRules still sees it.
+				AdditionalArgs.Add("-CodeCoverage");
+			}
+			if (!String.IsNullOrWhiteSpace(CodeCoverageFilterFilesListPath))
+			{
+				AdditionalArgs.Add($"-CodeCoverageFilterFiles={CodeCoverageFilterFilesListPath}");
+			}
 			TestTargetDescriptor.AdditionalArguments = new(AdditionalArgs.ToArray());
 
 			if (bImplicit)
@@ -135,15 +158,18 @@ namespace UnrealBuildTool
 			{
 				if (bCleanTests)
 				{
+					Logger.LogInformation("Cleaning tests for target {Target}...", TestTargetDescriptor.Name);
 					new CleanMode().Clean(TargetDescriptors, BuildConfiguration, Logger);
 				}
 				else if (bRebuildTests)
 				{
+					Logger.LogInformation("Rebuilding tests for target {Target}...", TestTargetDescriptor.Name);
 					new CleanMode().Clean(TargetDescriptors, BuildConfiguration, Logger);
 					await BuildMode.BuildAsync(TargetDescriptors, BuildConfiguration, WorkingSet, BuildOptions.None, null, new(), Logger);
 				}
 				else
 				{
+					Logger.LogInformation("Building tests for target {Target}...", TestTargetDescriptor.Name);
 					await BuildMode.BuildAsync(TargetDescriptors, BuildConfiguration, WorkingSet, BuildOptions.None, null, new(), Logger);
 				}
 			}
@@ -314,6 +340,10 @@ namespace UnrealBuildTool
 
 			HashSet<string> moduleNames = new ();
 
+			// Source dirs of the explicitly-selected modules (not dependencies) - used below to scope
+			// coverage instrumentation.
+			List<DirectoryReference> SelectedModuleDirectories = new();
+
 			if (SelectModules.Length > 0)
 			{
 				string[] SelectModulesArray = SelectModules.Split(',');
@@ -321,7 +351,14 @@ namespace UnrealBuildTool
 				moduleNames.AddRange(SelectModulesArray);
 				foreach (string ModuleName in SelectModulesArray)
 				{
-					UEBuildModule Module = target.GetModuleByName(ModuleName);
+					UEBuildModule? Module = null;
+					try
+					{
+						Module = target.GetModuleByName(ModuleName);
+					} catch
+					{
+						/* Module not found for this target; skip it. */
+					}
 					if (Module != null)
 					{
 						List<UEBuildModule> AllDependencies = new();
@@ -334,6 +371,7 @@ namespace UnrealBuildTool
 								Module.GetAllDependencyModules(AllDependencies, [], false, false, false);
 							}
 							moduleNames.AddRange([.. AllDependencies.Select(x => x.Name)]);
+							SelectedModuleDirectories.Add(Module.ModuleDirectory);
 						}
 						else
 						{
@@ -353,6 +391,18 @@ namespace UnrealBuildTool
 				moduleNames = [.. target.Binaries.SelectMany(x => x.Modules).Select(x => x.Name)];
 			}
 
+			// With coverage + a module selection, restrict instrumentation to the selected module(s)' own
+			// source; dependencies still compile/link, just uninstrumented.
+			if (bCodeCoverage && SelectedModuleDirectories.Count > 0)
+			{
+				FileReference FilterListFile = FileReference.Combine(target.ReceiptFileName.Directory, "CodeCoverageFilterFiles.txt");
+				IEnumerable<string> FilterLines = SelectedModuleDirectories.Select(Dir => $"src:{Dir.FullName.Replace('\\', '/')}/*");
+				FileReference.WriteAllLines(FilterListFile, FilterLines);
+				Logger.LogInformation("Restricting code coverage instrumentation to {Count} selected module(s); filter list written to {FilterListFile}", SelectedModuleDirectories.Count, FilterListFile);
+
+				CodeCoverageFilterFilesListPath = FilterListFile.FullName;
+			}
+			
 			bool updated = false;
 			if (moduleNames.Contains(ENGINE_MODULE) && TestTargetRules.bTestsRequireEngine == false)
 			{

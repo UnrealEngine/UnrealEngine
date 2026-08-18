@@ -504,6 +504,21 @@ namespace UnrealBuildTool
 		public bool bCodeCoverage = false;
 
 		/// <summary>
+		/// Clang special-case-list restricting coverage instrumentation (see TargetRules.CodeCoverageFilterFiles).
+		/// </summary>
+		public string CodeCoverageFilterFilesListPath = string.Empty;
+
+		/// <summary>
+		/// Restricts coverage to function-level only (see TargetRules.bCodeCoverageMethodOnly).
+		/// </summary>
+		public bool bCodeCoverageMethodOnly = false;
+
+		/// <summary>
+		/// Compiles coverage builds with /O1 instead of /Od (see TargetRules.bCodeCoverageOptimized).
+		/// </summary>
+		public bool bCodeCoverageOptimized = false;
+
+		/// <summary>
 		/// Allows to fine tune optimizations level for speed and\or code size
 		/// </summary>
 		public OptimizationMode OptimizationLevel = OptimizationMode.Speed;
@@ -930,6 +945,9 @@ namespace UnrealBuildTool
 			bAutoRTFMClosedStaticLinkage = Other.bAutoRTFMClosedStaticLinkage;
 			bAutoRTFMRedirectionInstrumentation = Other.bAutoRTFMRedirectionInstrumentation;
 			bCodeCoverage = Other.bCodeCoverage;
+			CodeCoverageFilterFilesListPath = Other.CodeCoverageFilterFilesListPath;
+			bCodeCoverageMethodOnly = Other.bCodeCoverageMethodOnly;
+			bCodeCoverageOptimized = Other.bCodeCoverageOptimized;
 			OptimizationLevel = Other.OptimizationLevel;
 			FPSemantics = Other.FPSemantics;
 			bCreateDebugInfo = Other.bCreateDebugInfo;

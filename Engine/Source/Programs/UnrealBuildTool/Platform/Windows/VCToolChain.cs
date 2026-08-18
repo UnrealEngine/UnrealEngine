@@ -867,10 +867,27 @@ namespace UnrealBuildTool
 				// Clang llvm-cov coverage flags
 				if(Target.WindowsPlatform.Compiler.IsClang())
 				{
-					Arguments.Add("/Od");
+					// /O1 trades coverage precision for a faster binary; see bCodeCoverageOptimized.
+					Arguments.Add(CompileEnvironment.bCodeCoverageOptimized ? "/O1" : "/Od");
 					Arguments.Add("/clang:-fprofile-instr-generate");
-					Arguments.Add("/clang:-fcoverage-mapping");
-					Log.TraceInformationOnce("Enabling Clang code coverage flags");
+
+					if (CompileEnvironment.bCodeCoverageMethodOnly)
+					{
+						// Skip -fcoverage-mapping: per-function counters only, no line/branch coverage.
+						Log.TraceInformationOnce("Enabling Clang code coverage flags (method-only, no coverage-mapping)");
+					}
+					else
+					{
+						Arguments.Add("/clang:-fcoverage-mapping");
+
+						// Restrict instrumented files, since bCodeCoverage otherwise covers every linked module.
+						if (!string.IsNullOrEmpty(CompileEnvironment.CodeCoverageFilterFilesListPath))
+						{
+							Arguments.Add($"/clang:-fprofile-list=\"{CompileEnvironment.CodeCoverageFilterFilesListPath}\"");
+						}
+
+						Log.TraceInformationOnce("Enabling Clang code coverage flags");
+					}
 				}
 			}
 
@@ -879,8 +896,11 @@ namespace UnrealBuildTool
 			//
 			if (CompileEnvironment.Configuration == CppConfiguration.Debug)
 			{
-				// Disable compiler optimization.
-				Arguments.Add("/Od");
+				// Don't clobber the /O1 added above for bCodeCoverageOptimized.
+				if (!(CompileEnvironment.bCodeCoverage && CompileEnvironment.bCodeCoverageOptimized))
+				{
+					Arguments.Add("/Od");
+				}
 
 				// `/Os` causes `clang-cl` to effectively compile with `-Os` which enables optimizations,
 				// rendering passing `/Od` to it useless.
@@ -903,8 +923,11 @@ namespace UnrealBuildTool
 			{
 				if (!CompileEnvironment.bOptimizeCode)
 				{
-					// Disable compiler optimization.
-					Arguments.Add("/Od");
+					// Don't clobber the /O1 added above for bCodeCoverageOptimized.
+					if (!(CompileEnvironment.bCodeCoverage && CompileEnvironment.bCodeCoverageOptimized))
+					{
+						Arguments.Add("/Od");
+					}
 				}
 				else
 				{

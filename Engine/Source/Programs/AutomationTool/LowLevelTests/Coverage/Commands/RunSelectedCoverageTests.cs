@@ -1,0 +1,309 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using AutomationTool;
+using EpicGames.Horde.Streams;
+using EpicGames.Horde.Utilities;
+using LowLevelTests.Coverage.Core;
+using Microsoft.Extensions.Logging;
+using UnrealBuildBase;
+
+namespace LowLevelTests.Coverage.Commands
+{
+	/// <summary>
+	/// Pre-submit gate: fetches the nightly coverage.lcov for -CoverageTarget, diffs -CL against it
+	/// (SelectCoverageModules) to get modulesTouched, then builds and runs -RunTarget filtered to just those
+	/// modules via a nested "Run Low Level Tests" BuildGraph node - no coverage instrumentation, just a fast
+	/// implicit test pass scoped to what the CL could plausibly have broken.
+	///
+	/// Usage:
+	///   RunUAT RunSelectedCoverageTests -CL=&lt;changelist&gt; [-CoverageTarget=&lt;TargetNameFinal, default UnrealEditorTests&gt;]
+	///     [-RunTarget=&lt;implicit test Target.cs name, default CoverageTarget minus trailing "Tests"&gt;]
+	///     [-Stream=&lt;streamId&gt;] [-OutputDir=&lt;dir&gt;] [-Force]
+	///     [-RequireStreamContains=&lt;default Fortnite/Main&gt;] [-ModuleCoverageIndex=&lt;path&gt;]
+	///     [-BuildTimeoutMinutes=&lt;default 30&gt;] [-TestTimeoutMinutes=&lt;default 20&gt;] [-NarrowToTests]
+	///     [-EnableNameResolution] [-Configuration=Development]
+	///
+	/// -EnableNameResolution opts into name-based drift rescue (see CoverageChecker) for module selection,
+	/// generating a clang compile database against -RunTarget/Win64/-Configuration. Off by default - costs a
+	/// real UBT build-graph pass.
+	///
+	/// -Stream defaults to UE_HORDE_STREAMID, else derived from the current P4 stream
+	/// (FetchCoverageLcov.DeriveLocalStreamId).
+	///
+	/// Always builds/runs Win64: LowLevelTests/General.xml's DynamicTarget expansion hardcodes it.
+	///
+	/// -RequireStreamContains gates the command to one stream (only Fortnite/Main has nightly coverage today);
+	/// a mismatch is a silent no-op success. Empty string disables it.
+	///
+	/// -CoverageTarget/-RunTarget are split because module selection needs the built binary name
+	/// (TargetNameFinal) the nightly lcov was captured under, while build+run uses the Target.cs name via
+	/// DynamicTarget. -RunTarget defaults by stripping "Tests" for the common same-implicit-target case.
+	///
+	/// -NarrowToTests (opt-in) narrows tests/modules to testsToRun's own modules instead of every test in each
+	/// touched module. Off by default since per-test attribution is newer/less-proven. Falls back to the whole
+	/// touched module(s) if the index lacks attribution or none matches this CL.
+	///
+	/// Reuses FetchCoverageLcov and SelectCoverageModules' logic in-process rather than shelling out.
+	/// </summary>
+	[RequireP4]
+	public class RunSelectedCoverageTests : BuildCommand
+	{
+		public override ExitCode Execute()
+		{
+			int? ChangelistNumber = ParseParamNullableInt("CL");
+			string CoverageTarget = ParseParamValue("CoverageTarget", "UnrealEditorTests");
+			string RunTarget = ParseParamValue("RunTarget", null);
+			string StreamIdParam = ParseParamValue("Stream", null);
+			string OutputDir = ParseParamValue("OutputDir", null);
+			bool Force = ParseParam("Force");
+			string RequireStreamContains = ParseParamValue("RequireStreamContains", "Fortnite/Main");
+			string ModuleCoverageIndexPath = ParseParamValue("ModuleCoverageIndex", null);
+			int BuildTimeoutMinutes = ParseParamInt("BuildTimeoutMinutes", TimeoutProcessRunner.DefaultBuildTimeoutMinutes);
+			int TestTimeoutMinutes = ParseParamInt("TestTimeoutMinutes", TimeoutProcessRunner.DefaultTestTimeoutMinutes);
+			bool NarrowToTests = ParseParam("NarrowToTests");
+			bool EnableNameResolution = ParseParam("EnableNameResolution");
+			string ConfigurationArg = ParseParamValue("Configuration", "Development");
+
+			if (ChangelistNumber == null)
+			{
+				Logger.LogError("No changelist specified. Use -CL=<changelist>.");
+				return ExitCode.Error_Arguments;
+			}
+
+			if (!string.IsNullOrEmpty(RequireStreamContains))
+			{
+				string Branch = CommandUtils.P4Enabled ? CommandUtils.P4Env.Branch : null;
+				if (Branch == null || Branch.IndexOf(RequireStreamContains, StringComparison.OrdinalIgnoreCase) < 0)
+				{
+					Logger.LogInformation("Current stream ('{Branch}') doesn't contain '{RequireStreamContains}'; nightly coverage isn't available here yet, so there's nothing to select or run. Skipping.",
+						Branch ?? "<none>", RequireStreamContains);
+					return ExitCode.Success;
+				}
+			}
+
+			if (string.IsNullOrEmpty(RunTarget))
+			{
+				RunTarget = StripTestsSuffix(CoverageTarget);
+			}
+
+			StreamId? Stream = null;
+			if (!string.IsNullOrEmpty(StreamIdParam))
+			{
+				Stream = new StreamId(StreamIdParam);
+			}
+			else if (string.IsNullOrEmpty(HordeEnvVars.StreamId))
+			{
+				Stream = FetchCoverageLcov.DeriveLocalStreamId(Logger);
+			}
+
+			if (string.IsNullOrEmpty(OutputDir))
+			{
+				OutputDir = Path.Combine(Unreal.EngineDirectory.FullName, "Saved", "LowLevelTestsCoverage", CoverageTarget);
+			}
+			else if (!Path.IsPathRooted(OutputDir))
+			{
+				OutputDir = Path.Combine(Unreal.RootDirectory.FullName, OutputDir);
+			}
+
+			Logger.LogInformation("Fetching latest nightly coverage.lcov for '{CoverageTarget}'...", CoverageTarget);
+			if (!FetchCoverageLcov.FetchIfNeeded(CoverageTarget, OutputDir, Logger, Stream, Force))
+			{
+				Logger.LogError("Could not fetch a coverage.lcov artifact for '{CoverageTarget}'; can't select modules to run without it.", CoverageTarget);
+				return ExitCode.Error_Unknown;
+			}
+
+			string LcovPath = Path.Combine(OutputDir, "coverage.lcov");
+			if (string.IsNullOrEmpty(ModuleCoverageIndexPath))
+			{
+				ModuleCoverageIndexPath = Path.Combine(OutputDir, ModuleCoverageIndex.FileName);
+			}
+			else if (!Path.IsPathRooted(ModuleCoverageIndexPath))
+			{
+				ModuleCoverageIndexPath = Path.Combine(Unreal.RootDirectory.FullName, ModuleCoverageIndexPath);
+			}
+
+			string NameResolutionTarget = EnableNameResolution ? RunTarget : null;
+			ModuleSelectionReport Report = SelectModulesToRun(ChangelistNumber.Value, LcovPath, ModuleCoverageIndexPath, NameResolutionTarget, ConfigurationArg);
+			if (Report == null)
+			{
+				return ExitCode.Error_Unknown;
+			}
+
+			if (Report.ModulesTouched.Count == 0)
+			{
+				Logger.LogInformation("CL {CL} doesn't touch any module covered by '{CoverageTarget}'; nothing to run.", ChangelistNumber.Value, CoverageTarget);
+				return ExitCode.Success;
+			}
+
+			Logger.LogInformation("Selected {Count} touched module(s): {Modules}", Report.ModulesTouched.Count, string.Join(", ", Report.ModulesTouched));
+
+			List<string> TestsToRun = null;
+			List<string> ModulesToRun = Report.ModulesTouched;
+			if (NarrowToTests)
+			{
+				if (!Report.TestsToRunAvailable)
+				{
+					Logger.LogInformation("-NarrowToTests was passed, but the module coverage index has no per-test attribution; running the whole touched module(s) instead.");
+				}
+				else if (Report.TestsToRun.Count == 0)
+				{
+					Logger.LogInformation("-NarrowToTests was passed, but no indexed test covers CL {CL}'s changed functions; running the whole touched module(s) instead.", ChangelistNumber.Value);
+				}
+				else
+				{
+					TestsToRun = Report.TestsToRun.Select(T => T.Test).ToList();
+					// Narrow modules to just the selected tests' own, not the full touched set.
+					ModulesToRun = Report.TestsToRun.SelectMany(T => T.Modules).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(M => M, StringComparer.OrdinalIgnoreCase).ToList();
+					Logger.LogInformation("Narrowing to {Count} test(s): {Tests}", TestsToRun.Count, string.Join(", ", TestsToRun));
+					Logger.LogInformation("Narrowed module scope to {Count} module(s): {Modules}", ModulesToRun.Count, string.Join(", ", ModulesToRun));
+				}
+			}
+
+			return RunDynamicTargetTest(RunTarget, ModulesToRun, TestsToRun, BuildTimeoutMinutes, TestTimeoutMinutes)
+				? ExitCode.Success
+				: ExitCode.Error_Unknown;
+		}
+
+		/// <summary>Runs the same CL-diff -&gt; coverage-check -&gt; module-selection pipeline as SelectCoverageModules, in-process.</summary>
+		private ModuleSelectionReport SelectModulesToRun(int ChangelistNumber, string LcovPath, string ModuleCoverageIndexPath, string NameResolutionTarget, string ConfigurationArg)
+		{
+			if (!File.Exists(LcovPath))
+			{
+				Logger.LogError("Lcov file not found: {LcovPath}", LcovPath);
+				return null;
+			}
+
+			LcovData Coverage;
+			try
+			{
+				Coverage = LcovData.Load(LcovPath);
+			}
+			catch (Exception Ex) when (Ex is IOException || Ex is JsonException)
+			{
+				Logger.LogError("Could not read lcov file {LcovPath}: {Message}", LcovPath, Ex.Message);
+				return null;
+			}
+			int? CoverageChangelist = LcovMetadata.ReadCoverageChangelist(LcovPath);
+
+			ModuleCoverageIndexData Index = null;
+			if (File.Exists(ModuleCoverageIndexPath))
+			{
+				try
+				{
+					Index = ModuleCoverageIndexData.Load(ModuleCoverageIndexPath);
+				}
+				catch (Exception Ex) when (Ex is IOException || Ex is JsonException)
+				{
+					Logger.LogWarning("Could not read module coverage index {ModuleCoverageIndexPath}: {Message}; only owning modules will be selected.",
+						ModuleCoverageIndexPath, Ex.Message);
+				}
+			}
+			else
+			{
+				Logger.LogWarning("Module coverage index not found at {ModuleCoverageIndexPath}; only owning modules will be selected.", ModuleCoverageIndexPath);
+			}
+
+			List<ChangedFile> ChangedFiles = ChangelistDiffReader.GetChangedFiles(ChangelistNumber, SelectCoverageModules.SourceExtensions, Logger);
+			if (ChangedFiles.Count == 0)
+			{
+				Logger.LogInformation("No C++ source files with line changes found in CL {CL}.", ChangelistNumber);
+				return new ModuleSelectionReport();
+			}
+
+			CoverageCheckReport CheckReport;
+			// Always Win64 - hardcoded by DynamicTarget expansion (see class doc).
+			using (ClangNameResolutionContext NameResolution = ClangNameResolutionContext.BuildFromParams(NameResolutionTarget, "Win64", ConfigurationArg, Logger))
+			{
+				CheckReport = CoverageChecker.CheckCoverage(ChangedFiles, Coverage, CoverageChangelist, Logger,
+					() => NameResolution?.NameResolver, NameResolution != null ? NameResolution.GetCompileArgs : null,
+					() => NameResolution?.CompileDatabaseDirectory);
+			}
+
+			if (ModuleCoverageCache.IsAvailable(Logger))
+			{
+				CoverageChecker.RecordDriftStreaksAsync(CheckReport, ChangelistNumber, Logger).GetAwaiter().GetResult();
+			}
+
+			return SelectCoverageModules.BuildSelectionReport(ChangedFiles, CheckReport, Index);
+		}
+
+		/// <summary>
+		/// Runs LowLevelTests.xml's "Run Low Level Tests" BuildGraph target scoped to Target's dynamic test
+		/// node, as a nested AutomationTool child process bounded by a timeout (stdout/stderr to a log file).
+		/// No -CodeCoverage, so builds/runs the plain uninstrumented test binary.
+		///
+		/// TestsToRun, if non-empty, passes through as -set:TestArgs="-testnames=...", which LowLevelTests.xml
+		/// splices into the nested RunLowLevelTests command line - crossing two nested command-line boundaries,
+		/// hence the doubled escaping below.
+		/// </summary>
+		private bool RunDynamicTargetTest(string Target, List<string> ModulesToRun, List<string> TestsToRun, int BuildTimeoutMinutes, int TestTimeoutMinutes)
+		{
+			string SingleNode = $"Dynamic Tests - {Target} Tests Win64";
+			string ScriptPath = Path.Combine(Unreal.EngineDirectory.FullName, "Build", "LowLevelTests.xml");
+			string SelectModulesArg = string.Join(",", ModulesToRun);
+
+			// Same -SingleNode style as the existing SubmitTool.ini validators, but with -set:DynamicTarget/
+			// -set:SelectModules instead of a fixed -set:Run<X>Tests=true.
+			string Args = $"-Script=\"{ScriptPath}\" -Target=\"Run Low Level Tests\" -set:DynamicTarget={Target} " +
+				$"-set:SelectModules={SelectModulesArg} -SingleNode=\"{SingleNode}\" -NoCompileUAT -NoCompile -NoAutoSDK";
+
+			if (TestsToRun != null && TestsToRun.Count > 0)
+			{
+				string TestNamesArg = string.Join(" ", TestsToRun.Select(T => $"-testnames=\\\"{T}\\\""));
+				Args += $" -set:TestArgs=\"{TestNamesArg}\"";
+			}
+
+			string Identifier = $"RunSelectedCoverageTests-{Target}";
+			string DirOnlyName = Identifier;
+			string LogSubdir = CommandUtils.CombinePaths(CommandUtils.CmdEnv.LogFolder, DirOnlyName, "");
+			for (int Attempt = 1; CommandUtils.FindFiles(DirOnlyName + "*", false, CommandUtils.CmdEnv.LogFolder).Length != 0; Attempt++)
+			{
+				DirOnlyName = $"{Identifier}_{Attempt + 1}";
+				LogSubdir = CommandUtils.CombinePaths(CommandUtils.CmdEnv.LogFolder, DirOnlyName, "");
+			}
+			CommandUtils.CreateDirectory(LogSubdir);
+
+			// Tell the nested BuildGraph process not to wait on this process's single-instance mutex (same env
+			// vars as GenerateFullCoverage.RunLowLevelTestsWithTimeout).
+			Dictionary<string, string> EnvironmentVars = new Dictionary<string, string>
+			{
+				{ AutomationTool.EnvVarNames.LogFolder, LogSubdir },
+				{ AutomationTool.EnvVarNames.FinalLogFolder, CommandUtils.CombinePaths(CommandUtils.CmdEnv.FinalLogFolder, DirOnlyName) },
+				{ AutomationTool.EnvVarNames.DisableStartupMutex, "1" },
+				{ AutomationTool.EnvVarNames.IsChildInstance, "1" },
+			};
+			if (!CommandUtils.IsBuildMachine)
+			{
+				EnvironmentVars.Add(AutomationTool.EnvVarNames.LocalRoot, "");
+			}
+
+			string LogFilePath = Path.Combine(LogSubdir, "RunSelectedCoverageTests-Console.txt");
+			string CommandLine = $"\"{CommandUtils.CmdEnv.AutomationToolDll}\" -nop4 -NoCompile BuildGraph {Args}";
+
+			// Both compile and run happen inside this one nested invocation, so bound it by their sum.
+			int TimeoutMinutes = BuildTimeoutMinutes + TestTimeoutMinutes;
+
+			TimeoutProcessRunner.RunResult Result = TimeoutProcessRunner.Run(
+				Unreal.DotnetPath.FullName, CommandLine, LogFilePath, TimeoutMinutes, $"Run '{SingleNode}'", Logger, EnvironmentVars);
+
+			if (!Result.Succeeded)
+			{
+				Logger.LogError("'{SingleNode}' failed (exit code {ExitCode}{TimedOutSuffix}). See log: {LogFilePath}",
+					SingleNode, Result.ExitCode, Result.TimedOut ? ", timed out" : "", LogFilePath);
+			}
+			return Result.Succeeded;
+		}
+
+		/// <summary>Strips a trailing "Tests" suffix; returns the input unchanged if it has none.</summary>
+		private static string StripTestsSuffix(string Name)
+		{
+			const string Suffix = "Tests";
+			return Name.EndsWith(Suffix, StringComparison.Ordinal) ? Name.Substring(0, Name.Length - Suffix.Length) : Name;
+		}
+	}
+}

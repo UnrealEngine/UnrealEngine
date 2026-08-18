@@ -493,11 +493,24 @@ namespace UnrealBuildTool
 			bool bIsEditorPlatform = Utils.GetPlatformsInClass(UnrealPlatformClass.Editor).Contains(testedTarget.Platform);
 			bBuildWithEditorOnlyData = bIsEditorPlatform && (testedTarget.Configuration == UnrealTargetConfiguration.Debug || testedTarget.Configuration == UnrealTargetConfiguration.Development);
 
+			if (!bCompileAgainstEditor)
+			{
+				bCompileAgainstEditor = bCompileAgainstEngine && bBuildWithEditorOnlyData;
+			}
+			
 			bBuildDeveloperTools = bCompileAgainstEngine;
 
 			bUsePlatformFileStub = bCompileAgainstEngine && !bCompileAgainstEditor;
 			bMockEngineDefaults = bCompileAgainstEngine && !bCompileAgainstEditor;
 			bCompileWithPluginSupport = bCompileAgainstCoreUObject || bCompileAgainstEngine;
+
+			if (bCodeCoverage)
+			{
+				bCodeCoverageOptimized = bCodeCoverageMethodOnly;
+				bUsePDBFiles = bCodeCoverageMethodOnly;
+				WindowsPlatform.bStripUnreferencedSymbols = true;
+				WindowsPlatform.bMergeIdenticalCOMDATs = false;
+			}
 		}
 	}
 }

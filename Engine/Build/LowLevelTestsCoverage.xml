@@ -1,0 +1,109 @@
+<?xml version='1.0' ?>
+<BuildGraph xmlns="http://www.epicgames.com/BuildGraph" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.epicgames.com/BuildGraph ./Graph/Schema.xsd" >
+
+	<Option Name="CL" DefaultValue="" Description="[Mandatory] Changelist to check coverage for; its C++ files are diffed against the test's lcov report."/>
+	<Option Name="Test" DefaultValue="" Description="[Mandatory] LLT target to check coverage against (e.g. UnrealEditorTests); must already have a coverage.lcov (LowLevelTests.xml -CodeCoverage=true -CoverageReportType=lcov, or -Target=&quot;Generate Full Code Coverage&quot;)."/>
+	<Option Name="Implicit" DefaultValue="false" Description="[Optional, &quot;Generate Full Code Coverage&quot; only] Set if -set:Test builds implicitly (its Target.cs name is Test with the &quot;Tests&quot; suffix stripped), e.g. UnrealEditorTests."/>
+	<Option Name="Lcov" DefaultValue="" Description="[Optional] Path to the lcov file to compare against."/>
+	<Option Name="MethodOnly" DefaultValue="false" Description="[Optional, &quot;Generate Full Code Coverage&quot; only] Build with -CodeCoverageMethodOnly for function-level-only lcov (no DA:/BRDA: line data) - smaller instrumented binary, less detail."/>
+	<Option Name="ArchiveToP4" DefaultValue="false" Description="[Optional, &quot;Generate Full Code Coverage&quot; only] Also archive coverage.lcov to Perforce. Default false; use &quot;Fetch Coverage Lcov&quot; to pull the Horde artifact locally instead."/>
+	<Option Name="Submit" DefaultValue="false" Description="[Optional, &quot;Generate Full Code Coverage&quot; only, requires ArchiveToP4] Submit coverage.lcov to Perforce. Default false - otherwise left open for review."/>
+	<Option Name="Stream" DefaultValue="" Description="[Optional, &quot;Fetch Coverage Lcov&quot; only] Horde stream ID to fetch from. Defaults to UE_HORDE_STREAMID; required outside a Horde job."/>
+	<Option Name="OutputDir" DefaultValue="" Description="[Optional, &quot;Fetch Coverage Lcov&quot; only] Download dir. Defaults to Engine/Saved/LowLevelTestsCoverage/&lt;Test&gt;."/>
+	<Option Name="Force" DefaultValue="false" Description="[Optional, &quot;Fetch Coverage Lcov&quot; only] Refetch even if already downloaded."/>
+	<Option Name="BuildTimeoutMinutes" DefaultValue="30" Description="[Optional, &quot;Generate Full Code Coverage&quot; only] Per-build timeout in minutes."/>
+	<Option Name="TestTimeoutMinutes" DefaultValue="20" Description="[Optional, &quot;Generate Full Code Coverage&quot; only] Per-test-run timeout in minutes."/>
+	<Option Name="ToolTimeoutMinutes" DefaultValue="15" Description="[Optional, &quot;Generate Full Code Coverage&quot; only] Per-invocation timeout in minutes for each llvm tool call during merge."/>
+	<Option Name="NameResolutionTarget" DefaultValue="" Description="[Optional, &quot;Check Code Coverage&quot; only] Real UBT target name (e.g. UnrealEditor, not the LLT binary name UnrealEditorTests) to build a clang compile database against. Setting this opts into name-based drift rescue (see CoverageChecker/ClangNameResolutionContext) for lines whose translated line range drifted too far to trust. Off by default (empty) - costs a real UBT GenerateClangDatabase pass."/>
+	<Option Name="NameResolutionPlatform" DefaultValue="Win64" Description="[Optional, &quot;Check Code Coverage&quot; only, requires NameResolutionTarget] Platform to build the name-resolution compile database for."/>
+	<Option Name="NameResolutionConfiguration" DefaultValue="Development" Description="[Optional, &quot;Check Code Coverage&quot; only, requires NameResolutionTarget] Configuration to build the name-resolution compile database for."/>
+
+	<Include Script="LowLevelTests.xml"/>
+
+	<!-- -set:CL= is required by "Check Code Coverage" only. -->
+	<Error Message="-set:Test=&lt;test name&gt; is mandatory" If="'$(Test)' == ''"/>
+	<Error Message="Unknown test '$(Test)' - must be one of: $(TestNames)" If="!ContainsItem('$(TestNames)', '$(Test)', ';')"/>
+
+	<Property Name="CoverageTargetNameFinal" Value="$(Test)"/>
+	<Property Name="CoverageTestPlatform" Value="Win64"/>
+	<Property Name="CoverageBinaryRelativePath" Value="Engine\Binaries"/>
+	<Property Name="CoverageTestBuildDir" Value="$(RootDir)/$(CoverageBinaryRelativePath)/$(CoverageTestPlatform)/$(CoverageTargetNameFinal)"/>
+
+	<Property Name="LcovPath" Value="$(CoverageTestBuildDir)/CodeCoverage/coverage.lcov"/>
+	<Property Name="LcovPath" Value="$(Lcov)" If="'$(Lcov)' != ''" />
+
+	<!-- Report lands next to the lcov file, named with the CL to avoid overwriting other runs. -->
+	<Property Name="LcovDir" Value=""/>
+	<Regex Pattern="(.*)[/\\][^/\\]+" Capture="LcovDir" Input="$(LcovPath)"/>
+	<Property Name="CoverageOutputFile" Value="$(LcovDir)/CoverageCheck_CL$(CL).json"/>
+
+	<!-- -set:NameResolutionTarget=<real UBT target> opts CheckCoverage into name-based drift rescue;
+		left off (empty) reproduces prior line-only behavior exactly. -->
+	<Property Name="CheckCoverageArgs" Value="-CL=$(CL) -Lcov=$(LcovPath) -OutputFile=$(CoverageOutputFile)"/>
+	<Property Name="CheckCoverageArgs" Value="$(CheckCoverageArgs) -Target=$(NameResolutionTarget) -Platform=$(NameResolutionPlatform) -Configuration=$(NameResolutionConfiguration)" If="'$(NameResolutionTarget)' != ''"/>
+
+	<Agent Name="Check Code Coverage" Type="Win64">
+		<Node Name="Check Code Coverage Node">
+			<Error Message="-set:CL=&lt;changelist&gt; is mandatory" If="'$(CL)' == ''"/>
+			<Error Message="No coverage.lcov found for test '$(Test)' at $(LcovPath) - run LowLevelTests.xml with -CodeCoverage=true -CoverageReportType=lcov (or both), or -Target=&quot;Generate Full Code Coverage&quot;, first." If="!Exists('$(LcovPath)')"/>
+			<Command Name="CheckCoverage" Arguments="$(CheckCoverageArgs)"/>
+		</Node>
+	</Agent>
+
+	<Aggregate Name="Check Code Coverage" Requires="Check Code Coverage Node"/>
+
+	<!--
+		Generates a "complete" coverage.lcov for -set:Test by building and running it once per module.
+		Usage:
+			RunUAT BuildGraph -Script=Engine/Build/LowLevelTestsCoverage.xml -Target="Generate Full Code Coverage" -set:Test=UnrealEditorTests -set:Implicit=true [-set:MethodOnly=true] [-set:Submit=true]
+	-->
+	<Property Name="GenerateFullCoverageBaseArgs" Value="-TargetNameFinal=$(CoverageTargetNameFinal) -Platform=$(CoverageTestPlatform) -Configuration=Development -BinaryRelativePath=&quot;$(CoverageBinaryRelativePath)&quot; -BuildTimeoutMinutes=$(BuildTimeoutMinutes) -TestTimeoutMinutes=$(TestTimeoutMinutes) -ToolTimeoutMinutes=$(ToolTimeoutMinutes)"/>
+	<Property Name="GenerateFullCoverageBaseArgs" Value="$(GenerateFullCoverageBaseArgs) -Implicit" If="$(Implicit)"/>
+	<Property Name="GenerateFullCoverageBaseArgs" Value="$(GenerateFullCoverageBaseArgs) -ArchiveToP4" If="$(ArchiveToP4)"/>
+	<Property Name="GenerateFullCoverageBaseArgs" Value="$(GenerateFullCoverageBaseArgs) -Submit" If="$(Submit)"/>
+
+	<Property Name="GenerateFullCoverageArgs" Value="$(GenerateFullCoverageBaseArgs)"/>
+	<Property Name="GenerateFullCoverageArgs" Value="$(GenerateFullCoverageArgs) -MethodOnly" If="$(MethodOnly)"/>
+
+	<Agent Name="Generate Full Code Coverage" Type="Win64">
+		<Node Name="Generate Full Code Coverage Node">
+			<Command Name="GenerateFullCoverage" Arguments="$(GenerateFullCoverageArgs)"/>
+		</Node>
+	</Agent>
+
+	<Aggregate Name="Generate Full Code Coverage" Requires="Generate Full Code Coverage Node"/>
+
+	<!--
+		Same as "Generate Full Code Coverage" but always passes -MethodOnly.
+
+		Usage:
+			RunUAT BuildGraph -Script=Engine/Build/LowLevelTestsCoverage.xml -Target="Generate Full Code Coverage MethodOnly" -set:Test=UnrealEditorTests -set:Implicit=true
+	-->
+	<Agent Name="Generate Full Code Coverage MethodOnly" Type="Win64">
+		<Node Name="Generate Full Code Coverage MethodOnly Node">
+			<Command Name="GenerateFullCoverage" Arguments="$(GenerateFullCoverageBaseArgs) -MethodOnly"/>
+		</Node>
+	</Agent>
+
+	<Aggregate Name="Generate Full Code Coverage MethodOnly" Requires="Generate Full Code Coverage MethodOnly Node"/>
+
+	<!--
+		Downloads -set:Test's latest coverage.lcov + module-coverage-index.json from its Horde artifact
+		(FetchCoverageLcov.cs).
+
+		Usage:
+			RunUAT BuildGraph -Script=Engine/Build/LowLevelTestsCoverage.xml -Target="Fetch Coverage Lcov" -set:Test=UnrealEditorTests [-set:Stream=<id>] [-set:OutputDir=<dir>] [-set:Force=true]
+	-->
+	<Property Name="FetchCoverageLcovArgs" Value="-Target=$(CoverageTargetNameFinal)"/>
+	<Property Name="FetchCoverageLcovArgs" Value="$(FetchCoverageLcovArgs) -Stream=$(Stream)" If="'$(Stream)' != ''"/>
+	<Property Name="FetchCoverageLcovArgs" Value="$(FetchCoverageLcovArgs) -OutputDir=&quot;$(OutputDir)&quot;" If="'$(OutputDir)' != ''"/>
+	<Property Name="FetchCoverageLcovArgs" Value="$(FetchCoverageLcovArgs) -Force" If="$(Force)"/>
+
+	<Agent Name="Fetch Coverage Lcov" Type="Win64">
+		<Node Name="Fetch Coverage Lcov Node">
+			<Command Name="FetchCoverageLcov" Arguments="$(FetchCoverageLcovArgs)"/>
+		</Node>
+	</Agent>
+
+	<Aggregate Name="Fetch Coverage Lcov" Requires="Fetch Coverage Lcov Node"/>
+</BuildGraph>

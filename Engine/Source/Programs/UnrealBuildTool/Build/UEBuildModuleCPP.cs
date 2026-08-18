@@ -1942,6 +1942,9 @@ namespace UnrealBuildTool
 			CompileEnvironment.OptimizationLevel = ModuleCompileEnvironment.OptimizationLevel;
 			CompileEnvironment.FPSemantics = ModuleCompileEnvironment.FPSemantics;
 			CompileEnvironment.bCodeCoverage = ModuleCompileEnvironment.bCodeCoverage;
+			CompileEnvironment.CodeCoverageFilterFilesListPath = ModuleCompileEnvironment.CodeCoverageFilterFilesListPath;
+			CompileEnvironment.bCodeCoverageMethodOnly = ModuleCompileEnvironment.bCodeCoverageMethodOnly;
+			CompileEnvironment.bCodeCoverageOptimized = ModuleCompileEnvironment.bCodeCoverageOptimized;
 			CompileEnvironment.bUseRTTI = ModuleCompileEnvironment.bUseRTTI;
 			CompileEnvironment.bEnableExceptions = ModuleCompileEnvironment.bEnableExceptions;
 			CompileEnvironment.bTreatAsEngineModule = ModuleCompileEnvironment.bTreatAsEngineModule;
@@ -2595,6 +2598,9 @@ namespace UnrealBuildTool
 			// Override compile environment
 			Result.bUseUnity = Rules.bUseUnity;
 			Result.bCodeCoverage = Target.bCodeCoverage;
+			Result.CodeCoverageFilterFilesListPath = Target.CodeCoverageFilterFiles;
+			Result.bCodeCoverageMethodOnly = Target.bCodeCoverageMethodOnly;
+			Result.bCodeCoverageOptimized = Target.bCodeCoverageOptimized;
 			Result.bOptimizeCode = ShouldEnableOptimization(Rules.OptimizeCode, Target.Configuration, Rules.bTreatAsEngineModule, Result.bCodeCoverage);
 			Result.bUseRTTI |= Rules.bUseRTTI;
 			Result.bVcRemoveUnreferencedComdat &= Rules.bVcRemoveUnreferencedComdat;

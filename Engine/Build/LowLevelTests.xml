@@ -97,7 +97,10 @@
 
 	<!-- Additional Compile Options -->
 	<Option Name="WithUBA" DefaultValue="true" Description="Use UBA for compile task"/>
-	
+	<Option Name="CodeCoverage" DefaultValue="false" Description="Enable code coverage (requires Clang, adds -CodeCoverage flag)"/>
+	<Option Name="CodeCoverageMethodOnly" DefaultValue="false" Description="Restrict code coverage instrumentation to function-level only (adds -CodeCoverageMethodOnly flag); ignored unless CodeCoverage is also true"/>
+	<Option Name="CoverageReportType" DefaultValue="html" Description="Coverage report type: html, lcov, both, or none"/>
+
 	<!-- Platform Options -->
 	<Option Name="TestAllSupportedPlatforms" DefaultValue="true" Description="Test All Supported Platforms"/>
 	<Option Name="TestPlatformWin64" DefaultValue="false" Description="Test Platform Win64"/>
@@ -163,6 +166,8 @@
 		<Property Name="ExtraCompilationArgsFinal" Value="$(ExtraCompilationArgs)"/>
 		<Property Name="ExtraCompilationArgsFinal" Value="$(ExtraCompilationArgsFinal) -architectures=x64" If="'$(Platform)' == 'Mac'"/>
 		<Property Name="ExtraCompilationArgsFinal" Value="$(ExtraCompilationArgsFinal) -Modular" If="'$(ModularLinking)' == 'True'"/>
+		<Property Name="ExtraCompilationArgsFinal" Value="$(ExtraCompilationArgsFinal) -Compiler=Clang -CodeCoverage" If="$(CodeCoverage)"/>
+		<Property Name="ExtraCompilationArgsFinal" Value="$(ExtraCompilationArgsFinal) -CodeCoverageMethodOnly" If="$(CodeCoverage) and $(CodeCoverageMethodOnly)"/>
 		<Do If="'$(StagesWithProjectFile)' == 'True'">
 			<Do If="'$(BuildProject)' != ''">
 				<Property Name="ExtraCompilationArgsFinal" Value="$(ExtraCompilationArgsFinal) -projectprogramoverride=$(RootDir)/$(BuildProject)"/>
@@ -207,7 +212,6 @@
 				<Property Name="TestRequirements" Value="$(TestRequirements);Catch2 Build Library $(Platform)"/>
 			</Do>
 			<Property Name="TestNodeName" Value="$(ShortName) Tests $(Platform)"/>
-			<Property Name="TestNodeName" Value="$(TestNodeName) ($(SelectModules))" If="'$(SelectModules)' != ''"/>
 			<Node Name="$(TestNodeName)" Requires="$(TestRequirements)">
 				<Do If="'$(Deactivated)' == '' and $(TestRuns)">
 					<Expand Name="BuildAndStageTest" TestName="$(TestName)" Platform="$(Platform)" TargetName="$(TargetName)" StagesWithProjectFile="$(StagesWithProjectFile)" ExtraCompilationArgs="$(ExtraCompilationArgs)" ModularLinking="$(ModularLinking)" Implicit="$(Implicit)"/>
@@ -265,8 +269,12 @@
 
 					<Property Name="TestDataKey" Value="$(ShortName) Tests$(PreflightSuffix)"/>
 
+					<Property Name="CodeCoverageArgs" Value=""/>
+					<Property Name="CodeCoverageArgs" Value="-CodeCoverage -CoverageReportType=$(CoverageReportType)" If="$(CodeCoverage)"/>
+					<Property Name="CodeCoverageArgs" Value="$(CodeCoverageArgs) -CodeCoverageMethodOnly" If="$(CodeCoverage) and $(CodeCoverageMethodOnly)"/>
+
 					<Command Name="RunLowLevelTests"
-							Arguments="-test=LowLevelTests -testapp=$(TargetNameFinal) -platform=$(Platform) -configuration=$(Configuration) $(TestArgsExt) -HordeTestDataKey=&quot;$(TestDataKey)&quot; -VeryVerbose" If="!$(DryRun) and '$(RunUnsupported)' == ''"/>
+							Arguments="-test=LowLevelTests -testapp=$(TargetNameFinal) -platform=$(Platform) -configuration=$(Configuration) $(TestArgsExt) -HordeTestDataKey=&quot;$(TestDataKey)&quot; $(CodeCoverageArgs) -VeryVerbose" If="!$(DryRun) and '$(RunUnsupported)' == ''"/>
 
 					<Do If="'$(AppRunsContainerized)' == 'True'">
 						<Property Name="TestTargetLowercase" Value=""/>

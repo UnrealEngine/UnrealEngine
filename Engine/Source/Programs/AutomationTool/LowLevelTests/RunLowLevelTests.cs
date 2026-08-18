@@ -11,6 +11,7 @@ using UnrealBuildBase;
 using Gauntlet;
 using AutomationTool.DeviceReservation;
 using Microsoft.Extensions.Logging;
+using LowLevelTests.Coverage.Core;
 
 namespace LowLevelTests
 {
@@ -82,6 +83,14 @@ namespace LowLevelTests
 			DevicePool.Instance.Dispose();
 
 			DoCleanup(TestPlatform);
+
+			if (ContextOptions.CodeCoverage && TestPassed)
+			{
+				string ExecutablePath = Path.Combine(ContextOptions.Build, ((LowLevelTestsBuild)BuildSource.DiscoveredBuild).ExecutablePath);
+
+				CoverageMerger.BuildInput[] Builds = { new CoverageMerger.BuildInput(ExecutablePath, ContextOptions.Build) };
+				CoverageMerger.MergeAndGenerateReport(Builds, Path.Combine(ContextOptions.Build, "CodeCoverage"), ContextOptions.CoverageReportType, ContextOptions.CodeCoverageMethodOnly, out _);
+			}
 
 			return TestPassed ? ExitCode.Success : ExitCode.Error_TestFailure;
 		}
@@ -210,6 +219,15 @@ namespace LowLevelTests
 
 		public bool Containerized;
 
+		[AutoParam(false)]
+		public bool CodeCoverage;
+
+		[AutoParam(false)]
+		public bool CodeCoverageMethodOnly;
+
+		[AutoParam("html")]
+		public string CoverageReportType;
+
 		public LowLevelTestExecutorOptions()
 		{
 			BuildSourceType = typeof(LowLevelTestsBuildSource);
@@ -292,6 +310,10 @@ namespace LowLevelTests
 
 			Containerized = Params.ParseParam("containerized");
 
+			CodeCoverage = Params.ParseParam("codecoverage");
+			CodeCoverageMethodOnly = Params.ParseParam("codecoveragemethodonly");
+			CoverageReportType = Params.ParseValue("coveragereporttype=", "html");
+
 			string[] CleanArgs = Params.AllArguments
 				.Where(Arg => !Arg.StartsWith("test=", StringComparison.OrdinalIgnoreCase)
 					&& !Arg.StartsWith("platform=", StringComparison.OrdinalIgnoreCase)
@@ -319,6 +341,7 @@ namespace LowLevelTests
 		private string TestExtraArgs { get; set; }
 
 		private bool Containerized { get;set; }
+		private bool CodeCoverage { get; set; }
 
 		public UnrealDeviceReservation UnrealDeviceReservation { get; private set; }
 
@@ -336,6 +359,7 @@ namespace LowLevelTests
 			UnrealDeviceReservation = new UnrealDeviceReservation();
 			TestExtraArgs = InOptions.TestExtraArgs;
 			Containerized = InOptions.Containerized;
+			CodeCoverage = InOptions.CodeCoverage;
 		}
 
 		#region IDisposable Support
@@ -400,7 +424,7 @@ namespace LowLevelTests
 
 			// TargetDevice<Platform> classes have a hard dependency on UnrealAppConfig instead of IAppConfig.
 			// More refactoring needed to support non-packaged applications that can be run natively from a path on the device.
-			UnrealAppConfig AppConfig = BuildSource.GetUnrealAppConfig(Tags, Sleep, AttachToDebugger, ReportType, PerTestTimeout, TestExtraArgs, Containerized, TestNames);
+			UnrealAppConfig AppConfig = BuildSource.GetUnrealAppConfig(Tags, Sleep, AttachToDebugger, ReportType, PerTestTimeout, TestExtraArgs, Containerized, TestNames, CodeCoverage);
 
 			IEnumerable<ITargetDevice> DevicesToInstallOn = UnrealDeviceReservation.ReservedDevices.ToArray();
 			ITargetDevice Device = DevicesToInstallOn.Where(D => D.IsConnected && D.Platform == BuildSource.Platform).First();
@@ -524,7 +548,7 @@ namespace LowLevelTests
 
 			// TargetDevice<Platform> classes have a hard dependency on UnrealAppConfig instead of IAppConfig.
 			// More refactoring needed to support non-packaged applications that can be run natively from a path on the device.
-			UnrealAppConfig AppConfig = BuildSource.GetUnrealAppConfig(Tags, Sleep, AttachToDebugger, ReportType, PerTestTimeout, TestExtraArgs, Containerized, TestNames);
+			UnrealAppConfig AppConfig = BuildSource.GetUnrealAppConfig(Tags, Sleep, AttachToDebugger, ReportType, PerTestTimeout, TestExtraArgs, Containerized, TestNames, CodeCoverage);
 
 			IEnumerable<ITargetDevice> DevicesToInstallOn = UnrealDeviceReservation.ReservedDevices.ToArray();
 			ITargetDevice Device = DevicesToInstallOn.Where(D => D.IsConnected && D.Platform == BuildSource.Platform).First();
@@ -1021,7 +1045,7 @@ namespace LowLevelTests
 				.ToArray();
 		}
 
-		public UnrealAppConfig GetUnrealAppConfig(string InTags, int InSleep, bool InAttachToDebugger, string InReportType, int InPerTestTimeout = 0, string InTestExtraArgs = null, bool InContainerized = false, List<string> InTestNames = null)
+		public UnrealAppConfig GetUnrealAppConfig(string InTags, int InSleep, bool InAttachToDebugger, string InReportType, int InPerTestTimeout = 0, string InTestExtraArgs = null, bool InContainerized = false, List<string> InTestNames = null, bool InCodeCoverage = false)
 		{
 			if (CachedConfig == null)
 			{
@@ -1034,6 +1058,15 @@ namespace LowLevelTests
 				CachedConfig.Build = DiscoveredBuild;
 				CachedConfig.Sandbox = $"LowLevelTests-{TestApp}";
 				CachedConfig.FilesToCopy = new List<UnrealFileToCopy>();
+
+				// LLVM_PROFILE_FILE tells the profiling runtime where to write profraw files (%p = process ID).
+				// Set on the UAT process; child test processes inherit it.
+				if (InCodeCoverage)
+				{
+					string ProfRawPath = Path.Combine(BuildPath, $"{TestApp}_%p.profraw");
+					Environment.SetEnvironmentVariable("LLVM_PROFILE_FILE", ProfRawPath);
+					Log.Info("Code coverage enabled. LLVM_PROFILE_FILE set to: {0}", ProfRawPath);
+				}
 				if (InContainerized)
 				{
 					CachedConfig.ContainerInfo = new ContainerInfo();

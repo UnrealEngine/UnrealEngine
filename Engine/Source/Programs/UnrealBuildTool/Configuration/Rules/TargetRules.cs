@@ -2473,6 +2473,29 @@ namespace UnrealBuildTool
 		public bool bCodeCoverage { get; set; }
 
 		/// <summary>
+		/// Optional Clang special-case-list ("src:&lt;glob&gt;" per line) limiting coverage instrumentation to
+		/// matching files. Empty means instrument every linked module.
+		/// </summary>
+		[CommandLine("-CodeCoverageFilterFiles=")]
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		public string CodeCoverageFilterFiles { get; set; } = string.Empty;
+
+		/// <summary>
+		/// Restricts bCodeCoverage instrumentation to function-level only (no -fcoverage-mapping): smaller
+		/// binary, no line/branch coverage.
+		/// </summary>
+		[CommandLine("-CodeCoverageMethodOnly", Value = "true")]
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		public bool bCodeCoverageMethodOnly { get; set; }
+
+		/// <summary>
+		/// Compiles bCodeCoverage builds with /O1 instead of /Od: faster binary, less precise coverage.
+		/// </summary>
+		[CommandLine("-CodeCoverageOptimized", Value = "true")]
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		public bool bCodeCoverageOptimized { get; set; }
+
+		/// <summary>
 		/// Whether to support edit and continue.
 		/// </summary>
 		[CommandLine("-SupportEditAndContinue")]
