@@ -1036,19 +1036,51 @@ public:
 	}
 
 	/**
-	 * Find a mount point that contains the given LocalFilePath or PackageName, and if found, return the MountPoint and RelativePath
+	 * Find a mounted mount point that contains the given LocalFilePath or PackageName, and if found, return the
+	 * MountPoint and RelativePath. Returns false if no containing mount point exists or only unmounted ones exist.
 	 *
-	 * @param InFilePathOrPackageName The path to test, either a LocalFilePath or a PackageName or an ObjectPath
-	 * @param OutMountPointPackageName If the MountPoint is found, the PackageName of the MountPoint is copied into this variable, otherwise it is set to empty string
-	 * @param OutMountPointFilePath If the MountPoint is found, the LocalFilePath of the MountPoint is copied into this variable, otherwise it is set to empty string
-	 * @param OutRelPath If the MountPoint is found, the RelativePath from the MountPoint to InFilePathOrPackageName is copied into this variable, otherwise it is set to empty string
-	 * 					 If InFilePathOrPackageName was a filepath, the extension is removed before copying it into OutRelpath
-	 *					 The OutRelPath is the same for both the LocalFilePath and the PackageName
-	 * @param OutFlexNameType If non-null, will be set to whether InFilePathOrPackageName was a PackageName or Filename if the MountPoint is found, otherwise it is set to EFlexNameType::Invalid
-	 * @param OutFailureReason If non-null, will be set to the reason InPath could not be converted, or to EErrorCode::Unknown if the function was successful.
-	 * @return True if the MountPoint was found, else false
+	 * @param InFilePathOrPackageName The path to test, either a LocalFilePath or a PackageName or an ObjectPath.
+	 * @param OutMountPointPackageName If the MountPoint is found, the PackageName of the MountPoint is copied into
+	 *                                 this variable, otherwise it is set to empty string.
+	 * @param OutMountPointFilePath If the MountPoint is found, the LocalFilePath of the MountPoint, in StandardPath
+	 *                              form, is copied into this variable, otherwise it is set to empty string.
+	 * @param OutRelPath If the MountPoint is found, the RelativePath from the MountPoint to InFilePathOrPackageName
+	 *                   is copied into this variable, otherwise it is set to empty string.
+	 *                   The output includes the PackageWithinPath for ObjectPaths or Extension for LocalPaths if they
+	 *                   were present in the input path; but the basename before the '.' is the same relative path for
+	 *                   both the LocalFilePath and the PackageName.
+	 * @param OutFlexNameType If non-null, will be set to whether InFilePathOrPackageName was a PackageName or Filename
+	 *                        if the MountPoint is found, otherwise it is set to EFlexNameType::Invalid
+	 * @param OutFailureReason If non-null, will be set to the reason InPath could not be converted, or to
+	 *                         EErrorCode::Unknown if the function was successful.
+	 * @return True if the MountPoint was found, else false.
 	 */
-	static COREUOBJECT_API bool TryGetMountPointForPath(FStringView InFilePathOrPackageName, FStringBuilderBase& OutMountPointPackageName, FStringBuilderBase& OutMountPointFilePath, FStringBuilderBase& OutRelPath,
+	static COREUOBJECT_API bool TryGetMountPointForPath(FStringView InFilePathOrPackageName,
+		FStringBuilderBase& OutMountPointPackageName, FStringBuilderBase& OutMountPointFilePath,
+		FStringBuilderBase& OutRelPath, EFlexNameType* OutFlexNameType = nullptr,
+		EErrorCode* OutFailureReason = nullptr);
+
+	/**
+	 * Find a mounted mount point that contains the given LocalFilePath or PackageName, and optionally return
+	 * RelativePath. Returns null if no containing mount point exists or only unmounted ones exist.
+	 * Note that when multithreading, the MountPoint was mounted during the call, but it may be unmounted at any
+	 * time after the call returns; call the result under your own lock and handle OnMountPointDismountedEvent under
+	 * your lock elsewhere to change your system's data based on the mounted state of the MountPpoint.
+	 *
+	 * @param InFilePathOrPackageName The path to test, either a LocalFilePath or a PackageName or an ObjectPath.
+	 * @param OutRelPath If non-null and the MountPoint is found, the RelativePath from the MountPoint to
+	 *                   InFilePathOrPackageName is copied into this variable. Set to empty string if non-null and not found.
+	 *                   The output includes the PackageWithinPath for ObjectPaths or Extension for LocalPaths if they
+	 *                   were present in the input path; but the basename before the '.' is the same relative path for
+	 *                   both the LocalFilePath and the PackageName.
+	 * @param OutFlexNameType If non-null, will be set to whether InFilePathOrPackageName was a PackageName or Filename
+	 *                        if the MountPoint is found, otherwise it is set to EFlexNameType::Invalid
+	 * @param OutFailureReason If non-null, will be set to the reason InPath could not be converted, or to
+	 *                         EErrorCode::Unknown if the function was successful.
+	 * @return The MountPoint if found, else nullptr.
+	 */
+	static COREUOBJECT_API TRefCountPtr<UE::PackageName::IMountPoint> TryGetMountPointForPath(
+		FStringView InFilePathOrPackageName, FStringBuilderBase* OutRelPath = nullptr,
 		EFlexNameType* OutFlexNameType = nullptr, EErrorCode* OutFailureReason = nullptr);
 
 	/** Delegate type for allowing higher levels systems to provide additional context for why a package is not available */

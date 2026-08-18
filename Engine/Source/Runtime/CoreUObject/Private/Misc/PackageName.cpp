@@ -2134,13 +2134,35 @@ bool FPackageName::TryConvertToMountedPathComponents(FStringView InFilePathOrPac
 	return true;
 }
 
-bool FPackageName::TryGetMountPointForPath(FStringView InFilePathOrPackageName, FStringBuilderBase& OutMountPointPackageName, FStringBuilderBase& OutMountPointFilePath, FStringBuilderBase& OutRelPath, EFlexNameType* OutFlexNameType, EErrorCode* OutFailureReason)
+bool FPackageName::TryGetMountPointForPath(FStringView InFilePathOrPackageName,
+	FStringBuilderBase& OutMountPointPackageName, FStringBuilderBase& OutMountPointFilePath,
+	FStringBuilderBase& OutRelPath, EFlexNameType* OutFlexNameType, EErrorCode* OutFailureReason)
 {
 	using namespace UE::PackageName;
 
 	OutMountPointPackageName.Reset();
 	OutMountPointFilePath.Reset();
-	OutRelPath.Reset();
+	TRefCountPtr<IMountPoint> MountPoint = TryGetMountPointForPath(InFilePathOrPackageName, &OutRelPath,
+		OutFlexNameType, OutFailureReason);
+	if (!MountPoint)
+	{
+		return false;
+	}
+	OutMountPointPackageName << MountPoint->GetLongPackageName();
+	OutMountPointFilePath << MountPoint->GetLocalPathStandard();
+	return true;
+}
+
+TRefCountPtr<UE::PackageName::IMountPoint> FPackageName::TryGetMountPointForPath(
+	FStringView InFilePathOrPackageName, FStringBuilderBase* OutRelPath,
+	EFlexNameType* OutFlexNameType, EErrorCode* OutFailureReason)
+{
+	using namespace UE::PackageName;
+
+	if (OutRelPath)
+	{
+		OutRelPath->Reset();
+	}
 
 	if (InFilePathOrPackageName.IsEmpty())
 	{
@@ -2152,7 +2174,7 @@ bool FPackageName::TryGetMountPointForPath(FStringView InFilePathOrPackageName, 
 		{
 			*OutFailureReason = EErrorCode::PackageNameEmptyPath;
 		}
-		return false;
+		return TRefCountPtr<IMountPoint>();
 	}
 
 	TStringBuilder<256> PossibleAbsFilePath;
@@ -2160,10 +2182,10 @@ bool FPackageName::TryGetMountPointForPath(FStringView InFilePathOrPackageName, 
 	FStringView RelPath;
 	const FLongPackagePathsSingleton& Paths = FLongPackagePathsSingleton::Get();
 	UE::TReadScopeLock ScopeLock(Paths.MountLock);
-	const FMountPoint* const* MountPointPtr = Paths.RootPathTree.FindClosestValue(InFilePathOrPackageName);
+	FMountPoint* const* MountPointPtr = Paths.RootPathTree.FindClosestValue(InFilePathOrPackageName);
 	if (MountPointPtr)
 	{
-		const FMountPoint* MountPoint = *MountPointPtr;
+		FMountPoint* MountPoint = *MountPointPtr;
 		if (!FPathViews::TryMakeChildPathRelativeTo(InFilePathOrPackageName, MountPoint->GetRootPath(), RelPath))
 		{
 			// DirectoryTree is less conservative than TryMakeChildPathRelativeTo; e.g. d:/Dir//Root will match
@@ -2177,11 +2199,12 @@ bool FPackageName::TryGetMountPointForPath(FStringView InFilePathOrPackageName, 
 			{
 				*OutFailureReason = EErrorCode::PackageNamePathNotMounted;
 			}
-			return false;
+			return TRefCountPtr<IMountPoint>();
 		}
-		OutMountPointPackageName << MountPoint->GetRootPath();
-		OutMountPointFilePath << MountPoint->GetContentPathRelative();
-		OutRelPath << RelPath;
+		if (OutRelPath)
+		{
+			*OutRelPath << RelPath;
+		}
 		if (OutFlexNameType)
 		{
 			if (Algo::Find(RelPath, TEXT('.')))
@@ -2197,13 +2220,13 @@ bool FPackageName::TryGetMountPointForPath(FStringView InFilePathOrPackageName, 
 		{
 			*OutFailureReason = EErrorCode::PackageNameUnknown;
 		}
-		return true;
+		return TRefCountPtr<IMountPoint>(MountPoint);
 	}
 
 	MountPointPtr = Paths.ContentPathTree.FindClosestValue(PossibleAbsFilePath);
 	if (MountPointPtr)
 	{
-		const FMountPoint* MountPoint = *MountPointPtr;
+		FMountPoint* MountPoint = *MountPointPtr;
 		if (!FPathViews::TryMakeChildPathRelativeTo(PossibleAbsFilePath, MountPoint->GetContentPathAbsolute(), RelPath))
 		{
 			if (!FPathViews::TryMakeChildPathRelativeTo(PossibleAbsFilePath, MountPoint->GetContentPathRelative(), RelPath))
@@ -2219,12 +2242,13 @@ bool FPackageName::TryGetMountPointForPath(FStringView InFilePathOrPackageName, 
 				{
 					*OutFailureReason = EErrorCode::PackageNamePathNotMounted;
 				}
-				return false;
+				return TRefCountPtr<IMountPoint>();
 			}
 		}
-		OutMountPointPackageName << MountPoint->GetRootPath();
-		OutMountPointFilePath << MountPoint->GetContentPathRelative();
-		OutRelPath << RelPath;
+		if (OutRelPath)
+		{
+			*OutRelPath << RelPath;
+		}
 		if (OutFlexNameType)
 		{
 			*OutFlexNameType = EFlexNameType::LocalPath;
@@ -2233,7 +2257,7 @@ bool FPackageName::TryGetMountPointForPath(FStringView InFilePathOrPackageName, 
 		{
 			*OutFailureReason = EErrorCode::PackageNameUnknown;
 		}
-		return true;
+		return TRefCountPtr<IMountPoint>(MountPoint);
 	}
 	if (OutFlexNameType)
 	{
@@ -2250,7 +2274,7 @@ bool FPackageName::TryGetMountPointForPath(FStringView InFilePathOrPackageName, 
 			*OutFailureReason = EErrorCode::PackageNamePathNotMounted;
 		}
 	}
-	return false;
+	return TRefCountPtr<IMountPoint>();
 }
 
 FPackageName::FGetExplanationForUnavailablePackageDelegate& FPackageName::GetExplanationForUnavailablePackageDelegate()
@@ -4315,11 +4339,17 @@ bool FPackageNameTests::RunTest(const FString& Parameters)
 			TStringBuilder<256> ActualMountPointPackageName;
 			TStringBuilder<256> ActualMountPointFilePath;
 			TStringBuilder<256> ActualRelPath;
+			TStringBuilder<256> ActualRelPath2;
 			FPackageName::EFlexNameType ActualFlexNameType;
 			FPackageName::EErrorCode ActualFailureReason;
+			FPackageName::EFlexNameType ActualFlexNameType2;
+			FPackageName::EErrorCode ActualFailureReason2;
 
 			bActualResult = FPackageName::TryGetMountPointForPath(InPath, ActualMountPointPackageName,
 				ActualMountPointFilePath, ActualRelPath, &ActualFlexNameType, &ActualFailureReason);
+			TRefCountPtr<UE::PackageName::IMountPoint> MountPoint = FPackageName::TryGetMountPointForPath(InPath,
+				&ActualRelPath2, &ActualFlexNameType2, &ActualFailureReason2);
+
 			bool bActualMatchesExpected = bActualResult == bExpectedResult &&
 				ActualFlexNameType == ExpectedFlexNameType && ActualFailureReason == ExpectedFailureReason;
 			if (bActualMatchesExpected && bExpectedResult)
@@ -4347,12 +4377,27 @@ bool FPackageNameTests::RunTest(const FString& Parameters)
 					*FString(ExpectedPackageName), *FString(ExpectedFilePath),
 					*FString(ExpectedRelPath), (int32)ExpectedFlexNameType, (int32)ExpectedFailureReason));
 			}
+			if (MountPoint.IsValid() != bActualResult || ActualFlexNameType != ActualFlexNameType2 ||
+				ActualFailureReason != ActualFailureReason2 || ActualRelPath.ToView() != ActualRelPath2.ToView())
+			{
+				AddError(FString::Printf(TEXT("Path '%.*s' failed FPackageName::TestTryGetMountPointForPath, on the version that returns a TRefCountPtr\n")
+					TEXT("got      %s,'%s',%d,%d,\nexpected %s,'%s',%d,%d."),
+					InPath.Len(), InPath.GetData(),
+					(MountPoint.IsValid() ? TEXT("true") : TEXT("false")),
+					*FString(ActualRelPath2), (int32)ActualFlexNameType2, (int32)ActualFailureReason2,
+					(bActualResult ? TEXT("true") : TEXT("false")),
+					*FString(ActualRelPath), (int32)ActualFlexNameType, (int32)ActualFailureReason));
+			}
 		};
 
 		TestTryGetMountPointForPath(FPaths::ProjectContentDir(), true, TEXT("/Game"), FPaths::ProjectContentDir(),
 			TEXT(""), FPackageName::EFlexNameType::LocalPath, FPackageName::EErrorCode::PackageNameUnknown);
 		TestTryGetMountPointForPath(TEXT("/Game"), true, TEXT("/Game"), FPaths::ProjectContentDir(),
 			TEXT(""), FPackageName::EFlexNameType::PackageName, FPackageName::EErrorCode::PackageNameUnknown);
+		TestTryGetMountPointForPath(FPaths::Combine(FPaths::ProjectContentDir(), TEXT("File.uasset")), true, TEXT("/Game"), FPaths::ProjectContentDir(),
+			TEXT("File.uasset"), FPackageName::EFlexNameType::LocalPath, FPackageName::EErrorCode::PackageNameUnknown);
+		TestTryGetMountPointForPath(FPaths::Combine(TEXT("/Game"), TEXT("LeafName.ObjectName")), true, TEXT("/Game"), FPaths::ProjectContentDir(),
+			TEXT("LeafName.ObjectName"), FPackageName::EFlexNameType::ObjectPath, FPackageName::EErrorCode::PackageNameUnknown);
 
 		// For a malformed path of this type:
 		// d:/root/QAGame/Content -> d:/root/QAGame//Content
