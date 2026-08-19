@@ -112,6 +112,15 @@ struct FJsonObjectConverterContainers
 
 	UPROPERTY()
 	TOptional<int32> TestOptionalInt;
+
+	UPROPERTY()
+	TOptional<TArray<FString>> TestOptionalStringArray;
+
+	UPROPERTY()
+	TOptional<TSet<FString>> TestOptionalStringSet;
+
+	UPROPERTY()
+	TOptional<TMap<FString, int32>> TestOptionalStringMap;
 };
 
 /**

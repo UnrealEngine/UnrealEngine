@@ -210,6 +210,146 @@ void FJsonObjectConverterSpec::Define()
 
 			TestFalse("Unset optional is absent from JSON", Json->HasField(TEXT("testOptionalInt")));
 		});
+
+		It("TOptional<TArray<FString>> with values round-trips", [this]()
+		{
+			// An optional wrapping a container is detected via its wrapped value property, not
+			// the FOptionalProperty wrapper itself. Multiple elements pin that every element gets
+			// converted, not just the first.
+			FJsonObjectConverterContainers Source;
+			Source.TestOptionalStringArray = TArray<FString>{ TEXT("alpha"), TEXT("beta") };
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterContainers::StaticStruct(), &Source, Json));
+
+			FJsonObjectConverterContainers Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterContainers::StaticStruct(), &Target));
+
+			if (!TestTrue("Optional is set on target", Target.TestOptionalStringArray.IsSet()))
+			{
+				return;
+			}
+			TestTrue("Array matches Source", Target.TestOptionalStringArray.GetValue() == Source.TestOptionalStringArray.GetValue());
+		});
+
+		It("TOptional<TArray<FString>> explicitly set to empty round-trips as set", [this]()
+		{
+			FJsonObjectConverterContainers Source;
+			Source.TestOptionalStringArray = TArray<FString>{};
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterContainers::StaticStruct(), &Source, Json));
+
+			FJsonObjectConverterContainers Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterContainers::StaticStruct(), &Target));
+
+			if (!TestTrue("Optional is set on target", Target.TestOptionalStringArray.IsSet()))
+			{
+				return;
+			}
+			TestEqual("Array is empty", Target.TestOptionalStringArray.GetValue().Num(), 0);
+		});
+
+		It("TOptional<TArray<FString>> left unset is omitted from JSON", [this]()
+		{
+			FJsonObjectConverterContainers Source;
+			// TestOptionalStringArray left unset.
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterContainers::StaticStruct(), &Source, Json));
+
+			TestFalse("Unset optional is absent from JSON", Json->HasField(TEXT("testOptionalStringArray")));
+
+			FJsonObjectConverterContainers Target;
+			Target.TestOptionalStringArray = TArray<FString>{ TEXT("preset") }; // pre-populate so we can confirm import leaves it untouched
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterContainers::StaticStruct(), &Target));
+			TestTrue("Missing field leaves the existing value untouched", Target.TestOptionalStringArray.IsSet());
+		});
+
+		It("TOptional<TArray<FString>> explicit JSON null clears a previously-set value", [this]()
+		{
+			// JsonObjectToUStruct skips null fields entirely, so this calls JsonValueToUProperty
+			// directly to reach the null-vs-array dispatch.
+			FProperty* Property = FJsonObjectConverterContainers::StaticStruct()->FindPropertyByName(TEXT("TestOptionalStringArray"));
+			if (!TestNotNull("Property found", Property))
+			{
+				return;
+			}
+
+			FJsonObjectConverterContainers Target;
+			Target.TestOptionalStringArray = TArray<FString>{ TEXT("preset") }; // pre-populate so we can confirm null clears it
+			void* ValuePtr = Property->ContainerPtrToValuePtr<void>(&Target);
+
+			TestTrue("Import", FJsonObjectConverter::JsonValueToUProperty(MakeShared<FJsonValueNull>(), Property, ValuePtr));
+			TestFalse("Explicit null unsets the optional", Target.TestOptionalStringArray.IsSet());
+		});
+
+		It("TOptional<TSet<FString>> with values round-trips", [this]()
+		{
+			FJsonObjectConverterContainers Source;
+			Source.TestOptionalStringSet = TSet<FString>{ TEXT("alpha"), TEXT("beta") };
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterContainers::StaticStruct(), &Source, Json));
+
+			FJsonObjectConverterContainers Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterContainers::StaticStruct(), &Target));
+
+			if (!TestTrue("Optional is set on target", Target.TestOptionalStringSet.IsSet()))
+			{
+				return;
+			}
+			if (!TestEqual("Set size", Target.TestOptionalStringSet.GetValue().Num(), 2))
+			{
+				return;
+			}
+			TestTrue("Contains alpha", Target.TestOptionalStringSet.GetValue().Contains(TEXT("alpha")));
+			TestTrue("Contains beta", Target.TestOptionalStringSet.GetValue().Contains(TEXT("beta")));
+		});
+
+		It("TOptional<TSet<FString>> explicit JSON null clears a previously-set value", [this]()
+		{
+			// See the TOptional<TArray<FString>> null test above for why this goes through
+			// JsonValueToUProperty directly rather than JsonObjectToUStruct.
+			FProperty* Property = FJsonObjectConverterContainers::StaticStruct()->FindPropertyByName(TEXT("TestOptionalStringSet"));
+			if (!TestNotNull("Property found", Property))
+			{
+				return;
+			}
+
+			FJsonObjectConverterContainers Target;
+			Target.TestOptionalStringSet = TSet<FString>{ TEXT("preset") }; // pre-populate so we can confirm null clears it
+			void* ValuePtr = Property->ContainerPtrToValuePtr<void>(&Target);
+
+			TestTrue("Import", FJsonObjectConverter::JsonValueToUProperty(MakeShared<FJsonValueNull>(), Property, ValuePtr));
+			TestFalse("Explicit null unsets the optional", Target.TestOptionalStringSet.IsSet());
+		});
+
+		It("TOptional<TMap<FString, int32>> with values round-trips", [this]()
+		{
+			// A map's JSON representation is an object, never a JSON array, so it was never routed
+			// through the array/set dispatch that TOptional<TArray>/TOptional<TSet> hit. This pins
+			// that the already-correct behavior stays correct.
+			FJsonObjectConverterContainers Source;
+			Source.TestOptionalStringMap = TMap<FString, int32>{ { TEXT("one"), 1 }, { TEXT("two"), 2 } };
+
+			TSharedRef<FJsonObject> Json = MakeShared<FJsonObject>();
+			TestTrue("Export", FJsonObjectConverter::UStructToJsonObject(FJsonObjectConverterContainers::StaticStruct(), &Source, Json));
+
+			FJsonObjectConverterContainers Target;
+			TestTrue("Import", FJsonObjectConverter::JsonObjectToUStruct(Json, FJsonObjectConverterContainers::StaticStruct(), &Target));
+
+			if (!TestTrue("Optional is set on target", Target.TestOptionalStringMap.IsSet()))
+			{
+				return;
+			}
+			if (!TestEqual("Map size", Target.TestOptionalStringMap.GetValue().Num(), 2))
+			{
+				return;
+			}
+			TestEqual("Value for 'one'", Target.TestOptionalStringMap.GetValue().FindRef(TEXT("one")), 1);
+			TestEqual("Value for 'two'", Target.TestOptionalStringMap.GetValue().FindRef(TEXT("two")), 2);
+		});
 	});
 
 	Describe("Polymorphic FInstancedStruct", [this]()

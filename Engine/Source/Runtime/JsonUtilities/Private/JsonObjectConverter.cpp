@@ -1330,7 +1330,18 @@ namespace
 			return false;
 		}
 
-		const bool bArrayOrSetProperty = Property->IsA<FArrayProperty>() || Property->IsA<FSetProperty>();
+		// An Optional[Array]/Optional[Set] property must be detected via its wrapped value property. 
+		// Skip the unwrap for a null JSON value so "null means unset the optional" keeps working,
+		// since that's handled later by the FOptionalProperty codepath.
+		const FProperty* PropertyForArrayOrSetCheck = Property;
+		if (JsonValue->Type != EJson::Null)
+		{
+			if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property))
+			{
+				PropertyForArrayOrSetCheck = OptionalProperty->GetValueProperty();
+			}
+		}
+		const bool bArrayOrSetProperty = PropertyForArrayOrSetCheck->IsA<FArrayProperty>() || PropertyForArrayOrSetCheck->IsA<FSetProperty>();
 		const bool bJsonArray = JsonValue->Type == EJson::Array;
 
 		if (!bJsonArray)
