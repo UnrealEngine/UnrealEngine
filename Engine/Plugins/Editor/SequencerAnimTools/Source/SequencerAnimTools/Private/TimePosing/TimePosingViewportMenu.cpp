@@ -2,6 +2,9 @@
 
 #include "TimePosing/TimePosingViewportMenu.h"
 
+#include "EditMode/ControlRigEditMode.h"
+#include "Editor.h"
+#include "EditorModeManager.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Commands/UICommandInfo.h"
 #include "Framework/Commands/UICommandList.h"
@@ -264,7 +267,8 @@ namespace UE::AIE::TimePosing::ViewportMenu::Private
 	{
 		FToolMenuSection& Section = InMenu->AddSection("TimePosingBehavior", LOCTEXT("BehaviorSection", "Behavior"));
 
-		// Built from the command so the row shows its chord and shares one definition with the hotkey.
+		// Built from the command so the row shows whatever chord is bound to it, and so the row and
+		// that binding share one definition of the action.
 		Section.AddEntry(FToolMenuEntry::InitMenuEntryWithCommandList(
 			FTimePosingCommands::Get().ToggleCenterOnCurrentFrame,
 			TimePosingCommandList));
@@ -322,6 +326,19 @@ namespace UE::AIE::TimePosing::ViewportMenu::Private
 		CreateDisplaySection(InMenu, Settings);
 	}
 
+	/**
+	 * True while the Control Rig edit mode owns the level viewport. Time Posing only applies there,
+	 * and the neighbouring Motion Paths and Temporary Pivot entries are contributed on that mode's
+	 * Enter and removed on its Exit, so this keeps the section from carrying a permanent resident.
+	 */
+	bool IsControlRigEditModeActive()
+	{
+		// Unguarded on purpose: GLevelEditorModeToolsIsValid is deprecated (and unimplemented) because
+		// the check is unnecessary, and this only runs while the level viewport toolbar is painting,
+		// by which point the global mode manager exists.
+		return GLevelEditorModeTools().IsModeActive(FControlRigEditMode::ModeName);
+	}
+
 	bool IsCenterOnCurrentFrameEnabled()
 	{
 		const UTimePosingSettings* Settings = GetDefault<UTimePosingSettings>();
@@ -349,9 +366,10 @@ namespace UE::AIE::TimePosing::ViewportMenu::Private
 		const FTimePosingCommands& Commands = FTimePosingCommands::Get();
 
 		// CanExecute is deliberately left unbound on the toggle. In the toolbar it becomes a combo
-		// button whose enabled state gates the dropdown as well as the toggle, so gating on
-		// CanToggleActiveSequencerTimePosing would make the settings unreachable whenever no
-		// Sequencer is open. Toggling with no Sequencer is already a safe no-op.
+		// button whose enabled state gates the dropdown as well as the toggle, so binding
+		// CanToggleActiveSequencerTimePosing would make the settings unreachable rather than just
+		// greying the toggle. Applicability is handled by IsControlRigEditModeActive gating the
+		// entry's visibility instead; toggling with no Sequencer open is a safe no-op.
 		TimePosingCommandList->MapAction(
 			Commands.ActivateTimePosingTool,
 			FExecuteAction::CreateStatic(&ToggleActiveSequencerTimePosing),
@@ -411,6 +429,11 @@ namespace UE::AIE::TimePosing::ViewportMenu
 			false,
 			FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.TweenTool")));
 		TimePosingSubmenu.SetShowInToolbarTopLevel(true);
+
+		// Registered once at startup, but only shown while the Control Rig edit mode is active, which
+		// matches how that mode contributes and removes Motion Paths and Temporary Pivot. Gating
+		// visibility rather than CanExecute keeps the settings dropdown reachable - see BindCommands.
+		TimePosingSubmenu.Visibility = TAttribute<bool>::CreateStatic(&Private::IsControlRigEditModeActive);
 
 		// Motion Paths is contributed by the Control Rig edit mode, so it is absent in viewports that
 		// mode never entered. Fall back to appending there instead of warning every menu rebuild.
