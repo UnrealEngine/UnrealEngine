@@ -303,6 +303,10 @@ void FAssetSourceControlContextMenuState::Initialize(FToolMenuSection& InSection
 
 			for (const FContentBrowserItemData& InternalItem : SelectedItem.GetInternalItems())
 			{
+				if (!EnumHasAnyFlags(InternalItem.GetItemCategory(), EContentBrowserItemFlags::Category_Asset))
+				{
+					continue;
+				}
 				if (TSharedPtr<const FContentBrowserAssetFolderItemDataPayload> FolderPayload = ContentBrowserAssetData::GetAssetFolderItemPayload(DataSource, InternalItem))
 				{
 					const FName InternalPath = FolderPayload->GetInternalPath();
