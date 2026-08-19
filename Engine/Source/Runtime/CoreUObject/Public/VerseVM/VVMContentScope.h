@@ -63,6 +63,12 @@ public:
 
 	virtual bool HasContent() const = 0;
 
+	/** Adds any UObject/Verse references owned by this content scope to the collector. */
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) = 0;
+
+	/** Returns a debug name identifying this content scope, used for GC reference reporting. */
+	virtual FString GetReferencerName() const = 0;
+
 	UE_API FString GetCreatorDebugName() const;
 	UE_API void SetCreatorDebugName(const FStringView& InCreatorDebugName);
 	UE_API void SetCreatorDebugNameFromObject(const UObject* Object);

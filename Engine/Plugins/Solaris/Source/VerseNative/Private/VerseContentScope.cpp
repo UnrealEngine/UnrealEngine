@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VerseContentScope.h"
+#include "Async/TransactionallySafeMutex.h"
+#include "Containers/Set.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/ScopeLock.h"
 #include "UObject/GCObject.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
@@ -21,7 +24,43 @@ static FAutoConsoleVariableRef CVerseContentScopeMaxActorQuota(
 namespace verse
 {
 
-class FContentScopeImpl : public FContentScope, public FGCObject
+class FContentScopeImpl;
+
+/** Batches all live content scopes behind one FGCObject registration, avoiding UGCObjectReferencer::RemoveObject's O(n) array scan on teardown. */
+class FContentScopeGCReferencer : public FGCObject
+{
+public:
+	static FContentScopeGCReferencer& Get()
+	{
+		static FContentScopeGCReferencer Instance;
+		return Instance;
+	}
+
+	void Register(FContentScopeImpl* Scope)
+	{
+		UE::TScopeLock Lock(ScopesMutex);
+		Scopes.Add(Scope);
+	}
+
+	void Unregister(FContentScopeImpl* Scope)
+	{
+		UE::TScopeLock Lock(ScopesMutex);
+		Scopes.Remove(Scope);
+	}
+
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+
+	virtual FString GetReferencerName() const override
+	{
+		return TEXT("verse::FContentScopeGCReferencer");
+	}
+
+private:
+	FTransactionallySafeMutex ScopesMutex;
+	TSet<FContentScopeImpl*> Scopes;
+};
+
+class FContentScopeImpl : public FContentScope
 {
 public:
 	explicit FContentScopeImpl(const UObject* InInstantiationOuter)
@@ -32,6 +71,8 @@ public:
 
 		UE_LOGF(LogContentScope, Verbose, "ContentScope: Created [%p] | [%ls]", this, InInstantiationOuter ? *InInstantiationOuter->GetName() : TEXT("[Unknown]"));
 
+		FContentScopeGCReferencer::Get().Register(this);
+
 #if WITH_EDITOR
 		FCoreUObjectDelegates::OnObjectsReplaced.AddRaw(this, &FContentScopeImpl::HandleObjectsReplaced);
 		FCoreUObjectDelegates::OnObjectsReinstanced.AddRaw(this, &FContentScopeImpl::HandleObjectsReplaced);
@@ -40,6 +81,8 @@ public:
 
 	virtual ~FContentScopeImpl() override
 	{
+		FContentScopeGCReferencer::Get().Unregister(this);
+
 #if WITH_EDITOR
 		FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
 		FCoreUObjectDelegates::OnObjectsReinstanced.RemoveAll(this);
@@ -122,6 +165,20 @@ public:
 
 	virtual void ReleaseActorToQuota() override { AvailableActors++; }
 
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
+	{
+#if WITH_VERSE_BPVM
+		Collector.AddReferencedObject(TaskGroup);
+#else
+		Collector.AddReferencedVerseValue(TaskGroup);
+#endif
+	}
+
+	virtual FString GetReferencerName() const override
+	{
+		return CreatorDebugName;
+	}
+
 private:
 #if WITH_VERSE_BPVM
 	void InitializeTaskGroup()
@@ -199,22 +256,6 @@ private:
 	}
 #endif
 
-	// FSerializableObject interface
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override
-	{
-#if WITH_VERSE_BPVM
-		Collector.AddReferencedObject(TaskGroup);
-#else
-		Collector.AddReferencedVerseValue(TaskGroup);
-#endif
-	}
-
-	virtual FString GetReferencerName() const override
-	{
-		return CreatorDebugName;
-	}
-	// End of FSerializableObject interface
-
 #if WITH_VERSE_BPVM
 	TObjectPtr<verse::task_group> TaskGroup;
 #else
@@ -222,6 +263,15 @@ private:
 #endif
 	int32 AvailableActors = 0;
 };
+
+void FContentScopeGCReferencer::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	UE::TScopeLock Lock(ScopesMutex);
+	for (FContentScopeImpl* Scope : Scopes)
+	{
+		Scope->AddReferencedObjects(Collector);
+	}
+}
 
 TSharedRef<FContentScope> MakeContentScope(const UObject* InstantiationOuter)
 {
