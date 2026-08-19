@@ -9536,6 +9536,37 @@ void UCookOnTheFlyServer::WriteReferencedSet(const ITargetPlatform* InTargetPlat
 		FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 }
 
+static void WriteReferencesOfUncooked(ICookedPackageWriter& CookWriter,
+	const TMultiMap<FName, FName>& ReferencesOfUncooked, bool bValid)
+{
+	FCbWriter Writer;
+	Writer.BeginObject();
+	constexpr int32 Version = 1;
+	Writer << "Version" << Version;
+	Writer << "IsValid" << bValid;
+	Writer.BeginArray("ReferencesOfUncooked");
+	TArray<TPair<FName, FName>> Pairs = ReferencesOfUncooked.Array();
+	Pairs.Sort([](const TPair<FName, FName>& A, const TPair<FName, FName>& B)
+		{
+			int32 Diff = A.Key.Compare(B.Key);
+			if (Diff != 0)
+			{
+				return Diff < 0;
+			}
+			return A.Value.LexicalLess(B.Value);
+		});
+	for (const TPair<FName, FName>& Pair : Pairs)
+	{
+		Writer.BeginObject();
+		Writer << "Source" << Pair.Key;
+		Writer << "Target" << Pair.Value;
+		Writer.EndObject();
+	}
+	Writer.EndArray();
+	Writer.EndObject();
+	CookWriter.AppendOp(FName("Cook.ReferencesOfUncooked"), Writer.Save().AsObject());
+}
+
 void UCookOnTheFlyServer::CookByTheBookFinished()
 {
 	UE_LOGF(LogCook, Display, "---- Finalisation: Start ----");
@@ -11220,8 +11251,10 @@ void UCookOnTheFlyServer::FinalizePackageStore(const ITargetPlatform* TargetPlat
 				bool bFullReferencesExpected = !(CookByTheBookOptions->StartupOptions & ECookByTheBookOptions::SkipHardReferences);
 				EDLCookChecker->Verify(*this, TargetPlatform, bFullReferencesExpected);
 			}
-			// TODO: Read ReferencesOfUncooked and store it in the oplog.
-			// TMultiMap<FName, FName> ReferencesOfUncooked = EDLCookChecker->GetReferencesOfUncookedPackages(TargetPlatform);
+			// Always write the artifact, but write an empty list and report invalid in the cases where we don't have data.
+			bool bValid = ShouldVerifyEDLCookInfo() && EDLCookChecker->HasTargetPlatform(TargetPlatform);
+			WriteReferencesOfUncooked(CookWriter,
+				EDLCookChecker->GetReferencesOfUncookedPackages(TargetPlatform), bValid);
 		}
 
 		// Collect end-of-cook metadata from artifacts and the asset manager.

@@ -505,6 +505,10 @@ void FEDLCookChecker::AddPackageWithUnknownExports(const ITargetPlatform* InTarg
 	PackagesWithUnknownExports.Add(LongPackageName);
 }
 
+bool FEDLCookChecker::HasTargetPlatform(const ITargetPlatform* InTargetPlatform) const
+{
+	return InTargetPlatform == TargetPlatform;
+}
 
 void FEDLCookChecker::AddDependency(FEDLNodeID SourceID, FEDLNodeID TargetID)
 {

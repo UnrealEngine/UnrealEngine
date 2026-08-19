@@ -117,6 +117,7 @@ struct FEDLCookChecker
 	void AddArc(const ITargetPlatform* InTargetPlatform, UObject* DepObject, bool bDepIsSerialize,
 		UObject* Export, bool bExportIsSerialize);
 	void AddPackageWithUnknownExports(const ITargetPlatform* InTargetPlatform, FName LongPackageName);
+	bool HasTargetPlatform(const ITargetPlatform* InTargetPlatform) const;
 
 	static void StartSavingEDLCookInfoForVerification(const ITargetPlatform* InTargetPlatform);
 	static void Shutdown();
