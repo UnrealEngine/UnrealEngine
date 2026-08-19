@@ -1850,6 +1850,19 @@ public:
 	SLATE_API TOptional<int32> GetUserIndexForInputDevice(FInputDeviceId InputDeviceId) const;
 	/** @return Gets the slate user index that this platform user id mapped to*/	
 	SLATE_API TOptional<int32> GetUserIndexForPlatformUser(FPlatformUserId PlatformUser) const;
+
+	/**
+	 * Returns the int32 Slate User index for the given platform user and input device. 
+	 * If the given platform user does not have a valid slate user associated with it, then this 
+	 * will return the slate user mapped to the given input device as a fallback. 
+	 * 
+	 * This function should be used for any internal event processing where we want to find the slate user
+	 * for an FInputEvent, because it gaurds against device mapping changes which may have invalidated 
+	 * the platform user, still allowing us to access the right slate user from the device id.
+	 * 
+	 * If no valid slate user is found, the optional will be unset.
+	 */
+	SLATE_API TOptional<int32> GetUserIndexForInputEvent(FPlatformUserId PlatformUserId, FInputDeviceId InputDeviceId) const;
 	
 	SLATE_API TOptional<int32> GetUserIndexForController(int32 ControllerId, FKey InKey) const;
 
@@ -1989,7 +2002,7 @@ private:
 	 */
 	SLATE_API void OnVirtualDesktopSizeChanged(const FDisplayMetrics& NewDisplayMetric);
 	
-	SLATE_API bool HandleTouchGesture(FInputDeviceId DeviceId, EGestureEvent GestureType, EGesturePhase GesturePhase, const FVector2D &Delta, const float Value, bool bIsDirectionInvertedFromDevice);
+	SLATE_API bool HandleTouchGesture(FPlatformUserId PlatformUserId, FInputDeviceId DeviceId, EGestureEvent GestureType, EGesturePhase GesturePhase, const FVector2D &Delta, const float Value, bool bIsDirectionInvertedFromDevice);
 
 	/** Application singleton */
 	static SLATE_API TSharedPtr< FSlateApplication > CurrentApplication;

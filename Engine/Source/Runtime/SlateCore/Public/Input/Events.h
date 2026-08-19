@@ -912,6 +912,7 @@ public:
 		, Force(InForce)
 		, bIsTouchEvent(true)
 		, GestureType(EGestureEvent::None)
+		, GesturePhase(EGesturePhase::None)
 		, WheelOrGestureDelta(0.0f, 0.0f)
 		, bIsDirectionInvertedFromDevice(false)
 		, bIsTouchForceChanged(bInIsForceChanged)
@@ -942,6 +943,7 @@ public:
 		, Force(InForce)
 		, bIsTouchEvent(true)
 		, GestureType(EGestureEvent::None)
+		, GesturePhase(EGesturePhase::None)
 		, WheelOrGestureDelta(0.0f, 0.0f)
 		, bIsDirectionInvertedFromDevice(false)
 		, bIsTouchForceChanged(bInIsForceChanged)
@@ -1028,7 +1030,8 @@ public:
 		EGestureEvent InGestureType,
 		EGesturePhase InGesturePhase,
 		const UE::Slate::FDeprecateVector2DParameter& InGestureDelta,
-		bool bInIsDirectionInvertedFromDevice
+		bool bInIsDirectionInvertedFromDevice,
+		const TOptional<int32> InOptionalSlateUserIndex = TOptional<int32>()
 	)
 		: FInputEvent(InModifierKeys, InDeviceId, false)
 		, ScreenSpacePosition(InScreenSpacePosition)
@@ -1045,7 +1048,12 @@ public:
 		, bIsDirectionInvertedFromDevice(bInIsDirectionInvertedFromDevice)
 		, bIsTouchForceChanged(false)
 		, bIsTouchFirstMove(false)
-	{ }
+	{
+		if (InOptionalSlateUserIndex.IsSet())
+		{
+			UserIndex = InOptionalSlateUserIndex.GetValue();
+		}
+	}
 
 	/** A constructor to alter cursor positions */
 	FPointerEvent(

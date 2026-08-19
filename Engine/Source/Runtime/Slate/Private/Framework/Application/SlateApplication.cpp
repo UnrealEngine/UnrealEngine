@@ -2735,6 +2735,18 @@ TOptional<int32> FSlateApplication::GetUserIndexForPlatformUser(FPlatformUserId 
 	return InputManager->GetUserIndexForPlatformUser(PlatformUser);
 }
 
+TOptional<int32> FSlateApplication::GetUserIndexForInputEvent(FPlatformUserId PlatformUserId, FInputDeviceId InputDeviceId) const
+{
+	// Prefer the platform user the producer stamped on the event. some producers have no user
+	// (e.g. PixelStreaming), so fall back to the device's live mapping for them.
+	TOptional<int32> UserIndex = GetUserIndexForPlatformUser(PlatformUserId);
+	if (!UserIndex.IsSet())
+	{
+		UserIndex = GetUserIndexForInputDevice(InputDeviceId);
+	}
+	return UserIndex;
+}
+
 void FSlateApplication::SetInputManager(TSharedRef<ISlateInputManager> InInputManager)
 {
 	//@todo DanH/NickD: Should we be worried at all about potential invalidation of SlateUsers we've created but that no longer occupy an index that can be referenced?
@@ -6799,7 +6811,7 @@ void FSlateApplication::OnMenuDestroyed(const TSharedRef<IMenu>& Menu)
 bool FSlateApplication::OnControllerAnalog(FGamepadKeyNames::Type KeyName, FPlatformUserId PlatformUserId, FInputDeviceId InputDeviceId, float AnalogValue)
 {
 	FKey Key(KeyName);
-	TOptional<int32> UserIndex = GetUserIndexForInputDevice(InputDeviceId);
+	TOptional<int32> UserIndex = GetUserIndexForInputEvent(PlatformUserId, InputDeviceId);
 	if (UserIndex.IsSet() && ensureMsgf(Key.IsValid(), TEXT("OnControllerAnalog(KeyName=%s,InputDeviceId=%d,AnalogValue=%f) key is invalid"), *KeyName.ToString(), InputDeviceId.GetId(), AnalogValue))
 	{
 		FAnalogInputEvent AnalogInputEvent(Key, PlatformApplication->GetModifierKeys(), InputDeviceId, false, 0, 0, AnalogValue, UserIndex);
@@ -6812,7 +6824,7 @@ bool FSlateApplication::OnControllerAnalog(FGamepadKeyNames::Type KeyName, FPlat
 bool FSlateApplication::OnControllerButtonPressed(FGamepadKeyNames::Type KeyName, FPlatformUserId PlatformUserId, FInputDeviceId InputDeviceId, bool IsRepeat)
 {
 	FKey Key(KeyName);
-	TOptional<int32> UserIndex = GetUserIndexForInputDevice(InputDeviceId);
+	TOptional<int32> UserIndex = GetUserIndexForInputEvent(PlatformUserId, InputDeviceId);
 	if (UserIndex.IsSet() && ensureMsgf(Key.IsValid(), TEXT("OnControllerButtonPressed(KeyName=%s,InputDeviceId=%d,IsRepeat=%u) key is invalid"), *KeyName.ToString(), InputDeviceId.GetId(), IsRepeat))
 	{
 		FKeyEvent KeyEvent(Key, PlatformApplication->GetModifierKeys(), InputDeviceId, IsRepeat, 0, 0, UserIndex);
@@ -6825,7 +6837,7 @@ bool FSlateApplication::OnControllerButtonPressed(FGamepadKeyNames::Type KeyName
 bool FSlateApplication::OnControllerButtonReleased(FGamepadKeyNames::Type KeyName, FPlatformUserId PlatformUserId, FInputDeviceId InputDeviceId, bool IsRepeat)
 {
 	FKey Key(KeyName);
-	TOptional<int32> UserIndex = GetUserIndexForInputDevice(InputDeviceId);
+	TOptional<int32> UserIndex = GetUserIndexForInputEvent(PlatformUserId, InputDeviceId);
 	if (UserIndex.IsSet() && ensureMsgf(Key.IsValid(), TEXT("OnControllerButtonReleased(KeyName=%s,InputDeviceId=%d,IsRepeat=%u) key is invalid"), *KeyName.ToString(), InputDeviceId.GetId(), IsRepeat))
 	{
 		FKeyEvent KeyEvent(Key, PlatformApplication->GetModifierKeys(), InputDeviceId, IsRepeat, 0, 0, UserIndex);
@@ -6835,21 +6847,23 @@ bool FSlateApplication::OnControllerButtonReleased(FGamepadKeyNames::Type KeyNam
 	return false;
 }
 
-bool FSlateApplication::HandleTouchGesture( FInputDeviceId DeviceId, EGestureEvent GestureType, EGesturePhase GesturePhase, const FVector2D &Delta, const float Value, bool bIsDirectionInvertedFromDevice )
+bool FSlateApplication::HandleTouchGesture( FPlatformUserId PlatformUserId, FInputDeviceId DeviceId, EGestureEvent GestureType, EGesturePhase GesturePhase, const FVector2D &Delta, const float Value, bool bIsDirectionInvertedFromDevice )
 {
+	const TOptional<int32> UserIndex = GetUserIndexForInputEvent(PlatformUserId, DeviceId);
+	if (!UserIndex.IsSet())
+	{
+		return false;
+	}
+
 	FVector2f GesturePosition = GetCursorPos();
 	if (FPlatformApplicationMisc::AreNativeGesturesEnabled() || FPlatformApplicationMisc::IsGestureRecognizerEnabled())
 	{
-		const TOptional<int32> UserIndex = GetUserIndexForInputDevice(DeviceId);
-		if (UserIndex.IsSet())
+		if (const TSharedPtr<FSlateUser> User = GetUser(UserIndex.GetValue()))
 		{
-			if (const TSharedPtr<FSlateUser> User = GetUser(UserIndex.GetValue()))
+			const FVector2f TouchPosition = FVector2f(User->GetPointerPosition(ETouchIndex::Touch1));
+			if (!TouchPosition.IsNearlyZero())
 			{
-				const FVector2f TouchPosition = FVector2f(User->GetPointerPosition(ETouchIndex::Touch1));
-				if (!TouchPosition.IsNearlyZero())
-				{
-					GesturePosition = TouchPosition;
-				}
+				GesturePosition = TouchPosition;
 			}
 		}
 	}
@@ -6863,7 +6877,8 @@ bool FSlateApplication::HandleTouchGesture( FInputDeviceId DeviceId, EGestureEve
 		GestureType,
 		GesturePhase,
 		Delta,
-		bIsDirectionInvertedFromDevice
+		bIsDirectionInvertedFromDevice,
+		UserIndex
 	);
 
 	FPointerEvent MouseWheelEvent(
@@ -6874,7 +6889,8 @@ bool FSlateApplication::HandleTouchGesture( FInputDeviceId DeviceId, EGestureEve
 		PressedMouseButtons,
 		EKeys::Invalid,
 		Value,
-		PlatformApplication->GetModifierKeys()
+		PlatformApplication->GetModifierKeys(),
+		UserIndex
 	);
 
 	return ProcessMouseWheelOrGestureEvent( MouseWheelEvent, &GestureEvent );
@@ -6884,22 +6900,22 @@ bool FSlateApplication::OnTouchGesture( EGestureEvent GestureType, const FVector
 {
 	// Software gesture path (e.g. Mac trackpad via GestureRecognizer) has no device ID.
 	// Use device 0 to preserve the original UserIndex=0 routing behavior.
-	return HandleTouchGesture(FInputDeviceId::CreateFromInternalId(0), GestureType, EGesturePhase::Update, Delta, MouseWheelDelta, bIsDirectionInvertedFromDevice);
+	return HandleTouchGesture(PLATFORMUSERID_NONE, FInputDeviceId::CreateFromInternalId(0), GestureType, EGesturePhase::Update, Delta, MouseWheelDelta, bIsDirectionInvertedFromDevice);
 }
 
 bool FSlateApplication::OnNativeGestureBegin(EGestureEvent GestureType, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId)
 {
-	return HandleTouchGesture(DeviceId, GestureType, EGesturePhase::Started, Delta, Value, bIsDirectionInvertedFromDevice);
+	return HandleTouchGesture(PlatformUserId, DeviceId, GestureType, EGesturePhase::Started, Delta, Value, bIsDirectionInvertedFromDevice);
 }
 
 bool FSlateApplication::OnNativeGestureUpdate(EGestureEvent GestureType, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId)
 {
-	return HandleTouchGesture(DeviceId, GestureType, EGesturePhase::Update, Delta, Value, bIsDirectionInvertedFromDevice);
+	return HandleTouchGesture(PlatformUserId, DeviceId, GestureType, EGesturePhase::Update, Delta, Value, bIsDirectionInvertedFromDevice);
 }
 
 bool FSlateApplication::OnNativeGestureEnd(EGestureEvent GestureType, const FVector2D& Delta, float Value, bool bIsDirectionInvertedFromDevice, FPlatformUserId PlatformUserId, FInputDeviceId DeviceId)
 {
-	return HandleTouchGesture(DeviceId, GestureType, EGesturePhase::Ended, Delta, Value, bIsDirectionInvertedFromDevice);
+	return HandleTouchGesture(PlatformUserId, DeviceId, GestureType, EGesturePhase::Ended, Delta, Value, bIsDirectionInvertedFromDevice);
 }
 
 bool ValidateTouchIndex(int32 TouchIndex)
@@ -6919,13 +6935,23 @@ bool FSlateApplication::OnTouchStarted( const TSharedPtr< FGenericWindow >& Plat
 		return false;
 	}
 
+	const TOptional<int32> UserIndex = GetUserIndexForInputEvent(PlatformUserId, DeviceId);
+	if (!UserIndex.IsSet())
+	{
+		return false;
+	}
+
 	FPointerEvent PointerEvent(
 		DeviceId,
 		TouchIndex,
 		Location,
 		Location,
 		Force,
-		true);
+		/*bPressLeftMouseButton*/true,
+		/*bInIsForceChanged*/false,
+		/*bInIsFirstMove*/false,
+		FModifierKeysState(),
+		UserIndex);
 	ProcessTouchStartedEvent( PlatformWindow, PointerEvent );
 
 	return true;
@@ -6943,8 +6969,9 @@ void FSlateApplication::ProcessTouchStartedEvent( const TSharedPtr< FGenericWind
 
 bool FSlateApplication::OnTouchMoved( const FVector2D& Location, float Force, int32 TouchIndex, FPlatformUserId PlatformUserId, FInputDeviceId DeviceID )
 {
-	TSharedRef<FSlateUser> User = GetOrCreateUser(DeviceID);
-	if (User->IsTouchPointerActive(TouchIndex))
+	const TOptional<int32> UserIndex = GetUserIndexForInputEvent(PlatformUserId, DeviceID);
+	const TSharedPtr<FSlateUser> User = UserIndex.IsSet() ? GetUser(UserIndex.GetValue()) : nullptr;
+	if (User && User->IsTouchPointerActive(TouchIndex))
 	{
 		FPointerEvent PointerEvent(
 			DeviceID,
@@ -6952,7 +6979,11 @@ bool FSlateApplication::OnTouchMoved( const FVector2D& Location, float Force, in
 			Location,
 			User->GetPreviousPointerPosition(TouchIndex),
 			Force,
-			true);
+			/*bPressLeftMouseButton*/true,
+			/*bInIsForceChanged*/false,
+			/*bInIsFirstMove*/false,
+			FModifierKeysState(),
+			UserIndex);
 		ProcessTouchMovedEvent(PointerEvent);
 
 		return true;
@@ -6972,16 +7003,21 @@ void FSlateApplication::ProcessTouchMovedEvent( const FPointerEvent& PointerEven
 
 bool FSlateApplication::OnTouchEnded( const FVector2D& Location, int32 TouchIndex, FPlatformUserId PlatformUserId, FInputDeviceId DeviceID )
 {
-	TSharedRef<FSlateUser> User = GetOrCreateUser(DeviceID);
-	if (User->IsTouchPointerActive(TouchIndex))
+	const TOptional<int32> UserIndex = GetUserIndexForInputEvent(PlatformUserId, DeviceID);
+	const TSharedPtr<FSlateUser> User = UserIndex.IsSet() ? GetUser(UserIndex.GetValue()) : nullptr;
+	if (User && User->IsTouchPointerActive(TouchIndex))
 	{
 		FPointerEvent PointerEvent(
 			DeviceID,
 			TouchIndex,
 			Location,
 			Location,
-			0.0f,
-			true);
+			/*InForce*/0.0f,
+			/*bPressLeftMouseButton*/true,
+			/*bInIsForceChanged*/false,
+			/*bInIsFirstMove*/false,
+			FModifierKeysState(),
+			UserIndex);
 		ProcessTouchEndedEvent(PointerEvent);
 
 		return true;
@@ -7001,8 +7037,9 @@ void FSlateApplication::ProcessTouchEndedEvent(const FPointerEvent& PointerEvent
 
 bool FSlateApplication::OnTouchForceChanged(const FVector2D& Location, float Force, int32 TouchIndex, FPlatformUserId PlatformUserId, FInputDeviceId DeviceID)
 {
-	TSharedRef<FSlateUser> User = GetOrCreateUser(DeviceID);
-	if (User->IsTouchPointerActive(TouchIndex))
+	const TOptional<int32> UserIndex = GetUserIndexForInputEvent(PlatformUserId, DeviceID);
+	const TSharedPtr<FSlateUser> User = UserIndex.IsSet() ? GetUser(UserIndex.GetValue()) : nullptr;
+	if (User && User->IsTouchPointerActive(TouchIndex))
 	{
 		FPointerEvent PointerEvent(
 			DeviceID,
@@ -7010,9 +7047,11 @@ bool FSlateApplication::OnTouchForceChanged(const FVector2D& Location, float For
 			Location,
 			Location,
 			Force,
-			true,
-			true,
-			false);
+			/*bPressLeftMouseButton*/true,
+			/*bInIsForceChanged*/true,
+			/*bInIsFirstMove*/false,
+			FModifierKeysState(),
+			UserIndex);
 		ProcessTouchMovedEvent(PointerEvent);
 
 		return true;
@@ -7023,8 +7062,9 @@ bool FSlateApplication::OnTouchForceChanged(const FVector2D& Location, float For
 
 bool FSlateApplication::OnTouchFirstMove(const FVector2D& Location, float Force, int32 TouchIndex, FPlatformUserId PlatformUserId, FInputDeviceId DeviceID)
 {
-	TSharedRef<FSlateUser> User = GetOrCreateUser(DeviceID);
-	if (User->IsTouchPointerActive(TouchIndex))
+	const TOptional<int32> UserIndex = GetUserIndexForInputEvent(PlatformUserId, DeviceID);
+	const TSharedPtr<FSlateUser> User = UserIndex.IsSet() ? GetUser(UserIndex.GetValue()) : nullptr;
+	if (User && User->IsTouchPointerActive(TouchIndex))
 	{
 		FPointerEvent PointerEvent(
 			DeviceID,
@@ -7032,9 +7072,11 @@ bool FSlateApplication::OnTouchFirstMove(const FVector2D& Location, float Force,
 			Location,
 			User->GetPreviousPointerPosition(TouchIndex),
 			Force,
-			true,
-			false,
-			true);
+			/*bPressLeftMouseButton*/true,
+			/*bInIsForceChanged*/false,
+			/*bInIsFirstMove*/true,
+			FModifierKeysState(),
+			UserIndex);
 		ProcessTouchMovedEvent(PointerEvent);
 
 		return true;
@@ -7054,8 +7096,8 @@ bool FSlateApplication::OnMotionDetected(const FVector& Tilt, const FVector& Rot
 {
 	// A device can lose its platform user with events still in flight (e.g. a controller disconnecting),
 	// leaving no user to route those events to
-	TOptional<int32> UserIndex = GetUserIndexForInputDevice(InputDeviceId);
-	
+	TOptional<int32> UserIndex = GetUserIndexForInputEvent(PlatformUserId, InputDeviceId);
+
 	if (UserIndex.IsSet())
 	{
 		FMotionEvent MotionEvent(
