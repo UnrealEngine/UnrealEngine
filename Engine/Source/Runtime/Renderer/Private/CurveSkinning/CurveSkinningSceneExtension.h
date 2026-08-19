@@ -23,23 +23,7 @@ class FCurveSkinningSceneExtension : public ISceneExtension, public ICurveSkinni
 	struct FHeaderData;
 
 public:
-	class FUpdater : public ISceneExtensionUpdater
-	{
-		DECLARE_SCENE_EXTENSION_UPDATER(FUpdater, FCurveSkinningSceneExtension);
-
-	public:
-		FUpdater(FCurveSkinningSceneExtension& InSceneData);
-
-		virtual void End() override;
-		virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override;
-		virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
-
-	private:
-		FCurveSkinningSceneExtension* SceneData = nullptr;
-		TArray<int32, FSceneRenderingArrayAllocator> AllocationUpdateList;
-		TArray<int32, FSceneRenderingArrayAllocator> HeaderDataUpdateList;
-		bool bForceFullUpload = false;
-	};
+	class FUpdater;
 
 	class FRenderer : public ISceneExtensionRenderer
 	{
@@ -240,6 +224,33 @@ private:
 	TStaticArray<UE::Tasks::FTask,NumTasks>TaskHandles;
 	uint32                                 UpdateCounter          = 0;
 	uint32                                 LastUpdateFrameNumber  = ~0;
+};
+
+class FCurveSkinningSceneExtension::FUpdater : public ISceneExtensionUpdater
+{
+	DECLARE_SCENE_EXTENSION_UPDATER(FUpdater, FCurveSkinningSceneExtension);
+	friend FCurveSkinningSceneExtension;
+
+public:
+	FUpdater(FCurveSkinningSceneExtension& InSceneData);
+
+	virtual void End() override;
+	virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override;
+	virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
+
+private:
+	FCurveSkinningSceneExtension* SceneData = nullptr;
+	TArray<int32, FSceneRenderingArrayAllocator> AllocationUpdateList;
+	TArray<int32, FSceneRenderingArrayAllocator> HeaderDataUpdateList;
+	bool bForceFullUpload = false;
+
+	TStaticArray<UE::Tasks::FTask, FCurveSkinningSceneExtension::NumTasks> TaskHandles;
+
+	void SetTaskHandle(ETask TaskType, const UE::Tasks::FTask& Task)
+	{
+		SceneData->TaskHandles[TaskType] = Task;
+		TaskHandles[TaskType] = Task;
+	}
 };
 
 #undef UE_API

@@ -32,17 +32,13 @@ namespace DynamicWindMassViewer
 	static constexpr float MetersToCm = 100.0f;
 	static constexpr float TrueScaleMinRadiusCm = 0.05f;
 	static constexpr int32 RingSides = 24;
+	static constexpr int32 DirectionalAreaSamples = 32;
 
 	static FLinearColor Scaled(const FLinearColor& Color, float Scale)
 	{
 		return FLinearColor(Color.R * Scale, Color.G * Scale, Color.B * Scale, Color.A);
 	}
 
-	/**
-	 * Radius of a sphere whose volume is the bone's own volume, by inverting Mass = Density * Volume.
-	 * Exact for woody bones; leaf mass comes from an areal density, so those spheres read small for the
-	 * mass they carry. Returned in centimetres.
-	 */
 	static float MassVolumeRadiusCm(float MassKg, float DensityKgPerM3)
 	{
 		const float Density = FMath::Max(DensityKgPerM3, 1.0f);
@@ -89,7 +85,68 @@ namespace DynamicWindMassViewer
 		return FMath::Sqrt(AreaMetersSq / UE_PI) * MetersToCm;
 	}
 
+	static float EvaluateDirectionalOcclusion(const FDynamicWindOcclusionSH& OcclusionSH, const FVector3f& Direction)
+	{
+		return FMath::Exp(-DynamicWindEvaluateOcclusionSH(OcclusionSH, Direction));
+	}
+
+	static float EvaluateDirectionalArea(const FDynamicWindDirectionalArea& Area, const FVector3f& Direction)
+	{
+		const float Trace = Area.GetTrace();
+		if (Trace <= UE_KINDA_SMALL_NUMBER)
+		{
+			return 0.0f;
+		}
+
+		const float Normalization = 3.0f / Trace;
+		const FVector3f Diagonal = Area.TensorDiagonal * Normalization;
+		const FVector3f OffDiagonal = Area.TensorOffDiagonal * Normalization;
+		const float X = Direction.X;
+		const float Y = Direction.Y;
+		const float Z = Direction.Z;
+		const float Quadratic =
+			  X * X * Diagonal.X
+			+ Y * Y * Diagonal.Y
+			+ Z * Z * Diagonal.Z
+			+ 2.0f * (X * Y * OffDiagonal.X + X * Z * OffDiagonal.Y + Y * Z * OffDiagonal.Z);
+		return FMath::Sqrt(FMath::Max(Quadratic, 0.0f));
+	}
+
+	static const FDynamicWindDirectionalArea& ResolveDirectionalArea(
+		const FDynamicWindMeshBoneData& BoneData,
+		EDynamicWindMassViewerField Field)
+	{
+		return Field == EDynamicWindMassViewerField::Subtree
+			? BoneData.SubtreeDirectionalArea
+			: BoneData.DirectionalArea;
+	}
+
+	static FVector ResolveDirectionalCoP(
+		const FDynamicWindDirectionalArea& Area,
+		const FVector3f& Direction,
+		const FVector& Fallback)
+	{
+		const float Trace = Area.GetTrace();
+		if (Trace <= UE_KINDA_SMALL_NUMBER)
+		{
+			return Fallback;
+		}
+
+		const FVector3f Weights(Direction.X * Direction.X, Direction.Y * Direction.Y, Direction.Z * Direction.Z);
+		const float Sum = Weights.X * Area.TensorDiagonal.X + Weights.Y * Area.TensorDiagonal.Y + Weights.Z * Area.TensorDiagonal.Z;
+		if (Sum <= UE_KINDA_SMALL_NUMBER)
+		{
+			return Fallback;
+		}
+
+		return (
+			FVector(Area.AxisCenterOfPressureX) * (Weights.X * Area.TensorDiagonal.X)
+			+ FVector(Area.AxisCenterOfPressureY) * (Weights.Y * Area.TensorDiagonal.Y)
+			+ FVector(Area.AxisCenterOfPressureZ) * (Weights.Z * Area.TensorDiagonal.Z)) / Sum;
+	}
+
 	static constexpr float HeatThickness = 3.0f;
+	static constexpr float OcclusionWidgetRadiusScale = 1.75f;
 
 	/** Blue through cyan, green and yellow to red. */
 	static FLinearColor HeatColor(float Alpha)
@@ -289,6 +346,83 @@ void FDynamicWindMassDebugEditMode::Render(const FSceneView* View, FViewport* Vi
 			const FLinearColor Color = DynamicWindMassViewer::Scaled(DynamicWindMassViewer::CenterOfPressureColor, Tint);
 			const float Radius = DynamicWindMassViewer::AreaRadius(DragArea, State->SphereScale);
 			DrawWireSphere(PDI, CenterOfPressureWorld, Color, Radius, 16, SDPG_Foreground);
+		}
+
+		if (State->bShowDirectionalAreaFunction)
+		{
+			const FDynamicWindDirectionalArea& DirectionalArea = DynamicWindMassViewer::ResolveDirectionalArea(BoneData, State->Field);
+			const FTransform BindBoneComponent = CachedRefPoseComponentSpace[BoneIndex];
+			const FTransform LiveRelativeToBind = LiveBoneWorld * BindBoneComponent.Inverse();
+			const FLinearColor FunctionColor = DynamicWindMassViewer::Scaled(DynamicWindMassViewer::DragAreaColor, Tint);
+			const FVector3f PlaneAxes[] = {
+				FVector3f(0.0f, 1.0f, 0.0f), FVector3f(0.0f, 0.0f, 1.0f), FVector3f(1.0f, 0.0f, 0.0f) };
+			const FVector3f PlaneCrossAxes[] = {
+				FVector3f(0.0f, 0.0f, 1.0f), FVector3f(1.0f, 0.0f, 0.0f), FVector3f(0.0f, 1.0f, 0.0f) };
+			const FVector CenterOfPressureWorld = ComputeGizmoWorldPosition(
+				BoneIndex,
+				LiveBoneWorld,
+				DynamicWindMassViewer::ResolveDirectionalCoP(DirectionalArea, FVector3f(1.0f, 0.0f, 0.0f), CenterOfPressureOffset));
+
+			for (int32 PlaneIndex = 0; PlaneIndex < 3; ++PlaneIndex)
+			{
+				FVector PreviousPoint = CenterOfPressureWorld;
+				for (int32 SampleIndex = 0; SampleIndex <= DynamicWindMassViewer::DirectionalAreaSamples; ++SampleIndex)
+				{
+					const float Angle = 2.0f * UE_PI * float(SampleIndex) / float(DynamicWindMassViewer::DirectionalAreaSamples);
+					const FVector3f BindDirection =
+						PlaneAxes[PlaneIndex] * FMath::Cos(Angle)
+						+ PlaneCrossAxes[PlaneIndex] * FMath::Sin(Angle);
+					const float AreaShape = DynamicWindMassViewer::EvaluateDirectionalArea(DirectionalArea, BindDirection);
+					const FVector WorldDirection = LiveRelativeToBind.TransformVector(FVector(BindDirection)).GetSafeNormal();
+					const FVector Point = CenterOfPressureWorld + WorldDirection * (DynamicWindMassViewer::AreaRadius(AreaShape, State->SphereScale));
+					if (SampleIndex > 0)
+					{
+						PDI->DrawLine(PreviousPoint, Point, FunctionColor, SDPG_Foreground);
+					}
+					PreviousPoint = Point;
+				}
+			}
+		}
+
+		if (State->bShowDirectionalOcclusion)
+		{
+			const FTransform BindBoneComponent = CachedRefPoseComponentSpace[BoneIndex];
+			const FTransform LiveRelativeToBind = LiveBoneWorld * BindBoneComponent.Inverse();
+			const FVector CenterOfPressureWorld = ComputeGizmoWorldPosition(BoneIndex, LiveBoneWorld, CenterOfPressureOffset);
+			const float RingRadius = DynamicWindMassViewer::AreaRadius(
+				DragArea, State->SphereScale * DynamicWindMassViewer::OcclusionWidgetRadiusScale);
+
+			const FVector3f PlaneAxes[] = {
+				FVector3f(0.0f, 1.0f, 0.0f), FVector3f(0.0f, 0.0f, 1.0f), FVector3f(1.0f, 0.0f, 0.0f) };
+			const FVector3f PlaneCrossAxes[] = {
+				FVector3f(0.0f, 0.0f, 1.0f), FVector3f(1.0f, 0.0f, 0.0f), FVector3f(0.0f, 1.0f, 0.0f) };
+
+			for (int32 PlaneIndex = 0; PlaneIndex < 3; ++PlaneIndex)
+			{
+				FVector PreviousPoint = CenterOfPressureWorld;
+				for (int32 SampleIndex = 0; SampleIndex <= DynamicWindMassViewer::DirectionalAreaSamples; ++SampleIndex)
+				{
+					const float Angle = 2.0f * UE_PI * float(SampleIndex) / float(DynamicWindMassViewer::DirectionalAreaSamples);
+					const FVector3f BindDirection =
+						PlaneAxes[PlaneIndex] * FMath::Cos(Angle)
+						+ PlaneCrossAxes[PlaneIndex] * FMath::Sin(Angle);
+					// The baked field is indexed by the direction wind FLOWS, but a lobe reads naturally as
+					// the direction wind ARRIVES FROM. Negating here points the exposed lobe out into open
+					// air and the sheltered lobe back into the canopy, which is how anyone looking at it
+					// expects to read it. Display only -- the solver uses the flow convention directly.
+					const float Transmittance = DynamicWindMassViewer::EvaluateDirectionalOcclusion(
+						BoneData.DirectionalOcclusionSH, -BindDirection);
+					const FVector WorldDirection = LiveRelativeToBind.TransformVector(FVector(BindDirection)).GetSafeNormal();
+					const FVector Point = CenterOfPressureWorld + WorldDirection * RingRadius;
+					if (SampleIndex > 0)
+					{
+						PDI->DrawLine(PreviousPoint, Point,
+							DynamicWindMassViewer::Scaled(DynamicWindMassViewer::HeatColor(Transmittance), Tint),
+							SDPG_Foreground);
+					}
+					PreviousPoint = Point;
+				}
+			}
 		}
 
 		const int32 ParentBoneIndex = Mesh->GetRefSkeleton().GetParentIndex(BoneIndex);

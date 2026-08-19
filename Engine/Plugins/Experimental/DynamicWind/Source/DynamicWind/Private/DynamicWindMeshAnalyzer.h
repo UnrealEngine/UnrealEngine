@@ -32,13 +32,43 @@ namespace UE::DynamicWind
 		float LeafArealDensity = 0.6f;
 
 		/**
-		 * Aerodynamic drag area is approximately the projected frontal area in the wind direction,
-		 * not the total mesh surface area. Triangulated foliage tends to overcount: leaf cards
-		 * are double-sided, branch clusters present a smaller silhouette than their wrapping area.
-		 * Multiply integrated surface area by this factor to approximate projected drag area.
-		 * Typical: 0.25-0.5 for sparse foliage, 0.10-0.20 for dense clusters.
+		 * Corrects for triangulated foliage counting both faces of a leaf card. A card modelled as two
+		 * back-to-back triangles integrates twice the area it presents to any wind direction, so half of
+		 * it is geometric double-counting rather than an aerodynamic effect. Applies to leaf area only:
+		 * closed wood sections have no coincident back face.
 		 */
-		float SurfaceToProjectedAreaScale = 0.30f;
+		float LeafDoubleSidedFactor = 0.5f;
+
+		/**
+		 * Direction-independent fraction of the physically effective cluster area that contributes to
+		 * aerodynamic loading after self-shadowing within the cluster. Lower values represent denser
+		 * crowns; higher values represent more open foliage. Directional variation is supplied separately
+		 * by the baked area tensor. Typical values: 0.3-0.6 for sparse foliage, 0.15-0.3 for dense foliage.
+		 */
+		float SelfOcclusionScale = 0.471f;
+
+		/**
+		 * Aerodynamic optical depth of one leaf/thin-shell obstacle crossed by a ray. Transmission
+		 * through a single card is exp(-this), so 1.0 lets ~37% through. Foliage is porous -- air moves
+		 * around and between cards -- which is what separates it from a solid surface.
+		 */
+		float LeafOpticalDepth = 1.0f;
+
+		/** Optical depth of one solid wood obstacle. Opaque in effect without producing infinities. */
+		float WoodOpticalDepth = 8.0f;
+
+		/**
+		 * Optical depth grows without bound as transmission approaches zero, and a spiky log field rings
+		 * when projected onto spherical harmonics. Clamping at 5 (~0.7% transmission) costs nothing
+		 * aerodynamically and keeps the fit well behaved.
+		 */
+		float MaxOpticalDepth = 5.0f;
+
+		/** Directions sampled over the FULL sphere by the occlusion trace; wind is not antipodal. */
+		int32 OcclusionDirectionCount = 64;
+
+		/** Rays per axis in each direction's orthographic batch. Total rays per direction is the square. */
+		int32 OcclusionRaysPerAxis = 96;
 
 		/**
 		 * Nominal cross-section radius (meters) used to FLOOR a bone's mass. Bones that own no (or

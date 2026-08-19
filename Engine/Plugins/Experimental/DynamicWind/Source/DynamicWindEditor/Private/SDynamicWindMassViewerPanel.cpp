@@ -383,6 +383,38 @@ void SDynamicWindMassViewerPanel::Construct(const FArguments& InArgs)
 			.Padding(2.0f)
 			[
 				SNew(SCheckBox)
+				.IsChecked_Lambda([this]() { return ViewerState->bShowDirectionalAreaFunction ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState)
+				{
+					ViewerState->bShowDirectionalAreaFunction = (NewState == ECheckBoxState::Checked);
+					InvalidatePreview();
+				})
+				[
+					SNew(STextBlock).Text(LOCTEXT("ShowDirectionalAreaFunction", "Show Directional SGGX Function"))
+				]
+			]
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(2.0f)
+			[
+				SNew(SCheckBox)
+				.IsChecked_Lambda([this]() { return ViewerState->bShowDirectionalOcclusion ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState)
+				{
+					ViewerState->bShowDirectionalOcclusion = (NewState == ECheckBoxState::Checked);
+					InvalidatePreview();
+				})
+				[
+					SNew(STextBlock).Text(LOCTEXT("ShowDirectionalOcclusion", "Show Directional Occlusion (blue = sheltered, red = exposed)"))
+				]
+			]
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(2.0f)
+			[
+				SNew(SCheckBox)
 				.IsChecked_Lambda([this]() { return ViewerState->bShowSectionRing ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
 				.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState)
 				{

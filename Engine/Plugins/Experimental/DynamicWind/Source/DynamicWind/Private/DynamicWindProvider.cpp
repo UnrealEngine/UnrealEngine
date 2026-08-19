@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DynamicWindProvider.h"
+#include "DynamicWindDebugView.h"
 #include "DynamicWindTracksHUD.h"
 #include "DynamicWindData.h"
 #include "DynamicWindSkeletalData.h"
@@ -79,6 +80,7 @@ namespace
 			float SheddingCoefficient = 0.0f;
 			float FlutterFrequency = 0.0f;
 			const FDynamicWindMeshBoneData* MeshBone = nullptr;
+			bool bIncludeDirectionalData = false;
 		};
 
 		TSharedRef<FJsonObject> BuildBoneObject(const FBoneRecord& R)
@@ -131,6 +133,31 @@ namespace
 				SelfObj->SetArrayField (TEXT("com_offset_cm"),           Vec3Array(M.CenterOfMassOffset));
 				SelfObj->SetArrayField (TEXT("cop_offset_cm"),           Vec3Array(M.CenterOfPressureOffset));
 				BoneObj->SetObjectField(TEXT("self"), SelfObj);
+
+				if (!R.bIncludeDirectionalData)
+				{
+					return BoneObj;
+				}
+
+				const FDynamicWindDirectionalArea& Aero = M.SubtreeDirectionalArea;
+				TSharedRef<FJsonObject> DirectionalObj = MakeShared<FJsonObject>();
+				DirectionalObj->SetArrayField (TEXT("tensor_diagonal_cm2"),     Vec3Array(Aero.TensorDiagonal));
+				DirectionalObj->SetArrayField (TEXT("tensor_off_diagonal_cm2"), Vec3Array(Aero.TensorOffDiagonal));
+				DirectionalObj->SetNumberField(TEXT("tensor_trace_cm2"),        Aero.GetTrace());
+				DirectionalObj->SetArrayField (TEXT("axis_cop_x_cm"),           Vec3Array(Aero.AxisCenterOfPressureX));
+				DirectionalObj->SetArrayField (TEXT("axis_cop_y_cm"),           Vec3Array(Aero.AxisCenterOfPressureY));
+				DirectionalObj->SetArrayField (TEXT("axis_cop_z_cm"),           Vec3Array(Aero.AxisCenterOfPressureZ));
+				DirectionalObj->SetNumberField(TEXT("physical_area_ratio"),     M.DirectionalPhysicalAreaRatio);
+
+				TArray<TSharedPtr<FJsonValue>> OcclusionShArray;
+				OcclusionShArray.Reserve(9);
+				for (int32 Coeff = 0; Coeff < 9; ++Coeff)
+				{
+					OcclusionShArray.Add(MakeShared<FJsonValueNumber>(M.DirectionalOcclusionSH[Coeff]));
+				}
+				DirectionalObj->SetArrayField(TEXT("occlusion_sh_l2"), OcclusionShArray);
+
+				BoneObj->SetObjectField(TEXT("directional"), DirectionalObj);
 			}
 
 			return BoneObj;
@@ -189,6 +216,11 @@ DEFINE_STAT(STAT_DynamicWind_CardinalsEmitted);
 
 namespace
 {
+
+TAutoConsoleVariable<int32> CVarDynamicWindDirectionalTorsion(
+	TEXT("DynamicWind.DirectionalTorsion"), 1,
+	TEXT("Global switch for the directional-area, occlusion, and torsion permutation."),
+	ECVF_RenderThreadSafe);
 
 TAutoConsoleVariable<float> CVarDynamicWindOverrideSpeed(
 	TEXT("DynamicWind.OverrideSpeed"),
@@ -272,6 +304,23 @@ TAutoConsoleVariable<float> CVarDynamicWindExternalVolumeSpeedThreshold(
 	3.0f,
 	TEXT("Speed in m/s at or above which an external volume cell counts as windy for promotion culling. ")
 	TEXT("Raise to ignore faint residual wind and promote fewer instances."),
+	ECVF_RenderThreadSafe | ECVF_Default
+);
+
+TAutoConsoleVariable<float> CVarDynamicWindExternalVolumeRefineCellSize(
+	TEXT("DynamicWind.ExternalVolume.RefineCellSize"),
+	1.0f,
+	TEXT("Occupancy cell size in meters to refine promotion culling down to. The level is derived per volume ")
+	TEXT("from its own transform and resolution, so this is independent of how a volume is authored. ")
+	TEXT("0 refines as far as the pyramid allows; a value above the volume's extent reproduces the old ")
+	TEXT("single-level test."),
+	ECVF_RenderThreadSafe | ECVF_Default
+);
+
+TAutoConsoleVariable<int32> CVarDynamicWindExternalVolumeMaxBlocksToWalk(
+	TEXT("DynamicWind.ExternalVolume.MaxBlocksToWalk"),
+	64,
+	TEXT("Maximum occupancy blocks tested at one level. Exceeding this limit keeps the cull conservative."),
 	ECVF_RenderThreadSafe | ECVF_Default
 );
 
@@ -463,6 +512,12 @@ TAutoConsoleVariable<float> CVarDynamicWindDemoteFadeDuration(
 	TEXT("Set to 0 for instant demotion (previous behavior)."),
 	ECVF_RenderThreadSafe);
 
+TAutoConsoleVariable<float> CVarDynamicWindTorsionRigidityScale(
+	TEXT("DynamicWind.Torsion.RigidityScale"),
+	1.0f / 15.0f,
+	TEXT("Torsional-to-flexural rigidity ratio GJ/EI used by the DynamicWind torsion prototype."),
+	ECVF_RenderThreadSafe);
+
 TAutoConsoleVariable<int32> CVarDynamicWindFlutterDebugIsolate(
 	TEXT("DynamicWind.Flutter.DebugIsolate"),
 	0,
@@ -508,6 +563,7 @@ static void SetDynamicWindSheddingFlutterParams(TParams* PassParameters, const F
 	PassParameters->LogFlutterFrequencyRange = FMath::Log2(FMath::Max(FrequencyScaleEnd, 1e-4f) / FMath::Max(FrequencyScaleStart, 1e-4f));
 	PassParameters->LogFlutterAmplitudeRange = FMath::Log2(FMath::Max(AmplitudeScaleEnd, 1e-4f) / FMath::Max(AmplitudeScaleStart, 1e-4f));
 	PassParameters->FlutterDebugIsolate         = uint32(FMath::Clamp(CVarDynamicWindFlutterDebugIsolate.GetValueOnAnyThread(), 0, 2));
+	PassParameters->TorsionRigiditySqrtScale    = FMath::Sqrt(FMath::Max(CVarDynamicWindTorsionRigidityScale.GetValueOnRenderThread(), 0.0f));
 	PassParameters->ShedBandPhaseBuffer         = ShedBandPhaseSRV;
 	PassParameters->ShedBandFmin                = ShedBandFmin;
 	PassParameters->ShedBandFmax                = ShedBandFmax;
@@ -518,7 +574,7 @@ static TAutoConsoleVariable<int32> CVarDynamicWindLogBoneDerivation(
 	TEXT("DynamicWind.LogBoneDerivation"),
 	0,
 	TEXT("Dump per-bone derived physics values to <ProjectSavedDir>/DynamicWind/<AssetName>.json at registration. ")
-	TEXT("Set to 1 then re-trigger registration (e.g. modify a physics CVar) to refresh the dump."),
+	TEXT("Set to 1 then re-trigger registration to dump base values; set to 2 to include directional area and L2 SH."),
 	ECVF_Default);
 #endif
 
@@ -617,6 +673,7 @@ private:
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindSkeletonData>, SkeletonBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindLeafTrackHeader>, LeafHeaderBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BoneDataBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, DirectionalBoneDataBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, LeafBonePathBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindIntegrateOutput>, LocalRotationBufferSRV)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindBendState>, BendStateBufferSRV)
@@ -630,6 +687,7 @@ private:
 		SHADER_PARAMETER(float, FlutterAmplitudeScaleStart)
 		SHADER_PARAMETER(float, LogFlutterAmplitudeRange)
 		SHADER_PARAMETER(uint32, FlutterDebugIsolate)
+		SHADER_PARAMETER(float, TorsionRigiditySqrtScale)
 		SHADER_PARAMETER(float, ShedBandFmin)
 		SHADER_PARAMETER(float, ShedBandFmax)
 		SHADER_PARAMETER(float, DeltaTime)
@@ -652,8 +710,9 @@ private:
 	SHADER_USE_PARAMETER_STRUCT(FDynamicWindIntegrateCS, FGlobalShader);
 
 	class FForceModeDim : SHADER_PERMUTATION_BOOL("DYNAMIC_WIND_FORCE_MODE");
+	class FDirectionalTorsionDim : SHADER_PERMUTATION_BOOL("DYNAMIC_WIND_DIRECTIONAL_TORSION");
 	class FExternalVolumeCountDim : SHADER_PERMUTATION_INT("DYNAMIC_WIND_EXTERNAL_VOLUME_COUNT", DynamicWindMaxExternalVolumes + 1);
-	using FPermutationDomain = TShaderPermutationDomain<FForceModeDim, FExternalVolumeCountDim>;
+	using FPermutationDomain = TShaderPermutationDomain<FForceModeDim, FDirectionalTorsionDim, FExternalVolumeCountDim>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -670,6 +729,7 @@ private:
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindSkeletonData>, SkeletonBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindIntegrateTrackHeader>, IntegrateHeaderBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BoneDataBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, DirectionalBoneDataBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindForce>, ForceBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<UE::HLSL::FDynamicWindPushCapsule>, PushCapsuleBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<UE::HLSL::FDynamicWindBendState>, BendStateBufferUAV)
@@ -692,6 +752,7 @@ private:
 		SHADER_PARAMETER(float, FlutterAmplitudeScaleStart)
 		SHADER_PARAMETER(float, LogFlutterAmplitudeRange)
 		SHADER_PARAMETER(uint32, FlutterDebugIsolate)
+		SHADER_PARAMETER(float, TorsionRigiditySqrtScale)
 		SHADER_PARAMETER(float, FadeStagger)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float>, ShedBandPhaseBuffer)
 		SHADER_PARAMETER(float, ShedBandFmin)
@@ -724,6 +785,7 @@ FDynamicWindTransformProvider* FDynamicWindTransformProvider::FindForScene(const
 FDynamicWindTransformProvider::FDynamicWindTransformProvider(FScene& InScene)
 : Scene(InScene)
 , BoneDataBuffer(1, TEXT("DynamicWind.BoneDataBuffer"))
+, DirectionalBoneDataBuffer(1, TEXT("DynamicWind.DirectionalBoneDataBuffer"))
 #if UE_ENABLE_DEBUG_DRAWING
 , DebugBoneDataBuffer(1, TEXT("DynamicWind.DebugBoneDataBuffer"))
 #endif
@@ -1610,6 +1672,7 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 
 #if !UE_BUILD_SHIPPING
 	const bool bDumpJson = CVarDynamicWindLogBoneDerivation.GetValueOnAnyThread() != 0;
+	const bool bIncludeDirectionalJson = CVarDynamicWindLogBoneDerivation.GetValueOnAnyThread() > 1;
 	TArray<TSharedPtr<FJsonValue>> BoneJsonArray;
 	if (bDumpJson)
 	{
@@ -1624,6 +1687,9 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 
 	SkeletonEntry.PendingBoneData.SetNumUninitialized(NumBonesInSkeleton);
 	TArrayView<FDynamicWindBoneData> BoneData = SkeletonEntry.PendingBoneData;
+
+	SkeletonEntry.PendingDirectionalBoneData.SetNumZeroed(NumBonesInSkeleton);
+	TArrayView<FDynamicWindBoneDirectionalData> DirectionalBoneData = SkeletonEntry.PendingDirectionalBoneData;
 
 #if UE_ENABLE_DEBUG_DRAWING
 	SkeletonEntry.PendingDebugBoneData.SetNumZeroed(NumBonesInSkeleton);
@@ -1765,6 +1831,58 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 		SetBoneChainLength(Out, Data->GetBoneChainLength(int32(BoneIndex)));
 		SetBoneFlutterFrequency(Out, Params.FlutterFrequency);
 		SetBoneCenterOfPressureOffset(Out, CenterOfPressureOffset);
+
+		// Upload the subtree tensor and centres of pressure in normalized bone-relative units; DragArea
+		// supplies magnitude.
+		{
+			const FDynamicWindDirectionalArea& SubtreeAero = MeshBone.SubtreeDirectionalArea;
+			const float AeroTrace = SubtreeAero.GetTrace();
+			const float AeroNormalization = (AeroTrace > UE_KINDA_SMALL_NUMBER) ? (3.0f / AeroTrace) : 0.0f;
+			const bool bHasDirectionalArea = AeroTrace > UE_KINDA_SMALL_NUMBER;
+			FDynamicWindBoneDirectionalData& DirOut = DirectionalBoneData[BoneIndex];
+			SetBoneDirectionalAerodynamics(
+				DirOut,
+				bHasDirectionalArea ? SubtreeAero.TensorDiagonal * AeroNormalization : FVector3f(1.0f, 1.0f, 1.0f),
+				bHasDirectionalArea ? SubtreeAero.TensorOffDiagonal * AeroNormalization : FVector3f::ZeroVector,
+				bHasDirectionalArea ? SubtreeAero.AxisCenterOfPressureX : CenterOfPressureOffset,
+				bHasDirectionalArea ? SubtreeAero.AxisCenterOfPressureY : CenterOfPressureOffset,
+				bHasDirectionalArea ? SubtreeAero.AxisCenterOfPressureZ : CenterOfPressureOffset);
+
+			// Runtime prototype: polar inertia about the bone's own axis, without a bake schema change.
+			//
+			// Two terms, and the second is not optional. The parallel-axis term is the subtree centre of
+			// mass swung off the axis. The radius-of-gyration term is the mass spread about that centre,
+			// taken from the subtree's drag area as an equivalent disc. A point-mass estimate omitting
+			// the second term collapses to zero for any axis-centred subtree -- a straight trunk, or a
+			// symmetric crown, i.e. most of a tree -- and since twist frequency scales as 1/sqrt(I), a
+			// vanishing inertia sends it far past the frame rate and the motion aliases into buzz.
+			const FVector3f BoneAxis = (BindPosePosition - ParentBindPos).GetSafeNormal();
+			const FVector3f SubtreeCOMFromJoint = SubtreeCOM_cm - ParentBindPos;
+			const FVector3f COMPerpendicular = SubtreeCOMFromJoint - BoneAxis * FVector3f::DotProduct(SubtreeCOMFromJoint, BoneAxis);
+			const float DragEquivalentRadiusM = FMath::Sqrt(FMath::Max(MeshBone.SubtreeDragArea, 0.0f) / UE_PI);
+			// DragArea includes the aerodynamic attenuation factors, so its equivalent radius can be
+			// roughly half the geometric extent for leafy subtrees. The chain's rod radius of gyration
+			// supplies a conservative floor that is independent of that calibration.
+			const float RodRadiusOfGyrationM = MeshBone.LongestPathArcLength / FMath::Sqrt(12.0f);
+			const float RadiusOfGyrationM = FMath::Max(DragEquivalentRadiusM, RodRadiusOfGyrationM);
+			const float RadiusOfGyrationSqM = 0.5f * RadiusOfGyrationM * RadiusOfGyrationM;
+			const float PolarInertiaEstimate = MeshBone.SubtreeMass
+				* (COMPerpendicular.SizeSquared() * 0.0001f + RadiusOfGyrationSqM);
+			const float PolarToBendingInertia = PolarInertiaEstimate / FMath::Max(LocalInertia, 1.0e-8f);
+
+			// Zero disables the twist oscillator for this bone. A subtree with no measurable spread and no
+			// off-axis mass produces no axial torque worth simulating, so it loses nothing -- whereas
+			// flooring it to a near-zero inertia would hand it an absurdly stiff, aliasing twist spring.
+			// Prefer opting such bones out over clamping them in.
+			float OcclusionSH9[9];
+			MeshBone.DirectionalOcclusionSH.ToFloats(OcclusionSH9);
+			SetBoneDirectionalOcclusionSH(DirOut, OcclusionSH9, MeshBone.DirectionalPhysicalAreaRatio);
+
+			SetBoneTorsionInertiaSqrtRatio(DirOut,
+				(PolarToBendingInertia > 1.0e-3f)
+					? FMath::Sqrt(FMath::Min(PolarToBendingInertia, 1024.0f))
+					: 0.0f);
+		}
 		SetBoneParentIndex(Out, PackedParent);
 		SetBoneIsTrunkBone(Out, bIsTrunkBone ? 1u : 0u);
 		SetBoneSimulationGroupIndex(Out, Data->GetBoneSimulationGroupIndex(int32(BoneIndex)));
@@ -1798,6 +1916,7 @@ void FDynamicWindTransformProvider::WriteBoneDataForSkeleton(
 			Record.SheddingCoefficient    = MeshBone.GetSheddingCoefficient(bIsTrunkBone);
 			Record.FlutterFrequency = Params.FlutterFrequency;
 			Record.MeshBone               = &MeshBone;
+			Record.bIncludeDirectionalData = bIncludeDirectionalJson;
 
 			BoneJsonArray.Add(MakeShared<FJsonValueObject>(BoneJsonDump::BuildBoneObject(Record)));
 		}
@@ -2044,9 +2163,12 @@ void FDynamicWindTransformProvider::GetDebugAssets(TArray<FDebugAssetDesc>& OutA
 void FDynamicWindTransformProvider::FlushPendingUploads(
 	FRDGBuilder& GraphBuilder,
 	FRDGBufferRef& OutBoneDataBufferRDG,
+	FRDGBufferRef& OutDirectionalBoneDataBufferRDG,
 	FRDGBufferRef& OutLeafPathBufferRDG)
 {
 	FBoneDataUploader BoneDataUploader;
+	FDirectionalBoneDataUploader DirectionalBoneDataUploader;
+	bool bAnyDirectionalBoneDataDirty = false;
 #if UE_ENABLE_DEBUG_DRAWING
 	FDebugBoneDataUploader DebugBoneDataUploader;
 	bool bAnyDebugBoneDataDirty = false;
@@ -2077,6 +2199,15 @@ void FDynamicWindTransformProvider::FlushPendingUploads(
 			check(Dst.Num() == Entry->PendingBoneData.Num());
 			FMemory::Memcpy(Dst.GetData(), Entry->PendingBoneData.GetData(), Entry->PendingBoneData.Num() * sizeof(FDynamicWindBoneData));
 			Entry->PendingBoneData.Empty();
+		}
+
+		if (Entry->PendingDirectionalBoneData.Num() > 0)
+		{
+			TArrayView<FDynamicWindBoneDirectionalData> Dst = DirectionalBoneDataUploader.AddMultiple_GetRef(Entry->Data.BoneDataOffset, Entry->NumBones);
+			check(Dst.Num() == Entry->PendingDirectionalBoneData.Num());
+			FMemory::Memcpy(Dst.GetData(), Entry->PendingDirectionalBoneData.GetData(), Entry->PendingDirectionalBoneData.Num() * sizeof(FDynamicWindBoneDirectionalData));
+			Entry->PendingDirectionalBoneData.Empty();
+			bAnyDirectionalBoneDataDirty = true;
 			bAnyBoneDataDirty = true;
 		}
 
@@ -2103,6 +2234,9 @@ void FDynamicWindTransformProvider::FlushPendingUploads(
 		DebugBoneDataUploader.ResizeAndUploadTo(GraphBuilder, DebugBoneDataBuffer, BoneDataAllocator.GetMaxSize());
 	}
 #endif
+
+	OutDirectionalBoneDataBufferRDG = DirectionalBoneDataUploader.ResizeAndUploadTo(
+		GraphBuilder, DirectionalBoneDataBuffer, BoneDataAllocator.GetMaxSize());
 
 	OutLeafPathBufferRDG = bAnyLeafPathDirty
 		? LeafPathUploader.ResizeAndUploadTo(GraphBuilder, LeafPathBuffer, LeafPathAllocator.GetMaxSize())
@@ -2202,6 +2336,8 @@ class FDynamicWindChunkCullCS : public FGlobalShader
 		SHADER_PARAMETER_ARRAY(FMatrix44f, ExternalWorldToVolumeUV, [DynamicWindMaxExternalVolumes])
 		SHADER_PARAMETER_ARRAY(FUintVector4, ExternalResolution, [DynamicWindMaxExternalVolumes])
 		SHADER_PARAMETER(uint32, NumExternalVolumes)
+		SHADER_PARAMETER_ARRAY(FUintVector4, ExternalVolumeRefineInfo, [DynamicWindMaxExternalVolumes])
+		SHADER_PARAMETER(uint32, ExternalVolumeMaxBlocksToWalk)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FExternalVolumeCullDim : SHADER_PERMUTATION_BOOL("DYNAMIC_WIND_EXTERNAL_VOLUME_CULL");
@@ -2242,6 +2378,8 @@ class FDynamicWindInstanceCullCS : public FGlobalShader
 		SHADER_PARAMETER_ARRAY(FMatrix44f, ExternalWorldToVolumeUV, [DynamicWindMaxExternalVolumes])
 		SHADER_PARAMETER_ARRAY(FUintVector4, ExternalResolution, [DynamicWindMaxExternalVolumes])
 		SHADER_PARAMETER(uint32, NumExternalVolumes)
+		SHADER_PARAMETER_ARRAY(FUintVector4, ExternalVolumeRefineInfo, [DynamicWindMaxExternalVolumes])
+		SHADER_PARAMETER(uint32, ExternalVolumeMaxBlocksToWalk)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FUseDeformingHintDim : SHADER_PERMUTATION_BOOL("DYNAMIC_WIND_USE_DEFORMING_HINT");
@@ -2472,11 +2610,26 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	const bool bHasExternalOccupancy = ExternalOccupancyUints > 0u;
 
 	FRDGBufferRef ExternalOccupancyRDG = nullptr;
+
+#if UE_ENABLE_DEBUG_DRAWING
+	const bool bKeepOccupancyForDebug = bHasExternalOccupancy && IsDynamicWindDebugOccupancyViewEnabled();
+#endif
+
 	if (bHasExternalOccupancy)
 	{
-		ExternalOccupancyRDG = GraphBuilder.CreateBuffer(
-			FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), ExternalOccupancyUints),
-			TEXT("DynamicWind.ExternalOccupancy"));
+		const FRDGBufferDesc ExternalOccupancyDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), ExternalOccupancyUints);
+		ExternalOccupancyRDG = GraphBuilder.CreateBuffer(ExternalOccupancyDesc, TEXT("DynamicWind.ExternalOccupancy"));
+
+#if UE_ENABLE_DEBUG_DRAWING
+		if (bKeepOccupancyForDebug)
+		{
+			DebugExternalOccupancyBuffer = GraphBuilder.ConvertToExternalBuffer(ExternalOccupancyRDG);
+			GraphBuilder.AddPostExecuteCallback([this]()
+			{
+				DebugExternalOccupancyBuffer.SafeRelease();
+			});
+		}
+#endif
 
 		const float SpeedThresholdMetersPerSecond = FMath::Max(CVarDynamicWindExternalVolumeSpeedThreshold.GetValueOnRenderThread(), 0.0f);
 
@@ -2583,8 +2736,9 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		TEXT("DynamicWind.WorldState"));
 
 	FRDGBufferRef BoneDataBufferRDG = nullptr;
+	FRDGBufferRef DirectionalBoneDataBufferRDG = nullptr;
 	FRDGBufferRef LeafPathBufferRDG = nullptr;
-	FlushPendingUploads(GraphBuilder, BoneDataBufferRDG, LeafPathBufferRDG);
+	FlushPendingUploads(GraphBuilder, BoneDataBufferRDG, DirectionalBoneDataBufferRDG, LeafPathBufferRDG);
 
 	FRDGBufferRef AssetInfosRDG = nullptr;
 
@@ -3106,6 +3260,8 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		{
 			FInstanceHierarchyParameters InstanceHierarchyParameters = SceneCullingRenderer->GetShaderParameters(GraphBuilder);
 			const uint32 NumAllocatedChunks = uint32(InstanceHierarchyParameters.NumAllocatedChunks);
+			const float RefineCellSizeMeters = FMath::Max(CVarDynamicWindExternalVolumeRefineCellSize.GetValueOnRenderThread(), 0.0f);
+			const uint32 ExternalVolumeMaxBlocksToWalk = uint32(FMath::Max(CVarDynamicWindExternalVolumeMaxBlocksToWalk.GetValueOnRenderThread(), 1));
 
 			ChunkWorkQueueRDG = GraphBuilder.CreateBuffer(
 				FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FMath::Max(NumAllocatedChunks, 1u)),
@@ -3124,7 +3280,11 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 				ChunkPassParameters->ChunkIndirectArgs = GraphBuilder.CreateUAV(ChunkIndirectArgsRDG, PF_R32_UINT);
 				ChunkPassParameters->NumCullSpheres    = NumCullSpheres;
 				ChunkPassParameters->ExternalPackedOccupancy = GraphBuilder.CreateSRV(ExternalOccupancyRDG);
-				SetDynamicWindExternalOccupancyParameters(*ChunkPassParameters, bExternalVolumeCull);
+				SetDynamicWindExternalOccupancyParameters(
+					*ChunkPassParameters,
+					bExternalVolumeCull,
+					RefineCellSizeMeters,
+					ExternalVolumeMaxBlocksToWalk);
 
 				FDynamicWindChunkCullCS::FPermutationDomain ChunkCullPermutation;
 				ChunkCullPermutation.Set<FDynamicWindChunkCullCS::FExternalVolumeCullDim>(bExternalVolumeCull);
@@ -3150,7 +3310,11 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			InstancePassParameters->NumCullSpheres            = NumCullSpheres;
 			InstancePassParameters->MaxVisibleInstances       = MaxVisibleInstances;
 			InstancePassParameters->ExternalPackedOccupancy = GraphBuilder.CreateSRV(ExternalOccupancyRDG);
-			SetDynamicWindExternalOccupancyParameters(*InstancePassParameters, bExternalVolumeCull);
+			SetDynamicWindExternalOccupancyParameters(
+				*InstancePassParameters,
+				bExternalVolumeCull,
+				RefineCellSizeMeters,
+				ExternalVolumeMaxBlocksToWalk);
 
 			const bool bUseDeformingHint = CVarDynamicWindCullUseDeformingHint.GetValueOnRenderThread() != 0;
 
@@ -3251,6 +3415,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 	{
 		FRDGBufferSRVRef SkeletonBufferSRV = GraphBuilder.CreateSRV(SkeletonBufferRDG);
 		FRDGBufferSRVRef BoneDataBufferSRV = GraphBuilder.CreateSRV(BoneDataBufferRDG);
+		FRDGBufferSRVRef DirectionalBoneDataBufferSRV = GraphBuilder.CreateSRV(DirectionalBoneDataBufferRDG);
 		FRDGBufferSRVRef LeafPathBufferSRV = GraphBuilder.CreateSRV(LeafPathBufferRDG);
 		FRDGTextureSRVRef WindTextureSRV   = GraphBuilder.CreateSRV(WindTextureRef);
 
@@ -3278,6 +3443,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			PassParameters->SkeletonBuffer         = SkeletonBufferSRV;
 			PassParameters->IntegrateHeaderBuffer  = GraphBuilder.CreateSRV(IntegrateHeaderBufferRDG);
 			PassParameters->BoneDataBuffer         = BoneDataBufferSRV;
+			PassParameters->DirectionalBoneDataBuffer = DirectionalBoneDataBufferSRV;
 			PassParameters->ForceBuffer            = GraphBuilder.CreateSRV(PerSlotForcesRDG);
 			PassParameters->PushCapsuleBuffer      = GraphBuilder.CreateSRV(PerSlotPushCapsulesRDG);
 			PassParameters->BendStateBufferUAV     = GraphBuilder.CreateUAV(BendStateBufferRDG);
@@ -3307,11 +3473,12 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			PassParameters->Debug                  = WindParameters.DebugModulation;
 			PassParameters->IndirectArgsBuffer     = IndirectArgsRDG;
 
-			FDynamicWindIntegrateCS::FPermutationDomain PermutationVectorCS;
-			PermutationVectorCS.Set<FDynamicWindIntegrateCS::FForceModeDim>(FMath::Clamp(CVarDynamicWindMode.GetValueOnAnyThread(), 0, 1) == 1);
-			PermutationVectorCS.Set<FDynamicWindIntegrateCS::FExternalVolumeCountDim>(int32(ExternalVolumeCount));
-			TShaderMapRef<FDynamicWindIntegrateCS> IntegrateShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVectorCS);
+			FDynamicWindIntegrateCS::FPermutationDomain Permutation;
+			Permutation.Set<FDynamicWindIntegrateCS::FForceModeDim>(FMath::Clamp(CVarDynamicWindMode.GetValueOnAnyThread(), 0, 1) == 1);
+			Permutation.Set<FDynamicWindIntegrateCS::FExternalVolumeCountDim>(int32(ExternalVolumeCount));
+			Permutation.Set<FDynamicWindIntegrateCS::FDirectionalTorsionDim>(CVarDynamicWindDirectionalTorsion.GetValueOnAnyThread() != 0);
 
+			TShaderMapRef<FDynamicWindIntegrateCS> IntegrateShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), Permutation);
 			ClearUnusedGraphResources(IntegrateShader, PassParameters);
 
 			GraphBuilder.AddPass(
@@ -3320,7 +3487,6 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 				ComputePassFlags,
 				[PassParameters, &DispatchGroups, IntegrateShader, IndirectArgsRDG](FRHIComputeCommandList& RHICmdList)
 				{
-					RHICmdList.BeginUAVOverlap();
 					IndirectArgsRDG->MarkResourceAsUsed();
 					for (int32 GroupIndex = 0; GroupIndex < DispatchGroups.Num(); ++GroupIndex)
 					{
@@ -3333,7 +3499,6 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 							IndirectArgsRDG->GetIndirectRHICallBuffer(),
 							uint32(GroupIndex) * DYNAMIC_WIND_INDIRECT_ARGS_STRIDE_UINTS * sizeof(uint32));
 					}
-					RHICmdList.EndUAVOverlap();
 				});
 		}
 
@@ -3342,6 +3507,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			PassParameters->SkeletonBuffer         = SkeletonBufferSRV;
 			PassParameters->LeafHeaderBuffer       = GraphBuilder.CreateSRV(LeafHeaderBufferRDG);
 			PassParameters->BoneDataBuffer         = BoneDataBufferSRV;
+			PassParameters->DirectionalBoneDataBuffer = DirectionalBoneDataBufferSRV;
 			PassParameters->LeafBonePathBuffer     = LeafPathBufferSRV;
 			PassParameters->LocalRotationBufferSRV = GraphBuilder.CreateSRV(LocalRotationBufferRDG);
 			PassParameters->BendStateBufferSRV     = GraphBuilder.CreateSRV(BendStateBufferRDG);
@@ -3361,7 +3527,6 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 				ComputePassFlags,
 				[PassParameters, &DispatchGroups, EvalShader, IndirectArgsRDG](FRHIComputeCommandList& RHICmdList)
 				{
-					RHICmdList.BeginUAVOverlap();
 					IndirectArgsRDG->MarkResourceAsUsed();
 					for (int32 GroupIndex = 0; GroupIndex < DispatchGroups.Num(); ++GroupIndex)
 					{
@@ -3374,7 +3539,6 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 							IndirectArgsRDG->GetIndirectRHICallBuffer(),
 							(uint32(GroupIndex) * DYNAMIC_WIND_INDIRECT_ARGS_STRIDE_UINTS + DYNAMIC_WIND_INDIRECT_ARGS_SCATTER_OFFSET_UINTS) * sizeof(uint32));
 					}
-					RHICmdList.EndUAVOverlap();
 				});
 		}
 	}

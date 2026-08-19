@@ -673,7 +673,7 @@ FCurveSkinningSceneExtension::FUpdater::FUpdater(FCurveSkinningSceneExtension& I
 
 void FCurveSkinningSceneExtension::FUpdater::End()
 {
-	UE::Tasks::Wait(SceneData->TaskHandles);
+	UE::Tasks::Wait(TaskHandles);
 }
 
 void FCurveSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet)
@@ -691,7 +691,7 @@ void FCurveSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBu
 	// processed next frame. See ICurveSkinningSceneExtension threading model.
 	TArray<int32> PendingFreesSnapshot = MoveTemp(SceneData->PendingFreeIndices);
 
-	SceneData->TaskHandles[FreeBufferSpaceTask] = GraphBuilder.AddSetupTask(
+	SetTaskHandle(FreeBufferSpaceTask, GraphBuilder.AddSetupTask(
 		[this, PendingFrees = MoveTemp(PendingFreesSnapshot)]
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(CurveSkinning::FreeBufferSpace);
@@ -728,7 +728,7 @@ void FCurveSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBu
 		},
 		UE::Tasks::ETaskPriority::Normal,
 		true /* bAsync */
-	);
+	));
 }
 
 void FCurveSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet)
@@ -747,7 +747,7 @@ void FCurveSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphB
 
 	if (PendingSnapshot.Num() > 0)
 	{
-		SceneData->TaskHandles[InitHeaderDataTask] = GraphBuilder.AddSetupTask(
+		SetTaskHandle(InitHeaderDataTask, GraphBuilder.AddSetupTask(
 			[this, Pending = MoveTemp(PendingSnapshot)]() mutable
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(CurveSkinning::InitHeaderData);
@@ -802,13 +802,13 @@ void FCurveSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphB
 					AllocationUpdateList.Emplace(PersistentIndex);
 				}
 			},
-			SceneData->TaskHandles[FreeBufferSpaceTask],
+			TaskHandles[FreeBufferSpaceTask],
 			UE::Tasks::ETaskPriority::Normal,
 			true /* bAsync */
-		);
+		));
 	}
 	// Allocate buffer space for new primitives
-	SceneData->TaskHandles[AllocBufferSpaceTask] = GraphBuilder.AddSetupTask(
+	SetTaskHandle(AllocBufferSpaceTask, GraphBuilder.AddSetupTask(
 		[this]
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(CurveSkinning::AllocBufferSpace);
@@ -893,13 +893,13 @@ void FCurveSkinningSceneExtension::FUpdater::PostSceneUpdate(FRDGBuilder& GraphB
 		},
 		MakeArrayView(
 			{
-				SceneData->TaskHandles[FreeBufferSpaceTask],
-				SceneData->TaskHandles[InitHeaderDataTask]
+				TaskHandles[FreeBufferSpaceTask],
+				TaskHandles[InitHeaderDataTask]
 			}
 		),
 		UE::Tasks::ETaskPriority::Normal,
 		true /* bAsync */
-	);
+	));
 }
 
 void FCurveSkinningSceneExtension::AdvanceSimulationFrame()

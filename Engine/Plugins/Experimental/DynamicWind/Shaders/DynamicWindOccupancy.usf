@@ -2,7 +2,7 @@
 //
 // Builds the occupancy pyramid for one external velocity volume.
 //
-// PackMain writes level 0. A 8x8x4 thread group covers exactly 2x4x1 blocks and groups tile the volume
+// PackMain writes level 0. An 8x8x4 thread group covers exactly 2x2x2 blocks and groups tile the volume
 // without overlap, so each block has a single owning group and the writes need no atomics.
 //
 // FoldMain reduces level L-1 into level L. An output uint's 32 cells have their children entirely inside
@@ -28,6 +28,7 @@ void PackMain(uint3 DispatchThreadId : SV_DispatchThreadID, uint GroupIndex : SV
 	{
 		GroupBlocks[GroupIndex] = 0u;
 	}
+
 	GroupMemoryBarrierWithGroupSync();
 
 	if (all(DispatchThreadId < Resolution))
@@ -36,17 +37,23 @@ void PackMain(uint3 DispatchThreadId : SV_DispatchThreadID, uint GroupIndex : SV
 		if (dot(Velocity, Velocity) >= (SpeedThreshold * SpeedThreshold))
 		{
 			const uint3 Block = DynamicWindOccupancyBlockCoord(DispatchThreadId);
-			const uint GroupSlot = (Block.x & 1u) | ((Block.y & 3u) << 1u);
+			const uint GroupSlot = (Block.x & 1u)
+				| ((Block.y & 1u) << 1u)
+				| ((Block.z & 1u) << 2u);
 			InterlockedOr(GroupBlocks[GroupSlot], 1u << DynamicWindOccupancyBitIndex(DispatchThreadId));
 		}
 	}
+
 	GroupMemoryBarrierWithGroupSync();
 
 	if (GroupIndex < 8u)
 	{
 		const uint3 GroupOriginCell = DispatchThreadId - uint3(DispatchThreadId.x & 7u, DispatchThreadId.y & 7u, DispatchThreadId.z & 3u);
 		const uint3 OriginBlock = DynamicWindOccupancyBlockCoord(GroupOriginCell);
-		const uint3 Block = OriginBlock + uint3(GroupIndex & 1u, (GroupIndex >> 1u) & 3u, 0u);
+		const uint3 Block = OriginBlock + uint3(
+			GroupIndex & 1u,
+			(GroupIndex >> 1u) & 1u,
+			(GroupIndex >> 2u) & 1u);
 
 		if (all(Block < LevelInfo[0].xyz))
 		{
@@ -71,7 +78,6 @@ void FoldMain(uint GroupIndex : SV_GroupIndex)
 				(BlockIndex / Info.x) % Info.y,
 				BlockIndex / (Info.x * Info.y));
 
-			// An output block's children occupy the 2x2x2 child blocks directly beneath it.
 			uint ChildBlocks[8];
 			UNROLL for (uint ChildBlock = 0u; ChildBlock < 8u; ++ChildBlock)
 			{
@@ -86,7 +92,10 @@ void FoldMain(uint GroupIndex : SV_GroupIndex)
 			uint Packed = 0u;
 			UNROLL for (uint Bit = 0u; Bit < 32u; ++Bit)
 			{
-				const uint3 LocalCell = uint3(Bit & 3u, (Bit >> 2u) & 1u, (Bit >> 3u) & 3u);
+				const uint3 LocalCell = uint3(
+					Bit % DYNAMIC_WIND_OCCUPANCY_BLOCK_X,
+					(Bit / DYNAMIC_WIND_OCCUPANCY_BLOCK_X) % DYNAMIC_WIND_OCCUPANCY_BLOCK_Y,
+					Bit / (DYNAMIC_WIND_OCCUPANCY_BLOCK_X * DYNAMIC_WIND_OCCUPANCY_BLOCK_Y));
 
 				uint ChildBits = 0u;
 				UNROLL for (uint Child = 0u; Child < 8u; ++Child)
@@ -94,8 +103,9 @@ void FoldMain(uint GroupIndex : SV_GroupIndex)
 					const uint3 ChildCell = (LocalCell * 2u)
 						+ uint3(Child & 1u, (Child >> 1u) & 1u, (Child >> 2u) & 1u);
 
-					// The bit helper masks each axis, so the cell's block-local coordinate is implicit.
-					const uint ChildBlockSlot = (ChildCell.x >> 2u) | ((ChildCell.y >> 1u) << 1u) | ((ChildCell.z >> 2u) << 2u);
+					const uint ChildBlockSlot = (ChildCell.x / DYNAMIC_WIND_OCCUPANCY_BLOCK_X)
+						| ((ChildCell.y / DYNAMIC_WIND_OCCUPANCY_BLOCK_Y) << 1u)
+						| ((ChildCell.z / DYNAMIC_WIND_OCCUPANCY_BLOCK_Z) << 2u);
 					ChildBits |= (ChildBlocks[ChildBlockSlot] >> DynamicWindOccupancyBitIndex(ChildCell)) & 1u;
 				}
 
@@ -108,7 +118,6 @@ void FoldMain(uint GroupIndex : SV_GroupIndex)
 			PackedOccupancy[Info.w + BlockIndex] = Packed;
 		}
 
-		// Next level reads what this one just wrote.
 		AllMemoryBarrierWithGroupSync();
 	}
 }

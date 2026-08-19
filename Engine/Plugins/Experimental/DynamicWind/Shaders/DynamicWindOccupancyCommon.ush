@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 //
 // Bit-packed occupancy mask over an externally supplied velocity volume, consumed by the promotion
-// cull. One uint holds a 4x2x4 block of cells, one bit per cell. All volumes share a single buffer;
+// cull. One uint holds BLOCK_X * BLOCK_Y * BLOCK_Z cells, one bit per cell. All volumes share a single buffer;
 // LevelInfo[VolumeIndex * DYNAMIC_WIND_OCCUPANCY_MAX_LEVELS] gives a volume's block dimensions (xyz)
 // and its absolute uint offset (w). Queries are conservative: false positives (over-promotion) are
 // possible, false negatives are not.
@@ -10,6 +10,12 @@
 
 #include "/Engine/Private/Common.ush"
 #include "Shared/DynamicWindCommon.h"
+
+// Set to 1 to restore the single-tap query: one test at the level picked for the box, with no refinement.
+// Coarser, so it over-promotes, but it bounds the query to one level's block walk.
+#ifndef DYNAMIC_WIND_OCCUPANCY_SINGLE_TAP
+#define DYNAMIC_WIND_OCCUPANCY_SINGLE_TAP 0
+#endif
 
 uint3 DynamicWindOccupancyBlockCoord(uint3 Cell)
 {
@@ -24,13 +30,13 @@ uint DynamicWindOccupancyBlockIndex(uint3 BlockCoord, uint3 BlockDimensions)
 	return BlockCoord.x + BlockDimensions.x * (BlockCoord.y + BlockDimensions.y * BlockCoord.z);
 }
 
-// Bit order inside a block: x (2 bits) | y (1 bit) << 2 | z (2 bits) << 3.
 uint DynamicWindOccupancyBitIndex(uint3 Cell)
 {
-	return (Cell.x & 3u) | ((Cell.y & 1u) << 2u) | ((Cell.z & 3u) << 3u);
+	return Cell.x % DYNAMIC_WIND_OCCUPANCY_BLOCK_X
+		+ (Cell.y % DYNAMIC_WIND_OCCUPANCY_BLOCK_Y) * DYNAMIC_WIND_OCCUPANCY_BLOCK_X
+		+ (Cell.z % DYNAMIC_WIND_OCCUPANCY_BLOCK_Z) * (DYNAMIC_WIND_OCCUPANCY_BLOCK_X * DYNAMIC_WIND_OCCUPANCY_BLOCK_Y);
 }
 
-// Mask of the bits a clipped cell range covers within one block.
 uint DynamicWindOccupancyRangeMask(uint3 LocalMin, uint3 LocalMax)
 {
 	// (2 << n) - 1 avoids the shift-by-width edge case for a full 4-wide row.
@@ -41,14 +47,13 @@ uint DynamicWindOccupancyRangeMask(uint3 LocalMin, uint3 LocalMax)
 	{
 		for (uint Y = LocalMin.y; Y <= LocalMax.y; ++Y)
 		{
-			Mask |= RowMask << ((Y * 4u) + (Z * 8u));
+			Mask |= RowMask << (Y * DYNAMIC_WIND_OCCUPANCY_BLOCK_X
+			+ Z * (DYNAMIC_WIND_OCCUPANCY_BLOCK_X * DYNAMIC_WIND_OCCUPANCY_BLOCK_Y));
 		}
 	}
 	return Mask;
 }
 
-// Finest level at which the box spans at most one block per axis. Level 0 blocks cover (4,2,4) cells and
-// each level doubles that.
 uint DynamicWindOccupancySelectLevel(float3 BoxExtentCells, uint NumLevels)
 {
 	if (NumLevels == 0u)
@@ -63,9 +68,65 @@ uint DynamicWindOccupancySelectLevel(float3 BoxExtentCells, uint NumLevels)
 	return (uint)clamp(Level, 0, (int)NumLevels - 1);
 }
 
-// Tests a cell-space box against the blocks it overlaps at the level chosen for its size. Since the box
-// spans at most one block per axis, that is a 2x2x2 neighbourhood at worst, so the cost is bounded at eight
-// loads for any primitive size. Each block is masked to the cells the box actually covers.
+bool DynamicWindOccupancyTestLevel(
+	StructuredBuffer<uint> PackedOccupancy,
+	uint4 LevelInfo[DYNAMIC_WIND_MAX_EXTERNAL_LEVEL_INFO],
+	uint LevelInfoBase,
+	float3 CenterCells,
+	float3 DilatedExtentCells,
+	uint3 Resolution,
+	uint Level,
+	uint MaxBlocksToWalk)
+{
+	const int3 BlockSize = int3(
+		DYNAMIC_WIND_OCCUPANCY_BLOCK_X,
+		DYNAMIC_WIND_OCCUPANCY_BLOCK_Y,
+		DYNAMIC_WIND_OCCUPANCY_BLOCK_Z);
+	const uint4 Info = LevelInfo[LevelInfoBase + Level];
+	const uint3 BlockDimensions = Info.xyz;
+	const uint LevelOffset = Info.w;
+	const uint LevelRound = (1u << Level) - 1u;
+	const int3 LevelResolution = (int3)max((Resolution + LevelRound) >> Level, uint3(1u, 1u, 1u));
+	const float LevelScale = 1.0f / (float)(1u << Level);
+	const int3 MinCell = clamp((int3)floor((CenterCells - DilatedExtentCells) * LevelScale), int3(0, 0, 0), LevelResolution - 1);
+	const int3 MaxCell = clamp((int3)floor((CenterCells + DilatedExtentCells) * LevelScale), int3(0, 0, 0), LevelResolution - 1);
+	const int3 MinBlock = (int3)DynamicWindOccupancyBlockCoord((uint3)MinCell);
+	const int3 MaxBlock = (int3)DynamicWindOccupancyBlockCoord((uint3)MaxCell);
+	const uint BlockCount = uint(MaxBlock.x - MinBlock.x + 1) * uint(MaxBlock.y - MinBlock.y + 1) * uint(MaxBlock.z - MinBlock.z + 1);
+
+	if (BlockCount > MaxBlocksToWalk)
+	{
+		return true;
+	}
+
+	for (int BlockZ = MinBlock.z; BlockZ <= MaxBlock.z; ++BlockZ)
+	{
+		for (int BlockY = MinBlock.y; BlockY <= MaxBlock.y; ++BlockY)
+		{
+			for (int BlockX = MinBlock.x; BlockX <= MaxBlock.x; ++BlockX)
+			{
+				const uint3 BlockCoord = (uint3)int3(BlockX, BlockY, BlockZ);
+				if (any(BlockCoord >= BlockDimensions))
+				{
+					continue;
+				}
+
+				const int3 BlockBaseCell = int3(BlockX, BlockY, BlockZ) * BlockSize;
+				const uint3 LocalMin = (uint3)(max(MinCell, BlockBaseCell) - BlockBaseCell);
+				const uint3 LocalMax = (uint3)(min(MaxCell, BlockBaseCell + BlockSize - 1) - BlockBaseCell);
+				const uint Packed = PackedOccupancy[LevelOffset + DynamicWindOccupancyBlockIndex(BlockCoord, BlockDimensions)];
+
+				if ((Packed & DynamicWindOccupancyRangeMask(LocalMin, LocalMax)) != 0u)
+				{
+					return true;
+				}
+			}
+		}
+	}
+
+	return false;
+}
+
 bool DynamicWindOccupancyTestBounds(
 	StructuredBuffer<uint> PackedOccupancy,
 	uint4  LevelInfo[DYNAMIC_WIND_MAX_EXTERNAL_LEVEL_INFO],
@@ -73,7 +134,9 @@ bool DynamicWindOccupancyTestBounds(
 	float3 CenterCells,
 	float3 ExtentCells,
 	uint3  Resolution,
-	uint   NumLevels)
+	uint   NumLevels,
+	uint   RefineLevelFloor,
+	uint   MaxBlocksToWalk)
 {
 	const int3 BlockSize = int3(
 		DYNAMIC_WIND_OCCUPANCY_BLOCK_X,
@@ -91,58 +154,82 @@ bool DynamicWindOccupancyTestBounds(
 	// widened extent to SelectLevel keeps the box within one block per axis.
 	const float3 DilatedExtentCells = ExtentCells + 1.0f;
 
-	const uint  Level = DynamicWindOccupancySelectLevel(DilatedExtentCells, NumLevels);
-	const uint4 Info  = LevelInfo[LevelInfoBase + Level];
-	const uint3 BlockDimensions = Info.xyz;
-	const uint  LevelOffset     = Info.w;
+	const uint StartLevel = DynamicWindOccupancySelectLevel(DilatedExtentCells, NumLevels);
 
-	// Clamp in signed space before any unsigned use: the min corner goes negative for a bound straddling
-	// the volume edge and would wrap.
-	// ceil(Resolution / 2^Level), matching how the pyramid halves.
-	const uint LevelRound = (1u << Level) - 1u;
-	const int3 LevelResolution = (int3)max((Resolution + LevelRound) >> Level, uint3(1u, 1u, 1u));
-	const float LevelScale = 1.0f / (float)(1u << Level);
-	const int3 MinCell = clamp((int3)floor((CenterCells - DilatedExtentCells) * LevelScale), int3(0, 0, 0), LevelResolution - 1);
-	const int3 MaxCell = clamp((int3)floor((CenterCells + DilatedExtentCells) * LevelScale), int3(0, 0, 0), LevelResolution - 1);
+#if DYNAMIC_WIND_OCCUPANCY_SINGLE_TAP
+	return DynamicWindOccupancyTestLevel(
+		PackedOccupancy, LevelInfo, LevelInfoBase, CenterCells, DilatedExtentCells, Resolution,
+		StartLevel, MaxBlocksToWalk);
+#else
+	const uint FloorLevel = min(StartLevel, RefineLevelFloor);
 
-	const int3 MinBlock = (int3)DynamicWindOccupancyBlockCoord((uint3)MinCell);
-	const int3 MaxBlockUnbounded = (int3)DynamicWindOccupancyBlockCoord((uint3)MaxCell);
-
-	// A box wider than the 2x2x2 neighbourhood means the volume ran out of levels. Report a hit so the
-	// result stays conservative.
-	if (any(MaxBlockUnbounded > MinBlock + 1))
+	// An occupied coarse cell is only a candidate. Descending through the OR pyramid rejects candidates
+	// whose finer cells are empty; only the floor level can accept the box.
+	for (uint Level = StartLevel;; --Level)
 	{
-		return true;
-	}
+		const uint4 Info = LevelInfo[LevelInfoBase + Level];
+		const uint3 BlockDimensions = Info.xyz;
+		const uint LevelOffset = Info.w;
 
-	const int3 MaxBlock = MaxBlockUnbounded;
+		// Compute every level from the level-0 dilated bounds. Do not dilate again after scaling.
+		const uint LevelRound = (1u << Level) - 1u;
+		const int3 LevelResolution = (int3)max((Resolution + LevelRound) >> Level, uint3(1u, 1u, 1u));
+		const float LevelScale = 1.0f / (float)(1u << Level);
+		const int3 MinCell = clamp((int3)floor((CenterCells - DilatedExtentCells) * LevelScale), int3(0, 0, 0), LevelResolution - 1);
+		const int3 MaxCell = clamp((int3)floor((CenterCells + DilatedExtentCells) * LevelScale), int3(0, 0, 0), LevelResolution - 1);
+		const int3 MinBlock = (int3)DynamicWindOccupancyBlockCoord((uint3)MinCell);
+		const int3 MaxBlock = (int3)DynamicWindOccupancyBlockCoord((uint3)MaxCell);
+		const uint BlockCount = uint(MaxBlock.x - MinBlock.x + 1) * uint(MaxBlock.y - MinBlock.y + 1) * uint(MaxBlock.z - MinBlock.z + 1);
 
-	for (int BlockZ = MinBlock.z; BlockZ <= MaxBlock.z; ++BlockZ)
-	{
-		for (int BlockY = MinBlock.y; BlockY <= MaxBlock.y; ++BlockY)
+		// If the requested level is too expensive, stay conservative. At the start level this is the
+		// fallback for unusually large bounds; after a coarse hit it preserves the no-false-negative rule.
+		if (BlockCount > MaxBlocksToWalk)
 		{
-			for (int BlockX = MinBlock.x; BlockX <= MaxBlock.x; ++BlockX)
+			return true;
+		}
+
+		bool bOccupied = false;
+		for (int BlockZ = MinBlock.z; BlockZ <= MaxBlock.z && !bOccupied; ++BlockZ)
+		{
+			for (int BlockY = MinBlock.y; BlockY <= MaxBlock.y && !bOccupied; ++BlockY)
 			{
-				const uint3 BlockCoord = (uint3)int3(BlockX, BlockY, BlockZ);
-				if (any(BlockCoord >= BlockDimensions))
+				for (int BlockX = MinBlock.x; BlockX <= MaxBlock.x; ++BlockX)
 				{
-					continue;
-				}
+					const uint3 BlockCoord = (uint3)int3(BlockX, BlockY, BlockZ);
+					if (any(BlockCoord >= BlockDimensions))
+					{
+						continue;
+					}
 
-				const int3 BlockBaseCell = int3(BlockX, BlockY, BlockZ) * BlockSize;
-				const uint3 LocalMin = (uint3)(max(MinCell, BlockBaseCell) - BlockBaseCell);
-				const uint3 LocalMax = (uint3)(min(MaxCell, BlockBaseCell + BlockSize - 1) - BlockBaseCell);
+					const int3 BlockBaseCell = int3(BlockX, BlockY, BlockZ) * BlockSize;
+					const uint3 LocalMin = (uint3)(max(MinCell, BlockBaseCell) - BlockBaseCell);
+					const uint3 LocalMax = (uint3)(min(MaxCell, BlockBaseCell + BlockSize - 1) - BlockBaseCell);
+					const uint Packed = PackedOccupancy[LevelOffset + DynamicWindOccupancyBlockIndex(BlockCoord, BlockDimensions)];
+					bOccupied = (Packed & DynamicWindOccupancyRangeMask(LocalMin, LocalMax)) != 0u;
 
-				const uint Packed = PackedOccupancy[LevelOffset + DynamicWindOccupancyBlockIndex(BlockCoord, BlockDimensions)];
-				if ((Packed & DynamicWindOccupancyRangeMask(LocalMin, LocalMax)) != 0u)
-				{
-					return true;
+					if (bOccupied)
+					{
+						break;
+					}
 				}
 			}
 		}
+
+		if (!bOccupied)
+		{
+			return false;
+		}
+
+		if (Level == FloorLevel)
+		{
+			return true;
+		}
 	}
 
-	return false;
+	// Unreachable: FloorLevel <= StartLevel, so the loop above always returns.
+	// Some shader compilers cannot prove a condition-less loop terminates and reject the function without a trailing return.
+	return true;
+#endif
 }
 
 // Half-size of a world-space axis-aligned box after mapping into normalized UVW: the exact AABB of the
@@ -162,7 +249,9 @@ bool DynamicWindBoxTouchesExternalVolume(
 	float3   CenterWS,
 	float3   ExtentWS,
 	uint3    Resolution,
-	uint     NumLevels)
+	uint     NumLevels,
+	uint     RefineLevelFloor,
+	uint     MaxBlocksToWalk)
 {
 	const float3 CenterUVW = mul(float4(CenterWS, 1.0f), WorldToVolumeUV).xyz;
 	const float3 ExtentUVW = DynamicWindWorldExtentToVolumeUV(WorldToVolumeUV, ExtentWS);
@@ -176,5 +265,6 @@ bool DynamicWindBoxTouchesExternalVolume(
 	const float3 ExtentCells = ExtentUVW * float3(Resolution);
 
 	return DynamicWindOccupancyTestBounds(
-		PackedOccupancy, LevelInfo, LevelInfoBase, CenterCells, ExtentCells, Resolution, NumLevels);
+		PackedOccupancy, LevelInfo, LevelInfoBase, CenterCells, ExtentCells, Resolution, NumLevels,
+		RefineLevelFloor, MaxBlocksToWalk);
 }

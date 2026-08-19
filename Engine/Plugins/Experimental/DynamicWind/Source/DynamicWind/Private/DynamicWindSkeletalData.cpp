@@ -68,15 +68,15 @@ static TAutoConsoleVariable<float> CVarDefaultBranchTipSettlingTime(
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarDefaultBranchBaseMaxBend(
-	TEXT("DynamicWind.Default.Branch.BaseMaxBend"), 1.0f,
-	TEXT("Total bend budget for a whole branch at the chain base, in radians end to end (1.57 = 90 deg). ")
+	TEXT("DynamicWind.Default.Branch.BaseMaxBend"), 60.0f,
+	TEXT("Total bend budget for a whole branch at the chain base, in degrees end to end (90 = 90 deg). ")
 	TEXT("Divided per bone by the chain's arc length when runtime bone data is written, producing the ")
 	TEXT("curvature the solver clamps, so it is independent of chain length and bone count. 0 = rigid."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarDefaultBranchTipMaxBend(
-	TEXT("DynamicWind.Default.Branch.TipMaxBend"), 2.0f,
-	TEXT("Same budget at the chain tip, in radians end to end."),
+	TEXT("DynamicWind.Default.Branch.TipMaxBend"), 115.0f,
+	TEXT("Same budget at the chain tip, in degrees end to end."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarDefaultBranchLengthFrequencyVariation(
@@ -129,12 +129,12 @@ static TAutoConsoleVariable<float> CVarDefaultTrunkTipSettlingTime(
 
 static TAutoConsoleVariable<float> CVarDefaultTrunkBaseMaxBend(
 	TEXT("DynamicWind.Default.Trunk.BaseMaxBend"), 0.0f,
-	TEXT("Total bend budget for the trunk at its base, in radians end to end. 0 = rigid root (base cannot bend)."),
+	TEXT("Total bend budget for the trunk at its base, in degrees end to end. 0 = rigid root (base cannot bend)."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarDefaultTrunkTipMaxBend(
-	TEXT("DynamicWind.Default.Trunk.TipMaxBend"), 1.5f,
-	TEXT("Same budget at the trunk top, in radians end to end."),
+	TEXT("DynamicWind.Default.Trunk.TipMaxBend"), 90.0f,
+	TEXT("Same budget at the trunk top, in degrees end to end."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
 static TAutoConsoleVariable<float> CVarDefaultTrunkInertiaScale(
@@ -144,16 +144,11 @@ static TAutoConsoleVariable<float> CVarDefaultTrunkInertiaScale(
 
 static TAutoConsoleVariable<float> CVarDefaultFlutterFrequency(
 	TEXT("DynamicWind.Default.Flutter.Frequency"), 1.0f,
-	TEXT("Default flutter frequency as a MULTIPLE of each bone's natural frequency, used when a ")
-	TEXT("simulation group doesn't override FlutterFrequency. The always-on flutter oscillator resonates ")
+	TEXT("Default flutter frequency as a MULTIPLE of each bone's natural frequency. A group's ")
+	TEXT("FlutterFrequencyScale multiplies this, so it applies whether or not a group overrides. ")
+	TEXT("The always-on flutter oscillator resonates ")
 	TEXT("at natural × this (climbing further with the wind-frequency ramp); shedding drives it there. ")
 	TEXT(">1 = fast shimmer above sway, <1 = slower, =1 = sway rate."),
-	GDefaultPhysicsCVarChanged, ECVF_Default);
-
-static TAutoConsoleVariable<int32> CVarDefaultHardBendClamp(
-	TEXT("DynamicWind.Default.HardBendClamp"), 1,
-	TEXT("Default per-bone hard bend clamp toggle when the simulation group's override is off. ")
-	TEXT("Non-zero projects bend magnitude to MaxBendAngle every integration step."),
 	GDefaultPhysicsCVarChanged, ECVF_Default);
 
 int32 UDynamicWindSkeletalData::GetBoneSimulationGroupIndex(const int32 BoneIndex) const
@@ -265,8 +260,10 @@ FDynamicWindBonePhysicsParameters UDynamicWindSkeletalData::ResolveBonePhysicsPa
 	const float DefaultTipFalloffPower      = bIsTrunk ? CVarDefaultTrunkTipFalloffPower.GetValueOnAnyThread()      : CVarDefaultBranchTipFalloffPower.GetValueOnAnyThread();
 	const float DefaultBaseSettlingTime     = bIsTrunk ? CVarDefaultTrunkBaseSettlingTime.GetValueOnAnyThread()     : CVarDefaultBranchBaseSettlingTime.GetValueOnAnyThread();
 	const float DefaultTipSettlingTime      = bIsTrunk ? CVarDefaultTrunkTipSettlingTime.GetValueOnAnyThread()      : CVarDefaultBranchTipSettlingTime.GetValueOnAnyThread();
-	const float DefaultBaseMaxBend          = bIsTrunk ? CVarDefaultTrunkBaseMaxBend.GetValueOnAnyThread()          : CVarDefaultBranchBaseMaxBend.GetValueOnAnyThread();
-	const float DefaultTipMaxBend           = bIsTrunk ? CVarDefaultTrunkTipMaxBend.GetValueOnAnyThread()           : CVarDefaultBranchTipMaxBend.GetValueOnAnyThread();
+	const float DefaultBaseMaxBendDegrees   = bIsTrunk ? CVarDefaultTrunkBaseMaxBend.GetValueOnAnyThread() : CVarDefaultBranchBaseMaxBend.GetValueOnAnyThread();
+	const float DefaultTipMaxBendDegrees    = bIsTrunk ? CVarDefaultTrunkTipMaxBend.GetValueOnAnyThread()  : CVarDefaultBranchTipMaxBend.GetValueOnAnyThread();
+	const float DefaultBaseMaxBend          = FMath::DegreesToRadians(DefaultBaseMaxBendDegrees);
+	const float DefaultTipMaxBend           = FMath::DegreesToRadians(DefaultTipMaxBendDegrees);
 
 	const float TipFalloffPower  = (Overrides && Overrides->bOverrideTipFalloffPower)  ? Overrides->TipFalloffPower  : DefaultTipFalloffPower;
 
@@ -275,8 +272,8 @@ FDynamicWindBonePhysicsParameters UDynamicWindSkeletalData::ResolveBonePhysicsPa
 	const float TipFrequencyScale     = (Overrides && Overrides->bOverrideTipFrequencyScale)     ? Overrides->TipFrequencyScale     : 1.0f;
 	const float BaseSettlingTimeScale = (Overrides && Overrides->bOverrideBaseSettlingTimeScale) ? Overrides->BaseSettlingTimeScale : 1.0f;
 	const float TipSettlingTimeScale  = (Overrides && Overrides->bOverrideTipSettlingTimeScale)  ? Overrides->TipSettlingTimeScale  : 1.0f;
-	const float BaseMaxBend      = (Overrides && Overrides->bOverrideBaseMaxBend)      ? Overrides->BaseMaxBend      : DefaultBaseMaxBend;
-	const float TipMaxBend       = (Overrides && Overrides->bOverrideTipMaxBend)       ? Overrides->TipMaxBend       : DefaultTipMaxBend;
+	const float BaseMaxBend      = (Overrides && Overrides->bOverrideBaseMaxBendAngle) ? FMath::DegreesToRadians(Overrides->BaseMaxBendAngle) : DefaultBaseMaxBend;
+	const float TipMaxBend       = (Overrides && Overrides->bOverrideTipMaxBendAngle)  ? FMath::DegreesToRadians(Overrides->TipMaxBendAngle)  : DefaultTipMaxBend;
 
 	const float ClampedRatio = FMath::Clamp(TaperRatio, 0.0f, 1.0f);
 	const float CurveT = FMath::Pow(ClampedRatio, 1.0f / FMath::Max(TipFalloffPower, 0.0001f));
@@ -293,13 +290,13 @@ FDynamicWindBonePhysicsParameters UDynamicWindSkeletalData::ResolveBonePhysicsPa
 
 	Out.InertiaScale = bIsTrunk ? CVarDefaultTrunkInertiaScale.GetValueOnAnyThread() : CVarDefaultBranchInertiaScale.GetValueOnAnyThread();
 
-	Out.FlutterFrequency = (Overrides && Overrides->bOverrideFlutterFrequency)
-		? Overrides->FlutterFrequency
-		: CVarDefaultFlutterFrequency.GetValueOnAnyThread();
+	const float DefaultFlutterFrequency = CVarDefaultFlutterFrequency.GetValueOnAnyThread();
+	Out.FlutterFrequency = DefaultFlutterFrequency * ((Overrides && Overrides->bOverrideFlutterFrequencyScale)
+		? Overrides->FlutterFrequencyScale
+		: 1.0f);
 
-	Out.bUseHardBendClamp = (Overrides && Overrides->bOverrideUseHardBendClamp)
-		? Overrides->bUseHardBendClamp
-		: (CVarDefaultHardBendClamp.GetValueOnAnyThread() != 0);
+	// Trunks use the hard bend limit by default; branches retain the soft penalty-spring behavior.
+	Out.bUseHardBendClamp = bIsTrunk;
 
 	Out.WindResponseScale = Group ? Group->WindResponseScale : 1.0f;
 
@@ -569,7 +566,7 @@ FIoHash UDynamicWindSkeletalData::CreateDerivedDataKeyHash(const ITargetPlatform
 	FMemoryHasherBlake3 Writer;
 
 	// Bump this GUID whenever the analyzer's logic or the FDynamicWindMeshBoneData layout changes.
-	FGuid AnalyzerVersion(0x4C7E23B1, 0x8A50D6F4, 0x2B91E70C, 0x53DA1846);
+	FGuid AnalyzerVersion(0x26C8EF9D, 0x7159034C, 0xF8D4B2B6, 0x4CAE1573);
 	Writer << AnalyzerVersion;
 
 	FString AssetHash = const_cast<USkeletalMesh*>(OuterMesh)->BuildDerivedDataKey(TargetPlatform);
@@ -578,16 +575,31 @@ FIoHash UDynamicWindSkeletalData::CreateDerivedDataKeyHash(const ITargetPlatform
 	UE::DynamicWind::FMeshAnalyzerSettings DefaultSettings;
 	float DensityCopy = Density;
 	float MinDominantWeight = DefaultSettings.MinDominantWeight;
-	float SurfaceToProjectedAreaScale = DefaultSettings.SurfaceToProjectedAreaScale;
+	float LeafDoubleSidedFactor = DefaultSettings.LeafDoubleSidedFactor;
+	float SelfOcclusionScale = DefaultSettings.SelfOcclusionScale;
 	bool  bResolvedIncludeAssembly = ResolveIncludeAssemblyGeometry();
 	float LeafArealDensityCopy = LeafArealDensity;
 	float MinBoneCrossSectionRadius = DefaultSettings.MinBoneCrossSectionRadius;
+	float LeafOpticalDepth = DefaultSettings.LeafOpticalDepth;
+	float WoodOpticalDepth = DefaultSettings.WoodOpticalDepth;
+	float MaxOpticalDepth = DefaultSettings.MaxOpticalDepth;
+	int32 OcclusionDirectionCount = DefaultSettings.OcclusionDirectionCount;
+	int32 OcclusionRaysPerAxis = DefaultSettings.OcclusionRaysPerAxis;
+	IConsoleVariable* OcclusionEnableVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("DynamicWind.Bake.OcclusionEnable"));
+	bool bOcclusionEnabled = !OcclusionEnableVariable || OcclusionEnableVariable->GetInt() != 0;
 	Writer << DensityCopy;
 	Writer << MinDominantWeight;
-	Writer << SurfaceToProjectedAreaScale;
+	Writer << LeafDoubleSidedFactor;
+	Writer << SelfOcclusionScale;
 	Writer << bResolvedIncludeAssembly;
 	Writer << LeafArealDensityCopy;
 	Writer << MinBoneCrossSectionRadius;
+	Writer << LeafOpticalDepth;
+	Writer << WoodOpticalDepth;
+	Writer << MaxOpticalDepth;
+	Writer << OcclusionDirectionCount;
+	Writer << OcclusionRaysPerAxis;
+	Writer << bOcclusionEnabled;
 	bool   GroundCover     = bIsGroundCover;
 	float  GustAttenCopy   = GustAttenuation;
 	uint64 AuthoringHashCopy = AuthoringDataHash;
