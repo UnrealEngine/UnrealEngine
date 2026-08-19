@@ -1072,7 +1072,8 @@ struct MIR::Internal::FModuleBuilder
 			if (Property == MP_ShadingModel && !Emitter.MaterialInterface->IsShadingModelFromMaterialExpression())
 			{
 				// Don't use shading model coming from expressions if the material states a shading model explicitly, intead of setting it "FromMaterialExpression".
-				PropertyValue = Emitter.ConstantInt(Emitter.MaterialInterface->GetShadingModels().GetFirstShadingModel());
+				// Take the platform filtered set, not the declared one.
+				PropertyValue = Emitter.ConstantInt(PlatformShadingModels.GetFirstShadingModel());
 			}
 			else if (PropertyValue)
 			{
