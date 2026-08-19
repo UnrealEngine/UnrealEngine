@@ -1905,6 +1905,68 @@ void UWaterBodyComponent::DeprecateData()
 	{
 		WaterStaticMeshMaterial = WaterLODMaterial_DEPRECATED;
 	}
+
+	// Migrate the deprecated lazy island / exclusion-volume references to the TSoftObjectPtr arrays.
+	// Use ToSoftObjectPath() so references to actors in unloaded streaming levels still migrate via the GUID->path resolver. 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (!Islands_DEPRECATED.IsEmpty())
+	{
+		TArray<TSoftObjectPtr<AWaterBodyIsland>> Converted;
+		Converted.Reserve(Islands_DEPRECATED.Num());
+		bool bAllResolved = true;
+		for (const TLazyObjectPtr<AWaterBodyIsland>& Old : Islands_DEPRECATED)
+		{
+			if (!Old.GetUniqueID().IsValid())
+			{
+				continue;
+			}
+			const FSoftObjectPath Path = Old.ToSoftObjectPath();
+			if (Path.IsNull())
+			{
+				bAllResolved = false;
+				break;
+			}
+			Converted.Emplace(Path);
+		}
+		if (bAllResolved)
+		{
+			for (const TSoftObjectPtr<AWaterBodyIsland>& Ref : Converted)
+			{
+				WaterBodyIslands.AddUnique(Ref);
+			}
+			Islands_DEPRECATED.Reset();
+		}
+	}
+
+	if (!ExclusionVolumes_DEPRECATED.IsEmpty())
+	{
+		TArray<TSoftObjectPtr<AWaterBodyExclusionVolume>> Converted;
+		Converted.Reserve(ExclusionVolumes_DEPRECATED.Num());
+		bool bAllResolved = true;
+		for (const TLazyObjectPtr<AWaterBodyExclusionVolume>& Old : ExclusionVolumes_DEPRECATED)
+		{
+			if (!Old.GetUniqueID().IsValid())
+			{
+				continue;
+			}
+			const FSoftObjectPath Path = Old.ToSoftObjectPath();
+			if (Path.IsNull())
+			{
+				bAllResolved = false;
+				break;
+			}
+			Converted.Emplace(Path);
+		}
+		if (bAllResolved)
+		{
+			for (const TSoftObjectPtr<AWaterBodyExclusionVolume>& Ref : Converted)
+			{
+				WaterBodyExclusionVolumes.AddUnique(Ref);
+			}
+			ExclusionVolumes_DEPRECATED.Reset();
+		}
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITORONLY_DATA
 }
 
