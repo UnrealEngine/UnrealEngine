@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ModularSpec.h"
 #include "ModularTest.h"
 
 #include "E2E/ModularTestE2ESuite.h"
@@ -17,6 +18,34 @@ class UMTFSelfTest_TickUntilTimeout : public UModularTest
 
 public:
 	virtual TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
+	virtual void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// Regression: TEST_REQUIRE_TICK_UNTIL's own failure message must name itself a timeout, not read as
+// a content-free "Expected '...' to be true." indistinguishable from a real assertion. Declared as a
+// spec because the macro resolves Env(), which only UModularSpec provides.
+UCLASS()
+class UMTFSelfTest_TickUntilRequireNamesTimeout : public UModularSpec
+{
+	GENERATED_BODY()
+
+public:
+	virtual TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
+	virtual void Define() override;
+};
+
+// Regression: a Setup phase that never completes must report which phase timed out, not a bare
+// "Phase timed out" with no name despite the phase name being available where the error fires.
+UCLASS()
+class UMTFSelfTest_PhaseTimeoutNamesPhase : public UModularTest
+{
+	GENERATED_BODY()
+
+public:
+	virtual TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
+	virtual float GetPhaseTimeout_Implementation() const override;
+	virtual void Setup_Implementation(UModularTestSuite* Suite) override;
+	virtual bool IsSetupComplete_Implementation() override;
 	virtual void RunTest_Implementation(UModularTestSuite* Suite) override;
 };
 

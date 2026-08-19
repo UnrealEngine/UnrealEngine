@@ -290,14 +290,14 @@ private:
 
 // Variadic so lambda predicates with comma-separated captures (e.g. [A, B, C]{ ... }) are absorbed as one argument.
 #define TEST_REQUIRE_TICK_UNTIL(Label, ...) \
-	do { if (!Env()->TickUntil((Label), __VA_ARGS__)) { RequireTrue(TEST_LOC(Label), false); return; } } while(0)
+	do { if (!Env()->TickUntil((Label), __VA_ARGS__)) { RequireTrue(FString::Printf(TEXT("Timeout: %ls"), *TEST_LOC(Label)), false); return; } } while(0)
 
 // One TEXT name is the op identity AND the wait label (MTF_OP carries it; TickUntilInline derives the label).
 #define TEST_REQUIRE_TICK_UNTIL_INLINE(Label, Role, ...) \
-	do { if (!Env()->TickUntilInline((Role), MTF_OP(Label), __VA_ARGS__)) { RequireTrue(TEST_LOC(Label), false); return; } } while(0)
+	do { if (!Env()->TickUntilInline((Role), MTF_OP(Label), __VA_ARGS__)) { RequireTrue(FString::Printf(TEXT("Timeout: %ls"), *TEST_LOC(Label)), false); return; } } while(0)
 
 #define TEST_REQUIRE_TICK_UNTIL_INLINE_OPTS(Label, Opts, Role, ...) \
-	do { if (!Env()->TickUntilInline((Opts), (Role), MTF_OP(Label), __VA_ARGS__)) { RequireTrue(TEST_LOC(Label), false); return; } } while(0)
+	do { if (!Env()->TickUntilInline((Opts), (Role), MTF_OP(Label), __VA_ARGS__)) { RequireTrue(FString::Printf(TEXT("Timeout: %ls"), *TEST_LOC(Label)), false); return; } } while(0)
 
 // Same shape as TEST_REQUIRE_* but for free helpers: takes TestPtr explicitly, returns false on failure.
 #define MTF_REQUIRE_TRUE(TestPtr, What, Cond) \
@@ -313,10 +313,10 @@ private:
 	do { (TestPtr)->RequireEqual_Int(TEST_LOC(What), Actual, Expected); if ((TestPtr)->HasFatalFailure()) { return false; } } while(0)
 
 #define MTF_REQUIRE_TICK_UNTIL(EnvPtr, TestPtr, Label, ...) \
-	do { if (!(EnvPtr)->TickUntil((Label), __VA_ARGS__)) { (TestPtr)->RequireTrue(TEST_LOC(Label), false); return false; } } while(0)
+	do { if (!(EnvPtr)->TickUntil((Label), __VA_ARGS__)) { (TestPtr)->RequireTrue(FString::Printf(TEXT("Timeout: %ls"), *TEST_LOC(Label)), false); return false; } } while(0)
 
 #define MTF_REQUIRE_TICK_UNTIL_INLINE(EnvPtr, TestPtr, Label, Role, ...) \
-	do { if (!(EnvPtr)->TickUntilInline((Role), MTF_OP(Label), __VA_ARGS__)) { (TestPtr)->RequireTrue(TEST_LOC(Label), false); return false; } } while(0)
+	do { if (!(EnvPtr)->TickUntilInline((Role), MTF_OP(Label), __VA_ARGS__)) { (TestPtr)->RequireTrue(FString::Printf(TEXT("Timeout: %ls"), *TEST_LOC(Label)), false); return false; } } while(0)
 
 namespace UE::MTF
 {

@@ -75,6 +75,67 @@ void UMTFSelfTest_TickUntilTimeout::RunTest_Implementation(UModularTestSuite* Su
 	TEST_ASSERT_TRUE(TEXT("LastTimeoutFailure budget close to effective cap"), FMath::Abs(Failure.EffectiveBudget - EffectiveTimeout) < 0.1);
 }
 
+TSubclassOf<UModularTestSuite> UMTFSelfTest_TickUntilRequireNamesTimeout::GetTestSuite_Implementation() const
+{
+	return UMTFAcc_Suite::StaticClass();
+}
+
+void UMTFSelfTest_TickUntilRequireNamesTimeout::Define()
+{
+	Describe(TEXT("TickUntilRequire"), [this]()
+	{
+		It(TEXT("NamesItsOwnFailureAsATimeout"), [this]()
+		{
+			if (UE::MTF::AreTimeoutsSuppressed())
+			{
+				// Skip under -MTF.NoTimeouts; the deliberate hang has no terminating cap.
+				return;
+			}
+
+			// The macro's own RequireTrue text is what this pins. TickUntil separately log-scrapes a
+			// "Timeout: stage=..." error whose wording says nothing about the macro, so suppress it.
+			AddExpectedError(TEXT("Timeout: self test deliberate hang"), 0);
+			AddExpectedError(TEXT("Timeout: stage="), -1);
+
+			TEST_REQUIRE_TICK_UNTIL(TEXT("self test deliberate hang"), []() { return false; }, FMTFWaitOptions{.MaxSeconds = 0.5});
+		});
+	});
+}
+
+TSubclassOf<UModularTestSuite> UMTFSelfTest_PhaseTimeoutNamesPhase::GetTestSuite_Implementation() const
+{
+	return UMTFAcc_Suite::StaticClass();
+}
+
+float UMTFSelfTest_PhaseTimeoutNamesPhase::GetPhaseTimeout_Implementation() const
+{
+	// A short, deterministic phase deadline for this deliberate never-completes-Setup test; full
+	// under -MTF.NoTimeouts since IsSetupComplete_Implementation returns true immediately there.
+	return UE::MTF::AreTimeoutsSuppressed() ? Super::GetPhaseTimeout_Implementation() : 0.5f;
+}
+
+void UMTFSelfTest_PhaseTimeoutNamesPhase::Setup_Implementation(UModularTestSuite* Suite)
+{
+	// Deliberately does nothing; IsSetupComplete_Implementation never signals completion outside
+	// -MTF.NoTimeouts, forcing the Setup phase's own PollUntilComplete deadline to fire.
+}
+
+bool UMTFSelfTest_PhaseTimeoutNamesPhase::IsSetupComplete_Implementation()
+{
+	return UE::MTF::AreTimeoutsSuppressed();
+}
+
+void UMTFSelfTest_PhaseTimeoutNamesPhase::RunTest_Implementation(UModularTestSuite* Suite)
+{
+	if (UE::MTF::AreTimeoutsSuppressed())
+	{
+		// Skip under -MTF.NoTimeouts; the deliberate Setup-never-completes hang has no terminating cap.
+		return;
+	}
+
+	AddExpectedError(TEXT("Setup phase timed out"), 1);
+}
+
 TSubclassOf<UModularTestSuite> UMTFSelfTest_TimeoutCountsAsTestFailure::GetTestSuite_Implementation() const
 {
 	return UMTFAcc_Suite::StaticClass();
