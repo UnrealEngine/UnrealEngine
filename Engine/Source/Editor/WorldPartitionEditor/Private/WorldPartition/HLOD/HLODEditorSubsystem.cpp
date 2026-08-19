@@ -129,7 +129,7 @@ void UWorldPartitionHLODEditorSubsystem::OnColorHandlerPropertyChangedEvent(UObj
 	}
 }
 
-bool UWorldPartitionHLODEditorSubsystem::IsHLODInEditorEnabled()
+bool UWorldPartitionHLODEditorSubsystem::ShouldShowHLODsInEditor() const
 {
 	if (IsRunningCommandlet())
 	{
@@ -145,8 +145,19 @@ bool UWorldPartitionHLODEditorSubsystem::IsHLODInEditorEnabled()
 	const IWorldPartitionEditorModule* WorldPartitionEditorModule = FModuleManager::GetModulePtr<IWorldPartitionEditorModule>("WorldPartitionEditor");
 	const bool bShowHLODsInEditorForWorld = WorldPartitionEditorModule && WorldPartitionEditorModule->IsHLODInEditorAllowed(CurrentWorld);
 	const bool bShowHLODsInEditorUserSetting = WorldPartitionEditorModule && WorldPartitionEditorModule->GetShowHLODsInEditor();
-	const bool bWorldPartitionLoadingInEditorEnabled = WorldPartitionEditorModule && WorldPartitionEditorModule->GetEnableLoadingInEditor();
-	return CVarHLODInEditorEnabled.GetValueOnGameThread() && bShowHLODsInEditorUserSetting && bShowHLODsInEditorForWorld && bWorldPartitionLoadingInEditorEnabled;
+	return CVarHLODInEditorEnabled.GetValueOnGameThread() && bShowHLODsInEditorUserSetting && bShowHLODsInEditorForWorld;
+}
+
+bool UWorldPartitionHLODEditorSubsystem::IsHLODInEditorEnabled()
+{
+	if (!ShouldShowHLODsInEditor())
+	{
+		return false;
+	}
+
+	// The world is already fully loaded, so HLODs would just cover their source actors.
+	const IWorldPartitionEditorModule* WorldPartitionEditorModule = FModuleManager::GetModulePtr<IWorldPartitionEditorModule>("WorldPartitionEditor");
+	return WorldPartitionEditorModule && WorldPartitionEditorModule->GetEnableLoadingInEditor();
 }
 
 void UWorldPartitionHLODEditorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -159,6 +170,7 @@ void UWorldPartitionHLODEditorSubsystem::Initialize(FSubsystemCollectionBase& Co
 	CachedHLODMinDrawDistance = 0;
 	CachedHLODMaxDrawDistance = 0;
 	bCachedShowHLODsOverLoadedRegions = false;
+	bCachedShouldShowHLODsInEditor = false;
 	bHLODSettingsFilteringActive = false;
 	
 	FWorldDelegates::OnPostWorldInitialization.AddUObject(this, &UWorldPartitionHLODEditorSubsystem::OnPostWorldInitialization);
@@ -193,6 +205,12 @@ void UWorldPartitionHLODEditorSubsystem::Initialize(FSubsystemCollectionBase& Co
 				if (TPimplPtr<FWorldPartitionHLODEditorData>* HLODEditorData = WorldPartitionsHLODEditorData.Find(WorldPartition))
 				{
 					(*HLODEditorData)->UpdateHLODActor(Actor);
+
+					// Hide newly built components.
+					if (!ShouldShowHLODsInEditor() && !IsRunningCommandlet())
+					{
+						Actor->SetVisibility(false);
+					}
 				}
 			}
 		}
@@ -618,7 +636,7 @@ void UWorldPartitionHLODEditorSubsystem::OnHLODActorRegistered(AWorldPartitionHL
 				// When HLODs in editor are turned off, keep newly registered HLOD actors hidden. Never do this in
 				// commandlets (ex: HLOD builder commandlet), as HLOD actors created there will be saved and must not
 				// end up on disk with hidden components.
-				const bool bHideActor = !IsHLODInEditorEnabled() && !IsRunningCommandlet();
+				const bool bHideActor = !ShouldShowHLODsInEditor() && !IsRunningCommandlet();
 				(*HLODEditorData)->RegisterHLODActor(Actor, bHideActor);
 			}
 		}
@@ -670,6 +688,9 @@ void UWorldPartitionHLODEditorSubsystem::Tick(float DeltaTime)
 	bool bClearLoadedActorState = false;
 
 	const bool bHLODInEditorEnabled = IsHLODInEditorEnabled();
+	const bool bShouldShowHLODsInEditor = ShouldShowHLODsInEditor();
+	const bool bShouldShowHLODsChanged = bShouldShowHLODsInEditor != bCachedShouldShowHLODsInEditor;
+	bCachedShouldShowHLODsInEditor = bShouldShowHLODsInEditor;
 
 	// Check cached global settings
 	if (bHLODInEditorEnabled)
@@ -745,6 +766,11 @@ void UWorldPartitionHLODEditorSubsystem::Tick(float DeltaTime)
 			{
 				HLODEditorData->UpdateVisibility(CachedCameraLocation, CachedHLODMinDrawDistance, CachedHLODMaxDrawDistance, bForceHLODVisibilityUpdate);
 			}
+		}
+		else if (bShouldShowHLODsChanged)
+		{
+			// Apply the change to explicitly loaded HLODs (pinned or built in editor).
+			HLODEditorData->SetHLODActorsVisibility(bShouldShowHLODsInEditor);
 		}
 	}
 	bForceHLODStateUpdate = false;

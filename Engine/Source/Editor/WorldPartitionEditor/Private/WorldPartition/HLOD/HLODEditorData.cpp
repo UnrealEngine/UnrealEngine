@@ -379,21 +379,26 @@ bool FWorldPartitionHLODEditorData::SetHLODLoadingState(bool bInShouldBeLoaded)
 
 		// Unloading takes care of hiding HLOD actors that were loaded through the loader adapter, but some can't be
 		// unloaded (ex: unsaved actors created by an in-editor HLOD build). Those must be hidden explicitly.
-		for (auto& [ContainerInstance, HLODActorData] : PerContainerInstanceHLODActorDataMap)
-		{
-			for (auto& [HLODActorGuid, HLODActorNode] : HLODActorData.HLODActorNodes)
-			{
-				if (HLODActorNode->HLODActor)
-				{
-					HLODActorNode->bCachedIsVisible = false;
-					HLODActorNode->HLODActor->SetVisibility(false);
-				}
-			}
-		}
+		SetHLODActorsVisibility(false);
 		return true;
 	}
 
 	return false;
+}
+
+void FWorldPartitionHLODEditorData::SetHLODActorsVisibility(bool bInVisible)
+{
+	for (auto& [ContainerInstance, HLODActorData] : PerContainerInstanceHLODActorDataMap)
+	{
+		for (auto& [HLODActorGuid, HLODActorNode] : HLODActorData.HLODActorNodes)
+		{
+			if (HLODActorNode->HLODActor)
+			{
+				HLODActorNode->bCachedIsVisible = bInVisible;
+				HLODActorNode->HLODActor->SetVisibility(bInVisible);
+			}
+		}
+	}
 }
 
 FHLODSceneNode* FWorldPartitionHLODEditorData::FindHLODActorNode(const FGuid& InActorGuid) const

@@ -36,6 +36,7 @@ public:
 	void ClearLoadedActorsState();
 	void UpdateLoadedActorsState();
 	void UpdateVisibility(const FVector& InCameraLocation, double InMinDrawDistance, double InMaxDrawDistance, bool bForceVisibilityUpdate);
+	void SetHLODActorsVisibility(bool bInVisible);
 
 	// Returns true if the loading state changed.
 	bool SetHLODLoadingState(bool bInShouldBeLoaded);

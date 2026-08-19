@@ -63,6 +63,7 @@ public:
 	UE_API void ForceHLODVisibilityUpdate();
 	
 private:
+	UE_API bool ShouldShowHLODsInEditor() const;
 	UE_API bool IsHLODInEditorEnabled();
 	UE_API void SetHLODInEditorEnabled(bool bInEnable);
 
@@ -97,6 +98,7 @@ private:
 	double CachedHLODMinDrawDistance;
 	double CachedHLODMaxDrawDistance;
 	bool bCachedShowHLODsOverLoadedRegions;
+	bool bCachedShouldShowHLODsInEditor;
 	bool bForceHLODStateUpdate;
 	bool bForceHLODVisibilityUpdate;
 	bool bHLODSettingsFilteringActive;
