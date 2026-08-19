@@ -5476,6 +5476,9 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 #endif
 	}
 
+	// Only QueueAddStaticMeshes writes this, lock to avoid unexpected writes later.
+	PrimitiveData.PendingAddStaticMeshes.LockDirty();
+
 	// Determine whether the always-visible fast path is active for this frame.
 // TODO: Support skip always visible in the editor (need to handle dynamic relevance)
 #if WITH_EDITOR
@@ -5624,6 +5627,8 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		}
 	}
 
+	PrimitiveData.PrimitivesNeedingStaticMeshUpdate.LockDirty(SceneData::EDirtyLockMode::LockAndAccumulate);
+
 	{
 		auto LPITaskParameters = PrimitiveData.MakeParameters()
 			.Read(PrimitiveData.SceneInfos)
@@ -5682,18 +5687,6 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 
 		});
 	}
-
-	// TODO: Move to a task
-	// Allows us to write (lock) the dirty masks below.
-	// Note: only actually waits on the LPI task if it has a write dependency on PrimitivesNeedingStaticMeshUpdate.
-	SceneData::Wait(PrimitiveData.MakeParameters()
-		.Write(PrimitiveData.PrimitivesNeedingStaticMeshUpdate)
-		.Write(PrimitiveData.PendingAddStaticMeshes));
-
-	// The LPI task was the last legal marker; from here on a mark is too late to be seen this update, so it
-	// asserts at its own call site rather than being dropped by the end of update reset.
-	PrimitiveData.PendingAddStaticMeshes.LockDirty();
-	PrimitiveData.PrimitivesNeedingStaticMeshUpdate.LockDirty();
 
 	{
 		SCOPED_NAMED_EVENT(UpdateStaticMeshes, FColor::Emerald);

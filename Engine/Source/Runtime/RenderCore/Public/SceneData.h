@@ -173,9 +173,20 @@ struct TChunkBitMask
 	TChunkBitMask(const TChunkBitMask&) = default;
 	TChunkBitMask& operator=(const TChunkBitMask&) = default;
 
-	/** Not movable by default (NumBits would need clearing) */
-	TChunkBitMask(TChunkBitMask&&) = delete;
-	TChunkBitMask& operator=(TChunkBitMask&&) = delete;
+	/** Hand-written moves: the source's NumBits must be reset to stay consistent with its emptied Words. */
+	TChunkBitMask(TChunkBitMask&& Other)
+		: Words(MoveTemp(Other.Words))
+		, NumBits(Other.NumBits)
+	{
+		Other.NumBits = 0;
+	}
+	TChunkBitMask& operator=(TChunkBitMask&& Other)
+	{
+		Words = MoveTemp(Other.Words);
+		NumBits = Other.NumBits;
+		Other.NumBits = 0;
+		return *this;
+	}
 
 	TArray<uint64, AllocatorType> Words;
 	int32 NumBits = 0;
@@ -417,9 +428,9 @@ using FChunkBitMask = TChunkBitMask<>;
 /**
  * Hierarchical dirty mask bit vector that uses 64-bit words to match the chunk size.
  * The hierarchy is summary mask (one bit per 64-bit word of Bits) allowing iteration to skip empty words efficiently.
- * The key differences to a general bit vector is that it 
- *  1. only allows setting bits, 
- *  2. always starts out false, 
+ * The key differences to a general bit vector is that it
+ *  1. only allows setting individual bits (bulk removal via ClearBits),
+ *  2. always starts out false,
   * 3. and keeps track of the number of set bits.
  */
 template <typename AllocatorType = FDefaultAllocator>
@@ -430,9 +441,22 @@ public:
 	THierarchicalDirtyMask(const THierarchicalDirtyMask&) = default;
 	THierarchicalDirtyMask& operator=(const THierarchicalDirtyMask&) = default;
 
-	/** Not movable by default (Count needs clearing) */
-	THierarchicalDirtyMask(THierarchicalDirtyMask&&) = delete;
-	THierarchicalDirtyMask& operator=(THierarchicalDirtyMask&&) = delete;
+	/** Hand-written moves: the source's Count must be reset to stay consistent with its emptied masks. */
+	THierarchicalDirtyMask(THierarchicalDirtyMask&& Other)
+		: Bits(MoveTemp(Other.Bits))
+		, ChunkSummary(MoveTemp(Other.ChunkSummary))
+		, Count(Other.Count)
+	{
+		Other.Count = 0;
+	}
+	THierarchicalDirtyMask& operator=(THierarchicalDirtyMask&& Other)
+	{
+		Bits = MoveTemp(Other.Bits);
+		ChunkSummary = MoveTemp(Other.ChunkSummary);
+		Count = Other.Count;
+		Other.Count = 0;
+		return *this;
+	}
 
 	bool  IsEmpty() const     { return Count == 0; }
 	int32 GetCount() const    { return Count; }
@@ -467,6 +491,34 @@ public:
 			DestWord |= AddedBits;
 			ChunkSummary.SetBit(ChunkIndex);
 			Count += (int32)FPlatformMath::CountBits64(AddedBits);
+		}
+	}
+
+	/** Clears every bit that is set in Other, keeping the summary and count exact. */
+	void ClearBits(const THierarchicalDirtyMask& Other)
+	{
+		if (IsEmpty() || Other.IsEmpty())
+		{
+			return;
+		}
+		for (typename TChunkBitMask<AllocatorType>::FSetBitIterator SummaryIt(Other.ChunkSummary); SummaryIt; ++SummaryIt)
+		{
+			const int32 ChunkIndex = SummaryIt.GetIndex();
+			if (ChunkIndex >= Bits.NumChunks())
+			{
+				break;
+			}
+			uint64& DestWord = Bits.Words[ChunkIndex];
+			const uint64 RemovedBits = DestWord & Other.Bits.GetChunkWord(ChunkIndex);
+			if (RemovedBits != 0ULL)
+			{
+				DestWord &= ~RemovedBits;
+				Count -= (int32)FPlatformMath::CountBits64(RemovedBits);
+				if (DestWord == 0ULL)
+				{
+					ChunkSummary.ClearBit(ChunkIndex);
+				}
+			}
 		}
 	}
 
@@ -735,6 +787,15 @@ public:
 
 class FBaseDataManager;
 
+/** What happens to marks made after LockDirty, see TBaseDataArray::LockDirty. */
+enum class EDirtyLockMode : uint8
+{
+	/** Marks after locking assert at the call site, but are kept (same as swap), this is used to detect unexpected cases where a process wants the full modification state before processing. */
+	LockForUpdate,
+	/** Marks after locking will be visible next frame, current frame mask is constant from here. */
+	LockAndAccumulate,
+};
+
 class FBaseDataArray
 {
 public:
@@ -755,21 +816,12 @@ public:
 
 	const TCHAR* GetDataTypeName() const { return DataTypeName; }
 
-	/**
-	 * True once this array's dirty marks have been locked for the rest of the update. They can still be read;
-	 * marking is an error until the dirty state is reset, so a consumer cannot miss a mark made behind its back.
-	 */
-	bool IsDirtyLocked() const { return bDirtyLocked; }
-
 	/** Dependency-tracking resource ID, in the owning dependency manager's ID space. Defined after FBaseDataManager. */
 	int32 GetResourceId() const;
 
 	FBaseDataManager& GetManager() const { return Manager; }
 
 protected:
-	void SetDirtyLocked() { bDirtyLocked = true; }
-	void ClearDirtyLocked() { bDirtyLocked = false; }
-
 	friend FBaseDataManager;
 	template <typename InDataTraitsType> 
 	friend class TDataManager;
@@ -777,7 +829,6 @@ protected:
 	FBaseDataManager& Manager;
 	int32 RegistrationId = INDEX_NONE;
 	const TCHAR* DataTypeName = TEXT("");
-	bool bDirtyLocked = false;
 
 #if SCENE_DATA_DEBUG_ACCESS_RACES_DYNAMIC
 private:
@@ -902,21 +953,54 @@ public:
 	public:
 		FBaseDirtyState(const FBaseDataManager* InOwner) : Owner(InOwner) {}
 
+		/** Per-member dirty-lock state: EDirtyLockMode plus the unlocked default. */
+		enum class ELockState : uint8
+		{
+			Unlocked,
+			Locked,
+			Swapped,
+		};
+
 		void MarkDirty(int32 MemberId, int32 ElementIndex)
 		{
-			DirtyMasks[MemberId].PadToNum(Owner->IdAllocator.GetMaxAllocatedIdChunked());
-			DirtyMasks[MemberId].SetBit(ElementIndex);
+			FHierarchicalDirtyMask& Mask = ResolveMaskForMarking(MemberId);
+			Mask.PadToNum(Owner->IdAllocator.GetMaxAllocatedIdChunked());
+			Mask.SetBit(ElementIndex);
 		}
 
 		void MarkAllDirty(int32 MemberId)
 		{
-			FHierarchicalDirtyMask& Mask = DirtyMasks[MemberId];
+			FHierarchicalDirtyMask& Mask = ResolveMaskForMarking(MemberId);
 			Mask.PadToNum(Owner->IdAllocator.GetMaxAllocatedIdChunked());
 
 			const FChunkBitMask& AllocatedMask = Owner->GetAllocatedIdMask();
 			for (int32 ChunkIndex = 0; ChunkIndex < Mask.GetBits().NumChunks(); ++ChunkIndex)
 			{
 				Mask.SetChunkWord(ChunkIndex, AllocatedMask.GetChunkWord(ChunkIndex));
+			}
+		}
+
+		void SetDirtyLocked(int32 MemberId, EDirtyLockMode Mode)
+		{
+			check(LockStates[MemberId] == ELockState::Unlocked);
+			LockStates[MemberId] = Mode == EDirtyLockMode::LockAndAccumulate ? ELockState::Swapped : ELockState::Locked;
+		}
+
+		ELockState GetLockState(int32 MemberId) const
+		{
+			return LockStates.IsValidIndex(MemberId) ? LockStates[MemberId] : ELockState::Unlocked;
+		}
+
+		/** Removes this update's deleted IDs from every member's dirty marks; dead IDs stay visible only in the deleted mask. */
+		void ClearDeletedMarks()
+		{
+			if (DeletedMask.IsEmpty())
+			{
+				return;
+			}
+			for (FHierarchicalDirtyMask& Mask : DirtyMasks)
+			{
+				Mask.ClearBits(DeletedMask);
 			}
 		}
 
@@ -949,16 +1033,50 @@ public:
 		{
 			DeletedMask.Reset();
 			AddedMask.Reset();
-			for (FHierarchicalDirtyMask& Mask : DirtyMasks)
+			for (int32 MaskIndex = 0; MaskIndex < DirtyMasks.Num(); ++MaskIndex)
 			{
-				Mask.Reset();
+				DirtyMasks[MaskIndex].Reset();
+				if (NextDirtyMasks.IsValidIndex(MaskIndex) && !NextDirtyMasks[MaskIndex].IsEmpty())
+				{
+					// Any dirty marks done after locking becomes visible at this point.
+					// The swap lets us retain both allocations for reuse.
+					Swap(DirtyMasks[MaskIndex], NextDirtyMasks[MaskIndex]);
+				}
 			}
+			for (ELockState& LockState : LockStates)
+			{
+				LockState = ELockState::Unlocked;
+			}
+		}
+
+		void LockAllocations(int32 NumMembers)
+		{
+			DirtyMasks.SetNum(NumMembers);
+			NextDirtyMasks.SetNum(NumMembers);
+			LockStates.SetNum(NumMembers);
+			
+			ClearDeletedMarks();
 		}
 
 		FHierarchicalDirtyMask DeletedMask;
 		FHierarchicalDirtyMask AddedMask;
 		TArray<FHierarchicalDirtyMask> DirtyMasks;
+		/** Marks made after LockDirty are stored here, while reads see the DirtyMasks still. Becomes DirtyMasks at Reset. */
+		TArray<FHierarchicalDirtyMask> NextDirtyMasks;
+		TArray<ELockState> LockStates;
 		const FBaseDataManager* Owner = nullptr;
+
+	private:
+		FHierarchicalDirtyMask& ResolveMaskForMarking(int32 MemberId)
+		{
+			const ELockState LockState = GetLockState(MemberId);
+			if (LockState != ELockState::Unlocked)
+			{
+				checkf(LockState != ELockState::Locked, TEXT("The dirty marks for %s are locked for the rest of this update."), Owner->DataArrays[MemberId]->GetDataTypeName());
+				return NextDirtyMasks[MemberId];
+			}
+			return DirtyMasks[MemberId];
+		}
 	};
 
 	int32 RegisterDataArray(FBaseDataArray* Array)
@@ -1067,14 +1185,12 @@ public:
 
 	void MarkDirty(typename FDataManager::FId Id)
 	{
-		checkf(!IsDirtyLocked(), TEXT("The dirty marks for %s are locked for the rest of this update; this mark would be discarded by the end of update reset without any consumer seeing it."), GetDataTypeName());
 		DataManager.MarkDirty(GetRegistrationId(), Id);
 	}
 
 	/** Marks every allocated ID dirty, for the cases where a global input invalidates all elements at once. */
 	void MarkAllDirty()
 	{
-		checkf(!IsDirtyLocked(), TEXT("The dirty marks for %s are locked for the rest of this update; these marks would be discarded by the end of update reset without any consumer seeing them."), GetDataTypeName());
 		DataManager.MarkAllDirty(GetRegistrationId());
 	}
 
@@ -1094,17 +1210,16 @@ public:
 	}
 
 	/**
-	 * Closes this array's dirty marks to further marking for the rest of the update; they can still be read. A
-	 * consumer locks before reading, so a mark that would arrive too late to be seen asserts at its call site
-	 * instead of being discarded by the end of update reset. Released with the dirty state at end of update.
+	 * Closes this array's dirty marks to further marking for the rest of the update. They can still be read, but new marks will not be visible.
+	 * There are two modes:
+	 *  EDirtyLockMode::LockForUpdate (default) - triggers a check if any marks are done after the lock, and before EndUpdate(), this should be used to detect unexpected writes.
+	 *  EDirtyLockMode::LockAndAccumulate - Permits writing after the lock, which then writes into a new dirty state. These marks will not be visible until _after_ EndUpdate()
 	 */
-	void LockDirty()
+	void LockDirty(EDirtyLockMode Mode = EDirtyLockMode::LockForUpdate)
 	{
-#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
-		// Locking closes the dirty marks to other writers, so it needs the same write rights that marking does.
-		FBaseAccessContext::FWriteScope Scope(DataManager.ResolveAccessContext(), GetResourceId(), FBaseAccessContext::ESyncMode::ValidateOnly);
-#endif
-		SetDirtyLocked();
+		// Locking needs to validate and sync wrt writers only, as readers are unaffected (the read mask stays in place).
+		FBaseAccessContext::FReadScope Scope(DataManager.ResolveAccessContext(), GetResourceId());
+		DataManager.LockDirty(GetRegistrationId(), Mode);
 	}
 
 	/**
@@ -3012,6 +3127,11 @@ public:
 		DirtyState.MarkAllDirty(MemberId);
 	}
 
+	void LockDirty(int32 MemberId, EDirtyLockMode Mode)
+	{
+		DirtyState.SetDirtyLocked(MemberId, Mode);
+	}
+
 	bool IsDirty(int32 MemberId, FId ElementId) const
 	{
 		check(ElementId.IsValid());
@@ -3078,7 +3198,7 @@ public:
 			AccessContext.EndWriteAccess(Array->GetResourceId());
 		}
 		LockAllocationsInternal(DirtyState.DeletedMask.GetBits(), DirtyState.AddedMask.GetBits());
-		DirtyState.DirtyMasks.SetNum(DataArrays.Num());
+		DirtyState.LockAllocations(DataArrays.Num());
 	}
 };
 
@@ -3114,14 +3234,36 @@ public:
 	FParameters& Write(ArrayType& DataArray, EAccessFlags Flags = EAccessFlags::Default)
 	{
 		CheckSameDomain(DataArray.GetManager().GetDependencyManager());
+		const ELockState LockState = DataArray.DataManager.DirtyState.GetLockState(DataArray.GetRegistrationId());
+		checkf(LockState != ELockState::Locked, TEXT("Declaring write access to %s, whose dirty marks are locked for the rest of this update."), DataArray.GetDataTypeName());
 		WriteDependencies.Emplace(DataArray.GetResourceId(), Flags);
 		AddManager<typename ArrayType::FDataManager>(DataArray.DataManager);
 		return *this;
 	}
 
 	template <typename ManagerType>
+	FParameters& Write(TDataArray<void, EMapping::DirtyFlag, ManagerType>& DataArray, EAccessFlags Flags = EAccessFlags::Default)
+	{
+		CheckSameDomain(DataArray.GetManager().GetDependencyManager());
+		const ELockState LockState = DataArray.DataManager.DirtyState.GetLockState(DataArray.GetRegistrationId());
+		checkf(LockState != ELockState::Locked, TEXT("Declaring write access to %s, whose dirty marks are locked for the rest of this update."), DataArray.GetDataTypeName());
+		// If the dirty mask is swapped we record this as a Read event to avoid waits vs other Reads (that are allowed to read the now-constant mask in parallel).
+		// TODO: This causes false dependencies with Writes as they will synchronize all Reads (including this one, which is correct but also includes any independent read to the swapped mask).
+		//       In the future, this may be resolved by tracking the dependencies under different resource IDs.
+		// Note: RecordAsReadEvent does not change that this will wait on all previous events, just how it looks to subsequents.
+		if (LockState == ELockState::Swapped)
+		{
+			Flags |= EAccessFlags::RecordAsReadEvent;
+		}
+		WriteDependencies.Emplace(DataArray.GetResourceId(), Flags);
+		AddManager<ManagerType>(DataArray.DataManager);
+		return *this;
+	}
+
+	/** Declares read access to EVERY resource in the manager. This makes the task an implicit dependent of all writers; prefer declaring the specific arrays the task reads. */
+	template <typename ManagerType>
 	requires std::is_base_of_v<FBaseDataManager, ManagerType>
-	FParameters& Read(ManagerType& DataManager, EAccessFlags Flags = EAccessFlags::Default)
+	FParameters& ReadAll(ManagerType& DataManager, EAccessFlags Flags = EAccessFlags::Default)
 	{
 		CheckSameDomain(DataManager.GetDependencyManager());
 		const int32 BaseResourceIdOffset = DataManager.GetBaseResourceIdOffset();
@@ -3133,9 +3275,10 @@ public:
 		return *this;
 	}
 
+	/** Declares write access to EVERY resource in the manager - a full barrier against all other access. Intended for manager-lifecycle work (e.g. EndUpdate); prefer declaring the specific arrays the task writes. */
 	template <typename ManagerType>
 	requires std::is_base_of_v<FBaseDataManager, ManagerType>
-	FParameters& Write(ManagerType& DataManager, EAccessFlags Flags = EAccessFlags::Default)
+	FParameters& WriteAll(ManagerType& DataManager, EAccessFlags Flags = EAccessFlags::Default)
 	{
 		CheckSameDomain(DataManager.GetDependencyManager());
 		const int32 BaseResourceIdOffset = DataManager.GetBaseResourceIdOffset();
@@ -3175,6 +3318,8 @@ public:
 #endif
 
 private:
+	using ELockState = FBaseDataManager::FBaseDirtyState::ELockState;
+
 	void CheckSameDomain(const FDependencyManager& InDependencyManager) const
 	{
 		checkf(&DependencyManager == &InDependencyManager, TEXT("FParameters spans multiple dependency managers; a task targets exactly one synchronization domain."));
@@ -3392,7 +3537,7 @@ inline void TDataManager<InDataTraitsType>::EndUpdate()
 	// Add a write dep for all arrays, this protects both the CoW data and the dirty state
 	// For the CoW data - we don't need a full write barrier we just need a barrier vs the preceeding tasks that are possibly using it, but we don't need subsequent tasks to see this as a write (because they are not allowed to use CoW data, it is disabled in EProcessingStage::None)
 	// For the dirty state - it is the same no subsequently launched work may _read_ the dirty state, and thus would need to add a write barrier to access it.
-	auto Params = MakeParameters().Write(*this, EAccessFlags::RecordAsReadEvent | EAccessFlags::Dependency);
+	auto Params = MakeParameters().WriteAll(*this, EAccessFlags::RecordAsReadEvent | EAccessFlags::Dependency);
 	AddProcessingTask(Params, [this]()
 	{
 		FBaseAccessContext& AccessContext = ResolveAccessContext();
@@ -3400,7 +3545,6 @@ inline void TDataManager<InDataTraitsType>::EndUpdate()
 		{
 			FBaseAccessContext::FWriteScope Scope(AccessContext, Array->GetResourceId());
 			Array->CommitCoWWrites();
-			Array->ClearDirtyLocked();
 		}
 		DirtyState.Reset();
 	});
@@ -3411,7 +3555,7 @@ template <typename InDataTraitsType>
 inline void TDataManager<InDataTraitsType>::BeginReadOnlyUntracked()
 {
 	// Add a write dep for all arrays to enforce a barrier.
-	auto Params = MakeParameters().Write(*this);
+	auto Params = MakeParameters().WriteAll(*this);
 	AddProcessingTask(Params, [this]()
 	{
 	});

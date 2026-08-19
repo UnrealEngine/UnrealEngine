@@ -181,7 +181,8 @@ void FIndirectLightingSceneExtension::AddAllocationUpdateTask(FRDGBuilder& Graph
 	}
 
 	auto Params = Scene.PrimitiveData.MakeParameters()
-		.Read(Scene.PrimitiveData)
+		.Read(Scene.PrimitiveData.SceneInfos)
+		.Read(Scene.PrimitiveData.PendingAddToScene)
 		.Write(Allocations);
 
 	AllocationUpdateTask = SceneData::AddSetupTask(GraphBuilder, Params, [this]
