@@ -45,7 +45,7 @@ public:
 		: TCommands<FCameraCutTrackCommands>
 	(
 		"CameraCutTrack",
-		NSLOCTEXT("Contexts", "CameraCutTrack", "CameraCutTrack"),
+		NSLOCTEXT("Contexts", "CameraCutTrack", "Camera Cut Track"),
 		NAME_None, // "MainFrame" // @todo Fix this crash
 		FAppStyle::GetAppStyleSetName() // Icon Style Set
 	)

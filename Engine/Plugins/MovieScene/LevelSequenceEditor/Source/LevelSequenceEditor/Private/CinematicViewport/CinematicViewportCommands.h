@@ -18,7 +18,7 @@ class FCinematicViewportCommands : public TCommands<FCinematicViewportCommands>
 public:
 	FCinematicViewportCommands() : TCommands<FCinematicViewportCommands>
 	(
-		"Cinematic Viewport",
+		"CinematicViewport",
 		NSLOCTEXT("Contexts", "CinematicViewport", "Cinematic Viewport"),
 		NAME_None,
 		FAppStyle::GetAppStyleSetName() // Icon Style Set
