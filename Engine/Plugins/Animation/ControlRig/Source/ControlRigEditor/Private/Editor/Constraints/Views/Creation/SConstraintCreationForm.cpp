@@ -58,6 +58,7 @@ void SConstraintCreationForm::Construct(
 		.FillContentHeight(1.f)
 		[
 			SNew(SScrollBox)
+			.ScrollBarRightClickDragAllowed(true)
 
 			+SScrollBox::Slot()
 			[
@@ -129,7 +130,8 @@ void SConstraintCreationForm::SetUpDetailsViews()
 	FDetailsViewArgs DetailsViewArgs;
 	DetailsViewArgs.bAllowSearch = false;
 	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
-	
+	DetailsViewArgs.bShowScrollBar = false;
+
 	MainDetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 	OptionsDetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 
