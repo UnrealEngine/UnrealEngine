@@ -53,6 +53,7 @@ public:
 
 		// Reset the compute UAV tracker since the renderer must re-bind all resources after changing a shader.
 		Tracker->ResetUAVState(RHIValidation::EUAVMode::Compute);
+		State.BoundUniformBuffers.Reset();
 
 		State.StaticUniformBuffers.bInSetPipelineStateCall = true;
 		RHIContext->RHISetComputePipelineState(ComputePipelineState);
@@ -323,6 +324,14 @@ public:
 
 	virtual void RHISetStaticUniformBuffer(FUniformBufferStaticSlot Slot, FRHIUniformBuffer* UniformBuffer) override final
 	{
+		// Record it the way the multi-slot version does, otherwise ValidateBoundUniformBuffers cannot see buffers bound one slot at a time.
+		TArray<FRHIUniformBuffer*>& Bindings = State.StaticUniformBuffers.Bindings;
+		if (Slot >= Bindings.Num())
+		{
+			Bindings.SetNumZeroed(Slot + 1);
+		}
+		Bindings[Slot] = UniformBuffer;
+
 		RHIContext->RHISetStaticUniformBuffer(Slot, UniformBuffer);
 	}
 
@@ -517,6 +526,7 @@ public:
 
 		// Reset the compute UAV tracker since the renderer must re-bind all resources after changing a shader.
 		Tracker->ResetUAVState(RHIValidation::EUAVMode::Compute);
+		State.BoundUniformBuffers.Reset();
 
 		State.StaticUniformBuffers.bInSetPipelineStateCall = true;
 		RHIContext->RHISetComputePipelineState(ComputePipelineState);
@@ -825,6 +835,7 @@ public:
 
 		// Setting a new PSO unbinds all previous bound resources
 		Tracker->ResetUAVState(RHIValidation::EUAVMode::Graphics);
+		State.BoundUniformBuffers.Reset();
 
 		State.StaticUniformBuffers.bInSetPipelineStateCall = true;
 		RHIContext->RHISetGraphicsPipelineState(GraphicsState, StencilRef, bApplyAdditionalState);
@@ -848,6 +859,7 @@ public:
 
 		// Setting a new PSO unbinds all previous bound resources
 		Tracker->ResetUAVState(RHIValidation::EUAVMode::Graphics);
+		State.BoundUniformBuffers.Reset();
 
 		State.StaticUniformBuffers.bInSetPipelineStateCall = true;
 		RHIContext->RHISetGraphicsPipelineState(PsoInit, StencilRef, bApplyAdditionalState);
@@ -925,6 +937,14 @@ public:
 
 	virtual void RHISetStaticUniformBuffer(FUniformBufferStaticSlot Slot, FRHIUniformBuffer* UniformBuffer) override final
 	{
+		// Record it the way the multi-slot version does, otherwise ValidateBoundUniformBuffers cannot see buffers bound one slot at a time.
+		TArray<FRHIUniformBuffer*>& Bindings = State.StaticUniformBuffers.Bindings;
+		if (Slot >= Bindings.Num())
+		{
+			Bindings.SetNumZeroed(Slot + 1);
+		}
+		Bindings[Slot] = UniformBuffer;
+
 		RHIContext->RHISetStaticUniformBuffer(Slot, UniformBuffer);
 	}
 
