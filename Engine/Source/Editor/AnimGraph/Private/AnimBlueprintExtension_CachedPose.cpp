@@ -26,6 +26,17 @@ void UAnimBlueprintExtension_CachedPose::HandlePreProcessAnimationNodes(TArrayVi
 		if(UAnimGraphNode_SaveCachedPose* SavePoseRoot = Cast<UAnimGraphNode_SaveCachedPose>(Node))
 		{
 			//@TODO: Ideally we only add these if there is a UseCachedPose node referencing them, but those can be anywhere and are hard to grab
+			if(UAnimGraphNode_SaveCachedPose* const* ExistingNode = SaveCachedPoseNodes.Find(SavePoseRoot->CacheName))
+			{
+				// A shared name makes every reference to it ambiguous, including the ones
+				// UAnimGraphNode_UseCachedPose::EarlyValidation re-resolves when its stored reference goes stale
+				if(*ExistingNode != SavePoseRoot)
+				{
+					InCompilationContext.GetMessageLog().Error(*FString::Printf(TEXT("@@ and @@ share the cache name '%s'. Cache names must be unique."), *SavePoseRoot->CacheName), *ExistingNode, SavePoseRoot);
+				}
+				continue;
+			}
+
 			SaveCachedPoseNodes.Add(SavePoseRoot->CacheName, SavePoseRoot);
 		}
 	}
