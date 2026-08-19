@@ -1410,12 +1410,8 @@ FReply FSequencerTimeSliderController::OnMouseButtonUp_MouseDragType(SWidget& Wi
 				ViewRange = TRange<double>(MouseDownStart.FrameNumber / TickResolution, InMouseTime.FrameNumber / TickResolution);
 			}
 			
-			TimeSliderArgs.OnViewRangeChanged.ExecuteIfBound(ViewRange, EViewRangeInterpolation::Immediate);
-			if (!TimeSliderArgs.ViewRange.IsBound())
-			{
-				// The output is not bound to a delegate so we'll manage the value ourselves
-				TimeSliderArgs.ViewRange.Set(ViewRange);
-			}
+			// Route through SetViewRange so a sub frame marquee cannot publish a degenerate view range
+			SetViewRange(ViewRange.GetLowerBoundValue(), ViewRange.GetUpperBoundValue(), EViewRangeInterpolation::Immediate);
 		}
 	}
 	else if (bMouseDownInRegion
@@ -2729,10 +2725,11 @@ void FSequencerTimeSliderController::ClampViewRange(double& NewRangeMin, double&
 
 void FSequencerTimeSliderController::SetViewRange( double NewRangeMin, double NewRangeMax, EViewRangeInterpolation Interpolation )
 {
-	// It's possible to quickly drag the outliner / track area splitter and trigger 0 value calls to
-	// this function when the parent widget is sized smaller than the outliner. Guard against this 
-	// "infinite" zoom to avoid SlateVertex buffer overflow ensure being triggered.
-	if (NewRangeMin == 0.f || NewRangeMax == 0.f)
+	// Undersized splitter drags can produce degenerate values that cause an infinite zoom.
+	// Reject only fully degenerate inputs so ranges starting or ending at 0 still apply where the clamp range allows.
+	if ((NewRangeMin == 0.0 && NewRangeMax == 0.0)
+		|| !FMath::IsFinite(NewRangeMin)
+		|| !FMath::IsFinite(NewRangeMax))
 	{
 		return;
 	}
@@ -2754,8 +2751,32 @@ void FSequencerTimeSliderController::SetViewRange( double NewRangeMin, double Ne
 		NewRangeMax = NewRangeMin + MinVisibleTimeRange;
 	}
 
-	// Clamp to the clamp range
-	const TRange<double> NewRange = TRange<double>::Intersection(TRange<double>(NewRangeMin, NewRangeMax), ExistingClampRange);
+	// Clamp to the clamp range, dropping empty intersections instead of publishing them
+	TRange<double> NewRange = TRange<double>::Intersection(TRange<double>(NewRangeMin, NewRangeMax), ExistingClampRange);
+	if (NewRange.IsEmpty())
+	{
+		return;
+	}
+
+	// Re-apply the minimum size when the intersection shrank the range below it, capped to the clamp range.
+	// A clamp bound can be open, and a clamp narrower than the minimum caps the result to the whole clamp range.
+	if (NewRange.Size<double>() < MinVisibleTimeRange)
+	{
+		double ExpandedMax = NewRange.GetLowerBoundValue() + MinVisibleTimeRange;
+		if (!ExistingClampRange.GetUpperBound().IsOpen())
+		{
+			ExpandedMax = FMath::Min(ExpandedMax, ExistingClampRange.GetUpperBoundValue());
+		}
+
+		double ExpandedMin = ExpandedMax - MinVisibleTimeRange;
+		if (!ExistingClampRange.GetLowerBound().IsOpen())
+		{
+			ExpandedMin = FMath::Max(ExpandedMin, ExistingClampRange.GetLowerBoundValue());
+		}
+
+		NewRange = TRange<double>(ExpandedMin, ExpandedMax);
+	}
+
 	TimeSliderArgs.OnViewRangeChanged.ExecuteIfBound( NewRange, Interpolation );
 
 	if( !TimeSliderArgs.ViewRange.IsBound() )
@@ -2767,6 +2788,15 @@ void FSequencerTimeSliderController::SetViewRange( double NewRangeMin, double Ne
 
 void FSequencerTimeSliderController::SetClampRange( double NewRangeMin, double NewRangeMax )
 {
+	// Reject degenerate input, a non finite, inverted, or narrower than one tick clamp range would permanently freeze the view
+	const double MinVisibleTimeRange = FFrameNumber(1) / GetTickResolution();
+	if (!FMath::IsFinite(NewRangeMin)
+		|| !FMath::IsFinite(NewRangeMax)
+		|| NewRangeMax - NewRangeMin < MinVisibleTimeRange)
+	{
+		return;
+	}
+
 	const TRange<double> NewRange(NewRangeMin, NewRangeMax);
 
 	TimeSliderArgs.OnClampRangeChanged.ExecuteIfBound(NewRange);

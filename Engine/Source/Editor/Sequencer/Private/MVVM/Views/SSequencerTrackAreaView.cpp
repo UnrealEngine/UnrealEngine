@@ -79,34 +79,31 @@ void SSequencerTrackAreaView::UpdateHoverStates(const FGeometry& MyGeometry, con
 
 void SSequencerTrackAreaView::OnResized(const FVector2D& OldSize, const FVector2D& NewSize)
 {
-	// Zoom by the difference in horizontal size
-	const float Difference = OldSize.X - SizeLastFrame->X;
-	TRange<double> OldRange = TimeSliderController->GetViewRange().GetAnimationTarget();
-
-	double NewRangeMin = OldRange.GetLowerBoundValue();
-	double NewRangeMax = OldRange.GetUpperBoundValue() + (Difference * OldRange.Size<double>() / SizeLastFrame->X);
-
-	TRange<double> ClampRange = TimeSliderController->GetClampRange();
-
-	if (NewRangeMin < ClampRange.GetLowerBoundValue() || NewRangeMax > ClampRange.GetUpperBoundValue())
+	if (TimeSliderController.IsValid())
 	{
-		double NewClampRangeMin = NewRangeMin < ClampRange.GetLowerBoundValue() ? NewRangeMin : ClampRange.GetLowerBoundValue();
-		double NewClampRangeMax = NewRangeMax > ClampRange.GetUpperBoundValue() ? NewRangeMax : ClampRange.GetUpperBoundValue();
-
-		TimeSliderController->SetClampRange(NewClampRangeMin, NewClampRangeMax);
+		TimeSliderController->RescaleViewRange(OldSize.X, NewSize.X);
 	}
-
-	TimeSliderController->SetViewRange(
-		NewRangeMin, NewRangeMax,
-		EViewRangeInterpolation::Immediate
-	);
 }
 
 FReply SSequencerTrackAreaView::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 {
 	using namespace UE::Sequencer;
 
-	TSharedPtr<SOutlinerView> Outliner = WeakOutliner.Pin();
+	bAllowDrop = false;
+	DropFrameRange.Reset();
+	WeakDroppedItem = nullptr;
+
+	const TSharedPtr<SOutlinerView> Outliner = WeakOutliner.Pin();
+	if (!Outliner.IsValid())
+	{
+		return STrackAreaView::OnDragOver(MyGeometry, DragDropEvent);
+	}
+
+	const TSharedPtr<FTrackAreaViewModel> ViewModel = WeakViewModel.Pin();
+	if (!ViewModel.IsValid())
+	{
+		return STrackAreaView::OnDragOver(MyGeometry, DragDropEvent);
+	}
 
 	TViewModelPtr<IOutlinerExtension> DroppedItem = Outliner->HitTestNode(MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition()).Y);
 	if (DroppedItem && DroppedItem.AsModel()->IsA<FOutlinerSpacer>())
@@ -116,10 +113,6 @@ FReply SSequencerTrackAreaView::OnDragOver(const FGeometry& MyGeometry, const FD
 
 	WeakDroppedItem = DroppedItem;
 
-	bAllowDrop = false;
-	DropFrameRange.Reset();
-
-	TSharedPtr<FTrackAreaViewModel> ViewModel = WeakViewModel.Pin();
 	FSequencerEditorViewModel* EditorViewModel = ViewModel->GetEditor()->CastThisChecked<FSequencerEditorViewModel>();
 	TSharedPtr<FSequencer> Sequencer = EditorViewModel->GetSequencerImpl();
 
@@ -165,15 +158,30 @@ FReply SSequencerTrackAreaView::OnDragOver(const FGeometry& MyGeometry, const FD
 		}
 	}
 
-	return SPanel::OnDragOver(MyGeometry, DragDropEvent);
+	return STrackAreaView::OnDragOver(MyGeometry, DragDropEvent);
 }
 
 FReply SSequencerTrackAreaView::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 {
-	WeakDroppedItem = WeakOutliner.Pin()->HitTestNode(MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition()).Y);
-	TSharedPtr<FViewModel> DroppedItem  = WeakDroppedItem.Pin();
+	bAllowDrop = false;
+	DropFrameRange.Reset();
+	WeakDroppedItem = nullptr;
 
-	TSharedPtr<FTrackAreaViewModel> ViewModel = WeakViewModel.Pin();
+	const TSharedPtr<SOutlinerView> Outliner = WeakOutliner.Pin();
+	if (!Outliner.IsValid())
+	{
+		return STrackAreaView::OnDrop(MyGeometry, DragDropEvent);
+	}
+
+	const TSharedPtr<FTrackAreaViewModel> ViewModel = WeakViewModel.Pin();
+	if (!ViewModel.IsValid())
+	{
+		return STrackAreaView::OnDrop(MyGeometry, DragDropEvent);
+	}
+
+	WeakDroppedItem = Outliner->HitTestNode(MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition()).Y);
+	TSharedPtr<FViewModel> DroppedItem = WeakDroppedItem.Pin();
+
 	FSequencerEditorViewModel* EditorViewModel = ViewModel->GetEditor()->CastThisChecked<FSequencerEditorViewModel>();
 	TSharedPtr<FSequencer> Sequencer = EditorViewModel->GetSequencerImpl();
 
@@ -221,7 +229,7 @@ FReply SSequencerTrackAreaView::OnDrop(const FGeometry& MyGeometry, const FDragD
 
 	WeakDroppedItem = nullptr;
 
-	return SPanel::OnDrop(MyGeometry, DragDropEvent);
+	return STrackAreaView::OnDrop(MyGeometry, DragDropEvent);
 }
 
 } // namespace Sequencer
