@@ -6,7 +6,6 @@
 #include "Assets/AssetTypes.h"
 #include "EntitySkeletalAnimation.h"
 #include "EntitySkeleton.h"
-#include "Mass/EntityModifierRelevancyFragment.h"
 #include "Mass/EntitySkeletonModifierSystemFragment.h"
 #include "Mass/EntityTimerFragment.h"
 #include "Mass/MassUtils.h"
@@ -31,28 +30,16 @@ UClass* UEntityUAFSystemImpl::GetImplType() const
 	return verse::uaf_system::StaticClass();
 }
 
-void UEntityUAFSystemImpl::OnRelevantWith(TInterfaceInstance<verse::modifier> InModifier, TNotNull<IEntityModifierRelevancyTarget*> InTarget) const
-{
-	UEntitySkeletonModifierStackImpl* StackImpl = Cast<UEntitySkeletonModifierStackImpl>(InTarget);
-	FMeshEntityComponentImpl_Skinned* MeshImpl = StackImpl ? StackImpl->GetMeshImpl() : nullptr;
-	if (MeshImpl)
-	{
-		EnsureUAFDataPresent(InModifier, MeshImpl);
-	}
-}
-
 void UEntityUAFSystemImpl::OnModifierCreate(TInterfaceInstance<verse::modifier> InModifier) const
 {
 	TNonNullPtr<verse::skeletal_animation> SkeletalAnimation = CastChecked<verse::skeletal_animation>(InModifier.GetObject().Get());
 
 	FEntityTimerFragment TimerFragment(SkeletalAnimation, std::numeric_limits<double>::infinity());
 	FEntitySkeletonModifierSystemFragment SystemFragment;
-	FEntityModifierRelevancyFragment RelevancyFragment(SkeletalAnimation);
 	SkeletalAnimation->SetMassEntityHandle(verse::Easing::MassUtils::CreateEntity(InModifier.GetObject(),
-	{ 
-		FConstStructView::Make(TimerFragment), 
+	{
+		FConstStructView::Make(TimerFragment),
 		FConstStructView::Make(SystemFragment),
-		FConstStructView::Make(RelevancyFragment),
 	}));
 }
 

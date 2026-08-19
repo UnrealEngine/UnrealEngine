@@ -11,18 +11,26 @@ class UEntityModifierRelevancyTarget : public UInterface
 	GENERATED_BODY()
 };
 
-// Interface used to supply a generational counter that allows modifier relevancy to specific 
-// root objects to be calculated 
+// Interface for an object that modifiers can be relevant to (e.g. a skeleton modifier stack driving a mesh).
+//
+// Relevancy is set membership: the target reconciles the set of modifiers reachable from its own contents and
+// delivers UEntityModifierBase::OnRelevantWith / OnRemoveRelevantWith from the resulting diff. There is no
+// separate relevancy state that can disagree with the target's contents.
+//
+// Structural change is signalled as an event via InvalidateStructure() rather than polled for.
+// UEntityModifierRelevancySubsystem drains the pending set once per frame, before actors tick.
 class IEntityModifierRelevancyTarget
 {
 	GENERATED_BODY()
 
 public:
-	// Get the generation of this target.
-	virtual uint32 GetGeneration() const = 0;
+	// Mark this target's structure as needing reconciliation.
+	// Coalesced: repeated calls before the pending reconcile runs are cheap, and calling this from inside a
+	// reconcile re-arms for the next tick rather than recursing.
+	virtual void InvalidateStructure() = 0;
 
-	// Bump the generation of this target.
-	virtual void BumpGeneration() = 0;
+	// Run this target's pending reconcile. No-op when nothing is pending.
+	virtual void ReconcilePendingStructure() = 0;
 
 	// Get the object of this relevancy target, assumed to a networked object that provides relevancy to a modifier
 	virtual TObjectPtr<UObject> GetNetRelevantObject() const = 0;

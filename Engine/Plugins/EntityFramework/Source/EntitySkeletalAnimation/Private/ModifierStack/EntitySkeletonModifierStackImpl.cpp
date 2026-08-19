@@ -6,8 +6,10 @@
 #include "Module/AnimNextModuleInitMethod.h"
 #include "VerseModifierStack.h"
 #include "Cancelable.h"
+#include "Engine/World.h"
 #include "Entity.h"
 #include "EntityEasingModifier.h"
+#include "EntityModifierRelevancySubsystem.h"
 #include "EntitySkeleton.h"
 #include "EntityVerseEngineSubsystem.h"
 #include "IEntitySkeletonModifierImplInterface.h"
@@ -40,8 +42,14 @@ void UEntitySkeletonModifierStackImpl::OnModifierRemoved(const FVerseModifierSta
 
 void UEntitySkeletonModifierStackImpl::OnModifiersChanged()
 {
-	BumpStructureGeneration();
-	ReconcileModifierSystems();
+	// Redundant with OnStructureChanged in practice, since every OnModifiersChanged caller bumps the structure
+	// generation first. Kept so the stack still reconciles if a future caller does not.
+	InvalidateStructure();
+}
+
+void UEntitySkeletonModifierStackImpl::OnStructureChanged()
+{
+	InvalidateStructure();
 }
 
 FUAFWeakSystemReference UEntitySkeletonModifierStackImpl::GetRenderOutputSystemRef() const
@@ -64,14 +72,44 @@ FUAFWeakSystemReference UEntitySkeletonModifierStackImpl::GetRenderOutputSystemR
 	return FUAFWeakSystemReference();
 }
 
-uint32 UEntitySkeletonModifierStackImpl::GetGeneration() const
+void UEntitySkeletonModifierStackImpl::InvalidateStructure()
 {
-	return GetStructureGeneration();
+	// Already queued - nothing to do. This makes repeated invalidation within a frame free, which matters because
+	// every modifier that finishes creating invalidates the stack it belongs to.
+	if (bReconcilePending)
+	{
+		return;
+	}
+
+	UWorld* World = GetStack()->GetWorld();
+	UEntityModifierRelevancySubsystem* RelevancySubsystem = World ? World->GetSubsystem<UEntityModifierRelevancySubsystem>() : nullptr;
+	if (RelevancySubsystem == nullptr)
+	{
+		// Deliberately leave bReconcilePending clear so that a later invalidation retries, rather than latching this
+		// stack out of reconciliation for good. Nothing will drain us in the meantime, which shows up as a mesh stuck
+		// in its ref pose, so make it loud rather than letting it look like an animation bug.
+		UE_LOGF(LogEntitySkeletalAnimation, Warning, "UEntitySkeletonModifierStackImpl::InvalidateStructure: no UEntityModifierRelevancySubsystem for world %ls; this stack will not be reconciled.", World ? *World->GetName() : TEXT("<null>"));
+		return;
+	}
+
+	// bReconcilePending means 'queued', so only set it once the enqueue has actually happened.
+	bReconcilePending = true;
+	RelevancySubsystem->MarkPendingReconcile(this);
 }
 
-void UEntitySkeletonModifierStackImpl::BumpGeneration()
+void UEntitySkeletonModifierStackImpl::ReconcilePendingStructure()
 {
-	BumpStructureGeneration();
+	if (!bReconcilePending)
+	{
+		return;
+	}
+
+	// Clear before reconciling. We have already been dequeued, so leaving this set would make InvalidateStructure()
+	// early-out for good and the stack would never be reconciled again. Clearing here also means an invalidation raised
+	// during the reconcile below re-queues for the next drain instead of being swallowed or recursing.
+	bReconcilePending = false;
+
+	ReconcileModifierSystems();
 }
 
 TObjectPtr<UObject> UEntitySkeletonModifierStackImpl::GetNetRelevantObject() const
@@ -96,13 +134,6 @@ void UEntitySkeletonModifierStackImpl::ReconcileModifierSystems()
 		return;
 	}
 
-	// Early out if structure hasnt changed
-	const uint32 CurrentGeneration = GetStructureGeneration();
-	if (LastAppliedGeneration == CurrentGeneration)
-	{
-		return;
-	}
-
 	// Phase 1: Detach every input we attached on the previous reconcile, BEFORE relevancy (below) can destroy any
 	// system. Two reasons this must come first:
 	//   - RemoveSystemEventDependency pins the prerequisite system to locate the tick function to unhook; once that
@@ -112,7 +143,8 @@ void UEntitySkeletonModifierStackImpl::ReconcileModifierSystems()
 	// earlier reconcile and must be torn down even if output has since become unobservable. Mirrors ResetModifierSystems.
 	for (TWeakObjectPtr<UObject> CachedSubsequentModifier : CachedSubsequentModifiers)
 	{
-		if (UObject* Subsequent = CachedSubsequentModifier.Get())
+		constexpr bool bEvenIfGarbage = true;	// Get even if marked as garbage by replication, as we still need to unhook dependencies
+		if (UObject* Subsequent = CachedSubsequentModifier.Get(bEvenIfGarbage))
 		{
 			const IEntitySkeletonModifierImplInterface* SubsequentImpl = verse::skeletal_animation::GetImplForModifier(Subsequent);
 			check(SubsequentImpl);
@@ -157,15 +189,14 @@ void UEntitySkeletonModifierStackImpl::ReconcileModifierSystems()
 			}
 		});
 	}
-	
-	LastAppliedGeneration = CurrentGeneration;
 }
 
 void UEntitySkeletonModifierStackImpl::ResetModifierSystems()
 {
 	for (TWeakObjectPtr<UObject> CachedSubsequentModifier : CachedSubsequentModifiers)
 	{
-		if (UEntityModifierBase* EntityModifier = Cast<UEntityModifierBase>(CachedSubsequentModifier.Get()))
+		constexpr bool bEvenIfGarbage = true;	// Get even if marked as garbage by replication, as we still need to unhook dependencies
+		if (UEntityModifierBase* EntityModifier = Cast<UEntityModifierBase>(CachedSubsequentModifier.Get(bEvenIfGarbage)))
 		{
 			const IEntitySkeletonModifierImplInterface* ModifierImpl = verse::skeletal_animation::GetImplForModifier(EntityModifier);
 			check(ModifierImpl);
@@ -177,7 +208,8 @@ void UEntitySkeletonModifierStackImpl::ResetModifierSystems()
 
 	for (TWeakObjectPtr<UObject> CachedRelevantModifier : CachedRelevantModifiers)
 	{
-		if (UEntityModifierBase* EntityModifier = Cast<UEntityModifierBase>(CachedRelevantModifier.Get()))
+		constexpr bool bEvenIfGarbage = true;	// Get even if marked as garbage by replication, as we still need to unhook dependencies
+		if (UEntityModifierBase* EntityModifier = Cast<UEntityModifierBase>(CachedRelevantModifier.Get(bEvenIfGarbage)))
 		{
 			EntityModifier->ClearRelevancy(this);
 
@@ -195,23 +227,31 @@ void UEntitySkeletonModifierStackImpl::ResetModifierSystems()
 
 	CachedRelevantModifiers.Reset();
 
-	BumpStructureGeneration();
+	// We are tearing down, so drop any queued reconcile rather than leaving one armed for a stack that is going away.
+	bReconcilePending = false;
 }
 
 void UEntitySkeletonModifierStackImpl::ReconcileModifierRelevancy()
 {
-	// Phase 1: Clear cached modifiers that were relevant to this stack
-	for (TWeakObjectPtr<UObject> CachedRelevantModifier : CachedRelevantModifiers)
-	{
-		if (UEntityModifierBase* EntityModifier = Cast<UEntityModifierBase>(CachedRelevantModifier.Get()))
-		{
-			EntityModifier->ClearRelevancy(this);
-		}
-	}
+	// Relevancy is set membership: a modifier is relevant to this stack exactly while it is reachable from the
+	// stack's entries. We compute the current membership, diff it against the previous one, and deliver the
+	// transitions. There is no separate relevancy state that can drift out of step with the stack's contents.
 
-	// Phase 2: Record the modifiers that are relevant this time
-	// Note on VisitNonCreated: We must visit non-'fully'-created here as relevancy is recorded in modifier's mass fragments
-	// which are only added on creation
+	// Phase 1: Give every modifier in the stack the chance to create its resources, as its own pass. Creating can
+	// invalidate this stack (UEntityModifierBase::InvalidateRelevancyTargets), so doing it up front keeps those
+	// invalidations out of the membership decision below.
+	UE::UAF::FEntityUtils::VisitModifiers(GetStack().Get(), [](TInterfaceInstance<verse::modifier> InModifier)
+	{
+		if (UEntityModifierBase* EntityModifier = Cast<UEntityModifierBase>(InModifier.GetObject().Get()))
+		{
+			EntityModifier->LazyCreate();
+		}
+	},
+	UE::UAF::FEntityUtils::EVisitMode::VisitNonCreated);
+
+	// Phase 2: Record the current membership.
+	// Note on VisitNonCreated: we must visit non-'fully'-created modifiers too, so that a modifier still waiting on
+	// its resources is tracked as a member now and gets notified by a later reconcile once it can be driven.
 	TArray<TWeakObjectPtr<UObject>> NewlyRelevantModifiers;
 	NewlyRelevantModifiers.Reserve(GetStack()->GetNumStackEntries());
 	UE::UAF::FEntityUtils::VisitModifiers(GetStack().Get(), [this, &NewlyRelevantModifiers](TInterfaceInstance<verse::modifier> InModifier)
@@ -223,38 +263,70 @@ void UEntitySkeletonModifierStackImpl::ReconcileModifierRelevancy()
 		}
 	},
 	UE::UAF::FEntityUtils::EVisitMode::VisitNonCreated);
-	
-	// Phase 3: Cleanup any modifiers that are no longer relevant to ANY stack
-	// If a modifier is no longer relevant to ANY source, release its UAF resources here to ensure that cleanup happens before the end of
-	// the frame - this is because tick functions and rendering primitives cannot outlive this frame
+
+	// Phase 3: Drop the modifiers that are no longer members. ClearRelevancy delivers OnRemoveRelevantWith if this
+	// stack had notified them.
 	for (TWeakObjectPtr<UObject> CachedRelevantModifier : CachedRelevantModifiers)
 	{
-		if (UEntityModifierBase* EntityModifier = Cast<UEntityModifierBase>(CachedRelevantModifier.Get()))
+		constexpr bool bEvenIfGarbage = true;	// Get even if marked as garbage by replication, as we still need to unhook dependencies
+		UEntityModifierBase* EntityModifier = Cast<UEntityModifierBase>(CachedRelevantModifier.Get(bEvenIfGarbage));
+		if (EntityModifier == nullptr || NewlyRelevantModifiers.ContainsByPredicate([EntityModifier](TWeakObjectPtr<UObject> InNewlyRelevantModifier){ return EntityModifier == InNewlyRelevantModifier.Get(); }))
 		{
-			if (!EntityModifier->IsRelevant())
+			continue;
+		}
+
+		EntityModifier->ClearRelevancy(this);
+
+		if (!EntityModifier->IsRelevant())
+		{
+			// If a modifier is no longer relevant to ANY source, release its UAF resources here to ensure that cleanup
+			// happens before the end of the frame - this is because tick functions and rendering primitives cannot
+			// outlive this frame
+			if (FEntitySkeletonModifierSystemFragment* SystemFragment = EntityModifier->GetMassFragment<FEntitySkeletonModifierSystemFragment>())
 			{
-				if (FEntitySkeletonModifierSystemFragment* SystemFragment = EntityModifier->GetMassFragment<FEntitySkeletonModifierSystemFragment>())
-				{
-					SystemFragment->DestroySystem();
-				}
+				SystemFragment->DestroySystem();
 			}
 		}
 	}
-	
+
+	// Phase 4: Notify the members that have not been notified yet. NotifyRelevantWith is idempotent, so members
+	// carried over from the previous reconcile are left alone rather than having their systems churned, and a member
+	// that could not be driven last time is picked up as soon as it can be.
+	for (TWeakObjectPtr<UObject> NewlyRelevantModifier : NewlyRelevantModifiers)
+	{
+		if (UEntityModifierBase* EntityModifier = Cast<UEntityModifierBase>(NewlyRelevantModifier.Get()))
+		{
+			EntityModifier->NotifyRelevantWith(this);
+		}
+	}
+
 	CachedRelevantModifiers = MoveTemp(NewlyRelevantModifiers);
 }
 
 void UEntitySkeletonModifierStackImpl::OnAddedToWorld()
 {
+	// Re-enable reconciliation; OnRemoveFromWorld leaves it disabled for the whole time we are out of the world.
+	bReconcileEnabled = true;
+
 	Super::OnAddedToWorld();
 
-	ReconcileModifierSystems();
+	// Queue rather than reconcile inline. OnAddedToWorld runs during world init, before the world has an Iris
+	// ReplicationSystem or a net driver, and reconciling establishes net relevancy (UEntityModifierBase::
+	// NotifyRelevantWith -> FNetRootObjectAdapter::InitAdapter/RelevantWith). Doing that before replication exists
+	// silently registers nothing, so the modifier never replicates, clients never satisfy the
+	// bReplicatedCurrentSeconds check in skeletal_animation::TryCreateModifier, and the mesh stays in its ref pose.
+	// Draining on OnWorldPreActorTick puts the reconcile after the world is up for play.
+	InvalidateStructure();
 }
 
 void UEntitySkeletonModifierStackImpl::OnRemoveFromWorld()
 {
-	// Disable reconcile when tearing down so we dont recreate UAF systems
-	TGuardValue<bool> Guard(bReconcileEnabled, false);
+	// Disable reconcile for as long as we are out of the world, so that nothing can recreate the UAF systems that
+	// ResetModifierSystems is about to tear down. Deliberately not scoped to this function: a reconcile can be driven
+	// from scene proxy creation (UMeshEntityComponentImpl_Skinned::InitializeSkinning), which can run after this
+	// returns, and a system created then would register render primitives that nothing removes before the FScene is
+	// destroyed. OnAddedToWorld re-enables it.
+	bReconcileEnabled = false;
 
 	ResetModifierSystems();
 

@@ -9,11 +9,13 @@
 #include "Engine/World.h"
 #include "Factory/SystemFactory.h"
 #include "Factory/UAFSystemFactoryParams.h"
+#include "HAL/IConsoleManager.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/CoreDelegates.h"
 #include "Graph/UAFSystemOutputComponent.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/ModuleTaskContext.h"
+#include "Module/ModuleTickFunction.h"
 #include "Module/SystemDependency.h"
 #include "Module/UAFWeakSystemReference.h"
 #include "Containers/MpscQueue.h"
@@ -80,6 +82,15 @@ namespace UE::UAF::Private
 		return *GPool;
 	}
 
+#if !UE_BUILD_SHIPPING
+	static bool GValidateInboundTickPrerequisites = false;
+	static FAutoConsoleVariableRef CVarValidateInboundTickPrerequisites(
+		TEXT("UAF.ValidateInboundTickPrerequisites"),
+		GValidateInboundTickPrerequisites,
+		TEXT("Diagnostic. When a system instance is released, verify that no other live system still lists one of its tick functions as a tick prerequisite.\n")
+		TEXT("Such an edge dangles once the instance is freed, and crashes later in FTickFunction::QueueTickFunction. O(live systems) per release."));
+#endif
+
 	static FDelegateHandle GSystemPoolPreExitHandle;
 
 	static void SystemPoolOnPreExit()
@@ -92,6 +103,77 @@ namespace UE::UAF::Private
 
 namespace UE::UAF
 {
+
+#if !UE_BUILD_SHIPPING
+void ValidateNoInboundTickPrerequisites(FAnimNextModuleInstance& InInstance)
+{
+	check(IsInGameThread());
+
+	if (!Private::GValidateInboundTickPrerequisites)
+	{
+		return;
+	}
+
+	const TArrayView<FModuleEventTickFunction> DyingTickFunctions = InInstance.GetTickFunctions();
+	if (DyingTickFunctions.IsEmpty())
+	{
+		return;
+	}
+
+	// Read lock only - we are called before the release is enqueued, so the pool's write lock is not held here.
+	UE::TReadScopeLock InstancesLockScope(Private::GetPool().SystemInstancesLock);
+
+	int32 NumDanglingEdges = 0;
+	FString FirstOffender;
+
+	for (FAnimNextModuleInstance& OtherInstance : Private::GetPool().SystemInstances)
+	{
+		if (&OtherInstance == &InInstance)
+		{
+			continue;
+		}
+
+		for (FModuleEventTickFunction& OtherTickFunction : OtherInstance.GetTickFunctions())
+		{
+			for (const FTickPrerequisite& Prerequisite : OtherTickFunction.GetPrerequisites())
+			{
+				for (FModuleEventTickFunction& DyingTickFunction : DyingTickFunctions)
+				{
+					if (Prerequisite.PrerequisiteTickFunction != &DyingTickFunction)
+					{
+						continue;
+					}
+
+					const FString Description = FString::Printf(
+						TEXT("'%s' event of system '%s' (object '%s') -> '%s' event of the system being released, '%s' (object '%s')"),
+						*OtherTickFunction.Event.GetEventName().ToString(),
+						*OtherInstance.GetAssetName().ToString(),
+						*GetNameSafe(OtherInstance.GetObject()),
+						*DyingTickFunction.Event.GetEventName().ToString(),
+						*InInstance.GetAssetName().ToString(),
+						*GetNameSafe(InInstance.GetObject()));
+
+					UE_LOGFMT(LogAnimation, Error, "ValidateNoInboundTickPrerequisites: dangling tick prerequisite {Edge}", Description);
+
+					if (NumDanglingEdges++ == 0)
+					{
+						FirstOffender = Description;
+					}
+				}
+			}
+		}
+	}
+
+	// One ensure per release regardless of how many edges leaked, so a systemic leak does not drown the log. The
+	// individual edges are logged above.
+	ensureAlwaysMsgf(NumDanglingEdges == 0,
+		TEXT("UAF: releasing a system instance while %d tick prerequisite edge(s) still point at its tick functions. First: %s. ")
+		TEXT("This memory is about to be freed, and FTickFunction::Prerequisites only validates the owning UObject - which outlives the ")
+		TEXT("instance - so the edge will be dereferenced on a later frame. Whoever added the dependency must remove it before the ")
+		TEXT("prerequisite system is destroyed."),
+		NumDanglingEdges, *FirstOffender);
+}
+#endif
 
 struct FCustomSystemDeleter
 {
@@ -117,6 +199,15 @@ struct FCustomSystemDeleter
 			
 			// Remove all tick dependencies immediately, as once the handle has been invalidated there is no way for external systems to remove their dependencies
 			InInstance->RemoveAllTickDependencies();
+
+#if !UE_BUILD_SHIPPING
+			// Anything still pointing at our tick functions after the above is an edge that nothing owns the removal of.
+			// Reported here rather than in ResetBindingsAndInstanceData: the destructor runs from the deferred pool flush,
+			// under the pool's write lock and with none of the guilty call stack left, whereas this runs synchronously
+			// from whatever released the handle.
+			ValidateNoInboundTickPrerequisites(*InInstance);
+#endif
+
 #if WITH_EDITOR
 			InInstance->bHasBeenQueuedForRelease = true;
 #endif // WITH_EDITOR

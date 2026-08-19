@@ -22,7 +22,6 @@
 #include "SimulationEntity.h"
 #include "VerseEvent.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
-#include "Mass/EntityModifierRelevancyFragment.h"
 #include "Mass/EntityTimerFragment.h"
 #include "Mass/MassUtils.h"
 #include "Net/Core/PushModel/PushModel.h"
@@ -124,8 +123,9 @@ bool skeletal_animation::TryCreateModifier()
 	{
 		return false;
 	}
-	
-	const bool bIsServer = GetWorld()->IsNetMode(NM_DedicatedServer);
+
+	// Standalone worlds (like e.g. the prefab editor) need to behave like servers too here
+	const bool bIsServer = World->IsNetMode(NM_DedicatedServer) || World->IsNetMode(NM_Standalone);
 
 	// Need to have our data loaded
 	if (!RequestAssetLoad())
@@ -133,13 +133,19 @@ bool skeletal_animation::TryCreateModifier()
 		return false;
 	}
 
-	// Create our mass entity (via our implementation) now. If we push this later (i.e. after replication checks) then
-	// we will not have a properly-setup relevancy fragment when calling BumpTargetsGeneration
+	// Create our mass entity (via our implementation) now, before the replication checks below can bail out, so that
+	// we have our fragments in place for the rest of this function
 	if (!GetMassEntityHandle().IsValid())
 	{
 		if (const IEntitySkeletonModifierImplInterface* ImplInterface = GetImplForModifier(this))
 		{
 			ImplInterface->OnModifierCreate(this);
+		}
+
+		// Mass entity can fail to create here - e.g. if we are creating during world startup where the mass world subsystem is not yet created 
+		if (!GetMassEntityHandle().IsValid())
+		{
+			return false;
 		}
 	}
 
@@ -179,11 +185,8 @@ bool skeletal_animation::TryCreateModifier()
 		bPerformedInitialSetup = true;
 	}
 
-	// Mark our targets as needing an update to their structure
-	if (FEntityModifierRelevancyFragment* RelevancyFragment = GetMassFragment<FEntityModifierRelevancyFragment>())
-	{
-		RelevancyFragment->BumpTargetsGeneration();
-	}
+	// Our resources have changed, so any stack we are a member of needs reconciling
+	InvalidateRelevancyTargets();
 
 	return true;
 }
@@ -434,7 +437,7 @@ void skeletal_animation::ProcessPlayPauseCurrentSeconds()
 	{
 		if (const IEntitySkeletonModifierImplInterface* ImplInterface = GetImplForModifier(this))
 		{
-			UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: skeletal_animation::ProcessPlayPauseStop:Stop: %ls", *Modifiers::NetModeToString(this), *GetName());
+			UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: skeletal_animation::ProcessPlayPauseStop:SetCurrentTime: %ls", *Modifiers::NetModeToString(this), *GetName());
 			ImplInterface->HandleSetCurrentTime(this, CurrentSeconds.Time);
 		}
 

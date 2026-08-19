@@ -55,6 +55,7 @@ private:
 	virtual void OnModifierAdded(const FVerseModifierStackEntry& InEntry) override;
 	virtual void OnModifierRemoved(const FVerseModifierStackEntry& InEntry) override;
 	virtual void OnModifiersChanged() override;
+	virtual void OnStructureChanged() override;
 
 	// UEntityModifierStackImpl interface
 	virtual void OnAddedToWorld() override;
@@ -63,16 +64,16 @@ private:
 	// Reconcile per-modifier systems against the current stack.
 	void ReconcileModifierSystems();
 
-	// Called to allow us to reason about modifier relevancy (both evaluation and network relevancy) - we run a recursion over the 
-	// connected modifier references so we can tell if any of them are relevant to this stack
+	// Diff the set of modifiers reachable from this stack against the set from the previous reconcile, and deliver the
+	// resulting OnRelevantWith / OnRemoveRelevantWith transitions. Membership is the source of truth for relevancy.
 	void ReconcileModifierRelevancy();
 
 	// Reset modifier systems on teardown
 	void ResetModifierSystems();
 
 	// IEntityModifierRelevancyTarget interface
-	virtual uint32 GetGeneration() const override;
-	virtual void BumpGeneration() override;
+	virtual void InvalidateStructure() override;
+	virtual void ReconcilePendingStructure() override;
 	virtual TObjectPtr<UObject> GetNetRelevantObject() const override;
 	virtual TObjectPtr<UStruct> GetStructType() const override;
 
@@ -87,12 +88,18 @@ private:
 	// Cached modifiers held in the stack for use in unhooking dependencies
 	TArray<TWeakObjectPtr<UObject>> CachedSubsequentModifiers;
 
-	// Cached modifiers held in the stack for use in unhooking relevancy
+	// The set of modifiers that were members of this stack at the last reconcile. Diffed against the current
+	// membership to decide which modifiers gain and lose relevancy.
 	TArray<TWeakObjectPtr<UObject>> CachedRelevantModifiers;
-	
-	// Structure generation last applied to the UAF layer stack.
-	uint32 LastAppliedGeneration = 0;
 
-	// Flag to disable ReconcileModifierSystems behavior - used when tearing-down so we dont end up recreating UAF systems
+	// Set while this stack's structure has been invalidated and a reconcile is queued on
+	// UEntityModifierRelevancySubsystem. Cleared on entry to ReconcilePendingStructure, so an invalidation raised during
+	// a reconcile (a modifier finishing its creation inside the pass) re-queues for the next drain instead of being
+	// swallowed or recursing.
+	bool bReconcilePending = false;
+
+	// Gates ReconcileModifierSystems. Cleared by OnRemoveFromWorld and set again by OnAddedToWorld, so it stays false for
+	// the whole time this stack is out of the world - reconciling then would recreate UAF systems whose render
+	// primitives nothing removes before the FScene is destroyed.
 	bool bReconcileEnabled = true;
 };

@@ -120,9 +120,17 @@ public:
 	void BumpStructureGeneration()
 	{
 		++StructureGeneration;
+		OnStructureChanged();
 	}
 
 protected:
+	// Called from every site that structurally mutates this stack.
+	//
+	// Implementations that maintain derived state should hook this rather than OnModifiersChanged. OnModifiersChanged is
+	// only raised once a modifier object is actually present, so it does not fire when a replicated entry arrives ahead
+	// of its modifier - which is the normal ordering on a client. This fires for every structural change.
+	virtual void OnStructureChanged() {}
+
 	// Wrapper around modifier_stack::NotifyEntryAdded to allow implementations to manage entry lifetime callbacks (such as those in serialized stacks)
 	UE_API void NotifyEntryAdded(const FVerseModifierStackEntry& InEntry) const;
 

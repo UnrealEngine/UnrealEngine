@@ -10,7 +10,6 @@
 #include "EntityModifiersUtils.h"
 #include "Mass/EntitySkeletonModifierSystemFragment.h"
 #include "Variables/AnimNextVariableReference.h"
-#include "Mass/EntityModifierRelevancyFragment.h"
 #include "Mass/EntityTimerFragment.h"
 #include "Module/ModuleTaskContext.h"
 #include "Module/UAFWeakSystemReference.h"
@@ -50,27 +49,15 @@ TNotNull<UStruct*> UEntityControlRigBaseImpl::GetValueType() const
 	return verse::skeleton::StaticClass();
 }
 
-void UEntityControlRigBaseImpl::OnRelevantWith(TInterfaceInstance<verse::modifier> InModifier, TNotNull<IEntityModifierRelevancyTarget*> InTarget) const
-{
-	UEntitySkeletonModifierStackImpl* StackImpl = Cast<UEntitySkeletonModifierStackImpl>(InTarget);
-	FMeshEntityComponentImpl_Skinned* MeshImpl = StackImpl ? StackImpl->GetMeshImpl() : nullptr;
-	if (MeshImpl)
-	{
-		EnsureUAFDataPresent(InModifier, MeshImpl);
-	}
-}
-
 void UEntityControlRigBaseImpl::OnModifierCreate(TInterfaceInstance<verse::modifier> InModifier) const
 {
 	UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: UEntityControlRigBaseImpl::OnModifierCreate: Creating Mass entity.", *verse::Modifiers::NetModeToString(InModifier.GetObject()));
 	TNonNullPtr<verse::skeletal_animation> SkeletalAnimation = CastChecked<verse::skeletal_animation>(InModifier.GetObject().Get());
-	TArray<FConstStructView, TInlineAllocator<3>> Fragments;
+	TArray<FConstStructView, TInlineAllocator<2>> Fragments;
 	FEntityTimerFragment TimerFragment(SkeletalAnimation, std::numeric_limits<double>::infinity());
 	Fragments.Add(FConstStructView::Make(TimerFragment));
 	FEntitySkeletonModifierSystemFragment SystemFragment;
 	Fragments.Add(FConstStructView::Make(SystemFragment));
-	FEntityModifierRelevancyFragment RelevancyFragment(SkeletalAnimation);
-	Fragments.Add(FConstStructView::Make(RelevancyFragment));
 	SkeletalAnimation->SetMassEntityHandle(verse::Easing::MassUtils::CreateEntity(InModifier.GetObject(), Fragments));
 }
 

@@ -19,7 +19,6 @@ class UEntityControlRigBaseImpl : public UObject, public IEntitySkeletonModifier
 	virtual TNotNull<UClass*> GetModifierType() const override;
 	virtual TNotNull<UStruct*> GetValueType() const override;
 	virtual UClass* GetImplType() const override PURE_VIRTUAL(UEntityControlRigBaseImpl::GetImplType, return nullptr; );
-	virtual void OnRelevantWith(TInterfaceInstance<verse::modifier> InModifier, TNotNull<IEntityModifierRelevancyTarget*> InTarget) const override;
 	virtual void OnModifierCreate(TInterfaceInstance<verse::modifier> InModifier) const override;
 	virtual void OnModifierDestroy(TInterfaceInstance<verse::modifier> InModifier) const override;
 	virtual void EnsureUAFDataPresent(TInterfaceInstance<verse::modifier> InModifier, TNotNull<FMeshEntityComponentImpl_Skinned*> InMeshImpl) const override;

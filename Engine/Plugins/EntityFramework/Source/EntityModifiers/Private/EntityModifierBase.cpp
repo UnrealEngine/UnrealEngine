@@ -5,16 +5,46 @@
 #include "EntityModifiersModule.h"
 #include "Verse.modifier.gen.h"
 #include "EntityModifiersUtils.h"
+#include "Engine/World.h"
 #include "ExecutionEngine.h"
 #include "IEntityModifierImplInterface.h"
+#include "IEntityModifierRelevancyTarget.h"
 #include "Mass/ExecutionContext.h"
 #include "SimulationEntity.h"
 #include "VerseModifierStack.h"
 #include "Mass/MassUtils.h"
 #include "Net/Core/PushModel/PushModel.h"
+#include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
+#include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
 #include "UObject/UObjectIterator.h"
 #include "Verse.Verse.gen.h"
-#include "Mass/EntityModifierRelevancyFragment.h"
+
+namespace UE::EntityModifiers::Private
+{
+
+// Whether FNetRootObjectAdapter::RelevantWith(InTargetObject) can actually do anything yet.
+//
+// RelevantWith needs a server bridge for the world AND a valid net ref handle for the object it is being linked to. If
+// there is no bridge it silently does nothing (ForEachServerBridge just iterates nothing); if the other object is not
+// replicating it logs an Iris error and ensures. Both are reachable while a world is still coming up, so test for them
+// rather than firing and hoping.
+bool CanEstablishNetRelevancy(const UWorld* InWorld, const UObject* InTargetObject)
+{
+	if (InWorld == nullptr || InTargetObject == nullptr)
+	{
+		return false;
+	}
+
+	bool bTargetIsReplicating = false;
+	UE::Net::FReplicationSystemUtil::ForEachServerBridge(InWorld, [InTargetObject, &bTargetIsReplicating](UEngineReplicationBridge* Bridge)
+	{
+		bTargetIsReplicating |= Bridge->GetReplicatedRefHandle(InTargetObject).IsValid();
+	});
+
+	return bTargetIsReplicating;
+}
+
+}
 
 void UEntityModifierBase::OnRep_Entity()
 {
@@ -100,31 +130,149 @@ bool UEntityModifierBase::LazyCreate()
 	return bIsLazyCreated;
 }
 
-void UEntityModifierBase::RecordRelevancy(TNotNull<IEntityModifierRelevancyTarget*> InSource)
+void UEntityModifierBase::RecordRelevancy(TNotNull<IEntityModifierRelevancyTarget*> InTarget)
 {
-	LazyCreate();
-
-	if (FEntityModifierRelevancyFragment* RelevancyFragment = GetMassFragment<FEntityModifierRelevancyFragment>())
+	UObject* TargetObject = Cast<UObject>(InTarget);
+	if (TargetObject == nullptr)
 	{
-		RelevancyFragment->RecordRelevancy(InSource);
+		return;
+	}
+
+	const bool bAlreadyRecorded = RelevancyTargets.ContainsByPredicate(
+		[TargetObject](const FRelevancyTarget& InEntry) { return InEntry.Target == TargetObject; });
+
+	if (!bAlreadyRecorded)
+	{
+		RelevancyTargets.Add(FRelevancyTarget{ .Target = TargetObject });
 	}
 }
 
-void UEntityModifierBase::ClearRelevancy(TNotNull<IEntityModifierRelevancyTarget*> InSource)
+void UEntityModifierBase::ClearRelevancy(TNotNull<IEntityModifierRelevancyTarget*> InTarget)
 {
-	if (FEntityModifierRelevancyFragment* RelevancyFragment = GetMassFragment<FEntityModifierRelevancyFragment>())
+	UObject* TargetObject = Cast<UObject>(InTarget);
+	int32 EntryIndex = INDEX_NONE;
+	if (TargetObject != nullptr)
 	{
-		RelevancyFragment->ClearRelevancy(InSource);
+		EntryIndex = RelevancyTargets.IndexOfByPredicate(
+		[TargetObject](const FRelevancyTarget& InEntry)
+			{
+				constexpr bool bEvenIfGarbage = true;
+				return InEntry.Target.Get(bEvenIfGarbage) == TargetObject;
+			});
+	}
+
+	if (EntryIndex == INDEX_NONE)
+	{
+		return;
+	}
+
+	// Only unwind the halves of the handshake that actually completed.
+	if (RelevancyTargets[EntryIndex].bNetRelevant)
+	{
+		NetAdapter.RemoveRelevantWith(InTarget->GetNetRelevantObject());
+	}
+
+	if (RelevancyTargets[EntryIndex].bNotified)
+	{
+		UE_LOGF(LogEntityModifiers, Verbose, "%ls: UEntityModifierBase::ClearRelevancy: %ls RemoveRelevantWith %ls", *verse::Modifiers::NetModeToString(this), *GetFName().ToString(), *InTarget->GetNetRelevantObject()->GetFName().ToString());
+
+		OnRemoveRelevantWith(InTarget);
+	}
+
+	RelevancyTargets.RemoveAt(EntryIndex);
+}
+
+bool UEntityModifierBase::NotifyRelevantWith(TNotNull<IEntityModifierRelevancyTarget*> InTarget)
+{
+	// A modifier with no resources yet cannot be driven. Its own creation calls InvalidateRelevancyTargets(), which
+	// queues another reconcile, so it will be notified then rather than being dropped.
+	if (!bIsLazyCreated)
+	{
+		return false;
+	}
+
+	UObject* TargetObject = Cast<UObject>(InTarget);
+	FRelevancyTarget* Entry = nullptr;
+	if (TargetObject != nullptr)
+	{
+		Entry = RelevancyTargets.FindByPredicate(
+			[TargetObject](const FRelevancyTarget& InEntry)
+			{
+				constexpr bool bEvenIfGarbage = true;
+				return InEntry.Target.Get(bEvenIfGarbage) == TargetObject;
+			});
+	}
+
+	if (Entry == nullptr)
+	{
+		return false;
+	}
+
+	UWorld* World = GetWorld();
+	bool bDidNotify = false;
+
+	// Net relevancy, server only, and deliberately gated on replication actually being ready for this pairing.
+	// Establishing it too early leaves the modifier permanently unreplicated: RelevantWith silently does nothing without
+	// a server bridge, clients then never satisfy the bReplicatedCurrentSeconds check in
+	// skeletal_animation::TryCreateModifier, and the mesh stays in its ref pose. Reconciles can be driven from
+	// render-state creation during world init (UMeshEntityComponentImpl_Skinned::UpdateSkinning), so this really does
+	// happen. Ask the target to reconcile us again instead, and establish net relevancy on a later pass.
+	if (!Entry->bNetRelevant && World != nullptr && World->IsNetMode(NM_DedicatedServer))
+	{
+		if (UE::EntityModifiers::Private::CanEstablishNetRelevancy(World, InTarget->GetNetRelevantObject()))
+		{
+			// Ensure our net adapter is initialized
+			if (!NetAdapter.IsInitialized())
+			{
+				const UE::Net::FRootObjectSettings ReplicationSettings
+				{
+					.bIsNotRouted = true,  // Can only be replicated via other root objects
+					.bOnlyReplicateWhenLinked = true,  // StopReplication when not linked to other root objects
+				};
+				NetAdapter.Configure(ReplicationSettings);
+				NetAdapter.InitAdapter(this);
+				NetAdapter.SetAttachedLevel(World->PersistentLevel);
+			}
+
+			NetAdapter.RelevantWith(InTarget->GetNetRelevantObject());
+			Entry->bNetRelevant = true;
+			bDidNotify = true;
+		}
+		else
+		{
+			InTarget->InvalidateStructure();
+		}
+	}
+
+	// Evaluation relevancy is independent of replication, so deliver it regardless: a client, or a server whose net is
+	// not up yet, still needs its UAF data built in order to animate.
+	if (!Entry->bNotified)
+	{
+		Entry->bNotified = true;
+
+		UE_LOGF(LogEntityModifiers, Verbose, "%ls: UEntityModifierBase::NotifyRelevantWith: %ls RelevantWith %ls", *verse::Modifiers::NetModeToString(this), *GetFName().ToString(), *InTarget->GetNetRelevantObject()->GetFName().ToString());
+
+		OnRelevantWith(InTarget);
+		bDidNotify = true;
+	}
+
+	return bDidNotify;
+}
+
+void UEntityModifierBase::InvalidateRelevancyTargets()
+{
+	for (const FRelevancyTarget& Entry : RelevancyTargets)
+	{
+		if (IEntityModifierRelevancyTarget* Target = Cast<IEntityModifierRelevancyTarget>(Entry.Target.Get()))
+		{
+			Target->InvalidateStructure();
+		}
 	}
 }
 
 bool UEntityModifierBase::IsRelevant() const
 {
-	if (FEntityModifierRelevancyFragment* RelevancyFragment = GetMassFragment<FEntityModifierRelevancyFragment>())
-	{
-		return RelevancyFragment->IsRelevant();
-	}
-	return false;
+	return RelevancyTargets.ContainsByPredicate([](const FRelevancyTarget& InEntry) { return InEntry.Target.IsValid(); });
 }
 
 void UEntityModifierBase::BindToWorld(TNotNull<UWorld*> InWorld)

@@ -1196,7 +1196,7 @@ namespace UE::UAF
 			}
 			else
 			{
-				UE_LOGF(LogAnimation, Warning, "Value evaluation produced an empty result, the bind pose will be used.");
+				UE_LOGF(LogAnimation, Verbose, "Value evaluation produced an empty result, the bind pose will be used.");
 			}
 		}
 

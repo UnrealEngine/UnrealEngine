@@ -27,7 +27,6 @@
 #include "SpatialMath/Transform.h"
 #include "SpatialMath/Vector3.h"
 #include "VerseValue.h"
-#include "Mass/EntityModifierRelevancyFragment.h"
 
 namespace verse::Easing
 {
@@ -181,6 +180,12 @@ bool easing_modifier::TryCreateModifier()
 
 	// Create mass entity now we have a world
 	CreateMassEntity();
+	
+	// Mass entity can fail to create here - e.g. if we are creating during world startup where the mass world subsystem is not yet created 
+	if (!GetMassEntityHandle().IsValid())
+	{
+		return false;
+	}
 
 	if(World->IsNetMode(NM_DedicatedServer) && !bInitialClientDataReplicated)
 	{
@@ -234,11 +239,8 @@ bool easing_modifier::TryCreateModifier()
 	// This will process any ease requests we might have on creation
 	ProcessEaseRequest();
 
-	// Mark our targets as needing an update to their structure
-	if (FEntityModifierRelevancyFragment* RelevancyFragment = GetMassFragment<FEntityModifierRelevancyFragment>())
-	{
-		RelevancyFragment->BumpTargetsGeneration();
-	}
+	// Our resources have changed, so any stack we are a member of needs reconciling
+	InvalidateRelevancyTargets();
 
 	UE_LOGF(LogEntityModifiers, Verbose, "%ls: easing_modifier::TryCreateModifier: Success!", *verse::Modifiers::NetModeToString(this));
 	
@@ -251,11 +253,12 @@ void easing_modifier::CreateMassEntity()
 	{
 		UE_LOGF(LogEntityModifiers, Verbose, "%ls: easing_modifier::CreateMassEntity", *verse::Modifiers::NetModeToString(this));
 
-		TArray<FConstStructView, TInlineAllocator<1>> Fragments;
-		FEntityModifierRelevancyFragment RelevancyFragment(this);
-		Fragments.Add(FConstStructView::Make(RelevancyFragment));
-		SetMassEntityHandle(verse::Easing::MassUtils::CreateEntity(this, Fragments));
-		ensure(GetMassEntityHandle().IsValid());
+		// Deliberately created with no fragments. The easing and timer fragments are added by AddMassEasingFragments
+		// when an ease starts and removed again by RemoveMassEasingFragments when it finishes, so that the easing and
+		// timer processors only match this entity while it is actually easing. This entity therefore sits in an empty
+		// archetype whenever it is idle, which Mass supports: an archetype always reserves space for the entity handle
+		// itself, so the chunk layout stays valid with zero fragments.
+		SetMassEntityHandle(verse::Easing::MassUtils::CreateEntity(this, {}));
 	}
 }
 

@@ -34,34 +34,40 @@ struct FEntitySkeletonModifierSystemFragment : public FMassFragment
 		return System.IsValid();
 	}
 	
-	// Add a "tick after InPrerequisite's PrePhysics" prerequisite on this system's PrePhysics event.
+	// Add a "tick after InPrerequisite's PrePhysics" prerequisite on this system's PrePhysics event and record it for later removal.
 	void AddStaticPrePhysicsPrerequisite(FUAFWeakSystemReference InPrerequisite)
 	{
+		ensure(!StaticPrerequisiteSystem.IsValid());	// Call RemoveStaticPrePhysicsPrerequisite before this
 		const FName PrePhysicsEventName = FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName;
 		System.AddSystemEventDependency(PrePhysicsEventName, InPrerequisite, PrePhysicsEventName, UE::UAF::ESystemDependency::Prerequisite);
+		StaticPrerequisiteSystem = InPrerequisite;
 	}
-	
-	void RemoveStaticPrePhysicsPrerequisite(FUAFWeakSystemReference InPrerequisite)
+
+	// Remove a "tick after InPrerequisite's PrePhysics" prerequisite on this system's PrePhysics event.
+	void RemoveStaticPrePhysicsPrerequisite()
 	{
+		ensure(StaticPrerequisiteSystem.IsValid());	// Call AddStaticPrePhysicsPrerequisite before this
 		const FName PrePhysicsEventName = FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName;
-		System.RemoveSystemEventDependency(PrePhysicsEventName, InPrerequisite, PrePhysicsEventName, UE::UAF::ESystemDependency::Prerequisite);
+		System.RemoveSystemEventDependency(PrePhysicsEventName, StaticPrerequisiteSystem, PrePhysicsEventName, UE::UAF::ESystemDependency::Prerequisite);
+		StaticPrerequisiteSystem = FUAFWeakSystemReference();
 	}
 	
 	// Add a "tick after InPrerequisite's PrePhysics" prerequisite on this system's PrePhysics event and record it for later removal
 	void AddDynamicPrePhysicsPrerequisite(FUAFWeakSystemReference InPrerequisite)
 	{
-		ensure(!PrerequisiteSystem.IsValid());	// Call RemoveDynamicPrePhysicsPrerequisite before this
+		ensure(!DynamicPrerequisiteSystem.IsValid());	// Call RemoveDynamicPrePhysicsPrerequisite before this
 		const FName PrePhysicsEventName = FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName;
 		System.AddSystemEventDependency(PrePhysicsEventName, InPrerequisite, PrePhysicsEventName, UE::UAF::ESystemDependency::Prerequisite);
-		PrerequisiteSystem = InPrerequisite;
+		DynamicPrerequisiteSystem = InPrerequisite;
 	}
 	
 	// Remove a "tick after InPrerequisite's PrePhysics" prerequisite on this system's PrePhysics event.
 	void RemoveDynamicPrePhysicsPrerequisite()
 	{
+		ensure(DynamicPrerequisiteSystem.IsValid());	// Call AddDynamicPrePhysicsPrerequisite before this
 		const FName PrePhysicsEventName = FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName;
-		System.RemoveSystemEventDependency(PrePhysicsEventName, PrerequisiteSystem, PrePhysicsEventName, UE::UAF::ESystemDependency::Prerequisite);
-		PrerequisiteSystem = FUAFWeakSystemReference();
+		System.RemoveSystemEventDependency(PrePhysicsEventName, DynamicPrerequisiteSystem, PrePhysicsEventName, UE::UAF::ESystemDependency::Prerequisite);
+		DynamicPrerequisiteSystem = FUAFWeakSystemReference();
 	}
 
 	// Create a UAF system to host the specified 'factory asset', when relevant to the specified mesh impl
@@ -80,8 +86,11 @@ struct FEntitySkeletonModifierSystemFragment : public FMassFragment
 
 	// The system this modifier's system currently reads its incoming pose from and tick-depends on (the entry below it in the stack,
 	// or invalid for the base entry). The modifier records it in OnAttachInput so OnDetachInput can remove the deps.
-	FUAFWeakSystemReference PrerequisiteSystem;
+	FUAFWeakSystemReference DynamicPrerequisiteSystem;
 
+	// An additional system that this modifier's system depends on, such as the target of an easing_modifier  
+	FUAFWeakSystemReference StaticPrerequisiteSystem;
+	
 	// The fragment outlives system swaps, so externally-written Input values persist across them.
 	TSharedPtr<UE::UAF::FUAFInputVariableContext> InputVariableContext;
 };

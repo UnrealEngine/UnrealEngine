@@ -34,12 +34,6 @@ TNotNull<UStruct*> UEntitySkeletonEasingModifierImpl::GetValueType() const
 
 void UEntitySkeletonEasingModifierImpl::OnRelevantWith(TInterfaceInstance<verse::modifier> InModifier, TNotNull<IEntityModifierRelevancyTarget*> InTarget) const
 {
-	UEntitySkeletonModifierStackImpl* StackImpl = Cast<UEntitySkeletonModifierStackImpl>(InTarget);
-	FMeshEntityComponentImpl_Skinned* MeshImpl = StackImpl ? StackImpl->GetMeshImpl() : nullptr;
-	if (MeshImpl)
-	{
-		EnsureUAFDataPresent(InModifier, MeshImpl);
-	}
 }
 
 void UEntitySkeletonEasingModifierImpl::OnModifierCreate(TInterfaceInstance<verse::modifier> InModifier) const

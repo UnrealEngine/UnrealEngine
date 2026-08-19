@@ -18,7 +18,6 @@
 #include "UAF/AnimNodes/UAFSequencePlayerNode.h"
 #include "Traits/SequencePlayerTraitData.h"
 #include "Verse.Verse.gen.h"
-#include "Mass/EntityModifierRelevancyFragment.h"
 #include "Mass/EntitySkeletonModifierTaskQueueFragment.h"
 #include "ModifierStack/EntitySkeletonModifierStackImpl.h"
 #include "UAF/UAFAssetFactory.h"
@@ -41,15 +40,7 @@ UClass* UEntityAnimationSequenceImpl::GetImplType() const
 	return verse::animation_sequence::StaticClass();
 }
 
-void UEntityAnimationSequenceImpl::OnRelevantWith(TInterfaceInstance<verse::modifier> InModifier, TNotNull<IEntityModifierRelevancyTarget*> InTarget) const
-{
-	UEntitySkeletonModifierStackImpl* StackImpl = Cast<UEntitySkeletonModifierStackImpl>(InTarget);
-	FMeshEntityComponentImpl_Skinned* MeshImpl = StackImpl ? StackImpl->GetMeshImpl() : nullptr;
-	if (MeshImpl)
-	{
-		EnsureUAFDataPresent(InModifier, MeshImpl);
-	}
-}
+
 
 void UEntityAnimationSequenceImpl::OnModifierCreate(TInterfaceInstance<verse::modifier> InModifier) const
 {
@@ -57,7 +48,7 @@ void UEntityAnimationSequenceImpl::OnModifierCreate(TInterfaceInstance<verse::mo
 
 	UE_LOGF(LogEntitySkeletalAnimation, Verbose, "%ls: UEntityAnimationSequenceImpl::OnModifierCreate: Creating Mass entity.", *verse::Modifiers::NetModeToString(InModifier.GetObject()));
 	
-	TArray<FConstStructView, TInlineAllocator<4>> Fragments;
+	TArray<FConstStructView, TInlineAllocator<3>> Fragments;
 
 	double DefiniteDuration = std::numeric_limits<float>::infinity();
 
@@ -90,8 +81,6 @@ void UEntityAnimationSequenceImpl::OnModifierCreate(TInterfaceInstance<verse::mo
 	Fragments.Add(FConstStructView::Make(TaskQueueFragment));
 	FEntitySkeletonModifierSystemFragment SystemFragment;
 	Fragments.Add(FConstStructView::Make(SystemFragment));
-	FEntityModifierRelevancyFragment RelevancyFragment(SkeletalAnimation);
-	Fragments.Add(FConstStructView::Make(RelevancyFragment));
 	SkeletalAnimation->SetMassEntityHandle(verse::Easing::MassUtils::CreateEntity(InModifier.GetObject(), Fragments));
 }
 

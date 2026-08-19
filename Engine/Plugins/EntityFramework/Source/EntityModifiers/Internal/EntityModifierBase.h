@@ -17,7 +17,6 @@
 class FEntityModifiersModule;
 class UWorld;
 class UEntityModifierStackImpl;
-class UEntityModifierRelevancyProcessor;
 class IEntityModifierRelevancyTarget;
 
 namespace UE::UAF
@@ -59,14 +58,27 @@ public:
 
 	// Lazily call OnCreateModifier, return whether we are created
 	UE_API bool LazyCreate();
-	
-	// Records participation in an Evaluate() chain
-	UE_API void RecordRelevancy(TNotNull<IEntityModifierRelevancyTarget*> InSource);
 
-	// Removes participation in an Evaluate() chain
-	UE_API void ClearRelevancy(TNotNull<IEntityModifierRelevancyTarget*> InSource);
+	// Records this modifier as a member of InTarget.
+	// Does not deliver OnRelevantWith - the target does that from its membership diff, via NotifyRelevantWith.
+	// Membership is held on the modifier rather than in its Mass fragment so that it survives a modifier which has
+	// not been able to create its resources yet (e.g. a client still waiting on replicated data).
+	UE_API void RecordRelevancy(TNotNull<IEntityModifierRelevancyTarget*> InTarget);
 
-	// Check to see if this modifier is relevant to any source
+	// Removes this modifier from InTarget's membership, delivering OnRemoveRelevantWith if it had been notified.
+	UE_API void ClearRelevancy(TNotNull<IEntityModifierRelevancyTarget*> InTarget);
+
+	// Deliver OnRelevantWith for InTarget unless it has already been delivered, or this modifier has no resources
+	// yet. Returns whether it fired. Idempotent, so a target may call this on every reconcile without churning
+	// modifiers whose membership did not change.
+	UE_API bool NotifyRelevantWith(TNotNull<IEntityModifierRelevancyTarget*> InTarget);
+
+	// Ask every target this modifier is a member of to reconcile. Call when the modifier's own creation state
+	// changes (an async load completing, replicated data arriving) and any stack holding it therefore needs
+	// rebuilding.
+	UE_API void InvalidateRelevancyTargets();
+
+	// Check to see if this modifier is a member of any target
 	UE_API bool IsRelevant() const;
 
 	// Gets & caches the impl for this modifier
@@ -129,8 +141,25 @@ protected:
 
 private:
 	friend UEntityModifierStackImpl;
-	friend UEntityModifierRelevancyProcessor;
 	friend UE::UAF::FEntityUtils;
+
+	// A target this modifier is currently a member of, and how much of the relevancy handshake has completed for it.
+	struct FRelevancyTarget
+	{
+		TWeakObjectPtr<UObject> Target;
+
+		// Whether OnRelevantWith has been delivered to this modifier for Target. Kept separate from membership so a
+		// modifier can be tracked as a member before it has the resources to be driven, then notified once it does.
+		bool bNotified = false;
+
+		// Whether net relevancy has been established with Target (server only). Tracked separately from bNotified
+		// because it can only be established once the world has a replication system, which is not true while the world
+		// is still initializing - see NotifyRelevantWith.
+		bool bNetRelevant = false;
+	};
+
+	// Targets this modifier is a member of. A modifier is usually a member of exactly one stack.
+	TArray<FRelevancyTarget, TInlineAllocator<1>> RelevancyTargets;
 
 	// Bind to a world & set up replication. Will not bind to a world if we are already bound
 	void BindToWorld(TNotNull<UWorld*> InWorld);

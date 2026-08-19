@@ -669,10 +669,23 @@ void FMeshEntityComponentImpl_Skinned::UpdateSkinning(bool bInRenderStateRecreat
 	{
 		FTaskTagScope TaskTagScope(ETaskTag::EParallelGameThread);
 
-		// Drive the modifier_stack(skeleton) traversal poll before reading the pose
+		// Bring the modifier_stack(skeleton) up to date before reading the pose.
 		if (ModifierStackImpl)
 		{
-			ModifierStackImpl->ReconcileModifierSystems();
+			if (bInRenderStateRecreating)
+			{
+				// Recreating the render state is an 'I need a pose now' request: if none can be read we fall back to
+				// uploading the reference pose below, which shows as a one-frame T-pose. Force a full reconcile rather
+				// than trusting the dirty flag, so the UAF systems are built and initially ticked before the read even
+				// if this stack is not currently flagged as invalidated.
+				ModifierStackImpl->ReconcileModifierSystems();
+			}
+			else
+			{
+				// The per-frame path. This runs for every skinned mesh every frame, so it must stay cheap:
+				// ReconcilePendingStructure is a single bool test unless the stack was actually invalidated.
+				ModifierStackImpl->ReconcilePendingStructure();
+			}
 		}
 
 		// Here we attempt to read the pose from the UAF pose component that we assume is attached to our modifier stack

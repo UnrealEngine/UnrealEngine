@@ -43,6 +43,16 @@ FUAFWeakSystemReference FEntitySkeletonModifierSystemFragment::CreateSystem(TInt
 
 void FEntitySkeletonModifierSystemFragment::DestroySystem()
 {
+	if (StaticPrerequisiteSystem.IsValid())
+	{
+		RemoveStaticPrePhysicsPrerequisite();
+	}
+
+	if (DynamicPrerequisiteSystem.IsValid())
+	{
+		RemoveDynamicPrePhysicsPrerequisite();
+	}
+
 	System.Reset();
 }
 
