@@ -7,6 +7,7 @@
 #include "GenericPlatform/GenericApplicationMessageHandler.h"
 #include "GenericPlatform/InputDeviceMappingPolicy.h"
 #include "GenericPlatform/InputDeviceRegistry.h"
+#include "Misc/ScopeLock.h"
 #include "Tasks/Task.h"
 
 ///////////////////////////////////////////////////////////////////////////
@@ -17,6 +18,7 @@ DEFINE_LOG_CATEGORY(LogInputDeviceMapper);
 IPlatformInputDeviceMapper::FOnInputDeviceHardwareInfoAvailable IPlatformInputDeviceMapper::OnInputDeviceHardwareInfoAvailable;
 IPlatformInputDeviceMapper::FOnUserInputDeviceConnectionChange IPlatformInputDeviceMapper::OnInputDeviceConnectionChange;
 IPlatformInputDeviceMapper::FOnUserInputDevicePairingChange IPlatformInputDeviceMapper::OnInputDevicePairingChange;
+IPlatformInputDeviceMapper::FOnInputDeviceMappingChangedImmediate IPlatformInputDeviceMapper::OnInputDeviceMappingChangedImmediate;
 
 namespace UE::Input
 {
@@ -148,7 +150,9 @@ IPlatformInputDeviceMapper::~IPlatformInputDeviceMapper()
 int32 IPlatformInputDeviceMapper::GetAllInputDevicesForUser(const FPlatformUserId UserId, TArray<FInputDeviceId>& OutInputDevices) const
 {
 	OutInputDevices.Reset();
-	
+
+	FScopeLock Lock(&DeviceMappingLock);
+
 	for (TPair<FInputDeviceId, FPlatformInputDeviceState> MappedDevice : MappedInputDevices)
 	{
 		if (MappedDevice.Value.OwningPlatformUser == UserId)
@@ -162,13 +166,16 @@ int32 IPlatformInputDeviceMapper::GetAllInputDevicesForUser(const FPlatformUserI
 
 int32 IPlatformInputDeviceMapper::GetAllInputDevices(TArray<FInputDeviceId>& OutInputDevices) const
 {
+	FScopeLock Lock(&DeviceMappingLock);
 	return MappedInputDevices.GetKeys(OutInputDevices);
 }
 
 int32 IPlatformInputDeviceMapper::GetAllConnectedInputDevices(TArray<FInputDeviceId>& OutInputDevices) const
 {
 	OutInputDevices.Reset();
-	
+
+	FScopeLock Lock(&DeviceMappingLock);
+
 	for (TPair<FInputDeviceId, FPlatformInputDeviceState> MappedDevice : MappedInputDevices)
 	{
 		if(MappedDevice.Value.ConnectionState == EInputDeviceConnectionState::Connected)
@@ -183,6 +190,8 @@ int32 IPlatformInputDeviceMapper::GetAllConnectedInputDevices(TArray<FInputDevic
 int32 IPlatformInputDeviceMapper::GetAllConnectedInputDevicesForUser(const FPlatformUserId UserId, TArray<FInputDeviceId>& OutInputDevices) const
 {
 	OutInputDevices.Reset();
+
+	FScopeLock Lock(&DeviceMappingLock);
 
 	for (TPair<FInputDeviceId, FPlatformInputDeviceState> MappedDevice : MappedInputDevices)
 	{
@@ -199,6 +208,8 @@ int32 IPlatformInputDeviceMapper::GetAllActiveUsers(TArray<FPlatformUserId>& Out
 {
 	OutUsers.Reset();
 
+	FScopeLock Lock(&DeviceMappingLock);
+
 	// Add the owning platform user for each input device
 	for (TPair<FInputDeviceId, FPlatformInputDeviceState> MappedDevice : MappedInputDevices)
 	{
@@ -214,7 +225,9 @@ int32 IPlatformInputDeviceMapper::GetAllActiveUsers(TArray<FPlatformUserId>& Out
 FPlatformUserId IPlatformInputDeviceMapper::GetFirstPlatformUserWithNoInputDevice() const
 {
 	const FPlatformUserId UnpairedUser = GetUserForUnpairedInputDevices();
-	
+
+	FScopeLock Lock(&DeviceMappingLock);
+
 	for (const FPlatformUserId ExistingUser : AllocatedPlatformUserIds)
 	{
 		// Skip the unpaired user, they can't have devices mapped to them.
@@ -242,6 +255,7 @@ bool IPlatformInputDeviceMapper::IsUnpairedUserId(const FPlatformUserId Platform
 
 bool IPlatformInputDeviceMapper::IsInputDeviceMappedToUnpairedUser(const FInputDeviceId InputDevice) const
 {
+	FScopeLock Lock(&DeviceMappingLock);
 	if (const FPlatformInputDeviceState* DeviceState = MappedInputDevices.Find(InputDevice))
 	{
 		return IsUnpairedUserId(DeviceState->OwningPlatformUser);
@@ -291,6 +305,7 @@ FPlatformUserId IPlatformInputDeviceMapper::GetPlatformUserForNewlyConnectedDevi
 
 FPlatformUserId IPlatformInputDeviceMapper::GetUserForInputDevice(FInputDeviceId DeviceId) const
 {
+	FScopeLock Lock(&DeviceMappingLock);
 	if (const FPlatformInputDeviceState* FoundState = MappedInputDevices.Find(DeviceId))
 	{
 		return FoundState->OwningPlatformUser;
@@ -301,6 +316,8 @@ FPlatformUserId IPlatformInputDeviceMapper::GetUserForInputDevice(FInputDeviceId
 FInputDeviceId IPlatformInputDeviceMapper::GetPrimaryInputDeviceForUser(FPlatformUserId UserId) const
 {
 	FInputDeviceId FoundDevice = INPUTDEVICEID_NONE;
+
+	FScopeLock Lock(&DeviceMappingLock);
 
 	// By default look for the lowest input device mapped to this user
 	for (const TPair<FInputDeviceId, FPlatformInputDeviceState>& DeviceMapping : MappedInputDevices)
@@ -325,30 +342,46 @@ bool IPlatformInputDeviceMapper::Internal_SetInputDeviceConnectionState(FInputDe
 		return false;
 	}
 
-	// If the connection state hasn't changed, then there is no point to calling the map function below
-	if (GetInputDeviceConnectionState(DeviceId) == NewState)
+	// The unpaired fallback is a platform constant with no dependency on the mapping table - fetch it
+	// before taking the lock.
+	const FPlatformUserId UnpairedUser = GetUserForUnpairedInputDevices();
+
+	FPlatformUserId OwningUser = PLATFORMUSERID_NONE;
 	{
-		return false;
+		FScopeLock Lock(&DeviceMappingLock);
+
+		const FPlatformInputDeviceState* DeviceState = MappedInputDevices.Find(DeviceId);
+
+		// If the connection state hasn't changed, then there is no point to re-mapping below
+		const EInputDeviceConnectionState CurrentState = DeviceState ? DeviceState->ConnectionState : EInputDeviceConnectionState::Unknown;
+		if (CurrentState == NewState)
+		{
+			return false;
+		}
+
+		OwningUser = DeviceState ? DeviceState->OwningPlatformUser : PLATFORMUSERID_NONE;
+
+		// If the user is invalid, then fallback to being "Unpaired" user on this platform (which may still be PLATFORMUSERID_NONE)
+		if (!OwningUser.IsValid())
+		{
+			OwningUser = UnpairedUser;
+		}
+
+		// Mapping the input device to the user will ensure that it is correctly mapped to the given user.
+		// This covers the case where someone has called this function with a new input device that is not
+		// yet mapped, as well as broadcasting the immediate delegate we want.
+		MapInputDeviceToUserUnderLock(DeviceId, OwningUser, NewState);
 	}
 
-	// Determine the owning user for this input device
-	FPlatformUserId OwningUser = GetUserForInputDevice(DeviceId);
-
-	// If the user is invalid, then fallback to being "Unpaired" user on this platform (which may still be PLATFORMUSERID_NONE)
-	if (!OwningUser.IsValid())
-	{
-		OwningUser = GetUserForUnpairedInputDevices();
-	}
-
-	// Mapping the input device to the user will ensure that it is correctly mapped to the given user.
-	// This covers the case where someone has called this function with a new input device that is not
-	// yet mapped, as well as broadcasting the delegates we want.
-	return Internal_MapInputDeviceToUser(DeviceId, OwningUser, NewState);
+	BroadcastMappingChangeOnGameThread(DeviceId, OwningUser, NewState);
+	return true;
 }
 
 EInputDeviceConnectionState IPlatformInputDeviceMapper::GetInputDeviceConnectionState(const FInputDeviceId DeviceId) const
 {
 	EInputDeviceConnectionState State = EInputDeviceConnectionState::Unknown;
+
+	FScopeLock Lock(&DeviceMappingLock);
 
 	if (!DeviceId.IsValid())
 	{
@@ -370,29 +403,48 @@ bool IPlatformInputDeviceMapper::Internal_MapInputDeviceToUser(FInputDeviceId De
 		return false;
 	}
 
-	// Some platforms could validate it had been allocated before, but we allocate on demand if needed
 	{
-		if (DeviceId > LastInputDeviceId)
-		{
-			LastInputDeviceId = DeviceId;
-		}
-		
-		if (UserId > LastPlatformUserId)
-		{
-			LastPlatformUserId = UserId;
-		}
+		FScopeLock Lock(&DeviceMappingLock);
+		MapInputDeviceToUserUnderLock(DeviceId, UserId, ConnectionState);
 	}
-	
+
+	BroadcastMappingChangeOnGameThread(DeviceId, UserId, ConnectionState);
+	return true;
+}
+
+void IPlatformInputDeviceMapper::MapInputDeviceToUserUnderLock(FInputDeviceId DeviceId, FPlatformUserId UserId, EInputDeviceConnectionState ConnectionState)
+{
+	// Some platforms could validate it had been allocated before, but we allocate on demand if needed
+	if (DeviceId > LastInputDeviceId)
+	{
+		LastInputDeviceId = DeviceId;
+	}
+
+	if (UserId > LastPlatformUserId)
+	{
+		LastPlatformUserId = UserId;
+	}
+
 	// Store the connection state of the input device
 	FPlatformInputDeviceState& InputDeviceState = MappedInputDevices.FindOrAdd(DeviceId);
+	const FPlatformUserId PreviousUserId = InputDeviceState.OwningPlatformUser;
+	const EInputDeviceConnectionState PreviousConnectionState = InputDeviceState.ConnectionState;
 	InputDeviceState.OwningPlatformUser = UserId;
 	InputDeviceState.ConnectionState = ConnectionState;
 
+	if (PreviousUserId != UserId || PreviousConnectionState != ConnectionState)
+	{
+		OnInputDeviceMappingChangedImmediate.Broadcast(DeviceId, UserId, PreviousUserId, ConnectionState);
+	}
+}
+
+void IPlatformInputDeviceMapper::BroadcastMappingChangeOnGameThread(FInputDeviceId DeviceId, FPlatformUserId UserId, EInputDeviceConnectionState ConnectionState)
+{
 	// If there is a valid FInputDeviceScope at the time of connection, or the device registry is aware of this device,
 	// then the hardware info is available.
 	const bool bHasHardwareInfo = FInputDeviceRegistry::FindDescriptor(DeviceId).IsSet();
 
-	// This function may be entered from the input thread, but we guarantee to listeners that the
+	// The mapper may be entered from the input thread, but we guarantee to listeners that the
 	// OnInputDeviceHardwareInfoAvailable and OnInputDeviceConnectionChange delegates are always
 	// broadcast on the game thread.
 	UE::Input::ExecuteOnGameThread(
@@ -405,8 +457,6 @@ bool IPlatformInputDeviceMapper::Internal_MapInputDeviceToUser(FInputDeviceId De
 
 			OnInputDeviceConnectionChange.Broadcast(ConnectionState, UserId, DeviceId);
 		});
-
-	return true;
 }
 
 bool IPlatformInputDeviceMapper::Internal_ChangeInputDeviceUserMapping(FInputDeviceId DeviceId, FPlatformUserId NewUserId, FPlatformUserId OldUserId)
@@ -423,19 +473,27 @@ bool IPlatformInputDeviceMapper::Internal_ChangeInputDeviceUserMapping(FInputDev
 		return false;
 	}
 
-	// Update the existing device state to be the new owning platform user
-	if (FPlatformInputDeviceState* ExistingDeviceState = MappedInputDevices.Find(DeviceId))
+	// Guard the shared mapping state against off-game-thread access (see DeviceMappingLock). Scoped so
+	// the lock is released before the game-thread delegates below; the early return releases it via RAII.
 	{
-		// Only change the platform user of this device if the old user matches up with the one that was given
-		if (ExistingDeviceState->OwningPlatformUser == OldUserId)
+		FScopeLock Lock(&DeviceMappingLock);
+
+		// Update the existing device state to be the new owning platform user
+		if (FPlatformInputDeviceState* ExistingDeviceState = MappedInputDevices.Find(DeviceId))
 		{
-			ExistingDeviceState->OwningPlatformUser = NewUserId;
+			// Only change the platform user of this device if the old user matches up with the one that was given
+			if (ExistingDeviceState->OwningPlatformUser == OldUserId)
+			{
+				ExistingDeviceState->OwningPlatformUser = NewUserId;
+
+				OnInputDeviceMappingChangedImmediate.Broadcast(DeviceId, NewUserId, OldUserId, ExistingDeviceState->ConnectionState);
+			}
 		}
-	}
-	else
-	{
-		UE_LOGF(LogInputDeviceMapper, Error, "IPlatformInputDeviceMapper::Internal_ChangeInputDeviceUserMapping: DeviceID '%d' is not mapped! Call Internal_MapInputDeviceToUser to map it to a user first!", DeviceId.GetId());
-		return false;
+		else
+		{
+			UE_LOGF(LogInputDeviceMapper, Error, "IPlatformInputDeviceMapper::Internal_ChangeInputDeviceUserMapping: DeviceID '%d' is not mapped! Call Internal_MapInputDeviceToUser to map it to a user first!", DeviceId.GetId());
+			return false;
+		}
 	}
 
 	// Broadcast the delegates letting listeners know that the input device has changed owners.
@@ -695,7 +753,8 @@ bool FGenericPlatformInputDeviceMapper::RemapControllerIdToPlatformUserAndDevice
 			{
 				// Otherwise just have a 1:1 mapping of input device to user id's
 				InOutUserId = FPlatformUserId::CreateFromInternalId(ControllerId);
-				
+
+				FScopeLock Lock(&DeviceMappingLock);
 				AllocatedPlatformUserIds.AddUnique(InOutUserId);
 			}
 			return true;
@@ -785,6 +844,8 @@ void FGenericPlatformInputDeviceMapper::OnUserLoginChangedEvent(bool bLoggedIn, 
 
 FPlatformUserId FGenericPlatformInputDeviceMapper::AllocateNewUserId()
 {
+	FScopeLock Lock(&DeviceMappingLock);
+
 	// Create a new platform user ID that is 1 higher than the last one
 	LastPlatformUserId = FPlatformUserId::CreateFromInternalId(LastPlatformUserId.GetInternalId() + 1);
 
@@ -803,6 +864,8 @@ FPlatformUserId FGenericPlatformInputDeviceMapper::AllocateNewUserId()
 
 FInputDeviceId FGenericPlatformInputDeviceMapper::AllocateNewInputDeviceId()
 {
+	FScopeLock Lock(&DeviceMappingLock);
+
 	// Create a new platform user ID that is 1 higher than the last one
 	LastInputDeviceId = FInputDeviceId::CreateFromInternalId(LastInputDeviceId.GetId() + 1);
 	

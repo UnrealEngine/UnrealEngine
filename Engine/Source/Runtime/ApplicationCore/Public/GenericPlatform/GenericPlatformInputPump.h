@@ -105,10 +105,19 @@ public:
 	 */
 	APPLICATIONCORE_API void EnqueueToAllConsumers(const FGenericPlatformInputEvent& InEvent);
 	
-	FGenericPlatformInputPump() = default;
+	APPLICATIONCORE_API FGenericPlatformInputPump();
 	~FGenericPlatformInputPump() = default;
 
 private:
+	/**
+	 * Callback for when a device connection or pairing change happens so that the pump can 
+	 * correctly report the platform user if it has changed while the thread was polling.
+	 */
+	static void HandleDeviceMappingChangedImmediate(FInputDeviceId InputDevice, FPlatformUserId NewPlatformUser, FPlatformUserId OldPlatformUser, EInputDeviceConnectionState ConnectionState);
+
+	/** Forward a device mapping change to every live registered consumer. Thread-safe. */
+	void NotifyConsumersOfDeviceMappingChange(FInputDeviceId InputDevice, FPlatformUserId NewPlatformUser, FPlatformUserId OldPlatformUser, EInputDeviceConnectionState ConnectionState);
+
 	/**
 	 * Compute the DeltaTime (in seconds) for this device's tick from its stored last-tick timestamp.
 	 * The first time a device is seen it is recorded and 0.0 returned, so the first Tick sees a zero

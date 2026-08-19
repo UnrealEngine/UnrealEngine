@@ -43,6 +43,13 @@ public:
 	APPLICATIONCORE_API void EnqueueEvent(FGenericPlatformInputEvent&& InEvent);
 
 	/**
+	 * Tell this consumer a device's platform-user mapping changed (connection, disconnection, or
+	 * pairing move). Called for every registered consumer by the pump, on whatever thread mutated
+	 * the mapping. Thread-safe.
+	 */
+	APPLICATIONCORE_API void NotifyDeviceMappingChanged(FInputDeviceId InputDevice, FPlatformUserId NewPlatformUser, FPlatformUserId OldPlatformUser, EInputDeviceConnectionState ConnectionState);
+
+	/**
 	 * Default visits the variant payload and dispatches to one of the per-event hooks
 	 * below. Override to handle the wrapper directly (for consumers that want to keep
 	 * the timestamp + variant together).
@@ -78,6 +85,13 @@ protected:
 	APPLICATIONCORE_API virtual const TCHAR* GetConsumerName() const;
 
 	/**
+	 * The platform user a dispatched event should resolve to for the given device: the user from
+	 * the latest mapping change this drain has applied, or the event's own send-time user when no
+	 * change has been seen for the device.
+	 */
+	APPLICATIONCORE_API FPlatformUserId ResolveEventPlatformUser(FInputDeviceId InputDevice, FPlatformUserId SendTimePlatformUser) const;
+
+	/**
 	 * Release the drain-thread claim so the NEXT ProcessQueuedEvents/DiscardQueuedEvents call may
 	 * run on a different thread. For consumers whose drains are externally serialized but not
 	 * thread-pinned - e.g. a Chaos sim-step callback, which may execute on a different worker
@@ -111,7 +125,31 @@ private:
 	// DiscardQueuedEvents). See the implementation for why concurrent drain is UB.
 	void ClaimConsumerThread();
 
+	// Record a mapping change in the drain-position device-to-user view. Keeps only the change with
+	// the highest ConsumerSequence per device: a record queued in-band from a producer thread may be
+	// dequeued AFTER a newer drain-thread change was applied inline, and must not regress it.
+	void ApplyDeviceMappingChange(const FInputEventDeviceMappingChange& Change);
+
 	TQueue<FGenericPlatformInputEvent, EQueueMode::Mpsc> EventQueue;
+
+	// A device's mapping as this drain currently sees it, plus the ConsumerSequence of the change
+	// that established it (recency is judged by stamp, not by queue position).
+	struct FDrainDeviceMapping
+	{
+		FPlatformUserId User;
+		uint64          Sequence = 0;
+	};
+
+	// The device-to-user view as of this drain's position in the queue. Updated when a mapping
+	// change event is received. Entries are deliberately never pruned: any later event for a device
+	// (including post-disconnect stragglers) must keep resolving against the last change seen, and
+	// the map is bounded by the number of distinct device ids ever remapped.
+	TMap<FInputDeviceId, FDrainDeviceMapping> DeviceUserAtDrain;
+
+	// Stamps each mapping change in notification order - see NotifyDeviceMappingChanged. Only ever
+	// incremented there; the mapper serializes notifications under its own lock, so the stamp order
+	// matches the mapper's table-update order.
+	std::atomic<uint64> MappingChangeSequence { 0 };
 
 	// First call to ProcessQueuedEvents CASes our thread id in. Subsequent calls check
 	// against it — catching accidental multi-thread drain (which TQueue<...,Mpsc> cannot

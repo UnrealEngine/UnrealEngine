@@ -188,6 +188,26 @@ struct FInputEventMotion
 	FInputDeviceId  InputDevice;
 };
 
+/**
+ * A timestamped event record of when a device connection or pairing change occurs.
+ * (IPlatformInputDeviceMapper connection or pairing change).
+ *
+ * the FAsyncInputConsumer::ProcessQueuedEvents function will use this event data to re-map any input events
+ * if needed, to maintain input reporting to the correct user if a device connection/pairing has happened while the
+ * input thread is polling.
+ */
+struct FInputEventDeviceMappingChange
+{
+	FInputDeviceId              InputDevice;
+	FPlatformUserId             NewPlatformUser;
+	FPlatformUserId             OldPlatformUser;
+	EInputDeviceConnectionState ConnectionState = EInputDeviceConnectionState::Unknown;	
+	
+	// ID used to maintain the order of device connection sequences across threads so we process
+	// them in the right order.
+	uint64                      ConsumerSequence = 0;
+};
+
 /** Discriminated payload of any single input event the proxy intercepts. */
 using FInputEventPayload = TVariant<
 	FInputEventKeyChar,
@@ -207,7 +227,8 @@ using FInputEventPayload = TVariant<
 	FInputEventTouchGesture,
 	FInputEventNativeGesture,
 	FInputEventTouch,
-	FInputEventMotion>;
+	FInputEventMotion,
+	FInputEventDeviceMappingChange>;
 
 /**
  * Wrapper passed between FMultiThreadedInputMessageHandler and FAsyncInputConsumer instances.

@@ -26,7 +26,7 @@ void FGameThreadInputEventConsumer::HandleInputEvent(const FGenericPlatformInput
 
 	FGenericApplicationMessageHandler& Handler = InnerHandler.Get();
 
-	::Visit([&Handler](const auto& Payload)
+	::Visit([this, &Handler](const auto& Payload)
 	{
 		using T = std::decay_t<decltype(Payload)>;
 
@@ -100,17 +100,18 @@ void FGameThreadInputEventConsumer::HandleInputEvent(const FGenericPlatformInput
 		}
 		else if constexpr (std::is_same_v<T, FInputEventControllerAnalog>)
 		{
-			Handler.OnControllerAnalog(Payload.KeyName, Payload.PlatformUser, Payload.InputDevice, Payload.AnalogValue);
+			Handler.OnControllerAnalog(Payload.KeyName, ResolveEventPlatformUser(Payload.InputDevice, Payload.PlatformUser), Payload.InputDevice, Payload.AnalogValue);
 		}
 		else if constexpr (std::is_same_v<T, FInputEventControllerButton>)
 		{
+			const FPlatformUserId PlatformUser = ResolveEventPlatformUser(Payload.InputDevice, Payload.PlatformUser);
 			if (Payload.bPressed)
 			{
-				Handler.OnControllerButtonPressed(Payload.KeyName, Payload.PlatformUser, Payload.InputDevice, Payload.bRepeat);
+				Handler.OnControllerButtonPressed(Payload.KeyName, PlatformUser, Payload.InputDevice, Payload.bRepeat);
 			}
 			else
 			{
-				Handler.OnControllerButtonReleased(Payload.KeyName, Payload.PlatformUser, Payload.InputDevice, Payload.bRepeat);
+				Handler.OnControllerButtonReleased(Payload.KeyName, PlatformUser, Payload.InputDevice, Payload.bRepeat);
 			}
 		}
 		else if constexpr (std::is_same_v<T, FInputEventBeginGesture>)
@@ -127,43 +128,49 @@ void FGameThreadInputEventConsumer::HandleInputEvent(const FGenericPlatformInput
 		}
 		else if constexpr (std::is_same_v<T, FInputEventNativeGesture>)
 		{
+			const FPlatformUserId PlatformUser = ResolveEventPlatformUser(Payload.InputDevice, Payload.PlatformUser);
 			switch (Payload.Phase)
 			{
 			case ENativeGesturePhase::Begin:
-				Handler.OnNativeGestureBegin(Payload.GestureType, Payload.Delta, Payload.Value, Payload.bIsDirectionInvertedFromDevice, Payload.PlatformUser, Payload.InputDevice);
+				Handler.OnNativeGestureBegin(Payload.GestureType, Payload.Delta, Payload.Value, Payload.bIsDirectionInvertedFromDevice, PlatformUser, Payload.InputDevice);
 				break;
 			case ENativeGesturePhase::Update:
-				Handler.OnNativeGestureUpdate(Payload.GestureType, Payload.Delta, Payload.Value, Payload.bIsDirectionInvertedFromDevice, Payload.PlatformUser, Payload.InputDevice);
+				Handler.OnNativeGestureUpdate(Payload.GestureType, Payload.Delta, Payload.Value, Payload.bIsDirectionInvertedFromDevice, PlatformUser, Payload.InputDevice);
 				break;
 			case ENativeGesturePhase::End:
-				Handler.OnNativeGestureEnd(Payload.GestureType, Payload.Delta, Payload.Value, Payload.bIsDirectionInvertedFromDevice, Payload.PlatformUser, Payload.InputDevice);
+				Handler.OnNativeGestureEnd(Payload.GestureType, Payload.Delta, Payload.Value, Payload.bIsDirectionInvertedFromDevice, PlatformUser, Payload.InputDevice);
 				break;
 			}
 		}
 		else if constexpr (std::is_same_v<T, FInputEventTouch>)
 		{
+			const FPlatformUserId PlatformUser = ResolveEventPlatformUser(Payload.InputDevice, Payload.PlatformUser);
 			switch (Payload.Phase)
 			{
 			case ETouchEventPhase::Started:
-				Handler.OnTouchStarted(Payload.Window.Pin(), Payload.Location, Payload.Force, Payload.TouchIndex, Payload.PlatformUser, Payload.InputDevice);
+				Handler.OnTouchStarted(Payload.Window.Pin(), Payload.Location, Payload.Force, Payload.TouchIndex, PlatformUser, Payload.InputDevice);
 				break;
 			case ETouchEventPhase::Moved:
-				Handler.OnTouchMoved(Payload.Location, Payload.Force, Payload.TouchIndex, Payload.PlatformUser, Payload.InputDevice);
+				Handler.OnTouchMoved(Payload.Location, Payload.Force, Payload.TouchIndex, PlatformUser, Payload.InputDevice);
 				break;
 			case ETouchEventPhase::Ended:
-				Handler.OnTouchEnded(Payload.Location, Payload.TouchIndex, Payload.PlatformUser, Payload.InputDevice);
+				Handler.OnTouchEnded(Payload.Location, Payload.TouchIndex, PlatformUser, Payload.InputDevice);
 				break;
 			case ETouchEventPhase::ForceChanged:
-				Handler.OnTouchForceChanged(Payload.Location, Payload.Force, Payload.TouchIndex, Payload.PlatformUser, Payload.InputDevice);
+				Handler.OnTouchForceChanged(Payload.Location, Payload.Force, Payload.TouchIndex, PlatformUser, Payload.InputDevice);
 				break;
 			case ETouchEventPhase::FirstMove:
-				Handler.OnTouchFirstMove(Payload.Location, Payload.Force, Payload.TouchIndex, Payload.PlatformUser, Payload.InputDevice);
+				Handler.OnTouchFirstMove(Payload.Location, Payload.Force, Payload.TouchIndex, PlatformUser, Payload.InputDevice);
 				break;
 			}
 		}
 		else if constexpr (std::is_same_v<T, FInputEventMotion>)
 		{
-			Handler.OnMotionDetected(Payload.Tilt, Payload.RotationRate, Payload.Gravity, Payload.Acceleration, Payload.PlatformUser, Payload.InputDevice);
+			Handler.OnMotionDetected(Payload.Tilt, Payload.RotationRate, Payload.Gravity, Payload.Acceleration, ResolveEventPlatformUser(Payload.InputDevice, Payload.PlatformUser), Payload.InputDevice);
+		}
+		else if constexpr (std::is_same_v<T, FInputEventDeviceMappingChange>)
+		{
+			// There is no message handler function associated with this, its a device mapping change. Do nothing here
 		}
 		else
 		{

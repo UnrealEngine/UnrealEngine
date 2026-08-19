@@ -4,6 +4,7 @@
 
 #include "GenericPlatform/AsyncInputConsumer.h"
 #include "GenericPlatform/GenericApplication.h"
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "GenericPlatform/GenericPlatformInputEvent.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/InputThread.h"
@@ -28,6 +29,38 @@ FGenericPlatformInputPump& FGenericPlatformInputPump::Get()
 	// weak refs and the pump compacts expired slots opportunistically.
 	static FGenericPlatformInputPump Instance;
 	return Instance;
+}
+
+FGenericPlatformInputPump::FGenericPlatformInputPump()
+{
+	IPlatformInputDeviceMapper::Get().GetOnInputDeviceMappingChangedImmediate().AddStatic(&FGenericPlatformInputPump::HandleDeviceMappingChangedImmediate);
+}
+
+void FGenericPlatformInputPump::HandleDeviceMappingChangedImmediate(FInputDeviceId InputDevice, FPlatformUserId NewPlatformUser, FPlatformUserId OldPlatformUser, EInputDeviceConnectionState ConnectionState)
+{
+	Get().NotifyConsumersOfDeviceMappingChange(InputDevice, NewPlatformUser, OldPlatformUser, ConnectionState);
+}
+
+void FGenericPlatformInputPump::NotifyConsumersOfDeviceMappingChange(FInputDeviceId InputDevice, FPlatformUserId NewPlatformUser, FPlatformUserId OldPlatformUser, EInputDeviceConnectionState ConnectionState)
+{
+	// Unlike events, mapping changes reach EVERY consumer regardless of channel.
+	TArray<TSharedPtr<FAsyncInputConsumer>, TInlineAllocator<8>> Live;
+	{
+		FScopeLock Lock(&ConsumersLock);
+		Live.Reserve(Consumers.Num());
+		for (const FRegisteredConsumer& Slot : Consumers)
+		{
+			if (TSharedPtr<FAsyncInputConsumer> Pinned = Slot.Consumer.Pin())
+			{
+				Live.Add(MoveTemp(Pinned));
+			}
+		}
+	}
+
+	for (TSharedPtr<FAsyncInputConsumer>& Consumer : Live)
+	{
+		Consumer->NotifyDeviceMappingChanged(InputDevice, NewPlatformUser, OldPlatformUser, ConnectionState);
+	}
 }
 
 void FGenericPlatformInputPump::SetApplication(const TSharedPtr<GenericApplication>& InApplication)

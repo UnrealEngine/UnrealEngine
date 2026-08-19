@@ -4,6 +4,7 @@
 
 #include "Containers/Map.h"
 #include "HAL/PlatformTLS.h"
+#include "HAL/PlatformTime.h"
 #include "Misc/TVariant.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
@@ -48,10 +49,14 @@ void FAsyncInputConsumer::DiscardQueuedEvents()
 	ClaimConsumerThread();
 
 	// Empty the queue without dispatching. Each dequeued event is destroyed here (releasing any window
-	// TSharedPtrs it holds) on this consumer's thread.
+	// TSharedPtrs it holds) on this consumer's thread. Device mapping-change records still apply.
 	FGenericPlatformInputEvent Event;
 	while (EventQueue.Dequeue(Event))
 	{
+		if (Event.Payload.IsType<FInputEventDeviceMappingChange>())
+		{
+			ApplyDeviceMappingChange(Event.Payload.Get<FInputEventDeviceMappingChange>());
+		}
 	}
 }
 
@@ -69,6 +74,11 @@ void FAsyncInputConsumer::ProcessQueuedEvents()
 		FGenericPlatformInputEvent Event;
 		while (EventQueue.Dequeue(Event))
 		{
+			if (Event.Payload.IsType<FInputEventDeviceMappingChange>())
+			{
+				ApplyDeviceMappingChange(Event.Payload.Get<FInputEventDeviceMappingChange>());
+				continue;
+			}
 			HandleInputEvent(Event);
 		}
 		return;
@@ -110,8 +120,15 @@ void FAsyncInputConsumer::ProcessQueuedEvents()
 	}
 
 	// Dispatch in order, skipping any analog sample that a later sample for the same axis supersedes.
+	// Mapping-change records apply at their original queue position (so events after them resolve
+	// against the updated device-to-user view) and are never dispatched.
 	for (int32 Index = 0; Index < Events.Num(); ++Index)
 	{
+		if (Events[Index].Payload.IsType<FInputEventDeviceMappingChange>())
+		{
+			ApplyDeviceMappingChange(Events[Index].Payload.Get<FInputEventDeviceMappingChange>());
+			continue;
+		}
 		if (Events[Index].Payload.IsType<FInputEventControllerAnalog>())
 		{
 			const FInputEventControllerAnalog& Analog = Events[Index].Payload.Get<FInputEventControllerAnalog>();
@@ -132,6 +149,53 @@ void FAsyncInputConsumer::ProcessQueuedEvents()
 void FAsyncInputConsumer::EnqueueEvent(FGenericPlatformInputEvent&& InEvent)
 {
 	EventQueue.Enqueue(MoveTemp(InEvent));
+}
+
+void FAsyncInputConsumer::NotifyDeviceMappingChanged(FInputDeviceId InputDevice, FPlatformUserId NewPlatformUser, FPlatformUserId OldPlatformUser, EInputDeviceConnectionState ConnectionState)
+{
+	FInputEventDeviceMappingChange Change{ InputDevice, NewPlatformUser, OldPlatformUser, ConnectionState };
+
+	// Stamp the change with this consumer's monotonic sequence. The mapper broadcasts under its
+	// DeviceMappingLock, so notifications arrive here totally ordered in table-update order and the
+	// stamps match it. ApplyDeviceMappingChange keeps only the newest stamp per device, which is what
+	// lets the inline path below run AHEAD of older records still sitting in the queue without those
+	// records regressing the mapping when the drain finally reaches them.
+	Change.ConsumerSequence = ++MappingChangeSequence;
+
+	// On this consumer's own drain thread, apply the change inline: the caller is (or is downstream
+	// of) the code that drains this queue, so any events still queued were sent before it acted and
+	// should retarget to the mapping it just established. From any other thread, enqueue an in-band
+	// record instead, preserving the producing thread's event/change ordering.
+	const uint32 ThisThread = FPlatformTLS::GetCurrentThreadId();
+	if (ConsumerThreadId.load(std::memory_order_acquire) == ThisThread)
+	{
+		ApplyDeviceMappingChange(Change);
+		return;
+	}
+
+	FGenericPlatformInputEvent Event;
+	Event.EventTimestamp = FPlatformTime::Cycles64();
+	Event.Payload.Emplace<FInputEventDeviceMappingChange>(Change);
+	EnqueueEvent(MoveTemp(Event));
+}
+
+void FAsyncInputConsumer::ApplyDeviceMappingChange(const FInputEventDeviceMappingChange& Change)
+{
+	FDrainDeviceMapping& Mapping = DeviceUserAtDrain.FindOrAdd(Change.InputDevice);
+	if (Change.ConsumerSequence >= Mapping.Sequence)
+	{
+		Mapping.User = Change.NewPlatformUser;
+		Mapping.Sequence = Change.ConsumerSequence;
+	}
+}
+
+FPlatformUserId FAsyncInputConsumer::ResolveEventPlatformUser(FInputDeviceId InputDevice, FPlatformUserId SendTimePlatformUser) const
+{
+	if (const FDrainDeviceMapping* Mapping = DeviceUserAtDrain.Find(InputDevice))
+	{
+		return Mapping->User;
+	}
+	return SendTimePlatformUser;
 }
 
 void FAsyncInputConsumer::HandleInputEvent(const FGenericPlatformInputEvent& InEvent)
@@ -160,6 +224,7 @@ void FAsyncInputConsumer::HandleInputEvent(const FGenericPlatformInputEvent& InE
 		else if constexpr (std::is_same_v<T, FInputEventNativeGesture>)      { OnNativeGesture     (EventTimestamp, Payload); }
 		else if constexpr (std::is_same_v<T, FInputEventTouch>)              { OnTouch             (EventTimestamp, Payload); }
 		else if constexpr (std::is_same_v<T, FInputEventMotion>)             { OnMotion            (EventTimestamp, Payload); }
+		else if constexpr (std::is_same_v<T, FInputEventDeviceMappingChange>){ /* consumed by the drain loops before dispatch; */ }
 		else
 		{
 			static_assert(sizeof(T) == 0, "FAsyncInputConsumer::HandleInputEvent missing a variant case");

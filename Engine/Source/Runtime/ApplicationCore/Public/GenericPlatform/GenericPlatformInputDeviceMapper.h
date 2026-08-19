@@ -6,6 +6,7 @@
 #include "Containers/Map.h"
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
+#include "HAL/CriticalSection.h"
 #include "Logging/LogMacros.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogInputDeviceMapper, Log, All);
@@ -211,9 +212,21 @@ public:
 	 */
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnUserInputDevicePairingChange, FInputDeviceId /* InputDeviceId */, FPlatformUserId /* NewUserPlatformId */, FPlatformUserId /* OldUserPlatformId */);
 
+	/**
+	 * Callback fired for every device-to-user mapping change.
+	 * This fires on the THREAD THAT PERFORMED the remapping (either the game thread OR the input thread)
+	 *
+	 * @param FInputDeviceId				The input device whose mapping changed
+	 * @param FPlatformUserId				The user the device is now mapped to
+	 * @param FPlatformUserId				The user the device was mapped to before (PLATFORMUSERID_NONE if newly mapped)
+	 * @param EInputDeviceConnectionState	The device's connection state after the change
+	 */
+	DECLARE_TS_MULTICAST_DELEGATE_FourParams(FOnInputDeviceMappingChangedImmediate, FInputDeviceId /* InputDeviceId */, FPlatformUserId /* NewUserPlatformId */, FPlatformUserId /* OldUserPlatformId */, EInputDeviceConnectionState /* ConnectionState */);
+
 	FOnInputDeviceHardwareInfoAvailable& GetOnInputDeviceHardwareInfoAvailable() const { return OnInputDeviceHardwareInfoAvailable; }
 	FOnUserInputDeviceConnectionChange& GetOnInputDeviceConnectionChange() const { return OnInputDeviceConnectionChange; }
 	FOnUserInputDevicePairingChange& GetOnInputDevicePairingChange() const { return OnInputDevicePairingChange; }
+	FOnInputDeviceMappingChangedImmediate& GetOnInputDeviceMappingChangedImmediate() const { return OnInputDeviceMappingChangedImmediate; }
 
 #if WITH_EDITOR
 	/**
@@ -327,7 +340,10 @@ protected:
 
 	/** Callback when an input device's owning platform user pairing changes */
 	static APPLICATIONCORE_API FOnUserInputDevicePairingChange OnInputDevicePairingChange;
-	
+
+	/** Callback fired on the mutating thread for every device mapping change. */
+	static APPLICATIONCORE_API FOnInputDeviceMappingChangedImmediate OnInputDeviceMappingChangedImmediate;
+
 	/** A map of all input devices to their current state */
 	TMap<FInputDeviceId, FPlatformInputDeviceState> MappedInputDevices;
 
@@ -339,6 +355,30 @@ protected:
 
 	/** Keeps track of any allocated platform user ID's by this device mapper. */
 	TArray<FPlatformUserId> AllocatedPlatformUserIds;
+
+	/**
+	 * Guards all access to the shared device-mapping state above (MappedInputDevices,
+	 * LastPlatformUserId, LastInputDeviceId, AllocatedPlatformUserIds).
+	 */
+	mutable FCriticalSection DeviceMappingLock;
+
+private:
+
+	/**
+	 * Shared mutation core of Internal_MapInputDeviceToUser and Internal_SetInputDeviceConnectionState:
+	 * writes the device's table entry and fires OnInputDeviceMappingChangedImmediate (suppressed for
+	 * no-op re-maps). The caller must hold DeviceMappingLock - Internal_SetInputDeviceConnectionState
+	 * reads the device's current owner and re-applies it under the SAME hold, so a pairing change on
+	 * another thread cannot slip between the read and the write and be stomped by the stale owner.
+	 */
+	void MapInputDeviceToUserUnderLock(FInputDeviceId DeviceId, FPlatformUserId UserId, EInputDeviceConnectionState ConnectionState);
+
+	/**
+	 * Game-thread tail of a mapping change: OnInputDeviceHardwareInfoAvailable followed by
+	 * OnInputDeviceConnectionChange. Must be called with DeviceMappingLock released - these reach
+	 * arbitrary engine/game listeners and must never run under the mapping lock.
+	 */
+	static void BroadcastMappingChangeOnGameThread(FInputDeviceId DeviceId, FPlatformUserId UserId, EInputDeviceConnectionState ConnectionState);
 };
 
 /**
