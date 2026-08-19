@@ -3025,6 +3025,11 @@ namespace UnrealBuildTool
 		public bool bOverrideBuildEnvironment { get; set; }
 
 		/// <summary>
+		/// Name of the target that defines the shared build environment for this target instead of the default for its TargetType
+		/// </summary>
+		public string? SharedEnvironmentBaseTargetName { get; set; }
+
+		/// <summary>
 		/// Specifies a list of targets which should be built before this target is built.
 		/// </summary>
 		public List<TargetInfo> PreBuildTargets { get; } = [];
@@ -3236,23 +3241,27 @@ namespace UnrealBuildTool
 				return false;
 			}
 
-			// Get the name of the target with default settings
-			switch (thisRules.Type)
+			// Get the name of the target with default settings. A target can nominate a variant baseline to be
+			// compared against instead of the engine default for its type.
+			baseTargetName = thisRules.SharedEnvironmentBaseTargetName ?? thisRules.Type switch
 			{
-				case TargetType.Game:
-					baseTargetName = "UnrealGame";
-					break;
-				case TargetType.Editor:
-					baseTargetName = "UnrealEditor";
-					break;
-				case TargetType.Client:
-					baseTargetName = "UnrealClient";
-					break;
-				case TargetType.Server:
-					baseTargetName = "UnrealServer";
-					break;
-				default:
-					return false;
+				TargetType.Game => "UnrealGame",
+				TargetType.Editor => "UnrealEditor",
+				TargetType.Client => "UnrealClient",
+				TargetType.Server => "UnrealServer",
+				_ => null,
+			};
+
+			if (baseTargetName == null)
+			{
+				return false;
+			}
+
+			// A variant baseline is its own reference point, so never compare it against itself.
+			if (String.Equals(baseTargetName, thisRules.Name, StringComparison.OrdinalIgnoreCase))
+			{
+				baseTargetName = null;
+				return false;
 			}
 
 			// Create the target rules for it

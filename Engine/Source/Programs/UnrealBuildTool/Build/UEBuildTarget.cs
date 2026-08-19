@@ -1944,7 +1944,7 @@ namespace UnrealBuildTool
 				}
 				else
 				{
-					AppName = GetAppNameForTargetType(Rules.Type);
+					AppName = Rules.SharedEnvironmentBaseTargetName ?? GetAppNameForTargetType(Rules.Type);
 				}
 			}
 
@@ -2084,7 +2084,7 @@ namespace UnrealBuildTool
 		{
 			if (Rules.BuildEnvironment == TargetBuildEnvironment.Shared && Rules.Type != TargetType.Program)
 			{
-				return GetAppNameForTargetType(Rules.Type);
+				return Rules.SharedEnvironmentBaseTargetName ?? GetAppNameForTargetType(Rules.Type);
 			}
 			return Rules.Name;
 		}

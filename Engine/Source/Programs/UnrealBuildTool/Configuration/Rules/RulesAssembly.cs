@@ -718,6 +718,12 @@ namespace UnrealBuildTool
 				{
 					throw new CompilationResultException(CompilationResult.RulesError, KnownLogEvents.RulesAssembly, "Targets with a unique build environment cannot be built with an installed engine.");
 				}
+
+				// Ensure SharedEnvironmentBaseTargetName exists
+				if (Rules.SharedEnvironmentBaseTargetName != null && GetTargetFileName(Rules.SharedEnvironmentBaseTargetName) == null)
+				{
+					throw new CompilationResultException(CompilationResult.RulesError, KnownLogEvents.RulesAssembly, "Target '{TargetName}' declares SharedEnvironmentBaseTargetName '{BaseTargetName}', but no target rules file of that name was found in rules assembly '{RulesAssembly}' or its parents.Return null to use the default baseline for the target's TargetType.", TargetInfo.Name, Rules.SharedEnvironmentBaseTargetName, CompiledAssembly?.FullName ?? "Unknown Assembly");
+				}
 			}
 
 			// Automatically include CoreUObject
