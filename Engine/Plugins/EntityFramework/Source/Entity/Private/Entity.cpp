@@ -31,6 +31,7 @@
 #include "UObject/OverridableManager.h"
 #include "UObject/OverrideEventHelper.h"
 #include "UObject/PropertyVisitor.h"
+#include "UObject/UObjectArray.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectThreadContext.h"
@@ -652,6 +653,28 @@ static void GetRequiredNotifications(const EEntityNotificationState State, bool&
 		|| State == EEntityNotificationState::Initialized
 		|| State == EEntityNotificationState::RemovingFromScene
 		|| State == EEntityNotificationState::RemovedFromScene;
+}
+
+/**
+ * Reparenting a subobject leaves a stale cluster that fails verification, so drop the clustering and let GC track the
+ * objects individually: the previous outer whenever a reparent moved the object, and the destination when it is a
+ * template, since an already-clustered archetype or CDO holds no entry for the new subobject. Unclustered owners are
+ * a no-op. Deferred during incremental reachability, where dissolving frees an index other clusters still hold.
+ */
+static void DissolveClusterForSubobjectReparenting(UObject* Owner)
+{
+	if (IsIncrementalReachabilityAnalysisPending())
+	{
+		if (FUObjectCluster* Cluster = GUObjectClusters.GetObjectCluster(Owner))
+		{
+			Cluster->bNeedsDissolving = true;
+			GUObjectClusters.SetClustersNeedDissolving();
+		}
+	}
+	else
+	{
+		GUObjectClusters.DissolveCluster(Owner);
+	}
 }
 
 /**
@@ -2696,7 +2719,21 @@ bool entity::AddEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities)
 			if (!IsInitialized() && !Entity->GetParentNative())
 			{
 				UE_LOGF(LogEntity, Verbose, "%s: '%ls(0x%p)' setting parent to '%ls(0x%p)'", __FUNCTION__, *Entity->GetName(), static_cast<entity*>(Entity), *GetName(), this);
+
+				// Reparents by rename like the add below, stranding both clusters, but continues out before the add dissolves them.
+				UObject* PreviousOuter = Entity->GetOuter();
+
 				Entity->SetParentInternal(this);
+
+				if (PreviousOuter != Entity->GetOuter())
+				{
+					DissolveClusterForSubobjectReparenting(PreviousOuter);
+
+					if (IsTemplate())
+					{
+						DissolveClusterForSubobjectReparenting(this);
+					}
+				}
 			}
 			else
 			{
@@ -2736,7 +2773,16 @@ bool entity::AddEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities)
 		}
 
 		UE_LOGF(LogEntity, Verbose, "%s: '%ls(0x%p)' adding '%ls(0x%p)'", __FUNCTION__, *GetName(), this, *Entity->GetName(), static_cast<entity*>(Entity));
+
+		// SetParentInternal renames the entity, leaving its previous outer's cluster holding an object that moved away.
+		UObject* PreviousOuter = Entity->GetOuter();
+
 		Entity->SetParentInternal(this);
+
+		if (PreviousOuter != Entity->GetOuter())
+		{
+			DissolveClusterForSubobjectReparenting(PreviousOuter);
+		}
 
 #if WITH_EDITOR
 		// ensure consistency of settings
@@ -2820,6 +2866,8 @@ bool entity::AddEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities)
 			{
 				SubObject->SetFlags(RF_Public | RF_ArchetypeObject);
 			});
+
+			DissolveClusterForSubobjectReparenting(this);
 		}
 	};
 
@@ -3128,7 +3176,13 @@ void entity::AddComponentsInternal(TArrayView<const TNotNull<component*>> NewCom
 		// Only take ownership if the outer is not already the current entity
 		if (NewComponent->GetOuter() != this)
 		{
+			UObject* PreviousOuter = NewComponent->GetOuter();
 			NewComponent->Rename(nullptr, this, REN_DontCreateRedirectors); // @todo do we need to create or not redirector here?
+
+			if (PreviousOuter != NewComponent->GetOuter())
+			{
+				DissolveClusterForSubobjectReparenting(PreviousOuter);
+			}
 		}
 
 		if (IsTemplate())
@@ -3138,6 +3192,8 @@ void entity::AddComponentsInternal(TArrayView<const TNotNull<component*>> NewCom
 			{
 				SubObject->SetFlags(RF_Public | RF_ArchetypeObject);
 			});
+
+			DissolveClusterForSubobjectReparenting(this);
 		}
 
 		if (!NewComponent->HasAnyFlags(RF_Transient))
