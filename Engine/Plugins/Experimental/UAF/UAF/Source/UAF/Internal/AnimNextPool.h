@@ -16,7 +16,7 @@ class TPool
 private:
 	struct FEntry
 	{
-		TVariant<ElementType, uint32> ValueOrNextFreeIndex;
+		TVariant<uint32, ElementType> ValueOrNextFreeIndex;
 		uint32 SerialNumber = 0;
 	};
 
