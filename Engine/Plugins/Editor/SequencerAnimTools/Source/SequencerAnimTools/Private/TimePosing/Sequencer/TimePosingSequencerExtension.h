@@ -10,6 +10,7 @@
 #include "Templates/SharedPointer.h"
 #include "TimePosing/Viewport/TimePosingViewportInteractor.h"
 
+class FCurveEditor;
 class ISequencer;
 
 namespace UE::Sequencer
@@ -55,9 +56,10 @@ namespace UE::AIE::TimePosing
 		bool IsActive() const { return bIsActive; }
 
 		/**
-		 * Flip the active state. The first call with true seeds the tool's anchors from
-		 * the Sequencer's playback range. Broadcasts OnActiveChanged on any actual change
-		 * and propagates the new state to the Sequencer's open curve editor (if any).
+		 * Flip the active state. A call that actually turns the tool on re-seeds the anchors through
+		 * ApplyActivationSeed; a call matching the current state returns early and does NOT re-seed,
+		 * so this is not a way to re-frame an already-active tool. Broadcasts OnActiveChanged on any
+		 * actual change and propagates the new state to the Sequencer's open curve editor (if any).
 		 *
 		 * Idempotent: setting to the current value is a no-op (this is the re-entrancy guard).
 		 *
@@ -67,28 +69,50 @@ namespace UE::AIE::TimePosing
 		 */
 		void SetActive(bool bNewActive, bool bDispatchToCurveEditor = true);
 
-		/**
-		 * Anchor the two middle anchors to the supplied [InMin, InMax] frame range while preserving
-		 * the existing FarLeft<->MiddleLeft and MiddleRight<->FarRight offsets. On the very first
-		 * seed those offsets are taken from UTimePosingSettings::TimePoseFalloffWidth (converted to
-		 * ticks via the focused Sequencer's tick resolution). Called from the curve editor adapter
-		 * on activation so the tool snaps to whatever the user has selected.
-		 *
-		 * Updates bHasBeenSeeded and rebases LastSequencerTime to the current Sequencer time so
-		 * the explicit follow-shift in SetActive doesn't drift the just-seeded layout.
-		 */
-		void SeedFromKeyRange(FFrameNumber InMin, FFrameNumber InMax);
-
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnActiveChanged, bool /*bIsActive*/);
 		FOnActiveChanged& OnActiveChanged() { return ActiveChangedDelegate; }
 
 	private:
 		/**
-		 * Seed the tool's four anchors around the Sequencer's current local time using widths from
-		 * UTimePosingSettings. No-op after the first call - subsequent activations preserve user
-		 * adjustments.
+		 * Decide where the four anchors sit for this activation. The single seeding decision point -
+		 * every entry path (toggle, hotkey, curve editor tool list) reaches it through SetActive.
+		 *
+		 * With UTimePosingSettings::bCenterOnCurrentFrame on, the band is always re-centred on the
+		 * playhead keeping the widths it had, ignoring both the key selection and where it used to
+		 * sit. With it off, the middle band is framed on the selected keys - the curve editor's
+		 * selection first, then the Sequencer's - and with nothing selected the previous centre and
+		 * widths are left alone. Either mode falls back to the UTimePosingSettings widths around the
+		 * playhead the first time the tool is opened for this Sequencer.
 		 */
-		void SeedIfNeeded();
+		void ApplyActivationSeed();
+
+		/** @return the key range to frame, curve editor selection first, then Sequencer's. Unset if neither has keys selected. */
+		TOptional<TPair<FFrameNumber, FFrameNumber>> ResolveSelectionKeyRange() const;
+
+		/**
+		 * Move the two middle anchors onto [InMin, InMax] (snapped to display frames), preserving the
+		 * live FarLeft<->MiddleLeft and MiddleRight<->FarRight offsets. Those offsets read back the
+		 * settings widths on a first seed and whatever the user dragged to afterwards.
+		 */
+		void ApplyKeyRange(FFrameNumber InMin, FFrameNumber InMax);
+
+		/**
+		 * Centre the band on InCenter keeping its current centre width and its two falloff offsets,
+		 * so an asymmetric layout stays asymmetric. Used by the bCenterOnCurrentFrame path, where the
+		 * playhead - not the previous position - defines the centre.
+		 */
+		void RecenterOnCurrentFrame(FFrameNumber InCenter);
+
+		/**
+		 * @return the curve editor owned by this Sequencer, or null if it has none.
+		 *
+		 * Non-null does not mean visible - the FCurveEditor is created with the Sequencer widget and
+		 * survives the tab closing. Use IsCurveEditorOpen when the answer should track the panel.
+		 */
+		TSharedPtr<FCurveEditor> GetCurveEditor() const;
+
+		/** @return true while this Sequencer's curve editor panel is actually open. */
+		bool IsCurveEditorOpen() const;
 
 		/** Propagate the new active state to the Sequencer's open curve editor (if any). */
 		void DispatchToCurveEditor(bool bShouldBeActive);
@@ -121,10 +145,12 @@ namespace UE::AIE::TimePosing
 
 		/**
 		 * The Sequencer local time at the moment we last observed a change (or at the moment we
-		 * seeded). Used as the reference for the follow-shift: the delta from this to the current
-		 * local time is the amount we shift each anchor by, which is what preserves the gaps
-		 * between anchors and their offsets relative to the playhead. Stays put while inactive so
-		 * a re-activation can catch up on any time changes that happened while we weren't listening.
+		 * seeded). Used as the reference for the follow-shift while active: the delta from this to the
+		 * current local time is the amount we shift each anchor by, which is what preserves the gaps
+		 * between anchors and their offsets relative to the playhead.
+		 *
+		 * Only meaningful between activation and deactivation - ApplyActivationSeed rebases it to the
+		 * current playhead on every activation, so it never carries a delta across an inactive period.
 		 */
 		FFrameNumber LastSequencerTime = FFrameNumber(0);
 

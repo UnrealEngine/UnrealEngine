@@ -59,6 +59,16 @@ namespace UE::AIE::TimePosing
 		 */
 		static FCurveEditorTimePosingToolExtension* FindForCurveEditor(const FCurveEditor& InCurveEditor);
 
+		/**
+		 * @return the min and max time of the curve editor's selected keys as ticks, or unset when
+		 * nothing is selected (or every selected curve has been pruned).
+		 *
+		 * Key times come from FKeyPosition::InputValue, which is seconds, so they are converted using
+		 * the curve editor's tick resolution to be comparable with anchor frames. Called by
+		 * FTimePosingSequencerExtension when it seeds the posing range on activation.
+		 */
+		static TOptional<TPair<FFrameNumber, FFrameNumber>> GetSelectedKeyFrameRange(const FCurveEditor& InCurveEditor);
+
 	private:
 		/** Convert a frame to a local pixel X within the curve editor panel. Null if curve editor is gone. */
 		TFunction<double(FFrameNumber)> MakeFrameToLocalPixelX(const FGeometry& InGeometry) const;
