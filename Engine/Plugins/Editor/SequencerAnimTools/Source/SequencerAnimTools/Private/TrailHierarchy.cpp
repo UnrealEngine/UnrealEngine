@@ -146,28 +146,28 @@ void FTrailHierarchyRenderer::DrawHUD(const FSceneView* View, FCanvas* Canvas)
 					continue;
 				}
 				TArray<FVector2D> Marks, MarkNormals;
-				GuidTrailPair.Value->GetTickPointsForDisplay(Transform, *CurrentFramesInfo, false, Marks, MarkNormals);
+				TArray<FFrameNumber> MarkFrames;
+				GuidTrailPair.Value->GetTickPointsForDisplay(Transform, *CurrentFramesInfo, false, Marks, MarkNormals, MarkFrames);
 				if (Marks.Num() > 0)
 				{
 					FColorState ColorState;
 					ColorState.Setup(OwningHierarchy);
 					const FLinearColor Color = UMotionTrailToolOptions::GetTrailOptions()->MarkColor;
 					const FLinearColor CurrentFrameMarkColor = UMotionTrailToolOptions::GetTrailOptions()->CurrentFrameMarkColor;
+					const double MarkSize = UMotionTrailToolOptions::GetTrailOptions()->MarkSize;
+					//the playhead can sit between marks, so snap it onto the same grid the marks were generated on.
+					//CalculateIndex clamps, so an out of range playhead would otherwise snap onto the first or last mark.
+					const FFrameTimeByIndex& FrameTimes = CurrentFramesInfo->CurrentFrameTimes;
+					const bool bCurrentFrameInRange = ColorState.SequencerTime >= FrameTimes.StartFrame && ColorState.SequencerTime <= FrameTimes.EndFrame;
+					const FFrameNumber CurrentFrame = FrameTimes.CalculateFrame(FrameTimes.CalculateIndex(ColorState.SequencerTime));
 					for (int32 Idx = 0; Idx < Marks.Num(); Idx++)
 					{
-						const FFrameNumber Frame = CurrentFramesInfo->CurrentFrameTimes.CalculateFrame(Idx);
+						const bool bIsCurrentFrameMark = bCurrentFrameInRange && MarkFrames[Idx] == CurrentFrame;
 
-						const FVector2D StartPoint = Marks[Idx] - MarkNormals[Idx] * UMotionTrailToolOptions::GetTrailOptions()->MarkSize;
-						const FVector2D EndPoint = Marks[Idx] + MarkNormals[Idx] * UMotionTrailToolOptions::GetTrailOptions()->MarkSize;
+						const FVector2D StartPoint = Marks[Idx] - MarkNormals[Idx] * MarkSize;
+						const FVector2D EndPoint = Marks[Idx] + MarkNormals[Idx] * MarkSize;
 						FCanvasLineItem LineItem = FCanvasLineItem(StartPoint, EndPoint);
-						if (ColorState.SequencerTime != Frame)
-						{
-							LineItem.SetColor(Color);
-						}
-						else
-						{
-							LineItem.SetColor(CurrentFrameMarkColor);
-						}
+						LineItem.SetColor(bIsCurrentFrameMark ? CurrentFrameMarkColor : Color);
 						Canvas->DrawItem(LineItem);
 					}
 				}
