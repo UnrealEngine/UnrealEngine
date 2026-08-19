@@ -126,6 +126,62 @@ void UEntityMassDestroyObservedTestProcessor::Execute(FMassEntityManager& Entity
 	});
 }
 
+UEntityMassRemoveFromParentTestProcessor::UEntityMassRemoveFromParentTestProcessor()
+	: Query(*this)
+{
+	ObservedTypes.Add(FVerseEntityFragment::StaticStruct());
+	ObservedOperations = EMassObservedOperationFlags::Add;
+	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllNetModes);
+
+	// Test-only observer: never register through the global registry, the tests register an instance explicitly.
+	bAutoRegisterWithObserverRegistry = false;
+}
+
+void UEntityMassRemoveFromParentTestProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	Query.AddRequirement<FVerseEntityFragment>(EMassFragmentAccess::ReadOnly);
+}
+
+void UEntityMassRemoveFromParentTestProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+{
+	verse::entity* Sibling = SiblingToRemove.Get();
+	if (Sibling == nullptr)
+	{
+		return;
+	}
+	SiblingToRemove.Reset();
+
+	Sibling->RemoveFromParentNative();
+}
+
+UEntityMassConstSharedStripTestProcessor::UEntityMassConstSharedStripTestProcessor()
+	: Query(*this)
+{
+	ObservedTypes.Add(FVerseEntityFragment::StaticStruct());
+	ObservedOperations = EMassObservedOperationFlags::Add;
+	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllNetModes);
+
+	// Test-only observer: never register through the global registry, the tests register an instance explicitly.
+	bAutoRegisterWithObserverRegistry = false;
+}
+
+void UEntityMassConstSharedStripTestProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	Query.AddRequirement<FVerseEntityFragment>(EMassFragmentAccess::ReadOnly);
+}
+
+void UEntityMassConstSharedStripTestProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+{
+	verse::entity* Sibling = SiblingToStrip.Get();
+	if (Sibling == nullptr)
+	{
+		return;
+	}
+	SiblingToStrip.Reset();
+
+	UE::SceneGraphAPI::Mass::RemoveConstFragmentToShare(Sibling, FMassPhysicsCollisionSettingsFragment::StaticStruct());
+}
+
 UEntityMassCreationCountingTestProcessor::UEntityMassCreationCountingTestProcessor()
 	: Query(*this)
 {

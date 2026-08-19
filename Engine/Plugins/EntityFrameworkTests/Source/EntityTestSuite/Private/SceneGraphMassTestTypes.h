@@ -109,6 +109,56 @@ protected:
 };
 
 /**
+ * Test-only creation observer that removes a SIBLING entity from its parent from inside a creation broadcast,
+ * reentering full SceneGraph teardown while the sibling's group build is mid-flight (the disown window at finalize).
+ * One-shot: the target is cleared on the first run.
+ * Declared outside WITH_DEV_AUTOMATION_TESTS because UHT cannot conditionally compile UCLASSes; it never auto-registers and is only ever registered explicitly by the tests.
+ */
+UCLASS(MinimalAPI)
+class UEntityMassRemoveFromParentTestProcessor : public UMassObserverProcessor
+{
+	GENERATED_BODY()
+
+	UEntityMassRemoveFromParentTestProcessor();
+
+public:
+	/** Sibling entity to remove from its parent when the observer runs; ignored while unset. */
+	TWeakObjectPtr<verse::entity> SiblingToRemove;
+
+protected:
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+
+	// Initialized as Query(*this) in the constructor; no default member initializer, it would always be discarded.
+	FMassEntityQuery Query;
+};
+
+/**
+ * Test-only creation observer that removes an interned const-shared type from a SIBLING entity from inside a
+ * creation broadcast, exercising the accumulating removal's interned-strip branch and the resulting drift rebuild.
+ * One-shot: the target is cleared on the first run.
+ * Declared outside WITH_DEV_AUTOMATION_TESTS because UHT cannot conditionally compile UCLASSes; it never auto-registers and is only ever registered explicitly by the tests.
+ */
+UCLASS(MinimalAPI)
+class UEntityMassConstSharedStripTestProcessor : public UMassObserverProcessor
+{
+	GENERATED_BODY()
+
+	UEntityMassConstSharedStripTestProcessor();
+
+public:
+	/** Sibling entity to strip the collision settings const-shared type from; ignored while unset. */
+	TWeakObjectPtr<verse::entity> SiblingToStrip;
+
+protected:
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+
+	// Initialized as Query(*this) in the constructor; no default member initializer, it would always be discarded.
+	FMassEntityQuery Query;
+};
+
+/**
  * Test-only creation observer counting its runs and the entities they observed, for asserting how creation broadcasts batch:
  * one run covering N entities under batched creation, N single-entity runs without it (see the BatchCreation scenarios in SceneGraphMassTest.cpp).
  * Declared outside WITH_DEV_AUTOMATION_TESTS because UHT cannot conditionally compile UCLASSes; it never auto-registers and is only ever registered explicitly by the tests.

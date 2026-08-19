@@ -1548,6 +1548,132 @@ bool FSceneGraphMassBatchCreationInitSignalTest::RunTest(const FString& Paramete
 	return true;
 }
 
+//-----------------------------------------------------------------------------
+// A creation observer removing a group member from its parent mid-broadcast reenters full SceneGraph teardown
+// while the member's build is mid-flight: the finalize loop must disown it (state reset by the teardown)
+// without asserting, and the other member must finalize normally.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassBatchCreationDisownMidCreateTest, TEST_NAME_ROOT ".BatchCreation.ObserverRemovesMemberMidCreate", WorldTestFlags)
+bool FSceneGraphMassBatchCreationDisownMidCreateTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	const FScopedBoolCVar EnableBatching{TEXT("SceneGraph.Mass.BatchEntityCreation"), true};
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	verse::entity* Children[2] = {Fixture.CreateContributingChild(*this), Fixture.CreateContributingChild(*this)};
+	if (!Children[0] || !Children[1])
+	{
+		return false;
+	}
+
+	// UTEST_* inside the scope below returns early from RunTest on failure:
+	// flush whatever the early return leaves deferred before the fixture tears the world down.
+	ON_SCOPE_EXIT
+	{
+		Fixture.EntityManager->FlushCommands();
+	};
+
+	UEntityMassRemoveFromParentTestProcessor* Remover = NewObject<UEntityMassRemoveFromParentTestProcessor>();
+	Remover->SiblingToRemove = Children[1];
+	Fixture.EntityManager->GetObserverManager().AddObserverInstance(Remover);
+	ON_SCOPE_EXIT
+	{
+		Fixture.EntityManager->GetObserverManager().RemoveObserverInstance(Remover);
+	};
+
+	UTEST_TRUE(TEXT("Adding the siblings outside Mass processing succeeds"), Fixture.RootEntity->AddEntitiesNative({ Children[0], Children[1] }));
+
+	UTEST_TRUE(TEXT("The untouched member's Mass entity is built"), UE::SceneGraphAPI::Mass::GetEntityView(Children[0]).IsValid());
+	UTEST_FALSE(TEXT("The removed member has no Mass entity"), UE::SceneGraphAPI::Mass::GetEntityView(Children[1]).IsValid());
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// A creation observer removing an interned const-shared type from a not-yet-built member drives the accumulating
+// removal's interned-strip branch; the member's group key no longer matches its snapshot, so it rebuilds
+// individually without the type.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassBatchCreationInternedStripTest, TEST_NAME_ROOT ".BatchCreation.ObserverStripsInternedConstShared", WorldTestFlags)
+bool FSceneGraphMassBatchCreationInternedStripTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	const FScopedBoolCVar EnableBatching{TEXT("SceneGraph.Mass.BatchEntityCreation"), true};
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	// B carries a const-shared base value A lacks, so A's group builds first and the strip lands before B builds.
+	verse::entity* EntityA = Fixture.CreateContributingChild(*this);
+	verse::entity* EntityB = Fixture.CreateContributingChild(*this);
+	if (!EntityA || !EntityB)
+	{
+		return false;
+	}
+	FMassPhysicsCollisionSettingsFragment BaseCollision;
+	BaseCollision.CollisionType = ECollisionEnabled::QueryOnly;
+	UTEST_TRUE(TEXT("Contributing the base const shared value succeeds"), UE::SceneGraphAPI::Mass::AddConstFragmentToShare(EntityB, FInstancedStruct::Make(BaseCollision)));
+
+	UEntityMassConstSharedStripTestProcessor* Stripper = NewObject<UEntityMassConstSharedStripTestProcessor>();
+	Stripper->SiblingToStrip = EntityB;
+	Fixture.EntityManager->GetObserverManager().AddObserverInstance(Stripper);
+	ON_SCOPE_EXIT
+	{
+		Fixture.EntityManager->GetObserverManager().RemoveObserverInstance(Stripper);
+	};
+
+	UTEST_TRUE(TEXT("Adding both entities outside Mass processing succeeds"), Fixture.RootEntity->AddEntitiesNative({ EntityA, EntityB }));
+
+	const FMassEntityView StrippedView = UE::SceneGraphAPI::Mass::GetEntityView(EntityB);
+	UTEST_TRUE(TEXT("The stripped member's Mass entity is built"), StrippedView.IsValid());
+	UTEST_NULL(TEXT("The stripped const shared type did not reach the built entity"), StrippedView.GetConstSharedFragmentDataPtr<FMassPhysicsCollisionSettingsFragment>());
+	const FTransformFragment* Transform = StrippedView.GetFragmentDataPtr<FTransformFragment>();
+	UTEST_NOT_NULL(TEXT("The stripped member still carries its transform fragment"), Transform);
+	UTEST_TRUE(TEXT("The stripped member's initial transform value is applied"), Transform->GetTransform().Equals(Fixture.InitialTransform));
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// One batch scope spanning adds in TWO worlds: the flush peels one world's entries per pass and builds each
+// world's group against its own entity manager.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassBatchCreationMultiWorldTest, TEST_NAME_ROOT ".BatchCreation.MultiWorldFlushPeelsPerWorld", WorldTestFlags)
+bool FSceneGraphMassBatchCreationMultiWorldTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	const FScopedBoolCVar EnableBatching{TEXT("SceneGraph.Mass.BatchEntityCreation"), true};
+	FSceneGraphMassTestFixture FixtureA;
+	FSceneGraphMassTestFixture FixtureB;
+	if (!FixtureA.Initialize(*this) || !FixtureB.Initialize(*this))
+	{
+		return false;
+	}
+
+	verse::entity* ChildA = FixtureA.CreateContributingChild(*this);
+	verse::entity* ChildB = FixtureB.CreateContributingChild(*this);
+	if (!ChildA || !ChildB)
+	{
+		return false;
+	}
+
+	{
+		UE::SceneGraphAPI::Mass::FScopedEntityCreationBatch OuterBatch;
+		UTEST_TRUE(TEXT("Adding the first world's child succeeds"), FixtureA.RootEntity->AddEntitiesNative({ ChildA }));
+		UTEST_TRUE(TEXT("Adding the second world's child succeeds"), FixtureB.RootEntity->AddEntitiesNative({ ChildB }));
+		UTEST_FALSE(TEXT("The first world's child is still batch-pending inside the scope"), UE::SceneGraphAPI::Mass::GetEntityView(ChildA).IsValid());
+		UTEST_FALSE(TEXT("The second world's child is still batch-pending inside the scope"), UE::SceneGraphAPI::Mass::GetEntityView(ChildB).IsValid());
+	}
+
+	UTEST_TRUE(TEXT("The first world's child built at the outermost scope close"), UE::SceneGraphAPI::Mass::GetEntityView(ChildA).IsValid());
+	UTEST_TRUE(TEXT("The second world's child built at the outermost scope close"), UE::SceneGraphAPI::Mass::GetEntityView(ChildB).IsValid());
+	return true;
+}
+
 } // SceneGraphMassTests
 
 #undef TEST_NAME_ROOT
