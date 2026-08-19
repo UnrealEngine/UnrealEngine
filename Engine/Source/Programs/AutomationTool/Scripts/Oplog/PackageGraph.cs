@@ -8,6 +8,8 @@ using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO.Enumeration;
+using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace AutomationScripts.Oplog
@@ -173,9 +175,13 @@ namespace AutomationScripts.Oplog
 	{
 		private readonly PackageGraphData _data;
 
+		/// <summary>Lazily built, thread-safe map from full class path (ordinal-ignore-case) to node indices.</summary>
+		private readonly Lazy<Dictionary<string, List<int>>> _nodesByClass;
+
 		internal PackageGraph(PackageGraphData data)
 		{
 			_data = data;
+			_nodesByClass = new Lazy<Dictionary<string, List<int>>>(BuildClassIndex, LazyThreadSafetyMode.ExecutionAndPublication);
 		}
 
 		/// <summary>Total number of package nodes in the graph.</summary>
@@ -436,6 +442,59 @@ namespace AutomationScripts.Oplog
 			return result;
 		}
 
+		/// <summary>
+		/// Returns the plain forward-dependency closure of <paramref name="seeds"/> — every node reachable
+		/// from a seed over hard (and, when requested, runtime and/or soft) edges, including the seeds
+		/// themselves. Unlike <see cref="GetExclusiveDependencyClosure"/> no dominance test is applied, so a
+		/// node shared with packages outside the seed set is still included.
+		/// <para>
+		/// Order is deterministic: each seed appears in input order and is immediately followed by the
+		/// nodes discovered in a breadth-first walk from it. A shared visited set dedupes across seeds, so a
+		/// node already emitted for an earlier seed is not repeated.
+		/// </para>
+		/// </summary>
+		/// <param name="seeds">The starting nodes. Duplicates are tolerated; all must belong to this graph.</param>
+		/// <param name="includeRuntimeDependencies">Also follow runtime deps (from cook artifacts) as edges.</param>
+		/// <param name="includeSoftDependencies">Also follow soft package references as edges.</param>
+		public List<PackageNode> GetForwardDependencyClosure(
+			IEnumerable<PackageNode> seeds,
+			bool includeRuntimeDependencies,
+			bool includeSoftDependencies)
+		{
+			if (seeds == null)
+			{
+				throw new ArgumentNullException(nameof(seeds));
+			}
+
+			var result = new List<PackageNode>();
+			int N = _data.NodeCount;
+			if (N == 0)
+			{
+				return result;
+			}
+
+			var visited = new BitArray(N);
+			var queue = new Queue<int>();
+			foreach (PackageNode seed in seeds)
+			{
+				ValidateNode(seed);
+				if (visited[seed.Index])
+				{
+					continue;
+				}
+
+				visited[seed.Index] = true;
+				queue.Enqueue(seed.Index);
+				while (queue.Count > 0)
+				{
+					int n = queue.Dequeue();
+					result.Add(new PackageNode(this, n));
+					ExpandForward(n, visited, queue, includeRuntimeDependencies, includeSoftDependencies);
+				}
+			}
+			return result;
+		}
+
 		// ---- Metadata ----
 
 		/// <summary>Returns the metadata for the given node.</summary>
@@ -467,6 +526,57 @@ namespace AutomationScripts.Oplog
 				}
 			});
 			return Results;
+		}
+
+		/// <summary>
+		/// Returns every node whose full class path is in <paramref name="classPaths"/>, using a lazily
+		/// built class index (cost is proportional to the number of matches, not the graph size).
+		/// Matching is exact class-string membership, ordinal-ignore-case; no subclass expansion is done —
+		/// the caller is expected to pass an already-expanded class set. Empty or unknown classes yield
+		/// nothing.
+		/// </summary>
+		public IEnumerable<PackageNode> GetNodesOfClasses(IEnumerable<string> classPaths)
+		{
+			if (classPaths == null)
+			{
+				yield break;
+			}
+
+			Dictionary<string, List<int>> index = _nodesByClass.Value;
+			var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			foreach (string classPath in classPaths)
+			{
+				if (string.IsNullOrEmpty(classPath) || !seen.Add(classPath))
+				{
+					continue;
+				}
+				if (index.TryGetValue(classPath, out List<int>? indices))
+				{
+					foreach (int idx in indices)
+					{
+						yield return new PackageNode(this, idx);
+					}
+				}
+			}
+		}
+
+		/// <summary>
+		/// Returns every node whose <see cref="PackageMetadata.PackageName"/> matches the given regular
+		/// expression (compiled, case-insensitive). Backs the selector spec's <c>regex:</c> prefix; the
+		/// caller strips that prefix and passes the bare pattern. <paramref name="extraFilter"/> is an
+		/// optional additional metadata predicate applied after the regex test.
+		/// </summary>
+		public IEnumerable<PackageNode> QueryNodesByRegex(string pattern, Predicate<PackageMetadata>? extraFilter = null)
+		{
+			if (string.IsNullOrEmpty(pattern))
+			{
+				return Array.Empty<PackageNode>();
+			}
+
+			var regex = new Regex(pattern, RegexOptions.Compiled | RegexOptions.IgnoreCase);
+			return QueryNodes(meta =>
+				regex.IsMatch(meta.PackageName)
+				&& (extraFilter == null || extraFilter(meta)));
 		}
 
 		/// <summary>
@@ -608,6 +718,26 @@ namespace AutomationScripts.Oplog
 		}
 
 		// ---- Internal helpers ----
+
+		private Dictionary<string, List<int>> BuildClassIndex()
+		{
+			var index = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
+			for (int i = 0; i < _data.NodeCount; i++)
+			{
+				string className = _data.Metadata[i].Class;
+				if (string.IsNullOrEmpty(className))
+				{
+					continue;
+				}
+				if (!index.TryGetValue(className, out List<int>? indices))
+				{
+					indices = new List<int>();
+					index[className] = indices;
+				}
+				indices.Add(i);
+			}
+			return index;
+		}
 
 		private void ValidateNode(PackageNode node)
 		{

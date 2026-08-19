@@ -469,6 +469,7 @@ namespace AutomationTool
 			this.Stage = InParams.Stage;
 			this.SkipStage = InParams.SkipStage;
 			this.RunChunkAssigner = InParams.RunChunkAssigner;
+			this.StopAfterChunkAssignment = InParams.StopAfterChunkAssignment;
 			this.ChunkAssigner = InParams.ChunkAssigner;
 			this.AdditionalCommandlets = InParams.AdditionalCommandlets;
 			this.PreStaged = InParams.PreStaged;
@@ -697,6 +698,7 @@ namespace AutomationTool
             bool? PrePak = null,
             bool? SkipStage = null,
 			bool? RunChunkAssigner = null,
+			bool? StopAfterChunkAssignment = null,
 			string ChunkAssigner = null,
 			List<KeyValuePair<string, string>> AdditionalCommandlets = null,
 			bool? Stage = null,
@@ -1000,6 +1002,7 @@ namespace AutomationTool
 				this.Stage = true;
 			}
 			this.RunChunkAssigner = GetParamValueIfNotSpecified(Command, RunChunkAssigner, this.RunChunkAssigner, "RunChunkAssigner");
+			this.StopAfterChunkAssignment = GetParamValueIfNotSpecified(Command, StopAfterChunkAssignment, this.StopAfterChunkAssignment, "StopAfterChunkAssignment");
 			this.ChunkAssigner = ParseParamValueIfNotSpecified(Command, ChunkAssigner, "ChunkAssigner", String.Empty);
 			if (!string.IsNullOrEmpty(this.ChunkAssigner))
 			{
@@ -1740,6 +1743,12 @@ namespace AutomationTool
 		/// </summary>
 		[Help("RunChunkAssigner", "Run OplogChunkAssigner before staging to generate pak chunk manifests from the Zen oplog")]
 		public bool RunChunkAssigner { private set; get; }
+
+		/// <summary>
+		/// Staging: after OplogChunkAssigner runs, stop the build gracefully before the pak step (fast chunk-assignment iteration).
+		/// </summary>
+		[Help("StopAfterChunkAssignment", "After OplogChunkAssigner runs, stop the build gracefully before the pak step. Requires -RunChunkAssigner. Intended for fast chunk-assignment iteration.")]
+		public bool StopAfterChunkAssignment { private set; get; }
 
 		/// <summary>
 		/// Staging: name of a custom chunk assigner.

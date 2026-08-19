@@ -7234,6 +7234,17 @@ namespace AutomationScripts
 				{
 					Logger.LogInformation("Running OplogChunkAssigner for {CookPlatform}...", DeployContext.CookPlatform);
 					OplogChunkAssigner.RunFromStagingContext(Params, DeployContext);
+
+					// Fast-iteration path: stop the build gracefully once chunk assignment is done, before the
+					// pak/stage step.
+					if (Params.StopAfterChunkAssignment)
+					{
+						Logger.LogInformation("StopAfterChunkAssignment: chunk assignment complete for {CookPlatform}; stopping gracefully before the pak step.", DeployContext.CookPlatform);
+						throw new AutomationException(ExitCode.Success, "StopAfterChunkAssignment requested: build stopped after chunk assignment.")
+						{
+							OutputFormat = AutomationExceptionOutputFormat.Silent
+						};
+					}
 				}
 				else if (!Params.SkipPak)
 				{

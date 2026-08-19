@@ -79,6 +79,86 @@ namespace AutomationTool.Tests.Oplog
 			return new PackageGraph(data);
 		}
 
+		/// <summary>
+		/// Full-featured builder: like <see cref="BuildGraph"/> but also supports soft edges and a
+		/// per-node class string. Used by the class-index, regex, and forward-closure tests.
+		/// </summary>
+		private static PackageGraph BuildGraphFull(
+			int nodeCount,
+			(int From, int To)[] hardEdges,
+			(int From, int To)[]? runtimeEdges = null,
+			(int From, int To)[]? softEdges = null,
+			string[]? classes = null)
+		{
+			var data = new PackageGraphData(nodeCount);
+			data.NodeCount = nodeCount;
+
+			var hardDeps    = new List<int>[nodeCount];
+			var hardRefs    = new List<int>[nodeCount];
+			var runtimeDeps = new List<int>[nodeCount];
+			var runtimeRefs = new List<int>[nodeCount];
+			var softDeps    = new List<int>[nodeCount];
+			var softRefs    = new List<int>[nodeCount];
+
+			for (int i = 0; i < nodeCount; i++)
+			{
+				string name = $"/game/n{i}";
+				string className = classes != null ? classes[i] : "";
+				data.Metadata[i]         = new PackageMetadata(name, (ulong)i, 0, false, className);
+				data.IndexById[(ulong)i] = i;
+				data.IndexByName[name]   = i;
+				hardDeps[i]    = new List<int>();
+				hardRefs[i]    = new List<int>();
+				runtimeDeps[i] = new List<int>();
+				runtimeRefs[i] = new List<int>();
+				softDeps[i]    = new List<int>();
+				softRefs[i]    = new List<int>();
+			}
+
+			foreach (var (from, to) in hardEdges)
+			{
+				hardDeps[from].Add(to);
+				hardRefs[to].Add(from);
+			}
+			if (runtimeEdges != null)
+			{
+				foreach (var (from, to) in runtimeEdges)
+				{
+					runtimeDeps[from].Add(to);
+					runtimeRefs[to].Add(from);
+				}
+			}
+			if (softEdges != null)
+			{
+				foreach (var (from, to) in softEdges)
+				{
+					softDeps[from].Add(to);
+					softRefs[to].Add(from);
+				}
+			}
+
+			for (int i = 0; i < nodeCount; i++)
+			{
+				data.HardDeps[i]    = hardDeps[i].ToArray();
+				data.HardRefs[i]    = hardRefs[i].ToArray();
+				data.RuntimeDeps[i] = runtimeDeps[i].ToArray();
+				data.RuntimeRefs[i] = runtimeRefs[i].ToArray();
+				data.SoftDeps[i]    = softDeps[i].ToArray();
+				data.SoftRefs[i]    = softRefs[i].ToArray();
+			}
+
+			return new PackageGraph(data);
+		}
+
+		private static void AssertSequenceEquals(IEnumerable<int> expected, IEnumerable<PackageNode> actual, string message = "")
+		{
+			var actualList   = actual.Select(n => n.Index).ToList();
+			var expectedList = expected.ToList();
+			CollectionAssert.AreEqual(
+				expectedList, actualList,
+				$"{message} Expected [{string.Join(",", expectedList)}], got [{string.Join(",", actualList)}]");
+		}
+
 		private static PackageNode Node(PackageGraph g, int index)
 		{
 			Assert.IsTrue(g.TryGetNode((ulong)index, out PackageNode n), $"Node {index} not found");
@@ -1403,6 +1483,212 @@ namespace AutomationTool.Tests.Oplog
 				"/PluginFoo_Alpha_Bldg/Foo", "/PluginFoo_*_Bldg", recursive: true, includeExact: false));
 			Assert.IsFalse(PackageGraph.IsPackageUnderPath(
 				"/PluginFoo_Alpha_Prop/Foo", "/PluginFoo_*_Bldg", recursive: true, includeExact: false));
+		}
+
+		// ------------------------------------------------------------
+		// GetNodesOfClasses — lazy class index lookup
+		// ------------------------------------------------------------
+
+		private static readonly string[] ClassFixture =
+		{
+			"/Script/Engine.Texture2D",   // 0
+			"/Script/Engine.Texture2D",   // 1
+			"/Script/Engine.StaticMesh",  // 2
+			"",                           // 3 (unclassed)
+		};
+
+		[TestMethod]
+		public void GetNodesOfClasses_SingleClass_ReturnsAllMembers()
+		{
+			var g = BuildGraphFull(4, Array.Empty<(int, int)>(), classes: ClassFixture);
+			AssertSetEquals(new[] { 0, 1 }, g.GetNodesOfClasses(new[] { "/Script/Engine.Texture2D" }));
+		}
+
+		[TestMethod]
+		public void GetNodesOfClasses_UnknownClass_ReturnsEmpty()
+		{
+			var g = BuildGraphFull(4, Array.Empty<(int, int)>(), classes: ClassFixture);
+			Assert.AreEqual(0, g.GetNodesOfClasses(new[] { "/Script/Engine.Material" }).Count());
+		}
+
+		[TestMethod]
+		public void GetNodesOfClasses_MultipleClasses_UnionsMembers()
+		{
+			var g = BuildGraphFull(4, Array.Empty<(int, int)>(), classes: ClassFixture);
+			AssertSetEquals(new[] { 0, 1, 2 },
+				g.GetNodesOfClasses(new[] { "/Script/Engine.Texture2D", "/Script/Engine.StaticMesh" }));
+		}
+
+		[TestMethod]
+		public void GetNodesOfClasses_CaseInsensitive()
+		{
+			var g = BuildGraphFull(4, Array.Empty<(int, int)>(), classes: ClassFixture);
+			AssertSetEquals(new[] { 0, 1 }, g.GetNodesOfClasses(new[] { "/script/engine.texture2d" }));
+		}
+
+		[TestMethod]
+		public void GetNodesOfClasses_EmptyOrNullOrUnclassed_ReturnsEmpty()
+		{
+			var g = BuildGraphFull(4, Array.Empty<(int, int)>(), classes: ClassFixture);
+			Assert.AreEqual(0, g.GetNodesOfClasses(Array.Empty<string>()).Count(), "empty input");
+			Assert.AreEqual(0, g.GetNodesOfClasses(new[] { "" }).Count(), "empty class string");
+			Assert.AreEqual(0, g.GetNodesOfClasses(null!).Count(), "null input");
+		}
+
+		[TestMethod]
+		public void GetNodesOfClasses_DuplicateInputClasses_NoDuplicateNodes()
+		{
+			var g = BuildGraphFull(4, Array.Empty<(int, int)>(), classes: ClassFixture);
+			Assert.AreEqual(1,
+				g.GetNodesOfClasses(new[] { "/Script/Engine.StaticMesh", "/Script/Engine.StaticMesh" }).Count());
+		}
+
+		// ------------------------------------------------------------
+		// GetForwardDependencyClosure — plain (non-exclusive) reachability
+		// ------------------------------------------------------------
+
+		[TestMethod]
+		public void ForwardClosure_HardOnly_IncludesSeedAndReachable()
+		{
+			// 0 -> 1 -> 2, 0 -> 3.  Runtime/soft edges present but excluded.
+			var g = BuildGraphFull(4,
+				hardEdges:    new[] { (0, 1), (1, 2), (0, 3) },
+				runtimeEdges: new[] { (0, 2) },
+				softEdges:    new[] { (0, 3) });
+			AssertSetEquals(new[] { 0, 1, 2, 3 },
+				g.GetForwardDependencyClosure(new[] { Node(g, 0) },
+					includeRuntimeDependencies: false, includeSoftDependencies: false));
+		}
+
+		[TestMethod]
+		public void ForwardClosure_SharedNodeIncluded_UnlikeExclusiveClosure()
+		{
+			// 0 -> 1, plus external non-seed 2 -> 1. Exclusive closure drops 1; forward closure keeps it.
+			var g = BuildGraphFull(3, hardEdges: new[] { (0, 1), (2, 1) });
+
+			AssertSetEquals(new[] { 0 },
+				g.GetExclusiveDependencyClosure(new[] { Node(g, 0) }),
+				"exclusive closure taints the shared node");
+			AssertSetEquals(new[] { 0, 1 },
+				g.GetForwardDependencyClosure(new[] { Node(g, 0) },
+					includeRuntimeDependencies: false, includeSoftDependencies: false),
+				"forward closure keeps the shared node");
+		}
+
+		[TestMethod]
+		public void ForwardClosure_RuntimeEdges_RespectFlag()
+		{
+			// 0 -hard-> 1, 0 -runtime-> 2.
+			var g = BuildGraphFull(3,
+				hardEdges:    new[] { (0, 1) },
+				runtimeEdges: new[] { (0, 2) });
+
+			AssertSetEquals(new[] { 0, 1 },
+				g.GetForwardDependencyClosure(new[] { Node(g, 0) },
+					includeRuntimeDependencies: false, includeSoftDependencies: false),
+				"runtime excluded");
+			AssertSetEquals(new[] { 0, 1, 2 },
+				g.GetForwardDependencyClosure(new[] { Node(g, 0) },
+					includeRuntimeDependencies: true, includeSoftDependencies: false),
+				"runtime included");
+		}
+
+		[TestMethod]
+		public void ForwardClosure_SoftEdges_RespectFlag()
+		{
+			// 0 -hard-> 1, 0 -soft-> 2.
+			var g = BuildGraphFull(3,
+				hardEdges: new[] { (0, 1) },
+				softEdges: new[] { (0, 2) });
+
+			AssertSetEquals(new[] { 0, 1 },
+				g.GetForwardDependencyClosure(new[] { Node(g, 0) },
+					includeRuntimeDependencies: false, includeSoftDependencies: false),
+				"soft excluded");
+			AssertSetEquals(new[] { 0, 1, 2 },
+				g.GetForwardDependencyClosure(new[] { Node(g, 0) },
+					includeRuntimeDependencies: false, includeSoftDependencies: true),
+				"soft included");
+		}
+
+		[TestMethod]
+		public void ForwardClosure_DeterministicBreadthFirstOrder()
+		{
+			// 0 -> 1, 0 -> 2, 1 -> 3, 2 -> 3.  BFS from 0 visits 0,1,2 then 3 (once).
+			var g = BuildGraphFull(4, hardEdges: new[] { (0, 1), (0, 2), (1, 3), (2, 3) });
+			AssertSequenceEquals(new[] { 0, 1, 2, 3 },
+				g.GetForwardDependencyClosure(new[] { Node(g, 0) },
+					includeRuntimeDependencies: false, includeSoftDependencies: false));
+		}
+
+		[TestMethod]
+		public void ForwardClosure_MultiSeed_EachSeedFollowedByOwnClosure()
+		{
+			// Seeds {0, 4} in order. 0 -> 1 -> 2 (shared), 4 -> 2.
+			// Seed 0's closure emits first (0,1,2); seed 4 then emits only itself (2 already visited).
+			var g = BuildGraphFull(5, hardEdges: new[] { (0, 1), (1, 2), (4, 2) });
+			AssertSequenceEquals(new[] { 0, 1, 2, 4 },
+				g.GetForwardDependencyClosure(new[] { Node(g, 0), Node(g, 4) },
+					includeRuntimeDependencies: false, includeSoftDependencies: false));
+		}
+
+		[TestMethod]
+		public void ForwardClosure_DuplicateSeeds_DeduplicatedSilently()
+		{
+			var g = BuildGraphFull(2, hardEdges: new[] { (0, 1) });
+			var seed = Node(g, 0);
+			AssertSequenceEquals(new[] { 0, 1 },
+				g.GetForwardDependencyClosure(new[] { seed, seed },
+					includeRuntimeDependencies: false, includeSoftDependencies: false));
+		}
+
+		[TestMethod]
+		public void ForwardClosure_NullSeeds_Throws()
+		{
+			var g = BuildGraphFull(1, Array.Empty<(int, int)>());
+			Assert.ThrowsExactly<ArgumentNullException>(() =>
+				g.GetForwardDependencyClosure(null!, includeRuntimeDependencies: false, includeSoftDependencies: false));
+		}
+
+		// ------------------------------------------------------------
+		// QueryNodesByRegex — package-name regex matching
+		// ------------------------------------------------------------
+
+		[TestMethod]
+		public void QueryNodesByRegex_AnchoredPattern_MatchesExactlyOne()
+		{
+			var g = BuildGraphFull(3, Array.Empty<(int, int)>());
+			AssertSetEquals(new[] { 1 }, g.QueryNodesByRegex("^/game/n1$"));
+		}
+
+		[TestMethod]
+		public void QueryNodesByRegex_AlternationPattern_MatchesUnion()
+		{
+			var g = BuildGraphFull(4, Array.Empty<(int, int)>());
+			AssertSetEquals(new[] { 1, 2 }, g.QueryNodesByRegex("n1$|n2$"));
+		}
+
+		[TestMethod]
+		public void QueryNodesByRegex_CaseInsensitive()
+		{
+			var g = BuildGraphFull(3, Array.Empty<(int, int)>());
+			AssertSetEquals(new[] { 0 }, g.QueryNodesByRegex("^/GAME/N0$"));
+		}
+
+		[TestMethod]
+		public void QueryNodesByRegex_ExtraFilterCombines()
+		{
+			// Regex matches every node; extra filter narrows to the StaticMesh node.
+			var g = BuildGraphFull(4, Array.Empty<(int, int)>(), classes: ClassFixture);
+			AssertSetEquals(new[] { 2 },
+				g.QueryNodesByRegex("^/game/n", m => m.Class == "/Script/Engine.StaticMesh"));
+		}
+
+		[TestMethod]
+		public void QueryNodesByRegex_EmptyPattern_ReturnsEmpty()
+		{
+			var g = BuildGraphFull(3, Array.Empty<(int, int)>());
+			Assert.AreEqual(0, g.QueryNodesByRegex("").Count());
 		}
 	}
 }
