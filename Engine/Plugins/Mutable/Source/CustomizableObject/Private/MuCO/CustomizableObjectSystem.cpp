@@ -2347,7 +2347,7 @@ namespace impl
 					if (const bool bSizeMissmatch = Image->Image->GetSizeX() != MipSizeX || Image->Image->GetSizeY() != MipSizeY)
 					{
 						// Generate a correctly-sized but empty image instead, to avoid crashes.
-						UE_LOGF(LogMutable, Warning, "Mutable generated a wrongly-sized image %ls.", *Image->ImageID.ToString());
+						UE_LOGF(LogMutable, Warning, "Mutable generated a wrongly-sized image %ls. ImageID valid = %d", *Image->ImageID.ToString(), Image->ImageID ? 1 : 0);
 						Image->Image = UE::Mutable::Private::MakeManaged<UE::Mutable::Private::FImage>(MipSizeX, MipSizeY, FullLODCount - MipsToSkip, Image->Image->GetFormat(), UE::Mutable::Private::EInitializationType::Black);
 					}
 

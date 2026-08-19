@@ -3782,7 +3782,14 @@ UTexture* BuildTexture(const TSharedRef<FUpdateContextPrivate>& Context, const i
 	TMap<FTextureReuseCacheKey, TStrongObjectPtr<UTexture2D>>& LastTextureReuseCache = Context->Instance->GetPrivate()->LastTextureReuseCache; 
 	TMap<FTextureReuseCacheKey, TStrongObjectPtr<UTexture2D>>& CurrentTextureReuseCache = Context->Instance->GetPrivate()->CurrentTextureReuseCache;
 	
-	const FTextureReuseCacheKey TextureReuseCacheKey(Image->ImageID.GetKey()->Address);
+	const UE::Mutable::Private::FGeneratedImageKey* ImageIDKey = Image->ImageID.GetKey();
+	if (!ensure(ImageIDKey))
+	{
+		UE_LOGF(LogMutable, Warning, "Skipping texture for an image with an invalid/unregistered ImageID (%ls).", *Image->ImageID.ToString());
+		return nullptr;
+	}
+
+	const FTextureReuseCacheKey TextureReuseCacheKey(ImageIDKey->Address);
 	
 	// If the mutable image is null, it must be in the cache
 	if (!MutableImage)
