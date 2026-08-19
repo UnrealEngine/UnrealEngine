@@ -1857,21 +1857,28 @@ export class PerforceContext {
 	}
 
 	// run p4 'opened' command: lists files in changelist with details of edit state (e.g. if a copy, provides source path)
-	opened(roboWorkspace: RoboWorkspace | null, arg: number | string | string[], exclusive?: boolean) {
-		const args = ['opened']
+	opened(roboWorkspace: RoboWorkspace | null, arg: number | string | string[], exclusive?: boolean): Promise<OpenedFileRecord[]> {
 		if (typeof arg === 'number') {
 			// see what files are open in the given changelist
-			args.push('-c', arg.toString())
+			return this.execAndParse(roboWorkspace, ['opened', '-c', arg.toString()]) as Promise<OpenedFileRecord[]>
 		}
-		else if (Array.isArray(arg)) {
-			// which workspace (if any) has each of these files open -- one call for the batch
-			args.push(exclusive && this.multiServerEnvironment ? '-x' : '-a', ...arg)
+		if (Array.isArray(arg)) {
+			// which workspace(s) have each of these files open, in one batch.
+			if (exclusive) {
+				if (this.multiServerEnvironment) {
+					return this.execAndParse(roboWorkspace, ['opened', '-x', ...arg]) as Promise<OpenedFileRecord[]>
+				}
+				return (this.execAndParse(roboWorkspace, ['opened', '-a', ...arg]) as Promise<OpenedFileRecord[]>)
+					.then(all => all.filter(rec => {
+						const plus = rec.type.indexOf('+')
+						return plus >= 0 && rec.type.slice(plus + 1).includes('l')
+					}))
+			}
+			return this.execAndParse(roboWorkspace, ['opened', '-a', ...arg]) as Promise<OpenedFileRecord[]>
 		}
-		else {
-			// see which workspace has a file checked out/added
-			args.push(exclusive && this.multiServerEnvironment ? '-x' : '-a', arg)
-		}
-		return this.execAndParse(roboWorkspace, args) as Promise<OpenedFileRecord[]>
+		// single file: see which workspace has it checked out/added
+		return this.execAndParse(roboWorkspace,
+			['opened', exclusive && this.multiServerEnvironment ? '-x' : '-a', arg]) as Promise<OpenedFileRecord[]>
 	}
 
 	async revertFiles(files: string[], client: string, opts?: string[]) {
