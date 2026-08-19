@@ -47,6 +47,11 @@ static TAutoConsoleVariable<int32> CVarRealTimeReflectionCaptureTimeSlicingSkyCl
 	TEXT("When enabled, the real-time sky light capture, when time sliced, will not render cloud in all cube face in a single frame; but one face per frame. That is to distribute the cloud tracing cost even more, but will add latency and potentially can result in lighting discrepancy between faces if the sun is moving fast. Value in [1,6]."),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
+static TAutoConsoleVariable<int32> CVarRealTimeReflectionCaptureTimeSlicingFrameInterval(
+	TEXT("r.SkyLight.RealTimeReflectionCapture.TimeSlice.FrameInterval"), 1,
+	TEXT("When time slicing is enabled, run one time-slicing step every N frames only (default 1: every frame). Values > 1 spread the whole sky light capture update over proportionally more frames, lowering the average per-frame cost, but increasing the sky lighting refresh latency accordingly. The initial full capture is never delayed."),
+	ECVF_RenderThreadSafe | ECVF_Scalability);
+
 static TAutoConsoleVariable<int32> CVarRealTimeReflectionCaptureShadowFromOpaque(
 	TEXT("r.SkyLight.RealTimeReflectionCapture.ShadowFromOpaque"), 0,
 	TEXT("Opaque meshes cast shadow from directional lights onto sky and clouds when enabled.\n"),
@@ -371,12 +376,28 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 		return;
 	}
 
-	// Record that we are handling the GPU in the MainView
-	Capture.GpusHandledThisFrame |= MainView.GPUMask.GetNative();
-
 	SCOPED_NAMED_EVENT(AllocateAndCaptureFrameSkyEnvMap, FColor::Emerald);
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, CaptureConvolveSkyEnvMap, "CaptureConvolveSkyEnvMap");
 	RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, SkyAtmosphere);
+	
+	// Record that we are handling the GPU in the MainView
+	Capture.GpusHandledThisFrame |= MainView.GPUMask.GetNative();
+
+	const bool bTimeSlicedRealTimeCapture = CVarRealTimeReflectionCaptureTimeSlicing.GetValueOnRenderThread() > 0 && !MainView.Family->bCurrentlyBeingEdited;
+
+	// Optionally spread the time-sliced update over even more frames by only running one time-slicing step every FrameInterval frames.
+	// Only once this GPU has been through the initial full capture.
+	const int32 TimeSliceFrameInterval = CVarRealTimeReflectionCaptureTimeSlicingFrameInterval.GetValueOnRenderThread();
+	if (bTimeSlicedRealTimeCapture
+		&& TimeSliceFrameInterval > 1
+		&& Capture.FirstFrameState == FRealTimeSlicedReflectionCapture::EFirstFrameState::BEYOND_FIRST_FRAME
+		&& (Capture.GpusWithFullCube & MainView.GPUMask.GetNative()) == MainView.GPUMask.GetNative()
+		&& (GFrameNumberRenderThread % uint32(TimeSliceFrameInterval)) != 0)
+	{
+		return;
+	}
+
+
 
 	const int32 CaptureResolutionOverride = CVarRealTimeReflectionCaptureResolutionOverride.GetValueOnRenderThread();
 	const uint32 CubeWidth = CaptureResolutionOverride >= 16 ? CaptureResolutionOverride : SkyLight->CaptureCubeMapResolution;
@@ -413,8 +434,6 @@ void FScene::AllocateAndCaptureFrameSkyEnvMap(
 	FViewInfo& CubeView = *CubeViewPtr;
 
 	FPooledRenderTargetDesc SkyCubeTexDesc = Translate(FSkyPassMeshProcessor::GetCaptureFrameSkyEnvMapTextureDesc(CubeWidth, CubeMipCount));
-
-	const bool bTimeSlicedRealTimeCapture = CVarRealTimeReflectionCaptureTimeSlicing.GetValueOnRenderThread() > 0 && !MainView.Family->bCurrentlyBeingEdited;
 
 	const bool CubeResolutionInvalidated = ConvolvedSkyRenderTargetReadyIndex < 0 || (ConvolvedSkyRenderTarget[ConvolvedSkyRenderTargetReadyIndex].IsValid() && ConvolvedSkyRenderTarget[ConvolvedSkyRenderTargetReadyIndex]->GetDesc().GetSize().X != CubeWidth);
 	if (!ConvolvedSkyRenderTarget[0].IsValid() || CubeResolutionInvalidated)
