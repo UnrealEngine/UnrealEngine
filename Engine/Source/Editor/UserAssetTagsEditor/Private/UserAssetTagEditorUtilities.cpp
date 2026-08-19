@@ -153,7 +153,7 @@ void UE::UserAssetTags::SummonUserAssetTagsEditor()
 	LevelEditorTabManager->TryInvokeTab(FUserAssetTagsEditorModule::ManageTagsTabId);
 }
 
-TArray<FAssetData> UE::UserAssetTags::FindStandaloneConfigurationForExtension(const UTaggedAssetBrowserConfiguration* InExtensionAsset)
+TArray<FAssetData> UE::TaggedAssetBrowser::FindStandaloneConfigurationForExtension(const UTaggedAssetBrowserConfiguration* InExtensionAsset)
 {
 	if(!ensure(InExtensionAsset && InExtensionAsset->bIsExtension == true))
 	{
@@ -189,7 +189,7 @@ TArray<FAssetData> UE::UserAssetTags::FindStandaloneConfigurationForExtension(co
 	return Result.Array();
 }
 
-TArray<FName> UE::UserAssetTags::FindAllStandaloneConfigurationAssetProfileNames()
+TArray<FName> UE::TaggedAssetBrowser::FindAllStandaloneConfigurationAssetProfileNames()
 {
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::Get().LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 		

@@ -105,7 +105,7 @@ TArray<TSubclassOf<UTaggedAssetBrowserFilterBase>> UTaggedAssetBrowserConfigurat
 
 TArray<TSubclassOf<UTaggedAssetBrowserFilterBase>> UTaggedAssetBrowserConfigurationHierarchyViewModel::GetAdditionalTypesToAddInUi_Extension() const
 {
-	TArray<FAssetData> StandaloneConfigurationAssets = UE::UserAssetTags::FindStandaloneConfigurationForExtension(ConfigurationAsset.Get());
+	TArray<FAssetData> StandaloneConfigurationAssets = UE::TaggedAssetBrowser::FindStandaloneConfigurationForExtension(ConfigurationAsset.Get());
 
 	if(StandaloneConfigurationAssets.Num() >= 1)
 	{

@@ -99,7 +99,7 @@ TArray<FString> FTaggedAssetBrowserConfigurationCustomization::GetProfileNameSug
 	if(ConfigurationAsset->bIsExtension)
 	{
 		TArray<FString> Result;
-		Algo::Transform(UE::UserAssetTags::FindAllStandaloneConfigurationAssetProfileNames(), Result, [](const FName& Name)
+		Algo::Transform(UE::TaggedAssetBrowser::FindAllStandaloneConfigurationAssetProfileNames(), Result, [](const FName& Name)
 		{
 			return Name.ToString();
 		});

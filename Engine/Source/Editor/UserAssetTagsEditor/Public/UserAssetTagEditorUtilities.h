@@ -45,13 +45,16 @@ namespace UE
 
 		/** Summons the user asset tags editor by invoking its tab. */
 		void SummonUserAssetTagsEditor();
-
-		/** Helper function to find the matching standalone configuration asset for a given extension asset. */
-		TArray<FAssetData> FindStandaloneConfigurationForExtension(const UTaggedAssetBrowserConfiguration* InExtensionAsset);
-		
-		/** Helper function to find all profile names for standalone configuration assets. */
-		TArray<FName> FindAllStandaloneConfigurationAssetProfileNames();
 	}
+}
+
+namespace UE::TaggedAssetBrowser
+{
+	/** Helper function to find the matching standalone configuration asset for a given extension asset. */
+	TArray<FAssetData> FindStandaloneConfigurationForExtension(const UTaggedAssetBrowserConfiguration* InExtensionAsset);
+
+	/** Helper function to find all profile names for standalone configuration assets. */
+	TArray<FName> FindAllStandaloneConfigurationAssetProfileNames();
 }
 
 #undef UE_API

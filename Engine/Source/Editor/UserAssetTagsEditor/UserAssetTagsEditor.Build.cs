@@ -43,7 +43,9 @@ public class UserAssetTagsEditor : ModuleRules
 				"Kismet",
 				"DeveloperSettings",
 				"AssetTools",
-				"EditorSubsystem"
+				"EditorSubsystem",
+				"AssetRegistry",
+				"MediaAssets"
 				// ... add private dependencies that you statically link with here ...
 			}
 			);

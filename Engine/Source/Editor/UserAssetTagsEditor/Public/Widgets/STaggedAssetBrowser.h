@@ -13,9 +13,12 @@
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Views/STreeView.h"
+#include "Widgets/SUserAssetTagBrowserSelectedAssetDetails.h"
 #include "Assets/TaggedAssetBrowserConfiguration.h"
 
 #define UE_API USERASSETTAGSEDITOR_API
+
+namespace UE::TaggedAssetBrowser { class FAssetPreviewMoviePlayer; }
 
 class SAssetPicker;
 class UTaggedAssetBrowserMenuContext;
@@ -47,7 +50,15 @@ struct FDefaultDetailsTabConfiguration
 	
 	bool bUseDefaultDetailsTab = true;
 	TOptional<FText> EmptySelectionMessage;
-	FOnGenerateAssetWidget OnGenerateAssetThumbnailOverrideWidgetDelegate;
+
+	/** If bound, the implementer takes over the details thumbnail slot (content + sizing) for the selected asset. */
+	FOnConfigureThumbnailSlot OnConfigureThumbnailSlotDelegate;
+
+	/** Whether an asset that advertises a preview movie plays it in place of its thumbnail. */
+	bool bAllowPreviewMovies = true;
+
+	/** If bound, resolves the preview movie for an asset. Defaults to reading the asset's preview movie registry tag. */
+	FOnGetPreviewMoviePath OnGetPreviewMoviePathDelegate;
 };
 
 class STaggedAssetBrowser : public SCompoundWidget
@@ -289,6 +300,9 @@ private:
 	{
 		TSharedPtr<SWidgetSwitcher> DefaultDetailsSwitcher;
 		SWidgetSwitcher::FSlot* AssetBrowserDefaultDetailsSlot = nullptr;
+
+		/** Handed to every details widget the browser builds, so one player is reused as the selection changes. */
+		TSharedPtr<UE::TaggedAssetBrowser::FAssetPreviewMoviePlayer> PreviewMoviePlayer;
 
 		EVisibility OnGetThumbnailVisibility() const;
 	};

@@ -58,7 +58,7 @@ EDataValidationResult UTaggedAssetBrowserConfiguration::IsDataValid(class FDataV
 	// If this is an extension, check for the parent asset
 	else if(bIsExtension && ProfileName.IsValid())
 	{
-		TArray<FAssetData> StandaloneConfigurationAssets = UE::UserAssetTags::FindStandaloneConfigurationForExtension(this);
+		TArray<FAssetData> StandaloneConfigurationAssets = UE::TaggedAssetBrowser::FindStandaloneConfigurationForExtension(this);
 
 		// If there is no parent asset, there probably was a typo
 		if(StandaloneConfigurationAssets.Num() == 0)

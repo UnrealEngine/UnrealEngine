@@ -15,6 +15,7 @@
 #include "Logging/StructuredLog.h"
 #include "Styling/ToolBarStyle.h"
 #include "Config/TaggedAssetBrowserConfig.h"
+#include "Widgets/SAssetPreviewMovie.h"
 #include "Widgets/SUserAssetTagBrowserSelectedAssetDetails.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Input/SSegmentedControl.h"
@@ -662,7 +663,12 @@ void STaggedAssetBrowser::PopulateCustomTabsSlot()
 	if(DefaultDetailsTabConfiguration.bUseDefaultDetailsTab)
 	{
 		DefaultDetailsTabMembers = MakeShared<FDefaultDetailsTabMembers>();
-		
+
+		if(DefaultDetailsTabConfiguration.bAllowPreviewMovies)
+		{
+			DefaultDetailsTabMembers->PreviewMoviePlayer = MakeShared<UE::TaggedAssetBrowser::FAssetPreviewMoviePlayer>();
+		}
+
 		FTaggedAssetBrowserCustomTabInfo DefaultTabInfo;
 		DefaultTabInfo.Title = LOCTEXT("DetailsTab", "Details");
 		DefaultTabInfo.Icon = FAppStyle::GetBrush("Icons.Details");
@@ -688,8 +694,16 @@ void STaggedAssetBrowser::PopulateCustomTabsSlot()
 		// When an asset gets selected, we update the contents of the default details slot
 		DefaultTabInfo.OnAssetSelected = FOnAssetSelected::CreateLambda([this](const FAssetData& AssetData) -> void
 		{
+			// Stopped up front, before anything is built, so that no selection can leave the previous asset's movie
+			// decoding unseen: not an asset without a movie, not an unregistered one, not an empty selection. A
+			// details widget that does want a movie starts it again as it constructs, just below.
+			if(DefaultDetailsTabMembers->PreviewMoviePlayer.IsValid())
+			{
+				DefaultDetailsTabMembers->PreviewMoviePlayer->Stop();
+			}
+
 			if(AssetData.IsValid())
-			{		
+			{
 				TSharedPtr<SWidget> DetailsWidget = nullptr;
 
 				// We construct the default asset details widget based on the DisplayDatabase. It also allows for the override of just the thumbnail.
@@ -697,7 +711,9 @@ void STaggedAssetBrowser::PopulateCustomTabsSlot()
 				{		
 					DetailsWidget = SNew(SUserAssetTagBrowserSelectedAssetDetails, AssetData)
 					.ShowThumbnailSlotWidget(TAttribute<EVisibility>::CreateSP(DefaultDetailsTabMembers.Get(), &FDefaultDetailsTabMembers::OnGetThumbnailVisibility))
-					.OnGenerateThumbnailReplacementWidget(DefaultDetailsTabConfiguration.OnGenerateAssetThumbnailOverrideWidgetDelegate);
+					.OnConfigureThumbnailSlot(DefaultDetailsTabConfiguration.OnConfigureThumbnailSlotDelegate)
+					.PreviewMoviePlayer(DefaultDetailsTabMembers->PreviewMoviePlayer)
+					.OnGetPreviewMoviePath(DefaultDetailsTabConfiguration.OnGetPreviewMoviePathDelegate);
 				}
 				else
 				{
@@ -1332,6 +1348,7 @@ void STaggedAssetBrowserWindow::Construct(const FArguments& InArgs, const UTagge
 		.OnGetExtraFrontendFilters(InArgs._AssetBrowserArgs._OnGetExtraFrontendFilters)
 		.OnExtendAddFilterMenu(InArgs._AssetBrowserArgs._OnExtendAddFilterMenu)
 		.OnAdditionalShouldFilterAsset(InArgs._AssetBrowserArgs._OnAdditionalShouldFilterAsset)
+		.OnOverrideAssetPickerConfig(InArgs._AssetBrowserArgs._OnOverrideAssetPickerConfig)
 		.AssetSelectionMode(InArgs._AssetBrowserArgs._AssetSelectionMode)
 		.OnAssetSelected(InArgs._AssetBrowserArgs._OnAssetSelected)
 		.OnAssetsActivated(InArgs._AssetBrowserArgs._OnAssetsActivated)

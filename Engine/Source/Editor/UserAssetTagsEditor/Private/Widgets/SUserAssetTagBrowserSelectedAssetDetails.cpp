@@ -16,11 +16,24 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/SAssetPreviewMovie.h"
+#include "Widgets/SNullWidget.h"
 #include "HAL/PlatformApplicationMisc.h"
 
 #define LOCTEXT_NAMESPACE "SUserSelectedAssetPreview"
 
 TMap<UClass*, FAssetDetailsDisplayInfo> FTaggedAssetBrowserDetailsDisplayDatabase::Data;
+
+FSoftObjectPath UE::TaggedAssetBrowser::GetPreviewMoviePathFromAssetTag(const FAssetData& AssetData, FName TagName)
+{
+	FString PreviewMoviePathString;
+	if(AssetData.GetTagValue(TagName, PreviewMoviePathString))
+	{
+		return FSoftObjectPath(PreviewMoviePathString);
+	}
+
+	return FSoftObjectPath();
+}
 
 
 
@@ -123,10 +136,20 @@ void SUserAssetTagBrowserSelectedAssetDetails::Construct(const FArguments& InArg
 	AssetData = Asset;
 	
 	ShowThumbnailSlot = InArgs._ShowThumbnailSlotWidget;
-	OnGenerateThumbnailReplacementWidgetDelegate = InArgs._OnGenerateThumbnailReplacementWidget;
+	OnConfigureThumbnailSlotDelegate = InArgs._OnConfigureThumbnailSlot;
 	OnAssetTagActivated = InArgs._OnAssetTagActivated;
 	OnAssetTagActivatedTooltip = InArgs._OnAssetTagActivatedTooltip;
-	
+	PreviewMoviePlayer = InArgs._PreviewMoviePlayer;
+	OnGetPreviewMoviePathDelegate = InArgs._OnGetPreviewMoviePath;
+
+	// Build the optional sections once; each slot's visibility is driven by whether its cached widget is valid.
+	DescriptionWidget = CreateDescriptionWidget();
+	OptionalPropertiesWidget = CreateOptionalPropertiesList();
+	CustomWidget = CreateCustomWidget();
+
+	// The thumbnail slot is configured after construction so a registrant can own it entirely (content + size).
+	SVerticalBox::FSlot* ThumbnailSlot = nullptr;
+
 	ChildSlot
 	[
 		SNew(SBox)
@@ -136,18 +159,9 @@ void SUserAssetTagBrowserSelectedAssetDetails::Construct(const FArguments& InArg
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot()
-			.AutoHeight()
-			.HAlign(HAlign_Fill)
-			.VAlign(VAlign_Fill)
-			.Padding(0.f, 0.f, 0.f, 22.f)
+			.Expose(ThumbnailSlot)
 			[
-				SNew(SBox)
-				.WidthOverride(256.f)
-				.HeightOverride(192.f)
-				.Visibility(ShowThumbnailSlot)
-				[
-					OnGenerateThumbnailReplacementWidgetDelegate.IsBound() ? OnGenerateThumbnailReplacementWidgetDelegate.Execute(Asset) : CreateAssetThumbnailWidget()
-				]
+				SNullWidget::NullWidget
 			]
 			+ SVerticalBox::Slot()
 			.AutoHeight()
@@ -161,12 +175,13 @@ void SUserAssetTagBrowserSelectedAssetDetails::Construct(const FArguments& InArg
 			.Padding(0.f, 6.f)
 			[
 				SNew(SScrollBox)
+				.Visibility(this, &SUserAssetTagBrowserSelectedAssetDetails::GetDescriptionVisibility)
 				+ SScrollBox::Slot()
 				[
 					SNew(SBox)
 					.MaxDesiredWidth(InArgs._MaxDesiredDescriptionWidth)
 					[
-						CreateDescriptionWidget()
+						DescriptionWidget.IsValid() ? DescriptionWidget.ToSharedRef() : SNullWidget::NullWidget
 					]
 				]
 			]
@@ -175,9 +190,20 @@ void SUserAssetTagBrowserSelectedAssetDetails::Construct(const FArguments& InArg
 			.Padding(0.f, 6.f)
 			[
 				SNew(SBox)
+				.Visibility(this, &SUserAssetTagBrowserSelectedAssetDetails::GetOptionalPropertiesVisibility)
 				.MaxDesiredWidth(InArgs._MaxDesiredPropertiesWidth)
 				[
-					CreateOptionalPropertiesList()
+					OptionalPropertiesWidget.IsValid() ? OptionalPropertiesWidget.ToSharedRef() : SNullWidget::NullWidget
+				]
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(0.f, 6.f)
+			[
+				SNew(SBox)
+				.Visibility(this, &SUserAssetTagBrowserSelectedAssetDetails::GetCustomWidgetVisibility)
+				[
+					CustomWidget.IsValid() ? CustomWidget.ToSharedRef() : SNullWidget::NullWidget
 				]
 			]
 			+ SVerticalBox::Slot()
@@ -194,6 +220,31 @@ void SUserAssetTagBrowserSelectedAssetDetails::Construct(const FArguments& InArg
 			]
 		]
 	]; 
+	// Hand the thumbnail slot to a registrant if one is bound; otherwise fall back to the default fixed-size thumbnail.
+	if (ThumbnailSlot)
+	{
+		if (OnConfigureThumbnailSlotDelegate.IsBound())
+		{
+			OnConfigureThumbnailSlotDelegate.Execute(*ThumbnailSlot, AssetData);
+		}
+		else
+		{
+			const TSharedPtr<SWidget> PreviewMovieWidget = CreatePreviewMovieWidget();
+
+			ThumbnailSlot->SetAutoHeight();
+			ThumbnailSlot->SetHorizontalAlignment(HAlign_Fill);
+			ThumbnailSlot->SetVerticalAlignment(VAlign_Fill);
+			ThumbnailSlot->SetPadding(FMargin(0.f, 0.f, 0.f, 22.f));
+			ThumbnailSlot->AttachWidget(
+				SNew(SBox)
+				.WidthOverride(256.f)
+				.HeightOverride(192.f)
+				.Visibility(ShowThumbnailSlot)
+				[
+					PreviewMovieWidget.IsValid() ? PreviewMovieWidget.ToSharedRef() : CreateAssetThumbnailWidget()
+				]);
+		}
+	}
 }
 
 FReply SUserAssetTagBrowserSelectedAssetDetails::CopyAssetPathToClipboard() const
@@ -213,6 +264,27 @@ TSharedRef<SWidget> SUserAssetTagBrowserSelectedAssetDetails::CreateAssetThumbna
 		[
 			CurrentAssetThumbnail->MakeThumbnailWidget(Config)
 		];
+}
+
+TSharedPtr<SWidget> SUserAssetTagBrowserSelectedAssetDetails::CreatePreviewMovieWidget()
+{
+	const TSharedPtr<UE::TaggedAssetBrowser::FAssetPreviewMoviePlayer> MoviePlayer = PreviewMoviePlayer.Pin();
+	if(MoviePlayer.IsValid() == false)
+	{
+		return nullptr;
+	}
+
+	const FSoftObjectPath PreviewMoviePath = OnGetPreviewMoviePathDelegate.IsBound()
+		? OnGetPreviewMoviePathDelegate.Execute(AssetData)
+		: UE::TaggedAssetBrowser::GetPreviewMoviePathFromAssetTag(AssetData);
+
+	if(UE::TaggedAssetBrowser::FAssetPreviewMoviePlayer::IsPlayableMovie(PreviewMoviePath) == false)
+	{
+		return nullptr;
+	}
+
+	return SNew(UE::TaggedAssetBrowser::SAssetPreviewMovie, MoviePlayer.ToSharedRef())
+		.MoviePath(PreviewMoviePath);
 }
 
 TSharedRef<SWidget> SUserAssetTagBrowserSelectedAssetDetails::CreateTitleWidget()
@@ -280,85 +352,110 @@ TSharedRef<SWidget> SUserAssetTagBrowserSelectedAssetDetails::CreatePathWidget()
 		];
 }
 
-TSharedRef<SWidget> SUserAssetTagBrowserSelectedAssetDetails::CreateDescriptionWidget()
+TSharedPtr<SWidget> SUserAssetTagBrowserSelectedAssetDetails::CreateDescriptionWidget()
 {
 	if(FTaggedAssetBrowserDetailsDisplayDatabase::Data.Contains(AssetData.GetClass()) && FTaggedAssetBrowserDetailsDisplayDatabase::Data[AssetData.GetClass()].GetDescriptionDelegate.IsBound())
 	{
-		FText Description = FTaggedAssetBrowserDetailsDisplayDatabase::Data[AssetData.GetClass()].GetDescriptionDelegate.Execute(AssetData);
-		return SNew(STextBlock)
-			.AutoWrapText(true)
-			.Text(Description)
-			.Visibility(Description.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible);
+		const FText Description = FTaggedAssetBrowserDetailsDisplayDatabase::Data[AssetData.GetClass()].GetDescriptionDelegate.Execute(AssetData);
+		if(!Description.IsEmpty())
+		{
+			return SNew(STextBlock)
+				.AutoWrapText(true)
+				.Text(Description);
+		}
 	}
 
-	return SNew(SBox).Visibility(EVisibility::Collapsed);
+	return nullptr;
 }
 
-TSharedRef<SWidget> SUserAssetTagBrowserSelectedAssetDetails::CreateOptionalPropertiesList()
+EVisibility SUserAssetTagBrowserSelectedAssetDetails::GetDescriptionVisibility() const
 {
-	if(FTaggedAssetBrowserDetailsDisplayDatabase::Data.Contains(AssetData.GetClass()))
+	return DescriptionWidget.IsValid() ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+TSharedPtr<SWidget> SUserAssetTagBrowserSelectedAssetDetails::CreateOptionalPropertiesList()
+{
+	if(!FTaggedAssetBrowserDetailsDisplayDatabase::Data.Contains(AssetData.GetClass()))
 	{
-		TSharedRef<SVerticalBox> Result = SNew(SVerticalBox);
-		
-		for(const FDisplayedPropertyData& DisplayedProperty : FTaggedAssetBrowserDetailsDisplayDatabase::Data[AssetData.GetClass()].DisplayedProperties)
-		{			
-			if(DisplayedProperty.ShouldDisplayPropertyDelegate.IsBound())
-			{
-				if(DisplayedProperty.ShouldDisplayPropertyDelegate.Execute(AssetData) == false)
-				{
-					continue;
-				}
-			}
-
-			TSharedRef<SHorizontalBox> DisplayedPropertyBox = SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Left)
-				.AutoWidth()
-				[
-					DisplayedProperty.NameWidgetDelegate.Execute(AssetData)
-				]
-				+ SHorizontalBox::Slot()
-				[
-					SNew(SBox)
-					.MinDesiredWidth(20.f)
-					[
-						SNew(SSpacer)
-					]
-				]
-				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Right)
-				.FillContentWidth(2.f)
-				[
-					DisplayedProperty.ValueWidgetDelegate.Execute(AssetData)
-				];
-			
-			Result->AddSlot()
-			.AutoHeight()
-			.Padding(10.f, 3.f)
-			[
-				DisplayedPropertyBox
-			];
-
-			Result->AddSlot()
-			.AutoHeight()
-			.Padding(10.f, 3.f)
-			[
-				SNew(SSeparator)
-				.Orientation(Orient_Horizontal)
-				.SeparatorImage(FTaggedAssetBrowserEditorStyle::Get().GetBrush("TaggedAssetBrowser.PropertySeparator"))
-				.Thickness(1.f)
-			];
-		}
-
-		if(Result->NumSlots() == 0)
-		{
-			return SNew(SBox).Visibility(EVisibility::Collapsed);
-		}
-		
-		return Result;
+		return nullptr;
 	}
 
-	return SNew(SBox).Visibility(EVisibility::Collapsed);
+	TSharedRef<SVerticalBox> Result = SNew(SVerticalBox);
+
+	for(const FDisplayedPropertyData& DisplayedProperty : FTaggedAssetBrowserDetailsDisplayDatabase::Data[AssetData.GetClass()].DisplayedProperties)
+	{
+		if(DisplayedProperty.ShouldDisplayPropertyDelegate.IsBound() && !DisplayedProperty.ShouldDisplayPropertyDelegate.Execute(AssetData))
+		{
+			continue;
+		}
+
+		TSharedRef<SHorizontalBox> DisplayedPropertyBox = SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Left)
+			.AutoWidth()
+			[
+				DisplayedProperty.NameWidgetDelegate.Execute(AssetData)
+			]
+			+ SHorizontalBox::Slot()
+			[
+				SNew(SBox)
+				.MinDesiredWidth(20.f)
+				[
+					SNew(SSpacer)
+				]
+			]
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Right)
+			.FillContentWidth(2.f)
+			[
+				DisplayedProperty.ValueWidgetDelegate.Execute(AssetData)
+			];
+
+		Result->AddSlot()
+		.AutoHeight()
+		.Padding(10.f, 3.f)
+		[
+			DisplayedPropertyBox
+		];
+
+		Result->AddSlot()
+		.AutoHeight()
+		.Padding(10.f, 3.f)
+		[
+			SNew(SSeparator)
+			.Orientation(Orient_Horizontal)
+			.SeparatorImage(FTaggedAssetBrowserEditorStyle::Get().GetBrush("TaggedAssetBrowser.PropertySeparator"))
+			.Thickness(1.f)
+		];
+	}
+
+	if(Result->NumSlots() == 0)
+	{
+		return nullptr;
+	}
+
+	return Result;
+}
+
+EVisibility SUserAssetTagBrowserSelectedAssetDetails::GetOptionalPropertiesVisibility() const
+{
+	return OptionalPropertiesWidget.IsValid() ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+TSharedPtr<SWidget> SUserAssetTagBrowserSelectedAssetDetails::CreateCustomWidget()
+{
+	// A class with no database entry (or one that doesn't register a custom widget) has no section here.
+	if(FTaggedAssetBrowserDetailsDisplayDatabase::Data.Contains(AssetData.GetClass()) && FTaggedAssetBrowserDetailsDisplayDatabase::Data[AssetData.GetClass()].GetCustomWidgetDelegate.IsBound())
+	{
+		return FTaggedAssetBrowserDetailsDisplayDatabase::Data[AssetData.GetClass()].GetCustomWidgetDelegate.Execute(AssetData);
+	}
+
+	return nullptr;
+}
+
+EVisibility SUserAssetTagBrowserSelectedAssetDetails::GetCustomWidgetVisibility() const
+{
+	return CustomWidget.IsValid() ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 TSharedRef<SWidget> SUserAssetTagBrowserSelectedAssetDetails::CreateAssetTagRow()
