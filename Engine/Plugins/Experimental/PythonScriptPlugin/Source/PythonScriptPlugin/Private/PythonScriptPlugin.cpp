@@ -2261,15 +2261,17 @@ void FPythonScriptPlugin::OnPIEEnd(const bool bIsSimulating)
 	// down, otherwise FPyReferenceCollector keeps the whole PIE World alive and GC leak-checks ensure.
 	// PlayWorld->GetLevels() already includes World Partition cells and Level Instance sub-levels, so
 	// there's no need to separately resolve their (different) outer UWorld to reach their actors.
-	for (const FWorldContext& Context : GEditor->GetWorldContexts())
+	// We iterate all UWorld objects (rather than use GEditor->GetWorldContexts()), as there can be
+	// extra PIE worlds in memory while seamless travel is active.
+	TArray<const UObject*, TInlineAllocator<16>> ObjectsToPurge;
+	for (TObjectIterator<UWorld> WorldIt; WorldIt; ++WorldIt)
 	{
-		UWorld* PlayWorld = Context.World();
-		if (Context.WorldType != EWorldType::PIE || !PlayWorld)
+		UWorld* PlayWorld = *WorldIt;
+		if (!PlayWorld->IsPlayInEditor())
 		{
 			continue;
 		}
-
-		TArray<const UObject*, TInlineAllocator<16>> ObjectsToPurge;
+		
 		ObjectsToPurge.Add(PlayWorld);
 		for (ULevel* Level : PlayWorld->GetLevels())
 		{
@@ -2278,7 +2280,9 @@ void FPythonScriptPlugin::OnPIEEnd(const bool bIsSimulating)
 				ObjectsToPurge.Add(Level);
 			}
 		}
-
+	}
+	if (ObjectsToPurge.Num() > 0)
+	{
 		FPyReferenceCollector::Get().PurgeUnrealObjectReferences(ObjectsToPurge, /*bIncludeInnerObjects*/true);
 	}
 }
