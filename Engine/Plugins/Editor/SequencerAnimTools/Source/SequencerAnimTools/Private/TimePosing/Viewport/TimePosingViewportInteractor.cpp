@@ -6,14 +6,8 @@
 #include "Channels/MovieSceneChannelProxy.h"
 #include "Channels/MovieSceneDoubleChannel.h"
 #include "Channels/MovieSceneFloatChannel.h"
-#include "Components/SceneComponent.h"
 #include "ControlRig.h"
-#include "Editor.h"
-#include "Editor/EditorEngine.h"
-#include "EditorModeManager.h"
-#include "GameFramework/Actor.h"
 #include "ISequencer.h"
-#include "Modules/ModuleManager.h"
 #include "MovieScene.h"
 #include "MovieSceneSequence.h"
 #include "MovieSceneSignedObject.h"
@@ -27,8 +21,6 @@
 #include "TimePosing/TimePosingSettings.h"
 #include "TimePosing/TimePosingTool.h"
 #include "Tracks/MovieScene3DTransformTrack.h"
-
-#include UE_INLINE_GENERATED_CPP_BY_NAME(TimePosingViewportInteractor)
 
 namespace UE::AIE::TimePosing::Private
 {
@@ -58,8 +50,8 @@ namespace UE::AIE::TimePosing::Private
 
 	/**
 	 * Read the current channel values directly from the live control transform on the rig. This is
-	 * what the channels would store if we keyed right now - used to compute the post-drag delta in
-	 * OnGizmoInteractionEnded without having to wait for the keyframer to write the new key.
+	 * what the channels would store if we keyed right now - used by OnControlModified to compute the
+	 * post-edit delta against the pre-edit baseline without waiting for the keyframer to write the key.
 	 *
 	 * Returns false (and leaves OutValues untouched) for unsupported control types.
 	 */
@@ -158,21 +150,18 @@ namespace UE::AIE::TimePosing::Private
 	}
 
 	/**
-	 * Restore the key at InFrame (if the channel has one) to InOriginalValue, the value sampled when
-	 * the drag began.
+	 * Restore the key at InFrame (if the channel has one) to InOriginalValue, the pre-edit value
+	 * sampled from the baseline.
 	 *
-	 * ApplyTimePosingDelta adds its weighted delta on top of whatever each key currently holds. When
-	 * the editor's auto-key has already written the drag result into the playhead key before Time
-	 * Posing runs, that key already carries the full observed change, so the add would double it. This
-	 * happens on the actor path always (auto-key fires inside the gizmo-stop, before the
-	 * OnEndObjectMovement broadcast) and on the Control Rig path whenever bAutoKeyOnRelease is off
-	 * (control keys are written continuously through the drag). Rewinding the key to its pre-drag value
-	 * first makes the delta land on the original baseline in every case; when the key was never touched
-	 * this is a harmless no-op.
+	 * ApplyTimePosingDelta adds its weighted delta on top of whatever each key currently holds. By the
+	 * time Time Posing runs, the normal keying has usually already written the edit result into the
+	 * playhead key, so that key carries the full observed change and the add would double it. Rewinding
+	 * the key to its pre-edit value first makes the delta land on the original baseline; when the key
+	 * was never touched this is a harmless no-op.
 	 *
 	 * Tangents are re-solved after the rewind: with bSetKeyOnBoundaries on, EnsureBoundaryKeys samples
 	 * this channel via Evaluate before ApplyTimePosingDelta runs its own AutoSetTangents, so an auto
-	 * tangent left over from the (larger) drag value would otherwise skew those samples.
+	 * tangent left over from the (larger) edit value would otherwise skew those samples.
 	 */
 	template<typename ChannelType>
 	static void RestoreKeyToOriginalValue(ChannelType* InChannel, FFrameNumber InFrame, typename ChannelType::CurveValueType InOriginalValue)
@@ -192,26 +181,6 @@ namespace UE::AIE::TimePosing::Private
 
 		ChannelData.GetValues()[KeyIndex].Value = InOriginalValue;
 		InChannel->AutoSetTangents();
-	}
-}
-
-// ---------------------------------------------------------------------------
-// UTimePosingViewportDelegateProxy
-// ---------------------------------------------------------------------------
-
-void UTimePosingViewportDelegateProxy::HandleGizmoStarted(FMultiControlRigElementSelection InteractionKeys, EControlRigInteractionType InteractionType)
-{
-	if (Owner)
-	{
-		Owner->OnGizmoInteractionStarted(InteractionKeys, InteractionType);
-	}
-}
-
-void UTimePosingViewportDelegateProxy::HandleGizmoEnded(FMultiControlRigElementSelection InteractionKeys)
-{
-	if (Owner)
-	{
-		Owner->OnGizmoInteractionEnded(InteractionKeys);
 	}
 }
 
@@ -237,41 +206,23 @@ namespace UE::AIE::TimePosing
 		{
 			return;
 		}
-		if (!FModuleManager::Get().IsModuleLoaded(TEXT("ControlRigEditor")))
-		{
-			return;
-		}
-
-		FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(
-			GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
-		if (!EditMode)
-		{
-			return;
-		}
 
 		OwningExtension = InOwningExtension;
 
-		Proxy.Reset(NewObject<UTimePosingViewportDelegateProxy>(GetTransientPackage()));
-		Proxy->Owner = this;
-
-		EditMode->OnGizmoInteractionStarted().AddDynamic(Proxy.Get(), &UTimePosingViewportDelegateProxy::HandleGizmoStarted);
-		EditMode->OnGizmoInteractionEnded().AddDynamic(Proxy.Get(), &UTimePosingViewportDelegateProxy::HandleGizmoEnded);
-
-		// AActor / USceneComponent viewport gizmo drags. These delegates are non-dynamic, so we bind
-		// the struct directly without a UObject proxy.
-		if (GEditor)
-		{
-			BeginObjectMovementHandle = GEditor->OnBeginObjectMovement().AddRaw(this, &FTimePosingViewportInteractor::OnActorMovementStarted);
-			EndObjectMovementHandle = GEditor->OnEndObjectMovement().AddRaw(this, &FTimePosingViewportInteractor::OnActorMovementEnded);
-		}
-
-		// Deferred apply: watch for the pose key being committed, and drop pending poses when the
-		// playhead moves. Both are cheap no-ops until a pose is actually pending.
 		if (const TSharedPtr<ISequencer> Sequencer = OwningExtension->GetSequencer())
 		{
+			// Watch for the pose key being committed (deferred apply) and drop pending poses when the
+			// playhead moves. Both are cheap no-ops until a pose is actually pending.
 			DataChangedHandle = Sequencer->OnMovieSceneDataChanged().AddRaw(this, &FTimePosingViewportInteractor::OnMovieSceneDataChanged);
 			TimeChangedHandle = Sequencer->OnGlobalTimeChanged().AddRaw(this, &FTimePosingViewportInteractor::OnSequencerTimeChanged);
 		}
+
+		// React to any user value change, whatever tool made it: Control Rig edits via ControlModified
+		// (gizmo, AnimDetails, pose-paste, pivot tool, manual key), and transform edits via a section-
+		// signature diff in OnMovieSceneDataChanged. Bind the focused movie scene's Control Rigs and seed
+		// the pre-edit baselines both handlers diff against.
+		RebindControlRigs();
+		RefreshBaselines();
 
 		bBound = true;
 	}
@@ -280,37 +231,13 @@ namespace UE::AIE::TimePosing
 	{
 		if (!bBound)
 		{
-			Proxy.Reset();
 			OwningExtension = nullptr;
-			Snapshots.Reset();
-			ActorSnapshots.Reset();
 			PendingControlPoses.Reset();
-			PendingActorPoses.Reset();
+			SectionBaselines.Reset();
+			TransformSectionBaselines.Reset();
+			BoundControlRigs.Reset();
 			return;
 		}
-
-		// The CR edit mode may have been torn down by now; be defensive.
-		FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(
-			GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
-		if (EditMode && Proxy.IsValid())
-		{
-			EditMode->OnGizmoInteractionStarted().RemoveDynamic(Proxy.Get(), &UTimePosingViewportDelegateProxy::HandleGizmoStarted);
-			EditMode->OnGizmoInteractionEnded().RemoveDynamic(Proxy.Get(), &UTimePosingViewportDelegateProxy::HandleGizmoEnded);
-		}
-
-		if (GEditor)
-		{
-			if (BeginObjectMovementHandle.IsValid())
-			{
-				GEditor->OnBeginObjectMovement().Remove(BeginObjectMovementHandle);
-			}
-			if (EndObjectMovementHandle.IsValid())
-			{
-				GEditor->OnEndObjectMovement().Remove(EndObjectMovementHandle);
-			}
-		}
-		BeginObjectMovementHandle.Reset();
-		EndObjectMovementHandle.Reset();
 
 		if (OwningExtension)
 		{
@@ -326,81 +253,18 @@ namespace UE::AIE::TimePosing
 				}
 			}
 		}
+
+		// Unbind ControlModified from every tracked rig and drop the pre-edit baselines.
+		UnbindControlRigs();
+		SectionBaselines.Reset();
+		TransformSectionBaselines.Reset();
+
 		DataChangedHandle.Reset();
 		TimeChangedHandle.Reset();
 
-		if (Proxy.IsValid())
-		{
-			Proxy->Owner = nullptr;
-			Proxy.Reset();
-		}
-
-		Snapshots.Reset();
-		ActorSnapshots.Reset();
 		PendingControlPoses.Reset();
-		PendingActorPoses.Reset();
 		OwningExtension = nullptr;
 		bBound = false;
-	}
-
-	USceneComponent* FTimePosingViewportInteractor::GetMovableSceneComponent(UObject* InObject)
-	{
-		if (!InObject)
-		{
-			return nullptr;
-		}
-		if (AActor* AsActor = Cast<AActor>(InObject))
-		{
-			return AsActor->GetRootComponent();
-		}
-		return Cast<USceneComponent>(InObject);
-	}
-
-	UMovieScene3DTransformSection* FTimePosingViewportInteractor::FindActorTransformSection(const TSharedRef<ISequencer>& InSequencer, USceneComponent* InComponent) const
-	{
-		if (!InComponent)
-		{
-			return nullptr;
-		}
-		UMovieScene* MovieScene = Private::GetFocusedMovieScene(InSequencer);
-		if (!MovieScene)
-		{
-			return nullptr;
-		}
-
-		// Try the component itself first; fall back to its owning actor (matches the
-		// HasTransformTrack(component) -> actor fallback in F3DTransformTrackEditor::OnTransformChanged).
-		auto FindTrackFor = [&](UObject* InObject) -> UMovieScene3DTransformTrack*
-		{
-			if (!InObject)
-			{
-				return nullptr;
-			}
-			const FGuid BindingGuid = InSequencer->GetHandleToObject(InObject, /*bCreateHandleIfMissing=*/false);
-			if (!BindingGuid.IsValid())
-			{
-				return nullptr;
-			}
-			return MovieScene->FindTrack<UMovieScene3DTransformTrack>(BindingGuid);
-		};
-
-		UMovieScene3DTransformTrack* Track = FindTrackFor(InComponent);
-		if (!Track)
-		{
-			Track = FindTrackFor(InComponent->GetOwner());
-		}
-		if (!Track)
-		{
-			return nullptr;
-		}
-		const TArray<UMovieSceneSection*>& AllSections = Track->GetAllSections();
-		if (AllSections.Num() <= 0)
-		{
-			return nullptr;
-		}
-
-		UMovieSceneSection* SectionToKey = Track->GetSectionToKey() ? Track->GetSectionToKey() : AllSections[0];
-		return Cast<UMovieScene3DTransformSection>(SectionToKey);
 	}
 
 	UMovieSceneControlRigParameterSection* FTimePosingViewportInteractor::FindSectionToKey(const TSharedRef<ISequencer>& InSequencer, UControlRig* InRig) const
@@ -424,318 +288,6 @@ namespace UE::AIE::TimePosing
 			}
 		}
 		return nullptr;
-	}
-
-	void FTimePosingViewportInteractor::OnGizmoInteractionStarted(FMultiControlRigElementSelection InteractionKeys, EControlRigInteractionType InteractionType)
-	{
-		Snapshots.Reset();
-
-		if (!OwningExtension || !OwningExtension->IsActive())
-		{
-			return;
-		}
-
-		const TSharedPtr<ISequencer> Sequencer = OwningExtension->GetSequencer();
-		if (!Sequencer.IsValid())
-		{
-			return;
-		}
-		const TSharedRef<ISequencer> SequencerRef = Sequencer.ToSharedRef();
-
-		const FFrameNumber CurrentFrame = SequencerRef->GetLocalTime().Time.GetFrame();
-
-		const UTimePosingData* Data = (OwningExtension && OwningExtension->IsActive())
-			? OwningExtension->GetTool()->GetData() : nullptr;
-		if (!Data)
-		{
-			return;
-		}
-
-		if (CurrentFrame < Data->FarLeft || CurrentFrame > Data->FarRight)
-		{
-			return;
-		}
-
-		for (int32 RigIdx = 0; RigIdx < InteractionKeys.Rigs.Num(); ++RigIdx)
-		{
-			UControlRig* Rig = InteractionKeys.Rigs[RigIdx].Get();
-			if (!Rig)
-			{
-				continue;
-			}
-			if (!InteractionKeys.KeysPerRig.IsValidIndex(RigIdx))
-			{
-				continue;
-			}
-
-			UMovieSceneControlRigParameterSection* Section = FindSectionToKey(SequencerRef, Rig);
-			if (!Section)
-			{
-				continue;
-			}
-
-			const TArrayView<FMovieSceneFloatChannel* const> FloatChannels =
-				Section->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
-
-			for (const FRigElementKey& ElementKey : InteractionKeys.KeysPerRig[RigIdx])
-			{
-				if (ElementKey.Type != ERigElementType::Control)
-				{
-					continue;
-				}
-
-				FRigControlElement* Control = Rig->FindControl(ElementKey.Name);
-				if (!Control)
-				{
-					continue;
-				}
-
-				const FChannelMapInfo* ChannelInfo = Section->ControlChannelMap.Find(ElementKey.Name);
-				if (!ChannelInfo)
-				{
-					continue;
-				}
-
-				const ERigControlType ControlType = Rig->GetHierarchy()->GetControlType(Control);
-				const int32 ChannelCount = Private::GetFloatChannelCount(ControlType);
-				if (ChannelCount <= 0)
-				{
-					continue;
-				}
-
-				FControlSnapshot Snapshot;
-				Snapshot.WeakSection = Section;
-				Snapshot.FirstChannelIndex = ChannelInfo->ChannelIndex;
-				Snapshot.ChannelCount = ChannelCount;
-				Snapshot.FrameAtStart = CurrentFrame;
-				Snapshot.SectionSignature = Section->GetSignature();
-
-				Snapshot.PreDragValues.SetNumZeroed(ChannelCount);
-				for (int32 LocalIdx = 0; LocalIdx < ChannelCount; ++LocalIdx)
-				{
-					const int32 ChannelIndex = Snapshot.FirstChannelIndex + LocalIdx;
-					if (!FloatChannels.IsValidIndex(ChannelIndex))
-					{
-						continue;
-					}
-					float Value = 0.0f;
-					FloatChannels[ChannelIndex]->Evaluate(FFrameTime(CurrentFrame), Value);
-					Snapshot.PreDragValues[LocalIdx] = Value;
-				}
-
-				FRigControlKey Key{ Rig, ElementKey.Name };
-				Snapshots.Add(Key, MoveTemp(Snapshot));
-			}
-		}
-	}
-
-	void FTimePosingViewportInteractor::OnGizmoInteractionEnded(FMultiControlRigElementSelection InteractionKeys)
-	{
-		if (Snapshots.IsEmpty())
-		{
-			return;
-		}
-
-		const UTimePosingData* Data = (OwningExtension && OwningExtension->IsActive())
-			? OwningExtension->GetTool()->GetData() : nullptr;
-		if (!Data)
-		{
-			Snapshots.Reset();
-			return;
-		}
-
-		for (TPair<FRigControlKey, FControlSnapshot>& Pair : Snapshots)
-		{
-			UControlRig* Rig = Pair.Key.WeakRig.Get();
-			UMovieSceneControlRigParameterSection* Section = Pair.Value.WeakSection.Get();
-			if (!Rig || !Section)
-			{
-				continue;
-			}
-
-			FRigControlElement* Control = Rig->FindControl(Pair.Key.ControlName);
-			if (!Control)
-			{
-				continue;
-			}
-
-			TArray<float> PostValues;
-			if (!Private::ReadControlValuesAsChannelValues(Rig, Control, PostValues)
-				|| PostValues.Num() != Pair.Value.ChannelCount)
-			{
-				continue;
-			}
-
-			// Compute the full (weight-1) delta per channel; leave 0 for channels that didn't move or
-			// whose frame is outside the falloff range.
-			Pair.Value.FullDeltas.Init(0.0, Pair.Value.ChannelCount);
-			bool bAnyDelta = false;
-			for (int32 LocalIdx = 0; LocalIdx < Pair.Value.ChannelCount; ++LocalIdx)
-			{
-				const double ObservedDelta = static_cast<double>(PostValues[LocalIdx]) - static_cast<double>(Pair.Value.PreDragValues[LocalIdx]);
-				if (FMath::IsNearlyZero(ObservedDelta))
-				{
-					continue;
-				}
-				const TOptional<double> FullDelta = Data->ComputeFullDelta(Pair.Value.FrameAtStart, ObservedDelta);
-				if (FullDelta.IsSet())
-				{
-					Pair.Value.FullDeltas[LocalIdx] = *FullDelta;
-					bAnyDelta = true;
-				}
-			}
-
-			if (!bAnyDelta)
-			{
-				continue;
-			}
-
-			// Time Posing does not key on its own - it only spreads once the normal keying commits the
-			// playhead key. If the section was already keyed during the drag (its signature advanced -
-			// continuous autokey), the key is present now, so apply immediately. Otherwise defer and
-			// wait for the key commit (OnMovieSceneDataChanged).
-			if (Section->GetSignature() != Pair.Value.SectionSignature)
-			{
-				ApplyControlPose(Pair.Value);
-			}
-			else
-			{
-				PendingControlPoses.Add(Pair.Key, Pair.Value);
-			}
-		}
-
-		Snapshots.Reset();
-	}
-
-	void FTimePosingViewportInteractor::OnActorMovementStarted(UObject& InObject)
-	{
-		if (!OwningExtension || !OwningExtension->IsActive())
-		{
-			return;
-		}
-
-		USceneComponent* Component = GetMovableSceneComponent(&InObject);
-		if (!Component)
-		{
-			return;
-		}
-
-		const TSharedPtr<ISequencer> Sequencer = OwningExtension->GetSequencer();
-		if (!Sequencer.IsValid())
-		{
-			return;
-		}
-		const TSharedRef<ISequencer> SequencerRef = Sequencer.ToSharedRef();
-
-		UMovieScene3DTransformSection* Section = FindActorTransformSection(SequencerRef, Component);
-		if (!Section)
-		{
-			// Not in our Sequencer (or no transform track for this binding) - ignore. Multi-Sequencer
-			// safety: each extension's interactor short-circuits when the moved object isn't its own.
-			return;
-		}
-
-		const TArrayView<FMovieSceneDoubleChannel* const> DoubleChannels =
-			Section->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
-		if (DoubleChannels.Num() < 9)
-		{
-			return;
-		}
-
-		const FFrameNumber CurrentFrame = SequencerRef->GetLocalTime().Time.GetFrame();
-
-		FActorSnapshot Snapshot;
-		Snapshot.WeakSection = Section;
-		Snapshot.FrameAtStart = CurrentFrame;
-		Snapshot.SectionSignature = Section->GetSignature();
-		for (int32 ChannelIdx = 0; ChannelIdx < 9; ++ChannelIdx)
-		{
-			double Value = 0.0;
-			DoubleChannels[ChannelIdx]->Evaluate(FFrameTime(CurrentFrame), Value);
-			Snapshot.PreDragValues[ChannelIdx] = Value;
-		}
-
-		ActorSnapshots.Add(TWeakObjectPtr<UObject>(&InObject), MoveTemp(Snapshot));
-	}
-
-	void FTimePosingViewportInteractor::OnActorMovementEnded(UObject& InObject)
-	{
-		const TWeakObjectPtr<UObject> Key(&InObject);
-		FActorSnapshot Snapshot;
-		if (!ActorSnapshots.RemoveAndCopyValue(Key, Snapshot))
-		{
-			return;
-		}
-
-		if (!OwningExtension || !OwningExtension->IsActive())
-		{
-			return;
-		}
-
-		const UTimePosingData* Data = OwningExtension->GetTool()->GetData();
-		if (!Data)
-		{
-			return;
-		}
-
-		USceneComponent* Component = GetMovableSceneComponent(&InObject);
-		UMovieScene3DTransformSection* Section = Snapshot.WeakSection.Get();
-		if (!Component || !Section)
-		{
-			return;
-		}
-
-		// Post-drag values come from the actor's live relative transform - this is what the autokey
-		// will (or already did) write to the channels. Channel order matches CacheChannelProxy:
-		// Location.X/Y/Z, Rotation.X/Y/Z (Roll/Pitch/Yaw), Scale.X/Y/Z.
-		const FVector Translation = Component->GetRelativeLocation();
-		const FRotator Rotation = Component->GetRelativeRotation();
-		const FVector Scale = Component->GetRelativeScale3D();
-
-		double PostValues[9];
-		PostValues[0] = Translation.X;
-		PostValues[1] = Translation.Y;
-		PostValues[2] = Translation.Z;
-		PostValues[3] = Rotation.Roll;
-		PostValues[4] = Rotation.Pitch;
-		PostValues[5] = Rotation.Yaw;
-		PostValues[6] = Scale.X;
-		PostValues[7] = Scale.Y;
-		PostValues[8] = Scale.Z;
-
-		// Compute the full delta per channel; leave 0 for channels that didn't move or are out of range.
-		bool bAnyDelta = false;
-		for (int32 ChannelIdx = 0; ChannelIdx < 9; ++ChannelIdx)
-		{
-			Snapshot.FullDeltas[ChannelIdx] = 0.0;
-			const double ObservedDelta = PostValues[ChannelIdx] - Snapshot.PreDragValues[ChannelIdx];
-			if (FMath::IsNearlyZero(ObservedDelta))
-			{
-				continue;
-			}
-			const TOptional<double> FullDelta = Data->ComputeFullDelta(Snapshot.FrameAtStart, ObservedDelta);
-			if (FullDelta.IsSet())
-			{
-				Snapshot.FullDeltas[ChannelIdx] = *FullDelta;
-				bAnyDelta = true;
-			}
-		}
-
-		if (!bAnyDelta)
-		{
-			return;
-		}
-
-		// Apply now if the transform section was keyed during the drag (autokey fires inside the
-		// gizmo-stop, so its signature has already advanced), otherwise defer until a key is committed.
-		if (Section->GetSignature() != Snapshot.SectionSignature)
-		{
-			ApplyActorPose(Snapshot);
-		}
-		else
-		{
-			PendingActorPoses.Add(Key, Snapshot);
-		}
 	}
 
 	void FTimePosingViewportInteractor::ApplyControlPose(FControlSnapshot& InSnapshot)
@@ -793,6 +345,40 @@ namespace UE::AIE::TimePosing
 				*Data,
 				/*bInSetKeyOnBoundaries=*/ bSetKeyOnBoundaries,
 				/*InDefaultInterpolation=*/ DefaultInterp);
+		}
+
+		// Re-snapshot the section from its just-applied state so a repeat edit at this frame diffs
+		// incrementally (ApplyTimePosingDelta is not idempotent) - see RebaselineControlSection.
+		RebaselineControlSection(Section);
+	}
+
+	void FTimePosingViewportInteractor::RebaselineControlSection(UMovieSceneControlRigParameterSection* InSection)
+	{
+		if (!InSection)
+		{
+			return;
+		}
+
+		FSectionBaseline* Baseline = SectionBaselines.Find(InSection);
+		if (!Baseline)
+		{
+			// No baseline for this section (never tracked); nothing to re-snapshot.
+			return;
+		}
+
+		const TArrayView<FMovieSceneFloatChannel* const> FloatChannels =
+			InSection->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
+
+		// Read the signature AFTER the apply so our own channel writes are not mistaken for a fresh user
+		// edit by the deferred commit detection in OnMovieSceneDataChanged.
+		Baseline->SectionSignature = InSection->GetSignature();
+		Baseline->ChannelValues.SetNumZeroed(FloatChannels.Num());
+		for (int32 ChannelIdx = 0; ChannelIdx < FloatChannels.Num(); ++ChannelIdx)
+		{
+			if (FloatChannels[ChannelIdx])
+			{
+				FloatChannels[ChannelIdx]->Evaluate(FFrameTime(Baseline->Frame), Baseline->ChannelValues[ChannelIdx]);
+			}
 		}
 	}
 
@@ -855,7 +441,20 @@ namespace UE::AIE::TimePosing
 
 	void FTimePosingViewportInteractor::OnMovieSceneDataChanged(EMovieSceneDataChangeType InChangeType)
 	{
-		if (bApplyingPending || (PendingControlPoses.IsEmpty() && PendingActorPoses.IsEmpty()))
+		if (bApplyingPending)
+		{
+			return;
+		}
+
+		// A track/rig may have been added or removed - keep the ControlModified bindings in sync.
+		RebindControlRigs();
+
+		// Transforms have no ControlModified-equivalent live callback, so this is where a committed
+		// transform key is caught, whatever tool wrote it (gizmo, pivot, motion trail, details panel).
+		// Placed before the pending-pose early-return because a pose is only ever pending on the CR path.
+		DetectTransformEdits();
+
+		if (PendingControlPoses.IsEmpty())
 		{
 			return;
 		}
@@ -917,69 +516,471 @@ namespace UE::AIE::TimePosing
 				PendingControlPoses.Remove(RemoveKey);
 			}
 		}
-
-		// Actor poses.
-		{
-			TArray<TWeakObjectPtr<UObject>> ToRemove;
-			for (TPair<TWeakObjectPtr<UObject>, FActorSnapshot>& Pair : PendingActorPoses)
-			{
-				UMovieScene3DTransformSection* Section = Pair.Value.WeakSection.Get();
-				if (!Section)
-				{
-					ToRemove.Add(Pair.Key);
-					continue;
-				}
-				if (Section->GetSignature() == Pair.Value.SectionSignature)
-				{
-					continue;
-				}
-
-				const TArrayView<FMovieSceneDoubleChannel* const> DoubleChannels =
-					Section->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
-				bool bCommitted = false;
-				for (int32 ChannelIdx = 0; ChannelIdx < 9 && ChannelIdx < DoubleChannels.Num(); ++ChannelIdx)
-				{
-					if (Pair.Value.FullDeltas[ChannelIdx] == 0.0)
-					{
-						continue;
-					}
-					FMovieSceneDoubleChannel* Channel = DoubleChannels[ChannelIdx];
-					if (!Channel)
-					{
-						continue;
-					}
-					TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = Channel->GetData();
-					const int32 KeyIndex = ChannelData.FindKey(Pair.Value.FrameAtStart);
-					if (KeyIndex != INDEX_NONE
-						&& !FMath::IsNearlyEqual(ChannelData.GetValues()[KeyIndex].Value, Pair.Value.PreDragValues[ChannelIdx]))
-					{
-						bCommitted = true;
-						break;
-					}
-				}
-
-				if (bCommitted)
-				{
-					ApplyActorPose(Pair.Value);
-				}
-				ToRemove.Add(Pair.Key);
-			}
-			for (const TWeakObjectPtr<UObject>& RemoveKey : ToRemove)
-			{
-				PendingActorPoses.Remove(RemoveKey);
-			}
-		}
 	}
 
 	void FTimePosingViewportInteractor::OnSequencerTimeChanged()
 	{
 		// The playhead moved - any pending pose was scoped to the old frame, so drop it.
 		InvalidatePending();
+
+		// The pose frame follows the playhead, so re-snapshot the pre-edit baseline at the new frame.
+		RefreshBaselines();
 	}
 
 	void FTimePosingViewportInteractor::InvalidatePending()
 	{
 		PendingControlPoses.Reset();
-		PendingActorPoses.Reset();
+	}
+
+	void FTimePosingViewportInteractor::RebindControlRigs()
+	{
+		if (!OwningExtension)
+		{
+			return;
+		}
+
+		// Gather the Control Rigs currently present in the focused movie scene's CR parameter tracks.
+		TSet<UControlRig*> CurrentRigs;
+		if (const TSharedPtr<ISequencer> Sequencer = OwningExtension->GetSequencer())
+		{
+			if (const UMovieScene* MovieScene = Private::GetFocusedMovieScene(Sequencer.ToSharedRef()))
+			{
+				for (const FMovieSceneBinding& Binding : MovieScene->GetBindings())
+				{
+					TArray<UMovieSceneTrack*> Tracks = MovieScene->FindTracks(UMovieSceneControlRigParameterTrack::StaticClass(), Binding.GetObjectGuid(), NAME_None);
+					for (UMovieSceneTrack* Track : Tracks)
+					{
+						if (UMovieSceneControlRigParameterTrack* CRTrack = Cast<UMovieSceneControlRigParameterTrack>(Track))
+						{
+							if (UControlRig* Rig = CRTrack->GetControlRig())
+							{
+								CurrentRigs.Add(Rig);
+							}
+						}
+					}
+				}
+			}
+		}
+
+		// Unbind rigs that have gone away since the last rebind.
+		TSet<UControlRig*> PreviousRigs;
+		for (const TWeakObjectPtr<UControlRig>& WeakRig : BoundControlRigs)
+		{
+			if (UControlRig* Rig = WeakRig.Get())
+			{
+				PreviousRigs.Add(Rig);
+				if (!CurrentRigs.Contains(Rig))
+				{
+					Rig->ControlModified().RemoveAll(this);
+				}
+			}
+		}
+
+		// Bind rigs we aren't already bound to, then store the new set.
+		BoundControlRigs.Reset();
+		for (UControlRig* Rig : CurrentRigs)
+		{
+			if (!PreviousRigs.Contains(Rig))
+			{
+				Rig->ControlModified().AddRaw(this, &FTimePosingViewportInteractor::OnControlModified);
+			}
+			BoundControlRigs.Add(Rig);
+		}
+	}
+
+	void FTimePosingViewportInteractor::UnbindControlRigs()
+	{
+		for (const TWeakObjectPtr<UControlRig>& WeakRig : BoundControlRigs)
+		{
+			if (UControlRig* Rig = WeakRig.Get())
+			{
+				Rig->ControlModified().RemoveAll(this);
+			}
+		}
+		BoundControlRigs.Reset();
+	}
+
+	void FTimePosingViewportInteractor::RefreshBaselines()
+	{
+		SectionBaselines.Reset();
+		TransformSectionBaselines.Reset();
+
+		if (!OwningExtension || !OwningExtension->IsActive())
+		{
+			return;
+		}
+		const TSharedPtr<ISequencer> Sequencer = OwningExtension->GetSequencer();
+		if (!Sequencer.IsValid())
+		{
+			return;
+		}
+		const UMovieScene* MovieScene = Private::GetFocusedMovieScene(Sequencer.ToSharedRef());
+		if (!MovieScene)
+		{
+			return;
+		}
+
+		const FFrameNumber PlayheadFrame = Sequencer->GetLocalTime().Time.GetFrame();
+
+		// Evaluate every tracked CR section's float channels at the playhead - the pre-edit values (and
+		// the pre-edit section signature) OnControlModified diffs the live rig value against.
+		for (const FMovieSceneBinding& Binding : MovieScene->GetBindings())
+		{
+			TArray<UMovieSceneTrack*> Tracks = MovieScene->FindTracks(UMovieSceneControlRigParameterTrack::StaticClass(), Binding.GetObjectGuid(), NAME_None);
+			for (UMovieSceneTrack* Track : Tracks)
+			{
+				UMovieSceneControlRigParameterTrack* CRTrack = Cast<UMovieSceneControlRigParameterTrack>(Track);
+				if (!CRTrack)
+				{
+					continue;
+				}
+				for (UMovieSceneSection* Section : CRTrack->GetAllSections())
+				{
+					UMovieSceneControlRigParameterSection* CRSection = Cast<UMovieSceneControlRigParameterSection>(Section);
+					if (!CRSection)
+					{
+						continue;
+					}
+					const TArrayView<FMovieSceneFloatChannel* const> FloatChannels =
+						CRSection->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
+
+					FSectionBaseline Baseline;
+					Baseline.Frame = PlayheadFrame;
+					Baseline.SectionSignature = CRSection->GetSignature();
+					Baseline.ChannelValues.SetNumZeroed(FloatChannels.Num());
+					for (int32 ChannelIdx = 0; ChannelIdx < FloatChannels.Num(); ++ChannelIdx)
+					{
+						if (FloatChannels[ChannelIdx])
+						{
+							FloatChannels[ChannelIdx]->Evaluate(FFrameTime(PlayheadFrame), Baseline.ChannelValues[ChannelIdx]);
+						}
+					}
+					SectionBaselines.Add(CRSection, MoveTemp(Baseline));
+				}
+			}
+
+			// Evaluate every transform section's 9 double channels at the playhead - the pre-edit values
+			// (and pre-edit signature) DetectTransformEdits diffs the committed key against. Channel order
+			// matches UMovieScene3DTransformSection: 0..2 Location, 3..5 Rotation, 6..8 Scale.
+			TArray<UMovieSceneTrack*> TransformTracks = MovieScene->FindTracks(UMovieScene3DTransformTrack::StaticClass(), Binding.GetObjectGuid(), NAME_None);
+			for (UMovieSceneTrack* Track : TransformTracks)
+			{
+				UMovieScene3DTransformTrack* TransformTrack = Cast<UMovieScene3DTransformTrack>(Track);
+				if (!TransformTrack)
+				{
+					continue;
+				}
+				for (UMovieSceneSection* Section : TransformTrack->GetAllSections())
+				{
+					UMovieScene3DTransformSection* TransformSection = Cast<UMovieScene3DTransformSection>(Section);
+					if (!TransformSection)
+					{
+						continue;
+					}
+					const TArrayView<FMovieSceneDoubleChannel* const> DoubleChannels =
+						TransformSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
+					if (DoubleChannels.Num() < 9)
+					{
+						continue;
+					}
+
+					FTransformBaseline Baseline;
+					Baseline.Frame = PlayheadFrame;
+					Baseline.SectionSignature = TransformSection->GetSignature();
+					for (int32 ChannelIdx = 0; ChannelIdx < 9; ++ChannelIdx)
+					{
+						if (DoubleChannels[ChannelIdx])
+						{
+							DoubleChannels[ChannelIdx]->Evaluate(FFrameTime(PlayheadFrame), Baseline.ChannelValues[ChannelIdx]);
+						}
+					}
+					TransformSectionBaselines.Add(TransformSection, MoveTemp(Baseline));
+				}
+			}
+		}
+	}
+
+	void FTimePosingViewportInteractor::DetectTransformEdits()
+	{
+		if (TransformSectionBaselines.IsEmpty())
+		{
+			return;
+		}
+		if (!OwningExtension || !OwningExtension->IsActive())
+		{
+			return;
+		}
+		const UTimePosingData* Data = OwningExtension->GetTool()->GetData();
+		if (!Data)
+		{
+			return;
+		}
+
+		// Weak keys can go stale; collect them and drop after the scan (don't mutate the map mid-iteration).
+		TArray<TWeakObjectPtr<UMovieScene3DTransformSection>> DeadSections;
+
+		for (TPair<TWeakObjectPtr<UMovieScene3DTransformSection>, FTransformBaseline>& Pair : TransformSectionBaselines)
+		{
+			UMovieScene3DTransformSection* Section = Pair.Key.Get();
+			if (!Section)
+			{
+				DeadSections.Add(Pair.Key);
+				continue;
+			}
+
+			FTransformBaseline& Baseline = Pair.Value;
+			if (Section->GetSignature() == Baseline.SectionSignature)
+			{
+				// Nothing committed on this section since its baseline was taken - leave it alone.
+				continue;
+			}
+
+			const TArrayView<FMovieSceneDoubleChannel* const> DoubleChannels =
+				Section->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
+			if (DoubleChannels.Num() < 9)
+			{
+				continue;
+			}
+
+			// Signature advanced -> some tool committed a key. Diff the committed key at the pose frame
+			// against the pre-edit baseline to recover the user's delta. Any tool that keys the transform
+			// (gizmo, pivot, motion trail, details panel) lands here identically. ComputeFullDelta returns
+			// unset when the pose frame is outside [FarLeft, FarRight], so the range check is implicit.
+			FActorSnapshot Snapshot;
+			Snapshot.WeakSection = Section;
+			Snapshot.FrameAtStart = Baseline.Frame;
+			Snapshot.SectionSignature = Baseline.SectionSignature;
+			bool bAnyDelta = false;
+			for (int32 ChannelIdx = 0; ChannelIdx < 9; ++ChannelIdx)
+			{
+				Snapshot.PreDragValues[ChannelIdx] = Baseline.ChannelValues[ChannelIdx];
+
+				FMovieSceneDoubleChannel* Channel = DoubleChannels[ChannelIdx];
+				if (!Channel)
+				{
+					continue;
+				}
+				TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = Channel->GetData();
+				const int32 KeyIndex = ChannelData.FindKey(Baseline.Frame);
+				if (KeyIndex == INDEX_NONE)
+				{
+					// No committed key at the pose frame on this channel (e.g. a key landed at a different
+					// time) - nothing to spread here.
+					continue;
+				}
+				const double ObservedDelta = ChannelData.GetValues()[KeyIndex].Value - Baseline.ChannelValues[ChannelIdx];
+				if (FMath::IsNearlyZero(ObservedDelta))
+				{
+					continue;
+				}
+				const TOptional<double> FullDelta = Data->ComputeFullDelta(Baseline.Frame, ObservedDelta);
+				if (FullDelta.IsSet())
+				{
+					Snapshot.FullDeltas[ChannelIdx] = *FullDelta;
+					bAnyDelta = true;
+				}
+			}
+
+			if (bAnyDelta)
+			{
+				// ApplyActorPose rewinds the committed key at the pose frame to the pre-edit value, then
+				// spreads the weighted delta. It sets bApplyingPending for its duration; our channel writes
+				// don't re-broadcast OnMovieSceneDataChanged (and it early-returns if they did), so there's
+				// no re-entrancy.
+				ApplyActorPose(Snapshot);
+			}
+
+			// Re-baseline this section in place (whether or not we applied) so the next commit diffs against
+			// the just-applied state. A multi-fire edit (details-panel spinner drag, continuous autokey)
+			// broadcasts OnMovieSceneDataChanged repeatedly; because ApplyActorPose only rewinds the
+			// pose-frame key, each incremental diff-and-spread accumulates weight x total exactly once on the
+			// neighbours instead of doubling. It also makes iterative same-frame re-posing correct. The new
+			// signature is read after ApplyActorPose, so its own writes don't re-trigger us next broadcast.
+			Baseline.SectionSignature = Section->GetSignature();
+			for (int32 ChannelIdx = 0; ChannelIdx < 9; ++ChannelIdx)
+			{
+				double Value = 0.0;
+				if (DoubleChannels[ChannelIdx])
+				{
+					DoubleChannels[ChannelIdx]->Evaluate(FFrameTime(Baseline.Frame), Value);
+				}
+				Baseline.ChannelValues[ChannelIdx] = Value;
+			}
+		}
+
+		for (const TWeakObjectPtr<UMovieScene3DTransformSection>& DeadKey : DeadSections)
+		{
+			TransformSectionBaselines.Remove(DeadKey);
+		}
+	}
+
+	void FTimePosingViewportInteractor::OnControlModified(UControlRig* InControlRig, FRigControlElement* InControlElement, const FRigControlModifiedContext& InContext)
+	{
+		// Mirror FControlRigParameterTrackEditor::HandleControlModified's gate: react only to genuine user
+		// keying edits (SetKey != Never - excludes evaluation and curve-editor re-sync), skip proxy /
+		// visual-cue controls, game thread only. Also ignore undo (GIsTransacting) and our own spread
+		// writes (bApplyingPending).
+		if (InContext.SetKey == EControlRigSetKey::Never)
+		{
+			return;
+		}
+		if (!InControlRig || !InControlElement)
+		{
+			return;
+		}
+		if (!IsInGameThread() || GIsTransacting || bApplyingPending)
+		{
+			return;
+		}
+		if (!OwningExtension || !OwningExtension->IsActive())
+		{
+			return;
+		}
+
+		const FControlSettingsTopology& ControlSettings = InControlRig->GetHierarchy()->GetControlSettingsTopology(InControlElement);
+		if (ControlSettings.AnimationType == ERigControlAnimationType::ProxyControl ||
+			ControlSettings.AnimationType == ERigControlAnimationType::VisualCue)
+		{
+			return;
+		}
+
+		const UTimePosingData* Data = OwningExtension->GetTool()->GetData();
+		if (!Data)
+		{
+			return;
+		}
+		const TSharedPtr<ISequencer> Sequencer = OwningExtension->GetSequencer();
+		if (!Sequencer.IsValid())
+		{
+			return;
+		}
+		const TSharedRef<ISequencer> SequencerRef = Sequencer.ToSharedRef();
+
+		UMovieSceneControlRigParameterSection* Section = FindSectionToKey(SequencerRef, InControlRig);
+		if (!Section)
+		{
+			// Rig isn't in this Sequencer's focused movie scene (multi-Sequencer safety).
+			return;
+		}
+
+		const FName ControlName = InControlElement->GetFName();
+		const FChannelMapInfo* ChannelInfo = Section->ControlChannelMap.Find(ControlName);
+		if (!ChannelInfo)
+		{
+			return;
+		}
+		const int32 ChannelCount = Private::GetFloatChannelCount(InControlRig->GetHierarchy()->GetControlType(InControlElement));
+		if (ChannelCount <= 0)
+		{
+			return;
+		}
+
+		// Resolve the edit frame. FLT_MAX means "current time" (the playhead); otherwise the context
+		// carries the time in seconds (e.g. a curve-editor-driven re-key) - convert via tick resolution.
+		FFrameNumber Frame;
+		if (InContext.LocalTime == FLT_MAX)
+		{
+			Frame = SequencerRef->GetLocalTime().Time.GetFrame();
+		}
+		else
+		{
+			Frame = SequencerRef->GetFocusedTickResolution().AsFrameNumber(InContext.LocalTime);
+		}
+
+		// Outside the falloff window Time Posing stays out of the way - the plain key stands.
+		if (Frame < Data->FarLeft || Frame > Data->FarRight)
+		{
+			return;
+		}
+
+		// Pre-edit baseline for this section (captured at the playhead). If it isn't the frame being
+		// edited, we have no reliable pre-edit value to diff against, so leave the key alone.
+		const FSectionBaseline* Baseline = SectionBaselines.Find(Section);
+		if (!Baseline || Baseline->Frame != Frame)
+		{
+			return;
+		}
+
+		// Read the live (post-edit) control value and diff each channel against the baseline.
+		TArray<float> PostValues;
+		if (!Private::ReadControlValuesAsChannelValues(InControlRig, InControlElement, PostValues) ||
+			PostValues.Num() != ChannelCount)
+		{
+			return;
+		}
+
+		FControlSnapshot Snapshot;
+		Snapshot.WeakSection = Section;
+		Snapshot.FirstChannelIndex = ChannelInfo->ChannelIndex;
+		Snapshot.ChannelCount = ChannelCount;
+		Snapshot.FrameAtStart = Frame;
+		Snapshot.SectionSignature = Baseline->SectionSignature;   // pre-edit signature (see FSectionBaseline)
+		Snapshot.PreDragValues.SetNumZeroed(ChannelCount);
+		Snapshot.FullDeltas.Init(0.0, ChannelCount);
+
+		bool bAnyDelta = false;
+		for (int32 LocalIdx = 0; LocalIdx < ChannelCount; ++LocalIdx)
+		{
+			const int32 ChannelIndex = Snapshot.FirstChannelIndex + LocalIdx;
+			const float PreValue = Baseline->ChannelValues.IsValidIndex(ChannelIndex) ? Baseline->ChannelValues[ChannelIndex] : 0.0f;
+			Snapshot.PreDragValues[LocalIdx] = PreValue;
+
+			const double ObservedDelta = static_cast<double>(PostValues[LocalIdx]) - static_cast<double>(PreValue);
+			if (FMath::IsNearlyZero(ObservedDelta))
+			{
+				continue;
+			}
+			const TOptional<double> FullDelta = Data->ComputeFullDelta(Frame, ObservedDelta);
+			if (FullDelta.IsSet())
+			{
+				Snapshot.FullDeltas[LocalIdx] = *FullDelta;
+				bAnyDelta = true;
+			}
+		}
+
+		if (!bAnyDelta)
+		{
+			return;
+		}
+
+		// Time Posing never keys on its own; it spreads once the normal keying commits the pose key. Our
+		// handler usually runs after the track editor (bound earlier), so the key is already present -
+		// apply now, in the same transaction (one undo). Otherwise defer: OnMovieSceneDataChanged applies
+		// it once the key is observed committed (autokey off + no manual key -> nothing spreads, the live
+		// change stands).
+		const TArrayView<FMovieSceneFloatChannel* const> FloatChannels =
+			Section->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
+		bool bCommittedNow = false;
+		for (int32 LocalIdx = 0; LocalIdx < ChannelCount; ++LocalIdx)
+		{
+			if (Snapshot.FullDeltas[LocalIdx] == 0.0)
+			{
+				continue;
+			}
+			const int32 ChannelIndex = Snapshot.FirstChannelIndex + LocalIdx;
+			FMovieSceneFloatChannel* const Channel = FloatChannels.IsValidIndex(ChannelIndex) ? FloatChannels[ChannelIndex] : nullptr;
+			if (!Channel)
+			{
+				continue;
+			}
+			TMovieSceneChannelData<FMovieSceneFloatValue> ChannelData = Channel->GetData();
+			const int32 KeyIndex = ChannelData.FindKey(Frame);
+			if (KeyIndex != INDEX_NONE &&
+				!FMath::IsNearlyEqual((double)ChannelData.GetValues()[KeyIndex].Value, (double)Snapshot.PreDragValues[LocalIdx]))
+			{
+				bCommittedNow = true;
+				break;
+			}
+		}
+
+		FRigControlKey Key{ InControlRig, ControlName };
+		if (bCommittedNow)
+		{
+			ApplyControlPose(Snapshot);
+		}
+		else
+		{
+			PendingControlPoses.Add(Key, MoveTemp(Snapshot));
+		}
 	}
 }

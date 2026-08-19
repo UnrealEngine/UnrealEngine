@@ -5,126 +5,67 @@
 #include "CoreMinimal.h"
 #include "Containers/Map.h"
 #include "Delegates/IDelegateInstance.h"
-#include "EditMode/ControlRigEditMode.h"
 #include "Misc/FrameNumber.h"
 #include "Misc/Guid.h"
 #include "Rigs/RigHierarchyDefines.h"
 #include "UObject/Object.h"
-#include "UObject/StrongObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
 
-#include "TimePosingViewportInteractor.generated.h"
-
-class AActor;
 class ISequencer;
 class UControlRig;
 class UMovieScene3DTransformSection;
 class UMovieSceneControlRigParameterSection;
-class USceneComponent;
 enum class EMovieSceneDataChangeType;
+struct FRigControlElement;
+struct FRigControlModifiedContext;
 
 namespace UE::AIE::TimePosing
 {
 	class FTimePosingSequencerExtension;
-	struct FTimePosingViewportInteractor;
-}
 
-/**
- * Minimal UObject whose only job is to be the dynamic-multicast-delegate sink for
- * FControlRigEditMode's gizmo events. Forwards each call to the owning struct via a raw
- * back-pointer. Co-located in this file alongside FTimePosingViewportInteractor because it
- * exists purely to bridge the UFUNCTION-on-UObject requirement of DYNAMIC delegates.
- *
- * Lifecycle: created by FTimePosingViewportInteractor::Start and held by a TStrongObjectPtr on
- * that struct; reset to null by FTimePosingViewportInteractor::Stop. Owner is always valid while
- * the proxy is alive because the struct outlives any proxy it has created.
- */
-UCLASS()
-class UTimePosingViewportDelegateProxy : public UObject
-{
-	GENERATED_BODY()
-
-public:
-	/** Set by FTimePosingViewportInteractor::Start; cleared (implicitly) when the proxy is destroyed. */
-	UE::AIE::TimePosing::FTimePosingViewportInteractor* Owner = nullptr;
-
-	UFUNCTION()
-	void HandleGizmoStarted(FMultiControlRigElementSelection InteractionKeys, EControlRigInteractionType InteractionType);
-
-	UFUNCTION()
-	void HandleGizmoEnded(FMultiControlRigElementSelection InteractionKeys);
-};
-
-namespace UE::AIE::TimePosing
-{
 	/**
 	 * Plain C++ struct held by value on FTimePosingSequencerExtension. Drives the
-	 * viewport-gizmo -> weighted-key-delta machinery for a single Sequencer.
+	 * edit -> weighted-key-delta machinery for a single Sequencer, reacting to any tool that
+	 * commits a value at the playhead (gizmo, AnimDetails, pivot, motion trail, details panel).
 	 *
 	 * Lifecycle is driven directly by FTimePosingSequencerExtension::SetActive:
-	 *  - SetActive(true) calls Start(this) -> creates the UTimePosingViewportDelegateProxy,
-	 *    resolves the active FControlRigEditMode, AddDynamic'es the gizmo delegates.
-	 *  - SetActive(false) calls Stop() -> RemoveDynamic'es the gizmo delegates, releases the proxy.
+	 *  - SetActive(true) calls Start(this) -> binds ControlModified across the focused Control Rigs
+	 *    and subscribes to the Sequencer's data/time-changed delegates.
+	 *  - SetActive(false) calls Stop() -> unbinds everything.
 	 *  - Extension destructor calls Stop() so any still-bound delegates are cleaned up.
 	 *
-	 * Multi-Sequencer: each extension has its own struct; each binds independently to the global
-	 * FControlRigEditMode. When a gizmo broadcast fires, all bound proxies receive it, but
-	 * FindSectionToKey returns null when the manipulated rig isn't in this Sequencer's movie
-	 * scene, so foreign extensions short-circuit with no work.
+	 * Multi-Sequencer: each extension has its own struct binding independently to its own rigs.
+	 * When a broadcast fires, FindSectionToKey returns null when the edited rig/section isn't in
+	 * this Sequencer's movie scene, so foreign extensions short-circuit with no work.
 	 */
 	struct FTimePosingViewportInteractor
 	{
 		FTimePosingViewportInteractor() = default;
 		~FTimePosingViewportInteractor();
 
-		// Held by value on the extension and identity matters (proxy holds a raw back-pointer to us),
+		// Held by value on the extension and identity matters (bound delegates capture `this`),
 		// so disable copy/move.
 		FTimePosingViewportInteractor(const FTimePosingViewportInteractor&) = delete;
 		FTimePosingViewportInteractor& operator=(const FTimePosingViewportInteractor&) = delete;
 		FTimePosingViewportInteractor(FTimePosingViewportInteractor&&) = delete;
 		FTimePosingViewportInteractor& operator=(FTimePosingViewportInteractor&&) = delete;
 
-		/** Bind to FControlRigEditMode gizmo events. Idempotent: subsequent calls before Stop() no-op. */
+		/** Bind ControlModified + the Sequencer data/time delegates. Idempotent: subsequent calls before Stop() no-op. */
 		void Start(FTimePosingSequencerExtension* InOwningExtension);
 
-		/** Unbind from FControlRigEditMode and release the proxy. Idempotent: safe if Start was never called. */
+		/** Unbind all delegates. Idempotent: safe if Start was never called. */
 		void Stop();
 
-		/** @return true if currently bound to the CR edit mode (between Start and Stop). */
+		/** @return true if currently bound (between Start and Stop). */
 		bool IsBound() const { return bBound; }
-
-		/** Called by UTimePosingViewportDelegateProxy::HandleGizmoStarted - snapshots channel values per control. */
-		void OnGizmoInteractionStarted(FMultiControlRigElementSelection InteractionKeys, EControlRigInteractionType InteractionType);
-
-		/**
-		 * Called by UTimePosingViewportDelegateProxy::HandleGizmoEnded - computes the per-control,
-		 * per-channel delta and either applies it (if a key was already committed at the current frame
-		 * during the drag - e.g. continuous autokey) or defers it until a key is committed. See
-		 * OnMovieSceneDataChanged. Time Posing does not create keys itself; it only spreads the falloff
-		 * once the normal keying writes the playhead key.
-		 */
-		void OnGizmoInteractionEnded(FMultiControlRigElementSelection InteractionKeys);
-
-		/**
-		 * Bound to GEditor->OnBeginObjectMovement - fires when a viewport gizmo drag begins on an
-		 * AActor or USceneComponent. Snapshots the 9 transform-section double channel values (and the
-		 * section signature) at the current frame.
-		 */
-		void OnActorMovementStarted(UObject& InObject);
-
-		/**
-		 * Bound to GEditor->OnEndObjectMovement - fires when a viewport gizmo drag ends. Computes the
-		 * per-channel delta and, as with the Control Rig path, applies it now if the transform section
-		 * was already keyed during the drag (autokey) or defers it until a key is committed.
-		 */
-		void OnActorMovementEnded(UObject& InObject);
 
 	private:
 		/**
-		 * Bound to ISequencer::OnMovieSceneDataChanged while a pose is pending. For each pending
-		 * snapshot whose section signature advanced, applies the stored delta if the pose key is now
-		 * present at the current frame, or discards it if the section changed for some other reason
-		 * (the "no unrelated change" guard). Ignored while bApplyingPending is set (re-entrancy).
+		 * Bound to ISequencer::OnMovieSceneDataChanged. Rebinds ControlModified (tracks may have come or
+		 * gone) and runs DetectTransformEdits to catch tool-agnostic transform key commits. Then, for each
+		 * pending snapshot whose section signature advanced, applies the stored delta if the pose key is now
+		 * present at the current frame, or discards it if the section changed for some other reason (the "no
+		 * unrelated change" guard). Ignored while bApplyingPending is set (re-entrancy).
 		 */
 		void OnMovieSceneDataChanged(EMovieSceneDataChangeType InChangeType);
 
@@ -134,15 +75,52 @@ namespace UE::AIE::TimePosing
 		/** Drop any armed/pending snapshots without applying them. */
 		void InvalidatePending();
 
+		/**
+		 * Bound to UControlRig::ControlModified for every tracked Control Rig. Fires when a user changes a
+		 * control value via the gizmo, AnimDetails, pose-paste, the pivot tool, a manual key, etc. - all of
+		 * which route through SetControlValue at the current time. Mirrors
+		 * FControlRigParameterTrackEditor::HandleControlModified: gated to SetKey != Never (a user keying
+		 * edit, not evaluation / curve-editor sync) plus the ProxyControl/VisualCue and game-thread guards.
+		 * Diffs the live control value against the pre-edit SectionBaselines snapshot and defers the falloff
+		 * spread until the pose key is committed (see OnMovieSceneDataChanged).
+		 */
+		void OnControlModified(UControlRig* InControlRig, FRigControlElement* InControlElement, const FRigControlModifiedContext& InContext);
+
+		/**
+		 * (Re)bind ControlModified across the Control Rigs in the focused movie scene: binds rigs not yet
+		 * bound and unbinds ones that have gone away. Called on Start and whenever the movie scene data
+		 * changes (a track/rig may have been added or removed).
+		 */
+		void RebindControlRigs();
+
+		/** Unbind ControlModified from every rig in BoundControlRigs and clear it. */
+		void UnbindControlRigs();
+
+		/**
+		 * Snapshot the pre-edit reference values evaluated at the current playhead, for both object types:
+		 *  - every tracked CR section's float channel values into SectionBaselines (what OnControlModified
+		 *    diffs the live rig value against), and
+		 *  - every transform section's 9 double channel values into TransformSectionBaselines (what
+		 *    DetectTransformEdits diffs the committed key against).
+		 * Captured here (Start, and on every playhead move) because by the time the edit is observed the
+		 * new key may already be written onto the channel, so the channel itself no longer holds the
+		 * pre-edit value.
+		 */
+		void RefreshBaselines();
+
+		/**
+		 * The tool-agnostic counterpart to OnControlModified. Called from OnMovieSceneDataChanged. Transforms
+		 * have no live-value delegate, so for each tracked transform section whose signature has advanced (i.e.
+		 * some tool - gizmo, pivot, motion trail, details panel - committed a key), diffs the committed key at
+		 * the baseline frame against TransformSectionBaselines and spreads the falloff (ApplyActorPose), then
+		 * re-baselines the section so a multi-fire edit (spinner drag / continuous autokey) accumulates the
+		 * delta exactly once. Guarded by bApplyingPending.
+		 */
+		void DetectTransformEdits();
+
 		UMovieSceneControlRigParameterSection* FindSectionToKey(const TSharedRef<ISequencer>& InSequencer, UControlRig* InRig) const;
 
-		/** @return the actor's RootComponent for an AActor input, or the cast component for a USceneComponent input. */
-		static USceneComponent* GetMovableSceneComponent(UObject* InObject);
-
-		/** Locate the UMovieScene3DTransformSection bound to InComponent (or its owning actor) in InSequencer's focused movie scene. */
-		UMovieScene3DTransformSection* FindActorTransformSection(const TSharedRef<ISequencer>& InSequencer, USceneComponent* InComponent) const;
-
-		/** Per-control snapshot of the float channel values at the moment the gizmo drag started. */
+		/** Per-control snapshot of the float channel values captured pre-edit (from SectionBaselines). */
 		struct FControlSnapshot
 		{
 			TWeakObjectPtr<UMovieSceneControlRigParameterSection> WeakSection;
@@ -151,10 +129,10 @@ namespace UE::AIE::TimePosing
 			FFrameNumber FrameAtStart;
 			TArray<float> PreDragValues;
 
-			/** Full (weight-1) delta per channel, computed on drag end; 0 for channels that didn't move. */
+			/** Full (weight-1) delta per channel; 0 for channels that didn't move. */
 			TArray<double> FullDeltas;
 
-			/** Section signature at drag start; used to detect when the pose key gets committed. */
+			/** Pre-edit section signature; used to detect when the pose key gets committed. */
 			FGuid SectionSignature;
 		};
 
@@ -173,11 +151,9 @@ namespace UE::AIE::TimePosing
 			}
 		};
 
-		TMap<FRigControlKey, FControlSnapshot> Snapshots;
-
 		/**
-		 * Snapshot of the 9 transform-section double channel values at the moment a viewport drag
-		 * began. The channel order matches UMovieScene3DTransformSection::CacheChannelProxy:
+		 * Snapshot of the 9 transform-section double channel values, captured pre-edit. The channel order
+		 * matches UMovieScene3DTransformSection::CacheChannelProxy:
 		 * 0..2 Location.X/Y/Z, 3..5 Rotation.X/Y/Z (Roll/Pitch/Yaw), 6..8 Scale.X/Y/Z.
 		 */
 		struct FActorSnapshot
@@ -186,22 +162,58 @@ namespace UE::AIE::TimePosing
 			FFrameNumber FrameAtStart;
 			double PreDragValues[9] = { 0,0,0, 0,0,0, 1,1,1 };
 
-			/** Full (weight-1) delta per channel, computed on drag end; 0 for channels that didn't move. */
+			/** Full (weight-1) delta per channel; 0 for channels that didn't move. */
 			double FullDeltas[9] = {};
 
-			/** Section signature at drag start; used to detect when the pose key gets committed. */
+			/** Pre-edit section signature; used to detect when the pose key gets committed. */
 			FGuid SectionSignature;
 		};
 
-		TMap<TWeakObjectPtr<UObject>, FActorSnapshot> ActorSnapshots;
-
 		/**
-		 * Poses whose delta was computed on drag-end but whose key had not been committed yet - held
-		 * until OnMovieSceneDataChanged observes the key at the current frame (or discards them). Same
-		 * snapshot structs, now carrying FullDeltas + the drag-start section signature.
+		 * Poses whose delta was computed pre-commit but whose key had not been committed yet - held until
+		 * OnMovieSceneDataChanged observes the key at the current frame (or discards them). Carries the
+		 * FullDeltas + the pre-edit section signature.
 		 */
 		TMap<FRigControlKey, FControlSnapshot> PendingControlPoses;
-		TMap<TWeakObjectPtr<UObject>, FActorSnapshot> PendingActorPoses;
+
+		/**
+		 * Per-section snapshot of every float channel's value, evaluated at the playhead, taken before an
+		 * edit. OnControlModified diffs the live control value against this to recover the user's delta -
+		 * needed because our ControlModified handler may run after the track editor has already keyed the
+		 * channel, so the channel itself no longer holds the pre-edit value.
+		 */
+		struct FSectionBaseline
+		{
+			FFrameNumber Frame;
+			TArray<float> ChannelValues;   // indexed by float channel index (GetChannels<FMovieSceneFloatChannel>())
+
+			/** Section signature at snapshot time (pre-edit). Our ControlModified handler runs after the
+			 * track editor has already keyed the section, so a snapshot-time signature is the reliable
+			 * "before the edit" reference for the deferred commit detection in OnMovieSceneDataChanged. */
+			FGuid SectionSignature;
+		};
+		TMap<TWeakObjectPtr<UMovieSceneControlRigParameterSection>, FSectionBaseline> SectionBaselines;
+
+		/**
+		 * Pre-edit snapshot of a transform section's 9 double channel values, evaluated at the playhead.
+		 * The transform analogue of FSectionBaseline: transforms have no ControlModified-equivalent live
+		 * callback, so DetectTransformEdits diffs the committed key against this baseline whenever the
+		 * section signature advances (any tool - gizmo, pivot, motion trail, details panel - committing a
+		 * key bumps the signature). Channel order matches UMovieScene3DTransformSection: 0..2 Location.X/Y/Z,
+		 * 3..5 Rotation Roll/Pitch/Yaw, 6..8 Scale.X/Y/Z.
+		 */
+		struct FTransformBaseline
+		{
+			FFrameNumber Frame;
+			double ChannelValues[9] = { 0,0,0, 0,0,0, 1,1,1 };
+
+			/** Section signature at snapshot time (pre-edit); DetectTransformEdits compares against the live one. */
+			FGuid SectionSignature;
+		};
+		TMap<TWeakObjectPtr<UMovieScene3DTransformSection>, FTransformBaseline> TransformSectionBaselines;
+
+		/** Control Rigs whose ControlModified we are currently bound to (rebuilt as tracks come and go). */
+		TArray<TWeakObjectPtr<UControlRig>> BoundControlRigs;
 
 		/**
 		 * Apply one pending pose to its channels: rewind the committed key at FrameAtStart to the
@@ -211,8 +223,18 @@ namespace UE::AIE::TimePosing
 		void ApplyControlPose(FControlSnapshot& InSnapshot);
 		void ApplyActorPose(FActorSnapshot& InSnapshot);
 
-		FDelegateHandle BeginObjectMovementHandle;
-		FDelegateHandle EndObjectMovementHandle;
+		/**
+		 * Re-snapshot InSection's FSectionBaseline in place (re-evaluate every float channel at the pose
+		 * frame + store the post-apply signature). Called at the tail of ApplyControlPose so a repeated
+		 * edit at the same frame diffs against the just-applied state, not the stale pre-edit baseline:
+		 * ApplyTimePosingDelta is not idempotent (it adds the weighted delta to every key in range and
+		 * only the pose-frame key is rewound), so without this an AnimDetails slider drag - which fires
+		 * ControlModified many times at one frame - or a second manual re-pose double-spreads the
+		 * neighbours. The values are read from the channels (via Evaluate), not from the live rig value,
+		 * so a control limit / clamp that changed what actually got keyed is captured. No-op when the
+		 * section has no baseline (never tracked).
+		 */
+		void RebaselineControlSection(UMovieSceneControlRigParameterSection* InSection);
 
 		/** OnMovieSceneDataChanged / OnGlobalTimeChanged subscriptions, live while bound. */
 		FDelegateHandle DataChangedHandle;
@@ -223,9 +245,6 @@ namespace UE::AIE::TimePosing
 
 		/** Raw back-pointer to the extension that owns this struct. Set in Start(), valid until Stop(). */
 		FTimePosingSequencerExtension* OwningExtension = nullptr;
-
-		/** Created in Start, destroyed in Stop. Holds the UFUNCTIONs that the dynamic delegates bind to. */
-		TStrongObjectPtr<UTimePosingViewportDelegateProxy> Proxy;
 
 		bool bBound = false;
 	};
