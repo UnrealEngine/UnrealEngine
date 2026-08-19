@@ -110,7 +110,7 @@ function skipVerify() {
                     return
                 }
                 
-                doSkip(data, requestedEdgeName, requestedBranchCl, skipText)
+                doSkip(data, requestedEdgeName, requestedBranchCl, skipText, selectedReason)
             })
 
             // Now that we have setup the div, display to user
@@ -174,12 +174,13 @@ function verifySkipRequest(requestedBotName, requestedBranchName, requestedEdgeN
     return requestedBranchData
 }
 
-function doSkip(fullData, edgeName, branchCl, skipText) {
+function doSkip(fullData, edgeName, branchCl, skipText, reasonCode) {
     // Data all verified, time to perform the node operation.
     let queryData = {
         // If the forced CL is the same as the conflict CL, the conflict will be skipped
         cl: branchCl,
         reason: skipText,
+        skipReasonCode: reasonCode,
         unblock: 'true',
         isSkip: 'true'
     }

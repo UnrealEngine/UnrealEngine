@@ -9,6 +9,16 @@ const jsonlint: any = require('jsonlint-mod')
 
 const RESERVED_BRANCH_NAMES = ['NONE', 'DEFAULT', 'IGNORE', 'DEADEND', ''];
 
+// per-project skip->Jira settings; see jira.ts
+export interface JiraProjectConfig {
+	templateIssue: string    // issue key whose fields are cloned, e.g. 'OPS-100'; the project ('OPS') is derived from it
+	redoStatus?: string      // resting status when the skip is 'willredo'/programmatic (default 'To Do')
+	notRelevantStatus?: string // resting status when the skip is 'notrelevant' (default 'Closed')
+	setFixVersion?: boolean  // attach a fix version derived from the target stream (default true)
+	fixVersionPattern?: string // regex; capture 1 (or full match) = fix version. '' = leaf as-is; set but no match (Main/dev) = no fix version
+	assignSkipper?: boolean  // assign the ticket to the user who skipped (default true)
+}
+
 export interface BotConfig {
 	defaultStreamDepot: string | null
 	isDefaultBot: boolean
@@ -34,6 +44,8 @@ export interface BotConfig {
 	branchNamesToIgnore: string[]
 	enableBackout: boolean
 	ignoreUnknownTargets: boolean
+	jiraOnSkip: boolean
+	jira: JiraProjectConfig | null
 
 	macros: { [name: string]: string[] }
 }
@@ -347,6 +359,8 @@ export class BranchDefs {
 			branchNamesToIgnore: [],
 			enableBackout: true,
 			ignoreUnknownTargets: false,
+			jiraOnSkip: false,
+			jira: null,
 			macros: {},
 			badgeUrlOverride: ''
 		}

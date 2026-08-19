@@ -607,7 +607,11 @@ export class IPC {
 				return {statusCode: 400, message: 'Invalid CL parameter: ' + cl}
 			}
 
-			let prevCl = generalOpTarget.forceSetLastClWithContext(cl, query.who, query.reason, true, query.isSkip === 'true')
+			// Pin to the allow-list at ingestion; only these codes drive downstream Jira behaviour.
+			const skipReasonCode = (query.skipReasonCode === 'willredo' || query.skipReasonCode === 'notrelevant')
+				? query.skipReasonCode : undefined
+
+			let prevCl = generalOpTarget.forceSetLastClWithContext(cl, query.who, query.reason, true, query.isSkip === 'true', skipReasonCode)
 
 			this.ipcLogger.info(`Forcing last CL=${cl} on ${botname} : ${branch.name} (was CL ${prevCl}), ` +
 														`requested by ${query.who} (Reason: ${query.reason})`)

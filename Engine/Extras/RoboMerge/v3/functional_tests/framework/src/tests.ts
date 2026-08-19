@@ -105,6 +105,7 @@ type BranchMapSettings = {
 	edges: EdgeProperties[]
 	branchspecs: BranchSpecDefinition[]
 	macros: {[name:string]: string[]}
+	extra?: {[key: string]: any}   // bot-level keys from test.getBotSettings() (e.g. jiraOnSkip + jira)
 }
 
 function addTest(settings: BranchMapSettings, test: FunctionalTest) {
@@ -139,15 +140,17 @@ async function 	addToRoboMerge(p4: Perforce, tests: FunctionalTest[], targetTest
 
 	allTests.forEach((test, i) => {
 		addTest(settings[i][1], test)
+		settings[i][1].extra = test.getBotSettings()
 		test.storeNodesAndEdges()
 	})
 
 	// Every pool bot gets a branchmap file (empty for the unused tail) because the server does a
 	// synchronous read per BOTNAME bot and throws if a file is missing.
-	await Promise.all(settings.map(([botName, s]) =>
-		P4Util.addFile(rootClient, botName + '.branchmap.json', JSON.stringify({...DEFAULT_BOT_SETTINGS, ...s, slackChannel: botName,
+	await Promise.all(settings.map(([botName, s]) => {
+		const { extra, ...rest } = s
+		return P4Util.addFile(rootClient, botName + '.branchmap.json', JSON.stringify({...DEFAULT_BOT_SETTINGS, ...rest, ...(extra || {}), slackChannel: botName,
 			aliases: [botName + '-alias', botName + '-alias2']}))
-	))
+	}))
 
 	await rootClient.submit('Adding branchspecs')
 

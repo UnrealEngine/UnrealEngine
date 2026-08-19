@@ -472,6 +472,7 @@ export class Conflicts {
 			if (conflict.cl === forced.forcedCl) {
 				resolution = Resolution.SKIPPED
 				conflict.resolvingReason = forced.reason
+				conflict.resolvingReasonCode = forced.skipReasonCode
 				skippedToReport.push(conflict)
 			}
 			else if (onSameEdge) {

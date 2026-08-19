@@ -35,6 +35,7 @@ export interface PersistentConflict {
 	resolvingAuthor?: string
 	timeTakenToResolveSeconds?: number
 	resolvingReason?: string
+	resolvingReasonCode?: string   // machine-readable skip intent: 'willredo' | 'notrelevant'
 
 	// Set when the Acknowledge button is clicked
 	acknowledger?: string

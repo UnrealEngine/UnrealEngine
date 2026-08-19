@@ -48,6 +48,11 @@ export class Vault {
     get ldapPassword() {
         return this._vault && this._vault['ldap-password']
     }
+
+    // { url, email, username, token, assigneeFormat } for skip->Jira reporting
+    get jiraAuth() {
+        return this._vault && this._vault['jira-auth']
+    }
     
     get perforceServers() { 
         const servers = this._vault && this._vault['servers']

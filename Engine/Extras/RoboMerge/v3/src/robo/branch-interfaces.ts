@@ -349,6 +349,7 @@ export interface ForcedCl {
 	culprit: string
 	reason: string
 	isSkip?: boolean
+	skipReasonCode?: string   // 'willredo' | 'notrelevant'; absent for programmatic skips
 }
 
 export type GateInfo = {
