@@ -97321,6 +97321,7 @@
     <File Name="Engine/Plugins/MetaHuman/CharacterCreationTools/Content/UI/Icons/Tool_Materials_Eyes.svg" Hash="ca452c83b6f7c37a74054b5e4e77978ea0610893" />
     <File Name="Engine/Plugins/MetaHuman/CharacterCreationTools/Content/UI/Icons/Tool_Materials_Makeup.svg" Hash="7fa2b11dbfb6a0e1e3a197195291b6db47378094" />
     <File Name="Engine/Plugins/MetaHuman/CharacterCreationTools/Content/UI/Icons/Tool_Materials_Skin.svg" Hash="eb5a56329afbebddaec6117ba47f9f112b0bda02" />
+    <File Name="Engine/Plugins/MetaHuman/CharacterCreationTools/Content/UI/Icons/Tool_Wardrobe_Active.svg" Hash="d07779e2bfac7f1c9ed55b51ca4420a2e5f23d24" />
     <File Name="Engine/Plugins/MetaHuman/CharacterCreationTools/Resources/Icon128.png" Hash="83aa95e34ac71c85763bcdb49e15e748be70feba" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanAnimator/Content/DepthGenerator/depth_generator_example.py" Hash="78362e4f4cf139822a4fa57a5ac09b5968bb374a" />
     <File Name="Engine/Plugins/MetaHuman/MetaHumanAnimator/Content/Exporter/M_ImagePlaneMaterial.uasset" Hash="c0a3b262bd496733bd4c6da392c66887accb7fe1" />
