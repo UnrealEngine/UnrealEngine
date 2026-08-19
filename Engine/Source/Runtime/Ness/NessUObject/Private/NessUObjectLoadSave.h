@@ -25,6 +25,7 @@ namespace UE::Ness
 
 class FSensitiveName;
 class FUObjectPacket;
+class FWriter;
 
 ////////////////////////////////////////////////////////////////////////////////
 inline consteval uint32 MakeMagic(const char (&Value)[4])
@@ -183,6 +184,7 @@ private:
 
 	FBuiltStruct* SaveImpl(FBindId Id, const UStruct* Class, const UObject* Object, const UStruct* ArchClass, const UObject* Arch);
 	void WriteStableNames(TArray64<uint8>& Out, TConstArrayView<FNameId> UsedNames) const;
+	TArray64<uint8> Write(const FWriter&, bool bWithNames) const;
 
 	FInstancedStructTypeHandleBinding			InstancedStructTypeHandleBinding;
 	TArray<FSavedObject>						SavedObjects;
