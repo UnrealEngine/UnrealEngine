@@ -335,7 +335,7 @@ namespace ModularTestRunnerUICore
 		return true;
 	}
 
-	TMap<FString, EPluginMountState> ClassifyParentMountStates(const TArray<FString>& RegisteredParents, const TMap<FString, FModularTestConfig>& ConfigsByParent, const TSet<FModularTestUnresolvedPluginRef>& MountedRefSet, const TFunction<bool(const FModularTestConfig&)>& HasMountedCompanion)
+	TMap<FString, EPluginMountState> ClassifyParentMountStates(const TArray<FString>& RegisteredParents, const TMap<FString, FModularTestConfig>& ConfigsByParent, const TSet<FModularTestUnresolvedPluginRef>& MountedRefSet, const TFunction<bool(const FModularTestConfig&)>& HasMountedCompanion, const TFunction<bool(const FModularTestConfig&)>& HasFailedCompanion)
 	{
 		TSet<FString> RegisteredParentSet;
 		for (const FString& RegisteredParent : RegisteredParents)
@@ -365,6 +365,12 @@ namespace ModularTestRunnerUICore
 				// The runner reports the whole union empty when zero tests exist anywhere, so list-absence
 				// alone cannot distinguish "mounted, no tests" from a real failure; the companions say which.
 				State = HasMountedCompanion(Pair.Value) ? EPluginMountState::Mounted : EPluginMountState::MountFailed;
+			}
+			else if (HasFailedCompanion(Pair.Value))
+			{
+				// A resolver can fail a companion outside of an explicit MountPlugins() dispatch (eg during
+				// background registry refresh); MountedRefSet membership is not the only failure signal.
+				State = EPluginMountState::MountFailed;
 			}
 
 			States.Add(Pair.Key, State);
@@ -478,7 +484,7 @@ namespace ModularTestRunnerUICore
 		return BuildOriginGroups(PluginRoots, [](const FString& PluginName) { return ClassifyPluginOrigin(PluginName); });
 	}
 
-	void BuildParentLogMessages(const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TSet<FModularTestUnresolvedPluginRef>& MountedRefSet, const TMap<FString, FModularTestConfig>& ConfigsByParent, const TMap<FString, FString>& CompanionSkipReasons)
+	void BuildParentLogMessages(const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TSet<FModularTestUnresolvedPluginRef>& MountedRefSet, const TMap<FString, FModularTestConfig>& ConfigsByParent, const TMap<FString, FString>& CompanionSkipReasons, const TMap<FString, FString>& CompanionFailureReasons)
 	{
 		for (const TSharedPtr<FTestItemBase>& Root : ExpandGroupRoots(RootItems))
 		{
@@ -488,7 +494,11 @@ namespace ModularTestRunnerUICore
 			}
 
 			FPluginItem& Plugin = static_cast<FPluginItem&>(*Root);
-			if (!MountedRefSet.Contains(Plugin.GetRef()))
+
+			// MountFailed can be classified from a recorded companion failure alone (see ClassifyParentMountStates),
+			// with the parent never having gone through an explicit MountPlugins() dispatch - that item still needs
+			// its message built, so the MountedRefSet gate can't be the only way in.
+			if (!MountedRefSet.Contains(Plugin.GetRef()) && Plugin.GetMountState() != EPluginMountState::MountFailed)
 			{
 				continue;
 			}
@@ -497,7 +507,13 @@ namespace ModularTestRunnerUICore
 			{
 				for (const FModularTestConfigEntry& Entry : Config->Entries)
 				{
-					if (const FString* Reason = CompanionSkipReasons.Find(Entry.TestPlugin.ToString()))
+					// A real failure outranks a skip note: a companion that was later found to have genuinely
+					// failed is more actionable than an earlier, now-superseded "intentionally skipped" record.
+					if (const FString* FailureReason = CompanionFailureReasons.Find(Entry.TestPlugin.ToString()))
+					{
+						Plugin.AddMessageLog(FTestLogMessage{ FString::Printf(TEXT("Companion '%s' failed to mount: %s"), *Entry.TestPlugin.ToString(), **FailureReason), EAutomationEventType::Error });
+					}
+					else if (const FString* Reason = CompanionSkipReasons.Find(Entry.TestPlugin.ToString()))
 					{
 						Plugin.AddMessageLog(FTestLogMessage{ FString::Printf(TEXT("Companion '%s' skipped: %s."), *Entry.TestPlugin.ToString(), **Reason), EAutomationEventType::Warning });
 					}
@@ -509,6 +525,14 @@ namespace ModularTestRunnerUICore
 				Plugin.AddMessageLog(FTestLogMessage{ TEXT("No resolver could load this plugin's test companions."), EAutomationEventType::Error });
 			}
 		}
+	}
+
+	bool ShouldAutoExpandLogPanel(const TArray<TSharedRef<FTestLogMessage>>& Logs)
+	{
+		return Logs.ContainsByPredicate([](const TSharedRef<FTestLogMessage>& Log)
+		{
+			return Log->Type == EAutomationEventType::Error || Log->Type == EAutomationEventType::Warning;
+		});
 	}
 
 	FRunConfigCounts ComputeRunConfigCounts(const TArray<TSharedPtr<FTestItemBase>>& RootItems, EMTFBackend SelectedBackend, const TFunction<bool(const FTestCaseItem&)>& IsApplicable, const TFunction<bool(const TSharedPtr<FTestItemBase>&)>& IsVisible, TArray<FRunConfigSuiteRow>* OutSuiteRows)

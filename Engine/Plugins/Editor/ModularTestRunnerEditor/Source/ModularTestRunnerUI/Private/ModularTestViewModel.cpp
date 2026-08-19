@@ -508,7 +508,7 @@ void FModularTestViewModel::Refresh(bool bResetCheckDefaults)
 
 		if (MountedRefs.IsEmpty())
 		{
-			RebuildTree({}, {});
+			RebuildTree({}, UE::MTF::GetCompanionSkipReasons(), UE::MTF::GetCompanionFailureReasons());
 		}
 		else
 		{
@@ -691,7 +691,8 @@ void FModularTestViewModel::UnmountPlugins(const TArray<TSharedPtr<FTestItemBase
 			}
 
 			const TMap<FString, FString> CompanionSkipReasons = UE::MTF::GetCompanionSkipReasons();
-			Self->RebuildTree(Result.RegisteredParents, CompanionSkipReasons);
+			const TMap<FString, FString> CompanionFailureReasons = UE::MTF::GetCompanionFailureReasons();
+			Self->RebuildTree(Result.RegisteredParents, CompanionSkipReasons, CompanionFailureReasons);
 			Self->ApplyUnmountFailures(FailuresByRefString);
 
 			SlowTask.Reset();
@@ -770,7 +771,8 @@ void FModularTestViewModel::RegisterMountedUnion(const FText& SlowTaskLabel)
 			Self->ConfigsByParent = FModularTestConfigRegistry::Get().AllByParent();
 
 			const TMap<FString, FString> CompanionSkipReasons = UE::MTF::GetCompanionSkipReasons();
-			Self->RebuildTree(RegisteredParents, CompanionSkipReasons);
+			const TMap<FString, FString> CompanionFailureReasons = UE::MTF::GetCompanionFailureReasons();
+			Self->RebuildTree(RegisteredParents, CompanionSkipReasons, CompanionFailureReasons);
 
 			// The advance loop refuses to dispatch past an in-flight discovery, so parked runs re-arm here.
 			if (Self->PendingRuns.Num() > 0)
@@ -799,7 +801,7 @@ void FModularTestViewModel::ResetMountingItems()
 	}
 }
 
-void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents, const TMap<FString, FString>& CompanionSkipReasons)
+void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents, const TMap<FString, FString>& CompanionSkipReasons, const TMap<FString, FString>& CompanionFailureReasons)
 {
 	const ModularTestRunnerUICore::FPreservedTreeState Preserved = ModularTestRunnerUICore::CapturePreservedState(RootItems);
 
@@ -988,7 +990,20 @@ void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents
 		return ModularTestViewModel::Private::HasAnyMountedCompanion(Config, VersePathToName);
 	};
 
-	const TMap<FString, EPluginMountState> ParentMountStates = ModularTestRunnerUICore::ClassifyParentMountStates(RegisteredParents, ConfigsByParent, MountedRefSet, HasMountedCompanion);
+	const TFunction<bool(const FModularTestConfig&)> HasFailedCompanion = [&CompanionFailureReasons](const FModularTestConfig& Config)
+	{
+		for (const FModularTestConfigEntry& Entry : Config.Entries)
+		{
+			if (CompanionFailureReasons.Contains(Entry.TestPlugin.ToString()))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	};
+
+	const TMap<FString, EPluginMountState> ParentMountStates = ModularTestRunnerUICore::ClassifyParentMountStates(RegisteredParents, ConfigsByParent, MountedRefSet, HasMountedCompanion, HasFailedCompanion);
 
 	for (const TPair<FString, FModularTestConfig>& Pair : ConfigsByParent)
 	{
@@ -1020,7 +1035,7 @@ void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents
 	// One-shot: a later ordinary rebuild must preserve checks again.
 	bResetCheckDefaultsOnRebuild = false;
 
-	ModularTestRunnerUICore::BuildParentLogMessages(RootItems, MountedRefSet, ConfigsByParent, CompanionSkipReasons);
+	ModularTestRunnerUICore::BuildParentLogMessages(RootItems, MountedRefSet, ConfigsByParent, CompanionSkipReasons, CompanionFailureReasons);
 
 	RootItems.Sort([](const TSharedPtr<FTestItemBase>& Left, const TSharedPtr<FTestItemBase>& Right)
 	{

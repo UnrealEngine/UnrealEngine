@@ -24,7 +24,7 @@ TArray<IModularTestDiscoveryProvider*> FModularTestRunner::GetDiscoveryProviders
 		IModularTestDiscoveryProvider::FeatureName);
 }
 
-void FModularTestRunner::DiscoverTestCompanions(const FModularTestRunParams& Params, TFunction<void(TMap<FString, FModularTestConfig>)> OnComplete)
+void FModularTestRunner::DiscoverTestCompanions(const FModularTestRunParams& Params, TFunction<void(TMap<FString, FModularTestConfig>)> OnComplete, TFunction<bool()> IsCancelled)
 {
 	if (Params.bRunAll)
 	{
@@ -47,6 +47,7 @@ void FModularTestRunner::DiscoverTestCompanions(const FModularTestRunParams& Par
 
 	// Capture inputs needed in the waterfall callback
 	TArray<FModularTestUnresolvedPluginRef> RequestedPluginNames = Params.PluginNames;
+	const TFunction<bool()> IsCancelledForCompletion = IsCancelled;
 
 	UE::MTF::Private::RunResolverWaterfall<IModularTestResolvedConfigHandle>(
 		NSLOCTEXT("ModularTestFramework", "DiscoverTestConfigs.Title", "Resolving Test Configs"),
@@ -55,16 +56,24 @@ void FModularTestRunner::DiscoverTestCompanions(const FModularTestRunParams& Par
 		{
 			R->ResolvePluginTestConfigs(Inputs, MoveTemp(Callback));
 		},
-		[RequestedPluginNames = MoveTemp(RequestedPluginNames), OnComplete = MoveTemp(OnComplete)](TArray<FModularTestResolvedConfigResult> ConfigResults) mutable
+		[RequestedPluginNames = MoveTemp(RequestedPluginNames), OnComplete = MoveTemp(OnComplete), IsCancelledForCompletion](TArray<FModularTestResolvedConfigResult> ConfigResults) mutable
 		{
+			// A superseded run's own deferred resolver completion must not record into the run that replaced it.
+			const bool bStaleRun = IsCancelledForCompletion && IsCancelledForCompletion();
+
 			TMap<FString, FModularTestConfig> Result;
 
 			for (FModularTestResolvedConfigResult& ConfigResult : ConfigResults)
 			{
 				if (!ConfigResult.HandleOrError.HasValue())
 				{
+					const FString Reason = ConfigResult.HandleOrError.GetError().ToString();
 					UE_LOGF(LogModularTest, Error, "[ModularTestRunner] Resolver returned error for '%ls': %ls",
-						*ConfigResult.UnresolvedName.ToString(), *ConfigResult.HandleOrError.GetError().ToString());
+						*ConfigResult.UnresolvedName.ToString(), *Reason);
+					if (!bStaleRun)
+					{
+						UE::MTF::RecordCompanionFailureReason(ConfigResult.UnresolvedName.ToString(), Reason);
+					}
 					continue;
 				}
 
@@ -105,7 +114,15 @@ void FModularTestRunner::DiscoverTestCompanions(const FModularTestRunParams& Par
 				}
 				else
 				{
-					UE_LOGF(LogModularTest, Warning, "[ModularTestRunner] No TestConfig found for '%ls': no resolver returned a result for it.", *Unresolved.ToString());
+					const FString Reason = TEXT("no resolver returned a result for it");
+					UE_LOGF(LogModularTest, Warning, "[ModularTestRunner] No TestConfig found for '%ls': %ls.", *Unresolved.ToString(), *Reason);
+
+					// This is a generic catch-all, not resolver-authored text - never let it clobber an earlier, more specific reason for the same ref.
+					FString ExistingReason;
+					if (!bStaleRun && !UE::MTF::FindCompanionFailureReason(Unresolved.ToString(), ExistingReason))
+					{
+						UE::MTF::RecordCompanionFailureReason(Unresolved.ToString(), Reason);
+					}
 				}
 			}
 
@@ -115,7 +132,8 @@ void FModularTestRunner::DiscoverTestCompanions(const FModularTestRunParams& Par
 			}
 
 			OnComplete(MoveTemp(Result));
-		});
+		},
+		MoveTemp(IsCancelled));
 }
 
 void FModularTestRunner::LoadTestCompanions(const TArray<FModularTestUnresolvedPluginRef>& TestCompanionNames, FModularTestResolvedNameCache& InOutResolvedNameCache, TFunction<void(TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>)> OnComplete, TFunction<bool()> IsCancelled)

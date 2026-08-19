@@ -136,7 +136,7 @@ private:
 	TSharedPtr<FTestItemBase> GetTestByFullName(const FString& TestFullName) const;
 
 	void RegisterMountedUnion(const FText& SlowTaskLabel);
-	void RebuildTree(const TArray<FString>& RegisteredParents, const TMap<FString, FString>& CompanionSkipReasons);
+	void RebuildTree(const TArray<FString>& RegisteredParents, const TMap<FString, FString>& CompanionSkipReasons, const TMap<FString, FString>& CompanionFailureReasons);
 	void ResetMountingItems();
 	void ApplyUnmountFailures(const TMap<FString, FModularTestUnmountParentResult>& FailuresByRefString);
 	void ApplyCachedLoadability(FPluginItem& ParentItem, const FModularTestConfig& Config, const TMap<UE::Core::FVersePath, FString>& VersePathToName);

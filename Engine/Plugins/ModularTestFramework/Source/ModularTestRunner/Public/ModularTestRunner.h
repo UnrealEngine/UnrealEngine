@@ -228,7 +228,7 @@ struct FModularTestRunner
 	 * Discover test companion configs and call OnComplete with the results. May span multiple frames
 	 * if a registered IModularTestResolver calls its OnComplete callback asynchronously.
 	 */
-	MODULARTESTRUNNER_API static void DiscoverTestCompanions(const FModularTestRunParams& Params, TFunction<void(TMap<FString, FModularTestConfig>)> OnComplete);
+	MODULARTESTRUNNER_API static void DiscoverTestCompanions(const FModularTestRunParams& Params, TFunction<void(TMap<FString, FModularTestConfig>)> OnComplete, TFunction<bool()> IsCancelled = {});
 
 	MODULARTESTRUNNER_API static void SortByDependencyOrder(TArray<FString>& InOutPluginNames, TMap<FString, TSet<FString>>* OutPluginDeps = nullptr);
 

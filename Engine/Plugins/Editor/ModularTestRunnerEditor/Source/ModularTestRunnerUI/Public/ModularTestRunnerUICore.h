@@ -147,9 +147,12 @@ namespace ModularTestRunnerUICore
 
 	MODULARTESTRUNNERUI_API bool AreAllEntryRefsLocal(const FModularTestConfig& Config, const TMap<UE::Core::FVersePath, FString>& VersePathToName, const TFunction<bool(const FString&)>& IsPluginValid);
 
-	MODULARTESTRUNNERUI_API TMap<FString, EPluginMountState> ClassifyParentMountStates(const TArray<FString>& RegisteredParents, const TMap<FString, FModularTestConfig>& ConfigsByParent, const TSet<FModularTestUnresolvedPluginRef>& MountedRefSet, const TFunction<bool(const FModularTestConfig&)>& HasMountedCompanion);
+	MODULARTESTRUNNERUI_API TMap<FString, EPluginMountState> ClassifyParentMountStates(const TArray<FString>& RegisteredParents, const TMap<FString, FModularTestConfig>& ConfigsByParent, const TSet<FModularTestUnresolvedPluginRef>& MountedRefSet, const TFunction<bool(const FModularTestConfig&)>& HasMountedCompanion, const TFunction<bool(const FModularTestConfig&)>& HasFailedCompanion);
 
-	MODULARTESTRUNNERUI_API void BuildParentLogMessages(const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TSet<FModularTestUnresolvedPluginRef>& MountedRefSet, const TMap<FString, FModularTestConfig>& ConfigsByParent, const TMap<FString, FString>& CompanionSkipReasons);
+	MODULARTESTRUNNERUI_API void BuildParentLogMessages(const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TSet<FModularTestUnresolvedPluginRef>& MountedRefSet, const TMap<FString, FModularTestConfig>& ConfigsByParent, const TMap<FString, FString>& CompanionSkipReasons, const TMap<FString, FString>& CompanionFailureReasons);
+
+	// An Error or Warning entry anywhere in the log means the panel has something worth the user's attention.
+	MODULARTESTRUNNERUI_API bool ShouldAutoExpandLogPanel(const TArray<TSharedRef<FTestLogMessage>>& Logs);
 
 	// Which plugin root a discovered test plugin's folder sits under; one the manager cannot place falls to Self Tests.
 	MODULARTESTRUNNERUI_API EPluginOrigin ClassifyPluginOrigin(const FString& PluginName);

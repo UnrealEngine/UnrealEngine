@@ -133,6 +133,17 @@ namespace UE::MTF
 	MODULARTESTFRAMEWORK_API bool FindCompanionSkipReason(const FString& UnresolvedRef, FString& OutReason);
 	MODULARTESTFRAMEWORK_API TMap<FString, FString> GetCompanionSkipReasons();
 
+	// A resolver's own error for a companion it genuinely tried and failed to resolve, keyed the same way as the
+	// skip reasons above but kept in a separate map: a failure is not a skip, and the runner logs them differently.
+	MODULARTESTFRAMEWORK_API void ResetCompanionFailureReasons();
+	MODULARTESTFRAMEWORK_API void RecordCompanionFailureReason(const FString& UnresolvedRef, const FString& Reason);
+	MODULARTESTFRAMEWORK_API bool FindCompanionFailureReason(const FString& UnresolvedRef, FString& OutReason);
+	MODULARTESTFRAMEWORK_API TMap<FString, FString> GetCompanionFailureReasons();
+
+	// Clears a prior failure once its companion resolves successfully, so a later attempt in the same run
+	// (eg a subsequent -TestDependencies batch) is never left classified by a stale, since-fixed failure.
+	MODULARTESTFRAMEWORK_API void RemoveCompanionFailureReason(const FString& UnresolvedRef);
+
 	MODULARTESTFRAMEWORK_API void MountTestCompanions(
 		const TArray<FModularTestUnresolvedPluginRef>& CompanionNames,
 		TFunction<void(TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>)> OnComplete,

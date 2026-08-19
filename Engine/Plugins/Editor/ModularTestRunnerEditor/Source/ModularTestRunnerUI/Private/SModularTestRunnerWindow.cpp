@@ -1142,6 +1142,10 @@ void SModularTestRunnerWindow::OnSelectionChanged(FTestItemPtr Item, ESelectInfo
 	if (LogListView)
 	{
 		UpdateMessageLogs();
+
+		// A new selection replaces what the panel is about, so its open state tracks this item's own content.
+		bLogPanelExpanded = ModularTestRunnerUICore::ShouldAutoExpandLogPanel(MessageLogs);
+
 		LogListView->RequestListRefresh();
 		LogListView->ScrollToBottom();
 	}
@@ -1228,6 +1232,12 @@ void SModularTestRunnerWindow::OnDataChanged()
 		const bool bWasAtEnd = LogListView->GetScrollDistanceRemaining().Y <= UE_KINDA_SMALL_NUMBER;
 
 		UpdateMessageLogs();
+
+		if (!bLogPanelExpanded && ModularTestRunnerUICore::ShouldAutoExpandLogPanel(MessageLogs))
+		{
+			bLogPanelExpanded = true;
+		}
+
 		LogListView->RequestListRefresh();
 
 		if (bWasAtEnd)

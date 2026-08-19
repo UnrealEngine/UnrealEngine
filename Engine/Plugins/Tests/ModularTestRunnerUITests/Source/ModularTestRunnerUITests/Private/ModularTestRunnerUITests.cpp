@@ -111,7 +111,12 @@ void UModularTestRunnerUIClassificationSpec::Define()
 				return false;
 			};
 
-			const TMap<FString, EPluginMountState> States = ModularTestRunnerUICore::ClassifyParentMountStates(RegisteredParents, ConfigsByParent, EmptyMountedRefSet, NeverHasCompanion);
+			const TFunction<bool(const FModularTestConfig&)> NeverHasFailedCompanion = [](const FModularTestConfig&)
+			{
+				return false;
+			};
+
+			const TMap<FString, EPluginMountState> States = ModularTestRunnerUICore::ClassifyParentMountStates(RegisteredParents, ConfigsByParent, EmptyMountedRefSet, NeverHasCompanion, NeverHasFailedCompanion);
 
 			const EPluginMountState* State = States.Find(TEXT("ParentInList"));
 			TEST_ASSERT_TRUE(TEXT("Registered parent classifies as Mounted regardless of mounted-ref or companion state"), State != nullptr && *State == EPluginMountState::Mounted);
@@ -141,7 +146,12 @@ void UModularTestRunnerUIClassificationSpec::Define()
 				return false;
 			};
 
-			const TMap<FString, EPluginMountState> States = ModularTestRunnerUICore::ClassifyParentMountStates(RegisteredParents, ConfigsByParent, MountedRefSet, HasMountedCompanion);
+			const TFunction<bool(const FModularTestConfig&)> NeverHasFailedCompanion = [](const FModularTestConfig&)
+			{
+				return false;
+			};
+
+			const TMap<FString, EPluginMountState> States = ModularTestRunnerUICore::ClassifyParentMountStates(RegisteredParents, ConfigsByParent, MountedRefSet, HasMountedCompanion, NeverHasFailedCompanion);
 
 			const EPluginMountState* State = States.Find(TEXT("AbsentParent"));
 			TEST_ASSERT_TRUE(TEXT("List-absent parent with a mounted companion classifies as Mounted"), State != nullptr && *State == EPluginMountState::Mounted);
@@ -172,10 +182,51 @@ void UModularTestRunnerUIClassificationSpec::Define()
 				return false;
 			};
 
-			const TMap<FString, EPluginMountState> States = ModularTestRunnerUICore::ClassifyParentMountStates(RegisteredParents, ConfigsByParent, MountedRefSet, HasMountedCompanion);
+			const TFunction<bool(const FModularTestConfig&)> NeverHasFailedCompanion = [](const FModularTestConfig&)
+			{
+				return false;
+			};
+
+			const TMap<FString, EPluginMountState> States = ModularTestRunnerUICore::ClassifyParentMountStates(RegisteredParents, ConfigsByParent, MountedRefSet, HasMountedCompanion, NeverHasFailedCompanion);
 
 			const EPluginMountState* State = States.Find(TEXT("AbsentParent"));
 			TEST_ASSERT_TRUE(TEXT("List-absent parent in the mounted set with no mounted companion classifies as MountFailed"), State != nullptr && *State == EPluginMountState::MountFailed);
+		});
+
+		It(TEXT("Classify_AbsentNotInMountedSet_FailedCompanion_MountFailed"), [this]()
+		{
+			// The parent was never dispatched through MountPlugins() (so it's absent from MountedRefSet),
+			// but a resolver genuinely tried and failed one of its companions.
+			const TArray<FString> RegisteredParents;
+
+			TMap<FString, FModularTestConfig> ConfigsByParent;
+			ConfigsByParent.Add(TEXT("AbsentParent"), MakeConfigWithCompanions({ TEXT("FailedCompanion") }));
+
+			const TSet<FModularTestUnresolvedPluginRef> EmptyMountedRefSet;
+
+			const TFunction<bool(const FModularTestConfig&)> NeverHasCompanion = [](const FModularTestConfig&)
+			{
+				return false;
+			};
+
+			const TSet<FString> FailedCompanions = { TEXT("FailedCompanion") };
+			const TFunction<bool(const FModularTestConfig&)> HasFailedCompanion = [&FailedCompanions](const FModularTestConfig& Config)
+			{
+				for (const FModularTestConfigEntry& Entry : Config.Entries)
+				{
+					if (FailedCompanions.Contains(Entry.TestPlugin.ToString()))
+					{
+						return true;
+					}
+				}
+
+				return false;
+			};
+
+			const TMap<FString, EPluginMountState> States = ModularTestRunnerUICore::ClassifyParentMountStates(RegisteredParents, ConfigsByParent, EmptyMountedRefSet, NeverHasCompanion, HasFailedCompanion);
+
+			const EPluginMountState* State = States.Find(TEXT("AbsentParent"));
+			TEST_ASSERT_TRUE(TEXT("A recorded companion failure classifies as MountFailed even with an empty MountedRefSet"), State != nullptr && *State == EPluginMountState::MountFailed);
 		});
 	});
 
@@ -196,7 +247,9 @@ void UModularTestRunnerUIClassificationSpec::Define()
 			TMap<FString, FString> CompanionSkipReasons;
 			CompanionSkipReasons.Add(TEXT("CompanionA"), TEXT("no tests discovered"));
 
-			ModularTestRunnerUICore::BuildParentLogMessages(RootItems, MountedRefSet, ConfigsByParent, CompanionSkipReasons);
+			const TMap<FString, FString> NoFailureReasons;
+
+			ModularTestRunnerUICore::BuildParentLogMessages(RootItems, MountedRefSet, ConfigsByParent, CompanionSkipReasons, NoFailureReasons);
 
 			const TArray<TSharedRef<FTestLogMessage>> Messages = Root->GetMessageLogs();
 			TEST_REQUIRE_EQUAL_INT(TEXT("Only the skipped entry logs a message"), Messages.Num(), 1);
@@ -219,14 +272,100 @@ void UModularTestRunnerUIClassificationSpec::Define()
 			ConfigsByParent.Add(TEXT("FailedParent"), MakeConfigWithCompanions({ TEXT("FailedCompanion") }));
 
 			const TMap<FString, FString> NoSkipReasons;
+			const TMap<FString, FString> NoFailureReasons;
 
-			ModularTestRunnerUICore::BuildParentLogMessages(RootItems, MountedRefSet, ConfigsByParent, NoSkipReasons);
+			ModularTestRunnerUICore::BuildParentLogMessages(RootItems, MountedRefSet, ConfigsByParent, NoSkipReasons, NoFailureReasons);
 
 			const TArray<TSharedRef<FTestLogMessage>> Messages = Root->GetMessageLogs();
 			TEST_REQUIRE_EQUAL_INT(TEXT("Mount failure with no companion reason logs one generic line"), Messages.Num(), 1);
 
 			TEST_ASSERT_TRUE(TEXT("Generic mount-failure message is an Error"), Messages[0]->Type == EAutomationEventType::Error);
 			TEST_ASSERT_EQUAL_STRING(TEXT("Generic mount-failure text"), Messages[0]->Text, TEXT("No resolver could load this plugin's test companions."));
+		});
+
+		It(TEXT("Messages_MountFailedWithReason_UsesRealText"), [this]()
+		{
+			const FModularTestUnresolvedPluginRef ParentRef(TEXT("FailedParent"));
+
+			TSharedPtr<FTestItemBase> Root = MakeShared<FPluginItem>(TEXT("FailedParent"), EPluginMountState::MountFailed, ParentRef, true);
+			const TArray<TSharedPtr<FTestItemBase>> RootItems = { Root };
+
+			const TSet<FModularTestUnresolvedPluginRef> MountedRefSet = { ParentRef };
+
+			TMap<FString, FModularTestConfig> ConfigsByParent;
+			ConfigsByParent.Add(TEXT("FailedParent"), MakeConfigWithCompanions({ TEXT("FailedCompanion") }));
+
+			const TMap<FString, FString> NoSkipReasons;
+
+			TMap<FString, FString> CompanionFailureReasons;
+			CompanionFailureReasons.Add(TEXT("FailedCompanion"), TEXT("Could not find project (project_not_found)"));
+
+			ModularTestRunnerUICore::BuildParentLogMessages(RootItems, MountedRefSet, ConfigsByParent, NoSkipReasons, CompanionFailureReasons);
+
+			const TArray<TSharedRef<FTestLogMessage>> Messages = Root->GetMessageLogs();
+			TEST_REQUIRE_EQUAL_INT(TEXT("A recorded failure reason logs one message and skips the generic fallback"), Messages.Num(), 1);
+
+			TEST_ASSERT_TRUE(TEXT("Real-reason message is an Error"), Messages[0]->Type == EAutomationEventType::Error);
+			TEST_ASSERT_TRUE(TEXT("Real-reason message names the companion and the actual resolver text"), Messages[0]->Text.Contains(TEXT("FailedCompanion")) && Messages[0]->Text.Contains(TEXT("project_not_found")));
+		});
+
+		It(TEXT("Messages_MountFailedNotInMountedRefSet_UsesRealText"), [this]()
+		{
+			// The parent was never dispatched through MountPlugins() (so it's absent from MountedRefSet),
+			// but ClassifyParentMountStates still classified it MountFailed from a recorded companion failure.
+			// The MountedRefSet gate must not swallow this item's message the way it used to.
+			const FModularTestUnresolvedPluginRef ParentRef(TEXT("AbsentFailedParent"));
+
+			TSharedPtr<FTestItemBase> Root = MakeShared<FPluginItem>(TEXT("AbsentFailedParent"), EPluginMountState::MountFailed, ParentRef, true);
+			const TArray<TSharedPtr<FTestItemBase>> RootItems = { Root };
+
+			const TSet<FModularTestUnresolvedPluginRef> EmptyMountedRefSet;
+
+			TMap<FString, FModularTestConfig> ConfigsByParent;
+			ConfigsByParent.Add(TEXT("AbsentFailedParent"), MakeConfigWithCompanions({ TEXT("FailedCompanion") }));
+
+			const TMap<FString, FString> NoSkipReasons;
+
+			TMap<FString, FString> CompanionFailureReasons;
+			CompanionFailureReasons.Add(TEXT("FailedCompanion"), TEXT("Could not find project (project_not_found)"));
+
+			ModularTestRunnerUICore::BuildParentLogMessages(RootItems, EmptyMountedRefSet, ConfigsByParent, NoSkipReasons, CompanionFailureReasons);
+
+			const TArray<TSharedRef<FTestLogMessage>> Messages = Root->GetMessageLogs();
+			TEST_REQUIRE_EQUAL_INT(TEXT("A MountFailed item outside MountedRefSet still gets its failure message"), Messages.Num(), 1);
+
+			TEST_ASSERT_TRUE(TEXT("Real-reason message is an Error"), Messages[0]->Type == EAutomationEventType::Error);
+			TEST_ASSERT_TRUE(TEXT("Real-reason message names the companion and the actual resolver text"), Messages[0]->Text.Contains(TEXT("FailedCompanion")) && Messages[0]->Text.Contains(TEXT("project_not_found")));
+		});
+
+		It(TEXT("Messages_FailureOutranksSkip"), [this]()
+		{
+			// A ref can end up in both maps across the two resolve passes (config discovery vs plugin mount);
+			// the failure is the more actionable fact and must win over an earlier, now-superseded skip note.
+			const FModularTestUnresolvedPluginRef ParentRef(TEXT("MountedParent"));
+
+			TSharedPtr<FTestItemBase> Root = MakeShared<FPluginItem>(TEXT("MountedParent"), EPluginMountState::Mounted, ParentRef, true);
+			const TArray<TSharedPtr<FTestItemBase>> RootItems = { Root };
+
+			const TSet<FModularTestUnresolvedPluginRef> MountedRefSet = { ParentRef };
+
+			TMap<FString, FModularTestConfig> ConfigsByParent;
+			ConfigsByParent.Add(TEXT("MountedParent"), MakeConfigWithCompanions({ TEXT("BothCompanion") }));
+
+			TMap<FString, FString> CompanionSkipReasons;
+			CompanionSkipReasons.Add(TEXT("BothCompanion"), TEXT("no tests discovered"));
+
+			TMap<FString, FString> CompanionFailureReasons;
+			CompanionFailureReasons.Add(TEXT("BothCompanion"), TEXT("resolver error"));
+
+			ModularTestRunnerUICore::BuildParentLogMessages(RootItems, MountedRefSet, ConfigsByParent, CompanionSkipReasons, CompanionFailureReasons);
+
+			const TArray<TSharedRef<FTestLogMessage>> Messages = Root->GetMessageLogs();
+			TEST_REQUIRE_EQUAL_INT(TEXT("A companion present in both maps logs exactly one message"), Messages.Num(), 1);
+
+			TEST_ASSERT_TRUE(TEXT("The failure wins over the skip"), Messages[0]->Type == EAutomationEventType::Error);
+			TEST_ASSERT_TRUE(TEXT("The message carries the failure text, not the skip text"), Messages[0]->Text.Contains(TEXT("resolver error")));
+			TEST_ASSERT_FALSE(TEXT("The skip text is suppressed"), Messages[0]->Text.Contains(TEXT("no tests discovered")));
 		});
 
 		It(TEXT("Messages_UnmountedParentsUntouched"), [this]()
@@ -245,9 +384,42 @@ void UModularTestRunnerUIClassificationSpec::Define()
 			TMap<FString, FString> CompanionSkipReasons;
 			CompanionSkipReasons.Add(TEXT("WouldSkipCompanion"), TEXT("would have logged if touched"));
 
-			ModularTestRunnerUICore::BuildParentLogMessages(RootItems, MountedRefSet, ConfigsByParent, CompanionSkipReasons);
+			const TMap<FString, FString> NoFailureReasons;
+
+			ModularTestRunnerUICore::BuildParentLogMessages(RootItems, MountedRefSet, ConfigsByParent, CompanionSkipReasons, NoFailureReasons);
 
 			TEST_ASSERT_TRUE(TEXT("List-absent parent gets no messages"), Root->GetMessageLogs().IsEmpty());
+		});
+	});
+
+	Describe(TEXT("ShouldAutoExpandLogPanel"), [this]()
+	{
+		It(TEXT("AutoExpand_EmptyLogs_False"), [this]()
+		{
+			const TArray<TSharedRef<FTestLogMessage>> Logs;
+			TEST_ASSERT_FALSE(TEXT("No logs never asks to expand"), ModularTestRunnerUICore::ShouldAutoExpandLogPanel(Logs));
+		});
+
+		It(TEXT("AutoExpand_InfoOnly_False"), [this]()
+		{
+			TArray<TSharedRef<FTestLogMessage>> Logs;
+			Logs.Add(MakeShared<FTestLogMessage>(FTestLogMessage{ TEXT("Mounting..."), EAutomationEventType::Info }));
+			TEST_ASSERT_FALSE(TEXT("Info-only logs never ask to expand"), ModularTestRunnerUICore::ShouldAutoExpandLogPanel(Logs));
+		});
+
+		It(TEXT("AutoExpand_HasError_True"), [this]()
+		{
+			TArray<TSharedRef<FTestLogMessage>> Logs;
+			Logs.Add(MakeShared<FTestLogMessage>(FTestLogMessage{ TEXT("Mounting..."), EAutomationEventType::Info }));
+			Logs.Add(MakeShared<FTestLogMessage>(FTestLogMessage{ TEXT("Could not resolve content."), EAutomationEventType::Error }));
+			TEST_ASSERT_TRUE(TEXT("An Error entry anywhere in the log asks to expand"), ModularTestRunnerUICore::ShouldAutoExpandLogPanel(Logs));
+		});
+
+		It(TEXT("AutoExpand_HasWarning_True"), [this]()
+		{
+			TArray<TSharedRef<FTestLogMessage>> Logs;
+			Logs.Add(MakeShared<FTestLogMessage>(FTestLogMessage{ TEXT("Companion skipped."), EAutomationEventType::Warning }));
+			TEST_ASSERT_TRUE(TEXT("A Warning entry asks to expand"), ModularTestRunnerUICore::ShouldAutoExpandLogPanel(Logs));
 		});
 	});
 #endif // WITH_MODULAR_TEST_RUNNER

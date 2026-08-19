@@ -45,6 +45,7 @@ public:
 	static UObject* GetSelectedDetailsObject(const SModularTestRunnerWindow& Window);
 	static bool DoesItemPassFilter(const SModularTestRunnerWindow& Window, const FTestItemPtr& Item);
 	static bool IsDetailsPanelVisible(const SModularTestRunnerWindow& Window);
+	static bool IsLogPanelExpanded(const SModularTestRunnerWindow& Window);
 	static EVisibility GetDetailsPanelVisibility(const SModularTestRunnerWindow& Window);
 	static TSharedPtr<SCheckBox> GetDetailsToggleCheckbox(const SModularTestRunnerWindow& Window);
 

@@ -524,6 +524,45 @@ namespace UE::MTF
 		return GCompanionSkipReasons;
 	}
 
+	static TMap<FString, FString> GCompanionFailureReasons;
+
+	void ResetCompanionFailureReasons()
+	{
+		check(IsInGameThread());
+		GCompanionFailureReasons.Reset();
+	}
+
+	void RecordCompanionFailureReason(const FString& UnresolvedRef, const FString& Reason)
+	{
+		check(IsInGameThread());
+		GCompanionFailureReasons.Add(UnresolvedRef, Reason);
+	}
+
+	bool FindCompanionFailureReason(const FString& UnresolvedRef, FString& OutReason)
+	{
+		check(IsInGameThread());
+
+		if (const FString* Reason = GCompanionFailureReasons.Find(UnresolvedRef))
+		{
+			OutReason = *Reason;
+			return true;
+		}
+
+		return false;
+	}
+
+	TMap<FString, FString> GetCompanionFailureReasons()
+	{
+		check(IsInGameThread());
+		return GCompanionFailureReasons;
+	}
+
+	void RemoveCompanionFailureReason(const FString& UnresolvedRef)
+	{
+		check(IsInGameThread());
+		GCompanionFailureReasons.Remove(UnresolvedRef);
+	}
+
 	void MountTestCompanions(
 		const TArray<FModularTestUnresolvedPluginRef>& CompanionNames,
 		TFunction<void(TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>>)> OnComplete,
@@ -540,6 +579,7 @@ namespace UE::MTF
 		// Each resolver is responsible for the full loading sequence (dep mounting + plugin mount).
 		// Lower-priority resolvers handle inputs not claimed by higher-priority ones.
 		const FString LogPrefix(InLogContextPrefix);
+		const TFunction<bool()> IsCancelledForCompletion = IsCancelled;
 		UE::MTF::Private::RunResolverWaterfall<IModularTestResolvedPluginHandle>(
 			NSLOCTEXT("ModularTestFramework", "MountTestCompanions.Title", "Resolving Test Plugins"),
 			CompanionNames,
@@ -547,8 +587,11 @@ namespace UE::MTF
 			{
 				R->ResolvePlugins(Inputs, MoveTemp(Callback));
 			},
-			[RequestedNames = CompanionNames, LogPrefix, OnComplete = MoveTemp(OnComplete)](TArray<FModularTestResolvedPluginResult> PluginResults) mutable
+			[RequestedNames = CompanionNames, LogPrefix, OnComplete = MoveTemp(OnComplete), IsCancelledForCompletion](TArray<FModularTestResolvedPluginResult> PluginResults) mutable
 			{
+				// A superseded run's own deferred resolver completion must not record into the run that replaced it.
+				const bool bStaleRun = IsCancelledForCompletion && IsCancelledForCompletion();
+
 				IPluginManager& PM = IPluginManager::Get();
 				TMap<FModularTestUnresolvedPluginRef, TSharedRef<IModularTestResolvedPluginHandle>> LoadedTestCompanions;
 
@@ -556,7 +599,12 @@ namespace UE::MTF
 				{
 					if (!Result.HandleOrError.HasValue())
 					{
-						UE_LOGF(LogModularTest, Error, "%ls Resolver returned an error for '%ls': %ls", *LogPrefix, *Result.UnresolvedName.ToString(), *Result.HandleOrError.GetError().ToString());
+						const FString Reason = Result.HandleOrError.GetError().ToString();
+						UE_LOGF(LogModularTest, Error, "%ls Resolver returned an error for '%ls': %ls", *LogPrefix, *Result.UnresolvedName.ToString(), *Reason);
+						if (!bStaleRun)
+						{
+							RecordCompanionFailureReason(Result.UnresolvedName.ToString(), Reason);
+						}
 						continue;
 					}
 
@@ -567,10 +615,21 @@ namespace UE::MTF
 					if (!Plugin.IsValid() || !Plugin->IsEnabled() || !Plugin->IsMounted())
 					{
 						UE_LOGF(LogModularTest, Error, "%ls Resolver claimed success for '%ls' (as '%ls') but plugin is not mounted.", *LogPrefix, *Result.UnresolvedName.ToString(), *ResolvedName);
+						if (!bStaleRun)
+						{
+							RecordCompanionFailureReason(Result.UnresolvedName.ToString(), FString::Printf(TEXT("resolver claimed success (as '%s') but the plugin is not mounted"), *ResolvedName));
+						}
 						continue;
 					}
 
 					UE_LOGF(LogModularTest, Display, "%ls Successfully loaded TestCompanion '%ls' (as '%ls').", *LogPrefix, *Result.UnresolvedName.ToString(), *ResolvedName);
+
+					if (!bStaleRun)
+					{
+						// A companion re-mounted in a later dependency batch this run must not stay classified by an earlier batch's failure.
+						RemoveCompanionFailureReason(Result.UnresolvedName.ToString());
+					}
+
 					LoadedTestCompanions.Add(Result.UnresolvedName, Handle);
 				}
 
@@ -591,7 +650,15 @@ namespace UE::MTF
 						continue;
 					}
 
-					UE_LOGF(LogModularTest, Error, "%ls Failed to resolve TestCompanion '%ls'. Ensure the .uplugin exists and ExplicitlyLoaded is true.", *LogPrefix, *Unresolved.ToString());
+					const FString Reason = TEXT("no resolver could resolve it - ensure the .uplugin exists and ExplicitlyLoaded is true");
+					UE_LOGF(LogModularTest, Error, "%ls Failed to resolve TestCompanion '%ls': %ls.", *LogPrefix, *Unresolved.ToString(), *Reason);
+
+					// This is a generic catch-all, not resolver-authored text - never let it clobber an earlier, more specific reason for the same ref.
+					FString ExistingReason;
+					if (!bStaleRun && !FindCompanionFailureReason(Unresolved.ToString(), ExistingReason))
+					{
+						RecordCompanionFailureReason(Unresolved.ToString(), Reason);
+					}
 				}
 
 				if (LoadedTestCompanions.IsEmpty())

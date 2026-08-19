@@ -148,14 +148,21 @@ static void MaybeExitOnEmptyTests(const FModularTestRunParams& Params, const TCH
 		return;
 	}
 
-	// A named run that ends empty because companions were skipped is a failed run, not an empty sweep: the
-	// caller asked for those tests and this binary could not provide them. Bulk sweeps keep the quiet skip.
+	// A named run that ends empty because companions were skipped or genuinely failed to resolve is a
+	// failed run, not an empty sweep: the caller asked for those tests and this binary could not provide
+	// them. Bulk sweeps keep the quiet skip.
 	const TMap<FString, FString> SkipReasons = UE::MTF::GetCompanionSkipReasons();
-	if (!Params.bRunAll && !SkipReasons.IsEmpty())
+	const TMap<FString, FString> FailureReasons = UE::MTF::GetCompanionFailureReasons();
+	if (!Params.bRunAll && (!SkipReasons.IsEmpty() || !FailureReasons.IsEmpty()))
 	{
 		for (const TPair<FString, FString>& Skip : SkipReasons)
 		{
 			UE_LOGF(LogModularTest, Error, "[Executor] Requested TestCompanion '%ls' was skipped: %ls.", *Skip.Key, *Skip.Value);
+		}
+
+		for (const TPair<FString, FString>& Failure : FailureReasons)
+		{
+			UE_LOGF(LogModularTest, Error, "[Executor] Requested TestCompanion '%ls' failed to resolve: %ls.", *Failure.Key, *Failure.Value);
 		}
 
 		if (FParse::Param(FCommandLine::Get(), TEXT("Unattended")) || IsRunningCommandlet())
@@ -1082,6 +1089,7 @@ void FModularTestRunner::RegisterWithAutomation(FModularTestRunParams Params, TF
 	// Once per run, not per mount batch: dependency expansion re-enters LoadTestCompanions, and a per-batch
 	// reset would wipe the skips this run's empty-set classification depends on.
 	UE::MTF::ResetCompanionSkipReasons();
+	UE::MTF::ResetCompanionFailureReasons();
 
 	TSharedRef<UE::MTF::Private::FDiscoveryState> State = MakeShared<UE::MTF::Private::FDiscoveryState>();
 	State->Params = MoveTemp(Params);
@@ -1120,7 +1128,8 @@ void FModularTestRunner::RegisterWithAutomation(FModularTestRunParams Params, TF
 					FinalizeDiscovery(State, MoveTemp(PluginNames));
 				},
 				[State]() { return State->bCancelled; });
-		});
+		},
+		[State]() { return State->bCancelled; });
 }
 
 void FModularTestRunner::UnregisterFromAutomation()

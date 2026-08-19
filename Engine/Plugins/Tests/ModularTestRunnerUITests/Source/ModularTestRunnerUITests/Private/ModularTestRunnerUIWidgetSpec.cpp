@@ -123,6 +123,11 @@ bool FModularTestRunnerWindowTestAccessor::IsDetailsPanelVisible(const SModularT
 	return Window.bDetailsPanelVisible;
 }
 
+bool FModularTestRunnerWindowTestAccessor::IsLogPanelExpanded(const SModularTestRunnerWindow& Window)
+{
+	return Window.bLogPanelExpanded;
+}
+
 EVisibility FModularTestRunnerWindowTestAccessor::GetDetailsPanelVisibility(const SModularTestRunnerWindow& Window)
 {
 	return Window.GetDetailsPanelVisibility();
@@ -2025,6 +2030,28 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			UObject* Details = FModularTestRunnerWindowTestAccessor::GetSelectedDetailsObject(*Runner);
 			TEST_REQUIRE_TRUE(TEXT("Selection populates the details panel"), Details != nullptr);
 			TEST_ASSERT_TRUE(TEXT("The details object matches the selected item type"), Details->IsA<UTestCaseDetailsObject>());
+		});
+
+		It(TEXT("Widget_SelectionWithErrorLogAutoExpandsLogPanel"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedPtr<FTestCaseItem> FailedLeaf = MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>());
+			FailedLeaf->AddMessageLog(FTestLogMessage{ TEXT("mount failed"), EAutomationEventType::Error });
+
+			const TSharedPtr<FTestCaseItem> CleanLeaf = MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>());
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			FRunnerWindowHost Host(Runner);
+
+			TEST_ASSERT_FALSE(TEXT("The log panel starts collapsed"), FModularTestRunnerWindowTestAccessor::IsLogPanelExpanded(*Runner));
+
+			FModularTestRunnerWindowTestAccessor::OnSelectionChanged(*Runner, FailedLeaf);
+			TEST_ASSERT_TRUE(TEXT("Selecting an item with an Error log auto-expands the panel"), FModularTestRunnerWindowTestAccessor::IsLogPanelExpanded(*Runner));
+
+			FModularTestRunnerWindowTestAccessor::OnSelectionChanged(*Runner, CleanLeaf);
+			TEST_ASSERT_FALSE(TEXT("Selecting a clean item afterward collapses the panel again"), FModularTestRunnerWindowTestAccessor::IsLogPanelExpanded(*Runner));
 		});
 	});
 
