@@ -2,6 +2,7 @@
 
 #if WITH_GRDK
 #include "OnlineAsyncTaskGDKGetLeaderboard.h"
+#include "Misc/ConfigCacheIni.h"
 #include "OnlineSubsystemGDKPrivate.h"
 #include "OnlineLeaderboardInterfaceGDK.h"
 #include "OnlineSubsystemGDKTypes.h"
@@ -38,6 +39,18 @@ void FOnlineAsyncTaskGDKGetLeaderboard::Initialize()
 	FTCHARToUTF8 LeaderboardNameUTF8(*LeaderboardName);
 
 	XblLeaderboardQuery Query = {0};
+	FString StatsModeString;
+	GConfig->GetString(TEXT("OnlineSubsystemGDK"), TEXT("StatsMode"), StatsModeString, GEngineIni);
+	if (StatsModeString.Contains(TEXT("2017")))
+	{
+		Query.queryType = SocialGroupType == XblSocialGroupType::None
+			? XblLeaderboardQueryType::TitleManagedStatBackedGlobal
+			: XblLeaderboardQueryType::TitleManagedStatBackedSocial;
+	}
+	else
+	{
+		Query.queryType = XblLeaderboardQueryType::UserStatBacked;
+	}
 	Query.xboxUserId = PlayerId;
 	const ANSICHAR* Scid = nullptr;
 	XblGetScid(&Scid);
