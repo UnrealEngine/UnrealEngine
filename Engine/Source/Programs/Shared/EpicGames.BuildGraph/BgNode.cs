@@ -310,6 +310,14 @@ public class BgNode
 		}
 		return this;
 	}
+	
+	/// <summary>
+	/// Adds optional input dependencies on whole nodes.
+	/// </summary>
+	public BgNode OptionalRequires(List<BgNode> inputs)
+	{
+		return OptionalRequires(inputs.ToArray());
+	}
 
 	/// <summary>
 	/// Adds weak ordering dependencies: the given nodes must complete first, but no files are
