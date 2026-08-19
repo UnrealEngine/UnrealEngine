@@ -26,8 +26,10 @@ namespace UE::PixelStreaming2
 			return;
 		}
 
-		TSharedPtr<FAudioCapturer> PinnedCapturer = Capturer.Pin();
-		PinnedCapturer->ProcessAudio();
+		if (TSharedPtr<FAudioCapturer> PinnedCapturer = Capturer.Pin(); PinnedCapturer)
+		{
+			PinnedCapturer->ProcessAudio();
+		}
 	}
 
 	const FString& FMixAudioTask::GetName() const
