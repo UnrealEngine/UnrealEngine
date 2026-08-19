@@ -2600,7 +2600,7 @@ bool FControlRigEditMode::ShouldDrawWidget() const
 		}
 	}
 
-	return FEdMode::ShouldDrawWidget();
+	return false;
 }
 
 bool FControlRigEditMode::IsCompatibleWith(FEditorModeID OtherModeID) const
