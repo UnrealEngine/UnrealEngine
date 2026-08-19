@@ -110,6 +110,67 @@ namespace UE::GameInput
 		return BytesToHex(DeviceId.value, APP_LOCAL_DEVICE_ID_SIZE);
 	}
 
+	inline FString LexToString(REFIID Iid)
+	{
+		// Registry format, e.g. {20EFC1C7-5D9A-43BA-B26F-B807FA48609C}: 38 chars plus null terminator
+		WIDECHAR Buffer[40] = {};
+		return (::StringFromGUID2(Iid, Buffer, UE_ARRAY_COUNT(Buffer)) > 0) ? FString(Buffer) : FString();
+	}
+
+	/**
+	 * Describes the GameInput API version this translation unit was compiled against and the IID
+	 * its GameInputCreate requests, e.g. "compiled against API v3 (requested IID {20EFC1C7-...})".
+	 */
+	inline FString GetCompiledGameInputVersionString()
+	{
+		return FString::Printf(TEXT("compiled against API v%d (requested IID %ls)"), GAMEINPUT_API_VERSION, *LexToString(__uuidof(IGameInput)));
+	}
+
+	/**
+	 * Describes a created GameInput runtime object: the version compiled against plus which
+	 * interface versions the runtime actually implements.
+	 */
+	inline FString GetGameInputVersionInUseString(IGameInput* GameInput)
+	{
+		if (GameInput == nullptr)
+		{
+			return TEXT("no IGameInput interface");
+		}
+
+		struct FVersionedInterfaceId
+		{
+			int32 Version;
+			IID Iid;
+		};
+
+		// IIDs of every released IGameInput version, from the NuGet package's versioned headers
+		// (MicrosoftGameInput/v0|v1|v2/GameInput.h)
+		static const FVersionedInterfaceId KnownVersions[] =
+		{
+			{ 0, { 0x11be2a7e, 0x4254, 0x445a, { 0x9c, 0x09, 0xff, 0xc4, 0x0f, 0x00, 0x69, 0x18 } } },
+			{ 1, { 0x40ffb7e4, 0x6150, 0x407a, { 0xb4, 0x39, 0x13, 0x2b, 0xad, 0xc0, 0x8d, 0x2d } } },
+			{ 2, { 0xbbaa66d2, 0x837a, 0x40f7, { 0xa3, 0x03, 0x91, 0x7d, 0x50, 0x09, 0x55, 0xf4 } } },
+			{ 3, { 0x20efc1c7, 0x5d9a, 0x43ba, { 0xb2, 0x6f, 0xb8, 0x07, 0xfa, 0x48, 0x60, 0x9c } } },
+		};
+
+		int32 HighestSupportedVersion = INDEX_NONE;
+		FString SupportedVersions;
+		for (const FVersionedInterfaceId& KnownVersion : KnownVersions)
+		{
+			void* VersionedInterface = nullptr;
+			if (SUCCEEDED(GameInput->QueryInterface(KnownVersion.Iid, &VersionedInterface)) && VersionedInterface != nullptr)
+			{
+				static_cast<IUnknown*>(VersionedInterface)->Release();
+				HighestSupportedVersion = KnownVersion.Version;
+				SupportedVersions += FString::Printf(TEXT("v%d|"), KnownVersion.Version);
+			}
+		}
+		SupportedVersions.RemoveFromEnd(TEXT("|"));
+
+		return FString::Printf(TEXT("%ls, runtime supports [%ls], highest available v%d"),
+			*GetCompiledGameInputVersionString(), *SupportedVersions, HighestSupportedVersion);
+	}
+
 #if UE_GAMEINPUT_SUPPORTS_SENSORS
 	inline FString LexToString(GameInputSensorsKind InputKind)
 	{

@@ -6,6 +6,8 @@ namespace UnrealBuildTool.Rules
 {
 	public class GameInputUtilities : ModuleRules
 	{
+		protected virtual bool bSupportsNuGetLibrary => Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft);
+
 		public GameInputUtilities(ReadOnlyTargetRules Target) : base(Target)
 		{
 			PublicDependencyModuleNames.Add("Core");
@@ -15,6 +17,8 @@ namespace UnrealBuildTool.Rules
 			// lives under ThirdParty/Microsoft, so it is only ever compiled on Microsoft platforms
 			// where that library is available.
 			PublicDependencyModuleNames.Add("GameInputLibrary");
+
+			PublicDefinitions.Add("UE_GAME_INPUT_SUPPORTS_NUGET=" + (bSupportsNuGetLibrary ? "1" : "0"));
 		}
 	}
 }

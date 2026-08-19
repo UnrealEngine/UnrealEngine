@@ -5,13 +5,7 @@ using System.Linq;
 namespace UnrealBuildTool.Rules
 {
 	public class GameInputBase : ModuleRules
-	{
-		/**
-		 * True if this target supports the use of NuGet version of the Game Input library.
-		 * Some platforms may only support the GDK version of the header file right now.
-		 */
-		protected virtual bool bSupportsNuGetLibrary => Target.Platform.IsInGroup(UnrealPlatformGroup.Windows);
-
+	{		
 		/**
 		 * True on platforms which support Haptics through game input.
 		 */
@@ -50,11 +44,7 @@ namespace UnrealBuildTool.Rules
 			// referenceable on Microsoft platforms. This module is platform-gated to Microsoft platforms via the
 			// PlatformAllowList in GameInput.uplugin (and its platform extensions), so the dependency is always valid.
 			PublicDependencyModuleNames.Add("GameInputUtilities");
-
-			if (bSupportsNuGetLibrary)
-			{
-				PublicDependencyModuleNames.Add("GameInputLibrary");
-			}
+			PublicDependencyModuleNames.Add("GameInputLibrary");
 
 			// WASAPI and audio mixer dependencies for haptic audio support
 			if (bSupportsHapticDevices)

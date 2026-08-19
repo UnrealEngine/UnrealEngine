@@ -3,6 +3,7 @@
 #include "GameInputBaseModule.h"
 
 #include <atomic>
+#include "Containers/UnrealString.h"
 #include "CoreGlobals.h"
 #include "GameInputKeyTypes.h"
 #include "GameInputLogging.h"
@@ -23,8 +24,8 @@
 
 namespace UE::GameInput
 {
-	// A singleton pointer to the base GameInput interface. 
-	// This provides access to reading the input stream, device callbacks, and more. 
+	// A singleton pointer to the base GameInput interface.
+	// This provides access to reading the input stream, device callbacks, and more.
 	static TComPtr<IGameInput> GGameInputInterface;
 }
 
@@ -98,10 +99,11 @@ void FGameInputBaseModule::StartupModule()
 		if (SUCCEEDED(HResult))
 		{
 			UE_LOGF(LogGameInput, Log, "[FGameInputBaseModule::StartupModule] Successfully created the IGameInput interface");
+			UE_LOGF(LogGameInput, Log, "IGameInput in use: %ls", *UE::GameInput::GetGameInputVersionInUseString(UE::GameInput::GGameInputInterface));
 		}
 		else
 		{
-			UE_LOGF(LogGameInput, Warning, "Failed to initialize GameInput: 0x%X", HResult);	
+			UE_LOGF(LogGameInput, Warning, "Failed to initialize GameInput: 0x%X (%ls)", HResult, *UE::GameInput::GetCompiledGameInputVersionString());
 		}
 
 		struct FBroadcastCreationDelegateFunctor
@@ -141,10 +143,11 @@ void FGameInputBaseModule::StartupModule()
 	if (SUCCEEDED(HResult))
 	{
 		UE_LOGF(LogGameInput, Log, "[FGameInputBaseModule::StartupModule] Successfully created the IGameInput interface");
+		UE_LOGF(LogGameInput, Log, "IGameInput in use: %ls", *UE::GameInput::GetGameInputVersionInUseString(UE::GameInput::GGameInputInterface));
 	}
 	else
 	{
-		UE_LOGF(LogGameInput, Error, "Failed to initialize GameInput: 0x%X", HResult);
+		UE_LOGF(LogGameInput, Error, "Failed to initialize GameInput: 0x%X (%ls)", HResult, *UE::GameInput::GetCompiledGameInputVersionString());
 	}
 	OnGameInputCreation.Broadcast(UE::GameInput::GGameInputInterface);
 	

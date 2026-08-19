@@ -10,12 +10,14 @@ THIRD_PARTY_INCLUDES_START
 #endif	// PLATFORM_WINDOWS
 
 #include "Microsoft/COMPointer.h"
+#include <combaseapi.h>	// StringFromGUID2, used by GameInputStringUtils.h
 
-#if PLATFORM_WINDOWS
-	// Pure-Windows targets link the NuGet Microsoft.GameInput library.
+#if UE_GAME_INPUT_SUPPORTS_NUGET
+	// This is the NuGet version of game input, which is recommended for use on all platforms
 	#include "MicrosoftGameInput/GameInput.h"
 #else
-	// Xbox (and other Microsoft-group platforms) consume the GDK SDK's GameInput.h directly.
+	// Fall back to the GDK version of GameInput.h if you can't use the NuGet version.
+	// The NuGet version is preferred, but requires a GDK version of 2510 or newer.
 	#include "GameInput.h"
 #endif
 
@@ -77,4 +79,4 @@ THIRD_PARTY_INCLUDES_START
 
 THIRD_PARTY_INCLUDES_END
 #include "Microsoft/HideMicrosoftPlatformTypes.h"
-
+

@@ -228,24 +228,6 @@ namespace UE::GameInput
 		return GetSwitchButtonMap().Find(ButtonMask);
 	}
 
-	const GameInputDeviceInfo* GetDeviceInfo(IGameInputDevice* Device)
-	{
-		if (!Device)
-		{
-			return nullptr;
-		}
-
-		const GameInputDeviceInfo* Info = nullptr;
-		
-#if GAMEINPUT_API_VERSION >= 1
-		Device->GetDeviceInfo(&Info);
-#else
-		Info = Device->GetDeviceInfo();
-#endif
-
-		return Info;
-	}
-
 	APP_LOCAL_DEVICE_ID GetDeviceAppLocalDeviceId(IGameInputDevice* Device)
 	{
 		const GameInputDeviceInfo* DeviceInfo = GetDeviceInfo(Device);
@@ -320,4 +302,3 @@ namespace UE::GameInput
 #endif
 
 }
-

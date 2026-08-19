@@ -10,6 +10,7 @@ class FGameInputHapticEndpointFactory;
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "GenericPlatform/GenericApplicationMessageHandler.h"
 #include "GameInputBaseIncludes.h"
+#include "GameInputDeviceUtils.h"
 #include "GameInputStringUtils.h"
 
 namespace UE::GameInput
@@ -53,8 +54,6 @@ namespace UE::GameInput
 	* The array can have multiple keys if the GameInput switch state is "Up/Down + Left/Right"
 	*/
 	GAMEINPUTBASE_API const TArray<FGamepadKeyNames::Type>* SwitchPositionToUnrealName(const GameInputSwitchPosition ButtonMask);
-
-	GAMEINPUTBASE_API const GameInputDeviceInfo* GetDeviceInfo(IGameInputDevice* Device);
 
 	GAMEINPUTBASE_API APP_LOCAL_DEVICE_ID GetDeviceAppLocalDeviceId(IGameInputDevice* Device);
 
@@ -100,4 +99,3 @@ namespace UE::GameInput
 	static constexpr float InitialRepeatDelay = (0.2f);
 	static constexpr float SubsequentRepeatDelay = (0.1f);
 }
-
