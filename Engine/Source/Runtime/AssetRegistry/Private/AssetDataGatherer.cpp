@@ -4334,6 +4334,9 @@ uint32 FAssetDataGatherer::Run()
 		while (ShouldBackgroundGatherThreadPauseGathering(bLocalIdle))
 		{
 			UE::AssetRegistry::Impl::EGatherStatus Status = UE::AssetRegistry::Impl::EGatherStatus::Complete;
+			// The pause loop already sleeps as needed; clear the pre-pause tick result so we do not
+			// also sleep on a stale PollDiscovery verdict after the loop exits.
+			TickResult = ETickResult::KeepTicking;
 			if (bLocalIdle)
 			{
 				Status = TryTickOnBackgroundThread();
@@ -4350,15 +4353,17 @@ uint32 FAssetDataGatherer::Run()
 				TRACE_CPUPROFILER_EVENT_SCOPE_STR_CONDITIONAL("FAssetDataGatherer Sleep", bShouldLog);
 				FPlatformProcess::Sleep(bLocalIdle ? IdleSleepTime : PausedSleepTime);
 			}
+		}
 
-			if (TickResult == ETickResult::PollDiscovery)
-			{
-				using namespace UE::AssetDataGather::Private;
-				// The gatherer thread is waiting on results from the discovery thread, and we should sleep rather
-				// than busy wait on it, to reduce contention. TODO: Change this to an event triggered by discovery
-				// results, rather than sleeping for a fixed time interval.
-				FPlatformProcess::Sleep(FGatherSettings::PollDiscoveryPeriodSeconds);
-			}
+		if (TickResult == ETickResult::PollDiscovery)
+		{
+			using namespace UE::AssetDataGather::Private;
+			// The gatherer thread is waiting on results from the discovery thread, and we should sleep rather
+			// than busy wait on it, to reduce contention. TODO: Change this to an event triggered by discovery
+			// results, rather than sleeping for a fixed time interval.
+			// NOTE: this must be outside the pause loop above - the active-gather case (not paused, not idle)
+			// never enters that loop, which left the sleep unreachable and InnerTickLoop busy-spinning.
+			FPlatformProcess::Sleep(FGatherSettings::PollDiscoveryPeriodSeconds);
 		}
 	}
 	return 0;
