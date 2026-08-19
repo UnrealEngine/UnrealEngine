@@ -447,6 +447,14 @@ void FSequencer::InitSequencer(const FSequencerInitParams& InitParams
 			MakeShared<FFrameNumberInterface>(GetDisplayFormatAttr, GetZeroPadFramesAttr, GetTickResolutionAttr, GetDisplayRateAttr)
 			)
 		);
+
+		// Times displayed in the space of a parent sequence must use that sequence's frame rates, which can differ from the focused sequence's
+		ScrubPositionParentNumericTypeInterface = MakeShared<FFrameNumberInterface>(
+			GetDisplayFormatAttr,
+			GetZeroPadFramesAttr,
+			MakeAttributeSP(this, &FSequencer::GetScrubPositionParentTickResolution),
+			MakeAttributeSP(this, &FSequencer::GetScrubPositionParentDisplayRate)
+			);
 	}
 
 
@@ -6253,7 +6261,8 @@ FString FSequencer::GetFrameTimeText() const
 		LocalTime = RootToParentChainTransform->TransformTime(GetGlobalTime().Time, FTransformTimeParams().IgnoreClamps());
 	}
 
-	return GetNumericTypeInterface()->ToString(LocalTime.GetFrame().Value);
+	// LocalTime is in the tick resolution of the scrub position parent, so it must be displayed using that sequence's frame rates
+	return ScrubPositionParentNumericTypeInterface->ToString(LocalTime.GetFrame().Value);
 }
 
 FMovieSceneSequenceID FSequencer::GetScrubPositionParent() const
@@ -6264,7 +6273,50 @@ FMovieSceneSequenceID FSequencer::GetScrubPositionParent() const
 	}
 	return MovieSceneSequenceID::Invalid;
 }
-	
+
+UMovieSceneSequence* FSequencer::GetScrubPositionParentSequence() const
+{
+	if (!ScrubPositionParent.IsSet())
+	{
+		return nullptr;
+	}
+
+	const FMovieSceneSequenceID ParentID = ScrubPositionParent.GetValue();
+	if (ParentID == MovieSceneSequenceID::Root)
+	{
+		return GetRootMovieSceneSequence();
+	}
+
+	if (const FMovieSceneSequenceHierarchy* Hierarchy = CompiledDataManager->FindHierarchy(RootTemplateInstance.GetCompiledDataID()))
+	{
+		return Hierarchy->FindSubSequence(ParentID);
+	}
+
+	return nullptr;
+}
+
+FFrameRate FSequencer::GetScrubPositionParentTickResolution() const
+{
+	UMovieSceneSequence* ParentSequence = GetScrubPositionParentSequence();
+	if (ParentSequence && ParentSequence->GetMovieScene())
+	{
+		return ParentSequence->GetMovieScene()->GetTickResolution();
+	}
+
+	return GetFocusedTickResolution();
+}
+
+FFrameRate FSequencer::GetScrubPositionParentDisplayRate() const
+{
+	UMovieSceneSequence* ParentSequence = GetScrubPositionParentSequence();
+	if (ParentSequence && ParentSequence->GetMovieScene())
+	{
+		return ParentSequence->GetMovieScene()->GetDisplayRate();
+	}
+
+	return GetFocusedDisplayRate();
+}
+
 	
 TArray<FMovieSceneSequenceID> FSequencer::GetScrubPositionParentChain() const
 {

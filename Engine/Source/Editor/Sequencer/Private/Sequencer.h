@@ -1025,7 +1025,16 @@ protected:
 
 	/** The parent sequence that the scrub position display text is relative to */
 	FMovieSceneSequenceID GetScrubPositionParent() const;
-	
+
+	/** The sequence that the scrub position display text is relative to, or nullptr if it is relative to the focused sequence */
+	UMovieSceneSequence* GetScrubPositionParentSequence() const;
+
+	/** The tick resolution of the sequence that the scrub position display text is relative to, falling back to the focused sequence */
+	FFrameRate GetScrubPositionParentTickResolution() const;
+
+	/** The display rate of the sequence that the scrub position display text is relative to, falling back to the focused sequence */
+	FFrameRate GetScrubPositionParentDisplayRate() const;
+
 	/** The parent sequence chain of the current sequence */
 	TArray<FMovieSceneSequenceID> GetScrubPositionParentChain() const;
 	
@@ -1551,6 +1560,9 @@ private:
 	TWeakPtr<IMenu> EntryPopupMenu;
 
 	TArray<TSharedRef<UE::Sequencer::FSequencerNumericTypeInterface>> NumericTypeInterfaces;
+
+	/** Numeric type interface used for displaying times in the space of ScrubPositionParent, which may have different frame rates to the focused sequence */
+	TSharedPtr<INumericTypeInterface<double>> ScrubPositionParentNumericTypeInterface;
 
 	/** Stores a dirty bit for whether the sequencer tree (and other UI bits) may need to be refreshed.  We
 	    do this simply to avoid refreshing the UI more than once per frame. (e.g. during live recording where
