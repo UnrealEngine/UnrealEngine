@@ -20,6 +20,7 @@ class UMassEntitySubsystem : public UMassSubsystemBase
 	GENERATED_BODY()
 
 	//~USubsystem interface
+	UE_API virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	UE_API virtual void PostInitialize() override;
 	UE_API virtual void Deinitialize() override;
@@ -42,6 +43,15 @@ public:
 		check(EntityManager);
 		return *EntityManager.Get();
 	}
+
+	// Worlds created within this scope will opt-in to subsystem creation
+	struct FScopedAllowCreationForWorld : private FNoncopyable
+	{
+		UE_API FScopedAllowCreationForWorld();
+		UE_API ~FScopedAllowCreationForWorld();
+	private:
+		bool bOldForceAllowEntitySubsystemCreation = false;
+	};
 
 protected:
 	TSharedPtr<FMassEntityManager> EntityManager;

@@ -15,6 +15,9 @@ namespace UE::Mass::Private
 	static int32 ConcurrentReserveMaxEntityCount = 1 << 27;
 	static int32 ConcurrentReserveMaxEntitiesPerPage = 1 << 16;
 
+	// All worlds that are opted-in to subsystem creation, regardless of type
+	static bool ForceAllowEntitySubsystemCreation = false;
+
 	namespace
 	{
 		FAutoConsoleVariableRef CVars[] = {
@@ -53,6 +56,11 @@ void UMassEntitySubsystem::GetResourceSizeEx(FResourceSizeEx& CumulativeResource
 {
 	Super::GetResourceSizeEx(CumulativeResourceSize);
 	EntityManager->GetResourceSizeEx(CumulativeResourceSize);
+}
+
+bool UMassEntitySubsystem::ShouldCreateSubsystem(UObject* Outer) const
+{
+	return Super::ShouldCreateSubsystem(Outer) || UE::Mass::Private::ForceAllowEntitySubsystemCreation;
 }
 
 void UMassEntitySubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -114,6 +122,17 @@ void UMassEntitySubsystem::Deinitialize()
 	EntityManager->Deinitialize();
 	EntityManager.Reset();
 	Super::Deinitialize();
+}
+
+UMassEntitySubsystem::FScopedAllowCreationForWorld::FScopedAllowCreationForWorld()
+{
+	bOldForceAllowEntitySubsystemCreation = UE::Mass::Private::ForceAllowEntitySubsystemCreation;
+	UE::Mass::Private::ForceAllowEntitySubsystemCreation = true;
+}
+
+UMassEntitySubsystem::FScopedAllowCreationForWorld::~FScopedAllowCreationForWorld()
+{
+	UE::Mass::Private::ForceAllowEntitySubsystemCreation = bOldForceAllowEntitySubsystemCreation;
 }
 
 #if WITH_MASSENTITY_DEBUG
