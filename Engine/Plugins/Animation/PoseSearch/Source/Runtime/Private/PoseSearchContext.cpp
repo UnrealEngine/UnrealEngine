@@ -6,8 +6,6 @@
 #include "BoneContainer.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
-#include "Features/IModularFeatures.h"
-#include "PoseSearch/PoseSearchAnimContextProvider.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchFeatureChannel_Heading.h"
 #include "PoseSearch/PoseSearchFeatureChannel_PermutationTime.h"
@@ -53,18 +51,6 @@ const FTransform& GetContextTransform(const UObject* AnimContext, bool bCheckIsI
 			return SkeletalMeshComponent->GetComponentTransform();
 		}
 		return Actor->GetTransform();
-	}
-
-	// Non-actor hosts (e.g. scene graph entity anim modifiers) supply their transform via a registered provider
-	IModularFeatures& ModularFeatures = IModularFeatures::Get();
-	const int32 NumTransformProviders = ModularFeatures.GetModularFeatureImplementationCount(IPoseSearchAnimContextTransformProvider::FeatureName);
-	for (int32 ProviderIndex = 0; ProviderIndex < NumTransformProviders; ++ProviderIndex)
-	{
-		const IPoseSearchAnimContextTransformProvider* TransformProvider = static_cast<const IPoseSearchAnimContextTransformProvider*>(ModularFeatures.GetModularFeatureImplementation(IPoseSearchAnimContextTransformProvider::FeatureName, ProviderIndex));
-		if (const FTransform* AnimContextTransform = TransformProvider->GetAnimContextTransform(AnimContext))
-		{
-			return *AnimContextTransform;
-		}
 	}
 
 	unimplemented();
