@@ -3871,7 +3871,11 @@ namespace Chaos
 		{
 			return;
 		}
-		static const FLinearColor ActiveConstraintColor = FColor::Turquoise;
+		// Hue identifies the constraint family, while inactive constraints of every family share the same silver.
+		static const FLinearColor ActiveVertexSpringColor = FColor::Turquoise;
+		static const FLinearColor ActiveVertexFaceSpringColor = FColor::Orange;
+		static const FLinearColor ActiveFaceSpringColor = FColor::Yellow;
+		static const FLinearColor ActiveRepulsionColor = FColor::Red;
 		static const FLinearColor InactiveConstraintColor = FColor::Silver;
 		for (const FClothingSimulationCloth* const Cloth : Solver->GetCloths())
 		{
@@ -3906,7 +3910,7 @@ namespace Chaos
 						const bool bIsActive = Stiffness > (Softs::FSolverReal)0.f;
 						const FVec3 Pos0 = GetWorldPosition(*Solver, P1);
 						const FVec3 Pos1 = GetWorldPosition(*Solver, P2);
-						const FLinearColor& ConstraintColor = bIsActive ? ActiveConstraintColor : InactiveConstraintColor;
+						const FLinearColor& ConstraintColor = bIsActive ? ActiveVertexSpringColor : InactiveConstraintColor;
 						DrawLine(Context.PDI, Pos0, Pos1, ConstraintColor);
 						DrawPoint(Context.PDI, Pos0, ConstraintColor, nullptr);
 						DrawPoint(Context.PDI, Pos1, ConstraintColor, nullptr);
@@ -3939,7 +3943,7 @@ namespace Chaos
 						const bool bIsActive = Stiffness > (Softs::FSolverReal)0.f;
 						const FVec3 Pos0 = GetWorldPosition(*Solver, P1);
 						const FVec3 Pos1 = GetWorldPosition(*Solver, P);
-						const FLinearColor& ConstraintColor = bIsActive ? ActiveConstraintColor : InactiveConstraintColor;
+						const FLinearColor& ConstraintColor = bIsActive ? ActiveVertexFaceSpringColor : InactiveConstraintColor;
 						DrawLine(Context.PDI, Pos0, Pos1, ConstraintColor);
 						DrawPoint(Context.PDI, Pos0, ConstraintColor, nullptr);
 						DrawPoint(Context.PDI, Pos1, ConstraintColor, nullptr);
@@ -3976,7 +3980,7 @@ namespace Chaos
 						const bool bIsActive = Stiffness > (Softs::FSolverReal)0.f;
 						const FVec3 Pos0 = GetWorldPosition(*Solver, Ps);
 						const FVec3 Pos1 = GetWorldPosition(*Solver, Pt);
-						const FLinearColor& ConstraintColor = bIsActive ? ActiveConstraintColor : InactiveConstraintColor;
+						const FLinearColor& ConstraintColor = bIsActive ? ActiveFaceSpringColor : InactiveConstraintColor;
 						DrawLine(Context.PDI, Pos0, Pos1, ConstraintColor);
 						DrawPoint(Context.PDI, Pos0, ConstraintColor, nullptr);
 						DrawPoint(Context.PDI, Pos1, ConstraintColor, nullptr);
@@ -4007,7 +4011,7 @@ namespace Chaos
 						const Softs::FSolverReal DistSq = Softs::FSolverVec3::DistSquared(P1, P);
 						const FVec3 Pos0 = GetWorldPosition(*Solver, P1);
 						const FVec3 Pos1 = GetWorldPosition(*Solver, P);
-						const FLinearColor& ConstraintColor = IsActive[ConstraintIndex] ? ActiveConstraintColor : InactiveConstraintColor;
+						const FLinearColor& ConstraintColor = IsActive[ConstraintIndex] ? ActiveRepulsionColor : InactiveConstraintColor;
 						DrawLine(Context.PDI, Pos0, Pos1, ConstraintColor);
 						DrawPoint(Context.PDI, Pos0, ConstraintColor, nullptr);
 						DrawPoint(Context.PDI, Pos1, ConstraintColor, nullptr);

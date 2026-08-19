@@ -470,7 +470,7 @@ const FVisualizationOption FVisualizationOption::OptionData[] =
 			Visualization.DrawClothClothConstraints(Context);
 		}),
 		LOCTEXT("ChaosVisName_DrawClothClothConstraints", "Cloth-Cloth constraints"), 
-		LOCTEXT("ChaosVisName_DrawClothClothConstraints_Tooltip", "Draw cloth-cloth constraints.")),
+		LOCTEXT("ChaosVisName_DrawClothClothConstraints_Tooltip", "Draw cloth-cloth constraints, colored by constraint type: turquoise for vertex-vertex springs, orange for vertex-face springs, yellow for face-face springs, and red for tetrahedral repulsion constraints. Constraints of any type that are currently inactive (zero stiffness) are drawn in silver instead.")),
 	FVisualizationOption(
 		FClothVisualizationDebugDraw::CreateLambda([](const FClothEditorSimulationVisualization&, const ::Chaos::FClothVisualizationNoGC& Visualization, const ::Chaos::FClothVisualizationNoGC::FDrawContext& Context)
 		{
