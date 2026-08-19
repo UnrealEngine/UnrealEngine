@@ -1041,7 +1041,7 @@ FVertexFactoryIntermediates GetVertexFactoryIntermediates(FVertexFactoryInput In
 		ComputeBillboardUVs(Input, PrevParticleSize, SubImageIndex, UVScale, PrevUVForPosition, PrevUVForTexturing, PrevUVForTexturingUnflipped);
 			
 		const float2x3 PrevTangents = float2x3(PrevRight, PrevUp);
-		const float3 PrevVertexOffset = PrevCameraOffset + mul(abs(PrevParticleSize) * (PrevUVForPosition - PivotOffset), PrevTangents);
+		const float3 PrevVertexOffset = PrevCameraOffset + mul(abs(PrevParticleSize) * PixelSizeRatio * (PrevUVForPosition - PrevPivotOffset), PrevTangents);
 		
 		Intermediates.PreviousVertexWorldPosition = LWCAdd(PrevParticlePosition, PrevVertexOffset);
 	}
