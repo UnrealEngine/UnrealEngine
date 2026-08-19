@@ -378,6 +378,57 @@ bool FSceneGraphMassDeferredCreationTest::RunTest(const FString& Parameters)
 }
 
 //-----------------------------------------------------------------------------
+// A signal raised while the state is still Accumulating (component initialization runs before the entity requests its Mass creation,
+// e.g. mesh_component::RefreshMaterialCache signals MeshVisualPropertyChanged from OnInitializedInternal) queues like any other
+// pre-creation contribution and is delivered once by the build.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassAccumulatingSignalTest, TEST_NAME_ROOT ".ComponentInitialization.SignalBeforeCreationQueues", WorldTestFlags)
+bool FSceneGraphMassAccumulatingSignalTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	verse::entity* Child = Fixture.CreateContributingChild(*this);
+	if (!Child)
+	{
+		return false;
+	}
+
+	const FName TestSignalName(TEXT("SceneGraphMassTestSignal"));
+	int32 SignalReceivedCount = 0;
+	UMassSignalSubsystem* SignalSubsystem = Fixture.WorldWrapper.GetTestWorld()->GetSubsystem<UMassSignalSubsystem>();
+	UTEST_NOT_NULL(TEXT("The test world has a Mass signal subsystem"), SignalSubsystem);
+	const FDelegateHandle SignalHandle = SignalSubsystem->GetSignalDelegateByName(TestSignalName).AddLambda(
+		[&SignalReceivedCount](FName SignalName, TConstArrayView<FMassEntityHandle> Entities)
+		{
+			SignalReceivedCount += Entities.Num();
+		});
+
+	// The delegate captures the stack-local counter by reference and the subsystem outlives this scope: unbind on every return path.
+	ON_SCOPE_EXIT
+	{
+		SignalSubsystem->GetSignalDelegateByName(TestSignalName).Remove(SignalHandle);
+	};
+
+	// A contribution guarantees the aggregator exists in the Accumulating phase, mirroring component initialization order.
+	UE::SceneGraphAPI::Mass::AddTag<FMassRenderISMCandidateTag>(Child);
+	UTEST_TRUE(TEXT("The aggregator state exists before the entity is added to the scene"), UE::SceneGraphAPI::Mass::HasMassState(Child));
+	UE::SceneGraphAPI::Mass::Signal(Child, TestSignalName);
+	UTEST_EQUAL(TEXT("The signal is queued, not delivered, while the state is accumulating"), SignalReceivedCount, 0);
+
+	UTEST_TRUE(TEXT("Adding the entity to the scene succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+	Fixture.EntityManager->FlushCommands();
+
+	UTEST_TRUE(TEXT("The Mass entity is built"), UE::SceneGraphAPI::Mass::GetEntityView(Child).IsValid());
+	UTEST_EQUAL(TEXT("The signal queued while accumulating is delivered once by the build"), SignalReceivedCount, 1);
+	return true;
+}
+
+//-----------------------------------------------------------------------------
 // Legacy live-mutation repro: with the deferral rolled back, mutating a live entity during Mass processing calls the synchronous AddTagToEntity and trips the sync-API check.
 //-----------------------------------------------------------------------------
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassLiveMutationDuringProcessingReproTest, TEST_NAME_ROOT ".LiveMutationDuringProcessing.ReproLegacyAssert", WorldTestFlags)

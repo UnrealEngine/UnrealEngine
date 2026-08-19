@@ -1027,12 +1027,13 @@ void Signal(TNotNull<const verse::entity*> Entity, FName SignalName)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphMass::Signal);
 
+	// Accumulating admits component-initialization signals (raised before the entity requests its Mass creation), queued below like any other pre-creation contribution.
 	// The handle fallback admits the mid-sync-build window: while the creation observers run, the state reads
 	// Consumed with the handle set and the entity built.
 	// Legacy assigned the handle only after the build, so it dropped those signals;
 	// with the up-front reservation they are queued for post-initialization delivery below.
 	FEntityMassState* StatePtr = GetState(Entity);
-	if (StatePtr == nullptr || (!StatePtr->IsLive() && !StatePtr->IsBuildPending() && !StatePtr->EntityHandle.IsSet()))
+	if (StatePtr == nullptr || (!StatePtr->IsLive() && !StatePtr->IsAccumulating() && !StatePtr->EntityHandle.IsSet()))
 	{
 		UE_CVLOG_UELOGF(UE::SceneGraph::Private::ShouldCreateMassEntity(), Entity, LogSceneGraphMass, Error,
 			"%hs: Failed - Called before the Mass entity gets created (or after it got destroyed)", __FUNCTION__);
@@ -1045,10 +1046,10 @@ void Signal(TNotNull<const verse::entity*> Entity, FName SignalName)
 		return;
 	}
 
-	// A build is in flight: either the deferred Create command has not run yet (BuildPending), or a synchronous
-	// build is mid-creation-observers higher up this call stack (Consumed with the handle set).
+	// The entity is not built yet: creation has not been requested (Accumulating), a build is queued (BuildPending),
+	// or a synchronous build is mid-creation-observers higher up this call stack (Consumed with the handle set).
 	// Queue the signal with the initialization signals the build emits after applying the initial values and
-	// sparse elements, so listeners observe a fully initialized entity on both build paths.
+	// sparse elements, so listeners observe a fully initialized entity on every path.
 	// The build owns these signals rather than the deferred-broadcast path below: they die with a canceled
 	// build (the pushed lambda only drops them through its built-check) and stay correct if the deferral CVar
 	// is flipped off while a build is pending.
