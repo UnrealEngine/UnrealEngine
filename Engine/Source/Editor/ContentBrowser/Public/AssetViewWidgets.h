@@ -246,6 +246,9 @@ protected:
 	/** Generate a widget to inject extra external state indicator on the asset. */
 	TSharedRef<SWidget> GenerateExtraStateIconWidget(TAttribute<float> InMaxExtraStateIconWidth) const;
 
+	/** Refresh ExtraStateIconBox's content. */
+	void RefreshExtraStateIconWidget();
+
 	/** Generate a widget to inject extra external state indicator on the asset tooltip. */
 	TSharedRef<SWidget> GenerateExtraStateTooltipWidget() const;
 
@@ -416,6 +419,12 @@ protected:
 
 	/** Widget rendering the EAssetAccessSpecifier as text */
 	TSharedPtr<STextBlock> AssetAccessSpecifierText;
+
+	/** Widget holding the extra-state icons from AssetViewExtraStateGenerator. */
+	TSharedPtr<SBox> ExtraStateIconBox;
+
+	/** Cached max-width attribute for extra-state icons. */
+	TAttribute<float> ExtraStateIconMaxWidth;
 };
 
 

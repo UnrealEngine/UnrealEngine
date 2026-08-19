@@ -247,13 +247,14 @@ TSharedRef<SWidget> FAssetViewItemHelper::CreateListTileItemContents(T* const In
 		.HAlign(HAlign_Left)
 		.VAlign(VAlign_Top)
 		[
-			SNew(SBox)
+			SAssignNew(InTileOrListItem->ExtraStateIconBox, SBox)
 			.MaxDesiredWidth(InTileOrListItem, &T::GetExtraStateIconMaxSize)
 			.MaxDesiredHeight(InTileOrListItem, &T::GetExtraStateIconMaxSize)
 			[
 				InTileOrListItem->GenerateExtraStateIconWidget(TAttribute<float>(InTileOrListItem, &T::GetExtraStateIconWidth))
 			]
 		];
+		InTileOrListItem->ExtraStateIconMaxWidth = TAttribute<float>(InTileOrListItem, &T::GetExtraStateIconWidth);
 
 		// Add the icon for the asset's EAssetAccessSpecifier
 		if (bShowAssetAccessSpecifier)
@@ -603,8 +604,9 @@ void SAssetViewItem::OnAssetDataChanged()
 		ClassTextWidget->SetText(GetAssetClassText());
 	}
 
-
 	CacheDisplayTags();
+
+	RefreshExtraStateIconWidget();
 }
 
 void SAssetViewItem::DirtyStateChanged()
@@ -785,6 +787,14 @@ TSharedRef<SWidget> SAssetViewItem::GenerateExtraStateIconWidget(TAttribute<floa
 		}
 	}
 	return SNullWidget::NullWidget;
+}
+
+void SAssetViewItem::RefreshExtraStateIconWidget()
+{
+	if (ExtraStateIconBox.IsValid() && ExtraStateIconMaxWidth.IsSet())
+	{
+		ExtraStateIconBox->SetContent(GenerateExtraStateIconWidget(ExtraStateIconMaxWidth));
+	}
 }
 
 TSharedRef<SWidget> SAssetViewItem::GenerateExtraStateTooltipWidget() const
@@ -3209,6 +3219,7 @@ TSharedRef<SWidget> SAssetColumnItem::GenerateWidgetForColumn( const FName& Colu
 
 		// Make icon overlays (eg, SCC and dirty status) a reasonable size in relation to the icon size (note: it is assumed this icon is square)
 		const float IconOverlaySize = IconBrush->ImageSize.X * 0.6f;
+		ExtraStateIconMaxWidth = TAttribute<float>(IconOverlaySize);
 
 		Content = SNew(SHorizontalBox)
 			.AddMetaData<FTagMetaData>(FTagMetaData(AssetItem->GetItem().GetVirtualPath()))
@@ -3232,7 +3243,7 @@ TSharedRef<SWidget> SAssetColumnItem::GenerateWidgetForColumn( const FName& Colu
 				.HAlign(HAlign_Left)
 				.VAlign(VAlign_Top)
 				[
-					SNew(SBox)
+					SAssignNew(ExtraStateIconBox, SBox)
 					.HeightOverride(IconOverlaySize)
 					.MaxDesiredWidth(IconOverlaySize)
 					[
