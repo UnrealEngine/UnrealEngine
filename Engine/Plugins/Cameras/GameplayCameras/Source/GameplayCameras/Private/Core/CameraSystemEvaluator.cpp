@@ -614,7 +614,10 @@ void FCameraSystemEvaluator::DebugUpdate(const FCameraSystemDebugUpdateParams& P
 	RootDebugBlock->RootDebugDraw(RootParams, Renderer);
 
 #ifdef WITH_SLATEIM
-	CreateSlateIMDebugWindow();
+	if (GGameplayCamerasDebugEnable)
+	{
+		CreateSlateIMDebugWindow();
+	}
 #endif
 }
 
