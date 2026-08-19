@@ -95,13 +95,11 @@ namespace UE::Audio::Insights
 		.Padding(IconName != NAME_None ? 10.0f : 0.0f, 2.0f)
 		.FillWidth(0.9f)
 		[
-			ValueText.IsEmpty()
-
-			? SNew(STextBlock)
+			SNew(STextBlock)
 			.Text_Lambda([this, InRowData, Column]()
 			{
 				const FColumnData& ColumnData = GetColumns()[Column];
-				const FText ValueText = ColumnData.GetDisplayValue(InRowData.Get());
+				const FText ValueText = ColumnData.GetDisplayValue.IsSet() ? ColumnData.GetDisplayValue(InRowData.Get()) : FText::GetEmpty();
 
 				return ValueText;
 			})
@@ -110,8 +108,6 @@ namespace UE::Audio::Insights
 				const FColumnData& ColumnData = GetColumns()[Column];
 				return ColumnData.GetDisplayValue.IsSet() ? ColumnData.GetDisplayValue(InRowData.Get()) : FText::GetEmpty();
 			})
-
-			: SNullWidget::NullWidget
 		];
 	}
 
@@ -516,7 +512,7 @@ namespace UE::Audio::Insights
 			.Text_Lambda([this, InRowData, Column]()
 			{
 				const FColumnData& ColumnData = GetColumns()[Column];
-				const FText ValueText = ColumnData.GetDisplayValue(InRowData.Get());
+				const FText ValueText = ColumnData.GetDisplayValue.IsSet() ? ColumnData.GetDisplayValue(InRowData.Get()) : FText::GetEmpty();
 
 				return ValueText;
 			})
