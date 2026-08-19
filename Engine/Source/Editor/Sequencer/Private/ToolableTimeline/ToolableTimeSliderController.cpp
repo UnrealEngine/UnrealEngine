@@ -438,12 +438,24 @@ FReply FToolableTimeSliderController::OnMouseButtonDown(SWidget& OwnerWidget
 			PendingToolFactory = FactoryToActivate;
 			PendingTool = NewPendingTool;
 
-			// IMPORTANT:
-			// once a pending tool has been armed, do NOT fall through into scrub handling
-			return FReply::Handled()
-				.CaptureMouse(OwnerWidget.AsShared())
-				.UseHighPrecisionMouseMovement(OwnerWidget.AsShared())
-				.PreventThrottling();
+			// Give the pending tool the real press now so it can create its mouse-down operation
+			// with the true initial time and pointer position. Only activation remains deferred.
+			OutReply = PendingTool->OnMouseButtonDown(OwnerWidget, InGeometry, InPointerEvent);
+			if (!ensureMsgf(OutReply.IsEventHandled()
+				, TEXT("Tool '%s' wants deferred drag threshold activation but did not handle its pre-activation mouse-down. The tool will never activate.")
+				, *NewPendingTool->GetIdentifier().ToString()))
+			{
+				ResetPendingToolActivation();
+				return FReply::Unhandled();
+			}
+
+			// Threshold detection and the eventual button-up depend on receiving mouse events even
+			// after the cursor leaves the widget. Guarantee capture here rather than trusting each
+			// tool's reply to request it.
+			OutReply.CaptureMouse(OwnerWidget.AsShared());
+
+			// IMPORTANT: once a pending tool has been armed, do NOT fall through into scrub handling
+			return OutReply;
 		}
 
 		const FFrameTime InputTickTime = ComputeMouseFrameTime(MouseInput, /*bInCheckSnapping=*/true);
@@ -505,10 +517,7 @@ FReply FToolableTimeSliderController::OnMouseButtonDown(SWidget& OwnerWidget
 			// Let the base controller own drag-mode selection and drag-begin notification.
 			LastMousePosition = MouseDownPosition.GetValue();
 
-			return FReply::Handled()
-				.CaptureMouse(OwnerWidget.AsShared())
-				.UseHighPrecisionMouseMovement(OwnerWidget.AsShared())
-				.PreventThrottling();
+			return Utils::MakeDragCaptureReply(OwnerWidget.AsShared());
 		}
 	}
 
@@ -693,16 +702,11 @@ FReply FToolableTimeSliderController::OnMouseMoveImpl(SWidget& OwnerWidget
 	// 1) If a tool candidate is pending, only activate it after drag threshold
 	if (ShouldBeginPendingToolActivation(InPointerEvent))
 	{
+		// The pending tool already received the original mouse-down and owns that operation.
+		// Activate it now, then let this threshold-crossing event fall through as its first move.
 		const FFrameTime InputTickTime = ComputeMouseFrameTime(MouseInput, /*bInCheckSnapping=*/true);
 
 		ActivateTool(PendingTool.ToSharedRef(), MouseInput, InputTickTime);
-
-		const FReply BeginReply = ActiveTool->OnMouseButtonDown(OwnerWidget, InGeometry, InPointerEvent);
-		if (!BeginReply.IsEventHandled())
-		{
-			DeactivateTool();
-			return FReply::Unhandled();
-		}
 
 		// Once the tool has successfully taken over the mouse-down interaction, the
 		// controller's original hit target becomes stale and must not keep steering
@@ -723,10 +727,7 @@ FReply FToolableTimeSliderController::OnMouseMoveImpl(SWidget& OwnerWidget
 
 		LastMousePosition = InPointerEvent.GetScreenSpacePosition();
 
-		OutReply = FReply::Handled()
-			.CaptureMouse(MouseInput.OwnerWidget)
-			.UseHighPrecisionMouseMovement(MouseInput.OwnerWidget)
-			.PreventThrottling();
+		OutReply = Utils::MakeDragCaptureReply(MouseInput.OwnerWidget);
 	}
 	else if ((bLeftMouseDown || bMiddleMouseDown) && ScrubDragOperation.IsSet())
 	{
@@ -741,10 +742,7 @@ FReply FToolableTimeSliderController::OnMouseMoveImpl(SWidget& OwnerWidget
 			LastCommittedScrubTime = ScrubTime;
 		}
 
-		return FReply::Handled()
-			.CaptureMouse(MouseInput.OwnerWidget)
-			.UseHighPrecisionMouseMovement(MouseInput.OwnerWidget)
-			.PreventThrottling();
+		return Utils::MakeDragCaptureReply(MouseInput.OwnerWidget);
 	}
 	else if (bLeftMouseDown || bMiddleMouseDown)
 	{
@@ -763,10 +761,7 @@ FReply FToolableTimeSliderController::OnMouseMoveImpl(SWidget& OwnerWidget
 				*SequencerSettings
 			);
 
-			return FReply::Handled()
-				.CaptureMouse(MouseInput.OwnerWidget)
-				.UseHighPrecisionMouseMovement(MouseInput.OwnerWidget)
-				.PreventThrottling();
+			return Utils::MakeDragCaptureReply(MouseInput.OwnerWidget);
 		}
 	}
 
@@ -1234,10 +1229,7 @@ FReply FToolableTimeSliderController::TryBeginScrub(const FMouseInputData& InMou
 		LastCommittedScrubTime = ScrubTime;
 	}
 
-	return FReply::Handled()
-		.CaptureMouse(InMouseInput.OwnerWidget)
-		.UseHighPrecisionMouseMovement(InMouseInput.OwnerWidget)
-		.PreventThrottling();
+	return Utils::MakeDragCaptureReply(InMouseInput.OwnerWidget);
 }
 
 FReply FToolableTimeSliderController::TryBeginMarkDrag(const FMouseInputData& InMouseInput)
@@ -1266,10 +1258,7 @@ FReply FToolableTimeSliderController::TryBeginMarkDrag(const FMouseInputData& In
 	TimeSliderArgs.OnMarkBeginDrag.ExecuteIfBound();
 	KeyAndMarkDragOperation = MakeUnique<FToolableTimelineKeyAndMarkDragOperation<FChannelKeyCache>>(InMouseInput, GetViewRange(), ActiveDragTarget->MarkIndex);
 
-	return FReply::Handled()
-		.CaptureMouse(InMouseInput.OwnerWidget)
-		.UseHighPrecisionMouseMovement(InMouseInput.OwnerWidget)
-		.PreventThrottling();
+	return Utils::MakeDragCaptureReply(InMouseInput.OwnerWidget);
 }
 
 TSharedPtr<FSequencerEditorViewModel> FToolableTimeSliderController::GetSequencerViewModel() const

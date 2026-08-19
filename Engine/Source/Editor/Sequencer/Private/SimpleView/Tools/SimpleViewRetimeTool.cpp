@@ -42,6 +42,16 @@ FSimpleViewRetimeTool::~FSimpleViewRetimeTool()
 	RetimeData = nullptr;
 }
 
+void FSimpleViewRetimeTool::EnsureRetimeData()
+{
+	if (!RetimeData)
+	{
+		RetimeData = NewObject<USimpleViewRetimeData>();
+		RetimeData->SetFlags(RF_Transactional);
+		RetimeData->AddToRoot();
+	}
+}
+
 FName FSimpleViewRetimeTool::GetIdentifier() const
 {
 	return FSimpleViewRetimeToolFactory::StaticToolId;
@@ -72,24 +82,21 @@ void FSimpleViewRetimeTool::UnbindCommands(const TSharedRef<FUICommandList>& InC
 	InCommandBindings->UnmapAction(SimpleViewEditorCommands.Tool_DeleteAnchor);
 }
 
-void FSimpleViewRetimeTool::NotifyToolActivated(const FMouseInputData& InMouseInput, const FFrameTime& InInputTickTime)
+void FSimpleViewRetimeTool::NotifyToolActivated(const FMouseInputData&, const FFrameTime& InInputTickTime)
 {
-	if (!RetimeData)
+	EnsureRetimeData();
+
+	// Deferred activation occurs after this tool has already received the real mouse-down.
+	// Preserve that operation; it owns the true initial time and pointer position.
+	if (MouseDownOp.IsSet())
 	{
-		RetimeData = NewObject<USimpleViewRetimeData>();
-		RetimeData->SetFlags(RF_Transactional);
-		RetimeData->AddToRoot();
+		bPendingInitialRangeDrag = false;
+		return;
 	}
 
-	// If we already have a mouse-down drag op from the original press, use its initial tick time.
-	// That is the true start location for the initial retime range.
-	const FFrameTime InitialRangeStartTime = MouseDownOp.IsSet()
-		? MouseDownOp->GetInitialTickTime()
-		: InInputTickTime;
-
 	RetimeData->ResetAnchors();
-	RetimeData->AddAnchor(InitialRangeStartTime);
-	RetimeData->AddAnchor(InitialRangeStartTime);
+	RetimeData->AddAnchor(InInputTickTime);
+	RetimeData->AddAnchor(InInputTickTime);
 
 	bPendingInitialRangeDrag = true;
 
@@ -134,8 +141,6 @@ bool FSimpleViewRetimeTool::ShouldShowDragRangeIndicator() const
 
 TRange<FFrameTime> FSimpleViewRetimeTool::GetDragIndicatorTickRange(const FMouseInputData& InMouseInput) const
 {
-	(void)InMouseInput;
-
 	if (!ShouldShowDragRangeIndicator())
 	{
 		return TRange<FFrameTime>();
@@ -363,14 +368,17 @@ FReply FSimpleViewRetimeTool::OnMouseButtonDown(SWidget& OwnerWidget
 
 	const FMouseInputData MouseInput(GetTimelineChecked(), InGeometry, InPointerEvent);
 
-	// Early out if they clicked the close button on an anchor
-	/*const int32 HoveredAnchorIndex = RetimeData
-		? RetimeData->GetIndexOfAnchorCloseButtonUnderPointer(MouseInput)
-		: INDEX_NONE;
-	if (HoveredAnchorIndex != INDEX_NONE && RemoveAnchors({ HoveredAnchorIndex }))
+	// Deferred tools receive the real mouse-down before activation. Initialize the range and
+	// operation now so all origin state comes from this event rather than the later threshold move.
+	if (!IsToolActivated())
 	{
-		return FReply::Handled();
-	}*/
+		if (!CreateInitialRangeMouseDownOperation(MouseInput))
+		{
+			return FReply::Unhandled();
+		}
+
+		return ToolableTimeline::Utils::MakeDragCaptureReply(OwnerWidget.AsShared());
+	}
 
 	if (IsPendingInitialRangeCreation())
 	{
@@ -407,10 +415,7 @@ FReply FSimpleViewRetimeTool::OnMouseButtonDown(SWidget& OwnerWidget
 	{
 		SyncLatticeState();
 
-		return FReply::Handled()
-			.CaptureMouse(OwnerWidget.AsShared())
-			.UseHighPrecisionMouseMovement(OwnerWidget.AsShared())
-			.PreventThrottling();
+		return ToolableTimeline::Utils::MakeDragCaptureReply(OwnerWidget.AsShared());
 	}
 
 	if (CanMouseInputTriggerClose(MouseInput))
@@ -469,19 +474,13 @@ FReply FSimpleViewRetimeTool::OnMouseMove(SWidget& OwnerWidget
 
 		UpdateInitialRangeCreationWhileDragging(MouseInput);
 
-		return FReply::Handled()
-			.CaptureMouse(OwnerWidget.AsShared())
-			.UseHighPrecisionMouseMovement(OwnerWidget.AsShared())
-			.PreventThrottling();
+		return ToolableTimeline::Utils::MakeDragCaptureReply(OwnerWidget.AsShared());
 	}
 
 	// Normal drag op handling
 	if (MouseDownOp.IsSet())
 	{
-		FReply Reply = FReply::Handled()
-			.CaptureMouse(OwnerWidget.AsShared())
-			.UseHighPrecisionMouseMovement(OwnerWidget.AsShared())
-			.PreventThrottling();
+		FReply Reply = ToolableTimeline::Utils::MakeDragCaptureReply(OwnerWidget.AsShared());
 
 		if (MouseDownOp->IsDragging())
 		{
@@ -979,6 +978,40 @@ void FSimpleViewRetimeTool::CreateMouseDragOperation(const FMouseInputData& InMo
 	ActiveDragTarget = InTarget;
 }
 
+bool FSimpleViewRetimeTool::CreateInitialRangeMouseDownOperation(const FMouseInputData& InMouseInput)
+{
+	bPendingInitialRangeDrag = false;
+
+	EnsureRetimeData();
+
+	const TSharedRef<FToolableTimeSliderController> TimeSliderController = InMouseInput.Timeline->GetTimeSliderController();
+
+	// Seed both anchors with the unsnapped press time before creating MouseDownOp, which copies the
+	// anchors at construction. The operation computes its own InitialTickTime from the same unsnapped
+	// input event, so anchors and operation agree on the origin by construction and the anchors never
+	// need to be re-synced from the operation afterwards. Initial-range updates floor this value to
+	// the display frame containing the press.
+	const FFrameTime MouseDownTime = TimeSliderController->ComputeMouseFrameTime(InMouseInput, /*bInCheckSnapping=*/false);
+
+	RetimeData->ResetAnchors();
+	RetimeData->AddAnchor(MouseDownTime);
+	RetimeData->AddAnchor(MouseDownTime);
+
+	FResolvedDragTarget InitialTarget;
+	InitialTarget.DragMode = FSimpleViewRetimeDragOperation::EDragMode::None;
+	InitialTarget.bAllowNoneDragMode = true;
+
+	CreateMouseDragOperation(InMouseInput, InitialTarget);
+
+	if (!MouseDownOp.IsSet())
+	{
+		ResetDragOperation();
+		return false;
+	}
+
+	return true;
+}
+
 void FSimpleViewRetimeTool::ResetDragOperation()
 {
 	UpdateKeyTimeThrottle.Reset();
@@ -1113,34 +1146,16 @@ bool FSimpleViewRetimeTool::IsPendingInitialRangeCreation() const
 
 FReply FSimpleViewRetimeTool::BeginInitialRangeCreation(const FMouseInputData& InMouseInput)
 {
-	bPendingInitialRangeDrag = false;
-
-	FResolvedDragTarget InitialTarget;
-	InitialTarget.DragMode = FSimpleViewRetimeDragOperation::EDragMode::None;
-	InitialTarget.bAllowNoneDragMode = true;
-
-	CreateMouseDragOperation(InMouseInput, InitialTarget);
-
-	if (!MouseDownOp.IsSet() || !RetimeData || RetimeData->GetAnchorCount() < 2)
+	if (!CreateInitialRangeMouseDownOperation(InMouseInput))
 	{
-		ResetDragOperation();
-
 		return FReply::Unhandled();
 	}
-
-	// Make absolutely sure the initial anchors are seeded from the drag op's original mouse-down time.
-	const FFrameTime InitialRangeStartTime = MouseDownOp->GetInitialTickTime();
-	RetimeData->SetFirstAnchor(InitialRangeStartTime);
-	RetimeData->SetLastAnchor(InitialRangeStartTime);
 
 	MouseDownOp->ForceDragStart();
 
 	SyncLatticeState();
 
-	return FReply::Handled()
-		.CaptureMouse(InMouseInput.OwnerWidget)
-		.UseHighPrecisionMouseMovement(InMouseInput.OwnerWidget)
-		.PreventThrottling();
+	return ToolableTimeline::Utils::MakeDragCaptureReply(InMouseInput.OwnerWidget);
 }
 
 void FSimpleViewRetimeTool::UpdateInitialRangeCreationWhileDragging(const FMouseInputData& InMouseInput)
@@ -1235,32 +1250,14 @@ FReply FSimpleViewRetimeTool::RestartRangeCreation(const FMouseInputData& MouseI
 
 	StopDragIfPossible();
 
-	const TSharedRef<FToolableTimeSliderController> TimeSliderController = MouseInput.Timeline->GetTimeSliderController();
-
-	const FFrameTime ClickTime = TimeSliderController->ComputeMouseFrameTime(MouseInput, /*bInCheckSnapping=*/true);
-
-	RetimeData->ResetAnchors();
-	RetimeData->AddAnchor(ClickTime);
-	RetimeData->AddAnchor(ClickTime);
-
-	FResolvedDragTarget InitialTarget;
-	InitialTarget.DragMode = FSimpleViewRetimeDragOperation::EDragMode::None;
-	InitialTarget.bAllowNoneDragMode = true;
-
-	CreateMouseDragOperation(MouseInput, InitialTarget);
-
-	if (!MouseDownOp.IsSet())
+	if (!CreateInitialRangeMouseDownOperation(MouseInput))
 	{
-		ResetDragOperation();
 		return FReply::Unhandled();
 	}
 
 	MouseDownOp->ForceDragStart();
 
-	return FReply::Handled()
-		.CaptureMouse(MouseInput.OwnerWidget)
-		.UseHighPrecisionMouseMovement(MouseInput.OwnerWidget)
-		.PreventThrottling();
+	return ToolableTimeline::Utils::MakeDragCaptureReply(MouseInput.OwnerWidget);
 }
 
 bool FSimpleViewRetimeTool::IsDraggingOutsideToolRange(const FMouseInputData& InMouseInput, const FResolvedDragTarget& InTarget) const

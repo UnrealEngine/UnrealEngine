@@ -6,8 +6,10 @@
 #include "MVVM/ViewModelPtr.h"
 
 class FCurveEditor;
+class FReply;
 class ISequencer;
 class FSequencer;
+class SWidget;
 struct FSequencerSelectedKey;
 
 namespace UE::Sequencer
@@ -95,6 +97,16 @@ bool RemoveFrameStringLeadingZeros(const ISequencer& InSequencer, FString& InOut
 TRange<FFrameNumber> MakeTickRangeFromDisplayFrame(const FFrameNumber InDisplayFrame
 	, const FFrameRate& InDisplayRate, const FFrameRate& InTickResolution);
 
+/**
+ * @return True if the Control modifier must be held to move keys, based on the toolable timeline settings.
+ *         Defaults to true when the settings are unavailable.
+ */
 bool ShouldUseControlModifierToMoveKeys();
+
+/**
+ * @return The standard handled reply for starting a mouse drag interaction.
+ *         Captures the mouse with high precision movement and throttling prevention.
+ */
+FReply MakeDragCaptureReply(const TSharedRef<SWidget>& InOwnerWidget);
 
 } // namespace UE::Sequencer::ToolableTimeline
