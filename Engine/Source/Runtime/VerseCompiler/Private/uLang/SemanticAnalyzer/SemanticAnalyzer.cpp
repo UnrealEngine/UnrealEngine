@@ -4838,7 +4838,7 @@ private:
             {Package->_Name,
              ParametricTypeScope.GetScopePath('/', CScope::EPathMode::PackageRelative),
              MakeQualifiedNameForUsageTelemetry(*Definition),
-             Package->_CompilationUnit ? Package->_CompilationUnit->IsAllowNative() : Package->_bAllowNative,
+             Package->_bAllowNative,
              Status == EDeprecatedUsageStatus::Discontinued});
     }
 

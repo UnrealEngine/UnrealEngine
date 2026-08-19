@@ -151,7 +151,7 @@ struct SDeprecatedTypeMarker
     CUTF8String PackageName;           ///< Name of the defining package.
     CUTF8String PackageRelativePath;   ///< Parametric-type scope path, '/'-separated, package-relative.
     CUTF8String QualifiedName;         ///< Telemetry identity (MakeQualifiedNameForUsageTelemetry).
-    bool bPackageAllowsNative = false; ///< The compilation unit allows native types (a cooked-name input).
+    bool bPackageAllowsNative = false; ///< The defining package allows native types (a cooked-name input).
     bool bDiscontinued = false;        ///< The DiscontinuedAtFNVersion cutoff is reached for the defining package.
 
     bool operator==(const SDeprecatedTypeMarker& Other) const
