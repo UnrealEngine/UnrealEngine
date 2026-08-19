@@ -333,7 +333,7 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 	FLevelEditorProvider::FLevelEditorProvider(const TSharedRef<ILevelEditor>& InLevelEditor)
 	{
 		LevelEditor = InLevelEditor;
-		ViewportWidgetPath = TEXT("<SLevelEditor>//<SLevelViewport>//<SViewport>");
+		ViewportWidgetPath = TEXT("<SLevelEditor>//<SAssetEditorViewportsOverlay>//<SViewport>");
 		ViewportLocator = By::Path(ViewportWidgetPath);
 
 		constexpr FLazyName LevelEditorTabName = "LevelEditor";
