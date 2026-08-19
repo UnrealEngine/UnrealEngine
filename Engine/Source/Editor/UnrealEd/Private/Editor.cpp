@@ -1569,7 +1569,7 @@ namespace EditorUtilities
 					if (bObjectValueChanged)
 					{
 						bCopyPropertyValue = false;
-						const TArray<FPropertyVisitorInfo>& Infos = Path.GetPath();
+						const FPropertyVisitorPath::PathArrayType& Infos = Path.GetPath();
 						for (int32 Index = Infos.Num() - 1; Index >= 0; --Index)
 						{
 							if (CastField<FSetProperty>(Infos[Index].Property)

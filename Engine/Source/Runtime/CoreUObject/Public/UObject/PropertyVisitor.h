@@ -96,6 +96,9 @@ struct FPropertyVisitorInfo
 struct FPropertyVisitorPath
 {
 public:
+	/** Underlying array type used to store the property visitor path */
+	using PathArrayType = TArray<FPropertyVisitorInfo, TInlineAllocator<8>>;
+
 	FPropertyVisitorPath() = default;
 	FPropertyVisitorPath(TFunction<void(const FPropertyVisitorInfo&)> InOnPushFunc, TFunction<void(const FPropertyVisitorInfo&)> InOnPopFunc)
 		: OnPushFunc(InOnPushFunc)
@@ -156,7 +159,7 @@ public:
 		return Path.Top();
 	}
 
-	const TArray<FPropertyVisitorInfo>& GetPath() const
+	const PathArrayType& GetPath() const
 	{
 		return Path;
 	}
@@ -195,7 +198,7 @@ public:
 	COREUOBJECT_API void* GetPropertyDataPtr(UObject* Object) const;
 
 	/** Iterator for a property visitor path */
-	using Iterator = TArray<FPropertyVisitorInfo>::TConstIterator;
+	using Iterator = PathArrayType::TConstIterator;
 
 	/**
 	 * Returns an iterator on the root path node, useful when calling methods that are recursive
@@ -227,7 +230,7 @@ public:
 	COREUOBJECT_API FEditPropertyChain ToPropertyChain() const;
 
 protected:
-	TArray<FPropertyVisitorInfo> Path;
+	PathArrayType Path;
 	TFunction<void(const FPropertyVisitorInfo&)> OnPushFunc;
 	TFunction<void(const FPropertyVisitorInfo&)> OnPopFunc;
 };
@@ -319,7 +322,7 @@ template <typename Type>
 void* ResolveVisitedPath(const Type* RootObject, void* RootData, const FPropertyVisitorPath& Path)
 {
 	void* FoundPropertyData = nullptr;
-	if (const TArray<FPropertyVisitorInfo>& PathArray = Path.GetPath();
+	if (const FPropertyVisitorPath::PathArrayType& PathArray = Path.GetPath();
 		PathArray.Num() > 0)
 	{
 		FoundPropertyData = Private::ResolveVisitedPathInfo(RootObject, RootData, PathArray[0]);
