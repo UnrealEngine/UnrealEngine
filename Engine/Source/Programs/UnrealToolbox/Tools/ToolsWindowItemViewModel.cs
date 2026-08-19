@@ -103,6 +103,7 @@ namespace UnrealToolbox
 		static readonly Color s_hordeSourceColor = Color.Parse("#2DD4BF");
 		static readonly Color s_ugsSourceColor = Color.Parse("#C4B5FD");
 		static readonly Color s_githubSourceColor = Color.Parse("#FBBF24");
+		static readonly Color s_externalSourceColor = Color.Parse("#60A5FA");
 
 		readonly IToolCatalogItem _item;
 		readonly IToolProfileCatalogItem? _profileItem;
@@ -461,10 +462,15 @@ namespace UnrealToolbox
 					SourceLabel = "UGS";
 					SourceBrush = CreateBrush(s_ugsSourceColor);
 				}
-				else
+				else if (source.Kind == ToolSourceKind.GitHub)
 				{
 					SourceLabel = "GitHub";
 					SourceBrush = CreateBrush(s_githubSourceColor);
+				}
+				else
+				{
+					SourceLabel = source.Detail;
+					SourceBrush = CreateBrush(s_externalSourceColor);
 				}
 			}
 

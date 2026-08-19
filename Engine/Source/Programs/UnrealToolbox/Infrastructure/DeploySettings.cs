@@ -125,7 +125,7 @@ namespace UnrealToolbox
 		public string Template { get; set; } = String.Empty;
 	}
 
-	class DeploySettings
+	partial class DeploySettings
 	{
 		public HordeAgentDeploySettings HordeAgent { get; set; } = new HordeAgentDeploySettings();
 		public HordeProxyDeploySettings HordeProxy { get; set; } = new HordeProxyDeploySettings();

@@ -52,6 +52,8 @@ namespace UnrealToolbox
 		ManualResetEvent? _settingsThreadStop;
 		int _appClosedTelemetryRecorded;
 
+		partial void RegisterAdditionalServices(IServiceCollection serviceCollection, DeploySettings deploySettings);
+
 		/// <summary>
 		/// Constructor
 		/// </summary>
@@ -148,6 +150,8 @@ namespace UnrealToolbox
 				serviceCollection.AddSingleton<UnrealGameSyncMarketplace>();
 				serviceCollection.AddSingleton<IToolMarketplace>(sp => sp.GetRequiredService<UnrealGameSyncMarketplace>());
 			}
+
+			RegisterAdditionalServices(serviceCollection, deployConfig.Current);
 
 			serviceCollection.AddSingleton<IReadOnlyList<ToolMigrationEntry>>(migrationEntries);
 			serviceCollection.AddSingleton(_generalConfig);

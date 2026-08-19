@@ -41,7 +41,7 @@ namespace UnrealToolbox
 
 		sealed record class ToolOperationResult(bool Success, ToolboxTelemetryErrorKind ErrorKind, int? ExitCode, ToolboxTelemetryInstallKind InstallKind, bool RequiresElevation, bool InstallerProcessStarted = false, MsiLifecycleIntent? DurableMsiLifecycleIntent = null);
 		sealed record class ToolUninstallResult(bool Success, bool MsiProcessStarted = false, MsiLifecycleIntent? DurableMsiLifecycleIntent = null);
-		sealed record class MarketplacePollResult(IReadOnlyList<MarketplaceTool> Tools, bool Success, ToolboxTelemetryErrorKind ErrorKind, ToolSourceKind? SourceKind, bool IsAuthoritative);
+		sealed record class MarketplacePollResult(IReadOnlyList<MarketplaceTool> Tools, bool Success, ToolboxTelemetryErrorKind ErrorKind, ToolSourceInfo? Source, ToolSourceKind? SourceKind, bool IsAuthoritative);
 		sealed record class WorkspaceProfileSnapshotResult(
 			IReadOnlyDictionary<ToolId, IReadOnlyList<ToolLaunchProfile>> Profiles,
 			IReadOnlyDictionary<ToolId, ToolDeploymentId> DeploymentIds,
@@ -263,11 +263,21 @@ namespace UnrealToolbox
 			_stateWriteSemaphore = new SemaphoreSlim(1);
 
 			Dictionary<ToolId, Item> loadedItems = LoadState();
+			CleanupOrphanedStagingDirectories(loadedItems.Values.Select(item => item._state.ManagedToolsRoot));
 			bool prunedDisabledMarketplaceTools = false;
+			HashSet<ToolSourceInfo> disabledSources = _marketplaces
+				.Where(marketplace => !marketplace.IsConfigured)
+				.OfType<IToolMarketplaceSource>()
+				.Select(marketplace => marketplace.Source)
+				.ToHashSet();
+			if (disabledSources.Count > 0)
+			{
+				prunedDisabledMarketplaceTools = PruneMissingMarketplaceTools(loadedItems, new HashSet<ToolId>(), disabledSources, null);
+			}
 			if (!_marketplaces.Any(marketplace => marketplace is UnrealGameSyncMarketplace))
 			{
 				HashSet<ToolSourceKind> disabledSourceKinds = new HashSet<ToolSourceKind> { ToolSourceKind.UnrealGameSync };
-				prunedDisabledMarketplaceTools = PruneMissingMarketplaceTools(loadedItems, new HashSet<ToolId>(), disabledSourceKinds);
+				prunedDisabledMarketplaceTools |= PruneMissingMarketplaceTools(loadedItems, new HashSet<ToolId>(), null, disabledSourceKinds);
 			}
 			_items = loadedItems;
 			if (prunedDisabledMarketplaceTools)
@@ -2098,8 +2108,32 @@ namespace UnrealToolbox
 				ThrowIfToolProcessRunning(toolDir);
 
 				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(false, $"Updating to {deployment.Version}", deploymentInfo) });
-				DirectoryReference.CreateDirectory(toolDir);
-				await deployment.ExtractAsync(toolDir.ToDirectoryInfo(), cancellationToken);
+				DirectoryReference toolRootDir = DirectoryReference.Combine(new DirectoryReference(deploymentRoot), item.Id.ToString());
+				DirectoryReference stagingDir = DirectoryReference.Combine(toolRootDir, $".{deploymentInfo.Id}.staging-{Guid.NewGuid():N}");
+				DirectoryReference.CreateDirectory(stagingDir);
+				try
+				{
+					await deployment.ExtractAsync(stagingDir.ToDirectoryInfo(), cancellationToken);
+					cancellationToken.ThrowIfCancellationRequested();
+					if (DirectoryReference.Exists(toolDir))
+					{
+						DirectoryInfo existingDirectory = toolDir.ToDirectoryInfo();
+						string deadDirectory = $"{toolDir.FullName}.{Guid.NewGuid():N}.dead";
+						if (!TryRenameDir(existingDirectory, deadDirectory))
+						{
+							throw new IOException($"Unable to retire failed deployment directory '{toolDir.FullName}'.");
+						}
+						_requestCleanup();
+					}
+					Directory.Move(stagingDir.FullName, toolDir.FullName);
+				}
+				finally
+				{
+					if (DirectoryReference.Exists(stagingDir))
+					{
+						ForceDeleteDir(stagingDir.ToDirectoryInfo());
+					}
+				}
 
 				ToolOperationResult operationResult = await InstallAsync(item, toolDir, deploymentInfo, cancellationToken);
 				try
@@ -3489,7 +3523,8 @@ namespace UnrealToolbox
 						}
 						bool isCurrent = liveState.Current != null && String.Equals(deploymentDirectory.Name, liveState.Current.Id.ToString(), StringComparison.Ordinal);
 						bool isActivePending = liveState.Pending is { Failed: false, Deployment: not null }
-							&& String.Equals(deploymentDirectory.Name, liveState.Pending.Deployment.Id.ToString(), StringComparison.Ordinal);
+							&& (String.Equals(deploymentDirectory.Name, liveState.Pending.Deployment.Id.ToString(), StringComparison.Ordinal)
+								|| deploymentDirectory.Name.StartsWith($".{liveState.Pending.Deployment.Id}.staging-", StringComparison.Ordinal));
 						bool isActiveMsiIntent = liveState.MsiLifecycleIntent is MsiLifecycleIntent intent
 							&& ManagedToolStorage.TryNormalizeRoot(intent.ManagedStagingRoot, out string normalizedIntentRoot, out string? _)
 							&& ManagedToolStorage.IsSamePath(normalizedIntentRoot, root)
@@ -3576,6 +3611,84 @@ namespace UnrealToolbox
 			}
 			FileSystemInfo[] entries = new DirectoryInfo(toolPath).EnumerateFileSystemInfos().ToArray();
 			return entries.Length == 1 && String.Equals(entries[0].Name, ManagedToolStorage.MarkerFileName, StringComparison.Ordinal);
+		}
+
+		void CleanupOrphanedStagingDirectories(IEnumerable<string?> managedRoots)
+		{
+			HashSet<string> roots = new HashSet<string>(ProjectContextPath.Comparer) { _toolsDir.FullName };
+			string? configuredRoot = _generalSettings?.Current.ManagedToolsRoot;
+			if (!String.IsNullOrWhiteSpace(configuredRoot) && ManagedToolStorage.TryNormalizeRoot(configuredRoot, out string normalizedConfiguredRoot, out string? _))
+			{
+				roots.Add(normalizedConfiguredRoot);
+			}
+			foreach (string? managedRoot in managedRoots)
+			{
+				if (!String.IsNullOrWhiteSpace(managedRoot) && ManagedToolStorage.TryNormalizeRoot(managedRoot, out string normalizedManagedRoot, out string? _))
+				{
+					roots.Add(normalizedManagedRoot);
+				}
+			}
+
+			foreach (string root in roots)
+			{
+				DirectoryInfo toolsDirectory = new DirectoryInfo(root);
+				if (!toolsDirectory.Exists || !ManagedToolStorage.TryValidateDirectoryTree(root, out string? _))
+				{
+					continue;
+				}
+
+				try
+				{
+					foreach (DirectoryInfo toolDirectory in toolsDirectory.EnumerateDirectories())
+					{
+						if (ManagedToolStorage.IsReparsePoint(toolDirectory.FullName))
+						{
+							continue;
+						}
+						if (!ManagedToolStorage.IsSamePath(root, _toolsDir.FullName))
+						{
+							ToolId toolId;
+							try
+							{
+								toolId = new ToolId(toolDirectory.Name);
+							}
+							catch (ArgumentException)
+							{
+								continue;
+							}
+							if (!ManagedToolStorage.TryValidateOwnedToolDirectory(root, toolId, out string? _))
+							{
+								continue;
+							}
+						}
+						foreach (DirectoryInfo stagingDirectory in toolDirectory.EnumerateDirectories())
+						{
+							if (!ManagedToolStorage.TryValidateDirectoryTree(stagingDirectory.FullName, out string? _))
+							{
+								continue;
+							}
+							string name = stagingDirectory.Name;
+							int marker = name.IndexOf(".staging-", StringComparison.Ordinal);
+							if (name.StartsWith(".", StringComparison.Ordinal)
+								&& marker > 1
+								&& marker == 25
+								&& BinaryId.TryParse(name[1..marker], out _)
+								&& Guid.TryParseExact(name[(marker + 9)..], "N", out _))
+							{
+								string deadDirectory = $"{stagingDirectory.FullName}.{Guid.NewGuid():N}.dead";
+								if (TryRenameDir(stagingDirectory, deadDirectory))
+								{
+									ForceDeleteDir(new DirectoryInfo(deadDirectory));
+								}
+							}
+						}
+					}
+				}
+				catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+				{
+					_logger.LogWarning(ex, "Unable to enumerate orphaned staging directories: {Message}", ex.Message);
+				}
+			}
 		}
 
 		bool TryRenameDir(DirectoryInfo dirInfo, string newName)
@@ -3680,6 +3793,7 @@ namespace UnrealToolbox
 		async Task<ToolCatalogRefreshSummary> PollForUpdatesOnceAsync(CancellationToken cancellationToken)
 		{
 			List<MarketplaceTool> marketplaceTools = new List<MarketplaceTool>();
+			HashSet<ToolSourceInfo> prunableSources = new HashSet<ToolSourceInfo>();
 			HashSet<ToolSourceKind> prunableSourceKinds = new HashSet<ToolSourceKind>();
 			int successCount = 0;
 			int failureCount = 0;
@@ -3697,6 +3811,10 @@ namespace UnrealToolbox
 					{
 						prunableSourceKinds.Add(pollResult.SourceKind.Value);
 					}
+					if (pollResult.Source != null && pollResult.IsAuthoritative)
+					{
+						prunableSources.Add(pollResult.Source);
+					}
 				}
 				else
 				{
@@ -3708,7 +3826,7 @@ namespace UnrealToolbox
 				}
 			}
 
-			SetMarketplaceTools(marketplaceTools, prunableSourceKinds);
+			SetMarketplaceTools(marketplaceTools, prunableSources, prunableSourceKinds);
 			InjectLocalTools();
 			bool initialRefreshCompleted = _initialRefreshCompletion.Task.IsCompleted;
 			if (!initialRefreshCompleted && HasInstalledWorkspaceTool() && !HasWorkspaceProfileSnapshotForInstalledWorkspaceTools())
@@ -4182,12 +4300,13 @@ namespace UnrealToolbox
 
 		async Task<MarketplacePollResult> PollMarketplaceAsync(IToolMarketplace marketplace, CancellationToken cancellationToken)
 		{
-			ToolSourceKind? sourceKind = GetToolSourceKind(marketplace);
+			ToolSourceInfo? source = (marketplace as IToolMarketplaceSource)?.Source;
+			ToolSourceKind? sourceKind = source == null ? GetToolSourceKind(marketplace) : null;
 			Stopwatch stopwatch = Stopwatch.StartNew();
 			if (!marketplace.IsConfigured)
 			{
 				RecordCatalogRefresh(marketplace, success: true, GetElapsedMilliseconds(stopwatch), 0, ToolboxTelemetryErrorKind.None);
-				return new MarketplacePollResult(Array.Empty<MarketplaceTool>(), true, ToolboxTelemetryErrorKind.None, sourceKind, true);
+				return new MarketplacePollResult(Array.Empty<MarketplaceTool>(), true, ToolboxTelemetryErrorKind.None, source, sourceKind, true);
 			}
 
 			try
@@ -4195,7 +4314,7 @@ namespace UnrealToolbox
 				IReadOnlyList<MarketplaceTool> tools = await marketplace.GetToolsAsync(cancellationToken);
 				RecordCatalogRefresh(marketplace, success: true, GetElapsedMilliseconds(stopwatch), tools.Count, ToolboxTelemetryErrorKind.None);
 
-				return new MarketplacePollResult(tools, true, ToolboxTelemetryErrorKind.None, sourceKind, IsAuthoritativeResult(marketplace));
+				return new MarketplacePollResult(tools, true, ToolboxTelemetryErrorKind.None, source, sourceKind, IsAuthoritativeResult(marketplace));
 			}
 			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 			{
@@ -4206,7 +4325,7 @@ namespace UnrealToolbox
 				ToolboxTelemetryErrorKind errorKind = ClassifyErrorKind(ex);
 				_logger.LogWarning(ex, "Error polling marketplace: {Message}", ex.Message);
 				RecordCatalogRefresh(marketplace, success: false, GetElapsedMilliseconds(stopwatch), 0, errorKind);
-				return new MarketplacePollResult(Array.Empty<MarketplaceTool>(), false, errorKind, sourceKind, false);
+				return new MarketplacePollResult(Array.Empty<MarketplaceTool>(), false, errorKind, source, sourceKind, false);
 			}
 		}
 
@@ -4347,20 +4466,53 @@ namespace UnrealToolbox
 		// without spinning up the background poll loop. Callers in production are still inside
 		// the catalog (OnMarketplaceChange / UpdateAsync paths).
 		internal void SetMarketplaceTools(IReadOnlyList<MarketplaceTool> marketplaceTools, IReadOnlySet<ToolSourceKind>? prunableSourceKinds = null)
+			=> SetMarketplaceTools(marketplaceTools, null, prunableSourceKinds);
+
+		internal void SetMarketplaceTools(IReadOnlyList<MarketplaceTool> marketplaceTools, IReadOnlySet<ToolSourceInfo> prunableSources)
+			=> SetMarketplaceTools(marketplaceTools, prunableSources, null);
+
+		void SetMarketplaceTools(IReadOnlyList<MarketplaceTool> marketplaceTools, IReadOnlySet<ToolSourceInfo>? prunableSources, IReadOnlySet<ToolSourceKind>? prunableSourceKinds)
 		{
+			HashSet<ToolId> duplicateToolIds = marketplaceTools
+				.GroupBy(tool => tool.Id)
+				.Where(group => group.Count() > 1)
+				.Select(group => group.Key)
+				.ToHashSet();
+
 			// Build a ToolId-to-Name lookup for resolving dependency names
 			Dictionary<ToolId, string> toolIdToName = new Dictionary<ToolId, string>();
 			foreach (MarketplaceTool t in marketplaceTools)
 			{
-				toolIdToName[t.Id] = t.Name;
+				if (!duplicateToolIds.Contains(t.Id))
+				{
+					toolIdToName[t.Id] = t.Name;
+				}
 			}
 
 			lock (_workerThreadLockObject)
 			{
 				Dictionary<ToolId, Item> newItems = new Dictionary<ToolId, Item>(_items);
-				HashSet<ToolId> marketplaceToolIds = marketplaceTools.Select(tool => tool.Id).ToHashSet();
+				foreach (ToolId duplicateToolId in duplicateToolIds)
+				{
+					_logger.LogWarning("Ignoring marketplace tool {ToolId} because more than one source returned that ID", duplicateToolId);
+					_unavailableToolIds.Add(duplicateToolId);
+					if (newItems.TryGetValue(duplicateToolId, out Item? duplicateItem))
+					{
+						duplicateItem._state = duplicateItem._state with { LatestMarketplace = null };
+					}
+				}
+
+				HashSet<ToolId> marketplaceToolIds = marketplaceTools
+					.Where(tool => !duplicateToolIds.Contains(tool.Id))
+					.Select(tool => tool.Id)
+					.ToHashSet();
 				foreach (MarketplaceTool tool in marketplaceTools)
 				{
+					if (duplicateToolIds.Contains(tool.Id))
+					{
+						continue;
+					}
+
 					MarketplaceToolDeployment? latestDeployment = tool.LatestDeployment;
 					_unavailableToolIds.Remove(tool.Id);
 					List<string>? depNames = null;
@@ -4446,7 +4598,7 @@ namespace UnrealToolbox
 					}
 				}
 
-				PruneMissingMarketplaceTools(newItems, marketplaceToolIds, prunableSourceKinds);
+				PruneMissingMarketplaceTools(newItems, marketplaceToolIds, prunableSources, prunableSourceKinds);
 
 				_items = newItems;
 
@@ -4517,9 +4669,10 @@ namespace UnrealToolbox
 			};
 		}
 
-		bool PruneMissingMarketplaceTools(Dictionary<ToolId, Item> items, IReadOnlySet<ToolId> marketplaceToolIds, IReadOnlySet<ToolSourceKind>? prunableSourceKinds)
+		bool PruneMissingMarketplaceTools(Dictionary<ToolId, Item> items, IReadOnlySet<ToolId> marketplaceToolIds, IReadOnlySet<ToolSourceInfo>? prunableSources, IReadOnlySet<ToolSourceKind>? prunableSourceKinds)
 		{
-			if (prunableSourceKinds == null || prunableSourceKinds.Count == 0)
+			if ((prunableSources == null || prunableSources.Count == 0)
+				&& (prunableSourceKinds == null || prunableSourceKinds.Count == 0))
 			{
 				return false;
 			}
@@ -4527,8 +4680,11 @@ namespace UnrealToolbox
 			bool changed = false;
 			foreach ((ToolId id, Item item) in items.ToArray())
 			{
-				ToolSourceKind? sourceKind = item._state.MarketplaceSource?.Kind;
-				if (sourceKind.HasValue && prunableSourceKinds.Contains(sourceKind.Value) && !marketplaceToolIds.Contains(id))
+				ToolSourceInfo? source = item._state.MarketplaceSource;
+				bool sourceIsPrunable = source != null
+					&& ((prunableSources?.Contains(source) ?? false)
+						|| (prunableSourceKinds?.Contains(source.Kind) ?? false));
+				if (sourceIsPrunable && !marketplaceToolIds.Contains(id))
 				{
 					bool availabilityChanged = _unavailableToolIds.Add(id);
 					if (item._state.Current == null

@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Headless.XUnit;
@@ -160,6 +161,32 @@ namespace UnrealToolbox.Tests
 
 			public Task<ToolExtensionInstallResult> InstallHostAsync(ToolExtensionInfo extension, CancellationToken cancellationToken)
 				=> Task.FromResult(new ToolExtensionInstallResult(false, "No host."));
+		}
+
+		[AvaloniaFact]
+		public void ExternalSourceFilterUsesStableSourceDetail()
+		{
+			FakeCatalogItem external = new FakeCatalogItem
+			{
+				Name = "External Tool",
+				Source = new ToolSourceInfo(ToolSourceKind.External, "Internal Catalog"),
+			};
+			FakeCatalogItem github = new FakeCatalogItem
+			{
+				Name = "GitHub Tool",
+				Source = new ToolSourceInfo(ToolSourceKind.GitHub, "GitHub Catalog"),
+			};
+
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(new FakeCatalog(external, github));
+			int externalIndex = viewModel.SourceOptions
+				.Select((option, index) => (option, index))
+				.Single(entry => entry.option.Label == "Internal Catalog")
+				.index;
+
+			viewModel.SelectedSourceIndex = externalIndex;
+
+			ToolsWindowItemViewModel item = Assert.Single(viewModel.FilteredItems);
+			Assert.Equal("External Tool", item.Name);
 		}
 
 		[AvaloniaFact]

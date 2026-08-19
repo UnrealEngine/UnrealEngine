@@ -14,9 +14,6 @@
 	</UserControl.Styles>
 
 	<StackPanel Spacing="5">
-
-		<TextBlock Classes="SettingHeader">Configured Marketplaces</TextBlock>
-
 		<TextBlock Classes="SettingHelp" IsVisible="{Binding HasNoMarketplaces}" Margin="0 0 0 10">No GitHub marketplaces configured. Add one below to discover tools from a GitHub index repository.</TextBlock>
 
 		<ItemsControl ItemsSource="{Binding Marketplaces}">

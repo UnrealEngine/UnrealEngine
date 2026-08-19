@@ -85,6 +85,7 @@ namespace UnrealToolbox
 		static readonly SolidColorBrush s_hordeSourceBrush = new SolidColorBrush(Color.Parse("#2DD4BF"));
 		static readonly SolidColorBrush s_ugsSourceBrush = new SolidColorBrush(Color.Parse("#A78BFA"));
 		static readonly SolidColorBrush s_githubSourceBrush = new SolidColorBrush(Color.Parse("#FBBF24"));
+		static readonly SolidColorBrush s_externalSourceBrush = new SolidColorBrush(Color.Parse("#60A5FA"));
 
 		readonly IToolCatalog? _catalog;
 		readonly IToolExtensionManager _toolExtensionManager;
@@ -469,6 +470,7 @@ namespace UnrealToolbox
 			bool hasHorde = false;
 			SortedSet<string> githubDetails = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
 			SortedSet<string> ugsDetails = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+			SortedSet<string> externalDetails = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
 
 			foreach (IToolCatalogItem item in _catalog.Items)
 			{
@@ -486,6 +488,10 @@ namespace UnrealToolbox
 					else if (source.Kind == ToolSourceKind.UnrealGameSync)
 					{
 						ugsDetails.Add(source.Detail);
+					}
+					else if (source.Kind == ToolSourceKind.External)
+					{
+						externalDetails.Add(source.Detail);
 					}
 				}
 			}
@@ -512,6 +518,12 @@ namespace UnrealToolbox
 			{
 				_sourceFilters.Add(new SourceFilterEntry("UnrealGameSync", ToolSourceKind.UnrealGameSync, null, s_ugsSourceBrush));
 				SourceOptions.Add(new SourceOptionItem("UnrealGameSync", s_ugsSourceBrush));
+			}
+
+			foreach (string detail in externalDetails)
+			{
+				_sourceFilters.Add(new SourceFilterEntry(detail, ToolSourceKind.External, detail, s_externalSourceBrush));
+				SourceOptions.Add(new SourceOptionItem(detail, s_externalSourceBrush));
 			}
 
 			UpdateFilterVisibility();

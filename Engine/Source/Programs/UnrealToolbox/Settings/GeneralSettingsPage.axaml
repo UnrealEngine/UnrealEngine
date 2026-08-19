@@ -88,7 +88,11 @@
 				</Grid>
 			</Border>
 
-			<ContentControl x:Name="_gitHubMarketplaceSettings" IsVisible="False"/>
+			<StackPanel x:Name="_marketplaceSettings" IsVisible="False" Spacing="5">
+				<TextBlock Classes="SettingHeader">Configured Marketplaces</TextBlock>
+				<StackPanel x:Name="_fixedMarketplaceSettings" Spacing="5"/>
+				<ContentControl x:Name="_gitHubMarketplaceSettings" IsVisible="False"/>
+			</StackPanel>
 
 		</StackPanel>
 	</ScrollViewer>

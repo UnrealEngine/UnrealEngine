@@ -23,12 +23,19 @@ namespace UnrealToolbox
 
 			DataContext = _viewModel;
 
-			GitHubMarketplacePlugin? gitHubMarketplacePlugin = context.ServiceProvider.GetServices<IToolboxPlugin>().OfType<GitHubMarketplacePlugin>().SingleOrDefault();
+			List<IToolboxPlugin> plugins = context.ServiceProvider.GetServices<IToolboxPlugin>().ToList();
+			foreach (IFixedMarketplaceSettingsProvider provider in plugins.OfType<IFixedMarketplaceSettingsProvider>())
+			{
+				_fixedMarketplaceSettings.Children.Add(provider.CreateMarketplaceSettings(context));
+			}
+
+			GitHubMarketplacePlugin? gitHubMarketplacePlugin = plugins.OfType<GitHubMarketplacePlugin>().SingleOrDefault();
 			if (gitHubMarketplacePlugin != null)
 			{
 				_gitHubMarketplaceSettings.Content = gitHubMarketplacePlugin.CreateSettingsPage(context);
 				_gitHubMarketplaceSettings.IsVisible = true;
 			}
+			_marketplaceSettings.IsVisible = _fixedMarketplaceSettings.Children.Count > 0 || gitHubMarketplacePlugin != null;
 		}
 
 		public void Dispose()

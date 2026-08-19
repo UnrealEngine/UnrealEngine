@@ -21,6 +21,33 @@ namespace UnrealToolbox.Tests
 {
 	public class SettingsMarketplaceCompositionTests
 	{
+		[AvaloniaFact]
+		public void FixedMarketplaceSettingsAreComposedBeforeGitHubWithoutNavigationTab()
+		{
+			TestFixedMarketplacePlugin fixedPlugin = new TestFixedMarketplacePlugin();
+			TestGitHubMarketplacePlugin gitHubPlugin = new TestGitHubMarketplacePlugin();
+			using ServiceProvider services = new ServiceCollection()
+				.AddSingleton<IHordeClientProvider, NullHordeClientProvider>()
+				.AddSingleton<IToolboxPlugin>(gitHubPlugin)
+				.AddSingleton<IToolboxPlugin>(fixedPlugin)
+				.BuildServiceProvider();
+			SettingsWindow window = new SettingsWindow(services);
+
+			FANavigationView navigationView = Assert.IsType<FANavigationView>(window.FindControl<FANavigationView>("_navView"));
+			Assert.DoesNotContain(navigationView.MenuItems, item => item is FANavigationViewItem { Content: "Roost Dev" });
+
+			ContentControl contentHost = Assert.IsType<ContentControl>(window.FindControl<ContentControl>("_contentHost"));
+			GeneralSettingsPage generalSettingsPage = Assert.IsType<GeneralSettingsPage>(contentHost.Content);
+			StackPanel marketplaceSettings = Assert.IsType<StackPanel>(generalSettingsPage.FindControl<StackPanel>("_marketplaceSettings"));
+			StackPanel fixedMarketplaceSettings = Assert.IsType<StackPanel>(generalSettingsPage.FindControl<StackPanel>("_fixedMarketplaceSettings"));
+			ContentControl gitHubMarketplaceSettings = Assert.IsType<ContentControl>(generalSettingsPage.FindControl<ContentControl>("_gitHubMarketplaceSettings"));
+
+			Assert.True(marketplaceSettings.IsVisible);
+			Assert.Same(fixedPlugin.FactoryBorder, Assert.Single(fixedMarketplaceSettings.Children));
+			Assert.Same(gitHubPlugin.FactoryBorder, gitHubMarketplaceSettings.Content);
+			Assert.True(marketplaceSettings.Children.IndexOf(fixedMarketplaceSettings) < marketplaceSettings.Children.IndexOf(gitHubMarketplaceSettings));
+		}
+
 		[Fact]
 		public void HordeProxyDoesNotExposeSettingsPage()
 		{
@@ -284,6 +311,16 @@ namespace UnrealToolbox.Tests
 			}
 
 			public override Control CreateSettingsPage(SettingsContext context)
+				=> FactoryBorder;
+		}
+
+		sealed class TestFixedMarketplacePlugin : ToolboxPluginBase, IFixedMarketplaceSettingsProvider
+		{
+			public Border FactoryBorder { get; } = new Border();
+
+			public override string Name => "Roost Dev";
+
+			public Control CreateMarketplaceSettings(SettingsContext context)
 				=> FactoryBorder;
 		}
 

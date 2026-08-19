@@ -40,4 +40,15 @@ namespace UnrealToolbox
 		/// </summary>
 		bool LastRefreshWasAuthoritative { get; }
 	}
+
+	/// <summary>
+	/// Optional stable identity for a marketplace that owns one authoritative source.
+	/// </summary>
+	interface IToolMarketplaceSource
+	{
+		/// <summary>
+		/// Source identity used to prune only this marketplace's omitted tools.
+		/// </summary>
+		ToolSourceInfo Source { get; }
+	}
 }

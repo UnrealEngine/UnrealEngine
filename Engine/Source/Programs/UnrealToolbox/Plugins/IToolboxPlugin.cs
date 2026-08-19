@@ -75,6 +75,17 @@ namespace UnrealToolbox
 	}
 
 	/// <summary>
+	/// Provides settings for a deployment-configured marketplace.
+	/// </summary>
+	interface IFixedMarketplaceSettingsProvider
+	{
+		/// <summary>
+		/// Creates the marketplace card shown before user-configured marketplaces.
+		/// </summary>
+		Control CreateMarketplaceSettings(SettingsContext context);
+	}
+
+	/// <summary>
 	/// Base implementation of <see cref="IToolboxPlugin"/>
 	/// </summary>
 	abstract class ToolboxPluginBase : IToolboxPlugin

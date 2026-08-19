@@ -208,13 +208,16 @@ namespace UnrealToolbox
 		GitHub,
 
 		/// <summary>UnrealGameSync Perforce marketplace</summary>
-		UnrealGameSync
+		UnrealGameSync,
+
+		/// <summary>External marketplace</summary>
+		External
 	}
 
 	/// <summary>
 	/// Describes where a tool originates from
 	/// </summary>
-	/// <param name="Kind">The source kind (Horde or GitHub)</param>
+	/// <param name="Kind">The source kind</param>
 	/// <param name="Detail">Human-readable detail such as server hostname or marketplace name</param>
 	public record class ToolSourceInfo(ToolSourceKind Kind, string Detail);
 

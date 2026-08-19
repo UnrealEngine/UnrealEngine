@@ -383,6 +383,20 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
+		public void ExternalToolUsesItsSourceDetailInsteadOfGitHubLabel()
+		{
+			FakeCatalogItem item = new FakeCatalogItem
+			{
+				Source = new ToolSourceInfo(ToolSourceKind.External, "Internal Catalog"),
+			};
+
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+
+			Assert.Equal("Internal Catalog", viewModel.SourceLabel);
+			Assert.Equal("Internal Catalog", viewModel.SourceTooltip);
+		}
+
+		[AvaloniaFact]
 		public void UninstalledToolUsesMarketplaceIconBeforeInstall()
 		{
 			FakeCatalogItem item = new FakeCatalogItem
