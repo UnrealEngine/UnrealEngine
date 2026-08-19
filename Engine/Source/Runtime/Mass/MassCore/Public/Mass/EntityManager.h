@@ -306,14 +306,14 @@ public:
 	 * Creates fully built entity ready to be used by the subsystem
 	 * @param ArchetypeHandle you want this entity to be
 	 * @param SharedFragmentValues to be associated with the entity
-	 * @return FMassEntityHandle id of the newly created entity */
+	 * @return FMassEntityHandle id of the newly created entity, or an unset handle if no entity was created. */
 	UE_API FMassEntityHandle CreateEntity(const FMassArchetypeHandle& ArchetypeHandle, const FMassArchetypeSharedFragmentValues& SharedFragmentValues = {});
 
 	/**
 	 * Creates fully built entity ready to be used by the subsystem
 	 * @param FragmentInstanceList is the fragments to create the entity from and initialize values
 	 * @param SharedFragmentValues to be associated with the entity
-	 * @return FMassEntityHandle id of the newly created entity */
+	 * @return FMassEntityHandle id of the newly created entity, or an unset handle if no entity was created. */
 	UE_API FMassEntityHandle CreateEntity(TConstArrayView<FInstancedStruct> FragmentInstanceList, const FMassArchetypeSharedFragmentValues& SharedFragmentValues = {}, const FMassArchetypeCreationParams& CreationParams = FMassArchetypeCreationParams());
 
 	using FEntityCreationContext = UE::Mass::ObserverManager::FCreationContext;
@@ -381,7 +381,8 @@ public:
 
 	/**
 	 * Reserves an entity in the subsystem, the entity is still not ready to be used by the subsystem, need to call BuildEntity()
-	 * @return FMassEntityHandle id of the reserved entity */
+	 * @return FMassEntityHandle id of the reserved entity, or an unset handle on failure. An unset handle addresses
+	 *	the reserved sentinel at index 0; the build and release paths refuse it. */
 	UE_API FMassEntityHandle ReserveEntity();
 
 	/**
@@ -1098,7 +1099,7 @@ private:
 	 * This should only ever be used by FMassExecutionContext which will validate data access safety.
 	 * @param ArchetypeHandle the archetype you want this entity to be
 	 * @param SharedFragmentValues to be associated with the entity
-	 * @return FMassEntityHandle id of the newly created entity
+	 * @return FMassEntityHandle id of the newly created entity, or an unset handle if no entity was created.
 	 */
 	UE_API FMassEntityHandle CreateEntityAsyncUnsafe(const FMassArchetypeHandle& ArchetypeHandle, const FMassArchetypeSharedFragmentValues& SharedFragmentValues = {});
 
@@ -1550,7 +1551,10 @@ private:
 		const FMassSharedFragmentBitSet* SharedFragmentToRemoveBitSet,
 		const FMassConstSharedFragmentBitSet* ConstSharedFragmentToRemoveBitSet);
 
-	void InternalBuildEntity(FMassEntityHandle EntityHandle, const FMassArchetypeHandle& ArchetypeHandle, const FMassArchetypeSharedFragmentValues& SharedFragmentValues);
+	/** @return whether the entity has been built. Returns false for an unset handle, which the function declines rather
+	 *	than building at the reserved sentinel index. Callers that follow up on the entity's storage slot need to test it. */
+	bool InternalBuildEntity(FMassEntityHandle EntityHandle, const FMassArchetypeHandle& ArchetypeHandle
+		, const FMassArchetypeSharedFragmentValues& SharedFragmentValues);
 	void InternalReleaseEntity(FMassEntityHandle EntityHandle);
 
 	/**

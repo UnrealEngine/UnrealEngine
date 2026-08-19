@@ -4,6 +4,7 @@
 #include "EntityManagerConstants.h"
 #include "Mass/EntityHandle.h"
 #include "Mass/ArchetypeTypes.h"
+#include "Mass/TestableEnsures.h"
 #include "Templates/SharedPointer.h"
 #include "Async/UniqueLock.h"
 
@@ -394,7 +395,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// Allocate new page
 		const uint32 NewPageIndex = PageCount;
-		checkf(((NewPageIndex + 1) << MaxEntitiesPerPageShift) < (1u << MaximumEntityCountShift), TEXT("Exhausted number of entities"));
+		// One page stricter than the EntityPages bound: the final page is rejected, so its pointer slot is never used.
+		if (!testableEnsureMsgf(((NewPageIndex + 1) << MaxEntitiesPerPageShift) < (1u << MaximumEntityCountShift)
+			, "Exhausted number of entities"))
+		{
+			return false;
+		}
 
 		const uint64 PageSize = ComputePageSize();
 		FEntityData* Page = static_cast<FEntityData*>(FMemory::Malloc(PageSize, alignof(FEntityData)));
@@ -452,7 +458,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			if (UNLIKELY(EntityFreeIndexList.IsEmpty()))
 			{
-				AddPage();
+				if (UNLIKELY(AddPage() == false))
+				{
+					// Free list is still empty. Report the failure the same way the batch Acquire does.
+					return FMassEntityHandle();
+				}
 			}
 
 			EntityIndex = EntityFreeIndexList.Pop(EAllowShrinking::No);

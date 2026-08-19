@@ -2,6 +2,8 @@
 
 #include "AITestsCommon.h"
 #include "Mass/EntityManager.h"
+#include "Mass/TestableEnsures.h"
+#include "MassEntityTestTypes.h"
 
 // not point in "parity testing" if there's only sequential Mass storage available
 #if WITH_MASS_CONCURRENT_RESERVE
@@ -377,6 +379,67 @@ struct FEntityStorageTest_MixedOperationsConcurrent : FEntityStorageTest_MixedOp
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FEntityStorageTest_MixedOperationsConcurrent, "System.Mass.Storage.Concurrent.MixedOperations");
+
+/**
+ * Concurrent storage holds a bounded number of pages, and running out of them is a soft failure rather than a crash:
+ * both the single and the batch reservation path report it instead of building at the reserved sentinel at index 0.
+ * The storage here is deliberately tiny so that exhaustion is reachable from a test.
+ */
+struct FEntityStorageTest_ConcurrentExhaustion : FAITestBase
+{
+	static constexpr uint32 MaxEntitiesPerPage = 1 << 4;
+	static constexpr uint32 MaxEntityCount = 1 << 6;
+	/**
+	 * A page is only accepted while (PageIndex + 1) * MaxEntitiesPerPage stays strictly below MaxEntityCount, so the
+	 * final page's worth of indices is never handed out. Index 0 is the reserved sentinel, costing one more.
+	 */
+	static constexpr int32 ReservableCount = int32(MaxEntityCount - MaxEntitiesPerPage) - 1;
+
+	TSharedPtr<FMassEntityManager> EntityManager;
+
+	virtual bool SetUp() override
+	{
+		EntityManager = MakeShareable(new FMassEntityManager());
+		EntityManager->SetDebugName(TEXT("TestEntityManager_Exhaustion"));
+
+		FMassEntityManagerStorageInitParams InitializationParams;
+		InitializationParams.Emplace<FMassEntityManager_InitParams_Concurrent>();
+		FMassEntityManager_InitParams_Concurrent& ConcurrentParams = InitializationParams.Get<FMassEntityManager_InitParams_Concurrent>();
+		ConcurrentParams.MaxEntityCount = MaxEntityCount;
+		ConcurrentParams.MaxEntitiesPerPage = MaxEntitiesPerPage;
+		EntityManager->Initialize(InitializationParams);
+
+		return true;
+	}
+
+	virtual bool InstantTest() override
+	{
+		// Exhaustion is reported through testable ensures. Registering the expected messages both keeps them from
+		// failing the run and asserts that the reporting actually happens, with the exact number of occurrences.
+		MASS_SCOPED_ENSURE_TEST(TEXT("Exhausted number of entities"), 3);
+		MASS_SCOPED_ENSURE_TEST(TEXT("Failed to reserve an entity"), 2);
+		MASS_SCOPED_ENSURE_TEST(TEXT("Failed to reserve 4 entities"), 1);
+
+		for (int32 Index = 0; Index < ReservableCount; ++Index)
+		{
+			AITEST_TRUE("Every entity up to the storage limit is expected to be reserved", EntityManager->ReserveEntity().IsSet());
+		}
+
+		AITEST_FALSE("Reserving past the storage limit is expected to produce an unset handle", EntityManager->ReserveEntity().IsSet());
+
+		TArray<FMassEntityHandle> BatchReserved;
+		const TConstArrayView<FMassEntityHandle> BatchResult = EntityManager->BatchReserveEntities(4, BatchReserved);
+		AITEST_EQUAL("Batch reserving past the storage limit is expected to produce no entities", BatchResult.Num(), 0);
+
+		// The creation path has to refuse the unset reservation rather than building at the sentinel index.
+		const FMassArchetypeHandle ArchetypeHandle = EntityManager->CreateArchetype({ FTestFragment_Int::StaticStruct() });
+		AITEST_FALSE("Creating an entity past the storage limit is expected to produce an unset handle"
+			, EntityManager->CreateEntity(ArchetypeHandle).IsSet());
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FEntityStorageTest_ConcurrentExhaustion, "System.Mass.Storage.Concurrent.Exhaustion");
 
 #if WITH_MASSENTITY_DEBUG
 struct FEntityStorageTest_ConcurrentDataLayoutAssumptions : FAITestBase

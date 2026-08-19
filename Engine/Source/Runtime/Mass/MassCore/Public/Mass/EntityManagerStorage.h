@@ -101,7 +101,12 @@ namespace UE::Mass
 		/** Checks if entity at Index is built */
 		virtual bool IsValid(int32 Index) const = 0;
 
-		/** Produce a single entity handle */
+		/**
+		 * Produce a single entity handle.
+		 * @return the new handle, or an unset handle if the storage could not grow. Acquire reports the same
+		 *	condition by returning fewer entities than requested.
+		 * @note an unset handle addresses index 0, the reserved sentinel slot.
+		 */
 		virtual FMassEntityHandle AcquireOne() = 0;
 
 		/**
@@ -266,7 +271,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		uint64 ComputePageSize() const;
 
 		/**
-		 * @return whether the operation was successful. Will return false when OOM
+		 * @return whether the operation was successful. Returns false once the requested page index reaches
+		 *	MaxEntityCount / MaxEntitiesPerPage - 1, leaving one page of entity indices below MaxEntityCount unusable.
 		 */
 		bool AddPage();
 

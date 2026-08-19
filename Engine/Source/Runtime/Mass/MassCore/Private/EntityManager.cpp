@@ -642,9 +642,13 @@ FMassEntityHandle FMassEntityManager::CreateEntity(const FMassArchetypeHandle& A
 	MASS_BREAKPOINT(UE::Mass::Debug::FBreakpoint::CheckCreateEntityBreakpoints(ArchetypeHandle));
 
 	const FMassEntityHandle Entity = ReserveEntity();
-	InternalBuildEntity(Entity
-		, GetOrCreateSuitableArchetype(ArchetypeHandle, SharedFragmentValues.GetBitSet())
-		, SharedFragmentValues);
+	// ReserveEntity already reported the failure; skipping the build keeps InternalBuildEntity from reporting it again.
+	if (LIKELY(Entity.IsSet()))
+	{
+		InternalBuildEntity(Entity
+			, GetOrCreateSuitableArchetype(ArchetypeHandle, SharedFragmentValues.GetBitSet())
+			, SharedFragmentValues);
+	}
 
 	return Entity;
 }
@@ -659,15 +663,18 @@ FMassEntityHandle FMassEntityManager::CreateEntity(TConstArrayView<FInstancedStr
 	check(ArchetypeHandle.IsValid());
 
 	const FMassEntityHandle Entity = ReserveEntity();
+	// ReserveEntity already reported the failure; skipping the build keeps InternalBuildEntity from reporting it again.
+	if (LIKELY(Entity.IsSet()))
+	{
+		// Using a creation context to prevent InternalBuildEntity from notifying observers before we set fragments data
+		const TSharedRef<FEntityCreationContext> CreationContext = ObserverManager.GetOrMakeCreationContext();
 
-	// Using a creation context to prevent InternalBuildEntity from notifying observers before we set fragments data
-	const TSharedRef<FEntityCreationContext> CreationContext = ObserverManager.GetOrMakeCreationContext();
+		InternalBuildEntity(Entity, ArchetypeHandle, SharedFragmentValues);
 
-	InternalBuildEntity(Entity, ArchetypeHandle, SharedFragmentValues);
-
-	FMassArchetypeData* CurrentArchetype = GetEntityStorageInterface().GetArchetype(Entity.Index);
-	check(CurrentArchetype);
-	CurrentArchetype->SetFragmentsData(Entity, FragmentInstanceList);
+		FMassArchetypeData* CurrentArchetype = GetEntityStorageInterface().GetArchetype(Entity.Index);
+		check(CurrentArchetype);
+		CurrentArchetype->SetFragmentsData(Entity, FragmentInstanceList);
+	}
 
 	return Entity;
 }
@@ -679,9 +686,13 @@ FMassEntityHandle FMassEntityManager::CreateEntityAsyncUnsafe(const FMassArchety
 	MASS_BREAKPOINT(UE::Mass::Debug::FBreakpoint::CheckCreateEntityBreakpoints(ArchetypeHandle));
 
 	const FMassEntityHandle Entity = ReserveEntity();
-	InternalBuildEntity(Entity
-		, GetOrCreateSuitableArchetype(ArchetypeHandle, SharedFragmentValues.GetBitSet())
-		, SharedFragmentValues);
+	// ReserveEntity already reported the failure; skipping the build keeps InternalBuildEntity from reporting it again.
+	if (LIKELY(Entity.IsSet()))
+	{
+		InternalBuildEntity(Entity
+			, GetOrCreateSuitableArchetype(ArchetypeHandle, SharedFragmentValues.GetBitSet())
+			, SharedFragmentValues);
+	}
 	return Entity;
 }
 
@@ -699,6 +710,7 @@ void FMassEntityManager::BuildEntityAsyncUnsafe(const FMassArchetypeHandle& Arch
 FMassEntityHandle FMassEntityManager::ReserveEntity()
 {
 	FMassEntityHandle Result = GetEntityStorageInterface().AcquireOne();
+	testableEnsureMsgf(Result.IsSet(), "Failed to reserve an entity, entity storage could not grow");
 
 	return Result;
 }
@@ -742,18 +754,20 @@ void FMassEntityManager::BuildEntity(FMassEntityHandle Entity, TConstArrayView<F
 	// Using a creation context to prevent InternalBuildEntity from notifying observers before we set fragments data
 	const TSharedRef<FEntityCreationContext> CreationContext = ObserverManager.GetOrMakeCreationContext();
 
-	InternalBuildEntity(Entity, ArchetypeHandle, SharedFragmentValues);
-
-	FMassArchetypeData* CurrentArchetype = GetEntityStorageInterface().GetArchetype(Entity.Index);
-	check(CurrentArchetype);
-	CurrentArchetype->SetFragmentsData(Entity, FragmentInstanceList);
+	// A declined build leaves the slot without an archetype, so the tail only runs when the build happened.
+	if (InternalBuildEntity(Entity, ArchetypeHandle, SharedFragmentValues))
+	{
+		FMassArchetypeData* CurrentArchetype = GetEntityStorageInterface().GetArchetype(Entity.Index);
+		check(CurrentArchetype);
+		CurrentArchetype->SetFragmentsData(Entity, FragmentInstanceList);
+	}
 }
 
 TConstArrayView<FMassEntityHandle> FMassEntityManager::BatchReserveEntities(const int32 Count, TArray<FMassEntityHandle>& InOutEntities)
 {
 	const int32 Index = InOutEntities.Num();
 	const int32 NumAdded = GetEntityStorageInterface().Acquire(Count, InOutEntities);
-	ensureMsgf(NumAdded == Count, TEXT("Failed to reserve %d entities, was able to only reserve %d"), Count, NumAdded);
+	testableEnsureMsgf(NumAdded == Count, "Failed to reserve %d entities, was able to only reserve %d", Count, NumAdded);
 
 	return MakeArrayView(InOutEntities.GetData() + Index, NumAdded);
 }
@@ -1248,18 +1262,35 @@ FMassArchetypeCompositionDescriptor FMassEntityManager::GetArchetypeComposition(
 	return ArchetypeData.GetCompositionDescriptor();
 }
 
-void FMassEntityManager::InternalBuildEntity(FMassEntityHandle Entity, const FMassArchetypeHandle& ArchetypeHandle, const FMassArchetypeSharedFragmentValues& SharedFragmentValues)
+bool FMassEntityManager::InternalBuildEntity(FMassEntityHandle Entity, const FMassArchetypeHandle& ArchetypeHandle
+	, const FMassArchetypeSharedFragmentValues& SharedFragmentValues)
 {
+	// BuildEntity and BuildEntityAsyncUnsafe pass a caller-supplied handle straight through. Index 0 is the reserved
+	// sentinel, so an unset handle would corrupt it.
+	if (!testableEnsureMsgf(Entity.IsSet(), "%hs: entity handle is expected to be set", __FUNCTION__))
+	{
+		return false;
+	}
+
 	const TSharedPtr<FMassArchetypeData>& NewArchetype = ArchetypeHandle.DataPtr;
 	GetEntityStorageInterface().SetArchetypeFromShared(Entity.Index, ArchetypeHandle.DataPtr);
 	NewArchetype->AddEntity(Entity, SharedFragmentValues);
 
 	UE_TRACE_MASS_ENTITY_CREATED(Entity, *NewArchetype)
 	ObserverManager.OnPostEntityCreated(Entity, NewArchetype->GetCompositionDescriptor());
+
+	return true;
 }
 
 void FMassEntityManager::InternalReleaseEntity(FMassEntityHandle Entity)
 {
+	// ForceReleaseOne bypasses the serial number check, so an unset handle would put the reserved sentinel index
+	// onto the free list to be handed out as an ordinary entity.
+	if (!testableEnsureMsgf(Entity.IsSet(), "%hs: entity handle is expected to be set", __FUNCTION__))
+	{
+		return;
+	}
+
 	// Using force release by bypass serial number check since we have verified the validity of the handle earlier.
 	GetEntityStorageInterface().ForceReleaseOne(Entity);
 }
