@@ -9,11 +9,15 @@
 #include "MVVM/ViewModels/ViewModel.h"
 #include "Templates/UnrealTemplate.h"
 
-class FSequencer;
 class FCurveEditorTree;
+class FSequencer;
+class FSequencerNodeTree;
 
 namespace UE::Sequencer
 {
+
+class FSequencerSelection;
+class FSharedViewModelData;
 class ILinkedFilterViewModel;
 
 using FScopedSuspendSequencerToCurveEditorSync = FScopedSuspension;
@@ -64,7 +68,14 @@ private:
 	
 	/** The owning Sequencer instance. Used to get settings. */
 	const TWeakPtr<FSequencer> WeakSequencer;
-	
+
+	/** Delegate owners captured at construction so the destructor can unsubscribe without pinning
+	 * WeakSequencer, which is already unpinnable when we are destroyed during ~FSequencer. */
+	TWeakPtr<FViewModel> WeakOwnerModel;
+	TWeakPtr<FSharedViewModelData> WeakSharedData;
+	TWeakPtr<FSequencerNodeTree> WeakNodeTree;
+	TWeakPtr<FSequencerSelection> WeakSelection;
+
 	/** The curve editor we are synchronizing to. */
 	const TSharedRef<FCurveEditor> CurveEditor;
 	/** Curve Editor selection must be refreshed when we switch filtering modes. */
@@ -104,7 +115,5 @@ private:
 	/** Cancels any pending transactions. */
 	void CleanUpPendingSyncSelection();
 };
+
 } // namespace UE::Sequencer
-
-
-

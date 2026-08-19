@@ -25,11 +25,21 @@ FCurveModelSyncer::FCurveModelSyncer(
 	, LinkedFilterViewModel(InLinkedFilterViewModel)
 {
 	const TSharedPtr<FSequenceModel> OwnerModel = InSequencer->GetViewModel()->GetRootSequenceModel();
-	FSimpleMulticastDelegate& HierarchyChanged = OwnerModel->GetSharedData()->SubscribeToHierarchyChanged(OwnerModel);
+	const TSharedPtr<FSharedViewModelData> SharedData = OwnerModel->GetSharedData();
+	FSimpleMulticastDelegate& HierarchyChanged = SharedData->SubscribeToHierarchyChanged(OwnerModel);
 	HierarchyChanged.AddRaw(this, &FCurveModelSyncer::OnHierarchyChanged);
+
+	const TSharedRef<FSequencerNodeTree> NodeTree = InSequencer->GetNodeTree();
+	NodeTree->OnUpdated().AddRaw(this, &FCurveModelSyncer::OnNodeTreeUpdated);
+
+	const TSharedPtr<FSequencerSelection> Selection = InSequencer->GetViewModel()->GetSelection();
+	Selection->Outliner.OnChanged.AddRaw(this, &FCurveModelSyncer::OnOutlinerSelectionChanged);
+
+	WeakOwnerModel = OwnerModel;
+	WeakSharedData = SharedData;
+	WeakNodeTree = NodeTree;
+	WeakSelection = Selection;
 	
-	InSequencer->GetNodeTree()->OnUpdated().AddRaw(this, &FCurveModelSyncer::OnNodeTreeUpdated);
-	InSequencer->GetViewModel()->GetSelection()->Outliner.OnChanged.AddRaw(this, &FCurveModelSyncer::OnOutlinerSelectionChanged);
 	
 	// RequestSyncSelection can keep FScopedTransaction alive, which dereferences GEditor; GEditor is set to nullptr at FCoreDelegates::OnExit.
 	// After setting GEditor = nullptr, the ~FTimerManager destroyed the timer delegate, which invokes ~FScopedTransaction and crashed.
@@ -39,16 +49,27 @@ FCurveModelSyncer::FCurveModelSyncer(
 
 FCurveModelSyncer::~FCurveModelSyncer()
 {
-	if (const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin())
+	// Unsubscribe from the delegate owners directly instead of reaching them through WeakSequencer. Destroying
+	// during ~FSequencer, where WeakSequencer can no longer be pinned, while the owners below are still alive,
+	// leaves the raw delegates registered and crashes on the next broadcast. Example: The deferred signed-object
+	// flush later in ~FSequencer broadcasting a hierarchy change into this freed object.
+
+	if (const TSharedPtr<FSharedViewModelData> SharedData = WeakSharedData.Pin())
 	{
-		const TSharedPtr<FSequenceModel> OwnerModel = Sequencer->GetViewModel()->GetRootSequenceModel();
-		OwnerModel->GetSharedData()->UnsubscribeFromHierarchyChanged(OwnerModel, this);
-	
-		Sequencer->GetNodeTree()->OnUpdated().RemoveAll(this);
-		Sequencer->GetViewModel()->GetSelection()->Outliner.OnChanged.RemoveAll(this);
+		SharedData->UnsubscribeFromHierarchyChanged(WeakOwnerModel.Pin(), this);
 	}
-	
-	// Prevent crash on shutdown. RequestSyncSelection sets a timer that keeps a FScopedTransaction. 
+
+	if (const TSharedPtr<FSequencerNodeTree> NodeTree = WeakNodeTree.Pin())
+	{
+		NodeTree->OnUpdated().RemoveAll(this);
+	}
+
+	if (const TSharedPtr<FSequencerSelection> Selection = WeakSelection.Pin())
+	{
+		Selection->Outliner.OnChanged.RemoveAll(this);
+	}
+
+	// Prevent crash on shutdown. RequestSyncSelection sets a timer that keeps a FScopedTransaction.
 	// ~FScopedTransaction expects GEditor to be valid, but it is null at shutdown.
 	CleanUpPendingSyncSelection();
 	
