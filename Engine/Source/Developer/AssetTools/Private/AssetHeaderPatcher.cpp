@@ -1717,7 +1717,7 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_Deserialize()
 		HeaderInformation.SearchableNamesMapSize = MemAr.Tell() - Summary.SearchableNamesOffset;
 	}
 
-	if (Summary.ImportTypeHierarchiesOffset)
+	if (Summary.ImportTypeHierarchiesCount)
 	{
 		MemAr.Seek(Summary.ImportTypeHierarchiesOffset);
 
