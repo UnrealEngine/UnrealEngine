@@ -633,7 +633,7 @@ namespace uba
 			u64 traceReserveSize = 128ull*1024*1024;
 			trace.StartWrite(nullptr, traceReserveSize);
 			trace.SessionAdded(0, 0, TCV("CacheServer"), {});
-			trace.ProcessAdded(0, 0, TCV("Running"), {});
+			trace.ProcessAdded(0, 0, TCV("Running"), {}, {});
 			networkServer.SetWorkTracker(&trace);
 			traceLoop.Create(EventResetType_Manual);
 			traceThread.Start([&]()
