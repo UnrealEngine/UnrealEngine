@@ -3054,6 +3054,42 @@ namespace SubobjectInstancingTest::Private
 			CHECK(DstObject->InnerObjectWithIndirectlyNestedObject->InnerObject->InnerObject != SrcObject->InnerObjectWithIndirectlyNestedObject->InnerObject->InnerObject);
 			CHECK(DstObject->InnerObjectWithIndirectlyNestedObject->InnerObject->InnerObject->TestValue == SrcObject->InnerObjectWithIndirectlyNestedObject->InnerObject->InnerObject->TestValue);
 		}
+
+		SECTION("Template-based construction with an uninstanced reference to class default subobject")
+		{
+			// An outer object export with an instanced object property that still references the *class default*
+			// subobject - it never received its own copy, because the value was serialized as NULL at cook time and
+			// reverted back to referencing the default archetype. Using the outer export as a NewObject() template
+			// roots the instancing graph on a non-CDO source, so the class default has no destination mapping and
+			// GetInstancedSubobject() cannot resolve the outer as the source root object for the new construction.
+			//
+			// A regression fatally asserts with ("No corresponding destination object found for ...") rather than
+			// a test failure being reported here.
+			const USubobjectInstancingTestOuterObject* CDO = CastChecked<USubobjectInstancingTestOuterObject>(InstancingTestClass->GetDefaultObject());
+
+			USubobjectInstancingTestObject* ClassDefaultSubobject = CDO->InnerObject;
+			REQUIRE(ClassDefaultSubobject != nullptr);
+			REQUIRE(ClassDefaultSubobject->IsInOuter(CDO));
+
+			// Construct a template with an object property that references the class default subobject
+			// directly instead of owning its own copy.
+			USubobjectInstancingTestOuterObject* Template = NewObject<USubobjectInstancingTestOuterObject>(GetTransientPackage(), InstancingTestClass, NAME_None, RF_ArchetypeObject);
+			REQUIRE(Template != nullptr);
+			Template->InnerObject = ClassDefaultSubobject;
+
+			// Spawn from that template, so the instancing graph is rooted on a non-CDO source.
+			USubobjectInstancingTestOuterObject* OuterObject = NewObject<USubobjectInstancingTestOuterObject>(GetTransientPackage(), InstancingTestClass, NAME_None, RF_NoFlags, Template);
+			REQUIRE(OuterObject != nullptr);
+
+			// The spawned object's archetype is recomputed from class/outer/name and resolves back to the CDO, which is
+			// what allows the fallback in GetInstancedSubobject() to identify the correct destination outer for the copy.
+			CHECK(OuterObject->GetArchetype() == CDO);
+
+			// The result must be a unique instance owned by the spawned object, not the shared class default subobject.
+			REQUIRE(OuterObject->InnerObject != nullptr);
+			CHECK(OuterObject->InnerObject != ClassDefaultSubobject);
+			CHECK(OuterObject->InnerObject->IsInOuter(OuterObject));
+		}
 	}
 
 	void RunSubobjectInstancingTests_ImportExport(UClass* InstancingTestClass)

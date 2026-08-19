@@ -307,6 +307,14 @@ UObject* FObjectInstancingGraph::GetInstancedSubobject( UObject* SourceSubobject
 							// will be used as the Outer for the destination subobject
 							UObject* SubobjectOuter = GetDestinationObject(SourceSubobject->GetOuter());
 
+							// If the subobject template is owned directly by CurrentObject's archetype (e.g. a class-default subobject referenced by an
+							// instance that never received its own copy), the archetype has no mapping in a graph that was rooted on a non-CDO template.
+							// This mirrors the bShouldInstance fallback above - the correct destination outer for the new copy is CurrentObject itself.
+							if (SubobjectOuter == nullptr && SourceSubobject->GetOuter() == CurrentObject->GetArchetype())
+							{
+								SubobjectOuter = CurrentObject;
+							}
+
 							// In the event we're templated off a deep nested UObject hierarchy, with several links to objects nested in the object
 							// graph, it's entirely possible that we'll encounter UObjects that we haven't yet discovered and instanced a copy of their
 							// outer.  In that case - we need to go ahead and instance that outer.
