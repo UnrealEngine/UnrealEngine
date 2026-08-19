@@ -588,15 +588,17 @@ namespace uba
 		writer.WriteU32(sessionId);
 	}
 
-	void Trace::ProcessAdded(u32 sessionId, u32 processId, StringView description, StringView breadcrumbs)
+	void Trace::ProcessAdded(u32 sessionId, u32 processId, StringView description, StringView breadcrumbs, StringView applicationName)
 	{
+		u32 applicationIndex = AddString(applicationName.GetFileName());
 		BinaryWriter::PreparedLongString prepared(breadcrumbs, 20);
-		u64 payload = 4 + 4 + GetStringWriteSize(description.data, description.count) + prepared.GetWriteSize();
+		u64 payload = 4 + 4 + GetStringWriteSize(description.data, description.count) + prepared.GetWriteSize() + Get7BitEncodedCount(applicationIndex);
 		BEGIN_TRACE_ENTRY(ProcessAdded, payload);
 		writer.WriteU32(sessionId);
 		writer.WriteU32(processId);
 		writer.WriteString(description);
 		writer.WriteLongString(prepared);
+		writer.Write7BitEncoded(applicationIndex);
 	}
 
 	void Trace::ProcessEnvironmentUpdated(u32 processId, StringView reason, u32 prevExitCode, const u8* prevStats, u64 prevStatsSize, StringView breadcrumbs, const Vector<ProcessLogLine>* prevLogLines)

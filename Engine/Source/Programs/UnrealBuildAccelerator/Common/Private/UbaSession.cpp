@@ -2156,7 +2156,7 @@ namespace uba
 
 		auto& startInfo = process.GetStartInfo();
 		if (!process.IsChild() || m_traceChildProcesses)
-			m_trace.ProcessAdded(sessionId, processId, ToView(startInfo.GetDescription()), ToView(startInfo.breadcrumbs));
+			m_trace.ProcessAdded(sessionId, processId, ToView(startInfo.GetDescription()), ToView(startInfo.breadcrumbs), ToView(startInfo.application));
 
 		SCOPED_FUTEX(m_processesLock, lock);
 		bool success = m_processes.try_emplace(processId, ProcessHandle(&process)).second;
@@ -4209,6 +4209,7 @@ namespace uba
 
 	bool Session::ConvertRadObjFile(ProcessImpl& process, WrittenFile& file)
 	{
+		TimerScope ts(Stats().radObjFile);
 		SharedMemoryHandle memoryHandle = file.memoryHandle;
 		bool createdMemoryHandle = false;
 
@@ -4306,6 +4307,7 @@ namespace uba
 
 	bool Session::ExtractSymbolsForProcessTree(ProcessImpl& rootProcess)
 	{
+		TimerScope ts(Stats().extractSymbols);
 		auto& rules = *rootProcess.m_startInfo.rules;
 
 		SCOPED_FUTEX(rootProcess.m_shared.writtenFilesLock, lock);

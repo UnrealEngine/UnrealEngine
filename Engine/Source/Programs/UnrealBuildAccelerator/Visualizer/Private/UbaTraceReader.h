@@ -33,6 +33,7 @@ namespace uba
 			u32 exitCode = ~0u;
 			u64 start = 0;
 			u64 stop = 0;
+			const tchar* application = TC("");
 			TString description;
 			TString returnedReason;
 			TString breadcrumbs;
@@ -259,7 +260,7 @@ namespace uba
 		TraceView::Session& GetSession(TraceView& out, u32 sessionIndex);
 		TraceView::Session* GetSession(TraceView& out, const Guid& clientUid);
 
-		TraceView::Process* ProcessBegin(TraceView& out, u32 sessionIndex, u32 id, u64 time, TString&& description, TString&& breadcrumbs, TraceView::ProcessType type);
+		TraceView::Process* ProcessBegin(TraceView& out, u32 sessionIndex, u32 id, u64 time, TString&& description, TString&& breadcrumbs, TraceView::ProcessType type, const tchar* applicationName);
 		TraceView::Process* ProcessEnd(TraceView& out, u32& outSessionIndex, u32 id, u64 time);
 
 		TraceView::SessionInfo ReadSessionInfo(StringBufferBase& info);

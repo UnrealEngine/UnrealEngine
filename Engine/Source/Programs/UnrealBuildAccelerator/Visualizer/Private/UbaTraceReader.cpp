@@ -726,7 +726,11 @@ namespace uba
 				}
 			}
 
-			ProcessBegin(out, sessionIndex, id, time, std::move(desc), std::move(breadcrumbs), TraceView::ProcessType_Normal);
+			const tchar* applicationName = TC("");
+			if (out.version >= 55)
+				applicationName = out.strings[reader.Read7BitEncoded()];
+
+			ProcessBegin(out, sessionIndex, id, time, std::move(desc), std::move(breadcrumbs), TraceView::ProcessType_Normal, applicationName);
 			break;
 		}
 		case TraceType_ProcessExited:
@@ -1250,7 +1254,7 @@ namespace uba
 			TString desc = reader.ReadString();
 			TString details = reader.ReadString();
 			u32 color =  reader.ReadU32();(void)color;
-			ProcessBegin(out, 0, id, time, std::move(desc), std::move(details), TraceView::ProcessType_Task);
+			ProcessBegin(out, 0, id, time, std::move(desc), std::move(details), TraceView::ProcessType_Task, TC(""));
 			break;
 		}
 		case TraceType_TaskHint:
@@ -1414,7 +1418,7 @@ namespace uba
 		{
 			u32 id = u32(reader.Read7BitEncoded());
 			TString desc = reader.ReadString();
-			ProcessBegin(out, 0, id, time, std::move(desc), {}, TraceView::ProcessType_CacheFetchTest);
+			ProcessBegin(out, 0, id, time, std::move(desc), {}, TraceView::ProcessType_CacheFetchTest, TC(""));
 			break;
 		}
 		case TraceType_CacheEndFetch:
@@ -1648,7 +1652,7 @@ namespace uba
 		return nullptr;
 	}
 
-	TraceView::Process* TraceReader::ProcessBegin(TraceView& out, u32 sessionIndex, u32 id, u64 time, TString&& description, TString&& breadcrumbs, TraceView::ProcessType type)
+	TraceView::Process* TraceReader::ProcessBegin(TraceView& out, u32 sessionIndex, u32 id, u64 time, TString&& description, TString&& breadcrumbs, TraceView::ProcessType type, const tchar* applicationName)
 	{
 		TraceView::Processor* processor = nullptr;
 		TraceView::Session& session = GetSession(out, sessionIndex);
@@ -1687,6 +1691,7 @@ namespace uba
 
 		process.id = id;
 		process.type = type;
+		process.application = applicationName;
 		process.description = std::move(description);
 		process.breadcrumbs = std::move(breadcrumbs);
 		process.start = time;

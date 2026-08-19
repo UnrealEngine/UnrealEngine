@@ -804,7 +804,7 @@ namespace uba
 	u32 SessionServer::BeginExternalProcess(const tchar* description, const tchar* breadcrumbs)
 	{
 		u32 processId = CreateProcessId();
-		m_trace.ProcessAdded(0, processId, ToView(description), ToView(breadcrumbs));
+		m_trace.ProcessAdded(0, processId, ToView(description), ToView(breadcrumbs), {});
 		return processId;
 	}
 

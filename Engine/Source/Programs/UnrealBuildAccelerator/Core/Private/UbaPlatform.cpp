@@ -640,6 +640,7 @@ namespace uba
 
 	void PrefetchVirtualMemory(const void* mem, u64 size)
 	{
+		TimerScope ts(KernelStats::GetCurrent().prefetchVirtualMem);
 		#if PLATFORM_WINDOWS
 		WIN32_MEMORY_RANGE_ENTRY entry;
 		entry.VirtualAddress = const_cast<void*>(mem);

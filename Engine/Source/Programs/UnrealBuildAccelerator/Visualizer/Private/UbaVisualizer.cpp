@@ -1908,11 +1908,16 @@ namespace uba
 			logger.AddSpace(2);
 			const tchar* desc = process.isIdle ? TC("Waiting for process") : process.description.c_str();
 			logger.Info(TC("  %s"), desc);
+
+			if (*process.application)
+				logger.Info(TC("  Binary:      %s"), process.application);
+
 			if (process.type != TraceView::ProcessType_Task)
 			{
 				logger.Info(TC("  Host:        %s"), m_processSelectedLocation.sessionIndex == 0 ? TC("local") : m_traceView.GetSession(m_processSelectedLocation).name.c_str());
 				logger.Info(TC("  ProcessId:  %6u"), process.id);
 			}
+
 			logger.Info(TC("  Start:     %7s (%s)"), TimeToText(process.start, true).str, GetWorldTime(process.start).data);
 			logger.Info(TC("  Duration:  %7s"), TimeToText(duration, true).str);
 			if (!process.returnedReason.empty())
