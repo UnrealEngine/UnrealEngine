@@ -24,6 +24,7 @@ void UAnimSeqExportOption::ResetToDefault()
 	bSkipCurvesWithZeroValue = true;
 	bRemoveExcludedCurves = false;
 	bRecordInWorldSpace = false;
+	bMapSkeletalMotionToRoot = false;
 	bSetRetargetSourceAsset = CVarSetRetargetSourceAsset.GetValueOnGameThread();
 	Interpolation = EAnimInterpolationType::Linear;
 	CurveInterpolation = ERichCurveInterpMode::RCIM_Linear;

@@ -23,6 +23,7 @@
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "TrackEditors/CommonAnimationTrackEditor.h"
 #include "Editor.h"
 
 #define LOCTEXT_NAMESPACE "AnimMixerBakeHelper"
@@ -131,15 +132,24 @@ bool ExportMixerToAnimSequence(
 		}
 	}
 
-	// Flip bEnableRootMotion when the mixer produced motion. Anim-space ignores any
-	// component-level transform on the binding so we don't claim root motion that was
-	// really the actor moving.
+	// Select which root motion transform gets composited onto the root bone.
+	// By default we use anim-space root motion, which ignores any component-level transform on the
+	// binding so we don't claim root motion that was really the actor moving. When "Map Skeletal
+	// Motion to Root" is enabled the user is intentionally asking for that actor/component animated
+	// motion to be folded into the root bone, so we use the world-space root motion instead which
+	// the ConvertRootMotionToWorldSpaceTask has folded the component-to-world transform into.
+	auto GetRootMotionForResult = [ExportOptions](const FBakeResult& InResult) -> const FTransform&
+	{
+		return ExportOptions->bMapSkeletalMotionToRoot ? InResult.RootMotionTransform : InResult.AnimationSpaceRootMotion;
+	};
+
+	// Flip bEnableRootMotion when the mixer produced motion
 	bool bHasRootMotion = false;
 	if (!Filter.bSkipRootMotionConversion)
 	{
 		for (const FBakeResult& Result : BakeResults)
 		{
-			if (Result.IsValid() && !Result.AnimationSpaceRootMotion.Equals(FTransform::Identity))
+			if (Result.IsValid() && !GetRootMotionForResult(Result).Equals(FTransform::Identity))
 			{
 				bHasRootMotion = true;
 				break;
@@ -205,14 +215,18 @@ bool ExportMixerToAnimSequence(
 						LocalTransform = RefSkeleton.GetRawRefBonePose()[BoneIdx];
 					}
 
-					// Composite anim-space root motion onto bone 0. World-space would fold in
-					// the binding's component transform and double-apply on playback.
+					// Composite root motion onto bone 0. Anim-space is the default (world-space would fold in the
+					// binding's component transform and double-apply on playback). Map Skeletal Motion to Root opts
+					// into the world-space transform instead.
 					if (BoneIdx == 0
 						&& !Filter.bSkipRootMotionConversion
-						&& Result.IsValid()
-						&& !Result.AnimationSpaceRootMotion.Equals(FTransform::Identity))
+						&& Result.IsValid())
 					{
-						LocalTransform = LocalTransform * Result.AnimationSpaceRootMotion;
+						const FTransform& RootMotion = GetRootMotionForResult(Result);
+						if (!RootMotion.Equals(FTransform::Identity))
+						{
+							LocalTransform = LocalTransform * RootMotion;
+						}
 					}
 
 					PosKeys.Add(FVector3f(LocalTransform.GetTranslation()));
@@ -402,6 +416,19 @@ void BuildBakeMenuSection(
 							if (!MixerTrack || !SkelMeshComp) { return false; }
 
 							UAnimSeqExportOption* ExportOptions = NewObject<UAnimSeqExportOption>(GetTransientPackage(), NAME_None);
+							ExportOptions->CustomDisplayRate = SequencerShared->GetFocusedDisplayRate();
+
+							// Let the user review and adjust the export options before baking. Cancelling aborts the bake.
+							if (!FCommonAnimationTrackEditor::ShowAnimSequenceExportOptionsWindow(ExportOptions
+								, FText::FromString(AnimSequence->GetName())
+								, /*bInShowMapSkeletalMotionToRoot=*/true))
+							{
+								ExportOptions->MarkAsGarbage();
+								return false;
+							}
+
+							// Reset to Default restores the generic 30 fps default, so reapply the focused sequence's
+							// display rate before interpreting any custom frame range.
 							ExportOptions->CustomDisplayRate = SequencerShared->GetFocusedDisplayRate();
 
 							bool bResult = ExportMixerToAnimSequence(SequencerShared, AnimSequence, ExportOptions, SkelMeshComp, MixerTrack, Filter);
