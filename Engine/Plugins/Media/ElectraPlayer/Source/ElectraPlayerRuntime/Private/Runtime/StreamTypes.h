@@ -26,13 +26,21 @@ namespace Electra
 		switch(StreamType)
 		{
 			case EStreamType::Video:
+			{
 				return TEXT("Video");
+			}
 			case EStreamType::Audio:
+			{
 				return TEXT("Audio");
+			}
 			case EStreamType::Subtitle:
+			{
 				return TEXT("Subtitle");
+			}
 			case EStreamType::Unsupported:
+			{
 				return TEXT("Unsupported");
+			}
 		}
 		return TEXT("n/a");
 	}
@@ -57,677 +65,78 @@ namespace Electra
 			   InIndex == 2 ? EStreamType::Subtitle : EStreamType::Unsupported;
 	}
 
-	class FStreamCodecInformation
+
+
+	static inline FString MakePrintable4CC(uint32 InFourCC)
 	{
-	public:
-		FStreamCodecInformation()
+		TCHAR tc[4];
+		tc[0] = (TCHAR) ((InFourCC >> 24) & 255);
+		tc[1] = (TCHAR) ((InFourCC >> 16) & 255);
+		tc[2] = (TCHAR) ((InFourCC >>  8) & 255);
+		tc[3] = (TCHAR) ((InFourCC >>  0) & 255);
+		for(int32 i=0;i<4; ++i)
 		{
-			Clear();
+			tc[i] = tc[i] >= 32 && tc[i] <= 127 ? tc[i] : TCHAR(' ');
 		}
-		explicit FStreamCodecInformation(const FCodecTypeFormat& InFromCodecTypeFormat);
-		FCodecTypeFormat ToCodecTypeFormat() const;
-
-		enum class ECodec
-		{
-			// --- Unknown ---
-			Unknown = 0,
-			// --- Video ---
-			H264 = 1,
-			H265,
-			Video4CC,
-			// --- Audio ---
-			AAC = 100,
-			EAC3,
-			AC3,
-			Audio4CC,
-			// --- Subtitle / Caption ---
-			WebVTT = 200,
-			TTML,
-			TX3G,
-			OtherSubtitle
-		};
-
-		EStreamType GetStreamType() const
-		{
-			return StreamType;
-		}
-
-		void SetMimeType(const FString& InMimeType)
-		{
-			MimeType = InMimeType;
-		}
-		FString GetMimeType() const;
-		FString GetMimeTypeWithCodec() const;
-		FString GetMimeTypeWithCodecAndFeatures() const;
-
-		bool ParseFromRFC6381(const FString& CodecOTI);
-
-		void SetStreamType(EStreamType InStreamType)
-		{
-			StreamType = InStreamType;
-		}
-
-		uint32 GetCodec4CC() const
-		{
-			return Codec4CC;
-		}
-
-		void SetCodec4CC(uint32 In4CC)
-		{
-			Codec4CC = In4CC;
-			ResetHumanReadableCodecName();
-		}
-
-		ECodec GetCodec() const
-		{
-			return Codec;
-		}
-
-		void SetCodec(ECodec InCodec)
-		{
-			Codec = InCodec;
-			ResetHumanReadableCodecName();
-		}
-
-		FString GetCodecName() const;
-
-		void UpdateFromExtraBoxes();
-
-		bool IsVideoCodec() const
-		{
-			switch(GetCodec())
-			{
-				case ECodec::H264:
-				case ECodec::H265:
-				case ECodec::Video4CC:
-					return true;
-				default:
-					return false;
-			}
-		}
-
-		bool IsAudioCodec() const
-		{
-			switch(GetCodec())
-			{
-				case ECodec::AAC:
-				case ECodec::EAC3:
-				case ECodec::AC3:
-				case ECodec::Audio4CC:
-					return true;
-				default:
-					return false;
-			}
-		}
-
-		bool IsSubtitleCodec() const
-		{
-			switch(GetCodec())
-			{
-				case ECodec::WebVTT:
-				case ECodec::TTML:
-				case ECodec::TX3G:
-				case ECodec::OtherSubtitle:
-					return true;
-				default:
-					return false;
-			}
-		}
-
-		bool IsCodec(EStreamType InType) const
-		{
-			switch(InType)
-			{
-				case EStreamType::Video:
-				{
-					return IsVideoCodec();
-				}
-				case EStreamType::Audio:
-				{
-					return IsAudioCodec();
-				}
-				case EStreamType::Subtitle:
-				{
-					return IsSubtitleCodec();
-				}
-			}
-			return false;
-		}
-
-		const FString& GetCodecSpecifierRFC6381() const
-		{
-			return CodecSpecifier;
-		}
-
-		void SetCodecSpecifierRFC6381(const FString& InCodecSpecifier)
-		{
-			CodecSpecifier = InCodecSpecifier;
-			ResetHumanReadableCodecName();
-		}
-
-		const FString& GetHumanReadableCodecName() const;
-
-		void SetHumanReadableCodecName(const FString& InHumanReadableCodecName)
-		{
-			HumanReadableCodecName = InHumanReadableCodecName;
-		}
-
-		struct FResolution
-		{
-			FResolution(int32 w = 0, int32 h = 0)
-				: Width(w)
-				, Height(h)
-			{
-			}
-			void Clear()
-			{
-				Width = Height = 0;
-			}
-			bool IsSet() const
-			{
-				return Width != 0 || Height != 0;
-			}
-			bool ExceedsLimit(int32 LimitWidth, int32 LimitHeight) const
-			{
-				if (LimitWidth && Width > LimitWidth)
-				{
-					return true;
-				}
-				if (LimitHeight && Height > LimitHeight)
-				{
-					return true;
-				}
-				return false;
-			}
-			bool ExceedsLimit(const FResolution& Limit) const
-			{
-				return ExceedsLimit(Limit.Width, Limit.Height);
-			}
-
-			bool operator == (const FResolution& rhs) const
-			{
-				return Width == rhs.Width && Height == rhs.Height;
-			}
-
-			bool operator != (const FResolution& rhs) const
-			{
-				return !(*this == rhs);
-			}
-
-			int32	Width;
-			int32	Height;
-		};
-
-		const FResolution& GetResolution() const
-		{
-			return Resolution;
-		}
-
-		void SetResolution(const FResolution& InResolution)
-		{
-			Resolution = InResolution;
-			ResetHumanReadableCodecName();
-		}
-
-
-		struct FTranslation
-		{
-			FTranslation(int32 x = 0, int32 y = 0)
-				: Left(x)
-				, Top(y)
-			{
-			}
-			void Clear()
-			{
-				Left = Top = 0;
-			}
-			int32 GetX() const
-			{
-				return Left;
-			}
-			int32 GetY() const
-			{
-				return Top;
-			}
-
-			bool operator == (const FTranslation& rhs) const
-			{
-				return Left == rhs.Left && Top == rhs.Top;
-			}
-
-			bool operator != (const FTranslation& rhs) const
-			{
-				return !(*this == rhs);
-			}
-
-			int32 Left;
-			int32 Top;
-		};
-
-		const FTranslation& GetTranslation() const
-		{
-			return Translation;
-		}
-
-		void SetTranslation(const FTranslation& InTranslation)
-		{
-			Translation = InTranslation;
-		}
-
-
-		struct FAspectRatio
-		{
-			FAspectRatio(int32 w = 0, int32 h = 0)
-				: Width(w)
-				, Height(h)
-			{
-			}
-			void Clear()
-			{
-				Width = Height = 0;
-			}
-			bool IsSet() const
-			{
-				return Width != 0 || Height != 0;
-			}
-
-			bool operator == (const FAspectRatio& rhs) const
-			{
-				return Width == rhs.Width && Height == rhs.Height;
-			}
-
-			bool operator != (const FAspectRatio& rhs) const
-			{
-				return !(*this == rhs);
-			}
-
-			int32	Width;
-			int32	Height;
-		};
-
-		struct FCrop
-		{
-			FCrop(int32 InLeft = 0, int32 InTop = 0, int32 InRight = 0, int32 InBottom = 0)
-				: Left(InLeft)
-				, Top(InTop)
-				, Right(InRight)
-				, Bottom(InBottom)
-			{
-			}
-
-			void Clear()
-			{
-				Left = Top = Right = Bottom = 0;
-			}
-
-			bool operator == (const FCrop& rhs) const
-			{
-				return Left == rhs.Left && Top == rhs.Top && Right == rhs.Right && Bottom == rhs.Bottom;
-			}
-
-			bool operator != (const FCrop& rhs) const
-			{
-				return !(*this == rhs);
-			}
-
-			int32	Left;
-			int32	Top;
-			int32	Right;
-			int32	Bottom;
-		};
-
-		const FCrop& GetCrop() const
-		{
-			return Crop;
-		}
-
-		void SetCrop(const FCrop& InCrop)
-		{
-			Crop = InCrop;
-		}
-
-		const FAspectRatio& GetAspectRatio() const
-		{
-			return AspectRatio;
-		}
-
-		void SetAspectRatio(const FAspectRatio& InAspectRatio)
-		{
-			AspectRatio = InAspectRatio;
-		}
-
-		const FTimeFraction& GetFrameRate() const
-		{
-			return FrameRate;
-		}
-
-		void SetFrameRate(const FTimeFraction& InFrameRate)
-		{
-		// Temporary hack to avoid some malformed streams to send in ridiculous frame rates.
-			if (InFrameRate.IsValid() && InFrameRate.GetAsDouble() <= 120.5)
-			{
-				FrameRate = InFrameRate;
-			}
-		}
-
-		void SetProfileSpace(int32 InProfileSpace)
-		{
-			ProfileLevel.ProfileSpace = InProfileSpace;
-			ResetHumanReadableCodecName();
-		}
-
-		int32 GetProfileSpace() const
-		{
-			return ProfileLevel.ProfileSpace;
-		}
-
-		void SetProfile(int32 InProfile)
-		{
-			ProfileLevel.Profile = InProfile;
-			ResetHumanReadableCodecName();
-		}
-
-		int32 GetProfile() const
-		{
-			return ProfileLevel.Profile;
-		}
-
-		void SetProfileLevel(int32 InLevel)
-		{
-			ProfileLevel.Level = InLevel;
-			ResetHumanReadableCodecName();
-		}
-
-		int32 GetProfileLevel() const
-		{
-			return ProfileLevel.Level;
-		}
-
-		void SetProfileCompatibilityFlags(uint32 InCompatibilityFlags)
-		{
-			ProfileLevel.CompatibilityFlags = InCompatibilityFlags;
-			ResetHumanReadableCodecName();
-		}
-
-		uint32 GetProfileCompatibilityFlags() const
-		{
-			return ProfileLevel.CompatibilityFlags;
-		}
-
-		void SetProfileConstraints(uint64 InConstraints)
-		{
-			ProfileLevel.Constraints = InConstraints;
-			ResetHumanReadableCodecName();
-		}
-
-		uint64 GetProfileConstraints() const
-		{
-			return ProfileLevel.Constraints;
-		}
-
-		void SetProfileTier(int32 InTier)
-		{
-			ProfileLevel.Tier = InTier;
-			ResetHumanReadableCodecName();
-		}
-
-		int32 GetProfileTier() const
-		{
-			return ProfileLevel.Tier;
-		}
-
-		void SetSamplingRate(int32 InSamplingRate)
-		{
-			SampleRate = InSamplingRate;
-			ResetHumanReadableCodecName();
-		}
-
-		int32 GetSamplingRate() const
-		{
-			return SampleRate;
-		}
-
-		void SetNumberOfChannels(int32 InNumberOfChannels)
-		{
-			NumChannels = InNumberOfChannels;
-			ResetHumanReadableCodecName();
-		}
-
-		int32 GetNumberOfChannels() const
-		{
-			return NumChannels;
-		}
-
-		void SetChannelConfiguration(uint32 InChannelConfiguration)
-		{
-			ChannelConfiguration = InChannelConfiguration;
-			ResetHumanReadableCodecName();
-		}
-
-		uint32 GetChannelConfiguration() const
-		{
-			return ChannelConfiguration;
-		}
-
-		void SetAudioDecodingComplexity(int InAudioDecodingComplexity)
-		{
-			AudioDecodingComplexity = InAudioDecodingComplexity;
-			ResetHumanReadableCodecName();
-		}
-
-		int32 GetAudioDecodingComplexity() const
-		{
-			return AudioDecodingComplexity;
-		}
-
-		void SetAudioAccessibility(int32 InAudioAccessibility)
-		{
-			AudioAccessibility = InAudioAccessibility;
-			ResetHumanReadableCodecName();
-		}
-
-		int32 GetAudioAccessibility() const
-		{
-			return AudioAccessibility;
-		}
-
-		void SetNumberOfAudioObjects(int32 InNumberOfAudioObjects)
-		{
-			NumberOfAudioObjects = InNumberOfAudioObjects;
-			ResetHumanReadableCodecName();
-		}
-
-		int32 GetNumberOfAudioObjects() const
-		{
-			return NumberOfAudioObjects;
-		}
-
-		void SetStreamLanguageTag(const BCP47::FLanguageTag& InStreamLanguageTag)
-		{
-			StreamLanguageTag = InStreamLanguageTag;
-		}
-
-		void SetCodecSpecificData(const TArray<uint8>& InCSD)
-		{
-			CSD = InCSD;
-		}
-
-		const TArray<uint8>& GetCodecSpecificData() const
-		{
-			return CSD;
-		}
-
-		void SetDecoderConfigRecord(const TArray<uint8>& InDCR)
-		{
-			DCR = InDCR;
-		}
-
-		const TArray<uint8>& GetDecoderConfigRecord() const
-		{
-			return DCR;
-		}
-
-		void SetBitrate(int32 InBitrate)
-		{
-			Bitrate = InBitrate;
-		}
-
-		int32 GetBitrate() const
-		{
-			return Bitrate;
-		}
-
-		FParamDict& GetExtras()
-		{
-			return Extras;
-		}
-
-		const FParamDict& GetExtras() const
-		{
-			return Extras;
-		}
-
-		void Clear()
-		{
-			StreamType = EStreamType::Unsupported;
-			CodecSpecifier.Empty();
-			MimeType.Empty();
-			Codec = ECodec::Unknown;
-			Resolution.Clear();
-			Crop.Clear();
-			Translation.Clear();
-			AspectRatio.Clear();
-			FrameRate = FTimeFraction::GetInvalid();
-			ProfileLevel.Clear();
-			StreamLanguageTag.Empty();
-			Bitrate = 0;
-			SampleRate = 0;
-			NumChannels = 0;
-			ChannelConfiguration = 0;
-			AudioDecodingComplexity = 0;
-			AudioAccessibility = 0;
-			NumberOfAudioObjects = 0;
-			Codec4CC = 0;
-			Extras.Clear();
-			CSD.Empty();
-			DCR.Empty();
-			ResetHumanReadableCodecName();
-		}
-
-		bool Equals(const FStreamCodecInformation& Other) const
-		{
-			if (StreamType == Other.StreamType && Codec == Other.Codec && CodecSpecifier.Equals(Other.CodecSpecifier) && StreamLanguageTag.Get(true, true, true, false, false, false).Equals(Other.StreamLanguageTag.Get(true, true, true, false, false, false)))
-			{
-				if (StreamType == EStreamType::Video)
-				{
-					return Resolution == Other.Resolution &&
-						   Crop == Other.Crop &&
-						   AspectRatio == Other.AspectRatio &&
-						   FrameRate == Other.FrameRate &&
-						   ProfileLevel == Other.ProfileLevel;
-				}
-				else if (StreamType == EStreamType::Audio)
-				{
-					return SampleRate == Other.SampleRate &&
-						   NumChannels == Other.NumChannels &&
-						   ChannelConfiguration == Other.ChannelConfiguration &&
-						   AudioDecodingComplexity == Other.AudioDecodingComplexity &&
-						   AudioAccessibility == Other.AudioAccessibility &&
-						   NumberOfAudioObjects == Other.NumberOfAudioObjects;
-				}
-				else if (StreamType == EStreamType::Subtitle)
-				{
-					return Resolution == Other.Resolution &&
-						   Translation == Other.Translation &&
-						   FrameRate == Other.FrameRate;
-				}
-			}
-			return false;
-		}
-
-	private:
-		void ResetHumanReadableCodecName()
-		{
-			HumanReadableCodecName.Empty();
-		}
-		bool TryConstructHumanReadableCodecName() const;
-
-		struct FProfileLevel
-		{
-			FProfileLevel()
-			{
-				Clear();
-			}
-			void Clear()
-			{
-				ProfileSpace = 0;
-				Profile = 0;
-				Level = 0;
-				CompatibilityFlags = 0;
-				Constraints = 0;
-				Tier = 0;
-			}
-			int32		ProfileSpace;
-			int32		Profile;
-			int32		Level;
-			uint32		CompatibilityFlags;
-			uint64		Constraints;
-			int32		Tier;
-
-			bool operator == (const FProfileLevel& rhs) const
-			{
-				return ProfileSpace == rhs.ProfileSpace && Profile == rhs.Profile && Level == rhs.Level && Constraints == rhs.Constraints && Tier == rhs.Tier;
-			}
-
-			bool operator != (const FProfileLevel& rhs) const
-			{
-				return !(*this == rhs);
-			}
-		};
-
-		EStreamType		StreamType;
-		FString			CodecSpecifier;				//!< Codec specifier as per RFC 6381
-		FString			MimeType;					//!< Explicitly set mime type if it cannot be inferred.
-		ECodec			Codec;
-		FResolution		Resolution;					//!< Resolution, if this is a video stream
-		FCrop			Crop;						//!< Cropping, if this is a video stream
-		FTranslation	Translation;				//!< Top-left corner offset for subtitles
-		FAspectRatio	AspectRatio;				//!< Aspect ratio, if this is a video stream
-		FTimeFraction	FrameRate;					//!< Frame rate, if this is a video stream
-		FProfileLevel	ProfileLevel;
-		BCP47::FLanguageTag StreamLanguageTag;
-		int32			Bitrate;
-		int32			SampleRate;					//!< Decoded sample rate, if this is an audio stream.
-		int32			NumChannels;				//!< Number of decoded channels, if this is an audio stream.
-		uint32			ChannelConfiguration;		//!< Format specific audio channel configuration
-		int32			AudioDecodingComplexity;	//!< Format specific audio decoding complexity
-		int32			AudioAccessibility;			//!< Format specific audio accessibility
-		int32			NumberOfAudioObjects;		//!< Format specific number of audio objects
-		uint32			Codec4CC;
-		FParamDict		Extras;						//!< Additional details/properties, depending on playlist.
-		TArray<uint8>	CSD;						//!< Codec specific data, if available.
-		TArray<uint8>	DCR;						//!< Decoder configuration record, if available.
-		mutable FString	HumanReadableCodecName;
-	};
-
-
-	namespace StreamCodecInformationOptions
-	{
-		static const FName DecoderConfigurationRecord(TEXT("dcr"));
-		static const FName VPccBox(TEXT("vpcC_box"));
-		static const FName AV1cBox(TEXT("av1C_box"));
-		static const FName ColrBox(TEXT("colr_box"));
-		static const FName DOpsBox(TEXT("dOps_box"));
-		static const FName ChanBox(TEXT("chan_box"));
-		static const FName SamplesPerBlock(TEXT("samples_per_block"));
-		static const FName FormatSpecificFlags(TEXT("FormatSpecificFlags"));
-		static const FName SampleSize(TEXT("SampleSize"));
-		static const FName ConstBytesPerAudioPacket(TEXT("ConstBytesPerAudioPacket"));
-		static const FName ConstLPCMFramesPerAudioPacket(TEXT("ConstLPCMFramesPerAudioPacket"));
-		static const FName PresentationTimeOffset(TEXT("PresentationTimeOffset"));
+		return FString::ConstructFromPtrSize(tc, 4);
 	}
 
+	static inline EStreamType GetStreamType(const FCodecTypeFormat& InCodecTypeFormat)
+	{
+		return InCodecTypeFormat.Type == FCodecTypeFormat::EType::Video ? EStreamType::Video :
+			   InCodecTypeFormat.Type == FCodecTypeFormat::EType::Audio ? EStreamType::Audio :
+			   InCodecTypeFormat.Type == FCodecTypeFormat::EType::Subtitle ? EStreamType::Subtitle : EStreamType::Unsupported;
+	}
 
+	static inline FString GetMimeTypeWithCodec(const FCodecTypeFormat& InCodecTypeFormat)
+	{
+		FString mt(!InCodecTypeFormat.MimeType.IsEmpty() ? InCodecTypeFormat.MimeType : TEXT("application/mp4"));
+		if (!InCodecTypeFormat.RFC6381.IsEmpty())
+		{
+			return mt + FString::Printf(TEXT("; codecs=\"%s\""), *InCodecTypeFormat.RFC6381);
+		}
+		return mt;
+	}
+
+	static inline FString GetMimeTypeWithCodecAndFeatures(const FCodecTypeFormat& InCodecTypeFormat)
+	{
+		if (InCodecTypeFormat.Properties.IsType<FCodecTypeFormat::FVideo>())
+		{
+			const FCodecTypeFormat::FVideo& vid(InCodecTypeFormat.Properties.Get<FCodecTypeFormat::FVideo>());
+			if (vid.Width && vid.Height)
+			{
+				return GetMimeTypeWithCodec(InCodecTypeFormat) + FString::Printf(TEXT("; resolution=%ux%u"), vid.Width, vid.Height);
+			}
+		}
+		return GetMimeTypeWithCodec(InCodecTypeFormat);
+	}
+
+	static inline bool EqualCodecTypeFormats(const FCodecTypeFormat& a, const FCodecTypeFormat& b)
+	{
+		if (a.Type != b.Type || a.FourCC != b.FourCC || !a.RFC6381.Equals(b.RFC6381, ESearchCase::IgnoreCase) || !a.LanguageTag.Get(true, true, true, false, false, false).Equals(b.LanguageTag.Get(true, true, true, false, false, false)))
+		{
+			return false;
+		}
+		if (a.Type == FCodecTypeFormat::EType::Video && a.Properties.IsType<FCodecTypeFormat::FVideo>() && b.Properties.IsType<FCodecTypeFormat::FVideo>())
+		{
+			const FCodecTypeFormat::FVideo& v1(a.Properties.Get<FCodecTypeFormat::FVideo>());
+			const FCodecTypeFormat::FVideo& v2(b.Properties.Get<FCodecTypeFormat::FVideo>());
+			return v1.Width == v2.Width && v1.Height == v2.Height && v1.FrameRate == v2.FrameRate;
+		}
+		else if (a.Type == FCodecTypeFormat::EType::Audio && a.Properties.IsType<FCodecTypeFormat::FAudio>() && b.Properties.IsType<FCodecTypeFormat::FAudio>())
+		{
+			const FCodecTypeFormat::FAudio& a1(a.Properties.Get<FCodecTypeFormat::FAudio>());
+			const FCodecTypeFormat::FAudio& a2(b.Properties.Get<FCodecTypeFormat::FAudio>());
+			return a1.SampleRate == a2.SampleRate && a1.NumChannels == a2.NumChannels && a1.ChannelConfiguration == a2.ChannelConfiguration;
+		}
+		else if (a.Type == FCodecTypeFormat::EType::Subtitle)
+		{
+			// There are presently no subtitle details to compare.
+			return true;
+		}
+		// What has managed to pass through here is probably equivalent.
+		return true;
+	}
 
 	/**
 	 * Metadata of an elementary stream as specified by the playlist/manifest.
@@ -736,13 +145,13 @@ namespace Electra
 	 */
 	struct FStreamMetadata
 	{
-		FStreamCodecInformation		CodecInformation;					//!< Stream codec information
-		FString						ID;									//!< ID of this stream
-		int32						Bandwidth;							//!< Bandwidth required for this stream in bits per second
-		int32						QualityIndex = 0;
+		FCodecTypeFormat CodecTypeFormat;			//!< Stream codec information
+		FString ID;									//!< ID of this stream
+		int32 Bandwidth;							//!< Bandwidth required for this stream in bits per second
+		int32 QualityIndex = 0;
 		bool Equals(const FStreamMetadata& Other) const
 		{
-			return ID == Other.ID && Bandwidth == Other.Bandwidth && QualityIndex == Other.QualityIndex && CodecInformation.Equals(Other.CodecInformation);
+			return ID == Other.ID && Bandwidth == Other.Bandwidth && QualityIndex == Other.QualityIndex && EqualCodecTypeFormats(CodecTypeFormat, Other.CodecTypeFormat);
 		}
 	};
 
@@ -761,10 +170,10 @@ namespace Electra
 		FString Kind;
 		FString Label;
 		TOptional<FTimespan> Duration;
-
 		TArray<FStreamMetadata> StreamDetails;
-		FStreamCodecInformation HighestBandwidthCodec;
+		FCodecTypeFormat HighestBandwidthCodecTypeFormat;
 		int32 HighestBandwidth = 0;
+
 		bool Equals(const FTrackMetadata& Other) const
 		{
 			bool bEquals = ID.Equals(Other.ID) && Kind.Equals(Other.Kind) && LanguageTagRFC5646.Get(true, true, true, false, false, false).Equals(Other.LanguageTagRFC5646.Get(true, true, true, false, false, false));
@@ -963,6 +372,10 @@ namespace Electra
 	};
 
 
+	namespace StreamCodecInformationOptions
+	{
+		static const FName PresentationTimeOffset(TEXT("PresentationTimeOffset"));
+	}
 
 } // namespace Electra
 

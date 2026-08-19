@@ -23,22 +23,6 @@ const int32 kAssumedAudioBandwidth = 128000;
 const int32 kAssumedSubtitleBandwidth = 8000;
 }
 
-namespace Util
-{
-
-static inline FString GetBaseCodec(const FString& InCodec)
-{
-	int32 DotPos;
-	if (InCodec.FindChar(TCHAR('.'), DotPos))
-	{
-		return InCodec.Left(DotPos);
-	}
-	return InCodec;
-}
-
-}
-
-
 struct FActiveHLSPlaylist::FInternalBuilder
 {
 	struct FGroupPrio
@@ -170,7 +154,7 @@ FErrorDetail FActiveHLSPlaylist::PreparePathway(TSharedPtrTS<FMultiVariantPlayli
 		arg.GroupName = InFromMultiVariantPlaylist->RenditionGroupsOfType[static_cast<int32>(FMultiVariantPlaylistHLS::ERenditionGroupType::Audio)][i].GroupID;
 		for(int32 j=0, jMax=InFromMultiVariantPlaylist->RenditionGroupsOfType[static_cast<int32>(FMultiVariantPlaylistHLS::ERenditionGroupType::Audio)][i].Renditions.Num(); j<jMax; ++j)
 		{
-			if (Filter->CanDecodeStream(InFromMultiVariantPlaylist->RenditionGroupsOfType[static_cast<int32>(FMultiVariantPlaylistHLS::ERenditionGroupType::Audio)][i].Renditions[j].ParsedCodecFromStreamInf))
+			if (Filter->CanDecode(InFromMultiVariantPlaylist->RenditionGroupsOfType[static_cast<int32>(FMultiVariantPlaylistHLS::ERenditionGroupType::Audio)][i].Renditions[j].ParsedCodecFromStreamInf))
 			{
 				arg.UsableRenditionIndices.Emplace(j);
 			}
@@ -189,9 +173,9 @@ FErrorDetail FActiveHLSPlaylist::PreparePathway(TSharedPtrTS<FMultiVariantPlayli
 		{
 			for(int32 j=0; j<agrps[i].ParsedCodecs.Num(); ++j)
 			{
-				if (Filter->CanDecodeStream(agrps[i].ParsedCodecs[j]))
+				if (Filter->CanDecode(agrps[i].ParsedCodecs[j]))
 				{
-					int32 Priority = acSel.GetClassPriority(agrps[i].ParsedCodecs[j].GetCodecSpecifierRFC6381());
+					int32 Priority = acSel.GetClassPriority(agrps[i].ParsedCodecs[j].RFC6381);
 					Builder->UsableAudioVariantGroupIndices.Emplace(FInternalBuilder::FGroupPrio(i, Priority));
 					break;
 				}
@@ -219,9 +203,9 @@ FErrorDetail FActiveHLSPlaylist::PreparePathway(TSharedPtrTS<FMultiVariantPlayli
 		{
 			for(int32 j=0; j<vgrps[i].ParsedCodecs.Num(); ++j)
 			{
-				if (Filter->CanDecodeStream(vgrps[i].ParsedCodecs[j]))
+				if (Filter->CanDecode(vgrps[i].ParsedCodecs[j]))
 				{
-					int32 Priority = vcSel.GetClassPriority(vgrps[i].ParsedCodecs[j].GetCodecSpecifierRFC6381());
+					int32 Priority = vcSel.GetClassPriority(vgrps[i].ParsedCodecs[j].RFC6381);
 					Builder->UsableVideoVariantGroupIndices.Emplace(FInternalBuilder::FGroupPrio(i, Priority));
 					break;
 				}
@@ -569,6 +553,12 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 
 		auto AssignTracks = [&](EStreamType InType, FMultiVariantPlaylistHLS::FInternalTrackMetadata& tm) -> void
 		{
+			auto IsCodec = [](const FCodecTypeFormat& ctf, EStreamType st) -> bool
+			{
+				return (st == EStreamType::Video && ctf.Type == FCodecTypeFormat::EType::Video) ||
+					   (st == EStreamType::Audio && ctf.Type == FCodecTypeFormat::EType::Audio) ||
+					   (st == EStreamType::Subtitle && ctf.Type == FCodecTypeFormat::EType::Subtitle);
+			};
 			for(int32 ns=0; ns<GroupStreamInfs.Num(); ++ns)
 			{
 				FStreamMetadata& sm = tm.Meta.StreamDetails.Emplace_GetRef();
@@ -577,17 +567,17 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 				sm.QualityIndex = GroupStreamInfs[ns].QualityIndex;
 				for(int32 nc=0; nc<GroupStreamInfs[ns].ParsedCodecs.Num(); ++nc)
 				{
-					if (GroupStreamInfs[ns].ParsedCodecs[nc].IsCodec(InType))
+					if (IsCodec(GroupStreamInfs[ns].ParsedCodecs[nc], InType))
 					{
-						sm.CodecInformation = GroupStreamInfs[ns].ParsedCodecs[nc];
-						sm.CodecInformation.SetBitrate(sm.Bandwidth);
+						GroupStreamInfs[ns].ParsedCodecs[nc].Bitrate = GroupStreamInfs[ns].Bandwidth > 0 ? static_cast<uint32>(GroupStreamInfs[ns].Bandwidth) : 0;
+						sm.CodecTypeFormat = GroupStreamInfs[ns].ParsedCodecs[nc];
 						break;
 					}
 				}
 				if (sm.Bandwidth > tm.Meta.HighestBandwidth)
 				{
 					tm.Meta.HighestBandwidth = sm.Bandwidth;
-					tm.Meta.HighestBandwidthCodec = sm.CodecInformation;
+					tm.Meta.HighestBandwidthCodecTypeFormat = sm.CodecTypeFormat;
 				}
 			}
 		};
@@ -624,21 +614,21 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 						{
 							if (rg->Renditions[k].Name.Equals(tm.Meta.Label))
 							{
+								const_cast<FMultiVariantPlaylistHLS::FRenditionGroup*>(rg)->Renditions[k].ParsedCodecFromStreamInf.Bitrate = GroupStreamInfs[vi].Bandwidth > 0 ? static_cast<uint32>(GroupStreamInfs[vi].Bandwidth) : 0;
 								// Test this rendition for decodability here so we do not add the `VideoVariantBaseIDs`
 								// that we can't remove later.
-								if (Filter->CanDecodeStream(rg->Renditions[k].ParsedCodecFromStreamInf))
+								if (Filter->CanDecode(rg->Renditions[k].ParsedCodecFromStreamInf))
 								{
 									tm.VideoVariantBaseIDs.Emplace(GroupStreamInfs[vi].ID);
 									FStreamMetadata& sm = tm.Meta.StreamDetails.Emplace_GetRef();
 									sm.Bandwidth = GroupStreamInfs[vi].Bandwidth;
 									sm.QualityIndex = GroupStreamInfs[vi].QualityIndex;
 									sm.ID.Empty();	// do not set an ID here to indicate this is a rendition
-									sm.CodecInformation = rg->Renditions[k].ParsedCodecFromStreamInf;
-									sm.CodecInformation.SetBitrate(sm.Bandwidth);
+									sm.CodecTypeFormat = rg->Renditions[k].ParsedCodecFromStreamInf;
 									if (sm.Bandwidth > tm.Meta.HighestBandwidth)
 									{
 										tm.Meta.HighestBandwidth = sm.Bandwidth;
-										tm.Meta.HighestBandwidthCodec = sm.CodecInformation;
+										tm.Meta.HighestBandwidthCodecTypeFormat = sm.CodecTypeFormat;
 									}
 								}
 								bFoundRendition = true;
@@ -690,14 +680,14 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 				}
 				else
 				{
-					tm.Meta.HighestBandwidth = HLS::kAssumedAudioBandwidth;
-					tm.Meta.HighestBandwidthCodec = rg->Renditions[i].ParsedCodecFromStreamInf;
+					const_cast<FMultiVariantPlaylistHLS::FRenditionGroup*>(rg)->Renditions[i].ParsedCodecFromStreamInf.Bitrate = static_cast<uint32>(HLS::kAssumedAudioBandwidth);
+					tm.Meta.HighestBandwidthCodecTypeFormat = rg->Renditions[i].ParsedCodecFromStreamInf;
+					tm.Meta.HighestBandwidth = tm.Meta.HighestBandwidthCodecTypeFormat.Bitrate;
 					FStreamMetadata& sm = tm.Meta.StreamDetails.Emplace_GetRef();
 					sm.ID.Empty();	// do not set an ID here to indicate this is a rendition
 					sm.Bandwidth = tm.Meta.HighestBandwidth;
 					sm.QualityIndex = 0;
-					sm.CodecInformation = tm.Meta.HighestBandwidthCodec;
-					sm.CodecInformation.SetBitrate(sm.Bandwidth);
+					sm.CodecTypeFormat = tm.Meta.HighestBandwidthCodecTypeFormat;
 				}
 			}
 		}
@@ -752,23 +742,24 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 							{
 								for(auto& ciIt : siIt.ParsedCodecs)
 								{
-									if (ciIt.IsAudioCodec())
+									if (ciIt.Type == FCodecTypeFormat::EType::Audio)
 									{
 										tm.Meta.HighestBandwidth = siIt.Bandwidth;
-										tm.Meta.HighestBandwidthCodec = ciIt;
+										tm.Meta.HighestBandwidthCodecTypeFormat = ciIt;
 										break;
 									}
 								}
 							}
 						}
 						// Overwrite the highest bandwidth with a value one may see for audio.
+						// We must not update the codec information itself here, just the metadata.
 						tm.Meta.HighestBandwidth = HLS::kAssumedAudioBandwidth;
 						FStreamMetadata& sm = tm.Meta.StreamDetails.Emplace_GetRef();
 						sm.ID.Empty();	// do not set an ID for inband audio
 						sm.Bandwidth = tm.Meta.HighestBandwidth;
 						sm.QualityIndex = 0;
-						sm.CodecInformation = tm.Meta.HighestBandwidthCodec;
-						sm.CodecInformation.SetBitrate(sm.Bandwidth);
+						sm.CodecTypeFormat = tm.Meta.HighestBandwidthCodecTypeFormat;
+						sm.CodecTypeFormat.Bitrate = sm.Bandwidth;
 					}
 					else
 					{
@@ -782,12 +773,12 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 							sm.ID = InPathway->StreamInfs[InPathway->AudioOnlyVariantGroups[tm.AudioVariantGroupIndex].StreamInfIndices[nv]].ID;
 							sm.Bandwidth = InPathway->StreamInfs[InPathway->AudioOnlyVariantGroups[tm.AudioVariantGroupIndex].StreamInfIndices[nv]].Bandwidth;
 							sm.QualityIndex = InPathway->StreamInfs[InPathway->AudioOnlyVariantGroups[tm.AudioVariantGroupIndex].StreamInfIndices[nv]].QualityIndex;
-							sm.CodecInformation = InPathway->StreamInfs[InPathway->AudioOnlyVariantGroups[tm.AudioVariantGroupIndex].StreamInfIndices[nv]].ParsedCodecs[0];
-							sm.CodecInformation.SetBitrate(sm.Bandwidth);
+							sm.CodecTypeFormat = InPathway->StreamInfs[InPathway->AudioOnlyVariantGroups[tm.AudioVariantGroupIndex].StreamInfIndices[nv]].ParsedCodecs[0];
+							sm.CodecTypeFormat.Bitrate = sm.Bandwidth;
 							if (sm.Bandwidth > tm.Meta.HighestBandwidth)
 							{
 								tm.Meta.HighestBandwidth = sm.Bandwidth;
-								tm.Meta.HighestBandwidthCodec = sm.CodecInformation;
+								tm.Meta.HighestBandwidthCodecTypeFormat = sm.CodecTypeFormat;
 							}
 						}
 					}
@@ -819,14 +810,15 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 						  "public.easy-to-read" (which indicates that the subtitles have
 						  been edited for ease of reading).
 					*/
+				// We must not update the codec information itself here, just the metadata.
 				tm.Meta.HighestBandwidth = HLS::kAssumedSubtitleBandwidth;
-				tm.Meta.HighestBandwidthCodec = rg->Renditions[i].ParsedCodecFromStreamInf;
+				tm.Meta.HighestBandwidthCodecTypeFormat = rg->Renditions[i].ParsedCodecFromStreamInf;
 				FStreamMetadata& sm = tm.Meta.StreamDetails.Emplace_GetRef();
 				sm.ID.Empty();	// do not set an ID here to indicate this is a rendition
 				sm.Bandwidth = tm.Meta.HighestBandwidth;
 				sm.QualityIndex = 0;
-				sm.CodecInformation = tm.Meta.HighestBandwidthCodec;
-				sm.CodecInformation.SetBitrate(sm.Bandwidth);
+				sm.CodecTypeFormat = tm.Meta.HighestBandwidthCodecTypeFormat;
+				sm.CodecTypeFormat.Bitrate = sm.Bandwidth;
 			}
 		}
 	}
@@ -834,18 +826,18 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 	// Filter out the video streams that cannot be used on this device.
 	for(int32 vgIdx=0; vgIdx<InPathway->VideoTracks.Num(); ++vgIdx)
 	{
-		FStreamCodecInformation HighestBandwidthCodec;
+		FCodecTypeFormat HighestBandwidthCodec;
 		int32 HighestBandwidth = 0;
 
 		FMultiVariantPlaylistHLS::FInternalTrackMetadata& vg(InPathway->VideoTracks[vgIdx]);
 		for(int32 stIdx=0; stIdx<vg.Meta.StreamDetails.Num(); ++stIdx)
 		{
-			if (Filter->CanDecodeStream(vg.Meta.StreamDetails[stIdx].CodecInformation))
+			if (Filter->CanDecode(vg.Meta.StreamDetails[stIdx].CodecTypeFormat))
 			{
 				if (vg.Meta.StreamDetails[stIdx].Bandwidth > HighestBandwidth)
 				{
 					HighestBandwidth = vg.Meta.StreamDetails[stIdx].Bandwidth;
-					HighestBandwidthCodec = vg.Meta.StreamDetails[stIdx].CodecInformation;
+					HighestBandwidthCodec = vg.Meta.StreamDetails[stIdx].CodecTypeFormat;
 				}
 			}
 			else
@@ -857,7 +849,7 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 		if (vg.Meta.StreamDetails.Num())
 		{
 			vg.Meta.HighestBandwidth = HighestBandwidth;
-			vg.Meta.HighestBandwidthCodec = HighestBandwidthCodec;
+			vg.Meta.HighestBandwidthCodecTypeFormat = HighestBandwidthCodec;
 		}
 		else
 		{
@@ -873,14 +865,14 @@ FErrorDetail FActiveHLSPlaylist::CreateTrackMetadata(IPlayerSessionServices* InP
 		{
 			TSharedPtrTS<FMultiVariantPlaylistHLS::FPlaybackAssetAdaptationSet> as = MakeSharedTS<FMultiVariantPlaylistHLS::FPlaybackAssetAdaptationSet>();
 			as->ID = tm.Meta.ID;
-			as->ListOfCodecs = tm.Meta.HighestBandwidthCodec.GetCodecSpecifierRFC6381();
+			as->ListOfCodecs = tm.Meta.HighestBandwidthCodecTypeFormat.RFC6381;
 			as->LanguageTag = tm.Meta.LanguageTagRFC5646;
 			int32 sIdx = 0;
 			for(auto& sm : tm.Meta.StreamDetails)
 			{
 				TSharedPtrTS<FMultiVariantPlaylistHLS::FPlaybackAssetRepresentation> repr = MakeSharedTS<FMultiVariantPlaylistHLS::FPlaybackAssetRepresentation>();
 
-				repr->StreamCodecInformation = sm.CodecInformation;
+				repr->CodecTypeFormat = sm.CodecTypeFormat;
 				repr->Bandwidth = sm.Bandwidth;
 				repr->QualityIndex = sm.QualityIndex;
 				repr->ID = sm.ID.Len() ? sm.ID : FString::Printf(TEXT("/%d"), sIdx);
@@ -2788,7 +2780,7 @@ void FActiveHLSPlaylist::FPlayPeriod::PrepareForPlay()
 			st.BufferSourceInfo->PeriodAdaptationSetID = st.MetaID;
 			st.BufferSourceInfo->Kind = Track.Meta.Kind;
 			st.BufferSourceInfo->LanguageTag = Track.Meta.LanguageTagRFC5646;
-			st.BufferSourceInfo->Codec = Util::GetBaseCodec(Track.Meta.HighestBandwidthCodec.GetCodecSpecifierRFC6381());
+			st.BufferSourceInfo->Codec = MakePrintable4CC(Track.Meta.HighestBandwidthCodecTypeFormat.FourCC);
 			st.BufferSourceInfo->HardIndex = st.TrackIndex;
 
 			FStreamLoadRequest LoadReq;
@@ -3151,7 +3143,7 @@ IManifest::FResult FActiveHLSPlaylist::FPlayPeriod::GetStartingSegment(TSharedPt
 		Segment->AdaptationSet = TimelineMediaAsset->GetAdaptationSetByTypeAndIndex(LoadReq[nStr].Type, SelectedTrackStream[SelectedTrackTypeIndex].TrackIndex);
 		Segment->Representation = Segment->AdaptationSet->GetRepresentationByIndex(SelectedTrackStream[SelectedTrackTypeIndex].StreamIndex);
 		Segment->SourceBufferInfo[SelectedTrackTypeIndex] = SelectedTrackStream[SelectedTrackTypeIndex].BufferSourceInfo;
-		Segment->CodecInfo[SelectedTrackTypeIndex] = Segment->Representation->GetCodecInformation();
+		Segment->CodecTypeFormat[SelectedTrackTypeIndex] = Segment->Representation->GetCodecTypeFormat();
 		Segment->bIgnoreVideo = Segment->StreamType != EStreamType::Video;
 		Segment->bIgnoreAudio = Segment->StreamType != EStreamType::Audio;
 		Segment->bIgnoreSubtitles = Segment->StreamType != EStreamType::Subtitle;
@@ -3176,7 +3168,7 @@ IManifest::FResult FActiveHLSPlaylist::FPlayPeriod::GetStartingSegment(TSharedPt
 					DependentStreams[i-1]->bIsMultiplex = true;
 					DependentStreams[i-1]->bIgnoreVideo = false;
 					DependentStreams[i-1]->SourceBufferInfo[StreamTypeToArrayIndex(EStreamType::Video)] = DependentStreams[i]->SourceBufferInfo[StreamTypeToArrayIndex(EStreamType::Video)];
-					DependentStreams[i-1]->CodecInfo[StreamTypeToArrayIndex(EStreamType::Video)] = DependentStreams[i]->CodecInfo[StreamTypeToArrayIndex(EStreamType::Video)];
+					DependentStreams[i-1]->CodecTypeFormat[StreamTypeToArrayIndex(EStreamType::Video)] = DependentStreams[i]->CodecTypeFormat[StreamTypeToArrayIndex(EStreamType::Video)];
 					break;
 				}
 				case EStreamType::Audio:
@@ -3184,7 +3176,7 @@ IManifest::FResult FActiveHLSPlaylist::FPlayPeriod::GetStartingSegment(TSharedPt
 					DependentStreams[i-1]->bIsMultiplex = true;
 					DependentStreams[i-1]->bIgnoreAudio = false;
 					DependentStreams[i-1]->SourceBufferInfo[StreamTypeToArrayIndex(EStreamType::Audio)] = DependentStreams[i]->SourceBufferInfo[StreamTypeToArrayIndex(EStreamType::Audio)];
-					DependentStreams[i-1]->CodecInfo[StreamTypeToArrayIndex(EStreamType::Audio)] = DependentStreams[i]->CodecInfo[StreamTypeToArrayIndex(EStreamType::Audio)];
+					DependentStreams[i-1]->CodecTypeFormat[StreamTypeToArrayIndex(EStreamType::Audio)] = DependentStreams[i]->CodecTypeFormat[StreamTypeToArrayIndex(EStreamType::Audio)];
 					break;
 				}
 				case EStreamType::Subtitle:
@@ -3192,7 +3184,7 @@ IManifest::FResult FActiveHLSPlaylist::FPlayPeriod::GetStartingSegment(TSharedPt
 					DependentStreams[i-1]->bIsMultiplex = true;
 					DependentStreams[i-1]->bIgnoreSubtitles = false;
 					DependentStreams[i-1]->SourceBufferInfo[StreamTypeToArrayIndex(EStreamType::Subtitle)] = DependentStreams[i]->SourceBufferInfo[StreamTypeToArrayIndex(EStreamType::Subtitle)];
-					DependentStreams[i-1]->CodecInfo[StreamTypeToArrayIndex(EStreamType::Subtitle)] = DependentStreams[i]->CodecInfo[StreamTypeToArrayIndex(EStreamType::Subtitle)];
+					DependentStreams[i-1]->CodecTypeFormat[StreamTypeToArrayIndex(EStreamType::Subtitle)] = DependentStreams[i]->CodecTypeFormat[StreamTypeToArrayIndex(EStreamType::Subtitle)];
 					break;
 				}
 			}
@@ -3400,7 +3392,7 @@ IManifest::FResult FActiveHLSPlaylist::FPlayPeriod::GetSegment(TSharedPtrTS<IStr
 			Segment->AdaptationSet = TimelineMediaAsset->GetAdaptationSetByTypeAndIndex(LoadReq.Type, SelectedTrackStream[SelectedTrackTypeIndex].TrackIndex);
 			Segment->Representation = Segment->AdaptationSet->GetRepresentationByIndex(SelectedTrackStream[SelectedTrackTypeIndex].StreamIndex);
 			Segment->SourceBufferInfo[SelectedTrackTypeIndex] = SelectedTrackStream[SelectedTrackTypeIndex].BufferSourceInfo;
-			Segment->CodecInfo[SelectedTrackTypeIndex] = Segment->Representation->GetCodecInformation();
+			Segment->CodecTypeFormat[SelectedTrackTypeIndex] = Segment->Representation->GetCodecTypeFormat();
 			Segment->bIgnoreVideo = Segment->StreamType != EStreamType::Video;
 			Segment->bIgnoreAudio = Segment->StreamType != EStreamType::Audio;
 			Segment->bIgnoreSubtitles = Segment->StreamType != EStreamType::Subtitle;
@@ -3476,13 +3468,13 @@ IManifest::FResult FActiveHLSPlaylist::FPlayPeriod::GetSegment(TSharedPtrTS<IStr
 					{
 						Segment->bIgnoreAudio = false;
 						Segment->SourceBufferInfo[StreamTypeToArrayIndex(EStreamType::Audio)] = SelectedTrackStream[StreamTypeToArrayIndex(EStreamType::Audio)].BufferSourceInfo;
-						Segment->CodecInfo[StreamTypeToArrayIndex(EStreamType::Audio)] = InSegment->CodecInfo[StreamTypeToArrayIndex(EStreamType::Audio)];
+						Segment->CodecTypeFormat[StreamTypeToArrayIndex(EStreamType::Audio)] = InSegment->CodecTypeFormat[StreamTypeToArrayIndex(EStreamType::Audio)];
 					}
 					if (!InSegment->bIgnoreSubtitles)
 					{
 						Segment->bIgnoreSubtitles = false;
 						Segment->SourceBufferInfo[StreamTypeToArrayIndex(EStreamType::Subtitle)] = SelectedTrackStream[StreamTypeToArrayIndex(EStreamType::Subtitle)].BufferSourceInfo;
-						Segment->CodecInfo[StreamTypeToArrayIndex(EStreamType::Subtitle)] = InSegment->CodecInfo[StreamTypeToArrayIndex(EStreamType::Subtitle)];
+						Segment->CodecTypeFormat[StreamTypeToArrayIndex(EStreamType::Subtitle)] = InSegment->CodecTypeFormat[StreamTypeToArrayIndex(EStreamType::Subtitle)];
 					}
 				}
 				else if (Segment->StreamType == EStreamType::Audio)
@@ -3492,13 +3484,13 @@ IManifest::FResult FActiveHLSPlaylist::FPlayPeriod::GetSegment(TSharedPtrTS<IStr
 					{
 						Segment->bIgnoreVideo = false;
 						Segment->SourceBufferInfo[StreamTypeToArrayIndex(EStreamType::Video)] = SelectedTrackStream[StreamTypeToArrayIndex(EStreamType::Video)].BufferSourceInfo;
-						Segment->CodecInfo[StreamTypeToArrayIndex(EStreamType::Video)] = InSegment->CodecInfo[StreamTypeToArrayIndex(EStreamType::Video)];
+						Segment->CodecTypeFormat[StreamTypeToArrayIndex(EStreamType::Video)] = InSegment->CodecTypeFormat[StreamTypeToArrayIndex(EStreamType::Video)];
 					}
 					if (!InSegment->bIgnoreSubtitles)
 					{
 						Segment->bIgnoreSubtitles = false;
 						Segment->SourceBufferInfo[StreamTypeToArrayIndex(EStreamType::Subtitle)] = SelectedTrackStream[StreamTypeToArrayIndex(EStreamType::Subtitle)].BufferSourceInfo;
-						Segment->CodecInfo[StreamTypeToArrayIndex(EStreamType::Subtitle)] = InSegment->CodecInfo[StreamTypeToArrayIndex(EStreamType::Subtitle)];
+						Segment->CodecTypeFormat[StreamTypeToArrayIndex(EStreamType::Subtitle)] = InSegment->CodecTypeFormat[StreamTypeToArrayIndex(EStreamType::Subtitle)];
 					}
 				}
 				else if (Segment->StreamType == EStreamType::Subtitle)
@@ -3508,13 +3500,13 @@ IManifest::FResult FActiveHLSPlaylist::FPlayPeriod::GetSegment(TSharedPtrTS<IStr
 					{
 						Segment->bIgnoreVideo = false;
 						Segment->SourceBufferInfo[StreamTypeToArrayIndex(EStreamType::Video)] = SelectedTrackStream[StreamTypeToArrayIndex(EStreamType::Video)].BufferSourceInfo;
-						Segment->CodecInfo[StreamTypeToArrayIndex(EStreamType::Video)] = InSegment->CodecInfo[StreamTypeToArrayIndex(EStreamType::Video)];
+						Segment->CodecTypeFormat[StreamTypeToArrayIndex(EStreamType::Video)] = InSegment->CodecTypeFormat[StreamTypeToArrayIndex(EStreamType::Video)];
 					}
 					if (!InSegment->bIgnoreAudio)
 					{
 						Segment->bIgnoreAudio = false;
 						Segment->SourceBufferInfo[StreamTypeToArrayIndex(EStreamType::Audio)] = SelectedTrackStream[StreamTypeToArrayIndex(EStreamType::Audio)].BufferSourceInfo;
-						Segment->CodecInfo[StreamTypeToArrayIndex(EStreamType::Audio)] = InSegment->CodecInfo[StreamTypeToArrayIndex(EStreamType::Audio)];
+						Segment->CodecTypeFormat[StreamTypeToArrayIndex(EStreamType::Audio)] = InSegment->CodecTypeFormat[StreamTypeToArrayIndex(EStreamType::Audio)];
 					}
 				}
 			}

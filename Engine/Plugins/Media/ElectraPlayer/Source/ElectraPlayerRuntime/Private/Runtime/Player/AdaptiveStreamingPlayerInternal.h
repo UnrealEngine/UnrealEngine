@@ -726,7 +726,7 @@ struct FMetricEvent
 		Metrics::FFrameStats				FrameStats;
 		FBandwidth							Bandwidth;
 		FQualityChange						QualityChange;
-		FStreamCodecInformation				CodecFormatChange;
+		FCodecTypeFormat					CodecFormatChange;
 		FTimeJumped							TimeJump;
 		FSeekComplete						SeekComplete;
 		FMediaMedataDataChanged				MediaMetadataChange;
@@ -841,7 +841,7 @@ struct FMetricEvent
 		Evt->Param.QualityChange.bIsDrastic = bIsDrasticDownswitch;
 		return Evt;
 	}
-	static TSharedPtrTS<FMetricEvent> ReportCodecFormatChange(const FStreamCodecInformation& NewDecodingFormat)
+	static TSharedPtrTS<FMetricEvent> ReportCodecFormatChange(const FCodecTypeFormat& NewDecodingFormat)
 	{
 		TSharedPtrTS<FMetricEvent> Evt = MakeSharedTS<FMetricEvent>();
 		Evt->Type = EType::CodecFormatChange;
@@ -1226,7 +1226,7 @@ private:
 	ECustomPropertyResult ValidateMainPlaylistCustomProperty(const FString& InProtocol, const FString& InPlaylistURL, const TArray<FElectraHTTPStreamHeader>& InPlaylistFetchResponseHeaders, const FPlaylistProperty& InProperty) override;
 
 	// Methods from IPlayerStreamFilter
-	bool CanDecodeStream(const FStreamCodecInformation& InStreamCodecInfo) const override;
+	bool CanDecode(const FCodecTypeFormat& InCodecType) const override;
 	bool CanDecodeSubtitle(const FString& MimeType, const FString& Codec) const override;
 
 
@@ -1456,8 +1456,8 @@ private:
 			}
 		}
 
-		FStreamCodecInformation CurrentCodecInfo;
-		TSharedPtrTS<FAccessUnit::CodecData> LastSentAUCodecData;
+		FCodecTypeFormat CurrentCodecFormat;
+		TSharedPtrTS<FAccessUnit::FCodecData> LastSentAUCodecData;
 		TSharedPtrTS<const FBufferSourceInfo> LastBufferSourceInfo;
 		FAdaptiveStreamingPlayer* Parent = nullptr;
 		IVideoDecoder* Decoder = nullptr;
@@ -1524,8 +1524,8 @@ private:
 			}
 		}
 
-		FStreamCodecInformation CurrentCodecInfo;
-		TSharedPtrTS<FAccessUnit::CodecData> LastSentAUCodecData;
+		FCodecTypeFormat CurrentCodecFormat;
+		TSharedPtrTS<FAccessUnit::FCodecData> LastSentAUCodecData;
 		FAdaptiveStreamingPlayer* Parent = nullptr;
 		IAudioDecoder* Decoder = nullptr;
 		bool bSuspended = false;
@@ -1584,8 +1584,8 @@ private:
 			}
 		}
 
-		FStreamCodecInformation CurrentCodecInfo;
-		TSharedPtrTS<FAccessUnit::CodecData> LastSentAUCodecData;
+		FCodecTypeFormat CurrentCodecFormat;
+		TSharedPtrTS<FAccessUnit::FCodecData> LastSentAUCodecData;
 		ISubtitleDecoder* Decoder = nullptr;
 		bool bIsRunning = false;
 		bool bRequireCodecChange = false;
@@ -2178,7 +2178,7 @@ private:
 
 	int32 CreateDecoder(EStreamType type);
 	void DestroyDecoders();
-	bool GetHighestVideoProfileResolution(FStreamCodecInformation& OutStreamInfo, TSharedPtrTS<const FBufferSourceInfo> InBufferSource, const FTimeValue& AtTime, const FStreamCodecInformation& InForCodec);
+	bool GetHighestVideoProfileResolution(FCodecTypeFormat& OutStreamInfo, TSharedPtrTS<const FBufferSourceInfo> InBufferSource, const FTimeValue& AtTime);
 	void UpdateStreamResolutionLimit();
 	void AddUpcomingPeriod(TSharedPtrTS<IManifest::IPlayPeriod> InUpcomingPeriod);
 	void RequestNewPeriodStreams(EStreamType InType, FPendingSegmentRequest& InOutCurrentRequest);
@@ -2197,7 +2197,7 @@ private:
 	void OnFragmentClose(TSharedPtrTS<IStreamSegment> pRequest) override;
 
 	void Deprecate_InternalInitializeDecoderLimits();
-	bool Deprecate_InternalStreamAllowedAsPerLimits(const FStreamCodecInformation& InStreamCodecInfo) const;
+	bool Deprecate_InternalStreamAllowedAsPerLimits(const FCodecTypeFormat& InCodecTypeFormat) const;
 
 	void InternalInitialize();
 	void InternalHandleOnce();
@@ -2367,9 +2367,6 @@ private:
 	TSharedPtrTS<FStreamSelectionAttributes>							PendingTrackSelectionAud;
 	TSharedPtrTS<FStreamSelectionAttributes>							PendingTrackSelectionTxt;
 
-	TArray<FString>														ExcludedVideoDecoderPrefixes;
-	TArray<FString>														ExcludedAudioDecoderPrefixes;
-	TArray<FString>														ExcludedSubtitleDecoderPrefixes;
 	FCodecSelectionPriorities											CodecPrioritiesVideo;
 	FCodecSelectionPriorities											CodecPrioritiesAudio;
 	FCodecSelectionPriorities											CodecPrioritiesSubtitles;

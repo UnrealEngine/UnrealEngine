@@ -63,59 +63,28 @@ const FCodecSelectionPriorities& FAdaptiveStreamingPlayer::GetCodecSelectionPrio
 }
 
 
-
-bool FAdaptiveStreamingPlayer::CanDecodeStream(const FStreamCodecInformation& InStreamCodecInfo) const
+bool FAdaptiveStreamingPlayer::CanDecode(const FCodecTypeFormat& InCodecType) const
 {
-	auto IsCodecPrefixExcluded = [](const FString& InCodec, const TArray<FString>& InExcludedPrefixes) -> bool
+	if (InCodecType.Type == FCodecTypeFormat::EType::Video)
 	{
-		for(auto &Prefix : InExcludedPrefixes)
-		{
-			if (InCodec.StartsWith(Prefix, ESearchCase::IgnoreCase))
-			{
-				return true;
-			}
-		}
-		return false;
-	};
-
-
-	if (InStreamCodecInfo.IsVideoCodec())
-	{
-		// Check against user specified codec prefix exclusions
-		if (IsCodecPrefixExcluded(InStreamCodecInfo.GetCodecSpecifierRFC6381(), ExcludedVideoDecoderPrefixes))
-		{
-			return false;
-		}
-
 		// Check with (soon to be deprecated) limits
-		if (!Deprecate_InternalStreamAllowedAsPerLimits(InStreamCodecInfo))
+		if (!Deprecate_InternalStreamAllowedAsPerLimits(InCodecType))
 		{
 			return false;
 		}
-
-		return IVideoDecoder::CanDecodeStream(InStreamCodecInfo);
+		return IVideoDecoder::CanDecodeStream(InCodecType);
 	}
-	else if (InStreamCodecInfo.IsAudioCodec())
+	else if (InCodecType.Type == FCodecTypeFormat::EType::Audio)
 	{
-		// Check against user specified codec prefix exclusions
-		if (IsCodecPrefixExcluded(InStreamCodecInfo.GetCodecSpecifierRFC6381(), ExcludedAudioDecoderPrefixes))
-		{
-			return false;
-		}
-		return IAudioDecoder::CanDecodeStream(InStreamCodecInfo);
+		return IAudioDecoder::CanDecodeStream(InCodecType);
 	}
-	else if (InStreamCodecInfo.IsSubtitleCodec())
+/*
+	else if (InCodecType.Type == FCodecTypeFormat::EType::Subtitle)
 	{
-		// Check against user specified codec prefix exclusions
-		if (IsCodecPrefixExcluded(InStreamCodecInfo.GetCodecSpecifierRFC6381(), ExcludedSubtitleDecoderPrefixes))
-		{
-			return false;
-		}
 	}
-
+*/
 	return true;
 }
-
 
 bool FAdaptiveStreamingPlayer::CanDecodeSubtitle(const FString& MimeType, const FString& Codec) const
 {
@@ -125,7 +94,7 @@ bool FAdaptiveStreamingPlayer::CanDecodeSubtitle(const FString& MimeType, const 
 
 
 
-bool FAdaptiveStreamingPlayer::GetHighestVideoProfileResolution(FStreamCodecInformation& OutStreamInfo, TSharedPtrTS<const FBufferSourceInfo> InBufferSource, const FTimeValue& AtTime, const FStreamCodecInformation& InForCodec)
+bool FAdaptiveStreamingPlayer::GetHighestVideoProfileResolution(FCodecTypeFormat& OutStreamInfo, TSharedPtrTS<const FBufferSourceInfo> InBufferSource, const FTimeValue& AtTime)
 {
 	if (!InBufferSource)
 	{
@@ -176,35 +145,42 @@ bool FAdaptiveStreamingPlayer::GetHighestVideoProfileResolution(FStreamCodecInfo
 		}
 		if (VideoAdaptationSet && VideoAdaptationSet->GetNumberOfRepresentations())
 		{
-			TArray<FStreamCodecInformation> VideoCodecInfos;
+			// Profile usually indicates a feature set and level an upper bound on the luma samples per second.
+			// We look for the largest profile level here and the resolution separately, then return an info
+			// for the profile level with the largest resolution, even if that comes from another profile level.
+			// What we do not do is construct a profile level combination of different profiles, say some
+			// fictitious profile 4 level 88 and profile 6 level 42 (which could come out as profile 6 level 88)
+			// because this may result in an invalid profile level.
+			// We also look at number of luma samples for the resolution only, not width and height separately.
+			uint32 LargestProfile = ~0U;
+			uint32 LargestLevel = ~0U;
+			FIntPoint LargestResolution {0,0};
 			for(int32 i=0, iMax=VideoAdaptationSet->GetNumberOfRepresentations(); i<iMax; ++i)
 			{
-				VideoCodecInfos.Push(VideoAdaptationSet->GetRepresentationByIndex(i)->GetCodecInformation());
+				if (!VideoAdaptationSet->GetRepresentationByIndex(i)->GetCodecTypeFormat().Properties.IsType<FCodecTypeFormat::FVideo>())
+				{
+					continue;
+				}
+				const FCodecTypeFormat::FVideo& cvidI(VideoAdaptationSet->GetRepresentationByIndex(i)->GetCodecTypeFormat().Properties.Get<FCodecTypeFormat::FVideo>());
+				if (LargestProfile == ~0U || (cvidI.Profile.Profile > LargestProfile) || (cvidI.Profile.Profile == LargestProfile && cvidI.Profile.Level > LargestLevel))
+				{
+					LargestProfile = cvidI.Profile.Profile;
+					LargestLevel = cvidI.Profile.Level;
+					OutStreamInfo = VideoAdaptationSet->GetRepresentationByIndex(i)->GetCodecTypeFormat();
+				}
+				if (static_cast<uint32>(cvidI.Width * cvidI.Height) > static_cast<uint32>(LargestResolution.X * LargestResolution.Y))
+				{
+					LargestResolution.X = static_cast<int32>(cvidI.Width);
+					LargestResolution.Y = static_cast<int32>(cvidI.Height);
+				}
 			}
-			// The representations could be a mix of profile and resolutions, although not very likely.
-			// We consider profile, level and resolution separately, which may produce an amalgamation of values that
-			// does not appear as such on any particular stream. We do need to know the worst profile and resolution
-			// that can occur.
-			OutStreamInfo = VideoCodecInfos[0];
-			int32 Profile = VideoCodecInfos[0].GetProfile();
-			int32 Level = VideoCodecInfos[0].GetProfileLevel();
-			for(int32 i=1; i<VideoCodecInfos.Num(); ++i)
+			if (!OutStreamInfo.Properties.IsType<FCodecTypeFormat::FVideo>())
 			{
-				if (VideoCodecInfos[i].GetResolution().Width * VideoCodecInfos[i].GetResolution().Height > OutStreamInfo.GetResolution().Width * OutStreamInfo.GetResolution().Height)
-				{
-					OutStreamInfo = VideoCodecInfos[i];
-				}
-				if (VideoCodecInfos[i].GetProfile() > Profile)
-				{
-					Profile = VideoCodecInfos[i].GetProfile();
-				}
-				if (VideoCodecInfos[i].GetProfileLevel() > Level)
-				{
-					Level = VideoCodecInfos[i].GetProfileLevel();
-				}
+				return false;
 			}
-			OutStreamInfo.SetProfile(Profile);
-			OutStreamInfo.SetProfileLevel(Level);
+			FCodecTypeFormat::FVideo& cvidO(OutStreamInfo.Properties.Get<FCodecTypeFormat::FVideo>());
+			cvidO.Width = static_cast<uint32>(LargestResolution.X);
+			cvidO.Height = static_cast<uint32>(LargestResolution.Y);
 			return true;
 		}
 	}
@@ -234,21 +210,21 @@ int32 FAdaptiveStreamingPlayer::CreateDecoder(EStreamType type)
 			{
 				FTimeValue DecodeTime = AccessUnit->EarliestPTS.IsValid() ? AccessUnit->EarliestPTS : AccessUnit->PTS;
 				check(AccessUnit->BufferSourceInfo.IsValid());
-				VideoDecoder.CurrentCodecInfo.Clear();
+				VideoDecoder.CurrentCodecFormat = {};
 				VideoDecoder.LastBufferSourceInfo = AccessUnit->BufferSourceInfo;
 				if (AccessUnit->AUCodecData.IsValid())
 				{
-					VideoDecoder.CurrentCodecInfo = AccessUnit->AUCodecData->ParsedInfo;
+					VideoDecoder.CurrentCodecFormat = AccessUnit->AUCodecData->CodecTypeFormat;
 					VideoDecoder.LastSentAUCodecData = AccessUnit->AUCodecData;
-					GetMediaInfoDictionary().Set(MediaInfoVideoBitrateCurrent.Resolve(), FVariantValue((int64)VideoDecoder.CurrentCodecInfo.GetBitrate()));
-					DispatchEvent(FMetricEvent::ReportCodecFormatChange(VideoDecoder.CurrentCodecInfo));
+					GetMediaInfoDictionary().Set(MediaInfoVideoBitrateCurrent.Resolve(), FVariantValue((int64)VideoDecoder.CurrentCodecFormat.Bitrate));
+					DispatchEvent(FMetricEvent::ReportCodecFormatChange(VideoDecoder.CurrentCodecFormat));
 				}
 
 				// Get the largest stream resolution of the currently selected video adaptation set.
 				// This is only an initial selection as there could be other adaptation sets in upcoming periods
 				// that have a larger resolution that is still within the allowed limits.
-				FStreamCodecInformation HighestStream;
-				bOk = GetHighestVideoProfileResolution(HighestStream, AccessUnit->BufferSourceInfo, DecodeTime, VideoDecoder.CurrentCodecInfo);
+				FCodecTypeFormat HighestStream;
+				bOk = GetHighestVideoProfileResolution(HighestStream, AccessUnit->BufferSourceInfo, DecodeTime);
 				FAccessUnit::Release(AccessUnit);
 				if (!bOk)
 				{
@@ -272,7 +248,7 @@ int32 FAdaptiveStreamingPlayer::CreateDecoder(EStreamType type)
 					// Where the video decoder shall send its output to
 					VideoDecoder.Decoder->SetOutputHandler(VideoOutput.OutputHandler);
 					// Open the decoder after having set all listeners.
-					VideoDecoder.Decoder->Open(VideoDecoder.LastSentAUCodecData, PlayerOptions.GetDictionary(), &HighestStream);
+					VideoDecoder.Decoder->Open(VideoDecoder.LastSentAUCodecData, PlayerOptions.GetDictionary(), HighestStream);
 				}
 
 				VideoDecoder.CheckIfNewDecoderMustBeSuspendedImmediately();
@@ -302,13 +278,13 @@ int32 FAdaptiveStreamingPlayer::CreateDecoder(EStreamType type)
 			bool bOk = GetCurrentOutputStreamBuffer(type).IsValid() && GetCurrentOutputStreamBuffer(type)->PeekAndAddRef(AccessUnit);
 			if (AccessUnit)
 			{
-				AudioDecoder.CurrentCodecInfo.Clear();
+				AudioDecoder.CurrentCodecFormat = {};
 				if (AccessUnit->AUCodecData.IsValid())
 				{
-					AudioDecoder.CurrentCodecInfo = AccessUnit->AUCodecData->ParsedInfo;
+					AudioDecoder.CurrentCodecFormat = AccessUnit->AUCodecData->CodecTypeFormat;
 					AudioDecoder.LastSentAUCodecData = AccessUnit->AUCodecData;
-					GetMediaInfoDictionary().Set(MediaInfoAudioBitrateCurrent.Resolve(), FVariantValue((int64)AudioDecoder.CurrentCodecInfo.GetBitrate()));
-					DispatchEvent(FMetricEvent::ReportCodecFormatChange(AudioDecoder.CurrentCodecInfo));
+					GetMediaInfoDictionary().Set(MediaInfoAudioBitrateCurrent.Resolve(), FVariantValue((int64)AudioDecoder.CurrentCodecFormat.Bitrate));
+					DispatchEvent(FMetricEvent::ReportCodecFormatChange(AudioDecoder.CurrentCodecFormat));
 				}
 				FAccessUnit::Release(AccessUnit);
 
@@ -349,12 +325,12 @@ int32 FAdaptiveStreamingPlayer::CreateDecoder(EStreamType type)
 			bool bOk = GetCurrentOutputStreamBuffer(type).IsValid() && GetCurrentOutputStreamBuffer(type)->PeekAndAddRef(AccessUnit);
 			if (AccessUnit)
 			{
-				SubtitleDecoder.CurrentCodecInfo.Clear();
+				SubtitleDecoder.CurrentCodecFormat = {};
 				if (AccessUnit->AUCodecData.IsValid())
 				{
-					SubtitleDecoder.CurrentCodecInfo = AccessUnit->AUCodecData->ParsedInfo;
+					SubtitleDecoder.CurrentCodecFormat = AccessUnit->AUCodecData->CodecTypeFormat;
 					SubtitleDecoder.LastSentAUCodecData = AccessUnit->AUCodecData;
-					DispatchEvent(FMetricEvent::ReportCodecFormatChange(SubtitleDecoder.CurrentCodecInfo));
+					DispatchEvent(FMetricEvent::ReportCodecFormatChange(SubtitleDecoder.CurrentCodecFormat));
 				}
 				// Create subtitle decoder for this type of AU.
 				SubtitleDecoder.Decoder = ISubtitleDecoder::Create(AccessUnit);
@@ -565,8 +541,8 @@ void FAdaptiveStreamingPlayer::FeedDecoder(EStreamType Type, IAccessUnitBufferIn
 	}
 
 	FBufferStats* pStats = nullptr;
-	FStreamCodecInformation* CurrentCodecInfo = nullptr;
-	TSharedPtrTS<FAccessUnit::CodecData>* LastSentAUCodecData = nullptr;
+	const FCodecTypeFormat* CurrentCodecFormat = nullptr;
+	TSharedPtrTS<FAccessUnit::FCodecData>* LastSentAUCodecData = nullptr;
 	TSharedPtrTS<const FBufferSourceInfo>* LastBufferSourceInfo = nullptr;
 
 	bool bCodecChangeDetected = false;
@@ -577,7 +553,7 @@ void FAdaptiveStreamingPlayer::FeedDecoder(EStreamType Type, IAccessUnitBufferIn
 		case EStreamType::Video:
 		{
 			pStats = &VideoBufferStats;
-			CurrentCodecInfo = &VideoDecoder.CurrentCodecInfo;
+			CurrentCodecFormat = &VideoDecoder.CurrentCodecFormat;
 			LastSentAUCodecData = &VideoDecoder.LastSentAUCodecData;
 			LastBufferSourceInfo = &VideoDecoder.LastBufferSourceInfo;
 			bIsDeselected = bIsVideoDeselected;
@@ -586,7 +562,7 @@ void FAdaptiveStreamingPlayer::FeedDecoder(EStreamType Type, IAccessUnitBufferIn
 		case EStreamType::Audio:
 		{
 			pStats = &AudioBufferStats;
-			CurrentCodecInfo = &AudioDecoder.CurrentCodecInfo;
+			CurrentCodecFormat = &AudioDecoder.CurrentCodecFormat;
 			LastSentAUCodecData = &AudioDecoder.LastSentAUCodecData;
 			//LastBufferSourceInfo = &AudioDecoder.LastBufferSourceInfo;
 			bIsDeselected = bIsAudioDeselected;
@@ -595,7 +571,7 @@ void FAdaptiveStreamingPlayer::FeedDecoder(EStreamType Type, IAccessUnitBufferIn
 		case EStreamType::Subtitle:
 		{
 			pStats = &TextBufferStats;
-			CurrentCodecInfo = &SubtitleDecoder.CurrentCodecInfo;
+			CurrentCodecFormat = &SubtitleDecoder.CurrentCodecFormat;
 			LastSentAUCodecData = &SubtitleDecoder.LastSentAUCodecData;
 			//LastBufferSourceInfo = &SubtitleDecoder.LastBufferSourceInfo;
 			bIsDeselected = bIsTextDeselected;
@@ -660,15 +636,15 @@ void FAdaptiveStreamingPlayer::FeedDecoder(EStreamType Type, IAccessUnitBufferIn
 		if (PeekedAU)
 		{
 			// Change in codec?
-			if (CurrentCodecInfo && PeekedAU->AUCodecData.IsValid())
+			if (CurrentCodecFormat && PeekedAU->AUCodecData.IsValid())
 			{
 				// Actual different codec?
-				if (PeekedAU->AUCodecData->ParsedInfo.GetCodec() != CurrentCodecInfo->GetCodec())
+				if (PeekedAU->AUCodecData->CodecTypeFormat.FourCC != CurrentCodecFormat->FourCC)
 				{
 					bCodecChangeDetected = true;
 				}
 				// Mimetype change in subtitles?
-				if (Type == EStreamType::Subtitle && !PeekedAU->AUCodecData->ParsedInfo.GetMimeType().Equals(CurrentCodecInfo->GetMimeType()))
+				if (Type == EStreamType::Subtitle && !PeekedAU->AUCodecData->CodecTypeFormat.MimeType.Equals(CurrentCodecFormat->MimeType))
 				{
 					bCodecChangeDetected = true;
 				}
@@ -677,10 +653,10 @@ void FAdaptiveStreamingPlayer::FeedDecoder(EStreamType Type, IAccessUnitBufferIn
 					(((*LastBufferSourceInfo)->PeriodID != PeekedAU->BufferSourceInfo->PeriodID) || ((*LastBufferSourceInfo)->PeriodAdaptationSetID != PeekedAU->BufferSourceInfo->PeriodAdaptationSetID)))
 				{
 					// Get the new highest stream properties and check if the decoder can still handle those.
-					FStreamCodecInformation HighestStream;
-					if (GetHighestVideoProfileResolution(HighestStream, PeekedAU->BufferSourceInfo, PeekedAU->EarliestPTS.IsValid() ? PeekedAU->EarliestPTS : PeekedAU->PTS, PeekedAU->AUCodecData->ParsedInfo))
+					FCodecTypeFormat HighestStream;
+					if (GetHighestVideoProfileResolution(HighestStream, PeekedAU->BufferSourceInfo, PeekedAU->EarliestPTS.IsValid() ? PeekedAU->EarliestPTS : PeekedAU->PTS))
 					{
-						if (!VideoDecoder.Decoder->Reopen(PeekedAU->AUCodecData, PlayerOptions.GetDictionary(), &HighestStream))
+						if (!VideoDecoder.Decoder->Reopen(PeekedAU->AUCodecData, PlayerOptions.GetDictionary(), HighestStream))
 						{
 							bCodecChangeDetected = true;
 						}
@@ -747,14 +723,14 @@ void FAdaptiveStreamingPlayer::FeedDecoder(EStreamType Type, IAccessUnitBufferIn
 				// Check for format changes.
 				if (AccessUnit->AUCodecData.IsValid() && LastSentAUCodecData && LastSentAUCodecData->IsValid())
 				{
-					const bool bBitrateChanged = AccessUnit->AUCodecData->ParsedInfo.GetBitrate() != (*LastSentAUCodecData)->ParsedInfo.GetBitrate();
+					const bool bBitrateChanged = AccessUnit->AUCodecData->CodecTypeFormat.Bitrate != (*LastSentAUCodecData)->CodecTypeFormat.Bitrate;
 					// If there is any pertinent format change, emit an event.
 					if (*LastSentAUCodecData != AccessUnit->AUCodecData)
 					{
-						bool bFormatChanged = bBitrateChanged || !AccessUnit->AUCodecData->ParsedInfo.Equals((*LastSentAUCodecData)->ParsedInfo);
+						bool bFormatChanged = bBitrateChanged || !EqualCodecTypeFormats(AccessUnit->AUCodecData->CodecTypeFormat, (*LastSentAUCodecData)->CodecTypeFormat);
 						if (bFormatChanged)
 						{
-							DispatchEvent(FMetricEvent::ReportCodecFormatChange(AccessUnit->AUCodecData->ParsedInfo));
+							DispatchEvent(FMetricEvent::ReportCodecFormatChange(AccessUnit->AUCodecData->CodecTypeFormat));
 						}
 						*LastSentAUCodecData = AccessUnit->AUCodecData;
 					}
@@ -763,11 +739,11 @@ void FAdaptiveStreamingPlayer::FeedDecoder(EStreamType Type, IAccessUnitBufferIn
 					{
 						if (Type == EStreamType::Video)
 						{
-							GetMediaInfoDictionary().Set(MediaInfoVideoBitrateCurrent.Resolve(), FVariantValue((int64)((*LastSentAUCodecData)->ParsedInfo.GetBitrate())));
+							GetMediaInfoDictionary().Set(MediaInfoVideoBitrateCurrent.Resolve(), FVariantValue((int64)((*LastSentAUCodecData)->CodecTypeFormat.Bitrate)));
 						}
 						else if (Type == EStreamType::Audio)
 						{
-							GetMediaInfoDictionary().Set(MediaInfoAudioBitrateCurrent.Resolve(), FVariantValue((int64)((*LastSentAUCodecData)->ParsedInfo.GetBitrate())));
+							GetMediaInfoDictionary().Set(MediaInfoAudioBitrateCurrent.Resolve(), FVariantValue((int64)((*LastSentAUCodecData)->CodecTypeFormat.Bitrate)));
 						}
 					}
 				}
@@ -846,28 +822,29 @@ void FAdaptiveStreamingPlayer::Deprecate_InternalInitializeDecoderLimits()
 	// Maximum allowed vertical resolution specified?
 	if (PlayerOptions.HaveKey(OptionKeyMaxVerticalResolution))
 	{
-		PlayerConfig.H264LimitUpto30fps.MaxResolution.Height =
-		PlayerConfig.H264LimitAbove30fps.MaxResolution.Height = (int32)PlayerOptions.GetValue(OptionKeyMaxVerticalResolution).GetInt64();
+		PlayerConfig.H264LimitUpto30fps.MaxResolution.Y =
+		PlayerConfig.H264LimitAbove30fps.MaxResolution.Y = (int32)PlayerOptions.GetValue(OptionKeyMaxVerticalResolution).GetInt64();
 	}
 	// A limit in vertical resolution for streams with more than 30fps?
 	if (PlayerOptions.HaveKey(OptionKeyMaxVerticalResolutionAbove30fps))
 	{
-		PlayerConfig.H264LimitAbove30fps.MaxResolution.Height = (int32)PlayerOptions.GetValue(OptionKeyMaxVerticalResolutionAbove30fps).GetInt64();
+		PlayerConfig.H264LimitAbove30fps.MaxResolution.Y = (int32)PlayerOptions.GetValue(OptionKeyMaxVerticalResolutionAbove30fps).GetInt64();
 	}
 }
 
-bool FAdaptiveStreamingPlayer::Deprecate_InternalStreamAllowedAsPerLimits(const FStreamCodecInformation& InStreamCodecInfo) const
+bool FAdaptiveStreamingPlayer::Deprecate_InternalStreamAllowedAsPerLimits(const FCodecTypeFormat& InCodecTypeFormat) const
 {
-	if (InStreamCodecInfo.GetCodec() == FStreamCodecInformation::ECodec::H264)
+	if (InCodecTypeFormat.Properties.IsType<FCodecTypeFormat::FVideo>() && (InCodecTypeFormat.FourCC == Utils::Make4CC('a','v','c','1') || InCodecTypeFormat.FourCC == Utils::Make4CC('a','v','c','3')))
 	{
-		const double Rate = InStreamCodecInfo.GetFrameRate().IsValid() ? InStreamCodecInfo.GetFrameRate().GetAsDouble() : 30.0;
+		const FCodecTypeFormat::FVideo& vid(InCodecTypeFormat.Properties.Get<FCodecTypeFormat::FVideo>());
+		const double Rate = vid.FrameRate.IsValid() && vid.FrameRate.Numerator>0 ? vid.FrameRate.AsDecimal() : 30.0;
 		const AdaptiveStreamingPlayerConfig::FConfiguration::FVideoDecoderLimit* DecoderLimit = &PlayerConfig.H264LimitUpto30fps;
 		if (Rate > 31.0)
 		{
 			DecoderLimit = &PlayerConfig.H264LimitAbove30fps;
 		}
 		// Check against user configured resolution limit
-		if (DecoderLimit->MaxResolution.Height && InStreamCodecInfo.GetResolution().Height > DecoderLimit->MaxResolution.Height)
+		if (DecoderLimit->MaxResolution.Y > 0 && vid.Height > (uint32)DecoderLimit->MaxResolution.Y)
 		{
 			return false;
 		}

@@ -68,6 +68,10 @@ namespace Electra
 				};
 				TOptional<FChromaInfo> ChromaInfo;
 			};
+			struct FAlphaInfo
+			{
+				uint8 numBits = 0;
+			};
 			FFrameRate FrameRate {0, 0};
 			uint32 Width = 0;
 			uint32 Height = 0;
@@ -76,6 +80,7 @@ namespace Electra
 			uint32 AspectRatioH = 1;
 			FProfile Profile;
 			TOptional<FColorInfo> OptColorInfo;
+			TOptional<FAlphaInfo> OptAlphaInfo;
 		};
 		struct FAudio
 		{
@@ -86,10 +91,10 @@ namespace Electra
 				uint8 MPEG = 0;
 				uint8 Layer = 0;
 			};
-
 			uint32 NumChannels = 0;
 			uint32 ChannelConfiguration = 0;
 			uint32 SampleRate = 0;
+			uint32 SamplesPerBlock = 0;
 			TVariant<FEmptyVariantState, FMPEGObjectType> ObjectType;
 		};
 		struct FSubtitle

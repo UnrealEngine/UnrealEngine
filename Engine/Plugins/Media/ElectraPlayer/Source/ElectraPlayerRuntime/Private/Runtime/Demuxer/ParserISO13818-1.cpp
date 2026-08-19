@@ -6,6 +6,7 @@
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H264.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H265.h"
 #include "Utilities/StringHelpers.h"
+#include "ElectraDecodersUtils.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogElectraMPEGTSParser, Log, All);
 DEFINE_LOG_CATEGORY(LogElectraMPEGTSParser);
@@ -30,7 +31,7 @@ public:
 	{ return ErrorDetail; }
 
 	EPESPacketResult ParsePESPacket(TArray<FESPacket>& OutPackets, TSharedPtrTS<FPESData> InPESPacket) override;
-	bool ParseCSD(FStreamCodecInformation& OutParsedCSD, const FESPacket& InFromPESPacket) override;
+	bool ParseCodecFormat(FCodecTypeFormat& OutCodecTypeFormat, const FESPacket& InFromPESPacket) override;
 
 private:
 	class FStaticInitSegReader : public IGenericDataReader
@@ -231,7 +232,7 @@ private:
 	bool ProcessPAT(const FPSITable& InTableInfo, FBitstreamReader& InOutBR);
 	bool ProcessPMT(const FPSITable& InTableInfo, FBitstreamReader& InOutBR);
 	void ProcessSDT(const FPSITable& InTableInfo, FBitstreamReader& InOutBR);
-	void ProcessDescriptor(FBitstreamReader& InOutBR, int32 InStreamType, FStreamCodecInformation& OutCodecInfo);
+	void ProcessDescriptor(FBitstreamReader& InOutBR, int32 InStreamType, FCodecTypeFormat& OutCodecTypeFormat);
 
 	void DeselectAllPESStreams();
 	void ActivateUserStreamSelection();
@@ -1305,7 +1306,7 @@ bool FParserISO13818_1::ProcessPMT(const FPSITable& InTableInfo, FBitstreamReade
 	// Parse out the program map until the CRC_32 element.
 	while(InOutBR.GetRemainingByteLength() > 4)
 	{
-		FStreamCodecInformation CodecInfo;
+		FCodecTypeFormat ctf;
 		uint32 stream_type = InOutBR.GetBits(8);
 		InOutBR.SkipBits(3);	// reserved
 		uint32 elementary_PID = InOutBR.GetBits(13);
@@ -1318,44 +1319,53 @@ bool FParserISO13818_1::ProcessPMT(const FPSITable& InTableInfo, FBitstreamReade
 			InOutBR.SkipBytes(ES_info_length);
 			while(br.GetRemainingByteLength())
 			{
-				ProcessDescriptor(br, stream_type, CodecInfo);
+				ProcessDescriptor(br, stream_type, ctf);
 			}
 		}
 
 		// Is this a supported stream type?
+		bool bIsSupported = false;
 		switch(stream_type)
 		{
 			// AVC video
 			case 0x1b:
 			{
-				CodecInfo.SetStreamType(EStreamType::Video);
-				CodecInfo.SetCodec(FStreamCodecInformation::ECodec::H264);
+				ctf.Type = FCodecTypeFormat::EType::Video;
+				ctf.FourCC = Utils::Make4CC('a','v','c','1');
+				bIsSupported = true;
 				break;
 			}
 			// HEVC video
 			case 0x24:
 			{
-				CodecInfo.SetStreamType(EStreamType::Video);
-				CodecInfo.SetCodec(FStreamCodecInformation::ECodec::H265);
+				ctf.Type = FCodecTypeFormat::EType::Video;
+				ctf.FourCC = Utils::Make4CC('h','v','c','1');
+				bIsSupported = true;
 				break;
 			}
 			// ISO/IEC 11172-3 Audio
 			case 0x03:
 			{
-				CodecInfo.SetStreamType(EStreamType::Audio);
-				CodecInfo.SetCodec(FStreamCodecInformation::ECodec::Audio4CC);
-				CodecInfo.SetMimeType(TEXT("audio/mpeg"));
-				CodecInfo.SetCodec4CC(Utils::Make4CC('m','p','g','a'));
-				CodecInfo.SetProfile(1);
-				CodecInfo.SetCodecSpecifierRFC6381(TEXT("mp4a.6b"));
+				ctf.Type = FCodecTypeFormat::EType::Audio;
+				ctf.FourCC = Utils::Make4CC('m','p','g','a');
+				ctf.RFC6381 = TEXT("mp4a.6b");
+				bIsSupported = true;
 				break;
 			}
 			// ISO/IEC 13818-7 Audio with ADTS transport syntax
 			case 0x0f:
 			{
-				CodecInfo.SetStreamType(EStreamType::Audio);
-				CodecInfo.SetCodec(FStreamCodecInformation::ECodec::AAC);
+				ctf.Type = FCodecTypeFormat::EType::Audio;
+				ctf.FourCC = Utils::Make4CC('m','p','4','a');
+				bIsSupported = true;
 				break;
+			}
+		}
+		if (bIsSupported)
+		{
+			if (!ctf.FourCC || !ElectraDecodersUtil::PrepareCodecTypeFormat(ctf))
+			{
+				ctf = {};
 			}
 		}
 
@@ -1363,7 +1373,7 @@ bool FParserISO13818_1::ProcessPMT(const FPSITable& InTableInfo, FBitstreamReade
 		PES.ProgramMapPID = InTableInfo.PID;
 		PES.ProgramNumber = InTableInfo.TransportOrProgramStreamId;
 		PES.PESPID = (int32) elementary_PID;
-		PES.StreamInfo.CodecInfo = CodecInfo;
+		PES.StreamInfo.CodecTypeFormat = ctf;
 		PES.StreamInfo.StreamType = stream_type;
 	}
 
@@ -1475,7 +1485,7 @@ void FParserISO13818_1::ProcessSDT(const FPSITable& InTableInfo, FBitstreamReade
 	}
 }
 
-void FParserISO13818_1::ProcessDescriptor(FBitstreamReader& InOutBR, int32 InStreamType, FStreamCodecInformation& OutCodecInfo)
+void FParserISO13818_1::ProcessDescriptor(FBitstreamReader& InOutBR, int32 InStreamType, FCodecTypeFormat& OutCodecTypeFormat)
 {
 	uint32 descriptor_tag = InOutBR.GetBits(8);
 	uint32 descriptor_length = InOutBR.GetBits(8);
@@ -1508,9 +1518,7 @@ void FParserISO13818_1::ProcessDescriptor(FBitstreamReader& InOutBR, int32 InStr
 					0x85 .. 0xFF Reserved
 				*/
 				FString Language = StringHelpers::ISO_8859_1_ToFString(Lang, 3);
-				BCP47::FLanguageTag LanguageTag;
-				BCP47::ParseRFC5646Tag(LanguageTag, Language);
-				OutCodecInfo.SetStreamLanguageTag(LanguageTag);
+				BCP47::ParseRFC5646Tag(OutCodecTypeFormat.LanguageTag, Language);
 				if (audio_type == 0 || audio_type == 0x80)
 				{
 					break;
@@ -1532,28 +1540,31 @@ void FParserISO13818_1::ProcessDescriptor(FBitstreamReader& InOutBR, int32 InStr
 			sps.profile_tier_level.general_frame_only_constraint_flag = (uint8) br.GetBits(1);
 			sps.profile_tier_level.general_constraint_indicator_flags = br.GetBits64(44);
 			sps.profile_tier_level.general_level_idc = (uint8) br.GetBits(8);
-			const uint32 temporal_layer_subset_flag = br.GetBits(1);
-			const uint32 HEVC_still_present_flag = br.GetBits(1);
-			const uint32 HEVC_24hr_picture_present_flag = br.GetBits(1);
-			const uint32 sub_pic_hrd_params_not_present_flag = br.GetBits(1);
-			br.SkipBits(2);	// reserved
-			const uint32 HDR_WCG_idc = br.GetBits(2);
-			if (temporal_layer_subset_flag)
+			/* Not needed at the moment
+
+				const uint32 temporal_layer_subset_flag = br.GetBits(1);
+				const uint32 HEVC_still_present_flag = br.GetBits(1);
+				const uint32 HEVC_24hr_picture_present_flag = br.GetBits(1);
+				const uint32 sub_pic_hrd_params_not_present_flag = br.GetBits(1);
+				br.SkipBits(2);	// reserved
+				const uint32 HDR_WCG_idc = br.GetBits(2);
+				if (temporal_layer_subset_flag)
+				{
+					const uint32 temporal_id_min = br.GetBits(3);
+					br.SkipBits(5);	// reserved
+					const uint32 temporal_id_max = br.GetBits(3);
+					br.SkipBits(5);	// reserved
+				}
+			*/
+
+			OutCodecTypeFormat.Type = FCodecTypeFormat::EType::Video;
+			if (!OutCodecTypeFormat.Properties.IsType<FCodecTypeFormat::FVideo>())
 			{
-				const uint32 temporal_id_min = br.GetBits(3);
-				br.SkipBits(5);	// reserved
-				const uint32 temporal_id_max = br.GetBits(3);
-				br.SkipBits(5);	// reserved
+				OutCodecTypeFormat.Properties.Emplace<FCodecTypeFormat::FVideo>();
 			}
-			OutCodecInfo.SetStreamType(EStreamType::Video);
-			OutCodecInfo.SetCodec(FStreamCodecInformation::ECodec::H265);
-			OutCodecInfo.SetProfileSpace(sps.profile_tier_level.general_profile_space);
-			OutCodecInfo.SetProfileTier(sps.profile_tier_level.general_tier_flag);
-			OutCodecInfo.SetProfile(sps.profile_tier_level.general_profile_idc);
-			OutCodecInfo.SetProfileLevel(sps.profile_tier_level.general_level_idc);
-			OutCodecInfo.SetProfileConstraints(sps.GetConstraintFlags());
-			OutCodecInfo.SetProfileCompatibilityFlags(sps.profile_tier_level.general_profile_compatibility_flags);
-			OutCodecInfo.SetCodecSpecifierRFC6381(sps.GetRFC6381(TEXT("hvc1")));
+			OutCodecTypeFormat.FourCC = Utils::Make4CC('h','v','c','1');
+			OutCodecTypeFormat.RFC6381 = sps.GetRFC6381(TEXT("hvc1"));
+			ElectraDecodersUtil::PrepareCodecTypeFormat(OutCodecTypeFormat);
 			break;
 		}
 		// AAC_descriptor()
@@ -2315,7 +2326,7 @@ FParserISO13818_1::EPESPacketResult FParserISO13818_1::ParseHEVC(TArray<FESPacke
 
 
 
-bool FParserISO13818_1::ParseCSD(FStreamCodecInformation& OutParsedCSD, const FESPacket& InFromPESPacket)
+bool FParserISO13818_1::ParseCodecFormat(FCodecTypeFormat& OutCodecTypeFormat, const FESPacket& InFromPESPacket)
 {
 	auto GetUINT32BE = [](const uint8* InData) -> uint32
 	{
@@ -2330,17 +2341,21 @@ bool FParserISO13818_1::ParseCSD(FStreamCodecInformation& OutParsedCSD, const FE
 			if (InFromPESPacket.CSD.IsValid() && InFromPESPacket.CSD->Num() == 4)
 			{
 				const uint32 HeaderValue = GetUINT32BE(InFromPESPacket.CSD->GetData());
-				OutParsedCSD.SetStreamType(EStreamType::Audio);
-				OutParsedCSD.SetMimeType(TEXT("audio/mpeg"));
-				OutParsedCSD.SetCodec(FStreamCodecInformation::ECodec::Audio4CC);
-				OutParsedCSD.SetCodec4CC(Utils::Make4CC('m','p','g','a'));
-				OutParsedCSD.SetProfile(ElectraDecodersUtil::MPEG::UtilsMPEG123::GetVersion(HeaderValue));
-				OutParsedCSD.SetProfileLevel(ElectraDecodersUtil::MPEG::UtilsMPEG123::GetLayer(HeaderValue));
-				OutParsedCSD.SetCodecSpecifierRFC6381(TEXT("mp4a.6b"));	// alternatively "mp4a.40.34"
-				OutParsedCSD.SetSamplingRate(ElectraDecodersUtil::MPEG::UtilsMPEG123::GetSamplingRate(HeaderValue));
-				OutParsedCSD.SetNumberOfChannels(ElectraDecodersUtil::MPEG::UtilsMPEG123::GetChannelCount(HeaderValue));
-				OutParsedCSD.GetExtras().Set(StreamCodecInformationOptions::SamplesPerBlock, FVariantValue((int64)ElectraDecodersUtil::MPEG::UtilsMPEG123::GetSamplesPerFrame(HeaderValue)));
-				return true;
+				if (ElectraDecodersUtil::MPEG::UtilsMPEG123::HasValidSync(HeaderValue))
+				{
+					int32 Layer = 31 + ElectraDecodersUtil::MPEG::UtilsMPEG123::GetLayer(HeaderValue);
+					OutCodecTypeFormat.Type = FCodecTypeFormat::EType::Audio;
+					OutCodecTypeFormat.FourCC = Utils::Make4CC('m','p','g','a');
+					OutCodecTypeFormat.RFC6381 = FString::Printf(TEXT("mp4a.40.%d"), Layer);
+					if (ElectraDecodersUtil::PrepareCodecTypeFormat(OutCodecTypeFormat) && OutCodecTypeFormat.Properties.IsType<FCodecTypeFormat::FAudio>())
+					{
+						FCodecTypeFormat::FAudio& aud(OutCodecTypeFormat.Properties.Get<FCodecTypeFormat::FAudio>());
+						aud.SampleRate = static_cast<uint32>(ElectraDecodersUtil::MPEG::UtilsMPEG123::GetSamplingRate(HeaderValue));
+						aud.NumChannels = static_cast<uint32>(ElectraDecodersUtil::MPEG::UtilsMPEG123::GetChannelCount(HeaderValue));
+						aud.SamplesPerBlock = static_cast<uint32>(ElectraDecodersUtil::MPEG::UtilsMPEG123::GetSamplesPerFrame(HeaderValue));
+						return true;
+					}
+				}
 			}
 			break;
 		}
@@ -2350,25 +2365,18 @@ bool FParserISO13818_1::ParseCSD(FStreamCodecInformation& OutParsedCSD, const FE
 			if (InFromPESPacket.CSD.IsValid() && InFromPESPacket.CSD->Num())
 			{
 				ElectraDecodersUtil::MPEG::FAACDecoderConfigurationRecord AudioSpecificConfig;
-				if (AudioSpecificConfig.ParseFrom(InFromPESPacket.CSD->GetData(), InFromPESPacket.CSD->Num()))
+				if (AudioSpecificConfig.Parse(*InFromPESPacket.CSD))
 				{
-					OutParsedCSD.SetStreamType(EStreamType::Audio);
-					OutParsedCSD.SetMimeType(TEXT("audio/mp4"));
-					OutParsedCSD.SetCodec(FStreamCodecInformation::ECodec::AAC);
-					OutParsedCSD.SetCodecSpecificData(AudioSpecificConfig.GetCodecSpecificData());
-					OutParsedCSD.SetCodecSpecifierRFC6381(FString::Printf(TEXT("mp4a.40.%d"), AudioSpecificConfig.ExtAOT ? AudioSpecificConfig.ExtAOT : AudioSpecificConfig.AOT));
-					OutParsedCSD.SetSamplingRate(AudioSpecificConfig.ExtSamplingFrequency ? AudioSpecificConfig.ExtSamplingFrequency : AudioSpecificConfig.SamplingRate);
-					OutParsedCSD.SetChannelConfiguration(AudioSpecificConfig.ChannelConfiguration);
-					OutParsedCSD.SetNumberOfChannels(ElectraDecodersUtil::MPEG::AACUtils::GetNumberOfChannelsFromChannelConfiguration(AudioSpecificConfig.ChannelConfiguration));
-					// We assume that all platforms can decode PS (parametric stereo). As such we change the channel count from mono to stereo
-					// to convey the _decoded_ format, not the source format.
-					if (AudioSpecificConfig.ChannelConfiguration == 1 && AudioSpecificConfig.PSSignal > 0)
+					OutCodecTypeFormat.Type = FCodecTypeFormat::EType::Audio;
+					OutCodecTypeFormat.FourCC = Utils::Make4CC('m','p','4','a');
+					// ESDS is a full box, set the version and flags.
+					OutCodecTypeFormat.DCR = {0,0,0,0};
+					// then append the actual ESDescriptor
+					OutCodecTypeFormat.DCR.Append(AudioSpecificConfig.CreateESDescriptor());
+					if (ElectraDecodersUtil::PrepareCodecTypeFormat(OutCodecTypeFormat))
 					{
-						OutParsedCSD.SetNumberOfChannels(2);
+						return true;
 					}
-					const int32 NumDecodedSamplesPerBlock = AudioSpecificConfig.SBRSignal > 0 ? 2048 : 1024;
-					OutParsedCSD.GetExtras().Set(StreamCodecInformationOptions::SamplesPerBlock, FVariantValue((int64)NumDecodedSamplesPerBlock));
-					return true;
 				}
 			}
 			break;
@@ -2378,36 +2386,15 @@ bool FParserISO13818_1::ParseCSD(FStreamCodecInformation& OutParsedCSD, const FE
 		{
 			if (InFromPESPacket.CSD.IsValid() && InFromPESPacket.CSD->Num())
 			{
-				TArray<ElectraDecodersUtil::MPEG::H264::FNaluInfo> NALUs;
-				if (ElectraDecodersUtil::MPEG::H264::ParseBitstreamForNALUs(NALUs, InFromPESPacket.CSD->GetData(), InFromPESPacket.CSD->Num()))
+				ElectraDecodersUtil::MPEG::H264::FAVCDecoderConfigurationRecord dcr;
+				if (dcr.CreateFromCodecSpecificData(*InFromPESPacket.CSD))
 				{
-					// Is there an SPS NALU?
-					for(int32 nn=0; nn<NALUs.Num(); ++nn)
+					OutCodecTypeFormat.Type = FCodecTypeFormat::EType::Video;
+					OutCodecTypeFormat.FourCC = Utils::Make4CC('a','v','c','1');
+					OutCodecTypeFormat.DCR = dcr.GetRawData();
+					if (ElectraDecodersUtil::PrepareCodecTypeFormat(OutCodecTypeFormat))
 					{
-						TMap<uint32, ElectraDecodersUtil::MPEG::H264::FSequenceParameterSet> spsmap;
-						if (NALUs[nn].Type == 7 && ElectraDecodersUtil::MPEG::H264::ParseSequenceParameterSet(spsmap, InFromPESPacket.CSD->GetData() + NALUs[nn].Offset + NALUs[nn].UnitLength, NALUs[nn].Size))
-						{
-							OutParsedCSD.SetStreamType(EStreamType::Video);
-							OutParsedCSD.SetMimeType(TEXT("video/mp4"));
-							OutParsedCSD.SetCodec(FStreamCodecInformation::ECodec::H264);
-							OutParsedCSD.SetCodecSpecificData(*InFromPESPacket.CSD);
-
-							int32 CropL, CropR, CropT, CropB;
-							int32 arW, arH;
-							const ElectraDecodersUtil::MPEG::H264::FSequenceParameterSet& sps = spsmap[spsmap.CreateConstIterator()->Key];
-							sps.GetCrop(CropL, CropR, CropT, CropB);
-							OutParsedCSD.SetResolution(FStreamCodecInformation::FResolution(sps.GetWidth() - CropL - CropR, sps.GetHeight() - CropT - CropB));
-							OutParsedCSD.SetCrop(FStreamCodecInformation::FCrop(CropL, CropT, CropR, CropB));
-							sps.GetAspect(arW, arH);
-							OutParsedCSD.SetAspectRatio(FStreamCodecInformation::FAspectRatio(arW, arH));
-							OutParsedCSD.SetFrameRate(sps.GetTiming().Denom ? FTimeFraction(sps.GetTiming().Num, sps.GetTiming().Denom) : FTimeFraction());
-							OutParsedCSD.SetProfile(sps.profile_idc);
-							OutParsedCSD.SetProfileLevel(sps.level_idc);
-							uint8 Constraints = (sps.constraint_set0_flag << 7) | (sps.constraint_set1_flag << 6) | (sps.constraint_set2_flag << 5) | (sps.constraint_set3_flag << 4) | (sps.constraint_set4_flag << 3) | (sps.constraint_set5_flag << 2);
-							OutParsedCSD.SetProfileConstraints(Constraints);
-							OutParsedCSD.SetCodecSpecifierRFC6381(FString::Printf(TEXT("avc1.%02x%02x%02x"), sps.profile_idc, Constraints, sps.level_idc));
-							return true;
-						}
+						return true;
 					}
 				}
 			}
@@ -2418,39 +2405,15 @@ bool FParserISO13818_1::ParseCSD(FStreamCodecInformation& OutParsedCSD, const FE
 		{
 			if (InFromPESPacket.CSD.IsValid() && InFromPESPacket.CSD->Num())
 			{
-				TArray<ElectraDecodersUtil::MPEG::H265::FNaluInfo> NALUs;
-				if (ElectraDecodersUtil::MPEG::H265::ParseBitstreamForNALUs(NALUs, InFromPESPacket.CSD->GetData(), InFromPESPacket.CSD->Num()))
+				ElectraDecodersUtil::MPEG::H265::FHEVCDecoderConfigurationRecord dcr;
+				if (dcr.CreateFromCodecSpecificData(*InFromPESPacket.CSD))
 				{
-					// Is there an SPS NALU?
-					for(int32 nn=0; nn<NALUs.Num(); ++nn)
+					OutCodecTypeFormat.Type = FCodecTypeFormat::EType::Video;
+					OutCodecTypeFormat.FourCC = Utils::Make4CC('h','v','c','1');
+					OutCodecTypeFormat.DCR = dcr.GetRawData();
+					if (ElectraDecodersUtil::PrepareCodecTypeFormat(OutCodecTypeFormat))
 					{
-						TMap<uint32, ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet> spsmap;
-						if (NALUs[nn].Type == 33 && ElectraDecodersUtil::MPEG::H265::ParseSequenceParameterSet(spsmap, InFromPESPacket.CSD->GetData() + NALUs[nn].Offset + NALUs[nn].UnitLength, NALUs[nn].Size))
-						{
-							OutParsedCSD.SetStreamType(EStreamType::Video);
-							OutParsedCSD.SetMimeType(TEXT("video/mp4"));
-							OutParsedCSD.SetCodec(FStreamCodecInformation::ECodec::H265);
-							OutParsedCSD.SetCodecSpecificData(*InFromPESPacket.CSD);
-
-							int32 CropL, CropR, CropT, CropB;
-							int32 arW, arH;
-							const ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet& sps = spsmap[spsmap.CreateConstIterator()->Key];
-							sps.GetCrop(CropL, CropR, CropT, CropB);
-							OutParsedCSD.SetResolution(FStreamCodecInformation::FResolution(sps.GetWidth() - CropL - CropR, sps.GetHeight() - CropT - CropB));
-							OutParsedCSD.SetCrop(FStreamCodecInformation::FCrop(CropL, CropT, CropR, CropB));
-							sps.GetAspect(arW, arH);
-							OutParsedCSD.SetAspectRatio(FStreamCodecInformation::FAspectRatio(arW, arH));
-							OutParsedCSD.SetFrameRate(sps.GetTiming().Denom ? FTimeFraction(sps.GetTiming().Num, sps.GetTiming().Denom) : FTimeFraction());
-							OutParsedCSD.SetProfileSpace(sps.profile_tier_level.general_profile_space);
-							OutParsedCSD.SetProfileTier(sps.profile_tier_level.general_tier_flag);
-							OutParsedCSD.SetProfile(sps.profile_tier_level.general_profile_idc);
-							OutParsedCSD.SetProfileLevel(sps.profile_tier_level.general_level_idc);
-							OutParsedCSD.SetProfileConstraints(sps.GetConstraintFlags());
-							OutParsedCSD.SetProfileCompatibilityFlags(sps.profile_tier_level.general_profile_compatibility_flags);
-							OutParsedCSD.SetCodecSpecifierRFC6381(sps.GetRFC6381(TEXT("hvc1")));
-
-							return true;
-						}
+						return true;
 					}
 				}
 			}

@@ -164,7 +164,7 @@ private:
 		}
 	};
 
-	bool Parse_dfLa(FdfLaConfig& OutConfig, const TArray<uint8>& IndfLaBox, bool bFailOnError, bool bFullBox);
+	bool Parse_dfLa(FdfLaConfig& OutConfig, const TArray<uint8>& IndfLaBox, bool bFailOnError);
 
 	bool PostError(int32 ApiReturnValue, FString Message, int32 Code);
 
@@ -306,11 +306,11 @@ FElectraFlacDecoder::FElectraFlacDecoder(const Electra::FCodecTypeFormat& InCode
 {
 	if (InCodecFormat.DCR.Num())
 	{
-		bHaveParseddfLa = Parse_dfLa(DfLaConfig, InCodecFormat.DCR, false, false);
+		bHaveParseddfLa = Parse_dfLa(DfLaConfig, InCodecFormat.DCR, false);
 	}
 	if (!bHaveParseddfLa && InCodecFormat.ExtraBoxes.Contains(MP4Utilities::MakeBoxAtom('d','f','L','a')))
 	{
-		bHaveParseddfLa = Parse_dfLa(DfLaConfig, InCodecFormat.ExtraBoxes[MP4Utilities::MakeBoxAtom('d','f','L','a')], false, true);
+		bHaveParseddfLa = Parse_dfLa(DfLaConfig, InCodecFormat.ExtraBoxes[MP4Utilities::MakeBoxAtom('d','f','L','a')], false);
 	}
 }
 
@@ -322,7 +322,7 @@ FElectraFlacDecoder::~FElectraFlacDecoder()
 	Close();
 }
 
-bool FElectraFlacDecoder::Parse_dfLa(FdfLaConfig& OutConfig, const TArray<uint8>& IndfLaBox, bool bFailOnError, bool bFullBox)
+bool FElectraFlacDecoder::Parse_dfLa(FdfLaConfig& OutConfig, const TArray<uint8>& IndfLaBox, bool bFailOnError)
 {
 	if (IndfLaBox.Num() == 0)
 	{
@@ -335,22 +335,19 @@ bool FElectraFlacDecoder::Parse_dfLa(FdfLaConfig& OutConfig, const TArray<uint8>
 
 	MP4Utilities::FMP4AtomReader rd(IndfLaBox);
 	uint8 Value8 = 0;
-	if (bFullBox)
+	rd.Read(Value8);		// Version
+	if (Value8 != 0)
 	{
-		rd.Read(Value8);		// Version
-		if (Value8 != 0)
-		{
-			return !bFailOnError ? false : PostError(0, TEXT("Unsupported 'dfLa' box version"), ERRCODE_INTERNAL_FAILED_TO_PARSE_CSD);
-		}
-		uint64 Flags = 0;
-		rd.ReadAsNumber(Flags, 3);
-		if (Flags != 0)
-		{
-			return !bFailOnError ? false : PostError(0, TEXT("Unsupported 'dfLa' box flags"), ERRCODE_INTERNAL_FAILED_TO_PARSE_CSD);
-		}
+		return !bFailOnError ? false : PostError(0, TEXT("Unsupported 'dfLa' box version"), ERRCODE_INTERNAL_FAILED_TO_PARSE_CSD);
+	}
+	uint64 Flags = 0;
+	rd.ReadAsNumber(Flags, 3);
+	if (Flags != 0)
+	{
+		return !bFailOnError ? false : PostError(0, TEXT("Unsupported 'dfLa' box flags"), ERRCODE_INTERNAL_FAILED_TO_PARSE_CSD);
 	}
 
-	int32 LenToGo = IndfLaBox.Num() - (bFullBox ? 4 : 0);
+	int32 LenToGo = IndfLaBox.Num() - 4;
 	while(1)
 	{
 		if (LenToGo < 4)
@@ -472,7 +469,7 @@ IElectraDecoder::ECSDCompatibility FElectraFlacDecoder::IsCompatibleWith(const T
 	TArray<uint8> DCR = ElectraDecodersUtil::GetVariantValueUInt8Array(CSDAndAdditionalOptions, TEXT("dcr"));
 	TArray<uint8> CSD = ElectraDecodersUtil::GetVariantValueUInt8Array(CSDAndAdditionalOptions, TEXT("csd"));
 	FdfLaConfig cfg;
-	if (!Parse_dfLa(cfg, DCR.Num() ? DCR : CSD, false, false))
+	if (!Parse_dfLa(cfg, DCR.Num() ? DCR : CSD, false))
 	{
 		return IElectraDecoder::ECSDCompatibility::DrainAndReset;
 	}
@@ -727,11 +724,11 @@ IElectraDecoder::EDecoderError FElectraFlacDecoder::DecodeAccessUnit(const FInpu
 		{
 			if (InAdditionalOptions.Contains(TEXT("dcr")))
 			{
-				bHaveParseddfLa = Parse_dfLa(DfLaConfig, ElectraDecodersUtil::GetVariantValueUInt8Array(InAdditionalOptions, TEXT("dcr")), true, false);
+				bHaveParseddfLa = Parse_dfLa(DfLaConfig, ElectraDecodersUtil::GetVariantValueUInt8Array(InAdditionalOptions, TEXT("dcr")), true);
 			}
 			if (!bHaveParseddfLa && InAdditionalOptions.Contains(TEXT("dfLa")))
 			{
-				bHaveParseddfLa = Parse_dfLa(DfLaConfig, ElectraDecodersUtil::GetVariantValueUInt8Array(InAdditionalOptions, TEXT("dfLa")), true, true);
+				bHaveParseddfLa = Parse_dfLa(DfLaConfig, ElectraDecodersUtil::GetVariantValueUInt8Array(InAdditionalOptions, TEXT("dfLa")), true);
 			}
 			if (!bHaveParseddfLa)
 			{

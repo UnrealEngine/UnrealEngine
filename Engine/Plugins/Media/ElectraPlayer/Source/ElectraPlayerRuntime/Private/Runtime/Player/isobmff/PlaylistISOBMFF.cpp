@@ -480,7 +480,7 @@ void FManifestISOBMFFInternal::FPlayPeriodISOBMFF::MakeBufferSourceInfoFromMetad
 		OutBufferSourceInfo = MakeSharedTS<FBufferSourceInfo>();
 		OutBufferSourceInfo->Kind = InMetadata->Kind;
 		OutBufferSourceInfo->LanguageTag = InMetadata->LanguageTagRFC5646;
-		OutBufferSourceInfo->Codec = InMetadata->HighestBandwidthCodec.GetCodecName();
+		OutBufferSourceInfo->Codec = MakePrintable4CC(InMetadata->HighestBandwidthCodecTypeFormat.FourCC);
 		TSharedPtrTS<FTimelineAssetISOBMFF> Asset = MediaAsset.Pin();
 		OutBufferSourceInfo->PeriodID = Asset->GetUniqueIdentifier();
 		OutBufferSourceInfo->PeriodAdaptationSetID = Asset->GetUniqueIdentifier() + TEXT(".") + InMetadata->ID;
@@ -1331,9 +1331,8 @@ FErrorDetail FManifestISOBMFFInternal::FTimelineAssetISOBMFF::Build(IPlayerSessi
 		}
 
 		// Can this track be decoded and meets the current playback restrictions?
-		FStreamCodecInformation ci(TrkInf->CodecFormat);
 		IPlayerStreamFilter* StreamFilter = PlayerSessionServices->GetStreamFilter();
-		if (TrkInf->CodecFormat.Type == FCodecTypeFormat::EType::Timecode || (StreamFilter && StreamFilter->CanDecodeStream(ci)))
+		if (TrkInf->CodecFormat.Type == FCodecTypeFormat::EType::Timecode || (StreamFilter && StreamFilter->CanDecode(TrkInf->CodecFormat)))
 		{
 			// If the file is fragmented we collect all the track fragment boxes for this track.
 			if (bIsFragmented)
@@ -1430,21 +1429,21 @@ FErrorDetail FManifestISOBMFFInternal::FTimelineAssetISOBMFF::Build(IPlayerSessi
 			case FCodecTypeFormat::EType::Video:
 			{
 				TSharedPtrTS<FAdaptationSetISOBMFF> AdaptationSet = MakeSharedTS<FAdaptationSetISOBMFF>();
-				AdaptationSet->CreateFrom(TrkInf, FStreamCodecInformation(TrkInf->CodecFormat), NumAddedTracks, VideoAdaptationSets.Num());
+				AdaptationSet->CreateFrom(TrkInf, NumAddedTracks, VideoAdaptationSets.Num());
 				VideoAdaptationSets.Add(MoveTemp(AdaptationSet));
 				break;
 			}
 			case FCodecTypeFormat::EType::Audio:
 			{
 				TSharedPtrTS<FAdaptationSetISOBMFF> AdaptationSet = MakeSharedTS<FAdaptationSetISOBMFF>();
-				AdaptationSet->CreateFrom(TrkInf, FStreamCodecInformation(TrkInf->CodecFormat), NumAddedTracks, AudioAdaptationSets.Num());
+				AdaptationSet->CreateFrom(TrkInf, NumAddedTracks, AudioAdaptationSets.Num());
 				AudioAdaptationSets.Add(MoveTemp(AdaptationSet));
 				break;
 			}
 			case FCodecTypeFormat::EType::Subtitle:
 			{
 				TSharedPtrTS<FAdaptationSetISOBMFF> AdaptationSet = MakeSharedTS<FAdaptationSetISOBMFF>();
-				AdaptationSet->CreateFrom(TrkInf, FStreamCodecInformation(TrkInf->CodecFormat), NumAddedTracks, SubtitleAdaptationSets.Num());
+				AdaptationSet->CreateFrom(TrkInf, NumAddedTracks, SubtitleAdaptationSets.Num());
 				SubtitleAdaptationSets.Add(MoveTemp(AdaptationSet));
 				break;
 			}
@@ -1702,10 +1701,10 @@ void FManifestISOBMFFInternal::FTimelineAssetISOBMFF::GetAverageSegmentDuration(
 }
 
 
-void FManifestISOBMFFInternal::FAdaptationSetISOBMFF::CreateFrom(TSharedPtr<FTrackInfo, ESPMode::ThreadSafe> InTrack, const FStreamCodecInformation& InCodecInfo, int32 /*InSequentialIndex*/, int32 InIndexOfType)
+void FManifestISOBMFFInternal::FAdaptationSetISOBMFF::CreateFrom(TSharedPtr<FTrackInfo, ESPMode::ThreadSafe> InTrack, int32 /*InSequentialIndex*/, int32 InIndexOfType)
 {
 	Representation = MakeSharedTS<FRepresentationISOBMFF>();
-	Representation->CreateFrom(InTrack, InCodecInfo);
+	Representation->CreateFrom(InTrack);
 	CodecRFC6381 = InTrack->CodecFormat.RFC6381;
 	KindOfTrack = InIndexOfType == 0 ? TEXT("main") : TEXT("translation");
 	LanguageTag = InTrack->CodecFormat.LanguageTag;
@@ -1714,10 +1713,9 @@ void FManifestISOBMFFInternal::FAdaptationSetISOBMFF::CreateFrom(TSharedPtr<FTra
 	InternalTrackIndex = InIndexOfType;
 }
 
-void FManifestISOBMFFInternal::FRepresentationISOBMFF::CreateFrom(TSharedPtr<FTrackInfo, ESPMode::ThreadSafe> InTrack, const FStreamCodecInformation& InCodecInfo)
+void FManifestISOBMFFInternal::FRepresentationISOBMFF::CreateFrom(TSharedPtr<FTrackInfo, ESPMode::ThreadSafe> InTrack)
 {
 	Track = MoveTemp(InTrack);
-	CodecInformation = InCodecInfo;
 
 	// The unique identifier will be the track ID inside the mp4.
 	// NOTE: This *MUST* be just a number since it gets parsed back out from a string into a number later! Do *NOT* prepend/append any string literals!!
@@ -1760,10 +1758,7 @@ void FManifestISOBMFFInternal::FRepresentationISOBMFF::CreateFrom(TSharedPtr<FTr
 				break;
 			}
 		}
-	}
-	if (!CodecInformation.GetBitrate())
-	{
-		CodecInformation.SetBitrate(Bitrate);
+		Track->CodecFormat.Bitrate = Bitrate;
 	}
 }
 

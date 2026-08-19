@@ -483,7 +483,7 @@ void FManifestMKVInternal::FPlayPeriodMKV::MakeBufferSourceInfoFromMetadata(EStr
 		OutBufferSourceInfo = MakeSharedTS<FBufferSourceInfo>();
 		OutBufferSourceInfo->Kind = InMetadata->Kind;
 		OutBufferSourceInfo->LanguageTag = InMetadata->LanguageTagRFC5646;
-		OutBufferSourceInfo->Codec = InMetadata->HighestBandwidthCodec.GetCodecName();
+		OutBufferSourceInfo->Codec = MakePrintable4CC(InMetadata->HighestBandwidthCodecTypeFormat.FourCC);
 		TSharedPtrTS<FTimelineAssetMKV> Asset = MediaAsset.Pin();
 		OutBufferSourceInfo->PeriodID = Asset->GetUniqueIdentifier();
 		OutBufferSourceInfo->PeriodAdaptationSetID = Asset->GetUniqueIdentifier() + TEXT(".") + InMetadata->ID;
@@ -670,21 +670,21 @@ FErrorDetail FManifestMKVInternal::FTimelineAssetMKV::Build(IPlayerSessionServic
 			if (Error.IsOK())
 			{
 				// Add this track to the proper category.
-				switch(Track->GetCodecInformation().GetStreamType())
+				switch(Track->GetCodecTypeFormat().Type)
 				{
-					case EStreamType::Video:
+					case FCodecTypeFormat::EType::Video:
 					{
 						VideoAdaptationSets.Add(AdaptationSet);
 						UsableTrackIDs.Emplace(Track->GetID());
 						break;
 					}
-					case EStreamType::Audio:
+					case FCodecTypeFormat::EType::Audio:
 					{
 						AudioAdaptationSets.Add(AdaptationSet);
 						UsableTrackIDs.Emplace(Track->GetID());
 						break;
 					}
-					case EStreamType::Subtitle:
+					case FCodecTypeFormat::EType::Subtitle:
 					{
 						SubtitleAdaptationSets.Add(AdaptationSet);
 						UsableTrackIDs.Emplace(Track->GetID());
@@ -961,7 +961,7 @@ FErrorDetail FManifestMKVInternal::FAdaptationSetMKV::CreateFrom(const IParserMK
 	Error = Representation->CreateFrom(InTrack, InURL);
 	if (Error.IsOK())
 	{
-		CodecRFC6381 = Representation->GetCodecInformation().GetCodecSpecifierRFC6381();
+		CodecRFC6381 = Representation->GetCodecTypeFormat().RFC6381;
 		UniqueIdentifier = Representation->GetUniqueIdentifier();
 		LanguageTag = InTrack->GetLanguageTag();
 	}
@@ -970,25 +970,24 @@ FErrorDetail FManifestMKVInternal::FAdaptationSetMKV::CreateFrom(const IParserMK
 
 FErrorDetail FManifestMKVInternal::FRepresentationMKV::CreateFrom(const IParserMKV::ITrack* InTrack, const FString& URL)
 {
-	CodecInformation = InTrack->GetCodecInformation();
-	CodecSpecificData = InTrack->GetCodecSpecificData();
+	CodecTypeFormat = InTrack->GetCodecTypeFormat();
 	// The unique identifier will be the track ID inside the mkv.
 	// NOTE: This *MUST* be just a number since it gets parsed back out from a string into a number later! Do *NOT* prepend/append any string literals!!
 	UniqueIdentifier = LexToString(InTrack->GetID());
 	Name = InTrack->GetName();
-	switch(CodecInformation.GetStreamType())
+	switch(CodecTypeFormat.Type)
 	{
-		case EStreamType::Video:
+		case FCodecTypeFormat::EType::Video:
 		{
 			Bitrate = 1 * 1024 * 1024;
 			break;
 		}
-		case EStreamType::Audio:
+		case FCodecTypeFormat::EType::Audio:
 		{
 			Bitrate = 64 * 1024;
 			break;
 		}
-		case EStreamType::Subtitle:
+		case FCodecTypeFormat::EType::Subtitle:
 		{
 			Bitrate = 8 * 1024;
 			break;
@@ -1000,9 +999,9 @@ FErrorDetail FManifestMKVInternal::FRepresentationMKV::CreateFrom(const IParserM
 			break;
 		}
 	}
-	if (!CodecInformation.GetBitrate())
+	if (!CodecTypeFormat.Bitrate)
 	{
-		CodecInformation.SetBitrate(Bitrate);
+		CodecTypeFormat.Bitrate = Bitrate;
 	}
 	// Not a whole lot that could have gone wrong here.
 	return FErrorDetail();

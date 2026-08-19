@@ -4,6 +4,7 @@
 
 #include "PlayerCore.h"
 #include "PlayerTime.h"
+#include "CodecTypeFormat.h"
 #include "StreamTypes.h"
 #include "ParameterDictionary.h"
 #include "ErrorDetail.h"
@@ -64,7 +65,7 @@ namespace Electra
 		{
 			// The program stream codec information is filled only _very_ rudimentary. There are no details on
 			// the codec (like profile, level, resolution, sample rate, etc.) given in the program table.
-			FStreamCodecInformation CodecInfo;
+			FCodecTypeFormat CodecTypeFormat;
 			// The ISO 13818-1 / ITU Rec H.220.0 `stream_type` value from Table 2-34
 			uint8 StreamType = 0;
 		};
@@ -155,7 +156,7 @@ namespace Electra
 		};
 		virtual EPESPacketResult ParsePESPacket(TArray<FESPacket>& OutPackets, TSharedPtrTS<FPESData> InPESPacket) = 0;
 
-		virtual bool ParseCSD(FStreamCodecInformation& OutParsedCSD, const FESPacket& InFromPESPacket) = 0;
+		virtual bool ParseCodecFormat(FCodecTypeFormat& OutCodecTypeFormat, const FESPacket& InFromPESPacket) = 0;
 	};
 	ENUM_CLASS_FLAGS(IParserISO13818_1::EParserFlags);
 

@@ -28,6 +28,7 @@
 #include "Utilities/TimeUtilities.h"
 #include "Utilities/ISO639-Map.h"
 #include "Utils/MPEG/ElectraUtilsMPEGAudio.h"
+#include "ElectraDecodersUtils.h"
 
 #include "Player/DRM/DRMManager.h"
 
@@ -1902,7 +1903,9 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 					LogMessage(PlayerSessionServices, IInfoLog::ELevel::Info, FString::Printf(TEXT("Neither @codecs found on Representation or AdaptationSet level, ignoring this Representation.")));
 					continue;
 				}
-				if (!Representation->CodecInfo.ParseFromRFC6381(MPDCodecs[0]))
+
+				Representation->CodecTypeFormat.RFC6381 = MPDCodecs[0];
+				if (!ElectraDecodersUtil::PrepareCodecTypeFormat(Representation->CodecTypeFormat))
 				{
 					LogMessage(PlayerSessionServices, IInfoLog::ELevel::Info, FString::Printf(TEXT("Could not parse Representation@codecs \"%s\", possibly unsupported codec. Ignoring this Representation."), *MPDCodecs[0]));
 					continue;
@@ -1920,47 +1923,54 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 					Representation->StreamContainerType = FRepresentation::EStreamContainerType::Matroska;
 				}
 
-				Representation->CodecInfo.SetBitrate(Representation->Bitrate);
+				Representation->CodecTypeFormat.Bitrate = static_cast<uint32>(Representation->Bitrate);
 
 				// Propagate the language code from the AdaptationSet into the codec info
-				Representation->CodecInfo.SetStreamLanguageTag(AdaptationSet->LanguageTag);
+				Representation->CodecTypeFormat.LanguageTag = AdaptationSet->LanguageTag;
 
 				// Set up codec details based on available attributes of the Representation or its enclosing AdaptationSet.
-				if (Representation->CodecInfo.IsVideoCodec())
+				if (Representation->CodecTypeFormat.Properties.IsType<FCodecTypeFormat::FVideo>())
 				{
+					FCodecTypeFormat::FVideo& cvid(Representation->CodecTypeFormat.Properties.Get<FCodecTypeFormat::FVideo>());
 					// Resolution on Representation (expected)?
 					if (MPDRepresentation->GetWidth().IsSet() && MPDRepresentation->GetHeight().IsSet())
 					{
-						Representation->CodecInfo.SetResolution(FStreamCodecInformation::FResolution(MPDRepresentation->GetWidth().Value(), MPDRepresentation->GetHeight().Value()));
+						cvid.Width = static_cast<uint32>(MPDRepresentation->GetWidth().Value());
+						cvid.Height = static_cast<uint32>(MPDRepresentation->GetHeight().Value());
 					}
 					// Resolution inherited from AdaptationSet? (possible if resolution is the same for every Representation)
 					else if (MPDAdaptationSet->GetWidth().IsSet() && MPDAdaptationSet->GetHeight().IsSet())
 					{
-						Representation->CodecInfo.SetResolution(FStreamCodecInformation::FResolution(MPDAdaptationSet->GetWidth().Value(), MPDAdaptationSet->GetHeight().Value()));
+						cvid.Width = static_cast<uint32>(MPDAdaptationSet->GetWidth().Value());
+						cvid.Height = static_cast<uint32>(MPDAdaptationSet->GetHeight().Value());
 					}
 
 					// Framerate?
 					if (MPDRepresentation->GetFrameRate().IsValid())
 					{
-						Representation->CodecInfo.SetFrameRate(MPDRepresentation->GetFrameRate());
+						cvid.FrameRate.Numerator = static_cast<int32>(MPDRepresentation->GetFrameRate().GetNumerator());
+						cvid.FrameRate.Denominator = static_cast<int32>(MPDRepresentation->GetFrameRate().GetDenominator());
 					}
 					else if (MPDAdaptationSet->GetFrameRate().IsValid())
 					{
-						Representation->CodecInfo.SetFrameRate(MPDAdaptationSet->GetFrameRate());
+						cvid.FrameRate.Numerator = static_cast<int32>(MPDAdaptationSet->GetFrameRate().GetNumerator());
+						cvid.FrameRate.Denominator = static_cast<int32>(MPDAdaptationSet->GetFrameRate().GetDenominator());
 					}
 
 					// Aspect ratio?
 					if (MPDRepresentation->GetSAR().IsValid())
 					{
-						Representation->CodecInfo.SetAspectRatio(FStreamCodecInformation::FAspectRatio(MPDRepresentation->GetSAR().GetNumerator(), MPDRepresentation->GetSAR().GetDenominator()));
+						cvid.AspectRatioW = static_cast<uint32>(MPDRepresentation->GetSAR().GetNumerator());
+						cvid.AspectRatioH = static_cast<uint32>(MPDRepresentation->GetSAR().GetDenominator());
 					}
 					else if (MPDAdaptationSet->GetSAR().IsValid())
 					{
-						Representation->CodecInfo.SetAspectRatio(FStreamCodecInformation::FAspectRatio(MPDAdaptationSet->GetSAR().GetNumerator(), MPDAdaptationSet->GetSAR().GetDenominator()));
+						cvid.AspectRatioW = static_cast<uint32>(MPDAdaptationSet->GetSAR().GetNumerator());
+						cvid.AspectRatioH = static_cast<uint32>(MPDAdaptationSet->GetSAR().GetDenominator());
 					}
 
 					// Can be used?
-					if (StreamFilter && !StreamFilter->CanDecodeStream(Representation->CodecInfo))
+					if (StreamFilter && !StreamFilter->CanDecode(Representation->CodecTypeFormat))
 					{
 						LogMessage(PlayerSessionServices, IInfoLog::ELevel::Verbose, FString::Printf(TEXT("Video representation \"%s\" in Period \"%s\" rejected by application."), *MPDRepresentation->GetID(), *Period->GetID()));
 						continue;
@@ -1970,19 +1980,20 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 					if (MPDRepresentation->GetBandwidth() > AdaptationSet->MaxBandwidth)
 					{
 						AdaptationSet->MaxBandwidth = (int32) MPDRepresentation->GetBandwidth();
-						AdaptationSet->Codec = Representation->CodecInfo;
+						AdaptationSet->CodecTypeFormat = Representation->CodecTypeFormat;
 					}
 				}
-				else if (Representation->CodecInfo.IsAudioCodec())
+				else if (Representation->CodecTypeFormat.Properties.IsType<FCodecTypeFormat::FAudio>())
 				{
+					FCodecTypeFormat::FAudio& caud(Representation->CodecTypeFormat.Properties.Get<FCodecTypeFormat::FAudio>());
 					// Audio sample rate tends to be a single value, but could be a range, in which case we use the lower bound.
 					if (MPDRepresentation->GetAudioSamplingRate().Num())
 					{
-						Representation->CodecInfo.SetSamplingRate((int32) MPDRepresentation->GetAudioSamplingRate()[0]);
+						caud.SampleRate = static_cast<uint32>(MPDRepresentation->GetAudioSamplingRate()[0]);
 					}
 					else if (MPDAdaptationSet->GetAudioSamplingRate().Num())
 					{
-						Representation->CodecInfo.SetSamplingRate((int32) MPDAdaptationSet->GetAudioSamplingRate()[0]);
+						caud.SampleRate = static_cast<uint32>(MPDAdaptationSet->GetAudioSamplingRate()[0]);
 					}
 
 					// Get the audio channel configurations from both Representation and AdaptationSet.
@@ -2001,8 +2012,8 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 							// Value = channel config as per 23001-8:2013 table 8
 							uint32 v = 0;
 							LexFromString(v, *AudioChannelConfigurations[nACC]->GetValue());
-							Representation->CodecInfo.SetChannelConfiguration(v);
-							Representation->CodecInfo.SetNumberOfChannels(ElectraDecodersUtil::MPEG::AACUtils::GetNumberOfChannelsFromChannelConfiguration(v));
+							caud.ChannelConfiguration = v;
+							caud.NumChannels = static_cast<uint32>(ElectraDecodersUtil::MPEG::AACUtils::GetNumberOfChannelsFromChannelConfiguration(v));
 							break;
 						}
 						else if (AudioChannelConfigurations[nACC]->GetSchemeIdUri().Equals(AudioChannelConfigurationDolby))	// "tag:dolby.com,2014:dash:audio_channel_configuration:2011"
@@ -2028,7 +2039,7 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 					}
 
 					// Can be used?
-					if (StreamFilter && !StreamFilter->CanDecodeStream(Representation->CodecInfo))
+					if (StreamFilter && !StreamFilter->CanDecode(Representation->CodecTypeFormat))
 					{
 						LogMessage(PlayerSessionServices, IInfoLog::ELevel::Verbose, FString::Printf(TEXT("Audio representation \"%s\" in Period \"%s\" rejected by application."), *MPDRepresentation->GetID(), *Period->GetID()));
 						continue;
@@ -2038,10 +2049,10 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 					if (MPDRepresentation->GetBandwidth() > AdaptationSet->MaxBandwidth)
 					{
 						AdaptationSet->MaxBandwidth = (int32) MPDRepresentation->GetBandwidth();
-						AdaptationSet->Codec = Representation->CodecInfo;
+						AdaptationSet->CodecTypeFormat = Representation->CodecTypeFormat;
 					}
 				}
-				else if (Representation->CodecInfo.IsSubtitleCodec())
+				else if (Representation->CodecTypeFormat.Properties.IsType<FCodecTypeFormat::FSubtitle>())
 				{
 					// There is a possibility that the MPD uses "video/mp4" instead of "application/mp4".
 					if (MimeType.Equals(TEXT("video/mp4")))
@@ -2049,18 +2060,18 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 						MimeType = SubtitleMimeType_Streamed;
 					}
 					// Override the mime type. This is needed for sideloaded subtitles.
-					Representation->CodecInfo.SetMimeType(MimeType);
+					Representation->CodecTypeFormat.MimeType = MimeType;
 
 					// Can be used?
 					// For sideloaded subtitles we only need the mime type while for regular subtitles we need the codec.
 					FString CodecMimeType, CodecName;
 					if (Representation->IsSideloadedSubtitle())
 					{
-						CodecMimeType = Representation->GetCodecInformation().GetMimeType();
+						CodecMimeType = Representation->GetCodecTypeFormat().MimeType;
 					}
 					else
 					{
-						CodecName = Representation->GetCodecInformation().GetCodecSpecifierRFC6381();
+						CodecName = Representation->GetCodecTypeFormat().RFC6381;
 					}
 					if (StreamFilter && !StreamFilter->CanDecodeSubtitle(CodecMimeType, CodecName))
 					{
@@ -2071,7 +2082,7 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 					if (Representation->bIsSideloadedSubtitle || MPDRepresentation->GetBandwidth() > AdaptationSet->MaxBandwidth)
 					{
 						AdaptationSet->MaxBandwidth = (int32) MPDRepresentation->GetBandwidth();
-						AdaptationSet->Codec = Representation->CodecInfo;
+						AdaptationSet->CodecTypeFormat = Representation->CodecTypeFormat;
 					}
 				}
 				else
@@ -2079,7 +2090,6 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 					LogMessage(PlayerSessionServices, IInfoLog::ELevel::Verbose, FString::Printf(TEXT("Unknown type of representation \"%s\" in Period \"%s\", ignoring."), *MPDRepresentation->GetID(), *Period->GetID()));
 					continue;
 				}
-
 
 				/*
 					Check if anywhere in the hierarchy (Representation->AdaptationSet->Period) there is a <SegmentTemplate> and if there is whether
@@ -2368,7 +2378,7 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 					if (SwitchedAS->MaxBandwidth > SwitchSet->MaxBandwidth)
 					{
 						SwitchSet->MaxBandwidth = SwitchedAS->MaxBandwidth;
-						SwitchSet->Codec = SwitchedAS->Codec;
+						SwitchSet->CodecTypeFormat = SwitchedAS->CodecTypeFormat;
 					}
 
 					SwitchSet->Representations.Append(SwitchedAS->Representations);
@@ -2391,7 +2401,7 @@ bool FManifestDASHInternal::CanUseEncryptedAdaptation(const TSharedPtrTS<FAdapta
 	{
 		const TSharedPtrTS<FDashMPD_AdaptationSetType> MPDAdaptationSet = InAdaptationSet->AdaptationSet.Pin();
 		const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& ContentProtections = MPDAdaptationSet->GetContentProtections();
-		FString Mime = InAdaptationSet->GetCodec().GetMimeTypeWithCodecAndFeatures();
+		FString Mime = GetMimeTypeWithCodecAndFeatures(InAdaptationSet->GetCodec());
 		// See if there is a DASH scheme saying that common encryption is in use.
 		for(int32 i=0; i<ContentProtections.Num(); ++i)
 		{

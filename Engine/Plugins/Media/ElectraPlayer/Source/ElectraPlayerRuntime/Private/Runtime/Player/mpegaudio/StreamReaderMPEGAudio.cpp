@@ -588,15 +588,14 @@ void FStreamReaderMPEGAudio::HandleRequest()
 	bool bIsFirstInSequence = true;
 	bool bReadPastLastPTS = false;
 	FTimeValue AUDuration;
-	TSharedPtrTS<FAccessUnit::CodecData> AUCodecData = MakeSharedTS<FAccessUnit::CodecData>();
-	AUCodecData->ParsedInfo = Request->CodecInfo;
-	AUCodecData->CodecSpecificData = Request->CodecInfo.GetCodecSpecificData();
+	TSharedPtrTS<FAccessUnit::FCodecData> AUCodecData = MakeSharedTS<FAccessUnit::FCodecData>();
+	AUCodecData->CodecTypeFormat = Request->CodecTypeFormat;
 
 	TSharedPtrTS<FBufferSourceInfo> BufferSourceInfo = MakeSharedTS<FBufferSourceInfo>();
 	BufferSourceInfo->PeriodID = ds.MediaAssetID;
 	BufferSourceInfo->PeriodAdaptationSetID = ds.MediaAssetID + TEXT(".") + ds.AdaptationSetID;
-	BCP47::ParseRFC5646Tag(BufferSourceInfo->LanguageTag, FString(TEXT("und")));
-	BufferSourceInfo->Codec = Request->CodecInfo.GetCodecSpecifierRFC6381();
+	BufferSourceInfo->LanguageTag = Request->CodecTypeFormat.LanguageTag;
+	BufferSourceInfo->Codec = MakePrintable4CC(Request->CodecTypeFormat.FourCC);
 	BufferSourceInfo->HardIndex = 0;
 	BufferSourceInfo->PlaybackSequenceID = Request->GetPlaybackSequenceID();
 

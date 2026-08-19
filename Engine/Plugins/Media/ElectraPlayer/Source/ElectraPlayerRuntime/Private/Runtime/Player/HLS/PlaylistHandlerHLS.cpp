@@ -11,6 +11,7 @@
 #include "Utilities/URLParser.h"
 #include "Utilities/TimeUtilities.h"
 #include "ElectraPlayerMisc.h"
+#include "ElectraDecodersUtils.h"
 #include "StreamTypes.h"
 #include "Misc/SecureHash.h"
 #include "Misc/Base64.h"
@@ -2151,10 +2152,15 @@ bool FPlaylistHandlerHLS::BuildMultiVariantPlaylist(TSharedPtr<FMultiVariantPlay
 					{
 						NewStreamInf.Codecs[nc].TrimStartAndEndInline();
 						// Try to identify the codec
-						NewStreamInf.ParsedCodecs.Emplace_GetRef().ParseFromRFC6381(NewStreamInf.Codecs[nc]);
-						NewStreamInf.NumVideoCodec += NewStreamInf.ParsedCodecs[nc].IsVideoCodec() ? 1 : 0;
-						NewStreamInf.NumAudioCodec += NewStreamInf.ParsedCodecs[nc].IsAudioCodec() ? 1 : 0;
-						NewStreamInf.NumSubtitleCodec += NewStreamInf.ParsedCodecs[nc].IsSubtitleCodec() ? 1 : 0;
+						FCodecTypeFormat ctf;
+						ctf.RFC6381 = NewStreamInf.Codecs[nc];
+						if (ElectraDecodersUtil::PrepareCodecTypeFormat(ctf))
+						{
+							NewStreamInf.NumVideoCodec += ctf.Type == FCodecTypeFormat::EType::Video ? 1 : 0;
+							NewStreamInf.NumAudioCodec += ctf.Type == FCodecTypeFormat::EType::Audio ? 1 : 0;
+							NewStreamInf.NumSubtitleCodec += ctf.Type == FCodecTypeFormat::EType::Subtitle ? 1 : 0;
+						}
+						NewStreamInf.ParsedCodecs.Emplace(MoveTemp(ctf));
 					}
 				}
 				// SUPPLEMENTAL-CODECS ?
@@ -2456,7 +2462,7 @@ void FPlaylistHandlerHLS::GroupVariantStreamsByVideoProperties(TSharedPtr<FMulti
 			// Add all unique base codecs in sorted ascending order (so they same ones give the same hash)
 			for(int32 i=0; i<si.ParsedCodecs.Num(); ++i)
 			{
-				if (si.ParsedCodecs[i].IsVideoCodec())
+				if (si.ParsedCodecs[i].Type == FCodecTypeFormat::EType::Video)
 				{
 					bHasVideo = true;
 				}
@@ -2554,7 +2560,7 @@ void FPlaylistHandlerHLS::GroupVariantStreamsByVideoProperties(TSharedPtr<FMulti
 				si.QualityIndex = SortedBandwidths.Find(si.Bandwidth);
 				for(int32 i=0; i<si.ParsedCodecs.Num(); ++i)
 				{
-					if (si.ParsedCodecs[i].IsVideoCodec())
+					if (si.ParsedCodecs[i].Type == FCodecTypeFormat::EType::Video)
 					{
 						vg.ParsedCodecs.Emplace(si.ParsedCodecs[i]);
 						vg.BaseSupplementalCodecs.Append(si.SupplementalCodecs);
@@ -2601,12 +2607,12 @@ void FPlaylistHandlerHLS::GroupAudioOnlyVariantStreams(TSharedPtr<FMultiVariantP
 			{
 				// When video is present this will not be an audio-only group.
 				// We do not look at subtitles because an audio-only group is allowed to have subtitles (for Karaoke, for example).
-				if (si.ParsedCodecs[i].IsVideoCodec())
+				if (si.ParsedCodecs[i].Type == FCodecTypeFormat::EType::Video)
 				{
 					bHasVideo = true;
 					break;
 				}
-				else if (si.ParsedCodecs[i].IsAudioCodec())
+				else if (si.ParsedCodecs[i].Type == FCodecTypeFormat::EType::Audio)
 				{
 					UpdateHashStr(Hash, GetBaseCodec(si.Codecs[i]));
 				}
@@ -2736,10 +2742,21 @@ void FPlaylistHandlerHLS::AssignResolutionAndFrameRateToCodecs(TSharedPtr<FMulti
 		{
 			for(int32 j=0; j<si.ParsedCodecs.Num(); ++j)
 			{
-				if (si.ParsedCodecs[j].IsVideoCodec())
+				if (si.ParsedCodecs[j].Properties.IsType<FCodecTypeFormat::FVideo>())
 				{
-					si.ParsedCodecs[j].SetResolution(FStreamCodecInformation::FResolution(si.ResolutionW, si.ResolutionH));
-					si.ParsedCodecs[j].SetFrameRate(si.FrameRate);
+					FCodecTypeFormat::FVideo& vid(si.ParsedCodecs[j].Properties.Get<FCodecTypeFormat::FVideo>());
+					vid.Width = static_cast<uint32>(si.ResolutionW);
+					vid.Height = static_cast<uint32>(si.ResolutionH);
+					if (si.FrameRate.IsValid())
+					{
+						vid.FrameRate.Numerator = static_cast<int32>(si.FrameRate.GetNumerator());
+						vid.FrameRate.Denominator = static_cast<int32>(si.FrameRate.GetDenominator());
+					}
+					else
+					{
+						vid.FrameRate.Numerator = 30;
+						vid.FrameRate.Denominator = 1;
+					}
 				}
 			}
 		}
@@ -2787,13 +2804,13 @@ void FPlaylistHandlerHLS::AssignCodecsToRenditions(TSharedPtr<FMultiVariantPlayl
 			{
 				continue;
 			}
-			TArray<FStreamCodecInformation> TypeCodecs;
+			TArray<FCodecTypeFormat> TypeCodecs;
 			TArray<FString> TypeCodecNames;
 			for(int32 i=0; i<si.ParsedCodecs.Num(); ++i)
 			{
-				if ((ng==0 && si.ParsedCodecs[i].IsVideoCodec()) ||
-					(ng==1 && si.ParsedCodecs[i].IsAudioCodec()) ||
-					(ng==2 && si.ParsedCodecs[i].IsSubtitleCodec()))
+				if ((ng==0 && si.ParsedCodecs[i].Type == FCodecTypeFormat::EType::Video) ||
+					(ng==1 && si.ParsedCodecs[i].Type == FCodecTypeFormat::EType::Audio) ||
+					(ng==2 && si.ParsedCodecs[i].Type == FCodecTypeFormat::EType::Subtitle))
 				{
 					TypeCodecs.Emplace(si.ParsedCodecs[i]);
 					TypeCodecNames.Emplace(si.Codecs[i]);
@@ -2813,7 +2830,10 @@ void FPlaylistHandlerHLS::AssignCodecsToRenditions(TSharedPtr<FMultiVariantPlayl
 			if (ng==2 && TypeCodecNames.IsEmpty())
 			{
 				TypeCodecNames.Emplace(FString(TEXT("wvtt")));
-				TypeCodecs.Emplace_GetRef().ParseFromRFC6381(TypeCodecNames.Last());
+				FCodecTypeFormat ctf;
+				ctf.RFC6381 = TypeCodecNames.Last();
+				ElectraDecodersUtil::PrepareCodecTypeFormat(ctf);
+				TypeCodecs.Emplace(MoveTemp(ctf));
 				si.NumSubtitleCodec = 1;
 				si.ParsedCodecs.Append(TypeCodecs);
 				si.Codecs.Append(TypeCodecNames);
@@ -2849,10 +2869,11 @@ void FPlaylistHandlerHLS::AssignCodecsToRenditions(TSharedPtr<FMultiVariantPlayl
 				rg->Renditions[i].ParsedCodecFromStreamInf = rg->ParsedCodecsFromStreamInf[j];
 				rg->Renditions[i].CodecNameFromStreamInf = rg->CodecNamesFromStreamInf[j];
 				// For audio groups, set the CHANNELS and SAMPLE-RATE
-				if (ng == 1)
+				if (ng == 1 && rg->Renditions[i].ParsedCodecFromStreamInf.Properties.IsType<FCodecTypeFormat::FAudio>())
 				{
-					rg->Renditions[i].ParsedCodecFromStreamInf.SetNumberOfChannels(rg->Renditions[i].Channels);
-					rg->Renditions[i].ParsedCodecFromStreamInf.SetSamplingRate(rg->Renditions[i].SampleRate);
+					FCodecTypeFormat::FAudio& aud(rg->Renditions[i].ParsedCodecFromStreamInf.Properties.Get<FCodecTypeFormat::FAudio>());
+					aud.NumChannels = static_cast<uint32>(rg->Renditions[i].Channels);
+					aud.SampleRate = static_cast<uint32>(rg->Renditions[i].SampleRate);
 				}
 			}
 		}
@@ -2868,11 +2889,18 @@ void FPlaylistHandlerHLS::CheckForMissingCodecs(TSharedPtr<FMultiVariantPlaylist
 		{
 			LogMessage(IInfoLog::ELevel::Warning, FString::Printf(TEXT("Variant stream is missing the CODECS attribute. We pretend it to be \"avc1.640028,mp4a.40.2\". Playback may not work correctly.")));
 
+			FCodecTypeFormat ctfV;
 			si.Codecs.Emplace(TEXT("avc1.640028"));
-			si.ParsedCodecs.Emplace_GetRef().ParseFromRFC6381(si.Codecs.Last());
-			si.Codecs.Emplace(TEXT("mp4a.40.2"));
-			si.ParsedCodecs.Emplace_GetRef().ParseFromRFC6381(si.Codecs.Last());
+			ctfV.RFC6381 = si.Codecs.Last();
+			ElectraDecodersUtil::PrepareCodecTypeFormat(ctfV);
+			si.ParsedCodecs.Emplace(MoveTemp(ctfV));
 			si.NumVideoCodec = 1;
+
+			FCodecTypeFormat ctfA;
+			si.Codecs.Emplace(TEXT("mp4a.40.2"));
+			ctfA.RFC6381 = si.Codecs.Last();
+			ElectraDecodersUtil::PrepareCodecTypeFormat(ctfA);
+			si.ParsedCodecs.Emplace(MoveTemp(ctfA));
 			si.NumAudioCodec = 1;
 		}
 	}

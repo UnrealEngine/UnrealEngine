@@ -21,6 +21,7 @@
 #include "Player/mpegaudio/OptionKeynamesMPEGAudio.h"
 #include "Utilities/ElectraBitstream.h"
 #include "Utils/MPEG/ElectraUtilsMPEGAudio.h"
+#include "ElectraDecodersUtils.h"
 
 #define ERRCODE_MPEGAUDIO_INVALID_FILE		1
 #define ERRCODE_MPEGAUDIO_DOWNLOAD_ERROR	2
@@ -791,17 +792,25 @@ bool FPlaylistReaderMPEGAudio::FRequest::Validate(FMPEGAudioInfoHeader& InOutInf
 			InOutInfoHeader.FirstDataByte = InOutInfoHeader.FirstDataByte >= 0 ? InOutInfoHeader.FirstDataByte : FirstHeaderOffset1;
 			InOutInfoHeader.LastDataByte = InOutInfoHeader.LastDataByte >= 0 ? InOutInfoHeader.LastDataByte : -1;
 		}
-
-		InOutInfoHeader.CodecInfo.SetStreamType(EStreamType::Audio);
-		InOutInfoHeader.CodecInfo.SetMimeType(TEXT("audio/mpeg"));
-		InOutInfoHeader.CodecInfo.SetCodec(FStreamCodecInformation::ECodec::Audio4CC);
-		InOutInfoHeader.CodecInfo.SetCodec4CC(Utils::Make4CC('m','p','g','a'));
-		InOutInfoHeader.CodecInfo.SetProfile(InOutInfoHeader.MPEGVersion);
-		InOutInfoHeader.CodecInfo.SetProfileLevel(InOutInfoHeader.MPEGLayer);
-		InOutInfoHeader.CodecInfo.SetCodecSpecifierRFC6381(TEXT("mp4a.6b"));
-		InOutInfoHeader.CodecInfo.SetSamplingRate(InOutInfoHeader.SampleRate);
-		InOutInfoHeader.CodecInfo.SetNumberOfChannels(InOutInfoHeader.NumChannels);
-		InOutInfoHeader.CodecInfo.SetBitrate(InOutInfoHeader.AverageBitrate ? InOutInfoHeader.AverageBitrate : InOutInfoHeader.Bitrate ? InOutInfoHeader.Bitrate : 0);
+		InOutInfoHeader.CodecTypeFormat.Type = FCodecTypeFormat::EType::Audio;
+		InOutInfoHeader.CodecTypeFormat.Properties.Emplace<FCodecTypeFormat::FAudio>();
+		FCodecTypeFormat::FAudio& aud(InOutInfoHeader.CodecTypeFormat.Properties.Get<FCodecTypeFormat::FAudio>());
+		InOutInfoHeader.CodecTypeFormat.FourCC = Utils::Make4CC('m','p','g','a');
+		InOutInfoHeader.CodecTypeFormat.RFC6381 = FString::Printf(TEXT("mp4a.40.%d"), 31+InOutInfoHeader.MPEGLayer);
+		InOutInfoHeader.CodecTypeFormat.MimeType = TEXT("audio/mpeg");
+		InOutInfoHeader.CodecTypeFormat.KeyframeMode = FCodecTypeFormat::EKeyframeMode::OnlyKeyframes;
+		InOutInfoHeader.CodecTypeFormat.Bitrate = InOutInfoHeader.Bitrate ? InOutInfoHeader.Bitrate : InOutInfoHeader.AverageBitrate;
+		InOutInfoHeader.CodecTypeFormat.AverageBitrate = InOutInfoHeader.AverageBitrate;
+		aud.NumChannels = static_cast<uint32>(InOutInfoHeader.NumChannels);
+		aud.SampleRate = static_cast<uint32>(InOutInfoHeader.SampleRate);
+		aud.SamplesPerBlock = InOutInfoHeader.SamplesPerFrame;
+		aud.ObjectType.Emplace<FCodecTypeFormat::FAudio::FMPEGObjectType>();
+		FCodecTypeFormat::FAudio::FMPEGObjectType& OT(aud.ObjectType.Get<FCodecTypeFormat::FAudio::FMPEGObjectType>());
+		OT.ObjectType = 0x40;
+		OT.AudioObjectType = 31+InOutInfoHeader.MPEGLayer;
+		OT.MPEG = 1;
+		OT.Layer = InOutInfoHeader.MPEGLayer;
+		InOutInfoHeader.CodecTypeFormat.HumanReadableFormatInfo = FString::Printf(TEXT("MPEG%d layer %d"), InOutInfoHeader.MPEGVersion, InOutInfoHeader.MPEGLayer);
 	}
 	else if (bProbe14496_3)
 	{
@@ -814,15 +823,7 @@ bool FPlaylistReaderMPEGAudio::FRequest::Validate(FMPEGAudioInfoHeader& InOutInf
 		InOutInfoHeader.FirstDataByte = InOutInfoHeader.FirstDataByte >= 0 ? InOutInfoHeader.FirstDataByte : FirstHeaderOffset2;
 		InOutInfoHeader.LastDataByte = InOutInfoHeader.LastDataByte >= 0 ? InOutInfoHeader.LastDataByte : -1;
 
-		InOutInfoHeader.CodecInfo.SetStreamType(EStreamType::Audio);
-		InOutInfoHeader.CodecInfo.SetMimeType(TEXT("audio/aac"));
-		InOutInfoHeader.CodecInfo.SetCodec(FStreamCodecInformation::ECodec::AAC);
-		InOutInfoHeader.CodecInfo.SetCodecSpecifierRFC6381(TEXT("mp4a.40.2"));
-		InOutInfoHeader.CodecInfo.SetSamplingRate(InOutInfoHeader.SampleRate);
-		InOutInfoHeader.CodecInfo.SetNumberOfChannels(InOutInfoHeader.NumChannels);
-		InOutInfoHeader.CodecInfo.SetChannelConfiguration(FirstADTSHeader.ChannelConfiguration);
-		InOutInfoHeader.CodecInfo.SetBitrate(InOutInfoHeader.AverageBitrate ? InOutInfoHeader.AverageBitrate : InOutInfoHeader.Bitrate ? InOutInfoHeader.Bitrate : 0);
-
+		// Create a basic CSD
 		TArray<uint8> CSD;
 		CSD.SetNumUninitialized(2);
 		uint32 csd = (uint32)(FirstADTSHeader.Profile + 1) << 11;
@@ -830,7 +831,17 @@ bool FPlaylistReaderMPEGAudio::FRequest::Validate(FMPEGAudioInfoHeader& InOutInf
 		csd |= (uint32)FirstADTSHeader.ChannelConfiguration << 3;
 		CSD[0] = (uint8)(csd >> 8);
 		CSD[1] = (uint8)(csd & 255);
-		InOutInfoHeader.CodecInfo.SetCodecSpecificData(CSD);
+		// Then wrap it in an ESDescriptor
+		ElectraDecodersUtil::MPEG::FAACDecoderConfigurationRecord DCR;
+		DCR.Parse(CSD);
+		InOutInfoHeader.CodecTypeFormat.DCR = {0,0,0,0};						// ESDS is a full box, set the version and flags.
+		InOutInfoHeader.CodecTypeFormat.DCR.Append(DCR.CreateESDescriptor());	// then append the actual ESDescriptor
+		InOutInfoHeader.CodecTypeFormat.FourCC = Utils::Make4CC('m','p','4','a');
+		InOutInfoHeader.CodecTypeFormat.Type = FCodecTypeFormat::EType::Audio;
+		InOutInfoHeader.CodecTypeFormat.Properties.Emplace<FCodecTypeFormat::FAudio>();
+		InOutInfoHeader.CodecTypeFormat.Bitrate = InOutInfoHeader.Bitrate ? InOutInfoHeader.Bitrate : InOutInfoHeader.AverageBitrate;
+		InOutInfoHeader.CodecTypeFormat.AverageBitrate = InOutInfoHeader.AverageBitrate;
+		ElectraDecodersUtil::PrepareCodecTypeFormat(InOutInfoHeader.CodecTypeFormat);
 	}
 	if (bProbe11172_3 || bProbe14496_3)
 	{

@@ -49,23 +49,14 @@ namespace Electra
 class FVideoDecoderImpl : public IVideoDecoder, public FMediaThread
 {
 public:
-
-	static void SetupAdditionalOptions(TMap<FString, FVariant>& OutAddtlCfg, const FStreamCodecInformation& InCodecInfo)
-	{
-		if (InCodecInfo.GetExtras().HaveKey(TEXT("with_alpha")))
-		{
-			OutAddtlCfg.Add(TEXT("with_alpha"), FVariant((int32) InCodecInfo.GetExtras().GetValue(TEXT("with_alpha")).GetInt64()));
-		}
-	}
-
 	FVideoDecoderImpl();
 	virtual ~FVideoDecoderImpl();
 
 	static TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> GetDecoderFactory(TMap<FString, FVariant>& OutAddtlCfg, const FCodecTypeFormat& InCodecTypeFormat, const TMap<FString, FVariant>& InAddtlCfg);
 
 	void SetPlayerSessionServices(IPlayerSessionServices* SessionServices) override;
-	void Open(TSharedPtrTS<FAccessUnit::CodecData> InCodecData, FParamDict&& InAdditionalOptions, const FStreamCodecInformation* InMaxStreamConfiguration) override;
-	bool Reopen(TSharedPtrTS<FAccessUnit::CodecData> InCodecData, const FParamDict& InAdditionalOptions, const FStreamCodecInformation* InMaxStreamConfiguration) override;
+	void Open(TSharedPtrTS<FAccessUnit::FCodecData> InCodecData, FParamDict&& InAdditionalOptions, const FCodecTypeFormat& InMaxStreamConfiguration) override;
+	bool Reopen(TSharedPtrTS<FAccessUnit::FCodecData> InCodecData, const FParamDict& InAdditionalOptions, const FCodecTypeFormat& InMaxStreamConfiguration) override;
 	void Close() override;
 	void DrainForCodecChange() override;
 	void SetOutputHandler(TSharedPtr<FOutputHandlerVideo, ESPMode::ThreadSafe> InOutputHandler) override;
@@ -166,9 +157,9 @@ private:
 
 private:
 	FCodecTypeFormat														InitialCodecTypeFormat;
-	TSharedPtrTS<FAccessUnit::CodecData>									InitialCodecSpecificData;
+	TSharedPtrTS<FAccessUnit::FCodecData>									InitialCodecSpecificData;
 	FParamDict																InitialAdditionalOptions;
-	TOptional<FStreamCodecInformation>										InitialMaxStreamProperties;
+	FCodecTypeFormat														InitialMaxStreamProperties;
 
 	TAccessUnitQueue<TSharedPtrTS<FDecoderInput>>							NextAccessUnits;
 
@@ -246,12 +237,10 @@ ENUM_CLASS_FLAGS(FVideoDecoderImpl::EAUChangeFlags);
 /***************************************************************************************************************************************************/
 /***************************************************************************************************************************************************/
 
-bool IVideoDecoder::CanDecodeStream(const FStreamCodecInformation& InCodecInfo)
+bool IVideoDecoder::CanDecodeStream(const FCodecTypeFormat& InCodecTypeFormat)
 {
-	Electra::FCodecTypeFormat ctf = InCodecInfo.ToCodecTypeFormat();
 	TMap<FString, FVariant> AddtlCfg, Dummy;
-	FVideoDecoderImpl::SetupAdditionalOptions(AddtlCfg, InCodecInfo);
-	return FVideoDecoderImpl::GetDecoderFactory(Dummy, ctf, AddtlCfg).IsValid();
+	return FVideoDecoderImpl::GetDecoderFactory(Dummy, InCodecTypeFormat, AddtlCfg).IsValid();
 }
 
 IVideoDecoder* IVideoDecoder::Create()
@@ -289,49 +278,46 @@ void FVideoDecoderImpl::SetPlayerSessionServices(IPlayerSessionServices* InSessi
 	SessionServices = InSessionServices;
 }
 
-void FVideoDecoderImpl::Open(TSharedPtrTS<FAccessUnit::CodecData> InCodecData, FParamDict&& InAdditionalOptions, const FStreamCodecInformation* InMaxStreamConfiguration)
+void FVideoDecoderImpl::Open(TSharedPtrTS<FAccessUnit::FCodecData> InCodecData, FParamDict&& InAdditionalOptions, const FCodecTypeFormat& InMaxStreamConfiguration)
 {
 	InitialCodecSpecificData = InCodecData;
 	InitialAdditionalOptions = MoveTemp(InAdditionalOptions);
-	if (InMaxStreamConfiguration)
-	{
-		InitialMaxStreamProperties = *InMaxStreamConfiguration;
-	}
+	InitialMaxStreamProperties = InMaxStreamConfiguration;
 	StartThread();
 }
 
-bool FVideoDecoderImpl::Reopen(TSharedPtrTS<FAccessUnit::CodecData> InCodecData, const FParamDict& InAdditionalOptions, const FStreamCodecInformation* InMaxStreamConfiguration)
+bool FVideoDecoderImpl::Reopen(TSharedPtrTS<FAccessUnit::FCodecData> InCodecData, const FParamDict& InAdditionalOptions, const FCodecTypeFormat& InMaxStreamConfiguration)
 {
 	// Check if we can be used to decode the next set of streams.
-	// If no new information is provided, err on the safe side and say we can't be used for this.
-	if (!InCodecData.IsValid() || !InMaxStreamConfiguration)
+	if (!InCodecData.IsValid())
 	{
 		return false;
 	}
 	// Check new against old limits.
-	if (InitialMaxStreamProperties.IsSet() && InMaxStreamConfiguration)
+	if (InitialMaxStreamProperties.Properties.IsType<FCodecTypeFormat::FVideo>() && InMaxStreamConfiguration.Properties.IsType<FCodecTypeFormat::FVideo>())
 	{
 		// If the codec has suddenly changed, we cannot be used.
-		if (InitialMaxStreamProperties.GetValue().GetCodec() != InMaxStreamConfiguration->GetCodec())
+		if (InitialMaxStreamProperties.FourCC != InMaxStreamConfiguration.FourCC)
 		{
 			return false;
 		}
+		const FCodecTypeFormat::FVideo& curCTF(InitialMaxStreamProperties.Properties.Get<FCodecTypeFormat::FVideo>());
+		const FCodecTypeFormat::FVideo& newCTF(InMaxStreamConfiguration.Properties.Get<FCodecTypeFormat::FVideo>());
+
 		// If this is a H.265 stream of different profile (Main vs. Main10) we cannot be used.
-		if (InMaxStreamConfiguration->GetCodec() == FStreamCodecInformation::ECodec::H265 &&
-			InMaxStreamConfiguration->GetProfile() != InitialMaxStreamProperties.GetValue().GetProfile())
+		if ((InMaxStreamConfiguration.FourCC == Utils::Make4CC('h','e','v','1') || InMaxStreamConfiguration.FourCC == Utils::Make4CC('h','v','c','1')) &&
+			newCTF.Profile.Profile != curCTF.Profile.Profile)
 		{
 			return false;
 		}
 		// If the current maximum resolution is less than what is required now, we cannot be used.
-		if (InitialMaxStreamProperties.GetValue().GetResolution().Width  < InMaxStreamConfiguration->GetResolution().Width ||
-			InitialMaxStreamProperties.GetValue().GetResolution().Height < InMaxStreamConfiguration->GetResolution().Height)
+		if (curCTF.Width < newCTF.Width || curCTF.Height < newCTF.Height)
 		{
 			return false;
 		}
 		// Assume at this point that we can be used.
 		return true;
 	}
-
 	return false;
 }
 
@@ -667,8 +653,8 @@ FVideoDecoderImpl::EAUChangeFlags FVideoDecoderImpl::PrepareAU(TSharedPtrTS<FDec
 		// Get the codec specific data
 		if (AU->AccessUnit->AUCodecData.IsValid())
 		{
-			AU->CSDOptions.Emplace(TEXT("csd"), FVariant(CurrentAccessUnit->AccessUnit->AUCodecData->CodecSpecificData));
-			AU->CSDOptions.Emplace(TEXT("dcr"), FVariant(CurrentAccessUnit->AccessUnit->AUCodecData->RawCSD));
+			AU->CSDOptions.Emplace(TEXT("csd"), FVariant(CurrentAccessUnit->AccessUnit->AUCodecData->CodecTypeFormat.CSD));
+			AU->CSDOptions.Emplace(TEXT("dcr"), FVariant(CurrentAccessUnit->AccessUnit->AUCodecData->CodecTypeFormat.DCR));
 		}
 		else
 		{
@@ -815,8 +801,8 @@ IElectraDecoder::ECSDCompatibility FVideoDecoderImpl::IsCompatibleWith()
 		TMap<FString, FVariant> CSDOptions;
 		if (CurrentAccessUnit->AccessUnit->AUCodecData.IsValid())
 		{
-			CSDOptions.Emplace(TEXT("csd"), FVariant(CurrentAccessUnit->AccessUnit->AUCodecData->CodecSpecificData));
-			CSDOptions.Emplace(TEXT("dcr"), FVariant(CurrentAccessUnit->AccessUnit->AUCodecData->RawCSD));
+			CSDOptions.Emplace(TEXT("csd"), FVariant(CurrentAccessUnit->AccessUnit->AUCodecData->CodecTypeFormat.CSD));
+			CSDOptions.Emplace(TEXT("dcr"), FVariant(CurrentAccessUnit->AccessUnit->AUCodecData->CodecTypeFormat.DCR));
 			Compatibility = DecoderInstance->IsCompatibleWith(CSDOptions);
 		}
 	}
@@ -1421,35 +1407,18 @@ void FVideoDecoderImpl::WorkerThread()
 	if (InitialCodecSpecificData.IsValid())
 	{
 		TMap<FString, FVariant> AddtlCfg;
-		SetupAdditionalOptions(AddtlCfg, InitialCodecSpecificData->ParsedInfo);
-		InitialCodecTypeFormat = InitialCodecSpecificData->ParsedInfo.ToCodecTypeFormat();
-		if (InitialCodecTypeFormat.DCR.IsEmpty() && InitialCodecSpecificData->RawCSD.Num())
-		{
-			InitialCodecTypeFormat.DCR = InitialCodecSpecificData->RawCSD;
-		}
-		if (InitialCodecTypeFormat.CSD.IsEmpty() && InitialCodecSpecificData->CodecSpecificData.Num())
-		{
-			InitialCodecTypeFormat.CSD = InitialCodecSpecificData->CodecSpecificData;
-		}
+		InitialCodecTypeFormat = InitialCodecSpecificData->CodecTypeFormat;
 		DecoderFactory = GetDecoderFactory(DecoderFactoryAddtlCfg, InitialCodecTypeFormat, AddtlCfg);
-		if (InitialMaxStreamProperties.IsSet())
+		if (InitialMaxStreamProperties.Properties.IsType<FCodecTypeFormat::FVideo>())
 		{
-			DecoderFactoryAddtlCfg.Add(TEXT("max_width"), FVariant((uint32)InitialMaxStreamProperties.GetValue().GetResolution().Width));
-			DecoderFactoryAddtlCfg.Add(TEXT("max_height"), FVariant((uint32)InitialMaxStreamProperties.GetValue().GetResolution().Height));
-			DecoderFactoryAddtlCfg.Add(TEXT("max_bitrate"), FVariant((int64)InitialMaxStreamProperties.GetValue().GetBitrate()));
-			if (InitialMaxStreamProperties.GetValue().GetFrameRate().IsValid())
-			{
-				DecoderFactoryAddtlCfg.Add(TEXT("max_fps"), FVariant((double)InitialMaxStreamProperties.GetValue().GetFrameRate().GetAsDouble()));
-				DecoderFactoryAddtlCfg.Add(TEXT("max_fps_n"), FVariant((int64)InitialMaxStreamProperties.GetValue().GetFrameRate().GetNumerator()));
-				DecoderFactoryAddtlCfg.Add(TEXT("max_fps_d"), FVariant((uint32)InitialMaxStreamProperties.GetValue().GetFrameRate().GetDenominator()));
-			}
-			else
-			{
-				DecoderFactoryAddtlCfg.Add(TEXT("max_fps"), FVariant((double)0.0));
-				DecoderFactoryAddtlCfg.Add(TEXT("max_fps_n"), FVariant((int64)0));
-				DecoderFactoryAddtlCfg.Add(TEXT("max_fps_d"), FVariant((uint32)0));
-			}
-			DecoderFactoryAddtlCfg.Add(TEXT("max_codecprofile"), FVariant(InitialMaxStreamProperties.GetValue().GetCodecSpecifierRFC6381()));
+			const FCodecTypeFormat::FVideo& cvid(InitialMaxStreamProperties.Properties.Get<FCodecTypeFormat::FVideo>());
+			DecoderFactoryAddtlCfg.Add(TEXT("max_width"), FVariant(cvid.Width));
+			DecoderFactoryAddtlCfg.Add(TEXT("max_height"), FVariant(cvid.Height));
+			DecoderFactoryAddtlCfg.Add(TEXT("max_bitrate"), FVariant((int64)InitialMaxStreamProperties.Bitrate));
+			DecoderFactoryAddtlCfg.Add(TEXT("max_fps_n"), FVariant((int64)cvid.FrameRate.Numerator));
+			DecoderFactoryAddtlCfg.Add(TEXT("max_fps_d"), FVariant((uint32)cvid.FrameRate.Denominator));
+			DecoderFactoryAddtlCfg.Add(TEXT("max_fps"), FVariant((double)(cvid.FrameRate.IsValid() ? cvid.FrameRate.AsDecimal() : 0.0)));
+			DecoderFactoryAddtlCfg.Add(TEXT("max_codecprofile"), FVariant(InitialMaxStreamProperties.RFC6381));
 		}
 		if (DecoderFactory.IsValid())
 		{
@@ -1654,7 +1623,7 @@ void FVideoDecoderImpl::WorkerThread()
 	if (bDrainForCodecChange)
 	{
 		// Notify the player that we have finished draining.
-		SessionServices->SendMessageToPlayer(FDecoderMessage::Create(FDecoderMessage::EReason::DrainingFinished, this, EStreamType::Video));
+		SessionServices->SendMessageToPlayer(FDecoderMessage::Create(FDecoderMessage::EReason::DrainingFinished, EStreamType::Video));
 		// We need to wait to get terminated. Also check if flushing is requested and acknowledge if it is.
 		while(!TerminateThreadSignal.IsSignaled())
 		{

@@ -238,7 +238,7 @@ private:
 	void ReportVideoQualityChange(int32 InNewBitrate, int32 InPreviousBitrate, bool bInIsDrasticDownswitch) override;
 	void ReportAudioQualityChange(int32 InNewBitrate, int32 InPreviousBitrate, bool bInIsDrasticDownswitch) override;
 	void ReportDataAvailabilityChange(const Metrics::FDataAvailabilityChange& InDataAvailability) override;
-	void ReportDecodingFormatChange(const FStreamCodecInformation& InNewDecodingFormat) override;
+	void ReportDecodingFormatChange(const FCodecTypeFormat& InNewDecodingFormat) override;
 	void ReportPrerollStart() override;
 	void ReportPrerollEnd() override;
 	void ReportPlaybackStart() override;

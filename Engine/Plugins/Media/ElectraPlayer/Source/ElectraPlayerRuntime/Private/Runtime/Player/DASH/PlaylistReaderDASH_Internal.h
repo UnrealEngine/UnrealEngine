@@ -18,7 +18,6 @@
 namespace Electra
 {
 class FManifestDASHInternal;
-class IParserISO14496_12;
 class IParserMKV;
 
 
@@ -211,9 +210,9 @@ public:
 		{
 			return ID;
 		}
-		const FStreamCodecInformation& GetCodecInformation() const override
+		const FCodecTypeFormat& GetCodecTypeFormat() const override
 		{
-			return CodecInfo;
+			return CodecTypeFormat;
 		}
 		int32 GetBitrate() const override
 		{
@@ -258,7 +257,7 @@ public:
 		void SegmentIndexDownloadComplete(TSharedPtrTS<FMPDLoadRequestDASH> Request, bool bSuccess);
 		friend class FManifestDASHInternal;
 		TWeakPtrTS<FDashMPD_RepresentationType> Representation;
-		FStreamCodecInformation CodecInfo;
+		FCodecTypeFormat CodecTypeFormat;
 		FString ID;
 		int32 Bitrate = MAX_int32;
 		int32 QualityIndex = -1;
@@ -294,7 +293,7 @@ public:
 		FAdaptationSet() = default;
 		virtual ~FAdaptationSet() = default;
 
-		const FStreamCodecInformation& GetCodec() const								{ return Codec; }
+		const FCodecTypeFormat& GetCodec() const									{ return CodecTypeFormat; }
 		const TArray<TSharedPtrTS<FRepresentation>>& GetRepresentations() const		{ return Representations; }
 		const TArray<FString>& GetRoles() const										{ return Roles; }
 		const TArray<FString>& GetAccessibilities() const							{ return Accessibilities; }
@@ -433,7 +432,7 @@ public:
 			OutMetadata.ID = GetUniqueIdentifier();
 			OutMetadata.LanguageTagRFC5646 = GetLanguageTag();
 			OutMetadata.HighestBandwidth = GetMaxBandwidth();
-			OutMetadata.HighestBandwidthCodec = GetCodec();
+			OutMetadata.HighestBandwidthCodecTypeFormat = GetCodec();
 			if (Labels.Num())
 			{
 				// Return the first label, regardless of its language or related group label ID.
@@ -448,7 +447,7 @@ public:
 				{
 					FStreamMetadata sd;
 					sd.Bandwidth = Reprs[j]->GetBitrate();
-					sd.CodecInformation = Reprs[j]->GetCodecInformation();
+					sd.CodecTypeFormat = Reprs[j]->GetCodecTypeFormat();
 					OutMetadata.StreamDetails.Emplace(MoveTemp(sd));
 				}
 			}
@@ -491,7 +490,7 @@ public:
 		}
 		FString GetListOfCodecs() const override
 		{
-			return Codec.GetCodecSpecifierRFC6381();
+			return CodecTypeFormat.RFC6381;
 		}
 		const BCP47::FLanguageTag& GetLanguageTag() const override
 		{
@@ -520,7 +519,7 @@ public:
 	private:
 		friend class FManifestDASHInternal;
 		TWeakPtrTS<FDashMPD_AdaptationSetType> AdaptationSet;
-		FStreamCodecInformation Codec;
+		FCodecTypeFormat CodecTypeFormat;
 		TArray<TSharedPtrTS<FRepresentation>> Representations;
 		TArray<FString> Roles;
 		TArray<FString> Accessibilities;
@@ -652,12 +651,18 @@ public:
 		{
 			return ID;
 		}
+		bool IsCodecOfType(const FCodecTypeFormat& InCodecTypeFormat, EStreamType InOfStreamType) const
+		{
+			return (InCodecTypeFormat.Type == FCodecTypeFormat::EType::Video && InOfStreamType == EStreamType::Video) ||
+				   (InCodecTypeFormat.Type == FCodecTypeFormat::EType::Audio && InOfStreamType == EStreamType::Audio) ||
+				   (InCodecTypeFormat.Type == FCodecTypeFormat::EType::Subtitle && InOfStreamType == EStreamType::Subtitle);
+		}
 		int32 GetNumberOfAdaptationSets(EStreamType OfStreamType) const override
 		{
 			int32 Num=0;
 			for(int32 i=0; i<AdaptationSets.Num(); ++i)
 			{
-				if (AdaptationSets[i]->GetCodec().GetStreamType() == OfStreamType)
+				if (IsCodecOfType(AdaptationSets[i]->GetCodec(), OfStreamType))
 				{
 					++Num;
 				}
@@ -669,7 +674,7 @@ public:
 			int32 Num=0;
 			for(int32 i=0; i<AdaptationSets.Num(); ++i)
 			{
-				if (AdaptationSets[i]->GetCodec().GetStreamType() == OfStreamType)
+				if (IsCodecOfType(AdaptationSets[i]->GetCodec(), OfStreamType))
 				{
 					if (Num++ == AdaptationSetIndex)
 					{

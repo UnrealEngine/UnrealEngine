@@ -71,9 +71,9 @@ namespace Electra
 			DrainingFinished
 		};
 
-		static TSharedPtrTS<IPlayerMessage> Create(EReason InReason, IDecoderBase* InDecoderInstance, EStreamType InStreamType, FStreamCodecInformation::ECodec InCodec=FStreamCodecInformation::ECodec::Unknown)
+		static TSharedPtrTS<IPlayerMessage> Create(EReason InReason, EStreamType InStreamType)
 		{
-			TSharedPtrTS<FDecoderMessage> p(new FDecoderMessage(InReason, InDecoderInstance, InStreamType, InCodec));
+			TSharedPtrTS<FDecoderMessage> p(new FDecoderMessage(InReason, InStreamType));
 			return p;
 		}
 
@@ -93,31 +93,17 @@ namespace Electra
 			return Reason;
 		}
 
-		IDecoderBase* GetDecoderInstance() const
-		{
-			return DecoderInstance;
-		}
-
 		EStreamType GetStreamType() const
 		{
 			return StreamType;
 		}
 
-		FStreamCodecInformation::ECodec GetCodec() const
-		{
-			return Codec;
-		}
-
 	private:
-		FDecoderMessage(EReason InReason, IDecoderBase* InDecoderInstance, EStreamType InStreamType, FStreamCodecInformation::ECodec InCodec)
-			: Codec(InCodec)
-			, DecoderInstance(InDecoderInstance)
-			, StreamType(InStreamType)
+		FDecoderMessage(EReason InReason, EStreamType InStreamType)
+			: StreamType(InStreamType)
 			, Reason(InReason)
 		{
 		}
-		FStreamCodecInformation::ECodec Codec;
-		IDecoderBase* DecoderInstance;
 		EStreamType StreamType;
 		EReason Reason;
 	};

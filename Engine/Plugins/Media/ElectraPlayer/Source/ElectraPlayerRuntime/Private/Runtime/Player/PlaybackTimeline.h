@@ -3,6 +3,7 @@
 #pragma once
 #include "PlayerCore.h"
 #include "PlayerTime.h"
+#include "CodecTypeFormat.h"
 #include "StreamTypes.h"
 
 
@@ -15,7 +16,7 @@ namespace Electra
 
 		virtual FString GetUniqueIdentifier() const = 0;
 
-		virtual const FStreamCodecInformation& GetCodecInformation() const = 0;
+		virtual const FCodecTypeFormat& GetCodecTypeFormat() const = 0;
 
 		virtual int32 GetBitrate() const = 0;
 

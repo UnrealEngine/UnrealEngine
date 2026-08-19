@@ -726,18 +726,11 @@ public:
 			decCaps.eChromaFormat = cudaVideoChromaFormat_420;
 			decCaps.nBitDepthMinus8 = vi.BitDepth ? vi.BitDepth - 8 : 0;
 
-			auto AlphaKey = InAdditionalOptions.FindRef(TEXT("with_alpha"));
-			const int32 AlphaRequired = !AlphaKey.IsEmpty() ? AlphaKey.GetValue<int32>() : 0;
-			// If alpha channel is present and required then we cannot be used.
-			if (AlphaRequired > 1)
+			const bool bAlphaRequired = vi.OptAlphaInfo.IsSet() && vi.OptAlphaInfo.GetValue().numBits;
+			// If alpha channel is required then we cannot be used.
+			if (bAlphaRequired)
 			{
 				return 0;
-			}
-			else if (AlphaRequired == 1)
-			{
-				// If alpha is merely optional we significantly lower our support score
-				// to let other implementations that handle alpha take over.
-				Supported = 10;
 			}
 		}
 		else if (InCodecFormat.FourCC == ElectraDecodersUtil::Make4CC('v','p','0','8'))

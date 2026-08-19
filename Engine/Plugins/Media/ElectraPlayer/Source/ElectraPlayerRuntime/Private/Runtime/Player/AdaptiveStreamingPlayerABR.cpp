@@ -71,7 +71,7 @@ namespace Electra
 		void ReportDataAvailabilityChange(const Metrics::FDataAvailabilityChange& DataAvailability) override {}
 		void ReportVideoQualityChange(int32 NewBitrate, int32 PreviousBitrate, bool bIsDrasticDownswitch) override {}
 		void ReportAudioQualityChange(int32 NewBitrate, int32 PreviousBitrate, bool bIsDrasticDownswitch) override {}
-		void ReportDecodingFormatChange(const FStreamCodecInformation& NewDecodingFormat) override {}
+		void ReportDecodingFormatChange(const FCodecTypeFormat& NewDecodingFormat) override {}
 		void ReportPrerollStart() override {}
 		void ReportPrerollEnd() override {}
 		void ReportPlaybackStart() override {}
@@ -96,7 +96,7 @@ namespace Electra
 		{ PlayerSessionServices->PostLog(Facility::EFacility::ABR, Level, Message); }
 		TSharedPtrTS<FABRStreamInformation> GetStreamInformation(const Metrics::FSegmentDownloadStats& FromDownloadStats) override;
 		const TArray<TSharedPtrTS<FABRStreamInformation>>& GetStreamInformations(EStreamType InForStreamType) override;
-		FStreamCodecInformation::FResolution GetMaxStreamResolution() override
+		FIntPoint GetMaxStreamResolution() override
 		{ return MaxStreamResolution; }
 		int32 GetBandwidthCeiling() override
 		{ return BandwidthCeiling; }
@@ -151,7 +151,7 @@ namespace Electra
 
 		TArray<FDenylistedStream>							DenylistedExternally;
 
-		FStreamCodecInformation::FResolution				MaxStreamResolution;
+		FIntPoint											MaxStreamResolution;
 		int32												BandwidthCeiling = 0x7fffffff;
 
 		TUniquePtr<IABRRule>								ABRMethod;
@@ -184,7 +184,7 @@ namespace Electra
 		: PlayerSessionServices(InPlayerSessionServices)
 		, PlayerLiveControl(InPlayerLiveControl)
 	{
-		MaxStreamResolution.Width = MaxStreamResolution.Height = 32768;
+		MaxStreamResolution.X = MaxStreamResolution.Y = 32768;
 	}
 
 	//-----------------------------------------------------------------------------
@@ -263,9 +263,11 @@ namespace Electra
 								si->Bitrate = Repr->GetBitrate();
 								si->QualityIndex = Repr->GetQualityIndex();
 								si->bLowLatencyEnabled = bLowLatency;
-								if (Repr->GetCodecInformation().IsVideoCodec())
+								if (Repr->GetCodecTypeFormat().Properties.IsType<FCodecTypeFormat::FVideo>())
 								{
-									si->Resolution = Repr->GetCodecInformation().GetResolution();
+									const FCodecTypeFormat::FVideo& cvid(Repr->GetCodecTypeFormat().Properties.Get<FCodecTypeFormat::FVideo>());
+									si->Resolution.X = static_cast<int32>(cvid.Width);
+									si->Resolution.Y = static_cast<int32>(cvid.Height);
 								}
 								StreamInformationVideo.Push(si);
 							}
@@ -422,7 +424,7 @@ namespace Electra
 				{
 					Highest = It->Bitrate > Highest ? It->Bitrate : Highest;
 					Lowest = It->Bitrate < Lowest ? It->Bitrate : Lowest;
-					Best = (It->Bitrate > Best && It->Bitrate <= BandwidthCeiling && !It->Resolution.ExceedsLimit(MaxW, MaxH)) ? It->Bitrate : Best;
+					Best = (It->Bitrate > Best && It->Bitrate <= BandwidthCeiling && !It->ExceedsLimit(FIntPoint(MaxW, MaxH))) ? It->Bitrate : Best;
 				}
 				// If the current best is also the best overall, return 0 to indicate no artificial limit.
 				return Best == Highest ? 0 : Best > Lowest ? Best : Lowest;
@@ -432,7 +434,7 @@ namespace Electra
 			cmcdHdlr->SetBandwidthLimit(EStreamType::Subtitle, 0);
 			if (StreamInformationVideo.Num())
 			{
-				cmcdHdlr->SetBandwidthLimit(EStreamType::Video, GetLowest(StreamInformationVideo, MaxStreamResolution.Width, MaxStreamResolution.Height));
+				cmcdHdlr->SetBandwidthLimit(EStreamType::Video, GetLowest(StreamInformationVideo, MaxStreamResolution.X, MaxStreamResolution.Y));
 			}
 			else if (StreamInformationAudio.Num())
 			{
@@ -451,8 +453,8 @@ namespace Electra
 	void FAdaptiveStreamSelector::SetMaxVideoResolution(int32 InMaxWidth, int32 InMaxHeight)
 	{
 		FScopeLock lock(&AccessMutex);
-		MaxStreamResolution.Width = InMaxWidth;
-		MaxStreamResolution.Height = InMaxHeight;
+		MaxStreamResolution.X = InMaxWidth;
+		MaxStreamResolution.Y = InMaxHeight;
 		UpdateCMCDLimits();
 	}
 

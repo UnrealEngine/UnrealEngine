@@ -343,6 +343,45 @@ namespace ElectraDecodersUtil
 			return true;
 		}
 
+		TArray<uint8> FAACDecoderConfigurationRecord::CreateESDescriptor() const
+		{
+			TArray<uint8> ESDS;
+			if (CodecSpecificData.Num() <= 102)	// otherwise we exceed 127 bytes total
+			{
+				Electra::FBitstreamWriter wr;
+
+				wr.PutBits(3, 8);
+				int32 ESSize = 3 + 15 + CodecSpecificData.Num() + 2 + 3;
+				wr.PutBits(ESSize, 8);
+
+				wr.PutBits(0, 16);			// ESID (0)
+				wr.PutBits(0, 8);			// depends_on_stream / URL_flag / OCR_flag / stream_priority
+
+				wr.PutBits(4, 8);			// config descriptor
+				ESSize -= 8;
+				wr.PutBits(ESSize, 8);
+				wr.PutBits(0x40, 8);		// object_type_id
+				wr.PutBits(0x15, 8);		// stream_type_id (5=audio stream) /  upstream (0) /  reserved (1)
+				wr.PutBits(0, 24);			// buffer_size
+				wr.PutBits(0, 32);			// max_bitrate
+				wr.PutBits(0, 32);			// avg_bitrate
+
+				wr.PutBits(5, 8);			// codec_specific
+				wr.PutBits(CodecSpecificData.Num(), 8);	// length
+				for(int32 i=0; i<CodecSpecificData.Num(); ++i)
+				{
+					wr.PutBits(CodecSpecificData[i], 8);
+				}
+
+				wr.PutBits(6, 8);			// sl_config
+				wr.PutBits(1, 8);			// 1 byte size
+				wr.PutBits(2, 8);			// end
+
+				wr.GetArray(ESDS);
+			}
+			return ESDS;
+		}
+
 
 
 

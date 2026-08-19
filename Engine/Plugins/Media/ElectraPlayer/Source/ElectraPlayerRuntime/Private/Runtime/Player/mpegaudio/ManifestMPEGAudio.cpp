@@ -531,7 +531,7 @@ void FManifestMPEGAudioInternal::FPlayPeriodMPEGAudio::MakeBufferSourceInfoFromM
 		OutBufferSourceInfo = MakeSharedTS<FBufferSourceInfo>();
 		OutBufferSourceInfo->Kind = InMetadata->Kind;
 		OutBufferSourceInfo->LanguageTag = InMetadata->LanguageTagRFC5646;
-		OutBufferSourceInfo->Codec = InMetadata->HighestBandwidthCodec.GetCodecName();
+		OutBufferSourceInfo->Codec = MakePrintable4CC(InMetadata->HighestBandwidthCodecTypeFormat.FourCC);
 		TSharedPtrTS<FTimelineAssetMPEGAudio> Asset = MediaAsset.Pin();
 		OutBufferSourceInfo->PeriodID = Asset->GetUniqueIdentifier();
 		OutBufferSourceInfo->PeriodAdaptationSetID = Asset->GetUniqueIdentifier() + TEXT(".") + InMetadata->ID;
@@ -713,7 +713,7 @@ FErrorDetail FManifestMPEGAudioInternal::FTimelineAssetMPEGAudio::Build(IPlayerS
 	// Can we decode this track?
 	bool bIsUsable = false;
 	IPlayerStreamFilter* StreamFilter = InPlayerSessionServices->GetStreamFilter();
-	if (StreamFilter && StreamFilter->CanDecodeStream(MPEGInfoHeader.CodecInfo))
+	if (StreamFilter && StreamFilter->CanDecode(MPEGInfoHeader.CodecTypeFormat))
 	{
 		FErrorDetail err;
 		TSharedPtrTS<FAdaptationSetMPEGAudio> AdaptationSet = MakeSharedTS<FAdaptationSetMPEGAudio>();
@@ -843,7 +843,7 @@ IManifest::FResult FManifestMPEGAudioInternal::FTimelineAssetMPEGAudio::GetStart
 			req->bIsAAC = MPEGInfoHeader.Type == FMPEGAudioInfoHeader::EType::ISO_14496_3;
 			req->bIsVBR = MPEGInfoHeader.bIsVBR;
 			req->bIsLive = true;
-			req->CodecInfo = MPEGInfoHeader.CodecInfo;
+			req->CodecTypeFormat = MPEGInfoHeader.CodecTypeFormat;
 			return IManifest::FResult(IManifest::FResult::EType::Found);
 		}
 		else
@@ -987,7 +987,7 @@ IManifest::FResult FManifestMPEGAudioInternal::FTimelineAssetMPEGAudio::GetStart
 				req->bIsVBR = MPEGInfoHeader.bIsVBR;
 				req->bIsLive = false;
 				req->Duration = kSegmentDuration;
-				req->CodecInfo = MPEGInfoHeader.CodecInfo;
+				req->CodecTypeFormat = MPEGInfoHeader.CodecTypeFormat;
 				// How many bytes will we be reading?
 				int64 SegmentInternalSize = req->FileEndOffset - req->FileStartOffset;
 				if (StartTime < PlayRangeEnd && SegmentInternalSize >= 12)
@@ -1089,9 +1089,9 @@ FErrorDetail FManifestMPEGAudioInternal::FAdaptationSetMPEGAudio::CreateFrom(con
 	FErrorDetail err = Representation->CreateFrom(InHeader, URL);
 	if (err.IsOK())
 	{
-		CodecRFC6381 = Representation->GetCodecInformation().GetCodecSpecifierRFC6381();
+		CodecRFC6381 = Representation->GetCodecTypeFormat().RFC6381;
 		UniqueIdentifier = Representation->GetUniqueIdentifier();
-		BCP47::ParseRFC5646Tag(LanguageTag, Representation->GetLanguage());
+		LanguageTag = Representation->GetCodecTypeFormat().LanguageTag;
 		bIsLivecast = InHeader.bIsLive;
 	}
 	return err;
@@ -1109,7 +1109,7 @@ bool FManifestMPEGAudioInternal::FAdaptationSetMPEGAudio::IsLowLatencyEnabled() 
 
 FErrorDetail FManifestMPEGAudioInternal::FRepresentationMPEGAudio::CreateFrom(const FMPEGAudioInfoHeader& InHeader, const FString& URL)
 {
-	CodecInformation = InHeader.CodecInfo;
+	CodecTypeFormat = InHeader.CodecTypeFormat;
 
 	// NOTE: This *MUST* be just a number since it gets parsed back out from a string into a number later! Do *NOT* prepend/append any string literals!!
 	UniqueIdentifier = TEXT("1");
@@ -1137,14 +1137,13 @@ FErrorDetail FManifestMPEGAudioInternal::FRepresentationMPEGAudio::CreateFrom(co
 	{
 		Language639_2 = TEXT("und");
 	}
+	BCP47::ParseRFC5646Tag(CodecTypeFormat.LanguageTag, Language639_2);
 
 	Bitrate = InHeader.AverageBitrate ? InHeader.AverageBitrate : InHeader.Bitrate;
 	Bitrate = Bitrate <= 0 ? 64000 : Bitrate;
 
-	if (!CodecInformation.GetBitrate())
-	{
-		CodecInformation.SetBitrate(Bitrate);
-	}
+	CodecTypeFormat.Bitrate = Bitrate;
+
 	return FErrorDetail();
 }
 

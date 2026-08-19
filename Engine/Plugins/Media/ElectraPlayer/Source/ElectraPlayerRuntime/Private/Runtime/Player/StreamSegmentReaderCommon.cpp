@@ -31,6 +31,7 @@
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H264.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H265.h"
 #include "Utils/MPEG/ElectraUtilsMPEGAudio.h"
+#include "ElectraDecodersUtils.h"
 #include "MediaStreamMetadata.h"
 #include "Misc/TVariant.h"
 #include "BufferedDataReader.h"
@@ -1700,12 +1701,10 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 		td->BufferSourceInfo = MakeSharedTS<FBufferSourceInfo>(*(InRequest->SourceBufferInfo[stIdx]));
 		td->BufferSourceInfo->PlaybackSequenceID = InRequest->GetPlaybackSequenceID();
 		// Set the CSD
-		td->CSD = MakeSharedTS<FAccessUnit::CodecData>();
-		td->CSD->CodecSpecificData = tkInf.CodecFormat.CSD;
-		td->CSD->RawCSD = tkInf.CodecFormat.DCR;
-		td->CSD->ParsedInfo = FStreamCodecInformation(tkInf.CodecFormat);
+		td->CSD = MakeSharedTS<FAccessUnit::FCodecData>();
+		td->CSD->CodecTypeFormat = tkInf.CodecFormat;
 		// Set information from the playlist codec information that may not be available or accurate in the init segment.
-		td->CSD->ParsedInfo.SetBitrate(InRequest->CodecInfo[stIdx].GetBitrate());
+		td->CSD->CodecTypeFormat.Bitrate = InRequest->CodecTypeFormat[stIdx].Bitrate;
 		NewTrackDataTypeMap[stIdx].Emplace(tkInf.TrackID, MoveTemp(td));
 	}
 	// At present we only want to have a single track per type in the media segment. If there are more we use the one
@@ -2072,9 +2071,10 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 						}
 					*/
 				}
+
 				// Set the PTO in the codec data extras. This is a rarely used value and constant for the segment.
 				// The only use we have for it so far is to remap subtitle timestamps to split periods.
-				CurrentlyActiveTrackData->CSD->ParsedInfo.GetExtras().Set(StreamCodecInformationOptions::PresentationTimeOffset, FVariantValue(FTimeValue(CurrentlyActiveTrackData->PTO, TrackTimescale)));
+				CurrentlyActiveTrackData->CSD->Extras.Set(StreamCodecInformationOptions::PresentationTimeOffset, FVariantValue(FTimeValue(CurrentlyActiveTrackData->PTO, TrackTimescale)));
 
 				// Producer reference time (DASH only)
 				if (InRequest->Segment.MeasureLatencyViaReferenceTimeInfoID >= 0 && InRequest->Segment.ProducerReferenceTimeInfos.Num())
@@ -2412,8 +2412,7 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 		{
 			continue;
 		}
-		FStreamCodecInformation ci = Track->GetCodecInformation();
-		if (ci.GetStreamType() != InRequest->GetType())
+		if (GetStreamType(Track->GetCodecTypeFormat()) != InRequest->GetType())
 		{
 			continue;
 		}
@@ -2427,16 +2426,10 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 		td->BufferSourceInfo = MakeSharedTS<FBufferSourceInfo>(*(InRequest->SourceBufferInfo[StreamTypeToArrayIndex(InRequest->GetType())]));
 		td->BufferSourceInfo->PlaybackSequenceID = InRequest->GetPlaybackSequenceID();
 		// Set the CSD
-		td->CSD = MakeSharedTS<FAccessUnit::CodecData>();
-		td->CSD->ParsedInfo = MoveTemp(ci);
-		td->CSD->CodecSpecificData = Track->GetCodecSpecificData();
-		FVariantValue dcr = td->CSD->ParsedInfo.GetExtras().GetValue(StreamCodecInformationOptions::DecoderConfigurationRecord);
-		if (dcr.IsValid() && dcr.IsType(FVariantValue::EDataType::TypeU8Array))
-		{
-			td->CSD->RawCSD = dcr.GetArray();
-		}
+		td->CSD = MakeSharedTS<FAccessUnit::FCodecData>();
+		td->CSD->CodecTypeFormat = Track->GetCodecTypeFormat();
 		// Set information from the playlist codec information that may not be available or accurate in the init segment.
-		td->CSD->ParsedInfo.SetBitrate(InRequest->CodecInfo[StreamTypeToArrayIndex(InRequest->GetType())].GetBitrate());
+		td->CSD->CodecTypeFormat.Bitrate = InRequest->CodecTypeFormat[StreamTypeToArrayIndex(InRequest->GetType())].Bitrate;
 		NewTrackDataMap.Emplace(Track->GetID(), MoveTemp(td));
 	}
 	if (NewTrackDataMap.Num() == 0)
@@ -2595,7 +2588,7 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 					AccessUnit->SequenceIndex = InRequest->TimestampSequenceIndex;
 
 					// VP9 codec?
-					if (CurrentlyActiveTrackData->CSD->ParsedInfo.GetCodec4CC() == Utils::Make4CC('v','p','0','9'))
+					if (CurrentlyActiveTrackData->CSD->CodecTypeFormat.FourCC == Utils::Make4CC('v','p','0','9'))
 					{
 						// We cannot trust the keyframe indicator from the demuxer.
 						ElectraDecodersUtil::VPxVideo::FVP9UncompressedHeader Header;
@@ -2629,7 +2622,7 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 						}
 					}
 					// VP8 codec?
-					else if (CurrentlyActiveTrackData->CSD->ParsedInfo.GetCodec4CC() == Utils::Make4CC('v','p','0','8'))
+					else if (CurrentlyActiveTrackData->CSD->CodecTypeFormat.FourCC == Utils::Make4CC('v','p','0','8'))
 					{
 						ElectraDecodersUtil::VPxVideo::FVP8UncompressedHeader Header;
 						if (ElectraDecodersUtil::VPxVideo::ParseVP8UncompressedHeader(Header, AccessUnit->AUData, AccessUnit->AUSize))
@@ -3036,68 +3029,39 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 						// Skip this packet
 						continue;
 					}
-					CurrentlyActiveTrackData->CSD = MakeSharedTS<FAccessUnit::CodecData>();
-					if (!TSParser->ParseCSD(CurrentlyActiveTrackData->CSD->ParsedInfo, pp))
+					CurrentlyActiveTrackData->CSD = MakeSharedTS<FAccessUnit::FCodecData>();
+					FCodecTypeFormat ctf;
+					if (!TSParser->ParseCodecFormat(ctf, pp))
 					{
 						SetError(FString::Printf(TEXT("Failed to parse the CSD for PES packet stream type %d in PID %d"), PESPacket->StreamType, PESPacket->PID), INTERNAL_SEG_ERROR_BAD_MEDIA_SEGMENT);
 						return EHandleResult::Failed;
 					}
-					CurrentlyActiveTrackData->CSD->CodecSpecificData = CurrentlyActiveTrackData->CSD->ParsedInfo.GetCodecSpecificData();
-					CurrentlyActiveTrackData->CSD->ParsedInfo.SetBitrate(InRequest->CodecInfo[StreamTypeToArrayIndex(CurrentlyActiveTrackData->StreamType)].GetBitrate());
+					ctf.Bitrate = InRequest->CodecTypeFormat[StreamTypeToArrayIndex(CurrentlyActiveTrackData->StreamType)].Bitrate;
+					CurrentlyActiveTrackData->CSD->CodecTypeFormat = ctf;
 
 					// Get a default duration for this type of sample.
-					if (CurrentlyActiveTrackData->CSD->ParsedInfo.IsAudioCodec())
+					if (ctf.Properties.IsType<FCodecTypeFormat::FAudio>())
 					{
-						int32 ns = (int32) CurrentlyActiveTrackData->CSD->ParsedInfo.GetExtras().GetValue(StreamCodecInformationOptions::SamplesPerBlock).SafeGetInt64(0);
-						uint32 sr = (uint32) CurrentlyActiveTrackData->CSD->ParsedInfo.GetSamplingRate();
-						if (ns && sr)
+						const FCodecTypeFormat::FAudio& caud = ctf.Properties.Get<FCodecTypeFormat::FAudio>();
+						if (caud.SamplesPerBlock && caud.SampleRate)
 						{
-							CurrentlyActiveTrackData->DefaultDurationFromCSD.SetFromND(ns, sr);
+							CurrentlyActiveTrackData->DefaultDurationFromCSD.SetFromND(caud.SamplesPerBlock, caud.SampleRate);
 						}
 						else
 						{
 							CurrentlyActiveTrackData->DefaultDurationFromCSD.SetFromND(1024, 48000);
 						}
 					}
-					else if (CurrentlyActiveTrackData->CSD->ParsedInfo.IsVideoCodec())
+					else if (ctf.Properties.IsType<FCodecTypeFormat::FVideo>())
 					{
-						FTimeFraction fr(CurrentlyActiveTrackData->CSD->ParsedInfo.GetFrameRate());
-						if (fr.IsValid() && fr.GetNumerator())
+						const FCodecTypeFormat::FVideo& cvid = ctf.Properties.Get<FCodecTypeFormat::FVideo>();
+						if (cvid.FrameRate.IsValid() && cvid.FrameRate.Numerator > 0)
 						{
-							CurrentlyActiveTrackData->DefaultDurationFromCSD.SetFromND((int64)fr.GetDenominator(), (uint32)fr.GetNumerator());
+							CurrentlyActiveTrackData->DefaultDurationFromCSD.SetFromND((int64)cvid.FrameRate.Denominator, (uint32)cvid.FrameRate.Numerator);
 						}
 						else
 						{
 							CurrentlyActiveTrackData->DefaultDurationFromCSD.SetFromND(1, 30);
-						}
-						// Some decoders need the ISO/IEC 14496-15 decoder configuration record, which we need to construct.
-						if (CurrentlyActiveTrackData->CSD->ParsedInfo.GetCodec() == FStreamCodecInformation::ECodec::H264 &&
-							CurrentlyActiveTrackData->CSD->RawCSD.IsEmpty())
-						{
-							ElectraDecodersUtil::MPEG::H264::FAVCDecoderConfigurationRecord dcr;
-							if (dcr.CreateFromCodecSpecificData(CurrentlyActiveTrackData->CSD->CodecSpecificData))
-							{
-								CurrentlyActiveTrackData->CSD->RawCSD = dcr.GetRawData();
-							}
-							else
-							{
-								SetError(FString::Printf(TEXT("Failed to create the H.264 decoder configuration record from the inband CSD")), INTERNAL_SEG_ERROR_BAD_MEDIA_SEGMENT);
-								return EHandleResult::Failed;
-							}
-						}
-						else if (CurrentlyActiveTrackData->CSD->ParsedInfo.GetCodec() == FStreamCodecInformation::ECodec::H265 &&
-							CurrentlyActiveTrackData->CSD->RawCSD.IsEmpty())
-						{
-							ElectraDecodersUtil::MPEG::H265::FHEVCDecoderConfigurationRecord dcr;
-							if (dcr.CreateFromCodecSpecificData(CurrentlyActiveTrackData->CSD->CodecSpecificData))
-							{
-								CurrentlyActiveTrackData->CSD->RawCSD = dcr.GetRawData();
-							}
-							else
-							{
-								SetError(FString::Printf(TEXT("Failed to create the H.265 decoder configuration record from the inband CSD")), INTERNAL_SEG_ERROR_BAD_MEDIA_SEGMENT);
-								return EHandleResult::Failed;
-							}
 						}
 					}
 					else
@@ -3366,23 +3330,36 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 					// Create CSD
 					if (!CurrentlyActiveTrackData->CSD.IsValid())
 					{
-						CurrentlyActiveTrackData->CSD = MakeSharedTS<FAccessUnit::CodecData>();
-						FStreamCodecInformation& ci = CurrentlyActiveTrackData->CSD->ParsedInfo;
-
-						const int32 FrameSize = ElectraDecodersUtil::MPEG::UtilsMPEG123::GetSamplesPerFrame(HeaderValue);
+						const int32 SamplesPerFrame = ElectraDecodersUtil::MPEG::UtilsMPEG123::GetSamplesPerFrame(HeaderValue);
 						const int32 SampleRate = ElectraDecodersUtil::MPEG::UtilsMPEG123::GetSamplingRate(HeaderValue);
-						ci.SetStreamType(EStreamType::Audio);
-						ci.SetMimeType(TEXT("audio/mpeg"));
-						ci.SetCodec(FStreamCodecInformation::ECodec::Audio4CC);
-						ci.SetCodec4CC(Utils::Make4CC('m','p','g','a'));
-						ci.SetProfile(ElectraDecodersUtil::MPEG::UtilsMPEG123::GetVersion(HeaderValue));
-						ci.SetProfileLevel(ElectraDecodersUtil::MPEG::UtilsMPEG123::GetLayer(HeaderValue));
-						ci.SetCodecSpecifierRFC6381(TEXT("mp4a.6b"));	// alternatively "mp4a.40.34"
-						ci.SetSamplingRate(SampleRate);
-						ci.SetNumberOfChannels(ElectraDecodersUtil::MPEG::UtilsMPEG123::GetChannelCount(HeaderValue));
-						ci.GetExtras().Set(StreamCodecInformationOptions::SamplesPerBlock, FVariantValue((int64)FrameSize));
-						ci.SetBitrate(InRequest->CodecInfo[stIdx].GetBitrate());
-						CurrentlyActiveTrackData->DefaultDurationFromCSD.SetFromND(FrameSize, SampleRate);
+						const int32 MPEGVersion = ElectraDecodersUtil::MPEG::UtilsMPEG123::GetVersion(HeaderValue);
+						const int32 MPEGLayer = ElectraDecodersUtil::MPEG::UtilsMPEG123::GetLayer(HeaderValue);
+						const int32 NumChannels = ElectraDecodersUtil::MPEG::UtilsMPEG123::GetChannelCount(HeaderValue);
+						const int32 Bitrate = ElectraDecodersUtil::MPEG::UtilsMPEG123::GetBitrate(HeaderValue);
+
+						CurrentlyActiveTrackData->CSD = MakeSharedTS<FAccessUnit::FCodecData>();
+						FCodecTypeFormat& ctf = CurrentlyActiveTrackData->CSD->CodecTypeFormat;
+						ctf.Type = FCodecTypeFormat::EType::Audio;
+						ctf.Properties.Emplace<FCodecTypeFormat::FAudio>();
+						FCodecTypeFormat::FAudio& aud(ctf.Properties.Get<FCodecTypeFormat::FAudio>());
+						ctf.FourCC = Utils::Make4CC('m','p','g','a');
+						ctf.RFC6381 = FString::Printf(TEXT("mp4a.40.%d"), 31+MPEGLayer);
+						ctf.MimeType = TEXT("audio/mpeg");
+						ctf.KeyframeMode = FCodecTypeFormat::EKeyframeMode::OnlyKeyframes;
+						ctf.Bitrate = Bitrate;
+						ctf.AverageBitrate = Bitrate;
+						aud.NumChannels = static_cast<uint32>(NumChannels);
+						aud.SampleRate = static_cast<uint32>(SampleRate);
+						aud.SamplesPerBlock = SamplesPerFrame;
+						aud.ObjectType.Emplace<FCodecTypeFormat::FAudio::FMPEGObjectType>();
+						FCodecTypeFormat::FAudio::FMPEGObjectType& OT(aud.ObjectType.Get<FCodecTypeFormat::FAudio::FMPEGObjectType>());
+						OT.ObjectType = 0x40;
+						OT.AudioObjectType = 31+MPEGLayer;
+						OT.MPEG = 1;
+						OT.Layer = MPEGLayer;
+						ctf.HumanReadableFormatInfo = FString::Printf(TEXT("MPEG%d layer %d"), MPEGVersion, MPEGLayer);
+
+						CurrentlyActiveTrackData->DefaultDurationFromCSD.SetFromND(SamplesPerFrame, SampleRate);
 					}
 				}
 				else if (PackedAudioFormat == EPackedAudioFormat::AAC)
@@ -3431,37 +3408,27 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 					// Create CSD
 					if (!CurrentlyActiveTrackData->CSD.IsValid())
 					{
-						CurrentlyActiveTrackData->CSD = MakeSharedTS<FAccessUnit::CodecData>();
-						FStreamCodecInformation& ci = CurrentlyActiveTrackData->CSD->ParsedInfo;
+						CurrentlyActiveTrackData->CSD = MakeSharedTS<FAccessUnit::FCodecData>();
+						FCodecTypeFormat& ctf = CurrentlyActiveTrackData->CSD->CodecTypeFormat;
 
-						CurrentlyActiveTrackData->CSD->CodecSpecificData.SetNumUninitialized(2);
-						uint32 csd = (profile + 1) << 11;
-						csd |= sampling_frequency_index << 7;
-						csd |= channel_configuration << 3;
-						CurrentlyActiveTrackData->CSD->CodecSpecificData[0] = (uint8)(csd >> 8);
-						CurrentlyActiveTrackData->CSD->CodecSpecificData[1] = (uint8)(csd & 255);
+						TArray<uint8> CSD;
+						CSD.SetNumUninitialized(2);
+						uint32 csd = (uint32)(profile + 1) << 11;
+						csd |= (uint32)sampling_frequency_index << 7;
+						csd |= (uint32)channel_configuration << 3;
+						CSD[0] = (uint8)(csd >> 8);
+						CSD[1] = (uint8)(csd & 255);
+						ElectraDecodersUtil::MPEG::FAACDecoderConfigurationRecord DCR;
+						DCR.Parse(CSD);
+						ctf.DCR = {0,0,0,0};						// ESDS is a full box, set the version and flags.
+						ctf.DCR.Append(DCR.CreateESDescriptor());	// then append the actual ESDescriptor
+						ctf.FourCC = Utils::Make4CC('m','p','4','a');
+						ctf.Type = FCodecTypeFormat::EType::Audio;
+						ctf.Properties.Emplace<FCodecTypeFormat::FAudio>();
+						ctf.Bitrate = ctf.AverageBitrate = InRequest->CodecTypeFormat[stIdx].Bitrate;
+						ElectraDecodersUtil::PrepareCodecTypeFormat(ctf);
 
-						ElectraDecodersUtil::MPEG::FAACDecoderConfigurationRecord AudioSpecificConfig;
-						AudioSpecificConfig.ParseFrom(CurrentlyActiveTrackData->CSD->CodecSpecificData.GetData(), CurrentlyActiveTrackData->CSD->CodecSpecificData.Num());
-						ci.SetStreamType(EStreamType::Audio);
-						ci.SetMimeType(TEXT("audio/mp4"));
-						ci.SetCodec(FStreamCodecInformation::ECodec::AAC);
-						ci.SetCodecSpecificData(AudioSpecificConfig.GetCodecSpecificData());
-						ci.SetCodecSpecifierRFC6381(FString::Printf(TEXT("mp4a.40.%d"), AudioSpecificConfig.ExtAOT ? AudioSpecificConfig.ExtAOT : AudioSpecificConfig.AOT));
-						ci.SetSamplingRate(AudioSpecificConfig.ExtSamplingFrequency ? AudioSpecificConfig.ExtSamplingFrequency : AudioSpecificConfig.SamplingRate);
-						ci.SetChannelConfiguration(AudioSpecificConfig.ChannelConfiguration);
-						ci.SetNumberOfChannels(ElectraDecodersUtil::MPEG::AACUtils::GetNumberOfChannelsFromChannelConfiguration(AudioSpecificConfig.ChannelConfiguration));
-						// We assume that all platforms can decode PS (parametric stereo). As such we change the channel count from mono to stereo
-						// to convey the _decoded_ format, not the source format.
-						if (AudioSpecificConfig.ChannelConfiguration == 1 && AudioSpecificConfig.PSSignal > 0)
-						{
-							ci.SetNumberOfChannels(2);
-						}
-						const int32 NumDecodedSamplesPerBlock = AudioSpecificConfig.SBRSignal > 0 ? 2048 : 1024;
-						ci.GetExtras().Set(StreamCodecInformationOptions::SamplesPerBlock, FVariantValue((int64)NumDecodedSamplesPerBlock));
-
-						ci.SetBitrate(InRequest->CodecInfo[stIdx].GetBitrate());
-						CurrentlyActiveTrackData->DefaultDurationFromCSD.SetFromND(NumDecodedSamplesPerBlock, ci.GetSamplingRate());
+						CurrentlyActiveTrackData->DefaultDurationFromCSD.SetFromND(1024, DCR.SamplingRate);
 					}
 				}
 
@@ -3689,8 +3656,8 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 		td->BufferSourceInfo = MakeSharedTS<FBufferSourceInfo>(*(InRequest->SourceBufferInfo[StreamTypeToArrayIndex(InRequest->GetType())]));
 		td->BufferSourceInfo->PlaybackSequenceID = InRequest->GetPlaybackSequenceID();
 		// Set the CSD
-		td->CSD = MakeSharedTS<FAccessUnit::CodecData>();
-		td->CSD->ParsedInfo = InRequest->CodecInfo[StreamTypeToArrayIndex(InRequest->GetType())];
+		td->CSD = MakeSharedTS<FAccessUnit::FCodecData>();
+		td->CSD->CodecTypeFormat = InRequest->CodecTypeFormat[StreamTypeToArrayIndex(InRequest->GetType())];
 		NewTrackDataMap.Emplace(1, td);
 		TrackDataMap = MoveTemp(NewTrackDataMap);
 		CurrentlyActiveTrackData = MoveTemp(td);
@@ -3721,7 +3688,7 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 
 		// Set the PTO in the codec data extras. This is a rarely used value and constant for the segment.
 		// The only use we have for it so far is to remap subtitle timestamps to split periods.
-		CurrentlyActiveTrackData->CSD->ParsedInfo.GetExtras().Set(StreamCodecInformationOptions::PresentationTimeOffset, FVariantValue(PTO));
+		CurrentlyActiveTrackData->CSD->Extras.Set(StreamCodecInformationOptions::PresentationTimeOffset, FVariantValue(PTO));
 
 		// Create an access unit
 		FAccessUnit *AccessUnit = FAccessUnit::Create(Parameters.MemoryProvider);
@@ -3767,7 +3734,7 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 		return EHandleResult::Failed;
 	}
 	// And also only for WebVTT at the moment
-	if (!InRequest->CodecInfo[StreamTypeToArrayIndex(EStreamType::Subtitle)].GetCodecName().Equals(TEXT("wvtt"), ESearchCase::IgnoreCase))
+	if (!MakePrintable4CC(InRequest->CodecTypeFormat[StreamTypeToArrayIndex(EStreamType::Subtitle)].FourCC).Equals(TEXT("wvtt"), ESearchCase::IgnoreCase))
 	{
 		SetError(FString::Printf(TEXT("Raw subtitle streams are currently supported fro WebVTT only")), INTERNAL_SEG_ERROR_BAD_MEDIA_SEGMENT);
 		bHasErrored = true;
@@ -3803,12 +3770,10 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 		// Create CSD
 		if (!CurrentlyActiveTrackData->CSD.IsValid())
 		{
-			CurrentlyActiveTrackData->CSD = MakeSharedTS<FAccessUnit::CodecData>();
-			FStreamCodecInformation& ci = CurrentlyActiveTrackData->CSD->ParsedInfo;
-			ci.SetStreamType(EStreamType::Subtitle);
-			ci.SetMimeType(TEXT("text/vtt"));
-			ci.SetCodec(FStreamCodecInformation::ECodec::WebVTT);
-			ci.SetCodecSpecifierRFC6381(TEXT("wvtt"));
+			CurrentlyActiveTrackData->CSD = MakeSharedTS<FAccessUnit::FCodecData>();
+			FCodecTypeFormat& ctf = CurrentlyActiveTrackData->CSD->CodecTypeFormat;
+			ctf.RFC6381 = TEXT("wvtt");
+			ElectraDecodersUtil::PrepareCodecTypeFormat(ctf);
 		}
 
 		FTimeValue PTS, EarliestPTS;
@@ -3973,10 +3938,7 @@ void FStreamSegmentReaderCommon::FStreamHandler::InsertFillerData(TSharedPtrTS<F
 		AccessUnit->AUSize = 0;
 		AccessUnit->AUData = nullptr;
 		AccessUnit->bIsDummyData = true;
-		if (InActiveTrackData->CSD.IsValid() && InActiveTrackData->CSD->CodecSpecificData.Num())
-		{
-			AccessUnit->AUCodecData = InActiveTrackData->CSD;
-		}
+		AccessUnit->AUCodecData = InActiveTrackData->CSD;
 
 		// Set the sequence index member and update all timestamps with it as well.
 		AccessUnit->SequenceIndex = InRequest->TimestampSequenceIndex;

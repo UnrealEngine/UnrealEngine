@@ -1944,15 +1944,15 @@ void FCMCDHandler::ReportDataAvailabilityChange(const Metrics::FDataAvailability
 		CurrentlyActiveBandwidths.Remove(Electra::EStreamType::Audio);
 	}
 }
-void FCMCDHandler::ReportDecodingFormatChange(const FStreamCodecInformation& InNewDecodingFormat)
+void FCMCDHandler::ReportDecodingFormatChange(const FCodecTypeFormat& InNewDecodingFormat)
 {
-	if (InNewDecodingFormat.IsVideoCodec())
+	if (InNewDecodingFormat.Type == FCodecTypeFormat::EType::Video)
 	{
-		Vars.CurrentRenderBitrateVideo = InNewDecodingFormat.GetBitrate();
+		Vars.CurrentRenderBitrateVideo = InNewDecodingFormat.Bitrate;
 	}
-	else if (InNewDecodingFormat.IsAudioCodec())
+	else if (InNewDecodingFormat.Type == FCodecTypeFormat::EType::Audio)
 	{
-		Vars.CurrentRenderBitrateAudio = InNewDecodingFormat.GetBitrate();
+		Vars.CurrentRenderBitrateAudio = InNewDecodingFormat.Bitrate;
 	}
 }
 void FCMCDHandler::ReportPrerollStart() { }

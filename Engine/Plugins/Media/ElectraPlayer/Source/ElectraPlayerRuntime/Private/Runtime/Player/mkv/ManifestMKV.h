@@ -92,8 +92,8 @@ public:
 
 		FString GetUniqueIdentifier() const override
 		{ return UniqueIdentifier; }
-		const FStreamCodecInformation& GetCodecInformation() const override
-		{ return CodecInformation; }
+		const FCodecTypeFormat& GetCodecTypeFormat() const override
+		{ return CodecTypeFormat; }
 		int32 GetBitrate() const override
 		{ return Bitrate; }
 		int32 GetQualityIndex() const override
@@ -104,11 +104,10 @@ public:
 		const FString& GetName() const
 		{ return Name; }
 	private:
-		FStreamCodecInformation		CodecInformation;
-		FString						UniqueIdentifier;
-		FString						Name;
-		int32						Bitrate;
-		TArray<uint8>				CodecSpecificData;
+		FCodecTypeFormat CodecTypeFormat;
+		FString UniqueIdentifier;
+		FString Name;
+		int32 Bitrate;
 	};
 
 	class FAdaptationSetMKV : public IPlaybackAssetAdaptationSet
@@ -233,11 +232,11 @@ public:
 						{
 							FStreamMetadata sd;
 							sd.Bandwidth = Repr->GetBitrate();
-							sd.CodecInformation = Repr->GetCodecInformation();
+							sd.CodecTypeFormat = Repr->GetCodecTypeFormat();
 							sd.ID = Repr->GetUniqueIdentifier();
 							// There is only 1 "stream" per "track" so we can set the highest bitrate and codec info the same as the track.
 							tm.HighestBandwidth = sd.Bandwidth;
-							tm.HighestBandwidthCodec = sd.CodecInformation;
+							tm.HighestBandwidthCodecTypeFormat = sd.CodecTypeFormat;
 
 							tm.Label = Repr->GetName();
 

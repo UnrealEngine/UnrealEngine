@@ -14,6 +14,7 @@
 #include "Player/StreamSegmentReaderCommon.h"
 #include "Player/DRM/DRMManager.h"
 #include "PlayerFacility.h"
+#include "CodecTypeFormat.h"
 #include "MediaStreamMetadata.h"
 #include "ErrorDetail.h"
 
@@ -62,15 +63,15 @@ struct FMultiVariantPlaylistHLS
 		virtual ~FPlaybackAssetRepresentation() = default;
 		FString GetUniqueIdentifier() const override
 		{ return ID; }
-		const FStreamCodecInformation& GetCodecInformation() const override
-		{ return StreamCodecInformation; }
+		const FCodecTypeFormat& GetCodecTypeFormat() const override
+		{ return CodecTypeFormat; }
 		int32 GetBitrate() const override
 		{ return Bandwidth; }
 		int32 GetQualityIndex() const override
 		{ return QualityIndex; }
 		bool CanBePlayed() const override
 		{ return true; }
-		FStreamCodecInformation StreamCodecInformation;
+		FCodecTypeFormat CodecTypeFormat;
 		FString ID;
 		int32 Bandwidth = 0;
 		int32 QualityIndex = 0;
@@ -114,7 +115,7 @@ struct FMultiVariantPlaylistHLS
 	struct FRendition
 	{
 		// Sadly there is no explicit codec. We *TRY* to associate it with a codec from the EXT-X-STREAM-INF, if present.
-		FStreamCodecInformation ParsedCodecFromStreamInf;
+		FCodecTypeFormat ParsedCodecFromStreamInf;
 		FString CodecNameFromStreamInf;
 
 		FString Name;								// NAME
@@ -139,7 +140,7 @@ struct FMultiVariantPlaylistHLS
 		bool bIsReferenced = false;		// true if referenced by a variant stream, false if not (an orphaned group)
 
 		// The CODEC strings applicable to this type of group from the referencing EXT-X-STREAM-INF
-		TArray<FStreamCodecInformation> ParsedCodecsFromStreamInf;
+		TArray<FCodecTypeFormat> ParsedCodecsFromStreamInf;
 		TArray<FString> CodecNamesFromStreamInf;
 
 		bool operator == (const FString& InGroupID) const
@@ -156,7 +157,7 @@ struct FMultiVariantPlaylistHLS
 
 	struct FStreamInf
 	{
-		TArray<FStreamCodecInformation> ParsedCodecs;
+		TArray<FCodecTypeFormat> ParsedCodecs;
 		TArray<FString> Codecs;				// CODECS
 		TArray<FString> SupplementalCodecs;	//SUPPLEMENTAL-CODECS
 		FString VideoRange {TEXT("SDR")};	// VIDEO-RANGE
@@ -187,7 +188,7 @@ struct FMultiVariantPlaylistHLS
 
 	struct FVideoVariantGroup
 	{
-		TArray<FStreamCodecInformation> ParsedCodecs;
+		TArray<FCodecTypeFormat> ParsedCodecs;
 		TArray<FString> BaseSupplementalCodecs;
 		FString VideoRange;
 		TArray<int32> StreamInfIndices;
@@ -196,7 +197,7 @@ struct FMultiVariantPlaylistHLS
 
 	struct FAudioVariantGroup
 	{
-		TArray<FStreamCodecInformation> ParsedCodecs;
+		TArray<FCodecTypeFormat> ParsedCodecs;
 		TArray<int32> StreamInfIndices;
 	};
 

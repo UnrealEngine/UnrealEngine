@@ -17,7 +17,7 @@ namespace Electra
 	class IVideoDecoder : public IDecoderBase, public IAccessUnitBufferInterface, public IDecoderAUBufferDiags, public IDecoderReadyBufferDiags
 	{
 	public:
-		static bool CanDecodeStream(const FStreamCodecInformation& InCodecInfo);
+		static bool CanDecodeStream(const FCodecTypeFormat& InCodecTypeFormat);
 
 		static IVideoDecoder* Create();
 
@@ -27,8 +27,8 @@ namespace Electra
 
 		virtual void SetPlayerSessionServices(IPlayerSessionServices* SessionServices) = 0;
 
-		virtual void Open(TSharedPtrTS<FAccessUnit::CodecData> InCodecData, FParamDict&& InAdditionalOptions, const FStreamCodecInformation* InMaxStreamConfiguration) = 0;
-		virtual bool Reopen(TSharedPtrTS<FAccessUnit::CodecData> InCodecData, const FParamDict& InAdditionalOptions, const FStreamCodecInformation* InMaxStreamConfiguration) = 0;
+		virtual void Open(TSharedPtrTS<FAccessUnit::FCodecData> InCodecData, FParamDict&& InAdditionalOptions, const FCodecTypeFormat& InMaxStreamConfiguration) = 0;
+		virtual bool Reopen(TSharedPtrTS<FAccessUnit::FCodecData> InCodecData, const FParamDict& InAdditionalOptions, const FCodecTypeFormat& InMaxStreamConfiguration) = 0;
 		virtual void Close() = 0;
 		virtual void DrainForCodecChange() = 0;
 

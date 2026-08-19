@@ -152,7 +152,7 @@ public:
 	void ReportDataAvailabilityChange(const Metrics::FDataAvailabilityChange& InDataAvailability) override;
 	void ReportVideoQualityChange(int32 InNewBitrate, int32 InPreviousBitrate, bool bInIsDrasticDownswitch) override;
 	void ReportAudioQualityChange(int32 InNewBitrate, int32 InPreviousBitrate, bool bInIsDrasticDownswitch) override;
-	void ReportDecodingFormatChange(const FStreamCodecInformation& InNewDecodingFormat) override;
+	void ReportDecodingFormatChange(const FCodecTypeFormat& InNewDecodingFormat) override;
 	void ReportPrerollStart() override;
 	void ReportPrerollEnd() override;
 	void ReportPlaybackStart() override;
@@ -213,7 +213,7 @@ private:
 	void HandlePlayerEventDataAvailabilityChange(const Metrics::FDataAvailabilityChange& InDataAvailability);
 	void HandlePlayerEventVideoQualityChange(int32 InNewBitrate, int32 InPreviousBitrate, bool bInIsDrasticDownswitch);
 	void HandlePlayerEventAudioQualityChange(int32 InNewBitrate, int32 InPreviousBitrate, bool bInIsDrasticDownswitch);
-	void HandlePlayerEventCodecFormatChange(const Electra::FStreamCodecInformation& InNewDecodingFormat);
+	void HandlePlayerEventCodecFormatChange(const Electra::FCodecTypeFormat& InNewDecodingFormat);
 	void HandlePlayerEventPrerollStart();
 	void HandlePlayerEventPrerollEnd();
 	void HandlePlayerEventPlaybackStart();
@@ -446,8 +446,8 @@ private:
 	};
 	struct FPlayerMetricEvent_CodecFormatChange : public FPlayerMetricEventBase
 	{
-		FPlayerMetricEvent_CodecFormatChange(const FStreamCodecInformation& InNewDecodingFormat) : FPlayerMetricEventBase(EType::CodecFormatChange), NewDecodingFormat(InNewDecodingFormat) {}
-		FStreamCodecInformation NewDecodingFormat;
+		FPlayerMetricEvent_CodecFormatChange(const FCodecTypeFormat& InNewDecodingFormat) : FPlayerMetricEventBase(EType::CodecFormatChange), NewDecodingFormat(InNewDecodingFormat) {}
+		FCodecTypeFormat NewDecodingFormat;
 	};
 	struct FPlayerMetricEvent_JumpInPlayPosition : public FPlayerMetricEventBase
 	{

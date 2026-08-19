@@ -157,9 +157,9 @@ public:
 	{
 		CurrentConfig.RawCSD = InRawCSD;
 	}
-	void SetCodecInfo(const FStreamCodecInformation& InCodecInfo)
+	void SetCodecInfo(const FCodecTypeFormat& InCodecFormat)
 	{
-		CurrentConfig.CodecInfo = InCodecInfo;
+		CurrentConfig.CodecTypeFormat = InCodecFormat;
 	}
 
 	bool ResetForTrackChange(FAccessUnit* AccessUnit);
@@ -180,13 +180,13 @@ private:
 
 	struct FCurrentConfig
 	{
-		FStreamCodecInformation CodecInfo;
+		FCodecTypeFormat CodecTypeFormat;
 		TArray<uint8> RawCSD;
 		FString SourceID;
 		bool bIsSideloaded = false;
 		void Reset()
 		{
-			CodecInfo.Clear();
+			CodecTypeFormat = {};
 			RawCSD.Empty();
 			SourceID.Empty();
 			bIsSideloaded = false;
@@ -210,19 +210,19 @@ ISubtitleDecoder* ISubtitleDecoder::Create(FAccessUnit* AccessUnit)
 		// know that the data is there all at once and it needs to handle it in a non-streaming fashion.
 		if (AccessUnit->bIsSideloaded)
 		{
-			PluginDecoder = FSubtitleDecoderPlugins::Get().CreateDecoder(AccessUnit->AUCodecData->ParsedInfo.GetMimeType());
+			PluginDecoder = FSubtitleDecoderPlugins::Get().CreateDecoder(AccessUnit->AUCodecData->CodecTypeFormat.MimeType);
 		}
 		if (!PluginDecoder.IsValid())
 		{
-			PluginDecoder = FSubtitleDecoderPlugins::Get().CreateDecoder(AccessUnit->AUCodecData->ParsedInfo.GetCodecSpecifierRFC6381());
+			PluginDecoder = FSubtitleDecoderPlugins::Get().CreateDecoder(AccessUnit->AUCodecData->CodecTypeFormat.RFC6381);
 		}
 		if (PluginDecoder.IsValid())
 		{
 			FSubtitleDecoder* Decoder = new FSubtitleDecoder(MoveTemp(PluginDecoder));
 			Decoder->SetIsSideloaded(AccessUnit->bIsSideloaded);
 			Decoder->SetSourceID(AccessUnit->BufferSourceInfo.IsValid() ? AccessUnit->BufferSourceInfo->PeriodAdaptationSetID : FString());
-			Decoder->SetCSD(AccessUnit->AUCodecData->RawCSD);
-			Decoder->SetCodecInfo(AccessUnit->AUCodecData->ParsedInfo);
+			Decoder->SetCSD(AccessUnit->AUCodecData->CodecTypeFormat.DCR);
+			Decoder->SetCodecInfo(AccessUnit->AUCodecData->CodecTypeFormat);
 			return Decoder;
 		}
 	}
@@ -269,13 +269,7 @@ void FSubtitleDecoder::Open(const FParamDict& Options)
 	if (PluginDecoder.IsValid())
 	{
 		PluginDecoderOptions = Options;
-		FParamDict Addtl(Options);
-		Addtl.Set(SubtitleOptionKeys::Width, FVariantValue((int64) CurrentConfig.CodecInfo.GetResolution().Width));
-		Addtl.Set(SubtitleOptionKeys::Height, FVariantValue((int64) CurrentConfig.CodecInfo.GetResolution().Height));
-		Addtl.Set(SubtitleOptionKeys::OffsetX, FVariantValue((int64) CurrentConfig.CodecInfo.GetTranslation().GetX()));
-		Addtl.Set(SubtitleOptionKeys::OffsetY, FVariantValue((int64) CurrentConfig.CodecInfo.GetTranslation().GetY()));
-		Addtl.Set(SubtitleOptionKeys::Timescale, FVariantValue((int64) CurrentConfig.CodecInfo.GetFrameRate().GetDenominator()));
-		if (PluginDecoder->InitializeStreamWithCSD(CurrentConfig.RawCSD, Addtl))
+		if (PluginDecoder->InitializeStreamWithCSD(CurrentConfig.RawCSD, Options))
 		{
 			DeliveryOffset = PluginDecoder->GetStreamedDeliveryTimeOffset();
 			ReceiveDelegateHandle = PluginDecoder->GetParsedSubtitleReceiveDelegate().AddRaw(this, &FSubtitleDecoder::OnDecodedSubtitleReceived);
@@ -372,8 +366,8 @@ bool FSubtitleDecoder::ResetForTrackChange(FAccessUnit* AccessUnit)
 		FString NewSourceID(AccessUnit->BufferSourceInfo.IsValid() ? AccessUnit->BufferSourceInfo->PeriodAdaptationSetID : FString());
 		if (CurrentConfig.SourceID != NewSourceID ||
 			CurrentConfig.bIsSideloaded != AccessUnit->bIsSideloaded ||
-			CurrentConfig.RawCSD != AccessUnit->AUCodecData->RawCSD ||
-			!CurrentConfig.CodecInfo.Equals(AccessUnit->AUCodecData->ParsedInfo))
+			CurrentConfig.CodecTypeFormat.FourCC != AccessUnit->AUCodecData->CodecTypeFormat.FourCC ||
+			CurrentConfig.CodecTypeFormat.DCR != AccessUnit->AUCodecData->CodecTypeFormat.DCR)
 		{
 			auto MediaSamples = CurrentMediaSamples;
 			Close();
@@ -383,18 +377,18 @@ bool FSubtitleDecoder::ResetForTrackChange(FAccessUnit* AccessUnit)
 				// know that the data is there all at once and it needs to handle it in a non-streaming fashion.
 				if (AccessUnit->bIsSideloaded)
 				{
-					PluginDecoder = FSubtitleDecoderPlugins::Get().CreateDecoder(AccessUnit->AUCodecData->ParsedInfo.GetMimeType());
+					PluginDecoder = FSubtitleDecoderPlugins::Get().CreateDecoder(AccessUnit->AUCodecData->CodecTypeFormat.MimeType);
 				}
 				if (!PluginDecoder.IsValid())
 				{
-					PluginDecoder = FSubtitleDecoderPlugins::Get().CreateDecoder(AccessUnit->AUCodecData->ParsedInfo.GetCodecSpecifierRFC6381());
+					PluginDecoder = FSubtitleDecoderPlugins::Get().CreateDecoder(AccessUnit->AUCodecData->CodecTypeFormat.RFC6381);
 				}
 				if (PluginDecoder.IsValid())
 				{
 					SetIsSideloaded(AccessUnit->bIsSideloaded);
 					SetSourceID(NewSourceID);
-					SetCSD(AccessUnit->AUCodecData->RawCSD);
-					SetCodecInfo(AccessUnit->AUCodecData->ParsedInfo);
+					SetCSD(AccessUnit->AUCodecData->CodecTypeFormat.DCR);
+					SetCodecInfo(AccessUnit->AUCodecData->CodecTypeFormat);
 					CurrentMediaSamples = MoveTemp(MediaSamples);
 					Open(PluginDecoderOptions);
 					if (bWasStarted)
@@ -439,11 +433,10 @@ void FSubtitleDecoder::AUdataPushAU(FAccessUnit* AccessUnit)
 			{
 				Addtl.Set(SubtitleOptionKeys::SourceID, FVariantValue(AccessUnit->BufferSourceInfo->PeriodAdaptationSetID));
 			}
-			if (AccessUnit->AUCodecData.IsValid() && AccessUnit->AUCodecData->ParsedInfo.GetExtras().HaveKey(StreamCodecInformationOptions::PresentationTimeOffset))
+			if (AccessUnit->AUCodecData.IsValid() && AccessUnit->AUCodecData->Extras.HaveKey(StreamCodecInformationOptions::PresentationTimeOffset))
 			{
-				Addtl.Set(SubtitleOptionKeys::PresentationTimeOffset, AccessUnit->AUCodecData->ParsedInfo.GetExtras().GetValue(StreamCodecInformationOptions::PresentationTimeOffset));
+				Addtl.Set(SubtitleOptionKeys::PresentationTimeOffset, AccessUnit->AUCodecData->Extras.GetValue(StreamCodecInformationOptions::PresentationTimeOffset));
 			}
-
 			FTimeValue PTS(AccessUnit->PTS);
 			FTimeValue Duration(AccessUnit->Duration);
 			// Check if the duration is zero. This might happen with the last sample that is usually used to send

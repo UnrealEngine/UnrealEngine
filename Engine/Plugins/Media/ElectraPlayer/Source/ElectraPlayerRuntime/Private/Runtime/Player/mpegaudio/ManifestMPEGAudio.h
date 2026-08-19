@@ -61,7 +61,7 @@ struct FMPEGAudioInfoHeader
 	};
 	TSharedPtrTS<FMLLT> MLLT;
 	// Generated codec info from above values.
-	FStreamCodecInformation CodecInfo;
+	FCodecTypeFormat CodecTypeFormat;
 	// Estimated duration
 	FTimeValue EstimatedDuration;
 	// HTTP response headers
@@ -134,8 +134,8 @@ public:
 
 		FString GetUniqueIdentifier() const override
 		{ return UniqueIdentifier; }
-		const FStreamCodecInformation& GetCodecInformation() const override
-		{ return CodecInformation; }
+		const FCodecTypeFormat& GetCodecTypeFormat() const override
+		{ return CodecTypeFormat; }
 		int32 GetBitrate() const override
 		{ return Bitrate; }
 		int32 GetQualityIndex() const override
@@ -151,7 +151,7 @@ public:
 		void SetLanguage(const FString& InNewName)
 		{ Language639_2 = InNewName; }
 	private:
-		FStreamCodecInformation CodecInformation;
+		FCodecTypeFormat CodecTypeFormat;
 		FString UniqueIdentifier;
 		FString Name;
 		FString Language639_2;
@@ -242,11 +242,11 @@ public:
 						{
 							FStreamMetadata sd;
 							sd.Bandwidth = Repr->GetBitrate();
-							sd.CodecInformation = Repr->GetCodecInformation();
+							sd.CodecTypeFormat = Repr->GetCodecTypeFormat();
 							sd.ID = Repr->GetUniqueIdentifier();
 							// There is only 1 "stream" per "track" so we can set the highest bitrate and codec info the same as the track.
 							tm.HighestBandwidth = sd.Bandwidth;
-							tm.HighestBandwidthCodec = sd.CodecInformation;
+							tm.HighestBandwidthCodecTypeFormat = sd.CodecTypeFormat;
 							tm.Label = Repr->GetName();
 							tm.StreamDetails.Emplace(MoveTemp(sd));
 						}

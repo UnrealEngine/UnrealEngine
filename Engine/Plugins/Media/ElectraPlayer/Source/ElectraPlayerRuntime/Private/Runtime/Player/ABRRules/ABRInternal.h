@@ -26,19 +26,26 @@ namespace Electra
 				BecomesAvailableAgainAtUTC.SetToZero();
 				LastDownloadStats = {};
 			}
-			FTimeValue						BecomesAvailableAgainAtUTC;
-			Metrics::FSegmentDownloadStats	LastDownloadStats;
+			Metrics::FSegmentDownloadStats LastDownloadStats;
+			FTimeValue BecomesAvailableAgainAtUTC;
 		};
 
-		FString											AdaptationSetUniqueID;
-		FString											RepresentationUniqueID;
+		bool ExceedsLimit(const FIntPoint& InLimit) const
+		{
+			return (InLimit.X && Resolution.X > InLimit.X) ||
+				   (InLimit.Y && Resolution.Y > InLimit.Y);
+		}
 
-		FStreamHealth									Health;
+
+		FString AdaptationSetUniqueID;
+		FString RepresentationUniqueID;
+
+		FStreamHealth Health;
 		// Set for convenience.
-		FStreamCodecInformation::FResolution			Resolution;
-		int32											Bitrate = 0;
-		int32											QualityIndex = 0;
-		bool											bLowLatencyEnabled = false;
+		FIntPoint Resolution {0,0};
+		int32 Bitrate = 0;
+		int32 QualityIndex = 0;
+		bool bLowLatencyEnabled = false;
 	};
 
 	class IABRInfoInterface : public IPlayerABRLiveControl
@@ -50,7 +57,7 @@ namespace Electra
 
 		virtual TSharedPtrTS<FABRStreamInformation> GetStreamInformation(const Metrics::FSegmentDownloadStats& FromDownloadStats) = 0;
 		virtual const TArray<TSharedPtrTS<FABRStreamInformation>>& GetStreamInformations(EStreamType InForStreamType) = 0;
-		virtual FStreamCodecInformation::FResolution GetMaxStreamResolution() = 0;
+		virtual FIntPoint GetMaxStreamResolution() = 0;
 		virtual int32 GetBandwidthCeiling() = 0;
 
 		virtual void LogMessage(IInfoLog::ELevel Level, const FString& Message) = 0;

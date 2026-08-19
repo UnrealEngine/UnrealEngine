@@ -1105,11 +1105,11 @@ IAdaptiveStreamSelector::ESegmentAction FABRLiveStream::EvaluateForQuality(TArra
 		TArray<TSharedPtrTS<FABRStreamInformation>> PossibleRepresentations;
 		PossibleRepresentations.Add(InOutCandidates[0]);
 		const int32 MaxAllowedBandwidth = Info->GetBandwidthCeiling();
-		const FStreamCodecInformation::FResolution MaxAllowedResolution = Info->GetMaxStreamResolution();
+		const FIntPoint MaxAllowedResolution = Info->GetMaxStreamResolution();
 		for(int32 nStr=1; nStr<InOutCandidates.Num(); ++nStr)
 		{
 			// Check if bitrate and resolution are acceptable
-			if (InOutCandidates[nStr]->Bitrate <= MaxAllowedBandwidth && !InOutCandidates[nStr]->Resolution.ExceedsLimit(MaxAllowedResolution))
+			if (InOutCandidates[nStr]->Bitrate <= MaxAllowedBandwidth && !InOutCandidates[nStr]->ExceedsLimit(MaxAllowedResolution))
 			{
 				PossibleRepresentations.Add(InOutCandidates[nStr]);
 			}

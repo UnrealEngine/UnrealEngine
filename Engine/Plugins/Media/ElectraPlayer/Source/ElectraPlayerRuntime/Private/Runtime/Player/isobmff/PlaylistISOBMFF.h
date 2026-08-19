@@ -8,6 +8,7 @@
 #include "Player/PlayerStreamReader.h"
 #include "Utilities/URLParser.h"
 #include "Utilities/MP4Helpers.h"
+#include "CodecTypeFormat.h"
 #include "MediaStreamMetadata.h"
 #include "MP4Utilities.h"
 #include "MP4Boxes.h"
@@ -116,12 +117,12 @@ public:
 	public:
 		virtual ~FRepresentationISOBMFF() = default;
 
-		void CreateFrom(TSharedPtr<FTrackInfo, ESPMode::ThreadSafe> InTrack, const FStreamCodecInformation& InCodecInfo);
+		void CreateFrom(TSharedPtr<FTrackInfo, ESPMode::ThreadSafe> InTrack);
 
 		FString GetUniqueIdentifier() const override
 		{ return UniqueIdentifier; }
-		const FStreamCodecInformation& GetCodecInformation() const override
-		{ return CodecInformation; }
+		const FCodecTypeFormat& GetCodecTypeFormat() const override
+		{ return Track->CodecFormat; }
 		int32 GetBitrate() const override
 		{ return Bitrate; }
 		int32 GetQualityIndex() const override
@@ -135,7 +136,6 @@ public:
 		{ return Track; }
 	private:
 		TSharedPtr<FTrackInfo, ESPMode::ThreadSafe> Track;
-		FStreamCodecInformation CodecInformation;
 		FString UniqueIdentifier;
 		FString Name;
 		int32 Bitrate;
@@ -146,7 +146,7 @@ public:
 	public:
 		virtual ~FAdaptationSetISOBMFF() = default;
 
-		void CreateFrom(TSharedPtr<FTrackInfo, ESPMode::ThreadSafe> InTrack, const FStreamCodecInformation& InCodecInfo, int32 InSequentialIndex, int32 InIndexOfType);
+		void CreateFrom(TSharedPtr<FTrackInfo, ESPMode::ThreadSafe> InTrack, int32 InSequentialIndex, int32 InIndexOfType);
 
 		FString GetUniqueIdentifier() const override
 		{ return UniqueIdentifier; }
@@ -269,11 +269,11 @@ public:
 						{
 							FStreamMetadata sd;
 							sd.Bandwidth = Repr->GetBitrate();
-							sd.CodecInformation = Repr->GetCodecInformation();
+							sd.CodecTypeFormat = Repr->GetCodecTypeFormat();
 							sd.ID = Repr->GetUniqueIdentifier();
 							// There is only 1 "stream" per "track" so we can set the highest bitrate and codec info the same as the track.
 							tm.HighestBandwidth = sd.Bandwidth;
-							tm.HighestBandwidthCodec = sd.CodecInformation;
+							tm.HighestBandwidthCodecTypeFormat = sd.CodecTypeFormat;
 
 							tm.Label = Repr->GetName();
 

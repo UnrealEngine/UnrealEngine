@@ -4,6 +4,7 @@
 
 #include "PlayerCore.h"
 #include "StreamTypes.h"
+#include "CodecTypeFormat.h"
 #include "MediaURLType.h"
 #include "InfoLog.h"
 #include "Player/AdaptiveStreamingPlayerABR_State.h"
@@ -362,7 +363,7 @@ public:
 	/**
 	 * Called when the format of the stream being decoded changes in some way.
 	 */
-	virtual void ReportDecodingFormatChange(const FStreamCodecInformation& NewDecodingFormat) = 0;
+	virtual void ReportDecodingFormatChange(const FCodecTypeFormat& NewDecodingFormat) = 0;
 
 	/**
 	 * Called when decoders start to decode first data to pre-roll the pipeline.

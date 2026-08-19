@@ -278,8 +278,7 @@ public:
 		}
 		else if (InCodecFormat.RFC6381.StartsWith(TEXT("vp09"), ESearchCase::IgnoreCase))
 		{
-			auto AlphaKey = InAdditionalOptions.FindRef(TEXT("with_alpha"));
-			const int32 AlphaRequired = !AlphaKey.IsEmpty() ? AlphaKey.GetValue<int32>() : 0;
+			const bool bAlphaRequired = vi.OptAlphaInfo.IsSet() && vi.OptAlphaInfo.GetValue().numBits;
 			int32 Sup = 1;
 			if (vi.BitDepth > 8)
 			{
@@ -289,7 +288,7 @@ public:
 				Sup = 0;
 			#endif
 			}
-			if (Sup && AlphaRequired)
+			if (Sup && bAlphaRequired)
 			{
 				// If alpha is required (optional or mandatory) we return a larger support value
 				Sup = 50;

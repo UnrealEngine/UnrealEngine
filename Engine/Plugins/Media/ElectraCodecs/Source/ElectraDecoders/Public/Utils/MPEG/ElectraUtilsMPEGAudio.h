@@ -89,6 +89,8 @@ namespace ElectraDecodersUtil
 			inline const TArray<uint8>& GetRawData() const
 			{ return RawData; }
 
+			UE_API TArray<uint8> CreateESDescriptor() const;
+
 			inline FString GetCodecSpecifierRFC6381() const
 			{ return FString::Printf(TEXT("mp4a.40.%u"), ExtAOT ? ExtAOT : AOT); }
 

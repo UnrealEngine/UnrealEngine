@@ -37,8 +37,8 @@ namespace Electra
 					int32 Profile = 0;
 					int32 Level = 0;
 				};
-				FStreamCodecInformation::FResolution	MaxResolution;
-				FTierProfileLevel						MaxTierProfileLevel;
+				FTierProfileLevel MaxTierProfileLevel;
+				FIntPoint MaxResolution {0,0};
 			};
 
 

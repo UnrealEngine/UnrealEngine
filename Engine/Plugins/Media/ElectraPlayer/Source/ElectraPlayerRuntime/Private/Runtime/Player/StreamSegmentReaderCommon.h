@@ -395,7 +395,7 @@ public:
 	TSharedPtrTS<ITimelineMediaAsset> Period;								// The period the adaptation set belongs to.
 	TSharedPtrTS<IPlaybackAssetAdaptationSet> AdaptationSet;				// The adaptation set the representation belongs to.
 	TSharedPtrTS<IPlaybackAssetRepresentation> Representation;				// The representation this request belongs to.
-	FStreamCodecInformation CodecInfo[4];									// Partial codec info as can be collected from the MPD.
+	FCodecTypeFormat CodecTypeFormat[4];									// Partial codec info as can be collected from the playlist.
 	FSegmentInformationCommon Segment;										// Segment information (URLs and timing values)
 	TArray<TSharedPtrTS<FStreamSegmentRequestCommon>> DependentStreams;		// Streams this segment depends on. Currently only used to hold the set of requests for the initial playback start.
 	bool bIsFalloffSegment = false;											// true if this segment no longer exists on the timeline and is used only to skip ahead.
@@ -644,7 +644,7 @@ private:
 			FTimeValue LargestPTS;
 			FTimeValue LargestDTS;
 			FTimeValue TimeMappingOffset;
-			TSharedPtrTS<FAccessUnit::CodecData> CSD;
+			TSharedPtrTS<FAccessUnit::FCodecData> CSD;
 			TSharedPtrTS<FBufferSourceInfo> BufferSourceInfo;
 			EStreamType StreamType = EStreamType::Unsupported;
 			uint32 NumAddedTotal = 0;

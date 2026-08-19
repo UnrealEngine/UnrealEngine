@@ -251,7 +251,7 @@ public:
 	static TArray<FString> Permitted4CCs;
 };
 TSharedPtr<FElectraCommonAudioMP3DecoderFactory, ESPMode::ThreadSafe> FElectraCommonAudioMP3DecoderFactory::Self;
-TArray<FString> FElectraCommonAudioMP3DecoderFactory::Permitted4CCs = { TEXT("mp4a.6b"), TEXT("mp4a.40.34"), TEXT(".mp3") };
+TArray<FString> FElectraCommonAudioMP3DecoderFactory::Permitted4CCs = { TEXT("mp4a.6b"), TEXT("mp4a.40.34"), TEXT(".mp3"), TEXT("mp4a.40.33"), TEXT("mp4a.40.32") };
 
 /*********************************************************************************************************************/
 /*********************************************************************************************************************/

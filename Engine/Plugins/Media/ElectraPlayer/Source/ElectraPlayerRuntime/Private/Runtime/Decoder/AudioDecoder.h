@@ -17,7 +17,7 @@ namespace Electra
 	class IAudioDecoder : public IDecoderBase, public IAccessUnitBufferInterface, public IDecoderAUBufferDiags, public IDecoderReadyBufferDiags
 	{
 	public:
-		static bool CanDecodeStream(const FStreamCodecInformation& InCodecInfo);
+		static bool CanDecodeStream(const FCodecTypeFormat& InCodecTypeFormat);
 
 		static IAudioDecoder* Create();
 
@@ -27,7 +27,7 @@ namespace Electra
 
 		virtual void SetPlayerSessionServices(IPlayerSessionServices* SessionServices) = 0;
 
-		virtual void Open(TSharedPtrTS<FAccessUnit::CodecData> InCodecData) = 0;
+		virtual void Open(TSharedPtrTS<FAccessUnit::FCodecData> InCodecData) = 0;
 		virtual void Close() = 0;
 		virtual void DrainForCodecChange() = 0;
 

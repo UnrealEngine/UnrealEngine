@@ -3,8 +3,8 @@
 #pragma once
 
 #include "PlayerCore.h"
+#include "CodecTypeFormat.h"
 #include "StreamTypes.h"
-
 
 namespace Electra
 {
@@ -14,7 +14,7 @@ namespace Electra
 	public:
 		virtual ~IPlayerStreamFilter() = default;
 
-		virtual bool CanDecodeStream(const FStreamCodecInformation& InStreamCodecInfo) const = 0;
+		virtual bool CanDecode(const FCodecTypeFormat& InCodecType) const = 0;
 
 		virtual bool CanDecodeSubtitle(const FString& MimeType, const FString& Codec) const = 0;
 	};

@@ -5,6 +5,7 @@
 #include "PlayerCore.h"
 #include "PlayerTime.h"
 #include "StreamTypes.h"
+#include "ParameterDictionary.h"
 #include "Containers/Queue.h"
 #include "HAL/PlatformMisc.h"
 
@@ -59,14 +60,13 @@ namespace Electra
 
 	struct FAccessUnit
 	{
-		struct CodecData
+		struct FCodecData
 		{
-			TArray<uint8>					CodecSpecificData;
-			TArray<uint8>					RawCSD;
-			FStreamCodecInformation			ParsedInfo;
+			FCodecTypeFormat		CodecTypeFormat;
+			FParamDict				Extras;
 		};
 
-		TSharedPtrTS<CodecData>		AUCodecData;					//!< If set, points to constant sideband data for this access unit.
+		TSharedPtrTS<FCodecData>	AUCodecData;					//!< If set, points to constant sideband data for this access unit.
 		TSharedPtrTS<const FBufferSourceInfo>	BufferSourceInfo;
 		TUniquePtr<TMap<FName, TArray<uint8>>> DynamicSidebandData;	//!< If set, contains a map of dynamically changing sideband data for just this access unit.
 		EStreamType					ESType;							//!< Type of elementary stream this is an access unit of.
@@ -97,23 +97,12 @@ namespace Electra
 
 		int64 TotalMemSize() const
 		{
-			return sizeof(FAccessUnit) + AUSize + (AUCodecData.IsValid() ? AUCodecData->CodecSpecificData.Num() : 0);
+			return sizeof(FAccessUnit) + AUSize;
 		}
 
 		void AddRef()
 		{
 			FMediaInterlockedIncrement(RefCount);
-		}
-
-		void SetCodecSpecificData(const TArray<uint8>& Csd)
-		{
-			AUCodecData = MakeSharedTS<CodecData>();
-			AUCodecData->CodecSpecificData = Csd;
-		}
-
-		void SetCodecSpecificData(const TSharedPtrTS<CodecData>& Csd)
-		{
-			AUCodecData = Csd;
 		}
 
 		void* AllocatePayloadBuffer(SIZE_T Num)

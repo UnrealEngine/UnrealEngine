@@ -4714,26 +4714,6 @@ void FAdaptiveStreamingPlayer::InternalInitialize()
 	// Create renderers.
 	CreateRenderers();
 
-	// Check for codecs that are not to be used as per the user's choice, even if the device supports them.
-	auto GetExcludedCodecPrefixes = [](TArray<FString>& OutList, const FParamDictTS& InOptions, const FName& InKey) -> void
-	{
-		if (InOptions.HaveKey(InKey))
-		{
-			const TCHAR* const CommaDelimiter = TEXT(",");
-			TArray<FString> Prefixes;
-			FString Value = InOptions.GetValue(InKey).GetFString();
-			Value.TrimQuotesInline();
-			Value.ParseIntoArray(Prefixes, CommaDelimiter, true);
-			for (auto& Prefix : Prefixes)
-			{
-				OutList.Emplace(Prefix.TrimStartAndEnd().TrimQuotes().TrimStartAndEnd());
-			}
-		}
-	};
-	GetExcludedCodecPrefixes(ExcludedVideoDecoderPrefixes, PlayerOptions, OptionKeyExcludedCodecsVideo);
-	GetExcludedCodecPrefixes(ExcludedAudioDecoderPrefixes, PlayerOptions, OptionKeyExcludedCodecsAudio);
-	GetExcludedCodecPrefixes(ExcludedSubtitleDecoderPrefixes, PlayerOptions, OptionKeyExcludedCodecsSubtitles);
-
 	auto GetCodecSelectionPriorities = [this](FCodecSelectionPriorities& OutPriorities, const FParamDictTS& InOptions, const FName& InKey, const TCHAR* const InType) -> void
 	{
 		if (InOptions.HaveKey(InKey))

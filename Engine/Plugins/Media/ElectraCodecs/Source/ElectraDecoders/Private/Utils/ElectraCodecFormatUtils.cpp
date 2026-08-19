@@ -9,6 +9,7 @@
 #include "Utils/MPEG/ElectraUtilsMPEGAudio.h"
 #include "Utils/Google/ElectraUtilsVPxVideo.h"
 #include "Utils/AOMedia/ElectraUtilsAV1Video.h"
+#include "Utilities/ElectraBitstream.h"
 
 #include "MP4Utilities.h"
 #include "MP4Boxes.h"
@@ -155,70 +156,87 @@ static void RemapLegacyFourCC(Electra::FCodecTypeFormat& InOut)
  */
 static void SetDefaultMimeTypeAndRFC6381For4CC(Electra::FCodecTypeFormat& InOut)
 {
-	if (InOut.MimeType.IsEmpty())
+	switch(InOut.FourCC)
 	{
-		switch(InOut.FourCC)
+		case Make4CC('m','p','g','a'):
 		{
-			case Make4CC('m','p','g','a'):
+			if (InOut.MimeType.IsEmpty())
 			{
 				InOut.MimeType = TEXT("audio/mpeg");
-				// Unconditionally set the codec rfc to the type we can handle.
-				InOut.RFC6381 = TEXT("mp4a.40.34");
-				break;
 			}
-			case Make4CC('O','p','u','s'):
+			if (InOut.RFC6381.IsEmpty())
+			{
+				InOut.RFC6381 = TEXT("mp4a.40.34");
+			}
+			break;
+		}
+		case Make4CC('O','p','u','s'):
+		{
+			if (InOut.MimeType.IsEmpty())
 			{
 				InOut.MimeType = TEXT("audio/opus");
-				if (InOut.RFC6381.IsEmpty())
-				{
-					InOut.RFC6381 = TEXT("opus");
-				}
-				break;
 			}
-			case Make4CC('f','L','a','C'):
+			if (InOut.RFC6381.IsEmpty())
+			{
+				InOut.RFC6381 = TEXT("opus");
+			}
+			break;
+		}
+		case Make4CC('f','L','a','C'):
+		{
+			if (InOut.MimeType.IsEmpty())
 			{
 				InOut.MimeType = TEXT("audio/flac");
-				if (InOut.RFC6381.IsEmpty())
-				{
-					InOut.RFC6381 = TEXT("flac");
-				}
-				break;
 			}
-			case Make4CC('s','t','p','p'):
+			if (InOut.RFC6381.IsEmpty())
+			{
+				InOut.RFC6381 = TEXT("flac");
+			}
+			break;
+		}
+		case Make4CC('s','t','p','p'):
+		{
+			if (InOut.MimeType.IsEmpty())
 			{
 				InOut.MimeType = TEXT("application/ttml+xml");
-				if (InOut.RFC6381.IsEmpty())
-				{
-					InOut.RFC6381 = TEXT("stpp.ttml.im1t");
-				}
-				break;
 			}
-			case Make4CC('w','v','t','t'):
+			if (InOut.RFC6381.IsEmpty())
+			{
+				InOut.RFC6381 = TEXT("stpp.ttml.im1t");
+			}
+			break;
+		}
+		case Make4CC('w','v','t','t'):
+		{
+			if (InOut.MimeType.IsEmpty())
 			{
 				InOut.MimeType = TEXT("text/vtt");
-				if (InOut.RFC6381.IsEmpty())
-				{
-					InOut.RFC6381 = TEXT("wvtt");
-				}
-				break;
 			}
-			case Make4CC('t','x','3','g'):
+			if (InOut.RFC6381.IsEmpty())
+			{
+				InOut.RFC6381 = TEXT("wvtt");
+			}
+			break;
+		}
+		case Make4CC('t','x','3','g'):
+		{
+			if (InOut.MimeType.IsEmpty())
 			{
 				InOut.MimeType = TEXT("application/mp4");
-				if (InOut.RFC6381.IsEmpty())
-				{
-					InOut.RFC6381 = TEXT("tx3g");
-				}
-				break;
 			}
-			default:
+			if (InOut.RFC6381.IsEmpty())
 			{
-				if (InOut.RFC6381.IsEmpty())
-				{
-					InOut.RFC6381 = MakePrintable4CC(InOut.FourCC);
-				}
-				break;
+				InOut.RFC6381 = TEXT("tx3g");
 			}
+			break;
+		}
+		default:
+		{
+			if (InOut.RFC6381.IsEmpty())
+			{
+				InOut.RFC6381 = MakePrintable4CC(InOut.FourCC);
+			}
+			break;
 		}
 	}
 }
@@ -623,7 +641,14 @@ static bool ParseCodecRFC_VPx(Electra::FCodecTypeFormat& InOut)
 				ci.videoFullRangeFlag = (uint8) Components[7];
 			}
 			vid.OptColorInfo = ci;
-			InOut.HumanReadableFormatInfo = FString::Printf(TEXT("VP%d, Profile %u, level %u.%u"), Codec4CC == Make4CC('v','p','0','8') ? 8 : 9, pl.Profile, pl.Level / 10, pl.Level % 10);
+			if (pl.Level)
+			{
+				InOut.HumanReadableFormatInfo = FString::Printf(TEXT("VP%d, Profile %u, level %u.%u"), Codec4CC == Make4CC('v','p','0','8') ? 8 : 9, pl.Profile, pl.Level / 10, pl.Level % 10);
+			}
+			else
+			{
+				InOut.HumanReadableFormatInfo = FString::Printf(TEXT("VP%d, Profile %u"), Codec4CC == Make4CC('v','p','0','8') ? 8 : 9, pl.Profile);
+			}
 		}
 	}
 	else
@@ -888,6 +913,10 @@ static bool ParseCodecRFC_MP4A(Electra::FCodecTypeFormat& InOut)
 						{
 							InOut.MimeType = TEXT("audio/mp4");
 						}
+						if (aud.SamplesPerBlock == 0)
+						{
+							aud.SamplesPerBlock = AudioObjectType==2 ? 1024 : 2048;
+						}
 						break;
 					}
 					case 32:	// Layer-1
@@ -901,6 +930,10 @@ static bool ParseCodecRFC_MP4A(Electra::FCodecTypeFormat& InOut)
 						}
 						Layer = AudioObjectType - 31;
 						Mpeg = 1;
+						if (aud.SamplesPerBlock == 0)
+						{
+							aud.SamplesPerBlock = AudioObjectType == 32 ? 384 : 1152;
+						}
 						break;
 					}
 					default:
@@ -919,6 +952,10 @@ static bool ParseCodecRFC_MP4A(Electra::FCodecTypeFormat& InOut)
 				if (InOut.MimeType.IsEmpty())
 				{
 					InOut.MimeType = TEXT("audio/mp4a");
+				}
+				if (aud.SamplesPerBlock == 0)
+				{
+					aud.SamplesPerBlock = 1024;
 				}
 				break;
 			}
@@ -1026,6 +1063,10 @@ static bool DetermineCodecTypeFromRFC(Electra::FCodecTypeFormat& InOut)
 			}
 			InOut.FourCC = Make4CC('w','v','t','t');
 			InOut.HumanReadableFormatInfo = TEXT("WebVTT");
+			if (InOut.MimeType.IsEmpty())
+			{
+				InOut.MimeType = TEXT("text/vtt");
+			}
 		}
 		else if (InOut.RFC6381.StartsWith(CodecPrefix_TTML))
 		{
@@ -1036,6 +1077,10 @@ static bool DetermineCodecTypeFromRFC(Electra::FCodecTypeFormat& InOut)
 			}
 			InOut.FourCC = Make4CC('s','t','p','p');
 			InOut.HumanReadableFormatInfo = TEXT("Timed Text (TTML)");
+			if (InOut.MimeType.IsEmpty())
+			{
+				InOut.MimeType = TEXT("application/ttml+xml");
+			}
 		}
 		else if (InOut.RFC6381.StartsWith(CodecPrefix_TX3G))
 		{
@@ -1046,6 +1091,10 @@ static bool DetermineCodecTypeFromRFC(Electra::FCodecTypeFormat& InOut)
 			}
 			InOut.FourCC = Make4CC('t','x','3','g');
 			InOut.HumanReadableFormatInfo = TEXT("Timed Text (TX3G)");
+			if (InOut.MimeType.IsEmpty())
+			{
+				InOut.MimeType = TEXT("application/mp4");
+			}
 		}
 	}
 	return bOk;
@@ -1322,7 +1371,14 @@ static int32 DetermineCodecTypeFromDCR_vpcc(Electra::FCodecTypeFormat& InOut)
 				rfc.LeftChopInline(15);
 			}
 			InOut.RFC6381 = MoveTemp(rfc);
-			InOut.HumanReadableFormatInfo = FString::Printf(TEXT("VP%d, Profile %u, level %u.%u"), InOut.FourCC == Make4CC('v','p','0','8') ? 8 : 9, vid.Profile.Profile, vid.Profile.Level / 10, vid.Profile.Level % 10);
+			if (vid.Profile.Level)
+			{
+				InOut.HumanReadableFormatInfo = FString::Printf(TEXT("VP%d, Profile %u, level %u.%u"), InOut.FourCC == Make4CC('v','p','0','8') ? 8 : 9, vid.Profile.Profile, vid.Profile.Level / 10, vid.Profile.Level % 10);
+			}
+			else
+			{
+				InOut.HumanReadableFormatInfo = FString::Printf(TEXT("VP%d, Profile %u"), InOut.FourCC == Make4CC('v','p','0','8') ? 8 : 9, vid.Profile.Profile);
+			}
 			return 1;
 		}
 		return bFromDCR ? 0 : -1;
@@ -1565,6 +1621,10 @@ static int32 DetermineCodecTypeFromDCR_mp4a(Electra::FCodecTypeFormat& InOut)
 					case 5:		// SBR
 					case 29:	// PS
 					{
+						if (aud.SamplesPerBlock == 0)
+						{
+							aud.SamplesPerBlock = dcr.SBRSignal == 1 || (dcr.ExtSamplingFrequency && dcr.SamplingRate && dcr.ExtSamplingFrequency != dcr.SamplingRate) ? 2048 : 1024;
+						}
 						FourCC = Make4CC('m','p','4','a');
 						if (InOut.MimeType.IsEmpty())
 						{
@@ -1645,23 +1705,42 @@ static int32 DetermineCodecTypeFromDCR_Opus(Electra::FCodecTypeFormat& InOut)
 {
 	const TArray<uint8>* dOps_Box = InOut.ExtraBoxes.Find(Make4CC('d','O','p','s'));
 	// Check if in absence of the codec format box a codec specific DCR is provided.
-	if (!dOps_Box && InOut.DCR.Num() && InOut.FourCC == Make4CC('O','p','u','s'))
+	if (!dOps_Box && InOut.DCR.Num() >= 11 && InOut.FourCC == Make4CC('O','p','u','s'))
 	{
-		// Check if the DCR _could_ be an OpusSpecificBox
-		if ((InOut.DCR.Num() == 11 && InOut.DCR[0] == 0 && InOut.DCR[10] == 0) ||
-			(InOut.DCR.Num() > 11 && InOut.DCR[0] == 0 && InOut.DCR.Num() == 11+InOut.DCR[10]))
-		{
-			InOut.ExtraBoxes.Emplace(Make4CC('d','O','p','s'), InOut.DCR);
-			dOps_Box = InOut.ExtraBoxes.Find(Make4CC('d','O','p','s'));
-		}
+		InOut.ExtraBoxes.Emplace(Make4CC('d','O','p','s'), InOut.DCR);
+		dOps_Box = InOut.ExtraBoxes.Find(Make4CC('d','O','p','s'));
 	}
 	if (dOps_Box)
 	{
+		auto BoxData = MakeConstArrayView<const uint8>(dOps_Box->GetData(), dOps_Box->Num());
+		// Check if the data _could_ be an OpusSpecificBox
+		if (!((BoxData.Num() == 11 && BoxData[0] == 0 && BoxData[10] == 0) ||
+			  (BoxData.Num() > 11 && BoxData[0] == 0 && (BoxData[10] == 1 || BoxData[10] == 2 || BoxData[10] == 3 || BoxData[10] == 255))))
+		{
+			return 0;
+		}
+
 		if (!InOut.Properties.IsType<Electra::FCodecTypeFormat::FAudio>())
 		{
 			InOut.Properties.Emplace<Electra::FCodecTypeFormat::FAudio>();
 		}
-		InOut.DCR = *dOps_Box;
+		Electra::FCodecTypeFormat::FAudio& aud(InOut.Properties.Get<Electra::FCodecTypeFormat::FAudio>());
+		MP4Utilities::FMP4AtomReader ar(BoxData);
+		uint8 Val8; uint16 Val16; uint32 Val32;
+		ar.Read(Val8);	// version
+		ar.Read(Val8);	// channels
+		aud.NumChannels = Val8;
+		ar.Read(Val16);	// pre-skip
+		ar.Read(Val32);	// input sample rate
+		aud.SampleRate = Val32;
+		ar.Read(Val16);	// OutputGain
+		ar.Read(Val8);	// ChannelMappingFamily
+		aud.ChannelConfiguration = Val8;
+		// Assume 20ms per block.
+		const uint32 OpusSamplingRate = (aud.SampleRate <= 0 || aud.SampleRate > 24000) ? 48000 : aud.SampleRate > 16000 ? 24000 : aud.SampleRate > 12000 ? 16000 : aud.SampleRate > 8000 ? 12000 : 8000;
+		aud.SamplesPerBlock = OpusSamplingRate * 20 / 1000;
+
+		InOut.DCR = BoxData;
 		InOut.RFC6381 = TEXT("opus");
 		InOut.Type = Electra::FCodecTypeFormat::EType::Audio;
 		uint32 FourCC = Make4CC('O','p','u','s');
@@ -1678,39 +1757,65 @@ static int32 DetermineCodecTypeFromDCR_Opus(Electra::FCodecTypeFormat& InOut)
 static int32 DetermineCodecTypeFromDCR_Flac(Electra::FCodecTypeFormat& InOut)
 {
 	const TArray<uint8>* dfLa_Box = InOut.ExtraBoxes.Find(Make4CC('d','f','L','a'));
-	int32 DataOffset = 4;
 	// Check if in absence of the codec format box a codec specific DCR is provided.
-	if (!dfLa_Box && InOut.DCR.Num() > 4 && InOut.FourCC == Make4CC('f','L','a','C'))
+	if (!dfLa_Box && !InOut.DCR.IsEmpty() && InOut.FourCC == Make4CC('f','L','a','C'))
 	{
-		// Check if the DCR which should be a FLACSpecificBox is accidentally wrapped in an mp4 full box.
-		DataOffset = (InOut.DCR.Num() > 4 && InOut.DCR[0] == 0  && (InOut.DCR[1] == 0 && InOut.DCR[2] == 0 && InOut.DCR[3] == 0)) ? 4 : 0;
+		InOut.ExtraBoxes.Emplace(Make4CC('d','f','L','a'), InOut.DCR);
+		dfLa_Box = InOut.ExtraBoxes.Find(Make4CC('d','f','L','a'));
+	}
+	if (dfLa_Box && dfLa_Box->Num() > 8)
+	{
+		auto BoxData = MakeConstArrayView<const uint8>(dfLa_Box->GetData(), dfLa_Box->Num());
+		// Check if the data _could_ be a FLACSpecificBox.
+		// The first 4 bytes must all be zero since they are supposed to be the version and flags of a full box.
+		// The next byte is the block type and last block flag. The first block must be of block type 0.
+		if (BoxData[0] || BoxData[1] || BoxData[2] || BoxData[3] || (BoxData[4] != 0 && BoxData[4] != 0x80))
+		{
+			return 0;
+		}
 		// Try to validate the DCR as valid Flac metadata
-		auto BoxData = MakeConstArrayView<const uint8>(InOut.DCR.GetData() + DataOffset, InOut.DCR.Num() - DataOffset);
-		int32 LenToGo = BoxData.Num();
-		int32 Off = 0;
+		int32 LenToGo = BoxData.Num() - 4;	// 4 bytes less because of the full box.
+		int32 Off = 4;
+		uint32 SampleRate = 0;
+		uint32 NumberOfChannels = 0;
 		while(LenToGo > 0)
 		{
-			uint8 BlockType = BoxData[Off] & 0x7f;
-			bool bIsLast = (BoxData[Off] & 0x80) != 0;
-			int32 Len = (int32)((((uint32)BoxData[Off+1] << 16) | ((uint32)BoxData[Off+2] << 8) | (uint32)BoxData[Off+3]) + 4);
-			if (LenToGo - Len < 0)
+			if (LenToGo < 4)
 			{
 				return 0;
+			}
+			uint8 BlockType = BoxData[Off] & 0x7f;
+			// bool bIsLast = (BoxData[Off] & 0x80) != 0;
+			int32 Len = (int32)((((uint32)BoxData[Off+1] << 16) | ((uint32)BoxData[Off+2] << 8) | (uint32)BoxData[Off+3]));
+			LenToGo -= 4;
+			Off += 4;
+			if (LenToGo < Len)
+			{
+				return 0;
+			}
+			if (BlockType == 0)
+			{
+				Electra::FBitstreamReader si(BoxData.GetData() + Off, Len);
+				si.SkipBits(16);	// MinimumBlockSize
+				si.SkipBits(16);	// MaximumBlockSize
+				si.SkipBits(24);	// MinimumFrameSize
+				si.SkipBits(24);	// MaximumFrameSize
+				SampleRate = si.GetBits(20);
+				NumberOfChannels = 1 + si.GetBits(3);
+				si.SkipBits(5);		// BitsPerSample-1
+				si.SkipBits(36);	// TotalSamples
+				si.SkipBytes(128/8);// MD5
 			}
 			LenToGo -= Len;
 			Off += Len;
 		}
-		InOut.ExtraBoxes.Emplace(Make4CC('d','f','L','a'), InOut.DCR);
-		dfLa_Box = InOut.ExtraBoxes.Find(Make4CC('d','f','L','a'));
-	}
-	if (dfLa_Box)
-	{
 		if (!InOut.Properties.IsType<Electra::FCodecTypeFormat::FAudio>())
 		{
 			InOut.Properties.Emplace<Electra::FCodecTypeFormat::FAudio>();
 		}
-		// If provided in the `dfLa` box, which is a full box, we need to skip the first 4 bytes.
-		auto BoxData = MakeConstArrayView<const uint8>(dfLa_Box->GetData() + DataOffset, dfLa_Box->Num() - DataOffset);
+		Electra::FCodecTypeFormat::FAudio& aud(InOut.Properties.Get<Electra::FCodecTypeFormat::FAudio>());
+		aud.SampleRate = SampleRate;
+		aud.NumChannels = NumberOfChannels;
 		InOut.DCR = BoxData;
 		InOut.RFC6381 = TEXT("flac");
 		InOut.Type = Electra::FCodecTypeFormat::EType::Audio;

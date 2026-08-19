@@ -242,7 +242,7 @@ private:
 			}
 		};
 
-		TSharedPtrTS<FAccessUnit::CodecData> CSD;
+		TSharedPtrTS<FAccessUnit::FCodecData> CSD;
 		TSharedPtrTS<FBufferSourceInfo> BufferSourceInfo;
 		FTimeValue DurationSuccessfullyRead {(int64)0};
 		FTimeValue DurationSuccessfullyDelivered {(int64)0};

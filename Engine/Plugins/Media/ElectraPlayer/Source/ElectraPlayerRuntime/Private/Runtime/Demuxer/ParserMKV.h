@@ -4,6 +4,7 @@
 
 #include "PlayerCore.h"
 #include "PlayerTime.h"
+#include "CodecTypeFormat.h"
 #include "StreamTypes.h"
 #include "ParameterDictionary.h"
 #include "ErrorDetail.h"
@@ -181,8 +182,7 @@ namespace Electra
 
 			virtual uint64 GetID() const = 0;
 			virtual FString GetName() const = 0;
-			virtual const TArray<uint8>& GetCodecSpecificData() const = 0;
-			virtual const FStreamCodecInformation& GetCodecInformation() const = 0;
+			virtual const FCodecTypeFormat& GetCodecTypeFormat() const = 0;
 			virtual const FString GetLanguage() const = 0;
 			virtual const BCP47::FLanguageTag GetLanguageTag() const = 0;
 

@@ -186,7 +186,7 @@ private:
 
 	struct FPrioritizedSelection
 	{
-		FStreamCodecInformation CodecInfo;
+		FCodecTypeFormat CodecTypeFormat;
 		int32 Index = -1;
 		int32 Priority = -1;
 		int32 Bitrate = 0;
@@ -771,11 +771,11 @@ void FDASHPlayPeriod::PrioritizeSelection(TArray<FPrioritizedSelection>& Selecti
 		int32 NewPriority = -1;
 		if (bAdaptationSetLevel)
 		{
-			NewPriority = SelectionPriorities.GetClassPriority(Candidate.CodecInfo.GetCodecSpecifierRFC6381());
+			NewPriority = SelectionPriorities.GetClassPriority(Candidate.CodecTypeFormat.RFC6381);
 		}
 		else
 		{
-			NewPriority = SelectionPriorities.GetStreamPriority(Candidate.CodecInfo.GetCodecSpecifierRFC6381());
+			NewPriority = SelectionPriorities.GetStreamPriority(Candidate.CodecTypeFormat.RFC6381);
 		}
 		if (NewPriority >= 0)
 		{
@@ -807,7 +807,7 @@ TSharedPtrTS<FManifestDASHInternal::FAdaptationSet> FDASHPlayPeriod::SelectAdapt
 		if (AS->GetIsUsable() && !AS->GetIsInSwitchGroup())
 		{
 			FPrioritizedSelection Candidate;
-			Candidate.CodecInfo = AS->GetCodec();
+			Candidate.CodecTypeFormat = AS->GetCodec();
 			Candidate.Index = Index;
 			Candidate.Priority = AS->GetSelectionPriority();
 			InOutSelection.Emplace(MoveTemp(Candidate));
@@ -855,7 +855,7 @@ TSharedPtrTS<FManifestDASHInternal::FAdaptationSet> FDASHPlayPeriod::SelectAdapt
 						{
 							for(int32 i=0; i<Selection.Num(); ++i)
 							{
-								if (Selection[i].CodecInfo.GetCodecName().Equals(PreferredCodec))
+								if (MakePrintable4CC(Selection[i].CodecTypeFormat.FourCC).Equals(PreferredCodec))
 								{
 									SelectedTypeIndex = Selection[i].Index;
 									break;
@@ -904,7 +904,7 @@ TSharedPtrTS<FManifestDASHInternal::FAdaptationSet> FDASHPlayPeriod::SelectAdapt
 			OutBufferSourceInfo = MakeSharedTS<FBufferSourceInfo>();
 			OutBufferSourceInfo->Kind = tm.Kind;
 			OutBufferSourceInfo->LanguageTag = tm.LanguageTagRFC5646;
-			OutBufferSourceInfo->Codec = tm.HighestBandwidthCodec.GetCodecName();
+			OutBufferSourceInfo->Codec = Electra::MakePrintable4CC(tm.HighestBandwidthCodecTypeFormat.FourCC);
 			OutBufferSourceInfo->HardIndex = SelectedTypeIndex;
 			OutBufferSourceInfo->PeriodID = Period->GetUniqueIdentifier();
 			OutBufferSourceInfo->PeriodAdaptationSetID = Period->GetUniqueIdentifier() + TEXT("/") + AS->GetUniqueIdentifier();
@@ -1260,7 +1260,8 @@ void FDASHPlayPeriod::SetupCommonSegmentRequestInfos(TSharedPtrTS<FStreamSegment
 
 	// Encryption stuff
 	InOutSegmentRequest->DrmMedia.DrmClient = DrmClient;
-	InOutSegmentRequest->DrmMedia.DrmMimeType = Repr->GetCodecInformation().GetMimeTypeWithCodecAndFeatures();
+	// We might want to add the codecs and optional parameters like resolution to the MIME type if necessary.
+	InOutSegmentRequest->DrmMedia.DrmMimeType = GetMimeTypeWithCodecAndFeatures(Repr->GetCodecTypeFormat());
 
 	// Protocol and container
 	InOutSegmentRequest->StreamingProtocol = FStreamSegmentRequestCommon::EStreamingProtocol::DASH;
@@ -1393,7 +1394,7 @@ IManifest::FResult FDASHPlayPeriod::GetStartingSegment(TSharedPtrTS<IStreamSegme
 			{
 				TSharedPtrTS<FStreamSegmentRequestCommon> SegmentRequest = MakeSharedTS<FStreamSegmentRequestCommon>();
 				SegmentRequest->StreamType = ActiveSelection[i].StreamType;
-				SegmentRequest->CodecInfo[StreamTypeToArrayIndex(SegmentRequest->StreamType)] = Repr->GetCodecInformation();
+				SegmentRequest->CodecTypeFormat[StreamTypeToArrayIndex(SegmentRequest->StreamType)] = Repr->GetCodecTypeFormat();
 				SegmentRequest->Representation = Repr;
 				SegmentRequest->AdaptationSet = Adapt;
 				SegmentRequest->Period = Period;
@@ -1450,7 +1451,7 @@ IManifest::FResult FDASHPlayPeriod::GetStartingSegment(TSharedPtrTS<IStreamSegme
 				SegmentRequest->StreamType = ActiveSelection[i].StreamType;
 				SegmentRequest->QualityIndex = ActiveSelection[i].QualityIndex.Index;
 				SegmentRequest->MaxQualityIndex = ActiveSelection[i].QualityIndex.MaxIndex;
-				SegmentRequest->CodecInfo[StreamTypeToArrayIndex(SegmentRequest->StreamType)] = Repr->GetCodecInformation();
+				SegmentRequest->CodecTypeFormat[StreamTypeToArrayIndex(SegmentRequest->StreamType)] = Repr->GetCodecTypeFormat();
 				SegmentRequest->Representation = Repr;
 				SegmentRequest->AdaptationSet = Adapt;
 				SegmentRequest->Period = Period;
@@ -1721,7 +1722,7 @@ IManifest::FResult FDASHPlayPeriod::GetNextOrRetrySegment(TSharedPtrTS<IStreamSe
 		SegmentRequest->StreamType = Current->GetType();
 		SegmentRequest->QualityIndex = ActiveQualityIndex.Index;
 		SegmentRequest->MaxQualityIndex = ActiveQualityIndex.MaxIndex;
-		SegmentRequest->CodecInfo[StreamTypeToArrayIndex(SegmentRequest->StreamType)] = Repr->GetCodecInformation();
+		SegmentRequest->CodecTypeFormat[StreamTypeToArrayIndex(SegmentRequest->StreamType)] = Repr->GetCodecTypeFormat();
 		SegmentRequest->Representation = Repr;
 		SegmentRequest->AdaptationSet = Adapt;
 		SegmentRequest->Period = Period;
@@ -1922,7 +1923,7 @@ TSharedPtrTS<IPlaybackAssetRepresentation> FDASHPlayPeriod::GetRepresentationFro
 			if (R->CanBePlayed())
 			{
 				FPrioritizedSelection Candidate;
-				Candidate.CodecInfo = R->GetCodecInformation();
+				Candidate.CodecTypeFormat = R->GetCodecTypeFormat();
 				Candidate.Index = Index;
 				Candidate.Priority = R->GetSelectionPriority();
 				Candidate.Bitrate = R->GetBitrate();
@@ -1978,7 +1979,7 @@ void FDASHPlayPeriod::GetRepresentationInitSegmentsFromAdaptation(TArray<FInitSe
 					SegInfo.AdaptationSetID = AS->GetUniqueIdentifier();
 					SegInfo.RepresentationSetID = Repr->GetUniqueIdentifier();
 					SegInfo.Bitrate = Repr->GetBitrate();
-					SegInfo.StreamType = Repr->GetCodecInformation().GetStreamType();
+					SegInfo.StreamType = GetStreamType(Repr->GetCodecTypeFormat());
 					OutInitSegInfos.Emplace(MoveTemp(SegInfo));
 				}
 			}

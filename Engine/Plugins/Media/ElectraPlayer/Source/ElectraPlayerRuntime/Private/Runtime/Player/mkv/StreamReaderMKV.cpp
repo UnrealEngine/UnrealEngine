@@ -60,7 +60,7 @@ void FStreamSegmentRequestMKV::GetDependentStreams(TArray<TSharedPtrTS<IStreamSe
 	TArray<EStreamType> DependentStreamTypes;
 	for(auto &TrkId : EnabledTrackIDs)
 	{
-		DependentStreamTypes.AddUnique(MKVParser->GetTrackByTrackID(TrkId)->GetCodecInformation().GetStreamType());
+		DependentStreamTypes.AddUnique(GetStreamType(MKVParser->GetTrackByTrackID(TrkId)->GetCodecTypeFormat()));
 	}
 	DependentStreamTypes.Remove(PrimaryStreamType);
 	for(int32 i=0; i<DependentStreamTypes.Num(); ++i)
@@ -86,7 +86,7 @@ void FStreamSegmentRequestMKV::GetEndedStreams(TArray<TSharedPtrTS<IStreamSegmen
 		TArray<EStreamType> DependentStreamTypes;
 		for(auto &TrkId : EnabledTrackIDs)
 		{
-			DependentStreamTypes.AddUnique(MKVParser->GetTrackByTrackID(TrkId)->GetCodecInformation().GetStreamType());
+			DependentStreamTypes.AddUnique(GetStreamType(MKVParser->GetTrackByTrackID(TrkId)->GetCodecTypeFormat()));
 		}
 		for(int32 i=0; i<DependentStreamTypes.Num(); ++i)
 		{
@@ -280,15 +280,15 @@ void FStreamReaderMKV::HandleRequest()
 	}
 	struct FPlaylistTrackMetadata
 	{
-		EStreamType Type;
-		FString Kind;
+		FCodecTypeFormat CodecTypeFormat;
 		BCP47::FLanguageTag LanguageTag;
+		FString Kind;
 		FString PeriodID;
 		FString AdaptationSetID;
 		FString RepresentationID;
+		EStreamType Type;
 		int32 Bitrate;
 		int32 Index;
-		FStreamCodecInformation CodecInfo;
 	};
 	TMap<uint64, FPlaylistTrackMetadata> SelectedTrackMap;
 	const EStreamType TypesOfSupportedTracks[] = { EStreamType::Video, EStreamType::Audio, EStreamType::Subtitle };
@@ -320,7 +320,7 @@ void FStreamReaderMKV::HandleRequest()
 					tmd.RepresentationID = ReprID;
 					tmd.Bitrate = Representation->GetBitrate();
 					tmd.Index = nAdapt;
-					tmd.CodecInfo = Representation->GetCodecInformation();
+					tmd.CodecTypeFormat = Representation->GetCodecTypeFormat();
 					SelectedTrackMap.Emplace(TrackId, tmd);
 				}
 			}
@@ -409,14 +409,8 @@ void FStreamReaderMKV::HandleRequest()
 		{
 			if (!st.CSD.IsValid())
 			{
-				TSharedPtrTS<FAccessUnit::CodecData> CSD(new FAccessUnit::CodecData);
-				CSD->ParsedInfo = SelectedTrackMetadata->CodecInfo;
-				CSD->CodecSpecificData = SelectedTrackMetadata->CodecInfo.GetCodecSpecificData();
-				FVariantValue dcr = SelectedTrackMetadata->CodecInfo.GetExtras().GetValue(StreamCodecInformationOptions::DecoderConfigurationRecord);
-				if (dcr.IsValid() && dcr.IsType(FVariantValue::EDataType::TypeU8Array))
-				{
-					CSD->RawCSD = dcr.GetArray();
-				}
+				TSharedPtrTS<FAccessUnit::FCodecData> CSD(new FAccessUnit::FCodecData);
+				CSD->CodecTypeFormat = SelectedTrackMetadata->CodecTypeFormat;
 				st.CSD = MoveTemp(CSD);
 			}
 			if (!st.BufferSourceInfo.IsValid())
@@ -424,13 +418,10 @@ void FStreamReaderMKV::HandleRequest()
 				auto meta = MakeShared<FBufferSourceInfo, ESPMode::ThreadSafe>();
 				st.StreamType = SelectedTrackMetadata->Type;
 				st.Bitrate = SelectedTrackMetadata->Bitrate;
-				if (st.CSD.IsValid())
-				{
-					st.CSD->ParsedInfo.SetBitrate(st.Bitrate);
-				}
+				st.CSD->CodecTypeFormat.Bitrate = st.Bitrate;
 				meta->Kind = SelectedTrackMetadata->Kind;
 				meta->LanguageTag = SelectedTrackMetadata->LanguageTag;
-				meta->Codec = st.CSD.IsValid() ? st.CSD->ParsedInfo.GetCodecName() : FString();
+				meta->Codec = MakePrintable4CC(st.CSD->CodecTypeFormat.FourCC);
 				meta->PeriodID = SelectedTrackMetadata->PeriodID;
 				meta->PeriodAdaptationSetID = SelectedTrackMetadata->PeriodID + TEXT(".") + SelectedTrackMetadata->AdaptationSetID;
 				meta->HardIndex = SelectedTrackMetadata->Index;
@@ -516,7 +507,7 @@ void FStreamReaderMKV::HandleRequest()
 					AccessUnit->BufferSourceInfo = SelectedTrack.BufferSourceInfo;
 
 					// VP9 codec?
-					if (SelectedTrack.CSD->ParsedInfo.GetCodec4CC() == Utils::Make4CC('v','p','0','9'))
+					if (SelectedTrack.CSD->CodecTypeFormat.FourCC == Utils::Make4CC('v','p','0','9'))
 					{
 						// We cannot trust the keyframe indicator from the demuxer.
 						ElectraDecodersUtil::VPxVideo::FVP9UncompressedHeader Header;
@@ -550,7 +541,7 @@ void FStreamReaderMKV::HandleRequest()
 						}
 					}
 					// VP8 codec?
-					else if (SelectedTrack.CSD->ParsedInfo.GetCodec4CC() == Utils::Make4CC('v','p','0','8'))
+					else if (SelectedTrack.CSD->CodecTypeFormat.FourCC == Utils::Make4CC('v','p','0','8'))
 					{
 						ElectraDecodersUtil::VPxVideo::FVP8UncompressedHeader Header;
 						if (ElectraDecodersUtil::VPxVideo::ParseVP8UncompressedHeader(Header, AccessUnit->AUData, AccessUnit->AUSize))
@@ -558,7 +549,6 @@ void FStreamReaderMKV::HandleRequest()
 							AccessUnit->bIsSyncSample = Header.IsKeyframe();
 						}
 					}
-
 
 					SelectedTrack.bIsFirstInSequence = false;
 					// Update the duration read with the duration from the sample. This may not be correct since we are

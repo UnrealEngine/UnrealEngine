@@ -352,7 +352,7 @@ void FStreamReaderISOBMFF::FStreamHandler::HandleMuxedRequest()
 	// Create CSD and buffer info for all the streams.
 	struct FTrackVars
 	{
-		TSharedPtr<FAccessUnit::CodecData, ESPMode::ThreadSafe> CSD;
+		TSharedPtr<FAccessUnit::FCodecData, ESPMode::ThreadSafe> CSD;
 		TSharedPtr<FBufferSourceInfo, ESPMode::ThreadSafe> BufferInfo;
 		TSharedPtr<ElectraCDM::IMediaCDMDecrypter, ESPMode::ThreadSafe> Decrypter;
 		FDRMTypeFormat DrmFormat;
@@ -371,17 +371,15 @@ void FStreamReaderISOBMFF::FStreamHandler::HandleMuxedRequest()
 	TMap<uint32, FTrackVars> TrackMap;
 	for(int32 i=0; i<Request->DependentStreams.Num(); ++i)
 	{
-		TSharedPtr<FAccessUnit::CodecData, ESPMode::ThreadSafe> CSD(new FAccessUnit::CodecData);
-		CSD->CodecSpecificData = Request->DependentStreams[i]->Track.TrackInfo->CodecFormat.CSD;
-		CSD->RawCSD = Request->DependentStreams[i]->Track.TrackInfo->CodecFormat.DCR;
-		CSD->ParsedInfo = FStreamCodecInformation(Request->DependentStreams[i]->Track.TrackInfo->CodecFormat);
+		TSharedPtr<FAccessUnit::FCodecData, ESPMode::ThreadSafe> CSD(new FAccessUnit::FCodecData);
+		CSD->CodecTypeFormat = Request->DependentStreams[i]->Track.TrackInfo->CodecFormat;
 		TSharedPtr<FBufferSourceInfo, ESPMode::ThreadSafe> BufferInfo = MakeShared<FBufferSourceInfo, ESPMode::ThreadSafe>();
 		BufferInfo->PlaybackSequenceID = Request->GetPlaybackSequenceID();
 		BufferInfo->PeriodID = Request->AssetID;
 		BufferInfo->PeriodAdaptationSetID = Request->AssetID + TEXT(".") + Request->DependentStreams[i]->AdaptationSetID;
 		BufferInfo->LanguageTag = Request->DependentStreams[i]->LanguageTag;
 		BufferInfo->HardIndex = Request->DependentStreams[i]->AdaptationSetTrackIndex;
-		BufferInfo->Codec = CSD->ParsedInfo.GetCodecName();
+		BufferInfo->Codec = MakePrintable4CC(CSD->CodecTypeFormat.FourCC);
 		BufferInfo->Kind = Request->DependentStreams[i]->KindOfTrack;
 		FTrackVars tv;
 		tv.DependendStreamIdx = i;
@@ -833,17 +831,15 @@ void FStreamReaderISOBMFF::FStreamHandler::HandleChunkOrFragmentRequest()
 	bool bDone = false;
 
 	// Create CSD and buffer info
-	TSharedPtrTS<FAccessUnit::CodecData> CSD(new FAccessUnit::CodecData);
-	CSD->CodecSpecificData = Request->Track.TrackInfo->CodecFormat.CSD;
-	CSD->RawCSD = Request->Track.TrackInfo->CodecFormat.DCR;
-	CSD->ParsedInfo = FStreamCodecInformation(Request->Track.TrackInfo->CodecFormat);
+	TSharedPtrTS<FAccessUnit::FCodecData> CSD(new FAccessUnit::FCodecData);
+	CSD->CodecTypeFormat = Request->Track.TrackInfo->CodecFormat;
 	TSharedPtr<FBufferSourceInfo, ESPMode::ThreadSafe> BufferSource = MakeShared<FBufferSourceInfo, ESPMode::ThreadSafe>();
 	BufferSource->PlaybackSequenceID = Request->GetPlaybackSequenceID();
 	BufferSource->PeriodID = Request->AssetID;
 	BufferSource->PeriodAdaptationSetID = Request->AssetID + TEXT(".") + Request->AdaptationSetID;
 	BufferSource->LanguageTag = Request->LanguageTag;
 	BufferSource->HardIndex = Request->AdaptationSetTrackIndex;
-	BufferSource->Codec = CSD->ParsedInfo.GetCodecName();
+	BufferSource->Codec = MakePrintable4CC(CSD->CodecTypeFormat.FourCC);
 	BufferSource->Kind = Request->KindOfTrack;
 
 	struct FDecryptVars

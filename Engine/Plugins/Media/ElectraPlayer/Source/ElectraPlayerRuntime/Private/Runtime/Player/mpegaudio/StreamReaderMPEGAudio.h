@@ -78,7 +78,7 @@ public:
 	bool bIsLive = false;
 	bool bIsEOSRequest = false;
 	double Duration = 0.0;
-	FStreamCodecInformation CodecInfo;
+	FCodecTypeFormat CodecTypeFormat;
 
 	uint32 PlaybackSequenceID = ~0U;
 	int32 Bitrate = 0;

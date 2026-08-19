@@ -53,7 +53,7 @@ public:
 	static TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> GetDecoderFactory(TMap<FString, FVariant>& OutAddtlCfg, const FCodecTypeFormat& InCodecTypeFormat);
 
 	void SetPlayerSessionServices(IPlayerSessionServices* SessionServices) override;
-	void Open(TSharedPtrTS<FAccessUnit::CodecData> InCodecData) override;
+	void Open(TSharedPtrTS<FAccessUnit::FCodecData> InCodecData) override;
 	void Close() override;
 	void DrainForCodecChange() override;
 	void SetOutputHandler(TSharedPtr<FOutputHandlerAudio, ESPMode::ThreadSafe> InOutputHandler) override;
@@ -160,7 +160,7 @@ private:
 	bool CheckBackgrounding();
 
 private:
-	TSharedPtrTS<FAccessUnit::CodecData>									InitialCodecSpecificData;
+	TSharedPtrTS<FAccessUnit::FCodecData>									InitialCodecSpecificData;
 
 	TAccessUnitQueue<TSharedPtrTS<FDecoderInput>>							NextAccessUnits;
 	TArray<TSharedPtrTS<FDecoderInput>>										InDecoderInput;
@@ -172,7 +172,7 @@ private:
 	bool																	bIsDecoderClean = true;
 	bool																	bDrainAfterDecode = false;
 
-	TSharedPtrTS<FAccessUnit::CodecData>									CurrentCodecData;
+	TSharedPtrTS<FAccessUnit::FCodecData>									CurrentCodecData;
 	FCurrentOutputFormat													CurrentOutputFormat;
 	TMap<FString, FVariant>													CSDOptions;
 	bool																	bIsFirstAccessUnit = true;
@@ -215,11 +215,10 @@ ENUM_CLASS_FLAGS(FAudioDecoderImpl::EAUChangeFlags);
 /***************************************************************************************************************************************************/
 /***************************************************************************************************************************************************/
 
-bool IAudioDecoder::CanDecodeStream(const FStreamCodecInformation& InCodecInfo)
+bool IAudioDecoder::CanDecodeStream(const FCodecTypeFormat& InCodecTypeFormat)
 {
-	Electra::FCodecTypeFormat ctf = InCodecInfo.ToCodecTypeFormat();
 	TMap<FString, FVariant> AddtlCfg;
-	return FAudioDecoderImpl::GetDecoderFactory(AddtlCfg, ctf).IsValid();
+	return FAudioDecoderImpl::GetDecoderFactory(AddtlCfg, InCodecTypeFormat).IsValid();
 }
 
 IAudioDecoder* IAudioDecoder::Create()
@@ -258,7 +257,7 @@ void FAudioDecoderImpl::SetPlayerSessionServices(IPlayerSessionServices* InSessi
 	SessionServices = InSessionServices;
 }
 
-void FAudioDecoderImpl::Open(TSharedPtrTS<FAccessUnit::CodecData> InCodecData)
+void FAudioDecoderImpl::Open(TSharedPtrTS<FAccessUnit::FCodecData> InCodecData)
 {
 	InitialCodecSpecificData = InCodecData;
 	StartThread();
@@ -457,18 +456,8 @@ bool FAudioDecoderImpl::InternalDecoderCreate()
 		return PostError(0, TEXT("No CSD to create audio decoder with"), ERRCODE_AUDIO_INTERNAL_COULD_NOT_CREATE_DECODER);
 	}
 
-	FCodecTypeFormat CodecTypeFormat = CurrentCodecData->ParsedInfo.ToCodecTypeFormat();
-	if (CodecTypeFormat.DCR.IsEmpty() && CurrentCodecData->RawCSD.Num())
-	{
-		CodecTypeFormat.DCR = CurrentCodecData->RawCSD;
-	}
-	if (CodecTypeFormat.CSD.IsEmpty() && CurrentCodecData->CodecSpecificData.Num())
-	{
-		CodecTypeFormat.CSD = CurrentCodecData->CodecSpecificData;
-	}
-
 	TMap<FString, FVariant> AddtlCfg;
-	TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> Factory = GetDecoderFactory(AddtlCfg, CodecTypeFormat);
+	TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> Factory = GetDecoderFactory(AddtlCfg, CurrentCodecData->CodecTypeFormat);
 	if (!Factory.IsValid())
 	{
 		return PostError(-2, TEXT("No decoder factory found to create an audio decoder"), ERRCODE_AUDIO_INTERNAL_COULD_NOT_CREATE_DECODER);
@@ -478,7 +467,7 @@ bool FAudioDecoderImpl::InternalDecoderCreate()
 		SessionServices->GetMediaInfoDictionary().Set(MediaInfoAudioDecoderProvider, FVariantValue(Factory->GetProviderInformation().GetName()));
 	}
 
-	DecoderInstance = Factory->CreateDecoder(CodecTypeFormat, AddtlCfg);
+	DecoderInstance = Factory->CreateDecoder(CurrentCodecData->CodecTypeFormat, AddtlCfg);
 	if (!DecoderInstance.IsValid() || DecoderInstance->GetError().IsSet())
 	{
 		InternalDecoderDestroy();
@@ -650,7 +639,7 @@ FAudioDecoderImpl::EAUChangeFlags FAudioDecoderImpl::GetAndPrepareInputAU()
 				NextExpectedDTSHNS = (CurrentAccessUnit->AccessUnit->DTS + CurrentAccessUnit->AccessUnit->Duration).GetAsHNS();
 
 				// Did the codec specific data change?
-				if (CurrentCodecData.IsValid() && CurrentAccessUnit->AccessUnit->AUCodecData.IsValid() && CurrentCodecData->CodecSpecificData != CurrentAccessUnit->AccessUnit->AUCodecData->CodecSpecificData)
+				if (CurrentCodecData.IsValid() && CurrentAccessUnit->AccessUnit->AUCodecData.IsValid() && (CurrentCodecData->CodecTypeFormat.CSD != CurrentAccessUnit->AccessUnit->AUCodecData->CodecTypeFormat.CSD || CurrentCodecData->CodecTypeFormat.DCR != CurrentAccessUnit->AccessUnit->AUCodecData->CodecTypeFormat.DCR))
 				{
 					if (!bIsAdaptiveDecoder)
 					{
@@ -662,15 +651,7 @@ FAudioDecoderImpl::EAUChangeFlags FAudioDecoderImpl::GetAndPrepareInputAU()
 					CurrentCodecData = CurrentAccessUnit->AccessUnit->AUCodecData;
 					CSDOptions.Empty();
 					// Prepare the codec type format structure.
-					FCodecTypeFormat ctf = CurrentCodecData->ParsedInfo.ToCodecTypeFormat();
-					if (CurrentCodecData->RawCSD.Num())
-					{
-						ctf.DCR = CurrentCodecData->RawCSD;
-					}
-					if (CurrentCodecData->CodecSpecificData.Num())
-					{
-						ctf.CSD = CurrentCodecData->CodecSpecificData;
-					}
+					const FCodecTypeFormat& ctf = CurrentCodecData->CodecTypeFormat;
 					// Get CSD options from codec type format
 					if (ctf.DCR.Num())
 					{
@@ -708,15 +689,7 @@ IElectraDecoder::ECSDCompatibility FAudioDecoderImpl::IsCompatibleWith()
 		if (CurrentAccessUnit->AccessUnit->AUCodecData.IsValid())
 		{
 			// Prepare the codec type format structure.
-			FCodecTypeFormat ctf = CurrentAccessUnit->AccessUnit->AUCodecData->ParsedInfo.ToCodecTypeFormat();
-			if (CurrentAccessUnit->AccessUnit->AUCodecData->RawCSD.Num())
-			{
-				ctf.DCR = CurrentAccessUnit->AccessUnit->AUCodecData->RawCSD;
-			}
-			if (CurrentAccessUnit->AccessUnit->AUCodecData->CodecSpecificData.Num())
-			{
-				ctf.CSD = CurrentAccessUnit->AccessUnit->AUCodecData->CodecSpecificData;
-			}
+			const FCodecTypeFormat& ctf = CurrentAccessUnit->AccessUnit->AUCodecData->CodecTypeFormat;
 			// Get CSD options from codec type format
 			if (ctf.DCR.Num())
 			{
@@ -1304,7 +1277,7 @@ void FAudioDecoderImpl::WorkerThread()
 	if (bDrainForCodecChange)
 	{
 		// Notify the player that we have finished draining.
-		SessionServices->SendMessageToPlayer(FDecoderMessage::Create(FDecoderMessage::EReason::DrainingFinished, this, EStreamType::Audio));
+		SessionServices->SendMessageToPlayer(FDecoderMessage::Create(FDecoderMessage::EReason::DrainingFinished, EStreamType::Audio));
 		// We need to wait to get terminated. Also check if flushing is requested and acknowledge if it is.
 		while(!TerminateThreadSignal.IsSignaled())
 		{

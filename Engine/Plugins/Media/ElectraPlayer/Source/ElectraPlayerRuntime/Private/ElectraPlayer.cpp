@@ -68,7 +68,7 @@ namespace ElectraMediaOptions
 	static const FName MaxResolutionForMediaStreaming(TEXT("MaxResolutionForMediaStreaming"));
 	static const FName ElectraMaxStreamingBandwidth(TEXT("ElectraMaxStreamingBandwidth"));
 	static const FName Mimetype(TEXT("mimetype"));
-	static const FName CodecOptions[] = { TEXT("excluded_codecs_video"), TEXT("excluded_codecs_audio"), TEXT("excluded_codecs_subtitles"), TEXT("preferred_codecs_video"), TEXT("preferred_codecs_audio"),TEXT("preferred_codecs_subtitles") };
+	static const FName CodecOptions[] = { TEXT("preferred_codecs_video"), TEXT("preferred_codecs_audio"),TEXT("preferred_codecs_subtitles") };
 	static const FName ElectraGetPlaylistData(TEXT("ElectraGetPlaylistData"));
 	static const FName ElectraGetLicenseKeyData(TEXT("ElectraGetLicenseKeyData"));
 	static const FName ElectraGetPlaystartPosFromSeekPositions(TEXT("ElectraGetPlaystartPosFromSeekPositions"));
@@ -1378,10 +1378,13 @@ void FElectraPlayer::HandlePlayerEventReceivedPlaylists()
 			Statistics.VideoSegmentBitratesStreamed.Add(VideoStreamMetaData[0].StreamDetails[i].Bandwidth, 0);
 			Statistics.VideoQualityPercentages.Add(VideoStreamMetaData[0].StreamDetails[i].Bandwidth, 0);
 			StatisticsLock.Unlock();
-			UE_LOGF(LogElectraPlayer, Verbose, "[%u] Found %d * %d video stream at bitrate %d", PlayerUniqueID,
-												VideoStreamMetaData[0].StreamDetails[i].CodecInformation.GetResolution().Width,
-												VideoStreamMetaData[0].StreamDetails[i].CodecInformation.GetResolution().Height,
-												VideoStreamMetaData[0].StreamDetails[i].Bandwidth);
+			if (VideoStreamMetaData[0].StreamDetails[i].CodecTypeFormat.Properties.IsType<Electra::FCodecTypeFormat::FVideo>())
+			{
+				UE_LOGF(LogElectraPlayer, Verbose, "[%u] Found %u * %u video stream at bitrate %d", PlayerUniqueID,
+													VideoStreamMetaData[0].StreamDetails[i].CodecTypeFormat.Properties.Get<Electra::FCodecTypeFormat::FVideo>().Width,
+													VideoStreamMetaData[0].StreamDetails[i].CodecTypeFormat.Properties.Get<Electra::FCodecTypeFormat::FVideo>().Height,
+													VideoStreamMetaData[0].StreamDetails[i].Bandwidth);
+			}
 		}
 	}
 	SelectedVideoTrackIndex = NumTracksVideo ? 0 : -1;
@@ -1456,10 +1459,13 @@ void FElectraPlayer::HandlePlayerEventTracksChanged()
 		{
 			for(int32 i=0; i<VideoStreamMetaData[0].StreamDetails.Num(); ++i)
 			{
-				UE_LOGF(LogElectraPlayer, Verbose, "[%u] Found %d * %d video stream at bitrate %d", PlayerUniqueID,
-													VideoStreamMetaData[0].StreamDetails[i].CodecInformation.GetResolution().Width,
-													VideoStreamMetaData[0].StreamDetails[i].CodecInformation.GetResolution().Height,
-													VideoStreamMetaData[0].StreamDetails[i].Bandwidth);
+				if (VideoStreamMetaData[0].StreamDetails[i].CodecTypeFormat.Properties.IsType<Electra::FCodecTypeFormat::FVideo>())
+				{
+					UE_LOGF(LogElectraPlayer, Verbose, "[%u] Found %u * %u video stream at bitrate %d", PlayerUniqueID,
+														VideoStreamMetaData[0].StreamDetails[i].CodecTypeFormat.Properties.Get<Electra::FCodecTypeFormat::FVideo>().Width,
+														VideoStreamMetaData[0].StreamDetails[i].CodecTypeFormat.Properties.Get<Electra::FCodecTypeFormat::FVideo>().Height,
+														VideoStreamMetaData[0].StreamDetails[i].Bandwidth);
+				}
 			}
 		}
 
@@ -1908,8 +1914,11 @@ void FElectraPlayer::HandlePlayerEventVideoQualityChange(int32 NewBitrate, int32
 			{
 				SelectedQuality = i;
 				Statistics.CurrentlyActivePlaylistURL = VideoStreamMetaData[0].ID;
-				Statistics.CurrentlyActiveResolutionWidth = VideoStreamMetaData[0].StreamDetails[i].CodecInformation.GetResolution().Width;
-				Statistics.CurrentlyActiveResolutionHeight = VideoStreamMetaData[0].StreamDetails[i].CodecInformation.GetResolution().Height;
+				if (VideoStreamMetaData[0].StreamDetails[i].CodecTypeFormat.Properties.IsType<Electra::FCodecTypeFormat::FVideo>())
+				{
+					Statistics.CurrentlyActiveResolutionWidth = VideoStreamMetaData[0].StreamDetails[i].CodecTypeFormat.Properties.Get<Electra::FCodecTypeFormat::FVideo>().Width;
+					Statistics.CurrentlyActiveResolutionHeight = VideoStreamMetaData[0].StreamDetails[i].CodecTypeFormat.Properties.Get<Electra::FCodecTypeFormat::FVideo>().Height;
+				}
 				break;
 			}
 		}
@@ -1981,15 +1990,16 @@ void FElectraPlayer::HandlePlayerEventAudioQualityChange(int32 NewBitrate, int32
 	CSV_EVENT(ElectraPlayer, TEXT("AudioQualityChange %d -> %d"), PreviousBitrate, NewBitrate);
 }
 
-void FElectraPlayer::HandlePlayerEventCodecFormatChange(const Electra::FStreamCodecInformation& NewDecodingFormat)
+void FElectraPlayer::HandlePlayerEventCodecFormatChange(const Electra::FCodecTypeFormat& NewDecodingFormat)
 {
-	if (NewDecodingFormat.IsVideoCodec())
+	if (NewDecodingFormat.Properties.IsType<Electra::FCodecTypeFormat::FVideo>())
 	{
+		const Electra::FCodecTypeFormat::FVideo& cvid(NewDecodingFormat.Properties.Get<Electra::FCodecTypeFormat::FVideo>());
 		FScopeLock lock(&VideoFormatLock);
-		CurrentlyActiveVideoStreamFormat.Bitrate = NewDecodingFormat.GetBitrate();
-		CurrentlyActiveVideoStreamFormat.Resolution.X = NewDecodingFormat.GetResolution().Width;
-		CurrentlyActiveVideoStreamFormat.Resolution.Y = NewDecodingFormat.GetResolution().Height;
-		CurrentlyActiveVideoStreamFormat.FrameRate = NewDecodingFormat.GetFrameRate().IsValid() ? NewDecodingFormat.GetFrameRate().GetAsDouble() : 0.0;
+		CurrentlyActiveVideoStreamFormat.Bitrate = NewDecodingFormat.Bitrate;
+		CurrentlyActiveVideoStreamFormat.Resolution.X = static_cast<int32>(cvid.Width);
+		CurrentlyActiveVideoStreamFormat.Resolution.Y = static_cast<int32>(cvid.Height);
+		CurrentlyActiveVideoStreamFormat.FrameRate = cvid.FrameRate.IsValid() ? cvid.FrameRate.AsDecimal() : 0.0;
 	}
 }
 
@@ -3413,13 +3423,13 @@ bool FElectraPlayer::GetAudioTrackFormat(int32 InTrackIndex, int32 InFormatIndex
 	if (InTrackIndex >= 0 && InTrackIndex < NumTracksAudio && InFormatIndex == 0)
 	{
 		TSharedPtr<Electra::FTrackMetadata, ESPMode::ThreadSafe> Meta = GetTrackStreamMetadata(EMediaTrackType::Audio, InTrackIndex);
-		if (Meta.IsValid())
+		if (Meta.IsValid() && Meta->HighestBandwidthCodecTypeFormat.Properties.IsType<Electra::FCodecTypeFormat::FAudio>())
 		{
-			const Electra::FStreamCodecInformation& ci = Meta->HighestBandwidthCodec;
+			const Electra::FCodecTypeFormat::FAudio& caud = Meta->HighestBandwidthCodecTypeFormat.Properties.Get<Electra::FCodecTypeFormat::FAudio>();
 			OutFormat.BitsPerSample = 16;
-			OutFormat.NumChannels = (uint32)ci.GetNumberOfChannels();
-			OutFormat.SampleRate = (uint32)ci.GetSamplingRate();
-			OutFormat.TypeName = ci.GetHumanReadableCodecName();
+			OutFormat.NumChannels = caud.NumChannels;
+			OutFormat.SampleRate = caud.SampleRate;
+			OutFormat.TypeName = Meta->HighestBandwidthCodecTypeFormat.HumanReadableFormatInfo;
 			return true;
 		}
 	}
@@ -3543,11 +3553,11 @@ FText FElectraPlayer::GetTrackDisplayName(EMediaTrackType InTrackType, int32 InT
 			FString Name;
 			if (!Meta->Label.IsEmpty())
 			{
-				Name = FString::Printf(TEXT("%s (%s)"), *Meta->Label, *Meta->HighestBandwidthCodec.GetCodecSpecifierRFC6381());
+				Name = FString::Printf(TEXT("%s (%s)"), *Meta->Label, *Meta->HighestBandwidthCodecTypeFormat.RFC6381);
 			}
 			else
 			{
-				Name = FString::Printf(TEXT("Subtitle Track ID %s (%s)"), *Meta->ID, *Meta->HighestBandwidthCodec.GetCodecSpecifierRFC6381());
+				Name = FString::Printf(TEXT("Subtitle Track ID %s (%s)"), *Meta->ID, *Meta->HighestBandwidthCodecTypeFormat.RFC6381);
 			}
 			return FText::FromString(Name);
 		}
@@ -3595,16 +3605,16 @@ bool FElectraPlayer::GetVideoTrackFormat(int32 InTrackIndex, int32 InFormatIndex
 	if (InTrackIndex >= 0 && InTrackIndex < NumTracksVideo && InFormatIndex == 0)
 	{
 		TSharedPtr<Electra::FTrackMetadata, ESPMode::ThreadSafe> Meta = GetTrackStreamMetadata(EMediaTrackType::Video, InTrackIndex);
-		if (Meta.IsValid())
+		if (Meta.IsValid() && Meta->HighestBandwidthCodecTypeFormat.Properties.IsType<Electra::FCodecTypeFormat::FVideo>())
 		{
-			const Electra::FStreamCodecInformation& ci = Meta->HighestBandwidthCodec;
-			OutFormat.Dim.X = ci.GetResolution().Width;
-			OutFormat.Dim.Y = ci.GetResolution().Height;
+			const Electra::FCodecTypeFormat::FVideo& cvid = Meta->HighestBandwidthCodecTypeFormat.Properties.Get<Electra::FCodecTypeFormat::FVideo>();
+			OutFormat.Dim.X = static_cast<int32>(cvid.Width);
+			OutFormat.Dim.Y = static_cast<int32>(cvid.Height);
 
 			OutFormat.FrameRate = 0.0f;
-			if (ci.GetFrameRate().IsValid())
+			if (cvid.FrameRate.IsValid())
 			{
-				OutFormat.FrameRate = (float)ci.GetFrameRate().GetAsDouble();
+				OutFormat.FrameRate = static_cast<float>(cvid.FrameRate.AsDecimal());
 			}
 			else
 			{
@@ -3612,7 +3622,7 @@ bool FElectraPlayer::GetVideoTrackFormat(int32 InTrackIndex, int32 InFormatIndex
 				OutFormat.FrameRate = CurrentlyActiveVideoStreamFormat.FrameRate;
 			}
 			OutFormat.FrameRates = TRange<float>{ OutFormat.FrameRate };
-			OutFormat.TypeName = ci.GetHumanReadableCodecName();
+			OutFormat.TypeName = Meta->HighestBandwidthCodecTypeFormat.HumanReadableFormatInfo;
 			return true;
 		}
 	}
@@ -3681,8 +3691,8 @@ bool FElectraPlayer::SelectTrack(EMediaTrackType InTrackType, int32 InTrackIndex
 					}
 					TrackAttributes.Language_RFC4647 = Meta->LanguageTagRFC5646.Get(true, true, true, false, false, false);
 					OutSelectionAttributes.Language_RFC4647 = TrackAttributes.Language_RFC4647;
-					TrackAttributes.Codec = Meta->HighestBandwidthCodec.GetCodecName();
-					OutSelectionAttributes.Codec = Meta->HighestBandwidthCodec.GetCodecName();
+					TrackAttributes.Codec = Electra::MakePrintable4CC(Meta->HighestBandwidthCodecTypeFormat.FourCC);
+					OutSelectionAttributes.Codec = TrackAttributes.Codec;
 
 					TSharedPtr<FInternalPlayerImpl, ESPMode::ThreadSafe> Player = CurrentPlayer;
 					if (Player.IsValid() && Player->AdaptivePlayer.IsValid())
@@ -3805,7 +3815,7 @@ void FElectraPlayer::ReportAudioQualityChange(int32 InNewBitrate, int32 InPrevio
 	DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEvent_AudioQualityChange>(InNewBitrate, InPreviousBitrate, bInIsDrasticDownswitch));
 }
 
-void FElectraPlayer::ReportDecodingFormatChange(const FStreamCodecInformation& InNewDecodingFormat)
+void FElectraPlayer::ReportDecodingFormatChange(const FCodecTypeFormat& InNewDecodingFormat)
 {
 	DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEvent_CodecFormatChange>(InNewDecodingFormat));
 }

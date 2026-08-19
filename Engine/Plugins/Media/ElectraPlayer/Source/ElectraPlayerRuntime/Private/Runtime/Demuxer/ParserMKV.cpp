@@ -2111,9 +2111,8 @@ namespace Electra
 		public:
 			struct FQuickInfo
 			{
-				FStreamCodecInformation CodecInfo;
+				FCodecTypeFormat CodecFormat;
 				ElectraCDM::FMediaCDMSampleInfo DecryptionInfo;
-				TArray<uint8> CSD;
 				TArray<uint8> HeaderStrippedBytes;
 				uint64 DefaultDurationNanos = 0;
 				uint64 CodecDelayNanos = 0;
@@ -2126,10 +2125,8 @@ namespace Electra
 			{ return Track->GetTrackNumber(); }
 			FString GetName() const override
 			{ return Track->GetName(); }
-			const TArray<uint8>& GetCodecSpecificData() const override
-			{ return QuickInfo.CSD; }
-			const FStreamCodecInformation& GetCodecInformation() const override
-			{ return QuickInfo.CodecInfo; }
+			const FCodecTypeFormat& GetCodecTypeFormat() const override
+			{ return QuickInfo.CodecFormat; }
 			const FString GetLanguage() const override
 			{ return Track->GetLanguage(); }
 			const BCP47::FLanguageTag GetLanguageTag() const override
@@ -2450,7 +2447,7 @@ namespace Electra
 			return Trk ? *Trk : nullptr;
 		}
 	private:
-		bool SetupCodecInfo(FStreamCodecInformation& OutCodecInformation, TMKVElementPtr<FMKVTrackEntry> InFromTrack);
+		bool SetupCodecInfo(FCodecTypeFormat& OutCodecInformation, TMKVElementPtr<FMKVTrackEntry> InFromTrack);
 
 		IGenericDataReader* DataReader = nullptr;
 		IPlayerSessionServices* PlayerSessionServices = nullptr;
@@ -2707,12 +2704,6 @@ namespace Electra
 					UE_LOGF(LogElectraMKVParser, Log, "Distance between neighboring Cues exceeds 5 seconds. Seek performance will be impaired!");
 				}
 			}
-			#if 0
-				// Remove all but the first cue for testing
-				TRangeSet<int32> DbgDelete;
-				DbgDelete.Add(TRange<int32>::Inclusive(1, CuePoints.Num()));
-				Seg->GetCues()->DebugRemoveCuesByIndexRange(DbgDelete);
-			#endif
 		}
 		else if ((ParseFlags & EParserFlags::ParseFlag_OnlyTracks) == 0)
 		{
@@ -2731,49 +2722,44 @@ namespace Electra
 	}
 
 
-	bool FParserMKV::SetupCodecInfo(FStreamCodecInformation& OutCodecInformation, TMKVElementPtr<FMKVTrackEntry> InFromTrack)
+	bool FParserMKV::SetupCodecInfo(FCodecTypeFormat& OutCodecInformation, TMKVElementPtr<FMKVTrackEntry> InFromTrack)
 	{
-		const FString* Codec4CCPtr = CodecMapping.Find(InFromTrack->GetCodecID());
-		if (!Codec4CCPtr)
+		const FString* CodecFamilyPtr = CodecMapping.Find(InFromTrack->GetCodecID());
+		if (!CodecFamilyPtr)
 		{
-			// For some codecs a look at the codec private data might identify the codec.
 			return false;
 		}
-		FString Codec4CC(*Codec4CCPtr);
+		FString CodecFamily(*CodecFamilyPtr);
 
-		struct FCodecVideoColorInfo
+		FCodecTypeFormat ctf;
+		//
+		// Video track
+		//
+		if (InFromTrack->GetTrackType() == EMKVTrackType::Video && InFromTrack->GetVideo().IsValid())
 		{
-			TOptional<int32> ColourPrimaries;
-			TOptional<int32> TransferCharacteristics;
-			TOptional<int32> MatrixCoefficients;
-			TOptional<int32> VideoFullRangeFlag;
-			TOptional<int32> VideoFormat;
-			TOptional<int32> BitDepthLuma;
-			TOptional<int32> ChromaSubsampling;
-		};
-
-		auto ParseColorInformation = [](FStreamCodecInformation& InOutCodecInformation, FCodecVideoColorInfo& InOutCodecVideoColorInfo, const TMKVElementPtr<FMKVColour>& InColours) -> void
-		{
-			if (InColours.IsValid())
+			TMKVElementPtr<FMKVVideo> Video = InFromTrack->GetVideo();
+			auto ParseColorInformation = [](FCodecTypeFormat& InOutCodecInformation, const TMKVElementPtr<FMKVColour>& InColours) -> void
 			{
-				InOutCodecVideoColorInfo.ColourPrimaries = InColours->GetPrimaries();
-				InOutCodecVideoColorInfo.TransferCharacteristics = InColours->GetTransferCharacteristics();
-				InOutCodecVideoColorInfo.MatrixCoefficients = InColours->GetMatrixCoefficients();
-				if ((!InOutCodecVideoColorInfo.BitDepthLuma.IsSet() || InOutCodecVideoColorInfo.BitDepthLuma.GetValue() == 0) && InColours->GetBitsPerChannel())
+				if (!InColours.IsValid())
 				{
-					InOutCodecVideoColorInfo.BitDepthLuma = InColours->GetBitsPerChannel();
+					return;
 				}
+				FCodecTypeFormat::FVideo& vid = InOutCodecInformation.Properties.Get<FCodecTypeFormat::FVideo>();
+				FCodecTypeFormat::FVideo::FColorInfo ci;
+				ci.colourPrimaries = static_cast<uint8>(InColours->GetPrimaries());
+				ci.transferCharacteristics = static_cast<uint8>(InColours->GetTransferCharacteristics());
+				ci.matrixCoefficients = static_cast<uint8>(InColours->GetMatrixCoefficients());
+				ci.videoFullRangeFlag = InColours->GetRange() == 2 ? 1 : 0;
+				vid.OptColorInfo = ci;
+				vid.BitDepth = static_cast<uint32>(InColours->GetBitsPerChannel());
+
 				ElectraDecodersUtil::MPEG::FCommonColorimetry colr;
 				colr.video_format = 5;	// unspecified
-				colr.colour_primaries = InColours->GetPrimaries();
-				colr.transfer_characteristics = InColours->GetTransferCharacteristics();
-				colr.matrix_coeffs = InColours->GetMatrixCoefficients();
-				if (InColours->GetRange() == 2)
-				{
-					InOutCodecVideoColorInfo.VideoFullRangeFlag = 1;
-					colr.video_full_range_flag = 1;
-				}
-				InOutCodecInformation.GetExtras().Set(TEXT("colr_box"), FVariantValue(ElectraDecodersUtil::MPEG::BuildCOLRBox(colr)));
+				colr.colour_primaries = ci.colourPrimaries;
+				colr.transfer_characteristics = ci.transferCharacteristics;
+				colr.matrix_coeffs = ci.matrixCoefficients;
+				colr.video_full_range_flag = ci.videoFullRangeFlag;
+				InOutCodecInformation.ExtraBoxes.Add(Utils::Make4CC('c','o','l','r'), ElectraDecodersUtil::MPEG::BuildCOLRBox(colr));
 
 				// Color light level values present?
 				if (InColours->GetMaxCLL() && InColours->GetMaxFALL())
@@ -2781,7 +2767,7 @@ namespace Electra
 					ElectraDecodersUtil::MPEG::FSEIcontent_light_level_info clli;
 					clli.max_content_light_level = InColours->GetMaxCLL();
 					clli.max_pic_average_light_level = InColours->GetMaxFALL();
-					InOutCodecInformation.GetExtras().Set(TEXT("clli_box"), FVariantValue(ElectraDecodersUtil::MPEG::BuildCLLIBox(clli)));
+					InOutCodecInformation.ExtraBoxes.Add(Utils::Make4CC('c','l','l','i'), ElectraDecodersUtil::MPEG::BuildCLLIBox(clli));
 				}
 
 				// Mastering display color volume present?
@@ -2801,583 +2787,262 @@ namespace Electra
 					mdcv.white_point_y = (uint16)(FMath::RoundToInt32(MasteringMetadata->GetWhitePointChromaticityY() * ST2086_Chroma_Scale));
 					mdcv.max_display_mastering_luminance = (uint32)(FMath::RoundToInt32(MasteringMetadata->GetLuminanceMax() * ST2086_Luma_Scale));
 					mdcv.min_display_mastering_luminance = (uint32)(FMath::RoundToInt32(MasteringMetadata->GetLuminanceMin() * ST2086_Luma_Scale));
-					InOutCodecInformation.GetExtras().Set(TEXT("mdcv_box"), FVariantValue(ElectraDecodersUtil::MPEG::BuildMDCVBox(mdcv)));
+					InOutCodecInformation.ExtraBoxes.Add(Utils::Make4CC('m','d','c','v'), ElectraDecodersUtil::MPEG::BuildMDCVBox(mdcv));
 				}
-			}
-		};
+			};
 
-
-
-
-
-
-		// AVC / H.264 ?
-		if (InFromTrack->GetTrackType() == EMKVTrackType::Video && Codec4CC.Equals(TEXT("avc")))
-		{
-			// The codec private data is an AVCDecoderConfigurationRecord as per ISO/IEC-14496-15
-			ElectraDecodersUtil::MPEG::H264::FAVCDecoderConfigurationRecord CodecSpecificDataAVC;
-			if (!CodecSpecificDataAVC.Parse(InFromTrack->GetCodecPrivate()))
-			{
-				return false;
-			}
-
-			TMKVElementPtr<FMKVVideo> Video = InFromTrack->GetVideo();
-
-			OutCodecInformation.GetExtras().Set(StreamCodecInformationOptions::DecoderConfigurationRecord, FVariantValue(InFromTrack->GetCodecPrivate()));
-			OutCodecInformation.SetStreamType(EStreamType::Video);
-			OutCodecInformation.SetMimeType(TEXT("video/mp4"));
-			OutCodecInformation.SetCodec(FStreamCodecInformation::ECodec::H264);
-			OutCodecInformation.SetCodecSpecificData(CodecSpecificDataAVC.GetCodecSpecificData());
-			OutCodecInformation.SetDecoderConfigRecord(InFromTrack->GetCodecPrivate());
-			OutCodecInformation.SetStreamLanguageTag(InFromTrack->GetLanguageTag());
-			if (CodecSpecificDataAVC.GetSequenceParameterSets().Num())
-			{
-				ElectraDecodersUtil::MPEG::H264::FSequenceParameterSet sps;
-				if (!ElectraDecodersUtil::MPEG::H264::ParseSequenceParameterSet(sps, CodecSpecificDataAVC.GetSequenceParameterSets()[0]))
-				{
-					return false;
-				}
-				int32 CropL, CropR, CropT, CropB;
-				sps.GetCrop(CropL, CropR, CropT, CropB);
-				OutCodecInformation.SetResolution(FStreamCodecInformation::FResolution(sps.GetWidth() - CropL - CropR, sps.GetHeight() - CropT - CropB));
-				OutCodecInformation.SetCrop(FStreamCodecInformation::FCrop(CropL, CropT, CropR, CropB));
-				FStreamCodecInformation::FAspectRatio ar;
-				sps.GetAspect(ar.Width, ar.Height);
-				OutCodecInformation.SetAspectRatio(ar);
-				if (sps.GetTiming().Denom)
-				{
-					OutCodecInformation.SetFrameRate(FTimeFraction(sps.GetTiming().Num, sps.GetTiming().Denom));
-				}
-				else if (InFromTrack->GetDefaultDurationNanos())
-				{
-					OutCodecInformation.SetFrameRate(FTimeFraction(1000000000, InFromTrack->GetDefaultDurationNanos()));
-				}
-				OutCodecInformation.SetProfile(sps.profile_idc);
-				OutCodecInformation.SetProfileLevel(sps.level_idc);
-				uint8 Constraints = (sps.constraint_set0_flag << 7) | (sps.constraint_set1_flag << 6) | (sps.constraint_set2_flag << 5) | (sps.constraint_set3_flag << 4) | (sps.constraint_set4_flag << 3) | (sps.constraint_set5_flag << 2);
-				OutCodecInformation.SetProfileConstraints(Constraints);
-				OutCodecInformation.SetCodecSpecifierRFC6381(FString::Printf(TEXT("avc1.%02x%02x%02x"), sps.profile_idc, Constraints, sps.level_idc));
-				// If there is no default duration set we try to calculate it from the frame rate
-				if (InFromTrack->GetDefaultDurationNanos() == 0 && OutCodecInformation.GetFrameRate().IsValid())
-				{
-					FTimeFraction ooFPS(OutCodecInformation.GetFrameRate().GetDenominator(), OutCodecInformation.GetFrameRate().GetNumerator());
-					int64 nanos = ooFPS.GetAsTimebase(1000000000);
-					if (nanos >= 0)
-					{
-						InFromTrack->SetDefaultDurationNanos((uint64)nanos);
-					}
-				}
-			}
-			else
-			{
-				if (!Video.IsValid())
-				{
-					return false;
-				}
-
-				OutCodecInformation.SetProfile(CodecSpecificDataAVC.GetAVCProfileIndication());
-				OutCodecInformation.SetProfileLevel(CodecSpecificDataAVC.GetAVCLevelIndication());
-				OutCodecInformation.SetProfileConstraints(CodecSpecificDataAVC.GetProfileCompatibility());
-				OutCodecInformation.SetCodecSpecifierRFC6381(FString::Printf(TEXT("avc3.%02x%02x%02x"), CodecSpecificDataAVC.GetAVCProfileIndication(), CodecSpecificDataAVC.GetProfileCompatibility(), CodecSpecificDataAVC.GetAVCLevelIndication()));
-				OutCodecInformation.SetResolution(FStreamCodecInformation::FResolution(Video->GetDisplayWidth(), Video->GetDisplayHeight()));
-				OutCodecInformation.SetCrop(FStreamCodecInformation::FCrop(Video->GetCropLeft(), Video->GetCropTop(), Video->GetCropRight(), Video->GetCropBottom()));
-				OutCodecInformation.SetAspectRatio(FStreamCodecInformation::FAspectRatio(1, 1));
-			}
-			// If there is no default duration at this point we try to set it from the frame rate.
-			// That is a deprecated element however, so the chances that it is set are fairly slim.
-			if (InFromTrack->GetDefaultDurationNanos() == 0 && Video.IsValid() && Video->GetFrameRate() > 0.0)
-			{
-				int64 nanos = (int64)(1000000000.0 / Video->GetFrameRate());
-				if (nanos >= 0)
-				{
-					InFromTrack->SetDefaultDurationNanos((uint64)nanos);
-				}
-			}
-			return true;
-		}
-		// HEVC / H.265 ?
-		else if (InFromTrack->GetTrackType() == EMKVTrackType::Video && Codec4CC.Equals(TEXT("hevc")))
-		{
-			// The codec private data is an HEVCDecoderConfigurationRecord as per ISO/IEC-14496-15
-			ElectraDecodersUtil::MPEG::H265::FHEVCDecoderConfigurationRecord CodecSpecificDataHEVC;
-			if (!CodecSpecificDataHEVC.Parse(InFromTrack->GetCodecPrivate()))
-			{
-				return false;
-			}
-
-			TMKVElementPtr<FMKVVideo> Video = InFromTrack->GetVideo();
-
-			OutCodecInformation.GetExtras().Set(StreamCodecInformationOptions::DecoderConfigurationRecord, FVariantValue(InFromTrack->GetCodecPrivate()));
-			OutCodecInformation.SetStreamType(EStreamType::Video);
-			OutCodecInformation.SetMimeType(TEXT("video/mp4"));
-			OutCodecInformation.SetCodec(FStreamCodecInformation::ECodec::H265);
-			OutCodecInformation.SetCodecSpecificData(CodecSpecificDataHEVC.GetCodecSpecificData());
-			OutCodecInformation.SetDecoderConfigRecord(InFromTrack->GetCodecPrivate());
-			OutCodecInformation.SetStreamLanguageTag(InFromTrack->GetLanguageTag());
-			if (CodecSpecificDataHEVC.GetParsedSequenceParameterSets().IsEmpty())
-			{
-				return false;
-			}
-			const ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet& sps = CodecSpecificDataHEVC.GetParsedSequenceParameterSets()[0];
-			int32 CropL, CropR, CropT, CropB;
-			sps.GetCrop(CropL, CropR, CropT, CropB);
-			OutCodecInformation.SetResolution(FStreamCodecInformation::FResolution(sps.GetWidth() - CropL - CropR, sps.GetHeight() - CropT - CropB));
-			OutCodecInformation.SetCrop(FStreamCodecInformation::FCrop(CropL, CropT, CropR, CropB));
-			FStreamCodecInformation::FAspectRatio ar;
-			sps.GetAspect(ar.Width, ar.Height);
-			OutCodecInformation.SetAspectRatio(ar);
-			OutCodecInformation.SetFrameRate(sps.GetTiming().Denom ? FTimeFraction(sps.GetTiming().Num, sps.GetTiming().Denom) : FTimeFraction());
-			OutCodecInformation.SetProfileSpace(sps.profile_tier_level.general_profile_space);
-			OutCodecInformation.SetProfileTier(sps.profile_tier_level.general_tier_flag);
-			OutCodecInformation.SetProfile(sps.profile_tier_level.general_profile_idc);
-			OutCodecInformation.SetProfileLevel(sps.profile_tier_level.general_level_idc);
-			OutCodecInformation.SetProfileConstraints(sps.GetConstraintFlags());
-			OutCodecInformation.SetProfileCompatibilityFlags(sps.profile_tier_level.general_profile_compatibility_flags);
-			OutCodecInformation.SetCodecSpecifierRFC6381(sps.GetRFC6381(TEXT("hvc1")));
-			// If there is no default duration set we try to calculate it from the VUI timing of the SPS if present.
-			if (InFromTrack->GetDefaultDurationNanos() == 0)
-			{
-				ElectraDecodersUtil::FFractionalValue fv = sps.GetTiming();
-				FTimeFraction fr(fv.Denom, fv.Num);
-				if (fr.IsValid())
-				{
-					int64 nanos = fr.GetAsTimebase(1000000000);
-					check(nanos >= 0);
-					if (nanos >= 0)
-					{
-						InFromTrack->SetDefaultDurationNanos((uint64)nanos);
-					}
-				}
-			}
-			// If there is no default duration at this point we try to set it from the frame rate.
-			// That is a deprecated element however, so the chances that it is set are fairly slim.
-			if (InFromTrack->GetDefaultDurationNanos() == 0 && Video.IsValid() && Video->GetFrameRate() > 0.0)
-			{
-				int64 nanos = (int64)(1000000000.0 / Video->GetFrameRate());
-				if (nanos >= 0)
-				{
-					InFromTrack->SetDefaultDurationNanos((uint64)nanos);
-				}
-			}
-			return true;
-		}
-		// VP8 ?
-		else if (InFromTrack->GetTrackType() == EMKVTrackType::Video && Codec4CC.Equals(TEXT("vp8")))
-		{
-			TMKVElementPtr<FMKVVideo> Video = InFromTrack->GetVideo();
-			if (!Video.IsValid())
-			{
-				return false;
-			}
-
-			// Parse color information
-			FCodecVideoColorInfo CodecVideoColorInfo;
-			ParseColorInformation(OutCodecInformation, CodecVideoColorInfo, Video->GetColours());
+			ctf.LanguageTag = InFromTrack->GetLanguageTag();
+			ctf.Type = FCodecTypeFormat::EType::Video;
+			ctf.Properties.Emplace<FCodecTypeFormat::FVideo>();
+			FCodecTypeFormat::FVideo& cvid = ctf.Properties.Get<FCodecTypeFormat::FVideo>();
+			ParseColorInformation(ctf, Video->GetColours());
 			if (Video->GetAlphaMode())
 			{
-				OutCodecInformation.GetExtras().Set(TEXT("with_alpha"), FVariantValue((int64)1));
+				FCodecTypeFormat::FVideo::FAlphaInfo ai;
+				ai.numBits = 8;
+				cvid.OptAlphaInfo = ai;
 			}
 
-			OutCodecInformation.SetStreamType(EStreamType::Video);
-			OutCodecInformation.SetMimeType(TEXT("video/VP8"));
-			OutCodecInformation.SetStreamLanguageTag(InFromTrack->GetLanguageTag());
-			OutCodecInformation.SetCodec(FStreamCodecInformation::ECodec::Video4CC);
-			OutCodecInformation.SetCodec4CC(Utils::Make4CC('v','p','0','8'));
-			FString crfc = FString::Printf(TEXT("vp08.%02d.%02d.%02d.%02d.%02d.%02d.%02d.%02d"),
-				OutCodecInformation.GetProfile(), OutCodecInformation.GetProfileLevel(),
-				CodecVideoColorInfo.BitDepthLuma.Get(8),
-				CodecVideoColorInfo.ChromaSubsampling.Get(0),
-				CodecVideoColorInfo.ColourPrimaries.Get(2),
-				CodecVideoColorInfo.TransferCharacteristics.Get(2),
-				CodecVideoColorInfo.MatrixCoefficients.Get(2),
-				CodecVideoColorInfo.VideoFullRangeFlag.Get(0));
-			OutCodecInformation.SetCodecSpecifierRFC6381(crfc);
-
-			// Construct a VPCodecConfigurationBox
-			TArray<uint8> vpcC { 1,0,0,0, 0,0,0,0, 0,0,0,0 };
-			vpcC[4] = (uint8)OutCodecInformation.GetProfile();
-			vpcC[5] = (uint8)OutCodecInformation.GetProfileLevel();
-			vpcC[6] = (uint8)((CodecVideoColorInfo.BitDepthLuma.Get(8) << 4) +
-							  (CodecVideoColorInfo.ChromaSubsampling.Get(0) << 1) +
-							   CodecVideoColorInfo.VideoFullRangeFlag.Get(0));
-			vpcC[7] = (uint8)CodecVideoColorInfo.ColourPrimaries.Get(2);
-			vpcC[8] = (uint8)CodecVideoColorInfo.TransferCharacteristics.Get(2);
-			vpcC[9] = (uint8)CodecVideoColorInfo.MatrixCoefficients.Get(2);
-			OutCodecInformation.GetExtras().Set(StreamCodecInformationOptions::VPccBox, FVariantValue(vpcC));
-
-			int32 CropL = Video->GetCropLeft();
-			int32 CropR = Video->GetCropRight();
-			int32 CropT = Video->GetCropTop();
-			int32 CropB = Video->GetCropBottom();
-			OutCodecInformation.SetResolution(FStreamCodecInformation::FResolution(Video->GetDisplayWidth(), Video->GetDisplayHeight()));
-			OutCodecInformation.SetCrop(FStreamCodecInformation::FCrop(CropL, CropT, CropR, CropB));
-			OutCodecInformation.SetAspectRatio(FStreamCodecInformation::FAspectRatio(1, 1));
-
-			// If there is no default duration at this point we try to set it from the frame rate.
-			// That is a deprecated element however, so the chances that it is set are fairly slim.
-			if (InFromTrack->GetDefaultDurationNanos() == 0 && Video.IsValid() && Video->GetFrameRate() > 0.0)
+			ctf.DCR = InFromTrack->GetCodecPrivate();
+			if (CodecFamily.Equals(TEXT("avc")))
 			{
-				int64 nanos = (int64)(1000000000.0 / Video->GetFrameRate());
-				if (nanos >= 0)
+				// The codec private data is an AVCDecoderConfigurationRecord as per ISO/IEC-14496-15
+				if (ctf.DCR.IsEmpty())
 				{
-					InFromTrack->SetDefaultDurationNanos((uint64)nanos);
+					return false;
 				}
+				ctf.FourCC = Utils::Make4CC('a','v','c','1');
 			}
-			// Calculate the frame rate from the default duration.
-			if (InFromTrack->GetDefaultDurationNanos() > 0)
+			else if (CodecFamily.Equals(TEXT("hevc")))
 			{
-				FTimeFraction fr(1000000000, InFromTrack->GetDefaultDurationNanos());
-				OutCodecInformation.SetFrameRate(fr);
-			}
-			return true;
-		}
-		// VP9?
-		else if (InFromTrack->GetTrackType() == EMKVTrackType::Video && Codec4CC.Equals(TEXT("vp9")))
-		{
-			TMKVElementPtr<FMKVVideo> Video = InFromTrack->GetVideo();
-			if (!Video.IsValid())
-			{
-				return false;
-			}
-
-			FCodecVideoColorInfo CodecVideoColorInfo;
-
-			// The codec private data, if present, should be this: https://www.webmproject.org/docs/container/#vp9-codec-feature-metadata-codecprivate
-			if (InFromTrack->GetCodecPrivate().Num())
-			{
-				const uint8* cp = InFromTrack->GetCodecPrivate().GetData();
-
-				// Check for potentially malformed private data. It may be possible for the muxer to have
-				// put a VPCodecConfigurationRecord in here instead of the format specified above.
-				if (InFromTrack->GetCodecPrivate().Num() == 8 && cp[6] == 0 && cp[7] == 0 && (((cp[2] >> 4) == 8) || ((cp[2] >> 4) == 10) || ((cp[2] >> 4) == 12)))
+				// The codec private data is an HEVCDecoderConfigurationRecord as per ISO/IEC-14496-15
+				if (ctf.DCR.IsEmpty())
 				{
-					OutCodecInformation.SetProfile(cp[0]);
-					OutCodecInformation.SetProfileLevel(cp[1]);
-					CodecVideoColorInfo.BitDepthLuma = cp[2] >> 4;
-					CodecVideoColorInfo.ChromaSubsampling = (cp[2] >> 3) & 7;
-					CodecVideoColorInfo.VideoFullRangeFlag = cp[2] & 1;
-					CodecVideoColorInfo.ColourPrimaries = cp[3];
-					CodecVideoColorInfo.TransferCharacteristics = cp[4];
-					CodecVideoColorInfo.MatrixCoefficients = cp[5];
+					return false;
 				}
-				else
+				ctf.FourCC = Utils::Make4CC('h','v','c','1');
+			}
+			else if (CodecFamily.Equals(TEXT("vp8")) || CodecFamily.Equals(TEXT("vp9")))
+			{
+				auto MakeVPCCBox = [](uint8 prof, uint8 lvl, uint8 luma, uint8 chromasub, uint8 full, uint8 prim, uint8 xfer, uint8 mtx) -> TArray<uint8>
 				{
-					const uint8* cpe = cp + InFromTrack->GetCodecPrivate().Num();
-					while(cp < cpe)
+					TArray<uint8> vpcC { 0,0,0,0, 0,0,0,0 };
+					vpcC[0] = prof;
+					vpcC[1] = lvl;
+					vpcC[2] = (uint8)((luma << 4) + (chromasub << 1) + full);
+					vpcC[3] = prim;
+					vpcC[4] = xfer;
+					vpcC[5] = mtx;
+					return vpcC;
+				};
+
+				const bool bIsVP9 = CodecFamily.Equals(TEXT("vp9"));
+				uint8 Profile = 0;
+				uint8 Level = 0;
+				uint8 ChromaSubsampling = 1;
+				uint8 VideoFullRangeFlag = 0;
+				uint8 ColourPrimaries = 1;
+				uint8 TransferCharacteristics = 1;
+				uint8 MatrixCoefficients = 1;
+				uint8 BitDepthLuma = cvid.BitDepth ? cvid.BitDepth : 8;
+				if (bIsVP9 && !ctf.DCR.IsEmpty())
+				{
+					// The codec private data, if present, should be this: https://www.webmproject.org/docs/container/#vp9-codec-feature-metadata-codecprivate
+					const uint8* cp = ctf.DCR.GetData();
+					// Check for potentially malformed private data. It may be possible for the muxer to have
+					// put a VPCodecConfigurationRecord in here instead of the format specified above.
+					if (InFromTrack->GetCodecPrivate().Num() == 8 && cp[6] == 0 && cp[7] == 0 && (((cp[2] >> 4) == 8) || ((cp[2] >> 4) == 10) || ((cp[2] >> 4) == 12)))
 					{
-						switch(*cp++)
+						Profile = cp[0];
+						Level = cp[1];
+						BitDepthLuma = cp[2] >> 4;
+						ChromaSubsampling = (cp[2] >> 3) & 7;
+						VideoFullRangeFlag = cp[2] & 1;
+						ColourPrimaries = cp[3];
+						TransferCharacteristics = cp[4];
+						MatrixCoefficients = cp[5];
+					}
+					else
+					{
+						const uint8* cpe = cp + ctf.DCR.Num();
+						while(cp < cpe)
 						{
-							// Profile
-							case 1: if (*cp++ == 1) OutCodecInformation.SetProfile(*cp++); else return false; break;
-							// Level
-							case 2: if (*cp++ == 1) OutCodecInformation.SetProfileLevel(*cp++); else return false; break;
-							// Bit depth
-							case 3: if (*cp++ == 1) CodecVideoColorInfo.BitDepthLuma = *cp++; else return false; break;
-							// Chroma subsampling
-							case 4: if (*cp++ == 1) CodecVideoColorInfo.ChromaSubsampling = *cp++; else return false; break;
-							default:
+							switch(*cp++)
 							{
-								uint8 len = *cp++;
-								cp += len;
-								break;
+								// Profile
+								case 1: if (*cp++ == 1) Profile = *cp++; else return false; break;
+								// Level
+								case 2: if (*cp++ == 1) Level = *cp++; else return false; break;
+								// Bit depth
+								case 3: if (*cp++ == 1) BitDepthLuma = *cp++; else return false; break;
+								// Chroma subsampling
+								case 4: if (*cp++ == 1) ChromaSubsampling = *cp++; else return false; break;
+								default:
+								{
+									uint8 len = *cp++;
+									cp += len;
+									break;
+								}
 							}
 						}
 					}
 				}
-			}
-
-			// Parse color information
-			ParseColorInformation(OutCodecInformation, CodecVideoColorInfo, Video->GetColours());
-			if (Video->GetAlphaMode())
-			{
-				OutCodecInformation.GetExtras().Set(TEXT("with_alpha"), FVariantValue((int64)1));
-			}
-
-			OutCodecInformation.SetStreamType(EStreamType::Video);
-			OutCodecInformation.SetMimeType(TEXT("video/VP9"));
-			OutCodecInformation.SetStreamLanguageTag(InFromTrack->GetLanguageTag());
-			OutCodecInformation.SetCodec(FStreamCodecInformation::ECodec::Video4CC);
-			OutCodecInformation.SetCodec4CC(Utils::Make4CC('v','p','0','9'));
-			FString crfc = FString::Printf(TEXT("vp09.%02d.%02d.%02d.%02d.%02d.%02d.%02d.%02d"),
-				OutCodecInformation.GetProfile(), OutCodecInformation.GetProfileLevel(),
-				CodecVideoColorInfo.BitDepthLuma.Get(8),
-				CodecVideoColorInfo.ChromaSubsampling.Get(0),
-				CodecVideoColorInfo.ColourPrimaries.Get(2),
-				CodecVideoColorInfo.TransferCharacteristics.Get(2),
-				CodecVideoColorInfo.MatrixCoefficients.Get(2),
-				CodecVideoColorInfo.VideoFullRangeFlag.Get(0));
-			OutCodecInformation.SetCodecSpecifierRFC6381(crfc);
-
-			// Construct a VPCodecConfigurationBox
-			TArray<uint8> vpcC { 1,0,0,0, 0,0,0,0, 0,0,0,0 };
-			vpcC[4] = (uint8)OutCodecInformation.GetProfile();
-			vpcC[5] = (uint8)OutCodecInformation.GetProfileLevel();
-			vpcC[6] = (uint8)((CodecVideoColorInfo.BitDepthLuma.Get(8) << 4) +
-							  (CodecVideoColorInfo.ChromaSubsampling.Get(0) << 1) +
-							   CodecVideoColorInfo.VideoFullRangeFlag.Get(0));
-			vpcC[7] = (uint8)CodecVideoColorInfo.ColourPrimaries.Get(2);
-			vpcC[8] = (uint8)CodecVideoColorInfo.TransferCharacteristics.Get(2);
-			vpcC[9] = (uint8)CodecVideoColorInfo.MatrixCoefficients.Get(2);
-			OutCodecInformation.GetExtras().Set(StreamCodecInformationOptions::VPccBox, FVariantValue(vpcC));
-
-			int32 CropL = Video->GetCropLeft();
-			int32 CropR = Video->GetCropRight();
-			int32 CropT = Video->GetCropTop();
-			int32 CropB = Video->GetCropBottom();
-			OutCodecInformation.SetResolution(FStreamCodecInformation::FResolution(Video->GetDisplayWidth(), Video->GetDisplayHeight()));
-			OutCodecInformation.SetCrop(FStreamCodecInformation::FCrop(CropL, CropT, CropR, CropB));
-			OutCodecInformation.SetAspectRatio(FStreamCodecInformation::FAspectRatio(1, 1));
-
-			// If there is no default duration at this point we try to set it from the frame rate.
-			// That is a deprecated element however, so the chances that it is set are fairly slim.
-			if (InFromTrack->GetDefaultDurationNanos() == 0 && Video.IsValid() && Video->GetFrameRate() > 0.0)
-			{
-				int64 nanos = (int64)(1000000000.0 / Video->GetFrameRate());
-				if (nanos >= 0)
+				// If color information was provided then we use that.
+				if (cvid.OptColorInfo.IsSet())
 				{
-					InFromTrack->SetDefaultDurationNanos((uint64)nanos);
+					VideoFullRangeFlag = cvid.OptColorInfo.GetValue().videoFullRangeFlag;
+					ColourPrimaries = cvid.OptColorInfo.GetValue().colourPrimaries;
+					TransferCharacteristics = cvid.OptColorInfo.GetValue().transferCharacteristics;
+					MatrixCoefficients = cvid.OptColorInfo.GetValue().matrixCoefficients;
 				}
+
+				ctf.FourCC = bIsVP9 ? Utils::Make4CC('v','p','0','9') : Utils::Make4CC('v','p','0','8');
+				cvid.BitDepth = BitDepthLuma;
+				ctf.DCR = MakeVPCCBox(Profile, Level, BitDepthLuma, ChromaSubsampling, VideoFullRangeFlag, ColourPrimaries, TransferCharacteristics, MatrixCoefficients);
 			}
-			// Calculate the frame rate from the default duration.
-			if (InFromTrack->GetDefaultDurationNanos() > 0)
+			else if (CodecFamily.Equals(TEXT("av1")))
 			{
-				FTimeFraction fr(1000000000, InFromTrack->GetDefaultDurationNanos());
-				OutCodecInformation.SetFrameRate(fr);
+				// The codec private data, if present, should be this: https://aomediacodec.github.io/av1-isobmff/
+				// as specified by https://www.ietf.org/archive/id/draft-ietf-cellar-codec-17.html#name-v_av1
+				if (ctf.DCR.IsEmpty())
+				{
+					return false;
+				}
+				ctf.FourCC = Utils::Make4CC('a','v','0','1');
 			}
-			return true;
-		}
-		// AV1?
-		else if (InFromTrack->GetTrackType() == EMKVTrackType::Video && Codec4CC.Equals(TEXT("av1")))
-		{
-			TMKVElementPtr<FMKVVideo> Video = InFromTrack->GetVideo();
-			if (!Video.IsValid())
-			{
-				return false;
-			}
-			// The codec private data, if present, should be this: https://aomediacodec.github.io/av1-isobmff/
-			// as specified by https://www.ietf.org/archive/id/draft-ietf-cellar-codec-17.html#name-v_av1
-			if (InFromTrack->GetCodecPrivate().IsEmpty())
+
+			if (!ctf.FourCC || !ElectraDecodersUtil::PrepareCodecTypeFormat(ctf))
 			{
 				return false;
 			}
-			FCodecTypeFormat ctf;
-			ctf.Type = FCodecTypeFormat::EType::Video;
-			ctf.FourCC = Utils::Make4CC('a','v','0','1');
-			ctf.Properties.Emplace<Electra::FCodecTypeFormat::FVideo>();
-			ctf.DCR = InFromTrack->GetCodecPrivate();
-			ctf.LanguageTag = InFromTrack->GetLanguageTag();
-			Electra::FCodecTypeFormat::FVideo& cvid = ctf.Properties.Get<Electra::FCodecTypeFormat::FVideo>();
+			// Set the display width and height as the track indicates.
 			cvid.Width = Video->GetDisplayWidth();
 			cvid.Height = Video->GetDisplayHeight();
-			if (!ElectraDecodersUtil::PrepareCodecTypeFormat(ctf))
-			{
-				return false;
-			}
-			OutCodecInformation = FStreamCodecInformation(ctf);
 
-			// If there is no default duration at this point we try to set it from the frame rate.
-			// That is a deprecated element however, so the chances that it is set are fairly slim.
-			if (InFromTrack->GetDefaultDurationNanos() == 0 && Video.IsValid() && Video->GetFrameRate() > 0.0)
+			// If there is no default duration assume this to be 30 fps video.
+			if (InFromTrack->GetDefaultDurationNanos() == 0)
 			{
-				int64 nanos = (int64)(1000000000.0 / Video->GetFrameRate());
-				if (nanos >= 0)
-				{
-					InFromTrack->SetDefaultDurationNanos((uint64)nanos);
-				}
+				InFromTrack->SetDefaultDurationNanos((uint64)33333333);
 			}
-			// Calculate the frame rate from the default duration.
-			if (InFromTrack->GetDefaultDurationNanos() > 0)
-			{
-				FTimeFraction fr(1000000000, InFromTrack->GetDefaultDurationNanos());
-				OutCodecInformation.SetFrameRate(fr);
-			}
+			cvid.FrameRate.Numerator = 1000000000;
+			cvid.FrameRate.Denominator = (int32) InFromTrack->GetDefaultDurationNanos();
+
+			OutCodecInformation = ctf;
 			return true;
 		}
-		// AAC audio?
-		else if (InFromTrack->GetTrackType() == EMKVTrackType::Audio && Codec4CC.Equals(TEXT("aac")))
+		//
+		// Audio track
+		//
+		else if (InFromTrack->GetTrackType() == EMKVTrackType::Audio && InFromTrack->GetAudio().IsValid())
 		{
-			// The codec private data is an AudioSpecificConfig as per ISO/IEC-14496-3
-			ElectraDecodersUtil::MPEG::FAACDecoderConfigurationRecord AudioSpecificConfig;
-			if (!AudioSpecificConfig.ParseFrom(InFromTrack->GetCodecPrivate().GetData(), InFromTrack->GetCodecPrivate().Num()))
+			TMKVElementPtr<FMKVAudio> Audio = InFromTrack->GetAudio();
+
+			ctf.LanguageTag = InFromTrack->GetLanguageTag();
+			ctf.Type = FCodecTypeFormat::EType::Audio;
+			ctf.Properties.Emplace<FCodecTypeFormat::FAudio>();
+			ctf.DCR = InFromTrack->GetCodecPrivate();
+
+			if (CodecFamily.Equals(TEXT("aac")))
+			{
+				// The codec private data is an AudioSpecificConfig as per ISO/IEC-14496-3.
+				// To use it as the DCR in ElectraDecodersUtil::PrepareCodecTypeFormat() it must
+				// be wrapped in an ESDescriptor that is presented as an `esds` box.
+				ElectraDecodersUtil::MPEG::FAACDecoderConfigurationRecord DCR;
+				if (ctf.DCR.IsEmpty() || !DCR.Parse(ctf.DCR))
+				{
+					return false;
+				}
+				ctf.DCR = {0,0,0,0};						// ESDS is a full box, set the version and flags.
+				ctf.DCR.Append(DCR.CreateESDescriptor());	// then append the actual ESDescriptor
+				ctf.FourCC = Utils::Make4CC('m','p','4','a');
+			}
+			else if (CodecFamily.Equals(TEXT("Opus")))
+			{
+				// The codec private data is (presumably) an `OpusHead` structure as described here
+				//   https://datatracker.ietf.org/doc/html/rfc7845#section-5.1
+				// according to the Matroska Opus *DRAFT* described here: https://wiki.xiph.org/MatroskaOpus
+				const TArray<uint8> MagicOpusHeader {'O','p','u','s','H','e','a','d'};
+				if (ctf.DCR.Num() < 8 || FMemory::Memcmp(ctf.DCR.GetData(), MagicOpusHeader.GetData(), MagicOpusHeader.Num()))
+				{
+					return false;
+				}
+				// Check minimum header size, version must be 1 and mapping family either 0, 1 or 255
+				if (ctf.DCR.Num() < 19 || ctf.DCR[8]>15 || (ctf.DCR[18]!=0 && ctf.DCR[18]!=1 && ctf.DCR[18]!=255))
+				{
+					return false;
+				}
+				// Convert to a 'dOps' box.
+				ctf.DCR.RemoveAt(0,8);
+				// The header and the `dOps` box are identical in layout, except for byte ordering of int16/int32 values.
+				ctf.DCR[0] = 0;		// version must be 0
+				int16* PreSkip = (int16*)(ctf.DCR.GetData() + 2);
+				uint32* InputSampleRate = (uint32*)(ctf.DCR.GetData() + 4);
+				int16* OutputGain = (int16*)(ctf.DCR.GetData() + 8);
+				*PreSkip = Utils::EndianSwap(*PreSkip);
+				*InputSampleRate = Utils::EndianSwap(*InputSampleRate);
+				*OutputGain = Utils::EndianSwap(*OutputGain);
+				ctf.FourCC = Utils::Make4CC('O','p','u','s');
+			}
+			else if (CodecFamily.Equals(TEXT("FLAC")))
+			{
+				// The Private Data contains all the header/metadata packets before the first data packet.
+				// These include the first header packet containing only the word fLaC as well as all metadata packets.
+				//   https://datatracker.ietf.org/doc/draft-ietf-cellar-codec/
+				const TArray<uint8> MagicFlacHeader {'f','L','a','C'};
+				if (ctf.DCR.Num() < 4 || FMemory::Memcmp(ctf.DCR.GetData(), MagicFlacHeader.GetData(), MagicFlacHeader.Num()))
+				{
+					return false;
+				}
+				// Replace the magic header with zeros, which is what the 'dfLa' box of an mp4 starts with
+				// (the version number 0 and flags of 0)
+				// Otherwise this is identical to the `dfLa` box.
+				ctf.DCR[0] = ctf.DCR[1] = ctf.DCR[2] = ctf.DCR[3] = 0;
+				ctf.FourCC = Utils::Make4CC('f','L','a','C');
+			}
+			else if (CodecFamily.Equals(TEXT("MPEG")))
+			{
+				// MPEG audio has no codec specific data.
+				ctf.FourCC = Utils::Make4CC('m','p','g','a');
+				FString Layer = InFromTrack->GetCodecID().Mid(8);
+				int32 LayerValue = 3;
+				if (Layer.Len())
+				{
+					LexFromString(LayerValue, *Layer);
+				}
+				LayerValue += 31;
+				ctf.MimeType = TEXT("audio/mpeg");
+				ctf.RFC6381 = FString::Printf(TEXT("mp4a.40.%d"), LayerValue);
+			}
+
+			if (!ctf.FourCC || !ElectraDecodersUtil::PrepareCodecTypeFormat(ctf))
 			{
 				return false;
 			}
-
-			OutCodecInformation.GetExtras().Set(StreamCodecInformationOptions::DecoderConfigurationRecord, FVariantValue(InFromTrack->GetCodecPrivate()));
-			OutCodecInformation.SetStreamType(EStreamType::Audio);
-			OutCodecInformation.SetMimeType(TEXT("audio/mp4"));
-			OutCodecInformation.SetCodec(FStreamCodecInformation::ECodec::AAC);
-			OutCodecInformation.SetCodecSpecificData(AudioSpecificConfig.GetCodecSpecificData());
-			OutCodecInformation.SetStreamLanguageTag(InFromTrack->GetLanguageTag());
-			OutCodecInformation.SetCodecSpecifierRFC6381(FString::Printf(TEXT("mp4a.40.%d"), AudioSpecificConfig.ExtAOT ? AudioSpecificConfig.ExtAOT : AudioSpecificConfig.AOT));
-			OutCodecInformation.SetSamplingRate(AudioSpecificConfig.ExtSamplingFrequency ? AudioSpecificConfig.ExtSamplingFrequency : AudioSpecificConfig.SamplingRate);
-			OutCodecInformation.SetChannelConfiguration(AudioSpecificConfig.ChannelConfiguration);
-			OutCodecInformation.SetNumberOfChannels(ElectraDecodersUtil::MPEG::AACUtils::GetNumberOfChannelsFromChannelConfiguration(AudioSpecificConfig.ChannelConfiguration));
-			// We assume that all platforms can decode PS (parametric stereo). As such we change the channel count from mono to stereo
-			// to convey the _decoded_ format, not the source format.
-			if (AudioSpecificConfig.ChannelConfiguration == 1 && AudioSpecificConfig.PSSignal > 0)
+			FCodecTypeFormat::FAudio& caud = ctf.Properties.Get<FCodecTypeFormat::FAudio>();
+			if (caud.NumChannels == 0)
 			{
-				OutCodecInformation.SetNumberOfChannels(2);
+				caud.NumChannels = static_cast<uint32>(Audio->GetNumberOfChannels());
 			}
-			const int32 NumDecodedSamplesPerBlock = AudioSpecificConfig.SBRSignal > 0 ? 2048 : 1024;
-			OutCodecInformation.GetExtras().Set(StreamCodecInformationOptions::SamplesPerBlock, FVariantValue((int64)NumDecodedSamplesPerBlock));
+			if (caud.SampleRate == 0)
+			{
+				caud.SampleRate = static_cast<uint32>(Audio->GetOutputSampleRate());
+			}
+
 			// If there is no default duration set we try to calculate it from the sample rate.
 			if (InFromTrack->GetDefaultDurationNanos() == 0)
 			{
-				FTimeFraction fr(NumDecodedSamplesPerBlock, (uint32)OutCodecInformation.GetSamplingRate());
-				if (fr.IsValid())
+				FTimeFraction fr(caud.SamplesPerBlock, caud.SampleRate);
+				if (fr.IsValid() && fr.GetNumerator() > 0)
 				{
-					int64 nanos = fr.GetAsTimebase(1000000000);
-					check(nanos >= 0);
-					if (nanos >= 0)
-					{
-						InFromTrack->SetDefaultDurationNanos((uint64)nanos);
-					}
+					InFromTrack->SetDefaultDurationNanos((uint64)fr.GetAsTimebase(1000000000));
+				}
+				else
+				{
+					UE_LOGF(LogElectraMKVParser, Error, "Missing audio track sample default duration and missing block size. Cannot compute duration.");
+					return false;
 				}
 			}
-			return true;
-		}
-		// Opus audio?
-		else if (InFromTrack->GetTrackType() == EMKVTrackType::Audio && Codec4CC.Equals(TEXT("Opus")))
-		{
-			// The codec private data is (presumably) an `OpusHead` structure as described here
-			//   https://datatracker.ietf.org/doc/html/rfc7845#section-5.1
-			// according to the Matroska Opus *DRAFT* described here: https://wiki.xiph.org/MatroskaOpus
-
-			TArray<uint8> OpusHead = InFromTrack->GetCodecPrivate();
-			const TArray<uint8> MagicOpusHeader {'O','p','u','s','H','e','a','d'};
-			if (OpusHead.Num() < 8 || FMemory::Memcmp(OpusHead.GetData(), MagicOpusHeader.GetData(), MagicOpusHeader.Num()))
-			{
-				return false;
-			}
-			// Check minimum header size, version must be 1 and mapping family either 0, 1 or 255
-			if (OpusHead.Num() < 19 || OpusHead[8]>15 || (OpusHead[18]!=0 && OpusHead[18]!=1 && OpusHead[18]!=255))
-			{
-				return false;
-			}
-			// A Matroska file stored codec specific data for AVC and HEVC video just like an ISO/IEC 14496-12 file does,
-			// so for simplicities sake we convert this structure into the same as the `dOps` box in an mp4 would look like.
-			// Remove the magic header.
-			OpusHead.RemoveAt(0,8);
-			// This header and the `dOps` box are identical in layout, except for byte ordering of int16/int32 values.
-			// Change the version number from 1 to 0.
-			OpusHead[0] = 0;
-			int16* PreSkip = (int16*)(OpusHead.GetData() + 2);
-			uint32* InputSampleRate = (uint32*)(OpusHead.GetData() + 4);
-			int16* OutputGain = (int16*)(OpusHead.GetData() + 8);
-			*PreSkip = Utils::EndianSwap(*PreSkip);
-			*InputSampleRate = Utils::EndianSwap(*InputSampleRate);
-			*OutputGain = Utils::EndianSwap(*OutputGain);
-
-			TMKVElementPtr<FMKVAudio> Audio = InFromTrack->GetAudio();
-			if (!Audio.IsValid())
-			{
-				return false;
-			}
-
-			OutCodecInformation.GetExtras().Set(StreamCodecInformationOptions::DOpsBox, FVariantValue(OpusHead));
-			OutCodecInformation.SetStreamType(EStreamType::Audio);
-			OutCodecInformation.SetMimeType(TEXT("audio/mp4"));
-			OutCodecInformation.SetCodec(FStreamCodecInformation::ECodec::Audio4CC);
-			OutCodecInformation.SetCodec4CC(Utils::Make4CC('O','p','u','s'));
-			OutCodecInformation.SetDecoderConfigRecord(OpusHead);
-			OutCodecInformation.SetCodecSpecificData(OpusHead);
-			OutCodecInformation.SetStreamLanguageTag(InFromTrack->GetLanguageTag());
-			OutCodecInformation.SetCodecSpecifierRFC6381(TEXT("Opus"));
-			OutCodecInformation.SetSamplingRate(Audio->GetOutputSampleRate());
-			OutCodecInformation.SetNumberOfChannels(Audio->GetNumberOfChannels());
-			// If there is no default duration set we assume the encoded frame size was 20ms
-			if (InFromTrack->GetDefaultDurationNanos() == 0)
-			{
-				FTimeFraction fr(20, 1000);
-				if (fr.IsValid())
-				{
-					int64 nanos = fr.GetAsTimebase(1000000000);
-					check(nanos >= 0);
-					if (nanos >= 0)
-					{
-						InFromTrack->SetDefaultDurationNanos((uint64)nanos);
-					}
-				}
-			}
-			return true;
-		}
-		// FLAC audio?
-		else if (InFromTrack->GetTrackType() == EMKVTrackType::Audio && Codec4CC.Equals(TEXT("FLAC")))
-		{
-			// The Private Data contains all the header/metadata packets before the first data packet.
-			// These include the first header packet containing only the word fLaC as well as all metadata packets.
-			//   https://datatracker.ietf.org/doc/draft-ietf-cellar-codec/
-
-			TArray<uint8> FlacHead = InFromTrack->GetCodecPrivate();
-			const TArray<uint8> MagicFlacHeader {'f','L','a','C'};
-			if (FlacHead.Num() < 4 || FMemory::Memcmp(FlacHead.GetData(), MagicFlacHeader.GetData(), MagicFlacHeader.Num()))
-			{
-				return false;
-			}
-			// Replace the magic header with zeros, which is what the 'dfLa' box of an mp4 starts with
-			// (the version number 0 and flags of 0)
-			// Otherwise this is identical to the `dfLa` box.
-			FlacHead[0] = FlacHead[1] = FlacHead[2] = FlacHead[3] = 0;
-
-			TMKVElementPtr<FMKVAudio> Audio = InFromTrack->GetAudio();
-			if (!Audio.IsValid())
-			{
-				return false;
-			}
-
-			OutCodecInformation.GetExtras().Set(TEXT("dfLa_box"), FVariantValue(FlacHead));
-			OutCodecInformation.SetStreamType(EStreamType::Audio);
-			OutCodecInformation.SetMimeType(TEXT("audio/mp4"));
-			OutCodecInformation.SetCodec(FStreamCodecInformation::ECodec::Audio4CC);
-			OutCodecInformation.SetCodec4CC(Utils::Make4CC('f','L','a','C'));
-			OutCodecInformation.SetStreamLanguageTag(InFromTrack->GetLanguageTag());
-			OutCodecInformation.SetCodecSpecifierRFC6381(TEXT("flac"));
-			OutCodecInformation.SetSamplingRate(Audio->GetOutputSampleRate());
-			OutCodecInformation.SetNumberOfChannels(Audio->GetNumberOfChannels());
-			// Set the header as decoder config record and codec specific data, which requires removal of the full box bytes.
-			FlacHead.RemoveAt(0, 4);
-			OutCodecInformation.SetDecoderConfigRecord(FlacHead);
-			OutCodecInformation.SetCodecSpecificData(FlacHead);
-			// If there is no default duration set we try to calculate it from the sample rate.
-			if (InFromTrack->GetDefaultDurationNanos() == 0)
-			{
-				UE_LOGF(LogElectraMKVParser, Error, "A_FLAC requires a sample default duration specified in the track!");
-				return false;
-			}
-			return true;
-		}
-		// MPEG audio?
-		else if (InFromTrack->GetTrackType() == EMKVTrackType::Audio && Codec4CC.Equals(TEXT("MPEG")))
-		{
-			TMKVElementPtr<FMKVAudio> Audio = InFromTrack->GetAudio();
-			if (!Audio.IsValid())
-			{
-				return false;
-			}
-
-			OutCodecInformation.SetStreamType(EStreamType::Audio);
-			OutCodecInformation.SetMimeType(TEXT("audio/mpeg"));
-			OutCodecInformation.SetCodec(FStreamCodecInformation::ECodec::Audio4CC);
-			OutCodecInformation.SetCodec4CC(Utils::Make4CC('m','p','g','a'));
-			OutCodecInformation.SetProfile(1);
-			FString Layer = InFromTrack->GetCodecID().Mid(8);
-			int32 LayerValue = 3;
-			if (Layer.Len())
-			{
-				LexFromString(LayerValue, *Layer);
-			}
-			OutCodecInformation.SetProfileLevel(LayerValue);
-			OutCodecInformation.SetStreamLanguageTag(InFromTrack->GetLanguageTag());
-			OutCodecInformation.SetCodecSpecifierRFC6381(TEXT("mp4a.6b"));
-			OutCodecInformation.SetSamplingRate(Audio->GetOutputSampleRate());
-			OutCodecInformation.SetNumberOfChannels(Audio->GetNumberOfChannels());
-			// If there is no default duration set we try to calculate it from the sample rate.
-			if (InFromTrack->GetDefaultDurationNanos() == 0)
-			{
-				UE_LOGF(LogElectraMKVParser, Error, "A_MPEG requires a sample default duration specified in the track!");
-				return false;
-			}
+			OutCodecInformation = ctf;
 			return true;
 		}
 		return false;
@@ -3413,10 +3078,9 @@ namespace Electra
 				continue;
 			}
 
-			FStreamCodecInformation CodecInformation;
-
+			FCodecTypeFormat CodecTypeFormat;
 			NumVideoTracks += Track->GetTrackType() == EMKVTrackType::Video ? 1 : 0;
-			if (!SetupCodecInfo(CodecInformation, Track))
+			if (!SetupCodecInfo(CodecTypeFormat, Track))
 			{
 				if (Track->GetTrackType() == EMKVTrackType::Video)
 				{
@@ -3424,7 +3088,7 @@ namespace Electra
 				}
 				continue;
 			}
-			if (StreamFilter && !StreamFilter->CanDecodeStream(CodecInformation))
+			if (StreamFilter && !StreamFilter->CanDecode(CodecTypeFormat))
 			{
 				if (Track->GetTrackType() == EMKVTrackType::Video)
 				{
@@ -3441,8 +3105,7 @@ namespace Electra
 			TMKVElementPtr<FMKVTrack> NewTrack = MakeMKVElementPtr<FMKVTrack>();
 			NewTrack->ParentMKV = this;
 			NewTrack->Track = Track;
-			NewTrack->QuickInfo.CodecInfo = CodecInformation;
-			NewTrack->QuickInfo.CSD = CodecInformation.GetCodecSpecificData();
+			NewTrack->QuickInfo.CodecFormat = CodecTypeFormat;
 			NewTrack->QuickInfo.DefaultDurationNanos = Track->GetDefaultDurationNanos();
 			NewTrack->QuickInfo.CodecDelayNanos = Track->GetCodecDelayNanos();
 			// Check supported content encodings
