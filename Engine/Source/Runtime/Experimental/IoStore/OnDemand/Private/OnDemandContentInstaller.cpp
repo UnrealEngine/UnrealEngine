@@ -174,36 +174,42 @@ int32 SecondsToMillicseconds(double Seconds)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-static EPackageStoreEntryStatus GetPackageStoreEntry(
-	FPackageStore& PackageStore,
-	IOnDemandPackageStoreBackend& OnDemandPackageStore,
-	const FPackageId& PackageId,
-	FPackageStoreEntry& OutPackageStoreEntry,
-	bool& bOnDemand)
+
+/** Inputs and outputs for GetPackageStoreEntry. */
+struct FGetPackageStoreEntryParams
+{
+	FPackageStore& PackageStore;
+	IOnDemandPackageStoreBackend& OnDemandPackageStore;
+	FPackageId PackageId;
+	FPackageStoreEntry& OutPackageStoreEntry;
+	bool& bOutOnDemand;
+};
+
+static EPackageStoreEntryStatus GetPackageStoreEntry(FGetPackageStoreEntryParams Params)
 {
 	EPackageStoreEntryStatus EntryStatus = EPackageStoreEntryStatus::Missing;
-	bOnDemand = false;
+	Params.bOutOnDemand = false;
 
 	FPackageStoreInternal::IterateBackends(
-		PackageStore,
-		[&EntryStatus, &OutPackageStoreEntry, &bOnDemand, &OnDemandPackageStore, &PackageId](IPackageStoreBackend& Backend)
+		Params.PackageStore,
+		[&Params, &EntryStatus](IPackageStoreBackend& Backend)
 		{
-			const bool bOnDemandPackageStore = &OnDemandPackageStore == &Backend;
+			const bool bOnDemandPackageStore = &Params.OnDemandPackageStore == &Backend;
 			if (bOnDemandPackageStore)
 			{
 				// When running with -iax.devmode, the on-demand package store reports
 				// unreferenced entries as 'Missing' so that lower-priority backends
 				// (e.g., the file backend) can attempt to load the package.
 				// Query the on-demand package store directly to bypass the development mode check.
-				EntryStatus = OnDemandPackageStore.GetPackageStoreEntryInternal(PackageId, OutPackageStoreEntry);
+				EntryStatus = Params.OnDemandPackageStore.GetPackageStoreEntryInternal(Params.PackageId, Params.OutPackageStoreEntry);
 			}
 			else
 			{
-				EntryStatus = Backend.GetPackageStoreEntry(PackageId, NAME_None, OutPackageStoreEntry);
+				EntryStatus = Backend.GetPackageStoreEntry(Params.PackageId, NAME_None, Params.OutPackageStoreEntry);
 			}
 
 			const bool bMissing = EntryStatus == EPackageStoreEntryStatus::None || EntryStatus == EPackageStoreEntryStatus::Missing;
-			bOnDemand = !bMissing && bOnDemandPackageStore;
+			Params.bOutOnDemand = !bMissing && bOnDemandPackageStore;
 			return bMissing;
 		});
 
@@ -259,12 +265,12 @@ void VisitPackageDependencies(
 
 		FPackageStoreEntry PackageStoreEntry;
 		bool bOnDemand = false;
-		const EPackageStoreEntryStatus EntryStatus = GetPackageStoreEntry(
+		const EPackageStoreEntryStatus EntryStatus = GetPackageStoreEntry({
 			PackageStore,
 			*OnDemandPackageStore,
 			PackageId,
 			PackageStoreEntry,
-			bOnDemand);
+			bOnDemand });
 
 		const bool bContinue = Visitor(PackageId, EntryStatus, PackageStoreEntry, bOnDemand);
 		if (bContinue == false)

@@ -590,7 +590,7 @@ using FOnDemandChunkInfoList = TOnDemandChunkInfoList<FDefaultAllocator>;
 ///////////////////////////////////////////////////////////////////////////////
 struct FOnDemandResolvedChunkEntries
 {
-	inline FOnDemandChunkInfoList&	AddContainer(FSharedOnDemandContainer Container);
+	inline FOnDemandChunkInfoList&	AddContainer(const FSharedOnDemandContainer& Container);
 	inline void						AddRefsFrom(FOnDemandResolvedChunkEntries&& Other);
 	inline void						ReleaseRefsAndEmpty();
 	inline int32					ChunkCount() const;
@@ -608,7 +608,7 @@ struct FOnDemandResolvedChunkEntries
 };
 
 ///////////////////////////////////////////////////////////////////////////////
-FOnDemandChunkInfoList& FOnDemandResolvedChunkEntries::AddContainer(FSharedOnDemandContainer Container)
+FOnDemandChunkInfoList& FOnDemandResolvedChunkEntries::AddContainer(const FSharedOnDemandContainer& Container)
 {
 	for (FOnDemandChunkInfoList& Indices : Entries)
 	{
