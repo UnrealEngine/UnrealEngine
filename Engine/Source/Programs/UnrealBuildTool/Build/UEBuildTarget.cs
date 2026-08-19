@@ -602,6 +602,15 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static UnrealPlatformGroup PosixOS { get; } = FindOrAddByName("PosixOS");
 
+		/// <summary>
+		/// Platforms whose DataDrivenPlatformInfo sets bIsConfidential=true
+		/// </summary>
+		public static UnrealPlatformGroup Confidential { get; } = FindOrAddByName("Confidential");
+
+		/// <summary>
+		/// Platforms that are not confidential
+		/// </summary>
+		public static UnrealPlatformGroup NonConfidential { get; } = FindOrAddByName("NonConfidential");
 	}
 
 	/// <summary>

@@ -243,6 +243,12 @@ namespace UnrealBuildTool
 				bIsEnabled = DDPI.bIsEnabled;
 			}
 
+			UnrealPlatformGroup ConfidentialGroup = DDPI?.bIsConfidential == true ? UnrealPlatformGroup.Confidential : UnrealPlatformGroup.NonConfidential;
+			if (!Platform.IsInGroup(ConfidentialGroup))
+			{
+				RegisterPlatformWithGroup(Platform, ConfidentialGroup);
+			}
+
 			// set up the SDK if the platform is enabled
 			UEBuildPlatformSDK.RegisterSDKForPlatform(SDK, Platform.ToString(), bIsEnabled);
 			if (bIsEnabled)
