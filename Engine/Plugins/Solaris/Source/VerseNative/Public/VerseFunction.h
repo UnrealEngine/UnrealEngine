@@ -28,7 +28,6 @@
 #include "VerseTuple.h"
 
 #include "Math/FloatStateSaveRestore.h"
-#include "ULangUEUtils.h"
 
 #include <utility> // For `std::index_sequence_for`, used for unpacking tuple parameters
 #include <memory> // For `std::addressof`, needed to take the address of incomplete types
@@ -46,7 +45,6 @@
 #include "VerseVM/Inline/VVMEnterVMInline.h"
 #include "VerseVM/Inline/VVMVerseClassInline.h"
 #include "VerseVM/Inline/VVMShapeInline.h"
-#include "uLang/Common/Common.h"
 #endif // WITH_VERSE_BPVM
 
 // IWYU pragma: end_exports
@@ -227,7 +225,7 @@ namespace _Verse_Private___
 		uint16 ParmsSize = Function->ParmsSize;
 		int32 ParmsAlignment = Function->GetMinAlignment();
 		char* const Buffer = static_cast<char*>(FMemory_Alloca_Aligned(ParmsSize, ParmsAlignment));
-		ULANG_ASSERT(nullptr != Buffer);
+		checkSlow(Buffer || ParmsSize == 0);
 		FStructProperty* ArgProperty = static_cast<FStructProperty*>(Function->ChildProperties);
 		FProperty* ArgProperties = static_cast<FProperty*>(ArgProperty->Struct->ChildProperties);
 		FPropertyInContainerGuard ArgGuard(ArgProperty, Buffer);
@@ -246,7 +244,7 @@ namespace _Verse_Private___
 		UStruct* ArgStruct = ArgProperty->Struct;
 		FProperty* ArgProperties = static_cast<FProperty*>(ArgProperty->Struct->ChildProperties);
 		char* const Buffer = static_cast<char*>(FMemory_Alloca_Aligned(ArgStruct->PropertiesSize, ArgStruct->GetMinAlignment()));
-		ULANG_ASSERT(nullptr != Buffer);
+		checkSlow(Buffer || ArgStruct->PropertiesSize == 0);
 		FPropertyInContainerGuard ArgGuard(ArgProperty, Buffer);
 		_Verse_Private___::CopyProperties(
 			static_cast<FProperty*>(ArgProperties),
@@ -261,7 +259,7 @@ namespace _Verse_Private___
 		uint16 ParmsSize = Function->ParmsSize;
 		int32 ParmsAlignment = Function->GetMinAlignment();
 		char* const Buffer = static_cast<char*>(FMemory_Alloca_Aligned(ParmsSize, ParmsAlignment));
-		ULANG_ASSERT(nullptr != Buffer);
+		checkSlow(Buffer || ParmsSize == 0);
 
 		checkSlow(Function->ChildProperties->IsA<FObjectProperty>());
 		FObjectProperty* CallerProperty = static_cast<FObjectProperty*>(Function->ChildProperties);
@@ -299,7 +297,7 @@ namespace _Verse_Private___
 		uint16 ParmsSize = Function->ParmsSize;
 		int32 ParmsAlignment = Function->GetMinAlignment();
 		char* const Buffer = static_cast<char*>(FMemory_Alloca_Aligned(ParmsSize, ParmsAlignment));
-		ULANG_ASSERT(nullptr != Buffer);
+		checkSlow(Buffer || ParmsSize == 0);
 		FProperty* ArgProperty = static_cast<FProperty*>(Function->ChildProperties);
 		FPropertyInContainerGuard ArgGuard(ArgProperty, Buffer);
 		_Verse_Private___::CopyProperty(ArgProperty, Buffer, ::Forward<TArg>(Arg));
@@ -315,7 +313,7 @@ namespace _Verse_Private___
 	{
 		FProperty* ArgProperty = static_cast<FProperty*>(Function->ChildProperties);
 		char* const Buffer = static_cast<char*>(FMemory_Alloca_Aligned(ArgProperty->GetSize(), ArgProperty->GetMinAlignment()));
-		ULANG_ASSERT(nullptr != Buffer);
+		checkSlow(Buffer);
 		FPropertyInContainerGuard ArgGuard(ArgProperty, Buffer);
 		_Verse_Private___::CopyProperty(ArgProperty, Buffer, ::Forward<TArg>(Arg));
 		InvokeInternal(ExecutionContext, Object, Function, Buffer);
@@ -327,7 +325,7 @@ namespace _Verse_Private___
 		uint16 ParmsSize = Function->ParmsSize;
 		int32 ParmsAlignment = Function->GetMinAlignment();
 		char* const Buffer = static_cast<char*>(FMemory_Alloca_Aligned(ParmsSize, ParmsAlignment));
-		ULANG_ASSERT(nullptr != Buffer);
+		checkSlow(Buffer || ParmsSize == 0);
 
 		checkSlow(Function->ChildProperties->IsA<FObjectProperty>());
 		FObjectProperty* CallerProperty = static_cast<FObjectProperty*>(Function->ChildProperties);
@@ -417,7 +415,7 @@ struct FVerseFunction : public FVerseFunctionRef
 		int32 ResultSize = ReturnProperty->GetSize();
 		int32 ResultAlignment = ReturnProperty->GetMinAlignment();
 		TResult* const Result = static_cast<TResult*>(FMemory_Alloca_Aligned(ResultSize, ResultAlignment));
-		ULANG_ASSERT(nullptr != Result);
+		checkSlow(Result);
 		std::memset((void*)Result, 0, ResultSize);
 		_Verse_Private___::FPropertyGuard ResultGuard(ReturnProperty, Result);
 		_Verse_Private___::Invoke(ExecContext, SelfObject, Function, *Result, Args...);

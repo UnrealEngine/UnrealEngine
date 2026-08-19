@@ -20,7 +20,6 @@
 #include <type_traits> // For `std::void_t`
 
 #if !WITH_VERSE_BPVM
-#include "ULangUEUtils.h"
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMFalse.h"
 #include "VerseVM/VVMNativeConverter.h"
