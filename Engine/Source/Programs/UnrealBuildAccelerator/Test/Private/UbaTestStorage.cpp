@@ -1,11 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaTest.h"
+#include "UbaCompressedFileHeader.h"
 #include "UbaConfig.h"
 #include "UbaFileAccessor.h"
 #include "UbaNetworkBackendTcp.h"
 #include "UbaStorageClient.h"
 #include "UbaStorageServer.h"
+#include "UbaStorageUtils.h"
+#include "UbaThread.h"
 
 UBA_DEFINE_TEST_GROUP(Storage, 70)
 
@@ -100,6 +103,258 @@ namespace uba
 
 		CHECK_TRUEF(deleteFile.Execute(), TC("Failed to delete %s"), detoursLibCopy.data);
 
+		return true;
+	}
+
+	UBA_TEST(Storage, CompressedDiskPreferred)
+	{
+		WorkManagerImpl workManager(1);
+		StringBuffer<> rootDir;
+		rootDir.Append(testRootDir).Append(TCV("UbaCompressedDiskPreferred"));
+		CHECK_TRUE(DeleteAllFiles(logger, rootDir.data));
+
+		StorageCreateInfo storageInfo(rootDir.data, logger.m_writer, workManager);
+		storageInfo.casCapacityBytes = 1024ull * 1024 * 1024;
+		storageInfo.storeCompressed = true;
+		StorageImpl storage(storageInfo);
+		CHECK_TRUE(storage.LoadCasTable());
+
+		rootDir.EnsureEndsWithSlash();
+		StringBuffer<> sourceFile(rootDir);
+		sourceFile.Append(TCV("source.obj"));
+
+		u8 sourceData[4096];
+		memset(sourceData, 'A', sizeof(sourceData));
+		CasKey sourceKey = CalculateCasKey(sourceData, sizeof(sourceData), true, nullptr, sourceFile.data);
+		CompressedFileHeader header(sourceKey);
+		Storage::WriteResult writeResult;
+		CHECK_TRUE(storage.WriteCompressedFile(writeResult, TC("Memory"), InvalidFileHandle, sourceData, sizeof(sourceData), sourceFile.data, &header, sizeof(header)));
+
+		StringKey sourceFileKey = ToStringKeyLower(sourceFile);
+		storage.SetCachedFileInfo(sourceFileKey, sourceKey, 0, writeResult.storedSize);
+
+		u32 providerCallCount = 0;
+		storage.RegisterExternalFileMappingsProvider([&](Storage::ExternalFileMapping& out, StringKey fileNameKey, const tchar*)
+			{
+				CHECK_TRUE(fileNameKey == sourceFileKey);
+				++providerCallCount;
+				out.size = sizeof(sourceData);
+				out.storedSize = writeResult.storedSize;
+				return true; // Deliberately no handle: using the external mapping would fail.
+			});
+
+		CasKey storedKey;
+		CHECK_TRUE(storage.StoreCasFile(storedKey, sourceFile.data, CasKeyZero, false));
+		CHECK_TRUE(storedKey == sourceKey);
+		CHECK_TRUE(providerCallCount == 1);
+
+		StringBuffer<> copiedFile(rootDir);
+		copiedFile.Append(TCV("copied.obj"));
+		CHECK_TRUE(storage.CopyOrLink(storedKey, copiedFile.data, DefaultAttributes()));
+		FileAccessor copiedFileAccessor(logger, copiedFile.data);
+		CHECK_TRUE(copiedFileAccessor.OpenMemoryRead());
+		CHECK_TRUE(copiedFileAccessor.GetSize() == sizeof(sourceData));
+		CHECK_TRUE(memcmp(copiedFileAccessor.GetData(), sourceData, sizeof(sourceData)) == 0);
+
+		StringBuffer<> largeSourceFile(rootDir);
+		largeSourceFile.Append(TCV("large.obj"));
+		constexpr u64 largePayloadSize = BufferSlotSize + 1;
+		Vector<u8> largePayload(largePayloadSize, 'L');
+		CasKey largeSourceKey = CalculateCasKey(largePayload.data(), largePayload.size(), true, nullptr, largeSourceFile.data);
+		CompressedFileHeader largeHeader(largeSourceKey);
+		FileAccessor largeSourceFileAccessor(logger, largeSourceFile.data);
+		CHECK_TRUE(largeSourceFileAccessor.CreateMemoryWrite(false, DefaultAttributes(), sizeof(largeHeader) + largePayloadSize));
+		memcpy(largeSourceFileAccessor.GetData(), &largeHeader, sizeof(largeHeader));
+		memcpy(largeSourceFileAccessor.GetData() + sizeof(largeHeader), largePayload.data(), largePayload.size());
+		CHECK_TRUE(largeSourceFileAccessor.Close());
+
+		StringKey largeSourceFileKey = ToStringKeyLower(largeSourceFile);
+		storage.SetCachedFileInfo(largeSourceFileKey, largeSourceKey, 0, sizeof(largeHeader) + largePayloadSize);
+		storage.RegisterExternalFileMappingsProvider([&](Storage::ExternalFileMapping& out, StringKey fileNameKey, const tchar*)
+			{
+				CHECK_TRUE(fileNameKey == largeSourceFileKey);
+				out.size = largePayloadSize;
+				out.storedSize = sizeof(largeHeader) + largePayloadSize;
+				return true;
+			});
+
+		CasKey largeStoredKey;
+		CHECK_TRUE(storage.StoreCasFile(largeStoredKey, largeSourceFile.data, CasKeyZero, false));
+		CHECK_TRUE(largeStoredKey == largeSourceKey);
+		StringBuffer<> largeCasFile;
+		CHECK_TRUE(storage.GetCasFileName(largeCasFile, largeStoredKey));
+		FileAccessor largeCasFileAccessor(logger, largeCasFile.data);
+		CHECK_TRUE(largeCasFileAccessor.OpenMemoryRead());
+		CHECK_TRUE(largeCasFileAccessor.GetSize() == largePayload.size());
+		CHECK_TRUE(memcmp(largeCasFileAccessor.GetData(), largePayload.data(), largePayload.size()) == 0);
+		return true;
+	}
+
+	UBA_TEST(Storage, LargeCompressedWrite)
+	{
+		WorkManagerImpl workManager(4);
+		StringBuffer<> rootDir;
+		rootDir.Append(testRootDir).Append(TCV("UbaLargeCompressedWrite"));
+		CHECK_TRUE(DeleteAllFiles(logger, rootDir.data));
+
+		StorageCreateInfo storageInfo(rootDir.data, logger.m_writer, workManager);
+		storageInfo.casCapacityBytes = 256ull * 1024 * 1024;
+		StorageImpl storage(storageInfo);
+
+		rootDir.EnsureEndsWithSlash();
+		StringBuffer<> compressedFile(rootDir);
+		compressedFile.Append(TCV("large.obj"));
+
+		constexpr u64 sourceSize = BufferSlotSize * 4 + 1;
+		Vector<u8> sourceData(sourceSize, 0);
+		u32 random = 0x12345678;
+		for (u64 i = 0; i != BufferSlotSize + BufferSlotHalfSize; ++i)
+		{
+			random = random * 1664525 + 1013904223;
+			sourceData[i] = u8(random >> 24);
+		}
+
+		CasKey sourceKey = CalculateCasKey(sourceData.data(), sourceData.size(), true, &workManager, compressedFile.data);
+		CasKey concurrentSourceKey;
+		Thread casKeyThread([&]()
+			{
+				concurrentSourceKey = CalculateCasKey(sourceData.data(), sourceData.size(), true, &workManager, compressedFile.data);
+				return 0;
+			}, TC("TestCasKey"));
+		u8 placeholderHeader[sizeof(CompressedFileHeader)] = {};
+		bool headerFinalized = false;
+		Storage::WriteResult writeResult;
+		CHECK_TRUE(storage.WriteCompressedFile(writeResult, TC("Memory"), InvalidFileHandle, sourceData.data(), sourceData.size(), compressedFile.data, placeholderHeader, sizeof(placeholderHeader), 0, nullptr, [&](FileAccessor& destinationFile)
+			{
+				headerFinalized = true;
+				if (!casKeyThread.Wait())
+					return false;
+				CompressedFileHeader header(concurrentSourceKey);
+				if (!SetFilePointer(logger, compressedFile.data, destinationFile.GetHandle(), 0))
+					return false;
+				return destinationFile.Write(&header, sizeof(header));
+			}));
+		CHECK_TRUE(headerFinalized);
+
+		FileAccessor compressedFileAccessor(logger, compressedFile.data);
+		CHECK_TRUE(compressedFileAccessor.OpenMemoryRead());
+		CHECK_TRUE(compressedFileAccessor.GetSize() == writeResult.storedSize);
+		CHECK_TRUE(compressedFileAccessor.GetSize() > sizeof(CompressedFileHeader) + sizeof(u64));
+		CHECK_TRUE(((CompressedFileHeader*)compressedFileAccessor.GetData())->casKey == sourceKey);
+
+		const u8* compressedData = compressedFileAccessor.GetData() + sizeof(CompressedFileHeader);
+		u64 decompressedSize = *(const u64*)compressedData;
+		compressedData += sizeof(u64);
+		CHECK_TRUE(decompressedSize == sourceData.size());
+
+		Vector<u8> decompressedData(decompressedSize);
+		u64 compressedSize = compressedFileAccessor.GetSize() - sizeof(CompressedFileHeader) - sizeof(u64);
+		CHECK_TRUE(storage.DecompressMemoryToMemory(compressedData, compressedSize, decompressedData.data(), decompressedData.size(), compressedFile.data, TC("Memory")));
+		CHECK_TRUE(memcmp(decompressedData.data(), sourceData.data(), sourceData.size()) == 0);
+		return true;
+	}
+
+	UBA_TEST(Storage, SegmentedCompressedWrite)
+	{
+		WorkManagerImpl workManager(4);
+		StringBuffer<> rootDir;
+		rootDir.Append(testRootDir).Append(TCV("UbaSegmentedCompressedWrite"));
+		CHECK_TRUE(DeleteAllFiles(logger, rootDir.data));
+
+		StorageCreateInfo storageInfo(rootDir.data, logger.m_writer, workManager);
+		storageInfo.casCapacityBytes = 256ull * 1024 * 1024;
+		StorageImpl storage(storageInfo);
+		SharedMemoryAllocator& allocator = storage.GetSharedMemory();
+
+		// Model compressed object outputs: several allocations are trimmed after their useful
+		// prefixes, leaving isolated small holes which a subsequently growing PCH consumes.
+		constexpr u64 objectAllocationSize = 4 * 1024 * 1024;
+		constexpr u64 objectUsedSize = 1 * 1024 * 1024;
+		Vector<SharedMemoryHandle> objectHandles;
+		for (u32 i = 0; i != 12; ++i)
+		{
+			SharedMemoryHandle handle = allocator.CreateHandle(logger, TC("TrimmedObject"));
+			allocator.ExtendMemory(handle, objectAllocationSize, TC("TrimmedObject"), false);
+			objectHandles.push_back(handle);
+		}
+		auto objectGuard = MakeGuard([&]()
+			{
+				for (SharedMemoryHandle handle : objectHandles)
+					allocator.CloseHandle(logger, handle, TC("TrimmedObject"));
+			});
+		for (SharedMemoryHandle handle : objectHandles)
+			allocator.TrimMemory(handle, objectUsedSize);
+
+		constexpr u64 sourceSize = BufferSlotSize + PageSize;
+		constexpr u64 growthSize = 2 * 1024 * 1024;
+		SharedMemoryHandle sourceHandle = allocator.CreateHandle(logger, TC("GrowingPch"));
+		auto sourceGuard = MakeGuard([&]() { allocator.CloseHandle(logger, sourceHandle, TC("GrowingPch")); });
+		for (u64 allocated = 0; allocated != sourceSize;)
+		{
+			u64 toAllocate = Min(growthSize, sourceSize - allocated);
+			allocator.ExtendMemory(sourceHandle, toAllocate, TC("GrowingPch"), false);
+			allocated += toAllocate;
+		}
+
+		Vector<u8> sourceData(sourceSize);
+		u32 random = 0x12345678;
+		for (u8& value : sourceData)
+		{
+			random = random * 1664525 + 1013904223;
+			value = u8(random >> 24);
+		}
+
+		CHECK_TRUE(allocator.WriteMemory(sourceHandle, sourceData.data(), sourceData.size()));
+		CasKey contiguousKey = CalculateCasKey(sourceData.data(), sourceSize, true, &workManager, TC("GrowingPch"));
+
+		SharedMemoryBuffer readBuffer;
+		CHECK_TRUE(allocator.GetMemoryBuffer(readBuffer, sourceHandle, 0, sourceSize));
+		CHECK_TRUE(readBuffer.slices.size() > 1);
+		CasKey segmentedKey = CalculateCasKey(readBuffer, true, &workManager, TC("GrowingPch"));
+		CHECK_TRUE(segmentedKey == contiguousKey);
+
+		rootDir.EnsureEndsWithSlash();
+		StringBuffer<> compressedFile(rootDir);
+		compressedFile.Append(TCV("segmented.pch"));
+		CompressedFileHeader header(segmentedKey);
+		Storage::WriteResult writeResult;
+		CHECK_TRUE(storage.WriteCompressedFile(writeResult, TC("SharedMemorySlices"), InvalidFileHandle, nullptr, sourceSize, compressedFile.data, &header, sizeof(header), 0, &readBuffer));
+
+		FileAccessor compressedFileAccessor(logger, compressedFile.data);
+		CHECK_TRUE(compressedFileAccessor.OpenMemoryRead());
+		const u8* compressedData = compressedFileAccessor.GetData() + sizeof(header);
+		u64 decompressedSize = *(const u64*)compressedData;
+		compressedData += sizeof(u64);
+		CHECK_TRUE(decompressedSize == sourceSize);
+
+		Vector<u8> decompressedData(decompressedSize);
+		u64 compressedSize = compressedFileAccessor.GetSize() - sizeof(CompressedFileHeader) - sizeof(u64);
+		CHECK_TRUE(storage.DecompressMemoryToMemory(compressedData, compressedSize, decompressedData.data(), decompressedData.size(), compressedFile.data, TC("Memory")));
+		CHECK_TRUE(memcmp(decompressedData.data(), sourceData.data(), sourceData.size()) == 0);
+
+		StringBuffer<> mappedSource(rootDir);
+		mappedSource.Append(TCV("mapped-source.pch"));
+		StringKey mappedSourceKey = ToStringKeyLower(mappedSource);
+		storage.RegisterExternalFileMappingsProvider([&](Storage::ExternalFileMapping& out, StringKey fileNameKey, const tchar*)
+			{
+				if (fileNameKey != mappedSourceKey)
+					return false;
+				out.handle = allocator.DuplicateHandle(sourceHandle, TC("SegmentedCompressedWrite"));
+				out.size = sourceSize;
+				out.createIndependentMapping = true;
+				return true;
+			});
+
+		CasKey mappedKey;
+		CHECK_TRUE(storage.StoreCasFile(mappedKey, mappedSource.data, CasKeyZero, false));
+		CHECK_TRUE(mappedKey == segmentedKey);
+		StringBuffer<> mappedCopy(rootDir);
+		mappedCopy.Append(TCV("mapped-copy.pch"));
+		CHECK_TRUE(storage.CopyOrLink(mappedKey, mappedCopy.data, DefaultAttributes()));
+		FileAccessor mappedCopyAccessor(logger, mappedCopy.data);
+		CHECK_TRUE(mappedCopyAccessor.OpenMemoryRead());
+		CHECK_TRUE(mappedCopyAccessor.GetSize() == sourceData.size());
+		CHECK_TRUE(memcmp(mappedCopyAccessor.GetData(), sourceData.data(), sourceData.size()) == 0);
 		return true;
 	}
 

@@ -99,7 +99,7 @@ namespace uba
 			u64 sourceStoredSize = InvalidValue; // Stored size of the source used to write compressed file. Can be both compressed and uncompressed
 			bool isIndependent = false;
 		};
-		virtual bool WriteCompressedFile(WriteResult& out, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* toFile, const void* header, u64 headerSize, u64 lastWriteTime = 0) = 0;
+		virtual bool WriteCompressedFile(WriteResult& out, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* toFile, const void* header, u64 headerSize, u64 lastWriteTime = 0, const SharedMemoryBuffer* readBuffer = nullptr, const Function<bool(FileAccessor&)>& finalize = {}) = 0;
 
 		struct ExternalFileMapping
 		{
@@ -114,6 +114,7 @@ namespace uba
 		using ExternalFileMappingsProvider = Function<bool(ExternalFileMapping& out, StringKey fileNameKey, const tchar* fileName)>;
 		virtual void RegisterExternalFileMappingsProvider(ExternalFileMappingsProvider&& provider) {}
 		virtual void DeleteExternalFileMapping(StringKey fileNameKey, const tchar* fileName) {}
+		virtual void SetCachedFileInfo(StringKey fileNameKey, const CasKey& casKey, u64 verifiedLastWriteTime, u64 verifiedSize) = 0;
 	};
 
 	struct StorageCreateInfo
@@ -187,6 +188,7 @@ namespace uba
 		virtual bool ReleaseRef(const CasKey& casKey, bool dropIfZero) override final;
 		virtual bool VerifyAndGetCachedFileInfo(CachedFileInfo& out, StringKey fileNameKey, u64 verifiedLastWriteTime, u64 verifiedSize) override final;
 		virtual bool InvalidateCachedFileInfo(StringKey fileNameKey) override final;
+		virtual void SetCachedFileInfo(StringKey fileNameKey, const CasKey& casKey, u64 verifiedLastWriteTime, u64 verifiedSize) override final;
 		virtual bool StoreCasFile(CasKey& out, const tchar* fileName, const CasKey& casKeyOverride, bool deferCreation) override;
 		virtual bool StoreCasFileClient(CasKey& out, StringKey fileNameKey, const tchar* fileName, SharedMemoryHandle memoryHandle, u64 memoryOffset, u64 fileSize, const tchar* hint, bool keepMappingInMemory = false, bool storeCompressed = true) override;
 		virtual bool DropCasFile(const CasKey& casKey, bool forceDelete, const tchar* hint, bool reduceRefCount = false) override final;
@@ -216,6 +218,7 @@ namespace uba
 		bool EnsureCasFile(const CasKey& casKey, const tchar* fileName);
 		CasKey CalculateCasKey(const tchar* fileName, FileHandle fileHandle, u64 fileSize, bool storeCompressed);
 		CasKey CalculateCasKey(const u8* fileMem, u64 fileSize, bool storeCompressed);
+		CasKey CalculateCasKey(const SharedMemoryBuffer& fileMem, bool storeCompressed);
 		bool StoreCasKey(CasKey& out, const tchar* fileName, const CasKey& casKeyOverride);
 		bool StoreCasKey(CasKey& out, const StringKey& fileNameKey, const tchar* fileName, const CasKey& casKeyOverride, bool showErrors = true);
 		bool IsFileVerified(const StringKey& fileNameKey);
@@ -239,7 +242,7 @@ namespace uba
 
 		virtual void RegisterExternalFileMappingsProvider(ExternalFileMappingsProvider&& provider) override final;
 		virtual void DeleteExternalFileMapping(StringKey fileNameKey, const tchar* fileName) override final;
-		virtual bool WriteCompressedFile(WriteResult& out, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* toFile, const void* header, u64 headerSize, u64 lastWriteTime = 0) final;
+		virtual bool WriteCompressedFile(WriteResult& out, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* toFile, const void* header, u64 headerSize, u64 lastWriteTime = 0, const SharedMemoryBuffer* readBuffer = nullptr, const Function<bool(FileAccessor&)>& finalize = {}) final;
 		bool WriteCasFileNoCheck(WriteCasResult& out, const StringKey& fileNameKey, const tchar* fileName, const CasKey& casKey, const tchar* casFile, bool storeCompressed, bool useMapping, DeferredSource* deferredSource, bool allowFail);
 		bool WriteCasFile(WriteCasResult& out, const tchar* fileName, const CasKey& casKey, bool useMapping, DeferredSource* deferredSouirce, bool allowFail);
 		bool VerifyExisting(bool& outReturnValue, CasEntryWriteLock& casEntryLock, const CasKey& casKey, CasEntry& casEntry, StringBufferBase& casFile);

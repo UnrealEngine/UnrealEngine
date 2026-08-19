@@ -471,10 +471,10 @@ namespace uba
 		}
 	}
 
-	bool StorageImpl::WriteCompressedFile(WriteResult& out, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* to, const void* header, u64 headerSize, u64 lastWriteTime)
+	bool StorageImpl::WriteCompressedFile(WriteResult& out, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* to, const void* header, u64 headerSize, u64 lastWriteTime, const SharedMemoryBuffer* readBuffer, const Function<bool(FileAccessor&)>& finalize)
 	{
 		CompressWriter w(m_logger, m_sharedMemory, m_bufferSlots, m_workManager, Stats(), m_casCompressor, m_casCompressionLevel, m_asyncUnmapViewOfFile);
-		return w.CompressToFile(out.storedSize, from, readHandle, readMem, fileSize, to, header, headerSize, lastWriteTime, m_tempPath.data);
+		return w.CompressToFile(out.storedSize, from, readHandle, readMem, fileSize, to, header, headerSize, lastWriteTime, m_tempPath.data, readBuffer, finalize);
 	}
 
 	bool StorageImpl::WriteCasFileNoCheck(WriteCasResult& out, const StringKey& fileNameKey, const tchar* fileName, const CasKey& casKey, const tchar* casFile, bool storeCompressed, bool useMapping, DeferredSource* deferredSource, bool allowFail)
@@ -482,32 +482,128 @@ namespace uba
 		StorageStats& stats = Stats();
 		TimerScope ts(stats.createCas);
 
-		if (m_externalFileMappingsProvider)
-		{
-			ExternalFileMapping externalMapping;
-			auto externalMappingGuard = MakeGuard([&]() { m_sharedMemory.CloseHandle(m_logger, externalMapping.handle, TC("ExternalFileMapping")); });
-
-			if (m_externalFileMappingsProvider(externalMapping, fileNameKey, fileName))
+		auto copyStoredPayload = [&](FileHandle readHandle, u64 payloadSize, bool createIndependentMapping, bool dropAfterUse)
 			{
-				MemoryMappingScope scope(m_logger, m_sharedMemory);
-				u8* fileMem = scope.MapView(TC("WriteCompressed"), externalMapping.handle, externalMapping.offset, externalMapping.size, fileName);
-				if (!fileMem)
+				if (createIndependentMapping)
+				{
+					SharedMemoryHandle destMapping = m_sharedMemory.CreateHandle(m_logger, fileName);
+					auto destGuard = MakeGuard([&]() { m_sharedMemory.CloseHandle(m_logger, destMapping, fileName); });
+					m_sharedMemory.ExtendMemory(destMapping, payloadSize, fileName, false);
+
+					u8* slot = m_bufferSlots.Pop();
+					auto slotGuard = MakeGuard([&]() { m_bufferSlots.Push(slot); });
+					for (u64 offset = 0; offset != payloadSize;)
+					{
+						u64 toRead = Min<u64>(BufferSlotSize, payloadSize - offset);
+						if (!ReadFile(m_logger, fileName, readHandle, slot, toRead))
+							return false;
+						if (!m_sharedMemory.WriteMemory(destMapping, slot, toRead, offset))
+							return false;
+						offset += toRead;
+					}
+					destGuard.Cancel();
+
+					out.memoryHandle = destMapping;
+					out.storedSize = payloadSize;
+					out.memoryOffset = 0;
+					out.isIndependent = true;
+					out.dropAfterUse = dropAfterUse;
+					return true;
+				}
+				UBA_ASSERTF(!dropAfterUse, TC("Stored payload for %s has dropAfterUse set but is not an independent mapping"), fileName);
+
+				FileAccessor destinationFile(m_logger, casFile);
+				if (payloadSize > BufferSlotSize)
+				{
+					// Read directly into the file-backed view to avoid a buffered write call per slot.
+					if (!destinationFile.CreateMemoryWrite(false, DefaultAttributes(), payloadSize, m_tempPath.data))
+						return false;
+					if (!ReadFile(m_logger, fileName, readHandle, destinationFile.GetData(), payloadSize))
+						return false;
+				}
+				else
+				{
+					if (!destinationFile.CreateWrite(false, DefaultAttributes(), payloadSize, m_tempPath.data))
+						return false;
+
+					u8* slot = m_bufferSlots.Pop();
+					auto slotGuard = MakeGuard([&]() { m_bufferSlots.Push(slot); });
+					if (!ReadFile(m_logger, fileName, readHandle, slot, payloadSize))
+						return false;
+					if (!destinationFile.Write(slot, payloadSize))
+						return false;
+				}
+
+				if (!destinationFile.Close())
 					return false;
+
+				out.storedSize = payloadSize;
+				return true;
+			};
+
+		ExternalFileMapping externalMapping;
+		auto externalMappingGuard = MakeGuard([&]() { m_sharedMemory.CloseHandle(m_logger, externalMapping.handle, TC("ExternalFileMapping")); });
+		bool hasExternalMapping = m_externalFileMappingsProvider && m_externalFileMappingsProvider(externalMapping, fileNameKey, fileName);
+		bool createIndependentMapping = useMapping || (hasExternalMapping && externalMapping.createIndependentMapping);
+		bool dropAfterUse = useMapping || (hasExternalMapping && externalMapping.dropCasAfterUse);
+
+		// Session output files can have both an uncompressed external mapping and a compressed file on disk.
+		// Prefer copying the already-compressed payload, without its header, instead of recompressing the mapping.
+		if (hasExternalMapping && storeCompressed && g_globalRules.FileCanBeCompressed(ToView(fileName)))
+		{
+			FileHandle compressedHandle = InvalidFileHandle;
+			if (OpenFileSequentialRead(m_logger, fileName, compressedHandle, false, false, false))
+			{
+				auto compressedFileGuard = MakeGuard([&]() { CloseFile(fileName, compressedHandle); });
+				// The provider recorded this when the compressed file was written, so avoid another metadata query.
+				u64 compressedFileSize = externalMapping.storedSize;
+				if (compressedFileSize == InvalidValue && !GetFileSizeEx(compressedFileSize, compressedHandle))
+					compressedFileSize = 0;
+				if (compressedFileSize >= sizeof(CompressedFileHeader))
+				{
+					CompressedFileHeader header(CasKeyZero);
+					if (ReadFile(m_logger, fileName, compressedHandle, &header, sizeof(header)) && header.IsValid() && AsCompressed(casKey, false) == AsCompressed(header.casKey, false))
+					{
+						out.sourceStoredSize = compressedFileSize;
+						return copyStoredPayload(compressedHandle, compressedFileSize - sizeof(header), createIndependentMapping, dropAfterUse);
+					}
+				}
+			}
+		}
+
+		if (hasExternalMapping)
+		{
+			SharedMemoryBuffer readBuffer;
+			if (m_sharedMemory.GetMemoryBuffer(readBuffer, externalMapping.handle, externalMapping.offset, externalMapping.size))
+			{
 				out.sourceStoredSize = externalMapping.storedSize;
-				out.isIndependent = externalMapping.createIndependentMapping || useMapping;
-				out.dropAfterUse = externalMapping.dropCasAfterUse || useMapping;
+				out.isIndependent = createIndependentMapping;
+				out.dropAfterUse = dropAfterUse;
 				if (out.isIndependent)
 				{
 					CompressWriter w(m_logger, m_sharedMemory, m_bufferSlots, m_workManager, Stats(), m_casCompressor, m_casCompressionLevel, m_asyncUnmapViewOfFile);
 					out.memoryOffset = 0;
-					return w.CompressToMapping(out.memoryHandle, out.storedSize, fileMem, externalMapping.size, fileName);//casFile);
+					return w.CompressToMapping(out.memoryHandle, out.storedSize, readBuffer, fileName);
 				}
-				else
-				{
-					UBA_ASSERTF(!out.dropAfterUse, TC("External file mapping %s has dropAfterUse set but is not an independent mapping"), fileName);
-					return WriteCompressedFile(out, fileName, InvalidFileHandle, fileMem, externalMapping.size, casFile, nullptr, 0);
-				}
+				UBA_ASSERTF(!out.dropAfterUse, TC("External file mapping %s has dropAfterUse set but is not an independent mapping"), fileName);
+				return WriteCompressedFile(out, fileName, InvalidFileHandle, nullptr, externalMapping.size, casFile, nullptr, 0, 0, &readBuffer);
 			}
+
+			MemoryMappingScope scope(m_logger, m_sharedMemory);
+			u8* fileMem = scope.MapView(TC("WriteCompressed"), externalMapping.handle, externalMapping.offset, externalMapping.size, fileName);
+			if (!fileMem)
+				return false;
+			out.sourceStoredSize = externalMapping.storedSize;
+			out.isIndependent = createIndependentMapping;
+			out.dropAfterUse = dropAfterUse;
+			if (out.isIndependent)
+			{
+				CompressWriter w(m_logger, m_sharedMemory, m_bufferSlots, m_workManager, Stats(), m_casCompressor, m_casCompressionLevel, m_asyncUnmapViewOfFile);
+				out.memoryOffset = 0;
+				return w.CompressToMapping(out.memoryHandle, out.storedSize, fileMem, externalMapping.size, fileName);//casFile);
+			}
+			UBA_ASSERTF(!out.dropAfterUse, TC("External file mapping %s has dropAfterUse set but is not an independent mapping"), fileName);
+			return WriteCompressedFile(out, fileName, InvalidFileHandle, fileMem, externalMapping.size, casFile, nullptr, 0);
 		}
 
 		FileHandle readHandle;
@@ -576,51 +672,7 @@ namespace uba
 		if (readIsCompressed && !storeCompressed)
 			return m_logger.Error(TC("[WriteCasFileNoCheck] Writing compressed file to non-compressed storage not supported (%s)"), fileName);
 
-		if (useMapping)
-		{
-			SharedMemoryHandle destMapping = m_sharedMemory.CreateHandle(m_logger, fileName);
-			auto destGuard = MakeGuard([&]() { m_sharedMemory.CloseHandle(m_logger, destMapping, fileName); });
-			m_sharedMemory.ExtendMemory(destMapping, readFileSize, fileName, false);
-			u8* destData = m_sharedMemory.MapView(destMapping, fileName, SharedMemoryMapType_ReadWrite);
-			if (!destData)
-				return false;
-			auto unmapGuard = MakeGuard([&]() { m_sharedMemory.UnmapView(destMapping, destData); });
-			if (!ReadFile(m_logger, fileName, readHandle, destData, readFileSize))
-				return false;
-			destGuard.Cancel();
-
-			out.memoryHandle = destMapping;
-			out.storedSize = readFileSize;
-			out.memoryOffset = 0;
-			out.isIndependent = true;
-			out.dropAfterUse = true; // This is only used for cache client right now.. so we know this is an output file that can be dropped
-			return true;
-		}
-
-		FileAccessor destinationFile(m_logger, casFile);
-		if (!destinationFile.CreateWrite(false, DefaultAttributes(), readFileSize, m_tempPath.data))
-			return false;
-
-		u8* slot= m_bufferSlots.Pop();
-		auto _ = MakeGuard([&](){ m_bufferSlots.Push(slot); });
-		u64 left = readFileSize;
-
-		while (left)
-		{
-			u32 toRead = u32(Min(left, BufferSlotSize));
-			if (!ReadFile(m_logger, fileName, readHandle, slot, toRead))
-				return false;
-			if (!destinationFile.Write(slot, toRead))
-				return false;
-
-			left -= toRead;
-		}
-
-		if (!destinationFile.Close())
-			return false;
-
-		out.storedSize = readFileSize;
-		return true;
+		return copyStoredPayload(readHandle, readFileSize, useMapping, useMapping);
 	}
 
 	bool StorageImpl::WriteCasFile(WriteCasResult& out, const tchar* fileName, const CasKey& casKey, bool useMapping, DeferredSource* deferredSource, bool allowFail)
@@ -1927,6 +1979,19 @@ namespace uba
 		return true;
 	}
 
+	void StorageImpl::SetCachedFileInfo(StringKey fileNameKey, const CasKey& casKey, u64 verifiedLastWriteTime, u64 verifiedSize)
+	{
+		UBA_ASSERT(casKey != CasKeyZero && casKey != CasKeyInvalid);
+
+		FileEntry& fileEntry = GetOrCreateFileEntry(fileNameKey);
+		SCOPED_FUTEX(fileEntry.lock, entryLock);
+		fileEntry.casKey = AsCompressed(casKey, m_storeCompressed);
+		fileEntry.size = verifiedSize;
+		fileEntry.lastWritten = verifiedLastWriteTime;
+		fileEntry.verified = true;
+		fileEntry.isTemp = false;
+	}
+
 	bool StorageImpl::StoreCasFile(CasKey& out, const tchar* fileName, const CasKey& casKeyOverride, bool deferCreation)
 	{
 		return StoreCasFile(out, fileName, casKeyOverride, deferCreation, nullptr);
@@ -2039,14 +2104,28 @@ namespace uba
 		{
 			if (externalMapping.handle.IsValid())
 			{
-				MemoryMappingScope scope(m_logger, m_sharedMemory);
-				u8* fileMem = scope.MapView(TC("StoreCasFile"), externalMapping.handle, externalMapping.offset, externalMapping.size, fileName);
-				if (!fileMem)
-					return false;
-				if (fileSize > sizeof(CompressedFileHeader) && ((CompressedFileHeader*)fileMem)->IsValid())
-					fileEntry.casKey = ((CompressedFileHeader*)fileMem)->casKey;
+				SharedMemoryBuffer readBuffer;
+				if (m_sharedMemory.GetMemoryBuffer(readBuffer, externalMapping.handle, externalMapping.offset, externalMapping.size))
+				{
+					CompressedFileHeader header(CasKeyZero);
+					if (fileSize > sizeof(header) && !readBuffer.ReadMemory(&header, 0, sizeof(header)))
+						return false;
+					if (fileSize > sizeof(header) && header.IsValid())
+						fileEntry.casKey = header.casKey;
+					else
+						fileEntry.casKey = CalculateCasKey(readBuffer, m_storeCompressed);
+				}
 				else
-					fileEntry.casKey = CalculateCasKey(fileMem, externalMapping.size, m_storeCompressed);
+				{
+					MemoryMappingScope scope(m_logger, m_sharedMemory);
+					u8* fileMem = scope.MapView(TC("StoreCasFile"), externalMapping.handle, externalMapping.offset, externalMapping.size, fileName);
+					if (!fileMem)
+						return false;
+					if (fileSize > sizeof(CompressedFileHeader) && ((CompressedFileHeader*)fileMem)->IsValid())
+						fileEntry.casKey = ((CompressedFileHeader*)fileMem)->casKey;
+					else
+						fileEntry.casKey = CalculateCasKey(fileMem, externalMapping.size, m_storeCompressed);
+				}
 			}
 			else
 			{
@@ -2655,6 +2734,13 @@ namespace uba
 
 		if (m_externalFileMappingsProvider && m_externalFileMappingsProvider(externalMapping, fileNameKey, fileName))
 		{
+			SharedMemoryBuffer readBuffer;
+			if (m_sharedMemory.GetMemoryBuffer(readBuffer, externalMapping.handle, externalMapping.offset, externalMapping.size))
+			{
+				out = CalculateCasKey(readBuffer, true);
+				return out != CasKeyZero;
+			}
+
 			MemoryMappingScope scope(m_logger, m_sharedMemory);
 			u8* fileMem = scope.MapView(TC("CalculateCasKey"), externalMapping.handle, externalMapping.offset, externalMapping.size, fileName);
 			if (!fileMem)
@@ -3133,6 +3219,13 @@ namespace uba
 		StorageStats& stats = Stats();
 		TimerScope ts(stats.calculateCasKey);
 		return uba::CalculateCasKey(fileMem, fileSize, storeCompressed, &m_workManager, nullptr);
+	}
+
+	CasKey StorageImpl::CalculateCasKey(const SharedMemoryBuffer& fileMem, bool storeCompressed)
+	{
+		StorageStats& stats = Stats();
+		TimerScope ts(stats.calculateCasKey);
+		return uba::CalculateCasKey(fileMem, storeCompressed, &m_workManager, nullptr);
 	}
 
 	CasKey StorageImpl::CalculateCasKey(const tchar* fileName, FileHandle fileHandle, u64 fileSize, bool storeCompressed)

@@ -15,6 +15,7 @@ namespace uba
 	class Storage;
 	class WorkManager;
 	struct BufferCache;
+	struct SharedMemoryBuffer;
 	struct StorageStats;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -26,6 +27,7 @@ namespace uba
 	u8 GetCompressionLevel(const tchar* str);
 
 	CasKey CalculateCasKey(const u8* fileMem, u64 fileSize, bool storeCompressed, WorkManager* workManager, const tchar* hint);
+	CasKey CalculateCasKey(const SharedMemoryBuffer& fileMem, bool storeCompressed, WorkManager* workManager, const tchar* hint);
 	bool SendBatchMessages(Logger& logger, NetworkClient& client, u16 fetchId, u8* slot, u64 capacity, u64 left, u32 messageMaxSize, u32& readIndex, u32& responseSize, const Function<bool()>& runInWaitFunc = {}, const tchar* hint = TC(""), u32* outError = nullptr, const Function<bool(u64)>& progressFunc = {}, u32 fetchSegmentsBatchCount = 1); // 1 = one FetchSegment per segment; 0 = batched FetchSegments messages with auto size (two batches per connection); >1 = batched with that fixed size. Batching requires the server to have announced support
 	bool SendFile(Logger& logger, NetworkClient& client, WorkManager* workManager, const CasKey& casKey, const u8* sourceMem, u64 sourceSize, const tchar* hint);
 
@@ -79,11 +81,12 @@ namespace uba
 	{
 		CompressWriter(Logger& l, SharedMemoryAllocator& a, BufferCache& bs, WorkManager& wm, StorageStats& s, u8 cc = DefaultCompressor, u8 ccl = DefaultCompressionLevel, bool avof = false);
 
-		bool CompressToFile(u64& outCompressedSize, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* toFile, const void* header, u64 headerSize, u64 lastWriteTime, const tchar* tempPath);
+		bool CompressToFile(u64& outCompressedSize, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* toFile, const void* header, u64 headerSize, u64 lastWriteTime, const tchar* tempPath, const SharedMemoryBuffer* readBuffer = nullptr, const Function<bool(FileAccessor&)>& finalize = {});
 		bool CompressToMapping(SharedMemoryHandle& outMappingHandle, u64& outMappingSize, u8* readMem, u64 fileSize, const tchar* hint);
+		bool CompressToMapping(SharedMemoryHandle& outMappingHandle, u64& outMappingSize, const SharedMemoryBuffer& readBuffer, const tchar* hint);
 		bool CompressToMappingFromFile(SharedMemoryHandle& outMappingHandle, u64& outMappingSize, FileHandle readHandle, u64 fileSize, const tchar* hint);
-		bool CompressFromMem(LinearWriter& destination, u32 workCount, const u8* uncompressedData, u64 fileSize, u64 maxUncompressedBlock, u64& totalWritten);
-		bool CompressFromMemOrFile(LinearWriter& destination, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize);
+		bool CompressFromMem(LinearWriter& destination, u32 workCount, const u8* uncompressedData, const SharedMemoryBuffer* readBuffer, u64 fileSize, u64 maxUncompressedBlock, u64& totalWritten);
+		bool CompressFromMemOrFile(LinearWriter& destination, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const SharedMemoryBuffer* readBuffer = nullptr);
 
 		Logger& m_logger;
 		SharedMemoryAllocator& m_allocator;
