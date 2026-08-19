@@ -1325,7 +1325,7 @@ void USocialToolkit::HandlePartyInviteReceived(const FUniqueNetId& LocalUserId, 
 				if (IsInviteAllowedFromUser(User, Invite))
 				{
 #if PARTY_PLATFORM_INVITE_PERMISSIONS
-					CanReceiveInviteFrom(User, Invite, [this, Invite, UserId = User.GetUserId(ESocialSubsystem::Primary)](const bool bResult)
+					CanReceiveInviteFrom(User, FUserPlatform(Invite->GetSourcePlatform()), [this, Invite, UserId = User.GetUserId(ESocialSubsystem::Primary)](const bool bResult)
 					{
 						// Check whether the invitation was removed while the async check was completing.
 						if (PartyInvitations.Find(Invite) == nullptr)

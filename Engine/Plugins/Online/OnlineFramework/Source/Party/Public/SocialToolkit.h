@@ -155,6 +155,10 @@ public:
 	UE_API virtual void NotifyPartyInviteReceived(USocialUser& SocialUser, const IOnlinePartyJoinInfo& Invite);
 	UE_API virtual void NotifyPartyInviteRemoved(USocialUser& SocialUser, const IOnlinePartyJoinInfo& Invite);
 
+#if PARTY_PLATFORM_INVITE_PERMISSIONS
+	UE_API void CanReceiveInviteFrom(USocialUser& SocialUser, const FUserPlatform& SourcePlatform, TFunction<void(const bool /*bResult*/)>&& CompletionFunc);
+#endif
+
 	/**
 	 * Can we automatically re-create a persistent party, for example on party join failure or on party kick?
 	 * Typically you will want to, so the user always has a party, but there may be scenarios where you want to delay
@@ -286,10 +290,6 @@ private:	// Handlers
 	UE_API void HandlePartyInviteReceived(const FUniqueNetId& LocalUserId, const IOnlinePartyJoinInfo& Invite);
 	UE_API void HandlePartyInviteRemoved(const FUniqueNetId& LocalUserId, const IOnlinePartyJoinInfo& Invite, EPartyInvitationRemovedReason Reason);
 	UE_API void HandlePartyDataReceived(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, const FName& Namespace, const FOnlinePartyData& PartyData);
-
-#if PARTY_PLATFORM_INVITE_PERMISSIONS
-	UE_API void CanReceiveInviteFrom(USocialUser& SocialUser, const IOnlinePartyJoinInfoConstRef& Invite, TFunction<void(const bool /*bResult*/)>&& CompletionFunc);
-#endif
 
 	UE_API void HandleBlockPlayerComplete(int32 LocalUserNum, bool bWasSuccessful, const FUniqueNetId& BlockedPlayerID, const FString& ListName, const FString& ErrorStr, ESocialSubsystem SubsystemType);
 	UE_API void HandleUnblockPlayerComplete(int32 LocalUserNum, bool bWasSuccessful, const FUniqueNetId& UnblockedPlayerID, const FString& ListName, const FString& ErrorStr, ESocialSubsystem SubsystemType);

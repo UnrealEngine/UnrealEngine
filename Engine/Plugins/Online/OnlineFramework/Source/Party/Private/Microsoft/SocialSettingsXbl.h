@@ -31,5 +31,5 @@ private:
 
 	/** Should GDK permissions be checked for invites received from non-xbl users */
 	UPROPERTY(config)
-	bool bApplyPlatformInvitePermissionsCrossplay = false;
+	bool bApplyPlatformInvitePermissionsCrossplay = true;
 };

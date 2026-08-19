@@ -13,7 +13,7 @@
 #include "OnlineUserInterfaceGDK.h"
 #include "SocialSettingsXbl.h"
 
-void USocialToolkit::CanReceiveInviteFrom(USocialUser& User, const IOnlinePartyJoinInfoConstRef& Invite, TFunction<void(const bool /*bResult*/)>&& CompletionFunc)
+void USocialToolkit::CanReceiveInviteFrom(USocialUser& User, const FUserPlatform& SourcePlatform, TFunction<void(const bool /*bResult*/)>&& CompletionFunc)
 {	
 	bool bQueryStarted = false;
 	if (FOnlineSubsystemGDK* OssGDK = static_cast<FOnlineSubsystemGDK*>(IOnlineSubsystem::Get(GDK_SUBSYSTEM)))
@@ -25,7 +25,7 @@ void USocialToolkit::CanReceiveInviteFrom(USocialUser& User, const IOnlinePartyJ
 			{
 				// Need to work out if the invite is from the same platform, so we know which permissions API to call, the one for GDK users, or the one for cross platform
 				const FString LocalExternalAccountType = FUserPlatform(IOnlineSubsystem::GetLocalPlatformName()).GetPlatformDescription().ExternalAccountType;
-				const FString InviterExternalAccountType = FUserPlatform(Invite->GetSourcePlatform()).GetPlatformDescription().ExternalAccountType;
+				const FString InviterExternalAccountType = SourcePlatform.GetPlatformDescription().ExternalAccountType;
 
 				if(LocalExternalAccountType == InviterExternalAccountType
 					&& USocialSettingsXbl::ShouldApplyPlatformInvitePermissionsLive())
