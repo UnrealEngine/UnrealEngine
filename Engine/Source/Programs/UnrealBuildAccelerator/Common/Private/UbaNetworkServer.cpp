@@ -372,6 +372,7 @@ namespace uba
 					auto& entry = *it;
 					if (entry.expirationTime < time)
 					{
+						Crypto::DestroyKey(entry.key);
 						it = keys.erase(it);
 						continue;
 					}
@@ -1102,6 +1103,18 @@ namespace uba
 		if (key == InvalidCryptoKey)
 			return false;
 		SCOPED_FUTEX(m_cryptoKeysLock, lock);
+		// Non-crypto servers can still receive keys through HTTP, so registration must drive expiry too.
+		u64 time = GetTime();
+		for (auto it = m_cryptoKeys.begin(); it != m_cryptoKeys.end();)
+		{
+			if (it->expirationTime >= time)
+			{
+				++it;
+				continue;
+			}
+			Crypto::DestroyKey(it->key);
+			it = m_cryptoKeys.erase(it);
+		}
 		m_cryptoKeys.push_back(CryptoEntry{key, expirationTime, cryptoUserData});
 		return true;
 	}
