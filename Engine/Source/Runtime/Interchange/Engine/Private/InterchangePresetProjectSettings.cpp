@@ -69,10 +69,35 @@ void UInterchangePresetProjectSettings::PostInitProperties()
 	SetFlags(RF_Transactional);
 }
 
+#if WITH_EDITOR
+void UInterchangePresetProjectSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	const FName PropertyName = PropertyChangedEvent.MemberProperty ? PropertyChangedEvent.MemberProperty->GetFName() : NAME_None;
+
+	// Deleting or renaming a profile can leave the editor settings' "Used Preset Group" pointing at a profile
+	// that no longer exists. Re-validate it so it falls back to the Default profile.
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UInterchangePresetProjectSettings, Profiles))
+	{
+		if (UInterchangeEditorSettings* EditorSettings = GetMutableDefault<UInterchangeEditorSettings>())
+		{
+			EditorSettings->UpdateUsedPresetGroupName();
+			EditorSettings->SaveConfig();
+		}
+	}
+}
+#endif
+
 void UInterchangePresetProjectSettings::PostReloadConfig(FProperty* PropertyThatWasLoaded)
 {
 	Super::PostReloadConfig(PropertyThatWasLoaded);
 	OnSettingsReloadedDelegate.Broadcast();
+
+	if (UInterchangeEditorSettings* EditorSettings = GetMutableDefault<UInterchangeEditorSettings>())
+	{
+		EditorSettings->UpdateUsedPresetGroupName();
+	}
 }
 
 UInterchangePresetProjectSettings::FOnSettingsReloaded& UInterchangePresetProjectSettings::OnSettingsReloaded()

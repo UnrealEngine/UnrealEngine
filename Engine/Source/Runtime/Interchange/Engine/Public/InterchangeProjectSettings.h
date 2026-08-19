@@ -287,6 +287,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Groups")
 	const FName& GetUsedPresetGroupName() const { return UsedPresetGroupName; }
 
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Groups")
+	void SetUsedPresetGroupName(const FName& InUsedPresetGroupName) { UsedPresetGroupName = InUsedPresetGroupName; }
+
 	void UpdateUsedGroupName();
 
 	/** Defaults UsedPresetGroupName to the Default profile from UInterchangePresetProjectSettings when it is unset or no longer valid. */

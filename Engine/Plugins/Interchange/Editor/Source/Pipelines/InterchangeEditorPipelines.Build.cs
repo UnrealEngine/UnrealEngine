@@ -23,6 +23,8 @@ namespace UnrealBuildTool.Rules
 					"AssetDefinition",
 					"AssetTools",
 					"BlueprintGraph",
+					"ContentBrowser",
+					"ContentBrowserData",
 					"EngineAssetDefinitions",
 					"EditorFramework",
 					"InputCore",

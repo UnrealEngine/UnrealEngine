@@ -8,6 +8,10 @@
 #include "Styling/SlateTypes.h"
 #include "Widgets/Views/SListView.h"
 
+class IPropertyHandle;
+class SInterchangePresetList;
+class UInterchangeImportPresetAsset;
+
 class FInterchangePresetSettingsCustomization : public IDetailCustomization, public FSelfRegisteringEditorUndoClient
 {
 public:
@@ -45,14 +49,14 @@ private:
 	TObjectPtr<UInterchangePresetProjectSettings> SettingsCDO;
 	TSharedPtr<SHorizontalBox> ProfileBar;
 	TSharedPtr<SListView<int32>> PresetListView;
-	TSharedPtr<class SInterchangePresetList> PresetWidget;
+	TSharedPtr<SInterchangePresetList> PresetWidget;
 
 	// Handle to the Profiles array property in order for the settings editor to write them to config files
-	TSharedPtr<class IPropertyHandle> ProfilesHandle;
+	TSharedPtr<IPropertyHandle> ProfilesHandle;
 
 	// Handle to the DefaultProfile property so edits to the Default profile are notified and persisted the
 	// same way Profiles entries are (it is a separate property from the Profiles array).
-	TSharedPtr<class IPropertyHandle> DefaultProfileHandle;
+	TSharedPtr<IPropertyHandle> DefaultProfileHandle;
 
 	// Tint "SegmentedCombo.Right" with the same Primary colors as the active left segment uses.
 	FComboButtonStyle ActiveTabComboStyle;
@@ -66,14 +70,14 @@ public:
 	SLATE_BEGIN_ARGS(SInterchangePresetList){}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UInterchangePresetProjectSettings* InSettings, TSharedPtr<class IPropertyHandle> InProfilesHandle, TSharedPtr<class IPropertyHandle> InDefaultProfileHandle);
+	void Construct(const FArguments& InArgs, UInterchangePresetProjectSettings* InSettings, TSharedPtr<IPropertyHandle> InProfilesHandle, TSharedPtr<IPropertyHandle> InDefaultProfileHandle);
 
 	void Refresh();
 	private:
 
 	// Returns the property handle that owns the active profile (DefaultProfile when the Default profile is
 	// active, otherwise the Profiles array) so preset edits notify and persist the correct property.
-	TSharedPtr<class IPropertyHandle> GetActiveProfileHandle() const;
+	TSharedPtr<IPropertyHandle> GetActiveProfileHandle() const;
 
 	struct FRowItem
 	{
@@ -86,10 +90,16 @@ public:
 	void OnEmptyClicked();
 	void BuildSource();
 
-	// Resolves a PresetAsset for a row index, or null if out of range
+	FOptionalSize GetListMaxHeight() const;
+
+	// Resolves a FInterchangeImportPresetAssetSettings for a row index, or null if out of range
 	// (e.g. after "Reset to Defaults" reallocates/shrinks the array).
 	// Never returns a stale pointer.
-	FInterchangeImportPresetAssetSettings* ResolveAsset(int32 Index) const;
+	FInterchangeImportPresetAssetSettings* ResolvePresetAssetSettings(int32 Index) const;
+
+	// Loads (or resolves if already in memory) the UInterchangeImportPresetAsset referenced by the row,
+	// so read-only rows can display its translator class and import type. Null if unset or not loadable.
+	const UInterchangeImportPresetAsset* ResolvePresetAssetObject(int32 Index) const;
 
 private:
 
@@ -97,6 +107,7 @@ private:
 	TSharedPtr<class IPropertyHandle> ProfilesHandle;
 	TSharedPtr<class IPropertyHandle> DefaultProfileHandle;
 	TSharedPtr<SListView<TSharedPtr<FRowItem>>> ListView;
+	TSharedPtr<class SBox> ListContainer;
 	TArray<TSharedPtr<FRowItem>> Items;
 	TArray<TSharedPtr<EInterchangeImportPreset>> EnumOptions;
 	TSharedPtr<class SSearchBox> SearchBox;

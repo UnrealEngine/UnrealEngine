@@ -5,8 +5,10 @@
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "InterchangeImportPresetAsset.h"
+#include "InterchangeProjectSettings.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyHandle.h"
@@ -346,17 +348,69 @@ TSharedRef<SWidget> FInterchangePresetSettingsCustomization::CreateProfileTab(in
 
 				const FString NewName = NewText.ToString().TrimStartAndEnd();
 
-				if (NewName.IsEmpty() || NewName == SettingsCDO->GetProfile(Index).ProfileName)
+				const FString OldName = SettingsCDO->GetProfile(Index).ProfileName;
+
+				if (NewName.IsEmpty() || NewName == OldName)
 				{
 					return;
 				}
 
-				FScopeNotifyProfileChange(ProfilesHandle, [this, Index, &NewName]()
+				// Update the UInterchangeEditorSettings::UsedPresetGroupName after a renaming
+				UInterchangeEditorSettings* EditorSettings = GetMutableDefault<UInterchangeEditorSettings>();
+				const bool bRenameGroupName= EditorSettings && EditorSettings->GetUsedPresetGroupName() == FName(*OldName);
+
+				FScopeNotifyProfileChange(ProfilesHandle, [this, Index, &NewName, EditorSettings, bRenameGroupName]()
 				{
 					SettingsCDO->Modify();
 					SettingsCDO->GetProfile(Index).ProfileName = NewName;
+
+					if (bRenameGroupName)
+					{
+						EditorSettings->Modify();
+						EditorSettings->SetUsedPresetGroupName(FName(*NewName));
+					}
 				});
 				RefreshProfileBar();
+			})
+		.OnVerifyTextChanged_Lambda(
+			[this, Index, bIsDefault](const FText& InText, FText& OutErrorMessage)
+			{
+				const FString NewName = InText.ToString().TrimStartAndEnd();
+
+				if (NewName.IsEmpty())
+				{
+					OutErrorMessage = NSLOCTEXT("InterchangePresetSettings", "EmptyProfileName", "Name cannot be empty");
+					return false;
+				}
+				
+				if (!FName::IsValidXName(NewName, INVALID_LONGPACKAGE_CHARACTERS INVALID_OBJECTNAME_CHARACTERS, &OutErrorMessage))
+				{
+					return false;
+				}
+
+				const FText DuplicateError = NSLOCTEXT("InterchangePresetSettings", "DuplicateProfileName", "A profile with this name already exists");
+
+				if (!bIsDefault && SettingsCDO->DefaultProfile.ProfileName.Equals(NewName, ESearchCase::IgnoreCase))
+				{
+					OutErrorMessage = DuplicateError;
+					return false;
+				}
+
+				for (int32 ProfileIndex = 0; ProfileIndex < SettingsCDO->Profiles.Num(); ++ProfileIndex)
+				{
+					if (ProfileIndex == Index)
+					{
+						continue;
+					}
+
+					if (SettingsCDO->Profiles[ProfileIndex].ProfileName.Equals(NewName, ESearchCase::IgnoreCase))
+					{
+						OutErrorMessage = DuplicateError;
+						return false;
+					}
+				}
+
+				return true;
 			})
 		.ColorAndOpacity(FSlateColor::UseForeground());
 
@@ -606,7 +660,7 @@ void SInterchangePresetList::Construct(const FArguments&, UInterchangePresetProj
 								[
 									SAssignNew(SearchBox, SSearchBox)
 										.HintText(FText::FromString(TEXT("Search Presets")))
-										.ToolTipText(FText::FromString(TEXT("Filter presets by asset name")))
+										.ToolTipText(FText::FromString(TEXT("Filter presets by asset name and/or translator class")))
 										.OnTextChanged_Lambda(
 											[this](const FText& NewText)
 											{
@@ -663,14 +717,19 @@ void SInterchangePresetList::Construct(const FArguments&, UInterchangePresetProj
 						]
 				]
 
-			// List
+			// Bound the list height so the SListView scrolls internally with its own scrollbar,
+			// The max height is computed dynamically to fill the panel down to the bottom of the window.
 			+ SVerticalBox::Slot()
-				.FillHeight(1.f)
+				.AutoHeight()
 				[
-					SAssignNew(ListView, SListView<TSharedPtr<FRowItem>>)
-						.ListItemsSource(&Items)
-						.OnGenerateRow(this, &SInterchangePresetList::OnGenerateRow)
-						.SelectionMode(ESelectionMode::None)
+					SAssignNew(ListContainer, SBox)
+						.MaxDesiredHeight(this, &SInterchangePresetList::GetListMaxHeight)
+						[
+							SAssignNew(ListView, SListView<TSharedPtr<FRowItem>>)
+								.ListItemsSource(&Items)
+								.OnGenerateRow(this, &SInterchangePresetList::OnGenerateRow)
+								.SelectionMode(ESelectionMode::None)
+						]
 				]
 		];
 }
@@ -683,6 +742,45 @@ void SInterchangePresetList::Refresh()
 	{
 		ListView->RequestListRefresh();
 	}
+}
+
+FOptionalSize SInterchangePresetList::GetListMaxHeight() const
+{
+	constexpr float FallbackHeight = 300.f;
+	constexpr float MinHeight = 120.f;
+	constexpr float BottomMargin = 40.f;
+
+	if (!ListContainer.IsValid())
+	{
+		return FOptionalSize(FallbackHeight);
+	}
+
+	const FGeometry& ListGeometry = ListContainer->GetTickSpaceGeometry();
+	const FVector2D LocalSize = ListGeometry.GetLocalSize();
+	if (LocalSize.X <= 0.f)
+	{
+		return FOptionalSize(FallbackHeight);
+	}
+
+	TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(ListContainer.ToSharedRef());
+	if (!Window.IsValid())
+	{
+		return FOptionalSize(FallbackHeight);
+	}
+
+	const FGeometry& WindowGeometry = Window->GetTickSpaceGeometry();
+	const float ListTopAbsolute = ListGeometry.GetAbsolutePosition().Y;
+	const float WindowBottomAbsolute = WindowGeometry.GetAbsolutePosition().Y + WindowGeometry.GetAbsoluteSize().Y;
+
+	// Convert the absolute space available below the list into local units for the desired-size constraint.
+	const float AbsolutePerLocal = ListGeometry.GetAbsoluteSize().X / LocalSize.X;
+	if (AbsolutePerLocal <= 0.f)
+	{
+		return FOptionalSize(FallbackHeight);
+	}
+
+	const float AvailableLocal = (WindowBottomAbsolute - ListTopAbsolute) / AbsolutePerLocal - BottomMargin;
+	return FOptionalSize(FMath::Max(AvailableLocal, MinHeight));
 }
 
 TSharedRef<ITableRow> SInterchangePresetList::OnGenerateRow(TSharedPtr<FRowItem> Item, const TSharedRef<STableViewBase>& OwnerTable)
@@ -720,7 +818,7 @@ TSharedRef<ITableRow> SInterchangePresetList::OnGenerateRow(TSharedPtr<FRowItem>
 									.Text_Lambda(
 										[this, Item]()
 										{
-											if (const FInterchangeImportPresetAssetSettings* Asset = ResolveAsset(Item->Index))
+											if (const FInterchangeImportPresetAssetSettings* Asset = ResolvePresetAssetSettings(Item->Index))
 											{
 												if (!Asset->GetPresetAsset().IsNull())
 												{
@@ -771,7 +869,103 @@ TSharedRef<ITableRow> SInterchangePresetList::OnGenerateRow(TSharedPtr<FRowItem>
 							]
 					]
 
-					// Field row 1: Preset Asset picker
+					// Field row 1: Translator Class Path (read-only, class short name only)
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(FieldPadding)
+					[
+						SNew(SHorizontalBox)
+
+							// Name column
+							+ SHorizontalBox::Slot()
+							.FillWidth(NameColumnFill)
+							.VAlign(VAlign_Center)
+							.Padding(2.f, 0.f, 8.f, 0.f)
+							[
+								SNew(STextBlock)
+									.Text(FText::FromString("Translator"))
+									.Font(IDetailLayoutBuilder::GetDetailFont())
+							]
+
+							// 1px vertical separator, like the details-view column divider
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							[
+								SNew(SSeparator)
+									.Orientation(Orient_Vertical)
+									.Thickness(1.f)
+							]
+
+							// Value column
+							+ SHorizontalBox::Slot()
+							.FillWidth(ValueColumnFill)
+							.VAlign(VAlign_Center)
+							.Padding(8.f, 0.f, 0.f, 0.f)
+							[
+								SNew(STextBlock)
+									.Font(IDetailLayoutBuilder::GetDetailFont())
+									.Text_Lambda(
+										[this, Item]()
+										{
+											if (const UInterchangeImportPresetAsset* PresetAsset = ResolvePresetAssetObject(Item->Index))
+											{
+												return FText::FromString(PresetAsset->GetPathName());
+											}
+
+											return FText::GetEmpty();
+										})
+							]
+					]
+
+					// Field row 2: Import Type (read-only text)
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(FieldPadding)
+					[
+						SNew(SHorizontalBox)
+
+							// Name column
+							+ SHorizontalBox::Slot()
+							.FillWidth(NameColumnFill)
+							.VAlign(VAlign_Center)
+							.Padding(2.f, 0.f, 8.f, 0.f)
+							[
+								SNew(STextBlock)
+									.Text(FText::FromString("Import Type"))
+									.Font(IDetailLayoutBuilder::GetDetailFont())
+							]
+
+							// 1px vertical separator, like the details-view column divider
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							[
+								SNew(SSeparator)
+									.Orientation(Orient_Vertical)
+									.Thickness(1.f)
+							]
+
+							// Value column
+							+ SHorizontalBox::Slot()
+							.FillWidth(ValueColumnFill)
+							.VAlign(VAlign_Center)
+							.Padding(8.f, 0.f, 0.f, 0.f)
+							[
+								SNew(STextBlock)
+									.Font(IDetailLayoutBuilder::GetDetailFont())
+									.Text_Lambda(
+										[this, Item]()
+										{
+											if (const UInterchangeImportPresetAsset* PresetAsset = ResolvePresetAssetObject(Item->Index))
+											{
+												return UEnum::GetDisplayValueAsText(PresetAsset->ImportType);
+											}
+
+											return FText::GetEmpty();
+										})
+							]
+					]
+
+					// Field row 3: Preset Asset picker
 					+ SVerticalBox::Slot()
 					.AutoHeight()
 					.Padding(FieldPadding)
@@ -821,9 +1015,14 @@ TSharedRef<ITableRow> SInterchangePresetList::OnGenerateRow(TSharedPtr<FRowItem>
 											{
 												return false;
 											}
+											
+											UInterchangeImportPresetAsset* CurrentPresetAsset = Cast<UInterchangeImportPresetAsset>(AssetData.GetAsset());
+											if (!CurrentPresetAsset)
+											{
+												return false;
+											}
 
 											const TArray<FInterchangeImportPresetAssetSettings>& Assets = SettingsCDO->GetActiveProfile().PresetAssets;
-											const FSoftObjectPath CurrentPath = AssetData.GetSoftObjectPath();
 
 											for (int32 Index = 0; Index < Assets.Num(); ++Index)
 											{
@@ -832,9 +1031,13 @@ TSharedRef<ITableRow> SInterchangePresetList::OnGenerateRow(TSharedPtr<FRowItem>
 													continue;
 												}
 
-												if (Assets[Index].GetPresetAsset() == CurrentPath)
+												if (UInterchangeImportPresetAsset* PresetAsset = Cast<UInterchangeImportPresetAsset>(Assets[Index].GetPresetAsset().TryLoad()))
 												{
-													return true;
+													if (CurrentPresetAsset->GetTranslatorClassPath() == PresetAsset->GetTranslatorClassPath() &&
+														CurrentPresetAsset->ImportType == PresetAsset->ImportType)
+													{
+														return true;
+													}
 												}
 											}
 
@@ -843,7 +1046,7 @@ TSharedRef<ITableRow> SInterchangePresetList::OnGenerateRow(TSharedPtr<FRowItem>
 									.ObjectPath_Lambda(
 										[this, Item]()
 										{
-											if (const FInterchangeImportPresetAssetSettings* Asset = ResolveAsset(Item->Index))
+											if (const FInterchangeImportPresetAssetSettings* Asset = ResolvePresetAssetSettings(Item->Index))
 											{
 												return Asset->GetPresetAsset().GetAssetPathString();
 											}
@@ -853,7 +1056,7 @@ TSharedRef<ITableRow> SInterchangePresetList::OnGenerateRow(TSharedPtr<FRowItem>
 									.OnObjectChanged_Lambda(
 										[this, Item](const FAssetData& Data)
 										{
-											if (FInterchangeImportPresetAssetSettings* Asset = ResolveAsset(Item->Index))
+											if (FInterchangeImportPresetAssetSettings* Asset = ResolvePresetAssetSettings(Item->Index))
 											{
 												FScopeNotifyProfileChange(GetActiveProfileHandle(), [this, Asset, &Data]()
 												{
@@ -865,7 +1068,7 @@ TSharedRef<ITableRow> SInterchangePresetList::OnGenerateRow(TSharedPtr<FRowItem>
 							]
 					]
 
-					// Field row 2: Show Dialog On enum
+					// Field row 4: Show Dialog On enum
 					+ SVerticalBox::Slot()
 					.AutoHeight()
 					.Padding(FieldPadding)
@@ -910,7 +1113,7 @@ TSharedRef<ITableRow> SInterchangePresetList::OnGenerateRow(TSharedPtr<FRowItem>
 										{
 											if (NewValue.IsValid())
 											{
-												if (FInterchangeImportPresetAssetSettings* Asset = ResolveAsset(Item->Index))
+												if (FInterchangeImportPresetAssetSettings* Asset = ResolvePresetAssetSettings(Item->Index))
 												{
 													FScopeNotifyProfileChange(GetActiveProfileHandle(), [this, Asset, NewValue]()
 													{
@@ -924,7 +1127,7 @@ TSharedRef<ITableRow> SInterchangePresetList::OnGenerateRow(TSharedPtr<FRowItem>
 										SNew(STextBlock).Text_Lambda(
 											[this, Item]()
 											{
-												if (const FInterchangeImportPresetAssetSettings* Asset = ResolveAsset(Item->Index))
+												if (const FInterchangeImportPresetAssetSettings* Asset = ResolvePresetAssetSettings(Item->Index))
 												{
 													return UEnum::GetDisplayValueAsText(Asset->GetShowDialogOn());
 												}
@@ -1010,11 +1213,28 @@ void SInterchangePresetList::BuildSource()
 	// Display newest-first added preset
 	for (int32 Index = PresetAssets.Num() - 1; Index >= 0; --Index)
 	{
-		// Filter by preset asset name (case-insensitive). An unset asset has an empty name, so it is
-		// hidden while a filter is active. Empty filter shows every row.
-		if (!FilterString.IsEmpty() && !PresetAssets[Index].GetPresetAsset().GetAssetName().Contains(FilterString))
+		// Filter (case-insensitive) by preset asset name, and by the asset's TranslatorClassPath. An unset
+		// asset has an empty name, so it is hidden while a filter is active. Empty filter shows every row.
+		if (!FilterString.IsEmpty())
 		{
-			continue;
+			const FSoftObjectPath& PresetAssetPath = PresetAssets[Index].GetPresetAsset();
+
+			bool bMatchesFilter = PresetAssetPath.GetAssetName().Contains(FilterString);
+
+			// Only load the asset to inspect its translator class when the cheaper name match failed.
+			if (!bMatchesFilter)
+			{
+				if (const UInterchangeImportPresetAsset* PresetAsset = Cast<UInterchangeImportPresetAsset>(PresetAssetPath.TryLoad()))
+				{
+					const FSoftClassPath& TranslatorClassPath = PresetAsset->GetTranslatorClassPath();
+					bMatchesFilter = !TranslatorClassPath.IsNull() && TranslatorClassPath.ToString().Contains(FilterString);
+				}
+			}
+
+			if (!bMatchesFilter)
+			{
+				continue;
+			}
 		}
 
 		Items.Add(MakeShared<FRowItem>(FRowItem{ Index }));
@@ -1033,7 +1253,7 @@ TSharedPtr<IPropertyHandle> SInterchangePresetList::GetActiveProfileHandle() con
 	return ProfilesHandle;
 }
 
-FInterchangeImportPresetAssetSettings* SInterchangePresetList::ResolveAsset(int32 Index) const
+FInterchangeImportPresetAssetSettings* SInterchangePresetList::ResolvePresetAssetSettings(int32 Index) const
 {
 	if (!SettingsCDO)
 	{
@@ -1042,4 +1262,22 @@ FInterchangeImportPresetAssetSettings* SInterchangePresetList::ResolveAsset(int3
 
 	TArray<FInterchangeImportPresetAssetSettings>& Assets = SettingsCDO->GetActiveProfile().PresetAssets;
 	return Assets.IsValidIndex(Index) ? &Assets[Index] : nullptr;
+}
+
+const UInterchangeImportPresetAsset* SInterchangePresetList::ResolvePresetAssetObject(int32 Index) const
+{
+	const FInterchangeImportPresetAssetSettings* Asset = ResolvePresetAssetSettings(Index);
+	if (!Asset)
+	{
+		return nullptr;
+	}
+
+	const FSoftObjectPath& PresetAssetPath = Asset->GetPresetAsset();
+	if (PresetAssetPath.IsNull())
+	{
+		return nullptr;
+	}
+
+	// TryLoad returns the already-in-memory object when resolved, so this is cheap once the preset is loaded.
+	return Cast<UInterchangeImportPresetAsset>(PresetAssetPath.TryLoad());
 }

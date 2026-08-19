@@ -14,9 +14,11 @@
 #include "InterchangePipelineBase.h"
 #include "InterchangePresetProjectSettingsCustomization.h"
 
+#include "AssetTextFilter.h"
 #include "AssetTypeCategories.h"
 #include "AssetToolsModule.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "ContentBrowserItem.h"
 #include "Engine/Engine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/NamePermissionList.h"
@@ -32,6 +34,52 @@ namespace UE::Interchange::Private
 		static const FName DenyListItemOwner("InterchangeUE");
 		return DenyListItemOwner;
 	}
+
+	// Filter on the InterchangeImportPresetAsset to search it also on the TranslatorClass on a FilePickerAsset dropdown
+	class FInterchangePresetTextFilterHandler : public IAssetTextFilterHandler
+	{
+	public:
+		virtual bool HandleTextFilterValue(const FContentBrowserItem& InContentBrowserItem,
+										   const FTextFilterString& InValue,
+										   const ETextFilterTextComparisonMode InTextComparisonMode,
+										   bool& bOutIsMatch) override
+		{
+			using namespace UE::Interchange::PresetAsset;
+
+			auto TryMatchTag = [&InContentBrowserItem, &InValue, InTextComparisonMode](const FName TagName, bool& bOutMatched) -> bool
+			{
+				const FContentBrowserItemDataAttributeValue AttributeValue = InContentBrowserItem.GetItemAttribute(TagName);
+				if (AttributeValue.IsValid())
+				{
+					bOutMatched = InValue.CompareFString(AttributeValue.GetValue<FString>(), InTextComparisonMode);
+					return true;
+				}
+				return false;
+			};
+
+			bool bMatched = false;
+			if (TryMatchTag(FRegistryTags::TranslatorClassTag, bMatched))
+			{
+				if (bMatched)
+				{
+					bOutIsMatch = true;
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+		virtual bool HandleTextFilterKeyValue(const FContentBrowserItem& InContentBrowserItem,
+											  const FName& InKey,
+											  const FTextFilterString& InValue,
+											  const ETextFilterComparisonOperation InComparisonOperation,
+											  const ETextFilterTextComparisonMode InTextComparisonMode,
+											  bool& bOutIsMatch) override
+		{
+			return false;
+		}
+	};
 }
 
 class FInterchangeEditorPipelinesModule : public IInterchangeEditorPipelinesModule
@@ -70,6 +118,8 @@ private:
 	FDelegateHandle PreExitHandle;
 	FDelegateHandle OnPostEngineInitHandle;
 	FDelegateHandle OnScanEndedHandle;
+
+	TUniquePtr<UE::Interchange::Private::FInterchangePresetTextFilterHandler> PresetTextFilterHandler;
 };
 
 IMPLEMENT_MODULE(FInterchangeEditorPipelinesModule, InterchangeEditorPipelines)
@@ -129,6 +179,12 @@ void FInterchangeEditorPipelinesModule::StartupModule()
 
 	InterchangeAssetCategory = AssetTools.RegisterAdvancedAssetCategory(FName(TEXT("Interchange")), NSLOCTEXT("InterchangeEditorPipelineModule", "InterchangeAssetCategoryCategoryName", "Interchange"));
 
+	if (!PresetTextFilterHandler.IsValid())
+	{
+		PresetTextFilterHandler = MakeUnique<UE::Interchange::Private::FInterchangePresetTextFilterHandler>();
+		PresetTextFilterHandler->RegisterHandler();
+	}
+
 	PreExitHandle = FCoreDelegates::OnPreExit.AddLambda([this]()
 		{
 			ReleaseResources();
@@ -167,6 +223,12 @@ void FInterchangeEditorPipelinesModule::ReleaseResources()
 	if (PreExitHandle.IsValid())
 	{
 		FCoreDelegates::OnPreExit.Remove(PreExitHandle);
+	}
+
+	if (PresetTextFilterHandler.IsValid())
+	{
+		PresetTextFilterHandler->UnregisterHandler();
+		PresetTextFilterHandler.Reset();
 	}
 
 	if (OnScanEndedHandle.IsValid())
