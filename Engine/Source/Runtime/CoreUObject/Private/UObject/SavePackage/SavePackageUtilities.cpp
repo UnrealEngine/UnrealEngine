@@ -11,6 +11,7 @@
 #include "Cooker/CookEvents.h"
 #include "CoreMinimal.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "Hash/Blake3.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -59,6 +60,8 @@ UE_TRACE_CHANNEL_DEFINE(SaveTimeChannel, "Adds extra cpu timing events that trac
 
 #if ENABLE_COOK_STATS
 #include "ProfilingDebugging/ScopedTimers.h"
+
+#include <atomic>
 
 int32 FSavePackageStats::NumPackagesSaved = 0;
 double FSavePackageStats::SavePackageTimeSec = 0.0;
@@ -805,9 +808,54 @@ bool IsProceduralSave(bool bIsCooking, const FPackagePath& TargetPackagePath, ui
 #endif
 }
 
+#if WITH_EDITOR
+// Cook-determinism probe. Tagged property serialization omits any property that compares equal to the
+// archetype, so an archetype that is fully resident in one cook and still pending load in another makes the
+// same export serialize to a different size and drops the property name from the package name table. That is
+// the shape of the delta-serialization differences seen in IncrementalValidate, so record the objects whose
+// archetype was not fully loaded at the moment their package was saved.
+DEFINE_LOG_CATEGORY_STATIC(LogCookArchetypeProbe, Display, All);
+
+static TAutoConsoleVariable<int32> CVarLogUnloadedArchetypeOnSave(
+	TEXT("cook.LogUnloadedArchetypeOnSave"),
+	0,
+	TEXT("When non-zero, log objects whose archetype still needs loading or PostLoad when their package is saved.\n")
+	TEXT("Diagnostic only; costs one integer compare per saved object while disabled."),
+	ECVF_Default);
+#endif
+
 void CallPreSave(UObject* Object, FObjectSaveContextData& ObjectSaveContext)
 {
 	SCOPED_SAVETIMER_TEXT(*WriteToString<256>(GetClassTraceScope(Object), TEXTVIEW("_PreSave")));
+#if WITH_EDITOR
+	if (CVarLogUnloadedArchetypeOnSave.GetValueOnAnyThread() != 0)
+	{
+		// Announced once per process so that a farm log with no findings is distinguishable from a farm log
+		// where the cvar never took effect. Without it, silence is ambiguous and unusable as evidence.
+		static std::atomic<bool> bAnnounced(false);
+		bool bExpected = false;
+		if (bAnnounced.compare_exchange_strong(bExpected, true))
+		{
+			UE_LOGF(LogCookArchetypeProbe, Display, "cook.LogUnloadedArchetypeOnSave is enabled; objects saved while their archetype still needs loading will be reported.");
+		}
+
+		constexpr EObjectFlags NotFullyLoadedFlags = RF_NeedLoad | RF_NeedPostLoad | RF_NeedPostLoadSubobjects;
+		if (const UObject* Archetype = Object->GetArchetype())
+		{
+			if (Archetype->HasAnyFlags(NotFullyLoadedFlags))
+			{
+				UE_LOGF(LogCookArchetypeProbe, Display,
+					"Archetype not fully loaded at save: Object='%ls' Class='%ls' Archetype='%ls' bNeedLoad=%d bNeedPostLoad=%d bNeedPostLoadSubobjects=%d",
+					*Object->GetPathName(),
+					*Object->GetClass()->GetName(),
+					*Archetype->GetPathName(),
+					Archetype->HasAnyFlags(RF_NeedLoad) ? 1 : 0,
+					Archetype->HasAnyFlags(RF_NeedPostLoad) ? 1 : 0,
+					Archetype->HasAnyFlags(RF_NeedPostLoadSubobjects) ? 1 : 0);
+			}
+		}
+	}
+#endif
 	// Reset the scope so that untagged memory allocated during PreSave shows up as Untagged rather than the caller of SavePackage
 	LLM_SCOPE(ELLMTag::Untagged);
 

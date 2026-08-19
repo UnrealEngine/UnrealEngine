@@ -29,6 +29,8 @@
 
 #include "Misc/TimeGuard.h"
 
+#include <atomic>
+
 #define LOCTEXT_NAMESPACE "LevelActor"
 
 DECLARE_CYCLE_STAT(TEXT("Destroy Actor"), STAT_DestroyActor, STATGROUP_Game);
@@ -46,6 +48,33 @@ static TAutoConsoleVariable<int32> CVarAllowDestroyNonNetworkActors(
 	1,
 	TEXT("When enabled, allows Clients in Networked Games to destroy non-networked actors (AActor::Role == ROLE_None). Does not change behavior on Servers or Standalone games.")
 );
+
+#if WITH_EDITOR
+// Cook-determinism probe. A cooked package whose actor is named Foo_CAT in one run and Foo_CAT_2 or
+// Foo_CAT_UAID_<hex> in another differs only in its name/import/export tables, which is indistinguishable
+// from a real content change downstream. SpawnActor is the only place that decision is made, so record it
+// here. Its own category because LogSpawn is suppressed during cooks.
+DEFINE_LOG_CATEGORY_STATIC(LogCookSpawnNameProbe, Display, All);
+
+static TAutoConsoleVariable<int32> CVarLogActorSpawnNameResolution(
+	TEXT("cook.LogActorSpawnNameResolution"),
+	0,
+	TEXT("When non-zero, log every actor spawn whose requested name could not be used verbatim, along with the reason.\n")
+	TEXT("Diagnostic only; costs one integer compare per spawn while disabled."),
+	ECVF_Default);
+
+// Announced once per process so that a farm log with no findings is distinguishable from a farm log where
+// the cvar never took effect. Without it, silence is ambiguous and unusable as evidence.
+static void LogActorSpawnNameProbeEnabledOnce()
+{
+	static std::atomic<bool> bAnnounced(false);
+	bool bExpected = false;
+	if (bAnnounced.compare_exchange_strong(bExpected, true))
+	{
+		UE_LOGF(LogCookSpawnNameProbe, Display, "cook.LogActorSpawnNameResolution is enabled; spawns that cannot use their requested name will be reported.");
+	}
+}
+#endif
 
 namespace UE::Gameplay::CVars
 {
@@ -566,6 +595,13 @@ AActor* UWorld::SpawnActor( UClass* Class, FTransform const* UserTransformPtr, c
 	bNeedGloballyUniqueName |= SpawnParameters.bForceGloballyUniqueName;
 #endif
 
+#if WITH_EDITOR
+	if (CVarLogActorSpawnNameResolution.GetValueOnAnyThread() != 0)
+	{
+		LogActorSpawnNameProbeEnabledOnce();
+	}
+#endif
+
 	if (NewActorName.IsNone())
 	{
 		// If we are using a template object and haven't specified a name, create a name relative to the template, otherwise let the default object naming behavior in Stat
@@ -584,7 +620,27 @@ AActor* UWorld::SpawnActor( UClass* Class, FTransform const* UserTransformPtr, c
 			// Checkf if we're spawning an actor with one of the non-migrateable server ids which require a deterministic name specified by the user. 
 			checkf(FRemoteServerId(SpawnParameters.RemoteServerId).CanBeMigrated(), TEXT("Constructing an actor %s with server id %s specified in the spawn parameters but the actor already exists."), *NewActorName.ToString(), EnumToString(SpawnParameters.RemoteServerId));
 #endif
+#if WITH_EDITOR
+			const FName RequestedActorName = NewActorName;
+#endif
 			NewActorName = FActorSpawnUtils::MakeUniqueActorName(LevelToSpawnIn, Template->GetClass(), FActorSpawnUtils::GetBaseName(NewActorName), bNeedGloballyUniqueName);
+#if WITH_EDITOR
+			if (CVarLogActorSpawnNameResolution.GetValueOnAnyThread() != 0)
+			{
+				// Both rename triggers are reported separately: a name already in use points at residency
+				// (whether a prior object still held the name), while a globally-unique mismatch points at
+				// the owner's external package state, and the two need different fixes.
+				UE_LOGF(LogCookSpawnNameProbe, Display,
+					"Renamed on spawn: Requested='%ls' Final='%ls' Class='%ls' Level='%ls' bNameAlreadyTaken=%d bNeedGloballyUniqueName=%d bRequestedWasGloballyUnique=%d",
+					*RequestedActorName.ToString(),
+					*NewActorName.ToString(),
+					*Class->GetName(),
+					*LevelToSpawnIn->GetPathName(),
+					StaticFindObjectFast(nullptr, LevelToSpawnIn, RequestedActorName) ? 1 : 0,
+					bNeedGloballyUniqueName ? 1 : 0,
+					FActorSpawnUtils::IsGloballyUniqueName(RequestedActorName) ? 1 : 0);
+			}
+#endif
 			break;
 		}
 
