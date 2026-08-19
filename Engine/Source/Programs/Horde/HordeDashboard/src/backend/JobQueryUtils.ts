@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-const jobIdBatchSize = 50;
+const jobIdBatchSize = 150;
 const jobIdBatchConcurrency = 5;
 
 type BatchedIdQuery = {

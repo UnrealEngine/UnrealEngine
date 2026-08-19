@@ -13,9 +13,10 @@ describe("getByIdsBatched", () => {
 
         expect(jobs.map(job => job.id)).toEqual(ids);
         expect(query).toEqual({ filter: "id,name" });
-        expect(getJobs).toHaveBeenCalledTimes(7);
+        expect(getJobs).toHaveBeenCalledTimes(3);
+        expect(getJobs.mock.calls.map(([query]) => query.id!.length)).toEqual([150, 150, 40]);
         getJobs.mock.calls.forEach(([query]) => {
-            expect(query.id!.length).toBeLessThanOrEqual(50);
+            expect(query.id!.length).toBeLessThanOrEqual(150);
             expect(query.count).toBe(query.id!.length);
             expect(query.filter).toBe("id,name");
         });
@@ -32,7 +33,7 @@ describe("getByIdsBatched", () => {
             return query.id!.map(id => ({ id }));
         });
 
-        await getByIdsBatched(Array.from({ length: 300 }, (_, index) => `job-${index}`), {}, getJobs);
+        await getByIdsBatched(Array.from({ length: 900 }, (_, index) => `job-${index}`), {}, getJobs);
 
         expect(getJobs).toHaveBeenCalledTimes(6);
         expect(maxActiveRequests).toBe(5);
