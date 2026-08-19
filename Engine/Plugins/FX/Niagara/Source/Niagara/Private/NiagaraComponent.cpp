@@ -995,6 +995,12 @@ void UNiagaraComponent::TickComponent(float DeltaSeconds, enum ELevelTick TickTy
 			DeltaSeconds *= WorldManager->GetDebugPlaybackRate();
 		}
 
+		// Sources resolve after activation, so the activation-time group can be wrong. Takes effect next frame.
+		if (SystemInstanceController->HasDataInterfaceTickDependencies())
+		{
+			PrimaryComponentTick.TickGroup = FMath::Max(TG_PrePhysics, SystemInstanceController->CalculateTickGroup());
+		}
+
 		// If we have a sim cache attached then use that
 		if ( SimCache != nullptr )
 		{

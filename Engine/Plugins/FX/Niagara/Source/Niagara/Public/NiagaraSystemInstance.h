@@ -462,6 +462,9 @@ public:
 	/** Calculates which tick group the instance should be in. */
 	NIAGARA_API ETickingGroup CalculateTickGroup() const;
 
+	/** True when a data interface constrains the tick group; the result can change as its sources resolve. */
+	bool HasDataInterfaceTickDependencies() const { return bDataInterfacesHaveTickPrereqs || bDataInterfacesHaveTickPostreqs; }
+
 	/** Gets the current world transform of the system */
 	inline const FTransform& GetWorldTransform() const { return WorldTransform; }
 	/** Sets the world transform */
