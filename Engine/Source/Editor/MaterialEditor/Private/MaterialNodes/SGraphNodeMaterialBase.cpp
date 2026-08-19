@@ -244,6 +244,20 @@ FPreviewElement::FPreviewElement()
 {
 }
 
+FPreviewElement::~FPreviewElement()
+{
+	if (GPUTextureReadback)
+	{
+		ENQUEUE_RENDER_COMMAND(SafeDeletePreviewElementReadback)(
+			[Readback = MoveTemp(GPUTextureReadback)](FRHICommandListImmediate& RHICmdList) mutable
+			{
+				FRDGBuilder::WaitForAsyncExecuteTask();
+				Readback.Reset();
+			}
+		);
+	}
+}
+
 bool FPreviewElement::BeginRenderingCanvas(const FIntRect& InCanvasRect, const FIntRect& InClippingRect, UMaterialGraphNode* InGraphNode, bool bInIsRealtime, bool bInShouldReadback)
 {
 	if(InCanvasRect.Size().X > 0 && InCanvasRect.Size().Y > 0 && InClippingRect.Size().X > 0 && InClippingRect.Size().Y > 0 && InGraphNode != NULL)
@@ -326,7 +340,11 @@ void FPreviewElement::ClearReadback()
 	ENQUEUE_RENDER_COMMAND(ClearReadbackPreviewElement)(
 		[this](FRHICommandListImmediate& RHICmdList)
 		{
-			GPUTextureReadback.Reset();
+			if (GPUTextureReadback)
+			{
+				FRDGBuilder::WaitForAsyncExecuteTask();
+				GPUTextureReadback.Reset();
+			}
 			bReadbackPending = false;
 
 			UE::TScopeLock ReadLock(ReadbackDataGuard);
@@ -373,6 +391,8 @@ void FPreviewElement::Readback_RenderThread(FRDGBuilder& GraphBuilder)
 	// Do we have a readback pending?  If so don't issue another one until we process the pending one
 	if (bReadbackPending)
 	{
+		FRDGBuilder::WaitForAsyncExecuteTask();
+
 		if (!GPUTextureReadback->IsReady())
 		{
 			return;
