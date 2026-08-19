@@ -41,7 +41,7 @@ UENUM()
 enum class ESplineModifierBlendMode : uint8
 {
 	/* No restrictions on which vertices are affected */
-	Normal,
+	Set,
 
 	/* Only move vertices lying on the positive Z side of the spline */
 	Min,
@@ -67,7 +67,7 @@ UENUM()
 enum class ESplineWeightBlendMode : uint8
 {
 	/** The new value replaces the existing value, blended by the spline falloff. */
-	AlphaBlend,
+	Set,
 
 	/** The new value is added to the existing value, scaled by the spline falloff. */
 	Additive,
@@ -111,7 +111,7 @@ struct FSplineModifierWeightEntry
 
 	/** How the value is blended with the existing channel value. */
 	UPROPERTY(EditAnywhere, Category = "")
-	MeshPartition::ESplineWeightBlendMode BlendMode = MeshPartition::ESplineWeightBlendMode::AlphaBlend;
+	MeshPartition::ESplineWeightBlendMode BlendMode = MeshPartition::ESplineWeightBlendMode::Set;
 };
 
 /**
@@ -301,12 +301,12 @@ private:
 
 	/**
 	  * When set to Min only vertices on the +Z side of the spline are affected.
-	  * When Max only vertices on the -Z side of the spline are affected, and when it's Normal there is no restriction based on the Z axis.
+	  * When Max only vertices on the -Z side of the spline are affected, and when it's Set there is no restriction based on the Z axis.
 	  *
 	  * If bUseNearestSplineFrameForDisplacement is also true, then the Min/Max is computed with respect to the nearest frame's rotated Z axis.
 	  */
 	UPROPERTY(EditAnywhere, Category = "Coverage")
-	ESplineModifierBlendMode BlendMode = ESplineModifierBlendMode::Normal;
+	ESplineModifierBlendMode BlendMode = ESplineModifierBlendMode::Set;
 
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use BlendMode instead"))
 	bool bSingleSidedProjection_DEPRECATED = false;

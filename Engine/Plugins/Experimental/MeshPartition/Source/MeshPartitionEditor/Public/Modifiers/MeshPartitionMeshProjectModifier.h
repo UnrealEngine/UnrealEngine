@@ -126,7 +126,7 @@ private:
 	MeshPartition::EProjectModifierBlendMode BlendMode = MeshPartition::EProjectModifierBlendMode::Set;
 
 	/**
-	* When using Raise or Lower blend modes, smooths the displacement in areas where the existing mesh is close 
+	* When using Min or Max blend modes, smooths the displacement in areas where the existing mesh is close 
 	*  to the projection mesh. Specifically, it does a smooth min/max in areas where the projection mesh is withing 
 	*  BlendSoftness distance of the affected mesh. 
 	*/

@@ -31,15 +31,15 @@ enum class ETexturePatchBlendMode : uint8
 {
 	// The value in the patch determines the "vertical" (in patch Z direction) target position, and
 	//  this is blended with the existing position using alpha/falloff.
-	AlphaBlend,
+	Set,
 
 	// The value in the patch is an offset to add to the current positions in the patch Z direction.
 	Additive,
 
-	// Like Alpha Blend mode, but limited to only moving existing vertices downward in patch Z direction.
+	// Like Set mode, but limited to only moving existing vertices downward in patch Z direction.
 	Min,
 
-	// Like Alpha Blend mode, but limited to only moving existing vertices upward in patch Z direction.
+	// Like Set mode, but limited to only moving existing vertices upward in patch Z direction.
 	Max
 };
 
@@ -167,7 +167,7 @@ private:
 	* How the values from the texture affect the intensity.
 	*/
 	UPROPERTY(EditAnywhere, Category = "Alpha Blending")
-	MeshPartition::ETexturePatchBlendMode BlendMode = MeshPartition::ETexturePatchBlendMode::AlphaBlend;
+	MeshPartition::ETexturePatchBlendMode BlendMode = MeshPartition::ETexturePatchBlendMode::Set;
 
 	/**
 	* When using Min or Max BlendMode, allows for the transition between current values and new values to be smoothed out, to prevent
@@ -278,7 +278,7 @@ private:
 
 	/**
 	* What value is considered 0 in the texture. For instance if your texture stores values in the range [0,1], then
-	*  0.5 may be your zero. In alpha blend mode, vertices would be moved to patch plane at this value, and in additive
+	*  0.5 may be your zero. In Set mode, vertices would be moved to patch plane at this value, and in Additive
 	*  mode, no displacement would be made.
 	*/
 	UPROPERTY(EditAnywhere, Category = "", DisplayName = "Zero Value", meta = (DisplayAfter = "EncodingScale", UIMin = "0", UIMax = "1"))

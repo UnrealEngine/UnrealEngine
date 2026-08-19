@@ -31,12 +31,12 @@ enum class EProjectModifierBlendMode : uint8
 	* Only allow moving vertices in the positive Z direction in projection space,
 	*  i.e. in the opposite direction of the projection raycast.
 	*/
-	Raise,
+	Max,
 	/**
 	* Only allow moving vertices in the negative Z direction in projection space,
 	*  i.e. in the same direction as the projeciton raycast.
 	*/
-	Lower,
+	Min,
 	/**
 	* Raise or lower the vertices as needed to get to the projected position.
 	*/
@@ -122,8 +122,8 @@ private:
 	TOptional<MeshPartition::FProjectModifierFalloffSettings> FalloffOverrides;
 
 	/**
-	* Only relevant when Raise or Lower blend mode is used for positions. When true, the weights are not applied in
-	*  areas where the position data was ignored due to being above/below the current values in Raise/Lower blend mode.
+	* Only relevant when Min or Max blend mode is used for positions. When true, the weights are not applied in
+	*  areas where the position data was ignored due to being above/below the current values in Min/Max blend mode.
 	*/
 	UPROPERTY(EditAnywhere, Category = Weight)
 	bool bApplyHeightMinMaxBlend = false;

@@ -466,7 +466,7 @@ inline double BlendValues(
 	double DesiredValue = NewValue;
 	switch (BlendMode)
 	{
-	case MeshPartition::ETexturePatchBlendMode::AlphaBlend:
+	case MeshPartition::ETexturePatchBlendMode::Set:
 		// Already initialized
 		break;
 	case MeshPartition::ETexturePatchBlendMode::Additive:
@@ -2214,7 +2214,7 @@ void UTexturePatchModifier::GatherDependencies(MeshPartition::IDependencyInterfa
 			{
 			case MeshPartition::ETexturePatchBlendMode::Additive:
 				break;
-			case MeshPartition::ETexturePatchBlendMode::AlphaBlend:
+			case MeshPartition::ETexturePatchBlendMode::Set:
 				break;
 			case MeshPartition::ETexturePatchBlendMode::Min:
 			case MeshPartition::ETexturePatchBlendMode::Max:

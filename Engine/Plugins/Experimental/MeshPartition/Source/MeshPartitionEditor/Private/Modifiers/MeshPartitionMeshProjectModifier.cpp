@@ -293,7 +293,7 @@ void UMeshProjectModifier::ProjectOntoMesh(MeshPartition::FMeshView& MeshView,
 				if (OptionalParams.BlendSoftnessInProjectionSpace <= 0)
 				{
 					bool bWouldRaise = ProjectionSpaceHitLocation.Z > ProjectionOriginalVertPosition.Z;
-					if (bWouldRaise != (OptionalParams.BlendMode == MeshPartition::EProjectModifierBlendMode::Raise))
+					if (bWouldRaise != (OptionalParams.BlendMode == MeshPartition::EProjectModifierBlendMode::Max))
 					{
 						// skip setting height for this vert
 						return;
@@ -302,7 +302,7 @@ void UMeshProjectModifier::ProjectOntoMesh(MeshPartition::FMeshView& MeshView,
 				else
 				{
 					// Apply BlendSoftness
-					if (OptionalParams.BlendMode == MeshPartition::EProjectModifierBlendMode::Raise)
+					if (OptionalParams.BlendMode == MeshPartition::EProjectModifierBlendMode::Max)
 					{
 						MinMaxHeightDelta = ProjectionOriginalVertPosition.Z - ProjectionSpaceHitLocation.Z;
 						ProjectionSpaceDestination.Z = FMathd::SmoothMax(
@@ -310,7 +310,7 @@ void UMeshProjectModifier::ProjectOntoMesh(MeshPartition::FMeshView& MeshView,
 							ProjectionSpaceHitLocation.Z, 
 							OptionalParams.BlendSoftnessInProjectionSpace);
 					}
-					else // MeshPartition::EProjectModifierBlendMode::Lower
+					else // MeshPartition::EProjectModifierBlendMode::Min
 					{
 						MinMaxHeightDelta = ProjectionSpaceHitLocation.Z - ProjectionOriginalVertPosition.Z;
 						ProjectionSpaceDestination.Z = FMathd::SmoothMin(
@@ -381,7 +381,7 @@ void UMeshProjectModifier::ProjectOntoMesh(MeshPartition::FMeshView& MeshView,
 				if (Entry.BlendMode != MeshPartition::EProjectModifierBlendMode::Set)
 				{
 					bool bWouldRaise = DesiredValue > CurrentValue;
-					if (bWouldRaise != (Entry.BlendMode == MeshPartition::EProjectModifierBlendMode::Raise))
+					if (bWouldRaise != (Entry.BlendMode == MeshPartition::EProjectModifierBlendMode::Max))
 					{
 						continue;
 					}

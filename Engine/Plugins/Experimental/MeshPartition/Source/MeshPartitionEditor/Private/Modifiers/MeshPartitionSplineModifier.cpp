@@ -110,7 +110,7 @@ namespace MegaMeshSplineModifierLocals
 		double DesiredValue = NewValue;
 		switch (BlendMode)
 		{
-		case MeshPartition::ESplineWeightBlendMode::AlphaBlend:
+		case MeshPartition::ESplineWeightBlendMode::Set:
 			// DesiredValue is already NewValue; Lerp(Current, New, Alpha) gives standard alpha blend.
 			break;
 		case MeshPartition::ESplineWeightBlendMode::Additive:
