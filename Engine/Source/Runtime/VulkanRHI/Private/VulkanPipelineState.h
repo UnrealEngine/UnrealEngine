@@ -16,7 +16,7 @@
 #include "Containers/ArrayView.h"
 #include "Algo/Find.h"
 
-class FVulkanComputePipeline;
+class FVulkanComputePipelineState;
 extern TAutoConsoleVariable<int32> GDynamicGlobalUBs;
 
 
@@ -270,7 +270,7 @@ struct FVulkanPackedUniformBufferState
 class FVulkanComputePipelineDescriptorState : public FVulkanCommonPipelineDescriptorState
 {
 public:
-	FVulkanComputePipelineDescriptorState(FVulkanDevice& InDevice, FVulkanComputePipeline* InComputePipeline);
+	FVulkanComputePipelineDescriptorState(FVulkanDevice& InDevice, FVulkanComputePipelineState* InComputePipeline);
 	virtual ~FVulkanComputePipelineDescriptorState()
 	{
 		ComputePipeline->Release();
@@ -315,7 +315,7 @@ public:
 protected:
 	FVulkanPackedUniformBufferState PackedUniformBufferState;
 
-	FVulkanComputePipeline* ComputePipeline;
+	FVulkanComputePipelineState* ComputePipeline;
 
 	template<bool bUseDynamicGlobalUBs>
 	bool InternalUpdateDescriptorSets(FVulkanCommandListContext& Context);

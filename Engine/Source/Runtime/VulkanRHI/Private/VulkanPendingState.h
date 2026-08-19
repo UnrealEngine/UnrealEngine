@@ -33,7 +33,7 @@ public:
 		CurrentState = nullptr;
 	}
 
-	void SetComputePipeline(FVulkanComputePipeline* InComputePipeline)
+	void SetComputePipeline(FVulkanComputePipelineState* InComputePipeline)
 	{
 		if (InComputePipeline != CurrentPipeline)
 		{
@@ -71,7 +71,7 @@ public:
 		CurrentState->SetSamplerState(DescriptorSet, BindingIndex, Sampler);
 	}
 
-	void NotifyDeletedPipeline(FVulkanComputePipeline* Pipeline)
+	void NotifyDeletedPipeline(FVulkanComputePipelineState* Pipeline)
 	{
 		PipelineStates.Remove(Pipeline);
 	}
@@ -82,10 +82,10 @@ public:
 	}
 
 protected:
-	FVulkanComputePipeline* CurrentPipeline = nullptr;
+	FVulkanComputePipelineState* CurrentPipeline = nullptr;
 	FVulkanComputePipelineDescriptorState* CurrentState = nullptr;
 
-	TMap<FVulkanComputePipeline*, FVulkanComputePipelineDescriptorState*> PipelineStates;
+	TMap<FVulkanComputePipelineState*, FVulkanComputePipelineDescriptorState*> PipelineStates;
 
 	FVulkanDevice& Device;
 

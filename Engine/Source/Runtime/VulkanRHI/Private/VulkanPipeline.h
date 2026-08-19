@@ -512,8 +512,8 @@ public:
 
 	void RebuildCache();
 
-	FVulkanComputePipeline* GetOrCreateComputePipeline(const FComputePipelineStateInitializer& Initializer);
-	void NotifyDeletedComputePipeline(FVulkanComputePipeline* Pipeline);
+	FVulkanComputePipelineState* GetOrCreateComputePipeline(const FComputePipelineStateInitializer& Initializer);
+	void NotifyDeletedComputePipeline(FVulkanComputePipelineState* Pipeline);
 
 	VkResult CreateRayTracingPipeline(const VkRayTracingPipelineCreateInfoKHR& CreateInfo, bool bIsPartial, VkPipeline& OutPipeline);
 
@@ -535,7 +535,7 @@ private:
 	void DestroyCache();
 
 	FGraphicsPipelineStateRHIRef RHICreateGraphicsPipelineState(const FGraphicsPipelineStateInitializer& Initializer);
-	FVulkanComputePipeline* RHICreateComputePipelineState(const FComputePipelineStateInitializer& Initializer);
+	FVulkanComputePipelineState* RHICreateComputePipelineState(const FComputePipelineStateInitializer& Initializer);
 	void NotifyDeletedGraphicsPSO(FRHIGraphicsPipelineState* PSO);
 	bool CreateGfxPipelineFromEntry(FVulkanGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType);
 	bool CreateGfxPipelineFromLibrary(FVulkanGraphicsPipelineState& GraphicsPipelineState, FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType);
@@ -543,7 +543,7 @@ private:
 	VkResult CreateVKPipeline(FVulkanGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], const VkGraphicsPipelineCreateInfo& PipelineInfo, FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType);
 
 	FVulkanLayout* FindOrAddLayout(const FVulkanDescriptorSetsLayoutInfo& DescriptorSetLayoutInfo, bool bGfxLayout, bool bUsesBindless);
-	FVulkanComputePipeline* CreateComputePipeline(const FComputePipelineStateInitializer& Initializer);
+	FVulkanComputePipelineState* CreateComputePipeline(const FComputePipelineStateInitializer& Initializer);
 
 	/** LRU Related functions */
 	void TickLRU();
@@ -568,7 +568,7 @@ private:
 
 
 	FRWLock ComputePipelineLock;
-	TMap<uint64, FVulkanComputePipeline*> ComputePipelineEntries;
+	TMap<uint64, FVulkanComputePipelineState*> ComputePipelineEntries;
 
 	template<typename TType>
 	class FScopedRWAccessor
@@ -706,11 +706,11 @@ protected:
 	friend class FVulkanComputePipelineDescriptorState;
 };
 
-class FVulkanComputePipeline : public FVulkanPipeline, public FRHIComputePipelineState
+class FVulkanComputePipelineState : public FVulkanPipeline, public FRHIComputePipelineState
 {
 public:
-	FVulkanComputePipeline(FVulkanDevice* InDevice, const FComputePipelineStateInitializer& Initializer);
-	virtual ~FVulkanComputePipeline();
+	FVulkanComputePipelineState(FVulkanDevice* InDevice, const FComputePipelineStateInitializer& Initializer);
+	virtual ~FVulkanComputePipelineState();
 
 	const FVulkanShaderHeader& GetShaderCodeHeader() const
 	{
@@ -894,7 +894,7 @@ inline VkRenderingInputAttachmentIndexInfo GetDefaultRenderingInputAttachmentInd
 template<>
 struct TVulkanResourceTraits<class FRHIComputePipelineState>
 {
-	typedef class FVulkanComputePipeline TConcreteType;
+	typedef class FVulkanComputePipelineState TConcreteType;
 };
 
 template<>

@@ -649,7 +649,7 @@ void FVulkanCommandListContext::RHISetComputePipelineState(FRHIComputePipelineSt
 	AcquirePoolSetContainer();
 
 	//#todo-rco: Set PendingGfx to null
-	FVulkanComputePipeline* ComputePipeline = ResourceCast(ComputePipelineState);
+	FVulkanComputePipelineState* ComputePipeline = ResourceCast(ComputePipelineState);
 	PendingComputeState->SetComputePipeline(ComputePipeline);
 
 	ComputePipeline->FrameCounter.Set(GFrameNumberRenderThread);

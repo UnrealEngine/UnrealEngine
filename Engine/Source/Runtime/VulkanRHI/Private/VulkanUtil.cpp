@@ -127,7 +127,7 @@ void AftermathLateAssociate(float TimeLimitSeconds, uint32 FrameLimit)
 			}
 			case RRT_ComputePipelineState:
 			{
-				auto* Pipeline = static_cast<FVulkanComputePipeline*>(Resource);
+				auto* Pipeline = static_cast<FVulkanComputePipelineState*>(Resource);
 				
 				if (IsPipelineUnused(Pipeline->FrameCounter, FrameLimit))
 				{

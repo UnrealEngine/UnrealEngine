@@ -247,7 +247,7 @@ FVulkanPipeline::~FVulkanPipeline()
 	/* we do NOT own Layout !*/
 }
 
-FVulkanComputePipeline::FVulkanComputePipeline(FVulkanDevice* InDevice, const FComputePipelineStateInitializer& Initializer)
+FVulkanComputePipelineState::FVulkanComputePipelineState(FVulkanDevice* InDevice, const FComputePipelineStateInitializer& Initializer)
 	: FVulkanPipeline(InDevice)
 	, FRHIComputePipelineState(Initializer.ComputeShader)
 	, bUsesBindless(ResourceCast(Initializer.ComputeShader)->UsesBindless())
@@ -256,7 +256,7 @@ FVulkanComputePipeline::FVulkanComputePipeline(FVulkanDevice* InDevice, const FC
 	INC_DWORD_STAT(STAT_VulkanNumComputePSOs);
 }
 
-FVulkanComputePipeline::~FVulkanComputePipeline()
+FVulkanComputePipelineState::~FVulkanComputePipelineState()
 {
 	Device->NotifyDeletedComputePipeline(this);
 	DEC_DWORD_STAT(STAT_VulkanNumComputePSOs);
@@ -2709,7 +2709,7 @@ FGraphicsPipelineStateRHIRef FVulkanDynamicRHI::RHICreateGraphicsPipelineState(c
 	return Device->PipelineStateCache->RHICreateGraphicsPipelineState(PSOInitializer);
 }
 
-FVulkanComputePipeline* FVulkanPipelineStateCacheManager::RHICreateComputePipelineState(const FComputePipelineStateInitializer& Initializer)
+FVulkanComputePipelineState* FVulkanPipelineStateCacheManager::RHICreateComputePipelineState(const FComputePipelineStateInitializer& Initializer)
 {
 	return Device->GetPipelineStateCache()->GetOrCreateComputePipeline(Initializer);
 }
@@ -2725,7 +2725,7 @@ FComputePipelineStateRHIRef FVulkanDynamicRHI::RHICreateComputePipelineState(con
 	return Device->PipelineStateCache->RHICreateComputePipelineState(Initializer);
 }
 
-FVulkanComputePipeline* FVulkanPipelineStateCacheManager::GetOrCreateComputePipeline(const FComputePipelineStateInitializer& Initializer)
+FVulkanComputePipelineState* FVulkanPipelineStateCacheManager::GetOrCreateComputePipeline(const FComputePipelineStateInitializer& Initializer)
 {
 	FVulkanComputeShader* ComputeShader = ResourceCast(Initializer.ComputeShader);
 	check(ComputeShader);
@@ -2734,7 +2734,7 @@ FVulkanComputePipeline* FVulkanPipelineStateCacheManager::GetOrCreateComputePipe
 
 	{
 		FRWScopeLock ScopeLock(ComputePipelineLock, SLT_ReadOnly);
-		FVulkanComputePipeline** ComputePipelinePtr = ComputePipelineEntries.Find(Key);
+		FVulkanComputePipelineState** ComputePipelinePtr = ComputePipelineEntries.Find(Key);
 		if (ComputePipelinePtr)
 		{
 			return *ComputePipelinePtr;
@@ -2744,7 +2744,7 @@ FVulkanComputePipeline* FVulkanPipelineStateCacheManager::GetOrCreateComputePipe
 	// create pipeline of entry + store entry
 	double BeginTime = FPlatformTime::Seconds();
 
-	FVulkanComputePipeline* ComputePipeline = CreateComputePipeline(Initializer);
+	FVulkanComputePipelineState* ComputePipeline = CreateComputePipeline(Initializer);
 
 	double EndTime = FPlatformTime::Seconds();
 	double Delta = EndTime - BeginTime;
@@ -2764,11 +2764,11 @@ FVulkanComputePipeline* FVulkanPipelineStateCacheManager::GetOrCreateComputePipe
 	return ComputePipeline;
 }
 
-FVulkanComputePipeline* FVulkanPipelineStateCacheManager::CreateComputePipeline(const FComputePipelineStateInitializer& Initializer)
+FVulkanComputePipelineState* FVulkanPipelineStateCacheManager::CreateComputePipeline(const FComputePipelineStateInitializer& Initializer)
 {
 	FVulkanComputeShader* Shader = ResourceCast(Initializer.ComputeShader);
 	const FSpecializationContainerType& SpecializationConstants = Initializer.SpecializationConstants;
-	FVulkanComputePipeline* Pipeline = new FVulkanComputePipeline(Device, Initializer);
+	FVulkanComputePipelineState* Pipeline = new FVulkanComputePipelineState(Device, Initializer);
 
 	FVulkanDescriptorSetsLayoutInfo DescriptorSetLayoutInfo;
 	const FVulkanShaderHeader& CSHeader = Shader->GetCodeHeader();
@@ -2917,7 +2917,7 @@ FVulkanComputePipeline* FVulkanPipelineStateCacheManager::CreateComputePipeline(
 	return Pipeline;
 }
 
-void FVulkanPipelineStateCacheManager::NotifyDeletedComputePipeline(FVulkanComputePipeline* Pipeline)
+void FVulkanPipelineStateCacheManager::NotifyDeletedComputePipeline(FVulkanComputePipelineState* Pipeline)
 {
 	FVulkanComputeShader* ComputeShader = ResourceCast(Pipeline->GetComputeShader());
 	if (ComputeShader)
@@ -3323,7 +3323,7 @@ void FVulkanGraphicsPipelineState::Bind(FVulkanCommandBuffer& CommandBuffer)
 	}
 }
 
-void FVulkanComputePipeline::Bind(FVulkanCommandBuffer& CommandBuffer)
+void FVulkanComputePipelineState::Bind(FVulkanCommandBuffer& CommandBuffer)
 {
 	if (Device->SupportsShaderObjects())
 	{

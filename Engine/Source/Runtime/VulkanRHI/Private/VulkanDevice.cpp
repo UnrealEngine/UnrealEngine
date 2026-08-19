@@ -1655,7 +1655,7 @@ void FVulkanDevice::NotifyDeletedGfxPipeline(class FVulkanGraphicsPipelineState*
 	}
 }
 
-void FVulkanDevice::NotifyDeletedComputePipeline(class FVulkanComputePipeline* Pipeline)
+void FVulkanDevice::NotifyDeletedComputePipeline(class FVulkanComputePipelineState* Pipeline)
 {
 	//#todo-rco: Loop through all contexts!
 	if (ImmediateContext && ImmediateContext->PendingComputeState)

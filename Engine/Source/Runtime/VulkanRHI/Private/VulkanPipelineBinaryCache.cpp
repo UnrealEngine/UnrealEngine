@@ -1637,7 +1637,7 @@ VkPipeline FVulkanPipelineBinaryCacheManager::WrappedCreateComputePipelines(VkCo
 }
 
 
-VkPipeline FVulkanPipelineBinaryCacheManager::LinkComputePipeline(FVulkanComputePipeline& ComputePipelineState, VkComputePipelineCreateInfo& InCreateInfo)
+VkPipeline FVulkanPipelineBinaryCacheManager::LinkComputePipeline(FVulkanComputePipelineState& ComputePipelineState, VkComputePipelineCreateInfo& InCreateInfo)
 {
 	checkfSlow(!FindPNext<VkPipelineCreateFlags2CreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO, InCreateInfo.pNext),
 		TEXT("VkPipelineCreateFlags2CreateInfo should not be added to pNext chain."));

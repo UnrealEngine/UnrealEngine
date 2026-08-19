@@ -272,7 +272,7 @@ protected:
 	friend class FVulkanPipelineStateCacheManager;
 	friend class FVulkanPipelineBinaryCacheManager;
 	friend class FVulkanComputeShaderState;
-	friend class FVulkanComputePipeline;
+	friend class FVulkanComputePipelineState;
 	friend class FVulkanGraphicsPipelineState;
 	friend class FVulkanShaderFactory;
 	friend class FVulkanShaderObjectManager;

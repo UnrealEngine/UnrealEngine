@@ -13,7 +13,7 @@
 #include <atomic>
 
 class FVulkanDevice;
-class FVulkanComputePipeline;
+class FVulkanComputePipelineState;
 class FVulkanGraphicsPipelineState;
 class FVulkanShader;
 
@@ -57,7 +57,7 @@ public:
 
 	void InitAndLoad();
 
-	VkPipeline LinkComputePipeline(FVulkanComputePipeline& ComputePipelineState, VkComputePipelineCreateInfo& InCreateInfo);
+	VkPipeline LinkComputePipeline(FVulkanComputePipelineState& ComputePipelineState, VkComputePipelineCreateInfo& InCreateInfo);
 	VkPipeline LinkGraphicsPipeline(FVulkanGraphicsPipelineState& GraphicsPipelineState);
 	VkPipeline CreatePreRasterShaderLibrary(FVulkanShader* Shader, VkShaderStageFlagBits StageFlag);
 	VkPipeline CreatePixelShaderLibrary(FVulkanShader* PixelShader);
