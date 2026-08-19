@@ -361,15 +361,15 @@ void UCustomizableObjectNode::ReconstructNode(UCustomizableObjectNodeRemapPins* 
 }
 
 
-bool UCustomizableObjectNode::CanConnect( const UEdGraphPin* InOwnedInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted, bool& bOutArePinsCompatible) const
+bool UCustomizableObjectNode::CanConnect( const UEdGraphPin* InInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted, bool& bOutArePinsCompatible) const
 {
 	bOutIsOtherNodeBlocklisted = false;
 
-	bOutArePinsCompatible = InOwnedInputPin->PinType.PinCategory == InOutputPin->PinType.PinCategory ||
-		InOwnedInputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Wildcard ||
+	bOutArePinsCompatible = InInputPin->PinType.PinCategory == InOutputPin->PinType.PinCategory ||
+		InInputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Wildcard ||
 		InOutputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Wildcard ||
-		(InOutputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_Object && InOwnedInputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough) ||
-		(InOutputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Object && InOwnedInputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
+		(InOutputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_Object && InInputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough) ||
+		(InOutputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Object && InInputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
 		
 	
 	return bOutArePinsCompatible;

@@ -98,7 +98,7 @@ namespace UE::Mutable::Private
 		TSet<FCacheAddressInline> IndexOther;
 	};
 	
-	using FStackValue = TVariant<bool, int32, float, TManagedPtr<const String>, TManagedPtr<const FInstance>, TManagedPtr<const FMaterial>>;
+	using FStackValue = TVariant<bool, int32, float>;
 
 	class FStack : public TArray<FStackValue, TInlineAllocator<32>>
 	{

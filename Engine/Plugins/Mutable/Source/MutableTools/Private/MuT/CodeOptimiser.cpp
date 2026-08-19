@@ -338,6 +338,7 @@ namespace UE::Mutable::Private
 						}
 						break;
 					case EOpType::BO_PARAMETER:
+					case EOpType::BO_IS_PARAMETER_NULL:
 					case EOpType::NU_PARAMETER:
 					case EOpType::SC_PARAMETER:
 					case EOpType::CO_PARAMETER:

@@ -163,6 +163,30 @@ namespace UE::Mutable::Private
 		static UE_API FNodeType StaticType;
 
 	};
+
+
+	class NodeBoolIsParameterNull : public NodeBool
+	{
+	public:
+		
+		Ptr<Node> Parameter;
+		
+	public:
+
+		// Node Interface
+		virtual const FNodeType* GetType() const override { return &StaticType; }
+		static const FNodeType* GetStaticType() { return &StaticType; }
+
+	protected:
+
+		/** Forbidden. Manage with the Ptr<> template. */
+		~NodeBoolIsParameterNull() = default;
+
+	private:
+
+		static UE_API FNodeType StaticType;
+
+	};
 }
 
 #undef UE_API

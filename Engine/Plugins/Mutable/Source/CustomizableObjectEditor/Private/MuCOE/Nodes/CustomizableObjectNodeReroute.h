@@ -44,7 +44,7 @@ private:
 	void PropagatePinTypeFromDirection(bool bFromInput);
 
 public:
-	virtual bool CanConnect(const UEdGraphPin* InOwnedInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted,
+	virtual bool CanConnect(const UEdGraphPin* InInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted,
 		bool& bOutArePinsCompatible) const override;
 
 private:

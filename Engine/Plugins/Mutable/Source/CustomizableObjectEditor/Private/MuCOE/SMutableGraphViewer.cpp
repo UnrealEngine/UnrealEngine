@@ -173,6 +173,7 @@ static const char* MutableNodeNames[] =
 	"BoolNot",
 	"BoolAnd",
 	"BoolOr",
+	"BoolIsParameterNull",
 
 	"Color",
 	"ColorConstant",
@@ -1270,6 +1271,12 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		const UE::Mutable::Private::NodeBoolNot* NodeBoolNot = StaticCast<UE::Mutable::Private::NodeBoolNot*>(ParentNode);
 		AddChildFunc(NodeBoolNot->Source.get(), FString::Printf(TEXT("SOURCE")));
 	}
+
+	else if (ParentNodeType == UE::Mutable::Private::NodeBoolIsParameterNull::GetStaticType())
+	{
+		const UE::Mutable::Private::NodeBoolIsParameterNull* NodeBoolIsParameterNull = StaticCast<UE::Mutable::Private::NodeBoolIsParameterNull*>(ParentNode);
+		AddChildFunc(NodeBoolIsParameterNull->Parameter.get(), FString::Printf(TEXT("RESOURCE")));
+	}	
 	
 	else if (ParentNodeType == UE::Mutable::Private::NodeImageObject::GetStaticType())
 	{

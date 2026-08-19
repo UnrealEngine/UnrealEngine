@@ -55,6 +55,9 @@ namespace UE::Mutable::Private
         /** Logical not */
         BO_NOT,
         
+    	/** Checks the value of a parameter (null or not null) */
+    	BO_IS_PARAMETER_NULL,
+        
 
         //-----------------------------------------------------------------------------------------
         // Number operations
@@ -932,6 +935,11 @@ namespace UE::Mutable::Private
         {
             ADDRESS A,B;
         };
+
+    	struct BoolIsParameterNullArgs
+    	{
+    		ADDRESS Parameter;
+    	};
 
         struct BoolNotArgs
         {

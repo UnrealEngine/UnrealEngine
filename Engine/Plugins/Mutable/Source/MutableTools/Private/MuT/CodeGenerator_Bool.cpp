@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "HAL/PlatformCrt.h"
+#include "HAL/PlatformCrt.h"
 #include "Misc/AssertionMacros.h"
 #include "MuR/Operations.h"
 #include "MuR/Parameters.h"
@@ -12,6 +14,7 @@
 #include "MuT/ASTOpBoolAnd.h"
 #include "MuT/ASTOpBoolOr.h"
 #include "MuT/ASTOpBoolNot.h"
+#include "MuT/ASTOpBoolIsParameterNull.h"
 #include "MuT/CodeGenerator.h"
 #include "MuT/NodeBool.h"
 
@@ -66,6 +69,11 @@ namespace UE::Mutable::Private
 		{
 			const NodeBoolOr* From = static_cast<const NodeBoolOr*>(Untyped.get());
 			GenerateBool_Or(Result, Options, From);
+		}
+		else if (Untyped->GetType() == NodeBoolIsParameterNull::GetStaticType())
+		{
+			const NodeBoolIsParameterNull* From = static_cast<const NodeBoolIsParameterNull*>(Untyped.get());
+			GenerateBool_IsParameterNull(Result, Options, From);
 		}
 		else
 		{
@@ -158,7 +166,6 @@ namespace UE::Mutable::Private
 		result.op = op;
 	}
 	
-	
 	void CodeGenerator::GenerateBool_Or(FBoolGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeBoolOr>& Node)
 	{
 		Ptr<ASTOpBoolOr> op = new ASTOpBoolOr;
@@ -173,5 +180,16 @@ namespace UE::Mutable::Private
 		result.op = op;
 	}
 
+	void CodeGenerator::GenerateBool_IsParameterNull(FBoolGenerationResult& Result, const FGenericGenerationOptions& Options, const Ptr<const NodeBoolIsParameterNull>& Node)
+	{
+		Ptr<ASTOpBoolIsParameterNull> IsParameterNullASTop = new ASTOpBoolIsParameterNull;
+		
+		FGenericGenerationResult ParameterGenerationResult;
+		GenerateGeneric(Options, ParameterGenerationResult, Node->Parameter);
+		
+		IsParameterNullASTop->Parameter = ParameterGenerationResult.Op;
+		
+		Result.op = IsParameterNullASTop;
+	}
 
 }

@@ -119,6 +119,7 @@
 #include "Nodes/CONodeBoolOr.h"
 #include "Nodes/CONodeBoolParameter.h"
 #include "Nodes/CONodeBoolConstant.h"
+#include "Nodes/CONodeBoolIsNull.h"
 #include "Nodes/CONodeClipMeshWithMesh.h"
 #include "Nodes/CONodeClipSkeletalMeshWithSkeletalMesh.h"
 #include "Nodes/CONodeConditional.h"
@@ -147,8 +148,6 @@ class IToolkit;
 
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectSchema"
-
-#define SNAP_GRID (16) // @todo ensure this is the same as SNodePanel::GetSnapGridSize()
 
 
 namespace UE::Mutable::Private
@@ -772,6 +771,17 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 		};
 		
 		AddNewNodeCategoryActionsFiltered(BoolTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Bool), GeneralGrouping, Filter);
+	}
+	
+	// Is null
+	{
+		UCONodeBoolIsNull* SkeletalMeshObjectIsNullNode = ContextMenuBuilder.CreateTemplateNode<UCONodeBoolIsNull>();
+		SkeletalMeshObjectIsNullNode->PinType = PC_SkeletalMesh_Object;
+		AddNewNodeActionFiltered(SkeletalMeshObjectIsNullNode, ContextMenuBuilder, GetPinCategoryFriendlyName(SkeletalMeshObjectIsNullNode->PinType), GeneralGrouping, Filter);
+		
+		UCONodeBoolIsNull* TextureObjectIsNullNode = ContextMenuBuilder.CreateTemplateNode<UCONodeBoolIsNull>();
+		TextureObjectIsNullNode->PinType = PC_Texture_Object;
+		AddNewNodeActionFiltered(TextureObjectIsNullNode, ContextMenuBuilder, GetPinCategoryFriendlyName(TextureObjectIsNullNode->PinType), GeneralGrouping, Filter);
 	}
 	
 	

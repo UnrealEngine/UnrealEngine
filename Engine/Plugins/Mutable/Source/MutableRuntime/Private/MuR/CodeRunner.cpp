@@ -5840,6 +5840,56 @@ namespace UE::Mutable::Private
             break;
         }
 
+    case EOpType::BO_IS_PARAMETER_NULL:
+        {
+        	FOperation::BoolIsParameterNullArgs Args = Program.GetOpArgs<FOperation::BoolIsParameterNullArgs>(Item.At);
+        	switch(Item.Stage)
+        	{
+        	case 0:
+        		{
+        			AddOp(FScheduledOp(Item.At, Item, 1), 
+        				FScheduledOp(Args.Parameter, Item));
+
+        			break;
+        		}
+
+        	case 1:
+        		{
+        			const EOpType ParameterNodeType = Program.GetOpType(Args.Parameter);
+        			const EDataType ParamDataType = GetOpDataType(ParameterNodeType);
+
+        			bool bIsNull = false;
+        			switch (ParamDataType)
+        			{
+        			case EDataType::StrongObject:
+        				{
+        					TStrongObjectPtr<UObject> ParamObject = LoadStrongObject(FCacheAddress(Args.Parameter,Item));
+        					bIsNull = !ParamObject.IsValid();
+        					break;
+        				}
+        			case EDataType::Image:
+        				{
+        					TManagedPtr<const FImage> ParameterImage = LoadImage(FCacheAddress(Args.Parameter,Item));
+        					check(ParameterImage.IsValid());
+									
+        					bIsNull = !ParameterImage->PassthroughObject.Get();
+        					break;
+        				}
+        			default: 
+        				unimplemented();
+        			}
+        			
+        			StoreBool(Item, bIsNull);
+        			break;
+        		}
+
+        	default:
+        		unimplemented();
+        	}
+			
+        	break;
+        }
+        	
         default:
             check( false );
             break;

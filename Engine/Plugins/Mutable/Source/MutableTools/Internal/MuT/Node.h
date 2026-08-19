@@ -93,6 +93,7 @@ namespace UE::Mutable::Private
 			BoolNot,
 			BoolAnd,
 			BoolOr,
+			BoolIsParameterNull,
 
 			Color,
 			ColorConstant,

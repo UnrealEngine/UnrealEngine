@@ -180,6 +180,7 @@ namespace UE::Mutable::Private
 	FNodeType NodeBoolNot::StaticType = FNodeType(Node::EType::BoolNot, NodeBool::GetStaticType());
 	FNodeType NodeBoolAnd::StaticType = FNodeType(Node::EType::BoolAnd, NodeBool::GetStaticType());
 	FNodeType NodeBoolOr::StaticType = FNodeType(Node::EType::BoolOr, NodeBool::GetStaticType());
+	FNodeType NodeBoolIsParameterNull::StaticType = FNodeType(Node::EType::BoolIsParameterNull, NodeBool::GetStaticType());
 
 	FNodeType NodeScalar::StaticType = FNodeType(Node::EType::Scalar, Node::GetStaticType());
 	FNodeType NodeScalarSwitch::StaticType = FNodeType(Node::EType::ScalarSwitch, NodeScalar::GetStaticType());

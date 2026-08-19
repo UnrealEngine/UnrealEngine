@@ -197,6 +197,7 @@ namespace UE::Mutable::Private
 		TEXT("BO_AND"),
 		TEXT("BO_OR"),
 		TEXT("BO_NOT"),
+    	TEXT("BO_IS_PARAMETER_NULL"),
 
 		TEXT("NU_CONSTANT"),
 		TEXT("NU_PARAMETER"),

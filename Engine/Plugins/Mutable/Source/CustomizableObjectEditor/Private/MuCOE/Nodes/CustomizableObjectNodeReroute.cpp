@@ -248,7 +248,7 @@ void UCustomizableObjectNodeReroute::PropagatePinTypeFromDirection(bool bFromInp
 }
 
 
-bool UCustomizableObjectNodeReroute::CanConnect(const UEdGraphPin* InOwnedInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted,
+bool UCustomizableObjectNodeReroute::CanConnect(const UEdGraphPin* InInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted,
                                                 bool& bOutArePinsCompatible) const
 {
 	// Get to the output side in search of the CanConnect of the connected node (if found)
@@ -276,7 +276,7 @@ bool UCustomizableObjectNodeReroute::CanConnect(const UEdGraphPin* InOwnedInputP
 				const UCustomizableObjectNode* TypedOwningNode = Cast<UCustomizableObjectNode>(ConnectedInputPin->GetOwningNode());
 				check(TypedOwningNode);
 				
-				if (TypedOwningNode->CanConnect(InOwnedInputPin, InOutputPin, bIsOtherNodeBlocklisted, bArePinsCompatible) == false)
+				if (TypedOwningNode->CanConnect(InInputPin, InOutputPin, bIsOtherNodeBlocklisted, bArePinsCompatible) == false)
 				{
 					// We will return as outputs the values returned by the CanConnect that determined that a connection can not be established
 					bOutIsOtherNodeBlocklisted = bIsOtherNodeBlocklisted;
@@ -295,7 +295,7 @@ bool UCustomizableObjectNodeReroute::CanConnect(const UEdGraphPin* InOwnedInputP
 	}
 	
 	// No connections found, follow default behavior
-	return Super::CanConnect(InOwnedInputPin, InOutputPin, bOutIsOtherNodeBlocklisted, bOutArePinsCompatible);
+	return Super::CanConnect(InInputPin, InOutputPin, bOutIsOtherNodeBlocklisted, bOutArePinsCompatible);
 }
 
 

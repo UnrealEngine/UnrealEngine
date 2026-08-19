@@ -155,7 +155,7 @@ public:
 	UE_API virtual TSharedPtr<SGraphNode> CreateVisualWidget() override;
 	UE_API virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
 	UE_API virtual void PostPasteNode() override;
-	UE_API virtual bool CanConnect(const UEdGraphPin* InOwnedInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted, bool& bOutArePinsCompatible) const override;
+	UE_API virtual bool CanConnect(const UEdGraphPin* InInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted, bool& bOutArePinsCompatible) const override;
 
 	// UCustomizableObjectNode interface
 	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;

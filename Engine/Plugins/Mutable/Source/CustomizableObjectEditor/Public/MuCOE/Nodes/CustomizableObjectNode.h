@@ -210,13 +210,13 @@ public:
 	/**
 	 * Check if two pins can be connected.
 	 *
-	 * @param	InOwnedInputPin	Input pin which belongs to this node.
-	 * @param	InOutputPin		Output pin which belongs to another node. If the node connects to iself, it could belong to this node.
+	 * @param	InInputPin	Input pin which may or may not belong to this node. Reroute nodes may feed a pin from another node to ensure this node allows the pin type.
+	 * @param	InOutputPin		Output pin which belongs to another node. If the node connects to itself, it could belong to this node.
 	 * @param	bOutIsOtherNodeBlocklisted		Is the other node of a type we are not allowed to connect?
-	 * @param	bOutArePinsCompatible		Does InOutputPin pin share the same type as the InOwnedInputPin?
+	 * @param	bOutArePinsCompatible		Does InOutputPin pin share the same type as the InInputPin?
 	 * @return	True if the pin types match and if the other node is not one of the Blocklisted types.
 	 */
-	UE_API virtual bool CanConnect(const UEdGraphPin* InOwnedInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted, bool& bOutArePinsCompatible) const;
+	UE_API virtual bool CanConnect(const UEdGraphPin* InInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted, bool& bOutArePinsCompatible) const;
 
 	// Used during compilation process to cache the node for all LODs, or generate it specifically for each of them.
 	UE_API virtual bool IsAffectedByLOD() const;

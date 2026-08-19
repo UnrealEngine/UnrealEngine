@@ -59,6 +59,7 @@
 #include "MuT/NodeImage.h"
 #include "MuT/NodeImageConstant.h"
 #include "MuT/NodeImageFormat.h"
+#include "MuT/NodeImageObjectParameter.h"
 #include "MuT/NodeMesh.h"
 #include "MuT/NodeMeshConstant.h"
 #include "MuT/NodeSurfaceModifier.h"
@@ -260,6 +261,25 @@ namespace UE::Mutable::Private
 			return;
 		}
 
+		else if (InNode->GetType()->IsA(NodeSkeletalMeshObjectParameter::GetStaticType()))
+		{
+			const NodeSkeletalMeshObjectParameter* SkeletalMeshObjectParameter = static_cast<const NodeSkeletalMeshObjectParameter*>(InNode.get());
+			FSkeletalMeshObjectGenerationResult ObjectResult;
+			FSkeletalMeshGenerationOptions ObjectOptions(Options, nullptr);
+			GenerateSkeletalMeshObject(ObjectResult, ObjectOptions, SkeletalMeshObjectParameter);
+			OutResult.Op = ObjectResult.SkeletalMeshOp;
+		}
+		
+		else if (InNode->GetType()->IsA(NodeImageObjectParameter::GetStaticType()))
+		{
+			const NodeImageObjectParameter* ImageObjectParameter = static_cast<const NodeImageObjectParameter*>(InNode.get());
+			FImageGenerationResult ObjectResult;
+			FImageGenerationOptions ObjectOptions(-1, -1);
+			ObjectOptions.GenericOptions = Options;
+			GenerateImage(ObjectOptions, ObjectResult, ImageObjectParameter);
+			
+			OutResult.Op = ObjectResult.op;
+		}
 		else
 		{
 			// Unsupported node.

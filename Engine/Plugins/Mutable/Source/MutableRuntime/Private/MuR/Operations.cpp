@@ -297,6 +297,13 @@ namespace UE::Mutable::Private
             break;
         }
 
+        case EOpType::BO_IS_PARAMETER_NULL:
+        {
+        	FOperation::BoolIsParameterNullArgs Args = program.GetOpArgs<FOperation::BoolIsParameterNullArgs>(at);
+			f(Args.Parameter);
+	        break;
+        }
+
         case EOpType::SC_ARITHMETIC:
         {
 			FOperation::ArithmeticArgs args = program.GetOpArgs<FOperation::ArithmeticArgs>(at);

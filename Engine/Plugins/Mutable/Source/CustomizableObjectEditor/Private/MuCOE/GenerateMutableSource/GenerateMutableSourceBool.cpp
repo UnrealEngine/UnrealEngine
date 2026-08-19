@@ -3,13 +3,20 @@
 #include "GenerateMutableSourceBool.h"
 
 #include "GenerateMutableSource.h"
+#include "GenerateMutableSourceImage.h"
+#include "GenerateMutableSourceSkeletalMeshObject.h"
 #include "EdGraph/EdGraphPin.h"
+#include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CONodeBoolConstant.h"
 #include "MuCOE/Nodes/CONodeBoolParameter.h"
 #include "MuCOE/Nodes/CONodeBoolAnd.h"
 #include "MuCOE/Nodes/CONodeBoolNot.h"
 #include "MuCOE/Nodes/CONodeBoolOr.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeTextureParameter.h"
+#include "MuCOE/Nodes/CONodeBoolIsNull.h"
+#include "MuT/NodeSkeletalMeshObjectCast.h"
 #include "MuR/Ptr.h"
 #include "MuT/NodeBool.h"
 
@@ -173,6 +180,55 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceB
 }
 
 
+UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceBoolIsParameterNull(const UCONodeBoolIsNull& Node, FMutableGraphGenerationContext& GenerationContext)
+{
+	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBoolIsParameterNull> Result = new UE::Mutable::Private::NodeBoolIsParameterNull();
+	
+	const UEdGraphPin* ParameterResourcePinPointer = Node.ResourcePin.Get();
+	check(ParameterResourcePinPointer);
+	if (const UEdGraphPin* LinkedNodePin = FollowInputPin(*ParameterResourcePinPointer))
+	{
+		check(LinkedNodePin->GetOwningNode())	
+		
+		// Skeletal Mesh Parameter
+		if (LinkedNodePin->GetOwningNode()->IsA(UCustomizableObjectNodeSkeletalMeshParameter::StaticClass()))
+		{
+			check(LinkedNodePin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Object);
+			
+			FSourceSkeletalMeshObjectOptions MeshGenerationOptions;
+			if (const UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSkeletalMeshObject> GeneratedNode = UE::Mutable::Private::GenerateMutableSourceSkeletalMeshObject(LinkedNodePin, GenerationContext, MeshGenerationOptions))
+			{
+				check(GeneratedNode->GetType()->Type == UE::Mutable::Private::Node::EType::SkeletalMeshObjectParameter);
+				Result->Parameter = GeneratedNode;
+			}
+		}
+		// Texture Parameter 
+		else if (LinkedNodePin->GetOwningNode()->IsA(UCustomizableObjectNodeTextureParameter::StaticClass()))
+		{
+			check(LinkedNodePin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_Object);
+			
+			if (UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GeneratedNode = GenerateMutableSourceImage(LinkedNodePin, GenerationContext, -1))
+			{
+				check(GeneratedNode->GetType()->Type == UE::Mutable::Private::Node::EType::ImageObjectParameter);
+				Result->Parameter = GeneratedNode;
+			}
+		}
+		else
+		{
+			unimplemented();		// There is not a defined way of capturing the parameter from the connected node type.
+		}
+	}
+	
+	// If no parameter could be found this node has no use
+	if (!Result->Parameter)
+	{
+		return nullptr;
+	}
+	
+	return Result;
+}
+
+
 UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceBool(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext)	
 {
 	MUTABLE_CPUPROFILER_SCOPE(GenerateMutableSourceBool);
@@ -215,6 +271,10 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceB
 	else if (const UCONodeBoolNot* BoolNotNode = Cast<UCONodeBoolNot>(Node))
 	{
 		Result = GenerateMutableSourceBoolNot(*BoolNotNode, GenerationContext);
+	}
+	else if (const UCONodeBoolIsNull* BoolIsParameterNull = Cast<UCONodeBoolIsNull>(Node))
+	{
+		Result = GenerateMutableSourceBoolIsParameterNull(*BoolIsParameterNull, GenerationContext);
 	}
 	else
 	{

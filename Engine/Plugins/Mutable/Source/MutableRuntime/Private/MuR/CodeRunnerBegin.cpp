@@ -142,8 +142,7 @@ namespace UE::Mutable::Private
 			
 		ResultsBool.Add(To, Value);
 	}
-
-
+	
 
 
 	void CodeRunnerBegin::StoreNone(const FCacheAddressInline& To)
@@ -188,8 +187,8 @@ namespace UE::Mutable::Private
 
 		return Stack.Pop().Get<bool>();
 	}
-
-
+	
+	
 	void CodeRunnerBegin::RunCode(const FScheduledOpInline& Root)
 		{
 		MUTABLE_CPUPROFILER_SCOPE(CodeRunnerBegin::RunCode);
@@ -306,12 +305,34 @@ namespace UE::Mutable::Private
 			case EOpType::CO_PARAMETER:
 			case EOpType::MA_PARAMETER:
 			case EOpType::PR_PARAMETER:
-			case EOpType::SO_PARAMETER:
 			case EOpType::IS_PARAMETER:
 				{
 					check(!Item.bEvaluate);
 
 					StoreNone(Item);
+					break;
+				}
+			
+			case EOpType::SO_PARAMETER:
+				{
+					if (Item.bEvaluate)
+					{
+						FScheduledOp Op;
+						Op.At = Item.At;
+						Op.ExecutionIndex = Item.ExecutionIndex;
+					
+						FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
+						TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Op, *Params, *Model.Get(), *ProgramCache, Args.variable);
+						TSoftObjectPtr<UObject> Object = Params->GetSoftObjectValue(Args.variable, Index.Get());
+
+						const bool bIsNull = Object.IsNull();
+						StoreBool(Item, bIsNull);
+					}
+					else
+					{
+						StoreNone(Item);
+					}
+					
 					break;
 				}
 
@@ -336,6 +357,7 @@ namespace UE::Mutable::Private
 					StoreNone(Item);
 					break;
 				}
+			
 			case EOpType::SO_CONSTANT:
 				{
 					check(!Item.bEvaluate);
@@ -346,15 +368,69 @@ namespace UE::Mutable::Private
 					StoreNone(Item);
 					break;
 				}
+			
+			case EOpType::BO_IS_PARAMETER_NULL:
+				{
+					FOperation::BoolIsParameterNullArgs Args = Program.GetOpArgs<FOperation::BoolIsParameterNullArgs>(Item.At);
+					switch(Item.Stage)
+					{
+					case 0:
+						{
+							PushOp(FScheduledOpInline(Item,1));
+							PushOp(FScheduledOpInline(Args.Parameter, Item, true));
 
+							break;
+						}
+
+					case 1:
+						{
+							bool bIsNull = LoadBool(Args.Parameter);
+							StoreBool(Item, bIsNull);
+							
+							break;
+						}
+
+					default:
+						unimplemented();
+					}
+				
+					break;
+				}
+			
+			
 			case EOpType::HO_LOAD:
 				{
-					check(!Item.bEvaluate);
-
 					FOperation::FObjectLoadArgs Args = Program.GetOpArgs<FOperation::FObjectLoadArgs>(Item.At);
-					PushOp(FScheduledOpInline(Args.SoftObject, Item));
+					
+					if (Item.bEvaluate)
+					{
+						switch (Item.Stage)
+						{
+						case 0:
+							{
+								PushOp(FScheduledOpInline(Item.At, 1, Item.ExecutionIndex, true));
+								PushOp(FScheduledOpInline(Args.SoftObject, Item , true));
+								break;
+							}
+						case 1:
+							{
+								check(Item.bEvaluate);
+							
+								bool bIsNull = LoadBool(Args.SoftObject);
+								StoreBool(Item, bIsNull);
+							
+								break;
+							}
+						default:
+							unimplemented();
+						}
+					}
+					else
+					{
+						PushOp(FScheduledOpInline(Args.SoftObject, Item));
+						StoreNone(Item);
+					}
 
-					StoreNone(Item);
 					break;
 				}
 
@@ -546,12 +622,14 @@ namespace UE::Mutable::Private
 									case EDataType::Material:
 									case EDataType::SkeletalMesh:
 									case EDataType::AnimClass:
-									case EDataType::StrongObject:
 										StoreNone(Item);
+										break;
+									case EDataType::StrongObject:
+										StoreBool(Item, false);
 										break;
 								
 									default:
-										unimplemented()
+										unimplemented();
 									}
 								}
 								else
@@ -2254,12 +2332,37 @@ namespace UE::Mutable::Private
 
 			case EOpType::IM_TOMUTABLE:
 				{
-					check(!Item.bEvaluate);
-
 					FOperation::FImageConvertArgs Args = Program.GetOpArgs<FOperation::FImageConvertArgs>(Item.At);
-					PushOp(FScheduledOpInline(Args.Object, Item));
-
-					StoreNone(Item);
+					
+					if (Item.bEvaluate)
+					{
+						switch (Item.Stage)
+						{
+						case 0:
+							{
+								PushOp(FScheduledOpInline(Item.At, 1, Item.ExecutionIndex, true));
+								PushOp(FScheduledOpInline(Args.Object, Item , true));
+								break;
+							}
+						case 1:
+							{
+								check(Item.bEvaluate);
+							
+								bool bIsNull = LoadBool(Args.Object);
+								StoreBool(Item, bIsNull);
+							
+								break;
+							}
+						default:
+							unimplemented();
+						}
+					}
+					else
+					{
+						PushOp(FScheduledOpInline(Args.Object, Item ));
+						StoreNone(Item);
+					}
+					
 					break;
 				}
 				
