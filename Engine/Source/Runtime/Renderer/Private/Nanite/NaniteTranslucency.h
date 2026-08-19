@@ -11,6 +11,7 @@
 #include "TranslucentPassResource.h"
 #include "BasePassRendering.h"
 #include "MeshPassProcessor.h"
+#include "OIT/AVBOITExtinctionPass.h"
 
 // Vertex factory that performs Nanite translucent material shading.
 class FNaniteTranslucencyFactory final : public FVertexFactory
@@ -61,6 +62,16 @@ void RenderTranslucency(
 	const FNaniteTranslucencyContext& TranslucencyContext
 );
 
+// AVBOIT extinction splat: replays the translucent raster bins at the froxel grid resolution 
+// with the extinction shaders, accumulating into the froxel volume through UAV atomics.
+void RenderTranslucencyExtinction(
+	FRDGBuilder& GraphBuilder,
+	const FSceneRenderer& SceneRenderer,
+	FViewInfo& View,
+	TRDGUniformBufferRef<FAVBOITExtinctionPassUniformParameters> ExtinctionPassUniformBuffer,
+	const FRasterResults& RasterResults
+);
+
 class FTranslucencyFactoryResource : public FRenderResource
 {
 public:
@@ -86,4 +97,17 @@ struct FNaniteTranslucencyPassData
 	const FMaterial* Material = nullptr;
 	FMeshDrawShaderBindings ShaderBindingsMSPS;
 	FMeshDrawShaderBindings ShaderBindingsVSPS;
+
+	// AVBOIT weighted-accumulation pixel shader permutation and its bindings
+	// (same MS/VS, different PS). Selected at draw time when the bucket runs
+	// in AVBOIT mode so r.AVBOIT can toggle without a pipeline cache rebuild.
+	TShaderRef<TBasePassPixelShaderPolicyParamType<FUniformLightMapPolicy>> TypedPixelShaderAVBOIT;
+	FMeshDrawShaderBindings ShaderBindingsMSPSAVBOIT;
+	FMeshDrawShaderBindings ShaderBindingsVSPSAVBOIT;
+
+	// AVBOIT extinction splat shaders.
+	// Invalid when the material never splats (additive) or AVBOIT is unsupported.
+	TShaderRef<FAVBOITExtinctionVS> AVBOITExtinctionVertexShader;
+	TShaderRef<FAVBOITExtinctionPS> AVBOITExtinctionPixelShader;
+	FMeshDrawShaderBindings ShaderBindingsAVBOITExtinctionVSPS;
 };

@@ -1047,6 +1047,151 @@ bool LoadTranslucencyPassPipeline(
 
 			Pipeline.TranslucencyPassData->ShaderBindingsVSPS.Finalize(&MeshProcessorShaders);
 		}
+
+		// AVBOIT weighted-accumulation pixel shader permutation, sharing the MS/VS above.
+		// Loaded whenever the project supports AVBOIT so the runtime toggle works without a pipeline cache rebuild.
+		if (AVBOIT::IsSupportedForProject(GetFeatureLevelShaderPlatform(FeatureLevel)))
+		{
+			TShaderRef<TBasePassMeshShaderPolicyParamType<FUniformLightMapPolicy>> UnusedMeshShader;
+			TShaderRef<TBasePassVertexShaderPolicyParamType<FUniformLightMapPolicy>> UnusedVertexShader;
+			TShaderRef<TBasePassPixelShaderPolicyParamType<FUniformLightMapPolicy>> AVBOITPixelShader;
+
+			const bool bAVBOITShadersValid = GetBasePassShaders<FUniformLightMapPolicy>(
+				*Pipeline.TranslucencyPassData->Material,
+				NaniteTranslucencyFactoryType,
+				FUniformLightMapPolicy(LightMapPolicyType),
+				FeatureLevel,
+				false /*bRequiresExplicit128bitRT*/,
+				Scene.RequiresDebugMaterials(),
+				GBL_Default,
+				nullptr,
+				nullptr,
+				&AVBOITPixelShader,
+				false /*bIsForOITPass*/,
+				true /*bIsForAVBOITPass*/);
+
+			if (bAVBOITShadersValid && AVBOITPixelShader.IsValid())
+			{
+				Pipeline.TranslucencyPassData->TypedPixelShaderAVBOIT = AVBOITPixelShader;
+
+				// Mesh shader + AVBOIT pixel shader bindings
+				if (Pipeline.TranslucencyPassData->TypedMeshShader.IsValid())
+				{
+					FMeshProcessorShaders MeshProcessorShaders;
+					MeshProcessorShaders.MeshShader = Pipeline.TranslucencyPassData->TypedMeshShader;
+					MeshProcessorShaders.PixelShader = AVBOITPixelShader;
+
+					FMeshDrawShaderBindings& ShaderBindings = Pipeline.TranslucencyPassData->ShaderBindingsMSPSAVBOIT;
+					ShaderBindings.Initialize(MeshProcessorShaders);
+
+					int32 BindingDataOffset = 0;
+					{
+						FMeshDrawSingleShaderBindings SingleShaderBindings = ShaderBindings.GetSingleShaderBindings(SF_Mesh, BindingDataOffset);
+						Pipeline.TranslucencyPassData->TypedMeshShader->GetShaderBindings(
+							&Scene, FeatureLevel, SceneProxy,
+							*Pipeline.TranslucencyPassData->MaterialProxy, *Pipeline.TranslucencyPassData->Material,
+							ShaderElementData, SingleShaderBindings);
+					}
+					{
+						FMeshDrawSingleShaderBindings SingleShaderBindings = ShaderBindings.GetSingleShaderBindings(SF_Pixel, BindingDataOffset);
+						AVBOITPixelShader->GetShaderBindings(
+							&Scene, FeatureLevel, SceneProxy,
+							*Pipeline.TranslucencyPassData->MaterialProxy, *Pipeline.TranslucencyPassData->Material,
+							ShaderElementData, SingleShaderBindings);
+					}
+
+					ShaderBindings.Finalize(&MeshProcessorShaders);
+				}
+
+				// Vertex shader + AVBOIT pixel shader bindings
+				if (Pipeline.TranslucencyPassData->TypedVertexShader.IsValid())
+				{
+					FMeshProcessorShaders MeshProcessorShaders;
+					MeshProcessorShaders.VertexShader = Pipeline.TranslucencyPassData->TypedVertexShader;
+					MeshProcessorShaders.PixelShader = AVBOITPixelShader;
+
+					FMeshDrawShaderBindings& ShaderBindings = Pipeline.TranslucencyPassData->ShaderBindingsVSPSAVBOIT;
+					ShaderBindings.Initialize(MeshProcessorShaders);
+
+					int32 BindingDataOffset = 0;
+					{
+						FMeshDrawSingleShaderBindings SingleShaderBindings = ShaderBindings.GetSingleShaderBindings(SF_Vertex, BindingDataOffset);
+						Pipeline.TranslucencyPassData->TypedVertexShader->GetShaderBindings(
+							&Scene, FeatureLevel, SceneProxy,
+							*Pipeline.TranslucencyPassData->MaterialProxy, *Pipeline.TranslucencyPassData->Material,
+							ShaderElementData, SingleShaderBindings);
+					}
+					{
+						FMeshDrawSingleShaderBindings SingleShaderBindings = ShaderBindings.GetSingleShaderBindings(SF_Pixel, BindingDataOffset);
+						AVBOITPixelShader->GetShaderBindings(
+							&Scene, FeatureLevel, SceneProxy,
+							*Pipeline.TranslucencyPassData->MaterialProxy, *Pipeline.TranslucencyPassData->Material,
+							ShaderElementData, SingleShaderBindings);
+					}
+
+					ShaderBindings.Finalize(&MeshProcessorShaders);
+				}
+			}
+		}
+
+		// AVBOIT extinction splat shaders (vertex shader cluster path only).
+		// Loaded whenever the project supports AVBOIT so the runtime toggle works without a pipeline cache rebuild.
+		if (AVBOIT::IsSupportedForProject(GetFeatureLevelShaderPlatform(FeatureLevel))
+			&& ShouldRenderInAVBOITExtinctionPass(true /*bShouldRenderInMainPass*/, *Pipeline.TranslucencyPassData->Material))
+		{
+			TShaderRef<FAVBOITExtinctionVS> ExtinctionVertexShader;
+			TShaderRef<FAVBOITExtinctionPS> ExtinctionPixelShader;
+			if (GetAVBOITExtinctionShaders(
+					*Pipeline.TranslucencyPassData->Material,
+					NaniteTranslucencyFactoryType,
+					ExtinctionVertexShader,
+					ExtinctionPixelShader))
+			{
+				Pipeline.TranslucencyPassData->AVBOITExtinctionVertexShader = ExtinctionVertexShader;
+				Pipeline.TranslucencyPassData->AVBOITExtinctionPixelShader = ExtinctionPixelShader;
+
+				FMeshProcessorShaders MeshProcessorShaders;
+				MeshProcessorShaders.VertexShader = ExtinctionVertexShader;
+				MeshProcessorShaders.PixelShader = ExtinctionPixelShader;
+
+				FMeshDrawShaderBindings& ShaderBindings = Pipeline.TranslucencyPassData->ShaderBindingsAVBOITExtinctionVSPS;
+				ShaderBindings.Initialize(MeshProcessorShaders);
+
+				int32 BindingDataOffset = 0;
+
+				FMeshMaterialShaderElementData ExtinctionShaderElementData;
+
+				// Vertex
+				{
+					FMeshDrawSingleShaderBindings SingleShaderBindings = ShaderBindings.GetSingleShaderBindings(SF_Vertex, BindingDataOffset);
+					ExtinctionVertexShader->GetShaderBindings(
+						&Scene,
+						FeatureLevel,
+						SceneProxy,
+						*Pipeline.TranslucencyPassData->MaterialProxy,
+						*Pipeline.TranslucencyPassData->Material,
+						ExtinctionShaderElementData,
+						SingleShaderBindings
+					);
+				}
+
+				// Pixel
+				{
+					FMeshDrawSingleShaderBindings SingleShaderBindings = ShaderBindings.GetSingleShaderBindings(SF_Pixel, BindingDataOffset);
+					ExtinctionPixelShader->GetShaderBindings(
+						&Scene,
+						FeatureLevel,
+						SceneProxy,
+						*Pipeline.TranslucencyPassData->MaterialProxy,
+						*Pipeline.TranslucencyPassData->Material,
+						ExtinctionShaderElementData,
+						SingleShaderBindings
+					);
+				}
+
+				ShaderBindings.Finalize(&MeshProcessorShaders);
+			}
+		}
 	}
 
 	return bLoaded;

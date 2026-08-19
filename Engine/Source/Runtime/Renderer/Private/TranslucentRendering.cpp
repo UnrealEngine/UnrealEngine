@@ -1366,6 +1366,8 @@ TRDGUniformBufferRef<FTranslucentBasePassUniformParameters> CreateTranslucentBas
 
 	BasePassParameters.AVSM = HeterogeneousVolumes::GetAdaptiveVolumetricCameraMapParameters(GraphBuilder, View.ViewState);
 
+	AVBOIT::SetParameters(GraphBuilder, View, BasePassParameters.AVBOIT);
+
 	// Translucency pass for holdout
 	BasePassParameters.TranslucencyPass = TranslucencyPass == ETranslucencyPass::TPT_TranslucencyHoldout ? 1 : 0;
 
@@ -1481,6 +1483,106 @@ FViewShaderParameters GetSeparateTranslucencyViewParameters(const FViewInfo& Vie
 	return GetSeparateTranslucencyViewParameters(View, SeparateTranslucencyDimensions.Extent, SeparateTranslucencyDimensions.Scale, TranslucencyPass);
 }
 
+// Draws the view/editor translucent elements (simple batched elements + view mesh elements) into ColorTarget with
+// conventional blending. Extracted so AVBOIT's separate-translucency path can defer them until after the resolve (which
+// replaces the color target), while the other paths keep drawing them in place before their (element-preserving) resolve.
+static void AddTranslucencyMeshElementsPass(
+	FRDGBuilder& GraphBuilder,
+	FViewInfo& View,
+	ETranslucencyPass::Type TranslucencyPass,
+	float ViewportScale,
+	FTranslucentBasePassParameters* TemplatePassParameters,
+	FRDGTextureRef ColorTarget)
+{
+	if (!IsMainTranslucencyPass(TranslucencyPass) || !(View.SimpleElementCollector.HasAnyPrimitives() || View.bHasTranslucentViewMeshElements))
+	{
+		return;
+	}
+
+	// Conventional blending on the color target; the accumulation MRTs (if any) are left unbound.
+	FTranslucentBasePassParameters* ElementsPassParameters = GraphBuilder.AllocParameters<FTranslucentBasePassParameters>();
+	*ElementsPassParameters = *TemplatePassParameters;
+	ElementsPassParameters->RenderTargets = TemplatePassParameters->RenderTargets;
+	ElementsPassParameters->RenderTargets[0] = FRenderTargetBinding(ColorTarget, ERenderTargetLoadAction::ELoad);
+	ElementsPassParameters->RenderTargets[1] = FRenderTargetBinding();
+	ElementsPassParameters->RenderTargets[2] = FRenderTargetBinding();
+
+	GraphBuilder.AddPass(
+		RDG_EVENT_NAME("TranslucencyElements(%s) %dx%d",
+			TranslucencyPassToString(TranslucencyPass),
+			int32(View.ViewRect.Width() * ViewportScale),
+			int32(View.ViewRect.Height() * ViewportScale)),
+		ElementsPassParameters,
+		ERDGPassFlags::Raster,
+		[&View, TranslucencyPass, ViewportScale] (FRHICommandList& RHICmdList)
+	{
+		FSceneRenderer::SetStereoViewport(RHICmdList, View, ViewportScale);
+
+		FMeshPassProcessorRenderState DrawRenderState;
+		DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<false, CF_DepthNearOrEqual>::GetRHI());
+
+		View.SimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::Translucent, SDPG_World);
+		View.SimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::Translucent, SDPG_Foreground);
+
+		// editor and debug rendering
+		if (View.bHasTranslucentViewMeshElements)
+		{
+			{
+				QUICK_SCOPE_CYCLE_COUNTER(RenderTranslucencyParallel_SDPG_World);
+
+				DrawDynamicMeshPass(View, RHICmdList,
+					[&View, &DrawRenderState, TranslucencyPass](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
+				{
+					FBasePassMeshProcessor PassMeshProcessor(
+						EMeshPass::Num,
+						View.Family->Scene->GetRenderScene(),
+						View.GetFeatureLevel(),
+						&View,
+						DrawRenderState,
+						DynamicMeshPassContext,
+						FBasePassMeshProcessor::EFlags::CanUseDepthStencil | FBasePassMeshProcessor::EFlags::ForceDisableAVBOIT,
+						TranslucencyPass);
+
+					const uint64 DefaultBatchElementMask = ~0ull;
+
+					for (int32 MeshIndex = 0; MeshIndex < View.ViewMeshElements.Num(); MeshIndex++)
+					{
+						const FMeshBatch& MeshBatch = View.ViewMeshElements[MeshIndex];
+						PassMeshProcessor.AddMeshBatch(MeshBatch, DefaultBatchElementMask, nullptr);
+					}
+				});
+			}
+
+			if (!View.Family->EngineShowFlags.CompositeEditorPrimitives)
+			{
+				QUICK_SCOPE_CYCLE_COUNTER(RenderTranslucencyParallel_SDPG_Foreground);
+
+				DrawDynamicMeshPass(View, RHICmdList,
+					[&View, &DrawRenderState, TranslucencyPass](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
+				{
+					FBasePassMeshProcessor PassMeshProcessor(
+						EMeshPass::Num,
+						View.Family->Scene->GetRenderScene(),
+						View.GetFeatureLevel(),
+						&View,
+						DrawRenderState,
+						DynamicMeshPassContext,
+						FBasePassMeshProcessor::EFlags::CanUseDepthStencil | FBasePassMeshProcessor::EFlags::ForceDisableAVBOIT,
+						TranslucencyPass);
+
+					const uint64 DefaultBatchElementMask = ~0ull;
+
+					for (int32 MeshIndex = 0; MeshIndex < View.TopViewMeshElements.Num(); MeshIndex++)
+					{
+						const FMeshBatch& MeshBatch = View.TopViewMeshElements[MeshIndex];
+						PassMeshProcessor.AddMeshBatch(MeshBatch, DefaultBatchElementMask, nullptr);
+					}
+				});
+			}
+		}
+	});
+}
+
 static void RenderTranslucencyViewInner(
 	FRDGBuilder& GraphBuilder,
 	const FSceneRenderer& SceneRenderer,
@@ -1495,7 +1597,11 @@ static void RenderTranslucencyViewInner(
 	bool bResolveColorTexture,
 	bool bRenderInParallel,
 	FInstanceCullingManager& InstanceCullingManager,
-	const TArrayView<Nanite::FRasterResults>& NaniteRasterResults)
+	const TArrayView<Nanite::FRasterResults>& NaniteRasterResults,
+	// When true, the caller draws the view/editor elements itself after its resolve (AVBOIT separate path) and receives the
+	// pass-parameters template via OutDeferredElementsTemplate; the in-place element pass is skipped.
+	bool bDeferMeshElements = false,
+	FTranslucentBasePassParameters** OutDeferredElementsTemplate = nullptr)
 {
 	if (!View.ShouldRenderView())
 	{
@@ -1564,7 +1670,24 @@ static void RenderTranslucencyViewInner(
 	// zero, so it arbitrarily uses the first element.
 	PassParameters->VirtualShadowMapSamplingParameters = SceneRenderer.VirtualShadowMapArray.GetSamplingParameters(GraphBuilder, View.CustomRenderPass == nullptr ? ViewIndex : 0);
 
-	PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneColorTexture.Target, ERenderTargetLoadAction::ELoad);
+	// AVBOIT buckets render into the weighted accumulation MRTs. Scene color is only touched by the resolve pass afterwards.
+	// Buckets with no mesh draws skip the accumulation targets, their clears and the resolve entirely. Simple/view elements 
+	// use conventional blending on the color target and need none of it.
+	const bool bBucketHasMeshDraws =
+		View.ParallelMeshDrawCommandPasses[TranslucencyPassToMeshPass(TranslucencyPass)] != nullptr
+		|| (NaniteRasterResults.IsValidIndex(ViewIndex) && NaniteRasterResults[ViewIndex].TranslucencyContext.TranslucencyBins.Num() > 0);
+	const bool bAVBOIT = AVBOIT::ShouldApplyToTranslucencyPass(TranslucencyPass) && View.AVBOIT.IsValid() && bBucketHasMeshDraws;
+	if (bAVBOIT)
+	{
+		AVBOIT::BeginAccumulation(GraphBuilder, View, SceneColorTexture.Target->Desc.Extent);
+		PassParameters->RenderTargets[0] = FRenderTargetBinding(View.AVBOIT.AccumColor, ERenderTargetLoadAction::ELoad);
+		PassParameters->RenderTargets[1] = FRenderTargetBinding(View.AVBOIT.AccumNorm, ERenderTargetLoadAction::ELoad);
+		PassParameters->RenderTargets[2] = FRenderTargetBinding(View.AVBOIT.AccumExtinction, ERenderTargetLoadAction::ELoad);
+	}
+	else
+	{
+		PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneColorTexture.Target, ERenderTargetLoadAction::ELoad);
+	}
 	if (TranslucencyPass != ETranslucencyPass::TPT_TranslucencyAfterMotionBlur)
 	{
 		PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(SceneDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilWrite);
@@ -1642,82 +1765,17 @@ static void RenderTranslucencyViewInner(
 		);
 	}
 
-	if (IsMainTranslucencyPass(TranslucencyPass) && (View.SimpleElementCollector.HasAnyPrimitives() || View.bHasTranslucentViewMeshElements))
+	if (bDeferMeshElements)
 	{
-		GraphBuilder.AddPass(
-			RDG_EVENT_NAME("TranslucencyElements(%s) %dx%d",
-				TranslucencyPassToString(TranslucencyPass),
-				int32(View.ViewRect.Width() * ViewportScale),
-				int32(View.ViewRect.Height() * ViewportScale)),
-			PassParameters,
-			ERDGPassFlags::Raster,
-			[&View, TranslucencyPass, ViewportScale] (FRHICommandList& RHICmdList)
+		// The caller's resolve replaces the color target (AVBOIT separate path), so it draws the elements itself afterwards.
+		if (OutDeferredElementsTemplate)
 		{
-			FSceneRenderer::SetStereoViewport(RHICmdList, View, ViewportScale);
-
-			FMeshPassProcessorRenderState DrawRenderState;
-			DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<false, CF_DepthNearOrEqual>::GetRHI());
-
-			View.SimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::Translucent, SDPG_World);
-			View.SimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::Translucent, SDPG_Foreground);
-
-			// editor and debug rendering
-			if (View.bHasTranslucentViewMeshElements)
-			{
-				{
-					QUICK_SCOPE_CYCLE_COUNTER(RenderTranslucencyParallel_SDPG_World);
-
-					DrawDynamicMeshPass(View, RHICmdList,
-						[&View, &DrawRenderState, TranslucencyPass](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
-					{
-						FBasePassMeshProcessor PassMeshProcessor(
-							EMeshPass::Num,
-							View.Family->Scene->GetRenderScene(),
-							View.GetFeatureLevel(),
-							&View,
-							DrawRenderState,
-							DynamicMeshPassContext,
-							FBasePassMeshProcessor::EFlags::CanUseDepthStencil,
-							TranslucencyPass);
-
-						const uint64 DefaultBatchElementMask = ~0ull;
-
-						for (int32 MeshIndex = 0; MeshIndex < View.ViewMeshElements.Num(); MeshIndex++)
-						{
-							const FMeshBatch& MeshBatch = View.ViewMeshElements[MeshIndex];
-							PassMeshProcessor.AddMeshBatch(MeshBatch, DefaultBatchElementMask, nullptr);
-						}
-					});
-				}
-
-				if (!View.Family->EngineShowFlags.CompositeEditorPrimitives)
-				{
-					QUICK_SCOPE_CYCLE_COUNTER(RenderTranslucencyParallel_SDPG_Foreground);
-
-					DrawDynamicMeshPass(View, RHICmdList,
-						[&View, &DrawRenderState, TranslucencyPass](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
-					{
-						FBasePassMeshProcessor PassMeshProcessor(
-							EMeshPass::Num,
-							View.Family->Scene->GetRenderScene(),
-							View.GetFeatureLevel(),
-							&View,
-							DrawRenderState,
-							DynamicMeshPassContext,
-							FBasePassMeshProcessor::EFlags::CanUseDepthStencil,
-							TranslucencyPass);
-
-						const uint64 DefaultBatchElementMask = ~0ull;
-
-						for (int32 MeshIndex = 0; MeshIndex < View.TopViewMeshElements.Num(); MeshIndex++)
-						{
-							const FMeshBatch& MeshBatch = View.TopViewMeshElements[MeshIndex];
-							PassMeshProcessor.AddMeshBatch(MeshBatch, DefaultBatchElementMask, nullptr);
-						}
-					});
-				}
-			}
-		});
+			*OutDeferredElementsTemplate = PassParameters;
+		}
+	}
+	else
+	{
+		AddTranslucencyMeshElementsPass(GraphBuilder, View, TranslucencyPass, ViewportScale, PassParameters, SceneColorTexture.Target);
 	}
 
 	if (bResolveColorTexture)
@@ -1767,6 +1825,9 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 	// Create resources shared by each view (each view data is tiled into each of the render target resources)
 	FRDGTextureMSAA SharedColorTexture = CreatePostDOFTranslucentTexture(GraphBuilder, TranslucencyPass, SeparateTranslucencyDimensions, bIsModulate, Scene->GetShaderPlatform());
 
+	// AVBOIT separate-path resolve writes per-channel transmittance into a modulate texture so composition keeps chromatic attenuation.
+	FRDGTextureMSAA AVBOITModulateTexture;
+
 	for (int32 ViewIndex = 0, NumProcessedViews = 0; ViewIndex < InViews.Num(); ++ViewIndex)
 	{
 		FViewInfo& View = InViews[ViewIndex];
@@ -1811,9 +1872,14 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 
 			FOITData OITData = OIT::CreateOITData(GraphBuilder, View, OITPass_SeparateTranslucency);
 
-			const bool bRenderTranslucencyViewInner = OIT::IsSortedPixelsEnabled(View) ? !bIsModulate : true;
+			// Both OIT techniques handle colored transmittance themselves, so the dual-blend modulate buckets must not run on top (double attenuation).
+			const bool bRenderTranslucencyViewInner = (OIT::IsSortedPixelsEnabled(View) || View.AVBOIT.IsValid()) ? !bIsModulate : true;
 			if (bRenderTranslucencyViewInner)
 			{
+				// AVBOIT's separate resolve replaces the color target, so defer the view/editor elements and draw them on top after the resolve.
+				const bool bDeferMeshElements = AVBOIT::ShouldApplyToTranslucencyPass(TranslucencyPass) && View.AVBOIT.IsValid();
+				FTranslucentBasePassParameters* DeferredElementsTemplate = nullptr;
+
 				RenderTranslucencyViewInner(
 					GraphBuilder,
 					Renderer,
@@ -1828,13 +1894,56 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 					!bCompositeBackToSceneColor,
 					bRenderInParallel,
 					InstanceCullingManager,
-					NaniteRasterResults);
+					NaniteRasterResults,
+					bDeferMeshElements,
+					&DeferredElementsTemplate);
 
 				{
 					FTranslucencyPassResources& TranslucencyPassResources = OutTranslucencyResourceMap->Get(ViewIndex, TranslucencyPass);
 					TranslucencyPassResources.ViewRect = ScaledViewRect;
 					TranslucencyPassResources.ColorTexture = SharedColorTexture;
 					TranslucencyPassResources.DepthTexture = SharedDepthTexture;
+				}
+
+				// The bucket accumulated into the weighted MRTs; write the resolved color into the separate translucency texture and
+				// the per-channel transmittance into a modulate texture so the downstream composition keeps chromatic attenuation.
+				if (AVBOIT::ShouldApplyToTranslucencyPass(TranslucencyPass) && View.AVBOIT.HasAccumulationTargets())
+				{
+					const bool bFirstAVBOITView = AVBOITModulateTexture.Target == nullptr;
+					if (bFirstAVBOITView)
+					{
+						ETranslucencyPass::Type ModulateNamePass = TranslucencyPass;
+
+						if (TranslucencyPass == ETranslucencyPass::TPT_TranslucencyAfterDOF)
+						{
+							ModulateNamePass = ETranslucencyPass::TPT_TranslucencyAfterDOFModulate;
+						}
+						else if (TranslucencyPass == ETranslucencyPass::TPT_TranslucencyStandard)
+						{
+							ModulateNamePass = ETranslucencyPass::TPT_TranslucencyStandardModulate;
+						}
+
+						AVBOITModulateTexture = CreatePostDOFTranslucentTexture(GraphBuilder, ModulateNamePass, SeparateTranslucencyDimensions, true /*bIsModulate*/, Scene->GetShaderPlatform());
+					}
+
+					AVBOIT::AddResolveToSeparateTargetPass(
+						GraphBuilder,
+						View,
+						SeparateTranslucencyColorTexture.Target,
+						AVBOITModulateTexture.Target,
+						// Under fork-and-join multi-GPU each GPU holds its own copy of the forked modulate texture and passes are
+						// GPU-masked per view, so every view must re-clear it - mirror the color-target load action above.
+						(bFirstAVBOITView || View.Family->bMultiGPUForkAndJoin) ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ELoad,
+						ScaledViewRect);
+
+					FTranslucencyPassResources& TranslucencyPassResources = OutTranslucencyResourceMap->Get(ViewIndex, TranslucencyPass);
+					TranslucencyPassResources.ColorModulateTexture = AVBOITModulateTexture;
+				}
+
+				// Composite the deferred view/editor elements on top of the resolved separate-translucency color.
+				if (DeferredElementsTemplate)
+				{
+					AddTranslucencyMeshElementsPass(GraphBuilder, View, TranslucencyPass, SeparateTranslucencyDimensions.Scale, DeferredElementsTemplate, SeparateTranslucencyColorTexture.Target);
 				}
 			}
 
@@ -1922,19 +2031,29 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 			}
 			else
 			{
+				// AVBOIT handles colored transmittance in its own accumulation and skipped the modulate draws, so the modulate texture was never
+				// written: leave it unset and downstream composition falls back to its neutral dummy.
+				const bool bRegisterModulateTexture = !View.AVBOIT.IsValid();
+
 				if (TranslucencyPass == ETranslucencyPass::TPT_TranslucencyAfterDOFModulate)
 				{
-					FTranslucencyPassResources& TranslucencyPassResources = OutTranslucencyResourceMap->Get(ViewIndex, ETranslucencyPass::TPT_TranslucencyAfterDOF);
-					ensure(TranslucencyPassResources.ViewRect == ScaledViewRect);
-					ensure(TranslucencyPassResources.DepthTexture == SharedDepthTexture);
-					TranslucencyPassResources.ColorModulateTexture = SharedColorTexture;
+					if (bRegisterModulateTexture)
+					{
+						FTranslucencyPassResources& TranslucencyPassResources = OutTranslucencyResourceMap->Get(ViewIndex, ETranslucencyPass::TPT_TranslucencyAfterDOF);
+						ensure(TranslucencyPassResources.ViewRect == ScaledViewRect);
+						ensure(TranslucencyPassResources.DepthTexture == SharedDepthTexture);
+						TranslucencyPassResources.ColorModulateTexture = SharedColorTexture;
+					}
 				}
 				else if (TranslucencyPass == ETranslucencyPass::TPT_TranslucencyStandardModulate)
 				{
-					FTranslucencyPassResources& TranslucencyPassResources = OutTranslucencyResourceMap->Get(ViewIndex, ETranslucencyPass::TPT_TranslucencyStandard);
-					ensure(TranslucencyPassResources.ViewRect == ScaledViewRect);
-					ensure(TranslucencyPassResources.DepthTexture == SharedDepthTexture);
-					TranslucencyPassResources.ColorModulateTexture = SharedColorTexture;
+					if (bRegisterModulateTexture)
+					{
+						FTranslucencyPassResources& TranslucencyPassResources = OutTranslucencyResourceMap->Get(ViewIndex, ETranslucencyPass::TPT_TranslucencyStandard);
+						ensure(TranslucencyPassResources.ViewRect == ScaledViewRect);
+						ensure(TranslucencyPassResources.DepthTexture == SharedDepthTexture);
+						TranslucencyPassResources.ColorModulateTexture = SharedColorTexture;
+					}
 				}
 				else
 				{
@@ -2070,6 +2189,12 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyInner(
 			if (OITData.PassType & OITPass_RegularTranslucency)
 			{
 				OIT::AddOITComposePass(GraphBuilder, View, OITData, SceneTextures.Color.Target);
+			}
+
+			// Composite the accumulated bucket onto scene color (dual source blend keeps the background attenuation chromatic).
+			if (AVBOIT::ShouldApplyToTranslucencyPass(TranslucencyPass) && View.AVBOIT.HasAccumulationTargets())
+			{
+				AVBOIT::AddResolveToSceneColorPass(GraphBuilder, View, SceneTextures.Color.Target);
 			}
 		}
 	}

@@ -91,6 +91,7 @@
 #include "NaniteDefinitions.h"
 #include "NaniteVisualizationData.h"
 #include "OIT/OIT.h"
+#include "OIT/AVBOIT.h"
 #include "PathTracing.h"
 #include "PhysicsFieldRendering.h"
 #include "PostProcess/DebugAlphaChannel.h"
@@ -3457,6 +3458,22 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		GraphBuilder.FlushSetupQueue();
 
+		// Build the adaptive froxel resources and splat/integrate the extinction of every translucent draw (Nanite and non-Nanite).
+		// Runs before lighting so the async-compute volume clears and integration overlap the deferred lighting work; only the zero-transmittance
+		// early-out depth write stays next to translucency, after every pass that samples scene depth.
+		// Gated on translucency actually rendering this frame: every consumer of this data is skipped otherwise (e.g. ray-traced overlay / path tracing),
+		// so building the volumes there would be pure wasted work.
+		if (!bHasRayTracedOverlay && ShouldRenderTranslucency())
+		{
+			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+			{
+				FViewInfo& View = Views[ViewIndex];
+				RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+				AVBOIT::InitViewResources(GraphBuilder, Scene, View);
+				AVBOIT::RenderExtinctionPrepass(GraphBuilder, *this, View, ViewIndex, NaniteRasterResults);
+			}
+		}
+
 		TArray<FRDGTextureRef> DynamicBentNormalAOTextures;
 		TArray<FSubsurfaceTiles> PrebuiltSSSTiles;
 
@@ -4099,10 +4116,25 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				}
 			}
 
+			// Write the AVBOIT zero-transmittance early-out tiles into scene depth. Deferred until here (the extinction prepass ran before lighting) 
+			// because lighting, SSR and fog sample the depth buffer and must not see translucency-opaque tiles.
+			for (FViewInfo& View : Views)
+			{
+				RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+				AVBOIT::RenderEarlyOutDepth(GraphBuilder, View, SceneTextures);
+			}
+
 			{
 				// Render all remaining translucency views.
 				const bool bStandardTranslucentCanRenderSeparate = bShouldRenderDistortion; // It is only needed to render standard translucent as separate when there is distortion (non self distortion of transmittance/specular/etc.)
 				RenderTranslucency(*this, GraphBuilder, SceneTextures, TranslucencyLightingVolumeTextures, &TranslucencyResourceMap, Views, TranslucencyViewsToRender, SeparateTranslucencyDimensions, InstanceCullingManager, bStandardTranslucentCanRenderSeparate, SingleLayerWaterPrePassResult, TranslucencySharedDepthTexture, NaniteRasterResults);
+			}
+
+			// AVBOIT debug overlays (r.AVBOIT.Visualize).
+			for (FViewInfo& View : Views)
+			{
+				RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+				AVBOIT::AddVisualizationPasses(GraphBuilder, View, SceneTextures, SceneTextures.Color.Target);
 			}
 
 			// Compose hair before velocity/distortion pass since these pass write depth value, 

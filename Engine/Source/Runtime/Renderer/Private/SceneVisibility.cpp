@@ -41,6 +41,7 @@
 #include "TranslucentRendering.h"
 #include "TranslucentLighting.h"
 #include "FrontLayerTranslucency.h"
+#include "OIT/AVBOIT.h"
 #include "Async/ParallelFor.h"
 #include "HairStrands/HairStrandsRendering.h"
 #include "HairStrands/HairStrandsData.h"
@@ -1625,6 +1626,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 	const bool bIsLumenTranslucencyRadianceCacheEnabled = ShouldRenderLumenDiffuseGI(&Scene, View);
 	const bool bIsTLVUsingVoxelMarking = IsTranslucencyLightingVolumeUsingVoxelMarking();
 	const bool bIsFrontLayerTranslucencyEnabled = ShouldRenderFrontLayerTranslucency(View);
+	const bool bIsAVBOITExtinctionEnabled = AVBOIT::IsEnabledForView(*View.Family, View.GetShaderPlatform());
 
 	int32 NumVisibleStaticMeshElements = 0;
 	FViewInfo& WriteView = const_cast<FViewInfo&>(View);
@@ -2024,6 +2026,11 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 							if (ViewRelevance.bDistortion)
 							{
 								DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::Distortion);
+							}
+
+							if (bIsAVBOITExtinctionEnabled)
+							{
+								DrawCommandPacket.AddCommandsForMesh(ScenePrimitiveId, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::AVBOITExtinction);
 							}
 						}
 
@@ -2683,6 +2690,12 @@ static void ComputeDynamicMeshRelevance(
 		{
 			PassMask.Set(EMeshPass::Distortion);
 			View.NumVisibleDynamicMeshElements[EMeshPass::Distortion] += NumElements;
+		}
+
+		if (AVBOIT::IsEnabledForView(*View.Family, View.GetShaderPlatform()))
+		{
+			PassMask.Set(EMeshPass::AVBOITExtinction);
+			View.NumVisibleDynamicMeshElements[EMeshPass::AVBOITExtinction] += NumElements;
 		}
 	}
 

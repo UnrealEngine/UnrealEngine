@@ -29,6 +29,7 @@
 #include "ReflectionEnvironment.h"
 #include "Substrate/Substrate.h"
 #include "OIT/OITParameters.h"
+#include "OIT/AVBOIT.h"
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
 #include "VolumetricCloudRendering.h"
 #include "Nanite/NaniteMaterials.h"
@@ -150,6 +151,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FTranslucentBasePassUniformParameters,)
 	SHADER_PARAMETER_STRUCT(FBlueNoiseParameters, BlueNoise)
 	SHADER_PARAMETER_STRUCT(FAdaptiveVolumetricShadowMapUniformBufferParameters, AVSM)
 	SHADER_PARAMETER_STRUCT(FNaniteTranslucencyParameters, NaniteTranslucency)
+	SHADER_PARAMETER_STRUCT(FAVBOITParameters, AVBOIT)
 	SHADER_PARAMETER(int, TranslucencyPass)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
@@ -714,7 +716,8 @@ class TBasePassPS : public TBasePassPixelShaderBaseType<LightMapPolicyType>
 
 	class FVisualizeDim : SHADER_PERMUTATION_BOOL("VISUALIZE");
 	class FSupportOITDim : SHADER_PERMUTATION_BOOL("PERMUTATION_SUPPORTS_OIT");
-	using FPermutationDomain = TShaderPermutationDomain<FVisualizeDim, FSupportOITDim>;
+	class FSupportAVBOITDim : SHADER_PERMUTATION_BOOL("PERMUTATION_SUPPORTS_AVBOIT");
+	using FPermutationDomain = TShaderPermutationDomain<FVisualizeDim, FSupportOITDim, FSupportAVBOITDim>;
 
 public:
 	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
@@ -732,6 +735,18 @@ public:
 		if (PermutationVector.template Get<FSupportOITDim>())
 		{
 			if (!bTranslucent || !OIT::IsSortedPixelsEnabledForProject(Parameters.Platform))
+			{
+				return false;
+			}
+		}
+
+		// AVBOIT permutation: translucent surfaces only, mutually exclusive with
+		// the MLAB OIT permutation, gated behind r.AVBOIT.Support.
+		if (PermutationVector.template Get<FSupportAVBOITDim>())
+		{
+			if (!bTranslucent
+				|| PermutationVector.template Get<FSupportOITDim>()
+				|| !AVBOIT::IsSupportedForProject(Parameters.Platform))
 			{
 				return false;
 			}
@@ -884,15 +899,16 @@ bool GetBasePassShader<FUniformLightMapPolicy>(
  */
 
 template <typename LightMapPolicyType, EGBufferLayout GBufferLayout>
-void AddBasePassPixelShader(bool bIsDebug, FMaterialShaderTypes& OutShaderTypes, bool bIsForOITPass = false)
+void AddBasePassPixelShader(bool bIsDebug, FMaterialShaderTypes& OutShaderTypes, bool bIsForOITPass = false, bool bIsForAVBOITPass = false)
 {
 	int32 PermutationId = 0;
-	if (bIsDebug || bIsForOITPass)
+	if (bIsDebug || bIsForOITPass || bIsForAVBOITPass)
 	{
 		using FMyShader = TBasePassPS<LightMapPolicyType, GBufferLayout>;
 		typename FMyShader::FPermutationDomain PermutationVector;
 		PermutationVector.template Set<typename FMyShader::FVisualizeDim>(bIsDebug);
 		PermutationVector.template Set<typename FMyShader::FSupportOITDim>(bIsForOITPass);
+		PermutationVector.template Set<typename FMyShader::FSupportAVBOITDim>(bIsForAVBOITPass);
 		PermutationId = PermutationVector.ToDimensionValueId();
 	}
 
@@ -911,7 +927,8 @@ bool GetBasePassShaders(
 	TShaderRef<TBasePassMeshShaderPolicyParamType<LightMapPolicyType>>* MeshShader,
 	TShaderRef<TBasePassVertexShaderPolicyParamType<LightMapPolicyType>>* VertexShader,
 	TShaderRef<TBasePassPixelShaderPolicyParamType<LightMapPolicyType>>* PixelShader,
-	bool bIsForOITPass = false
+	bool bIsForOITPass = false,
+	bool bIsForAVBOITPass = false
 )
 {
 	FMaterialShaderTypes ShaderTypes;
@@ -931,10 +948,10 @@ bool GetBasePassShaders(
 		switch (GBufferLayout)
 		{
 		case GBL_Default:
-			AddBasePassPixelShader<LightMapPolicyType, GBL_Default>(bIsDebug, ShaderTypes, bIsForOITPass);
+			AddBasePassPixelShader<LightMapPolicyType, GBL_Default>(bIsDebug, ShaderTypes, bIsForOITPass, bIsForAVBOITPass);
 			break;
 		case GBL_ForceVelocity:
-			AddBasePassPixelShader<LightMapPolicyType, GBL_ForceVelocity>(bIsDebug, ShaderTypes, bIsForOITPass);
+			AddBasePassPixelShader<LightMapPolicyType, GBL_ForceVelocity>(bIsDebug, ShaderTypes, bIsForOITPass, bIsForAVBOITPass);
 			break;
 		default:
 			check(false);
@@ -966,7 +983,8 @@ bool GetBasePassShaders<FUniformLightMapPolicy>(
 	TShaderRef<TBasePassMeshShaderPolicyParamType<FUniformLightMapPolicy>>* MeshShader,
 	TShaderRef<TBasePassVertexShaderPolicyParamType<FUniformLightMapPolicy>>* VertexShader,
 	TShaderRef<TBasePassPixelShaderPolicyParamType<FUniformLightMapPolicy>>* PixelShader,
-	bool bIsForOITPass
+	bool bIsForOITPass,
+	bool bIsForAVBOITPass
 	);
 
 class FBasePassMeshProcessor : public FSceneRenderingAllocatorObject<FBasePassMeshProcessor>, public FMeshPassProcessor
@@ -978,7 +996,12 @@ public:
 
 		// Informs the processor whether a depth-stencil target is bound when processed draw commands are issued.
 		CanUseDepthStencil = (1 << 0),
-		bRequires128bitRT = (1 << 1)
+		bRequires128bitRT = (1 << 1),
+
+		// Suppresses the AVBOIT weighted-accumulation permutation even when the view/pass would otherwise select it.
+		// Used by passes (e.g. view/editor mesh elements) that deliberately render onto the color target with
+		// conventional blending instead of binding the accumulation MRTs.
+		ForceDisableAVBOIT = (1 << 2)
 	};
 
 	FBasePassMeshProcessor(
@@ -1123,6 +1146,7 @@ private:
 	const ETranslucencyPass::Type TranslucencyPassType;
 	const bool bTranslucentBasePass;
 	const bool bOITBasePass;
+	const bool bAVBOITBasePass;
 	const bool bEnableReceiveDecalOutput;
 	EDepthDrawingMode EarlyZPassMode;
 	bool bRequiresExplicit128bitRT;

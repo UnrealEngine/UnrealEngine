@@ -1,0 +1,335 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*
+	Low resolution extinction splat for AVBOIT.
+
+	Renders translucent draws at the froxel grid resolution. The pixel shader evaluates the 
+	material's transmittance (scalar opacity, or a per-channel multiplier for modulate / thin translucent) 
+	and accumulates extinction into the froxel volume with InterlockedAdd:
+
+	- Scalar: 8-bit fixed point, 4 slices packed per uint32. The linear splat across two adjacent slices 
+	  merges into a single atomic when both slices share a word.
+	- RGB: 10|10|10 packed 8-bit values, one uint32 per slice, two atomics for the linear splat.
+
+	A word that saturates records its slice via InterlockedMin into the overflow texture; integration 
+	clamps transmittance to zero from there on, which makes carry-over corruption behind that point irrelevant
+	[Drobot 2025: "overflow min depth"].
+*/
+
+#include "../Common.ush"
+
+// Material pass reroutes (see FAVBOITExtinctionPassUniformParameters).
+#define SceneTexturesStruct AVBOITExtinctionPass.SceneTextures
+#define AVBOIT_PARAMETERS AVBOITExtinctionPass.AVBOIT
+
+#include "AVBOITCommon.ush"
+
+#include "/Engine/Generated/Material.ush"
+#include "/Engine/Generated/VertexFactory.ush"
+
+struct FAVBOITExtinctionVSToPS
+{
+	FVertexFactoryInterpolantsVSToPS FactoryInterpolants;
+	INVARIANT_OUTPUT float4 Position : SV_POSITION;
+};
+
+#ifdef MainVS
+
+void MainVS(
+	FVertexFactoryInput Input,
+	out FAVBOITExtinctionVSToPS Output)
+{
+	ResolvedView = ResolveView();
+
+	FVertexFactoryIntermediates VFIntermediates = GetVertexFactoryIntermediates(Input);
+	float4 WorldPosition = VertexFactoryGetWorldPosition(Input, VFIntermediates);
+
+	float3x3 TangentToLocal = VertexFactoryGetTangentToLocal(Input, VFIntermediates);
+	FMaterialVertexParameters VertexParameters = GetMaterialVertexParameters(Input, VFIntermediates, WorldPosition.xyz, TangentToLocal);
+
+	ISOLATE
+	{
+		WorldPosition.xyz += GetMaterialWorldPositionOffset(VertexParameters);
+		ApplyMaterialFirstPersonTransform(VertexParameters, WorldPosition.xyz);
+		float4 RasterizedWorldPosition = VertexFactoryGetRasterizedWorldPosition(Input, VFIntermediates, WorldPosition);
+		Output.Position = INVARIANT(mul(RasterizedWorldPosition, ResolvedView.TranslatedWorldToClip));
+	}
+
+	Output.FactoryInterpolants = VertexFactoryGetInterpolantsVSToPS(Input, VFIntermediates, VertexParameters);
+}
+
+#endif // MainVS
+
+#ifdef MainPS
+
+/*
+	Wave-coherent atomic merging
+
+	Under heavy particle overdraw the rasterizer packs fragments of several small stacked quads into one 
+	wave, so many lanes target the same froxel word. Lanes with a matching address wave-sum their per-slice 
+	contributions and a single lane issues one atomic. Integer addition is associative, so the merged add 
+	produces bit-identical volume contents to the sequence of per-fragment adds - including the tolerated 
+	8-bit carry past a saturated slice (see overflow note above); the overflow detection runs against the
+	merged amounts.
+
+	Requires SM6 wave ops. Helper lanes are excluded from wave intrinsics in pixel shaders from shader
+	model 6.6 onward; on earlier models their values would leak into the sum. AVBOIT_WAVE_MERGE_SUPPORTED is
+	set from C++ only for platforms that guarantee wave operations (see FAVBOITExtinctionPS::ModifyCompilationEnvironment),
+	and the path is additionally runtime-gated (r.AVBOIT.WaveMergeSplat).
+*/
+#ifndef AVBOIT_WAVE_MERGE_SUPPORTED
+#define AVBOIT_WAVE_MERGE_SUPPORTED 0
+#endif
+#define AVBOIT_WAVE_MERGE (PIXELSHADER && AVBOIT_WAVE_MERGE_SUPPORTED && COMPILER_SUPPORTS_WAVE_ONCE && COMPILER_SUPPORTS_WAVE_VOTE)
+
+// Fully divergent waves exit the merge loop quickly: after this many distinct addresses the remaining lanes
+// fall back to direct atomics.
+#define AVBOIT_WAVE_MERGE_MAX_ITERATIONS 4u
+
+void ScalarWordAddDirect(uint3 Coord, uint4 LaneValues)
+{
+	const uint Packed = LaneValues.x + (LaneValues.y << 8) + (LaneValues.z << 16) + (LaneValues.w << 24);
+	uint Previous = 0;
+	InterlockedAdd(AVBOITExtinctionPass.RWScalarExtinction[Coord], Packed, Previous);
+	UNROLL
+	for (uint SliceLane = 0; SliceLane < 4; ++SliceLane)
+	{
+		if (LaneValues[SliceLane] > 0 && (((Previous >> (SliceLane * 8)) & 0xFFu) + LaneValues[SliceLane]) > 0xFFu)
+		{
+			InterlockedMin(AVBOITExtinctionPass.RWOverflowSlice[uint3(Coord.xy, 0)], Coord.z * 4 + SliceLane);
+		}
+	}
+}
+
+// LaneValues[i] is the amount for the i-th 8-bit slice lane of the word at Coord (Coord.z is the word index, i.e. physical slice / 4).
+void ScalarWordAdd(uint3 Coord, uint4 LaneValues, bool bWaveMerge)
+{
+#if AVBOIT_WAVE_MERGE
+	BRANCH
+	if (bWaveMerge)
+	{
+		bool bPending = true;
+		LOOP
+		for (uint Iteration = 0; Iteration < AVBOIT_WAVE_MERGE_MAX_ITERATIONS && WaveActiveAnyTrue(bPending); ++Iteration)
+		{
+			BRANCH
+			if (bPending)
+			{
+				const uint3 UniformCoord = WaveReadLaneFirst(Coord);
+				const bool bMatch = all(Coord == UniformCoord);
+				const uint4 Merged = WaveActiveSum(bMatch ? LaneValues : uint4(0, 0, 0, 0));
+				BRANCH
+				if (bMatch)
+				{
+					if (WaveIsFirstLane())
+					{
+						ScalarWordAddDirect(UniformCoord, Merged);
+					}
+					bPending = false;
+				}
+			}
+		}
+		BRANCH
+		if (bPending)
+		{
+			ScalarWordAddDirect(Coord, LaneValues);
+		}
+		return;
+	}
+#endif
+	ScalarWordAddDirect(Coord, LaneValues);
+}
+
+void RGBSliceAddDirect(uint2 GridCoord, uint Slice, uint3 Fields)
+{
+	// Shifted adds instead of AVBOITPackRGB: merged fields can exceed 8 bits and must carry exactly like a sequence of individual packed adds.
+	const uint Packed = Fields.r + (Fields.g << 10) + (Fields.b << 20);
+	uint Previous = 0;
+	InterlockedAdd(AVBOITExtinctionPass.RWRGBExtinction[uint3(GridCoord, Slice)], Packed, Previous);
+	const uint3 PreviousFields = AVBOITUnpackRGB(Previous);
+	UNROLL
+	for (uint Channel = 0; Channel < 3; ++Channel)
+	{
+		if (Fields[Channel] > 0 && (PreviousFields[Channel] + Fields[Channel]) > 0xFFu)
+		{
+			InterlockedMin(AVBOITExtinctionPass.RWOverflowSlice[uint3(GridCoord, 1 + Channel)], Slice);
+		}
+	}
+}
+
+void RGBSliceAdd(uint2 GridCoord, uint Slice, uint3 Fields, bool bWaveMerge)
+{
+#if AVBOIT_WAVE_MERGE
+	BRANCH
+	if (bWaveMerge)
+	{
+		const uint3 Coord = uint3(GridCoord, Slice);
+		bool bPending = true;
+		LOOP
+		for (uint Iteration = 0; Iteration < AVBOIT_WAVE_MERGE_MAX_ITERATIONS && WaveActiveAnyTrue(bPending); ++Iteration)
+		{
+			BRANCH
+			if (bPending)
+			{
+				const uint3 UniformCoord = WaveReadLaneFirst(Coord);
+				const bool bMatch = all(Coord == UniformCoord);
+				const uint3 Merged = WaveActiveSum(bMatch ? Fields : uint3(0, 0, 0));
+				BRANCH
+				if (bMatch)
+				{
+					if (WaveIsFirstLane())
+					{
+						RGBSliceAddDirect(UniformCoord.xy, UniformCoord.z, Merged);
+					}
+					bPending = false;
+				}
+			}
+		}
+		BRANCH
+		if (bPending)
+		{
+			RGBSliceAddDirect(GridCoord, Slice, Fields);
+		}
+		return;
+	}
+#endif
+	RGBSliceAddDirect(GridCoord, Slice, Fields);
+}
+
+// Splat one channel's 8-bit extinction into the scalar volume with linear slice weighting. 
+// Both halves land in the same uint word for 3 out of 4 slice positions, collapsing to one atomic.
+void SplatScalarExtinction(uint2 GridCoord, float PhysicalSlice, uint Extinction8)
+{
+	const uint Slice0 = min(uint(PhysicalSlice), uint(AVBOITGridSize.z) - 1);
+	const uint Slice1 = min(Slice0 + 1, uint(AVBOITGridSize.z) - 1);
+	const float Weight1 = frac(PhysicalSlice);
+
+	const uint Value0 = uint(float(Extinction8) * (1.0f - Weight1) + 0.5f);
+	const uint Value1 = uint(float(Extinction8) * Weight1 + 0.5f);
+
+	const uint Word0 = Slice0 >> 2;
+	const uint Word1 = Slice1 >> 2;
+	const bool bWaveMerge = (AVBOITFlags & AVBOIT_FLAG_WAVE_MERGE) != 0;
+
+	uint4 Lanes0 = uint4(0, 0, 0, 0);
+	Lanes0[Slice0 & 3] += Value0;
+	if (Word0 == Word1)
+	{
+		Lanes0[Slice1 & 3] += Value1;
+	}
+
+	if (any(Lanes0 > 0))
+	{
+		ScalarWordAdd(uint3(GridCoord, Word0), Lanes0, bWaveMerge);
+	}
+	if (Word0 != Word1 && Value1 > 0)
+	{
+		uint4 Lanes1 = uint4(0, 0, 0, 0);
+		Lanes1[Slice1 & 3] = Value1;
+		ScalarWordAdd(uint3(GridCoord, Word1), Lanes1, bWaveMerge);
+	}
+}
+
+// Splat per-channel extinction into the RGB volume (10|10|10). 
+// Two atomics for the linear splat; the 2 spare bits per field absorb cross-channel carry.
+void SplatRGBExtinction(uint2 GridCoord, float PhysicalSlice, uint3 Extinction8)
+{
+	const uint Slice0 = min(uint(PhysicalSlice), uint(AVBOITGridSize.z) - 1);
+	const uint Slice1 = min(Slice0 + 1, uint(AVBOITGridSize.z) - 1);
+	const float Weight1 = frac(PhysicalSlice);
+
+	const uint3 Value0 = uint3(float3(Extinction8) * (1.0f - Weight1) + 0.5f);
+	const uint3 Value1 = uint3(float3(Extinction8) * Weight1 + 0.5f);
+	const bool bWaveMerge = (AVBOITFlags & AVBOIT_FLAG_WAVE_MERGE) != 0;
+
+	// Both halves collapse onto the clamped last slice.
+	uint3 Fields0 = Value0;
+	if (Slice1 == Slice0)
+	{
+		Fields0 += Value1;
+	}
+
+	if (any(Fields0 > 0))
+	{
+		RGBSliceAdd(GridCoord, Slice0, Fields0, bWaveMerge);
+	}
+	if (Slice1 != Slice0 && any(Value1 > 0))
+	{
+		RGBSliceAdd(GridCoord, Slice1, Value1, bWaveMerge);
+	}
+}
+
+EARLYDEPTHSTENCIL
+void MainPS(
+	FVertexFactoryInterpolantsVSToPS Interpolants,
+	in INPUT_POSITION_QUALIFIERS float4 SvPosition : SV_Position
+	OPTIONAL_IsFrontFace)
+{
+	ResolvedView = ResolveView();
+	FMaterialPixelParameters MaterialParameters = GetMaterialPixelParameters(Interpolants, SvPosition);
+
+	FPixelMaterialInputs PixelMaterialInputs;
+	{
+		float4 ScreenPosition = SvPositionToResolvedScreenPosition(SvPosition);
+		float3 TranslatedWorldPosition = SvPositionToResolvedTranslatedWorld(SvPosition);
+		CalcMaterialParametersEx(MaterialParameters, PixelMaterialInputs, SvPosition, ScreenPosition, bIsFrontFace, TranslatedWorldPosition, TranslatedWorldPosition);
+	}
+
+	GetMaterialCoverageAndClipping(MaterialParameters, PixelMaterialInputs);
+
+	const float Opacity = saturate(GetMaterialOpacity(PixelMaterialInputs));
+
+	// Per-channel transmittance multiplier of this event.
+	// - Modulate: the emissive color is the filter.
+	// - Thin translucent: coverage-weighted transmittance color.
+	// - Everything else: scalar 1 - opacity.
+	// TODO: Substrate materials need their own transmittance evaluation, as will be follow-up work
+	//   (the legacy pins below do not exist there)
+	float3 TransmittanceMul = 1.0f - Opacity;
+	bool bChromatic = false;
+
+#if MATERIALBLENDING_MODULATE
+	TransmittanceMul = saturate(GetMaterialEmissive(PixelMaterialInputs));
+	bChromatic = true;
+#elif MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT && !TEMPLATE_USES_SUBSTRATE
+	{
+		const float3 TransmittanceColor = saturate(GetThinTranslucentMaterialOutput0(MaterialParameters));
+		// Coverage (Opacity) lerps from no filtering (fully transparent) to the material's colored transmittance at full coverage,
+		// matching the dual-source term the full-resolution base pass writes. Opacity must not be applied a second time here.
+		TransmittanceMul = lerp(1.0f.xxx, TransmittanceColor, Opacity);
+		bChromatic = true;
+	}
+#endif
+
+	const bool bUseRGBVolume = bChromatic && ((AVBOITFlags & AVBOIT_FLAG_RGB) != 0);
+
+	// SvPosition.w is the view-space depth of the pixel (perspective).
+	const float SceneDepth = SvPosition.w;
+	const float PhysicalSlice = AVBOITPhysicalSliceFromDepth(SceneDepth);
+	const uint2 GridCoord = min(uint2(SvPosition.xy), uint2(AVBOITGridSize.xy) - 1);
+
+	if (bUseRGBVolume)
+	{
+		const uint3 Extinction8 = uint3(
+			AVBOITPackExtinction8(TransmittanceMul.r),
+			AVBOITPackExtinction8(TransmittanceMul.g),
+			AVBOITPackExtinction8(TransmittanceMul.b));
+	
+		if (any(Extinction8 > 0))
+		{
+			SplatRGBExtinction(GridCoord, PhysicalSlice, Extinction8);
+		}
+	}
+	else
+	{
+		// Monochrome fallback collapses the per-channel transmittance multiplier to its luminance 
+		// so colored events still occlude plausibly without the RGB volume.
+		const uint Extinction8 = AVBOITPackExtinction8(Luminance(TransmittanceMul));
+		if (Extinction8 > 0)
+		{
+			SplatScalarExtinction(GridCoord, PhysicalSlice, Extinction8);
+		}
+	}
+}
+
+#endif // MainPS

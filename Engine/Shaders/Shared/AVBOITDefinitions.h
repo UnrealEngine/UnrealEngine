@@ -1,0 +1,28 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*
+	AVBOITDefinitions.h: constants shared between the AVBOIT shaders and C++ code.
+*/
+
+#pragma once
+
+// Depth-warp LUT entry: bits 0..15 = physical slice index (prefix sum of occupancy),
+// bit 16 = this virtual slice is occupied, bits 17..21 = adaptive halving shift.
+// The LUT is always indexed at the finest virtual resolution; the GPU warp build
+// merges 2^shift finest slices per physical slice and records the shift per entry
+// so the depth curve constants never change. CPU-built LUTs re-parametrize the
+// curve instead and write shift 0.
+#define AVBOIT_WARP_PHYS_MASK       0xFFFFu
+#define AVBOIT_WARP_OCCUPIED_BIT    0x10000u
+#define AVBOIT_WARP_SHIFT_OFFSET    17u
+#define AVBOIT_WARP_SHIFT_MASK      0x1Fu
+
+// Flags mirrored between FAVBOITParameters::Flags (HLSL) and EAVBOITFlags (C++).
+#define AVBOIT_FLAG_ENABLED         0x1u
+#define AVBOIT_FLAG_ADAPTIVE        0x2u
+#define AVBOIT_FLAG_RGB             0x4u
+#define AVBOIT_FLAG_DEBUG_WEIGHT    0x8u
+#define AVBOIT_FLAG_DEBUG_ADD       0x10u
+#define AVBOIT_FLAG_DEBUG_MUL       0x20u
+#define AVBOIT_FLAG_DEBUG_SLICE     0x40u
+#define AVBOIT_FLAG_WAVE_MERGE      0x80u

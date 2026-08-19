@@ -76,8 +76,19 @@ struct FOITSceneData
 	uint32 FrameIndex = 0;
 };
 
+// Order independent transparency technique selector (r.OIT.Method).
+enum class EOITMethod : int32
+{
+	None			= 0,	// Standard sorted translucency
+	AVBOIT			= 1,	// Adaptive voxel-based OIT (see OIT/AVBOIT.h)
+	SortedPixels	= 2,	// MLAB sorted pixels (raster ordered views)
+};
+
 namespace OIT
 {
+	/* Selected OIT technique (r.OIT.Method). Selection still requires the technique's project/platform support. */
+	EOITMethod GetMethod();
+
 	/* Return true if OIT sorted triangles is enabled/supported */
 	bool IsSortedTrianglesEnabled(EShaderPlatform InPlatform);
 

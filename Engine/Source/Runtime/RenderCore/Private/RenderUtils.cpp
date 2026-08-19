@@ -2555,6 +2555,14 @@ bool HasFirstPersonGBufferBit(EShaderPlatform ShaderPlatform)
 }
 
 
+bool DoesProjectSupportAVBOIT(EShaderPlatform Platform)
+{
+	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.AVBOIT.Support"));
+	return CVar && CVar->GetValueOnAnyThread() != 0
+		&& IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM5)
+		&& !IsMobilePlatform(Platform);
+}
+
 bool DoesProjectSupportLumenGI(EShaderPlatform Platform)
 {
 	static FShaderPlatformCachedIniValue<int32> CVarLumenSupported(TEXT("r.Lumen.Supported"));

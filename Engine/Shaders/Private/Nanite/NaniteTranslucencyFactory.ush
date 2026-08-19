@@ -4,10 +4,18 @@
 
 #pragma message("UESHADERMETADATA_VERSION 0D21601A-4F76-42D0-BCAB-32B7ECC7AB54")
 
+#if AVBOIT_EXTINCTION_PASS
+// The AVBOIT extinction splat prepass binds its own uniform buffer instead of the full translucent base pass (see FAVBOITExtinctionPassUniformParameters).
+#define InViews AVBOITExtinctionPass.NaniteTranslucency.InViews
+#define RasterGroupMeta AVBOITExtinctionPass.NaniteTranslucency.RasterGroupMeta
+#define RasterBinMeta AVBOITExtinctionPass.NaniteTranslucency.RasterBinMeta
+#define RasterBinData AVBOITExtinctionPass.NaniteTranslucency.RasterBinData
+#else
 #define InViews TranslucentBasePass.NaniteTranslucency.InViews
 #define RasterGroupMeta TranslucentBasePass.NaniteTranslucency.RasterGroupMeta
 #define RasterBinMeta TranslucentBasePass.NaniteTranslucency.RasterBinMeta
 #define RasterBinData TranslucentBasePass.NaniteTranslucency.RasterBinData
+#endif
 
 // Do not use shared samplers as it requires the View uniform buffer, which is not bound for this shader.
 #define USE_HZB_SHARED_SAMPLERS 0

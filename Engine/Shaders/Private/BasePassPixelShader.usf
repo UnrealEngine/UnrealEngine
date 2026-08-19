@@ -178,6 +178,18 @@
 #include "OITCommon.ush"
 #endif
 
+// Adaptive Voxel-Based OIT: Translucent draws sample the pre-integrated transmittance LUT 
+// and rewrite their outputs as additive weighted accumulation.
+#ifndef PERMUTATION_SUPPORTS_AVBOIT
+#define PERMUTATION_SUPPORTS_AVBOIT 0
+#endif
+#define AVBOIT_ENABLED (PERMUTATION_SUPPORTS_AVBOIT && MATERIALBLENDING_ANY_TRANSLUCENT)
+
+#if AVBOIT_ENABLED
+#define AVBOIT_PARAMETERS TranslucentBasePass.AVBOIT
+#include "AVBOIT/AVBOITCommon.ush"
+#endif
+
 #if  MATERIAL_SHADINGMODEL_SINGLELAYERWATER
 
 #if SINGLE_LAYER_WATER_SHADING_QUALITY == SINGLE_LAYER_WATER_SHADING_QUALITY_MOBILE_WITH_DEPTH_TEXTURE
@@ -237,7 +249,6 @@ bool ManualDepthTestEqual(float4 SvPosition, float PSDeviceZWithOffset)
 		// 24 bit unorm, need to test a bit more, likely due to 24unorm conversion to float when loading form the texture.
 		const int PSDeviceZWithOffsetUINT  = int(PSDeviceZWithOffset  * 16777215.0f + 0.5f);	// 16777215 = 2^24 - 1
 		const int TexDeviceZWithOffsetUINT = int(TexDeviceZWithOffset * 16777215.0f + 0.5f);
-
 		return abs(PSDeviceZWithOffsetUINT - TexDeviceZWithOffsetUINT) <= 1;
 	}
 	else
@@ -2559,6 +2570,91 @@ void FPixelShaderInOut_MainPS(
 	}
 #endif // OIT_ENABLED
 
+	// AVBOIT: Rewrite the blend-mode specific output as additive weighted accumulation.
+	// Every translucent event is first expressed in the generic blend form:
+	//
+	//	FinalColor = EventAdd + Background * EventMul
+	//
+	// then:
+	//
+	//   MRT0 = EventAdd * Weight        (Weighted premultiplied color)
+	//   MRT1 = (1 - EventMul) * Weight  (Normalization denominator)
+	//   MRT2 = -log(EventMul)     		 (Full resolution extinction, per channel)
+	//
+	// With Weight = pre-integrated transmittance sampled from the froxel LUT at this pixel's depth.
+	// The resolve pass composites the sums onto scene color. Note: Out.MRT[0] already has view pre-exposition applied.
+#if AVBOIT_ENABLED
+	{
+		float3 EventAdd = Out.MRT[0].rgb;
+		float3 EventMul = 1.0f - Out.MRT[0].a;
+
+	#if MATERIAL_WORKS_WITH_DUAL_SOURCE_COLOR_BLENDING && DUAL_SOURCE_COLOR_BLENDING_ENABLED
+
+		// Colored transmittance from the dual source multiply term.
+		EventMul = Out.MRT[1].rgb;
+
+	#elif SUBSTRATE_BLENDING_COLOREDTRANSMITTANCEONLY || MATERIALBLENDING_MODULATE
+
+		// Modulate-style events: the output color is the filter.
+		EventAdd = 0.0f;
+		EventMul = saturate(Out.MRT[0].rgb);
+
+	#elif MATERIALBLENDING_ADDITIVE
+
+		// Additive events never attenuate; they only carry weighted color.
+		EventMul = 1.0f;
+
+	#elif MATERIALBLENDING_TRANSLUCENT
+
+		// Stock BLEND_Translucent outputs unpremultiplied color and relies on the BF_SourceAlpha blend factor 
+		// to premultiply at the ROP. The AVBOIT accumulation blend state is pure additive, so premultiply here.
+		EventAdd *= Out.MRT[0].a;
+
+	#endif
+
+		const float3 Weight = AVBOITSampleTransmittance(In.SvPosition, MaterialParameters.ScreenPosition.w);
+
+		Out.MRT[0] = half4(EventAdd * Weight, 0.0f);
+		Out.MRT[1] = half4(saturate(1.0f - EventMul) * Weight, 0.0f);
+		Out.MRT[2] = half4(-log(max(EventMul, AVBOIT_MIN_TRANSMITTANCE)), 0.0f);
+
+	#if USE_DEVELOPMENT_SHADERS
+		if (AVBOITFlags & (AVBOIT_FLAG_DEBUG_WEIGHT | AVBOIT_FLAG_DEBUG_ADD | AVBOIT_FLAG_DEBUG_MUL | AVBOIT_FLAG_DEBUG_SLICE))
+		{
+			// r.AVBOIT.DebugWeightOutput 1: Weight
+			// r.AVBOIT.DebugWeightOutput 2: Lit color before weighting
+			// r.AVBOIT.DebugWeightOutput 3: Transmittance filter
+			// r.AVBOIT.DebugWeightOutput 4: Heat gradient of physical slice coordinate (red = near, green = mid, blue = far)
+
+			float3 DebugValue = Weight;
+			if (AVBOITFlags & AVBOIT_FLAG_DEBUG_ADD)
+			{
+				DebugValue = EventAdd;
+			}
+			else if (AVBOITFlags & AVBOIT_FLAG_DEBUG_MUL)
+			{
+				DebugValue = EventMul;
+			}
+			else if (AVBOITFlags & AVBOIT_FLAG_DEBUG_SLICE)
+			{
+				const float NormalizedSlice = AVBOITPhysicalSliceFromDepth(MaterialParameters.ScreenPosition.w) / float(AVBOITGridSize.z);
+				DebugValue = saturate(
+					float3(
+						1.0f - NormalizedSlice * 3.0f,
+						1.0f - abs(NormalizedSlice - 0.5f) * 3.0f,
+						NormalizedSlice * 3.0f - 2.0f
+					)
+				);
+			}
+
+			Out.MRT[0] = half4(DebugValue, 0.0f);
+			Out.MRT[1] = half4(0.0f, 0.0f, 0.0f, 0.0f);
+			Out.MRT[2] = half4(10.0f, 10.0f, 10.0f, 0.0f);
+		}
+	#endif // USE_DEVELOPMENT_SHADERS
+	}
+#endif // AVBOIT_ENABLED
+
 	Out.MRT[0].xyz = min(Out.MRT[0].xyz, View.MaterialMaxEmissiveValue.xxx);
 
 #if MATERIAL_VIRTUALTEXTURE_FEEDBACK || LIGHTMAP_VT_ENABLED
@@ -2637,6 +2733,15 @@ void FPixelShaderInOut_MainPS(
 		Out.MRT[1] = 0.0;
 		Out.MRT[2] = 0.0;
 		Out.MRT[3] = 0.0;
+#endif
+
+#if AVBOIT_ENABLED
+		// A holdout primitive must punch cleanly through: contribute no weighted color, no normalization and no
+		// extinction to the accumulation. Otherwise the resolve still attenuates the background from MRT1/MRT2 with
+		// no matching color in MRT0, leaving a dark patch instead of a clean holdout.
+		Out.MRT[0] = half4(0.0, 0.0, 0.0, 0.0);
+		Out.MRT[1] = half4(0.0, 0.0, 0.0, 0.0);
+		Out.MRT[2] = half4(0.0, 0.0, 0.0, 0.0);
 #endif
 	}
 

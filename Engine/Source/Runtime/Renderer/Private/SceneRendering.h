@@ -25,6 +25,7 @@
 #include "Experimental/ConcurrentLinearAllocator.h"
 #include "ExtensibleUniformBuffer.h"
 #include "FrontLayerTranslucency.h"
+#include "OIT/AVBOIT.h"
 #include "GPUScene.h"
 #include "GlobalDistanceField.h"
 #include "GlobalDistanceFieldParameters.h"
@@ -1648,6 +1649,9 @@ private:
 
 public:
 	FFrontLayerTranslucency FrontLayerTranslucency;
+
+	// Adaptive Voxel-Based OIT froxel resources for this view (built once per frame before translucency).
+	FAVBOITViewResources AVBOIT;
 
 	inline const FLumenTranslucencyGIVolume& GetLumenTranslucencyGIVolume() const
 	{

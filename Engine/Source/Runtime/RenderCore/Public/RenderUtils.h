@@ -649,6 +649,8 @@ RENDERCORE_API bool HasFirstPersonGBufferBit(EShaderPlatform ShaderPlatform);
 
 RENDERCORE_API bool DoesProjectSupportLumenGI(EShaderPlatform Platform);
 
+RENDERCORE_API bool DoesProjectSupportAVBOIT(EShaderPlatform Platform);
+
 extern RENDERCORE_API bool DoesPlatformSupportLumenGI(EShaderPlatform Platform, bool bSkipProjectCheck = false);
 extern RENDERCORE_API bool DoesProjectSupportLumenRayTracedTranslucentRefraction();
 

@@ -1,0 +1,63 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*
+	Composite the AVBOIT weighted accumulation onto the translucency target.
+
+	Final composition of the weighted blend:
+
+		C = AccumColor * (1 - T) / max(AccumNorm, eps) + Background * T
+		T = exp(-AccumExtinction)   (per channel)
+
+	When AccumNorm ~ 0 the bucket only contained additive events; those carry their own transmittance 
+	weight from the draw, so the normalization is skipped and the accumulated color passes through unscaled.
+
+	Two modes:
+
+	- Scene color (PERMUTATION_SEPARATE_TARGET = 0): dual source blending,
+	  SV_Target0 = additive term, SV_Target1 = per-channel T, blend
+	  One / Source1Color — the background attenuation stays fully chromatic.
+
+	- Separate target (PERMUTATION_SEPARATE_TARGET = 1): two real render
+	  targets. RT0 = (premultiplied color, a = 1), RT1 = per-channel T written
+	  into the modulate texture; the downstream composition applies
+	  Scene * color.a * modulate.rgb + color.rgb, keeping attenuation chromatic.
+*/
+
+#include "../Common.ush"
+
+Texture2D AccumColor;
+Texture2D AccumNorm;
+Texture2D AccumExtinction;
+
+void ResolvePS(
+	in float4 SvPosition : SV_Position,
+	out float4 OutTarget0 : SV_Target0,
+	out float4 OutTarget1 : SV_Target1)
+{
+	const uint2 PixelCoord = uint2(SvPosition.xy);
+
+	const float3 Color = AccumColor.Load(int3(PixelCoord, 0)).rgb;
+	const float3 Norm = AccumNorm.Load(int3(PixelCoord, 0)).rgb;
+	const float3 Extinction = AccumExtinction.Load(int3(PixelCoord, 0)).rgb;
+
+	const float3 Transmittance = exp(-Extinction);
+	const float3 OneMinusT = 1.0f - Transmittance;
+
+	// Redistribute the total occluded energy over the weighted color sum.
+	// Norm ~ 0 with non-zero color means additive-only content: pass through.
+	const float3 Scale = float3(
+		Norm.r > 1e-5f ? OneMinusT.r / Norm.r : 1.0f,
+		Norm.g > 1e-5f ? OneMinusT.g / Norm.g : 1.0f,
+		Norm.b > 1e-5f ? OneMinusT.b / Norm.b : 1.0f);
+	const float3 ResolvedColor = Color * Scale;
+
+#if PERMUTATION_SEPARATE_TARGET
+	// Attenuation moves entirely into the modulate target (RT1); alpha = 1 so
+	// the composition's Scene * a * modulate term stays chromatic.
+	OutTarget0 = float4(ResolvedColor, 1.0f);
+	OutTarget1 = float4(Transmittance, 1.0f);
+#else
+	OutTarget0 = float4(ResolvedColor, 0.0f);
+	OutTarget1 = float4(Transmittance, 1.0f); // Dual source: Src1 blend factor
+#endif
+}

@@ -4213,6 +4213,11 @@ void GlobalBeginCompileShader(
 	}
 
 	{
+		const bool bAVBOITSupport = DoesProjectSupportAVBOIT(EShaderPlatform(Target.Platform));
+		SET_SHADER_DEFINE(Input.Environment, PROJECT_AVBOIT, bAVBOITSupport ? 1 : 0);
+	}
+
+	{
 		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Material.EnergyConservation"));
 		const bool bMaterialEnergyConservation = CVar && CVar->GetInt() != 0;
 		SET_SHADER_DEFINE(Input.Environment, LEGACY_MATERIAL_ENERGYCONSERVATION, bMaterialEnergyConservation ? 1 : 0);
