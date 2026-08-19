@@ -2,6 +2,9 @@
 
 #include "Iris/ReplicationSystem/NetRefHandle.h"
 #include "Iris/ReplicationSystem/NetRefHandleManager.h"
+#include "Iris/ReplicationSystem/NetRefHandleGenerator.h"
+#include "Iris/ReplicationSystem/ObjectReplicationBridgeConfig.h"
+#include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Containers/UnrealString.h"
 #include "Misc/StringBuilder.h"
 
@@ -12,8 +15,21 @@ FString FNetRefHandle::ToString() const
 {
 	if (IsCompleteHandle())
 	{
-		const uint32 ReplicationSystemIdToDisplay = GetReplicationSystemId();
-		return FString::Printf(TEXT("NetRefHandle (Id=%" UINT64_FMT "):(RepSystemId=%u)"), GetId(), ReplicationSystemIdToDisplay);
+		const uint32 ReplicationSystemId = GetReplicationSystemId();
+
+		TArrayView<UReplicationSystem*> AllReplicationSystems = FReplicationSystemFactory::GetAllReplicationSystems();
+		if (ReplicationSystemId < static_cast<uint32>(AllReplicationSystems.Num()))
+		{
+			if (UReplicationSystem* ReplicationSystem = AllReplicationSystems[ReplicationSystemId])
+			{
+				if (const UNetRefHandleGenerator* NetRefHandleGenerator = ReplicationSystem->GetNetRefHandleGenerator())
+				{
+					return FString::Printf(TEXT("NetRefHandle (Id=%" UINT64_FMT " InternalId=%ls):(RepSystemId=%u)"), GetId(), *NetRefHandleGenerator->ToString(*this), ReplicationSystemId);
+				}
+			}
+		}
+
+		return FString::Printf(TEXT("NetRefHandle (Id=%" UINT64_FMT "):(RepSystemId=%u)"), GetId(), ReplicationSystemId);
 	}
 	else
 	{

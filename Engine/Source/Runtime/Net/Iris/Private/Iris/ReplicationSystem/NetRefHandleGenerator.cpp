@@ -4,6 +4,40 @@
 #include "Iris/Core/BitTwiddling.h"
 #include "Iris/Core/IrisLog.h"
 #include "Iris/ReplicationSystem/NetRefHandle.h"
+#include "Iris/ReplicationSystem/NetRefHandleManager.h"
+#include "Iris/ReplicationSystem/ReplicationSystem.h"
+#include "HAL/IConsoleManager.h"
+
+static FAutoConsoleCommand NetIrisPrintGeneratedNetRefHandle(
+	TEXT("Net.Iris.PrintGeneratedNetRefHandle"), 
+	TEXT("Print the internal NetRefHandle representation from each replication system NetRefHandle generator."),
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+	{
+		using namespace UE::Net;
+		using namespace UE::Net::Private;
+
+		if (Args.Num() > 0)
+		{
+			uint64 Id = 0;
+			LexFromString(Id, *Args[0]);
+			FNetRefHandle Handle = FNetRefHandleManager::MakeNetRefHandleFromId(Id);
+
+			for (UReplicationSystem* ReplicationSystem : FReplicationSystemFactory::GetAllReplicationSystems())
+			{
+				if (ReplicationSystem)
+				{
+					if (const UNetRefHandleGenerator* NetRefHandleGenerator = ReplicationSystem->GetNetRefHandleGenerator())
+					{
+						UE_LOGF(LogIris, Display, "NetRefHandle %llu in replication system %ls: %ls", Id, *ReplicationSystem->GetName(), *NetRefHandleGenerator->ToString(Handle));
+					}
+				}
+			}
+		}
+		else
+		{
+			UE_LOGF(LogIris, Warning, "Missing NetRefHandle id from Net.Iris.PrintGeneratedNetRefHandle!");
+		}
+	}));
 
 void URemoteObjectNetRefHandleGenerator::Bind(UE::Net::FNetRefHandleGeneratorBindParams& Params)
 {
@@ -38,8 +72,14 @@ void URemoteObjectNetRefHandleGenerator::Bind(UE::Net::FNetRefHandleGeneratorBin
 	}
 #else
 	// Leaving the delegates unbound falls back to incremental NetRefHandle serials.
-	UE_LOGF(LogIris, Error, "URemoteObjectNetRefHandleGenerator: Requires UE_WITH_REMOTE_OBJECT_HANDLE to be defined. Falling back to incremental FNetRefHandle serials.");
+	UE_LOGF(LogIris, Warning, "URemoteObjectNetRefHandleGenerator: Requires UE_WITH_REMOTE_OBJECT_HANDLE to be defined. Falling back to incremental FNetRefHandle serials.");
 #endif
+}
+
+FString URemoteObjectNetRefHandleGenerator::ToString(const UE::Net::FNetRefHandle Handle) const
+{
+	FRemoteObjectId RemoteObjectId = FRemoteObjectId::CreateFromInt(Handle.GetSerial() << REMOTE_OBJECT_RESERVED_BIT_SIZE);
+	return RemoteObjectId.ToString();
 }
 
 void UMultiServerNetRefHandleGenerator::Bind(UE::Net::FNetRefHandleGeneratorBindParams& Params)
@@ -100,4 +140,9 @@ void UMultiServerNetRefHandleGenerator::Bind(UE::Net::FNetRefHandleGeneratorBind
 			return FinalNetRefHandleSerial;
 		});
 	}
+}
+
+FString UMultiServerNetRefHandleGenerator::ToString(const UE::Net::FNetRefHandle Handle) const
+{
+	return FString::Printf(TEXT("%llu"), Handle.GetId());
 }

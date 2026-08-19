@@ -6,6 +6,7 @@
 #include "UObject/Object.h"
 #include "Net/Core/Connection/NetEnums.h"
 #include "Iris/ReplicationSystem/ReplicationSystemTypes.h"
+#include "Iris/ReplicationSystem/NetRefHandle.h"
 #include "NetRefHandleGenerator.generated.h"
 
 #define UE_API IRISCORE_API
@@ -38,6 +39,11 @@ public:
 	 * This function is used to bind bespoke functions to the delegates in Params.
 	 */
 	virtual void Bind(UE::Net::FNetRefHandleGeneratorBindParams& Params) PURE_VIRTUAL(UNetRefHandleGenerator::Bind, );
+
+	/** 
+	 * Return a string representation of a FNetRefHandle produced by UNetRefHandleGenerator. Called from FNetRefHandle::ToString().
+	 */
+	virtual FString ToString(const UE::Net::FNetRefHandle Handle) const PURE_VIRTUAL(UNetRefHandleGenerator::ToString, return TEXT("Invalid"););
 };
 
 /** 
@@ -52,6 +58,7 @@ class URemoteObjectNetRefHandleGenerator : public UNetRefHandleGenerator
 
 public:
 	UE_API virtual void Bind(UE::Net::FNetRefHandleGeneratorBindParams& Params) override;
+	UE_API virtual FString ToString(const UE::Net::FNetRefHandle Handle) const override;
 };
 
 /** 
@@ -67,6 +74,7 @@ class UMultiServerNetRefHandleGenerator : public UNetRefHandleGenerator
 
 public:
 	UE_API virtual void Bind(UE::Net::FNetRefHandleGeneratorBindParams& Params) override;
+	UE_API virtual FString ToString(const UE::Net::FNetRefHandle Handle) const override;
 
 private:
 	uint64 NextSerial = 1;

@@ -872,6 +872,8 @@ public:
 	IRISCORE_API void StopParallelPhase();
 	IRISCORE_API bool IsInParallelPhase() const;
 
+	IRISCORE_API TObjectPtr<const UNetRefHandleGenerator> GetNetRefHandleGenerator() const;
+
 	// Used to provide a NetStatsContext for the FNetSerializationContext - thread safe
 	IRISCORE_API UE::Net::Private::FNetStatsContext* AcquireStatsForSerializationContext();
 	// Used to free any aquired NetStatsContext used by this SerializationContext  thread safe

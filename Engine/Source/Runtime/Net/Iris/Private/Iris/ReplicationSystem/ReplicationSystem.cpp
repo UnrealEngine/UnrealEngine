@@ -960,15 +960,7 @@ void UReplicationSystem::Init(uint32 InId, const FReplicationSystemParams& Param
 
 	FReplicationSystemParams LocalParams = Params;
 
-	if (bIsServer)
-	{
-		InitializeNetRefHandleGenerator(LocalParams);
-	}
-	else
-	{
-		LocalParams.ObjectToNetRefHandleSerial.Unbind();
-		LocalParams.NetRefHandleSerialToObject.Unbind();
-	}
+	InitializeNetRefHandleGenerator(LocalParams);
 
 	Impl = MakePimpl<UE::Net::Private::FReplicationSystemImpl>(this, LocalParams);
 	Impl->Init(LocalParams);
@@ -1016,6 +1008,11 @@ void UReplicationSystem::StopParallelPhase()
 bool UReplicationSystem::IsInParallelPhase() const
 {
 	return GetReplicationSystemInternal()->IsInParallelPhase();
+}
+
+TObjectPtr<const UNetRefHandleGenerator> UReplicationSystem::GetNetRefHandleGenerator() const
+{
+	return NetRefHandleGenerator;
 }
 
 UE::Net::Private::FNetStatsContext* UReplicationSystem::AcquireStatsForSerializationContext()
