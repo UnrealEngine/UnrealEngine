@@ -41,6 +41,7 @@
 #include "Animation/AnimData/AnimDataModel.h"
 
 #include "Editor.h"
+#include "EditorModeManager.h"
 #include "LevelEditorViewport.h"
 #include "Transform/TransformConstraint.h"
 #include "Transform/TransformableHandle.h"
@@ -1803,23 +1804,21 @@ void F3DTransformTrackEditor::HandleOnConstraintAdded(IMovieSceneConstrainedSect
 		OnSceneComponentConstrainedHandle =
 			FConstraintsManagerController::OnSceneComponentConstrained().AddLambda([](USceneComponent* InSceneComponent)
 				{
-					//only update gizmo if it or it's actor is seleced, otherwise can be wasteful
-					GUnrealEd->UpdatePivotLocationForSelection();
-					AActor* Actor = InSceneComponent->GetTypedOuter<AActor>();
-					if (USelection* SelectedActors = GEditor->GetSelectedActors())
+					// During an active gizmo drag the gizmo owns the pivot (see FEditorViewportClient::InputWidgetDelta).
+					// Refreshing it mid-drag fights screen-space/planar translate, which reads the pivot live each tick.
+					if (GLevelEditorModeTools().HasOngoingTransform())
 					{
-						if (SelectedActors->IsSelected(Actor))
-						{
-							GUnrealEd->UpdatePivotLocationForSelection();
-							return;
-						}
+						return; 
 					}
-					else if (USelection* SelectedComponents = GEditor->GetSelectedComponents())
+
+					AActor* Actor = InSceneComponent->GetTypedOuter<AActor>();
+					const USelection* SelectedActors = GEditor->GetSelectedActors();
+					const USelection* SelectedComponents = GEditor->GetSelectedComponents();
+					const bool bSelected = (SelectedActors && SelectedActors->IsSelected(Actor)) 
+						|| (SelectedComponents && SelectedComponents->IsSelected(InSceneComponent));
+					if (bSelected)
 					{
-						if (SelectedComponents->IsSelected(InSceneComponent))
-						{
-							GUnrealEd->UpdatePivotLocationForSelection();
-						}
+						GUnrealEd->UpdatePivotLocationForSelection();
 					}
 				});
 	}
