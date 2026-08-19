@@ -6,11 +6,9 @@
 #include "Algo/Sort.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/AssetData.h"
-#include "AssetRegistry/PackageReader.h"
 #include "Containers/ContainersFwd.h"
 #include "Internationalization/GatherableTextData.h"
-#include "Misc/Base64.h"
-#include "Misc/EnumerateRange.h"
+#include "Logging/LogScopedVerbosityOverride.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -24,7 +22,6 @@
 #include "UObject/Linker.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectResource.h"
-#include "UObject/Package.h"
 #include "UObject/PackageFileSummary.h"
 #include "WorldPartition/WorldPartitionActorDesc.h"
 #include "WorldPartition/WorldPartitionActorDescUtils.h"
@@ -4437,6 +4434,11 @@ TEST_CASE_NAMED(FAssetHeaderPatcherTests, "AssetTools.AssetHeaderPatcher.Redirec
 			.Dst = MakeExport(DstExportOnlyNumberChangesFName, FPackageIndex::FromExport(1), FPackageIndex::FromExport(0), FPackageIndex::FromImport(1), FPackageIndex::FromImport(3), FPackageIndex::FromImport(5))
 		}
 	};
+
+	// Ignore PackageName and AssetHeaderPatcher warnings when testing as we are using dummy paths that will 
+	// be checked for existence that will fail but are irrelevant for test correctness
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogPackageName, ELogVerbosity::Error);
+	LOG_SCOPE_VERBOSITY_OVERRIDE(LogAssetHeaderPatcher, ELogVerbosity::Error);
 
 	FCoreRedirectsContext TestRedirectContext;
 	TestRedirectContext.InitializeContext();

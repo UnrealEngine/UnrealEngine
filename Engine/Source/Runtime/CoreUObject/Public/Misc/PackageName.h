@@ -29,7 +29,7 @@ struct FGuid;
 struct FTopLevelAssetPath;
 namespace UE::AssetRegistry::Impl { struct FScanPathContext; }
 
-DECLARE_LOG_CATEGORY_EXTERN(LogPackageName, Log, All);
+COREUOBJECT_API DECLARE_LOG_CATEGORY_EXTERN(LogPackageName, Log, All);
 
 class FPackageName
 {
