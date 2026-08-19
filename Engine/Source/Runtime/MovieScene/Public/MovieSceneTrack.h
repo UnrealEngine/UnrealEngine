@@ -151,6 +151,28 @@ struct FMovieSceneSectionMovedParams
 	FMovieSceneSectionMovedParams(EPropertyChangeType::Type InMoveType) : MoveType(InMoveType) {}
 };
 
+namespace UE::MovieScene
+{
+	/**
+	 * While at least one instance is alive on the game thread, suppresses the
+	 * automatic UMovieSceneTrack::OnSectionMoved notification that some sections
+	 * emit from their range setters (SetRange/SetStartFrame/SetEndFrame).
+	 *
+	 * Interactive Sequencer edit tools mutate a section's range through those
+	 * setters and then call OnSectionMoved themselves; holding this for the
+	 * edit's duration keeps the move reported exactly once. Reentrant; game
+	 * thread only.
+	 */
+	struct FScopedSuppressOnSectionMovedNotify
+	{
+		MOVIESCENE_API FScopedSuppressOnSectionMovedNotify();
+		MOVIESCENE_API ~FScopedSuppressOnSectionMovedNotify();
+		FScopedSuppressOnSectionMovedNotify(const FScopedSuppressOnSectionMovedNotify&) = delete;
+		FScopedSuppressOnSectionMovedNotify& operator=(const FScopedSuppressOnSectionMovedNotify&) = delete;
+		static MOVIESCENE_API bool IsSuppressed();
+	};
+}
+
 /** Result of having moved sections in the editor */
 enum class EMovieSceneSectionMovedResult
 {

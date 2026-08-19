@@ -28,6 +28,27 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneTrack)
 
+#if WITH_EDITOR
+namespace UE::MovieScene
+{
+	// Reentrant, game-thread counter backing FScopedSuppressOnSectionMovedNotify.
+	static int32 GSuppressOnSectionMovedNotifyCount = 0;
+
+	FScopedSuppressOnSectionMovedNotify::FScopedSuppressOnSectionMovedNotify()
+	{
+		++GSuppressOnSectionMovedNotifyCount;
+	}
+	FScopedSuppressOnSectionMovedNotify::~FScopedSuppressOnSectionMovedNotify()
+	{
+		--GSuppressOnSectionMovedNotifyCount;
+	}
+	bool FScopedSuppressOnSectionMovedNotify::IsSuppressed()
+	{
+		return GSuppressOnSectionMovedNotifyCount > 0;
+	}
+}
+#endif // WITH_EDITOR
+
 int32 GMovieSceneRemoveMutedTracksOnCook = 0;
 static FAutoConsoleVariableRef CVarMovieSceneRemoveMutedTracksOnCook(
 	TEXT("MovieScene.RemoveMutedTracksOnCook"),

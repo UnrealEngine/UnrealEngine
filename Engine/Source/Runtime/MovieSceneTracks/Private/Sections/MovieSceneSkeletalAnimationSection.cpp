@@ -485,30 +485,75 @@ float UMovieSceneSkeletalAnimationSection::GetTotalWeightValue(FFrameTime InTime
 	return ManualWeight *  EvaluateEasing(InTime);
 }
 
+#if WITH_EDITOR
+namespace UE::MovieSceneSkeletalAnimationSection::Private
+{
+	// Notify the owning track that the section moved so tracks that override
+	// OnSectionMoved (e.g. UMovieSceneAnimationMixerTrack, which recomputes
+	// auto-transitions) recompute their derived state. This is the sole
+	// notification for callers that change the range straight through
+	// SetRange/SetStartFrame/SetEndFrame (C++/Python).
+	//
+	// Interactive Sequencer drags also mutate the range through these setters,
+	// but then call Track->OnSectionMoved themselves. They hold a
+	// UE::MovieScene::FScopedSuppressOnSectionMovedNotify for the drag's duration,
+	// so this path stays silent and the move is reported exactly once.
+	// bRangeChanged additionally skips a no-op range set.
+	void NotifyOwnerTrackIfRangeChanged(UMovieSceneSection* Section, bool bRangeChanged)
+	{
+		if (!bRangeChanged || !Section || UE::MovieScene::FScopedSuppressOnSectionMovedNotify::IsSuppressed())
+		{
+			return;
+		}
+		if (UMovieSceneTrack* OwnerTrack = Section->GetTypedOuter<UMovieSceneTrack>())
+		{
+			OwnerTrack->OnSectionMoved(*Section, FMovieSceneSectionMovedParams(EPropertyChangeType::ValueSet));
+		}
+	}
+}
+#endif // WITH_EDITOR
+
 void UMovieSceneSkeletalAnimationSection::SetRange(const TRange<FFrameNumber>& NewRange)
 {
+#if WITH_EDITOR
+	const bool bRangeChanged = (NewRange != GetRange());
+#endif
 	UMovieSceneSection::SetRange(NewRange);
 	if (GetRootMotionParams())
 	{
 		GetRootMotionParams()->bRootMotionsDirty = true;
 	}
+#if WITH_EDITOR
+	UE::MovieSceneSkeletalAnimationSection::Private::NotifyOwnerTrackIfRangeChanged(this, bRangeChanged);
+#endif
 }
 void UMovieSceneSkeletalAnimationSection::SetStartFrame(TRangeBound<FFrameNumber> NewStartFrame)
 {
+#if WITH_EDITOR
+	const bool bRangeChanged = (NewStartFrame != GetRange().GetLowerBound());
+#endif
 	UMovieSceneSection::SetStartFrame(NewStartFrame);
 	if (GetRootMotionParams())
 	{
 		GetRootMotionParams()->bRootMotionsDirty = true;
 	}
-
+#if WITH_EDITOR
+	UE::MovieSceneSkeletalAnimationSection::Private::NotifyOwnerTrackIfRangeChanged(this, bRangeChanged);
+#endif
 }
 void UMovieSceneSkeletalAnimationSection::SetEndFrame(TRangeBound<FFrameNumber> NewEndFrame)
 {
+#if WITH_EDITOR
+	const bool bRangeChanged = (NewEndFrame != GetRange().GetUpperBound());
+#endif
 	UMovieSceneSection::SetEndFrame(NewEndFrame);
 	if (GetRootMotionParams())
 	{
 		GetRootMotionParams()->bRootMotionsDirty = true;
 	}
+#if WITH_EDITOR
+	UE::MovieSceneSkeletalAnimationSection::Private::NotifyOwnerTrackIfRangeChanged(this, bRangeChanged);
+#endif
 }
 
 FMovieSceneTimeWarpVariant* UMovieSceneSkeletalAnimationSection::GetTimeWarp()
