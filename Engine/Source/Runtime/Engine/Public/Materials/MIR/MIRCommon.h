@@ -154,10 +154,13 @@ enum class EPrecisionFlags : uint8
 
 	// Set for expressions that are unbounded, and therefore not representable as half precision.  These values cannot be cast to half,
 	// except by passing them through a bounded-output operation (sin/cos/fmod/frac/saturate/smoothstep/etc), which implicitly reduce the
-	// value to a known range, regardless of the input magnitude.  An example use case for this is Time, which requires precision proportional
-	// to the frame delta (~0.016s at 60 fps), which is lost within a few seconds at half precision.  Propagated by the analyzer until
-	// a bounded-output operator is reached, at which point EValueFlags::Analysis_BoundedOutput is set, indicating that the instruction
-	// in question should run on its inputs at full precision, but its output can be demoted to half precision.
+	// value to a known range, regardless of the input magnitude.  Use cases for this are Time, which requires precision proportional
+	// to the frame delta (~0.016s at 60 fps), which is lost within a few seconds at half precision, and world position.  Propagated by
+	// the analyzer until a bounded-output operator is reached, at which point EValueFlags::Analysis_BoundedOutput is set, indicating
+	// that the instruction in question should run on its inputs at full precision, but its output can be demoted to half precision.
+	// The flag is seeded on the leaf externs that produce these values (see EmitGameTime/EmitRealTime/EmitWorldPosition in
+	// MaterialExpressionsToMIRCommon.cpp).  If the user wants to prevent the resulting auto-demotion at a bounded-output operator,
+	// they can manually override precision on the relevant node.
 	Unbounded = 1 << 2,
 
 	// Scratch flags written by PerformBackwardPrecisionPropagation. A consumer's resolved precision stamps one of these onto each of its

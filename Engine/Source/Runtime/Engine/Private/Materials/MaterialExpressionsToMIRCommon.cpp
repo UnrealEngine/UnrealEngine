@@ -597,6 +597,12 @@ MIR::FValueRef EmitWorldPosition(MIR::FEmitter& Em, EWorldPositionIncludedOffset
 
 	MIR::FValueRef WorldPosition = Em.Extern<FWorldPosition>({ WorldPositionShaderOffset });
 
+	// Allow world position based math to be reduced to half precision when passed through a bounded output operator
+	// (saturate, smoothstep, step, frac, sin, cos, fmod), similar to Time dependent math.  World position is one
+	// of the most common sources of full precision math (world space interpolation gradients), so automating this
+	// optimizes a lot of common cases without needing manual artist tagging.
+	WorldPosition->PrecisionFlags |= MIR::EPrecisionFlags::Unbounded;
+
 	// CastToNonLWCIfDisabled
 	if (!UE::MaterialTranslatorUtils::IsLWCEnabled())
 	{
@@ -742,12 +748,23 @@ MIR::FValueRef EmitViewProperty(MIR::FEmitter& Em, EMaterialExposedViewProperty 
 
 MIR::FValueRef EmitGameTime(MIR::FEmitter& Em)
 {
-	return Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float1, TEXT("View.<PREVFRAME>GameTime") });
+	MIR::FValueRef GameTime = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float1, TEXT("View.<PREVFRAME>GameTime") });
+
+	// Time needs precision proportional to the frame delta (~0.016s at 60 fps), which half loses after just a handful of
+	// seconds of uptime.  See EPrecisionFlags::Unbounded for how this propagates and where it gets cancelled.
+	GameTime->PrecisionFlags |= MIR::EPrecisionFlags::Unbounded;
+
+	return GameTime;
 }
 
 MIR::FValueRef EmitRealTime(MIR::FEmitter& Em)
 {
-	return Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float1, TEXT("View.<PREVFRAME>RealTime") });
+	MIR::FValueRef RealTime = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float1, TEXT("View.<PREVFRAME>RealTime") });
+
+	// Unbounded for the same reason as game time, see EmitGameTime above.
+	RealTime->PrecisionFlags |= MIR::EPrecisionFlags::Unbounded;
+
+	return RealTime;
 }
 
 MIR::FValueRef EmitUnMirrored(MIR::FEmitter& Em)

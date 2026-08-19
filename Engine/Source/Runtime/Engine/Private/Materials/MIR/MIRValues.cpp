@@ -857,6 +857,23 @@ const FInstruction* AsInstruction(const FValue* Value)
 	return AsInstruction(const_cast<FValue*>(Value));
 }
 
+bool ConsumerImposesPrecisionOnOperands(const FValue* Consumer)
+{
+	if (!Consumer)
+	{
+		return false;
+	}
+
+	switch (Consumer->Kind)
+	{
+		case VK_TextureRead:
+		case VK_VTPageTableRead:
+			return false;
+		default:
+			return true;
+	}
+}
+
 FPoison* FPoison::Get()
 {
 	static FPoison Poison = [] {
