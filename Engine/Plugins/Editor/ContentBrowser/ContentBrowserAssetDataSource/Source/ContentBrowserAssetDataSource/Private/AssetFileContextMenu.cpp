@@ -35,6 +35,9 @@
 #include "ObjectTools.h"
 #include "Editor.h"
 #include "EditorFramework/AssetImportData.h"
+#include "Selection.h"
+#include "Elements/Framework/TypedElementSelectionSet.h"
+#include "Elements/Framework/EngineElementsLibrary.h"
 
 #include "PropertyEditorModule.h"
 #include "PropertyEditorToolkitModule.h"
@@ -1532,13 +1535,28 @@ void FAssetFileContextMenu::ExecuteFindAssetInWorld()
 
 		if (OutObjects.Num() > 0)
 		{
-			const bool InSelected = true;
-			const bool Notify = false;
-
-			// Select referencing actors
-			for (const UObject* Object : OutObjects)
+			if (const USelection* Selection = GEditor->GetSelectedActors())
 			{
-				GEditor->SelectActor(const_cast<AActor*>(CastChecked<AActor>(Object)), InSelected, Notify);
+				if (UTypedElementSelectionSet* SelectionSet = Selection->GetElementSelectionSet())
+				{
+					TArray<FTypedElementHandle> ElementsToSelect;
+					ElementsToSelect.Reserve(OutObjects.Num());
+					for (const UObject* Object : OutObjects)
+					{
+						if (FTypedElementHandle ElementHandle = UEngineElementsLibrary::AcquireEditorActorElementHandle(CastChecked<AActor>(Object)))
+						{
+							ElementsToSelect.Add(MoveTemp(ElementHandle));
+						}
+					}
+
+					const FTypedElementSelectionOptions SelectionOptions = FTypedElementSelectionOptions()
+						.SetWarnIfLocked(true)
+						.SetAllowLegacyNotifications(false)
+						.SetAllowSubRootSelection(false);
+
+					SelectionSet->SelectElements(ElementsToSelect, SelectionOptions);
+					SelectionSet->NotifyPendingChanges();
+				}
 			}
 
 			GEditor->NoteSelectionChange();

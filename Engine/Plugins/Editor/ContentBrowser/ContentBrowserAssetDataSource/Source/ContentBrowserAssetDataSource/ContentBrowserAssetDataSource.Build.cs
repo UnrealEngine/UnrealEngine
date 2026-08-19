@@ -48,6 +48,8 @@ namespace UnrealBuildTool.Rules
 					"Json",
 					"SourceControl",
 					"SourceControlWindows",
+					"TypedElementFramework",
+					"TypedElementRuntime",
 				}
 			);
 
