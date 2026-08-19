@@ -277,7 +277,8 @@ void UMegaMeshTedsFactory::RegisterTables(Editor::DataStorage::ICoreProvider& Da
 		FTypedElementUObjectColumn, FTypedElementLabelColumn, FTypedElementLabelHashColumn,
 		FIsMegaMeshModifierTag, FMegaMeshLayerNameColumn, FMegaMeshRowParentColumn,
 		FMegaMeshReferenceColumn, FMegaMeshModifierTiming, FMegaMeshPriorityColumn,
-		FMegaMeshBuildUpToThisLayerColumn, FMegaMeshModifierSortColumn, FParentActorRefColumn>(
+		FMegaMeshBuildUpToThisLayerColumn, FMegaMeshModifierSortColumn, FParentActorRefColumn,
+		FMegaMeshDrawBoundsColumn>(
 			UMegaMeshEditorUISubsystem::Local::SceneMegaMeshesModifiersTableName,
 			FTableRegistrationOptions{ .SourceTable = ModifierSourceTable });
 
@@ -805,22 +806,36 @@ void UMegaMeshTedsFactory::RegisterQueries(Editor::DataStorage::ICoreProvider& D
 		.Compile()
 	);
 
+	const QueryHandle ModifierDrawBoundsQueryRW = DataStorage.RegisterQuery(Select()
+		.ReadWrite<FTypedElementUObjectColumn, FMegaMeshDrawBoundsColumn>()
+		.Where()
+		.All<FIsMegaMeshModifierTag>()
+		.Compile());
+
+	const QueryHandle LayerDrawBoundsQueryRW = DataStorage.RegisterQuery(Select()
+		.ReadWrite<FMegaMeshRowParentColumn, FMegaMeshDrawBoundsColumn>()
+		.Where()
+		.All<FIsMegaMeshDefinitionLayerTag>()
+		.Compile());
+
 	DataStorage.RegisterQuery(
 		Select(
 			TEXT("MegaMeshSubsystem: Sync visibility to World"),
-			FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
+			FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncDataStorageToExternal))
 			.SetExecutionMode(EExecutionMode::GameThread),
-			[](IQueryContext& Context, RowHandle Row, FTypedElementRowReferenceColumn& RowRefColumn, FMegaMeshRowParentColumn& HierarchyColumn, FMegaMeshPriorityColumn& LayerIndex, FMegaMeshLayerNameColumn& LayerName, FMegaMeshDrawBoundsColumn& DrawBounds)
+			[](IQueryContext& Context, RowHandle Row, FMegaMeshRowParentColumn& HierarchyColumn, FMegaMeshDrawBoundsColumn& LayerDrawBounds)
 			{
 				for (TPair<RowHandle, int> ChildModifierRow : HierarchyColumn.ChildrenSet)
 				{
-					FQueryResult DefinitionQueryResult = Context.RunSubquery(0, ChildModifierRow.Key, Queries::CreateSubqueryCallbackBinding([LayerName, DrawBounds](ISubqueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ObjectColumn)
+					Context.RunSubquery(0, ChildModifierRow.Key, Queries::CreateSubqueryCallbackBinding([LayerDrawBounds](ISubqueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ObjectColumn, FMegaMeshDrawBoundsColumn& ModifierDrawBounds)
+					{
+						ModifierDrawBounds.bEnabled = LayerDrawBounds.bEnabled;
+
+						if (MeshPartition::UModifierComponent* Modifier = Cast<MeshPartition::UModifierComponent>(ObjectColumn.Object.Get()); Modifier != nullptr)
 						{
-							if (MeshPartition::UModifierComponent* Modifier = Cast<MeshPartition::UModifierComponent>(ObjectColumn.Object.Get()); Modifier != nullptr)
-							{
-								Modifier->SetDrawBounds(DrawBounds.bEnabled);
-							}
-						}));
+							Modifier->SetDrawBounds(LayerDrawBounds.bEnabled);
+						}
+					}));
 				}
 
 				Context.RemoveColumns<FMegaMeshUpdatedTag>(Row);
@@ -830,7 +845,58 @@ void UMegaMeshTedsFactory::RegisterQueries(Editor::DataStorage::ICoreProvider& D
 		.Where()
 		.All<FIsMegaMeshDefinitionLayerTag, FMegaMeshUpdatedTag>()
 		.DependsOn()
-		.SubQuery(MegaMeshModifierQueryRW)
+		.SubQuery(ModifierDrawBoundsQueryRW)
+		.Compile()
+	);
+
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("MeshPartitionSubsystem: Sync modifier visibility to World"),
+			FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncDataStorageToExternal))
+			.SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ObjectColumn, const FMegaMeshDrawBoundsColumn& ModifierDrawBounds, const FMegaMeshRowParentColumn& ParentColumn)
+			{
+				if (MeshPartition::UModifierComponent* Modifier = Cast<MeshPartition::UModifierComponent>(ObjectColumn.Object.Get()); Modifier != nullptr)
+				{
+					Modifier->SetDrawBounds(ModifierDrawBounds.bEnabled);
+				}
+
+				// make layer visible if any of its modifiers are visible
+				const RowHandle LayerRow = ParentColumn.Parent;
+				if (LayerRow != InvalidRowHandle)
+				{
+					TArray<RowHandle> SiblingRows;
+					Context.RunSubquery(1, LayerRow, Queries::CreateSubqueryCallbackBinding(
+						[&SiblingRows](ISubqueryContext& Context, RowHandle Row, FMegaMeshRowParentColumn& LayerHierarchy)
+						{
+							LayerHierarchy.ChildrenSet.GetKeys(SiblingRows);
+						}));
+
+					bool bAnyModifierVisible = false;
+					for (const RowHandle SiblingRow : SiblingRows)
+					{
+						Context.RunSubquery(0, SiblingRow, Queries::CreateSubqueryCallbackBinding(
+							[&bAnyModifierVisible](ISubqueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& SiblingObjectColumn, const FMegaMeshDrawBoundsColumn& SiblingDrawBounds)
+							{
+								bAnyModifierVisible |= SiblingDrawBounds.bEnabled;
+							}));
+					}
+
+					Context.RunSubquery(1, LayerRow, Queries::CreateSubqueryCallbackBinding(
+						[bAnyModifierVisible](ISubqueryContext& Context, RowHandle Row, FMegaMeshRowParentColumn& LayerHierarchy, FMegaMeshDrawBoundsColumn& LayerDrawBounds)
+						{
+							LayerDrawBounds.bEnabled = bAnyModifierVisible;
+						}));
+				}
+
+				Context.RemoveColumns<FMegaMeshUpdatedTag>(Row);
+			}
+		)
+		.Where()
+		.All<FIsMegaMeshModifierTag, FMegaMeshUpdatedTag>()
+		.DependsOn()
+		.SubQuery(ModifierDrawBoundsQueryRW)
+		.SubQuery(LayerDrawBoundsQueryRW)
 		.Compile()
 	);
 
