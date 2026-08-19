@@ -730,7 +730,7 @@ TAutoConsoleVariable<FString> UPixelStreaming2PluginSettings::CVarInputKeyFilter
 // Begin Signalling Server CVars
 TAutoConsoleVariable<FString> UPixelStreaming2PluginSettings::CVarAllowedOrigins(
 	TEXT("PixelStreaming2.InternalSignallingServer.AllowedOrigins"),
-	TEXT("http://127.0.0.1,https://127.0.0.1"),
+	TEXT("http://127.0.0.1,https://127.0.0.1,http://localhost,https://localhost,http://[::1],https://[::1]"),
 	TEXT("Comma-separated list of allowed origins for WebSocket connection filtering. Supports wildcards (*). Use '*' to allow all origins. Leave empty to disable filtering."),
 	ECVF_Default);
 // End Signalling Server CVars

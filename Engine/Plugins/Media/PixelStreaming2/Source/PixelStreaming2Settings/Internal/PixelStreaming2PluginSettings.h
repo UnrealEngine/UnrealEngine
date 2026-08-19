@@ -631,7 +631,7 @@ public:
 		DisplayName = "Allowed Origins",
 		ToolTip = "Comma-separated list of allowed origins for WebSocket connection filtering. Supports wildcards (*). Use '*' to allow all origins. Leave empty to disable filtering. Examples: \"*\"  or \"https://example.com,http://192.168.0.*:8080\". Default: \"http://127.0.0.1,https://127.0.0.1\""
 		))
-	FString AllowedOrigins = TEXT("http://127.0.0.1,https://127.0.0.1");
+	FString AllowedOrigins = TEXT("http://127.0.0.1,https://127.0.0.1,http://localhost,https://localhost,http://[::1],https://[::1]");
 	// End Signalling Server CVars
 
 	// clang-format on
