@@ -1116,6 +1116,9 @@ public:
 	/** Whether the world is currently in a BlockTillLevelStreamingCompleted() call */
 	bool GetIsInBlockTillLevelStreamingCompleted() const { return IsInBlockTillLevelStreamingCompleted > 0; }
 
+	/** Whether the world is currently in an UpdateLevelStreaming() call. Callers that may run from within a streaming update (e.g. delegates fired during AddToWorld) can use this to avoid re-entering it. */
+	bool GetIsInUpdateLevelStreaming() const { return IsInUpdateLevelStreaming > 0; }
+
 	/** Returns BlockTillLevelStreamingCompletedEpoch. */
 	int32 GetBlockTillLevelStreamingCompletedEpoch() const { return BlockTillLevelStreamingCompletedEpoch; }
 
@@ -1407,6 +1410,9 @@ private:
 	
 	/** Whether the world is currently in a BlockTillLevelStreamingCompleted() call */
 	uint32 IsInBlockTillLevelStreamingCompleted;
+
+	/** Whether the world is currently in an UpdateLevelStreaming() call */
+	uint32 IsInUpdateLevelStreaming;
 
 	/** Epoch updated every time BlockTillLevelStreamingCompleted() is called. */
 	int32 BlockTillLevelStreamingCompletedEpoch;
