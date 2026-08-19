@@ -141,6 +141,9 @@ struct FExportLocalizationOptions
 	/** True to gather localization from Verse */
 	bool bGatherVerse = true;
 
+	/** True to compile Verse prior to gathering localization from it. This may be set to false if you're gathering in-process and have already compiled Verse */
+	bool bCompileVerse = true;
+
 	/** True to update the plugin descriptors (if needed) so that they contain the exported localization target */
 	bool bUpdatePluginDescriptor = true;
 

@@ -77,6 +77,10 @@ int32 UGatherTextFromVerseCommandlet::Main(const FString& Params)
 	TArray<FString> ExcludePathFilters;
 	GetPathArrayFromConfig(*SectionName, TEXT("ExcludePathFilters"), ExcludePathFilters, GatherTextConfigPath);
 
+	// CompileVerse
+	bool bCompileVerse = true;
+	GetBoolFromConfig(*SectionName, TEXT("CompileVerse"), bCompileVerse, GatherTextConfigPath);
+
 	// VerseProjects
 	TArray<FString> VerseProjects;
 	{
@@ -104,7 +108,7 @@ int32 UGatherTextFromVerseCommandlet::Main(const FString& Params)
 	}
 
 	// Build Verse prior to gathering
-	if (!ISolarisEditorModule::Get().BuildScripts())
+	if (bCompileVerse && !ISolarisEditorModule::Get().BuildScripts())
 	{
 		UE_LOGFMT(LogGatherTextFromVerseCommandlet, Error, "Failed to build Verse scripts prior to gathering localization. Check for Verse compile errors.",
 			("id", GatherTextFromVerseCommandlet::LocalizationLogIdentifier)
