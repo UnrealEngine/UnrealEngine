@@ -685,6 +685,11 @@ void ULevelSequenceEditorBlueprintLibrary::SetSequencer(TSharedRef<ISequencer> I
 	CurrentSequencer = TWeakPtr<ISequencer>(InSequencer);
 }
 
+TSharedPtr<ISequencer> ULevelSequenceEditorBlueprintLibrary::GetCurrentSequencer()
+{
+	return CurrentSequencer.Pin();
+}
+
 void ULevelSequenceEditorBlueprintLibrary::RefreshCurrentLevelSequence()
 {
 	if (CurrentSequencer.IsValid())
@@ -698,6 +703,17 @@ void ULevelSequenceEditorBlueprintLibrary::ForceUpdate()
 	if (CurrentSequencer.IsValid())
 	{
 		CurrentSequencer.Pin()->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::RefreshAllImmediately);
+	}
+}
+
+void ULevelSequenceEditorBlueprintLibrary::RestorePreAnimatedState()
+{
+	// RestorePreAnimatedState is inherited from IMovieScenePlayer (ISequencer's
+	// base) and restores all captured state globally, regardless of section
+	// completion mode.
+	if (CurrentSequencer.IsValid())
+	{
+		CurrentSequencer.Pin()->RestorePreAnimatedState();
 	}
 }
 
