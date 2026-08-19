@@ -1150,7 +1150,13 @@ void FObjectBindingModel::Delete()
 
 		// Delete any child object bindings - this will remove their tracks implicitly
 		// so no need to delete those manually
-		for (const TViewModelPtr<FObjectBindingModel>& ChildObject : GetChildrenOfType<FObjectBindingModel>(EViewModelListType::Outliner).ToArray())
+
+		// Copy the children out before detaching so no list iterator remains active over them while
+		// SetParentOnly() runs.
+		TArray<TViewModelPtr<FObjectBindingModel>> ChildObjects;
+		GetChildrenOfType<FObjectBindingModel>(EViewModelListType::Outliner).ToArray(ChildObjects);
+
+		for (const TViewModelPtr<FObjectBindingModel>& ChildObject : ChildObjects)
 		{
 			ChildObject->Delete();
 		}

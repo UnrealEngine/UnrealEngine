@@ -180,7 +180,12 @@ void FSequenceModel::OnPostUndo()
 	{
 		FViewModelHierarchyOperation HierarchyOp(GetSharedData());
 
-		for (TSharedPtr<FViewModel> Child : GetChildren().ToArray())
+		// Copy the children out before detaching so no list iterator remains active over them while
+		// SetParentOnly() runs.
+		TArray<FViewModelPtr> Children;
+		GetChildren().ToArray(Children);
+
+		for (const FViewModelPtr& Child : Children)
 		{
 			Child->RemoveFromParent();
 		}

@@ -73,7 +73,13 @@ void FPossessableModel::OnConstruct()
 	// Preserve objectbindings since those are always added by the object model storage
 	// on reinitialize or in response to an object event.
 	FViewModelChildren OutlinerChildren = GetChildrenForList(&OutlinerChildList);
-	for (TViewModelPtr<FObjectBindingModel> Child : RecycledHead.GetChildren().IterateSubList<FObjectBindingModel>().ToArray())
+
+	// Copy the children out before detaching so no list iterator remains active over them while
+	// SetParentOnly() runs.
+	TArray<TViewModelPtr<FObjectBindingModel>> RecycledObjectBindings;
+	RecycledHead.GetChildren().IterateSubList<FObjectBindingModel>().ToArray(RecycledObjectBindings);
+
+	for (const TViewModelPtr<FObjectBindingModel>& Child : RecycledObjectBindings)
 	{
 		if (Child)
 		{
