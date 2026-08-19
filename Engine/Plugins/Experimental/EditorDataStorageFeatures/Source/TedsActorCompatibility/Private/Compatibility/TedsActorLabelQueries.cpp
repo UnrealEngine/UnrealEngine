@@ -29,18 +29,16 @@ void UActorLabelDataStorageFactory::RegisterActorLabelToColumnQuery(UE::Editor::
 	using namespace UE::Editor::DataStorage::Queries;
 	using namespace UE::Editor::DataStorage::ActorCompatibility;
 
-	using namespace UE::Editor::DataStorage;
-
 	DataStorage.RegisterQuery(
 		Select(
 			TEXT("Sync actor label to column"),
 			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
-				.SetExecutionMode(&ResolveActorSyncExecutionMode),
+				.SetExecutionMode(EExecutionMode::GameThread),
 			[](const FTypedElementUObjectColumn& Actor, FTypedElementLabelColumn& Label, FTypedElementLabelHashColumn& LabelHash)
 			{
 				if (const AActor* ActorInstance = Cast<AActor>(Actor.Object); ActorInstance != nullptr)
 				{
-					const FString& ActorLabel = ActorInstance->GetActorLabel(false);
+					const FString& ActorLabel = ActorInstance->GetActorLabel();
 					uint64 ActorLabelHash = CityHash64(reinterpret_cast<const char*>(*ActorLabel), ActorLabel.Len() * sizeof(**ActorLabel));
 					if (LabelHash.LabelHash != ActorLabelHash)
 					{
