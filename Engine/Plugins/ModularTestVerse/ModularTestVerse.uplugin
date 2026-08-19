@@ -12,6 +12,7 @@
 	"VersePath": "/UnrealEngine.com/ModularTestVerse",
 	"VerseScope": "InternalAPI",
 	"EnabledByDefault": false,
+	"TestPlugin": true,
 	"ExplicitlyLoaded": true,
 	"Modules": [
 		{

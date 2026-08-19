@@ -8,6 +8,7 @@
 	"IsExperimentalVersion": true,
 	"CanContainContent": false,
 	"EnabledByDefault": false,
+	"TestPlugin": true,
 	"Modules": [
 		{
 			"Name": "ModularTestResolver",

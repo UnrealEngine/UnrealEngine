@@ -6043,12 +6043,26 @@ namespace UnrealBuildTool
 					throw new BuildLogEventException("bEnableAllTestPlugins is set on Program target '{TargetName}', which never builds test plugins. Remove it from this target's rules.", TargetName);
 				}
 
+				HashSet<string> TestPluginBuildPluginsClosure = ComputeBuildPluginsClosure(NameToInfos);
 				foreach (PluginInfo Plugin in RulesAssembly.EnumeratePlugins().Select(x => x.ChoiceVersion).OfType<PluginInfo>().Where(x => x.Descriptor != null && x.Descriptor.bTestPlugin))
 				{
 					if (ReferencedNames.Add(Plugin.Name))
 					{
+						if (!CanEnableTestPluginForTarget(Plugin, NameToInstance, NameToInfos, TestPluginBuildPluginsClosure, Logger))
+						{
+							continue;
+						}
+
 						PluginReferenceDescriptor PluginReference = new PluginReferenceDescriptor(Plugin.Name, null, true);
+						PluginReference.SupportedTargetPlatforms = Plugin.Descriptor.GetSupportedTargetPlatformNames();
+						PluginReference.bHasExplicitPlatforms = Plugin.Descriptor.bHasExplicitPlatforms;
 						PluginReference.bOptional = true;
+
+						if (PluginReference.bHasExplicitPlatforms)
+						{
+							PluginReference.PlatformAllowList = PluginReference.SupportedTargetPlatforms; //synthesize allow list if it must be explicit
+						}
+
 						AddPlugin(PluginReference, ReferenceChain.From($"{TargetName} bEnableAllTestPlugins"), ExcludeFolders, NameToInstance, NameToInfos, Logger);
 					}
 				}
@@ -6415,6 +6429,107 @@ namespace UnrealBuildTool
 			{
 				return false;
 			}
+		}
+
+		/// <summary>
+		/// Every plugin name Rules.BuildPlugins will build, plus their own transitive dependencies.
+		/// Precomputed here because Rules.BuildPlugins itself isn't processed until later in SetupPlugins.
+		/// </summary>
+		private HashSet<string> ComputeBuildPluginsClosure(Dictionary<string, PluginSet> NameToInfos)
+		{
+			HashSet<string> Closure = new HashSet<string>(Rules.BuildPlugins, StringComparer.InvariantCultureIgnoreCase);
+			Queue<string> Frontier = new Queue<string>(Rules.BuildPlugins);
+
+			while (Frontier.Count > 0)
+			{
+				string Name = Frontier.Dequeue();
+				if (!NameToInfos.TryGetValue(Name, out PluginSet? Versions) || Versions.ChoiceVersion is not PluginInfo Info || Info.Descriptor.Plugins == null)
+				{
+					continue;
+				}
+
+				foreach (PluginReferenceDescriptor NextReference in Info.Descriptor.Plugins)
+				{
+					if (!NextReference.bEnabled || NextReference.bOptional || Rules.ShouldIgnorePluginDependency(Info, NextReference))
+					{
+						continue;
+					}
+
+					if (!NextReference.IsEnabledForPlatform(Platform) || !NextReference.IsEnabledForTargetConfiguration(Configuration) || !NextReference.IsEnabledForTarget(TargetType))
+					{
+						continue;
+					}
+
+					if (!Rules.bIncludePluginsForTargetPlatforms && !NextReference.IsSupportedTargetPlatform(Platform))
+					{
+						continue;
+					}
+
+					if (Closure.Add(NextReference.Name))
+					{
+						Frontier.Enqueue(NextReference.Name);
+					}
+				}
+			}
+
+			return Closure;
+		}
+
+		/// <summary>
+		/// True if every dependency the plugin declares is already enabled, guaranteed via Rules.BuildPlugins,
+		/// or itself a test plugin - i.e. safe to sweep in without force-enabling something unwanted.
+		/// </summary>
+		private bool CanEnableTestPluginForTarget(PluginInfo Plugin, Dictionary<string, UEBuildPlugin> NameToInstance, Dictionary<string, PluginSet> NameToInfos, HashSet<string> BuildPluginsClosure, ILogger Logger, HashSet<string>? Visited = null)
+		{
+			Visited ??= new HashSet<string>(StringComparer.InvariantCultureIgnoreCase);
+			if (!Visited.Add(Plugin.Name) || Plugin.Descriptor.Plugins == null)
+			{
+				return true;
+			}
+
+			foreach (PluginReferenceDescriptor NextReference in Plugin.Descriptor.Plugins)
+			{
+				if (!NextReference.bEnabled || NextReference.bOptional || Rules.ShouldIgnorePluginDependency(Plugin, NextReference))
+				{
+					continue;
+				}
+
+				// Excluded for this target/platform/configuration, so this dependency doesn't need to be satisfied.
+				if (!NextReference.IsEnabledForPlatform(Platform) || !NextReference.IsEnabledForTargetConfiguration(Configuration) || !NextReference.IsEnabledForTarget(TargetType))
+				{
+					continue;
+				}
+
+				if (!Rules.bIncludePluginsForTargetPlatforms && !NextReference.IsSupportedTargetPlatform(Platform))
+				{
+					continue;
+				}
+
+				if (NameToInstance.ContainsKey(NextReference.Name) || BuildPluginsClosure.Contains(NextReference.Name))
+				{
+					continue;
+				}
+
+				if (!NameToInfos.TryGetValue(NextReference.Name, out PluginSet? DependencyVersions) || DependencyVersions.ChoiceVersion is not PluginInfo DependencyInfo)
+				{
+					// Not optional (handled above), so AddPlugin would throw on a missing plugin here rather than skip it.
+					Logger.LogDebug("Skipping test plugin '{PluginName}' for {TargetName}: dependency '{DependencyName}' does not exist.", Plugin.Name, TargetName, NextReference.Name);
+					return false;
+				}
+
+				if (!DependencyInfo.Descriptor.bTestPlugin)
+				{
+					Logger.LogDebug("Skipping test plugin '{PluginName}' for {TargetName}: dependency '{DependencyName}' is not enabled for this target and is not itself a test plugin.", Plugin.Name, TargetName, NextReference.Name);
+					return false;
+				}
+
+				if (!CanEnableTestPluginForTarget(DependencyInfo, NameToInstance, NameToInfos, BuildPluginsClosure, Logger, Visited))
+				{
+					return false;
+				}
+			}
+
+			return true;
 		}
 
 		/// <summary>
