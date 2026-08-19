@@ -44,6 +44,28 @@ UMovieScene* UMovieSceneSequenceExtensions::GetMovieScene(UMovieSceneSequence* S
 	return Sequence->GetMovieScene();
 }
 
+bool UMovieSceneSequenceExtensions::IsPlayableDirectly(UMovieSceneSequence* Sequence)
+{
+	if (!Sequence)
+	{
+		FFrame::KismetExecutionMessage(TEXT("Cannot call IsPlayableDirectly on a null sequence"), ELogVerbosity::Error);
+		return false;
+	}
+
+	return Sequence->IsPlayableDirectly();
+}
+
+void UMovieSceneSequenceExtensions::SetPlayableDirectly(UMovieSceneSequence* Sequence, bool bPlayableDirectly)
+{
+	if (!Sequence)
+	{
+		FFrame::KismetExecutionMessage(TEXT("Cannot call SetPlayableDirectly on a null sequence"), ELogVerbosity::Error);
+		return;
+	}
+
+	Sequence->SetPlayableDirectly(bPlayableDirectly);
+}
+
 TArray<UMovieSceneTrack*> UMovieSceneSequenceExtensions::GetTracks(UMovieSceneSequence* Sequence)
 {
 	if (!Sequence)

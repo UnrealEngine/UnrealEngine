@@ -40,6 +40,26 @@ public:
 	static UE_API UMovieScene* GetMovieScene(UMovieSceneSequence* Sequence);
 
 	/**
+	 * Check whether this sequence is playable directly outside of a root sub sequence.
+	 *
+	 * @param Sequence        The sequence to use
+	 * @return True if this sequence's cooked data includes everything needed to play it back on its own, false if that data is culled (it can then only play as a sub sequence)
+	 */
+	UFUNCTION(BlueprintCallable, Category="Sequencer|Sequence", meta=(ScriptMethod))
+	static UE_API bool IsPlayableDirectly(UMovieSceneSequence* Sequence);
+
+	/**
+	 * Set whether this sequence is playable directly outside of a root sub sequence.
+	 * Disabling this culls the top-level compiled evaluation field in cooked builds to save memory on
+	 * complex hierarchies of sequences; the sequence will still evaluate correctly when played as a sub sequence.
+	 *
+	 * @param Sequence            The sequence to use
+	 * @param bPlayableDirectly   Whether the sequence should be playable on its own
+	 */
+	UFUNCTION(BlueprintCallable, Category="Sequencer|Sequence", meta=(ScriptMethod))
+	static UE_API void SetPlayableDirectly(UMovieSceneSequence* Sequence, bool bPlayableDirectly);
+
+	/**
 	 * Get all tracks
 	 *
 	 * @param Sequence        The sequence to use
