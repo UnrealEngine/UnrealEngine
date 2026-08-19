@@ -173,7 +173,8 @@ public:
 	 *       creates, instantiates, or attaches a caller-supplied class has to gate itself.
 	 *
 	 * @param Class The class to test.
-	 * @return True if the class is allowed, or if no global filter is registered. False for a null class.
+	 * @return True if the class is allowed, or if no global filter is registered. Returns false without
+	 *         raising for an unusable class, so callers can use this to filter a list.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
 	static UE_API bool IsClassAllowed(const UClass* Class);

@@ -71,6 +71,16 @@ namespace
 		return false;
 	}
 
+	// Rejects a path that resolved to a destroyed object, reported apart from a bad path so the caller
+	// re-queries rather than looking for a typo.
+	bool RejectDestroyed(const FString& RefPath, const FProperty* Property)
+	{
+		return RejectWith(FString::Printf(
+			TEXT("%s has been destroyed and cannot be used for property '%s'; query for a current ")
+			TEXT("object instead of reusing this path."),
+			*RefPath, *GetPropertyDisplayName(Property)));
+	}
+
 	// Helper to validate soft reference type without loading the asset
 	bool ValidateSoftReferenceType(
 		const FString& RefPath,
@@ -377,6 +387,10 @@ namespace UE::ToolsetRegistry
 				{
 					Object = FSoftObjectPath(RefPath).TryLoad();
 				}
+				if (Object && !IsValid(Object))
+				{
+					return RejectDestroyed(RefPath, Property);
+				}
 				if (!Object || !Object->IsA(UClass::StaticClass()))
 				{
 					return RejectWith(FString::Printf(TEXT("%s is not valid %s for property '%s'"),
@@ -418,12 +432,21 @@ namespace UE::ToolsetRegistry
 					// refPath may be a class path (new instance) or a subobject path
 					// (round-tripped from get_properties). Try class first, then object.
 					UClass* SubClass = FSoftClassPath(RefPath).TryLoadClass<UObject>();
+					// TryLoadClass resolves through FindObject too, so a class path can name a destroyed class.
+					if (SubClass && !IsValid(SubClass))
+					{
+						return RejectDestroyed(RefPath, Property);
+					}
 					UObject* ResolvedObj = nullptr;
 					if (!SubClass)
 					{
 						ResolvedObj = FSoftObjectPath(RefPath).ResolveObject();
 						if (ResolvedObj)
 						{
+							if (!IsValid(ResolvedObj))
+							{
+								return RejectDestroyed(RefPath, Property);
+							}
 							SubClass = ResolvedObj->GetClass();
 						}
 					}
@@ -499,6 +522,10 @@ namespace UE::ToolsetRegistry
 					if (!Object)
 					{
 						Object = FSoftObjectPath(RefPath).TryLoad();
+					}
+					if (Object && !IsValid(Object))
+					{
+						return RejectDestroyed(RefPath, Property);
 					}
 					if (!Object || !Object->IsA(ObjectProperty->PropertyClass))
 					{

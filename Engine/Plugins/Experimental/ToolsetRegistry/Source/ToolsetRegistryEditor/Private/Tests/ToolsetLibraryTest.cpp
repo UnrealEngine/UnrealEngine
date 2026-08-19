@@ -11,6 +11,9 @@
 #include "PropertyPermissionList.h"
 
 #include "Animation/AnimNode_Root.h"
+#include "Engine/Blueprint.h"
+#include "Kismet2/KismetEditorUtilities.h"
+#include "StructUtils/UserDefinedStruct.h"
 #include "Tests/EnumConverterTest.h"
 #include "Tests/FunctionLibraryToolsetTest.h"
 #include "Tests/ToolsetJsonTest.h"
@@ -23,6 +26,20 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+namespace
+{
+	// Supplies a real UClass the destroyed-object tests can mark garbage; a native one cannot be, because
+	// MarkAsGarbage asserts the object is not rooted. The name must be unique per call: a fixed one trips
+	// CreateBlueprint's collision check on a second spec run in the same editor, since the Blueprint it
+	// creates is RF_Standalone and the editor never collects those.
+	UBlueprint* CreateTransientTestBlueprint(const TCHAR* NamePrefix)
+	{
+		const FName UniqueName =
+			MakeUniqueObjectName(GetTransientPackage(), UBlueprint::StaticClass(), NamePrefix);
+		return FKismetEditorUtilities::CreateBlueprint(
+			UObject::StaticClass(), GetTransientPackage(), UniqueName, BPTYPE_Normal);
+	}
+}
 
 BEGIN_DEFINE_SPEC(FToolsetLibrarySpec, "AIAssistant.ToolsetRegistry.ToolsetLibrarySpec",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -89,6 +106,23 @@ void FToolsetLibrarySpec::Define()
 			const FString FullView = UToolsetLibrary::ListStructProperties(Class, /*bUserVisiblePropertiesOnly=*/false);
 			TestTrue(TEXT("visibleProperty present in full-property view despite permission list"),
 				FullView.Contains(TEXT("visibleProperty")));
+		});
+
+		It(TEXT("raises error with destroyed struct."), [this]()
+		{
+			UUserDefinedStruct* Struct = NewObject<UUserDefinedStruct>(GetTransientPackage());
+			const FString StructPath = Struct->GetPathName();
+			Struct->MarkAsGarbage();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn(
+				[this, Struct]()
+				{
+					TestTrue(TEXT("No properties"),
+						UToolsetLibrary::ListStructProperties(Struct).IsEmpty());
+				});
+			const FString Exception = ExceptionHandler.GetException();
+			TestTrue(TEXT("Reports the struct as destroyed"), Exception.Contains(TEXT("has been destroyed")));
+			TestTrue(TEXT("Names the struct"), Exception.Contains(StructPath));
 		});
 	});
 
@@ -255,6 +289,24 @@ void FToolsetLibrarySpec::Define()
 			TestNotEqual(TEXT("Raised error"), *ExceptionHandler.GetException(), TEXT(""));
 		});
 
+		It(TEXT("raises error with destroyed object."), [this]()
+		{
+			UToolsetJsonTestObject* TestObject = NewObject<UToolsetJsonTestObject>();
+			const FString ObjectPath = TestObject->GetPathName();
+			TestObject->MarkAsGarbage();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn(
+				[this, TestObject]()
+				{
+					FString PropertiesJson = UToolsetLibrary::GetObjectProperties(
+						TestObject, TArray<FName>({ FName("visibleProperty") }));
+					TestTrue(TEXT("No properties"), PropertiesJson.IsEmpty());
+				});
+			const FString Exception = ExceptionHandler.GetException();
+			TestTrue(TEXT("Reports the object as destroyed"), Exception.Contains(TEXT("has been destroyed")));
+			TestTrue(TEXT("Names the object"), Exception.Contains(ObjectPath));
+		});
+
 		It(TEXT("omits missing properties from result."), [this]()
 		{
 			UToolsetJsonTestObject* TestObject = NewObject<UToolsetJsonTestObject>();
@@ -315,6 +367,28 @@ void FToolsetLibrarySpec::Define()
 			JsonObject->SetBoolField(TEXT("doesNotExist"), true);
 			FString PropertiesJson = JsonToString(JsonObject.ToSharedRef());
 			TestFalse("SetProp", UToolsetLibrary::SetObjectProperties(TestObject, PropertiesJson));
+		});
+
+		It(TEXT("returns false when the object has been destroyed."), [this]()
+		{
+			// A destroyed object is still reachable through a pointer or an object path until it is
+			// collected, and writing to one runs PostEditChange against it.
+			UToolsetJsonTestObject* TestObject = NewObject<UToolsetJsonTestObject>();
+			const FString ObjectPath = TestObject->GetPathName();
+			TestObject->MarkAsGarbage();
+			TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+			JsonObject->SetBoolField(TEXT("visibleProperty"), true);
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn(
+				[this, TestObject, JsonObject]()
+				{
+					TestFalse("SetProp", UToolsetLibrary::SetObjectProperties(
+						TestObject, JsonToString(JsonObject.ToSharedRef())));
+				});
+			TestFalse("Property not modified", TestObject->VisibleProperty);
+			const FString Exception = ExceptionHandler.GetException();
+			TestTrue(TEXT("Reports the object as destroyed"), Exception.Contains(TEXT("has been destroyed")));
+			TestTrue(TEXT("Names the object"), Exception.Contains(ObjectPath));
 		});
 
 		It(TEXT("returns false when setting access-protected properties."), [this]()
@@ -1787,6 +1861,38 @@ void FToolsetLibrarySpec::Define()
 				});
 			TestNotEqual(TEXT("Raised error"), *ExceptionHandler.GetException(), TEXT(""));
 		});
+
+		It(TEXT("raises error with destroyed class."), [this]()
+		{
+			UBlueprint* Blueprint = CreateTransientTestBlueprint(TEXT("ToolsetLibraryDestroyedClass"));
+			UClass* GeneratedClass = Blueprint ? Blueprint->GeneratedClass.Get() : nullptr;
+			if (!TestNotNull(TEXT("GeneratedClass"), GeneratedClass) || !GeneratedClass)
+			{
+				return;
+			}
+			const FString ClassPath = GeneratedClass->GetPathName();
+
+			// The Blueprint still references the class, so leaving it garbage would let the next
+			// collection reclaim a class a live object points at. Clearing RF_Standalone lets both go.
+			ON_SCOPE_EXIT
+			{
+				GeneratedClass->ClearGarbage();
+				Blueprint->ClearFlags(RF_Standalone);
+			};
+
+			GeneratedClass->MarkAsGarbage();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn(
+				[this, GeneratedClass]()
+				{
+					TArray<FSoftClassPath> DerivedClasses =
+						UToolsetLibrary::GetDerivedClasses(GeneratedClass);
+					TestTrue(TEXT("No classes"), DerivedClasses.IsEmpty());
+				});
+			const FString Exception = ExceptionHandler.GetException();
+			TestTrue(TEXT("Reports the class as destroyed"), Exception.Contains(TEXT("has been destroyed")));
+			TestTrue(TEXT("Names the class"), Exception.Contains(ClassPath));
+		});
 	});
 
 	Describe(TEXT("GetDerivedStructs"), [this]()
@@ -1809,6 +1915,60 @@ void FToolsetLibrarySpec::Define()
 					TestTrue(TEXT("No structs"), DerivedStructs.IsEmpty());
 				});
 			TestNotEqual(TEXT("Raised error"), *ExceptionHandler.GetException(), TEXT(""));
+		});
+
+		It(TEXT("raises error with destroyed struct."), [this]()
+		{
+			UUserDefinedStruct* Struct = NewObject<UUserDefinedStruct>(GetTransientPackage());
+			const FString StructPath = Struct->GetPathName();
+			Struct->MarkAsGarbage();
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn(
+				[this, Struct]()
+				{
+					TArray<UScriptStruct*> DerivedStructs =
+						UToolsetLibrary::GetDerivedStructs(Struct);
+					TestTrue(TEXT("No structs"), DerivedStructs.IsEmpty());
+				});
+			const FString Exception = ExceptionHandler.GetException();
+			TestTrue(TEXT("Reports the struct as destroyed"), Exception.Contains(TEXT("has been destroyed")));
+			TestTrue(TEXT("Names the struct"), Exception.Contains(StructPath));
+		});
+	});
+
+	Describe(TEXT("IsClassAllowed"), [this]()
+	{
+		It(TEXT("rejects a destroyed class."), [this]()
+		{
+			// Only the destroyed case is asserted: a host that registers a global class viewer
+			// filter can legitimately disallow a live class too, so a baseline would be ambient.
+			// Same name prefix as the GetDerivedClasses fixture on purpose: two calls in one process is
+			// what a fixed name would have collided on.
+			UBlueprint* Blueprint = CreateTransientTestBlueprint(TEXT("ToolsetLibraryDestroyedClass"));
+			UClass* GeneratedClass = Blueprint ? Blueprint->GeneratedClass.Get() : nullptr;
+			if (!TestNotNull(TEXT("GeneratedClass"), GeneratedClass) || !GeneratedClass)
+			{
+				return;
+			}
+
+			ON_SCOPE_EXIT
+			{
+				GeneratedClass->ClearGarbage();
+				Blueprint->ClearFlags(RF_Standalone);
+			};
+
+			GeneratedClass->MarkAsGarbage();
+			bool bAllowed = true;
+			FToolCallExceptionHandler ExceptionHandler;
+			ExceptionHandler.CaptureErrorsIn(
+				[&bAllowed, GeneratedClass]()
+				{
+					bAllowed = UToolsetLibrary::IsClassAllowed(GeneratedClass);
+				});
+			TestFalse(TEXT("Destroyed class not allowed"), bAllowed);
+			// Callers filter lists with this over entries that can be null, so it has to stay quiet
+			// rather than raise once per entry.
+			TestEqual(TEXT("Raises nothing"), ExceptionHandler.GetException(), FString());
 		});
 	});
 

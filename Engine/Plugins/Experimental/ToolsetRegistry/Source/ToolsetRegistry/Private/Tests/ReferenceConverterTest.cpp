@@ -224,6 +224,27 @@ void FToolsetReferenceConverterSpec::Define()
 				 Result.GetError().Contains(TEXT("is not valid ReferenceConverterTestObject for property")));
 	});
 
+	It("Rejects a destroyed object in object properties", [this]()
+	{
+		// FindObject still resolves an object that is destroyed but not yet collected, so without this
+		// rejection the property would be left pointing at an object GC is about to reclaim.
+		UReferenceConverterTestObject* Destroyed = NewObject<UReferenceConverterTestObject>();
+		const FString DestroyedPath = Destroyed->GetPathName();
+		Destroyed->MarkAsGarbage();
+
+		TObjectPtr<UReferenceConverterTestObject> TestObject = NewObject<UReferenceConverterTestObject>();
+		UE::ToolsetRegistry::FJsonValueOrError Result =
+			UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
+				TestObject, TEXT("TestSpecObjectParam"),
+				FString::Printf(TEXT(R"({"testObject": {"refPath": "%s"}})"), *DestroyedPath));
+		if (!TestTrue("Should have error", Result.HasError()))
+		{
+			return;
+		}
+		TestTrue("Error identifies the object as destroyed",
+				 Result.GetError().Contains(TEXT("has been destroyed and cannot be used for property")));
+	});
+
 	It("Rejects invalid path for class properties", [this]()
 	{
 		TObjectPtr<UReferenceConverterTestObject> TestObject = NewObject<UReferenceConverterTestObject>();
@@ -253,6 +274,27 @@ void FToolsetReferenceConverterSpec::Define()
 		}
 		TestTrue("Error contains validation message",
 				 Result.GetError().Contains(TEXT("is not valid Class for property")));
+	});
+
+	It("Rejects a destroyed object for class properties", [this]()
+	{
+		// The destroyed check runs ahead of the type check, so a stale path is reported as stale rather
+		// than as the type mismatch it would also have been.
+		UReferenceConverterTestObject* Destroyed = NewObject<UReferenceConverterTestObject>();
+		const FString DestroyedPath = Destroyed->GetPathName();
+		Destroyed->MarkAsGarbage();
+
+		TObjectPtr<UReferenceConverterTestObject> TestObject = NewObject<UReferenceConverterTestObject>();
+		UE::ToolsetRegistry::FJsonValueOrError Result =
+			UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
+				TestObject, TEXT("TestClassParam"),
+				FString::Printf(TEXT(R"({"testClass": {"refPath": "%s"}})"), *DestroyedPath));
+		if (!TestTrue("Should have error", Result.HasError()))
+		{
+			return;
+		}
+		TestTrue("Error identifies the object as destroyed",
+				 Result.GetError().Contains(TEXT("has been destroyed and cannot be used for property")));
 	});
 
 	It("Rejects class not matching metaclass constraint in properties", [this]()
@@ -738,6 +780,30 @@ void FToolsetReferenceConverterSpec::Define()
 		TestNull("Foreign object not assigned", CastField<FObjectProperty>(Property)->GetObjectPropertyValue(PropPtr));
 		TestTrue("Raises subobject validation error",
 			Handler.GetException().Contains(TEXT("is not a subobject of the property owner")));
+	});
+
+	It("Rejects a destroyed sub-object for instanced property", [this]()
+	{
+		TObjectPtr<UReferenceConverterTestObject> Outer = NewObject<UReferenceConverterTestObject>();
+		UReferenceConverterTestObject* Destroyed = NewObject<UReferenceConverterTestObject>(Outer.Get());
+		const FString DestroyedPath = Destroyed->GetPathName();
+		Destroyed->MarkAsGarbage();
+
+		FProperty* Property = UReferenceConverterTestObject::StaticClass()->FindPropertyByName(TEXT("TestInstancedObject"));
+		void* PropPtr = Property->ContainerPtrToValuePtr<void>(Outer.Get());
+
+		TSharedPtr<FJsonObject> JsonRef = MakeShared<FJsonObject>();
+		JsonRef->SetStringField(TEXT("refPath"), DestroyedPath);
+		UE::ToolsetRegistry::FToolCallExceptionHandler Handler;
+		bool bImportResult = true;
+		Handler.CaptureErrorsIn([&bImportResult, JsonRef, Property, PropPtr, Outer]()
+		{
+			bImportResult = JsonDataToProperty(MakeShared<FJsonValueObject>(JsonRef), Property, PropPtr, Outer.Get());
+		});
+		TestFalse("Import reports failure", bImportResult);
+		TestNull("Destroyed object not assigned", CastField<FObjectProperty>(Property)->GetObjectPropertyValue(PropPtr));
+		TestTrue("Raises destroyed-object error",
+			Handler.GetException().Contains(TEXT("has been destroyed and cannot be used for property")));
 	});
 
 	It("Round-trips instanced sub-object via subobject path", [this]()
