@@ -212,7 +212,7 @@ bool FMTFWireSession::ExecuteHandshake(const FMessageAddress& Worker, FName Role
 
 		if (const TOptional<FString> DeathReason = CheckWorkerDeathReason())
 		{
-			AbandonReason = FString::Printf(TEXT("Worker process gone during handshake wait: %ls"), **DeathReason);
+			AbandonReason = FString::Printf(TEXT("Worker process gone: %ls"), **DeathReason);
 			UE_LOGF(LogMTFE2EProc, Error, "ExecuteHandshake: worker %ls gone during handshake wait: %ls - abandoning handshake wait", *RoleTag.ToString(), **DeathReason);
 			break;
 		}
