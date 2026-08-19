@@ -7,8 +7,11 @@
 #include "Logging.h"
 #include "PixelStreaming2PluginSettings.h"
 #include "PixelStreaming2RTCModule.h"
+#include "PixelStreaming2StatCategories.h"
+#include "PixelStreaming2StatNames.h"
 #include "SampleBuffer.h"
 #include "SoundGenerator.h"
+#include "Stats.h"
 #include "UtilsString.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PixelStreaming2Peer)
@@ -92,6 +95,12 @@ bool UPixelStreaming2Peer::Disconnect()
 
 bool UPixelStreaming2Peer::Disconnect(const FString& OptionalReason)
 {
+	// Delete this peers stats on disconnect so we get all fresh stats when we reconnect
+	if (UE::PixelStreaming2::FStats* PSStats = UE::PixelStreaming2::FStats::Get(); PSStats != nullptr && !SubscribedStream.IsEmpty())
+	{
+		PSStats->RemovePeerStats(*PlayerName);
+	}
+		
 	if (!EpicRtcSession)
 	{
 		UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to disconnect, EpicRtcSession does not exist");
@@ -194,7 +203,7 @@ bool UPixelStreaming2Peer::Subscribe(const FString& StreamerId)
 	EpicRtcRoom->Join();
 
 	// Create a stats collector so we can receive stats from the subscribed streamer
-	StatsCollector = UE::PixelStreaming2::FRTCStatsCollector::Create(StreamerId);
+	StatsCollector = UE::PixelStreaming2::FRTCStatsCollector::Create(*PlayerName);
 
 	return true;
 }

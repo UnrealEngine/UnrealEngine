@@ -8,6 +8,7 @@
 #include "Engine/GameEngine.h"
 #include "Engine/GameViewportClient.h"
 #include "Stats.h"
+#include "PixelStreaming2StatCategories.h"
 #include "PixelStreaming2StatNames.h"
 #include "PixelStreaming2RTCModule.h"
 #include "EpicRtcTrack.h"
@@ -63,7 +64,7 @@ namespace UE::PixelStreaming2
 
 		if (UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get())
 		{
-			Delegates->OnStatChangedNative.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::ConsumeStats);
+			Delegates->OnStatValueChangedNative.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::ConsumeStats);
 			Delegates->OnAllConnectionsClosedNative.AddSP(Streamer.ToSharedRef(), &FEpicRtcStreamer::TriggerMouseLeave);
 		}
 
@@ -285,13 +286,13 @@ namespace UE::PixelStreaming2
 			PSStats->RemoveAllApplicationStats();
 
 			// Re-add the cvar based application stats so that they're at the top
-			PSStats->StoreApplicationStat(FStat({ .Name = FName(TEXT("PixelStreaming2.Encoder.MinQuality")) }, UPixelStreaming2PluginSettings::CVarEncoderMinQuality.GetValueOnAnyThread(), 0));
-			PSStats->StoreApplicationStat(FStat({ .Name = FName(TEXT("PixelStreaming2.Encoder.MaxQuality")) }, UPixelStreaming2PluginSettings::CVarEncoderMaxQuality.GetValueOnAnyThread(), 0));
-			PSStats->StoreApplicationStat(FStat({ .Name = FName(TEXT("PixelStreaming2.Encoder.KeyframeInterval (frames)")) }, UPixelStreaming2PluginSettings::CVarEncoderKeyframeInterval.GetValueOnAnyThread(), 0));
-			PSStats->StoreApplicationStat(FStat({ .Name = FName(TEXT("PixelStreaming2.WebRTC.Fps")) }, UPixelStreaming2PluginSettings::CVarWebRTCFps.GetValueOnAnyThread(), 0));
-			PSStats->StoreApplicationStat(FStat({ .Name = FName(TEXT("PixelStreaming2.WebRTC.StartBitrate")) }, UPixelStreaming2PluginSettings::CVarWebRTCStartBitrate.GetValueOnAnyThread(), 0));
-			PSStats->StoreApplicationStat(FStat({ .Name = FName(TEXT("PixelStreaming2.WebRTC.MinBitrate")) }, UPixelStreaming2PluginSettings::CVarWebRTCMinBitrate.GetValueOnAnyThread(), 0));
-			PSStats->StoreApplicationStat(FStat({ .Name = FName(TEXT("PixelStreaming2.WebRTC.MaxBitrate")) }, UPixelStreaming2PluginSettings::CVarWebRTCMaxBitrate.GetValueOnAnyThread(), 0));
+			PSStats->StoreApplicationStat(FStat::Numeric({ .Name = FName(TEXT("PixelStreaming2.Encoder.MinQuality")) }, UPixelStreaming2PluginSettings::CVarEncoderMinQuality.GetValueOnAnyThread(), 0));
+			PSStats->StoreApplicationStat(FStat::Numeric({ .Name = FName(TEXT("PixelStreaming2.Encoder.MaxQuality")) }, UPixelStreaming2PluginSettings::CVarEncoderMaxQuality.GetValueOnAnyThread(), 0));
+			PSStats->StoreApplicationStat(FStat::Numeric({ .Name = FName(TEXT("PixelStreaming2.Encoder.KeyframeInterval (frames)")) }, UPixelStreaming2PluginSettings::CVarEncoderKeyframeInterval.GetValueOnAnyThread(), 0));
+			PSStats->StoreApplicationStat(FStat::Numeric({ .Name = FName(TEXT("PixelStreaming2.WebRTC.Fps")) }, UPixelStreaming2PluginSettings::CVarWebRTCFps.GetValueOnAnyThread(), 0));
+			PSStats->StoreApplicationStat(FStat::Numeric({ .Name = FName(TEXT("PixelStreaming2.WebRTC.StartBitrate")) }, UPixelStreaming2PluginSettings::CVarWebRTCStartBitrate.GetValueOnAnyThread(), 0));
+			PSStats->StoreApplicationStat(FStat::Numeric({ .Name = FName(TEXT("PixelStreaming2.WebRTC.MinBitrate")) }, UPixelStreaming2PluginSettings::CVarWebRTCMinBitrate.GetValueOnAnyThread(), 0));
+			PSStats->StoreApplicationStat(FStat::Numeric({ .Name = FName(TEXT("PixelStreaming2.WebRTC.MaxBitrate")) }, UPixelStreaming2PluginSettings::CVarWebRTCMaxBitrate.GetValueOnAnyThread(), 0));
 		}
 	}
 
@@ -752,14 +753,14 @@ namespace UE::PixelStreaming2
 		}
 	}
 
-	void FEpicRtcStreamer::ConsumeStats(FString PlayerId, FName StatName, float StatValue)
+	void FEpicRtcStreamer::ConsumeStats(FString PlayerId, FName StatName, FStatVariant StatVariant)
 	{
 		if (IsSFU(PlayerId))
 		{
 			return;
 		}
 
-		if (StatName != PixelStreaming2StatNames::MeanQPPerSecond)
+		if (StatName != PixelStreaming2StatNames::MeanQPPerSecond || !StatVariant.IsType<double>())
 		{
 			return;
 		}
@@ -775,7 +776,7 @@ namespace UE::PixelStreaming2
 			return;
 		}
 
-		DataTrack->SendMessage(EPixelStreaming2FromStreamerMessage::VideoEncoderAvgQP, FString::FromInt(static_cast<int>(StatValue)));
+		DataTrack->SendMessage(EPixelStreaming2FromStreamerMessage::VideoEncoderAvgQP, FString::FromInt(static_cast<int>(StatVariant.Get<double>())));
 	}
 
 	void FEpicRtcStreamer::DeletePlayerSession(FString PlayerId)
@@ -1162,12 +1163,29 @@ namespace UE::PixelStreaming2
 			{
 				double EncodeMs = -1.0;
 				double CaptureToSendMs = 0.0;
+				int StatCount = 0;
 
 				FStats* Stats = FStats::Get();
 				if (Stats)
 				{
-					Stats->QueryPeerStat(PlayerId, FName(*RTCStatCategories::LocalVideoTrack), PixelStreaming2StatNames::MeanEncodeTime, EncodeMs);
-					Stats->QueryPeerStat(PlayerId, FName(*RTCStatCategories::LocalVideoTrack), PixelStreaming2StatNames::MeanSendDelay, CaptureToSendMs);
+					TMap<FString, UE::PixelStreaming2::FStatVariant> EncodeStats = Stats->QueryPeerStat(PlayerId, PixelStreaming2StatNames::MeanEncodeTime);
+					for (const TPair<FString, UE::PixelStreaming2::FStatVariant>& Pair : EncodeStats)
+					{
+						if (Pair.Key.StartsWith(PixelStreaming2StatCategories::LocalVideoTrack) && Pair.Value.IsType<double>())
+						{
+							EncodeMs += (Pair.Value.Get<double>() - EncodeMs) / ++StatCount;
+						}
+					}
+
+					StatCount = 0;
+					TMap<FString, UE::PixelStreaming2::FStatVariant> CaptureStats = Stats->QueryPeerStat(PlayerId, PixelStreaming2StatNames::MeanSendDelay);
+					for (const TPair<FString, UE::PixelStreaming2::FStatVariant>& Pair : CaptureStats)
+					{
+						if (Pair.Key.StartsWith(PixelStreaming2StatCategories::LocalVideoTrack) && Pair.Value.IsType<double>())
+						{
+							CaptureToSendMs += (Pair.Value.Get<double>() - CaptureToSendMs) / ++StatCount;
+						}
+					}
 				}
 
 				double TransmissionTimeMs = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64());

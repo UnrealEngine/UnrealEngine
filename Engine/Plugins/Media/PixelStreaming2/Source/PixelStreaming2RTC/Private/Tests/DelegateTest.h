@@ -9,6 +9,21 @@
 #include "DelegateTest.generated.h"
 #if WITH_TESTS
 
+inline bool operator==(const UE::PixelStreaming2::FStatVariant& Lhs, const UE::PixelStreaming2::FStatVariant& Rhs)
+{
+    if (Lhs.GetIndex() != Rhs.GetIndex())
+    {
+        return false;
+    }
+
+    // Indices match, so Get<> on Rhs with Lhs's held type is safe.
+    return Visit([&Rhs](const auto& LhsValue)
+        {
+            return LhsValue == Rhs.Get<std::decay_t<decltype(LhsValue)>>();
+        },
+        Lhs);
+}
+
 namespace UE::PixelStreaming2
 {
 	template <typename T>

@@ -4,6 +4,7 @@
 
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
+#include "IPixelStreaming2Stats.h"
 #include "Misc/Optional.h"
 #include "Misc/TVariant.h"
 #include "Templates/SharedPointer.h"
@@ -16,20 +17,6 @@
 namespace UE::PixelStreaming2
 {
 	class FStats;
-
-	namespace RTCStatCategories
-	{
-		const FString LocalVideoTrack = TEXT("video-track-outbound");
-		const FString LocalAudioTrack = TEXT("audio-track-outbound");
-		const FString VideoSource = TEXT("video-source");
-		const FString AudioSource = TEXT("audio-source");
-		const FString VideoCodec = TEXT("video-codec");
-		const FString AudioCodec = TEXT("audio-codec");
-		const FString DataChannel = TEXT("data-channel");
-		const FString RemoteVideoTrack = TEXT("video-track-inbound");
-		const FString RemoteAudioTrack = TEXT("audio-track-inbound");
-		const FString CandidatePair = TEXT("candidate-pair");
-	} // namespace RTCStatCategories
 
 	enum PIXELSTREAMING2RTC_API EDisplayFlags : uint8
 	{
@@ -45,27 +32,23 @@ namespace UE::PixelStreaming2
 		EDisplayFlags	 DisplayFlags = EDisplayFlags::TEXT;
 	};
 
-	using FStatVariant = TVariant<TYPE_OF_NULLPTR, double, FString, bool>;
-
 	class FStat
 	{
 	public:
 		FStat() = default;
 
-		UE_API FStat(FStatConfig Config, double InitialValue, int NDecimalPlacesToPrint = 0, bool bSmooth = false);
-		UE_API FStat(FStatConfig Config, FString InitialValue);
-		UE_API FStat(FStatConfig Config, bool bInitialValue);
-		UE_API FStat(const FStat& Other);
+		UE_API static FStat Numeric(FStatConfig Config, double InitialValue = 0.f, int NDecimalPlacesToPrint = 0, bool bSmooth = false);
+		UE_API static FStat Textual(FStatConfig Config, FString InitialValue = TEXT(""));
+		UE_API static FStat Boolean(FStatConfig Config, bool bInitialValue = false);
 
-		UE_API bool IsNumeric() const;
-
-		UE_API bool IsTextual() const;
-
-		UE_API bool IsBoolean() const;
+		UE_API FStat(const FStat& Other) = default;
+		FStat& operator=(const FStat& Other) = default;
 
 		UE_API FString ToString();
 
 		UE_API bool SetValue(FStatVariant ValueVariant);
+
+		UE_API FStatVariant GetValueVariant() const;
 
 		template <typename T>
 		T GetValue()
@@ -113,6 +96,11 @@ namespace UE::PixelStreaming2
 		UE_API double CalcMA(double InPrevAvg, int InNumSamples, double InValue);
 		UE_API double CalcEMA(double InPrevAvg, int InNumSamples, double InValue);
 
+		// Internal constructors stay private to ensure that the correct type is used for the stat variant.
+		UE_API FStat(FStatConfig Config, double InitialValue, int NDecimalPlacesToPrint = 0, bool bSmooth = false);
+		UE_API FStat(FStatConfig Config, FString InitialValue);
+		UE_API FStat(FStatConfig Config, bool bInitialValue);
+
 	protected:
 		FName			 Name;
 		EDisplayFlags	 DisplayFlags = EDisplayFlags::TEXT;
@@ -151,12 +139,17 @@ namespace UE::PixelStreaming2
 		class FStatsSink
 		{
 		public:
-			FStatsSink(FName InCategory);
+			FStatsSink(const FString& InCategory);
 			virtual ~FStatsSink() = default;
 
 			virtual FStat* Get(const FName& StatName)
 			{
 				return Stats.Find(StatName);
+			}
+
+			virtual void AddStat(FStat Stat)
+			{
+				Stats.Add(Stat.GetName(), MoveTemp(Stat));
 			}
 
 			virtual void PostProcess(FStats* PSStats, const FString& PeerId, double SecondsDelta);
@@ -168,13 +161,13 @@ namespace UE::PixelStreaming2
 			TArray<TFunction<TOptional<FStat>(FStatsSink&, double)>> Calculators;
 
 		protected:
-			FName Category;
+			FString Category;
 		};
 
 		class FRTPLocalVideoTrackStatsSink : public FStatsSink
 		{
 		public:
-			FRTPLocalVideoTrackStatsSink(FName Category);
+			FRTPLocalVideoTrackStatsSink(const FString& Category);
 			virtual ~FRTPLocalVideoTrackStatsSink() = default;
 			void Process(const EpicRtcLocalTrackRtpStats& InStats, const FString& PeerId, double SecondsDelta);
 		};
@@ -182,23 +175,31 @@ namespace UE::PixelStreaming2
 		class FRTPLocalAudioTrackStatsSink : public FStatsSink
 		{
 		public:
-			FRTPLocalAudioTrackStatsSink(FName Category);
+			FRTPLocalAudioTrackStatsSink(const FString& Category);
 			virtual ~FRTPLocalAudioTrackStatsSink() = default;
 			void Process(const EpicRtcLocalTrackRtpStats& InStats, const FString& PeerId, double SecondsDelta);
 		};
 
-		class FRTPRemoteTrackStatsSink : public FStatsSink
+		class FRTPRemoteVideoTrackStatsSink : public FStatsSink
 		{
 		public:
-			FRTPRemoteTrackStatsSink(FName Category);
-			virtual ~FRTPRemoteTrackStatsSink() = default;
+			FRTPRemoteVideoTrackStatsSink(const FString& Category);
+			virtual ~FRTPRemoteVideoTrackStatsSink() = default;
+			void Process(const EpicRtcRemoteTrackRtpStats& InStats, const FString& PeerId, double SecondsDelta);
+		};
+
+		class FRTPRemoteAudioTrackStatsSink : public FStatsSink
+		{
+		public:
+			FRTPRemoteAudioTrackStatsSink(const FString& Category);
+			virtual ~FRTPRemoteAudioTrackStatsSink() = default;
 			void Process(const EpicRtcRemoteTrackRtpStats& InStats, const FString& PeerId, double SecondsDelta);
 		};
 
 		class FVideoSourceStatsSink : public FStatsSink
 		{
 		public:
-			FVideoSourceStatsSink(FName Category);
+			FVideoSourceStatsSink(const FString& Category);
 			virtual ~FVideoSourceStatsSink() = default;
 			void Process(const EpicRtcVideoSourceStats& InStats, const FString& PeerId, double SecondsDelta);
 		};
@@ -206,7 +207,7 @@ namespace UE::PixelStreaming2
 		class FVideoCodecStatsSink : public FStatsSink
 		{
 		public:
-			FVideoCodecStatsSink(FName Category);
+			FVideoCodecStatsSink(const FString& Category);
 			virtual ~FVideoCodecStatsSink() = default;
 			void Process(const EpicRtcCodecStats& InStats, const FString& PeerId, double SecondsDelta);
 		};
@@ -214,7 +215,7 @@ namespace UE::PixelStreaming2
 		class FAudioSourceStatsSink : public FStatsSink
 		{
 		public:
-			FAudioSourceStatsSink(FName Category);
+			FAudioSourceStatsSink(const FString& Category);
 			virtual ~FAudioSourceStatsSink() = default;
 			void Process(const EpicRtcAudioSourceStats& InStats, const FString& PeerId, double SecondsDelta);
 		};
@@ -222,7 +223,7 @@ namespace UE::PixelStreaming2
 		class FAudioCodecStatsSink : public FStatsSink
 		{
 		public:
-			FAudioCodecStatsSink(FName Category);
+			FAudioCodecStatsSink(const FString& Category);
 			virtual ~FAudioCodecStatsSink() = default;
 			void Process(const EpicRtcCodecStats& InStats, const FString& PeerId, double SecondsDelta);
 		};
@@ -233,7 +234,7 @@ namespace UE::PixelStreaming2
 		class FDataTrackStatsSink : public FStatsSink
 		{
 		public:
-			FDataTrackStatsSink(FName Category);
+			FDataTrackStatsSink(const FString& Category);
 			virtual ~FDataTrackStatsSink() = default;
 
 			void Process(const EpicRtcDataTrackStats& InStats, const FString& PeerId, double SecondsDelta);
@@ -242,7 +243,7 @@ namespace UE::PixelStreaming2
 		class FCandidatePairStatsSink : public FStatsSink
 		{
 		public:
-			FCandidatePairStatsSink(FName Category);
+			FCandidatePairStatsSink(const FString& Category);
 			virtual ~FCandidatePairStatsSink() = default;
 			void Process(const EpicRtcIceCandidatePairStats& InStats, const FString& PeerId, double SecondsDelta);
 		};
@@ -256,8 +257,8 @@ namespace UE::PixelStreaming2
 		TMap<uint64, TMap<uint32, TUniquePtr<FRTPLocalVideoTrackStatsSink>>> LocalVideoTrackSinks;
 		TMap<uint64, TMap<uint32, TUniquePtr<FRTPLocalAudioTrackStatsSink>>> LocalAudioTrackSinks;
 
-		TMap<uint64, TMap<uint32, TUniquePtr<FRTPRemoteTrackStatsSink>>> RemoteVideoTrackSinks;
-		TMap<uint64, TMap<uint32, TUniquePtr<FRTPRemoteTrackStatsSink>>> RemoteAudioTrackSinks;
+		TMap<uint64, TMap<uint32, TUniquePtr<FRTPRemoteVideoTrackStatsSink>>> RemoteVideoTrackSinks;
+		TMap<uint64, TMap<uint32, TUniquePtr<FRTPRemoteAudioTrackStatsSink>>> RemoteAudioTrackSinks;
 
 		TMap<uint64, TUniquePtr<FVideoSourceStatsSink>> VideoSourceSinks;
 		TMap<uint64, TUniquePtr<FVideoCodecStatsSink>>	VideoCodecSinks;

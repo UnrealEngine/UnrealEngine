@@ -11,17 +11,22 @@ namespace PixelStreaming2StatNames
 {
 	PIXELSTREAMING2RTC_API extern const FName Bitrate;
 	PIXELSTREAMING2RTC_API extern const FName BitrateMegabits;
+	PIXELSTREAMING2RTC_API extern const FName BitrateKilobits;
 	PIXELSTREAMING2RTC_API extern const FName TargetBitrateMegabits;
+	PIXELSTREAMING2RTC_API extern const FName TargetBitrateKilobits;
 	PIXELSTREAMING2RTC_API extern const FName MeanSendDelay;
 	PIXELSTREAMING2RTC_API extern const FName SourceFps;
 	PIXELSTREAMING2RTC_API extern const FName Fps;
 	PIXELSTREAMING2RTC_API extern const FName MeanEncodeTime;
+	PIXELSTREAMING2RTC_API extern const FName MeanDecodeTime;
 	PIXELSTREAMING2RTC_API extern const FName EncodedFramesPerSecond;
 	PIXELSTREAMING2RTC_API extern const FName DecodedFramesPerSecond;
 	PIXELSTREAMING2RTC_API extern const FName MeanQPPerSecond;
 	PIXELSTREAMING2RTC_API extern const FName FramesSentPerSecond;
 	PIXELSTREAMING2RTC_API extern const FName FramesReceivedPerSecond;
 	PIXELSTREAMING2RTC_API extern const FName JitterBufferDelay;
+	PIXELSTREAMING2RTC_API extern const FName JitterBufferEmittedCount;
+	PIXELSTREAMING2RTC_API extern const FName MeanJitterBufferDelay;
 	PIXELSTREAMING2RTC_API extern const FName FramesSent;
 	PIXELSTREAMING2RTC_API extern const FName FramesReceived;
 	PIXELSTREAMING2RTC_API extern const FName FramesPerSecond;
@@ -51,6 +56,7 @@ namespace PixelStreaming2StatNames
 	PIXELSTREAMING2RTC_API extern const FName BytesReceived;
 	PIXELSTREAMING2RTC_API extern const FName QPSum;
 	PIXELSTREAMING2RTC_API extern const FName TotalEncodeTime;
+	PIXELSTREAMING2RTC_API extern const FName TotalDecodeTime;
 	PIXELSTREAMING2RTC_API extern const FName TotalPacketSendDelay;
 	PIXELSTREAMING2RTC_API extern const FName FramesEncoded;
 	PIXELSTREAMING2RTC_API extern const FName AvgSendDelay;

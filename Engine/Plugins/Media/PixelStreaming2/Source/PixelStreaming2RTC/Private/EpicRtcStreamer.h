@@ -103,7 +103,7 @@ namespace UE::PixelStreaming2
 		// own methods
 		void OnProtocolUpdated();
 		void OnFreezeFrameReady(const TArray64<uint8>& JpegData);
-		void ConsumeStats(FString PlayerId, FName StatName, float StatValue);
+		void ConsumeStats(FString PlayerId, FName StatName, FStatVariant StatVariant);
 		void DeletePlayerSession(FString PlayerId);
 		void DeleteAllPlayerSessions();
 		void SendInitialSettings(FString PlayerId) const;
