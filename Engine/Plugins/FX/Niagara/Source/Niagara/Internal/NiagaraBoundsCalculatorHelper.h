@@ -13,6 +13,9 @@ class FNiagaraBoundsCalculatorHelper : public FNiagaraBoundsCalculator
 public:
 
 	FNiagaraBoundsCalculatorHelper() = default;
+	explicit FNiagaraBoundsCalculatorHelper(float InRibbonShapeExtent)
+		: RibbonShapeExtent(InRibbonShapeExtent)
+	{}
 	FNiagaraBoundsCalculatorHelper(const FVector& InMeshExtents, const FVector& InMaxLocalMeshOffset, const FVector& InMaxWorldMeshOffset, bool bInLocalSpace)
 		: MeshExtents(InMeshExtents)
 		, MaxLocalMeshOffset(InMaxLocalMeshOffset)
@@ -105,7 +108,10 @@ public:
 				MaxRibbonWidth = RibbonWidthAccessor.GetReader(DataSet).GetMax();
 			}
 
-			MaxSize = FMath::Max(MaxSize, FMath::IsNearlyZero(MaxRibbonWidth) ? 1.0f : MaxRibbonWidth);
+			MaxRibbonWidth = FMath::IsNearlyZero(MaxRibbonWidth) ? 1.0f : MaxRibbonWidth;
+
+			// Slice vertex positions are width relative, so a cross-section reaching past unit width needs a matching expansion
+			MaxSize = FMath::Max(MaxSize, MaxRibbonWidth * RibbonShapeExtent);
 		}
 
 		return Bounds.ExpandBy(MaxSize);
@@ -119,5 +125,6 @@ public:
 	const FVector MeshExtents = FVector::OneVector;
 	const FVector MaxLocalMeshOffset = FVector::ZeroVector;
 	const FVector MaxWorldMeshOffset = FVector::ZeroVector;
+	const float RibbonShapeExtent = 1.0f;
 	const bool bLocalSpace = false;
 };

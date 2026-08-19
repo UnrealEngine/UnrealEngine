@@ -190,7 +190,17 @@ void UNiagaraRibbonRendererProperties::PostLoad()
 
 FNiagaraBoundsCalculator* UNiagaraRibbonRendererProperties::CreateBoundsCalculator()
 {
-	return new FNiagaraBoundsCalculatorHelper<false, false, true>();
+	float ShapeExtent = 1.0f;
+
+	if (Shape == ENiagaraRibbonShapeMode::Custom && CustomVertices.Num() > 2)
+	{
+		for (const FNiagaraRibbonShapeCustomVertex& Vertex : CustomVertices)
+		{
+			ShapeExtent = FMath::Max(ShapeExtent, Vertex.Position.Size());
+		}
+	}
+
+	return new FNiagaraBoundsCalculatorHelper<false, false, true>(ShapeExtent);
 }
 
 void UNiagaraRibbonRendererProperties::GetUsedMaterials(const FNiagaraEmitterInstance* InEmitter, TArray<UMaterialInterface*>& OutMaterials) const
