@@ -46,6 +46,7 @@ namespace Audio
 		, bIsInitialized(false)
 		, bIsDeviceOpen(false)
 	{
+		ensureMsgf(InNumChannels == 2, TEXT("InNumChannels beyond stereo not exposed/tested and should be controlled via UI before removing this ensure."));
 	}
 
 	FMixerPlatformNonRealtime::~FMixerPlatformNonRealtime()
@@ -164,14 +165,20 @@ namespace Audio
 		OutInfo.Name = TEXT("Non-realtime Renderer");
 		OutInfo.NumChannels = NumChannels;
 
-		OutInfo.OutputChannelArray.Add(EAudioMixerChannel::FrontLeft);
-		OutInfo.OutputChannelArray.Add(EAudioMixerChannel::FrontRight);
-		OutInfo.OutputChannelArray.Add(EAudioMixerChannel::FrontCenter);
-		OutInfo.OutputChannelArray.Add(EAudioMixerChannel::LowFrequency);
-		OutInfo.OutputChannelArray.Add(EAudioMixerChannel::BackLeft);
-		OutInfo.OutputChannelArray.Add(EAudioMixerChannel::BackRight);
-		OutInfo.OutputChannelArray.Add(EAudioMixerChannel::SideLeft);
-		OutInfo.OutputChannelArray.Add(EAudioMixerChannel::SideRight);
+		ensureMsgf(NumChannels >= 1 && NumChannels <= 8, TEXT("FAudioPlatformDeviceInfo::OutputChannelArray only defined for 1-8 channels for FMixerPlatformNonRealtime."));
+		TArray<EAudioMixerChannel::Type> DefaultOutputChannelArray;
+		DefaultOutputChannelArray.Add(EAudioMixerChannel::FrontLeft);
+		DefaultOutputChannelArray.Add(EAudioMixerChannel::FrontRight);
+		DefaultOutputChannelArray.Add(EAudioMixerChannel::FrontCenter);
+		DefaultOutputChannelArray.Add(EAudioMixerChannel::LowFrequency);
+		DefaultOutputChannelArray.Add(EAudioMixerChannel::BackLeft);
+		DefaultOutputChannelArray.Add(EAudioMixerChannel::BackRight);
+		DefaultOutputChannelArray.Add(EAudioMixerChannel::SideLeft);
+		DefaultOutputChannelArray.Add(EAudioMixerChannel::SideRight);
+		for (int32 Index = 0; Index < FMath::Min(OutInfo.NumChannels, 8); Index++)
+		{
+			OutInfo.OutputChannelArray.Add(DefaultOutputChannelArray[Index]);
+		}
 
 		return true;
 	}
