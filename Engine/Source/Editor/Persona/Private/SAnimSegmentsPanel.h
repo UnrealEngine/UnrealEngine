@@ -47,7 +47,12 @@ public:
 	virtual void RegisterCommands() override;
 };
 
-// TODO: comment about segment panel
+/**
+ * Timeline panel for the segments of a single FAnimTrack, hosted by the montage slot and anim composite panels.
+ * Segments are authored by dragging animation assets in from the content browser or along the track itself.
+ * They are always laid out over two STrack rows, alternating by segment index, so a node index within a row is
+ * not an FAnimTrack segment index.
+ */
 class SAnimSegmentsPanel: public SCompoundWidget
 {
 public:

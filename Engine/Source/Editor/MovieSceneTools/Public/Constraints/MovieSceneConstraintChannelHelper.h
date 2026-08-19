@@ -160,7 +160,13 @@ public:
 		TArray<FFrameNumber>& OutFramesToBake);
 
 
-	/** @todo documentation. */
+	/**
+	 * Gathers the frames needing transform compensation when the constraint's active state is set to InActiveValueToBeSet.
+	 * If InTime is unset, every keyed frame on InChannels is returned. Otherwise the result leads with InTime, followed by
+	 * the later keyed frames up to the first one already evaluating to InActiveValueToBeSet, with two exceptions: an
+	 * infinite channel takes every later keyed frame regardless of state, and keying at or before the first (inactive) key
+	 * of a channel that defaults to active takes the frames preceding InTime instead, to compensate its left hand side.
+	 */
 	template<typename ChannelType>
 	static void GetFramesToCompensate(
 		const FMovieSceneConstraintChannel& InActiveChannel,
@@ -169,7 +175,11 @@ public:
 		const TArrayView<ChannelType*>& InChannels,
 		TArray<FFrameNumber>& OutFrames);
 
-	/** @todo documentation. */
+	/**
+	 * Gathers the frames needing transform compensation for the active key at InTime: InTime itself plus the later keyed
+	 * frames on InChannels, stopping at the next active key that flips the state or taking all of them if it never flips.
+	 * Does nothing unless InActiveChannel has a key exactly at InTime.
+	 */
 	template< typename ChannelType >
 	static void GetFramesAfter(
 		const FMovieSceneConstraintChannel& InActiveChannel,
@@ -177,14 +187,21 @@ public:
 		const TArrayView<ChannelType*>& InChannels,
 		TArray<FFrameNumber>& OutFrames);
 
-	/** @todo documentation. */
+	/**
+	 * Gathers every key time of InActiveChannel, whatever its value, plus the keyed frames on InChannels that evaluate as
+	 * active. An infinite channel ignores its own keys and returns every keyed frame on InChannels; a non-infinite channel
+	 * with no keys yields nothing.
+	 */
 	template< typename ChannelType >
 	static void GetFramesWithinActiveState(
 		const FMovieSceneConstraintChannel& InActiveChannel,
 		const TArrayView<ChannelType*>& InChannels,
 		TArray<FFrameNumber>& OutFrames);
 
-	/** @todo documentation. */
+	/**
+	 * Shifts the transform keys sitting on InCurrentTime to InNextTime, so they follow an active key that has moved.
+	 * Keys match within one tick rather than one frame, so in practice only keys authored at InCurrentTime are moved.
+	 */
 	template< typename ChannelType >
 	static void MoveTransformKeys(
 		const TArrayView<ChannelType*>& InChannels,
