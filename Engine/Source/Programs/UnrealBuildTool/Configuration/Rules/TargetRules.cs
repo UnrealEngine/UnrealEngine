@@ -2646,7 +2646,7 @@ namespace UnrealBuildTool
 		/// Whether to disable UE_DEPRECATED_FORENGINE deprecation warnings in non-engine modules.
 		/// This should only be used in the short-term as these deprecations will get removed.
 		/// </summary>
-		public bool bDisableEngineDeprecations { get; set; }
+		public bool bDisableEngineDeprecations { get; set; } = true;
 
 		/// <summary>
 		/// Indicates that this is a formal build, intended for distribution. This flag is automatically set to true when Build.version has a changelist set and is a promoted build.

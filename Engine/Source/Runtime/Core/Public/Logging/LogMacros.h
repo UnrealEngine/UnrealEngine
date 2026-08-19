@@ -179,6 +179,9 @@ CORE_API void BasicFatalLog(TStaticBasicLogRecordParam<FormatCharType> Log, cons
 template <UE::CCharType FormatCharType>
 CORE_API void BasicFatalLogWithProgramCounter(TStaticBasicLogRecordParam<FormatCharType> Log, const FLogCategoryBase* Category, void* ProgramCounter, ...);
 
+UE_DEPRECATED_FORENGINE(6.0, "Use UE_LOGF in place of UE_LOG. Change %s to %ls, %hs to %s, %S to %s.") inline void DeprecatedLog() {}
+UE_DEPRECATED_FORENGINE(6.0, "Use UE_CLOGF in place of UE_CLOG. Change %s to %ls, %hs to %s, %S to %s.") inline void DeprecatedCLog() {}
+
 } // UE::Logging::Private
 
 #if NO_LOGGING
@@ -209,6 +212,7 @@ CORE_API void BasicFatalLogWithProgramCounter(TStaticBasicLogRecordParam<FormatC
 	// DO NOT USE. Use UE_LOGF because this will be deprecated in 6.0.
 	#define UE_LOG(CategoryName, Verbosity, Format, ...) \
 	{ \
+		::UE::Logging::Private::DeprecatedLog(); \
 		if constexpr ((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) == ::ELogVerbosity::Fatal) \
 		{ \
 			LowLevelFatalError(Format, ##__VA_ARGS__); \
@@ -219,6 +223,7 @@ CORE_API void BasicFatalLogWithProgramCounter(TStaticBasicLogRecordParam<FormatC
 	// DO NOT USE. Use UE_CLOGF because this will be deprecated in 6.0.
 	#define UE_CLOG(Condition, CategoryName, Verbosity, Format, ...) \
 	{ \
+		::UE::Logging::Private::DeprecatedCLog(); \
 		if constexpr ((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) == ::ELogVerbosity::Fatal) \
 		{ \
 			if (Condition) \
@@ -230,7 +235,14 @@ CORE_API void BasicFatalLogWithProgramCounter(TStaticBasicLogRecordParam<FormatC
 	}
 
 	// DO NOT USE. Use UE_LOGF because this will be deprecated in 6.0.
-	#define UE_LOG_REF UE_LOG
+	#define UE_LOG_REF(CategoryName, Verbosity, Format, ...) \
+	{ \
+		if constexpr ((::ELogVerbosity::Verbosity & ::ELogVerbosity::VerbosityMask) == ::ELogVerbosity::Fatal) \
+		{ \
+			LowLevelFatalError(Format, ##__VA_ARGS__); \
+			CA_ASSUME(false); \
+		} \
+	}
 
 	#define UE_LOG_CLINKAGE(CategoryName, Verbosity, Format, ...) UE_DEPRECATED_MACRO(6.0, "UE_LOG_CLINKAGE has been deprecated, please use UE_LOGF instead.") \
 		UE_LOG(CategoryName, Verbosity, Format, ##__VA_ARGS__)
@@ -358,6 +370,7 @@ CORE_API void BasicFatalLogWithProgramCounter(TStaticBasicLogRecordParam<FormatC
 	#define UE_LOG(CategoryName, Verbosity, Format, ...) \
 	{ \
 		static_assert(::TIsArrayOrRefOfTypeByPredicate<decltype(Format), ::TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array."); \
+		::UE::Logging::Private::DeprecatedLog(); \
 		UE_PRIVATE_LOG(UE_EMPTY, constexpr, CategoryName, Verbosity, Format, ##__VA_ARGS__) \
 	}
 
@@ -365,6 +378,7 @@ CORE_API void BasicFatalLogWithProgramCounter(TStaticBasicLogRecordParam<FormatC
 	#define UE_CLOG(Condition, CategoryName, Verbosity, Format, ...) \
 	{ \
 		static_assert(::TIsArrayOrRefOfTypeByPredicate<decltype(Format), ::TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array."); \
+		::UE::Logging::Private::DeprecatedCLog(); \
 		UE_PRIVATE_LOG(if (Condition), constexpr, CategoryName, Verbosity, Format, ##__VA_ARGS__) \
 	}
 
