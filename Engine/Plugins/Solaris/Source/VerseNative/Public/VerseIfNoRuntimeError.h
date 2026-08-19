@@ -3,14 +3,14 @@
 
 #include "CoreMinimal.h"
 #include "Misc/Optional.h"
-#include "VVMIfNoRuntimeError.generated.h"
+#include "VerseIfNoRuntimeError.generated.h"
 
 // To tell if a native call to a Verse function is valid
 UENUM()
 enum class EVerseNativeCallResult : uint8
 {
-	Valid,   // The call completed normally
-	Invalid, // The call was terminated or skipped
+	Valid,      // The call completed normally
+	Invalid,    // The call was terminated or skipped
 };
 
 /** Verse return values/out-parameters are wrapped in this type when returned to native code.
@@ -18,15 +18,14 @@ enum class EVerseNativeCallResult : uint8
  ** calling GetValue or Get will yield the underlying return value from verse
  */
 
-template <typename T>
+template<typename T>
 class TIfNoRuntimeError : public TOptional<T>
 {
 public:
 	template <typename... ArgTypes>
 	TIfNoRuntimeError(ArgTypes&&... Args)
 		: TOptional<T>(Forward<ArgTypes>(Args)...)
-	{
-	}
+	{}
 
 	EVerseNativeCallResult GetNativeCallResult() const { return TOptional<T>::IsSet() ? EVerseNativeCallResult::Valid : EVerseNativeCallResult::Invalid; }
 };
