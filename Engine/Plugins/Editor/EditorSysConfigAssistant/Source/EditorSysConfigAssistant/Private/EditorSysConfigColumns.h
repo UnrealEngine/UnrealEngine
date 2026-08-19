@@ -64,6 +64,10 @@ struct FEditorSysConfigFeatureDataColumn : public FEditorDataStorageColumn
 	UPROPERTY()
 	bool bIsCurrentStatusFixable = false;
 
+	/** Whether the card offers the Ignore and Restore actions for this feature. */
+	UPROPERTY()
+	bool bSupportsIgnoring = false;
+
 	/** Whether the user has ignored this feature on this machine. */
 	UPROPERTY()
 	bool bIsIgnored = false;

@@ -137,8 +137,6 @@ void UEditorSysConfigAssistantSubsystem::Initialize(FSubsystemCollectionBase& Co
 {
 	Super::Initialize(Collection);
 
-	LoadIgnoredFeatureVersions();
-
 	FCoreDelegates::OnAllModuleLoadingPhasesComplete.AddUObject(this,&UEditorSysConfigAssistantSubsystem::HandleAssistantInitializationEvent);
 }
 
@@ -412,15 +410,18 @@ void UEditorSysConfigAssistantSubsystem::ShowSingleFaultNotification(IEditorSysC
 			}),
 			SNotificationItem::CS_Fail));
 	}
-	Info.ButtonDetails.Add(FNotificationButtonInfo(
-		LOCTEXT("IgnoreSysConfig", "Ignore"),
-		FText(),
-		FSimpleDelegate::CreateWeakLambda(this, [this, Version]()
-		{
-			IgnoreFeature(Version);
-			DismissSystemConfigNotification();
-		}),
-		SNotificationItem::CS_Fail));
+	if (Feature->SupportsIgnoring())
+	{
+		Info.ButtonDetails.Add(FNotificationButtonInfo(
+			LOCTEXT("IgnoreSysConfig", "Ignore"),
+			FText(),
+			FSimpleDelegate::CreateWeakLambda(this, [this, Version]()
+			{
+				IgnoreFeature(Version);
+				DismissSystemConfigNotification();
+			}),
+			SNotificationItem::CS_Fail));
+	}
 	Info.ButtonDetails.Add(FNotificationButtonInfo(
 		LOCTEXT("DismissSysConfig", "Dismiss"),
 		FText(),
@@ -630,11 +631,7 @@ void UEditorSysConfigAssistantSubsystem::IgnoreFeature(IEditorSysConfigFeature* 
 		return;
 	}
 
-	IgnoredFeatureVersions.Add(Feature->GetVersion());
-
-	SaveIgnoredFeatureVersions();
-
-	UpdateFeatureTedsData(Feature);
+	Feature->IgnoreFeature();
 }
 
 void UEditorSysConfigAssistantSubsystem::RestoreIgnoredFeature(IEditorSysConfigFeature* Feature)
@@ -644,21 +641,17 @@ void UEditorSysConfigAssistantSubsystem::RestoreIgnoredFeature(IEditorSysConfigF
 		return;
 	}
 
-	IgnoredFeatureVersions.Remove(Feature->GetVersion());
-
-	SaveIgnoredFeatureVersions();
-
-	UpdateFeatureTedsData(Feature);
+	Feature->RestoreIgnoredFeature();
 }
 
 bool UEditorSysConfigAssistantSubsystem::IsFeatureIgnored(const IEditorSysConfigFeature* Feature)
 {
-	return Feature && IsFeatureIgnored(Feature->GetVersion());
+	return Feature && Feature->IsFeatureIgnored();
 }
 
 bool UEditorSysConfigAssistantSubsystem::IsFeatureIgnored(const FGuid& FeatureVersion)
 {
-	return IgnoredFeatureVersions.Contains(FeatureVersion);
+	return IsFeatureIgnored(IEditorSysConfigFeature::FindRegisteredByVersion(FeatureVersion));
 }
 
 void UEditorSysConfigAssistantSubsystem::ApplySysConfigChange(const FGuid& FeatureVersion)
@@ -724,45 +717,6 @@ void UEditorSysConfigAssistantSubsystem::DismissSystemConfigNotification()
 	}
 }
 
-namespace UE::EditorSysConfigAssistant::Private
-{
-	static const TCHAR* IgnoredVersionsSection = TEXT("EditorSysConfigAssistant");
-	static const TCHAR* IgnoredVersionsKey = TEXT("IgnoredFeatureVersions");
-}
-
-void UEditorSysConfigAssistantSubsystem::LoadIgnoredFeatureVersions()
-{
-	using namespace UE::EditorSysConfigAssistant::Private;
-
-	TArray<FString> SerializedGuids;
-	GConfig->GetArray(IgnoredVersionsSection, IgnoredVersionsKey, SerializedGuids, GEditorSettingsIni);
-
-	IgnoredFeatureVersions.Reset();
-	for (const FString& SerializedGuid : SerializedGuids)
-	{
-		FGuid ParsedGuid;
-		if (FGuid::Parse(SerializedGuid, ParsedGuid))
-		{
-			IgnoredFeatureVersions.Add(ParsedGuid);
-		}
-	}
-}
-
-void UEditorSysConfigAssistantSubsystem::SaveIgnoredFeatureVersions()
-{
-	using namespace UE::EditorSysConfigAssistant::Private;
-
-	TArray<FString> SerializedGuids;
-	SerializedGuids.Reserve(IgnoredFeatureVersions.Num());
-	for (const FGuid& IgnoredVersion : IgnoredFeatureVersions)
-	{
-		SerializedGuids.Add(IgnoredVersion.ToString(EGuidFormats::DigitsWithHyphens));
-	}
-
-	GConfig->SetArray(IgnoredVersionsSection, IgnoredVersionsKey, SerializedGuids, GEditorSettingsIni);
-	GConfig->Flush(/*bRemoveFromCache*/ false, GEditorSettingsIni);
-}
-
 void UEditorSysConfigAssistantSubsystem::HandleFeatureChanged(IEditorSysConfigFeature* Feature)
 {
 	// A feature can broadcast while unregistered but not yet destroyed. Ignore it in this case
@@ -824,6 +778,7 @@ void UEditorSysConfigAssistantSubsystem::UpdateFeatureRow(IEditorSysConfigFeatur
 			Data->Status = Feature->GetStatus();
 			Data->RemediationFlags = Feature->GetRemediationFlags();
 			Data->bIsCurrentStatusFixable = Feature->IsCurrentStatusFixable();
+			Data->bSupportsIgnoring = Feature->SupportsIgnoring();
 			Data->bIsIgnored = IsFeatureIgnored(Feature);
 		}
 	}

@@ -26,6 +26,7 @@ public class EditorSysConfigAssistant : ModuleRules
 				"Engine",
 				"MainFrame",
 				"Projects",
+				"RHI",
 				"Slate",
 				"SlateCore",
 				"ToolWidgets",

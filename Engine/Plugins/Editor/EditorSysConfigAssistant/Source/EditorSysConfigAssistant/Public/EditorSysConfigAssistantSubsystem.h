@@ -3,7 +3,6 @@
 #pragma once
 
 #include "Containers/Map.h"
-#include "Containers/Set.h"
 #include "EditorSubsystem.h"
 #include "EditorSysConfigFeature.h"
 #include "Misc/Guid.h"
@@ -36,15 +35,18 @@ public:
 	UE_API void ApplyAllSysConfigChanges();
 
 	/**
-	 * Resolves the feature with this version GUID and ignores it on this machine. The GUID will be written to
-	 * GEditorSettingsIni so it stays ignored across editor sessions until the feature bumps its GetVersion().
+	 * Resolves the feature with this version GUID and ignores it on this machine. The feature persists its own
+	 * ignored state, so the choice survives an editor restart.
 	 */
 	UE_API void IgnoreFeature(const FGuid& FeatureVersion);
 
 	/** Resolves the feature with this version GUID and clears its ignore flag. */
 	UE_API void RestoreIgnoredFeature(const FGuid& FeatureVersion);
 
-	/** Returns true when the feature with this version GUID is ignored on this machine. */
+	/**
+	 * Returns true when the feature with this version GUID is ignored on this machine.
+	 * Resolves the feature first, so it must be called on the game thread and returns false for an unregistered version.
+	 */
 	UE_API bool IsFeatureIgnored(const FGuid& FeatureVersion);
 
 	/** Resolves the feature with this version GUID and re-runs its check unless one is already in progress. */
@@ -66,8 +68,8 @@ private:
 	void ApplySysConfigChange(IEditorSysConfigFeature* Feature);
 
 	/**
-	 * Ignores the feature on this machine. The GUID will be written to GEditorSettingsIni so it stays ignored across
-	 * editor sessions until the feature bumps its GetVersion().
+	 * Ignores the feature on this machine. The feature persists its own ignored state, so the choice survives an
+	 * editor restart.
 	 */
 	void IgnoreFeature(IEditorSysConfigFeature* Feature);
 
@@ -103,12 +105,6 @@ private:
 	 */
 	void UpdateFeatureTedsData(IEditorSysConfigFeature* Feature);
 
-	/** Reads the persisted ignored feature-version GUIDs from GEditorSettingsIni. */
-	void LoadIgnoredFeatureVersions();
-
-	/** Writes the current set of ignored feature-version GUIDs to GEditorSettingsIni. */
-	void SaveIgnoredFeatureVersions();
-
 	/** Repopulates every registered feature's row, called once the data storage features come up. */
 	void UpdateAllFeatureTedsData();
 
@@ -142,9 +138,6 @@ private:
 
 	TSharedPtr<SNotificationItem> FaultNotificationItem;
 	TWeakPtr<SNotificationItem> RestartNotificationItem;
-
-	/** Version GUIDs of the features the user has chosen to ignore on this machine. */
-	TSet<FGuid> IgnoredFeatureVersions;
 
 	/**
 	 * The faulted features the current or last-dismissed notification stands for, keyed by version GUID and mapped to

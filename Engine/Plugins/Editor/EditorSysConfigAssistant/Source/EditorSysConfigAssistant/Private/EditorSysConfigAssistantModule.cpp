@@ -2,6 +2,7 @@
 
 #include "EditorSysConfigAssistantModule.h"
 
+#include "Features/EditorSysConfigFeatureGraphicsDriver.h"
 #include "Features/IModularFeatures.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Interfaces/IMainFrameModule.h"
@@ -28,6 +29,7 @@ public:
 	virtual bool CanShowSystemConfigAssistant() override;
 	virtual void ShowSystemConfigAssistant() override;
 private:
+	FEditorSysConfigFeatureGraphicsDriver GraphicsDriverFeature;
 #if PLATFORM_WINDOWS
 	FEditorSysConfigFeatureLastAccessTime LastAccessTimeFeature;
 	FEditorSysConfigFeatureSmartAppControl SmartAppControlFeature;
@@ -37,6 +39,7 @@ private:
 
 void FEditorSysConfigAssistantModule::StartupModule()
 {
+	IModularFeatures::Get().RegisterModularFeature(GraphicsDriverFeature.GetModularFeatureName(), &GraphicsDriverFeature);
 #if PLATFORM_WINDOWS
 	IModularFeatures::Get().RegisterModularFeature(LastAccessTimeFeature.GetModularFeatureName(), &LastAccessTimeFeature);
 	IModularFeatures::Get().RegisterModularFeature(SmartAppControlFeature.GetModularFeatureName(), &SmartAppControlFeature);
@@ -51,6 +54,7 @@ void FEditorSysConfigAssistantModule::ShutdownModule()
 	IModularFeatures::Get().UnregisterModularFeature(SmartAppControlFeature.GetModularFeatureName(), &SmartAppControlFeature);
 	IModularFeatures::Get().UnregisterModularFeature(LastAccessTimeFeature.GetModularFeatureName(), &LastAccessTimeFeature);
 #endif // PLATFORM_WINDOWS
+	IModularFeatures::Get().UnregisterModularFeature(GraphicsDriverFeature.GetModularFeatureName(), &GraphicsDriverFeature);
 }
 
 bool FEditorSysConfigAssistantModule::CanShowSystemConfigAssistant()

@@ -17,6 +17,7 @@
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "PipelineStateCache.h"
 #include "RHI.h"
+#include "RHIGPUDriverCheckResult.h"
 #include "RHIFwd.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "RHICommandList.h"
@@ -79,6 +80,126 @@ void InitNullRHI()
 }
 
 #if PLATFORM_WINDOWS || PLATFORM_UNIX
+namespace
+{
+	FText GetGPUDriverDownloadUrl(const FGPUDriverInfo& DriverInfo)
+	{
+		if (DriverInfo.IsNVIDIA())
+		{
+			return NSLOCTEXT("MessageDialog", "DriverDownloadLinkNVIDIA", "https://www.nvidia.com/download/index.aspx");
+		}
+		if (DriverInfo.IsAMD())
+		{
+			return NSLOCTEXT("MessageDialog", "DriverDownloadLinkAMD", "https://www.amd.com/en/support");
+		}
+		if (DriverInfo.IsIntel())
+		{
+			return NSLOCTEXT("MessageDialog", "DriverDownloadLinkIntel", "https://downloadcenter.intel.com/product/80939/Graphics");
+		}
+		if (DriverInfo.IsQualcomm())
+		{
+			return NSLOCTEXT("MessageDialog", "DriverDownloadLinkQualcomm", "https://softwarecenter.qualcomm.com/catalog/item/Windows_Graphics_Driver");
+		}
+		return FText::GetEmpty();
+	}
+}
+
+FRHIGPUDriverCheckResult RHIDetectBadDrivers()
+{
+	FRHIGPUDriverCheckResult Check;
+
+	if (GRHIVendorId == 0)
+	{
+		return Check;
+	}
+
+	FGPUDriverInfo DriverInfo;
+	DriverInfo.VendorId = GRHIVendorId;
+	DriverInfo.AdapterGeneration = GRHIGlobals.GpuInfo.AdapterGeneration;
+	DriverInfo.DeviceDescription = GRHIAdapterName;
+	DriverInfo.ProviderName = TEXT("Unknown");
+	DriverInfo.InternalDriverVersion = GRHIAdapterInternalDriverVersion;
+	DriverInfo.UserDriverVersion = GRHIAdapterUserDriverVersion;
+	DriverInfo.DriverDate = GRHIAdapterDriverDate;
+	DriverInfo.RHIName = GDynamicRHI ? GDynamicRHI->GetName() : FString();
+
+	if (!DriverInfo.IsValid())
+	{
+		return Check;
+	}
+
+	Check.DriverDownloadUrl = GetGPUDriverDownloadUrl(DriverInfo);
+	Check.AdapterGeneration = DriverInfo.AdapterGeneration;
+
+	// Pre-GCN GPUs usually don't support updating to latest driver
+	// But it is unclear what is the latest version supported as it varies from card to card
+	if (GRHIDeviceIsAMDPreGCNArchitecture)
+	{
+		Check.Result = ERHIGPUDriverCheckResult::NotApplicable;
+		return Check;
+	}
+
+	TArray<FString> DeviceCanUpdateDriverList;
+	GConfig->GetArray(TEXT("Devices"), TEXT("DeviceCanUpdateDriverList"), DeviceCanUpdateDriverList, GHardwareIni);
+
+	bool bVendorHasEntries = false;
+	bool bDeviceCanUpdateDriver = false;
+	for (const FString& DeviceCanUpdateDriverString : DeviceCanUpdateDriverList)
+	{
+		const TCHAR* Line = *DeviceCanUpdateDriverString;
+
+		FString VendorId;
+		FParse::Value(Line + 1, TEXT("VendorId="), VendorId);
+		uint32 VendorIdInt = FParse::HexNumber(*VendorId);
+
+		FString DeviceId;
+		FParse::Value(Line + 1, TEXT("DeviceId="), DeviceId);
+		uint32 DeviceIdInt = FParse::HexNumber(*DeviceId);
+
+		bVendorHasEntries |= DriverInfo.VendorId && DriverInfo.VendorId == VendorIdInt;
+
+		if (DriverInfo.VendorId && GRHIDeviceId &&
+			DriverInfo.VendorId == VendorIdInt && GRHIDeviceId == DeviceIdInt)
+		{
+			int32 DriverGeneration = 0;
+			if (FParse::Value(Line + 1, TEXT("DriverGeneration="), DriverGeneration) && (DriverGeneration > 0))
+			{
+				// Allow config to override vendor API queries.
+				DriverInfo.AdapterGeneration = static_cast<uint32>(DriverGeneration);
+				Check.AdapterGeneration = static_cast<uint32>(DriverGeneration);
+			}
+
+			bDeviceCanUpdateDriver = true;
+			break;
+		}
+	}
+
+	FGPUDriverHelper DetectedGPUHardware(DriverInfo);
+	TOptional<FDriverDenyListEntry> DenyListEntry = DetectedGPUHardware.FindDriverDenyListEntry();
+
+	bool bAdapterDriverOnDenyList = DenyListEntry.IsSet() && DenyListEntry->IsValid();
+
+	if (!bAdapterDriverOnDenyList)
+	{
+		Check.Result = ERHIGPUDriverCheckResult::NoKnownIssues;
+		return Check;
+	}
+
+	// The driver counts as updatable when this device is listed, or when its vendor has no entries in the list at all.
+	Check.bDriverIsUpdatable = bDeviceCanUpdateDriver || !bVendorHasEntries;
+
+	Check.Result = ERHIGPUDriverCheckResult::KnownIssues;
+	Check.SuggestedDriverVersion = DetectedGPUHardware.FindSuggestedDriverVersion();
+	Check.bLatestDriverIsDenylisted = DenyListEntry->AppliesToLatestDrivers();
+	if (DenyListEntry->RHINameConstraint.IsSet())
+	{
+		Check.RHINameConstraint = *DenyListEntry->RHINameConstraint;
+	}
+	Check.DenylistReason = DenyListEntry->DenylistReason;
+
+	return Check;
+}
+
 void RHIDetectAndWarnOfBadDrivers(bool bHasEditorToken)
 {
 	// Don't show another prompt if we already did during this session.
@@ -95,166 +216,140 @@ void RHIDetectAndWarnOfBadDrivers(bool bHasEditorToken)
 
 	UE_LOGF(LogRHI, Log, "Performing driver check for denylisted drivers.");
 
-	FGPUDriverInfo DriverInfo;
-	DriverInfo.VendorId = GRHIVendorId;
-	DriverInfo.AdapterGeneration = GRHIGlobals.GpuInfo.AdapterGeneration;
-	DriverInfo.DeviceDescription = GRHIAdapterName;
-	DriverInfo.ProviderName = TEXT("Unknown");
-	DriverInfo.InternalDriverVersion = GRHIAdapterInternalDriverVersion;
-	DriverInfo.UserDriverVersion = GRHIAdapterUserDriverVersion;
-	DriverInfo.DriverDate = GRHIAdapterDriverDate;
-	DriverInfo.RHIName = GDynamicRHI ? GDynamicRHI->GetName() : FString();
+	const FRHIGPUDriverCheckResult DriverCheck = RHIDetectBadDrivers();
 
-	// Pre-GCN GPUs usually don't support updating to latest driver
-	// But it is unclear what is the latest version supported as it varies from card to card
-	// So just don't complain if pre-gcn
-	if (DriverInfo.IsValid() && !GRHIDeviceIsAMDPreGCNArchitecture)
+	// Pre-GCN GPUs usually don't support updating to latest driver, so don't complain in that case
+	if (DriverCheck.Result != ERHIGPUDriverCheckResult::NoKnownIssues && DriverCheck.Result != ERHIGPUDriverCheckResult::KnownIssues)
 	{
-		TArray<FString> DeviceCanUpdateDriverList;
-		GConfig->GetArray(TEXT("Devices"), TEXT("DeviceCanUpdateDriverList"), DeviceCanUpdateDriverList, GHardwareIni);
+		return;
+	}
 
-		bool bVendorHasEntries = false;
-		bool bDeviceCanUpdateDriver = false;
-		for (const FString& DeviceCanUpdateDriverString : DeviceCanUpdateDriverList)
+	// Override the global vendor API queries if DriverGeneration was set in the DeviceCanUpdateDriverList
+	if (DriverCheck.AdapterGeneration != GRHIGlobals.GpuInfo.AdapterGeneration)
+	{
+		UE_LOGF(LogRHI, Log, "Overriding AdapterGeneration %u with DriverGeneration %u", GRHIGlobals.GpuInfo.AdapterGeneration, DriverCheck.AdapterGeneration);
+		GRHIGlobals.GpuInfo.AdapterGeneration = DriverCheck.AdapterGeneration;
+	}
+
+	GRHIAdapterDriverOnDenyList = DriverCheck.Result == ERHIGPUDriverCheckResult::KnownIssues;
+	FGenericCrashContext::SetEngineData(TEXT("RHI.DriverDenylisted"), GRHIAdapterDriverOnDenyList ? TEXT("true") : TEXT("false"));
+
+	if (!GRHIAdapterDriverOnDenyList)
+	{
+		return;
+	}
+
+	const FString& SuggestedDriverString = DriverCheck.SuggestedDriverVersion;
+	UE_LOGF(LogRHI, Warning, "Out of date driver found. Using: '%ls' Suggested: '%ls'", *GRHIAdapterUserDriverVersion, (SuggestedDriverString.IsEmpty() ? TEXT("Unknown") : *SuggestedDriverString));
+
+	// Only alert users who are capable of updating their driver.
+	// The warning message can also be suppressed with r.WarnOfBadDrivers=0.
+	const bool bShowPrompt = DriverCheck.bDriverIsUpdatable && !FApp::IsUnattended() && GWarnOfBadDrivers != 0;
+
+	if (bShowPrompt)
+	{
+		UE_LOGF(LogRHI, Log, "Current driver is denylisted.");
+
+		// The vendor bools read from the vendor id, so a minimal FGPUDriverInfo is enough for the message
+		FGPUDriverInfo VendorInfo;
+		VendorInfo.VendorId = GRHIVendorId;
+
+		// Note: we don't localize the vendor's name.
+		FString VendorString = TEXT("Unknown");
+		if (VendorInfo.IsNVIDIA())
 		{
-			const TCHAR* Line = *DeviceCanUpdateDriverString;
-
-			FString VendorId;
-			FParse::Value(Line + 1, TEXT("VendorId="), VendorId);
-			uint32 VendorIdInt = FParse::HexNumber(*VendorId);
-
-			FString DeviceId;
-			FParse::Value(Line + 1, TEXT("DeviceId="), DeviceId);
-			uint32 DeviceIdInt = FParse::HexNumber(*DeviceId);
-
-			bVendorHasEntries |= DriverInfo.VendorId && DriverInfo.VendorId == VendorIdInt;
-
-			if (DriverInfo.VendorId && GRHIDeviceId &&
-				DriverInfo.VendorId == VendorIdInt && GRHIDeviceId == DeviceIdInt)
-			{
-				int32 DriverGeneration = 0;
-				if (FParse::Value(Line + 1, TEXT("DriverGeneration="), DriverGeneration) && (DriverGeneration > 0))
-				{
-					// Allow config to override vendor API queries.
-					DriverInfo.AdapterGeneration = DriverGeneration;
-					UE_LOGF(LogRHI, Log, "Overriding AdapterGeneration %u with DriverGeneration %d", GRHIGlobals.GpuInfo.AdapterGeneration, DriverGeneration);
-					GRHIGlobals.GpuInfo.AdapterGeneration = DriverGeneration;
-				}
-
-				bDeviceCanUpdateDriver = true;
-				break;
-			}
+			VendorString = TEXT("NVIDIA");
+		}
+		else if (VendorInfo.IsAMD())
+		{
+			VendorString = TEXT("AMD");
+		}
+		else if (VendorInfo.IsIntel())
+		{
+			VendorString = TEXT("Intel");
+		}
+		else if (VendorInfo.IsQualcomm())
+		{
+			VendorString = TEXT("Qualcomm");
 		}
 
-		FGPUDriverHelper DetectedGPUHardware(DriverInfo);
-		TOptional<FDriverDenyListEntry> DenyListEntry = DetectedGPUHardware.FindDriverDenyListEntry();
+		FFormatNamedArguments Args;
+		Args.Add(TEXT("AdapterName"), FText::FromString(GRHIAdapterName));
+		Args.Add(TEXT("Vendor"), FText::FromString(VendorString));
+		Args.Add(TEXT("Hyperlink"), DriverCheck.DriverDownloadUrl);
+		Args.Add(TEXT("InstalledVer"), FText::FromString(GRHIAdapterUserDriverVersion));
 
-		GRHIAdapterDriverOnDenyList = DenyListEntry.IsSet() && DenyListEntry->IsValid();
-		FGenericCrashContext::SetEngineData(TEXT("RHI.DriverDenylisted"), GRHIAdapterDriverOnDenyList ? TEXT("true") : TEXT("false"));
-
-		if(!GRHIAdapterDriverOnDenyList)
+		// Find the best driver version to recommend.
+		if (!SuggestedDriverString.IsEmpty())
 		{
-			return;
-		}
-
-		const FString SuggestedDriverString = DetectedGPUHardware.FindSuggestedDriverVersion();
-		UE_LOGF(LogRHI, Warning, "Out of date driver found. Using: '%ls' Suggested: '%ls'", *DriverInfo.UserDriverVersion, (SuggestedDriverString.IsEmpty() ? TEXT("Unknown") : *SuggestedDriverString));
-
-		// Only alert users who are capable of updating their driver. Assume vendors with an empty list can always update.
-		// The warning message can also be suppressed with r.WarnOfBadDrivers=0.
-		bool bShowPrompt = bDeviceCanUpdateDriver || !bVendorHasEntries;
-		bShowPrompt = bShowPrompt && !FApp::IsUnattended() && GWarnOfBadDrivers != 0;
-
-		if (bShowPrompt)
-		{
-			UE_LOGF(LogRHI, Log, "Current driver is denylisted.");
-
-			// Note: we don't localize the vendor's name.
-			FString VendorString = DriverInfo.ProviderName;
-			FText HyperlinkText;
-			if (DriverInfo.IsNVIDIA())
+			// Suggest the latest too, if not denylisted.
+			if (!DriverCheck.bLatestDriverIsDenylisted)
 			{
-				VendorString = TEXT("NVIDIA");
-				HyperlinkText = NSLOCTEXT("MessageDialog", "DriverDownloadLinkNVIDIA", "https://www.nvidia.com/download/index.aspx");
-			}
-			else if (DriverInfo.IsAMD())
-			{
-				VendorString = TEXT("AMD");
-				HyperlinkText = NSLOCTEXT("MessageDialog", "DriverDownloadLinkAMD", "https://www.amd.com/en/support");
-			}
-			else if (DriverInfo.IsIntel())
-			{
-				VendorString = TEXT("Intel");
-				HyperlinkText = NSLOCTEXT("MessageDialog", "DriverDownloadLinkIntel", "https://downloadcenter.intel.com/product/80939/Graphics");
-			}
-			else if (DriverInfo.IsQualcomm())
-			{
-				VendorString = TEXT("Qualcomm");
-				HyperlinkText = NSLOCTEXT("MessageDialog", "DriverDownloadLinkQualcomm", "https://softwarecenter.qualcomm.com/catalog/item/Windows_Graphics_Driver");
-			}
-
-			FFormatNamedArguments Args;
-			Args.Add(TEXT("AdapterName"), FText::FromString(DriverInfo.DeviceDescription));
-			Args.Add(TEXT("Vendor"), FText::FromString(VendorString));
-			Args.Add(TEXT("Hyperlink"), HyperlinkText);
-			Args.Add(TEXT("InstalledVer"), FText::FromString(DriverInfo.UserDriverVersion));
-
-			// Find the best driver version to recommend.
-			if (!SuggestedDriverString.IsEmpty())
-			{
-				// Suggest the latest too, if not denylisted.
-				if (!DenyListEntry->AppliesToLatestDrivers())
-				{
-					Args.Add(TEXT("RecommendedVer"), FText::Format(NSLOCTEXT("MessageDialog", "SuggestedDriverOrLatest", "{0} or latest driver available"), FText::FromString(SuggestedDriverString)));
-				}
-				else
-				{
-					Args.Add(TEXT("RecommendedVer"), FText::FromString(SuggestedDriverString));
-				}
+				Args.Add(TEXT("RecommendedVer"), FText::Format(NSLOCTEXT("MessageDialog", "SuggestedDriverOrLatest", "{0} or latest driver available"), FText::FromString(SuggestedDriverString)));
 			}
 			else
 			{
-				ensureMsgf(!DenyListEntry->AppliesToLatestDrivers(), TEXT("Latest drivers are denylisted but no recommended driver driver has been provided"));
-				Args.Add(TEXT("RecommendedVer"), NSLOCTEXT("MessageDialog", "LatestDriver", "latest driver available"));
+				Args.Add(TEXT("RecommendedVer"), FText::FromString(SuggestedDriverString));
 			}
-
-			FText LocalizedMsg;
-			if (DenyListEntry->RHINameConstraint)
-			{
-				Args.Add(TEXT("RHI"), FText::FromString(*DenyListEntry->RHINameConstraint));
-				LocalizedMsg = FText::Format(NSLOCTEXT("MessageDialog", "VideoCardDriverRHIIssueReport", "The installed version of the {Vendor} graphics driver has known issues in {RHI}.\nPlease install the recommended driver version or switch to a different rendering API.\n\nWould you like to visit the following URL to download the driver?\n\n{Hyperlink}\n\n{AdapterName}\nInstalled: {InstalledVer}\nRecommended: {RecommendedVer}"), Args);
-			}
-			else
-			{
-				LocalizedMsg = FText::Format(NSLOCTEXT("MessageDialog", "VideoCardDriverIssueReport", "The installed version of the {Vendor} graphics driver has known issues.\nPlease install the recommended driver version.\n\nWould you like to visit the following URL to download the driver?\n\n{Hyperlink}\n\n{AdapterName}\nInstalled: {InstalledVer}\nRecommended: {RecommendedVer}"), Args);
-			}
-
-
-			FText Title = NSLOCTEXT("MessageDialog", "TitleVideoCardDriverIssue", "WARNING: Known issues with graphics driver");
-			const double DialogStartTime = FPlatformTime::Seconds();
-			EAppReturnType::Type Response = FMessageDialog::Open(EAppMsgType::YesNo, LocalizedMsg, Title);
-			FBootProfiling::AddBlockingDialogDuration(FPlatformTime::Seconds() - DialogStartTime);
-			if (Response == EAppReturnType::Yes)
-			{
-				FPlatformProcess::LaunchURL(*HyperlinkText.ToString(), nullptr, nullptr);
-			}
-#if !UE_BUILD_SHIPPING
-			if (GBadDriverWarningIsFatal)
-			{
-				// Force a fatal error depending on CVar.
-				UE_LOGF(LogRHI, Fatal, "Fatal crash requested when graphics drivers are out of date.\n"
-					"To prevent this crash, please update drivers.");
-			}
-#endif
-			bDriverDenylistMessageShown = true;
 		}
 		else
 		{
-			UE_LOGF(LogRHI, Warning, "Running with bad GPU drivers but warning dialog will not be shown: bDeviceCanUpdateDriver=%d, VendorHasEntries=%d, IsUnattended=%d, r.WarnOfBadDrivers=%d", bDeviceCanUpdateDriver, bVendorHasEntries, FApp::IsUnattended(), GWarnOfBadDrivers);
+			ensureMsgf(!DriverCheck.bLatestDriverIsDenylisted, TEXT("Latest drivers are denylisted but no recommended driver driver has been provided"));
+			Args.Add(TEXT("RecommendedVer"), NSLOCTEXT("MessageDialog", "LatestDriver", "latest driver available"));
 		}
+
+		FText LocalizedMsg;
+		if (!DriverCheck.RHINameConstraint.IsEmpty())
+		{
+			Args.Add(TEXT("RHI"), FText::FromString(DriverCheck.RHINameConstraint));
+			LocalizedMsg = FText::Format(NSLOCTEXT("MessageDialog", "VideoCardDriverRHIIssueReport", "The installed version of the {Vendor} graphics driver has known issues in {RHI}.\nPlease install the recommended driver version or switch to a different rendering API.\n\nWould you like to visit the following URL to download the driver?\n\n{Hyperlink}\n\n{AdapterName}\nInstalled: {InstalledVer}\nRecommended: {RecommendedVer}"), Args);
+		}
+		else
+		{
+			LocalizedMsg = FText::Format(NSLOCTEXT("MessageDialog", "VideoCardDriverIssueReport", "The installed version of the {Vendor} graphics driver has known issues.\nPlease install the recommended driver version.\n\nWould you like to visit the following URL to download the driver?\n\n{Hyperlink}\n\n{AdapterName}\nInstalled: {InstalledVer}\nRecommended: {RecommendedVer}"), Args);
+		}
+
+
+		FText Title = NSLOCTEXT("MessageDialog", "TitleVideoCardDriverIssue", "WARNING: Known issues with graphics driver");
+		const double DialogStartTime = FPlatformTime::Seconds();
+		EAppReturnType::Type Response = FMessageDialog::Open(EAppMsgType::YesNo, LocalizedMsg, Title);
+		FBootProfiling::AddBlockingDialogDuration(FPlatformTime::Seconds() - DialogStartTime);
+		if (Response == EAppReturnType::Yes)
+		{
+			FPlatformProcess::LaunchURL(*DriverCheck.DriverDownloadUrl.ToString(), nullptr, nullptr);
+		}
+#if !UE_BUILD_SHIPPING
+		if (GBadDriverWarningIsFatal)
+		{
+			// Force a fatal error depending on CVar.
+			UE_LOGF(LogRHI, Fatal, "Fatal crash requested when graphics drivers are out of date.\n"
+				"To prevent this crash, please update drivers.");
+		}
+#endif
+		bDriverDenylistMessageShown = true;
+	}
+	else
+	{
+		UE_LOGF(LogRHI, Warning, "Running with bad GPU drivers but warning dialog will not be shown: bDriverIsUpdatable=%d, IsUnattended=%d, r.WarnOfBadDrivers=%d", DriverCheck.bDriverIsUpdatable, FApp::IsUnattended(), GWarnOfBadDrivers);
 	}
 }
 #elif PLATFORM_MAC
+FRHIGPUDriverCheckResult RHIDetectBadDrivers()
+{
+	FRHIGPUDriverCheckResult Check;
+	if (GRHIVendorId == 0)
+	{
+		return Check;
+	}
+
+	// The GPU driver on Mac ships inside the operating system, so an out-of-date macOS is the equivalent of an
+	// out-of-date driver on the other platforms.
+	Check.Result = FPlatformMisc::MacOSXVersionCompare(12, 0, 0) < 0
+		? ERHIGPUDriverCheckResult::KnownIssues
+		: ERHIGPUDriverCheckResult::NoKnownIssues;
+	return Check;
+}
+
 void RHIDetectAndWarnOfBadDrivers(bool bHasEditorToken)
 {
 	// Don't show another prompt if we already did during this session.
@@ -268,23 +363,30 @@ void RHIDetectAndWarnOfBadDrivers(bool bHasEditorToken)
 		return;
 	}
 
-	if (FPlatformMisc::MacOSXVersionCompare(12, 0, 0) < 0)
+	const FRHIGPUDriverCheckResult DriverCheck = RHIDetectBadDrivers();
+	if (DriverCheck.Result == ERHIGPUDriverCheckResult::KnownIssues)
 	{
 		// this message can be suppressed with r.WarnOfBadDrivers=0
 		FPlatformMisc::MessageBoxExt(EAppMsgType::Ok,
 								 *NSLOCTEXT("MessageDialog", "UpdateMacOSX_Body", "Please update to the latest version of macOS for best performance and stability.").ToString(),
 								 *NSLOCTEXT("MessageDialog", "UpdateMacOSX_Title", "Update macOS").ToString());
-		
+
 #if !UE_BUILD_SHIPPING
 		if (GBadDriverWarningIsFatal)
 		{
 			// Force a fatal error depending on CVar
-		UE_LOGF(LogRHI, Fatal, "Fatal crash requested when graphics drivers are out of date.\n"
-			"To prevent this crash, please update macOS.");
+			UE_LOGF(LogRHI, Fatal, "Fatal crash requested when graphics drivers are out of date.\n"
+				"To prevent this crash, please update macOS.");
 		}
 #endif
 		bDriverDenylistMessageShown = true;
 	}
+}
+#else
+FRHIGPUDriverCheckResult RHIDetectBadDrivers()
+{
+	// No GPU driver check exists on this platform.
+	return FRHIGPUDriverCheckResult();
 }
 #endif // PLATFORM_WINDOWS
 

@@ -95,6 +95,9 @@ private:
 
 	EVisibility GetFixVisibility() const;
 
+	/** The Ignore and Restore row, collapsed for a feature the card offers no ignore action for. */
+	EVisibility GetIgnoreRestoreRowVisibility() const;
+
 	EVisibility GetIgnoreVisibility() const;
 
 	EVisibility GetRestoreVisibility() const;

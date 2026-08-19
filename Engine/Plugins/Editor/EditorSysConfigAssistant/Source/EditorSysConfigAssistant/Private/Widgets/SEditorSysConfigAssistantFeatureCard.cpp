@@ -206,6 +206,7 @@ void SEditorSysConfigAssistantFeatureCard::Construct(const FArguments& InArgs)
 				.Padding(0.f, 16.f, 0.f, 0.f)
 				[
 					SNew(SHorizontalBox)
+					.Visibility(this, &SEditorSysConfigAssistantFeatureCard::GetIgnoreRestoreRowVisibility)
 
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
@@ -267,13 +268,15 @@ const FSlateBrush* SEditorSysConfigAssistantFeatureCard::GetTitleStatusBrush() c
 	{
 	case EEditorSysConfigStatus::Pass:
 		return FAppStyle::Get().GetBrush("Icons.SuccessWithColor");
+	case EEditorSysConfigStatus::Info:
+		return FEditorSysConfigAssistantStyle::Get().GetBrush("SysConfig.Icons.Info");
 	case EEditorSysConfigStatus::Warning:
 		return FAppStyle::Get().GetBrush("Icons.WarningWithColor");
 	case EEditorSysConfigStatus::Fail:
 		return FAppStyle::Get().GetBrush("Icons.ErrorWithColor");
 	case EEditorSysConfigStatus::Pending:
 	default:
-		return FAppStyle::Get().GetBrush("Icons.InfoWithColor");
+		return FEditorSysConfigAssistantStyle::Get().GetBrush("SysConfig.Icons.Pending");
 	}
 }
 
@@ -292,6 +295,7 @@ const FSlateBrush* SEditorSysConfigAssistantFeatureCard::GetMonochromeStatusBrus
 		return FAppStyle::Get().GetBrush("Icons.Warning");
 	case EEditorSysConfigStatus::Fail:
 		return FAppStyle::Get().GetBrush("Icons.Error");
+	case EEditorSysConfigStatus::Info:
 	case EEditorSysConfigStatus::Pending:
 	default:
 		return FAppStyle::Get().GetBrush("Icons.Info");
@@ -364,6 +368,19 @@ EVisibility SEditorSysConfigAssistantFeatureCard::GetFixVisibility() const
 
 	const bool bHasRemediation = Data->RemediationFlags != EEditorSysConfigFeatureRemediationFlags::NoAutomatedRemediation;
 	return (bHasRemediation && Data->bIsCurrentStatusFixable) ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+EVisibility SEditorSysConfigAssistantFeatureCard::GetIgnoreRestoreRowVisibility() const
+{
+	const FEditorSysConfigFeatureDataColumn* Data = GetFeatureData();
+	if (!Data || !Data->bSupportsIgnoring)
+	{
+		return EVisibility::Collapsed;
+	}
+
+	// Collapsed rather than left empty, because a visible row still pays its slot padding and would leave a gap.
+	const bool bHasLink = GetIgnoreVisibility() == EVisibility::Visible || GetRestoreVisibility() == EVisibility::Visible;
+	return bHasLink ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 EVisibility SEditorSysConfigAssistantFeatureCard::GetIgnoreVisibility() const

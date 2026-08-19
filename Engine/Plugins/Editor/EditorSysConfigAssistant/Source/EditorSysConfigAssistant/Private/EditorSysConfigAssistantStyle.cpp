@@ -17,6 +17,9 @@
 FEditorSysConfigAssistantStyle::FEditorSysConfigAssistantStyle()
 	: FSlateStyleSet(TEXT("EditorSysConfigAssistantStyle"))
 {
+	SetContentRoot( FPaths::EngineContentDir() / TEXT("Editor/Slate") );
+	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
+
 	const FVector2D Icon14x14(14.f, 14.f);
 	const FVector2D Icon16x16(16.f, 16.f);
 
@@ -26,9 +29,11 @@ FEditorSysConfigAssistantStyle::FEditorSysConfigAssistantStyle()
 	Set("SysConfig.Card.ContentBackground", new FSlateRoundedBoxBrush(FStyleColors::Panel, FVector4(0.f, 0.f, CornerRadius, CornerRadius)));
 
 	// Size 14, not 16, so the Fix and Refresh glyphs match the visual weight of the status icon, whose SVGs leave more internal padding.
-	Set("SysConfig.Icons.Fix", new FSlateImageBrush(FPaths::EngineContentDir() / TEXT("Editor/Slate/Icons/GeneralTools/Fix_40x.png"), Icon14x14));
-	Set("SysConfig.Icons.Refresh", new FSlateVectorImageBrush(FPaths::EngineContentDir() / TEXT("Slate/Starship/Common/refresh.svg"), Icon14x14));
-	Set("SysConfig.Icons.Pending", new FSlateVectorImageBrush(FPaths::EngineContentDir() / TEXT("Slate/Starship/Common/ellipsis-horizontal-narrow.svg"), Icon16x16));
+	Set("SysConfig.Icons.Fix", new IMAGE_BRUSH("Icons/GeneralTools/Fix_40x", Icon14x14));
+	Set("SysConfig.Icons.Refresh", new CORE_IMAGE_BRUSH_SVG("Starship/Common/refresh", Icon14x14));
+	Set("SysConfig.Icons.Pending", new CORE_IMAGE_BRUSH_SVG("Starship/Common/ellipsis-horizontal-narrow", Icon16x16));
+	// The engine's Icons.InfoWithColor is tinted Foreground, so it reads as the grey ignored icon rather than as a status.
+	Set("SysConfig.Icons.Info", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Info", Icon16x16, FStyleColors::AccentBlue));
 
 	FTextBlockStyle StatusTextStyle = FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText");
 	StatusTextStyle.SetFont(FCoreStyle::GetDefaultFontStyle("Italic", 9));
