@@ -216,16 +216,21 @@ public:
     /**
      * A class that may be used when NeedsElementType=false is specified.
      * If NeedsElementType=true, then this must be present but will not be used, and so can simply be a typedef to void
+     *
+     * The raw allocator is held as a private base class rather than as a member so that a stateless
+     * raw allocator such as CHeapRawAllocator is folded away entirely by the empty base optimization,
+     * costing the container nothing, while a stateful one such as CInstancedRawAllocator still keeps
+     * its per-instance state.
      */
-    class ForAnyElementType
+    class ForAnyElementType : private RawAllocatorType
     {
     public:
         /** Default constructor. */
-        ForAnyElementType(EDefaultInit) : _Data(nullptr), _RawAllocator(DefaultInit) {}
+        ForAnyElementType(EDefaultInit) : RawAllocatorType(DefaultInit), _Data(nullptr) {}
 
         /** Constructor with given allocator */
-        ForAnyElementType(const RawAllocatorType & Allocator) : _Data(nullptr), _RawAllocator(Allocator) {}
-        ForAnyElementType(AllocatorArgsType... AllocatorArgs) : _Data(nullptr), _RawAllocator(AllocatorArgs...) {}
+        ForAnyElementType(const RawAllocatorType & Allocator) : RawAllocatorType(Allocator), _Data(nullptr) {}
+        ForAnyElementType(AllocatorArgsType... AllocatorArgs) : RawAllocatorType(AllocatorArgs...), _Data(nullptr) {}
 
         /**
          * Moves the state of another allocator into this one.
@@ -238,20 +243,21 @@ public:
 
             if (_Data)
             {
-                _RawAllocator.Deallocate(_Data);
+                // Deallocate via ref to avoid scope issues due to private inheritance.
+                GetRawAllocator().Deallocate(_Data);
             }
 
-            _Data       = Other._Data;
-            _RawAllocator  = Other._RawAllocator;
+            _Data = Other._Data;
+            GetMutableRawAllocator() = Other.GetRawAllocator();
             Other._Data = nullptr;
         }
 
-        /** Destructor. */
         ~ForAnyElementType()
         {
             if (_Data)
             {
-                _RawAllocator.Deallocate(_Data);
+                // Deallocate via ref to avoid scope issues due to private inheritance.
+                GetRawAllocator().Deallocate(_Data);
             }
         }
 
@@ -261,10 +267,10 @@ public:
             return _Data;
         }
 
-        /** Accesses the container's raw allocator. */
+        /** Accesses the container's raw allocator, which is an empty base class when stateless. */
         const RawAllocatorType & GetRawAllocator() const
         {
-            return _RawAllocator;
+            return *this;
         }
 
         /**
@@ -281,8 +287,8 @@ public:
                 //ULANG_ASSERTF(((uint64_t)NumElements*(uint64_t)ElementTypeInfo.GetSize() < (uint64_t)INT_MAX));
                 size_t NumBytes = NumElements * NumBytesPerElement;
                 _Data = _Data
-                    ? (SScriptContainerElement*)_RawAllocator.Reallocate( _Data, NumBytes )
-                    : (SScriptContainerElement*)_RawAllocator.Allocate( NumBytes );
+                    ? (SScriptContainerElement*)GetMutableRawAllocator().Reallocate( _Data, NumBytes )
+                    : (SScriptContainerElement*)GetMutableRawAllocator().Allocate( NumBytes );
             }
         }
 
@@ -333,12 +339,13 @@ public:
         ForAnyElementType(const ForAnyElementType &) = delete;
         ForAnyElementType& operator=(const ForAnyElementType &) = delete;
 
+        RawAllocatorType & GetMutableRawAllocator()
+        {
+            return *this;
+        }
+
         /** A pointer to the container's elements. */
         SScriptContainerElement * _Data;
-
-        /** How to allocate/deallocate the data
-         * This allocator can be 0 in size */
-        RawAllocatorType _RawAllocator;
     };
 
     /**
@@ -360,6 +367,19 @@ public:
         }
     };
 };
+
+// Ensure the storage cost of different raw allocators is as expected and not silently lost.
+// A stateless raw allocator costs nothing (no data) but a stateful one (with data) must also be storable, because the variadic template
+// pack aliases pass a CAllocatorInstance * and rely on getting it back out via GetRawAllocator().
+static_assert(std::is_empty_v<CHeapRawAllocator>, "CHeapRawAllocator is expected to be stateless (empty of data).");
+static_assert(!std::is_empty_v<CInstancedRawAllocator>, "CInstancedRawAllocator is expected to be storable (contains a data pointer).");
+static_assert(sizeof(TDefaultElementAllocator<CHeapRawAllocator>::ForAnyElementType) == sizeof(SScriptContainerElement *),
+    "A stateless raw allocator (CHeapRawAllocator) must not add any data storage to TDefaultElementAllocator.");
+static_assert(sizeof(TDefaultElementAllocator<CInstancedRawAllocator>::ForAnyElementType) == sizeof(SScriptContainerElement *) + sizeof(CAllocatorInstance *),
+    "A stateful raw allocator (CInstancedRawAllocator, CAllocatorInstance *) must be storable in TDefaultElementAllocator.");
+static_assert(std::is_trivially_copyable_v<CInstancedRawAllocator>,
+    "Raw allocators must be trivially copyable: TDefaultElementAllocator is declared IsZeroConstruct, " \
+    "so containers may be created by zeroing bytes rather than running a constructor.");
 
 template<class RawAllocatorType>
 struct TAllocatorTraits<TDefaultElementAllocator<RawAllocatorType>> : TAllocatorTraitsBase<TDefaultElementAllocator<RawAllocatorType>>

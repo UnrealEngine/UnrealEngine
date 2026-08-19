@@ -2936,31 +2936,31 @@ namespace Verse
 
         // If any of these types change size, we should be sure to update the
         // cloning functions to do the appropriate things.
-        static_assert(sizeof(Node) == 136);
-        static_assert(sizeof(Clause) == 144);
-        static_assert(sizeof(CAtom) == 152);
-        static_assert(sizeof(Snippet) == 168);
-        static_assert(sizeof(Module) == 168);
-        static_assert(sizeof(Package) == 296);
-        static_assert(sizeof(Project) == 168);
-        static_assert(sizeof(Definition) == 136);
-        static_assert(sizeof(Assignment) == 136);
-        static_assert(sizeof(FlowIf) == 136);
-        static_assert(sizeof(BinaryOpLogicalOr) == 136);
-        static_assert(sizeof(BinaryOpLogicalAnd) == 136);
-        static_assert(sizeof(PrefixOpLogicalNot) == 136);
-        static_assert(sizeof(BinaryOpCompare) == 136);
-        static_assert(sizeof(TypeSpec) == 160);
-        static_assert(sizeof(BinaryOp) == 136);
-        static_assert(sizeof(BinaryOpRange) == 136);
-        static_assert(sizeof(BinaryOpArrow) == 136);
-        static_assert(sizeof(PrePostCall) == 136);
-        static_assert(sizeof(Lambda) == 136);
-        static_assert(sizeof(Control) == 144);
-        static_assert(sizeof(Macro) == 136);
-        static_assert(sizeof(Parens) == 144);
-        static_assert(sizeof(ParseError) == 144);
-        static_assert(sizeof(Escape) == 136);
+        static_assert(sizeof(Node) == 112);
+        static_assert(sizeof(Clause) == 120);
+        static_assert(sizeof(CAtom) == 128);
+        static_assert(sizeof(Snippet) == 144);
+        static_assert(sizeof(Module) == 144);
+        static_assert(sizeof(Package) == 264);
+        static_assert(sizeof(Project) == 144);
+        static_assert(sizeof(Definition) == 112);
+        static_assert(sizeof(Assignment) == 112);
+        static_assert(sizeof(FlowIf) == 112);
+        static_assert(sizeof(BinaryOpLogicalOr) == 112);
+        static_assert(sizeof(BinaryOpLogicalAnd) == 112);
+        static_assert(sizeof(PrefixOpLogicalNot) == 112);
+        static_assert(sizeof(BinaryOpCompare) == 112);
+        static_assert(sizeof(TypeSpec) == 128);
+        static_assert(sizeof(BinaryOp) == 112);
+        static_assert(sizeof(BinaryOpRange) == 112);
+        static_assert(sizeof(BinaryOpArrow) == 112);
+        static_assert(sizeof(PrePostCall) == 112);
+        static_assert(sizeof(Lambda) == 112);
+        static_assert(sizeof(Control) == 120);
+        static_assert(sizeof(Macro) == 112);
+        static_assert(sizeof(Parens) == 120);
+        static_assert(sizeof(ParseError) == 120);
+        static_assert(sizeof(Escape) == 112);
 
     } // namespace Vst
 
