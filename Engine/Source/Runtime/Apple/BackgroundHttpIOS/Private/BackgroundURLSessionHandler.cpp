@@ -4,12 +4,16 @@
 
 #include "BackgroundURLSessionHandler.h"
 
+#include "Misc/CString.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
+#include "HAL/PlatformMisc.h"
+
+#include "Math/UnrealMathUtility.h"
 
 #include "BuildSettings.h"
 
@@ -381,8 +385,12 @@ enum class EBackgroundNSURLCDNInfoResponse : uint32 // Beware these constants de
 - (NSMutableArray<__kindof NSURL*>*)ReorderCDNsByReachability:(NSMutableArray<__kindof NSURL*>*)URLs;
 - (NSMutableArray<__kindof NSURL*>*)OrderURLs:(NSArray<__kindof NSURL*>*)Candidates ByCDNs:(NSArray<__kindof FBackgroundNSURLCDNInfo*>*)CDNs;
 - (NSArray<__kindof FBackgroundNSURLCDNInfo*>*)GetCDNInfo;
-- (NSURLSessionDownloadTask*)CreateDownloadForURL:(NSURL* _Nonnull)URL WithPriority:(float)Priority WithTaskData:(FBackgroundNSURLSessionDownloadTaskData* _Nonnull)TaskData;
-- (NSURLSessionDownloadTask*)CreateDownloadForResumeData:(NSData* _Nonnull)ResumeData WithPriority:(float)Priority WithTaskData:(FBackgroundNSURLSessionDownloadTaskData* _Nonnull)TaskData;
+- (NSURLSessionDownloadTask*)CreateDownloadForURL:(NSURL* _Nonnull)URL WithPriority:(float)Priority WithTaskData:(FBackgroundNSURLSessionDownloadTaskData* _Nonnull)TaskData InSession:(NSUInteger)SessionIndex;
+- (NSURLSessionDownloadTask*)CreateDownloadForResumeData:(NSData* _Nonnull)ResumeData WithPriority:(float)Priority WithTaskData:(FBackgroundNSURLSessionDownloadTaskData* _Nonnull)TaskData InSession:(NSUInteger)SessionIndex;
+- (void)SetSessionIndex:(NSUInteger)SessionIndex ForDownloadId:(NSUInteger)DownloadId;
+- (NSUInteger)GetSessionIndexForDownloadId:(NSUInteger)DownloadId;
+- (NSUInteger)PickSessionIndexForNewDownload;
+- (BOOL)OwnsSessionWithIdentifier:(NSString*)Identifier;
 
 - (NSUInteger)CreateOrFindDownloadForURLs:(NSArray<__kindof NSString*>*)URLStrings WithPriority:(float)Priority WithExpectedResultSize:(uint64)ExpectedResultSize WithRequestID:(NSString*)RequestID;
 - (void)PauseDownload:(NSUInteger)DownloadId;
@@ -410,7 +418,7 @@ enum class EBackgroundNSURLCDNInfoResponse : uint32 // Beware these constants de
 - (NSURLSessionDownloadTask*)FindDownloadTaskFor:(NSUInteger)DownloadId;
 - (NSUInteger)FindDownloadIdForTask:(NSURLSessionDownloadTask*)Task;
 - (NSUInteger)EnsureTaskIsTracked:(NSURLSessionDownloadTask*)Task;
-- (void)ReplaceTrackedTaskWith:(NSURLSessionDownloadTask*)NewTask ForDownloadId:(NSUInteger)DownloadId;
+- (void)ReplaceTrackedTaskWith:(NSURLSessionDownloadTask*)NewTask ForDownloadId:(NSUInteger)DownloadId InSession:(NSUInteger)SessionIndex;
 - (void)EnsureTaskIsNotTracked:(NSURLSessionDownloadTask*)Task;
 
 - (void)SetDownloadResult:(NSInteger)HTTPCode IsDiskSpaceError:(BOOL)bIsDiskSpaceError WithTempFile:(NSString*)TempFile ForDownload:(NSURLSessionDownloadTask*)Task;
@@ -435,12 +443,15 @@ enum class EBackgroundNSURLCDNInfoResponse : uint32 // Beware these constants de
 
 @implementation FBackgroundNSURLSession
 {
-	NSURLSession* _Session;
+	NSMutableArray<__kindof NSURLSession*>* _Sessions;
+	NSOperationQueue* _SessionDelegateQueue;
 	NSURLSession* _HeadRequestSession;		// Used by CDN reordering and HEAD request for expected size
 	NSMutableDictionary<__kindof NSNumber*, __kindof NSURLSessionDownloadTask*>* _AllDownloads;
+	NSMutableDictionary<__kindof NSNumber*, __kindof NSNumber*>* _SessionIndexByDownloadId;
 	NSUInteger _NextDownloadId;
 	std::promise<void> _AllDownloadsPromise;
 	std::future<void> _AllDownloadsFuture;
+	std::atomic<int32> _SessionsAwaitingExistingTasks;
 	NSMutableArray<__kindof FBackgroundNSURLCDNInfo*>* _CDNInfo;
 	NSObject* _CDNProbeGate; // Serializes HEAD probes in ReorderCDNsByReachability
 	NSTimer* _ForegroundStaleDownloadCheckTimer;
@@ -454,11 +465,15 @@ enum class EBackgroundNSURLCDNInfoResponse : uint32 // Beware these constants de
 	double _CheckForForegroundStaleDownloadsWithInterval;
 	double _ForegroundStaleDownloadTimeout;
 	std::atomic<bool> _bAnyTaskDidCompleteWithError;
+	std::atomic<bool> _bPendingDownloadsCompletedBroadcast;
 }
 
 static constexpr NSUInteger InvalidDownloadId = 0;
 
 NSString* const NSURLSessionIdentifier = @"com.epicgames.backgrounddownloads";
+
+// session count the previous run created, lets the next run cancel tasks in stale sessions after a session count decrease
+static NSString* const PreviousSessionCountDefaultsKey = @"com.epicgames.backgrounddownloads.previoussessioncount";
 
 NSProgressUserInfoKey const NSProgressDownloadLastUpdateTime = @"com.epicgames.nsprogress.lastupdatetime";
 NSProgressUserInfoKey const NSProgressDownloadCompletedBytes = @"com.epicgames.nsprogress.completedbytes";
@@ -472,6 +487,14 @@ static constexpr NSInteger HTTPStatusCodeSuccessCreated = 201;
 static constexpr NSInteger HTTPStatusCodeErrorBadRequest = 400;
 static constexpr NSInteger HTTPStatusCodeErrorServer = 500;
 static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
+
+static constexpr int32 DefaultBackgroundHttpSessionCount = 6;
+static constexpr NSUInteger MaxBackgroundSessionCount = 8;
+
+static NSString* GetSessionIdentifierForIndex(NSUInteger SessionIndex)
+{
+	return SessionIndex == 0 ? NSURLSessionIdentifier : [NSString stringWithFormat:@"%@.%lu", NSURLSessionIdentifier, (unsigned long)SessionIndex];
+}
 
 + (FBackgroundNSURLSession*)Shared
 {
@@ -507,6 +530,7 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 	bool bUseForegroundSession = false;
 	bool bDiscretionary = true;	// Let iOS schedule background downloads, now that we have the expected sizes filled in
 	bool bShouldSendLaunchEvents = true;
+	int32 SessionCount = 1;
 	_MaximumConnectionsPerHost = 6;
 	double TimeoutIntervalForRequest = 120.0; // Note, ignored in background sessions (if bUseForegroundSession is false).
 	double TimeoutIntervalForResource = 60.0 * 60.0;
@@ -532,8 +556,42 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 	GConfig->GetBool(TEXT("BackgroundHttp.iOSSettings"), TEXT("bUseCancelByProducingResumeData"), _bUseCancelByProducingResumeData, GEngineIni);
 	GConfig->GetDouble(TEXT("BackgroundHttp.iOSSettings"), TEXT("CheckForForegroundStaleDownloadsWithInterval"), _CheckForForegroundStaleDownloadsWithInterval, GEngineIni);
 	GConfig->GetDouble(TEXT("BackgroundHttp.iOSSettings"), TEXT("ForegroundStaleDownloadTimeout"), _ForegroundStaleDownloadTimeout, GEngineIni);
+	SessionCount = DefaultBackgroundHttpSessionCount;
+	if (const FString* SessionCountVariable = FPlatformMisc::GetConfigRulesVariable(TEXT("BackgroundHttpSessionCount")))
+	{
+		SessionCount = FCString::Atoi(**SessionCountVariable);
+		UE_DNLD_LOG(@"ConfigRules BackgroundHttpSessionCount='%@'", SessionCountVariable->GetNSString());
+	}
+	SessionCount = FMath::Clamp(SessionCount, 1, (int32)MaxBackgroundSessionCount);
 #endif
 
+	if (bUseForegroundSession)
+	{
+		SessionCount = 1;
+	}
+	else
+	{
+		// cancel unfinished tasks in sessions made by a previous run with a higher BackgroundHttpSessionCount
+		const NSInteger PreviousSessionCount = MIN([[NSUserDefaults standardUserDefaults] integerForKey:PreviousSessionCountDefaultsKey], (NSInteger)MaxBackgroundSessionCount);
+		for (NSInteger SessionIndex = SessionCount; SessionIndex < PreviousSessionCount; ++SessionIndex)
+		{
+			NSString* Identifier = GetSessionIdentifierForIndex(SessionIndex);
+			UE_DNLD_LOG(@"Canceling tasks in stale session '%@'", Identifier);
+			[[NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration backgroundSessionConfigurationWithIdentifier:Identifier]] invalidateAndCancel];
+		}
+
+		[[NSUserDefaults standardUserDefaults] setInteger:SessionCount forKey:PreviousSessionCountDefaultsKey];
+	}
+
+	// keep max parallel count for HEAD requests
+	const int32 HeadRequestMaximumConnectionsPerHost = _MaximumConnectionsPerHost;
+	if (SessionCount > 1)
+	{
+		bDiscretionary = false;
+		_MaximumConnectionsPerHost = 1; // force one socket per session in multisession configuration
+	}
+
+	UE_DNLD_LOG(@"SessionCount=%i", SessionCount);
 	UE_DNLD_LOG(@"bUseForegroundSession=%u", bUseForegroundSession ? 1 : 0);
 	UE_DNLD_LOG(@"bDiscretionary=%u", bDiscretionary ? 1 : 0);
 	UE_DNLD_LOG(@"bShouldSendLaunchEvents=%u", bShouldSendLaunchEvents ? 1 : 0);
@@ -549,86 +607,109 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 	UE_DNLD_LOG(@"ForegroundStaleDownloadTimeout=%f", _ForegroundStaleDownloadTimeout);
 
 	_AllDownloads = [NSMutableDictionary new];
+	_SessionIndexByDownloadId = [NSMutableDictionary new];
 	_AllDownloadsFuture = _AllDownloadsPromise.get_future();
 	_NextDownloadId = InvalidDownloadId + 1;
 	_CDNInfo = [NSMutableArray new];
 	_CDNProbeGate = [NSObject new];
 	_ForegroundStaleDownloadCheckTimer = nil;
 	_bAnyTaskDidCompleteWithError = false;
+	_bPendingDownloadsCompletedBroadcast = false;
+
+	// all sessions share one serial delegate queue, keeping the delegate callback single threaded
+	_SessionDelegateQueue = [NSOperationQueue new];
+	_SessionDelegateQueue.maxConcurrentOperationCount = 1;
 
 	// Never allow cellular & constrained downloads unless we get explicit opt-in from the user.
 	self.AllowCellular    = NO;
 	self.AllowConstrained = NO;
 
-	NSURLSessionConfiguration* Configuration = bUseForegroundSession ?
-		[NSURLSessionConfiguration defaultSessionConfiguration] :
-		[NSURLSessionConfiguration backgroundSessionConfigurationWithIdentifier: NSURLSessionIdentifier];
+	NSMutableArray<__kindof NSURLSession*>* Sessions = [NSMutableArray arrayWithCapacity:SessionCount];
+	for (int32 SessionIndex = 0; SessionIndex < SessionCount; ++SessionIndex)
+	{
+		NSURLSessionConfiguration* Configuration = bUseForegroundSession ?
+			[NSURLSessionConfiguration defaultSessionConfiguration] :
+			[NSURLSessionConfiguration backgroundSessionConfigurationWithIdentifier:GetSessionIdentifierForIndex(SessionIndex)];
 
-	// iOS will schedule downloads on it's own if true,
-	// otherwise all downloads will be scheduled ASAP if false
-	Configuration.discretionary = bDiscretionary;
+		// iOS will schedule downloads on it's own if true,
+		// otherwise all downloads will be scheduled ASAP if false
+		Configuration.discretionary = bDiscretionary;
 
-	// In case if our app gets killed in background, iOS will launch it and report finished downloads via handleEventsForBackgroundURLSession.
-	// This will help us to retry/fail-over downloads in background without waiting for user to open the game again.
-	// Note that this behavior can be disabled via Background App Refresh set to No in iOS settings.
-	Configuration.sessionSendsLaunchEvents = bShouldSendLaunchEvents;
+		// In case if our app gets killed in background, iOS will launch it and report finished downloads via handleEventsForBackgroundURLSession.
+		// This will help us to retry/fail-over downloads in background without waiting for user to open the game again.
+		// Note that this behavior can be disabled via Background App Refresh set to No in iOS settings.
+		Configuration.sessionSendsLaunchEvents = bShouldSendLaunchEvents;
 
-	// Set session to allow cellular and instead control this on NSMutableURLRequest level because this value cannot be changed after session is created.
-	Configuration.allowsCellularAccess = YES;
-	Configuration.allowsExpensiveNetworkAccess = YES;
-	Configuration.allowsConstrainedNetworkAccess = YES;
+		// Set session to allow cellular and instead control this on NSMutableURLRequest level because this value cannot be changed after session is created.
+		Configuration.allowsCellularAccess = YES;
+		Configuration.allowsExpensiveNetworkAccess = YES;
+		Configuration.allowsConstrainedNetworkAccess = YES;
 
-	Configuration.networkServiceType = bUseForegroundSession ? NSURLNetworkServiceTypeDefault : NSURLNetworkServiceTypeBackground;
+		Configuration.networkServiceType = bUseForegroundSession ? NSURLNetworkServiceTypeDefault : NSURLNetworkServiceTypeBackground;
 
-	// this api is not available on any other Apple platform other than iOS
-	// as this file is compiled for tvOS as well, we need the #if !PLATFORM_TVOS
+		// this api is not available on any other Apple platform other than iOS
+		// as this file is compiled for tvOS as well, we need the #if !PLATFORM_TVOS
 #if !PLATFORM_TVOS
-	Configuration.multipathServiceType = NSURLSessionMultipathServiceTypeAggregate;
+		Configuration.multipathServiceType = NSURLSessionMultipathServiceTypeAggregate;
 #endif // !PLATFORM_TVOS
 
-	Configuration.HTTPMaximumConnectionsPerHost = _MaximumConnectionsPerHost;
+		Configuration.HTTPMaximumConnectionsPerHost = _MaximumConnectionsPerHost;
 
-	Configuration.timeoutIntervalForRequest = TimeoutIntervalForRequest;
+		Configuration.timeoutIntervalForRequest = TimeoutIntervalForRequest;
 
-	Configuration.timeoutIntervalForResource = TimeoutIntervalForResource;
+		Configuration.timeoutIntervalForResource = TimeoutIntervalForResource;
 
-	_Session = [[NSURLSession sessionWithConfiguration:Configuration delegate:self delegateQueue:nil] retain];
-	UE_DNLD_LOG(@"sessionWithConfiguration '%@'", Configuration.identifier);
+		[Sessions addObject:[NSURLSession sessionWithConfiguration:Configuration delegate:self delegateQueue:_SessionDelegateQueue]];
+		UE_DNLD_LOG(@"sessionWithConfiguration '%@'", Configuration.identifier);
+	}
 
-	[_Session getTasksWithCompletionHandler:^(NSArray<__kindof NSURLSessionDataTask*>*, NSArray<__kindof NSURLSessionUploadTask*>*, NSArray<__kindof NSURLSessionDownloadTask*>* Downloads)
+	@synchronized(_AllDownloads)
 	{
-		UE_DNLD_LOG(@"getTasksWithCompletionHandler block with %lu tasks", (unsigned long)[Downloads count]);
-		
-		if (Downloads != nil)
+		_Sessions = [Sessions retain];
+	}
+
+	_SessionsAwaitingExistingTasks = SessionCount;
+	for (int32 SessionIndex = 0; SessionIndex < SessionCount; ++SessionIndex)
+	{
+		[[Sessions objectAtIndex:SessionIndex] getTasksWithCompletionHandler:^(NSArray<__kindof NSURLSessionDataTask*>*, NSArray<__kindof NSURLSessionUploadTask*>*, NSArray<__kindof NSURLSessionDownloadTask*>* Downloads)
 		{
-			for (NSURLSessionDownloadTask* ExistingTask in Downloads)
+			UE_DNLD_LOG(@"getTasksWithCompletionHandler block for session %i with %lu tasks", SessionIndex, (unsigned long)[Downloads count]);
+
+			if (Downloads != nil)
 			{
-				const bool bCanRestartTask =
-					(ExistingTask.state == NSURLSessionTaskStateRunning) ||
-					(ExistingTask.state == NSURLSessionTaskStateSuspended);
-
-				if (_bUseExistingNonResumableTasks == false && !bCanRestartTask)
+				for (NSURLSessionDownloadTask* ExistingTask in Downloads)
 				{
-					UE_DNLD_LOG(@"Skipping tracking for existing download task with taskIdentifier %lu because it's not in resumable state (%lu)", ExistingTask.taskIdentifier, ExistingTask.state);
-					continue;
+					const bool bCanRestartTask =
+						(ExistingTask.state == NSURLSessionTaskStateRunning) ||
+						(ExistingTask.state == NSURLSessionTaskStateSuspended);
+
+					if (_bUseExistingNonResumableTasks == false && !bCanRestartTask)
+					{
+						UE_DNLD_LOG(@"Skipping tracking for existing download task with taskIdentifier %lu because it's not in resumable state (%lu)", ExistingTask.taskIdentifier, ExistingTask.state);
+						continue;
+					}
+
+					const NSUInteger DownloadId = [self EnsureTaskIsTracked:ExistingTask];
+					[self SetSessionIndex:(NSUInteger)SessionIndex ForDownloadId:DownloadId];
+
+					if (bCancelExistingDownloads)
+					{
+						UE_DNLD_LOG(@"Canceling existing download task with taskIdentifier %lu", ExistingTask.taskIdentifier);
+						[self CancelDownload:DownloadId];
+					}
+
+					UE_DNLD_LOG(@"Existing task '%@' with taskIdentifier %lu with DownloadId %lu and state %lu", ExistingTask.taskDescription, ExistingTask.taskIdentifier, DownloadId, ExistingTask.state);
 				}
-
-				const NSUInteger DownloadId = [self EnsureTaskIsTracked:ExistingTask];
-
-				if (bCancelExistingDownloads)
-				{
-					UE_DNLD_LOG(@"Canceling existing download task with taskIdentifier %lu", ExistingTask.taskIdentifier);
-					[self CancelDownload:DownloadId];
-				}
-
-				UE_DNLD_LOG(@"Existing task '%@' with taskIdentifier %lu with DownloadId %lu and state %lu", ExistingTask.taskDescription, ExistingTask.taskIdentifier, DownloadId, ExistingTask.state);
 			}
-		}
 
-		_AllDownloadsPromise.set_value();
-	}];
+			if (_SessionsAwaitingExistingTasks.fetch_sub(1) == 1)
+			{
+				_AllDownloadsPromise.set_value();
+			}
+		}];
+	}
 	
-	Configuration = [NSURLSessionConfiguration ephemeralSessionConfiguration];	// doesn’t store caches, credential stores, or any session-related data to disk
+	NSURLSessionConfiguration* Configuration = [NSURLSessionConfiguration ephemeralSessionConfiguration];	// doesn’t store caches, credential stores, or any session-related data to disk
 	Configuration.discretionary = NO;
 	// Don't go over cellular here, during first download attempt we would try to over non-cellular connections first.
 	// Hence it makes more sense to prioritize CDN's that are reachable via non-cellular connections.
@@ -636,7 +717,7 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 	Configuration.networkServiceType = NSURLNetworkServiceTypeResponsiveData;
 	Configuration.timeoutIntervalForRequest = (double)_HeadRequestTimeout / 1000 ;
 	Configuration.timeoutIntervalForResource = (double)_HeadRequestTimeout / 1000;
-	Configuration.HTTPMaximumConnectionsPerHost = _MaximumConnectionsPerHost;
+	Configuration.HTTPMaximumConnectionsPerHost = HeadRequestMaximumConnectionsPerHost;
 	_HeadRequestSession = [[NSURLSession sessionWithConfiguration:Configuration] retain];
 
 	const FString& DirectoryPath = FBackgroundHttpFileHashHelper::GetTemporaryRootPath();
@@ -660,14 +741,20 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 
 - (void)dealloc
 {
-	[_Session release];
-	_Session = nil;
-	
+	[_Sessions release];
+	_Sessions = nil;
+
+	[_SessionDelegateQueue release];
+	_SessionDelegateQueue = nil;
+
 	[_HeadRequestSession release];
 	_HeadRequestSession = nil;
 
 	[_AllDownloads release];
 	_AllDownloads = nil;
+
+	[_SessionIndexByDownloadId release];
+	_SessionIndexByDownloadId = nil;
 
 	if (_CDNInfo != nil)
 	{
@@ -962,7 +1049,92 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 	}
 }
 
-- (NSURLSessionDownloadTask*)CreateDownloadForURL:(NSURL* _Nonnull)URL WithPriority:(float)Priority WithTaskData:(FBackgroundNSURLSessionDownloadTaskData* _Nonnull)TaskData;
+- (void)SetSessionIndex:(NSUInteger)SessionIndex ForDownloadId:(NSUInteger)DownloadId
+{
+	@synchronized(_AllDownloads)
+	{
+		[_SessionIndexByDownloadId setObject:[NSNumber numberWithUnsignedInteger:SessionIndex] forKey:[NSNumber numberWithUnsignedInteger:DownloadId]];
+	}
+}
+
+- (NSUInteger)GetSessionIndexForDownloadId:(NSUInteger)DownloadId
+{
+	NSNumber* SessionIndex = nil;
+	NSUInteger SessionCount = 0;
+	@synchronized(_AllDownloads)
+	{
+		SessionIndex = [_SessionIndexByDownloadId objectForKey:[NSNumber numberWithUnsignedInteger:DownloadId]];
+		SessionCount = [_Sessions count];
+	}
+
+	return (SessionIndex != nil && SessionCount > 0) ? MIN(SessionIndex.unsignedIntegerValue, SessionCount - 1) : 0;
+}
+
+- (NSUInteger)PickSessionIndexForNewDownload
+{
+	// balancing new downloads by selecting a session with the least outstanding bytes
+	NSUInteger SessionCount = 0;
+	int64_t OutstandingBytes[MaxBackgroundSessionCount] = {0};
+	@synchronized(_AllDownloads)
+	{
+		SessionCount = [_Sessions count];
+		if (SessionCount <= 1)
+		{
+			return 0;
+		}
+
+		for (NSNumber* DownloadId in _AllDownloads)
+		{
+			NSURLSessionDownloadTask* Task = [_AllDownloads objectForKey:DownloadId];
+			if ([Task.progress.userInfo objectForKey:NSProgressDownloadResultStatusCode] != nil)
+			{
+				continue;
+			}
+
+			int64_t ExpectedBytes = Task.countOfBytesExpectedToReceive;
+			if (ExpectedBytes <= 0) // NSURLSessionTransferSizeUnknown until response headers arrive
+			{
+				ExpectedBytes = Task.countOfBytesClientExpectsToReceive;
+			}
+
+			const int64_t RemainingBytes = ExpectedBytes - Task.countOfBytesReceived;
+			if (RemainingBytes > 0)
+			{
+				NSNumber* TaskSessionIndex = [_SessionIndexByDownloadId objectForKey:DownloadId];
+				OutstandingBytes[TaskSessionIndex != nil ? MIN(TaskSessionIndex.unsignedIntegerValue, MaxBackgroundSessionCount - 1) : 0] += RemainingBytes;
+			}
+		}
+	}
+
+	NSUInteger PickedIndex = 0;
+	for (NSUInteger SessionIndex = 1; SessionIndex < SessionCount; ++SessionIndex)
+	{
+		if (OutstandingBytes[SessionIndex] < OutstandingBytes[PickedIndex])
+		{
+			PickedIndex = SessionIndex;
+		}
+	}
+
+	return PickedIndex;
+}
+
+- (BOOL)OwnsSessionWithIdentifier:(NSString*)Identifier
+{
+	@synchronized(_AllDownloads)
+	{
+		for (NSURLSession* Session in _Sessions)
+		{
+			if ([Session.configuration.identifier isEqualToString:Identifier])
+			{
+				return YES;
+			}
+		}
+	}
+
+	return NO;
+}
+
+- (NSURLSessionDownloadTask*)CreateDownloadForURL:(NSURL* _Nonnull)URL WithPriority:(float)Priority WithTaskData:(FBackgroundNSURLSessionDownloadTaskData* _Nonnull)TaskData InSession:(NSUInteger)SessionIndex;
 {
 	NSMutableURLRequest* URLRequest = [NSMutableURLRequest requestWithURL:URL];
 	URLRequest.allowsCellularAccess = self.AllowCellular;
@@ -975,7 +1147,15 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 	}
 #endif
 
-	NSURLSessionDownloadTask* Task = [_Session downloadTaskWithRequest:URLRequest];
+	NSURLSession* Session = nil;
+	@synchronized(_AllDownloads)
+	{
+		const NSUInteger SessionCount = [_Sessions count];
+		SessionIndex = SessionCount > 0 ? MIN(SessionIndex, SessionCount - 1) : 0;
+		Session = [[[_Sessions objectAtIndex:SessionIndex] retain] autorelease];
+	}
+
+	NSURLSessionDownloadTask* Task = [Session downloadTaskWithRequest:URLRequest];
 	[Task setPriority:Priority];
 	[Task setTaskDescription:[TaskData ToSerializedString]];
 	if (TaskData.ExpectedResultSizeFromHeadRequest > 0)
@@ -991,17 +1171,34 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 		[Task setCountOfBytesClientExpectsToReceive:TaskData.ExpectedResultSize + TypicalSizeForDownloadResponseHeader];
 	}
 
-	UE_DNLD_LOG(@"CreateDownloadForURL '%@' with taskIdentifier %lu", Task.taskDescription, Task.taskIdentifier);
+	UE_DNLD_LOG(@"CreateDownloadForURL '%@' with taskIdentifier %lu in session %lu", Task.taskDescription, Task.taskIdentifier, (unsigned long)SessionIndex);
 	return Task;
 }
 
-- (NSURLSessionDownloadTask*)CreateDownloadForResumeData:(NSData* _Nonnull)ResumeData WithPriority:(float)Priority WithTaskData:(FBackgroundNSURLSessionDownloadTaskData* _Nonnull)TaskData
+- (NSURLSessionDownloadTask*)CreateDownloadForResumeData:(NSData* _Nonnull)ResumeData WithPriority:(float)Priority WithTaskData:(FBackgroundNSURLSessionDownloadTaskData* _Nonnull)TaskData InSession:(NSUInteger)SessionIndex
 {
-	NSURLSessionDownloadTask* Task = [_Session downloadTaskWithResumeData:ResumeData];
+	NSURLSession* Session = nil;
+	@synchronized(_AllDownloads)
+	{
+		const NSUInteger SessionCount = [_Sessions count];
+		SessionIndex = SessionCount > 0 ? MIN(SessionIndex, SessionCount - 1) : 0;
+		Session = [[[_Sessions objectAtIndex:SessionIndex] retain] autorelease];
+	}
+
+	NSURLSessionDownloadTask* Task = [Session downloadTaskWithResumeData:ResumeData];
 	[Task setPriority:Priority];
 	[Task setTaskDescription:[TaskData ToSerializedString]];
 
-	UE_DNLD_LOG(@"CreateDownloadForResumeData '%@' with taskIdentifier %lu", Task.taskDescription, Task.taskIdentifier);
+	if (TaskData.ExpectedResultSizeFromHeadRequest > 0)
+	{
+		[Task setCountOfBytesClientExpectsToReceive:TaskData.ExpectedResultSizeFromHeadRequest + TypicalSizeForDownloadResponseHeader];
+	}
+	else
+	{
+		[Task setCountOfBytesClientExpectsToReceive:TaskData.ExpectedResultSize + TypicalSizeForDownloadResponseHeader];
+	}
+
+	UE_DNLD_LOG(@"CreateDownloadForResumeData '%@' with taskIdentifier %lu in session %lu", Task.taskDescription, Task.taskIdentifier, (unsigned long)SessionIndex);
 	return Task;
 }
 
@@ -1081,9 +1278,11 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 	}
 
 	NSURL* URL = [TaskData GetFirstURL];
-	
-	NSURLSessionDownloadTask* DownloadTask = [self CreateDownloadForURL:URL WithPriority:Priority WithTaskData:TaskData];
+
+	const NSUInteger NewDownloadSessionIndex = [self PickSessionIndexForNewDownload];
+	NSURLSessionDownloadTask* DownloadTask = [self CreateDownloadForURL:URL WithPriority:Priority WithTaskData:TaskData InSession:NewDownloadSessionIndex];
 	const NSUInteger DownloadId = [self EnsureTaskIsTracked:DownloadTask];
+	[self SetSessionIndex:NewDownloadSessionIndex ForDownloadId:DownloadId];
 	
 	// Do not start the Download yet, use HEAD request to get more accurate expected size first, also may trigger CDN cache fetching
 	NSMutableURLRequest* Request = [NSMutableURLRequest requestWithURL:URL];
@@ -1241,7 +1440,8 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 				MetricsExtended.FetchStartTimeUTC = FDateTime::FromUnixTimestampDecimal([metric.requestStartDate timeIntervalSince1970]);
 				MetricsExtended.FetchEndTimeUTC = FDateTime::FromUnixTimestampDecimal([metric.responseEndDate timeIntervalSince1970]);
 
-				FBackgroundURLSessionHandler::OnDownloadMetricsExtended.Broadcast((uint64)task.taskIdentifier, MetricsExtended);
+				// taskIdentifier is only unique within one session, report our DownloadId instead
+				FBackgroundURLSessionHandler::OnDownloadMetricsExtended.Broadcast((uint64)[self FindDownloadIdForTask:(NSURLSessionDownloadTask*)task], MetricsExtended);
 				
 #if !UE_BUILD_SHIPPING
 				// bytes per second
@@ -1348,6 +1548,7 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 	NSURLSessionDownloadTask* OldTask = [self FindDownloadTaskFor:DownloadId];
 	const float OldTaskPriority = OldTask.priority;
 	const NSURLSessionTaskState OldTaskState = OldTask.state;
+	const NSUInteger OldTaskSessionIndex = [self GetSessionIndexForDownloadId:DownloadId];	// read before EnsureTaskIsNotTracked drops the entry
 
 	FBackgroundNSURLSessionDownloadTaskData* OldTaskData = [FBackgroundNSURLSessionDownloadTaskData TaskDataFromSerializedString:OldTask.taskDescription];
 	FBackgroundNSURLSessionDownloadTaskData* NewTaskData = [FBackgroundNSURLSessionDownloadTaskData TaskDataFromSerializedString:OldTask.taskDescription];
@@ -1390,9 +1591,9 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 			if (ResumeData != nil)
 			{
 				UE_DNLD_LOG(@"RecreateDownload OldTask cancelByProducingResumeData for DownloadId %lu returned resume data", DownloadId);
-				
-				NSURLSessionDownloadTask* NewTask = [self CreateDownloadForResumeData:ResumeData WithPriority:OldTaskPriority WithTaskData:NewTaskData];
-				[self ReplaceTrackedTaskWith:NewTask ForDownloadId:DownloadId];
+
+				NSURLSessionDownloadTask* NewTask = [self CreateDownloadForResumeData:ResumeData WithPriority:OldTaskPriority WithTaskData:NewTaskData InSession:OldTaskSessionIndex];
+				[self ReplaceTrackedTaskWith:NewTask ForDownloadId:DownloadId InSession:OldTaskSessionIndex];
 				
 				if (OldTaskState != NSURLSessionTaskStateSuspended)
 				{
@@ -1402,10 +1603,10 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 			else
 			{
 				UE_DNLD_LOG(@"RecreateDownload OldTask cancelByProducingResumeData for DownloadId %lu did not return resume data", DownloadId);
-				
+
 				// start without resume data, will drop any already downloaded data
-				NSURLSessionDownloadTask* NewTask = [self CreateDownloadForURL:[NewTaskData GetFirstURL] WithPriority:OldTaskPriority WithTaskData:NewTaskData];
-				[self ReplaceTrackedTaskWith:NewTask ForDownloadId:DownloadId];
+				NSURLSessionDownloadTask* NewTask = [self CreateDownloadForURL:[NewTaskData GetFirstURL] WithPriority:OldTaskPriority WithTaskData:NewTaskData InSession:OldTaskSessionIndex];
+				[self ReplaceTrackedTaskWith:NewTask ForDownloadId:DownloadId InSession:OldTaskSessionIndex];
 				
 				if (OldTaskState != NSURLSessionTaskStateSuspended)
 				{
@@ -1430,8 +1631,8 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 		OldTask = nil;
 
 		// start without resume data, will drop any already downloaded data
-		NSURLSessionDownloadTask* NewTask = [self CreateDownloadForURL:[NewTaskData GetFirstURL] WithPriority:OldTaskPriority WithTaskData:NewTaskData];
-		[self ReplaceTrackedTaskWith:NewTask ForDownloadId:DownloadId];
+		NSURLSessionDownloadTask* NewTask = [self CreateDownloadForURL:[NewTaskData GetFirstURL] WithPriority:OldTaskPriority WithTaskData:NewTaskData InSession:OldTaskSessionIndex];
+		[self ReplaceTrackedTaskWith:NewTask ForDownloadId:DownloadId InSession:OldTaskSessionIndex];
 				
 		if (OldTaskState != NSURLSessionTaskStateSuspended)
 		{
@@ -1469,16 +1670,19 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 	bool bDiscretionary = true;
 	double TimeoutIntervalForRequest = 120.0;
 	double TimeoutIntervalForResource = 60.0 * 60.0;
+	_MaximumConnectionsPerHost = 6;	// single foreground session wants the full connection budget again
 
 #ifndef UE_DNLD_SANDBOX
 	GConfig->GetBool(TEXT("BackgroundHttp.iOSSettings"), TEXT("bDiscretionary"), bDiscretionary, GEngineIni);
 	GConfig->GetDouble(TEXT("BackgroundHttp.iOSSettings"), TEXT("BackgroundReceiveTimeout"), TimeoutIntervalForRequest, GEngineIni);
 	GConfig->GetDouble(TEXT("BackgroundHttp.iOSSettings"), TEXT("BackgroundHttpResourceTimeout"), TimeoutIntervalForResource, GEngineIni);
+	GConfig->GetInt(TEXT("BackgroundHttp.iOSSettings"), TEXT("MaximumConnectionsPerHost"), _MaximumConnectionsPerHost, GEngineIni);
 #endif
 
 	UE_DNLD_LOG(@"bDiscretionary=%u", bDiscretionary ? 1 : 0);
 	UE_DNLD_LOG(@"TimeoutIntervalForRequest=%f", TimeoutIntervalForRequest);
 	UE_DNLD_LOG(@"TimeoutIntervalForResource=%f", TimeoutIntervalForResource);
+	UE_DNLD_LOG(@"MaximumConnectionsPerHost=%i", _MaximumConnectionsPerHost);
 
 	NSURLSessionConfiguration* Configuration = [NSURLSessionConfiguration defaultSessionConfiguration];
 	Configuration.discretionary = bDiscretionary;
@@ -1492,20 +1696,31 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 	Configuration.timeoutIntervalForRequest = TimeoutIntervalForRequest;
 	Configuration.timeoutIntervalForResource = TimeoutIntervalForResource;
 
-	NSURLSession* OldSession = _Session;
-	_Session = [[NSURLSession sessionWithConfiguration:Configuration delegate:self delegateQueue:nil] retain];
+	NSMutableArray<__kindof NSURLSession*>* OldSessions = nil;
+	@synchronized(_AllDownloads)
+	{
+		OldSessions = _Sessions;
+		_Sessions = [[NSMutableArray alloc] initWithObjects:[NSURLSession sessionWithConfiguration:Configuration delegate:self delegateQueue:_SessionDelegateQueue], nil];
+	}
 	UE_DNLD_LOG(@"SwitchToForegroundSession: new foreground session created");
 
+	// GetSessionIndexForDownloadId clamps stale indices, so this moves every download to the single foreground session.
 	[self RecreateDownloads];
 
-	[OldSession invalidateAndCancel];
-	[OldSession release];
+	for (NSURLSession* OldSession in OldSessions)
+	{
+		[OldSession invalidateAndCancel];
+	}
+	[OldSessions release];
 }
 
 - (BOOL)IsForegroundSession
 {
-	// Default sessions have a nil identifier; background-identifier sessions are non-nil.
-	return _Session.configuration.identifier == nil;
+	@synchronized(_AllDownloads)
+	{
+		// Default sessions have a nil identifier; background-identifier sessions are non-nil.
+		return [_Sessions firstObject].configuration.identifier == nil;
+	}
 }
 
 #if !UE_BUILD_SHIPPING
@@ -1746,11 +1961,12 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 	}
 }
 
-- (void)ReplaceTrackedTaskWith:(NSURLSessionDownloadTask*)NewTask ForDownloadId:(NSUInteger)DownloadId
+- (void)ReplaceTrackedTaskWith:(NSURLSessionDownloadTask*)NewTask ForDownloadId:(NSUInteger)DownloadId InSession:(NSUInteger)SessionIndex
 {
 	@synchronized(_AllDownloads)
 	{
 		[_AllDownloads setObject:NewTask forKey:[NSNumber numberWithUnsignedInteger:DownloadId]];
+		[_SessionIndexByDownloadId setObject:[NSNumber numberWithUnsignedInteger:SessionIndex] forKey:[NSNumber numberWithUnsignedInteger:DownloadId]];
 
 		// in case if all downloads were drained, we need to restart a timer as a new task was inserted
 		[self StartCheckingForStaleDownloads];
@@ -1764,7 +1980,9 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 	{
 		@synchronized(_AllDownloads)
 		{
-			[_AllDownloads removeObjectForKey:[NSNumber numberWithUnsignedInteger:ExistingDownloadId]];
+			NSNumber* DownloadIdKey = [NSNumber numberWithUnsignedInteger:ExistingDownloadId];
+			[_AllDownloads removeObjectForKey:DownloadIdKey];
+			[_SessionIndexByDownloadId removeObjectForKey:DownloadIdKey];
 
 			if (_AllDownloads.count == 0)
 			{
@@ -1843,15 +2061,21 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 	void(^CompletionHandler)() = [[FBackgroundURLSessionHandler::BackgroundSessionEventCompleteDelegateMap objectForKey:Id] retain];
 	[FBackgroundURLSessionHandler::BackgroundSessionEventCompleteDelegateMap removeObjectForKey:Id];
 
+	// best effort to coalesce callbacks into a single invocation
+	_bPendingDownloadsCompletedBroadcast = true;
+
 	// Completion handler has to be invoked on the main thread.
 	[[NSOperationQueue mainQueue] addOperationWithBlock:^
 	{
 		UE_DNLD_LOG(@"URLSessionDidFinishEventsForBackgroundURLSession calling completion handler.");
 
-		FBackgroundURLSessionHandler::OnDownloadsCompletedWhileAppWasNotRunning.Broadcast(!_bAnyTaskDidCompleteWithError);
-		_bAnyTaskDidCompleteWithError = false;
+		if (_bPendingDownloadsCompletedBroadcast.exchange(false))
+		{
+			FBackgroundURLSessionHandler::OnDownloadsCompletedWhileAppWasNotRunning.Broadcast(!_bAnyTaskDidCompleteWithError);
+			_bAnyTaskDidCompleteWithError = false;
 
-		[self SaveFileHashHelperState];
+			[self SaveFileHashHelperState];
+		}
 
 		CompletionHandler();
 		[CompletionHandler release];
@@ -1926,6 +2150,13 @@ static bool IsOutOfDiskSpaceError(NSError* Error, int Depth = 0)
 	
 	if (!bOutOfDiskSpaceError && bIsTrackedTask && TaskData != nil)
 	{
+		NSUInteger SessionIndexOfTask = NSNotFound;
+		@synchronized(_AllDownloads)
+		{
+			SessionIndexOfTask = [_Sessions indexOfObject:Session];
+		}
+		const NSUInteger RetrySessionIndex = SessionIndexOfTask != NSNotFound ? SessionIndexOfTask : 0;
+
 		NSData* ResumeData = [Error.userInfo objectForKey:NSURLSessionDownloadTaskResumeData];
 		const bool bHasResumeData = ResumeData != nil && ResumeData.length > 0;
 		
@@ -1939,10 +2170,10 @@ static bool IsOutOfDiskSpaceError(NSError* Error, int Depth = 0)
 			{
 				UE_DNLD_LOG(@"didCompleteWithError, task '%@' with taskIdentifier %lu failed due to '%@' and has resume data and next url is the same, retrying", Task.taskDescription, Task.taskIdentifier, LocalizedDescription);
 
-				NSURLSessionDownloadTask* NewTask = [self CreateDownloadForResumeData:ResumeData WithPriority:Task.priority WithTaskData:TaskData];
+				NSURLSessionDownloadTask* NewTask = [self CreateDownloadForResumeData:ResumeData WithPriority:Task.priority WithTaskData:TaskData InSession:RetrySessionIndex];
 
 				Task = nil;
-				[self ReplaceTrackedTaskWith:NewTask ForDownloadId:DownloadId];
+				[self ReplaceTrackedTaskWith:NewTask ForDownloadId:DownloadId InSession:RetrySessionIndex];
 
 				[NewTask resume];
 				return;
@@ -1959,10 +2190,10 @@ static bool IsOutOfDiskSpaceError(NSError* Error, int Depth = 0)
 					UE_DNLD_LOG(@"didCompleteWithError, task '%@' with taskIdentifier %lu failed due to '%@' and has no resume data or next url is different, retrying", Task.taskDescription, Task.taskIdentifier, LocalizedDescription);
 				}
 
-				NSURLSessionDownloadTask* NewTask = [self CreateDownloadForURL:NextURL WithPriority:Task.priority WithTaskData:TaskData];
+				NSURLSessionDownloadTask* NewTask = [self CreateDownloadForURL:NextURL WithPriority:Task.priority WithTaskData:TaskData InSession:RetrySessionIndex];
 
 				Task = nil;
-				[self ReplaceTrackedTaskWith:NewTask ForDownloadId:DownloadId];
+				[self ReplaceTrackedTaskWith:NewTask ForDownloadId:DownloadId InSession:RetrySessionIndex];
 
 				[NewTask resume];
 				return;
@@ -2221,15 +2452,34 @@ void FBackgroundURLSessionHandler::HandleEventsForBackgroundURLSession(const FSt
 	@autoreleasepool
 	{
 		NSString* Identifier = SessionIdentifier.GetNSString();
-		if (![[FBackgroundNSURLSession GetNSURLSessionIdentifier] isEqualToString:Identifier])
+		if (![Identifier hasPrefix:[FBackgroundNSURLSession GetNSURLSessionIdentifier]])
 		{
 			UE_DNLD_LOG(@"HandleEventsForBackgroundURLSession ignoring session identifier '%@'", Identifier);
 			return;
 		}
-		
+
 		UE_DNLD_LOG(@"HandleEventsForBackgroundURLSession will initializes session with identifier '%@'", Identifier);
 		[FBackgroundNSURLSession Shared];
 		// will invoke URLSessionDidFinishEventsForBackgroundURLSession internally.
+
+		if (![[FBackgroundNSURLSession Shared] OwnsSessionWithIdentifier:Identifier])
+		{
+			// events for a session made by a previous run with a higher BackgroundHttpSessionCount,
+			// no session object will ever consume them, so invoke the completion handler directly
+			void(^CompletionHandler)() = [[FBackgroundURLSessionHandler::BackgroundSessionEventCompleteDelegateMap objectForKey:Identifier] retain];
+			if (CompletionHandler != nil)
+			{
+				[FBackgroundURLSessionHandler::BackgroundSessionEventCompleteDelegateMap removeObjectForKey:Identifier];
+
+				UE_DNLD_LOG(@"HandleEventsForBackgroundURLSession has no session for identifier '%@', calling completion handler", Identifier);
+
+				[[NSOperationQueue mainQueue] addOperationWithBlock:^
+				{
+					CompletionHandler();
+					[CompletionHandler release];
+				}];
+			}
+		}
 	}
 }
 
