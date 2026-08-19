@@ -1013,6 +1013,23 @@ public:
 
 	UE_API FRigElementComponentIndices& GetElementComponentIndices(FRigBaseElement* InElement);
 
+	/** Returns the spawn that created InElement of this hierarchy, or null where no spawn did or the run could not name one. */
+	const FRigSpawnKey* FindSpawnKey(const FRigBaseElement* InElement) const
+	{
+		return InElement ? GetRigHierarchyTopology().GetSpawnKey(InElement->GetSpawnKeyIndex()) : nullptr;
+	}
+
+	/** Returns true if both elements of this hierarchy were created by the same spawn. Elements carrying no key never share one. */
+	bool DoElementsShareSpawn(const FRigBaseElement* InA, const FRigBaseElement* InB) const
+	{
+		if (InA == nullptr || InB == nullptr || InA->GetSpawnKeyIndex() == INDEX_NONE)
+		{
+			return false;
+		}
+
+		return InA->GetSpawnKeyIndex() == InB->GetSpawnKeyIndex();
+	}
+
 private:
 	/**
 	* Creates a copy of the topology to allow hierarchies creating elements to diverge from the source they were created from
@@ -6308,6 +6325,8 @@ private:
 		return GetRigHierarchyTopology().GetElementIndexLookup();
 	}
 
+	// Carries no exclusive-ownership check, because reads reach this overload too whenever the caller is a
+	// non-const member. Writers assert at the write.
 	inline FRigHierarchyTopology& GetRigHierarchyTopology()
 	{
 		return *RigHierarchyTopology.Get();

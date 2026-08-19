@@ -106,6 +106,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	int32 GetCreatedAtInstructionIndex() const { return CreatedAtInstructionIndex; }
 	int32 GetSpawnIndex() const { return SpawnIndex; }
+
+	/** Returns the index into the owning topology's spawn keys, or INDEX_NONE where the run could not name the spawn. */
+	int32 GetSpawnKeyIndex() const { return SpawnKeyIndex; }
+
 	bool IsProcedural() const { return CreatedAtInstructionIndex != INDEX_NONE; }
 
 
@@ -208,6 +212,9 @@ protected:
 
 	UPROPERTY(BlueprintReadOnly, Transient, Category = RigElement, meta = (AllowPrivateAccess = "true"))
 	int32 SpawnIndex = INDEX_NONE;
+
+	// Index into the owning FRigHierarchyTopology::SpawnKeys, valid only beside that table.
+	int32 SpawnKeyIndex = INDEX_NONE;
 
 	// Index into the child cache offset and count table in URigHierarchy.
 	int32 ChildCacheIndex = INDEX_NONE;

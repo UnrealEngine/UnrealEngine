@@ -84,10 +84,12 @@ void FRigBaseElement::Load(FArchive& Ar, URigHierarchy* OwnerHierarchy, const FR
 void FRigBaseElement::InitializeFrom(FRigHierarchyTopology* InTopology, const URigHierarchy* InOtherHierarchy, const FRigBaseElement* InOtherElement)
 {
 	Key = InOtherElement->Key;
+	// Dense indices, valid because FRigHierarchyTopology::CopyFrom is the only caller and copies the tables first.
 	Index = InOtherElement->Index;
 	SubIndex = InOtherElement->SubIndex;
 	CreatedAtInstructionIndex = InOtherElement->CreatedAtInstructionIndex;
 	SpawnIndex = InOtherElement->SpawnIndex;
+	SpawnKeyIndex = InOtherElement->SpawnKeyIndex;
 	ComponentStorageIndex = InOtherElement->ComponentStorageIndex;
 }
 
