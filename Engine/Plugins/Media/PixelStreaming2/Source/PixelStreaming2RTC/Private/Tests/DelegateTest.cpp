@@ -240,7 +240,7 @@ namespace UE::PixelStreaming2
 				OnAudioTrackClosedNativeDelegate.With(StreamerName, Any<FString>(), !bIsRemote);
 			}
 
-			CreateSingleDelegateTest<decltype(Delegates->OnStatValueChangedNative), TOptional<FString>, TOptional<FName>, TOptional<UE::PixelStreaming2::FStatVariant>>(DelegatesMap, Delegates->OnStatValueChangedNative, TEXT("OnStatValueChangedNative"))->Times(AtLeast(1)).With(Any<FString>(), Any<FName>(), Any<UE::PixelStreaming2::FStatVariant>());
+			CreateSingleDelegateTest<decltype(Delegates->OnStatChangedNative), TOptional<FString>, TOptional<FName>, TOptional<float>>(DelegatesMap, Delegates->OnStatChangedNative, TEXT("OnStatChangedNative"))->Times(AtLeast(1)).With(Any<FString>(), Any<FName>(), Any<float>());
 			CreateSingleDelegateTest<decltype(Delegates->OnFallbackToSoftwareEncodingNative)>(DelegatesMap, Delegates->OnFallbackToSoftwareEncodingNative, TEXT("OnFallbackToSoftwareEncodingNative"))->Times(Exactly(Config.SoftwareEncodingCount));
 
 			return true;

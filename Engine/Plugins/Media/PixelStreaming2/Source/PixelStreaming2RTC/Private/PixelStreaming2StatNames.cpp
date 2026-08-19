@@ -6,14 +6,11 @@ namespace PixelStreaming2StatNames
 	// Calculated stats
 	const FName Bitrate = FName(TEXT("bitrate"));
 	const FName BitrateMegabits = FName(TEXT("bitrateMbits"));
-	const FName BitrateKilobits = FName(TEXT("bitrateKbits"));
 	const FName TargetBitrateMegabits = FName(TEXT("targetBitrateMbits"));
-	const FName TargetBitrateKilobits = FName(TEXT("targetBitrateKbits"));
 	const FName MeanSendDelay = FName(TEXT("captureToSend"));
 	const FName SourceFps = FName(TEXT("captureFps"));
 	const FName Fps = FName(TEXT("captureFps"));
 	const FName MeanEncodeTime = FName(TEXT("encodeTime"));
-	const FName MeanDecodeTime = FName(TEXT("decodeTime"));
 	const FName EncodedFramesPerSecond = FName(TEXT("encodeFps"));
 	const FName DecodedFramesPerSecond = FName(TEXT("decodeFps"));
 	const FName MeanQPPerSecond = FName(TEXT("qp"));
@@ -22,8 +19,6 @@ namespace PixelStreaming2StatNames
 
 	// WebRTC stats
 	const FName JitterBufferDelay = FName(TEXT("jitterBufferDelay"));
-	const FName JitterBufferEmittedCount = FName(TEXT("jitterBufferEmittedCount"));
-	const FName MeanJitterBufferDelay = FName(TEXT("meanJitterBufferDelay"));
 	const FName FramesSent = FName(TEXT("framesSent"));
 	const FName FramesReceived = FName(TEXT("framesReceived"));
 	const FName FramesPerSecond = FName(TEXT("framesPerSecond"));
@@ -53,7 +48,6 @@ namespace PixelStreaming2StatNames
 	const FName BytesReceived = FName(TEXT("bytesReceived"));
 	const FName QPSum = FName(TEXT("qpSum"));
 	const FName TotalEncodeTime = FName(TEXT("totalEncodeTime"));
-	const FName TotalDecodeTime = FName(TEXT("totalDecodeTime"));
 	const FName TotalPacketSendDelay = FName(TEXT("totalPacketSendDelay"));
 	const FName FramesEncoded = FName(TEXT("framesEncoded"));
 	const FName AvgSendDelay = FName(TEXT("packetSendDelay"));

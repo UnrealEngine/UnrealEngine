@@ -28,9 +28,9 @@ namespace UE::PixelStreaming2
 	class FStatGroup
 	{
 	public:
-		FStatGroup(const FString& CategoryName)
+		FStatGroup(FName CategoryName)
 			: GroupName(CategoryName)
-			, CategoryCanvasItem(FVector2D(0, 0), FText::FromString(FString::Printf(TEXT("---%s---"), *CategoryName)), FSlateFontInfo(FSlateFontInfo(UEngine::GetSmallFont(), 12)), FLinearColor(0, 0.9f, 0.1f))
+			, CategoryCanvasItem(FVector2D(0, 0), FText::FromString(FString::Printf(TEXT("---%s---"), *CategoryName.ToString())), FSlateFontInfo(FSlateFontInfo(UEngine::GetSmallFont(), 12)), FLinearColor(0, 0.9f, 0.1f))
 		{
 			CategoryCanvasItem.EnableShadow(FLinearColor::Black);
 		}
@@ -40,7 +40,7 @@ namespace UE::PixelStreaming2
 		TMap<FName, FRenderableStat>& GetStoredStats() { return StoredStats; }
 
 	private:
-		FString						 GroupName;
+		FName						 GroupName;
 		TMap<FName, FRenderableStat> StoredStats;
 
 	public:
@@ -59,14 +59,14 @@ namespace UE::PixelStreaming2
 			PlayerIdCanvasItem.EnableShadow(FLinearColor::Black);
 		};
 
-		bool					   StoreStat(const FString& StatCategory, FStat& StatToStore);
-		TOptional<FStat>		   GetStat(const FString& StatCategory, FName StatToQuery);
-		TMap<FString, FStatGroup>& GetStatGroups() { return StatGroups; }
+		bool					 StoreStat(FName StatCategory, FStat& StatToStore);
+		bool					 GetStat(FName StatCategory, FName StatToQuery, double& OutValue);
+		TMap<FName, FStatGroup>& GetStatGroups() { return StatGroups; }
 
 	private:
-		int						  DisplayId = 0;
-		FString					  AssociatedPlayer;
-		TMap<FString, FStatGroup> StatGroups;
+		int						DisplayId = 0;
+		FString					AssociatedPlayer;
+		TMap<FName, FStatGroup> StatGroups;
 
 	public:
 		FCanvasTextItem PlayerIdCanvasItem;
@@ -86,9 +86,10 @@ namespace UE::PixelStreaming2
 		static FStats*			Get();
 
 		FStats(const FStats&) = delete;
+		bool QueryPeerStat(const FString& PlayerId, FName StatCategory, FName StatToQuery, double& OutValue);
 		void RemovePeerStats(const FString& PlayerId);
 		void RemoveAllPeerStats();
-		void StorePeerStat(const FString& PlayerId, const FString& StatCategory, FStat Stat);
+		void StorePeerStat(const FString& PlayerId, FName StatCategory, FStat Stat);
 		void StoreApplicationStat(FStat PeerStat);
 		void RemoveAllApplicationStats();
 		void Tick(float DeltaTime);
@@ -109,8 +110,6 @@ namespace UE::PixelStreaming2
 		// Begin IPixelStreaming2Stats interface
 		friend class IPixelStreaming2Stats;
 		void GraphValue(FName InName, float Value, int InSamples, float InMinRange, float InMaxRange, float InRefValue = 0.0f) override;
-		void AddPeerStat(const FString& InPeerId, const FString& InStatCategory, FName InStatName, const FStatVariant& InStatValue) override;
-		TMap<FString, UE::PixelStreaming2::FStatVariant> QueryPeerStat(const FString& InPeerId, FName InStatName) override;
 		// End IPixelStreaming2Stats interface
 
 	private:
@@ -120,7 +119,7 @@ namespace UE::PixelStreaming2
 		void UpdateConsoleAutoComplete(TArray<FAutoCompleteCommand>& AutoCompleteList);
 
 		void PollPixelStreaming2Settings();
-		void FireStatChanged(const FString& PlayerId, FName StatName, FStatVariant StatVariant);
+		void FireStatChanged(const FString& PlayerId, FName StatName, float StatValue);
 		void GraphValue_GameThread(FName InName, float Value, int InSamples, float InMinRange, float InMaxRange, float InRefValue);
 		void AddCanvasTile_GameThread(FName Name, const FCanvasTileItem& Tile);
 

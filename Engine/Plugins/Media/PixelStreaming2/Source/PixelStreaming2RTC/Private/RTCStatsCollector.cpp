@@ -4,66 +4,16 @@
 
 #include "Logging.h"
 #include "PixelStreaming2PluginSettings.h"
-#include "PixelStreaming2StatCategories.h"
 #include "PixelStreaming2StatNames.h"
 #include "EpicRtcStreamer.h"
-#include "Templates/Overload.h"
 #include "UtilsString.h"
-#include "UtilsTemplates.h"
 #include "Stats.h"
 
 namespace UE::PixelStreaming2
 {
-	namespace Private
-	{
-		// The name of the type a stat variant is currently holding, for diagnostics.
-		FString GetStatVariantTypeName(const FStatVariant& Variant)
-		{
-			auto TypeNameVisitor = UE::Overload(
-				[](TYPE_OF_NULLPTR) -> FString
-				{
-					return TEXT("TYPE_OF_NULLPTR");
-				},
-				[](const FString&) -> FString
-				{
-					return TEXT("FString");
-				},
-				[](double) -> FString
-				{
-					return TEXT("double");
-				},
-				[](bool) -> FString
-				{
-					return TEXT("bool");
-				},
-				[]<typename T>(const T&) -> FString
-				{
-					static_assert(TAlwaysFalse_V<T>, "Unhandled FStatVariant alternative. Add an overload for it above.");
-					return {};
-				});
-
-			return ::Visit(TypeNameVisitor, Variant);
-		}
-	} // namespace Private
-
 	/**
 	 * ---------- FStat ----------
 	 */
-
-	FStat FStat::Numeric(FStatConfig Config, double InitialValue, int NDecimalPlacesToPrint, bool bSmooth)
-	{
-		return FStat(Config, InitialValue, NDecimalPlacesToPrint, bSmooth);
-	}
-
-	FStat FStat::Textual(FStatConfig Config, FString InitialValue)
-	{
-		return FStat(Config, InitialValue);
-	}
-
-	FStat FStat::Boolean(FStatConfig Config, bool bInitialValue)
-	{
-		return FStat(Config, bInitialValue);
-	}
 
 	FStat::FStat(FStatConfig Config, double InitialValue, int NDecimalPlacesToPrint, bool bSmooth)
 		: Name(Config.Name)
@@ -93,68 +43,129 @@ namespace UE::PixelStreaming2
 		checkf(!(Config.DisplayFlags & EDisplayFlags::GRAPH), TEXT("Boolean based stats cannot be graphed"));
 	}
 
+	FStat::FStat(const FStat& Other)
+		: Name(Other.Name)
+		, DisplayFlags(Other.DisplayFlags)
+		, Alias(Other.Alias)
+		, NDecimalPlacesToPrint(Other.NDecimalPlacesToPrint)
+		, bSmooth(Other.bSmooth)
+		, StatVariant(Other.StatVariant)
+	{
+	}
+
+	bool FStat::IsNumeric() const
+	{
+		return StatVariant.GetIndex() == FStatVariant::IndexOfType<double>();
+	}
+
+	bool FStat::IsTextual() const
+	{
+		return StatVariant.GetIndex() == FStatVariant::IndexOfType<FString>();
+	}
+
+	bool FStat::IsBoolean() const
+	{
+		return StatVariant.GetIndex() == FStatVariant::IndexOfType<bool>();
+	}
+
 	FString FStat::ToString()
 	{
-		auto ToStringVisitor = UE::Overload(
-			[](TYPE_OF_NULLPTR) -> FString
+		switch (StatVariant.GetIndex())
+		{
+			case FStatVariant::IndexOfType<FString>():
 			{
+				return StatVariant.Get<FString>();
+			}
+			case FStatVariant::IndexOfType<double>():
+			{
+				return FString::Printf(TEXT("%.*f"), NDecimalPlacesToPrint, StatVariant.Get<double>());
+			}
+			case FStatVariant::IndexOfType<bool>():
+			{
+				return FString::Printf(TEXT("%s"), StatVariant.Get<bool>() ? TEXT("true") : TEXT("false"));
+			}
+			default:
 				checkNoEntry();
-				return {};
-			},
-			[](const FString& Value) -> FString
-			{
-				return Value;
-			},
-			[this](double Value) -> FString
-			{
-				return FString::Printf(TEXT("%.*f"), NDecimalPlacesToPrint, Value);
-			},
-			[](bool bValue) -> FString
-			{
-				return bValue ? TEXT("true") : TEXT("false");
-			},
-			[]<typename T>(const T&) -> FString
-			{
-				static_assert(Private::TAlwaysFalse_V<T>, "Unhandled FStatVariant alternative. Add an overload for it above.");
-				return {};
-			});
-
-		return ::Visit(ToStringVisitor, StatVariant);
+				return TEXT("");
+		}
 	}
 
 	bool FStat::SetValue(FStatVariant ValueVariant)
 	{
-		if (ValueVariant.IsType<TYPE_OF_NULLPTR>())
+		if (ValueVariant.GetIndex() == FStatVariant::IndexOfType<TYPE_OF_NULLPTR>())
 		{
 			return false;
 		}
 
 		if (ValueVariant.GetIndex() != StatVariant.GetIndex())
 		{
-			UE_LOGFMT(LogPixelStreaming2RTC, Warning, "Attempted to assign a {0} to a {1} stat!. The operation wasn't successful!", Private::GetStatVariantTypeName(ValueVariant), Private::GetStatVariantTypeName(StatVariant));
+			FString ValueVariantType = TEXT("TYPE_OF_NULLPTR");
+			switch (ValueVariant.GetIndex())
+			{
+				case FStatVariant::IndexOfType<FString>():
+				{
+					ValueVariantType = TEXT("FString");
+					break;
+				}
+				case FStatVariant::IndexOfType<double>():
+				{
+					ValueVariantType = TEXT("double");
+					break;
+				}
+				case FStatVariant::IndexOfType<bool>():
+				{
+					ValueVariantType = TEXT("bool");
+					break;
+				}
+				default:
+					checkNoEntry();
+					break;
+			}
+
+			FString StatVariantType = TEXT("TYPE_OF_NULLPTR");
+			switch (StatVariant.GetIndex())
+			{
+				case FStatVariant::IndexOfType<FString>():
+				{
+					StatVariantType = TEXT("FString");
+					break;
+				}
+				case FStatVariant::IndexOfType<double>():
+				{
+					StatVariantType = TEXT("double");
+					break;
+				}
+				case FStatVariant::IndexOfType<bool>():
+				{
+					StatVariantType = TEXT("bool");
+					break;
+				}
+				default:
+					checkNoEntry();
+					break;
+			}
+
+			UE_LOGFMT(LogPixelStreaming2RTC, Warning, "Attempted to assign a {0} to a {1} stat!. The operation wasn't successful!", ValueVariantType, StatVariantType);
 			return false;
 		}
 
 		PrevStatVariant = StatVariant;
 
-		auto SetValueVisitor = UE::Overload(
-			[](TYPE_OF_NULLPTR) -> bool
+		switch (ValueVariant.GetIndex())
+		{
+			case FStatVariant::IndexOfType<FString>():
 			{
-				// Filtered out above, so this alternative can never reach the visitor.
-				checkNoEntry();
-				return false;
-			},
-			[this](const FString& NewValue) -> bool
-			{
-				const FString PrevValue = StatVariant.Get<FString>();
+				FString PrevValue = StatVariant.Get<FString>();
+				FString NewValue = ValueVariant.Get<FString>();
 
 				StatVariant.Set<FString>(NewValue);
 
 				return PrevValue != NewValue;
-			},
-			[this](double NewValue) -> bool
+			}
+			case FStatVariant::IndexOfType<double>():
 			{
-				const double PrevValue = StatVariant.Get<double>();
+				double PrevValue = StatVariant.Get<double>();
+				double NewValue = ValueVariant.Get<double>();
 
 				if (bSmooth)
 				{
@@ -175,33 +186,26 @@ namespace UE::PixelStreaming2
 				StatVariant.Set<double>(NewValue);
 
 				return PrevValue != NewValue;
-			},
-			[this](bool bNewValue) -> bool
+			}
+			case FStatVariant::IndexOfType<bool>():
 			{
-				const bool bPrevValue = StatVariant.Get<bool>();
+				bool PrevValue = StatVariant.Get<bool>();
+				bool NewValue = ValueVariant.Get<bool>();
 
-				StatVariant.Set<bool>(bNewValue);
+				StatVariant.Set<bool>(NewValue);
 
-				return bPrevValue != bNewValue;
-			},
-			[]<typename T>(const T&) -> bool
-			{
-				static_assert(Private::TAlwaysFalse_V<T>, "Unhandled FStatVariant alternative. Add an overload for it above.");
+				return PrevValue != NewValue;
+			}
+			default:
+				checkNoEntry();
 				return false;
-			});
-
-		return ::Visit(SetValueVisitor, ValueVariant);
-	}
-
-	FStatVariant FStat::GetValueVariant() const 
-	{ 
-		return StatVariant; 
+		}
 	}
 
 	template <>
 	FString FStat::GetValue()
 	{
-		if (!StatVariant.IsType<FString>())
+		if (!IsTextual())
 		{
 			checkf(false, TEXT("Tried to get a string value from a non-string stat!"));
 			return TEXT("");
@@ -213,7 +217,7 @@ namespace UE::PixelStreaming2
 	template <>
 	double FStat::GetValue()
 	{
-		if (!StatVariant.IsType<double>())
+		if (!IsNumeric())
 		{
 			checkf(false, TEXT("Tried to get a numeric value from a non-numeric stat!"));
 			return -1.f;
@@ -225,7 +229,7 @@ namespace UE::PixelStreaming2
 	template <>
 	bool FStat::GetValue()
 	{
-		if (!StatVariant.IsType<bool>())
+		if (!IsBoolean())
 		{
 			checkf(false, TEXT("Tried to get a boolean value from a non-boolean stat!"));
 			return false;
@@ -237,7 +241,7 @@ namespace UE::PixelStreaming2
 	template <>
 	FString FStat::GetPrevValue()
 	{
-		if (!PrevStatVariant.IsType<FString>())
+		if (PrevStatVariant.GetIndex() != FStatVariant::IndexOfType<FString>())
 		{
 			checkf(false, TEXT("Tried to get a string value from a non-string stat!"));
 			return TEXT("");
@@ -249,7 +253,7 @@ namespace UE::PixelStreaming2
 	template <>
 	double FStat::GetPrevValue()
 	{
-		if (!PrevStatVariant.IsType<double>())
+		if (!IsNumeric())
 		{
 			checkf(false, TEXT("Tried to get a numeric value from a non-numeric stat!"));
 			return -1.f;
@@ -261,7 +265,7 @@ namespace UE::PixelStreaming2
 	template <>
 	bool FStat::GetPrevValue()
 	{
-		if (!PrevStatVariant.IsType<bool>())
+		if (!IsBoolean())
 		{
 			checkf(false, TEXT("Tried to get a boolean value from a non-boolean stat!"));
 			return false;
@@ -334,7 +338,7 @@ namespace UE::PixelStreaming2
 		: AssociatedPlayerId(PlayerId)
 		, LastCalculationCycles(FPlatformTime::Cycles64())
 		, bIsEnabled(!UPixelStreaming2PluginSettings::CVarWebRTCDisableStats.GetValueOnAnyThread())
-		, CandidatePairStatsSink(MakeUnique<FCandidatePairStatsSink>(PixelStreaming2StatCategories::CandidatePair))
+		, CandidatePairStatsSink(MakeUnique<FCandidatePairStatsSink>(FName(*RTCStatCategories::CandidatePair)))
 	{
 	}
 
@@ -362,7 +366,7 @@ namespace UE::PixelStreaming2
 			// Process video source stats
 			if (!VideoSourceSinks.Contains(i))
 			{
-				FString SinkName = FString::Printf(TEXT("%ls [%llu]"), *PixelStreaming2StatCategories::VideoSource, i);
+				FName SinkName = FName(*FString::Printf(TEXT("%s [%llu]"), *RTCStatCategories::VideoSource, i));
 				VideoSourceSinks.Add(i, MakeUnique<FVideoSourceStatsSink>(SinkName));
 			}
 
@@ -371,7 +375,7 @@ namespace UE::PixelStreaming2
 			// Process video codec stats
 			if (!VideoCodecSinks.Contains(i))
 			{
-				FString SinkName = FString::Printf(TEXT("%ls [%llu]"), *PixelStreaming2StatCategories::VideoCodec, i);
+				FName SinkName = FName(*FString::Printf(TEXT("%s [%llu]"), *RTCStatCategories::VideoCodec, i));
 				VideoCodecSinks.Add(i, MakeUnique<FVideoCodecStatsSink>(SinkName));
 			}
 
@@ -390,7 +394,7 @@ namespace UE::PixelStreaming2
 
 				if (!SsrcSinks.Contains(RtpStats._local._ssrc))
 				{
-					FString SinkName = FString::Printf(TEXT("%ls [%llu] (%ls)"), *PixelStreaming2StatCategories::LocalVideoTrack, i, *ToString(RtpStats._local._rid));
+					FName SinkName = FName(*FString::Printf(TEXT("%s [%llu] (%s)"), *RTCStatCategories::LocalVideoTrack, i, *ToString(RtpStats._local._rid)));
 					SsrcSinks.Add(RtpStats._local._ssrc, MakeUnique<FRTPLocalVideoTrackStatsSink>(SinkName));
 				}
 
@@ -406,7 +410,7 @@ namespace UE::PixelStreaming2
 			// Process audio source stats
 			if (!AudioSourceSinks.Contains(i))
 			{
-				FString SinkName = FString::Printf(TEXT("%ls [%llu]"), *PixelStreaming2StatCategories::AudioSource, i);
+				FName SinkName = FName(*FString::Printf(TEXT("%s [%llu]"), *RTCStatCategories::AudioSource, i));
 				AudioSourceSinks.Add(i, MakeUnique<FAudioSourceStatsSink>(SinkName));
 			}
 
@@ -415,7 +419,7 @@ namespace UE::PixelStreaming2
 			// Process audio codec stats
 			if (!AudioCodecSinks.Contains(i))
 			{
-				FString SinkName = FString::Printf(TEXT("%ls [%llu]"), *PixelStreaming2StatCategories::AudioCodec, i);
+				FName SinkName = FName(*FString::Printf(TEXT("%s [%llu]"), *RTCStatCategories::AudioCodec, i));
 				AudioCodecSinks.Add(i, MakeUnique<FAudioCodecStatsSink>(SinkName));
 			}
 
@@ -432,7 +436,7 @@ namespace UE::PixelStreaming2
 
 			if (!SsrcSinks.Contains(RtpStats._local._ssrc))
 			{
-				FString SinkName = FString::Printf(TEXT("%ls [%llu] (%ls)"), *PixelStreaming2StatCategories::LocalAudioTrack, i, *ToString(RtpStats._local._rid));
+				FName SinkName = FName(*FString::Printf(TEXT("%s [%llu] (%s)"), *RTCStatCategories::LocalAudioTrack, i, *ToString(RtpStats._local._rid)));
 				SsrcSinks.Add(RtpStats._local._ssrc, MakeUnique<FRTPLocalAudioTrackStatsSink>(SinkName));
 			}
 
@@ -450,13 +454,13 @@ namespace UE::PixelStreaming2
 				RemoteVideoTrackSinks.Add(i, {});
 			}
 
-			TMap<uint32, TUniquePtr<FRTPRemoteVideoTrackStatsSink>>& SsrcSinks = RemoteVideoTrackSinks[i];
+			TMap<uint32, TUniquePtr<FRTPRemoteTrackStatsSink>>& SsrcSinks = RemoteVideoTrackSinks[i];
 			const EpicRtcRemoteTrackRtpStats&					RtpStats = RemoteVideoTrackStats._rtp;
 
 			if (!SsrcSinks.Contains(RtpStats._local._ssrc))
 			{
-				FString SinkName = FString::Printf(TEXT("%ls [%llu] (%u)"), *PixelStreaming2StatCategories::RemoteVideoTrack, i, RtpStats._local._ssrc);
-				SsrcSinks.Add(RtpStats._local._ssrc, MakeUnique<FRTPRemoteVideoTrackStatsSink>(SinkName));
+				FName SinkName = FName(*FString::Printf(TEXT("%s [%llu] (%u)"), *RTCStatCategories::RemoteVideoTrack, i, RtpStats._local._ssrc));
+				SsrcSinks.Add(RtpStats._local._ssrc, MakeUnique<FRTPRemoteTrackStatsSink>(SinkName));
 			}
 
 			SsrcSinks[RtpStats._local._ssrc]->Process(RtpStats, AssociatedPlayerId, SecondsDelta);
@@ -473,13 +477,13 @@ namespace UE::PixelStreaming2
 				RemoteAudioTrackSinks.Add(i, {});
 			}
 
-			TMap<uint32, TUniquePtr<FRTPRemoteAudioTrackStatsSink>>& SsrcSinks = RemoteAudioTrackSinks[i];
+			TMap<uint32, TUniquePtr<FRTPRemoteTrackStatsSink>>& SsrcSinks = RemoteAudioTrackSinks[i];
 			const EpicRtcRemoteTrackRtpStats&					RtpStats = RemoteAudioTrackStats._rtp;
 
 			if (!SsrcSinks.Contains(RtpStats._local._ssrc))
 			{
-				FString SinkName = FString::Printf(TEXT("%ls [%llu] (%u)"), *PixelStreaming2StatCategories::RemoteAudioTrack, i, RtpStats._local._ssrc);
-				SsrcSinks.Add(RtpStats._local._ssrc, MakeUnique<FRTPRemoteAudioTrackStatsSink>(SinkName));
+				FName SinkName = FName(*FString::Printf(TEXT("%s [%llu] (%u)"), *RTCStatCategories::RemoteAudioTrack, i, RtpStats._local._ssrc));
+				SsrcSinks.Add(RtpStats._local._ssrc, MakeUnique<FRTPRemoteTrackStatsSink>(SinkName));
 			}
 
 			SsrcSinks[RtpStats._local._ssrc]->Process(RtpStats, AssociatedPlayerId, SecondsDelta);
@@ -493,7 +497,7 @@ namespace UE::PixelStreaming2
 			// Process data track stats
 			if (!DataTrackSinks.Contains(i))
 			{
-				FString SinkName = FString::Printf(TEXT("%ls [%llu]"), *PixelStreaming2StatCategories::DataChannel, i);
+				FName SinkName = FName(*FString::Printf(TEXT("%s [%llu]"), *RTCStatCategories::DataChannel, i));
 				DataTrackSinks.Add(i, MakeUnique<FDataTrackStatsSink>(SinkName));
 			}
 
@@ -521,68 +525,88 @@ namespace UE::PixelStreaming2
 	/**
 	 * ---------- FRTPLocalVideoTrackSink ----------
 	 */
-	FRTCStatsCollector::FRTPLocalVideoTrackStatsSink::FRTPLocalVideoTrackStatsSink(const FString& InCategory)
+	FRTCStatsCollector::FRTPLocalVideoTrackStatsSink::FRTPLocalVideoTrackStatsSink(FName InCategory)
 		: FStatsSink(InCategory)
 	{
 		// These stats will be extracted from the stat reports and emitted straight to screen
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::FirCount }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::PliCount }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::NackCount }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::RetransmittedBytesSent }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::TotalEncodeBytesTarget }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::KeyFramesEncoded }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::FrameWidth }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::FrameHeight }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::HugeFramesSent }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::PacketsLost }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::Jitter }, 0.f, 2));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::RoundTripTime }, 0.f, 2));
-		AddStat(FStat::Textual({ .Name = PixelStreaming2StatNames::EncoderImplementation }));
-		AddStat(FStat::Textual({ .Name = PixelStreaming2StatNames::QualityLimitationReason }));
-		AddStat(FStat::Textual({ .Name = PixelStreaming2StatNames::Rid }));
+		Stats.Add(PixelStreaming2StatNames::FirCount, FStat({ .Name = PixelStreaming2StatNames::FirCount }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::PliCount, FStat({ .Name = PixelStreaming2StatNames::PliCount }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::NackCount, FStat({ .Name = PixelStreaming2StatNames::NackCount }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::RetransmittedBytesSent, FStat({ .Name = PixelStreaming2StatNames::RetransmittedBytesSent }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::TotalEncodeBytesTarget, FStat({ .Name = PixelStreaming2StatNames::TotalEncodeBytesTarget }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::KeyFramesEncoded, FStat({ .Name = PixelStreaming2StatNames::KeyFramesEncoded }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::FrameWidth, FStat({ .Name = PixelStreaming2StatNames::FrameWidth }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::FrameHeight, FStat({ .Name = PixelStreaming2StatNames::FrameHeight }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::HugeFramesSent, FStat({ .Name = PixelStreaming2StatNames::HugeFramesSent }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::PacketsLost, FStat({ .Name = PixelStreaming2StatNames::PacketsLost }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::Jitter, FStat({ .Name = PixelStreaming2StatNames::Jitter }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::RoundTripTime, FStat({ .Name = PixelStreaming2StatNames::RoundTripTime }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::EncoderImplementation, FStat({ .Name = PixelStreaming2StatNames::EncoderImplementation }, FString(TEXT(""))));
+		Stats.Add(PixelStreaming2StatNames::QualityLimitationReason, FStat({ .Name = PixelStreaming2StatNames::QualityLimitationReason }, FString(TEXT(""))));
+		Stats.Add(PixelStreaming2StatNames::Rid, FStat({ .Name = PixelStreaming2StatNames::Rid }, FString(TEXT(""))));
 
 		// These are values used to calculate extra values (stores time deltas etc)
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::TargetBitrate, .DisplayFlags = EDisplayFlags::HIDDEN }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::FramesSent, .DisplayFlags = EDisplayFlags::HIDDEN }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::BytesSent, .DisplayFlags = EDisplayFlags::HIDDEN }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::QPSum, .DisplayFlags = EDisplayFlags::HIDDEN }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::TotalEncodeTime, .DisplayFlags = EDisplayFlags::HIDDEN }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::FramesEncoded, .DisplayFlags = EDisplayFlags::HIDDEN }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::TotalPacketSendDelay, .DisplayFlags = EDisplayFlags::HIDDEN }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::PacketsSent, .DisplayFlags = EDisplayFlags::HIDDEN }));
+		Stats.Add(PixelStreaming2StatNames::TargetBitrate, FStat({ .Name = PixelStreaming2StatNames::TargetBitrate, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::FramesSent, FStat({ .Name = PixelStreaming2StatNames::FramesSent, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::FramesReceived, FStat({ .Name = PixelStreaming2StatNames::FramesReceived, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::BytesSent, FStat({ .Name = PixelStreaming2StatNames::BytesSent, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::BytesReceived, FStat({ .Name = PixelStreaming2StatNames::BytesReceived, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::QPSum, FStat({ .Name = PixelStreaming2StatNames::QPSum, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::TotalEncodeTime, FStat({ .Name = PixelStreaming2StatNames::TotalEncodeTime, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::FramesEncoded, FStat({ .Name = PixelStreaming2StatNames::FramesEncoded, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::FramesDecoded, FStat({ .Name = PixelStreaming2StatNames::FramesDecoded, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::TotalPacketSendDelay, FStat({ .Name = PixelStreaming2StatNames::TotalPacketSendDelay, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::PacketsSent, FStat({ .Name = PixelStreaming2StatNames::PacketsSent, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
 
 		// Calculated stats below:
-		// FramesSent Per Second
+		// FrameSent Per Second
 		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
-			FStat* SrcStat = StatSource.Get(PixelStreaming2StatNames::FramesSent);
-			if (SrcStat && SrcStat->GetValue<double>() > 0)
+			FStat* FramesSentStat = StatSource.Get(PixelStreaming2StatNames::FramesSent);
+			if (FramesSentStat && FramesSentStat->GetValue<double>() > 0)
 			{
-				const double PerSecond = (SrcStat->GetValue<double>() - SrcStat->GetPrevValue<double>()) / Period;
-				return FStat::Numeric({ .Name = PixelStreaming2StatNames::FramesSentPerSecond, .DisplayFlags = static_cast<EDisplayFlags>(EDisplayFlags::TEXT | EDisplayFlags::GRAPH) }, PerSecond);
+				const double FramesSentPerSecond = (FramesSentStat->GetValue<double>() - FramesSentStat->GetPrevValue<double>()) * Period;
+				return FStat({ .Name = PixelStreaming2StatNames::FramesSentPerSecond, .DisplayFlags = static_cast<EDisplayFlags>(EDisplayFlags::TEXT | EDisplayFlags::GRAPH) }, FramesSentPerSecond);
+			}
+			return {};
+		});
+
+		// FramesReceived Per Second
+		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
+			FStat* FramesReceivedStat = StatSource.Get(PixelStreaming2StatNames::FramesReceived);
+			if (FramesReceivedStat && FramesReceivedStat->GetValue<double>() > 0)
+			{
+				const double FramesReceivedPerSecond = (FramesReceivedStat->GetValue<double>() - FramesReceivedStat->GetPrevValue<double>()) * Period;
+				return FStat({
+								 .Name = PixelStreaming2StatNames::FramesReceivedPerSecond,
+							 },
+					FramesReceivedPerSecond);
 			}
 			return {};
 		});
 
 		// Megabits sent Per Second
 		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
-			FStat* SrcStat = StatSource.Get(PixelStreaming2StatNames::BytesSent);
-			if (SrcStat && SrcStat->GetValue<double>() > 0)
+			FStat* BytesSentStat = StatSource.Get(PixelStreaming2StatNames::BytesSent);
+			if (BytesSentStat && BytesSentStat->GetValue<double>() > 0)
 			{
-				const double PerSecond = (SrcStat->GetValue<double>() - SrcStat->GetPrevValue<double>()) / Period;
-				const double MegabitsPerSecond = PerSecond / 1'000'000.0 * 8.0;
-				return FStat::Numeric({ .Name = PixelStreaming2StatNames::BitrateMegabits }, MegabitsPerSecond, 2);
+				const double BytesSentPerSecond = (BytesSentStat->GetValue<double>() - BytesSentStat->GetPrevValue<double>()) * Period;
+				const double MegabitsPerSecond = BytesSentPerSecond / 1'000'000.0 * 8.0;
+				return FStat({
+								 .Name = PixelStreaming2StatNames::BitrateMegabits,
+							 },
+					MegabitsPerSecond, 2);
 			}
 			return {};
 		});
 
 		// Bits sent Per Second
 		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
-			FStat* SrcStat = StatSource.Get(PixelStreaming2StatNames::BytesSent);
-			if (SrcStat && SrcStat->GetValue<double>() > 0)
+			FStat* BytesSentStat = StatSource.Get(PixelStreaming2StatNames::BytesSent);
+			if (BytesSentStat && BytesSentStat->GetValue<double>() > 0)
 			{
-				const double PerSecond = (SrcStat->GetValue<double>() - SrcStat->GetPrevValue<double>()) / Period;
-				const double BitsPerSecond = PerSecond * 8.0;
-				return FStat::Numeric({ .Name = PixelStreaming2StatNames::Bitrate, .DisplayFlags = EDisplayFlags::HIDDEN }, BitsPerSecond);
+				const double BytesSentPerSecond = (BytesSentStat->GetValue<double>() - BytesSentStat->GetPrevValue<double>()) * Period;
+				const double BitsPerSecond = BytesSentPerSecond * 8.0;
+				return FStat({ .Name = PixelStreaming2StatNames::Bitrate, .DisplayFlags = EDisplayFlags::HIDDEN }, BitsPerSecond);
 			}
 			return {};
 		});
@@ -594,32 +618,55 @@ namespace UE::PixelStreaming2
 			{
 				const double TargetBps = (TargetBpsStats->GetValue<double>() + TargetBpsStats->GetPrevValue<double>()) * 0.5f;
 				const double MegabitsPerSecond = TargetBps / 1'000'000.0;
-				return FStat::Numeric({ .Name = PixelStreaming2StatNames::TargetBitrateMegabits }, MegabitsPerSecond, 2);
+				return FStat({ .Name = PixelStreaming2StatNames::TargetBitrateMegabits }, MegabitsPerSecond, 2);
+			}
+			return {};
+		});
+
+		// Megabits received Per Second
+		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
+			FStat* BytesReceivedStat = StatSource.Get(PixelStreaming2StatNames::BytesReceived);
+			if (BytesReceivedStat && BytesReceivedStat->GetValue<double>() > 0)
+			{
+				const double BytesReceivedPerSecond = (BytesReceivedStat->GetValue<double>() - BytesReceivedStat->GetPrevValue<double>()) * Period;
+				const double MegabitsPerSecond = BytesReceivedPerSecond / 1000.0 * 8.0;
+				return FStat({ .Name = PixelStreaming2StatNames::Bitrate }, MegabitsPerSecond, 2);
 			}
 			return {};
 		});
 
 		// Encoded fps
 		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
-			FStat* SrcStat = StatSource.Get(PixelStreaming2StatNames::FramesEncoded);
-			if (SrcStat && SrcStat->GetValue<double>() > 0)
+			FStat* EncodedFramesStat = StatSource.Get(PixelStreaming2StatNames::FramesEncoded);
+			if (EncodedFramesStat && EncodedFramesStat->GetValue<double>() > 0)
 			{
-				const double PerSecond = (SrcStat->GetValue<double>() - SrcStat->GetPrevValue<double>()) / Period;
-				return FStat::Numeric({ .Name = PixelStreaming2StatNames::EncodedFramesPerSecond }, PerSecond);
+				const double EncodedFramesPerSecond = (EncodedFramesStat->GetValue<double>() - EncodedFramesStat->GetPrevValue<double>()) * Period;
+				return FStat({ .Name = PixelStreaming2StatNames::EncodedFramesPerSecond }, EncodedFramesPerSecond);
 			}
 			return {};
 		});
 
-		// Avg QP Per Frame
+		// Decoded fps
+		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
+			FStat* DecodedFramesStat = StatSource.Get(PixelStreaming2StatNames::FramesDecoded);
+			if (DecodedFramesStat && DecodedFramesStat->GetValue<double>() > 0)
+			{
+				const double DecodedFramesPerSecond = (DecodedFramesStat->GetValue<double>() - DecodedFramesStat->GetPrevValue<double>()) * Period;
+				return FStat({ .Name = PixelStreaming2StatNames::DecodedFramesPerSecond }, DecodedFramesPerSecond);
+			}
+			return {};
+		});
+
+		// Avg QP Per Second
 		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
 			FStat* QPSumStat = StatSource.Get(PixelStreaming2StatNames::QPSum);
 			FStat* EncodedFramesPerSecond = StatSource.Get(PixelStreaming2StatNames::EncodedFramesPerSecond);
 			if (QPSumStat && QPSumStat->GetValue<double>() > 0
 				&& EncodedFramesPerSecond && EncodedFramesPerSecond->GetValue<double>() > 0.0)
 			{
-				const double QPSumDeltaPerSecond = (QPSumStat->GetValue<double>() - QPSumStat->GetPrevValue<double>()) / Period;
+				const double QPSumDeltaPerSecond = (QPSumStat->GetValue<double>() - QPSumStat->GetPrevValue<double>()) * Period;
 				const double MeanQPPerFrame = QPSumDeltaPerSecond / EncodedFramesPerSecond->GetValue<double>();
-				return FStat::Numeric({ .Name = PixelStreaming2StatNames::MeanQPPerSecond }, MeanQPPerFrame);
+				return FStat({ .Name = PixelStreaming2StatNames::MeanQPPerSecond }, MeanQPPerFrame);
 			}
 			return {};
 		});
@@ -631,22 +678,36 @@ namespace UE::PixelStreaming2
 			if (TotalEncodeTimeStat && TotalEncodeTimeStat->GetValue<double>() > 0
 				&& EncodedFramesPerSecond && EncodedFramesPerSecond->GetValue<double>() > 0.0)
 			{
-				const double TotalEncodeTimePerSecond = (TotalEncodeTimeStat->GetValue<double>() - TotalEncodeTimeStat->GetPrevValue<double>()) / Period;
+				const double TotalEncodeTimePerSecond = (TotalEncodeTimeStat->GetValue<double>() - TotalEncodeTimeStat->GetPrevValue<double>()) * Period;
 				const double MeanEncodeTimePerFrameMs = TotalEncodeTimePerSecond / EncodedFramesPerSecond->GetValue<double>() * 1000.0;
-				return FStat::Numeric({ .Name = PixelStreaming2StatNames::MeanEncodeTime }, MeanEncodeTimePerFrameMs, 2);
+				return FStat({ .Name = PixelStreaming2StatNames::MeanEncodeTime }, MeanEncodeTimePerFrameMs, 2);
 			}
 			return {};
 		});
 
-		// Mean SendDelay (ms) Per Packet
+		// Mean SendDelay (ms) Per Frame
 		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
 			FStat* TotalSendDelayStat = StatSource.Get(PixelStreaming2StatNames::TotalPacketSendDelay);
 			FStat* TotalPacketsSent = StatSource.Get(PixelStreaming2StatNames::PacketsSent);
 			if (TotalSendDelayStat && TotalSendDelayStat->GetValue<double>() > 0.0
 				&& TotalPacketsSent && TotalPacketsSent->GetValue<double>() > 0.0)
 			{
-				const double MeanSendDelayPerPacketMs = (TotalSendDelayStat->GetValue<double>() / TotalPacketsSent->GetValue<double>()) * 1000.0;
-				return FStat::Numeric({ .Name = PixelStreaming2StatNames::MeanSendDelay }, MeanSendDelayPerPacketMs, 2);
+				const double MeanSendDelayPerFrameMs = (TotalSendDelayStat->GetValue<double>() / TotalPacketsSent->GetValue<double>()) * 1000.0;
+				return FStat({ .Name = PixelStreaming2StatNames::MeanSendDelay }, MeanSendDelayPerFrameMs, 2);
+			}
+			return {};
+		});
+
+		// JitterBufferDelay (ms)
+		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
+			FStat* JitterBufferDelayStat = StatSource.Get(PixelStreaming2StatNames::JitterBufferDelay);
+			FStat* FramesReceivedPerSecond = StatSource.Get(PixelStreaming2StatNames::FramesReceivedPerSecond);
+			if (JitterBufferDelayStat && JitterBufferDelayStat->GetValue<double>() > 0
+				&& FramesReceivedPerSecond && FramesReceivedPerSecond->GetValue<double>() > 0.0)
+			{
+				const double TotalJitterBufferDelayPerSecond = (JitterBufferDelayStat->GetValue<double>() - JitterBufferDelayStat->GetPrevValue<double>()) * Period;
+				const double MeanJitterBufferDelayMs = TotalJitterBufferDelayPerSecond / FramesReceivedPerSecond->GetValue<double>() * 1000.0;
+				return FStat({ .Name = PixelStreaming2StatNames::JitterBufferDelay }, MeanJitterBufferDelayMs, 2);
 			}
 			return {};
 		});
@@ -711,9 +772,17 @@ namespace UE::PixelStreaming2
 			{
 				NewValue = FStatVariant(TInPlaceType<double>(), InStats._local._framesSent);
 			}
+			else if (Tuple.Key == PixelStreaming2StatNames::FramesReceived)
+			{
+				// TODO(Nazar.Rudenko): Available for inbound tracks only
+			}
 			else if (Tuple.Key == PixelStreaming2StatNames::BytesSent)
 			{
 				NewValue = FStatVariant(TInPlaceType<double>(), InStats._local._bytesSent);
+			}
+			else if (Tuple.Key == PixelStreaming2StatNames::BytesReceived)
+			{
+				// TODO(Nazar.Rudenko): Available for inbound tracks only
 			}
 			else if (Tuple.Key == PixelStreaming2StatNames::QPSum)
 			{
@@ -726,6 +795,10 @@ namespace UE::PixelStreaming2
 			else if (Tuple.Key == PixelStreaming2StatNames::FramesEncoded)
 			{
 				NewValue = FStatVariant(TInPlaceType<double>(), InStats._local._framesEncoded);
+			}
+			else if (Tuple.Key == PixelStreaming2StatNames::FramesDecoded)
+			{
+				// TODO(Nazar.Rudenko): Available for inbound tracks only
 			}
 			else if (Tuple.Key == PixelStreaming2StatNames::EncoderImplementation)
 			{
@@ -741,15 +814,11 @@ namespace UE::PixelStreaming2
 			}
 			else if (Tuple.Key == PixelStreaming2StatNames::Jitter)
 			{
-				NewValue = FStatVariant(TInPlaceType<double>(), InStats._remote._jitter * 1000.0);
+				NewValue = FStatVariant(TInPlaceType<double>(), InStats._remote._jitter);
 			}
 			else if (Tuple.Key == PixelStreaming2StatNames::RoundTripTime)
 			{
-				// Skipped without an RTCP measurement, so the HUD shows nothing rather than a 0 that reads as a real 0ms RTT.
-				if (InStats._remote._roundTripTimeMeasurements > 0)
-				{
-					NewValue = FStatVariant(TInPlaceType<double>(), InStats._remote._roundTripTime * 1000.0);
-				}
+				NewValue = FStatVariant(TInPlaceType<double>(), InStats._remote._roundTripTime);
 			}
 			else if (Tuple.Key == PixelStreaming2StatNames::QualityLimitationReason)
 			{
@@ -760,7 +829,7 @@ namespace UE::PixelStreaming2
 				NewValue = FStatVariant(TInPlaceType<FString>(), ToString(InStats._local._rid));
 			}
 
-			if (NewValue.IsType<TYPE_OF_NULLPTR>())
+			if (NewValue.GetIndex() == FStatVariant::IndexOfType<TYPE_OF_NULLPTR>())
 			{
 				continue;
 			}
@@ -777,31 +846,66 @@ namespace UE::PixelStreaming2
 	/**
 	 * ---------- FRTPLocalAudioTrackStatsSink ----------
 	 */
-	FRTCStatsCollector::FRTPLocalAudioTrackStatsSink::FRTPLocalAudioTrackStatsSink(const FString& InCategory)
+	FRTCStatsCollector::FRTPLocalAudioTrackStatsSink::FRTPLocalAudioTrackStatsSink(FName InCategory)
 		: FStatsSink(InCategory)
 	{
 		// These stats will be extracted from the stat reports and emitted straight to screen
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::NackCount }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::RetransmittedBytesSent }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::PacketsLost }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::Jitter }, 0.f, 2));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::RoundTripTime }, 0.f, 2));
+		Stats.Add(PixelStreaming2StatNames::FirCount, FStat({ .Name = PixelStreaming2StatNames::FirCount }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::PliCount, FStat({ .Name = PixelStreaming2StatNames::PliCount }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::NackCount, FStat({ .Name = PixelStreaming2StatNames::NackCount }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::RetransmittedBytesSent, FStat({ .Name = PixelStreaming2StatNames::RetransmittedBytesSent }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::TotalEncodeBytesTarget, FStat({ .Name = PixelStreaming2StatNames::TotalEncodeBytesTarget }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::KeyFramesEncoded, FStat({ .Name = PixelStreaming2StatNames::KeyFramesEncoded }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::FrameWidth, FStat({ .Name = PixelStreaming2StatNames::FrameWidth }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::FrameHeight, FStat({ .Name = PixelStreaming2StatNames::FrameHeight }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::HugeFramesSent, FStat({ .Name = PixelStreaming2StatNames::HugeFramesSent }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::PacketsLost, FStat({ .Name = PixelStreaming2StatNames::PacketsLost }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::Jitter, FStat({ .Name = PixelStreaming2StatNames::Jitter }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::RoundTripTime, FStat({ .Name = PixelStreaming2StatNames::RoundTripTime }, 0.f));
 
 		// These are values used to calculate extra values (stores time deltas etc)
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::TargetBitrate, .DisplayFlags = EDisplayFlags::HIDDEN }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::BytesSent, .DisplayFlags = EDisplayFlags::HIDDEN }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::TotalPacketSendDelay, .DisplayFlags = EDisplayFlags::HIDDEN }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::PacketsSent, .DisplayFlags = EDisplayFlags::HIDDEN }));
+		Stats.Add(PixelStreaming2StatNames::TargetBitrate, FStat({ .Name = PixelStreaming2StatNames::TargetBitrate, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::FramesSent, FStat({ .Name = PixelStreaming2StatNames::FramesSent, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::FramesReceived, FStat({ .Name = PixelStreaming2StatNames::FramesReceived, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::BytesSent, FStat({ .Name = PixelStreaming2StatNames::BytesSent, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::BytesReceived, FStat({ .Name = PixelStreaming2StatNames::BytesReceived, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::QPSum, FStat({ .Name = PixelStreaming2StatNames::QPSum, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::TotalEncodeTime, FStat({ .Name = PixelStreaming2StatNames::TotalEncodeTime, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::FramesEncoded, FStat({ .Name = PixelStreaming2StatNames::FramesEncoded, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::FramesDecoded, FStat({ .Name = PixelStreaming2StatNames::FramesDecoded, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::TotalPacketSendDelay, FStat({ .Name = PixelStreaming2StatNames::TotalPacketSendDelay, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
 
 		// Calculated stats below:
-		// Kilobits sent Per Second, audio rarely reaches Mbps so Kbps is the readable scale
+		// FrameSent Per Second
+		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
+			FStat* FramesSentStat = StatSource.Get(PixelStreaming2StatNames::FramesSent);
+			if (FramesSentStat && FramesSentStat->GetValue<double>() > 0)
+			{
+				const double FramesSentPerSecond = (FramesSentStat->GetValue<double>() - FramesSentStat->GetPrevValue<double>()) * Period;
+				return FStat({ .Name = PixelStreaming2StatNames::FramesSentPerSecond, .DisplayFlags = static_cast<EDisplayFlags>(EDisplayFlags::TEXT | EDisplayFlags::GRAPH) }, FramesSentPerSecond);
+			}
+			return {};
+		});
+
+		// FramesReceived Per Second
+		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
+			FStat* FramesReceivedStat = StatSource.Get(PixelStreaming2StatNames::FramesReceived);
+			if (FramesReceivedStat && FramesReceivedStat->GetValue<double>() > 0)
+			{
+				const double FramesReceivedPerSecond = (FramesReceivedStat->GetValue<double>() - FramesReceivedStat->GetPrevValue<double>()) * Period;
+				return FStat({ .Name = PixelStreaming2StatNames::FramesReceivedPerSecond }, FramesReceivedPerSecond);
+			}
+			return {};
+		});
+
+		// Megabits sent Per Second
 		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
 			FStat* BytesSentStat = StatSource.Get(PixelStreaming2StatNames::BytesSent);
 			if (BytesSentStat && BytesSentStat->GetValue<double>() > 0)
 			{
-				const double BytesSentPerSecond = (BytesSentStat->GetValue<double>() - BytesSentStat->GetPrevValue<double>()) / Period;
-				const double KilobitsPerSecond = BytesSentPerSecond / 1'000.0 * 8.0;
-				return FStat::Numeric({ .Name = PixelStreaming2StatNames::BitrateKilobits }, KilobitsPerSecond, 2);
+				const double BytesSentPerSecond = (BytesSentStat->GetValue<double>() - BytesSentStat->GetPrevValue<double>()) * Period;
+				const double MegabitsPerSecond = BytesSentPerSecond / 1'000'000.0 * 8.0;
+				return FStat({ .Name = PixelStreaming2StatNames::BitrateMegabits }, MegabitsPerSecond, 2);
 			}
 			return {};
 		});
@@ -811,34 +915,110 @@ namespace UE::PixelStreaming2
 			FStat* BytesSentStat = StatSource.Get(PixelStreaming2StatNames::BytesSent);
 			if (BytesSentStat && BytesSentStat->GetValue<double>() > 0)
 			{
-				const double BytesSentPerSecond = (BytesSentStat->GetValue<double>() - BytesSentStat->GetPrevValue<double>()) / Period;
+				const double BytesSentPerSecond = (BytesSentStat->GetValue<double>() - BytesSentStat->GetPrevValue<double>()) * Period;
 				const double BitsPerSecond = BytesSentPerSecond * 8.0;
-				return FStat::Numeric({ .Name = PixelStreaming2StatNames::Bitrate, .DisplayFlags = EDisplayFlags::HIDDEN }, BitsPerSecond);
+				return FStat({ .Name = PixelStreaming2StatNames::Bitrate, .DisplayFlags = EDisplayFlags::HIDDEN }, BitsPerSecond);
 			}
 			return {};
 		});
 
-		// Target kilobits sent Per Second
+		// Target megabits sent Per Second
 		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
 			FStat* TargetBpsStats = StatSource.Get(PixelStreaming2StatNames::TargetBitrate);
 			if (TargetBpsStats && TargetBpsStats->GetValue<double>() > 0)
 			{
 				const double TargetBps = (TargetBpsStats->GetValue<double>() + TargetBpsStats->GetPrevValue<double>()) * 0.5f;
-				const double KilobitsPerSecond = TargetBps / 1'000.0;
-				return FStat::Numeric({ .Name = PixelStreaming2StatNames::TargetBitrateKilobits }, KilobitsPerSecond, 2);
+				const double MegabitsPerSecond = TargetBps / 1'000'000.0;
+				return FStat({ .Name = PixelStreaming2StatNames::TargetBitrateMegabits }, MegabitsPerSecond, 2);
 			}
 			return {};
 		});
 
-		// Mean SendDelay (ms) Per Packet
+		// Megabits received Per Second
+		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
+			FStat* BytesReceivedStat = StatSource.Get(PixelStreaming2StatNames::BytesReceived);
+			if (BytesReceivedStat && BytesReceivedStat->GetValue<double>() > 0)
+			{
+				const double BytesReceivedPerSecond = (BytesReceivedStat->GetValue<double>() - BytesReceivedStat->GetPrevValue<double>()) * Period;
+				const double MegabitsPerSecond = BytesReceivedPerSecond / 1000.0 * 8.0;
+				return FStat({ .Name = PixelStreaming2StatNames::Bitrate }, MegabitsPerSecond, 2);
+			}
+			return {};
+		});
+
+		// Encoded fps
+		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
+			FStat* EncodedFramesStat = StatSource.Get(PixelStreaming2StatNames::FramesEncoded);
+			if (EncodedFramesStat && EncodedFramesStat->GetValue<double>() > 0)
+			{
+				const double EncodedFramesPerSecond = (EncodedFramesStat->GetValue<double>() - EncodedFramesStat->GetPrevValue<double>()) * Period;
+				return FStat({ .Name = PixelStreaming2StatNames::EncodedFramesPerSecond }, EncodedFramesPerSecond);
+			}
+			return {};
+		});
+
+		// Decoded fps
+		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
+			FStat* DecodedFramesStat = StatSource.Get(PixelStreaming2StatNames::FramesDecoded);
+			if (DecodedFramesStat && DecodedFramesStat->GetValue<double>() > 0)
+			{
+				const double DecodedFramesPerSecond = (DecodedFramesStat->GetValue<double>() - DecodedFramesStat->GetPrevValue<double>()) * Period;
+				return FStat({ .Name = PixelStreaming2StatNames::DecodedFramesPerSecond }, DecodedFramesPerSecond);
+			}
+			return {};
+		});
+
+		// Avg QP Per Second
+		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
+			FStat* QPSumStat = StatSource.Get(PixelStreaming2StatNames::QPSum);
+			FStat* EncodedFramesPerSecond = StatSource.Get(PixelStreaming2StatNames::EncodedFramesPerSecond);
+			if (QPSumStat && QPSumStat->GetValue<double>() > 0
+				&& EncodedFramesPerSecond && EncodedFramesPerSecond->GetValue<double>() > 0.0)
+			{
+				const double QPSumDeltaPerSecond = (QPSumStat->GetValue<double>() - QPSumStat->GetPrevValue<double>()) * Period;
+				const double MeanQPPerFrame = QPSumDeltaPerSecond / EncodedFramesPerSecond->GetValue<double>();
+				return FStat({ .Name = PixelStreaming2StatNames::MeanQPPerSecond }, MeanQPPerFrame);
+			}
+			return {};
+		});
+
+		// Mean EncodeTime (ms) Per Frame
+		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
+			FStat* TotalEncodeTimeStat = StatSource.Get(PixelStreaming2StatNames::TotalEncodeTime);
+			FStat* EncodedFramesPerSecond = StatSource.Get(PixelStreaming2StatNames::EncodedFramesPerSecond);
+			if (TotalEncodeTimeStat && TotalEncodeTimeStat->GetValue<double>() > 0
+				&& EncodedFramesPerSecond && EncodedFramesPerSecond->GetValue<double>() > 0.0)
+			{
+				const double TotalEncodeTimePerSecond = (TotalEncodeTimeStat->GetValue<double>() - TotalEncodeTimeStat->GetPrevValue<double>()) * Period;
+				const double MeanEncodeTimePerFrameMs = TotalEncodeTimePerSecond / EncodedFramesPerSecond->GetValue<double>() * 1000.0;
+				return FStat({ .Name = PixelStreaming2StatNames::MeanEncodeTime }, MeanEncodeTimePerFrameMs, 2);
+			}
+			return {};
+		});
+
+		// Mean SendDelay (ms) Per Frame
 		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
 			FStat* TotalSendDelayStat = StatSource.Get(PixelStreaming2StatNames::TotalPacketSendDelay);
 			FStat* TotalPacketsSent = StatSource.Get(PixelStreaming2StatNames::PacketsSent);
 			if (TotalSendDelayStat && TotalSendDelayStat->GetValue<double>() > 0.0
 				&& TotalPacketsSent && TotalPacketsSent->GetValue<double>() > 0.0)
 			{
-				const double MeanSendDelayPerPacketMs = (TotalSendDelayStat->GetValue<double>() / TotalPacketsSent->GetValue<double>()) * 1000.0;
-				return FStat::Numeric({ .Name = PixelStreaming2StatNames::MeanSendDelay }, MeanSendDelayPerPacketMs, 2);
+				const double MeanSendDelayPerFrameMs = (TotalSendDelayStat->GetValue<double>() / TotalPacketsSent->GetValue<double>()) * 1000.0;
+				return FStat({ .Name = PixelStreaming2StatNames::MeanSendDelay }, MeanSendDelayPerFrameMs, 2);
+			}
+			return {};
+		});
+
+		// JitterBufferDelay (ms)
+		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
+			FStat* JitterBufferDelayStat = StatSource.Get(PixelStreaming2StatNames::JitterBufferDelay);
+			FStat* FramesReceivedPerSecond = StatSource.Get(PixelStreaming2StatNames::FramesReceivedPerSecond);
+			if (JitterBufferDelayStat && JitterBufferDelayStat->GetValue<double>() > 0
+				&& FramesReceivedPerSecond && FramesReceivedPerSecond->GetValue<double>() > 0.0)
+			{
+				const double TotalJitterBufferDelayPerSecond = (JitterBufferDelayStat->GetValue<double>() - JitterBufferDelayStat->GetPrevValue<double>()) * Period;
+				const double MeanJitterBufferDelayMs = TotalJitterBufferDelayPerSecond / FramesReceivedPerSecond->GetValue<double>() * 1000.0;
+				return FStat({ .Name = PixelStreaming2StatNames::JitterBufferDelay }, MeanJitterBufferDelayMs, 2);
 			}
 			return {};
 		});
@@ -855,21 +1035,9 @@ namespace UE::PixelStreaming2
 		for (TPair<FName, FStat>& Tuple : Stats)
 		{
 			FStatVariant NewValue;
-			if (Tuple.Key == PixelStreaming2StatNames::NackCount)
-			{
-				NewValue = FStatVariant(TInPlaceType<double>(), InStats._local._nackCount);
-			}
-			else if (Tuple.Key == PixelStreaming2StatNames::RetransmittedBytesSent)
-			{
-				NewValue = FStatVariant(TInPlaceType<double>(), InStats._local._retransmittedBytesSent);
-			}
-			else if (Tuple.Key == PixelStreaming2StatNames::TotalPacketSendDelay)
+			if (Tuple.Key == PixelStreaming2StatNames::TotalPacketSendDelay)
 			{
 				NewValue = FStatVariant(TInPlaceType<double>(), InStats._local._totalPacketSendDelay);
-			}
-			else if (Tuple.Key == PixelStreaming2StatNames::PacketsSent)
-			{
-				NewValue = FStatVariant(TInPlaceType<double>(), InStats._local._packetsSent);
 			}
 			else if (Tuple.Key == PixelStreaming2StatNames::TargetBitrate)
 			{
@@ -885,18 +1053,14 @@ namespace UE::PixelStreaming2
 			}
 			else if (Tuple.Key == PixelStreaming2StatNames::Jitter)
 			{
-				NewValue = FStatVariant(TInPlaceType<double>(), InStats._remote._jitter * 1000.0);
+				NewValue = FStatVariant(TInPlaceType<double>(), InStats._remote._jitter);
 			}
 			else if (Tuple.Key == PixelStreaming2StatNames::RoundTripTime)
 			{
-				// Skipped without an RTCP measurement, so the HUD shows nothing rather than a 0 that reads as a real 0ms RTT.
-				if (InStats._remote._roundTripTimeMeasurements > 0)
-				{
-					NewValue = FStatVariant(TInPlaceType<double>(), InStats._remote._roundTripTime * 1000.0);
-				}
+				NewValue = FStatVariant(TInPlaceType<double>(), InStats._remote._roundTripTime);
 			}
 
-			if (NewValue.IsType<TYPE_OF_NULLPTR>())
+			if (NewValue.GetIndex() == FStatVariant::IndexOfType<TYPE_OF_NULLPTR>())
 			{
 				continue;
 			}
@@ -911,42 +1075,94 @@ namespace UE::PixelStreaming2
 	}
 
 	/**
-	 * ---------- FRTPRemoteVideoTrackStatsSink ----------
+	 * ---------- FRTPRemoteTrackStatsSink ----------
 	 */
-	FRTCStatsCollector::FRTPRemoteVideoTrackStatsSink::FRTPRemoteVideoTrackStatsSink(const FString& InCategory)
+	FRTCStatsCollector::FRTPRemoteTrackStatsSink::FRTPRemoteTrackStatsSink(FName InCategory)
 		: FStatsSink(InCategory)
 	{
 		// These stats will be extracted from the stat reports and emitted straight to screen
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::FirCount }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::PliCount }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::NackCount }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::RetransmittedBytesReceived }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::RetransmittedPacketsReceived }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::KeyFramesDecoded }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::FrameWidth }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::FrameHeight }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::PacketsLost }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::Jitter }, 0.f, 2));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::RoundTripTime }, 0.f, 2));
-		AddStat(FStat::Textual({ .Name = PixelStreaming2StatNames::DecoderImplementation }));
+		Stats.Add(PixelStreaming2StatNames::FirCount, FStat({ .Name = PixelStreaming2StatNames::FirCount }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::PliCount, FStat({ .Name = PixelStreaming2StatNames::PliCount }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::NackCount, FStat({ .Name = PixelStreaming2StatNames::NackCount }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::RetransmittedBytesReceived, FStat({ .Name = PixelStreaming2StatNames::RetransmittedBytesReceived }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::RetransmittedPacketsReceived, FStat({ .Name = PixelStreaming2StatNames::RetransmittedPacketsReceived }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::TotalEncodeBytesTarget, FStat({ .Name = PixelStreaming2StatNames::TotalEncodeBytesTarget }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::KeyFramesDecoded, FStat({ .Name = PixelStreaming2StatNames::KeyFramesDecoded }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::FrameWidth, FStat({ .Name = PixelStreaming2StatNames::FrameWidth }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::FrameHeight, FStat({ .Name = PixelStreaming2StatNames::FrameHeight }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::HugeFramesSent, FStat({ .Name = PixelStreaming2StatNames::HugeFramesSent }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::PacketsLost, FStat({ .Name = PixelStreaming2StatNames::PacketsLost }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::Jitter, FStat({ .Name = PixelStreaming2StatNames::Jitter }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::RoundTripTime, FStat({ .Name = PixelStreaming2StatNames::RoundTripTime }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::DecoderImplementation, FStat({ .Name = PixelStreaming2StatNames::DecoderImplementation }, FString(TEXT(""))));
 
 		// These are values used to calculate extra values (stores time deltas etc)
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::FramesReceived, .DisplayFlags = EDisplayFlags::HIDDEN }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::BytesReceived, .DisplayFlags = EDisplayFlags::HIDDEN }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::QPSum, .DisplayFlags = EDisplayFlags::HIDDEN }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::FramesDecoded, .DisplayFlags = EDisplayFlags::HIDDEN }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::TotalDecodeTime, .DisplayFlags = EDisplayFlags::HIDDEN }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::JitterBufferDelay, .DisplayFlags = EDisplayFlags::HIDDEN }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::JitterBufferEmittedCount, .DisplayFlags = EDisplayFlags::HIDDEN }));
+		Stats.Add(PixelStreaming2StatNames::TargetBitrate, FStat({ .Name = PixelStreaming2StatNames::TargetBitrate, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::FramesSent, FStat({ .Name = PixelStreaming2StatNames::FramesSent, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::FramesReceived, FStat({ .Name = PixelStreaming2StatNames::FramesReceived, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::BytesSent, FStat({ .Name = PixelStreaming2StatNames::BytesSent, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::BytesReceived, FStat({ .Name = PixelStreaming2StatNames::BytesReceived, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::QPSum, FStat({ .Name = PixelStreaming2StatNames::QPSum, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::TotalEncodeTime, FStat({ .Name = PixelStreaming2StatNames::TotalEncodeTime, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::FramesEncoded, FStat({ .Name = PixelStreaming2StatNames::FramesEncoded, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::FramesDecoded, FStat({ .Name = PixelStreaming2StatNames::FramesDecoded, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::TotalPacketSendDelay, FStat({ .Name = PixelStreaming2StatNames::TotalPacketSendDelay, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
 
 		// Calculated stats below:
+		// FrameSent Per Second
+		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
+			FStat* FramesSentStat = StatSource.Get(PixelStreaming2StatNames::FramesSent);
+			if (FramesSentStat && FramesSentStat->GetValue<double>() > 0)
+			{
+				const double FramesSentPerSecond = (FramesSentStat->GetValue<double>() - FramesSentStat->GetPrevValue<double>()) * Period;
+				return FStat({ .Name = PixelStreaming2StatNames::FramesSentPerSecond, .DisplayFlags = static_cast<EDisplayFlags>(EDisplayFlags::TEXT | EDisplayFlags::GRAPH) }, FramesSentPerSecond);
+			}
+			return {};
+		});
+
 		// FramesReceived Per Second
 		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
 			FStat* FramesReceivedStat = StatSource.Get(PixelStreaming2StatNames::FramesReceived);
 			if (FramesReceivedStat && FramesReceivedStat->GetValue<double>() > 0)
 			{
-				const double FramesReceivedPerSecond = (FramesReceivedStat->GetValue<double>() - FramesReceivedStat->GetPrevValue<double>()) / Period;
-				return FStat::Numeric({ .Name = PixelStreaming2StatNames::FramesReceivedPerSecond, .DisplayFlags = static_cast<EDisplayFlags>(EDisplayFlags::TEXT | EDisplayFlags::GRAPH) }, FramesReceivedPerSecond);
+				const double FramesReceivedPerSecond = (FramesReceivedStat->GetValue<double>() - FramesReceivedStat->GetPrevValue<double>()) * Period;
+				return FStat({ .Name = PixelStreaming2StatNames::FramesReceivedPerSecond }, FramesReceivedPerSecond);
+			}
+			return {};
+		});
+
+		// Megabits sent Per Second
+		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
+			FStat* BytesSentStat = StatSource.Get(PixelStreaming2StatNames::BytesSent);
+			if (BytesSentStat && BytesSentStat->GetValue<double>() > 0)
+			{
+				const double BytesSentPerSecond = (BytesSentStat->GetValue<double>() - BytesSentStat->GetPrevValue<double>()) * Period;
+				const double MegabitsPerSecond = BytesSentPerSecond / 1'000'000.0 * 8.0;
+				return FStat({ .Name = PixelStreaming2StatNames::BitrateMegabits }, MegabitsPerSecond, 2);
+			}
+			return {};
+		});
+
+		// Bits sent Per Second
+		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
+			FStat* BytesSentStat = StatSource.Get(PixelStreaming2StatNames::BytesSent);
+			if (BytesSentStat && BytesSentStat->GetValue<double>() > 0)
+			{
+				const double BytesSentPerSecond = (BytesSentStat->GetValue<double>() - BytesSentStat->GetPrevValue<double>()) * Period;
+				const double BitsPerSecond = BytesSentPerSecond * 8.0;
+				return FStat({ .Name = PixelStreaming2StatNames::Bitrate, .DisplayFlags = EDisplayFlags::HIDDEN }, BitsPerSecond);
+			}
+			return {};
+		});
+
+		// Target megabits sent Per Second
+		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
+			FStat* TargetBpsStats = StatSource.Get(PixelStreaming2StatNames::TargetBitrate);
+			if (TargetBpsStats && TargetBpsStats->GetValue<double>() > 0)
+			{
+				const double TargetBps = (TargetBpsStats->GetValue<double>() + TargetBpsStats->GetPrevValue<double>()) * 0.5f;
+				const double MegabitsPerSecond = TargetBps / 1'000'000.0;
+				return FStat({ .Name = PixelStreaming2StatNames::TargetBitrateMegabits }, MegabitsPerSecond, 2);
 			}
 			return {};
 		});
@@ -956,21 +1172,20 @@ namespace UE::PixelStreaming2
 			FStat* BytesReceivedStat = StatSource.Get(PixelStreaming2StatNames::BytesReceived);
 			if (BytesReceivedStat && BytesReceivedStat->GetValue<double>() > 0)
 			{
-				const double BytesReceivedPerSecond = (BytesReceivedStat->GetValue<double>() - BytesReceivedStat->GetPrevValue<double>()) / Period;
-				const double MegabitsPerSecond = BytesReceivedPerSecond / 1'000'000.0 * 8.0;
-				return FStat::Numeric({ .Name = PixelStreaming2StatNames::BitrateMegabits }, MegabitsPerSecond, 2);
+				const double BytesReceivedPerSecond = (BytesReceivedStat->GetValue<double>() - BytesReceivedStat->GetPrevValue<double>()) * Period;
+				const double MegabitsPerSecond = BytesReceivedPerSecond / 1000.0 * 8.0;
+				return FStat({ .Name = PixelStreaming2StatNames::Bitrate }, MegabitsPerSecond, 2);
 			}
 			return {};
 		});
 
-		// Bits received Per Second
+		// Encoded fps
 		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
-			FStat* BytesReceivedStat = StatSource.Get(PixelStreaming2StatNames::BytesReceived);
-			if (BytesReceivedStat && BytesReceivedStat->GetValue<double>() > 0)
+			FStat* EncodedFramesStat = StatSource.Get(PixelStreaming2StatNames::FramesEncoded);
+			if (EncodedFramesStat && EncodedFramesStat->GetValue<double>() > 0)
 			{
-				const double BytesReceivedPerSecond = (BytesReceivedStat->GetValue<double>() - BytesReceivedStat->GetPrevValue<double>()) / Period;
-				const double BitsPerSecond = BytesReceivedPerSecond * 8.0;
-				return FStat::Numeric({ .Name = PixelStreaming2StatNames::Bitrate, .DisplayFlags = EDisplayFlags::HIDDEN }, BitsPerSecond);
+				const double EncodedFramesPerSecond = (EncodedFramesStat->GetValue<double>() - EncodedFramesStat->GetPrevValue<double>()) * Period;
+				return FStat({ .Name = PixelStreaming2StatNames::EncodedFramesPerSecond }, EncodedFramesPerSecond);
 			}
 			return {};
 		});
@@ -980,59 +1195,69 @@ namespace UE::PixelStreaming2
 			FStat* DecodedFramesStat = StatSource.Get(PixelStreaming2StatNames::FramesDecoded);
 			if (DecodedFramesStat && DecodedFramesStat->GetValue<double>() > 0)
 			{
-				const double DecodedFramesPerSecond = (DecodedFramesStat->GetValue<double>() - DecodedFramesStat->GetPrevValue<double>()) / Period;
-				return FStat::Numeric({ .Name = PixelStreaming2StatNames::DecodedFramesPerSecond }, DecodedFramesPerSecond);
+				const double DecodedFramesPerSecond = (DecodedFramesStat->GetValue<double>() - DecodedFramesStat->GetPrevValue<double>()) * Period;
+				return FStat({ .Name = PixelStreaming2StatNames::DecodedFramesPerSecond }, DecodedFramesPerSecond);
 			}
 			return {};
 		});
 
-		// Avg QP Per Frame. Inbound tracks decode rather than encode, so this is per decoded frame.
+		// Avg QP Per Second
 		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
 			FStat* QPSumStat = StatSource.Get(PixelStreaming2StatNames::QPSum);
-			FStat* DecodedFramesPerSecond = StatSource.Get(PixelStreaming2StatNames::DecodedFramesPerSecond);
+			FStat* EncodedFramesPerSecond = StatSource.Get(PixelStreaming2StatNames::EncodedFramesPerSecond);
 			if (QPSumStat && QPSumStat->GetValue<double>() > 0
-				&& DecodedFramesPerSecond && DecodedFramesPerSecond->GetValue<double>() > 0.0)
+				&& EncodedFramesPerSecond && EncodedFramesPerSecond->GetValue<double>() > 0.0)
 			{
-				const double QPSumDeltaPerSecond = (QPSumStat->GetValue<double>() - QPSumStat->GetPrevValue<double>()) / Period;
-				const double MeanQPPerFrame = QPSumDeltaPerSecond / DecodedFramesPerSecond->GetValue<double>();
-				return FStat::Numeric({ .Name = PixelStreaming2StatNames::MeanQPPerSecond }, MeanQPPerFrame);
+				const double QPSumDeltaPerSecond = (QPSumStat->GetValue<double>() - QPSumStat->GetPrevValue<double>()) * Period;
+				const double MeanQPPerFrame = QPSumDeltaPerSecond / EncodedFramesPerSecond->GetValue<double>();
+				return FStat({ .Name = PixelStreaming2StatNames::MeanQPPerSecond }, MeanQPPerFrame);
 			}
 			return {};
 		});
 
-		// Mean DecodeTime (ms) Per Frame
+		// Mean EncodeTime (ms) Per Frame
 		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
-			FStat* TotalDecodeTimeStat = StatSource.Get(PixelStreaming2StatNames::TotalDecodeTime);
-			FStat* DecodedFramesPerSecond = StatSource.Get(PixelStreaming2StatNames::DecodedFramesPerSecond);
-			if (TotalDecodeTimeStat && TotalDecodeTimeStat->GetValue<double>() > 0
-				&& DecodedFramesPerSecond && DecodedFramesPerSecond->GetValue<double>() > 0.0)
+			FStat* TotalEncodeTimeStat = StatSource.Get(PixelStreaming2StatNames::TotalEncodeTime);
+			FStat* EncodedFramesPerSecond = StatSource.Get(PixelStreaming2StatNames::EncodedFramesPerSecond);
+			if (TotalEncodeTimeStat && TotalEncodeTimeStat->GetValue<double>() > 0
+				&& EncodedFramesPerSecond && EncodedFramesPerSecond->GetValue<double>() > 0.0)
 			{
-				const double TotalDecodeTimePerSecond = (TotalDecodeTimeStat->GetValue<double>() - TotalDecodeTimeStat->GetPrevValue<double>()) / Period;
-				const double MeanDecodeTimePerFrameMs = TotalDecodeTimePerSecond / DecodedFramesPerSecond->GetValue<double>() * 1000.0;
-				return FStat::Numeric({ .Name = PixelStreaming2StatNames::MeanDecodeTime }, MeanDecodeTimePerFrameMs, 2);
+				const double TotalEncodeTimePerSecond = (TotalEncodeTimeStat->GetValue<double>() - TotalEncodeTimeStat->GetPrevValue<double>()) * Period;
+				const double MeanEncodeTimePerFrameMs = TotalEncodeTimePerSecond / EncodedFramesPerSecond->GetValue<double>() * 1000.0;
+				return FStat({ .Name = PixelStreaming2StatNames::MeanEncodeTime }, MeanEncodeTimePerFrameMs, 2);
 			}
 			return {};
 		});
 
-		// Mean JitterBufferDelay (ms). The spec divisor is the emitted count, frames for video and samples for audio, so one form covers both.
+		// Mean SendDelay (ms) Per Frame
+		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
+			FStat* TotalSendDelayStat = StatSource.Get(PixelStreaming2StatNames::TotalPacketSendDelay);
+			FStat* TotalPacketsSent = StatSource.Get(PixelStreaming2StatNames::PacketsSent);
+			if (TotalSendDelayStat && TotalSendDelayStat->GetValue<double>() > 0.0
+				&& TotalPacketsSent && TotalPacketsSent->GetValue<double>() > 0.0)
+			{
+				const double MeanSendDelayPerFrameMs = (TotalSendDelayStat->GetValue<double>() / TotalPacketsSent->GetValue<double>()) * 1000.0;
+				return FStat({ .Name = PixelStreaming2StatNames::MeanSendDelay }, MeanSendDelayPerFrameMs, 2);
+			}
+			return {};
+		});
+
+		// JitterBufferDelay (ms)
 		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
 			FStat* JitterBufferDelayStat = StatSource.Get(PixelStreaming2StatNames::JitterBufferDelay);
-			FStat* EmittedCountStat = StatSource.Get(PixelStreaming2StatNames::JitterBufferEmittedCount);
+			FStat* FramesReceivedPerSecond = StatSource.Get(PixelStreaming2StatNames::FramesReceivedPerSecond);
 			if (JitterBufferDelayStat && JitterBufferDelayStat->GetValue<double>() > 0
-				&& EmittedCountStat && EmittedCountStat->GetValue<double>() > 0)
+				&& FramesReceivedPerSecond && FramesReceivedPerSecond->GetValue<double>() > 0.0)
 			{
-				const double DelayDelta = JitterBufferDelayStat->GetValue<double>() - JitterBufferDelayStat->GetPrevValue<double>();
-				const double EmittedDelta = EmittedCountStat->GetValue<double>() - EmittedCountStat->GetPrevValue<double>();
-				if (EmittedDelta > 0.0)
-				{
-					return FStat::Numeric({ .Name = PixelStreaming2StatNames::MeanJitterBufferDelay }, DelayDelta / EmittedDelta * 1000.0, 2);
-				}
+				const double TotalJitterBufferDelayPerSecond = (JitterBufferDelayStat->GetValue<double>() - JitterBufferDelayStat->GetPrevValue<double>()) * Period;
+				const double MeanJitterBufferDelayMs = TotalJitterBufferDelayPerSecond / FramesReceivedPerSecond->GetValue<double>() * 1000.0;
+				return FStat({ .Name = PixelStreaming2StatNames::JitterBufferDelay }, MeanJitterBufferDelayMs, 2);
 			}
 			return {};
 		});
 	}
 
-	void FRTCStatsCollector::FRTPRemoteVideoTrackStatsSink::Process(const EpicRtcRemoteTrackRtpStats& InStats, const FString& PeerId, double SecondsDelta)
+	void FRTCStatsCollector::FRTPRemoteTrackStatsSink::Process(const EpicRtcRemoteTrackRtpStats& InStats, const FString& PeerId, double SecondsDelta)
 	{
 		FStats* PSStats = FStats::Get();
 		if (!PSStats)
@@ -1097,19 +1322,7 @@ namespace UE::PixelStreaming2
 			}
 			else if (Tuple.Key == PixelStreaming2StatNames::Jitter)
 			{
-				NewValue = FStatVariant(TInPlaceType<double>(), InStats._local._jitter * 1000.0);
-			}
-			else if (Tuple.Key == PixelStreaming2StatNames::TotalDecodeTime)
-			{
-				NewValue = FStatVariant(TInPlaceType<double>(), InStats._local._totalDecodeTime);
-			}
-			else if (Tuple.Key == PixelStreaming2StatNames::JitterBufferDelay)
-			{
-				NewValue = FStatVariant(TInPlaceType<double>(), InStats._local._jitterBufferDelay);
-			}
-			else if (Tuple.Key == PixelStreaming2StatNames::JitterBufferEmittedCount)
-			{
-				NewValue = FStatVariant(TInPlaceType<double>(), InStats._local._jitterBufferEmittedCount);
+				NewValue = FStatVariant(TInPlaceType<double>(), InStats._local._jitter);
 			}
 			else if (Tuple.Key == PixelStreaming2StatNames::DecoderImplementation)
 			{
@@ -1117,157 +1330,10 @@ namespace UE::PixelStreaming2
 			}
 			else if (Tuple.Key == PixelStreaming2StatNames::RoundTripTime)
 			{
-				// Skipped without an RTCP measurement, so the HUD shows nothing rather than a 0 that reads as a real 0ms RTT.
-				if (InStats._remote._roundTripTimeMeasurements > 0)
-				{
-					NewValue = FStatVariant(TInPlaceType<double>(), InStats._remote._roundTripTime * 1000.0);
-				}
+				NewValue = FStatVariant(TInPlaceType<double>(), InStats._remote._roundTripTime);
 			}
 
-			if (NewValue.IsType<TYPE_OF_NULLPTR>())
-			{
-				continue;
-			}
-
-			if (Tuple.Value.SetValue(NewValue))
-			{
-				PSStats->StorePeerStat(PeerId, Category, Tuple.Value);
-			}
-		}
-
-		PostProcess(PSStats, PeerId, SecondsDelta);
-	}
-
-	/**
-	 * ---------- FRTPRemoteAudioTrackStatsSink ----------
-	 */
-	FRTCStatsCollector::FRTPRemoteAudioTrackStatsSink::FRTPRemoteAudioTrackStatsSink(const FString& InCategory)
-		: FStatsSink(InCategory)
-	{
-		// These stats will be extracted from the stat reports and emitted straight to screen
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::NackCount }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::RetransmittedBytesReceived }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::RetransmittedPacketsReceived }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::PacketsLost }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::Jitter }, 0.f, 2));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::RoundTripTime }, 0.f, 2));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::AudioLevel }, 0.f, 3));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::TotalSamplesDuration }, 0.f, 2));
-		AddStat(FStat::Textual({ .Name = PixelStreaming2StatNames::DecoderImplementation }));
-
-		// These are values used to calculate extra values (stores time deltas etc)
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::BytesReceived, .DisplayFlags = EDisplayFlags::HIDDEN }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::JitterBufferDelay, .DisplayFlags = EDisplayFlags::HIDDEN }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::JitterBufferEmittedCount, .DisplayFlags = EDisplayFlags::HIDDEN }));
-
-		// Calculated stats below:
-		// Kilobits received Per Second, audio rarely reaches Mbps so Kbps is the readable scale
-		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
-			FStat* BytesReceivedStat = StatSource.Get(PixelStreaming2StatNames::BytesReceived);
-			if (BytesReceivedStat && BytesReceivedStat->GetValue<double>() > 0)
-			{
-				const double BytesReceivedPerSecond = (BytesReceivedStat->GetValue<double>() - BytesReceivedStat->GetPrevValue<double>()) / Period;
-				const double KilobitsPerSecond = BytesReceivedPerSecond / 1'000.0 * 8.0;
-				return FStat::Numeric({ .Name = PixelStreaming2StatNames::BitrateKilobits }, KilobitsPerSecond, 2);
-			}
-			return {};
-		});
-
-		// Bits received Per Second
-		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
-			FStat* BytesReceivedStat = StatSource.Get(PixelStreaming2StatNames::BytesReceived);
-			if (BytesReceivedStat && BytesReceivedStat->GetValue<double>() > 0)
-			{
-				const double BytesReceivedPerSecond = (BytesReceivedStat->GetValue<double>() - BytesReceivedStat->GetPrevValue<double>()) / Period;
-				const double BitsPerSecond = BytesReceivedPerSecond * 8.0;
-				return FStat::Numeric({ .Name = PixelStreaming2StatNames::Bitrate, .DisplayFlags = EDisplayFlags::HIDDEN }, BitsPerSecond);
-			}
-			return {};
-		});
-
-		// Mean JitterBufferDelay (ms). For audio the emitted count is in samples rather than frames.
-		Calculators.Add([](FStatsSink& StatSource, double Period) -> TOptional<FStat> {
-			FStat* JitterBufferDelayStat = StatSource.Get(PixelStreaming2StatNames::JitterBufferDelay);
-			FStat* EmittedCountStat = StatSource.Get(PixelStreaming2StatNames::JitterBufferEmittedCount);
-			if (JitterBufferDelayStat && JitterBufferDelayStat->GetValue<double>() > 0
-				&& EmittedCountStat && EmittedCountStat->GetValue<double>() > 0)
-			{
-				const double DelayDelta = JitterBufferDelayStat->GetValue<double>() - JitterBufferDelayStat->GetPrevValue<double>();
-				const double EmittedDelta = EmittedCountStat->GetValue<double>() - EmittedCountStat->GetPrevValue<double>();
-				if (EmittedDelta > 0.0)
-				{
-					return FStat::Numeric({ .Name = PixelStreaming2StatNames::MeanJitterBufferDelay }, DelayDelta / EmittedDelta * 1000.0, 2);
-				}
-			}
-			return {};
-		});
-	}
-
-	void FRTCStatsCollector::FRTPRemoteAudioTrackStatsSink::Process(const EpicRtcRemoteTrackRtpStats& InStats, const FString& PeerId, double SecondsDelta)
-	{
-		FStats* PSStats = FStats::Get();
-		if (!PSStats)
-		{
-			return;
-		}
-
-		for (TPair<FName, FStat>& Tuple : Stats)
-		{
-			FStatVariant NewValue;
-			if (Tuple.Key == PixelStreaming2StatNames::NackCount)
-			{
-				NewValue = FStatVariant(TInPlaceType<double>(), InStats._local._nackCount);
-			}
-			else if (Tuple.Key == PixelStreaming2StatNames::RetransmittedBytesReceived)
-			{
-				NewValue = FStatVariant(TInPlaceType<double>(), InStats._local._retransmittedBytesReceived);
-			}
-			else if (Tuple.Key == PixelStreaming2StatNames::RetransmittedPacketsReceived)
-			{
-				NewValue = FStatVariant(TInPlaceType<double>(), InStats._local._retransmittedPacketsReceived);
-			}
-			else if (Tuple.Key == PixelStreaming2StatNames::PacketsLost)
-			{
-				NewValue = FStatVariant(TInPlaceType<double>(), InStats._local._packetsLost);
-			}
-			else if (Tuple.Key == PixelStreaming2StatNames::Jitter)
-			{
-				NewValue = FStatVariant(TInPlaceType<double>(), InStats._local._jitter * 1000.0);
-			}
-			else if (Tuple.Key == PixelStreaming2StatNames::AudioLevel)
-			{
-				NewValue = FStatVariant(TInPlaceType<double>(), InStats._local._audioLevel);
-			}
-			else if (Tuple.Key == PixelStreaming2StatNames::TotalSamplesDuration)
-			{
-				NewValue = FStatVariant(TInPlaceType<double>(), InStats._local._totalSamplesDuration);
-			}
-			else if (Tuple.Key == PixelStreaming2StatNames::DecoderImplementation)
-			{
-				NewValue = FStatVariant(TInPlaceType<FString>(), ToString(InStats._local._decoderImplementation));
-			}
-			else if (Tuple.Key == PixelStreaming2StatNames::BytesReceived)
-			{
-				NewValue = FStatVariant(TInPlaceType<double>(), InStats._local._bytesReceived);
-			}
-			else if (Tuple.Key == PixelStreaming2StatNames::JitterBufferDelay)
-			{
-				NewValue = FStatVariant(TInPlaceType<double>(), InStats._local._jitterBufferDelay);
-			}
-			else if (Tuple.Key == PixelStreaming2StatNames::JitterBufferEmittedCount)
-			{
-				NewValue = FStatVariant(TInPlaceType<double>(), InStats._local._jitterBufferEmittedCount);
-			}
-			else if (Tuple.Key == PixelStreaming2StatNames::RoundTripTime)
-			{
-				// Skipped without an RTCP measurement, so the HUD shows nothing rather than a 0 that reads as a real 0ms RTT.
-				if (InStats._remote._roundTripTimeMeasurements > 0)
-				{
-					NewValue = FStatVariant(TInPlaceType<double>(), InStats._remote._roundTripTime * 1000.0);
-				}
-			}
-
-			if (NewValue.IsType<TYPE_OF_NULLPTR>())
+			if (NewValue.GetIndex() == FStatVariant::IndexOfType<TYPE_OF_NULLPTR>())
 			{
 				continue;
 			}
@@ -1284,11 +1350,11 @@ namespace UE::PixelStreaming2
 	/**
 	 * ---------- FRTPVideoSourceSink ----------
 	 */
-	FRTCStatsCollector::FVideoSourceStatsSink::FVideoSourceStatsSink(const FString& InCategory)
+	FRTCStatsCollector::FVideoSourceStatsSink::FVideoSourceStatsSink(FName InCategory)
 		: FStatsSink(InCategory)
 	{
 		// Track video source fps
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::SourceFps }));
+		Stats.Add(PixelStreaming2StatNames::SourceFps, FStat({ .Name = PixelStreaming2StatNames::SourceFps }, 0.f));
 	}
 
 	void FRTCStatsCollector::FVideoSourceStatsSink::Process(const EpicRtcVideoSourceStats& InStats, const FString& PeerId, double SecondsDelta)
@@ -1307,7 +1373,7 @@ namespace UE::PixelStreaming2
 				NewValue = FStatVariant(TInPlaceType<double>(), InStats._framesPerSecond);
 			}
 
-			if (NewValue.IsType<TYPE_OF_NULLPTR>())
+			if (NewValue.GetIndex() == FStatVariant::IndexOfType<TYPE_OF_NULLPTR>())
 			{
 				continue;
 			}
@@ -1324,10 +1390,11 @@ namespace UE::PixelStreaming2
 	/**
 	 * ---------- FRTPVideoCodecSink ----------
 	 */
-	FRTCStatsCollector::FVideoCodecStatsSink::FVideoCodecStatsSink(const FString& InCategory)
+	FRTCStatsCollector::FVideoCodecStatsSink::FVideoCodecStatsSink(FName InCategory)
 		: FStatsSink(InCategory)
 	{
-		AddStat(FStat::Textual({ .Name = PixelStreaming2StatNames::MimeType }));
+		// Track video source fps
+		Stats.Add(PixelStreaming2StatNames::MimeType, FStat({ .Name = PixelStreaming2StatNames::MimeType }, FString(TEXT(""))));
 	}
 
 	void FRTCStatsCollector::FVideoCodecStatsSink::Process(const EpicRtcCodecStats& InStats, const FString& PeerId, double SecondsDelta)
@@ -1346,7 +1413,7 @@ namespace UE::PixelStreaming2
 				NewValue = FStatVariant(TInPlaceType<FString>(), ToString(InStats._mimeType));
 			}
 
-			if (NewValue.IsType<TYPE_OF_NULLPTR>())
+			if (NewValue.GetIndex() == FStatVariant::IndexOfType<TYPE_OF_NULLPTR>())
 			{
 				continue;
 			}
@@ -1363,11 +1430,11 @@ namespace UE::PixelStreaming2
 	/**
 	 * ---------- FRTPAudioSourceSink ----------
 	 */
-	FRTCStatsCollector::FAudioSourceStatsSink::FAudioSourceStatsSink(const FString& InCategory)
+	FRTCStatsCollector::FAudioSourceStatsSink::FAudioSourceStatsSink(FName InCategory)
 		: FStatsSink(InCategory)
 	{
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::AudioLevel }, 0.f, 2));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::TotalSamplesDuration }));
+		Stats.Add(PixelStreaming2StatNames::AudioLevel, FStat({ .Name = PixelStreaming2StatNames::AudioLevel }, 0.f, 2));
+		Stats.Add(PixelStreaming2StatNames::TotalSamplesDuration, FStat({ .Name = PixelStreaming2StatNames::TotalSamplesDuration }, 0.f));
 	}
 
 	void FRTCStatsCollector::FAudioSourceStatsSink::Process(const EpicRtcAudioSourceStats& InStats, const FString& PeerId, double SecondsDelta)
@@ -1390,7 +1457,7 @@ namespace UE::PixelStreaming2
 				NewValue = FStatVariant(TInPlaceType<double>(), InStats._totalSamplesDuration);
 			}
 
-			if (NewValue.IsType<TYPE_OF_NULLPTR>())
+			if (NewValue.GetIndex() == FStatVariant::IndexOfType<TYPE_OF_NULLPTR>())
 			{
 				continue;
 			}
@@ -1407,12 +1474,13 @@ namespace UE::PixelStreaming2
 	/**
 	 * ---------- FRTPAudioCodecSink ----------
 	 */
-	FRTCStatsCollector::FAudioCodecStatsSink::FAudioCodecStatsSink(const FString& InCategory)
+	FRTCStatsCollector::FAudioCodecStatsSink::FAudioCodecStatsSink(FName InCategory)
 		: FStatsSink(InCategory)
 	{
-		AddStat(FStat::Textual({ .Name = PixelStreaming2StatNames::MimeType }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::Channels }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::ClockRate }));
+		// Track video source fps
+		Stats.Add(PixelStreaming2StatNames::MimeType, FStat({ .Name = PixelStreaming2StatNames::MimeType }, FString(TEXT(""))));
+		Stats.Add(PixelStreaming2StatNames::Channels, FStat({ .Name = PixelStreaming2StatNames::Channels }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::ClockRate, FStat({ .Name = PixelStreaming2StatNames::ClockRate }, 0.f));
 	}
 
 	void FRTCStatsCollector::FAudioCodecStatsSink::Process(const EpicRtcCodecStats& InStats, const FString& PeerId, double SecondsDelta)
@@ -1439,7 +1507,7 @@ namespace UE::PixelStreaming2
 				NewValue = FStatVariant(TInPlaceType<double>(), InStats._clockRate);
 			}
 
-			if (NewValue.IsType<TYPE_OF_NULLPTR>())
+			if (NewValue.GetIndex() == FStatVariant::IndexOfType<TYPE_OF_NULLPTR>())
 			{
 				continue;
 			}
@@ -1456,15 +1524,15 @@ namespace UE::PixelStreaming2
 	/**
 	 * ----------- FDataChannelSink -----------
 	 */
-	FRTCStatsCollector::FDataTrackStatsSink::FDataTrackStatsSink(const FString& InCategory)
+	FRTCStatsCollector::FDataTrackStatsSink::FDataTrackStatsSink(FName InCategory)
 		: FStatsSink(InCategory)
 	{
 		// These names are added as aliased names because `bytesSent` is ambiguous stat that is used across inbound-rtp, outbound-rtp, and data-channel
 		// so to disambiguate which state we are referring to we record the `bytesSent` stat for the data-channel but store and report it as `data-channel-bytesSent`
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::MessagesSent, .Alias = PixelStreaming2StatNames::DataChannelMessagesSent, .DisplayFlags = static_cast<EDisplayFlags>(EDisplayFlags::TEXT | EDisplayFlags::GRAPH) }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::MessagesReceived, .Alias = PixelStreaming2StatNames::DataChannelMessagesReceived, .DisplayFlags = static_cast<EDisplayFlags>(EDisplayFlags::TEXT | EDisplayFlags::GRAPH) }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::BytesSent, .Alias = PixelStreaming2StatNames::DataChannelBytesSent, .DisplayFlags = static_cast<EDisplayFlags>(EDisplayFlags::TEXT | EDisplayFlags::GRAPH) }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::BytesReceived, .Alias = PixelStreaming2StatNames::DataChannelBytesReceived, .DisplayFlags = static_cast<EDisplayFlags>(EDisplayFlags::TEXT | EDisplayFlags::GRAPH) }));
+		Stats.Add(PixelStreaming2StatNames::MessagesSent, FStat({ .Name = PixelStreaming2StatNames::MessagesSent, .Alias = PixelStreaming2StatNames::DataChannelMessagesSent, .DisplayFlags = static_cast<EDisplayFlags>(EDisplayFlags::TEXT | EDisplayFlags::GRAPH) }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::MessagesReceived, FStat({ .Name = PixelStreaming2StatNames::MessagesReceived, .Alias = PixelStreaming2StatNames::DataChannelBytesReceived, .DisplayFlags = static_cast<EDisplayFlags>(EDisplayFlags::TEXT | EDisplayFlags::GRAPH) }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::BytesSent, FStat({ .Name = PixelStreaming2StatNames::BytesSent, .Alias = PixelStreaming2StatNames::DataChannelBytesSent, .DisplayFlags = static_cast<EDisplayFlags>(EDisplayFlags::TEXT | EDisplayFlags::GRAPH) }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::BytesReceived, FStat({ .Name = PixelStreaming2StatNames::BytesReceived, .Alias = PixelStreaming2StatNames::DataChannelMessagesReceived, .DisplayFlags = static_cast<EDisplayFlags>(EDisplayFlags::TEXT | EDisplayFlags::GRAPH) }, 0.f));
 	}
 
 	void FRTCStatsCollector::FDataTrackStatsSink::Process(const EpicRtcDataTrackStats& InStats, const FString& PeerId, double SecondsDelta)
@@ -1495,7 +1563,7 @@ namespace UE::PixelStreaming2
 				NewValue = FStatVariant(TInPlaceType<double>(), InStats._bytesReceived);
 			}
 
-			if (NewValue.IsType<TYPE_OF_NULLPTR>())
+			if (NewValue.GetIndex() == FStatVariant::IndexOfType<TYPE_OF_NULLPTR>())
 			{
 				continue;
 			}
@@ -1512,11 +1580,11 @@ namespace UE::PixelStreaming2
 	/**
 	 * ---------- FRTPAudioSourceSink ----------
 	 */
-	FRTCStatsCollector::FCandidatePairStatsSink::FCandidatePairStatsSink(const FString& InCategory)
+	FRTCStatsCollector::FCandidatePairStatsSink::FCandidatePairStatsSink(FName InCategory)
 		: FStatsSink(InCategory)
 	{
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::AvailableOutgoingBitrate }));
-		AddStat(FStat::Numeric({ .Name = PixelStreaming2StatNames::AvailableIncomingBitrate }));
+		Stats.Add(PixelStreaming2StatNames::AvailableOutgoingBitrate, FStat({ .Name = PixelStreaming2StatNames::AvailableOutgoingBitrate }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::AvailableIncomingBitrate, FStat({ .Name = PixelStreaming2StatNames::AvailableIncomingBitrate }, 0.f));
 	}
 
 	void FRTCStatsCollector::FCandidatePairStatsSink::Process(const EpicRtcIceCandidatePairStats& InStats, const FString& PeerId, double SecondsDelta)
@@ -1539,7 +1607,7 @@ namespace UE::PixelStreaming2
 				NewValue = FStatVariant(TInPlaceType<double>(), InStats._availableIncomingBitrate);
 			}
 
-			if (NewValue.IsType<TYPE_OF_NULLPTR>())
+			if (NewValue.GetIndex() == FStatVariant::IndexOfType<TYPE_OF_NULLPTR>())
 			{
 				continue;
 			}
@@ -1556,26 +1624,20 @@ namespace UE::PixelStreaming2
 	/**
 	 * --------- FStatsSink ------------------------
 	 */
-	FRTCStatsCollector::FStatsSink::FStatsSink(const FString& InCategory)
-		: Category(InCategory)
+	FRTCStatsCollector::FStatsSink::FStatsSink(FName InCategory)
+		: Category(MoveTemp(InCategory))
 	{
 	}
 
 	void FRTCStatsCollector::FStatsSink::PostProcess(FStats* PSStats, const FString& PeerId, double SecondsDelta)
 	{
-		// Every rate calculator divides by SecondsDelta. Two reports in the same tick is pathological, so skipping the pass is fine.
-		if (SecondsDelta <= 0.0)
-		{
-			return;
-		}
-
 		for (auto& Calculator : Calculators)
 		{
 			TOptional<FStat> OptStatData = Calculator(*this, SecondsDelta);
 			if (OptStatData.IsSet())
 			{
 				FStat& StatData = *OptStatData;
-				AddStat(StatData);
+				Stats.Add(StatData.GetName(), StatData);
 				PSStats->StorePeerStat(PeerId, Category, StatData);
 			}
 		}

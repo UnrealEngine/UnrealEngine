@@ -24,11 +24,9 @@
 #include "PixelStreaming2Utils.h"
 #include "RendererInterface.h"
 #include "Stats.h"
-#include "Templates/Overload.h"
 #include "UtilsCommon.h"
 #include "UtilsCoder.h"
 #include "UtilsCore.h"
-#include "UtilsTemplates.h"
 #include "Video/Encoders/Configs/VideoEncoderConfigH264.h"
 #include "Video/Encoders/Configs/VideoEncoderConfigAV1.h"
 #include "WebSocketsModule.h"
@@ -42,41 +40,9 @@ namespace UE::PixelStreaming2
 	/**
 	 * Stats logger - as turned on/off by CVarPixelStreaming2LogStats
 	 */
-	void ConsumeStat(FString PlayerId, FName StatName, FStatVariant StatVariant)
+	void ConsumeStat(FString PlayerId, FName StatName, float StatValue)
 	{
-		if (StatVariant.IsType<TYPE_OF_NULLPTR>())
-		{
-			return;
-		}
-
-		auto StatStringVisitor = UE::Overload(
-			[](TYPE_OF_NULLPTR) -> FString
-			{
-				// Filtered out above, so this alternative can never reach the visitor.
-				checkNoEntry();
-				return {};
-			},
-			[](const FString& Value) -> FString
-			{
-				return Value;
-			},
-			[](double Value) -> FString
-			{
-				return FString::Printf(TEXT("%f"), Value);
-			},
-			[](bool bValue) -> FString
-			{
-				return bValue ? TEXT("true") : TEXT("false");
-			},
-			[]<typename T>(const T&) -> FString
-			{
-				static_assert(Private::TAlwaysFalse_V<T>, "Unhandled FStatVariant alternative. Add an overload for it above.");
-				return {};
-			});
-
-		const FString StatString = ::Visit(StatStringVisitor, StatVariant);
-
-		UE_LOGFMT(LogPixelStreaming2RTC, Log, "[{0}]({1}) = {2}", PlayerId, StatName.ToString(), StatString);
+		UE_LOGFMT(LogPixelStreaming2RTC, Log, "[{0}]({1}) = {2}", PlayerId, StatName.ToString(), StatValue);
 	}
 
 #if PLATFORM_ANDROID
@@ -202,11 +168,11 @@ namespace UE::PixelStreaming2
 				}
 				if (bLogStats)
 				{
-					LogStatsHandle = Delegates->OnStatValueChangedNative.AddStatic(&ConsumeStat);
+					LogStatsHandle = Delegates->OnStatChangedNative.AddStatic(&ConsumeStat);
 				}
 				else
 				{
-					Delegates->OnStatValueChangedNative.Remove(LogStatsHandle);
+					Delegates->OnStatChangedNative.Remove(LogStatsHandle);
 				}
 			});
 
