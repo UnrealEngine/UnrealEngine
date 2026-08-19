@@ -631,6 +631,71 @@ bool FSceneGraphMassTransformBatchedFlushTest::RunTest(const FString& Parameters
 }
 
 //-----------------------------------------------------------------------------
+// Under mass.FullyParallel the Mass processing window overlaps every publication pass, so an overlapped flush cannot wait for a non-processing pass:
+// it consumes the queue into a deferred command that lands at the manager's own command flush.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassTransformFlushDuringProcessingTest, TEST_NAME_ROOT ".TransformPublication.FlushDuringProcessingDefers", WorldTestFlags)
+bool FSceneGraphMassTransformFlushDuringProcessingTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+	const FScopedBoolCVar EnableDeferredPublication{TEXT("SceneGraph.Mass.DeferTransformPublication"), true};
+
+	verse::entity* Child = Fixture.CreateLiveChild(*this);
+	if (!Child)
+	{
+		return false;
+	}
+
+	int32 TransformSignalCount = 0;
+	UMassSignalSubsystem* SignalSubsystem = Fixture.WorldWrapper.GetTestWorld()->GetSubsystem<UMassSignalSubsystem>();
+	UTEST_NOT_NULL(TEXT("The test world has a Mass signal subsystem"), SignalSubsystem);
+	const FDelegateHandle SignalHandle = SignalSubsystem->GetSignalDelegateByName(UE::Mass::Signals::TransformChanged).AddLambda(
+		[&TransformSignalCount](FName SignalName, TConstArrayView<FMassEntityHandle> Entities)
+		{
+			TransformSignalCount += Entities.Num();
+		});
+
+	// The delegate captures the stack-local counter by reference and the subsystem outlives this scope: unbind on every return path.
+	ON_SCOPE_EXIT
+	{
+		SignalSubsystem->GetSignalDelegateByName(UE::Mass::Signals::TransformChanged).Remove(SignalHandle);
+	};
+
+	// UTEST_* inside the scope below returns early on failure, which would leave the deferred publication outstanding while the fixture tears the world down.
+	ON_SCOPE_EXIT
+	{
+		Fixture.EntityManager->FlushCommands();
+	};
+
+	UE::SceneGraphAPI::Mass::MarkTransformDirty(Child, Fixture.UpdatedTransform);
+	{
+		const FMassEntityManager::FScopedProcessing ProcessingScope = Fixture.EntityManager->NewProcessingScope();
+		UE::SceneGraphAPI::Mass::FlushDirtyTransforms(Fixture.WorldWrapper.GetTestWorld());
+
+		const FTransformFragment* PendingFragment = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FTransformFragment>();
+		UTEST_NOT_NULL(TEXT("The transform fragment is present"), PendingFragment);
+		UTEST_TRUE(TEXT("The overlapped flush defers the write instead of racing the processors"), PendingFragment->GetTransform().Equals(Fixture.InitialTransform));
+		UTEST_EQUAL(TEXT("No signal is raised while the write is deferred"), TransformSignalCount, 0);
+	}
+	Fixture.EntityManager->FlushCommands();
+
+	const FTransformFragment* Fragment = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FTransformFragment>();
+	UTEST_NOT_NULL(TEXT("The transform fragment is present after the command flush"), Fragment);
+	UTEST_TRUE(TEXT("The deferred publication lands at the command flush"), Fragment->GetTransform().Equals(Fixture.UpdatedTransform));
+	UTEST_EQUAL(TEXT("The entity is signaled once by the deferred publication"), TransformSignalCount, 1);
+
+	// The overlapped flush must still consume the queue: a later non-overlapped flush finds nothing to republish.
+	UE::SceneGraphAPI::Mass::FlushDirtyTransforms(Fixture.WorldWrapper.GetTestWorld());
+	UTEST_EQUAL(TEXT("The queue was consumed by the overlapped flush"), TransformSignalCount, 1);
+	return true;
+}
+
+//-----------------------------------------------------------------------------
 // Destroying a marked entity must leave nothing behind that blocks the next incarnation from publishing.
 // Removing from the parent also uninitializes, which resets the Mass state, so this does not cover a dirty flag leaking across the destroy.
 //-----------------------------------------------------------------------------
@@ -894,8 +959,8 @@ bool FSceneGraphMassTransformMarkDuringPendingBuildTest::RunTest(const FString& 
 }
 
 //-----------------------------------------------------------------------------
-// The publication node's IsProcessing skip:
-// a phase pass that overlaps Mass processing leaves the entries queued instead of racing the processors, and the next pass outside processing drains them.
+// The publication node's overlap handling, driven through a real world tick:
+// a pass that overlaps Mass processing consumes the queue into a deferred command landing at the manager's command flush, instead of racing the processors with direct writes.
 //-----------------------------------------------------------------------------
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassTransformDefersWhileProcessingTest, TEST_NAME_ROOT ".TransformPublication.DefersWhileMassProcessing", WorldTestFlags)
 bool FSceneGraphMassTransformDefersWhileProcessingTest::RunTest(const FString& Parameters)
@@ -932,16 +997,15 @@ bool FSceneGraphMassTransformDefersWhileProcessingTest::RunTest(const FString& P
 
 		const FTransformFragment* FragmentDuring = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FTransformFragment>();
 		UTEST_NOT_NULL(TEXT("The transform fragment is present during processing"), FragmentDuring);
-		UTEST_TRUE(TEXT("The publication node skips while Mass is processing"), FragmentDuring->GetTransform().Equals(Fixture.InitialTransform));
+		UTEST_TRUE(TEXT("The overlapped pass leaves the fragment for the command flush instead of racing the processors"), FragmentDuring->GetTransform().Equals(Fixture.InitialTransform));
 	}
 
-	// The entries stayed queued; the next pass outside processing publishes them.
-	GFrameCounter++;
-	UTEST_TRUE(TEXT("The test world ticks outside processing"), Fixture.WorldWrapper.TickTestWorld());
+	// The overlapped pass consumed the queue into a deferred command; the manager's command flush lands the publication.
+	Fixture.EntityManager->FlushCommands();
 
 	const FTransformFragment* Fragment = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FTransformFragment>();
-	UTEST_NOT_NULL(TEXT("The transform fragment is present after the drain"), Fragment);
-	UTEST_TRUE(TEXT("The queued transform publishes on the next pass outside processing"), Fragment->GetTransform().Equals(Fixture.UpdatedTransform));
+	UTEST_NOT_NULL(TEXT("The transform fragment is present after the command flush"), Fragment);
+	UTEST_TRUE(TEXT("The publication deferred by the overlapped pass lands at the command flush"), Fragment->GetTransform().Equals(Fixture.UpdatedTransform));
 	return true;
 }
 

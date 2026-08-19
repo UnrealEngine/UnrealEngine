@@ -1178,9 +1178,85 @@ void MarkTransformDirty(TNotNull<const verse::entity*> Entity, const FTransform&
 	}
 }
 
+// Consumes every queued entry whose dirty flag this flush owns and hands it to Consume(State, EntityHandle), then empties the queue.
+// The dirty flag is only cleared when the entry's handle matches the live state:
+// a mismatch means the mark belonged to a previous Mass incarnation of the entity, whose re-creation queued a separate entry carrying the fresh handle.
+// Every skip below leaves the flag to whoever owns it now - a freed state, or the newer entry - so none of them may clear it here.
+template <typename TConsumeFunc>
+static void ConsumeDirtyTransformEntries(FSceneGraphMassTransformQueue& Queue, TConsumeFunc&& Consume)
+{
+	for (const FSceneGraphMassTransformQueue::FEntry& Entry : Queue.Entries)
+	{
+		const verse::entity* Entity = Entry.Entity.Get();
+		if (Entity == nullptr)
+		{
+			continue;
+		}
+
+		FEntityMassState* StatePtr = GetState(Entity);
+		if (StatePtr == nullptr || !StatePtr->bTransformDirty || StatePtr->EntityHandle != Entry.EntityHandle)
+		{
+			continue;
+		}
+		StatePtr->bTransformDirty = false;
+
+		Consume(*StatePtr, Entry.EntityHandle);
+	}
+	Queue.Entries.Reset();
+}
+
+// Publishes the queue through one deferred command executed at the entity manager's own command flush,
+// which still precedes the TransformChanged consumers in later phases of the same frame.
+static void PublishTransformsThroughDeferredCommand(TNotNull<UWorld*> World, FSceneGraphMassTransformQueue& Queue, FMassEntityManager& EntityManager)
+{
+	struct FPendingPublication
+	{
+		FMassEntityHandle EntityHandle;
+		FTransform Transform;
+	};
+	TArray<FPendingPublication> Publications;
+	Publications.Reserve(Queue.Entries.Num());
+	ConsumeDirtyTransformEntries(Queue, [&Publications](const FEntityMassState& State, const FMassEntityHandle EntityHandle)
+	{
+		Publications.Add({EntityHandle, State.PendingTransform});
+	});
+	if (Publications.IsEmpty())
+	{
+		return;
+	}
+
+	EntityManager.Defer().PushCommand<FMassDeferredSetCommand>(
+		[WeakWorld = TWeakObjectPtr<const UWorld>(World), Publications = MoveTemp(Publications)](FMassEntityManager& Manager)
+		{
+			TArray<FMassEntityHandle> EntitiesToSignal;
+			EntitiesToSignal.Reserve(Publications.Num());
+			for (const FPendingPublication& Publication : Publications)
+			{
+				// Re-validated at execution: the entity may have been destroyed between push and flush.
+				if (!Manager.IsEntityValid(Publication.EntityHandle) || !Manager.IsEntityBuilt(Publication.EntityHandle))
+				{
+					continue;
+				}
+				if (FTransformFragment* Fragment = Manager.GetFragmentDataPtr<FTransformFragment>(Publication.EntityHandle))
+				{
+					Fragment->SetTransform(Publication.Transform);
+					EntitiesToSignal.Add(Publication.EntityHandle);
+				}
+			}
+			if (!EntitiesToSignal.IsEmpty())
+			{
+				const UWorld* PinnedWorld = WeakWorld.Get();
+				if (UMassSignalSubsystem* SignalSubsystem = PinnedWorld ? UWorld::GetSubsystem<UMassSignalSubsystem>(PinnedWorld) : nullptr)
+				{
+					SignalSubsystem->SignalEntities(UE::Mass::Signals::TransformChanged, EntitiesToSignal);
+				}
+			}
+		});
+}
+
 // Publishes per world from a function node in the world's PrePhysics execution phase (see USceneGraphMassSubsystem::Initialize):
 // publication precedes the frame's TransformChanged consumers in later Mass phases, including for marks raised by the same frame's OnBeginFrame execution pass.
-// Within TG_PrePhysics nothing orders this node against the Mass PrePhysics phase tick function; the IsProcessing skip below covers an overlap.
+// Within TG_PrePhysics nothing orders this node against the Mass PrePhysics phase tick function; the deferred-command fallback below covers an overlap.
 // Alternatives deliberately not taken: a SyncWorldToMass translator processor (writes during processing, solver-dependent visibility)
 // and the EndFrame phase (race-free but consumed a frame late).
 static void FlushWorldQueue(TNotNull<UWorld*> World, FSceneGraphMassTransformQueue& Queue)
@@ -1205,42 +1281,27 @@ static void FlushWorldQueue(TNotNull<UWorld*> World, FSceneGraphMassTransformQue
 	FMassEntityManager& EntityManager = EntitySubsystem->GetMutableEntityManager();
 	if (EntityManager.IsProcessing())
 	{
-		// The fragment writes below would race the processors; keep the entries queued and publish on the next pass.
+		// Direct fragment writes here would race the processors, and with parallel phase execution (mass.FullyParallel) the processing window overlaps this node every frame,
+		// so there is no later non-processing pass to wait for: publish through a deferred command instead.
+		PublishTransformsThroughDeferredCommand(World, Queue, EntityManager);
 		return;
 	}
 	Queue.EntitiesToSignal.Reset();
 
-	for (const FSceneGraphMassTransformQueue::FEntry& Entry : Queue.Entries)
+	ConsumeDirtyTransformEntries(Queue, [&Queue, &EntityManager](const FEntityMassState& State, const FMassEntityHandle EntityHandle)
 	{
-		const verse::entity* Entity = Entry.Entity.Get();
-		if (Entity == nullptr)
-		{
-			continue;
-		}
-
-		// The dirty flag is only cleared when the entry's handle matches the live state:
-		// a mismatch means the mark belonged to a previous Mass incarnation of the entity, whose re-creation queued a separate entry carrying the fresh handle.
-		// Every cause below leaves the flag to whoever owns it now - a freed state, or the newer entry - so none of them may clear it here.
-		FEntityMassState* StatePtr = GetState(Entity);
-		if (StatePtr == nullptr || !StatePtr->bTransformDirty || StatePtr->EntityHandle != Entry.EntityHandle)
-		{
-			continue;
-		}
-		StatePtr->bTransformDirty = false;
-
 		// IsEntityBuilt guards the check(CurrentArchetype) in GetFragmentDataPtr should the aggregator's live state ever disagree with the manager's.
-		if (!EntityManager.IsEntityValid(Entry.EntityHandle) || !EntityManager.IsEntityBuilt(Entry.EntityHandle))
+		if (!EntityManager.IsEntityValid(EntityHandle) || !EntityManager.IsEntityBuilt(EntityHandle))
 		{
-			continue;
+			return;
 		}
 
-		if (FTransformFragment* Fragment = EntityManager.GetFragmentDataPtr<FTransformFragment>(Entry.EntityHandle))
+		if (FTransformFragment* Fragment = EntityManager.GetFragmentDataPtr<FTransformFragment>(EntityHandle))
 		{
-			Fragment->SetTransform(StatePtr->PendingTransform);
-			Queue.EntitiesToSignal.Add(Entry.EntityHandle);
+			Fragment->SetTransform(State.PendingTransform);
+			Queue.EntitiesToSignal.Add(EntityHandle);
 		}
-	}
-	Queue.Entries.Reset();
+	});
 
 	// Broadcast from a local: SignalEntities delivers inline, so a listener re-entering the flush would otherwise reset and refill the very array this call is iterating.
 	if (!Queue.EntitiesToSignal.IsEmpty())
