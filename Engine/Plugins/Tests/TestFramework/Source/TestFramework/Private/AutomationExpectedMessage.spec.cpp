@@ -262,4 +262,48 @@ void FAutomationExpectedMessageTest::Define()
 
 	});
 
+	Describe("A query only of HasMetExpectedMessages", [this]()
+	{
+		It("will report an unmet expectation without any events", [this]()
+		{
+			AddExpectedMessage(TEXT("query only unmet message"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 2);
+			AddError(TEXT("query only unmet message"));
+
+			FAutomationTestExecutionInfo InfoBefore;
+			GetExecutionInfo(InfoBefore);
+
+			// Queried twice: the flag exists so a test can poll while it runs.
+			const bool bFirstQueryOnly = HasMetExpectedMessages(ELogVerbosity::Warning, /*bQueryOnly=*/true);
+			const bool bSecondQueryOnly = HasMetExpectedMessages(ELogVerbosity::Warning, /*bQueryOnly=*/true);
+
+			FAutomationTestExecutionInfo InfoAfter;
+			GetExecutionInfo(InfoAfter);
+
+			TestFalse(TEXT("Query only reports the expectation as unmet"), bFirstQueryOnly);
+			TestFalse(TEXT("A repeated query reports the expectation as unmet"), bSecondQueryOnly);
+			TestFalse(TEXT("Query only records no error, so it cannot affect the test result"), HasAnyErrors());
+			TestEqual(TEXT("Query only adds no execution entries"), InfoAfter.GetEntries().Num(), InfoBefore.GetEntries().Num());
+
+			// Meet the expectation so this test's own teardown check passes.
+			AddError(TEXT("query only unmet message"));
+		});
+
+		It("will report a met suppression without recording an info entry", [this]()
+		{
+			AddExpectedMessage(TEXT("query only suppressed message"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 0);
+			AddError(TEXT("query only suppressed message"));
+
+			FAutomationTestExecutionInfo InfoBefore;
+			GetExecutionInfo(InfoBefore);
+
+			const bool bQueryOnlyResult = HasMetExpectedMessages(ELogVerbosity::Warning, /*bQueryOnly=*/true);
+
+			FAutomationTestExecutionInfo InfoAfter;
+			GetExecutionInfo(InfoAfter);
+
+			TestTrue(TEXT("Query only reports the suppression as met"), bQueryOnlyResult);
+			TestEqual(TEXT("Query only adds no execution entries"), InfoAfter.GetEntries().Num(), InfoBefore.GetEntries().Num());
+		});
+	});
+
 }
