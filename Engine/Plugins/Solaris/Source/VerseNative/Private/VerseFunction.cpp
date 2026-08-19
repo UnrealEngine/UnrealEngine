@@ -2,8 +2,7 @@
 
 #include "VerseFunction.h"
 #include "Misc/StringBuilder.h"
-#include "uLang/Common/Text/CppMangling.h"
-#include "ULangUEUtils.h"
+#include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMObjectPrinting.h"
 #include "VerseVM/VVMVerseFunction.h"
 #include "VerseVM/VVMValuePrinting.h"
@@ -11,7 +10,7 @@
 #if WITH_VERSE_BPVM
 
 FVerseFunction::FVerseFunction(verse::FExecutionContext ExecContext, UObject* InContext, FUtf8StringView DecoratedFunctionName)
-	: FVerseFunction(InContext, FULangConversionUtils::ULangStrToFName(uLang::CppMangling::Mangle(FULangConversionUtils::FUtf8StringViewToULangStringView(DecoratedFunctionName))))
+	: FVerseFunction(InContext, FName(Verse::Names::Private::EncodeName(DecoratedFunctionName)))
 {
 }
 
@@ -28,7 +27,7 @@ void FVerseFunction::AppendDiagnosticString(FUtf8StringBuilderBase& Builder, uin
 		}
 	}
 	const FName MangledFunctionName = GetFunctionName();
-	const FUtf8String DemangledFunctionName = FULangConversionUtils::ULangStrToFUtf8String(uLang::CppMangling::Demangle(FULangConversionUtils::FNameToULangStr(MangledFunctionName)));
+	const FUtf8String DemangledFunctionName = Verse::Names::Private::DecodeName(MangledFunctionName.ToUtf8String());
 	Builder << DemangledFunctionName;
 }
 

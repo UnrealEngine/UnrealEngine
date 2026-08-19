@@ -3,7 +3,6 @@
 #include "NativeInterfaceWriter.h"
 #include "uLang/Common/Algo/AnyOf.h"
 #include "uLang/Common/Containers/Map.h"
-#include "uLang/Common/Text/CppMangling.h"
 #include "uLang/Common/Text/FilePathUtils.h"
 #include "uLang/Common/Text/StringUtils.h"
 #include "uLang/Common/Text/UTF8StringBuilder.h"
