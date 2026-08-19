@@ -2,21 +2,12 @@
 
 #pragma once
 
-#include "Channels/MovieSceneChannel.h"
 #include "IKeyArea.h"
 #include "Math/Range.h"
 #include "MVVM/ViewModelPtr.h"
 #include "MVVM/ViewModels/ChannelModel.h"
-#include "Sequencer.h"
-#include "ToolableTimeline/DragOperations/ToolableTimelineDragOperation.h"
-
-struct FFrameNumber;
-struct FKeyHandle;
-
-namespace UE::Sequencer
-{
-	class FChannelModel;
-}
+#include "Templates/Function.h"
+#include "ToolableTimeline/ToolableTimelineUtils.h"
 
 namespace UE::Sequencer::ToolableTimeline
 {
@@ -62,8 +53,15 @@ struct FChannelKeyRangeCache
 			return;
 		}
 
+		// Querying the raw range would also cache the key sitting exactly on an exclusive upper bound
+		const TRange<FFrameNumber> KeyQueryRange = Utils::MakeChannelKeyQueryRange(InFrameRange);
+		if (KeyQueryRange.IsEmpty())
+		{
+			return;
+		}
+
 		TArray<FKeyHandle> KeyHandles;
-		KeyArea->GetKeyHandles(KeyHandles, InFrameRange);
+		KeyArea->GetKeyHandles(KeyHandles, KeyQueryRange);
 		if (KeyHandles.IsEmpty())
 		{
 			return;
