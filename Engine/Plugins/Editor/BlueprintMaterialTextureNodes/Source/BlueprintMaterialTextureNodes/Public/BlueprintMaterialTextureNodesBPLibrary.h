@@ -43,6 +43,15 @@ class UBlueprintMaterialTextureNodesBPLibrary : public UBlueprintFunctionLibrary
 	static UE_API FLinearColor Texture2D_SampleUV_EditorOnly(UTexture2D* Texture, FVector2D UV);
 
 	/**
+	* Forces a Texture2D's mips to become resident and blocks until streaming completes, so a
+	* subsequent read (sampling, GPU readback, export) sees full-resolution data instead of
+	* whatever lower mip happened to be streamed in so far.
+	* Only works in the editor
+	*/
+	UFUNCTION(BlueprintCallable, meta = (DisplayName = "Wait For Texture Streaming Editor Only", Keywords = "Wait Texture Streaming Resident"), Category = Rendering)
+	static UE_API void WaitForTextureStreaming_EditorOnly(UTexture2D* Texture, float Seconds = 30.0f);
+
+	/**
 	* Samples an array of values from a Texture Render Target 2D. Currently only 4 channel formats are supported.
 	* Only works in the editor
 	*/
