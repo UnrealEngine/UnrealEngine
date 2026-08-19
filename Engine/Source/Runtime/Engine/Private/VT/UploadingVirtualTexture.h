@@ -2,13 +2,13 @@
 
 #pragma once
 
-#include "VirtualTextureBuiltData.h"
+#include "Async/TaskGraphInterfaces.h"
+#include "Containers/List.h"
+#include "Containers/Map.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "Misc/MemoryReadStream.h"
-#include "Containers/BitArray.h"
-#include "Containers/List.h"
 #include "Templates/UniquePtr.h"
-#include "Async/TaskGraphInterfaces.h"
+#include "VirtualTextureBuiltData.h"
 #include "VirtualTexturing.h"
 
 #include <atomic>
@@ -69,6 +69,43 @@ struct FVTDataAndStatus
 	EVTRequestPageStatus Status;
 };
 
+/**
+ * Retry backoff for failed streaming reads, tracked per fixed size page within a chunk.
+ * The map starts empty and adds pages when a read fails.
+ * Retry windows are measured against the caller-provided frame number, keeping the time base in one place.
+ * Use on render thread only.
+ */
+class FChunkPageBackoff
+{
+public:
+	explicit FChunkPageBackoff(int32 InPageSizeBytes);
+
+	/** True while any page the range overlaps is inside its retry window, so no new read should be issued for the range yet. */
+	bool IsRangeInBackoff(uint32 InChunkIndex, uint64 InOffset, uint64 InSize, uint32 InFrameNumber) const;
+
+	/** Extends the backoff for every page the range overlaps. Returns the largest backoff in frames now covering the range. */
+	uint32 MarkRangeFailed(uint32 InChunkIndex, uint64 InOffset, uint64 InSize, uint32 InFrameNumber);
+
+	/** Clears pages the range overlaps. A page still inside its retry window is kept, since a success inside the window came from a read issued before the failure. */
+	void ClearRange(uint32 InChunkIndex, uint64 InOffset, uint64 InSize, uint32 InFrameNumber);
+
+private:
+	struct FEntry
+	{
+		uint32 NextRetryFrame = 0u;
+		/** Current retry backoff in frames, doubled on each consecutive failure. */
+		uint32 CurrentBackoff = 0u;
+	};
+
+	void GetPageSpan(uint64 InOffset, uint64 InSize, uint32& OutFirstPage, uint32& OutLastPage) const;
+	void RemoveStaleEntries(uint32 InFrameNumber);
+
+	/** Keyed by (ChunkIndex << 32) | PageIndex. */
+	TMap<uint64, FEntry> Pages;
+	uint32 LastStaleSweepFrame = 0u;
+	int32 PageSizeBytes = 0;
+};
+
 // IVirtualTexture implementation that is uploading from CPU to GPU and gets its data from a FChunkProvider
 class FUploadingVirtualTexture : public IVirtualTexture
 {
@@ -100,14 +137,33 @@ public:
 	// read a portion of a chunk
 	FVTDataAndStatus ReadData(FGraphEventArray& OutCompletionEvents, uint32 ChunkIndex, size_t Offset, size_t Size, EVTRequestPagePriority Priority);
 
+	/** Records that data in this range of the chunk failed to arrive or decode, extending the retry backoff of every page it overlaps. */
+	void MarkReadFailed(uint32 InChunkIndex, uint64 InOffset, uint64 InSize);
+
+	/** Clears the failure state covering this range so it is no longer throttled. Call on a successful read. */
+	void ResetReadFailureState(uint32 InChunkIndex, uint64 InOffset, uint64 InSize);
+
+	/** True while any part of the range is inside a retry backoff window, so no new read should be issued for it yet. */
+	bool IsRangeInBackoff(uint32 InChunkIndex, uint64 InOffset, uint64 InSize) const;
+
 private:
 	friend class FVirtualTextureCodec;
+
+	/** Per-chunk log throttling. Use on render thread only. */
+	struct FChunkLogState
+	{
+		/** No read-failure warning is logged for this chunk before this frame. */
+		uint32 NextFailLogFrame = 0u;
+		/** Set once the chunk has been reported as permanently unusable, so it is only logged once. Gates nothing else. */
+		bool bLoggedInvalid = false;
+	};
 
 	FName Name;
 	FVirtualTextureBuiltData* Data;
 	TArray< TUniquePtr<IFileCacheHandle> > HandlePerChunk;
 	TArray< TUniquePtr<FVirtualTextureCodec> > CodecPerChunk;
-	TBitArray<> InvalidChunks; // marks chunks that failed to load
+	TArray<FChunkLogState> ChunkLogState;
+	FChunkPageBackoff PageBackoff;
 	int32 FirstMipOffset;
 
 	struct FVirtualTextureChunkStreamingManager* StreamingManager;

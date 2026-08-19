@@ -35,16 +35,25 @@ public:
 	bool OwnsPointer;
 };
 
-void IMemoryReadStream::CopyTo(void* Buffer, int64 InOffset, int64 InSize)
+bool IMemoryReadStream::CopyTo(void* Buffer, int64 InOffset, int64 InSize)
 {
 	int64 ChunkSize = 0;
 	int64 ChunkOffset = 0;
 	while (ChunkOffset < InSize)
 	{
 		const void* ChunkMemory = Read(ChunkSize, InOffset + ChunkOffset, InSize - ChunkOffset);
+		if (ChunkMemory == nullptr || ChunkSize <= 0)
+		{
+			// A zero sized chunk never advances ChunkOffset, so bailing out here also avoids spinning forever.
+			FMemory::Memzero((uint8*)Buffer + ChunkOffset, InSize - ChunkOffset);
+			return false;
+		}
+
 		FMemory::Memcpy((uint8*)Buffer + ChunkOffset, ChunkMemory, ChunkSize);
 		ChunkOffset += ChunkSize;
 	}
+
+	return true;
 }
 
 IMemoryReadStreamRef IMemoryReadStream::CreateFromCopy(const void* InMemory, int64 InSize)
@@ -60,7 +69,11 @@ TRefCountPtr<IMemoryReadStream> IMemoryReadStream::CreateFromCopy(IMemoryReadStr
 	{
 		const int64 Size = InStream->GetSize();
 		void* Memory = FMemory::Malloc(Size);
-		InStream->CopyTo(Memory, 0u, Size);
+		if (!InStream->CopyTo(Memory, 0u, Size))
+		{
+			FMemory::Free(Memory);
+			return nullptr;
+		}
 		return new FMemoryReadStreamBuffer(Memory, Size, true);
 	}
 	return nullptr;

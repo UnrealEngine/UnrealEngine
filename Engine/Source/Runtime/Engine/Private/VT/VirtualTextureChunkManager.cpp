@@ -15,6 +15,15 @@
 #include "VirtualTextureChunkDDCCache.h"
 #endif
 
+static bool GVirtualTextureRetryFailedTileReads = true;
+static FAutoConsoleVariableRef CVarVirtualTextureRetryFailedTileReads(
+	TEXT("r.VT.RetryFailedTileReads"),
+	GVirtualTextureRetryFailedTileReads,
+	TEXT("Retry virtual texture tiles whose data failed to stream.\n")
+	TEXT("When disabled, a failed tile is uploaded as an error colour and never retried."),
+	ECVF_RenderThreadSafe
+);
+
 FVirtualTextureChunkStreamingManager::FVirtualTextureChunkStreamingManager()
 {
 #if WITH_EDITOR
@@ -62,6 +71,24 @@ void FVirtualTextureChunkStreamingManager::CancelForcedResources()
 {
 }
 
+/** Byte range within the chunk covering all requested layers of a tile, matching the single read issued for it. */
+static void GetTileByteRange(FVirtualTextureBuiltData const* VTData, uint8 vLevel, uint32 vAddress, uint8 InLayerMask, uint32& OutOffset, uint32& OutSize)
+{
+	uint32 MinLayerIndex = ~0u;
+	uint32 MaxLayerIndex = 0u;
+	for (uint32 LayerIndex = 0u; LayerIndex < VTData->GetNumLayers(); ++LayerIndex)
+	{
+		if (InLayerMask & (1u << LayerIndex))
+		{
+			MinLayerIndex = FMath::Min(MinLayerIndex, LayerIndex);
+			MaxLayerIndex = LayerIndex;
+		}
+	}
+
+	OutOffset = VTData->GetTileOffset(vLevel, vAddress, MinLayerIndex);
+	OutSize = VTData->GetTileOffset(vLevel, vAddress, MaxLayerIndex + 1u) - OutOffset;
+}
+
 FVTRequestPageResult FVirtualTextureChunkStreamingManager::RequestTile(FRHICommandListBase& RHICmdList, FUploadingVirtualTexture* VTexture, const FVirtualTextureProducerHandle& ProducerHandle, uint8 LayerMask, uint8 vLevel, uint32 vAddress, EVTRequestPagePriority Priority)
 {
 	SCOPE_CYCLE_COUNTER(STAT_VTP_RequestTile);
@@ -83,6 +110,27 @@ FVTRequestPageResult FVirtualTextureChunkStreamingManager::RequestTile(FRHIComma
 	const FVTTranscodeTileHandleAndStatus TranscodeTaskResult = TranscodeCache.FindTask(TranscodeKey);
 	if (TranscodeTaskResult.Handle.IsValid())
 	{
+		if (GVirtualTextureRetryFailedTileReads && TranscodeTaskResult.bDecodeFailed)
+		{
+			// Discard the unusable result rather than uploading it, so the tile gets requested again instead of being left cached in a bad state.
+			INC_DWORD_STAT(STAT_VTP_NumTranscodeDiscarded);
+			TranscodeCache.RetireTask(RHICmdList, UploadCache, TranscodeTaskResult.Handle);
+
+			uint32 TileDataOffset = 0u;
+			uint32 TileDataSize = 0u;
+			GetTileByteRange(VTData, vLevel, vAddress, LayerMask, TileDataOffset, TileDataSize);
+			VTexture->MarkReadFailed((uint32)ChunkIndex, TileDataOffset, TileDataSize);
+			return EVTRequestPageStatus::Saturated;
+		}
+
+		if (TranscodeTaskResult.IsComplete)
+		{
+			uint32 TileDataOffset = 0u;
+			uint32 TileDataSize = 0u;
+			GetTileByteRange(VTData, vLevel, vAddress, LayerMask, TileDataOffset, TileDataSize);
+			VTexture->ResetReadFailureState((uint32)ChunkIndex, TileDataOffset, TileDataSize);
+		}
+
 		const EVTRequestPageStatus Status = TranscodeTaskResult.IsComplete ? EVTRequestPageStatus::Available : EVTRequestPageStatus::Pending;
 		return FVTRequestPageResult(Status, TranscodeTaskResult.Handle.PackedData);
 	}
@@ -103,23 +151,12 @@ FVTRequestPageResult FVirtualTextureChunkStreamingManager::RequestTile(FRHIComma
 		return CodecResult.Status;
 	}
 
-	uint32 MinLayerIndex = ~0u;
-	uint32 MaxLayerIndex = 0u;
-	for (uint32 LayerIndex = 0u; LayerIndex < VTData->GetNumLayers(); ++LayerIndex)
-	{
-		if (LayerMask & (1u << LayerIndex))
-		{
-			MinLayerIndex = FMath::Min(MinLayerIndex, LayerIndex);
-			MaxLayerIndex = LayerIndex;
-		}
-	}
-
 	// make a single read request that covers region of all requested tiles
-	const uint32 OffsetStart = VTData->GetTileOffset(vLevel, vAddress, MinLayerIndex);
-	const uint32 OffsetEnd = VTData->GetTileOffset(vLevel, vAddress, MaxLayerIndex + 1u);
-	const uint32 RequestSize = OffsetEnd - OffsetStart;
+	uint32 TileDataOffset = 0u;
+	uint32 TileDataSize = 0u;
+	GetTileByteRange(VTData, vLevel, vAddress, LayerMask, TileDataOffset, TileDataSize);
 
-	const FVTDataAndStatus TileDataResult = VTexture->ReadData(GraphCompletionEvents, ChunkIndex, OffsetStart, RequestSize, Priority);
+	const FVTDataAndStatus TileDataResult = VTexture->ReadData(GraphCompletionEvents, ChunkIndex, TileDataOffset, TileDataSize, Priority);
 	if (!VTRequestPageStatus_HasData(TileDataResult.Status))
 	{
 		return TileDataResult.Status;
@@ -134,7 +171,6 @@ FVTRequestPageResult FVirtualTextureChunkStreamingManager::RequestTile(FRHIComma
 	TranscodeParams.vLevel = vLevel;
 	TranscodeParams.LayerMask = LayerMask;
 	TranscodeParams.Codec = CodecResult.Codec;
-	TranscodeParams.Name = VTexture->GetName();
 	const FVTTranscodeTileHandle TranscodeHandle = TranscodeCache.SubmitTask(RHICmdList, UploadCache, TranscodeKey, ProducerHandle, TranscodeParams, &GraphCompletionEvents);
 	return FVTRequestPageResult(EVTRequestPageStatus::Pending, TranscodeHandle.PackedData);
 }

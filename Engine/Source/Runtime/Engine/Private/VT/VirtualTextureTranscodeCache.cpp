@@ -19,27 +19,6 @@ static FAutoConsoleVariableRef CVarVTTranscodeRetireAge(
 	, ECVF_Default
 );
 
-/** Highlight decoding errors in hot pink. Remove this after we fix the bug where the DDC for virtual textures is getting poisoned with bad data. */
-static bool GShowDecodeErrors = true;
-static FAutoConsoleCommand CVarVTShowDecodeErrors(
-	TEXT("r.VT.ShowDecodeErrors"),
-	TEXT("Highlight virtual textures with decode errors in hot pink."),
-	FConsoleCommandWithArgsDelegate::CreateStatic(
-		[](const TArray< FString >& Args)
-		{
-			if (Args.Num() != 1)
-			{
-				GShowDecodeErrors = !GShowDecodeErrors;
-			}
-			else
-			{
-				GShowDecodeErrors = TCString<TCHAR>::Atoi(*Args[0]) != 0;
-			}
-
-			GetRendererModule().FlushVirtualTextureCache();
-		})
-);
-
 /** Fill virtual texture borders (or full tiles) with mip colors. */
 static TAutoConsoleVariable<int32> CVarVirtualTextureBorders(
 	TEXT("r.VT.Borders"),
@@ -64,9 +43,11 @@ struct FTranscodeTask
 {
 	FVTUploadTileBuffer StagingBuffer[VIRTUALTEXTURE_SPACE_MAXLAYERS];
 	FVTTranscodeParams Params;
+	FVTTranscodeStatusRef Status;
 
-	FTranscodeTask(const FVTUploadTileBuffer* InStagingBuffers, const FVTTranscodeParams& InParams)
+	FTranscodeTask(const FVTUploadTileBuffer* InStagingBuffers, const FVTTranscodeParams& InParams, const FVTTranscodeStatusRef& InStatus)
 		: Params(InParams)
+		, Status(InStatus)
 	{
 		if (Params.Codec)
 		{
@@ -116,6 +97,7 @@ struct FTranscodeTask
 		// TaskGraph threads currently look to be created with 384k of stack space
 		TArray<uint8, TInlineAllocator<16u * 1024>> TempBuffer;
 
+		bool bAnyLayerFailed = false;
 		uint32 TileBaseOffset = ~0u;
 		for (uint32 LayerIndex = 0u; LayerIndex < NumLayers; ++LayerIndex)
 		{
@@ -166,7 +148,7 @@ struct FTranscodeTask
 					bDecodeResult = bDecodeResult && ensure(TileLayerSize <= StagingBufferForLayer.MemorySize);
 					if (bDecodeResult)
 					{
-						Params.Data->CopyTo(StagingBufferForLayer.Memory, DataOffset, TileLayerSize);
+						bDecodeResult = Params.Data->CopyTo(StagingBufferForLayer.Memory, DataOffset, TileLayerSize);
 					}
 				}
 				else
@@ -177,10 +159,13 @@ struct FTranscodeTask
 					if (bDecodeResult)
 					{
 						TempBuffer.SetNumUninitialized(PackedOutputSize, EAllowShrinking::No);
-						Params.Data->CopyTo(TempBuffer.GetData(), DataOffset, TileLayerSize);
-						for (uint32 y = 0; y < TileHeightInBlocks; ++y)
+						bDecodeResult = Params.Data->CopyTo(TempBuffer.GetData(), DataOffset, TileLayerSize);
+						if (bDecodeResult)
 						{
-							FMemory::Memcpy((uint8*)StagingBufferForLayer.Memory + y * StagingBufferForLayer.Stride, TempBuffer.GetData() + y * PackedStride, PackedStride);
+							for (uint32 y = 0; y < TileHeightInBlocks; ++y)
+							{
+								FMemory::Memcpy((uint8*)StagingBufferForLayer.Memory + y * StagingBufferForLayer.Stride, TempBuffer.GetData() + y * PackedStride, PackedStride);
+							}
 						}
 					}
 				}
@@ -223,9 +208,12 @@ struct FTranscodeTask
 				break;
 			}
 
-			if (!bDecodeResult && GShowDecodeErrors)
+			bAnyLayerFailed |= !bDecodeResult;
+
+			// A failed layer leaves the staging buffer holding garbage. Normally we won't upload it, so this never seen. 
+			// But in forced produce paths for locked tiles we can still upload. So make data obviously wrong by filling with an error color.
+			if (!bDecodeResult)
 			{
-				UE_LOGF(LogVirtualTexturing, Error, "Failed to decode VT tile (vAddress %08X, vLevel %d) for '%ls'", Params.vAddress, Params.vLevel, *Params.Name.ToString());
 				UniformColorPixels(StagingBufferForLayer, TilePixelSize, TilePixelSize, LayerFormat, ErrorColor);
 			}
 
@@ -239,6 +227,12 @@ struct FTranscodeTask
 					BakeDebugInfo(StagingBufferForLayer, TilePixelSize, TilePixelSize, TileBorderPixelSize + DebugBorderSize, LayerFormat, vLevel);
 				}
 			}
+		}
+
+		if (bAnyLayerFailed)
+		{
+			// Written before the task's graph event completes, so the render thread sees a settled result whenever it observes the task as finished.
+			Status->bDecodeFailed = true;
 		}
 
 		// We're done with the compressed data
@@ -285,7 +279,8 @@ FVTTranscodeTileHandleAndStatus FVirtualTextureTranscodeCache::FindTask(const FV
 		if (Task.Key == InKey.Key)
 		{
 			const bool IsComplete = !Task.GraphEvent || Task.GraphEvent->IsComplete();
-			return FVTTranscodeTileHandleAndStatus(FVTTranscodeTileHandle(Index, Task.Magic), IsComplete);
+			const bool bDecodeFailed = IsComplete && Task.Status->bDecodeFailed;
+			return FVTTranscodeTileHandleAndStatus(FVTTranscodeTileHandle(Index, Task.Magic), IsComplete, bDecodeFailed);
 		}
 	}
 
@@ -393,6 +388,8 @@ FVTTranscodeTileHandle FVirtualTextureTranscodeCache::SubmitTask(
 	TaskEntry.FrameSubmitted = GFrameNumberRenderThread;
 	FMemory::Memzero(TaskEntry.StageTileHandle);
 
+	TaskEntry.Status->bDecodeFailed = false;
+
 	check(!TaskEntry.GraphEvent || TaskEntry.GraphEvent->IsComplete());
 	
 	if (TaskEntry.GraphEvent)
@@ -453,11 +450,11 @@ FVTTranscodeTileHandle FVirtualTextureTranscodeCache::SubmitTask(
 
 	if (bNeedToLaunchTask)
 	{
-		TaskEntry.GraphEvent = TGraphTask<FTranscodeTask>::CreateTask(Prerequisites).ConstructAndDispatchWhenReady(StagingBuffer, InParams);
+		TaskEntry.GraphEvent = TGraphTask<FTranscodeTask>::CreateTask(Prerequisites).ConstructAndDispatchWhenReady(StagingBuffer, InParams, TaskEntry.Status);
 	}
 	else
 	{
-		FTranscodeTask LocalTask(StagingBuffer, InParams);
+		FTranscodeTask LocalTask(StagingBuffer, InParams, TaskEntry.Status);
 		LocalTask.DoTask(false);
 	}
 	return FVTTranscodeTileHandle(TaskIndex, TaskEntry.Magic);
@@ -486,29 +483,49 @@ void FVirtualTextureTranscodeCache::RetireOldTasks(FRHICommandListBase& RHICmdLi
 			break;
 		}
 
-		INC_DWORD_STAT(STAT_VTP_NumTranscodeRetired);
-
-		++TaskEntry.Magic;
-		TaskEntry.GraphEvent.SafeRelease();
-
-		// release the staging buffers back to the upload cache
-		FVTTranscodeKey Key;
-		Key.Key = TaskEntry.Key;
-		for (uint32 LayerIndex = 0u; LayerIndex < VIRTUALTEXTURE_SPACE_MAXLAYERS; ++LayerIndex)
-		{
-			const FVTUploadTileHandle StageTileHandle = TaskEntry.StageTileHandle[LayerIndex];
-			if (Key.LayerMask & (1u << LayerIndex))
-			{
-				InUploadCache.CancelTile(RHICmdList, StageTileHandle);
-			}
-		}
-	
-		// release task entry back to free list
-		RemoveFromList(TaskIndex);
-		AddToList(LIST_FREE, TaskIndex);
-		TileIDToTaskIndex.Remove(TaskEntry.Hash, TaskIndex);
-		ProducerToTaskIndex.Remove(MurmurFinalize32(TaskEntry.PackedProducerHandle), TaskIndex);
+		RetireTaskInternal(RHICmdList, InUploadCache, TaskIndex);
 
 		TaskIndex = NextIndex;
 	}
+}
+
+void FVirtualTextureTranscodeCache::RetireTask(FRHICommandListBase& RHICmdList, FVirtualTextureUploadCache& InUploadCache, FVTTranscodeTileHandle InHandle)
+{
+	const int32 TaskIndex = (int32)InHandle.Index;
+	check(TaskIndex >= LIST_COUNT);
+	FTaskEntry& TaskEntry = Tasks[TaskIndex];
+	check(TaskEntry.Magic == InHandle.Magic);
+
+	// Retiring a task that is still running would release staging buffers it is writing into
+	checkf(!TaskEntry.GraphEvent || TaskEntry.GraphEvent->IsComplete(), TEXT("Cannot retire a transcode task before it has finished."));
+
+	RetireTaskInternal(RHICmdList, InUploadCache, TaskIndex);
+}
+
+void FVirtualTextureTranscodeCache::RetireTaskInternal(FRHICommandListBase& RHICmdList, FVirtualTextureUploadCache& InUploadCache, int32 TaskIndex)
+{
+	FTaskEntry& TaskEntry = Tasks[TaskIndex];
+
+	INC_DWORD_STAT(STAT_VTP_NumTranscodeRetired);
+
+	++TaskEntry.Magic;
+	TaskEntry.GraphEvent.SafeRelease();
+
+	// release the staging buffers back to the upload cache
+	FVTTranscodeKey Key;
+	Key.Key = TaskEntry.Key;
+	for (uint32 LayerIndex = 0u; LayerIndex < VIRTUALTEXTURE_SPACE_MAXLAYERS; ++LayerIndex)
+	{
+		const FVTUploadTileHandle StageTileHandle = TaskEntry.StageTileHandle[LayerIndex];
+		if (Key.LayerMask & (1u << LayerIndex))
+		{
+			InUploadCache.CancelTile(RHICmdList, StageTileHandle);
+		}
+	}
+
+	// release task entry back to free list
+	RemoveFromList(TaskIndex);
+	AddToList(LIST_FREE, TaskIndex);
+	TileIDToTaskIndex.Remove(TaskEntry.Hash, TaskIndex);
+	ProducerToTaskIndex.Remove(MurmurFinalize32(TaskEntry.PackedProducerHandle), TaskIndex);
 }

@@ -1524,7 +1524,13 @@ void FShaderCodeArchive::OnShaderPreloadFinished(int32 ShaderIndex, const IMemor
 	{
 		FWriteScopeLock Lock(ShaderPreloadLock);
 		FShaderPreloadEntry& ShaderPreloadEntry = ShaderPreloads[ShaderIndex];
-		PreloadData->CopyTo(ShaderPreloadEntry.Code, 0, ShaderEntry.Size);
+		if (!PreloadData->CopyTo(ShaderPreloadEntry.Code, 0, ShaderEntry.Size))
+		{
+			// FShaderPreloadEntry has no way to report this onwards, so the zeroed code will fail later at RHI shader
+			// creation. Report here so that a downstream RHI failure is traceable back to the IO that caused it.
+			UE_LOGF(LogShaderLibrary, Error, "Failed to read preloaded code for shader %d of archive %ls", ShaderIndex, *GetName());
+			ensureMsgf(false, TEXT("Failed to read preloaded shader code, see LogShaderLibrary for the archive and shader index."));
+		}
 		ShaderPreloadEntry.PreloadEvent.SafeRelease();
 	}
 }

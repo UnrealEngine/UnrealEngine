@@ -2,21 +2,33 @@
 
 #pragma once
 
-#include "VirtualTextureUploadCache.h"
-#include "PixelFormat.h"
-#include "Misc/MemoryReadStream.h"
 #include "Containers/HashTable.h"
+#include "Misc/MemoryReadStream.h"
+#include "PixelFormat.h"
+#include "Templates/SharedPointer.h"
+#include "VirtualTextureUploadCache.h"
 
 class FUploadingVirtualTexture;
 class FVirtualTextureCodec;
 struct FVirtualTextureBuiltData;
+
+/**
+ * Decode result for a single transcode task, shared between the task and its cache entry.
+ * Heap allocated rather than stored inline on the entry because the task list can reallocate on the render thread while
+ * a transcode task is still running on a worker thread.
+ */
+struct FVTTranscodeTaskStatus
+{
+	std::atomic<bool> bDecodeFailed { false };
+};
+
+using FVTTranscodeStatusRef = TSharedRef<FVTTranscodeTaskStatus, ESPMode::ThreadSafe>;
 
 struct FVTTranscodeParams
 {
 	IMemoryReadStreamRef Data;
 	const FVirtualTextureCodec* Codec;
 	const FVirtualTextureBuiltData* VTData;
-	FName Name;
 	uint32 ChunkIndex;
 	uint32 vAddress;
 	uint8 vLevel;
@@ -57,11 +69,14 @@ struct FVTTranscodeKey
 
 struct FVTTranscodeTileHandleAndStatus
 {
-	FVTTranscodeTileHandleAndStatus() : IsComplete(false) {}
-	FVTTranscodeTileHandleAndStatus(const FVTTranscodeTileHandle& InHandle, bool InComplete) : Handle(InHandle), IsComplete(InComplete) {}
+	FVTTranscodeTileHandleAndStatus() {}
+	FVTTranscodeTileHandleAndStatus(const FVTTranscodeTileHandle& InHandle, bool InComplete, bool bInDecodeFailed)
+		: Handle(InHandle), IsComplete(InComplete), bDecodeFailed(bInDecodeFailed) {}
 
 	FVTTranscodeTileHandle Handle;
-	bool IsComplete;
+	bool IsComplete = false;
+	/** Only meaningful when IsComplete. True if any layer of the tile failed to decode, so the staged data is unusable. */
+	bool bDecodeFailed = false;
 };
 
 class FVirtualTextureTranscodeCache
@@ -84,7 +99,13 @@ public:
 	bool IsTaskFinished(FVTTranscodeTileHandle InHandle) const;
 	void WaitTaskFinished(FVTTranscodeTileHandle InHandle) const;
 	const FVTUploadTileHandle* AcquireTaskResult(FVTTranscodeTileHandle InHandle);
-	
+
+	/**
+	 * Discards a completed task and releases its staging buffers without uploading them.
+	 * Use for a task whose data is unusable, so the tile is requested again rather than being cached in a bad state.
+	 */
+	void RetireTask(FRHICommandListBase& RHICmdList, FVirtualTextureUploadCache& InUploadCache, FVTTranscodeTileHandle InHandle);
+
 	FGraphEventRef GetTaskEvent(FVTTranscodeTileHandle InHandle) const;
 	void GatherProducePageDataTasks(FVirtualTextureProducerHandle const& ProducerHandle, FGraphEventArray& InOutTasks) const;
 
@@ -103,6 +124,8 @@ private:
 	{
 		uint64 Key;
 		FGraphEventRef GraphEvent;
+		/** Outlives every task that writes to it, and is reused as the entry is recycled. */
+		FVTTranscodeStatusRef Status = MakeShared<FVTTranscodeTaskStatus, ESPMode::ThreadSafe>();
 		FVTUploadTileHandle StageTileHandle[VIRTUALTEXTURE_SPACE_MAXLAYERS];
 		uint32 PackedProducerHandle;
 		uint32 FrameSubmitted;
@@ -111,6 +134,8 @@ private:
 		uint16 NextIndex;
 		uint16 PrevIndex;
 	};
+
+	void RetireTaskInternal(FRHICommandListBase& RHICmdList, FVirtualTextureUploadCache& InUploadCache, int32 TaskIndex);
 
 	void RemoveFromList(int32 Index)
 	{

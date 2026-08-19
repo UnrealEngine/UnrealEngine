@@ -393,6 +393,11 @@ static bool appUncompressMemoryStreamZLIB(void* UncompressedBuffer, int64 Uncomp
 	int64 ChunkOffset = 0;
 	int64 ChunkSize = 0;
 	const void* ChunkMemory = Stream->Read(ChunkSize, StreamOffset + ChunkOffset, CompressedSize);
+	if (CompressedSize > 0 && (ChunkMemory == nullptr || ChunkSize <= 0))
+	{
+		UE_LOGF(LogCompression, Error, "appUncompressMemoryStreamZLIB failed: read of %" INT64_FMT " compressed bytes at stream offset %" INT64_FMT " failed", CompressedSize, StreamOffset);
+		return false;
+	}
 	ChunkOffset += ChunkSize;
 
 	if (!IntFitsIn<decltype(z_stream::avail_in)>(ChunkSize) ||
@@ -424,7 +429,15 @@ static bool appUncompressMemoryStreamZLIB(void* UncompressedBuffer, int64 Uncomp
 	{
 		if (stream.avail_in == 0u)
 		{
-			ChunkMemory = Stream->Read(ChunkSize, StreamOffset + ChunkOffset, CompressedSize - ChunkOffset);
+			const int64 RemainingSize = CompressedSize - ChunkOffset;
+			ChunkMemory = Stream->Read(ChunkSize, StreamOffset + ChunkOffset, RemainingSize);
+			if (RemainingSize > 0 && (ChunkMemory == nullptr || ChunkSize <= 0))
+			{
+				UE_LOGF(LogCompression, Error, "appUncompressMemoryStreamZLIB failed: read of the remaining %" INT64_FMT " compressed bytes at stream offset %" INT64_FMT " failed", RemainingSize, StreamOffset + ChunkOffset);
+				inflateEnd(&stream);
+				return false;
+			}
+
 			ChunkOffset += ChunkSize;
 			check(ChunkOffset <= CompressedSize);
 
@@ -1036,8 +1049,14 @@ bool FCompression::UncompressMemoryStream(FName FormatName, void* UncompressedBu
 	{
 		// need to allocate temp memory to create contiguous buffer for default uncompress
 		void* TempMemory = FMemory::Malloc(CompressedSize);
-		Stream->CopyTo(TempMemory, StreamOffset, CompressedSize);
-		bUncompressResult = UncompressMemory(FormatName, UncompressedBuffer, UncompressedSize, TempMemory, CompressedSize, Flags, CompressionData);
+		if (Stream->CopyTo(TempMemory, StreamOffset, CompressedSize))
+		{
+			bUncompressResult = UncompressMemory(FormatName, UncompressedBuffer, UncompressedSize, TempMemory, CompressedSize, Flags, CompressionData);
+		}
+		else
+		{
+			UE_LOGF(LogCompression, Error, "FCompression::UncompressMemoryStream - Failed to read %" INT64_FMT " compressed bytes at stream offset %" INT64_FMT " using format %ls", CompressedSize, StreamOffset, *FormatName.ToString());
+		}
 		FMemory::Free(TempMemory);
 	}
 

@@ -1,20 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FileCache/FileCache.h"
-#include "Containers/BinaryHeap.h"
-#include "Containers/Queue.h"
-#include "Containers/LockFreeList.h"
-#include "Templates/TypeHash.h"
-#include "Misc/CoreDelegates.h"
-#include "Misc/ScopeLock.h"
+
 #include "Async/AsyncFileHandle.h"
 #include "Async/TaskGraphInterfaces.h"
-#include "Tasks/Task.h"
-#include "ProfilingDebugging/LoadTimeTracker.h"
+#include "Containers/BinaryHeap.h"
+#include "Containers/LockFreeList.h"
+#include "Containers/Queue.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
-#include "HAL/IConsoleManager.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/ScopeLock.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "ProfilingDebugging/LoadTimeTracker.h"
+#include "Tasks/Task.h"
+#include "Templates/TypeHash.h"
 
 DECLARE_STATS_GROUP(TEXT("Streaming File Cache"), STATGROUP_SFC, STATCAT_Advanced);
 
@@ -91,6 +92,19 @@ class FFileCacheHandle;
 // A line: A fixed size block of a file on disc that can be brought into the cache
 // Slot: A fixed size piece of memory that can contain the data for a certain line in memory
 
+/** Whether a slot's memory actually holds the bytes of the line it is currently assigned to. */
+enum class ECacheSlotState : uint8
+{
+	/** Not assigned to a line, so the memory holds nothing meaningful. */
+	Empty,
+	/** Assigned to a line with a read in flight, so the memory does not hold that line's bytes yet. */
+	Pending,
+	/** The memory holds the bytes of the assigned line. */
+	Valid,
+	/** The read that should have filled the slot was canceled or errored, so the memory holds garbage. */
+	Failed,
+};
+
 ////////////////
 
 class FFileCache
@@ -101,6 +115,16 @@ public:
 	~FFileCache()
 	{
 		FMemory::Free(Memory);
+	}
+
+	ECacheSlotState GetSlotState(CacheSlotID SlotID) const
+	{
+		return SlotInfo[SlotID.Get() + 1].State.load(std::memory_order_relaxed);
+	}
+
+	void SetSlotState(CacheSlotID SlotID, ECacheSlotState NewState)
+	{
+		SlotInfo[SlotID.Get() + 1].State.store(NewState, std::memory_order_relaxed);
 	}
 
 	uint8* GetSlotMemory(CacheSlotID SlotID)
@@ -122,11 +146,12 @@ public:
 
 	struct FSlotInfo
 	{
-		FFileCacheHandle* Handle;
+		FFileCacheHandle* Handle = nullptr;
 		CacheLineID LineID;
-		int32 NextSlotIndex;
-		int32 PrevSlotIndex;
-		int32 LockCount;
+		int32 NextSlotIndex = 0;
+		int32 PrevSlotIndex = 0;
+		int32 LockCount = 0;
+		std::atomic<ECacheSlotState> State { ECacheSlotState::Empty };
 	};
 
 	void EvictFileCacheFromConsole()
@@ -262,7 +287,9 @@ public:
 
 	void WaitAll() override;
 
-	void Evict(CacheLineID Line);
+	 // Drops the cached mapping for a line. InSlotID is the slot being evicted: the mapping is only cleared if it still
+	 // refers to that slot, so a slot whose line has since been remapped elsewhere cannot evict the newer mapping.
+	void Evict(CacheLineID Line, CacheSlotID InSlotID);
 
 private:
 	struct FPendingRequest
@@ -374,13 +401,10 @@ FFileCache::FFileCache(int32 NumSlots)
 
 	Memory = (uint8*)FMemory::Malloc(SizeInBytes);
 
-	SlotInfo.AddUninitialized(NumSlots + 1);
+	SlotInfo.SetNum(NumSlots + 1);
 	for (int i = 0; i <= NumSlots; ++i)
 	{
 		FSlotInfo& Info = SlotInfo[i];
-		Info.Handle = nullptr;
-		Info.LineID = CacheLineID();
-		Info.LockCount = 0;
 		Info.NextSlotIndex = i + 1;
 		Info.PrevSlotIndex = i - 1;
 	}
@@ -412,12 +436,13 @@ CacheSlotID FFileCache::AcquireAndLockSlot(FFileCacheHandle* InHandle, CacheLine
 	check(Info.LockCount == 0); // slot should not be in free list if it's locked
 	if (Info.Handle)
 	{
-		Info.Handle->Evict(Info.LineID);
+		Info.Handle->Evict(Info.LineID, CacheSlotID(SlotIndex - 1));
 	}
 
 	Info.LockCount = 1;
 	Info.Handle = InHandle;
 	Info.LineID = InLineID;
+	Info.State.store(ECacheSlotState::Pending, std::memory_order_relaxed);
 	UnlinkSlot(SlotIndex);
 
 	return CacheSlotID(SlotIndex - 1);
@@ -474,9 +499,10 @@ bool FFileCache::EvictAll(FFileCacheHandle* InFile)
 		{
 			if (Info.LockCount == 0)
 			{
-				Info.Handle->Evict(Info.LineID);
+				Info.Handle->Evict(Info.LineID, CacheSlotID(SlotIndex - 1));
 				Info.Handle = nullptr;
 				Info.LineID = CacheLineID();
+				Info.State.store(ECacheSlotState::Empty, std::memory_order_relaxed);
 
 				// move evicted slots to the front of list so they'll be re-used more quickly
 				UnlinkSlot(SlotIndex);
@@ -569,6 +595,13 @@ public:
 	virtual const void* Read(int64& OutSize, int64 InOffset, int64 InSize) override
 	{
 		const uint8* ResultData = GetReadResults();
+		if (ResultData == nullptr)
+		{
+			// GetReadResults() returns null when the request was canceled or the underlying IO failed.
+			OutSize = 0;
+			return nullptr;
+		}
+
 		check(InOffset < Size);
 		OutSize = FMath::Min(InSize, Size - InOffset);
 		return ResultData + InOffset;
@@ -629,6 +662,17 @@ public:
 		const int32 SlotIndex = (int32)FMath::DivideAndRoundDown(Offset, BlockSize);
 		const int32 OffsetInSlot = (int32)(Offset - SlotIndex * BlockSize);
 		check(SlotIndex >= 0 && SlotIndex < NumCacheSlots);
+
+		const ECacheSlotState SlotState = Cache.GetSlotState(CacheSlots[SlotIndex]);
+		if (SlotState != ECacheSlotState::Valid)
+		{
+			ensureMsgf(SlotState == ECacheSlotState::Failed,
+				TEXT("Reading cache slot %d in state %d. The completion events returned by ReadData must be waited on before the data is read."),
+				CacheSlots[SlotIndex].Get(), (int32)SlotState);
+			OutSize = 0;
+			return nullptr;
+		}
+
 		const void* SlotMemory = Cache.GetSlotMemory(CacheSlots[SlotIndex]);
 
 		OutSize = FMath::Min(InSize, BlockSize - OffsetInSlot);
@@ -685,8 +729,15 @@ void FFileCacheHandle::ReadLine(FFileCache& Cache, CacheSlotID SlotID, CacheLine
 	uint8* CacheSlotMemory = Cache.GetSlotMemory(SlotID);
 
 	// callback triggered when async read operation is complete, used to signal task graph event
-	FAsyncFileCallBack ReadCallbackFunction = [CompletionEvent](bool bWasCancelled, IAsyncReadRequest* Request)
+	FAsyncFileCallBack ReadCallbackFunction = [CompletionEvent, SlotID, LineID](bool bWasCancelled, IAsyncReadRequest* Request)
 	{
+		// IoStore reports every read error as a cancellation, so bWasCancelled covers genuine IO failures too
+		UE_CLOGF(bWasCancelled, LogStreamingFileCache, Warning,
+			"Read failed for cache line %d (file offset %" INT64_FMT "), consumers of this data will see a failed read",
+			LineID.Get(), LineID.GetOffset());
+
+		GetCache().SetSlotState(SlotID, bWasCancelled ? ECacheSlotState::Failed : ECacheSlotState::Valid);
+
 		CompletionEvent->DispatchSubsequents();
 		GetCache().PushCompletedRequest(Request);
 	};
@@ -703,7 +754,19 @@ FFileCacheHandle::FValidLineInfo FFileCacheHandle::AcquireSlotAndReadLine(FFileC
 		FLineInfo& LineInfo = LineInfos.FindOrAdd(LineID.Get());
 		if (LineInfo.SlotID.IsValid())
 		{
-			return { LineInfo, true };
+			// The completion flag is the authority on whether the state is final, so it has to be consulted first.
+			// Observing a complete event is also what makes the state store visible here, since the callback records the state before dispatching.
+			const bool bReadHasSettled = !LineInfo.PendingRequest.Event || LineInfo.PendingRequest.Event->IsComplete();
+			if (!bReadHasSettled || Cache.GetSlotState(LineInfo.SlotID) != ECacheSlotState::Failed)
+			{
+				return { LineInfo, true };
+			}
+
+			// The slot holds garbage rather than this line's bytes, so drop the mapping and fall through to acquire a fresh slot.
+			// The failed slot is deliberately left untouched: any consumer still holding it keeps observing
+			// Failed, instead of reading a slot that is being refilled underneath it. It reverts to Pending only once it
+			// is unlocked and re-acquired for some other line.
+			LineInfos.Remove(LineID.Get());
 		}
 	}
 
@@ -903,11 +966,11 @@ FGraphEventRef FFileCacheHandle::PreloadData(const FFileCachePreloadEntry* Prelo
 	return CompletionEvent;
 }
 
-void FFileCacheHandle::Evict(CacheLineID LineID)
+void FFileCacheHandle::Evict(CacheLineID LineID, CacheSlotID InSlotID)
 {
 	FLineInfo* LineInfo = LineInfos.Find(LineID.Get());
-	if (LineInfo != nullptr)
-	{ 
+	if (LineInfo != nullptr && LineInfo->SlotID == InSlotID)
+	{
 		if (LineInfo->PendingRequest.Event)
 		{
 			check(LineInfo->PendingRequest.Event->IsComplete());

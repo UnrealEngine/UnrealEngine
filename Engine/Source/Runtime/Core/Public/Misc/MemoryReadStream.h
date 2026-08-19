@@ -14,12 +14,15 @@ class IMemoryReadStream
 {
 public:
 	static CORE_API TRefCountPtr<IMemoryReadStream> CreateFromCopy(const void* InMemory, int64 InSize);
+	/** Returns null if InStream is null, or if reading from it failed. */
 	static CORE_API TRefCountPtr<IMemoryReadStream> CreateFromCopy(IMemoryReadStream* InStream);
 	static CORE_API TRefCountPtr<IMemoryReadStream> CreateFromBuffer(void* InMemory, int64 InSize, bool bOwnPointer);
 
+	/** Returns nullptr with OutSize 0 if the underlying read failed. */
 	virtual const void* Read(int64& OutSize, int64 InOffset, int64 InSize) = 0;
 	virtual int64 GetSize() = 0;
-	CORE_API virtual void CopyTo(void* Buffer, int64 InOffset, int64 InSize);
+	/** Returns false if the underlying read failed, in which case the unwritten remainder of Buffer is zeroed. */
+	CORE_API virtual bool CopyTo(void* Buffer, int64 InOffset, int64 InSize);
 	virtual void EnsureReadNonBlocking() {};		// Incur any potential wait such that future Read() or CopyTo() calls are wait and thread switch free.
 
 	UE_FORCEINLINE_HINT uint32 AddRef() const { return uint32(NumRefs.Increment()); }

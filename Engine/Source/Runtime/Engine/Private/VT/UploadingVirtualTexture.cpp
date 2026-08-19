@@ -1,12 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UploadingVirtualTexture.h"
-#include "HAL/PlatformFile.h"
-#include "VirtualTextureChunkManager.h"
+
 #include "FileCache/FileCache.h"
-#include "VT/VirtualTextureBuiltData.h"
-#include "VirtualTextureChunkDDCCache.h"
+#include "HAL/PlatformFile.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
+#include "VirtualTextureChunkDDCCache.h"
+#include "VirtualTextureChunkManager.h"
+#include "VT/VirtualTextureBuiltData.h"
 
 DECLARE_MEMORY_STAT(TEXT("File Cache Size"), STAT_FileCacheSize, STATGROUP_VirtualTextureMemory);
 DECLARE_MEMORY_STAT(TEXT("Total Header Size"), STAT_TotalHeaderSize, STATGROUP_VirtualTextureMemory);
@@ -14,6 +15,7 @@ DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Total Disk Size (MB)"), STAT_TotalDiskSize,
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Num Tile Headers"), STAT_NumTileHeaders, STATGROUP_VirtualTextureMemory);
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Num Codecs"), STAT_NumCodecs, STATGROUP_VirtualTextureMemory);
 DECLARE_FLOAT_COUNTER_STAT(TEXT("IO Requests Completed (MB)"), STAT_IORequestsComplete, STATGROUP_VirtualTexturing);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Num reads in backoff"), STAT_VTP_NumReadsInBackoff, STATGROUP_VTP);
 
 static TAutoConsoleVariable<int32> CVarVTCodecAgeThreshold(
 	TEXT("r.VT.CodecAgeThreshold"),
@@ -43,6 +45,180 @@ static FAutoConsoleVariableRef CVarVirtualTextureIOPriority_HighPagePri(
 	ECVF_Default
 );
 
+static int32 GVirtualTextureTileReadRetryMinBackoffFrames = 4;
+static FAutoConsoleVariableRef CVarVirtualTextureTileReadRetryMinBackoffFrames(
+	TEXT("r.VT.TileReadRetryMinBackoffFrames"),
+	GVirtualTextureTileReadRetryMinBackoffFrames,
+	TEXT("Frames to wait before retrying a virtual texture chunk after its first failed read. Doubles on each consecutive failure."),
+	ECVF_RenderThreadSafe
+);
+
+static int32 GVirtualTextureTileReadRetryMaxBackoffFrames = 600;
+static FAutoConsoleVariableRef CVarVirtualTextureTileReadRetryMaxBackoffFrames(
+	TEXT("r.VT.TileReadRetryMaxBackoffFrames"),
+	GVirtualTextureTileReadRetryMaxBackoffFrames,
+	TEXT("Upper limit on the virtual texture chunk read retry backoff, in frames. A persistently failing chunk settles at one attempt per this many frames."),
+	ECVF_RenderThreadSafe
+);
+
+static int32 GVirtualTextureTileReadRetryPageSizeKB = 64;
+static FAutoConsoleVariableRef CVarVirtualTextureTileReadRetryPageSizeKB(
+	TEXT("r.VT.TileReadRetryPageSizeKB"),
+	GVirtualTextureTileReadRetryPageSizeKB,
+	TEXT("Granularity in KB at which failed virtual texture reads are tracked for retry backoff. Should match the on-demand streaming block size. Clamped between 16 (16KB) and 16384 (16MB). Snapshot per producer at creation."),
+	ECVF_RenderThreadSafe
+);
+
+static int32 GetTileReadRetryPageSizeBytes()
+{
+	// Tiny pages track failures at a uselessly fine grain and zero would divide by zero, huge pages throttle
+	// most of a chunk for one bad byte. The clamp also keeps the KB to bytes conversion inside int32.
+	return FMath::Clamp(GVirtualTextureTileReadRetryPageSizeKB, 16, 16 * 1024) * 1024;
+}
+
+static uint32 GetTileReadRetryMinBackoffFrames()
+{
+	return (uint32)FMath::Max(1, GVirtualTextureTileReadRetryMinBackoffFrames);
+}
+
+static uint32 GetTileReadRetryMaxBackoffFrames()
+{
+	return FMath::Max(GetTileReadRetryMinBackoffFrames(), (uint32)FMath::Max(0, GVirtualTextureTileReadRetryMaxBackoffFrames));
+}
+
+/** Our time base for retry windows. */
+static uint32 GetTileReadRetryFrame()
+{
+	// GFrameNumberRenderThread stalls in scenarios that flush rendering without presenting frames.
+	// Swap it to something else here if that ever matters.
+	return GFrameNumberRenderThread;
+}
+
+/** Doubles the backoff toward the maximum and stamps the next retry frame. The caller applies the "already in window, do not escalate" guard. */
+static void EscalateTileReadBackoff(uint32 InFrameNumber, uint32& InOutCurrentBackoff, uint32& OutNextRetryFrame)
+{
+	const uint32 MaxBackoff = GetTileReadRetryMaxBackoffFrames();
+
+	if (InOutCurrentBackoff == 0u)
+	{
+		InOutCurrentBackoff = GetTileReadRetryMinBackoffFrames();
+	}
+	else if (InOutCurrentBackoff < MaxBackoff / 2u)
+	{
+		// Tested against half the maximum rather than doubling and then clamping, so escalation never has to overflow to
+		// reach the limit. Also re-clamps if the maximum was lowered at runtime.
+		InOutCurrentBackoff *= 2u;
+	}
+	else
+	{
+		InOutCurrentBackoff = MaxBackoff;
+	}
+
+	OutNextRetryFrame = InFrameNumber + InOutCurrentBackoff;
+}
+
+static uint64 MakePageKey(uint32 InChunkIndex, uint32 InPageIndex)
+{
+	return (uint64(InChunkIndex) << 32) | InPageIndex;
+}
+
+FChunkPageBackoff::FChunkPageBackoff(int32 InPageSizeBytes)
+	: PageSizeBytes(FMath::Max(1, InPageSizeBytes))
+{
+}
+
+void FChunkPageBackoff::GetPageSpan(uint64 InOffset, uint64 InSize, uint32& OutFirstPage, uint32& OutLastPage) const
+{
+	OutFirstPage = (uint32)(InOffset / PageSizeBytes);
+	OutLastPage = InSize > 0u ? (uint32)((InOffset + InSize - 1u) / PageSizeBytes) : OutFirstPage;
+}
+
+void FChunkPageBackoff::RemoveStaleEntries(uint32 InFrameNumber)
+{
+	// At most once per frame, and only from the failure path.
+	if (LastStaleSweepFrame == InFrameNumber)
+	{
+		return;
+	}
+	LastStaleSweepFrame = InFrameNumber;
+
+	for (TMap<uint64, FEntry>::TIterator It(Pages); It; ++It)
+	{
+		// A page whose retry window lapsed a full maximum backoff ago is no longer being retried.
+		// Dropping it keeps the map to recently failing pages.
+		if (InFrameNumber >= It.Value().NextRetryFrame && InFrameNumber - It.Value().NextRetryFrame > GetTileReadRetryMaxBackoffFrames())
+		{
+			It.RemoveCurrent();
+		}
+	}
+}
+
+bool FChunkPageBackoff::IsRangeInBackoff(uint32 InChunkIndex, uint64 InOffset, uint64 InSize, uint32 InFrameNumber) const
+{
+	if (Pages.IsEmpty())
+	{
+		return false;
+	}
+
+	uint32 FirstPage = 0u;
+	uint32 LastPage = 0u;
+	GetPageSpan(InOffset, InSize, FirstPage, LastPage);
+
+	for (uint32 PageIndex = FirstPage; PageIndex <= LastPage; ++PageIndex)
+	{
+		FEntry const* Entry = Pages.Find(MakePageKey(InChunkIndex, PageIndex));
+		if (Entry != nullptr && InFrameNumber < Entry->NextRetryFrame)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+uint32 FChunkPageBackoff::MarkRangeFailed(uint32 InChunkIndex, uint64 InOffset, uint64 InSize, uint32 InFrameNumber)
+{
+	RemoveStaleEntries(InFrameNumber);
+
+	uint32 FirstPage = 0u;
+	uint32 LastPage = 0u;
+	GetPageSpan(InOffset, InSize, FirstPage, LastPage);
+
+	uint32 LargestBackoff = 0u;
+	for (uint32 PageIndex = FirstPage; PageIndex <= LastPage; ++PageIndex)
+	{
+		FEntry& Entry = Pages.FindOrAdd(MakePageKey(InChunkIndex, PageIndex));
+		if (InFrameNumber >= Entry.NextRetryFrame)
+		{
+			EscalateTileReadBackoff(InFrameNumber, Entry.CurrentBackoff, Entry.NextRetryFrame);
+		}
+		LargestBackoff = FMath::Max(LargestBackoff, Entry.CurrentBackoff);
+	}
+	return LargestBackoff;
+}
+
+void FChunkPageBackoff::ClearRange(uint32 InChunkIndex, uint64 InOffset, uint64 InSize, uint32 InFrameNumber)
+{
+	if (Pages.IsEmpty())
+	{
+		return;
+	}
+
+	uint32 FirstPage = 0u;
+	uint32 LastPage = 0u;
+	GetPageSpan(InOffset, InSize, FirstPage, LastPage);
+
+	for (uint32 PageIndex = FirstPage; PageIndex <= LastPage; ++PageIndex)
+	{
+		const uint64 Key = MakePageKey(InChunkIndex, PageIndex);
+		FEntry const* Entry = Pages.Find(Key);
+		// A page still inside its window is kept, a success there came from a read issued before the failure.
+		if (Entry != nullptr && InFrameNumber >= Entry->NextRetryFrame)
+		{
+			Pages.Remove(Key);
+		}
+	}
+}
+
 static EAsyncIOPriorityAndFlags GetAsyncIOPriority(EVTRequestPagePriority Priority)
 {
 	switch (Priority)
@@ -60,11 +236,12 @@ uint32 FVirtualTextureCodec::NumCodecs = 0u;
 FUploadingVirtualTexture::FUploadingVirtualTexture(const FName& InName, FVirtualTextureBuiltData* InData, int32 InFirstMipToUse)
 	: Name(InName)
 	, Data(InData)
+	, PageBackoff(GetTileReadRetryPageSizeBytes())
 	, FirstMipOffset(InFirstMipToUse)
 {
 	HandlePerChunk.AddDefaulted(InData->Chunks.Num());
 	CodecPerChunk.AddDefaulted(InData->Chunks.Num());
-	InvalidChunks.Init(false, InData->Chunks.Num());
+	ChunkLogState.SetNum(InData->Chunks.Num());
 
 	StreamingManager = &IStreamingManager::Get().GetVirtualTextureStreamingManager();
 
@@ -189,6 +366,8 @@ void FVirtualTextureCodec::RetireOldCodecs()
 	}
 }
 
+// Nothing consumes CodecPayload, so a failed read here has nowhere to be reported and is deliberately ignored.
+// Restoring real codec support would mean plumbing read failure out of here.
 void FVirtualTextureCodec::Init(IMemoryReadStreamRef& HeaderData)
 {
 	const FVirtualTextureBuiltData* VTData = Owner->GetVTData();
@@ -323,10 +502,41 @@ FVTCodecAndStatus FUploadingVirtualTexture::GetCodecForChunk(FGraphEventArray& O
 	return FVTCodecAndStatus(EVTRequestPageStatus::Pending, Codec.Get());
 }
 
+void FUploadingVirtualTexture::MarkReadFailed(uint32 InChunkIndex, uint64 InOffset, uint64 InSize)
+{
+	const uint32 FrameNumber = GetTileReadRetryFrame();
+
+	const uint32 LargestBackoff = PageBackoff.MarkRangeFailed(InChunkIndex, InOffset, InSize, FrameNumber);
+
+	FChunkLogState& LogState = ChunkLogState[InChunkIndex];
+	if (FrameNumber >= LogState.NextFailLogFrame)
+	{
+		UE_LOGF(LogVirtualTexturing, Warning, "Read failed for bytes [%llu, %llu) of chunk %u of '%ls', backing off retries up to %u frames", InOffset, InOffset + InSize, InChunkIndex, *Name.ToString(), LargestBackoff);
+		LogState.NextFailLogFrame = FrameNumber + LargestBackoff;
+	}
+}
+
+void FUploadingVirtualTexture::ResetReadFailureState(uint32 InChunkIndex, uint64 InOffset, uint64 InSize)
+{
+	PageBackoff.ClearRange(InChunkIndex, InOffset, InSize, GetTileReadRetryFrame());
+}
+
+bool FUploadingVirtualTexture::IsRangeInBackoff(uint32 InChunkIndex, uint64 InOffset, uint64 InSize) const
+{
+	return PageBackoff.IsRangeInBackoff(InChunkIndex, InOffset, InSize, GetTileReadRetryFrame());
+}
+
 FVTDataAndStatus FUploadingVirtualTexture::ReadData(FGraphEventArray& OutCompletionEvents, uint32 ChunkIndex, size_t Offset, size_t Size, EVTRequestPagePriority Priority)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FUploadingVirtualTexture::ReadData);
 	TRACE_IOSTORE_METADATA_SCOPE_TAG(Name);
+
+	if (IsRangeInBackoff(ChunkIndex, Offset, Size))
+	{
+		INC_DWORD_STAT(STAT_VTP_NumReadsInBackoff);
+		// Saturated rather than Invalid: the tile stays requested and is retried once the backoff expires.
+		return EVTRequestPageStatus::Saturated;
+	}
 
 	FVirtualTextureDataChunk& Chunk = Data->Chunks[ChunkIndex];
 	FByteBulkData& BulkData = Chunk.BulkData;
@@ -389,10 +599,10 @@ FVTDataAndStatus FUploadingVirtualTexture::ReadData(FGraphEventArray& OutComplet
 		ChunkOffsetInFile = BulkData.GetBulkDataOffsetInFile();
 		if (BulkData.GetBulkDataSize() == 0)
 		{
-			if (!InvalidChunks[ChunkIndex])
+			if (!ChunkLogState[ChunkIndex].bLoggedInvalid)
 			{
 				UE_LOGF(LogConsoleResponse, Display, "BulkData for chunk %d in file '%ls' is empty.", ChunkIndex, *BulkData.GetDebugName());
-				InvalidChunks[ChunkIndex] = true;
+				ChunkLogState[ChunkIndex].bLoggedInvalid = true;
 			}
 			return EVTRequestPageStatus::Invalid;
 		}
@@ -416,10 +626,10 @@ FVTDataAndStatus FUploadingVirtualTexture::ReadData(FGraphEventArray& OutComplet
 		// Don't expect CreateFileCacheHandle() to fail, async files should never fail to open
 		if (!ensure(Handle.IsValid()))
 		{
-			if (!InvalidChunks[ChunkIndex])
+			if (!ChunkLogState[ChunkIndex].bLoggedInvalid)
 			{
 				UE_LOGF(LogConsoleResponse, Display, "Could not create a file cache for '%ls'.", *ChunkFileName);
-				InvalidChunks[ChunkIndex] = true;
+				ChunkLogState[ChunkIndex].bLoggedInvalid = true;
 			}
 			return EVTRequestPageStatus::Invalid;
 		}
