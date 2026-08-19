@@ -26,8 +26,10 @@ namespace UE::MetaHuman
 		using EImportErrorCode = UMetaHumanSkeletalMeshEditTool::EImportErrorCode;
 
 		// -- Hydration --
-		// On false, both output states are cleared. Temporary states may be mutated during version-one
-		// migration or fallback handling before failure; HydrateStates discards them. On success, returns hydrated states.
+		// Transactional: on false, NEITHER out-param is modified -- the caller's states are left exactly as
+		// they were, whichever input (face data, body data, or both) was invalid. Hydration works on internal
+		// states and publishes them only after every step (deserialize, fallback, migration) has succeeded.
+		// An EMPTY payload is NOT a failure: it is the first-run case and hydrates the archetype state.
 		bool HydrateStates(const FEditState& InState, const FIdentityModels& InIdentityModels, TSharedPtr<FFaceState>& OutFaceState, TSharedPtr<FBodyState>& OutBodyState);
 
 		// Converts version-one states in place by re-deriving the face from the body slice and writing the

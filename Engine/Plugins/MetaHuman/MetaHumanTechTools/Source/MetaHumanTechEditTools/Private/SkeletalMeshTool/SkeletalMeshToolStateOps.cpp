@@ -118,14 +118,8 @@ namespace UE::MetaHuman::StateOps
 	{
 		const FIdentityModels& IdentityModels = InIdentityModels;
 
-		// Any failure clears both output states. Temporary states may be mutated during migration or fallback handling
-		// before failure, but HydrateStates discards them; successful hydration returns the resulting states.
-		auto FailAndClearOutputs = [&OutFaceState, &OutBodyState]() -> bool
-		{
-			OutFaceState.Reset();
-			OutBodyState.Reset();
-			return false;
-		};
+		// Transactional out-params: hydration works on local states and publishes them only after every
+		// step has succeeded, so a false return leaves the caller's states exactly as they were.
 
 		// The face solver is required in every mode, so an invalid one is a caller error rather than a supported
 		// configuration. It is checked (not assumed) because FIdentityModels arrives by reference from any caller,
@@ -133,72 +127,72 @@ namespace UE::MetaHuman::StateOps
 		if (!IdentityModels.Face.IsValid())
 		{
 			UE_LOGF(LogMetaHumanTechEditTools, Error, "Cannot hydrate states: the identity models carry no face solver");
-			return FailAndClearOutputs();
+			return false;
 		}
 
 		// A fixed body-mesh character has no body solver (see UMetaHumanSkeletalMeshEditToolConfig: it builds one only
-		// in parametric mode). BodyState is a non-nullable TSharedRef everywhere the tool holds it, so OutBodyState
+		// in parametric mode). BodyState is a non-nullable TSharedRef everywhere the tool holds it, so BodyState
 		// gets a plain solver-less state rather than null; every solver-backed step below is skipped for it.
 		const bool bHasBodySolver = IdentityModels.Body.IsValid();
 
-		OutFaceState = IdentityModels.Face->CreateState();
-		OutBodyState = bHasBodySolver ? IdentityModels.Body->CreateState() : MakeShared<FBodyState>();
+		TSharedPtr<FFaceState> FaceState = IdentityModels.Face->CreateState();
+		TSharedPtr<FBodyState> BodyState = bHasBodySolver ? IdentityModels.Body->CreateState() : MakeShared<FBodyState>();
 
-		if (!OutFaceState.IsValid())
+		if (!FaceState.IsValid())
 		{
 			UE_LOGF(LogMetaHumanTechEditTools, Error, "Identity model failed to create face state");
-			return FailAndClearOutputs();
+			return false;
 		}
 
-		if (bHasBodySolver && !OutBodyState.IsValid())
+		if (bHasBodySolver && !BodyState.IsValid())
 		{
 			UE_LOGF(LogMetaHumanTechEditTools, Error, "Identity model failed to create body state");
-			return FailAndClearOutputs();
+			return false;
 		}
 
-		FMetaHumanCharacterIdentity::FSettings FaceStateSettings = OutFaceState->GetSettings();
+		FMetaHumanCharacterIdentity::FSettings FaceStateSettings = FaceState->GetSettings();
 		FaceStateSettings.SetGlobalVertexDeltaScale(InState.FaceEvaluationSettings.GlobalDelta);
 		FaceStateSettings.SetGlobalHighFrequencyScale(InState.FaceEvaluationSettings.HighFrequencyDelta);
-		OutFaceState->SetSettings(FaceStateSettings);
+		FaceState->SetSettings(FaceStateSettings);
 
 		// An EMPTY payload means this character has never committed a state (it was just registered), not that the
 		// state is corrupt. FState::Deserialize rejects an empty buffer outright, so hydrating one would report
 		// failure for what is really the first-run case; keep the freshly created archetype state instead. A
 		// NON-empty buffer that fails to deserialize is still a genuine error and still fails here.
 		const bool bHasCommittedFaceState = InState.FaceStateData.GetSize() > 0;
-		if (bHasCommittedFaceState && !OutFaceState->Deserialize(InState.FaceStateData))
+		if (bHasCommittedFaceState && !FaceState->Deserialize(InState.FaceStateData))
 		{
 			UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to deserialize face state data");
-			return FailAndClearOutputs();
+			return false;
 		}
 
-		OutFaceState->SetHighFrequencyVariant(InState.FaceTextureIndex);
-		OutFaceState->SetFaceScale(InState.FaceEvaluationSettings.HeadScale);
+		FaceState->SetHighFrequencyVariant(InState.FaceTextureIndex);
+		FaceState->SetFaceScale(InState.FaceEvaluationSettings.HeadScale);
 
 		// Body hydration is solver-backed: FState::Deserialize check()s its solver state, so it must not run
 		// without one. Commit skips writing BodyStateData in the same case, keeping the two halves symmetric.
 		if (bHasBodySolver)
 		{
 			// Same first-run rule as the face above: an empty payload keeps the archetype state.
-			if (InState.BodyStateData.GetSize() > 0 && !OutBodyState->Deserialize(InState.BodyStateData))
+			if (InState.BodyStateData.GetSize() > 0 && !BodyState->Deserialize(InState.BodyStateData))
 			{
 				UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to deserialize body state data");
-				return FailAndClearOutputs();
+				return false;
 			}
 
 			// Applied to the archetype state too, so a first-run character resolves its body type the same way a
 			// restored one does.
 			if (InState.BlendableBodyFallback.IsSet() &&
-				OutBodyState->GetMetaHumanBodyType() == EMetaHumanBodyType::BlendableBody)
+				BodyState->GetMetaHumanBodyType() == EMetaHumanBodyType::BlendableBody)
 			{
-				OutBodyState->SetMetaHumanBodyType(InState.BlendableBodyFallback.GetValue());
+				BodyState->SetMetaHumanBodyType(InState.BlendableBodyFallback.GetValue());
 			}
 		}
 
-		// A version-one face state is converted before hydration succeeds; a failed conversion leaves temporary state
-		// data discarded by HydrateStates. Only a restored state can be legacy - a freshly created archetype is
+		// A version-one face state is converted before hydration succeeds; a failed conversion mutates only the
+		// unpublished local states. Only a restored state can be legacy - a freshly created archetype is
 		// always current - so this cannot trigger on the first-run path above.
-		if (OutFaceState->GetInternalSerializationVersion() == 1)
+		if (FaceState->GetInternalSerializationVersion() == 1)
 		{
 			// Migration derives the face from the body slice, so it reads the body's bind pose and vertices - both
 			// solver-backed. A legacy face state alongside a fixed (solver-less) body cannot be migrated.
@@ -207,16 +201,19 @@ namespace UE::MetaHuman::StateOps
 				UE_LOGF(LogMetaHumanTechEditTools, Error,
 					"Cannot migrate a legacy version-1 face state without a body model; the character's face state "
 					"predates the current format but its body is a fixed mesh with no solver to migrate against");
-				return FailAndClearOutputs();
+				return false;
 			}
 
-			if (!MigrateLegacyV1States(IdentityModels, *OutFaceState, *OutBodyState))
+			if (!MigrateLegacyV1States(IdentityModels, *FaceState, *BodyState))
 			{
 				UE_LOGF(LogMetaHumanTechEditTools, Error, "Failed to migrate legacy version-1 identity states");
-				return FailAndClearOutputs();
+				return false;
 			}
 		}
 
+		// Publish only after full success.
+		OutFaceState = MoveTemp(FaceState);
+		OutBodyState = MoveTemp(BodyState);
 		return true;
 	}
 
