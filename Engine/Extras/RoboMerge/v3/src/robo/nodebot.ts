@@ -744,11 +744,11 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		})
 	}
 
-	forceSetLastClWithContext(value: number, culprit: string, reason: string, _?: boolean) {
+	forceSetLastClWithContext(value: number, culprit: string, reason: string, _?: boolean, isSkip?: boolean, skipReasonCode?: string) {
 		const prevValue = this._forceSetLastCl_NoReset(value)
 
 		if (prevValue !== value) {
-			this.onForcedLastCl(this.displayName, this.branch.upperName, value, prevValue, culprit, reason)
+			this.onForcedLastCl(this.displayName, this.branch.upperName, value, prevValue, culprit, reason, isSkip, skipReasonCode)
 		}
 		return prevValue
 	}
@@ -771,8 +771,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		throw err
 	}
 
-	onForcedLastCl(nodeOrEdgeName: string, targetBranchUpperName: string, forcedCl: number, previousCl: number, culprit: string, reason: string, isSkip?: boolean) {
-		this.conflicts.onForcedLastCl({nodeOrEdgeName, sourceBranchUpperName: this.branch.upperName, targetBranchUpperName, forcedCl, previousCl, culprit, reason, isSkip})
+	onForcedLastCl(nodeOrEdgeName: string, targetBranchUpperName: string, forcedCl: number, previousCl: number, culprit: string, reason: string, isSkip?: boolean, skipReasonCode?: string) {
+		this.conflicts.onForcedLastCl({nodeOrEdgeName, sourceBranchUpperName: this.branch.upperName, targetBranchUpperName, forcedCl, previousCl, culprit, reason, isSkip, skipReasonCode})
 	}
 
 	persistQueuedChanges() {

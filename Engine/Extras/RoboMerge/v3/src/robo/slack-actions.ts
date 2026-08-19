@@ -240,7 +240,7 @@ async function _handleSkipReasonSubmit(payload: SlackInteractivePayload, view: N
 		: 'User will redo work in the merge target'
 
 	const result = await dispatchContext.sendMessage('doEdgeOp', [bot, branch, edge, 'set_last_cl', {
-		who, cl: String(cl), reason: reasonText, unblock: 'true', isSkip: 'true'
+		who, cl: String(cl), reason: reasonText, skipReasonCode: selectedReason, unblock: 'true', isSkip: 'true'
 	}])
 
 	if (result && result.statusCode === 200) {

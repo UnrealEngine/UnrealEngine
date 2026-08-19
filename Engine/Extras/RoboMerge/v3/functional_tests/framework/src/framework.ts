@@ -302,6 +302,8 @@ export abstract class FunctionalTest {
 	getEdges(): EdgeProperties[] { return [] }
 	getBranchspecs(): BranchSpecDefinition[] { return [] }
 	getMacros(): {[name:string]: string[]} { return {} }
+	// Bot-level branchmap keys merged into this test's bot config (e.g. jiraOnSkip + jira). None by default.
+	getBotSettings(): {[key: string]: any} { return {} }
 	abstract verify(): Promise<any>;
 
 	allowSyntaxErrors() { return false }
@@ -1049,6 +1051,38 @@ export abstract class FunctionalTest {
 			throw new Error('Failed to create shelf!')
 		}
 		return changes[0].change
+	}
+
+	// Skip the current blockage on source -> target via the set_last_cl edge op, exactly as
+	// the skip web UI does. reasonCode drives Jira-on-skip status ('willredo' leaves the ticket
+	// open, 'notrelevant' -> Won't Fix). Returns the skipped (conflict) CL for matching the Jira.
+	async skip(source: string, target: string, reasonCode: 'willredo' | 'notrelevant'): Promise<number> {
+		const edgeState = await this.getEdgeState(source, target)
+		if (!edgeState.isBlocked()) {
+			throw new Error('edge must be blocked to skip!')
+		}
+		const conflictCl = edgeState.conflict && edgeState.conflict.change
+		if (!conflictCl) {
+			throw new Error('no conflict cl in edge state')
+		}
+
+		const reasonText = reasonCode === 'notrelevant'
+			? 'Work is not relevant to other branches'
+			: 'User will redo work in the merge target'
+
+		this.info(`Skip ${source} -> ${target} @${conflictCl} (${reasonCode})`)
+
+		const endpoint = EDGE_OPERATION_URL_TEMPLATE
+			.replace('<bot>', this.botName)
+			.replace('<node>', this.fullBranchName(source))
+			.replace('<edge>', this.fullBranchName(target))
+			.replace('<op>', 'set_last_cl')
+		const query = `?cl=${conflictCl}&reason=${encodeURIComponent(reasonText)}` +
+			`&skipReasonCode=${reasonCode}&isSkip=true&unblock=true`
+
+		await bent('POST', 'string', 200)(endpoint + query)
+		await this.waitForRobomergeIdle()
+		return conflictCl
 	}
 
 	storeNodesAndEdges() {

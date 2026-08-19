@@ -55,7 +55,7 @@ export interface IPCControls {
 	acknowledge(acknowledger: string, changeCl: number) : OperationResult
 	unacknowledge(changeCl: number) : OperationResult
 	
-	forceSetLastClWithContext(value: number, culprit: string, reason: string, unblock?: boolean, isSkip?: boolean): number
+	forceSetLastClWithContext(value: number, culprit: string, reason: string, unblock?: boolean, isSkip?: boolean, skipReasonCode?: string): number
 	setGateCl(value: number, culprit: string, reason: string): Promise<number | null>
 
 	setTemporaryGate(value: number, culprit: string, reason: string): Promise<number | null>

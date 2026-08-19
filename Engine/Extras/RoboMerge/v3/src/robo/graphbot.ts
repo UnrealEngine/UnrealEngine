@@ -6,6 +6,7 @@ import { Mailer } from '../common/mailer';
 import { PerforceContext } from '../common/perforce';
 import { AutoBranchUpdater } from './autobranchupdater';
 import { bindBadgeHandler } from './badges';
+import { bindJiraReporter } from './jira';
 import { Bot } from './bot-interfaces';
 import { Blockage, Branch, BranchArg, NodeOpUrlGenerator, resolveBranchArg } from './branch-interfaces';
 import { BotConfig, BranchDefs, BranchGraphDefinition } from './branchdefs';
@@ -19,7 +20,7 @@ import { roboAnalytics } from './roboanalytics';
 import { RoboArgs } from './roboargs';
 import { BlockageNodeOpUrls, OperationUrlHelper } from './roboserver';
 import { Settings } from './settings';
-import { SlackFile } from './slack';
+import { SlackFile, SlackMessage, SlackMessageStyles } from './slack';
 import { Status } from './status';
 import { GraphBotState } from "./status-types"
 import { TickJournal } from './tick-journal';
@@ -145,6 +146,22 @@ export class GraphBot implements BotEventHandler {
 
 		this.slackMessages = bindBotNotifications(this.eventTriggers, slackChannelOverrides, PersistedSlackMessages.get(this.settings, this.botLogger), blockageUrlGenerator, this.externalUrl, this.botLogger, this.branchGraph)
 		bindBadgeHandler(this.eventTriggers, this.branchGraph, this.externalUrl, this.botLogger)
+		// When Jira-on-skip files a ticket, reply in the skip's existing Slack thread (if any).
+		bindJiraReporter(this.eventTriggers, this.branchGraph, this.botLogger, info => {
+			const slackMessages = this.slackMessages
+			if (!slackMessages) {
+				return
+			}
+			const statusSuffix = info.status ? ` (status: ${info.status})` : ''
+			const msg: SlackMessage = {
+				text: `Created Jira <${info.jiraUrl}|${info.jiraKey}> for this skip${statusSuffix}`,
+				channel: '', // postReplyToAll overrides the channel per target
+				mrkdwn: true,
+				style: SlackMessageStyles.GOOD
+			}
+			slackMessages.postReplyToAll(info.cl, info.branchArg, msg).catch(err =>
+				this.botLogger.printException(err, `Failed to post Jira-created Slack reply for CL ${info.cl}`))
+		})
 
 		let hasConflicts = false
 		for (const branch of this.branchGraph.branches) {
