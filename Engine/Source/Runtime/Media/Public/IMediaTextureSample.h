@@ -76,7 +76,7 @@ enum class EMediaTextureSampleFormat
 	/** Four 8-bit unsigned integer components (YVYU packing) per texel. */
 	CharYVYU,
 
-	/** Three 16-bit floating point components (Red, Green, Blue) per texel. */
+	/** Three floating point components (Red, Green, Blue) per texel, half float or R11G11B10 depending on the producer. */
 	FloatRGB,
 
 	/** Four 16-bit floating point components (Red, Green, Blue, Alpha) per texel. */

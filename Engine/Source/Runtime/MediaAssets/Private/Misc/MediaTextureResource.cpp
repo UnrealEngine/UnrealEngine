@@ -41,6 +41,15 @@ static FAutoConsoleVariableRef CVarMediaTextureTriggerCapture(
 # include "Android/AndroidPlatformMisc.h"
 #endif
 
+static TAutoConsoleVariable<int32> CVarMediaHDRPrecisionMode(
+	TEXT("r.Media.HDR.PrecisionMode"),
+	1,
+	TEXT("Intermediate precision for HLG and ST2084 samples in the relevant 10-bit and 16-bit source formats.\n")
+	TEXT(" 0: PF_FloatRGB, which is R11G11B10 on most RHI paths and quantizes more coarsely than the 10-bit source, so gradients can band.\n")
+	TEXT(" 1: PF_FloatRGBA, which costs 8 bytes per pixel instead of 4 but avoids that quantization."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 /** Time spent in media player facade closing media. */
 DECLARE_CYCLE_STAT(TEXT("MediaAssets MediaTextureResource Render"), STAT_MediaAssets_MediaTextureResourceRender, STATGROUP_Media);
 
@@ -290,8 +299,19 @@ namespace MediaTextureResourceHelpers
 		}
 	}
 
+	bool RequiresHalfFloatHDRIntermediate(const TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& Sample)
+	{
+		const UE::Color::EEncoding Encoding = Sample->GetEncodingType();
+		const bool bIsHdrEncoding = Encoding == UE::Color::EEncoding::ST2084 || Encoding == UE::Color::EEncoding::HLG;
+
+		return CVarMediaHDRPrecisionMode.GetValueOnRenderThread() != 0 && bIsHdrEncoding;
+	}
+
 	EPixelFormat GetConvertedPixelFormat(const TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe>& Sample)
 	{
+		/** r.Media.HDR.PrecisionMode widens HDR conversions that target a floating-point intermediate. */
+		const EPixelFormat FloatIntermediateFormat = RequiresHalfFloatHDRIntermediate(Sample) ? PF_FloatRGBA : PF_FloatRGB;
+
 		switch (Sample->GetFormat())
 		{
 		case EMediaTextureSampleFormat::CharBGR10A2:
@@ -299,16 +319,18 @@ namespace MediaTextureResourceHelpers
 		{
 			if (Sample->GetEncodingType() != UE::Color::EEncoding::Linear)
 			{
-				return PF_FloatRGB;
+				return FloatIntermediateFormat;
 			}
 			return PF_A2B10G10R10;
 		}
 
 		case EMediaTextureSampleFormat::FloatRGB:
+			return PF_FloatRGB;
+
 		case EMediaTextureSampleFormat::P010:
 		case EMediaTextureSampleFormat::YUVv216:
 		case EMediaTextureSampleFormat::ShortYUY2:
-			return PF_FloatRGB;
+			return FloatIntermediateFormat;
 
 		case EMediaTextureSampleFormat::Y416:
 		case EMediaTextureSampleFormat::R4FL:
