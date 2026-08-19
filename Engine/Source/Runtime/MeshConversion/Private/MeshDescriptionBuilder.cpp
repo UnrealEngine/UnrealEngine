@@ -58,6 +58,7 @@ void FMeshDescriptionBuilder::EnablePolyGroups()
 
 void FMeshDescriptionBuilder::CreatePolygonsFromPolyGroup()
 {
+#if 0
 	if (PolyGroups.IsValid() && MeshDescription->Triangles().Num() == MeshDescription->Polygons().Num())
 	{
 		// The unfortunate thing here is that the PolyTriGroups is wrongly attached to polygons whereas they should be
@@ -86,6 +87,7 @@ void FMeshDescriptionBuilder::CreatePolygonsFromPolyGroup()
 		// Invalidate the ExtendedMeshAttribute::PolyTriGroups reference, since it no longer exists.
 		PolyGroups = TPolygonAttributesRef<int>();
 	}
+#endif
 }
 
 
