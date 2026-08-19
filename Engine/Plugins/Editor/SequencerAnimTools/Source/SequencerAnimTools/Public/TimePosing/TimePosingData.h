@@ -15,8 +15,8 @@
  * Four FFrameNumber anchors describe an additive-weighting range. Keys between
  * MiddleLeft and MiddleRight receive the full delta when the user manipulates a
  * Control Rig control or actor; keys between FarLeft <-> MiddleLeft and
- * MiddleRight <-> FarRight receive a decreasing delta according to the per-side
- * falloff enum. Keys outside FarLeft <-> FarRight receive no delta.
+ * MiddleRight <-> FarRight receive a decreasing delta according to the falloff curve
+ * configured in UTimePosingSettings. Keys outside FarLeft <-> FarRight receive no delta.
  *
  * Anchors maintain the ordering FarLeft < MiddleLeft <= MiddleRight < FarRight. The two
  * middles are allowed to collapse to the same frame - that just means the full-weight band
@@ -44,14 +44,6 @@ public:
 	UPROPERTY()
 	FFrameNumber FarRight;
 
-	/** Falloff applied between FarLeft and MiddleLeft. */
-	UPROPERTY()
-	ETimePosingFalloff LeftFalloff = ETimePosingFalloff::Linear;
-
-	/** Falloff applied between MiddleRight and FarRight. */
-	UPROPERTY()
-	ETimePosingFalloff RightFalloff = ETimePosingFalloff::Linear;
-
 	/**
 	 * Tick count of one display-rate frame, used as both the snap interval (anchor values land
 	 * on multiples of this) and the minimum allowed gap between neighboring anchors. The Tool
@@ -76,9 +68,10 @@ public:
 	 * After laying out, all four anchors are snapped to display-frame boundaries. The center
 	 * half-width is allowed to be zero, which collapses MiddleLeft and MiddleRight onto InCenter
 	 * (single-frame full-weight band). The falloff width is floor-clamped to one display frame
-	 * so the falloff zones stay non-degenerate. Both falloff sides are set to InFalloff.
+	 * so the falloff zones stay non-degenerate. The falloff curve itself is not stored here - it
+	 * is read live from UTimePosingSettings whenever a weight is computed.
 	 */
-	void SeedAroundCenter(FFrameNumber InCenter, FFrameNumber InCenterHalfWidth, FFrameNumber InFalloffWidth, ETimePosingFalloff InFalloff);
+	void SeedAroundCenter(FFrameNumber InCenter, FFrameNumber InCenterHalfWidth, FFrameNumber InFalloffWidth);
 
 	/**
 	 * Move a single anchor to a new time. The requested time is first snapped to the nearest

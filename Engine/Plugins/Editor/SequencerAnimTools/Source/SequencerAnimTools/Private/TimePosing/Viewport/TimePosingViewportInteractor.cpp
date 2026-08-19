@@ -23,6 +23,7 @@
 #include "TimePosing/Sequencer/TimePosingSequencerExtension.h"
 #include "TimePosing/TimePosingAlgorithm.h"
 #include "TimePosing/TimePosingData.h"
+#include "TimePosing/TimePosingSettings.h"
 #include "TimePosing/TimePosingTool.h"
 #include "Tracks/MovieScene3DTransformTrack.h"
 
@@ -153,6 +154,43 @@ namespace UE::AIE::TimePosing::Private
 	{
 		UMovieSceneSequence* Sequence = InSequencer->GetFocusedMovieSceneSequence();
 		return Sequence ? Sequence->GetMovieScene() : nullptr;
+	}
+
+	/**
+	 * Restore the key at InFrame (if the channel has one) to InOriginalValue, the value sampled when
+	 * the drag began.
+	 *
+	 * ApplyTimePosingDelta adds its weighted delta on top of whatever each key currently holds. When
+	 * the editor's auto-key has already written the drag result into the playhead key before Time
+	 * Posing runs, that key already carries the full observed change, so the add would double it. This
+	 * happens on the actor path always (auto-key fires inside the gizmo-stop, before the
+	 * OnEndObjectMovement broadcast) and on the Control Rig path whenever bAutoKeyOnRelease is off
+	 * (control keys are written continuously through the drag). Rewinding the key to its pre-drag value
+	 * first makes the delta land on the original baseline in every case; when the key was never touched
+	 * this is a harmless no-op.
+	 *
+	 * Tangents are re-solved after the rewind: with bSetKeyOnBoundaries on, EnsureBoundaryKeys samples
+	 * this channel via Evaluate before ApplyTimePosingDelta runs its own AutoSetTangents, so an auto
+	 * tangent left over from the (larger) drag value would otherwise skew those samples.
+	 */
+	template<typename ChannelType>
+	static void RestoreKeyToOriginalValue(ChannelType* InChannel, FFrameNumber InFrame, typename ChannelType::CurveValueType InOriginalValue)
+	{
+		if (!InChannel)
+		{
+			return;
+		}
+
+		using ChannelValueType = typename ChannelType::ChannelValueType;
+		TMovieSceneChannelData<ChannelValueType> ChannelData = InChannel->GetData();
+		const int32 KeyIndex = ChannelData.FindKey(InFrame);
+		if (KeyIndex == INDEX_NONE)
+		{
+			return;
+		}
+
+		ChannelData.GetValues()[KeyIndex].Value = InOriginalValue;
+		InChannel->AutoSetTangents();
 	}
 }
 
@@ -463,6 +501,9 @@ namespace UE::AIE::TimePosing
 			return;
 		}
 
+		const UTimePosingSettings* Settings = GetDefault<UTimePosingSettings>();
+		const bool bSetKeyOnBoundaries = Settings && Settings->bSetKeyOnBoundaries;
+
 		for (TPair<FRigControlKey, FControlSnapshot>& Pair : Snapshots)
 		{
 			UControlRig* Rig = Pair.Key.WeakRig.Get();
@@ -515,13 +556,20 @@ namespace UE::AIE::TimePosing
 					continue;
 				}
 
+				// With bAutoKeyOnRelease off, control keys are written continuously through the drag, so
+				// the key at FrameAtStart already holds the post-drag value by the time we run. Rewind it
+				// to the pre-drag value so ApplyTimePosingDelta adds the delta to the original baseline
+				// instead of doubling it.
+				Private::RestoreKeyToOriginalValue(Channel, Pair.Value.FrameAtStart, Pair.Value.PreDragValues[LocalIdx]);
+
 				FMovieSceneFloatChannel* SingleChannel[1] = { Channel };
 				ApplyTimePosingDelta<FMovieSceneFloatChannel>(
 					TArrayView<FMovieSceneFloatChannel*>(SingleChannel, 1),
 					/*InStartChannelIndex=*/ 0,
 					/*InEndChannelIndex=*/ 0,
 					*FullDelta,
-					*Data);
+					*Data,
+					/*bInSetKeyOnBoundaries=*/ bSetKeyOnBoundaries);
 			}
 		}
 
@@ -598,6 +646,9 @@ namespace UE::AIE::TimePosing
 			return;
 		}
 
+		const UTimePosingSettings* Settings = GetDefault<UTimePosingSettings>();
+		const bool bSetKeyOnBoundaries = Settings && Settings->bSetKeyOnBoundaries;
+
 		USceneComponent* Component = GetMovableSceneComponent(&InObject);
 		UMovieScene3DTransformSection* Section = Snapshot.WeakSection.Get();
 		if (!Component || !Section)
@@ -654,21 +705,10 @@ namespace UE::AIE::TimePosing
 
 			// The editor's autokey runs INSIDE GizmoManipulationStopped (via OnObjectPropertyChanged)
 			// BEFORE the OnEndObjectMovement broadcast fires from the ON_SCOPE_EXIT. So by the time we
-			// run, any key at FrameAtStart already holds the post-drag value. If we left it as-is,
-			// ApplyTimePosingDelta would add weight*FullDelta = ObservedDelta on top, double-applying.
-			// Reset that key's value back to the pre-drag snapshot so the algorithm's add restores it
-			// to the post-drag value.
-			TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = Channel->GetData();
-			TArrayView<const FFrameNumber> Times = ChannelData.GetTimes();
-			TArrayView<FMovieSceneDoubleValue> Values = ChannelData.GetValues();
-			for (int32 KeyIdx = 0; KeyIdx < Times.Num(); ++KeyIdx)
-			{
-				if (Times[KeyIdx] == Snapshot.FrameAtStart)
-				{
-					Values[KeyIdx].Value = Snapshot.PreDragValues[ChannelIdx];
-					break;
-				}
-			}
+			// run, any key at FrameAtStart already holds the post-drag value. Rewind it to the pre-drag
+			// snapshot so ApplyTimePosingDelta's add restores it to the post-drag value instead of
+			// doubling it.
+			Private::RestoreKeyToOriginalValue(Channel, Snapshot.FrameAtStart, Snapshot.PreDragValues[ChannelIdx]);
 
 			FMovieSceneDoubleChannel* SingleChannel[1] = { Channel };
 			ApplyTimePosingDelta<FMovieSceneDoubleChannel>(
@@ -676,7 +716,8 @@ namespace UE::AIE::TimePosing
 				/*InStartChannelIndex=*/ 0,
 				/*InEndChannelIndex=*/ 0,
 				*FullDelta,
-				*Data);
+				*Data,
+				/*bInSetKeyOnBoundaries=*/ bSetKeyOnBoundaries);
 		}
 	}
 }

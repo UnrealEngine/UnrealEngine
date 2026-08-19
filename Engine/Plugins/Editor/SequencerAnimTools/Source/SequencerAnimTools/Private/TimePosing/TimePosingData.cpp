@@ -3,6 +3,7 @@
 #include "TimePosing/TimePosingData.h"
 
 #include "Math/UnrealMathUtility.h"
+#include "TimePosing/TimePosingSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TimePosingData)
 
@@ -18,10 +19,26 @@ namespace UE::AIE::TimePosing::Private
 			return Alpha * Alpha;
 		case ETimePosingFalloff::EaseOut:
 			return 1.0 - (1.0 - Alpha) * (1.0 - Alpha);
+		case ETimePosingFalloff::EaseInEaseOut:
+		{
+			// Rational S-curve matching the tween tool's default Ease-in-out (TweeningUtils
+			// Blend_EasyEase, SCurve exponent 2): slow at both ends, fast in the middle, symmetric
+			// about 0.5. Alpha is clamped to [0,1] above, so A + B is always >= 0.5.
+			const double A = Alpha * Alpha;
+			const double B = (1.0 - Alpha) * (1.0 - Alpha);
+			return A / (A + B);
+		}
 		case ETimePosingFalloff::Linear:
 		default:
 			return Alpha;
 		}
+	}
+
+	/** @return the falloff curve to use, read live from the project settings (never frozen). */
+	static ETimePosingFalloff GetSettingsFalloff()
+	{
+		const UTimePosingSettings* Settings = GetDefault<UTimePosingSettings>();
+		return Settings ? Settings->Falloff : ETimePosingFalloff::EaseInEaseOut;
 	}
 
 	/** Snap a tick value to the nearest multiple of InTicksPerDisplayFrame. Negative values round correctly. */
@@ -50,7 +67,7 @@ FFrameNumber UTimePosingData::SnapToDisplayFrame(FFrameNumber InTime) const
 	return FFrameNumber(UE::AIE::TimePosing::Private::SnapTicks(InTime.Value, TicksPerDisplayFrame));
 }
 
-void UTimePosingData::SeedAroundCenter(FFrameNumber InCenter, FFrameNumber InCenterHalfWidth, FFrameNumber InFalloffWidth, ETimePosingFalloff InFalloff)
+void UTimePosingData::SeedAroundCenter(FFrameNumber InCenter, FFrameNumber InCenterHalfWidth, FFrameNumber InFalloffWidth)
 {
 	using namespace UE::AIE::TimePosing::Private;
 
@@ -67,9 +84,6 @@ void UTimePosingData::SeedAroundCenter(FFrameNumber InCenter, FFrameNumber InCen
 	MiddleRight = FFrameNumber(SnappedCenter + SnappedHalf);
 	FarLeft     = FFrameNumber(MiddleLeft.Value  - SnappedFalloff);
 	FarRight    = FFrameNumber(MiddleRight.Value + SnappedFalloff);
-
-	LeftFalloff  = InFalloff;
-	RightFalloff = InFalloff;
 }
 
 UE::AIE::TimePosing::EAnchor UTimePosingData::MoveAnchor(UE::AIE::TimePosing::EAnchor InAnchor, FFrameNumber InRequestedTime)
@@ -178,6 +192,10 @@ TOptional<double> UTimePosingData::ComputeWeight(FFrameNumber InKeyFrame) const
 		return Value;
 	}
 
+	// Both falloff sides use the curve configured in the project settings, read live here so a
+	// change to the setting affects already-seeded ranges on the next weight computation.
+	const ETimePosingFalloff Falloff = GetSettingsFalloff();
+
 	if (Key < MiddleLeft.Value)
 	{
 		// Left falloff: alpha = 0 at FarLeft, 1 at MiddleLeft
@@ -187,7 +205,7 @@ TOptional<double> UTimePosingData::ComputeWeight(FFrameNumber InKeyFrame) const
 			return Value;
 		}
 		const double Alpha = static_cast<double>(Key - FarLeft.Value) / Denom;
-		Value =  ApplyFalloff(Alpha, LeftFalloff);
+		Value = ApplyFalloff(Alpha, Falloff);
 		return Value;
 	}
 
@@ -198,7 +216,7 @@ TOptional<double> UTimePosingData::ComputeWeight(FFrameNumber InKeyFrame) const
 		return Value;
 	}
 	const double Alpha = 1.0 - (static_cast<double>(Key - MiddleRight.Value) / Denom);
-	Value = ApplyFalloff(Alpha, RightFalloff);
+	Value = ApplyFalloff(Alpha, Falloff);
 	return Value;
 }
 

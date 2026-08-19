@@ -47,11 +47,12 @@ public:
 	double TimePoseFalloffWidth = 0.5;
 
 	/**
-	 * Default falloff applied to both sides on the first seed. Subsequent changes to this
-	 * setting do not retro-apply to already-seeded extensions.
+	 * Falloff curve applied to both falloff bands. Consulted live every time a key's weight is
+	 * computed, so changing it takes effect immediately on already-seeded ranges (it is not frozen
+	 * at seed time).
 	 */
 	UPROPERTY(config, EditAnywhere, Category="Time Posing")
-	ETimePosingFalloff Falloff = ETimePosingFalloff::EaseIn;
+	ETimePosingFalloff Falloff = ETimePosingFalloff::EaseInEaseOut;
 
 	/**
 	 * When true, the four anchors slide along with the Sequencer's current time as it
@@ -60,4 +61,13 @@ public:
 	 */
 	UPROPERTY(config, EditAnywhere, Category="Time Posing")
 	bool bCenterOnCurrentFrame = true;
+
+	/**
+	 * When posing writes a delta, also drop a key at each of the four anchors (FarLeft, MiddleLeft,
+	 * MiddleRight, FarRight) if the affected channel has none there yet. The far anchors are keyed at
+	 * the current (unchanged) value so the pose is sealed inside the falloff range; the middles land
+	 * on the fully-posed value. Existing keys at those frames keep their authored value.
+	 */
+	UPROPERTY(config, EditAnywhere, Category="Time Posing")
+	bool bSetKeyOnBoundaries = false;
 };

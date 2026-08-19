@@ -13,9 +13,10 @@
 UENUM(BlueprintType)
 enum class ETimePosingFalloff : uint8
 {
-	Linear   UMETA(DisplayName = "Linear"),
-	EaseIn   UMETA(DisplayName = "Ease In"),
-	EaseOut  UMETA(DisplayName = "Ease Out"),
+	Linear         UMETA(DisplayName = "Linear"),
+	EaseIn         UMETA(DisplayName = "Ease In"),
+	EaseOut        UMETA(DisplayName = "Ease Out"),
+	EaseInEaseOut  UMETA(DisplayName = "Ease In / Ease Out"),
 };
 
 namespace UE::AIE::TimePosing

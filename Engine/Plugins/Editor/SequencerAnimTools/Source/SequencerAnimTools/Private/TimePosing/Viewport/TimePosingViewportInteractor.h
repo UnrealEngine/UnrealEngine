@@ -94,7 +94,12 @@ namespace UE::AIE::TimePosing
 		/** Called by UTimePosingViewportDelegateProxy::HandleGizmoStarted - snapshots channel values per control. */
 		void OnGizmoInteractionStarted(FMultiControlRigElementSelection InteractionKeys, EControlRigInteractionType InteractionType);
 
-		/** Called by UTimePosingViewportDelegateProxy::HandleGizmoEnded - computes per-channel delta and applies. */
+		/**
+		 * Called by UTimePosingViewportDelegateProxy::HandleGizmoEnded - computes the per-channel delta
+		 * and applies the weighted Time Posing falloff. When bAutoKeyOnRelease is off, control keys are
+		 * written continuously through the drag, so the key at FrameAtStart is rewound to its pre-drag
+		 * value before the algorithm runs to avoid double-applying.
+		 */
 		void OnGizmoInteractionEnded(FMultiControlRigElementSelection InteractionKeys);
 
 		/**
@@ -107,9 +112,9 @@ namespace UE::AIE::TimePosing
 		/**
 		 * Bound to GEditor->OnEndObjectMovement - fires when a viewport gizmo drag ends. Computes
 		 * the per-channel delta against the snapshot and applies the weighted Time Posing falloff.
-		 * Unlike the Control Rig path, this fires AFTER Sequencer's autokey has already written
-		 * a key at FrameAtStart, so the current-frame key is reset to its pre-drag value before
-		 * the algorithm runs to avoid double-applying.
+		 * Sequencer's autokey has already written a key at FrameAtStart by the time this fires, so the
+		 * current-frame key is rewound to its pre-drag value before the algorithm runs to avoid
+		 * double-applying (same guard as the Control Rig path).
 		 */
 		void OnActorMovementEnded(UObject& InObject);
 
