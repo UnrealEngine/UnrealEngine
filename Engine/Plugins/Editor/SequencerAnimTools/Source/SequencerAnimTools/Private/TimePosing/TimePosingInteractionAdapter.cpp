@@ -7,6 +7,7 @@
 #include "Layout/Geometry.h"
 #include "TimePosing/TimePosingData.h"
 #include "TimePosing/TimePosingRendering.h"
+#include "TimePosing/TimePosingSettings.h"
 #include "TimePosing/TimePosingTool.h"
 
 namespace UE::AIE::TimePosing
@@ -35,6 +36,12 @@ namespace UE::AIE::TimePosing
 		Ctx.LayerId = InLayerId;
 		Ctx.DrawEffects = InDrawEffects;
 		Ctx.FrameToLocalPixelX = InFrameToLocalPixelX;
+
+		if (const UTimePosingSettings* Settings = GetDefault<UTimePosingSettings>())
+		{
+			Ctx.CenterColor = Settings->CenterColor;
+			Ctx.FalloffColor = Settings->FalloffColor;
+		}
 
 		PaintTool(Ctx, *Data, InTool);
 	}

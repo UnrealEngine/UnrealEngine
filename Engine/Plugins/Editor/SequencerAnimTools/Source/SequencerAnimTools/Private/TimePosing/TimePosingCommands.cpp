@@ -13,6 +13,12 @@ namespace UE::AIE::TimePosing
 			"Apply transforms to a falloff-weighted range of keys instead of a single key.",
 			EUserInterfaceActionType::RadioButton,
 			FInputChord());
+
+		UI_COMMAND(ToggleCenterOnCurrentFrame,
+			"Center On Current Frame",
+			"Slide the four Time Posing anchors with the current time, preserving the gaps between them.",
+			EUserInterfaceActionType::ToggleButton,
+			FInputChord());
 	}
 }
 

@@ -21,6 +21,12 @@ enum class ETimePosingFalloff : uint8
 
 namespace UE::AIE::TimePosing
 {
+	/** Default falloff-band and anchor-bar color. Shared with UTimePosingSettings::FalloffColor. */
+	inline constexpr FLinearColor DefaultFalloffColor = FLinearColor(1.00f, 0.091f, 0.00f, 1.0f);
+
+	/** Default central full-weight band color. Shared with UTimePosingSettings::CenterColor. */
+	inline constexpr FLinearColor DefaultCenterColor = FLinearColor(1.00f, 0.85f, 0.00f, 1.0f);
+
 	/** Identifies one of the four anchors. Order is left-to-right along the timeline. */
 	enum class EAnchor : uint8
 	{
@@ -52,9 +58,9 @@ namespace UE::AIE::TimePosing
 		TFunction<double(FFrameNumber)> FrameToLocalPixelX;
 
 		/** Falloff color - applied to the two outer gradient bands and the anchor bars. Orange by default. */
-		FLinearColor BaseColor = FLinearColor(1.00f, 0.091f, 0.00f, 1.0f);
+		FLinearColor FalloffColor = DefaultFalloffColor;
 
 		/** Middle full-weight band color - applied to the solid fill between MiddleLeft and MiddleRight. Yellow by default. */
-		FLinearColor MiddleColor = FLinearColor(1.00f, 0.85f, 0.00f, 1.0f);
+		FLinearColor CenterColor = DefaultCenterColor;
 	};
 }

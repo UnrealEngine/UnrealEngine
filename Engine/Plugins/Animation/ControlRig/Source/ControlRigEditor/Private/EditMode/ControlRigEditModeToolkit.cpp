@@ -796,19 +796,6 @@ void FControlRigEditModeToolkit::BuildToolBar(FToolBarBuilder& InToolBarBuilder)
 		EUserInterfaceActionType::ToggleButton
 	);
 
-	// Allow other modules (e.g. SequencerAnimTools' Time Posing) to contribute toolbar buttons
-	// at this hook. They register an FExtender on IControlRigEditorModule's
-	// EditModeToolbarExtensibilityManager that targets "AnimToolsExtension".
-	if (IControlRigEditorModule* Module = FModuleManager::GetModulePtr<IControlRigEditorModule>(TEXT("ControlRigEditor")))
-	{
-		if (const TSharedPtr<FExtensibilityManager> Manager = Module->GetEditModeToolbarExtensibilityManager())
-		{
-			if (const TSharedPtr<FExtender> Combined = Manager->GetAllExtenders())
-			{
-				Combined->Apply(TEXT("AnimToolsExtension"), EExtensionHook::After, InToolBarBuilder);
-			}
-		}
-	}
 	//Pivot
 	/** like motion trail leaving it in around for a bi
 	ToolBarBuilder.AddToolBarButton(
