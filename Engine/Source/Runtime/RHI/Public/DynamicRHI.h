@@ -744,6 +744,7 @@ public:
 	// FlushType: Thread safe
 	virtual void RHIGetSupportedResolution(uint32& Width, uint32& Height) = 0;
 
+#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
 	/**
 	* Function that is used to allocate / free space used for virtual texture mip levels.
 	* Make sure you also update the visible mip levels.
@@ -751,7 +752,7 @@ public:
 	* @param FirstMip - the first mip that should be in memory
 	*/
 	// FlushType: Wait RHI Thread
-	RHI_API virtual void RHIVirtualTextureSetFirstMipInMemory(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture, uint32 FirstMip);
+	virtual void RHIVirtualTextureSetFirstMipInMemory(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture, uint32 FirstMip) = 0;
 
 	/**
 	* Function that can be used to update which is the first visible mip to the GPU.
@@ -759,7 +760,8 @@ public:
 	* @param FirstMip - the first mip that should be visible to the GPU
 	*/
 	// FlushType: Wait RHI Thread
-	RHI_API virtual void RHIVirtualTextureSetFirstMipVisible(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture, uint32 FirstMip);
+	virtual void RHIVirtualTextureSetFirstMipVisible(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture, uint32 FirstMip) = 0;
+#endif // PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
 
 	/**
 	* Provides access to the native device. Generally this should be avoided but is useful for third party plugins.

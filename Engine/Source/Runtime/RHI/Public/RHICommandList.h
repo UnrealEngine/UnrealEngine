@@ -4748,6 +4748,7 @@ public:
 		return GDynamicRHI->RHIIsRenderingSuspended();
 	}
 	
+#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
 	inline void VirtualTextureSetFirstMipInMemory(FRHITexture* Texture, uint32 FirstMip)
 	{
 		GDynamicRHI->RHIVirtualTextureSetFirstMipInMemory(*this, Texture, FirstMip);
@@ -4757,6 +4758,7 @@ public:
 	{
 		GDynamicRHI->RHIVirtualTextureSetFirstMipVisible(*this, Texture, FirstMip);
 	}
+#endif // PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
 
 #if !UE_BUILD_SHIPPING
 	inline void SerializeAccelerationStructure(FRHIRayTracingScene* Scene, const TCHAR* Path)
@@ -5472,18 +5474,6 @@ UE_DEPRECATED(5.9, "RHIFlushResources has been deprecated, use ImmediateFlush or
 inline void RHIFlushResources()
 {
 	FRHICommandListExecutor::GetImmediateCommandList().ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
-}
-
-UE_DEPRECATED(5.8, "RHIVirtualTextureSetFirstMipInMemory with an implied immediate command list is deprecated")
-inline void RHIVirtualTextureSetFirstMipInMemory(FRHITexture* Texture, uint32 FirstMip)
-{
-	 FRHICommandListExecutor::GetImmediateCommandList().VirtualTextureSetFirstMipInMemory(Texture, FirstMip);
-}
-
-UE_DEPRECATED(5.8, "RHIVirtualTextureSetFirstMipVisible with an implied immediate command list is deprecated")
-inline void RHIVirtualTextureSetFirstMipVisible(FRHITexture* Texture, uint32 FirstMip)
-{
-	 FRHICommandListExecutor::GetImmediateCommandList().VirtualTextureSetFirstMipVisible(Texture, FirstMip);
 }
 
 inline void* RHIGetNativeDevice()

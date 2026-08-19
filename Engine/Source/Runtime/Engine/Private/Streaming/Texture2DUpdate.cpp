@@ -80,8 +80,7 @@ void FTexture2DUpdate::DoAsyncReallocate(FRHICommandListImmediate& RHICmdList, c
 	}
 }
 
-
-//  Transform the texture into a virtual texture.
+#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
 void FTexture2DUpdate::DoConvertToVirtualWithNewMips(FRHICommandListImmediate& RHICmdList, const FContext& Context)
 {
 	check(Context.CurrentThread == TT_Render);
@@ -96,17 +95,14 @@ void FTexture2DUpdate::DoConvertToVirtualWithNewMips(FRHICommandListImmediate& R
 			ensure(!IntermediateTextureRHI);
 
 			// Create a copy of the texture that is a virtual texture.
-			FRHITextureCreateDesc Desc =
+			const FRHITextureCreateDesc Desc =
 				FRHITextureCreateDesc::Create2D(TEXT("FTexture2DUpdate"), MipMap0.SizeX, MipMap0.SizeY, Context.Resource->GetPixelFormat())
 				.SetNumMips(ResourceState.MaxNumLODs)
-				.SetFlags(Context.Resource->GetCreationFlags() | ETextureCreateFlags::Virtual);
-
-			Desc.DetermineInititialState();
+				.SetFlags(Context.Resource->GetCreationFlags() | ETextureCreateFlags::Virtual)
+				.SetFirstVirtualMipLevel(CurrentFirstLODIdx)
+				.DetermineInititialState();
 
 			IntermediateTextureRHI = RHICmdList.CreateTexture(Desc);
-
-			RHICmdList.VirtualTextureSetFirstMipInMemory(IntermediateTextureRHI, CurrentFirstLODIdx);
-			RHICmdList.VirtualTextureSetFirstMipVisible(IntermediateTextureRHI, CurrentFirstLODIdx);
 
 			UE::RHI::CopySharedMips_AssumeSRVMaskState(
 				RHICmdList,
@@ -135,12 +131,11 @@ bool FTexture2DUpdate::DoConvertToNonVirtual(FRHICommandListImmediate& RHICmdLis
 
 			ensure(!IntermediateTextureRHI);
 
-			FRHITextureCreateDesc Desc =
+			const FRHITextureCreateDesc Desc =
 				FRHITextureCreateDesc::Create2D(TEXT("FTexture2DUpdate"), PendingFirstMipMap.SizeX, PendingFirstMipMap.SizeY, Context.Resource->GetPixelFormat())
 				.SetNumMips(ResourceState.NumRequestedLODs)
-				.SetFlags(Context.Resource->GetCreationFlags());
-
-			Desc.DetermineInititialState();
+				.SetFlags(Context.Resource->GetCreationFlags())
+				.DetermineInititialState();
 
 			IntermediateTextureRHI = RHICmdList.CreateTexture(Desc);
 
@@ -154,6 +149,7 @@ bool FTexture2DUpdate::DoConvertToNonVirtual(FRHICommandListImmediate& RHICmdLis
 	}
 	return false;
 }
+#endif // PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
 
 void FTexture2DUpdate::DoFinishUpdate(FRHICommandListImmediate& RHICmdList, const FContext& Context)
 {

@@ -523,6 +523,14 @@ public:
 	{
 
 	}
+#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
+	virtual void RHIVirtualTextureSetFirstMipInMemory(FRHICommandListImmediate& RHICmdList, FRHITexture* Texture, uint32 FirstMip) final override
+	{
+	}
+	virtual void RHIVirtualTextureSetFirstMipVisible(FRHICommandListImmediate& RHICmdList, FRHITexture* Texture, uint32 FirstMip) final override
+	{
+	}
+#endif
 	virtual void RHIEnableDepthBoundsTest(bool bEnable) final override
 	{
 	}

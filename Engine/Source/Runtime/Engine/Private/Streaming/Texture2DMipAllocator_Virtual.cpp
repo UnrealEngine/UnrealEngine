@@ -1,10 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/*=============================================================================
-Texture2DStreamIn_Virtual.cpp: Load texture 2D mips using ITextureMipDataProvider
-=============================================================================*/
-
 #include "Texture2DMipAllocator_Virtual.h"
+
+#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
+
 #include "RenderUtils.h"
 #include "Rendering/StreamableTextureResource.h"
 #include "Streaming/TextureMipAllocator.h"
@@ -157,12 +156,10 @@ void FTexture2DMipAllocator_Virtual::DoConvertToVirtualWithNewMips(FRHICommandLi
 			FRHITextureCreateDesc CreateDesc =
 				FRHITextureCreateDesc::Create2D(TEXT("FTexture2DUpdate"), MipMap0.SizeX, MipMap0.SizeY, Context.Resource->GetPixelFormat())
 				.SetNumMips(ResourceState.MaxNumLODs)
-				.SetFlags(Context.Resource->GetCreationFlags() | ETextureCreateFlags::Virtual);
+				.SetFlags(Context.Resource->GetCreationFlags() | ETextureCreateFlags::Virtual)
+				.SetFirstVirtualMipLevel(CurrentFirstLODIdx);
 			
 			IntermediateTextureRHI = RHICmdList.CreateTexture(CreateDesc);
-
-			RHICmdList.VirtualTextureSetFirstMipInMemory(IntermediateTextureRHI, CurrentFirstLODIdx);
-			RHICmdList.VirtualTextureSetFirstMipVisible(IntermediateTextureRHI, CurrentFirstLODIdx);
 
 			UE::RHI::CopySharedMips_AssumeSRVMaskState(
 				RHICmdList,
@@ -176,3 +173,5 @@ void FTexture2DMipAllocator_Virtual::DoConvertToVirtualWithNewMips(FRHICommandLi
 		}
 	}
 }
+
+#endif // PLATFORM_SUPPORTS_VIRTUAL_TEXTURES

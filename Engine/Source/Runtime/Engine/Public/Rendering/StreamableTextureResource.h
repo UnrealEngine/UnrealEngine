@@ -11,7 +11,10 @@
 #include "Streaming/StreamableRenderResourceState.h"
 #include "Engine/Texture.h"
 
+#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
 bool CanCreateWithPartiallyResidentMips(ETextureCreateFlags TexCreateFlags);
+bool IsPartiallyResidentReducedMemoryEnabled();
+#endif
 
 /** 
  * The rendering resource streamable texture.
@@ -82,7 +85,9 @@ public:
 protected:
 
 	virtual void CreateTexture(FRHICommandListBase& RHICmdList) = 0;
-	virtual void CreatePartiallyResidentTexture(FRHICommandListBase& RHICmdList) = 0;
+#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
+	virtual void CreatePartiallyResidentTexture(FRHICommandListBase& RHICmdList);
+#endif
 
 	/** Platform data should be ref counted eventually to remove any synchronization needed when the asset is rebuild. */
 	const FTexturePlatformData* PlatformData;
@@ -112,8 +117,11 @@ protected:
 	EPixelFormat PixelFormat = PF_Unknown;
 	/** Creation flags of the texture */
 	ETextureCreateFlags  CreationFlags = TexCreate_None;
+
+#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
 	/** Whether this texture should be updated using the virtual address mapping for each mip. */
 	bool bUsePartiallyResidentMips = false;
+#endif
 
 	/** Max anisotropy. if 0, will use r.MaxAnisotropy */
 	int8 MaxAniso = 0;

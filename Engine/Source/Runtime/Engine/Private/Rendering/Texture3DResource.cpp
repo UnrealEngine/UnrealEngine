@@ -195,12 +195,6 @@ void FTexture3DResource::CreateTexture(FRHICommandListBase& RHICmdList)
 	}
 }
 
-void FTexture3DResource::CreatePartiallyResidentTexture(FRHICommandListBase& RHICmdList)
-{
-	unimplemented();
-	TextureRHI.SafeRelease();
-}
-
 uint64 FTexture3DResource::GetPlatformMipsSize(uint32 NumMips) const
 {
 	if (PlatformData && NumMips > 0)

@@ -597,16 +597,6 @@ void FDynamicRHI::RHIUpdateTextureReference(FRHICommandListBase& RHICmdList, FRH
 	RHICmdList.RHIThreadFence(true);
 }
 
-void FDynamicRHI::RHIVirtualTextureSetFirstMipInMemory(FRHICommandListImmediate& RHICmdList, FRHITexture* TextureRHI, uint32 FirstMip)
-{
-	UE_LOGF(LogRHI, Fatal, "The current RHI does not implement support for virtually allocated textures.");
-}
-
-void FDynamicRHI::RHIVirtualTextureSetFirstMipVisible(FRHICommandListImmediate& RHICmdList, FRHITexture* TextureRHI, uint32 FirstMip)
-{
-	UE_LOGF(LogRHI, Fatal, "The current RHI does not implement support for virtually allocated textures.");
-}
-
 uint64 FDynamicRHI::RHIGetMinimumAlignmentForBufferBackedSRV(EPixelFormat Format)
 {
 	return GPixelFormats[Format].BlockBytes;

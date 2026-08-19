@@ -60,7 +60,9 @@ private:
 	FTexture2DResource(UTexture2D* InOwner, const FTexture2DResource* InProxiedResource);
 
 	virtual void CreateTexture(FRHICommandListBase& RHICmdList) final override;
+#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
 	virtual void CreatePartiallyResidentTexture(FRHICommandListBase& RHICmdList) final override;
+#endif
 
 	struct FMipData
 	{

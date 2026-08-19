@@ -41,7 +41,6 @@ public:
 protected:
 
 	void CreateTexture(FRHICommandListBase& RHICmdList) final override;
-	void CreatePartiallyResidentTexture(FRHICommandListBase& RHICmdList) final override;
 
 	void GetData(int32 BaseRHIMipSizeX, int32 BaseRHIMipSizeY, uint32 ArrayIndex, uint32 MipIndex, void* Dest, uint32 DestPitch) const;
 

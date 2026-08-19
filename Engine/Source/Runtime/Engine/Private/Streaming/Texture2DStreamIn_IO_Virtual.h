@@ -7,6 +7,9 @@ Texture2DStreamIn_IO_Virtual.h: Async create path for streaming in texture 2D mi
 #pragma once
 
 #include "CoreMinimal.h"
+
+#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
+
 #include "Texture2DStreamIn_IO.h"
 
 class FTexture2DStreamIn_IO_Virtual : public FTexture2DStreamIn_IO
@@ -39,3 +42,5 @@ protected:
 	// Unlock the mips, cancel load requests and clean up. (RenderThread)
 	void Cancel(const FContext& Context);
 };
+
+#endif // PLATFORM_SUPPORTS_VIRTUAL_TEXTURES

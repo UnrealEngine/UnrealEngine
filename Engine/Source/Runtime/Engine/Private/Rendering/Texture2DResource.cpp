@@ -96,6 +96,7 @@ void FTexture2DResource::CreateTexture(FRHICommandListBase& RHICmdList)
 	InitRHIMipData.ApplyPostInitState(RHICmdList, State, TextureRHI);
 }
 
+#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
 void FTexture2DResource::CreatePartiallyResidentTexture(FRHICommandListBase& RHICmdList)
 {
 	const FString Name = TextureName.ToString();
@@ -107,30 +108,26 @@ void FTexture2DResource::CreatePartiallyResidentTexture(FRHICommandListBase& RHI
 		FRHITextureCreateDesc::Create2D(*Name, SizeX, SizeY, PixelFormat)
 		.SetNumMips(State.MaxNumLODs)
 		.SetFlags(CreationFlags | ETextureCreateFlags::Virtual)
+		.SetFirstVirtualMipLevel(CurrentFirstMip)
 		.SetExtData(PlatformData->GetExtData())
 		.SetClassName(NAME_FTexture2DResource)
 		.SetOwnerName(GetOwnerName());
 
 	TextureRHI = RHICmdList.CreateTexture(Desc);
 
-	RHICmdList.GetAsImmediate().VirtualTextureSetFirstMipInMemory(TextureRHI, CurrentFirstMip);
-	RHICmdList.GetAsImmediate().VirtualTextureSetFirstMipVisible(TextureRHI, CurrentFirstMip);
-
 	InitRHIMipData.ApplyPostInitState(RHICmdList, State, TextureRHI);
 }
+#endif
 
 uint64 FTexture2DResource::GetPlatformMipsSize(uint32 NumMips) const
 {
 	if (PlatformData && NumMips > 0)
 	{
-		static TConsoleVariableData<int32>* CVarReducedMode = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.PRT.ReducedMemory"));
-		check(CVarReducedMode);
-
 		FRHICalcTextureSizeResult Result{};
 
-		uint32 TextureAlign = 0;
-		// Must be consistent with the logic in FTexture2DResource::InitRHI
-		if (bUsePartiallyResidentMips && (!CVarReducedMode->GetValueOnRenderThread() || NumMips > State.NumNonStreamingLODs))
+#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
+		// Must be consistent with the logic in FStreamableTextureResource::InitRHI
+		if (bUsePartiallyResidentMips && (!IsPartiallyResidentReducedMemoryEnabled() || NumMips > State.NumNonStreamingLODs))
 		{
 			const FRHITextureDesc Desc =
 				FRHITextureCreateDesc::Create2D(TEXT("Temp"), SizeX, SizeY, PixelFormat)
@@ -140,6 +137,7 @@ uint64 FTexture2DResource::GetPlatformMipsSize(uint32 NumMips) const
 			Result = RHICalcTexturePlatformSize(Desc, State.LODCountToFirstLODIdx(NumMips));
 		}
 		else
+#endif
 		{
 			const FIntPoint MipExtents = CalcMipMapExtent(SizeX, SizeY, PixelFormat, State.RequestedFirstLODIdx());
 

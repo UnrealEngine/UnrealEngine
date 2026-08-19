@@ -2094,27 +2094,30 @@ struct FRHITextureCreateDesc : public FRHITextureDesc
 		ensureMsgf(InitialState != ERHIAccess::Unknown, TEXT("Resource %s cannot be created in an unknown state."), DebugName);
 	}
 
-	FRHITextureCreateDesc& SetFlags(ETextureCreateFlags InFlags)               { Flags = InFlags;                          return *this; }
-	FRHITextureCreateDesc& AddFlags(ETextureCreateFlags InFlags)               { Flags |= InFlags;                         return *this; }
-	FRHITextureCreateDesc& SetClearValue(FClearValueBinding InClearValue)      { ClearValue = InClearValue;                return *this; }
-	FRHITextureCreateDesc& SetExtData(uint32 InExtData)                        { ExtData = InExtData;                      return *this; }
-	FRHITextureCreateDesc& SetExtent(const FIntPoint& InExtent)                { Extent = InExtent;                        return *this; }
-	FRHITextureCreateDesc& SetExtent(int32 InExtentX, int32 InExtentY)         { Extent = FIntPoint(InExtentX, InExtentY); return *this; }
-	FRHITextureCreateDesc& SetExtent(uint32 InExtent)                          { Extent = FIntPoint(InExtent);             return *this; }
-	FRHITextureCreateDesc& SetDepth(uint16 InDepth)                            { Depth = InDepth;                          return *this; }
-	FRHITextureCreateDesc& SetArraySize(uint16 InArraySize)                    { ArraySize = InArraySize;                  return *this; }
-	FRHITextureCreateDesc& SetNumMips(uint8 InNumMips)                         { NumMips = InNumMips;                      return *this; }
-	FRHITextureCreateDesc& SetNumSamples(uint8 InNumSamples)                   { NumSamples = InNumSamples;                return *this; }
-	FRHITextureCreateDesc& SetDimension(ETextureDimension InDimension)         { Dimension = InDimension;                  return *this; }
-	FRHITextureCreateDesc& SetFormat(EPixelFormat InFormat)                    { Format = InFormat;                        return *this; }
-	FRHITextureCreateDesc& SetUAVFormat(EPixelFormat InUAVFormat)              { UAVFormat = InUAVFormat;                  return *this; }
-	FRHITextureCreateDesc& SetDebugName(const TCHAR* InDebugName)              { DebugName = InDebugName;                  return *this; }
-	FRHITextureCreateDesc& SetInitialState(ERHIAccess InInitialState)          { InitialState = InInitialState;            return *this; }
-	FRHITextureCreateDesc& SetInitAction(ERHITextureInitAction InInitAction)   { InitAction = InInitAction;                return *this; }
-	FRHITextureCreateDesc& SetGPUMask(FRHIGPUMask InGPUMask)                   { GPUMask = InGPUMask;                      return *this; }
-	FRHITextureCreateDesc& SetClassName(FName InClassName)			           { ClassName = InClassName;				   return *this; }
-	FRHITextureCreateDesc& SetOwnerName(FName InOwnerName)                     { OwnerName = InOwnerName;                  return *this; }
-	FRHITextureCreateDesc& AddAliasbleFormat(EPixelFormat InFormat)            { AliasableFormats.Add(InFormat);           return *this; }
+	FRHITextureCreateDesc& SetFlags(ETextureCreateFlags InFlags)                  { Flags = InFlags;                               return *this; }
+	FRHITextureCreateDesc& AddFlags(ETextureCreateFlags InFlags)                  { Flags |= InFlags;                              return *this; }
+	FRHITextureCreateDesc& SetClearValue(FClearValueBinding InClearValue)         { ClearValue = InClearValue;                     return *this; }
+	FRHITextureCreateDesc& SetExtData(uint32 InExtData)                           { ExtData = InExtData;                           return *this; }
+	FRHITextureCreateDesc& SetExtent(const FIntPoint& InExtent)                   { Extent = InExtent;                             return *this; }
+	FRHITextureCreateDesc& SetExtent(int32 InExtentX, int32 InExtentY)            { Extent = FIntPoint(InExtentX, InExtentY);      return *this; }
+	FRHITextureCreateDesc& SetExtent(uint32 InExtent)                             { Extent = FIntPoint(InExtent);                  return *this; }
+	FRHITextureCreateDesc& SetDepth(uint16 InDepth)                               { Depth = InDepth;                               return *this; }
+	FRHITextureCreateDesc& SetArraySize(uint16 InArraySize)                       { ArraySize = InArraySize;                       return *this; }
+	FRHITextureCreateDesc& SetNumMips(uint8 InNumMips)                            { NumMips = InNumMips;                           return *this; }
+	FRHITextureCreateDesc& SetNumSamples(uint8 InNumSamples)                      { NumSamples = InNumSamples;                     return *this; }
+	FRHITextureCreateDesc& SetDimension(ETextureDimension InDimension)            { Dimension = InDimension;                       return *this; }
+	FRHITextureCreateDesc& SetFormat(EPixelFormat InFormat)                       { Format = InFormat;                             return *this; }
+	FRHITextureCreateDesc& SetUAVFormat(EPixelFormat InUAVFormat)                 { UAVFormat = InUAVFormat;                       return *this; }
+	FRHITextureCreateDesc& SetDebugName(const TCHAR* InDebugName)                 { DebugName = InDebugName;                       return *this; }
+	FRHITextureCreateDesc& SetInitialState(ERHIAccess InInitialState)             { InitialState = InInitialState;                 return *this; }
+	FRHITextureCreateDesc& SetInitAction(ERHITextureInitAction InInitAction)      { InitAction = InInitAction;                     return *this; }
+	FRHITextureCreateDesc& SetGPUMask(FRHIGPUMask InGPUMask)                      { GPUMask = InGPUMask;                           return *this; }
+#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
+	FRHITextureCreateDesc& SetFirstVirtualMipLevel(int32 InFirstVirtualMipLevel)  { FirstVirtualMipLevel = InFirstVirtualMipLevel; return *this; }
+#endif
+	FRHITextureCreateDesc& SetClassName(FName InClassName)                        { ClassName = InClassName;                       return *this; }
+	FRHITextureCreateDesc& SetOwnerName(FName InOwnerName)                        { OwnerName = InOwnerName;                       return *this; }
+	FRHITextureCreateDesc& AddAliasbleFormat(EPixelFormat InFormat)               { AliasableFormats.Add(InFormat);                return *this; }
 
 	FRHITextureCreateDesc& SetFastVRAMPercentage(float InFastVRAMPercentage)
 	{
@@ -2162,6 +2165,11 @@ struct FRHITextureCreateDesc : public FRHITextureDesc
 
 	/* Optional initial data to fill the resource with. */
 	FResourceBulkDataInterface* BulkData = nullptr;
+
+#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
+	/** Most detailed mip to make resident, honored for ETextureCreateFlags::Virtual only. */
+	int32 FirstVirtualMipLevel = INDEX_NONE;
+#endif
 
 	/* The owner class of FRHITexture used for Insight asset metadata tracing */
 	FName ClassName = NAME_None;

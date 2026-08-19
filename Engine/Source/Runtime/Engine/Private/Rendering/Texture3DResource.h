@@ -89,7 +89,6 @@ public:
 private:
 
 	void CreateTexture(FRHICommandListBase& RHICmdList) final override;
-	void CreatePartiallyResidentTexture(FRHICommandListBase& RHICmdList) final override;
 
 	/** Another resource being proxied by this one. */
 	const FTexture3DResource* const ProxiedResource = nullptr;

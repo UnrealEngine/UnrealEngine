@@ -898,11 +898,7 @@ int32 UTexture2D::CalcTextureMemorySize( int32 MipCount ) const
 		}
 		else
 		{
-			static TConsoleVariableData<int32>* CVarReducedMode = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.PRT.ReducedMemory"));
-			check(CVarReducedMode);
-
 			ETextureCreateFlags TexCreateFlags = (SRGB ? TexCreate_SRGB : TexCreate_None) | (bNoTiling ? TexCreate_NoTiling : TexCreate_None) | (bNotOfflineProcessed ? TexCreate_None : TexCreate_OfflineProcessed) | TexCreate_Streamable;
-			const bool bCanUsePartiallyResidentMips = CanCreateWithPartiallyResidentMips(TexCreateFlags);
 
 			const int32 SizeX = GetSizeX();
 			const int32 SizeY = GetSizeY();
@@ -910,8 +906,11 @@ int32 UTexture2D::CalcTextureMemorySize( int32 MipCount ) const
 			const int32 FirstMip = FMath::Max(0, NumMips - MipCount);
 			const EPixelFormat Format = GetPixelFormat();
 
-			// Must be consistent with the logic in FTexture2DResource::InitRHI
-			if (IsStreamable() && bCanUsePartiallyResidentMips && (!CVarReducedMode->GetValueOnAnyThread() || MipCount > UTexture2D::GetMinTextureResidentMipCount()))
+#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
+			const bool bCanUsePartiallyResidentMips = CanCreateWithPartiallyResidentMips(TexCreateFlags);
+
+			// Must be consistent with the logic in FStreamableTextureResource::InitRHI
+			if (IsStreamable() && bCanUsePartiallyResidentMips && (!IsPartiallyResidentReducedMemoryEnabled() || MipCount > UTexture2D::GetMinTextureResidentMipCount()))
 			{
 				const FRHITextureDesc Desc =
 					FRHITextureCreateDesc::Create2D(TEXT("Temp"), SizeX, SizeY, Format)
@@ -921,6 +920,7 @@ int32 UTexture2D::CalcTextureMemorySize( int32 MipCount ) const
 				Size = RHICalcTexturePlatformSize(Desc, FirstMip).Size;
 			}
 			else
+#endif
 			{
 				const FIntPoint MipExtents = CalcMipMapExtent(SizeX, SizeY, Format, FirstMip);
 
@@ -2018,13 +2018,16 @@ bool UTexture2D::StreamIn(int32 NewMipCount, bool bHighPrio)
 	#endif
 			if (HasDerivedData(this))
 			{
+#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
 				// If the future texture is to be a virtual texture, use the virtual stream in path.
 				if (Texture2DResource && Texture2DResource->bUsePartiallyResidentMips)
 				{
 					PendingUpdate = new UE::FTexture2DStreamIn_DerivedData_Virtual(this, bHighPrio);
 				}
+				else
+#endif
 				// If the platform supports creating the new texture on an async thread, use that path.
-				else if (GRHISupportsAsyncTextureCreation)
+				if (GRHISupportsAsyncTextureCreation)
 				{
 					PendingUpdate = new UE::FTexture2DStreamIn_DerivedData_AsyncCreate(this, bHighPrio);
 				}
@@ -2036,13 +2039,16 @@ bool UTexture2D::StreamIn(int32 NewMipCount, bool bHighPrio)
 			}
 			else
 			{
+#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
 				// If the future texture is to be a virtual texture, use the virtual stream in path.
 				if (Texture2DResource && Texture2DResource->bUsePartiallyResidentMips)
 				{
 					PendingUpdate = new FTexture2DStreamIn_IO_Virtual(this, bHighPrio);
 				}
+				else
+#endif
 				// If the platform supports creating the new texture on an async thread, use that path.
-				else if (GRHISupportsAsyncTextureCreation)
+				if (GRHISupportsAsyncTextureCreation)
 				{
 					PendingUpdate = new FTexture2DStreamIn_IO_AsyncCreate(this, bHighPrio);
 				}
@@ -2057,11 +2063,14 @@ bool UTexture2D::StreamIn(int32 NewMipCount, bool bHighPrio)
 		{
 			FTextureMipAllocator* MipAllocator = nullptr;
 			
+#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
 			if (Texture2DResource && Texture2DResource->bUsePartiallyResidentMips)
 			{
 				MipAllocator = new FTexture2DMipAllocator_Virtual(this);
 			}
-			else if (GRHISupportsAsyncTextureCreation)
+			else
+#endif
+			if (GRHISupportsAsyncTextureCreation)
 			{
 				MipAllocator = new FTexture2DMipAllocator_AsyncCreate(this);
 			}
@@ -2097,12 +2106,15 @@ bool UTexture2D::StreamOut(int32 NewMipCount)
 	FTexture2DResource* Texture2DResource = TextureResource ? TextureResource->GetTexture2DResource() : nullptr;
 	if (!HasPendingInitOrStreaming() && CachedSRRState.StreamOut(NewMipCount) && ensure(Texture2DResource))
 	{
+#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
 		if (Texture2DResource && Texture2DResource->bUsePartiallyResidentMips)
 		{
 			PendingUpdate = new FTexture2DStreamOut_Virtual(this);
 		}
+		else
+#endif
 		// If the platform supports creating the new texture on an async thread, use that path.
-		else if (GRHISupportAsyncTextureStreamOut)
+		if (GRHISupportAsyncTextureStreamOut)
 		{
 			PendingUpdate = new FTexture2DStreamOut_AsyncCreate(this);
 		}

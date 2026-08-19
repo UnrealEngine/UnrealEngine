@@ -34,10 +34,9 @@ static TAutoConsoleVariable<int32> CVarPartiallyResidentTextureReducedMemory(
 static FAutoConsoleVariableDeprecated CVarPartiallyResidentTextureEnabled_Deprecated(TEXT("r.VirtualTexture"), TEXT("r.PRT.Enable"), TEXT("5.6"));
 static FAutoConsoleVariableDeprecated CVarPartiallyResidentTextureReducedMemory_Deprecated(TEXT("r.VirtualTextureReducedMemory"), TEXT("r.PRT.ReducedMemory"), TEXT("5.6"));
 
-
+#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
 bool CanCreateWithPartiallyResidentMips(ETextureCreateFlags TexCreateFlags)
 {
-#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
 	const ETextureCreateFlags iDisableFlags =
 		TexCreate_RenderTargetable |
 		TexCreate_ResolveTargetable |
@@ -49,11 +48,13 @@ bool CanCreateWithPartiallyResidentMips(ETextureCreateFlags TexCreateFlags)
 		TexCreate_OfflineProcessed;
 
 	return ((TexCreateFlags & (iDisableFlags | iRequiredFlags)) == iRequiredFlags) && CVarPartiallyResidentTextureEnabled.GetValueOnAnyThread();
-	
-#else
-	return false;
-#endif
 }
+
+bool IsPartiallyResidentReducedMemoryEnabled()
+{
+	return CVarPartiallyResidentTextureReducedMemory.GetValueOnAnyThread() != 0;
+}
+#endif
 
 static bool ShouldAllowPlatformTiling(UTexture* Texture)
 {
@@ -155,7 +156,9 @@ FStreamableTextureResource::FStreamableTextureResource(UTexture* InOwner, const 
 		CreationFlags |= TexCreate_Streamable;
 	}
 
+#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
 	bUsePartiallyResidentMips = bAllowPartiallyResidentMips && InPostInitState.bSupportsStreaming && CanCreateWithPartiallyResidentMips(CreationFlags);
+#endif
 
 	STAT(LODGroupStatName = TextureGroupStatFNames[LODGroup]);
 	STAT(bIsNeverStream = InOwner->NeverStream);
@@ -209,15 +212,14 @@ void FStreamableTextureResource::InitRHI(FRHICommandListBase& RHICmdList)
 	STAT(IncrementTextureStats());
 
 	RefreshSamplerStates();
-	
-	// Check if this is the initial creation of the texture, or if we're recreating a texture that was released by ReleaseRHI.
-	static TConsoleVariableData<int32>* CVarReducedMode = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.PRT.ReducedMemory"));
-	check(CVarReducedMode);
-	if (bUsePartiallyResidentMips && (!CVarReducedMode->GetValueOnRenderThread() || State.NumRequestedLODs > State.NumNonStreamingLODs))
+
+#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
+	if (bUsePartiallyResidentMips && (!IsPartiallyResidentReducedMemoryEnabled() || State.NumRequestedLODs > State.NumNonStreamingLODs))
 	{
 		CreatePartiallyResidentTexture(RHICmdList);
 	}
 	else
+#endif
 	{
 		CreateTexture(RHICmdList);
 	}
@@ -227,6 +229,14 @@ void FStreamableTextureResource::InitRHI(FRHICommandListBase& RHICmdList)
 		RHICmdList.UpdateTextureReference(TextureReferenceRHI, TextureRHI);
 	}
 }
+
+#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
+void FStreamableTextureResource::CreatePartiallyResidentTexture(FRHICommandListBase& RHICmdList)
+{
+	unimplemented();
+	TextureRHI.SafeRelease();
+}
+#endif
 
 void FStreamableTextureResource::ReleaseRHI()
 {

@@ -5,6 +5,9 @@ Texture2DStreamOut_Virtual.cpp: Definitions of classes used for texture.
 =============================================================================*/
 
 #include "Streaming/Texture2DStreamOut_Virtual.h"
+
+#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
+
 #include "Rendering/Texture2DResource.h"
 #include "Streaming/Texture2DUpdate.h"
 
@@ -30,10 +33,7 @@ void FTexture2DStreamOut_Virtual::Finalize(const FContext& Context)
 
 	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 
-	static TConsoleVariableData<int32>* CVarReducedMode = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.PRT.ReducedMemory"));
-	check(CVarReducedMode);
-
-	if (!CVarReducedMode->GetValueOnRenderThread() || ResourceState.NumRequestedLODs > ResourceState.NumNonStreamingLODs)
+	if (!IsPartiallyResidentReducedMemoryEnabled() || ResourceState.NumRequestedLODs > ResourceState.NumNonStreamingLODs)
 	{
 		IntermediateTextureRHI = Context.Resource->GetTexture2DRHI();
 		RHICmdList.VirtualTextureSetFirstMipVisible(IntermediateTextureRHI, PendingFirstLODIdx);
@@ -59,3 +59,5 @@ void FTexture2DStreamOut_Virtual::Cancel(const FContext& Context)
 
 	DoFinishUpdate(RHICmdList, Context);
 }
+
+#endif // PLATFORM_SUPPORTS_VIRTUAL_TEXTURES

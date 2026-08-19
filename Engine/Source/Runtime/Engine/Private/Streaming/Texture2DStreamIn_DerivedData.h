@@ -73,6 +73,7 @@ protected:
 	void Cancel(const FContext& Context);
 };
 
+#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
 class FTexture2DStreamIn_DerivedData_Virtual final : public FTexture2DStreamIn_DerivedData
 {
 public:
@@ -90,5 +91,6 @@ protected:
 	// Unlock the mips, cancel load requests and clean up. (RenderThread)
 	void Cancel(const FContext& Context);
 };
+#endif // PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
 
 } // UE

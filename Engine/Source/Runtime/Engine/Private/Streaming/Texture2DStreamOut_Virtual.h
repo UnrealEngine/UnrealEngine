@@ -7,6 +7,9 @@ Texture2DStreamOut_Virtual.h: Stream out logic for texture 2D.
 #pragma once
 
 #include "CoreMinimal.h"
+
+#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
+
 #include "Texture2DUpdate.h"
 
 class FTexture2DStreamOut_Virtual : public FTexture2DUpdate
@@ -31,3 +34,5 @@ protected:
 	// Cancel the update. (RenderThread)
 	void Cancel(const FContext& Context);
 };
+
+#endif // PLATFORM_SUPPORTS_VIRTUAL_TEXTURES

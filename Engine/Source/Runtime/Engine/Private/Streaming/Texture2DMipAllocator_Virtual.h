@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+
+#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
 #include "TextureMipAllocator.h"
 #include "Engine/Texture2D.h"
 #include "Rendering/Texture2DResource.h"
@@ -38,3 +40,5 @@ protected:
 	// The list of mips that are currently locked.
 	TArray<int32, TInlineAllocator<MAX_TEXTURE_MIP_COUNT>> LockedMipIndices;
 };
+
+#endif // PLATFORM_SUPPORTS_VIRTUAL_TEXTURES

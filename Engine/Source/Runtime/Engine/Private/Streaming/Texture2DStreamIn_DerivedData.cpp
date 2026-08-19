@@ -271,6 +271,7 @@ void FTexture2DStreamIn_DerivedData_AsyncReallocate::Cancel(const FContext& Cont
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
 
 FTexture2DStreamIn_DerivedData_Virtual::FTexture2DStreamIn_DerivedData_Virtual(UTexture2D* InTexture, bool bInHighPriority)
 	: FTexture2DStreamIn_DerivedData(InTexture, bInHighPriority)
@@ -344,6 +345,8 @@ void FTexture2DStreamIn_DerivedData_Virtual::Cancel(const FContext& Context)
 	}
 	DoFinishUpdate(RHICmdList, Context);
 }
+
+#endif // PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 

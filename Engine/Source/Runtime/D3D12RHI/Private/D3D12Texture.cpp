@@ -782,7 +782,7 @@ FD3D12DynamicRHI::FCreateTextureInternalResult FD3D12DynamicRHI::CreateTextureIn
 		}
 #endif
 
-		NewTexture->CreateViews(FirstLinkedObject);
+		NewTexture->CreateViews(CreateDesc, FirstLinkedObject);
 
 #if WITH_GPUDEBUGCRASH
 		if (EnumHasAnyFlags(CreateDesc.Flags, TexCreate_Invalid))
@@ -1667,12 +1667,15 @@ FRHIDescriptorHandle FD3D12Texture::GetDefaultBindlessHandle() const
 }
 
 
-void FD3D12Texture::CreateViews(FD3D12Texture* FirstLinkedObject)
+void FD3D12Texture::CreateViews(const FRHITextureCreateDesc& Desc, FD3D12Texture* FirstLinkedObject)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(D3D12RHI::CreateViews);
 
+	// Views are described by the incoming creation descriptor rather than the one the texture stored, so the two
+	// have to agree or the views would silently describe something other than the resource they are bound to.
+	checkf(static_cast<const FRHITextureDesc&>(Desc) == GetDesc(), TEXT("CreateViews was given a descriptor that does not match texture %s."), *GetName().ToString());
+
 	D3D12_RESOURCE_DESC ResourceDesc = ResourceLocation.GetResource()->GetDesc();
-	const FRHITextureDesc Desc = GetDesc();
 
 	const bool bSRGB = EnumHasAnyFlags(Desc.Flags, TexCreate_SRGB);
 	const DXGI_FORMAT PlatformResourceFormat = UE::DXGIUtilities::GetPlatformTextureResourceFormat((DXGI_FORMAT)GPixelFormats[Desc.Format].PlatformFormat, Desc.Flags);
@@ -1855,6 +1858,16 @@ void FD3D12Texture::CreateViews(FD3D12Texture* FirstLinkedObject)
 	// Create a shader resource view for the texture.
 	if (bCreateShaderResource)
 	{
+		float ResourceMinLODClamp = 0.0f;
+#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
+		if (EnumHasAllFlags(Desc.Flags, ETextureCreateFlags::Virtual) && Desc.FirstVirtualMipLevel != INDEX_NONE)
+		{
+			checkf(Desc.FirstVirtualMipLevel >= 0 && Desc.FirstVirtualMipLevel < Desc.NumMips, TEXT("First virtual mip level %d is outside the %d mips of texture %s."), Desc.FirstVirtualMipLevel, Desc.NumMips, *GetName().ToString());
+
+			ResourceMinLODClamp = static_cast<float>(Desc.FirstVirtualMipLevel);
+		}
+#endif
+
 		D3D12_SHADER_RESOURCE_VIEW_DESC SRVDesc = {};
 		SRVDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
 		SRVDesc.Format = PlatformShaderResourceFormat;
@@ -1866,12 +1879,14 @@ void FD3D12Texture::CreateViews(FD3D12Texture* FirstLinkedObject)
 			SRVDesc.TextureCubeArray.MipLevels = Desc.NumMips;
 			SRVDesc.TextureCubeArray.First2DArrayFace = 0;
 			SRVDesc.TextureCubeArray.NumCubes = Desc.ArraySize;
+			SRVDesc.TextureCubeArray.ResourceMinLODClamp = ResourceMinLODClamp;
 		}
 		else if (bCubeTexture)
 		{
 			SRVDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
 			SRVDesc.TextureCube.MostDetailedMip = 0;
 			SRVDesc.TextureCube.MipLevels = Desc.NumMips;
+			SRVDesc.TextureCube.ResourceMinLODClamp = ResourceMinLODClamp;
 		}
 		else if (bTextureArray)
 		{
@@ -1889,6 +1904,7 @@ void FD3D12Texture::CreateViews(FD3D12Texture* FirstLinkedObject)
 				SRVDesc.Texture2DArray.FirstArraySlice = 0;
 				SRVDesc.Texture2DArray.ArraySize = ResourceDesc.DepthOrArraySize;
 				SRVDesc.Texture2DArray.PlaneSlice = UE::DXGIUtilities::GetPlaneSliceFromViewFormat(PlatformResourceFormat, SRVDesc.Format);
+				SRVDesc.Texture2DArray.ResourceMinLODClamp = ResourceMinLODClamp;
 			}
 		}
 		else if (bTexture3D)
@@ -1896,6 +1912,7 @@ void FD3D12Texture::CreateViews(FD3D12Texture* FirstLinkedObject)
 			SRVDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE3D;
 			SRVDesc.Texture3D.MipLevels = Desc.NumMips;
 			SRVDesc.Texture3D.MostDetailedMip = 0;
+			SRVDesc.Texture3D.ResourceMinLODClamp = ResourceMinLODClamp;
 		}
 		else
 		{
@@ -1910,6 +1927,7 @@ void FD3D12Texture::CreateViews(FD3D12Texture* FirstLinkedObject)
 				SRVDesc.Texture2D.MostDetailedMip = 0;
 				SRVDesc.Texture2D.MipLevels = Desc.NumMips;
 				SRVDesc.Texture2D.PlaneSlice = UE::DXGIUtilities::GetPlaneSliceFromViewFormat(PlatformResourceFormat, SRVDesc.Format);
+				SRVDesc.Texture2D.ResourceMinLODClamp = ResourceMinLODClamp;
 			}
 		}
 
@@ -2924,7 +2942,8 @@ FD3D12Texture* FD3D12DynamicRHI::CreateTextureFromResource(bool bTextureArray, b
 	Location.SetResource(TextureResource);
 	Location.SetGPUVirtualAddress(TextureResource->GetGPUVirtualAddress());
 
-	Texture2D->CreateViews(nullptr);		// Always single GPU object, so FirstLinkedObject is nullptr
+	// Always single GPU object, so FirstLinkedObject is nullptr
+	Texture2D->CreateViews(CreateDesc, nullptr);
 
 	FD3D12TextureStats::D3D12TextureAllocated(*Texture2D);
 

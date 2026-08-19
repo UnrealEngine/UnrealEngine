@@ -532,13 +532,6 @@ public:
 public:
 
 #if	PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
-	virtual void* CreateVirtualTexture(
-		ETextureCreateFlags InFlags,
-		D3D12_RESOURCE_DESC& ResourceDesc,
-		const struct FD3D12TextureLayout& TextureLayout,
-		FD3D12Resource** ppResource,
-		FPlatformMemory::FPlatformVirtualMemoryBlock& RawTextureBlock,
-		ED3D12Access InitialD3D12Access) = 0;
 	virtual void DestroyVirtualTexture(ETextureCreateFlags InFlags, void* RawTextureMemory, FPlatformMemory::FPlatformVirtualMemoryBlock& RawTextureBlock, uint64 CommittedTextureSize) = 0;
 #endif
 	virtual bool HandleSpecialLock(FRHILockTextureResult& Result, FD3D12Texture* InTexture, const FRHILockTextureArgs& Arguments) { return false; }

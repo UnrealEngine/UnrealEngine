@@ -1,10 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/*=============================================================================
-Texture2DStreamIn_IO_AsyncCreate.cpp: Async create path for streaming in texture 2D mips.
-=============================================================================*/
-
 #include "Streaming/Texture2DStreamIn_IO_Virtual.h"
+
+#if PLATFORM_SUPPORTS_VIRTUAL_TEXTURES
+
 #include "Streaming/Texture2DStreamIn_IO.h"
 #include "Streaming/Texture2DUpdate.h"
 
@@ -92,3 +91,5 @@ void FTexture2DStreamIn_IO_Virtual::Cancel(const FContext& Context)
 	DoFinishUpdate(RHICmdList, Context);
 	ReportIOError(Context);
 }
+
+#endif // PLATFORM_SUPPORTS_VIRTUAL_TEXTURES

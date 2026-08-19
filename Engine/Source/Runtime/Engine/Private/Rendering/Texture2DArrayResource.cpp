@@ -88,12 +88,6 @@ void FTexture2DArrayResource::CreateTexture(FRHICommandListBase& RHICmdList)
 	AllMipsData.Empty();
 }
 
-void FTexture2DArrayResource::CreatePartiallyResidentTexture(FRHICommandListBase& RHICmdList)
-{
-	unimplemented();
-	TextureRHI.SafeRelease();
-}
-
 uint64 FTexture2DArrayResource::GetPlatformMipsSize(uint32 NumMips) const
 {
 	if (PlatformData && NumMips > 0)

@@ -87,7 +87,7 @@ public:
 		
 	// Setup functionality
 	void UploadInitialData(FRHICommandListBase& RHICmdList, FD3D12ResourceLocation&& SourceLocation, ED3D12Access InDestinationD3D12Access);
-	void CreateViews(FD3D12Texture* FirstLinkedObject);
+	void CreateViews(const FRHITextureCreateDesc& Desc, FD3D12Texture* FirstLinkedObject);
 	void SetCreatedRTVsPerSlice(bool Value, int32 InRTVArraySize)
 	{
 		bCreatedRTVsPerSlice = Value;
