@@ -112,6 +112,10 @@ public:
 	virtual bool SetPackageExportedMetadata(const FName VersePackageName, const uLang::TArray<uLang::SExportedMetadata>& Entries) override;
 	virtual uLang::TArray<uLang::SExportedMetadata> GetAllExportedMetadata() override;
 	virtual int32 ClearAllPackagesExportedMetadata() override;
+#if WITH_VERSE_COMPILER
+	virtual bool GetPackageBuildDiagnostics(const FName VersePackageName, TArray<FSolDiagnostic>& OutDiagnostics) override;
+	virtual bool SetPackageBuildDiagnostics(const FName VersePackageName, const TArray<FSolDiagnostic>& Diagnostics) override;
+#endif // WITH_VERSE_COMPILER
 
 	//~ End ISolarisRuntime interface
 

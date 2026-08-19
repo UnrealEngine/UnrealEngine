@@ -154,4 +154,22 @@ public:
 	virtual bool SetPackageExportedMetadata(const FName VersePackageName, const uLang::TArray<uLang::SExportedMetadata>& Entries) = 0;
 	virtual uLang::TArray<uLang::SExportedMetadata> GetAllExportedMetadata() = 0;
 	virtual int32 ClearAllPackagesExportedMetadata() = 0;
+
+#if WITH_VERSE_COMPILER
+	/**
+	 * Gets the diagnostics recorded when the package was last compiled from source. Incremental builds
+	 * skip unchanged packages, so these are replayed on behalf of a package that was not recompiled.
+	 *
+	 * @return `true` if the package is in the cache, `false` otherwise.
+	 */
+	virtual bool GetPackageBuildDiagnostics(const FName VersePackageName, TArray<FSolDiagnostic>& OutDiagnostics) = 0;
+
+	/**
+	 * Records the diagnostics a package produced when compiled from source. Pass an empty array to clear
+	 * them, which is how a package that no longer warns stops replaying its old warnings.
+	 *
+	 * @return `false` if the package is unknown, in which case nothing is stored.
+	 */
+	virtual bool SetPackageBuildDiagnostics(const FName VersePackageName, const TArray<FSolDiagnostic>& Diagnostics) = 0;
+#endif // WITH_VERSE_COMPILER
 };

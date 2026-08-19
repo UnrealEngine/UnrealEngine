@@ -797,6 +797,37 @@ int32 FCompiledPackageRegistry::ClearAllPackagesExportedMetadata()
 	return NumPackagesEmptied;
 }
 
+#if WITH_VERSE_COMPILER
+bool FCompiledPackageRegistry::GetPackageBuildDiagnostics(const FName VersePackageName, TArray<FSolDiagnostic>& OutDiagnostics) const
+{
+	if (const FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName))
+	{
+		OutDiagnostics = CompiledPackage->BuildDiagnostics;
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+
+bool FCompiledPackageRegistry::SetPackageBuildDiagnostics(const FName VersePackageName, const TArray<FSolDiagnostic>& Diagnostics)
+{
+	// Deliberately does not create the package. Nothing is lost by that: both ways a package can be skipped
+	// read state that only exists once it is registered here - IsCompiled needs retained objects, and an
+	// unregistered package has a zero fingerprint - so a package with no entry is always recompiled, and a
+	// recompiled package diagnoses itself.
+	FCompiledPackage* CompiledPackage = Packages.Find(VersePackageName);
+	if (!CompiledPackage)
+	{
+		return false;
+	}
+	CompiledPackage->BuildDiagnostics = Diagnostics;
+
+	return true;
+}
+#endif // WITH_VERSE_COMPILER
+
 void FCompiledPackageRegistry::AddManifest(FName VersePackageName, const uLang::CUTF8String& Manifest, const TSet<uLang::CUTF8String>& InDependencyPackages, const TSet<FSoftObjectPath>& InClassImports)
 {
 	FAssetsPackage& CompiledPackage = AssetsPackages.FindOrAdd(VersePackageName);

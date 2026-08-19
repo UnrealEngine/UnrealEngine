@@ -3165,6 +3165,11 @@ struct FIncrementalScope
     // Package incremental build outcomes from when build_packages() was last called
     ::TMap<FName, ISolarisModule::EPackageIncrementalOutcome> LastOutcomes;
     FVerseProjectContainer LastProject;
+
+    // Reference codes of every warning and error reported by the last build_packages(), freshly compiled
+    // and replayed on behalf of skipped packages alike. Compared as sets: some build modes (notably
+    // auto-qualification) compile a package's source more than once, so a count means nothing here.
+    ::TArray<uint16> LastDiagnosticCodes;
     int32 BuildCount = 0;
 
     explicit FIncrementalScope(TSharedRef<ISolarisIde> InIde) : Ide(MoveTemp(InIde)) {}
@@ -3222,9 +3227,32 @@ AUTORTFM_DISABLE bool AdvanceIncrementalPhase(FIncrementalScope& Scope,
         &ProjectContainer);
     Scope.Ide->SetSourceProject(SourceProject);
 
+    // Record what this phase reports, so a test can assert that a skipped package still surfaces its warnings.
+    // Only warnings and errors are recorded; informational diagnostics are noise for that assertion.
+    ::TArray<uint16> PhaseDiagnosticCodes;
+    const TSharedRef<ISolarisIdeDiagnostics> PhaseDiagnostics =
+        MakeIdeDiagnostics([&PhaseDiagnosticCodes, BuildNumber](const FSolDiagnostic& D) {
+            if (D.Info.Severity <= ::ELogVerbosity::Warning)
+            {
+                PhaseDiagnosticCodes.Add(D.Info.ReferenceCode);
+            }
+            // Logged at Display rather than reported at its own severity: a phase's diagnostics are
+            // expected test data asserted by `expected_diagnostics`, and reporting them would put them on
+            // stderr, where the test runner reads them as the test misbehaving.
+            AlwaysLog(uLang::ELogVerbosity::Display,
+                      "build %d diagnostic V%u at %s(%d): %s",
+                      BuildNumber,
+                      static_cast<unsigned>(D.Info.ReferenceCode),
+                      TCHAR_TO_UTF8(*D.Location.FilePath),
+                      D.Location.RowSpan.X,
+                      TCHAR_TO_UTF8(*D.Info.Message));
+        });
+
+    // Mirrors the editor: passing the sink re-emits what the packages this build skips cached when they were
+    // last compiled, so a phase reports the same diagnostics whether or not it recompiled anything.
     ISolarisModule::FIncrementalizeOutcome IterOutcome;
     SolarisModule.IncrementalizeProjectSource(
-        SourceProject, BuildParams, ISolarisModule::EBuildMode::Incremental, &IterOutcome);
+        SourceProject, BuildParams, ISolarisModule::EBuildMode::Incremental, &IterOutcome, &PhaseDiagnostics.Get());
 
     for (const ::TPair<FName, ISolarisModule::EPackageIncrementalOutcome>& Pair : IterOutcome.PackageOutcomes)
     {
@@ -3241,7 +3269,7 @@ AUTORTFM_DISABLE bool AdvanceIncrementalPhase(FIncrementalScope& Scope,
         }
     }
 
-    if (!Scope.Ide->BuildAll(Settings, MakeDefaultLoggingIdeDiagnostics()))
+    if (!Scope.Ide->BuildAll(Settings, PhaseDiagnostics))
     {
         ++GState.NumErrors;
         BuildContext._Diagnostics->AppendGlitch(
@@ -3251,6 +3279,7 @@ AUTORTFM_DISABLE bool AdvanceIncrementalPhase(FIncrementalScope& Scope,
         return false;
     }
 
+    Scope.LastDiagnosticCodes = MoveTemp(PhaseDiagnosticCodes);
     Scope.LastOutcomes = MoveTemp(IncrementalizeOutcomes);
     Scope.LastProject = MoveTemp(ProjectContainer);
     ++Scope.BuildCount;
@@ -3301,6 +3330,84 @@ void CheckExpectedRebuildSet(const FIncrementalScope& Scope,
                           uLang::CUTF8String("`expected_rebuild_set` mismatch after build %d:%s",
                                              Scope.BuildCount,
                                              MismatchBuilder.AsCString())),
+            SGlitchLocus(&ErrorLocus));
+    }
+}
+
+// Confirms the warning and error reference codes reported by the last build against the expected ones,
+// whether they came from compiling a package or from the cache of one that was skipped. Compares sets:
+// auto-qualification compiles a package's source twice, so a code can legitimately arrive more than once.
+void CheckExpectedDiagnostics(const FIncrementalScope& Scope,
+                              const ::TArray<FName>& ExpectedCodes,
+                              const uLang::SBuildContext& BuildContext,
+                              const Verse::Vst::Node& ErrorLocus)
+{
+    const char* const FieldName = "expected_diagnostics";
+    auto SortedUnique = [](::TArray<uint16> Codes) -> ::TArray<uint16> {
+        Codes.Sort();
+        ::TArray<uint16> Unique;
+        for (const uint16 Code : Codes)
+        {
+            if (Unique.IsEmpty() || Unique.Last() != Code)
+            {
+                Unique.Add(Code);
+            }
+        }
+        return Unique;
+    };
+
+    auto FormatCodes = [](const ::TArray<uint16>& Codes) -> CUTF8String {
+        if (Codes.IsEmpty())
+        {
+            return CUTF8String("<none>");
+        }
+        CUTF8StringBuilder Builder;
+        for (int32 Index = 0; Index < Codes.Num(); ++Index)
+        {
+            Builder.AppendFormat(Index == 0 ? "%u" : ", %u", Codes[Index]);
+        }
+        return Builder.MoveToString();
+    };
+
+    ::TArray<uint16> Expected;
+    Expected.Reserve(ExpectedCodes.Num());
+    for (const FName& ExpectedCode : ExpectedCodes)
+    {
+        const FString CodeString = ExpectedCode.ToString();
+        // Digits only and in range: `IsNumeric` accepts signs and decimal points, and a value above
+        // MAX_uint16 would silently wrap to a code the test author never wrote.
+        const bool bIsDigits = !CodeString.IsEmpty() && CodeString.FindLastCharByPredicate([](TCHAR Char) {
+            return !FChar::IsDigit(Char);
+        }) == INDEX_NONE;
+        const int64 CodeValue = bIsDigits ? FCString::Atoi64(*CodeString) : -1;
+        if (!bIsDigits || CodeValue > MAX_uint16)
+        {
+            ++GState.NumErrors;
+            BuildContext._Diagnostics->AppendGlitch(
+                SGlitchResult(EDiagnostic::ErrToolchain_Injection,
+                              uLang::CUTF8String("`%s` entries must be diagnostic reference codes in "
+                                                 "0..%u, e.g. \"2009\"; got \"%s\".",
+                                                 FieldName,
+                                                 static_cast<unsigned>(MAX_uint16),
+                                                 FULangConversionUtils::FStringToULangStr(CodeString).AsCString())),
+                SGlitchLocus(&ErrorLocus));
+            return;
+        }
+        Expected.Add(static_cast<uint16>(CodeValue));
+    }
+
+    const ::TArray<uint16> ExpectedSet = SortedUnique(MoveTemp(Expected));
+    const ::TArray<uint16> ActualSet = SortedUnique(Scope.LastDiagnosticCodes);
+    if (ExpectedSet != ActualSet)
+    {
+        ++GState.NumErrors;
+        BuildContext._Diagnostics->AppendGlitch(
+            SGlitchResult(EDiagnostic::ErrToolchain_Injection,
+                          uLang::CUTF8String("`%s` mismatch after build %d: expected %s, actual %s",
+                                             FieldName,
+                                             Scope.BuildCount,
+                                             FormatCodes(ExpectedSet).AsCString(),
+                                             FormatCodes(ActualSet).AsCString())),
             SGlitchLocus(&ErrorLocus));
     }
 }
@@ -4771,6 +4878,7 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                 //       build_packages{}                                  # compile the cumulative source (a phase)
                 //       expected_rebuild_set := array{ "P0" }             # assert the just-built rebuild set
                 //       expected_used_assets(array{"P0"}): array{ ... }   # assert P0's used-asset set
+                //       expected_diagnostics := array{ "2009" }           # assert the phase's diagnostic codes
                 //
                 //       vpackage(P0, /A, ?Scope:=InternalUser): snippet: ... # redeclare = overlay/edit
                 //       build_packages{}
@@ -4785,8 +4893,9 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                     "Invalid usage. Correct usage: `incremental_compilation { <stmt>... }` where each statement is a "
                     "`vpackage(...)` declaration, a `build_packages{}` (or `build_packages{simulate_process_restart}`) "
                     "barrier, "
-                    "`expected_rebuild_set := array{\"P0\", ...}`, or "
-                    "`expected_used_assets(array{\"P0\", ...}): array{\"/path\", ...}`. Each `expected_*` asserts "
+                    "`expected_rebuild_set := array{\"P0\", ...}`, "
+                    "`expected_used_assets(array{\"P0\", ...}): array{\"/path\", ...}`, or "
+                    "`expected_diagnostics := array{\"2009\", ...}`. Each `expected_*` asserts "
                     "against the most recent `build_packages{}`.";
                 TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
                 ++GState.NumIncrementalCompilationCommands;
@@ -4810,14 +4919,17 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                     {
                         Build,
                         ExpectRebuildSet,
-                        ExpectUsedAssets
+                        ExpectUsedAssets,
+                        ExpectDiagnostics
                     };
                     EKind Kind;
                     ::TArray<Verse::Vst::TNodeRef<Verse::Vst::Node>>
                         VPackages;                      // Build: vpackages to overlay this phase
                     FBuildPackagesOptions BuildOptions; // Build
                     ::TArray<FName> TargetPackages;     // ExpectUsedAssets: package(s) to inspect
-                    ::TArray<FName> ExpectedNames; // ExpectRebuildSet: package names; ExpectUsedAssets: asset paths
+                    // ExpectRebuildSet: package names; ExpectUsedAssets: asset paths;
+                    // ExpectDiagnostics: diagnostic reference codes
+                    ::TArray<FName> ExpectedNames;
                     const Verse::Vst::Node* ErrorLocus = nullptr;
                 };
                 ::TArray<FIncrementalStep> Steps;
@@ -4894,6 +5006,40 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                         Step.ErrorLocus = &*Child;
                         if (!ParseStringLiteralArray(*RhsMacro->GetChildren()[0],
                                                      "expected_rebuild_set",
+                                                     BuildContext,
+                                                     *Child,
+                                                     Step.ExpectedNames))
+                        {
+                            bParseError = true;
+                            break;
+                        }
+                        Steps.Add(MoveTemp(Step));
+                        continue;
+                    }
+
+                    if (ValidateDefinition(*Child, "expected_diagnostics"))
+                    {
+                        if (!bSawBuild)
+                        {
+                            ReportErrorAndDetailCorrectUsage(
+                                "`expected_diagnostics` must follow a `build_packages{}`.", BuildContext, *Child);
+                            bParseError = true;
+                            break;
+                        }
+                        const Verse::Vst::TNodeRef<Verse::Vst::Macro> RhsMacro =
+                            Child->As<Verse::Vst::Definition>().GetOperandRight().As<Verse::Vst::Macro>();
+                        if (!RhsMacro || RhsMacro->GetChildCount() < 1)
+                        {
+                            ReportErrorAndDetailCorrectUsage(UsageMessage, BuildContext, *Child);
+                            bParseError = true;
+                            break;
+                        }
+
+                        FIncrementalStep Step;
+                        Step.Kind = FIncrementalStep::EKind::ExpectDiagnostics;
+                        Step.ErrorLocus = &*Child;
+                        if (!ParseStringLiteralArray(*RhsMacro->GetChildren()[0],
+                                                     "expected_diagnostics",
                                                      BuildContext,
                                                      *Child,
                                                      Step.ExpectedNames))
@@ -4996,6 +5142,9 @@ AUTORTFM_DISABLE void ProcessAssertMacro(Verse::Vst::Macro& MacroNode,
                     case FIncrementalStep::EKind::ExpectUsedAssets:
                         CheckExpectedUsedAssets(
                             Scope, Step.TargetPackages, Step.ExpectedNames, BuildContext, *Step.ErrorLocus);
+                        break;
+                    case FIncrementalStep::EKind::ExpectDiagnostics:
+                        CheckExpectedDiagnostics(Scope, Step.ExpectedNames, BuildContext, *Step.ErrorLocus);
                         break;
                     }
                     if (bAbortScope)

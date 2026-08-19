@@ -533,6 +533,21 @@ int32 FSolarisRuntime::ClearAllPackagesExportedMetadata()
 	return CompiledPackageRegistry->ClearAllPackagesExportedMetadata();
 }
 
+#if WITH_VERSE_COMPILER
+bool FSolarisRuntime::GetPackageBuildDiagnostics(const FName VersePackageName, TArray<FSolDiagnostic>& OutDiagnostics)
+{
+	EnsureCompiledPackageRegistryExists();
+	return CompiledPackageRegistry->GetPackageBuildDiagnostics(VersePackageName, OutDiagnostics);
+}
+
+bool FSolarisRuntime::SetPackageBuildDiagnostics(const FName VersePackageName, const TArray<FSolDiagnostic>& Diagnostics)
+{
+	EnsureCompiledPackageRegistryExists();
+	return CompiledPackageRegistry->SetPackageBuildDiagnostics(VersePackageName, Diagnostics);
+}
+
+#endif // WITH_VERSE_COMPILER
+
 const uLang::CUTF8String* FSolarisRuntime::GetManifest(FName VersePackageName, TSet<uLang::CUTF8String>* Dependencies, TSet<FSoftObjectPath>* ClassImports)
 {
 	return CompiledPackageRegistry ? CompiledPackageRegistry->GetManifest(VersePackageName, Dependencies, ClassImports) : nullptr;

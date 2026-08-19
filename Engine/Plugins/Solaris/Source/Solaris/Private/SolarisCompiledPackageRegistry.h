@@ -2,6 +2,7 @@
 #pragma once
 
 #include "ISolarisRuntime.h"
+#include "SolBuildDiagnostic.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/GCObject.h"
 #include "uLang/Common/Text/UTF8String.h"
@@ -101,6 +102,15 @@ struct FCompiledPackageRegistry : FGCObject
 	uLang::TArray<uLang::SExportedMetadata> GetAllExportedMetadata();
 	int32 ClearAllPackagesExportedMetadata();
 
+#if WITH_VERSE_COMPILER
+	// Diagnostics from the package's last compile from source. Returns `false` if the package is unknown.
+	bool GetPackageBuildDiagnostics(FName VersePackageName, TArray<FSolDiagnostic>& OutDiagnostics) const;
+
+	// Pass an empty array to clear a package's cached diagnostics.
+	// Returns `false` if the package is unknown, in which case nothing is stored.
+	bool SetPackageBuildDiagnostics(FName VersePackageName, const TArray<FSolDiagnostic>& Diagnostics);
+#endif // WITH_VERSE_COMPILER
+
 	// Records the redirects produced by the first build to include an external cooked package.
 	void AddRedirects(FName VersePackageName, const TArray<FCoreRedirect>& Redirects);
 
@@ -190,6 +200,12 @@ private:
 		uLang::FSolFingerprint DigestGenerationFingerprint;
 		// Fingerprint of the package when code is generated and linked (SBuildParams::_bGenerateCode=true and SBuildParams::_bGenerateDigests=true)
 		uLang::FSolFingerprint CodeGenerationFingerprint;
+
+#if WITH_VERSE_COMPILER
+		/// Diagnostics emitted the last time this package was compiled from source, replayed while
+		/// incremental builds skip it.
+		TArray<FSolDiagnostic> BuildDiagnostics;
+#endif // WITH_VERSE_COMPILER
 	};
 
 	void Register(FName VersePackageName, FCompiledPackage& CompiledPackage, UObject* GeneratedType);

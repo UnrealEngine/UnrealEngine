@@ -94,6 +94,12 @@ private:
 	/** Updates the exported metadata cache with the `exported_metadata` usage information gathered from a successful compilation. */
 	void UpdateExportedMetadata();
 
+	/**
+	* Records the diagnostics each just-compiled package produced, so they can be re-emitted while later
+	* incremental builds skip that package. Packages skipped by this build keep what they cached before.
+	*/
+	void UpdateCachedBuildDiagnostics(const uLang::CDiagnostics& Diagnostics);
+
 	void EnsureDataSourcePackageExists();
 #if DO_CHECK
 	// Log a string listing all packages (external and source) so we can tell in a log file what was actually compiled

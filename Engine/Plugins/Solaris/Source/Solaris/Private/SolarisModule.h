@@ -174,7 +174,7 @@ private:
 	AUTORTFM_DISABLE virtual TOptional<TSharedRef<ISolIdeSourceProject>> GetProjectSource(
 		const FString& ProjectFilePath,
 		const TSharedRef<ISolarisIdeDiagnostics>& IdeDiagnostics) const override;
-	virtual int IncrementalizeProjectSource(const TSharedRef<ISolIdeSourceProject>& SourceProject, const uLang::SBuildParams& BuildParams, EBuildMode BuildMode, FIncrementalizeOutcome* OutOutcome) const override;
+	AUTORTFM_DISABLE virtual int IncrementalizeProjectSource(const TSharedRef<ISolIdeSourceProject>& SourceProject, const uLang::SBuildParams& BuildParams, EBuildMode BuildMode, FIncrementalizeOutcome* OutOutcome, ISolarisIdeDiagnostics* CachedDiagnosticsSink) const override;
 	virtual void ResetIncrementalState() override;
 	virtual void CombineUserSnapshotWithBuiltInPackages(const TSharedRef<ISolIdeSourceProject>& SourceProject, const TSharedRef<ISolIdeSourceProject>& SnapshotProject) override;
 	virtual TOptional<TSharedRef<ISolIdeSourceProject>> CreateSnapshot(const TSharedRef<ISolIdeSourceProject> SourceProject, const FString& SnapshotBasePath) override;

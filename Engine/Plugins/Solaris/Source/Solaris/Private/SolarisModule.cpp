@@ -670,7 +670,7 @@ TOptional<TSharedRef<ISolIdeSourceProject>> FSolarisModule::GetProjectSource(
 #endif // WITH_VERSE_COMPILER
 
 #if WITH_VERSE_COMPILER
-int FSolarisModule::IncrementalizeProjectSource(const TSharedRef<ISolIdeSourceProject>& SourceProject, const uLang::SBuildParams& BuildParams, const EBuildMode BuildMode, FIncrementalizeOutcome* OutOutcome) const
+int FSolarisModule::IncrementalizeProjectSource(const TSharedRef<ISolIdeSourceProject>& SourceProject, const uLang::SBuildParams& BuildParams, const EBuildMode BuildMode, FIncrementalizeOutcome* OutOutcome, ISolarisIdeDiagnostics* CachedDiagnosticsSink) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisModule::IncrementalizeProjectSource);
 
@@ -761,6 +761,17 @@ int FSolarisModule::IncrementalizeProjectSource(const TSharedRef<ISolIdeSourcePr
 				checkf(SourcePackage->_Digest.IsSet(), TEXT("Encountered external Verse package `%s` without a digest."), *PackageName.ToString()); // When we get here there must be a digest
 				SourcePackage->SetRole(uLang::EPackageRole::External);
 				RecordOutcome(PackageName, EPackageIncrementalOutcome::WillBeSkippedExternal);
+
+				// The package is not compiled again, so semantic analysis will not diagnose it again either.
+				if (CachedDiagnosticsSink)
+				{
+					TArray<FSolDiagnostic> CachedDiagnostics;
+					SolRuntime->GetPackageBuildDiagnostics(PackageName, CachedDiagnostics);
+					for (const FSolDiagnostic& Diagnostic : CachedDiagnostics)
+					{
+						CachedDiagnosticsSink->OnBuildDiagnostic(Diagnostic);
+					}
+				}
 			}
 		}
 		else

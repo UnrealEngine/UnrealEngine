@@ -1099,7 +1099,11 @@ int32 FSolarisLoadCompilerModule::BuildAllPackagesInternal(const TSharedRef<FSol
 		._bGenerateDigests = BuildSettings.bGenerateDigests,
 		._bGenerateCode = BuildSettings.bGenerateCode,
 		._bGenerateAutoRTFMBytecode = BuildSettings.bGenerateAutoRTFMBytecode};
-	const int NumPackagesToCompile = SolarisModule.IncrementalizeProjectSource(*MaybeSourceProject, BuildParams, Params.BuildMode);
+	// Passing the diagnostics sink re-emits what each package cached as it is marked external, so packages
+	// this build skips still report their warnings. Also covers the build that compiles nothing at all.
+	const int NumPackagesToCompile = SolarisModule.IncrementalizeProjectSource(
+		*MaybeSourceProject, BuildParams, Params.BuildMode, /*OutOutcome =*/nullptr, &IdeDiagnostics.Get());
+
 	if (NumPackagesToCompile > 0)
 	{
 

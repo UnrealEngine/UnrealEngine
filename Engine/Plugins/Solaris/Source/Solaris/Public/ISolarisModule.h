@@ -221,8 +221,12 @@ public:
 	 * Modify the given project such that already compiled packages are marked as external
 	 * return the number of Verse packages that will be rebuilt (= number of non-external packages).
 	 * When OutOutcome is non-null, also records the per-package decision for diagnostic use.
+	 * When CachedDiagnosticsSink is non-null, re-emits the diagnostics each package cached when it was last
+	 * compiled as it is marked external, so skipping a package does not silently drop its warnings. Pass it
+	 * only on the call that precedes the build: a later call marks the packages that build compiled, and
+	 * they have already reported for themselves.
 	 */
-	virtual int IncrementalizeProjectSource(const TSharedRef<ISolIdeSourceProject>& SourceProject, const uLang::SBuildParams& BuildParams, EBuildMode BuildMode = EBuildMode::Incremental, FIncrementalizeOutcome* OutOutcome = nullptr) const = 0;
+	AUTORTFM_DISABLE virtual int IncrementalizeProjectSource(const TSharedRef<ISolIdeSourceProject>& SourceProject, const uLang::SBuildParams& BuildParams, EBuildMode BuildMode = EBuildMode::Incremental, FIncrementalizeOutcome* OutOutcome = nullptr, ISolarisIdeDiagnostics* CachedDiagnosticsSink = nullptr) const = 0;
 
 	/**
 	* Clears all in-memory incremental compilation state (e.g. compiled package registry).

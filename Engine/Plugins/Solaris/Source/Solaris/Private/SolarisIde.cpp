@@ -1417,6 +1417,8 @@ bool FSolarisIde::BuildAll(const FSolIdeBuildSettings& Settings, const TSharedRe
 			UpdateUsedPluginDependencies();
 			UpdateVersePathRegistry();
 			UpdateExportedMetadata();
+			// In step with the fingerprints above: a package is only ever skipped on a build that cached it.
+			UpdateCachedBuildDiagnostics(*Diagnostics);
 		}
 
 // Temporarily disabled until we have decided on an ABI for Verse
@@ -1671,6 +1673,46 @@ void FSolarisIde::UpdateExportedMetadata()
 		}
 		// NOTE: (yiliang.siew) Now that we've copied the local-build cache to the persistent CPR cache, we don't need to keep holding the information in the injection.
 		VerseExportMetadataInjection.GetValue()->PackageToExportedMetadata.Empty();
+	}
+}
+
+void FSolarisIde::UpdateCachedBuildDiagnostics(const uLang::CDiagnostics& Diagnostics)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSolarisIde::UpdateCachedBuildDiagnostics);
+
+	TMap<FName, TArray<FSolDiagnostic>> PackageDiagnostics;
+	for (const uLang::CSourceProject::SPackage& Package : BuildManager->GetSourceProject()->_Packages)
+	{
+		if (Package._Package->GetSettings()._Role == uLang::EPackageRole::Source)
+		{
+			PackageDiagnostics.Add(FULangConversionUtils::ULangStrToFName(Package._Package->GetName()));
+		}
+	}
+
+	for (const uLang::TSRef<uLang::SGlitch>& Glitch : Diagnostics.GetGlitches())
+	{
+		// The syntax node the glitch was raised on says which package it belongs to. Glitches without one
+		// (project-level, link) belong to no single package, and every build reports those itself anyway.
+		if (!Glitch->_Locus._VstIdentifier.IsValid())
+		{
+			continue;
+		}
+
+		const Verse::Vst::Package* VstPackage = Glitch->_Locus._VstIdentifier->GetParentOfType<Verse::Vst::Package>();
+		if (!VstPackage)
+		{
+			continue;
+		}
+
+		if (TArray<FSolDiagnostic>* CachedDiagnostics = PackageDiagnostics.Find(FULangConversionUtils::ULangStrToFName(VstPackage->_Name)))
+		{
+			CachedDiagnostics->Add(SolBuildDiagnosticUtils::MakeSolDiagnosticFromGlitch(*Glitch));
+		}
+	}
+
+	for (const TPair<FName, TArray<FSolDiagnostic>>& Pair : PackageDiagnostics)
+	{
+		(*TargetRuntime)->SetPackageBuildDiagnostics(Pair.Key, Pair.Value);
 	}
 }
 
