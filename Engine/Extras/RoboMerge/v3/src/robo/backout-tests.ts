@@ -253,32 +253,50 @@ export async function runTests(parentLogger: ContextualLogger) {
 	// ---------------- opened(): cross-server (-x) for edge checkouts ----------------
 
 	{
-		testName = 'opened: batch check uses -x in a multi-server environment'
-		// On a commit-edge server, `p4 opened -a` run against the commit misses
-		// files opened on edge servers; `-x` reports the exclusive opens across
-		// all servers. The batch (array) path must switch to -x when exclusive is
-		// requested and edges are present.
+		testName = 'opened: exclusive batch check on a multi-server env uses a single -x query'
+		// -x lists exclusive (+l) opens across all servers (commit + every edge), and
+		// every record it returns is exclusive by definition -- no type field, no filter.
 		const captured: string[][] = []
 		const fakeThis: any = {
 			multiServerEnvironment: true,
-			execAndParse: async (_ws: any, args: string[]) => { captured.push(args); return [] }
+			execAndParse: async (_ws: any, args: string[]) => {
+				captured.push(args)
+				return [{ depotFile: '//depot/s/edge.uasset', user: 'u1', client: 'edge_ws' }]
+			}
 		}
-		await PerforceContext.prototype.opened.call(fakeThis, null, ['//depot/s/a.txt', '//depot/s/b.txt'], true)
-		assert(captured.length === 1 && captured[0][0] === 'opened', 'expected a single opened call', [JSON.stringify(captured)])
-		assert(captured[0].includes('-x') && !captured[0].includes('-a'),
-			'batch exclusive check in multi-server env should use -x, not -a', [JSON.stringify(captured[0])])
+		const res = await PerforceContext.prototype.opened.call(fakeThis, null, ['//depot/s/edge.uasset'], true) as any[]
+		assert(captured.length === 1 && captured[0].includes('-x') && !captured[0].includes('-a'),
+			'multi-server exclusive check should be a single -x query', [JSON.stringify(captured)])
+		assert(res.length === 1, 'multi-server -x results are returned as-is', [JSON.stringify(res)])
 	}
 
 	{
-		testName = 'opened: batch check stays on -a for a single-server environment'
+		testName = 'opened: exclusive batch check on a single-server env filters -a results to +l'
+		// -x reports nothing on a single server, so list all opens (-a, which carries the
+		// filetype) and keep only the exclusive-open (+l) ones.
 		const captured: string[][] = []
 		const fakeThis: any = {
 			multiServerEnvironment: false,
-			execAndParse: async (_ws: any, args: string[]) => { captured.push(args); return [] }
+			execAndParse: async (_ws: any, args: string[]) => {
+				captured.push(args)
+				return [
+					{ depotFile: '//depot/s/locked.uasset', user: 'u1', client: 'ws', type: 'binary+l' },
+					{ depotFile: '//depot/s/text-lock.txt', user: 'u2', client: 'ws', type: 'text+kl' },
+					{ depotFile: '//depot/s/plain.txt', user: 'u3', client: 'ws', type: 'text' },
+					{ depotFile: '//depot/s/link', user: 'u4', client: 'ws', type: 'symlink' }
+				]
+			}
 		}
-		await PerforceContext.prototype.opened.call(fakeThis, null, ['//depot/s/a.txt'], true)
-		assert(captured[0].includes('-a') && !captured[0].includes('-x'),
-			'single-server batch check should use -a', [JSON.stringify(captured[0])])
+		const res = await PerforceContext.prototype.opened.call(fakeThis, null,
+			['//depot/s/locked.uasset', '//depot/s/text-lock.txt', '//depot/s/plain.txt', '//depot/s/link'], true) as any[]
+		assert(captured.length === 1 && captured[0].includes('-a') && !captured[0].includes('-x'),
+			'single-server exclusive check should be a single -a query', [JSON.stringify(captured)])
+		const depotFiles = res.map(r => r.depotFile).sort()
+		assert(res.length === 2, 'only the two +l files should remain', [JSON.stringify(res)])
+		assert(depotFiles.includes('//depot/s/locked.uasset') && depotFiles.includes('//depot/s/text-lock.txt'),
+			'both binary+l and text+kl are exclusive opens', [JSON.stringify(depotFiles)])
+		assert(!depotFiles.includes('//depot/s/link'),
+			'symlink base type contains an l but is not exclusive; must not be kept', [JSON.stringify(depotFiles)])
 	}
 
 	// ---------------- verifyBackout: surfaces edge-server checkouts ----------------
