@@ -1488,12 +1488,13 @@ namespace FEntityTest
 
 						TOptional<verse::collision_hit> ExitHit = verse::MakeCollisionExitHit(SourceComponent, TargetComponent, TargetMeshHitData);
 
-						// Comes back unset if either end is required to be a mesh.
+						// Comes back unset if either end is required to be a mesh. Which components the hit
+						// names is not asserted here: that identity now lives entirely in the mesh_hit pair,
+						// which native cannot read back off a hit - hence FromFCollidingData's
+						// OutTargetMeshHitData. The Verse-side tests cover it.
 						TestTrue(TEXT("A collision exit between two non-mesh components should be reported"), ExitHit.IsSet());
 						if (ExitHit.IsSet())
 						{
-							TestTrue(TEXT("Exit hit should name the source component"), ExitHit->CollisionVolumes.SourceComponent.IsInitialized() && (ExitHit->CollisionVolumes.SourceComponent.Get() == SourceComponent));
-							TestTrue(TEXT("Exit hit should name the target component"), ExitHit->CollisionVolumes.TargetComponent.IsInitialized() && (ExitHit->CollisionVolumes.TargetComponent.Get() == TargetComponent));
 							TestEqual(TEXT("A collision exit carries no contact points"), ExitHit->ContactPoints.Num(), 0);
 						}
 					});

@@ -204,7 +204,6 @@ namespace verse
 		COMPONENT_API collision_hit();
 
 		// Verse API
-		verse::collision_volume_pair CollisionVolumes;
 		TArray<verse::contact_point> ContactPoints;
 	};
 
@@ -233,7 +232,7 @@ namespace verse
 	// Builds the collision_hit for a collision that has ended. No contact points, by definition. The
 	// target comes from the mesh_hit_data recorded on enter, so an exit names the same target its enter
 	// did and nothing is read off a component that may since have been destroyed. TargetComponent is
-	// separate because the deprecated CollisionVolumes needs it and it is not recoverable from the
+	// passed separately only so the target's liveness can be checked; it is not recoverable from the
 	// recorded data for a non-mesh target. Unset when either end is gone, the source has no entity, or
 	// the Verse call fails.
 	COMPONENT_API TOptional<collision_hit> MakeCollisionExitHit(component* SourceComponent, component* TargetComponent, const mesh_hit_data& TargetMeshHitData, mesh_part* SourceMeshPart = nullptr);

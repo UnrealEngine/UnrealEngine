@@ -17,7 +17,6 @@
 #include "TransformEntityComponent.h"
 #include "SceneGraph.has_mesh_part_support.gen.ipp"
 #include "SceneGraph.mesh_part.gen.ipp"
-#include "SceneGraph.mesh_part_collision_element.gen.ipp"
 
 namespace verse
 {
@@ -226,6 +225,4 @@ namespace verse
 
 		return diagnostic::New(FStringToVerseString(Builder.ToString()));
 	}
-
-	MESH_PART_COLLISION_ELEMENT_IMPL();
 }
