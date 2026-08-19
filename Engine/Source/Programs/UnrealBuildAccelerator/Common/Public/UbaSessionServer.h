@@ -118,7 +118,7 @@ namespace uba
 		struct ClientSession;
 
 		void OnDisconnected(const Guid& clientUid, u32 clientId);
-		#define UBA_SESSION_MESSAGE(x) bool Handle##x(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer);
+		#define UBA_SESSION_MESSAGE(x) UBA_NOINLINE bool Handle##x(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer);
 		UBA_SESSION_MESSAGES
 		#undef UBA_SESSION_MESSAGE
 
