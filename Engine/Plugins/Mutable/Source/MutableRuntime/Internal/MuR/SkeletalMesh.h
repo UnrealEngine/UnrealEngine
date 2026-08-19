@@ -12,6 +12,7 @@ class USkeletalMesh;
 
 namespace UE::Mutable::Private
 {
+	class FAnimClass;
 	class FLOD;
 	class FMaterial;
 
@@ -26,7 +27,8 @@ namespace UE::Mutable::Private
 			TManagedPtr<FSkeletalMesh> New = MakeManaged<FSkeletalMesh>();
 
 			New->PassthroughObject = PassthroughObject;
-			
+			New->PostProcessAnimClass = PostProcessAnimClass;
+
 			// Shallow copy, LODs and Materials are not necesarily owned by the FSkeletalMesh.
 			New->LODs = LODs;	
 			New->MaterialSlotMaterials = MaterialSlotMaterials;
@@ -51,7 +53,9 @@ namespace UE::Mutable::Private
 		}
 
     	TPassthroughObjectPtr<USkeletalMesh> PassthroughObject;
-		
+
+		TManagedPtr<const FAnimClass> PostProcessAnimClass;
+
 		TArray<TManagedPtr<const FLOD>> LODs;
 		
 		TArray<TVariant<FOperation::ADDRESS, TManagedPtr<const FMaterial>>> MaterialSlotMaterials;

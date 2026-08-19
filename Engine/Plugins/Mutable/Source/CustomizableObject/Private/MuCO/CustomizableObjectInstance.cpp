@@ -49,6 +49,7 @@
 
 #include "Rendering/SkeletalMeshModel.h"
 
+#include "MuR/AnimClass.h"
 #include "MuR/MutableEditorLogger.h"
 #include "MuR/PassthroughObject.h"
 #include "MuR/SkeletalMeshConversionUtils.h"
@@ -2696,7 +2697,13 @@ void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USke
 	SkeletalMesh->NeverStream = Context->FirstLODAvailable[ComponentName] == Context->FirstResidentLOD[ComponentName];
 
 	SkeletalMesh->SetImportedBounds(RefSkeletalMeshData.Bounds);
-	SkeletalMesh->SetPostProcessAnimBlueprint(RefSkeletalMeshData.PostProcessAnimInst.Get());
+
+	// Post Process Anim Blueprint, set by the Post Process Anim Blueprint pin of the Skeletal Mesh Object Make node.
+	UClass* PostProcessAnimBP = Component->SkeletalMesh->PostProcessAnimClass ?
+		Component->SkeletalMesh->PostProcessAnimClass->PassthroughObject.Get() :
+		nullptr;
+	SkeletalMesh->SetPostProcessAnimBlueprint(PostProcessAnimBP);
+
 	SkeletalMesh->SetShadowPhysicsAsset(RefSkeletalMeshData.ShadowPhysicsAsset.Get());
 	
 	const bool bEnableRayTracingFix = EnableRayTracingFix == 2 || (EnableRayTracingFix == 1 && !SkeletalMesh->NeverStream);

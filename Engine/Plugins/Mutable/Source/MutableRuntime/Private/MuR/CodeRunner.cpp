@@ -7660,7 +7660,9 @@ namespace UE::Mutable::Private
 				{
 				case 0:
 				{
-					AddOp(FScheduledOp(Item.At, Item, 1), FScheduledOp::FromOpAndOptions(Args.SkeletalMesh, Item, Options));
+					AddOp(FScheduledOp(Item.At, Item, 1),
+						FScheduledOp::FromOpAndOptions(Args.SkeletalMesh, Item, Options),
+						FScheduledOp(Args.PostProcessAnimClass, Item));
 					break;
 				}
 
@@ -7810,7 +7812,8 @@ namespace UE::Mutable::Private
 								NewSkeletalMesh->bSupportUniformlyDistributedSampling = Program.ConstantBoolLists[Args.bSupportUniformlyDistributedSampling];
 								NewSkeletalMesh->bAllowCPUAccess = Program.ConstantBoolLists[Args.bAllowCPUAccess];
 								NewSkeletalMesh->Name = Program.ConstantNames[Args.Name];
-								
+								NewSkeletalMesh->PostProcessAnimClass = LoadAnimClass(FCacheAddress(Args.PostProcessAnimClass, Item));
+
 								MUTABLE_CPUPROFILER_SCOPE(SKO_CONVERT_MeshMerge);
 
 								for (int32 LocalLODIndex = FirstLODAvailable; LocalLODIndex < Args.NumLODs; ++LocalLODIndex)

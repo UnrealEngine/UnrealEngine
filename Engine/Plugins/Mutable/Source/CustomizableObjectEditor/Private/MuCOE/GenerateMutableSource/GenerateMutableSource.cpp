@@ -1362,12 +1362,6 @@ void PopulateReferenceSkeletalMeshesData(FMutableGraphGenerationContext& Generat
 			Data.PhysicsAsset = PhysicsAsset;
 		}
 
-		// Post ProcessAnimInstance
-		if(const TSubclassOf<UAnimInstance> PostProcessAnimInstance = RefSkeletalMesh->GetPostProcessAnimBlueprint())
-		{
-			Data.PostProcessAnimInst = PostProcessAnimInstance;
-		}
-		
 		// Shadow Physics Asset
 		if (UPhysicsAsset* PhysicsAsset = RefSkeletalMesh->GetShadowPhysicsAsset())
 		{

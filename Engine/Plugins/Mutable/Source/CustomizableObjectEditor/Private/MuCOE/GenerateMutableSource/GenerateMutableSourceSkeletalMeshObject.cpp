@@ -3,6 +3,7 @@
 #include "GenerateMutableSourceSkeletalMeshObject.h"
 
 #include "GenerateMutableSource.h"
+#include "GenerateMutableSourceAnimClass.h"
 #include "GenerateMutableSourceSkeletalMesh.h"
 #include "GenerateMutableSourceFloat.h"
 #include "GenerateMutableSourceBool.h"
@@ -136,10 +137,15 @@ namespace UE::Mutable::Private
 			FSourceSkeletalMeshOptions SkeletalMeshOptions;
 			SkeletalMeshOptions.NumLODs = NumLODs;
 			SkeletalMeshOptions.FirstLODAvailable = FirstLODAvailable;
-			
+
 			Result->SkeletalMesh = GenerateMutableSourceSkeletalMesh(ConnectedPin, GenerationContext, SkeletalMeshOptions);
 		}
-		
+
+		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*Node.PostProcessAnimBPPin.Get()))
+		{
+			Result->PostProcessAnimClass = GenerateMutableSourceAnimClass(ConnectedPin, GenerationContext);
+		}
+
 		return Result;
 	}
 	

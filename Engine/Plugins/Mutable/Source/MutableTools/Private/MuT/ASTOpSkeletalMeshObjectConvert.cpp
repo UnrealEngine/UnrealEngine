@@ -10,7 +10,8 @@
 namespace UE::Mutable::Private
 {
 	ASTOpSkeletalMeshObjectConvert::ASTOpSkeletalMeshObjectConvert() :
-		SkeletalMesh(this)
+		SkeletalMesh(this),
+		PostProcessAnimClass(this)
 	{
 	}
 	
@@ -34,6 +35,7 @@ namespace UE::Mutable::Private
 		{
 			const ASTOpSkeletalMeshObjectConvert* Other = static_cast<const ASTOpSkeletalMeshObjectConvert*>(&OtherUntyped);
 			return SkeletalMesh == Other->SkeletalMesh &&
+				PostProcessAnimClass == Other->PostProcessAnimClass &&
 				Name == Other->Name &&
 				NumLODs == Other->NumLODs &&
 				FirstLODAvailable == Other->FirstLODAvailable &&
@@ -51,6 +53,7 @@ namespace UE::Mutable::Private
 		uint32 Result = GetTypeHash(GetOpType());
 		
 		Result = HashCombineFast(Result, GetTypeHash(SkeletalMesh));
+		Result = HashCombineFast(Result, GetTypeHash(PostProcessAnimClass));
 		Result = HashCombineFast(Result, GetTypeHash(Name));
 		Result = HashCombineFast(Result, GetTypeHash(NumLODs));
 		Result = HashCombineFast(Result, GetTypeHash(FirstLODAvailable));
@@ -68,6 +71,7 @@ namespace UE::Mutable::Private
 		Ptr<ASTOpSkeletalMeshObjectConvert> New = new ASTOpSkeletalMeshObjectConvert();
 		
 		New->SkeletalMesh = MapChild(SkeletalMesh.child());
+		New->PostProcessAnimClass = MapChild(PostProcessAnimClass.child());
 		New->Name = Name;
 		New->NumLODs = NumLODs;
 		New->FirstLODAvailable = FirstLODAvailable;
@@ -83,6 +87,7 @@ namespace UE::Mutable::Private
 	void ASTOpSkeletalMeshObjectConvert::ForEachChild(const TFunctionRef<void(ASTChild&)> Func)
 	{
 		Func(SkeletalMesh);
+		Func(PostProcessAnimClass);
 	}
 
 
@@ -100,7 +105,12 @@ namespace UE::Mutable::Private
 		{
 			Args.SkeletalMesh = SkeletalMesh->LinkedAddress;
 		}
-		
+
+		if (PostProcessAnimClass)
+		{
+			Args.PostProcessAnimClass = PostProcessAnimClass->LinkedAddress;
+		}
+
 		Args.Name = Program.AddConstant(Name);
 		Args.NumLODs = NumLODs;
 		Args.FirstLODAvailable = FirstLODAvailable;

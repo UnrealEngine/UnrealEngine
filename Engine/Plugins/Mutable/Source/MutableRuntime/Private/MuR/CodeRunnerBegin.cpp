@@ -949,8 +949,9 @@ namespace UE::Mutable::Private
 					MUTABLE_CPUPROFILER_SCOPE(SKO_CONVERT);
         		
 					FOperation::FSkeletalMeshObjectConvertArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshObjectConvertArgs>(Item.At);
-				
+
 					PushOp(FScheduledOpInline(Args.SkeletalMesh, Item));
+					PushOp(FScheduledOpInline(Args.PostProcessAnimClass, Item));
 
 					StoreNone(Item);
 					break;

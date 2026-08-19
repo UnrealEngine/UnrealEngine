@@ -939,8 +939,9 @@ namespace UE::Mutable::Private
         {
         	FOperation::FSkeletalMeshObjectConvertArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshObjectConvertArgs>(at);
 
-        	f(Args.SkeletalMesh); 
-        		
+        	f(Args.SkeletalMesh);
+        	f(Args.PostProcessAnimClass);
+
         	break;
         }
 

@@ -137,7 +137,14 @@ namespace UE::Mutable::Private
     	}
     	
     	Op->SkeletalMesh = LastSkeletalMeshOp;
-    	
+
+    	if (Node->PostProcessAnimClass)
+    	{
+    		FAnimClassGenerationResult AnimClassResult;
+    		GenerateAnimClass(AnimClassResult, Options.GenericOptions, Node->PostProcessAnimClass);
+    		Op->PostProcessAnimClass = AnimClassResult.AnimClassOp;
+    	}
+
     	Op->Name = Node->Name;
     	Op->NumLODs = Node->NumLODs;
     	Op->FirstLODAvailable = Node->FirstLODAvailable;

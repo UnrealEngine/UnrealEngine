@@ -375,10 +375,6 @@ struct FMutableRefSkeletalMeshData
 	UPROPERTY()
 	TObjectPtr<UPhysicsAsset> PhysicsAsset;
 
-	// Post Processing AnimBP
-	UPROPERTY()
-	TSoftClassPtr<UAnimInstance> PostProcessAnimInst;
-
 	// Shadow PhysicsAsset
 	UPROPERTY()
 	TObjectPtr<UPhysicsAsset> ShadowPhysicsAsset;
@@ -1360,6 +1356,8 @@ enum class ECustomizableObjectVersions : int32
 	AddedConditionalOPTypes,
 
 	RemoveMeshAnimationSlotsAndGameplayTags,
+
+	SkeletalMeshObjectMakeAddPostProcessAnimBPPin,
 	
 	DDCBump,
 	

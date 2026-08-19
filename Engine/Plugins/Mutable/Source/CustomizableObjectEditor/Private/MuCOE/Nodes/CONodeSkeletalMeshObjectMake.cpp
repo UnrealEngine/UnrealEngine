@@ -15,6 +15,12 @@
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
+namespace
+{
+	const FName PostProcessAnimBPPinName(TEXT("Post Process Anim Blueprint"));
+}
+
+
 UCONodeSkeletalMeshObjectMake::UCONodeSkeletalMeshObjectMake()
 {
 	const FString CVarName = TEXT("r.SkeletalMesh.MinLodQualityLevel");
@@ -39,7 +45,8 @@ void UCONodeSkeletalMeshObjectMake::AllocateDefaultPins(UCustomizableObjectNodeR
 {
 	MeshNamePin = CustomCreatePin(EEdGraphPinDirection::EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Name"), LOCTEXT("Name", "Name"));
 	SkeletalMeshPin = CustomCreatePin(EEdGraphPinDirection::EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh);
-	
+	PostProcessAnimBPPin = CustomCreatePin(EEdGraphPinDirection::EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass, PostProcessAnimBPPinName, LOCTEXT("PostProcessAnimBP", "Post Process Anim Blueprint"));
+
 	PassthroughSkeletalMeshPin = CustomCreatePin(EEdGraphPinDirection::EGPD_Output, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
 }
 
@@ -114,7 +121,12 @@ void UCONodeSkeletalMeshObjectMake::BackwardsCompatibleFixup(int32 CustomizableO
 				}
 			}
 		}
-	}	
+	}
+
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::SkeletalMeshObjectMakeAddPostProcessAnimBPPin)
+	{
+		PostProcessAnimBPPin = CustomCreatePin(EEdGraphPinDirection::EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass, PostProcessAnimBPPinName, LOCTEXT("PostProcessAnimBP", "Post Process Anim Blueprint"));
+	}
 }
 
 

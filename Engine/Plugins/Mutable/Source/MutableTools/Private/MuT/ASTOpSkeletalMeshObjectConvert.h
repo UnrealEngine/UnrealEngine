@@ -18,7 +18,9 @@ namespace UE::Mutable::Private
 	{
 	public:
 		ASTChild SkeletalMesh;
-		
+
+		ASTChild PostProcessAnimClass;
+
 		FName Name;
 		uint8 NumLODs = 0;
 		uint8 FirstLODAvailable = 0;

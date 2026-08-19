@@ -1623,6 +1623,7 @@ namespace UE::Mutable::Private
     	struct FSkeletalMeshObjectConvertArgs
     	{
     		ADDRESS SkeletalMesh;
+    		ADDRESS PostProcessAnimClass;
     		CONSTANT_NAME Name;
     		int32 NumLODs = 0;
     		int32 FirstLODAvailable = 0;

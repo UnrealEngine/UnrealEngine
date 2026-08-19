@@ -5,6 +5,7 @@
 #include "NodeSkeletalMeshObject.h"
 
 #include "MuR/Ptr.h"
+#include "MuT/NodeAnimClass.h"
 #include "MuT/NodeSkeletalMesh.h"
 #include "MuT/LODInfo.h"
 #include "UObject/PerPlatformProperties.h"
@@ -19,7 +20,9 @@ namespace UE::Mutable::Private
 	{
 	public:
 		Ptr<NodeSkeletalMesh> SkeletalMesh;
-		
+
+		Ptr<NodeAnimClass> PostProcessAnimClass;
+
 		FName Name;
 		int32 NumLODs = 0;
 		int32 FirstLODAvailable = 0;

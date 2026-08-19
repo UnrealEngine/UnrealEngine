@@ -204,7 +204,7 @@ struct FCustomizableObjectCustomVersion
 
 		FixStaticMeshNodeLODMaterialDataInvalidation2,
 		
-		SetDisplayNamePropertyAsPinNameOfTableNodes2,			// Added in order to apply the same fix for cases where the version was skipped
+		SetDisplayNamePropertyAsPinNameOfTableNodes2, // Added in order to apply the same fix for cases where the version was skipped
 
 		NodeTextureParameterPassthroughPin,
 
@@ -232,7 +232,7 @@ struct FCustomizableObjectCustomVersion
 		
 		RemovedTypedSwitches,
 		
-		SkeletalMeshMakeNodeDeprecations,				// SKM Component has gotten some responsibilities stripped from it and moved to the new Skeletal Mesh Make node
+		SkeletalMeshMakeNodeDeprecations, // SKM Component has gotten some responsibilities stripped from it and moved to the new Skeletal Mesh Make node
 
 		TextureFromColorPinCaching,
 		
@@ -254,9 +254,9 @@ struct FCustomizableObjectCustomVersion
 		
 		SkeletalMeshParameterMutableSkeletalMeshPinRestore,
 
-		ComponentAddSkeletalMeshChangedInputsOrder,		// Make the Component Name pin be above the LOD pins of the Component Mesh Add To node.
+		ComponentAddSkeletalMeshChangedInputsOrder, // Make the Component Name pin be above the LOD pins of the Component Mesh Add To node.
 		
-		ComponentAddNodeModifierOutputPin,				// Changed the output type of the Component Mesh Add To node from Component to Modifier.
+		ComponentAddNodeModifierOutputPin, // Changed the output type of the Component Mesh Add To node from Component to Modifier.
 		
 		MorphStackCategoryName,
 		
@@ -264,7 +264,7 @@ struct FCustomizableObjectCustomVersion
 
 		AddMissingOverlayPin,
 		
-		FixOverrideAndOverlayMaterialPinNames,					// Those being different for Overlay/Override was confusing the pin remapper.
+		FixOverrideAndOverlayMaterialPinNames, // Those being different for Overlay/Override was confusing the pin remapper.
 		
 		MergedSkeletalMeshComponentNodes,
 
@@ -280,14 +280,16 @@ struct FCustomizableObjectCustomVersion
 		
 		MorphStackDefinition_RemoveOrphanMeshPin,
 
-		MeshReshapeBonesToDeformAsFName,				// Mesh Reshape node BonesToDeform changed from TArray<FMeshReshapeBoneReference> to TArray<FName>.
+		MeshReshapeBonesToDeformAsFName, // Mesh Reshape node BonesToDeform changed from TArray<FMeshReshapeBoneReference> to TArray<FName>.
 
 		ModifierSkeletalMeshMergeUseSkeletalMeshPin,
 
-		SkeletalMeshComponentAddAnimClassPin,			// Added the passthrough Anim Class input pin to the Skeletal Mesh Component node.
+		SkeletalMeshComponentAddAnimClassPin, // Added the passthrough Anim Class input pin to the Skeletal Mesh Component node.
 
 		AnimClassPinCategory,
 
+		SkeletalMeshObjectMakeAddPostProcessAnimBPPin,
+		
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
