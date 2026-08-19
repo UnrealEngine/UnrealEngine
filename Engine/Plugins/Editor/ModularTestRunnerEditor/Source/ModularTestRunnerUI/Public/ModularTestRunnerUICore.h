@@ -24,6 +24,7 @@ struct FTestLogMessage;
 struct FModularTestLiveStatus;
 struct FModularTestPhaseEvent;
 enum class EPluginMountState : uint8;
+enum class EPluginOrigin : uint8;
 enum class EModularTestPhaseOutcome : uint8;
 enum class EMTFBackend : uint8;
 
@@ -149,6 +150,16 @@ namespace ModularTestRunnerUICore
 	MODULARTESTRUNNERUI_API TMap<FString, EPluginMountState> ClassifyParentMountStates(const TArray<FString>& RegisteredParents, const TMap<FString, FModularTestConfig>& ConfigsByParent, const TSet<FModularTestUnresolvedPluginRef>& MountedRefSet, const TFunction<bool(const FModularTestConfig&)>& HasMountedCompanion);
 
 	MODULARTESTRUNNERUI_API void BuildParentLogMessages(const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TSet<FModularTestUnresolvedPluginRef>& MountedRefSet, const TMap<FString, FModularTestConfig>& ConfigsByParent, const TMap<FString, FString>& CompanionSkipReasons);
+
+	// Which plugin root a discovered test plugin's folder sits under; one the manager cannot place falls to Self Tests.
+	MODULARTESTRUNNERUI_API EPluginOrigin ClassifyPluginOrigin(const FString& PluginName);
+
+	// Nests plugin roots under their origin group rows in a fixed order; empty groups are omitted.
+	MODULARTESTRUNNERUI_API TArray<TSharedPtr<FTestItemBase>> BuildOriginGroups(const TArray<TSharedPtr<FTestItemBase>>& PluginRoots);
+	MODULARTESTRUNNERUI_API TArray<TSharedPtr<FTestItemBase>> BuildOriginGroups(const TArray<TSharedPtr<FTestItemBase>>& PluginRoots, TFunctionRef<EPluginOrigin(const FString&)> ClassifyOrigin);
+
+	// Yields the plugin-level roots, descending one level through any origin group; flat plugin roots pass through unchanged.
+	MODULARTESTRUNNERUI_API TArray<TSharedPtr<FTestItemBase>> ExpandGroupRoots(const TArray<TSharedPtr<FTestItemBase>>& RootItems);
 
 
 	struct FRunConfigCounts

@@ -1338,6 +1338,120 @@ void UModularTestRunnerUICheckSpec::Define()
 		});
 	});
 
+	Describe(TEXT("OriginGrouping"), [this]()
+	{
+		It(TEXT("Origin_ClassifiesEngineFrameworkAndFallsBackToSelfTest"), [this]()
+		{
+			TEST_ASSERT_TRUE(TEXT("A plugin whose folder is under the engine plugins dir classifies as Engine"), ModularTestRunnerUICore::ClassifyPluginOrigin(TEXT("ModularTestFramework")) == EPluginOrigin::Engine);
+			TEST_ASSERT_TRUE(TEXT("A name the plugin manager cannot place is neither engine nor project, so it falls to Self Tests"), ModularTestRunnerUICore::ClassifyPluginOrigin(TEXT("NoSuchPlugin_OriginProbe")) == EPluginOrigin::SelfTest);
+		});
+
+		It(TEXT("Origin_BucketsByOriginInFixedOrderOmittingEmpty"), [this]()
+		{
+			const TSharedPtr<FTestItemBase> EnginePlugin = MakeShared<FPluginItem>(TEXT("EnginePlugin"), EPluginMountState::Mounted, FModularTestUnresolvedPluginRef(TEXT("EnginePlugin")), true);
+			const TSharedPtr<FTestItemBase> ProjectPlugin = MakeShared<FPluginItem>(TEXT("ProjectPlugin"), EPluginMountState::Mounted, FModularTestUnresolvedPluginRef(TEXT("ProjectPlugin")), true);
+			const TSharedPtr<FTestItemBase> SelfTestPlugin = MakeShared<FPluginItem>(TEXT("SelfTestPlugin"), EPluginMountState::Mounted, FModularTestUnresolvedPluginRef(TEXT("SelfTestPlugin")), true);
+
+			const auto Classify = [](const FString& CandidateName) -> EPluginOrigin
+			{
+				if (CandidateName == TEXT("EnginePlugin"))
+				{
+					return EPluginOrigin::Engine;
+				}
+
+				if (CandidateName == TEXT("SelfTestPlugin"))
+				{
+					return EPluginOrigin::SelfTest;
+				}
+
+				return EPluginOrigin::Project;
+			};
+
+			// Passed out of display order to prove the grouping order is fixed, not the input order.
+			const TArray<TSharedPtr<FTestItemBase>> Groups = ModularTestRunnerUICore::BuildOriginGroups({ SelfTestPlugin, ProjectPlugin, EnginePlugin }, Classify);
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("Three populated origins yield three groups"), Groups.Num(), 3);
+			TEST_ASSERT_TRUE(TEXT("Group rows report the Group type"), Groups[0]->GetType() == FTestItemBase::Group);
+			TEST_ASSERT_EQUAL_STRING(TEXT("Engine group is first"), Groups[0]->GetDisplayName(), TEXT("Engine"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The project group is second and carries the project name"), Groups[1]->GetDisplayName(), FApp::GetProjectName());
+			TEST_ASSERT_EQUAL_STRING(TEXT("Self Tests group is third"), Groups[2]->GetDisplayName(), TEXT("Self Tests"));
+			TEST_REQUIRE_EQUAL_INT(TEXT("The Engine group holds its one plugin"), Groups[0]->GetChildren().Num(), 1);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The Engine plugin nests under the Engine group"), Groups[0]->GetChildren()[0]->GetDisplayName(), TEXT("EnginePlugin"));
+		});
+
+		It(TEXT("Origin_OmitsEmptyGroupsAndPreservesChildOrder"), [this]()
+		{
+			const TSharedPtr<FTestItemBase> FirstProject = MakeShared<FPluginItem>(TEXT("Alpha"), EPluginMountState::Mounted, FModularTestUnresolvedPluginRef(TEXT("Alpha")), true);
+			const TSharedPtr<FTestItemBase> SecondProject = MakeShared<FPluginItem>(TEXT("Beta"), EPluginMountState::Mounted, FModularTestUnresolvedPluginRef(TEXT("Beta")), true);
+
+			const auto AllProject = [](const FString&) -> EPluginOrigin { return EPluginOrigin::Project; };
+
+			const TArray<TSharedPtr<FTestItemBase>> Groups = ModularTestRunnerUICore::BuildOriginGroups({ FirstProject, SecondProject }, AllProject);
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("A single populated origin yields one group"), Groups.Num(), 1);
+			TEST_ASSERT_EQUAL_STRING(TEXT("The lone group is the populated project origin, labelled with the project name"), Groups[0]->GetDisplayName(), FApp::GetProjectName());
+			TEST_REQUIRE_EQUAL_INT(TEXT("Both project plugins nest under it"), Groups[0]->GetChildren().Num(), 2);
+			TEST_ASSERT_EQUAL_STRING(TEXT("Child order is the input order"), Groups[0]->GetChildren()[0]->GetDisplayName(), TEXT("Alpha"));
+			TEST_ASSERT_EQUAL_STRING(TEXT("The second child follows"), Groups[0]->GetChildren()[1]->GetDisplayName(), TEXT("Beta"));
+		});
+
+		It(TEXT("Origin_ExpandGroupRootsDescendsGroupsAndPassesFlatThrough"), [this]()
+		{
+			const TSharedPtr<FTestItemBase> FlatPlugin = MakeShared<FPluginItem>(TEXT("Flat"), EPluginMountState::Mounted, FModularTestUnresolvedPluginRef(TEXT("Flat")), true);
+
+			const TArray<TSharedPtr<FTestItemBase>> FlatPassthrough = ModularTestRunnerUICore::ExpandGroupRoots({ FlatPlugin });
+			TEST_REQUIRE_EQUAL_INT(TEXT("A flat plugin root passes through unchanged"), FlatPassthrough.Num(), 1);
+			TEST_ASSERT_TRUE(TEXT("The passed-through item is the same plugin"), FlatPassthrough[0] == FlatPlugin);
+
+			const auto AllProject = [](const FString&) -> EPluginOrigin { return EPluginOrigin::Project; };
+			const TArray<TSharedPtr<FTestItemBase>> Groups = ModularTestRunnerUICore::BuildOriginGroups({ FlatPlugin }, AllProject);
+			const TArray<TSharedPtr<FTestItemBase>> Descended = ModularTestRunnerUICore::ExpandGroupRoots(Groups);
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("Expanding a group yields its plugin child"), Descended.Num(), 1);
+			TEST_ASSERT_TRUE(TEXT("The descended item is the grouped plugin"), Descended[0] == FlatPlugin);
+		});
+
+		It(TEXT("Origin_CountsAndCascadeAreEquivalentGroupedOrFlat"), [this]()
+		{
+			const UModularTestSuite* PlainSuite = GetDefault<UModularTestRunnerUISuite>();
+			const UModularTest* Test = GetDefault<UModularTestRunnerUISmokeTest>();
+
+			const TSharedPtr<FTestItemBase> Plugin = MakeMountedPlugin();
+			const TSharedPtr<FTestItemBase> SuiteItem = MakeSuite(PlainSuite);
+			Plugin->AddChild(SuiteItem);
+			SuiteItem->AddChild(MakeTestCase(PlainSuite, Test, true));
+			SuiteItem->AddChild(MakeTestCase(PlainSuite, Test, true));
+
+			const auto AllProject = [](const FString&) -> EPluginOrigin { return EPluginOrigin::Project; };
+			const TArray<TSharedPtr<FTestItemBase>> Grouped = ModularTestRunnerUICore::BuildOriginGroups({ Plugin }, AllProject);
+
+			const int32 FlatChecked = ModularTestRunnerUICore::ComputeRunConfigCounts({ Plugin }, EMTFBackend::InProcess, AllLeavesApplicable).Checked;
+			const int32 GroupedChecked = ModularTestRunnerUICore::ComputeRunConfigCounts(Grouped, EMTFBackend::InProcess, AllLeavesApplicable).Checked;
+
+			TEST_ASSERT_EQUAL_INT(TEXT("A grouped tree counts the same checked leaves as the flat tree"), GroupedChecked, FlatChecked);
+			TEST_REQUIRE_EQUAL_INT(TEXT("Both checked leaves are counted through the group"), GroupedChecked, 2);
+
+			const TFunction<bool(const TSharedPtr<FTestItemBase>&)> AlwaysVisible = [](const TSharedPtr<FTestItemBase>&) { return true; };
+			ModularTestRunnerUICore::ApplyCheckCascade(Grouped[0], false, false, false, AlwaysVisible);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Unchecking the group unchecks every leaf beneath it"), ModularTestRunnerUICore::ComputeRunConfigCounts(Grouped, EMTFBackend::InProcess, AllLeavesApplicable).Checked, 0);
+			TEST_ASSERT_TRUE(TEXT("The group reads Unchecked after the cascade"), Grouped[0]->GetCheckState() == ECheckBoxState::Unchecked);
+		});
+
+		It(TEXT("Origin_SelectMountablePluginsDescendsGroups"), [this]()
+		{
+			const TSharedPtr<FTestItemBase> UnmountedPlugin = MakeShared<FPluginItem>(TEXT("Mountable"), EPluginMountState::Unmounted, FModularTestUnresolvedPluginRef(TEXT("Mountable")), true);
+
+			const auto AllProject = [](const FString&) -> EPluginOrigin { return EPluginOrigin::Project; };
+			const TArray<TSharedPtr<FTestItemBase>> Grouped = ModularTestRunnerUICore::BuildOriginGroups({ UnmountedPlugin }, AllProject);
+
+			const TArray<FPluginItem*> Mountable = ModularTestRunnerUICore::SelectMountablePlugins(Grouped);
+
+			TEST_REQUIRE_EQUAL_INT(TEXT("Mount-all over groups still finds the mountable plugin"), Mountable.Num(), 1);
+			TEST_ASSERT_EQUAL_STRING(TEXT("It is the plugin nested under the group"), Mountable[0]->GetDisplayName(), TEXT("Mountable"));
+		});
+	});
+
 	Describe(TEXT("ComputeRunConfigCounts"), [this]()
 	{
 		It(TEXT("Counts_MixedSelectionSplitsWillRunAndSkip"), [this]()
@@ -2233,7 +2347,7 @@ namespace
 {
 	FPluginItem* FindPluginRoot(const TArray<TSharedPtr<FTestItemBase>>& RootItems, const FString& PluginName)
 	{
-		for (const TSharedPtr<FTestItemBase>& Root : RootItems)
+		for (const TSharedPtr<FTestItemBase>& Root : ModularTestRunnerUICore::ExpandGroupRoots(RootItems))
 		{
 			if (Root.IsValid() && Root->GetType() == FTestItemBase::Plugin && Root->GetPluginName() == PluginName)
 			{

@@ -429,4 +429,19 @@ void FTestCaseItem::CountCheckedRecursive(int32& OutChecked, int32& OutUnchecked
 	}
 }
 
+FGroupItem::FGroupItem(const FString& InDisplayName)
+{
+	DisplayName = InDisplayName;
+}
+
+void FGroupItem::Accept(ITestItemVisitor& Visitor)
+{
+	Visitor.Visit(SharedThis(this));
+}
+
+FName FGroupItem::GetPathKey() const
+{
+	return FName(TEXT("__origin__/") + DisplayName);
+}
+
 #endif // WITH_MODULAR_TEST_RUNNER

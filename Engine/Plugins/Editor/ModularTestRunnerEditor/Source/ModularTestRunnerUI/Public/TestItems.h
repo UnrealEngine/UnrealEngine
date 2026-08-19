@@ -41,7 +41,8 @@ public:
 	{
 		Plugin,
 		Suite,
-		Test
+		Test,
+		Group
 	};
 
 	virtual ~FTestItemBase() = default;
@@ -102,6 +103,14 @@ enum class EPluginLoadability : uint8
 	RelaunchWithChunk,
 	NeedsProjectBoot,
 	Unavailable,
+};
+
+// Which plugin root a discovered test plugin's folder lives under, used to nest the tree under origin group rows.
+enum class EPluginOrigin : uint8
+{
+	Engine,
+	Project,
+	SelfTest
 };
 
 class FPluginItem : public FTestItemBase
@@ -198,12 +207,24 @@ private:
 	EMTFTestContext SuiteContext = EMTFTestContext::None;
 };
 
+// Presentational container that nests plugin rows under their origin group; carries no mount identity - check/status/counts derive from the plugins beneath it.
+class FGroupItem : public FTestItemBase
+{
+public:
+	MODULARTESTRUNNERUI_API explicit FGroupItem(const FString& InDisplayName);
+
+	virtual EItemType GetType() override { return Group; }
+	MODULARTESTRUNNERUI_API virtual FName GetPathKey() const override;
+	MODULARTESTRUNNERUI_API virtual void Accept(ITestItemVisitor& Visitor) override;
+};
+
 struct ITestItemVisitor
 {
 	virtual ~ITestItemVisitor() = default;
 	virtual void Visit(TSharedRef<FPluginItem> Item) {}
 	virtual void Visit(TSharedRef<FSuiteItem> Item) {}
 	virtual void Visit(TSharedRef<FTestCaseItem> Item) {}
+	virtual void Visit(TSharedRef<FGroupItem> Item) {}
 
 	MODULARTESTRUNNERUI_API void VisitAll(const TArray<TSharedPtr<FTestItemBase>>& Items);
 	MODULARTESTRUNNERUI_API void VisitRecursive(const TSharedPtr<FTestItemBase>& Item);

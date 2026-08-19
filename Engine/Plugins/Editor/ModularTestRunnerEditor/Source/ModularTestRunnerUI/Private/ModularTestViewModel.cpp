@@ -705,7 +705,7 @@ void FModularTestViewModel::ApplyUnmountFailures(const TMap<FString, FModularTes
 		return;
 	}
 
-	for (const TSharedPtr<FTestItemBase>& Root : RootItems)
+	for (const TSharedPtr<FTestItemBase>& Root : ModularTestRunnerUICore::ExpandGroupRoots(RootItems))
 	{
 		if (!Root.IsValid() || Root->GetType() != FTestItemBase::Plugin)
 		{
@@ -784,7 +784,7 @@ void FModularTestViewModel::RegisterMountedUnion(const FText& SlowTaskLabel)
 
 void FModularTestViewModel::ResetMountingItems()
 {
-	for (const TSharedPtr<FTestItemBase>& Root : RootItems)
+	for (const TSharedPtr<FTestItemBase>& Root : ModularTestRunnerUICore::ExpandGroupRoots(RootItems))
 	{
 		if (!Root.IsValid() || Root->GetType() != FTestItemBase::Plugin)
 		{
@@ -1027,6 +1027,9 @@ void FModularTestViewModel::RebuildTree(const TArray<FString>& RegisteredParents
 		return Left->GetDisplayName().Compare(Right->GetDisplayName(), ESearchCase::IgnoreCase) < 0;
 	});
 
+	// Nest the sorted plugins under origin groups last, so every walker above still ran against the flat plugin roots.
+	RootItems = ModularTestRunnerUICore::BuildOriginGroups(RootItems);
+
 	InvalidateRunConfigCounts();
 	OnDataChanged.Broadcast();
 }
@@ -1239,7 +1242,8 @@ void FModularTestViewModel::SetPendingCheckedTestKeys(TSet<FName> CheckedKeys)
 
 UObject* FModularTestViewModel::GetDetailsObject(const TSharedPtr<FTestItemBase>& Item) const
 {
-	if (Item)
+	// Group rows are presentational containers with no details object of their own.
+	if (Item && Item->GetType() != FTestItemBase::Group)
 	{
 		Item->Accept(ItemDetailsVisitor.Get());
 		return ItemDetailsVisitor->DetailsObject.Get();

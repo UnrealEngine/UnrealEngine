@@ -1552,7 +1552,9 @@ void SModularTestRunnerWindow::SetExpansionFromKeys(const TArray<TSharedPtr<FTes
 			{
 				if (!Item->GetChildren().IsEmpty())
 				{
-					TreeView->SetItemExpansion(Item, Keys.Contains(Item->GetPathKey()));
+					// Origin groups open by default so their plugins are never hidden behind a collapsed header.
+					const bool bExpanded = Item->GetType() == FTestItemBase::Group || Keys.Contains(Item->GetPathKey());
+					TreeView->SetItemExpansion(Item, bExpanded);
 				}
 
 				SetExpansionFromKeys(Item->GetChildren(), Keys);

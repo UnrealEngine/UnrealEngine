@@ -942,14 +942,14 @@ namespace
 	// The caller owns the Refresh, so several suites can share one tree.
 	TSharedPtr<FSuiteItem> AttachSuite(const TSharedRef<FModularTestViewModel>& ViewModel, const UModularTestSuite* Suite)
 	{
-		const TArray<FTestItemPtr>& Roots = ViewModel->GetRootItems();
-		if (Roots.Num() == 0)
+		const TArray<FTestItemPtr> PluginRoots = ModularTestRunnerUICore::ExpandGroupRoots(ViewModel->GetRootItems());
+		if (PluginRoots.Num() == 0)
 		{
 			return nullptr;
 		}
 
 		const TSharedPtr<FSuiteItem> SuiteItem = MakeShared<FSuiteItem>(TEXT("Plugin"), Suite);
-		Roots[0]->AddChild(SuiteItem);
+		PluginRoots[0]->AddChild(SuiteItem);
 
 		return SuiteItem;
 	}

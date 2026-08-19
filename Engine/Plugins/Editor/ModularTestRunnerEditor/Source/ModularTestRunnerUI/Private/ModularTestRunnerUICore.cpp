@@ -14,7 +14,9 @@
 #include "IAutomationControllerManager.h"
 #include "IAutomationControllerModule.h"
 #include "Interfaces/IPluginManager.h"
+#include "Misc/App.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "MTFTestContext.h"
 
@@ -371,9 +373,114 @@ namespace ModularTestRunnerUICore
 		return States;
 	}
 
+	TArray<TSharedPtr<FTestItemBase>> ExpandGroupRoots(const TArray<TSharedPtr<FTestItemBase>>& RootItems)
+	{
+		TArray<TSharedPtr<FTestItemBase>> PluginRoots;
+
+		for (const TSharedPtr<FTestItemBase>& Root : RootItems)
+		{
+			if (!Root.IsValid())
+			{
+				continue;
+			}
+
+			if (Root->GetType() == FTestItemBase::Group)
+			{
+				PluginRoots.Append(Root->GetChildren());
+			}
+			else
+			{
+				PluginRoots.Add(Root);
+			}
+		}
+
+		return PluginRoots;
+	}
+
+	EPluginOrigin ClassifyPluginOrigin(const FString& PluginName)
+	{
+		const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName);
+		if (!Plugin.IsValid())
+		{
+			// A plugin the manager cannot place (its folder is under neither plugins dir) is neither engine nor project.
+			return EPluginOrigin::SelfTest;
+		}
+
+		const FString BaseDir = Plugin->GetBaseDir();
+
+		if (FPaths::IsUnderDirectory(BaseDir, FPaths::EnginePluginsDir()))
+		{
+			return EPluginOrigin::Engine;
+		}
+
+		if (FPaths::IsUnderDirectory(BaseDir, FPaths::ProjectPluginsDir()))
+		{
+			return EPluginOrigin::Project;
+		}
+
+		return EPluginOrigin::SelfTest;
+	}
+
+	TArray<TSharedPtr<FTestItemBase>> BuildOriginGroups(const TArray<TSharedPtr<FTestItemBase>>& PluginRoots, TFunctionRef<EPluginOrigin(const FString&)> ClassifyOrigin)
+	{
+		TArray<TSharedPtr<FTestItemBase>> EngineChildren;
+		TArray<TSharedPtr<FTestItemBase>> ProjectChildren;
+		TArray<TSharedPtr<FTestItemBase>> SelfTestChildren;
+
+		for (const TSharedPtr<FTestItemBase>& Root : PluginRoots)
+		{
+			if (!Root.IsValid())
+			{
+				continue;
+			}
+
+			switch (ClassifyOrigin(Root->GetPluginName()))
+			{
+			case EPluginOrigin::Engine:
+				EngineChildren.Add(Root);
+				break;
+			case EPluginOrigin::Project:
+				ProjectChildren.Add(Root);
+				break;
+			default:
+				SelfTestChildren.Add(Root);
+				break;
+			}
+		}
+
+		TArray<TSharedPtr<FTestItemBase>> Groups;
+
+		const auto AppendGroup = [&Groups](const FString& Label, const TArray<TSharedPtr<FTestItemBase>>& Children)
+		{
+			if (Children.IsEmpty())
+			{
+				return;
+			}
+
+			const TSharedRef<FGroupItem> Group = MakeShared<FGroupItem>(Label);
+			for (const TSharedPtr<FTestItemBase>& Child : Children)
+			{
+				Group->AddChild(Child);
+			}
+
+			Groups.Add(Group);
+		};
+
+		AppendGroup(TEXT("Engine"), EngineChildren);
+		AppendGroup(FApp::GetProjectName(), ProjectChildren);
+		AppendGroup(TEXT("Self Tests"), SelfTestChildren);
+
+		return Groups;
+	}
+
+	TArray<TSharedPtr<FTestItemBase>> BuildOriginGroups(const TArray<TSharedPtr<FTestItemBase>>& PluginRoots)
+	{
+		return BuildOriginGroups(PluginRoots, [](const FString& PluginName) { return ClassifyPluginOrigin(PluginName); });
+	}
+
 	void BuildParentLogMessages(const TArray<TSharedPtr<FTestItemBase>>& RootItems, const TSet<FModularTestUnresolvedPluginRef>& MountedRefSet, const TMap<FString, FModularTestConfig>& ConfigsByParent, const TMap<FString, FString>& CompanionSkipReasons)
 	{
-		for (const TSharedPtr<FTestItemBase>& Root : RootItems)
+		for (const TSharedPtr<FTestItemBase>& Root : ExpandGroupRoots(RootItems))
 		{
 			if (!Root.IsValid() || Root->GetType() != FTestItemBase::Plugin)
 			{
@@ -414,7 +521,7 @@ namespace ModularTestRunnerUICore
 			OutSuiteRows->Reset();
 		}
 
-		for (const TSharedPtr<FTestItemBase>& PluginItem : RootItems)
+		for (const TSharedPtr<FTestItemBase>& PluginItem : ExpandGroupRoots(RootItems))
 		{
 			if (!PluginItem.IsValid())
 			{
@@ -765,7 +872,7 @@ namespace ModularTestRunnerUICore
 		}
 		RunSummary += TEXT(".");
 
-		for (const TSharedPtr<FTestItemBase>& Root : RootItems)
+		for (const TSharedPtr<FTestItemBase>& Root : ExpandGroupRoots(RootItems))
 		{
 			if (Root.IsValid() && Tally.PluginNames.Contains(Root->GetPluginName()))
 			{
@@ -790,7 +897,7 @@ namespace ModularTestRunnerUICore
 			TestItem->ClearMessageLog();
 		}
 
-		for (const TSharedPtr<FTestItemBase>& Root : RootItems)
+		for (const TSharedPtr<FTestItemBase>& Root : ExpandGroupRoots(RootItems))
 		{
 			if (!Root.IsValid() || !CheckedPluginNames.Contains(Root->GetPluginName()))
 			{
@@ -832,7 +939,7 @@ namespace ModularTestRunnerUICore
 	TArray<FPluginItem*> SelectMountablePlugins(const TArray<TSharedPtr<FTestItemBase>>& PluginItems)
 	{
 		TArray<FPluginItem*> MountablePlugins;
-		for (const TSharedPtr<FTestItemBase>& PluginItem : PluginItems)
+		for (const TSharedPtr<FTestItemBase>& PluginItem : ExpandGroupRoots(PluginItems))
 		{
 			if (!PluginItem.IsValid() || PluginItem->GetType() != FTestItemBase::Plugin)
 			{
@@ -863,7 +970,7 @@ namespace ModularTestRunnerUICore
 	TArray<FPluginItem*> SelectUnmountablePlugins(const TArray<TSharedPtr<FTestItemBase>>& PluginItems)
 	{
 		TArray<FPluginItem*> UnmountablePlugins;
-		for (const TSharedPtr<FTestItemBase>& PluginItem : PluginItems)
+		for (const TSharedPtr<FTestItemBase>& PluginItem : ExpandGroupRoots(PluginItems))
 		{
 			if (!PluginItem.IsValid() || PluginItem->GetType() != FTestItemBase::Plugin)
 			{
@@ -895,7 +1002,7 @@ namespace ModularTestRunnerUICore
 
 	void PromoteQueuedMountsToMounting(const TArray<TSharedPtr<FTestItemBase>>& RootItems)
 	{
-		for (const TSharedPtr<FTestItemBase>& Root : RootItems)
+		for (const TSharedPtr<FTestItemBase>& Root : ExpandGroupRoots(RootItems))
 		{
 			if (!Root.IsValid() || Root->GetType() != FTestItemBase::Plugin)
 			{
@@ -925,7 +1032,7 @@ namespace ModularTestRunnerUICore
 
 	void ApplyPreservedState(const TArray<TSharedPtr<FTestItemBase>>& FreshRoots, const FPreservedTreeState& Preserved, const TSet<FModularTestUnresolvedPluginRef>& MountedRefSet, bool bResetCheckDefaults)
 	{
-		for (const TSharedPtr<FTestItemBase>& Root : FreshRoots)
+		for (const TSharedPtr<FTestItemBase>& Root : ExpandGroupRoots(FreshRoots))
 		{
 			if (!Root.IsValid() || Root->GetType() != FTestItemBase::Plugin)
 			{
