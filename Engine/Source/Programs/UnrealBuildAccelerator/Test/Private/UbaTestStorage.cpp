@@ -130,7 +130,7 @@ namespace uba
 		Storage::WriteResult writeResult;
 		CHECK_TRUE(storage.WriteCompressedFile(writeResult, TC("Memory"), InvalidFileHandle, sourceData, sizeof(sourceData), sourceFile.data, &header, sizeof(header)));
 
-		StringKey sourceFileKey = ToStringKeyLower(sourceFile);
+		StringKey sourceFileKey = CaseInsensitiveFs ? ToStringKeyLower(sourceFile) : ToStringKey(sourceFile);
 		storage.SetCachedFileInfo(sourceFileKey, sourceKey, 0, writeResult.storedSize);
 
 		u32 providerCallCount = 0;
@@ -168,7 +168,7 @@ namespace uba
 		memcpy(largeSourceFileAccessor.GetData() + sizeof(largeHeader), largePayload.data(), largePayload.size());
 		CHECK_TRUE(largeSourceFileAccessor.Close());
 
-		StringKey largeSourceFileKey = ToStringKeyLower(largeSourceFile);
+		StringKey largeSourceFileKey = CaseInsensitiveFs ? ToStringKeyLower(largeSourceFile) : ToStringKey(largeSourceFile);
 		storage.SetCachedFileInfo(largeSourceFileKey, largeSourceKey, 0, sizeof(largeHeader) + largePayloadSize);
 		storage.RegisterExternalFileMappingsProvider([&](Storage::ExternalFileMapping& out, StringKey fileNameKey, const tchar*)
 			{
@@ -334,7 +334,7 @@ namespace uba
 
 		StringBuffer<> mappedSource(rootDir);
 		mappedSource.Append(TCV("mapped-source.pch"));
-		StringKey mappedSourceKey = ToStringKeyLower(mappedSource);
+		StringKey mappedSourceKey = CaseInsensitiveFs ? ToStringKeyLower(mappedSource) : ToStringKey(mappedSource);
 		storage.RegisterExternalFileMappingsProvider([&](Storage::ExternalFileMapping& out, StringKey fileNameKey, const tchar*)
 			{
 				if (fileNameKey != mappedSourceKey)
