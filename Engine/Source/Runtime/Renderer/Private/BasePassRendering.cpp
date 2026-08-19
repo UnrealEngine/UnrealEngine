@@ -2526,9 +2526,6 @@ FBasePassMeshProcessor::FBasePassMeshProcessor(
 		&& AVBOIT::ShouldApplyToTranslucencyPass(InTranslucencyPassType)
 		&& InViewIfDynamicMeshCommand && InViewIfDynamicMeshCommand->bIsViewInfo
 		&& AVBOIT::IsEnabled(*(const FViewInfo*)InViewIfDynamicMeshCommand)
-		// Must match the render-target binding in RenderTranslucencyViewInner: the accumulation MRTs are only bound when the
-		// per-view froxel resources were actually created, so a draw command must not carry the 3-target AVBOIT permutation otherwise.
-		&& ((const FViewInfo*)InViewIfDynamicMeshCommand)->AVBOIT.IsValid()
 		&& !EnumHasAnyFlags(Flags, EFlags::ForceDisableAVBOIT))
 	, bEnableReceiveDecalOutput((Flags & EFlags::CanUseDepthStencil) == EFlags::CanUseDepthStencil)
 	, EarlyZPassMode(Scene ? Scene->EarlyZPassMode : DDM_None)
