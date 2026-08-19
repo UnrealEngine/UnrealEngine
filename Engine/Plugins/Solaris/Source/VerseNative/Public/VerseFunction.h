@@ -19,10 +19,10 @@
 #include "VerseCoroutine.h"
 #include "VerseVM/VBPVMFunctionRef.h"
 #include "VerseVM/VVMExecutionContext.h"
+#include "VerseVM/VVMIfNoRuntimeError.h"
 #include "VerseVM/VVMNativeConverter.h"
 #include "VerseVM/VVMRuntimeError.h"
 #include "VerseVM/VVMVerseClass.h"
-#include "VerseIfNoRuntimeError.h"
 #include "VerseInteropLogCategory.h"
 #include "VerseString.h"
 #include "VerseTuple.h"
@@ -35,10 +35,10 @@
 #include <cstring>
 #else
 #include "VerseCoroutine.h"
-#include "VerseIfNoRuntimeError.h"
 #include "VerseTask.h"
 #include "VerseTuple.h"
 #include "VerseVM/VVMFunction.h"
+#include "VerseVM/VVMIfNoRuntimeError.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMVerseFunction.h"

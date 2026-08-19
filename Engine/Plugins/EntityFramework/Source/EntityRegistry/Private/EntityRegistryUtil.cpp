@@ -6,7 +6,7 @@
 #include "Containers/Set.h"
 #include "InterfaceInstance.h"
 #include "VerseVM/VVMExecutionContext.h"
-#include "VerseIfNoRuntimeError.h"
+#include "VerseVM/VVMIfNoRuntimeError.h"
 #include "Entity.h"
 #include "Component.h"
 
