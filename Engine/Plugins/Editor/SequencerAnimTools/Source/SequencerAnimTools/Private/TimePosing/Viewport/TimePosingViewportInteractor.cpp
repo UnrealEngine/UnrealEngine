@@ -16,6 +16,7 @@
 #include "Modules/ModuleManager.h"
 #include "MovieScene.h"
 #include "MovieSceneSequence.h"
+#include "MovieSceneSignedObject.h"
 #include "Rigs/RigHierarchy.h"
 #include "Sections/MovieScene3DTransformSection.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
@@ -264,6 +265,14 @@ namespace UE::AIE::TimePosing
 			EndObjectMovementHandle = GEditor->OnEndObjectMovement().AddRaw(this, &FTimePosingViewportInteractor::OnActorMovementEnded);
 		}
 
+		// Deferred apply: watch for the pose key being committed, and drop pending poses when the
+		// playhead moves. Both are cheap no-ops until a pose is actually pending.
+		if (const TSharedPtr<ISequencer> Sequencer = OwningExtension->GetSequencer())
+		{
+			DataChangedHandle = Sequencer->OnMovieSceneDataChanged().AddRaw(this, &FTimePosingViewportInteractor::OnMovieSceneDataChanged);
+			TimeChangedHandle = Sequencer->OnGlobalTimeChanged().AddRaw(this, &FTimePosingViewportInteractor::OnSequencerTimeChanged);
+		}
+
 		bBound = true;
 	}
 
@@ -275,6 +284,8 @@ namespace UE::AIE::TimePosing
 			OwningExtension = nullptr;
 			Snapshots.Reset();
 			ActorSnapshots.Reset();
+			PendingControlPoses.Reset();
+			PendingActorPoses.Reset();
 			return;
 		}
 
@@ -301,6 +312,23 @@ namespace UE::AIE::TimePosing
 		BeginObjectMovementHandle.Reset();
 		EndObjectMovementHandle.Reset();
 
+		if (OwningExtension)
+		{
+			if (const TSharedPtr<ISequencer> Sequencer = OwningExtension->GetSequencer())
+			{
+				if (DataChangedHandle.IsValid())
+				{
+					Sequencer->OnMovieSceneDataChanged().Remove(DataChangedHandle);
+				}
+				if (TimeChangedHandle.IsValid())
+				{
+					Sequencer->OnGlobalTimeChanged().Remove(TimeChangedHandle);
+				}
+			}
+		}
+		DataChangedHandle.Reset();
+		TimeChangedHandle.Reset();
+
 		if (Proxy.IsValid())
 		{
 			Proxy->Owner = nullptr;
@@ -309,6 +337,8 @@ namespace UE::AIE::TimePosing
 
 		Snapshots.Reset();
 		ActorSnapshots.Reset();
+		PendingControlPoses.Reset();
+		PendingActorPoses.Reset();
 		OwningExtension = nullptr;
 		bBound = false;
 	}
@@ -414,6 +444,18 @@ namespace UE::AIE::TimePosing
 
 		const FFrameNumber CurrentFrame = SequencerRef->GetLocalTime().Time.GetFrame();
 
+		const UTimePosingData* Data = (OwningExtension && OwningExtension->IsActive())
+			? OwningExtension->GetTool()->GetData() : nullptr;
+		if (!Data)
+		{
+			return;
+		}
+
+		if (CurrentFrame < Data->FarLeft || CurrentFrame > Data->FarRight)
+		{
+			return;
+		}
+
 		for (int32 RigIdx = 0; RigIdx < InteractionKeys.Rigs.Num(); ++RigIdx)
 		{
 			UControlRig* Rig = InteractionKeys.Rigs[RigIdx].Get();
@@ -466,6 +508,7 @@ namespace UE::AIE::TimePosing
 				Snapshot.FirstChannelIndex = ChannelInfo->ChannelIndex;
 				Snapshot.ChannelCount = ChannelCount;
 				Snapshot.FrameAtStart = CurrentFrame;
+				Snapshot.SectionSignature = Section->GetSignature();
 
 				Snapshot.PreDragValues.SetNumZeroed(ChannelCount);
 				for (int32 LocalIdx = 0; LocalIdx < ChannelCount; ++LocalIdx)
@@ -501,9 +544,6 @@ namespace UE::AIE::TimePosing
 			return;
 		}
 
-		const UTimePosingSettings* Settings = GetDefault<UTimePosingSettings>();
-		const bool bSetKeyOnBoundaries = Settings && Settings->bSetKeyOnBoundaries;
-
 		for (TPair<FRigControlKey, FControlSnapshot>& Pair : Snapshots)
 		{
 			UControlRig* Rig = Pair.Key.WeakRig.Get();
@@ -520,56 +560,47 @@ namespace UE::AIE::TimePosing
 			}
 
 			TArray<float> PostValues;
-			if (!Private::ReadControlValuesAsChannelValues(Rig, Control, PostValues))
+			if (!Private::ReadControlValuesAsChannelValues(Rig, Control, PostValues)
+				|| PostValues.Num() != Pair.Value.ChannelCount)
 			{
 				continue;
 			}
-			if (PostValues.Num() != Pair.Value.ChannelCount)
-			{
-				continue;
-			}
 
-			Section->Modify();
-
-			const TArrayView<FMovieSceneFloatChannel* const> FloatChannels =
-				Section->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
-
+			// Compute the full (weight-1) delta per channel; leave 0 for channels that didn't move or
+			// whose frame is outside the falloff range.
+			Pair.Value.FullDeltas.Init(0.0, Pair.Value.ChannelCount);
+			bool bAnyDelta = false;
 			for (int32 LocalIdx = 0; LocalIdx < Pair.Value.ChannelCount; ++LocalIdx)
 			{
-				const int32 ChannelIndex = Pair.Value.FirstChannelIndex + LocalIdx;
-				FMovieSceneFloatChannel* const Channel = FloatChannels.IsValidIndex(ChannelIndex)
-					? FloatChannels[ChannelIndex] : nullptr;
-				if (!Channel)
-				{
-					continue;
-				}
-
 				const double ObservedDelta = static_cast<double>(PostValues[LocalIdx]) - static_cast<double>(Pair.Value.PreDragValues[LocalIdx]);
 				if (FMath::IsNearlyZero(ObservedDelta))
 				{
 					continue;
 				}
-
 				const TOptional<double> FullDelta = Data->ComputeFullDelta(Pair.Value.FrameAtStart, ObservedDelta);
-				if (!FullDelta.IsSet())
+				if (FullDelta.IsSet())
 				{
-					continue;
+					Pair.Value.FullDeltas[LocalIdx] = *FullDelta;
+					bAnyDelta = true;
 				}
+			}
 
-				// With bAutoKeyOnRelease off, control keys are written continuously through the drag, so
-				// the key at FrameAtStart already holds the post-drag value by the time we run. Rewind it
-				// to the pre-drag value so ApplyTimePosingDelta adds the delta to the original baseline
-				// instead of doubling it.
-				Private::RestoreKeyToOriginalValue(Channel, Pair.Value.FrameAtStart, Pair.Value.PreDragValues[LocalIdx]);
+			if (!bAnyDelta)
+			{
+				continue;
+			}
 
-				FMovieSceneFloatChannel* SingleChannel[1] = { Channel };
-				ApplyTimePosingDelta<FMovieSceneFloatChannel>(
-					TArrayView<FMovieSceneFloatChannel*>(SingleChannel, 1),
-					/*InStartChannelIndex=*/ 0,
-					/*InEndChannelIndex=*/ 0,
-					*FullDelta,
-					*Data,
-					/*bInSetKeyOnBoundaries=*/ bSetKeyOnBoundaries);
+			// Time Posing does not key on its own - it only spreads once the normal keying commits the
+			// playhead key. If the section was already keyed during the drag (its signature advanced -
+			// continuous autokey), the key is present now, so apply immediately. Otherwise defer and
+			// wait for the key commit (OnMovieSceneDataChanged).
+			if (Section->GetSignature() != Pair.Value.SectionSignature)
+			{
+				ApplyControlPose(Pair.Value);
+			}
+			else
+			{
+				PendingControlPoses.Add(Pair.Key, Pair.Value);
 			}
 		}
 
@@ -616,6 +647,7 @@ namespace UE::AIE::TimePosing
 		FActorSnapshot Snapshot;
 		Snapshot.WeakSection = Section;
 		Snapshot.FrameAtStart = CurrentFrame;
+		Snapshot.SectionSignature = Section->GetSignature();
 		for (int32 ChannelIdx = 0; ChannelIdx < 9; ++ChannelIdx)
 		{
 			double Value = 0.0;
@@ -646,9 +678,6 @@ namespace UE::AIE::TimePosing
 			return;
 		}
 
-		const UTimePosingSettings* Settings = GetDefault<UTimePosingSettings>();
-		const bool bSetKeyOnBoundaries = Settings && Settings->bSetKeyOnBoundaries;
-
 		USceneComponent* Component = GetMovableSceneComponent(&InObject);
 		UMovieScene3DTransformSection* Section = Snapshot.WeakSection.Get();
 		if (!Component || !Section)
@@ -656,8 +685,8 @@ namespace UE::AIE::TimePosing
 			return;
 		}
 
-		// Post-drag values come from the actor's live relative transform - this is what the
-		// autokey will (or already did) write to the channels. Channel order matches CacheChannelProxy:
+		// Post-drag values come from the actor's live relative transform - this is what the autokey
+		// will (or already did) write to the channels. Channel order matches CacheChannelProxy:
 		// Location.X/Y/Z, Rotation.X/Y/Z (Roll/Pitch/Yaw), Scale.X/Y/Z.
 		const FVector Translation = Component->GetRelativeLocation();
 		const FRotator Rotation = Component->GetRelativeRotation();
@@ -674,6 +703,119 @@ namespace UE::AIE::TimePosing
 		PostValues[7] = Scale.Y;
 		PostValues[8] = Scale.Z;
 
+		// Compute the full delta per channel; leave 0 for channels that didn't move or are out of range.
+		bool bAnyDelta = false;
+		for (int32 ChannelIdx = 0; ChannelIdx < 9; ++ChannelIdx)
+		{
+			Snapshot.FullDeltas[ChannelIdx] = 0.0;
+			const double ObservedDelta = PostValues[ChannelIdx] - Snapshot.PreDragValues[ChannelIdx];
+			if (FMath::IsNearlyZero(ObservedDelta))
+			{
+				continue;
+			}
+			const TOptional<double> FullDelta = Data->ComputeFullDelta(Snapshot.FrameAtStart, ObservedDelta);
+			if (FullDelta.IsSet())
+			{
+				Snapshot.FullDeltas[ChannelIdx] = *FullDelta;
+				bAnyDelta = true;
+			}
+		}
+
+		if (!bAnyDelta)
+		{
+			return;
+		}
+
+		// Apply now if the transform section was keyed during the drag (autokey fires inside the
+		// gizmo-stop, so its signature has already advanced), otherwise defer until a key is committed.
+		if (Section->GetSignature() != Snapshot.SectionSignature)
+		{
+			ApplyActorPose(Snapshot);
+		}
+		else
+		{
+			PendingActorPoses.Add(Key, Snapshot);
+		}
+	}
+
+	void FTimePosingViewportInteractor::ApplyControlPose(FControlSnapshot& InSnapshot)
+	{
+		UMovieSceneControlRigParameterSection* Section = InSnapshot.WeakSection.Get();
+		if (!Section || !OwningExtension || !OwningExtension->IsActive())
+		{
+			return;
+		}
+
+		const UTimePosingData* Data = OwningExtension->GetTool()->GetData();
+		if (!Data)
+		{
+			return;
+		}
+
+		const UTimePosingSettings* Settings = GetDefault<UTimePosingSettings>();
+		const bool bSetKeyOnBoundaries = Settings && Settings->bSetKeyOnBoundaries;
+		const TSharedPtr<ISequencer> Sequencer = OwningExtension->GetSequencer();
+		const EMovieSceneKeyInterpolation DefaultInterp = Sequencer.IsValid()
+			? Sequencer->GetKeyInterpolation() : EMovieSceneKeyInterpolation::SmartAuto;
+
+		const TArrayView<FMovieSceneFloatChannel* const> FloatChannels =
+			Section->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
+
+		TGuardValue<bool> ApplyGuard(bApplyingPending, true);
+		Section->Modify();
+
+		for (int32 LocalIdx = 0; LocalIdx < InSnapshot.ChannelCount; ++LocalIdx)
+		{
+			if (!InSnapshot.FullDeltas.IsValidIndex(LocalIdx) || InSnapshot.FullDeltas[LocalIdx] == 0.0)
+			{
+				continue;
+			}
+
+			const int32 ChannelIndex = InSnapshot.FirstChannelIndex + LocalIdx;
+			FMovieSceneFloatChannel* const Channel = FloatChannels.IsValidIndex(ChannelIndex)
+				? FloatChannels[ChannelIndex] : nullptr;
+			if (!Channel)
+			{
+				continue;
+			}
+
+			// The committed key at FrameAtStart holds the post-drag value; rewind it to the pre-drag
+			// baseline so ApplyTimePosingDelta adds the weighted delta back to the original instead of
+			// doubling it.
+			Private::RestoreKeyToOriginalValue(Channel, InSnapshot.FrameAtStart, InSnapshot.PreDragValues[LocalIdx]);
+
+			FMovieSceneFloatChannel* SingleChannel[1] = { Channel };
+			ApplyTimePosingDelta<FMovieSceneFloatChannel>(
+				TArrayView<FMovieSceneFloatChannel*>(SingleChannel, 1),
+				/*InStartChannelIndex=*/ 0,
+				/*InEndChannelIndex=*/ 0,
+				InSnapshot.FullDeltas[LocalIdx],
+				*Data,
+				/*bInSetKeyOnBoundaries=*/ bSetKeyOnBoundaries,
+				/*InDefaultInterpolation=*/ DefaultInterp);
+		}
+	}
+
+	void FTimePosingViewportInteractor::ApplyActorPose(FActorSnapshot& InSnapshot)
+	{
+		UMovieScene3DTransformSection* Section = InSnapshot.WeakSection.Get();
+		if (!Section || !OwningExtension || !OwningExtension->IsActive())
+		{
+			return;
+		}
+
+		const UTimePosingData* Data = OwningExtension->GetTool()->GetData();
+		if (!Data)
+		{
+			return;
+		}
+
+		const UTimePosingSettings* Settings = GetDefault<UTimePosingSettings>();
+		const bool bSetKeyOnBoundaries = Settings && Settings->bSetKeyOnBoundaries;
+		const TSharedPtr<ISequencer> Sequencer = OwningExtension->GetSequencer();
+		const EMovieSceneKeyInterpolation DefaultInterp = Sequencer.IsValid()
+			? Sequencer->GetKeyInterpolation() : EMovieSceneKeyInterpolation::SmartAuto;
+
 		const TArrayView<FMovieSceneDoubleChannel* const> DoubleChannels =
 			Section->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
 		if (DoubleChannels.Num() < 9)
@@ -681,43 +823,163 @@ namespace UE::AIE::TimePosing
 			return;
 		}
 
+		TGuardValue<bool> ApplyGuard(bApplyingPending, true);
 		Section->Modify();
 
 		for (int32 ChannelIdx = 0; ChannelIdx < 9; ++ChannelIdx)
 		{
+			if (InSnapshot.FullDeltas[ChannelIdx] == 0.0)
+			{
+				continue;
+			}
+
 			FMovieSceneDoubleChannel* Channel = DoubleChannels[ChannelIdx];
 			if (!Channel)
 			{
 				continue;
 			}
 
-			const double ObservedDelta = PostValues[ChannelIdx] - Snapshot.PreDragValues[ChannelIdx];
-			if (FMath::IsNearlyZero(ObservedDelta))
-			{
-				continue;
-			}
-
-			const TOptional<double> FullDelta = Data->ComputeFullDelta(Snapshot.FrameAtStart, ObservedDelta);
-			if (!FullDelta.IsSet())
-			{
-				continue;
-			}
-
-			// The editor's autokey runs INSIDE GizmoManipulationStopped (via OnObjectPropertyChanged)
-			// BEFORE the OnEndObjectMovement broadcast fires from the ON_SCOPE_EXIT. So by the time we
-			// run, any key at FrameAtStart already holds the post-drag value. Rewind it to the pre-drag
-			// snapshot so ApplyTimePosingDelta's add restores it to the post-drag value instead of
-			// doubling it.
-			Private::RestoreKeyToOriginalValue(Channel, Snapshot.FrameAtStart, Snapshot.PreDragValues[ChannelIdx]);
+			Private::RestoreKeyToOriginalValue(Channel, InSnapshot.FrameAtStart, InSnapshot.PreDragValues[ChannelIdx]);
 
 			FMovieSceneDoubleChannel* SingleChannel[1] = { Channel };
 			ApplyTimePosingDelta<FMovieSceneDoubleChannel>(
 				TArrayView<FMovieSceneDoubleChannel*>(SingleChannel, 1),
 				/*InStartChannelIndex=*/ 0,
 				/*InEndChannelIndex=*/ 0,
-				*FullDelta,
+				InSnapshot.FullDeltas[ChannelIdx],
 				*Data,
-				/*bInSetKeyOnBoundaries=*/ bSetKeyOnBoundaries);
+				/*bInSetKeyOnBoundaries=*/ bSetKeyOnBoundaries,
+				/*InDefaultInterpolation=*/ DefaultInterp);
 		}
+	}
+
+	void FTimePosingViewportInteractor::OnMovieSceneDataChanged(EMovieSceneDataChangeType InChangeType)
+	{
+		if (bApplyingPending || (PendingControlPoses.IsEmpty() && PendingActorPoses.IsEmpty()))
+		{
+			return;
+		}
+
+		// Control poses.
+		{
+			TArray<FRigControlKey> ToRemove;
+			for (TPair<FRigControlKey, FControlSnapshot>& Pair : PendingControlPoses)
+			{
+				UMovieSceneControlRigParameterSection* Section = Pair.Value.WeakSection.Get();
+				if (!Section)
+				{
+					ToRemove.Add(Pair.Key);
+					continue;
+				}
+				if (Section->GetSignature() == Pair.Value.SectionSignature)
+				{
+					// Section untouched since the drag; keep waiting for the key commit.
+					continue;
+				}
+
+				// The section changed. Apply only if a moved channel now carries a fresh key (value
+				// changed from the pre-drag baseline) at the current frame - that is the committed pose.
+				// Any other change discards the pending pose ("no unrelated changes" guard).
+				const TArrayView<FMovieSceneFloatChannel* const> FloatChannels =
+					Section->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
+				bool bCommitted = false;
+				for (int32 LocalIdx = 0; LocalIdx < Pair.Value.ChannelCount; ++LocalIdx)
+				{
+					if (Pair.Value.FullDeltas[LocalIdx] == 0.0)
+					{
+						continue;
+					}
+					const int32 ChannelIndex = Pair.Value.FirstChannelIndex + LocalIdx;
+					FMovieSceneFloatChannel* const Channel = FloatChannels.IsValidIndex(ChannelIndex)
+						? FloatChannels[ChannelIndex] : nullptr;
+					if (!Channel)
+					{
+						continue;
+					}
+					TMovieSceneChannelData<FMovieSceneFloatValue> ChannelData = Channel->GetData();
+					const int32 KeyIndex = ChannelData.FindKey(Pair.Value.FrameAtStart);
+					if (KeyIndex != INDEX_NONE
+						&& !FMath::IsNearlyEqual((double)ChannelData.GetValues()[KeyIndex].Value, (double)Pair.Value.PreDragValues[LocalIdx]))
+					{
+						bCommitted = true;
+						break;
+					}
+				}
+
+				if (bCommitted)
+				{
+					ApplyControlPose(Pair.Value);
+				}
+				ToRemove.Add(Pair.Key);
+			}
+			for (const FRigControlKey& RemoveKey : ToRemove)
+			{
+				PendingControlPoses.Remove(RemoveKey);
+			}
+		}
+
+		// Actor poses.
+		{
+			TArray<TWeakObjectPtr<UObject>> ToRemove;
+			for (TPair<TWeakObjectPtr<UObject>, FActorSnapshot>& Pair : PendingActorPoses)
+			{
+				UMovieScene3DTransformSection* Section = Pair.Value.WeakSection.Get();
+				if (!Section)
+				{
+					ToRemove.Add(Pair.Key);
+					continue;
+				}
+				if (Section->GetSignature() == Pair.Value.SectionSignature)
+				{
+					continue;
+				}
+
+				const TArrayView<FMovieSceneDoubleChannel* const> DoubleChannels =
+					Section->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
+				bool bCommitted = false;
+				for (int32 ChannelIdx = 0; ChannelIdx < 9 && ChannelIdx < DoubleChannels.Num(); ++ChannelIdx)
+				{
+					if (Pair.Value.FullDeltas[ChannelIdx] == 0.0)
+					{
+						continue;
+					}
+					FMovieSceneDoubleChannel* Channel = DoubleChannels[ChannelIdx];
+					if (!Channel)
+					{
+						continue;
+					}
+					TMovieSceneChannelData<FMovieSceneDoubleValue> ChannelData = Channel->GetData();
+					const int32 KeyIndex = ChannelData.FindKey(Pair.Value.FrameAtStart);
+					if (KeyIndex != INDEX_NONE
+						&& !FMath::IsNearlyEqual(ChannelData.GetValues()[KeyIndex].Value, Pair.Value.PreDragValues[ChannelIdx]))
+					{
+						bCommitted = true;
+						break;
+					}
+				}
+
+				if (bCommitted)
+				{
+					ApplyActorPose(Pair.Value);
+				}
+				ToRemove.Add(Pair.Key);
+			}
+			for (const TWeakObjectPtr<UObject>& RemoveKey : ToRemove)
+			{
+				PendingActorPoses.Remove(RemoveKey);
+			}
+		}
+	}
+
+	void FTimePosingViewportInteractor::OnSequencerTimeChanged()
+	{
+		// The playhead moved - any pending pose was scoped to the old frame, so drop it.
+		InvalidatePending();
+	}
+
+	void FTimePosingViewportInteractor::InvalidatePending()
+	{
+		PendingControlPoses.Reset();
+		PendingActorPoses.Reset();
 	}
 }

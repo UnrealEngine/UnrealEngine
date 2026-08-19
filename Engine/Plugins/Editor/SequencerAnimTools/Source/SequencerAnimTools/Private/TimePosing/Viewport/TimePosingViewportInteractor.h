@@ -7,6 +7,7 @@
 #include "Delegates/IDelegateInstance.h"
 #include "EditMode/ControlRigEditMode.h"
 #include "Misc/FrameNumber.h"
+#include "Misc/Guid.h"
 #include "Rigs/RigHierarchyDefines.h"
 #include "UObject/Object.h"
 #include "UObject/StrongObjectPtr.h"
@@ -20,6 +21,7 @@ class UControlRig;
 class UMovieScene3DTransformSection;
 class UMovieSceneControlRigParameterSection;
 class USceneComponent;
+enum class EMovieSceneDataChangeType;
 
 namespace UE::AIE::TimePosing
 {
@@ -95,30 +97,43 @@ namespace UE::AIE::TimePosing
 		void OnGizmoInteractionStarted(FMultiControlRigElementSelection InteractionKeys, EControlRigInteractionType InteractionType);
 
 		/**
-		 * Called by UTimePosingViewportDelegateProxy::HandleGizmoEnded - computes the per-channel delta
-		 * and applies the weighted Time Posing falloff. When bAutoKeyOnRelease is off, control keys are
-		 * written continuously through the drag, so the key at FrameAtStart is rewound to its pre-drag
-		 * value before the algorithm runs to avoid double-applying.
+		 * Called by UTimePosingViewportDelegateProxy::HandleGizmoEnded - computes the per-control,
+		 * per-channel delta and either applies it (if a key was already committed at the current frame
+		 * during the drag - e.g. continuous autokey) or defers it until a key is committed. See
+		 * OnMovieSceneDataChanged. Time Posing does not create keys itself; it only spreads the falloff
+		 * once the normal keying writes the playhead key.
 		 */
 		void OnGizmoInteractionEnded(FMultiControlRigElementSelection InteractionKeys);
 
 		/**
 		 * Bound to GEditor->OnBeginObjectMovement - fires when a viewport gizmo drag begins on an
-		 * AActor or USceneComponent. Snapshots the 9 transform-section double channel values at
-		 * the current frame.
+		 * AActor or USceneComponent. Snapshots the 9 transform-section double channel values (and the
+		 * section signature) at the current frame.
 		 */
 		void OnActorMovementStarted(UObject& InObject);
 
 		/**
-		 * Bound to GEditor->OnEndObjectMovement - fires when a viewport gizmo drag ends. Computes
-		 * the per-channel delta against the snapshot and applies the weighted Time Posing falloff.
-		 * Sequencer's autokey has already written a key at FrameAtStart by the time this fires, so the
-		 * current-frame key is rewound to its pre-drag value before the algorithm runs to avoid
-		 * double-applying (same guard as the Control Rig path).
+		 * Bound to GEditor->OnEndObjectMovement - fires when a viewport gizmo drag ends. Computes the
+		 * per-channel delta and, as with the Control Rig path, applies it now if the transform section
+		 * was already keyed during the drag (autokey) or defers it until a key is committed.
 		 */
 		void OnActorMovementEnded(UObject& InObject);
 
 	private:
+		/**
+		 * Bound to ISequencer::OnMovieSceneDataChanged while a pose is pending. For each pending
+		 * snapshot whose section signature advanced, applies the stored delta if the pose key is now
+		 * present at the current frame, or discards it if the section changed for some other reason
+		 * (the "no unrelated change" guard). Ignored while bApplyingPending is set (re-entrancy).
+		 */
+		void OnMovieSceneDataChanged(EMovieSceneDataChangeType InChangeType);
+
+		/** Bound to ISequencer::OnGlobalTimeChanged - discards any pending pose (the playhead moved). */
+		void OnSequencerTimeChanged();
+
+		/** Drop any armed/pending snapshots without applying them. */
+		void InvalidatePending();
+
 		UMovieSceneControlRigParameterSection* FindSectionToKey(const TSharedRef<ISequencer>& InSequencer, UControlRig* InRig) const;
 
 		/** @return the actor's RootComponent for an AActor input, or the cast component for a USceneComponent input. */
@@ -135,6 +150,12 @@ namespace UE::AIE::TimePosing
 			int32 ChannelCount = 0;
 			FFrameNumber FrameAtStart;
 			TArray<float> PreDragValues;
+
+			/** Full (weight-1) delta per channel, computed on drag end; 0 for channels that didn't move. */
+			TArray<double> FullDeltas;
+
+			/** Section signature at drag start; used to detect when the pose key gets committed. */
+			FGuid SectionSignature;
 		};
 
 		struct FRigControlKey
@@ -164,12 +185,41 @@ namespace UE::AIE::TimePosing
 			TWeakObjectPtr<UMovieScene3DTransformSection> WeakSection;
 			FFrameNumber FrameAtStart;
 			double PreDragValues[9] = { 0,0,0, 0,0,0, 1,1,1 };
+
+			/** Full (weight-1) delta per channel, computed on drag end; 0 for channels that didn't move. */
+			double FullDeltas[9] = {};
+
+			/** Section signature at drag start; used to detect when the pose key gets committed. */
+			FGuid SectionSignature;
 		};
 
 		TMap<TWeakObjectPtr<UObject>, FActorSnapshot> ActorSnapshots;
 
+		/**
+		 * Poses whose delta was computed on drag-end but whose key had not been committed yet - held
+		 * until OnMovieSceneDataChanged observes the key at the current frame (or discards them). Same
+		 * snapshot structs, now carrying FullDeltas + the drag-start section signature.
+		 */
+		TMap<FRigControlKey, FControlSnapshot> PendingControlPoses;
+		TMap<TWeakObjectPtr<UObject>, FActorSnapshot> PendingActorPoses;
+
+		/**
+		 * Apply one pending pose to its channels: rewind the committed key at FrameAtStart to the
+		 * pre-drag value, then spread the weighted delta (ApplyTimePosingDelta), sealing boundaries if
+		 * enabled. Guarded by bApplyingPending. No-op when the delta on a channel is zero.
+		 */
+		void ApplyControlPose(FControlSnapshot& InSnapshot);
+		void ApplyActorPose(FActorSnapshot& InSnapshot);
+
 		FDelegateHandle BeginObjectMovementHandle;
 		FDelegateHandle EndObjectMovementHandle;
+
+		/** OnMovieSceneDataChanged / OnGlobalTimeChanged subscriptions, live while bound. */
+		FDelegateHandle DataChangedHandle;
+		FDelegateHandle TimeChangedHandle;
+
+		/** Re-entrancy guard: set while ApplyControlPose/ApplyActorPose mutate channels. */
+		bool bApplyingPending = false;
 
 		/** Raw back-pointer to the extension that owns this struct. Set in Start(), valid until Stop(). */
 		FTimePosingSequencerExtension* OwningExtension = nullptr;
