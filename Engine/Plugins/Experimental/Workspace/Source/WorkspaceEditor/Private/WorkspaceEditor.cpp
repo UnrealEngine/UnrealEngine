@@ -493,7 +493,7 @@ TSharedPtr<SDockTab> FWorkspaceEditor::OpenObjectDocument(UObject* InObject, FDo
 
 	if(DocumentObject == nullptr)
 	{
-		UE_LOG(LogWorkspaceEditor, Warning, TEXT("No owning document resolved for '%s'; open/navigation skipped."), *GetNameSafe(InObject));
+		UE_LOGF(LogWorkspaceEditor, Warning, "No owning document resolved for '%ls'; open/navigation skipped.", *GetNameSafe(InObject));
 		return nullptr;
 	}
 
