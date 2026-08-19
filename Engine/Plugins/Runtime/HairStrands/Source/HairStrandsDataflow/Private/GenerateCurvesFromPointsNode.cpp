@@ -19,6 +19,7 @@ FGenerateCurvesFromPointsDataflowNode::FGenerateCurvesFromPointsDataflowNode(con
 	RegisterInputConnection(&NormalAttribute);
 	RegisterInputConnection(&Length);
 	RegisterInputConnection(&NumPoints);
+	RegisterInputConnection(&Thickness).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterOutputConnection(&Collection, &Collection);
 }
 
@@ -55,11 +56,9 @@ void FGenerateCurvesFromPointsDataflowNode::Evaluate(UE::Dataflow::FContext& Con
 	bool bNormalInitialized = false;
 	if (IsConnected(&NormalSampler))
 	{
-		if (const FDataflowVectorSampler* VectorSampler = GetValue(Context, &NormalSampler).TryGet<FDataflowVectorSampler>())
-		{
-			VectorSampler->Sample(BasePositions, Normals);
-			bNormalInitialized = true;
-		}
+		const FDataflowVectorSampler& VectorSampler = GetValue(Context, &NormalSampler);
+		VectorSampler.Sample(BasePositions, Normals);
+		bNormalInitialized = true;
 	}
 
 	if (!bNormalInitialized)
@@ -125,7 +124,7 @@ void FGenerateCurvesFromPointsDataflowNode::Evaluate(UE::Dataflow::FContext& Con
 
 	const TArray<int32> GeometryCurveOffsets = { NumInputPoints };
 	const TArray<FString> GeometryGroupNames = { GeometryGroupName };
-	const TArray<float> GeometryCurveThickness = { Thickness };
+	const TArray<float> GeometryCurveThickness = { FMath::Max(0.f, GetValue(Context, &Thickness)) };
 
 	GeometryCollection::Facades::FCollectionCurveGeometryFacade CurveFacade(OutCollection);
 	CurveFacade.InitCurvesCollection(PointRestPositions, CurvePointOffsets, GeometryCurveOffsets, GeometryGroupNames, GeometryCurveThickness, CurveSourceIndices);

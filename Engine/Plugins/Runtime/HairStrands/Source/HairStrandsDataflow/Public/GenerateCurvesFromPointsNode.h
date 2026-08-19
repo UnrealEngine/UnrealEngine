@@ -20,7 +20,6 @@ struct FGenerateCurvesFromPointsDataflowNode : public FDataflowNode
 	GENERATED_BODY()
 
 	DATAFLOW_NODE_DEFINE_INTERNAL(FGenerateCurvesFromPointsDataflowNode, "GenerateCurvesFromPoints", "Groom", "Normal Sampler Hair Groom")
-	//DATAFLOW_NODE_RENDER_TYPE("GuidesRender", FName("FGroomCollection"), "Collection")
 
 public:
 	FGenerateCurvesFromPointsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
@@ -41,7 +40,7 @@ private:
 
 	/** Sampler to get the extrusion direction from. Will be used in priority over the NormalAttribute property if connected */
 	UPROPERTY(EditAnywhere, Category = "Direction", meta = (DataflowInput, DisplayName = "Normal Sampler"))
-	FDataflowSamplerTypes NormalSampler;
+	FDataflowVectorSampler NormalSampler;
 
 	/** Name of the Vector3 attribute on the input Points that provides the extrusion direction. Ignored if the NormalSampler is connected */
 	UPROPERTY(EditAnywhere, Category = "Direction", meta = (DataflowInput, DisplayName = "Normal Attribute"))
@@ -59,7 +58,7 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Curve", meta = (DisplayName = "Geometry Group"))
 	FString GeometryGroupName = FString(TEXT("Guides"));
 
-	/** Rendered thickness of the generated curves. */
-	UPROPERTY(EditAnywhere, Category = "Curve", meta = (ClampMin = "0.0", UIMin = "0.0", DisplayName = "Thickness"))
+	/** Width of the ribbon extruded around each curve; controls the rendered strand thickness. */
+	UPROPERTY(EditAnywhere, Category = "Curve", meta = (DataflowInput, ClampMin = "0.0", UIMin = "0.0", DisplayName = "Width"))
 	float Thickness = 0.01f;
 };
