@@ -66,6 +66,12 @@
 #include "Module/UAFMeshTransformComponent.h"
 #include "Script/UAFRigVMComponent.h"
 #include "String/ParseTokens.h"
+#include "EdGraph/RigVMEdGraphNode.h"
+#include "AnimNextEdGraphNode.h"
+#include "WorkspaceNavigation.h"
+#include "UAFVariableNavigationRequest.h"
+#include "UAFNavigationToken.h"
+#include "Logging/TokenizedMessage.h"
 
 #if WITH_EDITOR
 #include "FileHelpers.h"
@@ -1069,6 +1075,8 @@ void UUAFRigVMAssetEditorData::ForEachBindingProperty(const UStruct* InMatchType
 				continue;
 			}
 
+			URigVMEdGraphNode* EdNode = UE::UAF::UncookedOnly::FUtils::FindEdNodeForModelNode(Node);
+
 			for (const URigVMPin* Pin : Node->GetPins())
 			{
 				// Traits are deprecated; their bindables aren't supported by variable rename/replace.
@@ -1082,7 +1090,35 @@ void UUAFRigVMAssetEditorData::ForEachBindingProperty(const UStruct* InMatchType
 						PinStructValue.InitializeAs(PinStruct);
 						PinStruct->ImportText(*DefaultValue, PinStructValue.GetMutableMemory(), nullptr, PPF_SerializedAsImportText, nullptr, PinStruct->GetName());
 
-						UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(PinStructValue, InMatchType, InVisitor, Pin);
+						const FString PinSegmentPath = Pin->GetSegmentPath(true);
+						UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(PinStructValue, InMatchType, [&InVisitor, EdNode, &PinSegmentPath](const void* NodeMemory, const UE::UAF::UncookedOnly::FUAFBindingSite& Site)
+						{
+							// Wrap the visitor to allow for attaching and populating correct navigation request
+							UE::UAF::UncookedOnly::FUAFBindingSite NavigableSite = Site;
+
+							if (EdNode != nullptr)
+							{
+								NavigableSite.BuildNavigationRequest = [EdNode, PinSegmentPath, PropertyPath = Site.PropertyPath]()
+								{
+									FString FullPath = PinSegmentPath;
+									if (!PropertyPath.IsEmpty())
+									{
+										FullPath += TEXT(".") + PropertyPath;
+									}
+									return FWorkspaceNavigationRequest::MakeForDetails(EdNode, FullPath);
+								};
+							}
+							else
+							{
+								// Nothing focusable here, so opt out of the default and let the warning stay anchored to the node.
+								NavigableSite.BuildNavigationRequest = []()
+								{
+									return TInstancedStruct<FWorkspaceNavigationRequest>();
+								};
+							}
+
+							InVisitor(NodeMemory, NavigableSite);
+						}, Pin);
 					}
 				}
 			}
@@ -1216,8 +1252,25 @@ void UUAFRigVMAssetEditorData::ValidateBindings(const FAnimNextRigVMAssetCompile
 
 	const UObject* ThisAsset = FUtils::GetAsset<UUAFRigVMAsset>(this);
 
+	auto ReportBindingDiagnostic = [&InContext, this](const FUAFBindingSite& InSite, const FText& InMessageText)
+	{
+		const TInstancedStruct<FWorkspaceNavigationRequest> Navigation = InSite.BuildNavigationRequest ? InSite.BuildNavigationRequest() : FWorkspaceNavigationRequest::MakeForDetails(InSite.GetOwningObject(), InSite.PropertyPath);
+		UObject* NavigationObject = Navigation.IsValid() ? Navigation.Get<FWorkspaceNavigationRequest>().NavigationObject.Get() : nullptr;
+		if (NavigationObject != nullptr)
+		{
+			const TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(EMessageSeverity::Warning);
+			Message->AddToken(FTextToken::Create(InMessageText));
+			Message->AddToken(FUAFNavigationToken::Create(NavigationObject, Navigation, FText::FromString(InSite.GetBindablePath())));
+			HandleMessageFromCompiler(Message, true);
+		}
+		else
+		{
+			InContext.Warning(const_cast<UObject*>(InSite.GetOwningObject()), LOCTEXT("BindingInvalidFallback", "{0} @@"), InMessageText);
+		}
+	};
+
 	// Variable / sub-property bindings, and bindable-hosted function sources.
-	ForEachBindingProperty<FUAFPropertyBinding>([&InContext, ThisAsset](const FUAFPropertyBinding& InBinding, const FUAFBindingSite& InSite)
+	ForEachBindingProperty<FUAFPropertyBinding>([&ReportBindingDiagnostic, ThisAsset](const FUAFPropertyBinding& InBinding, const FUAFBindingSite& InSite)
 	{
 		const FAnimNextParamType TargetType = FBindableValueBase::GetBindableValueType(InSite.GetBindableType(), InSite.GetOwningBindable());
 		FName ResolvedFunctionName;
@@ -1226,12 +1279,13 @@ void UUAFRigVMAssetEditorData::ValidateBindings(const FAnimNextRigVMAssetCompile
 		{
 			// Prefer the resolved name if available otherwise fall back to the binding's stored (bind-time) label
 			const FString SourceLabel = ResolvedFunctionName.IsNone() ? InBinding.GetSourceLabel() : ResolvedFunctionName.ToString();
-			InContext.Warning(const_cast<UObject*>(InSite.GetOwningObject()), LOCTEXT("BindingInvalid", "Binding '{0}' on {1}: {2} @@"), FText::FromString(SourceLabel), FText::FromString(InSite.GetBindablePath()), BindingPropertyUtils::Validation::ResultToText(ValidationResult));
+			const FText MessageText = FText::Format(LOCTEXT("BindingInvalid", "Binding '{0}' on {1}: {2}"), FText::FromString(SourceLabel), FText::FromString(InSite.GetBindablePath()), BindingPropertyUtils::Validation::ResultToText(ValidationResult));
+			ReportBindingDiagnostic(InSite, MessageText);
 		}
 	});
 
 	// Backwards compat for standalone function calls (trait CallFunction, StateTree-task/condition)
-	ForEachBindingProperty<FAnimNextFunctionReference>([&InContext, ThisAsset](const FAnimNextFunctionReference& InReference, const FUAFBindingSite& InSite)
+	ForEachBindingProperty<FAnimNextFunctionReference>([&ReportBindingDiagnostic, ThisAsset](const FAnimNextFunctionReference& InReference, const FUAFBindingSite& InSite)
 	{
 		if (InSite.GetOwningBindable() != nullptr || InReference.IsNone())
 		{
@@ -1244,12 +1298,13 @@ void UUAFRigVMAssetEditorData::ValidateBindings(const FAnimNextRigVMAssetCompile
 		{
 			// Prefer the resolved current name; fall back to the reference's stored bind-time debug name when unresolved.
 			const FString SourceLabel = ResolvedFunctionName.IsNone() ? InReference.GetDebugName() : ResolvedFunctionName.ToString();
-			InContext.Warning(const_cast<UObject*>(InSite.GetOwningObject()), LOCTEXT("BindingInvalid", "Binding '{0}' on {1}: {2} @@"), FText::FromString(SourceLabel), FText::FromString(InSite.GetBindablePath()), BindingPropertyUtils::Validation::ResultToText(ValidationResult));
+			const FText MessageText = FText::Format(LOCTEXT("BindingInvalid", "Binding '{0}' on {1}: {2}"), FText::FromString(SourceLabel), FText::FromString(InSite.GetBindablePath()), BindingPropertyUtils::Validation::ResultToText(ValidationResult));
+			ReportBindingDiagnostic(InSite, MessageText);
 		}
 	});
 
 	// FBindableStruct with no valid StructClass/constant
-	ForEachBindingProperty<FBindableStruct>([&InContext](const FBindableStruct& InBindable, const FUAFBindingSite& InSite)
+	ForEachBindingProperty<FBindableStruct>([&ReportBindingDiagnostic](const FBindableStruct& InBindable, const FUAFBindingSite& InSite)
 	{
 		if (InBindable.GetStructClass() == nullptr && !InBindable.GetConstantValue().IsValid() && InBindable.GetBinding() == nullptr)
 		{
@@ -1262,16 +1317,18 @@ void UUAFRigVMAssetEditorData::ValidateBindings(const FAnimNextRigVMAssetCompile
 				return;
 			}
 
-			InContext.Warning(const_cast<UObject*>(InSite.GetOwningObject()), LOCTEXT("BindableStructUnresolvedType", "Bindable struct '{0}' has no struct type — set its StructClass where the property is declared, or add meta=(BindableStructType=\"...\") @@"), FText::FromString(InSite.GetBindablePath()));
+			const FText MessageText = FText::Format(LOCTEXT("BindableStructUnresolvedType", "Bindable struct '{0}' has no struct type — set its StructClass where the property is declared, or add meta=(BindableStructType=\"...\")"), FText::FromString(InSite.GetBindablePath()));
+			ReportBindingDiagnostic(InSite, MessageText);
 		}
 	});
 
 	// FBindableEnum with no EnumClass (its int32 constant carries no type)
-	ForEachBindingProperty<FBindableEnum>([&InContext](const FBindableEnum& InBindable, const FUAFBindingSite& InSite)
+	ForEachBindingProperty<FBindableEnum>([&ReportBindingDiagnostic](const FBindableEnum& InBindable, const FUAFBindingSite& InSite)
 	{
 		if (InBindable.GetEnumClass() == nullptr && InBindable.GetBinding() == nullptr)
 		{
-			InContext.Warning(const_cast<UObject*>(InSite.GetOwningObject()), LOCTEXT("BindableEnumUnresolvedType", "Bindable enum '{0}' has no enum type — set its EnumClass where the property is declared @@"), FText::FromString(InSite.GetBindablePath()));
+			const FText MessageText = FText::Format(LOCTEXT("BindableEnumUnresolvedType", "Bindable enum '{0}' has no enum type — set its EnumClass where the property is declared"), FText::FromString(InSite.GetBindablePath()));
+			ReportBindingDiagnostic(InSite, MessageText);
 		}
 	});
 }
@@ -3464,15 +3521,29 @@ void UUAFRigVMAssetEditorData::HandleReportFromCompiler(EMessageSeverity::Type I
 	UUAFRigVMAsset* Asset = UE::UAF::UncookedOnly::FUtils::GetAsset<UUAFRigVMAsset>(this);
 	FCompilerResultsLog& Log = UE::UAF::UncookedOnly::FCompilationScope::GetLogForObject(Asset);
 
+	// Resolve the subject to its editor-graph counterpart; a pin resolves to itself so the token can focus its details row.
 	UObject* SubjectForMessage = InSubject;
-	if(URigVMNode* ModelNode = Cast<URigVMNode>(SubjectForMessage))
+	UEdGraphPin* PinForMessage = nullptr;
+	URigVMPin* ModelPin = Cast<URigVMPin>(InSubject);
+	URigVMNode* ModelNode = ModelPin ? ModelPin->GetNode() : Cast<URigVMNode>(InSubject);
+
+	if(ModelNode)
 	{
-		if(URigVMNode* OriginalModelNode = Cast<URigVMNode>(Log.FindSourceObject(ModelNode)))
+		UObject* SourceObject = Log.FindSourceObject(ModelNode);
+		if(URigVMNode* OriginalModelNode = Cast<URigVMNode>(SourceObject))
 		{
 			URigVMEdGraphNode* EdGraphNode = UE::UAF::UncookedOnly::FUtils::FindEdNodeForModelNode(OriginalModelNode);
 			if (EdGraphNode)
 			{
-				SubjectForMessage = EdGraphNode;
+			    SubjectForMessage = EdGraphNode;
+			    if(ModelPin)
+			    {
+				    PinForMessage = EdGraphNode->FindGraphPinFromModelPin(ModelPin, true);
+				    if(PinForMessage == nullptr)
+				    {
+					    PinForMessage = EdGraphNode->FindGraphPinFromModelPin(ModelPin, false);
+				    }
+			    }
 			}
 		}
 	}
@@ -3488,7 +3559,7 @@ void UUAFRigVMAssetEditorData::HandleReportFromCompiler(EMessageSeverity::Type I
 
 		if(InMessage.Contains(TEXT("@@")))
 		{
-			Message = Log.Error(*InMessage, SubjectForMessage);
+			Message = PinForMessage ? Log.Error(*InMessage, PinForMessage) : Log.Error(*InMessage, SubjectForMessage);
 		}
 		else
 		{
@@ -3500,7 +3571,7 @@ void UUAFRigVMAssetEditorData::HandleReportFromCompiler(EMessageSeverity::Type I
 	{
 		if(InMessage.Contains(TEXT("@@")))
 		{
-			Message = Log.Warning(*InMessage, SubjectForMessage);
+			Message = PinForMessage ? Log.Warning(*InMessage, PinForMessage) : Log.Warning(*InMessage, SubjectForMessage);
 		}
 		else
 		{
@@ -3511,7 +3582,7 @@ void UUAFRigVMAssetEditorData::HandleReportFromCompiler(EMessageSeverity::Type I
 	{
 		if(InMessage.Contains(TEXT("@@")))
 		{
-			Message = Log.Note(*InMessage, SubjectForMessage);
+			Message = PinForMessage ? Log.Note(*InMessage, PinForMessage) : Log.Note(*InMessage, SubjectForMessage);
 		}
 		else
 		{
@@ -3737,9 +3808,13 @@ FInstancedPropertyBag UUAFRigVMAssetEditorData::GenerateCombinedPropertyBag(cons
 	TArray<TConstArrayView<uint8>> PropertyDefaultValues;
 	// Required to keep default values from being freed
 	TArray<FInstancedPropertyBag> GeneratedPropertyBags;
+	TMap<FName, TWeakObjectPtr<const UObject>> PropertySourceByName;
+
+	// Flag set in case any properties to be combined overlap, if true will prevent combined property bag from being populated
+	bool bHasOverlappingProperties = false;
 
 	// Checks whether or not the provided property name has already been added to PropertyDescriptions, in which case there is an overlap that cannot be resolved
-	auto HasOverlappingPropertyName = [&PropertyDescriptions, &InCompileContext, Asset](const FName& PropertyNameToAdd, const UObject* SourceObject) -> bool
+	auto HasOverlappingPropertyName = [this, &PropertyDescriptions, &bHasOverlappingProperties, &PropertySourceByName, Asset](const FName& PropertyNameToAdd, const UObject* SourceObject) -> bool
 	{
 		const bool bPropertyWithSameNameAlreadyExists = PropertyDescriptions.ContainsByPredicate([&PropertyNameToAdd](const FPropertyBagPropertyDesc& ExistingDesc)
 		{
@@ -3748,13 +3823,36 @@ FInstancedPropertyBag UUAFRigVMAssetEditorData::GenerateCombinedPropertyBag(cons
 
 		if (bPropertyWithSameNameAlreadyExists)
 		{
-			InCompileContext.GetAssetCompileContext().Error(Asset, LOCTEXT("DuplicateVariableEntries", "Variable(s) with overlapping Name {0} found in {1}"), FText::FromName(PropertyNameToAdd), FText::FromString(SourceObject->GetPathName()));
+			bHasOverlappingProperties = true;
+
+			// Both conflicting variables get a link, so either can be navigated to; per-source GUIDs tell the two apart.
+			UE::UAF::UncookedOnly::IAnimNextUncookedOnlyModule& UncookedModule = UE::UAF::UncookedOnly::IAnimNextUncookedOnlyModule::Get();
+			const TWeakObjectPtr<const UObject>* ExistingSourcePtr = PropertySourceByName.Find(PropertyNameToAdd);
+			const UObject* ExistingSource = ExistingSourcePtr ? ExistingSourcePtr->Get() : nullptr;
+			const FGuid ExistingEntryGuid = ExistingSource ? UncookedModule.GetVariableGuidByName(PropertyNameToAdd, ExistingSource) : FGuid();
+			const FGuid NewEntryGuid = UncookedModule.GetVariableGuidByName(PropertyNameToAdd, SourceObject);
+
+			auto MakeNavToken = [Asset](FName InName, const FGuid& InGuid, const FText& InLabel) -> TSharedRef<IMessageToken>
+			{
+				FUAFVariableNavigationRequest Request;
+				Request.EntryGuid = InGuid;
+				Request.VariableName = InName;
+				Request.NavigationObject = Asset;
+				return FUAFNavigationToken::Create(Asset, TInstancedStruct<FUAFVariableNavigationRequest>::Make(Request), InLabel);
+			};
+
+			const TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(EMessageSeverity::Error);
+			Message->AddToken(FTextToken::Create(FText::Format(LOCTEXT("DuplicateVariableEntriesPrefix", "Variable '{0}' has an overlapping name, defined in both "), FText::FromName(PropertyNameToAdd))));
+			Message->AddToken(MakeNavToken(PropertyNameToAdd, ExistingEntryGuid, FText::FromString(GetNameSafe(ExistingSource))));
+			Message->AddToken(FTextToken::Create(LOCTEXT("DuplicateVariableEntriesConjunction", " and ")));
+			Message->AddToken(MakeNavToken(PropertyNameToAdd, NewEntryGuid, FText::FromString(GetNameSafe(SourceObject))));
+			HandleMessageFromCompiler(Message, true);
 		}
 
 		return bPropertyWithSameNameAlreadyExists;
 	};
 
-	auto AddInstancedPropertyBag = [this, &PropertyDescriptions, &PropertyDefaultValues, &InCompileContext, Asset, &HasOverlappingPropertyName](const FInstancedPropertyBag& InPropertyBag, const UObject* SourceAsset, bool bValidateProperties = false)
+	auto AddInstancedPropertyBag = [this, &PropertyDescriptions, &PropertyDefaultValues, &PropertySourceByName, &InCompileContext, Asset, &HasOverlappingPropertyName](const FInstancedPropertyBag& InPropertyBag, const UObject* SourceAsset, bool bValidateProperties = false)
 	{
 		if(const UPropertyBag* PropertyBag = InPropertyBag.GetPropertyBagStruct())
 		{
@@ -3769,6 +3867,7 @@ FInstancedPropertyBag UUAFRigVMAssetEditorData::GenerateCombinedPropertyBag(cons
 					{
 						PropertyDescriptions.Add(Desc);
 						PropertyDefaultValues.Add(TConstArrayView<uint8>(InPropertyBag.GetValue().GetMemory() + Desc.CachedProperty->GetOffset_ForInternal(), Desc.CachedProperty->GetSize()));
+						PropertySourceByName.Add(Desc.Name, SourceAsset);
 					}
 				}
 			}
@@ -3814,7 +3913,7 @@ FInstancedPropertyBag UUAFRigVMAssetEditorData::GenerateCombinedPropertyBag(cons
 				const FRigVMTemplateArgumentType RigVMArgumentType = ParamType.ToRigVMTemplateArgument();
 				if (!RigVMArgumentType.IsValid() || RigVMArgumentType.IsUnknownType())
 				{
-					InCompileContext.GetAssetCompileContext().Error(Asset, LOCTEXT("InvalidNativeVariableType", "@@ Variable '{0}' from '{1}' has unsupported variable type '{2}'"), FText::FromName(PropertyInfo.Property->GetFName()),  FText::FromName(ReferencedStruct->GetFName()), FText::FromString(ParamType.ToString()));
+					InCompileContext.GetAssetCompileContext().VariableError(PropertyInfo.Property->GetFName(), LOCTEXT("InvalidNativeVariableType", "from '{0}' has unsupported variable type '{1}'"), FText::FromName(ReferencedStruct->GetFName()), FText::FromString(ParamType.ToString()));
 					continue;
 				}
 
@@ -3822,6 +3921,7 @@ FInstancedPropertyBag UUAFRigVMAssetEditorData::GenerateCombinedPropertyBag(cons
 				{
 					PropertyDescriptions.Add(FPropertyBagPropertyDesc(PropertyInfo.Property->GetFName(), PropertyInfo.Property));
 					PropertyDefaultValues.Add(TConstArrayView<uint8>(StructInstance.GetMemory() + PropertyInfo.Property->GetOffset_ForInternal(), PropertyInfo.Property->GetSize()));
+					PropertySourceByName.Add(PropertyInfo.Property->GetFName(), ReferencedStruct);
 				}
 			}
 		}
@@ -3837,6 +3937,7 @@ FInstancedPropertyBag UUAFRigVMAssetEditorData::GenerateCombinedPropertyBag(cons
 					PropertyDescriptions.Add(PropertyDesc);
 					TConstArrayView<uint8> DefaultValueMemory(ExternalVariable.GetMemory(), ExternalVariable.GetProperty()->GetSize());
 					PropertyDefaultValues.Add(DefaultValueMemory);
+					PropertySourceByName.Add(ExternalVariable.GetName(), InReferencedVariableSource);
 				}
 			}
 		}

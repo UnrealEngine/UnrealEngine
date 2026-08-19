@@ -11,6 +11,10 @@
 namespace UE::Workspace
 {
 
+void SGraphDocument::PrivateRegisterAttributes(FSlateAttributeInitializer&)
+{
+}
+
 void SGraphDocument::Construct(const FArguments& InArgs, TSharedRef<FWorkspaceEditor> InHostingApp, const FWorkspaceDocument& InWorkspaceDocument)
 {
 	HostingAppPtr = InHostingApp;

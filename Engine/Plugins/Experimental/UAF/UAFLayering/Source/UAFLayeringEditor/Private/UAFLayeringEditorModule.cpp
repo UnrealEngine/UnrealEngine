@@ -66,6 +66,27 @@ void FUAFLayeringEditorModule::StartupModule()
 
 	UE::Workspace::IWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::Get().LoadModuleChecked<UE::Workspace::IWorkspaceEditorModule>("WorkspaceEditor");
 	WorkspaceEditorModule.RegisterObjectDocumentType(UUAFLayerStack::StaticClass()->GetClassPathName(), LayerStackDocumentArgs);
+
+	// Navigating to a UUAFLayer opens its owning stack's document and selects the layer
+	UE::Workspace::FDocumentSubObjectArgs LayerSubObjectArgs;
+	LayerSubObjectArgs.OnGetDocumentForSubObject = UE::Workspace::FOnGetDocumentForSubObject::CreateLambda([](const UObject* InObject) -> UObject*
+		{
+			if (const UUAFLayer* Layer = Cast<UUAFLayer>(InObject))
+			{
+				return Layer->GetTypedOuter<UUAFLayerStack>();
+			}
+			return nullptr;
+		});
+	LayerSubObjectArgs.OnPostDocumentOpenedForSubObject = UE::Workspace::FOnPostDocumentOpenedForSubObject::CreateLambda([](const UE::Workspace::FWorkspaceEditorContext& InContext, TSharedRef<SWidget> InWidget, UObject* InObject)
+		{
+			if (UUAFLayer* Layer = Cast<UUAFLayer>(InObject))
+			{
+				check(InWidget->GetWidgetClass().GetWidgetType() == UE::UAF::Layering::SLayerStack::StaticWidgetClass().GetWidgetType());
+				StaticCastSharedRef<UE::UAF::Layering::SLayerStack>(InWidget)->SelectLayer(Layer);
+			}
+		});
+	WorkspaceEditorModule.RegisterDocumentSubObjectType(UUAFLayer::StaticClass()->GetClassPathName(), LayerSubObjectArgs);
+
 	WorkspaceEditorModule.RegisterWorkspaceItemDetails(UE::Workspace::FOutlinerItemDetailsId(FUAFLayerStackWorkspaceOutlinerData::StaticStruct()->GetFName()), MakeShared<UE::UAF::LayeringEditor::ULayerStackItemDetails>());
 	WorkspaceEditorModule.RegisterWorkspaceItemDetails(UE::Workspace::FOutlinerItemDetailsId(FUAFLayerStackLayerOutlinerData::StaticStruct()->GetFName()), MakeShared<UE::UAF::LayeringEditor::ULayerStackLayerItemDetails>());
 	
@@ -102,6 +123,7 @@ void FUAFLayeringEditorModule::ShutdownModule()
 		if (UE::Workspace::IWorkspaceEditorModule* WorkspaceEditorModule = FModuleManager::Get().GetModulePtr<UE::Workspace::IWorkspaceEditorModule>("WorkspaceEditor"))
 		{
 			WorkspaceEditorModule->UnregisterObjectDocumentType(UUAFLayerStack::StaticClass()->GetClassPathName());
+			WorkspaceEditorModule->UnregisterDocumentSubObjectType(UUAFLayer::StaticClass()->GetClassPathName());
 			WorkspaceEditorModule->UnregisterWorkspaceItemDetails(UE::Workspace::FOutlinerItemDetailsId(FUAFLayerStackWorkspaceOutlinerData::StaticStruct()->GetFName()));
 			WorkspaceEditorModule->UnregisterWorkspaceItemDetails(UE::Workspace::FOutlinerItemDetailsId(FUAFLayerStackLayerOutlinerData::StaticStruct()->GetFName()));
 			WorkspaceEditorModule->UnregisterViewportControllerFactory(UUAFLayerStack::StaticClass());

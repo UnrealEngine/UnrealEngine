@@ -40,6 +40,8 @@ public:
 	
 class SLayerStack : public SCompoundWidget
 {
+	SLATE_DECLARE_WIDGET_API(SLayerStack, SCompoundWidget, UE_API)
+
 public:
 	SLATE_BEGIN_ARGS(SLayerStack) {}
 		SLATE_ARGUMENT(UUAFLayerStack*, LayerStack)
@@ -50,6 +52,8 @@ public:
 	UE_API void Construct(const FArguments& InArgs);
 	UE_API virtual ~SLayerStack() override;
 	UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+
+	UE_API void SelectLayer(UUAFLayer* InLayer) const;
 	
 	void RefreshListView() const;
 

@@ -3,6 +3,10 @@
 #include "AnimNextStateTreeEditorModule.h"
 
 #include "AnimNextStateTree.h"
+#include "StateTreeState.h"
+#include "StateTreeViewModel.h"
+#include "TimerManager.h"
+#include "UAFStateTreeNavigationRequest.h"
 #include "ContextObjectStore.h"
 #include "EditorModeManager.h"
 #include "StateTree.h"
@@ -203,6 +207,59 @@ void FAnimNextStateTreeEditorModule::StartupModule()
 	
 	WorkspaceEditorModule.RegisterObjectDocumentType(UAnimNextStateTree::StaticClass()->GetClassPathName(), StateTreeDocumentArgs);
 
+	Workspace::FDocumentSubObjectArgs StateSubObjectArgs;
+	StateSubObjectArgs.OnGetDocumentForSubObject = Workspace::FOnGetDocumentForSubObject::CreateLambda([](const UObject* InObject) -> UObject*
+	{
+		// Document object to open for an individual State is its owning StateTre
+		if (const UStateTreeState* State = Cast<UStateTreeState>(InObject))
+		{
+			return State->GetTypedOuter<UAnimNextStateTree>();
+		}
+		return nullptr;
+	});
+	StateSubObjectArgs.OnPostDocumentOpenedForSubObject = Workspace::FOnPostDocumentOpenedForSubObject::CreateLambda([](const Workspace::FWorkspaceEditorContext& InContext, TSharedRef<SWidget> InWidget, UObject* InObject)
+	{
+		// Handle workspace navigation for UAF state-trees directly, as StateTree editor itself has no knowledge of the Workspace Editor (and its navigation) at the moment
+
+		UStateTreeState* State = Cast<UStateTreeState>(InObject);
+		UStateTree* StateTree = State ? State->GetTypedOuter<UStateTree>() : nullptr;
+		UStateTreeEditingSubsystem* EditingSubsystem = GEditor ? GEditor->GetEditorSubsystem<UStateTreeEditingSubsystem>() : nullptr;
+		if (!State || !StateTree || !EditingSubsystem)
+		{
+			return;
+		}
+
+		const TSharedRef<FStateTreeViewModel> ViewModel = EditingSubsystem->FindOrAddViewModel(StateTree);
+
+		const FUAFStateTreeNavigationRequest* NavigationRequest = InContext.WorkspaceEditor->GetPendingNavigation<FUAFStateTreeNavigationRequest>();
+		if (NavigationRequest && NavigationRequest->NavigationObject.Get() == State)
+		{
+			const FPropertyBindingPath BindingPath = NavigationRequest->BindingPath;
+			InContext.WorkspaceEditor->ClearPendingNavigationRequest();
+
+			
+			ViewModel->SetSelection(State);
+
+			if (GEditor)
+			{
+				// Previous ::SetSelction call will update the DetailsView, which requires to be populated before ::BringBindingPathToFocus can be called, thus delay until next frame
+				const TWeakPtr<FStateTreeViewModel> WeakViewModel = ViewModel.ToWeakPtr();
+				GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateLambda([WeakViewModel, BindingPath]()
+				{
+					if (const TSharedPtr<FStateTreeViewModel> PinnedViewModel = WeakViewModel.Pin())
+					{
+						PinnedViewModel->BringBindingPathToFocus(BindingPath);
+					}
+				}));
+			}
+		}
+		else
+		{
+			ViewModel->SetSelection(State);
+		}
+	});
+	WorkspaceEditorModule.RegisterDocumentSubObjectType(UStateTreeState::StaticClass()->GetClassPathName(), StateSubObjectArgs);
+
 	class FStateTreeAssetOutlinerItemDetails : public Workspace::IWorkspaceOutlinerItemDetails
 	{
 	public:
@@ -383,6 +440,7 @@ void FAnimNextStateTreeEditorModule::ShutdownModule()
 		if(Workspace::IWorkspaceEditorModule* WorkspaceEditorModule = FModuleManager::Get().GetModulePtr<Workspace::IWorkspaceEditorModule>("WorkspaceEditor"))
 		{
 				WorkspaceEditorModule->UnregisterObjectDocumentType(UAnimNextStateTree::StaticClass()->GetClassPathName());
+				WorkspaceEditorModule->UnregisterDocumentSubObjectType(UStateTreeState::StaticClass()->GetClassPathName());
 				WorkspaceEditorModule->UnregisterWorkspaceItemDetails(Workspace::FOutlinerItemDetailsId(FAnimNextStateTreeOutlinerData::StaticStruct()->GetFName()));
 				WorkspaceEditorModule->UnregisterWorkspaceItemDetails(Workspace::FOutlinerItemDetailsId(FAnimNextStateTreeStateOutlinerData::StaticStruct()->GetFName()));
 		}

@@ -2257,7 +2257,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 	Workspace::FDocumentSubObjectArgs GraphNodeSubObjectArgs;
 	GraphNodeSubObjectArgs.OnGetDocumentForSubObject = Workspace::FOnGetDocumentForSubObject::CreateLambda([](const UObject* InObject) -> UObject*
 	{
-		if(const UAnimNextEdGraphNode* EdGraphNode = Cast<UAnimNextEdGraphNode>(InObject))
+		if(const URigVMEdGraphNode* EdGraphNode = Cast<URigVMEdGraphNode>(InObject))
 		{
 			return EdGraphNode->GetTypedOuter<UAnimNextEdGraph>();
 		}
@@ -2265,7 +2265,7 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 	});
 	GraphNodeSubObjectArgs.OnPostDocumentOpenedForSubObject = Workspace::FOnPostDocumentOpenedForSubObject::CreateLambda([](const Workspace::FWorkspaceEditorContext& InContext, TSharedRef<SWidget> InWidget, UObject* InObject)
 	{
-		if(UAnimNextEdGraphNode* EdGraphNode = Cast<UAnimNextEdGraphNode>(InObject))
+		if(URigVMEdGraphNode* EdGraphNode = Cast<URigVMEdGraphNode>(InObject))
 		{
 			check(InWidget->GetType() == TEXT("SGraphEditor"));
 			TSharedPtr<SGraphEditor> GraphEditor = StaticCastSharedRef<SGraphEditor>(InWidget);
@@ -2274,6 +2274,8 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 	});
 
 	WorkspaceEditorModule.RegisterDocumentSubObjectType(FTopLevelAssetPath(TEXT("/Script/UAFUncookedOnly.AnimNextEdGraphNode")), GraphNodeSubObjectArgs);
+	// Sub-object args are looked up by the object's exact class path, so nodes left as a plain URigVMEdGraphNode need their own entry.
+	WorkspaceEditorModule.RegisterDocumentSubObjectType(URigVMEdGraphNode::StaticClass()->GetClassPathName(), GraphNodeSubObjectArgs);
 
 	// Shared variables
 	{
@@ -2344,6 +2346,10 @@ void FAnimNextEditorModule::UnregisterWorkspaceDocumentTypes()
 		WorkspaceEditorModule.UnregisterObjectDocumentType(SharedVariablesTopLevelAssetPath);
 		WorkspaceEditorModule.UnregisterObjectDocumentType(NotifyHandlerTopLevelAssetPath);
 		WorkspaceEditorModule.UnregisterDocumentSubObjectType(FTopLevelAssetPath(TEXT("/Script/UAFUncookedOnly.AnimNextEdGraphNode")));
+		if (UObjectInitialized())
+		{
+			WorkspaceEditorModule.UnregisterDocumentSubObjectType(URigVMEdGraphNode::StaticClass()->GetClassPathName());
+		}
 	}
 }
 

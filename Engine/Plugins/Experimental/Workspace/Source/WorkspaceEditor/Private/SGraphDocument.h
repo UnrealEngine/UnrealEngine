@@ -18,6 +18,8 @@ namespace UE::Workspace
 // Wrapper widget for a graph editor
 class SGraphDocument : public SCompoundWidget
 {
+	SLATE_DECLARE_WIDGET(SGraphDocument, SCompoundWidget)
+
 	SLATE_BEGIN_ARGS(SGraphDocument) {}
 
 	SLATE_EVENT(FOnCreateActionMenu, OnCreateActionMenu)

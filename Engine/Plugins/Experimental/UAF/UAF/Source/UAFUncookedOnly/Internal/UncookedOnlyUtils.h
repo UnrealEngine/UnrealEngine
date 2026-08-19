@@ -48,6 +48,7 @@ class URigVMUnitNode;
 class UAnimNextControllerBase;
 class URigVMCollapseNode;
 class URigVMVariableNode;
+class URigVMEdGraphNode;
 
 namespace UE::UAF
 {
@@ -339,6 +340,8 @@ struct FUtils
 	static UE_API void PreloadVariableReferenceAssets(const UEdGraphPin* InVariablePin);
 	
 	/** Attempt to find the EdGraph Node which corresponds to the provided ModelNode */
+
+	/** Finds the editor node representing a model node. Null for a node with no editor counterpart of its own (e.g. an injected node). */
 	static UE_API URigVMEdGraphNode* FindEdNodeForModelNode(const URigVMNode* InModelNode);
 
 private:

@@ -4,7 +4,13 @@
 #include "Workspace.h"
 #include "AssetDocumentSummoner.h"
 #include "ExternalPackageHelper.h"
+#include "IDetailsView.h"
+#include "IDetailTreeNode.h"
 #include "IStructureDetailsView.h"
+#include "PropertyHandle.h"
+#include "PropertyPath.h"
+#include "TimerManager.h"
+#include "Editor.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "WorkspaceAssetEditor.h"
 #include "WorkspaceState.h"
@@ -34,6 +40,8 @@
 #include "AssetToolsModule.h"
 #include "IAssetTools.h"
 #include "Styling/SlateIconFinder.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogWorkspaceEditor, Log, All);
 
 #define LOCTEXT_NAMESPACE "WorkspaceEditor"
 
@@ -130,6 +138,9 @@ void FWorkspaceEditor::CreateWidgets()
 
 	check(DetailsView.IsValid());
 	WorkspaceEditorModule.ApplyWorkspaceDetailsCustomization(StaticCastWeakPtr<IWorkspaceEditor>(this->AsWeak()), DetailsView);
+
+	ensureMsgf(!DetailsView->GetOnDisplayedPropertiesChanged().IsBound(), TEXT("OnDisplayedPropertiesChanged does not support multicast; a customization bound it first and navigation is about to displace it."));
+	DetailsView->SetOnDisplayedPropertiesChanged(FOnDisplayedPropertiesChanged::CreateSP(this, &FWorkspaceEditor::ResolvePendingDetailsNavigation));
 
 	StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_WorkspaceEditor_Layout_v6")
 	->AddArea
@@ -352,7 +363,9 @@ void FWorkspaceEditor::SaveEditedObjectState() const
 
 TSharedPtr<SDockTab> FWorkspaceEditor::OpenDocument(const UObject* InForObject, FDocumentTracker::EOpenDocumentCause InCause)
 {
-	FWorkspaceOutlinerItemExport Export(InForObject->GetFName(), InForObject);
+	const FSoftObjectPath ObjectPath(InForObject);
+	const FName Identifier = ObjectPath.IsSubobject() ? *ObjectPath.GetSubPathUtf8String() : InForObject->GetFName();
+	const FWorkspaceOutlinerItemExport Export(Identifier, ObjectPath.GetWithoutSubPath());
 	return OpenDocument(InForObject, Export, InCause);
 }
 
@@ -441,33 +454,69 @@ void FWorkspaceEditor::OpenObjects(TConstArrayView<UObject*> InObjects, TOptiona
 
 	for(UObject* Object : InObjects)
 	{
-		const FWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::LoadModuleChecked<FWorkspaceEditorModule>("WorkspaceEditor");
-		const FDocumentSubObjectArgs* DocumentSubObjectArgs = WorkspaceEditorModule.FindDocumentSubObjectType(Object);
-		UObject* OriginalObject = Object;
-		if(DocumentSubObjectArgs && DocumentSubObjectArgs->OnGetDocumentForSubObject.IsBound())
-		{
-			Object = DocumentSubObjectArgs->OnGetDocumentForSubObject.Execute(Object);
-		}
-
-		if(Object)
-		{
-			TSharedPtr<SDockTab> DocumentTab = OpenDocument(Object, OpenCause);
-			if(DocumentSubObjectArgs && DocumentTab.IsValid())
-			{
-				TSharedRef<SWorkspaceTabWrapper> WorkspaceTabWrapper = StaticCastSharedRef<SWorkspaceTabWrapper>(DocumentTab->GetContent());
-				TSharedRef<SWidget> TabContentWidget = WorkspaceTabWrapper->GetContent();
-
-				// If this is a built-in graph editor widget, supply the inner SGraphEditor
-				if(TabContentWidget->GetType() == TEXT("SGraphDocument"))
-				{
-					TabContentWidget = StaticCastSharedRef<SGraphDocument>(TabContentWidget)->GraphEditor.ToSharedRef();
-					check(TabContentWidget->GetType() == TEXT("SGraphEditor"));
-				}
-
-				DocumentSubObjectArgs->OnPostDocumentOpenedForSubObject.ExecuteIfBound(FWorkspaceEditorContext(SharedThis(this), { FWorkspaceOutlinerItemExport(), Object }), TabContentWidget, OriginalObject);
-			}
-		}
+		OpenObjectDocument(Object, OpenCause);
 	}
+}
+
+void FWorkspaceEditor::NavigateToObject(UObject* InObject, const TInstancedStruct<FWorkspaceNavigationRequest>& InRequest)
+{
+	if(InObject)
+	{
+		SetPendingNavigationRequest(InObject, InRequest);
+
+		const TSharedPtr<SDockTab> DocumentTab = OpenObjectDocument(InObject, FDocumentTracker::EOpenDocumentCause::NavigatingCurrentDocument);
+		if (!DocumentTab.IsValid())
+		{
+			// Skip navigation request if navigating to a document failed
+			ClearPendingNavigationRequest();
+			return;
+		}
+
+		// Broadcast after the open, so consumers that don't own a document see the focus change already applied.
+		OnNavigateToObjectDelegate.Broadcast(InObject, InRequest);
+
+		// Call ResolvePendingDetailsNavigation directly in case details-view is already displaying correct object (thus OnDisplayedPropertiesChanged won't fire)
+		ResolvePendingDetailsNavigation();
+	}
+}
+
+TSharedPtr<SDockTab> FWorkspaceEditor::OpenObjectDocument(UObject* InObject, FDocumentTracker::EOpenDocumentCause InCause)
+{
+	const FWorkspaceEditorModule& WorkspaceEditorModule = FModuleManager::LoadModuleChecked<FWorkspaceEditorModule>("WorkspaceEditor");
+	const FDocumentSubObjectArgs* DocumentSubObjectArgs = WorkspaceEditorModule.FindDocumentSubObjectType(InObject);
+	UObject* OriginalObject = InObject;
+	UObject* DocumentObject = InObject;
+	if(DocumentSubObjectArgs && DocumentSubObjectArgs->OnGetDocumentForSubObject.IsBound())
+	{
+		DocumentObject = DocumentSubObjectArgs->OnGetDocumentForSubObject.Execute(InObject);
+	}
+
+	if(DocumentObject == nullptr)
+	{
+		UE_LOG(LogWorkspaceEditor, Warning, TEXT("No owning document resolved for '%s'; open/navigation skipped."), *GetNameSafe(InObject));
+		return nullptr;
+	}
+
+	// Reuse the focused tab when it already represents this document: a fresh open would synthesize a different
+	// export, which the payload compares, so it would spawn a duplicate tab and reset the panels keyed on it.
+	const FWorkspaceDocument& FocusedDocument = GetFocusedWorkspaceDocument();
+	const bool bAlreadyFocused = FocusedDocument.Object == DocumentObject;
+	TSharedPtr<SDockTab> DocumentTab = bAlreadyFocused ? DocumentManager->GetActiveTab() : OpenDocument(DocumentObject, InCause);
+	if(DocumentSubObjectArgs && DocumentTab.IsValid())
+	{
+		TSharedRef<SWorkspaceTabWrapper> WorkspaceTabWrapper = StaticCastSharedRef<SWorkspaceTabWrapper>(DocumentTab->GetContent());
+		TSharedRef<SWidget> TabContentWidget = WorkspaceTabWrapper->GetContent();
+
+		if(TabContentWidget->GetType() == SGraphDocument::StaticWidgetClass().GetWidgetType())
+		{
+			TabContentWidget = StaticCastSharedRef<SGraphDocument>(TabContentWidget)->GraphEditor.ToSharedRef();
+			check(TabContentWidget->GetType() == TEXT("SGraphEditor"));
+		}
+
+		DocumentSubObjectArgs->OnPostDocumentOpenedForSubObject.ExecuteIfBound(FWorkspaceEditorContext(SharedThis(this), { FWorkspaceOutlinerItemExport(), DocumentObject }), TabContentWidget, OriginalObject);
+	}
+
+	return DocumentTab;
 }
 
 void FWorkspaceEditor::GetOpenedAssetsOfClass(TSubclassOf<UObject> InClass, TArray<UObject*>& OutAssets) const
@@ -657,6 +706,154 @@ FOnFocusedDocumentChanged& FWorkspaceEditor::OnFocusedDocumentChanged()
 TSharedPtr<IDetailsView> FWorkspaceEditor::GetDetailsView()
 {
 	return DetailsView;
+}
+
+bool FWorkspaceEditor::FindMatchingPropertyPathAndNodeInTree(TConstArrayView<TSharedRef<IDetailTreeNode>> InTreeNodes, TConstArrayView<FName> InPropertyPath, TSharedPtr<FPropertyPath>& OutPropertyPath, TSharedPtr<IDetailTreeNode>& OutTreeNode)
+{
+    auto DoesPropertyPathMatch = [](const FPropertyPath& InRowPath, TConstArrayView<FName> InPropertyPath) -> bool
+    {
+	    if (InRowPath.GetNumProperties() < InPropertyPath.Num())
+	    {
+		    return false;
+	    }
+    		
+    	// Suffix property path matching (starting from Offset)
+	    const int32 Offset = InRowPath.GetNumProperties() - InPropertyPath.Num();
+	    for (int32 Index = 0; Index < InPropertyPath.Num(); ++Index)
+	    {
+		    const FPropertyInfo& Info = InRowPath.GetPropertyInfo(Offset + Index);
+		    if (!Info.Property.IsValid() || Info.Property->GetFName() != InPropertyPath[Index])
+		    {
+			    return false;
+		    }
+	    }
+    
+	    return true;
+    };
+
+	if (InPropertyPath.IsEmpty())
+	{
+		return false;
+	}
+
+	// Recursively walk details view nodes attempting to find matching (property) row
+	for (const TSharedRef<IDetailTreeNode>& TreeNode : InTreeNodes)
+	{
+		const TSharedPtr<IPropertyHandle> PropertyHandle = TreeNode->CreatePropertyHandle();
+		if (PropertyHandle.IsValid())
+		{
+			const TSharedPtr<FPropertyPath> RowPath = PropertyHandle->CreateFPropertyPath();
+			if (RowPath.IsValid() && DoesPropertyPathMatch(*RowPath, InPropertyPath))
+			{
+				OutTreeNode = TreeNode;
+				OutPropertyPath = RowPath;
+				return true;
+			}
+		}
+
+		TArray<TSharedRef<IDetailTreeNode>> ChildTreeNodes;
+		TreeNode->GetChildren(ChildTreeNodes, /*bInIgnoreVisibility*/ true);
+		if (FindMatchingPropertyPathAndNodeInTree(ChildTreeNodes, InPropertyPath, OutPropertyPath, OutTreeNode))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void FWorkspaceEditor::ScrollDetailsToProperty(const FPropertyPath& InPropertyPath)
+{
+	if (!DetailsView.IsValid())
+	{
+		return;
+	}
+
+	// Highlight will also scroll to the property (if item its parent was previously not expanded)
+	DetailsView->HighlightProperty(InPropertyPath);
+
+	// Clear the highlight after a beat so it reads as a transient focus pulse (matching native StateTree binding-focus).
+	GEditor->GetTimerManager()->ClearTimer(DetailsHighlightClearTimerHandle);
+	constexpr float HighlightPulseSeconds = 1.0f;
+	GEditor->GetTimerManager()->SetTimer(DetailsHighlightClearTimerHandle, FTimerDelegate::CreateLambda([WeakDetailsView = DetailsView.ToWeakPtr()]()
+	{
+		if (const TSharedPtr<IDetailsView> PinnedDetailsView = WeakDetailsView.Pin())
+		{
+			PinnedDetailsView->HighlightProperty(FPropertyPath());
+		}
+	}), HighlightPulseSeconds, false);
+}
+
+void FWorkspaceEditor::ResolvePendingDetailsNavigation()
+{
+	if (!DetailsView.IsValid())
+	{
+		return;
+	}
+
+	// Only handle FWorkspaceNavigationRequest, which request scrolling to and highlighting of the provided property in the details view
+	const FWorkspaceNavigationRequest* Request = PendingNavigationRequest.GetPtr<FWorkspaceNavigationRequest>();
+	if (Request == nullptr || Request->DetailsPropertyPath.IsEmpty())
+	{
+		return;
+	}
+
+	// Ensure that the detailsview is displaying the requested object
+	const TArray<TWeakObjectPtr<UObject>>& DisplayedObjects = DetailsView->GetSelectedObjects();
+	const UObject* NavigationObject = PendingNavigationObject.Get();
+	const bool bShowingTarget = NavigationObject != nullptr && DisplayedObjects.Contains(PendingNavigationObject);
+	if (!bShowingTarget)
+	{
+		return;
+	}
+
+	TSharedPtr<IDetailTreeNode> MatchedTreeNode = nullptr;
+	TSharedPtr<FPropertyPath> MatchedPath = nullptr;
+	const bool bFoundPropertyInDetailsView = FindMatchingPropertyPathAndNodeInTree(DetailsView->GetRootTreeNodes(), Request->DetailsPropertyPath, MatchedPath, MatchedTreeNode);
+	
+	auto RetryResolvingNextFrame = [this]()
+	{
+		// In case the request is for a property which will never exist, we clear out the request after X amount of attempts (waiting for details-view rows to generate)
+		static constexpr int32 MaxDetailsNavigationAttempts = 4;
+		if (++NumPendingDetailsNavigationAttempts > MaxDetailsNavigationAttempts)
+		{
+			ClearPendingNavigationRequest();
+			return;
+		}
+	
+		TWeakPtr<FWorkspaceEditor> WeakEditor = StaticCastSharedRef<FWorkspaceEditor>(AsShared());
+		GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateLambda([WeakEditor]()
+		{
+			if (TSharedPtr<FWorkspaceEditor> SharedEditor = WeakEditor.Pin())
+			{
+				SharedEditor->ResolvePendingDetailsNavigation();
+			}
+		}));
+	};
+	
+	if (!bFoundPropertyInDetailsView)
+	{
+		RetryResolvingNextFrame();
+		return;
+	}
+	
+	check(MatchedTreeNode.IsValid() && MatchedPath.IsValid());
+		
+	// Valid property path and tree-node, check expansion state
+	const FPropertyPath& HighlightPropertyPath = *MatchedPath.Get();
+	if (DetailsView->IsAncestorCollapsed(MatchedTreeNode.ToSharedRef()))
+	{
+		// Attempt to scroll to it, which forcefully expands parent tree nodes
+		DetailsView->ScrollPropertyIntoView(HighlightPropertyPath, true);
+		
+		RetryResolvingNextFrame();
+		return;
+	}
+
+	// Only when the property path + tree node are visible clear the request
+	ClearPendingNavigationRequest();
+
+	ScrollDetailsToProperty(*MatchedPath);
 }
 
 UObject* FWorkspaceEditor::GetWorkspaceAsset() const
