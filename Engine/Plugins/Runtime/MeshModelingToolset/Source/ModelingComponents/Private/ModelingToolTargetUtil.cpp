@@ -17,6 +17,7 @@
 #include "TargetInterfaces/PhysicsDataSource.h"
 
 #include "ModelingObjectsCreationAPI.h"
+#include "Physics/ComponentCollisionUtil.h"
 
 #include "Components/PrimitiveComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -61,7 +62,6 @@ AActor* UE::ToolTarget::GetTargetActor(UToolTarget* Target)
 	{
 		return TargetComponent->GetOwnerActor();
 	}
-	ensure(false);
 	return nullptr;
 }
 
@@ -298,6 +298,32 @@ int32 UE::ToolTarget::GetTriangleCount(UToolTarget* Target)
 	}
 
 	return 0;
+}
+
+bool UE::ToolTarget::SetLocalToWorldTransform(UToolTarget* Target, const FTransform& InTransform)
+{
+	if (ISceneObjectTarget* TargetComponent = Cast<ISceneObjectTarget>(Target))
+	{
+		TargetComponent->SetWorldTransform(InTransform);
+		return true;
+	}
+	return false;
+}
+
+bool UE::ToolTarget::TransformSimpleCollision(UToolTarget* Target, const FTransform3d& Transform)
+{
+	if (UPrimitiveComponent* Component = UE::ToolTarget::GetTargetComponent(Target))
+	{
+		if (UE::Geometry::ComponentTypeSupportsCollision(Component))
+		{
+			return UE::Geometry::TransformSimpleCollision(Component, Transform);
+		}
+	}
+	else if (UStaticMesh * StaticMesh = UE::ToolTarget::GetStaticMeshFromTargetIfAvailable(Target))
+	{
+		return UE::Geometry::TransformSimpleCollisionForStaticMesh(StaticMesh, Transform);
+	}
+	return false;
 }
 
 FDynamicMesh3 UE::ToolTarget::GetDynamicMeshCopy(UToolTarget* Target, const FGetMeshParameters& InGetMeshParams)

@@ -30,5 +30,11 @@ public:
 	 * @todo Do we need to return a list of transforms here?
 	 */
 	virtual FTransform GetWorldTransform() const = 0;
+
+	/**
+	 * Set the world transform of the object associated with this Target.
+	 * @param InTransform the new world transform
+	 */
+	virtual void SetWorldTransform(const FTransform& InTransform) = 0;
 };
 

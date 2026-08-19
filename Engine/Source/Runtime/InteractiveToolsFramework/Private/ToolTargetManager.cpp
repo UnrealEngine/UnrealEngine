@@ -70,6 +70,19 @@ UToolTargetFactory* UToolTargetManager::FindFirstFactoryByPredicate(TFunctionRef
 	return (Found) ? Found->Get() : nullptr;
 }
 
+void UToolTargetManager::ForEachFactoryByPredicate(
+	TFunctionRef<bool(UToolTargetFactory*)> Predicate,
+	TFunctionRef<void(UToolTargetFactory*)> Func)
+{
+	for (const TObjectPtr<UToolTargetFactory>& Factory : Factories)
+	{
+		if (Predicate(Factory))
+		{
+			Func(Factory);
+		}
+	}
+}
+
 
 bool UToolTargetManager::CanBuildTarget(UObject* SourceObject, const FToolTargetTypeRequirements& TargetType) const
 {

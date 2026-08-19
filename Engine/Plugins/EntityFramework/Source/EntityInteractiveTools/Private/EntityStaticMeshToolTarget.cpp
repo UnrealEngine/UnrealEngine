@@ -5,6 +5,7 @@
 #include "Engine/StaticMesh.h"
 #include "Entity.h"
 #include "MeshEntityComponent.h"
+#include "TransformEntityComponent.h"
 #include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EntityStaticMeshToolTarget)
@@ -54,11 +55,25 @@ verse::mesh_component* UEntityStaticMeshToolTarget::GetMeshComponent() const
 	return nullptr;
 }
 
+verse::transform_component* UEntityStaticMeshToolTarget::GetTransformComponent() const
+{
+	if (verse::entity* ResolvedEntity = Entity.Get())
+	{
+		return ResolvedEntity->GetComponentByType<verse::transform_component>();
+	}
+	return nullptr;
+}
 
 bool UEntityStaticMeshToolTarget::IsValid() const
 {
 	const verse::mesh_component* MeshComponent = GetMeshComponent();
 	if (MeshComponent == nullptr)
+	{
+		return false;
+	}
+
+	const verse::transform_component* TransformComponent = GetTransformComponent();
+	if (TransformComponent == nullptr)
 	{
 		return false;
 	}
@@ -74,8 +89,8 @@ bool UEntityStaticMeshToolTarget::IsValid() const
 
 FTransform UEntityStaticMeshToolTarget::GetWorldTransform() const
 {
-	const verse::mesh_component* MeshComponent = GetMeshComponent();
-	return MeshComponent ? MeshComponent->GetTransform() : FTransform::Identity;
+	verse::transform_component* TransformComponent = GetTransformComponent();
+	return TransformComponent ? TransformComponent->GetGlobalFTransform() : FTransform::Identity;
 }
 
 void UEntityStaticMeshToolTarget::SetOwnerVisibility(bool bVisible) const
@@ -86,17 +101,29 @@ void UEntityStaticMeshToolTarget::SetOwnerVisibility(bool bVisible) const
 	}
 }
 
+void UEntityStaticMeshToolTarget::SetWorldTransform(const FTransform& InTransform)
+{
+	if (verse::transform_component* TransformComponent = GetTransformComponent())
+	{
+		TransformComponent->Modify();
+		UE::SceneGraphAPI::SetGlobalTransformOnComponent(TransformComponent, InTransform);
+	}
+}
 
 bool UEntityStaticMeshToolTargetFactory::CanBuildTarget(UObject* SourceObject, const FToolTargetTypeRequirements& Requirements) const
 {
 	if (const verse::entity* ResolvedEntity = UE::SceneGraph::EntityStaticMeshToolTargetUtils::ResolveEntity(SourceObject))
 	{
+		if (ResolvedEntity->GetComponentByType<verse::transform_component>() == nullptr)
+		{
+			return false;
+		}
 		if (const UStaticMesh* StaticMesh = GetValid(UE::SceneGraph::EntityStaticMeshToolTargetUtils::FindStaticMesh(ResolvedEntity)))
 		{
 			if (!StaticMesh->IsUnreachable() && !StaticMesh->GetOutermost()->bIsCookedForEditor
 				&& UEntityStaticMeshToolTarget::HasNonGeneratedLOD(StaticMesh, EditingLOD))
 			{
-				if (UStaticMeshToolTargetFactory::CanWriteToSource(StaticMesh))
+				if (CanWriteToSource(StaticMesh))
 				{
 					return Requirements.AreSatisfiedBy(UEntityStaticMeshToolTarget::StaticClass());
 				}
@@ -115,7 +142,7 @@ UToolTarget* UEntityStaticMeshToolTargetFactory::BuildTarget(UObject* SourceObje
 		return nullptr;
 	}
 
-	if (!UStaticMeshToolTargetFactory::CanWriteToSource(StaticMesh))
+	if (!CanWriteToSource(StaticMesh))
 	{
 		return nullptr;
 	}

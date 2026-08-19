@@ -25,6 +25,7 @@ void UTransformProxy::AddComponent(USceneComponent* Component, bool bModifyCompo
 											// otherwise changes in the sign of the scale will result rendering artifacts 
 											Component->InvalidateLightingCacheDetailed(true, false); 
 										 };
+	NewObj.IsValidObject = [WeakComponent = TWeakObjectPtr<USceneComponent>(Component)]() { return WeakComponent.IsValid(); };
 	NewObj.UserDefinedIndex = 0;
 	NewObj.StartTransform = NewObj.GetTransformFunc();
 	NewObj.RelativeTransform = FTransform::Identity;
@@ -41,12 +42,17 @@ void UTransformProxy::AddComponentCustom(
 	bool bModifyComponentOnTransform)
 {
 	check(Component);
+	if (!ensure(GetTransformFunc && SetTransformFunc))
+	{
+		return;
+	}
 
 	FRelativeObject& NewObj = Objects.Emplace_GetRef();
 	NewObj.Component = Component;
 	NewObj.bModifyComponentOnTransform = bModifyComponentOnTransform;
 	NewObj.GetTransformFunc = MoveTemp(GetTransformFunc);
 	NewObj.SetTransformFunc = MoveTemp(SetTransformFunc);
+	NewObj.IsValidObject = [WeakComponent = TWeakObjectPtr<USceneComponent>(Component)]() { return WeakComponent.IsValid(); };
 	NewObj.UserDefinedIndex = UserDefinedIndex;
 	NewObj.StartTransform = NewObj.GetTransformFunc();
 	NewObj.RelativeTransform = FTransform::Identity;
@@ -55,7 +61,31 @@ void UTransformProxy::AddComponentCustom(
 	OnPivotChanged.Broadcast(this, SharedTransform);
 }
 
+void UTransformProxy::AddCustom(
+	TUniqueFunction<FTransform(void)> GetTransformFunc,
+	TUniqueFunction<void(const FTransform&)> SetTransformFunc,
+	TUniqueFunction<bool(void)> IsValidObject,
+	TUniqueFunction<void(void)> CustomModifyFunc,
+	int64 UserDefinedIndex)
+{
+	if (!ensure(GetTransformFunc && SetTransformFunc && IsValidObject))
+	{
+		return;
+	}
 
+	FRelativeObject& NewObj = Objects.Emplace_GetRef();
+	NewObj.bModifyComponentOnTransform = false;
+	NewObj.GetTransformFunc = MoveTemp(GetTransformFunc);
+	NewObj.SetTransformFunc = MoveTemp(SetTransformFunc);
+	NewObj.IsValidObject = MoveTemp(IsValidObject);
+	NewObj.CustomModifyFunc = MoveTemp(CustomModifyFunc);
+	NewObj.UserDefinedIndex = UserDefinedIndex;
+	NewObj.StartTransform = NewObj.GetTransformFunc();
+	NewObj.RelativeTransform = FTransform::Identity;
+
+	UpdateSharedTransform();
+	OnPivotChanged.Broadcast(this, SharedTransform);
+}
 
 FTransform UTransformProxy::GetTransform() const
 {
@@ -124,14 +154,18 @@ void UTransformProxy::UpdateObjects()
 		{
 			FTransform::Multiply(&CombinedTransform, &Obj.RelativeTransform, &SharedTransform);
 		}
-		
-		if (Obj.Component.IsValid())
+
+		if (Obj.IsValidObject())
 		{
-			if (Obj.bModifyComponentOnTransform)
+			// If Obj was created with AddCustom given a CustomModifyFunc, call modify before transformation
+			if (Obj.CustomModifyFunc)
+			{
+				Obj.CustomModifyFunc();
+			}
+			else if (Obj.bModifyComponentOnTransform)
 			{
 				Obj.Component->Modify();
 			}
-
 			Obj.SetTransformFunc(CombinedTransform);
 		}
 	}
@@ -179,7 +213,7 @@ void UTransformProxy::UpdateObjectTransforms()
 {
 	for (FRelativeObject& Obj : Objects)
 	{
-		if (Obj.Component != nullptr)
+		if (Obj.IsValidObject())
 		{
 			Obj.StartTransform = Obj.GetTransformFunc();
 		}

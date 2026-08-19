@@ -21,11 +21,12 @@
 #include "Components/PrimitiveComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/World.h"
+#include "Engine/StaticMesh.h"
 
 #include "Selection/StoredMeshSelectionUtil.h"
 #include "TargetInterfaces/MeshDescriptionCommitter.h"
 #include "TargetInterfaces/MeshDescriptionProvider.h"
-#include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
+#include "TargetInterfaces/SceneObjectTarget.h"
 #include "ToolTargetManager.h"
 #include "ModelingToolTargetUtil.h"
 
@@ -77,7 +78,7 @@ const FToolTargetTypeRequirements& UEditPivotToolBuilder::GetTargetRequirements(
 		UMaterialProvider::StaticClass(),
 		UMeshDescriptionProvider::StaticClass(),
 		UMeshDescriptionCommitter::StaticClass(),
-		UPrimitiveComponentBackedTarget::StaticClass()
+		USceneObjectTarget::StaticClass()
 		});
 	return TypeRequirements;
 }
@@ -339,7 +340,13 @@ void UEditPivotTool::SetActiveGizmos_Single(bool bLocalRotations)
 
 	for (int32 ComponentIdx = 0; ComponentIdx < Targets.Num(); ComponentIdx++)
 	{
-		Transformable.TransformProxy->AddComponent(UE::ToolTarget::GetTargetComponent(Targets[ComponentIdx]));
+		// Selected targets need to be added to the TransformProxy to initialize the edit pivot tool gizmo to the correct position based on target locations.
+		// Currently, we don't actually use the transform proxy to transform the targets as bSetPivotMode is always true for edit pivot tool.
+		UToolTarget* Target = Targets[ComponentIdx];
+		Transformable.TransformProxy->AddCustom(
+			[Target]() { return UE::ToolTarget::GetLocalToWorldTransform(Target); },
+			[Target](const FTransform& NewTransform) { UE::ToolTarget::SetLocalToWorldTransform(Target, NewTransform); },
+			[WeakTarget = TWeakObjectPtr<UToolTarget>(Target)]() {return WeakTarget.IsValid(); });
 	}
 	Transformable.TransformGizmo = UE::TransformGizmoUtil::CreateCustomTransformGizmo(GetToolManager()->GetPairedGizmoManager(),
 		ETransformGizmoSubElements::StandardTranslateRotate, this
@@ -472,10 +479,24 @@ void UEditPivotTool::UpdateAssets(const FFrame3d& NewPivotWorldFrame)
 		for (int32 ComponentIdx = 0; ComponentIdx < Targets.Num(); ComponentIdx++)
 		{
 			UToolTarget* Target = Targets[ComponentIdx];
-			UPrimitiveComponent* Component = UE::ToolTarget::GetTargetComponent(Target);
-			if (UE::Geometry::ComponentTypeSupportsCollision(Component))
+			if (UPrimitiveComponent* Component = UE::ToolTarget::GetTargetComponent(Target))
 			{
-				if (UBodySetup* BodySetup = UE::Geometry::GetBodySetup(Component))
+				if (UE::Geometry::ComponentTypeSupportsCollision(Component))
+				{
+					if (UBodySetup* BodySetup = UE::Geometry::GetBodySetup(Component))
+					{
+						if (BodySetup->AggGeom.ConvexElems.Num() > 0)
+						{
+							bNeedSeparateTransactionForSimpleCollision = true;
+							break;
+						}
+					}
+				}
+			}
+			// For non-PrimitiveComponent, static mesh backed targets (e.g. static mesh backed entities) check the static mesh directly for convex hulls
+			else if (UStaticMesh* StaticMesh = UE::ToolTarget::GetStaticMeshFromTargetIfAvailable(Target))
+			{
+				if (UBodySetup* BodySetup = StaticMesh->GetBodySetup())
 				{
 					if (BodySetup->AggGeom.ConvexElems.Num() > 0)
 					{
@@ -501,8 +522,8 @@ void UEditPivotTool::UpdateAssets(const FFrame3d& NewPivotWorldFrame)
 	for (int32 ComponentIdx = 0; ComponentIdx < Targets.Num(); ComponentIdx++)
 	{
 		UToolTarget* Target = Targets[ComponentIdx];
-		const UPrimitiveComponent* Component = UE::ToolTarget::GetTargetComponent(Target);
 
+		const UPrimitiveComponent* Component = UE::ToolTarget::GetTargetComponent(Target);
 		const UInstancedStaticMeshComponent* InstancedComponent = Cast<const UInstancedStaticMeshComponent>(Component);
 		if (InstancedComponent != nullptr)
 		{
@@ -584,29 +605,24 @@ void UEditPivotTool::UpdateAssets(const FFrame3d& NewPivotWorldFrame)
 	check(ComponentTransforms.Num() == Targets.Num());
 	check(BakeTransforms.Num() == Targets.Num());
 
-	auto UpdateSimpleCollision = [](UPrimitiveComponent* Component, const FTransformSequence3d& ToBakeSeq)
+	auto UpdateSimpleCollision = [](UToolTarget* Target, const FTransformSequence3d& ToBakeSeq)
 	{
 		// try to transform simple collision
-		if (UE::Geometry::ComponentTypeSupportsCollision(Component))
+		for (const FTransformSRT3d& ToBake : ToBakeSeq.GetTransforms())
 		{
-			for (const FTransformSRT3d& ToBake : ToBakeSeq.GetTransforms())
-			{
-				UE::Geometry::TransformSimpleCollision(Component, ToBake);
-			}
+			UE::ToolTarget::TransformSimpleCollision(Target, ToBake);
 		}
 	};
 
 	// If necessary, make a first transaction to bake simple collision updates separately (works around crash in undo/redo of transactions that update both hulls and static meshes together)
+	// NOTE: Currently, this code will never run as bNeedSeparateTransactionForSimpleCollision is only set to true in a code section gated by bWorkaroundForCrashIfConvexAndMeshModifiedInSameTransaction, which is a constexpr bool set to false
 	if (bNeedSeparateTransactionForSimpleCollision)
 	{
 		GetToolManager()->BeginUndoTransaction(LOCTEXT("EditPivotToolSimpleCollisionTransactionName", "Edit Pivot Part 1 (Simple Collision)"));
 		for (int32 ComponentIdx = 0; ComponentIdx < Targets.Num(); ComponentIdx++)
 		{
 			UToolTarget* Target = Targets[ComponentIdx];
-			UPrimitiveComponent* Component = UE::ToolTarget::GetTargetComponent(Target);
-			Component->Modify();
-
-			UpdateSimpleCollision(Component, BakeTransforms[ComponentIdx]);
+			UpdateSimpleCollision(Target, BakeTransforms[ComponentIdx]);
 		}
 		GetToolManager()->EndUndoTransaction();
 	}
@@ -618,15 +634,16 @@ void UEditPivotTool::UpdateAssets(const FFrame3d& NewPivotWorldFrame)
 	for (int32 ComponentIdx = 0; ComponentIdx < Targets.Num(); ComponentIdx++)
 	{
 		UToolTarget* Target = Targets[ComponentIdx];
-		UPrimitiveComponent* Component = UE::ToolTarget::GetTargetComponent(Target);
-		Component->Modify();
 
+		UPrimitiveComponent* Component = UE::ToolTarget::GetTargetComponent(Target);
 		UInstancedStaticMeshComponent* InstancedComponent = Cast<UInstancedStaticMeshComponent>(Component);
 		if (InstancedComponent != nullptr)
 		{
 			// For ISMC, we will not bake in a mesh transform, instead we will update the instance transforms relative to the new pivot
 			// TODO: this could be optional, and another alternative would be to bake the pivot to the mesh and then update
 			//   all the instance transforms so they stay in the same position?
+
+			Component->Modify();
 
 			// save world transforms
 			int32 NumInstances = InstancedComponent->GetInstanceCount();
@@ -667,14 +684,14 @@ void UEditPivotTool::UpdateAssets(const FFrame3d& NewPivotWorldFrame)
 			// transform simple collision geometry
 			if (!bNeedSeparateTransactionForSimpleCollision)
 			{
-				UpdateSimpleCollision(Component, BakeTransforms[ComponentIdx]);
+				UpdateSimpleCollision(Target, BakeTransforms[ComponentIdx]);
 			}
 
-			Component->SetWorldTransform(ComponentTransforms[ComponentIdx]);
+			UE::ToolTarget::SetLocalToWorldTransform(Target, ComponentTransforms[ComponentIdx]);
 		}
 		else
 		{
-			Component->SetWorldTransform(ComponentTransforms[ComponentIdx]);
+			UE::ToolTarget::SetLocalToWorldTransform(Target, ComponentTransforms[ComponentIdx]);
 		}
 
 		AActor* TargetActor = UE::ToolTarget::GetTargetActor(Target);
@@ -684,19 +701,6 @@ void UEditPivotTool::UpdateAssets(const FFrame3d& NewPivotWorldFrame)
 			TargetActor->UpdateComponentTransforms();
 		}
 	}
-
-	// hack to ensure user sees the updated pivot immediately: request re-select of the original selection
-	FSelectedObjectsChangeList NewSelection;
-	NewSelection.ModificationType = ESelectedObjectsModificationType::Replace;
-	for (int OrigMeshIdx = 0; OrigMeshIdx < Targets.Num(); OrigMeshIdx++)
-	{
-		AActor* OwnerActor = UE::ToolTarget::GetTargetActor(Targets[OrigMeshIdx]);
-		if (OwnerActor)
-		{
-			NewSelection.Actors.Add(OwnerActor);
-		}
-	}
-	GetToolManager()->RequestSelectionChange(NewSelection);
 
 	GetToolManager()->EndUndoTransaction();
 }

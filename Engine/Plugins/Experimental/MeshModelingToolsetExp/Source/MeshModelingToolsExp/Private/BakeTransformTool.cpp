@@ -6,6 +6,8 @@
 
 #include "ToolSetupUtil.h"
 
+#include "Engine/StaticMesh.h"
+
 #include "DynamicMesh/DynamicMesh3.h"
 #include "BaseBehaviors/MultiClickSequenceInputBehavior.h"
 #include "Selection/SelectClickedAction.h"
@@ -21,7 +23,7 @@
 
 #include "TargetInterfaces/MeshDescriptionCommitter.h"
 #include "TargetInterfaces/MeshDescriptionProvider.h"
-#include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
+#include "TargetInterfaces/SceneObjectTarget.h"
 #include "ToolTargetManager.h"
 #include "ModelingToolTargetUtil.h"
 
@@ -46,7 +48,7 @@ const FToolTargetTypeRequirements& UBakeTransformToolBuilder::GetTargetRequireme
 		UMaterialProvider::StaticClass(),
 		UMeshDescriptionProvider::StaticClass(),
 		UMeshDescriptionCommitter::StaticClass(),
-		UPrimitiveComponentBackedTarget::StaticClass()
+		USceneObjectTarget::StaticClass()
 		});
 	return TypeRequirements;
 }
@@ -173,10 +175,23 @@ void UBakeTransformTool::UpdateAssets()
 		for (int32 ComponentIdx = 0; ComponentIdx < Targets.Num(); ComponentIdx++)
 		{
 			UToolTarget* Target = Targets[ComponentIdx];
-			UPrimitiveComponent* Component = UE::ToolTarget::GetTargetComponent(Target);
-			if (UE::Geometry::ComponentTypeSupportsCollision(Component))
+			if (UPrimitiveComponent* Component = UE::ToolTarget::GetTargetComponent(Target))
 			{
-				if (UBodySetup* BodySetup = UE::Geometry::GetBodySetup(Component))
+				if (UE::Geometry::ComponentTypeSupportsCollision(Component))
+				{
+					if (UBodySetup* BodySetup = UE::Geometry::GetBodySetup(Component))
+					{
+						if (BodySetup->AggGeom.ConvexElems.Num() > 0)
+						{
+							bNeedSeparateTransactionForSimpleCollision = true;
+							break;
+						}
+					}
+				}
+			}
+			else if (UStaticMesh* StaticMesh = UE::ToolTarget::GetStaticMeshFromTargetIfAvailable(Target))
+			{
+				if (UBodySetup* BodySetup = StaticMesh->GetBodySetup())
 				{
 					if (BodySetup->AggGeom.ConvexElems.Num() > 0)
 					{
@@ -277,25 +292,15 @@ void UBakeTransformTool::UpdateAssets()
 		ComponentTransforms.Add(NewWorldPart);
 	}
 
-	auto UpdateSimpleCollision = [](UPrimitiveComponent* Component, const FTransformSRT3d& ToBakePart)
-	{
-		// try to transform simple collision
-		if (UE::Geometry::ComponentTypeSupportsCollision(Component))
-		{
-			UE::Geometry::TransformSimpleCollision(Component, ToBakePart);
-		}
-	};
-
 	// If necessary, make a first transaction to bake simple collision updates separately (works around crash in undo/redo of transactions that update both hulls and static meshes together)
+	// NOTE: Currently, this code will never run as bNeedSeparateTransactionForSimpleCollision is only set to true in a code section gated by bWorkaroundForCrashIfConvexAndMeshModifiedInSameTransaction, which is a constexpr bool set to false
 	if (bNeedSeparateTransactionForSimpleCollision)
 	{
 		GetToolManager()->BeginUndoTransaction(LOCTEXT("BakeTransformToolSimpleCollisionTransactionName", "Bake Transforms Part 1 (Simple Collision)"));
 		for (int32 ComponentIdx = 0; ComponentIdx < Targets.Num(); ComponentIdx++)
 		{
 			UToolTarget* Target = Targets[ComponentIdx];
-			UPrimitiveComponent* Component = UE::ToolTarget::GetTargetComponent(Target);
-			Component->Modify();
-			UpdateSimpleCollision(Component, BakedTransforms[ComponentIdx]);
+			UE::ToolTarget::TransformSimpleCollision(Target, BakedTransforms[ComponentIdx]);
 		}
 		GetToolManager()->EndUndoTransaction();
 	}
@@ -307,8 +312,6 @@ void UBakeTransformTool::UpdateAssets()
 	for (int32 ComponentIdx = 0; ComponentIdx < Targets.Num(); ComponentIdx++)
 	{
 		UToolTarget* Target = Targets[ComponentIdx];
-		UPrimitiveComponent* Component = UE::ToolTarget::GetTargetComponent(Target);
-		Component->Modify();
 
 		FTransformSRT3d ToBakePart = BakedTransforms[ComponentIdx];
 
@@ -335,13 +338,13 @@ void UBakeTransformTool::UpdateAssets()
 
 			if (!bNeedSeparateTransactionForSimpleCollision)
 			{
-				UpdateSimpleCollision(Component, ToBakePart);
+				UE::ToolTarget::TransformSimpleCollision(Target, ToBakePart);
 			}
 
 			BakedTransforms.Add(ToBakePart);
 		}
 
-		Component->SetWorldTransform((FTransform)ComponentTransforms[ComponentIdx]);
+		UE::ToolTarget::SetLocalToWorldTransform(Target, ComponentTransforms[ComponentIdx]);
 
 		AActor* TargetActor = UE::ToolTarget::GetTargetActor(Target);
 		if (TargetActor)
@@ -350,27 +353,8 @@ void UBakeTransformTool::UpdateAssets()
 		}
 	}
 
-	if (BasicProperties->bRecenterPivot)
-	{
-		// hack to ensure user sees the updated pivot immediately: request re-select of the original selection
-		FSelectedObjectsChangeList NewSelection;
-		NewSelection.ModificationType = ESelectedObjectsModificationType::Replace;
-		for (int OrigMeshIdx = 0; OrigMeshIdx < Targets.Num(); OrigMeshIdx++)
-		{
-			AActor* OwnerActor = UE::ToolTarget::GetTargetActor(Targets[OrigMeshIdx]);
-			if (OwnerActor)
-			{
-				NewSelection.Actors.Add(OwnerActor);
-			}
-		}
-		GetToolManager()->RequestSelectionChange(NewSelection);
-	}
-
 	GetToolManager()->EndUndoTransaction();
 }
-
-
-
 
 #undef LOCTEXT_NAMESPACE
 

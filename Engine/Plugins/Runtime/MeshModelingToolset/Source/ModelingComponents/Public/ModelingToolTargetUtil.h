@@ -165,6 +165,18 @@ MODELINGCOMPONENTS_API FMeshDescription GetMeshDescriptionCopy(
 MODELINGCOMPONENTS_API int32 GetTriangleCount(UToolTarget* Target);
 
 /**
+ * Set the world Transform on a ToolTarget's object
+ * @return true if the Target supports transform writes
+ */
+MODELINGCOMPONENTS_API bool SetLocalToWorldTransform(UToolTarget* Target, const FTransform& InTransform);
+
+/**
+ * Apply Transform to the simple collision of the Target object
+ * @return true if the Target object has a simple collision that can have a transform applied to it.
+ */
+MODELINGCOMPONENTS_API bool TransformSimpleCollision(UToolTarget* Target, const FTransform3d& Transform);
+
+/**
  * EDynamicMeshUpdateResult is returned by functions below that update a ToolTarget with a new Mesh
  */
 enum class EDynamicMeshUpdateResult

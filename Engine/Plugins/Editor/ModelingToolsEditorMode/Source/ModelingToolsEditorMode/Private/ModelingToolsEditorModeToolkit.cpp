@@ -993,12 +993,14 @@ TSharedPtr<SWidget> FModelingToolsEditorModeToolkit::MakeAssetConfigPanel()
 		}
 
 		TObjectPtr<UToolTargetManager> TargetManager = GetScriptableEditorMode()->GetInteractiveToolsContext(EToolsContextScope::EdMode)->TargetManager;
-		UStaticMeshComponentToolTargetFactory* StaticMeshTargetFactory = TargetManager->FindFirstFactoryByType<UStaticMeshComponentToolTargetFactory>();
-		if (StaticMeshTargetFactory)
+		if (UStaticMeshComponentToolTargetFactory* StaticMeshComponentTargetFactory = TargetManager->FindFirstFactoryByType<UStaticMeshComponentToolTargetFactory>())
 		{
-			StaticMeshTargetFactory->SetActiveEditingLOD(NewSelectedLOD);
+			StaticMeshComponentTargetFactory->SetActiveEditingLOD(NewSelectedLOD);
 		}
-
+		// Non-Actor based static mesh tool target factories that extend StaticMeshToolTargetFactory (e.g. Scene Graph Entity factory)
+		// ForEachFactoryByType is used since UStaticMeshToolTargetFactory is a base class and multiple factories may extend it that need to have their active LOD set
+		TargetManager->ForEachFactoryByType<UStaticMeshToolTargetFactory>(
+			[NewSelectedLOD](UStaticMeshToolTargetFactory* StaticMeshAssetTargetFactory) {StaticMeshAssetTargetFactory->SetActiveEditingLOD(NewSelectedLOD); });
 	});
 
 	AssetLODModeLabel = SNew(STextBlock)

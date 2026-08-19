@@ -29,7 +29,7 @@ class USceneComponent;
  * FTransform of each sub-object is stored. Then as this main transform
  * is updated, the sub-objects are also updated.
  * 
- * Currently only USceneComponent sub-objects are supported.
+ * USceneComponent sub-objects are supported via AddComponent and AddComponentCustom, other sub-objects can be added via AddCustom
  * 
  * If only one sub-object is set, the main transform is the sub-object transform.
  * Otherwise the main transform is centered at the average origin and
@@ -64,6 +64,21 @@ public:
 		int64 UserDefinedIndex = 0,
 		bool bModifyComponentOnTransform = true);
 
+	/**
+	 * Add a non-USceneComponent sub-object (e.g. Scene Graph entities) with custom transform access functions.
+	 * @param GetTransformFunc	get current transform
+	 * @param SetTransformFunc	set current transform
+	 * @param IsValidObject		checks if custom sub-object is still valid and modify and set transform can be safely called on it
+	 * @param CustomModifyFunc	called before SetTransformFunc to save the object for undo and marks its package dirty, do not pass in if you don't want a modify function called before transform
+	 * @param UserDefinedIndex	an arbitrary integer that can be provided, not currently used but may be useful in subclasses
+	 * @warning The internal shared transform is regenerated each time a sub-object is added
+	 */
+	INTERACTIVETOOLSFRAMEWORK_API virtual void AddCustom(
+		TUniqueFunction<FTransform(void)> GetTransformFunc,
+		TUniqueFunction<void(const FTransform&)> SetTransformFunc,
+		TUniqueFunction<bool(void)> IsValidObject,
+		TUniqueFunction<void(void)> CustomModifyFunc = nullptr,
+		int64 UserDefinedIndex = 0);
 
 	/**
 	 * @return the shared transform for all the sub-objects
@@ -163,6 +178,9 @@ protected:
 
 		TUniqueFunction<FTransform(void)> GetTransformFunc;
 		TUniqueFunction<void(const FTransform&)> SetTransformFunc;
+		/** Modify call for component-free sub-objects, called in place of Component->Modify(). Only used by sub-objects created using AddCustom.*/
+		TUniqueFunction<void(void)> CustomModifyFunc;
+		TUniqueFunction<bool(void)> IsValidObject;
 
 		/** The initial transform of the object, set during UpdateSharedTransform() */
 		FTransform StartTransform;

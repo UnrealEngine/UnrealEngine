@@ -68,6 +68,24 @@ public:
 		return (Found != nullptr) ? Cast<CastToType>(Found) : nullptr;
 	}
 
+	/**
+	 * Run Func on every ToolTargetFactory that passes the Predicate function
+	 */
+	INTERACTIVETOOLSFRAMEWORK_API virtual void ForEachFactoryByPredicate(
+		TFunctionRef<bool(UToolTargetFactory*)> Predicate,
+		TFunctionRef<void(UToolTargetFactory*)> Func);
+
+	/**
+	 * Run Func on every ToolTargetFactory of a given type.
+	 */
+	template<typename CastToType>
+	void ForEachFactoryByType(TFunctionRef<void(CastToType*)> Func)
+	{
+		ForEachFactoryByPredicate(
+			[](UToolTargetFactory* Factory) { return Cast<CastToType>(Factory) != nullptr; },
+			[&Func](UToolTargetFactory* Factory) { Func(Cast<CastToType>(Factory)); });
+	}
+
 
 
 	/** Examines stored target factories to see if one can build the requested type of target. */

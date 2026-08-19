@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "UObject/Interface.h"
 #include "TargetInterfaces/SceneObjectTarget.h"
+#include "Components/SceneComponent.h"
 
 #include "SceneComponentBackedTarget.generated.h"
 
@@ -30,5 +31,18 @@ public:
 
 	/** @return the Actor that owns this Component */
 	virtual AActor* GetOwnerActor() const = 0;
+
+	/**
+	 * Set the world transform of the object associated with this Target.
+	 * @param InTransform the new world transform
+	 */
+	virtual void SetWorldTransform(const FTransform& InTransform) override
+	{
+		if (USceneComponent* Component = GetOwnerSceneComponent())
+		{
+			Component->Modify();
+			Component->SetWorldTransform(InTransform);
+		}
+	}
 };
 

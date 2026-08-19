@@ -70,6 +70,14 @@ MODELINGCOMPONENTS_API bool TransformSimpleCollision(
 	const FTransform3d& Transform);
 
 /**
+* Apply Transform to the Simple Collision geometry on StaticMesh. For Targets that have no backing Component (e.g. Scene Graph entities).
+* Note that Nonuniform scaling support is very limited and will generally enlarge collision volumes.
+*/
+MODELINGCOMPONENTS_API bool TransformSimpleCollisionForStaticMesh(
+	UStaticMesh* StaticMesh,
+	const FTransform3d& Transform);
+
+/**
  * Replace existing Simple Collision geometry in Component with that defined by ShapeSet,
  * and update the Component/BodySetup collision settings
  */

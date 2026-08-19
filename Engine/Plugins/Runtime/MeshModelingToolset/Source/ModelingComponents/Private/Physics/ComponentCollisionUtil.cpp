@@ -293,6 +293,35 @@ bool UE::Geometry::TransformSimpleCollision(
 	return false;
 }
 
+bool UE::Geometry::TransformSimpleCollisionForStaticMesh(
+	UStaticMesh* StaticMesh,
+	const FTransform3d& Transform)
+{
+	if (StaticMesh == nullptr)
+	{
+		return false;
+	}
+	// Checked before InitializeFromStaticMesh, which dereferences BodySetup unguarded
+	UBodySetup* BodySetup = StaticMesh->GetBodySetup();
+	if (BodySetup == nullptr)
+	{
+		return false;
+	}
+
+	FPhysicsDataCollection PhysicsData;
+	PhysicsData.InitializeFromStaticMesh(StaticMesh, true);
+
+	PhysicsData.Geometry.ApplyTransform(Transform);
+	PhysicsData.ClearAggregate();
+	PhysicsData.CopyGeometryToAggregate();
+
+	FComponentCollisionSettings Settings;
+	Settings.CollisionTypeFlag = (int32)BodySetup->CollisionTraceFlag;
+	Settings.bIsGeneratedCollision = false;
+
+	UpdateSimpleCollision(BodySetup, &PhysicsData.AggGeom, StaticMesh, Settings);
+	return true;
+}
 
 
 
