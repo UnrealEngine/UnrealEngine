@@ -29,6 +29,7 @@ struct FMeshEntityComponentImpl_Mass : public FMeshEntityComponentBaseImpl
 	virtual void PrecachePSOs() override;
 	virtual int32 GetNumMaterials() const override;
 	virtual int32 GetMaterialSlotIndex(FName InMaterialSlotName) const override;
+	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 
 #if WITH_EDITOR
 	virtual  void SetRenderAsSelected(bool bSelected) override;
@@ -39,6 +40,15 @@ struct FMeshEntityComponentImpl_Mass : public FMeshEntityComponentBaseImpl
 
 private:
 	void SetupVisualizationMeshFragment(TNotNull<verse::entity*> Entity, TNotNull<verse::mesh_component*> Component) const;
+
+	/** Graphics bounds of the static mesh asset transformed into the given space; a zero bound at the transform location when the asset is not a static mesh. */
+	FBoxSphereBounds ComputeBounds(const FTransform& LocalToWorld) const;
+
+	/**
+	 * Backing storage for the GetBounds const-ref contract.
+	 * Refreshed on every GetBounds call: transforms flow through Mass, so there is no transform-change hook here to cache against.
+	 */
+	mutable FBoxSphereBounds CachedWorldBounds;
 
 #if WITH_EDITOR
 	bool bRenderAsSelected = false;

@@ -2,12 +2,16 @@
 
 #include "MeshEntityComponentImpl_Mass.h"
 
+#include "Assets/AssetTypes.h"
 #include "EntityTypedElementSupport.h"
+#include "Engine/StaticMesh.h"
 #include "MassEngineTypes.h"
 #include "EntityMassHelper.h"
 #include "Mass/EntityView.h"
 #include "MeshEntityComponent.h"
 #include "Mesh/MassEngineMeshFragments.h"
+#include "ProfilingDebugging/ResourceSize.h"
+#include "VerseVM/VVMNames.h"
 
 namespace UE::SceneGraphConfig
 {
@@ -97,12 +101,22 @@ UBodySetup* FMeshEntityComponentImpl_Mass::GetBodySetup() const
 
 void FMeshEntityComponentImpl_Mass::UpdateMeshTransform(float DeltaTime)
 {
-	// @Todo implement for mass
+	// Nothing to push from here: the SceneGraph transform flush writes the Mass transform fragment, and the render backend's processors update their proxies from that fragment.
 }
 
 void FMeshEntityComponentImpl_Mass::SetParameterFromProperty(const FProperty* InProperty)
 {
-	// @Todo implement for mass
+	if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(InProperty))
+	{
+		verse::mesh_component* MeshComponent = GetMeshComponentChecked();
+		if (verse::material* Material = Cast<verse::material>(ObjectProperty->GetObjectPropertyValue_InContainer(MeshComponent)))
+		{
+			if (int32 SlotIndex = GetMaterialSlotIndex(Verse::Names::UEPropToVerseFName(ObjectProperty->GetFName())); SlotIndex != INDEX_NONE)
+			{
+				MeshComponent->SetMaterial(Material, SlotIndex);
+			}
+		}
+	}
 }
 
 void FMeshEntityComponentImpl_Mass::OnVisualPropertyChanged()
@@ -123,13 +137,22 @@ bool FMeshEntityComponentImpl_Mass::IsAddedToWorld()
 
 const FBoxSphereBounds& FMeshEntityComponentImpl_Mass::GetBounds() const
 {
-	static FBoxSphereBounds DefaultBounds;
-	return DefaultBounds;
+	CachedWorldBounds = ComputeBounds(GetMeshComponentChecked()->GetTransform());
+	return CachedWorldBounds;
 }
 
 FBoxSphereBounds FMeshEntityComponentImpl_Mass::GetLocalBounds() const
 {
-	return FBoxSphereBounds();
+	return ComputeBounds(FTransform::Identity);
+}
+
+FBoxSphereBounds FMeshEntityComponentImpl_Mass::ComputeBounds(const FTransform& LocalToWorld) const
+{
+	if (const UStaticMesh* StaticMesh = Cast<UStaticMesh>(GetMeshComponentChecked()->GetUEAsset()))
+	{
+		return StaticMesh->GetBounds().TransformBy(LocalToWorld);
+	}
+	return FBoxSphereBounds(LocalToWorld.GetLocation(), FVector::ZeroVector, 0.f);
 }
 
 void FMeshEntityComponentImpl_Mass::PrecachePSOs()
@@ -139,14 +162,25 @@ void FMeshEntityComponentImpl_Mass::PrecachePSOs()
 
 int32 FMeshEntityComponentImpl_Mass::GetNumMaterials() const
 {
-	// @Todo implement for mass
+	if (const UStaticMesh* StaticMesh = Cast<UStaticMesh>(GetMeshComponentChecked()->GetUEAsset()))
+	{
+		return StaticMesh->GetStaticMaterials().Num();
+	}
 	return 0;
 }
 
 int32 FMeshEntityComponentImpl_Mass::GetMaterialSlotIndex(FName InMaterialSlotName) const
 {
-	// @Todo implement for mass
+	if (const UStaticMesh* StaticMesh = Cast<UStaticMesh>(GetMeshComponentChecked()->GetUEAsset()))
+	{
+		return StaticMesh->GetMaterialIndex(InMaterialSlotName);
+	}
 	return INDEX_NONE;
+}
+
+void FMeshEntityComponentImpl_Mass::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
+{
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(sizeof(FMeshEntityComponentImpl_Mass));
 }
 
 
