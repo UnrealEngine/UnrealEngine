@@ -23,6 +23,51 @@ namespace uba
 
 	u8 g_emptyMemory;
 
+	const u8* SharedMemoryBuffer::GetMemory(u64 offset, u64 memorySize) const
+	{
+		if (offset + memorySize < offset || offset + memorySize > size)
+			return nullptr;
+
+		for (const Slice& slice : slices)
+		{
+			if (offset >= slice.size)
+			{
+				offset -= slice.size;
+				continue;
+			}
+			if (memorySize <= slice.size - offset)
+				return slice.data + offset;
+			return nullptr;
+		}
+		return memorySize ? nullptr : &g_emptyMemory;
+	}
+
+	bool SharedMemoryBuffer::ReadMemory(void* destination, u64 offset, u64 memorySize) const
+	{
+		if (offset + memorySize < offset || offset + memorySize > size)
+			return false;
+
+		u8* writePosition = (u8*)destination;
+		u64 left = memorySize;
+		for (const Slice& slice : slices)
+		{
+			if (offset >= slice.size)
+			{
+				offset -= slice.size;
+				continue;
+			}
+
+			u64 toCopy = Min(left, slice.size - offset);
+			memcpy(writePosition, slice.data + offset, toCopy);
+			writePosition += toCopy;
+			left -= toCopy;
+			offset = 0;
+			if (!left)
+				return true;
+		}
+		return !left;
+	}
+
 	struct SharedMemoryAllocator::Slice
 	{
 		u64 offset;
@@ -110,7 +155,7 @@ namespace uba
 
 	void SharedMemoryAllocator::Reserve(u64 size)
 	{
-		FreeNoLock(AllocateNoLock(size));
+		FreeNoLock(AllocateNoLock(size, InvalidValue, true));
 	}
 
 	SharedMemoryAllocator::operator SharedMemoryAllocatorHandle() const
@@ -197,12 +242,20 @@ namespace uba
 		UBA_REF_COUNT(ExtendMemory);
 
 		auto& slices = h.slices;
-		
+
 		u32 sliceCount = u32(slices.size());
+		u64 lastSliceSize = sliceCount ? slices.back().size : 0;
 		ExtendHandle(h, size, hint, zeroMemory);
 		u32 newCount = u32(slices.size());
+		bool extendedLastSlice = sliceCount && slices[sliceCount - 1].size != lastSliceSize;
 
-		out.WriteU32(newCount - sliceCount);
+		out.WriteU32(newCount - sliceCount + extendedLastSlice);
+		if (extendedLastSlice)
+		{
+			const Slice& slice = slices[sliceCount - 1];
+			out.Write7BitEncoded(slice.offset + lastSliceSize);
+			out.Write7BitEncoded(slice.size - lastSliceSize);
+		}
 		for (u32 i = sliceCount, e = newCount; i != e; ++i)
 		{
 			out.Write7BitEncoded(slices[i].offset);
@@ -227,8 +280,14 @@ namespace uba
 
 		auto& slices = h.slices;
 		u32 sliceCount = u32(slices.size());
+		u64 lastSliceSize = sliceCount ? slices.back().size : 0;
 		ExtendHandle(h, size, hint, zeroMemory);
 
+		if (sliceCount && slices[sliceCount - 1].size != lastSliceSize)
+		{
+			const Slice& slice = slices[sliceCount - 1];
+			view.ExtendMemory(*this, slice.offset + lastSliceSize, slice.size - lastSliceSize, SharedMemoryMapType_ReadWrite, hint);
+		}
 		for (u32 i=sliceCount, e= u32(slices.size()); i!=e; ++i)
 			view.ExtendMemory(*this, slices[i].offset, slices[i].size, SharedMemoryMapType_ReadWrite, hint);
 	}
@@ -402,6 +461,84 @@ namespace uba
 		}
 
 		totCount = count;
+	}
+
+	bool SharedMemoryAllocator::GetMemoryBuffer(SharedMemoryBuffer& out, SharedMemoryHandle handle, u64 offset, u64 size)
+	{
+		out.slices.clear();
+		out.size = 0;
+		if (!handle.internalHandle || IsExternalMapping(handle))
+			return false;
+
+		auto& h = GetHandle(handle);
+		UBA_REF_COUNT(GetMemoryBuffer);
+
+		u64 totalSize = 0;
+		for (const Slice& slice : h.slices)
+			totalSize += slice.size;
+		if (offset > totalSize)
+			return false;
+		if (size == ~0ull)
+			size = totalSize - offset;
+		if (size > totalSize - offset)
+			return false;
+
+		u64 left = size;
+		for (const Slice& slice : h.slices)
+		{
+			if (offset >= slice.size)
+			{
+				offset -= slice.size;
+				continue;
+			}
+
+			const u8* data = m_memory + slice.offset + offset;
+			u64 sliceSize = Min(left, slice.size - offset);
+			if (!out.slices.empty() && out.slices.back().data + out.slices.back().size == data)
+				out.slices.back().size += sliceSize;
+			else if (sliceSize)
+				out.slices.push_back({ data, sliceSize });
+			out.size += sliceSize;
+			left -= sliceSize;
+			offset = 0;
+			if (!left)
+				break;
+		}
+		return !left;
+	}
+
+	bool SharedMemoryAllocator::WriteMemory(SharedMemoryHandle handle, const void* source, u64 size, u64 offset)
+	{
+		if (!handle.internalHandle || IsExternalMapping(handle))
+			return false;
+
+		auto& h = GetHandle(handle);
+		UBA_REF_COUNT(WriteMemory);
+		u64 totalSize = 0;
+		for (const Slice& slice : h.slices)
+			totalSize += slice.size;
+		if (offset > totalSize || size > totalSize - offset)
+			return false;
+
+		const u8* readPosition = (const u8*)source;
+		u64 left = size;
+		for (const Slice& slice : h.slices)
+		{
+			if (offset >= slice.size)
+			{
+				offset -= slice.size;
+				continue;
+			}
+
+			u64 toCopy = Min(left, slice.size - offset);
+			memcpy(m_memory + slice.offset + offset, readPosition, toCopy);
+			readPosition += toCopy;
+			left -= toCopy;
+			offset = 0;
+			if (!left)
+				return true;
+		}
+		return !left;
 	}
 
 	bool SharedMemoryAllocator::MapView(SharedMemoryView& view, SharedMemoryHandle handle, const tchar* hint, SharedMemoryMapType mapType, u64 offset, u64 size)
@@ -620,6 +757,11 @@ namespace uba
 	{
 		size = AlignUp(size, PageSize);
 		u64 left = size;
+		// Large writes such as PCH files are consumed in similarly large blocks later. Do not
+		// assemble those extensions from unrelated small holes; that turns every compression
+		// block into a gather. Small allocations still use the aggressive best-fit fallback.
+		constexpr u64 ContiguousAllocationThreshold = 8ull * 1024 * 1024;
+		bool allowSmaller = size < ContiguousAllocationThreshold;
 
 		#if UBA_TRACK_SHARED_MEMORY_ALLOCATIONS
 		handle.committed += size;
@@ -628,19 +770,36 @@ namespace uba
 		auto& slices = handle.slices;
 
 		u32 sliceCount = u32(slices.size());
+		u64 lastSliceSize = sliceCount ? slices.back().size : 0;
 
 		SCOPED_FUTEX(m_lock, lock);
 		while (left)
 		{
-			Slice slice = AllocateNoLock(left);
-			slices.push_back(slice);
+			// Prefer extending the previous backing range. This normally consumes the remainder
+			// of the commit from which the previous slice was allocated and keeps a growing file
+			// contiguous without reserving any memory exclusively for it.
+			u64 preferredOffset = slices.empty() ? InvalidValue : slices.back().offset + slices.back().size;
+			Slice slice = AllocateNoLock(left, preferredOffset, allowSmaller);
+			// All slices reference the allocator's permanent mapping, so adjacent backing
+			// ranges can remain one logical slice regardless of how they were allocated.
+			if (slice.offset == preferredOffset)
+				slices.back().size += slice.size;
+			else
+				slices.push_back(slice);
 			left -= slice.size;
 		}
 		lock.Leave();
 
 		if (zeroMemory)
+		{
+			if (sliceCount && slices[sliceCount - 1].size != lastSliceSize)
+			{
+				const Slice& slice = slices[sliceCount - 1];
+				ZeroMemory(m_memory + slice.offset + lastSliceSize, slice.size - lastSliceSize);
+			}
 			for (u32 i = sliceCount, e = u32(slices.size()); i != e; ++i)
 				ZeroMemory(m_memory + slices[i].offset, slices[i].size);
+		}
 	}
 
 	void SharedMemoryAllocator::ClearHandle(InternalHandle& handle)
@@ -659,8 +818,30 @@ namespace uba
 		handle.slices.clear();
 	}
 
-	SharedMemoryAllocator::Slice SharedMemoryAllocator::AllocateNoLock(u64 desiredSize)
+	SharedMemoryAllocator::Slice SharedMemoryAllocator::AllocateNoLock(u64 desiredSize, u64 preferredOffset, bool allowSmaller)
 	{
+		if (preferredOffset != InvalidValue)
+		{
+			auto preferredIt = m_freeMemory.find(preferredOffset);
+			if (preferredIt != m_freeMemory.end())
+			{
+				u64 available = preferredIt->second;
+				u64 size = Min(desiredSize, available);
+				m_freeMemoryBySize.erase({ available, preferredOffset });
+				m_freeMemory.erase(preferredIt);
+
+				if (u64 remaining = available - size)
+				{
+					u64 remainingOffset = preferredOffset + size;
+					m_freeMemory.emplace(remainingOffset, remaining);
+					m_freeMemoryBySize.insert({ remaining, remainingOffset });
+				}
+
+				m_used += size;
+				return { preferredOffset, size };
+			}
+		}
+
 		// Find best fit.
 		// Will return first iterator not less than desiredSize
 		auto it = m_freeMemoryBySize.lower_bound({ desiredSize, 0 });
@@ -672,7 +853,7 @@ namespace uba
 			{
 				--it;
 				u64 size = it->size;
-				if (size >= desiredSize / 4) // Quarter the size is ok
+				if (allowSmaller && size >= desiredSize / 4) // Quarter the size is ok for small allocations
 				{
 					u64 offset = it->offset;
 					m_freeMemoryBySize.erase(it);

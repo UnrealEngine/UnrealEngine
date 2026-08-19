@@ -20,6 +20,17 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
+	struct SharedMemoryBuffer
+	{
+		struct Slice { const u8* data; u64 size; };
+		const u8* GetMemory(u64 offset, u64 size) const;
+		bool ReadMemory(void* destination, u64 offset, u64 size) const;
+		Vector<Slice> slices;
+		u64 size = 0;
+	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	class SharedMemoryAllocator
 	{
 	public:
@@ -51,6 +62,8 @@ namespace uba
 		FileMappingBackend& GetFileMappingBackend();
 
 		void WriteViewSlices(BinaryWriter& out, SharedMemoryHandle handle, u64 offset = 0, u64 size = ~0llu);
+		bool GetMemoryBuffer(SharedMemoryBuffer& out, SharedMemoryHandle handle, u64 offset = 0, u64 size = ~0llu);
+		bool WriteMemory(SharedMemoryHandle handle, const void* source, u64 size, u64 offset = 0);
 		bool MapView(SharedMemoryView& view, SharedMemoryHandle handle, const tchar* hint, SharedMemoryMapType mapType = SharedMemoryMapType_ReadOnly, u64 offset = 0, u64 size = ~0llu);
 
 
@@ -76,7 +89,7 @@ namespace uba
 		void ReleaseHandle(SharedMemoryHandle h);
 		void ExtendHandle(InternalHandle& handle, u64 size, const tchar* hint, bool zeroMemory);
 		void ClearHandle(InternalHandle& handle);
-		Slice AllocateNoLock(u64 desiredSize);
+		Slice AllocateNoLock(u64 desiredSize, u64 preferredOffset, bool allowSmaller);
 		void FreeNoLock(Slice slice);
 
 		Logger& m_logger;
