@@ -16,6 +16,8 @@
 #include "UObject/Class.h"
 #include "UObject/Field.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/SoftObjectPath.h"
+#include "UObject/UnrealType.h"
 #include "UObject/WeakFieldPtr.h"
 
 class ISequencer;
@@ -43,13 +45,27 @@ FText FObjectPropertyTrackEditor::GetDisplayName() const
 
 void FObjectPropertyTrackEditor::GenerateKeysFromPropertyChanged(const FPropertyChangedParams& PropertyChangedParams, UMovieSceneSection* SectionToKey, FGeneratedTrackKeys& OutGeneratedKeys)
 {
-	// Verify the property is actually an object property before attempting to get the value.
-	// This prevents a crash when a non-object property (e.g., FInterfaceProperty) is incorrectly
-	// routed to this track editor, as the type size assertion in GetPropertyValue would fail.
-	const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(PropertyChangedParams.PropertyPath.GetLeafMostProperty().Property.Get());
+	// Resolve the property actually being keyed (following arrays/structs to the leaf element) along with
+	// its value address. Verify it is an object property before attempting to get the value - this prevents
+	// a crash when a non-object property (e.g., FInterfaceProperty) is incorrectly routed to this track
+	// editor, as the type size assertion in GetPropertyValue would fail.
+	const TPair<const FProperty*, void*> LeafPropertyAndAddress = PropertyChangedParams.GetLeafPropertyAndValueAddress();
+	const FProperty* LeafProperty = LeafPropertyAndAddress.Key;
+	const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(LeafProperty);
 	if (!ObjectProperty)
 	{
 		UE_LOGF(LogMovieScene, Warning, "FObjectPropertyTrackEditor::GenerateKeysFromPropertyChanged called with non-object property type");
+		return;
+	}
+
+	// A soft object property resolves to null whenever its target asset is not currently loaded, so
+	// reading it as a raw UObject* (GetPropertyValue<UObject*>()) would key an empty reference. Capture
+	// the soft object path instead - it is valid regardless of load state and is stored by the object
+	// path channel as a soft reference.
+	if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(ObjectProperty))
+	{
+		const FSoftObjectPath SoftPath = SoftObjectProperty->GetPropertyValue(LeafPropertyAndAddress.Value).ToSoftObjectPath();
+		OutGeneratedKeys.Add(FMovieSceneChannelValueSetter::Create<FMovieSceneObjectPathChannel>(0, FMovieSceneObjectPathChannelKeyValue(SoftPath), true));
 		return;
 	}
 

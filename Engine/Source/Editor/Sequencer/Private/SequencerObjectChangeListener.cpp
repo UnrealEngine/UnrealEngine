@@ -528,6 +528,18 @@ void FSequencerObjectChangeListener::OnObjectPreEditChange( UObject* Object, con
 		PropertyPath.AddProperty(ReversePropertyPath[Index]);
 	}
 
+	// An array-element edit (e.g. from the Level Editor details panel) arrives through the edit
+	// property chain, which carries no array index. Without it we cannot target the edited element,
+	// and keying the enclosing array would trip the type-size assertion in GetPropertyValue<T>(). So
+	// auto-key-on-edit does not support array elements; use the details-panel key button (which
+	// supplies the index via the property handle) to key them.
+	const FProperty* LeafProperty = PropertyPath.GetNumProperties() > 0 ? PropertyPath.GetLeafMostProperty().Property.Get() : nullptr;
+	const bool bIsArrayElement = LeafProperty && (LeafProperty->IsA<FArrayProperty>() || LeafProperty->GetOwner<FArrayProperty>() != nullptr);
+	if (bIsArrayElement)
+	{
+		return;
+	}
+
 	TArray<UObject*> Objects;
 	Objects.Add(Object);
 
