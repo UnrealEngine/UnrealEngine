@@ -39,7 +39,10 @@ void FPlatformIoDispatcher::Initialize()
 {
 	if (GPlatformIoDispatcher.IsValid())
 	{
-		GPlatformIoDispatcher->Initialize();
+		if (FIoStatus Status = GPlatformIoDispatcher->Initialize(); Status.IsOk() == false)
+		{
+			UE_LOGF(LogPlatformIoDispatcher, Fatal, "Failed to initialize platform I/O dispatcher, reason '%ls'", *Status.ToString());
+		}
 	}
 }
 

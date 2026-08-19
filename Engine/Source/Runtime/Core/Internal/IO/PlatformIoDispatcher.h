@@ -48,24 +48,26 @@ struct FIoFileStat
 	uint64 FileSize = 0;
 };
 
-/** Specifies whether a file contains encrypted or signed I/O store chunks. */
-enum class EIoFilePropertyFlags : uint8
+/** Flags describing the read operation. */
+enum class EIoOpenFileReadFlags : uint8
 {
 	None		= 0,
-	Encrypted	= (1 << 0),
-	Signed		= (1 << 1)
+	/** Allow writing to this file. */
+	AllowWrite	= (1 << 0),
+	/** The file is encrypted. Hardware decompression will not be suported. */
+	Encrypted	= (1 << 1),
+	/** The file is signed. Hardware decompression will not be suported. */
+	Signed		= (1 << 2)
 };
-ENUM_CLASS_FLAGS(EIoFilePropertyFlags);
+ENUM_CLASS_FLAGS(EIoOpenFileReadFlags);
 
-/**
- * File properties are used to determine whether it's possible to use
- * direct-read, i.e. reading directly from the file to destination buffer and use
- * hardware decompression.
- */
-struct FIoFileProperties
+/** Parameters when opening a file for reading. */
+struct FIoOpenFileReadParams
 {
+	/** Compression methods used in the file. */
 	TConstArrayView<FName>	CompressionMethods;
-	EIoFilePropertyFlags	Flags = EIoFilePropertyFlags::None;
+	/** Flags describing the read operation. */
+	EIoOpenFileReadFlags	Flags = EIoOpenFileReadFlags::None;
 };
 
 /**
@@ -216,27 +218,27 @@ struct FPlatformIoDispatcherCreateParams
 class IPlatformIoDispatcher
 {
 public:
-	virtual										~IPlatformIoDispatcher() = default;
+	virtual												~IPlatformIoDispatcher() = default;
 	/** Initialize the dispatcher. Called after the config system has been initialized. */
-	virtual FIoStatus							Initialize() = 0;
-	/** Open file for reading. The file properties specifies whether the file is compressed, encrypted and signed. */ 
-	virtual TIoStatusOr<FIoFileHandle>			OpenFile(const TCHAR* Filename, const FIoFileProperties& FileProperties, FIoFileStat* OutStat = nullptr) = 0;
+	[[nodiscard]] virtual FIoStatus						Initialize() = 0;
+	/** Open file for reading. */
+	[[nodiscard]] virtual TIoStatusOr<FIoFileHandle>	OpenFileRead(const TCHAR* Filename, const FIoOpenFileReadParams& Params, FIoFileStat* OutStat = nullptr) = 0;
 	/** Close the file. Assumes no pending I/O requests are inflight for the specified file. */
-	virtual FIoStatus							CloseFile(FIoFileHandle FileHandle) = 0;
+	[[nodiscard]] virtual FIoStatus						CloseFile(FIoFileHandle FileHandle) = 0;
 	/** Issue a scatter-gather request. */
-	[[nodiscard]] virtual FIoFileReadRequest	ScatterGather(FIoScatterGatherRequestParams&& Params, FIoFileReadRequestCompleted&& OnCompleted) = 0;
+	[[nodiscard]] virtual FIoFileReadRequest			ReadScatterGather(FIoScatterGatherRequestParams&& Params, FIoFileReadRequestCompleted&& OnCompleted) = 0;
 	/** Issue a direct read request. Returns an invalid file handle if direct read is not supported for the specifid file. */ 
-	[[nodiscard]] virtual FIoFileReadRequest	ReadDirect(FIoDirectReadRequestParams&& Params, FIoFileReadRequestCompleted&& OnCompleted) = 0;
+	[[nodiscard]] virtual FIoFileReadRequest			ReadDirect(FIoDirectReadRequestParams&& Params, FIoFileReadRequestCompleted&& OnCompleted) = 0;
 	/** Tick the dispatcher. Only used when multithreading is disabled. */ 
-	virtual bool								Tick() = 0;
+	virtual bool										Tick() = 0;
 	/** Update priority for an inflight I/O request. */ 
-	virtual void								UpdatePriority(FIoFileReadRequest Request, int32 NewPriority) = 0;
+	virtual void										UpdatePriority(FIoFileReadRequest Request, int32 NewPriority) = 0;
 	/** Cancel inflight I/O request. */ 
-	virtual void								CancelRequest(FIoFileReadRequest Request) = 0;
+	virtual void										CancelRequest(FIoFileReadRequest Request) = 0;
 	/** Cancel all inflight I/O request for the specified file. */ 
-	virtual void								CancelAllRequests(FIoFileHandle FileHandle) = 0;
+	virtual void										CancelAllRequests(FIoFileHandle FileHandle) = 0;
 	/** Delete the request. Must be called after the completion callback has been triggered. */ 
-	virtual void								DeleteRequest(FIoFileReadRequest Request) = 0;
+	virtual void										DeleteRequest(FIoFileReadRequest Request) = 0;
 };
 
 class FPlatformIoDispatcher

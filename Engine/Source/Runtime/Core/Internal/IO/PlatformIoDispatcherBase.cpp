@@ -942,7 +942,7 @@ FIoStatus FPlatformIoDispatcherBase::Initialize()
 	return Status;
 }
 
-FIoFileReadRequest FPlatformIoDispatcherBase::ScatterGather(FIoScatterGatherRequestParams&& Params, FIoFileReadRequestCompleted&& OnCompleted)
+FIoFileReadRequest FPlatformIoDispatcherBase::ReadScatterGather(FIoScatterGatherRequestParams&& Params, FIoFileReadRequestCompleted&& OnCompleted)
 {
 	FIoFileReadRequest		RequestHandle;
 	FIoFileBlockRequestList CreatedFileBlockRequests;

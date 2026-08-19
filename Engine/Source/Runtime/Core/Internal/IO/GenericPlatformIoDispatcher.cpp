@@ -24,6 +24,7 @@ class FGenericPlatformIoDispatcher final
 		TUniquePtr<IFileHandle> Handle;
 		int64					FileSize = -1;
 		uint32					FileId = 0;
+		EIoOpenFileReadFlags	Flags = EIoOpenFileReadFlags::None;
 	};
 
 public:
@@ -31,7 +32,7 @@ public:
 										~FGenericPlatformIoDispatcher();
 
 	// IPlatformIoDispatcher
-	virtual TIoStatusOr<FIoFileHandle>	OpenFile(const TCHAR* Filename, const FIoFileProperties& FileProperties, FIoFileStat* OutStat = nullptr) override;
+	virtual TIoStatusOr<FIoFileHandle>	OpenFileRead(const TCHAR* Filename, const FIoOpenFileReadParams& Params, FIoFileStat* OutStat = nullptr) override;
 	virtual FIoStatus					CloseFile(FIoFileHandle FileHandle) override;
 
 private:
@@ -62,13 +63,14 @@ FGenericPlatformIoDispatcher::~FGenericPlatformIoDispatcher()
 	}
 }
 
-TIoStatusOr<FIoFileHandle> FGenericPlatformIoDispatcher::OpenFile(const TCHAR* Filename, const FIoFileProperties& FileProperties, FIoFileStat* OutStat)
+TIoStatusOr<FIoFileHandle> FGenericPlatformIoDispatcher::OpenFileRead(const TCHAR* Filename, const FIoOpenFileReadParams& Params, FIoFileStat* OutStat)
 {
 	IPlatformFile& Ipf = IPlatformFile::GetPlatformPhysical();
 
 	TUniquePtr<FFileHandle> FileHandle	= MakeUnique<FFileHandle>();
 	FileHandle->FileSize				= Ipf.FileSize(Filename);
 	FileHandle->FileId					= GetNextFileId();
+	FileHandle->Flags					= Params.Flags;
 	check(FileHandle->FileId > 0);
 
 	if (FileHandle->FileSize < 0)
@@ -76,11 +78,16 @@ TIoStatusOr<FIoFileHandle> FGenericPlatformIoDispatcher::OpenFile(const TCHAR* F
 		return FIoStatus(EIoErrorCode::NotFound);
 	}
 
-	FileHandle->Handle.Reset(Ipf.OpenReadNoBuffering(Filename));
-	if (FileHandle.IsValid() == false)
+	const bool bAllowWrite = EnumHasAnyFlags(Params.Flags, EIoOpenFileReadFlags::AllowWrite);
+	const IPlatformFile::EOpenReadFlags OpenReadFlags = bAllowWrite ? IPlatformFile::EOpenReadFlags::AllowWrite : IPlatformFile::EOpenReadFlags::None;
+	FFileOpenResult OpenReadResult = Ipf.OpenReadNoBuffering(Filename, OpenReadFlags);
+	if (OpenReadResult.HasError())
 	{
-		return FIoStatus(EIoErrorCode::NotFound);
+		return FIoStatus(EIoErrorCode::FileOpenFailed, OpenReadResult.GetError().GetMessage());
 	}
+
+	FileHandle->Handle = OpenReadResult.StealValue();
+	check(FileHandle->Handle.IsValid());
 
 	if (OutStat != nullptr)
 	{
@@ -96,9 +103,11 @@ FIoStatus FGenericPlatformIoDispatcher::CloseFile(FIoFileHandle FileHandle)
 	{
 		FFileHandle* Handle = reinterpret_cast<FFileHandle*>(FileHandle.Value());
 		delete Handle;
+
+		return FIoStatus::Ok;
 	}
 
-	return FIoStatus::Ok;
+	return FIoStatus(EIoErrorCode::FileNotOpen);
 }
 
 FIoStatus FGenericPlatformIoDispatcher::OnInitialize()
@@ -247,8 +256,8 @@ FIoPlatformFileInfo FGenericPlatformIoDispatcher::GetPlatformFileInfo(FIoFileHan
 	{
 		return FIoPlatformFileInfo
 		{
-			.FileSize				= InternalHandle->FileSize,
-			.FileId					= InternalHandle->FileId
+			.FileSize	= InternalHandle->FileSize,
+			.FileId		= InternalHandle->FileId
 		};
 	}
 	

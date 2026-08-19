@@ -297,26 +297,26 @@ TIoStatusOr<TUniquePtr<FContainer>>	FContainer::Open(
 		}
 		Sb.Append(TEXT(".ucas"));
 
-		EIoFilePropertyFlags FileFlags = EIoFilePropertyFlags::None;
+		EIoOpenFileReadFlags Flags = EIoOpenFileReadFlags::None;
 		if (EnumHasAnyFlags(Container->ContainerFlags, EIoContainerFlags::Encrypted))
 		{
-			FileFlags |= EIoFilePropertyFlags::Encrypted;
+			Flags |= EIoOpenFileReadFlags::Encrypted;
 		}
 		if (EnumHasAnyFlags(Container->ContainerFlags, EIoContainerFlags::Signed))
 		{
-			FileFlags |= EIoFilePropertyFlags::Signed;
+			Flags |= EIoOpenFileReadFlags::Signed;
 		}
 
-		FIoFileProperties FileProperties
+		const FIoOpenFileReadParams Params
 		{
-			.CompressionMethods		= Container->CompressionMethods,
-			.Flags					= FileFlags
+			.CompressionMethods	= Container->CompressionMethods,
+			.Flags				= Flags
 		};
-		
+
 		FIoFileStat FileStats;
-		TIoStatusOr<FIoFileHandle> Handle = FPlatformIoDispatcher::Get().OpenFile(
+		TIoStatusOr<FIoFileHandle> Handle = FPlatformIoDispatcher::Get().OpenFileRead(
 			Sb.ToString(),
-			FileProperties,
+			Params,
 			&FileStats);
 
 		if (Handle.IsOk() == false)
@@ -594,7 +594,11 @@ void FContainersToUnload::TryUnload(bool bForce)
 	{
 		for (FContainerPartition& Part : Container->Partitions)
 		{
-			UE::FPlatformIoDispatcher::Get().CloseFile((Part.FileHandle));
+			if (FIoStatus Status = UE::FPlatformIoDispatcher::Get().CloseFile(Part.FileHandle); Status.IsOk() == false)
+			{
+				UE_LOGF(LogIoStore, Error, "Failed to close container partition '%ls', reason '%ls'",
+					*Part.Filename, *Status.ToString());
+			}
 		}
 		UE_LOGF(LogIoStore, Log, "Unloaded container '%ls.utoc'", *Container->BaseFilePath);
 	}
@@ -720,25 +724,29 @@ void FFileIoStore::ReopenAllFileHandles()
 		for (FContainerPartition& Part : Container->Partitions)
 		{
 			UE_LOGF(LogIoStore, Log, "Reopening container file '%ls'", *Part.Filename);
-			UE::FPlatformIoDispatcher::Get().CloseFile((Part.FileHandle));
+			if (FIoStatus Status = UE::FPlatformIoDispatcher::Get().CloseFile((Part.FileHandle)); Status.IsOk() == false)
+			{
+				UE_LOGF(LogIoStore, Error, "Failed to close container partition '%ls', reason '%ls'",
+					*Part.Filename, *Status.ToString());
+			}
 
-			EIoFilePropertyFlags FileFlags = EIoFilePropertyFlags::None;
+			EIoOpenFileReadFlags Flags = EIoOpenFileReadFlags::None;
 			if (EnumHasAnyFlags(Container->ContainerFlags, EIoContainerFlags::Encrypted))
 			{
-				FileFlags |= EIoFilePropertyFlags::Encrypted;
+				Flags |= EIoOpenFileReadFlags::Encrypted;
 			}
 			if (EnumHasAnyFlags(Container->ContainerFlags, EIoContainerFlags::Signed))
 			{
-				FileFlags |= EIoFilePropertyFlags::Signed;
+				Flags |= EIoOpenFileReadFlags::Signed;
 			}
 
-			FIoFileProperties FileProperties
+			const FIoOpenFileReadParams Params
 			{
 				.CompressionMethods		= Container->CompressionMethods,
-				.Flags					= FileFlags
+				.Flags					= Flags
 			};
 
-			TIoStatusOr<FIoFileHandle> Handle = FPlatformIoDispatcher::Get().OpenFile(*Part.Filename, FileProperties);
+			TIoStatusOr<FIoFileHandle> Handle = FPlatformIoDispatcher::Get().OpenFileRead(*Part.Filename, Params);
 			Part.FileHandle = Handle.ConsumeValueOrDie();
 		}
 	}
@@ -1035,7 +1043,7 @@ void FFileIoDispatcherBackend::ResolveIoRequests(FIoRequestList Requests, FIoReq
 		}
 
 		Container.ActiveReadCount.fetch_add(1, std::memory_order_relaxed);
-		ResolvedRequest.PlatformRequest = FPlatformIoDispatcher::Get().ScatterGather(
+		ResolvedRequest.PlatformRequest = FPlatformIoDispatcher::Get().ReadScatterGather(
 			MoveTemp(ScatterGather),
 			[this](FIoFileReadResult&& Result)
 			{

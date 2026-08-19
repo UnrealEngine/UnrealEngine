@@ -505,7 +505,7 @@ public:
 
 	// IPlatformIoDispatcher
 	virtual FIoStatus					Initialize() override final;
-	virtual FIoFileReadRequest			ScatterGather(FIoScatterGatherRequestParams&& Params, FIoFileReadRequestCompleted&& OnCompleted) override;
+	virtual FIoFileReadRequest			ReadScatterGather(FIoScatterGatherRequestParams&& Params, FIoFileReadRequestCompleted&& OnCompleted) override;
 	virtual FIoFileReadRequest			ReadDirect(FIoDirectReadRequestParams&& Params, FIoFileReadRequestCompleted&& OnCompleted) override;
 	virtual bool						Tick() override { ensure(!bMultithreaded); return false; }
 	virtual void						UpdatePriority(FIoFileReadRequest Request, int32 NewPriority) override;
