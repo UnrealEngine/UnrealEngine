@@ -31,6 +31,7 @@ namespace uba
 	struct ProcessStartInfo;
 	struct ProcessStartInfoHolder;
 	struct ProcessStats;
+	struct SharedMemoryBuffer;
 	struct InitMessage;
 	struct InitResponse;
 	struct CreateFileMessage;
@@ -208,8 +209,10 @@ namespace uba
 		static constexpr CasKey CasKeyIsDirectory = { ~u64(0), ~u64(0), ~u32(0) };
 
 		void RemoveWrittenFile(ProcessImpl& process, const StringKey& fileKey);
-		bool WriteFileToDisk(ProcessImpl& process, WrittenFile& file);
+		struct WrittenFilePrework;
+		bool WriteFileToDisk(ProcessImpl& process, WrittenFile& file, WrittenFilePrework* prework);
 		bool WriteMemoryToDisk(FileAccessor& destinationFile, const void* fileMem, u64 fileSize, StringBufferBase* outWriteMode);
+		bool WriteMemoryToDisk(FileAccessor& destinationFile, const SharedMemoryBuffer& fileMem, u64 fileSize, StringBufferBase* outWriteMode);
 		bool GetFileMemory(const Function<bool(const void*, u64)>& func, const StringKey& fileNameKey, StringView filePath, bool deleteInternalMapping);
 		void AddEnvironmentVariableNoLock(StringView key, StringView value);
 		bool CopyImports(BinaryAndDeps& out, const tchar* library, tchar* applicationDir, tchar* applicationDirEnd, UnorderedSet<TString>& handledImports, const tchar* const* loaderPaths, bool isLinuxBinary, const tchar* hint);

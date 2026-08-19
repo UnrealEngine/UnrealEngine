@@ -41,6 +41,23 @@ namespace uba
 {
 	bool g_dummy;
 
+	struct Session::WrittenFilePrework
+	{
+		enum Type : u8
+		{
+			Type_None,
+			Type_CalculateCasKey,
+			Type_ConvertRadObj,
+		};
+
+		WrittenFilePrework() : done(EventResetType_Manual) {}
+
+		EventSlim done;
+		CasKey casKey = CasKeyZero;
+		Type type = Type_None;
+		bool success = false;
+	};
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	ProcessStartInfo::ProcessStartInfo() = default;
@@ -252,7 +269,7 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	bool Session::WriteFileToDisk(ProcessImpl& process, WrittenFile& file)
+	bool Session::WriteFileToDisk(ProcessImpl& process, WrittenFile& file, WrittenFilePrework* prework)
 	{
 		auto& rules = *process.m_startInfo.rules;
 
@@ -273,15 +290,10 @@ namespace uba
 		bool tryKeepInMemory = true;
 
 		u64 writtenSize = 0;
+		CasKey compressedFileCasKey;
 		bool shouldWriteToDisk = ShouldWriteToDisk(file.name);
 
 		u64 fileSize = file.memoryWritten;
-		u8* mem = nullptr;
-		auto memClose = MakeGuard([&, memoryHandle = file.memoryHandle]()
-			{
-				if (mem)
-					m_sharedMemory.UnmapView(memoryHandle, mem);
-			});
 
 		#if UBA_DEBUG_TRACK_WRITES
 		static u64 firstFile = [](Logger* logger)
@@ -311,14 +323,6 @@ namespace uba
 			m_debugLogger->Info(TC("Writing written file with mapping 0x%llx for %s"), u64(file.memoryHandle.ToU64()), file.name.c_str());
 			#endif
 
-			u32 desiredAccess = FILE_MAP_READ;
-			if (m_allowDiscardVirtualMemory)
-				desiredAccess |= FILE_MAP_WRITE;
-
-			mem = m_sharedMemory.MapView(file.memoryHandle, file.name.c_str(), SharedMemoryMapType_ReadOnly);
-			if (!mem)
-				return m_logger.Error(TC("Failed to map view of filehandle for read %s (%s)"), file.name.c_str(), LastErrorToText().data);
-
 			bool shouldWritePlaceholder = m_writePlaceholders && rules.SupportsPlaceholder(file.name);
 
 			if (storeCompressed)
@@ -329,11 +333,46 @@ namespace uba
 				writeMode = TCV("Compressed");
 				#endif
 
-				Storage::WriteResult res;
-				CompressedFileHeader header { CalculateCasKey(mem, fileSize, true, &m_workManager, file.name.c_str()) };
+				SharedMemoryBuffer readBuffer;
+				if (!m_sharedMemory.GetMemoryBuffer(readBuffer, file.memoryHandle, 0, fileSize))
+					return m_logger.Error(TC("Failed to get shared memory slices for %s"), file.name.c_str());
 
-				if (!m_storage.WriteCompressedFile(res, TC("MemoryMap"), InvalidFileHandle, mem, fileSize, file.name.c_str(), &header, sizeof(header), file.lastWriteTime))
-					return false;
+				auto calculateCasKey = [&]()
+					{
+						TimerScope ts(process.m_storageStats.calculateCasKey);
+						compressedFileCasKey = CalculateCasKey(readBuffer, true, &m_workManager, file.name.c_str());
+					};
+
+				Storage::WriteResult res;
+				if (prework && prework->type == WrittenFilePrework::Type_CalculateCasKey)
+				{
+					u8 placeholderHeader[sizeof(CompressedFileHeader)] = {};
+					auto finalizeHeader = [&](FileAccessor& destinationFile)
+						{
+							if (!prework->done.IsSet())
+								return m_logger.Error(TC("Failed to wait for CAS key calculation for %s"), file.name.c_str());
+							compressedFileCasKey = prework->casKey;
+							if (!prework->success || compressedFileCasKey == CasKeyZero)
+								return m_logger.Error(TC("Failed to calculate CAS key for %s"), file.name.c_str());
+
+							CompressedFileHeader header(compressedFileCasKey);
+							if (!SetFilePointer(m_logger, file.name.c_str(), destinationFile.GetHandle(), 0))
+								return false;
+							return destinationFile.Write(&header, sizeof(header));
+						};
+
+					if (!m_storage.WriteCompressedFile(res, TC("MemoryMap"), InvalidFileHandle, nullptr, fileSize, file.name.c_str(), placeholderHeader, sizeof(placeholderHeader), file.lastWriteTime, &readBuffer, finalizeHeader))
+						return false;
+				}
+				else
+				{
+					calculateCasKey();
+					if (compressedFileCasKey == CasKeyZero)
+						return m_logger.Error(TC("Failed to calculate CAS key for %s"), file.name.c_str());
+					CompressedFileHeader header(compressedFileCasKey);
+					if (!m_storage.WriteCompressedFile(res, TC("MemoryMap"), InvalidFileHandle, nullptr, fileSize, file.name.c_str(), &header, sizeof(header), file.lastWriteTime, &readBuffer))
+						return false;
+				}
 
 				writtenSize = res.storedSize;
 
@@ -343,6 +382,10 @@ namespace uba
 			}
 			else
 			{
+				SharedMemoryBuffer readBuffer;
+				if (!m_sharedMemory.GetMemoryBuffer(readBuffer, file.memoryHandle, 0, fileSize))
+					return m_logger.Error(TC("Failed to get shared memory slices for %s"), file.name.c_str());
+
 				FileAccessor destinationFile(m_logger, file.name.c_str());
 
 				if (shouldDevirtualize)
@@ -358,8 +401,18 @@ namespace uba
 					if (!destinationFile.CreateWrite(false, DefaultAttributes(), 0, m_tempPath.data))
 						return false;
 
+					const u8* source = readBuffer.GetMemory(0, fileSize);
+					Vector<u8> gatheredSource;
+					if (!source)
+					{
+						gatheredSource.resize(fileSize);
+						if (!readBuffer.ReadMemory(gatheredSource.data(), 0, fileSize))
+							return false;
+						source = gatheredSource.data();
+					}
+
 					MemoryBlock block(TC("WriteFileToDiskDevirtualize"), 5*1024*1024);
-					if (!DevirtualizeDepsFile(rootsHandle, block, mem, fileSize, escapeSpaces, file.name.c_str()))
+					if (!DevirtualizeDepsFile(rootsHandle, block, source, fileSize, escapeSpaces, file.name.c_str()))
 						return false;
 
 					if (!destinationFile.Write(block.memory, block.writtenSize))
@@ -375,7 +428,7 @@ namespace uba
 						shouldKeepInMemory = true; // Must keep in memory in case we want to use the cache
 					}
 
-					if (!WriteMemoryToDisk(destinationFile, mem, writeSize, UBA_WRITE_MODE_BUFFER))
+					if (!WriteMemoryToDisk(destinationFile, readBuffer, writeSize, UBA_WRITE_MODE_BUFFER))
 						return false;
 					writtenSize = writeSize;
 				}
@@ -390,7 +443,10 @@ namespace uba
 
 			// There are directory crawlers happening in parallel so we need to really make sure to invalidate this one since a crawler can actually
 			// hit this file with information from a query before it was written.. and then it will turn it back to "verified" using old info
-			m_storage.InvalidateCachedFileInfo(file.key);
+			if (compressedFileCasKey != CasKeyZero)
+				m_storage.SetCachedFileInfo(file.key, compressedFileCasKey, file.lastWriteTime, writtenSize);
+			else
+				m_storage.InvalidateCachedFileInfo(file.key);
 		}
 		else
 		{
@@ -405,7 +461,6 @@ namespace uba
 			shouldKeepInMemory = true;
 		}
 
-		memClose.Execute();
 
 		SharedMemoryHandle memoryHandle = file.memoryHandle;
 		file.memoryHandle = {};
@@ -551,6 +606,61 @@ namespace uba
 		return true;
 	}
 
+	bool Session::WriteMemoryToDisk(FileAccessor& destinationFile, const SharedMemoryBuffer& fileMem, u64 fileSize, StringBufferBase* outWriteMode)
+	{
+		UBA_ASSERT(fileSize <= fileMem.size);
+		bool useFileMapForWrite = fileSize && fileSize <= m_writeFilesFileMapMax;
+		bool useOverlap = !useFileMapForWrite && fileSize >= m_writeFilesNoBufferingMin && EventIsNative;
+
+		#if UBA_DEBUG_TRACK_WRITES
+		if (outWriteMode)
+		{
+			if (useOverlap)
+				outWriteMode->Append(TCV("NoBuffering"));
+			else if (useFileMapForWrite)
+				outWriteMode->Append(TCV("MemoryMap"));
+			else
+				outWriteMode->Append(TCV("Normal"));
+		}
+		#endif
+
+		u32 attributes = DefaultAttributes();
+		if (useOverlap)
+			attributes |= (FILE_FLAG_OVERLAPPED | FILE_FLAG_NO_BUFFERING);
+
+		const bool useNtfsCompression = m_storage.ShouldUseNtfsCompression(destinationFile.GetFileName(), fileSize);
+		if (useFileMapForWrite)
+		{
+			if (!destinationFile.CreateMemoryWrite(false, attributes, fileSize, m_tempPath.data, useNtfsCompression))
+				return false;
+			u64 writeOffset = 0;
+			for (const SharedMemoryBuffer::Slice& slice : fileMem.slices)
+			{
+				u64 toWrite = Min(slice.size, fileSize - writeOffset);
+				FileMapping_CopyMem(destinationFile.GetData() + writeOffset, slice.data, toWrite);
+				writeOffset += toWrite;
+				if (writeOffset == fileSize)
+					break;
+			}
+			return writeOffset == fileSize;
+		}
+
+		if (!destinationFile.CreateWrite(false, attributes, fileSize, m_tempPath.data, useNtfsCompression))
+			return false;
+		u64 writeOffset = 0;
+		for (const SharedMemoryBuffer::Slice& slice : fileMem.slices)
+		{
+			u64 toWrite = Min(slice.size, fileSize - writeOffset);
+			bool lastWrite = writeOffset + toWrite == fileSize;
+			if (!destinationFile.Write(slice.data, toWrite, writeOffset, lastWrite))
+				return false;
+			writeOffset += toWrite;
+			if (lastWrite)
+				break;
+		}
+		return writeOffset == fileSize;
+	}
+
 	bool Session::GetFileMemory(const Function<bool(const void*, u64)>& func, const StringKey& fileNameKey, StringView filePath, bool deleteInternalMapping)
 	{
 		SharedMemoryHandle mapping;
@@ -573,14 +683,35 @@ namespace uba
 				m_fileMappingTableLookup.erase(findIt);
 			}
 		}
+		auto mappingGuard = MakeGuard([&]()
+			{
+				if (deleteInternalMapping)
+					m_sharedMemory.CloseHandle(m_logger, mapping, TC(""));
+			});
 
-		u8* mem = m_sharedMemory.MapView(mapping, TC(""));
-		if (!mem)
-			return false;
-		bool res = func(mem, size);
-		m_sharedMemory.UnmapView(mapping, mem);
-		if (deleteInternalMapping)
-			m_sharedMemory.CloseHandle(m_logger, mapping, TC(""));
+		bool res = false;
+		SharedMemoryBuffer readBuffer;
+		if (m_sharedMemory.GetMemoryBuffer(readBuffer, mapping, 0, size))
+		{
+			if (const u8* mem = readBuffer.GetMemory(0, size))
+				res = func(mem, size);
+			else
+			{
+				Vector<u8> gatheredMemory;
+				gatheredMemory.resize(size);
+				if (!readBuffer.ReadMemory(gatheredMemory.data(), 0, size))
+					return false;
+				res = func(gatheredMemory.data(), size);
+			}
+		}
+		else
+		{
+			u8* mem = m_sharedMemory.MapView(mapping, TC(""));
+			if (!mem)
+				return false;
+			res = func(mem, size);
+			m_sharedMemory.UnmapView(mapping, mem);
+		}
 		return res;
 	}
 
@@ -3552,24 +3683,116 @@ namespace uba
 		if (!fileCount)
 			return true;
 
-		// This is to not kill I/O when writing lots of pdb/dlls in parallel
-		#if PLATFORM_WINDOWS
-		BottleneckScope scope(m_writeFilesBottleneck, Stats().waitBottleneck);
-		#endif
-
 		if (process.IsCancelled())
 			return false;
 
 		Atomic<bool> success = true;
-		auto span = std::span(files, fileCount);
-		m_workManager.ParallelFor(fileCount - 1, span, [&](const WorkContext&, auto& it)
+		auto& rules = *process.m_startInfo.rules;
+		auto prework = std::make_unique<WrittenFilePrework[]>(fileCount);
+
+		// Start CPU-only work before entering the write bottleneck. The write phase
+		// can consume each result as soon as that file's prework is complete.
+		constexpr u64 ParallelCasKeyThreshold = BufferSlotSize * 4;
+		for (u32 i = 0; i != fileCount; ++i)
+		{
+			WrittenFile& file = *files[i];
+			WrittenFilePrework& item = prework[i];
+			bool convertRadObj = process.m_radObj && !file.name.empty() && rules.ShouldExtractSymbols(StringView(file.name));
+			if (convertRadObj)
+				item.type = WrittenFilePrework::Type_ConvertRadObj;
+			else
 			{
-				KernelStatsScope ks(process.m_kernelStats);
-				StorageStatsScope ss(process.m_storageStats);
-				SessionStatsScope sessionStatsScope(process.m_sessionStats);
-				if (!WriteFileToDisk(process, **it))
-					success = false;
-			}, TCV("WriteFilesToDisk"));
+				StringView fileName(file.name);
+				bool skipTempFile = fileName.StartsWith(m_tempPath) && !rules.KeepTempOutputFile(fileName);
+				bool storeCompressed = !skipTempFile && ShouldWriteToDisk(fileName) && file.memoryHandle.IsValid() && file.memoryWritten >= ParallelCasKeyThreshold
+					&& m_storeIntermediateFilesCompressed && g_globalRules.FileCanBeCompressed(fileName);
+				if (storeCompressed)
+					item.type = WrittenFilePrework::Type_CalculateCasKey;
+			}
+
+			if (item.type == WrittenFilePrework::Type_None)
+				continue;
+
+			WrittenFile* filePtr = &file;
+			WrittenFilePrework* itemPtr = &item;
+			m_workManager.AddWork([this, &process, filePtr, itemPtr](const WorkContext&)
+				{
+					KernelStatsScope ks(process.m_kernelStats);
+					StorageStatsScope ss(process.m_storageStats);
+					SessionStatsScope sessionStatsScope(process.m_sessionStats);
+
+					if (itemPtr->type == WrittenFilePrework::Type_ConvertRadObj)
+						itemPtr->success = ConvertRadObjFile(process, *filePtr);
+					else
+					{
+						SharedMemoryBuffer readBuffer;
+						if (!m_sharedMemory.GetMemoryBuffer(readBuffer, filePtr->memoryHandle, 0, filePtr->memoryWritten))
+							m_logger.Error(TC("Failed to get shared memory slices for %s"), filePtr->name.c_str());
+						else
+						{
+							TimerScope ts(process.m_storageStats.calculateCasKey);
+							itemPtr->casKey = CalculateCasKey(readBuffer, true, &m_workManager, filePtr->name.c_str());
+							itemPtr->success = itemPtr->casKey != CasKeyZero;
+						}
+					}
+
+					itemPtr->done.Set();
+				}, 1, TC("WriteFilesPrework"), ColorWork, WorkPriority_High);
+		}
+
+		auto span = std::span(files, fileCount);
+		{
+			// The process thread owns this scope. WorkManager threads only perform the
+			// parallel writes scheduled while the process's write slot is held.
+			#if PLATFORM_WINDOWS
+			BottleneckScope writeScope(m_writeFilesBottleneck, process.m_sessionStats.waitBottleneck);
+			#endif
+			m_workManager.ParallelFor(fileCount - 1, span, [&](const WorkContext&, auto& it)
+				{
+					KernelStatsScope ks(process.m_kernelStats);
+					StorageStatsScope ss(process.m_storageStats);
+					SessionStatsScope sessionStatsScope(process.m_sessionStats);
+
+					u32 index = u32(it - span.begin());
+					WrittenFile& file = **it;
+					WrittenFilePrework& item = prework[index];
+					if (item.type == WrittenFilePrework::Type_ConvertRadObj)
+					{
+						if (!item.done.IsSet() || !item.success)
+						{
+							success = false;
+							return;
+						}
+
+						// An object that was already in RAD format can remain disk-backed. It does
+						// not need another write, but it still needs the same registration that the
+						// old serial path performed for directly written outputs.
+						if (!file.memoryHandle.IsValid())
+						{
+							if (process.m_runningRemote)
+								return;
+							StringView fileName(file.name);
+							if (fileName.StartsWith(process.m_shared.m_tempPath) && !rules.KeepTempOutputFile(fileName))
+								return;
+							if (rules.IsInvisible(fileName) || rules.IsThrowAway(fileName, process.m_runningRemote))
+								return;
+							RegisterCreateFileForWrite(StringKeyZero, fileName, file.memoryWritten, file.lastWriteTime, file.attributes, true, true);
+							return;
+						}
+					}
+
+					WrittenFilePrework* casKeyPrework = item.type == WrittenFilePrework::Type_CalculateCasKey ? &item : nullptr;
+					if (!WriteFileToDisk(process, file, casKeyPrework))
+						success = false;
+				}, TCV("WriteFilesToDisk"));
+		}
+
+		// A failed write can return before consuming its CAS result. Keep all
+		// transient prework state alive until every queued task has completed.
+		for (u32 i = 0; i != fileCount; ++i)
+			if (prework[i].type != WrittenFilePrework::Type_None)
+				prework[i].done.IsSet();
+
 		return success;
 	}
 
@@ -3815,11 +4038,8 @@ namespace uba
 		if (!mapping.IsValid())
 			return false;
 		m_sharedMemory.ExtendMemory(mapping, memorySize, filePath.data, false);
-		u8* mem2 = m_sharedMemory.MapView(mapping, filePath.data, SharedMemoryMapType_ReadWrite);
-		if (!mem2)
+		if (!m_sharedMemory.WriteMemory(mapping, memory, memorySize))
 			return false;
-		FileMapping_CopyMem(mem2, memory, memorySize);
-		m_sharedMemory.UnmapView(mapping, mem2);
 
 		virtualFile.memoryHandle = mapping;
 		virtualFile.size = memorySize;
@@ -4086,8 +4306,7 @@ namespace uba
 		const tchar* readName = (backedName && *backedName) ? backedName : fileName;
 
 		u8* mem = nullptr;
-
-		auto memClose = MakeGuard([&]() { if (memoryHandle.IsValid()) m_sharedMemory.UnmapView(memoryHandle, mem); });
+		Vector<u8> gatheredMemory;
 
 		FileAccessor objFile(m_logger, readName);
 
@@ -4095,7 +4314,17 @@ namespace uba
 		{
 			if (!fileSize)
 				return true;
-			mem = m_sharedMemory.MapView(memoryHandle, fileName);
+			SharedMemoryBuffer readBuffer;
+			if (!m_sharedMemory.GetMemoryBuffer(readBuffer, memoryHandle, 0, fileSize))
+				return false;
+			mem = const_cast<u8*>(readBuffer.GetMemory(0, fileSize));
+			if (!mem)
+			{
+				gatheredMemory.resize(fileSize);
+				if (!readBuffer.ReadMemory(gatheredMemory.data(), 0, fileSize))
+					return false;
+				mem = gatheredMemory.data();
+			}
 		}
 		else
 		{
@@ -4164,12 +4393,8 @@ namespace uba
 			symHandle = m_sharedMemory.CreateHandle(m_logger, TC("SymHandle"));
 			auto mg = MakeGuard([&]() { m_sharedMemory.CloseHandle(m_logger, symHandle, TC("SymHandle")); });
 			m_sharedMemory.ExtendMemory(symHandle, memoryBlock.writtenSize, TC("SymHandle"), false);
-			u8* mem2 = m_sharedMemory.MapView(symHandle, TC("SymHandle"), SharedMemoryMapType_ReadWrite);
-			if (!mem2)
+			if (!m_sharedMemory.WriteMemory(symHandle, memoryBlock.memory, memoryBlock.writtenSize))
 				return false;
-
-			FileMapping_CopyMem(mem2, memoryBlock.memory, memoryBlock.writtenSize);
-			m_sharedMemory.UnmapView(symHandle, mem2);
 
 			lastWriteTime = GetSystemTimeAsFileTime();
 			{
@@ -4226,27 +4451,38 @@ namespace uba
 			createdMemoryHandle = true;
 			auto memoryGuard = MakeGuard([&]() { m_sharedMemory.CloseHandle(m_logger, memoryHandle, file.name.c_str()); });
 			m_sharedMemory.ExtendMemory(memoryHandle, inputFile.GetSize(), file.name.c_str(), false);
-			u8* destination = m_sharedMemory.MapView(memoryHandle, file.name.c_str(), SharedMemoryMapType_ReadWrite);
-			if (!destination)
+			if (!m_sharedMemory.WriteMemory(memoryHandle, inputFile.GetData(), inputFile.GetSize()))
 				return false;
-			memcpy(destination, inputFile.GetData(), inputFile.GetSize());
-			m_sharedMemory.UnmapView(memoryHandle, destination);
 			file.memoryWritten = inputFile.GetSize();
 			if (!inputFile.Close())
 				return false;
 			memoryGuard.Cancel();
 		}
 
-		RadObjWriter writer(m_logger);
-		u8* memory = m_sharedMemory.MapView(memoryHandle, file.name.c_str(), SharedMemoryMapType_ReadOnly);
-		if (!memory)
+		SharedMemoryBuffer readBuffer;
+		if (!m_sharedMemory.GetMemoryBuffer(readBuffer, memoryHandle, 0, file.memoryWritten))
 		{
 			if (createdMemoryHandle)
 				m_sharedMemory.CloseHandle(m_logger, memoryHandle, file.name.c_str());
 			return false;
 		}
-		bool prepared = writer.Prepare(memory, file.memoryWritten, file.name.c_str());
-		m_sharedMemory.UnmapView(memoryHandle, memory);
+
+		Vector<u8> conversionBuffer;
+		const u8* inputMemory = readBuffer.GetMemory(0, file.memoryWritten);
+		if (!inputMemory)
+		{
+			conversionBuffer.resize(file.memoryWritten);
+			if (!readBuffer.ReadMemory(conversionBuffer.data(), 0, file.memoryWritten))
+			{
+				if (createdMemoryHandle)
+					m_sharedMemory.CloseHandle(m_logger, memoryHandle, file.name.c_str());
+				return false;
+			}
+			inputMemory = conversionBuffer.data();
+		}
+
+		RadObjWriter writer(m_logger);
+		bool prepared = writer.Prepare(inputMemory, file.memoryWritten, file.name.c_str());
 		if (!prepared)
 		{
 			if (createdMemoryHandle)
@@ -4261,17 +4497,38 @@ namespace uba
 			committed = m_sharedMemory.GetCommitted(memoryHandle);
 		}
 
-		memory = m_sharedMemory.MapView(memoryHandle, file.name.c_str(), SharedMemoryMapType_ReadWrite);
-		if (!memory)
+		SharedMemoryBuffer outputBuffer;
+		if (!m_sharedMemory.GetMemoryBuffer(outputBuffer, memoryHandle, 0, committed))
 		{
 			if (createdMemoryHandle)
 				m_sharedMemory.CloseHandle(m_logger, memoryHandle, file.name.c_str());
 			return false;
 		}
+
+		u8* outputMemory = const_cast<u8*>(outputBuffer.GetMemory(0, committed));
+		bool writeBack = outputMemory == nullptr;
+		if (writeBack)
+		{
+			bool hasInputCopy = !conversionBuffer.empty();
+			conversionBuffer.resize(committed);
+			if (!hasInputCopy && !outputBuffer.ReadMemory(conversionBuffer.data(), 0, file.memoryWritten))
+			{
+				if (createdMemoryHandle)
+					m_sharedMemory.CloseHandle(m_logger, memoryHandle, file.name.c_str());
+				return false;
+			}
+			outputMemory = conversionBuffer.data();
+		}
+
 		u64 outputSize = 0;
-		bool converted = writer.WriteInPlace(memory, committed, outputSize, file.name.c_str(), &m_workManager);
-		m_sharedMemory.UnmapView(memoryHandle, memory);
+		bool converted = writer.WriteInPlace(outputMemory, committed, outputSize, file.name.c_str(), &m_workManager);
 		if (!converted)
+		{
+			if (createdMemoryHandle)
+				m_sharedMemory.CloseHandle(m_logger, memoryHandle, file.name.c_str());
+			return false;
+		}
+		if (writeBack && !m_sharedMemory.WriteMemory(memoryHandle, outputMemory, outputSize))
 		{
 			if (createdMemoryHandle)
 				m_sharedMemory.CloseHandle(m_logger, memoryHandle, file.name.c_str());

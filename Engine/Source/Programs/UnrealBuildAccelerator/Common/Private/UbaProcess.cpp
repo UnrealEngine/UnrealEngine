@@ -768,11 +768,6 @@ namespace uba
 								writeSuccess = false;
 								return;
 							}
-							if (m_radObj && !m_session.ConvertRadObjFilesForProcessTree(*this))
-							{
-								writeSuccess = false;
-								return;
-							}
 						}
 						writeSuccess = WriteFilesToDisk();
 					}
@@ -2063,6 +2058,13 @@ namespace uba
 				continue;
 			if (kv.second.memoryHandle.IsValid())
 			{
+				files.push_back(&kv.second);
+				continue;
+			}
+			if (m_radObj && !kv.second.name.empty() && rules.ShouldExtractSymbols(StringView(kv.second.name)))
+			{
+				// Conversion will load the disk-backed object into shared memory before the
+				// per-file write. Keep this in the same parallel path as mapped outputs.
 				files.push_back(&kv.second);
 				continue;
 			}
