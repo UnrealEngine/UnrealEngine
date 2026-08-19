@@ -9,6 +9,7 @@
 #include "FrontLayerTranslucency.h"
 #include "GlobalDistanceFieldParameters.h"
 #include "GPUScene.h"
+#include "HAL/IConsoleManager.h"
 #include "Logging/LogMacros.h"
 #include "Lumen/LumenScreenProbeGather.h"
 #include "MaterialDomain.h"
@@ -56,13 +57,27 @@ FIntRect UE::FXRenderingUtils::GetRawViewRectUnsafe(const FSceneView& View)
 	return static_cast<const FViewInfo&>(View).ViewRect;
 }
 
-bool UE::FXRenderingUtils::CanMaterialRenderBeforeFXPostOpaque(
-	const FSceneViewFamily& ViewFamily,
-	const FPrimitiveSceneProxy& SceneProxy,
-	const FMaterial& Material)
+namespace FXRenderingUtilsPrivate
 {
+	bool IsTranslucencyEarlyVelocityPassEnabled()
+	{
+		static const auto CVarTranslucencyEarlyVelocityPass = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Translucency.EarlyVelocityPass"));
+		return CVarTranslucencyEarlyVelocityPass && CVarTranslucencyEarlyVelocityPass->GetValueOnRenderThread() != 0;
+	}
+}
+
+bool UE::FXRenderingUtils::CanMaterialRenderBeforeFXPostOpaque(const FSceneViewFamily& ViewFamily, const FPrimitiveSceneProxy& SceneProxy, const FMaterial& Material)
+{
+	using namespace FXRenderingUtilsPrivate;
+
 	// Opaque materials, none surface materials & translucent that write custom depth will always need to render before FFXSystemInterface::PostOpaqueRender
 	if (!IsTranslucentBlendMode(Material) || Material.GetMaterialDomain() != MD_Surface || (SceneProxy.ShouldRenderCustomDepth() && Material.IsTranslucencyWritingCustomDepth()))
+	{
+		return true;
+	}
+
+	// r.Translucency.EarlyVelocityPass can move the translucent velocity pass ahead of FFXSystemInterface::PostOpaqueRender
+	if (Material.IsTranslucencyWritingVelocity() && IsTranslucencyEarlyVelocityPassEnabled())
 	{
 		return true;
 	}
