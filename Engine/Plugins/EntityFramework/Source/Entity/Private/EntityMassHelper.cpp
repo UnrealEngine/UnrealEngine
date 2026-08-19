@@ -1401,7 +1401,7 @@ static void ReconcileMutatedGroupMember(FMassEntityManager& EntityManager
 		}
 		else
 		{
-			UE_LOG(LogSceneGraphMass, Warning, TEXT("Reconciling const shared fragment '%s' failed to land [%s]")
+			UE_LOGF(LogSceneGraphMass, Warning, "Reconciling const shared fragment '%ls' failed to land [%ls]"
 				, *GetNameSafe(ScriptStruct), *LexToString(EntityHandle));
 		}
 	}

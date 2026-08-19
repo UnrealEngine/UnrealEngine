@@ -854,8 +854,8 @@ TSharedRef<FMassEntityManager::FEntityCreationContext> FMassEntityManager::Batch
 		// corresponds to the order in FMassArchetypeEntityCollectionWithPayload's payload
 		const bool bAllValuesApplied = TargetArchetypeHandle.DataPtr->BatchSetFragmentValues(TargetArchetypeEntityRanges
 			, EncodedEntitiesWithPayload.GetPayload());
-		UE_CLOG(bAllValuesApplied == false, LogMass, Error
-			, TEXT("%hs: fragment value application aborted on an invalid entity range; affected entities keep default values"), __FUNCTION__);
+		UE_CLOGF(bAllValuesApplied == false, LogMass, Error
+			, "%hs: fragment value application aborted on an invalid entity range; affected entities keep default values", __FUNCTION__);
 	}
 
 	// With this call we're either creating a fresh context populated with EntityHandles, or it will append
@@ -2143,8 +2143,8 @@ void FMassEntityManager::BatchAddFragmentInstancesForEntities(TConstArrayView<FM
 			// The payload must NOT contain tag arrays; tags have zero-size storage and are not in FragmentIndexMap.
 			const bool bAllValuesApplied = TargetArchetypeHandle.DataPtr->BatchSetFragmentValues(TargetArchetypeEntityRanges
 				, EntityRangesWithPayload.GetPayload());
-			UE_CLOG(bAllValuesApplied == false, LogMass, Error
-				, TEXT("%hs: fragment value application aborted on an invalid entity range; affected entities keep default values"), __FUNCTION__);
+			UE_CLOGF(bAllValuesApplied == false, LogMass, Error
+				, "%hs: fragment value application aborted on an invalid entity range; affected entities keep default values", __FUNCTION__);
 
 			if (bElementsAddedAreObserved && (ElementsAdded.IsEmpty() == false))
 			{
@@ -2275,8 +2275,8 @@ void FMassEntityManager::BatchAddSparseElementInstancesToEntities(TConstArrayVie
 		FMassGenericPayloadViewSlice& Slice = WithPayload.GetPayload();
 		checkf(Slice.Num() == 1, TEXT("%hs: payload slice expected to contain exactly one struct array view"), __FUNCTION__);
 		const bool bPayloadApplied = CurrentArchetype->BatchAddSparseElementToEntities(WithPayload.GetEntityCollection(), ElementType, Slice[0]);
-		UE_CLOG(bPayloadApplied == false, LogMass, Error
-			, TEXT("%hs: sparse element payload application was aborted on an invalid entity range"), __FUNCTION__);
+		UE_CLOGF(bPayloadApplied == false, LogMass, Error
+			, "%hs: sparse element payload application was aborted on an invalid entity range", __FUNCTION__);
 	}
 }
 

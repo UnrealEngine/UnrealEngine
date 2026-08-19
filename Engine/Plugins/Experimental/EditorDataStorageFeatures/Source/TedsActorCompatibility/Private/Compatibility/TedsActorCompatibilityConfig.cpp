@@ -74,7 +74,7 @@ namespace UE::Editor::DataStorage::ActorCompatibility
 		if (LoggedValue != bAllowed)
 		{
 			LoggedValue = bAllowed;
-			UE_LOG(LogEditorDataStorage, Log, TEXT("Threaded actor sync %s."), bAllowed ? TEXT("enabled") : TEXT("disabled"));
+			UE_LOGF(LogEditorDataStorage, Log, "Threaded actor sync %s.", bAllowed ? "enabled" : "disabled");
 		}
 #endif // !NO_LOGGING
 
