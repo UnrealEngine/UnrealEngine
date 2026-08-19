@@ -2194,6 +2194,11 @@ void entity::AddedToScene(TNotNull<UWorld*> InWorld)
 	UE_LOGF(LogEntity, Verbose, "%s: '%ls(0x%p)'", __FUNCTION__, *GetName(), this);
 
 	checkf(NotificationState == EEntityNotificationState::Initialized, TEXT("Entity is in an unexpected state (%s) to call this method"), *UEnum::GetValueAsString(NotificationState));
+
+	// Batch the subtree's Mass entity creation:
+	// every EnsureMassEntityCreated below (this entity and the recursion into owned entities) queues while a scope is active and builds grouped when the outermost closes.
+	UE::SceneGraphAPI::Mass::FScopedEntityCreationBatch MassCreationBatch;
+
 	FScopedEntityOperation ScopedEntityOperation(this, EEntityNotificationState::AddingToScene, EEntityNotificationState::AddedToScene);
 
 	checkf(!World.IsValid() || World == InWorld, TEXT("Expecting the world to not be set or to be the same"));
@@ -2204,8 +2209,11 @@ void entity::AddedToScene(TNotNull<UWorld*> InWorld)
 		EntityRegistry->Register(this);
 	}
 
-	// Create this entity's Mass representation (if any contributions were accumulated during init) before
-	// notifying components, so their OnAddedToSceneInternal live-mutations observe a valid Mass entity handle.
+	// Consume this entity's accumulated contributions before notifying components.
+	// Under an active batch scope the notify loop below runs batch-pending: component scene-add hooks contribute into the pending composition
+	// and must not read the Mass entity back - GetEntityView stays invalid until the outermost scope closes.
+	// No lifecycle hook guarantees a built Mass entity (the processing-deferred path never did either):
+	// components read the Mass entity lazily at first use and tolerate an invalid view.
 	UE::SceneGraphAPI::Mass::EnsureMassEntityCreated(this);
 
 	FEntitySerializedDataAccess::ForEachComponent(this, [InWorld](component* Component)
@@ -2838,6 +2846,10 @@ bool entity::AddEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(entity::AddEntitiesInternal_AddedToScene);
 
+		// One creation batch across all sibling subtrees: their Mass entities build grouped when this block ends, instead of one flush per AddedToScene call.
+		// A notified component can find the owner's build still pending: contribute, do not read the Mass entity back.
+		UE::SceneGraphAPI::Mass::FScopedEntityCreationBatch MassCreationBatch;
+
 		// Move all entities to the 'added to scene' state
 		for (TNotNull<entity*> Entity : ValidatedEntities)
 		{
@@ -3173,7 +3185,12 @@ void entity::AddComponentsInternal(TArrayView<const TNotNull<component*>> NewCom
 		NotificationStateForReentrance = EEntityNotificationState::AddingToScene;
 		TNotNull<UWorld*> WorldRef = GetWorldChecked();
 
-		// Consume the contributions accumulated during NotifyInitialized, mirroring AddedToScene, so live-mutations observe a valid Mass entity handle.
+		// One creation batch across the consume point below and the pulled-through children:
+		// the component notifications contribute into the pending composition and the builds run grouped when this block ends.
+		// A notified component can find the owner's build still pending under a surrounding scope: contribute, do not read the Mass entity back.
+		UE::SceneGraphAPI::Mass::FScopedEntityCreationBatch MassCreationBatch;
+
+		// Consume the contributions accumulated during NotifyInitialized, mirroring AddedToScene.
 		UE::SceneGraphAPI::Mass::EnsureMassEntityCreated(this);
 
 		for (TNotNull<component*> NewComponent : NewComponents)
@@ -3485,7 +3502,10 @@ void entity::SyncComponentNotificationState(TNotNull<component*> ComponentToSync
 			// and the rest of the notification for the newly added components will also be handled in the next phase
 			NotificationStateForReentrance = EEntityNotificationState::AddingToScene;
 
-			// Same consume point as AddComponentsInternal: build the Mass entity from any accumulated contributions before the AddedToScene notifications.
+			// Same batching and read-back contract as AddComponentsInternal: the consume point below and the pulled-through children build grouped when this block ends.
+			UE::SceneGraphAPI::Mass::FScopedEntityCreationBatch MassCreationBatch;
+
+			// Same consume point as AddComponentsInternal.
 			UE::SceneGraphAPI::Mass::EnsureMassEntityCreated(this);
 
 			ComponentToSync->NotifyAddedToScene(GetWorldChecked());

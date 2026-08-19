@@ -20,6 +20,7 @@
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Templates/TypeHash.h"
 #include "UObject/UObjectArray.h"
 
 #ifndef UE_SCENE_GRAPH_CREATE_MASS_ENTITY
@@ -72,7 +73,21 @@ static FAutoConsoleVariableRef CVarRollbackSceneGraphMassDeferTransformPublicati
 		" and is known to race a running processor; for A-B measurement only."
 		"\nCategory: [SceneGraph]"),
 	ECVF_Default);
+
+static bool bBatchEntityCreation = true;
+static FAutoConsoleVariableRef CVarRollbackSceneGraphMassBatchEntityCreation(
+	TEXT("SceneGraph.Mass.BatchEntityCreation"), bBatchEntityCreation,
+	TEXT("Batches SceneGraph Mass entity creation: entities added to the scene within one add operation are collected"
+		" (see FScopedEntityCreationBatch) and created through one batched Mass call per (composition, shared values) group"
+		" when the outermost operation completes, so archetype resolution and the creation observers run once per group"
+		" instead of once per entity."
+		"\nSet to false to roll back to the legacy immediate per-entity creation; for A-B measurement only."
+		"\nCategory: [SceneGraph]"),
+	ECVF_Default);
 } // UE::SceneGraph::Private
+
+namespace UE::SceneGraphAPI::Mass
+{
 
 /**
  * Per-entity Mass aggregator state, owned by verse::entity and accessed through the helper API
@@ -88,7 +103,7 @@ struct FEntityMassState
 		Accumulating,
 
 		/**
-		 * A handle is reserved and a deferred build command is queued (creation was requested while Mass was processing):
+		 * A handle is reserved and the build is queued (a deferred command while Mass is processing, or an active creation batch scope):
 		 * contributions keep accumulating and the build consumes the final composition at flush.
 		 */
 		BuildPending,
@@ -291,15 +306,33 @@ private:
 
 static FEntityMassStateStore GEntityMassStates;
 
-namespace UE::SceneGraphAPI::Mass
-{
-
 //~ Internal helpers ----------------------------------------------------------------------------
 
 static FEntityMassState* GetState(TNotNull<const verse::entity*> Entity)
 {
 	return GEntityMassStates.Find(Entity);
 }
+
+static void EnsureMassEntityCreatedInternal(TNotNull<verse::entity*> Entity, bool bAllowBatching);
+
+//~ Batched creation scope ------------------------------------------------------------------------
+
+/**
+ * One creation queued by an active FScopedEntityCreationBatch scope (see EnsureMassEntityCreated).
+ * Carries the same ownership keys as the deferred per-entity build command:
+ * the flush re-resolves the side-table state and releases the reserved handle when the entry no longer owns it (entity destroyed or build disowned between queue and flush).
+ */
+struct FPendingEntityCreation
+{
+	TWeakObjectPtr<verse::entity> Entity;
+	TWeakObjectPtr<UWorld> World;
+	FMassEntityHandle EntityHandle;
+	uint32 BuildGeneration = 0;
+};
+
+// Collector behind FScopedEntityCreationBatch, flushed by the outermost scope (game-thread only, like the creation API).
+static int32 GEntityCreationBatchScopeDepth = 0;
+static TArray<FPendingEntityCreation> GPendingEntityCreations;
 
 /**
  * Drops every entry in the queue, releasing the dirty flag each one holds.
@@ -389,6 +422,23 @@ static void AddConstSharedFragmentToState(FEntityMassState& State, const verse::
 	}
 }
 
+// Records an interned const-shared value in the state's creation bookkeeping.
+// A value for an already-interned type replaces the interned instance instead of double-adding:
+// it is a swap queued after an earlier interning pass of the same flush, or after a previous incarnation's build, and the latest value must win like the live swap path.
+static void RecordInternedConstSharedFragment(FEntityMassState& State, const TNotNull<const verse::entity*> Entity, FConstSharedStruct& Interned)
+{
+	if (State.Composition.Contains(Interned.GetScriptStruct()))
+	{
+		UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "Replaced interned const shared fragment '%ls' on '%ls'", *GetNameSafe(Interned.GetScriptStruct()), *GetPathNameSafe(Entity));
+
+		State.ConstSharedFragmentValues.ReplaceSharedFragments<FConstSharedStruct>(MakeArrayView(&Interned, 1));
+	}
+	else
+	{
+		AddConstSharedFragmentToState(State, Entity, Interned);
+	}
+}
+
 // Queues a mutation of a live (built) Mass entity for the next command flush, where synchronous mutation is sanctioned.
 // A single shared ChangeComposition operation type keeps live mutations in push order relative to each other, after deferred creations and before deferred destructions.
 // Do not switch to the typed AddElements/RemoveElements commands: the flush replays commands grouped by operation type
@@ -442,14 +492,13 @@ static FEntityMassState* GetOrCreateState(TNotNull<verse::entity*> Entity)
 	FEntityMassState& State = GEntityMassStates.FindOrAdd(Entity);
 
 	// Late first contribution: if the entity is already in the scene, create the Mass entity now,
-	// mirroring how SyncComponentNotificationState advanced a freshly-created transient component to
-	// the owning entity's current notification state.
+	// mirroring how SyncComponentNotificationState advanced a freshly-created transient component to the owning entity's current notification state.
+	// Never batched, even inside a creation batch scope: the late contributor keeps the legacy build timing, exactly like the transient component it replaced.
 	if (State.CreationState == FEntityMassState::ECreationState::Accumulating && Entity->IsInScene())
 	{
-		EnsureMassEntityCreated(Entity);
+		EnsureMassEntityCreatedInternal(Entity, /*bAllowBatching*/ false);
 
-		// The build's creation observers can reenter SceneGraph teardown and delete or replace the entry:
-		// re-resolve instead of returning the possibly dangling reference bound above.
+		// The build's creation observers can reenter SceneGraph teardown and delete or replace the entry: re-resolve instead of returning the possibly dangling reference bound above.
 		return GetState(Entity);
 	}
 
@@ -949,7 +998,20 @@ bool RemoveConstFragmentToShare(TNotNull<verse::entity*> Entity, TNotNull<const 
 
 			State.ConstFragmentsToShare.RemoveAtSwap(Index);
 		}
-		return Index != INDEX_NONE;
+
+		// Also strip an already-interned instance (interned by an earlier flush pass or kept from a previous incarnation's build), or the upcoming build re-adds the removed fragment.
+		bool bRemovedInterned = false;
+		if (State.Composition.Contains(FragmentType))
+		{
+			UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "Removed interned const shared fragment '%ls' from '%ls'", *GetNameSafe(FragmentType), *GetPathNameSafe(Entity));
+
+			FMassElementBitSet FragmentTypeBitSet;
+			FragmentTypeBitSet.Add(FragmentType);
+			State.Composition.Remove(FragmentType);
+			State.ConstSharedFragmentValues.Remove(FragmentTypeBitSet);
+			bRemovedInterned = true;
+		}
+		return Index != INDEX_NONE || bRemovedInterned;
 	}
 	else
 	{
@@ -1232,95 +1294,487 @@ FMassEntityView GetEntityView(TNotNull<const verse::entity*> Entity)
 
 //~ Lifecycle hooks, invoked by verse::entity ---------------------------------------------------
 
+// Interns the state's pending const-shared structs into its shared fragment values and sorts them, making the values ready for chunk selection and grouping by value
+// (GetOrCreateConstSharedFragment dedupes by value, so equal values compare and hash as the same interned instance once every batch member went through here).
+static void InternConstFragmentsToShare(FMassEntityManager& EntityManager, const TNotNull<verse::entity*> Entity, FEntityMassState& State)
+{
+	for (const FInstancedStruct& Struct : State.ConstFragmentsToShare)
+	{
+		const UScriptStruct* ScriptStruct = Struct.GetScriptStruct();
+		if (ScriptStruct == nullptr)
+		{
+			continue;
+		}
+
+		FConstSharedStruct Interned = EntityManager.GetOrCreateConstSharedFragment(*ScriptStruct, Struct.GetMemory());
+		RecordInternedConstSharedFragment(State, Entity, Interned);
+	}
+	State.ConstFragmentsToShare.Reset();
+
+	State.ConstSharedFragmentValues.Sort();
+}
+
+/**
+ * A validated member of a reserved-entity build: entity and state resolved, with the state owning the handle (BuildPending, matching generation).
+ * The State pointer is only trusted until the creation observers run; the build re-resolves it afterwards.
+ */
+struct FCreationBuildRequest
+{
+	verse::entity* Entity = nullptr;
+	FEntityMassState* State = nullptr;
+	FMassEntityHandle EntityHandle;
+	uint32 BuildGeneration = 0;
+};
+
+// Finalizes a freshly built group member whose pending state no longer matches the group archetype:
+// the group's own creation observers contributed to (or removed from) the member between the batched create and its finalize, while the state still read BuildPending.
+// Values the built archetype can hold apply directly; the difference goes through the same synchronous mutation APIs a live contribution would use.
+static void ReconcileMutatedGroupMember(FMassEntityManager& EntityManager
+	, const TNotNull<verse::entity*> Entity
+	, FEntityMassState& State
+	, const FMassElementBitSet& GroupComposition
+	, const FMassEntityHandle EntityHandle)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphMass::ReconcileMutatedGroupMember);
+
+	const FMassElementBitSet& AllSparseElements = FMassElementBitSet::GetAllSparseElements();
+
+	// Everything the reconcile needs is read (or moved) out of the state BEFORE the first mutation below:
+	// the mutations broadcast observers that can reenter SceneGraph teardown, freeing or replacing the state, so the bound reference dangles past the first broadcast.
+	// Values whose type the built archetype lacks ride with the composition add below instead.
+	// Sparse-typed values stay on the direct path: SetEntityFragmentValues handles sparse storage itself.
+	TArray<FInstancedStruct> ArchetypeValues;
+	TArray<FInstancedStruct> AddedValues;
+	for (const FInstancedStruct& Value : State.InitialFragmentValues)
+	{
+		const bool bArchetypeHeld = GroupComposition.Contains(Value.GetScriptStruct()) || AllSparseElements.Contains(Value.GetScriptStruct());
+		(bArchetypeHeld ? ArchetypeValues : AddedValues).Add(Value);
+	}
+	const FMassElementBitSet SparseComposition = State.Composition.GetOverlap(AllSparseElements);
+	const FMassElementBitSet NonSparseComposition = State.Composition.AndNot(AllSparseElements);
+	const FMassElementBitSet RemovedComposition = GroupComposition.AndNot(NonSparseComposition);
+	const TArray<FInstancedStruct> ConstFragmentsToShare = MoveTemp(State.ConstFragmentsToShare);
+
+	EntityManager.SetEntityFragmentValues(EntityHandle, ArchetypeValues);
+	if (!SparseComposition.IsEmpty())
+	{
+		EntityManager.AddSparseElementsToEntity(EntityHandle, SparseComposition);
+	}
+
+	// Removal first, while the subset property is provable (the entity composition is still exactly the group archetype):
+	// the adds below broadcast observers that could shrink the composition and turn a later removal into phantom Remove notifications.
+	if (!RemovedComposition.IsEmpty())
+	{
+		EntityManager.RemoveCompositionFromEntity(EntityHandle, FMassArchetypeCompositionDescriptor(RemovedComposition));
+	}
+
+	if (!AddedValues.IsEmpty())
+	{
+		EntityManager.AddFragmentInstanceListToEntity(EntityHandle, AddedValues);
+	}
+
+	// Valueless additions (tags, fragment types without an initial value); non-sparse only, the sparse pass above already covers sparse bits.
+	// _GetDelta subtracts what the entity already holds and rewrites the descriptor into the actually-added delta - the local is scratch from there on.
+	FMassArchetypeCompositionDescriptor AddedComposition(NonSparseComposition.AndNot(GroupComposition));
+	if (!AddedComposition.IsEmpty())
+	{
+		EntityManager.AddCompositionToEntity_GetDelta(EntityHandle, AddedComposition);
+	}
+
+	// Const-shared values queued after the flush's interning pass (adds or swaps) land through the live swap, which adds when the type is absent and cannot fail on a value change.
+	for (const FInstancedStruct& Struct : ConstFragmentsToShare)
+	{
+		const UScriptStruct* ScriptStruct = Struct.GetScriptStruct();
+		if (ScriptStruct == nullptr)
+		{
+			continue;
+		}
+		FConstSharedStruct Interned = EntityManager.GetOrCreateConstSharedFragment(*ScriptStruct, Struct.GetMemory());
+		if (EntityManager.SwapConstSharedFragmentForEntity(EntityHandle, Interned))
+		{
+			// Bookkeeping goes to a freshly resolved state owning this handle: the broadcasts above (and the swap's own) can have freed or replaced the bound one.
+			FEntityMassState* CurrentState = GetState(Entity);
+			if (CurrentState != nullptr && CurrentState->EntityHandle == EntityHandle)
+			{
+				RecordInternedConstSharedFragment(*CurrentState, Entity, Interned);
+			}
+		}
+		else
+		{
+			UE_LOG(LogSceneGraphMass, Warning, TEXT("Reconciling const shared fragment '%s' failed to land [%s]")
+				, *GetNameSafe(ScriptStruct), *LexToString(EntityHandle));
+		}
+	}
+
+	// Sort keeps the pointer-identity hash usable for later grouping (see InternConstFragmentsToShare).
+	FEntityMassState* CurrentState = GetState(Entity);
+	if (CurrentState != nullptr && CurrentState->EntityHandle == EntityHandle)
+	{
+		CurrentState->ConstSharedFragmentValues.Sort();
+	}
+}
+
+// @todo heterogeneous batched creation (group by resulting composition and shared values, one batched create per group) belongs in Mass proper so clients do not hand-roll this layer.
+// Builds one group of reserved entities sharing a single (composition, shared values) pair:
+// one archetype resolution and one batched create for the whole group, so the creation observers broadcast one entity collection instead of one per entity.
+// Then finalizes each member and delivers the queued initialization signals batched per signal name.
+// Composition/SharedValues must outlive the batched create; they are consumed before the observers fire.
+static void BuildReservedMassEntityGroup(FMassEntityManager& EntityManager
+	, const FMassElementBitSet& Composition
+	, const FMassArchetypeSharedFragmentValues& SharedValues
+	, TConstArrayView<FCreationBuildRequest> Group)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphMass::BuildReservedMassEntityGroup);
+
+	check(!Group.IsEmpty());
+
+	// Snapshot BEFORE the batched create: on the single-entity path Composition aliases the state's live bitset,
+	// and reading it after the creation observers ran would compare a self-mutated state against itself, hiding the mutation from the finalize guard below.
+	const FMassElementBitSet GroupNonSparseComposition = Composition.AndNot(FMassElementBitSet::GetAllSparseElements());
+
+	const FMassArchetypeHandle ArchetypeHandle = EntityManager.CreateArchetype(Composition, FMassArchetypeCreationParams{"Scene Graph Entity"});
+
+	TArray<FMassEntityHandle, TInlineAllocator<16>> EntityHandles;
+	EntityHandles.Reserve(Group.Num());
+	for (const FCreationBuildRequest& Request : Group)
+	{
+		EntityHandles.Add(Request.EntityHandle);
+	}
+
+	// The returned creation context is intentionally discarded as an unbound temporary (creation observers fire within the call).
+	// Holding an FCreationContext across the calls below is blocked by an engine defect:
+	// AutoRTFM transactions adding an extra reference to shared pointers make their behavior inconsistent with non-AutoRTFM builds.
+	EntityManager.BatchCreateReservedEntities(ArchetypeHandle, SharedValues, EntityHandles);
+
+	// Initialization signals deliver only after every member is finalized: a listener broadcasts inline and can reenter SceneGraph teardown for any entity of the group.
+	TArray<TPair<FName, TArray<FMassEntityHandle>>> SignalBatches;
+	UWorld* SignalWorld = nullptr;
+
+	for (const FCreationBuildRequest& Request : Group)
+	{
+		// A member can be DESTROYED before the batched call returns: the creation notification's processing context
+		// flushes the manager's command buffer on destruction, so a Defer().DestroyEntity from a creation observer executes inside the call above.
+		// IsEntityBuilt and ReleaseReservedEntity assert on a destroyed handle, and the destroy's own observers can free the state: test validity first and re-resolve.
+		if (!EntityManager.IsEntityValid(Request.EntityHandle))
+		{
+			FEntityMassState* DestroyedStatePtr = GetState(Request.Entity);
+			if (DestroyedStatePtr != nullptr && DestroyedStatePtr->EntityHandle == Request.EntityHandle)
+			{
+				DestroyedStatePtr->EntityHandle.Reset();
+				DestroyedStatePtr->CreationState = FEntityMassState::ECreationState::Consumed;
+			}
+			continue;
+		}
+
+		// The build can be refused (the rollback path calling the sync API during processing):
+		// the refusal covers the whole batched call, so no member was built and no creation observer ran (the State pointers are still valid).
+		// Release the reservation and leave the aggregator consumed.
+		// Only reachable under an automation test scope - outside tests the sync-API check above is a fatal checkf.
+		if (!EntityManager.IsEntityBuilt(Request.EntityHandle))
+		{
+			EntityManager.ReleaseReservedEntity(Request.EntityHandle);
+			Request.State->EntityHandle.Reset();
+			Request.State->CreationState = FEntityMassState::ECreationState::Consumed;
+			continue;
+		}
+
+		// The creation observers above can reenter SceneGraph teardown for any entity of the group,
+		// resetting or replacing side-table state (the Request.State pointers may dangle past the batched create).
+		// Re-resolve the state and destroy the freshly built entity when this build was disowned (generation bump) or the state no longer owns this handle:
+		// the teardown paths assumed an unbuilt handle and could not have destroyed it.
+		FEntityMassState* PostCreationStatePtr = GetState(Request.Entity);
+		if (PostCreationStatePtr == nullptr
+			|| PostCreationStatePtr->BuildGeneration != Request.BuildGeneration
+			|| PostCreationStatePtr->EntityHandle != Request.EntityHandle)
+		{
+			EntityManager.Defer().DestroyEntity(Request.EntityHandle);
+			continue;
+		}
+		FEntityMassState& PostCreationState = *PostCreationStatePtr;
+
+		PostCreationState.CreationState = FEntityMassState::ECreationState::Live;
+
+		// The group's own creation observers can also CONTRIBUTE to a not-yet-finalized member (its state still reads BuildPending during the batched create):
+		// elements beyond the group archetype would break the direct value set below, so mutated members reconcile through the live path.
+		if (PostCreationState.Composition.AndNot(FMassElementBitSet::GetAllSparseElements()) == GroupNonSparseComposition
+			&& PostCreationState.ConstFragmentsToShare.IsEmpty())
+		{
+			// Second pass to set initial values on the spawned entity
+			EntityManager.SetEntityFragmentValues(Request.EntityHandle, PostCreationState.InitialFragmentValues);
+
+			// Set SparseElements (Tags) that are not handled by the archetype
+			if (PostCreationState.Composition.HasAny(FMassElementBitSet::GetAllSparseElements()))
+			{
+				EntityManager.AddSparseElementsToEntity(Request.EntityHandle, PostCreationState.Composition.GetOverlap(FMassElementBitSet::GetAllSparseElements()));
+			}
+		}
+		else
+		{
+			ReconcileMutatedGroupMember(EntityManager, Request.Entity, PostCreationState, GroupNonSparseComposition, Request.EntityHandle);
+		}
+
+		UE_SUPPRESS(LogSceneGraphMass, Verbose,
+			{
+				UE_VLOG_UELOGF(Request.Entity, LogSceneGraphMass, Verbose, "%hs: Entity[%ls]", __FUNCTION__, *Request.EntityHandle.DebugGetDescription());
+			})
+
+		// The reconcile path broadcasts observers that can reenter SceneGraph teardown, freeing or replacing the state:
+		// re-resolve before reading the signals instead of trusting the pre-finalize reference.
+		FEntityMassState* SignaledStatePtr = GetState(Request.Entity);
+		if (SignaledStatePtr == nullptr || SignaledStatePtr->EntityHandle != Request.EntityHandle)
+		{
+			continue;
+		}
+
+		// Snapshot the signals into the delivery batches, keyed by name in first-encounter order.
+		for (const FName SignalName : SignaledStatePtr->InitializationSignals)
+		{
+			TPair<FName, TArray<FMassEntityHandle>>* SignalBatch = SignalBatches.FindByPredicate(
+				[SignalName](const TPair<FName, TArray<FMassEntityHandle>>& Candidate)
+				{
+					return Candidate.Key == SignalName;
+				});
+			if (SignalBatch == nullptr)
+			{
+				SignalBatch = &SignalBatches.Emplace_GetRef(SignalName, TArray<FMassEntityHandle>());
+			}
+			SignalBatch->Value.Add(Request.EntityHandle);
+		}
+		// Consume the queue: a destroyed-then-re-added entity must not re-emit its first incarnation's signals.
+		SignaledStatePtr->InitializationSignals.Reset();
+		if (SignalWorld == nullptr)
+		{
+			SignalWorld = Request.Entity->GetWorld();
+		}
+
+		TRACE_OBJECT(Request.Entity);
+		TRACE_INSTANCE(Request.Entity, Request.EntityHandle.AsNumber(), FObjectTrace::GetObjectId(Request.Entity), FMassEntityHandle::StaticStruct()
+			, FString::Printf(TEXT("Entity[%d:%d]"), Request.EntityHandle.Index, Request.EntityHandle.SerialNumber));
+	}
+
+	// A listener reentering teardown here can only affect Live members now, whose destroy path handles them;
+	// a handle destroyed by an earlier broadcast is delivered stale, which listeners must tolerate (the single-entity path had the same window between its per-entity broadcasts).
+	if (!SignalBatches.IsEmpty() && SignalWorld != nullptr)
+	{
+		if (UMassSignalSubsystem* SignalSubsystem = UWorld::GetSubsystem<UMassSignalSubsystem>(SignalWorld))
+		{
+			for (const TPair<FName, TArray<FMassEntityHandle>>& SignalBatch : SignalBatches)
+			{
+				SignalSubsystem->SignalEntities(SignalBatch.Key, SignalBatch.Value);
+			}
+		}
+	}
+}
+
 // Builds the reserved Mass entity in State.EntityHandle from the final accumulated state and emits the queued initialization signals.
 // Runs synchronously from EnsureMassEntityCreated when the sync API is allowed, or from the deferred Create command at flush time, where synchronous mutation is sanctioned.
 static void BuildReservedMassEntity(FMassEntityManager& EntityManager, const TNotNull<verse::entity*> Entity, FEntityMassState& State)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphMass::BuildReservedMassEntity);
 
-	const FMassEntityHandle EntityHandle = State.EntityHandle;
-	const uint32 BuildGeneration = State.BuildGeneration;
+	InternConstFragmentsToShare(EntityManager, Entity, State);
 
-	for (const FInstancedStruct& Struct : State.ConstFragmentsToShare)
-	{
-		if (const UScriptStruct* ScriptStruct = Struct.GetScriptStruct())
-		{
-			AddConstSharedFragmentToState(State, Entity, EntityManager.GetOrCreateConstSharedFragment(*ScriptStruct, Struct.GetMemory()));
-		}
-	}
-	State.ConstFragmentsToShare.Reset();
-
-	State.ConstSharedFragmentValues.Sort();
-
-	const FMassArchetypeHandle ArchetypeHandle = EntityManager.CreateArchetype(State.Composition, FMassArchetypeCreationParams{"Scene Graph Entity"});
-
-	// The returned creation context is intentionally discarded as an unbound temporary (creation observers fire within the call).
-	// Until we get a fix for UE-333172 we can't hold an FCreationContext across the value-setting calls below.
-	// TLDR: AutoRTFM transactions adding an extra reference to shared pointers make their behavior inconsistent with non-AutoRTFM builds.
-	EntityManager.BatchCreateReservedEntities(ArchetypeHandle, State.ConstSharedFragmentValues, MakeArrayView(&EntityHandle, 1));
-
-	// The build can be refused (the rollback path calling the sync API during processing):
-	// release the reservation and leave the aggregator consumed.
-	// Only reachable under an automation test scope - outside tests the sync-API check above is a fatal checkf.
-	// No creation observer ran on this path, so the State reference is still valid.
-	if (!EntityManager.IsEntityBuilt(EntityHandle))
-	{
-		EntityManager.ReleaseReservedEntity(EntityHandle);
-		State.EntityHandle.Reset();
-		State.CreationState = FEntityMassState::ECreationState::Consumed;
-		return;
-	}
-
-	// The creation observers above can reenter SceneGraph teardown for this entity, resetting or replacing
-	// the side-table state (State may dangle past this point - do not touch it again).
-	// Re-resolve the state and destroy the freshly built entity when this build was disowned (generation bump)
-	// or the state no longer owns this handle: the teardown paths assumed an unbuilt handle and could not have destroyed it.
-	FEntityMassState* PostCreationStatePtr = GetState(Entity);
-	if (PostCreationStatePtr == nullptr
-		|| PostCreationStatePtr->BuildGeneration != BuildGeneration
-		|| PostCreationStatePtr->EntityHandle != EntityHandle)
-	{
-		EntityManager.Defer().DestroyEntity(EntityHandle);
-		return;
-	}
-	FEntityMassState& PostCreationState = *PostCreationStatePtr;
-
-	PostCreationState.CreationState = FEntityMassState::ECreationState::Live;
-
-	// Second pass to set initial values on the spawned entity
-	EntityManager.SetEntityFragmentValues(EntityHandle, PostCreationState.InitialFragmentValues);
-
-	// Set SparseElements (Tags) that are not handled by the archetype
-	EntityManager.AddSparseElementsToEntity(EntityHandle, PostCreationState.Composition.GetOverlap(FMassElementBitSet::GetAllSparseElements()));
-
-	// Snapshot the signals to emit: SignalEntity broadcasts to its listeners in this call stack, and a listener
-	// can reenter SceneGraph teardown - destroying the state (and this array) or reallocating it mid-iteration.
-	// PostCreationState must not be touched again past this point.
-	const TArray<FName> SignalsToEmit = PostCreationState.InitializationSignals;
-
-	UE_SUPPRESS(LogSceneGraphMass, Verbose,
-		{
-			UE_VLOG_UELOGF(Entity, LogSceneGraphMass, Verbose, "%hs: Entity[%ls]", __FUNCTION__, *EntityHandle.DebugGetDescription());
-		})
-
-	// Send signals, if any
-	if (SignalsToEmit.Num() > 0)
-	{
-		if (UMassSignalSubsystem* SignalSubsystem = UWorld::GetSubsystem<UMassSignalSubsystem>(Entity->GetWorld()))
-		{
-			for (const FName SignalName : SignalsToEmit)
-			{
-				SignalSubsystem->SignalEntity(SignalName, EntityHandle);
-			}
-		}
-	}
-
-	TRACE_OBJECT(Entity);
-	TRACE_INSTANCE(Entity, EntityHandle.AsNumber(), FObjectTrace::GetObjectId(Entity), FMassEntityHandle::StaticStruct()
-		, FString::Printf(TEXT("Entity[%d:%d]"), EntityHandle.Index, EntityHandle.SerialNumber));
+	// State's composition and shared values are safe to pass by reference: the group build only reads them
+	// before its creation observers can invalidate State.
+	const FCreationBuildRequest Request{Entity, &State, State.EntityHandle, State.BuildGeneration};
+	BuildReservedMassEntityGroup(EntityManager, State.Composition, State.ConstSharedFragmentValues, MakeArrayView(&Request, 1));
 }
 
-void EnsureMassEntityCreated(TNotNull<verse::entity*> Entity)
+// Re-resolves the aggregator state a queued creation belongs to.
+// Returns null when the owning entity died, the build was disowned (generation bump), or the state no longer owns the handle,
+// releasing the still-reserved handle, which the queue entry owns until the build runs.
+static FEntityMassState* ResolvePendingCreationState(FMassEntityManager& EntityManager
+	, verse::entity* Entity
+	, const FMassEntityHandle EntityHandle
+	, const uint32 BuildGeneration)
+{
+	FEntityMassState* StatePtr = Entity != nullptr ? GetState(Entity) : nullptr;
+	if (StatePtr != nullptr
+		&& StatePtr->IsBuildPending()
+		&& StatePtr->BuildGeneration == BuildGeneration
+		&& StatePtr->EntityHandle == EntityHandle)
+	{
+		return StatePtr;
+	}
+
+	if (EntityManager.IsEntityValid(EntityHandle) && !EntityManager.IsEntityBuilt(EntityHandle))
+	{
+		EntityManager.ReleaseReservedEntity(EntityHandle);
+	}
+	return nullptr;
+}
+
+// Grouped build of a creation batch, run where synchronous Mass mutation is sanctioned:
+// from the outermost scope close outside processing, or from the single deferred create command that close pushed instead.
+static void BuildPendingEntityCreations(FMassEntityManager& EntityManager, TConstArrayView<FPendingEntityCreation> Entries)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphMass::BuildPendingEntityCreations);
+
+	TArray<FCreationBuildRequest> Requests;
+	Requests.Reserve(Entries.Num());
+	for (const FPendingEntityCreation& Entry : Entries)
+	{
+		verse::entity* Entity = Entry.Entity.Get();
+		if (FEntityMassState* StatePtr = ResolvePendingCreationState(EntityManager, Entity, Entry.EntityHandle, Entry.BuildGeneration))
+		{
+			InternConstFragmentsToShare(EntityManager, Entity, *StatePtr);
+			Requests.Add({Entity, StatePtr, Entry.EntityHandle, Entry.BuildGeneration});
+		}
+	}
+
+	// Group by (non-sparse composition, shared values) - the pair BatchCreateReservedEntities takes once for a whole call.
+	// Sparse elements are stripped from the key because archetype identity ignores them (see FMassEntityManager::CreateArchetype); the sparse pass stays per member at finalize.
+	// Each group snapshots its key: an earlier group's creation observers can mutate a later member's pending state, which the pre-build recheck below detects against the snapshot.
+	// The hash requires sorted, interned values (see InternConstFragmentsToShare above); it prefilters and HasSameValues/operator== decide.
+	struct FCreationGroup
+	{
+		FMassElementBitSet Composition;
+		FMassArchetypeSharedFragmentValues SharedValues;
+		TArray<int32> RequestIndices;
+	};
+	TArray<FCreationGroup> Groups;
+	TMap<uint32, TArray<int32, TInlineAllocator<1>>> GroupsByKeyHash;
+
+	for (int32 RequestIndex = 0; RequestIndex < Requests.Num(); ++RequestIndex)
+	{
+		const FCreationBuildRequest& Request = Requests[RequestIndex];
+		FMassElementBitSet NonSparseComposition = Request.State->Composition.AndNot(FMassElementBitSet::GetAllSparseElements());
+		const uint32 KeyHash = HashCombine(GetTypeHash(NonSparseComposition), GetTypeHash(Request.State->ConstSharedFragmentValues));
+
+		TArray<int32, TInlineAllocator<1>>& CandidateGroups = GroupsByKeyHash.FindOrAdd(KeyHash);
+		int32 GroupIndex = INDEX_NONE;
+		for (const int32 CandidateIndex : CandidateGroups)
+		{
+			if (Groups[CandidateIndex].Composition == NonSparseComposition
+				&& Groups[CandidateIndex].SharedValues.HasSameValues(Request.State->ConstSharedFragmentValues))
+			{
+				GroupIndex = CandidateIndex;
+				break;
+			}
+		}
+		if (GroupIndex == INDEX_NONE)
+		{
+			GroupIndex = Groups.Emplace(FCreationGroup{MoveTemp(NonSparseComposition), Request.State->ConstSharedFragmentValues, {}});
+			CandidateGroups.Add(GroupIndex);
+		}
+		Groups[GroupIndex].RequestIndices.Add(RequestIndex);
+	}
+
+	TArray<FCreationBuildRequest> GroupMembers;
+	TArray<int32> DriftedIndices;
+	for (const FCreationGroup& CreationGroup : Groups)
+	{
+		GroupMembers.Reset();
+		for (const int32 RequestIndex : CreationGroup.RequestIndices)
+		{
+			const FCreationBuildRequest& Request = Requests[RequestIndex];
+			FEntityMassState* StatePtr = ResolvePendingCreationState(EntityManager, Request.Entity, Request.EntityHandle, Request.BuildGeneration);
+			if (StatePtr == nullptr)
+			{
+				continue;
+			}
+			// Pending state drifted from the group snapshot (a contribution made by an earlier group's observers):
+			// the member no longer belongs in this archetype and builds individually below, from its current state.
+			if (!StatePtr->ConstFragmentsToShare.IsEmpty()
+				|| !(StatePtr->Composition.AndNot(FMassElementBitSet::GetAllSparseElements()) == CreationGroup.Composition)
+				|| !StatePtr->ConstSharedFragmentValues.HasSameValues(CreationGroup.SharedValues))
+			{
+				DriftedIndices.Add(RequestIndex);
+				continue;
+			}
+			GroupMembers.Add({Request.Entity, StatePtr, Request.EntityHandle, Request.BuildGeneration});
+		}
+		if (!GroupMembers.IsEmpty())
+		{
+			BuildReservedMassEntityGroup(EntityManager, CreationGroup.Composition, CreationGroup.SharedValues, GroupMembers);
+		}
+	}
+
+	// @todo re-group the drifted set instead of building serially: a drifted build's own observers can drift more members, so the cascade is unbounded.
+	for (const int32 DriftedIndex : DriftedIndices)
+	{
+		const FCreationBuildRequest& Request = Requests[DriftedIndex];
+		if (FEntityMassState* StatePtr = ResolvePendingCreationState(EntityManager, Request.Entity, Request.EntityHandle, Request.BuildGeneration))
+		{
+			BuildReservedMassEntity(EntityManager, Request.Entity, *StatePtr);
+		}
+	}
+}
+
+// Flushes the collected batch at the outermost scope close: builds each world's entries grouped,
+// either synchronously or - while Mass is processing - through one deferred create command per world (replacing what would have been one command per entity).
+static void FlushPendingEntityCreations()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphMass::FlushPendingEntityCreations);
+
+	// Reentrant creations queued by the builds below (a creation observer adding entities to the scene) collect into a fresh array and flush from their own scope.
+	TArray<FPendingEntityCreation> Entries = MoveTemp(GPendingEntityCreations);
+
+	// Entries almost always share one world; the loop peels one world's entries per pass to stay correct when not.
+	while (!Entries.IsEmpty())
+	{
+		const TWeakObjectPtr<UWorld> BatchWorld = Entries[0].World;
+		TArray<FPendingEntityCreation> WorldEntries;
+		WorldEntries.Reserve(Entries.Num());
+		for (const FPendingEntityCreation& Entry : Entries)
+		{
+			if (Entry.World == BatchWorld)
+			{
+				WorldEntries.Add(Entry);
+			}
+		}
+		Entries.RemoveAll([&BatchWorld](const FPendingEntityCreation& Entry)
+			{
+				return Entry.World == BatchWorld;
+			});
+
+		UWorld* World = BatchWorld.Get();
+		UMassEntitySubsystem* EntitySubsystem = World != nullptr ? UWorld::GetSubsystem<UMassEntitySubsystem>(World) : nullptr;
+		if (EntitySubsystem == nullptr)
+		{
+			// No entity manager to build into or release against (the world tore down): the reservations died with it.
+			continue;
+		}
+
+		FMassEntityManager& EntityManager = EntitySubsystem->GetMutableEntityManager();
+		if (UE::SceneGraph::Private::bDeferWhileProcessing && EntityManager.RequiresDeferredCommands())
+		{
+			EntityManager.Defer().PushCommand<FMassDeferredCreateCommand>(
+				[PendingEntries = MoveTemp(WorldEntries)](FMassEntityManager& Manager)
+				{
+					BuildPendingEntityCreations(Manager, PendingEntries);
+				});
+			continue;
+		}
+
+		BuildPendingEntityCreations(EntityManager, WorldEntries);
+	}
+}
+
+FScopedEntityCreationBatch::FScopedEntityCreationBatch()
+{
+	// An off-game-thread scope is inert instead of racing the batch globals.
+	bOpened = ensureMsgf(IsInGameThread(), TEXT("%hs: creation batch scopes require the game thread"), __FUNCTION__);
+	if (bOpened)
+	{
+		++GEntityCreationBatchScopeDepth;
+	}
+}
+
+FScopedEntityCreationBatch::~FScopedEntityCreationBatch()
+{
+	if (!bOpened)
+	{
+		return;
+	}
+	--GEntityCreationBatchScopeDepth;
+	if (GEntityCreationBatchScopeDepth == 0 && !GPendingEntityCreations.IsEmpty())
+	{
+		FlushPendingEntityCreations();
+	}
+}
+
+static void EnsureMassEntityCreatedInternal(TNotNull<verse::entity*> Entity, const bool bAllowBatching)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SceneGraphMass::EnsureMassEntityCreated);
 
@@ -1335,6 +1789,13 @@ void EnsureMassEntityCreated(TNotNull<verse::entity*> Entity)
 	if (State.CreationState == FEntityMassState::ECreationState::Live || State.CreationState == FEntityMassState::ECreationState::BuildPending)
 	{
 		return;
+	}
+
+	// A build from a previously consumed aggregator is a new incarnation: its predecessor's undelivered signals die with it.
+	// Gated on the incoming state: a first build carries signals queued during initialize (AddInitializationSignal), which delivery still owes.
+	if (State.CreationState == FEntityMassState::ECreationState::Consumed)
+	{
+		State.InitializationSignals.Reset();
 	}
 
 	// Mark the aggregator as consumed regardless of whether a Mass entity ends up being created,
@@ -1352,7 +1813,8 @@ void EnsureMassEntityCreated(TNotNull<verse::entity*> Entity)
 		return;
 	}
 
-	UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(Entity->GetWorld());
+	UWorld* World = Entity->GetWorld();
+	UMassEntitySubsystem* EntitySubsystem = UWorld::GetSubsystem<UMassEntitySubsystem>(World);
 	if (EntitySubsystem == nullptr)
 	{
 		return;
@@ -1363,11 +1825,23 @@ void EnsureMassEntityCreated(TNotNull<verse::entity*> Entity)
 
 	FMassEntityManager& EntityManager = EntitySubsystem->GetMutableEntityManager();
 
-	// Reserve the handle immediately in both paths: reservation is allowed during processing,
-	// and the handle is stable across the (possibly deferred) build, so dependent state can key off it right away.
+	// Reserve the handle immediately in all paths: reservation is allowed during processing,
+	// and the handle is stable across the (possibly deferred or batched) build, so dependent state can key off it right away.
 	State.EntityHandle = EntityManager.ReserveEntity();
 	if (!State.EntityHandle.IsSet())
 	{
+		return;
+	}
+
+	// Queue with the active creation batch: the build runs grouped when the outermost scope closes.
+	// Same aggregator contract as the deferred build below - BuildPending, contributions keep accumulating,
+	// and the queue entry owns the reserved handle until the flush builds or releases it.
+	// An off-game-thread caller skips the queue instead of corrupting the batch globals.
+	if (bAllowBatching && GEntityCreationBatchScopeDepth > 0 && UE::SceneGraph::Private::bBatchEntityCreation
+		&& ensureMsgf(IsInGameThread(), TEXT("%hs: batching the Mass entity build requires the game thread"), __FUNCTION__))
+	{
+		State.CreationState = FEntityMassState::ECreationState::BuildPending;
+		GPendingEntityCreations.Add({Entity, World, State.EntityHandle, State.BuildGeneration});
 		return;
 	}
 
@@ -1387,25 +1861,20 @@ void EnsureMassEntityCreated(TNotNull<verse::entity*> Entity)
 				// nothing can reach it anymore (the entity is unreachable pending BeginDestroy, which calls
 				// ResetMassState and deletes the entry), so releasing without touching the state is safe.
 				verse::entity* PendingEntity = WeakEntity.Get();
-				FEntityMassState* PendingState = PendingEntity ? GetState(PendingEntity) : nullptr;
-				if (PendingState == nullptr
-					|| !PendingState->IsBuildPending()
-					|| PendingState->BuildGeneration != BuildGeneration
-					|| PendingState->EntityHandle != EntityHandle)
+				if (FEntityMassState* PendingState = ResolvePendingCreationState(Manager, PendingEntity, EntityHandle, BuildGeneration))
 				{
-					if (Manager.IsEntityValid(EntityHandle) && !Manager.IsEntityBuilt(EntityHandle))
-					{
-						Manager.ReleaseReservedEntity(EntityHandle);
-					}
-					return;
+					BuildReservedMassEntity(Manager, PendingEntity, *PendingState);
 				}
-
-				BuildReservedMassEntity(Manager, PendingEntity, *PendingState);
 			});
 		return;
 	}
 
 	BuildReservedMassEntity(EntityManager, Entity, State);
+}
+
+void EnsureMassEntityCreated(TNotNull<verse::entity*> Entity)
+{
+	EnsureMassEntityCreatedInternal(Entity, /*bAllowBatching*/ true);
 }
 
 void MarkMassEntityPendingDestroy(TNotNull<verse::entity*> Entity)

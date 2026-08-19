@@ -45,3 +45,92 @@ protected:
 	// Initialized as Query(*this) in the constructor; no default member initializer, it would always be discarded.
 	FMassEntityQuery Query;
 };
+
+/** Test-only fragment contributed by UEntityMassSiblingMutationTestProcessor. */
+USTRUCT()
+struct FEntityMassSiblingMutationTestFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 Value = 0;
+};
+
+/**
+ * Test-only creation observer that contributes to a SIBLING entity from inside a creation broadcast, exercising the same-group mutation window:
+ * the sibling's aggregator still reads BuildPending while its Mass entity is already built,
+ * so the contributions must reconcile onto the built entity at finalize (see the BatchCreation.SiblingMutation scenario in SceneGraphMassTest.cpp).
+ * One-shot: the target is cleared on the first run, so reconcile-triggered rebroadcasts do not re-mutate.
+ * Declared outside WITH_DEV_AUTOMATION_TESTS because UHT cannot conditionally compile UCLASSes; it never auto-registers and is only ever registered explicitly by the tests.
+ */
+UCLASS(MinimalAPI)
+class UEntityMassSiblingMutationTestProcessor : public UMassObserverProcessor
+{
+	GENERATED_BODY()
+
+	UEntityMassSiblingMutationTestProcessor();
+
+public:
+	/** Sibling entity to contribute to when the observer runs; ignored while unset. */
+	TWeakObjectPtr<verse::entity> SiblingToMutate;
+
+protected:
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+
+	// Initialized as Query(*this) in the constructor; no default member initializer, it would always be discarded.
+	FMassEntityQuery Query;
+};
+
+/**
+ * Test-only creation observer that destroys every observed entity from inside the creation broadcast via deferred commands,
+ * exercising the destroyed-before-the-batched-call-returns window: the creation notification's context flushes deferred commands on destruction,
+ * so the destroys execute inside the batched create and the finalize loop must tolerate invalid handles.
+ * One-shot: disarmed on the first run, so later creations are unaffected.
+ * Declared outside WITH_DEV_AUTOMATION_TESTS because UHT cannot conditionally compile UCLASSes; it never auto-registers and is only ever registered explicitly by the tests.
+ */
+UCLASS(MinimalAPI)
+class UEntityMassDestroyObservedTestProcessor : public UMassObserverProcessor
+{
+	GENERATED_BODY()
+
+	UEntityMassDestroyObservedTestProcessor();
+
+public:
+	/** Destroys the observed entities on the next run only; the run disarms it. */
+	bool bArmed = false;
+
+protected:
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+
+	// Initialized as Query(*this) in the constructor; no default member initializer, it would always be discarded.
+	FMassEntityQuery Query;
+};
+
+/**
+ * Test-only creation observer counting its runs and the entities they observed, for asserting how creation broadcasts batch:
+ * one run covering N entities under batched creation, N single-entity runs without it (see the BatchCreation scenarios in SceneGraphMassTest.cpp).
+ * Declared outside WITH_DEV_AUTOMATION_TESTS because UHT cannot conditionally compile UCLASSes; it never auto-registers and is only ever registered explicitly by the tests.
+ */
+UCLASS(MinimalAPI)
+class UEntityMassCreationCountingTestProcessor : public UMassObserverProcessor
+{
+	GENERATED_BODY()
+
+	UEntityMassCreationCountingTestProcessor();
+
+public:
+	/** Number of observer runs since registration: one per creation broadcast, however many entities it covers. */
+	int32 ExecutionCount = 0;
+
+	/** Total entities observed across all runs. */
+	int32 ObservedEntityCount = 0;
+
+protected:
+	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+	virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+
+	// Initialized as Query(*this) in the constructor; no default member initializer, it would always be discarded.
+	FMassEntityQuery Query;
+};

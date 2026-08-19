@@ -39,6 +39,7 @@ namespace verse
  *     the Mass entity handle is reserved immediately but the build is deferred to the next Mass command flush.
  *     Until then contributions keep accumulating (the build consumes the final composition),
  *     Signal() calls are queued with the initialization signals, and GetEntityView() returns an invalid view.
+ *   - An active creation batch scope holds builds the same way, handle reserved and build queued until the outermost scope closes (see FScopedEntityCreationBatch below).
  *   - Live mutations and Signal() broadcasts requested while Mass is processing are routed through deferred Mass commands
  *     and applied at the next command flush, in call order relative to each other.
  *   - The bool-returning const-shared mutators cannot know their result when deferred: they optimistically return true,
@@ -123,7 +124,7 @@ namespace UE::SceneGraphAPI::Mass
 	 * Signals the associated Mass entity with the provided signal.
 	 * No-op (with an error log) before a Mass entity creation was requested or after it was destroyed.
 	 * While a build is in flight (deferred command pending, or a synchronous build mid-creation-observers)
-	 * the signal is queued and delivered right after the entity is initialized.
+	 * the signal is queued and delivered once the entity is initialized.
 	 * On a live entity while Mass is processing the broadcast is deferred to the next command flush.
 	 */
 	UE_API void Signal(TNotNull<const verse::entity*> Entity, FName SignalName);
@@ -190,8 +191,42 @@ namespace UE::SceneGraphAPI::Mass
 
 	//~ Lifecycle hooks, invoked by verse::entity ------------------------------------------------
 
-	/** Creates the Mass entity from the accumulated composition. Called when the owning entity is added to the scene. */
+	/**
+	 * Creates the Mass entity from the accumulated composition.
+	 * Called when the owning entity is added to the scene.
+	 * While an FScopedEntityCreationBatch is active (and SceneGraph.Mass.BatchEntityCreation is enabled),
+	 * the entity handle is reserved immediately but the build is queued with the batch and runs when the outermost scope closes.
+	 * Until then the entity behaves exactly like a creation deferred while Mass is processing:
+	 * contributions keep accumulating into the pending composition, Signal() calls queue with the initialization signals, and GetEntityView() returns an invalid view.
+	 */
 	UE_API void EnsureMassEntityCreated(TNotNull<verse::entity*> Entity);
+
+	/**
+	 * Batches the Mass entity creation of every EnsureMassEntityCreated call made while a scope is active.
+	 * Queued creations flush when the outermost scope closes: they are grouped by (composition, const shared fragment values)
+	 * and each group is created through a single batched Mass call, so archetype resolution and the creation observers run once per group instead of once per entity.
+	 * A group's initialization signals are delivered batched per signal name, so the relative delivery order of DIFFERENT signal names on one entity is not preserved across a group.
+	 * When Mass is processing at flush time the batch is pushed as one deferred create command per world instead (same contract as SceneGraph.Mass.DeferWhileProcessing),
+	 * and entities destroyed between queue and flush release their reserved handle at the flush.
+	 * Scopes nest - inner scopes are absorbed by the outermost - and are game-thread only.
+	 * verse::entity opens one around each scene-add notification loop; SceneGraph.Mass.BatchEntityCreation=false stops scopes from collecting and restores the per-entity builds.
+	 * Creation observers broadcast for the whole group before any member is finalized (Live).
+	 * Observer broadcasts during a flush can free or replace the per-entity aggregator state:
+	 * never cache a state reference across a call that can broadcast observers - re-resolve it afterwards.
+	 */
+	class FScopedEntityCreationBatch
+	{
+	public:
+		UE_API FScopedEntityCreationBatch();
+		UE_API ~FScopedEntityCreationBatch();
+
+		FScopedEntityCreationBatch(const FScopedEntityCreationBatch&) = delete;
+		FScopedEntityCreationBatch& operator=(const FScopedEntityCreationBatch&) = delete;
+
+	private:
+		/** Set when the scope was opened on the game thread; an off-thread scope is inert. */
+		bool bOpened = false;
+	};
 
 	/**
 	 * Marks the entity's Mass state as pending destroy:

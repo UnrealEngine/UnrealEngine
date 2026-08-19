@@ -6,6 +6,9 @@
 #include "EntityCommonFragments.h"
 #include "EntityMassHelper.h"
 #include "Mass/ExecutionContext.h"
+#include "Mesh/MassEngineMeshFragments.h"
+#include "Physics/MassEnginePhysicsFragments.h"
+#include "StructUtils/StructView.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SceneGraphMassTestTypes)
 
@@ -52,4 +55,98 @@ void UEntityMassSignalOnCreationTestProcessor::Execute(FMassEntityManager& Entit
 	{
 		UE::SceneGraphAPI::Mass::Signal(Entity, SignalToRaise);
 	}
+}
+
+UEntityMassSiblingMutationTestProcessor::UEntityMassSiblingMutationTestProcessor()
+	: Query(*this)
+{
+	ObservedTypes.Add(FVerseEntityFragment::StaticStruct());
+	ObservedOperations = EMassObservedOperationFlags::Add;
+	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllNetModes);
+
+	// Test-only observer: never register through the global registry, the tests register an instance explicitly.
+	bAutoRegisterWithObserverRegistry = false;
+}
+
+void UEntityMassSiblingMutationTestProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	Query.AddRequirement<FVerseEntityFragment>(EMassFragmentAccess::ReadOnly);
+}
+
+void UEntityMassSiblingMutationTestProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+{
+	verse::entity* Sibling = SiblingToMutate.Get();
+	if (Sibling == nullptr)
+	{
+		return;
+	}
+	SiblingToMutate.Reset();
+
+	FEntityMassSiblingMutationTestFragment Fragment;
+	Fragment.Value = 42;
+	UE::SceneGraphAPI::Mass::AddFragmentInstance(Sibling, FConstStructView::Make(Fragment));
+
+	UE::SceneGraphAPI::Mass::AddTag<FMassRenderISMCandidateTag>(Sibling);
+
+	FMassPhysicsCollisionSettingsFragment CollisionSettings;
+	CollisionSettings.CollisionType = ECollisionEnabled::QueryOnly;
+	UE::SceneGraphAPI::Mass::AddConstFragmentToShare(Sibling, FInstancedStruct::Make(CollisionSettings));
+}
+
+UEntityMassDestroyObservedTestProcessor::UEntityMassDestroyObservedTestProcessor()
+	: Query(*this)
+{
+	ObservedTypes.Add(FVerseEntityFragment::StaticStruct());
+	ObservedOperations = EMassObservedOperationFlags::Add;
+	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllNetModes);
+
+	// Test-only observer: never register through the global registry, the tests register an instance explicitly.
+	bAutoRegisterWithObserverRegistry = false;
+}
+
+void UEntityMassDestroyObservedTestProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	Query.AddRequirement<FVerseEntityFragment>(EMassFragmentAccess::ReadOnly);
+}
+
+void UEntityMassDestroyObservedTestProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+{
+	if (!bArmed)
+	{
+		return;
+	}
+	bArmed = false;
+
+	Query.ForEachEntityChunk(Context, [](FMassExecutionContext& ChunkContext)
+	{
+		for (const FMassEntityHandle EntityHandle : ChunkContext.GetEntities())
+		{
+			ChunkContext.Defer().DestroyEntity(EntityHandle);
+		}
+	});
+}
+
+UEntityMassCreationCountingTestProcessor::UEntityMassCreationCountingTestProcessor()
+	: Query(*this)
+{
+	ObservedTypes.Add(FVerseEntityFragment::StaticStruct());
+	ObservedOperations = EMassObservedOperationFlags::Add;
+	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllNetModes);
+
+	// Test-only observer: never register through the global registry, the tests register an instance explicitly.
+	bAutoRegisterWithObserverRegistry = false;
+}
+
+void UEntityMassCreationCountingTestProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	Query.AddRequirement<FVerseEntityFragment>(EMassFragmentAccess::ReadOnly);
+}
+
+void UEntityMassCreationCountingTestProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+{
+	++ExecutionCount;
+	Query.ForEachEntityChunk(Context, [this](FMassExecutionContext& ChunkContext)
+	{
+		ObservedEntityCount += ChunkContext.GetEntities().Num();
+	});
 }
