@@ -383,16 +383,8 @@ void FRenderCommandFence::BeginFence(ESyncDepth SyncDepth)
 		}
 	}
 
-#if UE_TASK_TIMING_ENABLE
-	UE::Tasks::Timing::AssertHasNode();
-#endif
-
 	ENQUEUE_RENDER_COMMAND(BeginFence)([Event, SyncDepth](FRHICommandListImmediate& RHICmdList) mutable
 	{
-	#if UE_TASK_TIMING_ENABLE
-		UE::Tasks::Timing::AssertHasNode();
-	#endif
-
 		if (SyncDepth == ESyncDepth::Swapchain)
 		{
 			UE::Tasks::FTaskEvent SwapchainEvent{ UE_SOURCE_LOCATION };

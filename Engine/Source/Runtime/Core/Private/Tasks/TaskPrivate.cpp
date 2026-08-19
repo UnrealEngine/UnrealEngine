@@ -1317,12 +1317,6 @@ namespace UE::Tasks
 			return {};
 		}
 
-		void AssertHasNode()
-		{
-			// @todo task timing - remove this
-			//check(Private::TLSState.GetCurrentNode());
-		}
-
 		struct FEdge
 		{
 			FNode const* Node = nullptr;

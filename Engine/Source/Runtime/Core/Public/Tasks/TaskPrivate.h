@@ -447,8 +447,6 @@ namespace UE::Tasks
 		CORE_API bool WaitForTaskBegin();
 		CORE_API void WaitForTaskEnd(FNodeRef const& TaskToWaitFor);
 		CORE_API void WaitForTaskEnd(TConstArrayView<FNodeRef> TasksToWaitFor);
-
-		CORE_API void AssertHasNode();
 	}
 #endif
 
