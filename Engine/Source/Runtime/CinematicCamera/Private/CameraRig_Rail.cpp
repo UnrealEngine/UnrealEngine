@@ -40,7 +40,7 @@ ACameraRig_Rail::ACameraRig_Rail(const FObjectInitializer& ObjectInitializer)
 	RailCameraMount->SetupAttachment(RailSplineComponent);
 
 #if WITH_EDITORONLY_DATA
-	if (!IsRunningDedicatedServer())
+	if (!IsRunningDedicatedServer() && !IsRunningCookCommandlet())
 	{
 		static ConstructorHelpers::FObjectFinder<UStaticMesh> RailMesh(TEXT("/Engine/EditorMeshes/Camera/SM_RailRig_Track.SM_RailRig_Track"));
 		PreviewRailStaticMesh = RailMesh.Object;
