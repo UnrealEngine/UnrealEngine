@@ -121,6 +121,9 @@ void WriteUObjectPacket(FLinkerSave& Linker, const FUObjectPacket& Packet)
 	FArchive* Saver = Linker.Saver;
 	check(Saver != nullptr);
 
+	uint8 Bytes[8] = {};
+	Saver->Serialize(Bytes, -Saver->Tell() & 7ll);
+
 	FPackageOffsetTableBuilder::FSpanScope SpotSpan = Linker.OffsetTable.Open(PacketSpotFourCc, *Saver);
 	WriteUObjectPacket(*Saver, Packet);
 }
