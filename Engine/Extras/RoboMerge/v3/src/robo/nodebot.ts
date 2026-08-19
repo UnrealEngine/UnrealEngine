@@ -105,17 +105,22 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	private static readonly MAX_SCAN_WINDOW = 1000000
 	private static readonly MIN_SCAN_WINDOW = 10000
 
-	// Global (process-wide) network-failure alert state. A P4 TCP timeout
-	// typically trips every NodeBot at once; tracking the streak per-bot
-	// produced N near-identical Slack posts. With static state, the first bot
-	// to fail posts one quiet message; subsequent bots' failures only log.
-	// If still failing QUERY_FAILURE_ESCALATION_MS after that first hit, one
-	// @here follow-up goes out. If no failure has been observed for a full
-	// escalation interval, the next failure starts a new outage.
+	// Global (process-wide) network-failure alert state. A P4 query failure
+	// (TCP timeout, server busy, connection reset) almost always clears on the
+	// next tick, so we stay silent on the first failures and only alert if
+	// queries keep failing for QUERY_FAILURE_ALERT_AFTER_MS with no clean gap --
+	// a real, sustained outage rather than momentary busyness. A TCP timeout
+	// typically trips every NodeBot at once, so the streak is tracked process-
+	// wide (not per-bot) and exactly one alert goes out per outage. Once no
+	// failure has been seen for QUERY_FAILURE_RECOVERY_GAP_MS, the next failure
+	// starts a fresh outage.
 	private static globalQueryFailureFirstAt: Date | null = null
-	private static globalQueryFailureEscalated = false
+	private static globalQueryFailureAlerted = false
 	private static globalLastQueryFailureAt: Date | null = null
-	private static readonly QUERY_FAILURE_ESCALATION_MS = 5 * 60 * 1000
+	// No failure for this long => the outage is considered cleared.
+	private static readonly QUERY_FAILURE_RECOVERY_GAP_MS = 5 * 60 * 1000
+	// Sustained failures for this long => post one alert.
+	private static readonly QUERY_FAILURE_ALERT_AFTER_MS = 10 * 60 * 1000
 
 	// required by Bot interface
 	public isActive = false
@@ -342,21 +347,22 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			}
 			else {
 				this.nodeBotLogger.printException(err, `${this.fullName} Error while querying P4 for changes`)
+				// Stay quiet on transient failures; only alert once queries have
+				// been failing continuously for QUERY_FAILURE_ALERT_AFTER_MS.
 				const now = Date.now()
 				const lastFailure = NodeBot.globalLastQueryFailureAt
 				const startNewOutage = lastFailure === null ||
-					now - lastFailure.getTime() > NodeBot.QUERY_FAILURE_ESCALATION_MS
+					now - lastFailure.getTime() > NodeBot.QUERY_FAILURE_RECOVERY_GAP_MS
 				if (startNewOutage) {
 					NodeBot.globalQueryFailureFirstAt = new Date(now)
-					NodeBot.globalQueryFailureEscalated = false
-					postToRobomergeAlerts(`${this.fullName} failed to query P4 for changes: \`${msg}\``)
+					NodeBot.globalQueryFailureAlerted = false
 				}
-				else if (!NodeBot.globalQueryFailureEscalated &&
+				else if (!NodeBot.globalQueryFailureAlerted &&
 					NodeBot.globalQueryFailureFirstAt !== null &&
-					now - NodeBot.globalQueryFailureFirstAt.getTime() >= NodeBot.QUERY_FAILURE_ESCALATION_MS) {
-					NodeBot.globalQueryFailureEscalated = true
-					const minutes = Math.round(NodeBot.QUERY_FAILURE_ESCALATION_MS / 60_000)
-					postToRobomergeAlerts(`@here Robomerge still failing to query P4 for changes (no recovery after ${minutes} minutes) — most recent: ${this.fullName}: \`${msg}\``)
+					now - NodeBot.globalQueryFailureFirstAt.getTime() >= NodeBot.QUERY_FAILURE_ALERT_AFTER_MS) {
+					NodeBot.globalQueryFailureAlerted = true
+					const minutes = Math.round((now - NodeBot.globalQueryFailureFirstAt.getTime()) / 60_000)
+					postToRobomergeAlerts(`@here Robomerge has been failing to query P4 for changes for ${minutes} minutes without recovering - most recent: ${this.fullName}: \`${msg}\``)
 				}
 				NodeBot.globalLastQueryFailureAt = new Date(now)
 			}
