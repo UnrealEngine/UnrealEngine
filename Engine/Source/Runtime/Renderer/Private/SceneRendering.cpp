@@ -5269,6 +5269,7 @@ static void RenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneRende
 	LLM_SCOPE(ELLMTag::SceneRender);
 	SCOPE_CYCLE_COUNTER(STAT_TotalSceneRenderingTime);
 	SCOPED_NAMED_EVENT_TCHAR_CONDITIONAL(*ViewFamily.ProfileDescription, FColor::Red, !ViewFamily.ProfileDescription.IsEmpty());
+	RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, !ViewFamily.ProfileDescription.IsEmpty(), "%s", *ViewFamily.ProfileDescription);
 
 	if (ViewFamily.EngineShowFlags.HitProxies)
 	{
