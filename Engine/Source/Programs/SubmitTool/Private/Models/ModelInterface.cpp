@@ -287,15 +287,15 @@ void FModelInterface::ParseTasksConfig(const TMap<FString, FString>& InTasksConf
 			continue;
 		}
 
-		if (TaskDefinition.Type.TrimStartAndEnd().IsEmpty())
-		{
-			UE_LOGF(LogSubmitTool, Error, "Task %ls didn't have a Type.", *DefinitionPair.Key);
-			continue;
-		}
-
 		if (TaskDefinition.bIsDisabled)
 		{
 			UE_LOGF(LogSubmitToolDebug, Log, "Task %ls was disabled by configuration", *DefinitionPair.Key);
+			continue;
+		}
+
+		if (TaskDefinition.Type.TrimStartAndEnd().IsEmpty())
+		{
+			UE_LOGF(LogSubmitTool, Error, "Task %ls didn't have a Type.", *DefinitionPair.Key);
 			continue;
 		}
 
