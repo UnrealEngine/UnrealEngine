@@ -15,15 +15,6 @@
 	"IsBetaVersion": false,
 	"IsExperimentalVersion": true,
 	"Installed": false,
-	"SupportedTargetPlatforms": [
-		"Win64",
-		"Mac",
-		"Linux",
-		"Switch2",
-		"Switch",
-		"Android",
-		"IOS"
-	],
 	"Modules": [
 		{
 			"Name": "GaussianSplat",
@@ -38,19 +29,7 @@
 		{
 			"Name": "GaussianSplatSceneViewExtension",
 			"Type": "Runtime",
-			"LoadingPhase": "PostConfigInit",
-			"PlatformAllowList": [
-				"Win64",
-				"Mac",
-				"Linux",
-				"LinuxArm64",
-				"Android",
-				"IOS",
-				"TVOS",
-				"VisionOS",
-				"Switch2",
-				"Switch"
-			]
+			"LoadingPhase": "PostConfigInit"
 		},
 		{
 			"Name": "GaussianSplatEditor",
