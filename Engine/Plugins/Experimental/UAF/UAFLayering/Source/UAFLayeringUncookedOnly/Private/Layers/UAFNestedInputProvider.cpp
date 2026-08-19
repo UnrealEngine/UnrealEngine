@@ -36,7 +36,7 @@ TSharedRef<SWidget> FUAFNestedInputProvider::CreateLayerContentWidget(UUAFLayer*
 		[
 			SNew(SBorder)
 			.BorderImage(FUAFLayeringStyle::Get().GetBrush("Layer.ContentBoxBackground"))
-			.Padding(FMargin(10.0f))
+			.Padding(FMargin(10.0f, 15.0f))
 			.ToolTipText(LOCTEXT("OuterPoseInputTooltip", "Whatever pose is provided by the outer structure to this layer stack will be used as the base pose for this layer stack"))
 			[
 				SNew(SHorizontalBox)
