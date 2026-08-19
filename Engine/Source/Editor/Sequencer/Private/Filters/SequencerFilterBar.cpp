@@ -56,6 +56,7 @@ TSharedRef<FSequencerFilterBar> FSequencerFilterBar::Make(FFilterBarInitArgs InA
 FSequencerFilterBar::FSequencerFilterBar(FFilterBarInitArgs InArgs, FPrivateToken)
 	: Sequencer(*InArgs.Sequencer)
 	, FilterData(FString())
+	, KeyingFilterData(FString())
 	, CommandList(MakeShared<FUICommandList>())
 	, ClassTypeCategory(MakeShared<FFilterCategory>(LOCTEXT("ActorTypeFilterCategory", "Actor Type Filters"), FText()))
 	, ComponentTypeCategory(MakeShared<FFilterCategory>(LOCTEXT("ObjectTypeFilterCategory", "Object Type Filters"), FText()))
@@ -1482,6 +1483,43 @@ FSequencerFilterData& FSequencerFilterBar::GetFilterData()
 	return FilterData;
 }
 
+const FSequencerFilterData& FSequencerFilterBar::GetFilterDataForKeying()
+{
+	if (KeyingDataState == EKeyingDataState::Dirty)
+	{
+		EvaluateKeyingFilters();
+	}
+
+	// Without isolation the keying pass is skipped because the view data is identical for keying purposes
+	return (KeyingDataState == EKeyingDataState::Computed) ? KeyingFilterData : FilterData;
+}
+
+void FSequencerFilterBar::EvaluateKeyingFilters()
+{
+	KeyingDataState = EKeyingDataState::UsesViewData;
+	KeyingFilterData.Reset();
+
+	if (!HasAnyFilterActive() || !HideIsolateFilter->HasIsolatedTracks())
+	{
+		return;
+	}
+
+	const FSequencerFilterContext Filters = BuildActiveFilters();
+	if (!Filters.HideIsolate)
+	{
+		return;
+	}
+
+	InvokePreFilter(Filters);
+
+	KeyingDataState = EKeyingDataState::Computed;
+
+	for (const TViewModelPtr<IOutlinerExtension>& RootNode : Sequencer.GetNodeTree()->GetRootNodes())
+	{
+		FilterNodesRecursive(RootNode, Filters, {}, KeyingFilterData, /*bEvaluateForKeying=*/true, /*bApplyFilterSideEffects=*/false);
+	}
+}
+
 const FTextFilterExpressionEvaluator& FSequencerFilterBar::GetTextFilterExpressionEvaluator() const
 {
 	return GetTextFilter()->GetTextFilterExpressionEvaluator();
@@ -1535,9 +1573,12 @@ FString FSequencerFilterBar::GenerateTextFilterStringFromEnabledFilters() const
 
 void FSequencerFilterBar::EvaluateFilters()
 {
-	// Reset all filter data
+	// Reset all filter data.
+	// The keying filter data is recomputed on demand by GetFilterDataForKeying().
 	FilterData.Reset();
-	
+	KeyingFilterData.Reset();
+	KeyingDataState = EKeyingDataState::Dirty;
+
 	if (HasAnyFilterActive())
 	{
 		const FSequencerFilterContext Filters = BuildActiveFilters();
@@ -1546,7 +1587,7 @@ void FSequencerFilterBar::EvaluateFilters()
 		// Loop through all nodes and filter recursively
 		for (const TViewModelPtr<IOutlinerExtension>& RootNode : Sequencer.GetNodeTree()->GetRootNodes())
 		{
-			FilterNodesRecursive(RootNode, Filters, {});
+			FilterNodesRecursive(RootNode, Filters, {}, FilterData, false, true);
 		}
 	}
 	else
@@ -1561,7 +1602,10 @@ void FSequencerFilterBar::EvaluateFilters()
 bool FSequencerFilterBar::FilterNodesRecursive(
 	const TViewModelPtr<IOutlinerExtension>& InStartNode,
 	const FSequencerFilterContext& InFilters,
-	const FRecursiveFilterOverrides& InOverrides
+	const FRecursiveFilterOverrides& InOverrides,
+	FSequencerFilterData& InOutFilterData,
+	bool bEvaluateForKeying,
+	bool bApplyFilterSideEffects
 	)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSequencerFilterBar::FilterNodesRecursive);
@@ -1583,12 +1627,12 @@ bool FSequencerFilterBar::FilterNodesRecursive(
 		if (Pinnable.IsValid() && Pinnable->IsPinned())
 		{
 			const ENodeVisitFlags VisitFlags = ENodeVisitFlags::IncludeSelf | ENodeVisitFlags::IncludeChildren;
-			FilterData.FilterInParentChildNodes(InStartNode, VisitFlags);
+			InOutFilterData.FilterInParentChildNodes(InStartNode, VisitFlags);
 			return true;
 		}
 	}
 	
-	const FSequencerFilterEvaluation EvaluationResult = EvaluateSequencerFilterBar(InStartNode, InFilters, InOverrides);
+	const FSequencerFilterEvaluation EvaluationResult = EvaluateSequencerFilterBar(InStartNode, InFilters, InOverrides, bEvaluateForKeying);
 	const bool bAllFiltersPassed = PassesFilterState(EvaluationResult.ItemResult);
 	bool bAnyChildPassed = false;
 	
@@ -1599,18 +1643,18 @@ bool FSequencerFilterBar::FilterNodesRecursive(
 		bAnyChildPassed = bAllFiltersPassed;
 		const ENodeVisitFlags VisitFlags = ENodeVisitFlags::IncludeSelf | ENodeVisitFlags::IncludeChildren;
 		const int32 Num = bAllFiltersPassed 
-			? FilterData.FilterInParentChildNodes(InStartNode, VisitFlags) 
-			: FilterData.FilterOutParentChildNodes(InStartNode, VisitFlags);
-		FilterData.AddTotalNodeCount(Num);
+			? InOutFilterData.FilterInParentChildNodes(InStartNode, VisitFlags) 
+			: InOutFilterData.FilterOutParentChildNodes(InStartNode, VisitFlags);
+		InOutFilterData.AddTotalNodeCount(Num);
 	}
 	else
 	{
-		FilterData.IncrementTotalNodeCount();
+		InOutFilterData.IncrementTotalNodeCount();
 		
 		// Child nodes should always be processed, as they may force their parents to pass
 		for (const TViewModelPtr<IOutlinerExtension>& Node : InStartNode.AsModel()->GetChildrenOfType<IOutlinerExtension>())
 		{
-			if (FilterNodesRecursive(Node, InFilters, EvaluationResult.NewOverrides))
+			if (FilterNodesRecursive(Node, InFilters, EvaluationResult.NewOverrides, InOutFilterData, bEvaluateForKeying, bApplyFilterSideEffects))
 			{
 				bAnyChildPassed = true;
 			}
@@ -1621,18 +1665,18 @@ bool FSequencerFilterBar::FilterNodesRecursive(
 	{
 		// Don't expand if a mouse capture is effecting TrackValueChanged events to avoid keys
 		// being hidden and expanding tracks while dragging
-		if (SequencerSettings && SequencerSettings->GetAutoExpandNodesOnFilterPass()
+		if (bApplyFilterSideEffects && SequencerSettings && SequencerSettings->GetAutoExpandNodesOnFilterPass()
 			&& !FSlateApplication::Get().HasAnyMouseCaptor())
 		{
 			SetTrackParentsExpanded(InStartNode.ImplicitCast(), true);
 		}
 
-		FilterData.FilterInNodeWithAncestors(InStartNode);
+		InOutFilterData.FilterInNodeWithAncestors(InStartNode);
 		return true;
 	}
 
 	// After child nodes are processed, fail anything that didn't pass
-	FilterData.FilterOutNode(InStartNode);
+	InOutFilterData.FilterOutNode(InStartNode);
 	return false;
 }
 

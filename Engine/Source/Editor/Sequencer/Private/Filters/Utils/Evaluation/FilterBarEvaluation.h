@@ -13,6 +13,7 @@ class FSequencerTrackFilter_Text;
 
 namespace UE::Sequencer
 {
+
 constexpr SIZE_T NumInlineFilters = 8;
 template<typename T>
 using TFilterArray = TArray<T, TInlineAllocator<NumInlineFilters>>;
@@ -59,10 +60,19 @@ struct FSequencerFilterEvaluation
 /** Calls FSequencerFilterBase::OnPreFilter on all filters that require it. */
 void InvokePreFilter(const FSequencerFilterContext& InFilters);
 
-/** Evaluates the filters if FSequencerFilterBar. */
+/**
+ * Evaluates the filters of FSequencerFilterBar.
+ *
+ * @param InItem The item to evaluate the filters on
+ * @param InFilters The filters that are active and should be evaluated
+ * @param InOverrides Filter results inherited from ancestor items
+ * @param bInEvaluateForKeying True to evaluate for keying, where the hide/isolate filter ignores isolation so hidden items stay excluded but isolation cannot exclude anything
+ */
 FSequencerFilterEvaluation EvaluateSequencerFilterBar(
-	const TViewModelPtr<IOutlinerExtension>& InItem, 
+	const TViewModelPtr<IOutlinerExtension>& InItem,
 	const FSequencerFilterContext& InFilters,
-	const FRecursiveFilterOverrides& InOverrides
+	const FRecursiveFilterOverrides& InOverrides,
+	const bool bInEvaluateForKeying = false
 	);
-}
+
+} // namespace UE::Sequencer

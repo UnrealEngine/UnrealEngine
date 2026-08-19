@@ -5,6 +5,7 @@
 #include "Channels/MovieSceneChannel.h"
 #include "Channels/MovieSceneChannelHandle.h"
 #include "Containers/Array.h"
+#include "Filters/SequencerFilterData.h"
 #include "HAL/PlatformCrt.h"
 #include "IKeyArea.h"
 #include "ISequencer.h"
@@ -35,9 +36,25 @@ namespace UE
 namespace Sequencer
 {
 
+bool FAddKeyOperation::IsNodeFilteredOut(const TViewModelPtr<IOutlinerExtension>& InNode) const
+{
+	return InNode && (FilterData ? FilterData->IsFilteredOut(InNode) : InNode->IsFilteredOut());
+}
+
 FAddKeyOperation FAddKeyOperation::FromNodes(const TSet<TWeakViewModelPtr<IOutlinerExtension>>& InNodes)
 {
+	return FromNodes(InNodes, nullptr);
+}
+
+FAddKeyOperation FAddKeyOperation::FromNodes(const TSet<TWeakViewModelPtr<IOutlinerExtension>>& InNodes, const FSequencerFilterData& InFilterData)
+{
+	return FromNodes(InNodes, &InFilterData);
+}
+
+FAddKeyOperation FAddKeyOperation::FromNodes(const TSet<TWeakViewModelPtr<IOutlinerExtension>>& InNodes, const FSequencerFilterData* const InFilterData)
+{
 	FAddKeyOperation Operation;
+	Operation.FilterData = InFilterData;
 
 	TArray<TWeakPtr<FViewModel>> FilteredNodes;
 
@@ -61,13 +78,30 @@ FAddKeyOperation FAddKeyOperation::FromNodes(const TSet<TWeakViewModelPtr<IOutli
 	}
 
 	Operation.AddPreFilteredNodes(FilteredNodes);
+
+	// The filter data is not guaranteed to outlive the operation, so it must not leave this factory
+	Operation.FilterData = nullptr;
 	return Operation;
 }
 
 FAddKeyOperation FAddKeyOperation::FromNode(TWeakPtr<FViewModel> InNode)
 {
+	return FromNode(InNode, nullptr);
+}
+
+FAddKeyOperation FAddKeyOperation::FromNode(TWeakPtr<FViewModel> InNode, const FSequencerFilterData& InFilterData)
+{
+	return FromNode(InNode, &InFilterData);
+}
+
+FAddKeyOperation FAddKeyOperation::FromNode(const TWeakPtr<FViewModel>& InNode, const FSequencerFilterData* const InFilterData)
+{
 	FAddKeyOperation Operation;
+	Operation.FilterData = InFilterData;
 	Operation.AddPreFilteredNodes(MakeArrayView(&InNode, 1));
+
+	// The filter data is not guaranteed to outlive the operation, so it must not leave this factory
+	Operation.FilterData = nullptr;
 	return Operation;
 }
 
@@ -177,7 +211,7 @@ bool FAddKeyOperation::ConsiderKeyableAreas(TViewModelPtr<ISectionOwnerExtension
 		{
 			for (TParentFirstChildIterator<FChannelModel> ChannelModelIt(SectionModel->AsShared(), bIncludeThis); ChannelModelIt; ++ChannelModelIt)
 			{	
-				if (!ChannelModelIt->GetLinkedOutlinerItem() || ChannelModelIt->GetLinkedOutlinerItem()->IsFilteredOut() == false)
+				if (!IsNodeFilteredOut(ChannelModelIt->GetLinkedOutlinerItem()))
 				{
 					bKeyedAnything |= ProcessKeyArea(TrackEditor.Get(), ChannelModelIt->GetKeyArea());
 				}
@@ -201,8 +235,7 @@ bool FAddKeyOperation::ProcessKeyArea(ISequencerTrackEditor* InTrackEditor, TVie
 {
 	bool bKeyedAnything = false;
 
-	IOutlinerExtension* OutlinerExtension = InChannelGroupModel->CastThis<IOutlinerExtension>();
-	if (!OutlinerExtension || OutlinerExtension->IsFilteredOut() == false)
+	if (!IsNodeFilteredOut(InChannelGroupModel.ImplicitCast()))
 	{
 		constexpr bool bIncludeThis = true;
 		for (const TWeakViewModelPtr<FChannelModel>& WeakChannel : InChannelGroupModel->GetChannels())

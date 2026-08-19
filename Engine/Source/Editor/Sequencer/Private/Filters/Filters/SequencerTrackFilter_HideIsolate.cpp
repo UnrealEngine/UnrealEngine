@@ -555,6 +555,12 @@ bool FSequencerTrackFilter_HideIsolate::PassesFilter(FSequencerTrackFilterType I
 	return bContainsIsolatedTrack || bHasIsolatedDescendant;
 }
 
+bool FSequencerTrackFilter_HideIsolate::PassesFilterForKeying(const FSequencerTrackFilterType& InItem) const
+{
+	const TViewModelPtr<IOutlinerExtension> Track = InItem.ImplicitCast();
+	return Track.IsValid() && !IsTrackHidden(Track);
+}
+
 bool FSequencerTrackFilter_HideIsolate::IsActive() const
 {
 	return HasHiddenOrIsolatedTracks();

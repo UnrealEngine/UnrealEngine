@@ -106,7 +106,7 @@ public:
 		if (InModel && Sequencer)
 		{
 			FScopedTransaction Transaction(LOCTEXT("AddKeys", "Add Keys at Current Time"));
-			FAddKeyOperation::FromNode(InModel).Commit(Time.RoundToFrame(), *Sequencer);
+			FAddKeyOperation::FromNode(InModel, Sequencer->GetFilterInterface()->GetFilterDataForKeying()).Commit(Time.RoundToFrame(), *Sequencer);
 		}
 	}
 
