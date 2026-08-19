@@ -85,7 +85,6 @@ FCachedPoseScope::~FCachedPoseScope()
 FAnimNode_SaveCachedPose::FAnimNode_SaveCachedPose()
 	: GlobalWeight(0.0f)
 	, NumActiveConsumers(0)
-	, bIsEvaluating(false)
 {
 }
 
@@ -138,16 +137,6 @@ void FAnimNode_SaveCachedPose::Update_AnyThread(const FAnimationUpdateContext& C
 void FAnimNode_SaveCachedPose::Evaluate_AnyThread(FPoseContext& Output)
 {
 	using namespace UE::Anim;
-
-	// A malformed graph whose subgraph links back to this node recurses until the stack overflows.
-	// FPoseLink catches it too, but only under DO_CHECK, which is compiled out of shipping builds.
-	if (!ensureMsgf(!bIsEvaluating, TEXT("Circular cached pose '%s': its subgraph links back to itself. Falling back to the reference pose."), *CachePoseName.ToString()))
-	{
-		Output.ResetToRefPose();
-		return;
-	}
-
-	TGuardValue<bool> EvaluationGuard(bIsEvaluating, true);
 
 	if ((GAnimSaveCachedPoseBypassForSinglyUsedPoses != 0) && (NumActiveConsumers == 1))
 	{
