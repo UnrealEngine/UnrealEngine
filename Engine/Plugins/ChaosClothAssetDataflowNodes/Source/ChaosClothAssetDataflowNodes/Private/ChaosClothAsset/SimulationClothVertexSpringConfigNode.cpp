@@ -360,8 +360,27 @@ void FChaosClothAssetSimulationClothVertexSpringConfigNode_v2::CreateConstraints
 		{
 			TSet<int32> SourceSet;
 			TSet<int32> TargetSet;
-			if (FClothGeometryTools::ConvertSelectionToNewGroupType(ClothCollection, Data.SourceSetName, ClothCollectionGroup::SimVertices3D, SourceSet)
-				&& FClothGeometryTools::ConvertSelectionToNewGroupType(ClothCollection, Data.TargetSetName, ClothCollectionGroup::SimVertices3D, TargetSet))
+			const bool bHasSourceSelection = FClothGeometryTools::ConvertSelectionToNewGroupType(ClothCollection, Data.SourceSetName, ClothCollectionGroup::SimVertices3D, SourceSet);
+			if (!bHasSourceSelection)
+			{
+				Context.Warning(
+					FText::Format(
+						LOCTEXT("CreateConstraints_SourceSelectionNotFound_v2", "CreateConstraints : Source vertex selection '{0}' could not be found in the collection, skipping generation for this construction set"),
+						FText::FromName(Data.SourceSetName)),
+					this);
+			}
+
+			const bool bHasTargetSelection = FClothGeometryTools::ConvertSelectionToNewGroupType(ClothCollection, Data.TargetSetName, ClothCollectionGroup::SimVertices3D, TargetSet);
+			if (!bHasTargetSelection)
+			{
+				Context.Warning(
+					FText::Format(
+						LOCTEXT("CreateConstraints_TargetSelectionNotFound_v2", "CreateConstraints : Target vertex selection '{0}' could not be found in the collection, skipping generation for this construction set"),
+						FText::FromName(Data.TargetSetName)),
+					this);
+			}
+
+			if (bHasSourceSelection && bHasTargetSelection)
 			{
 				switch (Data.ConstructionMethod)
 				{
@@ -390,6 +409,10 @@ void FChaosClothAssetSimulationClothVertexSpringConfigNode_v2::CreateConstraints
 		{
 			RestLengths[Index] = FVector3f::Dist(Positions[ConstraintVertices[Index][0]], Positions[ConstraintVertices[Index][1]]) * RestLengthScale;
 		}
+	}
+	else
+	{
+		Context.Error(LOCTEXT("CreateConstraints_InvalidFacades_v2", "CreateConstraints : Cloth or Selection facade are invalid, this may be because the collection is empty"), this);
 	}
 }
 

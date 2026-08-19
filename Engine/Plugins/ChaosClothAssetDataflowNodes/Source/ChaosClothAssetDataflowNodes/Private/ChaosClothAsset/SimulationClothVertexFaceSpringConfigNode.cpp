@@ -788,8 +788,27 @@ void FChaosClothAssetSimulationClothVertexFaceSpringConfigNode_v2::CreateConstra
 		{
 			TSet<int32> SourceSet;
 			TSet<int32> TargetSet;
-			if (FClothGeometryTools::ConvertSelectionToNewGroupType(ClothCollection, Data.SourceSetName, ClothCollectionGroup::SimVertices3D, SourceSet)
-				&& FClothGeometryTools::ConvertSelectionToNewGroupType(ClothCollection, Data.TargetSetName, ClothCollectionGroup::SimFaces, TargetSet))
+			const bool bHasSourceSelection = FClothGeometryTools::ConvertSelectionToNewGroupType(ClothCollection, Data.SourceSetName, ClothCollectionGroup::SimVertices3D, SourceSet);
+			if (!bHasSourceSelection)
+			{
+				Context.Warning(
+					FText::Format(
+						LOCTEXT("CreateConstraints_SourceSelectionNotFound", "CreateConstraints : Source vertex selection '{0}' could not be found in the collection, skipping generation for this construction set"),
+						FText::FromName(Data.SourceSetName)),
+					this);
+			}
+
+			const bool bHasTargetSelection = FClothGeometryTools::ConvertSelectionToNewGroupType(ClothCollection, Data.TargetSetName, ClothCollectionGroup::SimFaces, TargetSet);
+			if (!bHasTargetSelection)
+			{
+				Context.Warning(
+					FText::Format(
+						LOCTEXT("CreateConstraints_TargetSelectionNotFound", "CreateConstraints : Target face selection '{0}' could not be found in the collection, skipping generation for this construction set"),
+						FText::FromName(Data.TargetSetName)),
+					this);
+			}
+
+			if (bHasSourceSelection && bHasTargetSelection)
 			{
 				if (SourceSet.IsEmpty())
 				{
