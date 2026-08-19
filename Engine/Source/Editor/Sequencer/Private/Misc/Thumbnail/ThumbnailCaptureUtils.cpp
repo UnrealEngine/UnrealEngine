@@ -15,6 +15,11 @@ namespace UE::Sequencer
 {
 	void CaptureThumbnailForAssetBlocking(UObject& Asset, FSequencer& Sequencer, const FSequencerThumbnailCaptureSettings& Settings)
 	{
+		if (CVarDisableSaveAutoThumbnail.GetValueOnGameThread())
+		{
+			return;
+		}
+		
 		if (!CVarEnableRelevantThumbnails.GetValueOnGameThread()
 			|| !CaptureThumbnailFromCameraCutBlocking(Asset, Sequencer, Settings))
 		{
