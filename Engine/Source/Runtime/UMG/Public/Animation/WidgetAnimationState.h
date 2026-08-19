@@ -195,6 +195,9 @@ private:
 	/** Whether we have played, stopped, and now waiting to be deleted. */
 	bool bIsPendingDelete : 1;
 
+	/** Whether this state has been torn down. This guards OnStopped from running on a finalized state. */
+	bool bHasBeenTornDown : 1;
+
 	/** Callback for when the animation has finished playing. */
 	FOnWidgetAnimationEvent OnWidgetAnimationFinishedEvent;
 };

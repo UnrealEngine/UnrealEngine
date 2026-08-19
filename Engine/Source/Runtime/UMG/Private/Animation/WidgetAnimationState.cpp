@@ -63,6 +63,7 @@ FWidgetAnimationState::FWidgetAnimationState()
 	bIsBeginningPlay = false;
 	bIsStopping = false;
 	bIsPendingDelete = false;
+	bHasBeenTornDown = false;
 }
 
 void FWidgetAnimationState::Initialize(UWidgetAnimation* InAnimation, UUserWidget* InUserWidget)
@@ -71,6 +72,8 @@ void FWidgetAnimationState::Initialize(UWidgetAnimation* InAnimation, UUserWidge
 	using namespace UE::MovieScene;
 
 	check(InAnimation && InUserWidget);
+
+	bHasBeenTornDown = false;
 
 	Animation = InAnimation;
 	WeakUserWidget = InUserWidget;
@@ -307,6 +310,12 @@ void FWidgetAnimationState::OnBegunPlay()
 void FWidgetAnimationState::OnStopped()
 {
 	using namespace UE::MovieScene;
+
+	if (bHasBeenTornDown)
+	{
+		bIsStopping = false;
+		return;
+	}
 
 	TSharedPtr<FSharedPlaybackState> SharedPlaybackState = WeakPlaybackState.Pin();
 	if (SharedPlaybackState)
@@ -718,6 +727,9 @@ void FWidgetAnimationState::TearDown()
 	LegacyPlayer = nullptr;
 
 	WeakPlaybackState.Reset();
+
+	bIsStopping = false;
+	bHasBeenTornDown = true;
 
 	if (EntitySystemLinker && RootInstanceHandle.IsValid())
 	{
