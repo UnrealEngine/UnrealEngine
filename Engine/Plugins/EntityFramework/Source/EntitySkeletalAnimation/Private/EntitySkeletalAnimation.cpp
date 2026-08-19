@@ -12,7 +12,9 @@
 #include "SceneGraph.skeletal_animation_base.gen.ipp"
 #include "SceneGraph.skeletal_animation.gen.ipp"
 #include "ISolarisModule.h"
+#include "Components/ComponentInterfaces.h"
 #include "MeshEntityComponent.h"
+#include "MeshEntityComponentImpl.h"
 #include "VerseModifierStack.h"
 #include "Assets/AssetTypes.h"
 #include "Factory/AnimGraphFactory.h"
@@ -33,6 +35,21 @@ DEFINE_LOG_CATEGORY(LogEntitySkeletalAnimation);
 void UEntitySkeletalAnimationBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+}
+
+void UEntitySkeletalAnimationBase::SetAnimContextMeshImpl(UMeshEntityComponentImpl* InMeshImpl)
+{
+	AnimContextMeshImpl = InMeshImpl;
+}
+
+const FTransform& UEntitySkeletalAnimationBase::GetAnimContextTransform() const
+{
+	if (const UMeshEntityComponentImpl* MeshImpl = AnimContextMeshImpl.Get())
+	{
+		// GetTransform is protected on the impl; reach it through the IPrimitiveComponent override.
+		CachedAnimContextTransform = static_cast<const IPrimitiveComponent*>(MeshImpl)->GetTransform();
+	}
+	return CachedAnimContextTransform;
 }
 
 void UEntitySkeletalAnimationBase::OnRep_CurrentSeconds()

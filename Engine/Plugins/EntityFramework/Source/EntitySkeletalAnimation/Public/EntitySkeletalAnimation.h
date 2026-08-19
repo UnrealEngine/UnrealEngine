@@ -21,6 +21,7 @@
 struct FStreamableHandle;
 UE_API DECLARE_LOG_CATEGORY_EXTERN(LogEntitySkeletalAnimation, Log, All);
 
+class UMeshEntityComponentImpl;
 class UEntitySkeletonModifierStackImpl;
 struct FEntityAnimSequenceImpl;
 class FEntitySkeletalAnimationModule;
@@ -60,7 +61,19 @@ public:
 	// UObject interface
 	UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
+	// This modifier is the anim context object for UAF systems it hosts; animation utilities (e.g. the
+	// EntityFrameworkPoseSearch transform provider) resolve the animating mesh's world transform through it
+	UE_API const FTransform& GetAnimContextTransform() const;
+
+	// Set at UAF system creation so GetAnimContextTransform can reach the animating mesh
+	UE_API void SetAnimContextMeshImpl(UMeshEntityComponentImpl* InMeshImpl);
+
 protected:
+	TWeakObjectPtr<UMeshEntityComponentImpl> AnimContextMeshImpl;
+
+	// GetAnimContextTransform returns a reference; refreshed from the mesh impl on each call
+	mutable FTransform CachedAnimContextTransform = FTransform::Identity;
+
 	UFUNCTION()
 	void OnRep_CurrentSeconds();
 
