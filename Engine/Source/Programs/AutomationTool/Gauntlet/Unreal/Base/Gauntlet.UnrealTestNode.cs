@@ -4,6 +4,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using AutomationTool;
 using UnrealBuildTool;
 using System.Text.RegularExpressions;
@@ -479,6 +480,14 @@ namespace Gauntlet
 			Phases = new();
 			Reporter.Instance.UpdateReferences(Phases, SetUnrealTestResult, this);
 			PopulateCommandlineInfo();
+			try
+			{
+				PopulateCommandlineInfoFromAttributes();
+			}
+			catch (Exception Ex)
+			{
+				Log.Info("Failed to auto-populate commandline help from attributes: {Exception}", Ex.ToString());
+			}
 			// We format warnings ourselves so don't show these
 			LogWarningsAndErrorsAfterSummary = false;
 
@@ -1138,6 +1147,78 @@ namespace Gauntlet
 				ParamDesc = "Time in seconds for test to run before it is timed out",
 				DefaultValue = "Test-defined"
 			});
+		}
+
+		/// <summary>
+		/// Builds SupportedParameters from the test's [AutoParam]/[AutoParamWithNames] members, merged with any matching class-level [Help] attribute text.
+		/// Entries for parameter names already added by PopulateCommandlineInfo() (either the base implementation above or a test's manual override) are skipped.
+		/// </summary>
+		private void PopulateCommandlineInfoFromAttributes()
+		{
+			// HelpAttribute is Inherited, so this collects [Help] from the whole base chain in one pass.
+			Dictionary<string, string> HelpDescByParamName = new(StringComparer.OrdinalIgnoreCase);
+			foreach (HelpAttribute HelpEntry in GetType().GetCustomAttributes<HelpAttribute>(true).Where(Entry => Entry.IsParam))
+			{
+				string[] NameAndDesc = HelpEntry.Description.TrimStart('-').Split(' ', 2);
+				HelpDescByParamName.TryAdd(NameAndDesc[0], NameAndDesc.Length > 1 ? NameAndDesc[1] : string.Empty);
+			}
+
+			HashSet<string> DescribedParamNames = new(SupportedParameters.Select(Param => Param.ParamName), StringComparer.OrdinalIgnoreCase);
+
+			IEnumerable<MemberInfo> FieldAndPropertyMembers = GetType().GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
+				.Cast<MemberInfo>()
+				.Concat(GetType().GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance));
+
+			foreach (MemberInfo Member in FieldAndPropertyMembers)
+			{
+				AutoParam ParamAttribute = Member.GetCustomAttribute<AutoParam>(true);
+				if (ParamAttribute is null)
+				{
+					continue;
+				}
+
+				string[] CandidateNames = ParamAttribute.OptionNames?.Length > 0 ? ParamAttribute.OptionNames : new[] { Member.Name };
+				if (CandidateNames.Any(DescribedParamNames.Contains))
+				{
+					continue;
+				}
+
+				string ParamName = CandidateNames.FirstOrDefault(HelpDescByParamName.ContainsKey) ?? CandidateNames[0];
+				Type MemberType = Member is FieldInfo Field ? Field.FieldType : ((PropertyInfo)Member).PropertyType;
+
+				SupportedParameters.Add(new GauntletParamDescription()
+				{
+					ParamName = ParamName,
+					InputFormat = InferInputFormat(MemberType),
+					Required = false,
+					TestSpecificParam = true,
+					ParamDesc = HelpDescByParamName.TryGetValue(ParamName, out string FoundDesc)
+						? FoundDesc
+						: string.Format("(undocumented -- add a [Help(\"{0}\", ...)] attribute)", ParamName),
+					DefaultValue = ParamAttribute.DeclaredDefault?.ToString() ?? string.Empty
+				});
+
+				DescribedParamNames.Add(ParamName);
+			}
+		}
+
+		/// <summary>
+		/// Infers a short display hint for a GauntletParamDescription's InputFormat from an [AutoParam] member's type.
+		/// </summary>
+		private static string InferInputFormat(Type MemberType)
+		{
+			if (MemberType.IsEnum)
+			{
+				return string.Join("|", Enum.GetNames(MemberType));
+			}
+
+			return System.Type.GetTypeCode(MemberType) switch
+			{
+				TypeCode.Boolean => string.Empty,
+				TypeCode.Int32 or TypeCode.Int64 or TypeCode.Single or TypeCode.Double => "number",
+				TypeCode.String => "string",
+				_ => MemberType.Name
+			};
 		}
 
 		protected virtual IEnumerable<KeyValuePair<string, object>> GetDistilledTestParams()

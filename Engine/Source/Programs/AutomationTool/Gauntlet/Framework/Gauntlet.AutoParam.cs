@@ -38,6 +38,11 @@ namespace Gauntlet
 		public string[] OptionNames { get; protected set; }
 
 		/// <summary>
+		/// The default value exactly as declared on the attribute, exposed for external display/introspection only.
+		/// </summary>
+		public object DeclaredDefault => Default;
+
+		/// <summary>
 		/// Constructor that takes nothing. Param option should be -MemberName or -MemberName=value.
 		/// Members with no matching param will be left as-is.
 		/// </summary>
@@ -57,8 +62,6 @@ namespace Gauntlet
 			this.OptionNames = OptionNames;
 			this.Default = null;
 		}
-
-		/// <summary>
 
 		/// <summary>
 		/// Constructor that takes a default argument to use if no param is specified. Param option should be -MemberName or -MemberName=value.
@@ -108,7 +111,7 @@ namespace Gauntlet
 					return true;
 				}
 
-				if (StringArg.StartsWith($"{Param}="))
+				if (StringArg.StartsWith($"{Param}=", StringComparison.OrdinalIgnoreCase))
 				{
 					StringArg = StringArg.Substring(Param.Length + 1);
 					return !StringArg.Equals("false", StringComparison.InvariantCultureIgnoreCase) && !StringArg.Equals("0");
@@ -252,8 +255,6 @@ namespace Gauntlet
 						// If the attribute had names provided use them, else use the name of the variable
 						string[] ParamNames = (Opt.OptionNames != null && Opt.OptionNames.Length > 0) ? Opt.OptionNames : [Member.Name];
 
-						// Save the default
-						object DefaultValue = Opt.Default;
 						object NewValue = null;
 
 						// Go through all params used to refer to this member
