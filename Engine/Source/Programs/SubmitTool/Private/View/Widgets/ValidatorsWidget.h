@@ -11,9 +11,12 @@
 
 DECLARE_DELEGATE_OneParam(FOnViewValidatorLog, TSharedPtr<const FValidatorBase>)
 
+// Primary key is a rank, secondary key is the validator name.
+using FValidatorSortKey = TTuple<int32, FString>;
+
 struct FValidatorColumn
 {
-	FValidatorColumn(FName InName, float InWidth, bool InbIsFill, const TFunction<FString(TWeakPtr<const FValidatorBase>)> InSortingFunc)
+	FValidatorColumn(FName InName, float InWidth, bool InbIsFill, const TFunction<FValidatorSortKey(TWeakPtr<const FValidatorBase>)> InSortingFunc)
 		: SortingFunc(InSortingFunc)
 	{
 		Name = InName;
@@ -24,7 +27,7 @@ struct FValidatorColumn
 	FName Name;
 	float Width;
 	bool bIsFill;
-	const TFunction<FString(TWeakPtr<const FValidatorBase>)> SortingFunc;
+	const TFunction<FValidatorSortKey(TWeakPtr<const FValidatorBase>)> SortingFunc;
 };
 
 class SValidatorsWidget : public SCompoundWidget
@@ -38,6 +41,8 @@ public:
 	void Construct(const FArguments& InArgs);
 	virtual ~SValidatorsWidget();
 
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+
 	void ReevaluateValidatorSection();
 	bool bDontShowDisablePopup = false;
 private:
@@ -45,12 +50,15 @@ private:
 	TSharedRef<SWidget> BuildValidatorsView(bool bListPreSubmitOperations = false);
 	void AddValidatorSectionToWidget(TSharedRef<SVerticalBox> InVBox, const FName& InDisplayName, bool InbListPreSubmitOperations);
 	void RefreshValidatorView(bool bListPreSubmitOperations = false);
+	void SortSectionByState(const FName& InSection);
+	void RefreshSortedSections();
+	uint32 ComputeStateSignature() const;
 
 	FModelInterface* ModelInterface;
-	
-	TSharedPtr<SListView<TWeakPtr<const FValidatorBase>>> ValidatorsListView;
-	TSharedPtr<SListView<TWeakPtr<const FValidatorBase>>> PreSubmitListView;
-	
+
+	// One list view per section, so each section can be refreshed independently.
+	TMap<FName, TSharedPtr<SListView<TWeakPtr<const FValidatorBase>>>> SectionListViews;
+
 	TMap<FName, TArray<TWeakPtr<const FValidatorBase>>> Validators;
 	TArray<FValidatorColumn> Columns;
 
@@ -64,8 +72,12 @@ private:
 	FName InactiveSection;
 
 	FName SortByColumn;
-    EColumnSortMode::Type SortMode;
+	FName SortBySection;
+	EColumnSortMode::Type SortMode = EColumnSortMode::None;
 	FOnViewValidatorLog OnViewLog;
 	FDelegateHandle OnFilesRefreshed;
 	FDelegateHandle OnPrepareSubmit;
+
+	// Ranks of the currently displayed validators, used to detect state changes that require a re-sort.
+	uint32 LastStateSignature = 0;
 };

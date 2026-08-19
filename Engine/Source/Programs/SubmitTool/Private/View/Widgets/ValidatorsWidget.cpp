@@ -3,7 +3,10 @@
 #include "ValidatorsWidget.h"
 
 #include "Logic/Services/Interfaces/IDialogService.h"
+#include "Algo/Sort.h"
+#include "Algo/StableSort.h"
 #include "HAL/FileManager.h"
+#include "Templates/Greater.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 
@@ -28,12 +31,64 @@ namespace ValidatorsColumns
 	static const FName Actions("Actions");
 };
 
+namespace ValidatorSorting
+{
+	// Sort failures at the top, then in-flight, and passed at the bottom.
+	static int32 GetStateRank(EValidationStates InState)
+	{
+		switch (InState)
+		{
+		case EValidationStates::Failed:
+		case EValidationStates::Timeout:        return 0;
+		case EValidationStates::Running:        return 1;
+		case EValidationStates::Queued:         return 2;
+		case EValidationStates::Not_Run:        return 3;
+		case EValidationStates::Valid:          return 4;
+		case EValidationStates::Skipped:        return 5;
+		case EValidationStates::Not_Applicable: return 6;
+		case EValidationStates::Disabled:       return 7;
+		default:								return 8;
+		}
+	}
+	
+	static int32 GetValidatorRank(const TWeakPtr<const FValidatorBase>& InValidator)
+	{
+		const TSharedPtr<const FValidatorBase> Pinned = InValidator.Pin();
+		return Pinned.IsValid() ? GetStateRank(Pinned->GetValidatorState()) : MAX_int32;
+	}
+
+	// Secondary sort key, so validators sharing a rank order deterministically rather than arbitrarily.
+	static FString GetSortName(const TWeakPtr<const FValidatorBase>& InValidator)
+	{
+		const TSharedPtr<const FValidatorBase> Pinned = InValidator.Pin();
+		return Pinned.IsValid() ? Pinned->GetValidatorName() : FString();
+	}
+
+	// Matches the three values the Required column displays: Success, Complete, Optional.
+	static int32 GetRequiredRank(const TWeakPtr<const FValidatorBase>& InValidator)
+	{
+		const TSharedPtr<const FValidatorBase> Pinned = InValidator.Pin();
+		if (!Pinned.IsValid())
+		{
+			return MAX_int32;
+		}
+
+		if (Pinned->Definition->IsRequired)
+		{
+			return 0;
+		}
+
+		return Pinned->Definition->bRequireCompleteWhenOptional ? 1 : 2;
+	}
+};
+
 void SValidatorsWidget::Construct(const FArguments& InArgs)
 {
 	Columns = {
-		FValidatorColumn(ValidatorsColumns::Name, 1, true, [](TWeakPtr<const FValidatorBase> In) {return In.Pin()->GetValidatorName(); }),
-		FValidatorColumn(ValidatorsColumns::Required, 130, false, [](TWeakPtr<const FValidatorBase> In) {return In.Pin()->Definition->IsRequired ? TEXT("Yes") : TEXT("No"); }),
-		FValidatorColumn(ValidatorsColumns::Status, 150, false, [](TWeakPtr<const FValidatorBase> In) {return In.Pin()->GetStatusText(); }),
+		FValidatorColumn(ValidatorsColumns::Name, 1, true, [](TWeakPtr<const FValidatorBase> In) { return MakeTuple(0, ValidatorSorting::GetSortName(In)); }),
+		FValidatorColumn(ValidatorsColumns::Required, 130, false, [](TWeakPtr<const FValidatorBase> In) { return MakeTuple(ValidatorSorting::GetRequiredRank(In), ValidatorSorting::GetSortName(In)); }),
+		// Ranked rather than sorted on GetStatusText, which embeds a run time that changes while the validator runs.
+		FValidatorColumn(ValidatorsColumns::Status, 150, false, [](TWeakPtr<const FValidatorBase> In) { return MakeTuple(ValidatorSorting::GetValidatorRank(In), ValidatorSorting::GetSortName(In)); }),
 		FValidatorColumn(ValidatorsColumns::Actions, 200, false, nullptr),
 	};
 
@@ -47,18 +102,47 @@ void SValidatorsWidget::Construct(const FArguments& InArgs)
 
 	OnFilesRefreshed = ModelInterface->FileRefreshedCallback.AddLambda([this] { ReevaluateValidatorSection(); });
 	OnPrepareSubmit = FModelInterface::OnStateChanged.AddLambda([this] (const ESubmitToolAppState InFrom, const ESubmitToolAppState InTo)
-		{ 
+		{
 			if (InTo == ESubmitToolAppState::Submitting || InFrom == ESubmitToolAppState::Submitting)
 			{
 				RefreshValidatorView(InTo == ESubmitToolAppState::Submitting);
 			}
 		});
+
+	LastStateSignature = ComputeStateSignature();
 }
 
 SValidatorsWidget::~SValidatorsWidget()
 {
 	ModelInterface->FileRefreshedCallback.Remove(OnFilesRefreshed);
 	FModelInterface::OnStateChanged.Remove(OnPrepareSubmit);
+}
+
+void SValidatorsWidget::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+	// FTasksService broadcasts when a task finishes, but has no event for a task starting, and
+	// OnTasksRunResultUpdated doesn't fire at the start of a run. Polling to catch every transition but only act when the signature changes
+	if (ComputeStateSignature() != LastStateSignature)
+	{
+		RefreshSortedSections();
+	}
+}
+
+uint32 SValidatorsWidget::ComputeStateSignature() const
+{
+	uint32 Signature = 0;
+
+	for (const TPair<FName, TArray<TWeakPtr<const FValidatorBase>>>& Section : Validators)
+	{
+		for (const TWeakPtr<const FValidatorBase>& Validator : Section.Value)
+		{
+			Signature = HashCombineFast(Signature, static_cast<uint32>(ValidatorSorting::GetValidatorRank(Validator)));
+		}
+	}
+
+	return Signature;
 }
 
 void SValidatorsWidget::ReevaluateValidatorSection()
@@ -86,11 +170,18 @@ void SValidatorsWidget::ReevaluateValidatorSection()
 			}
 		}
 	}
+	
+	RefreshSortedSections();
 }
 
 TSharedRef<SWidget> SValidatorsWidget::BuildValidatorsView(bool bListPreSubmitOperations)
 {
+	SectionListViews.Reset();
 	Validators.Reset();
+	
+	SortByColumn = NAME_None;
+	SortBySection = NAME_None;
+	SortMode = EColumnSortMode::None;
 
 	TWeakPtr<FTasksService> ValidatorService = bListPreSubmitOperations ? ModelInterface->GetPreSubmitOperationsService() : ModelInterface->GetValidationService();
 	if (const TSharedPtr<FTasksService> PinnedService = ValidatorService.Pin())
@@ -104,6 +195,9 @@ TSharedRef<SWidget> SValidatorsWidget::BuildValidatorsView(bool bListPreSubmitOp
 
 	TSharedRef<SVerticalBox> VBox = SNew(SVerticalBox);
 	
+	Validators.FindOrAdd(ActiveSection);
+	Validators.FindOrAdd(InactiveSection);
+
 	for(const TWeakPtr<const FValidatorBase>& Validator : ValidatorsArray)
 	{
 		FName DisplayName;
@@ -119,6 +213,9 @@ TSharedRef<SWidget> SValidatorsWidget::BuildValidatorsView(bool bListPreSubmitOp
 
 		Validators.FindOrAdd(DisplayName).Add(Validator);
 	}
+	
+	SortSectionByState(ActiveSection);
+	SortSectionByState(InactiveSection);
 
 	AddValidatorSectionToWidget(VBox, ActiveSection, bListPreSubmitOperations);
 	AddValidatorSectionToWidget(VBox, InactiveSection, bListPreSubmitOperations);
@@ -133,6 +230,16 @@ void SValidatorsWidget::AddValidatorSectionToWidget(TSharedRef<SVerticalBox> InV
 	{
 		bInitiallyCollapsed = !FSubmitToolUserPrefs::Get()->UISectionExpandState.FindOrAdd(InDisplayName, false);
 	}
+
+	const TSharedRef<SListView<TWeakPtr<const FValidatorBase>>> SectionListView =
+		SNew(SListView<TWeakPtr<const FValidatorBase>>)
+		.SelectionMode(ESelectionMode::None)
+		.ListItemsSource(&Validators.FindOrAdd(InDisplayName))
+		.HeaderRow(ConstructHeadersRow(InDisplayName))
+		.OnGenerateRow(this, &SValidatorsWidget::GenerateRow)
+		.IsFocusable(false);
+
+	SectionListViews.Add(InDisplayName, SectionListView);
 
 	InVBox->AddSlot()
 	.Padding(FMargin(0.f, 2.f))
@@ -189,12 +296,7 @@ void SValidatorsWidget::AddValidatorSectionToWidget(TSharedRef<SVerticalBox> InV
 			SNew(SBox)
 				.Padding(2.5)
 				[
-					SAssignNew(ValidatorsListView, SListView<TWeakPtr<const FValidatorBase>>)
-						.SelectionMode(ESelectionMode::None)
-						.ListItemsSource(&Validators.FindOrAdd(InDisplayName))
-						.HeaderRow(ConstructHeadersRow(InDisplayName))
-						.OnGenerateRow(this, &SValidatorsWidget::GenerateRow)
-						.IsFocusable(false)
+					SectionListView
 				]
 		]
 	);
@@ -204,6 +306,38 @@ void SValidatorsWidget::RefreshValidatorView(bool bListPreSubmitOperations)
 {
 	ChildSlot.DetachWidget();
 	ChildSlot.AttachWidget(BuildValidatorsView(bListPreSubmitOperations));
+}
+
+void SValidatorsWidget::SortSectionByState(const FName& InSection)
+{
+	if (TArray<TWeakPtr<const FValidatorBase>>* SectionValidators = Validators.Find(InSection))
+	{
+		Algo::StableSortBy(*SectionValidators, &ValidatorSorting::GetValidatorRank);
+	}
+}
+
+void SValidatorsWidget::RefreshSortedSections()
+{
+	// An explicit column sort is the user's choice, so only the ordering is skipped here.
+	const bool bSortByState = SortByColumn.IsNone();
+
+	for (TPair<FName, TArray<TWeakPtr<const FValidatorBase>>>& Section : Validators)
+	{
+		if (bSortByState)
+		{
+			Algo::StableSortBy(Section.Value, &ValidatorSorting::GetValidatorRank);
+		}
+
+		if (const TSharedPtr<SListView<TWeakPtr<const FValidatorBase>>>* SectionListView = SectionListViews.Find(Section.Key))
+		{
+			if (SectionListView->IsValid())
+			{
+				(*SectionListView)->RequestListRefresh();
+			}
+		}
+	}
+
+	LastStateSignature = ComputeStateSignature();
 }
 
 TSharedRef<SHeaderRow> SValidatorsWidget::ConstructHeadersRow(const FName& GroupName)
@@ -219,7 +353,7 @@ TSharedRef<SHeaderRow> SValidatorsWidget::ConstructHeadersRow(const FName& Group
 		{
 			args.SortMode(this, &SValidatorsWidget::GetSortMode, Columns[i].Name)
 				.InitialSortMode(EColumnSortMode::Ascending)
-				.OnSort_Lambda([&GroupName, this](EColumnSortPriority::Type InSortPriority, const FName& InColumnId, EColumnSortMode::Type InSortDirection) {
+				.OnSort_Lambda([GroupName, this](EColumnSortPriority::Type InSortPriority, const FName& InColumnId, EColumnSortMode::Type InSortDirection) {
 					OnColumnSort(GroupName, InSortPriority, InColumnId, InSortDirection);
 				});
 		}
@@ -566,8 +700,19 @@ TSharedRef<ITableRow> SValidatorsWidget::GenerateRow(TWeakPtr<const FValidatorBa
 
 void SValidatorsWidget::OnColumnSort(const FName& GroupName, EColumnSortPriority::Type InSortPriority, const FName& InColumnId, EColumnSortMode::Type InSortDirection)
 {
+	// Clicking a column that is already sorted descending clears the sort and returns the list to state ordering.
+	if (SortBySection == GroupName && SortByColumn == InColumnId && SortMode == EColumnSortMode::Descending)
+	{
+		SortBySection = NAME_None;
+		SortByColumn = NAME_None;
+		SortMode = EColumnSortMode::None;
+		RefreshSortedSections();
+		return;
+	}
+
 	SortMode = InSortDirection;
 	SortByColumn = InColumnId;
+	SortBySection = GroupName;
 
 	for (const FValidatorColumn& Column : Columns)
 	{
@@ -581,19 +726,27 @@ void SValidatorsWidget::OnColumnSort(const FName& GroupName, EColumnSortPriority
 			break;
 		}
 
+		// Sort both ways rather than reversing, because the list starts in state order rather than column order.
 		if(InSortDirection == EColumnSortMode::Ascending)
 		{
 			Algo::SortBy(Validators[GroupName], Column.SortingFunc);
 		}
 		else
 		{
-			Algo::Reverse(Validators[GroupName]);
+			Algo::SortBy(Validators[GroupName], Column.SortingFunc, TGreater<>());
 		}
-		
+
 		break;
 	}
-	
-	ValidatorsListView->RequestListRefresh();
+
+	if (const TSharedPtr<SListView<TWeakPtr<const FValidatorBase>>>* SectionListView = SectionListViews.Find(GroupName))
+	{
+		if (SectionListView->IsValid())
+		{
+			(*SectionListView)->RequestListRefresh();
+		}
+	}
+	LastStateSignature = ComputeStateSignature();
 }
 
 EColumnSortMode::Type SValidatorsWidget::GetSortMode(const FName ColumnId) const
