@@ -11,6 +11,7 @@
 #include "IO/IoStatus.h"
 #include "Misc/AES.h"
 #include "Templates/FunctionFwd.h"
+#include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 
 struct FIoStoreTocChunkInfo;

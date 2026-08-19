@@ -6,6 +6,7 @@
 #include "Containers/StringView.h"
 #include "HAL/Platform.h"
 #include "Misc/TransactionallySafeRWLock.h"
+#include "Serialization/Archive.h"
 #include "Templates/SharedPointer.h"
 
 #define UE_API CHAOS_API
