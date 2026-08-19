@@ -67,12 +67,22 @@ namespace Audio
 
 	void FFlanger::ProcessAudio(const FAlignedFloatBuffer& InBuffer, const int32 InNumSamples, FAlignedFloatBuffer& OutBuffer)
 	{
-		// LFO sample for delay is generated at buffer, not sample, rate 
+		ProcessAudio(TArrayView<const float>(InBuffer), InNumSamples, TArrayView<float>(OutBuffer));
+	}
+
+	void FFlanger::ProcessAudio(TArrayView<const float> InBuffer, const int32 InNumSamples, TArrayView<float> OutBuffer)
+	{
+		checkSlow(InNumSamples <= InBuffer.Num());
+
+		// ArrayWeightedSum below writes InBuffer.Num() samples, not InNumSamples.
+		checkSlow(OutBuffer.Num() >= InBuffer.Num());
+
+		// LFO sample for delay is generated at buffer, not sample, rate
 		LFO.GenerateBuffer(SampleRate / InNumSamples, ModulationRate, &DelaySample, 1);
 		DelayBuffer.SetEasedDelayMsec(ModulationDepth * DelaySample + CenterDelayMsec, true);
 
 		// initialize scratch buffer if necessary and get delay samples (non SIMD)
-		if (ScratchBuffer.Num() != InNumSamples)
+		if (ScratchBuffer.Num() != InBuffer.Num())
 		{
 			ScratchBuffer.Reset();
 			ScratchBuffer.AddUninitialized(InBuffer.Num());

@@ -34,6 +34,17 @@ namespace Audio
 		// The OutDelaySamples correspond to "w[n] = InSamples[n] + InG * w[n - InDelay]"
 		SIGNALPROCESSING_API void ProcessAudio(const FAlignedFloatBuffer& InSamples, FAlignedFloatBuffer& OutSamples, FAlignedFloatBuffer& OutDelaySamples);
 
+		// Process InSamples and place filtered data in OutSamples. OutSamples must already be InSamples.Num() long.
+		SIGNALPROCESSING_API void ProcessAudio(TArrayView<const float> InSamples, TArrayView<float> OutSamples);
+
+		// Process Samples in place
+		SIGNALPROCESSING_API void ProcessAudio(TArrayView<float> Samples);
+
+		// Process InSamples and place filtered data in OutSamples and delay line samples in OutDelaySamples.
+		// The OutDelaySamples correspond to "w[n] = InSamples[n] + InG * w[n - InDelay]".
+		// Both outputs must already be InSamples.Num() long.
+		SIGNALPROCESSING_API void ProcessAudio(TArrayView<const float> InSamples, TArrayView<float> OutSamples, TArrayView<float> OutDelaySamples);
+
 		// Sets delay line values to zero.
 		SIGNALPROCESSING_API void Reset();
 

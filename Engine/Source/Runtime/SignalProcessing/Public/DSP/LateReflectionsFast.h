@@ -255,10 +255,15 @@ namespace Audio
 		// Alters settings to ensure they are within acceptable ranges. 
 		static SIGNALPROCESSING_API void ClampSettings(FLateReflectionsFastSettings& InOutSettings);
 
-		// Create reverberation in OutSamples based upon InSamples. 
+		// Create reverberation in OutSamples based upon InSamples.
 		// OutSamples is a 2 channel audio buffer no matter the value of InNumChannels.
 		// OutSamples is mixed with InSamples based upon gain.
 		SIGNALPROCESSING_API void ProcessAudio(const FAlignedFloatBuffer& InSamples, const int32 InNumChannels, FAlignedFloatBuffer& OutLeftSamples, FAlignedFloatBuffer& OutRightSamples);
+
+		/** Create reverberation in the output views based upon InSamples.
+		    Each output is one channel no matter the value of InNumChannels.
+		    The caller sizes the outputs; each must hold InSamples.Num() / InNumChannels frames. */
+		SIGNALPROCESSING_API void ProcessAudio(TArrayView<const float> InSamples, const int32 InNumChannels, TArrayView<float> OutLeftSamples, TArrayView<float> OutRightSamples);
 
 		// Flush internal audio to silence.
 		SIGNALPROCESSING_API void FlushAudio();

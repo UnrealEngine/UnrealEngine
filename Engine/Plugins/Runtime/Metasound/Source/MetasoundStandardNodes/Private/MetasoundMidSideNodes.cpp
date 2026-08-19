@@ -153,7 +153,7 @@ namespace Metasound
 			/* Generate Mid-Side Output */
 
 			// Encode the signal to to MS
-			Audio::EncodeMidSide(*AudioInputLeft, *AudioInputRight, *AudioOutputMid, *AudioOutputSide);			
+			Audio::EncodeMidSide(AudioInputLeft->GetView(), AudioInputRight->GetView(), AudioOutputMid->GetOrCreateView(), AudioOutputSide->GetOrCreateView());
 			
 			// We should now be in MS mode, now we can apply our gain scalars
 
@@ -183,7 +183,7 @@ namespace Metasound
 			PrevSideScale = SideScale;
 
 			// Encode the signal to to MS
-			Audio::EncodeMidSide(*AudioInputLeft, *AudioInputRight, *AudioOutputMid, *AudioOutputSide);			
+			Audio::EncodeMidSide(AudioInputLeft->GetView(), AudioInputRight->GetView(), AudioOutputMid->GetOrCreateView(), AudioOutputSide->GetOrCreateView());
 			Audio::ArrayMultiplyByConstantInPlace(AudioOutputMid->GetOrCreateView(), MidScale);
 			Audio::ArrayMultiplyByConstantInPlace(AudioOutputSide->GetOrCreateView(), SideScale);
 		}
@@ -411,7 +411,7 @@ namespace Metasound
 			}
 
 			// Convert to L/R Signal
-			Audio::DecodeMidSide(MidInBuffer, SideInBuffer, *AudioOutputLeft, *AudioOutputRight);
+			Audio::DecodeMidSide(MidInBuffer, SideInBuffer, AudioOutputLeft->GetOrCreateView(), AudioOutputRight->GetOrCreateView());
 		}
 
 		void Reset(const IOperator::FResetParams& InParams)

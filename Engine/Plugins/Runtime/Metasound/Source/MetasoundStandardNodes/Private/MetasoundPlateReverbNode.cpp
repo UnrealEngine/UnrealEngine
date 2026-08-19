@@ -227,7 +227,7 @@ namespace Metasound
 			UpdateSettingsIfChanged();
 			
 			// Process
-			Reverb.ProcessAudio(WorkBuffer, 1, *Outputs.AudioLeft, *Outputs.AudioRight);
+			Reverb.ProcessAudio(WorkBuffer, 1, Outputs.AudioLeft->GetOrCreateView(), Outputs.AudioRight->GetOrCreateView());
 
 			// Mix in the dry signal
 			const float DryLevel = FMath::Clamp(*Inputs.DryLevel, 0.0f, 1.0f);

@@ -7,9 +7,9 @@
 namespace Audio
 {
 	void EncodeMidSide(
-		const FAlignedFloatBuffer& InLeftChannel, 
-		const FAlignedFloatBuffer& InRightChannel, 
-		FAlignedFloatBuffer& OutMidChannel, 
+		const FAlignedFloatBuffer& InLeftChannel,
+		const FAlignedFloatBuffer& InRightChannel,
+		FAlignedFloatBuffer& OutMidChannel,
 		FAlignedFloatBuffer& OutSideChannel)
 	{
 		const int32 LeftInNumElements = InLeftChannel.Num();
@@ -27,11 +27,29 @@ namespace Audio
 		OutMidChannel.AddUninitialized(LeftInNumElements);
 		OutSideChannel.AddUninitialized(LeftInNumElements);
 
-		ArraySubtract(InLeftChannel, InRightChannel, OutSideChannel);
+		EncodeMidSide(InLeftChannel, InRightChannel, TArrayView<float>(OutMidChannel), TArrayView<float>(OutSideChannel));
+	}
+
+	void EncodeMidSide(
+		TArrayView<const float> InLeftChannel,
+		TArrayView<const float> InRightChannel,
+		TArrayView<float> OutMidChannel,
+		TArrayView<float> OutSideChannel)
+	{
+		const int32 NumElements = InLeftChannel.Num();
+		const bool bInputChannelsEqual = NumElements == InRightChannel.Num();
+		const bool bOutputChannelsBigEnough = (OutMidChannel.Num() >= NumElements) && (OutSideChannel.Num() >= NumElements);
+
+		if (!bInputChannelsEqual || !bOutputChannelsBigEnough)
+		{
+			return;
+		}
+
+		// The Array* math requires the output to match the input exactly, so ignore any extra room.
+		ArraySubtract(InLeftChannel, InRightChannel, OutSideChannel.Left(NumElements));
 
 		//Output
-		ArraySum(InLeftChannel, InRightChannel, OutMidChannel);
-
+		ArraySum(InLeftChannel, InRightChannel, OutMidChannel.Left(NumElements));
 	}
 
 	void DecodeMidSide(
@@ -55,13 +73,35 @@ namespace Audio
 		OutLeftChannel.AddUninitialized(InMidChannel.Num());
 		OutRightChannel.AddUninitialized(InSideChannel.Num());
 
+		DecodeMidSide(InMidChannel, InSideChannel, TArrayView<float>(OutLeftChannel), TArrayView<float>(OutRightChannel));
+	}
+
+	void DecodeMidSide(
+		TArrayView<const float> InMidChannel,
+		TArrayView<const float> InSideChannel,
+		TArrayView<float> OutLeftChannel,
+		TArrayView<float> OutRightChannel)
+	{
+		const int32 NumElements = InMidChannel.Num();
+		const bool bInputChannelsEqual = NumElements == InSideChannel.Num();
+		const bool bOutputChannelsBigEnough = (OutLeftChannel.Num() >= NumElements) && (OutRightChannel.Num() >= NumElements);
+
+		if (!bInputChannelsEqual || !bOutputChannelsBigEnough)
+		{
+			return;
+		}
+
 		// Calculate the average value between the two signals at each sample
 		const float AverageScale = 0.5f;
-		ArrayWeightedSum(InMidChannel, AverageScale, InSideChannel, AverageScale, OutLeftChannel);
 
-		ArraySubtract(InMidChannel, InSideChannel, OutRightChannel);
-		ArrayMultiplyByConstantInPlace(OutRightChannel, AverageScale);
+		// The Array* math requires the output to match the input exactly, so ignore any extra room.
+		const TArrayView<float> OutLeft = OutLeftChannel.Left(NumElements);
+		const TArrayView<float> OutRight = OutRightChannel.Left(NumElements);
 
+		ArrayWeightedSum(InMidChannel, AverageScale, InSideChannel, AverageScale, OutLeft);
+
+		ArraySubtract(InMidChannel, InSideChannel, OutRight);
+		ArrayMultiplyByConstantInPlace(OutRight, AverageScale);
 	}
 
 }

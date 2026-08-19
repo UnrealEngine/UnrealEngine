@@ -371,14 +371,26 @@ namespace Audio
 	{
 		checkf((InNumChannels == 1) || (InNumChannels == 2), TEXT("FLateReflections only supports 1 or 2 channel input audio"));
 
-		const int32 InNum = InSamples.Num();
-		const int32 InNumFrames = InNum / InNumChannels;
-		
+		const int32 InNumFrames = InSamples.Num() / InNumChannels;
+
 		OutLeftSamples.Reset(InNumFrames);
 		OutRightSamples.Reset(InNumFrames);
 
 		OutLeftSamples.AddUninitialized(InNumFrames);
 		OutRightSamples.AddUninitialized(InNumFrames);
+
+		ProcessAudio(InSamples, InNumChannels, TArrayView<float>(OutLeftSamples), TArrayView<float>(OutRightSamples));
+	}
+
+	void FLateReflectionsFast::ProcessAudio(TArrayView<const float> InSamples, const int32 InNumChannels, TArrayView<float> OutLeftSamples, TArrayView<float> OutRightSamples)
+	{
+		checkf((InNumChannels == 1) || (InNumChannels == 2), TEXT("FLateReflections only supports 1 or 2 channel input audio"));
+
+		const int32 InNum = InSamples.Num();
+		const int32 InNumFrames = InNum / InNumChannels;
+
+		checkSlow(OutLeftSamples.Num() >= InNumFrames);
+		checkSlow(OutRightSamples.Num() >= InNumFrames);
 
 		const float* InSampleData = InSamples.GetData();
 		float* OutLeftSampleData = OutLeftSamples.GetData();

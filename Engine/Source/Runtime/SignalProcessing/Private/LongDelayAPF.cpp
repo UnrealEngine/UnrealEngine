@@ -37,6 +37,31 @@ namespace Audio
 
 	void FLongDelayAPF::ProcessAudio(FAlignedFloatBuffer& Samples)
 	{
+		ProcessAudio(TArrayView<float>(Samples));
+	}
+
+	void FLongDelayAPF::ProcessAudio(const FAlignedFloatBuffer& InSamples, FAlignedFloatBuffer& OutSamples)
+	{
+		// Resize output
+		OutSamples.Reset(InSamples.Num());
+		OutSamples.AddUninitialized(InSamples.Num());
+
+		ProcessAudio(TArrayView<const float>(InSamples), TArrayView<float>(OutSamples));
+	}
+
+	void FLongDelayAPF::ProcessAudio(const FAlignedFloatBuffer& InSamples, FAlignedFloatBuffer& OutSamples, FAlignedFloatBuffer& OutDelaySamples)
+	{
+		// Resize output buffers
+		OutSamples.Reset(InSamples.Num());
+		OutSamples.AddUninitialized(InSamples.Num());
+		OutDelaySamples.Reset(InSamples.Num());
+		OutDelaySamples.AddUninitialized(InSamples.Num());
+
+		ProcessAudio(TArrayView<const float>(InSamples), TArrayView<float>(OutSamples), TArrayView<float>(OutDelaySamples));
+	}
+
+	void FLongDelayAPF::ProcessAudio(TArrayView<float> Samples)
+	{
 		const int32 InNum = Samples.Num();
 
 		float* InData = Samples.GetData();
@@ -62,22 +87,19 @@ namespace Audio
 		}
 	}
 
-	void FLongDelayAPF::ProcessAudio(const FAlignedFloatBuffer& InSamples, FAlignedFloatBuffer& OutSamples)
+	void FLongDelayAPF::ProcessAudio(TArrayView<const float> InSamples, TArrayView<float> OutSamples)
 	{
 		const float* InData = InSamples.GetData();
 		const int32 InNum = InSamples.Num();
 		float* OutDelayData = WorkBuffer.GetData();
 
-		// Resize output
-		OutSamples.Reset(InNum);
-		OutSamples.AddUninitialized(InNum);
+		checkSlow(OutSamples.Num() >= InNum);
 		float* OutData = OutSamples.GetData();
-
 
 		// Process audio one block at a time.
 		int32 LeftOver = InNum;
 		int32 BufferIndex = 0;
-		while (LeftOver != 0) 
+		while (LeftOver != 0)
 		{
 			// Determine block size for this loop.
 			int32 NumToProcess = FMath::Min<int32>(NumInternalBufferSamples, LeftOver);
@@ -94,16 +116,13 @@ namespace Audio
 		}
 	}
 
-	void FLongDelayAPF::ProcessAudio(const FAlignedFloatBuffer& InSamples, FAlignedFloatBuffer& OutSamples, FAlignedFloatBuffer& OutDelaySamples)
+	void FLongDelayAPF::ProcessAudio(TArrayView<const float> InSamples, TArrayView<float> OutSamples, TArrayView<float> OutDelaySamples)
 	{
 		const float* InData = InSamples.GetData();
 		const int32 InNum = InSamples.Num();
 
-		// Resize output buffers
-		OutSamples.Reset(InNum);
-		OutSamples.AddUninitialized(InNum);
-		OutDelaySamples.Reset(InNum);
-		OutDelaySamples.AddUninitialized(InNum);
+		checkSlow(OutSamples.Num() >= InNum);
+		checkSlow(OutDelaySamples.Num() >= InNum);
 
 		float* OutData = OutSamples.GetData();
 		float* OutDelayData = OutDelaySamples.GetData();
@@ -111,13 +130,13 @@ namespace Audio
 		// Process audio one block at a time.
 		int32 LeftOver = InNum;
 		int32 BufferIndex = 0;
-		while (LeftOver != 0) 
+		while (LeftOver != 0)
 		{
 			int32 NumToProcess = FMath::Min<int32>(NumInternalBufferSamples, LeftOver);
 			const float* InDelayData = DelayLine->InspectSamples(NumToProcess);
 
 			ProcessAudioBlock(&InData[BufferIndex], InDelayData, NumToProcess, &OutData[BufferIndex], &OutDelayData[BufferIndex]);
-			
+
 			// Update internal delay line.
 			DelayLine->RemoveSamples(NumToProcess);
 			DelayLine->AddSamples(&OutDelayData[BufferIndex], NumToProcess);

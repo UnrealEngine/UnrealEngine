@@ -453,7 +453,15 @@ namespace Audio
 		const FAlignedFloatBuffer& InRightChannel,
 		FAlignedFloatBuffer& OutMidChannel,
 		FAlignedFloatBuffer& OutSideChannel);
-	
+
+	/** Encodes a stereo Left/Right signal into a stereo Mid/Side signal.
+	    The caller sizes the outputs; does nothing unless both are at least as long as the inputs. */
+	SIGNALPROCESSING_API void EncodeMidSide(
+		TArrayView<const float> InLeftChannel,
+		TArrayView<const float> InRightChannel,
+		TArrayView<float> OutMidChannel,
+		TArrayView<float> OutSideChannel);
+
 
 	// Decodes a stereo Mid/Side signal into a stereo Left/Right signal
 	inline void DecodeMidSide(float& MidChannel, float& SideChannel)
@@ -470,6 +478,14 @@ namespace Audio
 		const FAlignedFloatBuffer& InSideChannel,
 		FAlignedFloatBuffer& OutLeftChannel,
 		FAlignedFloatBuffer& OutRightChannel);
+
+	/** Decodes a stereo Mid/Side signal into a stereo Left/Right signal.
+	    The caller sizes the outputs; does nothing unless both are at least as long as the inputs. */
+	SIGNALPROCESSING_API void DecodeMidSide(
+		TArrayView<const float> InMidChannel,
+		TArrayView<const float> InSideChannel,
+		TArrayView<float> OutLeftChannel,
+		TArrayView<float> OutRightChannel);
 
 	// Helper function to get bandwidth from Q
 	inline float GetBandwidthFromQ(const float InQ)

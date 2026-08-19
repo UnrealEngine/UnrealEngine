@@ -152,7 +152,7 @@ namespace Metasound
 			for (Audio::FLongDelayAPF* Delay : Delays)
 			{
 				Delay->SetG(FeedbackClamped);
-				Delay->ProcessAudio(*AudioOutput);
+				Delay->ProcessAudio(AudioOutput->GetOrCreateView());
 			}
 		}
 

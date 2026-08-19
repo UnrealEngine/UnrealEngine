@@ -22,6 +22,9 @@ namespace Audio
 		SIGNALPROCESSING_API void SetMixLevel(const float InMixLevel);
 
 		SIGNALPROCESSING_API void ProcessAudio(const FAlignedFloatBuffer& InBuffer, const int32 InNumSamples, FAlignedFloatBuffer& OutBuffer);
+
+		// InNumSamples must not exceed InBuffer.Num(); OutBuffer must be at least InBuffer.Num() long.
+		SIGNALPROCESSING_API void ProcessAudio(TArrayView<const float> InBuffer, const int32 InNumSamples, TArrayView<float> OutBuffer);
 	protected: 
 		static SIGNALPROCESSING_API const float MaxDelaySec;
 		static SIGNALPROCESSING_API const float MaxModulationRate;

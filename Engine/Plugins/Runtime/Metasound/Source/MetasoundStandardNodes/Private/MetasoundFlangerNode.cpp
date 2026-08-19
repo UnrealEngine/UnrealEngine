@@ -144,7 +144,7 @@ namespace Metasound
 
 			int32 NumFrames = AudioIn->Num();
 
-			Flanger.ProcessAudio(*AudioIn, NumFrames, *AudioOut);
+			Flanger.ProcessAudio(AudioIn->GetView(), NumFrames, AudioOut->GetOrCreateView());
 		}
 
 	private:
