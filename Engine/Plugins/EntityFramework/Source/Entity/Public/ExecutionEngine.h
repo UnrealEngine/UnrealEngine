@@ -70,12 +70,7 @@ public:
 	FExecutionPhase* GetPrePhysics() const
 	{
 		return PrePhysics.ExecutionPhase;
-	}
-	// Tick function backing the PrePhysics phase, for external systems to order their ticks after it
-	FTickFunction* GetPrePhysicsTickFunction()
-	{
-		return &PrePhysics;
-	}
+	} 
 	FExecutionPhase* GetStartPhysics() const
 	{
 		return StartPhysics.ExecutionPhase;
