@@ -23,6 +23,9 @@ struct FSequenceTickManagerWidgetData
 
 	/** The widget's animation was ticked this frame. */
 	bool bActionsAndAnimationTicked = false;
+
+	/** Set when the widget has stopped ticking; its animation data is released during the next idle pass. */
+	bool bPendingDisableAnimations = false;
 };
 
 

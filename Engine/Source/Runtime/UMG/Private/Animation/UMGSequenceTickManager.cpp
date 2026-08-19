@@ -198,10 +198,32 @@ void UUMGSequenceTickManager::TickWidgetAnimations(float DeltaSeconds)
 		for (auto WidgetIter = WeakUserWidgetData.CreateIterator(); WidgetIter; ++WidgetIter)
 		{
 			UUserWidget* UserWidget = WidgetIter.Key().Get();
+			FSequenceTickManagerWidgetData& WidgetData = WidgetIter.Value();
 			ensureMsgf(UserWidget, TEXT("Widget became null during animation tick!"));
 
 			if (UserWidget)
 			{
+				// Release animation data for widgets that stopped ticking. This runs after the flush, where the
+				// runner is idle, because it makes structural changes to the shared linker's entity manager.
+				// bIsTicking is re-checked here because the flush can tick a widget again through
+				// OnWidgetTicked, in which case its animation data is still needed.
+				if (WidgetData.bPendingDisableAnimations)
+				{
+					WidgetData.bPendingDisableAnimations = false;
+
+					if (!WidgetData.bIsTicking)
+					{
+						UserWidget->DisableAnimations();
+
+						// Do not null out UUserWidget::AnimationTickManager because although we removed animation
+						// _data_ the animations themselves are still playing. As such any UUMGSequencePlayers may
+						// hold a reference to this tick manager's linker, and therefore also need to keep this tick
+						// manager alive since the linker is not outered to this tick manager.
+						WidgetIter.RemoveCurrent();
+						continue;
+					}
+				}
+
 				// If this widget no longer has any animations playing, it doesn't need to be ticked any more
 				if (!UserWidget->IsAnyAnimationPlaying())
 				{
@@ -227,6 +249,10 @@ bool UUMGSequenceTickManager::TickWidgetAnimations(
 		bool bIsCurrentlyEvaluating)
 {
 	UserWidgetData.bActionsAndAnimationTicked = false;
+
+	// Re-evaluated each tick; only re-armed below while the widget is not ticking, so a widget that
+	// resumes ticking before the post-flush pass runs keeps its animation data.
+	UserWidgetData.bPendingDisableAnimations = false;
 
 	if (!UserWidget)
 	{
@@ -255,24 +281,16 @@ bool UUMGSequenceTickManager::TickWidgetAnimations(
 	}
 	else if (!UserWidgetData.bIsTicking)
 	{
-		// If this widget has not told us it is ticking, we disable animations for that widget.
-		// Once it ticks again, the animation will be updated naturally, and doesn't need anything re-enabling.
-		// 
+		// This widget has stopped ticking, so its animation data can be released. Once it ticks again the
+		// animation will be updated naturally and doesn't need anything re-enabling.
+		//
 		// @todo: There is a chance that relative animations hitting this code path will resume with
 		// different relative bases due to the way the ecs data is destroyed and re-created.
 		// In order to fix this we would have to annex that data instead of destroying it.
-		if (!bIsCurrentlyEvaluating)
-		{
-			UserWidget->DisableAnimations();
-
-			// Do not null out UUserWidget::AnimationTickManager because although we removed animation _data_
-			// the animations themselves are still playing. As such any UUMGSequencePlayers may hold a reference 
-			// to this tick manager's linker, and therefore also need to keep this tick manager alive since the 
-			// linker is not outered to this tick manager.
-
-			// Remove this widget.
-			return true;
-		}
+		//
+		// Releasing it makes structural changes to the shared linker's entity manager, which are only valid
+		// when the runner is idle, so defer it to the post-flush pass and keep the widget until then.
+		UserWidgetData.bPendingDisableAnimations = true;
 	}
 	else
 	{

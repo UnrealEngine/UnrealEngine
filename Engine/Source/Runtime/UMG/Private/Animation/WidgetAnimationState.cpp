@@ -677,14 +677,21 @@ void FWidgetAnimationState::RemoveEvaluationData()
 		FRootInstanceHandle RootInstanceHandle = SharedPlaybackState->GetRootInstanceHandle();
 		FSequenceInstance& RootInstance = Linker->GetInstanceRegistry()->MutateInstance(RootInstanceHandle);
 
+		// Flush any outstanding evaluation so the unlink runs against a fully imported entity set.
+		// FlushOutstanding is a no-op when re-entrantly nested inside an active flush.
 		TSharedRef<FMovieSceneEntitySystemRunner> Runner = Linker->GetRunner();
 		if (Runner->IsCurrentlyEvaluating())
 		{
 			Runner->FlushOutstanding();
 		}
 
-		RootInstance.Ledger.UnlinkEverything(Linker);
-		RootInstance.InvalidateCachedData();
+		// UnlinkEverything migrates entities, which is only valid while the manager is neither locked down
+		// nor being iterated. Skip it when re-entered mid-evaluation rather than mutating a locked manager.
+		if (Linker->EntityManager.CanChangeStructure())
+		{
+			RootInstance.Ledger.UnlinkEverything(Linker);
+			RootInstance.InvalidateCachedData();
+		}
 	}
 
 	if (LegacyPlayer)
