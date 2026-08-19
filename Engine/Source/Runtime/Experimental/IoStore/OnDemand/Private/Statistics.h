@@ -89,6 +89,7 @@ public:
 	void OnCacheEvictedBytes(uint64 EvictedSize) IAS_STATISTICS_IMPL()
 	void OnCacheSetMaxBytes(uint64 TotalSize) IAS_STATISTICS_IMPL()
 	void OnCacheSuspended(double Seconds) IAS_STATISTICS_IMPL()
+	void OnCacheJournalWriteBytes(uint64 WriteSize) IAS_STATISTICS_IMPL()
 
 	void OnResolveRequest(EHttpRequestType Type, uint32 RequestCount = 1) IAS_STATISTICS_IMPL()
 	void OnCompleteRequest(EHttpRequestType Type, uint64 DurationMs) IAS_STATISTICS_IMPL()

@@ -637,6 +637,8 @@ int32 FDiskJournal::Flush()
 		JrnHandle->Write((uint8*)(Entries.GetData()), Size);
 		JrnHandle.Reset();
 		Cursor += Size;
+
+		FOnDemandIoBackendStats::Get()->OnCacheJournalWriteBytes(Size);
 	}
 
 	Entries.Reset();

@@ -620,8 +620,8 @@ FCounterAtomicInt		GCachePutCount(TEXT("Iax/StreamingCache/PutCount"), TraceCoun
 FCounterAtomicInt		GCachePutExistingCount(TEXT("Iax/StreamingCache/PutExistingCount"), TraceCounterDisplayHint_None);
 FCounterAtomicInt		GCachePutRejectCount(TEXT("Iax/StreamingCache/PutRejectCount"), TraceCounterDisplayHint_None);
 FCounterAtomicInt		GCacheCachedBytes(TEXT("Iax/StreamingCache/CachedBytes"), TraceCounterDisplayHint_Memory);
-FCounterAtomicInt		GCacheCachedEntries(TEXT("Iax/StreamingCache/CachedEntries"), TraceCounterDisplayHint_Memory);
-FCounterAtomicInt		GCacheWriteCount(TEXT("Iax/StreamingCache/WriteCount"), TraceCounterDisplayHint_Memory);
+FCounterAtomicInt		GCacheCachedEntries(TEXT("Iax/StreamingCache/CachedEntries"), TraceCounterDisplayHint_None);
+FCounterAtomicInt		GCacheWriteCount(TEXT("Iax/StreamingCache/WriteCount"), TraceCounterDisplayHint_None);
 FCounterAtomicInt		GCacheWrittenBytes(TEXT("Iax/StreamingCache/WriteBytes"), TraceCounterDisplayHint_Memory);
 FCounterAtomicInt		GCacheEvictedBytes(TEXT("Iax/StreamingCache/EvictedBytes"), TraceCounterDisplayHint_Memory);
 FCounterFloat			GCacheSuspendedSeconds(TEXT("Iax/StreamingCache/SuspendedSeconds"), TraceCounterDisplayHint_None);
@@ -634,6 +634,9 @@ FCounterAtomicInt		GCacheRejectBytes(TEXT("Iax/StreamingCache/PutRejectBytes"), 
 FCounterAtomicFloat		GCacheWriteRate(TEXT("Iax/DiskWriteMegabytesPerSecond"), TraceCounterDisplayHint_None);
 FCounterAtomicInt		GCacheTotalResolveCount(TEXT("Iax/StreamingCache/TotalResolveCount"), TraceCounterDisplayHint_None);
 FCounterAtomicInt		GCacheTotalCompleteCount(TEXT("Iax/StreamingCache/TotalCompleteCount"), TraceCounterDisplayHint_None);
+
+FCounterAtomicInt		GCacheJournalWriteCount(TEXT("Iax/StreamingCache/JournalWriteCount"), TraceCounterDisplayHint_None);
+FCounterAtomicInt		GCacheJournalWriteBytes(TEXT("Iax/StreamingCache/JournalWriteBytes"), TraceCounterDisplayHint_Memory);
 
 FCounterAtomicFloat		GCacheInstallDurationAverage30s(TEXT("Iax/InstallCache/DurationAverage30s"), TraceCounterDisplayHint_None);
 FCounterAtomicFloat		GCacheStreamingDurationAverage30s(TEXT("Iax/StreamingCache/DurationAverage30s"), TraceCounterDisplayHint_None);
@@ -2000,6 +2003,10 @@ void FOnDemandIoBackendStats::ReportEndPointAnalytics(TArray<FAnalyticsEventAttr
 			, TEXT("IasCacheMaxBytes"), GCacheMaxBytes
 			, TEXT("IasCacheUsagePercent"), CacheUsagePercent
 
+			, UE_TRACK_DELTA("IasCacheJournalWriteCount", GCacheJournalWriteCount.Get())
+			, UE_TRACK_DELTA("IasCacheJournalWriteBytes", GCacheJournalWriteBytes.Get())
+
+			, UE_TRACK_DELTA("IasCacheWriteCount", GCacheWriteCount.Get())
 			, UE_TRACK_DELTA("IasCacheWriteBytes", GCacheWrittenBytes.Get())
 			, UE_TRACK_DELTA("IasCacheEvictedBytes", GCacheEvictedBytes.Get())
 			, UE_TRACK_DELTA("IasCacheReadBytes", GCacheReadBytes.Get())
@@ -2276,6 +2283,12 @@ void FOnDemandIoBackendStats::OnCacheSetMaxBytes(uint64 TotalSize)
 void FOnDemandIoBackendStats::OnCacheSuspended(double Seconds)
 {
 	GCacheSuspendedSeconds.Set(Seconds);
+}
+
+void FOnDemandIoBackendStats::OnCacheJournalWriteBytes(uint64 WriteSize)
+{
+	GCacheJournalWriteCount.Increment();
+	GCacheJournalWriteBytes.Add(WriteSize);
 }
 
 void FOnDemandIoBackendStats::OnResolveRequest(EHttpRequestType Type, uint32 RequestCount)
