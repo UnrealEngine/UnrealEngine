@@ -73,6 +73,7 @@ namespace verse
 			}
 		}
 		Collector.AddReferencedObjects(ReferencedObjects);
+		Collector.AddReferencedObject(DummyCollisionVolume);
 	}
 
 	FVerseCollisionEventDispatcher::FVerseCollisionEventDispatcher()
@@ -82,6 +83,15 @@ namespace verse
 	void FVerseCollisionEventDispatcher::Reset()
 	{
 		PreviousCollisions.Reset();
+	}
+
+	TObjectPtr<collision_volume_internal> FVerseCollisionEventDispatcher::GetDummyCollisionVolume()
+	{
+		if (!IsValid(DummyCollisionVolume))
+		{
+			DummyCollisionVolume = NewObject<collision_volume_internal>();
+		}
+		return DummyCollisionVolume;
 	}
 
 	bool FVerseCollisionEventDispatcher::DispatchCollisions(
@@ -137,11 +147,6 @@ namespace verse
 			const bool bSwapOrder = (CollidingDataIndex.GetProxyIndex() != 0);
 			const IPhysicsProxyBase* CurrentProxy = bSwapOrder ? Hit.Proxy2 : Hit.Proxy1;
 
-			// Resolved the same way FromFCollidingData resolves its target, and retained per tracked
-			// collision so an exit can be rebuilt for a target that is no longer reachable. The hit
-			// itself no longer names either component.
-			component* HitTargetComponent = FEntityComponentChaosData::GetComponentFromPhysicsProxy(bSwapOrder ? Hit.Proxy1 : Hit.Proxy2);
-
 			// Source mesh_part is deliberately left unset: these are mesh_component-level collision
 			// events, not mesh_part has_collision callbacks.
 			TArray<mesh_hit_data, TInlineAllocator<2>> HitTargetMeshHitData;
@@ -151,12 +156,18 @@ namespace verse
 			{
 				collision_hit& CollisionHit = ContactHits[HitIndex];
 
-				// FromFCollidingData already drops any contact whose source has no entity or whose
-				// target resolves to no component, so only the parallel target data is checked here.
-				if (!HitTargetMeshHitData.IsValidIndex(HitIndex) || (HitTargetComponent == nullptr))
+				// Only report hits against scenegraph objects
+				if (!CollisionHit.CollisionVolumes.SourceComponent.IsInitialized()
+					|| !CollisionHit.CollisionVolumes.TargetComponent.IsInitialized()
+					|| !HitTargetMeshHitData.IsValidIndex(HitIndex))
 				{
 					continue;
 				}
+
+				// TEMP: report a dummy collision volume until we are creating verse collision volumes
+				//       for mesh_components, and until the deprecated collision_volume type is removed.
+				CollisionHit.CollisionVolumes.SourceVolume = GetDummyCollisionVolume();
+				CollisionHit.CollisionVolumes.TargetVolume = GetDummyCollisionVolume();
 
 				const mesh_hit_data& TargetMeshHitData = HitTargetMeshHitData[HitIndex];
 
@@ -164,7 +175,7 @@ namespace verse
 				// counts as entering it. Each still reports its own continued hit, since they describe
 				// different contact points.
 				const bool bEnteredEarlierThisFrame = CurrentCollisions.Contains(TargetMeshHitData);
-				CurrentCollisions.Add(TargetMeshHitData, FTrackedCollision{ CurrentProxy, HitTargetComponent });
+				CurrentCollisions.Add(TargetMeshHitData, FTrackedCollision{ CurrentProxy, CollisionHit.CollisionVolumes.TargetComponent.Get() });
 
 				if (!bEnteredEarlierThisFrame && !PreviousCollisions.Contains(TargetMeshHitData))
 				{
@@ -241,6 +252,10 @@ namespace verse
 			{
 				continue;
 			}
+
+			// TEMP: report a dummy collision volume until we are creating verse collision volumes for mesh_components
+			CollisionExitHit->CollisionVolumes.SourceVolume = GetDummyCollisionVolume();
+			CollisionExitHit->CollisionVolumes.TargetVolume = GetDummyCollisionVolume();
 
 			CollisionExitHits.Add(MoveTemp(*CollisionExitHit));
 		}

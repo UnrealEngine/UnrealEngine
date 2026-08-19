@@ -380,7 +380,7 @@ namespace verse
 		}
 
 		collision_hit VerseHit;
-		if (SceneGraph::MakeCollisionHit(FExecutionContext::GetActiveContext(), SourceMeshHitData, TargetMeshHitData, SourceComponent, TargetComponent, TArray<contact_point>{}, GetSharedMeshHitCache(), VerseHit) != EVerseNativeCallResult::Valid)
+		if (SceneGraph::MakeCollisionHit(FExecutionContext::GetActiveContext(), SourceMeshHitData, TargetMeshHitData, SourceComponent, TargetComponent, TArray<contact_point>{}, GetSharedDummyVolume(), GetSharedDummyVolume(), GetSharedMeshHitCache(), VerseHit) != EVerseNativeCallResult::Valid)
 		{
 			// The out param is left untouched on failure, so the hit would be all-null.
 			return {};
@@ -453,8 +453,10 @@ namespace verse
 
 			collision_hit& VerseHit = OutHits.AddDefaulted_GetRef();
 
-			// The mesh_part a hit refers to travels in the mesh_hit pair; the hit carries no volumes.
-			if (SceneGraph::MakeCollisionHit(FExecutionContext::GetActiveContext(), SourceMeshHitData, TargetMeshHitData, SourceComponent, TargetComponent, ContactPoints, GetSharedMeshHitCache(), VerseHit) != EVerseNativeCallResult::Valid)
+			// Populates the new mesh_hit pair and the deprecated CollisionVolumes together, so both
+			// remain valid. The volumes themselves are left as the placeholders it supplies: volume
+			// contents never shipped, and the mesh_part a hit refers to now travels in the mesh_hit pair.
+			if (SceneGraph::MakeCollisionHit(FExecutionContext::GetActiveContext(), SourceMeshHitData, TargetMeshHitData, SourceComponent, TargetComponent, ContactPoints, GetSharedDummyVolume(), GetSharedDummyVolume(), GetSharedMeshHitCache(), VerseHit) != EVerseNativeCallResult::Valid)
 			{
 				OutHits.Pop();
 				return;

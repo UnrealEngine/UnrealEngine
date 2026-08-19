@@ -243,7 +243,7 @@ sweep_hit<public><native> := struct<epic_internal>:
 
 
 @available{MinUploadedAtFNVersion := 4300}
-contact_point<public><native> := struct<epic_internal>:
+contact_point<epic_internal><native> := struct<epic_internal>:
 
     ContactPosition<public><native>:vector3 = vector3{}
 
@@ -266,12 +266,18 @@ collision_volume_pair<epic_internal><native> := struct<epic_internal>:
     TargetVolume<public><native>:collision_element
 
 
-# @deprecated/@experimental for the same reason as MakeOverlapHit - see the comment there.
+# @deprecated/@experimental for the same reason as MakeOverlapHit - see the comment there. Here the
+# @deprecated also covers collision_volume_pair itself, which the body has to construct.
 @deprecated{Message := "Internal factory for native hit construction. Read the hit through SourceMeshHit/TargetMeshHit instead."}
 @experimental
 @available{MinUploadedAtFNVersion := 4300}
-MakeCollisionHit<epic_internal><native_callable>(SourceMeshHitData:mesh_hit_data, TargetMeshHitData:mesh_hit_data, InSourceComponent:component, InTargetComponent:component, InContactPoints:[]contact_point, InMeshHitCache:?mesh_hit_cache):collision_hit =
+MakeCollisionHit<epic_internal><native_callable>(SourceMeshHitData:mesh_hit_data, TargetMeshHitData:mesh_hit_data, InSourceComponent:component, InTargetComponent:component, InContactPoints:[]contact_point, InSourceVolume:collision_element, InTargetVolume:collision_element, InMeshHitCache:?mesh_hit_cache):collision_hit =
     collision_hit:
+        # NOTE: CollisionVolumes is deprecated but has no default, so it still has to be supplied.
+        # The components are passed in rather than read from the mesh hit data, which holds them
+        # optionally. The volumes have always been placeholder data in shipped releases, and are
+        # passed in rather than constructed here - see MakeOverlapHit for why.
+        CollisionVolumes := collision_volume_pair{SourceComponent := InSourceComponent, SourceVolume := InSourceVolume, TargetComponent := InTargetComponent, TargetVolume := InTargetVolume}
         SourceMeshHit := if (Cache := InMeshHitCache?) then GetOrMakeDummyMeshHit(Cache) else MakeMeshHit(SourceMeshHitData)
         TargetMeshHit := if (Cache := InMeshHitCache?) then GetOrMakeDummyMeshHit(Cache) else MakeMeshHit(TargetMeshHitData)
         ContactPoints := InContactPoints
@@ -279,7 +285,10 @@ MakeCollisionHit<epic_internal><native_callable>(SourceMeshHitData:mesh_hit_data
 @available{MinUploadedAtFNVersion := 4300}
 @doc("{
 }The result of a collision in the physics engine. See has_collision::GetCollisionEvent()")
-collision_hit<public><native> := struct<epic_internal>:
+collision_hit<epic_internal><native> := struct<epic_internal>:
+
+    # The two volumes that collided
+    CollisionVolumes<public><native>:collision_volume_pair
 
     @available{MinUploadedAtFNVersion := 4300}
     @doc("Hit data for the source mesh")

@@ -103,8 +103,8 @@ namespace verse
 			// diffed, which is why they previously only ever reported "continue".
 			TMap<TObjectPtr<mesh_part>, FPartCollision> MeshPartHits;
 
-			// So the exit builder can check the target's liveness; not recoverable from TargetMeshHitData
-			// when the target is not a mesh.
+			// For the exit hit's deprecated CollisionVolumes; not recoverable from TargetMeshHitData when
+			// the target is not a mesh.
 			TObjectPtr<component> TargetComponent;
 		};
 
