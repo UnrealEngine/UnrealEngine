@@ -2205,16 +2205,18 @@ void FSkinningSceneExtension::FUpdater::PostGPUSceneUpdate(FRDGBuilder& GraphBui
 
 void FSkinningSceneExtension::FUpdater::PerformSkinningSceneUpdate(FRDGBuilder& GraphBuilder, const FGameTime* CurrentTime)
 {
-	if (!SceneData->IsEnabled() || CurrentTime == nullptr)
+	if (!SceneData->IsEnabled())
 	{
 		return;
 	}
+
+	const FGameTime ResolvedTime = SceneData->SkinningTimeTracker.ResolveCurrentTime(CurrentTime);
 
 	FSkinningSceneParameters Parameters;
 	SceneData->FinishSkinningBufferUpload(GraphBuilder, &Parameters, /*bUpdateStats*/false);
 
 	RDG_EVENT_SCOPE(GraphBuilder, "Skinning");
-	SceneData->PerformSkinning(Parameters, GraphBuilder, *CurrentTime, nullptr, ESkinningProviderPhase::SceneUpdate);
+	SceneData->PerformSkinning(Parameters, GraphBuilder, ResolvedTime, nullptr, ESkinningProviderPhase::SceneUpdate);
 }
 
 void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer)

@@ -23,6 +23,47 @@ struct FGPUSceneWriteDelegateParams;
 
 class FSkinnedSceneProxy;
 
+// Resolves a monotonic FGameTime for scene-update passes that have no authoritative per-view-family
+// time (e.g. changeset-less FScene::Update flushes, as issued by Movie Render Graph). When an
+// authoritative time is supplied it is used directly and its time-dilation ratio is cached; otherwise
+// the gap is estimated from measured wall-clock time and the last known ratio, so callers always see
+// continuous, non-dropped elapsed time instead of a skipped or zeroed update.
+class FSceneTimeTracker
+{
+public:
+	FGameTime ResolveCurrentTime(const FGameTime* AuthoritativeTime)
+	{
+		const double NowRealSeconds = FPlatformTime::Seconds();
+		const double RealDeltaSeconds = bHasPreviousUpdate ? (NowRealSeconds - PreviousRealSeconds) : 0.0;
+		PreviousRealSeconds = NowRealSeconds;
+		bHasPreviousUpdate = true;
+
+		if (AuthoritativeTime != nullptr)
+		{
+			if (AuthoritativeTime->GetDeltaRealTimeSeconds() > 0.0f)
+			{
+				CachedTimeDilation = AuthoritativeTime->GetTimeDilation();
+			}
+			AccumulatedRealSeconds = AuthoritativeTime->GetRealTimeSeconds();
+			AccumulatedWorldSeconds = AuthoritativeTime->GetWorldTimeSeconds();
+			return *AuthoritativeTime;
+		}
+
+		const float EstimatedWorldDelta = (float)RealDeltaSeconds * CachedTimeDilation;
+		AccumulatedRealSeconds += RealDeltaSeconds;
+		AccumulatedWorldSeconds += EstimatedWorldDelta;
+
+		return FGameTime::CreateDilated(AccumulatedRealSeconds, (float)RealDeltaSeconds, AccumulatedWorldSeconds, EstimatedWorldDelta);
+	}
+
+private:
+	double PreviousRealSeconds = 0.0;
+	double AccumulatedRealSeconds = 0.0;
+	double AccumulatedWorldSeconds = 0.0;
+	float CachedTimeDilation = 1.0f;
+	bool bHasPreviousUpdate = false;
+};
+
 // Packed-offset buffers that can overflow their header bitfield.
 enum class ESkinningBufferOverflow : uint8
 {
@@ -283,6 +324,7 @@ private:
 	FTSTicker::FDelegateHandle UpdateTimerHandle;
 
 	TWeakObjectPtr<UWorld> WorldRef;
+	FSceneTimeTracker SkinningTimeTracker;
 
 public:
 	RENDERER_API static void ProvideRefPoseTransforms(FSkinningTransformProvider::FProviderContext& Context);
