@@ -12,6 +12,7 @@
 #include "RenderResource.h"
 #include "RenderThreadTimeoutControl.h"
 #include "RHIUtilities.h"
+#include "UObject/UObjectThreadContext.h"
 
 bool GRenderCommandFenceBundling = true;
 FAutoConsoleVariableRef CVarRenderCommandFenceBundling(
@@ -35,6 +36,15 @@ static FAutoConsoleVariableRef CVarTimeoutForBlockOnRenderFence(
 	TEXT("g.TimeoutForBlockOnRenderFence"),
 	GTimeoutForBlockOnRenderFence,
 	TEXT("Number of milliseconds the game thread should wait before failing when waiting on a render thread fence.")
+);
+
+// Some game-thread tasks can't run during PostLoad routing (e.g. tasks executing Blueprint scripts),
+// so render-fence waits that happen while routing PostLoad must not pump the game-thread task queue.
+static bool GSkipGameThreadTaskPumpDuringPostLoad = false;
+static FAutoConsoleVariableRef CVarSkipGameThreadTaskPumpDuringPostLoad(
+	TEXT("r.RenderCommandFence.SkipTaskPumpDuringPostLoad"),
+	GSkipGameThreadTaskPumpDuringPostLoad,
+	TEXT("Don't execute queued game-thread tasks while waiting on a render fence during PostLoad routing.")
 );
 
 std::atomic<int> GTimeoutSuspendCount;
@@ -147,6 +157,13 @@ static void GameThreadWaitForTask(const UE::Tasks::FTask& Task, bool bEmptyGameT
 			if (NumRecursiveCalls > 1 || FTaskGraphInterface::Get().IsThreadProcessingTasks(ENamedThreads::GameThread))
 			{
 				bEmptyGameThreadTasks = false; // we don't do this on recursive calls or if we are at a blueprint breakpoint
+			}
+
+			// Don't execute arbitrary game-thread tasks while routing PostLoad as not all tasks may run
+			// during PostLoad, e.g. tasks executing Blueprint scripts.
+			if (bEmptyGameThreadTasks && GSkipGameThreadTaskPumpDuringPostLoad && FUObjectThreadContext::Get().IsRoutingPostLoad)
+			{
+				bEmptyGameThreadTasks = false;
 			}
 
 			// Check rendering thread health needs to be called from time to
