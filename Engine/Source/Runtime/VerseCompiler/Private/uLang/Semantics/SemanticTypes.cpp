@@ -1656,6 +1656,7 @@ namespace {
                     if (SemanticTypeUtils::IsSubtype(Interface, CommonInterfaces[I], UploadedAtFnVersion))
                     {
                         CommonInterfaces.RemoveAtSwap(I);
+                        --Last;
                         --I;
                     }
                 }
