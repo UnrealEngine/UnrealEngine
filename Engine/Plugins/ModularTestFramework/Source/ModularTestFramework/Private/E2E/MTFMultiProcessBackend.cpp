@@ -856,7 +856,11 @@ void FMTFMultiProcessBackend::AdvanceInit()
 				: InitTimeouts.Handshake;
 
 			FString Err;
-			const bool bServerOk = ActiveSession->ExecuteHandshake(ServerWorkerAddr, UE::MTF::E2E::NAME_Server, Expected, HandshakeWaitSeconds, Err);
+			const bool bServerOk = ActiveSession->ExecuteHandshake(ServerWorkerAddr, UE::MTF::E2E::NAME_Server, Expected, HandshakeWaitSeconds, Err,
+				[this]()
+				{
+					return CheckRoleDied(UE::MTF::E2E::NAME_Server);
+				});
 			if (!bServerOk)
 			{
 				Phase = EPhase::Failed;
@@ -868,7 +872,11 @@ void FMTFMultiProcessBackend::AdvanceInit()
 			for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
 			{
 				FString ClientErr;
-				const bool bClientOk = ActiveSession->ExecuteHandshake(ClientWorkerAddrs[ClientIndex], UE::MTF::E2E::ClientRoleName(ClientIndex), Expected, HandshakeWaitSeconds, ClientErr);
+				const bool bClientOk = ActiveSession->ExecuteHandshake(ClientWorkerAddrs[ClientIndex], UE::MTF::E2E::ClientRoleName(ClientIndex), Expected, HandshakeWaitSeconds, ClientErr,
+					[this, ClientIndex]()
+					{
+						return CheckRoleDied(UE::MTF::E2E::ClientRoleName(ClientIndex));
+					});
 				if (!bClientOk)
 				{
 					Phase = EPhase::Failed;
@@ -1387,7 +1395,8 @@ bool FMTFMultiProcessBackend::TryFinalizeAdditionalClient(int32 Index, TObjectPt
 	UE::MTF::E2E::FMTFE2EWarmPool* const Pool = FModularTestFrameworkModule::GetPool();
 	if (Pool == nullptr || !Pool->IsClaimedSlotAlive(ClientRoleTag))
 	{
-		UE_LOGF(LogMTFE2EProc, Error, "TryFinalizeAdditionalClient: Join In Progress slot %d worker died (tag=%ls)", Index, *ClientRoleTag.ToString());
+		const FString DeathReason = Pool != nullptr ? Pool->GetLastDeathReason(ClientRoleTag) : FString();
+		UE_LOGF(LogMTFE2EProc, Error, "TryFinalizeAdditionalClient: Join In Progress slot %d worker died (tag=%ls): %ls", Index, *ClientRoleTag.ToString(), DeathReason.IsEmpty() ? TEXT("no exit code available") : *DeathReason);
 		AbandonPendingJoinInProgress();
 		return false;
 	}
@@ -1591,50 +1600,72 @@ void FMTFMultiProcessBackend::ResetPerTestState()
 	}
 }
 
-void FMTFMultiProcessBackend::ProbeWorkerHealth()
+FMonitoredProcess* FMTFMultiProcessBackend::ResolveBackendOwnedProc(FName RoleTag) const
 {
-	// Backend-owned procs (gap-spawn) report their own death; pool-claimed roles report via the pool.
-	UE::MTF::E2E::FMTFE2EWarmPool* Pool = FModularTestFrameworkModule::GetPool();
-
-	if (ServerProc.IsValid())
+	if (RoleTag == UE::MTF::E2E::NAME_Server)
 	{
-		if (!ServerProc->Update())
+		return ServerProc.Get();
+	}
+
+	for (int32 ClientIndex = 0; ClientIndex < ClientProcs.Num(); ++ClientIndex)
+	{
+		if (RoleTag == UE::MTF::E2E::ClientRoleName(ClientIndex))
 		{
-			Phase = EPhase::Failed;
-			InitErrorText = FString::Printf(TEXT("Server worker exited during init (code %d)"), ServerProc->GetReturnCode());
-			return;
+			return ClientProcs[ClientIndex].Get();
 		}
 	}
-	else if (bUsingPool)
+
+	return nullptr;
+}
+
+TOptional<FString> FMTFMultiProcessBackend::CheckRoleDied(FName RoleTag) const
+{
+	// Backend-owned procs report their own death; pool-claimed roles read the pool's cached reason.
+	if (FMonitoredProcess* const BackendOwnedProc = ResolveBackendOwnedProc(RoleTag))
 	{
-		if (Pool == nullptr || !Pool->IsClaimedSlotAlive(UE::MTF::E2E::NAME_Server))
+		if (!BackendOwnedProc->Update())
 		{
-			Phase = EPhase::Failed;
-			InitErrorText = TEXT("Pool's claimed Server worker died during init");
-			return;
+			return UE::MTF::E2E::ClassifyWorkerExitCode(BackendOwnedProc->GetReturnCode());
 		}
+		return TOptional<FString>();
+	}
+
+	if (bUsingPool)
+	{
+		UE::MTF::E2E::FMTFE2EWarmPool* const Pool = FModularTestFrameworkModule::GetPool();
+
+		// Nothing else progresses the pool's slots while this call is inside ExecuteHandshake's blocking wait, so this call must pump the slot itself to catch a mid-wait death.
+		if (Pool != nullptr)
+		{
+			Pool->ProgressClaimedSlot(RoleTag);
+		}
+
+		if (Pool == nullptr || !Pool->IsClaimedSlotAlive(RoleTag))
+		{
+			const FString CachedReason = Pool != nullptr ? Pool->GetLastDeathReason(RoleTag) : FString();
+			return CachedReason.IsEmpty() ? FString(TEXT("worker died, no exit code available")) : CachedReason;
+		}
+	}
+
+	return TOptional<FString>();
+}
+
+void FMTFMultiProcessBackend::ProbeWorkerHealth()
+{
+	if (const TOptional<FString> ServerDeathReason = CheckRoleDied(UE::MTF::E2E::NAME_Server))
+	{
+		Phase = EPhase::Failed;
+		InitErrorText = FString::Printf(TEXT("Server worker died during init: %ls"), **ServerDeathReason);
+		return;
 	}
 
 	for (int32 ClientIndex = 0; ClientIndex < RequestedClientCount; ++ClientIndex)
 	{
-		const bool bBackendOwnsClient = ClientProcs.IsValidIndex(ClientIndex) && ClientProcs[ClientIndex].IsValid();
-		if (bBackendOwnsClient)
+		if (const TOptional<FString> ClientDeathReason = CheckRoleDied(UE::MTF::E2E::ClientRoleName(ClientIndex)))
 		{
-			if (!ClientProcs[ClientIndex]->Update())
-			{
-				Phase = EPhase::Failed;
-				InitErrorText = FString::Printf(TEXT("Client%d worker exited during init (code %d)"), ClientIndex, ClientProcs[ClientIndex]->GetReturnCode());
-				return;
-			}
-		}
-		else if (bUsingPool)
-		{
-			if (Pool == nullptr || !Pool->IsClaimedSlotAlive(UE::MTF::E2E::ClientRoleName(ClientIndex)))
-			{
-				Phase = EPhase::Failed;
-				InitErrorText = FString::Printf(TEXT("Pool's claimed Client%d worker died during init"), ClientIndex);
-				return;
-			}
+			Phase = EPhase::Failed;
+			InitErrorText = FString::Printf(TEXT("Client%d worker died during init: %ls"), ClientIndex, **ClientDeathReason);
+			return;
 		}
 	}
 }

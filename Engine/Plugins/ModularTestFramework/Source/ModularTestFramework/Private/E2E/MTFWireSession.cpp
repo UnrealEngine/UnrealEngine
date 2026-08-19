@@ -165,7 +165,7 @@ double FMTFWireSession::SecondsSinceLastLivenessSignal(FName RoleTag) const
 	return FPlatformTime::Seconds() - LastSignal;
 }
 
-bool FMTFWireSession::ExecuteHandshake(const FMessageAddress& Worker, FName RoleTag, const TArray<FMTFHandshakeEntry>& Expected, double SilentTimeoutSeconds, FString& OutError)
+bool FMTFWireSession::ExecuteHandshake(const FMessageAddress& Worker, FName RoleTag, const TArray<FMTFHandshakeEntry>& Expected, double SilentTimeoutSeconds, FString& OutError, TFunctionRef<TOptional<FString>()> CheckWorkerDeathReason)
 {
 	// Local copy keeps endpoint alive across Send if Stop() races.
 	TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe> LocalEndpoint;
@@ -200,6 +200,7 @@ bool FMTFWireSession::ExecuteHandshake(const FMessageAddress& Worker, FName Role
 	double LastSendTime = WaitStartTime;
 	bool bLivenessWaitLogged = false;
 	bool bReady = false;
+	FString AbandonReason;
 
 	while (true)
 	{
@@ -209,9 +210,17 @@ bool FMTFWireSession::ExecuteHandshake(const FMessageAddress& Worker, FName Role
 			break;
 		}
 
+		if (const TOptional<FString> DeathReason = CheckWorkerDeathReason())
+		{
+			AbandonReason = FString::Printf(TEXT("Worker process gone during handshake wait: %ls"), **DeathReason);
+			UE_LOGF(LogMTFE2EProc, Error, "ExecuteHandshake: worker %ls gone during handshake wait: %ls - abandoning handshake wait", *RoleTag.ToString(), **DeathReason);
+			break;
+		}
+
 		const double SilentSeconds = SecondsSinceLastLivenessSignal(RoleTag);
 		if (SilentSeconds > SilentTimeoutSeconds)
 		{
+			AbandonReason = FString::Printf(TEXT("Worker silent for %.1fs (limit %.1fs)"), SilentSeconds, SilentTimeoutSeconds);
 			UE_LOGF(LogMTFE2EProc, Error, "ExecuteHandshake: worker %ls silent for %.1fs (limit %.1fs) - abandoning handshake wait", *RoleTag.ToString(), SilentSeconds, SilentTimeoutSeconds);
 			break;
 		}
@@ -219,6 +228,7 @@ bool FMTFWireSession::ExecuteHandshake(const FMessageAddress& Worker, FName Role
 		const double Now = FPlatformTime::Seconds();
 		if ((Now - WaitStartTime) > SilentTimeoutSeconds * WallClockCapMultiplier)
 		{
+			AbandonReason = FString::Printf(TEXT("Worker alive but unresponsive for %.1fs (cap %.1fs)"), Now - WaitStartTime, SilentTimeoutSeconds * WallClockCapMultiplier);
 			UE_LOGF(LogMTFE2EProc, Error, "ExecuteHandshake: worker %ls alive but unresponsive for %.1fs (cap %.1fs) - abandoning handshake wait", *RoleTag.ToString(), Now - WaitStartTime, SilentTimeoutSeconds * WallClockCapMultiplier);
 			break;
 		}
@@ -250,16 +260,27 @@ bool FMTFWireSession::ExecuteHandshake(const FMessageAddress& Worker, FName Role
 			HandshakePromise->SetValue(false);
 		}
 		HandshakePromise.Reset();
-		OutError = HandshakeError;
+		// An async rejection is more specific than a local abandon reason and wins when present.
+		if (!HandshakeError.IsEmpty())
+		{
+			AbandonReason = HandshakeError;
+		}
 		HandshakeError.Reset();
 	}
 
 	if (!bReady)
 	{
-		OutError = TEXT("Handshake timed out");
+		OutError = AbandonReason.IsEmpty() ? TEXT("Handshake timed out") : AbandonReason;
 		return false;
 	}
-	return Future.Get();
+
+	// A resolved-but-rejected future still leaves bReady true; OutError must still carry the rejection detail.
+	const bool bAccepted = Future.Get();
+	if (!bAccepted && !AbandonReason.IsEmpty())
+	{
+		OutError = AbandonReason;
+	}
+	return bAccepted;
 }
 
 TFuture<FMTFOpReplyResult> FMTFWireSession::DispatchOp(const FMessageAddress& Worker, FName HandlerClass, FName FunctionName, TArray<uint8> MarshalledArgs)

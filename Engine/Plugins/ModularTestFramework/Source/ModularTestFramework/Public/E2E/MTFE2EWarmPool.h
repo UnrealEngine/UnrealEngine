@@ -94,6 +94,9 @@ namespace UE::MTF::E2E
 	// Borrowed exits via Shutdown on ReleaseAndKill; Owned is reaped by its process, Foreign is only dropped.
 	MODULARTESTFRAMEWORK_API bool ShouldShutdownOnKill(EWorkerLifetime Lifetime);
 
+	// Classifies a worker's exit code for failure reporting; -1 covers both an explicit cancel and a Unix signal-kill (crash), since neither has a readable exit code.
+	MODULARTESTFRAMEWORK_API FString ClassifyWorkerExitCode(int32 ExitCode);
+
 #if !UE_BUILD_SHIPPING
 	// Test-visible record of a teardown wire-send so a pure-pool test can assert ownership-correct dispatch without spawning a worker.
 	struct FMTFWireSendRecord
@@ -124,6 +127,9 @@ namespace UE::MTF::E2E
 
 		// Backend uses this to fail fast when a slot it claimed died (ProgressAllSlots removes dead slots from the array).
 		bool IsClaimedSlotAlive(FName RoleTag) const;
+
+		// Classified reason for a role's most recent slot death; consumed on read so a later unrelated "not alive" observation cannot see a stale reason.
+		FString GetLastDeathReason(FName RoleTag);
 
 		// Guid-disambiguated lookup (WireSession's RoleTag-only map collides across guid families); invalid until the matching slot advertises.
 		FMessageAddress GetClaimedWorkerAddress(FName RoleTag, const FGuid& ConfigurationGuid) const;
@@ -329,6 +335,9 @@ namespace UE::MTF::E2E
 
 		mutable FCriticalSection LastStdoutLock;
 		TMap<FName, double> LastStdoutTimePerRole;
+
+		// Written by ProgressSlotImpl before RemoveAt destroys the dead slot's process; read once and cleared by GetLastDeathReason, all on the game thread so no lock needed.
+		TMap<FName, FString> LastDeathReasonPerRole;
 
 #if !UE_BUILD_SHIPPING
 		TArray<FMTFWireSendRecord> WireSendLog;

@@ -6,6 +6,7 @@
 #include "E2E/MTFWireMessages.h"
 #include "E2E/MTFWireSession.h"
 #include "E2E/MTFWorkerLaunchStrategy.h"
+#include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "ModularTest.h"
@@ -63,6 +64,36 @@ namespace UE::MTF::E2E
 	bool ShouldShutdownOnKill(EWorkerLifetime Lifetime)
 	{
 		return Lifetime == EWorkerLifetime::Borrowed;
+	}
+
+	// 3 is FWindowsPlatformMisc::RequestExitWithStatus's GIsCriticalError convention and only fires on Windows; a Unix crash (SIGSEGV, SIGABRT, SIGKILL) surfaces as -1 instead, since FProcState::Wait maps any non-CLD_EXITED status to -1.
+	FString ClassifyWorkerExitCode(int32 ExitCode)
+	{
+		switch (ExitCode)
+		{
+		case 0:
+			return TEXT("clean exit (code 0)");
+
+#if PLATFORM_WINDOWS
+		case 3:
+			return TEXT("crashed - Windows engine critical-error exit (code 3)");
+#endif
+
+		case -1:
+			return TEXT("exited without a readable exit code (code -1)");
+
+		case ECrashExitCodes::CrashDuringStaticInit:
+			return FString::Printf(TEXT("crashed during static initialization, before crash reporting could run (code %d)"), static_cast<int32>(ECrashExitCodes::CrashDuringStaticInit));
+
+		case ECrashExitCodes::CrashReporterCrashed:
+			return FString::Printf(TEXT("crash reporter crashed while handling a crash (code %d)"), static_cast<int32>(ECrashExitCodes::CrashReporterCrashed));
+
+		case ECrashExitCodes::CrashHandlerCrashed:
+			return FString::Printf(TEXT("crash handler crashed while handling a crash (code %d)"), static_cast<int32>(ECrashExitCodes::CrashHandlerCrashed));
+
+		default:
+			return FString::Printf(TEXT("exited with code %d"), ExitCode);
+		}
 	}
 
 	// No default arm: -Wswitch reports a state added without a label here.
@@ -158,6 +189,13 @@ namespace UE::MTF::E2E
 			}
 		}
 		return false;
+	}
+
+	FString FMTFE2EWarmPool::GetLastDeathReason(FName RoleTag)
+	{
+		FString Reason;
+		LastDeathReasonPerRole.RemoveAndCopyValue(RoleTag, Reason);
+		return Reason;
 	}
 
 	FMessageAddress FMTFE2EWarmPool::GetClaimedWorkerAddress(FName RoleTag, const FGuid& ConfigurationGuid) const
@@ -341,9 +379,13 @@ namespace UE::MTF::E2E
 	{
 		FWarmPoolSlot& Slot = Slots[SlotIndex];
 
-		if (Slot.Process.IsValid() && !Slot.Process->Update())
+		// A slot whose Launch() failed never ran; treating it as a live death would misreport it as a clean exit.
+		if (Slot.State != EWarmPoolSlotState::Failed && Slot.Process.IsValid() && !Slot.Process->Update())
 		{
-			UE_LOGF(LogMTFE2EProc, Warning, "FMTFE2EWarmPool: slot %ls died (state=%d claimed=%d)", *Slot.RoleTag.ToString(), static_cast<int32>(Slot.State), Slot.bClaimed ? 1 : 0);
+			const FString DeathReason = ClassifyWorkerExitCode(Slot.Process->GetReturnCode());
+			LastDeathReasonPerRole.Add(Slot.RoleTag, DeathReason);
+
+			UE_LOGF(LogMTFE2EProc, Warning, "FMTFE2EWarmPool: slot %ls died (state=%d claimed=%d): %ls", *Slot.RoleTag.ToString(), static_cast<int32>(Slot.State), Slot.bClaimed ? 1 : 0, *DeathReason);
 			if (WireSession.IsValid())
 			{
 				WireSession->ClearAdvertisedWorker(Slot.RoleTag);

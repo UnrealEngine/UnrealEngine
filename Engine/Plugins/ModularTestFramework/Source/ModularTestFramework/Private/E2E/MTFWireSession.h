@@ -9,6 +9,7 @@
 #include "HAL/CriticalSection.h"
 #include "IMessageContext.h"
 #include "MessageEndpoint.h"
+#include "Misc/Optional.h"
 
 struct FMTFHandshakeEntry;
 struct FMTFHandshakeResponse;
@@ -42,7 +43,8 @@ public:
 	double SecondsSinceLastLivenessSignal(FName RoleTag) const;
 
 	// SilentTimeoutSeconds bounds worker SILENCE, not wall time: the liveness ping thread keeps the wait open; only a worker silent for the full window fails.
-	bool ExecuteHandshake(const FMessageAddress& Worker, FName RoleTag, const TArray<FMTFHandshakeEntry>& Expected, double SilentTimeoutSeconds, FString& OutError);
+	// CheckWorkerDeathReason is polled each wait slice; a set result aborts the wait immediately with that reason.
+	bool ExecuteHandshake(const FMessageAddress& Worker, FName RoleTag, const TArray<FMTFHandshakeEntry>& Expected, double SilentTimeoutSeconds, FString& OutError, TFunctionRef<TOptional<FString>()> CheckWorkerDeathReason);
 
 	TFuture<FMTFOpReplyResult> DispatchOp(const FMessageAddress& Worker, FName HandlerClass, FName FunctionName, TArray<uint8> MarshalledArgs);
 

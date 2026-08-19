@@ -78,6 +78,12 @@ private:
 	void BuildExpectedHandshake(TArray<FMTFHandshakeEntry>& OutExpected) const;
 	void AbandonPendingJoinInProgress();
 
+	// This backend's own gap-spawned process for RoleTag, or null if the role is pool-claimed instead.
+	FMonitoredProcess* ResolveBackendOwnedProc(FName RoleTag) const;
+
+	// Classified death reason for RoleTag if its worker has already died; unset while still alive.
+	TOptional<FString> CheckRoleDied(FName RoleTag) const;
+
 	// Re-entrant: called from both TryFinalize and TickUntilLambda.
 	void AdvanceInit();
 
