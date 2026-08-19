@@ -12,6 +12,7 @@
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/TopLevelAssetPath.h"
 
 #include <atomic>
 
@@ -24,11 +25,12 @@ struct FMetaSoundParameterOverride
 {
 	GENERATED_BODY()
 
+	// Path of the MetaSound source, either /Game/Path/MSS_Name or /Game/Path/MSS_Name.MSS_Name
 	UPROPERTY()
 	FString Asset;
 
 	UPROPERTY()
-	FString Input;
+	FName Input;
 
 	UPROPERTY()
 	FString Value;
@@ -60,7 +62,7 @@ public:
 
 	// Erases a stored override so future plays get the authored default. Already-playing instances keep it.
 	// False + OutError if no record existed.
-	UE_API bool RemoveDefaultOverride(const FString& InAsset, const FString& InInput, FString& OutError);
+	UE_API bool RemoveDefaultOverride(const FString& InAsset, FName InInput, FString& OutError);
 
 	// Bulk AddDefaultOverride; logs and continues on per-record failure.
 	UE_API void ApplyAll(TConstArrayView<FMetaSoundParameterOverride> InOverrides);
@@ -88,22 +90,23 @@ public:
 	// Copies out an asset's raw (unparsed) records, keyed by input name; clears OutRaw first. Typing them
 	// is the caller's job, because the type comes from the input map being built and only the builder of
 	// that map knows which one this play will use.
-	UE_API void GetRawOverridesForSource(FName InAssetName, TMap<FName, FString>& OutRaw) const;
+	UE_API void GetRawOverridesForSource(const FTopLevelAssetPath& InAssetPath, TMap<FName, FString>& OutRaw) const;
 
 private:
 	// Validates and stores one record, reporting the asset it landed on. Split out of AddDefaultOverride so
 	// ApplyAll can store a whole batch before republishing anything.
-	UE_API bool RecordOverride(const FMetaSoundParameterOverride& InOverride, FName& OutAssetName, FString& OutError);
+	UE_API bool RecordOverride(const FMetaSoundParameterOverride& InOverride, FTopLevelAssetPath& OutAssetPath, FString& OutError);
 
-	// Rebuilds and republishes every loaded source named InAssetName from the current records.
-	UE_API void RepublishLoadedSources(FName InAssetName) const;
+	// Rebuilds and republishes the loaded source at InAssetPath, if any, from the current records.
+	UE_API void RepublishLoadedSource(const FTopLevelAssetPath& InAssetPath) const;
 
 	void OnConfigSectionsChanged(const FString& IniFilename, const TSet<FString>& SectionNames);
 	void OnConfigSectionsChanged_GameThread();
 	FDelegateHandle ConfigSectionsChangedHandle;
 
 	mutable FRWLock RecordedOverridesLock;
-	TMap<FName, TMap<FName, FString>> RecordedOverrides;
+
+	TMap<FTopLevelAssetPath, TMap<FName, FString>> RecordedOverrides;
 
 	// Lets the play-start read skip the lock and lookup when nothing is recorded. Maintained under
 	// RecordedOverridesLock, which stays the source of truth, so a relaxed read is enough.

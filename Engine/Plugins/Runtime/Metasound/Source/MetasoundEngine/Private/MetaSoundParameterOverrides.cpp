@@ -16,8 +16,7 @@
 #include "Misc/CoreDelegates.h"
 #include "Misc/DefaultValueHelper.h"
 #include "Misc/ScopeRWLock.h"
-#include "Templates/Function.h"
-#include "UObject/UObjectIterator.h"
+#include "UObject/UObjectGlobals.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaSoundParameterOverrides)
 
@@ -33,8 +32,58 @@ namespace Metasound::ParameterOverride
 		}
 
 		OutRecord.Asset = InArgs[0];
-		OutRecord.Input = InArgs[1];
+		OutRecord.Input = FName(*InArgs[1]);
 		OutRecord.Value = InArgs[2];
+		return true;
+	}
+
+	// Parses the authored asset string into a path. Accepts /Game/Path/MSS_Name.MSS_Name and the
+	// /Game/Path/MSS_Name shorthand, which TrySetPath leaves with no asset name.
+	static bool TryParseAssetPath(const FString& InAsset, FTopLevelAssetPath& OutPath, FString& OutError)
+	{
+		if (InAsset.IsEmpty())
+		{
+			OutError = TEXT("Record has empty Asset");
+			return false;
+		}
+
+		if (InAsset.Contains(TEXT("*")) || InAsset.Contains(TEXT("?")))
+		{
+			OutError = FString::Printf(TEXT("'%ls' uses wildcard syntax, which is not supported; name one asset path"), *InAsset);
+			return false;
+		}
+
+		// Both conditions that send TrySetPath down its ExportText branch, which answers a short name with an
+		// ensure. Records are applied at subsystem init, so a stale short name in an ini would assert on every
+		// startup rather than logging the typo.
+		if (!InAsset.StartsWith(TEXT("/"), ESearchCase::CaseSensitive) || InAsset.EndsWith(TEXT("'"), ESearchCase::CaseSensitive))
+		{
+			OutError = FString::Printf(TEXT("'%ls' is not an asset path; expected /Game/Path/MSS_Name"), *InAsset);
+			return false;
+		}
+
+		if (!OutPath.TrySetPath(InAsset))
+		{
+			OutError = FString::Printf(TEXT("'%ls' is not an asset path; expected /Game/Path/MSS_Name"), *InAsset);
+			return false;
+		}
+
+		if (!OutPath.GetAssetName().IsNone())
+		{
+			return true;
+		}
+
+		// The shorthand names only the package. An asset is named for its package's leaf, so complete it
+		// rather than making every record repeat the name.
+		FString LeafName;
+		if (!OutPath.GetPackageName().ToString().Split(TEXT("/"), nullptr, &LeafName, ESearchCase::CaseSensitive, ESearchDir::FromEnd) || LeafName.IsEmpty())
+		{
+			OutError = FString::Printf(TEXT("'%ls' names no asset"), *InAsset);
+			OutPath.Reset();
+			return false;
+		}
+
+		OutPath = FTopLevelAssetPath(OutPath.GetPackageName(), FName(*LeafName));
 		return true;
 	}
 
@@ -46,42 +95,16 @@ namespace Metasound::ParameterOverride
 		return InSectionNames.Contains(OurSection);
 	}
 
-	static UMetaSoundSource* FindSourceByName(const FString& InAssetName)
+	// The loaded source at InAssetPath, or null when it is not loaded.
+	static UMetaSoundSource* FindLoadedSource(const FTopLevelAssetPath& InAssetPath)
 	{
-		if (InAssetName.IsEmpty())
+		if (!InAssetPath.IsValid())
 		{
 			return nullptr;
 		}
 
-		const FName TargetName(*InAssetName);
-		for (TObjectIterator<UMetaSoundSource> It; It; ++It)
-		{
-			UMetaSoundSource* Source = *It;
-			if (IsValid(Source) && Source->GetFName() == TargetName)
-			{
-				return Source;
-			}
-		}
-		return nullptr;
-	}
-
-	// Visits every loaded source with a matching name. Records key on the short FName, so a record applies
-	// to all same-named sources; refreshing only the first match would silently narrow that.
-	static void ForEachLoadedSourceNamed(FName InAssetName, TFunctionRef<void(UMetaSoundSource&)> InFunc)
-	{
-		if (InAssetName.IsNone())
-		{
-			return;
-		}
-
-		for (TObjectIterator<UMetaSoundSource> It; It; ++It)
-		{
-			UMetaSoundSource* Source = *It;
-			if (IsValid(Source) && Source->GetFName() == InAssetName)
-			{
-				InFunc(*Source);
-			}
-		}
+		UMetaSoundSource* Source = FindObject<UMetaSoundSource>(InAssetPath);
+		return IsValid(Source) ? Source : nullptr;
 	}
 
 	static void PushGraphInputToLiveInstances(const UMetaSoundSource& InSource, const FAudioParameter& InParameter)
@@ -141,7 +164,7 @@ namespace Metasound::ParameterOverride
 
 	FAutoConsoleCommand GMetaSoundAddDefaultOverrideCommand(
 		TEXT("au.MetaSound.AddDefaultOverride"),
-		TEXT("Records a MetaSound graph-input override that seeds FUTURE plays (does not affect already-playing instances). Usage: au.MetaSound.AddDefaultOverride <Asset> <Input> <Value>. Quote names with spaces, e.g. au.MetaSound.AddDefaultOverride MSS_MyMetaSound \"LPF.Cutoff Frequency\" 500.\n"),
+		TEXT("Records a MetaSound graph-input override that seeds FUTURE plays (does not affect already-playing instances). Usage: au.MetaSound.AddDefaultOverride <AssetPath> <Input> <Value>, where AssetPath is /Game/Path/MSS_Name or /Game/Path/MSS_Name.MSS_Name. Quote names with spaces, e.g. au.MetaSound.AddDefaultOverride /Game/Audio/MSS_MyMetaSound \"LPF.Cutoff Frequency\" 500.\n"),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 		{
 			FMetaSoundParameterOverride Record;
@@ -166,7 +189,7 @@ namespace Metasound::ParameterOverride
 
 	FAutoConsoleCommand GMetaSoundRemoveDefaultOverrideCommand(
 		TEXT("au.MetaSound.RemoveDefaultOverride"),
-		TEXT("Removes a recorded MetaSound parameter override; future plays get the authored default. Does NOT change already-playing instances. Usage: au.MetaSound.RemoveDefaultOverride <Asset> <Input>.\n"),
+		TEXT("Removes a recorded MetaSound parameter override; future plays get the authored default. Does NOT change already-playing instances. Usage: au.MetaSound.RemoveDefaultOverride <AssetPath> <Input>, where AssetPath is /Game/Path/MSS_Name or /Game/Path/MSS_Name.MSS_Name.\n"),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 		{
 			if (Args.Num() != 2)
@@ -181,7 +204,7 @@ namespace Metasound::ParameterOverride
 				return;
 			}
 			FString RemoveError;
-			if (!Overrides->RemoveDefaultOverride(Args[0], Args[1], RemoveError))
+			if (!Overrides->RemoveDefaultOverride(Args[0], FName(*Args[1]), RemoveError))
 			{
 				UE_LOGF(LogMetaSoundParameterOverride, Warning, "au.MetaSound.RemoveDefaultOverride: %ls", *RemoveError);
 			}
@@ -190,7 +213,7 @@ namespace Metasound::ParameterOverride
 
 	FAutoConsoleCommand GMetaSoundSetInputParameterCommand(
 		TEXT("au.MetaSound.SetInputParameter"),
-		TEXT("Live-sets an input parameter on currently-playing instance(s) of a MetaSound; NOT recorded, reverts on next play. Usage: au.MetaSound.SetInputParameter <Asset> <Input> <Value>.\n"),
+		TEXT("Live-sets an input parameter on currently-playing instance(s) of a MetaSound; NOT recorded, reverts on next play. Usage: au.MetaSound.SetInputParameter <AssetPath> <Input> <Value>, where AssetPath is /Game/Path/MSS_Name or /Game/Path/MSS_Name.MSS_Name.\n"),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 		{
 			FMetaSoundParameterOverride Record;
@@ -280,16 +303,16 @@ void UMetaSoundParameterOverrides::ReloadAndApplyConfigOverrides()
 	ApplyAll(Overrides);
 }
 
-void UMetaSoundParameterOverrides::GetRawOverridesForSource(FName InAssetName, TMap<FName, FString>& OutRaw) const
+void UMetaSoundParameterOverrides::GetRawOverridesForSource(const FTopLevelAssetPath& InAssetPath, TMap<FName, FString>& OutRaw) const
 {
 	OutRaw.Reset();
-	if (!bHasAnyOverrides.load(std::memory_order_relaxed))
+	if (!bHasAnyOverrides.load(std::memory_order_relaxed) || !InAssetPath.IsValid())
 	{
 		return;
 	}
 
 	FReadScopeLock ReadLock(RecordedOverridesLock);
-	if (const TMap<FName, FString>* PerInput = RecordedOverrides.Find(InAssetName))
+	if (const TMap<FName, FString>* PerInput = RecordedOverrides.Find(InAssetPath))
 	{
 		OutRaw = *PerInput;
 	}
@@ -352,82 +375,85 @@ bool UMetaSoundParameterOverrides::TryResolveOverrideValue(
 	}
 }
 
-void UMetaSoundParameterOverrides::RepublishLoadedSources(FName InAssetName) const
+void UMetaSoundParameterOverrides::RepublishLoadedSource(const FTopLevelAssetPath& InAssetPath) const
 {
-	TMap<FName, FString> RawForSource;
-	GetRawOverridesForSource(InAssetName, RawForSource);
+	UMetaSoundSource* Source = Metasound::ParameterOverride::FindLoadedSource(InAssetPath);
+	if (Source == nullptr)
+	{
+		return;
+	}
 
 	// An empty result is meaningful, not a reason to skip: it is how removing an asset's last record gets the
 	// authored defaults back into the map.
-	Metasound::ParameterOverride::ForEachLoadedSourceNamed(InAssetName,
-		[&RawForSource](UMetaSoundSource& Source) { Source.RebuildRuntimeInputMap(RawForSource); });
+	TMap<FName, FString> RawForSource;
+	GetRawOverridesForSource(InAssetPath, RawForSource);
+	Source->RebuildRuntimeInputMap(RawForSource);
 }
 
-bool UMetaSoundParameterOverrides::RecordOverride(const FMetaSoundParameterOverride& InOverride, FName& OutAssetName, FString& OutError)
+bool UMetaSoundParameterOverrides::RecordOverride(const FMetaSoundParameterOverride& InOverride, FTopLevelAssetPath& OutAssetPath, FString& OutError)
 {
 	check(IsInGameThread());
 
-	if (InOverride.Asset.IsEmpty())
+	if (!Metasound::ParameterOverride::TryParseAssetPath(InOverride.Asset, OutAssetPath, OutError))
 	{
-		OutError = TEXT("Record has empty Asset");
 		return false;
 	}
-	if (InOverride.Input.IsEmpty())
+	if (InOverride.Input.IsNone())
 	{
 		OutError = TEXT("Record has empty Input");
 		return false;
 	}
 
-	OutAssetName = FName(*InOverride.Asset);
-	const FName InputName(*InOverride.Input);
-
 	FWriteScopeLock WriteLock(RecordedOverridesLock);
-	TMap<FName, FString>& PerInput = RecordedOverrides.FindOrAdd(OutAssetName);
-	PerInput.Add(InputName, InOverride.Value);
+	TMap<FName, FString>& PerInput = RecordedOverrides.FindOrAdd(OutAssetPath);
+	PerInput.Add(InOverride.Input, InOverride.Value);
 	bHasAnyOverrides.store(true, std::memory_order_relaxed);
 	return true;
 }
 
 bool UMetaSoundParameterOverrides::AddDefaultOverride(const FMetaSoundParameterOverride& InOverride, FString& OutError)
 {
-	FName AssetName;
-	if (!RecordOverride(InOverride, AssetName, OutError))
+	FTopLevelAssetPath AssetPath;
+	if (!RecordOverride(InOverride, AssetPath, OutError))
 	{
 		return false;
 	}
 
-	RepublishLoadedSources(AssetName);
+	RepublishLoadedSource(AssetPath);
 	return true;
 }
 
-bool UMetaSoundParameterOverrides::RemoveDefaultOverride(const FString& InAsset, const FString& InInput, FString& OutError)
+bool UMetaSoundParameterOverrides::RemoveDefaultOverride(const FString& InAsset, FName InInput, FString& OutError)
 {
 	check(IsInGameThread());
 
-	if (InAsset.IsEmpty() || InInput.IsEmpty())
+	FTopLevelAssetPath AssetPath;
+	if (!Metasound::ParameterOverride::TryParseAssetPath(InAsset, AssetPath, OutError))
 	{
-		OutError = TEXT("Remove requires Asset and Input");
+		return false;
+	}
+	if (InInput.IsNone())
+	{
+		OutError = TEXT("Remove requires an Input");
 		return false;
 	}
 
-	const FName AssetName(*InAsset);
-	const FName InputName(*InInput);
 	{
 		FWriteScopeLock WriteLock(RecordedOverridesLock);
-		TMap<FName, FString>* PerInput = RecordedOverrides.Find(AssetName);
-		if (PerInput == nullptr || PerInput->Remove(InputName) == 0)
+		TMap<FName, FString>* PerInput = RecordedOverrides.Find(AssetPath);
+		if (PerInput == nullptr || PerInput->Remove(InInput) == 0)
 		{
-			OutError = FString::Printf(TEXT("No recorded override for '%ls.%ls'"), *InAsset, *InInput);
+			OutError = FString::Printf(TEXT("No recorded override for '%ls.%ls'"), *AssetPath.ToString(), *InInput.ToString());
 			return false;
 		}
 		if (PerInput->IsEmpty())
 		{
-			RecordedOverrides.Remove(AssetName);
+			RecordedOverrides.Remove(AssetPath);
 		}
 		bHasAnyOverrides.store(!RecordedOverrides.IsEmpty(), std::memory_order_relaxed);
 	}
 
-	RepublishLoadedSources(AssetName);
+	RepublishLoadedSource(AssetPath);
 	return true;
 }
 
@@ -435,24 +461,24 @@ void UMetaSoundParameterOverrides::ApplyAll(TConstArrayView<FMetaSoundParameterO
 {
 	// Every record lands before anything republishes, so an asset carrying N records is rebuilt once rather
 	// than N times, and is never rebuilt against a half-applied set.
-	TSet<FName> TouchedAssets;
+	TSet<FTopLevelAssetPath> TouchedAssets;
 	for (const FMetaSoundParameterOverride& Override : InOverrides)
 	{
-		FName AssetName;
+		FTopLevelAssetPath AssetPath;
 		FString RecordError;
-		if (RecordOverride(Override, AssetName, RecordError))
+		if (RecordOverride(Override, AssetPath, RecordError))
 		{
-			TouchedAssets.Add(AssetName);
+			TouchedAssets.Add(AssetPath);
 			continue;
 		}
 
 		UE_LOGF(LogMetaSoundParameterOverride, Warning, "MetaSound parameter override skipped (%ls.%ls=%ls): %ls",
-			*Override.Asset, *Override.Input, *Override.Value, *RecordError);
+			*Override.Asset, *Override.Input.ToString(), *Override.Value, *RecordError);
 	}
 
-	for (FName AssetName : TouchedAssets)
+	for (const FTopLevelAssetPath& AssetPath : TouchedAssets)
 	{
-		RepublishLoadedSources(AssetName);
+		RepublishLoadedSource(AssetPath);
 	}
 }
 
@@ -460,30 +486,35 @@ bool UMetaSoundParameterOverrides::SetInputParameterLive(const FMetaSoundParamet
 {
 	check(IsInGameThread());
 
-	if (InOverride.Input.IsEmpty())
+	if (InOverride.Input.IsNone())
 	{
 		OutError = TEXT("Record has empty Input");
 		return false;
 	}
 
-	UMetaSoundSource* Source = Metasound::ParameterOverride::FindSourceByName(InOverride.Asset);
-	if (Source == nullptr)
+	FTopLevelAssetPath AssetPath;
+	if (!Metasound::ParameterOverride::TryParseAssetPath(InOverride.Asset, AssetPath, OutError))
 	{
-		OutError = FString::Printf(TEXT("MetaSound source '%ls' not found (loaded)"), *InOverride.Asset);
 		return false;
 	}
 
-	const FName InputName(*InOverride.Input);
+	UMetaSoundSource* Source = Metasound::ParameterOverride::FindLoadedSource(AssetPath);
+	if (Source == nullptr)
+	{
+		OutError = FString::Printf(TEXT("MetaSound source '%ls' not found (loaded)"), *AssetPath.ToString());
+		return false;
+	}
+
 	EAudioParameterType InputParamType = EAudioParameterType::None;
-	if (!Source->TryGetRuntimeInputType(InputName, InputParamType))
+	if (!Source->TryGetRuntimeInputType(InOverride.Input, InputParamType))
 	{
 		OutError = FString::Printf(TEXT("Graph input '%ls' not found (or not transmittable) on '%ls'"),
-			*InOverride.Input, *InOverride.Asset);
+			*InOverride.Input.ToString(), *AssetPath.ToString());
 		return false;
 	}
 
 	FAudioParameter LiveParameter;
-	if (!TryResolveOverrideValue(InputName, InOverride.Value, InputParamType, LiveParameter, OutError))
+	if (!TryResolveOverrideValue(InOverride.Input, InOverride.Value, InputParamType, LiveParameter, OutError))
 	{
 		return false;
 	}

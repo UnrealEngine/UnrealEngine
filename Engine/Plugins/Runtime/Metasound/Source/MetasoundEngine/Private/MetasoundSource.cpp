@@ -2078,8 +2078,7 @@ UMetaSoundSource::FRuntimeInput UMetaSoundSource::CreateRuntimeInput(
 	const Metasound::Frontend::IDataTypeRegistry& Registry,
 	const FMetasoundFrontendClassInput& Input,
 	bool bCreateUObjectProxies,
-	TArrayView<const FGuid> InPageOrder,
-	const TMap<FName, FString>& InRawOverrides) const
+	TArrayView<const FGuid> InPageOrder)
 {
 	using namespace Metasound;
 	using namespace Metasound::Frontend;
@@ -2104,7 +2103,7 @@ UMetaSoundSource::FRuntimeInput UMetaSoundSource::CreateRuntimeInput(
 		, bCreateUObjectProxies
 	);
 
-	FRuntimeInput RuntimeInput
+	return FRuntimeInput
 	{
 		  Input.Name
 		, Input.TypeName
@@ -2115,27 +2114,37 @@ UMetaSoundSource::FRuntimeInput UMetaSoundSource::CreateRuntimeInput(
 		, bIsPaged
 #endif // #if WITH_EDITORONLY_DATA
 	};
+}
 
-	const FString* RawOverride = InRawOverrides.Find(Input.Name);
+UMetaSoundSource::FRuntimeInput UMetaSoundSource::CreateRuntimeInput(
+	const Metasound::Frontend::IDataTypeRegistry& Registry,
+	const FMetasoundFrontendClassInput& Input,
+	bool bCreateUObjectProxies,
+	TArrayView<const FGuid> InPageOrder,
+	const TMap<FName, FString>& InRawOverrides) const
+{
+	FRuntimeInput RuntimeInput = CreateRuntimeInput(Registry, Input, bCreateUObjectProxies, InPageOrder);
+
+	const FString* RawOverride = InRawOverrides.Find(RuntimeInput.Name);
 	if (RawOverride == nullptr)
 	{
 		return RuntimeInput;
 	}
 
 	// Only a transmittable Reference input can carry an override through to playback
-	if (!bIsTransmittable || Input.AccessType != EMetasoundFrontendVertexAccessType::Reference)
+	if (!RuntimeInput.bIsTransmittable || RuntimeInput.AccessType != EMetasoundFrontendVertexAccessType::Reference)
 	{
 		UE_LOGF(LogMetaSound, Warning, "MetaSound parameter override skipped (%ls.%ls=%ls): graph input is not transmittable at runtime",
-			*GetOwningAssetName(), *Input.Name.ToString(), **RawOverride);
+			*GetOwningAssetName(), *RuntimeInput.Name.ToString(), **RawOverride);
 		return RuntimeInput;
 	}
 
 	FString ResolveError;
 	FAudioParameter ResolvedOverride;
-	if (!UMetaSoundParameterOverrides::TryResolveOverrideValue(Input.Name, *RawOverride, DefaultParameter.ParamType, ResolvedOverride, ResolveError))
+	if (!UMetaSoundParameterOverrides::TryResolveOverrideValue(RuntimeInput.Name, *RawOverride, RuntimeInput.DefaultParameter.ParamType, ResolvedOverride, ResolveError))
 	{
 		UE_LOGF(LogMetaSound, Warning, "MetaSound parameter override skipped (%ls.%ls=%ls): %ls",
-			*GetOwningAssetName(), *Input.Name.ToString(), **RawOverride, *ResolveError);
+			*GetOwningAssetName(), *RuntimeInput.Name.ToString(), **RawOverride, *ResolveError);
 		return RuntimeInput;
 	}
 
@@ -2219,7 +2228,7 @@ void UMetaSoundSource::GetRawParameterOverrides(TMap<FName, FString>& OutRaw) co
 		return;
 	}
 
-	OverrideStore->GetRawOverridesForSource(GetFName(), OutRaw);
+	OverrideStore->GetRawOverridesForSource(FTopLevelAssetPath(this), OutRaw);
 }
 
 void UMetaSoundSource::RebuildRuntimeInputMap(const TMap<FName, FString>& InRawOverrides)

@@ -468,11 +468,7 @@ void UMetaSoundSourceBuilder::OnInputAdded(int32 InputIndex)
 
 	constexpr bool bCreateUObjectProxies = true;
 	UMetaSoundSource& Source = GetMetaSoundSource();
-
-	TMap<FName, FString> RawOverrides;
-	Source.GetRawParameterOverrides(RawOverrides);
-
-	Source.RuntimeInputData.InputMap.Add(NewInput.Name, Source.CreateRuntimeInput(IDataTypeRegistry::Get(), NewInput, bCreateUObjectProxies, UMetaSoundSettings::GetPageOrder(), RawOverrides));
+	Source.RuntimeInputData.InputMap.Add(NewInput.Name, UMetaSoundSource::CreateRuntimeInput(IDataTypeRegistry::Get(), NewInput, bCreateUObjectProxies, UMetaSoundSettings::GetPageOrder()));
 
 	ExecuteAuditionableTransaction([this, InputIndex, &NewInput](FDynamicOperatorTransactor& Transactor)
 	{
@@ -524,11 +520,7 @@ void UMetaSoundSourceBuilder::OnInputDefaultChanged(const Metasound::Frontend::F
 	if (const FMetasoundFrontendClassInput* Input = GetConstBuilder().FindGraphInput(InputWithNewDefault.Name))
 	{
 		constexpr bool bCreateUObjectProxies = true;
-
-		TMap<FName, FString> RawOverrides;
-		Source.GetRawParameterOverrides(RawOverrides);
-
-		Source.RuntimeInputData.InputMap.Add(Input->Name, Source.CreateRuntimeInput(IDataTypeRegistry::Get(), *Input, bCreateUObjectProxies, UMetaSoundSettings::GetPageOrder(), RawOverrides));
+		Source.RuntimeInputData.InputMap.Add(Input->Name, UMetaSoundSource::CreateRuntimeInput(IDataTypeRegistry::Get(), *Input, bCreateUObjectProxies, UMetaSoundSettings::GetPageOrder()));
 	}
 
 	// default value changes to added/removed inputs with dynamic graphs is currently unsupported
@@ -545,11 +537,7 @@ void UMetaSoundSourceBuilder::OnInputNameChanged(FName OldName, FName NewName)
 	if (const FMetasoundFrontendClassInput* Input = GetConstBuilder().FindGraphInput(NewName))
 	{
 		constexpr bool bCreateUObjectProxies = true;
-
-		TMap<FName, FString> RawOverrides;
-		Source.GetRawParameterOverrides(RawOverrides);
-
-		Source.RuntimeInputData.InputMap.Add(Input->Name, Source.CreateRuntimeInput(IDataTypeRegistry::Get(), *Input, bCreateUObjectProxies, UMetaSoundSettings::GetPageOrder(), RawOverrides));
+		Source.RuntimeInputData.InputMap.Add(Input->Name, UMetaSoundSource::CreateRuntimeInput(IDataTypeRegistry::Get(), *Input, bCreateUObjectProxies, UMetaSoundSettings::GetPageOrder()));
 
 		ExecuteAuditionableTransaction([this, OldName, &Input](FDynamicOperatorTransactor& Transactor)
 		{

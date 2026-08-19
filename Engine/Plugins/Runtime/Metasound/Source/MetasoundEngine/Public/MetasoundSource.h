@@ -459,6 +459,11 @@ private:
 	UE_API void ForgetGenerator(ISoundGeneratorPtr Generator);
 
 	PRAGMA_DISABLE_INTERNAL_WARNINGS
+	static UE_API FRuntimeInput CreateRuntimeInput(
+		const Metasound::Frontend::IDataTypeRegistry& Registry,
+		const FMetasoundFrontendClassInput& Input,
+		bool bCreateUObjectProxies,
+		TArrayView<const FGuid> InPageOrder);
 	UE_API FRuntimeInput CreateRuntimeInput(
 		const Metasound::Frontend::IDataTypeRegistry& Registry,
 		const FMetasoundFrontendClassInput& Input,
@@ -471,8 +476,6 @@ private:
 		bool bCreateUObjectProxies,
 		TArrayView<const FGuid> InPageOrder) const;
 
-	// Builds from records the caller already holds, so the republish path can look them up once and share
-	// them across every loaded source of that name instead of re-reading the store per source.
 	UE_API Metasound::TSortedVertexNameMap<FRuntimeInput> CreateRuntimeInputMap(
 		bool bCreateUObjectProxies,
 		TArrayView<const FGuid> InPageOrder,
