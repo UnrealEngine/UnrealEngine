@@ -11,6 +11,7 @@
 #include "Misc/Paths.h"
 
 #include "CommandLine/CmdLineParameters.h"
+#include "Configuration/Configuration.h"
 #include "Logging/SubmitToolLog.h"
 #include "Logic/ProcessWrapper.h"
 #include "Models/HordeDeploymentData.h"
@@ -18,12 +19,27 @@
 #include "Logic/Services/SubmitToolServiceProvider.h"
 #include "Logic/Services/Interfaces/IChangelistService.h"
 
+#if PLATFORM_WINDOWS
+static const TCHAR* const UpdateScriptFileName = TEXT("UpdateSubmitTool.ps1");
+static const TCHAR* const UpdateScriptCommand = TEXT("powershell");
+#elif PLATFORM_MAC
+static const TCHAR* const UpdateScriptFileName = TEXT("UpdateSubmitTool.sh");
+static const TCHAR* const UpdateScriptCommand = TEXT("/bin/sh");
+#else
+static const TCHAR* const UpdateScriptFileName = TEXT("UpdateSubmitTool.sh");
+static const TCHAR* const UpdateScriptCommand = TEXT("sh");
+#endif
+
 FUpdateService::FUpdateService(const FHordeParameters& InHordeParameters, const FAutoUpdateParameters& InAutoUpdateParameters, TWeakPtr<FSubmitToolServiceProvider> InServiceProvider) :
 	HordeParameters(InHordeParameters),
 	AutoUpdateParameters(InAutoUpdateParameters),
 	ServiceProvider(InServiceProvider),
 	DownloadFile(nullptr),
-	Downloaded(0)
+	Downloaded(0),
+	DeployIdFilePath(FConfiguration::Substitute(TEXT("$(SubmitToolConfigDir)DeployId.ini"))),
+	LocalDownloadZip(FConfiguration::Substitute(TEXT("$(localappdata)/SubmitTool/Downloads/latestsubmittool.zip"))),
+	LocalVersionFile(FConfiguration::Substitute(TEXT("$(SubmitToolSavedDir)Version.txt"))),
+	LocalAutoUpdateScript(FConfiguration::Substitute(FString::Printf(TEXT("$(localappdata)/SubmitTool/Scripts/%s"), UpdateScriptFileName)))
 {
 }
 
@@ -56,18 +72,26 @@ bool FUpdateService::CheckForNewVersion()
 	return LocalVersion != RemoteVersion;
 }
 
-void FUpdateService::StartAutoUpdateScript()
+uint32 FUpdateService::LaunchStagedUpdate()
+{
+	if (LatestVersionDownloaded.IsEmpty())
+	{
+		UE_LOGF(LogSubmitTool, Warning, "Cannot launch the update script: no version was downloaded.");
+		return 0;
+	}
+
+	return StartAutoUpdateScript(/*bInAllowRelaunch*/ false);
+}
+
+uint32 FUpdateService::StartAutoUpdateScript(bool bInAllowRelaunch)
 {
 	// security to avoid deleting the current folder while debugging
 	// the update script assumes that the submit tool is staged and installed in isolation
 	if (!FPaths::IsStaged())
 	{
-		return;
+		return 0;
 	}
-	
-	FString Name = TEXT("Submit Tool Auto Update");
-	FString Cmd = AutoUpdateParameters.AutoUpdateCommand;
-	
+
 #if PLATFORM_MAC
 	// install path is five levels above the engine path for Mac: ExtractTargetFolder/Mac/SubmitTool.app/Contents/UE/Engine
 	const FString InstallFolder = FPaths::ConvertRelativePathToFull(FString::Printf(TEXT("%s../../../../.."), *FPaths::EngineDir()));
@@ -76,25 +100,37 @@ void FUpdateService::StartAutoUpdateScript()
 	const FString InstallFolder = FPaths::ConvertRelativePathToFull(FString::Printf(TEXT("%s../.."), *FPaths::EngineDir()));
 #endif
 	// copy the auto update script
-	const FString& UpdateScriptDirectory = FPaths::GetPath(this->AutoUpdateParameters.LocalAutoUpdateScript);
+	const FString& UpdateScriptDirectory = FPaths::GetPath(LocalAutoUpdateScript);
 	IFileManager::Get().MakeDirectory(*UpdateScriptDirectory, true);
-	IFileManager::Get().Copy(*this->AutoUpdateParameters.LocalAutoUpdateScript, *this->AutoUpdateParameters.AutoUpdateScript, true, true);
+	IFileManager::Get().Copy(*LocalAutoUpdateScript, UpdateScriptFileName, true, true);
 
 	FString RootDir;
 	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::RootDir, RootDir);
 
-	FString Args = AutoUpdateParameters.AutoUpdateArgs;
-	Args = Args.Replace(TEXT("$(script)"), *FPaths::ConvertRelativePathToFull(AutoUpdateParameters.LocalAutoUpdateScript));
-	Args = Args.Replace(TEXT("$(zip)"), *AutoUpdateParameters.LocalDownloadZip);
-	Args = Args.Replace(TEXT("$(folder)"), *InstallFolder);
-	Args = Args.Replace(TEXT("$(executablename)"), FPlatformProcess::ExecutableName(true));
-	Args = Args.Replace(TEXT("$(version)"), *LatestVersionDownloaded);
-	Args = Args.Replace(TEXT("$(versionfile)"), *AutoUpdateParameters.LocalVersionFile);
-	Args = Args.Replace(TEXT("$(executablepath)"), FPlatformProcess::ExecutablePath());
-	Args = Args.Replace(TEXT("$(rootdir)"), *RootDir.TrimStartAndEnd());
-	Args = Args.Replace(TEXT("$(executableargs)"), *GetSubmitToolArgs());
+	// GetSubmitToolArgs reads the changelist service, which -update never creates, so only ask for the
+	// relaunch arguments when the script is going to use them.
+	const FString RelaunchArgs = bInAllowRelaunch ? TEXT("1 ") + GetSubmitToolArgs() : FString(TEXT("0"));
 
-	UE_LOGF(LogSubmitTool, Warning, "Starting Auto-Update Script %ls %ls", *Cmd, *Args);
+	// Positional, and read in this order by Script/<Platform>/UpdateSubmitTool.*. Mac wraps the call in
+	// -c, so its paths are single quoted.
+#if PLATFORM_WINDOWS
+	const FString Args = FString::Printf(TEXT("-ExecutionPolicy Bypass -file \"%s\" \"%s\" \"%s\" \"%s\" \"%s\" \"%s\" \"%s\" \"%s\" %s"),
+#elif PLATFORM_MAC
+	const FString Args = FString::Printf(TEXT("-c \"'%s' '%s' '%s' '%s' '%s' '%s' '%s' '%s' %s\""),
+#else
+	const FString Args = FString::Printf(TEXT("\"%s\" \"%s\" \"%s\" \"%s\" \"%s\" \"%s\" \"%s\" \"%s\" %s"),
+#endif
+		*FPaths::ConvertRelativePathToFull(LocalAutoUpdateScript),
+		*LocalDownloadZip,
+		*InstallFolder,
+		FPlatformProcess::ExecutableName(true),
+		*LatestVersionDownloaded,
+		*LocalVersionFile,
+		FPlatformProcess::ExecutablePath(),
+		*RootDir.TrimStartAndEnd(),
+		*RelaunchArgs);
+
+	UE_LOGF(LogSubmitTool, Warning, "Starting Auto-Update Script %ls %ls", UpdateScriptCommand, *Args);
 
 	const bool bLaunchDetached = false;
 	const bool bLaunchesHidden = false;
@@ -102,7 +138,7 @@ void FUpdateService::StartAutoUpdateScript()
 
 	FProcessWrapper ScriptProcess = 
 		FProcessWrapper(TEXT("AutoUpdateScript"),
-			Cmd,
+			UpdateScriptCommand,
 			Args,
 			nullptr,
 			FOnOutputLine::CreateLambda([](FString InOutput, const EProcessOutputType& OutputType){ UE_LOGF(LogSubmitToolDebug, Log, "AutoUpdateOutput: %ls", *InOutput); }),
@@ -112,19 +148,27 @@ void FUpdateService::StartAutoUpdateScript()
 			bLaunchDetached,
 			false);
 
-	ScriptProcess.Start();
+	if (!ScriptProcess.Start())
+	{
+		return 0;
+	}
 
-	FSlateApplication::Get().CloseAllWindowsImmediately();
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().CloseAllWindowsImmediately();
+	}
+
+	return ScriptProcess.GetProcessId();
 }
 
 const FString& FUpdateService::GetDeployId()
 {
 	if(DeployId.IsEmpty())
 	{
-		UE_LOGF(LogSubmitToolDebug, Log, "Trying to load deploy id from file %ls", *AutoUpdateParameters.DeployIdFilePath);
-		if(FPaths::FileExists(this->AutoUpdateParameters.DeployIdFilePath))
+		UE_LOGF(LogSubmitToolDebug, Log, "Trying to load deploy id from file %ls", *DeployIdFilePath);
+		if(FPaths::FileExists(DeployIdFilePath))
 		{
-			FFileHelper::LoadFileToString(DeployId, *this->AutoUpdateParameters.DeployIdFilePath);
+			FFileHelper::LoadFileToString(DeployId, *DeployIdFilePath);
 			DeployId.TrimStartAndEndInline();
 		}
 	}
@@ -143,11 +187,13 @@ void FUpdateService::Cancel()
 }
 
 
-void FUpdateService::InstallLatestVersion()
+void FUpdateService::InstallLatestVersion(EUpdateMode InMode)
 {
 	if(GetDeployId().IsEmpty())
 	{
-		return;		
+		UE_LOGF(LogSubmitTool, Warning, "Cannot update: no deploy id at %ls.", *DeployIdFilePath);
+		OnUpdateFinished.Broadcast(false);
+		return;
 	}
 
 	TSharedPtr<IHttpRequest> Request = FHttpModule::Get().CreateRequest();
@@ -157,7 +203,7 @@ void FUpdateService::InstallLatestVersion()
 	Request->SetURL(Url);
 	Request->SetVerb(TEXT("GET"));
 
-	Request->OnProcessRequestComplete().BindLambda([this](FHttpRequestPtr Request, FHttpResponsePtr HttpResponse, bool bConnectedSuccessfully)
+	Request->OnProcessRequestComplete().BindLambda([this, InMode](FHttpRequestPtr Request, FHttpResponsePtr HttpResponse, bool bConnectedSuccessfully)
 		{
 			if (!bConnectedSuccessfully)
 			{
@@ -170,6 +216,7 @@ void FUpdateService::InstallLatestVersion()
 				{
 					UE_LOGF(LogSubmitTool, Warning, "Unable to connect to horde. Connection error, no response.");
 				}
+				OnUpdateFinished.Broadcast(false);
 				return;
 			}
 
@@ -186,6 +233,7 @@ void FUpdateService::InstallLatestVersion()
 					if (Num == 0)
 					{
 						UE_LOGF(LogSubmitTool, Warning, "Unable to retrieve latest deployment from Horde.");
+						OnUpdateFinished.Broadcast(false);
 						return;
 					}
 
@@ -205,6 +253,10 @@ void FUpdateService::InstallLatestVersion()
 					}
 
 					const FString& LatestVersion = DeploymentList.Deployments[Latest].Id;
+					if (!LatestVersion.IsEmpty())
+					{
+						RemoteVersion = LatestVersion;
+					}
 
 					UE_LOGF(LogSubmitTool, Display, "Local SubmitTool version: %ls.", *GetLocalVersion());
 					UE_LOGF(LogSubmitTool, Display, "Latest SubmitTool version available on Horde: %ls.", *LatestVersion);
@@ -212,14 +264,26 @@ void FUpdateService::InstallLatestVersion()
 					if (LatestVersion != GetLocalVersion())
 					{
 						UE_LOGF(LogSubmitTool, Display, "Submit Tool needs to be updated.");
-						this->DownloadLatestVersion(DeployId, LatestVersion);
+						this->DownloadLatestVersion(DeployId, LatestVersion, InMode);
+					}
+					else
+					{
+						// Reachable when the version moved between the caller's check and this fetch.
+						UE_LOGF(LogSubmitTool, Display, "Submit Tool is already on version %ls, nothing to download.", *LatestVersion);
+						OnUpdateFinished.Broadcast(true);
 					}
 				}
 				else
 				{
 					UE_LOGF(LogSubmitTool, Warning, "Unable to fetch latest Submmit Tool deployment. Failed with code %d", HttpResponse->GetResponseCode());
 					UE_LOGF(LogSubmitToolDebug, Warning, "Unable to fetch latest Submmit Tool deployment. Failed with code %d\nResponse: %ls", HttpResponse->GetResponseCode(), *HttpResponse->GetContentAsString());
+					OnUpdateFinished.Broadcast(false);
 				}
+			}
+			else
+			{
+				UE_LOGF(LogSubmitTool, Warning, "Unable to fetch latest Submmit Tool deployment, no response.");
+				OnUpdateFinished.Broadcast(false);
 			}
 		});
 
@@ -299,9 +363,9 @@ const FString& FUpdateService::GetLatestVersion(bool bForce)
 
 const FString& FUpdateService::GetLocalVersion()
 {
-	if (LocalVersion.IsEmpty() && FPaths::FileExists(this->AutoUpdateParameters.LocalVersionFile))
+	if (LocalVersion.IsEmpty() && FPaths::FileExists(LocalVersionFile))
 	{
-		FFileHelper::LoadFileToString(LocalVersion, *this->AutoUpdateParameters.LocalVersionFile);
+		FFileHelper::LoadFileToString(LocalVersion, *LocalVersionFile);
 			
 		LocalVersion = LocalVersion
 			.TrimStartAndEnd()
@@ -330,13 +394,13 @@ void FUpdateService::SaveLocalVersionToFile() const
 {
 	if(!LocalVersion.IsEmpty())
 	{
-		UE_LOGF(LogSubmitToolDebug, Log, "Saving current version to file %ls", *AutoUpdateParameters.LocalVersionFile);
-		FFileHelper::SaveStringToFile(LocalVersion, *this->AutoUpdateParameters.LocalVersionFile);
+		UE_LOGF(LogSubmitToolDebug, Log, "Saving current version to file %ls", *LocalVersionFile);
+		FFileHelper::SaveStringToFile(LocalVersion, *LocalVersionFile);
 	}
 }
 
 
-bool FUpdateService::DownloadLatestVersion(const FString& InDeployId, const FString& InLatestVersion)
+bool FUpdateService::DownloadLatestVersion(const FString& InDeployId, const FString& InLatestVersion, EUpdateMode InMode)
 {
 	UE_LOGF(LogSubmitTool, Display, "Downloading latest Submit Tool version: %ls.", *InLatestVersion);
 
@@ -346,15 +410,15 @@ bool FUpdateService::DownloadLatestVersion(const FString& InDeployId, const FStr
 	this->DownloadRequest->SetURL(Url);
 	this->DownloadRequest->SetVerb(TEXT("GET"));
 
-	IFileManager::Get().Delete(*this->AutoUpdateParameters.LocalDownloadZip, false, true, true);
+	IFileManager::Get().Delete(*LocalDownloadZip, false, true, true);
 
-	this->DownloadFile = IFileManager::Get().CreateFileWriter(*this->AutoUpdateParameters.LocalDownloadZip, EFileWrite::FILEWRITE_AllowRead);
+	this->DownloadFile = IFileManager::Get().CreateFileWriter(*LocalDownloadZip, EFileWrite::FILEWRITE_AllowRead);
 
 	FHttpRequestStreamDelegateV2 StreamDelegate;
 	StreamDelegate.BindLambda([this](void* InDataPtr, int64& InOutLength) {this->OnProcessDownloadRequestStream(InDataPtr, InOutLength); });
 	this->DownloadRequest->SetResponseBodyReceiveStreamDelegateV2(StreamDelegate);
 
-	this->DownloadRequest->OnProcessRequestComplete().BindLambda([this, InLatestVersion](FHttpRequestPtr Request, FHttpResponsePtr HttpResponse, bool bConnectedSuccessfully)
+	this->DownloadRequest->OnProcessRequestComplete().BindLambda([this, InLatestVersion, InMode](FHttpRequestPtr Request, FHttpResponsePtr HttpResponse, bool bConnectedSuccessfully)
 		{
 			if (!bConnectedSuccessfully)
 			{
@@ -368,6 +432,7 @@ bool FUpdateService::DownloadLatestVersion(const FString& InDeployId, const FStr
 					DownloadErrorMessage = FString::Printf(TEXT("Unable to download latest Submit Tool deployment. Unknown Error."));
 					UE_LOGF(LogSubmitTool, Warning, "Unable to connect to horde. Connection error, no response.");
 				}
+				OnUpdateFinished.Broadcast(false);
 				return;
 			}
 
@@ -383,19 +448,30 @@ bool FUpdateService::DownloadLatestVersion(const FString& InDeployId, const FStr
 				if (EHttpResponseCodes::IsOk(HttpResponse->GetResponseCode()))
 				{
 					LatestVersionDownloaded = InLatestVersion;
-					this->StartAutoUpdateScript();
+					bool bLaunched = true;
+					if (InMode == EUpdateMode::RelaunchAfterUpdate)
+					{
+						bLaunched = StartAutoUpdateScript(/*bInAllowRelaunch*/ true) != 0;
+						if (!bLaunched)
+						{
+							DownloadErrorMessage = TEXT("Could not start the update script. See logs for more info.");
+						}
+					}
+					OnUpdateFinished.Broadcast(bLaunched);
 				}
 				else
 				{
 					DownloadErrorMessage = FString::Printf(TEXT("Unable to download latest Submit Tool deployment. Failed with code %d, See Logs for more info."), HttpResponse->GetResponseCode());
 					UE_LOGF(LogSubmitTool, Warning, "Unable to download latest Submit Tool deployment. Failed with code %d", HttpResponse->GetResponseCode());
 					UE_LOGF(LogSubmitToolDebug, Warning, "Unable to download latest Submit Tool deployment. Failed with code %d\nResponse: %ls", HttpResponse->GetResponseCode(), *HttpResponse->GetContentAsString());
+					OnUpdateFinished.Broadcast(false);
 				}
 			}
 			else
 			{
 				DownloadErrorMessage = FString::Printf(TEXT("Unable to download latest Submit Tool deployment. Unknown Error."));
 				UE_LOGF(LogSubmitTool, Warning, "Unable to connect to horde. Connection error, no response.");
+				OnUpdateFinished.Broadcast(false);
 			}
 		});
 

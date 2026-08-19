@@ -1,8 +1,7 @@
 #!/bin/sh
 
-# Drop any inherited copies so these stay plain shell variables and are not
-# exported into the SubmitTool process launched at the end of this script.
-unset zip folder name version versionfile executable rootdir
+# Drop any inherited copies so these stay plain shell variables.
+unset zip folder name version versionfile executable rootdir relaunch
 
 zip=$1; shift
 folder=$1; shift
@@ -11,6 +10,12 @@ version=$1; shift
 versionfile=$1; shift
 executable=$1; shift
 rootdir=$1; shift
+relaunch=$1
+if [ "$relaunch" = "0" ] || [ "$relaunch" = "1" ]; then
+    shift
+else
+    relaunch=1
+fi
 
 executableargs=""
 for var in "$@"
@@ -35,4 +40,6 @@ versiondir=${versionfile%/*}
 mkdir -p "$versiondir"
 printf '%s' "$version" > $versionfile
 
-nohup "$executable" $executableargs -root-dir "$rootdir" > /dev/null 2>&1 &
+if [ "$relaunch" = "1" ]; then
+    nohup "$executable" $executableargs -root-dir "$rootdir" > /dev/null 2>&1 &
+fi

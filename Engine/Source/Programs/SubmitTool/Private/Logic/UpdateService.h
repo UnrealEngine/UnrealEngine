@@ -10,6 +10,16 @@
 class IHttpRequest;
 class FSubmitToolServiceProvider;
 
+enum class EUpdateMode : uint8
+{
+	// Download, then launch the swap script from the download callback and let it restart SubmitTool
+	// with the arguments this instance was given.
+	RelaunchAfterUpdate,
+	// Download only. The caller launches the script itself via LaunchStagedUpdate() and nothing is
+	// restarted.
+	StageOnly,
+};
+
 class FUpdateService final: public ISubmitToolService
 {
 public:
@@ -22,16 +32,26 @@ public:
 	const FString& GetDeployId();
 	const FString& GetLocalVersion();
 	const FString& GetLatestVersion(bool bForce = false);
+	const FString& GetDownloadedVersion() const { return LatestVersionDownloaded; }
 
-	void InstallLatestVersion();
+	void InstallLatestVersion(EUpdateMode InMode = EUpdateMode::RelaunchAfterUpdate);
 	void Cancel();
+
+	// Launches the swap script for a StageOnly install and returns its process id, 0 if it did not
+	// start. The script kills SubmitTool by name and overwrites the install folder, so call this once
+	// the caller is done with the current binary.
+	uint32 LaunchStagedUpdate();
+
+	// Broadcast once per InstallLatestVersion call, from every path that ends the attempt.
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnUpdateFinished, bool /*bSuccess*/);
+	FOnUpdateFinished OnUpdateFinished;
 
 	const FString GetDownloadMessage();
 
 private:
-	bool DownloadLatestVersion(const FString& DeployId, const FString& LatestVersion);
+	bool DownloadLatestVersion(const FString& DeployId, const FString& LatestVersion, EUpdateMode InMode);
 	FString GetSubmitToolArgs() const;
-	void StartAutoUpdateScript();
+	uint32 StartAutoUpdateScript(bool bInAllowRelaunch);
 	void SaveLocalVersionToFile() const;
 
 	void OnProcessDownloadRequestStream(void* InDataPtr, int64& InOutLength);
@@ -47,6 +67,11 @@ private:
 	long Downloaded = 0;
 
 	FString LatestVersionDownloaded;
+
+	const FString DeployIdFilePath;
+	const FString LocalDownloadZip;
+	const FString LocalVersionFile;
+	const FString LocalAutoUpdateScript;
 
 	FString DeployId;
 	FString LocalVersion;

@@ -7,7 +7,10 @@ $version=$args[3]
 $versionfile=$args[4]
 $executable=$args[5]
 $rootdir=$args[6]
-$executableargs=$args[6..($args.Length-1)]
+$relaunch=$args[7]
+$firstarg=8
+if ($relaunch -ne "0" -and $relaunch -ne "1") { $relaunch="1"; $firstarg=7 }
+if ($args.Length -gt $firstarg) { $executableargs=$args[$firstarg..($args.Length-1)] } else { $executableargs=@() }
 
 Write-Host "ZIP: $($zip)"
 Write-Host "FOLDER: $($folder)"
@@ -16,6 +19,7 @@ Write-Host "VERSION: $($version)"
 Write-Host "VERSION FILE: $($versionfile)"
 Write-Host "EXE: $($executable)"
 Write-Host "ROOTDIR: $($rootdir)"
+Write-Host "RELAUNCH: $($relaunch)"
 Write-Host "ARGS: $($executableargs)"
 
 Write-Host "Waiting 2 seconds to allow $($name) to close"
@@ -39,5 +43,9 @@ if (!(Test-Path $versionfile)) {
 }
 Add-Content $versionfile $version
 
-Write-Host "Invoking $($executable) with arguments: $($executableargs)"
-& "$executable" $executableargs -root-dir "$rootdir"
+if ($relaunch -eq "1") {
+    Write-Host "Invoking $($executable) with arguments: $($executableargs)"
+    & "$executable" $executableargs -root-dir "$rootdir"
+} else {
+    Write-Host "Update complete, not relaunching $($name)."
+}

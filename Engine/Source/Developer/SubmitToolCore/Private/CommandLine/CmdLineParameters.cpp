@@ -210,11 +210,33 @@ bool FCmdLineParameters::ValidateParameters() const
 		}
 	}
 
+	const bool bHasUpdate = Contains(FSubmitToolCmdLine::Update);
+	const bool bHasValidate = Contains(FSubmitToolCmdLine::Validate);
+
 	FString HeadlessOnlyValue;
-	if (!Contains(FSubmitToolCmdLine::Validate)
-		&& (GetValue(FSubmitToolCmdLine::AcceptFailed, HeadlessOnlyValue) || GetValue(FSubmitToolCmdLine::EventsFile, HeadlessOnlyValue)))
+	if (!bHasValidate && GetValue(FSubmitToolCmdLine::AcceptFailed, HeadlessOnlyValue))
 	{
-		UE_LOGF(LogSubmitTool, Error, "'-%ls' and '-%ls' require '-validate'.", *FSubmitToolCmdLine::AcceptFailed, *FSubmitToolCmdLine::EventsFile);
+		UE_LOGF(LogSubmitTool, Error, "'-%ls' requires '-%ls'.", *FSubmitToolCmdLine::AcceptFailed, *FSubmitToolCmdLine::Validate);
+		bIsValid = false;
+	}
+
+	if (!bHasValidate && !bHasUpdate && GetValue(FSubmitToolCmdLine::EventsFile, HeadlessOnlyValue))
+	{
+		UE_LOGF(LogSubmitTool, Error, "'-%ls' requires '-%ls' or '-%ls'.",
+			*FSubmitToolCmdLine::EventsFile, *FSubmitToolCmdLine::Validate, *FSubmitToolCmdLine::Update);
+		bIsValid = false;
+	}
+
+	// -update triggers a binary update and runs nothing else, so it cannot be combined with a validation
+	// run or its options. -events-file is shared: both modes report through it.
+	if (bHasUpdate
+		&& (bHasValidate
+			|| Contains(FSubmitToolCmdLine::AutoSubmit)
+			|| GetValue(FSubmitToolCmdLine::AcceptFailed, HeadlessOnlyValue)))
+	{
+		UE_LOGF(LogSubmitTool, Error, "'-%ls' cannot be combined with '-%ls', '-%ls' or '-%ls'.",
+			*FSubmitToolCmdLine::Update, *FSubmitToolCmdLine::Validate, *FSubmitToolCmdLine::AutoSubmit,
+			*FSubmitToolCmdLine::AcceptFailed);
 		bIsValid = false;
 	}
 

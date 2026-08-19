@@ -374,27 +374,6 @@ struct FAutoUpdateParameters
 
 	UPROPERTY()
 	bool bIsAutoUpdateOn = false;
-
-	UPROPERTY()
-	FString AutoUpdateScript;
-
-	UPROPERTY()
-	FString LocalAutoUpdateScript;
-
-	UPROPERTY()
-	FString AutoUpdateCommand;
-
-	UPROPERTY()
-	FString AutoUpdateArgs;
-
-	UPROPERTY()
-	FString DeployIdFilePath;
-
-	UPROPERTY()
-	FString LocalDownloadZip;
-
-	UPROPERTY()
-	FString LocalVersionFile;
 };
 
 struct FSubmitToolParameters

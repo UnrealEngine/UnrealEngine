@@ -5,14 +5,13 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "CommandLine/CmdLineParameters.h"
 #include "Configuration/Configuration.h"
-#include "Containers/StringConv.h"
 #include "Containers/Ticker.h"
 #include "CoreGlobals.h"
 #include "Dom/JsonObject.h"
-#include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
+#include "HeadlessEventStream.h"
 #include "HttpManager.h"
 #include "HttpModule.h"
 #include "Internationalization/Regex.h"
@@ -21,139 +20,53 @@
 #include "Logic/Validators/ValidatorBase.h"
 #include "Logic/Validators/ValidatorDefinition.h"
 #include "Misc/CoreDelegates.h"
-#include "Misc/DateTime.h"
 #include "Models/ModelInterface.h"
-#include "Policies/CondensedJsonPrintPolicy.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
-#include "Serialization/JsonSerializer.h"
-#include "Serialization/JsonWriter.h"
 #include "Stats/StatsSystem.h"
 
-// -validate support: machine-readable JSON Lines event stream (-events-file=<path>). One JSON
-// object per line, flushed per event, so an agent can tail it live or read it whole at exit.
-// Lines are UTF-8 JSONL and carry an envelope of {event, seq, utc}; `seq` is a 0-based counter
-// stamped at emit time. The stream opens with "session_start" and ends with "result".
-//
-// Schema (schema_version 1). Envelope on every event: {event, seq, utc(ISO-8601 Z)}.
-//   session_start      + {schema_version, tool, mode, cl, state}
-//   session_state      + {from, to}                    app-state transition
-//   validation_start   + {}
-//   validator_finished + {id, name, state, required, duration_s, errors[], warnings[]}
-//   submit_start       + {}                            only with -auto-submit
-//   result             + {schema_version, cl, stream, verdict, exit_code, submittable,
-//                         summary, required_failed, optional_failed, skipped,
-//                         submitted_cl?, validators[]}
-//
-// `state` on validator_finished and result.validators[] is the validator status; session_start's
-// `state` and session_state's `from`/`to` are app states, drawn from a different set of values.
-// `required` mirrors the validator's IsRequired flag, which is narrower than what gates submission:
-// an optional validator marked bRequireCompleteWhenOptional also blocks it. Read `submittable`
-// (result) for that. `verdict`
-// is one of GREEN | GREEN_WITH_WARNINGS | VALIDATION_FAILED | SESSION_ERRORED | TIMEOUT |
-// SUBMITTED | SUBMIT_FAILED | SUBMIT_TIMEOUT | NOT_SUBMITTED. `exit_code` is 0-6; more than one
-// verdict can map to the same code, so read `verdict` when the distinction matters.
-// result.validators[] lists {id, name, state, required}; not-applicable and disabled validators are
-// omitted from it and counted in `skipped` instead. The actionable findings live
-// on each validator's validator_finished event. Each finding in errors[]/warnings[] is
-// {file, line, severity, category?, text} - decomposed from the validator's canonical
-// "<path>(<line>): <severity>: [<category>: ]<text>" message so consumers never regex the log;
-// a message that doesn't match falls back to {text}. `category` is heuristic: a message whose text
-// begins with a "word: " token can report that token as the category. `summary` (result) is a
-// one-line recap.
-class FHeadlessEventStream
+static TSharedRef<FJsonObject> ParseValidatorMessage(const FString& InMessage)
 {
-public:
-	explicit FHeadlessEventStream(const FString& InPath)
+	TSharedRef<FJsonObject> Msg = MakeShared<FJsonObject>();
+
+	// Some validators prefix each message with a "[Validator Name] " tag, e.g.
+	// "[Review] <file>(<line>): error: logic: ...". Strip it before parsing so the tag neither
+	// folds into the file capture nor leaks into `text` on the unstructured fallback below.
+	// Keep the original when nothing follows the tag, rather than emitting an empty `text`.
+	FString Message = InMessage;
+	int32 CloseBracket = INDEX_NONE;
+	if (Message.StartsWith(TEXT("[")) && Message.FindChar(TEXT(']'), CloseBracket))
 	{
-		if (!InPath.IsEmpty())
+		FString Remainder = Message.RightChop(CloseBracket + 1);
+		Remainder.TrimStartInline();
+		if (!Remainder.IsEmpty())
 		{
-			Writer.Reset(IFileManager::Get().CreateFileWriter(*InPath, FILEWRITE_AllowRead));
-			if (!Writer.IsValid())
-			{
-				UE_LOGF(LogSubmitTool, Error, "Headless -validate: could not open events file '%ls'.", *InPath);
-				bOpenFailed = true;
-			}
+			Message = MoveTemp(Remainder);
 		}
 	}
 
-	bool HasOpenFailed() const { return bOpenFailed; }
-
-	void Emit(const TSharedRef<FJsonObject>& Event)
+	// <file>(<line>): <severity>: [<category>: ]<text> - category is optional (compiler-style lines
+	// omit it), severity/category may contain digits or hyphens, and the file capture is non-greedy
+	// so a "(123):" inside the message text isn't folded into it.
+	const FRegexPattern Pattern(TEXT("^(.+?)\\((\\d+)\\): ([A-Za-z][\\w-]*): (?:([A-Za-z][\\w-]*): )?(.*)$"));
+	FRegexMatcher Matcher(Pattern, Message);
+	if (Matcher.FindNext())
 	{
-		if (!Writer.IsValid())
+		Msg->SetStringField(TEXT("file"), Matcher.GetCaptureGroup(1));
+		Msg->SetNumberField(TEXT("line"), FCString::Atoi(*Matcher.GetCaptureGroup(2)));
+		Msg->SetStringField(TEXT("severity"), Matcher.GetCaptureGroup(3));
+		const FString Category = Matcher.GetCaptureGroup(4);
+		if (!Category.IsEmpty())
 		{
-			return;
+			Msg->SetStringField(TEXT("category"), Category);
 		}
-		// Monotonic, gap-free sequence stamped at emit time: lets a consumer order events, detect a
-		// truncated stream, and dedup on replay without relying on timestamps (which can tie).
-		Event->SetNumberField(TEXT("seq"), static_cast<double>(Sequence++));
-		FString Line;
-		const TSharedRef<TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>> JsonWriter =
-			TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&Line);
-		FJsonSerializer::Serialize(Event, JsonWriter);
-		Line.AppendChar(TEXT('\n'));
-		const auto Utf8 = StringCast<UTF8CHAR>(*Line);
-		Writer->Serialize(const_cast<UTF8CHAR*>(Utf8.Get()), Utf8.Length());
-		Writer->Flush();
+		Msg->SetStringField(TEXT("text"), Matcher.GetCaptureGroup(5));
 	}
-
-	static TSharedRef<FJsonObject> MakeEvent(const TCHAR* Type)
+	else
 	{
-		TSharedRef<FJsonObject> Event = MakeShared<FJsonObject>();
-		Event->SetStringField(TEXT("event"), Type);
-		Event->SetStringField(TEXT("utc"), FDateTime::UtcNow().ToIso8601());
-		return Event;
+		Msg->SetStringField(TEXT("text"), Message);
 	}
-
-	static TSharedRef<FJsonObject> ParseMessage(const FString& InMessage)
-	{
-		TSharedRef<FJsonObject> Msg = MakeShared<FJsonObject>();
-
-		// Some validators prefix each message with a "[Validator Name] " tag, e.g.
-		// "[Review] <file>(<line>): error: logic: ...". Strip it before parsing so the tag neither
-		// folds into the file capture nor leaks into `text` on the unstructured fallback below.
-		// Keep the original when nothing follows the tag, rather than emitting an empty `text`.
-		FString Message = InMessage;
-		int32 CloseBracket = INDEX_NONE;
-		if (Message.StartsWith(TEXT("[")) && Message.FindChar(TEXT(']'), CloseBracket))
-		{
-			FString Remainder = Message.RightChop(CloseBracket + 1);
-			Remainder.TrimStartInline();
-			if (!Remainder.IsEmpty())
-			{
-				Message = MoveTemp(Remainder);
-			}
-		}
-
-		// <file>(<line>): <severity>: [<category>: ]<text> - category is optional (compiler-style lines
-		// omit it), severity/category may contain digits or hyphens, and the file capture is non-greedy
-		// so a "(123):" inside the message text isn't folded into it.
-		const FRegexPattern Pattern(TEXT("^(.+?)\\((\\d+)\\): ([A-Za-z][\\w-]*): (?:([A-Za-z][\\w-]*): )?(.*)$"));
-		FRegexMatcher Matcher(Pattern, Message);
-		if (Matcher.FindNext())
-		{
-			Msg->SetStringField(TEXT("file"), Matcher.GetCaptureGroup(1));
-			Msg->SetNumberField(TEXT("line"), FCString::Atoi(*Matcher.GetCaptureGroup(2)));
-			Msg->SetStringField(TEXT("severity"), Matcher.GetCaptureGroup(3));
-			const FString Category = Matcher.GetCaptureGroup(4);
-			if (!Category.IsEmpty())
-			{
-				Msg->SetStringField(TEXT("category"), Category);
-			}
-			Msg->SetStringField(TEXT("text"), Matcher.GetCaptureGroup(5));
-		}
-		else
-		{
-			Msg->SetStringField(TEXT("text"), Message);
-		}
-		return Msg;
-	}
-
-private:
-	TUniquePtr<FArchive> Writer;
-	int64 Sequence = 0;
-	bool bOpenFailed = false;
-};
+	return Msg;
+}
 
 static const TCHAR* LexValidationState(EValidationStates InState)
 {
@@ -187,17 +100,6 @@ static const TCHAR* LexAppState(ESubmitToolAppState InState)
 	return TEXT("unknown");
 }
 
-enum class EValidateExitCode : int32
-{
-	Passed         = 0,
-	OptionalFailed = 1,
-	RequiredFailed = 2,
-	SessionError   = 3,
-	Timeout        = 4,
-	SubmitFailed   = 5,
-	NotSubmitted   = 6,
-};
-
 static TSharedRef<FJsonObject> MakeValidatorEvent(const FValidatorBase& InValidator)
 {
 	TSharedRef<FJsonObject> Event = FHeadlessEventStream::MakeEvent(TEXT("validator_finished"));
@@ -216,7 +118,7 @@ static TSharedRef<FJsonObject> MakeValidatorEvent(const FValidatorBase& InValida
 			Seen.Add(Message, &bAlreadySeen);
 			if (!bAlreadySeen) // validators repeat messages across internal retries
 			{
-				Values.Add(MakeShared<FJsonValueObject>(FHeadlessEventStream::ParseMessage(Message)));
+				Values.Add(MakeShared<FJsonValueObject>(ParseValidatorMessage(Message)));
 			}
 		}
 		Event->SetArrayField(Field, Values);
@@ -225,6 +127,36 @@ static TSharedRef<FJsonObject> MakeValidatorEvent(const FValidatorBase& InValida
 	AddMessages(TEXT("warnings"), InValidator.GetWarningMessages());
 	return Event;
 }
+
+// -validate's event schema for -events-file=<path>; FHeadlessEventStream documents the stream
+// mechanics. The stream opens with "session_start" and ends with "result".
+//
+// Schema (schema_version 1). Envelope on every event: {event, seq, utc(ISO-8601 Z)}.
+//   session_start      + {schema_version, tool, mode, cl, state}
+//   session_state      + {from, to}                    app-state transition
+//   validation_start   + {}
+//   validator_finished + {id, name, state, required, duration_s, errors[], warnings[]}
+//   submit_start       + {}                            only with -auto-submit
+//   result             + {schema_version, cl, stream, verdict, exit_code, submittable,
+//                         summary, required_failed, optional_failed, skipped,
+//                         submitted_cl?, validators[]}
+//
+// `state` on validator_finished and result.validators[] is the validator status; session_start's
+// `state` and session_state's `from`/`to` are app states, drawn from a different set of values.
+// `required` mirrors the validator's IsRequired flag, which is narrower than what gates submission:
+// an optional validator marked bRequireCompleteWhenOptional also blocks it. Read `submittable`
+// (result) for that. `verdict`
+// is one of GREEN | GREEN_WITH_WARNINGS | VALIDATION_FAILED | SESSION_ERRORED | TIMEOUT |
+// SUBMITTED | SUBMIT_FAILED | SUBMIT_TIMEOUT | NOT_SUBMITTED. `exit_code` is 0-6; more than one
+// verdict can map to the same code, so read `verdict` when the distinction matters.
+// result.validators[] lists {id, name, state, required}; not-applicable and disabled validators are
+// omitted from it and counted in `skipped` instead. The actionable findings live
+// on each validator's validator_finished event. Each finding in errors[]/warnings[] is
+// {file, line, severity, category?, text} - decomposed from the validator's canonical
+// "<path>(<line>): <severity>: [<category>: ]<text>" message so consumers never regex the log;
+// a message that doesn't match falls back to {text}. `category` is heuristic: a message whose text
+// begins with a "word: " token can report that token as the category. `summary` (result) is a
+// one-line recap.
 
 // Drives the model with no Slate application. Validators, their incremental caching, and their
 // LogValidators output are identical to a GUI session - only the driver differs - so existing

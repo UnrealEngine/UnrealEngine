@@ -435,15 +435,6 @@ FAutoUpdateParameters FSubmitToolParametersBuilder::BuildAutoUpdateParameters(co
 			UE_LOGF(LogSubmitTool, Error, "Error loading parameter file %ls", *Errors);
 			FModelInterface::SetErrorState();
 		}
-		else
-		{
-			Output.DeployIdFilePath = FConfiguration::Substitute(Output.DeployIdFilePath);
-			Output.LocalDownloadZip = FConfiguration::Substitute(Output.LocalDownloadZip);
-			Output.LocalVersionFile = FConfiguration::Substitute(Output.LocalVersionFile);
-			Output.AutoUpdateScript = FConfiguration::Substitute(Output.AutoUpdateScript);
-			Output.LocalAutoUpdateScript = FConfiguration::Substitute(Output.LocalAutoUpdateScript);
-		}
-
 	}
 
 	return Output;

@@ -27,6 +27,7 @@ public:
 	const FString& GetProcessName() const { return ProcessName; }
 	const FString& GetExecutable() const { return Path; }
 	const FString& GetArgs() const { return Args; }
+	uint32 GetProcessId() const { return ProcessId; }
 
 	int32 ExitCode = INT32_MAX;
 	float ExecutingTime = 0;
@@ -49,6 +50,7 @@ private:
 	const bool bOwnsProcessLifetime;
 
 	TUniquePtr<FProcHandle> ProcessHandle;
+	uint32 ProcessId = 0;
 	TUniquePtr<FProcessPipes> Pipes;
 	FString OutputRemainder;
 	FString StdErrOutputRemainder;

@@ -18,6 +18,7 @@ namespace FSubmitToolCmdLine
 	const FString Validate = TEXT("validate");
 	const FString AcceptFailed = TEXT("accept-failed");
 	const FString EventsFile = TEXT("events-file");
+	const FString Update = TEXT("update");
 	const FString EnableLocks = TEXT("enablelocks");
 	const FString TestMode = TEXT("test-mode");
 	const FString WaitForDebugger = TEXT("wait-for-debugger");
@@ -80,11 +81,12 @@ namespace FSubmitToolCmdLine
 			}
 			OutValue = FString::Join(Names, TEXT(","));
 		}),
-		MakeShared<FCmdLineParameter>(EventsFile, false, TEXT("With -validate: write JSON Lines events (session state, per-validator results, final verdict) to this file, flushed per event and replaced each run. A path that cannot be opened aborts the run with exit 3 before any validator starts."), false, nullptr,
+		MakeShared<FCmdLineParameter>(EventsFile, false, TEXT("With -validate or -update: write that mode's JSON Lines events to this file, flushed per event and replaced each run. A path that cannot be opened aborts the run with exit 3."), false, nullptr,
 		[](FString& OutValue)
 		{
 			OutValue.TrimQuotesInline();
 		}),
+		MakeShared<FCmdLineParameter>(Update, false, TEXT("Check Horde for a newer SubmitTool, download it, hand the swap to the platform update script and exit. Cannot be combined with -validate, -auto-submit or -accept-failed; does not open a CL. Exit: 0 already current, 7 update staged (wait on the script then re-run to confirm it applied), 4 download timed out, 3 cannot update. With -events-file the result event carries the update script pid."), true),
 		MakeShared<FCmdLineParameter>(EnableLocks, false, TEXT("Enables lockdown files previously defined by the config by their id")),
 		MakeShared<FCmdLineParameter>(TestMode, false, TEXT("Submit tool launched to execute RPC tests."), true),
 		MakeShared<FCmdLineParameter>(WaitForDebugger, false, TEXT("Submit tool waits for a debugger to attach."), true),

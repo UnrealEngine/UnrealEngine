@@ -44,6 +44,7 @@ bool FProcessWrapper::Start(bool bWaitForExit)
 	OutputRemainder.Reset();
 	StdErrOutputRemainder.Reset();
 	ExecutingTime = 0;
+	ProcessId = 0;
 
 	if (!Pipes->Create())
 	{
@@ -63,7 +64,7 @@ bool FProcessWrapper::Start(bool bWaitForExit)
 		bLaunchDetached,
 		bLaunchesHidden,
 		bLaunchesReallyHidden,
-		nullptr,
+		&ProcessId,
 		0,
 		WorkingDir.Len() ? *WorkingDir : nullptr,
 		Pipes->GetStdOutForProcess(),
@@ -150,6 +151,7 @@ void FProcessWrapper::Cleanup()
 {
 	Pipes->Reset();
 	ProcessHandle = nullptr;
+	ProcessId = 0;
 
 	FTSTicker::RemoveTicker(TickerHandle);
 	TickerHandle = nullptr;

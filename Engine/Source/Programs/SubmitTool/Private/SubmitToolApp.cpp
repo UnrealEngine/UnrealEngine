@@ -22,6 +22,7 @@
 #include "View/SubmitToolMenu.h"
 
 #include "Models/ModelInterface.h"
+#include "HeadlessUpdate.h"
 #include "HeadlessValidate.h"
 
 #include "HAL/FileManager.h"
@@ -214,7 +215,7 @@ static int32 EngineLoop(FModelInterface* ModelInterface)
 	ModelInterface->WaitForSCCDrain();
 
 	GIsRunning = false;
-	// The GUI has no machine exit-code contract; only headless -validate carries a verdict code.
+	// The GUI has no machine exit-code contract; only the headless modes carry a verdict code.
 	return 0;
 }
 
@@ -279,11 +280,16 @@ int RunSubmitTool(const TCHAR* CommandLine)
 	const bool bHeadlessValidate = FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::Validate);
 	int32 ExitCode = 0;
 
+	UE_LOGF(LogSubmitTool, Log, "Version %ls", *FAppVersion::GetVersion());
+
 	TSharedPtr<ITelemetryService> TelemetryService;
+	if (FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::Update))
+	{
+		ExitCode = HeadlessUpdateLoop();
+	}
+	else
 	// App Scope
 	{
-		UE_LOGF(LogSubmitTool, Log, "Version %ls", *FAppVersion::GetVersion());
-		
 		// Sync up the config as early as possible
 		UE::Tasks::TTask<TUniquePtr<FModelInterface>> InitializeTask = SyncConfigAndInitializeModelInterface();
 		TUniquePtr<FSubmitToolUserPrefs> UserPrefs = FSubmitToolUserPrefs::Initialize(GetUserPrefsPath());
@@ -380,7 +386,7 @@ int RunSubmitTool(const TCHAR* CommandLine)
 	FModuleManager::Get().UnloadModulesAtShutdown();
 	FEngineLoop::AppExit();
 
-	// Only headless -validate carries a verdict; the GUI path returns 0.
+	// Only the headless modes carry a verdict; the GUI path returns 0.
 	return ExitCode;
 }
 
