@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Dataflow/DataflowVariableNodes.h"
+#include "Async/Async.h"
 #include "Dataflow/DataflowNodeFactory.h"
 #include "Dataflow/DataflowObject.h"
 #include "Dataflow/DataflowInstance.h"
@@ -41,14 +42,37 @@ FGetDataflowVariableNode::~FGetDataflowVariableNode()
 void FGetDataflowVariableNode::RegisterHandlers()
 {
 #if WITH_EDITOR
-	FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FGetDataflowVariableNode::OnObjectPropertyChanged);
+	// Route registration through the game thread; async loading runs PostSerialize off it
+	if (IsInGameThread())
+	{
+		// Bind once by weak node reference; AddSP self-releases if the node is torn down off the game thread
+		if (!FCoreUObjectDelegates::OnObjectPropertyChanged.IsBoundToObject(this))
+		{
+			FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &FGetDataflowVariableNode::OnObjectPropertyChanged);
+		}
+	}
+	else
+	{
+		const TWeakPtr<FGetDataflowVariableNode> WeakNode = SharedThis(this);
+		AsyncTask(ENamedThreads::GameThread, [WeakNode]()
+			{
+				if (const TSharedPtr<FGetDataflowVariableNode> Node = WeakNode.Pin())
+				{
+					Node->RegisterHandlers();
+				}
+			});
+	}
 #endif
 }
 
 void FGetDataflowVariableNode::UnregisterHandlers()
 {
 #if WITH_EDITOR
-	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
+	// The delegate is game thread only; the shared-pointer binding self-releases if teardown is off thread
+	if (IsInGameThread())
+	{
+		FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
+	}
 #endif
 }
 
