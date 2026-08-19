@@ -5451,12 +5451,11 @@ FReply FSequencer::OnStepBackward(FFrameNumber Increment)
 
 FReply FSequencer::OnJumpToStart()
 {
-	
-	const bool bWasPlaying = Settings->GetStopPlayingWhenJumpingToStartOrEnd() == false && (GetPlaybackStatus() == EMovieScenePlayerStatus::Playing);
+	const bool bWasPlaying = Settings->GetStopPlaybackOnScrubOrJump() == false && (GetPlaybackStatus() == EMovieScenePlayerStatus::Playing);
 
 	SetPlaybackStatus(EMovieScenePlayerStatus::Stepping);
 	SetLocalTime(UE::MovieScene::DiscreteInclusiveLower(GetTimeBounds()), ESnapTimeMode::STM_None);
-	
+
 	if (bWasPlaying)
 	{
 		SetPlaybackStatus(EMovieScenePlayerStatus::Playing);
@@ -5467,7 +5466,7 @@ FReply FSequencer::OnJumpToStart()
 
 FReply FSequencer::OnJumpToEnd()
 {
-	const bool bWasPlaying = Settings->GetStopPlayingWhenJumpingToStartOrEnd() == false && (GetPlaybackStatus() == EMovieScenePlayerStatus::Playing);
+	const bool bWasPlaying = Settings->GetStopPlaybackOnScrubOrJump() == false && (GetPlaybackStatus() == EMovieScenePlayerStatus::Playing);
 
 	SetPlaybackStatus(EMovieScenePlayerStatus::Stepping);
 	const bool bInsetDisplayFrame = ScrubStyle == ESequencerScrubberStyle::FrameBlock && Settings->GetForceWholeFrames();
@@ -6148,9 +6147,10 @@ void FSequencer::OnEndScrubbing()
 	// bWasPlayingBeforeScrubbing can't force a spurious stop/resume and the second call does nothing.
 	if (PlaybackState == EMovieScenePlayerStatus::Scrubbing)
 	{
-		// If playback was running when scrubbing started, resume it from the new (scrubbed) position
-		// rather than stopping. Playback is now only stopped via the explicit stop hotkey/button.
-		const EMovieScenePlayerStatus::Type PlaybackStatus = bWasPlayingBeforeScrubbing
+		// If the "Stop Playback when Scrubbing or Jumping" preference is enabled, always stop.
+		// Otherwise, resume playback from the new position if it was running before scrubbing started.
+		const bool bShouldResume = !Settings->GetStopPlaybackOnScrubOrJump() && bWasPlayingBeforeScrubbing;
+		const EMovieScenePlayerStatus::Type PlaybackStatus = bShouldResume
 			? EMovieScenePlayerStatus::Playing : EMovieScenePlayerStatus::Stopped;
 		SetPlaybackStatus(PlaybackStatus);
 		bWasPlayingBeforeScrubbing = false;

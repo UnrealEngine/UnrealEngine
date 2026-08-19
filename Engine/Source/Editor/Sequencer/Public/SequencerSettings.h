@@ -282,11 +282,17 @@ public:
 	/** Sets whether or not scrubing time hot key starts from cursor. */
 	UE_API void SetScrubTimeStartFromCursor(bool bInValue);
 
-	/** Gets whether or not we stop playing when jumping to start or end. */
-	UE_API bool GetStopPlayingWhenJumpingToStartOrEnd() const;
+	/** Gets whether or not we stop playing when scrubbing or jumping to start or end. */
+	UE_API bool GetStopPlaybackOnScrubOrJump() const;
 
-	/** Sets whether or not we stop playing when jumping to start or end. */
-	UE_API void SetStopPlayingWhenJumpingToStartOrEnd(bool bInValue);
+	/** Sets whether or not we stop playing when scrubbing or jumping to start or end. */
+	UE_API void SetStopPlaybackOnScrubOrJump(bool bInValue);
+
+	UE_DEPRECATED(5.8, "Use GetStopPlaybackOnScrubOrJump instead")
+	bool GetStopPlayingWhenJumpingToStartOrEnd() const { return GetStopPlaybackOnScrubOrJump(); }
+
+	UE_DEPRECATED(5.8, "Use SetStopPlaybackOnScrubOrJump instead")
+	void SetStopPlayingWhenJumpingToStartOrEnd(bool bInValue) { SetStopPlaybackOnScrubOrJump(bInValue); }
 
 	/** Gets whether or not to link the curve editor time range. */
 	UE_API bool GetLinkCurveEditorTimeRange() const;
@@ -753,9 +759,9 @@ protected:
 	UPROPERTY( config, EditAnywhere, Category=Timeline )
 	bool bAutoScrollEnabled;
 
-	/** When enabled, playing will stop when you jump to  start or end of range*/
-	UPROPERTY(config, EditAnywhere, Category = Timeline)
-	bool bStopPlayingWhenJumpingToStartOrEnd;
+	/** When enabled, playing will stop when you scrub or jump to start or end of range */
+	UPROPERTY(config, EditAnywhere, Category = Timeline, meta = (DisplayName = "Stop Playback when Scrubbing or Jumping to Start or End", ConfigKeyName = "bStopPlayingWhenJumpingToStartOrEnd"))
+	bool bStopPlaybackOnScrubOrJump;
 
 	/** When enabled, scrubbing time hotkey will move time from initial cursor position  */
 	UPROPERTY(config, EditAnywhere, Category = Timeline)
