@@ -7,7 +7,9 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 
+#include "Rigs/RigHierarchyDefines.h"
 #include "Rigs/RigHierarchyMemory.h"
+#include "Rigs/RigSpawnKey.h"
 #include "Rigs/RigReusableElementStorage.h"
 #include "AutoRTFM.h"
 #include <atomic>
@@ -57,6 +59,17 @@ public:
 
 	// Resets, then pre-reserves all per-type arrays for the counts in InElementsInfo without adding elements.
 	void Initialize(const FRigHierarchyElementsInfo& InElementsInfo);
+
+	// Returns the dense index of InKey, adding it where this run has not spawned through it before.
+	// Elements record that index to name the spawn which made them.
+	int32 FindOrAddSpawnKeyIndex(const FRigSpawnKey& InKey);
+
+	// Returns the spawn key at InIndex, or null for any index this topology does not hold.
+	// Adding a key can move the array, which makes an older pointer invalid.
+	const FRigSpawnKey* GetSpawnKey(int32 InIndex) const
+	{
+		return SpawnKeys.IsValidIndex(InIndex) ? &SpawnKeys[InIndex] : nullptr;
+	}
 
 	// Deterministic content hash from element structure (depth-order DFS, siblings sorted by key).
 	// Lazy: only recomputed when TopologyVersion changes since last call.
@@ -419,6 +432,12 @@ protected:
 
 	// Monotonically increasing counter tracking element insertion order.
 	int32 NextSpawnIndex = 0;
+
+	// The spawns this run reached, one entry per distinct spawn key, with a lookup from key to index.
+	TArray<FRigSpawnKey> SpawnKeys;
+
+	// Managed lookup from Spawn Key to Index
+	TMap<FRigSpawnKey, int32> SpawnKeyIndexLookup;
 
 	// Lazily populated query cache, keyed by a hash of the query parameters.
 	// Invalidated on topology change; mutable so const query methods can populate it.

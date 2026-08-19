@@ -21,6 +21,7 @@
 #include "Algo/Count.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "Misc/Compression.h"
+#include "Promises/RigPromiseStore.h"
 #include "UObject/ICookInfo.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigHierarchy)
@@ -7759,14 +7760,93 @@ FRigBaseElement* URigHierarchy::CreateElement(ERigElementType InElementType, con
 	return NewElement;
 }
 
+namespace UE::ControlRig::ElementInitializationHelpers
+{
+	/**
+	 * Returns the spawn currently executing, or none where this run cannot name one.
+	 *
+	 * The path is the construction entry, then the invoke site of each callable entered, then the spawning
+	 * instruction. Those three terms must stay identical to the chain built in RigPromiseByteCodeDerivation.cpp,
+	 * so that a stored promise still matches the elements it describes.
+	 */
+	static TOptional<FRigSpawnKey> FindExecutingSpawnKey(const FRigVMExtendedExecuteContext& InContext)
+	{
+		if (InContext.EntriesBeingExecuted.IsEmpty())
+		{
+			return TOptional<FRigSpawnKey>();
+		}
+
+		// Require a root entry, so a nested entry reached through a Run-Event node records no key. It carries no
+		// invoke site, so its path would equal that of every other call site of the same entry. The derivation
+		// skips InvokeEntry too, so a change must move both sides.
+		if (!InContext.bCurrentlyRunningRootEntry)
+		{
+			return TOptional<FRigSpawnKey>();
+		}
+
+		const URigVM* const VM = InContext.GetVM();
+		if (!VM)
+		{
+			return TOptional<FRigSpawnKey>();
+		}
+
+		const FRigVMByteCode& ByteCode = VM->GetByteCode();
+		const int32 EntryIndex = InContext.EntriesBeingExecuted.Last();
+		if (EntryIndex < 0 || EntryIndex >= ByteCode.NumEntries())
+		{
+			return TOptional<FRigSpawnKey>();
+		}
+
+		const FRigVMExecuteCallstack& Callstack = InContext.GetCallstack();
+
+		TArray<int32, TInlineAllocator<8>> Instructions;
+		Instructions.Reserve(Callstack.Num() + 2);
+		Instructions.Add(ByteCode.GetEntry(EntryIndex).InstructionIndex);
+
+		for (int32 FrameIndex = 0; FrameIndex < Callstack.Num(); FrameIndex++)
+		{
+			Instructions.Add(Callstack[FrameIndex].InstructionIndex);
+		}
+
+		Instructions.Add(InContext.GetInstructionIndex());
+
+		// The name of the module which is executing, taken from the prefix the context carries.
+		// GetModuleFName derives its answer from the element instead, so the two are not guaranteed to match.
+		const FString& ModulePrefix = InContext.GetPublicData<FControlRigExecuteContext>().GetRigModulePrefix();
+
+		FRigSpawnKey Spawn;
+		Spawn.ModuleName = ModulePrefix.IsEmpty() ? NAME_None : FName(*ModulePrefix.LeftChop(1));
+		Spawn.CallPath = FRigSpawnCallPath(Instructions);
+
+		return Spawn;
+	}
+}
+
 int32 URigHierarchy::InitializeElement(FRigBaseElement* InElement, const FName & InName, const FRigElementKey & InParentKey, bool bInMaintainGlobalTransform)
 {
+	using namespace UE::ControlRig::ElementInitializationHelpers;
+
 	if (InElement == nullptr || !InElement->GetKey().IsValid())
 	{
 		return INDEX_NONE;
 	}
 
 	InElement->CreatedAtInstructionIndex = ExecuteContext ? ExecuteContext->GetPublicData<>().GetInstructionIndex() : INDEX_NONE;
+
+	// IsProcedural() states that a context is installed, which is what makes reading it below safe.
+	if (UE::ControlRig::Promises::ArePromisesEnabled() &&
+		InElement->IsProcedural() &&
+		UE::ControlRig::Promises::IsPromisableElementType(InElement->GetType()))
+	{
+		if (const TOptional<FRigSpawnKey> Spawn = FindExecutingSpawnKey(*ExecuteContext))
+		{
+			// Copy-on-write must not run here. It would invalidate InElement and the caller's pointer to it. 
+			if (ensureMsgf(IsTopologyExclusivelyOwned(), TEXT("Adding a spawn key needs an exclusively owned topology. Call CopyTopologyOnWriteIfRequired() first.")))
+			{
+				InElement->SpawnKeyIndex = GetRigHierarchyTopology().FindOrAddSpawnKeyIndex(Spawn.GetValue());
+			}
+		}
+	}
 
 	FRigName DesiredName = InName;
 	URigHierarchy::SanitizeName(DesiredName, true, GetMaxNameLength());

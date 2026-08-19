@@ -35,6 +35,8 @@ void FRigHierarchyTopology::Empty()
 	ElementIndexLookup.Empty();
 	ComponentIndexLookup.Empty();
 	KeyCollectionCache.Empty();
+	SpawnKeys.Empty();
+	SpawnKeyIndexLookup.Empty();
 
 	// Destructors were called without individual frees in ResetStateImpl;
 	// bulk-free the allocator here to release all memory at once.
@@ -60,6 +62,8 @@ void FRigHierarchyTopology::Reset()
 	ElementIndexLookup.Reset();
 	ComponentIndexLookup.Reset();
 	KeyCollectionCache.Reset();
+	SpawnKeys.Reset();
+	SpawnKeyIndexLookup.Reset();
 
 	if (LocalAllocator.GetAllocatedSize() > 0)
 	{
@@ -102,6 +106,11 @@ void FRigHierarchyTopology::CopyFrom(URigHierarchy* InOwner, const URigHierarchy
 	};
 	KeyCollectionCache = InOther.KeyCollectionCache;
 	NextSpawnIndex = InOther.NextSpawnIndex;
+
+	// Element array positions and spawn indices are copied verbatim below, so the dense indices the
+	// elements record stay valid and the tables have to travel with them
+	SpawnKeys = InOther.SpawnKeys;
+	SpawnKeyIndexLookup = InOther.SpawnKeyIndexLookup;
 
 	Components = InOther.Components;
 	ComponentIndicesStorage = InOther.ComponentIndicesStorage;
@@ -856,6 +865,19 @@ void FRigHierarchyTopology::ResetStateImpl(bool bFreeMemory)
 	NextSpawnIndex = 0;
 
 	ElementsInfo.Reset();
+}
+
+int32 FRigHierarchyTopology::FindOrAddSpawnKeyIndex(const FRigSpawnKey& InKey)
+{
+	if (const int32* const ExistingIndex = SpawnKeyIndexLookup.Find(InKey))
+	{
+		return *ExistingIndex;
+	}
+
+	const int32 NewIndex = SpawnKeys.Add(InKey);
+	SpawnKeyIndexLookup.Add(InKey, NewIndex);
+
+	return NewIndex;
 }
 
 uint32 FRigHierarchyTopology::ComputeElementHash(const FRigBaseElement* InElement) const
