@@ -4,10 +4,31 @@
 #include "DirectMeshControlComponent.h"
 
 #include "SkeletalMeshDeformerHelpers.h"
+#include "SkeletalMeshSceneProxy.h"
 #include "SkeletalRenderPublic.h"
 #include "Animation/MeshDeformerInstance.h"
 #include "Engine/SkeletalMesh.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+
+namespace
+{
+	/** Scene proxy that suppresses the editor selection outline for the DMC meshes. */
+	class FDirectMeshControlSceneProxy : public FSkeletalMeshSceneProxy
+	{
+	public:
+		FDirectMeshControlSceneProxy(const USkinnedMeshComponent* Component, FSkeletalMeshRenderData* InSkelMeshRenderData)
+			: FSkeletalMeshSceneProxy(Component, InSkelMeshRenderData)
+		{
+			bWantsSelectionOutline = false;
+		}
+
+		virtual SIZE_T GetTypeHash() const override
+		{
+			static size_t UniquePointer;
+			return reinterpret_cast<size_t>(&UniquePointer);
+		}
+	};
+}
 
 void UDirectMeshControlComponent::SendRenderDynamicData_Concurrent()
 {
@@ -79,4 +100,25 @@ void UDirectMeshControlComponent::SendRenderDynamicData_Concurrent()
 	// Avoid unbound accumulation of readback requests, each readback request must be picked up by the deformer instance within the same frame or ignored otherwise
 	GeometryReadbackRequests.Reset();
 #endif // WITH_EDITORONLY_DATA 
+}
+
+FPrimitiveSceneProxy* UDirectMeshControlComponent::CreateSceneProxy()
+{
+	FSkeletalMeshRenderData* SkelMeshRenderData = GetSkeletalMeshRenderData();
+
+	const bool bUsesNanite = MeshObject && MeshObject->IsNaniteMesh() && ShouldNaniteSkin();
+
+	// mirror USkinnedMeshComponent::CreateSceneProxy's readiness check for the ordinary skeletal path so
+	// we only swap in the custom proxy when the base class would also have built FSkeletalMeshSceneProxy.
+	if (!bUsesNanite &&
+		SkelMeshRenderData &&
+		SkelMeshRenderData->LODRenderData.IsValidIndex(GetPredictedLODLevel()) &&
+		!bHideSkin &&
+		MeshObject)
+	{
+		return ::new FDirectMeshControlSceneProxy(this, SkelMeshRenderData);
+	}
+
+	// Defer Nanite, PSO-precache and not-yet-ready cases to the base implementation.
+	return Super::CreateSceneProxy();
 }
