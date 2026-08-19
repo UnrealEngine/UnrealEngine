@@ -106,13 +106,12 @@ FVariableBagBuilder::FVariableBagBuilder(const UUAFRigVMAssetEditorData* InEdito
 	const TArray<FAnimNextProgrammaticVariable>& ProgrammaticVariables = InCompileContext.GetProgrammaticVariables();
 	StructEntryInfos.Reserve(InEditorData->Entries.Num() + ProgrammaticVariables.Num());
 
-	UUAFRigVMAsset* Asset = FUtils::GetAsset<UUAFRigVMAsset>(InEditorData);
-	auto AddVariable = [Asset, InEditorData, &StructEntryInfos, &EntryInfoIndexMap, &InCompileContext](FName InName, const FAnimNextParamType& InType, EUAFVariableScope InScope, TConstArrayView<uint8> InValue, EPropertyFlags InFlags, FGuid InStableGUID)
+	auto AddVariable = [&InCompileContext, InEditorData, &StructEntryInfos, &EntryInfoIndexMap](const FUAFVariableId& InVariable, const FAnimNextParamType& InType, EUAFVariableScope InScope, TConstArrayView<uint8> InValue, EPropertyFlags InFlags)
 	{
 		const FRigVMTemplateArgumentType RigVmArgumentType = InType.ToRigVMTemplateArgument();
 		if (!RigVmArgumentType.IsValid() || RigVmArgumentType.IsUnknownType())
 		{
-			InCompileContext.GetAssetCompileContext().Error(Asset, LOCTEXT("InvalidVariableTypeFound", "@@ Variable '{0}' has unsupported variable type '{1}'"), FText::FromName(InName), FText::FromString(InType.ToString()));
+			InCompileContext.GetAssetCompileContext().VariableError(InVariable, LOCTEXT("InvalidVariableTypeFound", "has unsupported variable type '{0}'"), FText::FromString(InType.ToString()));
 			return;
 		}
 
@@ -123,29 +122,29 @@ FVariableBagBuilder::FVariableBagBuilder(const UUAFRigVMAssetEditorData* InEdito
 		}
 
 		// Check for conflicts
-		if(EntryInfoIndexMap.Contains(InName))
+		if(EntryInfoIndexMap.Contains(InVariable.Name))
 		{
-			InCompileContext.GetAssetCompileContext().Error(Asset, LOCTEXT("DuplicateVariableFound", "@@ Variable '{0}' with duplicate name found"), FText::FromName(InName));
+			InCompileContext.GetAssetCompileContext().VariableError(InVariable, LOCTEXT("DuplicateVariableFound", "has a duplicate name"));
 			return;
 		}
 
 		if(!InEditorData->CanDeclareVariableScope(InScope))
 		{
-			InCompileContext.GetAssetCompileContext().Error(Asset, LOCTEXT("DisallowedVariableScopeFound", "@@ Variable '{0}' has scope '{1}' which is not allowed on this asset type"), FText::FromName(InName), FText::FromString(UEnum::GetValueAsString(InScope)));
+			InCompileContext.GetAssetCompileContext().VariableError(InVariable, LOCTEXT("DisallowedVariableScopeFound", "has scope '{0}' which is not allowed on this asset type"), FText::FromString(UEnum::GetValueAsString(InScope)));
 			return;
 		}
 
 		int32 Index = StructEntryInfos.Add(
 			{
-				InName,
+				InVariable.Name,
 				FAnimNextParamType(InType.GetValueType(), InType.GetContainerType(), InType.GetValueTypeObject()),
 				InScope,
 				InValue,
 				InFlags,
-				InStableGUID
+				InVariable.Guid
 			});
 
-		EntryInfoIndexMap.Add(InName, Index);
+		EntryInfoIndexMap.Add(InVariable.Name, Index);
 	};
 
 	for(UUAFRigVMAssetEntry* Entry : InEditorData->Entries)
@@ -157,9 +156,7 @@ FVariableBagBuilder::FVariableBagBuilder(const UUAFRigVMAssetEditorData* InEdito
 			// Skip variables with a missing type object; otherwise the bag entry comes out malformed.
 			if(VarType.RequiresTypeObject() && VarType.GetValueTypeObject() == nullptr)
 			{
-				InCompileContext.GetAssetCompileContext().Error(Asset,
-					LOCTEXT("UnresolvedTypeForVariable", "@@ Variable '{0}' references a missing type and will be skipped."),
-					FText::FromName(VariableEntry->GetExportName()));
+				InCompileContext.GetAssetCompileContext().VariableError(*VariableEntry, LOCTEXT("UnresolvedTypeForVariable", "references a missing type and will be skipped."));
 				continue;
 			}
 
@@ -173,9 +170,7 @@ FVariableBagBuilder::FVariableBagBuilder(const UUAFRigVMAssetEditorData* InEdito
 			{
 				// A warning, not an error: an error would skip all bytecode generation and ship a no-op VM
 				// in cooked builds. The inert binding only costs that one variable its external feed.
-				InCompileContext.GetAssetCompileContext().Warning(Asset,
-					LOCTEXT("BindingRequiresInputScope", "@@ Variable '{0}' has a binding but is not Input scope. Bindings are only allowed on Input variables - set the variable's scope to Input, or clear the binding."),
-					FText::FromName(VariableEntry->GetExportName()));
+				InCompileContext.GetAssetCompileContext().VariableWarning(*VariableEntry, LOCTEXT("BindingRequiresInputScope", "has a binding but is not Input scope. Bindings are only allowed on Input variables - set the variable's scope to Input, or clear the binding."));
 			}
 
 			EPropertyFlags Flags = CPF_Edit;
@@ -189,24 +184,22 @@ FVariableBagBuilder::FVariableBagBuilder(const UUAFRigVMAssetEditorData* InEdito
 			}
 
 			AddVariable(
-				VariableEntry->GetExportName(),
+				*VariableEntry,
 				VarType,
 				Scope,
 				TConstArrayView<uint8>(VariableEntry->GetValuePtr(), VarType.GetSize()),
-				Flags,
-				VariableEntry->GetGuid());
+				Flags);
 		}
 	}
 
 	for (const FAnimNextProgrammaticVariable& Variable : ProgrammaticVariables)
 	{
 		AddVariable(
-			Variable.Name,
+			Variable,
 			Variable.Type,
 			Variable.Scope,
 			TConstArrayView<uint8>(Variable.GetValuePtr(), Variable.Type.GetSize()),
-			CPF_AdvancedDisplay | (UE::UAF::IsCrossAssetVisible(Variable.Scope) ? CPF_NativeAccessSpecifierPublic : CPF_NativeAccessSpecifierPrivate),
-			Variable.GetGuid()
+			CPF_AdvancedDisplay | (UE::UAF::IsCrossAssetVisible(Variable.Scope) ? CPF_NativeAccessSpecifierPublic : CPF_NativeAccessSpecifierPrivate)
 		);
 	}
 

@@ -32,6 +32,10 @@
 #include "Tasks/AnimNextStateTreeRigVMTaskBase.h"
 #include "TraitCore/TraitRegistry.h"
 #include "TraitCore/Trait.h"
+#include "UAFNavigationToken.h"
+#include "UAFStateTreeNavigationRequest.h"
+#include "PropertyBindingPath.h"
+#include "StructUtils/InstancedStruct.h"
 #include "AnimStateTreeTrait.h"
 #include "Entries/AnimNextSharedVariablesEntry.h"
 #include "Traits/BlendStackTrait.h"
@@ -157,20 +161,44 @@ void UAnimNextStateTree_EditorData::ForEachBindingProperty(const UStruct* InMatc
 	// Walk each state-tree node struct (condition/tasks)
 	StateTreeEditorData->VisitHierarchy([InMatchType, &InVisitor, AnimStateTree](UStateTreeState& State, UStateTreeState* /*ParentState*/)
 	{
+		// Wrap the InVisitor to allow for 'attaching' correct navigation request type and data
+		auto VisitNode = [InMatchType, &InVisitor, AnimStateTree, &State](FStateTreeEditorNode& Node)
+		{
+			const FGuid NodeID = Node.GetNodeID();
+			UStateTreeState* StatePtr = &State;
+			UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(Node.Node, InMatchType, [&InVisitor, StatePtr, NodeID](const void* NodeMemory, const UE::UAF::UncookedOnly::FUAFBindingSite& Site)
+			{
+				UE::UAF::UncookedOnly::FUAFBindingSite NavigableSite = Site;
+
+				NavigableSite.BuildNavigationRequest = [StatePtr, NodeID, PropertyPath = Site.PropertyPath]() -> TInstancedStruct<FWorkspaceNavigationRequest>
+				{
+					FPropertyBindingPath BindingPath(NodeID);
+					BindingPath.FromString(PropertyPath);
+
+					FUAFStateTreeNavigationRequest Request;
+					Request.BindingPath = BindingPath;
+					Request.NavigationObject = StatePtr;
+					return TInstancedStruct<FUAFStateTreeNavigationRequest>::Make(Request);
+				};
+
+				InVisitor(NodeMemory, NavigableSite);
+			}, AnimStateTree);
+		};
+
 		for (FStateTreeEditorNode& Node : State.EnterConditions)
 		{
-			UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(Node.Node, InMatchType, InVisitor, AnimStateTree);
+			VisitNode(Node);
 		}
 		for (FStateTreeTransition& Transition : State.Transitions)
 		{
 			for (FStateTreeEditorNode& Node : Transition.Conditions)
 			{
-				UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(Node.Node, InMatchType, InVisitor, AnimStateTree);
+				VisitNode(Node);
 			}
 		}
 		for (FStateTreeEditorNode& Node : State.Tasks)
 		{
-			UE::UAF::UncookedOnly::BindingPropertyUtils::Visit(Node.Node, InMatchType, InVisitor, AnimStateTree);
+			VisitNode(Node);
 		}
 		return EStateTreeVisitor::Continue;
 	});

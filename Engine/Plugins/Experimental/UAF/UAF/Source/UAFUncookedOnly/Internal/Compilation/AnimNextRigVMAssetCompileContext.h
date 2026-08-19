@@ -8,12 +8,37 @@
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "Compilation/AnimNextProgrammaticFunctionHeader.h"
 #include "Variables/AnimNextProgrammaticVariable.h"
+#include "Variables/IAnimNextRigVMVariableInterface.h"
 #include "AnimNextFunctionReference.h"
 
 #define UE_API UAFUNCOOKEDONLY_API
 
 class URigVMGraph;
 class UUAFRigVMAssetEditorData;
+
+struct FUAFVariableId
+{
+	FUAFVariableId(FName InName, const FGuid& InGuid = FGuid())
+		: Name(InName)
+		, Guid(InGuid)
+	{
+	}
+
+	FUAFVariableId(const IUAFRigVMVariableInterface& InVariable)
+		: Name(InVariable.GetVariableName())
+		, Guid(InVariable.GetGuid())
+	{
+	}
+
+	FUAFVariableId(const FAnimNextProgrammaticVariable& InVariable)
+		: Name(InVariable.Name)
+		, Guid(InVariable.GetGuid())
+	{
+	}
+
+	FName Name;
+	FGuid Guid;
+};
 
 /**
  * Struct holding temporary compilation info for a single RigVM asset
@@ -69,8 +94,44 @@ public:
 	
 	UE_API void Message(TSharedRef<FTokenizedMessage> InMessage) const;
 
+	// The variable's name leads the message as a clickable subject, so Format should continue it ("has unsupported variable type '{0}'").
+	template<typename... ArgTypes>
+	void VariableError(const FUAFVariableId& InVariable, FTextFormat Format, ArgTypes... Args) const
+	{
+		EmitVariableDiagnostic(EMessageSeverity::Error, InVariable, FormatVariableMessage(Format, Args...));
+	}
+
+	template<typename... ArgTypes>
+	void VariableWarning(const FUAFVariableId& InVariable, FTextFormat Format, ArgTypes... Args) const
+	{
+		EmitVariableDiagnostic(EMessageSeverity::Warning, InVariable, FormatVariableMessage(Format, Args...));
+	}
+
+	template<typename... ArgTypes>
+	void VariableInfo(const FUAFVariableId& InVariable, FTextFormat Format, ArgTypes... Args) const
+	{
+		EmitVariableDiagnostic(EMessageSeverity::Info, InVariable, FormatVariableMessage(Format, Args...));
+	}
+
 private:
+	
+	template<typename... ArgTypes>
+	static FText FormatVariableMessage(const FTextFormat& InFormat, ArgTypes... Args)
+	{
+		// Sidestep ::Format static assert with zero-sized args (no-parameter messages)
+		if constexpr (sizeof...(Args) == 0)
+		{
+			return InFormat.GetSourceText();
+		}
+		else
+		{
+			return FText::Format(InFormat, Args...);
+		}
+	}
+
 	UE_API void Message(EMessageSeverity::Type Severity, UObject* Object, const FText& Message) const;
+
+	UE_API void EmitVariableDiagnostic(EMessageSeverity::Type InSeverity, const FUAFVariableId& InVariable, const FText& InMessage) const;
 #endif // WITH_EDITOR
 
 public:

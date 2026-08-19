@@ -12,6 +12,7 @@
 enum class EAnimNextEditorDataNotifType : uint8;
 class UUAFRigVMAsset;
 struct FWorkspaceOutlinerItemExport;
+struct FWorkspaceNavigationRequest;
 class SPositiveActionButton;
 class UUAFRigVMAssetEditorData;
 
@@ -38,10 +39,12 @@ class SVariablesView : public SCompoundWidget
 private:
 	void HandleFocusedDocumentChanged(const UE::Workspace::FWorkspaceDocument& InDocument) const;	
 	void OnEditorDataModified(UUAFRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject) const;
+	void HandleNavigateToObject(UObject* InObject, const TInstancedStruct<FWorkspaceNavigationRequest>& InRequest);
 
 private:
 	friend struct FAnimNextVariablesTabSummoner;
 	TSharedPtr<SCommonOutliner> VariablesOutliner;
+	TWeakPtr<UE::Workspace::IWorkspaceEditor> WeakWorkspaceEditor;
 };
 
 struct FAnimNextVariablesTabSummoner : public FWorkflowTabFactory

@@ -34,6 +34,10 @@
 namespace UE::UAF::Layering
 {
 
+void SLayerStack::PrivateRegisterAttributes(FSlateAttributeInitializer&)
+{
+}
+
 bool FLayerProviderStructFilter::IsStructAllowed(const FStructViewerInitializationOptions&, const UScriptStruct* InStruct, TSharedRef<FStructViewerFilterFuncs>)
 {
 	if (InStruct == nullptr || BaseStruct == nullptr || InStruct == BaseStruct
@@ -586,6 +590,15 @@ void SLayerStack::OnLayerSelectionChanged(const TWeakObjectPtr<UUAFLayer> Select
 	else
 	{
 		LayerListView->ClearSelection();
+	}
+}
+
+void SLayerStack::SelectLayer(UUAFLayer* InLayer) const
+{
+	if (LayerListView.IsValid() && InLayer != nullptr)
+	{
+		// Mouse-click signalling is what syncs the details panel.
+		LayerListView->SetSelection(InLayer, ESelectInfo::OnMouseClick);
 	}
 }
 

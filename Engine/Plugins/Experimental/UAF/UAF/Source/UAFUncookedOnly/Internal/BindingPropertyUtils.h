@@ -8,6 +8,8 @@
 #include "HAL/Platform.h"
 #include "UObject/NameTypes.h"
 #include "Variables/AnimNextVariableReference.h"
+#include "StructUtils/InstancedStruct.h"
+#include "WorkspaceNavigation.h"
 
 #define UE_API UAFUNCOOKEDONLY_API
 
@@ -66,6 +68,9 @@ namespace UE::UAF::UncookedOnly
 
 		// FProperty representing the BindableValue, nullptr for a pin-struct root.
 		const FProperty* Property = nullptr;
+
+		// Optional: if unset it will fall back to FWorkspaceNavigationRequest::MakeForDetails
+		TFunction<TInstancedStruct<FWorkspaceNavigationRequest>()> BuildNavigationRequest;
 	};
 
 	using FBindableVisitor = TFunctionRef<void(const void* NodeMemory, const FUAFBindingSite& Site)>;

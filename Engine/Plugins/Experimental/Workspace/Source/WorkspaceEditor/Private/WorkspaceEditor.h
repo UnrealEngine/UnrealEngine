@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/TimerHandle.h"
 #include "StructUtils/InstancedStruct.h"
 #include "IWorkspaceEditor.h"
 #include "IWorkspaceEditorModule.h"
@@ -99,6 +100,10 @@ private:
 	virtual void OpenAssets(TConstArrayView<FAssetData> InAssets) override;
 	virtual void OpenExports(TConstArrayView<FWorkspaceOutlinerItemExport> InExports, TOptional<FDocumentTracker::EOpenDocumentCause> OpenCauseOverride) override;
 	virtual void OpenObjects(TConstArrayView<UObject*> InObjects, TOptional<FDocumentTracker::EOpenDocumentCause> OpenCauseOverride) override;
+	virtual void NavigateToObject(UObject* InObject, const TInstancedStruct<FWorkspaceNavigationRequest>& InRequest) override;
+	virtual FOnNavigateToObject& OnNavigateToObject() override { return OnNavigateToObjectDelegate; }
+	virtual void ClearPendingNavigationRequest() override { PendingNavigationRequest.Reset(); PendingNavigationObject.Reset(); }
+	virtual const TInstancedStruct<FWorkspaceNavigationRequest>& GetPendingNavigationRequest() const override { return PendingNavigationRequest; }
 	virtual void GetOpenedAssetsOfClass(TSubclassOf<UObject> InClass, TArray<UObject*>& OutObjects) const override;
 	virtual void GetAssets(TArray<FAssetData>& OutAssets, bool bIncludeAssetReferences = false) const override;
 	virtual void CloseObjects(TConstArrayView<UObject*> InObjects) override;
@@ -138,6 +143,18 @@ private:
 
 	TSharedPtr<SDockTab> OpenDocument(const UObject* InForObject, FDocumentTracker::EOpenDocumentCause InCause);
 	TSharedPtr<SDockTab> OpenDocument(const UObject* InForObject, const FWorkspaceOutlinerItemExport& InExport, FDocumentTracker::EOpenDocumentCause InCause);
+	TSharedPtr<SDockTab> OpenObjectDocument(UObject* InObject, FDocumentTracker::EOpenDocumentCause InCause);
+
+	void ResolvePendingDetailsNavigation();
+	void SetPendingNavigationRequest(UObject* InObject, const TInstancedStruct<FWorkspaceNavigationRequest>& InRequest)
+	{
+		PendingNavigationRequest = InRequest;
+		PendingNavigationObject = InObject;
+		NumPendingDetailsNavigationAttempts = 0;
+	}
+
+	void ScrollDetailsToProperty(const FPropertyPath& InPropertyPath);
+	static bool FindMatchingPropertyPathAndNodeInTree(TConstArrayView<TSharedRef<IDetailTreeNode>> InTreeNodes, TConstArrayView<FName> InPropertyPath, TSharedPtr<FPropertyPath>& OutPropertyPath, TSharedPtr<IDetailTreeNode>& OutTreeNode);
 
 	void RecordDocumentState(const TInstancedStruct<FWorkspaceDocumentState>& InState) const;
 
@@ -189,6 +206,15 @@ private:
 	TUniquePtr<IWorkspaceViewportController> ActiveViewportController;
 	TObjectPtr<UWorkspaceViewportSceneDescription> SceneDescription;
 	FSoftObjectPath ViewportPinnedAssetPath;
+
+	FOnNavigateToObject OnNavigateToObjectDelegate;
+
+	// Navigation request and associated object
+	TInstancedStruct<FWorkspaceNavigationRequest> PendingNavigationRequest;
+	TWeakObjectPtr<UObject> PendingNavigationObject;
+
+	int32 NumPendingDetailsNavigationAttempts = 0;
+	FTimerHandle DetailsHighlightClearTimerHandle;
 };
 
 }

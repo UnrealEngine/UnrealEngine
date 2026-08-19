@@ -72,11 +72,21 @@ bool UAnimNextAssetFindReplaceVariables::ShouldFilterOutAsset(const FAssetData& 
 		{
 			if (const UObject* FocusedObject = SharedWorkspaceEditor->GetFocusedWorkspaceDocument().Object)
 			{
-				if (InAssetData.GetSoftObjectPath() != FSoftObjectPath(FocusedObject->GetTypedOuter<UUAFRigVMAsset>()))
+				// A document whose object is the asset itself has no owning outer to find, so prefer the object.
+				const UUAFRigVMAsset* FocusedAsset = [FocusedObject]() -> const UUAFRigVMAsset*
+				{
+					if (const UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(FocusedObject))
+					{
+						return Asset;
+					}
+					return FocusedObject->GetTypedOuter<UUAFRigVMAsset>();
+				}();
+
+				if (InAssetData.GetSoftObjectPath() != FSoftObjectPath(FocusedAsset))
 				{
 					return true;
 				}
-			}	
+			}
 		}
 		else if (CurrentSearchScope == ESearchScope::Workspace)
 		{

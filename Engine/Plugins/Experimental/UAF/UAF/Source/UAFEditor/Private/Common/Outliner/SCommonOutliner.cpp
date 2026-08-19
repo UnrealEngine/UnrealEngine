@@ -9,15 +9,46 @@
 #include "IContentBrowserSingleton.h"
 #include "SAssetDropTarget.h"
 #include "SSceneOutliner.h"
+#include "SOutlinerTreeView.h"
+#include "ISceneOutlinerTreeItem.h"
+#include "SceneOutlinerStandaloneTypes.h"
 #include "IWorkspaceEditorModule.h"
 #include "UncookedOnlyUtils.h"
 #include "WorkspaceAssetRegistryInfo.h"
 #include "Entries/AnimNextSharedVariablesEntry.h"
+#include "OutlinerEntryItem.h"
 
 #define LOCTEXT_NAMESPACE "SCommonOutliner"
 
 namespace UE::UAF::Editor
 {
+
+// Attempt to recursively find scene outliner item matching InFilter
+static FSceneOutlinerTreeItemPtr FindEntryItem(const FSceneOutlinerTreeItemPtr& InItem, const FEntrySelectionFilter& InFilter)
+{
+	if (!InItem.IsValid())
+	{
+		return nullptr;
+	}
+
+	if (const FOutlinerEntryItem* EntryItem = InItem->CastTo<FOutlinerEntryItem>())
+	{
+		if (InFilter(*EntryItem))
+		{
+			return InItem;
+		}
+	}
+
+	for (const TWeakPtr<ISceneOutlinerTreeItem>& WeakChild : InItem->GetChildren())
+	{
+		if (const FSceneOutlinerTreeItemPtr FoundItem = FindEntryItem(WeakChild.Pin(), InFilter))
+		{
+			return FoundItem;
+		}
+	}
+
+	return nullptr;
+}
 
 void SCommonOutliner::SetAssets(TConstArrayView<TSoftObjectPtr<UUAFRigVMAsset>> InAssets)
 {
@@ -199,6 +230,57 @@ void SCommonOutliner::ClearHighlightedItem(FSceneOutlinerTreeItemPtr Item) const
 bool SCommonOutliner::HasAssets() const
 {
 	return Assets.Num() > 0;
+}
+
+void SCommonOutliner::RequestSelectEntry(FEntrySelectionFilter InFilter)
+{
+	PendingSelectFilter = MoveTemp(InFilter);
+	PendingSelectAttempts = 0;
+}
+
+void SCommonOutliner::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	SSceneOutliner::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+	if (!PendingSelectFilter.IsSet())
+	{
+		return;
+	}
+
+	TrySelectPendingEntry();
+
+	// Limit selection attempts in case request was invalid
+	static constexpr int32 MaxPendingSelectAttempts = 4;
+	if (PendingSelectFilter.IsSet() && ++PendingSelectAttempts > MaxPendingSelectAttempts)
+	{
+		PendingSelectFilter.Reset();
+	}
+}
+
+void SCommonOutliner::TrySelectPendingEntry()
+{
+	FSceneOutlinerTreeItemPtr FoundItem;
+	for (const FSceneOutlinerTreeItemPtr& RootItem : GetTreeView()->GetRootItems())
+	{
+		FoundItem = FindEntryItem(RootItem, *PendingSelectFilter);
+		if (FoundItem.IsValid())
+		{
+			break;
+		}
+	}
+
+	if (!FoundItem.IsValid())
+	{
+		return;
+	}
+
+	ScrollItemIntoView(FoundItem);
+
+	PendingSelectFilter.Reset();
+
+	// The outliner drops Direct and the mode drops OnMouseClick, so this is the only signal that reaches the details sync.
+	ClearSelection();
+	SetItemSelection(FoundItem, true, ESelectInfo::OnNavigation);
 }
 }
 
