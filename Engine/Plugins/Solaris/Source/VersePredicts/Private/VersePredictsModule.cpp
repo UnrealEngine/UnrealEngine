@@ -2778,7 +2778,6 @@ void FVersePredictsFunction::Invoke(const FVerseValue& Argument)
 	FProperty* ArgProperty = CastFieldChecked<FProperty>(Function->ChildProperties);
 	char* const Buffer =
 		static_cast<char*>(FMemory_Alloca_Aligned(Function->ParmsSize, ArgProperty->GetMinAlignment()));
-	ULANG_ASSERT(nullptr != Buffer);
 	FMemory::Memzero(Buffer, Function->ParmsSize);
 	_Verse_Private___::FPropertyInContainerGuard ArgGuard(ArgProperty, Buffer);
 
