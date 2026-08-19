@@ -4,13 +4,16 @@ import * as fs from 'fs';
 import { ContextualLogger } from '../common/logger';
 import { PerforceContext, Workspace } from '../common/perforce';
 import { VersionReader } from '../common/version';
-import { isA_MergeConflictAdditionalInformation, MergeConflictAdditionalInformation } from './branch-interfaces';
+import { isA_MergeConflictAdditionalInformation, MergeConflictAdditionalInformation, trimOversizedResolveResult } from './branch-interfaces';
 import { postToRobomergeAlerts } from './notifications';
 import { migrateMessagesToDB } from './persistedmessages';
 import { RoboArgs } from './roboargs';
 import semver = require('semver');
 
 const BotModel = require('./models/bot');
+
+// Minimum gap between repeat Slack alerts for a node that keeps failing to save.
+const SAVE_FAILURE_ALERT_COOLDOWN_MS = 1 * 60 * 60 * 1000
 
 /**
  * Descriptions of major versions in settings layout
@@ -102,6 +105,41 @@ const FilePurposeExtensionMap = {
 
 function getPersistenceFilepath(botname: string) {
 	return RoboArgs.args.persistenceDir + `/${botname}.settings`
+}
+
+// Compact byte-size breakdown of a node object's largest fields, so a record
+// that blew past the save limit tells us WHICH field did it instead of leaving
+// us to guess. Cheap enough for the rare, throttled save-failure path. Drills
+// one level into the biggest edge's blockage additionalInfo (the usual suspect).
+function summarizeNodeSize(nodeObj: any): string {
+	const sizeOf = (v: any) => { try { return Buffer.byteLength(JSON.stringify(v) ?? '') } catch { return -1 } }
+	const fmt = (n: number) => n < 0 ? '?' : `${(n / (1024 * 1024)).toFixed(2)}MB`
+
+	const parts: { key: string, size: number }[] = []
+	for (const key of Object.keys(nodeObj || {})) {
+		parts.push({ key, size: sizeOf(nodeObj[key]) })
+	}
+	parts.sort((a, b) => b.size - a.size)
+	const top = parts.slice(0, 5).map(p => `${p.key}=${fmt(p.size)}`).join(', ')
+
+	let detail = ''
+	const edges = nodeObj?.edges || {}
+	let biggestEdge = '', biggestEdgeSize = -1
+	for (const ek of Object.keys(edges)) {
+		const s = sizeOf(edges[ek])
+		if (s > biggestEdgeSize) { biggestEdgeSize = s; biggestEdge = ek }
+	}
+	if (biggestEdge) {
+		const ai = edges[biggestEdge]?.pause?.blockage?.additionalInfo
+		if (ai && typeof ai === 'object') {
+			const sub = Object.keys(ai).map(k => `${k}=${fmt(sizeOf(ai[k]))}`).join(', ')
+			detail = `; largest edge ${biggestEdge} (${fmt(biggestEdgeSize)}) additionalInfo: ${sub}`
+		}
+		else {
+			detail = `; largest edge ${biggestEdge} (${fmt(biggestEdgeSize)})`
+		}
+	}
+	return `top keys: ${top}${detail}`
 }
 
 type SavingState = 'Saving' | 'NeedsSave'
@@ -225,6 +263,9 @@ export class Settings {
 	enableSave: boolean
 	object!: { [key: string]: any }
 	private savingState: Map<string, SavingState> = new Map()
+	// Last time we Slack-alerted a save failure per node, so a node that can't be
+	// saved every tick doesn't spam #robomerge-alerts. Cleared on a good save.
+	private lastSaveFailureAlert: Map<string, number> = new Map()
 	private	lastPersistBackupTime: Date
 	private readonly settingsLogger: ContextualLogger
 	private readonly p4backupWorkspace?: Workspace
@@ -451,6 +492,8 @@ export class Settings {
 							}
 							else {
 								this.savingState.delete(opts.name!)
+								// Saved OK: re-arm the failure alert for this node.
+								this.lastSaveFailureAlert.delete(opts.name!)
 							}
 						})
 						.catch(() => {
@@ -471,9 +514,16 @@ export class Settings {
 									saveToDB(shrunkCopy)
 								}
 								else {
-									const errorMsg = `Unable to save ${this.botname}:${opts.name}. Size: ${size}.`
+									const errorMsg = `Unable to save ${this.botname}:${opts.name}. Size: ${size}. ${summarizeNodeSize(this.object[opts.name!])}`
 									this.settingsLogger.error(errorMsg)
-									postToRobomergeAlerts(errorMsg)
+									// Alert at most once per cooldown per node; a node that stays
+									// too big to save fails every tick and would otherwise spam.
+									const now = Date.now()
+									const lastAlert = this.lastSaveFailureAlert.get(opts.name!) ?? 0
+									if (now - lastAlert > SAVE_FAILURE_ALERT_COOLDOWN_MS) {
+										this.lastSaveFailureAlert.set(opts.name!, now)
+										postToRobomergeAlerts(errorMsg)
+									}
 									this.savingState.delete(opts.name!)
 								}
 							}
@@ -570,6 +620,7 @@ export class Settings {
 						additionalInfo.describeResult = undefined
 					}
 				}
+				trimOversizedResolveResult(additionalInfo)
 			}
 		}
 		// Clear detailsSnapshot from persisted conflicts (can be large for big CLs)

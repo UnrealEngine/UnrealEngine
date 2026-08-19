@@ -297,6 +297,37 @@ export interface MergeConflictAdditionalInformation {
 	limitedInfoMode?: boolean
 }
 
+// resolveResult carries two unbounded fields, each of which can push a persisted
+// node past Mongo's 16MB document limit on a huge integrate:
+//   - remainingConflicts: one entry per file 'resolve -N' reports.
+//   - conflictsText: the joined resolve output. When '-am' aborts on move/add or
+//     delete pairs, resolveHelper returns the RAW p4 output as conflictsText and
+//     never runs '-N' -- so remainingConflicts is empty but conflictsText alone is
+//     the whole 10MB+ dump. Must cap on EITHER field independently.
+// Once a conflict is this large the stomp UI is degraded to limited mode anyway,
+// so the detailed data is dead weight -- drop it. Returns true if anything trimmed.
+export const MAX_PERSISTED_CONFLICT_FILES = 5000
+export const MAX_PERSISTED_CONFLICTS_TEXT = 256 * 1024   // 256KB
+
+export function trimOversizedResolveResult(additionalInfo: MergeConflictAdditionalInformation): boolean {
+	const rr: any = additionalInfo && additionalInfo.resolveResult
+	if (!rr) {
+		return false
+	}
+	const conflicts = rr.remainingConflicts
+	const tooManyFiles = Array.isArray(conflicts) && conflicts.length > MAX_PERSISTED_CONFLICT_FILES
+	const textTooBig = typeof rr.conflictsText === 'string' && rr.conflictsText.length > MAX_PERSISTED_CONFLICTS_TEXT
+	if (!tooManyFiles && !textTooBig) {
+		return false
+	}
+	if (tooManyFiles) {
+		rr.remainingConflicts = conflicts.slice(0, MAX_PERSISTED_CONFLICT_FILES)
+	}
+	rr.conflictsText = ''
+	additionalInfo.limitedInfoMode = true
+	return true
+}
+
 export function isA_MergeConflictAdditionalInformation(obj: any): obj is MergeConflictAdditionalInformation {
   return (
     obj !== null &&
