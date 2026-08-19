@@ -1024,6 +1024,12 @@ void FLevelEditorSequencerIntegration::BindDetailHandler(const FLevelEditorSeque
 	{
 		auto RefreshDetailHandler = []()
 		{
+			// Can happen during shutdown, e.g. QUIT_EDITOR command, and cause a crash. We don't need to refresh on shutdown anyway.
+			if (IsEngineExitRequested()) 
+			{
+				return;
+			}
+			
 			if (FPropertyEditorModule* EditModulePtr = FModuleManager::Get().GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
 			{
 				for (const FName& DetailsTabIdentifier : DetailsTabIdentifiers)
