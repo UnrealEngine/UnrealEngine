@@ -1139,6 +1139,11 @@
             CPU model description
             </summary>
         </member>
+        <member name="F:EpicGames.Horde.Agents.KnownPropertyNames.OsArch">
+            <summary>
+            OS architecture (e.g. x64, arm64)
+            </summary>
+        </member>
         <member name="F:EpicGames.Horde.Agents.KnownPropertyNames.OsFamilyCompatibility">
             <summary>
             Compatible operating system (mainly for Linux WINE agents to advertise Windows support)
@@ -8800,6 +8805,153 @@
             <param name="options">Options for the download</param>
             <param name="logger">Logger for output</param>
             <param name="cancellationToken">Cancellation token for the operation</param>
+        </member>
+        <member name="T:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStream">
+            <summary>
+            Stream which writes a directory node tree as a zstd-compressed tar archive, generated dynamically
+            </summary>
+        </member>
+        <member name="P:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStream.CanRead">
+            <inheritdoc/>
+        </member>
+        <member name="P:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStream.CanSeek">
+            <inheritdoc/>
+        </member>
+        <member name="P:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStream.CanWrite">
+            <inheritdoc/>
+        </member>
+        <member name="P:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStream.Length">
+            <inheritdoc/>
+        </member>
+        <member name="P:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStream.Position">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStream.#ctor(EpicGames.Horde.Storage.IBlobRef{EpicGames.Horde.Storage.Nodes.DirectoryNode},System.Int32,System.Int32,System.Int32,EpicGames.Core.FileFilter,Microsoft.Extensions.Logging.ILogger)">
+            <summary>
+            Constructor
+            </summary>
+            <param name="node">Root node to copy from</param>
+            <param name="compressionLevel">Zstd compression level to use</param>
+            <param name="windowLog">Base-2 log of the zstd match window size</param>
+            <param name="workers">Number of zstd worker threads to use. Zero compresses on the calling thread.</param>
+            <param name="filter">Filter for files to include in the archive</param>
+            <param name="logger">Optional logger for debug tracing</param>
+        </member>
+        <member name="M:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStream.Dispose(System.Boolean)">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStream.DisposeAsync">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStream.ReadAsync(System.Memory{System.Byte},System.Threading.CancellationToken)">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStream.Flush">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStream.Read(System.Byte[],System.Int32,System.Int32)">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStream.Seek(System.Int64,System.IO.SeekOrigin)">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStream.SetLength(System.Int64)">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStream.Write(System.Byte[],System.Int32,System.Int32)">
+            <inheritdoc/>
+        </member>
+        <member name="T:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStream.KnownLengthStream">
+            <summary>
+            Adapter which presents a forward-only stream of known length as a seekable stream.
+            </summary>
+            <remarks>
+            <see cref="T:System.Formats.Tar.TarWriter"/> requires <see cref="P:System.IO.Stream.CanSeek"/> on an entry's data stream whenever the
+            archive stream cannot seek, because it otherwise has no way to go back and patch the entry header.
+            It does not actually reposition the data stream; it only queries <see cref="P:System.IO.Stream.Length"/> and
+            <see cref="P:System.IO.Stream.Position"/> and then reads forwards. Only no-op seeks are therefore supported here.
+            </remarks>
+        </member>
+        <member name="P:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStream.KnownLengthStream.CanRead">
+            <inheritdoc/>
+        </member>
+        <member name="P:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStream.KnownLengthStream.CanSeek">
+            <inheritdoc/>
+        </member>
+        <member name="P:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStream.KnownLengthStream.CanWrite">
+            <inheritdoc/>
+        </member>
+        <member name="P:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStream.KnownLengthStream.Length">
+            <inheritdoc/>
+        </member>
+        <member name="P:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStream.KnownLengthStream.Position">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStream.KnownLengthStream.Read(System.Byte[],System.Int32,System.Int32)">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStream.KnownLengthStream.Read(System.Span{System.Byte})">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStream.KnownLengthStream.ReadAsync(System.Byte[],System.Int32,System.Int32,System.Threading.CancellationToken)">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStream.KnownLengthStream.ReadAsync(System.Memory{System.Byte},System.Threading.CancellationToken)">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStream.KnownLengthStream.Flush">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStream.KnownLengthStream.Seek(System.Int64,System.IO.SeekOrigin)">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStream.KnownLengthStream.SetLength(System.Int64)">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStream.KnownLengthStream.Write(System.Byte[],System.Int32,System.Int32)">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStream.KnownLengthStream.Dispose(System.Boolean)">
+            <inheritdoc/>
+        </member>
+        <member name="T:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStreamExtensions">
+            <summary>
+            Extension methods for <see cref="T:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStream"/>
+            </summary>
+        </member>
+        <member name="F:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStreamExtensions.DefaultCompressionLevel">
+            <summary>
+            Default zstd compression level used for tool archives. Level 12 combined with long-distance matching
+            gives a substantially better ratio than deflate on trees containing several near-identical binaries,
+            at a compression cost which is acceptable for a one-off.
+            </summary>
+        </member>
+        <member name="F:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStreamExtensions.DefaultWindowLog">
+            <summary>
+            Default base-2 log of the zstd match window, giving a 128MB window.
+            </summary>
+            <remarks>
+            This is also the largest window that standard zstd decoders accept without being passed an explicit
+            memory limit, so archives written with a larger window cannot be extracted with a plain
+            'tar --zstd -xf'. Do not exceed it.
+            </remarks>
+        </member>
+        <member name="F:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStreamExtensions.MaxWindowLog">
+            <summary>
+            Maximum permitted value for the window log. See <see cref="F:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStreamExtensions.DefaultWindowLog"/>.
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStreamExtensions.AsTarZstdStream(EpicGames.Horde.Storage.IBlobRef{EpicGames.Horde.Storage.Nodes.DirectoryNode},System.Int32,System.Int32,System.Int32,EpicGames.Core.FileFilter,Microsoft.Extensions.Logging.ILogger)">
+            <summary>
+            Returns a stream containing the contents of this directory as a zstd-compressed tar archive
+            </summary>
+            <param name="directoryRef">The directory to archive</param>
+            <param name="compressionLevel">Zstd compression level to use</param>
+            <param name="windowLog">Base-2 log of the zstd match window size. May not exceed <see cref="F:EpicGames.Horde.Storage.Nodes.DirectoryNodeTarZstdStreamExtensions.MaxWindowLog"/>.</param>
+            <param name="workers">Number of zstd worker threads to use. Zero compresses on the calling thread.</param>
+            <param name="filter">Filter for files to include in the archive</param>
+            <param name="logger">Logger for diagnostic output</param>
+            <returns>Stream containing the archive data</returns>
         </member>
         <member name="T:EpicGames.Horde.Storage.Nodes.IUpdateStats">
             <summary>
@@ -31266,6 +31418,42 @@
             <summary>
             Download the deployment data as a zip file
             </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Tools.ToolDownloadFormat">
+            <summary>
+            Archive format for a tool download
+            </summary>
+        </member>
+        <member name="F:EpicGames.Horde.Tools.ToolDownloadFormat.Zip">
+            <summary>
+            Zip archive. Assembled from storage on demand for every request.
+            </summary>
+        </member>
+        <member name="F:EpicGames.Horde.Tools.ToolDownloadFormat.TarZstd">
+            <summary>
+            Zstd-compressed tar archive. Assembled once when the deployment is created, so it can be served
+            directly from the storage backend. Extracts with a standard 'tar --zstd -xf' and can be streamed
+            straight into an extractor while it downloads.
+            </summary>
+        </member>
+        <member name="T:EpicGames.Horde.Tools.ToolDownloadFormatTypeConverter">
+            <summary>
+            Allows <see cref="T:EpicGames.Horde.Tools.ToolDownloadFormat"/> to be given using conventional file extension spellings, such
+            as 'tar.zst', in addition to the enum member names. Query string model binding resolves converters
+            through <see cref="T:System.ComponentModel.TypeDescriptor"/>, so attaching this to the enum is enough for both to be accepted.
+            </summary>
+        </member>
+        <member name="M:EpicGames.Horde.Tools.ToolDownloadFormatTypeConverter.CanConvertFrom(System.ComponentModel.ITypeDescriptorContext,System.Type)">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Tools.ToolDownloadFormatTypeConverter.ConvertFrom(System.ComponentModel.ITypeDescriptorContext,System.Globalization.CultureInfo,System.Object)">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Tools.ToolDownloadFormatTypeConverter.CanConvertTo(System.ComponentModel.ITypeDescriptorContext,System.Type)">
+            <inheritdoc/>
+        </member>
+        <member name="M:EpicGames.Horde.Tools.ToolDownloadFormatTypeConverter.ConvertTo(System.ComponentModel.ITypeDescriptorContext,System.Globalization.CultureInfo,System.Object,System.Type)">
+            <inheritdoc/>
         </member>
         <member name="T:EpicGames.Horde.Ugs.UgsUserVote">
             <summary>

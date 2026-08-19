@@ -58,6 +58,7 @@ namespace PerfSummaries
 		{
 			double totalFrametime = 0.0;
 			int hitchCount = 0;
+			int framesOverHitchThresholdCount = 0;
 			double totalHitchTime = 0.0;
 
 			int frameCount = skiplastFrame ? frameTimes.Count - 1 : frameTimes.Count;
@@ -91,6 +92,7 @@ namespace PerfSummaries
 							}
 						}
 						totalHitchTime += frametime;
+						framesOverHitchThresholdCount++;
 					}
 					LastFrameTime = frametime;
 					CurrentTime += (double)frametime;
@@ -106,6 +108,8 @@ namespace PerfSummaries
 					if (frametime >= hitchThreshold)
 					{
 						hitchCount++;
+						framesOverHitchThresholdCount++;
+						totalHitchTime += frametime;
 					}
 				}
 			}
@@ -118,7 +122,7 @@ namespace PerfSummaries
 			outData.HitchesPerMinute = TotalMinutes > 0.0f ? (float)hitchCount / TotalMinutes : 0.0f;
 
 			// subtract hitch threshold to weight larger hitches
-			totalHitchTime -= (hitchCount * hitchThreshold);
+			totalHitchTime -= (framesOverHitchThresholdCount * hitchThreshold);
 			outData.HitchTimePercent = totalFrametime > 0.0 ? (float)(totalHitchTime / totalFrametime) * 100.0f : 0.0f;
 
 			if (!bIgnoreSlowFrameTimePercent && recommendedFps > 0 && fps > 0 && TotalSeconds > 0.0f)
