@@ -535,7 +535,7 @@ namespace uba
 		}
 	}
 
-	bool StorageServer::HandleMessage(const ConnectionInfo& connectionInfo, const WorkContext& workContext, u8 messageType, BinaryReader& reader, BinaryWriter& writer)
+	UBA_NOINLINE bool StorageServer::HandleMessage(const ConnectionInfo& connectionInfo, const WorkContext& workContext, u8 messageType, BinaryReader& reader, BinaryWriter& writer)
 	{
 		ActiveStore* firstStore = nullptr;
 		ActiveStore tempStore;
@@ -1016,6 +1016,10 @@ namespace uba
 				ActiveFetch& fetch = findIt->second; // This is safe because OnDisconnected can't happen while work is active
 				UBA_ASSERT(fetch.clientId == connectionInfo.GetId());
 				lock.Leave();
+
+				#if UBA_TRACK_FETCH_STORE_HINTS
+				workContext.tracker.AddHint(StringView(fetch.hint).GetFileName());
+				#endif
 
 				UBA_ASSERT(firstIndex);
 				{
