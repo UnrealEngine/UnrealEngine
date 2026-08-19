@@ -55,7 +55,7 @@ static void LogPinchVerts(const JOULE::FMesh& Mesh, const std::vector<int32>& Pi
 	for (int32 i = 0; i < ShowP; ++i)
 	{
 		const int32 Vert = Pinches[i];
-		JOULE_LOG(Display, Repair, "Pinch vert %d (boundary degree %d) @ (%.4f %.4f %.4f)",
+		JOULE_LOG(Display, Repair, "Pinch vert %d (boundary degree %d) @ (%.4f %.4f %.4f)", //-V510 
 		         Vert, BDeg[Vert], Mesh.VRest(Vert, 0), Mesh.VRest(Vert, 1), Mesh.VRest(Vert, 2));
 	}
 }
@@ -67,7 +67,7 @@ static void LogNonManifoldEdges(const JOULE::FMesh& Mesh, const std::vector<JOUL
 	{
 		const int32 VertU = NmEdges[i].U;
 		const int32 VertV = NmEdges[i].V;
-		JOULE_LOG(Display, Repair, "Nm edge (%d,%d) x%d faces @ (%.4f %.4f %.4f)-(%.4f %.4f %.4f)",
+		JOULE_LOG(Display, Repair, "Nm edge (%d,%d) x%d faces @ (%.4f %.4f %.4f)-(%.4f %.4f %.4f)", //-V510 
 		         VertU, VertV, NmEdges[i].IncidentFaces,
 		         Mesh.VRest(VertU, 0), Mesh.VRest(VertU, 1), Mesh.VRest(VertU, 2),
 		         Mesh.VRest(VertV, 0), Mesh.VRest(VertV, 1), Mesh.VRest(VertV, 2));
@@ -85,7 +85,7 @@ static void LogIllConditionedTris(const JOULE::FMesh& Mesh, const std::vector<in
 		const JOULE::Vec3 C = Mesh.VRest.row(Mesh.F(Tri, 2));
 		const double Area = 0.5 * (B - A).cross(C - A).norm();
 		const double MinEdge = std::min((B - A).norm(), std::min((C - B).norm(), (A - C).norm()));
-		JOULE_LOG(Display, Repair, "Ill tri %d: stiffness %.2e area %.2e min-edge %.2e @ (%.4f %.4f %.4f)",
+		JOULE_LOG(Display, Repair, "Ill tri %d: stiffness %.2e area %.2e min-edge %.2e @ (%.4f %.4f %.4f)", //-V510 
 		         Tri, Stiffs[Tri], Area, MinEdge, A(0), A(1), A(2));
 	}
 }

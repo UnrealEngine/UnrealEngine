@@ -124,7 +124,7 @@ std::vector<JOULE::FMesh> JOULE::PartitionComponents(FMesh& Mesh)
 				{
 					for (int32 v = 0; v < Span;)
 					{
-						int32 Cell[3];
+						int32 Cell[3] = {};
 						Cell[Axis] = PlaneCell;
 						Cell[AxisU] = Base[AxisU] + u;
 						Cell[AxisV] = Base[AxisV] + v;

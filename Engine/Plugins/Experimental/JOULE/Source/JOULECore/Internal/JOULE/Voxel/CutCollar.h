@@ -233,7 +233,7 @@ namespace JOULE
 					{
 						for (int32 QuadB = FaceB.I[AxisB] - 1; QuadB <= FaceB.I[AxisB]; ++QuadB)
 						{
-							int32 Cell[3];
+							int32 Cell[3] = {};
 							Cell[AxisA] = QuadA;
 							Cell[AxisB] = QuadB;
 							Cell[AxisC] = FaceA.I[AxisC];

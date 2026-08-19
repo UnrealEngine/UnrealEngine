@@ -721,7 +721,7 @@ namespace JOULE
 					{
 						for (int64 V = 0; V < Num; ++V)
 						{
-							int64 C[3];
+							int64 C[3] = {};
 							C[Axis] = Across;
 							C[O1] = Base[O1] + U;
 							C[O2] = Base[O2] + V;

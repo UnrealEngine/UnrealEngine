@@ -85,7 +85,7 @@ JOULE::FLeafGraph JOULE::BuildLeafGraph(const MatXi& LeafI, const VecXi& LeafDep
 			{
 				for (int32 V = Lo[TransverseV]; V < Hi[TransverseV]; )
 				{
-					int32 Cell[3];
+					int32 Cell[3] = {};
 					Cell[Axis] = PlaneCell;
 					Cell[TransverseU] = U;
 					Cell[TransverseV] = V;
@@ -154,8 +154,8 @@ JOULE::FLeafGraph JOULE::BuildLeafGraph(const MatXi& LeafI, const VecXi& LeafDep
 					{
 						for (int32 V = V0; V < V1; ++V)
 						{
-							int32 CellHi[3];
-							int32 CellLo[3];
+							int32 CellHi[3] = {};
+							int32 CellLo[3] = {};
 							CellHi[Axis] = PlaneCell;
 							CellHi[TransverseU] = U;
 							CellHi[TransverseV] = V;

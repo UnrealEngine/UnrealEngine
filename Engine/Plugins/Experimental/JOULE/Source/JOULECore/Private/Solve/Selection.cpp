@@ -612,7 +612,7 @@ JOULE::FStepResult JOULE::GreedySlitCut(
 		}
 	}
 
-	if (!Best)
+	if (!Best || BestIndex < 0)
 	{
 		JOULE_LOG(Display, Solve, "No admissible candidate");
 		EmitVerdict(Rec, Step, false, "no admissible candidate", V0, V0);
@@ -635,7 +635,7 @@ JOULE::FStepResult JOULE::GreedySlitCut(
 		return {false, BestSlit, BestScore - V0};
 	}
 
-	if (bAllowSever && BestIndex >= 0 && BestIndex < static_cast<int32>(CandSevered.size()) && CandSevered[BestIndex])
+	if (bAllowSever && BestIndex < static_cast<int32>(CandSevered.size()) && CandSevered[BestIndex])
 	{
 		if (SeverDepth >= Ctx.Config.Sever.DepthCap)
 		{
@@ -666,7 +666,7 @@ JOULE::FStepResult JOULE::GreedySlitCut(
 		}
 	}
 
-	if ((CandSevered.empty() || !CandSevered[BestIndex]) && BestIndex >= 0 && BestIndex < static_cast<int32>(CandAdopt.size()) && CandAdopt[BestIndex].bFilled)
+	if ((CandSevered.empty() || !CandSevered[BestIndex]) && BestIndex < static_cast<int32>(CandAdopt.size()) && CandAdopt[BestIndex].bFilled)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(JOULE::CutCommit);
 		JOULE_LOG(Display, Solve, "Committing (adopt fork %d)...", BestIndex);

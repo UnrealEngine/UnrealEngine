@@ -1128,7 +1128,7 @@ struct FSideCorrectTransfer
 				bool bHit = false;
 				for (int32 Step = 0; Step <= Steps && !bHit; ++Step)
 				{
-					const double T = static_cast<double>(Step) / Steps;
+					const double T = static_cast<double>(Step) / Steps; //-V609 
 					const int64 CellU = ClampGridCell(static_cast<int32>(std::floor(ChordU[0] + T * (ChordU[1] - ChordU[0]))), Frame.FineRes);
 					const int64 CellW2 = ClampGridCell(static_cast<int32>(std::floor(ChordW[0] + T * (ChordW[1] - ChordW[0]))), Frame.FineRes);
 					bHit = TearCells.count(CellU * Frame.FineRes + CellW2) > 0;

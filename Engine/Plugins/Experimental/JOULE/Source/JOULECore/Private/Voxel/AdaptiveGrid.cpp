@@ -1220,7 +1220,7 @@ static void ApplyRimCompletion(const FWeldContext& Weld, const int32 P[3], bool 
 			const int32 V = (Axis + 2) % 3;
 			for (int32 Quadrant = 0; Quadrant < 4 && !bAxisRimSevered[Axis]; ++Quadrant)
 			{
-				int32 Face[3];
+				int32 Face[3] = {};
 				Face[Axis] = P[Axis];
 				Face[U] = P[U] - (Quadrant & 1);
 				Face[V] = P[V] - ((Quadrant >> 1) & 1);

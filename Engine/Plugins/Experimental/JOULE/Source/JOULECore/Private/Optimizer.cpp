@@ -157,7 +157,7 @@ static void EmitTransferPart(const JOULE::FBuildContext& Ctx, JOULE::FVizSink* R
 		return;
 	}
 
-	std::vector<int> IdxOut(static_cast<size_t>(3 * NumTris));
+	std::vector<int> IdxOut(static_cast<size_t>(NumTris) * 3);
 
 	for (int32 i = 0; i < 3 * NumTris; ++i)
 	{
@@ -175,8 +175,8 @@ static void EmitTransferPart(const JOULE::FBuildContext& Ctx, JOULE::FVizSink* R
 		}
 	}
 
-	std::vector<float> PosOut(static_cast<size_t>(3 * NumVerts));
-	std::vector<float> UvOut(static_cast<size_t>(2 * NumVerts));
+	std::vector<float> PosOut(static_cast<size_t>(NumVerts) * 3);
+	std::vector<float> UvOut(static_cast<size_t>(NumVerts) * 2);
 
 	for (int32 v = 0; v < NumVerts; ++v)
 	{

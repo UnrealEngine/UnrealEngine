@@ -356,7 +356,7 @@ namespace JOULE
 			const int32 Other0 = (Face.Axis + 1) % 3;
 			const int32 Other1 = (Face.Axis + 2) % 3;
 
-			int32 Cell[3];
+			int32 Cell[3] = {};
 			Cell[Face.Axis] = Face.I[Face.Axis] * Width;
 			for (int32 i = 0; i < Width; ++i)
 			{

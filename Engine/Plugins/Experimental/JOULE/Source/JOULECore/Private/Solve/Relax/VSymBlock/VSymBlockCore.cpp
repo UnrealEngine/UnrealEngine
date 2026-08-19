@@ -375,7 +375,7 @@ struct FVSymBlockDevHost
 		AirHessBuf.assign(NumAirTris ? static_cast<size_t>(36) * NumAirTris : 0, 0);
 		MeshRootBlk.assign(MeshBlocks, 0);
 		AirRootBlk.assign(AirBlocks, 0);
-		LadderPartial.assign(static_cast<size_t>(MeshBlocks + AirBlocks) * JOULE::GLadderRungs, 0.0);
+		LadderPartial.assign((static_cast<size_t>(MeshBlocks) + AirBlocks) * JOULE::GLadderRungs, 0.0);
 		
 		const int32 SpringBlocks = (2 * NumVerts + 3) / 4;
 		SpringQuadS0.assign(SpringBlocks, 0.0);
@@ -1833,7 +1833,7 @@ struct FVSymBlockDevHost
 					}
 				}
 				JOULE::MakePd6(HLane);
-				double* OutBlock = &Out[static_cast<size_t>(Base + LaneIdx) * 36];
+				double* OutBlock = &Out[(static_cast<size_t>(Base) + LaneIdx) * 36];
 				for (int32 p = 0; p < 6; ++p)
 				{
 					for (int32 q = 0; q < 6; ++q)
@@ -1901,7 +1901,7 @@ static JOULE::FUpperCsr BuildHdPattern(const JOULE::FMesh& Mesh, const JOULE::FM
 	const int32 NumMeshTris = Mesh.NumFaces();
 	const int32 NumAirTris = Air.NumFaces();
 	std::vector<JOULE::Trip> Triplets;
-	Triplets.reserve(static_cast<size_t>(NumMeshTris + NumAirTris) * 36 + 2 * Whole);
+	Triplets.reserve((static_cast<size_t>(NumMeshTris) + NumAirTris) * 36 + static_cast<size_t>(Whole) * 2);
 	int32 Dof[6];
 
 	for (int32 Tri = 0; Tri < NumMeshTris; ++Tri)

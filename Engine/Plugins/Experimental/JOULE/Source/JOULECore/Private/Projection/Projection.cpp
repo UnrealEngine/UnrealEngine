@@ -547,7 +547,7 @@ static void LogBakeStats(const JOULE::FProjectionAssets& Assets, int32 NumCells,
 			const int32 NumCorners = Params.size() >= 3 ? static_cast<int32>(Params[0] * Params[1] * Params[2]) : 0;
 			SdfLevel[NumCorners >= 32 ? 2 : (NumCorners >= 16 ? 1 : 0)]++;
 
-			SdfBytes += static_cast<int64>(NumCorners + 3) * 4;
+			SdfBytes += (static_cast<int64>(NumCorners) + 3) * 4;
 		}
 	}
 

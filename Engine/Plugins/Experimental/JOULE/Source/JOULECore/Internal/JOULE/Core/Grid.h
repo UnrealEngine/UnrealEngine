@@ -41,7 +41,7 @@ namespace JOULE
 			const int32 CellY = CellAlongAxis(P, 1);
 			const int32 CellZ = CellAlongAxis(P, 2);
 
-			return static_cast<int64>(CellX * Res + CellY) * Res + CellZ;
+			return (static_cast<int64>(CellX) * Res + CellY) * Res + CellZ;
 		}
 	};
 

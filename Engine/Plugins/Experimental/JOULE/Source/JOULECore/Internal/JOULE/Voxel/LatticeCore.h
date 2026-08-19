@@ -330,7 +330,7 @@ namespace JOULE
 		if (Acc.empty())
 		{
 			// Safety net; should not happen for a well-formed row.
-			Acc[MasterIds[Node] >= 0 ? MasterIds[Node] : 0] = 1.0;
+			Acc[0] = 1.0;
 		}
 
 		return Acc;

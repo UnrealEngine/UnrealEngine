@@ -673,7 +673,7 @@ static int32 SplitTJunctions(JOULE::FWorkMesh& Mesh, double Tol, int32& OutNewFa
 
 		for (int32 Step = 0; Step <= NumSteps; Step++)
 		{
-			const JOULE::Vec3 Probe = Pu + Dir * (static_cast<double>(Step) / NumSteps);
+			const JOULE::Vec3 Probe = Pu + Dir * (static_cast<double>(Step) / NumSteps); //-V609 
 			const int64 Bx = static_cast<int64>(std::floor(Probe.x() / Cell));
 			const int64 By = static_cast<int64>(std::floor(Probe.y() / Cell));
 			const int64 Bz = static_cast<int64>(std::floor(Probe.z() / Cell));

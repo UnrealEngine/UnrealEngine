@@ -152,7 +152,7 @@ namespace JOULE
 		if (MinRestTri >= 0)
 		{
 			const Vec3 P = Mesh.VRest.row(Mesh.F(MinRestTri, 0));
-			JOULE_LOG(Display, Solve, "Smallest REST tri %d: area=%.3e maxEdge=%.3e @ (%.4f %.4f %.4f)",
+			JOULE_LOG(Display, Solve, "Smallest REST tri %d: area=%.3e maxEdge=%.3e @ (%.4f %.4f %.4f)", //-V510 
 				MinRestTri, MinRest, std::sqrt(MaxEdge2(MinRestTri)), P(0), P(1), P(2));
 		}
 
