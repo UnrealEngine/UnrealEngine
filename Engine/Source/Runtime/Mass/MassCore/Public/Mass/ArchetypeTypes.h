@@ -108,8 +108,11 @@ public:
 		int32 SubchunkStart = 0;
 		/**
 		 * The number of entities in this subchunk.
-		 * If Length is 0 or negative, it indicates that the range covers all remaining entities
-		 * in the chunk starting from SubchunkStart.
+		 * A positive Length is an exact entity count, resolved when the range is created.
+		 * Length == 0 means "all remaining entities in the chunk, starting from SubchunkStart", resolved
+		 * when the range is consumed - so such a range stays correct as the chunk's population changes.
+		 * @todo negative values are out of contract, currently handled inconsistently. To be unified,
+		 * ideally by making the two intents impossible to confuse.
 		 */
 		int32 Length = 0;
 

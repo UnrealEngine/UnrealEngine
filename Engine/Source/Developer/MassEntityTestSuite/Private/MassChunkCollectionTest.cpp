@@ -2,6 +2,7 @@
 
 #include "MassArchetypeData.h"
 #include "Mass/EntityManager.h"
+#include "Mass/TestableEnsures.h"
 #include "MassEntityTestTypes.h"
 #include "Mass/ExecutionContext.h"
 #include "Algo/RandomShuffle.h"
@@ -516,6 +517,173 @@ struct FArchetypeEntityCollection_ZeroLength_BatchSetFragmentValues : FEntityTes
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FArchetypeEntityCollection_ZeroLength_BatchSetFragmentValues, "System.Mass.Entity.ZeroLengthRanges.BatchSetFragmentValues");
+
+/**
+ * Shared setup for the EmptyMiddleChunk tests: fills three chunks, then empties the middle one.
+ * Only trailing empty chunks get removed from an archetype, and an empty chunk's memory is released,
+ * so a whole-archetype collection built afterwards contains a zero-length range over a chunk whose
+ * entity array is not allocated.
+ */
+struct FArchetypeEntityCollection_EmptyMiddleChunkTestBase : FEntityTestBase
+{
+	FMassArchetypeHandle SourceArchetype;
+	TArray<FMassEntityHandle> Entities;
+	int32 EntitiesPerChunk = 0;
+	static constexpr int32 NumChunks = 3;
+
+	virtual bool SetUp() override
+	{
+		if (FEntityTestBase::SetUp() == false)
+		{
+			return false;
+		}
+
+		CA_ASSUME(EntityManager);
+		SourceArchetype = FloatsArchetype;
+		EntitiesPerChunk = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(SourceArchetype).GetNumEntitiesPerChunk();
+		EntityManager->BatchCreateEntities(SourceArchetype, {}, NumChunks * EntitiesPerChunk, Entities);
+
+		EntityManager->BatchDestroyEntities(MakeArrayView(Entities.GetData() + EntitiesPerChunk, EntitiesPerChunk));
+		Entities.RemoveAt(EntitiesPerChunk, EntitiesPerChunk, EAllowShrinking::No);
+
+		AITEST_EQUAL("Emptying the middle chunk keeps the chunk count intact"
+			, FMassArchetypeHelper::ArchetypeDataFromHandleChecked(SourceArchetype).GetChunkCount(), NumChunks);
+		return true;
+	}
+
+	/** Builds a whole-archetype collection, asserting it covers the empty chunk (the shape under test). */
+	bool MakeGatherAllCollection(FMassArchetypeEntityCollection& OutCollection)
+	{
+		OutCollection = FMassArchetypeEntityCollection(SourceArchetype);
+		AITEST_EQUAL("Whole-archetype collection covers every chunk, the empty one included"
+			, OutCollection.GetRanges().Num(), NumChunks);
+		return true;
+	}
+};
+
+/**
+ * Regression guard rather than a reproduction: before BatchDestroyEntityChunks validated resolved range
+ * lengths, the empty-chunk range formed a pointer into the freed entity array but never read through it,
+ * so this scenario passed by accident (only a sanitizer would have flagged it). The guard pins the now
+ * deliberate skip.
+ */
+struct FArchetypeEntityCollection_EmptyMiddleChunk_Destroy : FArchetypeEntityCollection_EmptyMiddleChunkTestBase
+{
+	virtual bool InstantTest() override
+	{
+		FMassArchetypeEntityCollection Collection;
+		if (!MakeGatherAllCollection(Collection))
+		{
+			return false;
+		}
+
+		EntityManager->BatchDestroyEntityChunks(Collection);
+
+		AITEST_EQUAL("All remaining entities got destroyed"
+			, FMassArchetypeHelper::ArchetypeDataFromHandleChecked(SourceArchetype).GetNumEntities(), 0);
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			AITEST_FALSE("Destroyed handle no longer validates", EntityManager->IsEntityValid(Entity));
+		}
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FArchetypeEntityCollection_EmptyMiddleChunk_Destroy, "System.Mass.Entity.ZeroLengthRanges.EmptyMiddleChunk.Destroy");
+
+/**
+ * Refactor-equivalence coverage: BatchMoveEntitiesToAnotherArchetype already skipped empty-chunk ranges
+ * before the validation got factored into the shared helper; this pins that the behavior survived the
+ * refactor.
+ */
+struct FArchetypeEntityCollection_EmptyMiddleChunk_BatchMove : FArchetypeEntityCollection_EmptyMiddleChunkTestBase
+{
+	virtual bool InstantTest() override
+	{
+		FMassArchetypeEntityCollection Collection;
+		if (!MakeGatherAllCollection(Collection))
+		{
+			return false;
+		}
+		const UScriptStruct* AddedTag = FTestTag_A::StaticStruct();
+		EntityManager->BatchChangeTagsForEntities(MakeArrayView(&Collection, 1), FMassTagBitSet(AddedTag), {});
+
+		const FMassArchetypeHandle NewArchetype = EntityManager->GetArchetypeForEntity(Entities[0]);
+		AITEST_NOT_EQUAL("Entities have changed their host archetype", NewArchetype, SourceArchetype);
+		AITEST_EQUAL("All remaining entities have been moved to the new archetype"
+			, EntityManager->DebugGetArchetypeEntitiesCount(NewArchetype), Entities.Num());
+		AITEST_EQUAL("The source archetype is left empty", FMassArchetypeHelper::ArchetypeDataFromHandleChecked(SourceArchetype).GetNumEntities(), 0);
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FArchetypeEntityCollection_EmptyMiddleChunk_BatchMove, "System.Mass.Entity.ZeroLengthRanges.EmptyMiddleChunk.BatchMove");
+
+/**
+ * Covers the sparse-element batch loops, which dereference the chunk's entity array for non-tag element
+ * types and are guarded against empty chunks only by the resolved-length skip.
+ */
+struct FArchetypeEntityCollection_EmptyMiddleChunk_SparseAddRemove : FArchetypeEntityCollection_EmptyMiddleChunkTestBase
+{
+	virtual bool InstantTest() override
+	{
+		FMassArchetypeEntityCollection Collection;
+		if (!MakeGatherAllCollection(Collection))
+		{
+			return false;
+		}
+
+		const UScriptStruct* SparseType = FTestFragment_SparseInt::StaticStruct();
+		FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(SourceArchetype);
+
+		ArchetypeData.BatchAddSparseElementToEntities(Collection, SparseType);
+		AITEST_TRUE("First chunk's entities got the sparse element", ArchetypeData.HasSparseElementForEntity(SparseType, Entities[0]));
+		AITEST_TRUE("Last chunk's entities got the sparse element", ArchetypeData.HasSparseElementForEntity(SparseType, Entities.Last()));
+
+		ArchetypeData.BatchRemoveSparseElementFromEntities(Collection, SparseType);
+		AITEST_FALSE("First chunk's entities lost the sparse element", ArchetypeData.HasSparseElementForEntity(SparseType, Entities[0]));
+		AITEST_FALSE("Last chunk's entities lost the sparse element", ArchetypeData.HasSparseElementForEntity(SparseType, Entities.Last()));
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FArchetypeEntityCollection_EmptyMiddleChunk_SparseAddRemove
+	, "System.Mass.Entity.ZeroLengthRanges.EmptyMiddleChunk.SparseAddRemove");
+
+/**
+ * Drives a payload-consuming batch operation into an invalid range: destroying a trailing chunk's entities
+ * removes the chunk itself, so a collection built beforehand keeps a range referring to a chunk index that
+ * no longer exists. The batch must apply the ranges preceding the invalid one, then abort and report it.
+ */
+struct FArchetypeEntityCollection_StaleRange_PayloadAbort : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		CA_ASSUME(EntityManager);
+		const FMassArchetypeHandle SourceArchetype = FloatsArchetype;
+		FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(SourceArchetype);
+		const int32 EntitiesPerChunk = ArchetypeData.GetNumEntitiesPerChunk();
+		const int32 EntityCount = 2 * EntitiesPerChunk;
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(SourceArchetype, {}, EntityCount, Entities);
+
+		FMassArchetypeEntityCollection Collection(SourceArchetype);
+		AITEST_EQUAL("Whole-archetype collection covers both chunks", Collection.GetRanges().Num(), 2);
+
+		EntityManager->BatchDestroyEntities(MakeArrayView(Entities.GetData() + EntitiesPerChunk, EntitiesPerChunk));
+		AITEST_EQUAL("Emptied trailing chunk got trimmed", ArchetypeData.GetChunkCount(), 1);
+
+		const UScriptStruct* SparseType = FTestFragment_SparseInt::StaticStruct();
+		constexpr int32 PayloadValue = 7;
+		TArray<FTestFragment_SparseInt> Payload;
+		Payload.Init(FTestFragment_SparseInt(PayloadValue), EntityCount);
+
+		UE::Mass::Test::FInProgressTestScope TestScope;
+		const bool bApplied = ArchetypeData.BatchAddSparseElementToEntities(Collection, SparseType, FStructArrayView(Payload));
+		AITEST_FALSE("The batch reports it got aborted on the invalid range", bApplied);
+		AITEST_TRUE("Ranges preceding the invalid one still got their payload applied"
+			, ArchetypeData.HasSparseElementForEntity(SparseType, Entities[0]));
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FArchetypeEntityCollection_StaleRange_PayloadAbort, "System.Mass.Entity.ZeroLengthRanges.StaleRange.PayloadAbort");
 
 struct FArchetypeEntityCollection_ExportHandles_Created : FEntityTestBase
 {

@@ -686,7 +686,7 @@ public:
 	const void* GetFragmentDataForEntityChecked(TNotNull<const UScriptStruct*> FragmentType, const FMassEntityHandle EntityHandle) const;
 	const void* GetFragmentDataForEntity(TNotNull<const UScriptStruct*> FragmentType, const FMassEntityHandle EntityHandle) const;
 
-	bool HasSparseElementForEntity(TNotNull<const UScriptStruct*> ElementType, const FMassEntityHandle EntityHandle) const;
+	UE_API bool HasSparseElementForEntity(TNotNull<const UScriptStruct*> ElementType, const FMassEntityHandle EntityHandle) const;
 	bool HasSparseElementForEntity(TNotNull<const UScriptStruct*> ElementType, const FMassEntityInChunkDataHandle& EntityInChunkHandle) const;
 	bool DoesEntityMatchSparseComposition(const FMassEntityInChunkDataHandle& EntityInChunkHandle
 		, const FMassElementBitSet& RequiredAllSparseElements
@@ -993,20 +993,26 @@ public:
 		, const FMassArchetypeSharedFragmentValues* SharedFragmentValuesToAdd = nullptr
 		, const FMassSharedFragmentBitSet* SharedFragmentToRemoveBitSet = nullptr
 		, const FMassConstSharedFragmentBitSet* ConstSharedFragmentToRemoveBitSet = nullptr);
-	void BatchSetFragmentValues(TConstArrayView<FMassArchetypeEntityCollection::FArchetypeEntityRange> EntityCollection, const FMassGenericPayloadViewSlice& Payload);
+	/** @return whether every range got its payload values applied; false means the batch was aborted on an invalid range. */
+	[[nodiscard]] bool BatchSetFragmentValues(TConstArrayView<FMassArchetypeEntityCollection::FArchetypeEntityRange> EntityCollection
+		, const FMassGenericPayloadViewSlice& Payload);
 
 	/** Works with all sparse element types (fragments and tags). */
-	void BatchAddSparseElementToEntities(const FMassArchetypeEntityCollection& EntityCollection, TNotNull<const UScriptStruct*> ElementType);
+	UE_API void BatchAddSparseElementToEntities(const FMassArchetypeEntityCollection& EntityCollection
+		, TNotNull<const UScriptStruct*> ElementType);
 
 	/**
 	 * Adds a sparse fragment with a per-entity payload. Payload size must equal the number of entities in EntityCollection
 	 * and elements must be ordered consistently with the entity ranges produced by FMassArchetypeEntityCollectionWithPayload.
 	 * Tag types are not allowed (use the no-payload overload).
+	 * @return whether every range got its payload applied; false means the batch was aborted on an invalid range.
 	 */
-	void BatchAddSparseElementToEntities(const FMassArchetypeEntityCollection& EntityCollection, TNotNull<const UScriptStruct*> ElementType, FStructArrayView&& Payload);
+	[[nodiscard]] UE_API bool BatchAddSparseElementToEntities(const FMassArchetypeEntityCollection& EntityCollection
+		, TNotNull<const UScriptStruct*> ElementType, FStructArrayView&& Payload);
 
 	/** Works with all sparse element types (fragments and tags). */
-	void BatchRemoveSparseElementFromEntities(const FMassArchetypeEntityCollection& EntityCollection, TNotNull<const UScriptStruct*> ElementType);
+	UE_API void BatchRemoveSparseElementFromEntities(const FMassArchetypeEntityCollection& EntityCollection
+		, TNotNull<const UScriptStruct*> ElementType);
 
 	template<typename TSharedStruct>
 	requires std::is_same_v<typename TDecay<TSharedStruct>::Type, FSharedStruct> || std::is_same_v<typename TDecay<TSharedStruct>::Type, FConstSharedStruct>
@@ -1043,6 +1049,58 @@ protected:
 
 	FMassArchetypeEntityCollection::FArchetypeEntityRange PrepareNextEntitiesSpanInternal(TConstArrayView<FMassEntityHandle> Entities, const FMassArchetypeSharedFragmentValues& InSharedFragmentValues, const int32 StartingChunk = 0);
 	void BatchRemoveEntitiesInternal(const int32 ChunkIndex, const int32 StartIndexWithinChunk, const int32 NumberToRemove);
+
+	/** Outcome of TryResolveEntityRange: a chunk and entity count to process, an empty range, or an invalid range. */
+	struct FResolvedEntityRange
+	{
+		FResolvedEntityRange() = default;
+		FResolvedEntityRange(FMassArchetypeChunk& InChunk, const int32 InLength)
+			: Chunk(&InChunk), Length(InLength)
+		{
+		}
+
+		/** False for ranges TryResolveEntityRange rejected; those must not be processed. */
+		bool IsValid() const
+		{
+			return Chunk != nullptr;
+		}
+
+		/** True when the range resolves to no entities at all, in which case the chunk holds no accessible data. */
+		bool IsEmpty() const
+		{
+			return Length == 0;
+		}
+
+		FMassArchetypeChunk& GetChunkChecked() const
+		{
+			checkf(Chunk && Length > 0, TEXT("Only ranges resolving to at least one entity have accessible chunk data"));
+			return *Chunk;
+		}
+
+		/** The resolved entity count, 0 for empty as well as invalid ranges. */
+		int32 GetLength() const
+		{
+			return Length;
+		}
+
+	private:
+		FMassArchetypeChunk* Chunk = nullptr;
+		int32 Length = 0;
+	};
+
+	/**
+	 * Validates EntityRange against the archetype's current chunks and resolves the "Length == 0 means to the
+	 * end of the chunk" encoding (see CalculateRangeLength).
+	 * Invalid ranges - nonexistent chunk, entities past the chunk's current population (stale entity
+	 * collection), or otherwise malformed - are reported via CallerName on every occurrence (no throttling)
+	 * and come back invalid; callers must not process them.
+	 * A range resolving to no entities comes back empty, and an empty chunk's entity array may not be
+	 * allocated at all - do not access it.
+	 * The resolved chunk is invalidated by any chunk add or remove.
+	 * Acquires no ChunkIterationDetector scope; that is the caller's responsibility.
+	 */
+	FResolvedEntityRange TryResolveEntityRange(const FMassArchetypeEntityCollection::FArchetypeEntityRange EntityRange
+		, const ANSICHAR* CallerName);
 
 	struct FTransientChunkLocation
 	{

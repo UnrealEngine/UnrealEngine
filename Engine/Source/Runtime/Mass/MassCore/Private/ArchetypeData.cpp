@@ -727,6 +727,26 @@ void FMassArchetypeData::RemoveEntityInternal(const int32 AbsoluteIndex)
 	}
 }
 
+FMassArchetypeData::FResolvedEntityRange FMassArchetypeData::TryResolveEntityRange(
+	const FMassArchetypeEntityCollection::FArchetypeEntityRange EntityRange, const ANSICHAR* CallerName)
+{
+	if (!testableEnsureAlwaysMsgf(EntityRange.IsSet() && Chunks.IsValidIndex(EntityRange.ChunkIndex) && EntityRange.Length >= 0
+		, "%hs: expecting valid entity ranges", CallerName))
+	{
+		return FResolvedEntityRange();
+	}
+
+	FMassArchetypeChunk& Chunk = Chunks[EntityRange.ChunkIndex];
+	const int32 RangeLength = CalculateRangeLength(EntityRange, Chunk);
+	if (RangeLength != 0 && !testableEnsureAlwaysMsgf(Chunk.IsValidSubChunk(EntityRange.SubchunkStart, RangeLength)
+		, "%hs: entity range extends past the chunk's current population, indicating a stale entity collection", CallerName))
+	{
+		return FResolvedEntityRange();
+	}
+
+	return FResolvedEntityRange(Chunk, RangeLength);
+}
+
 void FMassArchetypeData::BatchDestroyEntityChunks(FMassArchetypeEntityCollection::FConstEntityRangeArrayView EntityRangeContainer, TArray<FMassEntityHandle>& OutEntitiesRemoved)
 {
 	const int32 InitialOutEntitiesCount = OutEntitiesRemoved.Num();
@@ -739,10 +759,15 @@ void FMassArchetypeData::BatchDestroyEntityChunks(FMassArchetypeEntityCollection
 			return A.ChunkIndex < B.ChunkIndex || (A.ChunkIndex == B.ChunkIndex && A.SubchunkStart > B.SubchunkStart);
 		});
 
-	for (const FMassArchetypeEntityCollection::FArchetypeEntityRange EntityRange : SortedRangeCollection)
+	for (const FMassArchetypeEntityCollection::FArchetypeEntityRange& EntityRange : SortedRangeCollection)
 	{
-		FMassArchetypeChunk& Chunk = Chunks[EntityRange.ChunkIndex];
-		const int32 RangeLength = CalculateRangeLength(EntityRange, Chunk);
+		const FResolvedEntityRange ResolvedRange = TryResolveEntityRange(EntityRange, __FUNCTION__);
+		if (!ResolvedRange.IsValid() || ResolvedRange.IsEmpty())
+		{
+			continue;
+		}
+		FMassArchetypeChunk& Chunk = ResolvedRange.GetChunkChecked();
+		const int32 RangeLength = ResolvedRange.GetLength();
 
 		// gather entities we're about to remove
 		FMassEntityHandle* DyingEntityPtr = &Chunk.GetEntityArrayElementRef(EntityListOffsetWithinChunk, EntityRange.SubchunkStart);
@@ -1930,30 +1955,18 @@ void FMassArchetypeData::BatchMoveEntitiesToAnotherArchetype(const FMassArchetyp
 	// Mutable iteration: the resolved length is written back into Subchunks,
 	// since the removal pass at the end of this function consumes these ranges
 	// directly and must not see the "Length == 0 means to the end of the chunk"
-	// encoding that CalculateRangeLength resolves here.
+	// encoding that TryResolveEntityRange resolves here. Invalid ranges get
+	// length 0 written back, which makes the removal pass skip them as well.
 	for (FMassArchetypeEntityCollection::FArchetypeEntityRange& EntityRange : Subchunks)
 	{
-		if (!ensureMsgf(EntityRange.IsSet() && Chunks.IsValidIndex(EntityRange.ChunkIndex) && EntityRange.Length >= 0
-			, TEXT("We only expect to get valid EntityRanges at this point.")))
+		const FResolvedEntityRange ResolvedRange = TryResolveEntityRange(EntityRange, __FUNCTION__);
+		EntityRange.Length = ResolvedRange.GetLength();
+		if (!ResolvedRange.IsValid() || ResolvedRange.IsEmpty())
 		{
-			// Zero the length so the removal pass skips this range as well.
-			EntityRange.Length = 0;
 			continue;
 		}
-
-		FMassArchetypeChunk& Chunk = Chunks[EntityRange.ChunkIndex];
-		const int32 RangeLength = CalculateRangeLength(EntityRange, Chunk);
-		EntityRange.Length = FMath::Max(RangeLength, 0);
-
-		// Gathering ranges covers every chunk, empty ones included, and an empty
-		// chunk's entity array may not be allocated at all. A negative resolved
-		// length means the range starts past the chunk's current population,
-		// one symptom of a collection gone stale for this archetype.
-		if (RangeLength <= 0)
-		{
-			ensureMsgf(RangeLength == 0, TEXT("Entity range starting past the chunk's current population indicates a stale entity collection"));
-			continue;
-		}
+		FMassArchetypeChunk& Chunk = ResolvedRange.GetChunkChecked();
+		const int32 RangeLength = ResolvedRange.GetLength();
 
 		// 0 - consider compacting new archetype to ensure larger empty spaces
 		// 1. find next free spot in the destination archetype
@@ -2220,16 +2233,28 @@ FORCEINLINE void FMassArchetypeData::MoveFragmentsToNewLocationInternal(FMassArc
 	}
 }
 
-void FMassArchetypeData::BatchSetFragmentValues(TConstArrayView<FMassArchetypeEntityCollection::FArchetypeEntityRange> EntityCollection, const FMassGenericPayloadViewSlice& Payload)
+bool FMassArchetypeData::BatchSetFragmentValues(TConstArrayView<FMassArchetypeEntityCollection::FArchetypeEntityRange> EntityCollection
+	, const FMassGenericPayloadViewSlice& Payload)
 {
 	UE_MT_SCOPED_READ_ACCESS(ChunkIterationDetector);
 
 	int32 EntitiesHandled = 0;
 
-	for (const FMassArchetypeEntityCollection::FArchetypeEntityRange EntityRange : EntityCollection)
+	for (const FMassArchetypeEntityCollection::FArchetypeEntityRange& EntityRange : EntityCollection)
 	{
-		FMassArchetypeChunk& Chunk = Chunks[EntityRange.ChunkIndex];
-		const int32 RangeLength = CalculateRangeLength(EntityRange, Chunk);
+		const FResolvedEntityRange ResolvedRange = TryResolveEntityRange(EntityRange, __FUNCTION__);
+		if (!ResolvedRange.IsValid())
+		{
+			// An invalid range invalidates the payload-to-entity correspondence for all subsequent
+			// ranges; bail rather than apply values to the wrong entities.
+			return false;
+		}
+		if (ResolvedRange.IsEmpty())
+		{
+			continue;
+		}
+		FMassArchetypeChunk& Chunk = ResolvedRange.GetChunkChecked();
+		const int32 RangeLength = ResolvedRange.GetLength();
 
 		for (int i = 0; i < Payload.Num(); ++i)
 		{
@@ -2265,6 +2290,17 @@ void FMassArchetypeData::BatchSetFragmentValues(TConstArrayView<FMassArchetypeEn
 
 		EntitiesHandled += RangeLength;
 	}
+
+	// Payload slices all share a single per-entity count, so any slice's length is the number of payload
+	// entries supplied per fragment type. A mismatch means some ranges got skipped upstream (e.g. by
+	// BatchMoveEntitiesToAnotherArchetype), in which case the values applied above may have landed on the
+	// wrong entities. An empty payload is legal (composition-only changes) and exempt.
+	if (Payload.Num() > 0)
+	{
+		checkf(EntitiesHandled == Payload[0].Num(), TEXT("%hs: consumed %d payload entries but %d were supplied")
+			, __FUNCTION__, EntitiesHandled, Payload[0].Num());
+	}
+	return true;
 }
 
 void FMassArchetypeData::BatchAddSparseElementToEntities(const FMassArchetypeEntityCollection& EntityCollection, TNotNull<const UScriptStruct*> ElementType)
@@ -2276,10 +2312,15 @@ void FMassArchetypeData::BatchAddSparseElementToEntities(const FMassArchetypeEnt
 
 	const bool bIsTag = UE::Mass::IsA<FMassTag>(ElementType);
 
-	for (const FMassArchetypeEntityCollection::FArchetypeEntityRange EntityRange : EntityCollection.GetRanges())
+	for (const FMassArchetypeEntityCollection::FArchetypeEntityRange& EntityRange : EntityCollection.GetRanges())
 	{
-		FMassArchetypeChunk& Chunk = Chunks[EntityRange.ChunkIndex];
-		const int32 RangeLength = CalculateRangeLength(EntityRange, Chunk);
+		const FResolvedEntityRange ResolvedRange = TryResolveEntityRange(EntityRange, __FUNCTION__);
+		if (!ResolvedRange.IsValid() || ResolvedRange.IsEmpty())
+		{
+			continue;
+		}
+		FMassArchetypeChunk& Chunk = ResolvedRange.GetChunkChecked();
+		const int32 RangeLength = ResolvedRange.GetLength();
 
 		UE::Mass::FChunkSparseElements& SparseElements = Chunk.GetSparseElements(NumEntitiesPerChunk);
 		bSparseElementsBitSetDirty |= SparseElements.BatchAdd(ElementType, EntityRange.SubchunkStart, RangeLength);
@@ -2293,7 +2334,8 @@ void FMassArchetypeData::BatchAddSparseElementToEntities(const FMassArchetypeEnt
 	}
 }
 
-void FMassArchetypeData::BatchAddSparseElementToEntities(const FMassArchetypeEntityCollection& EntityCollection, TNotNull<const UScriptStruct*> ElementType, FStructArrayView&& Payload)
+bool FMassArchetypeData::BatchAddSparseElementToEntities(const FMassArchetypeEntityCollection& EntityCollection
+	, TNotNull<const UScriptStruct*> ElementType, FStructArrayView&& Payload)
 {
 	checkf(UE::Mass::IsSparse(ElementType), TEXT("%s is not a sparse element type"), *ElementType->GetName());
 	checkf(!UE::Mass::IsA<FMassTag>(ElementType), TEXT("%hs: tags carry no payload; use the no-payload overload"), __FUNCTION__);
@@ -2304,10 +2346,21 @@ void FMassArchetypeData::BatchAddSparseElementToEntities(const FMassArchetypeEnt
 	UE_MT_SCOPED_READ_ACCESS(ChunkIterationDetector);
 
 	int32 EntitiesHandled = 0;
-	for (const FMassArchetypeEntityCollection::FArchetypeEntityRange EntityRange : EntityCollection.GetRanges())
+	for (const FMassArchetypeEntityCollection::FArchetypeEntityRange& EntityRange : EntityCollection.GetRanges())
 	{
-		FMassArchetypeChunk& Chunk = Chunks[EntityRange.ChunkIndex];
-		const int32 RangeLength = CalculateRangeLength(EntityRange, Chunk);
+		const FResolvedEntityRange ResolvedRange = TryResolveEntityRange(EntityRange, __FUNCTION__);
+		if (!ResolvedRange.IsValid())
+		{
+			// An invalid range invalidates the payload-to-entity correspondence for all subsequent
+			// ranges; bail rather than apply values to the wrong entities.
+			return false;
+		}
+		if (ResolvedRange.IsEmpty())
+		{
+			continue;
+		}
+		FMassArchetypeChunk& Chunk = ResolvedRange.GetChunkChecked();
+		const int32 RangeLength = ResolvedRange.GetLength();
 		checkf(EntitiesHandled + RangeLength <= Payload.Num(), TEXT("%hs: payload too small for entity ranges"), __FUNCTION__);
 
 		UE::Mass::FChunkSparseElements& SparseElements = Chunk.GetSparseElements(NumEntitiesPerChunk);
@@ -2321,6 +2374,7 @@ void FMassArchetypeData::BatchAddSparseElementToEntities(const FMassArchetypeEnt
 		EntitiesHandled += RangeLength;
 	}
 	checkf(EntitiesHandled == Payload.Num(), TEXT("%hs: consumed %d payload entries but %d were supplied"), __FUNCTION__, EntitiesHandled, Payload.Num());
+	return true;
 }
 
 void FMassArchetypeData::BatchRemoveSparseElementFromEntities(const FMassArchetypeEntityCollection& EntityCollection, TNotNull<const UScriptStruct*> ElementType)
@@ -2332,10 +2386,15 @@ void FMassArchetypeData::BatchRemoveSparseElementFromEntities(const FMassArchety
 
 	const bool bIsTag = UE::Mass::IsA<FMassTag>(ElementType);
 
-	for (const FMassArchetypeEntityCollection::FArchetypeEntityRange EntityRange : EntityCollection.GetRanges())
+	for (const FMassArchetypeEntityCollection::FArchetypeEntityRange& EntityRange : EntityCollection.GetRanges())
 	{
-		FMassArchetypeChunk& Chunk = Chunks[EntityRange.ChunkIndex];
-		const int32 RangeLength = CalculateRangeLength(EntityRange, Chunk);
+		const FResolvedEntityRange ResolvedRange = TryResolveEntityRange(EntityRange, __FUNCTION__);
+		if (!ResolvedRange.IsValid() || ResolvedRange.IsEmpty())
+		{
+			continue;
+		}
+		FMassArchetypeChunk& Chunk = ResolvedRange.GetChunkChecked();
+		const int32 RangeLength = ResolvedRange.GetLength();
 
 		UE::Mass::FChunkSparseElements& SparseElements = Chunk.GetSparseElementsUnsafe();
 		if (SparseElements.IsEmpty() == false)
