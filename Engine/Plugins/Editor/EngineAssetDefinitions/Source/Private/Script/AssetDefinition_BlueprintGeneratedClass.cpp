@@ -20,6 +20,11 @@
 
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
+FAssetOpenSupport UAssetDefinition_BlueprintGeneratedClass::GetAssetOpenSupport(const FAssetOpenSupportArgs& OpenSupportArgs) const
+{
+	return FAssetOpenSupport(OpenSupportArgs.OpenMethod, OpenSupportArgs.OpenMethod == EAssetOpenMethod::View);
+}
+
 TWeakPtr<IClassTypeActions> UAssetDefinition_BlueprintGeneratedClass::GetClassTypeActions(const FAssetData& AssetData) const
 {
 	// Blueprints get the class type actions for their parent native class.

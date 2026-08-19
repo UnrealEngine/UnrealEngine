@@ -24,6 +24,7 @@ public:
 		static const TArray<FAssetCategoryPath> Categories = { };
 		return Categories;
 	}
+	virtual FAssetOpenSupport GetAssetOpenSupport(const FAssetOpenSupportArgs& OpenSupportArgs) const override;
 	// UAssetDefinition End
 
 	// UAssetDefinition_ClassTypeBase Implementation
