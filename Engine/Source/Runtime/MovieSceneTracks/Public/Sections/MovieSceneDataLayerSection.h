@@ -9,6 +9,8 @@
 #include "MovieSceneSection.h"
 #include "MovieSceneDataLayerSection.generated.h"
 
+struct FAssetData;
+
 UCLASS(MinimalAPI)
 class UMovieSceneDataLayerSection
 	: public UMovieSceneSection
@@ -50,13 +52,21 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
 	void SetDataLayerAssets(const TArray<UDataLayerAsset*>& InDataLayerAssets) { DataLayerAssets = InDataLayerAssets; }
 
+	/**
+	 * Returns true if the specified asset should be excluded from this section's Data Layer asset picker.
+	 * An External Data Layer is only usable once injected into the world, so those without an instance are rejected to keep
+	 * this picker consistent with what the Data Layers Outliner shows.
+	 */
+	UFUNCTION()
+	MOVIESCENETRACKS_API bool ShouldFilterDataLayerAsset(const FAssetData& AssetData) const;
+
 private:
 
 	virtual void ImportEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params, FImportedEntity* OutImportedEntity) override;
 
 private:
 	/** A list of data layers that should be loaded or unloaded by this section */
-	UPROPERTY(EditAnywhere, Category = DataLayer)
+	UPROPERTY(EditAnywhere, Category = DataLayer, Meta = (GetAssetFilter = "ShouldFilterDataLayerAsset"))
 	TArray<TObjectPtr<UDataLayerAsset>> DataLayerAssets;
 
 	/** The desired state for the data layers on this section when the section is actively evaluating. */
