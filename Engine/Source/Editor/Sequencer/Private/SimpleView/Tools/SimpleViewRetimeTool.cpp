@@ -1197,6 +1197,19 @@ void FSimpleViewRetimeTool::UpdateInitialRangeCreationWhileDragging(const FMouse
 
 	RetimeData->SetFirstAnchor(StartTick);
 	RetimeData->SetLastAnchor(EndExclusiveTick);
+
+	// Pin the scrub to the display frame under the mouse (the dragged edge) so the playhead always
+	// follows the cursor, whether the range is dragged out to the right or back to the left.
+	// Evaluate so the viewport updates live. Route through SetLocalTime (STM_None) rather than
+	// TimeSliderController->SetScrubPosition: the latter funnels through FSequencer::OnScrubPositionChanged,
+	// whose "!bScrubbing && AutoScrub cvar && Shift" branch would hijack a Shift-held range drag into an
+	// auto-scrub. SetLocalTime moves the playhead and evaluates without any modifier-key snapping or
+	// auto-scrub side effects.
+	if (const TSharedPtr<FSequencer> Sequencer = InMouseInput.Timeline->GetSequencer())
+	{
+		const FFrameTime ScrubTick = FFrameRate::TransformTime(FFrameTime(DraggedDisplayFrame), DisplayRate, TickResolution);
+		Sequencer->SetLocalTime(ScrubTick, ESnapTimeMode::STM_None, /*bEvaluate=*/true);
+	}
 }
 
 bool FSimpleViewRetimeTool::ShouldPassThroughToScrub(const FMouseInputData& InMouseInput, const FResolvedDragTarget& InTarget) const

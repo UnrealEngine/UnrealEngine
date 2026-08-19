@@ -64,6 +64,8 @@ public:
 
 	virtual bool WantsPriorityOverControllerHit(const FMouseInputData& InMouseInput) const override;
 
+	virtual bool ShouldHideScrubberOnActivation() const override { return false; }
+
 	virtual bool ShouldShowDragRangeIndicator() const override;
 
 	virtual bool ShouldDeactivateOnOutlinerSelectionChanged() const override { return true; }
