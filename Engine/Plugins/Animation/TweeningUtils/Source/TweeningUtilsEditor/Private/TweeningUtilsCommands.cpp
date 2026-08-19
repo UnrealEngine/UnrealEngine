@@ -8,6 +8,8 @@
 
 #define LOCTEXT_NAMESPACE "FTweeningUtilsCommands"
 
+UE_DEFINE_TCOMMANDS(UE::TweeningUtilsEditor::FTweeningUtilsCommands)
+
 namespace UE::TweeningUtilsEditor
 {
 FTweeningUtilsCommands::FTweeningUtilsCommands()

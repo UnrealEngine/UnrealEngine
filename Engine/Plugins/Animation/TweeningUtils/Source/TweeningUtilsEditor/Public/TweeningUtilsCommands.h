@@ -4,6 +4,10 @@
 
 #include "Framework/Commands/Commands.h"
 
+namespace UE::TweeningUtilsEditor { class FTweeningUtilsCommands; }
+
+UE_DECLARE_TCOMMANDS(UE::TweeningUtilsEditor::FTweeningUtilsCommands, TWEENINGUTILSEDITOR_API)
+
 namespace UE::TweeningUtilsEditor
 {
 class TWEENINGUTILSEDITOR_API FTweeningUtilsCommands : public TCommands<FTweeningUtilsCommands>
