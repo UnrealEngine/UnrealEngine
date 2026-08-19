@@ -5116,7 +5116,8 @@ void FAssetRegistryState::Dump(const TArray<FString>& Arguments, TArray<FString>
 			for (FName TagKey : SortedTagKeys)
 			{
 				FAssetTagValueRef Value = AssetData->TagsAndValues.FindTag(TagKey);
-				PageBuffer << TEXT("    ") << TagKey << TEXT(" : ") << *Value.AsString();
+				// Might be FText; write StorageString rather than DisplayString to avoid possible LoadPackage.
+				PageBuffer << TEXT("    ") << TagKey << TEXT(" : ") << Value.GetStorageString();
 				AddLine();
 			}
 		}
