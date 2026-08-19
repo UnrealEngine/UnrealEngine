@@ -320,6 +320,7 @@ namespace UE::Tasks
 
 		public:
 			FNodeRef() = default;
+			FNodeRef(const FNodeRef&) = default;
 
 			FNodeRef(FNode* Node)
 				: Node(Node)
@@ -330,10 +331,27 @@ namespace UE::Tasks
 				}
 			}
 
+			FNodeRef(FNodeRef&& Other)
+				: Node(Other.Node)
+				, AllocatorRef(MoveTemp(Other.AllocatorRef))
+			{
+				Other.Node = nullptr;
+			}
+
 			FNodeRef& operator = (FNode* NewNode)
 			{
 				Node = NewNode;
 				AllocatorRef = NewNode ? NewNode->Allocator : nullptr;
+				return *this;
+			}
+
+			FNodeRef& operator = (const FNodeRef&) = default;
+			FNodeRef& operator = (FNodeRef&& RHS)
+			{
+				Node = RHS.Node;
+				RHS.Node = nullptr;
+
+				AllocatorRef = MoveTemp(RHS.AllocatorRef);
 				return *this;
 			}
 
