@@ -23,6 +23,7 @@
 #include "VerseInteropTypes.h"
 #include "VerseScope.h"
 #include "uLang/Parser/ReservedSymbols.h"
+#include "ULangUEUtils.h"
 
 // DDC includes
 #if WITH_EDITORONLY_DATA

@@ -21,6 +21,7 @@
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMObjectPrinting.h"
 #include "VerseVM/VVMTextPrinting.h"
+#include "VerseVM/VVMUnreachable.h"
 #include "VerseVM/VVMValuePrinting.h"
 #include "VerseVM/VVMVerseEnum.h"
 #include "VerseVM/VVMVerseStruct.h"
@@ -43,6 +44,8 @@
 #include "VerseVM/VVMOption.h"
 #include "VerseVM/VVMValue.h"
 #endif
+
+DEFINE_LOG_CATEGORY_STATIC(LogVerseRuntimeType, Display, All);
 
 namespace {
 struct FVerseRuntimeTypeCache
@@ -427,7 +430,7 @@ void UE::Verse::ExportRuntimeTypeToText(FString& OutputString, UE::Verse::FRunti
 		OutputString += TEXT(')');
 		break;
 	}
-	default: ULANG_UNREACHABLE();
+	default: UE_LOGF(LogVerseRuntimeType, Fatal, "Unknown Verse runtime type kind %d", int(Type.Kind));
 	};
 }
 
@@ -600,7 +603,6 @@ UE::Verse::FRuntimeType* UE::Verse::ImportRuntimeTypeFromText(const TCHAR*& Inpu
 }
 
 namespace UE::Verse {
-DEFINE_LOG_CATEGORY_STATIC(LogVerseRuntimeType, Display, All);
 
 UE::Verse::FRuntimeType& GetRuntimeTypeFromProperty(FProperty* Property)
 {
@@ -672,7 +674,7 @@ UE::Verse::FRuntimeType& GetRuntimeTypeFromProperty(FProperty* Property)
 	else
 	{
 		UE_LOGF(LogVerseRuntimeType, Fatal, "Couldn't determine the runtime type for %ls", *Property->GetFullName());
-		ULANG_UNREACHABLE();
+		VERSE_UNREACHABLE();
 	}
 }
 
@@ -700,7 +702,6 @@ void operator<<(FStructuredArchive::FSlot Slot, FRuntimeType*& Type)
 		if (!bKindIsValid)
 		{
 			UE_LOGF(LogVerseRuntimeType, Fatal, "Unknown Verse runtime type kind name '%ls'", *KindName.ToString());
-			ULANG_UNREACHABLE();
 		}
 
 		// Deserialize the type parameters and find/create the corresponding FRuntimeType.
@@ -795,7 +796,7 @@ void operator<<(FStructuredArchive::FSlot Slot, FRuntimeType*& Type)
 			break;
 		}
 		default:
-			UE_LOGF(LogVerseRuntimeType, Fatal, "Unknown Verse runtime type kind %u", int(Kind));
+			UE_LOGF(LogVerseRuntimeType, Fatal, "Unknown Verse runtime type kind %d", int(Kind));
 			break;
 		};
 	}
@@ -812,8 +813,7 @@ void operator<<(FStructuredArchive::FSlot Slot, FRuntimeType*& Type)
 		VERSE_ENUM_RUNTIME_TYPE_KINDS(VISIT_KIND)
 		#undef VISIT_KIND
 		default:
-			UE_LOGF(LogVerseRuntimeType, Fatal, "Unknown Verse runtime type kind %u", int(Type->Kind));
-			ULANG_UNREACHABLE();
+			UE_LOGF(LogVerseRuntimeType, Fatal, "Unknown Verse runtime type kind %d", int(Type->Kind));
 		}
 		KindField << KindName;
 
@@ -886,7 +886,7 @@ void operator<<(FStructuredArchive::FSlot Slot, FRuntimeType*& Type)
 			break;
 		}
 		default:
-			ULANG_UNREACHABLE();
+			UE_LOGF(LogVerseRuntimeType, Fatal, "Unknown Verse runtime type kind %d", int(Type->Kind));
 		};
 	}
 }

@@ -46,6 +46,7 @@
 #include "SolarisLoadCompilerModule.h"
 #include "ISolarisEditorModule.h"
 #include "ISolarisModule.h"
+#include "ULangUEUtils.h"
 #include "EntityEditorUtils/EntityVerseTagHolderWrapper.h"
 #include "EntityProxyActor.h"
 #include "EntityTypeRegistry.h"

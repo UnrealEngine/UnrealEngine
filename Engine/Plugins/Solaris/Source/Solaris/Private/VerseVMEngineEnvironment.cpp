@@ -5,6 +5,7 @@
 #include "Containers/StringConv.h"
 #include "uLang/Semantics/Expression.h"
 #include "uLang/Semantics/SemanticScope.h"
+#include "ULangUEUtils.h"
 #include "UObject/Package.h"
 #include "VerseVM/Inline/VVMShapeInline.h"
 #include "VerseVM/VVMClass.h"

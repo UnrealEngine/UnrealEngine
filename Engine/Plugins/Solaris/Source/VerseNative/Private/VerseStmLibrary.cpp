@@ -10,6 +10,7 @@
 #include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMPersistence.h"
 #include "VerseVM/VVMRuntimeError.h"
+#include "VerseVM/VVMUnreachable.h"
 #include "VerseVM/VVMVerse.h"
 
 #include "uLang/Common/Common.h"
@@ -289,7 +290,7 @@ namespace Verse::Stm
 		case EKind::Frame:
 			return false;
 		default:
-			ULANG_UNREACHABLE();
+			VERSE_UNREACHABLE();
 		}
 	}
 
@@ -616,7 +617,7 @@ DEFINE_FUNCTION(UVerseStmLibrary::execStmCommit)
 				}
 				case EKind::Frame:
 				default:
-					ULANG_UNREACHABLE();
+					VERSE_UNREACHABLE();
 				}
 				StmList = Previous;
 			}

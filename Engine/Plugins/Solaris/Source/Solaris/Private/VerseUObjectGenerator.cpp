@@ -10,6 +10,7 @@
 #include "VerseContentScope.h"
 #include "uLang/Semantics/SemanticClass.h"
 #include "uLang/Semantics/TypeAlias.h"
+#include "ULangUEUtils.h"
 #include "UObject/OverridableManager.h"
 #include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMInstantiationContext.h"

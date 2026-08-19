@@ -9,6 +9,7 @@
 #include "Localization/VerseMessage.h"
 #include "Misc/Optional.h"
 #include "PropertyHandle.h"
+#include "ULangUEUtils.h"
 #include "UObject/UObjectIterator.h"
 #include "VerseVM/VVMNames.h"
 #include "Widgets/IToolTip.h"

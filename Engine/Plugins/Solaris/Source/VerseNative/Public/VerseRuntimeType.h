@@ -19,8 +19,7 @@
 
 #include "PropertyReference.h"
 
-#include "uLang/Common/Misc/MathUtils.h"
-#include "ULangUEUtils.h"
+#include "VerseVM/VVMUnreachable.h"
 
 #if WITH_VERSE_VM
 #include "VerseVM/VVMLog.h"
@@ -48,7 +47,7 @@ VERSENATIVE_API void ExportRuntimeTypeToText(FString& OutputString, UE::Verse::F
 namespace Private
 {
 	inline void AppendDiagnosticStringForCType(FUtf8StringBuilderBase& Builder, bool Value, uint32 RecursionDepth) { Builder.Append(Value ? UTF8TEXT("true") : UTF8TEXT("false")); }
-	inline void AppendDiagnosticStringForCType(FUtf8StringBuilderBase& Builder, uint8 C, uint32 RecursionDepth) { ULANG_UNREACHABLE(); }
+	inline void AppendDiagnosticStringForCType(FUtf8StringBuilderBase& Builder, uint8 C, uint32 RecursionDepth) { VERSE_UNREACHABLE(); }
 	VERSENATIVE_API void AppendDiagnosticStringForCType(FUtf8StringBuilderBase& Builder, verse::char8 C, uint32 RecursionDepth);
 	VERSENATIVE_API void AppendDiagnosticStringForCType(FUtf8StringBuilderBase& Builder, verse::char32 C, uint32 RecursionDepth);
 	inline void AppendDiagnosticStringForCType(FUtf8StringBuilderBase& Builder, int64 I, uint32 RecursionDepth) { Builder.Appendf(UTF8TEXT("%" PRIi64), I); }
@@ -737,7 +736,7 @@ protected:
 	VERSENATIVE_API explicit FRuntimeTypeStruct(UScriptStruct* Struct, TArray<FField>&& InFields, EContainsReferences ContainsReferences);
 };
 
-inline verse::string AppendDiagnosticStringForCType(FUtf8StringBuilderBase& Builder, EVerseAnyEnum Value, uint32 RecursionDepth) { ULANG_UNREACHABLE(); }
+inline verse::string AppendDiagnosticStringForCType(FUtf8StringBuilderBase& Builder, EVerseAnyEnum Value, uint32 RecursionDepth) { VERSE_UNREACHABLE(); }
 
 struct FRuntimeTypeEnum : Private::TRuntimeTypeFromCType<EVerseAnyEnum>
 {

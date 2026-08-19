@@ -24,6 +24,7 @@
 #include "uLang/Semantics/SemanticProgram.h"
 #include "uLang/Semantics/SemanticTypes.h"
 #include "uLang/Semantics/TypeVariable.h"
+#include "ULangUEUtils.h"
 #include "VVMULangNames.h"
 #include "VVMULangUtils.h"
 
