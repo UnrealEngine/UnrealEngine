@@ -707,7 +707,9 @@ FIoStatus UploadContainer(
 	{
 		if (!bAllowMemoryMapped && ChunkInfo.ChunkType == EIoChunkType::MemoryMappedBulkData)
 		{
-			return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Found memory mapped bulkdata which is not supported for streaming on demand."));
+			return FIoStatus(
+				EIoErrorCode::InvalidParameter, 
+				FString::Printf(TEXT("Found memory mapped bulkdata which is not supported for streaming on demand. (%s)"), *ChunkInfo.FileName));
 		}
 
 		const bool bDecrypt = false;
