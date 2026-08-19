@@ -153,6 +153,14 @@ public:
 	static UNREALED_API void SetPackageDirtyFlag(UPackage* Package, bool bIsDirty);
 
 	/**
+	 * Returns whether the given package has unsaved changes.
+	 *
+	 * @param Package    The package to check.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Loading and Saving")
+	static UNREALED_API bool IsPackageDirty(UPackage* Package);
+
+	/**
 	 * Imports a file such as (FBX or obj) and spawns actors f into the current level
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Editor Loading and Saving")

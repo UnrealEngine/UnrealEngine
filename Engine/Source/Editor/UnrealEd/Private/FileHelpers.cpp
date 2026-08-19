@@ -6102,6 +6102,11 @@ void UEditorLoadingAndSavingUtils::SetPackageDirtyFlag(UPackage* Package, bool b
 	}
 }
 
+bool UEditorLoadingAndSavingUtils::IsPackageDirty(UPackage* Package)
+{
+	return Package && Package->IsDirty();
+}
+
 void UEditorLoadingAndSavingUtils::ImportScene(const FString& Filename)
 {
 	FEditorFileUtils::Import(Filename);
