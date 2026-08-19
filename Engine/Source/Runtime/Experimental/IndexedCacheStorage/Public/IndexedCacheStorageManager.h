@@ -8,6 +8,7 @@
 #include "HAL/Platform.h"
 #include "HAL/CriticalSection.h"
 #include "Modules/ModuleInterface.h"
+#include "Templates/UniquePtr.h"
 
 #define UE_API INDEXEDCACHESTORAGE_API
 

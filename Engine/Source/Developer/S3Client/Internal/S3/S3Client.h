@@ -11,6 +11,7 @@
 #include "Memory/SharedBuffer.h"
 #include "Misc/DateTime.h"
 #include "Misc/StringBuilder.h"
+#include "Templates/UniquePtr.h"
 
 #define UE_API S3CLIENT_API
 

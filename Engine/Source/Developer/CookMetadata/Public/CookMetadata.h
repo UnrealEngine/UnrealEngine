@@ -8,6 +8,7 @@
 #include "CoreTypes.h"
 #include "Memory/MemoryFwd.h"
 #include "Misc/TVariant.h"
+#include "Serialization/Archive.h"
 #include "UObject/NameTypes.h"
 
 #define UE_API COOKMETADATA_API
