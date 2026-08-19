@@ -842,6 +842,22 @@ public:
 
 //--------------------------------------------------
 
+/** Anim notify state used to annotate a section of an animation with a string (or strings). */
+UCLASS(MinimalAPI, meta = (DisplayName = "Anim Database String Annotation"))
+class UAnimNotifyState_AnimDatabaseStringAnnotation : public UAnimNotifyState
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Category = "Annotation")
+	TArray<FString> Annotations;
+
+	UE_API virtual FString GetNotifyName_Implementation() const override;
+};
+
+//--------------------------------------------------
+
 /** Class that can be implemented to perform an operation on an animation database */
 UCLASS(MinimalAPI, Abstract, HideDropdown, EditInlineNew, DefaultToInstanced, CollapseCategories, BlueprintType, Blueprintable)
 class UAnimDatabaseFunction : public UObject
@@ -947,7 +963,24 @@ public:
 
 	/** Removes all AnimNotifies and AnimNotifyStates from the given frame ranges */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
-	static UE_API void DatabaseRemoveNotifies(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges);
+	static UE_API void DatabaseRemoveNotifies(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const bool bShouldTransact = false);
+
+	/**
+	 * Removes every notify track which has nothing on it from the animations in the given frame ranges.
+	 *
+	 * A track counts as empty when it has no AnimNotify, AnimNotifyState or sync marker on it, which is all a
+	 * notify track can hold. Notify tracks belong to the whole animation rather than to a range of it, so the
+	 * frame ranges only choose which animations are looked at, not which part of them.
+	 *
+	 * The tracks which remain are re-numbered and every notify and sync marker is pointed at the new index of
+	 * its track. Animations are always left with at least one track, since the editor expects there to be one.
+	 *
+	 * @param Database				Database whose animations should have their empty tracks removed
+	 * @param FrameRanges			Frame ranges selecting which animations to remove empty tracks from
+	 * @param bShouldTransact		If the removal should be undo-able. Every animation is undone in one step.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
+	static UE_API void DatabaseRemoveEmptyTracks(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const bool bShouldTransact = false);
 
 	/** Exports all AnimNotifies and AnimNotifyStates as JSON */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly, RelativePath, FilePathFilter = "json"))
@@ -955,7 +988,50 @@ public:
 
 	/** Imports AnimNotifies and AnimNotifyStates from a JSON file */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly, RelativePath, FilePathFilter = "json"))
-	static UE_API void DatabaseImportNotifies(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FFilePath& Path);
+	static UE_API void DatabaseImportNotifies(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FFilePath& Path, const bool bShouldTransact = false);
+
+public:
+
+	/**
+	 * Finds the annotations of every string annotation notify state of the given class in the given frame ranges
+	 * of the database. Duplicate and empty annotations are omitted.
+	 *
+	 * @param OutAnnotations		Annotations found
+	 * @param Database				Database to search
+	 * @param FrameRanges			Frame ranges in the database to search
+	 * @param AnnotationClass		Class of annotation notify state to look for
+	 */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase")
+	static UE_API void FindAllStringAnnotations(TArray<FString>& OutAnnotations, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass);
+
+	/**
+	 * Exports every string annotation notify state of the given class in the given frame ranges of the database
+	 * as JSON.
+	 *
+	 * @param Database				Database to export the annotations of
+	 * @param FrameRanges			Frame ranges in the database to export the annotations of
+	 * @param Path					File to write the JSON to
+	 * @param AnnotationClass		Class of annotation notify state to export
+	 */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly, RelativePath, FilePathFilter = "json"))
+	static UE_API void DatabaseExportStringAnnotations(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FFilePath& Path, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass);
+
+	/**
+	 * Imports annotations from a JSON file written by DatabaseExportStringAnnotations, adding them to the
+	 * animations of the database as notify states of the given class.
+	 *
+	 * Annotations are added rather than replacing what is already on the animations, and only those which fall
+	 * inside the given frame ranges are imported. Entries whose sequence cannot be found in the database are
+	 * skipped with a warning.
+	 *
+	 * @param Database				Database to import the annotations into
+	 * @param FrameRanges			Frame ranges in the database to import annotations for
+	 * @param Path					File to read the JSON from
+	 * @param AnnotationClass		Class of annotation notify state to create for each imported annotation
+	 * @param bShouldTransact		If the import should be undo-able. The whole import is undone in one step.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly, RelativePath, FilePathFilter = "json"))
+	static UE_API void DatabaseImportStringAnnotations(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FFilePath& Path, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass, const bool bShouldTransact = false);
 
 public:
 
@@ -1271,9 +1347,78 @@ public:
 #endif
 };
 
+/** Function for exporting the string annotations on the given animations as JSON  */
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, meta = (DisplayName = "Export Annotations Function"))
+class UAnimDatabaseFunction_ExportAnnotations : public UAnimDatabaseFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Directory to export the annotations to. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (RelativePath))
+	FDirectoryPath ExportDirectory;
+
+	/** File to export annotations as. */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FString FileName = TEXT("Annotations.json");
+
+	/** Class of annotation notify state to export. */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass = UAnimNotifyState_AnimDatabaseStringAnnotation::StaticClass();
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
+};
+
+/** Function for importing string annotations onto the given animations from JSON  */
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, meta = (DisplayName = "Import Annotations Function"))
+class UAnimDatabaseFunction_ImportAnnotations : public UAnimDatabaseFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** File to import annotations from. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (RelativePath))
+	FFilePath ImportPath;
+
+	/** Class of annotation notify state to create for each imported annotation. */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass = UAnimNotifyState_AnimDatabaseStringAnnotation::StaticClass();
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
+};
+
 /** Function for removing AnimNotifies and AnimNotifyStates from the given animations  */
 UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Remove Notifies Function"))
 class UAnimDatabaseFunction_RemoveNotifies : public UAnimDatabaseFunction
+{
+	GENERATED_BODY()
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
+};
+
+/** Function for removing the notify tracks which have no notifies or sync markers on them  */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Remove Empty Tracks Function"))
+class UAnimDatabaseFunction_RemoveEmptyTracks : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
 

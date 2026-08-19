@@ -2411,6 +2411,13 @@ void UAnimDatabaseQuery::DeleteSelectedFromDatabase()
 		TArray<UAnimSequence*> AnimSequences;
 		UAnimDatabaseFrameRangesLibrary::FrameRangesAnimSequenceAssets(AnimSequences, Database, SelectedFrameRanges);
 
+		if (AnimSequences.IsEmpty()) { return; }
+
+		FScopedTransaction Transaction(LOCTEXT("DeleteSelectedFromDatabaseTransaction", "Deleting Selected from Database"));
+
+		// Snapshot the database before its entries change so that the transaction can undo this
+		Database->Modify();
+
 		const int32 SequenceNum = AnimSequences.Num();
 		for (int32 SequenceIdx = 0; SequenceIdx < SequenceNum; SequenceIdx++)
 		{
@@ -4410,6 +4417,9 @@ void UAnimDatabaseLibrary::AddAnimNotifiesToSequenceArrayView(UAnimSequence* Ani
 		return;
 	}
 
+	// Snapshot the sequence before it is changed so that any transaction we are inside of can undo this
+	AnimSequence->Modify(true);
+
 	int32 AnimNotifyTrack = AnimSequence->AnimNotifyTracks.IndexOfByPredicate(
 		[&](const FAnimNotifyTrack& Track)
 		{
@@ -4450,7 +4460,6 @@ void UAnimDatabaseLibrary::AddAnimNotifiesToSequenceArrayView(UAnimSequence* Ani
 
 	// Refresh all cached data
 	AnimSequence->RefreshCacheData();
-	AnimSequence->Modify(true);
 #endif
 }
 
@@ -4463,10 +4472,12 @@ void UAnimDatabaseLibrary::RemoveAllAnimNotifiesAndAnimNotifyStatesFromSequence(
 		return;
 	}
 
+	// Snapshot the sequence before it is changed so that any transaction we are inside of can undo this
+	AnimSequence->Modify(true);
+
 	AnimSequence->AnimNotifyTracks.Empty();
 	AnimSequence->Notifies.Empty();
 	AnimSequence->RefreshCacheData();
-	AnimSequence->Modify(true);
 #endif
 }
 
@@ -4483,6 +4494,9 @@ void UAnimDatabaseLibrary::AddAnimNotifyStatesToSequenceArrayView(UAnimSequence*
 		UE_LOGFMT(LogAnimDatabase, Error, "AddAnimNotifyStatesToSequenceArrayView: AnimSequence is null.");
 		return;
 	}
+
+	// Snapshot the sequence before it is changed so that any transaction we are inside of can undo this
+	AnimSequence->Modify(true);
 
 	int32 AnimNotifyTrack = AnimSequence->AnimNotifyTracks.IndexOfByPredicate(
 		[&](const FAnimNotifyTrack& Track)
@@ -4526,7 +4540,6 @@ void UAnimDatabaseLibrary::AddAnimNotifyStatesToSequenceArrayView(UAnimSequence*
 
 	// Refresh all cached data
 	AnimSequence->RefreshCacheData();
-	AnimSequence->Modify(true);
 #endif
 }
 
@@ -4542,9 +4555,11 @@ void UAnimDatabaseLibrary::EnableRootMotionAndForceRootLockOnSequencesArrayView(
 	{
 		if (Sequence)
 		{
+			// Snapshot the sequence before it is changed so that any transaction we are inside of can undo this
+			Sequence->Modify(true);
+
 			Sequence->bEnableRootMotion = true;
 			Sequence->bForceRootLock = true;
-			Sequence->Modify(true);
 		}
 	}
 #endif
@@ -4597,7 +4612,7 @@ void UAnimDatabaseLibrary::RemoveCurvesFromSequencesArrayView(const TArrayView<U
 #endif
 }
 
-void UAnimDatabaseLibrary::DatabaseRemoveNotifies(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges)
+void UAnimDatabaseLibrary::DatabaseRemoveNotifies(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const bool bShouldTransact)
 {
 #if WITH_EDITOR
 	if (!Database)
@@ -4611,6 +4626,9 @@ void UAnimDatabaseLibrary::DatabaseRemoveNotifies(UAnimDatabase* Database, const
 		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseRemoveNotifies: Invalid Frame Ranges.");
 		return;
 	}
+
+	// A single transaction is used for all the sequences so that they are undone in one step
+	FScopedTransaction Transaction(LOCTEXT("RemoveNotifiesTransaction", "Removing Notifies"), bShouldTransact);
 
 	const int32 EntryNum = FrameRanges.FrameRangeSet->GetEntryNum();
 
@@ -4639,7 +4657,13 @@ void UAnimDatabaseLibrary::DatabaseRemoveNotifies(UAnimDatabase* Database, const
 
 					if (FrameRanges.FrameRangeSet->Contains(SequenceIdx, AnimNotifyTime))
 					{
-						bModified = true;
+						// Snapshot the sequence before the first notify is removed so that the transaction can undo this
+						if (!bModified)
+						{
+							AnimSequence->Modify(true);
+							bModified = true;
+						}
+
 						AnimSequence->Notifies.RemoveAt(NotifyIdx);
 					}
 					else
@@ -4661,7 +4685,13 @@ void UAnimDatabaseLibrary::DatabaseRemoveNotifies(UAnimDatabase* Database, const
 
 					if (AnimNotifyLength > 0 && FrameRanges.FrameRangeSet->IntersectsRange(SequenceIdx, AnimNotifyStart, AnimNotifyLength))
 					{
-						bModified = true;
+						// Snapshot the sequence before the first notify is removed so that the transaction can undo this
+						if (!bModified)
+						{
+							AnimSequence->Modify(true);
+							bModified = true;
+						}
+
 						AnimSequence->Notifies.RemoveAt(NotifyIdx);
 					}
 					else
@@ -4669,12 +4699,24 @@ void UAnimDatabaseLibrary::DatabaseRemoveNotifies(UAnimDatabase* Database, const
 						NotifyIdx++;
 					}
 				}
+				else
+				{
+					// If the notify doesn't have a notify class or a notify state class then 
+					// it is in some shape or form invalid so we just remove it anyway
+
+					if (!bModified)
+					{
+						AnimSequence->Modify(true);
+						bModified = true;
+					}
+
+					AnimSequence->Notifies.RemoveAt(NotifyIdx);
+				}
 			}
 
 			if (bModified)
 			{
 				AnimSequence->RefreshCacheData();
-				AnimSequence->Modify(true);
 			}
 		}
 	}
@@ -4862,7 +4904,7 @@ void UAnimDatabaseLibrary::LoadAllBlueprintAssetsOfClass(UClass* Class)
 #endif
 }
 
-void UAnimDatabaseLibrary::DatabaseImportNotifies(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FFilePath& Path)
+void UAnimDatabaseLibrary::DatabaseImportNotifies(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FFilePath& Path, const bool bShouldTransact)
 {
 #if WITH_EDITOR
 	if (!Database)
@@ -4889,6 +4931,9 @@ void UAnimDatabaseLibrary::DatabaseImportNotifies(UAnimDatabase* Database, const
 
 	if (FJsonSerializer::Deserialize(Reader, Object) && Object.IsValid())
 	{
+		// A single transaction is used for the whole import so that it can be undone in one step
+		FScopedTransaction Transaction(LOCTEXT("ImportNotifiesTransaction", "Importing Notifies"), bShouldTransact);
+
 		// First we need to make sure all blueprint defined AnimNotifies and AnimNotifyStates are loaded so we can match them by name
 		LoadAllBlueprintAssetsOfClass(UAnimNotify::StaticClass());
 		LoadAllBlueprintAssetsOfClass(UAnimNotifyState::StaticClass());
@@ -5072,6 +5117,553 @@ void UAnimDatabaseLibrary::DatabaseImportNotifies(UAnimDatabase* Database, const
 	else
 	{
 		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseImportNotifies: Failed to parse JSON.");
+	}
+#endif
+}
+
+void UAnimDatabaseLibrary::DatabaseRemoveEmptyTracks(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const bool bShouldTransact)
+{
+#if WITH_EDITOR
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseRemoveEmptyTracks: Database is null.");
+		return;
+	}
+
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseRemoveEmptyTracks: Invalid Frame Ranges.");
+		return;
+	}
+
+	// A single transaction is used for all the sequences so that they are undone in one step
+	FScopedTransaction Transaction(LOCTEXT("RemoveEmptyTracksTransaction", "Removing Empty Notify Tracks"), bShouldTransact);
+
+	TArray<bool> bTrackHasContent;
+	TArray<int32> NewTrackIndices;
+	TArray<FAnimNotifyTrack> TracksToKeep;
+
+	int32 RemovedTrackNum = 0;
+
+	const int32 EntryNum = FrameRanges.FrameRangeSet->GetEntryNum();
+
+	for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+	{
+		const int32 SequenceIdx = FrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx);
+
+		// Mirrored sequences share the animation asset of the sequence they mirror, so doing them too would
+		// just be doing the same asset twice
+		if (Database->GetIsMirrored(SequenceIdx)) { continue; }
+
+		UAnimSequence* AnimSequence = Database->GetAnimSequence(SequenceIdx);
+
+		if (!AnimSequence) { continue; }
+
+		const int32 TrackNum = AnimSequence->AnimNotifyTracks.Num();
+
+		// Work out which tracks have something on them. Notifies and sync markers are all a track can hold, and
+		// they are read from the sequence rather than from the arrays cached on each track, since those are only
+		// brought up to date by RefreshCacheData.
+
+		bTrackHasContent.Reset();
+		bTrackHasContent.SetNumZeroed(TrackNum);
+
+		for (const FAnimNotifyEvent& Notify : AnimSequence->Notifies)
+		{
+			if (bTrackHasContent.IsValidIndex(Notify.TrackIndex))
+			{
+				bTrackHasContent[Notify.TrackIndex] = true;
+			}
+		}
+
+		for (const FAnimSyncMarker& SyncMarker : AnimSequence->AuthoredSyncMarkers)
+		{
+			if (bTrackHasContent.IsValidIndex(SyncMarker.TrackIndex))
+			{
+				bTrackHasContent[SyncMarker.TrackIndex] = true;
+			}
+		}
+
+		// A sequence with nothing on any of its tracks keeps the first one, since both the notify panel and the
+		// cached data rebuild expect there to always be at least one track
+		if (TrackNum > 0 && !bTrackHasContent.Contains(true))
+		{
+			bTrackHasContent[0] = true;
+		}
+
+		int32 TracksToKeepNum = 0;
+		for (const bool bHasContent : bTrackHasContent)
+		{
+			TracksToKeepNum += bHasContent ? 1 : 0;
+		}
+
+		// Leave sequences which have nothing to remove entirely alone, rather than dirtying them all
+		if (TracksToKeepNum == TrackNum) { continue; }
+
+		// Snapshot the sequence before it is changed so that the transaction can undo this
+		AnimSequence->Modify(true);
+
+		// Work out where each track ends up once the empty ones are gone
+
+		NewTrackIndices.Reset();
+		NewTrackIndices.SetNumUninitialized(TrackNum);
+
+		TracksToKeep.Reset();
+		TracksToKeep.Reserve(TracksToKeepNum);
+
+		for (int32 TrackIdx = 0; TrackIdx < TrackNum; TrackIdx++)
+		{
+			NewTrackIndices[TrackIdx] = bTrackHasContent[TrackIdx] ? TracksToKeep.Num() : INDEX_NONE;
+
+			if (bTrackHasContent[TrackIdx])
+			{
+				TracksToKeep.Add(AnimSequence->AnimNotifyTracks[TrackIdx]);
+			}
+		}
+
+		RemovedTrackNum += TrackNum - TracksToKeep.Num();
+
+		// Point everything at the new index of the track it is on. Anything already pointing outside of the
+		// tracks is left for RefreshCacheData to put right, as it does for any other busted index.
+
+		for (FAnimNotifyEvent& Notify : AnimSequence->Notifies)
+		{
+			if (NewTrackIndices.IsValidIndex(Notify.TrackIndex) && NewTrackIndices[Notify.TrackIndex] != INDEX_NONE)
+			{
+				Notify.TrackIndex = NewTrackIndices[Notify.TrackIndex];
+			}
+		}
+
+		for (FAnimSyncMarker& SyncMarker : AnimSequence->AuthoredSyncMarkers)
+		{
+			if (NewTrackIndices.IsValidIndex(SyncMarker.TrackIndex) && NewTrackIndices[SyncMarker.TrackIndex] != INDEX_NONE)
+			{
+				SyncMarker.TrackIndex = NewTrackIndices[SyncMarker.TrackIndex];
+			}
+		}
+
+		AnimSequence->AnimNotifyTracks = MoveTemp(TracksToKeep);
+
+		// Refresh all cached data
+		AnimSequence->RefreshCacheData();
+	}
+
+	if (RemovedTrackNum > 0)
+	{
+		UE_LOGFMT(LogAnimDatabase, Display, "DatabaseRemoveEmptyTracks: Removed {Num} empty notify tracks.", RemovedTrackNum);
+	}
+#endif
+}
+
+FString UAnimNotifyState_AnimDatabaseStringAnnotation::GetNotifyName_Implementation() const
+{
+	return Annotations.IsEmpty() ? TEXT("Anim Database String Annotation") : FString::Join(Annotations, TEXT(" | "));
+}
+
+void UAnimDatabaseLibrary::FindAllStringAnnotations(TArray<FString>& OutAnnotations, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass)
+{
+	OutAnnotations.Reset();
+
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FindAllStringAnnotations: Database is nullptr.");
+		return;
+	}
+
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FindAllStringAnnotations: Invalid Frame Ranges.");
+		return;
+	}
+
+	if (!AnnotationClass)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FindAllStringAnnotations: AnnotationClass is nullptr.");
+		return;
+	}
+
+	const int32 EntryNum = FrameRanges.FrameRangeSet->GetEntryNum();
+
+	// Duplicates are found with a set rather than AddUnique, since a database can contain tens of thousands of
+	// annotations and comparing each one against everything already found makes gathering them quadratic.
+	TSet<FString> UniqueAnnotations;
+
+	for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+	{
+		const UAnimSequence* Sequence = Database->GetAnimSequence(FrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx));
+
+		if (!Sequence) { continue; }
+
+		FAnimNotifyContext Notifies;
+		Sequence->GetAnimNotifies(0.0f, Sequence->GetPlayLength(), Notifies);
+
+		for (const FAnimNotifyEventReference& AnimNotifyRef : Notifies.ActiveNotifies)
+		{
+			const UAnimNotifyState_AnimDatabaseStringAnnotation* AnnotationState = Cast<UAnimNotifyState_AnimDatabaseStringAnnotation>(
+				AnimNotifyRef.GetNotify()->NotifyStateClass);
+
+			if (AnnotationState && AnnotationState->IsA(AnnotationClass))
+			{
+				for (const FString& Annotation : AnnotationState->Annotations)
+				{
+					if (!Annotation.IsEmpty() && !UniqueAnnotations.Contains(Annotation))
+					{
+						UniqueAnnotations.Add(Annotation);
+						OutAnnotations.Add(Annotation);
+					}
+				}
+			}
+		}
+	}
+}
+
+void UAnimDatabaseLibrary::DatabaseExportStringAnnotations(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FFilePath& Path, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass)
+{
+#if WITH_EDITOR
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseExportStringAnnotations: Database is nullptr.");
+		return;
+	}
+
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseExportStringAnnotations: Invalid Frame Ranges.");
+		return;
+	}
+
+	if (!AnnotationClass)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseExportStringAnnotations: AnnotationClass is nullptr.");
+		return;
+	}
+
+	TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
+	Object->SetStringField(TEXT("Database"), Database->GetName());
+	Object->SetStringField(TEXT("Skeleton"), Database->GetSkeleton() ? Database->GetSkeleton()->GetName() : TEXT(""));
+	Object->SetStringField(TEXT("MirrorTable"), Database->GetMirrorDataTable() ? Database->GetMirrorDataTable()->GetName() : TEXT(""));
+
+	TSharedPtr<FJsonObject> FrameRate = MakeShared<FJsonObject>();
+	FrameRate->SetNumberField(TEXT("Numerator"), Database->GetFrameRate().Numerator);
+	FrameRate->SetNumberField(TEXT("Denominator"), Database->GetFrameRate().Denominator);
+
+	Object->SetObjectField(TEXT("FrameRate"), FrameRate);
+
+	TArray<TSharedPtr<FJsonValue>> SequenceEntries;
+	TArray<TSharedPtr<FJsonValue>> AnnotationEntries;
+	TArray<TSharedPtr<FJsonValue>> AnnotationStrings;
+	TArray<FAnimNotifyEventReference, TInlineAllocator<64>> SortedReferences;
+
+	const int32 EntryNum = FrameRanges.FrameRangeSet->GetEntryNum();
+
+	for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+	{
+		const int32 SequenceIdx = FrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx);
+		const int32 SequenceFrameNum = Database->GetSequenceFrameNum(SequenceIdx);
+
+		// Mirrored sequences share the animation asset of the sequence they mirror, so exporting them too would
+		// write out every annotation twice
+		if (Database->GetIsMirrored(SequenceIdx)) { continue; }
+
+		const UAnimSequence* AnimSequence = Database->GetAnimSequence(SequenceIdx);
+
+		if (!AnimSequence) { continue; }
+
+		FAnimNotifyContext Notifies;
+		AnimSequence->GetAnimNotifies(0.0f, AnimSequence->GetPlayLength(), Notifies);
+
+		SortedReferences = Notifies.ActiveNotifies;
+		SortedReferences.Sort([](const FAnimNotifyEventReference& A, const FAnimNotifyEventReference& B) { return A.GetNotify()->GetTime() < B.GetNotify()->GetTime(); });
+
+		// Convert the annotations of this sequence to JSON
+
+		AnnotationEntries.Reset();
+
+		for (const FAnimNotifyEventReference& AnimNotifyRef : SortedReferences)
+		{
+			const UAnimNotifyState_AnimDatabaseStringAnnotation* AnnotationState = Cast<UAnimNotifyState_AnimDatabaseStringAnnotation>(
+				AnimNotifyRef.GetNotify()->NotifyStateClass);
+
+			if (!AnnotationState || !AnnotationState->IsA(AnnotationClass)) { continue; }
+
+			const float Time = AnimNotifyRef.GetNotify()->GetTime();
+			const float Duration = AnimNotifyRef.GetNotify()->GetDuration();
+
+			const int32 AnnotationStart = FMath::Clamp(
+				FMath::RoundToInt(Time * Database->GetFrameRate().AsDecimal()),
+				0, SequenceFrameNum - 1);
+
+			const int32 AnnotationStop = FMath::Clamp(
+				FMath::RoundToInt((Time + Duration) * Database->GetFrameRate().AsDecimal() + 1.0f),
+				0, SequenceFrameNum);
+
+			const int32 AnnotationLength = AnnotationStop - AnnotationStart;
+
+			if (AnnotationLength <= 0 || !FrameRanges.FrameRangeSet->IntersectsRange(SequenceIdx, AnnotationStart, AnnotationLength))
+			{
+				continue;
+			}
+
+			AnnotationStrings.Reset();
+
+			for (const FString& Annotation : AnnotationState->Annotations)
+			{
+				AnnotationStrings.Add(MakeShared<FJsonValueString>(Annotation));
+			}
+
+			TSharedPtr<FJsonObject> AnnotationEntry = MakeShared<FJsonObject>();
+			AnnotationEntry->SetStringField(TEXT("Name"), AnnotationState->GetClass()->GetName());
+			AnnotationEntry->SetNumberField(TEXT("Time"), Time);
+			AnnotationEntry->SetNumberField(TEXT("Duration"), Duration);
+			AnnotationEntry->SetArrayField(TEXT("Annotations"), AnnotationStrings);
+			AnnotationEntries.Add(MakeShared<FJsonValueObject>(AnnotationEntry));
+		}
+
+		// Write the sequence if any annotations are present
+
+		if (!AnnotationEntries.IsEmpty())
+		{
+			TSharedRef<FJsonObject> SequenceEntry = MakeShared<FJsonObject>();
+			SequenceEntry->SetStringField(TEXT("Sequence"), AnimSequence->GetName());
+			SequenceEntry->SetArrayField(TEXT("Annotations"), AnnotationEntries);
+			SequenceEntries.Add(MakeShared<FJsonValueObject>(SequenceEntry));
+		}
+	}
+
+	Object->SetArrayField(TEXT("Sequences"), SequenceEntries);
+
+	FString JsonString;
+	TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&JsonString, 0);
+	if (FJsonSerializer::Serialize(Object, JsonWriter, true))
+	{
+		if (!FFileHelper::SaveStringToFile(JsonString, *Path.FilePath))
+		{
+			UE_LOGFMT(LogAnimDatabase, Error, "DatabaseExportStringAnnotations: Failed to save to file {Filename}.", *Path.FilePath);
+		}
+	}
+#endif
+}
+
+void UAnimDatabaseLibrary::DatabaseImportStringAnnotations(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FFilePath& Path, const TSubclassOf<UAnimNotifyState_AnimDatabaseStringAnnotation> AnnotationClass, const bool bShouldTransact)
+{
+#if WITH_EDITOR
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseImportStringAnnotations: Database is nullptr.");
+		return;
+	}
+
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseImportStringAnnotations: Invalid Frame Ranges.");
+		return;
+	}
+
+	if (!AnnotationClass)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseImportStringAnnotations: AnnotationClass is nullptr.");
+		return;
+	}
+
+	FString JsonString;
+	if (!FFileHelper::LoadFileToString(JsonString, *Path.FilePath))
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseImportStringAnnotations: Failed to load from file {Filename}.", *Path.FilePath);
+		return;
+	}
+
+	TSharedPtr<FJsonObject> Object;
+	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JsonString);
+
+	if (!FJsonSerializer::Deserialize(Reader, Object) || !Object.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseImportStringAnnotations: Failed to parse JSON.");
+		return;
+	}
+
+	// A single transaction is used for the whole import so that it can be undone in one step
+	FScopedTransaction Transaction(LOCTEXT("ImportStringAnnotationsTransaction", "Importing String Annotations"), bShouldTransact);
+
+	FString DatabaseName, SkeletonName, MirrorTableName;
+	Object->TryGetStringField(TEXT("Database"), DatabaseName);
+	Object->TryGetStringField(TEXT("Skeleton"), SkeletonName);
+	Object->TryGetStringField(TEXT("MirrorTable"), MirrorTableName);
+
+	if (DatabaseName != Database->GetName())
+	{
+		UE_LOGFMT(LogAnimDatabase, Warning, "DatabaseImportStringAnnotations: Database Name does not match. Got {Actual}, Expected {Expected}.", *DatabaseName, *Database->GetName());
+	}
+
+	if (Database->GetSkeleton() && SkeletonName != Database->GetSkeleton()->GetName())
+	{
+		UE_LOGFMT(LogAnimDatabase, Warning, "DatabaseImportStringAnnotations: Skeleton Name does not match. Got {Actual}, Expected {Expected}.", *SkeletonName, *Database->GetSkeleton()->GetName());
+	}
+
+	if (Database->GetMirrorDataTable() && MirrorTableName != Database->GetMirrorDataTable()->GetName())
+	{
+		UE_LOGFMT(LogAnimDatabase, Warning, "DatabaseImportStringAnnotations: Mirror Table Name does not match. Got {Actual}, Expected {Expected}.", *MirrorTableName, *Database->GetMirrorDataTable()->GetName());
+	}
+
+	const TSharedPtr<FJsonObject>* FrameRate = nullptr;
+	if (Object->TryGetObjectField(TEXT("FrameRate"), FrameRate))
+	{
+		int32 Numerator = 0, Denominator = 0;
+		(*FrameRate)->TryGetNumberField(TEXT("Numerator"), Numerator);
+		(*FrameRate)->TryGetNumberField(TEXT("Denominator"), Denominator);
+
+		if (Numerator != Database->GetFrameRate().Numerator ||
+			Denominator != Database->GetFrameRate().Denominator)
+		{
+			UE_LOGFMT(LogAnimDatabase, Warning, "DatabaseImportStringAnnotations: FrameRate doesn't match. Got {Num0}/{Denom0}, expected {Num1}/{Denom1}.",
+				Numerator, Denominator, Database->GetFrameRate().Numerator, Database->GetFrameRate().Denominator);
+		}
+	}
+	else
+	{
+		UE_LOGFMT(LogAnimDatabase, Warning, "DatabaseImportStringAnnotations: No FrameRate Found.");
+	}
+
+	const TArray<TSharedPtr<FJsonValue>>* SequenceEntries = nullptr;
+	if (!Object->TryGetArrayField(TEXT("Sequences"), SequenceEntries))
+	{
+		UE_LOGFMT(LogAnimDatabase, Warning, "DatabaseImportStringAnnotations: No Sequences Found.");
+		return;
+	}
+
+	// Every imported annotation is of the same class, so they all go on the same notify track. Blueprint classes
+	// have a "_C" suffix which we don't want appearing in the track name.
+	FString AnnotationTrackName = AnnotationClass->GetName();
+	if (AnnotationTrackName.EndsWith(TEXT("_C")))
+	{
+		AnnotationTrackName = AnnotationTrackName.LeftChop(2);
+	}
+
+	const FName TrackName(AnnotationTrackName);
+
+	for (const TSharedPtr<FJsonValue>& SequenceValue : *SequenceEntries)
+	{
+		const TSharedPtr<FJsonObject>* SequenceEntry = nullptr;
+		if (!SequenceValue->TryGetObject(SequenceEntry))
+		{
+			UE_LOGFMT(LogAnimDatabase, Warning, "DatabaseImportStringAnnotations: No Sequence Entry Found.");
+			continue;
+		}
+
+		FString SequenceName;
+		(*SequenceEntry)->TryGetStringField(TEXT("Sequence"), SequenceName);
+
+		// Find the matching anim sequence asset by name
+		TObjectPtr<UAnimSequence>* AnimSequencePtr = Database->Entries.FindByPredicate(
+			[&SequenceName](TObjectPtr<UAnimSequence> TestSequence) { return TestSequence && TestSequence->GetName() == SequenceName; });
+
+		if (!AnimSequencePtr)
+		{
+			UE_LOGFMT(LogAnimDatabase, Warning, "DatabaseImportStringAnnotations: No Sequence {Name} Found in Database.", *SequenceName);
+			continue;
+		}
+
+		UAnimSequence* AnimSequence = *AnimSequencePtr;
+
+		// Check if there is a corresponding sequence in the current frame ranges
+		const int32 SequenceIdx = Database->FindSequenceIndex(AnimSequence, false);
+		if (SequenceIdx == INDEX_NONE) { continue; }
+		if (!FrameRanges.FrameRangeSet->ContainsSequence(SequenceIdx)) { continue; }
+
+		const int32 SequenceFrameNum = Database->GetSequenceFrameNum(SequenceIdx);
+
+		const TArray<TSharedPtr<FJsonValue>>* AnnotationEntries = nullptr;
+		if (!(*SequenceEntry)->TryGetArrayField(TEXT("Annotations"), AnnotationEntries))
+		{
+			UE_LOGFMT(LogAnimDatabase, Warning, "DatabaseImportStringAnnotations: No Annotations Found for Sequence {Name}.", *SequenceName);
+			continue;
+		}
+
+		bool bModified = false;
+
+		// Iterate over the annotations listed for this sequence
+
+		for (const TSharedPtr<FJsonValue>& AnnotationValue : *AnnotationEntries)
+		{
+			const TSharedPtr<FJsonObject>* AnnotationEntry = nullptr;
+			if (!AnnotationValue->TryGetObject(AnnotationEntry)) { continue; }
+
+			double Time = 0.0, Duration = 0.0;
+			(*AnnotationEntry)->TryGetNumberField(TEXT("Time"), Time);
+			(*AnnotationEntry)->TryGetNumberField(TEXT("Duration"), Duration);
+
+			const int32 AnnotationStart = FMath::Clamp(
+				FMath::RoundToInt(Time * Database->GetFrameRate().AsDecimal()),
+				0, SequenceFrameNum - 1);
+
+			const int32 AnnotationStop = FMath::Clamp(
+				FMath::RoundToInt((Time + Duration) * Database->GetFrameRate().AsDecimal() + 1.0),
+				0, SequenceFrameNum);
+
+			const int32 AnnotationLength = AnnotationStop - AnnotationStart;
+
+			if (AnnotationLength <= 0 || !FrameRanges.FrameRangeSet->IntersectsRange(SequenceIdx, AnnotationStart, AnnotationLength))
+			{
+				continue;
+			}
+
+			// Snapshot the sequence before the first change is made to it so that the transaction can undo this
+
+			if (!bModified)
+			{
+				AnimSequence->Modify(true);
+				bModified = true;
+			}
+
+			// Create the annotation notify state and fill in the annotations it was exported with
+
+			UAnimNotifyState_AnimDatabaseStringAnnotation* AnnotationState = NewObject<UAnimNotifyState_AnimDatabaseStringAnnotation>(
+				AnimSequence, AnnotationClass, NAME_None, RF_Transactional);
+
+			const TArray<TSharedPtr<FJsonValue>>* AnnotationStrings = nullptr;
+			if ((*AnnotationEntry)->TryGetArrayField(TEXT("Annotations"), AnnotationStrings))
+			{
+				for (const TSharedPtr<FJsonValue>& AnnotationString : *AnnotationStrings)
+				{
+					FString Annotation;
+					if (AnnotationString->TryGetString(Annotation))
+					{
+						AnnotationState->Annotations.Add(MoveTemp(Annotation));
+					}
+				}
+			}
+
+			// Find or add the track the annotation goes on
+
+			int32 AnnotationTrack = AnimSequence->AnimNotifyTracks.IndexOfByPredicate(
+				[TrackName](const FAnimNotifyTrack& Track) { return Track.TrackName == TrackName; });
+
+			if (AnnotationTrack == INDEX_NONE)
+			{
+				AnnotationTrack = AnimSequence->AnimNotifyTracks.Add(FAnimNotifyTrack(TrackName, FLinearColor::Red));
+			}
+
+			// Add the annotation to the sequence
+
+			const float AnnotationTime = (float)Time;
+
+			FAnimNotifyEvent& NewEvent = AnimSequence->Notifies.AddDefaulted_GetRef();
+
+			NewEvent.NotifyName = FName(*AnnotationState->GetNotifyName());
+			NewEvent.Link(AnimSequence, AnnotationTime);
+			NewEvent.TriggerTimeOffset = GetTriggerTimeOffsetForType(AnimSequence->CalculateOffsetForNotify(AnnotationTime));
+			NewEvent.TrackIndex = AnnotationTrack;
+			NewEvent.Notify = nullptr;
+			NewEvent.NotifyStateClass = AnnotationState;
+			NewEvent.Guid = FGuid::NewGuid();
+			NewEvent.SetDuration((float)Duration);
+			NewEvent.EndLink.Link(AnimSequence, NewEvent.EndLink.GetTime());
+		}
+
+		if (bModified)
+		{
+			// Refresh all cached data
+			AnimSequence->RefreshCacheData();
+		}
 	}
 #endif
 }
@@ -5577,8 +6169,9 @@ void UAnimDatabaseLibrary::DatabaseImportFromBVH(UAnimDatabase* Database, const 
 			// Add to Database
 			if (NewAnimSequence && bAddToDatabase)
 			{
-				Database->Entries.AddUnique(NewAnimSequence);
+				// Snapshot the database before its entries change so that any transaction we are inside of can undo this
 				Database->Modify();
+				Database->Entries.AddUnique(NewAnimSequence);
 			}
 		}
 	}
@@ -5849,8 +6442,9 @@ void UAnimDatabaseLibrary::DatabaseStitchRangesFromArrayView(UAnimDatabase* Data
 
 	if (NewAnimSequence && bAddToDatabase)
 	{
-		Database->Entries.AddUnique(NewAnimSequence);
+		// Snapshot the database before its entries change so that any transaction we are inside of can undo this
 		Database->Modify();
+		Database->Entries.AddUnique(NewAnimSequence);
 	}
 #endif
 }
@@ -7484,13 +8078,36 @@ void UAnimDatabaseFunction_ImportNotifies::Run_Implementation(UAnimDatabase* InD
 {
 	if (!ImportPath.FilePath.IsEmpty())
 	{
-		UAnimDatabaseLibrary::DatabaseImportNotifies(InDatabase, InFrameRanges, ImportPath);
+		UAnimDatabaseLibrary::DatabaseImportNotifies(InDatabase, InFrameRanges, ImportPath, bShouldTransact);
+	}
+}
+
+void UAnimDatabaseFunction_ExportAnnotations::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)
+{
+	if (!ExportDirectory.Path.IsEmpty())
+	{
+		FFilePath ExportFile;
+		ExportFile.FilePath = ExportDirectory.Path + TEXT("/") + FileName;
+		UAnimDatabaseLibrary::DatabaseExportStringAnnotations(InDatabase, InFrameRanges, ExportFile, AnnotationClass);
+	}
+}
+
+void UAnimDatabaseFunction_ImportAnnotations::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)
+{
+	if (!ImportPath.FilePath.IsEmpty())
+	{
+		UAnimDatabaseLibrary::DatabaseImportStringAnnotations(InDatabase, InFrameRanges, ImportPath, AnnotationClass, bShouldTransact);
 	}
 }
 
 void UAnimDatabaseFunction_RemoveNotifies::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)
 {
-	UAnimDatabaseLibrary::DatabaseRemoveNotifies(InDatabase, InFrameRanges);
+	UAnimDatabaseLibrary::DatabaseRemoveNotifies(InDatabase, InFrameRanges, bShouldTransact);
+}
+
+void UAnimDatabaseFunction_RemoveEmptyTracks::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)
+{
+	UAnimDatabaseLibrary::DatabaseRemoveEmptyTracks(InDatabase, InFrameRanges, bShouldTransact);
 }
 
 void UAnimDatabaseFunction_UpdateIKBones::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)
