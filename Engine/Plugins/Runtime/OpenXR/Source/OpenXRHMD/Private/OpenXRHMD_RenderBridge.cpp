@@ -149,7 +149,7 @@ public:
 	virtual void RunOnRHISubmissionThread(TFunction<void()>&& CodeToRun) override
 	{
 		ensure(IsInRenderingThread() || IsInRHIThread());
-		GetID3D12DynamicRHI()->RHIRunOnQueue(ED3D12RHIRunOnQueueType::Graphics, [CodeToRun](ID3D12CommandQueue* Queue) { CodeToRun(); }, false);
+		GetID3D12DynamicRHI()->RHIRunOnQueue(ED3D12RHIRunOnQueueType::Graphics, [CodeToRun = MoveTemp(CodeToRun)](ID3D12CommandQueue* Queue) mutable { CodeToRun(); CodeToRun = nullptr; }, false);
 	}
 	virtual void FlushRHISubmissionThread() override
 	{
@@ -351,7 +351,7 @@ public:
 	virtual void RunOnRHISubmissionThread(TFunction<void()>&& CodeToRun) override
 	{
 		ensure(IsInRenderingThread() || IsInRHIThread());
-		GetIVulkanDynamicRHI()->RHIRunOnQueue(EVulkanRHIRunOnQueueType::Graphics, [CodeToRun](VkQueue Queue) { CodeToRun(); }, false);
+		GetIVulkanDynamicRHI()->RHIRunOnQueue(EVulkanRHIRunOnQueueType::Graphics, [CodeToRun = MoveTemp(CodeToRun)](VkQueue Queue) mutable { CodeToRun(); CodeToRun = nullptr; }, false);
 	}
 	virtual void FlushRHISubmissionThread() override
 	{
