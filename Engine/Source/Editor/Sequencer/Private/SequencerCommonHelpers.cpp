@@ -1207,7 +1207,8 @@ void SequencerHelpers::BuildDecorationMenu(
 	UMovieSceneDecorationContainerObject* DecorationContainer,
 	const FGuid& ObjectBindingID,
 	TWeakPtr<ISequencer> InSequencer,
-	const FText& SectionLabel)
+	const FText& SectionLabel,
+	const UClass* RestrictToDecorationClass)
 {
 	if (!DecorationContainer)
 	{
@@ -1216,6 +1217,17 @@ void SequencerHelpers::BuildDecorationMenu(
 
 	TSet<UClass*> CompatibleDecorations;
 	IMovieSceneModule::Get().GetCompatibleDecorationsForContainer(DecorationContainer, CompatibleDecorations);
+
+	// When restricted, keep only the requested class so the menu offers adding sections of that modifier alone.
+	if (RestrictToDecorationClass)
+	{
+		const bool bIsCompatible = CompatibleDecorations.Contains(const_cast<UClass*>(RestrictToDecorationClass));
+		CompatibleDecorations.Reset();
+		if (bIsCompatible)
+		{
+			CompatibleDecorations.Add(const_cast<UClass*>(RestrictToDecorationClass));
+		}
+	}
 
 	if (CompatibleDecorations.Num() == 0)
 	{

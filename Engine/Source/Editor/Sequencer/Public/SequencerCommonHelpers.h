@@ -165,12 +165,15 @@ public:
 
 	/**
 	 * Populates a menu with "Add Decoration" entries for compatible decorations.
+	 * When RestrictToDecorationClass is set, only entries for that decoration class are added, which lets a
+	 * modifier row's add button offer adding additional sections of that same modifier rather than other modifiers.
 	 */
 	static void BuildDecorationMenu(FMenuBuilder& MenuBuilder
 		, UMovieSceneDecorationContainerObject* DecorationContainer
 		, const FGuid& ObjectBindingID
 		, TWeakPtr<ISequencer> InSequencer
-		, const FText& SectionLabel = FText());
+		, const FText& SectionLabel = FText()
+		, const UClass* RestrictToDecorationClass = nullptr);
 
 	/*
 	 * Build an FPropertyPath from an IPropertyHandle. 

@@ -454,7 +454,7 @@ TSharedRef<SWidget> FDecorationOutlinerModel::BuildAddDecorationSubMenu(TSharedP
 	if (Decoration)
 	{
 		UMovieSceneDecorationContainerObject* DecorationContainer = Decoration->GetTypedOuter<UMovieSceneDecorationContainerObject>();
-		SequencerHelpers::BuildDecorationMenu(MenuBuilder, DecorationContainer, ObjectBindingID, SequencerEditor->GetSequencer());
+		SequencerHelpers::BuildDecorationMenu(MenuBuilder, DecorationContainer, ObjectBindingID, SequencerEditor->GetSequencer(), FText::GetEmpty(), Decoration->GetClass());
 	}
 
 	return  MenuBuilder.MakeWidget();
@@ -464,6 +464,14 @@ TSharedPtr<SWidget> FDecorationOutlinerModel::CreateOutlinerViewForColumn(const 
 {
 	if (InColumnName == FCommonOutlinerNames::Add)
 	{
+		// The add button on a modifier row only adds additional sections of that same modifier, so only show it
+		// for modifiers that support multiple sections.
+		IMovieSceneSectionProviderDecoration* SectionProvider = Cast<IMovieSceneSectionProviderDecoration>(WeakDecoration.Get());
+		if (!SectionProvider || !SectionProvider->SupportsMultipleSections())
+		{
+			return nullptr;
+		}
+
 		return MakeAddButton(
 			LOCTEXT("AddModifier", "Modifier"),
 			FOnGetContent::CreateSP(
