@@ -485,7 +485,6 @@ public:
 	TArray<FDynamicWindMeshBoneData> MeshBoneData;
 
 public:
-	static DYNAMICWIND_API bool IsDirectionalTorsionEnabled();
 	DYNAMICWIND_API int32 GetBoneSimulationGroupIndex(int32 BoneIndex) const;
 	DYNAMICWIND_API float GetBoneInfluence(int32 BoneIndex) const;
 	DYNAMICWIND_API bool IsTrunkBone(int32 BoneIndex) const;

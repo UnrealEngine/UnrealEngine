@@ -217,6 +217,11 @@ DEFINE_STAT(STAT_DynamicWind_CardinalsEmitted);
 namespace
 {
 
+TAutoConsoleVariable<int32> CVarDynamicWindDirectionalTorsion(
+	TEXT("DynamicWind.DirectionalTorsion"), 1,
+	TEXT("Global switch for the directional-area, occlusion, and torsion permutation."),
+	ECVF_RenderThreadSafe);
+
 TAutoConsoleVariable<float> CVarDynamicWindOverrideSpeed(
 	TEXT("DynamicWind.OverrideSpeed"),
 	-1.0f,
@@ -3475,7 +3480,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 			FDynamicWindIntegrateCS::FPermutationDomain Permutation;
 			Permutation.Set<FDynamicWindIntegrateCS::FForceModeDim>(FMath::Clamp(CVarDynamicWindMode.GetValueOnAnyThread(), 0, 1) == 1);
 			Permutation.Set<FDynamicWindIntegrateCS::FExternalVolumeCountDim>(int32(ExternalVolumeCount));
-			Permutation.Set<FDynamicWindIntegrateCS::FDirectionalTorsionDim>(UDynamicWindSkeletalData::IsDirectionalTorsionEnabled());
+			Permutation.Set<FDynamicWindIntegrateCS::FDirectionalTorsionDim>(CVarDynamicWindDirectionalTorsion.GetValueOnAnyThread() != 0);
 
 			TShaderMapRef<FDynamicWindIntegrateCS> IntegrateShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), Permutation);
 			ClearUnusedGraphResources(IntegrateShader, PassParameters);
@@ -3486,7 +3491,6 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 				ComputePassFlags,
 				[PassParameters, &DispatchGroups, IntegrateShader, IndirectArgsRDG](FRHIComputeCommandList& RHICmdList)
 				{
-					RHICmdList.BeginUAVOverlap();
 					IndirectArgsRDG->MarkResourceAsUsed();
 					for (int32 GroupIndex = 0; GroupIndex < DispatchGroups.Num(); ++GroupIndex)
 					{
@@ -3499,7 +3503,6 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 							IndirectArgsRDG->GetIndirectRHICallBuffer(),
 							uint32(GroupIndex) * DYNAMIC_WIND_INDIRECT_ARGS_STRIDE_UINTS * sizeof(uint32));
 					}
-					RHICmdList.EndUAVOverlap();
 				});
 		}
 
@@ -3528,7 +3531,6 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 				ComputePassFlags,
 				[PassParameters, &DispatchGroups, EvalShader, IndirectArgsRDG](FRHIComputeCommandList& RHICmdList)
 				{
-					RHICmdList.BeginUAVOverlap();
 					IndirectArgsRDG->MarkResourceAsUsed();
 					for (int32 GroupIndex = 0; GroupIndex < DispatchGroups.Num(); ++GroupIndex)
 					{
@@ -3541,7 +3543,6 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 							IndirectArgsRDG->GetIndirectRHICallBuffer(),
 							(uint32(GroupIndex) * DYNAMIC_WIND_INDIRECT_ARGS_STRIDE_UINTS + DYNAMIC_WIND_INDIRECT_ARGS_SCATTER_OFFSET_UINTS) * sizeof(uint32));
 					}
-					RHICmdList.EndUAVOverlap();
 				});
 		}
 	}

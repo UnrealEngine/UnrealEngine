@@ -31,11 +31,6 @@ static const FConsoleVariableDelegate GDefaultPhysicsCVarChanged =
 		FGlobalComponentRecreateRenderStateContext Context;
 	});
 
-static TAutoConsoleVariable<int32> CVarDynamicWindDirectionalTorsion(
-	TEXT("DynamicWind.DirectionalTorsion"), 1,
-	TEXT("Global switch for the directional-area, occlusion, and torsion permutation."),
-	GDefaultPhysicsCVarChanged, ECVF_RenderThreadSafe);
-
 static TAutoConsoleVariable<int32> CVarUseGlobalDefaults(
 	TEXT("DynamicWind.UseGlobalDefaults"), 0,
 	TEXT("When 1, the per-group physics overrides resolved here are ignored and the DynamicWind.Default.* ")
@@ -405,11 +400,6 @@ void UDynamicWindSkeletalData::PostLoad()
 void UDynamicWindSkeletalData::BeginDestroy()
 {
 	Super::BeginDestroy();
-}
-
-bool UDynamicWindSkeletalData::IsDirectionalTorsionEnabled()
-{
-	return CVarDynamicWindDirectionalTorsion.GetValueOnAnyThread() != 0;
 }
 
 #if WITH_EDITOR
