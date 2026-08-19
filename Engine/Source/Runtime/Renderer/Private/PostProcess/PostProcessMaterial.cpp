@@ -1133,6 +1133,13 @@ FScreenPassTexture AddPostProcessMaterialChain(
 	const UMaterialInterface* LastOutputWrite = nullptr;
 	for (int32 MaterialIndex = Materials.Num() - 1; MaterialIndex >= 0; MaterialIndex--)
 	{
+		if (!Materials[MaterialIndex]->IsPostProcessMaterial())
+		{
+			FString NameString = Materials[MaterialIndex]->GetName();
+			UE_LOGF(LogRenderer, Warning, "Material '%ls' is not a postprocess material and cannot be used as such.", *NameString);
+			continue;
+		}
+
 		const FMaterialRenderProxy* MaterialRenderProxy = Materials[MaterialIndex]->GetRenderProxy();
 		const FMaterial* Material = MaterialRenderProxy->GetMaterialNoFallback(View.FeatureLevel);
 
@@ -1153,6 +1160,11 @@ FScreenPassTexture AddPostProcessMaterialChain(
 	bool bFirstMaterialInChain = true;
 	for (const UMaterialInterface* MaterialInterface : Materials)
 	{
+		if (!MaterialInterface->IsPostProcessMaterial())
+		{
+			continue;
+		}
+
 		FPostProcessMaterialInputs Inputs = InputsTemplate;
 		Inputs.SetInput(MaterialInput, CurrentInput);
 
@@ -1443,10 +1455,25 @@ FScreenPassTexture AddHighResolutionScreenshotMaskPass(
 
 	const bool bHighResScreenshotMask = View.Family->EngineShowFlags.HighResScreenshotMask != 0;
 
+	auto ValidatePostProcessMaterial = [](const UMaterialInterface* Material) -> bool
+	{
+		bool bIsValidPPMaterial = Material != nullptr && Material->IsPostProcessMaterial();
+		if (Material != nullptr && !bIsValidPPMaterial)
+		{
+			FString NameString = Material->GetName();
+			UE_LOGF(LogRenderer, Warning, "Material '%ls' is not a postprocess material and cannot be used as such.", *NameString);
+		}
+		return bIsValidPPMaterial;
+	};
+
+	const bool bIsValidPPMaterial = ValidatePostProcessMaterial(Inputs.Material);
+	const bool bIsValidMaskMaterial = ValidatePostProcessMaterial(Inputs.MaskMaterial);
+	const bool bIsValidCaptureRegionMaterial = ValidatePostProcessMaterial(Inputs.CaptureRegionMaterial);
+
 	TOverridePassSequence<EPass> PassSequence(Inputs.OverrideOutput);
-	PassSequence.SetEnabled(EPass::Material, bHighResScreenshotMask && Inputs.Material != nullptr);
-	PassSequence.SetEnabled(EPass::MaskMaterial, bHighResScreenshotMask && Inputs.MaskMaterial != nullptr && GIsHighResScreenshot);
-	PassSequence.SetEnabled(EPass::CaptureRegionMaterial, Inputs.CaptureRegionMaterial != nullptr);
+	PassSequence.SetEnabled(EPass::Material, bHighResScreenshotMask && bIsValidPPMaterial);
+	PassSequence.SetEnabled(EPass::MaskMaterial, bHighResScreenshotMask && bIsValidMaskMaterial && GIsHighResScreenshot);
+	PassSequence.SetEnabled(EPass::CaptureRegionMaterial, bIsValidCaptureRegionMaterial);
 	PassSequence.Finalize();
 
 	FScreenPassTexture Output = Inputs.SceneColor;

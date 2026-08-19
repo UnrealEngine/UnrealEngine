@@ -18,6 +18,7 @@
 #include "Internationalization/Internationalization.h"
 #include "RHIGPUReadback.h"
 #include "RHISurfaceDataConversion.h"
+#include "LogRenderer.h"
 
 class FVisualizeBufferPS : public FGlobalShader
 {
@@ -149,7 +150,7 @@ UMaterial* GetActiveBufferVisualizationMaterial(const FViewInfo& View)
 		UMaterialInterface* VisMaterial = GetBufferVisualizationData().GetMaterial(View.CurrentBufferVisualizationMode);
 		UMaterial* Material = VisMaterial ? VisMaterial->GetMaterial() : nullptr;
 
-		if (Material)
+		if (Material && Material->IsPostProcessMaterial())
 		{
 			return Material;
 		}
@@ -432,7 +433,15 @@ void AddVisualizeBufferMaterialPass(
 				VisualizeBufferPPMInputs.bAllowSceneColorInputAsOutput = false;
 
 				Context.OverviewBuffers.SetNum(NumMaterials);
-				Context.OverviewBuffers[Index] = AddPostProcessMaterialPass(GraphBuilder, View, VisualizeBufferPPMInputs, VisMaterialInterface);
+				if (!VisMaterial->IsPostProcessMaterial())
+				{
+					FString NameString = VisMaterial->GetName();
+					UE_LOGF(LogRenderer, Warning, "Material '%ls' is not a postprocess material and cannot be used as such.", *NameString);
+				}
+				else
+				{
+					Context.OverviewBuffers[Index] = AddPostProcessMaterialPass(GraphBuilder, View, VisualizeBufferPPMInputs, VisMaterialInterface);
+				}
 			}
 		}
 	}
