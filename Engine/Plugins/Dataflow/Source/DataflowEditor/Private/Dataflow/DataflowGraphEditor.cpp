@@ -124,6 +124,7 @@ namespace DataflowGraphEditor::Private
 
 TSharedPtr<FDataflowGraphEditorNodeFactory> SDataflowGraphEditor::NodeFactory;
 TWeakPtr<SDataflowGraphEditor> SDataflowGraphEditor::SelectedGraphEditor;
+TWeakPtr<SDataflowGraphEditor> SDataflowGraphEditor::LastSelectedGraphEditor;
 TWeakPtr<SDataflowGraphEditor> SDataflowGraphEditor::LastActionMenuGraphEditor;
 
 void SDataflowGraphEditor::Construct(const FArguments& InArgs, UObject* InAssetOwner)
@@ -671,6 +672,9 @@ void SDataflowGraphEditor::OnSelectedNodesChanged(const TSet<UObject*>& NewSelec
 	// Set the currently selected graph editor before running any callback
 	ensureMsgf(!SelectedGraphEditor.IsValid(), TEXT("Two different editors cannot have their selection changed at once."));
 	SelectedGraphEditor = StaticCastSharedRef<SDataflowGraphEditor>(AsShared()).ToWeakPtr();
+
+	// Record a pointer that outlives this callback, so customizations rebuilt outside a selection change can still reach the context.
+	LastSelectedGraphEditor = SelectedGraphEditor;
 
 	OnSelectionChangedMulticast.Broadcast(NewSelection);
 

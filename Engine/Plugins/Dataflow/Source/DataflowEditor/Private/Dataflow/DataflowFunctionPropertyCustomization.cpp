@@ -50,6 +50,11 @@ namespace UE::Dataflow
 
 		// Keep a weak pointer to the graph editor that is creating this customization
 		DataflowGraphEditor = SDataflowGraphEditor::GetSelectedGraphEditor();
+		if (!DataflowGraphEditor.IsValid())
+		{
+			// GetSelectedGraphEditor() is only valid during OnSelectedNodesChanged, so fall back when rebuilt by a force-refresh.
+			DataflowGraphEditor = SDataflowGraphEditor::GetLastSelectedGraphEditor();
+		}
 
 		// Used to rebuild the details panel after a button runs, so EditConditionHides buttons re-evaluate
 		const TSharedPtr<IPropertyUtilities> PropertyUtilities = CustomizationUtils.GetPropertyUtilities();
@@ -98,7 +103,7 @@ namespace UE::Dataflow
 							const TSharedPtr<UE::Dataflow::FContext> Context = DataflowGraphEditorPtr ? DataflowGraphEditorPtr->GetDataflowContext() : TSharedPtr<UE::Dataflow::FContext>();
 
 							// Execute function
-							UE::Dataflow::FContextThreaded EmptyContext;
+							UE::Dataflow::FContext EmptyContext;  // Must not be threaded: Evaluate() is a no-op on threaded contexts, so inputs would resolve to defaults
 							FunctionProperty->Execute(Context.IsValid() ? *Context : EmptyContext);
 
 							// Triggers node invalidation
