@@ -1002,7 +1002,7 @@ void SCurveEditor::PaintKeys(TSharedPtr<FCurveViewModel> CurveViewModel, FTrackS
 {
 	FLinearColor KeyColor = CurveViewModel->bIsLocked ? FLinearColor(0.1f,0.1f,0.1f,1.f) : InWidgetStyle.GetColorAndOpacityTint();
 
-	const bool bHasRichCurves = CurveOwner->HasRichCurves();
+	const bool bHasRichCurves = HasRichCurves();
 
 	// Iterate over each key
 	ERichCurveInterpMode LastInterpMode = RCIM_Linear;
@@ -1369,6 +1369,11 @@ FRealCurve* SCurveEditor::GetCurve(int32 CurveIndex) const
 
 void SCurveEditor::DeleteSelectedKeys()
 {
+	if (!CurveOwner)
+	{
+		return;
+	}
+	
 	const FScopedTransaction Transaction(LOCTEXT("CurveEditor_RemoveKeys", "Delete Key(s)"));
 	CurveOwner->ModifyOwner();
 	TSet<FRealCurve*> ChangedCurves;
@@ -1429,8 +1434,14 @@ FReply SCurveEditor::OnMouseButtonDown( const FGeometry& InMyGeometry, const FPo
 
 void SCurveEditor::AddNewKey(FGeometry InMyGeometry, FVector2D ScreenPosition, TSharedPtr<TArray<TSharedPtr<FCurveViewModel>>> CurvesToAddKeysTo, bool bAddKeysInline)
 {
+	if (!CurveOwner)
+	{
+		return;
+	}
+	
 	const FScopedTransaction Transaction(LOCTEXT("CurveEditor_AddKey", "Add Key(s)"));
 	CurveOwner->ModifyOwner();
+	
 	TArray<FRichCurveEditInfo> ChangedCurveEditInfos;
 	for (TSharedPtr<FCurveViewModel> CurveViewModel : *CurvesToAddKeysTo)
 	{
@@ -2185,6 +2196,11 @@ void SCurveEditor::OnTimeInFramesChanged(int32 NewFrame)
 
 void SCurveEditor::UpdateCurveTimeSingleKey(FSelectedCurveKey Key, float NewTime, bool bSetFromFrame)
 {
+	if (!CurveOwner)
+	{
+		return;
+	}
+	
 	// If the curve is valid and doesn't already have a key at that time
 	if (IsValidCurve(Key.Curve))
 	{
@@ -2245,6 +2261,11 @@ TOptional<float> SCurveEditor::OnGetValue() const
 
 void SCurveEditor::OnValueComitted(float NewValue, ETextCommit::Type CommitType)
 {
+	if (!CurveOwner)
+	{
+		return;
+	}
+	
 	// Don't digest the number if we just clicked away from the popup
 	if ( !bIsUsingSlider && ((CommitType == ETextCommit::OnEnter) || ( CommitType == ETextCommit::OnUserMovedFocus )) )
 	{
@@ -2280,6 +2301,11 @@ void SCurveEditor::OnValueComitted(float NewValue, ETextCommit::Type CommitType)
 
 void SCurveEditor::OnValueChanged(float NewValue)
 {
+	if (!CurveOwner)
+	{
+		return;
+	}
+	
 	if ( bIsUsingSlider )
 	{
 		const FScopedTransaction Transaction(LOCTEXT("CurveEditor_NewValue", "New Value Entered"));
@@ -2375,6 +2401,11 @@ SCurveEditor::FSelectedCurveKey SCurveEditor::HitTestKeys(const FGeometry& InMyG
 
 void SCurveEditor::MoveSelectedKeys(FVector2D Delta)
 {
+	if (!CurveOwner)
+	{
+		return;
+	}
+	
 	TArray<FRichCurveEditInfo> ChangedCurveEditInfos;
 
 	const FScopedTransaction Transaction( LOCTEXT("CurveEditor_MoveKeys", "Move Keys") );
@@ -2422,7 +2453,7 @@ void SCurveEditor::MoveSelectedKeys(FVector2D Delta)
 		ChangedCurveEditInfos.Add(GetViewModelForCurve(Curve)->CurveInfo);
 	}
 
-	if (CurveOwner->HasRichCurves())
+	if (HasRichCurves())
 	{
 		// update auto tangents for all curves encountered, once each only
 		for(TSet<FRealCurve*>::TIterator SetIt(UniqueCurves);SetIt;++SetIt)
@@ -3112,7 +3143,7 @@ SCurveEditor::FSelectedTangent SCurveEditor::HitTestCubicTangents( const FGeomet
 {
 	FSelectedTangent Tangent;
 
-	if( AreCurvesVisible() && CurveOwner && CurveOwner->HasRichCurves() )
+	if( AreCurvesVisible() && HasRichCurves() )
 	{
 		FTrackScaleInfo ScaleInfo(ViewMinInput.Get(),  ViewMaxInput.Get(), ViewMinOutput.Get(), ViewMaxOutput.Get(), InMyGeometry.GetLocalSize());
 
@@ -3176,8 +3207,8 @@ SCurveEditor::FSelectedTangent SCurveEditor::HitTestCubicTangents( const FGeomet
 
 void SCurveEditor::OnSelectInterpolationMode(ERichCurveInterpMode InterpMode, ERichCurveTangentMode TangentMode)
 {
-	const bool bHasRichCurves = CurveOwner->HasRichCurves();
-	if((SelectedKeys.Num() > 0 || SelectedTangents.Num() > 0) && (InterpMode != RCIM_Cubic || bHasRichCurves))
+	const bool bHasRichCurves = HasRichCurves();
+	if (CurveOwner && (SelectedKeys.Num() > 0 || SelectedTangents.Num() > 0) && (InterpMode != RCIM_Cubic || bHasRichCurves))
 	{
 		const FScopedTransaction Transaction(LOCTEXT("CurveEditor_SetInterpolationMode", "Select Interpolation Mode"));
 		CurveOwner->ModifyOwner();
@@ -3220,7 +3251,7 @@ void SCurveEditor::OnSelectInterpolationMode(ERichCurveInterpMode InterpMode, ER
 
 bool SCurveEditor::IsInterpolationModeSelected(ERichCurveInterpMode InterpMode, ERichCurveTangentMode TangentMode)
 {
-	const bool bHasRichCurves = CurveOwner->HasRichCurves();
+	const bool bHasRichCurves = HasRichCurves();
 	if (SelectedKeys.Num() > 0)
 	{
 		for (auto SelectedKey : SelectedKeys)
@@ -3251,12 +3282,12 @@ bool SCurveEditor::IsInterpolationModeSelected(ERichCurveInterpMode InterpMode, 
 
 bool SCurveEditor::HasRichCurves() const
 {
-	return CurveOwner->HasRichCurves();
+	return CurveOwner && CurveOwner->HasRichCurves();
 }
 
 void SCurveEditor::OnFlattenOrStraightenTangents(bool bFlattenTangents)
 {
-	if ((SelectedKeys.Num() > 0 || SelectedTangents.Num() > 0) && CurveOwner->HasRichCurves())
+	if (CurveOwner && (SelectedKeys.Num() > 0 || SelectedTangents.Num() > 0) && HasRichCurves())
 	{
 		const FScopedTransaction Transaction(LOCTEXT("CurveEditor_FlattenTangents", "Flatten Tangents"));
 		CurveOwner->ModifyOwner();
@@ -3318,6 +3349,11 @@ void SCurveEditor::OnBakeCurve()
 
 void SCurveEditor::OnBakeCurveSampleRateCommitted(const FText& InText, ETextCommit::Type CommitInfo)
 {
+	if (!CurveOwner)
+	{
+		return;
+	}
+	
 	CloseEntryPopupMenu();
 	if (CommitInfo == ETextCommit::OnEnter)
 	{
@@ -3403,6 +3439,11 @@ void SCurveEditor::OnReduceCurve()
 
 void SCurveEditor::OnReduceCurveToleranceCommitted(const FText& InText, ETextCommit::Type CommitInfo)
 {
+	if (!CurveOwner)
+	{
+		return;
+	}
+	
 	CloseEntryPopupMenu();
 	if (CommitInfo == ETextCommit::OnEnter)
 	{
@@ -3465,6 +3506,11 @@ void SCurveEditor::OnReduceCurveToleranceCommitted(const FText& InText, ETextCom
 
 void SCurveEditor::OnSelectPreInfinityExtrap(ERichCurveExtrapolation Extrapolation)
 {
+	if (!CurveOwner)
+	{
+		return;
+	}
+	
 	const FScopedTransaction Transaction(LOCTEXT("CurveEditor_SetPreInfinityExtrapolation", "Set Pre-Infinity Extrapolation"));
 	CurveOwner->ModifyOwner();
 
@@ -3520,6 +3566,11 @@ bool SCurveEditor::IsPreInfinityExtrapSelected(ERichCurveExtrapolation Extrapola
 
 void SCurveEditor::OnSelectPostInfinityExtrap(ERichCurveExtrapolation Extrapolation)
 {
+	if (!CurveOwner)
+	{
+		return;
+	}
+	
 	const FScopedTransaction Transaction(LOCTEXT("CurveEditor_SetPostInfinityExtrapolation", "Set Post-Infinity Extrapolation"));
 	CurveOwner->ModifyOwner();
 
@@ -3575,6 +3626,11 @@ bool SCurveEditor::IsPostInfinityExtrapSelected(ERichCurveExtrapolation Extrapol
 
 void SCurveEditor::MoveTangents(FTrackScaleInfo& ScaleInfo, FVector2D Delta)
 {
+	if (!CurveOwner)
+	{
+		return;
+	}
+	
 	TArray<FRichCurveEditInfo> ChangedCurveEditInfos;
 	CurveOwner->ModifyOwnerChange();
 
@@ -3733,7 +3789,7 @@ TArray<SCurveEditor::FSelectedTangent> SCurveEditor::GetEditableTangentsWithinMa
 	MarqueeBox.Max = FVector(MarqueeBottomRight.X, MarqueeBottomRight.Y, 0);
 
 	TArray<FSelectedTangent> TangentsWithinMarquee;
-	if (AreCurvesVisible() && CurveOwner && CurveOwner->HasRichCurves())
+	if (AreCurvesVisible() && HasRichCurves())
 	{
 		FTrackScaleInfo ScaleInfo(ViewMinInput.Get(), ViewMaxInput.Get(), ViewMinOutput.Get(), ViewMaxOutput.Get(), InMyGeometry.GetLocalSize());
 		for (auto CurveViewModel : CurveViewModels)
@@ -3782,7 +3838,10 @@ TArray<SCurveEditor::FSelectedTangent> SCurveEditor::GetEditableTangentsWithinMa
 void SCurveEditor::BeginDragTransaction()
 {
 	TransactionIndex = GEditor->BeginTransaction( LOCTEXT("CurveEditor_Drag", "Mouse Drag") );
-	CurveOwner->ModifyOwner();
+	if (CurveOwner)
+	{
+		CurveOwner->ModifyOwner();
+	}
 }
 
 void SCurveEditor::EndDragTransaction()
@@ -3806,7 +3865,7 @@ void SCurveEditor::EndDragTransaction()
 			}
 		}
 
-		if (ChangedCurveEditInfos.Num())
+		if (ChangedCurveEditInfos.Num() && CurveOwner)
 		{
 			CurveOwner->OnCurveChanged(ChangedCurveEditInfos);
 		}
