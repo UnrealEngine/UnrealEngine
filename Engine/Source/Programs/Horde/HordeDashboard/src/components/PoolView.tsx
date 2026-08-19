@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { Checkbox, ComboBox, DefaultButton, DetailsList, DetailsListLayoutMode, Dialog, DialogFooter, DialogType, IColumn, IComboBoxOption, IconButton, MessageBar, MessageBarType, Modal, Position, PrimaryButton, ScrollablePane, ScrollbarVisibility, SelectionMode, Slider, SpinButton, Spinner, SpinnerSize, Stack, Text, TextField } from "@fluentui/react";
+import { Checkbox, ComboBox, DefaultButton, DetailsList, DetailsListLayoutMode, Dialog, DialogFooter, DialogType, IColumn, IComboBoxOption, IconButton, MessageBar, MessageBarButton, MessageBarType, Modal, Position, PrimaryButton, ScrollablePane, ScrollbarVisibility, SelectionMode, Slider, SpinButton, Spinner, SpinnerSize, Stack, Text, TextField } from "@fluentui/react";
 import { observer } from "mobx-react-lite";
 import moment from "moment";
 import React, { useEffect, useState } from "react";
@@ -25,6 +25,14 @@ type PendingBatch = {
 // UI visible text for values that are undefined
 const UNSET_VALUE: string = "-";
 
+const poolJobFilter = [
+   "id", "name", "createTime", "streamId", "preflightChange",
+   "batches.agentId", "batches.agentType", "batches.state", "batches.error", "batches.leaseId",
+   "batches.readyTime", "batches.startTime", "batches.finishTime",
+   "batches.steps.id", "batches.steps.name", "batches.steps.state", "batches.steps.outcome",
+   "batches.steps.logId", "batches.steps.startTime", "batches.steps.finishTime"
+].join(",");
+
 const percent = (value: number) => {
    return value.toLocaleString(undefined, { style: 'percent', minimumFractionDigits: 0 })
 }
@@ -37,6 +45,7 @@ class PoolHandler extends PollBase {
    }
 
    clear() {
+      this.pollGeneration++;
       this.poolId = undefined;
       this.pool = undefined;
       this.agents = undefined;
@@ -46,6 +55,7 @@ class PoolHandler extends PollBase {
       this.pendingBatches = [];
       this.jobData = new Map();
       this.activeConforms = new Map<string, GetAgentLeaseResponse>();
+      this.error = undefined;
       super.stop();
    }
 
@@ -66,22 +76,35 @@ class PoolHandler extends PollBase {
 
    async poll(): Promise<void> {
 
-      if (!this.poolId) {
+      const poolId = this.poolId;
+      if (!poolId) {
          return;
       }
+      const pollGeneration = ++this.pollGeneration;
+      const isCurrent = () => this.pollGeneration === pollGeneration && this.poolId === poolId;
 
       try {
 
-         const pool = this.pool = await backend.getPool(this.poolId);
+         const pool = await backend.getPool(poolId);
+         if (!isCurrent()) {
+            return;
+         }
+         this.pool = pool;
+         this.setUpdated();
 
          // @todo: optimize using modifiedAfter
-         const agents = this.agents = await backend.getAgents({ poolId: this.poolId });
+         const agents = await backend.getAgents({ poolId: poolId });
+         if (!isCurrent()) {
+            return;
+         }
+         this.agents = agents;
+         this.setUpdated();
 
-         this.agentJobs = new Map();
-         this.activeSteps = new Map();
-         this.pendingSteps = new Map();
-         this.pendingBatches = [];
-         this.jobData = new Map();
+         const agentJobs = new Map<string, string>();
+         const activeSteps = new Map<string, GetStepResponse>();
+         const pendingSteps = new Map<string, GetStepResponse>();
+         const pendingBatches: PendingBatch[] = [];
+         const jobData = new Map<string, JobData>();
 
          const streamJobIds = new Set<string>();
 
@@ -98,28 +121,23 @@ class PoolHandler extends PollBase {
          }).forEach(s => wstreams.add(s.id));
 
 
-         // build up stream job list
-         let poolStreams = Array.from(wstreams);
+         const poolStreams = Array.from(wstreams);
 
          const minCreateTime = new Date(Math.round((new Date().getTime() / 1000) - (48 * 3600)) * 1000).toISOString();
 
-         this.activeConforms = new Map<string, GetAgentLeaseResponse>();
+         const activeConforms = new Map<string, GetAgentLeaseResponse>();
 
          agents.forEach(a => {
             const lease = a.leases?.find(lease => lease.name === "Updating workspaces" && (lease.state === LeaseState.Pending || lease.state === LeaseState.Active))
             if (lease) {
                // make sure populated
                lease.agentId = a.id;
-               this.activeConforms.set(a.id, lease);
+               activeConforms.set(a.id, lease);
             }
          })
 
-         while (poolStreams.length) {
-
-            const batch = poolStreams.slice(0, 5);
-
-            const requests = batch.map(streamId => {
-
+         for (let index = 0; index < poolStreams.length; index += 5) {
+            const responses = await Promise.all(poolStreams.slice(index, index + 5).map(streamId => {
                const query: JobQuery = {
                   streamId: streamId,
                   filter: "id,state",
@@ -127,31 +145,20 @@ class PoolHandler extends PollBase {
                   count: 250
                }
                return backend.getJobs(query);
+            }));
 
-            }).filter(r => !!r);
-
-            await Promise.all(requests).then((responses) => {
-
-               responses.forEach(r => {
-
-                  r!.forEach(j => {
-                     if (j.state !== JobState.Complete) {
-                        streamJobIds.add(j.id);
-                     }
-                  });
+            responses.forEach(jobs => {
+               jobs.forEach(job => {
+                  if (job.state !== JobState.Complete) {
+                     streamJobIds.add(job.id);
+                  }
                });
-
-            }).catch((errors) => {
-               console.log(errors);
-               // eslint-disable-next-line
-            }).finally(() => {
-               poolStreams = poolStreams.slice(5);
             });
          }
 
          if (streamJobIds.size) {
 
-            const streamJobs = await backend.getJobs({ id: Array.from(streamJobIds), filter: "id,name,batches,change,createTime,streamId,preflightChange,preflightCommitId" });
+            const streamJobs = await backend.getJobsByIds(Array.from(streamJobIds), { filter: poolJobFilter });
 
             streamJobs.forEach(job => {
 
@@ -176,55 +183,39 @@ class PoolHandler extends PollBase {
 
                   const agentPool = stream.agentTypes[agentType!]?.pool;
 
-                  if (!agentPool || agentPool !== this.pool?.id) {
+                  if (!agentPool || agentPool !== pool.id) {
                      return;
                   }
 
-                  this.pendingBatches.push({ job: job, batch: b });
+                  pendingBatches.push({ job: job, batch: b });
 
                })
             })
          }
 
-         const jobIds = agents.map(agent => {
-
+         const jobIds: string[] = [];
+         agents.forEach(agent => {
             const lease = agent.leases?.find(lease => {
                return lease.details && lease.details["jobId"];
             });
 
-            return {
-               agent: agent,
-               jobId: lease?.details!["jobId"]
+            const jobId = lease?.details?.["jobId"];
+            if (jobId) {
+               agentJobs.set(agent.id, jobId);
+               jobIds.push(jobId);
             }
-
-         }).filter(jobInfo => !!jobInfo.jobId).map(jobInfo => {
-            this.agentJobs.set(jobInfo.agent.id, jobInfo.jobId!);
-            return jobInfo.jobId!
          });
 
-
-         const activeJobs: JobData[] = [];
-
          if (jobIds.length) {
-
-            const query: JobQuery = {
-               id: jobIds,
-               filter: "id,name,batches,change,createTime,streamId,preflightChange,preflightCommitId",
-            }
-
-            const jobs = await backend.getJobs(query);
+            const jobs = await backend.getJobsByIds(jobIds, { filter: poolJobFilter });
 
             jobs.forEach(job => {
 
-               this.jobData.set(job.id, job);
+               jobData.set(job.id, job);
 
                job.batches?.forEach(batch => {
 
-                  if (!this.agents!.find(a => a.id === batch.agentId) || !batch.startTime || batch.finishTime) {
-                     return;
-                  }
-
-                  if (!batch) {
+                  if (!agents.find(a => a.id === batch.agentId) || !batch.startTime || batch.finishTime) {
                      return;
                   }
 
@@ -232,13 +223,10 @@ class PoolHandler extends PollBase {
                   const pending = !!batch?.startTime && batch.steps?.find(step => !step.startTime && step.state !== JobStepState.Skipped && step.state !== JobStepState.Aborted);
 
                   if (active) {
-                     if (!activeJobs.find(j => j.id === job.id)) {
-                        activeJobs.push(job);
-                     }
-                     this.activeSteps.set(batch.agentId!, active);
+                     activeSteps.set(batch.agentId!, active);
                   }
                   if (pending) {
-                     this.pendingSteps.set(batch.agentId!, pending);
+                     pendingSteps.set(batch.agentId!, pending);
                   }
 
                });
@@ -246,10 +234,27 @@ class PoolHandler extends PollBase {
             });
          }
 
+         if (!isCurrent()) {
+            return;
+         }
+
+         this.agentJobs = agentJobs;
+         this.activeSteps = activeSteps;
+         this.pendingSteps = pendingSteps;
+         this.pendingBatches = pendingBatches;
+         this.jobData = jobData;
+         this.activeConforms = activeConforms;
+         this.error = undefined;
          this.setUpdated();
 
       } catch (err) {
-
+         if (!isCurrent()) {
+            return;
+         }
+         const message = err instanceof Error ? err.message : String(err);
+         this.error = `Unable to update pool status: ${message}`;
+         console.error(this.error);
+         this.setUpdated();
       }
 
    }
@@ -273,6 +278,8 @@ class PoolHandler extends PollBase {
    jobTiming: Map<string, GetJobTimingResponse> = new Map();
    agents?: GetAgentResponse[];
    pool?: GetPoolResponse;
+   error?: string;
+   private pollGeneration = 0;
 }
 
 const handler = new PoolHandler();
@@ -1328,16 +1335,16 @@ const PoolPanel: React.FC = () => {
 export const PoolView: React.FC = observer(() => {
 
    const [searchParams] = useSearchParams();
+   const poolId = searchParams.get("pool") ?? "";
 
    useEffect(() => {
-
-      handler.start();
+      handler.set(poolId || undefined);
 
       return () => {
          handler.clear();
       };
 
-   }, []);
+   }, [poolId]);
 
    const { hordeClasses } = getHordeStyling();
 
@@ -1345,15 +1352,15 @@ export const PoolView: React.FC = observer(() => {
    if (handler.updated) { };
 
 
-   const poolId = searchParams.get("pool") ?? "";
-
-   if (poolId) {
-      handler.set(poolId);
-   }
-
    const pool = handler.pool;
 
    return <Stack className={hordeClasses.raised} >
+      {!!handler.error && <MessageBar
+         messageBarType={MessageBarType.error}
+         actions={<MessageBarButton onClick={() => { handler.forceUpdate(); }}>Retry</MessageBarButton>}
+         styles={{ root: { margin: "8px 12px 0" } }}>
+         {handler.error}
+      </MessageBar>}
       {!!pool && <Stack style={{ width: "100%", height: "100%" }}>
          <div style={{ marginTop: 8, width: "100%", height: 'fit-content', paddingBottom: 24 }}>
             <Stack tokens={{ childrenGap: 18 }}>
@@ -1371,4 +1378,3 @@ export const PoolView: React.FC = observer(() => {
       </Stack>}
    </Stack>
 });
-

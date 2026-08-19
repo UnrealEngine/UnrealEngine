@@ -5,6 +5,7 @@ import { AccountClaimMessage, AddBuildHealthFiltersRequest, AgentData, AgentQuer
 import dashboard, { Dashboard } from './Dashboard';
 import { ChallengeStatus, Fetch } from './Fetch';
 import { projectStore } from './ProjectStore';
+import { getByIdsBatched } from './JobQueryUtils';
 
 
 // Update interval for relatively static global data such as projects, schedules, templates
@@ -342,30 +343,7 @@ export class Backend {
     }
 
     getJobsByIds(id: string[], query?: JobQuery): Promise<JobData[]> {
-
-        if (!query) {
-            (query as any) = {
-                id: id
-            }
-        } else {
-            (query as any).id = id;
-        }
-
-        return new Promise<JobData[]>((resolve, reject) => {
-
-            this._fetch.get(`/api/v1/jobs`, {
-                params: query
-            }).then((value) => {
-
-                const response = value.data as JobData[];
-
-                resolve(response);
-
-            }).catch(reason => {
-                reject(reason);
-            });
-        });
-
+        return getByIdsBatched(id, query ?? {}, request => this.getJobs(request));
     }
 
     getStreamJobs(streamId: string, query: JobStreamQuery): Promise<JobData[]> {
