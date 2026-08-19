@@ -47,6 +47,7 @@ namespace EpicGames.UHT.Types
 		public override string EngineLinkClassName => "Partial";
 
 		/// <inheritdoc/>
+		[JsonIgnore]
 		public override UhtClass? EngineClass => null; // Partials don't have a UClass equivalent
 
 		/// <inheritdoc/>

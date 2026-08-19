@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Text;
+using System.Text.Json.Serialization;
 using EpicGames.Core;
 using EpicGames.UHT.Utils;
 
@@ -50,6 +51,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Return the full name of the namespace without and trailing "::"
 		/// </summary>
+		[JsonIgnore]
 		public ReadOnlySpan<char> FullSourceNameWithoutTrailingColons
 		{
 			get

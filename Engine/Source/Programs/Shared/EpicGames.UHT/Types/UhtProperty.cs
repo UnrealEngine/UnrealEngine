@@ -1285,6 +1285,7 @@ namespace EpicGames.UHT.Types
 		/// Return the root property for the given property.  If the property is outside of a container, 
 		/// return the property itself.  Otherwise, return the property associated with the container.
 		/// </summary>
+		[JsonIgnore]
 		public UhtProperty RootProperty
 		{
 			get

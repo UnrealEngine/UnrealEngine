@@ -249,6 +249,7 @@ namespace EpicGames.UHT.Types
 		public override string EngineLinkClassName => "Enum";
 
 		/// <inheritdoc/>
+		[JsonIgnore]
 		public override UhtClass EngineClass => IsVerseField ? Session.UVerseEnum : Session.UEnum;
 
 		///<inheritdoc/>

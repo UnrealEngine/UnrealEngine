@@ -569,6 +569,7 @@ namespace EpicGames.UHT.Types
 		public override string EngineLinkClassName => "Class";
 
 		/// <inheritdoc/>
+		[JsonIgnore]
 		public override UhtClass? EngineClass => IsVerseField ? Session.UVerseClass : Session.UClass;
 
 		///<inheritdoc/>
@@ -649,6 +650,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// When the class is a native interface (IInterface), this is the associated interface (UInterface)
 		/// </summary>
+		[JsonIgnore]
 		public UhtClass InterfaceClass
 		{
 			get
@@ -668,6 +670,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// When the class is an interface (UInterface), this is the associated native interface (IInterface)
 		/// </summary>
+		[JsonIgnore]
 		public UhtClass NativeInterfaceClass
 		{
 			get
@@ -687,11 +690,13 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// For classes and interfaces, return this.  If a native interface, return the associated interface
 		/// </summary>
+		[JsonIgnore]
 		public UhtClass SelfOrInterface => ClassType == UhtClassType.NativeInterface ? InterfaceClass : this;
 
 		/// <summary>
 		/// For classes and native interfaces, return this.  If an interface, return the associated native interface
 		/// </summary>
+		[JsonIgnore]
 		public UhtClass SelfOrNativeInterface => ClassType == UhtClassType.Interface ? NativeInterfaceClass : this;
 
 		/// <summary>

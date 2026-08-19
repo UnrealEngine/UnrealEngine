@@ -350,6 +350,7 @@ namespace EpicGames.UHT.Types
 		public override string EngineLinkClassName => "Function";
 
 		/// <inheritdoc/>
+		[JsonIgnore]
 		public override UhtClass? EngineClass
 		{
 			get
@@ -468,6 +469,7 @@ namespace EpicGames.UHT.Types
 		/// The Verse function that has been overridden.  Requires the "override" verse specifier to be present.
 		/// The value is only valid after the resolution phases are complete.
 		/// </summary>
+		[JsonIgnore]
 		public UhtFunction BaseOverrideFunction
 		{
 			get => _baseOverrideFunction ?? this; set => _baseOverrideFunction = value;

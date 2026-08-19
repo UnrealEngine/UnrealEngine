@@ -854,6 +854,7 @@ namespace EpicGames.UHT.Types
 		/// Return the runtime type of this object in the engine after parsing, when the Session
 		/// has references to such types available.
 		/// </summary>
+		[JsonIgnore]
 		public abstract UhtClass? EngineClass { get; }
 
 		/// <summary>

@@ -188,7 +188,7 @@ namespace EpicGames.UHT.Utils
 	/// Serialize a nullable list of types
 	/// </summary>
 	/// <typeparam name="T"></typeparam>
-	public class UhtNullableTypeListJsonConverter<T> : JsonConverter<List<T>> where T : UhtType
+	public class UhtNullableTypeListJsonConverter<T> : JsonConverter<IReadOnlyList<T>> where T : UhtType
 	{
 		/// <summary>
 		/// Read the JSON value
@@ -198,7 +198,7 @@ namespace EpicGames.UHT.Utils
 		/// <param name="options">Serialization options</param>
 		/// <returns>Read value</returns>
 		/// <exception cref="NotImplementedException"></exception>
-		public override List<T> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+		public override IReadOnlyList<T> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
 		{
 			throw new NotImplementedException();
 		}
@@ -209,7 +209,7 @@ namespace EpicGames.UHT.Utils
 		/// <param name="writer">Destination writer</param>
 		/// <param name="collection">Value being written</param>
 		/// <param name="options">Serialization options</param>
-		public override void Write(Utf8JsonWriter writer, List<T>? collection, JsonSerializerOptions options)
+		public override void Write(Utf8JsonWriter writer, IReadOnlyList<T>? collection, JsonSerializerOptions options)
 		{
 			writer.WriteStartArray();
 			if (collection != null)

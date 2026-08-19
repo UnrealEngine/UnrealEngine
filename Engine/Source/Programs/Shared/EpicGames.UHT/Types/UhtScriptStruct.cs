@@ -898,6 +898,7 @@ namespace EpicGames.UHT.Types
 		public override string EngineLinkClassName => "ScriptStruct";
 
 		/// <inheritdoc/>
+		[JsonIgnore]
 		public override UhtClass? EngineClass => IsVerseField ? Session.UVerseStruct : Session.UScriptStruct;
 
 		/// <inheritdoc/>

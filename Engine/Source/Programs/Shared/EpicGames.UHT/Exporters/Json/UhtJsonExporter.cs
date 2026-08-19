@@ -32,7 +32,7 @@ namespace EpicGames.UHT.Exporters.Json
 		{
 			// Generate the files for the packages
 			List<Task?> generatedPackages = new(Session.PackageTypeCount);
-			JsonSerializerOptions options = new() { WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+			JsonSerializerOptions options = new() { WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, ReferenceHandler = ReferenceHandler.IgnoreCycles, };
 			foreach (UhtModule module in Session.Modules)
 			{
 				generatedPackages.Add(Factory.CreateTask(
