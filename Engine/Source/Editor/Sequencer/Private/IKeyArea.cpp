@@ -38,7 +38,15 @@ void IKeyArea::Reinitialize(TWeakPtr<ISequencerSection> InSection, FMovieSceneCh
 		DisplayText = MetaData->DisplayText;
 	}
 
-	UMovieSceneSection*       SectionObject = InSection.Pin()->GetSectionObject();
+	PropertyBindings.Reset();
+
+	TSharedPtr<ISequencerSection> SectionInterface = InSection.Pin();
+	UMovieSceneSection*           SectionObject   = SectionInterface ? SectionInterface->GetSectionObject() : nullptr;
+	if (!SectionObject)
+	{
+		return;
+	}
+
 	UMovieScenePropertyTrack* PropertyTrack = SectionObject->GetTypedOuter<UMovieScenePropertyTrack>();
 	if (PropertyTrack && PropertyTrack->GetPropertyPath() != NAME_None)
 	{

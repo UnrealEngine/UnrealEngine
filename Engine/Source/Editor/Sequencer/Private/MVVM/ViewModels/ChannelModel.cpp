@@ -574,6 +574,9 @@ FViewModelVariantIterator FChannelGroupModel::GetTrackAreaModelList() const
 void FChannelGroupModel::OnRecycle()
 {
 	Channels.Empty();
+
+	// Consumers cache their key areas against this serial, so it has to move whenever the channel set does.
+	++ChannelsSerialNumber;
 }
 
 void FChannelGroupModel::CreateCurveModels(TArray<TUniquePtr<FCurveModel>>& OutCurveModels)
