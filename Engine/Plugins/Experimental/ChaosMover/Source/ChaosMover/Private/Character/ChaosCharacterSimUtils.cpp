@@ -293,16 +293,19 @@ void UE::ChaosMover::ConfigureCharacterGroundConstraint(
 	if (bFoundFloorResult && FloorResult.bBlockingHit)
 	{
 		Chaos::FGeometryParticleHandle* GroundParticle = nullptr;
-		if (Chaos::FPhysicsObjectHandle GroundPhysicsObject = FloorResult.HitResult.PhysicsObject)
+		if (TStrongObjectPtr<UObject> PinnedOwner = FloorResult.HitResult.PhysicsObjectOwner.Pin())
 		{
-			Chaos::FReadPhysicsObjectInterface_Internal ReadInterface = Chaos::FPhysicsObjectInternalInterface::GetRead();
-			if (!ReadInterface.AreAllDisabled({ GroundPhysicsObject }))
+			if (Chaos::FPhysicsObjectHandle GroundPhysicsObject = FloorResult.HitResult.PhysicsObject)
 			{
-				GroundParticle = ReadInterface.GetParticle(GroundPhysicsObject);
-				if (ReadInterface.AreAllSleeping({ GroundPhysicsObject }))
+				Chaos::FReadPhysicsObjectInterface_Internal ReadInterface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+				if (!ReadInterface.AreAllDisabled({ GroundPhysicsObject }))
 				{
-					Chaos::FWritePhysicsObjectInterface_Internal WriteInterface = Chaos::FPhysicsObjectInternalInterface::GetWrite();
-					WriteInterface.WakeUp({ GroundPhysicsObject });
+					GroundParticle = ReadInterface.GetParticle(GroundPhysicsObject);
+					if (ReadInterface.AreAllSleeping({ GroundPhysicsObject }))
+					{
+						Chaos::FWritePhysicsObjectInterface_Internal WriteInterface = Chaos::FPhysicsObjectInternalInterface::GetWrite();
+						WriteInterface.WakeUp({ GroundPhysicsObject });
+					}
 				}
 			}
 		}
