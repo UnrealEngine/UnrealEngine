@@ -1099,7 +1099,7 @@ public:
 	* The amount of screen-space shift used to replace TAA Projection Jitter, modified for each spatial sample
 	* of the render.
 	*/
-	FVector2D ProjectionMatrixJitterAmount;
+	FVector2D ProjectionMatrixJitterAmount = FVector2D::ZeroVector;
 
 	/**
 	* Any additional texture mip map bias that should be added when rendering. Can be used to force extra sharpness. A more negative number means more likely to use a higher quality mip map.

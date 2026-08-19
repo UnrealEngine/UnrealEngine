@@ -57,6 +57,7 @@ namespace UE::MovieGraph::DefaultRenderer
 			: ViewActor(nullptr)
 			, bAllowCameraAspectRatio(true)
 			, DoFSensorScale(1.0f)
+			, ProjectionMatrixJitterAmount(FVector2D::ZeroVector)
 			, bUseCameraManagerPostProcess(true)
 		{}
 

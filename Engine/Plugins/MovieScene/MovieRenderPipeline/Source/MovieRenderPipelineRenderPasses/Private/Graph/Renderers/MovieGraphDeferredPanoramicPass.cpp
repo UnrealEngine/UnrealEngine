@@ -619,7 +619,7 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 				CameraInfo.SamplingParams.SpatialSampleIndex = SpatialIndex;
 				CameraInfo.SamplingParams.SpatialSampleCount = NumSpatialSamples;
 				CameraInfo.SamplingParams.SeedOffset = 0;
-				CameraInfo.ProjectionMatrixJitterAmount = FVector2D((SpatialShiftAmount.X) * 2.0f / (float)PaneResolution.X, SpatialShiftAmount.Y * -2.0f / (float)PaneResolution.Y);
+				CameraInfo.ProjectionMatrixJitterAmount = UE::MoviePipeline::SubPixelJitterToProjectionMatrixJitter(SpatialShiftAmount, PaneResolution);
 				CameraInfo.bUseCameraManagerPostProcess = !bRenderAllCameras;
 				CameraInfo.ViewInfo.ClearOverscan();
 				

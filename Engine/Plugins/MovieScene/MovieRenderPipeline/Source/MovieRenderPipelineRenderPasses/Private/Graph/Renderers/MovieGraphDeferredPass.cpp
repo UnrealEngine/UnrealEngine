@@ -566,9 +566,7 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 				CameraInfo.SamplingParams.SpatialSampleIndex = SpatialIndex;
 				CameraInfo.SamplingParams.SpatialSampleCount = NumSpatialSamples;
 				CameraInfo.SamplingParams.SeedOffset = SeedOffset;
-				FVector2D DefaultJitter = FVector2D(
-					SpatialShiftAmount.X * 2.0f / static_cast<float>(BackbufferResolution.X),
-					SpatialShiftAmount.Y * -2.0f / static_cast<float>(BackbufferResolution.Y));
+				const FVector2D DefaultJitter = UE::MoviePipeline::SubPixelJitterToProjectionMatrixJitter(SpatialShiftAmount, BackbufferResolution);
 				CameraInfo.ProjectionMatrixJitterAmount = ComputeProjectionMatrixJitter(DefaultJitter, BackbufferResolution);
 				CameraInfo.bUseCameraManagerPostProcess = !ResolutionAndCameraInfo.bRenderAllCameras;
 

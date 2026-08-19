@@ -1410,7 +1410,7 @@ namespace UE
 
 
 				OutRenderPassMetrics.TileSize = TileResolution;
-				OutRenderPassMetrics.ProjectionMatrixJitterAmount = FVector2D((float)(OutRenderPassMetrics.SpatialShiftX) * 2.0f / BackbufferResolution.X, (float)OutRenderPassMetrics.SpatialShiftY * -2.0f / BackbufferResolution.Y);
+				OutRenderPassMetrics.ProjectionMatrixJitterAmount = SubPixelJitterToProjectionMatrixJitter(FVector2f(OutRenderPassMetrics.SpatialShiftX, OutRenderPassMetrics.SpatialShiftY), BackbufferResolution);
 
 				OutRenderPassMetrics.BackbufferSize = BackbufferResolution;
 				PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -1450,6 +1450,13 @@ namespace UE
 			float HaltonOffsetY = Halton(HaltonIndex, 3);
 
 			return FVector2f(HaltonOffsetX-0.5, HaltonOffsetY-0.5);
+		}
+
+		FVector2D SubPixelJitterToProjectionMatrixJitter(const FVector2f& InSubPixelJitter, const FIntPoint& InResolution)
+		{
+			return FVector2D(
+				InSubPixelJitter.X * 2.0f / static_cast<float>(InResolution.X),
+				InSubPixelJitter.Y * -2.0f / static_cast<float>(InResolution.Y));
 		}
 
 		FIntPoint ScaleResolutionByOverscan(const float OverscanPercentage, const FIntPoint& InOutputResolution)

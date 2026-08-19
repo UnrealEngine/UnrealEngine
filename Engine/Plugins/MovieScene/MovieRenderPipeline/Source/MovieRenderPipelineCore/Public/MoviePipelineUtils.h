@@ -239,6 +239,9 @@ namespace UE
 		/** When using spatial/temporal samples without anti-aliasing, get the sub-pixel jitter for the given frame index. FrameIndex is modded by InSamplesPerFrame so that the aa jitter pattern repeats every output frame. */
 		MOVIERENDERPIPELINECORE_API FVector2f GetSubPixelJitter(int32 InFrameIndex, int32 InSamplesPerFrame);
 
+		/** Converts a sub-pixel jitter in pixel units to the projection matrix jitter amount (NDC offset, Y flipped) for the given resolution. */
+		MOVIERENDERPIPELINECORE_API FVector2D SubPixelJitterToProjectionMatrixJitter(const FVector2f& InSubPixelJitter, const FIntPoint& InResolution);
+
 		/**
 		 * Scales the specified resolution by the specified overscan amount, performing appropriate clamping and rounding.
 		*/
