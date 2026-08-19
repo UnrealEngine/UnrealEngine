@@ -2,8 +2,6 @@
 
 #include "PrefabTestBase.h"
 
-#include "Misc/AutomationTestCVarState.h"
-
 #define LOCTEXT_NAMESPACE "PrefabTests"
 
 #if WITH_AUTOMATION_WORKER && WITH_EDITOR
@@ -28,15 +26,12 @@ static FAutoConsoleVariableRef CVarDisabledPrefabTestSerializationMethods_TagCom
 namespace FPrefabTests
 {
 
-// CVar names driven by the IDO test iterations.
-static const TCHAR* IDOEnableCVarName = TEXT("IDO.Enable");
-static const TCHAR* IDOEnableOnEveryObjectCVarName = TEXT("IDO.EnableOnEveryObject");
-static const TCHAR* IDOImpersonationEnableOnSaveCVarName = TEXT("IDO.Impersonation.EnableOnSave");
-static const TCHAR* IDOEnableForNonPlaceholderTypesCVarName = TEXT("IDO.EnableIDOsForNonPlaceholderTypes");
-
-// Console priority: the preflight environment console-sets these CVars (e.g. to disable IDOs),
-// and any lower-priority Set would be silently ignored.
-static FSharedCVarTestState GIDOCVarState(ECVF_SetByConsole);
+const TCHAR* FPrefabTestsBaseFixture::IDOEnableCVarNames[FPrefabTestsBaseFixture::IDOEnableCVarCount] = {
+	TEXT("IDO.Enable"),
+	TEXT("IDO.EnableOnEveryObject"),
+	TEXT("IDO.Impersonation.EnableOnSave"),
+	TEXT("IDO.EnableIDOsForNonPlaceholderTypes"),
+};
 
 void FPrefabTestsBaseFixture::DefineCommonSetup(const FString& SuiteName, TFunction<void()> InnerTests)
 {
@@ -84,25 +79,72 @@ void FPrefabTestsBaseFixture::DefineCommonSetup(const FString& SuiteName, TFunct
 				"IDO_Enabled",
 			}, [this, InnerTests](int32 IDOIteration)
 		{
-			// No AfterEach counterpart: GIDOCVarState restores the ambient values on its own when a
-			// test outside these fixtures starts or the test session ends, so consecutive tests of
-			// the same iteration don't toggle the CVars (and their expensive change delegates) at all.
 			BeforeEach([this, IDOIteration]()
 			{
+				IConsoleVariable* IDOEnableCVar = IConsoleManager::Get().FindConsoleVariable(IDOEnableCVarNames[0], false /*bTrackFrequentCalls*/);
+				if (!IDOEnableCVar)
+				{
+					AddError(FString::Format(TEXT("Could not find CVar {0} — IDO iteration will not behave as expected."), {IDOEnableCVarNames[0]}));
+				}
+				// Use console priority: the preflight environment console-sets these CVars (e.g. to disable IDOs),
+				// and any lower-priority Set would be silently ignored.
 				switch (IDOIteration)
 				{
 					case 0:
-						// IDO.Enable off; previously forced companions return to their ambient values.
-						GIDOCVarState.Reconcile(*this, { { IDOEnableCVarName, false } });
+					{
+						if (IDOEnableCVar)
+						{
+							bPreviousIDOEnableCVar = IDOEnableCVar->GetBool();
+							IDOEnableCVar->Set(false, ECVF_SetByConsole);
+						}
 						break;
+					}
 					case 1:
-						GIDOCVarState.Reconcile(*this, {
-							{ IDOEnableCVarName, true },
-							{ IDOEnableOnEveryObjectCVarName, true },
-							{ IDOImpersonationEnableOnSaveCVarName, true },
-							{ IDOEnableForNonPlaceholderTypesCVarName, true },
-						});
+					{
+						for (int32 I = 0; I < IDOEnableCVarCount; ++I)
+						{
+							if (IConsoleVariable* Cvar = IConsoleManager::Get().FindConsoleVariable(IDOEnableCVarNames[I], false /*bTrackFrequentCalls*/))
+							{
+								PreviousIDOCvarValues[I] = Cvar->GetBool();
+								Cvar->Set(true, ECVF_SetByConsole);
+							}
+						}
 						break;
+					}
+					default:
+						checkf(false, TEXT("IDO iteration not supported"));
+						break;
+				}
+			});
+
+			AfterEach([this, IDOIteration]()
+			{
+				IConsoleVariable* IDOEnableCVar = IConsoleManager::Get().FindConsoleVariable(IDOEnableCVarNames[0], false /*bTrackFrequentCalls*/);
+				if (!IDOEnableCVar)
+				{
+					AddError(TEXT("Could not find CVar 'IDO.Enable' — IDO iteration will not behave as expected."));
+				}
+				switch (IDOIteration)
+				{
+					case 0:
+					{
+						if (IDOEnableCVar)
+						{
+							IDOEnableCVar->Set(bPreviousIDOEnableCVar, ECVF_SetByConsole);
+						}
+						break;
+					}
+					case 1:
+					{
+						for (int32 I = 0; I < IDOEnableCVarCount; ++I)
+						{
+							if (IConsoleVariable* Cvar = IConsoleManager::Get().FindConsoleVariable(IDOEnableCVarNames[I], false /*bTrackFrequentCalls*/))
+							{
+								Cvar->Set(PreviousIDOCvarValues[I], ECVF_SetByConsole);
+							}
+						}
+						break;
+					}
 					default:
 						checkf(false, TEXT("IDO iteration not supported"));
 						break;
