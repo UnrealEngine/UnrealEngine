@@ -173,6 +173,14 @@ namespace AutomationTool.Tasks
 		/// </summary>
 		[TaskParameter(Optional = true)]
 		public bool SkipExport { get; set; } = false;
+
+		/// <summary>
+		/// Optional. Skip launching a local zenserver before exporting. Use in environments where the source
+		/// zenserver is externally managed (e.g. reached through a Unix domain socket proxy) and no local
+		/// instance is wanted.
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public bool SkipZenLaunch { get; set; } = false;
 	}
 
 	/// <summary>
@@ -240,6 +248,21 @@ namespace AutomationTool.Tasks
 			/// The list of snapshots contained within this collection.
 			/// </summary>
 			public List<SnapshotDescriptor> Snapshots { get; set; }
+		}
+
+		/// <summary>
+		/// Builds the --hosturl argument for reaching an export source's zenserver. A host name ending in
+		/// .sock is the engine's convention for a Unix domain socket endpoint (see FZenServiceEndpoint and
+		/// FZenProjectStoreWriter, which record the socket path as the host name with port 0); zen accepts
+		/// those as unix:// host URLs.
+		/// </summary>
+		private static string GetHostUrlArg(ExportSourceData exportSource)
+		{
+			if (!String.IsNullOrEmpty(exportSource._hostName) && exportSource._hostName.EndsWith(".sock", StringComparison.OrdinalIgnoreCase))
+			{
+				return String.Format("--hosturl {0}", CommandUtils.MakePathSafeToUseWithCommandLine("unix://" + exportSource._hostName));
+			}
+			return String.Format("--hosturl http://{0}:{1}", exportSource._isLocalHost ? "localhost" : exportSource._hostName, exportSource._hostPort);
 		}
 
 		private class ExportSourceData
@@ -548,7 +571,10 @@ namespace AutomationTool.Tasks
 				throw new AutomationException("Missing project file - {0}", projectFile.FullName);
 			}
 
-			ZenLaunch(projectFile);
+			if (!_parameters.SkipZenLaunch)
+			{
+				ZenLaunch(projectFile);
+			}
 
 			List<ExportSourceData> exportSources = new List<ExportSourceData>();
 			foreach (string platform in _parameters.Platform.Split('+'))
@@ -674,7 +700,7 @@ namespace AutomationTool.Tasks
 					exportIndex = 0;
 					foreach (ExportSourceData exportSource in exportSources)
 					{
-						string hostUrlArg = String.Format("--hosturl http://{0}:{1}", exportSource._isLocalHost ? "localhost" : exportSource._hostName, exportSource._hostPort);
+						string hostUrlArg = GetHostUrlArg(exportSource);
 
 						string baseKeyArg = String.Empty;
 						if ((destinationStorageType == SnapshotStorageType.Cloud) && (exportSource._snapshotBaseDescriptor != null) && !String.IsNullOrEmpty(exportSource._snapshotBaseDescriptor.Key))
@@ -770,7 +796,7 @@ namespace AutomationTool.Tasks
 					exportIndex = 0;
 					foreach (ExportSourceData exportSource in exportSources)
 					{
-						string hostUrlArg = String.Format("--hosturl http://{0}:{1}", exportSource._isLocalHost ? "localhost" : exportSource._hostName, exportSource._hostPort);
+						string hostUrlArg = GetHostUrlArg(exportSource);
 
 						StringBuilder exportSingleSourceCommandline = new StringBuilder(oplogExportCommandline.Length);
 						exportSingleSourceCommandline.Append(oplogExportCommandline);
