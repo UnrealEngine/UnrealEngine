@@ -2,6 +2,7 @@
 
 #include "DMCMeshGenerationSubsystem.h"
 
+#include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "Editor.h"
 #include "MeshDescriptionToDynamicMesh.h"
 #include "Misc/SecureHash.h"
@@ -65,6 +66,14 @@ const FGroupSubMeshes& UDMCMeshGenerationManager::GetSubMeshes(USkeletalMesh* In
 			Converter.bVIDsFromNonManifoldMeshDescriptionAttr = true;
 			constexpr bool bWantTangents = false;
 			Converter.Convert(MeshDescription, Mesh, bWantTangents);
+			
+			if (FDynamicMeshAttributeSet* Attributes = Mesh.Attributes())
+			{
+				Attributes->DisableMaterialID();
+				Attributes->DisableBones();
+				Attributes->RemoveAllSkinWeightsAttributes();
+				Attributes->RemoveAllMorphTargetAttributes();
+			}
 		}
 		
 		Data.Hash = Hash;
