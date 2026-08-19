@@ -11,6 +11,7 @@
 #include "VerseVM/VBPVMDynamicProperty.h"
 #include "VerseRuntimeType.h"
 #include "VerseString.h"
+#include "uLang/Common/Common.h"
 
 void CVerseClassVarProxy::AppendArg(FName Value)
 {
