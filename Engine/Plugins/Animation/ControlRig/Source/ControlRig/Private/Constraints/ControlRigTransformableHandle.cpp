@@ -16,7 +16,8 @@
 #include "Sequencer/ControlRigSequencerHelpers.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
-#include "UObject/Package.h"
+#include "Transform/DependencyBuilder.h"
+#include "Transform/TransformConstraint.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigTransformableHandle)
 
@@ -430,10 +431,15 @@ bool UTransformableControlHandle::HasDirectDependencyWith(const UTransformableHa
 			return true;
 		}
 		
+		const UObject* OtherTarget = InOther.GetTarget().Get();
 		for (const USceneComponent* Comp=BoundComponent->GetAttachParent(); Comp!=nullptr; Comp=Comp->GetAttachParent() )
 		{
 			const uint32 AttachParentHash = GetTypeHash(Comp);
 			if (AttachParentHash == OtherHash)
+			{
+				return true;
+			}
+			if (Comp == OtherTarget)
 			{
 				return true;
 			}
@@ -629,6 +635,15 @@ void UTransformableControlHandle::UnregisterDelegates() const
 			Binding->OnControlRigBind().RemoveAll(this);
 		}
 		ControlRig->ControlRigBound().RemoveAll(this);
+		
+		ControlRig->OnPreConstruction_AnyThread().RemoveAll(this);
+		ControlRig->OnPostConstruction_AnyThread().RemoveAll(this);
+	}
+
+	if (ConstructionScope)
+	{
+		ConstructionScope->Cancel();
+		ConstructionScope.Reset();
 	}
 }
 
@@ -666,6 +681,10 @@ void UTransformableControlHandle::RegisterDelegates()
 		{
 			ControlRig->ControlRigBound().AddUObject(this, &UTransformableControlHandle::OnControlRigBound);
 		}
+		
+		ControlRig->OnPreConstruction_AnyThread().AddUObject(this, &UTransformableControlHandle::OnControlRigPreConstructionEvent);
+		ControlRig->OnPostConstruction_AnyThread().AddUObject(this, &UTransformableControlHandle::OnControlRigPostConstructionEvent);
+		
 		OnControlRigBound(ControlRig.Get());
 	}
 }
@@ -855,6 +874,28 @@ void UTransformableControlHandle::OnObjectBoundToControlRig(UObject* InObject)
 		{
 			Notify(EHandleEvent::ComponentUpdated);
 		}
+	}
+}
+
+void UTransformableControlHandle::OnControlRigPreConstructionEvent(UControlRig* InControlRig, const FName& InEventName)
+{
+	if (IsInGameThread() && InControlRig && ControlRig.Get() == InControlRig)
+	{
+		if (UTickableTransformConstraint* OuterConstraint = GetTypedOuter<UTickableTransformConstraint>())
+		{
+			if (!ConstructionScope)
+			{
+				ConstructionScope = MakeUnique<FConstraintDependencyScope>(OuterConstraint);
+			}
+		}
+	}
+}
+
+void UTransformableControlHandle::OnControlRigPostConstructionEvent(UControlRig* InControlRig, const FName& InEventName)
+{
+	if (IsInGameThread() && InControlRig && ControlRig.Get() == InControlRig)
+	{
+		ConstructionScope.Reset();
 	}
 }
 

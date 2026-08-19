@@ -12,6 +12,7 @@
 
 struct FRigBaseElement;
 struct FRigControlElement;
+struct FConstraintDependencyScope;
 
 class UControlRig;
 class USkeletalMeshComponent;
@@ -147,6 +148,8 @@ private:
 
 	void OnControlRigBound(UControlRig* InControlRig);
 	void OnObjectBoundToControlRig(UObject* InObject);
+	void OnControlRigPreConstructionEvent(UControlRig* InControlRig, const FName& InEventName);
+	void OnControlRigPostConstructionEvent(UControlRig* InControlRig, const FName& InEventName);
 	
 	static FControlEvaluationGraphBinding& GetEvaluationBinding();
 
@@ -162,6 +165,9 @@ private:
 	const UE::Anim::FAnimationEvaluationTask& GetEvaluationTask() const;
 	mutable UE::Anim::FAnimationEvaluationTask EvaluationTask;
 	mutable FTransform Cache = FTransform::Identity;
+	
+	/** Constraint dependency scope used to build dependencies when the construction event is the one that validates the constraint. */
+	mutable TUniquePtr<FConstraintDependencyScope> ConstructionScope;
 };
 
 #undef UE_API

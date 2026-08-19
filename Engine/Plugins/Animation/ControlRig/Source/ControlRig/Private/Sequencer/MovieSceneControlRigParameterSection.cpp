@@ -991,6 +991,10 @@ void UMovieSceneControlRigParameterSection::GetReferencedBindings(TArray<FGuid>&
 
 void UMovieSceneControlRigParameterSection::PreSave(FObjectPreSaveContext SaveContext)
 {
+#if WITH_EDITOR
+	SortConstraintChannels();
+#endif
+	
 	Super::PreSave(SaveContext);
 }
 
@@ -1201,6 +1205,98 @@ void UMovieSceneControlRigParameterSection::PostTransacted(const FTransactionObj
 
 			UpdateOverrideAssetDelegates();
 		}
+	}
+}
+
+void UMovieSceneControlRigParameterSection::SortConstraintChannels()
+{
+	const int32 NumConstraints = ConstraintsChannels.Num();
+	if (NumConstraints < 2)
+	{
+		return;
+	}
+
+	UWorld* World = ControlRig ? ControlRig->GetWorld() : nullptr;
+	if (!World || World->IsGameWorld())
+	{
+		return;
+	}
+	
+	TSet<FGuid> ConstraintsChannelGuids;
+	for (const FConstraintAndActiveChannel& ConstraintChannel : ConstraintsChannels)
+	{
+		if (UTickableConstraint* Constraint = ConstraintChannel.GetConstraint(); Constraint && Constraint->ConstraintID.IsValid())
+		{
+			ConstraintsChannelGuids.Add(Constraint->ConstraintID);
+		}
+	}
+	
+	if (NumConstraints != ConstraintsChannelGuids.Num())
+	{
+		return;
+	}
+
+	FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
+	static constexpr bool bSorted = true;
+	const TArray<TWeakObjectPtr<UTickableConstraint>> AllConstraints = Controller.GetAllConstraints(bSorted);
+	
+	if (AllConstraints.Num() < NumConstraints)
+	{
+		return;
+	}
+	
+	TMap<FGuid, int32> GuidToIndex;
+	{
+		GuidToIndex.Reserve(AllConstraints.Num());
+		int32 Index = 0;
+		while (Index < AllConstraints.Num() && !ConstraintsChannelGuids.IsEmpty())
+		{
+			if (const UTickableConstraint* Constraint = AllConstraints[Index].Get())
+			{
+				if (ConstraintsChannelGuids.Remove(Constraint->ConstraintID) > 0)
+				{
+					GuidToIndex.Emplace(Constraint->ConstraintID, Index);
+				}
+			}
+			++Index;
+		}
+	}
+	
+	if (GuidToIndex.Num() < NumConstraints)
+	{
+		return;
+	}
+	
+	auto GetIndex = [&GuidToIndex](const FConstraintAndActiveChannel& InChannel)
+	{
+		if (const UTickableConstraint* Constraint = InChannel.GetConstraint().Get())
+		{
+			if (const int32* FoundIndex = GuidToIndex.Find(Constraint->ConstraintID))
+			{
+				return *FoundIndex;
+			}
+		}
+		// should not happen
+		return TNumericLimits<int32>::Max();
+	};
+	
+	bool bNeedResort = false;
+	for (int32 Index = 1; Index < NumConstraints; ++Index)
+	{
+		if (GetIndex(ConstraintsChannels[Index]) < GetIndex(ConstraintsChannels[Index - 1]))
+		{
+			bNeedResort = true;
+			break;
+		}
+	}
+	
+	if (bNeedResort)
+	{
+		ConstraintsChannels.StableSort([&GetIndex](const FConstraintAndActiveChannel& A, const FConstraintAndActiveChannel& B)
+		{
+			return GetIndex(A) < GetIndex(B);
+		});
+		ChannelProxy.Reset();
 	}
 }
 

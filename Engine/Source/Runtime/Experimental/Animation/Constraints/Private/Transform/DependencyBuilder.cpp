@@ -161,7 +161,12 @@ bool HasConstraintDependencyWith(UWorld* InWorld, const UTransformableHandle* In
 
 	return false;
 }	
-	
+
+bool CanCreateDependencyWith(const UTransformableHandle& InHandle, const UTickableTransformConstraint* InConstraint)
+{
+	return InConstraint && InConstraint->IsValid() && !InHandle.HasDirectDependencyWith(*InConstraint->ParentTRSHandle);
+}
+
 }
 
 bool FDependencyBuilder::LogDependencies()
@@ -320,7 +325,7 @@ void FDependencyBuilder::BuildExternalDependencies(UWorld* InWorld, UTickableTra
 
 		// store constraint index in this array
 		const int32 ConstrainIndex = ChildTargetParentConstraints.IndexOfByKey(InConstraint);
-		if (ensure(ChildTargetParentConstraints.IsValidIndex(ConstrainIndex)))
+		if (ChildTargetParentConstraints.IsValidIndex(ConstrainIndex))
 		{
 			ChildTargetParentConstraints.RemoveAt(ConstrainIndex);
 		}
@@ -377,18 +382,21 @@ void FDependencyBuilder::BuildExternalDependencies(UWorld* InWorld, UTickableTra
 					if (!ManagedDependencies[Index])
 					{
 						const UTickableTransformConstraint* LastConstraintSharingSameTarget = Cast<UTickableTransformConstraint>(ChildTargetParentConstraints[Index]);
-						TSet<const FTickFunction*> VisitedFunctions;
-						const FTickFunction& ParentTickFunctionToCheck = LastConstraintSharingSameTarget->GetTickFunction(InWorld);
-						if (!FConstraintCycleChecker::HasPrerequisiteDependencyWith(&TickFunction, &ParentTickFunctionToCheck, VisitedFunctions) &&
-							!FConstraintCycleChecker::HasPrerequisiteDependencyWith(&ParentTickFunctionToCheck, &TickFunction, VisitedFunctions))
+						if (CanCreateDependencyWith(*ParentHandle, LastConstraintSharingSameTarget))
 						{
-							FConstraintsManagerController::Get(InWorld).SetConstraintsDependencies(LastConstraintSharingSameTarget->ConstraintID, InConstraint->ConstraintID);
-							if (bDebugDependencies)
+							TSet<const FTickFunction*> VisitedFunctions;
+							const FTickFunction& ParentTickFunctionToCheck = LastConstraintSharingSameTarget->GetTickFunction(InWorld);
+							if (!FConstraintCycleChecker::HasPrerequisiteDependencyWith(&TickFunction, &ParentTickFunctionToCheck, VisitedFunctions) &&
+								!FConstraintCycleChecker::HasPrerequisiteDependencyWith(&ParentTickFunctionToCheck, &TickFunction, VisitedFunctions))
 							{
-								UE_LOGF(LogTemp, Warning, "Creation Order Dependency: '%ls' must tick before '%ls' to respect creation order.",
-								   *GetConstraintLabel(LastConstraintSharingSameTarget), *GetConstraintLabel(InConstraint));
+								FConstraintsManagerController::Get(InWorld).SetConstraintsDependencies(LastConstraintSharingSameTarget->ConstraintID, InConstraint->ConstraintID);
+								if (bDebugDependencies)
+								{
+									UE_LOGF(LogTemp, Warning, "Creation Order Dependency: '%ls' must tick before '%ls' to respect creation order.",
+									   *GetConstraintLabel(LastConstraintSharingSameTarget), *GetConstraintLabel(InConstraint));
+								}
+								break;
 							}
-							break;
 						}
 					}
 				}
@@ -450,18 +458,21 @@ void FDependencyBuilder::BuildExternalDependencies(UWorld* InWorld, UTickableTra
 					if (!ManagedDependencies[Index])
 					{
 						const UTickableTransformConstraint* LastConstraintSharingSameTarget = Cast<UTickableTransformConstraint>(ParentTargetParentConstraints[Index]);
-						TSet<const FTickFunction*> VisitedFunctions;
-						const FTickFunction& ParentTickFunctionToCheck = LastConstraintSharingSameTarget->GetTickFunction(InWorld);
-						if (!FConstraintCycleChecker::HasPrerequisiteDependencyWith(&TickFunction, &ParentTickFunctionToCheck, VisitedFunctions) &&
-							!FConstraintCycleChecker::HasPrerequisiteDependencyWith(&ParentTickFunctionToCheck, &TickFunction, VisitedFunctions))
+						if (CanCreateDependencyWith(*ParentHandle, LastConstraintSharingSameTarget))
 						{
-							FConstraintsManagerController::Get(InWorld).SetConstraintsDependencies(LastConstraintSharingSameTarget->ConstraintID, InConstraint->ConstraintID);
-							if (bDebugDependencies)
+							TSet<const FTickFunction*> VisitedFunctions;
+							const FTickFunction& ParentTickFunctionToCheck = LastConstraintSharingSameTarget->GetTickFunction(InWorld);
+							if (!FConstraintCycleChecker::HasPrerequisiteDependencyWith(&TickFunction, &ParentTickFunctionToCheck, VisitedFunctions) &&
+								!FConstraintCycleChecker::HasPrerequisiteDependencyWith(&ParentTickFunctionToCheck, &TickFunction, VisitedFunctions))
 							{
-								UE_LOGF(LogTemp, Warning, "Creation Order Dependency: '%ls' must tick before '%ls' to respect creation order.",
-								   *GetConstraintLabel(LastConstraintSharingSameTarget), *GetConstraintLabel(InConstraint));
+								FConstraintsManagerController::Get(InWorld).SetConstraintsDependencies(LastConstraintSharingSameTarget->ConstraintID, InConstraint->ConstraintID);
+								if (bDebugDependencies)
+								{
+									UE_LOGF(LogTemp, Warning, "Creation Order Dependency: '%ls' must tick before '%ls' to respect creation order.",
+									   *GetConstraintLabel(LastConstraintSharingSameTarget), *GetConstraintLabel(InConstraint));
+								}
+								break;
 							}
-							break;
 						}
 					}
 				}
@@ -494,11 +505,14 @@ void FDependencyBuilder::BuildExternalDependencies(UWorld* InWorld, UTickableTra
 			if (!FConstraintCycleChecker::HasPrerequisiteDependencyWith(&TickFunction, &ParentTickFunctionToCheck, VisitedFunctions0) &&
 				!FConstraintCycleChecker::HasPrerequisiteDependencyWith(&ParentTickFunctionToCheck, &TickFunction, VisitedFunctions1))
 			{
-				FConstraintsManagerController::Get(InWorld).SetConstraintsDependencies(InConstraint->ConstraintID, ConstraintSharingParentTarget->ConstraintID);
-				if (bDebugDependencies)
+				if (CanCreateDependencyWith(*ParentHandle, ConstraintSharingParentTarget))
 				{
-					UE_LOGF(LogTemp, Warning, "External Dependency: '%ls' must tick before '%ls' as it acts on its parent.",
-					   *GetConstraintLabel(InConstraint), *GetConstraintLabel(ConstraintSharingParentTarget));
+					FConstraintsManagerController::Get(InWorld).SetConstraintsDependencies(InConstraint->ConstraintID, ConstraintSharingParentTarget->ConstraintID);
+					if (bDebugDependencies)
+					{
+						UE_LOGF(LogTemp, Warning, "External Dependency: '%ls' must tick before '%ls' as it acts on its parent.",
+						   *GetConstraintLabel(InConstraint), *GetConstraintLabel(ConstraintSharingParentTarget));
+					}
 				}
 			}
 		}
@@ -563,10 +577,17 @@ bool FDependencyBuilder::BuildDependencies(UWorld* InWorld, UTickableTransformCo
 	UE::TransformConstraintUtil::GetChildrenConstraints(InWorld, InConstraint, ChildChildConstraints, !bSelf);
 	for (const ConstraintWeakPtr& ChildConstraint: ChildChildConstraints)
 	{
-		FConstraintsManagerController::Get(InWorld).SetConstraintsDependencies(InConstraint->ConstraintID, ChildConstraint->ConstraintID);
 		if (const UTickableTransformConstraint* TransformConstraint = Cast<UTickableTransformConstraint>(ChildConstraint))
 		{
-			LogDependency(ChildDependencyDesc, ChildHandle, TransformConstraint->ChildTRSHandle, InConstraint, TransformConstraint);
+			if (CanCreateDependencyWith(*ParentHandle, TransformConstraint))
+			{
+				FConstraintsManagerController::Get(InWorld).SetConstraintsDependencies(InConstraint->ConstraintID, ChildConstraint->ConstraintID);
+				LogDependency(ChildDependencyDesc, ChildHandle, TransformConstraint->ChildTRSHandle, InConstraint, TransformConstraint);
+			}
+		}
+		else if (ChildConstraint.Get())
+		{
+			FConstraintsManagerController::Get(InWorld).SetConstraintsDependencies(InConstraint->ConstraintID, ChildConstraint->ConstraintID);
 		}
 	}
 
@@ -607,6 +628,7 @@ void FDependencyBuilder::BuildAttachmentsDependencies(UWorld* InWorld, const UTi
 	
 	static const TCHAR* AttachmentDependencyDesc = TEXT("Attachment Dependency");
 	
+	const UTransformableHandle* ParentHandle = InConstraint->ParentTRSHandle.Get();
 	const UTransformableHandle* ChildHandle = InConstraint->ChildTRSHandle.Get();
 	if (const USceneComponent* ChildComponent = Cast<USceneComponent>(ChildHandle->GetTarget().Get()))
 	{
@@ -634,10 +656,17 @@ void FDependencyBuilder::BuildAttachmentsDependencies(UWorld* InWorld, const UTi
 				const TArray< ConstraintWeakPtr > AttachChildConstraints = FConstraintsManagerController::Get(InWorld).GetConstraintsByPredicate(IsHashChildOfConstraint);
 				for (const ConstraintWeakPtr& AttachChildConstraint: AttachChildConstraints)
 				{
-					FConstraintsManagerController::Get(InWorld).SetConstraintsDependencies(InConstraint->ConstraintID, AttachChildConstraint->ConstraintID);
 					if (const UTickableTransformConstraint* AttachTransformConstraint = Cast<UTickableTransformConstraint>(AttachChildConstraint))
 					{
-						LogAttachmentDependency(AttachmentDependencyDesc, ChildHandle, AttachTransformConstraint->ChildTRSHandle,  InConstraint, AttachTransformConstraint);
+						if (CanCreateDependencyWith(*ParentHandle, AttachTransformConstraint))
+						{
+							FConstraintsManagerController::Get(InWorld).SetConstraintsDependencies(InConstraint->ConstraintID, AttachChildConstraint->ConstraintID);
+							LogAttachmentDependency(AttachmentDependencyDesc, ChildHandle, AttachTransformConstraint->ChildTRSHandle,  InConstraint, AttachTransformConstraint);
+						}
+					}
+					else if (AttachChildConstraint.Get())
+					{
+						FConstraintsManagerController::Get(InWorld).SetConstraintsDependencies(InConstraint->ConstraintID, AttachChildConstraint->ConstraintID);
 					}
 				}
 			}
@@ -655,7 +684,7 @@ FConstraintDependencyScope::FConstraintDependencyScope(UTickableTransformConstra
 
 FConstraintDependencyScope::~FConstraintDependencyScope()
 {
-	if (!bPreviousValidity)
+	if (!bPreviousValidity && !bCancelled)
 	{
 		if (UTickableTransformConstraint* Constraint = WeakConstraint.IsValid() ? WeakConstraint.Get() : nullptr)
 		{
@@ -670,6 +699,11 @@ FConstraintDependencyScope::~FConstraintDependencyScope()
 			}
 		}
 	}
+}
+
+void FConstraintDependencyScope::Cancel()
+{
+	bCancelled = true;
 }
 
 FHandleDependencyChecker::FHandleDependencyChecker(UWorld* InWorld)

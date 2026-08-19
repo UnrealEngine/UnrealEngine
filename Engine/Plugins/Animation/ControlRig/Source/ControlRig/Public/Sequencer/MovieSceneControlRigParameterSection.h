@@ -638,6 +638,7 @@ protected:
 #if WITH_EDITOR
 	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
+	void SortConstraintChannels();
 #endif
 
 	void HandleOverrideAssetsChanged(UControlRig* InControlRig);
