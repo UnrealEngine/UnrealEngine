@@ -836,6 +836,34 @@ namespace UE::Learning::Observation
 	};
 
 	/**
+	 * Copies an observation schema element, along with all of its sub-elements, from one schema into another and returns the new element created in
+	 * the output schema. The input and output schemas must be different objects.
+	 *
+	 * @param OutSchema					Schema to create the copied element in
+	 * @param InSchema					Schema containing the element to copy
+	 * @param InSchemaElement			Element to copy
+	 * @returns							The new element created in OutSchema
+	 */
+	UE_API FSchemaElement CopySchemaElement(
+		FSchema& OutSchema,
+		const FSchema& InSchema,
+		const FSchemaElement InSchemaElement);
+
+	/**
+	 * Copies an observation object element, along with all of its sub-elements, from one object into another and returns the new element created in
+	 * the output object. The input and output objects must be different objects.
+	 *
+	 * @param OutObject					Object to create the copied element in
+	 * @param InObject					Object containing the element to copy
+	 * @param InObjectElement			Element to copy
+	 * @returns							The new element created in OutObject
+	 */
+	UE_API FObjectElement CopyObjectElement(
+		FObject& OutObject,
+		const FObject& InObject,
+		const FObjectElement InObjectElement);
+
+	/**
 	 * Gets a hash value representing object compatibility between schemas i.e. if objects from one schema can be used by objects expecting another
 	 * schema. This is not a cryptographic hash, and so `AreSchemaObjectsCompatible` should still be used as the ultimate source of truth.
 	 * This function returns an int32 so that it can be used in blueprints.

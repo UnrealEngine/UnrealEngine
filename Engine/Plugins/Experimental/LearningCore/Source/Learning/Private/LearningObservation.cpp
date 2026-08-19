@@ -1683,6 +1683,291 @@ namespace UE::Learning::Observation
 
 	namespace Private
 	{
+		static inline void CopySchemaElements(
+			TArray<FSchemaElement, TInlineAllocator<16>>& OutElements,
+			FSchema& OutSchema,
+			const FSchema& InSchema,
+			const TArrayView<const FSchemaElement> InElements)
+		{
+			OutElements.Reset();
+			OutElements.Reserve(InElements.Num());
+			for (const FSchemaElement InElement : InElements)
+			{
+				OutElements.Add(CopySchemaElement(OutSchema, InSchema, InElement));
+			}
+		}
+
+		static inline void CopyObjectElements(
+			TArray<FObjectElement, TInlineAllocator<16>>& OutElements,
+			FObject& OutObject,
+			const FObject& InObject,
+			const TArrayView<const FObjectElement> InElements)
+		{
+			OutElements.Reset();
+			OutElements.Reserve(InElements.Num());
+			for (const FObjectElement InElement : InElements)
+			{
+				OutElements.Add(CopyObjectElement(OutObject, InObject, InElement));
+			}
+		}
+	}
+
+	FSchemaElement CopySchemaElement(
+		FSchema& OutSchema,
+		const FSchema& InSchema,
+		const FSchemaElement InSchemaElement)
+	{
+		check(&OutSchema != &InSchema);
+		check(InSchema.IsValid(InSchemaElement));
+
+		const EType SchemaElementType = InSchema.GetType(InSchemaElement);
+		const FName Tag = InSchema.GetTag(InSchemaElement);
+
+		switch (SchemaElementType)
+		{
+		case EType::Null: return OutSchema.CreateNull(Tag);
+
+		case EType::Continuous: return OutSchema.CreateContinuous(InSchema.GetContinuous(InSchemaElement), Tag);
+
+		case EType::DiscreteExclusive: return OutSchema.CreateDiscreteExclusive(InSchema.GetDiscreteExclusive(InSchemaElement), Tag);
+		case EType::DiscreteInclusive: return OutSchema.CreateDiscreteInclusive(InSchema.GetDiscreteInclusive(InSchemaElement), Tag);
+
+		case EType::NamedDiscreteExclusive: return OutSchema.CreateNamedDiscreteExclusive(InSchema.GetNamedDiscreteExclusive(InSchemaElement), Tag);
+		case EType::NamedDiscreteInclusive: return OutSchema.CreateNamedDiscreteInclusive(InSchema.GetNamedDiscreteInclusive(InSchemaElement), Tag);
+
+		case EType::And:
+		{
+			FSchemaAndParameters Parameters = InSchema.GetAnd(InSchemaElement);
+
+			TArray<FSchemaElement, TInlineAllocator<16>> Elements;
+			Private::CopySchemaElements(Elements, OutSchema, InSchema, Parameters.Elements);
+			Parameters.Elements = Elements;
+
+			return OutSchema.CreateAnd(Parameters, Tag);
+		}
+
+		case EType::OrExclusive:
+		{
+			FSchemaOrExclusiveParameters Parameters = InSchema.GetOrExclusive(InSchemaElement);
+
+			TArray<FSchemaElement, TInlineAllocator<16>> Elements;
+			Private::CopySchemaElements(Elements, OutSchema, InSchema, Parameters.Elements);
+			Parameters.Elements = Elements;
+
+			return OutSchema.CreateOrExclusive(Parameters, Tag);
+		}
+
+		case EType::OrInclusive:
+		{
+			FSchemaOrInclusiveParameters Parameters = InSchema.GetOrInclusive(InSchemaElement);
+
+			TArray<FSchemaElement, TInlineAllocator<16>> Elements;
+			Private::CopySchemaElements(Elements, OutSchema, InSchema, Parameters.Elements);
+			Parameters.Elements = Elements;
+
+			return OutSchema.CreateOrInclusive(Parameters, Tag);
+		}
+
+		case EType::Array:
+		{
+			FSchemaArrayParameters Parameters = InSchema.GetArray(InSchemaElement);
+			Parameters.Element = CopySchemaElement(OutSchema, InSchema, Parameters.Element);
+			return OutSchema.CreateArray(Parameters, Tag);
+		}
+
+		case EType::Set:
+		{
+			FSchemaSetParameters Parameters = InSchema.GetSet(InSchemaElement);
+			Parameters.Element = CopySchemaElement(OutSchema, InSchema, Parameters.Element);
+			return OutSchema.CreateSet(Parameters, Tag);
+		}
+
+		case EType::Encoding:
+		{
+			FSchemaEncodingParameters Parameters = InSchema.GetEncoding(InSchemaElement);
+			Parameters.Element = CopySchemaElement(OutSchema, InSchema, Parameters.Element);
+			return OutSchema.CreateEncoding(Parameters, Tag);
+		}
+
+		case EType::Conv1d:
+		{
+			FSchemaConv1dParameters Parameters = InSchema.GetConv1d(InSchemaElement);
+			Parameters.Element = CopySchemaElement(OutSchema, InSchema, Parameters.Element);
+			return OutSchema.CreateConv1d(Parameters, Tag);
+		}
+
+		case EType::Conv2d:
+		{
+			FSchemaConv2dParameters Parameters = InSchema.GetConv2d(InSchemaElement);
+			Parameters.Element = CopySchemaElement(OutSchema, InSchema, Parameters.Element);
+			return OutSchema.CreateConv2d(Parameters, Tag);
+		}
+
+		case EType::Sparse: return OutSchema.CreateSparse(InSchema.GetSparse(InSchemaElement), Tag);
+		case EType::NamedSparse: return OutSchema.CreateNamedSparse(InSchema.GetNamedSparse(InSchemaElement), Tag);
+
+		case EType::OrInclusiveCrossAttention:
+		{
+			FSchemaOrInclusiveCrossAttentionParameters Parameters = InSchema.GetOrInclusiveCrossAttention(InSchemaElement);
+
+			TArray<FSchemaElement, TInlineAllocator<16>> Elements;
+			Private::CopySchemaElements(Elements, OutSchema, InSchema, Parameters.Elements);
+			Parameters.Elements = Elements;
+			Parameters.QueryElement = CopySchemaElement(OutSchema, InSchema, Parameters.QueryElement);
+
+			return OutSchema.CreateOrInclusiveCrossAttention(Parameters, Tag);
+		}
+
+		case EType::SetCrossAttention:
+		{
+			FSchemaSetCrossAttentionParameters Parameters = InSchema.GetSetCrossAttention(InSchemaElement);
+			Parameters.Element = CopySchemaElement(OutSchema, InSchema, Parameters.Element);
+			Parameters.QueryElement = CopySchemaElement(OutSchema, InSchema, Parameters.QueryElement);
+			return OutSchema.CreateSetCrossAttention(Parameters, Tag);
+		}
+
+		default:
+		{
+			checkNoEntry();
+			return FSchemaElement();
+		}
+
+		}
+	}
+
+	FObjectElement CopyObjectElement(
+		FObject& OutObject,
+		const FObject& InObject,
+		const FObjectElement InObjectElement)
+	{
+		check(&OutObject != &InObject);
+		check(InObject.IsValid(InObjectElement));
+
+		const EType ObjectElementType = InObject.GetType(InObjectElement);
+		const FName Tag = InObject.GetTag(InObjectElement);
+
+		switch (ObjectElementType)
+		{
+		case EType::Null: return OutObject.CreateNull(Tag);
+
+		case EType::Continuous: return OutObject.CreateContinuous(InObject.GetContinuous(InObjectElement), Tag);
+
+		case EType::DiscreteExclusive: return OutObject.CreateDiscreteExclusive(InObject.GetDiscreteExclusive(InObjectElement), Tag);
+		case EType::DiscreteInclusive: return OutObject.CreateDiscreteInclusive(InObject.GetDiscreteInclusive(InObjectElement), Tag);
+
+		case EType::NamedDiscreteExclusive: return OutObject.CreateNamedDiscreteExclusive(InObject.GetNamedDiscreteExclusive(InObjectElement), Tag);
+		case EType::NamedDiscreteInclusive: return OutObject.CreateNamedDiscreteInclusive(InObject.GetNamedDiscreteInclusive(InObjectElement), Tag);
+
+		case EType::And:
+		{
+			FObjectAndParameters Parameters = InObject.GetAnd(InObjectElement);
+
+			TArray<FObjectElement, TInlineAllocator<16>> Elements;
+			Private::CopyObjectElements(Elements, OutObject, InObject, Parameters.Elements);
+			Parameters.Elements = Elements;
+
+			return OutObject.CreateAnd(Parameters, Tag);
+		}
+
+		case EType::OrExclusive:
+		{
+			FObjectOrExclusiveParameters Parameters = InObject.GetOrExclusive(InObjectElement);
+			Parameters.Element = CopyObjectElement(OutObject, InObject, Parameters.Element);
+			return OutObject.CreateOrExclusive(Parameters, Tag);
+		}
+
+		case EType::OrInclusive:
+		{
+			FObjectOrInclusiveParameters Parameters = InObject.GetOrInclusive(InObjectElement);
+
+			TArray<FObjectElement, TInlineAllocator<16>> Elements;
+			Private::CopyObjectElements(Elements, OutObject, InObject, Parameters.Elements);
+			Parameters.Elements = Elements;
+
+			return OutObject.CreateOrInclusive(Parameters, Tag);
+		}
+
+		case EType::Array:
+		{
+			FObjectArrayParameters Parameters = InObject.GetArray(InObjectElement);
+
+			TArray<FObjectElement, TInlineAllocator<16>> Elements;
+			Private::CopyObjectElements(Elements, OutObject, InObject, Parameters.Elements);
+			Parameters.Elements = Elements;
+
+			return OutObject.CreateArray(Parameters, Tag);
+		}
+
+		case EType::Set:
+		{
+			FObjectSetParameters Parameters = InObject.GetSet(InObjectElement);
+
+			TArray<FObjectElement, TInlineAllocator<16>> Elements;
+			Private::CopyObjectElements(Elements, OutObject, InObject, Parameters.Elements);
+			Parameters.Elements = Elements;
+
+			return OutObject.CreateSet(Parameters, Tag);
+		}
+
+		case EType::Encoding:
+		{
+			FObjectEncodingParameters Parameters = InObject.GetEncoding(InObjectElement);
+			Parameters.Element = CopyObjectElement(OutObject, InObject, Parameters.Element);
+			return OutObject.CreateEncoding(Parameters, Tag);
+		}
+
+		case EType::Conv1d:
+		{
+			FObjectConv1dParameters Parameters = InObject.GetConv1d(InObjectElement);
+			Parameters.Element = CopyObjectElement(OutObject, InObject, Parameters.Element);
+			return OutObject.CreateConv1d(Parameters, Tag);
+		}
+
+		case EType::Conv2d:
+		{
+			FObjectConv2dParameters Parameters = InObject.GetConv2d(InObjectElement);
+			Parameters.Element = CopyObjectElement(OutObject, InObject, Parameters.Element);
+			return OutObject.CreateConv2d(Parameters, Tag);
+		}
+
+		case EType::Sparse: return OutObject.CreateSparse(InObject.GetSparse(InObjectElement), Tag);
+		case EType::NamedSparse: return OutObject.CreateNamedSparse(InObject.GetNamedSparse(InObjectElement), Tag);
+
+		case EType::OrInclusiveCrossAttention:
+		{
+			FObjectOrInclusiveCrossAttentionParameters Parameters = InObject.GetOrInclusiveCrossAttention(InObjectElement);
+
+			TArray<FObjectElement, TInlineAllocator<16>> Elements;
+			Private::CopyObjectElements(Elements, OutObject, InObject, Parameters.Elements);
+			Parameters.Elements = Elements;
+			Parameters.QueryElement = CopyObjectElement(OutObject, InObject, Parameters.QueryElement);
+
+			return OutObject.CreateOrInclusiveCrossAttention(Parameters, Tag);
+		}
+
+		case EType::SetCrossAttention:
+		{
+			FObjectSetCrossAttentionParameters Parameters = InObject.GetSetCrossAttention(InObjectElement);
+
+			TArray<FObjectElement, TInlineAllocator<16>> Elements;
+			Private::CopyObjectElements(Elements, OutObject, InObject, Parameters.Elements);
+			Parameters.Elements = Elements;
+			Parameters.QueryElement = CopyObjectElement(OutObject, InObject, Parameters.QueryElement);
+
+			return OutObject.CreateSetCrossAttention(Parameters, Tag);
+		}
+
+		default:
+		{
+			checkNoEntry();
+			return FObjectElement();
+		}
+
+		}
+	}
+
+	namespace Private
+	{
 		static inline NNE::RuntimeBasic::FModelBuilder::EActivationFunction GetNNEActivationFunction(const EEncodingActivationFunction ActivationFunction)
 		{
 			switch (ActivationFunction)

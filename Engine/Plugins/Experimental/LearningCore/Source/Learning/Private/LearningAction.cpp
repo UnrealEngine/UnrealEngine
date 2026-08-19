@@ -1716,6 +1716,292 @@ namespace UE::Learning::Action
 
 	namespace Private
 	{
+		static inline void CopySchemaElements(
+			TArray<FSchemaElement, TInlineAllocator<16>>& OutElements,
+			FSchema& OutSchema,
+			const FSchema& InSchema,
+			const TArrayView<const FSchemaElement> InElements)
+		{
+			OutElements.Reset();
+			OutElements.Reserve(InElements.Num());
+			for (const FSchemaElement InElement : InElements)
+			{
+				OutElements.Add(CopySchemaElement(OutSchema, InSchema, InElement));
+			}
+		}
+
+		static inline void CopyObjectElements(
+			TArray<FObjectElement, TInlineAllocator<16>>& OutElements,
+			FObject& OutObject,
+			const FObject& InObject,
+			const TArrayView<const FObjectElement> InElements)
+		{
+			OutElements.Reset();
+			OutElements.Reserve(InElements.Num());
+			for (const FObjectElement InElement : InElements)
+			{
+				OutElements.Add(CopyObjectElement(OutObject, InObject, InElement));
+			}
+		}
+
+		static inline void CopyModifierElements(
+			TArray<FModifierElement, TInlineAllocator<16>>& OutElements,
+			FModifier& OutModifier,
+			const FModifier& InModifier,
+			const TArrayView<const FModifierElement> InElements)
+		{
+			OutElements.Reset();
+			OutElements.Reserve(InElements.Num());
+			for (const FModifierElement InElement : InElements)
+			{
+				OutElements.Add(CopyModifierElement(OutModifier, InModifier, InElement));
+			}
+		}
+	}
+
+	FSchemaElement CopySchemaElement(
+		FSchema& OutSchema,
+		const FSchema& InSchema,
+		const FSchemaElement InSchemaElement)
+	{
+		check(&OutSchema != &InSchema);
+		check(InSchema.IsValid(InSchemaElement));
+
+		const EType SchemaElementType = InSchema.GetType(InSchemaElement);
+		const FName Tag = InSchema.GetTag(InSchemaElement);
+
+		switch (SchemaElementType)
+		{
+		case EType::Null: return OutSchema.CreateNull(Tag);
+
+		case EType::Continuous: return OutSchema.CreateContinuous(InSchema.GetContinuous(InSchemaElement), Tag);
+
+		case EType::DiscreteExclusive: return OutSchema.CreateDiscreteExclusive(InSchema.GetDiscreteExclusive(InSchemaElement), Tag);
+		case EType::DiscreteInclusive: return OutSchema.CreateDiscreteInclusive(InSchema.GetDiscreteInclusive(InSchemaElement), Tag);
+
+		case EType::NamedDiscreteExclusive: return OutSchema.CreateNamedDiscreteExclusive(InSchema.GetNamedDiscreteExclusive(InSchemaElement), Tag);
+		case EType::NamedDiscreteInclusive: return OutSchema.CreateNamedDiscreteInclusive(InSchema.GetNamedDiscreteInclusive(InSchemaElement), Tag);
+
+		case EType::And:
+		{
+			FSchemaAndParameters Parameters = InSchema.GetAnd(InSchemaElement);
+
+			TArray<FSchemaElement, TInlineAllocator<16>> Elements;
+			Private::CopySchemaElements(Elements, OutSchema, InSchema, Parameters.Elements);
+			Parameters.Elements = Elements;
+
+			return OutSchema.CreateAnd(Parameters, Tag);
+		}
+
+		case EType::OrExclusive:
+		{
+			FSchemaOrExclusiveParameters Parameters = InSchema.GetOrExclusive(InSchemaElement);
+
+			TArray<FSchemaElement, TInlineAllocator<16>> Elements;
+			Private::CopySchemaElements(Elements, OutSchema, InSchema, Parameters.Elements);
+			Parameters.Elements = Elements;
+
+			return OutSchema.CreateOrExclusive(Parameters, Tag);
+		}
+
+		case EType::OrInclusive:
+		{
+			FSchemaOrInclusiveParameters Parameters = InSchema.GetOrInclusive(InSchemaElement);
+
+			TArray<FSchemaElement, TInlineAllocator<16>> Elements;
+			Private::CopySchemaElements(Elements, OutSchema, InSchema, Parameters.Elements);
+			Parameters.Elements = Elements;
+
+			return OutSchema.CreateOrInclusive(Parameters, Tag);
+		}
+
+		case EType::Array:
+		{
+			FSchemaArrayParameters Parameters = InSchema.GetArray(InSchemaElement);
+			Parameters.Element = CopySchemaElement(OutSchema, InSchema, Parameters.Element);
+			return OutSchema.CreateArray(Parameters, Tag);
+		}
+
+		case EType::Encoding:
+		{
+			FSchemaEncodingParameters Parameters = InSchema.GetEncoding(InSchemaElement);
+			Parameters.Element = CopySchemaElement(OutSchema, InSchema, Parameters.Element);
+			return OutSchema.CreateEncoding(Parameters, Tag);
+		}
+
+		default:
+		{
+			checkNoEntry();
+			return FSchemaElement();
+		}
+
+		}
+	}
+
+	FObjectElement CopyObjectElement(
+		FObject& OutObject,
+		const FObject& InObject,
+		const FObjectElement InObjectElement)
+	{
+		check(&OutObject != &InObject);
+		check(InObject.IsValid(InObjectElement));
+
+		const EType ObjectElementType = InObject.GetType(InObjectElement);
+		const FName Tag = InObject.GetTag(InObjectElement);
+
+		switch (ObjectElementType)
+		{
+		case EType::Null: return OutObject.CreateNull(Tag);
+
+		case EType::Continuous: return OutObject.CreateContinuous(InObject.GetContinuous(InObjectElement), Tag);
+
+		case EType::DiscreteExclusive: return OutObject.CreateDiscreteExclusive(InObject.GetDiscreteExclusive(InObjectElement), Tag);
+		case EType::DiscreteInclusive: return OutObject.CreateDiscreteInclusive(InObject.GetDiscreteInclusive(InObjectElement), Tag);
+
+		case EType::NamedDiscreteExclusive: return OutObject.CreateNamedDiscreteExclusive(InObject.GetNamedDiscreteExclusive(InObjectElement), Tag);
+		case EType::NamedDiscreteInclusive: return OutObject.CreateNamedDiscreteInclusive(InObject.GetNamedDiscreteInclusive(InObjectElement), Tag);
+
+		case EType::And:
+		{
+			FObjectAndParameters Parameters = InObject.GetAnd(InObjectElement);
+
+			TArray<FObjectElement, TInlineAllocator<16>> Elements;
+			Private::CopyObjectElements(Elements, OutObject, InObject, Parameters.Elements);
+			Parameters.Elements = Elements;
+
+			return OutObject.CreateAnd(Parameters, Tag);
+		}
+
+		case EType::OrExclusive:
+		{
+			FObjectOrExclusiveParameters Parameters = InObject.GetOrExclusive(InObjectElement);
+			Parameters.Element = CopyObjectElement(OutObject, InObject, Parameters.Element);
+			return OutObject.CreateOrExclusive(Parameters, Tag);
+		}
+
+		case EType::OrInclusive:
+		{
+			FObjectOrInclusiveParameters Parameters = InObject.GetOrInclusive(InObjectElement);
+
+			TArray<FObjectElement, TInlineAllocator<16>> Elements;
+			Private::CopyObjectElements(Elements, OutObject, InObject, Parameters.Elements);
+			Parameters.Elements = Elements;
+
+			return OutObject.CreateOrInclusive(Parameters, Tag);
+		}
+
+		case EType::Array:
+		{
+			FObjectArrayParameters Parameters = InObject.GetArray(InObjectElement);
+
+			TArray<FObjectElement, TInlineAllocator<16>> Elements;
+			Private::CopyObjectElements(Elements, OutObject, InObject, Parameters.Elements);
+			Parameters.Elements = Elements;
+
+			return OutObject.CreateArray(Parameters, Tag);
+		}
+
+		case EType::Encoding:
+		{
+			FObjectEncodingParameters Parameters = InObject.GetEncoding(InObjectElement);
+			Parameters.Element = CopyObjectElement(OutObject, InObject, Parameters.Element);
+			return OutObject.CreateEncoding(Parameters, Tag);
+		}
+
+		default:
+		{
+			checkNoEntry();
+			return FObjectElement();
+		}
+
+		}
+	}
+
+	FModifierElement CopyModifierElement(
+		FModifier& OutModifier,
+		const FModifier& InModifier,
+		const FModifierElement InModifierElement)
+	{
+		check(&OutModifier != &InModifier);
+		check(InModifier.IsValid(InModifierElement));
+
+		const EType ModifierElementType = InModifier.GetType(InModifierElement);
+		const FName Tag = InModifier.GetTag(InModifierElement);
+
+		switch (ModifierElementType)
+		{
+		case EType::Null: return OutModifier.CreateNull(Tag);
+
+		case EType::Continuous: return OutModifier.CreateContinuous(InModifier.GetContinuous(InModifierElement), Tag);
+
+		case EType::DiscreteExclusive: return OutModifier.CreateDiscreteExclusive(InModifier.GetDiscreteExclusive(InModifierElement), Tag);
+		case EType::DiscreteInclusive: return OutModifier.CreateDiscreteInclusive(InModifier.GetDiscreteInclusive(InModifierElement), Tag);
+
+		case EType::NamedDiscreteExclusive: return OutModifier.CreateNamedDiscreteExclusive(InModifier.GetNamedDiscreteExclusive(InModifierElement), Tag);
+		case EType::NamedDiscreteInclusive: return OutModifier.CreateNamedDiscreteInclusive(InModifier.GetNamedDiscreteInclusive(InModifierElement), Tag);
+
+		case EType::And:
+		{
+			FModifierAndParameters Parameters = InModifier.GetAnd(InModifierElement);
+
+			TArray<FModifierElement, TInlineAllocator<16>> Elements;
+			Private::CopyModifierElements(Elements, OutModifier, InModifier, Parameters.Elements);
+			Parameters.Elements = Elements;
+
+			return OutModifier.CreateAnd(Parameters, Tag);
+		}
+
+		case EType::OrExclusive:
+		{
+			FModifierOrExclusiveParameters Parameters = InModifier.GetOrExclusive(InModifierElement);
+
+			TArray<FModifierElement, TInlineAllocator<16>> Elements;
+			Private::CopyModifierElements(Elements, OutModifier, InModifier, Parameters.Elements);
+			Parameters.Elements = Elements;
+
+			return OutModifier.CreateOrExclusive(Parameters, Tag);
+		}
+
+		case EType::OrInclusive:
+		{
+			FModifierOrInclusiveParameters Parameters = InModifier.GetOrInclusive(InModifierElement);
+
+			TArray<FModifierElement, TInlineAllocator<16>> Elements;
+			Private::CopyModifierElements(Elements, OutModifier, InModifier, Parameters.Elements);
+			Parameters.Elements = Elements;
+
+			return OutModifier.CreateOrInclusive(Parameters, Tag);
+		}
+
+		case EType::Array:
+		{
+			FModifierArrayParameters Parameters = InModifier.GetArray(InModifierElement);
+
+			TArray<FModifierElement, TInlineAllocator<16>> Elements;
+			Private::CopyModifierElements(Elements, OutModifier, InModifier, Parameters.Elements);
+			Parameters.Elements = Elements;
+
+			return OutModifier.CreateArray(Parameters, Tag);
+		}
+
+		case EType::Encoding:
+		{
+			FModifierEncodingParameters Parameters = InModifier.GetEncoding(InModifierElement);
+			Parameters.Element = CopyModifierElement(OutModifier, InModifier, Parameters.Element);
+			return OutModifier.CreateEncoding(Parameters, Tag);
+		}
+
+		default:
+		{
+			checkNoEntry();
+			return FModifierElement();
+		}
+
+		}
+	}
+
+	namespace Private
+	{
 		static inline NNE::RuntimeBasic::FModelBuilder::EActivationFunction GetNNEActivationFunction(const EEncodingActivationFunction ActivationFunction)
 		{
 			switch (ActivationFunction)
