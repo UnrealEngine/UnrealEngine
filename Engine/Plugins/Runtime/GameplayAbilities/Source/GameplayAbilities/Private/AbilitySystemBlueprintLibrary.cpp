@@ -62,9 +62,10 @@ FGameplayTagChangedEventWrapperSpec::~FGameplayTagChangedEventWrapperSpec()
 		{
 			ABILITY_LOGF(
 				Error, 
-				"~FGameplayTagChangedEventWrapperSpec: our bound spec is being destroyed but we still have %d delegate bindings bound to the ASC on '%ls'! Please cache off the Bound delegate handle and unbind it when finished.",
+				"~FGameplayTagChangedEventWrapperSpec: our bound spec is being destroyed but we still have %d delegate bindings bound to the ASC on '%ls' via '%ls'! Please cache off the Bound delegate handle and unbind it when finished.",
 				RemainingDelegateBindingsCount,
-				*GetNameSafe(AbilitySystemComponent->GetOwner()));
+				*GetNameSafe(AbilitySystemComponent->GetOwner()),
+                *GetNameSafe(GameplayTagChangedEventWrapperDelegate.GetUObject()));
 		}
 	}
 }
