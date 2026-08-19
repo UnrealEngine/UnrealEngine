@@ -11,8 +11,8 @@ namespace UnrealToolbox.Tests
 {
 	public class MsiPackageIdentityTests
 	{
-		const string ProductCodeD = "11111111-2222-4333-8444-555555555555";
-		const string CanonicalProductCodeD = "11111111-2222-4333-8444-555555555555";
+		const string ProductCodeD = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+		const string CanonicalProductCodeD = "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE";
 		const uint ErrorSuccess = 0;
 		const uint ErrorMoreData = 234;
 		const uint ErrorAccessDenied = 5;
@@ -24,7 +24,67 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void OffWindowsDoesNotOpenPackage()
+		public void ReadsProductCodeUpgradeCodeAndProductVersionFromOnePackageHandle()
+		{
+			const string UpgradeCodeD = "ffffffff-eeee-4ddd-8ccc-bbbbbbbbbbbb";
+			const string ProductVersion = "2026.08-preview";
+			uint expectedHandle = 42;
+			List<string> calls = new List<string>();
+			Dictionary<string, string> properties = new Dictionary<string, string>
+			{
+				["ProductCode"] = ProductCodeD,
+				["UpgradeCode"] = UpgradeCodeD,
+				["ProductVersion"] = ProductVersion,
+			};
+
+			bool result = MsiPackageIdentity.TryReadIdentity(
+				CreatePackageFile(),
+				() => true,
+				(string packagePath, uint flags, out uint packageHandle) =>
+				{
+					calls.Add($"open:{flags}");
+					packageHandle = expectedHandle;
+					return ErrorSuccess;
+				},
+				(uint packageHandle, string propertyName, StringBuilder value, ref uint valueLength) =>
+				{
+					Assert.Equal(expectedHandle, packageHandle);
+					string propertyValue = properties[propertyName];
+					calls.Add($"{propertyName}:{value.Capacity}:{valueLength}");
+					if (valueLength == 0)
+					{
+						valueLength = (uint)propertyValue.Length;
+						return ErrorMoreData;
+					}
+					value.Append(propertyValue);
+					valueLength = (uint)propertyValue.Length;
+					return ErrorSuccess;
+				},
+				(uint packageHandle) =>
+				{
+					Assert.Equal(expectedHandle, packageHandle);
+					calls.Add("close");
+					return ErrorSuccess;
+				},
+				out MsiPackageIdentityInfo? identity);
+
+			Assert.True(result, String.Join(", ", calls));
+			Assert.Equal(new MsiPackageIdentityInfo(CanonicalProductCodeD, UpgradeCodeD.ToUpperInvariant(), ProductVersion), identity);
+			Assert.Equal(new[]
+			{
+				"open:1",
+				"ProductCode:1:0",
+				"ProductCode:37:37",
+				"UpgradeCode:1:0",
+				"UpgradeCode:37:37",
+				"ProductVersion:1:0",
+				"ProductVersion:16:16",
+				"close",
+			}, calls);
+		}
+
+		[Fact]
+		public void OffWindowsNeverOpensPackage()
 		{
 			bool openCalled = false;
 
@@ -47,12 +107,11 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void ReadsCanonicalProductCodeWithExactNativeCallSequence()
+		public void ProductCodeReaderUsesIgnoreMachineStateAndReadsOnlyProductCode()
 		{
 			FileReference packageFile = CreatePackageFile();
 			List<string> calls = new List<string>();
 			uint expectedHandle = 42;
-			int propertyCallCount = 0;
 			string? openedPath = null;
 			uint openedFlags = 0;
 
@@ -69,26 +128,22 @@ namespace UnrealToolbox.Tests
 				},
 				(uint packageHandle, string propertyName, StringBuilder value, ref uint valueLength) =>
 				{
-					calls.Add("get");
+					calls.Add($"{propertyName}:{valueLength}");
 					Assert.Equal(expectedHandle, packageHandle);
 					Assert.Equal("ProductCode", propertyName);
 					Assert.NotNull(value);
-					propertyCallCount++;
-
-					if (propertyCallCount == 1)
+					if (valueLength == 0)
 					{
 						Assert.Equal(String.Empty, value.ToString());
 						Assert.Equal(1, value.Capacity);
-						Assert.Equal(0U, valueLength);
-						valueLength = (uint)CanonicalProductCodeD.Length;
+						valueLength = (uint)ProductCodeD.Length;
 						return ErrorMoreData;
 					}
-
-					Assert.Equal(CanonicalProductCodeD.Length + 1, value.Capacity);
-					Assert.Equal((uint)(CanonicalProductCodeD.Length + 1), valueLength);
+					Assert.Equal(ProductCodeD.Length + 1, value.Capacity);
+					Assert.Equal((uint)(ProductCodeD.Length + 1), valueLength);
 					Assert.Equal(0, value.Length);
-					value.Append(CanonicalProductCodeD);
-					valueLength = (uint)CanonicalProductCodeD.Length;
+					value.Append(ProductCodeD);
+					valueLength = (uint)ProductCodeD.Length;
 					return ErrorSuccess;
 				},
 				(uint packageHandle) =>
@@ -99,11 +154,11 @@ namespace UnrealToolbox.Tests
 				},
 				out string productCode);
 
-			Assert.True(result);
+			Assert.True(result, String.Join(", ", calls));
 			Assert.Equal(CanonicalProductCodeD, productCode);
 			Assert.Equal(packageFile.FullName, openedPath);
 			Assert.Equal(MsiOpenPackageFlagsIgnoreMachineState, openedFlags);
-			Assert.Equal(new[] { "open", "get", "get", "close" }, calls);
+			Assert.Equal(new[] { "open", "ProductCode:0", "ProductCode:37", "close" }, calls);
 		}
 
 		[Fact]

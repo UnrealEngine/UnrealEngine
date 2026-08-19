@@ -347,21 +347,6 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
-		sealed class NullHordeClientProvider : IHordeClientProvider
-		{
-#pragma warning disable CS0067 // Composition test provider never raises state changes.
-			public event Action? OnStateChanged;
-			public event Action? OnAccessTokenStateChanged;
-#pragma warning restore CS0067
-
-			public void Reset()
-			{
-			}
-
-			public IHordeClientRef? GetClientRef()
-				=> null;
-		}
-
 		sealed class RecordingToolCatalog : IToolCatalog
 		{
 			public int RequestUpdateCount { get; private set; }

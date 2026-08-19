@@ -48,6 +48,7 @@ namespace UnrealToolbox.Tests
 		[AvaloniaFact]
 		public async Task MigratedAvaloniaShellWindowsConstruct()
 		{
+			JsonConfig<GeneralSettings> generalSettings = new JsonConfig<GeneralSettings>(new FileReference(Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", "Smoke", "GeneralSettings.json")));
 			JsonConfig<ToolsSettings> toolsSettings = new JsonConfig<ToolsSettings>(new FileReference(Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", "Smoke", "ToolsSettings.json")));
 			toolsSettings.Current.ShowInstalledOnly = true;
 			await using ServiceProvider services = new ServiceCollection()
@@ -57,6 +58,7 @@ namespace UnrealToolbox.Tests
 				.AddSingleton<IToolCatalog, NullToolCatalog>()
 				.AddSingleton<IToolLaunchSettingsService>(_ => NullToolLaunchSettingsService.Instance)
 				.AddSingleton<IToolExtensionManager>(_ => NullToolExtensionManager.Instance)
+				.AddSingleton(generalSettings)
 				.AddSingleton(toolsSettings)
 				.AddSingleton<IToolboxTelemetry>(_ => new NullToolboxTelemetry("smoke-test"))
 				.AddSingleton(sp => new ToolboxTelemetryEventBuilder(sp.GetRequiredService<IToolboxTelemetry>().SessionId, "test", "test"))
@@ -105,21 +107,6 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(FASymbol.Help, ((FASymbolIconSource)icon).Symbol);
 			Assert.NotNull(dialog);
 			Assert.NotNull(progressRing);
-		}
-
-		sealed class NullHordeClientProvider : IHordeClientProvider
-		{
-#pragma warning disable CS0067 // Smoke test provider never raises state changes.
-			public event Action? OnStateChanged;
-			public event Action? OnAccessTokenStateChanged;
-#pragma warning restore CS0067
-
-			public void Reset()
-			{
-			}
-
-			public IHordeClientRef? GetClientRef()
-				=> null;
 		}
 
 		sealed class NullToolboxPluginHost : IToolboxPluginHost

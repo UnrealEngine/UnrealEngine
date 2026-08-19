@@ -30,12 +30,25 @@ namespace UnrealToolbox.Tests
 		// re-derives. Object initializer syntax still works at construction time.
 		sealed class FakeCatalogItem : IToolProfileCatalogItem
 		{
+			public static FakeCatalogItem Available(ToolSourceKind sourceKind)
+			{
+				return new FakeCatalogItem
+				{
+					Latest = new ToolDeploymentInfo(new ToolDeploymentId(BinaryId.Parse("000000000000000000000002")), "2.0"),
+					Source = new ToolSourceInfo(sourceKind, "test source"),
+					SupportsManagedRootSelection = sourceKind != ToolSourceKind.UnrealGameSync,
+				};
+			}
+
 			public ToolId Id { get; init; } = new ToolId("test-tool");
 			public string Name { get; set; } = "TestTool";
 			public string Description { get; set; } = "Test description";
 			public ToolDeploymentInfo? Latest { get; set; }
 			public bool IsInstallReady { get; set; } = true;
 			public CurrentToolDeploymentInfo? Current { get; set; }
+			public bool SupportsManagedRootSelection { get; set; }
+			public string? ManagedToolsRoot { get; set; }
+			public string? LifecycleError { get; set; }
 			public string? ObservedVersion { get; set; }
 			public PendingToolDeploymentInfo? Pending { get; set; }
 			public ToolSourceInfo? Source { get; set; }
@@ -49,12 +62,19 @@ namespace UnrealToolbox.Tests
 			public bool CanRun => Profiles.Count == 1;
 
 			public int InstallCalls { get; private set; }
+			public ManagedToolInstallRequest? InstallRequest { get; private set; }
 			public int UninstallCalls { get; private set; }
 			public int OpenDirectoryCalls { get; private set; }
 
 			public event Action? OnItemChanged;
 			public void Cancel() { }
 			public void Install() => InstallCalls++;
+			public Task InstallAsync(ManagedToolInstallRequest request)
+			{
+				InstallCalls++;
+				InstallRequest = request;
+				return Task.CompletedTask;
+			}
 			public void Uninstall() => UninstallCalls++;
 			public void Run() { }
 			public void OpenDirectory() => OpenDirectoryCalls++;
@@ -103,8 +123,8 @@ namespace UnrealToolbox.Tests
 		static ToolsWindowItemViewModel CreateVm(FakeCatalogItem item)
 			=> CreateVm(item, new FakeCatalog());
 
-		static ToolsWindowItemViewModel CreateVm(FakeCatalogItem item, IToolCatalog catalog)
-			=> new ToolsWindowItemViewModel(item, catalog);
+		static ToolsWindowItemViewModel CreateVm(FakeCatalogItem item, IToolCatalog catalog, ManagedToolInstallDialogDelegate? showInstallDialog = null)
+			=> new ToolsWindowItemViewModel(item, catalog, showInstallDialog);
 
 		static void AssertProfileLoadingText(string prefix, string actual)
 		{
@@ -118,6 +138,249 @@ namespace UnrealToolbox.Tests
 				"1.0",
 				new DirectoryReference(Path.GetTempPath()),
 				config);
+
+		[AvaloniaFact]
+		public async Task FreshManagedInstallPassesDialogRequestToCatalogItem()
+		{
+			FakeCatalogItem item = FakeCatalogItem.Available(ToolSourceKind.Horde);
+			ManagedToolInstallRequest expected = new ManagedToolInstallRequest(Path.Combine(Path.GetTempPath(), "managed-tools"));
+			using ToolsWindowItemViewModel viewModel = CreateVm(item, new FakeCatalog(), _ => Task.FromResult<ManagedToolInstallRequest?>(expected));
+
+			await viewModel.AddAsync();
+
+			Assert.Equal(expected, item.InstallRequest);
+			Assert.Equal(1, item.InstallCalls);
+		}
+
+		[AvaloniaFact]
+		public async Task CancelledDialogQueuesNothing()
+		{
+			FakeCatalogItem item = FakeCatalogItem.Available(ToolSourceKind.Horde);
+			using ToolsWindowItemViewModel viewModel = CreateVm(item, new FakeCatalog(), _ => Task.FromResult<ManagedToolInstallRequest?>(null));
+
+			await viewModel.AddAsync();
+
+			Assert.Equal(0, item.InstallCalls);
+			Assert.Null(item.Pending);
+		}
+
+		[AvaloniaFact]
+		public async Task MissingDialogDelegateUsesDefaultInstallEntryPoint()
+		{
+			FakeCatalogItem item = FakeCatalogItem.Available(ToolSourceKind.Horde);
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+
+			await viewModel.AddAsync();
+
+			Assert.Equal(1, item.InstallCalls);
+			Assert.Null(item.InstallRequest);
+		}
+
+		[AvaloniaFact]
+		public async Task UgsInstallNeverCallsManagedLocationDialog()
+		{
+			FakeCatalogItem item = FakeCatalogItem.Available(ToolSourceKind.UnrealGameSync);
+			bool dialogCalled = false;
+			using ToolsWindowItemViewModel viewModel = CreateVm(item, new FakeCatalog(), _ =>
+			{
+				dialogCalled = true;
+				return Task.FromResult<ManagedToolInstallRequest?>(null);
+			});
+
+			await viewModel.AddAsync();
+
+			Assert.False(dialogCalled);
+			Assert.Equal(1, item.InstallCalls);
+			Assert.Null(item.InstallRequest);
+		}
+
+		[AvaloniaFact]
+		public void UpdateNeverPromptsAndUsesExistingInstallEntryPoint()
+		{
+			FakeCatalogItem item = FakeCatalogItem.Available(ToolSourceKind.Horde);
+			item.Current = MakeCurrent(new ToolConfig());
+			bool dialogCalled = false;
+			using ToolsWindowItemViewModel viewModel = CreateVm(item, new FakeCatalog(), _ =>
+			{
+				dialogCalled = true;
+				return Task.FromResult<ManagedToolInstallRequest?>(null);
+			});
+
+			viewModel.Update();
+
+			Assert.False(dialogCalled);
+			Assert.Equal(1, item.InstallCalls);
+			Assert.Null(item.InstallRequest);
+		}
+
+		[AvaloniaFact]
+		public async Task GitHubManagedArchiveSupportsRootSelection()
+		{
+			FakeCatalogItem item = FakeCatalogItem.Available(ToolSourceKind.GitHub);
+			ManagedToolInstallRequest expected = new ManagedToolInstallRequest(Path.Combine(Path.GetTempPath(), "github-managed-tools"));
+			using ToolsWindowItemViewModel viewModel = CreateVm(item, new FakeCatalog(), _ => Task.FromResult<ManagedToolInstallRequest?>(expected));
+
+			await viewModel.AddAsync();
+
+			Assert.Equal(expected, item.InstallRequest);
+		}
+
+		[AvaloniaFact]
+		public async Task LocalToolDoesNotSupportManagedRootSelection()
+		{
+			FakeCatalogItem item = FakeCatalogItem.Available(ToolSourceKind.Horde);
+			item.SupportsManagedRootSelection = false;
+			bool dialogCalled = false;
+			using ToolsWindowItemViewModel viewModel = CreateVm(item, new FakeCatalog(), _ =>
+			{
+				dialogCalled = true;
+				return Task.FromResult<ManagedToolInstallRequest?>(null);
+			});
+
+			await viewModel.AddAsync();
+
+			Assert.False(dialogCalled);
+			Assert.Equal(1, item.InstallCalls);
+		}
+
+		[AvaloniaFact]
+		public void LifecycleErrorDisablesRunOpenUpdateAndRemove()
+		{
+			FakeCatalogItem item = FakeCatalogItem.Available(ToolSourceKind.Horde);
+			item.Current = new CurrentToolDeploymentInfo(
+				new ToolDeploymentId(BinaryId.Parse("000000000000000000000001")),
+				"1.0",
+				null,
+				new ToolConfig { RunCommand = new ToolCommand { FileName = "tool.exe" } });
+			item.LifecycleError = "The managed tool location is unavailable.";
+			item.Pending = new PendingToolDeploymentInfo(false, "The deployment state could not be saved.", item.Latest);
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+
+			Assert.Equal(item.LifecycleError, viewModel.Status);
+			Assert.Equal(item.LifecycleError, viewModel.StatusText);
+			Assert.Equal(item.LifecycleError, viewModel.InstallActionTooltip);
+			Assert.False(viewModel.IsBusy);
+			Assert.False(viewModel.ShowRun);
+			Assert.False(viewModel.ShowOpenFolder);
+			Assert.False(viewModel.ShowUpdate);
+			Assert.False(viewModel.ShowRemove);
+			Assert.Equal("1.0", viewModel.VersionText);
+		}
+
+		[AvaloniaFact]
+		public void InstalledMsiWithoutStagingDirectoryStillOffersRemove()
+		{
+			FakeCatalogItem item = new FakeCatalogItem
+			{
+				Current = new CurrentToolDeploymentInfo(
+					new ToolDeploymentId(BinaryId.Parse("000000000000000000000001")),
+					"1.0",
+					null,
+					new ToolConfig()),
+			};
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+
+			Assert.True(viewModel.ShowRemove);
+			Assert.False(viewModel.ShowRun);
+			Assert.False(viewModel.ShowOpenFolder);
+			Assert.False(viewModel.ShowUpdate);
+		}
+
+		[AvaloniaFact]
+		public void UninstalledLifecycleErrorIsNotReportedAsMarketplaceConnection()
+		{
+			FakeCatalogItem item = FakeCatalogItem.Available(ToolSourceKind.Horde);
+			item.LifecycleError = "The managed tool location is unavailable.";
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+
+			Assert.Equal(item.LifecycleError, viewModel.Status);
+			Assert.DoesNotContain("Waiting for the tool source", viewModel.GridTooltip, StringComparison.Ordinal);
+		}
+
+		[AvaloniaFact]
+		public void FailedStatusWithLogLinkShowsFailureTextAndLogAction()
+		{
+			FakeCatalogItem item = FakeCatalogItem.Available(ToolSourceKind.Horde);
+			item.Pending = new PendingToolDeploymentInfo(true, "Installation failed.", item.Latest, ShowLogLink: true);
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+
+			Assert.True(viewModel.ShowStatusLink);
+			Assert.True(viewModel.ShowStatusText);
+		}
+
+		[AvaloniaFact]
+		public void FailedUninstallWithoutUsableCurrentCannotRetry()
+		{
+			CurrentToolDeploymentInfo current = new CurrentToolDeploymentInfo(
+				new ToolDeploymentId(BinaryId.Parse("000000000000000000000001")),
+				"1.0",
+				null,
+				new ToolConfig());
+			FakeCatalogItem item = new FakeCatalogItem
+			{
+				Current = current,
+				Pending = new PendingToolDeploymentInfo(true, "Uninstall failed.", current),
+			};
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+
+			Assert.False(viewModel.IsStatusBadgeClickable);
+			Assert.Equal("Failed", viewModel.StatusText);
+		}
+
+		[AvaloniaFact]
+		public void UnavailableDirectoryDoesNotResolveAnIcon()
+		{
+			FakeCatalogItem item = new FakeCatalogItem
+			{
+				Current = new CurrentToolDeploymentInfo(
+					new ToolDeploymentId(BinaryId.Parse("000000000000000000000001")),
+					"1.0",
+					null,
+					new ToolConfig { Icon = "icon.png" }),
+			};
+			using ToolsWindowItemViewModel viewModel = CreateVm(item);
+
+			Assert.False(viewModel.ShowIcon);
+			Assert.True(viewModel.ShowInitialsAvatar);
+		}
+
+		[AvaloniaFact]
+		public void LifecycleErrorDoesNotResolveLocalIconOrUseMarketplaceFallback()
+		{
+			string deploymentDirectory = Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(ToolsWindowItemViewModelTests), Guid.NewGuid().ToString("N"));
+			Directory.CreateDirectory(deploymentDirectory);
+			try
+			{
+				File.WriteAllBytes(Path.Combine(deploymentDirectory, "icon.png"), s_marketplaceIcon);
+				FakeCatalogItem item = new FakeCatalogItem
+				{
+					Current = new CurrentToolDeploymentInfo(
+						new ToolDeploymentId(BinaryId.Parse("000000000000000000000001")),
+						"1.0",
+						new DirectoryReference(deploymentDirectory),
+						new ToolConfig { Icon = "icon.png" }),
+					LifecycleError = "The managed tool location is unavailable.",
+					MarketplaceIcon = s_marketplaceIcon,
+				};
+				using ToolsWindowItemViewModel viewModel = CreateVm(item);
+
+				Assert.False(viewModel.ShowIcon);
+				Assert.True(viewModel.ShowInitialsAvatar);
+			}
+			finally
+			{
+				try
+				{
+					Directory.Delete(deploymentDirectory, recursive: true);
+				}
+				catch (IOException)
+				{
+				}
+				catch (UnauthorizedAccessException)
+				{
+				}
+			}
+		}
 
 		[AvaloniaFact]
 		public void UninstalledToolUsesMarketplaceIconBeforeInstall()
@@ -284,7 +547,7 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
-		public void CachedMarketplaceMetadataBlocksInstallUntilLiveRefresh()
+		public async Task CachedMarketplaceMetadataBlocksInstallUntilLiveRefresh()
 		{
 			FakeCatalogItem item = new FakeCatalogItem
 			{
@@ -297,7 +560,7 @@ namespace UnrealToolbox.Tests
 			Assert.False(vm.CanInstall);
 			Assert.False(vm.IsStatusBadgeClickable);
 			Assert.Equal("Connecting...", vm.StatusText);
-			vm.Add();
+			await vm.AddAsync();
 			Assert.Equal(0, item.InstallCalls);
 
 			item.IsInstallReady = true;
@@ -306,7 +569,7 @@ namespace UnrealToolbox.Tests
 			Assert.True(vm.CanInstall);
 			Assert.True(vm.IsStatusBadgeClickable);
 			Assert.Equal("Install", vm.StatusText);
-			vm.Add();
+			await vm.AddAsync();
 			Assert.Equal(1, item.InstallCalls);
 		}
 

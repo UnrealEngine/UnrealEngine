@@ -11,15 +11,17 @@ namespace UnrealToolbox
 #pragma warning restore CA1001
 		{
 			public ToolDeploymentInfo Deployment { get; }
+			public bool UsesCustomManagedRoot { get; }
 			public bool IsAutomaticUpdate { get; }
 			public bool IsCompleted => _task.IsCompleted;
 
 			CancellationTokenSource? _cancellationSource;
 			readonly Task _task;
 
-			internal DeploymentTask(ToolDeploymentInfo deployment, Func<CancellationToken, Task> func, DeploymentTask? lastDeploymentTask, bool isAutomaticUpdate = false, Func<Func<Task>, Task>? taskRunner = null)
+			internal DeploymentTask(ToolDeploymentInfo deployment, Func<CancellationToken, Task> func, DeploymentTask? lastDeploymentTask, bool usesCustomManagedRoot, bool isAutomaticUpdate = false, Func<Func<Task>, Task>? taskRunner = null)
 			{
 				Deployment = deployment;
+				UsesCustomManagedRoot = usesCustomManagedRoot;
 				IsAutomaticUpdate = isAutomaticUpdate;
 
 				CancellationTokenSource cancellationSource = new CancellationTokenSource();

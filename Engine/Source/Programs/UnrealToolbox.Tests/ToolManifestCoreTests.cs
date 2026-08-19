@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using EpicGames.Core;
 using Xunit;
@@ -24,7 +25,7 @@ namespace UnrealToolbox.Tests
 
 			JsonElement installedVersion = document.RootElement.GetProperty("$defs").GetProperty("installedVersion");
 			Assert.False(installedVersion.GetProperty("additionalProperties").GetBoolean());
-			Assert.Contains(installedVersion.GetProperty("required").EnumerateArray(), item => item.GetString() == "windowsFileVersionPath");
+			Assert.Contains(installedVersion.GetProperty("oneOf")[0].GetProperty("required").EnumerateArray(), item => item.GetString() == "windowsFileVersionPath");
 			Assert.Equal("string", installedVersion.GetProperty("properties").GetProperty("windowsFileVersionPath").GetProperty("type").GetString());
 		}
 
@@ -159,6 +160,346 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(source.InstalledVersion.WindowsFileVersionPath, result.InstalledVersion?.WindowsFileVersionPath);
 		}
 
+		[Theory]
+		[InlineData("0.0.0")]
+		[InlineData("255.255.65535")]
+		public void MsiProductVersionAcceptsOnlyThreeNumericComponentsInMsiRanges(string version)
+		{
+			Assert.True(MsiProductVersion.IsValid(version));
+		}
+
+		[Theory]
+		[InlineData("v1.2.3")]
+		[InlineData("1.2")]
+		[InlineData("1.2.3.4")]
+		[InlineData("256.1.1")]
+		[InlineData("1.256.1")]
+		[InlineData("1.1.65536")]
+		[InlineData("1.2.3-beta")]
+		[InlineData(" 1.2.3")]
+		public void MsiProductVersionRejectsPrefixFourthComponentLabelsMetadataAndWhitespace(string version)
+		{
+			Assert.False(MsiProductVersion.IsValid(version));
+		}
+
+		[Fact]
+		public void InstalledVersionAllowsNoAuthorityOrExactlyOneAuthority()
+		{
+			ToolConfig[] configurations =
+			{
+				new ToolConfig(),
+				new ToolConfig
+				{
+					InstalledVersion = new ToolInstalledVersionConfig { WindowsFileVersionPath = "Tool.exe" },
+				},
+				new ToolConfig
+				{
+					Installer = new ToolInstallerConfig { Type = "msi" },
+					InstalledVersion = new ToolInstalledVersionConfig { WindowsMsiProductVersion = true },
+				},
+				new ToolConfig
+				{
+					InstalledVersion = new ToolInstalledVersionConfig
+					{
+						WindowsArpDisplayVersion = new WindowsArpDisplayVersionConfig
+						{
+							Hive = "currentUser",
+							View = "registry64",
+							Key = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Sample",
+						},
+					},
+				},
+			};
+
+			foreach (ToolConfig configuration in configurations)
+			{
+				Assert.True(ToolManifestValidator.Validate(configuration, packageDir: null).IsValid);
+			}
+		}
+
+		[Fact]
+		public void InstalledVersionRejectsTwoOrThreeAuthorities()
+		{
+			ToolConfig[] configurations =
+			{
+				new ToolConfig
+				{
+					InstalledVersion = new ToolInstalledVersionConfig
+					{
+						WindowsFileVersionPath = "Tool.exe",
+						WindowsMsiProductVersion = true,
+					},
+				},
+				new ToolConfig
+				{
+					Installer = new ToolInstallerConfig { Type = "msi" },
+					InstalledVersion = new ToolInstalledVersionConfig
+					{
+						WindowsFileVersionPath = "Tool.exe",
+						WindowsMsiProductVersion = true,
+						WindowsArpDisplayVersion = new WindowsArpDisplayVersionConfig
+						{
+							Hive = "currentUser",
+							View = "registry32",
+							Key = "Sample",
+						},
+					},
+				},
+			};
+
+			foreach (ToolConfig configuration in configurations)
+			{
+				ToolManifestValidationResult result = ToolManifestValidator.Validate(configuration, packageDir: null);
+				Assert.False(result.IsValid);
+				Assert.Contains(result.Issues, issue => issue.Path == "installedVersion" && issue.Severity == ToolManifestValidationSeverity.Error);
+			}
+		}
+
+		[Fact]
+		public void InstalledVersionRejectsEmptyObject()
+		{
+			ToolConfig config = new ToolConfig
+			{
+				InstalledVersion = new ToolInstalledVersionConfig(),
+			};
+
+			ToolManifestValidationResult result = ToolManifestValidator.Validate(config, packageDir: null);
+
+			Assert.False(result.IsValid);
+			Assert.Contains(result.Issues, issue => issue.Path == "installedVersion" && issue.Severity == ToolManifestValidationSeverity.Error);
+		}
+
+		[Fact]
+		public void WindowsMsiProductVersionRejectsFalseWithValidMsiInstaller()
+		{
+			ToolConfig config = new ToolConfig
+			{
+				Installer = new ToolInstallerConfig { Type = "msi" },
+				InstalledVersion = new ToolInstalledVersionConfig { WindowsMsiProductVersion = false },
+			};
+
+			ToolManifestValidationResult result = ToolManifestValidator.Validate(config, packageDir: null);
+
+			Assert.False(result.IsValid);
+			Assert.Contains(result.Issues, issue => issue.Path == "installedVersion.windowsMsiProductVersion" && issue.Severity == ToolManifestValidationSeverity.Error);
+		}
+
+		[Fact]
+		public void WindowsMsiProductVersionMustBeTrueAndRequiresMsiInstaller()
+		{
+			ToolConfig falseAuthority = new ToolConfig
+			{
+				InstalledVersion = new ToolInstalledVersionConfig { WindowsMsiProductVersion = false },
+			};
+			ToolConfig nonMsiInstaller = new ToolConfig
+			{
+				Installer = new ToolInstallerConfig { Type = "zip" },
+				InstalledVersion = new ToolInstalledVersionConfig { WindowsMsiProductVersion = true },
+			};
+
+			Assert.False(ToolManifestValidator.Validate(falseAuthority, packageDir: null).IsValid);
+			Assert.False(ToolManifestValidator.Validate(nonMsiInstaller, packageDir: null).IsValid);
+		}
+
+		[Fact]
+		public void MsiAuthorityRejectsInvalidMarketplaceVersion()
+		{
+			ToolConfig config = new ToolConfig
+			{
+				Installer = new ToolInstallerConfig { Type = "msi" },
+				InstalledVersion = new ToolInstalledVersionConfig { WindowsMsiProductVersion = true },
+			};
+
+			ToolManifestValidationResult result = ToolManifestValidator.Validate(config, packageDir: null, marketplaceVersion: "1.2.3-beta");
+
+			Assert.False(result.IsValid);
+			Assert.Contains(result.Issues, issue => issue.Path == "installedVersion.windowsMsiProductVersion" && issue.Severity == ToolManifestValidationSeverity.Error);
+		}
+
+		[Fact]
+		public void WindowsFileVersionAllowsAbsoluteEnvironmentReferenceOrBareExecutable()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows path qualification rules.");
+			string[] paths = { @"C:\Program Files\Sample\Tool.exe", @"%UNREAL_TOOLBOX_MANIFEST_TEST_PATH%\Tool.exe", "Tool.exe" };
+			foreach (string path in paths)
+			{
+				ToolConfig config = new ToolConfig
+				{
+					InstalledVersion = new ToolInstalledVersionConfig { WindowsFileVersionPath = path },
+				};
+				Assert.True(ToolManifestValidator.Validate(config, packageDir: null).IsValid);
+			}
+		}
+
+		[Theory]
+		[InlineData(@".\Tool.exe")]
+		[InlineData(@"Tools\Tool.exe")]
+		[InlineData(@"..\Tool.exe")]
+		public void WindowsFileVersionRejectsRelativePathsWithDirectoryComponents(string path)
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows path qualification rules.");
+			ToolConfig config = new ToolConfig
+			{
+				InstalledVersion = new ToolInstalledVersionConfig { WindowsFileVersionPath = path },
+			};
+
+			Assert.False(ToolManifestValidator.Validate(config, packageDir: null).IsValid);
+		}
+
+		[Fact]
+		public void WindowsArpDisplayVersionRequiresKnownHiveViewAndNonblankKey()
+		{
+			ToolConfig[] configurations =
+			{
+				new ToolConfig
+				{
+					InstalledVersion = new ToolInstalledVersionConfig
+					{
+						WindowsArpDisplayVersion = new WindowsArpDisplayVersionConfig { Hive = "unknown", View = "registry32", Key = "Sample" },
+					},
+				},
+				new ToolConfig
+				{
+					InstalledVersion = new ToolInstalledVersionConfig
+					{
+						WindowsArpDisplayVersion = new WindowsArpDisplayVersionConfig { Hive = "currentUser", View = "default", Key = "Sample" },
+					},
+				},
+				new ToolConfig
+				{
+					InstalledVersion = new ToolInstalledVersionConfig
+					{
+						WindowsArpDisplayVersion = new WindowsArpDisplayVersionConfig { Hive = "localMachine", View = "registry64", Key = " " },
+					},
+				},
+			};
+
+			foreach (ToolConfig configuration in configurations)
+			{
+				Assert.False(ToolManifestValidator.Validate(configuration, packageDir: null).IsValid);
+			}
+		}
+
+		[Fact]
+		public void SchemaEncodesTheSameThreeWayInstalledVersionUnion()
+		{
+			using MemoryStream stream = new MemoryStream();
+			ToolManifestSchema.Write(stream);
+			stream.Position = 0;
+
+			using JsonDocument document = JsonDocument.Parse(stream);
+			JsonElement installedVersion = document.RootElement.GetProperty("$defs").GetProperty("installedVersion");
+			Assert.False(installedVersion.GetProperty("additionalProperties").GetBoolean());
+			Assert.Equal(3, installedVersion.GetProperty("oneOf").GetArrayLength());
+		}
+
+		[Fact]
+		public void SchemaAlternativesRequireTheirAuthorityAndExcludeTheOtherAuthorities()
+		{
+			using MemoryStream stream = new MemoryStream();
+			ToolManifestSchema.Write(stream);
+			stream.Position = 0;
+
+			using JsonDocument document = JsonDocument.Parse(stream);
+			JsonElement alternatives = document.RootElement.GetProperty("$defs").GetProperty("installedVersion").GetProperty("oneOf");
+			string[] authorities = { "windowsFileVersionPath", "windowsMsiProductVersion", "windowsArpDisplayVersion" };
+			for (int index = 0; index < authorities.Length; index++)
+			{
+				JsonElement alternative = alternatives[index];
+				string authority = authorities[index];
+				Assert.Contains(alternative.GetProperty("required").EnumerateArray(), item => item.GetString() == authority);
+
+				JsonElement exclusions = alternative.GetProperty("not").GetProperty("anyOf");
+				Assert.Equal(2, exclusions.GetArrayLength());
+				for (int otherIndex = 0; otherIndex < authorities.Length; otherIndex++)
+				{
+					if (otherIndex == index)
+					{
+						continue;
+					}
+
+					string otherAuthority = authorities[otherIndex];
+					Assert.Contains(exclusions.EnumerateArray(), exclusion => exclusion.GetProperty("required")[0].GetString() == otherAuthority);
+				}
+			}
+		}
+
+		[Fact]
+		public void SchemaRequiresTrueForWindowsMsiProductVersion()
+		{
+			using MemoryStream stream = new MemoryStream();
+			ToolManifestSchema.Write(stream);
+			stream.Position = 0;
+
+			using JsonDocument document = JsonDocument.Parse(stream);
+			JsonElement msiAuthority = document.RootElement.GetProperty("$defs").GetProperty("installedVersion").GetProperty("oneOf")[1];
+			Assert.True(msiAuthority.GetProperty("properties").GetProperty("windowsMsiProductVersion").GetProperty("const").GetBoolean());
+		}
+
+		[Fact]
+		public void SchemaRequiresMsiInstallerForWindowsMsiProductVersion()
+		{
+			using MemoryStream stream = new MemoryStream();
+			ToolManifestSchema.Write(stream);
+			stream.Position = 0;
+
+			using JsonDocument document = JsonDocument.Parse(stream);
+			JsonElement root = document.RootElement;
+			JsonElement condition = root.GetProperty("if");
+			Assert.Contains(condition.GetProperty("required").EnumerateArray(), value => value.GetString() == "installedVersion");
+			JsonElement installedVersion = condition.GetProperty("properties").GetProperty("installedVersion");
+			Assert.Contains(installedVersion.GetProperty("required").EnumerateArray(), value => value.GetString() == "windowsMsiProductVersion");
+			Assert.True(installedVersion.GetProperty("properties").GetProperty("windowsMsiProductVersion").GetProperty("const").GetBoolean());
+
+			JsonElement consequence = root.GetProperty("then");
+			Assert.Contains(consequence.GetProperty("required").EnumerateArray(), value => value.GetString() == "installer");
+			Assert.Equal("msi", consequence.GetProperty("properties").GetProperty("installer").GetProperty("properties").GetProperty("type").GetProperty("const").GetString());
+		}
+
+		[Fact]
+		public void SchemaConstrainsInstallerDeclaration()
+		{
+			using MemoryStream stream = new MemoryStream();
+			ToolManifestSchema.Write(stream);
+			stream.Position = 0;
+
+			using JsonDocument document = JsonDocument.Parse(stream);
+			JsonElement installer = document.RootElement.GetProperty("$defs").GetProperty("installer");
+			JsonElement properties = installer.GetProperty("properties");
+			Assert.Equal("msi", properties.GetProperty("type").GetProperty("const").GetString());
+			Assert.Equal("string", properties.GetProperty("upgradeCode").GetProperty("type").GetString());
+
+			string pathPattern = properties.GetProperty("path").GetProperty("pattern").GetString()!;
+			Assert.Matches(pathPattern, ".msi");
+			Assert.Matches(pathPattern, "nested/ToolInstaller.msi");
+			Assert.DoesNotMatch(pathPattern, " ");
+			Assert.DoesNotMatch(pathPattern, "../ToolInstaller.msi");
+			Assert.DoesNotMatch(pathPattern, "ToolInstaller.MSI");
+			Assert.DoesNotMatch(pathPattern, "ToolInstaller.msi\n");
+
+			string productCodePattern = properties.GetProperty("productCode").GetProperty("pattern").GetString()!;
+			Assert.Matches(productCodePattern, "11111111-2222-4333-8444-555555555555");
+			Assert.Matches(productCodePattern, "{11111111-2222-4333-8444-555555555555}");
+			Assert.DoesNotMatch(productCodePattern, "not-a-guid");
+			Assert.DoesNotMatch(productCodePattern, "00000000-0000-0000-0000-000000000000");
+			Assert.DoesNotMatch(productCodePattern, "11111111-2222-4333-8444-555555555555\n");
+			Assert.Equal(productCodePattern, properties.GetProperty("upgradeCode").GetProperty("pattern").GetString());
+		}
+
+		[Fact]
+		public void SchemaRequiresRunCommandAndExcludesLegacyCommandsForInstaller()
+		{
+			using MemoryStream stream = new MemoryStream();
+			ToolManifestSchema.Write(stream);
+			stream.Position = 0;
+
+			using JsonDocument document = JsonDocument.Parse(stream);
+			JsonElement installerDependency = document.RootElement.GetProperty("dependentSchemas").GetProperty("installer");
+			Assert.Contains(installerDependency.GetProperty("required").EnumerateArray(), item => item.GetString() == "runCommand");
+			JsonElement exclusions = installerDependency.GetProperty("not").GetProperty("anyOf");
+			Assert.Equal(new[] { "installCommand", "updateCommand", "uninstallCommand" }, exclusions.EnumerateArray().Select(item => item.GetProperty("required")[0].GetString()));
+		}
+
 		[Fact]
 		public void ValidatorRejectsBlankWindowsFileVersionPath()
 		{
@@ -179,12 +520,11 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void ValidatorRejectsRelativeWindowsFileVersionPath()
 		{
-			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows path qualification rules.");
 			ToolConfig config = new ToolConfig
 			{
 				InstalledVersion = new ToolInstalledVersionConfig
 				{
-					WindowsFileVersionPath = "lore-desktop.exe",
+					WindowsFileVersionPath = "Tools\\lore-desktop.exe",
 				},
 			};
 
@@ -195,22 +535,65 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void ValidatorAcceptsUnresolvedEnvironmentVariableWindowsFileVersionPath()
+		public void ValidatorAcceptsIdentifierShapedLiteralPercentSegmentInAbsoluteWindowsFileVersionPath()
 		{
 			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows path qualification rules.");
-			string environmentVariableName = "UNREAL_TOOLBOX_PROBE_" + Guid.NewGuid().ToString("N");
-			Assert.Null(Environment.GetEnvironmentVariable(environmentVariableName));
 			ToolConfig config = new ToolConfig
 			{
 				InstalledVersion = new ToolInstalledVersionConfig
 				{
-					WindowsFileVersionPath = $"%{environmentVariableName}%\\lore-desktop.exe",
+					WindowsFileVersionPath = @"C:\Tools\%literal%\Tool.exe",
 				},
+			};
+
+			Assert.True(ToolManifestValidator.Validate(config, packageDir: null).IsValid);
+		}
+
+		[Fact]
+		public void ValidatorAcceptsParenthesizedWindowsEnvironmentVariableName()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows path qualification rules.");
+			ToolConfig config = new ToolConfig
+			{
+				InstalledVersion = new ToolInstalledVersionConfig
+				{
+					WindowsFileVersionPath = @"%ProgramFiles(x86)%\Vendor\Tool.exe",
+				},
+			};
+
+			Assert.True(ToolManifestValidator.Validate(config, packageDir: null).IsValid);
+		}
+
+		[Fact]
+		public void ValidatorAcceptsLiteralPercentCharactersInAbsoluteWindowsFileVersionPath()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows path qualification rules.");
+			ToolConfig config = new ToolConfig
+			{
+				InstalledVersion = new ToolInstalledVersionConfig
+				{
+					WindowsFileVersionPath = @"C:\Tools\100%_Backup\Bin\50%_Tool.exe",
+				},
+			};
+
+			Assert.True(ToolManifestValidator.Validate(config, packageDir: null).IsValid);
+		}
+
+		[Theory]
+		[InlineData(@" C:\Tools\Tool.exe")]
+		[InlineData(@"C:\Tools\Tool.exe ")]
+		public void ValidatorRejectsWhitespacePaddedWindowsFileVersionPathOnEveryPlatform(string path)
+		{
+			ToolConfig config = new ToolConfig
+			{
+				InstalledVersion = new ToolInstalledVersionConfig { WindowsFileVersionPath = path },
 			};
 
 			ToolManifestValidationResult result = ToolManifestValidator.Validate(config, packageDir: null);
 
-			Assert.True(result.IsValid);
+			Assert.False(result.IsValid);
+			Assert.Contains(result.Issues, issue => issue.Path == "installedVersion.windowsFileVersionPath"
+				&& issue.Message == "Value must not contain leading or trailing whitespace.");
 		}
 
 		[Fact]
@@ -774,6 +1157,38 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Theory]
+		[InlineData("{11111111-2222-4333-8444-555555555555}", true)]
+		[InlineData("not-a-guid", false)]
+		[InlineData("00000000-0000-0000-0000-000000000000", false)]
+		public void InstallerUpgradeCodeNormalizesValidGuidAndRejectsInvalidGuid(string upgradeCode, bool isValid)
+		{
+			string manifest = $$"""
+				{
+				  "installer": {
+				    "type": "msi",
+				    "path": "ToolInstaller.msi",
+				    "productCode": "11111111-2222-4333-8444-555555555555",
+				    "upgradeCode": "{{upgradeCode}}"
+				  },
+				  "runCommand": { "fileName": "ToolboxLauncher.exe" }
+				}
+				""";
+
+			WithInstallerPackage(nameof(InstallerUpgradeCodeNormalizesValidGuidAndRejectsInvalidGuid), manifest, (manifestFile, packageDir) =>
+			{
+				if (isValid)
+				{
+					MsiInstallerDeclaration declaration = Assert.IsType<MsiInstallerDeclaration>(MsiInstallerManifest.LoadIfPresent(manifestFile, packageDir));
+					Assert.Equal("11111111-2222-4333-8444-555555555555", declaration.UpgradeCode);
+				}
+				else
+				{
+					Assert.Throws<InvalidDataException>(() => MsiInstallerManifest.LoadIfPresent(manifestFile, packageDir));
+				}
+			});
+		}
+
+		[Theory]
 		[InlineData("null")]
 		[InlineData("[]")]
 		[InlineData("\"msi\"")]
@@ -827,7 +1242,7 @@ namespace UnrealToolbox.Tests
 					""");
 
 				InvalidDataException exception = Assert.Throws<InvalidDataException>(() => MsiInstallerManifest.LoadIfPresent(manifestFile, packageDir));
-				Assert.Contains(manifestFile.FullName, exception.Message);
+				Assert.DoesNotContain(manifestFile.FullName, exception.Message);
 				Assert.Contains("runCommand", exception.Message);
 			}
 			finally
@@ -917,15 +1332,34 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Theory]
-		[InlineData("{")]
-		[InlineData("[]")]
-		[InlineData("null")]
 		[InlineData("{\"runCommand\":{\"fileName\":\"Legacy.exe\"}}")]
 		public void InstallerDeclarationReturnsNullForLegacyFallbackRoots(string manifestJson)
 		{
 			WithInstallerPackage(nameof(InstallerDeclarationReturnsNullForLegacyFallbackRoots), manifestJson, (manifestFile, packageDir) =>
 			{
 				Assert.Null(MsiInstallerManifest.LoadIfPresent(manifestFile, packageDir));
+			});
+		}
+
+		[Theory]
+		[InlineData("{")]
+		[InlineData("[]")]
+		[InlineData("null")]
+		public void InstallerDeclarationRejectsMalformedDocumentsAndNonObjectRoots(string manifestJson)
+		{
+			WithInstallerPackage(nameof(InstallerDeclarationRejectsMalformedDocumentsAndNonObjectRoots), manifestJson, (manifestFile, packageDir) =>
+			{
+				Assert.Throws<InvalidDataException>(() => MsiInstallerManifest.LoadIfPresent(manifestFile, packageDir));
+			});
+		}
+
+		[Fact]
+		public void ToolManifestJsonReportsMalformedJsonBeforeMsiValidation()
+		{
+			WithInstallerPackage(nameof(ToolManifestJsonReportsMalformedJsonBeforeMsiValidation), "{", (manifestFile, _) =>
+			{
+				JsonException exception = Assert.Throws<JsonException>(() => ToolManifestJson.Load(manifestFile));
+				Assert.DoesNotContain("MSI installer manifest", exception.Message, StringComparison.Ordinal);
 			});
 		}
 
@@ -1025,7 +1459,7 @@ namespace UnrealToolbox.Tests
 				""", (manifestFile, _) =>
 			{
 				InvalidDataException exception = Assert.Throws<InvalidDataException>(() => ToolManifestJson.Load(manifestFile));
-				Assert.Contains(manifestFile.FullName, exception.Message);
+				Assert.DoesNotContain(manifestFile.FullName, exception.Message);
 				Assert.Contains("invalid field 'installer.type'", exception.Message);
 			});
 		}
@@ -1054,7 +1488,7 @@ namespace UnrealToolbox.Tests
 				File.WriteAllText(incomingFile.FullName, incomingContent);
 
 				InvalidDataException exception = Assert.Throws<InvalidDataException>(() => ToolManifestJson.Load(manifestFile));
-				Assert.Contains(incomingFile.FullName, exception.Message);
+				Assert.DoesNotContain(incomingFile.FullName, exception.Message);
 				Assert.Contains("invalid field 'installer.type'", exception.Message);
 				Assert.False(FileReference.Exists(manifestFile));
 				Assert.Equal(incomingContent, File.ReadAllText(incomingFile.FullName));
@@ -1366,7 +1800,7 @@ namespace UnrealToolbox.Tests
 			WithInstallerPackage(testName, manifestJson, (manifestFile, packageDir) =>
 			{
 				InvalidDataException exception = Assert.Throws<InvalidDataException>(() => MsiInstallerManifest.LoadIfPresent(manifestFile, packageDir));
-				Assert.Contains(manifestFile.FullName, exception.Message);
+				Assert.DoesNotContain(manifestFile.FullName, exception.Message);
 				Assert.Contains($"invalid field '{expectedField}'", exception.Message);
 			});
 		}

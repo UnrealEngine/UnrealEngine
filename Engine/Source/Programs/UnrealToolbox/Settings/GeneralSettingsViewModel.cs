@@ -2,6 +2,7 @@
 
 using System.Diagnostics;
 using Avalonia.Controls;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using EpicGames.Core;
@@ -22,6 +23,10 @@ namespace UnrealToolbox
 		readonly IHordeClientProvider _hordeClientProvider;
 		readonly IToolCatalog? _toolCatalog;
 		readonly JsonConfig<GeneralSettings>? _generalConfig;
+		readonly ManagedToolRootProbe _managedToolRootProbe;
+		readonly Func<string, (bool IsValid, string NormalizedRoot, string? Error)> _validateManagedToolsRoot;
+		readonly Task _managedToolsRootInitializationTask = Task.CompletedTask;
+		int _managedToolsRootValidationGeneration;
 
 		[ObservableProperty]
 		int _selectedThemeIndex;
@@ -38,6 +43,22 @@ namespace UnrealToolbox
 		[ObservableProperty]
 		bool _isConnecting;
 
+		[ObservableProperty]
+		string _managedToolsRoot = String.Empty;
+
+		[ObservableProperty]
+		bool _alwaysUseGlobalManagedToolsRoot;
+
+		[ObservableProperty]
+		string? _managedToolsRootError;
+
+		[ObservableProperty]
+		string? _managedToolsPreferenceError;
+
+		public bool HasManagedToolsRootError => !String.IsNullOrEmpty(ManagedToolsRootError);
+		public bool HasManagedToolsPreferenceError => !String.IsNullOrEmpty(ManagedToolsPreferenceError);
+		internal Task ManagedToolsRootInitializationTask => _managedToolsRootInitializationTask;
+
 		bool _requestRefresh;
 		BackgroundTask<ConnectionState>? _connectTask;
 
@@ -47,8 +68,18 @@ namespace UnrealToolbox
 		}
 
 		public GeneralSettingsViewModel(SettingsContext context)
+			: this(context, ManagedToolStorage.ProbeRoot)
+		{
+		}
+
+		internal GeneralSettingsViewModel(
+			SettingsContext context,
+			ManagedToolRootProbe managedToolRootProbe,
+			Func<string, (bool IsValid, string NormalizedRoot, string? Error)>? validateManagedToolsRoot = null)
 		{
 			_context = context;
+			_managedToolRootProbe = managedToolRootProbe;
+			_validateManagedToolsRoot = validateManagedToolsRoot ?? ValidateManagedToolsRoot;
 
 			_hordeClientProvider = context.ServiceProvider.GetRequiredService<IHordeClientProvider>();
 			_hordeClientProvider.OnStateChanged += StartRefresh;
@@ -59,6 +90,8 @@ namespace UnrealToolbox
 
 			_generalConfig = context.ServiceProvider.GetService<JsonConfig<GeneralSettings>>();
 			_selectedThemeIndex = (int)(_generalConfig?.Current.Theme ?? AppTheme.Dark);
+			_alwaysUseGlobalManagedToolsRoot = _generalConfig?.Current.AlwaysUseGlobalManagedToolsRoot ?? false;
+			_managedToolsRootInitializationTask = InitializeManagedToolsRoot();
 
 			ServerUrl = HordeOptions.GetDefaultServerUrl()?.ToString() ?? "Unknown";
 			ServerStatus = "Unknown";
@@ -96,6 +129,204 @@ namespace UnrealToolbox
 			{
 				_toolCatalog.AutoUpdate = value;
 			}
+		}
+
+		partial void OnAlwaysUseGlobalManagedToolsRootChanged(bool value)
+		{
+			if (_generalConfig == null)
+			{
+				return;
+			}
+
+			GeneralSettings current = _generalConfig.Current;
+			try
+			{
+				GeneralSettings next = new GeneralSettings
+				{
+					Theme = current.Theme,
+					ManagedToolsRoot = current.ManagedToolsRoot,
+					AlwaysUseGlobalManagedToolsRoot = value,
+				};
+				bool settingsChanged = _generalConfig.UpdateSettings(next);
+				if (!settingsChanged && _generalConfig.Current.AlwaysUseGlobalManagedToolsRoot != value)
+				{
+					throw new InvalidOperationException("The managed tools preference was not persisted.");
+				}
+				ManagedToolsPreferenceError = null;
+			}
+			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException)
+			{
+				_alwaysUseGlobalManagedToolsRoot = current.AlwaysUseGlobalManagedToolsRoot;
+				OnPropertyChanged(nameof(AlwaysUseGlobalManagedToolsRoot));
+				ManagedToolsPreferenceError = "Unable to save the managed tools preference.";
+			}
+		}
+
+		partial void OnManagedToolsRootErrorChanged(string? value)
+		{
+			OnPropertyChanged(nameof(HasManagedToolsRootError));
+		}
+
+		partial void OnManagedToolsPreferenceErrorChanged(string? value)
+		{
+			OnPropertyChanged(nameof(HasManagedToolsPreferenceError));
+		}
+
+		internal static string NormalizeManagedToolsRootForDisplay(string root, out string? error)
+			=> ManagedToolStorage.TryNormalizeRoot(root, out string normalizedRoot, out error) ? normalizedRoot : root;
+
+		Task InitializeManagedToolsRoot()
+		{
+			string? persistedRoot = _generalConfig?.Current.ManagedToolsRoot;
+			if (String.IsNullOrWhiteSpace(persistedRoot))
+			{
+				ManagedToolsRoot = NormalizeManagedToolsRootForDisplay(ToolCatalog.GetToolsDir().FullName, out string? error);
+				ManagedToolsRootError = error;
+				return Task.CompletedTask;
+			}
+
+			ManagedToolsRoot = persistedRoot;
+			return ValidatePersistedManagedToolsRootAsync(persistedRoot);
+		}
+
+		async Task ValidatePersistedManagedToolsRootAsync(string persistedRoot)
+		{
+			string? initialError = ManagedToolsRootError;
+			ManagedToolRootStatus status;
+			try
+			{
+				status = await Task.Run(() => _managedToolRootProbe(persistedRoot));
+			}
+			catch (Exception)
+			{
+				await Dispatcher.UIThread.InvokeAsync(() =>
+				{
+					if ((_generalConfig == null || String.Equals(_generalConfig.Current.ManagedToolsRoot, persistedRoot, StringComparison.Ordinal))
+						&& String.Equals(ManagedToolsRootError, initialError, StringComparison.Ordinal))
+					{
+						ManagedToolsRootError = "Unable to validate the managed tools folder.";
+					}
+				});
+				return;
+			}
+			await Dispatcher.UIThread.InvokeAsync(() =>
+			{
+				if ((_generalConfig != null && !String.Equals(_generalConfig.Current.ManagedToolsRoot, persistedRoot, StringComparison.Ordinal))
+					|| !String.Equals(ManagedToolsRootError, initialError, StringComparison.Ordinal))
+				{
+					return;
+				}
+				if (status.Availability == ManagedToolRootAvailability.Invalid || status.Availability == ManagedToolRootAvailability.Inaccessible)
+				{
+					ManagedToolsRootError = status.Error;
+				}
+				else
+				{
+					ManagedToolsRoot = status.NormalizedRoot!;
+					ManagedToolsRootError = null;
+				}
+			});
+		}
+
+		public async Task BrowseManagedToolsRootAsync()
+		{
+			Window? window = _context.SettingsWindow;
+			if (window == null)
+			{
+				return;
+			}
+
+			try
+			{
+				IStorageProvider storageProvider = window.StorageProvider;
+				FolderPickerOpenOptions options = new FolderPickerOpenOptions();
+				options.AllowMultiple = false;
+				options.SuggestedStartLocation = await storageProvider.TryGetFolderFromPathAsync(ManagedToolsRoot);
+
+				IReadOnlyList<IStorageFolder> folders = await storageProvider.OpenFolderPickerAsync(options);
+				if (folders.Count == 0)
+				{
+					return;
+				}
+
+				string? selectedRoot = folders[0].TryGetLocalPath();
+				if (selectedRoot == null)
+				{
+					ManagedToolsRootError = "The selected folder does not have a local path.";
+					return;
+				}
+				await TryApplyManagedToolsRootAsync(selectedRoot);
+			}
+			catch (OperationCanceledException)
+			{
+			}
+			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException)
+			{
+				ManagedToolsRootError = "Unable to choose the managed tools folder.";
+			}
+		}
+
+		internal bool TryApplyManagedToolsRoot(string selectedRoot)
+		{
+			int validationGeneration = Interlocked.Increment(ref _managedToolsRootValidationGeneration);
+			(bool IsValid, string NormalizedRoot, string? Error) result = _validateManagedToolsRoot(selectedRoot);
+			return validationGeneration == Volatile.Read(ref _managedToolsRootValidationGeneration)
+				&& ApplyManagedToolsRootValidation(result.IsValid, result.NormalizedRoot, result.Error);
+		}
+
+		internal async Task<bool> TryApplyManagedToolsRootAsync(string selectedRoot)
+		{
+			int validationGeneration = Interlocked.Increment(ref _managedToolsRootValidationGeneration);
+			await _managedToolsRootInitializationTask.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
+			(bool IsValid, string NormalizedRoot, string? Error) result = await Task.Run(() => _validateManagedToolsRoot(selectedRoot));
+			return validationGeneration == Volatile.Read(ref _managedToolsRootValidationGeneration)
+				&& ApplyManagedToolsRootValidation(result.IsValid, result.NormalizedRoot, result.Error);
+		}
+
+		static (bool IsValid, string NormalizedRoot, string? Error) ValidateManagedToolsRoot(string selectedRoot)
+		{
+			bool isValid = ManagedToolStorage.TryValidateSelectedRoot(selectedRoot, null, out string normalizedRoot, out string? error);
+			return (isValid, normalizedRoot, error);
+		}
+
+		bool ApplyManagedToolsRootValidation(bool isValid, string normalizedRoot, string? error)
+		{
+			if (!isValid)
+			{
+				ManagedToolsRootError = error;
+				return false;
+			}
+			if (_generalConfig == null)
+			{
+				ManagedToolsRootError = "Managed tools settings are unavailable.";
+				return false;
+			}
+
+			GeneralSettings current = _generalConfig.Current;
+			GeneralSettings next = new GeneralSettings
+			{
+				Theme = current.Theme,
+				ManagedToolsRoot = normalizedRoot,
+				AlwaysUseGlobalManagedToolsRoot = current.AlwaysUseGlobalManagedToolsRoot,
+			};
+
+			try
+			{
+				bool settingsChanged = _generalConfig.UpdateSettings(next);
+				if (!settingsChanged && !String.Equals(_generalConfig.Current.ManagedToolsRoot, normalizedRoot, StringComparison.Ordinal))
+				{
+					throw new InvalidOperationException("The managed tools folder was not persisted.");
+				}
+			}
+			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException)
+			{
+				ManagedToolsRootError = "Unable to save the managed tools folder.";
+				return false;
+			}
+
+			ManagedToolsRoot = normalizedRoot;
+			ManagedToolsRootError = null;
+			return true;
 		}
 
 		public void CheckForToolUpdates()

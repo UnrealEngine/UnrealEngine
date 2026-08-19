@@ -1,0 +1,27 @@
+<Window xmlns="https://github.com/avaloniaui"
+		xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+		xmlns:local="using:UnrealToolbox"
+		x:Class="UnrealToolbox.ManagedToolInstallDialog"
+		x:DataType="local:ManagedToolInstallDialogViewModel"
+		CanResize="False"
+		WindowStartupLocation="CenterOwner"
+		SizeToContent="WidthAndHeight">
+	<Grid Margin="20" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" ColumnDefinitions="*,Auto">
+		<TextBlock Grid.Row="0" Grid.ColumnSpan="2" FontSize="18" FontWeight="SemiBold" Text="{Binding Title}"/>
+		<TextBlock Grid.Row="1" Grid.ColumnSpan="2" Margin="0 8 0 8" TextWrapping="Wrap"
+			Text="Choose where Toolbox stages and manages this tool. An installer may ask for a separate application location."/>
+		<TextBox Grid.Row="2" Grid.Column="0" IsReadOnly="True" Text="{Binding ManagedToolsRoot}"/>
+		<Button Grid.Row="2" Grid.Column="1" Margin="8 0 0 0" IsEnabled="{Binding IsInitialized}" Click="OnBrowseClickAsync">Browse...</Button>
+		<Button Grid.Row="3" Grid.ColumnSpan="2" HorizontalAlignment="Left" Margin="0 8 0 0"
+			IsVisible="{Binding ShowUseGlobalFolder}" IsEnabled="{Binding IsInitialized}" Click="OnUseGlobalFolderClickAsync">Use global folder</Button>
+		<StackPanel Grid.Row="4" Grid.ColumnSpan="2" Margin="0 8 0 0">
+			<TextBlock Text="{Binding FinalToolDirectory}" TextWrapping="Wrap"/>
+			<TextBlock Foreground="{DynamicResource SystemFillColorCriticalBrush}" Text="{Binding ValidationError}"
+				IsVisible="{Binding HasValidationError}" TextWrapping="Wrap"/>
+		</StackPanel>
+		<StackPanel Grid.Row="5" Grid.ColumnSpan="2" Margin="0 16 0 0" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+			<Button IsCancel="True" Click="OnCancelClick">Cancel</Button>
+			<Button IsDefault="True" IsEnabled="{Binding CanInstall}" Click="OnInstallClick">Install</Button>
+		</StackPanel>
+	</Grid>
+</Window>

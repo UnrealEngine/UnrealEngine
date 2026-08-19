@@ -16,6 +16,7 @@ namespace UnrealToolbox
 		readonly IToolLaunchSettingsService? _launchSettingsService;
 		readonly ToolsWindowViewModel? _viewModel;
 		readonly ILogger<ToolsView>? _logger;
+		readonly JsonConfig<GeneralSettings>? _generalSettings;
 		bool _hasRequestedInitialUpdate;
 
 		public ToolsView()
@@ -35,9 +36,10 @@ namespace UnrealToolbox
 				IToolboxTelemetry telemetry = serviceProvider.GetRequiredService<IToolboxTelemetry>();
 				ToolboxTelemetryEventBuilder telemetryEventBuilder = serviceProvider.GetRequiredService<ToolboxTelemetryEventBuilder>();
 				JsonConfig<ToolsSettings> settings = serviceProvider.GetRequiredService<JsonConfig<ToolsSettings>>();
+				_generalSettings = serviceProvider.GetService<JsonConfig<GeneralSettings>>();
 				_logger = serviceProvider.GetService<ILogger<ToolsView>>();
 				ILogger<ToolsWindowViewModel> viewModelLogger = serviceProvider.GetRequiredService<ILogger<ToolsWindowViewModel>>();
-				_viewModel = new ToolsWindowViewModel(_catalog, toolExtensionManager, toolExtensionCatalog, telemetry, telemetryEventBuilder, settings, viewModelLogger);
+				_viewModel = new ToolsWindowViewModel(_catalog, toolExtensionManager, toolExtensionCatalog, telemetry, telemetryEventBuilder, settings, viewModelLogger, ShowManagedToolInstallDialogAsync);
 				DataContext = _viewModel;
 			}
 
@@ -61,30 +63,85 @@ namespace UnrealToolbox
 			_searchBox.Focus();
 		}
 
-		void OnGridTileTapped(object? sender, TappedEventArgs e)
+		async void OnGridTileTappedAsync(object? sender, TappedEventArgs e)
 		{
-			if (sender is Border border && border.DataContext is ToolsWindowItemViewModel item)
+			if (sender is not Border border || border.DataContext is not ToolsWindowItemViewModel item)
 			{
-				// Ignore taps that originated from a child Button (e.g. pin or status badge)
-				for (Control? v = e.Source as Control; v != null && v != border; v = v.Parent as Control)
-				{
-					if (v is Button)
-					{
-						return;
-					}
-				}
+				return;
+			}
 
+			// Ignore taps that originated from a child Button (e.g. pin or status badge)
+			for (Control? v = e.Source as Control; v != null && v != border; v = v.Parent as Control)
+			{
+				if (v is Button)
+				{
+					return;
+				}
+			}
+
+			try
+			{
 				if (item.ShowSecondaryBadge)
 				{
 					border.Opacity = 0.4;
-					item.SecondaryBadgeCommand();
-					DispatcherTimer.RunOnce(() => border.Opacity = 1.0, TimeSpan.FromMilliseconds(600));
+					try
+					{
+						item.SecondaryBadgeCommand();
+					}
+					finally
+					{
+						DispatcherTimer.RunOnce(() => border.Opacity = 1.0, TimeSpan.FromMilliseconds(600));
+					}
 				}
 				else
 				{
-					item.StatusBadgeCommand();
+					border.IsHitTestVisible = false;
+					try
+					{
+						await item.StatusBadgeCommandAsync();
+					}
+					finally
+					{
+						border.IsHitTestVisible = true;
+					}
 				}
 			}
+			catch (OperationCanceledException ex)
+			{
+				_logger?.LogDebug(ex, "Tool status action was cancelled for {ToolId}", item.Item.Id);
+			}
+			catch (Exception ex)
+			{
+				_logger?.LogError(ex, "Failed to run tool status action for {ToolId}", item.Item.Id);
+			}
+		}
+
+		internal async Task<ManagedToolInstallRequest?> ShowManagedToolInstallDialogAsync(IToolCatalogItem item)
+		{
+			string? globalRoot = _generalSettings?.Current.ManagedToolsRoot;
+			if (String.IsNullOrWhiteSpace(globalRoot))
+			{
+				globalRoot = ToolCatalog.GetToolsDir().FullName;
+			}
+
+			string? initialRoot = item.ManagedToolsRoot;
+			if (String.IsNullOrWhiteSpace(initialRoot))
+			{
+				initialRoot = globalRoot;
+			}
+			if (_generalSettings?.Current.AlwaysUseGlobalManagedToolsRoot == true)
+			{
+				return new ManagedToolInstallRequest(initialRoot);
+			}
+
+			Window? owner = TopLevel.GetTopLevel(this) as Window;
+			if (owner == null)
+			{
+				_logger?.LogWarning("Cannot show the managed tool install dialog because the tools view has no window owner.");
+				return null;
+			}
+
+			return await ManagedToolInstallDialog.ShowAsync(owner, item, initialRoot, globalRoot: globalRoot, logger: _logger);
 		}
 
 		void OnListViewClick(object? sender, RoutedEventArgs e)

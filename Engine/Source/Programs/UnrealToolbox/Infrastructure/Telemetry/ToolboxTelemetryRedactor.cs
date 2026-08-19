@@ -56,6 +56,7 @@ namespace UnrealToolbox
 			"sourceConfigured",
 			"success",
 			"uptimeSeconds",
+			"usesCustomManagedRoot",
 		};
 
 		public static IReadOnlyDictionary<string, object?> RedactProperties(IReadOnlyDictionary<string, object?>? properties)

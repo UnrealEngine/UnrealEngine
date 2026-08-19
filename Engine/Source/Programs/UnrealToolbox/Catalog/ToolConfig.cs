@@ -2,11 +2,16 @@
 
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.Versioning;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.Win32;
 
 namespace UnrealToolbox
 {
+	internal delegate string? PathEnvironmentReader(EnvironmentVariableTarget target);
+	internal delegate (string Value, RegistryValueKind Kind)? AppPathValueReader(RegistryHive hive, RegistryView view, string key);
+
 	/// <summary>
 	/// Configuration for a tool that can be shown in the launcher
 	/// </summary>
@@ -94,6 +99,11 @@ namespace UnrealToolbox
 		/// Windows Installer product code.
 		/// </summary>
 		public string ProductCode { get; set; } = String.Empty;
+
+		/// <summary>
+		/// Windows Installer upgrade code.
+		/// </summary>
+		public string? UpgradeCode { get; set; }
 	}
 
 	/// <summary>
@@ -102,10 +112,42 @@ namespace UnrealToolbox
 	public class ToolInstalledVersionConfig
 	{
 		/// <summary>
-		/// Absolute path to a Windows executable whose file version represents the installed tool version.
+		/// Absolute path or bare executable name whose Windows file version represents the installed tool version.
+		/// Bare executable names are resolved from the tool deployment directory, Windows PATH, and machine App Paths entries.
 		/// Environment variables are expanded before reading the file.
 		/// </summary>
 		public string? WindowsFileVersionPath { get; set; }
+
+		/// <summary>
+		/// Whether the Windows Installer ProductVersion represents the installed tool version.
+		/// </summary>
+		public bool? WindowsMsiProductVersion { get; set; }
+
+		/// <summary>
+		/// Registry declaration for reading an Add or Remove Programs display version.
+		/// </summary>
+		public WindowsArpDisplayVersionConfig? WindowsArpDisplayVersion { get; set; }
+	}
+
+	/// <summary>
+	/// Registry location for reading an Add or Remove Programs display version.
+	/// </summary>
+	public sealed class WindowsArpDisplayVersionConfig
+	{
+		/// <summary>
+		/// Registry hive.
+		/// </summary>
+		public string Hive { get; set; } = String.Empty;
+
+		/// <summary>
+		/// Registry view.
+		/// </summary>
+		public string View { get; set; } = String.Empty;
+
+		/// <summary>
+		/// Registry key.
+		/// </summary>
+		public string Key { get; set; } = String.Empty;
 	}
 
 	/// <summary>
@@ -345,31 +387,64 @@ namespace UnrealToolbox
 		}
 
 		/// <summary>
-		/// Resolves a relative executable from the tool installation directory, then the effective working directory, then the current and persisted Windows PATH entries before leaving it as a bare name for PATH lookup.
+		/// Resolves a relative executable from the tool installation directory, effective working directory, current and persisted Windows PATH entries, then machine App Paths before leaving it as a bare name for PATH lookup.
 		/// </summary>
 		public static string ResolveExecutablePath(string workingDir, string effectiveWorkingDir, string fileName)
+			=> ResolveExistingExecutable(workingDir, effectiveWorkingDir, fileName) ?? fileName;
+
+		internal static string ResolveExecutablePath(string workingDir, string effectiveWorkingDir, string fileName, PathEnvironmentReader pathEnvironmentReader, AppPathValueReader appPathValueReader)
+			=> ResolveExistingExecutable(workingDir, effectiveWorkingDir, fileName, pathEnvironmentReader, appPathValueReader) ?? fileName;
+
+		/// <summary>
+		/// Resolves an existing executable from the deployment, launch working directory, PATH, and Windows App Paths locations.
+		/// </summary>
+		public static string? ResolveExistingExecutable(string deploymentDirectory, string? launchWorkingDirectory, string fileName)
 		{
-			string candidate = Path.Combine(workingDir, fileName);
-			if (File.Exists(candidate))
+			PathEnvironmentReader pathEnvironmentReader = target => Environment.GetEnvironmentVariable("PATH", target);
+			if (OperatingSystem.IsWindows())
 			{
-				return candidate;
+				return ResolveExistingExecutable(deploymentDirectory, launchWorkingDirectory, fileName, pathEnvironmentReader, ReadAppPathValue);
 			}
-
-			candidate = Path.Combine(effectiveWorkingDir, fileName);
-			if (File.Exists(candidate))
-			{
-				return candidate;
-			}
-
-			if (TryResolvePathExecutable(fileName, out string? pathExecutable))
-			{
-				return pathExecutable;
-			}
-
-			return fileName;
+			return ResolveExistingExecutable(deploymentDirectory, launchWorkingDirectory, fileName, pathEnvironmentReader, static (_, _, _) => null);
 		}
 
-		static bool TryResolvePathExecutable(string fileName, [NotNullWhen(true)] out string? executablePath)
+		internal static string? ResolveExistingExecutable(string deploymentDirectory, string? launchWorkingDirectory, string fileName, PathEnvironmentReader pathEnvironmentReader, AppPathValueReader appPathValueReader)
+		{
+			if (TryResolveDirectoryExecutable(deploymentDirectory, fileName, out string? executable))
+			{
+				return executable;
+			}
+			if (launchWorkingDirectory != null && TryResolveDirectoryExecutable(launchWorkingDirectory, fileName, out executable))
+			{
+				return executable;
+			}
+			if (TryResolvePathExecutable(fileName, pathEnvironmentReader, out executable))
+			{
+				return executable;
+			}
+			if (OperatingSystem.IsWindows() && TryResolveAppPathExecutable(fileName, appPathValueReader, out executable))
+			{
+				return executable;
+			}
+			return null;
+		}
+
+		static bool TryResolveDirectoryExecutable(string directory, string fileName, [NotNullWhen(true)] out string? executablePath)
+		{
+			foreach (string executableName in GetExecutableNames(fileName))
+			{
+				string candidate = Path.IsPathFullyQualified(executableName) ? executableName : Path.Combine(directory, executableName);
+				if (Path.IsPathFullyQualified(candidate) && File.Exists(candidate))
+				{
+					executablePath = candidate;
+					return true;
+				}
+			}
+			executablePath = null;
+			return false;
+		}
+
+		static bool TryResolvePathExecutable(string fileName, PathEnvironmentReader pathEnvironmentReader, [NotNullWhen(true)] out string? executablePath)
 		{
 			executablePath = null;
 			if (fileName.Contains('\\', StringComparison.Ordinal) || fileName.Contains('/', StringComparison.Ordinal))
@@ -377,18 +452,16 @@ namespace UnrealToolbox
 				return false;
 			}
 
-			List<string?> pathValues = new List<string?>
-			{
-				Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.Process),
-			};
+			List<EnvironmentVariableTarget> targets = new List<EnvironmentVariableTarget> { EnvironmentVariableTarget.Process };
 			if (OperatingSystem.IsWindows())
 			{
-				pathValues.Add(Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.User));
-				pathValues.Add(Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.Machine));
+				targets.Add(EnvironmentVariableTarget.User);
+				targets.Add(EnvironmentVariableTarget.Machine);
 			}
 
-			foreach (string? pathValue in pathValues)
+			foreach (EnvironmentVariableTarget target in targets)
 			{
+				string? pathValue = pathEnvironmentReader(target);
 				if (String.IsNullOrWhiteSpace(pathValue))
 				{
 					continue;
@@ -396,27 +469,86 @@ namespace UnrealToolbox
 
 				foreach (string rawDirectory in pathValue.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
 				{
-					string directory = rawDirectory.Trim('"');
-					string candidate = Path.Combine(directory, fileName);
-					if (File.Exists(candidate))
+					if (TryResolveDirectoryExecutable(rawDirectory.Trim('"'), fileName, out executablePath))
+					{
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+
+		[SupportedOSPlatform("windows")]
+		static bool TryResolveAppPathExecutable(string fileName, AppPathValueReader appPathValueReader, [NotNullWhen(true)] out string? executablePath)
+		{
+			executablePath = null;
+			if (fileName.Contains('\\', StringComparison.Ordinal) || fileName.Contains('/', StringComparison.Ordinal))
+			{
+				return false;
+			}
+
+			foreach (string executableName in GetExecutableNames(fileName))
+			{
+				foreach ((RegistryHive hive, RegistryView view) in new[]
+				{
+					(RegistryHive.LocalMachine, RegistryView.Registry64),
+					(RegistryHive.LocalMachine, RegistryView.Registry32),
+				})
+				{
+					(string Value, RegistryValueKind Kind)? value = appPathValueReader(hive, view, executableName);
+					if (!value.HasValue)
+					{
+						continue;
+					}
+					(string Value, RegistryValueKind Kind) registryValue = value.Value;
+					if (registryValue.Kind != RegistryValueKind.String && registryValue.Kind != RegistryValueKind.ExpandString)
+					{
+						continue;
+					}
+
+					string candidate = registryValue.Kind == RegistryValueKind.ExpandString ? Environment.ExpandEnvironmentVariables(registryValue.Value) : registryValue.Value;
+					if (candidate.Length >= 2 && candidate[0] == '"' && candidate[^1] == '"')
+					{
+						candidate = candidate[1..^1];
+					}
+					if (Path.IsPathFullyQualified(candidate) && File.Exists(candidate))
 					{
 						executablePath = candidate;
 						return true;
 					}
-
-					if (OperatingSystem.IsWindows() && String.IsNullOrEmpty(Path.GetExtension(fileName)))
-					{
-						candidate = $"{candidate}.exe";
-						if (File.Exists(candidate))
-						{
-							executablePath = candidate;
-							return true;
-						}
-					}
 				}
 			}
-
 			return false;
+		}
+
+		static IEnumerable<string> GetExecutableNames(string fileName)
+		{
+			yield return fileName;
+			if (OperatingSystem.IsWindows() && String.IsNullOrEmpty(Path.GetExtension(fileName)))
+			{
+				yield return $"{fileName}.exe";
+			}
+		}
+
+		[SupportedOSPlatform("windows")]
+		static (string Value, RegistryValueKind Kind)? ReadAppPathValue(RegistryHive hive, RegistryView view, string key)
+		{
+			try
+			{
+				using RegistryKey baseKey = RegistryKey.OpenBaseKey(hive, view);
+				using RegistryKey? appPathKey = baseKey.OpenSubKey($@"Software\Microsoft\Windows\CurrentVersion\App Paths\{key}");
+				if (appPathKey == null)
+				{
+					return null;
+				}
+
+				object? value = appPathKey.GetValue(null, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+				return value is string stringValue ? (stringValue, appPathKey.GetValueKind(null)) : null;
+			}
+			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException || ex is System.Security.SecurityException)
+			{
+				return null;
+			}
 		}
 
 		/// <summary>

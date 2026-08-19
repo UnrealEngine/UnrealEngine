@@ -41,6 +41,21 @@ namespace UnrealToolbox
 		CurrentToolDeploymentInfo? Current { get; }
 
 		/// <summary>
+		/// Whether a fresh install can choose a managed tools root.
+		/// </summary>
+		bool SupportsManagedRootSelection => false;
+
+		/// <summary>
+		/// The retained root for managed deployments, if known.
+		/// </summary>
+		string? ManagedToolsRoot => null;
+
+		/// <summary>
+		/// Error describing an unusable persisted deployment location, if any.
+		/// </summary>
+		string? LifecycleError => null;
+
+		/// <summary>
 		/// Version reported by the installed tool through an opt-in version probe, if available.
 		/// This does not change Toolbox's recorded deployment.
 		/// </summary>
@@ -104,9 +119,36 @@ namespace UnrealToolbox
 		void Install();
 
 		/// <summary>
+		/// Start installing this tool at the requested managed tools root.
+		/// </summary>
+		Task InstallAsync(ManagedToolInstallRequest request)
+		{
+			return Task.FromException(new NotSupportedException("This tool does not support selecting a managed install location."));
+		}
+
+		/// <summary>
 		/// Start uninstalling this tool
 		/// </summary>
 		void Uninstall();
+
+		/// <summary>
+		/// Gets the current deployment when no operation or lifecycle error blocks it and its directory is available and is not a link.
+		/// </summary>
+		bool TryGetOperationDeployment(out CurrentToolDeploymentInfo? deployment)
+		{
+			CurrentToolDeploymentInfo? current = Current;
+			if (Pending is { Failed: false }
+				|| current?.Dir == null
+				|| !String.IsNullOrWhiteSpace(LifecycleError)
+				|| !DirectoryReference.Exists(current.Dir)
+				|| ManagedToolStorage.IsReparsePoint(current.Dir.FullName))
+			{
+				deployment = null;
+				return false;
+			}
+			deployment = current;
+			return true;
+		}
 
 		/// <summary>
 		/// Run this tool when it has one directly runnable launch profile.
@@ -177,6 +219,12 @@ namespace UnrealToolbox
 	public record class ToolSourceInfo(ToolSourceKind Kind, string Detail);
 
 	/// <summary>
+	/// Request for a managed tool installation.
+	/// </summary>
+	/// <param name="ManagedToolsRoot">Root directory where Toolbox manages the tool.</param>
+	public sealed record class ManagedToolInstallRequest(string ManagedToolsRoot);
+
+	/// <summary>
 	/// Information about a particular tool deployment
 	/// </summary>
 	/// <param name="Id">Identifier for the deployment</param>
@@ -188,9 +236,9 @@ namespace UnrealToolbox
 	/// </summary>
 	/// <param name="Id">Identifier for the deployment</param>
 	/// <param name="Version">Version number for this deployment</param>
-	/// <param name="Dir">Directory containing the tool</param>
+	/// <param name="Dir">Directory containing the tool, or null when the recorded deployment location is unavailable.</param>
 	/// <param name="Config">Configuration for the tool</param>
-	public record class CurrentToolDeploymentInfo(ToolDeploymentId Id, string Version, DirectoryReference Dir, ToolConfig Config) : ToolDeploymentInfo(Id, Version);
+	public record class CurrentToolDeploymentInfo(ToolDeploymentId Id, string Version, DirectoryReference? Dir, ToolConfig Config) : ToolDeploymentInfo(Id, Version);
 
 	/// <summary>
 	/// Information about a pending tool installation

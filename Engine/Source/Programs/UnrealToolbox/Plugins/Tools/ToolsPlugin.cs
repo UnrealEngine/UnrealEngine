@@ -12,6 +12,7 @@ namespace UnrealToolbox.Plugins.Tools
 		readonly IToolboxPluginHost _host;
 		readonly IToolCatalog _toolCatalog;
 		readonly ILogger<ToolsPlugin> _logger;
+		readonly Action<ToolCommand, string> _launchCommand;
 
 		public override string Name => "Tools";
 
@@ -20,10 +21,16 @@ namespace UnrealToolbox.Plugins.Tools
 		public IToolCatalog ToolCatalog => _toolCatalog;
 
 		public ToolsPlugin(IToolboxPluginHost host, IToolCatalog toolCatalog, ILogger<ToolsPlugin> logger)
+			: this(host, toolCatalog, logger, static (command, workingDirectory) => command.Launch(workingDirectory))
+		{
+		}
+
+		internal ToolsPlugin(IToolboxPluginHost host, IToolCatalog toolCatalog, ILogger<ToolsPlugin> logger, Action<ToolCommand, string> launchCommand)
 		{
 			_host = host;
 			_toolCatalog = toolCatalog;
 			_logger = logger;
+			_launchCommand = launchCommand;
 		}
 
 		public override bool HasSettingsPage()
@@ -42,14 +49,14 @@ namespace UnrealToolbox.Plugins.Tools
 			{
 				CurrentToolDeploymentInfo? current = item.Current;
 				ToolMenuItem? popupMenu = current?.Config.PopupMenu;
-				if (current != null && popupMenu != null)
+				if (current?.Dir != null && popupMenu != null)
 				{
-					AddMenuItem(contextMenu, popupMenu, item, current.Dir);
+					AddMenuItem(contextMenu, popupMenu, item);
 				}
 			}
 		}
 
-		void AddMenuItem(NativeMenu menu, ToolMenuItem menuItem, IToolCatalogItem tool, EpicGames.Core.DirectoryReference toolDir)
+		void AddMenuItem(NativeMenu menu, ToolMenuItem menuItem, IToolCatalogItem tool)
 		{
 			if (IsSeparator(menuItem.Label))
 			{
@@ -68,24 +75,33 @@ namespace UnrealToolbox.Plugins.Tools
 				NativeMenu childMenu = new NativeMenu();
 				foreach (ToolMenuItem child in menuItem.Children)
 				{
-					AddMenuItem(childMenu, child, tool, toolDir);
+					AddMenuItem(childMenu, child, tool);
 				}
 				nativeItem.Menu = childMenu;
 			}
 			else if (menuItem.Command != null)
 			{
 				ToolCommand command = menuItem.Command;
-				nativeItem.Command = new RelayCommand(() => LaunchMenuCommand(tool, menuItem.Label!, command, toolDir));
+				nativeItem.Command = new AsyncRelayCommand(() => LaunchMenuCommandAsync(tool, menuItem.Label!, command));
 			}
 
 			menu.Items.Add(nativeItem);
 		}
 
-		void LaunchMenuCommand(IToolCatalogItem tool, string label, ToolCommand command, EpicGames.Core.DirectoryReference toolDir)
+		async Task LaunchMenuCommandAsync(IToolCatalogItem tool, string label, ToolCommand command)
 		{
 			try
 			{
-				command.Launch(toolDir.FullName);
+				CurrentToolDeploymentInfo? deployment = await Task.Run(() =>
+				{
+					return tool.TryGetOperationDeployment(out CurrentToolDeploymentInfo? current) ? current : null;
+				});
+				if (deployment?.Dir == null)
+				{
+					return;
+				}
+
+				_launchCommand(command, deployment.Dir.FullName);
 			}
 			catch (Exception ex)
 			{

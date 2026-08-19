@@ -374,13 +374,14 @@
 												<TextBlock Text="{Binding GridTooltip}" TextWrapping="Wrap" TextTrimming="None" MaxLines="0" MaxWidth="600"/>
 											</ToolTip.Tip>
 										</TextBlock>
+										<TextBlock Text="{Binding Status}" FontSize="11" Foreground="{Binding StatusBrush}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" IsVisible="{Binding ShowStatusText}" ToolTip.Tip="{Binding Status}"/>
 											<TextBlock Text="{Binding DependencyText}" FontSize="11" FontStyle="Italic" Foreground="{DynamicResource TextFillColorTertiaryBrush}" IsVisible="{Binding ShowDependencies}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding DependencyText}"/>
 											<TextBlock Text="{Binding RequiredByText}" FontSize="11" FontStyle="Italic" Foreground="{DynamicResource TextFillColorTertiaryBrush}" IsVisible="{Binding ShowRequiredBy}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding RequiredByText}"/>
 										</StackPanel>
 
 										<!-- Badges and version -->
 										<StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0 0 8 0">
-											<Button Classes="StatusBadge" Background="{Binding StatusBrush}" IsVisible="{Binding ShowStatusBadge}" Command="{Binding StatusBadgeCommand}" IsHitTestVisible="{Binding IsStatusBadgeClickable}" ToolTip.Tip="{Binding InstallActionTooltip}" HorizontalAlignment="Right" Margin="0 0 0 2">
+											<Button Classes="StatusBadge" Background="{Binding StatusBrush}" IsVisible="{Binding ShowStatusBadge}" Command="{Binding StatusBadgeCommandAsync}" IsHitTestVisible="{Binding IsStatusBadgeClickable}" ToolTip.Tip="{Binding InstallActionTooltip}" HorizontalAlignment="Right" Margin="0 0 0 2">
 												<TextBlock Text="{Binding StatusText}" Foreground="Black" FontSize="11" FontWeight="SemiBold"/>
 											</Button>
 											<TextBlock Text="{Binding VersionText}" FontSize="11" FontWeight="Light" Foreground="{DynamicResource TextFillColorSecondaryBrush}" HorizontalAlignment="Right" MaxWidth="180" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding VersionTooltip}"/>
@@ -404,7 +405,7 @@
 													<MenuItem Header="{Binding PinBadgeText}" Command="{Binding TogglePin}"/>
 													<MenuItem Header="Run" Command="{Binding Run}" IsVisible="{Binding ShowRun}"/>
 													<MenuItem Header="Open Folder" Command="{Binding OpenFolder}" IsVisible="{Binding ShowOpenFolder}" ToolTip.Tip="{Binding OpenFolderTooltip}"/>
-													<MenuItem Header="Install" Command="{Binding Add}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
+													<MenuItem Header="Install" Command="{Binding AddAsync}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
 													<MenuItem Header="Update" Command="{Binding Update}" IsVisible="{Binding ShowUpdate}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
 													<MenuItem Header="Remove" Command="{Binding Remove}" IsVisible="{Binding ShowRemove}" IsEnabled="{Binding CanRemove}" ToolTip.Tip="{Binding RemoveTooltip}"/>
 													<MenuItem Header="Show Log" Command="{Binding ShowLog}" IsVisible="{Binding ShowStatusLink}"/>
@@ -457,13 +458,13 @@
 				<ItemsControl.DataTemplates>
 					<!-- Tool tile template -->
 					<DataTemplate DataType="local:ToolsWindowItemViewModel">
-						<Border Classes="ToolTile GridCard" ClipToBounds="True" Tapped="OnGridTileTapped" Cursor="Hand">
+						<Border Classes="ToolTile GridCard" ClipToBounds="True" Tapped="OnGridTileTappedAsync" Cursor="Hand">
 							<Border.ContextFlyout>
 								<MenuFlyout>
 									<MenuItem Header="{Binding PinBadgeText}" Command="{Binding TogglePin}"/>
 									<MenuItem Header="Run" Command="{Binding Run}" IsVisible="{Binding ShowRun}"/>
 									<MenuItem Header="Open Folder" Command="{Binding OpenFolder}" IsVisible="{Binding ShowOpenFolder}" ToolTip.Tip="{Binding OpenFolderTooltip}"/>
-									<MenuItem Header="Install" Command="{Binding Add}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
+									<MenuItem Header="Install" Command="{Binding AddAsync}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
 									<MenuItem Header="Update" Command="{Binding Update}" IsVisible="{Binding ShowUpdate}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
 									<MenuItem Header="Remove" Command="{Binding Remove}" IsVisible="{Binding ShowRemove}" IsEnabled="{Binding CanRemove}" ToolTip.Tip="{Binding RemoveTooltip}"/>
 									<MenuItem Header="Show Log" Command="{Binding ShowLog}" IsVisible="{Binding ShowStatusLink}"/>
@@ -483,14 +484,17 @@
 										</Border>
 										<TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" Margin="0 0 30 0"/>
 									</Grid>
-									<TextBlock Grid.Row="2" Text="{Binding Description}" FontSize="11" FontWeight="Light" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" Margin="0 8 0 2">
-										<ToolTip.Tip>
-											<TextBlock Text="{Binding GridTooltip}" TextWrapping="Wrap" TextTrimming="None" MaxLines="0" MaxWidth="600"/>
-										</ToolTip.Tip>
-									</TextBlock>
+									<StackPanel Grid.Row="2" Margin="0 8 0 2">
+										<TextBlock Text="{Binding Description}" FontSize="11" FontWeight="Light" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis">
+											<ToolTip.Tip>
+												<TextBlock Text="{Binding GridTooltip}" TextWrapping="Wrap" TextTrimming="None" MaxLines="0" MaxWidth="600"/>
+											</ToolTip.Tip>
+										</TextBlock>
+										<TextBlock Text="{Binding Status}" FontSize="10" Foreground="{Binding StatusBrush}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" IsVisible="{Binding ShowStatusText}" ToolTip.Tip="{Binding Status}"/>
+									</StackPanel>
 									<TextBlock Grid.Row="3" Text="{Binding VersionText}" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis" Margin="0 0 0 8"/>
 									<Grid Grid.Row="4" ColumnDefinitions="*,Auto">
-										<Button Grid.Column="0" Classes="StatusBadge" Background="{Binding StatusBrush}" IsVisible="{Binding ShowGridBadge}" Command="{Binding StatusBadgeCommand}" IsHitTestVisible="{Binding IsStatusBadgeClickable}" ToolTip.Tip="{Binding InstallActionTooltip}" HorizontalAlignment="Left">
+										<Button Grid.Column="0" Classes="StatusBadge" Background="{Binding StatusBrush}" IsVisible="{Binding ShowGridBadge}" Command="{Binding StatusBadgeCommandAsync}" IsHitTestVisible="{Binding IsStatusBadgeClickable}" ToolTip.Tip="{Binding InstallActionTooltip}" HorizontalAlignment="Left">
 											<TextBlock Text="{Binding StatusText}" Foreground="Black" FontSize="10" FontWeight="SemiBold"/>
 										</Button>
 										<Button Grid.Column="1" Classes="OverflowButton" Margin="6 0 0 0" Content="&#x22EF;">
@@ -499,7 +503,7 @@
 													<MenuItem Header="{Binding PinBadgeText}" Command="{Binding TogglePin}"/>
 													<MenuItem Header="Run" Command="{Binding Run}" IsVisible="{Binding ShowRun}"/>
 													<MenuItem Header="Open Folder" Command="{Binding OpenFolder}" IsVisible="{Binding ShowOpenFolder}" ToolTip.Tip="{Binding OpenFolderTooltip}"/>
-													<MenuItem Header="Install" Command="{Binding Add}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
+													<MenuItem Header="Install" Command="{Binding AddAsync}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
 													<MenuItem Header="Update" Command="{Binding Update}" IsVisible="{Binding ShowUpdate}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
 													<MenuItem Header="Remove" Command="{Binding Remove}" IsVisible="{Binding ShowRemove}" IsEnabled="{Binding CanRemove}" ToolTip.Tip="{Binding RemoveTooltip}"/>
 													<MenuItem Header="Show Log" Command="{Binding ShowLog}" IsVisible="{Binding ShowStatusLink}"/>

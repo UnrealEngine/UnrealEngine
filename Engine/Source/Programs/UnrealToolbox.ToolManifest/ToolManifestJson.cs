@@ -29,8 +29,9 @@ namespace UnrealToolbox
 			DirectoryReference packageDir = file.Directory ?? throw new InvalidDataException($"Tool manifest file has no package directory: {file.FullName}");
 			if (FileReference.Exists(file))
 			{
+				ToolConfig manifestConfig = JsonSerializer.Deserialize<ToolConfig>(FileReference.ReadAllBytes(file), DeserializerOptions) ?? new ToolConfig();
 				MsiInstallerManifest.LoadIfPresent(file, packageDir);
-				return JsonSerializer.Deserialize<ToolConfig>(FileReference.ReadAllBytes(file), DeserializerOptions) ?? new ToolConfig();
+				return manifestConfig;
 			}
 
 			FileReference incomingFile = GetIncomingFile(file);
@@ -39,14 +40,13 @@ namespace UnrealToolbox
 				throw new FileNotFoundException($"Tool manifest does not exist: {file.FullName}", file.FullName);
 			}
 
-			MsiInstallerManifest.LoadIfPresent(incomingFile, packageDir);
-
 			ToolConfig config;
 			try
 			{
 				config = JsonSerializer.Deserialize<ToolConfig>(FileReference.ReadAllBytes(incomingFile), DeserializerOptions) ?? new ToolConfig();
+				MsiInstallerManifest.LoadIfPresent(incomingFile, packageDir);
 			}
-			catch (JsonException exception)
+			catch (Exception exception) when (exception is JsonException || exception is InvalidDataException { InnerException: JsonException })
 			{
 				throw new IOException($"Unable to recover pending tool manifest transaction: {incomingFile.FullName}", exception);
 			}

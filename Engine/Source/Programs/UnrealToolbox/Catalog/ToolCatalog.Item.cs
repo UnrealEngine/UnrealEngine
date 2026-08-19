@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Diagnostics;
-using EpicGames.Core;
 using EpicGames.Horde.Tools;
 
 #nullable enable
@@ -10,7 +9,7 @@ namespace UnrealToolbox
 {
 	partial class ToolCatalog
 	{
-		record class ItemState(string Name, string Description, string? MsiProductId, CurrentToolDeploymentInfo? Current, PendingToolDeploymentInfo? Pending, MarketplaceToolDeployment? LatestMarketplace = null, ToolSourceInfo? MarketplaceSource = null, bool IsPinned = false, int PinOrder = 0, IReadOnlyList<string>? DependencyNames = null, IReadOnlyList<ToolId>? DependencyIds = null, byte[]? MarketplaceIcon = null, string? CurrentMsiProductCode = null, bool CurrentMsiManualInstall = false, bool CurrentMsiRequiresElevation = false, string? ObservedVersion = null);
+		record class ItemState(string Name, string Description, string? MsiProductId, CurrentToolDeploymentInfo? Current, PendingToolDeploymentInfo? Pending, MarketplaceToolDeployment? LatestMarketplace = null, ToolSourceInfo? MarketplaceSource = null, bool IsPinned = false, int PinOrder = 0, IReadOnlyList<string>? DependencyNames = null, IReadOnlyList<ToolId>? DependencyIds = null, byte[]? MarketplaceIcon = null, string? CurrentMsiProductCode = null, bool CurrentMsiManualInstall = false, bool CurrentMsiRequiresElevation = false, string? ObservedVersion = null, string? ManagedToolsRoot = null, string? LifecycleError = null, string? CurrentMsiUpgradeCode = null, MsiInstallContext? CurrentMsiInstallContext = null, string? CurrentMsiUserSid = null, MsiLifecycleIntent? MsiLifecycleIntent = null, bool MsiLifecycleBlocked = false, bool IsManifestMsi = false, bool HasValidManifestMsiPolicy = false);
 
 		[DebuggerDisplay("{Id}")]
 		class Item : IToolProfileCatalogItem
@@ -35,6 +34,11 @@ namespace UnrealToolbox
 			ToolDeploymentInfo? IToolCatalogItem.Latest => _mainThreadLatest;
 			bool IToolCatalogItem.IsInstallReady => _mainThreadState.LatestMarketplace?.IsCached == false;
 			CurrentToolDeploymentInfo? IToolCatalogItem.Current => _mainThreadState.Current;
+			bool IToolCatalogItem.SupportsManagedRootSelection => _mainThreadState.MarketplaceSource != null
+				&& _mainThreadState.MarketplaceSource.Kind != ToolSourceKind.UnrealGameSync
+				&& !Id.ToString().StartsWith("local-", StringComparison.OrdinalIgnoreCase);
+			string? IToolCatalogItem.ManagedToolsRoot => _mainThreadState.ManagedToolsRoot;
+			string? IToolCatalogItem.LifecycleError => _mainThreadState.LifecycleError;
 			string? IToolCatalogItem.ObservedVersion => _mainThreadState.ObservedVersion;
 			PendingToolDeploymentInfo? IToolCatalogItem.Pending => _mainThreadState.Pending;
 			ToolSourceInfo? IToolCatalogItem.Source => _mainThreadSource;
@@ -79,7 +83,7 @@ namespace UnrealToolbox
 
 			static IReadOnlyList<ToolExtensionInfo> CreateToolExtensionInfos(ToolId toolId, string toolName, CurrentToolDeploymentInfo? current)
 			{
-				if (current == null)
+				if (current is not { Dir: not null })
 				{
 					return Array.Empty<ToolExtensionInfo>();
 				}
@@ -90,7 +94,6 @@ namespace UnrealToolbox
 					return Array.Empty<ToolExtensionInfo>();
 				}
 
-				DirectoryReference toolDir = current.Dir;
 				List<ToolExtensionInfo> extensions = new List<ToolExtensionInfo>();
 				foreach (ToolExtensionConfig config in configs)
 				{
@@ -107,7 +110,7 @@ namespace UnrealToolbox
 					{
 						ToolId = toolId,
 						ToolName = toolName,
-						ToolDir = toolDir,
+						ToolDir = current.Dir,
 						Host = host,
 						Kind = kind,
 						Id = id,
@@ -151,20 +154,21 @@ namespace UnrealToolbox
 			public void Cancel()
 				=> _catalog.CancelDeployment(this, _mainThreadState.Pending?.Deployment);
 
-			// Installing or uninstalling changes the pending task state immediately, and anyone copying the pending state will always see the value of that state.
-			// UI things may wait on that state, and will get notified from that state.
-			// So we should basically post a notice to the main thread to say we've queued up the next state.
-
 			public void Install()
+				=> _catalog.QueueMarketplaceDeployment(this, null);
+
+			Task IToolCatalogItem.InstallAsync(ManagedToolInstallRequest request)
 			{
-				if (_mainThreadState.LatestMarketplace != null)
-				{
-					_catalog.UpdateMarketplaceDeployment(this, _mainThreadState.LatestMarketplace);
-				}
+				TaskCompletionSource queueCompletion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				_catalog.QueueMarketplaceDeployment(this, request, queueCompletion);
+				return queueCompletion.Task;
 			}
 
 			public void Uninstall()
 				=> _catalog.QueueUninstall(this);
+
+			bool IToolCatalogItem.TryGetOperationDeployment(out CurrentToolDeploymentInfo? deployment)
+				=> _catalog.TryGetOperationDeployment(this, out deployment);
 
 			public void Run()
 				=> _catalog.RunTool(this);

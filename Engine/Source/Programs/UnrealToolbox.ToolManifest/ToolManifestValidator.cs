@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Core;
+using System.Text.RegularExpressions;
 
 namespace UnrealToolbox
 {
@@ -12,41 +13,100 @@ namespace UnrealToolbox
 		/// <summary>
 		/// Validates a manifest.
 		/// </summary>
-		public static ToolManifestValidationResult Validate(ToolConfig config, DirectoryReference? packageDir)
+		public static ToolManifestValidationResult Validate(ToolConfig config, DirectoryReference? packageDir, string? marketplaceVersion = null)
 		{
 			ToolManifestValidationResult result = new ToolManifestValidationResult();
 			ValidateRelativeFile(config.Icon, "icon", packageDir, required: false, result);
-			ValidateInstalledVersion(config.InstalledVersion, result);
+			ValidateInstalledVersion(config, marketplaceVersion, result);
 			ValidateRunCommand(config.RunCommand, "runCommand", result);
 			ValidateExtensions(config.ToolExtensions, packageDir, result);
 			return result;
 		}
 
-		static void ValidateInstalledVersion(ToolInstalledVersionConfig? installedVersion, ToolManifestValidationResult result)
+		static void ValidateInstalledVersion(ToolConfig config, string? marketplaceVersion, ToolManifestValidationResult result)
 		{
+			ToolInstalledVersionConfig? installedVersion = config.InstalledVersion;
 			if (installedVersion == null)
 			{
 				return;
 			}
 
-			string? windowsFileVersionPath = installedVersion.WindowsFileVersionPath;
+			int authorityCount = 0;
+			authorityCount += installedVersion.WindowsFileVersionPath != null ? 1 : 0;
+			authorityCount += installedVersion.WindowsMsiProductVersion.HasValue ? 1 : 0;
+			authorityCount += installedVersion.WindowsArpDisplayVersion != null ? 1 : 0;
+			if (authorityCount != 1)
+			{
+				result.AddError("installedVersion", "Exactly one installed-version authority is required.");
+				return;
+			}
+
+			if (installedVersion.WindowsFileVersionPath != null)
+			{
+				ValidateWindowsFileVersionPath(installedVersion.WindowsFileVersionPath, result);
+				return;
+			}
+
+			if (installedVersion.WindowsMsiProductVersion.HasValue)
+			{
+				ValidateWindowsMsiProductVersion(config.Installer, installedVersion.WindowsMsiProductVersion.Value, marketplaceVersion, result);
+				return;
+			}
+
+			ValidateWindowsArpDisplayVersion(installedVersion.WindowsArpDisplayVersion!, result);
+		}
+
+		static void ValidateWindowsFileVersionPath(string windowsFileVersionPath, ToolManifestValidationResult result)
+		{
 			ValidateRequired(windowsFileVersionPath, "installedVersion.windowsFileVersionPath", result);
-			if (!OperatingSystem.IsWindows()
-				|| String.IsNullOrWhiteSpace(windowsFileVersionPath)
+			if (String.IsNullOrWhiteSpace(windowsFileVersionPath)
 				|| !String.Equals(windowsFileVersionPath, windowsFileVersionPath.Trim(), StringComparison.Ordinal))
 			{
 				return;
 			}
 
-			if (!Path.IsPathFullyQualified(windowsFileVersionPath)
-				&& !HasEnvironmentVariablePrefix(windowsFileVersionPath))
+			string validationPath = Regex.Replace(windowsFileVersionPath, "%[^%]+%", match => match.Index == 0 ? @"C:\Environment" : "Environment", RegexOptions.CultureInvariant);
+			if (IsFullyQualifiedWindowsPath(validationPath)
+				|| (!validationPath.Contains('\\') && !validationPath.Contains('/') && validationPath.IndexOf(':') < 0))
 			{
-				result.AddError("installedVersion.windowsFileVersionPath", "Path must be an absolute Windows path or begin with an environment variable.");
+				return;
+			}
+
+			result.AddError("installedVersion.windowsFileVersionPath", "Path must be an absolute Windows path, an environment-expanded path, or a bare executable name.");
+		}
+
+		static void ValidateWindowsMsiProductVersion(ToolInstallerConfig? installer, bool authority, string? marketplaceVersion, ToolManifestValidationResult result)
+		{
+			if (!authority)
+			{
+				result.AddError("installedVersion.windowsMsiProductVersion", "Value must be true.");
+			}
+			if (installer == null || !String.Equals(installer.Type, "msi", StringComparison.Ordinal))
+			{
+				result.AddError("installedVersion.windowsMsiProductVersion", "MSI ProductVersion requires an installer type of 'msi'.");
+			}
+			if (marketplaceVersion != null && !MsiProductVersion.IsValid(marketplaceVersion))
+			{
+				result.AddError("installedVersion.windowsMsiProductVersion", "Marketplace version must be a valid MSI ProductVersion.");
 			}
 		}
 
-		static bool HasEnvironmentVariablePrefix(string path)
-			=> path.Length > 2 && path[0] == '%' && path.IndexOf('%', 1) > 1;
+		static void ValidateWindowsArpDisplayVersion(WindowsArpDisplayVersionConfig config, ToolManifestValidationResult result)
+		{
+			ValidateRequired(config.Hive, "installedVersion.windowsArpDisplayVersion.hive", result);
+			ValidateRequired(config.View, "installedVersion.windowsArpDisplayVersion.view", result);
+			ValidateRequired(config.Key, "installedVersion.windowsArpDisplayVersion.key", result);
+			if (!String.Equals(config.Hive, "currentUser", StringComparison.Ordinal)
+				&& !String.Equals(config.Hive, "localMachine", StringComparison.Ordinal))
+			{
+				result.AddError("installedVersion.windowsArpDisplayVersion.hive", "Hive must be currentUser or localMachine.");
+			}
+			if (!String.Equals(config.View, "registry32", StringComparison.Ordinal)
+				&& !String.Equals(config.View, "registry64", StringComparison.Ordinal))
+			{
+				result.AddError("installedVersion.windowsArpDisplayVersion.view", "View must be registry32 or registry64.");
+			}
+		}
 
 		static void ValidateRunCommand(ToolCommand? command, string basePath, ToolManifestValidationResult result)
 		{
@@ -335,6 +395,13 @@ namespace UnrealToolbox
 			string normalizedPath = path.Replace('\\', '/');
 			return normalizedPath.StartsWith("/", StringComparison.Ordinal)
 				|| (normalizedPath.Length >= 2 && Char.IsAsciiLetter(normalizedPath[0]) && normalizedPath[1] == ':');
+		}
+
+		static bool IsFullyQualifiedWindowsPath(string path)
+		{
+			string normalizedPath = path.Replace('/', '\\');
+			return normalizedPath.StartsWith(@"\\", StringComparison.Ordinal)
+				|| (normalizedPath.Length >= 3 && Char.IsAsciiLetter(normalizedPath[0]) && normalizedPath[1] == ':' && normalizedPath[2] == '\\');
 		}
 	}
 }

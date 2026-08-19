@@ -42,6 +42,7 @@ namespace UnrealToolbox
 			WriteBooleanProperty(writer, "requiresElevation", "Whether the install or uninstall for this tool needs administrator or root privileges.");
 			WriteBooleanProperty(writer, "hidden", "Whether the install or uninstall process window should be hidden.");
 			WriteStringProperty(writer, "icon", "Relative path to an image displayed for this tool in the catalog UI.");
+			WriteInstallerProperty(writer);
 			WriteInstalledVersionProperty(writer);
 			WriteToolCommandProperty(writer, "installCommand", "Command to run when installing.");
 			WriteToolCommandProperty(writer, "updateCommand", "Command to run when updating in place.");
@@ -49,11 +50,49 @@ namespace UnrealToolbox
 			WriteRunCommandProperty(writer);
 			WriteToolExtensionsProperty(writer);
 			writer.WriteEndObject();
+			WriteInstallerDependencies(writer);
+
+			writer.WriteStartObject("if");
+			writer.WriteStartArray("required");
+			writer.WriteStringValue("installedVersion");
+			writer.WriteEndArray();
+			writer.WriteStartObject("properties");
+			writer.WriteStartObject("installedVersion");
+			writer.WriteStartArray("required");
+			writer.WriteStringValue("windowsMsiProductVersion");
+			writer.WriteEndArray();
+			writer.WriteStartObject("properties");
+			writer.WriteStartObject("windowsMsiProductVersion");
+			writer.WriteBoolean("const", true);
+			writer.WriteEndObject();
+			writer.WriteEndObject();
+			writer.WriteEndObject();
+			writer.WriteEndObject();
+			writer.WriteEndObject();
+
+			writer.WriteStartObject("then");
+			writer.WriteStartArray("required");
+			writer.WriteStringValue("installer");
+			writer.WriteEndArray();
+			writer.WriteStartObject("properties");
+			writer.WriteStartObject("installer");
+			writer.WriteStartArray("required");
+			writer.WriteStringValue("type");
+			writer.WriteEndArray();
+			writer.WriteStartObject("properties");
+			writer.WriteStartObject("type");
+			writer.WriteString("const", "msi");
+			writer.WriteEndObject();
+			writer.WriteEndObject();
+			writer.WriteEndObject();
+			writer.WriteEndObject();
+			writer.WriteEndObject();
 
 			writer.WriteStartObject("$defs");
 			WriteToolCommandDefinition(writer, "toolCommand", includeProfileName: false, includeWorkspaceTool: false);
 			WriteToolCommandDefinition(writer, "workspaceToolCommand", includeProfileName: true, includeWorkspaceTool: true);
 			WriteToolCommandDefinition(writer, "launchProfile", includeProfileName: true, includeWorkspaceTool: false);
+			WriteInstallerDefinition(writer);
 			WriteInstalledVersionDefinition(writer);
 			WriteToolMenuItemDefinition(writer);
 			WriteToolExtensionDefinition(writer);
@@ -91,6 +130,37 @@ namespace UnrealToolbox
 			writer.WriteStartObject("installedVersion");
 			writer.WriteString("description", "Optional declaration for reading the version of an externally updated installation.");
 			writer.WriteString("$ref", "#/$defs/installedVersion");
+			writer.WriteEndObject();
+		}
+
+		static void WriteInstallerProperty(Utf8JsonWriter writer)
+		{
+			writer.WriteStartObject("installer");
+			writer.WriteString("description", "Optional Windows Installer package declaration for this tool.");
+			writer.WriteString("$ref", "#/$defs/installer");
+			writer.WriteEndObject();
+		}
+
+		static void WriteInstallerDependencies(Utf8JsonWriter writer)
+		{
+			writer.WriteStartObject("dependentSchemas");
+			writer.WriteStartObject("installer");
+			writer.WriteStartArray("required");
+			writer.WriteStringValue("runCommand");
+			writer.WriteEndArray();
+			writer.WriteStartObject("not");
+			writer.WriteStartArray("anyOf");
+			foreach (string command in new[] { "installCommand", "updateCommand", "uninstallCommand" })
+			{
+				writer.WriteStartObject();
+				writer.WriteStartArray("required");
+				writer.WriteStringValue(command);
+				writer.WriteEndArray();
+				writer.WriteEndObject();
+			}
+			writer.WriteEndArray();
+			writer.WriteEndObject();
+			writer.WriteEndObject();
 			writer.WriteEndObject();
 		}
 
@@ -202,21 +272,114 @@ namespace UnrealToolbox
 			writer.WriteEndObject();
 		}
 
+		static void WriteInstallerDefinition(Utf8JsonWriter writer)
+		{
+			const string MsiCodePattern = @"^(?!\{?0{8}-0{4}-0{4}-0{4}-0{12}\}?(?![\s\S]))(?:[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}|\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\})(?![\s\S])";
+			writer.WriteStartObject("installer");
+			writer.WriteString("type", "object");
+			writer.WriteBoolean("additionalProperties", false);
+			writer.WriteStartArray("required");
+			writer.WriteStringValue("type");
+			writer.WriteStringValue("path");
+			writer.WriteStringValue("productCode");
+			writer.WriteEndArray();
+			writer.WriteStartObject("properties");
+			writer.WriteStartObject("type");
+			writer.WriteString("const", "msi");
+			writer.WriteString("description", "Installer type.");
+			writer.WriteEndObject();
+			writer.WriteStartObject("path");
+			writer.WriteString("type", "string");
+			writer.WriteString("pattern", @"^(?!/)(?!.*:)(?!.*\\)(?!.*(?:^|/)\.\.[ .]*(?:/|(?![\s\S])))(?=.*\S).*\.msi(?![\s\S])");
+			writer.WriteString("description", "Contained relative path to the installer package, using forward slashes and a lowercase .msi extension.");
+			writer.WriteEndObject();
+			writer.WriteStartObject("productCode");
+			writer.WriteString("type", "string");
+			writer.WriteString("pattern", MsiCodePattern);
+			writer.WriteString("description", "Windows Installer product code in D or braced B GUID format.");
+			writer.WriteEndObject();
+			writer.WriteStartObject("upgradeCode");
+			writer.WriteString("type", "string");
+			writer.WriteString("pattern", MsiCodePattern);
+			writer.WriteString("description", "Optional Windows Installer upgrade code in D or braced B GUID format.");
+			writer.WriteEndObject();
+			writer.WriteEndObject();
+			writer.WriteEndObject();
+		}
+
 		static void WriteInstalledVersionDefinition(Utf8JsonWriter writer)
 		{
 			writer.WriteStartObject("installedVersion");
 			writer.WriteString("type", "object");
 			writer.WriteBoolean("additionalProperties", false);
-			writer.WriteStartArray("required");
-			writer.WriteStringValue("windowsFileVersionPath");
-			writer.WriteEndArray();
 			writer.WriteStartObject("properties");
 			writer.WriteStartObject("windowsFileVersionPath");
 			writer.WriteString("type", "string");
 			writer.WriteNumber("minLength", 1);
-			writer.WriteString("description", "Absolute path to a Windows executable whose file version represents the installed tool version. Environment variables are expanded before reading the file.");
+			writer.WriteString("description", "Absolute or environment-expanded path to a Windows executable, or a bare executable name, whose file version represents the installed tool version.");
+			writer.WriteEndObject();
+			writer.WriteStartObject("windowsMsiProductVersion");
+			writer.WriteString("type", "boolean");
+			writer.WriteString("description", "Whether the Windows Installer ProductVersion represents the installed tool version.");
+			writer.WriteEndObject();
+			writer.WriteStartObject("windowsArpDisplayVersion");
+			writer.WriteString("type", "object");
+			writer.WriteBoolean("additionalProperties", false);
+			writer.WriteStartArray("required");
+			writer.WriteStringValue("hive");
+			writer.WriteStringValue("view");
+			writer.WriteStringValue("key");
+			writer.WriteEndArray();
+			writer.WriteStartObject("properties");
+			WriteEnumProperty(writer, "hive", "Registry hive.", new[] { "currentUser", "localMachine" });
+			WriteEnumProperty(writer, "view", "Registry view.", new[] { "registry32", "registry64" });
+			WriteStringProperty(writer, "key", "Registry key.");
 			writer.WriteEndObject();
 			writer.WriteEndObject();
+			writer.WriteEndObject();
+			writer.WriteStartArray("oneOf");
+			writer.WriteStartObject();
+			writer.WriteStartArray("required");
+			writer.WriteStringValue("windowsFileVersionPath");
+			writer.WriteEndArray();
+			WriteInstalledVersionAuthorityExclusions(writer, "windowsMsiProductVersion", "windowsArpDisplayVersion");
+			writer.WriteEndObject();
+			writer.WriteStartObject();
+			writer.WriteStartArray("required");
+			writer.WriteStringValue("windowsMsiProductVersion");
+			writer.WriteEndArray();
+			writer.WriteStartObject("properties");
+			writer.WriteStartObject("windowsMsiProductVersion");
+			writer.WriteBoolean("const", true);
+			writer.WriteEndObject();
+			writer.WriteEndObject();
+			WriteInstalledVersionAuthorityExclusions(writer, "windowsFileVersionPath", "windowsArpDisplayVersion");
+			writer.WriteEndObject();
+			writer.WriteStartObject();
+			writer.WriteStartArray("required");
+			writer.WriteStringValue("windowsArpDisplayVersion");
+			writer.WriteEndArray();
+			WriteInstalledVersionAuthorityExclusions(writer, "windowsFileVersionPath", "windowsMsiProductVersion");
+			writer.WriteEndObject();
+			writer.WriteEndArray();
+			writer.WriteEndObject();
+		}
+
+		static void WriteInstalledVersionAuthorityExclusions(Utf8JsonWriter writer, string first, string second)
+		{
+			writer.WriteStartObject("not");
+			writer.WriteStartArray("anyOf");
+			writer.WriteStartObject();
+			writer.WriteStartArray("required");
+			writer.WriteStringValue(first);
+			writer.WriteEndArray();
+			writer.WriteEndObject();
+			writer.WriteStartObject();
+			writer.WriteStartArray("required");
+			writer.WriteStringValue(second);
+			writer.WriteEndArray();
+			writer.WriteEndObject();
+			writer.WriteEndArray();
 			writer.WriteEndObject();
 		}
 

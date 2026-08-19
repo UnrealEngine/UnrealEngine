@@ -10,7 +10,9 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
@@ -20,6 +22,7 @@ using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Tools;
 using FluentAvalonia.Styling;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace UnrealToolbox.Tests
@@ -290,6 +293,201 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
+		public async Task GridTileInstallIgnoresRepeatedTapWhileAwaitingManagedLocationDialog()
+		{
+			LayoutToolCatalogItem item = CreateInstallableToolItem("layout-managed-install");
+			TaskCompletionSource<ManagedToolInstallRequest?> dialogCompletion = new TaskCompletionSource<ManagedToolInstallRequest?>(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource<ManagedToolInstallRequest?> installCompletion = new TaskCompletionSource<ManagedToolInstallRequest?>(TaskCreationOptions.RunContinuationsAsynchronously);
+			item.InstallCompletion = installCompletion;
+			int dialogCalls = 0;
+			using ToolsWindowItemViewModel toolItem = new ToolsWindowItemViewModel(item, new LayoutToolCatalog(), _ =>
+			{
+				dialogCalls++;
+				return dialogCompletion.Task;
+			});
+			using ToolsView toolsView = new ToolsView();
+			ToolsWindowViewModel viewModel = new ToolsWindowViewModel { IsGridView = true };
+			toolsView.DataContext = viewModel;
+			viewModel.FlattenedGridItems.Add(toolItem);
+
+			Window? window = null;
+			try
+			{
+				window = ShowWindow(toolsView);
+				Border tile = Assert.Single(GetVisibleToolTiles(toolsView));
+				Tap(window, tile);
+				Tap(window, tile);
+				Assert.Equal(1, dialogCalls);
+				Assert.Equal(0, item.InstallCalls);
+
+				ManagedToolInstallRequest expected = new ManagedToolInstallRequest(Path.Combine(Path.GetTempPath(), "grid-managed-tools"));
+				dialogCompletion.SetResult(expected);
+				Assert.Equal(expected, await installCompletion.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.Equal(1, item.InstallCalls);
+			}
+			finally
+			{
+				window?.Close();
+				viewModel.Dispose();
+			}
+		}
+
+		[AvaloniaFact]
+		public async Task GridTileCancelledInstallQueuesNothing()
+		{
+			LayoutToolCatalogItem item = CreateInstallableToolItem("layout-managed-cancel");
+			TaskCompletionSource<bool> dialogCompletion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			using ToolsWindowItemViewModel toolItem = new ToolsWindowItemViewModel(item, new LayoutToolCatalog(), _ =>
+			{
+				dialogCompletion.TrySetResult(true);
+				return Task.FromResult<ManagedToolInstallRequest?>(null);
+			});
+			using ToolsView toolsView = new ToolsView();
+			ToolsWindowViewModel viewModel = new ToolsWindowViewModel { IsGridView = true };
+			toolsView.DataContext = viewModel;
+			viewModel.FlattenedGridItems.Add(toolItem);
+
+			Window? window = null;
+			try
+			{
+				window = ShowWindow(toolsView);
+				Border tile = Assert.Single(GetVisibleToolTiles(toolsView));
+				Tap(window, tile);
+				await dialogCompletion.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+				Assert.Equal(0, item.InstallCalls);
+			}
+			finally
+			{
+				window?.Close();
+				viewModel.Dispose();
+			}
+		}
+
+		[AvaloniaFact]
+		public async Task GridTileUpdateUsesExistingRootWithoutDialog()
+		{
+			LayoutProfileToolCatalogItem item = CreateInstallableProfileToolItem("layout-managed-update");
+			TaskCompletionSource<ManagedToolInstallRequest?> installCompletion = new TaskCompletionSource<ManagedToolInstallRequest?>(TaskCreationOptions.RunContinuationsAsynchronously);
+			item.InstallCompletion = installCompletion;
+			item.Current = new CurrentToolDeploymentInfo(
+				new ToolDeploymentId(BinaryId.Parse("000000000000000000000010")),
+				"1.0",
+				new DirectoryReference(Path.GetTempPath()),
+				new ToolConfig { RunCommand = new ToolCommand { FileName = "Tool.exe" } });
+			bool dialogCalled = false;
+			using ToolsWindowItemViewModel toolItem = new ToolsWindowItemViewModel(item, new LayoutToolCatalog(), _ =>
+			{
+				dialogCalled = true;
+				return Task.FromResult<ManagedToolInstallRequest?>(null);
+			});
+			using ToolsView toolsView = new ToolsView();
+			ToolsWindowViewModel viewModel = new ToolsWindowViewModel { IsGridView = true };
+			toolsView.DataContext = viewModel;
+			viewModel.FlattenedGridItems.Add(toolItem);
+
+			Window? window = null;
+			try
+			{
+				window = ShowWindow(toolsView);
+				Border tile = Assert.Single(GetVisibleToolTiles(toolsView));
+				Assert.False(toolItem.ShowSecondaryBadge);
+				Assert.Equal("Update", toolItem.StatusText);
+				Tap(window, tile);
+				await installCompletion.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+				Assert.False(dialogCalled);
+				Assert.Equal(1, item.InstallCalls);
+				Assert.Equal(0, item.InstallAsyncCalls);
+			}
+			finally
+			{
+				window?.Close();
+				viewModel.Dispose();
+			}
+		}
+
+		[AvaloniaFact]
+		public async Task AlwaysUseGlobalFolderRetainsKnownPerToolRootForReinstall()
+		{
+			string temporaryDirectory = Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(AlwaysUseGlobalFolderRetainsKnownPerToolRootForReinstall), Guid.NewGuid().ToString("N"));
+			string retainedRoot = Path.Combine(temporaryDirectory, "RetainedRoot");
+			JsonConfig<GeneralSettings> generalSettings = new JsonConfig<GeneralSettings>(new FileReference(Path.Combine(temporaryDirectory, "GeneralSettings.json")));
+			generalSettings.Current.ManagedToolsRoot = Path.Combine(temporaryDirectory, "GlobalRoot");
+			generalSettings.Current.AlwaysUseGlobalManagedToolsRoot = true;
+			JsonConfig<ToolsSettings> toolsSettings = new JsonConfig<ToolsSettings>(new FileReference(Path.Combine(temporaryDirectory, "ToolsSettings.json")));
+			IToolboxTelemetry telemetry = new NullToolboxTelemetry("test-session");
+			using ServiceProvider services = new ServiceCollection()
+				.AddLogging()
+				.AddSingleton<IToolCatalog>(new LayoutToolCatalog())
+				.AddSingleton<IToolLaunchSettingsService>(_ => NullToolLaunchSettingsService.Instance)
+				.AddSingleton<IToolExtensionManager>(_ => NullToolExtensionManager.Instance)
+				.AddSingleton(generalSettings)
+				.AddSingleton(toolsSettings)
+				.AddSingleton(telemetry)
+				.AddSingleton(new ToolboxTelemetryEventBuilder(telemetry.SessionId, "test", "test"))
+				.BuildServiceProvider();
+			using ToolsView toolsView = new ToolsView(services);
+			LayoutToolCatalogItem item = CreateInstallableToolItem("layout-managed-reinstall");
+			item.ManagedToolsRoot = retainedRoot;
+
+			ManagedToolInstallRequest request = Assert.IsType<ManagedToolInstallRequest>(await toolsView.ShowManagedToolInstallDialogAsync(item));
+
+			Assert.Equal(retainedRoot, request.ManagedToolsRoot);
+		}
+
+		[AvaloniaFact]
+		public async Task GridTileInstallExceptionDoesNotEscapeEventHandler()
+		{
+			LayoutToolCatalogItem item = CreateInstallableToolItem("layout-managed-failure");
+			TaskCompletionSource<ManagedToolInstallRequest?> installCompletion = new TaskCompletionSource<ManagedToolInstallRequest?>(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource installResult = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			item.InstallCompletion = installCompletion;
+			item.InstallTask = installResult.Task;
+			ManagedToolInstallRequest request = new ManagedToolInstallRequest(Path.Combine(Path.GetTempPath(), "grid-managed-failure"));
+			using ToolsWindowItemViewModel toolItem = new ToolsWindowItemViewModel(item, new LayoutToolCatalog(), _ => Task.FromResult<ManagedToolInstallRequest?>(request));
+			using ToolsView toolsView = new ToolsView();
+			ToolsWindowViewModel viewModel = new ToolsWindowViewModel { IsGridView = true };
+			toolsView.DataContext = viewModel;
+			viewModel.FlattenedGridItems.Add(toolItem);
+
+			Window? window = null;
+			try
+			{
+				window = ShowWindow(toolsView);
+				Border tile = Assert.Single(GetVisibleToolTiles(toolsView));
+				Tap(window, tile);
+
+				Assert.Equal(request, await installCompletion.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+				Assert.False(tile.IsHitTestVisible);
+				TaskCompletionSource handlerCompletion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				void OnTilePropertyChanged(object? _, AvaloniaPropertyChangedEventArgs args)
+				{
+					if (args.Property == InputElement.IsHitTestVisibleProperty && tile.IsHitTestVisible)
+					{
+						handlerCompletion.TrySetResult();
+					}
+				}
+				tile.PropertyChanged += OnTilePropertyChanged;
+				try
+				{
+					installResult.TrySetException(new InvalidOperationException("Expected install failure."));
+					await handlerCompletion.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				}
+				finally
+				{
+					tile.PropertyChanged -= OnTilePropertyChanged;
+				}
+				Assert.Equal(1, item.InstallCalls);
+			}
+			finally
+			{
+				window?.Close();
+				viewModel.Dispose();
+			}
+		}
+
+		[AvaloniaFact]
 		public void ToolExtensionListCardsReserveTwoDescriptionLines()
 		{
 			const string shortDescriptionText = "Short extension description.";
@@ -357,6 +555,45 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
+		public void FailedToolCardShowsFailureReason()
+		{
+			const string failureMessage = "A Build Storage Tool process is still running. Close it and retry.";
+			ToolDeploymentInfo deployment = new ToolDeploymentInfo(
+				new ToolDeploymentId(BinaryId.Parse("000000000000000000000002")),
+				"2.0");
+			LayoutToolCatalogItem item = new LayoutToolCatalogItem
+			{
+				Id = new ToolId("layout-tool-failed"),
+				Name = "Build Storage Tool",
+				Description = "Tool card description.",
+				Latest = deployment,
+				Pending = new PendingToolDeploymentInfo(true, failureMessage, deployment, ShowLogLink: true),
+			};
+			using ToolsWindowItemViewModel toolItem = new ToolsWindowItemViewModel(item, new LayoutToolCatalog());
+			using ToolsView toolsView = new ToolsView();
+			ToolsWindowViewModel viewModel = new ToolsWindowViewModel();
+			toolsView.DataContext = viewModel;
+			viewModel.FilteredItems.Add(toolItem);
+
+			Window? window = null;
+			try
+			{
+				window = ShowWindow(toolsView);
+				Border card = Assert.Single(GetVisibleToolCards(toolsView));
+				Assert.Contains(card.GetVisualDescendants().OfType<TextBlock>(), textBlock => textBlock.IsVisible && textBlock.Text == failureMessage);
+				Button retryButton = card.GetVisualDescendants().OfType<Button>()
+					.Single(button => button.IsVisible && button.Classes.Contains("StatusBadge"));
+				Assert.True(retryButton.IsHitTestVisible);
+				Assert.Contains(retryButton.GetVisualDescendants().OfType<TextBlock>(), textBlock => textBlock.IsVisible && textBlock.Text == "Retry");
+			}
+			finally
+			{
+				window?.Close();
+				viewModel.Dispose();
+			}
+		}
+
+		[AvaloniaFact]
 		public void ToolListAlignsStatusAndVersionRightEdgesWhenRunActionIsShown()
 		{
 			using ToolsWindowItemViewModel readyToInstall = CreateToolItem(
@@ -389,9 +626,9 @@ namespace UnrealToolbox.Tests
 				Button installedPill = cards[1].GetVisualDescendants().OfType<Button>()
 					.Single(button => button.IsVisible && button.Classes.Contains("StatusBadge"));
 				TextBlock installVersion = cards[0].GetVisualDescendants().OfType<TextBlock>()
-					.Single(textBlock => textBlock.Text == readyToInstall.VersionText);
+					.Single(textBlock => textBlock.IsVisible && textBlock.Text == readyToInstall.VersionText);
 				TextBlock installedVersion = cards[1].GetVisualDescendants().OfType<TextBlock>()
-					.Single(textBlock => textBlock.Text == installed.VersionText);
+					.Single(textBlock => textBlock.IsVisible && textBlock.Text == installed.VersionText);
 
 				Assert.Equal(GetHorizontalRight(installPill, toolsView), GetHorizontalRight(installedPill, toolsView), 2);
 				Assert.Equal(GetHorizontalRight(installVersion, toolsView), GetHorizontalRight(installedVersion, toolsView), 2);
@@ -592,6 +829,30 @@ namespace UnrealToolbox.Tests
 			return new ToolsWindowItemViewModel(item, new LayoutToolCatalog());
 		}
 
+		static LayoutToolCatalogItem CreateInstallableToolItem(string id)
+		{
+			return new LayoutToolCatalogItem
+			{
+				Id = new ToolId(id),
+				Name = "Layout tool",
+				Description = "Tool card description.",
+				Latest = new ToolDeploymentInfo(new ToolDeploymentId(BinaryId.Parse("000000000000000000000011")), "2.0"),
+				SupportsManagedRootSelection = true,
+			};
+		}
+
+		static LayoutProfileToolCatalogItem CreateInstallableProfileToolItem(string id)
+		{
+			return new LayoutProfileToolCatalogItem
+			{
+				Id = new ToolId(id),
+				Name = "Layout tool",
+				Description = "Tool card description.",
+				Latest = new ToolDeploymentInfo(new ToolDeploymentId(BinaryId.Parse("000000000000000000000011")), "2.0"),
+				SupportsManagedRootSelection = true,
+			};
+		}
+
 		static ToolExtensionItemViewModel CreateExtensionItem(string id, string description, string policy = "optional", string management = "guide")
 			=> new ToolExtensionItemViewModel(CreateTemplateExtension(id, description, policy, management), NullToolExtensionManager.Instance);
 
@@ -607,6 +868,18 @@ namespace UnrealToolbox.Tests
 			window.Show();
 			window.UpdateLayout();
 			return window;
+		}
+
+		static void Tap(Window window, Control control)
+		{
+			Point? offset = control.TranslatePoint(default, window);
+			Assert.True(offset.HasValue, "The tile must be attached to the rendered window before it can be tapped.");
+
+			Point position = new Point(
+				offset.GetValueOrDefault().X + control.Bounds.Width / 2,
+				offset.GetValueOrDefault().Y + control.Bounds.Height / 2);
+			window.MouseDown(position, MouseButton.Left);
+			window.MouseUp(position, MouseButton.Left);
 		}
 
 		static double GetVerticalSpacing(Control view)
@@ -670,14 +943,21 @@ namespace UnrealToolbox.Tests
 			return offset.GetValueOrDefault().X + control.Bounds.Width;
 		}
 
-		sealed class LayoutToolCatalogItem : IToolCatalogItem
+		class LayoutToolCatalogItem : IToolCatalogItem
 		{
-			public ToolId Id { get; init; } = new ToolId("layout-tool");
-			public string Name { get; init; } = String.Empty;
-			public string Description { get; init; } = String.Empty;
-			public ToolDeploymentInfo? Latest { get; init; }
-			public bool IsInstallReady { get; init; } = true;
-			public CurrentToolDeploymentInfo? Current { get; init; }
+			public ToolId Id { get; set; } = new ToolId("layout-tool");
+			public string Name { get; set; } = String.Empty;
+			public string Description { get; set; } = String.Empty;
+			public ToolDeploymentInfo? Latest { get; set; }
+			public bool IsInstallReady { get; set; } = true;
+			public CurrentToolDeploymentInfo? Current { get; set; }
+			public bool SupportsManagedRootSelection { get; set; }
+			public string? ManagedToolsRoot { get; set; }
+			public ManagedToolInstallRequest? InstallRequest { get; private set; }
+			public TaskCompletionSource<ManagedToolInstallRequest?>? InstallCompletion { get; set; }
+			public Task? InstallTask { get; set; }
+			public int InstallCalls { get; private set; }
+			public int InstallAsyncCalls { get; private set; }
 			public PendingToolDeploymentInfo? Pending { get; init; }
 			public ToolSourceInfo? Source { get; init; }
 			public IReadOnlyList<string> DependencyNames { get; } = Array.Empty<string>();
@@ -692,10 +972,58 @@ namespace UnrealToolbox.Tests
 			}
 
 			public void Cancel() { }
-			public void Install() { }
+			public void Install()
+			{
+				InstallCalls++;
+				InstallCompletion?.TrySetResult(null);
+				if (InstallException != null)
+				{
+					throw InstallException;
+				}
+			}
+			public Exception? InstallException { get; set; }
+			public Task InstallAsync(ManagedToolInstallRequest request)
+			{
+				InstallCalls++;
+				InstallAsyncCalls++;
+				InstallRequest = request;
+				InstallCompletion?.TrySetResult(request);
+				return InstallTask ?? (InstallException == null ? Task.CompletedTask : Task.FromException(InstallException));
+			}
 			public void Uninstall() { }
 			public void Run() { }
 			public void OpenDirectory() { }
+		}
+
+		sealed class LayoutProfileToolCatalogItem : LayoutToolCatalogItem, IToolProfileCatalogItem
+		{
+			static readonly IReadOnlyList<ToolLaunchProfile> s_profiles = new[]
+			{
+				new ToolLaunchProfile
+				{
+					Id = new ToolLaunchProfileId
+					{
+						DeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000010")),
+						ToolDefinedIndex = 0,
+					},
+					Name = "First profile",
+					Command = new ToolCommand { FileName = "Tool.exe" },
+				},
+				new ToolLaunchProfile
+				{
+					Id = new ToolLaunchProfileId
+					{
+						DeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000010")),
+						ToolDefinedIndex = 1,
+					},
+					Name = "Second profile",
+					Command = new ToolCommand { FileName = "Tool.exe" },
+				},
+			};
+
+			public bool CanRun => false;
+			public IReadOnlyList<ToolLaunchProfile> GetProfiles() => s_profiles;
+			public bool RunProfile(ToolLaunchProfileId profileId) => false;
 		}
 
 		sealed class LayoutToolCatalog : IToolCatalog

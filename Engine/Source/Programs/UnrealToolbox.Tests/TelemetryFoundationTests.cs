@@ -177,6 +177,38 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
+		public void TelemetryRedactorRetainsUsesCustomManagedRootBoolean()
+		{
+			IReadOnlyDictionary<string, object?> redactedProperties = ToolboxTelemetryRedactor.RedactProperties(new Dictionary<string, object?>
+			{
+				["usesCustomManagedRoot"] = true,
+			});
+
+			Assert.Equal(true, redactedProperties["usesCustomManagedRoot"]);
+		}
+
+		[Fact]
+		public void TelemetryRedactorRejectsManagedRootPathDriveAndShareProperties()
+		{
+			IReadOnlyDictionary<string, object?> redactedProperties = ToolboxTelemetryRedactor.RedactProperties(new Dictionary<string, object?>
+			{
+				["usesCustomManagedRoot"] = false,
+				["managedToolsRoot"] = @"C:\Users\someone\Tools",
+				["normalizedManagedRoot"] = @"C:\Users\someone\Tools",
+				["managedRootPath"] = @"C:\Users\someone\Tools",
+				["managedRootDrive"] = "C:",
+				["managedRootShare"] = @"\\server\share",
+			});
+
+			Assert.Equal(false, redactedProperties["usesCustomManagedRoot"]);
+			Assert.False(redactedProperties.ContainsKey("managedToolsRoot"));
+			Assert.False(redactedProperties.ContainsKey("normalizedManagedRoot"));
+			Assert.False(redactedProperties.ContainsKey("managedRootPath"));
+			Assert.False(redactedProperties.ContainsKey("managedRootDrive"));
+			Assert.False(redactedProperties.ContainsKey("managedRootShare"));
+		}
+
+		[Fact]
 		public void RedactorDropsValuesWithUnapprovedRuntimeShapes()
 		{
 			Dictionary<string, object?> properties = new()

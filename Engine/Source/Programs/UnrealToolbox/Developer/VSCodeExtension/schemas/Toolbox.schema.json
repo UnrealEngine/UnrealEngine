@@ -1,0 +1,487 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://epicgames.com/unreal-toolbox/Toolbox.schema.json",
+  "title": "UnrealToolbox tool manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "popupMenu": {
+      "description": "Popup menu item for the tool.",
+      "$ref": "#/$defs/toolMenuItem"
+    },
+    "manualInstall": {
+      "type": "boolean",
+      "description": "Whether the install or uninstall for this tool needs to be triggered manually."
+    },
+    "requiresElevation": {
+      "type": "boolean",
+      "description": "Whether the install or uninstall for this tool needs administrator or root privileges."
+    },
+    "hidden": {
+      "type": "boolean",
+      "description": "Whether the install or uninstall process window should be hidden."
+    },
+    "icon": {
+      "type": "string",
+      "description": "Relative path to an image displayed for this tool in the catalog UI."
+    },
+    "installer": {
+      "description": "Optional Windows Installer package declaration for this tool.",
+      "$ref": "#/$defs/installer"
+    },
+    "installedVersion": {
+      "description": "Optional declaration for reading the version of an externally updated installation.",
+      "$ref": "#/$defs/installedVersion"
+    },
+    "installCommand": {
+      "description": "Command to run when installing.",
+      "$ref": "#/$defs/toolCommand"
+    },
+    "updateCommand": {
+      "description": "Command to run when updating in place.",
+      "$ref": "#/$defs/toolCommand"
+    },
+    "uninstallCommand": {
+      "description": "Command to run when uninstalling.",
+      "$ref": "#/$defs/toolCommand"
+    },
+    "runCommand": {
+      "description": "Command or launch profiles to run when launching the tool.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/workspaceToolCommand"
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1,
+          "items": {
+            "$ref": "#/$defs/workspaceToolCommand"
+          }
+        },
+        {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "$ref": "#/$defs/launchProfile"
+          }
+        }
+      ]
+    },
+    "toolExtensions": {
+      "description": "Host-extension requirements related to this tool that Toolbox can surface or manage.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/toolExtension"
+      }
+    }
+  },
+  "dependentSchemas": {
+    "installer": {
+      "required": [
+        "runCommand"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "installCommand"
+            ]
+          },
+          {
+            "required": [
+              "updateCommand"
+            ]
+          },
+          {
+            "required": [
+              "uninstallCommand"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "if": {
+    "required": [
+      "installedVersion"
+    ],
+    "properties": {
+      "installedVersion": {
+        "required": [
+          "windowsMsiProductVersion"
+        ],
+        "properties": {
+          "windowsMsiProductVersion": {
+            "const": true
+          }
+        }
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "installer"
+    ],
+    "properties": {
+      "installer": {
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "const": "msi"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "toolCommand": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Executable to run. Project-context properties are not supported in this field."
+        },
+        "arguments": {
+          "type": "array",
+          "description": "Command line arguments for the tool.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "workingDirectory": {
+          "type": "string",
+          "description": "Working directory for the process. Fully qualified paths are used as provided. Relative paths resolve from the tool installation directory. On Windows, rooted paths that are not fully qualified, such as \\Config, /Config, or C:Config, are rejected."
+        }
+      }
+    },
+    "workspaceToolCommand": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Launch profile name displayed in Toolbox. WorkspaceTool templates expand project-context properties in this field."
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Executable to run. Project-context properties are not supported in this field."
+        },
+        "arguments": {
+          "type": "array",
+          "description": "Command line arguments for the tool. WorkspaceTool templates expand project-context properties in each argument.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "workingDirectory": {
+          "type": "string",
+          "description": "Working directory for the process. Fully qualified paths are used as provided. Relative paths resolve from the tool installation directory. On Windows, rooted paths that are not fully qualified, such as \\Config, /Config, or C:Config, are rejected. WorkspaceTool templates expand project-context properties in this field."
+        },
+        "workspaceTool": {
+          "type": "boolean",
+          "description": "Whether Toolbox should generate launch profiles from discovered project contexts."
+        },
+        "requiredProjectPaths": {
+          "type": "array",
+          "description": "Relative paths that must exist beneath the project directory for Toolbox to generate a workspace profile. Every path is required, may identify a file or directory, and uses forward slashes between segments. Rooted paths and parent-directory segments are not supported.",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^(?![A-Za-z]:)(?!/)(?!.*\\\\)(?!.*(?:^|/)\\.\\.[ .]*(?:/|$))(?=.*\\S).\u002B$"
+          }
+        }
+      },
+      "dependentSchemas": {
+        "requiredProjectPaths": {
+          "required": [
+            "workspaceTool"
+          ],
+          "properties": {
+            "workspaceTool": {
+              "const": true
+            }
+          }
+        }
+      }
+    },
+    "launchProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Launch profile name displayed in Toolbox."
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Executable to run. Project-context properties are not supported in this field."
+        },
+        "arguments": {
+          "type": "array",
+          "description": "Command line arguments for the tool.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "workingDirectory": {
+          "type": "string",
+          "description": "Working directory for the process. Fully qualified paths are used as provided. Relative paths resolve from the tool installation directory. On Windows, rooted paths that are not fully qualified, such as \\Config, /Config, or C:Config, are rejected."
+        }
+      }
+    },
+    "installer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "path",
+        "productCode"
+      ],
+      "properties": {
+        "type": {
+          "const": "msi",
+          "description": "Installer type."
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^(?!/)(?!.*:)(?!.*\\\\)(?!.*(?:^|/)\\.\\.[ .]*(?:/|(?![\\s\\S])))(?=.*\\S).*\\.msi(?![\\s\\S])",
+          "description": "Contained relative path to the installer package, using forward slashes and a lowercase .msi extension."
+        },
+        "productCode": {
+          "type": "string",
+          "pattern": "^(?!\\{?0{8}-0{4}-0{4}-0{4}-0{12}\\}?(?![\\s\\S]))(?:[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}|\\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\})(?![\\s\\S])",
+          "description": "Windows Installer product code in D or braced B GUID format."
+        },
+        "upgradeCode": {
+          "type": "string",
+          "pattern": "^(?!\\{?0{8}-0{4}-0{4}-0{4}-0{12}\\}?(?![\\s\\S]))(?:[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}|\\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\})(?![\\s\\S])",
+          "description": "Optional Windows Installer upgrade code in D or braced B GUID format."
+        }
+      }
+    },
+    "installedVersion": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "windowsFileVersionPath": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Absolute or environment-expanded path to a Windows executable, or a bare executable name, whose file version represents the installed tool version."
+        },
+        "windowsMsiProductVersion": {
+          "type": "boolean",
+          "description": "Whether the Windows Installer ProductVersion represents the installed tool version."
+        },
+        "windowsArpDisplayVersion": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "hive",
+            "view",
+            "key"
+          ],
+          "properties": {
+            "hive": {
+              "type": "string",
+              "description": "Registry hive.",
+              "enum": [
+                "currentUser",
+                "localMachine"
+              ]
+            },
+            "view": {
+              "type": "string",
+              "description": "Registry view.",
+              "enum": [
+                "registry32",
+                "registry64"
+              ]
+            },
+            "key": {
+              "type": "string",
+              "description": "Registry key."
+            }
+          }
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "windowsFileVersionPath"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "windowsMsiProductVersion"
+                ]
+              },
+              {
+                "required": [
+                  "windowsArpDisplayVersion"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "required": [
+            "windowsMsiProductVersion"
+          ],
+          "properties": {
+            "windowsMsiProductVersion": {
+              "const": true
+            }
+          },
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "windowsFileVersionPath"
+                ]
+              },
+              {
+                "required": [
+                  "windowsArpDisplayVersion"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "required": [
+            "windowsArpDisplayVersion"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "windowsFileVersionPath"
+                ]
+              },
+              {
+                "required": [
+                  "windowsMsiProductVersion"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "toolMenuItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Text to display for the menu item. Use null or hyphens to create a separator."
+        },
+        "command": {
+          "description": "Command to run when the menu item is clicked.",
+          "$ref": "#/$defs/toolCommand"
+        },
+        "children": {
+          "description": "Child menu items.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/toolMenuItem"
+          }
+        }
+      }
+    },
+    "toolExtension": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "host",
+        "kind",
+        "id"
+      ],
+      "properties": {
+        "host": {
+          "type": "string",
+          "description": "External host or runtime for this extension. Host values are resolved from the active Toolbox deployment configuration."
+        },
+        "kind": {
+          "type": "string",
+          "description": "Extension kind within the host. Kind values are resolved by the configured host adapter."
+        },
+        "id": {
+          "type": "string",
+          "description": "Stable extension identity within the host and kind."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Human-readable extension name."
+        },
+        "description": {
+          "type": "string",
+          "description": "Description displayed in the Tool Extensions view."
+        },
+        "icon": {
+          "type": "string",
+          "description": "Relative path to an image displayed for this extension."
+        },
+        "policy": {
+          "type": "string",
+          "description": "Required, recommended, or optional.",
+          "enum": [
+            "optional",
+            "recommended",
+            "required"
+          ]
+        },
+        "management": {
+          "type": "string",
+          "description": "Toolbox ownership level for this extension.",
+          "enum": [
+            "informational",
+            "guide",
+            "install"
+          ]
+        },
+        "version": {
+          "type": "string",
+          "description": "Expected extension version, if known."
+        },
+        "profile": {
+          "type": "string",
+          "description": "Host-specific profile or scope, if applicable."
+        },
+        "parameters": {
+          "type": "object",
+          "description": "Host-specific string parameters for configured adapters.",
+          "propertyNames": {
+            "pattern": "^[A-Za-z0-9_]\u002B$"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "sourcePath": {
+          "type": "string",
+          "description": "Relative path to a packaged extension artifact, if applicable."
+        },
+        "setupUrl": {
+          "type": "string",
+          "description": "Optional setup guidance URL."
+        },
+        "supportUrl": {
+          "type": "string",
+          "description": "Optional support URL."
+        }
+      }
+    }
+  }
+}

@@ -11,7 +11,8 @@ namespace UnrealToolbox
 	public sealed record MsiInstallerDeclaration(
 		ToolConfig Config,
 		FileReference PackageFile,
-		string ProductCode);
+		string ProductCode,
+		string? UpgradeCode);
 
 	/// <summary>
 	/// Reads MSI installer declarations from Toolbox manifests.
@@ -19,7 +20,8 @@ namespace UnrealToolbox
 	public static class MsiInstallerManifest
 	{
 		/// <summary>
-		/// Loads an MSI installer declaration when the manifest explicitly contains one.
+		/// Loads and validates an MSI installer declaration when one is present.
+		/// Returns null when the manifest file or installer declaration is absent.
 		/// </summary>
 		public static MsiInstallerDeclaration? LoadIfPresent(FileReference manifestFile, DirectoryReference packageDir)
 		{
@@ -38,16 +40,16 @@ namespace UnrealToolbox
 					CommentHandling = ToolManifestJson.DeserializerOptions.ReadCommentHandling,
 				});
 			}
-			catch (JsonException)
+			catch (JsonException exception)
 			{
-				return null;
+				throw InvalidField("manifest", "must be valid JSON", exception);
 			}
 
 			using (document)
 			{
 				if (document.RootElement.ValueKind != JsonValueKind.Object)
 				{
-					return null;
+					throw InvalidField("manifest", "must be a JSON object", new JsonException("Manifest root must be a JSON object."));
 				}
 
 				JsonElement installerElement = default;
@@ -70,11 +72,11 @@ namespace UnrealToolbox
 
 				if (installerPropertyCount != 1)
 				{
-					throw InvalidField(manifestFile, "installer", "must occur exactly once");
+					throw InvalidField("installer", "must occur exactly once");
 				}
 				if (!String.Equals(installerPropertyName, "installer", StringComparison.Ordinal))
 				{
-					throw InvalidField(manifestFile, "installer", "must use its canonical spelling");
+					throw InvalidField("installer", "must use its canonical spelling");
 				}
 
 				JsonElement runCommandElement = default;
@@ -85,7 +87,7 @@ namespace UnrealToolbox
 					{
 						if (!String.Equals(property.Name, "installer", StringComparison.Ordinal))
 						{
-							throw InvalidField(manifestFile, "installer", "must use its canonical spelling");
+							throw InvalidField("installer", "must use its canonical spelling");
 						}
 					}
 					else if (String.Equals(property.Name, "runCommand", StringComparison.OrdinalIgnoreCase))
@@ -94,95 +96,102 @@ namespace UnrealToolbox
 						runCommandPropertyCount++;
 						if (!String.Equals(property.Name, "runCommand", StringComparison.Ordinal))
 						{
-							throw InvalidField(manifestFile, "runCommand", "must use its canonical spelling");
+							throw InvalidField("runCommand", "must use its canonical spelling");
 						}
 					}
 					else if (String.Equals(property.Name, "installCommand", StringComparison.OrdinalIgnoreCase))
 					{
-						throw InvalidField(manifestFile, "installCommand", "is not allowed with installer");
+						throw InvalidField("installCommand", "is not allowed with installer");
 					}
 					else if (String.Equals(property.Name, "updateCommand", StringComparison.OrdinalIgnoreCase))
 					{
-						throw InvalidField(manifestFile, "updateCommand", "is not allowed with installer");
+						throw InvalidField("updateCommand", "is not allowed with installer");
 					}
 					else if (String.Equals(property.Name, "uninstallCommand", StringComparison.OrdinalIgnoreCase))
 					{
-						throw InvalidField(manifestFile, "uninstallCommand", "is not allowed with installer");
+						throw InvalidField("uninstallCommand", "is not allowed with installer");
 					}
 				}
 
 				if (runCommandPropertyCount != 1)
 				{
-					throw InvalidField(manifestFile, "runCommand", "must occur exactly once");
+					throw InvalidField("runCommand", "must occur exactly once");
 				}
 
-				ValidateInstallerElement(manifestFile, installerElement);
-				ValidateRunCommandElement(manifestFile, runCommandElement);
+				ValidateInstallerElement(installerElement);
+				ValidateRunCommandElement(runCommandElement);
 			}
 
 			ToolConfig config;
 			try
 			{
 				config = JsonSerializer.Deserialize<ToolConfig>(manifestData, ToolManifestJson.DeserializerOptions)
-					?? throw InvalidField(manifestFile, "installer", "manifest must deserialize to an object");
+					?? throw InvalidField("installer", "manifest must deserialize to an object");
 			}
 			catch (JsonException exception)
 			{
 				string field = GetJsonExceptionField(exception);
-				throw InvalidField(manifestFile, field, exception.Message, exception);
+				throw InvalidField(field, exception.Message, exception);
 			}
 
 			ToolInstallerConfig? installer = config.Installer;
 			if (installer == null)
 			{
-				throw InvalidField(manifestFile, "installer", "must be an object");
+				throw InvalidField("installer", "must be an object");
 			}
 			if (!String.Equals(installer.Type, "msi", StringComparison.Ordinal))
 			{
-				throw InvalidField(manifestFile, "installer.type", "must be exactly 'msi'");
+				throw InvalidField("installer.type", "must be exactly 'msi'");
 			}
 			if (!MsiProductCode.TryNormalize(installer.ProductCode, out string productCode))
 			{
-				throw InvalidField(manifestFile, "installer.productCode", "must be a non-empty MSI ProductCode GUID");
+				throw InvalidField("installer.productCode", "must be a non-empty MSI ProductCode GUID");
+			}
+			string? upgradeCode = null;
+			if (installer.UpgradeCode != null && !MsiProductCode.TryNormalize(installer.UpgradeCode, out upgradeCode))
+			{
+				throw InvalidField("installer.upgradeCode", "must be a non-empty MSI UpgradeCode GUID");
 			}
 			if (config.RunCommand == null)
 			{
-				throw InvalidField(manifestFile, "runCommand", "must be present");
+				throw InvalidField("runCommand", "must be present");
 			}
 
 			FileReference? packageFile = ResolvePackageFile(installer.Path, packageDir);
 			if (packageFile == null)
 			{
-				throw InvalidField(manifestFile, "installer.path", "must be an existing contained relative .msi file");
+				throw InvalidField("installer.path", "must be an existing contained relative .msi file");
 			}
 
-			return new MsiInstallerDeclaration(config, packageFile, productCode);
+			return new MsiInstallerDeclaration(config, packageFile, productCode, upgradeCode);
 		}
 
-		static void ValidateInstallerElement(FileReference manifestFile, JsonElement installerElement)
+		static void ValidateInstallerElement(JsonElement installerElement)
 		{
 			if (installerElement.ValueKind != JsonValueKind.Object)
 			{
-				throw InvalidField(manifestFile, "installer", "must be a non-null object");
+				throw InvalidField("installer", "must be a non-null object");
 			}
 
 			JsonElement typeElement = default;
 			JsonElement pathElement = default;
 			JsonElement productCodeElement = default;
+			JsonElement upgradeCodeElement = default;
 			bool hasType = false;
 			bool hasPath = false;
 			bool hasProductCode = false;
+			bool hasUpgradeCode = false;
 			foreach (JsonProperty property in installerElement.EnumerateObject())
 			{
 				if (String.Equals(property.Name, "type", StringComparison.OrdinalIgnoreCase))
 				{
 					if (hasType)
 					{
-						throw InvalidField(manifestFile, "installer.type", "must occur exactly once");
+						throw InvalidField("installer.type", "must occur exactly once");
 					}
 					if (!String.Equals(property.Name, "type", StringComparison.Ordinal))
 					{
-						throw InvalidField(manifestFile, "installer.type", "must use its canonical spelling");
+						throw InvalidField("installer.type", "must use its canonical spelling");
 					}
 					typeElement = property.Value;
 					hasType = true;
@@ -191,11 +200,11 @@ namespace UnrealToolbox
 				{
 					if (hasPath)
 					{
-						throw InvalidField(manifestFile, "installer.path", "must occur exactly once");
+						throw InvalidField("installer.path", "must occur exactly once");
 					}
 					if (!String.Equals(property.Name, "path", StringComparison.Ordinal))
 					{
-						throw InvalidField(manifestFile, "installer.path", "must use its canonical spelling");
+						throw InvalidField("installer.path", "must use its canonical spelling");
 					}
 					pathElement = property.Value;
 					hasPath = true;
@@ -204,62 +213,79 @@ namespace UnrealToolbox
 				{
 					if (hasProductCode)
 					{
-						throw InvalidField(manifestFile, "installer.productCode", "must occur exactly once");
+						throw InvalidField("installer.productCode", "must occur exactly once");
 					}
 					if (!String.Equals(property.Name, "productCode", StringComparison.Ordinal))
 					{
-						throw InvalidField(manifestFile, "installer.productCode", "must use its canonical spelling");
+						throw InvalidField("installer.productCode", "must use its canonical spelling");
 					}
 					productCodeElement = property.Value;
 					hasProductCode = true;
 				}
+				else if (String.Equals(property.Name, "upgradeCode", StringComparison.OrdinalIgnoreCase))
+				{
+					if (hasUpgradeCode)
+					{
+						throw InvalidField("installer.upgradeCode", "must occur at most once");
+					}
+					if (!String.Equals(property.Name, "upgradeCode", StringComparison.Ordinal))
+					{
+						throw InvalidField("installer.upgradeCode", "must use its canonical spelling");
+					}
+					upgradeCodeElement = property.Value;
+					hasUpgradeCode = true;
+				}
 				else
 				{
-					throw InvalidField(manifestFile, $"installer.{property.Name}", "is not allowed");
+					throw InvalidField($"installer.{property.Name}", "is not allowed");
 				}
 			}
 
 			if (!hasType)
 			{
-				throw InvalidField(manifestFile, "installer.type", "is required");
+				throw InvalidField("installer.type", "is required");
 			}
 			if (!hasPath)
 			{
-				throw InvalidField(manifestFile, "installer.path", "is required");
+				throw InvalidField("installer.path", "is required");
 			}
 			if (!hasProductCode)
 			{
-				throw InvalidField(manifestFile, "installer.productCode", "is required");
+				throw InvalidField("installer.productCode", "is required");
 			}
-			RequireString(manifestFile, "installer.type", typeElement);
-			RequireString(manifestFile, "installer.path", pathElement);
-			RequireString(manifestFile, "installer.productCode", productCodeElement);
+			RequireString("installer.type", typeElement);
+			RequireString("installer.path", pathElement);
+			RequireString("installer.productCode", productCodeElement);
+			if (hasUpgradeCode)
+			{
+				RequireString("installer.upgradeCode", upgradeCodeElement);
+			}
 		}
 
-		static void ValidateRunCommandElement(FileReference manifestFile, JsonElement runCommandElement)
+		static void ValidateRunCommandElement(JsonElement runCommandElement)
 		{
 			if (runCommandElement.ValueKind == JsonValueKind.Object)
 			{
-				ValidateLaunchLeaf(manifestFile, runCommandElement);
+				ValidateLaunchLeaf(runCommandElement);
 				return;
 			}
 
 			if (runCommandElement.ValueKind != JsonValueKind.Array || runCommandElement.GetArrayLength() == 0)
 			{
-				throw InvalidField(manifestFile, "runCommand", "must be an object or non-empty array");
+				throw InvalidField("runCommand", "must be an object or non-empty array");
 			}
 
 			foreach (JsonElement element in runCommandElement.EnumerateArray())
 			{
 				if (element.ValueKind != JsonValueKind.Object)
 				{
-					throw InvalidField(manifestFile, "runCommand", "array entries must be objects");
+					throw InvalidField("runCommand", "array entries must be objects");
 				}
-				ValidateLaunchLeaf(manifestFile, element);
+				ValidateLaunchLeaf(element);
 			}
 		}
 
-		static void ValidateLaunchLeaf(FileReference manifestFile, JsonElement leaf)
+		static void ValidateLaunchLeaf(JsonElement leaf)
 		{
 			int fileNameCount = 0;
 			foreach (JsonProperty property in leaf.EnumerateObject())
@@ -268,7 +294,7 @@ namespace UnrealToolbox
 				{
 					if (property.Value.ValueKind != JsonValueKind.Array && property.Value.ValueKind != JsonValueKind.Null)
 					{
-						throw InvalidField(manifestFile, "runCommand.arguments", "must be an array");
+						throw InvalidField("runCommand.arguments", "must be an array");
 					}
 					continue;
 				}
@@ -276,7 +302,7 @@ namespace UnrealToolbox
 				{
 					if (property.Value.ValueKind != JsonValueKind.String)
 					{
-						throw InvalidField(manifestFile, "runCommand.workingDirectory", "must be a string");
+						throw InvalidField("runCommand.workingDirectory", "must be a string");
 					}
 					continue;
 				}
@@ -284,7 +310,7 @@ namespace UnrealToolbox
 				{
 					if (property.Value.ValueKind != JsonValueKind.True && property.Value.ValueKind != JsonValueKind.False)
 					{
-						throw InvalidField(manifestFile, "runCommand.workspaceTool", "must be a boolean");
+						throw InvalidField("runCommand.workspaceTool", "must be a boolean");
 					}
 					continue;
 				}
@@ -292,7 +318,7 @@ namespace UnrealToolbox
 				{
 					if (property.Value.ValueKind != JsonValueKind.Array)
 					{
-						throw InvalidField(manifestFile, "runCommand.requiredProjectPaths", "must be an array");
+						throw InvalidField("runCommand.requiredProjectPaths", "must be an array");
 					}
 					continue;
 				}
@@ -300,7 +326,7 @@ namespace UnrealToolbox
 				{
 					if (property.Value.ValueKind != JsonValueKind.String)
 					{
-						throw InvalidField(manifestFile, "runCommand.name", "must be a string");
+						throw InvalidField("runCommand.name", "must be a string");
 					}
 					continue;
 				}
@@ -312,30 +338,30 @@ namespace UnrealToolbox
 				fileNameCount++;
 				if (fileNameCount != 1)
 				{
-					throw InvalidField(manifestFile, "runCommand.fileName", "must occur exactly once");
+					throw InvalidField("runCommand.fileName", "must occur exactly once");
 				}
 				if (!String.Equals(property.Name, "fileName", StringComparison.Ordinal))
 				{
-					throw InvalidField(manifestFile, "runCommand.fileName", "must use its canonical spelling");
+					throw InvalidField("runCommand.fileName", "must use its canonical spelling");
 				}
-				RequireString(manifestFile, "runCommand.fileName", property.Value);
+				RequireString("runCommand.fileName", property.Value);
 				if (String.IsNullOrWhiteSpace(property.Value.GetString()))
 				{
-					throw InvalidField(manifestFile, "runCommand.fileName", "must contain a non-whitespace character");
+					throw InvalidField("runCommand.fileName", "must contain a non-whitespace character");
 				}
 			}
 
 			if (fileNameCount != 1)
 			{
-				throw InvalidField(manifestFile, "runCommand.fileName", "is required exactly once on every launch leaf");
+				throw InvalidField("runCommand.fileName", "is required exactly once on every launch leaf");
 			}
 		}
 
-		static void RequireString(FileReference manifestFile, string field, JsonElement value)
+		static void RequireString(string field, JsonElement value)
 		{
 			if (value.ValueKind != JsonValueKind.String)
 			{
-				throw InvalidField(manifestFile, field, "must be a string");
+				throw InvalidField(field, "must be a string");
 			}
 		}
 
@@ -380,9 +406,9 @@ namespace UnrealToolbox
 			return String.IsNullOrWhiteSpace(exception.Path) ? "manifest" : exception.Path!;
 		}
 
-		static InvalidDataException InvalidField(FileReference manifestFile, string field, string reason, Exception? innerException = null)
+		static InvalidDataException InvalidField(string field, string reason, Exception? innerException = null)
 		{
-			string message = $"MSI installer manifest '{manifestFile.FullName}' has invalid field '{field}': {reason}";
+			string message = $"MSI installer manifest has invalid field '{field}': {reason}";
 			return innerException == null
 				? new InvalidDataException(message)
 				: new InvalidDataException(message, innerException);

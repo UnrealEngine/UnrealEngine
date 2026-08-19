@@ -20,6 +20,8 @@ namespace UnrealToolbox
 		Available
 	}
 
+	internal delegate Task<ManagedToolInstallRequest?> ManagedToolInstallDialogDelegate(IToolCatalogItem item);
+
 	partial class ToolsWindowItemViewModel : ObservableObject, IDisposable
 	{
 		static readonly Color[] s_avatarPalette = new Color[]
@@ -106,6 +108,7 @@ namespace UnrealToolbox
 		readonly IToolProfileCatalogItem? _profileItem;
 		readonly IToolCatalog _catalog;
 		readonly IWorkspaceProfileLoading? _workspaceProfileLoading;
+		readonly ManagedToolInstallDialogDelegate? _showInstallDialog;
 		DispatcherTimer? _profileLoadingTimer;
 		DateTimeOffset _profileLoadingStartedAt;
 		bool _disposed;
@@ -117,12 +120,13 @@ namespace UnrealToolbox
 		/// </summary>
 		public IToolCatalogItem Item => _item;
 
-		public ToolsWindowItemViewModel(IToolCatalogItem item, IToolCatalog catalog)
+		public ToolsWindowItemViewModel(IToolCatalogItem item, IToolCatalog catalog, ManagedToolInstallDialogDelegate? showInstallDialog = null)
 		{
 			_item = item;
 			_profileItem = item as IToolProfileCatalogItem;
 			_catalog = catalog;
 			_workspaceProfileLoading = catalog as IWorkspaceProfileLoading;
+			_showInstallDialog = showInstallDialog;
 			_item.OnItemChanged += UpdateFromModel;
 			if (_workspaceProfileLoading != null)
 			{
@@ -358,8 +362,16 @@ namespace UnrealToolbox
 				ShowDependencies = false;
 			}
 
+			CurrentToolDeploymentInfo? current = _item.Current;
+			string? lifecycleError = _item.LifecycleError;
+			bool hasUsableCurrent = current?.Dir != null && String.IsNullOrWhiteSpace(lifecycleError);
 			PendingToolDeploymentInfo? pending = _item.Pending;
-			if (pending != null)
+			if (!String.IsNullOrWhiteSpace(lifecycleError))
+			{
+				Status = lifecycleError;
+				IsBusy = false;
+			}
+			else if (pending != null)
 			{
 				if (pending.Message != null)
 				{
@@ -377,7 +389,6 @@ namespace UnrealToolbox
 			}
 			else
 			{
-				ToolDeploymentInfo? current = _item.Current;
 				if (current != null)
 				{
 					Status = current.Version;
@@ -389,11 +400,15 @@ namespace UnrealToolbox
 				IsBusy = false;
 			}
 
-			ShowAdd = _item.Latest != null && _item.Current == null;
-			ShowUpdate = HasMarketplaceUpdate();
-			CanInstall = _item.IsInstallReady;
-			bool waitingForMarketplace = (ShowAdd || ShowUpdate) && !CanInstall;
-			InstallActionTooltip = waitingForMarketplace
+			ShowAdd = _item.Latest != null && current == null;
+			ShowUpdate = hasUsableCurrent && HasMarketplaceUpdate();
+			CanInstall = _item.IsInstallReady && String.IsNullOrWhiteSpace(lifecycleError);
+			bool waitingForMarketplace = (ShowAdd || ShowUpdate) && !CanInstall && String.IsNullOrWhiteSpace(lifecycleError);
+			InstallActionTooltip = !String.IsNullOrWhiteSpace(lifecycleError)
+				? lifecycleError
+				: pending?.Failed == true && !String.IsNullOrWhiteSpace(pending.Message)
+				? pending.Message
+				: waitingForMarketplace
 				? "Connecting to tool source"
 				: (pending == null ? (ShowUpdate ? "Update" : (ShowAdd ? "Install" : String.Empty)) : String.Empty);
 			if (waitingForMarketplace && pending == null)
@@ -401,8 +416,8 @@ namespace UnrealToolbox
 				Status = "Connecting to tool source...";
 			}
 			ShowStatusLink = _item.Pending != null && _item.Pending.ShowLogLink;
-			ShowStatusText = !String.IsNullOrEmpty(Status) && !ShowStatusLink;
-			ShowRemove = _item.Current != null;
+			ShowStatusText = (pending?.Failed == true || !String.IsNullOrWhiteSpace(lifecycleError)) && !String.IsNullOrWhiteSpace(Status);
+			ShowRemove = current != null && String.IsNullOrWhiteSpace(lifecycleError);
 			IReadOnlyList<string> requiredBy = _item.RequiredByNames;
 			CanRemove = requiredBy.Count == 0;
 			RemoveTooltip = requiredBy.Count > 0
@@ -422,10 +437,10 @@ namespace UnrealToolbox
 			UpdateProfileLoading();
 
 			bool canRun = pending == null || pending.Failed;
-			ShowRun = canRun && (_profileItem?.CanRun ?? (_item.Current != null && _item.Current.Config.RunCommand != null));
-			ShowAdditionalArguments = _item.Current?.Config.RunCommand != null;
-			bool hasNoRunCommand = _item.Current?.Config.RunCommand == null;
-			ShowOpenFolder = _item.Current != null && (hasNoRunCommand || (!ShowRun && !HasProfiles));
+			ShowRun = hasUsableCurrent && canRun && (_profileItem?.CanRun ?? current!.Config.RunCommand != null);
+			ShowAdditionalArguments = hasUsableCurrent && current!.Config.RunCommand != null;
+			bool hasNoRunCommand = current?.Config.RunCommand == null;
+			ShowOpenFolder = hasUsableCurrent && (hasNoRunCommand || (!ShowRun && !HasProfiles));
 			OpenFolderTooltip = hasNoRunCommand
 				? "No launch command is defined. Open the installed tool folder."
 				: (ShowOpenFolder ? "No applicable launch profile is available. Open the installed tool folder." : String.Empty);
@@ -454,11 +469,14 @@ namespace UnrealToolbox
 			}
 
 			Initials = ComputeInitials(Name);
-			UpdateIconImage(_item.Current, _item.MarketplaceIcon);
-			AvatarBackground = _item.Current == null && _item.MarketplaceIcon != null && IconImage != null
+			UpdateIconImage(current, _item.MarketplaceIcon);
+			AvatarBackground = current == null && _item.MarketplaceIcon != null && IconImage != null
 				? CreateBrush(s_transparentColor)
 				: ComputeAvatarColor(Name);
 
+			bool canRetryPending = pending?.Failed == true
+				&& pending.Deployment != null
+				&& (pending.Deployment is CurrentToolDeploymentInfo ? CanRemove && hasUsableCurrent : CanInstall);
 			IsStatusBadgeClickable = false;
 			ShowSecondaryBadge = false;
 			SecondaryBadgeText = String.Empty;
@@ -466,12 +484,19 @@ namespace UnrealToolbox
 
 			bool hasUpdate = ShowUpdate;
 
-			if (pending != null)
+			if (!String.IsNullOrWhiteSpace(lifecycleError))
+			{
+				StatusText = lifecycleError;
+				StatusBrush = CreateBrush(s_errorColor);
+				ShowStatusBadge = true;
+			}
+			else if (pending != null)
 			{
 				if (pending.Failed)
 				{
-					StatusText = "Failed";
+					StatusText = canRetryPending ? "Retry" : "Failed";
 					StatusBrush = CreateBrush(s_errorColor);
+					IsStatusBadgeClickable = canRetryPending;
 				}
 				else
 				{
@@ -493,7 +518,7 @@ namespace UnrealToolbox
 				ShowStatusBadge = true;
 				IsStatusBadgeClickable = true;
 			}
-			else if (_item.Current != null)
+			else if (current != null)
 			{
 				StatusText = "Installed";
 				StatusBrush = CreateBrush(s_installedColor);
@@ -536,7 +561,7 @@ namespace UnrealToolbox
 			{
 				Category = ToolItemCategory.UpdateAvailable;
 			}
-			else if (_item.Current != null)
+			else if (current != null)
 			{
 				Category = ToolItemCategory.Installed;
 			}
@@ -575,6 +600,11 @@ namespace UnrealToolbox
 			{
 				tipBuilder.AppendLine();
 				tipBuilder.Append("Waiting for the tool source to connect before installation can start.");
+			}
+			if (!String.IsNullOrWhiteSpace(lifecycleError))
+			{
+				tipBuilder.AppendLine();
+				tipBuilder.Append(lifecycleError);
 			}
 			GridTooltip = tipBuilder.ToString();
 		}
@@ -677,7 +707,7 @@ namespace UnrealToolbox
 			string? currentVersion = _item.ObservedVersion ?? _item.Current?.Version;
 			string? latestVersion = _item.Latest?.Version;
 
-			if (currentVersion != null && latestVersion != null && HasMarketplaceUpdate())
+			if (currentVersion != null && latestVersion != null && ShowUpdate)
 			{
 				return $"{currentVersion} \u2192 {latestVersion}";
 			}
@@ -697,7 +727,7 @@ namespace UnrealToolbox
 			string? currentVersion = _item.ObservedVersion ?? _item.Current?.Version;
 			string? latestVersion = _item.Latest?.Version;
 
-			if (currentVersion != null && latestVersion != null && HasMarketplaceUpdate())
+			if (currentVersion != null && latestVersion != null && ShowUpdate)
 			{
 				return $"{ShortenVersion(currentVersion)} \u2192 {ShortenVersion(latestVersion)}";
 			}
@@ -751,7 +781,7 @@ namespace UnrealToolbox
 
 		void UpdateIconImage(CurrentToolDeploymentInfo? current, byte[]? marketplaceIcon)
 		{
-			string? iconPath = ResolveIconPath(current);
+			string? iconPath = String.IsNullOrWhiteSpace(_item.LifecycleError) ? ResolveIconPath(current) : null;
 			byte[]? effectiveMarketplaceIcon = current == null ? marketplaceIcon : null;
 			if (String.Equals(iconPath, _iconImagePath, StringComparison.OrdinalIgnoreCase) && ReferenceEquals(effectiveMarketplaceIcon, _marketplaceIcon))
 			{
@@ -797,7 +827,7 @@ namespace UnrealToolbox
 
 		static string? ResolveIconPath(CurrentToolDeploymentInfo? current)
 		{
-			if (current == null || String.IsNullOrWhiteSpace(current.Config.Icon) || Path.IsPathRooted(current.Config.Icon))
+			if (current?.Dir == null || String.IsNullOrWhiteSpace(current.Config.Icon) || Path.IsPathRooted(current.Config.Icon))
 			{
 				return null;
 			}
@@ -885,16 +915,38 @@ namespace UnrealToolbox
 			=> _catalog.SetPinned(_item.Id, !_item.IsPinned);
 
 		public void Run()
-			=> _item.Run();
+		{
+			if (_item.Current?.Dir != null && String.IsNullOrWhiteSpace(_item.LifecycleError))
+			{
+				_item.Run();
+			}
+		}
 
 		public void OpenFolder()
-			=> _item.OpenDirectory();
-
-		public void Add()
 		{
-			if (CanInstall)
+			if (_item.Current?.Dir != null && String.IsNullOrWhiteSpace(_item.LifecycleError))
+			{
+				_item.OpenDirectory();
+			}
+		}
+
+		public async Task AddAsync()
+		{
+			if (!CanInstall)
+			{
+				return;
+			}
+
+			if (!_item.SupportsManagedRootSelection || _showInstallDialog == null)
 			{
 				_item.Install();
+				return;
+			}
+
+			ManagedToolInstallRequest? request = await _showInstallDialog(_item);
+			if (request != null)
+			{
+				await _item.InstallAsync(request);
 			}
 		}
 
@@ -914,15 +966,31 @@ namespace UnrealToolbox
 			}
 		}
 
-		public void StatusBadgeCommand()
+		public async Task StatusBadgeCommandAsync()
 		{
-			if (String.Equals(StatusText, "Update", StringComparison.Ordinal))
+			PendingToolDeploymentInfo? pending = _item.Pending;
+			if (String.Equals(StatusText, "Retry", StringComparison.Ordinal) && pending?.Deployment != null)
+			{
+				if (pending.Deployment is CurrentToolDeploymentInfo)
+				{
+					Remove();
+				}
+				else if (_item.Current == null)
+				{
+					await AddAsync();
+				}
+				else
+				{
+					Update();
+				}
+			}
+			else if (String.Equals(StatusText, "Update", StringComparison.Ordinal))
 			{
 				Update();
 			}
 			else if (String.Equals(StatusText, "Install", StringComparison.Ordinal))
 			{
-				Add();
+				await AddAsync();
 			}
 		}
 

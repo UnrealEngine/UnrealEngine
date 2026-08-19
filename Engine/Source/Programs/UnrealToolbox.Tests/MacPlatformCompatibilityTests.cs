@@ -3,9 +3,14 @@
 using System;
 using System.IO;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using EpicGames.Core;
+using EpicGames.Horde;
+using EpicGames.Horde.Tools;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -38,7 +43,7 @@ namespace UnrealToolbox.Tests
 			}
 			finally
 			{
-				directory.Delete(recursive: true);
+				TryDeleteDirectory(directory);
 			}
 		}
 
@@ -141,6 +146,173 @@ namespace UnrealToolbox.Tests
 			Assert.False(manager.Start(isWindows: false));
 		}
 
+		[Fact]
+		public void MacManagedRootNormalizationAndComparisonUseProjectContextSemantics()
+		{
+			Assert.SkipUnless(OperatingSystem.IsMacOS(), "Uses macOS path comparison semantics.");
+
+			string root = Path.Combine(Path.GetTempPath(), "UnrealToolbox-Mac-ManagedRoot");
+			Assert.True(ManagedToolStorage.TryNormalizeRoot(root + Path.DirectorySeparatorChar, out string normalizedRoot, out string? error));
+			Assert.Null(error);
+			Assert.Equal(Path.TrimEndingDirectorySeparator(root), normalizedRoot);
+			Assert.Equal(ProjectContextPath.Comparer.Equals(root, root.ToUpperInvariant()), ManagedToolStorage.IsSamePath(root, root.ToUpperInvariant()));
+		}
+
+		[Fact]
+		public async Task MacBlankManagedRootDisplaysBuiltInRootWithoutPersisting()
+		{
+			Assert.SkipUnless(OperatingSystem.IsMacOS(), "Uses the macOS application data path.");
+
+			DirectoryInfo directory = CreateMacTestDirectory("UnrealToolbox-Mac-ManagedRoot-");
+			try
+			{
+				JsonConfig<GeneralSettings> config = new JsonConfig<GeneralSettings>(new FileReference(Path.Combine(directory.FullName, "GeneralSettings.json")));
+				using ServiceProvider services = new ServiceCollection()
+					.AddSingleton<IHordeClientProvider, NullHordeClientProvider>()
+					.AddSingleton(config)
+					.BuildServiceProvider();
+				using GeneralSettingsViewModel viewModel = new GeneralSettingsViewModel(new SettingsContext(null!, services));
+				await viewModel.ManagedToolsRootInitializationTask;
+
+				Assert.Equal(Path.TrimEndingDirectorySeparator(ToolCatalog.GetToolsDir().FullName), viewModel.ManagedToolsRoot);
+				Assert.Null(config.Current.ManagedToolsRoot);
+			}
+			finally
+			{
+				TryDeleteDirectory(directory);
+			}
+		}
+
+		[Fact]
+		public async Task MacArchiveInstallUpdateAndUninstallReusePersistedRoot()
+		{
+			Assert.SkipUnless(OperatingSystem.IsMacOS(), "Exercises the macOS archive lifecycle.");
+
+			DirectoryInfo directory = CreateMacTestDirectory("UnrealToolbox-Mac-ManagedRoot-");
+			try
+			{
+				FileReference configFile = new FileReference(Path.Combine(directory.FullName, "Tools.json"));
+				DirectoryReference toolsDirectory = new DirectoryReference(Path.Combine(directory.FullName, "Tools"));
+				string managedRoot = Path.Combine(directory.FullName, "ManagedRoot");
+				ToolId toolId = new ToolId("mac-archive-managed-root");
+				ToolDeploymentId firstDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000126"));
+				ToolDeploymentId secondDeploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000127"));
+				MarketplaceToolDeployment first = MakeArchiveDeployment(firstDeploymentId, "1.0");
+				MarketplaceToolDeployment second = MakeArchiveDeployment(secondDeploymentId, "2.0");
+				IToolboxTelemetry telemetry = new NullToolboxTelemetry("test-session");
+				ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown");
+				SynchronizationContext? synchronizationContext = SynchronizationContext.Current;
+				ToolCatalog catalog;
+				try
+				{
+					SynchronizationContext.SetSynchronizationContext(null);
+					catalog = new ToolCatalog(
+						Array.Empty<IToolMarketplace>(),
+						NullLogger<ToolCatalog>.Instance,
+						telemetry,
+						builder,
+						NullToolLaunchSettingsService.Instance,
+						null,
+						null,
+						configFile,
+						toolsDirectory);
+				}
+				finally
+				{
+					SynchronizationContext.SetSynchronizationContext(synchronizationContext);
+				}
+				await using (catalog)
+				{
+					catalog.AutoUpdate = false;
+					ToolSourceInfo source = new ToolSourceInfo(ToolSourceKind.Horde, "horde.example.com");
+					catalog.SetMarketplaceTools(new[] { new MarketplaceTool(toolId, "Mac Archive Managed Root", "Mac archive managed-root lifecycle", MsiProductId: null, LatestDeployment: first, Source: source) });
+					catalog.UpdateMainThread();
+					IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+
+					await WaitForCurrentAsync(item, firstDeploymentId, () => item.InstallAsync(new ManagedToolInstallRequest(managedRoot)));
+					Assert.Equal(ManagedToolStorage.GetDeploymentDirectory(managedRoot, toolId, firstDeploymentId), item.Current?.Dir);
+
+					catalog.SetMarketplaceTools(new[] { new MarketplaceTool(toolId, "Mac Archive Managed Root", "Mac archive managed-root lifecycle", MsiProductId: null, LatestDeployment: second, Source: source) });
+					catalog.UpdateMainThread();
+					await WaitForCurrentAsync(item, secondDeploymentId, () =>
+					{
+						item.Install();
+						return Task.CompletedTask;
+					});
+					Assert.Equal(managedRoot, item.ManagedToolsRoot);
+					Assert.Equal(ManagedToolStorage.GetDeploymentDirectory(managedRoot, toolId, secondDeploymentId), item.Current?.Dir);
+
+					await WaitForCurrentAsync(item, null, () =>
+					{
+						item.Uninstall();
+						return Task.CompletedTask;
+					});
+					Assert.Equal(managedRoot, item.ManagedToolsRoot);
+				}
+			}
+			finally
+			{
+				TryDeleteDirectory(directory);
+			}
+		}
+
+		static MarketplaceToolDeployment MakeArchiveDeployment(ToolDeploymentId id, string version)
+			=> new MarketplaceToolDeployment(id, version)
+			{
+				ExtractAsync = (directory, _) =>
+				{
+					File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"), "{}");
+					return Task.CompletedTask;
+				},
+			};
+
+		static DirectoryInfo CreateMacTestDirectory(string prefix)
+		{
+			string path = Path.Combine(
+				Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+				"UnrealToolbox.Tests",
+				$"{prefix}{Guid.NewGuid():N}");
+			return Directory.CreateDirectory(path);
+		}
+
+		static async Task WaitForCurrentAsync(IToolCatalogItem item, ToolDeploymentId? expectedDeploymentId, Func<Task> operation)
+		{
+			TaskCompletionSource expectedStatePublished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			void OnItemChanged()
+			{
+				if (item.Current?.Id == expectedDeploymentId)
+				{
+					expectedStatePublished.TrySetResult();
+				}
+			}
+
+			item.OnItemChanged += OnItemChanged;
+			try
+			{
+				await operation();
+				OnItemChanged();
+				await expectedStatePublished.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			}
+			finally
+			{
+				item.OnItemChanged -= OnItemChanged;
+			}
+		}
+
+		static void TryDeleteDirectory(DirectoryInfo directory)
+		{
+			try
+			{
+				directory.Delete(recursive: true);
+			}
+			catch (IOException)
+			{
+			}
+			catch (UnauthorizedAccessException)
+			{
+			}
+		}
+
 		static FileInfo FindRepositoryFile(params string[] pathParts)
 		{
 			DirectoryInfo? directory = new DirectoryInfo(AppContext.BaseDirectory);
@@ -169,5 +341,6 @@ namespace UnrealToolbox.Tests
 			settings.UnrealGameSyncMarketplace.Enabled = true;
 			return settings;
 		}
+
 	}
 }

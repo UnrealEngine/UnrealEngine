@@ -12,6 +12,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using EpicGames.Core;
 using EpicGames.Horde.Tools;
+using Microsoft.Win32;
 using UnrealToolbox;
 using Xunit;
 
@@ -311,32 +312,201 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void BareExecutableResolvesFromProcessPath()
+		public void ResolverUsesDeploymentThenWorkingDirectoryThenProcessUserMachinePath()
 		{
 			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows executable resolution rules.");
 
-			string executableName = $"ToolCommandPathTest{Guid.NewGuid():N}";
-			string executableDirectory = Path.Combine(_tempRoot.FullName, "Path");
-			string executable = Path.Combine(executableDirectory, $"{executableName}.exe");
-			Directory.CreateDirectory(executableDirectory);
-			File.WriteAllText(executable, String.Empty);
+			const string FileName = "ResolveOrder.exe";
+			string deploymentDirectory = Path.Combine(_tempRoot.FullName, "Deployment");
+			string workingDirectory = Path.Combine(_tempRoot.FullName, "Working");
+			string processDirectory = Path.Combine(_tempRoot.FullName, "Process");
+			string userDirectory = Path.Combine(_tempRoot.FullName, "User");
+			string machineDirectory = Path.Combine(_tempRoot.FullName, "Machine");
+			string[] directories = new[] { deploymentDirectory, workingDirectory, processDirectory, userDirectory, machineDirectory };
+			foreach (string directory in directories)
+			{
+				Directory.CreateDirectory(directory);
+				File.WriteAllText(Path.Combine(directory, FileName), String.Empty);
+			}
 
-			string? originalPath = Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.Process);
-			string updatedPath = String.IsNullOrEmpty(originalPath)
-				? executableDirectory
-				: $"{originalPath}{Path.PathSeparator}{executableDirectory}";
+			string? ReadPath(EnvironmentVariableTarget target) => target switch
+			{
+				EnvironmentVariableTarget.Process => processDirectory,
+				EnvironmentVariableTarget.User => userDirectory,
+				EnvironmentVariableTarget.Machine => machineDirectory,
+				_ => null,
+			};
+
+			Assert.Equal(Path.Combine(deploymentDirectory, FileName), ToolCommand.ResolveExistingExecutable(deploymentDirectory, workingDirectory, FileName, ReadPath, (_, _, _) => null));
+			File.Delete(Path.Combine(deploymentDirectory, FileName));
+			Assert.Equal(Path.Combine(workingDirectory, FileName), ToolCommand.ResolveExistingExecutable(deploymentDirectory, workingDirectory, FileName, ReadPath, (_, _, _) => null));
+			File.Delete(Path.Combine(workingDirectory, FileName));
+			Assert.Equal(Path.Combine(processDirectory, FileName), ToolCommand.ResolveExistingExecutable(deploymentDirectory, workingDirectory, FileName, ReadPath, (_, _, _) => null));
+			File.Delete(Path.Combine(processDirectory, FileName));
+			Assert.Equal(Path.Combine(userDirectory, FileName), ToolCommand.ResolveExistingExecutable(deploymentDirectory, workingDirectory, FileName, ReadPath, (_, _, _) => null));
+			File.Delete(Path.Combine(userDirectory, FileName));
+			Assert.Equal(Path.Combine(machineDirectory, FileName), ToolCommand.ResolveExistingExecutable(deploymentDirectory, workingDirectory, FileName, ReadPath, (_, _, _) => null));
+		}
+
+		[Fact]
+		public void ResolverUsesAppPathsAfterAllPathSources()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows App Paths resolution rules.");
+
+			const string FileName = "AppPathAfter.exe";
+			string appPathDirectory = Path.Combine(_tempRoot.FullName, "AppPath");
+			string appPathExecutable = Path.Combine(appPathDirectory, FileName);
+			string pathDirectory = Path.Combine(_tempRoot.FullName, "Path");
+			string pathExecutable = Path.Combine(pathDirectory, FileName);
+			Directory.CreateDirectory(appPathDirectory);
+			Directory.CreateDirectory(pathDirectory);
+			File.WriteAllText(appPathExecutable, String.Empty);
+			File.WriteAllText(pathExecutable, String.Empty);
+			List<(RegistryHive Hive, RegistryView View, string Key)> reads = new List<(RegistryHive Hive, RegistryView View, string Key)>();
+
+			string? resolved = ToolCommand.ResolveExistingExecutable(
+				_tempRoot.FullName,
+				null,
+				FileName,
+				target => target == EnvironmentVariableTarget.Process ? pathDirectory : null,
+				(hive, view, key) =>
+				{
+					reads.Add((hive, view, key));
+					return (appPathExecutable, RegistryValueKind.String);
+				});
+
+			Assert.Equal(pathExecutable, resolved);
+			Assert.Empty(reads);
+			File.Delete(pathExecutable);
+
+			resolved = ToolCommand.ResolveExistingExecutable(
+				_tempRoot.FullName,
+				null,
+				FileName,
+				target => target == EnvironmentVariableTarget.Process ? pathDirectory : null,
+				(hive, view, key) =>
+				{
+					reads.Add((hive, view, key));
+					return (appPathExecutable, RegistryValueKind.String);
+				});
+
+			Assert.Equal(appPathExecutable, resolved);
+			Assert.NotEmpty(reads);
+		}
+
+		[Fact]
+		public void ResolverProbesExactNameBeforeExeSuffix()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows executable resolution rules.");
+
+			DirectoryReference.CreateDirectory(_tempRoot);
+			string executable = Path.Combine(_tempRoot.FullName, "Probe");
+			File.WriteAllText(executable, String.Empty);
+			File.WriteAllText($"{executable}.exe", String.Empty);
+
+			string? resolved = ToolCommand.ResolveExistingExecutable(_tempRoot.FullName, null, "Probe", _ => null, (_, _, _) => null);
+
+			Assert.Equal(executable, resolved);
+			File.Delete(executable);
+			Assert.Equal($"{executable}.exe", ToolCommand.ResolveExistingExecutable(_tempRoot.FullName, null, "Probe", _ => null, (_, _, _) => null));
+		}
+
+		[Fact]
+		public void AppPathsUsesOnlyMachineEntries()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows App Paths resolution rules.");
+
+			const string FileName = "AppPathOrder.exe";
+			string appPathDirectory = Path.Combine(_tempRoot.FullName, "AppPathOrder");
+			string executable = Path.Combine(appPathDirectory, FileName);
+			Directory.CreateDirectory(appPathDirectory);
+			File.WriteAllText(executable, String.Empty);
+			List<(RegistryHive Hive, RegistryView View)> reads = new List<(RegistryHive Hive, RegistryView View)>();
+
+			string? resolved = ToolCommand.ResolveExistingExecutable(
+				_tempRoot.FullName,
+				null,
+				FileName,
+				_ => null,
+				(hive, view, _) =>
+				{
+					reads.Add((hive, view));
+					return hive == RegistryHive.LocalMachine && view == RegistryView.Registry32
+						? (executable, RegistryValueKind.String)
+						: null;
+				});
+
+			Assert.Equal(executable, resolved);
+			Assert.Equal(new[]
+			{
+				(RegistryHive.LocalMachine, RegistryView.Registry64),
+				(RegistryHive.LocalMachine, RegistryView.Registry32),
+			}, reads);
+		}
+
+		[Fact]
+		public void AppPathsAcceptsRegSzAndExpandsRegExpandSzExactlyOnce()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows App Paths resolution rules.");
+
+			const string FileName = "AppPathExpansion.exe";
+			string appPathDirectory = Path.Combine(_tempRoot.FullName, "AppPathExpansion");
+			string executable = Path.Combine(appPathDirectory, FileName);
+			Directory.CreateDirectory(appPathDirectory);
+			File.WriteAllText(executable, String.Empty);
+			string environmentVariable = $"UnrealToolboxAppPath{Guid.NewGuid():N}";
+			string nestedEnvironmentVariable = $"UnrealToolboxAppPathNested{Guid.NewGuid():N}";
+			string? previousValue = Environment.GetEnvironmentVariable(environmentVariable, EnvironmentVariableTarget.Process);
+			string? previousNestedValue = Environment.GetEnvironmentVariable(nestedEnvironmentVariable, EnvironmentVariableTarget.Process);
 			try
 			{
-				Environment.SetEnvironmentVariable("PATH", updatedPath, EnvironmentVariableTarget.Process);
+				Environment.SetEnvironmentVariable(environmentVariable, appPathDirectory, EnvironmentVariableTarget.Process);
+				Environment.SetEnvironmentVariable(nestedEnvironmentVariable, $"%{environmentVariable}%", EnvironmentVariableTarget.Process);
 
-				string resolvedPath = ToolCommand.ResolveExecutablePath(_tempRoot.FullName, _tempRoot.FullName, executableName);
-
-				Assert.Equal(executable, resolvedPath);
+				Assert.Equal(executable, ToolCommand.ResolveExistingExecutable(_tempRoot.FullName, null, FileName, _ => null, (_, _, _) => (executable, RegistryValueKind.String)));
+				Assert.Equal(executable, ToolCommand.ResolveExistingExecutable(_tempRoot.FullName, null, FileName, _ => null, (_, _, _) => ($"\"{executable}\"", RegistryValueKind.String)));
+				Assert.Null(ToolCommand.ResolveExistingExecutable(_tempRoot.FullName, null, FileName, _ => null, (_, _, _) => ($"%{environmentVariable}%\\{FileName}", RegistryValueKind.String)));
+				Assert.Equal(executable, ToolCommand.ResolveExistingExecutable(_tempRoot.FullName, null, FileName, _ => null, (_, _, _) => ($"%{environmentVariable}%\\{FileName}", RegistryValueKind.ExpandString)));
+				Assert.Null(ToolCommand.ResolveExistingExecutable(_tempRoot.FullName, null, FileName, _ => null, (_, _, _) => ($"%{nestedEnvironmentVariable}%\\{FileName}", RegistryValueKind.ExpandString)));
 			}
 			finally
 			{
-				Environment.SetEnvironmentVariable("PATH", originalPath, EnvironmentVariableTarget.Process);
+				Environment.SetEnvironmentVariable(environmentVariable, previousValue, EnvironmentVariableTarget.Process);
+				Environment.SetEnvironmentVariable(nestedEnvironmentVariable, previousNestedValue, EnvironmentVariableTarget.Process);
 			}
+		}
+
+		[Fact]
+		public void AppPathsRejectsOtherKindsRelativeValuesCommandLinesAndMissingFiles()
+		{
+			Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows App Paths resolution rules.");
+
+			const string FileName = "RejectedAppPath.exe";
+			string existingDirectory = Path.Combine(_tempRoot.FullName, "Existing");
+			string existingFile = Path.Combine(existingDirectory, FileName);
+			Directory.CreateDirectory(existingDirectory);
+			File.WriteAllText(existingFile, String.Empty);
+
+			Assert.Null(ToolCommand.ResolveExistingExecutable(_tempRoot.FullName, null, FileName, _ => null, (_, _, _) => (existingFile, RegistryValueKind.DWord)));
+			Assert.Null(ToolCommand.ResolveExistingExecutable(_tempRoot.FullName, null, FileName, _ => null, (_, _, _) => (FileName, RegistryValueKind.String)));
+			Assert.Null(ToolCommand.ResolveExistingExecutable(_tempRoot.FullName, null, FileName, _ => null, (_, _, _) => ($"\"{existingFile}\" --argument", RegistryValueKind.String)));
+			Assert.Null(ToolCommand.ResolveExistingExecutable(_tempRoot.FullName, null, FileName, _ => null, (_, _, _) => (Path.Combine(_tempRoot.FullName, "Missing.exe"), RegistryValueKind.String)));
+		}
+
+		[Fact]
+		public void LaunchKeepsBareNameFallbackButObservationNeverDoes()
+		{
+			string missingFileName = $"MissingTool{Guid.NewGuid():N}.exe";
+
+			Assert.Equal(missingFileName, ToolCommand.ResolveExecutablePath(_tempRoot.FullName, _tempRoot.FullName, missingFileName, _ => null, (_, _, _) => null));
+			Assert.Null(ToolCommand.ResolveExistingExecutable(_tempRoot.FullName, _tempRoot.FullName, missingFileName, _ => null, (_, _, _) => null));
+			int readerCalls = 0;
+			Assert.Null(WindowsInstalledVersion.ReadPeFileVersion(true, _tempRoot, missingFileName, _ =>
+			{
+				readerCalls++;
+				return "unexpected";
+			}));
+			Assert.Equal(0, readerCalls);
 		}
 
 		[Theory]

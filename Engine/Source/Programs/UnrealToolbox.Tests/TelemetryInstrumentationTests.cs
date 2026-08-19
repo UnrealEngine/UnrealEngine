@@ -140,12 +140,13 @@ namespace UnrealToolbox.Tests
 			try
 			{
 				ToolId toolId = new ToolId("launch-failure");
-				CurrentToolDeploymentInfo current = MakeCurrent(new ToolConfig
-				{
-					RunCommand = new ToolCommand { FileName = "definitely-missing-toolbox-test-command.exe" }
-				});
+			CurrentToolDeploymentInfo current = MakeCurrent(new ToolConfig
+			{
+				RunCommand = new ToolCommand { FileName = "definitely-missing-toolbox-test-command.exe" }
+			});
+			Directory.CreateDirectory(current.Dir!.FullName);
 
-				catalog.SetMarketplaceTools(new[] { MakeTool(toolId, "Launch Failure", current: current) });
+			catalog.SetMarketplaceTools(new[] { MakeTool(toolId, "Launch Failure", current: current) });
 				catalog.UpdateMainThread();
 				IToolCatalogItem item = ((IToolCatalog)catalog).Items.Single(x => x.Id == toolId);
 
@@ -211,13 +212,25 @@ namespace UnrealToolbox.Tests
 				DependencyIds: null);
 		}
 
-		static CurrentToolDeploymentInfo MakeCurrent(ToolConfig config)
+		CurrentToolDeploymentInfo MakeCurrent(ToolConfig config)
 		{
 			return new CurrentToolDeploymentInfo(
 				new ToolDeploymentId(BinaryId.Parse("000000000000000000000001")),
 				"1.0",
-				new DirectoryReference(Path.Combine(Path.GetTempPath(), "TelemetryInstrumentationTests")),
+				DirectoryReference.Combine(_tempRoot, "Launch"),
 				config);
+		}
+
+		[Fact]
+		public void LaunchFixtureDirectoryIsScopedToTemporaryRootAndDisposeIsIdempotent()
+		{
+			CurrentToolDeploymentInfo current = MakeCurrent(new ToolConfig());
+
+			Assert.True(current.Dir!.IsUnderDirectory(_tempRoot));
+			Directory.CreateDirectory(current.Dir.FullName);
+			Dispose();
+			Assert.False(DirectoryReference.Exists(current.Dir));
+			Dispose();
 		}
 
 		sealed class RecordingTelemetry : IToolboxTelemetry
