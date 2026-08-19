@@ -166,7 +166,7 @@ public:
 		, UserIndex(0)
 		, InputDeviceId(INPUTDEVICEID_NONE)
 		, EventPath(nullptr)
-		, EventTimestamp(FPlatformTime::Cycles64())	/* Initalize the timestamp of event input event to the current CPU cycle */
+		, EventTimestamp(FPlatformTime::Cycles64())	/* Initialize the timestamp of the input event to the current CPU cycle */
 	{ }
 
 	/**
@@ -181,7 +181,7 @@ public:
 		, UserIndex(InUserIndex)
 		, InputDeviceId(FInputDeviceId::CreateFromInternalId(InUserIndex))
 		, EventPath(nullptr)
-		, EventTimestamp(FPlatformTime::Cycles64())	/* Initalize the timestamp of event input event to the current CPU cycle */
+		, EventTimestamp(FPlatformTime::Cycles64())	/* Initialize the timestamp of the input event to the current CPU cycle */
 	{ }
 
 	FInputEvent(const FModifierKeysState& InModifierKeys, const FInputDeviceId InDeviceId, const bool bInIsRepeat)
@@ -189,7 +189,7 @@ public:
 		, bIsRepeat(bInIsRepeat)
 		, InputDeviceId(InDeviceId)
 		, EventPath(nullptr)
-		, EventTimestamp(FPlatformTime::Cycles64())	/* Initalize the timestamp of event input event to the current CPU cycle */
+		, EventTimestamp(FPlatformTime::Cycles64())	/* Initialize the timestamp of the input event to the current CPU cycle */
 	{
 		// Set the User Index to the PlatformUser ID by default for backwards compatibility
 		UserIndex = GetPlatformUserId().GetInternalId();
