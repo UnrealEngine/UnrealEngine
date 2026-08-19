@@ -2841,7 +2841,7 @@ struct FDeclaredInnermostIdIterator
 	}
 };
 
-static FInnermostType ArithmeticToInnermost(ELeafType Type, ELeafWidth Width)
+static FInnermostLeafType ArithmeticToInnermost(ELeafType Type, ELeafWidth Width)
 {
 	// todo: checkSlow for illegal type and width combinations
 	static constexpr EInnermostKind SInts[4]	= {EInnermostKind::S8, EInnermostKind::S16, EInnermostKind::S32, EInnermostKind::S64};
@@ -2851,12 +2851,12 @@ static FInnermostType ArithmeticToInnermost(ELeafType Type, ELeafWidth Width)
 
 	switch (Type)
 	{
-	case ELeafType::Bool:		return { .Kind = EInnermostKind::Bool };
-	case ELeafType::IntS:		return { .Kind = SInts[(uint8)Width] };
-	case ELeafType::IntU:		return { .Kind = UInts[(uint8)Width] };
-	case ELeafType::Float:		return { .Kind = Floats[(uint8)Width] };
-	case ELeafType::Hex:		return { .Kind = UInts[(uint8)Width] };
-	case ELeafType::Unicode:	return { .Kind = Chars[(uint8)Width] };
+	case ELeafType::Bool:		return { EInnermostKind::Bool };
+	case ELeafType::IntS:		return { SInts[(uint8)Width] };
+	case ELeafType::IntU:		return { UInts[(uint8)Width] };
+	case ELeafType::Float:		return { Floats[(uint8)Width] };
+	case ELeafType::Hex:		return { UInts[(uint8)Width] };
+	case ELeafType::Unicode:	return { Chars[(uint8)Width] };
 	default:					check(false); return {};
 	}
 }
@@ -2884,7 +2884,7 @@ FInnermostType GrabInnermost(InnermostIterator& InnermostIt, FMemberType In, FOp
 		return { .Enum = { EInnermostKind::Enum, Mode == EEnumMode::Flag } };
 	}
 
-	return ArithmeticToInnermost(Leaf.Type, Leaf.Width);
+	return { .Leaf = ArithmeticToInnermost(Leaf.Type, Leaf.Width) };
 }
 
 // CreateSourceSchema helper

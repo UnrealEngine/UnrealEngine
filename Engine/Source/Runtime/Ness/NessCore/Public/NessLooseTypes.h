@@ -33,9 +33,16 @@ struct FInnermostEnumType
 	uint8					IsDecomposed : 1;
 };
 
+struct FInnermostLeafType
+{
+	EInnermostKind			_ : 5;
+	uint8					Unused : 3;
+};
+
 union FInnermostType
 {
 	EInnermostKind			Kind : 5;
+	FInnermostLeafType		Leaf;
 	FInnermostStructType	Struct;
 	FInnermostEnumType		Enum;
 };
@@ -58,20 +65,20 @@ constexpr FInnermostType IllegalInnermost()
 template<Arithmetic T>
 inline constexpr FInnermostType ReflectInnermost = IllegalInnermost<T>();
 
-template<> inline constexpr FInnermostType ReflectInnermost<bool>		= { .Kind = EInnermostKind::Bool };
-template<> inline constexpr FInnermostType ReflectInnermost<int8>		= { .Kind = EInnermostKind::S8 };
-template<> inline constexpr FInnermostType ReflectInnermost<int16>		= { .Kind = EInnermostKind::S16 };
-template<> inline constexpr FInnermostType ReflectInnermost<int32>		= { .Kind = EInnermostKind::S32 };
-template<> inline constexpr FInnermostType ReflectInnermost<int64>		= { .Kind = EInnermostKind::S64 };
-template<> inline constexpr FInnermostType ReflectInnermost<uint8>		= { .Kind = EInnermostKind::U8 };
-template<> inline constexpr FInnermostType ReflectInnermost<uint16>		= { .Kind = EInnermostKind::U16 };
-template<> inline constexpr FInnermostType ReflectInnermost<uint32>		= { .Kind = EInnermostKind::U32 };
-template<> inline constexpr FInnermostType ReflectInnermost<uint64>		= { .Kind = EInnermostKind::U64 };
-template<> inline constexpr FInnermostType ReflectInnermost<float>		= { .Kind = EInnermostKind::F32 };
-template<> inline constexpr FInnermostType ReflectInnermost<double>		= { .Kind = EInnermostKind::F64 };
-template<> inline constexpr FInnermostType ReflectInnermost<char8_t>	= { .Kind = EInnermostKind::UTF8 };
-template<> inline constexpr FInnermostType ReflectInnermost<char16_t>	= { .Kind = EInnermostKind::UTF16 };
-template<> inline constexpr FInnermostType ReflectInnermost<char32_t>	= { .Kind = EInnermostKind::UTF32 };
+template<> inline constexpr FInnermostType ReflectInnermost<bool>		= { .Leaf = { EInnermostKind::Bool } };
+template<> inline constexpr FInnermostType ReflectInnermost<int8>		= { .Leaf = { EInnermostKind::S8 } };
+template<> inline constexpr FInnermostType ReflectInnermost<int16>		= { .Leaf = { EInnermostKind::S16 } };
+template<> inline constexpr FInnermostType ReflectInnermost<int32>		= { .Leaf = { EInnermostKind::S32 } };
+template<> inline constexpr FInnermostType ReflectInnermost<int64>		= { .Leaf = { EInnermostKind::S64 } };
+template<> inline constexpr FInnermostType ReflectInnermost<uint8>		= { .Leaf = { EInnermostKind::U8 } };
+template<> inline constexpr FInnermostType ReflectInnermost<uint16>		= { .Leaf = { EInnermostKind::U16 } };
+template<> inline constexpr FInnermostType ReflectInnermost<uint32>		= { .Leaf = { EInnermostKind::U32 } };
+template<> inline constexpr FInnermostType ReflectInnermost<uint64>		= { .Leaf = { EInnermostKind::U64 } };
+template<> inline constexpr FInnermostType ReflectInnermost<float>		= { .Leaf = { EInnermostKind::F32 } };
+template<> inline constexpr FInnermostType ReflectInnermost<double>		= { .Leaf = { EInnermostKind::F64 } };
+template<> inline constexpr FInnermostType ReflectInnermost<char8_t>	= { .Leaf = { EInnermostKind::UTF8 } };
+template<> inline constexpr FInnermostType ReflectInnermost<char16_t>	= { .Leaf = { EInnermostKind::UTF16 } };
+template<> inline constexpr FInnermostType ReflectInnermost<char32_t>	= { .Leaf = { EInnermostKind::UTF32 } };
 
 //template<Enumeration>
 //inline constexpr FInnermostType ReflectInnermost = { .Kind = EInnermostKind::Enum };
