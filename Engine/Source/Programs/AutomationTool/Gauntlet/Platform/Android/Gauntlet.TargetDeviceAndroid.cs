@@ -2161,6 +2161,29 @@ namespace Gauntlet
 
 		private System.Threading.Timer DiagnosticPingTimer;
 
+		// Baseline internet reachability plus the actual CDN roots BPS pulls install chunks from -
+		// lets us tell a local/device network problem apart from a specific CDN edge being slow.
+		private static readonly string[] DiagnosticPingHosts = new[]
+		{
+			"www.google.com",
+			"cary.patchercache.epicgames.net",
+			"epicgames-download1.akamaized.net",
+			"egdownload.fastly-edge.com",
+		};
+
+		private static readonly Regex DiagnosticPingRttRegex = new Regex(@"rtt min/avg/max/mdev = [\d.]+/([\d.]+)/", RegexOptions.Compiled);
+		private static readonly Regex DiagnosticPingLossRegex = new Regex(@"(\d+)% packet loss", RegexOptions.Compiled);
+
+		// Guards against overlapping ping rounds if a host is unreachable and a round runs long.
+		private int DiagnosticPingInProgress;
+
+		// PHY-layer state doesn't move every 5s and dumpsys is heavier than a ping, so sample it less often.
+		private const int WifiDiagnosticTickInterval = 6;
+		private int DiagnosticTickCount;
+
+		private static readonly Regex WifiRssiRegex = new Regex(@"RSSI:\s*(-?\d+)", RegexOptions.Compiled);
+		private static readonly Regex WifiLinkSpeedRegex = new Regex(@"(?:Tx |Rx )?Link speed:\s*(-?\d+)Mbps", RegexOptions.Compiled);
+		private static readonly Regex WifiFrequencyRegex = new Regex(@"Frequency:\s*(\d+)MHz", RegexOptions.Compiled);
 
 		public AndroidAppInstance(TargetDeviceAndroid InDevice, AndroidAppInstall InInstall, IProcessResult InProcess)
 		{
@@ -2177,7 +2200,7 @@ namespace Gauntlet
 			// Start ping timer - runs every 5 seconds to monitor network connectivity
 			if (Globals.Params.ParseParam("androiddiagnostics"))
 			{
-				DiagnosticPingTimer = new Timer(PingGoogle, null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
+				DiagnosticPingTimer = new Timer(PingDiagnosticHosts, null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
 			}
 		}
 
@@ -2317,34 +2340,81 @@ namespace Gauntlet
 
 			return !bHasExited;
 		}
-		private void PingGoogle(object State)
+		private void PingDiagnosticHosts(object State)
+		{
+			if (Interlocked.CompareExchange(ref DiagnosticPingInProgress, 1, 0) != 0)
+			{
+				// Previous round is still running (e.g. a host is unreachable and timing out) - skip this tick rather than piling up adb processes.
+				return;
+			}
+
+			try
+			{
+				foreach (string Host in DiagnosticPingHosts)
+				{
+					PingHost(Host);
+				}
+
+				if (Interlocked.Increment(ref DiagnosticTickCount) % WifiDiagnosticTickInterval == 0)
+				{
+					LogWifiState();
+				}
+			}
+			finally
+			{
+				Interlocked.Exchange(ref DiagnosticPingInProgress, 0);
+			}
+		}
+
+		private void PingHost(string Host)
 		{
 			try
 			{
-				IProcessResult PingResult = AndroidDevice.RunAdbDeviceCommand("shell ping -c 1 -W 3 www.google.com", bShouldLogCommand: false);
+				// 3 packets gets us a real packet-loss sample instead of a single yes/no reachability check.
+				IProcessResult PingResult = AndroidDevice.RunAdbDeviceCommand($"shell ping -c 3 -W 3 {Host}", bShouldLogCommand: false);
 				if (PingResult.ExitCode == 0 && !string.IsNullOrWhiteSpace(PingResult.Output))
 				{
-					int TimeIndex = PingResult.Output.IndexOf("time=", StringComparison.Ordinal);
-					if (TimeIndex >= 0)
-					{
-						string AfterTime = PingResult.Output.Substring(TimeIndex + 5);
-						int EndIndex = AfterTime.IndexOf(' ');
-						string Rtt = EndIndex >= 0 ? AfterTime.Substring(0, EndIndex) : AfterTime.Trim();
-						Log.Info("Android Diagnostics: Ping google.com: {0}ms", Rtt);
-					}
-					else
-					{
-						Log.Info("Android Diagnostics: Ping google.com: no response");
-					}
+					Match RttMatch = DiagnosticPingRttRegex.Match(PingResult.Output);
+					Match LossMatch = DiagnosticPingLossRegex.Match(PingResult.Output);
+					string Rtt = RttMatch.Success ? $"{RttMatch.Groups[1].Value}ms" : "no response";
+					string Loss = LossMatch.Success ? $"{LossMatch.Groups[1].Value}%" : "unknown";
+					Log.Info("Android Diagnostics: Ping {0}: avg={1}, loss={2}", Host, Rtt, Loss);
 				}
 				else
 				{
-					Log.Info("Android Diagnostics: Ping google.com: FAILED (exit={0})", PingResult.ExitCode);
+					Log.Info("Android Diagnostics: Ping {0}: FAILED (exit={1})", Host, PingResult.ExitCode);
 				}
 			}
 			catch (Exception Ex)
 			{
-				Log.Verbose("Android Diagnostics: Exception in ping: {0}", Ex.Message);
+				Log.Verbose("Android Diagnostics: Exception pinging {0}: {1}", Host, Ex.Message);
+			}
+		}
+
+		private void LogWifiState()
+		{
+			try
+			{
+				IProcessResult WifiResult = AndroidDevice.RunAdbDeviceCommand("shell dumpsys wifi", bShouldLogCommand: false);
+				if (WifiResult.ExitCode != 0 || string.IsNullOrWhiteSpace(WifiResult.Output))
+				{
+					Log.Verbose("Android Diagnostics: dumpsys wifi FAILED (exit={0})", WifiResult.ExitCode);
+					return;
+				}
+
+				Match RssiMatch = WifiRssiRegex.Match(WifiResult.Output);
+				Match LinkSpeedMatch = WifiLinkSpeedRegex.Match(WifiResult.Output);
+				Match FrequencyMatch = WifiFrequencyRegex.Match(WifiResult.Output);
+
+				string Rssi = RssiMatch.Success ? $"{RssiMatch.Groups[1].Value}dBm" : "unknown";
+				string LinkSpeed = LinkSpeedMatch.Success ? $"{LinkSpeedMatch.Groups[1].Value}Mbps" : "unknown";
+				string Frequency = FrequencyMatch.Success ? $"{FrequencyMatch.Groups[1].Value}MHz" : "unknown";
+
+				Log.Info("Android Diagnostics: WiFi RSSI={0}, LinkSpeed={1}, Frequency={2}", Rssi, LinkSpeed, Frequency);
+			}
+			catch (Exception Ex)
+			{
+				Log.Verbose("Android Diagnostics: Exception reading wifi state: {0}", Ex.Message);
 			}
 		}
 	}
