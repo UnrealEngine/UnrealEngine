@@ -384,7 +384,10 @@ void FMacCursor::Lock(const RECT* const Bounds)
 		CursorClipRect.Max.Y = Bounds->bottom > Bounds->top ? Bounds->bottom - 1 : Bounds->top;
 	}
 
-	MacApplication->OnCursorLock();
+	if (MacApplication)
+	{
+		MacApplication->OnCursorLock();
+	}
 
 	if (!bUseHighPrecisionMode)
 	{
@@ -507,7 +510,11 @@ void FMacCursor::WarpCursor(const int32 X, const int32 Y)
 
 	UpdateCurrentPosition(FIntVector2(X, Y));
 
-	MacApplication->IgnoreMouseMoveDelta();
+	// FSlateUser can keep this cursor alive past FMacApplication's destruction during shutdown.
+	if (MacApplication)
+	{
+		MacApplication->IgnoreMouseMoveDelta();
+	}
 }
 
 FIntVector2 FMacCursor::GetMouseWarpDelta()
