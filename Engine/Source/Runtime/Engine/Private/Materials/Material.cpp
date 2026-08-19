@@ -7487,6 +7487,11 @@ FMaterialShadingModelField UMaterial::GetShadingModels() const
 	}
 }
 
+ETranslucencyLightingMode UMaterial::GetTranslucencyLightingMode() const
+{
+	return TranslucencyLightingMode;
+}
+
 bool UMaterial::IsShadingModelFromMaterialExpression() const
 {
 	return ShadingModel == MSM_FromMaterialExpression;
@@ -8103,7 +8108,7 @@ bool UMaterial::IsPropertyActiveInDerived(EMaterialProperty InProperty, const UM
 		MaterialDomain,
 		DerivedMaterial->GetBlendMode(),
 		DerivedMaterial->GetShadingModels(),
-		TranslucencyLightingMode,
+		DerivedMaterial->GetTranslucencyLightingMode(),
 		RefractionMethod,
 		DerivedMaterial->IsTessellationEnabled(),
 		IsPostProcessMaterialOutputingAlpha(),

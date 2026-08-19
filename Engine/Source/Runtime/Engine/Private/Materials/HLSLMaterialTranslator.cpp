@@ -1823,6 +1823,7 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 		MaterialCompilationOutput,
 		MaterialShadingModels,
 		BlendMode,
+		Material->GetTranslucencyLightingMode(),
 		SubstrateTranslatorData.FrontMaterialExpr != nullptr,
 		Platform,
 		ValidationErrors);

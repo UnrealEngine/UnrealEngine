@@ -1895,6 +1895,11 @@ FMaterialShadingModelField UMaterialInterface::GetShadingModels() const
 	return MSM_DefaultLit;
 }
 
+ETranslucencyLightingMode UMaterialInterface::GetTranslucencyLightingMode() const
+{
+	return TLM_VolumetricNonDirectional;
+}
+
 bool UMaterialInterface::IsShadingModelFromMaterialExpression() const
 {
 	return false;

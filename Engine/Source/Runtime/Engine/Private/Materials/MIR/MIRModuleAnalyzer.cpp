@@ -2368,6 +2368,7 @@ struct MIR::Internal::FModuleAnalyzer
 			CompilationOutput,
 			Module->GetCompiledShadingModels(),
 			Module->GetBlendMode(),
+			Params.MaterialInterface->GetTranslucencyLightingMode(),
 			Module->IsMaterialPropertyUsed(MP_FrontMaterial),
 			Module->GetShaderPlatform(),
 			ValidationErrors);

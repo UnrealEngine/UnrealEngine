@@ -2279,7 +2279,10 @@ FGuid FMaterialResource::GetMaterialId() const
 	return Material ? Material->StateId : FGuid();
 }
 
-ETranslucencyLightingMode FMaterialResource::GetTranslucencyLightingMode() const { return (ETranslucencyLightingMode)Material->TranslucencyLightingMode; }
+ETranslucencyLightingMode FMaterialResource::GetTranslucencyLightingMode() const
+{
+	return MaterialInstance ? MaterialInstance->GetTranslucencyLightingMode() : (ETranslucencyLightingMode)Material->TranslucencyLightingMode;
+}
 
 float FMaterialResource::GetOpacityMaskClipValue() const 
 {
@@ -2349,9 +2352,10 @@ bool FMaterialResource::IsTranslucencyVelocityFromDepth() const
 
 bool FMaterialResource::IsTranslucencyWritingFrontLayerTransparency() const
 {
-	// We cannot call UMaterial::IsTranslucencyWritingFrontLayerTransparency because we need to check the instance potentially overriden blend mode.
+	// We cannot call UMaterial::IsTranslucencyWritingFrontLayerTransparency because we need to check the instance potentially overriden blend mode and translucency lighting mode.
+	const ETranslucencyLightingMode LightingMode = GetTranslucencyLightingMode();
 	return IsTranslucentBlendMode(GetBlendMode())
-		&& (Material->TranslucencyLightingMode == TLM_Surface || Material->TranslucencyLightingMode == TLM_SurfacePerPixelLighting)
+		&& (LightingMode == TLM_Surface || LightingMode == TLM_SurfacePerPixelLighting)
 		&& Material->bAllowFrontLayerTranslucency;
 }
 
@@ -5605,6 +5609,7 @@ FMaterialInstanceBasePropertyOverrides::FMaterialInstanceBasePropertyOverrides()
 	:bOverride_OpacityMaskClipValue(false)
 	,bOverride_BlendMode(false)
 	,bOverride_ShadingModel(false)
+	,bOverride_TranslucencyLightingMode(false)
 	,bOverride_DitheredLODTransition(false)
 	,bOverride_CastDynamicShadowAsMasked(false)
 	,bOverride_TwoSided(false)
@@ -5629,6 +5634,7 @@ FMaterialInstanceBasePropertyOverrides::FMaterialInstanceBasePropertyOverrides()
 	,bCompatibleWithLumenCardSharing(false)
 	,BlendMode(BLEND_Opaque)
 	,ShadingModel(MSM_DefaultLit)
+	,TranslucencyLightingMode(TLM_VolumetricNonDirectional)
 	,OpacityMaskClipValue(.333333f)
 	,DisplacementScaling()
 	,DisplacementFadeRange()
@@ -5642,6 +5648,7 @@ bool FMaterialInstanceBasePropertyOverrides::operator==(const FMaterialInstanceB
 	return	bOverride_OpacityMaskClipValue == Other.bOverride_OpacityMaskClipValue &&
 		bOverride_BlendMode == Other.bOverride_BlendMode &&
 		bOverride_ShadingModel == Other.bOverride_ShadingModel &&
+		bOverride_TranslucencyLightingMode == Other.bOverride_TranslucencyLightingMode &&
 		bOverride_DitheredLODTransition == Other.bOverride_DitheredLODTransition &&
 		bOverride_CastDynamicShadowAsMasked == Other.bOverride_CastDynamicShadowAsMasked &&
 		bOverride_TwoSided == Other.bOverride_TwoSided &&
@@ -5659,6 +5666,7 @@ bool FMaterialInstanceBasePropertyOverrides::operator==(const FMaterialInstanceB
 		BlendMode == Other.BlendMode &&
 		TwoSided == Other.TwoSided &&
 		ShadingModel == Other.ShadingModel &&
+		TranslucencyLightingMode == Other.TranslucencyLightingMode &&
 		bIsThinSurface == Other.bIsThinSurface &&
 		DitheredLODTransition == Other.DitheredLODTransition &&
 		bCastDynamicShadowAsMasked == Other.bCastDynamicShadowAsMasked &&
@@ -6488,6 +6496,7 @@ void FinalCompileValidation(
 	const FMaterialCompilationOutput& MaterialCompilationOutput,
 	FMaterialShadingModelField MaterialShadingModels,
 	EBlendMode BlendMode,
+	ETranslucencyLightingMode TranslucencyLightingMode,
 	bool bHasFrontMaterialExpr,
 	EShaderPlatform Platform,
 	TArray<FString>& OutErrors)
@@ -6603,8 +6612,6 @@ void FinalCompileValidation(
 		{
 			OutErrors.Add(TEXT("ThinTranslucent materials must be translucent."));
 		}
-
-		const ETranslucencyLightingMode TranslucencyLightingMode = Material->TranslucencyLightingMode;
 
 		if (TranslucencyLightingMode != ETranslucencyLightingMode::TLM_SurfacePerPixelLighting)
 		{

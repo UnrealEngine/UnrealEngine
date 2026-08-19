@@ -25,6 +25,10 @@ struct FMaterialInstanceBasePropertyOverrides
 	UPROPERTY(EditAnywhere, Category = Material)
 	uint8 bOverride_ShadingModel : 1;
 
+	/** Enables override of the translucency lighting mode. */
+	UPROPERTY(EditAnywhere, Category = Material)
+	uint8 bOverride_TranslucencyLightingMode : 1;
+
 	/** Enables override of the dithered LOD transition property. */
 	UPROPERTY(EditAnywhere, Category = Material)
 	uint8 bOverride_DitheredLODTransition : 1;
@@ -122,6 +126,10 @@ struct FMaterialInstanceBasePropertyOverrides
 	/** The shading model */
 	UPROPERTY(EditAnywhere, Category = Material, meta = (editcondition = "bOverride_ShadingModel"))
 	TEnumAsByte<EMaterialShadingModel> ShadingModel;
+
+	/** The lighting mode used when the material is translucent. */
+	UPROPERTY(EditAnywhere, Category = Material, meta = (editcondition = "bOverride_TranslucencyLightingMode", DisplayName = "Lighting Mode"))
+	TEnumAsByte<ETranslucencyLightingMode> TranslucencyLightingMode;
 
 	/** If BlendMode is BLEND_Masked, the surface is not rendered where OpacityMask < OpacityMaskClipValue. */
 	UPROPERTY(EditAnywhere, Category = Material, meta = (editcondition = "bOverride_OpacityMaskClipValue", NoSpinbox = true))

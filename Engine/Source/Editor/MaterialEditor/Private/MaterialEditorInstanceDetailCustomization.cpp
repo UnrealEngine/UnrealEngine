@@ -1247,6 +1247,7 @@ void FMaterialInstanceParameterDetails::CreateBasePropertyOverrideWidgets(IDetai
 		},
 		&FMaterialInstanceParameterDetails::IsOverriddenAndVisibleShadingModels
 	);
+	CREATE_BASE_OVERRIDE_ROW_BASIC(TranslucencyLightingMode);
 	CREATE_BASE_OVERRIDE_ROW(TwoSided, TwoSided, IsTwoSided);
 	CREATE_BASE_OVERRIDE_ROW_OVERRIDEFN(IsThinSurface, bIsThinSurface, IsThinSurface, &FMaterialInstanceParameterDetails::IsOverriddenAndVisibleSubstrateOnly);
 	CREATE_BASE_OVERRIDE_ROW(DitheredLODTransition, DitheredLODTransition, IsDitheredLODTransition);
@@ -1334,6 +1335,7 @@ static bool DoesSourceMaterialInstanceDisallowStaticParameterPermutation(const U
 IMPLEMENT_OVERRIDE_MEMBER_FUNCS(OpacityMaskClipValue, true)
 IMPLEMENT_OVERRIDE_MEMBER_FUNCS(BlendMode, true)
 IMPLEMENT_OVERRIDE_MEMBER_FUNCS(ShadingModel, true)
+IMPLEMENT_OVERRIDE_MEMBER_FUNCS(TranslucencyLightingMode, true)
 IMPLEMENT_OVERRIDE_MEMBER_FUNCS(TwoSided, true)
 IMPLEMENT_OVERRIDE_MEMBER_FUNCS_BOOL(IsThinSurface, true)
 IMPLEMENT_OVERRIDE_MEMBER_FUNCS(DitheredLODTransition, true)

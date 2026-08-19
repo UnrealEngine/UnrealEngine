@@ -2116,6 +2116,11 @@ FMaterialShadingModelField UMaterialInstanceDynamic::GetShadingModels() const
 	return Parent ? Parent->GetShadingModels() : MSM_DefaultLit;
 }
 
+ETranslucencyLightingMode UMaterialInstanceDynamic::GetTranslucencyLightingMode() const
+{
+	return Parent ? Parent->GetTranslucencyLightingMode() : TLM_VolumetricNonDirectional;
+}
+
 bool UMaterialInstanceDynamic::IsShadingModelFromMaterialExpression() const
 {
 	return Parent ? Parent->IsShadingModelFromMaterialExpression() : false;
@@ -2535,6 +2540,7 @@ void UMaterialInstance::UpdateOverridableBaseProperties()
 		OpacityMaskClipValue = 0.0f;
 		BlendMode = BLEND_Opaque;
 		ShadingModels = MSM_DefaultLit;
+		TranslucencyLightingMode = TLM_VolumetricNonDirectional;
 		TwoSided = 0;
 		bIsThinSurface = false;
 		DitheredLODTransition = 0;
@@ -2651,6 +2657,16 @@ void UMaterialInstance::UpdateOverridableBaseProperties()
 	{
 		BlendMode = Parent->GetBlendMode();
 		BasePropertyOverrides.BlendMode = BlendMode;
+	}
+
+	if (BasePropertyOverrides.bOverride_TranslucencyLightingMode)
+	{
+		TranslucencyLightingMode = BasePropertyOverrides.TranslucencyLightingMode;
+	}
+	else
+	{
+		TranslucencyLightingMode = Parent->GetTranslucencyLightingMode();
+		BasePropertyOverrides.TranslucencyLightingMode = TranslucencyLightingMode;
 	}
 
 #if !WITH_EDITOR
@@ -5477,6 +5493,7 @@ uint64 UMaterialInstance::GetBasePropertyOverridesHash() const
 	GetPropertyOverrideHash(GetOpacityMaskClipValue(), Mat->GetOpacityMaskClipValue(), TEXT("bOverride_OpacityMaskClipValue"));
 	GetPropertyOverrideHash(GetBlendMode(), Mat->GetBlendMode(), TEXT("bOverride_BlendMode"));
 	GetPropertyOverrideHash(GetShadingModels(), Mat->GetShadingModels(), TEXT("bOverride_ShadingModel"));
+	GetPropertyOverrideHash(GetTranslucencyLightingMode(), Mat->GetTranslucencyLightingMode(), TEXT("bOverride_TranslucencyLightingMode"));
 	GetPropertyOverrideHash(IsTwoSided(), Mat->IsTwoSided(), TEXT("bOverride_TwoSided"));
 	GetPropertyOverrideHash(IsThinSurface(), Mat->IsThinSurface(), TEXT("bOverride_bIsThinSurface"));
 	GetPropertyOverrideHash(IsDitheredLODTransition(), Mat->IsDitheredLODTransition(), TEXT("bOverride_DitheredLODTransition"));
@@ -5513,6 +5530,7 @@ bool UMaterialInstance::HasOverridenBaseProperties() const
 	return
 		GetBlendMode() != Parent->GetBlendMode() ||
 		GetShadingModels() != Parent->GetShadingModels() ||
+		GetTranslucencyLightingMode() != Parent->GetTranslucencyLightingMode() ||
 		IsTwoSided() != Parent->IsTwoSided() ||
 		IsThinSurface() != Parent->IsThinSurface() ||
 		IsDitheredLODTransition() != Parent->IsDitheredLODTransition() ||
@@ -5534,6 +5552,7 @@ FString UMaterialInstance::GetBasePropertyOverrideString() const
 		BasePropString.Appendf(TEXT("bOverride_OpacityMaskClipValue_%d, "), !FMath::IsNearlyEqual(GetOpacityMaskClipValue(), Parent->GetOpacityMaskClipValue()));
 		BasePropString.Appendf(TEXT("bOverride_BlendMode_%d, "), (GetBlendMode() != Parent->GetBlendMode()));
 		BasePropString.Appendf(TEXT("bOverride_ShadingModel_%d, "), (GetShadingModels() != Parent->GetShadingModels()));
+		BasePropString.Appendf(TEXT("bOverride_TranslucencyLightingMode_%d, "), (GetTranslucencyLightingMode() != Parent->GetTranslucencyLightingMode()));
 		BasePropString.Appendf(TEXT("bOverride_TwoSided_%d, "), (IsTwoSided() != Parent->IsTwoSided()));
 		BasePropString.Appendf(TEXT("bOverride_bIsThinSurface_%d, "), (IsThinSurface() != Parent->IsThinSurface()));
 		BasePropString.Appendf(TEXT("bOverride_DitheredLODTransition_%d, "), (IsDitheredLODTransition() != Parent->IsDitheredLODTransition()));
@@ -5565,6 +5584,11 @@ EBlendMode UMaterialInstance::GetBlendMode() const
 FMaterialShadingModelField UMaterialInstance::GetShadingModels() const
 {
 	return ShadingModels;
+}
+
+ETranslucencyLightingMode UMaterialInstance::GetTranslucencyLightingMode() const
+{
+	return TranslucencyLightingMode;
 }
 
 bool UMaterialInstance::IsShadingModelFromMaterialExpression() const
@@ -6053,6 +6077,7 @@ bool UMaterialInstance::IsRedundant() const
 	   BasePropertyOverrides.bOverride_OpacityMaskClipValue 
 	|| BasePropertyOverrides.bOverride_BlendMode
 	|| BasePropertyOverrides.bOverride_ShadingModel
+	|| BasePropertyOverrides.bOverride_TranslucencyLightingMode
 	|| BasePropertyOverrides.bOverride_DitheredLODTransition
 	|| BasePropertyOverrides.bOverride_CastDynamicShadowAsMasked
 	|| BasePropertyOverrides.bOverride_TwoSided 

@@ -1152,6 +1152,10 @@ void UMaterialEditorInstanceConstant::CopyBasePropertiesFromParent()
 			BasePropertyOverrides.ShadingModel = SourceInstance->GetShadingModels().GetFirstShadingModel(); 
 		}
 	}
+	if (!BasePropertyOverrides.bOverride_TranslucencyLightingMode)
+	{
+		BasePropertyOverrides.TranslucencyLightingMode = SourceInstance->GetTranslucencyLightingMode();
+	}
 	if (!BasePropertyOverrides.bOverride_TwoSided)
 	{
 		BasePropertyOverrides.TwoSided = SourceInstance->IsTwoSided();

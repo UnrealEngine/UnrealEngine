@@ -122,6 +122,7 @@ namespace UE::MaterialTranslatorUtils
 		const FMaterialCompilationOutput& MaterialCompilationOutput,
 		FMaterialShadingModelField MaterialShadingModels,
 		EBlendMode BlendMode,
+		ETranslucencyLightingMode TranslucencyLightingMode,
 		bool bHasFrontMaterialExpr,
 		EShaderPlatform Platform,
 		TArray<FString>& OutErrors);

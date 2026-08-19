@@ -1280,6 +1280,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Material")
 	ENGINE_API virtual EBlendMode GetBlendMode() const;
 	ENGINE_API virtual FMaterialShadingModelField GetShadingModels() const;
+	ENGINE_API virtual ETranslucencyLightingMode GetTranslucencyLightingMode() const;
 	ENGINE_API virtual bool IsShadingModelFromMaterialExpression() const;
 	ENGINE_API virtual bool IsTwoSided() const;
 	ENGINE_API virtual bool IsThinSurface() const;

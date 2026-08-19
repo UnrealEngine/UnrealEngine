@@ -1454,7 +1454,7 @@ bool FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData(
 							SubstrateTranslatorData.Errorf(TEXT("Translucent Toon materials do not support colored transmittance."));
 						}
 
-						if (MaterialInterface->GetMaterial() && MaterialInterface->GetMaterial()->TranslucencyLightingMode != ETranslucencyLightingMode::TLM_SurfacePerPixelLighting)
+						if (MaterialInterface->GetTranslucencyLightingMode() != ETranslucencyLightingMode::TLM_SurfacePerPixelLighting)
 						{
 							SubstrateTranslatorData.Errorf(TEXT("Translucent Toon materials must use Surface Per Pixel Lighting (Material TranslucencyLightingMode = Surface ForwardShading) to look correct.\n"));
 						}
