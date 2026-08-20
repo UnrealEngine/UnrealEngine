@@ -12,6 +12,7 @@
 #include "ShaderBaseClasses.h"
 #include "MeshPassProcessor.h"
 #include "RenderGraphDefinitions.h"
+#include "RenderUtils.h"
 
 class FPrimitiveSceneProxy;
 class FScene;
@@ -102,6 +103,11 @@ public:
 	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FMeshMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+
+		if (HardwareVariableRateShadingSupportedByPlatform(Parameters.Platform) && Parameters.MaterialParameters.bAllowVariableRateShading)
+		{
+			OutEnvironment.SetCompileArgument(TEXT("USING_VARIABLE_RATE_SHADING"), true);
+		}
 	}
 
 	void GetShaderBindings(
@@ -152,6 +158,11 @@ public:
 		// so we need to make an exception here for the water depth prepass.
 		const bool bIsSingleLayerWater = Parameters.MaterialParameters.ShadingModels.HasShadingModel(MSM_SingleLayerWater);
 		OutEnvironment.SetDefine(TEXT("SCENE_TEXTURES_DISABLED"), bIsSingleLayerWater ? 0u : 1u);
+
+		if (HardwareVariableRateShadingSupportedByPlatform(Parameters.Platform) && Parameters.MaterialParameters.bAllowVariableRateShading)
+		{
+			OutEnvironment.SetCompileArgument(TEXT("USING_VARIABLE_RATE_SHADING"), true);
+		}
 	}
 
 	FDepthOnlyPS() {}
