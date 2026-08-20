@@ -137,14 +137,14 @@ FIoStatus FIoElasticBlockCache::ApplyConfiguration()
 		if (IsValid())
 		{
 			Shutdown();
-			UE_LOG(LogMemory, Display, TEXT("Elastic IO block cache disabled (MaxSizeMB=%d)."), GElasticIoCacheMaxSizeMB);
+			UE_LOGF(LogMemory, Display, "Elastic IO block cache disabled (MaxSizeMB=%d).", GElasticIoCacheMaxSizeMB);
 		}
 
 		if (!bUsableBlockSize && ConfiguredBlockSize > 0)
 		{
 			// Warned rather than left to the caller, so a block size the cache cannot use is never mistaken for
 			// a cache that is simply switched off - including when a hotfix is what made it unusable.
-			UE_LOG(LogMemory, Warning, TEXT("Elastic IO block cache needs a block size that divides %lluKB, but was given %lluKB. Cache is off."),
+			UE_LOGF(LogMemory, Warning, "Elastic IO block cache needs a block size that divides %lluKB, but was given %lluKB. Cache is off.",
 				Granularity >> 10, ConfiguredBlockSize >> 10);
 
 			return EIoErrorCode::InvalidParameter;
@@ -170,9 +170,9 @@ FIoStatus FIoElasticBlockCache::ApplyConfiguration()
 	// Logged on every change rather than only on a rebuild, so a log always shows what a live title is actually
 	// running with, even when a hotfix only moved a threshold. Safe to read the arrays unlocked: ConfigMutex is
 	// held, and nothing outside this function changes their shape.
-	UE_LOG(LogMemory, Display,
-		TEXT("Elastic IO block cache enabled: %lluMB budget (%d pages of %lluKB), %d slots of %lluKB, %lluMB committed. ")
-		TEXT("Grows above %dMB free, shrinks below %dMB free."),
+	UE_LOGF(LogMemory, Display,
+		"Elastic IO block cache enabled: %lluMB budget (%d pages of %lluKB), %d slots of %lluKB, %lluMB committed. "
+		"Grows above %dMB free, shrinks below %dMB free.",
 		(uint64(Pages.Num()) * Granularity) >> 20, Pages.Num(), Granularity >> 10,
 		Slots.Num(), ConfiguredBlockSize >> 10, GetCommittedBytes() >> 20,
 		GElasticIoCacheFreeMemGrowthThresholdMB, GElasticIoCacheFreeMemShrinkThresholdMB);
@@ -216,7 +216,7 @@ void FIoElasticBlockCache::Build(uint32 NumPages)
 		BlockSize.store(ConfiguredBlockSize, std::memory_order_relaxed);
 	}
 
-	UE_LOG(LogMemory, Display, TEXT("Elastic IO block cache rebuilt from cold."));
+	UE_LOGF(LogMemory, Display, "Elastic IO block cache rebuilt from cold.");
 }
 
 void FIoElasticBlockCache::Shutdown()
@@ -467,7 +467,7 @@ uint64 FIoElasticBlockCache::ReclaimPages(uint64 BytesNeeded)
 
 void FIoElasticBlockCache::DumpStats()
 {
-	// Snapshotted rather than logged in place, because UE_LOG allocates and CacheMutex must not be held across
+	// Snapshotted rather than logged in place, because logging allocates and CacheMutex must not be held across
 	// an allocation. See the note in Build().
 	uint32 LocalNumCommittedPages = 0;
 	int32 NumPages = 0;
@@ -493,21 +493,21 @@ void FIoElasticBlockCache::DumpStats()
 
 	if (NumPages == INDEX_NONE)
 	{
-		UE_LOG(LogMemory, Display, TEXT("Elastic IO block cache is disabled (ElasticIoCache.MaxSizeMB=%d)."), GElasticIoCacheMaxSizeMB);
+		UE_LOGF(LogMemory, Display, "Elastic IO block cache is disabled (ElasticIoCache.MaxSizeMB=%d).", GElasticIoCacheMaxSizeMB);
 		return;
 	}
 
 	const uint64 NumLookups = LocalCounters.Hits + LocalCounters.Misses;
 
-	UE_LOG(LogMemory, Display, TEXT("Elastic IO block cache: %dMB committed (%d/%d pages), %d/%d slots used."),
+	UE_LOGF(LogMemory, Display, "Elastic IO block cache: %dMB committed (%d/%d pages), %d/%d slots used.",
 		int32((uint64(LocalNumCommittedPages) * PLATFORM_ELASTIC_IO_CACHE_PAGE_GRANULARITY) >> 20), int32(LocalNumCommittedPages), NumPages, int32(LocalNumUsedSlots), NumSlots);
-	UE_LOG(LogMemory, Display, TEXT("  %llu hits, %llu misses (%.2f%% hit rate), %llu slots evicted."),
+	UE_LOGF(LogMemory, Display, "  %llu hits, %llu misses (%.2f%% hit rate), %llu slots evicted.",
 		LocalCounters.Hits, LocalCounters.Misses, NumLookups > 0 ? 100.0 * double(LocalCounters.Hits) / double(NumLookups) : 0.0, LocalCounters.SlotEvictions);
-	UE_LOG(LogMemory, Display, TEXT("  %llu pages committed, %llu pages decommitted."),
+	UE_LOGF(LogMemory, Display, "  %llu pages committed, %llu pages decommitted.",
 		LocalCounters.PageCommits, LocalCounters.PageDecommits);
-	UE_LOG(LogMemory, Display, TEXT("  %llu reclaims under memory pressure, costing %.2fms in total."),
+	UE_LOGF(LogMemory, Display, "  %llu reclaims under memory pressure, costing %.2fms in total.",
 		LocalCounters.Shrinks, FPlatformTime::ToMilliseconds64(LocalCounters.ShrinkCycles));
-	UE_LOG(LogMemory, Display, TEXT("  %llu shrinks to the %dMB free memory threshold, releasing %llu pages."),
+	UE_LOGF(LogMemory, Display, "  %llu shrinks to the %dMB free memory threshold, releasing %llu pages.",
 		LocalCounters.ThresholdShrinks, GElasticIoCacheFreeMemShrinkThresholdMB, LocalCounters.ThresholdShrinkPages);
 }
 
