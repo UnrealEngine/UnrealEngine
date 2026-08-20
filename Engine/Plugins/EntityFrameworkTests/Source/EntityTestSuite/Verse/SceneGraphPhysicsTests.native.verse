@@ -783,8 +783,8 @@ TestPhysicsHook<epic_internal> := module:
                 set TestEntities += array{LeftRightGroundEntity}
                 # Run
                 SphereMesh.Body.SetDynamic(true)
-                set TestEventListeners += array{ LeftRightCubeMesh.Left.GetBeginCollideEvent().Subscribe(CollisionEventMeshPartFiltering_LeftHit) }
-                set TestEventListeners += array{ LeftRightCubeMesh.Right.GetBeginCollideEvent().Subscribe(CollisionEventMeshPartFiltering_RightHit) }
+                set TestEventListeners += array{ LeftRightCubeMesh.Left.GetBeginCollisionEvent().Subscribe(CollisionEventMeshPartFiltering_LeftHit) }
+                set TestEventListeners += array{ LeftRightCubeMesh.Right.GetBeginCollisionEvent().Subscribe(CollisionEventMeshPartFiltering_RightHit) }
                 block:
                     if(SphereMeshDyn := has_dynamics[SphereMesh.Body]):
                         Cond := cond_rest_timeout:
@@ -834,9 +834,9 @@ TestPhysicsHook<epic_internal> := module:
                         BodiesCol := has_collision[Mesh.Bodies]
                     then:
                         # BodiesCol has no associated shapes, so it shouldn't be capable of detecting collisions
-                        set TestEventListeners += array{ BodiesCol.GetBeginCollideEvent().Subscribe(CollisionEventNOOP_NOOP) }
+                        set TestEventListeners += array{ BodiesCol.GetBeginCollisionEvent().Subscribe(CollisionEventNOOP_NOOP) }
                         # ShapesCol has associated shapes, so it should detect collisions
-                        set TestEventListeners += array{ ShapesCol.GetBeginCollideEvent().Subscribe(CollisionEventNOOP_Valid) }
+                        set TestEventListeners += array{ ShapesCol.GetBeginCollisionEvent().Subscribe(CollisionEventNOOP_Valid) }
                         block:
                             Cond := cond_rest_timeout:
                                 Dyn := SphereMeshDyn
@@ -1253,7 +1253,7 @@ TestPhysicsHook<epic_internal> := module:
                 SphereMesh := Init_Sphere(Sim, DropPos)
                 SphereMesh.Body.SetCollidable(true)
                 set HitsHistoryEnteredExited = array{}
-                set TestEventListeners += array{ LeftRightCube.Left.GetBeginCollideEvent().Subscribe(Test_CollisionEvents_CollisionEntered) }
+                set TestEventListeners += array{ LeftRightCube.Left.GetBeginCollisionEvent().Subscribe(Test_CollisionEvents_CollisionEntered) }
                 SphereMesh.Body.SetDynamic(true)
                 Sleep(2.0)
                 if (HitsHistoryEnteredExited.Length = 0) then return Fail("Expected a CollisionEntered event on the Left mesh_part")

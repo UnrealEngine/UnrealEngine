@@ -114,7 +114,7 @@ mesh_component<native><public> := class<epic_internal><final_super>(component, e
     @doc("Get mesh_part's on this mesh_component.")
     @experimental
     @available{MinUploadedAtFNVersion := 4110}
-    GetMeshParts<native><epic_internal>()<transacts>:[]mesh_part
+    GetMeshParts<native><public>()<transacts>:[]mesh_part
 
     # Begin Collidable implementation
     @editable:
