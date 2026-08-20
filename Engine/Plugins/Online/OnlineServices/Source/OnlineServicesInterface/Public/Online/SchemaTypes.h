@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Map.h"
+#include "Misc/Optional.h"
 #include "Misc/TVariant.h"
 #include "Misc/TVariantMeta.h"
 #include "Online/OnlineMeta.h"

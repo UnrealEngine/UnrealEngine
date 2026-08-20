@@ -4,6 +4,7 @@
 
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
+#include "UObject/SoftObjectPath.h"
 #include "ChaosOutfitAsset/OutfitCollection.h"
 
 #define UE_API CHAOSOUTFITASSETENGINE_API

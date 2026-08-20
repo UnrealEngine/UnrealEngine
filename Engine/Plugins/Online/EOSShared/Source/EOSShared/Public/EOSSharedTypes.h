@@ -6,6 +6,7 @@
 #include "CoreGlobals.h"
 #include "EOSShared.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
 
 #if WITH_EOS_SDK
 #if defined(EOS_PLATFORM_BASE_FILE_NAME)

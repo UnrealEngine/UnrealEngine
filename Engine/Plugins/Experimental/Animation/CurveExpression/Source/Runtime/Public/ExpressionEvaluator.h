@@ -4,12 +4,11 @@
 
 #include "Containers/Map.h"
 #include "Misc/TVariant.h"
+#include "Misc/Optional.h"
 #include "Serialization/Archive.h"
 #include "UObject/NameTypes.h"
 
 #define UE_API CURVEEXPRESSION_API
-
-template <typename OptionalType> struct TOptional;
 
 namespace CurveExpression::Evaluator
 {

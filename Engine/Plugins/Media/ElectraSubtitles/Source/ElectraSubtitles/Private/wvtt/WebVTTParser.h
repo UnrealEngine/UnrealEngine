@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Templates/SharedPointer.h"
+#include "Templates/UniquePtrFwd.h"
 
 namespace Electra { class FParamDict; }
 namespace Electra { class FTimeValue; }

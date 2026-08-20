@@ -3,6 +3,7 @@
 #include "WebVTTParser.h"
 #include "ElectraSubtitleUtils.h"
 #include "ParameterDictionary.h"
+#include "Templates/UniquePtr.h"
 
 namespace ElectraWebVTTParser
 {

@@ -3,6 +3,7 @@
 #include "Utils.h"
 
 #include "HAL/FileManager.h"
+#include "Serialization/Archive.h"
 #include "Templates/SharedPointer.h"
 
 // TraceServices

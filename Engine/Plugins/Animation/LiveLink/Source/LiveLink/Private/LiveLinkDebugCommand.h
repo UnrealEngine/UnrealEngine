@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
 
 class FAutoConsoleCommand;
 class FLiveLinkClient;

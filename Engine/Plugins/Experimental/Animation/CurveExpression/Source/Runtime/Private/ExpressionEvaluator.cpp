@@ -5,6 +5,7 @@
 
 #include "CurveExpressionModule.h"
 #include "Math/Range.h"
+#include "Misc/Optional.h"
 
 namespace CurveExpression::Evaluator
 {

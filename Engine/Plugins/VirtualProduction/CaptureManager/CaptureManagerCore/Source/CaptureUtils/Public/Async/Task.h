@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Templates/Function.h"
+#include "Templates/UniquePtr.h"
 #include "Async/StopToken.h"
 
 #define UE_API CAPTUREUTILS_API

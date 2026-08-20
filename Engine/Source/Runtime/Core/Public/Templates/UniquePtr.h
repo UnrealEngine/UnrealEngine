@@ -6,9 +6,10 @@
 #include "Concepts/ConvertibleTo.h"
 #include "Concepts/PointerConvertibleTo.h"
 #include "Concepts/UnboundedArray.h"
-#include "Templates/UnrealTemplate.h"
 #include "Templates/RemoveExtent.h"
 #include "Templates/Requires.h"
+#include "Templates/UniquePtrFwd.h"
+#include "Templates/UnrealTemplate.h"
 #include "Serialization/MemoryLayoutDecl.h"
 #include <type_traits>
 
@@ -92,7 +93,7 @@ struct TDefaultDelete<T[]>
 	}
 };
 
-template <typename T, typename Deleter = TDefaultDelete<T>>
+template <typename T, typename Deleter>
 class TUniquePtr : private Deleter
 {
 	DECLARE_INLINE_TYPE_LAYOUT_EXPLICIT_BASES(TUniquePtr, NonVirtual, Deleter);
@@ -840,20 +841,6 @@ template <typename T>
 }
 #endif
 
-// Trait which allows TUniquePtr to be default constructed by memsetting to zero.
-template <typename T>
-struct TIsZeroConstructType<TUniquePtr<T>>
-{
-	enum { Value = true };
-};
-
-// Trait which allows TUniquePtr to be memcpy'able from pointers.
-template <typename T>
-struct TIsBitwiseConstructible<TUniquePtr<T>, T*>
-{
-	enum { Value = true };
-};
-
 /**
  * Allocates a new object of type T with the given arguments and returns it as a TUniquePtr.  Disabled for array-type TUniquePtrs.
  * The object is value-initialized, which will call a user-defined default constructor if it exists, but a trivial type will be zeroed.
@@ -913,15 +900,6 @@ template <UE::CUnboundedArray T>
 	using ElementType = std::remove_extent_t<T>;
 	return TUniquePtr<T>(new ElementType[Size]);
 }
-
-/**
- * Trait which determines whether or not a type is a TUniquePtr.
- */
-template <typename T>                   constexpr bool TIsTUniquePtr_V                                        = false;
-template <typename T, typename Deleter> constexpr bool TIsTUniquePtr_V<               TUniquePtr<T, Deleter>> = true;
-template <typename T, typename Deleter> constexpr bool TIsTUniquePtr_V<const          TUniquePtr<T, Deleter>> = true;
-template <typename T, typename Deleter> constexpr bool TIsTUniquePtr_V<      volatile TUniquePtr<T, Deleter>> = true;
-template <typename T, typename Deleter> constexpr bool TIsTUniquePtr_V<const volatile TUniquePtr<T, Deleter>> = true;
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 #include "Serialization/MemoryLayout.h"
