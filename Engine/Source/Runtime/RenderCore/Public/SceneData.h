@@ -1701,7 +1701,6 @@ struct TDataArrayImpl : public TBaseDataArray<ManagerType>
 
 	using TBaseDataArray<ManagerType>::DataManager;
 	using TBaseDataArray<ManagerType>::GetRegistrationId;
-	using TBaseDataArray<ManagerType>::MarkDirty;
 	using TBaseDataArray<ManagerType>::IsValidId;
 	using TBaseDataArray<ManagerType>::bEnableCopyOnWrite;
 
@@ -1719,6 +1718,18 @@ struct TDataArrayImpl : public TBaseDataArray<ManagerType>
 	SCENE_DATA_FORCEINLINE bool Contains(FId Id) const
 	{
 		return Live.IsConstructedAt(DataManager.IdToIndex(Id));
+	}
+
+	/**
+	 * Marks an element dirty without writing it, for the cases where the value is unchanged but a consumer still needs to reconsider the element.
+	 * The element must exist: consumers filtering on Dirty(Array) index the array directly, 
+	 * so for sparse mapping a dirty-but-unconstructed slot turns into a read of a slot that was never built.
+	 * Writing through GetWriteReference/GetWriteView constructs the slot first, so only bare marks can reach that state.
+	 */
+	SCENE_DATA_FORCEINLINE void MarkDirty(FId Id)
+	{
+		checkf(Contains(Id), TEXT("Marking %s dirty at an Id that holds no constructed element."), this->GetDataTypeName());
+		TBaseDataArray<ManagerType>::MarkDirty(Id);
 	}
 
 	/**
