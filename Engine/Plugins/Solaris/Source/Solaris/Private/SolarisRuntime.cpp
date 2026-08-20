@@ -572,6 +572,12 @@ TOptional<FVersionedDigestCode> FSolarisRuntime::GetDigestCodeForPackage(FName V
 #if WITH_VERSE_BPVM
 	if (UVerseDigest* DigestObject = CompiledPackageRegistry ? CompiledPackageRegistry->FindDigestObject(VersePackageName, Variant) : nullptr)
 	{
+		if (DigestObject->DigestCode.IsEmpty())
+		{
+			UE_LOGF(LogSolarisRuntime, Warning, "Verse digest `%ls` for package `%ls` had an empty digest payload.", *DigestObject->GetPathName(), *VersePackageName.ToString());
+			return {};
+		}
+
 		return FVersionedDigestCode{DigestObject->ProjectName, DigestObject->DigestCode, DigestObject->VerseVersion, DigestObject->DigestDependencyPackageNames };
 	}
 #else

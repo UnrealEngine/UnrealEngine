@@ -2,84 +2,191 @@
 
 #include "VerseDigest.h"
 
-#include "HAL/IConsoleManager.h"
-#include "Misc/CoreMisc.h"
 #include "UObject/AssetRegistryTagsContext.h"
+#include "UObject/ObjectEditorOptionalSupport.h"
+#include "UObject/ObjectSaveContext.h"
 #include "VerseVM/VVMVerse.h"
 
-static bool bSkipDigestPayloadOnClientLoad = true;
-static FAutoConsoleVariableRef CVarSkipDigestPayloadOnClientLoad(
-	TEXT("Verse.SkipDigestPayloadOnClientLoad"),
-	bSkipDigestPayloadOnClientLoad,
-	TEXT("When true, client-only processes step over the bulk of UVerseDigest contents on load instead of deserializing them. Set to false to restore full deserialization on clients."));
+#if WITH_EDITOR
+#include "Interfaces/ITargetPlatform.h"
+#endif
+
+DEFINE_LOG_CATEGORY_STATIC(LogVerseDigest, Log, All);
+
+namespace
+{
+// NOTE: (yiliang.siew) The size is on purpose to maintain compatibility with the previous version of the archive layout
+// for easier debugging purposes.
+enum class EVerseDigestDataPayload : int64
+{
+	None = 0,
+	EditorOnly = 1,
+	Normal = 2,
+};
+
+static bool ShouldWriteToEditorOnlyData(const FArchive& Ar)
+{
+	bool bShouldWriteDigestToEditorOnlyData = false;
+#if WITH_EDITOR
+	const ITargetPlatform* CookTarget = Ar.CookingTarget();
+	bShouldWriteDigestToEditorOnlyData = CookTarget && !CookTarget->IsServerOnly();
+#endif	  // WITH_EDITOR
+
+#if !WITH_EDITORONLY_DATA
+	bShouldWriteDigestToEditorOnlyData = false;
+#endif	  // !WITH_EDITORONLY_DATA
+	return bShouldWriteDigestToEditorOnlyData;
+}
+	
+static bool ShouldWriteToEditorOnlyData(const FObjectPreSaveContext& ObjectSaveContext)
+{
+	bool bShouldWriteDigestToEditorOnlyData = false;
+#if WITH_EDITOR
+	const ITargetPlatform* CookTarget = ObjectSaveContext.GetTargetPlatform();
+	bShouldWriteDigestToEditorOnlyData = CookTarget && !CookTarget->IsServerOnly()
+		&& (ObjectSaveContext.GetSaveFlags() & SAVE_Optional) != 0;
+#endif	  // WITH_EDITOR
+
+#if !WITH_EDITORONLY_DATA
+	bShouldWriteDigestToEditorOnlyData = false;
+#endif	  // !WITH_EDITORONLY_DATA
+	return bShouldWriteDigestToEditorOnlyData;
+}	
+
+void LoadDigestPayload(UVerseDigest& Digest, FArchive& Ar)
+{
+	Ar << Digest.DigestCode;
+	Ar << Digest.ManifestCode;
+
+	int32 NumDependencyPackages = 0;
+	Ar << NumDependencyPackages;
+	Digest.DependencyPackages.SetNum(NumDependencyPackages);
+	for (FManifestDependency& DependencyPackage : Digest.DependencyPackages)
+	{
+		Ar << DependencyPackage.Dependency;
+	}
+
+	Ar << Digest.ClassImports;
+	Ar << Digest.DigestDependencyPackageNames;
+
+	int32 NumPreloadableAssetSets = 0;
+	Ar << NumPreloadableAssetSets;
+	Digest.PreloadableAssets.SetNum(NumPreloadableAssetSets);
+	for (FPreloadAssetSet& PreloadableAssetSet : Digest.PreloadableAssets)
+	{
+		Ar << PreloadableAssetSet.VersePath;
+		Ar << PreloadableAssetSet.PreloadAssets;
+	}
+}
+
+void SaveDigestPayload(UVerseDigest& Digest, FArchive& Ar)
+{
+	Ar << Digest.DigestCode;
+	Ar << Digest.ManifestCode;
+
+	int32 NumDependencyPackages = Digest.DependencyPackages.Num();
+	Ar << NumDependencyPackages;
+	for (FManifestDependency& DependencyPackage : Digest.DependencyPackages)
+	{
+		Ar << DependencyPackage.Dependency;
+	}
+
+	Ar << Digest.ClassImports;
+	Ar << Digest.DigestDependencyPackageNames;
+
+	int32 NumPreloadableAssetSets = Digest.PreloadableAssets.Num();
+	Ar << NumPreloadableAssetSets;
+	for (FPreloadAssetSet& PreloadableAssetSet : Digest.PreloadableAssets)
+	{
+		Ar << PreloadableAssetSet.VersePath;
+		Ar << PreloadableAssetSet.PreloadAssets;
+	}
+}
+}	 // namespace
 
 void UVerseDigest::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 
-	// The payload is wrapped in a size field so that client-only processes can step over it
-	// without deserializing. Offsets only exist on archives that support positioning.
-	const bool bCanUseOffsets = Ar.IsPersistent() && Ar.Tell() != INDEX_NONE;
-
-	int64 SkippablePayloadSize = 0;
-	const int64 PayloadSizePos = Ar.Tell();
-	if (bCanUseOffsets)
+	if (Ar.IsLoading())
 	{
-		Ar << SkippablePayloadSize;
+		int64 PayloadType = 0;
+		Ar << PayloadType;
 
-		if (bSkipDigestPayloadOnClientLoad && Ar.IsLoading() && IsRunningClientOnly() && !IsRunningCommandlet())
+		if (PayloadType < 0)
 		{
-			Ar.Seek(Ar.Tell() + SkippablePayloadSize);
+			UE_LOGF(LogVerseDigest, Error, "Invalid payload type during loading: %lld for Verse digest for: %ls!", PayloadType, *GetPathName());
+			Ar.SetError();
 			return;
 		}
-	}
 
-	const int64 PayloadStartPos = Ar.Tell();
+		switch (static_cast<EVerseDigestDataPayload>(PayloadType))
+		{
+			case EVerseDigestDataPayload::None:
+				[[fallthrough]];
+			case EVerseDigestDataPayload::EditorOnly:
+			{
+				// NOTE: (yiliang.siew) Gets handled by `UVerseDigestEditorOptionalData::Serialize` itself.
+				return;
+			}
+			case EVerseDigestDataPayload::Normal:
+				[[fallthrough]];
+			default: // NOTE: (yiliang.siew) Accounts for previous digest layout.
+			{
+				LoadDigestPayload(*this, Ar);
+				return;
+			}
+		}
+	}
+	else if (Ar.IsSaving())
+	{
+		bool bWriteToEditorOnlyData = ShouldWriteToEditorOnlyData(Ar);
+#if WITH_EDITORONLY_DATA
+		bWriteToEditorOnlyData = bWriteToEditorOnlyData && EditorOnlyPayload != nullptr;
+#endif	  // WITH_EDITORONLY_DATA
 
-	Ar << DigestCode;
-	Ar << ManifestCode;
+		const EVerseDigestDataPayload Payload = bWriteToEditorOnlyData ? EVerseDigestDataPayload::EditorOnly : EVerseDigestDataPayload::Normal;
 
-	int32 NumDependencyPackages = DependencyPackages.Num();
-	Ar << NumDependencyPackages;
-	if (Ar.IsLoading())
-	{
-		DependencyPackages.SetNum(NumDependencyPackages);
-	}
-	for (FManifestDependency& DependencyPackage : DependencyPackages)
-	{
-		Ar << DependencyPackage.Dependency;
-	}
+		int64 PayloadTypeValue = static_cast<int64>(Payload);
+		Ar << PayloadTypeValue;
 
-	Ar << ClassImports;
-	Ar << DigestDependencyPackageNames;
+		// NOTE: (yiliang.siew) Save the full payload as per-normal without editor-only data - if there is editor-only data
+		// then the `UVerseDigestEditorOptionalData::Serialize` will handle it.
+		switch (Payload)
+		{
+			case EVerseDigestDataPayload::Normal:
+			{
+				SaveDigestPayload(*this, Ar);
+				return;
+			}
+			case EVerseDigestDataPayload::EditorOnly:
+			{
+				// NOTE: (yiliang.siew) Gets handled by `UVerseDigestEditorOptionalData::Serialize` itself.
+				return;
+			}
+			case EVerseDigestDataPayload::None:
+				[[fallthrough]];
+			default:
+			{
+				UE_LOGF(LogVerseDigest, Error, "Invalid payload type during saving: %lld for Verse digest for: %ls!", PayloadTypeValue, *GetPathName());
+				Ar.SetError();
+				return;
+			}
+		}
+	}
+}
 
-	int32 NumPreloadSets = PreloadableAssets.Num();
-	Ar << NumPreloadSets;
-	if (Ar.IsLoading())
+void UVerseDigest::PreSave(FObjectPreSaveContext ObjectSaveContext)
+{
+	Super::PreSave(ObjectSaveContext);
+#if WITH_EDITORONLY_DATA
+	if (!EditorOnlyPayload
+		&& ObjectSaveContext.IsCooking() // NOTE: (yiliang.siew) If we're just saving in the editor, no need for this machinery.
+		&& ShouldWriteToEditorOnlyData(ObjectSaveContext))
 	{
-		PreloadableAssets.SetNum(NumPreloadSets);
+		EditorOnlyPayload = UE::EditorOptional::CreateEditorOptionalObject<UVerseDigestEditorOptionalData>(this);
 	}
-	for (FPreloadAssetSet& PreloadSet : PreloadableAssets)
-	{
-		Ar << PreloadSet.VersePath;
-		Ar << PreloadSet.PreloadAssets;
-	}
-
-	if (bCanUseOffsets && Ar.IsSaving())
-	{
-		const int64 PayloadEndPos = Ar.Tell();
-		SkippablePayloadSize = PayloadEndPos - PayloadStartPos;
-		Ar.Seek(PayloadSizePos);
-		Ar << SkippablePayloadSize;
-		Ar.Seek(PayloadEndPos);
-	}
-	else if (bCanUseOffsets && Ar.IsLoading())
-	{
-		// Extra sanity check that will flag any issues with this in editor builds etc
-		ensureMsgf(Ar.Tell() - PayloadStartPos == SkippablePayloadSize,
-			TEXT("UVerseDigest payload size mismatch for %s: deserialized %lld bytes but the size field recorded %lld. Client-only processes would skip the wrong amount."),
-			*GetPathName(), Ar.Tell() - PayloadStartPos, SkippablePayloadSize);
-	}
+#endif	  // WITH_EDITORONLY_DATA
 }
 
 void UVerseDigest::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
@@ -89,4 +196,27 @@ void UVerseDigest::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 #if WITH_EDITOR
 	Context.AddTag(FAssetRegistryTag(Verse::InternalCodegenAssetRegistryTagName, TEXT("True"), FAssetRegistryTag::TT_Hidden));
 #endif
+}
+
+void UVerseDigestEditorOptionalData::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	// The CDO is outered to the script package, not a digest, and has no payload to carry.
+	if (HasAnyFlags(RF_ClassDefaultObject) || GetOuter()->HasAnyFlags(RF_ClassDefaultObject))
+	{
+		return;
+	}
+
+	UVerseDigest* Digest = CastChecked<UVerseDigest>(GetOuter());
+	if (Ar.IsLoading())
+	{
+		LoadDigestPayload(*Digest, Ar);
+		UE_LOGF(LogVerseDigest, Verbose, "Loaded Verse digest %ls: from editor-optional data", *Digest->GetPathName());
+	}
+	else if (Ar.IsSaving())
+	{
+		SaveDigestPayload(*Digest, Ar);
+		UE_LOGF(LogVerseDigest, Verbose, "Saved Verse digest %ls: to editor-optional data", *Digest->GetPathName());
+	}
 }

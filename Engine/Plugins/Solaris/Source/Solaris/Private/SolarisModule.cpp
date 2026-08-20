@@ -3187,7 +3187,7 @@ static uLang::TSRef<uLang::CSourceDataSnippet> MakeDigestSnippet(const uLang::CU
 {
 	uLang::CUTF8String DigestCodeString(DigestCode.Num(), [&DigestCode](uLang::UTF8Char* Memory)
 		{
-			FMemory::Memcpy(Memory, &DigestCode[0], DigestCode.Num());
+			FMemory::Memcpy(Memory, DigestCode.GetData(), DigestCode.Num());
 		});
 	const uLang::TOptional<uLang::CUTF8String> BuiltInBaseName = GetBuiltInBaseName(VersePath);
 	const FString MaybeBuiltInBaseName = BuiltInBaseName ? FULangConversionUtils::ULangStrToFString(*BuiltInBaseName) : "";

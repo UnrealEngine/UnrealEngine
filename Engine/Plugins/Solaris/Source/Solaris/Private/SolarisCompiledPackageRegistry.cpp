@@ -353,7 +353,7 @@ void FCompiledPackageRegistry::AddDigest(FName VersePackageName, const uLang::CU
 		VariantDigest->Variant = Variant;
 	}
 	VariantDigest->DigestCode.SetNumUninitialized(DigestCode.ByteLen());
-	FMemory::Memcpy(&VariantDigest->DigestCode[0], DigestCode.AsUTF8(), DigestCode.ByteLen());
+	FMemory::Memcpy(VariantDigest->DigestCode.GetData(), DigestCode.AsUTF8(), DigestCode.ByteLen());
 	VariantDigest->ProjectName = PackageProjectName;
 	VariantDigest->VerseVersion = VerseVersion;
 	VariantDigest->DigestDependencyPackageNames = DigestDependencyPackageNames;
@@ -376,13 +376,13 @@ void FCompiledPackageRegistry::AddDigest(FName VersePackageName, const uLang::CU
 	if (const uLang::CUTF8String* ManifestCode = GetManifest(VersePackageName, &Dependencies, &ClassImports))
 	{
 		VariantDigest->ManifestCode.SetNumUninitialized(ManifestCode->ByteLen());
-		FMemory::Memcpy(&VariantDigest->ManifestCode[0], ManifestCode->AsUTF8(), ManifestCode->ByteLen());
+		FMemory::Memcpy(VariantDigest->ManifestCode.GetData(), ManifestCode->AsUTF8(), ManifestCode->ByteLen());
 
 		for (const uLang::CUTF8String& Dep : Dependencies)
 		{
 			FManifestDependency& DepCopy = VariantDigest->DependencyPackages.AddDefaulted_GetRef();
 			DepCopy.Dependency.SetNumUninitialized(Dep.ByteLen());
-			FMemory::Memcpy(&DepCopy.Dependency[0], Dep.AsUTF8(), Dep.ByteLen());
+			FMemory::Memcpy(DepCopy.Dependency.GetData(), Dep.AsUTF8(), Dep.ByteLen());
 		}
 
 		VariantDigest->ClassImports = ClassImports;

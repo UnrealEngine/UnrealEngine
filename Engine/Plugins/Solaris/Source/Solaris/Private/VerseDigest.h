@@ -7,6 +7,8 @@
 #include "UObject/SoftObjectPath.h"
 #include "VerseDigest.generated.h"
 
+class UVerseDigestEditorOptionalData;
+
 UENUM()
 enum class EVerseDigestVariant : uint8
 {
@@ -46,9 +48,7 @@ public:
 	UPROPERTY()
 	uint32 VerseVersion;
 
-	// Deliberately NOT UPROPERTYs - serialized by hand in Serialize, and skipped
-	// entirely when loading in a client-only process. Digests feed Verse compilation and
-	// cook/staging, which only run in editor, commandlet, or server processes.
+	/// The actual part of the digest considered as the payload.
 	TArray<uint8> DigestCode;
 	TArray<uint8> ManifestCode;
 	TArray<FManifestDependency> DependencyPackages;
@@ -57,7 +57,25 @@ public:
 	TArray<FPreloadAssetSet> PreloadableAssets;
 
 	virtual void Serialize(FArchive& Ar) override;
+	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 
 private:
 	SOLARIS_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY()
+	TObjectPtr<UVerseDigestEditorOptionalData> EditorOnlyPayload;
+#endif
+};
+
+/*
+ * Carries a UVerseDigest's payload in the editor-optional segment for the purposes of reducing memory usage.
+ * This is not loaded on clients, and servers do not get this created for their respective cooked `UVerseDigest` objects.
+ */
+UCLASS(Optional, Within=VerseDigest, MinimalAPI, notplaceable, hidedropdown, noteditinlinenew)
+class UVerseDigestEditorOptionalData : public UObject
+{
+	GENERATED_BODY()
+public:
+	virtual void Serialize(FArchive& Ar) override;
 };
