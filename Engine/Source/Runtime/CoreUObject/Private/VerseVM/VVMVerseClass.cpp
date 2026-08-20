@@ -475,7 +475,8 @@ static bool DeferInit(UObject* InObj)
 	// to defer calling block init functions until the serialized object gets a PostLoadInstance() call invoked later on the GT.
 	if (InObj->HasAnyFlags(RF_NeedInitialization)
 		&& !InObj->HasAnyFlags(RF_ArchetypeObject)
-		&& (IsInActualLoadingThread() || IsInParallelLoadingThread()))
+		&& ((IsInAsyncLoadingThread() && (!IsInGameThread() || !FUObjectThreadContext::Get().IsRoutingPostLoad))
+			|| IsInParallelLoadingThread()))
 	{
 		const FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
 		if (SerializeContext && SerializeContext->SerializedObject)
