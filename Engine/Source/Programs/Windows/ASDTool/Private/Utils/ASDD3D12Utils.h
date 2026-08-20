@@ -116,10 +116,15 @@ void BuildComputePipelineStateStream(
 /** Iterate subobjects in a PSO stream. Return false from the visitor to stop early.
  *  Stops with a warning on unknown subobject types. */
 void ForEachPSOSubobject(
+	const D3D12_PIPELINE_STATE_STREAM_DESC& Desc,
+	TFunctionRef<bool(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE Type, const void* Payload, SIZE_T PayloadSize)> Visitor);
+
+void ForEachPSOSubobject(
 	const TArray<uint8>& StreamBuffer,
 	TFunctionRef<bool(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE Type, const void* Payload, SIZE_T PayloadSize)> Visitor);
 
 /** Inverse of BuildGraphicsPipelineStateStream. Returns false if any expected state subobject is missing. */
+bool ReadBackGraphicsPSOState(const D3D12_PIPELINE_STATE_STREAM_DESC& Desc, FD3D12GraphicsPSOState& OutState);
 bool ReadBackGraphicsPSOState(const TArray<uint8>& StreamBuffer, FD3D12GraphicsPSOState& OutState);
 
 // FPSODebugCompiler: compile a PSO stream against a system D3D12 debug device. The debug layer's

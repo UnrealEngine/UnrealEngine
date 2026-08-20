@@ -253,8 +253,11 @@ struct FPSOParserAdapter : public ID3DX12PipelineParserCallbacks
 	void BlendStateCb(const D3D12_BLEND_DESC& BlendState) override                               { Dispatch<D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_BLEND>(BlendState); }
 	void DepthStencilStateCb(const D3D12_DEPTH_STENCIL_DESC& DepthStencilState) override         { Dispatch<D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL>(DepthStencilState); }
 	void DepthStencilState1Cb(const D3D12_DEPTH_STENCIL_DESC1& DepthStencilState) override       { Dispatch<D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL1>(DepthStencilState); }
+	void DepthStencilState2Cb(const D3D12_DEPTH_STENCIL_DESC2& DepthStencilState) override       { Dispatch<D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL2>(DepthStencilState); }
 	void DSVFormatCb(DXGI_FORMAT DSVFormat) override                                             { Dispatch<D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT>(DSVFormat); }
 	void RasterizerStateCb(const D3D12_RASTERIZER_DESC& RasterizerState) override                { Dispatch<D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER>(RasterizerState); }
+	void RasterizerState1Cb(const D3D12_RASTERIZER_DESC1& RasterizerState) override              { Dispatch<D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER1>(RasterizerState); }
+	void RasterizerState2Cb(const D3D12_RASTERIZER_DESC2& RasterizerState) override              { Dispatch<D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER2>(RasterizerState); }
 	void RTVFormatsCb(const D3D12_RT_FORMAT_ARRAY& RTVFormats) override                          { Dispatch<D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RENDER_TARGET_FORMATS>(RTVFormats); }
 	void SampleDescCb(const DXGI_SAMPLE_DESC& SampleDesc) override                              { Dispatch<D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_DESC>(SampleDesc); }
 	void SampleMaskCb(UINT SampleMask) override                                                  { Dispatch<D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_MASK>(SampleMask); }
@@ -275,25 +278,31 @@ struct FPSOParserAdapter : public ID3DX12PipelineParserCallbacks
 } // anonymous namespace
 
 void ForEachPSOSubobject(
-	const TArray<uint8>& StreamBuffer,
+	const D3D12_PIPELINE_STATE_STREAM_DESC& Desc,
 	TFunctionRef<bool(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE Type, const void* Payload, SIZE_T PayloadSize)> Visitor)
 {
-	if (StreamBuffer.IsEmpty())
+	if (Desc.SizeInBytes == 0 || Desc.pPipelineStateSubobjectStream == nullptr)
 	{
 		return;
 	}
-
-	const D3D12_PIPELINE_STATE_STREAM_DESC Desc
-	{
-		(SIZE_T)StreamBuffer.Num(),
-		(void*)StreamBuffer.GetData()
-	};
 
 	FPSOParserAdapter Adapter(Visitor);
 	D3DX12ParsePipelineStream(Desc, &Adapter);
 }
 
-bool ReadBackGraphicsPSOState(const TArray<uint8>& StreamBuffer, FD3D12GraphicsPSOState& OutState)
+void ForEachPSOSubobject(
+	const TArray<uint8>& StreamBuffer,
+	TFunctionRef<bool(D3D12_PIPELINE_STATE_SUBOBJECT_TYPE Type, const void* Payload, SIZE_T PayloadSize)> Visitor)
+{
+	const D3D12_PIPELINE_STATE_STREAM_DESC Desc
+	{
+		(SIZE_T)StreamBuffer.Num(),
+		(void*)StreamBuffer.GetData()
+	};
+	ForEachPSOSubobject(Desc, Visitor);
+}
+
+bool ReadBackGraphicsPSOState(const D3D12_PIPELINE_STATE_STREAM_DESC& Desc, FD3D12GraphicsPSOState& OutState)
 {
 	bool bFoundBlend        = false;
 	bool bFoundRasterizer   = false;
@@ -303,8 +312,9 @@ bool ReadBackGraphicsPSOState(const TArray<uint8>& StreamBuffer, FD3D12GraphicsP
 	bool bFoundSampleDesc   = false;
 	bool bFoundSampleMask   = false;
 	bool bFoundPrimTopology = false;
+	bool bParseFailed       = false;
 
-	ForEachPSOSubobject(StreamBuffer, [&](D3D12_PIPELINE_STATE_SUBOBJECT_TYPE SubType, const void* Payload, SIZE_T PayloadSize) -> bool
+	ForEachPSOSubobject(Desc, [&](D3D12_PIPELINE_STATE_SUBOBJECT_TYPE SubType, const void* Payload, SIZE_T PayloadSize) -> bool
 	{
 		switch (SubType)
 		{
@@ -316,10 +326,81 @@ bool ReadBackGraphicsPSOState(const TArray<uint8>& StreamBuffer, FD3D12GraphicsP
 			FMemory::Memcpy(&OutState.RasterizerDesc, Payload, sizeof(D3D12_RASTERIZER_DESC));
 			bFoundRasterizer = true;
 			break;
+		case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER1:
+		{
+			const D3D12_RASTERIZER_DESC1& Desc1 = *static_cast<const D3D12_RASTERIZER_DESC1*>(Payload);
+			if (!FMath::IsFinite(Desc1.DepthBias) || Desc1.DepthBias != FMath::TruncToFloat(Desc1.DepthBias) ||
+				Desc1.DepthBias < (float)MIN_int32 || Desc1.DepthBias > (float)MAX_int32)
+			{
+				UE_LOGF(LogASDTool, Warning, "ReadBackGraphicsPSOState: RASTERIZER1 depth bias %f cannot be represented", Desc1.DepthBias);
+				bParseFailed = true;
+				return false;
+			}
+			OutState.RasterizerDesc = {
+				Desc1.FillMode, Desc1.CullMode, Desc1.FrontCounterClockwise,
+				static_cast<INT>(Desc1.DepthBias), Desc1.DepthBiasClamp, Desc1.SlopeScaledDepthBias,
+				Desc1.DepthClipEnable, Desc1.MultisampleEnable, Desc1.AntialiasedLineEnable,
+				Desc1.ForcedSampleCount, Desc1.ConservativeRaster };
+			bFoundRasterizer = true;
+			break;
+		}
+		case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER2:
+		{
+			const D3D12_RASTERIZER_DESC2& Desc2 = *static_cast<const D3D12_RASTERIZER_DESC2*>(Payload);
+			if (!FMath::IsFinite(Desc2.DepthBias) || Desc2.DepthBias != FMath::TruncToFloat(Desc2.DepthBias) ||
+				Desc2.DepthBias < (float)MIN_int32 || Desc2.DepthBias > (float)MAX_int32)
+			{
+				UE_LOGF(LogASDTool, Warning, "ReadBackGraphicsPSOState: RASTERIZER2 depth bias %f cannot be represented", Desc2.DepthBias);
+				bParseFailed = true;
+				return false;
+			}
+			if (Desc2.LineRasterizationMode != D3D12_LINE_RASTERIZATION_MODE_ALIASED)
+			{
+				UE_LOGF(LogASDTool, Warning,
+					"ReadBackGraphicsPSOState: RASTERIZER2 line mode %d cannot be represented losslessly",
+					(int32)Desc2.LineRasterizationMode);
+				bParseFailed = true;
+				return false;
+			}
+
+			OutState.RasterizerDesc = {
+				Desc2.FillMode, Desc2.CullMode, Desc2.FrontCounterClockwise,
+				static_cast<INT>(Desc2.DepthBias), Desc2.DepthBiasClamp, Desc2.SlopeScaledDepthBias,
+				Desc2.DepthClipEnable, false, false,
+				Desc2.ForcedSampleCount, Desc2.ConservativeRaster };
+			bFoundRasterizer = true;
+			break;
+		}
 		case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL1:
 			FMemory::Memcpy(&OutState.DepthStencilDesc, Payload, sizeof(D3D12_DEPTH_STENCIL_DESC1));
 			bFoundDepthStencil = true;
 			break;
+		case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL2:
+		{
+			const D3D12_DEPTH_STENCIL_DESC2& Desc2 = *static_cast<const D3D12_DEPTH_STENCIL_DESC2*>(Payload);
+			if (Desc2.FrontFace.StencilReadMask != Desc2.BackFace.StencilReadMask ||
+				Desc2.FrontFace.StencilWriteMask != Desc2.BackFace.StencilWriteMask)
+			{
+				UE_LOGF(LogASDTool, Warning, "ReadBackGraphicsPSOState: DEPTH_STENCIL2 per-face stencil masks cannot be represented");
+				bParseFailed = true;
+				return false;
+			}
+			OutState.DepthStencilDesc.DepthEnable = Desc2.DepthEnable;
+			OutState.DepthStencilDesc.DepthWriteMask = Desc2.DepthWriteMask;
+			OutState.DepthStencilDesc.DepthFunc = Desc2.DepthFunc;
+			OutState.DepthStencilDesc.StencilEnable = Desc2.StencilEnable;
+			OutState.DepthStencilDesc.FrontFace = {
+				Desc2.FrontFace.StencilFailOp, Desc2.FrontFace.StencilDepthFailOp,
+				Desc2.FrontFace.StencilPassOp, Desc2.FrontFace.StencilFunc };
+			OutState.DepthStencilDesc.BackFace = {
+				Desc2.BackFace.StencilFailOp, Desc2.BackFace.StencilDepthFailOp,
+				Desc2.BackFace.StencilPassOp, Desc2.BackFace.StencilFunc };
+			OutState.DepthStencilDesc.DepthBoundsTestEnable = Desc2.DepthBoundsTestEnable;
+			OutState.DepthStencilDesc.StencilReadMask = Desc2.FrontFace.StencilReadMask;
+			OutState.DepthStencilDesc.StencilWriteMask = Desc2.FrontFace.StencilWriteMask;
+			bFoundDepthStencil = true;
+			break;
+		}
 		case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RENDER_TARGET_FORMATS:
 			FMemory::Memcpy(&OutState.RTFormats, Payload, sizeof(D3D12_RT_FORMAT_ARRAY));
 			bFoundRTFormats = true;
@@ -346,7 +427,7 @@ bool ReadBackGraphicsPSOState(const TArray<uint8>& StreamBuffer, FD3D12GraphicsP
 		return true; // continue
 	});
 
-	if (!bFoundBlend || !bFoundRasterizer || !bFoundDepthStencil || !bFoundRTFormats ||
+	if (bParseFailed || !bFoundBlend || !bFoundRasterizer || !bFoundDepthStencil || !bFoundRTFormats ||
 		!bFoundDSVFormat || !bFoundSampleDesc || !bFoundSampleMask || !bFoundPrimTopology)
 	{
 		UE_LOGF(LogASDTool, Warning,
@@ -356,6 +437,16 @@ bool ReadBackGraphicsPSOState(const TArray<uint8>& StreamBuffer, FD3D12GraphicsP
 		return false;
 	}
 	return true;
+}
+
+bool ReadBackGraphicsPSOState(const TArray<uint8>& StreamBuffer, FD3D12GraphicsPSOState& OutState)
+{
+	const D3D12_PIPELINE_STATE_STREAM_DESC Desc
+	{
+		(SIZE_T)StreamBuffer.Num(),
+		(void*)StreamBuffer.GetData()
+	};
+	return ReadBackGraphicsPSOState(Desc, OutState);
 }
 
 //--------------------------------------------------------------------------------------------------

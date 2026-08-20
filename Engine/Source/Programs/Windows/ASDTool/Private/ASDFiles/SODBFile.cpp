@@ -17,6 +17,12 @@
 namespace ASDTool
 {
 
+#if defined(__ID3D12StateObjectDatabase1_FWD_DEFINED__)
+	#define ASD_HAS_SODB_V2 1
+#else
+	#define ASD_HAS_SODB_V2 0
+#endif
+
 //--------------------------------------------------------------------------------------------------
 // FSODBGroup
 //--------------------------------------------------------------------------------------------------
@@ -259,12 +265,116 @@ static void ManifestAppend(TArray<uint8>& Buffer, const T& Value)
 	FMemory::Memcpy(Buffer.GetData() + Buffer.Num() - sizeof(T), &Value, sizeof(T));
 }
 
+static bool WriteKeyManifest(const FString& FilePath, const TArray<FSODBEntry>& Entries)
+{
+	FString KeysPath = FilePath + TEXT(".keys");
+	TArray<uint8> ManifestData;
+
+	int32 Count = Entries.Num();
+	ManifestAppend(ManifestData, Count);
+
+	for (const FSODBEntry& Entry : Entries)
+	{
+		int32 KeySize = Entry.Key.Num();
+		ManifestAppend(ManifestData, KeySize);
+		ManifestData.Append(Entry.Key.GetData(), KeySize);
+		ManifestAppend(ManifestData, Entry.Version);
+	}
+
+	if (!FFileHelper::SaveArrayToFile(ManifestData, *KeysPath))
+	{
+		UE_LOGF(LogASDTool, Warning, "Failed to write key manifest: %ls (SODB read will fall back to SQLite)", *KeysPath);
+		return false;
+	}
+	return true;
+}
+
+#if ASD_HAS_SODB_V2
+
+static bool WriteEntriesV2(
+	ID3D12StateObjectDatabase1* DatabaseV2,
+	const TArray<FSODBEntry>& Entries,
+	volatile int64& WriteCycles)
+{
+	HRESULT TransactionHr = DatabaseV2->BeginTransaction(D3D12_TRANSACTION_TYPE_DEFERRED);
+	if (FAILED(TransactionHr))
+	{
+		UE_LOGF(LogASDTool, Error, "BeginTransaction failed (hr=0x%08X)", TransactionHr);
+		return false;
+	}
+
+	bool bAllSucceeded = true;
+	for (const FSODBEntry& Entry : Entries)
+	{
+		TArray<D3D12_DATABASE_GROUP_KEY> GroupKeys;
+		TArray<UINT> GroupVersions;
+		GroupKeys.Add({ Entry.Key.GetData(), (UINT)Entry.Key.Num() });
+		GroupVersions.Add(Entry.Version);
+
+		D3D12_PIPELINE_STATE_STREAM_DESC StreamDesc = Entry.GetDesc();
+		const int64 StartTime = FPlatformTime::Cycles64();
+		const HRESULT StoreHr = DatabaseV2->StorePipelineStateDesc1(
+			GroupKeys.GetData(),
+			GroupVersions.GetData(),
+			(UINT)GroupKeys.Num(),
+			&StreamDesc);
+		FPlatformAtomics::InterlockedAdd(&WriteCycles, FPlatformTime::Cycles64() - StartTime);
+
+		if (FAILED(StoreHr) && StoreHr != DXGI_ERROR_ALREADY_EXISTS)
+		{
+			bAllSucceeded = false;
+			UE_LOGF(LogASDTool, Warning, "StorePipelineStateDesc1 failed (hr=0x%08X) for %s PSO key=%ls",
+				StoreHr,
+				Entry.bIsGraphics ? "graphics" : "compute",
+				*FString::FromHexBlob(Entry.Key.GetData(), Entry.Key.Num()));
+		}
+	}
+
+	if (bAllSucceeded)
+	{
+		TransactionHr = DatabaseV2->CommitTransaction();
+		if (FAILED(TransactionHr))
+		{
+			UE_LOGF(LogASDTool, Error, "CommitTransaction failed (hr=0x%08X)", TransactionHr);
+			const HRESULT RollbackHr = DatabaseV2->RollbackTransaction();
+			if (FAILED(RollbackHr))
+			{
+				UE_LOGF(LogASDTool, Error, "RollbackTransaction after commit failure also failed (hr=0x%08X)", RollbackHr);
+			}
+			bAllSucceeded = false;
+		}
+	}
+	else
+	{
+		const HRESULT RollbackHr = DatabaseV2->RollbackTransaction();
+		if (FAILED(RollbackHr))
+		{
+			UE_LOGF(LogASDTool, Error, "RollbackTransaction failed (hr=0x%08X)", RollbackHr);
+		}
+	}
+
+	return bAllSucceeded;
+}
+
+#endif
+
 bool FD3D12SODBFile::WriteEntries(const TArray<FSODBEntry>& Entries)
 {
 	if (!Database)
 	{
 		return false;
 	}
+
+#if ASD_HAS_SODB_V2
+	// Batched transaction write via the V2 interface when the runtime provides it.
+	TRefCountPtr<ID3D12StateObjectDatabase1> DatabaseV2;
+	if (SUCCEEDED(Database->QueryInterface(IID_PPV_ARGS(DatabaseV2.GetInitReference()))) && DatabaseV2)
+	{
+		const bool bWriteSucceeded = WriteEntriesV2(DatabaseV2, Entries, WriteCycles);
+		const bool bManifestSucceeded = WriteKeyManifest(FilePath, Entries);
+		return bWriteSucceeded && bManifestSucceeded;
+	}
+#endif
 
 	bool bAllSucceeded = true;
 	for (const FSODBEntry& Entry : Entries)
@@ -288,30 +398,236 @@ bool FD3D12SODBFile::WriteEntries(const TArray<FSODBEntry>& Entries)
 		}
 	}
 
-	// Write key manifest file (<sodb_path>.keys) containing all keys+versions
+	if (!WriteKeyManifest(FilePath, Entries))
 	{
-		FString KeysPath = FilePath + TEXT(".keys");
-		TArray<uint8> ManifestData;
-
-		int32 Count = Entries.Num();
-		ManifestAppend(ManifestData, Count);
-
-		for (const FSODBEntry& Entry : Entries)
-		{
-			int32 KeySize = Entry.Key.Num();
-			ManifestAppend(ManifestData, KeySize);
-			ManifestData.Append(Entry.Key.GetData(), KeySize);
-			ManifestAppend(ManifestData, Entry.Version);
-		}
-
-		if (!FFileHelper::SaveArrayToFile(ManifestData, *KeysPath))
-		{
-			UE_LOGF(LogASDTool, Warning, "Failed to write key manifest: %ls (SODB read will fall back to SQLite)", *KeysPath);
-		}
+		bAllSucceeded = false;
 	}
 
 	return bAllSucceeded;
 }
+
+#if ASD_HAS_SODB_V2
+
+struct FSODBApiReadContext
+{
+	ID3D12StateObjectDatabase1* Database = nullptr;
+	TArray<FSODBEntry>* OutEntries = nullptr;
+	bool bFailed = false;
+};
+
+static bool ReadPipelineStateDesc(
+	const D3D12_PIPELINE_STATE_STREAM_DESC& Desc,
+	FSODBEntry& Entry)
+{
+	Entry.RootSigData.Reset();
+	Entry.InputElements.Reset();
+	for (int32 Stage = 0; Stage < SF_NumStandardFrequencies; ++Stage)
+	{
+		Entry.StageDXBC[Stage].Reset();
+	}
+
+	bool bHasComputeShader = false;
+	bool bHasGraphicsShader = false;
+
+	// Desc points into API-owned memory. Parse it synchronously, copying every pointer-bearing
+	// payload before the FindPipelineStateDesc1 callback returns.
+	bool bParseFailed = false;
+	ForEachPSOSubobject(Desc, [&](D3D12_PIPELINE_STATE_SUBOBJECT_TYPE Type, const void* Payload, SIZE_T) -> bool
+	{
+		switch (Type)
+		{
+			case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_CS:
+			case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_VS:
+			case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PS:
+			case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_GS:
+			case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_HS:
+			case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DS:
+			case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_MS:
+			case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_AS:
+			{
+				const D3D12_SHADER_BYTECODE& Bytecode = *static_cast<const D3D12_SHADER_BYTECODE*>(Payload);
+				if (!Bytecode.pShaderBytecode || Bytecode.BytecodeLength == 0)
+				{
+					break;
+				}
+
+				if (Type == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_HS ||
+					Type == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DS)
+				{
+					UE_LOGF(LogASDTool, Warning, "Unsupported populated tessellation shader stage %d in SODB read", (int32)Type);
+					bParseFailed = true;
+					return false;
+				}
+
+				if (Type == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_CS)
+				{
+					Entry.StageDXBC[SF_Compute].Append(static_cast<const uint8*>(Bytecode.pShaderBytecode), Bytecode.BytecodeLength);
+					bHasComputeShader = true;
+				}
+				else if (Type == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_VS)
+				{
+					Entry.StageDXBC[SF_Vertex].Append(static_cast<const uint8*>(Bytecode.pShaderBytecode), Bytecode.BytecodeLength);
+					bHasGraphicsShader = true;
+				}
+				else if (Type == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PS)
+				{
+					Entry.StageDXBC[SF_Pixel].Append(static_cast<const uint8*>(Bytecode.pShaderBytecode), Bytecode.BytecodeLength);
+					bHasGraphicsShader = true;
+				}
+				else if (Type == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_GS)
+				{
+					Entry.StageDXBC[SF_Geometry].Append(static_cast<const uint8*>(Bytecode.pShaderBytecode), Bytecode.BytecodeLength);
+					bHasGraphicsShader = true;
+				}
+				else if (Type == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_MS)
+				{
+					Entry.StageDXBC[SF_Mesh].Append(static_cast<const uint8*>(Bytecode.pShaderBytecode), Bytecode.BytecodeLength);
+					bHasGraphicsShader = true;
+				}
+				else if (Type == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_AS)
+				{
+					Entry.StageDXBC[SF_Amplification].Append(static_cast<const uint8*>(Bytecode.pShaderBytecode), Bytecode.BytecodeLength);
+					bHasGraphicsShader = true;
+				}
+				else
+				{
+					UE_LOGF(LogASDTool, Warning, "Unsupported populated shader stage %d in SODB read", (int32)Type);
+					bParseFailed = true;
+					return false;
+				}
+				break;
+			}
+			case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SERIALIZED_ROOT_SIGNATURE:
+			{
+				const D3D12_SERIALIZED_ROOT_SIGNATURE_DESC& RootSignature = *static_cast<const D3D12_SERIALIZED_ROOT_SIGNATURE_DESC*>(Payload);
+				if (RootSignature.pSerializedBlob && RootSignature.SerializedBlobSizeInBytes > 0)
+				{
+					Entry.RootSigData.Append(static_cast<const uint8*>(RootSignature.pSerializedBlob), RootSignature.SerializedBlobSizeInBytes);
+				}
+				break;
+			}
+			case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_INPUT_LAYOUT:
+			{
+				const D3D12_INPUT_LAYOUT_DESC& InputLayout = *static_cast<const D3D12_INPUT_LAYOUT_DESC*>(Payload);
+				if (InputLayout.NumElements > 0 && !InputLayout.pInputElementDescs)
+				{
+					UE_LOGF(LogASDTool, Warning, "SODB input layout has elements but no descriptors");
+					bParseFailed = true;
+					return false;
+				}
+				Entry.InputElements.SetNum(InputLayout.NumElements);
+				for (UINT Index = 0; Index < InputLayout.NumElements; ++Index)
+				{
+					Entry.InputElements[Index] = InputLayout.pInputElementDescs[Index];
+					if (!Entry.InputElements[Index].SemanticName ||
+						FCStringAnsi::Strcmp(Entry.InputElements[Index].SemanticName, kAssumedInputSemanticName) != 0)
+					{
+						UE_LOGF(LogASDTool, Warning, "Unexpected SODB input semantic name");
+						bParseFailed = true;
+						return false;
+					}
+					Entry.InputElements[Index].SemanticName = kAssumedInputSemanticName;
+				}
+				break;
+			}
+			default:
+				break;
+		}
+		return true;
+	});
+	if (bParseFailed)
+	{
+		return false;
+	}
+
+	if (bHasGraphicsShader)
+	{
+		Entry.bIsGraphics = true;
+		if (!ReadBackGraphicsPSOState(Desc, Entry.GraphicsState))
+		{
+			return false;
+		}
+		TArrayView<const uint8> StageViews[SF_NumGraphicsFrequencies];
+		for (int32 Stage = 0; Stage < SF_NumGraphicsFrequencies; ++Stage)
+		{
+			StageViews[Stage] = Entry.StageDXBC[Stage];
+		}
+		if (!BuildGraphicsPipelineStateStream(Entry.GraphicsState, Entry.RootSigData.GetData(), Entry.RootSigData.Num(), StageViews, Entry.StreamData))
+		{
+			return false;
+		}
+		AppendInputLayoutSubobject(Entry.StreamData, Entry.InputElements);
+	}
+	else if (bHasComputeShader)
+	{
+		Entry.bIsGraphics = false;
+		BuildComputePipelineStateStream(Entry.RootSigData.GetData(), Entry.RootSigData.Num(), Entry.StageDXBC[SF_Compute], Entry.StreamData);
+	}
+	else
+	{
+		return false;
+	}
+
+	CheckEntryStreamPointers(Entry);
+	return true;
+}
+
+static void __stdcall OnFindPipelineStateDesc(
+	const D3D12_DATABASE_GROUP_KEY*,
+	const UINT*,
+	UINT,
+	const D3D12_DATABASE_PIPELINE_STATE_KEY*,
+	const D3D12_PIPELINE_STATE_STREAM_DESC* Desc,
+	void* UserContext)
+{
+	FSODBApiReadContext* Context = static_cast<FSODBApiReadContext*>(UserContext);
+	FSODBEntry& Entry = Context->OutEntries->Last();
+	if (!Desc || Desc->SizeInBytes == 0 || !Desc->pPipelineStateSubobjectStream)
+	{
+		Context->bFailed = true;
+		return;
+	}
+
+	Entry.StreamData.SetNumUninitialized(Desc->SizeInBytes);
+	FMemory::Memcpy(Entry.StreamData.GetData(), Desc->pPipelineStateSubobjectStream, Desc->SizeInBytes);
+	if (!ReadPipelineStateDesc(*Desc, Entry))
+	{
+		Context->bFailed = true;
+	}
+}
+
+static BOOL __stdcall OnEnumeratePipelineState(
+	const D3D12_DATABASE_GROUP_KEY* GroupKeys,
+	const UINT* GroupVersions,
+	UINT NumGroupKeys,
+	const D3D12_DATABASE_PIPELINE_STATE_KEY* PipelineStateKey,
+	void* UserContext)
+{
+	FSODBApiReadContext* Context = static_cast<FSODBApiReadContext*>(UserContext);
+	FSODBEntry& Entry = Context->OutEntries->AddDefaulted_GetRef();
+	if (NumGroupKeys > 0 && GroupKeys[0].pKey && GroupKeys[0].KeySize > 0)
+	{
+		Entry.Key.Append(static_cast<const uint8*>(GroupKeys[0].pKey), GroupKeys[0].KeySize);
+		Entry.Version = GroupVersions ? GroupVersions[0] : 0;
+	}
+
+	const HRESULT FindHr = Context->Database->FindPipelineStateDesc1(
+		nullptr,
+		PipelineStateKey,
+		D3D12_FIND_PIPELINE_STATE_DESC_FLAG_NO_GROUPS,
+		OnFindPipelineStateDesc,
+		nullptr,
+		nullptr,
+		Context);
+	if (FAILED(FindHr))
+	{
+		Context->bFailed = true;
+		return 0;
+	}
+	return Context->bFailed ? 0 : 1;
+}
+
+#endif
 
 template<typename T>
 static bool ManifestRead(const uint8*& Ptr, const uint8* End, T& OutValue)
@@ -331,6 +647,31 @@ bool FD3D12SODBFile::ReadEntries(TArray<FSODBEntry>& OutEntries)
 	{
 		return false;
 	}
+
+#if ASD_HAS_SODB_V2
+	TRefCountPtr<ID3D12StateObjectDatabase1> DatabaseV2;
+	if (SUCCEEDED(Database->QueryInterface(IID_PPV_ARGS(DatabaseV2.GetInitReference()))) && DatabaseV2)
+	{
+		TArray<FSODBEntry> ApiEntries;
+		FSODBApiReadContext Context;
+		Context.Database = DatabaseV2;
+		Context.OutEntries = &ApiEntries;
+
+		const HRESULT EnumerateHr = DatabaseV2->EnumeratePipelineStates(OnEnumeratePipelineState, &Context);
+		if (SUCCEEDED(EnumerateHr) && !Context.bFailed)
+		{
+			OutEntries.Append(MoveTemp(ApiEntries));
+			UE_LOGF(LogASDTool, Display, "  Read %d PSO entries from SODB via D3D12 API: %ls",
+				OutEntries.Num(), *FPaths::GetCleanFilename(FilePath));
+			return true;
+		}
+
+		UE_LOGF(LogASDTool, Warning,
+			"D3D12 SODB read failed for '%ls' (hr=0x%08X); SQLite fallback remains available.",
+			*FPaths::GetCleanFilename(FilePath), EnumerateHr);
+		return false;
+	}
+#endif
 
 	// Try to read key manifest first
 	FString KeysPath = FilePath + TEXT(".keys");
@@ -430,13 +771,9 @@ bool ReadSODBEntries(const FString& SODBPath, TArray<FSODBEntry>& OutEntries)
 		return false;
 	}
 
-	// D3D12 API read path is currently disabled -- retrieved data may contain
-	// CD3DX12_{GLOBAL,LOCAL}_SERIALIZED_ROOT_SIGNATURE_SUBOBJECT entries that neither the
-	// compiler nor the runtime can currently consume. Kept here behind a flag so it's easy to
-	// re-enable once the API path returns compiler-consumable streams.
-	const bool bAllowD3D12ReadPath = false;
-	const FString KeysPath = SODBPath + TEXT(".keys");
-	if (bAllowD3D12ReadPath && FPaths::FileExists(KeysPath))
+	// D3D12 API read path. Enabled only by default when the SODB V2 interface is available
+	const bool bAllowD3D12ReadPath = (ASD_HAS_SODB_V2 != 0);
+	if (bAllowD3D12ReadPath)
 	{
 		FSODBFactory Factory;
 		if (Factory.Initialize())

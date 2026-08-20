@@ -165,7 +165,6 @@ public:
 
 //--------------------------------------------------------------------------------------------------
 // FD3D12SODBFile  -- Writes/reads via ID3D12StateObjectDatabase API (official).
-// Writes a key manifest file (.keys) alongside the SODB for enumeration.
 //--------------------------------------------------------------------------------------------------
 
 class FD3D12SODBFile : public ISODBFile
