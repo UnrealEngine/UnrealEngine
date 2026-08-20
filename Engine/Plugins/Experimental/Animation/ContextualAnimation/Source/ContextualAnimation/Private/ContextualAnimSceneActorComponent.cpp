@@ -26,6 +26,8 @@
 #include "TimerManager.h"
 #include "Engine/CollisionProfile.h"
 #include "VisualLogger/VisualLogger.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ContextualAnimSceneActorComponent)
 
@@ -70,6 +72,24 @@ namespace ContextualAnimSceneActorComponentCVars
 	static FAutoConsoleVariableRef CVarIgnoreMoveInputSafetyTimeoutBuffer(
 		TEXT("a.ContextualAnim.IgnoreMoveInputSafetyTimeoutBuffer"), IgnoreMoveInputSafetyTimeoutBuffer,
 		TEXT("Extra seconds added to animation duration for the safety timeout that force-restores movement input."),
+		ECVF_Default);
+
+	static float AsyncLoadAnimationDebugDelaySeconds = 0.f;
+	static FAutoConsoleVariableRef CVarAsyncLoadAnimationDebugDelaySeconds(
+		TEXT("a.ContextualAnim.AsyncLoadAnimationDebugDelaySeconds"), AsyncLoadAnimationDebugDelaySeconds,
+		TEXT("Extra delay in seconds applied after the async montage load completes before playback starts. For testing purposes only."),
+		ECVF_Default);
+
+	static float MaxSyncedLoadWaitSeconds = 3.f;
+	static FAutoConsoleVariableRef CVarMaxSyncedLoadWaitSeconds(
+		TEXT("a.ContextualAnim.MaxSyncedLoadWaitSeconds"), MaxSyncedLoadWaitSeconds,
+		TEXT("Safety timeout in seconds for the load barrier. If not every animated actor in the interaction has loaded within this time, playback starts anyway so a failed load can't block the interaction forever."),
+		ECVF_Default);
+
+	static float PreloadReleaseDelaySeconds = 3.f;
+	static FAutoConsoleVariableRef CVarPreloadReleaseDelaySeconds(
+		TEXT("a.ContextualAnim.PreloadReleaseDelaySeconds"), PreloadReleaseDelaySeconds,
+		TEXT("Grace period in seconds before preloaded animations are released after the last preload request is dropped. 0 = release immediately."),
 		ECVF_Default);
 }
 
@@ -171,6 +191,11 @@ void UContextualAnimSceneActorComponent::EndPlay(const EEndPlayReason::Type EndP
 		OwnerAnimInstance->OnPlayMontageNotifyBegin.RemoveDynamic(this, &UContextualAnimSceneActorComponent::OnPlayMontageNotifyBegin);
 	}
 
+	// Release any request-based preload state.
+	GetWorld()->GetTimerManager().ClearTimer(PreloadReleaseTimerHandle);
+	PreloadedAnimsHandle.Reset();
+	PreloadRefCount = 0;
+
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -209,8 +234,6 @@ void UContextualAnimSceneActorComponent::PlayAnimation_Internal(UAnimSequenceBas
 
 		AnimInstance->OnMontageBlendingOut.AddUniqueDynamic(this, &UContextualAnimSceneActorComponent::OnMontageBlendingOut);
 		AnimInstance->OnPlayMontageNotifyBegin.AddUniqueDynamic(this, &UContextualAnimSceneActorComponent::OnPlayMontageNotifyBegin);
-
-		LoopCounter = 0;
 	}
 
 	USkeletalMeshComponent* SkelMeshComp = UContextualAnimUtilities::TryGetSkeletalMeshComponent(GetOwner());
@@ -229,36 +252,192 @@ void UContextualAnimSceneActorComponent::StopAnimation_Internal()
 	}
 }
 
-void UContextualAnimSceneActorComponent::SyncMontageWithLeader()
+bool UContextualAnimSceneActorComponent::SyncMontageWithLeader()
 {
 	if (OwnerAnimInstance == nullptr)
+	{
+		return false;
+	}
+
+	FAnimMontageInstance* MontageInstance = OwnerAnimInstance->GetActiveMontageInstance();
+	if (MontageInstance == nullptr)
+	{
+		return false;
+	}
+
+	const FContextualAnimSceneBinding* SyncLeader = Bindings.GetSyncLeader();
+
+	// No leader, or we are the leader: nothing to sync.
+	if (SyncLeader == nullptr || SyncLeader->GetActor() == GetOwner())
+	{
+		return true;
+	}
+
+	// Already following the leader.
+	if (MontageInstance->GetMontageSyncLeader() != nullptr)
+	{
+		return true;
+	}
+
+	FAnimMontageInstance* LeaderMontageInstance = SyncLeader->GetAnimMontageInstance();
+	const UAnimSequenceBase* AnimSequence = SyncLeader->GetAnimation();
+	if (LeaderMontageInstance && LeaderMontageInstance->Montage == AnimSequence)
+	{
+		UE_LOGF(LogContextualAnim, VeryVerbose, "%-21ls \t\tUContextualAnimSceneActorComponent::SyncMontageWithLeader Syncing Animation. Actor: %ls Leader: %ls",
+			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), *GetNameSafe(SyncLeader->GetActor()));
+
+		MontageInstance->MontageSync_Follow(LeaderMontageInstance);
+		return true;
+	}
+
+	return false;
+}
+
+void UContextualAnimSceneActorComponent::RequestPlayAnimation(const FContextualAnimSceneBinding& Binding, float StartTime, bool bSyncPlaybackTime, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets)
+{
+	PendingPlay.bSet = true;
+	PendingPlay.StartTime = StartTime;
+	PendingPlay.bSyncPlaybackTime = bSyncPlaybackTime;
+	PendingPlay.bApplyCatchUpPlayRate = bApplyCatchUpPlayRate && Binding.IsAnimationLoaded();
+	PendingPlay.WarpPoints = WarpPoints;
+	PendingPlay.ExternalWarpTargets = ExternalWarpTargets;
+
+	if (!Binding.GetSoftAnimation().IsNull())
+	{
+		RequestAsyncAnimLoad(Binding);
+	}
+
+	TryPlayAnimation();
+}
+
+bool UContextualAnimSceneActorComponent::CanPlayAnimationNow(const FContextualAnimSceneBinding& Binding) const
+{
+	return true;
+}
+
+void UContextualAnimSceneActorComponent::TryPlayAnimation()
+{
+	if (!PendingPlay.bSet)
 	{
 		return;
 	}
 
-	if (FAnimMontageInstance* MontageInstance = OwnerAnimInstance->GetActiveMontageInstance())
+	FContextualAnimSceneBinding* Binding = Bindings.FindBindingByActor(GetOwner());
+	if (Binding == nullptr)
 	{
-		if (const FContextualAnimSceneBinding* SyncLeader = Bindings.GetSyncLeader())
-		{
-			if (SyncLeader->GetActor() != GetOwner())
-			{
-				FAnimMontageInstance* LeaderMontageInstance = SyncLeader->GetAnimMontageInstance();
-				const UAnimSequenceBase* AnimSequence = SyncLeader->GetAnimation();
-				if (LeaderMontageInstance && LeaderMontageInstance->Montage == AnimSequence && MontageInstance->GetMontageSyncLeader() == nullptr)
-				{
-					UE_LOGF(LogContextualAnim, VeryVerbose, "%-21ls \t\tUContextualAnimSceneActorComponent::SyncMontageWithLeader Syncing Animation. Actor: %ls Leader: %ls",
-						*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), *GetNameSafe(SyncLeader->GetActor()));
+		return;
+	}
 
-					MontageInstance->MontageSync_Follow(LeaderMontageInstance);
-				}
+	if (!CanPlayAnimationNow(*Binding))
+	{
+		return;
+	}
+
+	if (bAsyncAnimLoadPending)
+	{
+		return;
+	}
+
+	// Wait until every other actor's animation is loaded so everyone starts at the same time
+	// FinishAsyncAnimLoad calls this function on every other actor, so whichever actor loads last releases the whole group.
+	// @TODO: This is another case where a central manager could make this type of coordination cleaner.
+	if (ContextualAnimSceneActorComponentCVars::MaxSyncedLoadWaitSeconds > 0.f
+		&& !AreOtherActorsAnimLoaded() && !bWaitForOtherActorsAnimLoadTimedOut)
+	{
+		SetWaitForOtherActorsAnimLoadSafetyTimer();
+		return;
+	}
+
+	ClearWaitForOtherActorsAnimLoadSafetyTimer();
+
+	// If animations were overridden we need to recompute warp points and potentially alignment/IK targets tracks too,
+	// since the asset's cached data no longer matches. Do it now that every animation is loaded
+	if (Bindings.GetOverrideProvider() != nullptr)
+	{
+		Bindings.TryRecomputeWarpPointOverrides();
+
+		// Only regenerate our own binding's tracks.
+		if (FContextualAnimSceneBinding* OwnerBinding = Bindings.FindBindingByActor(GetOwner()))
+		{
+			Bindings.TryRecomputeAlignmentTrackForBinding(*OwnerBinding);
+
+			// @TODO: Precomputed IK Target tracks should go away entirely in favor of runtime calculation for the current frame only.
+			if (GetNetMode() != NM_DedicatedServer)
+			{
+				Bindings.TryRecomputeIKTargetTrackForBinding(*OwnerBinding);
 			}
 		}
 	}
+
+	PendingPlay.bSet = false;
+
+	PlayAnimationAndUpdateWarpTargets(*Binding, PendingPlay.StartTime, PendingPlay.bSyncPlaybackTime, PendingPlay.bApplyCatchUpPlayRate, PendingPlay.WarpPoints, PendingPlay.ExternalWarpTargets);
 }
 
-void UContextualAnimSceneActorComponent::PlayAnimationAndUpdateWarpTargets(const FContextualAnimSceneBinding& Binding, float StartTime, bool bSyncPlaybackTime, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets)
+bool UContextualAnimSceneActorComponent::AreOtherActorsAnimLoaded() const
 {
-	UAnimSequenceBase* Animation = Binding.GetAnimation();
+	for (const FContextualAnimSceneBinding& Other : Bindings)
+	{
+		if (Other.GetActor() == GetOwner())
+		{
+			continue;
+		}
+
+		if (!Other.HasAnimation())
+		{
+			continue;
+		}
+
+		if (!Other.IsAnimationLoaded())
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+void UContextualAnimSceneActorComponent::SetWaitForOtherActorsAnimLoadSafetyTimer()
+{
+	const float MaxWait = ContextualAnimSceneActorComponentCVars::MaxSyncedLoadWaitSeconds;
+	if (MaxWait <= 0.f)
+	{
+		return;
+	}
+
+	FTimerManager& TimerManager = GetWorld()->GetTimerManager();
+	if (TimerManager.IsTimerActive(WaitForOtherActorsAnimLoadSafetyTimerHandle))
+	{
+		return;
+	}
+
+	TimerManager.SetTimer(WaitForOtherActorsAnimLoadSafetyTimerHandle,
+		FTimerDelegate::CreateWeakLambda(this, [this]() { OnWaitForOtherActorsAnimLoadTimeout(); }), MaxWait, false);
+}
+
+void UContextualAnimSceneActorComponent::ClearWaitForOtherActorsAnimLoadSafetyTimer()
+{
+	GetWorld()->GetTimerManager().ClearTimer(WaitForOtherActorsAnimLoadSafetyTimerHandle);
+	bWaitForOtherActorsAnimLoadTimedOut = false;
+}
+
+void UContextualAnimSceneActorComponent::OnWaitForOtherActorsAnimLoadTimeout()
+{
+	UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::OnWaitForOtherActorsAnimLoadTimeout. Starting playback without waiting for all actors. Actor: %ls",
+		*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+
+	bWaitForOtherActorsAnimLoadTimedOut = true;
+	TryPlayAnimation();
+}
+
+void UContextualAnimSceneActorComponent::PlayAnimationAndUpdateWarpTargets(const FContextualAnimSceneBinding& Binding, float StartTime, bool bSyncPlaybackTime, bool bInApplyCatchUpPlayRate, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets)
+{
+	UAnimSequenceBase* Animation = nullptr;
+
+	if (Binding.IsAnimationLoaded() && !bAsyncAnimLoadPending)
+	{
+		Animation = Binding.GetAnimation_Ensured();
+	}
 
 #if ENABLE_VISUAL_LOG
 	if (FVisualLogger::IsRecording())
@@ -271,12 +450,15 @@ void UContextualAnimSceneActorComponent::PlayAnimationAndUpdateWarpTargets(const
 
 	if (Animation)
 	{
-		const float PlayRate = bApplyCatchUpPlayRate ? CalculatePredictionCatchUpPlayRate(Animation->GetPlayLength() - StartTime) : 1.f;
+		const float PlayRate = bInApplyCatchUpPlayRate ? CalculatePredictionCatchUpPlayRate(Animation->GetPlayLength() - StartTime) : 1.f;
+
+		// New playback resets the loop counter for OnMontageReachedEndDelegate
+		LoopCounter = 0;
 
 		PlayAnimation_Internal(*Animation, StartTime, PlayRate);
 
 		// Reset safety timer for restoring move input.
-		// LeaveScene should always fire, and that would take care of restoring inputs normally. 
+		// LeaveScene should always fire, and that would take care of restoring inputs normally.
 		// But being extra safe here and adding a timeout timer so even if for whatever reason leave scene doesn't fire, we don't block inputs forever
 		// We update the time after playing an animation so we keep the timeout to the minimum.
 		if (MoveInputBlockState == EMoveInputBlockState::Blocking)
@@ -286,7 +468,8 @@ void UContextualAnimSceneActorComponent::PlayAnimationAndUpdateWarpTargets(const
 
 		if (bSyncPlaybackTime)
 		{
-			SyncMontageWithLeader();
+			// If the leader isn't playing yet we will retry during tick pose.
+			bSyncWithLeaderPending = !SyncMontageWithLeader();
 		}
 	}
 	else
@@ -295,6 +478,199 @@ void UContextualAnimSceneActorComponent::PlayAnimationAndUpdateWarpTargets(const
 	}
 
 	AddOrUpdateWarpTargets(Binding.GetSectionIdx(), Binding.GetAnimSetIdx(), WarpPoints, ExternalWarpTargets);
+}
+
+void UContextualAnimSceneActorComponent::RequestAsyncAnimLoad(const FContextualAnimSceneBinding& Binding)
+{
+	bAsyncAnimLoadPending = true;
+
+	const uint32 Generation = ++AnimLoadGeneration;
+	AnimLoadStartSeconds = FPlatformTime::Seconds();
+	bAsyncAnimAlreadyLoaded = Binding.GetSoftAnimation().IsLoaded();
+	const FSoftObjectPath SoftPath = Binding.GetSoftAnimation().ToSoftObjectPath();
+
+	UE_LOGF(LogContextualAnim, Verbose, "%-21ls UContextualAnimSceneActorComponent::RequestAsyncAnimLoad Actor: %ls Anim: %ls AlreadyLoaded: %d",
+		*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), *SoftPath.ToString(), bAsyncAnimAlreadyLoaded);
+
+	// Call RequestAsyncLoad even if the animation is already loaded so we can get back a handle that prevents GC from collecting it mid interaction
+	// We call OnAsyncAnimLoaded manually in this case instead of passing a delegate because StreamableManager can delay the callback one or more frames
+	// (depending on s.StreamableDelegateDelayFrames) even if the asset is loaded
+	if (bAsyncAnimAlreadyLoaded)
+	{
+		AnimLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(SoftPath);
+		OnAsyncAnimLoaded(Generation);
+	}
+	else
+	{
+		AnimLoadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+			SoftPath, FStreamableDelegate::CreateWeakLambda(this, [this, Generation]() { OnAsyncAnimLoaded(Generation); }));
+	}
+}
+
+void UContextualAnimSceneActorComponent::OnAsyncAnimLoaded(uint32 Generation)
+{
+	// Cache load time for debugging purposes. The debug delay below is excluded and logged separately.
+	AnimLoadTimeMs = (FPlatformTime::Seconds() - AnimLoadStartSeconds) * 1000.0;
+
+	// Debug delay for testing purposes: simulate longer load latency before finishing.
+	float DebugDelay = ContextualAnimSceneActorComponentCVars::AsyncLoadAnimationDebugDelaySeconds;
+	if (DebugDelay > 0.f)
+	{
+		GetWorld()->GetTimerManager().SetTimer(AnimLoadDebugTimerHandle,
+			FTimerDelegate::CreateWeakLambda(this, [this, Generation]() { FinishAsyncAnimLoad(Generation); }), DebugDelay, false);
+	}
+	else
+	{
+		FinishAsyncAnimLoad(Generation);
+	}
+}
+
+void UContextualAnimSceneActorComponent::FinishAsyncAnimLoad(uint32 Generation)
+{
+	// Discard if the scene ended or a newer load started while this one was in flight 
+	// (AnimLoadGeneration is bumped on each request and on scene leave).
+	if (Generation != AnimLoadGeneration)
+	{
+		return;
+	}
+
+	bAsyncAnimLoadPending = false;
+
+	FContextualAnimSceneBinding* Binding = Bindings.FindBindingByActor(GetOwner());
+
+	const UAnimSequenceBase* LoadedAnim = Binding ? Binding->GetSoftAnimation().Get() : nullptr;
+	UE_LOGF(LogContextualAnim, Log, "%-21ls UContextualAnimSceneActorComponent::FinishAsyncAnimLoad. Actor: %ls Anim: %ls AlreadyLoaded: %ls LoadTime: %.2f ms (DebugDelay applied after: %.2f s)",
+		*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), *GetNameSafe(LoadedAnim),
+		bAsyncAnimAlreadyLoaded ? TEXT("YES") : TEXT("NO"), AnimLoadTimeMs, ContextualAnimSceneActorComponentCVars::AsyncLoadAnimationDebugDelaySeconds);
+
+	TryPlayAnimation();
+
+	// TryPlayAnimation waits for every other actor's animation to be loaded so everyone starts at the same time
+	// Now that our animation is loaded, call TryPlayAnimation on every other actor too. If we were the last one, we release the group.
+	// Copy the bindings because here an actor can synchronously blend out -> LeaveScene -> OtherActorLeftScene -> Bindings.RemoveActor, mutating the array we're iterating (same reason as LeaveSceneWithAllActors).
+	// @TODO: This is another case where a central manager could make this type of coordination cleaner.
+	FContextualAnimSceneBindings TempBindings = Bindings;
+	for (const FContextualAnimSceneBinding& Other : TempBindings)
+	{
+		if (Other.GetActor() != GetOwner())
+		{
+			if (UContextualAnimSceneActorComponent* Comp = Other.GetSceneActorComponent())
+			{
+				Comp->TryPlayAnimation();
+			}
+		}
+	}
+}
+
+void UContextualAnimSceneActorComponent::PrefetchAnimsFromAllSectionsIfNeeded(const FContextualAnimSceneBinding& Binding)
+{
+	const UContextualAnimSceneAsset* Asset = Bindings.GetSceneAsset();
+	if (Asset == nullptr)
+	{
+		return;
+	}
+
+	int32 SetScope = INDEX_NONE;
+	const EContextualAnimLoadBehavior Behavior = Asset->GetLoadBehavior();
+	if (Behavior == EContextualAnimLoadBehavior::AsyncPrefetchStartingSet)
+	{
+		SetScope = Binding.GetAnimSetIdx();
+	}
+	else if (Behavior != EContextualAnimLoadBehavior::AsyncPrefetchAllSets)
+	{
+		return;
+	}
+
+	TArray<FSoftObjectPath> Paths;
+	Asset->GetAnimationPathsForRole(Bindings.GetRoleFromBinding(Binding), SetScope, Paths);
+	if (Paths.Num() > 0)
+	{
+		AnimPrefetchHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+			Paths, FStreamableDelegate(), FStreamableManager::DefaultAsyncLoadPriority - 1);
+	}
+}
+
+void UContextualAnimSceneActorComponent::RequestPreloadAnims()
+{
+	if (SceneAsset == nullptr)
+	{
+		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::RequestPreloadAnims called with no SceneAsset. Actor: %ls",
+			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+		return;
+	}
+
+	++PreloadRefCount;
+
+	// A fresh request cancels any pending release.
+	GetWorld()->GetTimerManager().ClearTimer(PreloadReleaseTimerHandle);
+
+	// Preload animations if first requester and not already loaded 
+	// (e.g. re-entering during the release grace period, where the handle is still held)
+	if (PreloadRefCount == 1 && !PreloadedAnimsHandle.IsValid())
+	{
+		PreloadSceneAssetAnims();
+	}
+}
+
+void UContextualAnimSceneActorComponent::ReleasePreloadedAnims()
+{
+	PreloadRefCount = FMath::Max(0, PreloadRefCount - 1);
+
+	if (PreloadRefCount > 0)
+	{
+		return;
+	}
+
+	// Last request dropped. 
+	// Release after a grace period so brief re-entry doesn't thrash the load.
+	const float Delay = ContextualAnimSceneActorComponentCVars::PreloadReleaseDelaySeconds;
+	if (Delay <= 0.f)
+	{
+		PreloadedAnimsHandle.Reset();
+		return;
+	}
+
+	GetWorld()->GetTimerManager().SetTimer(PreloadReleaseTimerHandle,
+		FTimerDelegate::CreateWeakLambda(this, [this]() { OnPreloadReleaseTimer(); }), Delay, false);
+}
+
+void UContextualAnimSceneActorComponent::PreloadSceneAssetAnims()
+{
+	check(SceneAsset); // Expected to be valid at this point
+
+	// Gather every soft animation the asset can play and async load them
+	TArray<FSoftObjectPath> Paths;
+	SceneAsset->ForEachAnimTrack([&Paths](const FContextualAnimTrack& AnimTrack)
+	{
+		if (!AnimTrack.GetSoftAnimation().IsNull())
+		{
+			Paths.AddUnique(AnimTrack.GetSoftAnimation().ToSoftObjectPath());
+		}
+		return UE::ContextualAnim::EForEachResult::Continue;
+	});
+
+	if (Paths.Num() > 0)
+	{
+		PreloadedAnimsHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(
+			Paths, FStreamableDelegate(), FStreamableManager::DefaultAsyncLoadPriority - 1);
+
+		UE_LOGF(LogContextualAnim, Verbose, "\t\t\t UContextualAnimSceneActorComponent::PreloadSceneAssetAnims Actor: %ls Paths: %d", 
+			*GetNameSafe(GetOwner()), Paths.Num());
+	}
+}
+
+void UContextualAnimSceneActorComponent::OnPreloadReleaseTimer()
+{
+	// A request may have arrived after this timer was scheduled.
+	if (PreloadRefCount > 0)
+	{
+		return;
+	}
+
+	// Release handle preventing GC from collecting all the preloaded animations.
+	PreloadedAnimsHandle.Reset();
+
+	UE_LOGF(LogContextualAnim, Verbose, "\t\t\t UContextualAnimSceneActorComponent::OnPreloadReleaseTimer Released preloaded anims. Actor: %ls", *GetNameSafe(GetOwner()));
 }
 
 void UContextualAnimSceneActorComponent::UpdateMovementModeFromTrack(const FContextualAnimSceneBinding& Binding, const FContextualAnimTrack& AnimTrack)
@@ -508,7 +884,11 @@ void UContextualAnimSceneActorComponent::LateJoinScene(const FContextualAnimScen
 	Binding->SetAnimTrack(*AnimTrack);
 	Bindings.UpdateBindingOverridesIfNeeded();
 
-	PlayAnimationAndUpdateWarpTargets(*Binding, 0.f, false, WarpPoints, ExternalWarpTargets);
+	RequestPlayAnimation(*Binding, 0.f, false, WarpPoints, ExternalWarpTargets);
+
+	// Preload the animations from the other sections so they are (likely) loaded once the transition happens
+	// Only happens if the SceneAsset's LoadBehavior is AsyncPrefetchStartingSet or AsyncPrefetchAllSets
+	PrefetchAnimsFromAllSectionsIfNeeded(*Binding);
 
 	SetCollisionState(*Binding);
 
@@ -592,7 +972,8 @@ bool UContextualAnimSceneActorComponent::TransitionContextualAnimScene(FName Sec
 	if (const FContextualAnimSceneBinding* OwnerBinding = Bindings.FindBindingByActor(GetOwner()))
 	{
 		const ENetRole OwnerLocalRole = GetOwner()->GetLocalRole();
-		if (OwnerLocalRole == ROLE_Authority || (OwnerLocalRole == ROLE_AutonomousProxy && ContextualAnimSceneActorComponentCVars::bLocalPrediction))
+		const bool bIsLocallyPredicting = (OwnerLocalRole == ROLE_AutonomousProxy && ContextualAnimSceneActorComponentCVars::bLocalPrediction);
+		if (OwnerLocalRole == ROLE_Authority || bIsLocallyPredicting)
 		{
 			const int32 SectionIdx = Bindings.GetSceneAsset()->GetSectionIndex(SectionName);
 			if (SectionIdx == INDEX_NONE)
@@ -617,6 +998,11 @@ bool UContextualAnimSceneActorComponent::TransitionContextualAnimScene(FName Sec
 			{
 				// Transition every actor in the interaction including us to the new section and set
 				HandleTransitionEveryone(SectionIdx, AnimSetIdx, WarpPoints, ExternalWarpTargets);
+
+				// @TODO: Prediction catch-up play rate assumes playback starts immediately. Warn for now.
+				UE_CLOGF(OwnerBinding->HasAnimation() && !OwnerBinding->IsAnimationLoaded(), LogContextualAnim, Warning,
+					"%-21ls UContextualAnimSceneActorComponent::TransitionContextualAnimScene Catch-up play rate not applied while the animation is async loading. Actor: %ls",
+					*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
 
 				// Send RPC to the server for replication to other clients
 				ServerTransitionContextualAnimScene_WithPrediction(SectionName, AnimSetIdx, WarpPoints, ExternalWarpTargets);
@@ -730,7 +1116,7 @@ void UContextualAnimSceneActorComponent::HandleTransitionSelf(const FContextualA
 	// Play animation for this actor
 	if (const FContextualAnimSceneBinding* OwnerBinding = Bindings.FindBindingByActor(GetOwner()))
 	{
-		PlayAnimationAndUpdateWarpTargets(*OwnerBinding, 0.f, Bindings.ShouldBindingSyncAnimation(*OwnerBinding), WarpPoints, ExternalWarpTargets);
+		RequestPlayAnimation(*OwnerBinding, 0.f, Bindings.ShouldBindingSyncAnimation(*OwnerBinding), WarpPoints, ExternalWarpTargets);
 
 #if ENABLE_VISUAL_LOG
 	if (FVisualLogger::IsRecording())
@@ -777,17 +1163,23 @@ bool UContextualAnimSceneActorComponent::TransitionSingleActor(int32 SectionIdx,
 	if (FContextualAnimSceneBinding* OwnerBinding = Bindings.FindBindingByActor(GetOwner()))
 	{
 		const ENetRole OwnerLocalRole = GetOwner()->GetLocalRole();
-		if (OwnerLocalRole == ROLE_Authority || (OwnerLocalRole == ROLE_AutonomousProxy && ContextualAnimSceneActorComponentCVars::bLocalPrediction))
+		const bool bIsLocallyPredicting = (OwnerLocalRole == ROLE_AutonomousProxy && ContextualAnimSceneActorComponentCVars::bLocalPrediction);
+		if (OwnerLocalRole == ROLE_Authority || bIsLocallyPredicting)
 		{
 			if (const UContextualAnimSceneAsset* Asset = Bindings.GetSceneAsset())
 			{
 				const FContextualAnimTrack* AnimTrack = Asset->GetAnimTrack(SectionIdx, AnimSetIdx, Bindings.GetRoleFromBinding(*OwnerBinding));
-				if (AnimTrack && AnimTrack->Animation)
+				if (AnimTrack && AnimTrack->HasAnimation())
 				{
 					UE_LOGF(LogContextualAnim, Verbose, "%-21ls UContextualAnimSceneActorComponent::TransitionSingleActor Actor: %ls SectionIdx: %d AnimSetIdx: %d",
 						*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), SectionIdx, AnimSetIdx);
 
 					OwnerBinding->SetAnimTrack(*AnimTrack);
+
+					// @TODO: Prediction catch-up play rate assumes playback starts immediately. Warn for now.
+					UE_CLOGF(bIsLocallyPredicting && OwnerBinding->HasAnimation() && !OwnerBinding->IsAnimationLoaded(), LogContextualAnim, Warning,
+						"%-21ls UContextualAnimSceneActorComponent::TransitionSingleActor Catch-up play rate not applied while the animation is async loading. Actor: %ls",
+						*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
 
 					// Apply animation overrides if a provider is available locally.
 					// The override provider is NotReplicated, so this is a no-op on clients that don't have one set.
@@ -800,7 +1192,7 @@ bool UContextualAnimSceneActorComponent::TransitionSingleActor(int32 SectionIdx,
 					TArray<FContextualAnimWarpPoint> WarpPoints;
 					CalculateWarpPointsForBindings(Bindings, SectionIdx, AnimSetIdx, WarpPoints);
 
-					PlayAnimationAndUpdateWarpTargets(*OwnerBinding, 0.f, false, WarpPoints, ExternalWarpTargets);
+					RequestPlayAnimation(*OwnerBinding, 0.f, false, WarpPoints, ExternalWarpTargets);
 					UpdateMovementModeFromTrack(*OwnerBinding, *AnimTrack);
 					OnTransitionSingleActor(*OwnerBinding, SectionIdx, AnimSetIdx);
 
@@ -860,7 +1252,7 @@ void UContextualAnimSceneActorComponent::OnRep_RepTransitionSingleActor()
 				&& RepTransitionSingleActorData.bPredictedByOwner
 				&& OwnerBinding->GetSectionIdx() == RepBinding->GetSectionIdx()
 				&& OwnerBinding->GetAnimSetIdx() == RepBinding->GetAnimSetIdx()
-				&& OwnerBinding->GetAnimation() == RepBinding->GetAnimation();
+				&& OwnerBinding->GetSoftAnimation() == RepBinding->GetSoftAnimation();
 
 			if (bAlreadyPredicted)
 			{
@@ -872,7 +1264,7 @@ void UContextualAnimSceneActorComponent::OnRep_RepTransitionSingleActor()
 				// Apply the replicated binding directly (includes overridden animations from the server)
 				*OwnerBinding = *RepBinding;
 
-				PlayAnimationAndUpdateWarpTargets(*OwnerBinding, 0.f, false, RepTransitionSingleActorData.WarpPoints, RepTransitionSingleActorData.ExternalWarpTargets);
+				RequestPlayAnimation(*OwnerBinding, 0.f, false, RepTransitionSingleActorData.WarpPoints, RepTransitionSingleActorData.ExternalWarpTargets);
 
 				const FContextualAnimTrack& AnimTrack = Bindings.GetAnimTrackFromBinding(*OwnerBinding);
 				UpdateMovementModeFromTrack(*OwnerBinding, AnimTrack);
@@ -942,20 +1334,29 @@ float UContextualAnimSceneActorComponent::FindIdealStartTime(const FContextualAn
 {
 	float IdealStartTime = 0.f;
 
+	if (Binding.HasAnimation() && !Binding.IsAnimationLoaded())
+	{
+		// @TODO: FindIdealStartTime needs the animation loaded to sample its root motion. Warn for now.
+		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::FindIdealStartTime skipped: animation not loaded yet. Actor: %ls Asset: %ls",
+			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), *GetNameSafe(InBindings.GetSceneAsset()));
+		return IdealStartTime;
+	}
+
 	const UContextualAnimSceneAsset* Asset = InBindings.GetSceneAsset();
-	if (Asset && Binding.GetAnimation() && WarpPoints.Num() > 0)
+	const UAnimSequenceBase* Animation = Binding.GetAnimation();
+	if (Asset && Animation && WarpPoints.Num() > 0)
 	{
 		// Get the end time for the first warp section in the animation
 		// This is our hard upper bound since we need to give some chance to motion warping to run
 		float WarpStartTime, WarpEndTime;
-		FName WarpTargetName = UContextualAnimUtilities::GetStartAndEndTimeForWarpSection(Binding.GetAnimation(), 0, WarpStartTime, WarpEndTime);
+		FName WarpTargetName = UContextualAnimUtilities::GetStartAndEndTimeForWarpSection(Animation, 0, WarpStartTime, WarpEndTime);
 
 		// Find the warp point that matches the warp target name from the animation
 		const FContextualAnimWarpPoint* WarpPoint = WarpPoints.FindByPredicate([WarpTargetName](const FContextualAnimWarpPoint& Item) { return Item.Name == WarpTargetName; });
 		if (WarpPoint == nullptr)
 		{
 			UE_LOGF(LogContextualAnim, Verbose, "FindIdealStartTime: No warp point found for WarpTargetName: %ls Actor: %ls Animation: %ls",
-				*WarpTargetName.ToString(), *GetNameSafe(GetOwner()), *GetNameSafe(Binding.GetAnimation()));
+				*WarpTargetName.ToString(), *GetNameSafe(GetOwner()), *GetNameSafe(Animation));
 			return IdealStartTime;
 		}
 
@@ -1000,7 +1401,7 @@ float UContextualAnimSceneActorComponent::FindIdealStartTime(const FContextualAn
 
 		UE_LOGF(LogContextualAnim, Verbose, "IdealStartTime: %.3f (MaxSearch: %.3f) ActualDist: %.1f PerfectDist: %.1f Actor: %ls Animation: %ls AnimStartLoc: %ls AnimSyncLoc: %ls ActorLocRelative: %ls",
 			IdealStartTime, MaxSearchTime, FMath::Sqrt(ActualDistSq), FMath::Sqrt(PerfectDistSq),
-			*GetNameSafe(GetOwner()), *GetNameSafe(Binding.GetAnimation()), *AnimStartLocation.ToString(), *AnimSyncLocation.ToString(), *ActorLocationRelative.ToString());
+			*GetNameSafe(GetOwner()), *GetNameSafe(Animation), *AnimStartLocation.ToString(), *AnimSyncLocation.ToString(), *ActorLocationRelative.ToString());
 	}
 
 	return IdealStartTime;
@@ -1030,10 +1431,16 @@ bool UContextualAnimSceneActorComponent::StartContextualAnimScene(const FContext
 	if (ensureAlways(OwnerBinding))
 	{
 		const ENetRole OwnerLocalRole = GetOwner()->GetLocalRole();
-		if (OwnerLocalRole == ROLE_Authority || (OwnerLocalRole == ROLE_AutonomousProxy && ContextualAnimSceneActorComponentCVars::bLocalPrediction))
+		const bool bIsLocallyPredicting = (OwnerLocalRole == ROLE_AutonomousProxy && ContextualAnimSceneActorComponentCVars::bLocalPrediction);
+		if (OwnerLocalRole == ROLE_Authority || bIsLocallyPredicting)
 		{
+			// @TODO: Prediction catch-up play rate assumes playback starts immediately. Warn for now.
+			UE_CLOGF(bIsLocallyPredicting && OwnerBinding->HasAnimation() && !OwnerBinding->IsAnimationLoaded(), LogContextualAnim, Warning,
+				"%-21ls UContextualAnimSceneActorComponent::StartContextualAnimScene Catch-up play rate not applied while the animation is async loading. Actor: %ls",
+				*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+
 			// Calculate WarpPoints
-			// When locally predicted, we calculate warp points and ideal start time on the client and send them to the server. 
+			// When locally predicted, we calculate warp points and ideal start time on the client and send them to the server.
 			// Server can validate and use them instead of calculate them independently, preventing potential de-sync due to server and clients being at slightly different positions
 			TArray<FContextualAnimWarpPoint> WarpPoints;
 			CalculateWarpPointsForBindings(InBindings, OwnerBinding->GetSectionIdx(), OwnerBinding->GetAnimSetIdx(), WarpPoints);
@@ -1132,6 +1539,11 @@ void UContextualAnimSceneActorComponent::ServerStartContextualAnimScene_WithPred
 		return;
 	}
 
+	// @TODO: Prediction catch-up play rate assumes playback starts immediately. Warn for now.
+	UE_CLOGF(OwnerBinding->HasAnimation() && !OwnerBinding->IsAnimationLoaded(), LogContextualAnim, Warning,
+		"%-21ls UContextualAnimSceneActorComponent::ServerStartContextualAnimScene_WithPrediction Catch-up play rate not applied while the animation is async loading. Actor: %ls",
+		*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+
 	// Start scene on all server-side actors using client-provided data
 	{
 		TGuardValue<bool> GuardCatchUp(bApplyCatchUpPlayRate, true);
@@ -1225,6 +1637,11 @@ void UContextualAnimSceneActorComponent::ServerTransitionContextualAnimScene_Wit
 		HandleTransitionEveryone(SectionIdx, AnimSetIdx, WarpPoints, ExternalWarpTargets);
 	}
 
+	// @TODO: Prediction catch-up play rate assumes playback starts immediately. Warn for now.
+	UE_CLOGF(OwnerBinding->HasAnimation() && !OwnerBinding->IsAnimationLoaded(), LogContextualAnim, Warning,
+		"%-21ls UContextualAnimSceneActorComponent::ServerTransitionContextualAnimScene_WithPrediction Catch-up play rate not applied while the animation is async loading. Actor: %ls",
+		*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+
 	// Replicate to all clients with full bindings (includes overridden animations)
 	RepTransitionData.Id = Bindings.GetID();
 	RepTransitionData.Bindings = Bindings;
@@ -1259,7 +1676,7 @@ void UContextualAnimSceneActorComponent::ServerTransitionSingleActor_WithPredict
 
 	const UContextualAnimSceneAsset* Asset = Bindings.GetSceneAsset();
 	const FContextualAnimTrack* AnimTrack = Asset ? Asset->GetAnimTrack(SectionIdx, AnimSetIdx, Bindings.GetRoleFromBinding(*OwnerBinding)) : nullptr;
-	if (!AnimTrack || !AnimTrack->Animation)
+	if (!AnimTrack || !AnimTrack->HasAnimation())
 	{
 		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ServerTransitionSingleActor_WithPrediction. Can't find valid AnimTrack. Actor: %ls",
 			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
@@ -1271,9 +1688,14 @@ void UContextualAnimSceneActorComponent::ServerTransitionSingleActor_WithPredict
 	OwnerBinding->SetAnimTrack(*AnimTrack);
 	Bindings.UpdateBindingOverridesIfNeeded();
 
+	// @TODO: Prediction catch-up play rate assumes playback starts immediately. Warn for now.
+	UE_CLOGF(OwnerBinding->HasAnimation() && !OwnerBinding->IsAnimationLoaded(), LogContextualAnim, Warning,
+		"%-21ls UContextualAnimSceneActorComponent::ServerTransitionSingleActor_WithPrediction Catch-up play rate not applied while the animation is async loading. Actor: %ls",
+		*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+
 	{
 		TGuardValue<bool> GuardCatchUp(bApplyCatchUpPlayRate, true);
-		PlayAnimationAndUpdateWarpTargets(*OwnerBinding, 0.f, false, WarpPoints, ExternalWarpTargets);
+		RequestPlayAnimation(*OwnerBinding, 0.f, false, WarpPoints, ExternalWarpTargets);
 	}
 	UpdateMovementModeFromTrack(*OwnerBinding, *AnimTrack);
 
@@ -1378,7 +1800,7 @@ void UContextualAnimSceneActorComponent::OnRep_TransitionData()
 		&& OwnerBinding && RepBinding
 		&& OwnerBinding->GetSectionIdx() == RepBinding->GetSectionIdx()
 		&& OwnerBinding->GetAnimSetIdx() == RepBinding->GetAnimSetIdx()
-		&& OwnerBinding->GetAnimation() == RepBinding->GetAnimation();
+		&& OwnerBinding->GetSoftAnimation() == RepBinding->GetSoftAnimation();
 
 	if (bAlreadyPredicted)
 	{
@@ -1613,7 +2035,11 @@ void UContextualAnimSceneActorComponent::JoinScene(const FContextualAnimSceneBin
 
 		Bindings = InBindings;
 
-		PlayAnimationAndUpdateWarpTargets(*Binding, StartTime, Bindings.ShouldBindingSyncAnimation(*Binding), WarpPoints, ExternalWarpTargets);
+		RequestPlayAnimation(*Binding, StartTime, Bindings.ShouldBindingSyncAnimation(*Binding), WarpPoints, ExternalWarpTargets);
+
+		// Preload the animations from the other sections so they are (likely) loaded once the transition happens
+		// Only happens if the SceneAsset's LoadBehavior is AsyncPrefetchStartingSet or AsyncPrefetchAllSets
+		PrefetchAnimsFromAllSectionsIfNeeded(*Binding);
 
 		SetCollisionState(*Binding);
 
@@ -1713,6 +2139,16 @@ void UContextualAnimSceneActorComponent::LeaveScene()
 
 		AnimsPlayed.Reset();
 
+		PendingPlay.bSet = false;
+		bAsyncAnimLoadPending = false;
+		++AnimLoadGeneration;
+		AnimLoadHandle.Reset();
+		AnimPrefetchHandle.Reset();
+		GetWorld()->GetTimerManager().ClearTimer(AnimLoadDebugTimerHandle);
+
+		bSyncWithLeaderPending = false;
+		ClearWaitForOtherActorsAnimLoadSafetyTimer();
+
 		Bindings.Reset();
 
 		OnLeftSceneDelegate.Broadcast(this);
@@ -1756,6 +2192,9 @@ void UContextualAnimSceneActorComponent::OtherActorLeftScene(AActor& Actor)
 			}
 
 			Bindings.RemoveActor(Actor);
+
+			// Try to play animation again, in case we were waiting for the leaving actor's animation to load
+			TryPlayAnimation();
 		}
 	}
 }
@@ -1891,11 +2330,16 @@ void UContextualAnimSceneActorComponent::SetInputState(const FContextualAnimScen
 {
 	if (ContextualAnimSceneActorComponentCVars::bIgnoreMoveInput)
 	{
-		if (UAnimSequenceBase* Animation = Binding.GetAnimation())
+		if (Binding.HasAnimation())
 		{
 			SetIgnoreMoveInput(true);
 			MoveInputBlockState = EMoveInputBlockState::Blocking;
-			ResetIgnoreMoveInputSafetyTimer(Animation->GetPlayLength());
+
+			// We call SetInputState when the scene starts and at that point the animation may not be loaded yet
+			// if that is the case use a conservative fallback. Once the animation loads and starts playing we update the timer
+			const UAnimSequenceBase* Animation = Binding.GetAnimation();
+			const float SafetyTime = Animation ? Animation->GetPlayLength() : ContextualAnimSceneActorComponentCVars::MaxSyncedLoadWaitSeconds;
+			ResetIgnoreMoveInputSafetyTimer(SafetyTime);
 		}
 	}
 }
@@ -2100,6 +2544,12 @@ void UContextualAnimSceneActorComponent::OnTickPose(class USkinnedMeshComponent*
 		}
 	}
 
+	// Retry establishing montage sync with the leader (the leader may not have been playing yet when we started).
+	if (bSyncWithLeaderPending && SyncMontageWithLeader())
+	{
+		bSyncWithLeaderPending = false;
+	}
+
 	//@TODO: Check for LOD too to prevent this update if the actor is too far away
 	if (GetNetMode() != NM_DedicatedServer)
 	{
@@ -2118,8 +2568,11 @@ void UContextualAnimSceneActorComponent::UpdateIKTargets()
 		return;
 	}
 
-	const FContextualAnimSceneBinding* BindingPtr = Bindings.FindBindingByActor(GetOwner());
-	if (BindingPtr == nullptr)
+	FContextualAnimSceneBinding* BindingPtr = Bindings.FindBindingByActor(GetOwner());
+
+	// IK should only run once the full animation is loaded and playing for both self and target
+	// Target's animation check is done few lines below
+	if (BindingPtr == nullptr || !BindingPtr->IsAnimationLoaded())
 	{
 		return;
 	}
@@ -2165,7 +2618,7 @@ void UContextualAnimSceneActorComponent::UpdateIKTargets()
 			// Do not update if the target actor should be playing and animation but its not yet. 
 			// This could happen in multi player when the initiator start playing the animation locally
 
-			const UAnimSequenceBase* TargetAnimation = TargetBinding->GetAnimation();
+			const UAnimSequenceBase* TargetAnimation = TargetBinding->IsAnimationLoaded() ? TargetBinding->GetAnimation_Ensured() : nullptr;
 			if (TargetAnimation)
 			{
 				//@TODO: Add support for dynamic montages
