@@ -4,23 +4,41 @@
 
 UScriptStruct* FVniTypeRegistration::GetBoundScriptStruct() const
 {
-	UScriptStruct* Result = Cast<UScriptStruct>(BoundType.Get());
+#if DO_CHECK
+	UScriptStruct* Result = Cast<UScriptStruct>(BoundType);
 	ensureAlwaysMsgf(Result, TEXT("Missing script struct binding for `%s` (did any script fail to compile?). Unsafe to instantiate without the struct from script."), TypeDesc.UEName);
 	return Result;
+#else
+	return static_cast<UScriptStruct*>(BoundType);
+#endif
 }
 
 UClass* FVniTypeRegistration::GetBoundClass() const
 {
-	UClass* Result = Cast<UClass>(BoundType.Get());
+#if DO_CHECK
+	UClass* Result = Cast<UClass>(BoundType);
 	ensureAlwaysMsgf(Result, TEXT("Missing script class binding for `%s` (did any script fail to compile?). Unsafe to instantiate without the class from script."), TypeDesc.UEName);
 	return Result;
+#else
+	return static_cast<UClass*>(BoundType);
+#endif
 }
 
 UEnum* FVniTypeRegistration::GetBoundEnum() const
 {
-	UEnum* Result = Cast<UEnum>(BoundType.Get());
+#if DO_CHECK
+	UEnum* Result = Cast<UEnum>(BoundType);
 	ensureAlwaysMsgf(Result, TEXT("Missing script enum binding for `%s` (did any script fail to compile?). Unsafe to instantiate without the enum from script."), TypeDesc.UEName);
 	return Result;
+#else
+	return static_cast<UEnum*>(BoundType);
+#endif
+}
+
+void FVniTypeRegistration::Unbind()
+{
+	BoundType = nullptr;
+	BoundRuntime.Reset();
 }
 
 #if WITH_VERSE_BPVM || defined(__INTELLISENSE__)

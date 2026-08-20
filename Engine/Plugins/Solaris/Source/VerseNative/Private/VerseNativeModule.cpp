@@ -648,6 +648,15 @@ void FVerseNativeModule::OnModuleChanged(FName ModuleName, EModuleChangeReason C
 
 			Binding->bCompiled = false;
 			VniPackagePurgeDelegate.ExecuteIfBound(Binding->PackageDesc);
+
+			// Unbind any types in this package if they haven't already been removed
+			for (TPair<FTopLevelAssetPath, _Verse_Private___::FVniTypeAutoRegistrar*>& TypeBinding : AllVniTypeBindings)
+			{
+				if (TypeBinding.Value->Registration && TypeBinding.Value->Registration->TypeDesc.VersePackageDesc == Binding->PackageDesc)
+				{
+					TypeBinding.Value->Registration->Unbind();
+				}
+			}
 		}
 	}
 }

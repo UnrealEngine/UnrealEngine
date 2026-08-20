@@ -55,11 +55,15 @@ struct FVniTypeRegistration
 {
 	const FVniTypeDesc TypeDesc;
 	TWeakPtr<ISolarisRuntime> BoundRuntime;
-	TWeakObjectPtr<UField> BoundType;
+
+	// This is safe as a hard pointer because it will never change after initial binding, 
+	// unless the module streams out which would also destroy this struct
+	UField* BoundType = nullptr;
 
 	VERSENATIVE_API UScriptStruct* GetBoundScriptStruct() const;
 	VERSENATIVE_API UClass* GetBoundClass() const;
 	VERSENATIVE_API UEnum* GetBoundEnum() const;
+	VERSENATIVE_API void Unbind();
 
 #if WITH_VERSE_BPVM || defined(__INTELLISENSE__)
 	VERSENATIVE_API UObject* SafeContext(UObject* TargetObj) const;
@@ -68,7 +72,7 @@ struct FVniTypeRegistration
 private:
 	bool IsBound() const
 	{
-		return BoundRuntime.IsValid() && BoundType.IsValid();
+		return BoundRuntime.IsValid() && IsValid(BoundType);
 	}
 
 	bool IsSafeToExecute() const
