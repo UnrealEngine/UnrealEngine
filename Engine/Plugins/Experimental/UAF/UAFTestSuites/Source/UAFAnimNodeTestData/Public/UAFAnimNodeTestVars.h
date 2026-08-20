@@ -109,7 +109,9 @@ struct FUAFTestAnimNodeData : public FUAFAnimNodeDesc
 	GENERATED_BODY()
 
 	// FUAFAnimNodeDesc impl
-	virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override { return nullptr; }
+	// This description exists only to carry test variables, and thus it makes a node that gives an empty
+	// pose. CreateInstance must always give a valid node.
+	UAFANIMNODETESTDATA_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
 
 	UPROPERTY(EditAnywhere, Category = "NodeData")
 	FBindableBool BoolVal = true;
