@@ -933,7 +933,7 @@ void FVulkanDynamicRHI::InitInstance()
 		// Use this compatibility mode avoid known issues at launch time with latest drivers at the time of release 5.8.
 		// This will disable ray tracing with proprietary driver and older MESA versions
 		const bool bUseAMDCompatibilityMode = GVulkanAMDCompatibilityMode && (Device->GetVendorId() == EGpuVendorId::Amd);
-		if (GVulkanAMDCompatibilityMode)
+		if (bUseAMDCompatibilityMode)
 		{
 			// Disable ray tracing if driver doesn't support acceleration structures in the mutable descriptor set
 			if (GRHISupportsRayTracing && !Device->GetBindlessDescriptorManager()->SupportsBindlessAccelerationStructures())
