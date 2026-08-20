@@ -59,6 +59,9 @@ struct FAnimNode_SaveCachedPose : public FAnimNode_Base
 private:
 	int32 NumActiveConsumers;
 
+	/** Set while this node's subgraph is evaluating, so a subgraph that links back here is caught before it recurses */
+	bool bIsEvaluating;
+
 protected:
 	struct FCachedUpdateContext
 	{
