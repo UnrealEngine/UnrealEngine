@@ -7,6 +7,7 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
+#include "Misc/Optional.h"
 
 
 #define UE_API MUTABLERUNTIME_API 
