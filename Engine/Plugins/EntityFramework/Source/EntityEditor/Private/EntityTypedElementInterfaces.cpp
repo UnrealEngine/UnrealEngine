@@ -1680,8 +1680,9 @@ FTypedElementHandle USceneGraphComponentTypedElementSelectionInterface::GetSelec
 		{
 			SelectionForwarder = Cast<IForwardsSelectionToTypedElement>(CurrentOwner);
 
+			const AActor* ParentActor = CurrentOwner->GetParentActor();
 			const AActor* NextOwner = CurrentOwner->GetOwner();
-			CurrentOwner = NextOwner ? NextOwner : CurrentOwner->GetParentActor();
+			CurrentOwner = NextOwner ? NextOwner : ParentActor;
 		}
 		if (SelectionForwarder)
 		{
