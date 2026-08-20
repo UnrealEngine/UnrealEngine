@@ -6980,14 +6980,14 @@ void FLinkerLoad::DetachExports()
 
 void FLinkerLoad::Detach()
 {
+	// Detach all objects linked with this linker.
+	DetachExports();
+
 #if WITH_EDITOR
-	// Detach all lazy loaders.
+	// Detach all lazy loaders. Do this after DetachExports to give objects one last chance to load the bulk data if needed (see ::PostLinkerChange)
 	const bool bEnsureAllBulkDataIsLoaded = false;
 	DetachAllBulkData(bEnsureAllBulkDataIsLoaded);
 #endif
-
-	// Detach all objects linked with this linker.
-	DetachExports();
 
 	// Remove from object manager, if it has been added.
 	FLinkerManager::Get().RemoveLoaderFromObjectLoadersAndLoadersWithNewImports(this);

@@ -327,9 +327,16 @@ public:
 	/** Recreate heightfield and restart physics */
 	LANDSCAPE_API virtual bool RecreateCollision();
 
+protected:
+#if WITH_EDITOR
+	virtual void PostLinkerChange() override;
+#endif // WITH_EDITOR
+
 private:
 	// @todo(chaos): remove when implicit objects are ref counted
 	void DeferredDestroyCollision(const TRefCountPtr<FHeightfieldGeometryRef>& HeightfieldRefLifetimeExtender);
+
+
 public:
 
 #if WITH_EDITORONLY_DATA
