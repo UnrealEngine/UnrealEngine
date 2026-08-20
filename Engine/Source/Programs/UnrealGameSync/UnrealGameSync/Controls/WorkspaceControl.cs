@@ -6778,6 +6778,39 @@ namespace UnrealGameSync
 			_owner.ToolUpdateMonitor.UpdateNow();
 		}
 
+		private void MoreToolsContextMenu_PrimeCrossBranchCache_Click(object sender, EventArgs e)
+		{
+			PrimeCrossBranchCache();
+		}
+
+		// Records this workspace's already-synced files (its have-list) in the cross-branch file
+		// cache without touching any file content, so an already up-to-date branch can still serve
+		// as a reuse source for a sibling branch's next sync -- otherwise it would never record
+		// anything on its own, since a fully up-to-date branch has nothing left to sync. Equivalent
+		// to running `ugs crossbranchcache`, but from the branch that's already open in the GUI.
+		private void PrimeCrossBranchCache()
+		{
+			if (_workspace == null || _workspace.IsBusy())
+			{
+				MessageBox.Show(this, "Please wait for the current operation to finish before priming the cross-branch cache.", "Prime Cross-Branch Cache", MessageBoxButtons.OK);
+				return;
+			}
+
+			int minFileSize = _settings.CrossBranchCacheMinFileSize;
+			ProjectInfo project = _workspace.Project;
+
+			async Task<int> ExecuteAsync(IPerforceConnection perforce, CancellationToken cancellationToken)
+			{
+				return await CrossBranchFileCache.BackfillAsync(perforce, project, minFileSize, _logger, null, cancellationToken);
+			}
+
+			ModalTask<int>? task = PerforceModalTask.Execute(this, "Priming Cross-Branch Cache", "Scanning workspace files already synced by this branch...", _perforceSettings, ExecuteAsync, _logger);
+			if (task != null && task.Succeeded)
+			{
+				MessageBox.Show(this, $"Recorded {task.Result:N0} files in the cross-branch file cache for this workspace.", "Prime Cross-Branch Cache", MessageBoxButtons.OK);
+			}
+		}
+
 		private void UpdateBuildSteps()
 		{
 			_hasBuildSteps = false;

@@ -1,0 +1,955 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using EpicGames.Core;
+using EpicGames.Perforce;
+using EpicGames.Perforce.Managed;
+using Microsoft.Extensions.Logging;
+
+[assembly: InternalsVisibleTo("UnrealGameSyncShared.Tests")]
+
+namespace UnrealGameSync
+{
+	/// <summary>
+	/// Coordinates reuse of files already synced by other local branch enlistments on this
+	/// machine, matched by Perforce digest, to avoid re-fetching byte-identical revisions from
+	/// the server. Opt-in via UserSettings.CrossBranchCache* (see UserSettings.cs).
+	/// </summary>
+	public static class CrossBranchFileCache
+	{
+		/// <summary>
+		/// Finds candidate sibling workspace roots to search for reusable files: other local
+		/// branch enlistments on this machine, sourced from UGS's own recent/open project list
+		/// plus any user-configured extra roots, excluding the current workspace.
+		///
+		/// A sibling is only useful if it has previously synced something with this feature
+		/// enabled (i.e. it has a populated FileHashCache) -- branches are discovered via the
+		/// nearest ancestor directory containing a .ugs folder, rather than resolving the full
+		/// Perforce client view, to avoid a server round-trip per candidate on every sync.
+		/// </summary>
+		public static IReadOnlyList<DirectoryReference> GetCandidateSiblingRoots(UserSettings settings, DirectoryReference currentRootDir)
+		{
+			return GetCandidateSiblingRoots(settings.RecentProjects.Concat(settings.OpenProjects), settings.CrossBranchCacheExtraRoots, currentRootDir);
+		}
+
+		/// <summary>
+		/// Core logic for <see cref="GetCandidateSiblingRoots(UserSettings, DirectoryReference)"/>,
+		/// taking plain inputs instead of a <see cref="UserSettings"/> instance so it's directly
+		/// testable (UserSettings has a heavy constructor tied to on-disk config parsing).
+		/// </summary>
+		internal static IReadOnlyList<DirectoryReference> GetCandidateSiblingRoots(IEnumerable<UserSelectedProjectSettings> projects, IEnumerable<string> extraRoots, DirectoryReference currentRootDir)
+		{
+			HashSet<DirectoryReference> roots = new HashSet<DirectoryReference>();
+
+			foreach (UserSelectedProjectSettings project in projects)
+			{
+				// LocalPath is populated for both UserSelectedProjectType.Client (the normal case --
+				// opened via a Perforce client) and .Local (opened via a raw local path with no
+				// client context) -- it's the presence of LocalPath that matters here, not Type.
+				// An earlier version of this check required Type == Local, which never matches a
+				// project opened the ordinary way and made sibling discovery silently find nothing.
+				if (project.LocalPath != null)
+				{
+					try
+					{
+						DirectoryReference? root = FindEnlistmentRoot(new FileReference(project.LocalPath));
+						if (root != null)
+						{
+							roots.Add(root);
+						}
+					}
+					catch (ArgumentException)
+					{
+						// LocalPath comes from the same hand-editable UGS config file as extraRoots
+						// below; a malformed or non-normalized entry must not abort TryCreate (and with
+						// it, the whole sync) any more than a malformed extra root does.
+					}
+				}
+			}
+
+			foreach (string extraRoot in extraRoots)
+			{
+				try
+				{
+					DirectoryReference dir = new DirectoryReference(extraRoot);
+					if (DirectoryReference.Exists(dir))
+					{
+						roots.Add(dir);
+					}
+				}
+				catch (ArgumentException)
+				{
+					// Malformed user-entered path; ignore it rather than failing the whole sync.
+				}
+			}
+
+			roots.Remove(currentRootDir);
+
+			return roots.ToList();
+		}
+
+		/// <summary>
+		/// Walks up from a local file (e.g. a .uproject path from the recent projects list)
+		/// looking for the enlistment root -- the first ancestor directory containing a .ugs
+		/// folder written by a previous sync.
+		/// </summary>
+		static DirectoryReference? FindEnlistmentRoot(FileReference projectFile)
+		{
+			for (DirectoryReference? dir = projectFile.Directory; dir != null; dir = dir.ParentDirectory)
+			{
+				if (DirectoryReference.Exists(DirectoryReference.Combine(dir, ".ugs")))
+				{
+					return dir;
+				}
+			}
+			return null;
+		}
+
+		/// <summary>
+		/// Loads the persisted FileHashCache for each candidate sibling root (read-only; a
+		/// sibling's cache is only ever written by its own workspace).
+		/// </summary>
+		public static List<FileHashCache> LoadSiblingCaches(IReadOnlyList<DirectoryReference> siblingRoots)
+		{
+			List<FileHashCache> caches = new List<FileHashCache>(siblingRoots.Count);
+			foreach (DirectoryReference root in siblingRoots)
+			{
+				caches.Add(FileHashCache.Load(root));
+			}
+			return caches;
+		}
+
+		/// <summary>
+		/// Finds the first sibling file matching the given digest and expected size. Only checks
+		/// on-disk existence and length -- the caller must still re-hash the file's contents
+		/// after copying it, to guard against a stale cache entry or a sibling that's mid-sync.
+		/// </summary>
+		public static FileReference? TryFindCandidate(IReadOnlyList<FileHashCache> siblingCaches, Md5Hash digest, long expectedSize)
+		{
+			foreach (FileHashCache cache in siblingCaches)
+			{
+				foreach ((FileReference path, long size) in cache.GetCandidatesForDigest(digest))
+				{
+					if (size != expectedSize)
+					{
+						continue;
+					}
+
+					FileInfo info = path.ToFileInfo();
+					if (info.Exists && info.Length == expectedSize)
+					{
+						return path;
+					}
+				}
+			}
+			return null;
+		}
+
+		/// <summary>
+		/// How long a single directory chunk's fstat scan may run before BackfillAsync gives up on
+		/// it and moves on. A single fstat spanning millions of files has no built-in timeout, so a
+		/// silent network interruption (VPN drop, laptop sleep) partway through can otherwise hang
+		/// indefinitely; chunking bounds the damage to one chunk instead of the whole scan.
+		/// </summary>
+		static readonly TimeSpan BackfillChunkTimeout = TimeSpan.FromMinutes(20);
+
+		/// <summary>
+		/// Populates this workspace's FileHashCache for every file it already has synced (its
+		/// have-list), without touching any file content. Needed because a branch that's already
+		/// fully up to date never syncs anything on its next sync, so the incremental recording
+		/// done by CrossBranchSyncSession.ResolveCandidatesAsync never runs for it -- without this,
+		/// an already-synced branch could never serve as a source for its siblings. Safe to run at
+		/// any time (e.g. right after enabling the feature, or via an explicit rebuild action), and
+		/// safe to re-run (existing entries are simply overwritten with the same values).
+		///
+		/// Scans one directory chunk at a time (see <see cref="GetBackfillChunksAsync"/>) rather than
+		/// a single fstat spanning the whole workspace: this bounds how much progress a stalled
+		/// connection can lose (see <see cref="BackfillChunkTimeout"/>), persists the cache after
+		/// every chunk so a killed/restarted run doesn't lose everything, and gives much finer-grained
+		/// progress than one opaque multi-million-file command would.
+		///
+		/// Uses the same best-effort binary-type filter as the per-sync path rather than re-hashing
+		/// every local file (which would cost as much local I/O as this feature is meant to avoid) --
+		/// correctness is still guaranteed on the consuming side, since any copy made from an entry
+		/// recorded here is digest-verified before being trusted (see CrossBranchSyncSession).
+		/// </summary>
+		public static async Task<int> BackfillAsync(IPerforceConnection perforce, ProjectInfo project, int minFileSize, ILogger logger, Action<int>? onProgress, CancellationToken cancellationToken)
+		{
+			FileHashCache cache = FileHashCache.Load(project.LocalRootPath);
+			int count = 0;
+
+			List<string> chunkSpecs = await GetBackfillChunksAsync(perforce, project.ClientRootPath, logger, cancellationToken);
+			logger.LogInformation("Cross-branch cache backfill: scanning {Count} directory chunks under {Root}...", chunkSpecs.Count, project.ClientRootPath);
+
+			for (int chunkIdx = 0; chunkIdx < chunkSpecs.Count; chunkIdx++)
+			{
+				string chunkSpec = chunkSpecs[chunkIdx];
+				int countBeforeChunk = count;
+
+				using CancellationTokenSource chunkCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+				chunkCts.CancelAfter(BackfillChunkTimeout);
+
+				try
+				{
+					// #have (not just -Ol/-Rh) is required so digest/fileSize describe the revision
+					// this workspace actually has on disk, not the depot's head revision (which can
+					// differ).
+					// Restrict the response to only the fields actually read below -- fstat has to
+					// gather (and the client has to parse/transfer) every field it returns, so limiting
+					// it to what this loop uses cuts real time off a scan that can cover millions of
+					// files.
+					await foreach (PerforceResponse<FStatRecord> response in perforce.TryFStatAsync(-1, -1, null, "clientFile,digest,fileSize,headType,haveRev", -1, FStatOptions.OnlyHave | FStatOptions.IncludeFileSizes, $"{chunkSpec}#have", chunkCts.Token))
+					{
+						if (!response.Succeeded)
+						{
+							continue;
+						}
+
+						FStatRecord record = response.Data;
+						// Note: fstat populates ClientFile ("clientFile"), not Path ("path") -- the
+						// latter is never set by this command and would silently discard every
+						// record if checked.
+						if (record.ClientFile == null || record.Digest == null || record.HeadType == null || record.FileSize < minFileSize)
+						{
+							continue;
+						}
+
+						if (!FileType.TryParse(Encoding.UTF8.GetBytes(record.HeadType), out FileType fileType) || fileType.Base != FileTypeBase.Binary)
+						{
+							continue;
+						}
+
+						Md5Hash digest;
+						try
+						{
+							digest = Md5Hash.Parse(record.Digest);
+						}
+						catch (FormatException)
+						{
+							continue;
+						}
+
+						string relativePath;
+						try
+						{
+							relativePath = PerforceUtils.GetClientRelativePath(project.LocalRootPath, new FileReference(record.ClientFile));
+						}
+						catch (PathTooLongException)
+						{
+							continue;
+						}
+						catch (ArgumentException)
+						{
+							// Not actually under the workspace root (unusual client view); skip it.
+							continue;
+						}
+
+						cache.Update(relativePath, digest, record.HaveRevision, record.FileSize, DateTime.UtcNow);
+						count++;
+					}
+				}
+				catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+				{
+					logger.LogWarning("Cross-branch cache backfill: timed out scanning {Chunk} after {Minutes} minutes; skipping it for now (already-recorded files are unaffected).", chunkSpec, BackfillChunkTimeout.TotalMinutes);
+				}
+
+				cache.Save();
+				onProgress?.Invoke(count);
+				logger.LogInformation("Cross-branch cache backfill: [{Idx}/{Total}] {Chunk} -> {Added:N0} files added ({Count:N0} total so far)", chunkIdx + 1, chunkSpecs.Count, chunkSpec, count - countBeforeChunk, count);
+			}
+
+			// A full backfill is the one place a real per-entry existence/size check is cheap
+			// enough to justify (see FileHashCache.PruneMissingOrChanged) -- otherwise the cache
+			// only ever grows, since a normal sync's incremental recording has no way to tell
+			// "not touched this run" apart from "no longer valid".
+			int prunedCount = cache.PruneMissingOrChanged();
+			if (prunedCount > 0)
+			{
+				cache.Save();
+				logger.LogInformation("Cross-branch cache backfill: removed {PrunedCount:N0} stale entries (file deleted, moved, or changed size).", prunedCount);
+			}
+
+			return count;
+		}
+
+		/// <summary>
+		/// Splits the workspace's have-list into per-directory scan chunks for <see cref="BackfillAsync"/>:
+		/// loose files directly under the client root, then for each top-level directory either its
+		/// own loose-files chunk plus one recursive chunk per second-level subdirectory (if it has
+		/// any), or one recursive chunk for the whole directory (if it's already a leaf). Two levels
+		/// is a pragmatic fixed depth -- enough to turn one giant scan into dozens of independently
+		/// timed-out/checkpointed pieces without a fully general recursive tree walk.
+		/// </summary>
+		static async Task<List<string>> GetBackfillChunksAsync(IPerforceConnection perforce, string clientRootPath, ILogger logger, CancellationToken cancellationToken)
+		{
+			List<string> chunks = new List<string> { $"{clientRootPath}/*" };
+
+			async Task<PerforceResponseList<DirsRecord>> TryGetDirsWithTimeoutAsync(string spec)
+			{
+				// Same reasoning as every timeout elsewhere in this class: the sync connection runs
+				// with EnableHangMonitor = false, so a stalled connection here would otherwise hang
+				// indefinitely with no feedback, ahead of (and unprotected by) BackfillAsync's own
+				// per-chunk timeout below.
+				using CancellationTokenSource dirsCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+				dirsCts.CancelAfter(BackfillChunkTimeout);
+				try
+				{
+					return await perforce.TryGetDirsAsync(DirsOptions.OnlyHave, null, spec, dirsCts.Token);
+				}
+				catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+				{
+					logger.LogWarning("Cross-branch cache backfill: listing directories under {Spec} timed out after {Minutes} minutes.", spec, BackfillChunkTimeout.TotalMinutes);
+					return new PerforceResponseList<DirsRecord>();
+				}
+			}
+
+			PerforceResponseList<DirsRecord> topDirsResponse = await TryGetDirsWithTimeoutAsync($"{clientRootPath}/*");
+			if (!topDirsResponse.Succeeded)
+			{
+				// Can't enumerate top-level directories at all (e.g. a dropped connection, or the
+				// timeout above) -- fall back to one chunk covering the whole workspace rather than
+				// throwing and aborting the backfill outright; BackfillAsync's own per-chunk timeout
+				// still protects this from hanging if the connection is still bad.
+				logger.LogWarning("Cross-branch cache backfill: couldn't list top-level directories under {Root} ({Error}); scanning the whole workspace as one chunk instead.", clientRootPath, topDirsResponse.FirstError);
+				chunks.Add($"{clientRootPath}/...");
+				return chunks;
+			}
+
+			foreach (DirsRecord topDir in topDirsResponse.Data)
+			{
+				PerforceResponseList<DirsRecord> subDirsResponse = await TryGetDirsWithTimeoutAsync($"{topDir.Dir}/*");
+				if (!subDirsResponse.Succeeded)
+				{
+					logger.LogWarning("Cross-branch cache backfill: couldn't list subdirectories under {Dir} ({Error}); scanning it as a single chunk instead.", topDir.Dir, subDirsResponse.FirstError);
+					chunks.Add($"{topDir.Dir}/...");
+					continue;
+				}
+
+				List<DirsRecord> subDirs = subDirsResponse.Data;
+				if (subDirs.Count > 0)
+				{
+					chunks.Add($"{topDir.Dir}/*");
+					chunks.AddRange(subDirs.Select(subDir => $"{subDir.Dir}/..."));
+				}
+				else
+				{
+					chunks.Add($"{topDir.Dir}/...");
+				}
+			}
+
+			return chunks;
+		}
+	}
+
+	/// <summary>
+	/// A candidate file that may be satisfiable from a sibling branch instead of the server.
+	/// </summary>
+	public readonly record struct CrossBranchCandidate(string DepotFile, string RelativePath, long Size, int Revision);
+
+	/// <summary>
+	/// Drives cross-branch file reuse for a single sync operation: batches digest lookups,
+	/// resolves candidates against sibling FileHashCaches, copies and verifies matches, and
+	/// tracks what still needs to be flagged as synced (have-table only) in Perforce.
+	/// </summary>
+	public sealed class CrossBranchSyncSession
+	{
+		const int BatchSize = 200;
+
+		/// <summary>
+		/// How long a single batch's fstat lookup may run before giving up on it and falling back
+		/// to the normal sync path for those files. The main sync connection disables HangMonitor
+		/// entirely, so without this a stalled connection would hang silently and indefinitely.
+		/// </summary>
+		static readonly TimeSpan BatchTimeout = TimeSpan.FromMinutes(5);
+
+		readonly FileHashCache _localCache;
+		readonly IReadOnlyList<FileHashCache> _siblingCaches;
+		int _resolvedCount;
+
+		/// <summary>
+		/// Minimum file size to consider for cross-branch reuse
+		/// </summary>
+		public int MinFileSize { get; }
+
+		/// <summary>
+		/// Number of files resolved locally so far this sync
+		/// </summary>
+		public int ResolvedCount => _resolvedCount;
+
+		/// <summary>
+		/// Total bytes resolved locally so far this sync (i.e. not fetched from the server)
+		/// </summary>
+		public long ResolvedBytes { get; private set; }
+
+		private CrossBranchSyncSession(FileHashCache localCache, IReadOnlyList<FileHashCache> siblingCaches, int minFileSize)
+		{
+			_localCache = localCache;
+			_siblingCaches = siblingCaches;
+			MinFileSize = minFileSize;
+		}
+
+		/// <summary>
+		/// Creates a session for the given project if the feature is enabled, or returns null
+		/// if disabled (the common case; this feature is opt-in and off by default).
+		/// </summary>
+		public static CrossBranchSyncSession? TryCreate(UserSettings? settings, ProjectInfo project)
+		{
+			if (settings == null || !settings.CrossBranchCacheEnabled)
+			{
+				return null;
+			}
+
+			IReadOnlyList<DirectoryReference> siblingRoots = CrossBranchFileCache.GetCandidateSiblingRoots(settings, project.LocalRootPath);
+			FileHashCache localCache = FileHashCache.Load(project.LocalRootPath);
+			List<FileHashCache> siblingCaches = CrossBranchFileCache.LoadSiblingCaches(siblingRoots);
+			return new CrossBranchSyncSession(localCache, siblingCaches, settings.CrossBranchCacheMinFileSize);
+		}
+
+		/// <summary>
+		/// Attempts to resolve each candidate from a sibling branch instead of the server. For
+		/// each file successfully copied and digest-verified, adds its relative path to
+		/// <paramref name="resolvedRelativePaths"/> so the caller can exclude it from the normal
+		/// sync tree, and flags it synced (have-table only) immediately, per batch.
+		///
+		/// This does one fstat round-trip per <see cref="BatchSize"/> candidates, so for a large
+		/// candidate set (e.g. the first sync of a fresh/far-behind branch can easily produce
+		/// hundreds of thousands of candidates for a single large sync path like Engine/...) this
+		/// would be an enormous number of sequential server round-trips before the real transfer
+		/// even begins. To keep that bounded, batches are distributed across <paramref name="numThreads"/>
+		/// concurrent Perforce connections -- the same pattern the real file transfer already uses
+		/// (see SyncFileRevisions/StaticSyncWorker) -- rather than run one at a time.
+		/// <paramref name="onProgress"/> lets the caller show that it's still working rather than
+		/// appearing to hang.
+		/// </summary>
+		public async Task ResolveCandidatesAsync(IPerforceConnection perforce, ProjectInfo project, IReadOnlyList<CrossBranchCandidate> candidates, HashSet<string> resolvedRelativePaths, ILogger logger, Action<int, int>? onProgress, int numThreads, CancellationToken cancellationToken)
+		{
+			if (candidates.Count == 0)
+			{
+				return;
+			}
+
+			// Note: this still runs the fstat batches (and records digests locally) even when there
+			// are no known sibling roots yet -- otherwise a machine's first/only branch could never
+			// self-populate a cache for a second branch enlistment to discover later.
+
+			ConcurrentQueue<List<CrossBranchCandidate>> batchQueue = new ConcurrentQueue<List<CrossBranchCandidate>>();
+			for (int batchStart = 0; batchStart < candidates.Count; batchStart += BatchSize)
+			{
+				batchQueue.Enqueue(candidates.Skip(batchStart).Take(BatchSize).ToList());
+			}
+
+			int totalBatches = batchQueue.Count;
+			int completedBatches = 0;
+			object updateLock = new object();
+
+			async Task RunWorkerAsync(IPerforceConnection workerConnection)
+			{
+				// Circuit breaker: a persistent connection failure (VPN drop, sleep/wake -- the exact
+				// scenario BatchTimeout exists for) would otherwise make every remaining batch on this
+				// connection individually stall for the full BatchTimeout before being skipped, one
+				// after another -- with thousands of batches possible for a large candidate set, that
+				// could stall resolution for hours instead of falling back to the normal sync path
+				// promptly. After a couple of consecutive timeouts, stop drawing more batches from the
+				// shared queue on this connection; any batches left unprocessed when every worker has
+				// done this simply never get a cross-branch lookup and fall through to the normal sync,
+				// same as any other cache miss -- this feature is an optimization, never required for
+				// correctness.
+				const int MaxConsecutiveTimeouts = 2;
+				int consecutiveTimeouts = 0;
+
+				while (batchQueue.TryDequeue(out List<CrossBranchCandidate>? batch))
+				{
+					bool timedOut = await ResolveBatchAsync(workerConnection, project, batch, resolvedRelativePaths, updateLock, logger, cancellationToken);
+
+					int done = Interlocked.Increment(ref completedBatches);
+					onProgress?.Invoke(Math.Min(done * BatchSize, candidates.Count), candidates.Count);
+
+					if (timedOut)
+					{
+						consecutiveTimeouts++;
+						if (consecutiveTimeouts >= MaxConsecutiveTimeouts)
+						{
+							logger.LogWarning("Cross-branch cache: abandoning this connection after {Count} consecutive batch timeouts; remaining batches will go to other workers, or fall through to the normal sync path if none are left.", consecutiveTimeouts);
+							return;
+						}
+					}
+					else
+					{
+						consecutiveTimeouts = 0;
+					}
+				}
+			}
+
+			int numWorkers = Math.Max(Math.Min(totalBatches, numThreads), 1);
+			List<IPerforceConnection> childConnections = new List<IPerforceConnection>();
+			// Declared outside the try so the finally below can wait on whatever workers actually got
+			// started, even if we get there via an exception thrown before Task.WhenAll is reached
+			// (see the comment in finally for why that matters).
+			List<Task> workerTasks = new List<Task>();
+			try
+			{
+				for (int workerIdx = 1; workerIdx < numWorkers; workerIdx++)
+				{
+					IPerforceConnection childConnection = await PerforceConnection.CreateAsync(perforce.Settings, perforce.Logger);
+					childConnections.Add(childConnection);
+					workerTasks.Add(Task.Run(() => RunWorkerAsync(childConnection), cancellationToken));
+				}
+
+				// Run one worker on the caller's own connection alongside the others -- rather than
+				// awaiting it alone first -- and add it to the same WhenAll. If this one throws (e.g.
+				// on cancellation) while awaited on its own, control would jump straight to the finally
+				// below and dispose every child connection while the other workers' tasks are still
+				// actively reading/writing through them. WhenAll only completes once every task here
+				// has finished (successfully or not), so by the time finally runs, nothing is still
+				// using a connection it's about to dispose.
+				workerTasks.Add(RunWorkerAsync(perforce));
+
+				await Task.WhenAll(workerTasks);
+			}
+			finally
+			{
+				// The above WhenAll guarantee only covers the case where every worker actually got
+				// started. If PerforceConnection.CreateAsync itself throws partway through spinning
+				// workers up (e.g. a VPN drop mid-sync -- exactly the kind of failure this feature has
+				// to tolerate), control reaches here directly, skipping Task.WhenAll entirely, while
+				// workers started on earlier iterations are still actively using their connections.
+				// Wait for every task that did get started (swallowing any exception via ContinueWith,
+				// since a fault here is already being handled/reported by the caller of this method)
+				// before disposing anything it might still be touching.
+				await Task.WhenAll(workerTasks.Select(t => t.ContinueWith(_ => { }, TaskScheduler.Default)));
+
+				foreach (IPerforceConnection childConnection in childConnections)
+				{
+					childConnection.Dispose();
+				}
+			}
+
+			onProgress?.Invoke(candidates.Count, candidates.Count);
+		}
+
+		/// <summary>
+		/// Resolves a single batch of candidates on the given connection: one fstat round-trip,
+		/// then per-candidate digest/type checks and (on a sibling hit) copy+verify. Safe to run
+		/// concurrently across batches on different connections -- shared in-memory state
+		/// (<see cref="_localCache"/>, the resolved count, <see cref="ResolvedBytes"/>,
+		/// and the caller's <paramref name="resolvedRelativePaths"/>) is only ever touched under
+		/// <paramref name="updateLock"/>; the file copy/verify itself (the expensive part) runs
+		/// outside the lock since it touches a different file per candidate.
+		/// </summary>
+		/// <returns>
+		/// True if this batch's Perforce lookup timed out (see <see cref="BatchTimeout"/>) -- callers
+		/// use this to detect a worker connection that's gone bad (VPN drop, sleep/wake) and stop
+		/// feeding it more batches, rather than let every remaining batch on that connection stall for
+		/// the full timeout one after another.
+		/// </returns>
+		async Task<bool> ResolveBatchAsync(IPerforceConnection perforce, ProjectInfo project, List<CrossBranchCandidate> batch, HashSet<string> resolvedRelativePaths, object updateLock, ILogger logger, CancellationToken cancellationToken)
+		{
+			// Batches run concurrently across worker connections, so there's no meaningful single
+			// "batch N of M" sequence to report here (see ResolveCandidatesAsync's onProgress for
+			// the overall running total instead) -- this just proves the log isn't silent.
+			logger.LogInformation("Cross-branch cache: checking a batch of {Count} files...", batch.Count);
+
+			// '#' selects a specific revision number; '@' would select "as of this changelist
+			// number" instead, which is a different (and on this depot's scale, essentially
+			// always wrong) thing. DepotFile comes back from the server already in escaped form
+			// (e.g. a real '#' in a filename arrives as '%23'), so it's used as-is here -- same as
+			// every other pre-existing use of DepotFile in this codebase (e.g. WorkspaceUpdate.cs's
+			// ResolveAsync(..., unresolvedFile.DepotFile, ...)); escaping it again would double-escape
+			// and break the spec for exactly the files with special characters that need it most.
+			List<string> fstatSpecs = batch.Select(c => $"{c.DepotFile}#{c.Revision}").ToList();
+
+			// Ordinal, not OrdinalIgnoreCase: depot paths are a server-side Perforce namespace, always
+			// case-sensitive on a case-sensitive server regardless of this client's platform (unlike
+			// FileHashCache.PathComparer's workspace-relative paths, which follow the local filesystem's
+			// case sensitivity). Two depot paths differing only by case are different files with
+			// different digests; treating them as the same dictionary key would let one candidate's
+			// record silently evict the other's, so its digest gets checked against the wrong file --
+			// and since that same (wrong) digest is what TryCopyAndVerifyAsync verifies the copy
+			// against, the mismatch would go completely undetected if the two files' sizes happen to
+			// match.
+			Dictionary<string, FStatRecord> depotFileToRecord = new Dictionary<string, FStatRecord>(StringComparer.Ordinal);
+			// fstat's headType is documented as the type at the depot's actual head revision, not the
+			// revision pinned in the spec ('-Ol' is what makes fileSize/digest per-revision -- there's
+			// no equivalent for type). 'p4 files' on the same revision-pinned specs, by contrast,
+			// returns "the file type after this change" for that exact revision. If a file's type
+			// changed between the candidate's revision and head (e.g. gained +x, or lost/gained
+			// keyword expansion), using headType here would make the binary-only filter, the
+			// AlwaysWritable/read-only decision, and the executable-bit decision below all reason
+			// about the wrong revision's type.
+			Dictionary<string, string> depotFileToType = new Dictionary<string, string>(StringComparer.Ordinal);
+			bool timedOut = false;
+			try
+			{
+				// The normal sync connection disables HangMonitor entirely (see
+				// WorkspaceUpdate.ExecuteAsync), so without a timeout here a stalled connection
+				// (VPN drop, sleep/wake) would hang this batch -- and the whole sync -- silently
+				// and indefinitely, with zero feedback in the log.
+				using CancellationTokenSource batchCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+				batchCts.CancelAfter(BatchTimeout);
+
+				// Restrict the response to only the fields actually read below -- a real win here,
+				// since this runs once per batch (see BatchSize) across the whole candidate set.
+				await foreach (PerforceResponse<FStatRecord> response in perforce.TryFStatAsync(-1, -1, null, "depotFile,digest,fileSize", -1, FStatOptions.IncludeFileSizes, fstatSpecs, batchCts.Token))
+				{
+					if (response.Succeeded && response.Data.DepotFile != null && response.Data.Digest != null)
+					{
+						depotFileToRecord[response.Data.DepotFile] = response.Data;
+					}
+				}
+
+				PerforceResponseList<FilesRecord> filesResponses = await perforce.TryFilesAsync(FilesOptions.None, fstatSpecs, batchCts.Token);
+				foreach (PerforceResponse<FilesRecord> response in filesResponses)
+				{
+					// Same null guard as the fstat loop just above: a succeeded response can still
+					// carry a null record field, whatever the declared (non-nullable) property type
+					// claims -- an unguarded index-set here would throw ArgumentNullException on a
+					// null DepotFile (null dictionary key), and an unguarded lookup later would throw
+					// the same on a null Type passed to Encoding.UTF8.GetBytes.
+					if (response.Succeeded && response.Data.DepotFile != null && response.Data.Type != null)
+					{
+						depotFileToType[response.Data.DepotFile] = response.Data.Type;
+					}
+				}
+			}
+			catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+			{
+				// This batch's candidates simply fall through to the normal sync path below,
+				// same as any other cache miss.
+				timedOut = true;
+				logger.LogWarning("Cross-branch cache lookup timed out after {Minutes} minutes for a batch of {Count} files; falling back to syncing them from Perforce normally.", BatchTimeout.TotalMinutes, batch.Count);
+			}
+
+			// Flagged synced (have-table only, via FlagBatchSyncedAsync below) as soon as this batch
+			// finishes, rather than accumulated across the whole session and flagged once at the very
+			// end. Not touched concurrently -- this batch runs single-threaded on one connection.
+			List<(string DepotFile, int Revision)> resolvedInBatch = new List<(string DepotFile, int Revision)>();
+
+			foreach (CrossBranchCandidate candidate in batch)
+			{
+				if (!depotFileToRecord.TryGetValue(candidate.DepotFile, out FStatRecord? record))
+				{
+					continue;
+				}
+
+				// Sanity check the fstat result actually describes the revision we asked for --
+				// guards against any future filespec mistake silently mismatching a digest to
+				// the wrong revision's size.
+				if (record.FileSize != candidate.Size)
+				{
+					continue;
+				}
+
+				// Best-effort filter: skip types where the depot digest may not match the bytes
+				// that end up on disk (keyword expansion, line-ending translation). This is only
+				// an efficiency filter -- the post-copy digest re-check below is what actually
+				// guarantees correctness, regardless of type.
+				if (!depotFileToType.TryGetValue(candidate.DepotFile, out string? typeString)
+					|| !FileType.TryParse(Encoding.UTF8.GetBytes(typeString), out FileType fileType)
+					|| fileType.Base != FileTypeBase.Binary)
+				{
+					continue;
+				}
+
+				Md5Hash digest;
+				try
+				{
+					digest = Md5Hash.Parse(record.Digest!);
+				}
+				catch (FormatException)
+				{
+					continue;
+				}
+
+				// Record the digest for this candidate regardless of whether a sibling copy is
+				// found below -- we already know it from this fstat batch, so this workspace's
+				// own cache builds up incrementally even for files it fetches normally, letting
+				// it serve as a source for sibling branches later. The (approximate) timestamp
+				// is only used for logging/diagnostics, never for matching -- Digest and Size are
+				// what TryFindCandidate actually checks.
+				FileReference? source;
+				lock (updateLock)
+				{
+					_localCache.Update(candidate.RelativePath, digest, candidate.Revision, candidate.Size, DateTime.UtcNow);
+					source = CrossBranchFileCache.TryFindCandidate(_siblingCaches, digest, candidate.Size);
+				}
+
+				if (source == null)
+				{
+					continue;
+				}
+
+				FileReference target = FileReference.Combine(project.LocalRootPath, candidate.RelativePath);
+				if (!await TryCopyAndVerifyAsync(source, target, digest, cancellationToken))
+				{
+					continue;
+				}
+
+				if (!fileType.Modifiers.HasFlag(FileTypeModifiers.AlwaysWritable))
+				{
+					try
+					{
+						FileReference.SetAttributes(target, FileAttributes.ReadOnly);
+					}
+					catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+					{
+						// This is a best-effort feature (see the timeout fallbacks and logged-not-fatal
+						// sync -k failures elsewhere in this class): a transient failure setting one
+						// file's attributes (AV lock, external deletion) must not fault this worker task
+						// -- and via Task.WhenAll, the whole sync. But unlike the executable-bit failure
+						// below (where ReadOnly was already applied successfully), the copy landed here
+						// still writable -- TryCopyAndVerifyAsync either stripped ReadOnly from a
+						// pre-existing target or created a brand new (writable-by-default) file, and
+						// never reapplies it itself. Leaving that in place would make the normal sync
+						// path's clobber detection treat this byte-correct file as locally modified, so
+						// delete it instead -- the normal sync can then simply re-fetch it cleanly.
+						logger.LogWarning("Could not set attributes on {RelativePath} after copying it from {Source}; falling back to a normal Perforce sync for this file.", candidate.RelativePath, source);
+						try
+						{
+							FileReference.Delete(target);
+						}
+						catch (Exception deleteEx) when (deleteEx is IOException or UnauthorizedAccessException)
+						{
+						}
+						continue;
+					}
+				}
+
+				// A raw stream copy doesn't preserve the source file's Unix executable bit (unlike a
+				// real p4 sync, which sets it per the depot type map). Without this, a binary+x file
+				// (e.g. a prebuilt tool/dylib) copied cross-branch would pass digest verification and
+				// get marked synced, yet be silently non-executable -- and since the have-table now
+				// matches, a normal sync would never notice or re-fetch it to fix that. If setting the
+				// bit fails (e.g. GetFileMode itself fails), don't trust this copy as resolved -- leave
+				// it out of resolvedRelativePaths so it falls through to the normal sync path below,
+				// which sets permissions correctly via Perforce's own typemap-aware transfer.
+				if (fileType.Modifiers.HasFlag(FileTypeModifiers.Executable) && !ApplyExecutableBit(target))
+				{
+					logger.LogWarning("Could not set the executable bit on {RelativePath} after copying it from {Source}; falling back to a normal Perforce sync for this file.", candidate.RelativePath, source);
+					continue;
+				}
+
+				resolvedInBatch.Add((candidate.DepotFile, candidate.Revision));
+
+				lock (updateLock)
+				{
+					_localCache.Update(candidate.RelativePath, digest, candidate.Revision, candidate.Size, target.ToFileInfo().LastWriteTimeUtc);
+					_resolvedCount++;
+					ResolvedBytes += candidate.Size;
+					resolvedRelativePaths.Add(candidate.RelativePath);
+				}
+
+				logger.LogInformation("Reusing {RelativePath} from {Source} ({Size:N0} bytes, matched by digest) instead of syncing from Perforce.", candidate.RelativePath, source, candidate.Size);
+			}
+
+			if (resolvedInBatch.Count > 0)
+			{
+				await FlagBatchSyncedAsync(perforce, resolvedInBatch, logger, cancellationToken);
+			}
+
+			return timedOut;
+		}
+
+		/// <summary>
+		/// Returns false if the executable bit could not be applied (e.g. reading the current mode
+		/// failed) -- callers must not trust the copy as resolved in that case. Windows has no
+		/// executable-bit concept, so there's nothing to do there and this always succeeds.
+		/// </summary>
+		static bool ApplyExecutableBit(FileReference target)
+		{
+			const int ExecuteMask = 0b_001_001_001;
+			if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+			{
+				int mode = FileUtils.GetFileMode_Linux(target.FullName);
+				if (mode < 0)
+				{
+					return false;
+				}
+				FileUtils.SetFileMode_Linux(target.FullName, (ushort)(mode | ExecuteMask));
+			}
+			else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+			{
+				int mode = FileUtils.GetFileMode_Mac(target.FullName);
+				if (mode < 0)
+				{
+					return false;
+				}
+				FileUtils.SetFileMode_Mac(target.FullName, (ushort)(mode | ExecuteMask));
+			}
+			return true;
+		}
+
+		internal static async Task<bool> TryCopyAndVerifyAsync(FileReference source, FileReference target, Md5Hash expectedDigest, CancellationToken cancellationToken)
+		{
+			bool wroteTempFile = false;
+			bool strippedTargetReadOnly = false;
+			FileReference tempFile = new FileReference(target.FullName + ".ugstmp");
+			try
+			{
+				DirectoryReference.CreateDirectory(target.Directory);
+				if (FileReference.Exists(target))
+				{
+					// A writable target is either open for edit (should already have been excluded
+					// upstream) or a file the user modified outside of Perforce -- either way, don't
+					// silently clobber it. UGS's normal sync path has its own clobber-detection/prompt
+					// flow for exactly this case; fall through to it instead.
+					if (!FileReference.GetAttributes(target).HasFlag(FileAttributes.ReadOnly))
+					{
+						return false;
+					}
+				}
+
+				// FileShare.Delete: this feature's whole premise is reading files out of a sibling
+				// branch that may itself be mid-sync (see TryFindCandidate's caller). p4 sync replaces
+				// a file by writing a temp file and renaming over the target -- without Delete sharing,
+				// holding this handle open for the duration of a multi-GB copy would make that rename
+				// fail with a sharing violation in the sibling's own sync, for as long as we're reading.
+				using (FileStream sourceStream = FileReference.Open(source, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+				using (FileStream tempStream = FileReference.Open(tempFile, FileMode.Create, FileAccess.Write))
+				{
+					wroteTempFile = true;
+					await sourceStream.CopyToAsync(tempStream, cancellationToken);
+				}
+
+				Md5Hash actualDigest;
+				using (FileStream verifyStream = FileReference.Open(tempFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+				{
+					actualDigest = Md5Hash.Compute(verifyStream);
+				}
+
+				if (actualDigest != expectedDigest)
+				{
+					FileReference.Delete(tempFile);
+					return false;
+				}
+
+				// Copy into a fresh temp file and move it into place, rather than truncating/rewriting
+				// an existing target in place: the target path may be an NTFS hardlink to the same
+				// file in another workspace on this machine -- a real, already-tooled-around scenario
+				// in this ecosystem (see the "touch-peers" comment on SyncedFiles in WorkspaceUpdate.cs).
+				// Rewriting a hardlinked file's data in place modifies the shared inode, silently
+				// corrupting every other workspace's copy of that file too -- and since their own have-
+				// tables/caches never recorded this sync, none of their own digest checks would ever
+				// catch it. Deleting the old link and moving a distinct, freshly-verified file into its
+				// place instead only ever detaches this workspace's own path from the shared data,
+				// exactly like a real p4 sync (which also clears ReadOnly before its own DeleteFile --
+				// the existing "touch-peers" tool already knows how to detect and repair that from the
+				// deleted path, same as it does for a normal sync).
+				if (FileReference.Exists(target))
+				{
+					FileReference.SetAttributes(target, FileAttributes.Normal);
+					strippedTargetReadOnly = true;
+					FileReference.Delete(target);
+				}
+				FileReference.Move(tempFile, target, overwrite: true);
+
+				return true;
+			}
+			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+			{
+				CleanUpTempFile();
+				RestoreTargetReadOnlyIfStripped();
+				return false;
+			}
+			catch (Exception) when (wroteTempFile)
+			{
+				// Cancellation or another unexpected failure after we started writing the temp file --
+				// don't leave it behind for the next sync to trip over. The real target (if it existed)
+				// is never touched until the temp file is fully written and digest-verified, except for
+				// the brief SetAttributes-then-Delete above -- see RestoreTargetReadOnlyIfStripped for
+				// why that still needs its own rollback.
+				CleanUpTempFile();
+				RestoreTargetReadOnlyIfStripped();
+				throw;
+			}
+
+			void CleanUpTempFile()
+			{
+				try
+				{
+					FileReference.Delete(tempFile);
+				}
+				catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+				{
+				}
+			}
+
+			void RestoreTargetReadOnlyIfStripped()
+			{
+				// If Delete(target) itself throws (e.g. an AV scanner/indexer transiently locking the
+				// file in the window between clearing ReadOnly and deleting it), the target is left
+				// behind with its old, stale content but now writable. UGS's normal sync path treats
+				// any writable, not-open-for-edit file as locally modified and routes it into the
+				// clobber-detection/prompt flow -- for a file the user never touched -- so restore
+				// ReadOnly here rather than leaving that half-finished.
+				if (strippedTargetReadOnly && FileReference.Exists(target))
+				{
+					try
+					{
+						FileReference.SetAttributes(target, FileAttributes.ReadOnly);
+					}
+					catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+					{
+					}
+				}
+			}
+		}
+
+		/// <summary>
+		/// Updates Perforce's have-table for the files a single batch just resolved, without
+		/// transferring any file content (SyncOptions.KeepWorkspaceFiles, i.e. "sync -k"). Called
+		/// immediately after each batch (from <see cref="ResolveBatchAsync"/>) rather than once for
+		/// the whole session at the end of the sync -- deferring it would leave disk content and the
+		/// have-table able to diverge for the entire (potentially hours-long) transfer that follows;
+		/// per-batch keeps that window to a handful of seconds. A failure here is logged, not
+		/// retried: the file's have-table entry simply stays stale until this workspace's next sync,
+		/// at which point it will look like an ordinary pending change again (resolved again from a
+		/// sibling, or fetched normally) -- never silent data loss, just a wasted round-trip.
+		/// </summary>
+		static async Task FlagBatchSyncedAsync(IPerforceConnection perforce, List<(string DepotFile, int Revision)> resolvedInBatch, ILogger logger, CancellationToken cancellationToken)
+		{
+			// DepotFile is already in escaped form from the server -- see the same note in
+			// ResolveBatchAsync's fstatSpecs.
+			List<string> specs = resolvedInBatch.Select(f => $"{f.DepotFile}#{f.Revision}").ToList();
+			try
+			{
+				// Same reasoning as every other Perforce call in this class (see ResolveBatchAsync and
+				// BackfillAsync): the sync connection runs with EnableHangMonitor = false, so without a
+				// timeout here a stalled connection would hang this call -- and, since this is awaited
+				// inside a worker task that ResolveCandidatesAsync joins via Task.WhenAll, the entire
+				// sync -- silently and indefinitely.
+				using CancellationTokenSource batchCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+				batchCts.CancelAfter(BatchTimeout);
+
+				await foreach (PerforceResponse<SyncRecord> response in perforce.TrySyncAsync(SyncOptions.KeepWorkspaceFiles, specs, batchCts.Token))
+				{
+					if (!response.Succeeded && response.Error != null)
+					{
+						logger.LogWarning("Failed to flag locally-reused file as synced in Perforce: {Error}", response.Error.Data);
+					}
+				}
+			}
+			catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+			{
+				// Same self-healing fallback documented on this method: a failure here just leaves the
+				// have-table stale until this workspace's next sync notices and resolves it again.
+				logger.LogWarning("Flagging locally-reused files as synced timed out after {Minutes} minutes for a batch of {Count} files; their have-table entries will stay stale until the next sync.", BatchTimeout.TotalMinutes, resolvedInBatch.Count);
+			}
+		}
+
+		/// <summary>
+		/// Persists this workspace's updated FileHashCache, including entries recorded by
+		/// <see cref="ResolveCandidatesAsync"/> for every candidate it fstat'd (whether or not a
+		/// sibling copy was found), so this workspace can serve as a source for its siblings later.
+		/// </summary>
+		public void SaveLocalCache() => _localCache.Save();
+	}
+}

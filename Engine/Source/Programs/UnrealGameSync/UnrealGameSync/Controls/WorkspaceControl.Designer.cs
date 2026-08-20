@@ -130,6 +130,7 @@ namespace UnrealGameSync
 			MoreActionsContextMenu_CustomToolSeparator = new ToolStripSeparator();
 			MoreToolsContextMenu_UpdateTools = new ToolStripMenuItem();
 			MoreToolsContextMenu_CleanWorkspace = new ToolStripMenuItem();
+			MoreToolsContextMenu_PrimeCrossBranchCache = new ToolStripMenuItem();
 			SyncContextMenu = new ContextMenuStrip(components);
 			SyncContexMenu_EnterChangelist = new ToolStripMenuItem();
 			toolStripSeparator8 = new ToolStripSeparator();
@@ -1032,31 +1033,39 @@ namespace UnrealGameSync
 			// 
 			MoreToolsContextMenu.Items.AddRange(new ToolStripItem[]
 			{
-				MoreActionsContextMenu_CustomToolSeparator, 
-				MoreToolsContextMenu_UpdateTools, 
-				MoreToolsContextMenu_CleanWorkspace
+				MoreActionsContextMenu_CustomToolSeparator,
+				MoreToolsContextMenu_UpdateTools,
+				MoreToolsContextMenu_CleanWorkspace,
+				MoreToolsContextMenu_PrimeCrossBranchCache
 			});
 			MoreToolsContextMenu.Name = "MoreActionsContextMenu";
-			MoreToolsContextMenu.Size = new Size(203, 54);
-			// 
+			MoreToolsContextMenu.Size = new Size(203, 76);
+			//
 			// MoreActionsContextMenu_CustomToolSeparator
-			// 
+			//
 			MoreActionsContextMenu_CustomToolSeparator.Name = "MoreActionsContextMenu_CustomToolSeparator";
 			MoreActionsContextMenu_CustomToolSeparator.Size = new Size(199, 6);
-			// 
+			//
 			// MoreToolsContextMenu_UpdateTools
-			// 
+			//
 			MoreToolsContextMenu_UpdateTools.Name = "MoreToolsContextMenu_UpdateTools";
 			MoreToolsContextMenu_UpdateTools.Size = new Size(202, 22);
 			MoreToolsContextMenu_UpdateTools.Text = "Check for Tools Updates";
 			MoreToolsContextMenu_UpdateTools.Click += MoreToolsContextMenu_UpdateTools_Click;
-			// 
+			//
 			// MoreToolsContextMenu_CleanWorkspace
-			// 
+			//
 			MoreToolsContextMenu_CleanWorkspace.Name = "MoreToolsContextMenu_CleanWorkspace";
 			MoreToolsContextMenu_CleanWorkspace.Size = new Size(202, 22);
 			MoreToolsContextMenu_CleanWorkspace.Text = "Clean Workspace...";
 			MoreToolsContextMenu_CleanWorkspace.Click += MoreToolsContextMenu_CleanWorkspace_Click;
+			//
+			// MoreToolsContextMenu_PrimeCrossBranchCache
+			//
+			MoreToolsContextMenu_PrimeCrossBranchCache.Name = "MoreToolsContextMenu_PrimeCrossBranchCache";
+			MoreToolsContextMenu_PrimeCrossBranchCache.Size = new Size(202, 22);
+			MoreToolsContextMenu_PrimeCrossBranchCache.Text = "Prime Cross-Branch Cache...";
+			MoreToolsContextMenu_PrimeCrossBranchCache.Click += MoreToolsContextMenu_PrimeCrossBranchCache_Click;
 			// 
 			// SyncContextMenu
 			// 
@@ -1429,6 +1438,7 @@ namespace UnrealGameSync
 		private System.Windows.Forms.ContextMenuStrip MoreToolsContextMenu;
 		private System.Windows.Forms.ToolStripMenuItem MoreToolsContextMenu_CleanWorkspace;
 		private System.Windows.Forms.ToolStripMenuItem MoreToolsContextMenu_UpdateTools;
+		private System.Windows.Forms.ToolStripMenuItem MoreToolsContextMenu_PrimeCrossBranchCache;
 		private System.Windows.Forms.ToolStripSeparator MoreActionsContextMenu_CustomToolSeparator;
 		private System.Windows.Forms.ToolStripSeparator toolStripSeparator3;
 		private System.Windows.Forms.ToolStripSeparator toolStripSeparator5;

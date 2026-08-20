@@ -94,6 +94,10 @@ namespace UnrealGameSyncCmd
 				"ugs settings",
 				"Export the current ugs settings to a file"
 			),
+				new CommandInfo("crossbranchcache", typeof(CrossBranchCacheCommand), null,
+				"ugs crossbranchcache",
+				"Scans this workspace's already-synced files and records them in the cross-branch file cache, so sibling branch enlistments on this machine can reuse them instead of re-fetching from Perforce."
+			),
 			};
 		}
 

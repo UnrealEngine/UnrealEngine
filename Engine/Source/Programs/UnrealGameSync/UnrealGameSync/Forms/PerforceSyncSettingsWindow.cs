@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Linq;
 using Microsoft.Extensions.Logging;
 
 namespace UnrealGameSync
@@ -29,6 +30,41 @@ namespace UnrealGameSync
 
 			FastSyncCheckBox.Checked = syncOptions.UseFastSync ?? false;
 			UseNativeLibraryCheckBox.Checked = syncOptions.UseNativeClient ?? PerforceSyncOptions.DefaultUseNativeLibrary;
+
+			CrossBranchCacheEnabledCheckBox.Checked = _settings.CrossBranchCacheEnabled;
+			// Round (not truncating integer division) and clamp: a saved value from outside the
+			// control's 1..1,048,576 KB range (e.g. hand-edited ini, or a value from a future version
+			// with different limits) would otherwise throw from NumericUpDown's setter and crash the
+			// dialog on open. Rounding matters too -- a saved byte value not on a whole-KB boundary
+			// (e.g. a hand-edited 1536) would otherwise always truncate down to the same KB value
+			// (here, 1 instead of 2), and OK writes that back as 1024 bytes, silently shrinking the
+			// user's configured threshold on a mere open+OK round trip.
+			decimal minFileSizeKB = Math.Round(_settings.CrossBranchCacheMinFileSize / 1024m, MidpointRounding.AwayFromZero);
+			numericUpDownCrossBranchCacheMinFileSizeKB.Value = Math.Clamp(minFileSizeKB, numericUpDownCrossBranchCacheMinFileSizeKB.Minimum, numericUpDownCrossBranchCacheMinFileSizeKB.Maximum);
+			textBoxCrossBranchCacheExtraRoots.Lines = _settings.CrossBranchCacheExtraRoots.ToArray();
+
+			UpdateCrossBranchCacheAvailability();
+		}
+
+		private void FastSyncCheckBox_CheckedChanged(object sender, EventArgs e)
+		{
+			UpdateCrossBranchCacheAvailability();
+		}
+
+		// Cross-branch reuse relies on excluding specific files from the sync tree, which Fast
+		// Sync's changelist-range wildcard sync can't do (see WorkspaceUpdate.cs's
+		// canContainExcludedFiles) -- it's a no-op whenever Fast Sync is active. Grey out the
+		// controls (without touching the underlying saved setting) so that's visible instead of
+		// only showing up as a log line the user has to go looking for.
+		private void UpdateCrossBranchCacheAvailability()
+		{
+			bool available = !FastSyncCheckBox.Checked;
+			CrossBranchCacheEnabledCheckBox.Enabled = available;
+			labelCrossBranchCacheEnabled.Enabled = available;
+			numericUpDownCrossBranchCacheMinFileSizeKB.Enabled = available;
+			labelCrossBranchCacheMinFileSize.Enabled = available;
+			textBoxCrossBranchCacheExtraRoots.Enabled = available;
+			labelCrossBranchCacheExtraRoots.Enabled = available;
 		}
 
 		private void OkButton_Click(object sender, EventArgs e)
@@ -39,6 +75,12 @@ namespace UnrealGameSync
 			_settings.SyncOptions.SyncErrorRetryDelay = GetValueIfNotDefault((int)numericUpDownSyncErrorRetryDelay.Value, PerforceSyncOptions.DefaultSyncErrorRetryDelay);
 			_settings.SyncOptions.UseFastSync = FastSyncCheckBox.Checked;
 			_settings.SyncOptions.UseNativeClient = UseNativeLibraryCheckBox.Checked;
+
+			_settings.CrossBranchCacheEnabled = CrossBranchCacheEnabledCheckBox.Checked;
+			_settings.CrossBranchCacheMinFileSize = (int)numericUpDownCrossBranchCacheMinFileSizeKB.Value * 1024;
+			_settings.CrossBranchCacheExtraRoots.Clear();
+			_settings.CrossBranchCacheExtraRoots.AddRange(textBoxCrossBranchCacheExtraRoots.Lines.Select(x => x.Trim()).Where(x => x.Length > 0));
+
 			_settings.Save(_logger);
 
 			DialogResult = System.Windows.Forms.DialogResult.OK;
@@ -64,6 +106,12 @@ namespace UnrealGameSync
 			numericUpDownSyncErrorRetryDelay.Value = PerforceSyncOptions.DefaultSyncErrorRetryDelay;
 			FastSyncCheckBox.Checked = PerforceSyncOptions.DefaultUseFastSync;
 			UseNativeLibraryCheckBox.Checked = PerforceSyncOptions.DefaultUseNativeLibrary;
+
+			CrossBranchCacheEnabledCheckBox.Checked = false;
+			numericUpDownCrossBranchCacheMinFileSizeKB.Value = UserSettings.DefaultCrossBranchCacheMinFileSize / 1024;
+			textBoxCrossBranchCacheExtraRoots.Clear();
+
+			UpdateCrossBranchCacheAvailability();
 		}
 	}
 }

@@ -635,6 +635,7 @@ namespace UnrealGameSync
 			public string DepotFile;
 			public string RelativePath;
 			public long Size;
+			public int Revision;
 
 			public SyncFile(string depotFile, string relativePath, long size)
 			{
@@ -703,6 +704,9 @@ namespace UnrealGameSync
 			List<Tuple<string, TimeSpan>> times = new List<Tuple<string, TimeSpan>>();
 
 			int numFilesSynced = 0;
+			long numBytesSynced = 0;
+			int numFilesReused = 0;
+			long numBytesReused = 0;
 			if (Context.Options.HasFlag(WorkspaceUpdateOptions.Sync) || Context.Options.HasFlag(WorkspaceUpdateOptions.SyncSingleChange))
 			{
 				// finally re-runs user post-sync if the sync block exited early (clobber,
@@ -907,6 +911,20 @@ namespace UnrealGameSync
 							}
 						}
 
+						// Cross-branch file reuse: opt-in, off by default (UserSettings.CrossBranchCacheEnabled).
+						// Reuses files already synced by another local branch enlistment on this machine,
+						// matched by Perforce digest, instead of re-fetching byte-identical revisions from
+						// the server. Only takes effect when the sync tree can track exclusions (i.e. not
+						// when Fast Sync is active, which uses pure directory wildcards over a changelist
+						// range and can't selectively hold individual files back from them).
+						CrossBranchSyncSession? crossBranchSession = canContainExcludedFiles
+							? CrossBranchSyncSession.TryCreate(Context.Usersettings, project)
+							: null;
+						if (Context.Usersettings?.CrossBranchCacheEnabled == true && crossBranchSession == null)
+						{
+							logger.LogInformation("Cross-branch file cache is enabled but is not supported together with Fast Sync; skipping for this sync.");
+						}
+
 						// Find all the server changes, and anything that's opened for edit locally. We need to sync files we have open to schedule a resolve.
 						SyncBatchBuilder batchBuilder = new SyncBatchBuilder(Context.PerforceSyncOptions?.MaxCommandsPerBatch, Context.PerforceSyncOptions?.MaxSizePerBatch);
 						List<string> syncDepotPaths = new List<string>();
@@ -997,7 +1015,7 @@ namespace UnrealGameSync
 
 											// Create the sync record
 											long syncSize = (record.Action == SyncAction.Deleted) ? 0 : record.FileSize;
-											syncFiles.Add(new SyncFile(record.DepotFile.ToString(), relativePath, syncSize));
+											syncFiles.Add(new SyncFile(record.DepotFile.ToString(), relativePath, syncSize) { Revision = record.Revision });
 											counter.Increment();
 										}
 										// Also sync the currently open files
@@ -1019,11 +1037,122 @@ namespace UnrealGameSync
 											}
 										}
 
+										// Cross-branch file reuse: resolve eligible candidates (large binary files that are
+										// actually going to be synced, i.e. not deletes or open-for-edit files) against sibling
+										// branches before building the sync tree, so any hits can be held out of the real
+										// transfer entirely rather than folded into a directory wildcard sync command.
+										// FileHashCache.PathComparer, not a hardcoded OrdinalIgnoreCase: these are the same
+										// kind of workspace-relative path keys, and this set drives a destructive decision
+										// (holding a file out of the sync tree entirely) -- on a case-sensitive filesystem
+										// (Linux/ext4), two paths differing only by case are genuinely different files, and
+										// treating them as the same key here would exclude one from syncing without it ever
+										// having been resolved/copied.
+										HashSet<string> locallyResolvedRelativePaths = new HashSet<string>(FileHashCache.PathComparer);
+										if (crossBranchSession != null)
+										{
+											List<CrossBranchCandidate> crossBranchCandidates = new List<CrossBranchCandidate>();
+											foreach (SyncFile syncRecord in syncFiles)
+											{
+												if (syncRecord.Revision > 0 && syncRecord.Size > 0 && syncRecord.Size >= crossBranchSession.MinFileSize && filter.Matches(syncRecord.RelativePath))
+												{
+													crossBranchCandidates.Add(new CrossBranchCandidate(syncRecord.DepotFile, syncRecord.RelativePath, syncRecord.Size, syncRecord.Revision));
+												}
+											}
+
+											if (crossBranchCandidates.Count > 0)
+											{
+												// Preflight check BEFORE any cross-branch copies run: those copies can write
+												// hundreds of GB straight to disk (a fresh workspace with nothing synced yet is
+												// the headline use case for this feature), and the requiredFreeSpace check
+												// further below only runs after every sync path has been enumerated/resolved --
+												// by which point these copies, the single biggest disk consumer here, have
+												// already happened. Check available space against this path's worst case (as
+												// if every file needed a real transfer, i.e. nothing gets reused) before
+												// starting any of them. Mirrors the requiredFreeSpace computation further down
+												// this function exactly -- only files the sync filter actually matches count
+												// (an excluded file is never transferred under any outcome, cross-branch or
+												// not), and an existing on-disk file's bytes are freed as it's replaced -- an
+												// earlier version of this check summed every preview record unconditionally,
+												// which could overestimate enough to fail a sync that would otherwise fit.
+												try
+												{
+													DirectoryInfo localRootInfo = project.LocalRootPath.ToDirectoryInfo();
+													DriveInfo drive = new DriveInfo(localRootInfo.FullName);
+
+													List<SyncFile> matchingSyncFiles = syncFiles.Where(x => filter.Matches(x.RelativePath)).ToList();
+													long worstCaseRequiredSpace = matchingSyncFiles.Sum(x => x.Size);
+													Parallel.ForEach(matchingSyncFiles, syncRecord =>
+													{
+														FileInfo localFileInfo = FileReference.Combine(project.LocalRootPath, syncRecord.RelativePath).ToFileInfo();
+														if (localFileInfo.Exists)
+														{
+															Interlocked.Add(ref worstCaseRequiredSpace, -localFileInfo.Length);
+														}
+													});
+
+													if (drive.AvailableFreeSpace < worstCaseRequiredSpace)
+													{
+														logger.LogInformation("Syncing requires up to {RequiredSpace} which exceeds the {AvailableSpace} available free space on {Drive}.", StringUtils.FormatBytesString(worstCaseRequiredSpace), StringUtils.FormatBytesString(drive.AvailableFreeSpace), drive.Name);
+														return (WorkspaceUpdateResult.FailedToSync, "Not enough available free space.");
+													}
+												}
+												catch (SystemException)
+												{
+													logger.LogInformation("Unable to check available free space for {RootPath}.", project.LocalRootPath);
+												}
+
+												logger.LogInformation("Checking cross-branch cache for {Count:N0} candidate files...", crossBranchCandidates.Count);
+
+												// ProgressValue.Set (see EpicGames.Core.ProgressTextReader) has no internal
+												// locking of its own -- every other worker-thread progress path in this file
+												// (UpdateSyncState, called from StaticSyncWorker threads) funnels updates
+												// through a lock on a shared state object for exactly that reason. This
+												// callback is invoked from ResolveCandidatesAsync's worker tasks, one per
+												// completed batch per connection, so it needs the same discipline.
+												object crossBranchProgressLock = new object();
+												void ReportCrossBranchProgress(int done, int total)
+												{
+													lock (crossBranchProgressLock)
+													{
+														Progress.Set($"Checking cross-branch cache... ({done:N0} / {total:N0})");
+													}
+												}
+
+												int crossBranchNumThreads = Context.PerforceSyncOptions?.NumThreads ?? PerforceSyncOptions.DefaultNumThreads;
+												// This whole block already runs inside the "Sync Filtering Files" stopwatch above (it's
+												// part of inlineGetSyncRecords), so its time is already reflected in that entry's
+												// contribution to "Total time" -- adding it to `times` separately as well would double-
+												// count it. TelemetryStopwatch.Dispose() still sends its own telemetry event regardless
+												// (see UgsTelemetry.SendEvent), so this is purely for that, not for the printed total.
+												using (TelemetryStopwatch crossBranchStopwatch = new TelemetryStopwatch("Workspace_Sync_CrossBranchCache", project.TelemetryProjectIdentifier))
+												{
+													await crossBranchSession.ResolveCandidatesAsync(perforce, project, crossBranchCandidates, locallyResolvedRelativePaths, logger, ReportCrossBranchProgress, crossBranchNumThreads, cancellationToken);
+													crossBranchStopwatch.Stop("Success");
+												}
+												foreach (string relativePath in locallyResolvedRelativePaths)
+												{
+													// Report to post-sync tooling (e.g. Context.SyncedFiles consumers) the same way a
+													// normal p4-transferred file would be, since this file is genuinely new on disk.
+													Context.SyncedFiles.Add(FileReference.Combine(project.LocalRootPath, relativePath).FullName);
+												}
+											}
+										}
+
 										// Enumerate all the files to be synced. NOTE: depotPath is escaped, whereas clientPath is not.
 										List<string> syncRelativePaths = new();
 										foreach (SyncFile syncRecord in syncFiles)
 										{
-											if (filter.Matches(syncRecord.RelativePath))
+											if (locallyResolvedRelativePaths.Contains(syncRecord.RelativePath))
+											{
+												// Already copied locally from a sibling branch and digest-verified; hold it out of
+												// the sync tree entirely so it's never folded into a directory wildcard command.
+												// The bytes are already on disk by this point (the cross-branch copy ran earlier,
+												// above) -- unlike syncRecord.Size for a file that's still pending transfer below,
+												// this isn't additional space the drive still needs to have free, so it's not
+												// added to requiredFreeSpace.
+												syncTree.ExcludeFile(PerforceUtils.EscapePath(syncRecord.RelativePath));
+											}
+											else if (filter.Matches(syncRecord.RelativePath))
 											{
 												syncTree.IncludeFile(PerforceUtils.EscapePath(syncRecord.RelativePath), syncRecord.Size, logger);
 												syncDepotPaths.Add(syncRecord.DepotFile);
@@ -1116,6 +1245,13 @@ namespace UnrealGameSync
 								transferStopwatch.AddData(new { SyncResult = syncResult.Item2.ToString(), CompletedFilesFiles = syncDepotPaths.Count - remainingDepotPaths.Count });
 								return syncResult;
 							}
+
+							// Cross-branch reuse already flagged each resolved file synced (have-table only)
+							// immediately after copying and verifying it, per batch, well before the real
+							// transfer above even started -- not deferred to here, so disk content and the
+							// have-table can't diverge for the duration of a long transfer. Just persist the
+							// local cache now that this sync is done.
+							crossBranchSession?.SaveLocalCache();
 
 							TimeSpan stop = transferStopwatch.Stop("Ok");
 							transferStopwatch.AddData(new { TransferRate = syncTree.TotalSize / Math.Max(transferStopwatch.Elapsed.TotalSeconds, 0.0001f) });
@@ -1463,8 +1599,15 @@ namespace UnrealGameSync
 						// Update the timing info
 						times.Add(new Tuple<string, TimeSpan>("Sync Total", syncTelemetryStopwatch.Stop("Success")));
 
-						// Save the number of files synced
+						// Save the number of files synced (and, if cross-branch reuse is enabled, how many
+						// were instead copied locally from another branch enlistment on this machine)
 						numFilesSynced = syncDepotPaths.Count;
+						numBytesSynced = syncTree.TotalSize;
+						if (crossBranchSession != null)
+						{
+							numFilesReused = crossBranchSession.ResolvedCount;
+							numBytesReused = crossBranchSession.ResolvedBytes;
+						}
 						logger.LogInformation("");
 					}
 				}
@@ -1919,15 +2062,37 @@ namespace UnrealGameSync
 				}
 			}
 
-			// Write out all the timing information
-			logger.LogInformation("Total time: {TotalTime}", FormatTime(times.Sum(x => (long)(x.Item2.TotalMilliseconds / 1000))));
+			// Write out all the timing information. "Sync Total" (syncTelemetryStopwatch) spans the
+			// entire sync block and already includes each of the "Sync ..." sub-phase entries below,
+			// plus sync work that isn't individually instrumented (config/stream filter reads, version
+			// file updates, unresolved-file finding/resolve, etc.) -- summing "Sync Total" alongside
+			// its own sub-phases would double-count just the sub-phases. Excluding "Sync Total"
+			// entirely instead (as an earlier version of this code did) fixed that double-count but
+			// silently dropped the unmeasured work along with it, under-reporting the real total. Only
+			// the specific sub-phase entries are excluded here; "Sync Total" itself, and every phase
+			// that runs outside the sync block entirely (Archive, ImportSnapshots, Prj gen, Build), are
+			// all counted.
+			HashSet<string> syncSubPhaseNames = new HashSet<string>
+			{
+				"Sync Filters Changed",
+				"Sync Filtering Files",
+				"Sync Files Transfer",
+				"Sync Finding Last Code Change",
+				"Sync Post Sync Steps",
+			};
+			long totalSeconds = times.Where(x => !syncSubPhaseNames.Contains(x.Item1)).Sum(x => (long)(x.Item2.TotalMilliseconds / 1000));
+			logger.LogInformation("Total time: {TotalTime}", FormatTime(totalSeconds));
 			foreach (Tuple<string, TimeSpan> time in times)
 			{
 				logger.LogInformation("    {TimeSeconds,-16} {Name}", FormatTime((long)(time.Item2.TotalMilliseconds / 1000)), time.Item1);
 			}
-			if (numFilesSynced > 0)
+			if (numFilesReused > 0)
 			{
-				logger.LogInformation("{NumFiles} files synced.", numFilesSynced);
+				logger.LogInformation("{NumFiles} files synced ({Size}); {NumFilesReused} files ({SizeReused}) reused from other local branches instead of Perforce.", numFilesSynced, StringUtils.FormatBytesString(numBytesSynced), numFilesReused, StringUtils.FormatBytesString(numBytesReused));
+			}
+			else if (numFilesSynced > 0)
+			{
+				logger.LogInformation("{NumFiles} files synced ({Size}).", numFilesSynced, StringUtils.FormatBytesString(numBytesSynced));
 			}
 
 			DateTime finishTime = DateTime.Now;

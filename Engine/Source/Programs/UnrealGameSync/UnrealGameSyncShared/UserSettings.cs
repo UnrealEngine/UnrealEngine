@@ -682,6 +682,15 @@ namespace UnrealGameSync
 		public PerforceSyncOptions SyncOptions => Global.Perforce;
 		public ClientSubmitOptions ClientSubmitOptions { get; set; }
 
+		// Cross-branch file cache settings (reuse locally-synced files from other branch
+		// enlistments on this machine, matched by Perforce digest, instead of re-fetching
+		// byte-identical revisions from the server). Off by default.
+		public const int DefaultCrossBranchCacheMinFileSize = 64 * 1024;
+
+		public bool CrossBranchCacheEnabled { get; set; }
+		public int CrossBranchCacheMinFileSize { get; set; } = DefaultCrossBranchCacheMinFileSize;
+		public List<string> CrossBranchCacheExtraRoots { get; init; } = new List<string>();
+
 		private List<UserSelectedProjectSettings> ReadProjectList(string settingName, string legacySettingName)
 		{
 			List<UserSelectedProjectSettings> projects = new List<UserSelectedProjectSettings>();
@@ -791,6 +800,11 @@ namespace UnrealGameSync
 			ShowLocalTimes = _configFile.GetValue("General.ShowLocalTimes", false);
 			KeepInTray = _configFile.GetValue("General.KeepInTray", true);
 			FilterProjectsByWorkspace = _configFile.GetValue("General.FilterProjectsByWorkspace", true);
+
+			CrossBranchCacheEnabled = _configFile.GetValue("CrossBranchCache.Enabled", false);
+			CrossBranchCacheMinFileSize = Math.Max(1, _configFile.GetValue("CrossBranchCache.MinFileSize", DefaultCrossBranchCacheMinFileSize));
+			CrossBranchCacheExtraRoots.Clear();
+			CrossBranchCacheExtraRoots.AddRange(_configFile.GetValues("CrossBranchCache.ExtraRoots", Array.Empty<string>()));
 
 			string themeName = _configFile.GetValue("General.Theme", ApplicationTheme.DefaultThemeId);
 			Theme = ApplicationTheme.LoadThemeFromConfig(themeName, _configFile);
@@ -1306,6 +1320,16 @@ namespace UnrealGameSync
 
 			// Perforce settings
 			_configFile.RemoveSection("Perforce");
+
+			// Cross-branch file cache settings
+			ConfigSection crossBranchCacheSection = _configFile.FindOrAddSection("CrossBranchCache");
+			crossBranchCacheSection.Clear();
+			crossBranchCacheSection.SetValue("Enabled", CrossBranchCacheEnabled);
+			crossBranchCacheSection.SetValue("MinFileSize", CrossBranchCacheMinFileSize);
+			if (CrossBranchCacheExtraRoots.Count > 0)
+			{
+				crossBranchCacheSection.SetValues("ExtraRoots", CrossBranchCacheExtraRoots.ToArray());
+			}
 		}
 
 		[return: NotNullIfNotNull("text")]
