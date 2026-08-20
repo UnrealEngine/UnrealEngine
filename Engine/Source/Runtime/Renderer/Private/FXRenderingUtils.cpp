@@ -61,8 +61,8 @@ namespace FXRenderingUtilsPrivate
 {
 	bool IsTranslucencyEarlyVelocityPassEnabled()
 	{
-		static const auto CVarTranslucencyEarlyVelocityPass = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Translucency.EarlyVelocityPass"));
-		return CVarTranslucencyEarlyVelocityPass && CVarTranslucencyEarlyVelocityPass->GetValueOnRenderThread() != 0;
+		static const auto CVarEarlyVelocityPass = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Translucency.EarlyVelocityPass"));
+		return CVarEarlyVelocityPass && CVarEarlyVelocityPass->GetValueOnRenderThread() != 0;
 	}
 }
 
