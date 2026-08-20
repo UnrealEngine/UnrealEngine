@@ -136,8 +136,20 @@ public:
 
 protected:
 
-	/** True if this object has been setup. Otherwise, false. */
-	UPROPERTY(VisibleAnywhere, Transient, Category = "LearningAgents")
+	/**
+	 * True if this object has been setup. Otherwise, false.
+	 * 
+	 * This is not marked as a UPROPERTY since most often this member is used to determine if the state of
+	 * the class is valid which can include if the state of other non-UPROPERTY members such as TLearningArray 
+	 * members are valid and of the correct size.
+	 * 
+	 * If this were marked as a UPROPERTY then whenever this object was copied or re-instanced, you would
+	 * get a class which looks like it has been setup but in fact contains invalid state and can crash. This
+	 * can occur most often if you modify the blueprint setup during PIE, at which point the uobject will be
+	 * re-instanced and crash the editor.
+	 * 
+	 * For blueprint access to this property use the IsSetup member function instead.
+	 */
 	bool bIsSetup = false;
 
 	/** The manager this object is associated with. */
