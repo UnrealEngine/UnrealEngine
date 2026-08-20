@@ -108,6 +108,15 @@ FString FPCGContext::GetTaskName() const
 	if (Node)
 	{
 		const FName NodeName = ((Node->NodeTitle != NAME_None) ? Node->NodeTitle : Node->GetFName());
+		
+		// GetAdditionalTitleInformation overrides can log, fall back to the plain node name to avoid infinite recursion.
+		thread_local bool bIsResolvingTaskName = false;
+		if (bIsResolvingTaskName)
+		{
+			return NodeName.ToString();
+		}
+
+		TGuardValue<bool> RecursionGuard(/*ReferenceValue=*/bIsResolvingTaskName, /*NewValue=*/true);
 
 		const UPCGSettings* Settings = GetInputSettings<UPCGSettings>();
 		const FString NodeAdditionalInformation = Settings ? Settings->GetAdditionalTitleInformation() : FString();
