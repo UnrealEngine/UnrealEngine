@@ -7,6 +7,7 @@
 #include "Misc/EnumClassFlags.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
+#include "UObject/ObjectMacros.h"
 
 #define UE_API NESSUOBJECT_API
 
@@ -80,7 +81,7 @@ private:
 };
 
 UE_API bool SaveTestPackage(UPackage* Package, const FString& Filename, const FSavePackageArgs& SaveArgs);
-UE_API UPackage* LoadTestPackage(const FString& Filename);
+UE_API UPackage* LoadTestPackage(UPackage* Package, const FString& Filename, ELoadFlags LoadFlags);
 
 }
 

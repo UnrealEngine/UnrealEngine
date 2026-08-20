@@ -183,10 +183,14 @@ static FString GetResavePackageFilename(UPackage* Package)
 	return FPaths::Combine(GetResaveDir(), GetPackageRelativePath(Package));
 }
 
-static void SetLoadedPath(UPackage* Package, FStringView SavePackageFilename)
+static bool SavePackage(UPackage* Package, const FString& Filename, const FSavePackageArgs& SaveArgs)
 {
-	FPackagePath PackagePath = FPackagePath::FromLocalPath(SavePackageFilename);
+	check(Package);
+	// Set loaded path for any markup printing to end up next to the the saved package
+	FPackagePath PackagePath = FPackagePath::FromLocalPath(Filename);
 	Package->SetLoadedPath(PackagePath);
+	FSavePackageResultStruct SavePackageResult = UPackage::Save(Package, nullptr, *Filename, SaveArgs);
+	return SavePackageResult.IsSuccessful();
 }
 
 static FString GetMarkupFilename(FName PackageName, const FPackagePath& PackagePath, EMarkupFormat MarkupFormat, FStringView Suffix = {})
@@ -1054,6 +1058,9 @@ static void PrintStrictSaveReport(const FStrictSaveReport& Report)
 
 ////////////////////////////////////////////////////////////////////////////////
 
+static void PrintPackage(FLinkerLoad& Linker, EPrint PrintFlags);
+
+struct FScopedLoadHooks;
 class FLinkerSandbox
 {
 public:
@@ -1070,40 +1077,25 @@ public:
 	bool LoadObject(const FSerializeOverrideContext& Context);
 	bool LoadProperties(const FSerializeOverrideContext& Context);
 
-	// Internal api
-	UPackage* MountBaselinePackage(FName PackageName, bool bClone);
-	UPackage* MountNessPackage(FName PackageName, bool bClone);
-	UPackage* LoadBaselinePackage(UPackage* Package);
-	UPackage* LoadNessPackage(UPackage* Package);
-	void PrintPackageToFile(FName PackageName, const FPackagePath& PackagePath, EMarkupFormat MarkupFormat);
-	void Empty();
-
 private:
+	friend  FScopedLoadHooks;
+
 	static constexpr uint32 LoadFlags = (LOAD_Async | LOAD_NoVerify | LOAD_SkipLoadImportedPackages);
 	static constexpr uint32 BaseNumber = 8848;
 	static constexpr uint32 NessNumber = 8849;
 
-	struct FMountedBatch
-	{
-		FName OriginalName;
-		FName CloneName;
-		TUniquePtr<FLoadingHooks> Hooks;
-		bool bInitialized = false;
-	};
+	UPackage* LoadPackage(FName PackageName);
+	void ClearLoadedNessPackages();
 
-	FMountedBatch* EnsureBegin(UObject* Object);
+	FLoadingHooks* EnsureBegin(UObject* Object);
 
 	FString SandboxDir;
-	bool bAllAssets = false;
 	ERoundtrip RoundtripFlags = ERoundtrip::TPS;
 	EPrint PrintFlags = EPrint::None;
 	uint32 NumExcludedPackages = 0;
-	uint32 NumSkippedPackages = 0;
-	TArray<FName> PackageNames;
+	TArray<FName> SavedPackageNames;
 	TArray<UPackage*> SavedPackages;
-	TMap<FName, FMountedBatch*> BatchByOriginalName;
-	TMap<FName, FPackagePath> MountedBaselinePackages;
-	TMap<FName, TUniquePtr<FMountedBatch>> MountedPlainpropsPackages;
+	TMap<FName, TUniquePtr<FLoadingHooks>> LoadingNessPackages;
 	TSet<const UObject*> SkippedObjects;
 	FStrictSaveReport StrictSaveReport;
 };
@@ -1135,97 +1127,54 @@ void FLinkerSandbox::SaveNess(FLinkerSave& LinkerSave)
 	}
 }
 
-UPackage* FLinkerSandbox::MountBaselinePackage(FName PackageName, bool bClone)
+void FLinkerSandbox::ClearLoadedNessPackages()
 {
-	FName NewPackageName = bClone ? FName(*WriteToString<256>("/CloneBaseline", PackageName)) : PackageName;
-	UE_LOGFMT(LogNessUObject, Log, " Mounting baseline for {Package}...", NewPackageName);
-	UPackage* Out = NewObject<UPackage>(/*Outer*/nullptr, NewPackageName);
-	MountedBaselinePackages.Add(NewPackageName, FPackagePath::FromPackageNameUnchecked(PackageName));
-	return Out;
+	LoadingNessPackages.Empty();
 }
 
-UPackage* FLinkerSandbox::MountNessPackage(FName PackageName, bool bClone)
+UPackage* FLinkerSandbox::LoadPackage(FName PackageName)
 {
-	FName NewPackageName = bClone ? FName(*WriteToString<256>("/CloneNess", PackageName)) : PackageName;
-	UE_LOGFMT(LogNessUObject, Log, " Mounting ness for {Package}...", NewPackageName);
-	UPackage* Out = NewObject<UPackage>(/*Outer*/nullptr, NewPackageName);
-	TUniquePtr<FMountedBatch> MountedInstance(new FMountedBatch());
-	MountedInstance->OriginalName = PackageName;
-	MountedInstance->CloneName = NewPackageName;
-	BatchByOriginalName.Add(PackageName, MountedInstance.Get());
-	MountedPlainpropsPackages.Add(NewPackageName, MoveTemp(MountedInstance));
-	return Out;
-}
-
-void FLinkerSandbox::Empty()
-{
-	BatchByOriginalName.Empty();
-	MountedBaselinePackages.Empty();
-	MountedPlainpropsPackages.Empty();
-}
-
-UPackage* FLinkerSandbox::LoadBaselinePackage(UPackage* Package)
-{
-	if (const FPackagePath* PackagePath = MountedBaselinePackages.Find(Package->GetFName()))
+	UPackage* Package = FindObjectFast<UPackage>(/*Outer*/nullptr, PackageName);
+	if (Package)
 	{
-		UE_LOGFMT(LogNessUObject, Log, " Loading baseline for {Package}...", Package->GetFName());
-		return LoadPackage(Package, *PackagePath, LoadFlags);
+		UE_LOGFMT(LogNessUObject, Log, " {Package} already loaded via an import", PackageName);
 	}
-	return nullptr;
-}
-
-UPackage* FLinkerSandbox::LoadNessPackage(UPackage* Package)
-{
-	if (TUniquePtr<FMountedBatch>* BatchPtr = MountedPlainpropsPackages.Find(Package->GetFName()))
+	else
 	{
-		FMountedBatch& Batch = **BatchPtr;
-		UE_LOGFMT(LogNessUObject, Log, " Loading Ness for {Package}...", Batch.CloneName);
-		return LoadPackage(Package, FPackagePath::FromPackageNameUnchecked(Batch.OriginalName), LoadFlags);
+		UE_LOGFMT(LogNessUObject, Log, " Loading {Package}", PackageName);
+		Package = NewObject<UPackage>(/*Outer*/nullptr, PackageName);
+		::LoadPackage(Package, FPackagePath::FromPackageNameUnchecked(PackageName), LoadFlags);
 	}
-
-	return nullptr;
+	return Package;
 }
 
-void FLinkerSandbox::PrintPackageToFile(FName PackageName, const FPackagePath& PackagePath, EMarkupFormat MarkupFormat)
-{
-	if (FMountedBatch** BatchPtr = BatchByOriginalName.Find(PackageName); BatchPtr && (*BatchPtr)->Hooks)
-	{
-		FMountedBatch& Batch = **BatchPtr;
-		FBatchTextRoundtripper StableBatch(FMemoryView(Batch.Hooks->GetPacket()), ESchemaFormat::StableNames, MarkupFormat);
-		StableBatch.PrintPackageToFile(PackageName, PackagePath);
-	}
-}
-
-FLinkerSandbox::FMountedBatch* FLinkerSandbox::EnsureBegin(UObject* Object)
+FLoadingHooks* FLinkerSandbox::EnsureBegin(UObject* Object)
 {
 	FName PackageName = Object->GetPackage()->GetFName();
-	TUniquePtr<FMountedBatch>* BatchPtr = MountedPlainpropsPackages.Find(PackageName);
-	if (!BatchPtr)
+	if (TUniquePtr<FLoadingHooks>* Hooks = LoadingNessPackages.Find(PackageName))
 	{
+		return Hooks->Get();
+	}
+
+	FLinkerLoad& LinkerLoad = *static_cast<FLinkerLoad*>(Object->GetLinker());
+	const int64 PacketOffset = FindUObjectPacket(LinkerLoad);
+	if (PacketOffset <= 0)
+	{
+		// No packet means every export was skipped at save; the null entry records that
+		LoadingNessPackages.Add(PackageName);
 		return nullptr;
 	}
-	FMountedBatch& Batch = **BatchPtr;
-	if (!Batch.bInitialized)
-	{
-		Batch.bInitialized = true;
-		FLinkerLoad& LinkerLoad = *static_cast<FLinkerLoad*>(Object->GetLinker());
-		if (const int64 PacketOffset = FindUObjectPacket(LinkerLoad); PacketOffset > 0)
-		{
-			TPair<FSensitiveName, FSensitiveName> RemapPackageName(FSensitiveName(Batch.OriginalName), FSensitiveName(Batch.CloneName));
-			FLoadingHooks::FState State = {
-				.LinkerLoad = LinkerLoad,
-				.NameRemap = RemapPackageName,
-			};
-			Batch.Hooks = MakeUnique<FLoadingHooks>(LinkerLoad, MoveTemp(State), PacketOffset);
-			check(Batch.Hooks->GetPacket().IsValid());
-		}
-		else
-		{
-			// No packet means every export was skipped at save; count the package as skipped
-			++NumSkippedPackages;
-		}
-	}
-	return &Batch;
+
+	FName LoadedName = LinkerLoad.LinkerRoot->GetFName();
+	FName SavedName = LinkerLoad.Summary.PackageName.IsEmpty() ? LoadedName : FName(*LinkerLoad.Summary.PackageName);
+	TPair<FSensitiveName, FSensitiveName> RemapPackageName{FSensitiveName(SavedName), FSensitiveName(LoadedName)};
+	FLoadingHooks::FState State = {
+		.LinkerLoad = LinkerLoad,
+		.NameRemap = RemapPackageName,
+	};
+	TUniquePtr<FLoadingHooks> NewHooks = MakeUnique<FLoadingHooks>(LinkerLoad, MoveTemp(State), PacketOffset);
+	check(NewHooks->GetPacket().IsValid());
+	return LoadingNessPackages.Add(PackageName, MoveTemp(NewHooks)).Get();
 }
 
 // see SerializeObject in NessUObjectHooks
@@ -1238,20 +1187,17 @@ bool FLinkerSandbox::LoadObject(const FSerializeOverrideContext& Context)
 		return true;
 	}
 
-	FMountedBatch* Batch = EnsureBegin(Object);
-	checkf(Batch || !bAllAssets,
-		TEXT("Missing package '%s' when roundtripping all assets"), *Object->GetPackage()->GetFName().ToString());
-	if (!Batch)
-	{
-		return false;
-	}
-	check(Batch->bInitialized);
-
 	FLinkerLoad* Linker = Object->GetLinker();
 	check(Linker != nullptr);
 
+	FLoadingHooks* Hooks = EnsureBegin(Object);
+	if (!Hooks)
+	{
+		return false;
+	}
+
 	// do not track SkippedObjects here, returning false will end up in LoadProperties anyways
-	return Batch->Hooks && Batch->Hooks->OnSerializeObject(*Linker, Object);
+	return Hooks->OnSerializeObject(*Linker, Object);
 }
 
 // see SerializeProperties in NessUObjectHooks
@@ -1265,22 +1211,11 @@ bool FLinkerSandbox::LoadProperties(const FSerializeOverrideContext& Context)
 		return false;
 	}
 
-	const FLinkerLoad* Linker = Object->GetLinker();
-	if (Linker == nullptr)
-	{
-		return false;
-	}
+	FLinkerLoad* Linker = Object->GetLinker();
+	check(Linker != nullptr);
 
-	FMountedBatch* Batch = EnsureBegin(Object);
-	checkf(Batch || !bAllAssets,
-		TEXT("Missing package '%s' when roundtripping all assets"), *Object->GetPackage()->GetFName().ToString());
-	if (!Batch)
-	{
-		return false;
-	}
-	check(Batch->bInitialized);
-
-	const bool bLoaded = Batch->Hooks && Batch->Hooks->OnSerializeProperties(*Archive, Object);
+	FLoadingHooks* Hooks = EnsureBegin(Object);
+	const bool bLoaded = Hooks && Hooks->OnSerializeProperties(*Archive, Object);
 	if (!bLoaded)
 	{
 		SkippedObjects.Add(Object);
@@ -1686,6 +1621,10 @@ struct FScopedLoadHooks
 
 	~FScopedLoadHooks()
 	{
+		if (LoadSandbox)
+		{
+			LoadSandbox->ClearLoadedNessPackages();
+		}
 		LoadSandbox = nullptr;
 		GSerializeOverride = SerializeOverrideFunc;
 	}
@@ -1874,10 +1813,6 @@ FString FLinkerSandbox::Save(TConstArrayView<UObject*> Objects, TConstArrayView<
 	}
 	const int32 NumPackagesToSave = SavedPackages.Num();
 
-	bAllAssets = !Objects.Num() && !NumExcludedPackages;
-	BatchByOriginalName.Reserve(NumPackagesToSave);
-	MountedBaselinePackages.Reserve(NumPackagesToSave);
-	MountedPlainpropsPackages.Reserve(NumPackagesToSave);
 
 	UE_LOGFMT(LogNessUObject, Display, "Saving {NumPackagesToSave}/{TotalNum} packages...",
 		NumPackagesToSave, NumPackagesToSave + NumExcludedPackages);
@@ -1889,23 +1824,19 @@ FString FLinkerSandbox::Save(TConstArrayView<UObject*> Objects, TConstArrayView<
 		for (TArray<UPackage*>::TIterator It(SavedPackages); It; ++It)
 		{
 			UPackage* Package = *It;
-			UObject* Asset = Package->FindAssetInPackage();
 			FSavePackageArgs SaveArgs;
 			SaveArgs.TopLevelFlags = RF_Standalone;
 			SaveArgs.SaveFlags = SAVE_Async;
-			// Always use either one of TPS (default) or UPS for saving the baseline package
+			// Always use either one of TPS (default) or UPS for saving the base package
 			if (EnumHasAnyFlags(RoundtripFlags, ERoundtrip::UPS))
 			{
 				SaveArgs.SaveFlags |= SAVE_Unversioned_Properties;
 			}
 
-			const FString SaveFilename = GetRoundtripPackageFilename(Package);
-			SetLoadedPath(Package, SaveFilename);
-
-			FSavePackageResultStruct Result = UPackage::Save(Package, Asset, *SaveFilename, SaveArgs);
-			if (Result.Result == ESavePackageResult::Success)
+			const FString Filename = GetRoundtripPackageFilename(Package);
+			if (SavePackage(Package, Filename, SaveArgs))
 			{
-				PackageNames.Add(Package->GetFName());
+				SavedPackageNames.Add(Package->GetFName());
 			}
 			else
 			{
@@ -1922,7 +1853,7 @@ FString FLinkerSandbox::Save(TConstArrayView<UObject*> Objects, TConstArrayView<
 			UnpinPackage(Package);
 		}
 	}
-	check(SavedPackages.Num() == PackageNames.Num());
+	check(SavedPackages.Num() == SavedPackageNames.Num());
 	return SandboxDir;
 }
 
@@ -1931,50 +1862,48 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 	int32 RoundtripResult = 0;
 	TRACE_CPUPROFILER_EVENT_SCOPE(FLinkerRoundtrip_LoadAndDiff);
 
-	TArray<UPackage*> BaselinePackages;
+	TArray<UPackage*> BasePackages;
 	TArray<UPackage*> NessPackages;
 	const int32 NumPackages = SavedPackages.Num();
 	uint32 NumIgnoredDiffs = 0;
 	uint32 NumDetectedDiffs = 0;
 	uint32 NumTextDiffs = 0;
+	uint32 NumSkippedPackages = 0;
 
-	// Roundtrip Ness and diff against baseline (TPS or UPS)
+	// Roundtrip Ness and diff against base (TPS or UPS)
 	// Fresh skip set for this pass; the Ness load below fills it (per-object and whole-package skips).
 	SkippedObjects.Reset();
 
-	TBitArray<> InstancedSet;
-	InstancedSet.Reserve(NumPackages);
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(DropSavedPackages);
 		DropPackages(CopyTemp(SavedPackages), DropPackagesFunc);
-		// Some packages may have been reloaded as a result of the drop package callbacks,
-		// mark that these should be loaded as instanced packages, i.e. with new unique in-memory package names
-		for (FName PackageName : PackageNames)
+		for (FName PackageName : SavedPackageNames)
 		{
-			InstancedSet.Add(FindObjectFast<UPackage>(/*Outer*/nullptr, PackageName) != nullptr);
-		}
-	}
-
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(MountNessPackages);
-		UE_LOGFMT(LogNessUObject, Display, "Mounting {Num} Ness packages...", NumPackages);
-		for (int32 I = 0; I < NumPackages; ++I)
-		{
-			NessPackages.Add(MountNessPackage(PackageNames[I], InstancedSet[I]));
+			UE_CLOGFMT(!!FindObjectFast<UPackage>(/*Outer*/nullptr, PackageName),
+				LogNessUObject, Warning, "Package {Package} still exists after drop, it was probably reloaded. "
+				"It may cause false-postive diffs since both object graphs may load on top of this existing package",
+				PackageName);
 		}
 	}
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(LoadNessPackages);
-		UE_LOGFMT(LogNessUObject, Display, "Loading {Num} Ness packages...", NumPackages);
+		UE_LOGFMT(LogNessUObject, Display, "Loading {Num} ness packages...", NumPackages);
 		FScopedLoadHooks LoadScope(this);
 		double Start = FPlatformTime::Seconds();
-		for (UPackage* Package : NessPackages)
+		NessPackages.Reserve(NumPackages);
+		for (int32 I = 0; I < NumPackages; ++I)
 		{
-			LoadNessPackage(Package);
+			NessPackages.Add(LoadPackage(SavedPackageNames[I]));
 		}
 		UE_LOGF(LogNessUObject, Display, "Loaded %d ness packages in %.2f s",
 			NumPackages, FPlatformTime::Seconds() - Start);
+
+		for (FName PackageName : SavedPackageNames)
+		{
+			const TUniquePtr<FLoadingHooks>* Hooks = LoadingNessPackages.Find(PackageName);
+			NumSkippedPackages += !(Hooks && Hooks->IsValid());
+		}
 	}
 
 	{
@@ -1983,28 +1912,21 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 	}
 
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(MountBaselinePackages);
-		UE_LOGFMT(LogNessUObject, Display, "Mounting {Num} baseline packages...", NumPackages);
+		TRACE_CPUPROFILER_EVENT_SCOPE(LoadBasePackages);
+		UE_LOGFMT(LogNessUObject, Display, "Loading {Num} base packages...", NumPackages);
+		double Start = FPlatformTime::Seconds();
+		BasePackages.Reserve(NumPackages);
 		for (int32 I = 0; I < NumPackages; ++I)
 		{
-			BaselinePackages.Add(MountBaselinePackage(PackageNames[I], InstancedSet[I]));
+			BasePackages.Add(LoadPackage(SavedPackageNames[I]));
 		}
-	}
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(LoadBaselinePackages);
-		UE_LOGFMT(LogNessUObject, Display, "Loading {Num} baseline packages...", NumPackages);
-		double Start = FPlatformTime::Seconds();
-		for (UPackage* Package : BaselinePackages)
-		{
-			LoadBaselinePackage(Package);
-		}
-		UE_LOGF(LogNessUObject, Display, "Loaded %d baseline packages in %.2f s",
+		UE_LOGF(LogNessUObject, Display, "Loaded %d base packages in %.2f s",
 			NumPackages, FPlatformTime::Seconds() - Start);
 	}
 
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(DropBaselinePackages);
-		DropPackages(CopyTemp(BaselinePackages), DropPackagesFunc, FLinkerSandbox::BaseNumber);
+		TRACE_CPUPROFILER_EVENT_SCOPE(DropBasePackages);
+		DropPackages(CopyTemp(BasePackages), DropPackagesFunc, FLinkerSandbox::BaseNumber);
 	}
 
 	PrintStrictSaveReport(StrictSaveReport);
@@ -2033,9 +1955,9 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 		constexpr int32 MaxConcurrentBatches = 16;
 		const int32 DiffMinBatchSize = FMath::Max(128, FMath::DivideAndRoundUp(NumPackages, MaxConcurrentBatches));
 		ParallelFor(TEXT("DiffPackage"), NumPackages, DiffMinBatchSize,
-			[this, &NumDiffs, &NumIgnored, &BaselinePackages, &NessPackages, &Filter, &DiffSettings](int32 I)
+			[this, &NumDiffs, &NumIgnored, &BasePackages, &NessPackages, &Filter, &DiffSettings](int32 I)
 		{
-			FDiffObjectContext Ctx = CreateDefaultDiffObjectContext(BaselinePackages[I], NessPackages[I], Filter, DiffSettings.DiffFunctions, FLinkerSandbox::BaseNumber, FLinkerSandbox::NessNumber);
+			FDiffObjectContext Ctx = CreateDefaultDiffObjectContext(BasePackages[I], NessPackages[I], Filter, DiffSettings.DiffFunctions, FLinkerSandbox::BaseNumber, FLinkerSandbox::NessNumber);
 			Ctx.SkippedObjects = SkippedObjects.Num() ? &SkippedObjects : nullptr;
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(DiffObjects);
@@ -2047,13 +1969,15 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 				PrintDiff(Diff, Ctx);
 				UE_LOGFMT(LogNessUObject, Display, "");
 				UE_LOGFMT(LogNessUObject, Display, "Detected diff in package {PackageName}:\n{Diff}",
-					PackageNames[I], Diff.ToString());
+					SavedPackageNames[I], Diff.ToString());
 				++NumDiffs;
 
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(PrintToMarkup);
-					PrintPackageToFile(PackageNames[I], NessPackages[I]->GetLoadedPath(), EMarkupFormat::Json);
-					PrintPackageToFile(PackageNames[I], NessPackages[I]->GetLoadedPath(), EMarkupFormat::Yaml);
+					if (FLinkerLoad* Linker = NessPackages[I]->GetLinker())
+					{
+						PrintPackage(*Linker, EPrint::Yaml | EPrint::Json);
+					}
 				}
 
 				{
@@ -2078,7 +2002,7 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 			{
 				UE_LOGFMT(LogNessUObject, Display, "");
 				UE_LOGFMT(LogNessUObject, Display, "Detected override diff in package {PackageName}",
-					PackageNames[I]);
+					SavedPackageNames[I]);
 
 				FOverridableManager& OverrideManager = FOverridableManager::Get();
 
@@ -2105,7 +2029,7 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 	UE_LOGFMT(LogNessUObject, Display, "----------------------------------------");
 	UE_LOGFMT(LogNessUObject, Display, "Linker Roundtripping Stats");
 	UE_LOGFMT(LogNessUObject, Display, "----------------------------------------");
-	UE_LOGFMT(LogNessUObject, Display, "Loaded packages:      {Num}", PackageNames.Num());
+	UE_LOGFMT(LogNessUObject, Display, "Loaded packages:      {Num}", SavedPackageNames.Num());
 	UE_LOGFMT(LogNessUObject, Display, "Excluded packages:    {NumExcludedPackages}", NumExcludedPackages);
 	UE_LOGFMT(LogNessUObject, Display, "Skipped packages:     {NumSkippedPackages}", NumSkippedPackages);
 	UE_LOGFMT(LogNessUObject, Display, "Loaded exports:       {NumLoaded}", FBatchLoader::NumLoaded);
@@ -2127,16 +2051,6 @@ int32 FLinkerSandbox::LoadAndDiff(const FLinkerDiffSettings& DiffSettings, FDrop
 		UE_LOGFMT(LogNessUObject, Log, "Collecting garbage...");
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 	}
-
-#if UE_BUILD_DEBUG
-	// Note: Empty is too slow to be enabled by default.
-	// It will reset and flush all the linkers which loads and detaches all bulk data from the saved memory archive.
-	// This takes ~15s for ~3000 packages in Release config.
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(Empty);
-		Empty();
-	}
-#endif
 
 	return RoundtripResult;
 }
@@ -2168,60 +2082,39 @@ FLinkerSandbox& GetTestPackageSandbox()
 bool SaveTestPackage(UPackage* Package, const FString& Filename, const FSavePackageArgs& SaveArgs)
 {
 	bool bDidSave = false;
-
 #if NESS_WITH_ENGINE_HOOKS
-	check(Package);
-
 	FScopedSaveHooks SaveScope(&GetTestPackageSandbox());
-
-	// We need a valid path to be set on the package for when we load it back.
-	SetLoadedPath(Package, Filename);
-
-	const FSavePackageResultStruct SavePackageResult = UPackage::Save(Package, nullptr, *Filename, SaveArgs);
-
-	IFileManager& FileManager = IFileManager::Get();
-
-	bDidSave = SavePackageResult.IsSuccessful() && FileManager.FileExists(*Filename);
+	bDidSave = SavePackage(Package, Filename, SaveArgs);
 #endif
-
 	return bDidSave;
 }
 
-UPackage* LoadTestPackage(const FString& Filename)
+UPackage* LoadTestPackage(UPackage* Package, const FString& Filename, ELoadFlags LoadFlags)
 {
-	UPackage* Package = nullptr;
-
 #if NESS_WITH_ENGINE_HOOKS
-	FLinkerSandbox& LinkerSandbox = GetTestPackageSandbox();
-	FScopedLoadHooks LoadScope(&LinkerSandbox);
-
-	FName PackageName = FName(*Filename);
-
-	Package = LinkerSandbox.MountNessPackage(PackageName, /*bClone*/false);
-	LinkerSandbox.LoadNessPackage(Package);
+	FScopedLoadHooks LoadScope(&GetTestPackageSandbox());
+	Package = LoadPackage(Package, FPackagePath::FromLocalPath(Filename), LoadFlags);
 #endif
-
 	return Package;
 }
 
-
-
 ////////////////////////////////////////////////////////////////////////////////
 
-static void ResavePrintPackage(const FLinkerSave& Linker, EPrint PrintFlags)
+static void PrintPackage(TFunctionRef<FUObjectPacket ()> ReadPacket, const UPackage& Package, EPrint PrintFlags)
 {
-	auto LaunchPrintPackageTask = [&Linker](EMarkupFormat Format)
+	auto LaunchPrintPackageTask = [&ReadPacket, &Package](EMarkupFormat Format)
 	{
-		FUObjectPacket Packet = ReadUObjectPacket(Linker);
-		const UPackage* Package = Linker.LinkerRoot;
-		FName Name = Package->GetFName();
-		FPackagePath PackagePath = Package->GetLoadedPath();
+		FUObjectPacket Packet = ReadPacket();
+		if (!Packet.IsValid())
+		{
+			return;
+		}
 
 		::UE::Tasks::Launch(TEXT("RoundtripPrint"), [
 			Packet = MoveTemp(Packet),
 			Format,
-			Name = Name,
-			PackagePath = MoveTemp(PackagePath)
+			Name = Package.GetFName(),
+			PackagePath = Package.GetLoadedPath()
 		] () {
 			FBatchTextRoundtripper StableBatch(Packet, ESchemaFormat::StableNames, Format);
 			StableBatch.PrintPackageToFile(Name, PackagePath);
@@ -2236,21 +2129,19 @@ static void ResavePrintPackage(const FLinkerSave& Linker, EPrint PrintFlags)
 	{
 		LaunchPrintPackageTask(EMarkupFormat::Json);
 	}
-
 }
 
-static bool ResavePackagesInner(UPackage* Package, const FString& Filename, const FSavePackageArgs& SaveArgs)
+static void PrintPackage(const FLinkerSave& Linker, EPrint PrintFlags)
 {
-	bool bDidSave = false;
+	PrintPackage([&Linker] { return ReadUObjectPacket(Linker); }, *Linker.LinkerRoot, PrintFlags);
+}
 
-	check(Package);
-
-	// We need a valid path to be set on the package for when we load it back.
-	SetLoadedPath(Package, Filename);
-
-	const FSavePackageResultStruct SavePackageResult = UPackage::Save(Package, nullptr, *Filename, SaveArgs);
-
-	return SavePackageResult.IsSuccessful();
+static void PrintPackage(FLinkerLoad& Linker, EPrint PrintFlags)
+{
+	if (const int64 PacketOffset = FindUObjectPacket(Linker); PacketOffset > 0)
+	{
+		PrintPackage([&Linker, PacketOffset] { return ReadUObjectPacket(Linker, PacketOffset); }, *Linker.LinkerRoot, PrintFlags);
+	}
 }
 
 int32 ResavePackages(TConstArrayView<UObject*> Objects, TConstArrayView<FName> SkipPackages, EPrint PrintFlags)
@@ -2323,7 +2214,7 @@ int32 ResavePackages(TConstArrayView<UObject*> Objects, TConstArrayView<FName> S
 				return bRet;
 			}
 
-			ResavePrintPackage(*Context.LinkerSave, SavePrintFlags);
+			PrintPackage(*Context.LinkerSave, SavePrintFlags);
 
 			return true;
 		};
@@ -2340,8 +2231,8 @@ int32 ResavePackages(TConstArrayView<UObject*> Objects, TConstArrayView<FName> S
 	int32 NumSaved = 0;
 	for (UPackage* Package : Packages)
 	{
-		FString FileName = GetResavePackageFilename(Package);
-		if (!ResavePackagesInner(Package, FileName, SaveArgs))
+		FString Filename = GetResavePackageFilename(Package);
+		if (!SavePackage(Package, Filename, SaveArgs))
 		{
 			continue;
 		}
