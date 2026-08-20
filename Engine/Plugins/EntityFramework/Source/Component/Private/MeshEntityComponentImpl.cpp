@@ -2,6 +2,7 @@
 
 #include "MeshEntityComponentImpl.h"
 
+#include "AutoRTFM.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
 #include "EntityTypedElementSupport.h"
@@ -651,7 +652,12 @@ void FMeshEntityComponentImpl::SetupPrecachePSOParams(FPSOPrecacheParams& Params
 bool FMeshEntityComponentImpl::IsPSOPrecaching() const
 {
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	return bGEnableMeshComponentPSOSupport && (LatestPSOPrecacheJobSetCompleted != LatestPSOPrecacheJobSet);
+	// Reached from proxy creation inside a closed Verse transaction, and the job-set counters are atomics closed code cannot touch.
+	// The precache state is not transactional, so read it in the open.
+	return AutoRTFM::Open([this]() -> bool
+	{
+		return bGEnableMeshComponentPSOSupport && (LatestPSOPrecacheJobSetCompleted != LatestPSOPrecacheJobSet);
+	});
 #else
 	return false;
 #endif
@@ -669,23 +675,29 @@ bool FMeshEntityComponentImpl::UsePSOPrecacheFallbackMaterial() const
 bool FMeshEntityComponentImpl::CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority NewPSOPrecachePriority)
 {
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	check(bGEnableMeshComponentPSOSupport);
-
-	bool bPrecacheStillRunning = IsPSOPrecaching();
-
-	ensure(!IsComponentPSOPrecachingEnabled() || bPSOPrecacheCalled);
-	check(NewPSOPrecachePriority == EPSOPrecachePriority::High || NewPSOPrecachePriority == EPSOPrecachePriority::Highest);
-
-	if (bPrecacheStillRunning && PSOPrecacheRequestPriority < NewPSOPrecachePriority)
+	// Reached from the engine CreateSceneProxy templates inside a closed Verse transaction.
+	// The atomic counters and priority are AutoRTFM hazards there, and a priority boost is a non-transactional side effect anyway, so run in the open.
+	return AutoRTFM::Open([this, NewPSOPrecachePriority]() -> bool
 	{
-		// Only boost PSO priority if PSO task was started
-		if (LatestPSOPrecacheJobSetCompleted != LatestPSOPrecacheJobSet)
+		check(bGEnableMeshComponentPSOSupport);
+
+		// Compares the counters directly rather than through IsPSOPrecaching, whose own open region is redundant inside this one.
+		const bool bPrecacheStillRunning = bGEnableMeshComponentPSOSupport && (LatestPSOPrecacheJobSetCompleted != LatestPSOPrecacheJobSet);
+
+		ensure(!IsComponentPSOPrecachingEnabled() || bPSOPrecacheCalled);
+		check(NewPSOPrecachePriority == EPSOPrecachePriority::High || NewPSOPrecachePriority == EPSOPrecachePriority::Highest);
+
+		if (bPrecacheStillRunning && PSOPrecacheRequestPriority < NewPSOPrecachePriority)
 		{
-			BoostPSOPriority(NewPSOPrecachePriority, MaterialPSOPrecacheRequestIDs);
+			// Only boost PSO priority if PSO task was started
+			if (LatestPSOPrecacheJobSetCompleted != LatestPSOPrecacheJobSet)
+			{
+				BoostPSOPriority(NewPSOPrecachePriority, MaterialPSOPrecacheRequestIDs);
+			}
+			PSOPrecacheRequestPriority = NewPSOPrecachePriority;
 		}
-		PSOPrecacheRequestPriority = NewPSOPrecachePriority;
-	}
-	return bPrecacheStillRunning;
+		return bPrecacheStillRunning;
+	});
 #else
 	return false;
 #endif
@@ -825,34 +837,40 @@ FString FMeshEntityComponentImpl::GetFullName() const
 	return MeshComponent ? MeshComponent->GetFullName() : FString();
 }
 
-void FMeshEntityComponentImpl::PrecachePSOs() 
+void FMeshEntityComponentImpl::PrecachePSOs()
 {
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 	if (bGEnableMeshComponentPSOSupport)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FMeshEntityComponentImpl::PrecachePSOs);
-
-		// Clear the current request data
-		MaterialPSOPrecacheRequestIDs.Empty();
-		PSOPrecacheRequestPriority = EPSOPrecachePriority::Medium;
-
-		// Collect the data from the derived classes
-		FPSOPrecacheParams PSOPrecacheParams;
-		SetupPrecachePSOParams(PSOPrecacheParams);
-
-		FMaterialInterfacePSOPrecacheParamsList PSOPrecacheDataArray;
-		CollectPSOPrecacheData(PSOPrecacheParams, PSOPrecacheDataArray);
-
-		// Set priority
-		for (FMaterialInterfacePSOPrecacheParams& Params : PSOPrecacheDataArray)
+		// Reached from mesh_component initialization inside a closed Verse transaction.
+		// The atomic writes and async compile kicks below are AutoRTFM hazards there and cannot roll back on abort.
+		// Defer to commit: outside a transaction this runs immediately, inside one only if the initialization commits.
+		AutoRTFM::OnCommit([this]
 		{
-			Params.Priority = PSOPrecacheRequestPriority;
-		}
+			TRACE_CPUPROFILER_EVENT_SCOPE(FMeshEntityComponentImpl::PrecachePSOs);
 
-		FGraphEventArray GraphEvents;
-		PrecacheMaterialPSOs(PSOPrecacheDataArray, MaterialPSOPrecacheRequestIDs, GraphEvents);
+			// Clear the current request data
+			MaterialPSOPrecacheRequestIDs.Empty();
+			PSOPrecacheRequestPriority = EPSOPrecachePriority::Medium;
 
-		RequestRecreateRenderStateWhenPSOPrecacheFinished(GraphEvents);
+			// Collect the data from the derived classes
+			FPSOPrecacheParams PSOPrecacheParams;
+			SetupPrecachePSOParams(PSOPrecacheParams);
+
+			FMaterialInterfacePSOPrecacheParamsList PSOPrecacheDataArray;
+			CollectPSOPrecacheData(PSOPrecacheParams, PSOPrecacheDataArray);
+
+			// Set priority
+			for (FMaterialInterfacePSOPrecacheParams& Params : PSOPrecacheDataArray)
+			{
+				Params.Priority = PSOPrecacheRequestPriority;
+			}
+
+			FGraphEventArray GraphEvents;
+			PrecacheMaterialPSOs(PSOPrecacheDataArray, MaterialPSOPrecacheRequestIDs, GraphEvents);
+
+			RequestRecreateRenderStateWhenPSOPrecacheFinished(GraphEvents);
+		});
 	}
 #endif
 }
