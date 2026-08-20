@@ -95,6 +95,7 @@ private:
 	void UpdateViewExtent() const;
 	FVector2D ShapeToLocal(const FGeometry& Geometry, const FVector2f& Pos) const;
 	FVector2f LocalToShape(const FGeometry& Geometry, const FVector2D& LocalPos) const;
+	FVector2D ClampToPlot(const FGeometry& Geometry, const FVector2D& LocalPos) const;
 	int32 HitTestVertex(const FGeometry& Geometry, const FVector2D& LocalPos) const;
 	int32 HitTestEdge(const FGeometry& Geometry, const FVector2D& LocalPos) const;
 	void ShowContextMenu(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, int32 HitIndex);
@@ -1343,6 +1344,16 @@ FVector2f SNiagaraRibbonShapeCanvas::LocalToShape(const FGeometry& Geometry, con
 	return FVector2f((float)Delta.X / HalfSize * ViewExtent, -(float)Delta.Y / HalfSize * ViewExtent);
 }
 
+FVector2D SNiagaraRibbonShapeCanvas::ClampToPlot(const FGeometry& Geometry, const FVector2D& LocalPos) const
+{
+	// Mouse capture lets the cursor travel well beyond the widget, so bound positions to the drawn grid.
+	const FVector2D Origin = GetPlotOrigin(Geometry);
+	const double Size = (double)GetPlotSize(Geometry);
+	return FVector2D(
+		FMath::Clamp(LocalPos.X, Origin.X, Origin.X + Size),
+		FMath::Clamp(LocalPos.Y, Origin.Y, Origin.Y + Size));
+}
+
 int32 SNiagaraRibbonShapeCanvas::HitTestVertex(const FGeometry& Geometry, const FVector2D& LocalPos) const
 {
 	UNiagaraRibbonRendererProperties* Props = GetProperties();
@@ -1413,7 +1424,7 @@ void SNiagaraRibbonShapeCanvas::ShowContextMenu(const FGeometry& MyGeometry, con
 	}
 
 	const FVector2D LocalPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
-	const FVector2f ShapePos = LocalToShape(MyGeometry, LocalPos);
+	const FVector2f ShapePos = LocalToShape(MyGeometry, ClampToPlot(MyGeometry, LocalPos));
 	TWeakPtr<SNiagaraRibbonShapeEditor> WeakEditor = Owner;
 
 	FMenuBuilder MenuBuilder(/*bShouldCloseWindowAfterMenuSelection=*/true, nullptr);
@@ -1770,7 +1781,7 @@ FReply SNiagaraRibbonShapeCanvas::OnMouseMove(const FGeometry& MyGeometry, const
 		return FReply::Handled().ReleaseMouseCapture();
 	}
 
-	Props->CustomVertices[DraggingVertex].Position = LocalToShape(MyGeometry, LocalPos);
+	Props->CustomVertices[DraggingVertex].Position = LocalToShape(MyGeometry, ClampToPlot(MyGeometry, LocalPos));
 	Owner->RegenerateNormalsIfAuto();
 	Owner->RegenerateTextureVIfAuto();
 	Owner->NotifyPostChange(EPropertyChangeType::Interactive);
