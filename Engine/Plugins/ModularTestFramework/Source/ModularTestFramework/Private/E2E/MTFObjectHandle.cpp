@@ -166,15 +166,6 @@ UObject* FMTFObjectHandle::ResolveBase(UWorld* TargetWorld) const
 		}
 	}
 
-	// Returns a live object by original path even when the path itself no longer resolves (reparent); proven load-bearing by a join-in-progress reparent test.
-	if (UObject* Cached = UE::MTF::Private::FMTFHandleResolveCache::Get().Lookup(ServerObjectPath, TargetWorld))
-	{
-		if (UE::MTF::Private::IsLiveForHandleResolve(Cached))
-		{
-			return Cached;
-		}
-	}
-
 	UE::Net::FNetIDVariant EffectiveNetID = NetID;
 	if (!EffectiveNetID.IsValid())
 	{
@@ -190,6 +181,16 @@ UObject* FMTFObjectHandle::ResolveBase(UWorld* TargetWorld) const
 		{
 			UE::MTF::Private::FMTFHandleResolveCache::Get().Cache(ServerObjectPath, Resolved);
 			return Resolved;
+		}
+	}
+
+	// Fallback for when net identity does not resolve: returns a live object by original path even when the path itself no longer resolves (reparent).
+	// Must stay below the net-identity attempt - a detached client mirror stays live until GC, so a cached entry outlives its replication.
+	if (UObject* Cached = UE::MTF::Private::FMTFHandleResolveCache::Get().Lookup(ServerObjectPath, TargetWorld))
+	{
+		if (UE::MTF::Private::IsLiveForHandleResolve(Cached))
+		{
+			return Cached;
 		}
 	}
 

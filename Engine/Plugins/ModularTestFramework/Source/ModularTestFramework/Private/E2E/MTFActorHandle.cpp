@@ -85,21 +85,22 @@ AActor* FActorHandle::ResolveBase(UWorld* TargetWorld) const
 		}
 	}
 
-	// Returns a live actor by original path even when the path itself no longer resolves (reparent); proven load-bearing by a join-in-progress reparent test.
-	if (UObject* Cached = UE::MTF::Private::FMTFHandleResolveCache::Get().Lookup(ServerActorPath, TargetWorld))
-	{
-		if (AActor* CachedActor = Cast<AActor>(Cached); UE::MTF::Private::IsLiveForHandleResolve(CachedActor))
-		{
-			return CachedActor;
-		}
-	}
-
 	if (NetID.IsValid())
 	{
 		if (AActor* Resolved = Cast<AActor>(UE::MTF::Private::ResolveUObjectFromNetIDInWorld(NetID, TargetWorld)))
 		{
 			UE::MTF::Private::FMTFHandleResolveCache::Get().Cache(ServerActorPath, Resolved);
 			return Resolved;
+		}
+	}
+
+	// Fallback for when net identity does not resolve: returns a live actor by original path even when the path itself no longer resolves (reparent).
+	// Must stay below the net-identity attempt, or a cached entry pins an actor that is no longer the replicated one.
+	if (UObject* Cached = UE::MTF::Private::FMTFHandleResolveCache::Get().Lookup(ServerActorPath, TargetWorld))
+	{
+		if (AActor* CachedActor = Cast<AActor>(Cached); UE::MTF::Private::IsLiveForHandleResolve(CachedActor))
+		{
+			return CachedActor;
 		}
 	}
 
