@@ -50,6 +50,12 @@ namespace ModularVehicleBase
 	  * newest destroyed particle, which is the failure the retry exists to prevent.
 	  */
 	constexpr float PhysicsRootRebindTimeoutSeconds = 2.0f;
+
+	// Default on; exists only so the old behaviour can be restored for comparison.
+	static bool bRebindLODFocalPoint = true;
+	static FAutoConsoleVariableRef CVarRebindLODFocalPoint(TEXT("p.ModularVehicle.RebindLODFocalPoint"),
+		bRebindLODFocalPoint,
+		TEXT("When the root particle is rebound, also re-register the physics replication LOD focal point. Fixes the LOD focal registration going stale on paths where the root particle changes (e.g. skeletal-mesh vehicle physics), which otherwise forces every replication target into the LOD outer zone and degrades it to PredictiveInterpolation."));
 }
 
 UModularVehicleBaseComponent::UModularVehicleBaseComponent(const FObjectInitializer& ObjectInitializer)
@@ -399,6 +405,19 @@ void UModularVehicleBaseComponent::RebindPhysicsRoot()
 
 				UE_LOGF(LogModularBase, Log, "RebindPhysicsRoot: network physics component repointed at physics object %p (root %ls).",
 					NetworkPhysicsObject, *RootPrimComp->GetName());
+
+				// The LOD focal point resolves from the same physics object, but is only registered on initial
+				// registration and possession change. Left stale, ApplyPhysicsReplicationLOD takes the outer zone
+				// and rewrites RepMode to PredictiveInterpolation. Registers without unregistering the old handle,
+				// which is not recoverable here; the LOD prunes entries whose particles no longer resolve.
+				if (ModularVehicleBase::bRebindLODFocalPoint
+					&& Owner->GetLocalRole() == ENetRole::ROLE_AutonomousProxy)
+				{
+					// Verbose because the tick retries this once per frame until the module tree populates.
+					Owner->RegisterAsFocalPointInPhysicsReplicationLOD();
+					UE_LOGF(LogModularBase, Verbose, "RebindPhysicsRoot: re-registered LOD focal point at physics object %p.",
+						NetworkPhysicsObject);
+				}
 			}
 		}
 	}
