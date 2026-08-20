@@ -145,7 +145,7 @@ private:
 	FCache Caches[(int32)EVulkanPipelineBinaryCacheType::Count];
 	std::atomic<uint64> TotalCacheSize{ 0 };
 	FPipelineKey GlobalKey;
-	FString CacheFolder;
+	const FString CacheFolder;
 	double LastSaveTime = 0.0;
 	bool bEnabled = false;
 	int32 GraphicPipelineLibraryLinkingMode = 1;

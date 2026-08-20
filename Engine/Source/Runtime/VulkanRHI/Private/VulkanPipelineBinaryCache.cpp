@@ -95,6 +95,7 @@ static constexpr uint32 GVulkanPipelineBinaryCacheVersion = 2;  // v2: binaries 
 
 FVulkanPipelineBinaryCacheManager::FVulkanPipelineBinaryCacheManager(FVulkanDevice& InDevice)
 	: Device(InDevice)
+	, CacheFolder(FPaths::ProjectSavedDir() / TEXT("RHICache") / GVulkanRHI->GetName())
 {
 	FMemory::Memzero(GlobalKey);
 }
@@ -175,8 +176,6 @@ void FVulkanPipelineBinaryCacheManager::InitAndLoad()
 	}
 	GlobalKey = FPipelineKey(VulkanGlobalKey);
 	UE_LOGF(LogVulkanRHI, Display, "FVulkanPipelineBinaryCacheManager: device global key is %ls", *BytesToHex(GlobalKey.Key, GlobalKey.KeySize));
-
-	CacheFolder = FPaths::ProjectSavedDir() / TEXT("VulkanPipelineBinaries");
 
 	PruneStaleCacheFiles();
 
