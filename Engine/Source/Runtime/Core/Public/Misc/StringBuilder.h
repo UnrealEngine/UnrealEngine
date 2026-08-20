@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Concepts/CompatibleCharType.h"
 #include "Containers/StringFwd.h" // IWYU pragma: export
 #include "Containers/StringView.h"
 #include "CoreTypes.h"
@@ -404,7 +405,7 @@ public:
 	 */
 	template <typename FmtType, typename... Types
 		UE_REQUIRES(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithCharType>::Value)>
-	BuilderType& Appendf(const FmtType& Fmt, Types... Args)
+	UE_REWRITE BuilderType& Appendf(const FmtType& Fmt, Types... Args)
 	{
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to Appendf.");
 		return AppendfImpl(*this, (const CharType*)Fmt, Forward<Types>(Args)...);
@@ -416,6 +417,12 @@ public:
 	 * @param Fmt A format string that specifies how to format the additional arguments. Refer to standard printf format.
 	 */
 	CORE_API BuilderType& AppendV(const CharType* Fmt, va_list Args);
+
+	template <UE::CCompatibleCharType<CharType> FmtType>
+	UE_REWRITE BuilderType& AppendV(const FmtType* Fmt, va_list Args)
+	{
+		return AppendV((const CharType*)Fmt, Args);
+	}
 
 private:
 	CORE_API static BuilderType& VARARGS AppendfImpl(BuilderType& Self, const CharType* Fmt, ...);
