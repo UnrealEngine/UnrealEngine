@@ -883,6 +883,14 @@ namespace HordeServer.Agents
 		public List<string> View { get; set; } = new List<string>();
 
 		/// <summary>
+		/// Whether AutoSDK is enabled. An empty view means AutoSDK is disabled (see <see cref="None"/>),
+		/// NOT "sync everything" - callers must not treat a non-null config as enabled. This matches the
+		/// semantics of <see cref="Merge"/> and <see cref="Equals(AutoSdkConfig, AutoSdkConfig)"/>, which
+		/// both treat an empty view as equivalent to null.
+		/// </summary>
+		public bool IsEnabled => View.Count > 0;
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
 		public AutoSdkConfig()

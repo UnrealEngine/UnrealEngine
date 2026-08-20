@@ -29,7 +29,7 @@ namespace HordeServer.VersionControl.Perforce
 			{
 				autoSdkConfig = AutoSdkConfig.Merge(autoSdkConfig, pool.AutoSdkConfig);
 			}
-			if (autoSdkConfig == null)
+			if (autoSdkConfig?.IsEnabled != true)
 			{
 				return null;
 			}
@@ -46,6 +46,14 @@ namespace HordeServer.VersionControl.Perforce
 		/// <returns></returns>
 		public static AgentWorkspaceInfo? GetAutoSdkWorkspace(this IAgent agent, PerforceCluster cluster, AutoSdkConfig autoSdkConfig)
 		{
+			// An empty view means AutoSDK is disabled, not "sync everything". Guard here as well as at the call
+			// sites; passing an empty view through would produce a workspace with no filter, which
+			// ManagedWorkspace treats as a request to sync the entire depot.
+			if (!autoSdkConfig.IsEnabled)
+			{
+				return null;
+			}
+
 			foreach (AutoSdkWorkspace autoSdk in cluster.AutoSdk)
 			{
 				if (autoSdk.Stream != null && autoSdk.Properties.All(x => agent.Properties.Contains(x)))
@@ -246,8 +254,11 @@ namespace HordeServer.VersionControl.Perforce
 				workspaces.UnionWith(pool.Workspaces);
 			}
 
+			// Note the IsEnabled test rather than a null check: pools with no AutoSDK contributors resolve to
+			// AutoSdkConfig.None, which is non-null but has an empty view. Treating that as enabled would attach
+			// an unfiltered AutoSDK workspace to every conform for the pool.
 			AutoSdkConfig? autoSdkConfig = GetAutoSdkConfig(pools);
-			if (autoSdkConfig != null)
+			if (autoSdkConfig?.IsEnabled == true)
 			{
 				foreach (string? clusterName in workspaces.Select(x => x.Cluster).Distinct().ToList())
 				{
@@ -289,7 +300,7 @@ namespace HordeServer.VersionControl.Perforce
 			List<IPoolConfig> pools = await poolService.GetPoolsAsync(agent, DateTime.UtcNow - TimeSpan.FromSeconds(10.0), cancellationToken);
 
 			AutoSdkConfig? autoSdkConfig = GetAutoSdkConfig(pools);
-			if (autoSdkConfig == null)
+			if (autoSdkConfig?.IsEnabled != true)
 			{
 				return null;
 			}
@@ -320,7 +331,7 @@ namespace HordeServer.VersionControl.Perforce
 				}
 			}
 
-			if (autoSdkConfig == null)
+			if (autoSdkConfig?.IsEnabled != true)
 			{
 				return null;
 			}

@@ -424,7 +424,10 @@ namespace HordeServer.Agents.Pools
 			}
 			if (options.AutoSdkConfig != null)
 			{
-				if (options.AutoSdkConfig == AutoSdkConfig.None)
+				// An empty view means AutoSDK is disabled; unset the field rather than storing it. Tested via
+				// IsEnabled rather than reference equality against AutoSdkConfig.None, so that a separately
+				// constructed empty config is normalized the same way as the singleton.
+				if (!options.AutoSdkConfig.IsEnabled)
 				{
 					updates.Add(Builders<PoolDocumentV1>.Update.Unset(x => x.AutoSdkConfig!));
 				}

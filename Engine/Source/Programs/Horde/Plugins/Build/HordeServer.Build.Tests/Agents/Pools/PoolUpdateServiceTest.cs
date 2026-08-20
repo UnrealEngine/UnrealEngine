@@ -1,10 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Horde.Agents;
+using EpicGames.Horde.Agents.Pools;
 using HordeServer.Agents;
 using HordeServer.Agents.Pools;
 using HordeServer.Projects;
 using HordeServer.Streams;
+using HordeServer.VersionControl.Perforce;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -153,6 +155,150 @@ public class PoolUpdateServiceTest : BuildTestSetup
 		agent = await agent.TryTerminateSessionAsync(); // Make agent status = stopped
 		Assert.IsNotNull(agent);
 		return agent;
+	}
+
+	private const string AutoSdkStream = "//Test/AutoSdk";
+
+	/// <summary>
+	/// Configures a single stream whose agent types all point at the test pool, with the given useAutoSdk value, plus a
+	/// Perforce cluster offering an AutoSDK stream. Returns an agent in the pool.
+	/// </summary>
+	private async Task<IAgent> CreateAutoSdkScenarioAsync(bool? useAutoSdk, ConfigVersion version, List<string>? autoSdkView = null)
+	{
+		PoolId poolId = _pool.Id;
+
+		// Under V0/V1 the pool has to live in the database rather than config: GetConfigsAsync returns both sources
+		// with no dedup, and PoolService.GetPoolLookupAsync would then throw on the duplicate id. Removing the config
+		// pool without replacing it would leave the agent in a pool that no longer resolves, so the assertions below
+		// would pass against an empty workspace set.
+		if (version < ConfigVersion.PoolsInConfigFiles)
+		{
+			await UpdateConfigAsync(config =>
+			{
+				config.Version = (int)version;
+				config.Plugins.GetComputeConfig().Pools.Clear();
+			});
+			IPool dbPool = await CreatePoolViaDatabaseAsync(new PoolConfig { Id = poolId, Name = poolId.ToString(), EnableAutoscaling = true });
+			Assert.AreEqual(poolId, dbPool.Id);
+		}
+
+		await UpdateConfigAsync(config =>
+		{
+			config.Version = (int)version;
+
+			BuildConfig buildConfig = config.Plugins.GetBuildConfig();
+			buildConfig.PerforceClusters.Clear();
+			buildConfig.PerforceClusters.Add(new PerforceCluster
+			{
+				Name = PerforceCluster.DefaultName,
+				// No Properties, so this matches any agent
+				AutoSdk = [new AutoSdkWorkspace { Name = "AutoSDK", Stream = AutoSdkStream }]
+			});
+
+			buildConfig.Projects.Clear();
+			buildConfig.Projects.Add(new ProjectConfig
+			{
+				Streams =
+				[
+					new StreamConfig
+					{
+						WorkspaceTypes = new Dictionary<string, WorkspaceConfig>
+						{
+							["ws1"] = new WorkspaceConfig { Identifier = "ws1", UseAutoSdk = useAutoSdk, AutoSdkView = autoSdkView }
+						},
+						AgentTypes = new Dictionary<string, AgentConfig>
+						{
+							["at1"] = new AgentConfig { Pool = _pool.Id, Workspace = "ws1" }
+						}
+					}
+				]
+			});
+		});
+
+		if (version < ConfigVersion.PoolsInConfigFiles)
+		{
+			await _pus.UpdatePoolsAsync(CancellationToken.None);
+		}
+
+		return await CreateAgentAsync(_pool);
+	}
+
+	private async Task<HashSet<AgentWorkspaceInfo>> GetConformWorkspacesAsync(IAgent agent)
+	{
+		BuildConfig buildConfig = ServiceProvider.GetRequiredService<IOptionsMonitor<BuildConfig>>().CurrentValue;
+		HashSet<AgentWorkspaceInfo> workspaces = await PoolService.GetWorkspacesAsync(agent, Clock.UtcNow, buildConfig, CancellationToken.None);
+
+		// The stream's workspace type must always resolve, otherwise assertions that no AutoSDK workspace was attached
+		// would pass against an empty set.
+		Assert.IsTrue(workspaces.Any(x => x.Identifier == "ws1"));
+		return workspaces;
+	}
+
+	/// <summary>
+	/// A pool whose contributing workspace types all disable AutoSDK must not get an AutoSDK workspace in its conform
+	/// set. Regression test: the no-contributor case resolves to AutoSdkConfig.None, which is non-null with an empty
+	/// view, and the conform gate used to test only for null. That attached an unfiltered AutoSDK workspace, which
+	/// ManagedWorkspace interprets as a request to sync the entire depot.
+	/// </summary>
+	[TestMethod]
+	public async Task GetWorkspaces_WithAutoSdkDisabled_DoesNotAttachAutoSdkAsync()
+	{
+		IAgent agent = await CreateAutoSdkScenarioAsync(useAutoSdk: false, ConfigVersion.PoolsInConfigFiles);
+
+		HashSet<AgentWorkspaceInfo> workspaces = await GetConformWorkspacesAsync(agent);
+
+		// Filter on Stream: AgentWorkspaceInfo.GetHashCode deliberately ignores View, so set membership is not a safe
+		// way to assert on this.
+		Assert.IsFalse(workspaces.Any(x => x.Stream == AutoSdkStream));
+	}
+
+	/// <summary>
+	/// The config-file and legacy database pool paths must agree on whether AutoSDK is attached. Before the fix these
+	/// diverged: the database round-trip unset the empty AutoSdkConfig field so it read back as null, while the
+	/// config-file path kept the non-null AutoSdkConfig.None sentinel in memory. Migrating pools into config files is
+	/// what made the latent bug visible.
+	/// </summary>
+	[TestMethod]
+	[DataRow(ConfigVersion.Initial)]
+	[DataRow(ConfigVersion.PoolsInConfigFiles)]
+	public async Task GetWorkspaces_WithAutoSdkDisabled_IsConsistentAcrossConfigVersionsAsync(ConfigVersion version)
+	{
+		IAgent agent = await CreateAutoSdkScenarioAsync(useAutoSdk: false, version);
+
+		HashSet<AgentWorkspaceInfo> workspaces = await GetConformWorkspacesAsync(agent);
+
+		Assert.IsFalse(workspaces.Any(x => x.Stream == AutoSdkStream));
+	}
+
+	/// <summary>
+	/// Guards against over-correcting into "AutoSDK never attaches": a workspace type that enables AutoSDK must still
+	/// get the workspace, with its view preserved.
+	/// </summary>
+	[TestMethod]
+	public async Task GetWorkspaces_WithAutoSdkEnabled_AttachesAutoSdkWithViewAsync()
+	{
+		IAgent agent = await CreateAutoSdkScenarioAsync(useAutoSdk: true, ConfigVersion.PoolsInConfigFiles, autoSdkView: ["Platform/Sdk/..."]);
+
+		HashSet<AgentWorkspaceInfo> workspaces = await GetConformWorkspacesAsync(agent);
+
+		AgentWorkspaceInfo? autoSdk = workspaces.FirstOrDefault(x => x.Stream == AutoSdkStream);
+		Assert.IsNotNull(autoSdk);
+		CollectionAssert.AreEqual(new List<string> { "Platform/Sdk/..." }, autoSdk.View?.ToList());
+	}
+
+	/// <summary>
+	/// An unset useAutoSdk defaults to enabled, and with no view configured it falls back to syncing the whole depot.
+	/// </summary>
+	[TestMethod]
+	public async Task GetWorkspaces_WithAutoSdkUnset_AttachesFullAutoSdkAsync()
+	{
+		IAgent agent = await CreateAutoSdkScenarioAsync(useAutoSdk: null, ConfigVersion.PoolsInConfigFiles);
+
+		HashSet<AgentWorkspaceInfo> workspaces = await GetConformWorkspacesAsync(agent);
+
+		AgentWorkspaceInfo? autoSdk = workspaces.FirstOrDefault(x => x.Stream == AutoSdkStream);
+		Assert.IsNotNull(autoSdk);
+		CollectionAssert.AreEqual(new List<string> { "..." }, autoSdk.View?.ToList());
 	}
 
 	[TestMethod]

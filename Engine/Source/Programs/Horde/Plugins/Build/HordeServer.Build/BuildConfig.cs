@@ -27,6 +27,7 @@ using HordeServer.Projects;
 using HordeServer.Streams;
 using HordeServer.Utilities;
 using HordeServer.VersionControl.Perforce;
+using Microsoft.Extensions.Logging;
 
 #pragma warning disable CA2227 // Change x to be read-only by removing the property setter
 
@@ -283,10 +284,10 @@ namespace HordeServer
 				artifactTypeConfig.PostLoad(Acl);
 			}
 
-			UpdateWorkspacesForPools(configOptions.Plugins);
+			UpdateWorkspacesForPools(configOptions.Plugins, configOptions.Logger);
 		}
 
-		void UpdateWorkspacesForPools(IEnumerable<IPluginConfig> plugins)
+		void UpdateWorkspacesForPools(IEnumerable<IPluginConfig> plugins, ILogger? logger)
 		{
 			// Try to get the compute config, and skip if it isn't configured
 			ComputeConfig computeConfig = plugins.OfType<ComputeConfig>().First();
@@ -294,6 +295,9 @@ namespace HordeServer
 			// Lookup table of pool id to workspaces
 			Dictionary<PoolId, AutoSdkConfig> poolToAutoSdkView = new Dictionary<PoolId, AutoSdkConfig>();
 			Dictionary<PoolId, List<AgentWorkspaceInfo>> poolToAgentWorkspaces = new Dictionary<PoolId, List<AgentWorkspaceInfo>>();
+
+			// Agent types that ask for AutoSDK, tracked so we can warn about pools where the workspace types disagree
+			Dictionary<PoolId, string> poolToAutoSdkAgentType = new Dictionary<PoolId, string>();
 
 			// Populate the workspace list from the current stream
 			foreach (StreamConfig streamConfig in Streams)
@@ -323,6 +327,8 @@ namespace HordeServer
 							AutoSdkConfig? existingAutoSdkConfig;
 							poolToAutoSdkView.TryGetValue(agentType.Pool, out existingAutoSdkConfig);
 							poolToAutoSdkView[agentType.Pool] = AutoSdkConfig.Merge(autoSdkConfig, existingAutoSdkConfig);
+
+							poolToAutoSdkAgentType.TryAdd(agentType.Pool, $"{streamConfig.Id}:{agentTypePair.Key}");
 						}
 					}
 				}
@@ -343,6 +349,14 @@ namespace HordeServer
 				if (!poolToAutoSdkView.TryGetValue(pool.Id, out newAutoSdkConfig))
 				{
 					newAutoSdkConfig = AutoSdkConfig.None;
+				}
+
+				// At least one agent type asked for AutoSDK but the merged view for the pool is empty, so nothing will
+				// be synced. Jobs for that agent type will run without an SDK, which usually surfaces much later as a
+				// confusing build error, so surface the config mismatch here instead.
+				if (!newAutoSdkConfig.IsEnabled && poolToAutoSdkAgentType.TryGetValue(pool.Id, out string? autoSdkAgentType))
+				{
+					logger?.LogWarning("Agent type {AgentType} requests AutoSDK but pool {PoolId} resolved to an empty AutoSDK view; jobs will run without an AutoSDK workspace", autoSdkAgentType, pool.Id);
 				}
 
 				pool.Workspaces = newWorkspaces;
