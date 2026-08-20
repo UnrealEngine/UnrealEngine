@@ -12,7 +12,7 @@ class UCustomizableObjectNodeRemapPins;
 
 FText UCONodeBoolPerPlatform::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("BoolPerPlatform_NodeTitle", "Bool Per Platform");
+	return LOCTEXT("BoolPerPlatform_NodeTitle", "Bool Per-Platform");
 }
 
 
