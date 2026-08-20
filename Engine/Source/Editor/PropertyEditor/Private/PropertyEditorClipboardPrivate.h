@@ -1,10 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
+#include "Misc/Optional.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointerFwd.h"
 #include "UObject/NameTypes.h"

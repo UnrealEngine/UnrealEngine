@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Misc/OptionalFwd.h"
+#include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 

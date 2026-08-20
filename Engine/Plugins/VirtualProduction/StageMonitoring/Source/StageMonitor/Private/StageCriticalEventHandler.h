@@ -6,6 +6,7 @@
 #include "Containers/Map.h"
 #include "Math/Range.h"
 #include "Misc/Guid.h"
+#include "Misc/Optional.h"
 
 struct FCriticalStateProviderMessage;
 

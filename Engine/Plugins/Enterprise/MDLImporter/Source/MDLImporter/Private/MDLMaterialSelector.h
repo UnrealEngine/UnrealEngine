@@ -4,6 +4,7 @@
 
 
 #include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
 
 namespace Mat { class IMaterialFactory; }
 

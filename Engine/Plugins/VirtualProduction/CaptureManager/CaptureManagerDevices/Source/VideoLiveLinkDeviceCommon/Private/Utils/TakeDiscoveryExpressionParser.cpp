@@ -5,6 +5,7 @@
 #include "Containers/Map.h"
 #include "Containers/Array.h"
 #include "Containers/StringView.h"
+#include "Misc/Optional.h"
 
 const FString FTakeDiscoveryExpressionParser::SlateNameToken = TEXT("<Slate>");
 const FString FTakeDiscoveryExpressionParser::TakeNumberToken = TEXT("<Take>");

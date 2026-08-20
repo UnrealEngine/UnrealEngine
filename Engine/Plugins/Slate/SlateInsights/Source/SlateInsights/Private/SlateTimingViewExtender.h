@@ -4,6 +4,7 @@
 
 #include "Insights/ITimingViewExtender.h"
 #include "SlateTimingViewSession.h" // IWYU pragma: keep
+#include "Templates/UniquePtr.h"
 
 namespace TraceServices { class IAnalysisSession; }
 namespace UE::Insights::Timing { class ITimingViewSession; }

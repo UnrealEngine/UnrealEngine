@@ -12,6 +12,7 @@
 #endif
 
 #include "Containers/StringConv.h"
+#include "Serialization/Archive.h"
 
 #include <algorithm>
 #include <charconv>
