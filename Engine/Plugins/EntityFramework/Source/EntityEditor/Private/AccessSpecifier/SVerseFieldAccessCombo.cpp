@@ -25,14 +25,6 @@ namespace UE::EntityEditor::AccessSpecifier
 				? Enum->GetDisplayNameTextByValue(static_cast<int64>(Value))
 				: FText::AsCultureInvariant(TEXT("(unknown)"));
 		}
-
-		// Public and EpicInternal are the only levels this panel can commit to a Field row today.
-		// Internal and Scoped appear in the dropdown for discoverability but are greyed out and
-		// non-selectable until their Field-row serialization lands.
-		bool IsAccessLevelImplemented(EVerseAccessLevel Value)
-		{
-			return Value == EVerseAccessLevel::Public || Value == EVerseAccessLevel::EpicInternal;
-		}
 	}
 
 	void SVerseFieldAccessCombo::Construct(const FArguments& InArgs)
@@ -44,6 +36,8 @@ namespace UE::EntityEditor::AccessSpecifier
 		Options.Add(MakeShared<EVerseAccessLevel>(EVerseAccessLevel::Public));
 		Options.Add(MakeShared<EVerseAccessLevel>(EVerseAccessLevel::Internal));
 		Options.Add(MakeShared<EVerseAccessLevel>(EVerseAccessLevel::Scoped));
+		Options.Add(MakeShared<EVerseAccessLevel>(EVerseAccessLevel::Protected));
+		Options.Add(MakeShared<EVerseAccessLevel>(EVerseAccessLevel::Private));
 		if (Storage && AllScopesAllowEpicInternal(*Storage, Targets))
 		{
 			Options.Add(MakeShared<EVerseAccessLevel>(EVerseAccessLevel::EpicInternal));
@@ -130,15 +124,9 @@ namespace UE::EntityEditor::AccessSpecifier
 	TSharedRef<SWidget> SVerseFieldAccessCombo::OnGenerateOptionWidget(TSharedPtr<EVerseAccessLevel> Value) const
 	{
 		const EVerseAccessLevel Resolved = Value.IsValid() ? *Value : EVerseAccessLevel::Public;
-		const bool bImplemented = ComboLocals::IsAccessLevelImplemented(Resolved);
-		// Grey the not-yet-supported levels and explain why on hover
 		return SNew(STextBlock)
 			.Text(ComboLocals::FormatEnumValue(Resolved))
-			.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
-			.IsEnabled(bImplemented)
-			.ToolTipText(bImplemented
-				? FText::GetEmpty()
-				: LOCTEXT("AccessLevelComingSoon_Tooltip", "This access level will be available in a future release."));
+			.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"));
 	}
 
 	void SVerseFieldAccessCombo::OnComboSelectionChanged(TSharedPtr<EVerseAccessLevel> NewSelection, ESelectInfo::Type SelectInfo)
@@ -152,13 +140,7 @@ namespace UE::EntityEditor::AccessSpecifier
 		{
 			return;
 		}
-		if (!ComboLocals::IsAccessLevelImplemented(*NewSelection))
-		{
-			// If access level is not yet implemented, gnore the pick and restore
-			// the dropdown highlight to the committed value.
-			RefreshFromStorage();
-			return;
-		}
+
 		FScopedTransaction Transaction(LOCTEXT("EditFieldAccessTransaction", "Edit Field Access Specifier"));
 		ApplyAccess(*Storage, Targets, Verb, *NewSelection);
 	}
