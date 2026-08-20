@@ -2400,6 +2400,13 @@ TEST_CASE_METHOD(FWaitThreadedHttpFixture, "Requests with different priorities w
 		});
 		HttpRequestRunning->ProcessRequest();
 
+		int32 retries = 0;
+		while (HttpModule->GetHttpManager().GetHttpStats().RequestsInFlight == 0 // Make sure it's taken the only concurrent slot
+				&& retries++ < 10000) // And make sure we don't loop forever if something's really wrong
+		{
+			FPlatformProcess::Sleep(0.001f);
+		}
+
 		TSharedRef<IHttpRequest> HttpRequestWithNormalPriority = CreateRequest();
 		HttpRequestWithNormalPriority->SetURL(UrlToTestMethods());
 		HttpRequestWithNormalPriority->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread);
@@ -2440,7 +2447,7 @@ TEST_CASE_METHOD(FWaitThreadedHttpFixture, "Requests with different priorities w
 		});
 		HttpRequestWithLowPriority->ProcessRequest();
 
-		FPlatformProcess::Sleep(1); // Make sure the first request started
+		FPlatformProcess::Sleep(1); // Give the http thread a chance to record the queue stat
 
 		FHttpStats HttpStats = HttpModule->GetHttpManager().GetHttpStats();
 		CHECK(HttpStats.RequestsInQueue == 3);
