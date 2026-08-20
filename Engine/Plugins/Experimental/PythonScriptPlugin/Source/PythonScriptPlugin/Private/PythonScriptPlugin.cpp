@@ -43,6 +43,7 @@
 #include "String/Find.h"
 
 #if WITH_EDITOR
+#include "Editor.h"
 #include "EditorSupportDelegates.h"
 #include "EditorUtilities/EditorPythonExecuter.h"
 #include "DesktopPlatformModule.h"
@@ -1267,6 +1268,7 @@ bool FPythonScriptPlugin::InitializePython()
 
 #if WITH_EDITOR
 		FEditorSupportDelegates::PrepareToCleanseEditorObject.AddRaw(this, &FPythonScriptPlugin::OnPrepareToCleanseEditorObject);
+		FEditorDelegates::PrePIEEnded.AddRaw(this, &FPythonScriptPlugin::OnPIEEnd);
 #endif	// WITH_EDITOR
 	}
 
@@ -1533,6 +1535,7 @@ void FPythonScriptPlugin::ShutdownPython()
 
 #if WITH_EDITOR
 	FEditorSupportDelegates::PrepareToCleanseEditorObject.RemoveAll(this);
+	FEditorDelegates::PrePIEEnded.RemoveAll(this);
 #endif	// WITH_EDITOR
 
 #if WITH_EDITOR
@@ -2193,6 +2196,39 @@ void FPythonScriptPlugin::OnPreGarbageCollect()
 void FPythonScriptPlugin::OnPrepareToCleanseEditorObject(UObject* InObject)
 {
 	FPyReferenceCollector::Get().PurgeUnrealObjectReferences(InObject, true);
+}
+
+void FPythonScriptPlugin::OnPIEEnd(const bool bIsSimulating)
+{
+	if (!GEditor)
+	{
+		return;
+	}
+
+	// Purge Python references to actors/levels in the dying PIE world(s) before EndPlayMap tears them
+	// down, otherwise FPyReferenceCollector keeps the whole PIE World alive and GC leak-checks ensure.
+	// PlayWorld->GetLevels() already includes World Partition cells and Level Instance sub-levels, so
+	// there's no need to separately resolve their (different) outer UWorld to reach their actors.
+	for (const FWorldContext& Context : GEditor->GetWorldContexts())
+	{
+		UWorld* PlayWorld = Context.World();
+		if (Context.WorldType != EWorldType::PIE || !PlayWorld)
+		{
+			continue;
+		}
+
+		TArray<const UObject*, TInlineAllocator<16>> ObjectsToPurge;
+		ObjectsToPurge.Add(PlayWorld);
+		for (ULevel* Level : PlayWorld->GetLevels())
+		{
+			if (Level)
+			{
+				ObjectsToPurge.Add(Level);
+			}
+		}
+
+		FPyReferenceCollector::Get().PurgeUnrealObjectReferences(ObjectsToPurge, /*bIncludeInnerObjects*/true);
+	}
 }
 
 void FPythonScriptPlugin::PopulatePythonFileContextMenu(UToolMenu* InMenu)
