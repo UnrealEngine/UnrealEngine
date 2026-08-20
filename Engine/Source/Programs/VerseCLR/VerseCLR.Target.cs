@@ -21,6 +21,7 @@ public class VerseCLRTarget : TargetRules
 
 		SolutionDirectory = "Verse";
 		LaunchModuleName = "VerseCLR";
+		ExtraModuleNames.Add("VerseBenchmarkNative");
 
 		// Lean and mean
 		bBuildDeveloperTools = false;
