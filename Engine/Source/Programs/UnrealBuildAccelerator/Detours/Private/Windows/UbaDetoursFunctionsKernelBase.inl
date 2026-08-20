@@ -205,6 +205,9 @@ BOOL Detoured_DuplicateHandle(HANDLE hSourceProcessHandle, HANDLE hSourceHandle,
 
 	auto newDh = new DetouredHandle(dh.type);
 	newDh->trueHandle = targetHandle;
+	newDh->backendFileMapping = dh.backendFileMapping;
+	if (newDh->backendFileMapping)
+		InterlockedIncrement(&newDh->backendFileMapping->refCount);
 	newDh->dirTableOffset = dh.dirTableOffset;
 	newDh->fileObject = dh.fileObject;
 	if (FileObject* fo = dh.fileObject)
@@ -2294,6 +2297,22 @@ HANDLE Detoured_CreateFileMappingW(HANDLE hFile, LPSECURITY_ATTRIBUTES lpFileMap
 		trueHandle = dh.trueHandle;
 	}
 
+	// Anonymous sections created by Windows tools must use UBA's POSIX mapping backend under
+	// Wine. Passing these through Wine while file-backed sections use UbaFileMapping.inl creates
+	// incompatible mapping domains; placeholder aliases can then publish stale contents.
+	u64 maxSize = ToLargeInteger(dwMaximumSizeHigh, dwMaximumSizeLow).QuadPart;
+	if (g_sharedMemoryFileMappingBackend.linuxBackend && trueHandle == INVALID_HANDLE_VALUE && !lpFileMappingAttributes && !lpName && flProtect == PAGE_READWRITE && maxSize)
+	{
+		Logger logger;
+		FileMappingHandle handle = g_sharedMemoryFileMappingBackend.Create(logger, flProtect, maxSize, nullptr, TC("Anonymous Win32 mapping"));
+		if (!handle.IsValid())
+			return nullptr;
+		auto detouredHandle = new DetouredHandle(HandleType_FileMapping);
+		detouredHandle->backendFileMapping = new BackendFileMapping(handle, maxSize);
+		SetLastError(ERROR_SUCCESS);
+		return makeDetouredHandle(detouredHandle);
+	}
+
 	TimerScope ts(g_kernelStats.createFileMapping);
 	HANDLE mappingHandle = True_CreateFileMappingW(trueHandle, lpFileMappingAttributes, flProtect, dwMaximumSizeHigh, dwMaximumSizeLow, lpName);
 	if (!mappingHandle)
@@ -2351,6 +2370,49 @@ HANDLE Detoured_OpenFileMappingW(DWORD dwDesiredAccess, BOOL bInheritHandle, LPC
 auto& g_specialViewsLock = *new ReaderWriterLock();
 auto& g_specialViews = *new List<SharedMemoryView>();
 
+// The Win32 unmap APIs identify a view by address, while the POSIX implementation in
+// UbaFileMapping.inl also needs its size and whether it replaced a placeholder.
+struct BackendFileMappingView { u64 size; bool isPlaceholder; };
+auto& g_backendFileMappingViewsLock = *new ReaderWriterLock();
+auto& g_backendFileMappingViews = *new UnorderedMap<void*, BackendFileMappingView>();
+
+void TrackBackendFileMappingView(void* address, u64 size, bool isPlaceholder)
+{
+	if (!g_sharedMemoryFileMappingBackend.linuxBackend)
+		return;
+	SCOPED_WRITE_LOCK(g_backendFileMappingViewsLock, lock);
+	UBA_FOR_ASSERT(auto insres =) g_backendFileMappingViews.try_emplace(address, BackendFileMappingView{size, isPlaceholder});
+	UBA_ASSERT(insres.second);
+}
+
+bool TryUnmapBackendFileMappingView(void* address, bool preservePlaceholder, BOOL& result)
+{
+	BackendFileMappingView view;
+	{
+		SCOPED_WRITE_LOCK(g_backendFileMappingViewsLock, lock);
+		auto it = g_backendFileMappingViews.find(address);
+		if (it == g_backendFileMappingViews.end())
+			return false;
+		view = it->second;
+		g_backendFileMappingViews.erase(it);
+	}
+
+	bool success;
+	if (view.isPlaceholder)
+	{
+		success = g_sharedMemoryFileMappingBackend.UnmapPlaceholder(address, view.size, view.size, nullptr, 0);
+		if (success && preservePlaceholder)
+			success = g_sharedMemoryFileMappingBackend.ReservePlaceholder(address, view.size) == address;
+	}
+	else
+	{
+		Logger logger;
+		success = g_sharedMemoryFileMappingBackend.Unmap(logger, address, view.size, TC("Anonymous Win32 mapping"), false);
+	}
+	SetLastError(success ? ERROR_SUCCESS : ERROR_INVALID_ADDRESS);
+	result = success;
+	return true;
+}
 
 LPVOID Detoured_MapViewOfFileEx(HANDLE hFileMappingObject, DWORD dwDesiredAccess, DWORD dwFileOffsetHigh, DWORD dwFileOffsetLow, SIZE_T dwNumberOfBytesToMap, LPVOID lpBaseAddress)
 {
@@ -2359,6 +2421,26 @@ LPVOID Detoured_MapViewOfFileEx(HANDLE hFileMappingObject, DWORD dwDesiredAccess
 	if (isDetouredHandle(hFileMappingObject))
 	{
 		auto& dh = asDetouredHandle(hFileMappingObject);
+		if (BackendFileMapping* backendFileMapping = dh.backendFileMapping)
+		{
+			if (lpBaseAddress)
+			{
+				SetLastError(ERROR_INVALID_ADDRESS);
+				return nullptr;
+			}
+			u64 offset = ToLargeInteger(dwFileOffsetHigh, dwFileOffsetLow).QuadPart;
+			if (offset >= backendFileMapping->size || (dwNumberOfBytesToMap && dwNumberOfBytesToMap > backendFileMapping->size - offset))
+			{
+				SetLastError(ERROR_INVALID_PARAMETER);
+				return nullptr;
+			}
+			u64 size = dwNumberOfBytesToMap ? dwNumberOfBytesToMap : backendFileMapping->size - offset;
+			Logger logger;
+			void* res = g_sharedMemoryFileMappingBackend.Map(logger, backendFileMapping->handle, dwDesiredAccess, offset, size, false);
+			if (res)
+				TrackBackendFileMappingView(res, size, false);
+			return res;
+		}
 		if (dh.fileObject)
 		{
 			u64 offset = ToLargeInteger(dwFileOffsetHigh, dwFileOffsetLow).QuadPart;
@@ -2472,6 +2554,22 @@ PVOID Detoured_MapViewOfFile3(HANDLE FileMapping, HANDLE Process, PVOID BaseAddr
 	if (isDetouredHandle(FileMapping))
 	{
 		auto& dh = asDetouredHandle(FileMapping);
+		if (BackendFileMapping* backendFileMapping = dh.backendFileMapping)
+		{
+			if (Process != GetCurrentProcess() || AllocationType != MEM_REPLACE_PLACEHOLDER ||
+				(PageProtection != PAGE_READONLY && PageProtection != PAGE_WRITECOPY) ||
+				ExtendedParameters || ParameterCount || Offset >= backendFileMapping->size || ViewSize > backendFileMapping->size - Offset)
+			{
+				SetLastError(ERROR_INVALID_PARAMETER);
+				return nullptr;
+			}
+
+			MemoryMapType type = PageProtection == PAGE_WRITECOPY ? MemoryMapType_CopyOnWrite : MemoryMapType_ReadOnly;
+			void* res = g_sharedMemoryFileMappingBackend.MapPlaceholder(backendFileMapping->handle, type, BaseAddress, 0, ViewSize, Offset, ViewSize);
+			if (res)
+				TrackBackendFileMappingView(res, ViewSize, true);
+			return res;
+		}
 		trueHandle = dh.trueHandle;
 		if (dh.fileObject)
 		{
@@ -2500,6 +2598,8 @@ PVOID Detoured_MapViewOfFile3(HANDLE FileMapping, HANDLE Process, PVOID BaseAddr
 			view.DetachMemory();
 
 			void* res = success ? BaseAddress : nullptr;
+			if (res)
+				TrackBackendFileMappingView(res, ViewSize, true);
 			DEBUG_LOG_TRUE(L"MapViewOfFile3", L"%llu (offs %llu size %llu)%s %s (%s) -> 0x%llx", uintptr_t(FileMapping), Offset, ViewSize, ((PageProtection & PAGE_WRITECOPY) ? L" CoW" : L"ReadOnly"), fi.originalName, HandleToName(FileMapping), uintptr_t(res));
 			return res;
 		}
@@ -2521,6 +2621,9 @@ BOOL Detoured_FlushViewOfFile(LPCVOID lpBaseAddress, SIZE_T dwNumberOfBytesToFlu
 BOOL Detoured_UnmapViewOfFileEx(PVOID lpBaseAddress, ULONG UnmapFlags)
 {
 	DETOURED_CALL(UnmapViewOfFileEx);
+	BOOL result;
+	if (TryUnmapBackendFileMappingView(lpBaseAddress, false, result))
+		return result;
 
 	if (g_useLazyCow)
 		UnregisterLazyCowRange((u8*)lpBaseAddress);
@@ -4530,6 +4633,10 @@ PVOID Detoured_VirtualAlloc2FromApp(HANDLE Process, PVOID BaseAddress, SIZE_T Si
 BOOL Detoured_UnmapViewOfFile2(HANDLE Process, PVOID BaseAddress, ULONG UnmapFlags)
 {
 	DETOURED_CALL(UnmapViewOfFile2);
+	UBA_ASSERT(Process == GetCurrentProcess());
+	BOOL result;
+	if (TryUnmapBackendFileMappingView(BaseAddress, (UnmapFlags & MEM_PRESERVE_PLACEHOLDER) != 0, result))
+		return result;
 	auto res = True_UnmapViewOfFile2(Process, BaseAddress, UnmapFlags);
 	//DEBUG_LOG_TRUE(L"UnmapViewOfFile2", L"0x%llx -> %ls", uintptr_t(BaseAddress), ToString(res)); // Spammy since SharedMemoryAllocator use it
 	return res;

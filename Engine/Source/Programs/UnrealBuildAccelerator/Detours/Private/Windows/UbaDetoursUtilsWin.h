@@ -43,6 +43,15 @@ namespace uba
 		// Std handle types must be last
 	};
 
+	struct BackendFileMapping
+	{
+		BackendFileMapping(FileMappingHandle h, u64 s) : handle(h), size(s) {}
+
+		// Shared by duplicated Win32 handles; the backend handle closes with the last reference.
+		FileMappingHandle handle;
+		u64 size;
+		u32 refCount = 1;
+	};
 
 	struct DetouredHandle
 	{
@@ -52,6 +61,7 @@ namespace uba
 		DetouredHandle(HandleType t, HANDLE th = INVALID_HANDLE_VALUE) : trueHandle(th), type(t) {}
 
 		HANDLE trueHandle;
+		BackendFileMapping* backendFileMapping = nullptr;
 		DirTableOffset dirTableOffset;
 		HandleType type;
 

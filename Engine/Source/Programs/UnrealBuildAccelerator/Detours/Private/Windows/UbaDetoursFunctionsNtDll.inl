@@ -2673,6 +2673,18 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 	FileObject* fo = dh.fileObject;
 	if (!fo)
 	{
+		if (BackendFileMapping* backendFileMapping = dh.backendFileMapping)
+		{
+			bool success = true;
+			if (!InterlockedDecrement(&backendFileMapping->refCount))
+			{
+				Logger logger;
+				success = g_sharedMemoryFileMappingBackend.Close(logger, backendFileMapping->handle, TC("Anonymous Win32 mapping"));
+				delete backendFileMapping;
+			}
+			delete& dh;
+			return success ? STATUS_SUCCESS : STATUS_UNSUCCESSFUL;
+		}
 		auto res = closeTrueHandle(true);
 		if (dh.type < HandleType_StdErr) // TODO: We leak std handles if duplicated.. but ignore for now
 			delete& dh;
