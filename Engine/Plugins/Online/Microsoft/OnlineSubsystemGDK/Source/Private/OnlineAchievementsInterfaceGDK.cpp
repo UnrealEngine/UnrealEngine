@@ -10,6 +10,7 @@
 #include "OnlineAsyncTaskManagerGDK.h"
 #include "AsyncTasks/OnlineAsyncTaskGDKWriteAchievements.h"
 #include "AsyncTasks/OnlineAsyncTaskGDKQueryAchievements.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 #include "Misc/CString.h"
@@ -22,6 +23,12 @@
 #include "Microsoft/HideMicrosoftPlatformTypes.h"
 
 #define TEST_ACHIEVEMENTS			0
+
+TAutoConsoleVariable<bool> CVarXboxAchievementProgressEnabled(
+	TEXT("xb.achievementProgressEnabled"),
+	true,
+	TEXT("When true, reports partial progress for Xbox 2017 achievements. When false, achievement progress is only 0 or 100."),
+	ECVF_Default);
 
 FOnlineAchievementsGDK::FOnlineAchievementsGDK(FOnlineSubsystemGDK* InSubsystem)
 	: GDKSubsystem(InSubsystem)
@@ -250,7 +257,19 @@ void FOnlineAchievementsGDK::HandleQueryGDKAchievementComplete(const FUniqueNetI
 			// Copy over id
 
 			OnlineAchievement.Id = GetAchievementNameFromId(FCString::Atoi(UTF8_TO_TCHAR(GDKAchievement.id)));
-			OnlineAchievement.Progress = (GDKAchievement.progressState == XblAchievementProgressState::Achieved) ? 100 : 0;
+			if (GDKAchievement.progressState == XblAchievementProgressState::Achieved)
+			{
+				OnlineAchievement.Progress = 100;
+			}
+			else if (CVarXboxAchievementProgressEnabled.GetValueOnAnyThread() && GDKSubsystemAchievements->AchievementMode == EGDKAchievementMode::Mode2017 && GDKAchievement.progression.requirementsCount == 1 && GDKAchievement.progression.requirements != nullptr)
+			{
+				// With achievements 2017, there should only be one requirement and the value is always 0-100 but we'll check and clamp just to be safe.
+				OnlineAchievement.Progress = FMath::Clamp(FCString::Atoi(UTF8_TO_TCHAR(GDKAchievement.progression.requirements[0].currentProgressValue)), 0, 100);
+			}
+			else
+			{
+				OnlineAchievement.Progress = 0;
+			}
 			AchievementsForPlayer.Add(OnlineAchievement);
 			FOnlineAchievementDesc Desc;
 
