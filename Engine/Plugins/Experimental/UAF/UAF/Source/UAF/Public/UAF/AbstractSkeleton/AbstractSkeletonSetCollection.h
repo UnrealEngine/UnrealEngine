@@ -59,6 +59,7 @@ public:
 	// UObject implementation
 #if WITH_EDITOR
 	virtual void PostLoad() override;
+	virtual void PostEditUndo() override;
 #endif
 	virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	

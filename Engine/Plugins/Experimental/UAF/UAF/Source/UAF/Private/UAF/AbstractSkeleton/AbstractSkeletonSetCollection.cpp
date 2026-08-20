@@ -48,6 +48,13 @@ void UAbstractSkeletonSetCollection::PostLoad()
 #endif // WITH_EDITORONLY_DATA
 }
 
+void UAbstractSkeletonSetCollection::PostEditUndo()
+{
+	Super::PostEditUndo();
+
+	OnSetsChanged.Broadcast();
+}
+
 #endif // WITH_EDITOR
 
 void UAbstractSkeletonSetCollection::PostDuplicate(bool bDuplicateForPIE)
