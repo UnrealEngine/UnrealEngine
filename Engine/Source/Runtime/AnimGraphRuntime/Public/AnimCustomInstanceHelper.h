@@ -265,22 +265,29 @@ public:
 				}
 			}
 		
-			if (AnimInstance)
+			// Unbinding can happen while the component is being torn down, for example when Sequencer
+			// restores pre-animated state as PIE shuts down: by then the play world has been cleaned up
+			// and the component unregistered, so it no longer has a world. Evaluating the graph in that
+			// state achieves nothing and anim nodes are not required to cope with a null world.
+			if (InSkeletalMeshComponent->GetWorld() != nullptr)
 			{
-				const TArray<UAnimInstance*>& LinkedInstances = const_cast<const USkeletalMeshComponent*>(InSkeletalMeshComponent)->GetLinkedAnimInstances();
-				for (UAnimInstance* LinkedInstance : LinkedInstances)
+				if (AnimInstance)
 				{
-					// Sub anim instances are always forced to do a parallel update 
-					LinkedInstance->UpdateAnimation(0.0f, false, UAnimInstance::EUpdateAnimationFlag::ForceParallelUpdate);
+					const TArray<UAnimInstance*>& LinkedInstances = const_cast<const USkeletalMeshComponent*>(InSkeletalMeshComponent)->GetLinkedAnimInstances();
+					for (UAnimInstance* LinkedInstance : LinkedInstances)
+					{
+						// Sub anim instances are always forced to do a parallel update
+						LinkedInstance->UpdateAnimation(0.0f, false, UAnimInstance::EUpdateAnimationFlag::ForceParallelUpdate);
+					}
+
+					AnimInstance->UpdateAnimation(0.0f, false);
 				}
 
-				AnimInstance->UpdateAnimation(0.0f, false);
+				// Update space bases to reset it back to ref pose
+				InSkeletalMeshComponent->RefreshBoneTransforms();
+				InSkeletalMeshComponent->RefreshFollowerComponents();
+				InSkeletalMeshComponent->UpdateComponentToWorld();
 			}
-
-			// Update space bases to reset it back to ref pose
-			InSkeletalMeshComponent->RefreshBoneTransforms();
-			InSkeletalMeshComponent->RefreshFollowerComponents();
-			InSkeletalMeshComponent->UpdateComponentToWorld();
 		}
 
 		// if not game world, don't clean this up

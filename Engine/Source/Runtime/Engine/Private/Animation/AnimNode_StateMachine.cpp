@@ -34,6 +34,24 @@ DECLARE_CYCLE_STAT(TEXT("StateMachine SetState"), Stat_StateMachineSetState, STA
 
 static const FName DefaultAnimGraphName("AnimGraph");
 
+// State entry times are stamped with the world time, but the graph can be updated while the owning
+// component no longer has a world: Sequencer force-ticks the graph when restoring Control Rig
+// pre-animated state on PIE shutdown, after the play world has already been cleaned up and the
+// component unregistered. Fall back to zero rather than dereferencing a null world, which leaves
+// transition de-bouncing behaving as though no state had been entered recently.
+static double GetStateMachineWorldTimeSeconds(const FAnimationBaseContext& Context)
+{
+	if (const UObject* AnimInstanceObject = Context.AnimInstanceProxy->GetAnimInstanceObject())
+	{
+		if (const UWorld* World = AnimInstanceObject->GetWorld())
+		{
+			return World->GetTimeSeconds();
+		}
+	}
+
+	return 0.0;
+}
+
 //////////////////////////////////////////////////////////////////////////
 // FAnimationActiveTransitionEntry
 
@@ -773,7 +791,7 @@ bool FAnimNode_StateMachine::FindValidTransition(const FAnimationUpdateContext& 
 		}
 	}
 
-	const double WorldTime = Context.AnimInstanceProxy->GetAnimInstanceObject()->GetWorld()->GetTimeSeconds();
+	const double WorldTime = GetStateMachineWorldTimeSeconds(Context);
 
 	const int32 NumTransitions = StateInfo.Transitions.Num();
 	for (int32 TransitionIndex = 0; TransitionIndex < NumTransitions; ++TransitionIndex)
@@ -1220,7 +1238,7 @@ void FAnimNode_StateMachine::SetState(const FAnimationBaseContext& Context, int3
 		SetStateInternal(NewStateIndex);
 
 		// Record entry time for potential de-bouncing
-		LastStateEntryTime[CurrentState] = Context.AnimInstanceProxy->GetAnimInstanceObject()->GetWorld()->GetTimeSeconds();
+		LastStateEntryTime[CurrentState] = GetStateMachineWorldTimeSeconds(Context);
 
 		// Clear any currently cached blend weights for asset player nodes.
 		// This stops any zero length blends holding on to old weights
