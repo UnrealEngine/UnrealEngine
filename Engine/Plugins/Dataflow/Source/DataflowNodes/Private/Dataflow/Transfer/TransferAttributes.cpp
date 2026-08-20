@@ -613,12 +613,21 @@ bool FTransferAttributes::TransferUsingInpaint(FDynamicMesh3& InOutTargetMesh, c
 		return bSucceeded;
 	}
 
-	// For each vertex proxy: gather constraints from the matched vertices, solve, and write back the result.
+	// The energy matrix and its factorization depend only on the mesh connectivity and the fixed-vertex
+	// set, both of which are the same for every proxy. Precompute them once so each proxy's solve only
+	// has to vary the channel count and the fixed values.
 	FInpaintVertexValuesOptions Options;
 	Options.bUseIntrinsicLaplacian = bUseIntrinsicLaplacian;
 	Options.bUseParallel = bUseParallel;
 	Options.Progress = Progress;
 
+	FInpaintSolver Solver;
+	if (!Solver.Precompute(InOutTargetMesh, FixedVertices, Options))
+	{
+		return false;
+	}
+
+	// For each vertex proxy: gather constraints from the matched vertices, solve, and write back the result.
 	for (FVertexProxy& Proxy : VertexProxies)
 	{
 		FInpaintGather Gather(FixedVertices);
@@ -627,7 +636,7 @@ bool FTransferAttributes::TransferUsingInpaint(FDynamicMesh3& InOutTargetMesh, c
 		if (Gather.NumChannels > 0)
 		{
 			TArray<FInpaintVertexValueEntry> Solved;
-			if (!InpaintVertexValues(InOutTargetMesh, Gather.NumChannels, FixedVertices, Gather.Constraints, Options, Solved))
+			if (!Solver.Solve(Gather.NumChannels, Gather.Constraints, Solved))
 			{
 				bSucceeded = false;
 				continue;
