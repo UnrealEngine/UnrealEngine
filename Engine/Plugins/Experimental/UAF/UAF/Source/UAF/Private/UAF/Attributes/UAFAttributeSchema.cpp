@@ -614,10 +614,13 @@ void UUAFAttributeSchema::Init(TNonNullPtr<const UAbstractSkeletonSetBinding> Bi
 	}
 
 	// Fill region 9: the mesh bone index for each skeleton bone. Empty when there is no skeletal mesh.
-	for (int32 SkeletonBoneIndex = 0; SkeletonBoneIndex < NumSkeletonToMeshIndices; ++SkeletonBoneIndex)
+	if (SkeletalMeshRefSkeleton)
 	{
-		const FName BoneName = SkeletonRefSkeleton.GetBoneName(SkeletonBoneIndex);
-		new (&SkeletonToMeshIndices[SkeletonBoneIndex]) FMeshPoseBoneIndex(SkeletalMeshRefSkeleton->FindBoneIndex(BoneName));
+		for (int32 SkeletonBoneIndex = 0; SkeletonBoneIndex < NumSkeletonToMeshIndices; ++SkeletonBoneIndex)
+		{
+			const FName BoneName = SkeletonRefSkeleton.GetBoneName(SkeletonBoneIndex);
+			new (&SkeletonToMeshIndices[SkeletonBoneIndex]) FMeshPoseBoneIndex(SkeletalMeshRefSkeleton->FindBoneIndex(BoneName));
+		}
 	}
 
 	// Build the default value bundle for each named set, and with it the retarget modes in region 8
