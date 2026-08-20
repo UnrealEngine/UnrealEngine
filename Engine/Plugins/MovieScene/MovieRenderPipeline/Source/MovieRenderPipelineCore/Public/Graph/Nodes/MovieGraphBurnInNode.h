@@ -141,6 +141,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_LayerNameFormat : 1;
+
+	/** If true, generate only one burn-in pass across all render layers and cameras for this output-node instance. */
+	UPROPERTY()
+	bool bRenderOnlyOnce = false;
 	
 	/**
 	 * The name of the output that is associated with this burn-in (eg, "JPG"). Will be used as the instance name for the node, so it should be
