@@ -1830,7 +1830,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			if (Target.WindowsPlatform.Compiler.IsClang())
+			if (Target.WindowsPlatform.Compiler.IsClang() || Target.WindowsPlatform.bAllowRadLinker)
 			{
 				Arguments.Add("/Brepro");
 			}
@@ -2513,6 +2513,12 @@ namespace UnrealBuildTool
 				if (!ProjectFileGenerator.bGenerateProjectFiles)
 				{
 					CompileAction.WriteResponseFile(Graph);
+				}
+
+				// Must be added after the response file is created so it remains on the command line.
+				if (Target.WindowsPlatform.bAllowRadObj)
+				{
+					CompileAction.Arguments.Add("/radobj");
 				}
 
 				// Must be added after response file is created just to make sure it ends up on the command line and not in the response file
@@ -3273,11 +3279,14 @@ namespace UnrealBuildTool
 			{
 				// Saves space in type table in pdb
 				Arguments.Add("/RAD_PDB_HASH_TYPE_NAMES:lenient");
-				Arguments.Add("/RAD_SHARED_THREAD_POOL");
-				//Arguments.Add("/RAD_WRITE_TEMP_FILES");
 
-				// Speeds up linking - TODO: disabled because of windows issues
-				//Arguments.Add("/rad_large_pages");
+				// Make radlinkers aware of each other to not over saturate with threads
+				Arguments.Add("/RAD_SHARED_THREAD_POOL");
+
+				if (Target.WindowsPlatform.bAllowRadObj)
+				{
+					Arguments.Add("/RAD_COBJ_ONE_SHOT");
+				}
 
 				// Speeds up linking. We don't want this enabled on shipping since it will affect security
 				if (!LinkEnvironment.bIsBuildingDLL && !LinkEnvironment.bIsBuildingLibrary && LinkEnvironment.Configuration != CppConfiguration.Shipping)
@@ -3864,7 +3873,7 @@ namespace UnrealBuildTool
 		public static string GetVCIncludePaths(UnrealTargetPlatform Platform, WindowsCompiler Compiler, WindowsCompiler ToolChain, string? CompilerVersion, string? ToolchainVersion, ILogger Logger)
 		{
 			// Make sure we've got the environment variables set up for this target
-			VCEnvironment EnvVars = VCEnvironment.Create(Compiler, ToolChain, Platform, UnrealArch.X64, CompilerVersion, ToolchainVersion, null, null, false, false, Logger);
+			VCEnvironment EnvVars = VCEnvironment.Create(Compiler, ToolChain, Platform, UnrealArch.X64, CompilerVersion, ToolchainVersion, null, null, false, false, false, Logger);
 
 			// Also add any include paths from the INCLUDE environment variable.  MSVC is not necessarily running with an environment that
 			// matches what UBT extracted from the vcvars*.bat using SetEnvironmentVariablesFromBatchFile().  We'll use the variables we

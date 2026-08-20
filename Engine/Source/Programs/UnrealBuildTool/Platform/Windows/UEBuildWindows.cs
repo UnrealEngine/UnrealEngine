@@ -442,6 +442,14 @@ namespace UnrealBuildTool
 		public bool bAllowRadLinker { get; set; } = false;
 
 		/// <summary>
+		/// True if we should have uba output radlinker specific compressed obj files (does not work with -nouba)
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings", "bAllowRadObj")]
+		[XmlConfigFile(Category = "WindowsPlatform")]
+		[CommandLine("-RadObj")]
+		public bool bAllowRadObj { get; set; } = false;
+
+		/// <summary>
 		/// The specific Windows SDK version to use. This may be a specific version number (for example, "8.1", "10.0" or "10.0.10150.0"), or the string "Latest", to select the newest available version.
 		/// By default, and if it is available, we use the Windows SDK version indicated by WindowsPlatform.DefaultWindowsSdkVersion (otherwise, we use the latest version).
 		/// </summary>
@@ -979,6 +987,10 @@ namespace UnrealBuildTool
 		internal WindowsTargetRules(TargetRules Target)
 		{
 			this.Target = Target;
+			if (!UEBuildPlatform.IsPlatformInGroup(Target.Platform, UnrealPlatformGroup.Windows))
+			{
+				bAllowRadObj = false; // Right now only windows support these objects
+			}
 		}
 	}
 
@@ -1156,7 +1168,7 @@ namespace UnrealBuildTool
 		[SupportedOSPlatform("windows")]
 		protected virtual VCEnvironment CreateVCEnvironment(TargetRules Target)
 		{
-			return VCEnvironment.Create(Target.WindowsPlatform.Compiler, Target.WindowsPlatform.ToolChain, Platform, Target.WindowsPlatform.Architecture, Target.WindowsPlatform.CompilerVersion, Target.WindowsPlatform.ToolchainVersion, Target.WindowsPlatform.WindowsSdkVersion, null, Target.WindowsPlatform.bUseCPPWinRT, Target.WindowsPlatform.bAllowRadLinker, Logger);
+			return VCEnvironment.Create(Target.WindowsPlatform.Compiler, Target.WindowsPlatform.ToolChain, Platform, Target.WindowsPlatform.Architecture, Target.WindowsPlatform.CompilerVersion, Target.WindowsPlatform.ToolchainVersion, Target.WindowsPlatform.WindowsSdkVersion, null, Target.WindowsPlatform.bUseCPPWinRT, Target.WindowsPlatform.bAllowRadLinker, Target.WindowsPlatform.bAllowRadObj, Logger);
 		}
 
 		/// <summary>
@@ -1322,10 +1334,17 @@ namespace UnrealBuildTool
 				}
 			}
 
-			// RadLink can never link LTCG targets using msvc compiler (custom obj file format)
-			if (Target.bAllowLTCG && Target.WindowsPlatform.Compiler.IsMSVC())
+			// RadLink does not support linking LTCG targets (todo is to implement llvm ltcg but not supported yet. msvc format is not open)
+			if (Target.bAllowLTCG || !Target.Architecture.bIsX64)
 			{
+				Target.WindowsPlatform.bAllowRadObj = false;
 				Target.WindowsPlatform.bAllowRadLinker = false;
+			}
+
+			// If using rad obj files we always need to use radlinker too
+			if (Target.WindowsPlatform.bAllowRadObj)
+			{
+				Target.WindowsPlatform.bAllowRadLinker = true;
 			}
 
 			Target.bCompileISPC = true;

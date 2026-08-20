@@ -948,6 +948,11 @@ namespace UnrealBuildTool
 					}
 				}
 
+				if (TargetRules != null && TargetRules.WindowsPlatform.bAllowRadObj)
+				{
+					AdditionalArguments += " /radobj";
+				}
+
 				CompileAction.CommandArguments = $"@\"{NormalizeCommandLinePath(ResponseFileName, RootPaths)}\"{AdditionalArguments}";
 				CompileAction.PrerequisiteItems.Add(ResponseFileItem);
 
