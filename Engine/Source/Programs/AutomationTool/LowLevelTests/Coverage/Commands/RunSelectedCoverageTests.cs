@@ -164,6 +164,12 @@ namespace LowLevelTests.Coverage.Commands
 				}
 			}
 
+			if (ModulesToRun.Count == 0)
+			{
+				Logger.LogInformation("Module selection narrowed to zero modules; nothing to run.");
+				return ExitCode.Success;
+			}
+
 			return RunDynamicTargetTest(RunTarget, ModulesToRun, TestsToRun, BuildTimeoutMinutes, TestTimeoutMinutes)
 				? ExitCode.Success
 				: ExitCode.Error_Unknown;
