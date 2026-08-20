@@ -106,6 +106,13 @@ void FCookProfilerManager::Shutdown()
 		}
 	}
 
+	// Close the minor tab and unregister its spawner.
+	CloseTab();
+	if (TSharedPtr<FTabManager> TabManager = TimingTabManager.Pin())
+	{
+		TabManager->UnregisterTabSpawner(FCookProfilerTabs::PackageTableTreeViewTabID);
+	}
+
 	FInsightsManager::Get()->GetSessionChangedEvent().RemoveAll(this);
 
 	// Unregister tick function.
@@ -200,8 +207,8 @@ void FCookProfilerManager::RegisterTimingProfilerLayoutExtensions(FInsightsMajor
 	MinorTabConfig.TabLabel = LOCTEXT("PackageTableTreeViewTabTitle", "Packages");
 	MinorTabConfig.TabTooltip = LOCTEXT("PackageTableTreeViewTabTitleTooltip", "Opens the Packages Tree View tab, that allows cook profiling.");
 	MinorTabConfig.TabIcon = FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.PackagesView");
-	MinorTabConfig.OnSpawnTab = FOnSpawnTab::CreateRaw(this, &FCookProfilerManager::SpawnTab_PackageTableTreeView);
-	MinorTabConfig.CanSpawnTab = FCanSpawnTab::CreateRaw(this, &FCookProfilerManager::CanSpawnTab_PackageTableTreeView);
+	MinorTabConfig.OnSpawnTab = FOnSpawnTab::CreateSP(this, &FCookProfilerManager::SpawnTab_PackageTableTreeView);
+	MinorTabConfig.CanSpawnTab = FCanSpawnTab::CreateSP(this, &FCookProfilerManager::CanSpawnTab_PackageTableTreeView);
 	MinorTabConfig.WorkspaceGroup = InOutExtender.GetWorkspaceGroup();
 
 	InOutExtender.GetLayoutExtender().ExtendLayout(FTimingProfilerTabs::StatsCountersID
@@ -224,7 +231,7 @@ TSharedRef<SDockTab> FCookProfilerManager::SpawnTab_PackageTableTreeView(const F
 			SAssignNew(PackageTableTreeView, SPackageTableTreeView, PackageTable)
 		];
 
-	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &FCookProfilerManager::OnPackageTableTreeViewTabClosed));
+	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateSP(this, &FCookProfilerManager::OnPackageTableTreeViewTabClosed));
 
 	return DockTab;
 }
@@ -251,6 +258,13 @@ void FCookProfilerManager::OnPackageTableTreeViewTabClosed(TSharedRef<SDockTab> 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FCookProfilerManager::OnWindowClosedEvent()
+{
+	CloseTab();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FCookProfilerManager::CloseTab()
 {
 	if (PackageTableTreeView.IsValid())
 	{

@@ -114,6 +114,13 @@ void FTaskGraphProfilerManager::Shutdown()
 		}
 	}
 
+	// Close the minor tab and unregister its spawner.
+	CloseTab();
+	if (TSharedPtr<FTabManager> TabManager = TimingTabManager.Pin())
+	{
+		TabManager->UnregisterTabSpawner(FTaskGraphProfilerTabs::TaskTableTreeViewTabID);
+	}
+
 	FInsightsManager::Get()->GetSessionChangedEvent().RemoveAll(this);
 
 	// Unregister tick function.
@@ -222,8 +229,8 @@ void FTaskGraphProfilerManager::RegisterTimingProfilerLayoutExtensions(FInsights
 	MinorTabConfig.TabLabel = LOCTEXT("TaskTableTreeViewTabTitle", "Tasks");
 	MinorTabConfig.TabTooltip = LOCTEXT("TaskTableTreeViewTabTitleTooltip", "Opens the Task Table Tree View tab, that allows Task Graph profiling.");
 	MinorTabConfig.TabIcon = FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.TasksView");
-	MinorTabConfig.OnSpawnTab = FOnSpawnTab::CreateRaw(this, &FTaskGraphProfilerManager::SpawnTab_TaskTableTreeView);
-	MinorTabConfig.CanSpawnTab = FCanSpawnTab::CreateRaw(this, &FTaskGraphProfilerManager::CanSpawnTab_TaskTableTreeView);
+	MinorTabConfig.OnSpawnTab = FOnSpawnTab::CreateSP(this, &FTaskGraphProfilerManager::SpawnTab_TaskTableTreeView);
+	MinorTabConfig.CanSpawnTab = FCanSpawnTab::CreateSP(this, &FTaskGraphProfilerManager::CanSpawnTab_TaskTableTreeView);
 	MinorTabConfig.WorkspaceGroup = InOutExtender.GetWorkspaceGroup();
 
 	InOutExtender.GetLayoutExtender().ExtendLayout(FTimingProfilerTabs::StatsCountersID
@@ -248,7 +255,7 @@ TSharedRef<SDockTab> FTaskGraphProfilerManager::SpawnTab_TaskTableTreeView(const
 
 	RegisterOnWindowClosedEventHandle();
 
-	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &FTaskGraphProfilerManager::OnTaskTableTreeViewTabClosed));
+	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateSP(this, &FTaskGraphProfilerManager::OnTaskTableTreeViewTabClosed));
 
 	return DockTab;
 }
@@ -501,6 +508,13 @@ void FTaskGraphProfilerManager::OnWindowClosedEvent()
 {
 	OnWindowClosedEventHandle.Reset();
 
+	CloseTab();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTaskGraphProfilerManager::CloseTab()
+{
 	if (TaskTableTreeView.IsValid())
 	{
 		TaskTableTreeView->OnClose();

@@ -79,6 +79,9 @@ private:
 
 	void RegisterTimingProfilerLayoutExtensions(FInsightsMajorTabExtender& InOutExtender);
 
+	/** Closes the Packages tab, if it is open, and shuts down its tree view. */
+	void CloseTab();
+
 private:
 	bool bIsInitialized;
 	bool bIsAvailable;
