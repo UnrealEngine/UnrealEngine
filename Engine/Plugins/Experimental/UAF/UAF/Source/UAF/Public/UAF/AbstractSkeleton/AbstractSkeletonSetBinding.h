@@ -127,7 +127,7 @@ public:
 
 	// Returns the attribute schema baked from these bindings for the specified skeletal mesh.
 	// Pass nullptr to retrieve the schema baked from the skeleton alone.
-	// Can return nullptr if these bindings have no skeleton.
+	// Can return nullptr if these bindings have no skeleton or the skeletal mesh's skeleton mismatches the set binding's skeleton.
 	// The returned schema is owned by this binding, callers must not retain it beyond the lifetime of this binding and its mesh.
 	// Thread-safe.
 	[[nodiscard]] UE_API UUAFAttributeSchema* GetOrAddAttributeSchema(const USkeletalMesh* SkeletalMesh) const;

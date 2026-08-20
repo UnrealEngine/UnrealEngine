@@ -164,6 +164,9 @@ private:
 	TMap<FSkeletonPoseBoneIndex, FMeshPoseBoneIndex> SkeletonToMeshIndicesMap;
 
 	// The source binding asset used to create this schema
+	// Note that the set binding asset may have been modified since this schema data was derived from it
+	// It is generally not safe to read data from the binding after the schema has been derived
+	// If you need data then it should be cached into the schema instead
 	TWeakObjectPtr<const UAbstractSkeletonSetBinding> BindingAsset;
 };
 
