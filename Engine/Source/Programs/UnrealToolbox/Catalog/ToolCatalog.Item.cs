@@ -2,6 +2,7 @@
 
 using System.Diagnostics;
 using EpicGames.Horde.Tools;
+using Microsoft.Extensions.Logging;
 
 #nullable enable
 
@@ -148,7 +149,18 @@ namespace UnrealToolbox
 
 			public void NotifyChanged()
 			{
-				OnItemChanged?.Invoke();
+				Delegate[] handlers = OnItemChanged?.GetInvocationList() ?? Array.Empty<Delegate>();
+				foreach (Delegate handler in handlers)
+				{
+					try
+					{
+						((Action)handler)();
+					}
+					catch (Exception ex)
+					{
+						_catalog._logger.LogWarning(ex, "Tool {ToolId} change notification failed: {Message}", Id, ex.Message);
+					}
+				}
 			}
 
 			public void Cancel()

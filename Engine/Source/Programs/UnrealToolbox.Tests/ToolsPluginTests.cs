@@ -44,7 +44,7 @@ namespace UnrealToolbox.Tests
 				},
 			};
 			FakeCatalogItem item = new FakeCatalogItem(popupMenu);
-			ToolsPlugin plugin = new ToolsPlugin(new NullToolboxPluginHost(), new FakeCatalog(item), NullLogger<ToolsPlugin>.Instance);
+			ToolsPlugin plugin = new ToolsPlugin(new NullToolboxPluginHost(), new FakeCatalog(item), new ProcessRunner(), NullLogger<ToolsPlugin>.Instance);
 			NativeMenu menu = new NativeMenu();
 
 			plugin.PopulateContextMenu(menu);
@@ -55,7 +55,7 @@ namespace UnrealToolbox.Tests
 			Assert.Null(root.Command);
 			Assert.NotNull(root.Menu);
 			Assert.Equal(3, root.Menu.Items.Count);
-			NativeMenuItem commandItem = Assert.IsType<NativeMenuItem>(root.Menu.Items[0]);
+			Assert.IsType<NativeMenuItem>(root.Menu.Items[0]);
 			Assert.IsType<NativeMenuItemSeparator>(root.Menu.Items[1]);
 			NativeMenuItem nestedItem = Assert.IsType<NativeMenuItem>(root.Menu.Items[2]);
 			Assert.NotNull(nestedItem.Menu);
@@ -81,6 +81,49 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
+		public async Task PopupCommandUsesProcessRunnerWithResolvedLaunch()
+		{
+			DirectoryInfo deployment = Directory.CreateTempSubdirectory("UnrealToolbox-ToolsPlugin-");
+			try
+			{
+				string workingDirectory = Directory.CreateDirectory(Path.Combine(deployment.FullName, "work")).FullName;
+				string executable = Path.Combine(workingDirectory, "popup-command.exe");
+				File.WriteAllText(executable, String.Empty);
+				ToolMenuItem popupMenu = new ToolMenuItem
+				{
+					Label = "Run command",
+					Command = new ToolCommand
+					{
+						FileName = "popup-command.exe",
+						WorkingDirectory = "work",
+						Arguments = new List<string> { "--mode", "two words" },
+					},
+				};
+				FakeCatalogItem item = new FakeCatalogItem(popupMenu, new DirectoryReference(deployment.FullName));
+				RecordingProcessRunner runner = new RecordingProcessRunner();
+				ToolsPlugin plugin = new ToolsPlugin(new NullToolboxPluginHost(), new FakeCatalog(item), runner, NullLogger<ToolsPlugin>.Instance);
+				NativeMenu menu = new NativeMenu();
+
+				plugin.PopulateContextMenu(menu);
+				Assert.Equal(2, menu.Items.Count);
+				NativeMenuItem commandItem = Assert.IsType<NativeMenuItem>(menu.Items[1]);
+				IAsyncRelayCommand command = Assert.IsAssignableFrom<IAsyncRelayCommand>(commandItem.Command);
+				command.Execute(null);
+				await Assert.IsAssignableFrom<Task>(command.ExecutionTask);
+
+				DetachedLaunch launch = Assert.IsType<DetachedLaunch>(runner.Launch);
+				Assert.Equal(executable, launch.Executable);
+				Assert.Equal(new[] { "--mode", "two words" }, launch.Arguments);
+				Assert.Equal(workingDirectory, launch.WorkingDirectory?.FullName);
+				Assert.Equal(1, item.OperationValidationCalls);
+			}
+			finally
+			{
+				deployment.Delete(recursive: true);
+			}
+		}
+
+		[AvaloniaFact]
 		public async Task PopupCommandRevalidatesDeploymentBeforeExecution()
 		{
 			ToolMenuItem popupMenu = new ToolMenuItem
@@ -94,6 +137,7 @@ namespace UnrealToolbox.Tests
 			NativeMenu menu = new NativeMenu();
 
 			plugin.PopulateContextMenu(menu);
+			Assert.Equal(2, menu.Items.Count);
 			NativeMenuItem commandItem = Assert.IsType<NativeMenuItem>(menu.Items[1]);
 			Assert.Equal(0, item.OperationValidationCalls);
 			item.OperationAllowed = false;
@@ -122,6 +166,7 @@ namespace UnrealToolbox.Tests
 			NativeMenu menu = new NativeMenu();
 
 			plugin.PopulateContextMenu(menu);
+			Assert.Equal(2, menu.Items.Count);
 			NativeMenuItem commandItem = Assert.IsType<NativeMenuItem>(menu.Items[1]);
 			IAsyncRelayCommand command = Assert.IsAssignableFrom<IAsyncRelayCommand>(commandItem.Command);
 			command.Execute(null);
@@ -180,8 +225,8 @@ namespace UnrealToolbox.Tests
 				{
 					throw OperationValidationException;
 				}
-				deployment = OperationAllowed ? Current : null;
-				return deployment?.Dir != null;
+				deployment = OperationAllowed && Current?.Dir != null ? Current : null;
+				return deployment != null;
 			}
 		}
 
@@ -204,12 +249,33 @@ namespace UnrealToolbox.Tests
 			public void SetPinned(ToolId id, bool pinned) { }
 		}
 
+		sealed class RecordingProcessRunner : IProcessRunner
+		{
+			public ILaunchBlock? Launch { get; private set; }
+
+			public void Start(ILaunchBlock launch) => Launch = launch;
+
+			public IAwaitableProcessHandle Start(IAwaitableLaunchBlock launch) => throw new NotSupportedException();
+		}
+
 		sealed class NullToolboxPluginHost : IToolboxPluginHost
 		{
 			public void UpdateStatus() { }
 			public void OpenToolboxPage(ToolboxPage page) { }
 			public void OpenToolsForUgs() { }
+			public void OpenPluginSettings(Type pluginType) { }
+			public IToolboxWindow ShowWindow(Control content, string title) => new NullToolboxWindow();
+			public void RevealInFileBrowser(string path) { }
 			public void ExitApplication() { }
+		}
+
+		sealed class NullToolboxWindow : IToolboxWindow
+		{
+			public void Activate() { }
+			public void Close() { }
+#pragma warning disable CS0067
+			public event Action? Closed;
+#pragma warning restore CS0067
 		}
 	}
 }

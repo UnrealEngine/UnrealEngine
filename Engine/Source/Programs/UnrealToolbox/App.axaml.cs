@@ -98,6 +98,8 @@ namespace UnrealToolbox
 				sp.GetRequiredService<ToolExtensionHostRegistry>(),
 				sp.GetRequiredService<ILoggerFactory>()));
 			serviceCollection.AddSingleton<IToolExtensionCatalog>(sp => sp.GetRequiredService<ToolExtensionCatalog>());
+			serviceCollection.AddSingleton<IProcessRunner, ProcessRunner>();
+			serviceCollection.AddSingleton(typeof(IAppDirectories<>), typeof(AppDirectories<>));
 			if (deployConfig.Current.HordeMarketplace.Enabled)
 			{
 				serviceCollection.AddSingleton<IToolMarketplace, HordeToolMarketplace>();
@@ -124,6 +126,7 @@ namespace UnrealToolbox
 			{
 				serviceCollection.AddSingleton<IToolboxPlugin, HordeAgentPlugin>();
 			}
+
 			if (deployConfig.Current.HordeProxy.Enabled)
 			{
 				serviceCollection.AddSingleton<IToolboxPlugin, HordeProxyPlugin>();
@@ -372,9 +375,9 @@ namespace UnrealToolbox
 			if (OperatingSystem.IsWindows())
 			{
 				string exeFile = Path.ChangeExtension(Assembly.GetExecutingAssembly().Location, ".exe");
-				foreach (string protocol in protocols)
+				RegisterProtocolHandlers(protocols, protocol =>
 				{
-					using (RegistryKey baseKey = Registry.CurrentUser.CreateSubKey("SOFTWARE\\Classes\\horde-artifact"))
+					using (RegistryKey baseKey = Registry.CurrentUser.CreateSubKey($"SOFTWARE\\Classes\\{protocol}"))
 					{
 						baseKey.SetValue(null, $"URL:{protocol} protocol");
 						baseKey.SetValue("URL Protocol", "");
@@ -389,9 +392,42 @@ namespace UnrealToolbox
 							commandKey.SetValue(null, $"\"{exeFile}\" -url=\"%1\" -quiet");
 						}
 					}
+				}, _logger);
+			}
+		}
+
+		internal static void RegisterProtocolHandlers(IEnumerable<string> protocols, Action<string> registerProtocol, ILogger logger)
+		{
+			HashSet<string> registered = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			foreach (string protocol in protocols)
+			{
+				// UrlProtocols is plugin-supplied and crosses into a registry write, so a malformed
+				// scheme is skipped rather than interpolated into the subkey path. First plugin to
+				// declare a scheme wins, matching the first-match URL routing.
+				if (!IsValidUrlScheme(protocol))
+				{
+					logger.LogWarning("Skipping invalid URL protocol scheme '{Protocol}' declared by a plugin.", protocol);
+					continue;
+				}
+				if (!registered.Add(protocol))
+				{
+					continue;
+				}
+
+				try
+				{
+					registerProtocol(protocol);
+				}
+				catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or System.Security.SecurityException)
+				{
+					logger.LogWarning(ex, "Unable to register URL protocol scheme '{Protocol}'.", protocol);
 				}
 			}
 		}
+
+		// A valid custom URL scheme: a letter followed by letters, digits, '+', '-', or '.' (RFC 3986 scheme
+		// syntax). Excludes empty/whitespace and path separators that would escape the intended subkey.
+		internal static bool IsValidUrlScheme(string scheme) => Uri.CheckSchemeName(scheme);
 
 		private void WaitForEvents()
 		{
@@ -657,9 +693,143 @@ namespace UnrealToolbox
 			_settingsWindow.FocusToolsSearch();
 		}
 
+		/// <inheritdoc/>
+		public void OpenPluginSettings(Type pluginType)
+		{
+			if (Dispatcher.UIThread.CheckAccess())
+			{
+				OpenPluginSettingsMainThread(pluginType);
+			}
+			else
+			{
+				Dispatcher.UIThread.Post(() => OpenPluginSettingsMainThread(pluginType));
+			}
+		}
+
+		void OpenPluginSettingsMainThread(Type pluginType)
+		{
+			if (_settingsWindow == null)
+			{
+				_settingsWindow = new SettingsWindow(_serviceProvider);
+				_settingsWindow.Closed += SettingsWindow_Closed;
+			}
+
+			_settingsWindow.ShowPluginPage(pluginType);
+			Program.BringWindowToFront(_settingsWindow);
+		}
+
+		/// <inheritdoc/>
+		public IToolboxWindow ShowWindow(Control content, string title)
+		{
+			return Dispatcher.UIThread.CheckAccess()
+				? ShowWindowMainThread(content, title)
+				: Dispatcher.UIThread.Invoke(() => ShowWindowMainThread(content, title));
+		}
+
+		// One place owns Toolbox window chrome, so a plugin never news up a bare, unbranded Window.
+		IToolboxWindow ShowWindowMainThread(Control content, string title)
+		{
+			Window window = new Window
+			{
+				Title = title,
+				Icon = _normalIcon,
+				// Minimum chrome padding so plugin content never sits flush against the window edges; content may add more.
+				Padding = new Thickness(16),
+				Content = content,
+				SizeToContent = SizeToContent.WidthAndHeight,
+				WindowStartupLocation = _settingsWindow != null ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen,
+			};
+
+			// Parent to the settings window when one is open (so it centers on it); otherwise a standalone top-level
+			// (e.g. a deep link arriving with no window open).
+			if (_settingsWindow != null)
+			{
+				window.Show(_settingsWindow);
+			}
+			else
+			{
+				window.Show();
+			}
+
+			Program.BringWindowToFront(window);
+			return new ToolboxWindow(window);
+		}
+
+		internal sealed class ToolboxWindow : IToolboxWindow
+		{
+			readonly Window _window;
+			public event Action? Closed;
+			public ToolboxWindow(Window window)
+			{
+				_window = window;
+				_window.Closed += (_, _) => Closed?.Invoke();
+			}
+			public void Activate() => RunOnUiThread(_window.Activate);
+			public void Close() => RunOnUiThread(_window.Close);
+
+			static void RunOnUiThread(Action action)
+			{
+				if (Dispatcher.UIThread.CheckAccess())
+				{
+					action();
+				}
+				else
+				{
+					Dispatcher.UIThread.Post(action);
+				}
+			}
+		}
+
 		private void SettingsWindow_Closed(object? sender, EventArgs e)
 		{
 			_settingsWindow = null;
+		}
+
+		/// <inheritdoc/>
+		/// <exception cref="ArgumentException">The path is null or empty.</exception>
+		/// <exception cref="FileNotFoundException">The path does not exist on disk.</exception>
+		/// <exception cref="PlatformNotSupportedException">The current OS has no known file-browser dispatch.</exception>
+		/// <exception cref="ProcessStartException">The OS file-browser process could not be started.</exception>
+		public void RevealInFileBrowser(string path)
+		{
+			if (String.IsNullOrEmpty(path))
+			{
+				throw new ArgumentException("Path must not be null or empty.", nameof(path));
+			}
+			if (!File.Exists(path) && !Directory.Exists(path))
+			{
+				throw new FileNotFoundException($"Cannot reveal a path that does not exist: {path}", path);
+			}
+
+			bool isWindows = OperatingSystem.IsWindows();
+			bool isMacOS = OperatingSystem.IsMacOS();
+			if (!isWindows && !isMacOS && !OperatingSystem.IsLinux())
+			{
+				throw new PlatformNotSupportedException("Revealing a path in the file browser is not supported on this OS.");
+			}
+
+			_serviceProvider.GetRequiredService<IProcessRunner>().Start(CreateRevealLaunch(path, isWindows, isMacOS));
+		}
+
+		internal static DetachedLaunch CreateRevealLaunch(string path, bool isWindows, bool isMacOS)
+		{
+			string fileBrowser = isWindows ? "explorer.exe" : isMacOS ? "open" : "xdg-open";
+			// A trailing separator survives .NET's argv-escaping as a doubled backslash, which explorer.exe's own
+			// command-line parser (not CommandLineToArgvW) mishandles by silently falling back to a default folder.
+			string target = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+			if (!File.Exists(target))
+			{
+				return new DetachedLaunch(fileBrowser, new[] { target });
+			}
+			if (isWindows)
+			{
+				return new DetachedLaunch(fileBrowser, new[] { $"/select,{target}" });
+			}
+			if (isMacOS)
+			{
+				return new DetachedLaunch(fileBrowser, new[] { "-R", target });
+			}
+			return new DetachedLaunch(fileBrowser, new[] { Path.GetDirectoryName(target)! });
 		}
 
 		private void TrayIcon_Exit(object? sender, EventArgs e)

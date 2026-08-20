@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using Avalonia.Controls;
+
 namespace UnrealToolbox
 {
 	/// <summary>
@@ -44,8 +46,49 @@ namespace UnrealToolbox
 		void OpenToolsForUgs();
 
 		/// <summary>
+		/// Opens the Toolbox settings window at a registered plugin's settings page. The type must be the plugin's
+		/// exact implementation type, and the plugin must provide a settings page.
+		/// </summary>
+		/// <param name="pluginType">The registered plugin implementation type whose settings page should open.</param>
+		void OpenPluginSettings(Type pluginType);
+
+		/// <summary>
+		/// Shows plugin-provided content in a window branded as part of Unreal Toolbox (shared app icon, title, and
+		/// styles). The host owns the window's creation, chrome, and lifetime; the plugin supplies only the content
+		/// and a title. Returns a handle the plugin uses to re-focus or close the window it asked for.
+		/// </summary>
+		IToolboxWindow ShowWindow(Control content, string title);
+
+		/// <summary>
+		/// Opens the OS file browser at the given path. The host owns OS file-browser dispatch; the plugin supplies
+		/// only the path.
+		/// </summary>
+		/// <exception cref="ArgumentException">The path is null or empty.</exception>
+		/// <exception cref="FileNotFoundException">The path does not exist on disk.</exception>
+		/// <exception cref="PlatformNotSupportedException">The current OS has no known file-browser dispatch.</exception>
+		/// <exception cref="ProcessStartException">The OS file-browser process could not be started.</exception>
+		void RevealInFileBrowser(string path);
+
+		/// <summary>
 		/// Exits the application
 		/// </summary>
 		void ExitApplication();
+	}
+
+	/// <summary>
+	/// A window the host has opened on a plugin's behalf via <see cref="IToolboxPluginHost.ShowWindow"/>. The plugin
+	/// holds this only to bring the window forward or close it — the host owns the window itself.
+	/// </summary>
+	public interface IToolboxWindow
+	{
+		/// <summary>Brings the window to the foreground. May be called from any thread.</summary>
+		void Activate();
+
+		/// <summary>Closes the window. May be called from any thread.</summary>
+		void Close();
+
+		/// <summary>Raised on the UI thread after the window closes, so the requester can release the content's
+		/// view-model.</summary>
+		event Action? Closed;
 	}
 }

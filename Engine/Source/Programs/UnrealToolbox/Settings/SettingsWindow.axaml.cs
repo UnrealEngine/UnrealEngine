@@ -141,6 +141,29 @@ namespace UnrealToolbox
 			GetRealizedToolsSettingsPage()?.SelectSourceFilter(ToolSourceKind.UnrealGameSync);
 		}
 
+		// Navigate to a plugin's settings page by its type (nav items are tagged with the plugin type's FullName).
+		// Mirrors ShowPage, but keyed on the plugin type rather than a built-in ToolboxPage.
+		public void ShowPluginPage(Type pluginType)
+		{
+			if (_serviceProvider == null)
+			{
+				return;
+			}
+
+			FANavigationViewItem? item = FindNavigationItemByTag(pluginType.FullName);
+			if (item == null)
+			{
+				Refresh();
+				item = FindNavigationItemByTag(pluginType.FullName);
+			}
+
+			if (item != null)
+			{
+				_navView.SelectedItem = item;
+				NavView_UpdateContent();
+			}
+		}
+
 		public void FocusToolsSearch()
 		{
 			GetRealizedToolsSettingsPage()?.FocusSearch();
@@ -187,9 +210,9 @@ namespace UnrealToolbox
 
 		private void NavView_UpdateContent()
 		{
-			if (_navView.SelectedItem is FANavigationViewItem nvi)
+			if (_serviceProvider != null && _navView.SelectedItem is FANavigationViewItem nvi)
 			{
-				SettingsContext context = new SettingsContext(this, _serviceProvider!);
+				SettingsContext context = new SettingsContext(this, _serviceProvider);
 
 				string? typeName = (string?)nvi.Tag;
 				if (typeName != null && _typeToPlugin.TryGetValue(typeName, out IToolboxPlugin? plugin))

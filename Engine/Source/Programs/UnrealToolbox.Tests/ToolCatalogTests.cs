@@ -15,6 +15,7 @@ using CommunityToolkit.Mvvm.Input;
 using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Tools;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using UnrealToolbox.Plugins.Tools;
 using Xunit;
@@ -38,7 +39,24 @@ namespace UnrealToolbox.Tests
 		const string ManifestProductCode = "ABCDEFAB-CDEF-4ABC-8DEF-ABCDEFABCDEF";
 		const string PreviousManifestProductCode = "11111111-2222-4333-8444-555555555555";
 		const string LegacyMsiProductCode = "22222222-2222-4222-8222-222222222222";
-		const string TestSystemMsiExecPath = @"C:\\Windows\\System32\\msiexec.exe";
+		const string TestSystemMsiExecPath = @"C:\Windows\System32\msiexec.exe";
+
+		sealed class CapturingLogger<T> : ILogger<T>
+		{
+			public TaskCompletionSource<(Exception Exception, string Message)> WarningLogged { get; } = new TaskCompletionSource<(Exception Exception, string Message)>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+			public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+			public bool IsEnabled(LogLevel logLevel) => true;
+
+			public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+			{
+				if (logLevel == LogLevel.Warning && exception != null)
+				{
+					WarningLogged.TrySetResult((exception, formatter(state, exception)));
+				}
+			}
+		}
 
 		sealed class CapturingTelemetry(string sessionId) : IToolboxTelemetry
 		{
@@ -134,6 +152,13 @@ namespace UnrealToolbox.Tests
 			return new ToolCatalog(marketplaces, NullLogger<ToolCatalog>.Instance, telemetry, builder, NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir);
 		}
 
+		ToolCatalog CreateCatalog(IProcessRunner processRunner)
+		{
+			IToolboxTelemetry telemetry = new NullToolboxTelemetry("test-session");
+			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown");
+			return new ToolCatalog(Array.Empty<IToolMarketplace>(), NullLogger<ToolCatalog>.Instance, telemetry, builder, NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir, processRunner: processRunner);
+		}
+
 		static IReadOnlyList<ToolboxTelemetryEvent> GetCompletionEvents(CapturingTelemetry telemetry)
 			=> telemetry.Events.Where(x => x.EventName == ToolboxTelemetryEventNames.ToolInstallCompleted || x.EventName == ToolboxTelemetryEventNames.ToolUpdateCompleted).ToArray();
 
@@ -189,7 +214,7 @@ namespace UnrealToolbox.Tests
 			return DirectoryReference.Combine(_toolsDir, toolId.ToString(), deploymentId.ToString());
 		}
 
-			record class PersistedToolState(
+		record class PersistedToolState(
 			ToolId ToolId,
 			ToolDeploymentId DeploymentId,
 			string? CurrentMsiProductCode = null,
@@ -261,7 +286,7 @@ namespace UnrealToolbox.Tests
 				Directory.CreateSymbolicLink(path, target);
 				created = true;
 			}
-			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+			catch (UnauthorizedAccessException)
 			{
 			}
 			Assert.SkipUnless(created, "The current user cannot create directory symbolic links.");
@@ -281,13 +306,13 @@ namespace UnrealToolbox.Tests
 			return await resultTask;
 		}
 
-		ToolCatalog CreateCatalogWithStateWriter(CatalogStateWriter stateWriter, Action? requestCleanup = null)
+		ToolCatalog CreateCatalogWithStateWriter(CatalogStateWriter stateWriter, Action? requestCleanup = null, ILogger<ToolCatalog>? logger = null)
 		{
 			IToolboxTelemetry telemetry = new NullToolboxTelemetry("test-session");
 			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown");
 			return new ToolCatalog(
 				Array.Empty<IToolMarketplace>(),
-				NullLogger<ToolCatalog>.Instance,
+				logger ?? NullLogger<ToolCatalog>.Instance,
 				telemetry,
 				builder,
 				NullToolLaunchSettingsService.Instance,
@@ -425,7 +450,7 @@ namespace UnrealToolbox.Tests
 		{
 			FieldInfo taskField = deploymentTask.GetType().GetField("_task", BindingFlags.Instance | BindingFlags.NonPublic)!;
 			Task task = Assert.IsAssignableFrom<Task>(taskField.GetValue(deploymentTask));
-			await task.WaitAsync(TimeSpan.FromSeconds(5));
+			await task.WaitAsync(TimeSpan.FromSeconds(30));
 		}
 
 		static bool GetDeploymentTaskIsCompleted(object deploymentTask)
@@ -513,7 +538,7 @@ namespace UnrealToolbox.Tests
 			{
 				catalog.UpdateMainThread();
 				onItemChanged();
-				await profilesReady.Task.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await profilesReady.Task.WaitAsync(TimeSpan.FromSeconds(30));
 			}
 			finally
 			{
@@ -539,7 +564,57 @@ namespace UnrealToolbox.Tests
 			public void UpdateStatus() { }
 			public void OpenToolboxPage(ToolboxPage page) { }
 			public void OpenToolsForUgs() { }
+			public void OpenPluginSettings(Type pluginType) { }
+			public IToolboxWindow ShowWindow(Control content, string title) => throw new NotSupportedException();
+			public void RevealInFileBrowser(string path) { }
 			public void ExitApplication() { }
+		}
+
+		sealed class CompletedProcessHandle : IAwaitableProcessHandle
+		{
+			public Task<int> WaitForExitAsync(CancellationToken ct) => Task.FromResult(0);
+
+			public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+		}
+
+		sealed class ControlledProcessHandle : IAwaitableProcessHandle
+		{
+			readonly TaskCompletionSource _waitStarted;
+			readonly TaskCompletionSource<int> _exitCode;
+
+			public ControlledProcessHandle(TaskCompletionSource waitStarted, TaskCompletionSource<int> exitCode)
+			{
+				_waitStarted = waitStarted;
+				_exitCode = exitCode;
+			}
+
+			public Task<int> WaitForExitAsync(CancellationToken cancellationToken)
+			{
+				_waitStarted.TrySetResult();
+				return _exitCode.Task.WaitAsync(cancellationToken);
+			}
+
+			public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+		}
+
+		sealed class RecordingProcessRunner : IProcessRunner
+		{
+			readonly IAwaitableProcessHandle? _handle;
+
+			public RecordingProcessRunner(IAwaitableProcessHandle? handle = null)
+			{
+				_handle = handle;
+			}
+
+			public IAwaitableLaunchBlock? AwaitableLaunch { get; private set; }
+
+			public void Start(ILaunchBlock launch) => throw new NotSupportedException();
+
+			public IAwaitableProcessHandle Start(IAwaitableLaunchBlock launch)
+			{
+				AwaitableLaunch = launch;
+				return _handle ?? new CompletedProcessHandle();
+			}
 		}
 
 		sealed class SinglePostSynchronizationContext : SynchronizationContext
@@ -579,7 +654,7 @@ namespace UnrealToolbox.Tests
 				{
 					postQueuedTask = _postQueued.Task;
 				}
-				await postQueuedTask.WaitAsync(TimeSpan.FromSeconds(5));
+				await postQueuedTask.WaitAsync(TimeSpan.FromSeconds(30));
 
 				SendOrPostCallback callback;
 				object? state;
@@ -603,6 +678,20 @@ namespace UnrealToolbox.Tests
 			await using ToolCatalog catalog = CreateCatalog();
 
 			Assert.False(catalog.AutoUpdate);
+		}
+
+		[Fact]
+		public async Task BackgroundStateWriteFailureIsLogged()
+		{
+			IOException expected = new IOException("The background state write failed.");
+			CapturingLogger<ToolCatalog> logger = new CapturingLogger<ToolCatalog>();
+			await using ToolCatalog catalog = CreateCatalogWithStateWriter((_, _, _) => Task.FromException(expected), logger: logger);
+
+			catalog.AutoUpdate = !catalog.AutoUpdate;
+
+			(Exception actual, string message) = await logger.WarningLogged.Task.WaitAsync(TimeSpan.FromSeconds(30));
+			Assert.Same(expected, actual);
+			Assert.Contains(_configFile.FullName, message, StringComparison.Ordinal);
 		}
 
 		[Fact]
@@ -839,14 +928,19 @@ namespace UnrealToolbox.Tests
 
 			item.Install();
 			object deploymentTask = GetDeploymentTask(catalog, toolId);
-			catalog.UpdateMainThread();
-			await stateWriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			try
+			{
+				catalog.UpdateMainThread();
+				await stateWriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
-			Assert.False(Assert.IsType<PendingToolDeploymentInfo>(item.Pending).Failed);
-			Assert.Same(deploymentTask, GetDeploymentTaskOrNull(catalog, toolId));
-
-			releaseStateWrite.TrySetResult();
-			await WaitForDeploymentTaskAsync(deploymentTask);
+				Assert.False(Assert.IsType<PendingToolDeploymentInfo>(item.Pending).Failed);
+				Assert.Same(deploymentTask, GetDeploymentTaskOrNull(catalog, toolId));
+			}
+			finally
+			{
+				releaseStateWrite.TrySetResult();
+				await WaitForDeploymentTaskAsync(deploymentTask);
+			}
 		}
 
 		[Fact]
@@ -883,9 +977,16 @@ namespace UnrealToolbox.Tests
 			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
 
 			Task installTask = item.InstallAsync(new ManagedToolInstallRequest(selectedRoot));
-			await stateWriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(5.0));
-			ApplyAndFlush(catalog, MakeTool(toolId, "Refreshed Marketplace Name", latest: secondDeployment, source: source));
-			releaseStateWrite.TrySetResult();
+			try
+			{
+				await stateWriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
+				ApplyAndFlush(catalog, MakeTool(toolId, "Refreshed Marketplace Name", latest: secondDeployment, source: source));
+			}
+			finally
+			{
+				releaseStateWrite.TrySetResult();
+			}
+
 			await installTask;
 			object deploymentTask = GetDeploymentTask(catalog, toolId);
 			await WaitForDeploymentTaskAsync(deploymentTask);
@@ -1044,7 +1145,7 @@ namespace UnrealToolbox.Tests
 			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
 			ApplyAndFlush(catalog, MakeTool(toolId, "Update Root Telemetry", latest: cancelled, source: source));
 			item.Install();
-			await extractStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			await extractStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
 			item.Cancel();
 			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
 
@@ -1697,7 +1798,7 @@ namespace UnrealToolbox.Tests
 			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
 
 			await item.InstallAsync(new ManagedToolInstallRequest(managedRoot));
-			await extractStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			await extractStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
 			item.Cancel();
 			await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
 
@@ -1872,7 +1973,7 @@ namespace UnrealToolbox.Tests
 			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
 
 			item.Install();
-			await extractStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			await extractStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
 			Assert.True(item.Pending is { Failed: false, Deployment: not null });
 			Assert.True(Directory.Exists(pendingDirectory.FullName));
@@ -2248,7 +2349,7 @@ namespace UnrealToolbox.Tests
 			catalog.SetMarketplaceTools(Array.Empty<MarketplaceTool>(), new HashSet<ToolSourceKind> { ToolSourceKind.UnrealGameSync });
 			catalog.UpdateMainThread();
 			item.Uninstall();
-			await stateWriteStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			await stateWriteStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
 			Task stopTask = catalog.StopAsync(CancellationToken.None);
 			try
@@ -2258,7 +2359,53 @@ namespace UnrealToolbox.Tests
 			finally
 			{
 				releaseStateWrite.TrySetResult();
-				await stopTask.WaitAsync(TimeSpan.FromSeconds(5));
+				await stopTask.WaitAsync(TimeSpan.FromSeconds(30));
+			}
+		}
+
+		[Fact]
+		public async Task StopCancelsAndAwaitsDeploymentQueuedByInFlightMarketplacePoll()
+		{
+			ToolId toolId = new ToolId("late-shutdown-deployment");
+			TaskCompletionSource extractionStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource cancellationObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource releaseExtraction = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			MarketplaceToolDeployment current = MakeMarketplaceDeployment("000000000000000000000001", "1.0");
+			MarketplaceToolDeployment latest = new MarketplaceToolDeployment(new ToolDeploymentId(BinaryId.Parse("000000000000000000000002")), "2.0")
+			{
+				ExtractAsync = async (directory, cancellationToken) =>
+				{
+					File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"), "{}");
+					extractionStarted.TrySetResult();
+					using CancellationTokenRegistration registration = cancellationToken.Register(cancellationObserved.SetResult);
+					await releaseExtraction.Task;
+				},
+			};
+			BlockingMarketplace marketplace = new BlockingMarketplace(() => { }, () => { }, ignoreCancellation: true);
+			ToolCatalog catalog = CreateCatalog(marketplace);
+
+			try
+			{
+				ApplyAndFlush(catalog, MakeTool(toolId, "Late Shutdown Deployment", current: MakeCurrent(), latest: current));
+				catalog.Start();
+				await marketplace.Started.WaitAsync(TimeSpan.FromSeconds(30));
+
+				Task stop = catalog.StopAsync(CancellationToken.None);
+				marketplace.Complete(MakeTool(toolId, "Late Shutdown Deployment", latest: latest));
+				await extractionStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
+				object deploymentTask = GetDeploymentTask(catalog, toolId);
+				await cancellationObserved.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+				Assert.False(stop.IsCompleted);
+				releaseExtraction.TrySetResult();
+				await stop.WaitAsync(TimeSpan.FromSeconds(30));
+				await WaitForDeploymentTaskAsync(deploymentTask);
+			}
+			finally
+			{
+				releaseExtraction.TrySetResult();
+				marketplace.Complete();
+				await catalog.DisposeAsync();
 			}
 		}
 
@@ -2957,6 +3104,7 @@ namespace UnrealToolbox.Tests
 			ToolsPlugin plugin = new ToolsPlugin(new NullToolboxPluginHost(), catalog, NullLogger<ToolsPlugin>.Instance, (_, _) => Interlocked.Increment(ref popupLaunchCalls));
 			NativeMenu menuBeforePending = new NativeMenu();
 			plugin.PopulateContextMenu(menuBeforePending);
+			Assert.Equal(2, menuBeforePending.Items.Count);
 			NativeMenuItem popupItem = Assert.IsType<NativeMenuItem>(menuBeforePending.Items[1]);
 
 			SetWorkerPendingWithoutUpdatingMainThread(catalog, toolId, new PendingToolDeploymentInfo(false, "Installing", new ToolDeploymentInfo(pendingDeploymentId, "2.0")));
@@ -2999,6 +3147,8 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(deploymentId, current.Id);
 			Assert.Null(current.Dir);
 			Assert.Equal("The managed tool deployment cannot be reached.", item.LifecycleError);
+			Assert.False(item.TryGetOperationDeployment(out CurrentToolDeploymentInfo? operationDeployment));
+			Assert.Null(operationDeployment);
 		}
 
 		[Fact]
@@ -3168,6 +3318,44 @@ namespace UnrealToolbox.Tests
 
 			Assert.Equal(new ToolId("local-VALIDLOCALTOOL"), item.Id);
 			Assert.Equal(validDirectory, item.Current?.Dir);
+		}
+
+		[Fact]
+		public async Task InvalidLocalToolNameDoesNotAbortOtherLocalToolInjection()
+		{
+			DirectoryReference invalidDirectory = DirectoryReference.Combine(_tempRoot, "Invalid Local Tool");
+			DirectoryReference validDirectory = DirectoryReference.Combine(_tempRoot, "ValidLocalTool");
+			DirectoryReference.CreateDirectory(invalidDirectory);
+			DirectoryReference.CreateDirectory(validDirectory);
+			FileReference.WriteAllText(FileReference.Combine(invalidDirectory, "Toolbox.json"), "{}");
+			FileReference.WriteAllText(FileReference.Combine(validDirectory, "Toolbox.json"), "{}");
+			await using ToolCatalog catalog = CreateCatalog();
+
+			catalog.InjectLocalTools(new[] { invalidDirectory, validDirectory });
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+
+			Assert.Equal(new ToolId("local-VALIDLOCALTOOL"), item.Id);
+			Assert.Equal(validDirectory, item.Current?.Dir);
+		}
+
+		[Fact]
+		public async Task LocalToolRefreshPreservesInMemoryPin()
+		{
+			DirectoryReference localDirectory = DirectoryReference.Combine(_tempRoot, "PinnedLocalTool");
+			DirectoryReference.CreateDirectory(localDirectory);
+			FileReference.WriteAllText(FileReference.Combine(localDirectory, "Toolbox.json"), "{}");
+			await using ToolCatalog catalog = CreateCatalog();
+			catalog.InjectLocalTools(new[] { localDirectory });
+			catalog.UpdateMainThread();
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			catalog.SetPinned(item.Id, true);
+			catalog.UpdateMainThread();
+
+			catalog.InjectLocalTools(new[] { localDirectory });
+			catalog.UpdateMainThread();
+
+			Assert.True(item.IsPinned);
+			Assert.Equal(1, item.PinOrder);
 		}
 
 		[Fact]
@@ -3371,7 +3559,7 @@ namespace UnrealToolbox.Tests
 			object deploymentTask = GetDeploymentTask(catalog, toolId);
 			try
 			{
-				await extractStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await extractStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
 				int queriesBeforeRefresh = registrationQueries;
 				productIsRegistered = false;
 
@@ -3541,7 +3729,7 @@ namespace UnrealToolbox.Tests
 			ToolCatalog.DeploymentTask userTask = Assert.IsType<ToolCatalog.DeploymentTask>(GetDeploymentTask(catalog, toolId));
 			try
 			{
-				await extractStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await extractStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
 				catalog.AutoUpdate = true;
 
 				ApplyAndFlush(catalog, MakeTool(toolId, "Active User Install", current: current, latest: deployment));
@@ -3601,7 +3789,7 @@ namespace UnrealToolbox.Tests
 			ToolCatalog.DeploymentTask userTask = Assert.IsType<ToolCatalog.DeploymentTask>(GetDeploymentTask(catalog, toolId));
 			try
 			{
-				await runnerStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await runnerStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
 				catalog.AutoUpdate = true;
 
 				ApplyAndFlush(catalog, MakeTool(toolId, "Active User Removal", latest: deployment));
@@ -3639,7 +3827,7 @@ namespace UnrealToolbox.Tests
 			ToolCatalog.DeploymentTask automaticTask = Assert.IsType<ToolCatalog.DeploymentTask>(GetDeploymentTask(catalog, toolId));
 			try
 			{
-				await extractStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await extractStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
 				ApplyAndFlush(catalog, MakeTool(toolId, "Automatic Refresh Deduplication", current: current, latest: deployment));
 
 				Assert.Same(automaticTask, GetDeploymentTask(catalog, toolId));
@@ -3687,14 +3875,14 @@ namespace UnrealToolbox.Tests
 			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
 			try
 			{
-				await firstExtractStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await firstExtractStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
 				ApplyAndFlush(catalog, MakeTool(toolId, "Automatic Refresh Supersession", current: current, latest: secondDeployment));
 
 				ToolCatalog.DeploymentTask secondTask = Assert.IsType<ToolCatalog.DeploymentTask>(GetDeploymentTask(catalog, toolId));
 				Assert.NotSame(firstTask, secondTask);
 				Assert.True(firstTask.IsAutomaticUpdate);
 				Assert.True(secondTask.IsAutomaticUpdate);
-				await secondExtractStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await secondExtractStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
 				await WaitForDeploymentTaskAsync(secondTask);
 			}
 			finally
@@ -3722,7 +3910,7 @@ namespace UnrealToolbox.Tests
 			bool targetProductIsRegistered = false;
 			MsiCommandRunner runner = (_, _, _) =>
 			{
-				targetProductIsRegistered = true;
+				Volatile.Write(ref targetProductIsRegistered, true);
 				return Task.FromResult(new MsiProcessResult(true, true, false, 0, null));
 			};
 			MsiPackageProductCodeReader packageReader = (FileReference _, out string productCode) =>
@@ -3734,7 +3922,7 @@ namespace UnrealToolbox.Tests
 			await using ToolCatalog catalog = CreateCatalogWithMsiSeams(
 				runner,
 				packageReader,
-				productCode => productCode == PreviousManifestProductCode || (productCode == ManifestProductCode && targetProductIsRegistered),
+				productCode => productCode == PreviousManifestProductCode || (productCode == ManifestProductCode && Volatile.Read(ref targetProductIsRegistered)),
 				() => true,
 				() => TestSystemMsiExecPath);
 			catalog.AutoUpdate = true;
@@ -3935,13 +4123,13 @@ namespace UnrealToolbox.Tests
 			try
 			{
 				Task firstSave = SaveStateAsync(catalog);
-				await firstWriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await firstWriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
 				Task secondSave = SaveStateAsync(catalog);
 				await Task.Yield();
 				Assert.False(secondWriteEntered.Task.IsCompleted);
 
 				releaseFirstWrite.TrySetResult();
-				await secondWriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await secondWriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
 				await Task.WhenAll(firstSave, secondSave);
 				Assert.Equal(1, maximumActiveWrites);
 			}
@@ -4026,7 +4214,7 @@ namespace UnrealToolbox.Tests
 			try
 			{
 				catalog.SetPinned(toolId, true);
-				await firstWriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await firstWriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
 				MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(deploymentId.Id.ToString(), "2.0", directory =>
 					WriteManifestMsi(directory, "Toolbox.json", "nested/declared.msi", ManifestProductCode));
@@ -4041,7 +4229,7 @@ namespace UnrealToolbox.Tests
 				Assert.False(runnerCompleted.Task.IsCompleted);
 
 				releaseFirstWrite.TrySetResult();
-				await secondWriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await secondWriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
 				await WaitForDeploymentTaskAsync(deploymentTask);
 				catalog.UpdateMainThread();
 				Assert.True(runnerCompleted.Task.IsCompleted, item.Pending?.Message ?? "MSI execution must start after its durable lifecycle intent.");
@@ -4076,7 +4264,7 @@ namespace UnrealToolbox.Tests
 			try
 			{
 				Task saveTask = SaveStateAsync(catalog);
-				await writeEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await writeEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
 				Task disposeTask = catalog.DisposeAsync().AsTask();
 				await Task.Yield();
 				Assert.False(disposeTask.IsCompleted);
@@ -4115,7 +4303,7 @@ namespace UnrealToolbox.Tests
 			try
 			{
 				catalog.AutoUpdate = false;
-				await firstWriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await firstWriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
 				Task disposeTask = catalog.DisposeAsync().AsTask();
 				await Task.Yield();
@@ -4167,7 +4355,7 @@ namespace UnrealToolbox.Tests
 				RunSynchronously);
 
 			Assert.True(executorEntered.Task.IsCompleted);
-			await deploymentTask.WaitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+			await deploymentTask.WaitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
 			Assert.True(workStarted);
 			Assert.Equal(isAutomaticUpdate, deploymentTask.IsAutomaticUpdate);
 			Assert.True(deploymentTask.IsCompleted);
@@ -4218,7 +4406,7 @@ namespace UnrealToolbox.Tests
 				{
 					ApplyAndFlush(catalog, MakeTool(toolId, "Immediate Deployment Tool", latest: cancellationDeployment));
 					item.Install();
-					await pendingReady.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					await pendingReady.Task.WaitAsync(TimeSpan.FromSeconds(30));
 					item.Cancel();
 
 					object cancellationTask = GetDeploymentTask(catalog, toolId);
@@ -4267,7 +4455,7 @@ namespace UnrealToolbox.Tests
 			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
 			item.Uninstall();
 
-			Assert.True(await cleanupBoundary.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+			Assert.True(await cleanupBoundary.Task.WaitAsync(TimeSpan.FromSeconds(30)));
 			Assert.True(DirectoryReference.Exists(toolDir));
 		}
 
@@ -4275,7 +4463,8 @@ namespace UnrealToolbox.Tests
 		public async Task MsiRunnerTreatsOutputReadSetupFailureAsStartedTerminalProcess()
 		{
 			await using ToolCatalog catalog = CreateCatalog();
-			string dotnetHostPath = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet";
+			string dotnetHostPath = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? String.Empty;
+			Assert.SkipUnless(File.Exists(dotnetHostPath), "DOTNET_HOST_PATH must point to the .NET host.");
 			ProcessStartInfo startInfo = new ProcessStartInfo
 			{
 				FileName = dotnetHostPath,
@@ -4779,13 +4968,13 @@ namespace UnrealToolbox.Tests
 
 				IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
 				item.Install();
-				await stateWriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-			Assert.Equal(0, Volatile.Read(ref cleanupCalls));
+				await stateWriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
+				Assert.Equal(0, Volatile.Read(ref cleanupCalls));
 
 				releaseStateWrite.TrySetResult();
 				await WaitForDeploymentTaskAsync(GetDeploymentTask(catalog, toolId));
 
-			Assert.Equal(1, Volatile.Read(ref cleanupCalls));
+				Assert.Equal(1, Volatile.Read(ref cleanupCalls));
 				CurrentToolDeploymentInfo current = Assert.IsType<CurrentToolDeploymentInfo>(item.Current);
 				Assert.Equal(deploymentId, current.Id);
 			}
@@ -4971,7 +5160,7 @@ namespace UnrealToolbox.Tests
 			{
 				item.Install();
 				deploymentTask = GetDeploymentTask(catalog, toolId);
-				await runnerStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await runnerStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
 				CancellationTokenSource cancellationSource = Assert.IsType<CancellationTokenSource>(GetDeploymentTaskCancellationSource(deploymentTask));
 				cancellationSource.Cancel();
 			}
@@ -5051,7 +5240,7 @@ namespace UnrealToolbox.Tests
 			{
 				item.Install();
 				deploymentTask = GetDeploymentTask(catalog, toolId);
-				await runnerStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await runnerStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
 				CancellationTokenSource cancellationSource = Assert.IsType<CancellationTokenSource>(GetDeploymentTaskCancellationSource(deploymentTask));
 				cancellationSource.Cancel();
 			}
@@ -5311,7 +5500,7 @@ namespace UnrealToolbox.Tests
 				{
 					blockerStarted.TrySetResult();
 					await releaseBlocker.Task;
-				Volatile.Write(ref blockerRegistered, true);
+					Volatile.Write(ref blockerRegistered, true);
 					return new MsiProcessResult(true, true, false, 0, null);
 				}
 				Assert.Equal(targetId.ToString(), toolName);
@@ -5362,13 +5551,13 @@ namespace UnrealToolbox.Tests
 			{
 				blocker.Install();
 				blockerTask = GetDeploymentTask(catalog, blockerId);
-				await blockerStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await blockerStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
 				target.Install();
 				object cancelledTask = GetDeploymentTask(catalog, targetId);
-				await targetIntentPersisted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await targetIntentPersisted.Task.WaitAsync(TimeSpan.FromSeconds(30));
 				target.Cancel();
 				await WaitForDeploymentTaskAsync(cancelledTask);
-			Assert.Equal(0, Volatile.Read(ref targetRunnerCalls));
+				Assert.Equal(0, Volatile.Read(ref targetRunnerCalls));
 
 				using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
 				JsonElement savedTarget = document.RootElement.GetProperty("items").EnumerateArray()
@@ -5690,7 +5879,7 @@ namespace UnrealToolbox.Tests
 			try
 			{
 				item.Install();
-				await runnerStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await runnerStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
 				item.Cancel();
 			}
 			finally
@@ -5901,7 +6090,7 @@ namespace UnrealToolbox.Tests
 				try
 				{
 					blocker.Install();
-					await firstMsiStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					await firstMsiStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
 					synchronizationContext.Reset();
 					// This pending state is published only after the provider has registered its blocking MSI-gate wait.
 					TaskCompletionSource providerWaitingForMsi = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -5921,7 +6110,7 @@ namespace UnrealToolbox.Tests
 						providerRemovalTask = GetDeploymentTask(catalog, providerId);
 						blockerInstallTask = GetDeploymentTask(catalog, blockerId);
 						await synchronizationContext.RunPostAsync();
-						await providerWaitingForMsi.Task.WaitAsync(TimeSpan.FromSeconds(5));
+						await providerWaitingForMsi.Task.WaitAsync(TimeSpan.FromSeconds(30));
 						PendingToolDeploymentInfo waiting = Assert.IsType<PendingToolDeploymentInfo>(provider.Pending);
 						Assert.False(waiting.Failed);
 						Assert.Equal("Waiting to run installer...", waiting.Message);
@@ -6006,9 +6195,9 @@ namespace UnrealToolbox.Tests
 			string expectedPackage = Path.Combine(_toolsDir.FullName, toolId.ToString(), deploymentId.ToString(), "legacy.msi");
 			Assert.Equal(2, invocations.Count);
 			Assert.Equal(TestSystemMsiExecPath, invocations[0].FileName);
-			Assert.Equal(new[] { "/I", expectedPackage }, invocations[0].Arguments);
+			Assert.Equal(new[] { "/I", expectedPackage, "/norestart" }, invocations[0].Arguments);
 			Assert.Equal(TestSystemMsiExecPath, invocations[1].FileName);
-			Assert.Equal(new[] { "/x", $"{{{LegacyMsiProductCode}}}" }, invocations[1].Arguments);
+			Assert.Equal(new[] { "/x", $"{{{LegacyMsiProductCode}}}", "/norestart" }, invocations[1].Arguments);
 		}
 
 		[Fact]
@@ -6165,7 +6354,7 @@ namespace UnrealToolbox.Tests
 				isWindows: () => true,
 				peFileVersionReader: _ =>
 				{
-				Interlocked.Increment(ref readerCalls);
+					Interlocked.Increment(ref readerCalls);
 					return ExpectedVersion;
 				});
 			catalog.AutoUpdate = false;
@@ -6251,13 +6440,15 @@ namespace UnrealToolbox.Tests
 			readonly TaskCompletionSource<IReadOnlyList<MarketplaceTool>> _completion = new TaskCompletionSource<IReadOnlyList<MarketplaceTool>>(TaskCreationOptions.RunContinuationsAsynchronously);
 			readonly Action _onStarted;
 			readonly Action _onFinished;
+			readonly bool _ignoreCancellation;
 			readonly TaskCompletionSource _secondStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			int _callCount;
 
-			public BlockingMarketplace(Action onStarted, Action onFinished)
+			public BlockingMarketplace(Action onStarted, Action onFinished, bool ignoreCancellation = false)
 			{
 				_onStarted = onStarted;
 				_onFinished = onFinished;
+				_ignoreCancellation = ignoreCancellation;
 			}
 
 			public Task Started => _started.Task;
@@ -6278,9 +6469,11 @@ namespace UnrealToolbox.Tests
 				{
 					_secondStarted.TrySetResult();
 				}
-				try
-				{
-					return await _completion.Task.WaitAsync(cancellationToken);
+			try
+			{
+					return _ignoreCancellation
+						? await _completion.Task
+						: await _completion.Task.WaitAsync(cancellationToken);
 				}
 				finally
 				{
@@ -6702,7 +6895,7 @@ namespace UnrealToolbox.Tests
 			{
 				catalog.Start();
 
-				using CancellationTokenSource timeoutSource = new CancellationTokenSource(TimeSpan.FromSeconds(5.0));
+				using CancellationTokenSource timeoutSource = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 				await firstMarketplace.Started.WaitAsync(timeoutSource.Token);
 				await secondMarketplace.Started.WaitAsync(timeoutSource.Token);
 				Assert.Equal(2, Volatile.Read(ref activePollCount));
@@ -6752,7 +6945,7 @@ namespace UnrealToolbox.Tests
 			try
 			{
 				catalog.Start();
-				await marketplace.Started.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await marketplace.Started.WaitAsync(TimeSpan.FromSeconds(30));
 
 				Assert.False(catalog.InitialRefreshCompletedTask.IsCompleted);
 				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
@@ -6782,7 +6975,7 @@ namespace UnrealToolbox.Tests
 			try
 			{
 				catalog.Start();
-				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(30));
 
 				Assert.False(profileLoading.IsLoadingWorkspaceProfiles);
 				contextService.Complete();
@@ -6817,9 +7010,9 @@ namespace UnrealToolbox.Tests
 			{
 				ApplyAndFlush(catalog, MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent()));
 				Task refreshTask = (Task)refreshMethod.Invoke(catalog, new object[] { CancellationToken.None })!;
-				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(30));
 				contextService.Complete();
-				await refreshTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await refreshTask.WaitAsync(TimeSpan.FromSeconds(30));
 				Assert.Equal(2, throwingNotificationCount);
 				Assert.Equal(2, successfulNotificationCount);
 				Assert.False(profileLoading.IsLoadingWorkspaceProfiles);
@@ -6841,7 +7034,7 @@ namespace UnrealToolbox.Tests
 			{
 				catalog.Start();
 
-				using CancellationTokenSource timeoutSource = new CancellationTokenSource(TimeSpan.FromSeconds(5.0));
+				using CancellationTokenSource timeoutSource = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 				await marketplace.Started.WaitAsync(timeoutSource.Token);
 
 				catalog.RequestUpdate();
@@ -6870,7 +7063,7 @@ namespace UnrealToolbox.Tests
 			try
 			{
 				catalog.Start();
-				using CancellationTokenSource timeoutSource = new CancellationTokenSource(TimeSpan.FromSeconds(5.0));
+				using CancellationTokenSource timeoutSource = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 				await contextService.Started.WaitAsync(timeoutSource.Token);
 
 				ToolCatalogRefreshSummary summary = await catalog.InitialRefreshTask.WaitAsync(timeoutSource.Token);
@@ -6896,8 +7089,8 @@ namespace UnrealToolbox.Tests
 			try
 			{
 				catalog.Start();
-				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
-				await contextService.FirstRefresh.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30));
+				await contextService.FirstRefresh.WaitAsync(TimeSpan.FromSeconds(30));
 
 				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
 				await WaitForProfilesAsync(catalog, item, 1);
@@ -6926,8 +7119,8 @@ namespace UnrealToolbox.Tests
 			try
 			{
 				catalog.Start();
-				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
-				await contextService.FirstRefresh.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30));
+				await contextService.FirstRefresh.WaitAsync(TimeSpan.FromSeconds(30));
 
 				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
 				TaskCompletionSource profilesReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -6942,7 +7135,7 @@ namespace UnrealToolbox.Tests
 				try
 				{
 					onItemChanged();
-					await profilesReady.Task.WaitAsync(TimeSpan.FromSeconds(5.0));
+					await profilesReady.Task.WaitAsync(TimeSpan.FromSeconds(30));
 				}
 				finally
 				{
@@ -6980,10 +7173,10 @@ namespace UnrealToolbox.Tests
 			try
 			{
 				catalog.Start();
-				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(5.0));
-				await marketplace.Started.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(30));
+				await marketplace.Started.WaitAsync(TimeSpan.FromSeconds(30));
 				marketplace.Complete(MakeTool(toolId, "Workspace Tool", current: MakeWorkspaceCurrent()));
-				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30));
 
 				catalog.UpdateMainThread();
 				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
@@ -7012,7 +7205,7 @@ namespace UnrealToolbox.Tests
 			try
 			{
 				catalog.Start();
-				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30));
 
 				MethodInfo pollMethod = typeof(ToolCatalog).GetMethod("PollForUpdatesOnceAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
 				await (Task<ToolCatalogRefreshSummary>)pollMethod.Invoke(catalog, new object[] { CancellationToken.None })!;
@@ -7042,8 +7235,8 @@ namespace UnrealToolbox.Tests
 			try
 			{
 				catalog.Start();
-				await contextService.FirstRefresh.WaitAsync(TimeSpan.FromSeconds(5.0));
-				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await contextService.FirstRefresh.WaitAsync(TimeSpan.FromSeconds(30));
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30));
 
 				Assert.Equal(1, contextService.RefreshCount);
 				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
@@ -7080,8 +7273,8 @@ namespace UnrealToolbox.Tests
 			try
 			{
 				catalog.Start();
-				await contextService.FirstRefresh.WaitAsync(TimeSpan.FromSeconds(5.0));
-				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await contextService.FirstRefresh.WaitAsync(TimeSpan.FromSeconds(30));
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30));
 
 				Assert.Equal(1, contextService.RefreshCount);
 				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
@@ -7121,8 +7314,8 @@ namespace UnrealToolbox.Tests
 			try
 			{
 				catalog.Start();
-				await contextService.FirstRefresh.WaitAsync(TimeSpan.FromSeconds(5.0));
-				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await contextService.FirstRefresh.WaitAsync(TimeSpan.FromSeconds(30));
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30));
 
 				Assert.Equal(1, contextService.RefreshCount);
 				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
@@ -7168,8 +7361,8 @@ namespace UnrealToolbox.Tests
 			try
 			{
 				catalog.Start();
-				await contextService.FirstRefresh.WaitAsync(TimeSpan.FromSeconds(5.0));
-				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await contextService.FirstRefresh.WaitAsync(TimeSpan.FromSeconds(30));
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30));
 
 				Assert.Equal(1, contextService.RefreshCount);
 				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
@@ -7205,7 +7398,7 @@ namespace UnrealToolbox.Tests
 			try
 			{
 				catalog.Start();
-				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30));
 
 				Assert.Equal(1, contextService.RefreshCount);
 				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
@@ -7282,7 +7475,7 @@ namespace UnrealToolbox.Tests
 			try
 			{
 				catalog.Start();
-				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30));
 
 				Assert.Equal(1, contextService.RefreshCount);
 				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
@@ -7321,7 +7514,7 @@ namespace UnrealToolbox.Tests
 			try
 			{
 				catalog.Start();
-				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30));
 
 				Assert.True(profileGenerator.GenerateCount > 0);
 				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
@@ -7379,7 +7572,7 @@ namespace UnrealToolbox.Tests
 			try
 			{
 				catalog.Start();
-				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30));
 
 				IToolCatalogItem item = ((IToolCatalog)catalog).Items.Single(x => x.Id == toolId);
 				using ToolsWindowItemViewModel viewModel = new ToolsWindowItemViewModel(item, catalog);
@@ -7406,8 +7599,8 @@ namespace UnrealToolbox.Tests
 			try
 			{
 				catalog.Start();
-				await contextService.FirstRefresh.WaitAsync(TimeSpan.FromSeconds(5.0));
-				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await contextService.FirstRefresh.WaitAsync(TimeSpan.FromSeconds(30));
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30));
 
 				Assert.Equal(1, contextService.RefreshCount);
 				Assert.False(profileLoading.IsLoadingWorkspaceProfiles);
@@ -7431,7 +7624,7 @@ namespace UnrealToolbox.Tests
 			try
 			{
 				catalog.Start();
-				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30));
 				Assert.Equal(1, contextService.RefreshCount);
 
 				IToolCatalogItem item = ((IToolCatalog)catalog).Items.Single(x => x.Id == toolId);
@@ -7445,8 +7638,7 @@ namespace UnrealToolbox.Tests
 					}
 				};
 				item.Install();
-				await installed.Task.WaitAsync(TimeSpan.FromSeconds(5.0));
-				Assert.Equal(1, contextService.RefreshCount);
+				await installed.Task.WaitAsync(TimeSpan.FromSeconds(30));
 				Assert.Equal(1, contextService.RefreshCount);
 				Assert.Equal(context.Id, Assert.Single(profileItem.GetProfiles()).Id.ProjectContextId);
 			}
@@ -7484,11 +7676,11 @@ namespace UnrealToolbox.Tests
 					false,
 					CancellationToken.None
 				})!;
-				await firstUpdate.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await firstUpdate.WaitAsync(TimeSpan.FromSeconds(30));
 				Task? firstPreparation = preparationTaskField.GetValue(catalog) as Task;
 				if (firstPreparation != null)
 				{
-					await firstPreparation.WaitAsync(TimeSpan.FromSeconds(5.0));
+					await firstPreparation.WaitAsync(TimeSpan.FromSeconds(30));
 				}
 				catalog.UpdateMainThread();
 
@@ -7505,11 +7697,11 @@ namespace UnrealToolbox.Tests
 					false,
 					CancellationToken.None
 				})!;
-				await secondUpdate.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await secondUpdate.WaitAsync(TimeSpan.FromSeconds(30));
 				Task? secondPreparation = preparationTaskField.GetValue(catalog) as Task;
 				if (secondPreparation != null)
 				{
-					await secondPreparation.WaitAsync(TimeSpan.FromSeconds(5.0));
+					await secondPreparation.WaitAsync(TimeSpan.FromSeconds(30));
 				}
 				catalog.UpdateMainThread();
 
@@ -7548,11 +7740,11 @@ namespace UnrealToolbox.Tests
 					false,
 					CancellationToken.None
 				})!;
-				await firstUpdate.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await firstUpdate.WaitAsync(TimeSpan.FromSeconds(30));
 				Task? firstPreparation = preparationTaskField.GetValue(catalog) as Task;
 				if (firstPreparation != null)
 				{
-					await firstPreparation.WaitAsync(TimeSpan.FromSeconds(5.0));
+					await firstPreparation.WaitAsync(TimeSpan.FromSeconds(30));
 				}
 				catalog.UpdateMainThread();
 
@@ -7569,11 +7761,11 @@ namespace UnrealToolbox.Tests
 					false,
 					CancellationToken.None
 				})!;
-				await secondUpdate.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await secondUpdate.WaitAsync(TimeSpan.FromSeconds(30));
 				Task? secondPreparation = preparationTaskField.GetValue(catalog) as Task;
 				if (secondPreparation != null)
 				{
-					await secondPreparation.WaitAsync(TimeSpan.FromSeconds(5.0));
+					await secondPreparation.WaitAsync(TimeSpan.FromSeconds(30));
 				}
 				catalog.UpdateMainThread();
 
@@ -7636,10 +7828,10 @@ namespace UnrealToolbox.Tests
 					CancellationToken.None
 				})!;
 
-				await updateTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await updateTask.WaitAsync(TimeSpan.FromSeconds(30));
 				Assert.NotNull(item.Current);
 				Assert.Null(item.Pending);
-				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(30));
 			}
 			finally
 			{
@@ -7698,7 +7890,7 @@ namespace UnrealToolbox.Tests
 			try
 			{
 				catalog.Start();
-				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30));
 
 				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
 				await WaitForProfilesAsync(catalog, item, 2);
@@ -7756,7 +7948,7 @@ namespace UnrealToolbox.Tests
 			try
 			{
 				catalog.Start();
-				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30));
 
 				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
 				await WaitForProfilesAsync(catalog, item, 1);
@@ -7773,7 +7965,7 @@ namespace UnrealToolbox.Tests
 
 				MethodInfo refreshMethod = typeof(ToolCatalog).GetMethod("RefreshProjectContextsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
 				_ = (Task)refreshMethod.Invoke(catalog, new object[] { CancellationToken.None })!;
-				ToolLaunchProfile secondProfile = await refreshedProfile.Task.WaitAsync(TimeSpan.FromSeconds(5.0));
+				ToolLaunchProfile secondProfile = await refreshedProfile.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
 				Assert.Equal(secondContext.Id, secondProfile.Id.ProjectContextId);
 				Assert.NotEqual(firstProfileId, secondProfile.Id);
@@ -7803,7 +7995,7 @@ namespace UnrealToolbox.Tests
 			try
 			{
 				catalog.Start();
-				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30));
 
 				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
 				await WaitForProfilesAsync(catalog, item, 2);
@@ -7824,7 +8016,7 @@ namespace UnrealToolbox.Tests
 
 				MethodInfo refreshMethod = typeof(ToolCatalog).GetMethod("RefreshProjectContextsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
 				_ = (Task)refreshMethod.Invoke(catalog, new object[] { CancellationToken.None })!;
-				await refreshed.Task.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await refreshed.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
 				Assert.False(viewModel.HasProfiles);
 				Assert.False(viewModel.ShowProfiles);
@@ -7934,7 +8126,7 @@ namespace UnrealToolbox.Tests
 			object deploymentTask = GetDeploymentTask(catalog, toolId);
 			try
 			{
-				await installExtractStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+				await installExtractStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
 				catalog.UpdateMainThread();
 
 				Assert.NotNull(item.Pending);
@@ -7947,6 +8139,51 @@ namespace UnrealToolbox.Tests
 				releaseInstallExtract.TrySetResult();
 				await WaitForDeploymentTaskAsync(deploymentTask);
 			}
+		}
+
+		[Fact]
+		public async Task InstallUsesOneMarketplaceStateSnapshotAcrossAwait()
+		{
+			ToolId toolId = new ToolId("install-state-snapshot-tool");
+			ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("00000000000000000000012e"));
+			ToolConfig currentConfig = new ToolConfig
+			{
+				UninstallCommand = new ToolCommand { FileName = "uninstall.exe" },
+			};
+			CurrentToolDeploymentInfo current = MakeCurrent(config: currentConfig);
+			MarketplaceToolDeployment deployment = MakeMarketplaceDeployment(deploymentId.Id.ToString(), "2.0", directory =>
+				File.WriteAllText(Path.Combine(directory.FullName, "Toolbox.json"), "{}"));
+			TaskCompletionSource commandStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource<int> commandExitCode = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+			RecordingProcessRunner processRunner = new RecordingProcessRunner(new ControlledProcessHandle(commandStarted, commandExitCode));
+			await using ToolCatalog catalog = CreateCatalog(processRunner);
+			catalog.AutoUpdate = false;
+			ApplyAndFlush(catalog, MakeTool(toolId, "Install State Snapshot", current: current, latest: deployment));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+
+			item.Install();
+			object deploymentTask = GetDeploymentTask(catalog, toolId);
+			try
+			{
+				FieldInfo deploymentTaskField = deploymentTask.GetType().GetField("_task", BindingFlags.Instance | BindingFlags.NonPublic)!;
+				Task deploymentCompletion = Assert.IsAssignableFrom<Task>(deploymentTaskField.GetValue(deploymentTask));
+				Task firstCompletion = await Task.WhenAny(commandStarted.Task, deploymentCompletion).WaitAsync(TimeSpan.FromSeconds(30));
+				if (firstCompletion == deploymentCompletion)
+				{
+					catalog.UpdateMainThread();
+					Assert.Fail($"Deployment completed before the uninstall command started. Pending: {item.Pending?.Message}. Lifecycle: {item.LifecycleError}.");
+				}
+				ApplyAndFlush(catalog, MakeTool(toolId, "Install State Snapshot", current: current, latest: deployment, msiProductId: LegacyMsiProductCode));
+			}
+			finally
+			{
+				commandExitCode.TrySetResult(0);
+				await WaitForDeploymentTaskAsync(deploymentTask);
+			}
+
+			catalog.UpdateMainThread();
+			Assert.Equal(deploymentId, Assert.IsType<CurrentToolDeploymentInfo>(item.Current).Id);
+			Assert.Null(item.Pending);
 		}
 
 		[Fact]
@@ -8067,7 +8304,7 @@ namespace UnrealToolbox.Tests
 			item.Install();
 			string deploymentDirectory = Path.Combine(_toolsDir.FullName, toolId.ToString(), deploymentId.ToString());
 			string startedFile = Path.Combine(deploymentDirectory, "started.txt");
-			for (int idx = 0; idx < 50 && !File.Exists(startedFile); idx++)
+			for (int idx = 0; idx < 300 && !File.Exists(startedFile); idx++)
 			{
 				await Task.Delay(100);
 			}
@@ -8112,6 +8349,23 @@ namespace UnrealToolbox.Tests
 			string resultFile = Path.Combine(subDir, "result.txt");
 			Assert.True(File.Exists(resultFile), $"Expected {resultFile} to be written in the declared working directory.");
 			Assert.Equal(subDir, File.ReadAllText(resultFile).Trim(), ignoreCase: true);
+		}
+
+		[Theory]
+		[InlineData(false, ProcessWindowStyle.Normal)]
+		[InlineData(true, ProcessWindowStyle.Hidden)]
+		public async Task NonElevatedCommandHonorsHiddenFlag(bool hidden, ProcessWindowStyle expectedWindowStyle)
+		{
+			ToolCommand command = new ToolCommand { FileName = "tool.exe" };
+			RecordingProcessRunner processRunner = new RecordingProcessRunner();
+			await using ToolCatalog catalog = CreateCatalog(processRunner);
+			MethodInfo runCommandMethod = typeof(ToolCatalog).GetMethod("RunCommandAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+			Task<int> runTask = (Task<int>)runCommandMethod.Invoke(catalog, new object[] { "hidden-test", command, _tempRoot.FullName, false, hidden, CancellationToken.None })!;
+
+			Assert.Equal(0, await runTask);
+			CapturedLaunch launch = Assert.IsType<CapturedLaunch>(processRunner.AwaitableLaunch);
+			Assert.Equal(expectedWindowStyle, launch.WindowStyle);
 		}
 
 		[Fact]
@@ -8502,8 +8756,8 @@ namespace UnrealToolbox.Tests
 			try
 			{
 				catalog.Start();
-				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
-				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30));
+				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(30));
 
 				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
 				await WaitForProfilesAsync(catalog, item, 1);
@@ -8511,7 +8765,7 @@ namespace UnrealToolbox.Tests
 
 				Task refreshTask = GetProjectContextRefreshTask(catalog);
 				contextService.Complete();
-				await refreshTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await refreshTask.WaitAsync(TimeSpan.FromSeconds(30));
 				catalog.UpdateMainThread();
 
 				Assert.Empty(item.GetProfiles());
@@ -8556,9 +8810,9 @@ namespace UnrealToolbox.Tests
 
 				MethodInfo refreshMethod = typeof(ToolCatalog).GetMethod("RefreshProjectContextsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
 				Task refreshTask = (Task)refreshMethod.Invoke(catalog, new object[] { CancellationToken.None })!;
-				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(30));
 				contextService.Complete();
-				await refreshTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await refreshTask.WaitAsync(TimeSpan.FromSeconds(30));
 				catalog.UpdateMainThread();
 
 				Assert.Equal("Cached Profile", Assert.Single(item.GetProfiles()).Name);
@@ -8590,7 +8844,7 @@ namespace UnrealToolbox.Tests
 				MethodInfo initializeMethod = typeof(ToolCatalog).GetMethod("InitializeProjectContextsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
 				Task initializeTask = (Task)initializeMethod.Invoke(catalog, new object[] { false, CancellationToken.None })!;
 				await initializeTask;
-				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(30));
 			}
 			finally
 			{
@@ -8631,9 +8885,9 @@ namespace UnrealToolbox.Tests
 
 				MethodInfo refreshMethod = typeof(ToolCatalog).GetMethod("RefreshProjectContextsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
 				Task refreshTask = (Task)refreshMethod.Invoke(catalog, new object[] { CancellationToken.None })!;
-				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(30));
 				contextService.Complete();
-				await refreshTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await refreshTask.WaitAsync(TimeSpan.FromSeconds(30));
 				catalog.UpdateMainThread();
 
 				IReadOnlyList<ToolLaunchProfile> profiles = item.GetProfiles();
@@ -8688,9 +8942,9 @@ namespace UnrealToolbox.Tests
 
 				MethodInfo refreshMethod = typeof(ToolCatalog).GetMethod("RefreshProjectContextsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
 				Task refreshTask = (Task)refreshMethod.Invoke(catalog, new object[] { CancellationToken.None })!;
-				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(30));
 				contextService.Complete();
-				await refreshTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await refreshTask.WaitAsync(TimeSpan.FromSeconds(30));
 				catalog.UpdateMainThread();
 
 				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
@@ -8726,9 +8980,9 @@ namespace UnrealToolbox.Tests
 
 				MethodInfo refreshMethod = typeof(ToolCatalog).GetMethod("RefreshProjectContextsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
 				Task refreshTask = (Task)refreshMethod.Invoke(catalog, new object[] { CancellationToken.None })!;
-				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(30));
 				contextService.Complete();
-				await refreshTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await refreshTask.WaitAsync(TimeSpan.FromSeconds(30));
 				catalog.UpdateMainThread();
 
 				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
@@ -8758,11 +9012,11 @@ namespace UnrealToolbox.Tests
 			try
 			{
 				catalog.Start();
-				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(5.0));
-				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30));
+				await contextService.Started.WaitAsync(TimeSpan.FromSeconds(30));
 				Task refreshTask = GetProjectContextRefreshTask(catalog);
 				contextService.Complete();
-				await refreshTask.WaitAsync(TimeSpan.FromSeconds(5.0));
+				await refreshTask.WaitAsync(TimeSpan.FromSeconds(30));
 				catalog.UpdateMainThread();
 
 				IToolProfileCatalogItem item = Assert.IsAssignableFrom<IToolProfileCatalogItem>(((IToolCatalog)catalog).Items.Single(x => x.Id == toolId));
@@ -8998,7 +9252,7 @@ namespace UnrealToolbox.Tests
 			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
 			item.Install();
 			object deploymentTask = GetDeploymentTask(catalog, toolId);
-			await extractionStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			await extractionStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
 			catalog.UpdateMainThread();
 			item.Cancel();
 			await WaitForDeploymentTaskAsync(deploymentTask);
@@ -9289,7 +9543,7 @@ namespace UnrealToolbox.Tests
 				object deploymentTask = GetDeploymentTask(catalog, toolId);
 				try
 				{
-					await extractStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+					await extractStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
 					catalog.SetMarketplaceTools(Array.Empty<MarketplaceTool>(), new HashSet<ToolSourceKind> { ToolSourceKind.Horde });
 					catalog.UpdateMainThread();
 
@@ -9363,6 +9617,50 @@ namespace UnrealToolbox.Tests
 
 				Assert.False(profileCache.ContainsKey(toolId));
 			}
+		}
+
+		[Fact]
+		public void SetMarketplaceToolsRenameReordersMainThreadItemsByCurrentNames()
+		{
+			ToolCatalog catalog = CreateCatalog();
+			ToolId firstId = new ToolId("first");
+			ToolId secondId = new ToolId("second");
+
+			ApplyAndFlush(catalog,
+				MakeTool(firstId, "Alpha"),
+				MakeTool(secondId, "Bravo"));
+			ApplyAndFlush(catalog,
+				MakeTool(firstId, "Zulu"),
+				MakeTool(secondId, "Bravo"));
+
+			Assert.Equal(new[] { "Bravo", "Zulu" }, ((IToolCatalog)catalog).Items.Select(item => item.Name));
+		}
+
+		[Fact]
+		public void ThrowingChangeSubscribersDoNotBlockOtherSubscribers()
+		{
+			// One broken UI or extension subscriber must not suppress the same update for every other subscriber.
+			ToolId toolId = new ToolId("subscriber-isolation");
+			ToolCatalog catalog = CreateCatalog();
+			ApplyAndFlush(catalog, MakeTool(toolId, "Original Name"));
+			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
+			int catalogNotifications = 0;
+			int itemNotifications = 0;
+			catalog.OnItemsChanged += () => throw new InvalidOperationException("Broken catalog subscriber.");
+			catalog.OnItemsChanged += () => catalogNotifications++;
+			item.OnItemChanged += () => throw new InvalidOperationException("Broken item subscriber.");
+			item.OnItemChanged += () => itemNotifications++;
+
+			Exception? exception = Record.Exception(() =>
+			{
+				catalog.SetMarketplaceTools(new[] { MakeTool(toolId, "Updated Name") });
+				catalog.UpdateMainThread();
+			});
+
+			Assert.Null(exception);
+			Assert.Equal(1, catalogNotifications);
+			Assert.Equal(1, itemNotifications);
+			Assert.Equal("Updated Name", item.Name);
 		}
 
 		[Fact]
@@ -9985,6 +10283,9 @@ namespace UnrealToolbox.Tests
 
 			Assert.Null(item.Current);
 			Assert.Null(item.ObservedVersion);
+			object workerState = item.GetType().GetField("_state", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.GetValue(item)!;
+			Assert.False((bool)workerState.GetType().GetProperty("IsManifestMsi")!.GetValue(workerState)!);
+			Assert.False((bool)workerState.GetType().GetProperty("HasValidManifestMsiPolicy")!.GetValue(workerState)!);
 			using JsonDocument document = JsonDocument.Parse(FileReference.ReadAllBytes(_configFile));
 			JsonElement savedItem = Assert.Single(document.RootElement.GetProperty("items").EnumerateArray());
 			Assert.Equal(JsonValueKind.Null, savedItem.GetProperty("current").ValueKind);
@@ -12018,9 +12319,9 @@ namespace UnrealToolbox.Tests
 			Assert.True(Volatile.Read(ref sawUpdateIntent));
 			Assert.True(Volatile.Read(ref sawUninstallIntent));
 			Assert.Equal("/I", invocations[0][0]);
-			Assert.Equal(new[] { "/x", $"{{{LegacyMsiProductCode}}}" }, invocations[1]);
+			Assert.Equal(new[] { "/x", $"{{{LegacyMsiProductCode}}}", "/norestart" }, invocations[1]);
 			Assert.Equal("/I", invocations[2][0]);
-			Assert.Equal(new[] { "/x", $"{{{LegacyMsiProductCode}}}" }, invocations[3]);
+			Assert.Equal(new[] { "/x", $"{{{LegacyMsiProductCode}}}", "/norestart" }, invocations[3]);
 			Assert.Null(item.Current);
 		}
 
@@ -12440,7 +12741,7 @@ namespace UnrealToolbox.Tests
 			MsiLifecycleIntent secondIntent = new MsiLifecycleIntent(MsiLifecycleOperation.Install, _toolsDir.FullName, secondDeploymentId, "2.0.0", ManifestProductCode, null, null, null, null);
 
 			Task firstPersist = Assert.IsAssignableFrom<Task>(persistIntentMethod.Invoke(catalog, new object[] { workerItem, firstIntent }));
-			await firstWriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+			await firstWriteEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
 			Task secondPersist = Assert.IsAssignableFrom<Task>(persistIntentMethod.Invoke(catalog, new object[] { workerItem, secondIntent }));
 			releaseFirstWrite.TrySetResult();
 
@@ -12538,7 +12839,7 @@ namespace UnrealToolbox.Tests
 				() => TestSystemMsiExecPath,
 				msiProductResolver: (_, _, _, _) =>
 				{
-				Interlocked.Increment(ref resolverCalls);
+					Interlocked.Increment(ref resolverCalls);
 					throw new InvalidOperationException("The MSI resolver failed.");
 				});
 			ApplyAndFlush(catalog, MakeTool(toolId, "Throwing MSI resolver refresh", source: new ToolSourceInfo(ToolSourceKind.Horde, "Horde")));

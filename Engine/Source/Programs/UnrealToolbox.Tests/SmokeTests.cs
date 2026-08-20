@@ -4,14 +4,18 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media.Transformation;
+using Avalonia.Threading;
 using EpicGames.Core;
 using EpicGames.Horde.Tools;
 using FluentAvalonia.UI.Controls;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using UnrealToolbox.Plugins.Artifacts;
 using UnrealToolbox.Plugins.GitHubMarketplace;
 using UnrealToolbox.Plugins.Tools;
@@ -38,11 +42,90 @@ namespace UnrealToolbox.Tests
 			Assert.NotNull(Application.Current);
 		}
 
+		[AvaloniaFact]
+		public void DesignTimeSettingsWindowIgnoresNavigationSelection()
+		{
+			SettingsWindow window = new SettingsWindow();
+			try
+			{
+				FANavigationView navigationView = Assert.IsType<FANavigationView>(window.FindControl<FANavigationView>("_navView"));
+				FANavigationViewItem aboutItem = Assert.IsType<FANavigationViewItem>(Assert.Single(navigationView.FooterMenuItems));
+
+				navigationView.SelectedItem = aboutItem;
+
+				ContentControl contentHost = Assert.IsType<ContentControl>(window.FindControl<ContentControl>("_contentHost"));
+				Assert.Null(contentHost.Content);
+			}
+			finally
+			{
+				window.Close();
+			}
+		}
+
 		[Fact]
 		public void BoolToRotateConverterReturnsTransformOperationsForAnimation()
 		{
 			Assert.IsType<TransformOperations>(BoolToRotateConverter.Instance.Convert(false, typeof(TransformOperations), null, CultureInfo.InvariantCulture));
 			Assert.IsType<TransformOperations>(BoolToRotateConverter.Instance.Convert(true, typeof(TransformOperations), null, CultureInfo.InvariantCulture));
+		}
+
+		[Theory]
+		[InlineData("tool", true)]
+		[InlineData("A1+.-", true)]
+		[InlineData("", false)]
+		[InlineData("1tool", false)]
+		[InlineData("a/b", false)]
+		[InlineData("\u00e9pic", false)]
+		[InlineData("a\u03b2", false)]
+		public void UrlSchemeValidationMatchesRfc3986AsciiGrammar(string scheme, bool expected)
+		{
+			Assert.Equal(expected, App.IsValidUrlScheme(scheme));
+		}
+
+		[Fact]
+		public void ProtocolRegistrationFailureDoesNotAbortRemainingProtocols()
+		{
+			List<string> registered = new List<string>();
+
+			App.RegisterProtocolHandlers(new[] { "blocked", "working" }, protocol =>
+			{
+				if (protocol == "blocked")
+				{
+					throw new UnauthorizedAccessException("Registry writes are blocked.");
+				}
+				registered.Add(protocol);
+			}, NullLogger.Instance);
+
+			Assert.Equal(new[] { "working" }, registered);
+		}
+
+		[Fact]
+		public void RevealLaunchSelectsFilesWithoutOpeningThem()
+		{
+			DirectoryInfo directory = Directory.CreateTempSubdirectory("UnrealToolbox-Reveal-");
+			string file = Path.Combine(directory.FullName, "artifact.txt");
+			File.WriteAllText(file, "test");
+			try
+			{
+				DetachedLaunch windowsFile = App.CreateRevealLaunch(file, isWindows: true, isMacOS: false);
+				DetachedLaunch macFile = App.CreateRevealLaunch(file, isWindows: false, isMacOS: true);
+				DetachedLaunch linuxFile = App.CreateRevealLaunch(file, isWindows: false, isMacOS: false);
+
+				Assert.Equal("explorer.exe", windowsFile.Executable);
+				Assert.Equal(new[] { $"/select,{file}" }, windowsFile.Arguments);
+				Assert.Equal("open", macFile.Executable);
+				Assert.Equal(new[] { "-R", file }, macFile.Arguments);
+				Assert.Equal("xdg-open", linuxFile.Executable);
+				Assert.Equal(new[] { directory.FullName }, linuxFile.Arguments);
+
+				Assert.Equal(new[] { directory.FullName }, App.CreateRevealLaunch(directory.FullName, isWindows: true, isMacOS: false).Arguments);
+				Assert.Equal(new[] { directory.FullName }, App.CreateRevealLaunch(directory.FullName, isWindows: false, isMacOS: true).Arguments);
+				Assert.Equal(new[] { directory.FullName }, App.CreateRevealLaunch(directory.FullName, isWindows: false, isMacOS: false).Arguments);
+			}
+			finally
+			{
+				directory.Delete(recursive: true);
+			}
 		}
 
 		[AvaloniaFact]
@@ -62,32 +145,48 @@ namespace UnrealToolbox.Tests
 				.AddSingleton(toolsSettings)
 				.AddSingleton<IToolboxTelemetry>(_ => new NullToolboxTelemetry("smoke-test"))
 				.AddSingleton(sp => new ToolboxTelemetryEventBuilder(sp.GetRequiredService<IToolboxTelemetry>().SessionId, "test", "test"))
+				.AddSingleton<IProcessRunner, ProcessRunner>()
 				.AddSingleton<ToolsPlugin>()
 				.AddSingleton<IToolboxPlugin>(sp => sp.GetRequiredService<ToolsPlugin>())
 				.BuildServiceProvider();
 
 			// Window construction forces AvaloniaXamlLoader to resolve the Avalonia 12
 			// shell controls used by the windows.
-			SettingsWindow settingsWindow = new SettingsWindow(services);
-			settingsWindow.ShowPage(ToolboxPage.Tools);
-			settingsWindow.ShowPage(ToolboxPage.GeneralSettings);
-			settingsWindow.ShowPage(ToolboxPage.About);
-			settingsWindow.ShowToolsForUgs();
+			List<Window> windows = new List<Window>();
+			try
+			{
+				SettingsWindow settingsWindow = new SettingsWindow(services);
+				windows.Add(settingsWindow);
+				settingsWindow.ShowPage(ToolboxPage.Tools);
+				settingsWindow.ShowPage(ToolboxPage.GeneralSettings);
+				settingsWindow.ShowPage(ToolboxPage.About);
+				settingsWindow.ShowToolsForUgs();
 
-			using GeneralSettingsPage generalSettingsPage = new GeneralSettingsPage(new SettingsContext(settingsWindow, services));
-			using ToolsView toolsView = new ToolsView(services);
-			using MigrationWindow migrationWindow = new MigrationWindow();
-			GitHubMarketplaceSettingsPage gitHubMarketplaceSettingsPage = new GitHubMarketplaceSettingsPage();
-			DownloadOptionsWindow downloadOptionsWindow = new DownloadOptionsWindow();
-			DownloadProgressWindow downloadProgressWindow = new DownloadProgressWindow();
+				using GeneralSettingsPage generalSettingsPage = new GeneralSettingsPage(new SettingsContext(settingsWindow, services));
+				using ToolsView toolsView = new ToolsView(services);
+				using MigrationWindow migrationWindow = new MigrationWindow();
+				windows.Add(migrationWindow);
+				GitHubMarketplaceSettingsPage gitHubMarketplaceSettingsPage = new GitHubMarketplaceSettingsPage();
+				DownloadOptionsWindow downloadOptionsWindow = new DownloadOptionsWindow();
+				windows.Add(downloadOptionsWindow);
+				DownloadProgressWindow downloadProgressWindow = new DownloadProgressWindow();
+				windows.Add(downloadProgressWindow);
 
-			Assert.NotNull(generalSettingsPage);
-			Assert.NotNull(toolsView);
-			Assert.True(Assert.IsType<ToolsWindowViewModel>(toolsView.DataContext).ShowInstalledOnly);
-			Assert.NotNull(migrationWindow);
-			Assert.NotNull(gitHubMarketplaceSettingsPage);
-			Assert.NotNull(downloadOptionsWindow);
-			Assert.NotNull(downloadProgressWindow);
+				Assert.NotNull(generalSettingsPage);
+				Assert.NotNull(toolsView);
+				Assert.True(Assert.IsType<ToolsWindowViewModel>(toolsView.DataContext).ShowInstalledOnly);
+				Assert.NotNull(migrationWindow);
+				Assert.NotNull(gitHubMarketplaceSettingsPage);
+				Assert.NotNull(downloadOptionsWindow);
+				Assert.NotNull(downloadProgressWindow);
+			}
+			finally
+			{
+				foreach (Window window in windows)
+				{
+					window.Close();
+				}
+			}
 		}
 
 		[AvaloniaFact]
@@ -109,6 +208,24 @@ namespace UnrealToolbox.Tests
 			Assert.NotNull(progressRing);
 		}
 
+		[AvaloniaFact]
+		public async Task ToolboxWindowMarshalsWorkerThreadOperationsToTheUiThread()
+		{
+			Window window = new Window();
+			window.Show();
+			App.ToolboxWindow handle = new App.ToolboxWindow(window);
+			TaskCompletionSource<bool> closed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+			handle.Closed += () => closed.TrySetResult(Dispatcher.UIThread.CheckAccess());
+
+			await Task.Run(() =>
+			{
+				handle.Activate();
+				handle.Close();
+			});
+
+			Assert.True(await closed.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+		}
+
 		sealed class NullToolboxPluginHost : IToolboxPluginHost
 		{
 			public void UpdateStatus()
@@ -123,7 +240,33 @@ namespace UnrealToolbox.Tests
 			{
 			}
 
+			public void OpenPluginSettings(Type pluginType)
+			{
+			}
+
+			public IToolboxWindow ShowWindow(Control content, string title)
+				=> new NullToolboxWindow();
+
+			public void RevealInFileBrowser(string path)
+			{
+			}
+
 			public void ExitApplication()
+			{
+			}
+		}
+
+		sealed class NullToolboxWindow : IToolboxWindow
+		{
+#pragma warning disable CS0067 // Smoke test window never closes.
+			public event Action? Closed;
+#pragma warning restore CS0067
+
+			public void Activate()
+			{
+			}
+
+			public void Close()
 			{
 			}
 		}

@@ -20,6 +20,11 @@ namespace UnrealToolbox.Plugins.Tools
 
 		public IToolCatalog ToolCatalog => _toolCatalog;
 
+		public ToolsPlugin(IToolboxPluginHost host, IToolCatalog toolCatalog, IProcessRunner processRunner, ILogger<ToolsPlugin> logger)
+			: this(host, toolCatalog, logger, (command, workingDirectory) => LaunchCommand(processRunner, command, workingDirectory))
+		{
+		}
+
 		public ToolsPlugin(IToolboxPluginHost host, IToolCatalog toolCatalog, ILogger<ToolsPlugin> logger)
 			: this(host, toolCatalog, logger, static (command, workingDirectory) => command.Launch(workingDirectory))
 		{
@@ -107,6 +112,13 @@ namespace UnrealToolbox.Plugins.Tools
 			{
 				_logger.LogWarning(ex, "Failed to launch popup menu item {Label} for tool {ToolId}: {Message}", label, tool.Id, ex.Message);
 			}
+		}
+
+		static void LaunchCommand(IProcessRunner processRunner, ToolCommand command, string deploymentDirectory)
+		{
+			string workingDirectory = ToolCommand.ResolveWorkingDirectory(deploymentDirectory, command.WorkingDirectory);
+			string fileName = ToolCommand.ResolveExecutablePath(deploymentDirectory, workingDirectory, command.FileName);
+			processRunner.Start(new DetachedLaunch(fileName, command.Arguments ?? new List<string>(), new EpicGames.Core.DirectoryReference(workingDirectory)));
 		}
 
 		static bool IsSeparator(string? label)

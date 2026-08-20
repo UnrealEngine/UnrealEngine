@@ -56,6 +56,7 @@ namespace UnrealToolbox
 		readonly FileReference _configFile;
 		readonly DirectoryReference _toolsDir;
 		readonly Action _requestCleanup;
+		readonly IProcessRunner _processRunner;
 		readonly object _workerThreadLockObject = new object();
 		readonly AsyncEvent _updateEvent;
 		readonly BackgroundTask _updateTask;
@@ -163,7 +164,7 @@ namespace UnrealToolbox
 				if (_autoUpdate != value)
 				{
 					_autoUpdate = value;
-					_ = SaveStateAsync(CancellationToken.None);
+					_ = SaveStateInBackgroundAsync();
 				}
 			}
 		}
@@ -194,7 +195,7 @@ namespace UnrealToolbox
 				}
 			}
 			PostMainThreadUpdate();
-			_ = SaveStateAsync(CancellationToken.None);
+			_ = SaveStateInBackgroundAsync();
 		}
 
 		/// <inheritdoc/>
@@ -203,12 +204,12 @@ namespace UnrealToolbox
 			_updateEvent.Pulse();
 		}
 
-		public ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, IToolLaunchSettingsService launchSettingsService, JsonConfig<GeneralSettings> generalSettings, IProjectContextService? projectContextService = null, IWorkspaceProfileGenerator? profileGenerator = null)
-			: this(marketplaces, logger, telemetry, telemetryEventBuilder, launchSettingsService, projectContextService, profileGenerator, GetConfigFile(), GetToolsDir(), generalSettings: generalSettings)
+		public ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, IToolLaunchSettingsService launchSettingsService, JsonConfig<GeneralSettings> generalSettings, IProcessRunner processRunner, IProjectContextService? projectContextService = null, IWorkspaceProfileGenerator? profileGenerator = null)
+			: this(marketplaces, logger, telemetry, telemetryEventBuilder, launchSettingsService, projectContextService, profileGenerator, GetConfigFile(), GetToolsDir(), generalSettings: generalSettings, processRunner: processRunner)
 		{
 		}
 
-		internal ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, IToolLaunchSettingsService launchSettingsService, IProjectContextService? projectContextService, IWorkspaceProfileGenerator? profileGenerator, FileReference configFile, DirectoryReference toolsDir, Action? requestCleanup = null, CatalogStateWriter? stateWriter = null, MsiCommandRunner? msiCommandRunner = null, MsiPackageProductCodeReader? msiPackageProductCodeReader = null, MsiProductRegistrationQuery? msiProductRegistrationQuery = null, MsiWindowsPredicate? isWindows = null, MsiExecutablePathResolver? msiExecutablePath = null, ManagedToolRootProbe? managedToolRootProbe = null, ManagedToolPathProbe? managedToolPathProbe = null, JsonConfig<GeneralSettings>? generalSettings = null, ManagedToolWritableProbe? managedToolWritableProbe = null, WindowsInstalledVersion.PeFileVersionReader? peFileVersionReader = null, MsiPackageIdentityReader? msiPackageIdentityReader = null, MsiProductResolver? msiProductResolver = null, MsiProductVersionReader? msiProductVersionReader = null, ToolProcessIdProbe? toolProcessIdProbe = null)
+		internal ToolCatalog(IEnumerable<IToolMarketplace> marketplaces, ILogger<ToolCatalog> logger, IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, IToolLaunchSettingsService launchSettingsService, IProjectContextService? projectContextService, IWorkspaceProfileGenerator? profileGenerator, FileReference configFile, DirectoryReference toolsDir, Action? requestCleanup = null, CatalogStateWriter? stateWriter = null, MsiCommandRunner? msiCommandRunner = null, MsiPackageProductCodeReader? msiPackageProductCodeReader = null, MsiProductRegistrationQuery? msiProductRegistrationQuery = null, MsiWindowsPredicate? isWindows = null, MsiExecutablePathResolver? msiExecutablePath = null, ManagedToolRootProbe? managedToolRootProbe = null, ManagedToolPathProbe? managedToolPathProbe = null, JsonConfig<GeneralSettings>? generalSettings = null, ManagedToolWritableProbe? managedToolWritableProbe = null, WindowsInstalledVersion.PeFileVersionReader? peFileVersionReader = null, MsiPackageIdentityReader? msiPackageIdentityReader = null, MsiProductResolver? msiProductResolver = null, MsiProductVersionReader? msiProductVersionReader = null, ToolProcessIdProbe? toolProcessIdProbe = null, IProcessRunner? processRunner = null)
 		{
 			_marketplaces = marketplaces.ToList();
 			_logger = logger;
@@ -219,6 +220,7 @@ namespace UnrealToolbox
 			_profileGenerator = profileGenerator;
 			_configFile = configFile;
 			_toolsDir = toolsDir;
+			_processRunner = processRunner ?? new ProcessRunner();
 			_updateEvent = new AsyncEvent();
 			_updateTask = new BackgroundTask(UpdateAsync);
 			_cleanupEvent = new AsyncEvent();
@@ -444,7 +446,18 @@ namespace UnrealToolbox
 
 			if (updatedCollection || updatedItems.Count > 0)
 			{
-				OnItemsChanged?.Invoke();
+				Delegate[] handlers = OnItemsChanged?.GetInvocationList() ?? Array.Empty<Delegate>();
+				foreach (Delegate handler in handlers)
+				{
+					try
+					{
+						((Action)handler)();
+					}
+					catch (Exception ex)
+					{
+						_logger.LogWarning(ex, "Catalog items notification failed: {Message}", ex.Message);
+					}
+				}
 			}
 			foreach (Item updatedItem in updatedItems)
 			{
@@ -455,7 +468,7 @@ namespace UnrealToolbox
 		void UpdateMainThreadItemsState()
 		{
 			_mainThreadItems = _items;
-			_mainThreadItemList = _items.Values.Where(x => !IsUnavailableAndUninstalled(x)).OrderBy(x => x._mainThreadState.Name).ToArray();
+			_mainThreadItemList = _items.Values.Where(x => !IsUnavailableAndUninstalled(x)).OrderBy(x => x._state.Name).ToArray();
 		}
 
 		bool IsUnavailableAndUninstalled(Item item)
@@ -506,6 +519,7 @@ namespace UnrealToolbox
 			{
 				marketplace.OnStateChanged -= OnMarketplaceChange;
 			}
+			await _updateTask.StopAsync(CancellationToken.None);
 
 			foreach (Item item in _items.Values)
 			{
@@ -525,7 +539,6 @@ namespace UnrealToolbox
 			{
 				_logger.LogError(ex, "A project context refresh cancellation callback failed during shutdown.");
 			}
-			await _updateTask.StopAsync(CancellationToken.None);
 			await _cleanupTask.StopAsync(CancellationToken.None);
 
 			Exception? projectContextStopException = null;
@@ -1185,6 +1198,18 @@ namespace UnrealToolbox
 			}
 		}
 
+		async Task SaveStateInBackgroundAsync()
+		{
+			try
+			{
+				await SaveStateAsync(CancellationToken.None);
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Unable to save catalog state in the background to {ConfigFile}", _configFile);
+			}
+		}
+
 		byte[] GetStateData()
 		{
 			JsonState state;
@@ -1590,7 +1615,7 @@ namespace UnrealToolbox
 
 			try
 			{
-				Process.Start(new ProcessStartInfo(current.Dir.FullName) { UseShellExecute = true });
+				_processRunner.Start(new ShellOpenLaunch(current.Dir.FullName));
 			}
 			catch (Exception ex)
 			{
@@ -1632,6 +1657,7 @@ namespace UnrealToolbox
 			deployment = state.Current;
 			if (deployment?.Dir == null)
 			{
+				deployment = null;
 				return false;
 			}
 
@@ -2250,6 +2276,7 @@ namespace UnrealToolbox
 
 		async Task<ToolOperationResult> InstallAsync(Item item, DirectoryReference toolDir, ToolDeploymentInfo deploymentInfo, CancellationToken cancellationToken)
 		{
+			ItemState stateBeforeInstall = GetItemStateSnapshot(item);
 			ToolConfig toolConfig = LoadToolConfig(toolDir, deploymentInfo.Version);
 			MsiInstallerDeclaration? manifestInstaller = LoadManifestMsiInstaller(toolDir);
 			if (manifestInstaller != null)
@@ -2257,15 +2284,17 @@ namespace UnrealToolbox
 				manifestInstaller = manifestInstaller with { Config = toolConfig };
 			}
 			ToolCommand? updateCommand = toolConfig.UpdateCommand;
-			bool isInPlaceUpdate = item._state.Current != null
-				&& item._state.Current.Id != deploymentInfo.Id
-				&& item._state.CurrentMsiProductCode == null
-				&& String.IsNullOrEmpty(item._state.MsiProductId)
+			string? legacyMsiProductId = stateBeforeInstall.MsiProductId;
+			bool isLegacyMsi = _isWindows() && !String.IsNullOrEmpty(legacyMsiProductId);
+			bool isInPlaceUpdate = stateBeforeInstall.Current != null
+				&& stateBeforeInstall.Current.Id != deploymentInfo.Id
+				&& stateBeforeInstall.CurrentMsiProductCode == null
+				&& String.IsNullOrEmpty(legacyMsiProductId)
 				&& manifestInstaller == null
 				&& updateCommand != null;
-			ToolboxTelemetryInstallKind installKind = GetInstallKind(item, toolConfig, manifestInstaller != null, isInPlaceUpdate);
-			bool hasCurrentManifestMsi = item._state.Current != null && item._state.IsManifestMsi;
-			if (item._state.Current != null && hasCurrentManifestMsi != (manifestInstaller != null))
+			ToolboxTelemetryInstallKind installKind = GetInstallKind(item, toolConfig, manifestInstaller != null || isLegacyMsi, isInPlaceUpdate);
+			bool hasCurrentManifestMsi = stateBeforeInstall.Current != null && stateBeforeInstall.IsManifestMsi;
+			if (stateBeforeInstall.Current != null && hasCurrentManifestMsi != (manifestInstaller != null))
 			{
 				PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, "Remove the current version before changing the installer type.", deploymentInfo);
 				UpdateStateAndNotify(item, state => state with { Pending = pending });
@@ -2283,9 +2312,9 @@ namespace UnrealToolbox
 
 			if (!isInPlaceUpdate
 				&& toolConfig.InstallCommand == null
-				&& _isWindows()
-				&& !String.IsNullOrEmpty(item._state.MsiProductId))
+				&& isLegacyMsi)
 			{
+				string expectedProductCode = legacyMsiProductId ?? throw new InvalidOperationException("Legacy MSI ProductCode was not captured before installation.");
 				legacyMsiFile = DirectoryReference.EnumerateFiles(toolDir, "*.msi").FirstOrDefault();
 				if (legacyMsiFile == null)
 				{
@@ -2295,9 +2324,9 @@ namespace UnrealToolbox
 				}
 				if (!_msiPackageIdentityReader(legacyMsiFile, out MsiPackageIdentityInfo? packageIdentity)
 					|| packageIdentity == null
-					|| !String.Equals(packageIdentity.ProductCode, item._state.MsiProductId, StringComparison.Ordinal))
+					|| !String.Equals(packageIdentity.ProductCode, expectedProductCode, StringComparison.Ordinal))
 				{
-					throw new InvalidDataException($"MSI package '{legacyMsiFile.FullName}' does not match declared ProductCode '{item._state.MsiProductId}'.");
+					throw new InvalidDataException($"MSI package '{legacyMsiFile.FullName}' does not match declared ProductCode '{expectedProductCode}'.");
 				}
 			}
 
@@ -2341,14 +2370,15 @@ namespace UnrealToolbox
 					return new ToolOperationResult(false, ToolboxTelemetryErrorKind.ProcessFailed, exitCode, installKind, toolConfig.RequiresElevation, InstallerProcessStarted: installerProcessStarted);
 				}
 			}
-			else if (_isWindows() && !String.IsNullOrEmpty(item._state.MsiProductId))
+			else if (isLegacyMsi)
 			{
+				string expectedProductCode = legacyMsiProductId ?? throw new InvalidOperationException("Legacy MSI ProductCode was not captured before installation.");
 				FileReference msiFile = legacyMsiFile ?? throw new InvalidOperationException("Legacy MSI package validation did not run before installation.");
-				await PersistMsiInstallIntentAsync(item, deploymentInfo, item._state.MsiProductId, null);
+				await PersistMsiInstallIntentAsync(item, deploymentInfo, expectedProductCode, null);
 
 				PendingToolDeploymentInfo waiting = new PendingToolDeploymentInfo(false, "Waiting to install...", deploymentInfo);
 				PendingToolDeploymentInfo running = new PendingToolDeploymentInfo(false, "Running installer...", deploymentInfo);
-				ProcessStartInfo startInfo = CreateMsiProcessStartInfo(toolDir.FullName, new[] { "/I", msiFile.FullName }, toolConfig.RequiresElevation, toolConfig.Hidden);
+				ProcessStartInfo startInfo = CreateMsiProcessStartInfo(toolDir.FullName, new[] { "/I", msiFile.FullName, "/norestart" }, toolConfig.RequiresElevation, toolConfig.Hidden);
 				MsiProcessResult result = await RunMsiCommandWithSemaphoreAsync(item, waiting, running, startInfo, cancellationToken);
 				exitCode = result.ExitCode;
 				installerProcessStarted |= result.ProcessStarted;
@@ -2370,7 +2400,7 @@ namespace UnrealToolbox
 					UpdateStateAndNotify(item, state => state with { Pending = pending });
 					return new ToolOperationResult(false, ToolboxTelemetryErrorKind.Cancelled, exitCode, installKind, toolConfig.RequiresElevation, InstallerProcessStarted: installerProcessStarted);
 				}
-				MsiProductResolution installedProduct = ResolveLegacyMsiRegistration(item);
+				MsiProductResolution installedProduct = ResolveMsiProductSafely(expectedProductCode, null, stateBeforeInstall.CurrentMsiInstallContext, stateBeforeInstall.CurrentMsiUserSid);
 				if (exitCode != 0 || installedProduct.Status != MsiProductResolutionStatus.Installed || installedProduct.Instance == null)
 				{
 					if (installedProduct.Status == MsiProductResolutionStatus.Ambiguous
@@ -2644,7 +2674,7 @@ namespace UnrealToolbox
 			_telemetry.Record(_telemetryEventBuilder.Create(ToolboxTelemetryEventNames.ToolLaunchHandoffCompleted, properties));
 		}
 
-		ToolboxTelemetryInstallKind GetInstallKind(Item item, ToolConfig toolConfig, bool isManifestMsi, bool isInPlaceUpdate)
+		static ToolboxTelemetryInstallKind GetInstallKind(Item item, ToolConfig toolConfig, bool isMsi, bool isInPlaceUpdate)
 		{
 			if (item.Id.ToString().StartsWith("local-", StringComparison.OrdinalIgnoreCase))
 			{
@@ -2654,7 +2684,7 @@ namespace UnrealToolbox
 			{
 				return ToolboxTelemetryInstallKind.Command;
 			}
-			if (isManifestMsi || (_isWindows() && !String.IsNullOrEmpty(item._state.MsiProductId)))
+			if (isMsi)
 			{
 				return ToolboxTelemetryInstallKind.Msi;
 			}
@@ -2819,6 +2849,8 @@ namespace UnrealToolbox
 				MsiLifecycleIntent = null,
 				MsiLifecycleBlocked = false,
 				LifecycleError = state.MsiLifecycleBlocked ? null : state.LifecycleError,
+				IsManifestMsi = false,
+				HasValidManifestMsiPolicy = false,
 			});
 			return new ToolUninstallResult(true, result.MsiProcessStarted, durableMsiLifecycleIntent);
 		}
@@ -2867,7 +2899,7 @@ namespace UnrealToolbox
 					PendingToolDeploymentInfo waiting = new PendingToolDeploymentInfo(false, "Waiting to run installer...", current);
 					PendingToolDeploymentInfo running = new PendingToolDeploymentInfo(false, "Running installer...", current);
 					await PersistMsiUninstallIntentAsync(item, current, productCode, null);
-					ProcessStartInfo startInfo = CreateMsiProcessStartInfo(Directory.GetCurrentDirectory(), new[] { "/x", $"{{{productCode}}}" }, current.Config.RequiresElevation, current.Config.Hidden);
+					ProcessStartInfo startInfo = CreateMsiProcessStartInfo(Directory.GetCurrentDirectory(), new[] { "/x", $"{{{productCode}}}", "/norestart" }, current.Config.RequiresElevation, current.Config.Hidden);
 					MsiProcessResult result = await RunMsiCommandWithSemaphoreAsync(item, waiting, running, startInfo, cancellationToken);
 					msiProcessStarted = result.ProcessStarted;
 					if (!result.ProcessStarted)
@@ -3222,13 +3254,9 @@ namespace UnrealToolbox
 			Dictionary<string, string> properties = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 			properties.Add("ToolDir", workingDir);
 
-			string arguments = String.Empty;
-			if (command.Arguments != null)
-			{
-				List<string> argumentList = command.Arguments.ConvertAll(x => StringUtils.ExpandProperties(x, properties));
-				arguments = CommandLineArguments.Join(argumentList);
-			}
-			
+			List<string> argumentList = command.Arguments?.ConvertAll(x => StringUtils.ExpandProperties(x, properties)) ?? new List<string>();
+			string arguments = CommandLineArguments.Join(argumentList);
+
 			string effectiveWorkingDir = workingDir;
 			if (!String.IsNullOrEmpty(command.WorkingDirectory))
 			{
@@ -3238,59 +3266,30 @@ namespace UnrealToolbox
 
 			string expandedFileName = StringUtils.ExpandProperties(command.FileName, properties);
 			string fileName = ToolCommand.ResolveExecutablePath(workingDir, effectiveWorkingDir, expandedFileName);
+			DirectoryReference workingDirRef = new DirectoryReference(effectiveWorkingDir);
 			
 			_logger.LogInformation("{ToolName}> Running {FileName} {Arguments}", toolName, CommandLineArguments.Quote(fileName), arguments);
-			
-			using Process process = new Process();
-			process.StartInfo = new ProcessStartInfo
-			{
-				FileName = fileName,
-				Arguments = arguments,
-				WorkingDirectory = effectiveWorkingDir,
-				CreateNoWindow = true
-			};
-			
-			if (hidden)
-			{
-				process.StartInfo.WindowStyle = ProcessWindowStyle.Hidden;
-			}
-			
+
+			IAwaitableLaunchBlock launch;
 			if (elevateProcess)
 			{
-				// When elevating the process, IO cannot be redirected in this process
-				process.StartInfo.UseShellExecute = true;
-				process.StartInfo.Verb = "runas"; // "runas" triggers the UAC prompt
-				_logger.LogInformation("Tool install runs as an elevated process. To read process output, check installer's own logging mechanism.");
+				// Elevation goes through ShellExecute (runas), which cannot redirect output so this branch captures nothing.
+				_logger.LogInformation("{ToolName}> Tool install runs as an elevated process. To read process output, check the installer's own logging mechanism.", toolName);
+				launch = new ElevatedLaunch(fileName, argumentList, workingDirRef, hidden ? ProcessWindowStyle.Hidden : ProcessWindowStyle.Normal);
 			}
 			else
 			{
-				process.StartInfo.RedirectStandardOutput = true;
-				process.StartInfo.RedirectStandardError = true;
-				process.StartInfo.UseShellExecute = false;
-				
-				DataReceivedEventHandler onDataReceived = (sender, args) =>
+				launch = new CapturedLaunch(fileName, argumentList, workingDirRef)
 				{
-					if (args.Data != null)
-					{
-						_logger.LogInformation("{ToolName}> {Line}", toolName, args.Data);
-					}
+					Output = new MergedOutputBlock(line => _logger.LogInformation("{ToolName}> {Line}", toolName, line)),
+					WindowStyle = hidden ? ProcessWindowStyle.Hidden : ProcessWindowStyle.Normal,
 				};
-				
-				process.OutputDataReceived += onDataReceived;
-				process.ErrorDataReceived += onDataReceived;
 			}
-			
-			process.Start();
-			if (!elevateProcess)
-			{
-				process.BeginOutputReadLine();
-				process.BeginErrorReadLine();
-			}
-			
-			await process.WaitForExitAsync(cancellationToken);
-			int exitCode = process.ExitCode;
+
+			await using IAwaitableProcessHandle handle = _processRunner.Start(launch);
+			int exitCode = await handle.WaitForExitAsync(cancellationToken);
 			_logger.LogInformation("{ToolName}> Exit code {ExitCode}", toolName, exitCode);
-			
+
 			return exitCode;
 		}
 
@@ -4443,14 +4442,18 @@ namespace UnrealToolbox
 						continue;
 					}
 					string name = dir.GetDirectoryName();
-					ToolId toolId = new ToolId($"local-{name.ToUpperInvariant()}");
+					if (!StringId.TryParse($"local-{name.ToUpperInvariant()}", out StringId stringId))
+					{
+						continue;
+					}
+					ToolId toolId = new ToolId(stringId);
 					ToolDeploymentId deploymentId = new ToolDeploymentId(BinaryId.Parse("000000000000000000000001"));
 					CurrentToolDeploymentInfo current = new CurrentToolDeploymentInfo(deploymentId, "local", dir, config);
 					ItemState state = new ItemState(name, $"Local tool ({dir.FullName})", null, current, null);
 
 					if (newItems.TryGetValue(toolId, out Item? existing))
 					{
-						existing._state = state;
+						existing._state = state with { IsPinned = existing._state.IsPinned, PinOrder = existing._state.PinOrder };
 					}
 					else
 					{
