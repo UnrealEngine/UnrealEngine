@@ -166,6 +166,9 @@ FAsyncWriter::FAsyncWriter(FArchive& InAr, FAsyncWriter::EThreadNameOption NameO
 	, BufferEndPos(0)
 	, LastArchiveFlushTime(0.0)
 {
+	checkf(InAr.IsSaving(), TEXT("FAsyncWrite only accepts FArchive with IsSaving == true"));
+	SetIsSaving(true);
+
 	constexpr int32 InitialBufferSize = 128 * 1024;
 	Buffer.AddUninitialized(InitialBufferSize);
 

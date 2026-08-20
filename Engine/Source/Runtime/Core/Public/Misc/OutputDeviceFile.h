@@ -75,6 +75,13 @@ public:
 		Sequential, // Uses a global sequential number to append to the threadname: FAsyncWriter_1
 	};
 
+	/**
+	 * Constructor
+	 * 
+	 * @param InAr			The archive that will actually be written to. It must have IsSaving set to true and will
+	 *						need a valid archive name if FAsyncWriter::EThreadNameOption::FileName is used.
+	 * @param NameOption	Controls the format for the name of the internal writing thread that will be created.
+	 */
 	CORE_API FAsyncWriter(FArchive& InAr, FAsyncWriter::EThreadNameOption NameOption=FAsyncWriter::EThreadNameOption::FileName);
 
 	CORE_API virtual ~FAsyncWriter();
