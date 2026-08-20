@@ -3,6 +3,9 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Concepts/Const.h"
+#include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "Misc/Crc.h"
 #include "Math/MathFwd.h" // IWYU pragma: export
 #include "Math/UnrealMathUtility.h"
@@ -557,10 +560,17 @@ private:
 	bool SerializeFromVector3(FName StructTag, FArchive&Ar);
 public:
 
-	bool Serialize(FArchive& Ar)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	bool Serialize(ArchiveType& Ar)
 	{
 		Ar << *this;
 		return true;
+	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE bool Serialize(ArchiveType& Ar)
+	{
+		return Serialize(static_cast<FArchive&>(Ar));
 	}
 
 	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
@@ -608,24 +618,31 @@ public:
  * @param V The vector being serialized.
  * @return Reference to the Archive after serialization.
  */
-inline FArchive& operator<<(FArchive& Ar, TVector4<float>& V)
+// Templated on the scalar type (not the archive) so the first parameter stays a concrete
+// FArchive&, preserving stock overload resolution against Chaos's derived-vector serializers
+// (Chaos::TVector<FReal, 4> derives from TVector4). See the FVector3 serializer in Vector.h
+// for the full rationale.
+template <typename T>
+FArchive& operator<<(FArchive& Ar, TVector4<T>& V)
 {
-	return Ar << V.X << V.Y << V.Z << V.W;
-}
-
-inline FArchive& operator<<(FArchive& Ar, TVector4<double>& V)
-{
-	if (Ar.UEVer() >= EUnrealEngineObjectUE5Version::LARGE_WORLD_COORDINATES)
+	if constexpr (std::is_same_v<T, double>)
 	{
-		Ar << V.X << V.Y << V.Z << V.W;
+		if (Ar.UEVer() >= EUnrealEngineObjectUE5Version::LARGE_WORLD_COORDINATES)
+		{
+			Ar << V.X << V.Y << V.Z << V.W;
+		}
+		else
+		{
+			checkf(Ar.IsLoading(), TEXT("float -> double conversion applied outside of load!"));
+			// Stored as floats, so serialize float and copy.
+			float X, Y, Z, W;
+			Ar << X << Y << Z << W;
+			V = TVector4<double>(X, Y, Z, W);
+		}
 	}
 	else
 	{
-		checkf(Ar.IsLoading(), TEXT("float -> double conversion applied outside of load!"));
-		// Stored as floats, so serialize float and copy.
-		float X, Y, Z, W;
-		Ar << X << Y << Z << W;
-		V = TVector4<double>(X, Y, Z, W);
+		Ar << V.X << V.Y << V.Z << V.W;
 	}
 	return Ar;
 }

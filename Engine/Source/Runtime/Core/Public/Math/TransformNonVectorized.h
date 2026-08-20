@@ -3,6 +3,9 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Concepts/Const.h"
+#include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "Misc/AssertionMacros.h"
 #include "Math/UnrealMathUtility.h"
 #include "Math/VectorRegister.h"
@@ -613,18 +616,33 @@ public:
 	}
 
 	// Serializer.
-	inline friend FArchive& operator<<(FArchive& Ar, TTransform<T>& M)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	friend ArchiveType& operator<<(ArchiveType& Ar, TTransform<T>& M)
 	{
 		Ar << M.Rotation;
 		Ar << M.Translation;
 		Ar << M.Scale3D;
 		return Ar;
 	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE friend ArchiveType& operator<<(ArchiveType& Ar, TTransform<T>& M)
+	{
+		static_cast<FArchive&>(Ar) << M;
+		return Ar;
+	}
 
-	bool Serialize(FArchive& Ar)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	bool Serialize(ArchiveType& Ar)
 	{
 		Ar << *this;
 		return true;
+	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE bool Serialize(ArchiveType& Ar)
+	{
+		return Serialize(static_cast<FArchive&>(Ar));
 	}
 
 	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)

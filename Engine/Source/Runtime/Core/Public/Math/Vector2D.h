@@ -3,6 +3,9 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Concepts/Const.h"
+#include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "Math/MathFwd.h" // IWYU pragma: export
 #include "Misc/AssertionMacros.h"
 #include "Misc/Crc.h"
@@ -11,6 +14,7 @@
 #include "Misc/Parse.h"
 #include "Misc/LargeWorldCoordinatesSerializer.h"
 #include "Misc/EngineNetworkCustomVersion.h"
+#include "Serialization/StructuredArchiveFwd.h"
 #include "Math/IntPoint.h"
 #include "Logging/LogMacros.h"
 
@@ -643,13 +647,21 @@ public:
 	*/
 	bool InitFromString(const FString& InSourceString);
 
-	bool Serialize(FArchive& Ar)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	bool Serialize(ArchiveType& Ar)
 	{
 		Ar << *this;
 		return true;
 	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE bool Serialize(ArchiveType& Ar)
+	{
+		return Serialize(static_cast<FArchive&>(Ar));
+	}
 
-	bool Serialize(FStructuredArchive::FSlot Slot)
+	template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
+	bool Serialize(SlotType Slot)
 	{
 		Slot << *this;
 		return true;
@@ -694,7 +706,8 @@ public:
 	* Network serialization function.
 	* FVectors NetSerialize without quantization (ie exact values are serialized).
 	*/
-	bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	bool NetSerialize(ArchiveType& Ar, class UPackageMap* Map, bool& bOutSuccess)
 	{
 		Ar.UsingCustomVersion(FEngineNetworkCustomVersion::Guid);
 
@@ -712,6 +725,12 @@ public:
 			Y = SY;
 		}
 		return true;
+	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE bool NetSerialize(ArchiveType& Ar, class UPackageMap* Map, bool& bOutSuccess)
+	{
+		return NetSerialize(static_cast<FArchive&>(Ar), Map, bOutSuccess);
 	}
 
 	/** Converts spherical coordinates on the unit sphere into a Cartesian unit length vector. */
@@ -750,46 +769,53 @@ UE_FORCEINLINE_HINT uint32 GetTypeHash(const TVector2<T>& Vector)
 * @param V Vector being serialized.
 * @return Reference to Archive after serialization.
 */
-inline FArchive& operator<<(FArchive& Ar, TVector2<float>& V)
+// Templated on the scalar type (not the archive) so the first parameter stays a concrete
+// FArchive&, preserving stock overload resolution against Chaos's derived-vector serializers
+// (Chaos::TVector<T, 2> derives from TVector2<T>). See the FVector3 serializer in Vector.h
+// for the full rationale.
+template <typename T>
+FArchive& operator<<(FArchive& Ar, TVector2<T>& V)
 {
 	// @warning BulkSerialize: TVector2<T> is serialized as memory dump
 	// See TArray::BulkSerialize for detailed description of implied limitations.
-	return Ar << V.X << V.Y;
-}
-
-inline void operator<<(FStructuredArchive::FSlot Slot, TVector2<float>& V)
-{
-	// @warning BulkSerialize: TVector2<T> is serialized as memory dump
-	// See TArray::BulkSerialize for detailed description of implied limitations.
-	FStructuredArchive::FStream Stream = Slot.EnterStream();
-	Stream.EnterElement() << V.X;
-	Stream.EnterElement() << V.Y;
-}
-
-inline FArchive& operator<<(FArchive& Ar, TVector2<double>& V)
-{
-	// @warning BulkSerialize: TVector2<T> is serialized as memory dump
-	// See TArray::BulkSerialize for detailed description of implied limitations.
-	if (Ar.UEVer() >= EUnrealEngineObjectUE5Version::LARGE_WORLD_COORDINATES)
+	if constexpr (std::is_same_v<T, double>)
 	{
-		Ar << V.X << V.Y;
+		if (Ar.UEVer() >= EUnrealEngineObjectUE5Version::LARGE_WORLD_COORDINATES)
+		{
+			Ar << V.X << V.Y;
+		}
+		else
+		{
+			checkf(Ar.IsLoading(), TEXT("float -> double conversion applied outside of load!"));
+			// Stored as floats, so serialize float and copy.
+			float X, Y;
+			Ar << X << Y;
+			V = TVector2<double>(X, Y);
+		}
 	}
 	else
 	{
-		checkf(Ar.IsLoading(), TEXT("float -> double conversion applied outside of load!"));
-		// Stored as floats, so serialize float and copy.
-		float X, Y;
-		Ar << X << Y;
-		V = TVector2<double>(X, Y);
+		Ar << V.X << V.Y;
 	}
 	return Ar;
 }
 
-inline void operator<<(FStructuredArchive::FSlot Slot, TVector2<double>& V)
+template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
+void operator<<(SlotType Slot, TVector2<float>& V)
 {
 	// @warning BulkSerialize: TVector2<T> is serialized as memory dump
 	// See TArray::BulkSerialize for detailed description of implied limitations.
-	FStructuredArchive::FStream Stream = Slot.EnterStream();
+	auto Stream = Slot.EnterStream();
+	Stream.EnterElement() << V.X;
+	Stream.EnterElement() << V.Y;
+}
+
+template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
+void operator<<(SlotType Slot, TVector2<double>& V)
+{
+	// @warning BulkSerialize: TVector2<T> is serialized as memory dump
+	// See TArray::BulkSerialize for detailed description of implied limitations.
+	auto Stream = Slot.EnterStream();
 	if (Slot.GetUnderlyingArchive().UEVer() >= EUnrealEngineObjectUE5Version::LARGE_WORLD_COORDINATES)
 	{
 		Stream.EnterElement() << V.X;
@@ -1326,4 +1352,8 @@ template<> struct TCanBulkSerialize<FVector2d> { enum { Value = true }; };
 
 #ifdef _MSC_VER
 #pragma warning (pop)
+#endif
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Serialization/StructuredArchive.h"
 #endif

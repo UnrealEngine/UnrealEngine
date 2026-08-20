@@ -1848,10 +1848,10 @@ FArchive& operator<<(FArchive& Ar, UE_TSPARSE_SET<ElementType, KeyFuncs, Allocat
 }
 
 /** Structured archive serializer. */
-template<typename ElementType, typename KeyFuncs,typename Allocator>
-void operator<<(FStructuredArchiveSlot& Ar, UE_TSPARSE_SET<ElementType, KeyFuncs, Allocator>& Set)
+template<UE::CSameAs<FStructuredArchiveSlot> SlotType, typename ElementType, typename KeyFuncs,typename Allocator>
+void operator<<(SlotType Slot, UE_TSPARSE_SET<ElementType, KeyFuncs, Allocator>& Set)
 {
-	TSETPRIVATEFRIEND::SerializeStructured(Ar, Set);
+	TSETPRIVATEFRIEND::SerializeStructured(Slot, Set);
 }
 
 // Legacy comparison operators.  Note that these also test whether the set's elements were added in the same order!

@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include "Concepts/Const.h"
+#include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "Math/MathFwd.h" // IWYU pragma: export
@@ -10,6 +13,7 @@
 #include "Math/Vector.h"
 #include "Math/Sphere.h"
 #include "Misc/LargeWorldCoordinatesSerializer.h"
+#include "Serialization/StructuredArchiveFwd.h"
 
 #ifndef ENABLE_UNINITIALIZED_BOX_DIAGNOSTIC
 #define ENABLE_UNINITIALIZED_BOX_DIAGNOSTIC 0
@@ -663,9 +667,17 @@ public:
 	 * @param Box The box to serialize.
 	 * @return Reference to the Archive after serialization.
 	 */
-	friend FArchive& operator<<( FArchive& Ar, TBox<T>& Box )
+	template <UE::CSameAs<FArchive> ArchiveType>
+	friend ArchiveType& operator<<( ArchiveType& Ar, TBox<T>& Box )
 	{
 		return Ar << Box.Min << Box.Max << Box.IsValid;
+	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE friend ArchiveType& operator<<( ArchiveType& Ar, TBox<T>& Box )
+	{
+		static_cast<FArchive&>(Ar) << Box;
+		return Ar;
 	}
 
 	/**
@@ -674,19 +686,28 @@ public:
 	 * @param Slot The structured archive slot to serialize into.
 	 * @param Box The box to serialize.
 	 */
-	friend void operator<<(FStructuredArchive::FSlot Slot, TBox<T>& Box)
+	template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
+	friend void operator<<(SlotType Slot, TBox<T>& Box)
 	{
-		FStructuredArchive::FRecord Record = Slot.EnterRecord();
+		auto Record = Slot.EnterRecord();
 		Record << SA_VALUE(TEXT("Min"), Box.Min) << SA_VALUE(TEXT("Max"), Box.Max) << SA_VALUE(TEXT("IsValid"), Box.IsValid);
 	}
 
-	bool Serialize( FArchive& Ar )
+	template <UE::CSameAs<FArchive> ArchiveType>
+	bool Serialize( ArchiveType& Ar )
 	{
 		Ar << *this;
 		return true;
 	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE bool Serialize( ArchiveType& Ar )
+	{
+		return Serialize(static_cast<FArchive&>(Ar));
+	}
 
-	bool Serialize( FStructuredArchive::FSlot Slot )
+	template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
+	bool Serialize( SlotType Slot )
 	{
 		Slot << *this;
 		return true;
@@ -1230,4 +1251,8 @@ inline bool FMath::SphereAABBIntersection(const UE::Math::TSphere<FReal>& Sphere
 	// If the distance is less than or equal to the radius, they intersect
 	return SphereAABBIntersection(Sphere.Center, RadiusSquared, AABB);
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Serialization/StructuredArchive.h"
+#endif
 

@@ -3,6 +3,9 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Concepts/Const.h"
+#include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "Misc/AssertionMacros.h"
 #include "Math/UnrealMathUtility.h"
 #include "Containers/UnrealString.h"
@@ -707,10 +710,17 @@ public:
 
 public:
 
-	bool Serialize(FArchive& Ar)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	bool Serialize(ArchiveType& Ar)
 	{
 		Ar << (TQuat<T>&)*this;
 		return true;
+	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE bool Serialize(ArchiveType& Ar)
+	{
+		return Serialize(static_cast<FArchive&>(Ar));
 	}
 
 	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
@@ -740,12 +750,21 @@ public:
  * @param F Reference to the quaternion being serialized.
  * @return Reference to the Archive after serialization.
  */
-inline FArchive& operator<<(FArchive& Ar, TQuat<float>& F)
+template <UE::CSameAs<FArchive> ArchiveType>
+ArchiveType& operator<<(ArchiveType& Ar, TQuat<float>& F)
 {
 	return Ar << F.X << F.Y << F.Z << F.W;
 }
+template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+	requires (!UE::CConst<ArchiveType>)
+UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TQuat<float>& F)
+{
+	static_cast<FArchive&>(Ar) << F;
+	return Ar;
+}
 
-inline FArchive& operator<<(FArchive& Ar, TQuat<double>& F)
+template <UE::CSameAs<FArchive> ArchiveType>
+ArchiveType& operator<<(ArchiveType& Ar, TQuat<double>& F)
 {
 	if (Ar.UEVer() >= EUnrealEngineObjectUE5Version::LARGE_WORLD_COORDINATES)
 	{
@@ -762,6 +781,13 @@ inline FArchive& operator<<(FArchive& Ar, TQuat<double>& F)
 			F = TQuat<double>(X, Y, Z, W);
 		}
 	}
+	return Ar;
+}
+template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+	requires (!UE::CConst<ArchiveType>)
+UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TQuat<double>& F)
+{
+	static_cast<FArchive&>(Ar) << F;
 	return Ar;
 }
 

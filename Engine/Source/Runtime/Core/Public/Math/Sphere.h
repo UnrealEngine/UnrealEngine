@@ -3,6 +3,9 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Concepts/Const.h"
+#include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "Math/MathFwd.h" // IWYU pragma: export
 #include "Math/Matrix.h"
 #include "Math/Transform.h"
@@ -11,8 +14,7 @@
 #include "Math/Vector4.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/LargeWorldCoordinates.h"
-#include "Serialization/Archive.h"
-#include "Serialization/StructuredArchiveAdapters.h"
+#include "Misc/LargeWorldCoordinatesSerializer.h"
 #include "Templates/IsUECoreType.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "UObject/ObjectVersion.h"
@@ -224,11 +226,18 @@ public:
 		return FString::Printf(TEXT("Center=(%s), Radius=(%s)"), *Center.ToString(), *LexToSanitizedString(W));
 	}
 
-	// Note: TSphere is usually written via binary serialization. This function exists for SerializeFromMismatchedTag conversion usage. 
-	bool Serialize(FArchive& Ar)
+	// Note: TSphere is usually written via binary serialization. This function exists for SerializeFromMismatchedTag conversion usage.
+	template <UE::CSameAs<FArchive> ArchiveType>
+	bool Serialize(ArchiveType& Ar)
 	{
 		Ar << *this;
 		return true;
+	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE bool Serialize(ArchiveType& Ar)
+	{
+		return Serialize(static_cast<FArchive&>(Ar));
 	}
 
 	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
@@ -258,9 +267,17 @@ public:
  * @return The archive.
  */
 
-inline FArchive& operator<<(FArchive& Ar, TSphere<float>& Sphere)
+template <UE::CSameAs<FArchive> ArchiveType>
+ArchiveType& operator<<(ArchiveType& Ar, TSphere<float>& Sphere)
 {
 	Ar << Sphere.Center << Sphere.W;
+	return Ar;
+}
+template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+	requires (!UE::CConst<ArchiveType>)
+UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TSphere<float>& Sphere)
+{
+	static_cast<FArchive&>(Ar) << Sphere;
 	return Ar;
 }
 
@@ -272,7 +289,8 @@ inline FArchive& operator<<(FArchive& Ar, TSphere<float>& Sphere)
  * @return The archive.
  */
 
-inline FArchive& operator<<(FArchive& Ar, TSphere<double>& Sphere)
+template <UE::CSameAs<FArchive> ArchiveType>
+ArchiveType& operator<<(ArchiveType& Ar, TSphere<double>& Sphere)
 {
 	Ar << Sphere.Center;
 
@@ -289,6 +307,13 @@ inline FArchive& operator<<(FArchive& Ar, TSphere<double>& Sphere)
 		Sphere.W = (double)SW;
 	}
 
+	return Ar;
+}
+template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+	requires (!UE::CConst<ArchiveType>)
+UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TSphere<double>& Sphere)
+{
+	static_cast<FArchive&>(Ar) << Sphere;
 	return Ar;
 }
 
@@ -405,3 +430,8 @@ inline UE::Math::TSphere<FReal> FMath::ComputeBoundingSphereForCone(UE::Math::TV
 		return UE::Math::TSphere<FReal>(ConeOrigin + ConeDirection * BoundingRadius, BoundingRadius);
 	}
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Serialization/Archive.h"
+#include "Serialization/StructuredArchiveAdapters.h"
+#endif

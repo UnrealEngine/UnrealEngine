@@ -4,6 +4,9 @@
 
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
+#include "Concepts/Const.h"
+#include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "Logging/LogMacros.h"
 #include "Math/Axis.h"
 #include "Math/MathFwd.h"
@@ -17,8 +20,7 @@
 #include "Math/VectorRegister.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/Build.h"
-#include "Serialization/Archive.h"
-#include "Serialization/StructuredArchiveAdapters.h"
+#include "Misc/LargeWorldCoordinatesSerializer.h"
 #include "Templates/IsFloatingPoint.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "UObject/NameTypes.h"
@@ -662,12 +664,13 @@ public:
 	}
 
 	// Serializer.
-	inline friend FArchive& operator<<(FArchive& Ar,TTransform<T>& M)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	friend ArchiveType& operator<<(ArchiveType& Ar,TTransform<T>& M)
 	{
 		Ar << *reinterpret_cast<TQuat<T>*>(&(M.Rotation));
 		Ar << *reinterpret_cast<TVector<T>*>(&(M.Translation));
 		Ar << *reinterpret_cast<TVector<T>*>(&(M.Scale3D));
-		
+
 		if (Ar.IsLoading())
 		{
 			M.Translation = VectorSet_W0(M.Translation);
@@ -675,11 +678,25 @@ public:
 		}
 		return Ar;
 	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE friend ArchiveType& operator<<(ArchiveType& Ar,TTransform<T>& M)
+	{
+		static_cast<FArchive&>(Ar) << M;
+		return Ar;
+	}
 
-	bool Serialize(FArchive& Ar)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	bool Serialize(ArchiveType& Ar)
 	{
 		Ar << *this;
 		return true;
+	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE bool Serialize(ArchiveType& Ar)
+	{
+		return Serialize(static_cast<FArchive&>(Ar));
 	}
 	
 	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
@@ -2010,3 +2027,8 @@ inline TVector<T> TTransform<T>::GetSafeScaleReciprocal(const TVector<T>& InScal
 
 
 #endif // ENABLE_VECTORIZED_TRANSFORM
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Serialization/Archive.h"
+#include "Serialization/StructuredArchiveAdapters.h"
+#endif

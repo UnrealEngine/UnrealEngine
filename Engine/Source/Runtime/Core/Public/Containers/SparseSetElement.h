@@ -2,11 +2,16 @@
 
 #pragma once
 
+#include "Concepts/Const.h"
+#include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "Containers/SetUtilities.h"
 #include "Math/UnrealMathUtility.h"
-#include "Serialization/StructuredArchive.h"
+#include "Serialization/StructuredArchiveFwd.h"
 #include <initializer_list>
 #include <type_traits>
+
+class FArchive;
 
 template<typename InElementType, bool bTypeLayout>
 class TSparseSetElementBase
@@ -149,15 +154,26 @@ namespace UE::Core::Private
 }
 
 /** Serializer. */
-template <typename ElementType>
-UE_FORCEINLINE_HINT FArchive& operator<<(FArchive& Ar, TSparseSetElement<ElementType>& Element)
+template <UE::CSameAs<FArchive> ArchiveType, typename ElementType>
+UE_FORCEINLINE_HINT ArchiveType& operator<<(ArchiveType& Ar, TSparseSetElement<ElementType>& Element)
 {
 	return Ar << Element.Value;
 }
+template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType, typename ElementType>
+	requires (!UE::CConst<ArchiveType>)
+UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TSparseSetElement<ElementType>& Element)
+{
+	static_cast<FArchive&>(Ar) << Element;
+	return Ar;
+}
 
 /** Structured archive serializer. */
-template <typename ElementType>
-UE_FORCEINLINE_HINT void operator<<(FStructuredArchive::FSlot& Ar, TSparseSetElement<ElementType>& Element)
+template <UE::CSameAs<FStructuredArchiveSlot> SlotType, typename ElementType>
+UE_FORCEINLINE_HINT void operator<<(SlotType Slot, TSparseSetElement<ElementType>& Element)
 {
-	Ar << Element.Value;
+	Slot << Element.Value;
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Serialization/StructuredArchive.h"
+#endif

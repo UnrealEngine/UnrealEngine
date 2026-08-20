@@ -3,6 +3,9 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Concepts/Const.h"
+#include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "Misc/AssertionMacros.h"
 #include "Math/MathFwd.h" // IWYU pragma: export
 #include "Math/NumericLimits.h"
@@ -22,6 +25,7 @@
 #include "Math/IntVector.h"
 #include "Math/Axis.h"
 #include "Serialization/MemoryLayoutDecl.h"
+#include "Serialization/StructuredArchiveFwd.h"
 #include "UObject/ObjectVersion.h"
 #include <type_traits>
 
@@ -1160,19 +1164,28 @@ public:
      */
     static void GenerateClusterCenters(TArray<TVector<T>>& Clusters, const TArray<TVector<T>>& Points, int32 NumIterations, int32 NumConnectionsToBeValid);
 	
-	bool Serialize(FArchive& Ar)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	bool Serialize(ArchiveType& Ar)
 	{
 		Ar << *this;
 		return true;
 	}
-	
-    bool Serialize(FStructuredArchive::FSlot Slot)
-    {
-        Slot << *this;
-        return true;
-    }
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE bool Serialize(ArchiveType& Ar)
+	{
+		return Serialize(static_cast<FArchive&>(Ar));
+	}
 
-	bool SerializeFromMismatchedTag(FName StructTag, FStructuredArchive::FSlot Slot)
+	template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
+	bool Serialize(SlotType Slot)
+	{
+		Slot << *this;
+		return true;
+	}
+
+	template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
+	bool SerializeFromMismatchedTag(FName StructTag, SlotType Slot)
 	{
 		if constexpr (std::is_same_v<T, float>)
 		{
@@ -1190,7 +1203,8 @@ public:
      *
      * @see FVector_NetQuantize, FVector_NetQuantize10, FVector_NetQuantize100, FVector_NetQuantizeNormal
      */
-	bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	bool NetSerialize(ArchiveType& Ar, class UPackageMap* Map, bool& bOutSuccess)
 	{
 		Ar.UsingCustomVersion(FEngineNetworkCustomVersion::Guid);
 
@@ -1210,6 +1224,12 @@ public:
 		}
 		return true;
 	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE bool NetSerialize(ArchiveType& Ar, class UPackageMap* Map, bool& bOutSuccess)
+	{
+		return NetSerialize(static_cast<FArchive&>(Ar), Map, bOutSuccess);
+	}
 
 	// Conversion from other type.
 	template<typename FArg UE_REQUIRES(!std::is_same_v<T, FArg>)>
@@ -1217,50 +1237,50 @@ public:
 };
 
 /**
- * Serializer for FVector3f.
+ * Serializer for FVector3f / FVector3d.
+ *
+ * Templated on the scalar type (not the archive type) so the first parameter stays a concrete
+ * FArchive&. This preserves stock overload resolution against derived-archive/derived-vector
+ * serializers such as Chaos's operator<<(FArchive&, Chaos::TVector<T, d>&) (Chaos::TVector<T, 3>
+ * derives from UE::Math::TVector<T>). Templating on the archive type instead would make this an
+ * exact match on the archive argument, tying that candidate's conversion sequence and rendering
+ * the call ambiguous.
  *
  * @param Ar Serialization Archive.
  * @param V Vector to serialize.
  */
-inline FArchive& operator<<(FArchive& Ar, TVector<float>& V)
+template <typename T>
+FArchive& operator<<(FArchive& Ar, TVector<T>& V)
 {
-	// @warning BulkSerialize: FVector3f is serialized as memory dump
-	// See TArray::BulkSerialize for detailed description of implied limitations.
-	Ar << V.X << V.Y << V.Z;
-
-	V.DiagnosticCheckNaN();
-
-	return Ar;
-}
-
-/**
- * Serializer for FVector3d.
- *
- * @param Ar Serialization Archive.
- * @param V Vector to serialize.
- */
-inline FArchive& operator<<(FArchive& Ar, TVector<double>& V)
-{
-	// @warning BulkSerialize: FVector3d is serialized as memory dump
-	// See TArray::BulkSerialize for detailed description of implied limitations.
-	if (Ar.UEVer() >= EUnrealEngineObjectUE5Version::LARGE_WORLD_COORDINATES)
+	if constexpr (std::is_same_v<T, double>)
 	{
-		Ar << V.X;
-		Ar << V.Y;
-		Ar << V.Z;
+		// @warning BulkSerialize: FVector3d is serialized as memory dump
+		// See TArray::BulkSerialize for detailed description of implied limitations.
+		if (Ar.UEVer() >= EUnrealEngineObjectUE5Version::LARGE_WORLD_COORDINATES)
+		{
+			Ar << V.X;
+			Ar << V.Y;
+			Ar << V.Z;
+		}
+		else
+		{
+			checkf(Ar.IsLoading(), TEXT("float -> double conversion applied outside of load!"));
+			// Stored as floats, so serialize float and copy.
+			float X, Y, Z;
+
+			Ar << X;
+			Ar << Y;
+			Ar << Z;
+
+			V = TVector<double>(X, Y, Z);
+		}
 	}
 	else
 	{
-		checkf(Ar.IsLoading(), TEXT("float -> double conversion applied outside of load!"));
-		// Stored as floats, so serialize float and copy.
-		float X, Y, Z;
-
-		Ar << X;
-		Ar << Y;
-		Ar << Z;
-
-		V = TVector<double>(X, Y, Z);
-	};
+		// @warning BulkSerialize: FVector3f is serialized as memory dump
+		// See TArray::BulkSerialize for detailed description of implied limitations.
+		Ar << V.X << V.Y << V.Z;
+	}
 
 	V.DiagnosticCheckNaN();
 
@@ -1274,11 +1294,12 @@ inline FArchive& operator<<(FArchive& Ar, TVector<double>& V)
  * @param V Vector to serialize.
  */
 
-inline void operator<<(FStructuredArchive::FSlot Slot, TVector<float>& V)
+template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
+void operator<<(SlotType Slot, TVector<float>& V)
 {
 	// @warning BulkSerialize: FVector3f is serialized as memory dump
 	// See TArray::BulkSerialize for detailed description of implied limitations.
-	FStructuredArchive::FRecord Record = Slot.EnterRecord();
+	auto Record = Slot.EnterRecord();
 	Record << SA_VALUE(TEXT("X"), V.X);
 	Record << SA_VALUE(TEXT("Y"), V.Y);
 	Record << SA_VALUE(TEXT("Z"), V.Z);
@@ -1292,11 +1313,12 @@ inline void operator<<(FStructuredArchive::FSlot Slot, TVector<float>& V)
  * @param V Vector to serialize.
  */
 
-inline void operator<<(FStructuredArchive::FSlot Slot, TVector<double>& V)
+template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
+void operator<<(SlotType Slot, TVector<double>& V)
 {
 	// @warning BulkSerialize: FVector3d is serialized as memory dump
 	// See TArray::BulkSerialize for detailed description of implied limitations.
-	FStructuredArchive::FRecord Record = Slot.EnterRecord();
+	auto Record = Slot.EnterRecord();
 
 	if (Slot.GetUnderlyingArchive().UEVer() >= EUnrealEngineObjectUE5Version::LARGE_WORLD_COORDINATES)
 	{
@@ -2822,4 +2844,8 @@ inline FVector FMath::CubicInterp(const FVector& P0, const FVector& T0, const FV
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
 #include "Serialization/MemoryLayout.h"
+#endif
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Serialization/StructuredArchive.h"
 #endif

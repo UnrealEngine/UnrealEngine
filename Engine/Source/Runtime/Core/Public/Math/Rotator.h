@@ -3,6 +3,9 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Concepts/Const.h"
+#include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "Math/MathFwd.h" // IWYU pragma: export
 #include "Math/UnrealMathUtility.h"
 #include "Containers/UnrealString.h"
@@ -474,10 +477,17 @@ public:
 
 public:
 
-	bool Serialize( FArchive& Ar )
+	template <UE::CSameAs<FArchive> ArchiveType>
+	bool Serialize( ArchiveType& Ar )
 	{
 		Ar << *this;
 		return true;
+	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE bool Serialize( ArchiveType& Ar )
+	{
+		return Serialize(static_cast<FArchive&>(Ar));
 	}
 
 	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
@@ -516,13 +526,22 @@ template<> CORE_API const FRotator3d FRotator3d::ZeroRotator;
   * @return Reference to Archive after serialization.
   */
 
-inline FArchive& operator<<(FArchive& Ar, TRotator<float>& R)
+template <UE::CSameAs<FArchive> ArchiveType>
+ArchiveType& operator<<(ArchiveType& Ar, TRotator<float>& R)
 {
 	Ar << R.Pitch << R.Yaw << R.Roll;
 	return Ar;
 }
+template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+	requires (!UE::CConst<ArchiveType>)
+UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TRotator<float>& R)
+{
+	static_cast<FArchive&>(Ar) << R;
+	return Ar;
+}
 
-inline FArchive& operator<<(FArchive& Ar, TRotator<double>& R)
+template <UE::CSameAs<FArchive> ArchiveType>
+ArchiveType& operator<<(ArchiveType& Ar, TRotator<double>& R)
 {
 	if (Ar.UEVer() >= EUnrealEngineObjectUE5Version::LARGE_WORLD_COORDINATES)
 	{
@@ -536,6 +555,13 @@ inline FArchive& operator<<(FArchive& Ar, TRotator<double>& R)
 		Ar << Pitch << Yaw << Roll;
 		R = TRotator<double>(Pitch, Yaw, Roll);
 	}
+	return Ar;
+}
+template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+	requires (!UE::CConst<ArchiveType>)
+UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TRotator<double>& R)
+{
+	static_cast<FArchive&>(Ar) << R;
 	return Ar;
 }
 

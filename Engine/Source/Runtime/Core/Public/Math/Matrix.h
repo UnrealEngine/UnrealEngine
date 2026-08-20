@@ -3,6 +3,9 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Concepts/Const.h"
+#include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "HAL/UnrealMemory.h"
 #include "Math/UnrealMathUtility.h"
 #include "Containers/UnrealString.h"
@@ -396,7 +399,8 @@ public:
 		return Ret;
 	}
 
-	bool Serialize(FArchive& Ar)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	bool Serialize(ArchiveType& Ar)
 	{
 		//if (Ar.UEVer() >= VER_UE4_ADDED_NATIVE_SERIALIZATION_FOR_IMMUTABLE_STRUCTURES)
 		{
@@ -404,6 +408,12 @@ public:
 			return true;
 		}
 		//return false;
+	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE bool Serialize(ArchiveType& Ar)
+	{
+		return Serialize(static_cast<FArchive&>(Ar));
 	}
 	
 	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
@@ -482,13 +492,21 @@ template<> CORE_API const FMatrix44d FMatrix44d::Identity;
  * @param M Reference to the matrix being serialized.
  * @return Reference to the Archive after serialization.
  */
-inline FArchive& operator<<(FArchive& Ar, TMatrix<float>& M)
+template <UE::CSameAs<FArchive> ArchiveType>
+ArchiveType& operator<<(ArchiveType& Ar, TMatrix<float>& M)
 {
 	Ar << M.M[0][0] << M.M[0][1] << M.M[0][2] << M.M[0][3];
 	Ar << M.M[1][0] << M.M[1][1] << M.M[1][2] << M.M[1][3];
 	Ar << M.M[2][0] << M.M[2][1] << M.M[2][2] << M.M[2][3];
 	Ar << M.M[3][0] << M.M[3][1] << M.M[3][2] << M.M[3][3];
 	M.DiagnosticCheckNaN();
+	return Ar;
+}
+template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+	requires (!UE::CConst<ArchiveType>)
+UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TMatrix<float>& M)
+{
+	static_cast<FArchive&>(Ar) << M;
 	return Ar;
 }
 
@@ -499,7 +517,8 @@ inline FArchive& operator<<(FArchive& Ar, TMatrix<float>& M)
  * @param M Reference to the matrix being serialized.
  * @return Reference to the Archive after serialization.
  */
-inline FArchive& operator<<(FArchive& Ar, TMatrix<double>& M)
+template <UE::CSameAs<FArchive> ArchiveType>
+ArchiveType& operator<<(ArchiveType& Ar, TMatrix<double>& M)
 {
 	if (Ar.UEVer() >= EUnrealEngineObjectUE5Version::LARGE_WORLD_COORDINATES)
 	{
@@ -523,6 +542,13 @@ inline FArchive& operator<<(FArchive& Ar, TMatrix<double>& M)
 		}
 	}
 	M.DiagnosticCheckNaN();
+	return Ar;
+}
+template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+	requires (!UE::CConst<ArchiveType>)
+UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TMatrix<double>& M)
+{
+	static_cast<FArchive&>(Ar) << M;
 	return Ar;
 }
 

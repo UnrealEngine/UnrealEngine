@@ -3,13 +3,16 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Concepts/Const.h"
+#include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "Misc/Crc.h"
 #include "Misc/Parse.h"
 #include "Math/MathFwd.h" // IWYU pragma: export
 #include "Math/UnrealMathUtility.h"
 #include "Containers/UnrealString.h"
-#include "Serialization/StructuredArchive.h"
 #include "Misc/LargeWorldCoordinatesSerializer.h"
+#include "Serialization/StructuredArchiveFwd.h"
 
 namespace UE::Math
 {
@@ -612,23 +615,39 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * @param Vector The vector to serialize.
 	 * @return Reference to the Archive after serialization.
 	 */
-	friend FArchive& operator<<(FArchive& Ar, TIntVector3& Vector)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	friend ArchiveType& operator<<(ArchiveType& Ar, TIntVector3& Vector)
 	{
 		return Ar << Vector.X << Vector.Y << Vector.Z;
 	}
-
-	friend void operator<<(FStructuredArchive::FSlot Slot, TIntVector3& Vector)
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE friend ArchiveType& operator<<(ArchiveType& Ar, TIntVector3& Vector)
 	{
-		FStructuredArchive::FRecord Record = Slot.EnterRecord();
+		static_cast<FArchive&>(Ar) << Vector;
+		return Ar;
+	}
+
+	template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
+	friend void operator<<(SlotType Slot, TIntVector3& Vector)
+	{
+		auto Record = Slot.EnterRecord();
 		Record << SA_VALUE(TEXT("X"), Vector.X);
 		Record << SA_VALUE(TEXT("Y"), Vector.Y);
 		Record << SA_VALUE(TEXT("Z"), Vector.Z);
 	}
 
-	bool Serialize(FArchive& Ar)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	bool Serialize(ArchiveType& Ar)
 	{
 		Ar << *this;
 		return true;
+	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE bool Serialize(ArchiveType& Ar)
+	{
+		return Serialize(static_cast<FArchive&>(Ar));
 	}
 
 	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
@@ -1159,22 +1178,38 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * @param Vector The vector to serialize.
 	 * @return Reference to the Archive after serialization.
 	 */
-	friend FArchive& operator<<(FArchive& Ar, TIntVector2& Vector)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	friend ArchiveType& operator<<(ArchiveType& Ar, TIntVector2& Vector)
 	{
 		return Ar << Vector.X << Vector.Y;
 	}
-
-	friend void operator<<(FStructuredArchive::FSlot Slot, TIntVector2& Vector)
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE friend ArchiveType& operator<<(ArchiveType& Ar, TIntVector2& Vector)
 	{
-		FStructuredArchive::FRecord Record = Slot.EnterRecord();
+		static_cast<FArchive&>(Ar) << Vector;
+		return Ar;
+	}
+
+	template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
+	friend void operator<<(SlotType Slot, TIntVector2& Vector)
+	{
+		auto Record = Slot.EnterRecord();
 		Record << SA_VALUE(TEXT("X"), Vector.X);
 		Record << SA_VALUE(TEXT("Y"), Vector.Y);
 	}
 
-	bool Serialize(FArchive& Ar)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	bool Serialize(ArchiveType& Ar)
 	{
 		Ar << *this;
 		return true;
+	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE bool Serialize(ArchiveType& Ar)
+	{
+		return Serialize(static_cast<FArchive&>(Ar));
 	}
 
 	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
@@ -1789,24 +1824,40 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * @param Vector The vector to serialize.
 	 * @return Reference to the Archive after serialization.
 	 */
-	friend FArchive& operator<<(FArchive& Ar, TIntVector4& Vector)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	friend ArchiveType& operator<<(ArchiveType& Ar, TIntVector4& Vector)
 	{
 		return Ar << Vector.X << Vector.Y << Vector.Z << Vector.W;
 	}
-
-	friend void operator<<(FStructuredArchive::FSlot Slot, TIntVector4& Vector)
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE friend ArchiveType& operator<<(ArchiveType& Ar, TIntVector4& Vector)
 	{
-		FStructuredArchive::FRecord Record = Slot.EnterRecord();
+		static_cast<FArchive&>(Ar) << Vector;
+		return Ar;
+	}
+
+	template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
+	friend void operator<<(SlotType Slot, TIntVector4& Vector)
+	{
+		auto Record = Slot.EnterRecord();
 		Record << SA_VALUE(TEXT("X"), Vector.X);
 		Record << SA_VALUE(TEXT("Y"), Vector.Y);
 		Record << SA_VALUE(TEXT("Z"), Vector.Z);
 		Record << SA_VALUE(TEXT("W"), Vector.W);
 	}
 
-	bool Serialize(FArchive& Ar)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	bool Serialize(ArchiveType& Ar)
 	{
 		Ar << *this;
 		return true;
+	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE bool Serialize(ArchiveType& Ar)
+	{
+		return Serialize(static_cast<FArchive&>(Ar));
 	}
 
 	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
@@ -1909,3 +1960,7 @@ template <> struct TIsUECoreVariant<FInt64Vector3> { enum { Value = true }; };
 template <> struct TIsUECoreVariant<FUint64Vector3> { enum { Value = true }; };
 template <> struct TIsUECoreVariant<FInt64Vector4> { enum { Value = true }; };
 template <> struct TIsUECoreVariant<FUint64Vector4> { enum { Value = true }; };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Serialization/StructuredArchive.h"
+#endif

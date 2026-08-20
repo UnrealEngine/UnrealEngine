@@ -3,14 +3,17 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Concepts/Const.h"
+#include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/Parse.h"
 #include "Math/MathFwd.h" // IWYU pragma: export
 #include "Math/UnrealMathUtility.h"
 #include "Containers/UnrealString.h"
-#include "Serialization/StructuredArchive.h"
 #include "Templates/TypeHash.h"
 #include "Misc/LargeWorldCoordinatesSerializer.h"
+#include "Serialization/StructuredArchiveFwd.h"
 
 namespace UE::Math
 {
@@ -471,9 +474,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * @param Point The point to serialize.
 	 * @return Reference to the Archive after serialization.
 	 */
-	friend FArchive& operator<<(FArchive& Ar, TIntPoint& Point)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	friend ArchiveType& operator<<(ArchiveType& Ar, TIntPoint& Point)
 	{
 		return Ar << Point.X << Point.Y;
+	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE friend ArchiveType& operator<<(ArchiveType& Ar, TIntPoint& Point)
+	{
+		static_cast<FArchive&>(Ar) << Point;
+		return Ar;
 	}
 
 	/**
@@ -482,9 +493,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * @param Slot The structured archive slot to serialize into.
 	 * @param Point The point to serialize.
 	 */
-	friend void operator<<(FStructuredArchive::FSlot Slot, TIntPoint& Point)
+	template <UE::CSameAs<FStructuredArchiveSlot> SlotType>
+	friend void operator<<(SlotType Slot, TIntPoint& Point)
 	{
-		FStructuredArchive::FRecord Record = Slot.EnterRecord();
+		auto Record = Slot.EnterRecord();
 		Record << SA_VALUE(TEXT("X"), Point.X) << SA_VALUE(TEXT("Y"), Point.Y);
 	}
 
@@ -494,10 +506,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * @param Ar The archive to serialize into.
 	 * @return true on success, false otherwise.
 	 */
-	bool Serialize(FArchive& Ar)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	bool Serialize(ArchiveType& Ar)
 	{
 		Ar << *this;
 		return true;
+	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE bool Serialize(ArchiveType& Ar)
+	{
+		return Serialize(static_cast<FArchive&>(Ar));
 	}
 
 	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
@@ -599,3 +618,7 @@ template <> struct TIsPODType<FUint64Point> { enum { Value = true }; };
 
 template<> struct TIsUECoreVariant<FInt64Point> { enum { Value = true }; };
 template<> struct TIsUECoreVariant<FUint64Point> { enum { Value = true }; };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Serialization/StructuredArchive.h"
+#endif

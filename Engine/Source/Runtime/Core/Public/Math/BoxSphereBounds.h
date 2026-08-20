@@ -3,6 +3,9 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Concepts/Const.h"
+#include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "Math/MathFwd.h" // IWYU pragma: export
 #include "Math/UnrealMathUtility.h"
 #include "Containers/UnrealString.h"
@@ -390,9 +393,17 @@ public:
  * @param Bounds The bounding volume to serialize.
  * @return The archive..
  */
-inline FArchive& operator<<(FArchive& Ar, TBoxSphereBounds<float, float>& Bounds)
+template <UE::CSameAs<FArchive> ArchiveType>
+ArchiveType& operator<<(ArchiveType& Ar, TBoxSphereBounds<float, float>& Bounds)
 {
 	Ar << Bounds.Origin << Bounds.BoxExtent << Bounds.SphereRadius;
+	return Ar;
+}
+template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+	requires (!UE::CConst<ArchiveType>)
+UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TBoxSphereBounds<float, float>& Bounds)
+{
+	static_cast<FArchive&>(Ar) << Bounds;
 	return Ar;
 }
 
@@ -403,7 +414,8 @@ inline FArchive& operator<<(FArchive& Ar, TBoxSphereBounds<float, float>& Bounds
  * @param Bounds The bounding volume to serialize.
  * @return The archive..
  */
-inline FArchive& operator<<(FArchive& Ar, TBoxSphereBounds<double, double>& Bounds)
+template <UE::CSameAs<FArchive> ArchiveType>
+ArchiveType& operator<<(ArchiveType& Ar, TBoxSphereBounds<double, double>& Bounds)
 {
 	Ar << Bounds.Origin << Bounds.BoxExtent;
 	if (Ar.UEVer() >= EUnrealEngineObjectUE5Version::LARGE_WORLD_COORDINATES)
@@ -419,6 +431,13 @@ inline FArchive& operator<<(FArchive& Ar, TBoxSphereBounds<double, double>& Boun
 		Bounds.SphereRadius = Radius;
 	}
 
+	return Ar;
+}
+template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+	requires (!UE::CConst<ArchiveType>)
+UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TBoxSphereBounds<double, double>& Bounds)
+{
+	static_cast<FArchive&>(Ar) << Bounds;
 	return Ar;
 }
 

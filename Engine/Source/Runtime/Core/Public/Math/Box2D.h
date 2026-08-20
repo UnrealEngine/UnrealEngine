@@ -4,6 +4,9 @@
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "Concepts/Const.h"
+#include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "CoreTypes.h"
 #include "Math/MathFwd.h" // IWYU pragma: export
 #include "Math/UnrealMathUtility.h"
@@ -12,7 +15,6 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/LargeWorldCoordinates.h"
 #include "Misc/LargeWorldCoordinatesSerializer.h"
-#include "Serialization/Archive.h"
 #include "Templates/IsUECoreType.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "UObject/NameTypes.h"
@@ -432,13 +434,22 @@ public:
 	 *
 	 * @return Reference to the Archive after serialization.
 	 */
-	friend FArchive& operator<<( FArchive& Ar, TBox2<T>& Box )
+	template <UE::CSameAs<FArchive> ArchiveType>
+	friend ArchiveType& operator<<( ArchiveType& Ar, TBox2<T>& Box )
 	{
 		return Ar << Box.Min << Box.Max << Box.bIsValid;
 	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE friend ArchiveType& operator<<( ArchiveType& Ar, TBox2<T>& Box )
+	{
+		static_cast<FArchive&>(Ar) << Box;
+		return Ar;
+	}
 
-	// Note: TBox2 is usually written via binary serialization. This function exists for SerializeFromMismatchedTag conversion usage. 
-	bool Serialize(FArchive& Ar)
+	// Note: TBox2 is usually written via binary serialization. This function exists for SerializeFromMismatchedTag conversion usage.
+	template <UE::CSameAs<FArchive> ArchiveType>
+	bool Serialize(ArchiveType& Ar)
 	{
 		Ar << Min << Max;
 		// Can't do Ar << bIsValid as that performs legacy UBOOL (uint32) serialization.
@@ -446,6 +457,12 @@ public:
 		Ar.Serialize(&bValid, sizeof(uint8));
 		bIsValid = !!bValid;
 		return true;
+	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE bool Serialize(ArchiveType& Ar)
+	{
+		return Serialize(static_cast<FArchive&>(Ar));
 	}
 
 	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
@@ -682,6 +699,10 @@ inline bool FMath::LineBoxIntersection2D
 	{
 		return true;
 	}
-	
+
 	return false;
 }
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "Serialization/Archive.h"
+#endif

@@ -4,6 +4,9 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Concepts/Const.h"
+#include "Concepts/SameAs.h"
+#include "Concepts/StrictlyDerivedFrom.h"
 #include "Math/MathFwd.h" // IWYU pragma: export
 #include "Math/UnrealMathUtility.h"
 #include "Math/Vector.h"
@@ -298,7 +301,8 @@ public:
 	 */
 	TPlane<T> operator/=(T V);
 
-	bool Serialize(FArchive& Ar)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	bool Serialize(ArchiveType& Ar)
 	{
 		//if (Ar.UEVer() >= VER_UE4_ADDED_NATIVE_SERIALIZATION_FOR_IMMUTABLE_STRUCTURES)
 		{
@@ -306,6 +310,12 @@ public:
 			return true;
 		}
 		//return false;
+	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE bool Serialize(ArchiveType& Ar)
+	{
+		return Serialize(static_cast<FArchive&>(Ar));
 	}
 
 	bool SerializeFromMismatchedTag(FName StructTag, FArchive& Ar)
@@ -330,7 +340,8 @@ public:
 	 * @param Ar Archive to serialize to/ from.
 	 * @return false to allow the ordinary struct code to run (this never happens).
 	 */
-	bool NetSerialize(FArchive& Ar, class UPackageMap*, bool& bOutSuccess)
+	template <UE::CSameAs<FArchive> ArchiveType>
+	bool NetSerialize(ArchiveType& Ar, class UPackageMap* Map, bool& bOutSuccess)
 	{
 		if (Ar.IsLoading())
 		{
@@ -349,6 +360,12 @@ public:
 		bOutSuccess = true;
 		return true;
 	}
+	template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+		requires (!UE::CConst<ArchiveType>)
+	UE_REWRITE bool NetSerialize(ArchiveType& Ar, class UPackageMap* Map, bool& bOutSuccess)
+	{
+		return NetSerialize(static_cast<FArchive&>(Ar), Map, bOutSuccess);
+	}
 
 	// Conversion to other type.
 	template<typename FArg UE_REQUIRES(!std::is_same_v<T, FArg>)>
@@ -366,10 +383,18 @@ public:
  * @param P Plane to serialize.
  * @return Reference to Archive after serialization.
  */
-inline FArchive& operator<<(FArchive& Ar, TPlane<float>& P)
+template <UE::CSameAs<FArchive> ArchiveType>
+ArchiveType& operator<<(ArchiveType& Ar, TPlane<float>& P)
 {
 	Ar << (TVector<float>&)P << P.W;
 	P.DiagnosticCheckNaN();
+	return Ar;
+}
+template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+	requires (!UE::CConst<ArchiveType>)
+UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TPlane<float>& P)
+{
+	static_cast<FArchive&>(Ar) << P;
 	return Ar;
 }
 
@@ -380,7 +405,8 @@ inline FArchive& operator<<(FArchive& Ar, TPlane<float>& P)
  * @param P Plane to serialize.
  * @return Reference to Archive after serialization.
  */
-inline FArchive& operator<<(FArchive& Ar, TPlane<double>& P)
+template <UE::CSameAs<FArchive> ArchiveType>
+ArchiveType& operator<<(ArchiveType& Ar, TPlane<double>& P)
 {
 	Ar << (TVector<double>&)P;
 
@@ -398,6 +424,13 @@ inline FArchive& operator<<(FArchive& Ar, TPlane<double>& P)
 	}
 
 	P.DiagnosticCheckNaN();
+	return Ar;
+}
+template <UE::CStrictlyDerivedFrom<FArchive> ArchiveType>
+	requires (!UE::CConst<ArchiveType>)
+UE_REWRITE ArchiveType& operator<<(ArchiveType& Ar, TPlane<double>& P)
+{
+	static_cast<FArchive&>(Ar) << P;
 	return Ar;
 }
 
