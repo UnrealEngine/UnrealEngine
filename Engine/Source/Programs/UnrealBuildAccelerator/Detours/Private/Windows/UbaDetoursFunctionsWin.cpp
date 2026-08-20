@@ -646,7 +646,7 @@ thread_local const wchar_t* t_renameFileNewName;
 #include "UbaDetoursFunctionsRpcrt4.inl"
 #include "UbaDetoursFunctionsCombase.inl"
 
-extern u32 g_consoleStringIndex;
+extern u32 g_consoleStringIndex[2];
 
 void SendExitMessage(DWORD exitCode, u64 startTime)
 {
@@ -670,8 +670,10 @@ void SendExitMessage(DWORD exitCode, u64 startTime)
 		AtomicMax(g_stats.cpuTime, u64(k.QuadPart + u.QuadPart));
 	}
 
-	if (g_consoleStringIndex)
-		Shared_WriteConsole(L"\n", 1, 0);
+	if (g_consoleStringIndex[1])
+		Shared_WriteConsole(L"\n", 1, false);
+	if (g_consoleStringIndex[0])
+		Shared_WriteConsole(L"\n", 1, true);
 
 	#if UBA_USE_MIMALLOC
 	#if TRACK_UCRT_ALLOC_ENABLED

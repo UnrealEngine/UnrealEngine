@@ -618,6 +618,16 @@ int wmain(int argc, wchar_t* argv[])
 				if (!WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), "put\n", 4, &written, nullptr))
 					return GetLastError();
 			}
+			else if (wcscmp(str, L"console-interleaved") == 0)
+			{
+				DWORD written;
+				if (!WriteConsoleA(GetStdHandle(STD_OUTPUT_HANDLE), "out", 3, &written, nullptr))
+					return GetLastError();
+				if (!WriteConsoleW(GetStdHandle(STD_ERROR_HANDLE), L"err\n", 4, &written, nullptr))
+					return GetLastError();
+				if (!WriteConsoleA(GetStdHandle(STD_OUTPUT_HANDLE), "put\n", 4, &written, nullptr))
+					return GetLastError();
+			}
 			else if (wcscmp(str, L"unterminated") == 0)
 			{
 				DWORD written;
@@ -635,6 +645,19 @@ int wmain(int argc, wchar_t* argv[])
 				if (!WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), bytes + 4, 3, &written, nullptr))
 					return GetLastError();
 				if (!WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), bytes + 7, byteCount - 7, &written, nullptr))
+					return GetLastError();
+			}
+			else if (wcscmp(str, L"wide-stderr") == 0)
+			{
+				const wchar_t text[] = L"wide error\n";
+				const unsigned char* bytes = (const unsigned char*)text;
+				DWORD byteCount = DWORD(sizeof(text) - sizeof(wchar_t));
+				DWORD written;
+				if (!WriteFile(GetStdHandle(STD_ERROR_HANDLE), bytes, 4, &written, nullptr))
+					return GetLastError();
+				if (!WriteFile(GetStdHandle(STD_ERROR_HANDLE), bytes + 4, 3, &written, nullptr))
+					return GetLastError();
+				if (!WriteFile(GetStdHandle(STD_ERROR_HANDLE), bytes + 7, byteCount - 7, &written, nullptr))
 					return GetLastError();
 			}
 			else

@@ -458,6 +458,13 @@ extern "C"
 		return lines[index].text.c_str();
 	}
 
+	uba::u8 ProcessHandle_GetLogLineType(const uba::ProcessHandle* handle, uba::u32 index)
+	{
+		const auto& lines = handle->GetLogLines();
+		if (index >= lines.size()) return uba::LogEntryType_Info;
+		return lines[index].type;
+	}
+
 	uba::u64 ProcessHandle_GetHash(const uba::ProcessHandle* handle)
 	{
 		return handle->GetHash();

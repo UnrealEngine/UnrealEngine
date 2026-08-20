@@ -1263,8 +1263,8 @@ namespace uba
 
 	//TODO: Implement SetConsoleTextAttribute.. clang is using it to color errors
 
-	tchar g_consoleString[4096];
-	u32 g_consoleStringIndex;
+	tchar g_consoleString[2][4096];
+	u32 g_consoleStringIndex[2];
 
 	template<typename CharType>
 	void Shared_WriteConsoleT(const CharType* chars, u32 charCount, bool isError)
@@ -1273,20 +1273,23 @@ namespace uba
 			return;
 
 		SCOPED_WRITE_LOCK(g_consoleStringCs, lock);
+		u32 streamIndex = isError ? 0 : 1;
+		tchar* consoleString = g_consoleString[streamIndex];
+		u32& consoleStringIndex = g_consoleStringIndex[streamIndex];
 		const CharType* read = chars;
-		tchar* write = g_consoleString + g_consoleStringIndex;
-		int left = sizeof_array(g_consoleString) - g_consoleStringIndex - 1;
+		tchar* write = consoleString + consoleStringIndex;
+		int left = sizeof_array(g_consoleString[streamIndex]) - consoleStringIndex - 1;
 		int available = charCount;
 		while (available)
 		{
 			if (*read == '\n' || !left)
 			{
 				*write = 0;
-				u32 strLen = u32(write - g_consoleString);
-				if (!g_rules->SuppressLogLine(g_consoleString, strLen))
-					Rpc_WriteLog(g_consoleString, strLen, false, isError);
-				write = g_consoleString;
-				left = sizeof_array(g_consoleString) - 1;
+				u32 strLen = u32(write - consoleString);
+				if (!g_rules->SuppressLogLine(consoleString, strLen))
+					Rpc_WriteLog(consoleString, strLen, false, isError);
+				write = consoleString;
+				left = sizeof_array(g_consoleString[streamIndex]) - 1;
 			}
 			else
 			{
@@ -1297,7 +1300,7 @@ namespace uba
 			--left;
 			--available;
 		}
-		g_consoleStringIndex = u32(write - g_consoleString);
+		consoleStringIndex = u32(write - consoleString);
 	}
 
 	void Shared_WriteConsole(const char* chars, u32 charCount, bool isError) { Shared_WriteConsoleT(chars, charCount, isError); }

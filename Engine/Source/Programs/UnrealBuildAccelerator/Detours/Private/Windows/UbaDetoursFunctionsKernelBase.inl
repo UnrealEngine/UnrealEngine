@@ -424,7 +424,8 @@ BOOL Detoured_WriteConsoleA(HANDLE hConsoleOutput, const VOID* lpBuffer, DWORD n
 {
 	DETOURED_CALL(WriteConsoleA);
 	//DEBUG_LOG_DETOURED(L"WriteConsoleA", L"(%hs)", (char*)lpBuffer); // Too much spam
-	Shared_WriteConsole((const char*)lpBuffer, nNumberOfCharsToWrite, false);
+	bool isError = hConsoleOutput == g_stdHandle[0] || (isDetouredHandle(hConsoleOutput) && asDetouredHandle(hConsoleOutput).type == HandleType_StdErr);
+	Shared_WriteConsole((const char*)lpBuffer, nNumberOfCharsToWrite, isError);
 	if (lpNumberOfCharsWritten)
 		*lpNumberOfCharsWritten = nNumberOfCharsToWrite;
 	return TRUE;//True_WriteConsoleA(hConsoleOutput, lpBuffer, nNumberOfCharsToWrite, lpNumberOfCharsWritten, lpReserved);
@@ -434,7 +435,8 @@ BOOL Detoured_WriteConsoleW(HANDLE hConsoleOutput, const VOID* lpBuffer, DWORD n
 {
 	DETOURED_CALL(WriteConsoleW);
 	//DEBUG_LOG_DETOURED(L"WriteConsoleW", L"(%s)", (const wchar_t*)lpBuffer); // Too much spam
-	Shared_WriteConsole((const wchar_t*)lpBuffer, nNumberOfCharsToWrite, false);
+	bool isError = hConsoleOutput == g_stdHandle[0] || (isDetouredHandle(hConsoleOutput) && asDetouredHandle(hConsoleOutput).type == HandleType_StdErr);
+	Shared_WriteConsole((const wchar_t*)lpBuffer, nNumberOfCharsToWrite, isError);
 	if (lpNumberOfCharsWritten)
 		*lpNumberOfCharsWritten = nNumberOfCharsToWrite;
 	return TRUE;//True_WriteConsoleW(hConsoleOutput, lpBuffer, nNumberOfCharsToWrite, lpNumberOfCharsWritten, lpReserved);

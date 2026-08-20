@@ -122,6 +122,16 @@ namespace uba
 		return TestStdOut(logger, testRootDir, false, nullptr, TC("-stdout=interleaved"), expectedLines, sizeof_array(expectedLines));
 	}
 
+	UBA_TEST_IF(StdOut, ConsoleInterleavedStreams, IsWindows)
+	{
+		ExpectedStdOutLine expectedLines[] =
+		{
+			{ TC("err"), LogEntryType_Error },
+			{ TC("output"), LogEntryType_Info },
+		};
+		return TestStdOut(logger, testRootDir, false, nullptr, TC("-stdout=console-interleaved"), expectedLines, sizeof_array(expectedLines));
+	}
+
 	UBA_TEST_IF(StdOut, Unterminated, IsWindows)
 	{
 		ExpectedStdOutLine expectedLines[] = { { TC("unterminated"), LogEntryType_Info } };
@@ -132,5 +142,11 @@ namespace uba
 	{
 		ExpectedStdOutLine expectedLines[] = { { TC("wide text"), LogEntryType_Info } };
 		return TestStdOut(logger, testRootDir, false, nullptr, TC("-stdout=wide"), expectedLines, sizeof_array(expectedLines));
+	}
+
+	UBA_TEST_IF(StdOut, WideStdErr, IsWindows)
+	{
+		ExpectedStdOutLine expectedLines[] = { { TC("wide error"), LogEntryType_Error } };
+		return TestStdOut(logger, testRootDir, false, nullptr, TC("-stdout=wide-stderr"), expectedLines, sizeof_array(expectedLines));
 	}
 }
