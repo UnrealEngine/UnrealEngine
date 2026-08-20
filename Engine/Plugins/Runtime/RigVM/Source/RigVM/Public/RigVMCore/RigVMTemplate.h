@@ -228,6 +228,9 @@ struct FRigVMTemplateArgument
 	RIGVM_API void GetAllTypes(TArray<TRigVMTypeIndex>& OutTypes) const;
 	RIGVM_API void GetAllTypes_NoLock(TArray<TRigVMTypeIndex>& OutTypes, const FRigVMRegistryHandle& InRegistry) const;
 
+	// returns the list of categories this argument supports (or an empty array)
+	const TArray<ETypeCategory>& GetTypeCategories() const { return TypeCategories; }
+
 	RIGVM_API TRigVMTypeIndex GetTypeIndex(const int32 InIndex) const;
 	RIGVM_API TRigVMTypeIndex GetTypeIndex_NoLock(const int32 InIndex, const FRigVMRegistryHandle& InRegistry) const;
 	RIGVM_API TOptional<TRigVMTypeIndex> TryToGetTypeIndex(const int32 InIndex) const;
