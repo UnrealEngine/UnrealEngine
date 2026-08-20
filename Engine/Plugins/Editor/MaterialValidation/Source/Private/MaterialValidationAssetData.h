@@ -35,6 +35,8 @@ struct FStaticPermutationProperties
 	UPROPERTY()
 	TEnumAsByte<EMaterialShadingModel> ShadingModel;
 	UPROPERTY()
+	TEnumAsByte<ETranslucencyLightingMode> TranslucencyLightingMode;
+	UPROPERTY()
 	float OpacityMaskClipValue;
 	UPROPERTY()
 	uint32 UsageFlags;
@@ -61,6 +63,8 @@ struct FStaticPermutationPropertyOverrideFlags
 	uint8 bOverride_BlendMode : 1;
 	UPROPERTY()
 	uint8 bOverride_ShadingModel : 1;
+	UPROPERTY()
+	uint8 bOverride_TranslucencyLightingMode : 1;
 	UPROPERTY()
 	uint8 bOverride_DitheredLODTransition : 1;
 	UPROPERTY()

@@ -203,7 +203,12 @@ TSharedRef<SWidget> SBasePropertyOverrideWidget::CreateRowWidget(FBasePropertyOv
 	{
 		int32 BlendID = (int32)RowData->ParameterValue;
 		DisplayText = FText::FromString(GetShadingModelString((EMaterialShadingModel)BlendID));
-	}	
+	}
+	else if (RowData->ParameterID.IsEqual(TEXT("bOverride_TranslucencyLightingMode")))
+	{
+		int32 LightingModeID = (int32)RowData->ParameterValue;
+		DisplayText = UEnum::GetDisplayValueAsText((ETranslucencyLightingMode)LightingModeID);
+	}
 	else // bool values
 	{
 		DisplayText = RowData->ParameterValue ? LOCTEXT("True", "True") : LOCTEXT("False", "False");

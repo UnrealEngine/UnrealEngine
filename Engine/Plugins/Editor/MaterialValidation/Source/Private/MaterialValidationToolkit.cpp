@@ -790,6 +790,7 @@ enum class EMaterialInstanceStaticProperties : int32
 	bEnableTessellation,
 	BlendMode,
 	ShadingModel,
+	TranslucencyLightingMode,
 	OpacityMaskClipValue,
 	Count
 };
@@ -809,6 +810,7 @@ struct FMaterialInstanceStaticPropertyGetters
 	static uint8 GetEnableTessellation(FMaterialInstanceRowData const& P) { return P.AssetData.StaticProperties.bEnableTessellation; }
 	static TEnumAsByte<EBlendMode> GetBlendMode(FMaterialInstanceRowData const& P) { return P.AssetData.StaticProperties.BlendMode; }
 	static TEnumAsByte<EMaterialShadingModel> GetShadingModel(FMaterialInstanceRowData const& P) { return P.AssetData.StaticProperties.ShadingModel; }
+	static TEnumAsByte<ETranslucencyLightingMode> GetTranslucencyLightingMode(FMaterialInstanceRowData const& P) { return P.AssetData.StaticProperties.TranslucencyLightingMode; }
 	static float GetOpacityMaskClipValue(FMaterialInstanceRowData const& P) { return P.AssetData.StaticProperties.OpacityMaskClipValue; }
 };
 
@@ -825,6 +827,7 @@ struct FMaterialInstanceStaticPropertyModifiedGetters
 	static bool GetEnableTessellationModified(FMaterialInstanceRowData const& P) { return P.AssetData.StaticPropertyOverrideFlags.bOverride_bEnableTessellation; }
 	static bool GetBlendModeModified(FMaterialInstanceRowData const& P) { return P.AssetData.StaticPropertyOverrideFlags.bOverride_BlendMode; }
 	static bool GetShadingModelModified(FMaterialInstanceRowData const& P) { return P.AssetData.StaticPropertyOverrideFlags.bOverride_ShadingModel; }
+	static bool GetTranslucencyLightingModeModified(FMaterialInstanceRowData const& P) { return P.AssetData.StaticPropertyOverrideFlags.bOverride_TranslucencyLightingMode; }
 	static bool GetOpacityMaskClipModified(FMaterialInstanceRowData const& P) { return P.AssetData.StaticPropertyOverrideFlags.bOverride_OpacityMaskClipValue; }
 };
 
@@ -896,6 +899,7 @@ static const FMaterialInstanceStaticPropertyInfo StaticPropertyInfos[(int32)EMat
 	{EMaterialPropertyCategory::StaticProperty, "CID_EnableTessellation", "Tessellation", &SortByStaticProperty<&FMaterialInstanceStaticPropertyGetters::GetEnableTessellation>, &GenerateWidgetForStaticProperty<&FMaterialInstanceStaticPropertyGetters::GetEnableTessellation, &FMaterialInstanceStaticPropertyModifiedGetters::GetEnableTessellationModified> },
 	{EMaterialPropertyCategory::StaticProperty, "CID_BlendMode", "Blend Mode", &SortByStaticProperty<&FMaterialInstanceStaticPropertyGetters::GetBlendMode>, &GenerateWidgetForStaticProperty<&FMaterialInstanceStaticPropertyGetters::GetBlendMode, &FMaterialInstanceStaticPropertyModifiedGetters::GetBlendModeModified> },
 	{EMaterialPropertyCategory::StaticProperty, "CID_ShadingModel", "Shading Model", &SortByStaticProperty<&FMaterialInstanceStaticPropertyGetters::GetShadingModel>, &GenerateWidgetForStaticProperty<&FMaterialInstanceStaticPropertyGetters::GetShadingModel, &FMaterialInstanceStaticPropertyModifiedGetters::GetShadingModelModified> },
+	{EMaterialPropertyCategory::StaticProperty, "CID_TranslucencyLightingMode", "Translucency Lighting Mode", &SortByStaticProperty<&FMaterialInstanceStaticPropertyGetters::GetTranslucencyLightingMode>, &GenerateWidgetForStaticProperty<&FMaterialInstanceStaticPropertyGetters::GetTranslucencyLightingMode, &FMaterialInstanceStaticPropertyModifiedGetters::GetTranslucencyLightingModeModified> },
 	{EMaterialPropertyCategory::StaticProperty, "CID_OpacityMaskClipValue", "Opacity Mask Clip Value", &SortByStaticProperty<&FMaterialInstanceStaticPropertyGetters::GetOpacityMaskClipValue>, &GenerateWidgetForStaticProperty<&FMaterialInstanceStaticPropertyGetters::GetOpacityMaskClipValue, &FMaterialInstanceStaticPropertyModifiedGetters::GetOpacityMaskClipModified> },
 };
 

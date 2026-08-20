@@ -55,6 +55,7 @@ static FStaticPermutationProperties GetStaticPermutationProperties(UMaterialInte
 	StaticProperties.OpacityMaskClipValue = InMaterial.GetOpacityMaskClipValue();
 	StaticProperties.BlendMode = InMaterial.GetBlendMode();
 	StaticProperties.ShadingModel = InMaterial.IsShadingModelFromMaterialExpression() ? MSM_FromMaterialExpression : InMaterial.GetShadingModels().GetFirstShadingModel();
+	StaticProperties.TranslucencyLightingMode = InMaterial.GetTranslucencyLightingMode();
 	StaticProperties.DitheredLODTransition = InMaterial.IsDitheredLODTransition();
 	StaticProperties.bCastDynamicShadowAsMasked = InMaterial.GetCastDynamicShadowAsMasked();
 	StaticProperties.TwoSided = InMaterial.IsTwoSided();
@@ -73,6 +74,7 @@ static FStaticPermutationProperties GetStaticPermutationPropertyOverrides(UMater
 	StaticProperties.OpacityMaskClipValue = InMaterialInstance.BasePropertyOverrides.OpacityMaskClipValue;
 	StaticProperties.BlendMode = InMaterialInstance.BasePropertyOverrides.BlendMode;
 	StaticProperties.ShadingModel = InMaterialInstance.BasePropertyOverrides.ShadingModel;
+	StaticProperties.TranslucencyLightingMode = InMaterialInstance.BasePropertyOverrides.TranslucencyLightingMode;
 	StaticProperties.DitheredLODTransition = InMaterialInstance.BasePropertyOverrides.DitheredLODTransition;
 	StaticProperties.bCastDynamicShadowAsMasked = InMaterialInstance.BasePropertyOverrides.bCastDynamicShadowAsMasked;
 	StaticProperties.TwoSided = InMaterialInstance.BasePropertyOverrides.TwoSided;
@@ -91,6 +93,7 @@ static FStaticPermutationPropertyOverrideFlags GetStaticPermutationPropertyOverr
 	OverrideFlags.bOverride_OpacityMaskClipValue = InMaterialInstance.BasePropertyOverrides.bOverride_OpacityMaskClipValue;
 	OverrideFlags.bOverride_BlendMode = InMaterialInstance.BasePropertyOverrides.bOverride_BlendMode;
 	OverrideFlags.bOverride_ShadingModel = InMaterialInstance.BasePropertyOverrides.bOverride_ShadingModel;
+	OverrideFlags.bOverride_TranslucencyLightingMode = InMaterialInstance.BasePropertyOverrides.bOverride_TranslucencyLightingMode;
 	OverrideFlags.bOverride_DitheredLODTransition = InMaterialInstance.BasePropertyOverrides.bOverride_DitheredLODTransition;
 	OverrideFlags.bOverride_CastDynamicShadowAsMasked = InMaterialInstance.BasePropertyOverrides.bOverride_CastDynamicShadowAsMasked;
 	OverrideFlags.bOverride_TwoSided = InMaterialInstance.BasePropertyOverrides.bOverride_TwoSided;
@@ -112,6 +115,8 @@ FMaterialInstanceBasePropertyOverrides GetStaticPropertiesAsBasePropertyOverride
 	BaseProperties.BlendMode = InStaticProperties.BlendMode;
 	BaseProperties.bOverride_ShadingModel = true;
 	BaseProperties.ShadingModel = InStaticProperties.ShadingModel;
+	BaseProperties.bOverride_TranslucencyLightingMode = true;
+	BaseProperties.TranslucencyLightingMode = InStaticProperties.TranslucencyLightingMode;
 	BaseProperties.bOverride_DitheredLODTransition = true;
 	BaseProperties.DitheredLODTransition = InStaticProperties.DitheredLODTransition;
 	BaseProperties.bOverride_CastDynamicShadowAsMasked = true;
@@ -338,6 +343,7 @@ static void ApplyBasePropertyOverrides(
 	OutProperties.BlendMode = InChildOverrideFlags.bOverride_BlendMode ? InChildOverrideProperties.BlendMode : InParentProperties.BlendMode;
 	// Note that we don't allow override with MSM_FromMaterialExpression.
 	OutProperties.ShadingModel = InChildOverrideFlags.bOverride_ShadingModel && InChildOverrideProperties.ShadingModel != MSM_FromMaterialExpression ? InChildOverrideProperties.ShadingModel : InParentProperties.ShadingModel;
+	OutProperties.TranslucencyLightingMode = InChildOverrideFlags.bOverride_TranslucencyLightingMode ? InChildOverrideProperties.TranslucencyLightingMode : InParentProperties.TranslucencyLightingMode;
 	OutProperties.OpacityMaskClipValue = InChildOverrideFlags.bOverride_OpacityMaskClipValue ? InChildOverrideProperties.OpacityMaskClipValue : InParentProperties.OpacityMaskClipValue;
 	OutProperties.UsageFlags = (InParentProperties.UsageFlags & ~InChildOverrideFlags.Override_UsageFlags) | (InChildOverrideFlags.Override_UsageFlags & InChildOverrideProperties.UsageFlags);
 
@@ -345,6 +351,7 @@ static void ApplyBasePropertyOverrides(
 	OutPropertiesModified.bOverride_OpacityMaskClipValue = OutProperties.OpacityMaskClipValue != InParentProperties.OpacityMaskClipValue;
 	OutPropertiesModified.bOverride_BlendMode = OutProperties.BlendMode != InParentProperties.BlendMode;
 	OutPropertiesModified.bOverride_ShadingModel = OutProperties.ShadingModel != InParentProperties.ShadingModel;
+	OutPropertiesModified.bOverride_TranslucencyLightingMode = OutProperties.TranslucencyLightingMode != InParentProperties.TranslucencyLightingMode;
 	OutPropertiesModified.bOverride_DitheredLODTransition = OutProperties.DitheredLODTransition != InParentProperties.DitheredLODTransition;
 	OutPropertiesModified.bOverride_CastDynamicShadowAsMasked = OutProperties.bCastDynamicShadowAsMasked != InParentProperties.bCastDynamicShadowAsMasked;
 	OutPropertiesModified.bOverride_TwoSided = OutProperties.TwoSided != InParentProperties.TwoSided;
@@ -1468,6 +1475,7 @@ enum class EMaterialInstanceStaticProperties : int32
 	bEnableTessellation,
 	BlendMode,
 	ShadingModel,
+	TranslucencyLightingMode,
 	OpacityMaskClipValue,
 	Count
 };
@@ -1484,6 +1492,7 @@ struct FMaterialInstanceStaticPropertyGetters
 	static uint8 GetEnableTessellation(FStaticPermutationProperties const& P) { return P.bEnableTessellation; }
 	static EBlendMode GetBlendMode(FStaticPermutationProperties const& P) { return P.BlendMode; }
 	static EMaterialShadingModel GetShadingModel(FStaticPermutationProperties const& P) { return P.ShadingModel; }
+	static ETranslucencyLightingMode GetTranslucencyLightingMode(FStaticPermutationProperties const& P) { return P.TranslucencyLightingMode; }
 	static float GetOpacityMaskClipValue(FStaticPermutationProperties const& P) { return P.OpacityMaskClipValue; }
 };
 
@@ -1498,6 +1507,7 @@ struct FMaterialInstanceStaticPropertyModifiedGetters
 	static bool GetEnableTessellationModified(FStaticPermutationPropertyOverrideFlags const& P) { return P.bOverride_bEnableTessellation; }
 	static bool GetBlendModeModified(FStaticPermutationPropertyOverrideFlags const& P) { return P.bOverride_BlendMode; }
 	static bool GetShadingModelModified(FStaticPermutationPropertyOverrideFlags const& P) { return P.bOverride_ShadingModel; }
+	static bool GetTranslucencyLightingModeModified(FStaticPermutationPropertyOverrideFlags const& P) { return P.bOverride_TranslucencyLightingMode; }
 	static bool GetOpacityMaskClipModified(FStaticPermutationPropertyOverrideFlags const& P) { return P.bOverride_OpacityMaskClipValue; }
 };
 
@@ -1543,6 +1553,7 @@ static const FMaterialInstanceStaticPropertyInfo StaticPropertyInfos[(int32)EMat
 	{"PID_EnableTessellation", "Tessellation", &GetStaticPropertyValueAsString <&FMaterialInstanceStaticPropertyGetters::GetEnableTessellation>, &FMaterialInstanceStaticPropertyModifiedGetters::GetEnableTessellationModified },
 	{"PID_BlendMode", "Blend Mode", &GetStaticPropertyValueAsString <&FMaterialInstanceStaticPropertyGetters::GetBlendMode>, &FMaterialInstanceStaticPropertyModifiedGetters::GetBlendModeModified },
 	{"PID_ShadingModel", "Shading Model", &GetStaticPropertyValueAsString <&FMaterialInstanceStaticPropertyGetters::GetShadingModel>, &FMaterialInstanceStaticPropertyModifiedGetters::GetShadingModelModified },
+	{"PID_TranslucencyLightingMode", "Translucency Lighting Mode", &GetStaticPropertyValueAsString <&FMaterialInstanceStaticPropertyGetters::GetTranslucencyLightingMode>, &FMaterialInstanceStaticPropertyModifiedGetters::GetTranslucencyLightingModeModified },
 	{"PID_OpacityMaskClipValue", "Opacity Mask Clip Value", &GetStaticPropertyValueAsString <&FMaterialInstanceStaticPropertyGetters::GetOpacityMaskClipValue>, &FMaterialInstanceStaticPropertyModifiedGetters::GetOpacityMaskClipModified },
 };
 

@@ -21,6 +21,8 @@ struct FMaterialValidationGroupObjectVersion
 		UpdatedPermutationHash2,
 		// Added asset data to give more accurate shader count reporting.
 		AddedAssetData,
+		// Added translucency lighting mode to the static permutation properties.
+		AddedTranslucencyLightingMode,
 
 		// New versions can be added above this line.
 		VersionPlusOne,
@@ -46,6 +48,7 @@ FStaticPermutationProperties::FStaticPermutationProperties()
 	, bEnableTessellation(0)
 	, BlendMode(BLEND_Opaque)
 	, ShadingModel(MSM_DefaultLit)
+	, TranslucencyLightingMode(TLM_VolumetricNonDirectional)
 	, OpacityMaskClipValue(.333333f)
 	, UsageFlags(0)
 {
@@ -66,6 +69,7 @@ uint32 GetTypeHash(const FStaticPermutationProperties& Arg)
 	Hash = HashCombineFast(Hash, ::GetTypeHash(Arg.OpacityMaskClipValue));
 	Hash = HashCombineFast(Hash, ::GetTypeHash(Arg.BlendMode));
 	Hash = HashCombineFast(Hash, ::GetTypeHash(Arg.ShadingModel));
+	Hash = HashCombineFast(Hash, ::GetTypeHash(Arg.TranslucencyLightingMode));
 	Hash = HashCombineFast(Hash, ::GetTypeHash(Arg.UsageFlags));
 	return Hash;
 }
@@ -74,6 +78,7 @@ FStaticPermutationPropertyOverrideFlags::FStaticPermutationPropertyOverrideFlags
 	: bOverride_OpacityMaskClipValue(0)
 	, bOverride_BlendMode(0)
 	, bOverride_ShadingModel(0)
+	, bOverride_TranslucencyLightingMode(0)
 	, bOverride_DitheredLODTransition(0)
 	, bOverride_CastDynamicShadowAsMasked(0)
 	, bOverride_TwoSided(0)
@@ -90,7 +95,7 @@ void UMaterialValidationGroup::Serialize(FArchive& Ar)
 	Super::Serialize(Ar);
 	Ar.UsingCustomVersion(FMaterialValidationGroupObjectVersion::GUID);
 
-	if (Ar.IsLoading() && Ar.CustomVer(FMaterialValidationGroupObjectVersion::GUID) < FMaterialValidationGroupObjectVersion::AddedAssetData)
+	if (Ar.IsLoading() && Ar.CustomVer(FMaterialValidationGroupObjectVersion::GUID) < FMaterialValidationGroupObjectVersion::AddedTranslucencyLightingMode)
 	{
 		// Clear invalidated data.
 		Materials.Reset();
