@@ -340,16 +340,54 @@ namespace uba
 		}
 	}
 
-	u32 StorageImpl::DropUnreferencedCasFiles(UnorderedSet<CasKey>& candidates)
+	u32 StorageImpl::DropUnreferencedCasFiles(UnorderedSet<CasKey>& candidates, CasGcStats& outStats)
 	{
+		u64 startTime = GetTime();
 		Vector<CasKey> toDrop;
 		UnorderedSet<CasKey> newCandidates;
+		u64 totalNodes = 0;
+		u64 verifiedExistsNodes = 0;
+		u64 verifiedMissingNodes = 0;
+		u64 unverifiedExistsNodes = 0;
+		u64 tombstoneNodes = 0;
+		u64 beingWrittenNodes = 0;
+		u64 transferRefNodes = 0;
+		u64 transferRefs = 0;
+		u64 cacheRefNodes = 0;
+		u64 cacheRefs = 0;
+		u64 memoryHandleNodes = 0;
+		u64 emptyNodesRemoved = 0;
 		{
 			SCOPED_WRITE_LOCK(m_casLookupLock, lookupLock);
 			for (auto i = m_casLookup.begin(), e = m_casLookup.end(); i != e;)
 			{
 				CasEntry& ce = i->second;
-				if (ce.verified && !ce.exists && ce.refCount == 0 && ce.cacheRefCount == 0 && !ce.memoryHandle.IsValid())
+				++totalNodes;
+				if (ce.verified)
+					ce.exists ? ++verifiedExistsNodes : ++verifiedMissingNodes;
+				else
+					ce.exists ? ++unverifiedExistsNodes : ++tombstoneNodes;
+				if (ce.beingWritten)
+					++beingWrittenNodes;
+				u64 refs = ce.refCount;
+				if (refs)
+				{
+					++transferRefNodes;
+					transferRefs += refs;
+				}
+				u64 entryRefs = ce.cacheRefCount;
+				if (entryRefs)
+				{
+					++cacheRefNodes;
+					cacheRefs += entryRefs;
+				}
+				if (ce.memoryHandle.IsValid())
+					++memoryHandleNodes;
+
+				// Verified missing nodes are no longer useful once no writer, transfer, cache entry or mapping owns
+				// them. Do not erase unverified nodes here: a caller can have obtained a pointer under the lookup lock
+				// and be about to acquire the entry lock without having established a ref yet.
+				if (ce.verified && !ce.exists && !ce.beingWritten && refs == 0 && entryRefs == 0 && !ce.memoryHandle.IsValid())
 				{
 					{
 						SCOPED_FUTEX(m_accessLock, accessLock);
@@ -357,6 +395,7 @@ namespace uba
 					}
 					i = m_casLookup.erase(i);
 					e = m_casLookup.end();
+					++emptyNodesRemoved;
 					continue;
 				}
 				if (ce.refCount == 0 && !ce.beingWritten && ce.exists)
@@ -372,10 +411,25 @@ namespace uba
 			}
 		}
 		candidates.swap(newCandidates);
+		outStats.totalNodes = totalNodes;
+		outStats.verifiedExistsNodes = verifiedExistsNodes;
+		outStats.verifiedMissingNodes = verifiedMissingNodes;
+		outStats.unverifiedExistsNodes = unverifiedExistsNodes;
+		outStats.tombstoneNodes = tombstoneNodes;
+		outStats.beingWrittenNodes = beingWrittenNodes;
+		outStats.transferRefNodes = transferRefNodes;
+		outStats.transferRefs = transferRefs;
+		outStats.cacheRefNodes = cacheRefNodes;
+		outStats.cacheRefs = cacheRefs;
+		outStats.memoryHandleNodes = memoryHandleNodes;
+		outStats.candidateNodes = candidates.size();
+		outStats.emptyNodesRemoved = emptyNodesRemoved;
 		u32 dropped = 0;
 		for (auto& key : toDrop)
 			if (DropCasFileIfUnreferenced(key, TC("UnreferencedCas")))
 				++dropped;
+		outStats.duration = GetTime() - startTime;
+		outStats.snapshotTime = GetTime();
 		return dropped;
 	}
 
@@ -1559,6 +1613,15 @@ namespace uba
 			SCOPED_WRITE_LOCK(m_casLookupLock, casLookupLock);
 			SCOPED_FUTEX(m_accessLock, accessLock);
 
+			// File entries have no ownership information, so a long-running service cannot age individual entries
+			// out. When the configured bound is crossed, actually release the table (including its buckets) before
+			// sizing the serialization buffer. The previous code only skipped serialization and retained all memory.
+			if (m_fileEntryTableWipeThreshold && m_fileEntryTableWipeThreshold < m_fileTableLookup.size())
+			{
+				m_logger.Info(TC("File entry table larger than threshold (%llu/%u), wiping... (Threshold can be tweaked in config)"), m_fileTableLookup.size(), m_fileEntryTableWipeThreshold);
+				UnorderedMap<StringKey, FileEntry>().swap(m_fileTableLookup);
+			}
+
 			Vector<u8> buffer;
 
 			u64 casLookupEntrySize = sizeof(CasKey) + sizeof(u64);
@@ -1577,39 +1640,28 @@ namespace uba
 
 			// File table
 
-			// If we have a million entries in here we likely have lots of old entries we don't care about.
-			// These accumulate over time and never clean up (since there is no way to know what entry belong to what file.
-			// Best is to just wipe it when it gets too big and start from the beginning..
-			// It will force all files cas to be recalculated but it should be really rare.
-			if (m_fileEntryTableWipeThreshold && m_fileEntryTableWipeThreshold < m_fileTableLookup.size())
+			#if UBA_TRACK_IS_EXECUTABLE
+			bool useExecutableBit = m_casTableVersion != CasTableVersionWithoutIsExecutable;
+			#endif
+
+			for (auto& pair : m_fileTableLookup)
 			{
-				m_logger.Info(TC("File entry table larger than threshold (%llu/%u), wiping... (Threshold can be tweaked in config)"), m_casLookup.size(), m_fileEntryTableWipeThreshold);
-			}
-			else
-			{
+				FileEntry& fileEntry = pair.second;
+				CasKey casKey = fileEntry.casKey;
+				//SCOPED_READ_LOCK(fileEntry.lock, entryLock); // TODO: Remove this? tsan complains about it
+				if (casKey == CasKeyZero || fileEntry.lastWritten == 0 || fileEntry.isTemp || casKey == CasKeyInvalid)
+					continue;
+
 				#if UBA_TRACK_IS_EXECUTABLE
-				bool useExecutableBit = m_casTableVersion != CasTableVersionWithoutIsExecutable;
+				if (fileEntry.isExecutable && useExecutableBit)
+					casKey = AsExecutable(casKey, true);
 				#endif
 
-				for (auto& pair : m_fileTableLookup)
-				{
-					FileEntry& fileEntry = pair.second;
-					CasKey casKey = fileEntry.casKey;
-					//SCOPED_READ_LOCK(fileEntry.lock, entryLock); // TODO: Remove this? tsan complains about it
-					if (casKey == CasKeyZero || fileEntry.lastWritten == 0 || fileEntry.isTemp || casKey == CasKeyInvalid)
-						continue;
-
-					#if UBA_TRACK_IS_EXECUTABLE
-					if (fileEntry.isExecutable && useExecutableBit)
-						casKey = AsExecutable(casKey, true);
-					#endif
-
-					writer.WriteStringKey(pair.first);
-					writer.WriteU64(fileEntry.size);
-					writer.WriteU64(fileEntry.lastWritten);
-					writer.WriteCasKey(casKey);
-					++fileTableSize;
-				}
+				writer.WriteStringKey(pair.first);
+				writer.WriteU64(fileEntry.size);
+				writer.WriteU64(fileEntry.lastWritten);
+				writer.WriteCasKey(casKey);
+				++fileTableSize;
 			}
 			*fileTableSizePtr = fileTableSize;
 

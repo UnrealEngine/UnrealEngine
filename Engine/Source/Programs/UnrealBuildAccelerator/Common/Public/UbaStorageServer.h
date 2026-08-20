@@ -38,6 +38,8 @@ namespace uba
 
 		void WaitForActiveWork();
 		bool WaitForCasFile(const CasKey& casKey, const tchar* hint, u32 clientId = 0);
+		void ReleaseStoreRef(const CasKey& casKey, u32 clientId); // Releases the transient ref taken by a client's StoreBegin
+		u64 GetActiveStoreRefCount() const { return m_activeStoreRefCount; }
 
 		Atomic<u64> m_fetchFailCount; // cas fetch/create requests that failed (missing/mismatching/corrupt cas)
 
@@ -134,6 +136,7 @@ namespace uba
 
 		ReaderWriterLock m_activeRefCountsLock;
 		UnorderedMap<u32, List<CasEntry*>> m_activeRefCounts;
+		Atomic<u64> m_activeStoreRefCount = 0;
 
 		Futex m_availableIdsLock;
 		Vector<u16> m_availableIds;

@@ -172,6 +172,12 @@ namespace uba
 		return true;
 	}
 
+	void StorageServer::ReleaseStoreRef(const CasKey& casKey, u32 clientId)
+	{
+		if (clientId != 0)
+			ReleaseActiveRefCount(casKey, clientId);
+	}
+
 	void StorageServer::ActiveFetch::Release(StorageServer& server, const tchar* reason)
 	{
 		if (ownsMapping)
@@ -248,6 +254,7 @@ namespace uba
 		{
 			struct StoreToRemove
 			{
+				u16 id;
 				FileAccessor* fileAccessor;
 				CasEntry* casEntry;
 				MappedView mappedView;
@@ -266,7 +273,7 @@ namespace uba
 
 				m_logger.Detail(TC("Cancelled store id %u because of disconnect of client with id %u"), u32(it->first), clientId);
 				
-				storesToRemove.push_back({store.fileAccessor, store.casEntry, store.mappedView});
+				storesToRemove.push_back({it->first, store.fileAccessor, store.casEntry, store.mappedView});
 
 				it = m_activeStores.erase(it);
 			}
@@ -289,15 +296,20 @@ namespace uba
 				if (!store.casEntry->beingWritten)
 					m_logger.Warning(TC("CasEntry does not have being written flag?")); // Searching for a bug
 
-				store.casEntry->verified = false;
+				// The partial mapping/file was discarded above, so the final CAS path is known missing. Keeping this
+				// unverified would leave an otherwise empty abandoned-store node outside the verified-missing GC.
+				store.casEntry->verified = true;
+				store.casEntry->exists = false;
 				store.casEntry->beingWritten = false;
 				if (m_traceStore)
 					m_trace->FileStoreEnd(clientId, store.casEntry->key);
 
 				UpdateWaitEntries(store.casEntry->key, false);
+				PushId(store.id);
 			}
 		}
 		{
+			Vector<u16> fetchIdsToReturn;
 			SCOPED_WRITE_LOCK(m_activeFetchesLock, lock);
 			for (auto it=m_activeFetches.begin(); it!=m_activeFetches.end();)
 			{
@@ -315,8 +327,12 @@ namespace uba
 				if (m_traceFetch)
 					m_trace->FileFetchEnd(clientId, AsCompressed(fetch.casEntry->key, m_storeCompressed));
 
+				fetchIdsToReturn.push_back(it->first);
 				it = m_activeFetches.erase(it);
 			}
+			lock.Leave();
+			for (u16 id : fetchIdsToReturn)
+				PushId(id);
 		}
 
 		{
@@ -326,6 +342,7 @@ namespace uba
 			{
 				auto refCounts = std::move(findIt->second);
 				m_activeRefCounts.erase(findIt);
+				m_activeStoreRefCount -= refCounts.size();
 				refCountLock.Leave();
 				for (CasEntry* casEntry : refCounts)
 					ReleaseCasEntry(*casEntry, m_dropIndependentMappingsOnCopy);
@@ -339,12 +356,16 @@ namespace uba
 		auto findIt = m_activeRefCounts.find(clientId);
 		if (findIt == m_activeRefCounts.end())
 			return;
-		for (auto it=findIt->second.begin();it!=findIt->second.end(); ++it)
+		auto& refs = findIt->second;
+		for (auto it=refs.begin();it!=refs.end(); ++it)
 		{
 			CasEntry* casEntry = *it;
 			if (casEntry->key != casKey)
 				continue;
-			findIt->second.erase(it);
+			refs.erase(it);
+			if (refs.empty())
+				m_activeRefCounts.erase(findIt);
+			--m_activeStoreRefCount;
 			refCountLock.Leave();
 			ReleaseCasEntry(*casEntry, m_dropIndependentMappingsOnCopy);
 			break;
@@ -1093,10 +1114,17 @@ namespace uba
 			{
 				CasKey casKey = reader.ReadCasKey();
 				//UBA_ASSERT(IsCompressed(casKey));
-				SCOPED_WRITE_LOCK(m_casLookupLock, lookupLock);
-				auto casInsres = m_casLookup.try_emplace(casKey, casKey);
-				CasEntry& casEntry = casInsres.first->second;
+				SCOPED_READ_LOCK(m_casLookupLock, lookupLock);
+				auto findIt = m_casLookup.find(casKey);
+				if (findIt == m_casLookup.end())
+				{
+					writer.WriteBool(false);
+					return true;
+				}
+				CasEntry& casEntry = findIt->second;
+				++casEntry.refCount; // Pin the map node before allowing GC to take the lookup write lock
 				lookupLock.Leave();
+				auto lookupRefGuard = MakeGuard([&]() { ReleaseCasEntry(casEntry, false); });
 
 				CasEntryWriteLock casEntryLock(casEntry);
 
@@ -1133,6 +1161,7 @@ namespace uba
 				SCOPED_WRITE_LOCK(m_casLookupLock, lookupLock);
 				auto casInsres = m_casLookup.try_emplace(casKey, casKey);
 				CasEntry& casEntry = casInsres.first->second;
+				++casEntry.refCount; // Pin before GC can acquire the lookup write lock and erase a verified-missing node
 				lookupLock.Leave();
 
 				auto failGuard = MakeGuard([&]() { ReleaseActiveRefCount(casEntry.key, clientId); });
@@ -1140,14 +1169,13 @@ namespace uba
 
 				CasEntryWriteLock casEntryLock(casEntry);
 
-				// We need to take ref count on cas entry early since there are a bunch of sections
-				// that temporarily release cas entry lock where file could actually be dropped
+				// Register the ref taken under the lookup lock so disconnect and explicit consumers can release it.
 				{
-					++casEntry.refCount;
 					if (!casEntry.refCount)
 						m_logger.Error(TC("CasEntry %s refcount wrap-around during store. This is bad, report to uba devs (%s)"), CasKeyString(casKey).str, hint.data);
 					SCOPED_WRITE_LOCK(m_activeRefCountsLock, refCountLock);
 					m_activeRefCounts[clientId].push_back(&casEntry);
+					++m_activeStoreRefCount;
 				}
 
 				{
@@ -1211,7 +1239,7 @@ namespace uba
 				if (!fileSize)
 				{
 					m_logger.Error(TC("Client %u Store is of 0 size (%s)"), clientId, hint.data);
-					casEntry.verified = false;
+					casEntry.verified = true; // No write was started; leave a collectable verified-missing node
 					return false;
 				}
 
@@ -1235,7 +1263,7 @@ namespace uba
 
 						m_logger.Error(TC("Failed to create cas file %s (%s)"), casKeyName.data, hint.data);
 						++m_fetchFailCount;
-						casEntry.verified = false;
+						casEntry.verified = true; // Failed accessor cleanup discarded any partial file
 						return false;
 					}
 
@@ -1251,7 +1279,7 @@ namespace uba
 					mappedView = m_casDataBuffer.AllocAndMapView(fileSize, 1, CasKeyString(casKey).str, m_createIndependentMappings);
 					if (!mappedView.memory)
 					{
-						casEntry.verified = false;
+						casEntry.verified = true; // Allocation failed before any CAS content existed
 						return false;
 					}
 					casEntry.dropped = true; // Set to dropped because this will never hit disk

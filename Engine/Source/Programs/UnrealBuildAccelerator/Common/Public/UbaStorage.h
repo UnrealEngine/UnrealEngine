@@ -263,7 +263,26 @@ namespace uba
 		void HandleOverflow(UnorderedSet<CasKey>* outDeletedFiles);
 		void DeleteOldestCasEntries();
 		void CollectOldestCasEntries(Vector<CasKey>& out, u64 bytesToCollect);
-		u32 DropUnreferencedCasFiles(UnorderedSet<CasKey>& candidates);
+		
+		struct CasGcStats
+		{
+			u64 snapshotTime = 0;
+			u64 duration = 0;
+			u64 totalNodes = 0;
+			u64 verifiedExistsNodes = 0;
+			u64 verifiedMissingNodes = 0;
+			u64 unverifiedExistsNodes = 0;
+			u64 tombstoneNodes = 0;
+			u64 beingWrittenNodes = 0;
+			u64 transferRefNodes = 0;
+			u64 transferRefs = 0;
+			u64 cacheRefNodes = 0;
+			u64 cacheRefs = 0;
+			u64 memoryHandleNodes = 0;
+			u64 candidateNodes = 0;
+			u64 emptyNodesRemoved = 0;
+		};
+		u32 DropUnreferencedCasFiles(UnorderedSet<CasKey>& candidates, CasGcStats& outStats);
 		
 		static MutexHandle GetExclusiveAccess(Logger& logger, const StringView& rootDir, bool reportError);
 		bool DeleteIsRunningFile();
