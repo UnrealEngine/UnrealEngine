@@ -84,21 +84,21 @@ public readonly struct DataStorePartitionValue : IEquatable<DataStorePartitionVa
 		_sortKey = sortKey ?? Array.Empty<byte>();
 		_rows = null;
 		IsFinalized = isFinalized;
-		CreationTime = DateTime.UtcNow;
+		LastLogWriteTimeUtc = DateTime.UtcNow;
 	}
 
-	public DataStorePartitionValue(byte[] bytes, bool isFinalized, DateTime creationTime, byte[]? sortKey = null) : this(bytes, isFinalized, sortKey)
+	public DataStorePartitionValue(byte[] bytes, bool isFinalized, DateTime lastLogWriteTimeUtc, byte[]? sortKey = null) : this(bytes, isFinalized, sortKey)
 	{
-		CreationTime = creationTime;
+		LastLogWriteTimeUtc = lastLogWriteTimeUtc;
 	}
 
-	private DataStorePartitionValue(SortedList<byte[], byte[]> rows, bool isFinalized, DateTime creationTime)
+	private DataStorePartitionValue(SortedList<byte[], byte[]> rows, bool isFinalized, DateTime lastLogWriteTimeUtc)
 	{
 		_value = Array.Empty<byte>();
 		_sortKey = Array.Empty<byte>();
 		_rows = rows;
 		IsFinalized = isFinalized;
-		CreationTime = creationTime;
+		LastLogWriteTimeUtc = lastLogWriteTimeUtc;
 	}
 
 	/// <summary>
@@ -121,7 +121,7 @@ public readonly struct DataStorePartitionValue : IEquatable<DataStorePartitionVa
 		}
 		rows[sortKey] = value;
 
-		return new DataStorePartitionValue(rows, isFinalized, CreationTime);
+		return new DataStorePartitionValue(rows, isFinalized, LastLogWriteTimeUtc);
 	}
 
 	public void AsObject<TObjectType>(out TObjectType record) where TObjectType : struct, IDataStoreTableObject<TObjectType>
@@ -196,7 +196,7 @@ public readonly struct DataStorePartitionValue : IEquatable<DataStorePartitionVa
 
 	private bool HasSingleValue => _rows == null || _rows.Count == 1;
 
-	public DateTime CreationTime { get; init; }
+	public DateTime LastLogWriteTimeUtc { get; init; }
 	public bool IsFinalized { get; init; }
 
 	public bool Equals(DataStorePartitionValue other)
@@ -898,8 +898,9 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 					oldPayload = value.GetFirstRow();
 				}
 
-				// do not update the log entry if the object is the same, and we have recently written it and it was already finalized
-				if (!forceWriteToLog && !ShouldRefresh(value.CreationTime) && ByteArrayComparer.Default.Equals(payload, oldPayload) && value.IsFinalized)
+				// do not write the same bytes again if we wrote them recently. Not conditioned on IsFinalized - the log
+				// holds payloads only, so finalization says nothing about whether these bytes are already durable
+				if (!forceWriteToLog && !ShouldRefresh(value.LastLogWriteTimeUtc) && ByteArrayComparer.Default.Equals(payload, oldPayload))
 				{
 					writeToLog = false;
 				}
@@ -915,10 +916,15 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 					await _onObjectWritten.Invoke(_keyspaceId, record);
 				}
 			}
-		}
 
-		DataStorePartitionValue newValue = new DataStorePartitionValue(payload, isFinalized);
-		UpsertRecord(key, newValue);
+			// Always republish: the caller's isFinalized has to win, since a put whose blobs went missing must take a
+			// finalized record back to non-finalized. A suppressed write left the durable copy alone, so keep its write
+			// time - restamping it would stop the keep-alive from ever firing.
+			DataStorePartitionValue newValue = writeToLog
+				? new DataStorePartitionValue(payload, isFinalized)
+				: new DataStorePartitionValue(payload, isFinalized, value.LastLogWriteTimeUtc);
+			UpsertRecord(key, newValue);
+		}
 	}
 
 	private async Task RefreshAsync(DataStorePartitionKey key, DataStorePartitionValue partitionValue, bool isFinalized, CancellationToken cancellationToken)
@@ -937,8 +943,8 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		bool writeToLog = true;
 		if (_store.TryGetValue(key, out DataStorePartitionValue value))
 		{
-			// do not update the log entry if the object is the same, and we have recently written it and it was already finalized
-			if (!ShouldRefresh(value.CreationTime) && ByteArrayComparer.Default.Equals(payload, value.GetFirstRow()) && value.IsFinalized)
+			// see InsertAsync for why this does not test IsFinalized
+			if (!ShouldRefresh(value.LastLogWriteTimeUtc) && ByteArrayComparer.Default.Equals(payload, value.GetFirstRow()))
 			{
 				writeToLog = false;
 			}
@@ -960,13 +966,22 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 			}
 		}
 
-		DataStorePartitionValue newValue = new DataStorePartitionValue(payload, isFinalized);
+		// see InsertAsync - a suppressed refresh keeps the durable copy's write time
+		DataStorePartitionValue newValue = writeToLog
+			? new DataStorePartitionValue(payload, isFinalized)
+			: new DataStorePartitionValue(payload, isFinalized, value.LastLogWriteTimeUtc);
 		UpsertRecord(key, newValue);
 	}
 
-	private static bool ShouldRefresh(DateTime creationTime)
+	/// <summary>
+	/// True when the durable copy is old enough that the next write must go through even if nothing changed, landing the
+	/// record in a fresh segment. The log GC drops whole segment files past <see cref="GCSettings.LastAccessCutoff"/>,
+	/// so this is the only thing keeping an unchanging record alive.
+	/// </summary>
+	private static bool ShouldRefresh(DateTime lastLogWriteTimeUtc)
 	{
-		if (creationTime < DateTime.Now.AddDays(-7))
+		// UtcNow, not Now - DateTime carries no Kind here, so a local Now silently shifted this by the pod's offset
+		if (lastLogWriteTimeUtc < DateTime.UtcNow.AddDays(-7))
 		{
 			// if the record is more than 7 days old we touch it to make sure its kept alive
 			return true;
@@ -1005,7 +1020,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		if (_store.TryGetValue(key, out DataStorePartitionValue value))
 		{
 			// object was requested, refresh it if we last read it a while ago to make sure it stays alive
-			bool shouldRefresh = ShouldRefresh(value.CreationTime);
+			bool shouldRefresh = ShouldRefresh(value.LastLogWriteTimeUtc);
 			
 			try
 			{

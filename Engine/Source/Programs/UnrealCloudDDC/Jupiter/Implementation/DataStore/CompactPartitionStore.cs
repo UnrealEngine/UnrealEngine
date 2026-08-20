@@ -256,7 +256,7 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 		long previousSize = EffectiveSize(key);
 
 		// lock-free publish of the write; overwrites any prior delta entry or tombstone for this key
-		_delta[key] = new DeltaEntry(payload, value.CreationTime.Ticks, value.IsFinalized);
+		_delta[key] = new DeltaEntry(payload, value.LastLogWriteTimeUtc.Ticks, value.IsFinalized);
 
 		long opDelta = payload.Length - (previousSize < 0 ? 0 : previousSize);
 		Interlocked.Add(ref _reportedBytes, opDelta);
@@ -328,7 +328,7 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 				continue;
 			}
 
-			resolved[key] = new DeltaEntry(value.GetFirstRow(), value.CreationTime.Ticks, value.IsFinalized);
+			resolved[key] = new DeltaEntry(value.GetFirstRow(), value.LastLogWriteTimeUtc.Ticks, value.IsFinalized);
 		}
 
 		return Publish(resolved);

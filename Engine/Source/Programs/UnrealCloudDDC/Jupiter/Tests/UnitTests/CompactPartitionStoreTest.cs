@@ -203,7 +203,7 @@ namespace Jupiter.Tests.Unit
 				{
 					CollectionAssert.AreEqual(rv.GetFirstRow(), cv.GetFirstRow(), $"payload diverged at op {op}");
 					Assert.AreEqual(rv.IsFinalized, cv.IsFinalized, $"finalized diverged at op {op}");
-					Assert.AreEqual(rv.CreationTime.Ticks, cv.CreationTime.Ticks, $"creation time diverged at op {op}");
+					Assert.AreEqual(rv.LastLogWriteTimeUtc.Ticks, cv.LastLogWriteTimeUtc.Ticks, $"creation time diverged at op {op}");
 				}
 			}
 
@@ -693,7 +693,7 @@ namespace Jupiter.Tests.Unit
 				{
 					CollectionAssert.AreEqual(rv.GetFirstRow(), cv.GetFirstRow(), "payload diverged");
 					Assert.AreEqual(rv.IsFinalized, cv.IsFinalized, "finalized diverged");
-					Assert.AreEqual(rv.CreationTime.Ticks, cv.CreationTime.Ticks, "creation time diverged");
+					Assert.AreEqual(rv.LastLogWriteTimeUtc.Ticks, cv.LastLogWriteTimeUtc.Ticks, "creation time diverged");
 				}
 			}
 
@@ -705,7 +705,7 @@ namespace Jupiter.Tests.Unit
 			Dictionary<string, Tuple<byte[], bool, long>> set = new Dictionary<string, Tuple<byte[], bool, long>>();
 			foreach ((DataStorePartitionKey key, DataStorePartitionValue value) in store.Enumerate())
 			{
-				set[Convert.ToHexString(key.Bytes)] = Tuple.Create(value.GetFirstRow(), value.IsFinalized, value.CreationTime.Ticks);
+				set[Convert.ToHexString(key.Bytes)] = Tuple.Create(value.GetFirstRow(), value.IsFinalized, value.LastLogWriteTimeUtc.Ticks);
 			}
 			return set;
 		}

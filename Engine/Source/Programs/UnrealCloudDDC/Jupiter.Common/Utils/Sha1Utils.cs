@@ -35,6 +35,12 @@ namespace Jupiter
 
 	public class ByteArrayComparer : EqualityComparer<byte[]>, IComparer<byte[]>
 	{
+		/// <summary>
+		/// Compares byte arrays by their contents. Hides <see cref="EqualityComparer{T}.Default"/>, which for
+		/// <c>byte[]</c> compares by reference - without this the inherited name compiles and silently does that.
+		/// </summary>
+		public static new ByteArrayComparer Default { get; } = new ByteArrayComparer();
+
 		public override bool Equals(byte[]? a, byte[]? b)
 		{
 			if (a == null)
