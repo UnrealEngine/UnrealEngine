@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Delegates/IDelegateInstance.h"
 #include "Modules/ModuleInterface.h"
+#include "Share/DoodleEditorShareTargetHandle.h"
 #include "Templates/SharedPointer.h"
 
 class IConsoleObject;
@@ -13,7 +14,6 @@ namespace UE::Doodle
 {
 
 class FEditorViewportIntegration;
-class FToolboxViewportExtension;
 
 class FEditorModule : public IModuleInterface
 {
@@ -29,6 +29,8 @@ public:
     }
 
 private:
+    void OnEditorPreExit();
+
     void RegisterConsoleCommands();
     void UnregisterConsoleCommands();
 
@@ -40,11 +42,17 @@ private:
     void RegisterEditorStateTypes();
     void UnregisterEditorStateTypes();
 
+    void RegisterShareTargets();
+    void UnregisterShareTargets();
+
     /** Handles integrating the doodle editor canvas in editor viewports */
     TSharedPtr<FEditorViewportIntegration> EditorViewportIntegration;
 
-    /** Handles integrating actions to the doodle canvas toolbox in editor viewports */
-    TSharedPtr<FToolboxViewportExtension> ToolboxViewportExtension;
+    /**
+     * Handles to the share targets this module registered.
+     * The registry outlives the module, so these have to be withdrawn on shutdown or a reload registers them twice.
+     */
+    TArray<FShareTargetHandle> ShareTargetHandles;
 
     /** Registered console commands */
     TArray<IConsoleObject*> ConsoleCommands;

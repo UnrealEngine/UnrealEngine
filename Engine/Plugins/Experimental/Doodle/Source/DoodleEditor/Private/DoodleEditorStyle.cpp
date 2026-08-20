@@ -56,14 +56,15 @@ FEditorStyle::FEditorStyle()
 	Set("DoodleEditorCommands.BrushLarge"   , new IMAGE_BRUSH_SVG("Toolbox/BrushLarge"  , CoreStyleConstants::Icon16x16));
 	Set("DoodleEditorCommands.Reset"        , new IMAGE_BRUSH_SVG("Toolbox/Reset"       , CoreStyleConstants::Icon16x16));
 	Set("DoodleEditorCommands.Exit"         , new IMAGE_BRUSH_SVG("Toolbox/Exit"        , CoreStyleConstants::Icon16x16));
+	Set("DoodleEditorCommands.Share"        , new IMAGE_BRUSH_SVG("Toolbox/Share"       , CoreStyleConstants::Icon16x16));
 
 	// Tool settings commands
 	Set("DoodleEditorCommands.ToolArrowBidirectional", new IMAGE_BRUSH_SVG("Toolbox/Arrow", CoreStyleConstants::Icon16x16));
 	Set("DoodleEditorCommands.ToolStrokeOpacity", new IMAGE_BRUSH_SVG("Toolbox/FillOpacity", CoreStyleConstants::Icon16x16)); // TODO: Missing SVG for StrokeOpacity
 	Set("DoodleEditorCommands.ToolFillOpacity", new IMAGE_BRUSH_SVG("Toolbox/FillOpacity", CoreStyleConstants::Icon16x16));
 
-	// Context-specific commands
-	Set("DoodleEditorCommands.CaptureScene", new IMAGE_BRUSH_SVG("Toolbox/CaptureScene", CoreStyleConstants::Icon16x16));
+	// Misc
+	Set("DoodleEditor.SaveImage", new IMAGE_BRUSH_SVG("Toolbox/SaveImage", CoreStyleConstants::Icon16x16));
 }
 
 void FEditorStyle::SetToolboxStyles()

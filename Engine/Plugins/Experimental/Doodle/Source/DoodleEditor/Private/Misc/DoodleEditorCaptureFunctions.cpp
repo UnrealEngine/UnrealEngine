@@ -15,6 +15,7 @@
 #include "IAssetTools.h"
 #include "ImageCore.h"
 #include "ImageUtils.h"
+#include "Layout/Geometry.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
@@ -47,6 +48,13 @@ TSharedPtr<FSceneViewport> GetSceneViewport(TNotNull<const UUnrealEdViewportTool
 		return EditorViewport->GetSceneViewport();
 	}
 	return nullptr;
+}
+
+/** Returns the drawn size of the given canvas in pixels, or an empty size if it has not been laid out yet */
+FIntPoint GetCanvasSize(TSharedRef<SSlateCanvas> InDrawCanvas)
+{
+	const FVector2f CanvasSize = InDrawCanvas->GetTickSpaceGeometry().GetAbsoluteSize();
+	return FIntPoint(FMath::FloorToInt32(CanvasSize.X), FMath::FloorToInt32(CanvasSize.Y));
 }
 
 /** Retrieves the color data from the given canvas */
@@ -98,7 +106,7 @@ bool CreateAsset(const FImageView& InImage, FString&& InCustomOutputPath, const 
 		return false;
 	}
 
-	AssetTools.CreateUniqueAssetName(OutputPath / TEXT("T_") + InFilename, TEXT(""), PackageName, AssetName);
+	AssetTools.CreateUniqueAssetName(OutputPath / InFilename, TEXT(""), PackageName, AssetName);
 	if (PackageName.IsEmpty())
 	{
 		return false;
@@ -206,64 +214,72 @@ bool CreatePng(const FImageView& InImage, FString&& InCustomOutputPath, const FS
 } // Anonymous namespace
 } // Private
 
-void CaptureScene(const UDoodleEditorToolboxContext* InContext, TFunctionRef<void(FImageView)> InFunc, FCaptureSceneOptions InOptions)
+bool CaptureScene(const UDoodleEditorToolboxContext* InContext, TFunctionRef<bool(FImageView)> InFunc, FCaptureSceneOptions InOptions)
 {
 	if (!InContext)
 	{
-		return;
+		return false;
 	}
 
 	const TSharedPtr<SSlateCanvas> DrawCanvas = InContext->GetDrawCanvas();
 	if (!DrawCanvas.IsValid())
 	{
 		UE_LOGF(LogDoodle, Warning, "Context '%ls' does not contain a valid draw canvas.", *InContext->GetPathName());
-		return;
+		return false;
 	}
 
 	TArray<FColor> ContextColorData;
-	FIntPoint ContextSize(ForceInit);
+	FIntPoint CaptureSize(ForceInit);
 
 	if (const UUnrealEdViewportToolbarContext* const ViewportContext = InContext->FindCanvasContext<UUnrealEdViewportToolbarContext>())
 	{
-		if (const TSharedPtr<FSceneViewport> SceneViewport = Private::GetSceneViewport(ViewportContext))
-		{
-			ContextSize = SceneViewport->GetSizeXY();
-			if (InOptions.bIncludeContext && !SceneViewport->ReadPixels(ContextColorData))
-			{
-				UE_LOGF(LogDoodle, Warning, "Doodle capture failed for context '%ls'. Unable to retrieve viewport pixels.", *InContext->GetPathName());
-				return;
-			}
-		}
-		else
+		const TSharedPtr<FSceneViewport> SceneViewport = Private::GetSceneViewport(ViewportContext);
+		if (!SceneViewport)
 		{
 			UE_LOGF(LogDoodle, Warning, "Doodle capture failed for context '%ls'. Unable to retrieve scene viewport from context.", *InContext->GetPathName());
-			return;
+			return false;
+		}
+
+		CaptureSize = SceneViewport->GetSizeXY();
+		if (InOptions.bIncludeContext && !SceneViewport->ReadPixels(ContextColorData))
+		{
+			UE_LOGF(LogDoodle, Warning, "Doodle capture failed for context '%ls'. Unable to retrieve viewport pixels.", *InContext->GetPathName());
+			return false;
 		}
 	}
 	else
 	{
-		UE_LOGF(LogDoodle, Warning, "Doodle capture failed for context '%ls'. Could not find a valid supported context.", *InContext->GetPathName());
-		return;
+		// No context to composite against, so the drawing is captured on its own at the size it is drawn
+		CaptureSize = Private::GetCanvasSize(DrawCanvas.ToSharedRef());
+	}
+
+	if (CaptureSize.X <= 0 || CaptureSize.Y <= 0)
+	{
+		UE_LOGF(LogDoodle, Warning, "Doodle capture failed for context '%ls'. Capture size (%dx%d) is invalid."
+			, *InContext->GetPathName()
+			, CaptureSize.X
+			, CaptureSize.Y);
+		return false;
 	}
 
 	TArray<FColor> CanvasColorData;
-	if (!Private::GetCanvasColorData(CanvasColorData, DrawCanvas.ToSharedRef(), ContextSize))
+	if (!Private::GetCanvasColorData(CanvasColorData, DrawCanvas.ToSharedRef(), CaptureSize))
 	{
 		UE_LOGF(LogDoodle, Warning, "Doodle capture failed for context '%ls'. Unable to retrieve canvas color data.", *InContext->GetPathName());
-		return;
+		return false;
 	}
 
-	if (CanvasColorData.Num() != ContextSize.X * ContextSize.Y)
+	if (CanvasColorData.Num() != CaptureSize.X * CaptureSize.Y)
 	{
 		UE_LOGF(LogDoodle, Warning, "Doodle capture failed for context '%ls'. Canvas color data (%d) does not match the capture size (%dx%d)."
 			, *InContext->GetPathName()
 			, CanvasColorData.Num()
-			, ContextSize.X
-			, ContextSize.Y);
-		return;
+			, CaptureSize.X
+			, CaptureSize.Y);
+		return false;
 	}
 
-	if (InOptions.bIncludeContext)
+	if (!ContextColorData.IsEmpty())
 	{
 		if (ContextColorData.Num() != CanvasColorData.Num())
 		{
@@ -271,7 +287,7 @@ void CaptureScene(const UDoodleEditorToolboxContext* InContext, TFunctionRef<voi
 				, *InContext->GetPathName()
 				, ContextColorData.Num()
 				, CanvasColorData.Num());
-			return;
+			return false;
 		}
 
 		// Composite canvas on top of the context.
@@ -299,33 +315,33 @@ void CaptureScene(const UDoodleEditorToolboxContext* InContext, TFunctionRef<voi
 		}
 	}
 
-	InFunc(FImageView(CanvasColorData.GetData(), ContextSize.X, ContextSize.Y, EGammaSpace::sRGB));
+	return InFunc(FImageView(CanvasColorData.GetData(), CaptureSize.X, CaptureSize.Y, EGammaSpace::sRGB));
 }
 
-bool ExportSceneImage(FImageView InImageView, FExportSceneOptions InOptions)
+bool SaveImageAsPNG(FImageView InImageView, FString InFilepath, TOptional<FString> InFilename)
 {
-	// No outputs set to true, nothing to do.
-	if (!InOptions.bOutputAsset && !InOptions.bOutputPng)
-	{
-		return false;
-	}
-
 	if (InImageView.GetNumPixels() <= 0)
 	{
 		return false;
 	}
+	if (!InFilename.IsSet())
+	{
+		InFilename = FDateTime::UtcNow().ToString(TEXT("%Y%m%d%H%M%S_")) + FPlatformProcess::UserName();
+	}
+	return Private::CreatePng(InImageView, MoveTemp(InFilepath), *InFilename);
+}
 
-	bool bResult = true;
-	const FString Filename = FDateTime::UtcNow().ToString(TEXT("%Y%m%d%H%M%S_")) + FPlatformProcess::UserName();
-	if (InOptions.bOutputAsset)
+bool SaveImageAsTexture(FImageView InImageView, FString InAssetPath, TOptional<FString> InAssetName)
+{
+	if (InImageView.GetNumPixels() <= 0)
 	{
-		bResult &= Private::CreateAsset(InImageView, MoveTemp(InOptions.OutputAssetPath), Filename);
+		return false;
 	}
-	if (InOptions.bOutputPng)
+	if (!InAssetName.IsSet())
 	{
-		bResult &= Private::CreatePng(InImageView, MoveTemp(InOptions.OutputPngPath), Filename);
+		InAssetName = TEXT("T_") + FDateTime::UtcNow().ToString(TEXT("%Y%m%d%H%M%S_")) + FPlatformProcess::UserName();
 	}
-	return bResult;
+	return Private::CreateAsset(InImageView, MoveTemp(InAssetPath), *InAssetName);
 }
 
 } // UE::Doodle

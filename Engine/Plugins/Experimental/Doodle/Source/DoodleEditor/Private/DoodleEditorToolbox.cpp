@@ -8,7 +8,11 @@
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Misc/EnumerateRange.h"
+#include "Share/DoodleEditorShareRequest.h"
+#include "Share/DoodleEditorShareTarget.h"
+#include "Share/DoodleEditorShareTargetRegistry.h"
 #include "ToolMenus.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SDoodleEditorCanvas.h"
 
@@ -232,8 +236,15 @@ void FEditorToolbox::PopulateToolbox(UToolMenu* InToolMenu) const
 	}
 	StyleSection.AddEntry(FToolMenuEntry::InitToolBarButton(Commands.Reset));
 
-	// Section to extend the toolbar for other contexts
-	InToolMenu->FindOrAddSection(MiscSectionName, LOCTEXT("MiscSection", "Misc"));
+	FToolMenuSection& MiscSection = InToolMenu->FindOrAddSection(MiscSectionName, LOCTEXT("MiscSection", "Misc"));
+
+	FToolMenuEntry& ShareEntry = MiscSection.AddEntry(FToolMenuEntry::InitComboButton(Commands.Share->GetCommandName()
+		, FUIAction()
+		, FNewToolMenuDelegate::CreateSP(this, &FEditorToolbox::PopulateShareTargets)
+		, Commands.Share->GetLabel()
+		, Commands.Share->GetDescription()
+		, Commands.Share->GetIcon()));
+	ShareEntry.StyleNameOverride = "CalloutToolbar";
 
 	FToolMenuSection& ExitSection = InToolMenu->FindOrAddSection(ExitSectionName, LOCTEXT("ExitSection", "Exit"));
 	ExitSection.AddEntry(FToolMenuEntry::InitToolBarButton(Commands.Exit));
@@ -324,6 +335,62 @@ void FEditorToolbox::PopulateCategory(UToolMenu* InToolMenu, const FCategory& In
 		, /*bSimpleComboBox*/false));
 
 	Entry.UserInterfaceActionType = EUserInterfaceActionType::ToggleButton;
+}
+
+void FEditorToolbox::PopulateShareTargets(UToolMenu* InToolMenu) const
+{
+	if (!InToolMenu)
+	{
+		return;
+	}
+
+	const UDoodleEditorToolboxContext* const Context = InToolMenu->FindContext<UDoodleEditorToolboxContext>();
+	if (!Context)
+	{
+		return;
+	}
+
+	FShareTargetRegistry* const ShareTargetRegistry = FShareTargetRegistry::TryGet();
+	if (!ShareTargetRegistry)
+	{
+		return;
+	}
+
+	const FShareRequest Request(Context);
+
+	auto ToAttribute =
+		[]<typename T>(const TOptional<T>& In)->TAttribute<T>
+		{
+			if (In.IsSet())
+			{
+				return *In;
+			}
+			return TAttribute<T>();
+		};
+
+	FToolMenuSection& Section = InToolMenu->FindOrAddSection("ShareTargets", LOCTEXT("ShareTargetsSectionDisplayName", "Share Targets"));
+
+	for (const TSharedRef<IShareTarget>& ShareTarget : ShareTargetRegistry->GetShareTargets())
+	{
+		if (!ShareTarget->IsCompatible(Request))
+		{
+			continue;
+		}
+
+		const FShareTargetMetadata Metadata = ShareTarget->GetMetadata();
+
+		Section.AddEntry(FToolMenuEntry::InitMenuEntry(Metadata.Name
+			, ToAttribute(Metadata.DisplayName)
+			, ToAttribute(Metadata.ToolTip)
+			, ToAttribute(Metadata.Icon)
+			, FExecuteAction::CreateLambda([ShareTarget, ContextWeak=TWeakObjectPtr<const UDoodleEditorToolboxContext>(Context)]
+				{
+					if (const UDoodleEditorToolboxContext* const Context = ContextWeak.Get())
+					{
+						ShareTarget->Share(FShareRequest(Context));
+					}
+				})));
+	}
 }
 
 const FEditorToolbox::FCategory* FEditorToolbox::GetCategory(int32 InCategoryIndex) const

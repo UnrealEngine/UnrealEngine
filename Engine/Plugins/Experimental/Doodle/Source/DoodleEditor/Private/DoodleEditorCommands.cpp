@@ -162,9 +162,9 @@ void FEditorCommands::RegisterCommands()
 		, EUserInterfaceActionType::Button
 		, FInputChord(EKeys::Escape));
 
-	UI_COMMAND(CaptureScene
-		, "Capture"
-		, "Captures the doodle drawings and composites the result on top of its context"
+	UI_COMMAND(Share
+		, "Share"
+		, "Shares the doodle drawing to one of the available share targets"
 		, EUserInterfaceActionType::Button
 		, FInputChord());
 }

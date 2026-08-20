@@ -72,6 +72,8 @@ private:
 	};
 	void PopulateCategory(UToolMenu* InToolMenu, const FCategory& InCategory, int32 InCategoryIndex) const;
 
+	void PopulateShareTargets(UToolMenu* InToolMenu) const;
+
 	/** Returns the category at the given index */
 	const FCategory* GetCategory(int32 InCategoryIndex) const;
 

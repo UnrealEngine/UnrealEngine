@@ -89527,7 +89527,6 @@
     <File Name="Engine/Plugins/Experimental/Doodle/Resources/Editor/Toolbox/BrushLarge.svg" Hash="e96b037f99de6925593c7c0d92dc7b05e3258a85" />
     <File Name="Engine/Plugins/Experimental/Doodle/Resources/Editor/Toolbox/BrushMedium.svg" Hash="e96b037f99de6925593c7c0d92dc7b05e3258a85" />
     <File Name="Engine/Plugins/Experimental/Doodle/Resources/Editor/Toolbox/BrushSmall.svg" Hash="e209e13771871d377765d8a248fe74f9cd9a02ea" />
-    <File Name="Engine/Plugins/Experimental/Doodle/Resources/Editor/Toolbox/CaptureScene.svg" Hash="9106dd759edc81158c349f3d1fd244af553b370f" />
     <File Name="Engine/Plugins/Experimental/Doodle/Resources/Editor/Toolbox/Ellipse.svg" Hash="4ae1e6f04150595f36232aebe8a0835b90ad21be" />
     <File Name="Engine/Plugins/Experimental/Doodle/Resources/Editor/Toolbox/Exit.svg" Hash="43212e7311d5f964b8df45489975f5c8e6b0767d" />
     <File Name="Engine/Plugins/Experimental/Doodle/Resources/Editor/Toolbox/FillOpacity.svg" Hash="c61bc7aff82c4a8224774e0a6a9e310ab53be59a" />
@@ -89536,7 +89535,9 @@
     <File Name="Engine/Plugins/Experimental/Doodle/Resources/Editor/Toolbox/Line.svg" Hash="483aeaf0e8aca3f338d14ae315f28af2f601967a" />
     <File Name="Engine/Plugins/Experimental/Doodle/Resources/Editor/Toolbox/Rectangle.svg" Hash="0a23022fda9ef0a828546213d7f18c431ad28001" />
     <File Name="Engine/Plugins/Experimental/Doodle/Resources/Editor/Toolbox/Reset.svg" Hash="e16e6de2180d929968c7a9ffe2ab07f6fc44c1af" />
+    <File Name="Engine/Plugins/Experimental/Doodle/Resources/Editor/Toolbox/SaveImage.svg" Hash="9106dd759edc81158c349f3d1fd244af553b370f" />
     <File Name="Engine/Plugins/Experimental/Doodle/Resources/Editor/Toolbox/Select.svg" Hash="c729f54330cc5a25da8020ad3a6ee4f4f0551360" />
+    <File Name="Engine/Plugins/Experimental/Doodle/Resources/Editor/Toolbox/Share.svg" Hash="aaadfbbd4e05939a98b8ae03ba45eb51758140ca" />
     <File Name="Engine/Plugins/Experimental/Doodle/Resources/Editor/Toolbox/Triangle.svg" Hash="d8ed2b8e977f1247e7e5396d759937eaae85d1d4" />
     <File Name="Engine/Plugins/Experimental/Doodle/Resources/Icon128.png" Hash="d44a19b2174dd959cc57181579f20ab6aed42a1a" />
     <File Name="Engine/Plugins/Experimental/DrawDebugLibrary/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />

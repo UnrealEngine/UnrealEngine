@@ -9,10 +9,11 @@
 #include "Framework/Docking/TabManager.h"
 #include "LevelEditor/DoodleLevelEditorState.h"
 #include "Modules/ModuleManager.h"
+#include "Share/DoodleEditorSaveShareTarget.h"
+#include "Share/DoodleEditorShareTargetRegistry.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
-#include "Viewport/DoodleEditorToolboxViewportExtension.h"
 #include "Viewport/DoodleEditorViewportIntegration.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/SDoodleEditorCanvas.h"
@@ -43,15 +44,14 @@ void FEditorModule::StartupModule()
 	EditorViewportIntegration = MakeShared<FEditorViewportIntegration>();
 	EditorViewportIntegration->AddExtension(Private::LevelEditorViewportToolbarName);
 
-	ToolboxViewportExtension = MakeShared<FToolboxViewportExtension>();
-	ToolboxViewportExtension->Startup();
-
 	EditorInitializedHandle = FEditorDelegates::OnEditorInitialized.AddLambda(
 		[this](double)
 		{
 			RegisterEditorStateTypes();
 		});
-	EditorPreExitHandle = FEditorDelegates::OnEditorPreExit.AddRaw(this, &FEditorModule::UnregisterEditorStateTypes);
+	EditorPreExitHandle = FEditorDelegates::OnEditorPreExit.AddRaw(this, &FEditorModule::OnEditorPreExit);
+
+	RegisterShareTargets();
 
 	// If editor is already initialized, register types immediately
 	if (GEditor)
@@ -62,16 +62,19 @@ void FEditorModule::StartupModule()
 
 void FEditorModule::ShutdownModule()
 {
-	UnregisterEditorStateTypes();
-
 	FEditorDelegates::OnEditorInitialized.Remove(EditorInitializedHandle);
 	EditorInitializedHandle.Reset();
 
 	FEditorDelegates::OnEditorPreExit.Remove(EditorPreExitHandle);
 	EditorPreExitHandle.Reset();
 
-	ToolboxViewportExtension->ShutDown();
-	ToolboxViewportExtension.Reset();
+	UnregisterEditorStateTypes();
+	UnregisterShareTargets();
+
+	if (IsEngineExitRequested())
+	{
+		FShareTargetRegistry::TearDown();
+	}
 
 	EditorViewportIntegration->RemoveExtension(Private::LevelEditorViewportToolbarName);
 	EditorViewportIntegration->CloseAllActiveCanvases();
@@ -88,6 +91,12 @@ void FEditorModule::ShutdownModule()
 	FEditorCommands::Unregister();
 	FSlateStyleRegistry::UnRegisterSlateStyle(FEditorStyle::Get());
 	FEditorStyle::TearDown();
+}
+
+void FEditorModule::OnEditorPreExit()
+{
+	UnregisterEditorStateTypes();
+	FShareTargetRegistry::TearDown();
 }
 
 void FEditorModule::RegisterConsoleCommands()
@@ -159,6 +168,28 @@ void FEditorModule::UnregisterEditorStateTypes()
 		UEditorStateSubsystem::UnregisterEditorStateType<UDoodleLevelEditorState>();
 		bEditorStateTypesRegistered = false;
 	}
+}
+
+void FEditorModule::RegisterShareTargets()
+{
+	FShareTargetRegistry& Registry = FShareTargetRegistry::Get();
+	ShareTargetHandles =
+		{
+			Registry.RegisterShareTarget<FShareTargetSaveAsPNG>(),
+			Registry.RegisterShareTarget<FShareTargetSaveAsTexture2D>(),
+		};
+}
+
+void FEditorModule::UnregisterShareTargets()
+{
+	if (FShareTargetRegistry* const Registry = FShareTargetRegistry::TryGet())
+	{
+		for (const FShareTargetHandle& Handle : ShareTargetHandles)
+		{
+			Registry->UnregisterShareTarget(Handle);
+		}
+	}
+	ShareTargetHandles.Reset();
 }
 
 } // UE::Doodle

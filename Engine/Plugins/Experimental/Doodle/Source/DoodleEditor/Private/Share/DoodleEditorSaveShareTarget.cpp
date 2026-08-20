@@ -1,0 +1,92 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "DoodleEditorSaveShareTarget.h"
+#include "DoodleEditorSettings.h"
+#include "DoodleEditorStyle.h"
+#include "Engine/Texture2D.h"
+#include "Misc/DoodleEditorCaptureFunctions.h"
+#include "Share/DoodleEditorShareRequest.h"
+#include "Share/DoodleEditorShareTarget.h"
+#include "Share/DoodleEditorShareTargetRegistry.h"
+#include "Styling/SlateIconFinder.h"
+
+#define LOCTEXT_NAMESPACE "DoodleEditorSaveShareTarget"
+
+namespace UE::Doodle
+{
+
+FShareTargetMetadata FShareTargetSaveAsTexture2D::GetMetadata() const
+{
+	return
+		{
+			.Name        = "SaveAsTexture2D",
+			.DisplayName = LOCTEXT("SaveToTextureDisplayName", "Save as Texture 2D asset"),
+			.ToolTip     = LOCTEXT("SaveToTextureTooltip", "Saves the drawing as a Texture 2D asset"),
+			.Icon        = FSlateIconFinder::FindIconForClass(UTexture2D::StaticClass()),
+		};
+}
+
+bool FShareTargetSaveAsTexture2D::IsCompatible(const FShareRequest& InRequest) const
+{
+	return true;
+}
+
+bool FShareTargetSaveAsTexture2D::Share(const FShareRequest& InRequest)
+{
+	const UDoodleEditorSettings* const Settings = GetDefault<UDoodleEditorSettings>();
+	if (!Settings)
+	{
+		return false;
+	}
+
+	const FCaptureSceneOptions CaptureSceneOptions
+		{
+			.bIncludeContext = Settings->ShouldIncludeContextInCapture(),
+		};
+
+	return UE::Doodle::CaptureScene(InRequest.GetContext(),
+		[OutputPath=Settings->GetCaptureAssetOutputPath()](FImageView InImageView)->bool
+		{
+			return SaveImageAsTexture(InImageView, OutputPath, {});
+		}, CaptureSceneOptions);
+}
+
+FShareTargetMetadata FShareTargetSaveAsPNG::GetMetadata() const
+{
+	return
+		{
+			.Name        = "SaveAsPNG",
+			.DisplayName = LOCTEXT("SaveToImageFileDisplayName", "Save as PNG"),
+			.ToolTip     = LOCTEXT("SaveToImageFileTooltip", "Saves the drawing as a PNG file"),
+			.Icon        = FSlateIcon(FEditorStyle::Get().GetStyleSetName(), "DoodleEditor.SaveImage"),
+		};
+}
+
+bool FShareTargetSaveAsPNG::IsCompatible(const FShareRequest& InRequest) const
+{
+	return true;
+}
+
+bool FShareTargetSaveAsPNG::Share(const FShareRequest& InRequest)
+{
+	const UDoodleEditorSettings* const Settings = GetDefault<UDoodleEditorSettings>();
+	if (!Settings)
+	{
+		return false;
+	}
+
+	const FCaptureSceneOptions CaptureSceneOptions
+		{
+			.bIncludeContext = Settings->ShouldIncludeContextInCapture(),
+		};
+
+	return UE::Doodle::CaptureScene(InRequest.GetContext(), 
+		[OutputPath=Settings->GetCapturePngOutputPath()](FImageView InImageView)->bool
+		{
+			return SaveImageAsPNG(InImageView, OutputPath, {});
+		}, CaptureSceneOptions);
+}
+
+} // UE::Doodle
+
+#undef LOCTEXT_NAMESPACE

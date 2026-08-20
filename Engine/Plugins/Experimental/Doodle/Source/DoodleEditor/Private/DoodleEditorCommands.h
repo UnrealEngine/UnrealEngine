@@ -57,9 +57,7 @@ public:
 	/** Misc Canvas Editor commands */
 	TSharedPtr<FUICommandInfo> Reset;
 	TSharedPtr<FUICommandInfo> Exit;
-
-	/** Context-specific commands */
-	TSharedPtr<FUICommandInfo> CaptureScene;
+	TSharedPtr<FUICommandInfo> Share;
 };
 
 } // UE::Doodle
