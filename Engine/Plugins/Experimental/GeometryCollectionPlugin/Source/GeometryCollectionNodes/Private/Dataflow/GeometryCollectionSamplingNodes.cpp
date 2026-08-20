@@ -868,7 +868,8 @@ FMeshMedialSkeletonSamplingDataflowNode_v2::FMeshMedialSkeletonSamplingDataflowN
 	RegisterInputConnection(&PosErrorWt).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&bUseSymmetryPlane).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&SymmetryPlane).SetCanHidePin(true).SetPinIsHidden(true);
-	RegisterInputConnection(&bSymmetricEdgeClosure).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&SymmetryMode).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bPrimarySideAlongPlaneNormal).SetCanHidePin(true).SetPinIsHidden(true);
 
 	RegisterOutputConnection(&MedialSkeleton);
 	RegisterOutputConnection(&MedialSpheres);
@@ -912,7 +913,11 @@ void FMeshMedialSkeletonSamplingDataflowNode_v2::Evaluate(UE::Dataflow::FContext
 						UsePlane = UE::Geometry::FFrame3d(InPlane.GetPoint(), InPlane.GetNormal());
 						UseSymmetry = UE::Geometry::FExtrinsicPlaneSymmetry(*UsePlane);
 						SkelSample.Symmetry = &UseSymmetry.GetValue();
-						SkelSample.bSymmetricEdgeClosure = GetValue(Context, &bSymmetricEdgeClosure);
+						const EMedialSkeletonSymmetryMode UseSymmetryMode = GetValue(Context, &SymmetryMode);
+						SkelSample.bRequireExactSymmetry = UseSymmetryMode == EMedialSkeletonSymmetryMode::ExactMirror;
+						SkelSample.bSymmetricEdgeClosure = UseSymmetryMode != EMedialSkeletonSymmetryMode::AsShapeAllows;
+						// FExtrinsicPlaneSymmetry labels the side its normal points toward as region 1
+						SkelSample.SymmetryPrimaryRegion = GetValue(Context, &bPrimarySideAlongPlaneNormal) ? 1 : -1;
 					}
 				}
 

@@ -631,6 +631,18 @@ public:
 	FMeshMedialSkeletonSamplingDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
 
+/** How strictly the skeleton is made symmetric about the symmetry plane */
+UENUM()
+enum class EMedialSkeletonSymmetryMode : uint8
+{
+	// Pair spheres across the plane wherever the shape supports it; skeleton edges come only from the mesh
+	AsShapeAllows,
+	// Also mirror the skeleton's edges, and the sheets they bound, so paired spheres are connected the same way on both sides
+	MirrorEdges,
+	// Place every sphere as an exact mirror of its partner, with mirrored edges. Fits only from one side.
+	ExactMirror
+};
+
 /**
  *
  * Sample the medial skeleton of a target Dataflow mesh
@@ -685,9 +697,14 @@ private:
 	UPROPERTY(EditAnywhere, Category = Symmetry, meta = (DataflowInput, EditCondition = "bUseSymmetryPlane"))
 	FDataflowPlane SymmetryPlane;
 
-	// Whether to add symmetric skeleton edges and triangles for symmetric clusters, even if not supported by the source mesh connectivity.
-	UPROPERTY(EditAnywhere, Category = Symmetry, AdvancedDisplay, meta = (DataflowInput, EditCondition = "bUseSymmetryPlane"))
-	bool bSymmetricEdgeClosure = false;
+	// How strictly to make the skeleton symmetric about the Symmetry Plane.
+	UPROPERTY(EditAnywhere, Category = Symmetry, meta = (DataflowInput, EditCondition = "bUseSymmetryPlane"))
+	EMedialSkeletonSymmetryMode SymmetryMode = EMedialSkeletonSymmetryMode::AsShapeAllows;
+
+	// Which side of the symmetry plane to fit the skeleton to, when fitting with exact symmetry.
+	// Note the other side will be blindly mirrored, so may fit poorly anywhere the input mesh is not symmetric.
+	UPROPERTY(EditAnywhere, Category = Symmetry, AdvancedDisplay, meta = (DataflowInput, EditCondition = "bUseSymmetryPlane && SymmetryMode == EMedialSkeletonSymmetryMode::ExactMirror"))
+	bool bPrimarySideAlongPlaneNormal = true;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
