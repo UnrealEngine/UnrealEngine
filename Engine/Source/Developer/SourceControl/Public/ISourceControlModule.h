@@ -50,9 +50,15 @@ struct FSourceControlProjectInfo
 		: ProjectDirectory(MoveTemp(InProjectDirectory))
 	{}
 
+	FSourceControlProjectInfo(FString InProjectDirectory, FString InProjectIdentifier)
+		: ProjectDirectory(MoveTemp(InProjectDirectory))
+		, ProjectIdentifier(MoveTemp(InProjectIdentifier))
+	{}
+
 	friend bool operator==(const FSourceControlProjectInfo& A, const FSourceControlProjectInfo& B)
 	{
 		return A.ProjectDirectory == B.ProjectDirectory
+			&& A.ProjectIdentifier == B.ProjectIdentifier
 			&& A.ContentDirectories == B.ContentDirectories;
 	}
 
@@ -63,6 +69,9 @@ struct FSourceControlProjectInfo
 
 	/** Directory that contains project files */
 	FString ProjectDirectory;
+
+	/** Project identifier (if any) */
+	FString ProjectIdentifier;
 
 	/** Content directories that contain asset files */
 	TArray<FString> ContentDirectories;

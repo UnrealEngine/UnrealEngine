@@ -109,7 +109,7 @@ public:
 		bKeepCheckedOut = bInKeepCheckedOut;
 	}
 
-	bool GetKeepCheckedOut()
+	bool GetKeepCheckedOut() const
 	{
 		return bKeepCheckedOut;
 	}
@@ -765,7 +765,7 @@ public:
 		}
 	}
 
-	bool ShouldFilterByDateFrom(FDateTime& OutDateFrom)
+	bool ShouldFilterByDateFrom(FDateTime& OutDateFrom) const
 	{
 		if (DateFrom != FDateTime::MinValue())
 		{
@@ -775,7 +775,7 @@ public:
 		return false;
 	}
 
-	bool ShouldFilterByDateTo(FDateTime& OutDateTo)
+	bool ShouldFilterByDateTo(FDateTime& OutDateTo) const
 	{
 		if (DateTo != FDateTime::MinValue())
 		{
@@ -785,12 +785,12 @@ public:
 		return false;
 	}
 
-	bool ShouldFilterByOwned()
+	bool ShouldFilterByOwned() const
 	{
 		return Owned;
 	}
 
-	bool ShouldUsePaginationLimit(int32& OutPaginationLimit)
+	bool ShouldUsePaginationLimit(int32& OutPaginationLimit) const
 	{
 		if (PaginationLimit != -1)
 		{
@@ -800,7 +800,7 @@ public:
 		return false;
 	}
 
-	bool ShouldUsePaginationOffset(int32& OutPaginationOffset)
+	bool ShouldUsePaginationOffset(int32& OutPaginationOffset) const
 	{
 		if (PaginationOffset != -1)
 		{
@@ -816,7 +816,7 @@ public:
 		Branch = InBranch;
 	}
 
-	const FString& GetBranch()
+	const FString& GetBranch() const
 	{
 		return Branch;
 	}
@@ -874,7 +874,7 @@ public:
 		return LOCTEXT("SourceControl_GetChangelistDetails", "Retrieving changelist details from Revision Control...");
 	}
 
-	const FString& GetChangelistNumber() { return ChangelistNumber; }
+	const FString& GetChangelistNumber() const { return ChangelistNumber; }
 
 	const TArray<TMap<FString, FString>>& GetChangelistDetails() { return OutChangelistDetails; }
 	
