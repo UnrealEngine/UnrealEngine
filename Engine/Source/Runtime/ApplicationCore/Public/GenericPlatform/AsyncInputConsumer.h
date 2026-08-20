@@ -76,6 +76,7 @@ public:
 	virtual void OnNativeGesture        (uint64 EventTimestamp, const FInputEventNativeGesture&      Event) {}
 	virtual void OnTouch                (uint64 EventTimestamp, const FInputEventTouch&              Event) {}
 	virtual void OnMotion               (uint64 EventTimestamp, const FInputEventMotion&             Event) {}
+	virtual void OnInputFlush           (uint64 EventTimestamp, const FInputEventFlush&              Event) {}
 
 protected:
 	

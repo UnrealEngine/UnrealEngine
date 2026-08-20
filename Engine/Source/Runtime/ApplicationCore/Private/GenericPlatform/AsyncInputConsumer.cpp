@@ -225,6 +225,7 @@ void FAsyncInputConsumer::HandleInputEvent(const FGenericPlatformInputEvent& InE
 		else if constexpr (std::is_same_v<T, FInputEventTouch>)              { OnTouch             (EventTimestamp, Payload); }
 		else if constexpr (std::is_same_v<T, FInputEventMotion>)             { OnMotion            (EventTimestamp, Payload); }
 		else if constexpr (std::is_same_v<T, FInputEventDeviceMappingChange>){ /* consumed by the drain loops before dispatch; */ }
+		else if constexpr (std::is_same_v<T, FInputEventFlush>)              { OnInputFlush        (EventTimestamp, Payload); }
 		else
 		{
 			static_assert(sizeof(T) == 0, "FAsyncInputConsumer::HandleInputEvent missing a variant case");

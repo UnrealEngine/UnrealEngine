@@ -172,6 +172,11 @@ void FGameThreadInputEventConsumer::HandleInputEvent(const FGenericPlatformInput
 		{
 			// There is no message handler function associated with this, its a device mapping change. Do nothing here
 		}
+		else if constexpr (std::is_same_v<T, FInputEventFlush>)
+		{
+			// Synthesized for mirror consumers (e.g. a physics-thread player input). The game thread
+			// holds the authoritative state the flush originated from, so there is nothing to forward.
+		}
 		else
 		{
 			static_assert(sizeof(T) == 0, "FGameThreadInputEventConsumer::HandleInputEvent missing a variant case");

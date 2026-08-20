@@ -41,6 +41,41 @@ void FGenericPlatformInputPump::HandleDeviceMappingChangedImmediate(FInputDevice
 	Get().NotifyConsumersOfDeviceMappingChange(InputDevice, NewPlatformUser, OldPlatformUser, ConnectionState);
 }
 
+void FGenericPlatformInputPump::NotifyInputFlushAllConsumers(EInputFlushReason Reason)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FGenericPlatformInputPump::NotifyInputFlushAllConsumers);
+
+	// Unlike input events, flush requests reach EVERY consumer regardless of channel. Each copy is
+	// stamped with the consumer's own channel so the marker is indistinguishable from a routed event
+	// once queued.
+	struct FLiveConsumer
+	{
+		TSharedPtr<FAsyncInputConsumer> Consumer;
+		EInputEventChannel              Channel;
+	};
+	TArray<FLiveConsumer, TInlineAllocator<8>> Live;
+	{
+		FScopeLock Lock(&ConsumersLock);
+		Live.Reserve(Consumers.Num());
+		for (const FRegisteredConsumer& Slot : Consumers)
+		{
+			if (TSharedPtr<FAsyncInputConsumer> Pinned = Slot.Consumer.Pin())
+			{
+				Live.Add({ MoveTemp(Pinned), Slot.Channel });
+			}
+		}
+	}
+
+	for (FLiveConsumer& Entry : Live)
+	{
+		FGenericPlatformInputEvent Event;
+		Event.EventTimestamp = FPlatformTime::Cycles64();
+		Event.Channel        = Entry.Channel;
+		Event.Payload.Emplace<FInputEventFlush>(FInputEventFlush{ Reason });
+		Entry.Consumer->EnqueueEvent(MoveTemp(Event));
+	}
+}
+
 void FGenericPlatformInputPump::NotifyConsumersOfDeviceMappingChange(FInputDeviceId InputDevice, FPlatformUserId NewPlatformUser, FPlatformUserId OldPlatformUser, EInputDeviceConnectionState ConnectionState)
 {
 	// Unlike events, mapping changes reach EVERY consumer regardless of channel.

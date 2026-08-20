@@ -104,6 +104,15 @@ public:
 	 * once per intercepted input call.
 	 */
 	APPLICATIONCORE_API void EnqueueToAllConsumers(const FGenericPlatformInputEvent& InEvent);
+
+	/**
+	 * Enqueue an FInputEventFlush to EVERY live registered consumer, regardless of channel.
+	 * Delivered in-band so the flush drains as a FIFO boundary: input state produced by events
+	 * queued ahead of it is dropped by the consumer's OnInputFlush handler, while events queued
+	 * after it survive. Triggered by FMultiThreadedInputMessageHandler on window/application
+	 * deactivation; callable from any thread for explicit flush requests.
+	 */
+	APPLICATIONCORE_API void NotifyInputFlushAllConsumers(EInputFlushReason Reason);
 	
 	APPLICATIONCORE_API FGenericPlatformInputPump();
 	~FGenericPlatformInputPump() = default;

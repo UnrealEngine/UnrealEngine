@@ -201,11 +201,50 @@ struct FInputEventDeviceMappingChange
 	FInputDeviceId              InputDevice;
 	FPlatformUserId             NewPlatformUser;
 	FPlatformUserId             OldPlatformUser;
-	EInputDeviceConnectionState ConnectionState = EInputDeviceConnectionState::Unknown;	
-	
+	EInputDeviceConnectionState ConnectionState = EInputDeviceConnectionState::Unknown;
+
 	// ID used to maintain the order of device connection sequences across threads so we process
 	// them in the right order.
 	uint64                      ConsumerSequence = 0;
+};
+
+/** Why an FInputEventFlush was issued, for logs/traces. */
+enum class EInputFlushReason : uint8
+{
+	/** The window receiving this application's input was deactivated. */
+	WindowDeactivated,
+
+	/** The whole application was deactivated (e.g. alt-tab away). */
+	ApplicationDeactivated,
+
+	/** The authoritative game-thread UPlayerInput had its pressed keys flushed (focus loss, level transition, ...). */
+	PlayerInputFlushed,
+
+	/** A caller explicitly requested the flush. */
+	Requested,
+};
+
+inline const TCHAR* LexToString(const EInputFlushReason Reason)
+{
+	switch (Reason)
+	{
+	case EInputFlushReason::WindowDeactivated: return TEXT("WindowDeactivated");
+	case EInputFlushReason::ApplicationDeactivated: return TEXT("ApplicationDeactivated");
+	case EInputFlushReason::PlayerInputFlushed: return TEXT("PlayerInputFlushed");
+	case EInputFlushReason::Requested: return TEXT("Requested");
+	default: return TEXT("Unknown");
+	}
+}
+
+/**
+ * A "drop your accumulated input state" request that stays ordered behind the events already
+ * queued ahead of it: state produced by those events is cleared, events queued after it survive.
+ * Enqueued by FGenericPlatformInputPump::NotifyInputFlushAllConsumers or synthesized directly by
+ * a consumer's owner, never produced by an input device.
+ */
+struct FInputEventFlush
+{
+	EInputFlushReason Reason = EInputFlushReason::Requested;
 };
 
 /** Discriminated payload of any single input event the proxy intercepts. */
@@ -228,7 +267,8 @@ using FInputEventPayload = TVariant<
 	FInputEventNativeGesture,
 	FInputEventTouch,
 	FInputEventMotion,
-	FInputEventDeviceMappingChange>;
+	FInputEventDeviceMappingChange,
+	FInputEventFlush>;
 
 /**
  * Wrapper passed between FMultiThreadedInputMessageHandler and FAsyncInputConsumer instances.
