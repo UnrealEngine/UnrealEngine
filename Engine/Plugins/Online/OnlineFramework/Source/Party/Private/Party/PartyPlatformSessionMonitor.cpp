@@ -478,6 +478,12 @@ void FPartyPlatformSessionMonitor::EvaluateCurrentSession()
 		}
 		else
 		{
+			// Give the title a chance to defer session creation
+			if (!MonitoredParty->CanEstablishPlatformSession())
+			{
+				return;
+			}
+
 			if (ShouldAlwaysCreateLocalPlatformSession())
 			{
 				CreateSession(SessionManager->GetLocalUserPlatformId());
@@ -811,6 +817,16 @@ void FPartyPlatformSessionMonitor::HandlePlatformSessionsChanged()
 void FPartyPlatformSessionMonitor::HandlePartyConfigurationChanged(const FPartyConfiguration& NewConfig)
 {
 	QueuePlatformSessionUpdate();
+
+	// Re-evaluate creation in case CanEstablishPlatformSession() was previously gating it and the party has now
+	// transitioned to a joinable state. QueuePlatformSessionUpdate only updates an existing session, so on its own
+	// it would miss the deferred-creation edge. Skip when a retry is already armed - HandleRetryEstablishingSession
+	// resets the handle before it re-drives EvaluateCurrentSession, and re-entering here would leave the handle set
+	// and trip the ensure in HandleCreateSessionComplete on a subsequent failure.
+	if (!RetryTickerHandle.IsValid())
+	{
+		EvaluateCurrentSession();
+	}
 }
 
 void FPartyPlatformSessionMonitor::HandlePartyLeft(EMemberExitedReason Reason)

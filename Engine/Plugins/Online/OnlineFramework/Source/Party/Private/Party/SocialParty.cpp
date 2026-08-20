@@ -1995,6 +1995,11 @@ bool USocialParty::ShouldAlwaysJoinPlatformSession(const FSessionId& SessionId) 
 	return true;
 }
 
+bool USocialParty::CanEstablishPlatformSession() const
+{
+	return true;
+}
+
 void USocialParty::AugmentPlatformSessionSettings(FOnlineSessionSettings& SessionSettings) const
 {
 	// Work is to be done in the override

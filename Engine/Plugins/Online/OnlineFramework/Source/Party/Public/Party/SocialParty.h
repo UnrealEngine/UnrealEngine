@@ -240,6 +240,14 @@ public:
 
 	UE_API virtual bool ShouldAlwaysJoinPlatformSession(const FSessionId& SessionId) const;
 
+	/**
+	 * Whether this party is currently in a state where its platform session should be advertised.
+	 * Intended for override by title subclasses, which can return false to defer platform session creation while the
+	 * local user is in a transient state that cannot yet accept joiners; the monitor will re-evaluate when the party
+	 * configuration changes.
+	 */
+	UE_API virtual bool CanEstablishPlatformSession() const;
+
 	/** Hook for subclasses to add game-specific keys to NAME_PartySession (default: no-op). */
 	UE_API virtual void AugmentPlatformSessionSettings(FOnlineSessionSettings& SessionSettings) const;
 
