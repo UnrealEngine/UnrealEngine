@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IoDispatcherFileBackend.h"
 #include "Misc/AESCTR.h"
@@ -25,6 +25,7 @@
 #include "Templates/Greater.h"
 #include "Containers/Ticker.h"
 #include "Modules/ModuleManager.h"
+#include "IO/IoElasticBlockCache.h"
 #include "IO/IoContainerHeader.h"
 #include "IO/IoDispatcherConfig.h"
 #include "IO/IoDispatcherFilesystemStats.h"
@@ -161,6 +162,16 @@ FFileIoStoreBlockCache::~FFileIoStoreBlockCache()
 void FFileIoStoreBlockCache::Initialize(uint64 InCacheMemorySize, uint64 InReadBufferSize)
 {
 	ReadBufferSize = InReadBufferSize;
+
+#if PLATFORM_SUPPORTS_ELASTIC_IO_CACHE
+	// The elastic cache borrows memory rather than reserving it, so where it is available it replaces this one
+	// outright rather than running alongside it.
+	if (FIoElasticBlockCache::Get().Initialize(InReadBufferSize).IsOk())
+	{
+		return;
+	}
+#endif
+
 	uint64 CacheBlockCount = InCacheMemorySize / InReadBufferSize;
 	if (CacheBlockCount)
 	{
@@ -183,6 +194,20 @@ void FFileIoStoreBlockCache::Initialize(uint64 InCacheMemorySize, uint64 InReadB
 
 bool FFileIoStoreBlockCache::Read(FFileIoStoreReadRequest* Block)
 {
+#if PLATFORM_SUPPORTS_ELASTIC_IO_CACHE
+	if (FIoElasticBlockCache::Get().IsValid())
+	{
+		check(Block->Buffer);
+		if (FIoElasticBlockCache::Get().Read(Block->Key.Hash, Block->Buffer->Memory))
+		{
+			Stats.OnBlockCacheHit(ReadBufferSize);
+			return true;
+		}
+		Stats.OnBlockCacheMiss(ReadBufferSize);
+		return false;
+	}
+#endif
+
 	if (!CacheMemory)
 	{
 		return false;
@@ -213,7 +238,27 @@ bool FFileIoStoreBlockCache::Read(FFileIoStoreReadRequest* Block)
 
 void FFileIoStoreBlockCache::Store(const FFileIoStoreReadRequest* Block)
 {
-	bool bIsCacheableBlock = CacheMemory != nullptr && Block->BytesUsed < Block->Size;
+	// Shared by both caches below, so that which blocks are worth retaining stays a property of the data rather
+	// than of which cache happens to be in use.
+	const bool bIsRetainableBlock = GIoDispatcherCacheFullyUsedBlocks != 0 || Block->BytesUsed < Block->Size;
+
+#if PLATFORM_SUPPORTS_ELASTIC_IO_CACHE
+	if (FIoElasticBlockCache::Get().IsValid())
+	{
+		if (bIsRetainableBlock)
+		{
+			check(Block->Buffer);
+			check(Block->Buffer->Memory);
+			if (FIoElasticBlockCache::Get().Write(Block->Key.Hash, Block->Buffer->Memory))
+			{
+				Stats.OnBlockCacheStore(ReadBufferSize);
+			}
+		}
+		return;
+	}
+#endif
+
+	bool bIsCacheableBlock = CacheMemory != nullptr && bIsRetainableBlock;
 	if (!bIsCacheableBlock)
 	{
 		return;

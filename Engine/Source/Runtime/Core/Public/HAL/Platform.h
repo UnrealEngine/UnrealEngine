@@ -610,6 +610,18 @@
 	#define	PLATFORM_HAS_FPlatformVirtualMemoryBlock 1
 #endif
 
+// Whether the platform supports the elastic IO block cache (uses "free" physical memory as IO cache)
+// See IoElasticBlockCache.h for porting requirements.
+#ifndef PLATFORM_SUPPORTS_ELASTIC_IO_CACHE
+	#define PLATFORM_SUPPORTS_ELASTIC_IO_CACHE 0
+#endif
+
+// Granularity of physical memory for the elastic IO block cache. Only meaningful when 
+// PLATFORM_SUPPORTS_ELASTIC_IO_CACHE is set
+#ifndef PLATFORM_ELASTIC_IO_CACHE_PAGE_GRANULARITY
+	#define PLATFORM_ELASTIC_IO_CACHE_PAGE_GRANULARITY 0
+#endif
+
 #ifndef PLATFORM_BYPASS_PAK_PRECACHE
 	#define PLATFORM_BYPASS_PAK_PRECACHE 0
 #endif

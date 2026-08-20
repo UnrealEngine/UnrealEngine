@@ -513,7 +513,7 @@ bool FIoFileBlockCache::Get(FIoFileBlockRequest& FileBlockRequest)
 
 void FIoFileBlockCache::Put(FIoFileBlockRequest& FileBlockRequest)
 {
-	bool bIsCacheableBlock = CacheMemory != nullptr && FileBlockRequest.BytesUsed < FileBlockRequest.Size;
+	bool bIsCacheableBlock = CacheMemory != nullptr && (GIoDispatcherCacheFullyUsedBlocks != 0 || FileBlockRequest.BytesUsed < FileBlockRequest.Size);
 	if (!bIsCacheableBlock)
 	{
 		return;

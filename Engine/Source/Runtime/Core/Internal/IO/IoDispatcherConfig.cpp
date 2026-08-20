@@ -44,6 +44,15 @@ static FAutoConsoleVariableRef CVar_IoDispatcherCacheSizeMB(
 	TEXT("IoDispatcher cache memory size (in megabytes).")
 );
 
+int32 GIoDispatcherCacheFullyUsedBlocks = 0;
+static FAutoConsoleVariableRef CVar_IoDispatcherCacheFullyUsedBlocks(
+	TEXT("s.IoDispatcherCacheFullyUsedBlocks"),
+	GIoDispatcherCacheFullyUsedBlocks,
+	TEXT("If > 0, the file block cache also retains blocks whose bytes were entirely consumed by the requests that read them. ")
+	TEXT("By default only partially consumed blocks are retained, so the cache only serves compressed blocks straddling a file block boundary. ")
+	TEXT("Enabling this makes it a general reuse cache, which needs a far larger s.IoDispatcherCacheSizeMB to pay off.")
+);
+
 int32 GIoDispatcherSortRequestsByOffset = 1;
 static FAutoConsoleVariableRef CVar_IoDispatcherSortRequestsByOffset(
 	TEXT("s.IoDispatcherSortRequestsByOffset"),

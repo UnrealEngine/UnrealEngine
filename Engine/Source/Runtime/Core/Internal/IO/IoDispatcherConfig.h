@@ -9,6 +9,7 @@ CORE_API extern int32 GIoDispatcherBufferAlignment;
 CORE_API extern int32 GIoDispatcherBufferMemoryMB;
 CORE_API extern int32 GIoDispatcherDecompressionWorkerCount;
 CORE_API extern int32 GIoDispatcherCacheSizeMB;
+CORE_API extern int32 GIoDispatcherCacheFullyUsedBlocks;
 CORE_API extern int32 GIoDispatcherSortRequestsByOffset;
 CORE_API extern int32 GIoDispatcherMaintainSortingOnPriorityChange;
 CORE_API extern int32 GIoDispatcherMaxForwardSeekKB;
