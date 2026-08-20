@@ -1473,6 +1473,13 @@ void FSkeletalMeshLODModel::GetMeshDescription(const USkeletalMesh *InSkeletalMe
 	const TArray<FSkeletalMaterial>& Materials = InSkeletalMesh->GetMaterials();
 	const bool bHasVertexColors = EnumHasAllFlags(InSkeletalMesh->GetVertexBufferFlags(), ESkeletalMeshVertexFlags::HasVertexColors);
 
+	OutMeshDescription.ReserveNewPolygonGroups(Materials.Num());
+	for (int32 MaterialIndex = 0; MaterialIndex < Materials.Num(); MaterialIndex++)
+	{
+		const FPolygonGroupID MaterialPolygonGroupID = OutMeshDescription.CreatePolygonGroup();
+		PolygonGroupMaterialSlotNames.Set(MaterialPolygonGroupID, Materials[MaterialIndex].ImportedMaterialSlotName);
+	}
+
 	TSet<int32> ProcessedTargetVertex;
 	ProcessedTargetVertex.Reserve(TargetVertexCount);
 	

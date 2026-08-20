@@ -2192,11 +2192,51 @@ bool FSkeletalMeshImportData::GetMeshDescription(const USkeletalMesh* InSkeletal
 	MaterialGroups.Reserve(Materials.Num());
 	if (!Materials.IsEmpty())
 	{
-		for (int32 MaterialIndex = 0; MaterialIndex < Materials.Num(); MaterialIndex++)
+		TArray<int32> MaterialSlotIndices;
+		bool bAlignWithMaterialSlots = false;
+		if (InSkeletalMesh)
 		{
-			const FPolygonGroupID PolygonGroupID = OutMeshDescription.CreatePolygonGroup();
-			PolygonGroupMaterialSlotNames.Set(PolygonGroupID, FName(*Materials[MaterialIndex].MaterialImportName));
-			MaterialGroups.Add(PolygonGroupID);
+			const TArray<FSkeletalMaterial>& MeshMaterials = InSkeletalMesh->GetMaterials();
+			bAlignWithMaterialSlots = true;
+			MaterialSlotIndices.Reserve(Materials.Num());
+			for (int32 MaterialIndex = 0; MaterialIndex < Materials.Num(); MaterialIndex++)
+			{
+				const FName MaterialImportName(*Materials[MaterialIndex].MaterialImportName);
+				const int32 SlotIndex = MeshMaterials.IndexOfByPredicate([MaterialImportName](const FSkeletalMaterial& InMaterial)
+				{
+					return InMaterial.ImportedMaterialSlotName == MaterialImportName;
+				});
+				if (SlotIndex == INDEX_NONE || MaterialSlotIndices.Contains(SlotIndex))
+				{
+					bAlignWithMaterialSlots = false;
+					break;
+				}
+				MaterialSlotIndices.Add(SlotIndex);
+			}
+		}
+
+		if (bAlignWithMaterialSlots)
+		{
+			const TArray<FSkeletalMaterial>& MeshMaterials = InSkeletalMesh->GetMaterials();
+			OutMeshDescription.ReserveNewPolygonGroups(MeshMaterials.Num());
+			for (int32 SlotIndex = 0; SlotIndex < MeshMaterials.Num(); SlotIndex++)
+			{
+				const FPolygonGroupID PolygonGroupID = OutMeshDescription.CreatePolygonGroup();
+				PolygonGroupMaterialSlotNames.Set(PolygonGroupID, MeshMaterials[SlotIndex].ImportedMaterialSlotName);
+			}
+			for (int32 MaterialIndex = 0; MaterialIndex < Materials.Num(); MaterialIndex++)
+			{
+				MaterialGroups.Add(FPolygonGroupID(MaterialSlotIndices[MaterialIndex]));
+			}
+		}
+		else
+		{
+			for (int32 MaterialIndex = 0; MaterialIndex < Materials.Num(); MaterialIndex++)
+			{
+				const FPolygonGroupID PolygonGroupID = OutMeshDescription.CreatePolygonGroup();
+				PolygonGroupMaterialSlotNames.Set(PolygonGroupID, FName(*Materials[MaterialIndex].MaterialImportName));
+				MaterialGroups.Add(PolygonGroupID);
+			}
 		}
 	}
 	else
@@ -2699,13 +2739,15 @@ FSkeletalMeshImportData FSkeletalMeshImportData::CreateFromMeshDescription(const
 
 	//////////////////////////////////////////////////////////////////////////
 	// Copy the materials
+	TMap<FPolygonGroupID, int32> PolygonGroupToMaterialIndex;
+	PolygonGroupToMaterialIndex.Reserve(InMeshDescription.PolygonGroups().Num());
 	SkelMeshImportData.Materials.Reserve(InMeshDescription.PolygonGroups().Num());
 	for (FPolygonGroupID PolygonGroupID : InMeshDescription.PolygonGroups().GetElementIDs())
 	{
 		SkeletalMeshImportData::FMaterial Material;
 		Material.MaterialImportName = PolygonGroupMaterialSlotNames[PolygonGroupID].ToString();
 		//The material interface will be added later by the factory
-		SkelMeshImportData.Materials.Add(Material);
+		PolygonGroupToMaterialIndex.Add(PolygonGroupID, SkelMeshImportData.Materials.Add(Material));
 	}
 	SkelMeshImportData.MaxMaterialIndex = SkelMeshImportData.Materials.Num()-1;
 
@@ -2820,7 +2862,7 @@ FSkeletalMeshImportData FSkeletalMeshImportData::CreateFromMeshDescription(const
 		int32 TriangleIndex = TriangleID.GetValue();
 		
 		SkeletalMeshImportData::FTriangle& Face = SkelMeshImportData.Faces[TriangleIndex];
-		Face.MatIndex = PolygonGroupID.GetValue();
+		Face.MatIndex = PolygonGroupToMaterialIndex.FindChecked(PolygonGroupID);
 		Face.SmoothingGroups = 0;
 		if (FaceSmoothingMasks.IsValidIndex(TriangleIndex))
 		{
