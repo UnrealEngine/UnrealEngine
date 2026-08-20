@@ -436,6 +436,7 @@ class SVariablesOutlinerValue : public SCompoundWidget, public FNotifyHook
 	}
 
 	// FNotifyHook interface
+	virtual void NotifyPreChange(FProperty* PropertyAboutToChange) override;
 	virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
 
 	void HandleModified(UUAFRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject)
@@ -467,6 +468,22 @@ class SVariablesOutlinerValue : public SCompoundWidget, public FNotifyHook
 	TSharedPtr<SBox> WidgetContainer;
 	FInstancedPropertyBag InternalPropertyBag;
 };
+
+void SVariablesOutlinerValue::NotifyPreChange(FProperty* PropertyAboutToChange)
+{
+	TSharedPtr<FVariablesOutlinerEntryItem> TreeItem = WeakTreeItem.Pin();
+	if(!TreeItem.IsValid())
+	{
+		return;
+	}
+
+	// The value is edited through a struct data provider over the entry's property bag, so the property editor's
+	// transaction has no UObject to snapshot. Modify the owning entry here or the edit is not recorded for undo.
+	if(UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(TreeItem->WeakEntry.Get()))
+	{
+		VariableEntry->Modify();
+	}
+}
 
 void SVariablesOutlinerValue::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged)
 {
