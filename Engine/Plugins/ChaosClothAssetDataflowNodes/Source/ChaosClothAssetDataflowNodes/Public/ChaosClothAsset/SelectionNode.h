@@ -4,6 +4,7 @@
 
 #include "Dataflow/DataflowNode.h"
 #include "Dataflow/DataflowFunctionProperty.h"
+#include "Dataflow/DataflowToolNode.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "ChaosClothAsset/AddWeightMapNode.h"
 #include "ChaosClothAsset/ClothCollectionGroup.h"
@@ -57,8 +58,13 @@ enum class EChaosClothAssetSelectionOverrideType : uint8
 	Modify
 };
 
+/**
+* Cloth Selection Node for creating custom selection from an interactive tool
+* This node support data snapshots 
+* If the input topology changes from the last snapshot data will be automatically transferred for the supported groups
+*/
 USTRUCT(Meta = (DataflowCloth))
-struct FChaosClothAssetSelectionNode_v2 final : public FDataflowNode
+struct FChaosClothAssetSelectionNode_v2 final : public FDataflowToolNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FChaosClothAssetSelectionNode_v2, "Selection", "Cloth", "Cloth Selection")
@@ -90,11 +96,17 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Selection")
 	FChaosClothAssetNodeSelectionGroup Group;
 
-	/** Selected element indices */
+	/** 
+	* Selected element indices - Data stored predates the support for Snapshots
+	* It is used by the tool if no snapshot exists, future changes by the tool will be stored in the snapshot set (see FDataflowToolNode)
+	*/
 	UPROPERTY(EditAnywhere, Category = "Selection", Meta = (ClampMin = "0"))
 	TSet<int32> Indices;
 
-	/** Indices to remove from the Input selection */
+	/** 
+	* Indices to remove from the Input selection - Data stored predates the support for Snapshots
+	* It is used by the tool if no snapshot exists, future changes by the tool will be stored in the snapshot set (see FDataflowToolNode)
+	*/
 	UPROPERTY(EditAnywhere, Category = "Selection", Meta = (ClampMin = "0", EditCondition = "SelectionOverrideType == EChaosClothAssetSelectionOverrideType::Modify"))
 	TSet<int32> RemoveIndices;
 
@@ -129,19 +141,53 @@ public:
 
 	FChaosClothAssetSelectionNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
+	/**
+	 * Fetch the active-snapshot indices, falling back to the legacy Indices and RemoveIndices UPROPERTYs when no snapshot exists
+	 * (e.g. an asset saved before this node was reparented onto FDataflowToolNode).
+	 */
+	void CHAOSCLOTHASSETDATAFLOWNODES_API GetIndicesFromActiveSnapshot(UE::Dataflow::FContext& Context, TSet<int32>& OutIndices, TSet<int32>& OutRemoveIndices) const;
+
+	/** Add a fresh snapshot holding the given indices; called from the selection tool's data provider on accept. */
+	void CHAOSCLOTHASSETDATAFLOWNODES_API SaveIndicesToNewSnapshot(UE::Dataflow::FContext& Context, const TSet<int32>& InIndices, const TSet<int32>& InRemoveIndices);
+
+	/**
+	 * Snapshot-aware equivalent of CalculateFinalSet: composes the final set from the active snapshot
+	 * (falling back to legacy Indices/RemoveIndices when no snapshot exists) instead of always reading the legacy UPROPERTYs.
+	 */
+	void CHAOSCLOTHASSETDATAFLOWNODES_API CalculateFinalSetFromActiveSnapshot(UE::Dataflow::FContext& Context, const TSet<int32>& InputSet, TSet<int32>& FinalSet) const;
+
+	/**
+	 * Snapshot-aware equivalent of SetIndices: decomposes (InputSet, FinalSet) into (Indices, RemoveIndices)
+	 * per SelectionOverrideType, then writes the result to a fresh snapshot instead of the legacy UPROPERTYs.
+	 */
+	void CHAOSCLOTHASSETDATAFLOWNODES_API SaveFinalSelectionToSnapshot(UE::Dataflow::FContext& Context, const TSet<int32>& InputSet, const TSet<int32>& FinalSet);
+
+	/** The effective input name ( InputName if set, otherwise OutputName ) */
+	FName CHAOSCLOTHASSETDATAFLOWNODES_API GetInputName(UE::Dataflow::FContext& Context) const;
+
 private:
 	friend class UClothMeshSelectionTool;
 
 	class FSelectionNodeChange;
 
-	FName CHAOSCLOTHASSETDATAFLOWNODES_API GetInputName(UE::Dataflow::FContext& Context) const;
 	void CHAOSCLOTHASSETDATAFLOWNODES_API SetIndices(const TSet<int32>& InputSet, const TSet<int32>& FinalSet);
 	void CHAOSCLOTHASSETDATAFLOWNODES_API CalculateFinalSet(const TSet<int32>& InputSet, TSet<int32>& FinalSet) const;
-	static TUniquePtr<class FToolCommandChange> CHAOSCLOTHASSETDATAFLOWNODES_API MakeSelectedNodeChange(const FChaosClothAssetSelectionNode_v2& Node);
+	static TUniquePtr<class FToolCommandChange> CHAOSCLOTHASSETDATAFLOWNODES_API MakeSelectedNodeChange(FChaosClothAssetSelectionNode_v2& Node, TSharedPtr<UE::Dataflow::FContext> Context);
 
-	//~ Begin FDataflowNode implementation
+	enum class ESnapshotLoadOutcome : uint8
+	{
+		Loaded,          // Snapshot's source group matches current Group and topology matches or no topoly was found -- direct load
+		Transferred,     // Snapshot's source group matches current Group but topology drifted -- spatial weight-map transfer applied
+		GroupMismatch,   // Snapshot's source group doesn't match current Group, or current Group isn't a supported group -- snapshot is discarded and a warning is emitted
+		TransferFailed,  // Group matches but the transfer couldn't be performed (snapshot missing required data, or current collection lacks the mesh needed to project onto) -- snapshot is discarded and a warning is emitted
+	};
+
+	ESnapshotLoadOutcome GetIndicesFromSnapshot(const FManagedArrayCollection& InCollection, const FDataflowToolNodeSnapshot& Snapshot, TSet<int32>& OutIndices, TSet<int32>& OutRemoveIndices) const;
+	void StoreIndicesInSnapshot(const FManagedArrayCollection& InCollection, const TSet<int32>& InIndices, const TSet<int32>& InRemoveIndices, FDataflowToolNodeSnapshot& OutSnapshot) const;
+
+	//~ Begin FDataflowToolNode implementation
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-	//~ End FDataflowNode implementation
+	//~ End FDataflowToolNode implementation
 
 	void OnImport(UE::Dataflow::FContext& Context);
 	void OnImportSecondary(UE::Dataflow::FContext& Context);

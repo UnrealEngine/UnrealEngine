@@ -529,14 +529,15 @@ bool UClothMeshSelectionTool::GetSelectedNodeInfo(FString& OutSelectionName, UE:
 
 	// Get the input set.
 	InputSelectionSet.Reset();
+	TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext;
 	if (DataflowContextObject)
 	{
 		ensure(DataflowContextObject->IsUsingInputCollection());
-		if (const TSharedPtr<const FManagedArrayCollection> ClothCollection = DataflowContextObject->GetSelectedCollection())
+		DataflowContext = DataflowContextObject->GetDataflowContext();
+		if (DataflowContext)
 		{
-			if (const TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = DataflowContextObject->GetDataflowContext())
+			if (const TSharedPtr<const FManagedArrayCollection> ClothCollection = DataflowContextObject->GetSelectedCollection())
 			{
-				using namespace UE::Chaos::ClothAsset;
 				const FName InputName = SelectionNodeToUpdate->GetInputName(*DataflowContext);
 				const FName GroupName = FName(*SelectionNodeToUpdate->Group.Name);
 
@@ -546,7 +547,10 @@ bool UClothMeshSelectionTool::GetSelectedNodeInfo(FString& OutSelectionName, UE:
 	}
 
 	TSet<int32> FinalSet;
-	SelectionNodeToUpdate->CalculateFinalSet(InputSelectionSet, FinalSet);
+	if (DataflowContext)
+	{
+		SelectionNodeToUpdate->CalculateFinalSetFromActiveSnapshot(*DataflowContext, InputSelectionSet, FinalSet);
+	}
 	AppendSet(SelectionNodeToUpdate->Group, FinalSet);
 
 	OutSelectionName = SelectionNodeToUpdate->OutputName.StringValue;
@@ -562,11 +566,13 @@ void UClothMeshSelectionTool::UpdateSelectedNode()
 
 	checkf(SelectionNodeToUpdate, TEXT("Expected non-null pointer to Selection Node"));
 
+	const TSharedPtr<UE::Dataflow::FEngineContext> DataflowContext = DataflowContextObject ? DataflowContextObject->GetDataflowContext() : nullptr;
+
 	// Save previous state for undo
 	if (UDataflow* const Dataflow = DataflowContextObject->GetDataflowAsset())
 	{
-		GetToolManager()->GetContextTransactionsAPI()->AppendChange(Dataflow, 
-			FChaosClothAssetSelectionNode_v2::MakeSelectedNodeChange(*SelectionNodeToUpdate),
+		GetToolManager()->GetContextTransactionsAPI()->AppendChange(Dataflow,
+			FChaosClothAssetSelectionNode_v2::MakeSelectedNodeChange(*SelectionNodeToUpdate, DataflowContext),
 			LOCTEXT("SelectionNodeChangeDescription", "Update Selection Node"));
 
 		Dataflow->MarkPackageDirty();
@@ -641,8 +647,10 @@ void UClothMeshSelectionTool::UpdateSelectedNode()
 
 	TSet<int32> FinalSet;
 	GetFinalSet(SelectionNodeToUpdate->Group, FinalSet);
-	SelectionNodeToUpdate->SetIndices(InputSelectionSet, FinalSet);
-	
+	if (DataflowContext)
+	{
+		SelectionNodeToUpdate->SaveFinalSelectionToSnapshot(*DataflowContext, InputSelectionSet, FinalSet);
+	}
 }
 
 void UClothMeshSelectionTool::RequestAction(EClothMeshSelectionToolActions ActionType)

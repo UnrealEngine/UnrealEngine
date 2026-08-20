@@ -10,6 +10,7 @@ public class ChaosClothAssetDataflowNodes : ModuleRules
 			new string[]
 			{
 				"Core",
+				"DataflowNodes",  // SelectionNode.h subclasses FDataflowToolNode (from DataflowNodes) as a public header
 				"MeshResizingCore",
 				// ... add other public dependencies that you statically link with here ...
 			}
@@ -31,7 +32,6 @@ public class ChaosClothAssetDataflowNodes : ModuleRules
 				"DataflowCore",
 				"DataflowEditor",
 				"DataflowEngine",
-				"DataflowNodes",
 				"DetailCustomizations",
 				"DynamicMesh",
 				"Engine",
