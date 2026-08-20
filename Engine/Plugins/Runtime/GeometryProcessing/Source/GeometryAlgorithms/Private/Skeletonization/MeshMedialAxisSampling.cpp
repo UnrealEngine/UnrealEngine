@@ -60,6 +60,8 @@ namespace MeshMedialAxisSamplingLocals
 	constexpr double PartnerDriftUnmatchFactor = 2.0;
 	// Absolute distance-to-fixed-set tolerance, as a fraction of the mesh bounds max dimension
 	constexpr double OnFixedSetDistMaxBoundsFraction = 0.02;
+	// Threshold to count a vertex as within rounding distance of the fixed set, as a fraction of the mesh bounds max dimension
+	constexpr double VertexOnFixedSetMaxBoundsFraction = 1e-6;
 	// Hard cap on how far a mapped center may sit from a candidate to still count as a symmetry match, as a fraction of the mesh bounds diagonal
 	constexpr double PartnerMatchMaxBoundsFraction = 0.5;
 
@@ -1896,13 +1898,59 @@ namespace UE::Geometry::MedialAxis
 			return Result;
 		}
 
+		const bool bExactSymmetry = (Symmetry != nullptr) && bRequireExactSymmetry;
+		ensure(!bExactSymmetry || SymmetryPrimaryRegion != 0); // SymmetryPrimaryRegion can't be 0, since that is the special fixed-set region value
+		bool bDeferMirroredHalfVertices = bExactSymmetry; // defer assigning mirror-side vertices until a single pass at the end
+		TArray<bool> DeferredVertex; // 1:1 with vertices; only filled for exact symmetry
+		TArray<bool> PlaneCrossingVertex; // mirrored-half vertices kept assigned because a triangle they belong to crosses the plane
+		if (bExactSymmetry)
+		{
+			// Filter the set of unambiguously-mirror-side vertices (further than rounding tolerance across the fixed set)
+			const double VertexOnFixedSetTolSq = FMath::Square(VertexOnFixedSetMaxBoundsFraction * MeshBVH.GetBoundingBox().MaxDim());
+			DeferredVertex.SetNumZeroed(Mesh.MaxVertexID());
+			for (int32 VID = 0; VID < Mesh.MaxVertexID(); ++VID)
+			{
+				if (VertexState[VID] == EVertexState::Skip)
+				{
+					continue;
+				}
+				const FVector3d Position(Mesh.GetVertex(VID));
+				const int8 Region = Symmetry->RegionOfPoint(Position);
+				DeferredVertex[VID] = Region != 0 && Region != SymmetryPrimaryRegion
+					&& FVector3d::DistSquared(Position, Symmetry->ProjectToFixedSet(Position)) > VertexOnFixedSetTolSq;
+			}
+			// Separately track vertices on plane-crossing tris, so we can still find cluster edges that cross the symmetry plane & use them for mesh intersection tests
+			PlaneCrossingVertex.SetNumZeroed(Mesh.MaxVertexID());
+			for (int32 TID = 0; TID < Mesh.MaxTriangleID(); ++TID)
+			{
+				if (!Mesh.IsTriangle(TID))
+				{
+					continue;
+				}
+				FIndex3i Tri = Mesh.GetTriangle(TID).GetMapped(VIDtoWeldVIDFn);
+				const int32 NumOnMirroredHalf = int32(DeferredVertex[Tri.A]) + int32(DeferredVertex[Tri.B]) + int32(DeferredVertex[Tri.C]);
+				if (NumOnMirroredHalf > 0 && NumOnMirroredHalf < 3)
+				{
+					PlaneCrossingVertex[Tri.A] = PlaneCrossingVertex[Tri.B] = PlaneCrossingVertex[Tri.C] = true;
+				}
+			}
+			for (int32 VID = 0; VID < Mesh.MaxVertexID(); ++VID)
+			{
+				// only the mirrored-half side of a crossing needs tracking; primary-region vertices are assigned either way
+				PlaneCrossingVertex[VID] = PlaneCrossingVertex[VID] && DeferredVertex[VID];
+				DeferredVertex[VID] = DeferredVertex[VID] && !PlaneCrossingVertex[VID];
+			}
+		}
+
 		// Initialize clustering with the found largest sphere, mapping all vertices to that sphere
 		Result.Spheres.SetNum(1);
 		Result.Spheres[0] = VtxMedialSpheres[BiggestSphereIdx];
 		Result.VIDtoClusterIndex.SetNumUninitialized(Mesh.MaxVertexID());
 		for (int32 VID = 0; VID < Result.VIDtoClusterIndex.Num(); ++VID)
 		{
-			Result.VIDtoClusterIndex[VID] = VertexState[VID] == EVertexState::Skip ? INDEX_NONE : 0;
+			const bool bUnassigned = VertexState[VID] == EVertexState::Skip
+				|| (bDeferMirroredHalfVertices && DeferredVertex[VID]);
+			Result.VIDtoClusterIndex[VID] = bUnassigned ? INDEX_NONE : 0;
 		}
 
 
@@ -1913,6 +1961,7 @@ namespace UE::Geometry::MedialAxis
 		TArray<int32> ClusterSize; // number of vertices in a cluster
 		TArray<int32> RemapClusters; // used to remap cluster indices during a cluster deletion pass
 		TArray<int32> ClusterVertStarts, VertsByCluster, ClustersToUpdate;
+		TArray<bool> OptimizedThisPass; // Which clusters the optimizer actually fit this pass
 		// used to track which clusters should 'sleep' (not be optimized) b/c they haven't added or removed any vertices recently
 		TArray<std::atomic<int8>> FullPassesToUpdateCluster;
 		FullPassesToUpdateCluster.SetNum(1);
@@ -2023,9 +2072,14 @@ namespace UE::Geometry::MedialAxis
 
 
 		// Helper to assign a vertex to the lowest-error cluster, via exhaustive search
-		auto AssignVertexCluster = [&Result, &Mesh, &VertexState, &GetVertexAvgSquaredError, this, &FullPassesToUpdateCluster](int32 VID)
+		auto AssignVertexCluster = [&Result, &Mesh, &VertexState, &GetVertexAvgSquaredError, this, &FullPassesToUpdateCluster,
+			&bDeferMirroredHalfVertices, &DeferredVertex](int32 VID)
 		{
 			if (VertexState[VID] == EVertexState::Skip)
+			{
+				return;
+			}
+			if (bDeferMirroredHalfVertices && DeferredVertex[VID])
 			{
 				return;
 			}
@@ -2055,17 +2109,24 @@ namespace UE::Geometry::MedialAxis
 		};
 
 		// Helper to assign a vertex to the lowest-error cluster, via local search of the ClusterNbrNbrs
-		auto AssignVertexCluster_LocalSearch = [&Result, &Mesh, &VertexState, &GetVertexAvgSquaredError, this, &FullPassesToUpdateCluster, &ClusterNbrNbrs, &AssignVertexCluster](int32 VID)
+		auto AssignVertexCluster_LocalSearch = [&Result, &Mesh, &VertexState, &GetVertexAvgSquaredError, this, &FullPassesToUpdateCluster, &ClusterNbrNbrs, &AssignVertexCluster,
+			&bDeferMirroredHalfVertices, &DeferredVertex, bExactSymmetry, &PlaneCrossingVertex](int32 VID)
 		{
 			checkSlow(ClusterNbrNbrs.Num() == Result.Spheres.Num());
 			if (VertexState[VID] == EVertexState::Skip)
 			{
 				return;
 			}
+			if (bDeferMirroredHalfVertices && DeferredVertex[VID])
+			{
+				return;
+			}
 
 			int32 OrigCluster = Result.VIDtoClusterIndex[VID];
-			// fall back to full search for unassigned or isolated clusters
-			if (OrigCluster == INDEX_NONE || ClusterNbrNbrs[OrigCluster].IsEmpty())
+			// fall back to full search for unassigned or isolated clusters, and for the mirrored half of a plane crossing
+			// (a mirror vertex's cluster won't otherwise see freshly-mirrored clusters, as we defer neighbor-finding for mirror clusters)
+			if (OrigCluster == INDEX_NONE || ClusterNbrNbrs[OrigCluster].IsEmpty()
+				|| (bExactSymmetry && PlaneCrossingVertex[VID]))
 			{
 				AssignVertexCluster(VID);
 				return;
@@ -2101,6 +2162,54 @@ namespace UE::Geometry::MedialAxis
 		{
 			const double DistSq = FVector3d::DistSquared(Center, Symmetry->ProjectToFixedSet(Center));
 			return DistSq <= FMath::Square(Radius) && DistSq <= OnFixedSetAbsTolSq;
+		};
+		// Tests if the cluster is solidly on the mirror side, false if within-snap-range of fixed set
+		auto IsClusterOnMirroredSide = [this, &IsOnFixedSet](const FVector3d& Center, double Radius) -> bool
+		{
+			const int8 Region = Symmetry->RegionOfPoint(Center);
+			return Region != 0 && Region != SymmetryPrimaryRegion && !IsOnFixedSet(Center, Radius);
+		};
+		auto MirroredSphere = [this](const FSphere& Source) -> FSphere
+		{
+			return FSphere(Symmetry->MapPoint(FVector3d(Source.Center)), Source.W);
+		};
+		// Enforce exact symmetry for a cluster -- snap to fixed set or bring to the 'primary' region and create an exact mirror
+		auto PairExactly = [this, &Result, &ClusterToSymCluster, &FullPassesToUpdateCluster, &IsOnFixedSet, &IsClusterOnMirroredSide, &MirroredSphere](int32 PrimaryIdx)
+		{
+			if (IsOnFixedSet(FVector3d(Result.Spheres[PrimaryIdx].Center), Result.Spheres[PrimaryIdx].W))
+			{
+				Result.Spheres[PrimaryIdx].Center = Symmetry->ProjectToFixedSet(FVector3d(Result.Spheres[PrimaryIdx].Center));
+				ClusterToSymCluster[PrimaryIdx] = PrimaryIdx;
+				return;
+			}
+			if (IsClusterOnMirroredSide(FVector3d(Result.Spheres[PrimaryIdx].Center), Result.Spheres[PrimaryIdx].W))
+			{
+				Result.Spheres[PrimaryIdx] = MirroredSphere(Result.Spheres[PrimaryIdx]);
+			}
+			const FSphere Partner = MirroredSphere(Result.Spheres[PrimaryIdx]);
+			const int32 PartnerIdx = Result.Spheres.Add(Partner);
+			FullPassesToUpdateCluster.Emplace(OptimizeSpheresForIterationsPostClusterChange);
+			ClusterToSymCluster.Add(PrimaryIdx);
+			ClusterToSymCluster[PrimaryIdx] = PartnerIdx;
+			// we defer finding the mirror cluster's vertices and neighbors to a final post-process pass
+			Result.ClusterNeighbors.AddDefaulted();
+		};
+		// Snap and collapse pairs that moved onto the fixed set. The later removal pass will compact away and re-assign vertices of the removed cluster.
+		auto MergePairsOntoFixedSet = [this, &Result, &ClusterToSymCluster, &IsOnFixedSet]()
+		{
+			for (int32 ClusterIdx = 0; ClusterIdx < Result.Spheres.Num(); ++ClusterIdx)
+			{
+				const int32 PartnerIdx = ClusterToSymCluster[ClusterIdx];
+				// take each pair from its lower index; because they're exactly symmetric, one fixed-set test covers both
+				if (PartnerIdx == INDEX_NONE || PartnerIdx <= ClusterIdx
+					|| !IsOnFixedSet(FVector3d(Result.Spheres[ClusterIdx].Center), Result.Spheres[ClusterIdx].W))
+				{
+					continue;
+				}
+				Result.Spheres[ClusterIdx].Center = Symmetry->ProjectToFixedSet(FVector3d(Result.Spheres[ClusterIdx].Center));
+				ClusterToSymCluster[ClusterIdx] = ClusterIdx;
+				ClusterToSymCluster[PartnerIdx] = INDEX_NONE;
+			}
 		};
 
 		// Rebuild the partner map from mapped sphere centers (as seeded symmetry on construction may have been lost during position optimization / medial projection / etc)
@@ -2271,12 +2380,18 @@ namespace UE::Geometry::MedialAxis
 		// Note: ErrorScaleFactor and ForceMinError are used to force the error to be higher where an edge between clusters intersects the mesh
 		//  (when using the bSplitClustersIfEdgesIntersectSurface setting)
 		auto UpdateMaxError =
-			[&VertexState, &AddedVertexSphere, &Result, &MaxErrInCluster, &MaxErrVertInCluster, &GetVertexAvgSquaredError]
+			[&VertexState, &AddedVertexSphere, &Result, &MaxErrInCluster, &MaxErrVertInCluster, &GetVertexAvgSquaredError,
+			bExactSymmetry, &DeferredVertex, &PlaneCrossingVertex]
 			(int32 VID, double ErrorScaleFactor = 1., double ForcedMinError = 0.)
 		{
 			// Note this is skipping the vertices that have no associated sphere, 
 			// since we are looking for a high-error vertex that we can add a corresponding sphere for
 			if (VertexState[VID] != EVertexState::Valid)
+			{
+				return;
+			}
+			// Exact symmetry refines from the primary region alone; together these cover every mirrored-half vertex
+			if (bExactSymmetry && (DeferredVertex[VID] || PlaneCrossingVertex[VID]))
 			{
 				return;
 			}
@@ -2307,6 +2422,10 @@ namespace UE::Geometry::MedialAxis
 		TArray<int32> DriftReseedPrimaries;
 		// Clusters pending symmetry seeding/matching (newly created, or newly unmatched)
 		TArray<int32> PendingPartnerPrimaries;
+		if (bExactSymmetry)
+		{
+			PairExactly(0);
+		}
 		while (Result.Spheres.Num() < MaxSpheres)
 		{
 			int32 LastNumSpheres = Result.Spheres.Num();
@@ -2376,8 +2495,10 @@ namespace UE::Geometry::MedialAxis
 							FIndex2i EdgeCluster(
 								Result.VIDtoClusterIndex[EdgeV.A],
 								Result.VIDtoClusterIndex[EdgeV.B]);
-							if (EdgeCluster.A == EdgeCluster.B 
-								|| !ensure(EdgeCluster.A != INDEX_NONE && EdgeCluster.B != INDEX_NONE))
+							const bool bUnassignedEndpoint = EdgeCluster.A == INDEX_NONE || EdgeCluster.B == INDEX_NONE;
+							// only the deferred mirrored half should still be unassigned here
+							ensure(!bUnassignedEndpoint || bDeferMirroredHalfVertices);
+							if (EdgeCluster.A == EdgeCluster.B || bUnassignedEndpoint)
 							{
 								continue;
 							}
@@ -2410,7 +2531,9 @@ namespace UE::Geometry::MedialAxis
 			ClusterIndicesToSplitHeap.Heapify(MaxHeapPred);
 			int32 NumSplits = 0;
 			double MinErrorToSplit = MaxErrInCluster[ClusterIndicesToSplitHeap.HeapTop()] * MinFractionOfMaxErrorToSplit;
-			int32 MaxNumSplits = FMath::Max(MaxSplitPerIteration, FMath::CeilToInt32(Result.Spheres.Num() * MaxSplitFractionPerIteration));
+			// Target half the split fraction under exact symmetry, since we will also almost-always add cluster pairs in this case (except for fixed-plane clusters)
+			const double SplitFraction = bExactSymmetry ? 0.5 * MaxSplitFractionPerIteration : MaxSplitFractionPerIteration;
+			int32 MaxNumSplits = FMath::Max(MaxSplitPerIteration, FMath::CeilToInt32(Result.Spheres.Num() * SplitFraction));
 			if (MaxNumSplits <= 0) // handle case where both Max parameters were disabled (set to 0)
 			{
 				MaxNumSplits = ClusterIndicesToSplitHeap.Num();
@@ -2428,6 +2551,11 @@ namespace UE::Geometry::MedialAxis
 					int32 ClusterSourceVID = MaxErrVertInCluster[ClusterToSplit];
 					AddedVertexSphere[ClusterSourceVID] = true;
 					FSphere ToAdd = VtxMedialSpheres[ClusterSourceVID];
+					// Exact symmetry always pushes seed clusters to the primary region
+					if (bExactSymmetry && IsClusterOnMirroredSide(FVector3d(ToAdd.Center), ToAdd.W))
+					{
+						ToAdd = MirroredSphere(ToAdd);
+					}
 					int32 NewClusterIdx = Result.Spheres.Add(ToAdd);
 					FullPassesToUpdateCluster.Emplace(OptimizeSpheresForIterationsPostClusterChange);
 					checkSlow(FullPassesToUpdateCluster.Num() == Result.Spheres.Num());
@@ -2459,6 +2587,13 @@ namespace UE::Geometry::MedialAxis
 				// already paired as another's partner
 				if (ClusterToSymCluster[PrimaryIdx] != INDEX_NONE)
 				{
+					continue;
+				}
+
+				// For exact symmetry, no need to search; always pair exactly
+				if (bExactSymmetry)
+				{
+					PairExactly(PrimaryIdx);
 					continue;
 				}
 				const FVector3d MappedCenter = Symmetry->MapPoint(FVector3d(Result.Spheres[PrimaryIdx].Center));
@@ -2517,13 +2652,20 @@ namespace UE::Geometry::MedialAxis
 				if (bProjected && Candidate.W > FailedMedialSphereThreshold
 					&& FVector3d::DistSquared(FVector3d(Candidate.Center), MappedCenter) <= FMath::Square(SymmetricSeedSlideFactor * Candidate.W))
 				{
-					const int32 ConnectCluster = (NearM != INDEX_NONE) ? NearM : PrimaryIdx;
 					const int32 PartnerClusterIdx = Result.Spheres.Add(Candidate);
 					FullPassesToUpdateCluster.Emplace(OptimizeSpheresForIterationsPostClusterChange);
 					ClusterToSymCluster.Add(PrimaryIdx);
 					ClusterToSymCluster[PrimaryIdx] = PartnerClusterIdx;
-					Result.ClusterNeighbors[ConnectCluster].Add(PartnerClusterIdx);
-					Result.ClusterNeighbors.Emplace_GetRef().Add(ConnectCluster);
+					if (NearM != INDEX_NONE)
+					{
+						// connect to the nearest mirror-side cluster, so local re-clustering can find the new one
+						Result.ClusterNeighbors[NearM].Add(PartnerClusterIdx);
+						Result.ClusterNeighbors.Emplace_GetRef().Add(NearM);
+					}
+					else
+					{
+						Result.ClusterNeighbors.AddDefaulted();
+					}
 				}
 			}
 			check(Result.ClusterNeighbors.Num() == Result.Spheres.Num() && FullPassesToUpdateCluster.Num() == Result.Spheres.Num()
@@ -2539,6 +2681,10 @@ namespace UE::Geometry::MedialAxis
 
 			// Delete clusters that are below a minimum size, and re-assign their vertices
 			{
+				if (bExactSymmetry)
+				{
+					MergePairsOntoFixedSet();
+				}
 				UpdateClusterSize(Mesh, Result, ClusterSize);
 				RemoveSmallClusters(Result, ClusterSize, RemapClusters, FullPassesToUpdateCluster, ClusterToSymCluster, AssignVertexCluster);
 
@@ -2559,21 +2705,34 @@ namespace UE::Geometry::MedialAxis
 			// Reset cluster size counts for updated clusters to use for per-cluster index tracking
 			ClusterVertStarts.Reset(); ClusterVertStarts.SetNumZeroed(Result.Spheres.Num());
 			ClustersToUpdate.Reset();
+			OptimizedThisPass.Reset(); OptimizedThisPass.SetNumZeroed(Result.Spheres.Num());
 			for (int32 ClusterIdx = 0, ClusterStart = 0; ClusterIdx < Result.Spheres.Num(); ++ClusterIdx)
 			{
-				if (FullPassesToUpdateCluster[ClusterIdx] > 0)
+				if (FullPassesToUpdateCluster[ClusterIdx] <= 0)
 				{
-					ClustersToUpdate.Add(ClusterIdx);
-					ClusterVertStarts[ClusterIdx] = ClusterStart;
-					ClusterStart += ClusterSize[ClusterIdx];
-					ClusterSize[ClusterIdx] = 0;
+					continue;
 				}
+				// With exact symmetry, skip mirror-side clusters
+				const int32 SymPartnerIdx = bExactSymmetry ? ClusterToSymCluster[ClusterIdx] : INDEX_NONE;
+				if (SymPartnerIdx != INDEX_NONE && SymPartnerIdx != ClusterIdx
+					&& IsClusterOnMirroredSide(FVector3d(Result.Spheres[ClusterIdx].Center), Result.Spheres[ClusterIdx].W))
+				{
+					// no passes are owed for a cluster that is never fit; arriving vertices re-set the count
+					FullPassesToUpdateCluster[ClusterIdx] = 0;
+					continue;
+				}
+				ClustersToUpdate.Add(ClusterIdx);
+				OptimizedThisPass[ClusterIdx] = true;
+				ClusterVertStarts[ClusterIdx] = ClusterStart;
+				ClusterStart += ClusterSize[ClusterIdx];
+				ClusterSize[ClusterIdx] = 0;
 			}
 			// Distribute the vertex IDs to their corresponding cluster in the VertsByCluster array
 			for (int32 VID = 0; VID < Mesh.MaxVertexID(); ++VID)
 			{
 				int32 ClusterIdx = Result.VIDtoClusterIndex[VID];
-				if (ClusterIdx != INDEX_NONE && FullPassesToUpdateCluster[ClusterIdx])
+				// only clusters given a ClusterVertStarts slot above can be indexed here
+				if (ClusterIdx != INDEX_NONE && OptimizedThisPass[ClusterIdx])
 				{
 					VertsByCluster[ClusterVertStarts[ClusterIdx] + ClusterSize[ClusterIdx]++] = VID;
 				}
@@ -2671,7 +2830,32 @@ namespace UE::Geometry::MedialAxis
 				}
 			}, EParallelForFlags::Unbalanced);
 
-			if (Symmetry)
+			if (bExactSymmetry)
+			{
+				// Update mirrored cluster positions from optimized cluster positions
+				for (int32 ClusterIdx = 0; ClusterIdx < Result.Spheres.Num(); ++ClusterIdx)
+				{
+					if (!OptimizedThisPass[ClusterIdx])
+					{
+						continue;
+					}
+					const int32 PartnerIdx = ClusterToSymCluster[ClusterIdx];
+					if (PartnerIdx == INDEX_NONE || PartnerIdx == ClusterIdx) // skip fixed set, handled above
+					{
+						continue;
+					}
+					if (IsClusterOnMirroredSide(FVector3d(Result.Spheres[ClusterIdx].Center), Result.Spheres[ClusterIdx].W))
+					{
+						// If fit pushed a cluster across to mirror side, treat that as a failed move and restore it from the partner
+						Result.Spheres[ClusterIdx] = MirroredSphere(Result.Spheres[PartnerIdx]);
+					}
+					else
+					{
+						Result.Spheres[PartnerIdx] = MirroredSphere(Result.Spheres[ClusterIdx]);
+					}
+				}
+			}
+			else if (Symmetry)
 			{
 				// Un-pair / re-seed any symmetry matches that drifted out of symmetry during optimization
 				for (int32 C : ClustersToUpdate)
@@ -2707,13 +2891,31 @@ namespace UE::Geometry::MedialAxis
 		}
 
 		// Do a final pass of cluster assignment, filtering, and connectivity
+		bDeferMirroredHalfVertices = false; // disable defer-mirrored flag, as final pass will now assign them
 		UpdateClusterAssignments(true /*bStaleClusterNeighbors*/);
+		if (bExactSymmetry)
+		{
+			MergePairsOntoFixedSet();
+		}
 		UpdateClusterSize(Mesh, Result, ClusterSize);
 		RemoveSmallClusters(Result, ClusterSize, RemapClusters, FullPassesToUpdateCluster, ClusterToSymCluster, AssignVertexCluster);
 		Result.ComputeClusterNeighbors(Mesh, VIDtoWeldVIDFn);
 
 		// Impose symmetry on the final clusters: rebuild the partner map, snap geometry, and optionally close connectivity symmetrically.
-		if (Symmetry)
+		if (bExactSymmetry)
+		{
+			// The pairing and geometry are already exact here; no matches to re-derive
+			if (bSymmetricEdgeClosure)
+			{
+				// For exact symmetry we always accept all symmetric edges (ignoring if they'd cross the surface)
+				auto AcceptAllSymmetrizedEdges = [](int32, int32) -> bool { return true; };
+				SymmetrizeNeighborsWithMatches(Result.ClusterNeighbors, ClusterToSymCluster, AcceptAllSymmetrizedEdges);
+			}
+			// Exact symmetry should never have an unmatched cluster in the final result
+			checkSlow(!ClusterToSymCluster.Contains(INDEX_NONE));
+			Result.ClusterToSymCluster = ClusterToSymCluster;
+		}
+		else if (Symmetry)
 		{
 			DeriveClusterPartners(ClusterToSymCluster);
 			const int32 N = Result.Spheres.Num();
@@ -2767,7 +2969,7 @@ namespace UE::Geometry::MedialAxis
 
 			if (bSymmetricEdgeClosure)
 			{
-				// Reject a symmetrized edge that crosses the surface -- the across-the-model edge a wrong pairing fabricates
+				// Reject a symmetrized edge that crosses the surface
 				auto AcceptSymmetrizedEdge = [&Result, &MeshBVH](int32 SA, int32 SB) -> bool
 				{
 					return !EdgeIntersectsMesh(FVector3d(Result.Spheres[SA].Center), FVector3d(Result.Spheres[SB].Center), MeshBVH);
@@ -3009,20 +3211,27 @@ namespace UE::Geometry::MedialAxis
 		// Note: assumes InOutClusterToSymCluster pairs are mutual, and does not compact ClusterToSymRegion (regions are computed after the last call)
 		OutRemapClusters.Init(INDEX_NONE, Result.Spheres.Num());
 
-		// Keep a cluster if it or its partner is large enough, so the two are removed together --
-		// except a zero-vertex cluster, which is dropped and its surviving partner left unpaired.
+		const bool bExactSymmetry = (Symmetry != nullptr) && bRequireExactSymmetry;
+		// Keep a cluster if it or its partner is large enough, so the two are removed together.
+		// For non-exact symmetry, also remove zero-vertex clusters, and leave their partners unpaired.
 		auto IsLargeEnough = [&InOutClusterSize, MinimumClusterSize](int32 ClusterIdx)
 		{
 			return InOutClusterSize[ClusterIdx] >= MinimumClusterSize;
 		};
-		auto ShouldKeep = [&InOutClusterToSymCluster, &InOutClusterSize, &IsLargeEnough](int32 ClusterIdx) -> bool
+		auto ShouldKeep = [&InOutClusterToSymCluster, &InOutClusterSize, &IsLargeEnough, bExactSymmetry](int32 ClusterIdx) -> bool
 		{
+			const int32 Partner = InOutClusterToSymCluster[ClusterIdx];
+			// Exact symmetry leaves nothing unpaired, so an unpaired cluster here was absorbed into a fixed-set cluster
+			if (bExactSymmetry && Partner == INDEX_NONE)
+			{
+				return false;
+			}
 			if (IsLargeEnough(ClusterIdx))
 			{
 				return true;
 			}
-			const int32 Partner = InOutClusterToSymCluster[ClusterIdx];
-			return Partner != INDEX_NONE && Partner != ClusterIdx && InOutClusterSize[ClusterIdx] > 0 && IsLargeEnough(Partner);
+			return Partner != INDEX_NONE && Partner != ClusterIdx
+				&& (bExactSymmetry || InOutClusterSize[ClusterIdx] > 0) && IsLargeEnough(Partner);
 		};
 
 		int32 ValidClusters = 0, LargestClusterIdx = 0, LargestClusterSize = -1;
@@ -3046,6 +3255,18 @@ namespace UE::Geometry::MedialAxis
 		if (ValidClusters == 0)
 		{
 			OutRemapClusters[LargestClusterIdx] = ValidClusters++;
+			// Under exact symmetry the partner has to come along too
+			const int32 LargestPartner = InOutClusterToSymCluster[LargestClusterIdx];
+			if (bExactSymmetry && LargestPartner != INDEX_NONE && LargestPartner != LargestClusterIdx)
+			{
+				OutRemapClusters[LargestPartner] = ValidClusters++;
+			}
+			else if (bExactSymmetry && LargestPartner == INDEX_NONE)
+			{
+				// A lone cluster can only be exactly symmetric on the fixed set itself
+				Result.Spheres[LargestClusterIdx].Center = Symmetry->ProjectToFixedSet(FVector3d(Result.Spheres[LargestClusterIdx].Center));
+				InOutClusterToSymCluster[LargestClusterIdx] = LargestClusterIdx;
+			}
 		}
 		for (int32 ClusterIdx = 0; ClusterIdx < Result.Spheres.Num(); ++ClusterIdx)
 		{

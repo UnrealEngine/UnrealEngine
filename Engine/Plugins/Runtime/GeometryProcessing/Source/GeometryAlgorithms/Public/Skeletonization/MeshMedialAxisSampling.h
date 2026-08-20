@@ -581,7 +581,16 @@ namespace MedialAxis
 		// When set, the sampler attempts to build the skeleton symmetrically.
 		const IMeshSymmetrySource* Symmetry = nullptr;
 
-		// Accept a seeded symmetric sphere only if projecting onto the medial axis moved it less than this fraction of its radius
+		// Whether the result must be exactly symmetric, instead of as-symmetric-as-the-shape-allows.
+		// When set, will cluster in SymmetryPrimaryRegion and blindly create the symmetric partner clusters, so can give bad results if input is not symmetric.
+		bool bRequireExactSymmetry = false;
+
+		// With bRequireExactSymmetry, the region (see IMeshSymmetrySource::RegionOfPoint) whose clusters are optimized.
+		// Must be one of the source's nonzero region labels -- +1 or -1 for FExtrinsicPlaneSymmetry
+		int8 SymmetryPrimaryRegion = 1;
+
+		// Accept a seeded symmetric sphere only if projecting onto the medial axis moved it less than this fraction of its radius.
+		// (Not applicable with bRequireExactSymmetry, which places mirrored spheres exactly.)
 		double SymmetricSeedSlideFactor = 0.75;
 
 		// Whether to add the symmetric images of cluster-graph edges (and triangles) whose endpoints are all symmetry-paired
@@ -662,6 +671,7 @@ namespace MedialAxis
 	private:
 
 		// Remove clusters below MinClusterSizeToKeep; a cluster whose symmetry partner is large enough is also kept.
+		// For non-exact symmetry, also drops zero-vertex clusters, leaving the remaining cluster un-paired.
 		void RemoveSmallClusters(FMedialSkeleton& Result, TArray<int32>& InOutClusterSize,
 			TArray<int32>& OutRemapClusters, TArray<std::atomic<int8>>& OutUpdatedClusters,
 			TArray<int32>& InOutClusterToSymCluster,
