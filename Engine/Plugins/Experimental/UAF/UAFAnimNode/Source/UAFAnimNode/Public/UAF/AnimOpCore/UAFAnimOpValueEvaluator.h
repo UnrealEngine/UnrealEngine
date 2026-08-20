@@ -55,7 +55,7 @@ namespace UE::UAF
 		[[nodiscard]] const USkeletalMesh* GetSkeletalMesh() const;
 
 		// Returns the named set we are currently evaluating with
-		[[nodiscard]] const FAttributeNamedSet& GetNamedSet() const;
+		[[nodiscard]] const FNamedSetSchema& GetNamedSet() const;
 
 		// Sets the named set
 		// Returns true if we succeeded and the set exists in the current binding, false otherwise
@@ -77,7 +77,7 @@ namespace UE::UAF
 		[[nodiscard]] FAttributeBindingIndex ResolveLabel(const FUAFLabelBinding& LabelBinding) const;
 
 	private:
-		FUAFAnimOpValueEvaluationContext(TNonNullPtr<const UAbstractSkeletonSetBinding> SetBinding, TNonNullPtr<const UAbstractSkeletonLabelBinding> LabelBinding, const USkeletalMesh* SkeletalMesh, TNonNullPtr<const UUAFAttributeSchema> AttributeSchema, TNonNullPtr<const FAttributeNamedSet> NamedSet);
+		FUAFAnimOpValueEvaluationContext(TNonNullPtr<const UAbstractSkeletonSetBinding> SetBinding, TNonNullPtr<const UAbstractSkeletonLabelBinding> LabelBinding, const USkeletalMesh* SkeletalMesh, TNonNullPtr<const UUAFAttributeSchema> AttributeSchema, TNonNullPtr<const FNamedSetSchema> NamedSet);
 
 		// The set binding we are evaluating with, never null
 		const UAbstractSkeletonSetBinding* SetBinding;
@@ -96,7 +96,7 @@ namespace UE::UAF
 		TStrongObjectPtr<const UUAFAttributeSchema> AttributeSchema;
 
 		// Named set instance to produce an output for, never null
-		const FAttributeNamedSet* NamedSet;
+		const FNamedSetSchema* NamedSet;
 
 		// Default values as specified by the current set binding and named set, never null
 		const FPoseValueBundle* DefaultAttributeValues;
@@ -129,7 +129,7 @@ namespace UE::UAF
 
 		// Returns the named set we are currently evaluating with
 		// The evaluator only ever holds valid contexts, so this always resolves
-		[[nodiscard]] UE_API const FAttributeNamedSet& GetActiveNamedSet() const;
+		[[nodiscard]] UE_API const FNamedSetSchema& GetActiveNamedSet() const;
 
 		// Pushes a new binding and named set to evaluate with
 		// Returns true if we succeeded and the set exists in the specified binding, false otherwise
@@ -207,7 +207,7 @@ namespace UE::UAF
 		return SkeletalMesh;
 	}
 
-	inline const FAttributeNamedSet& FUAFAnimOpValueEvaluationContext::GetNamedSet() const
+	inline const FNamedSetSchema& FUAFAnimOpValueEvaluationContext::GetNamedSet() const
 	{
 		return *NamedSet;
 	}

@@ -50,7 +50,7 @@ void FUAFAlignWarpPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator
 		return;
 	}
 
-	const FAttributeTypedSet* AttributeTypedSet = ValueBundle.GetNamedSet().FindTypedSet<FTransformAnimationAttribute>();
+	const FTypedSetSchema* AttributeTypedSet = ValueBundle.GetNamedSet().FindTypedSet<FTransformAnimationAttribute>();
 	if (!AttributeTypedSet)
 	{
 		UE_LOGF(LogAnimNextWarping, Error, "FUAFAlignWarpPostAnimOp::EvaluateValues, AttributeTypedSet not found");

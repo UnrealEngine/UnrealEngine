@@ -6,7 +6,7 @@
 #include "CoreMinimal.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
-#include "UAF/Attributes/AttributeTypedSet.h"
+#include "UAF/Attributes/TypedSetSchema.h"
 
 #include "UAFWarpToTargetNode.generated.h"
 

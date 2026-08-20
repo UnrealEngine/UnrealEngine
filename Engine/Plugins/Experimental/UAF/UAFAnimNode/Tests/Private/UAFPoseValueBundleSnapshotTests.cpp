@@ -99,7 +99,7 @@ namespace UE::UAF::Tests
 		// The schema the evaluator is currently bound to
 		const UUAFAttributeSchema* GetCurrentSchema() const
 		{
-			return Evaluator->GetActiveNamedSet().GetSchema();
+			return Evaluator->GetActiveNamedSet().GetAttributeSchema();
 		}
 	};
 

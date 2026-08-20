@@ -262,7 +262,7 @@ bool FUAFRigLogicAnimOp::InitFromPool(const UE::UAF::FUAFAnimOpValueEvaluator& E
 		return false;
 	}
 
-	const FAttributeNamedSet& NamedSet = Evaluator.GetActiveNamedSet();
+	const FNamedSetSchema& NamedSet = Evaluator.GetActiveNamedSet();
 
 	// Request pooled instance data (contains DNA context and per-LOD bone/driver mappings).
 	FRigLogicModule& Module = FModuleManager::GetModuleChecked<FRigLogicModule>("RigLogicUAF");

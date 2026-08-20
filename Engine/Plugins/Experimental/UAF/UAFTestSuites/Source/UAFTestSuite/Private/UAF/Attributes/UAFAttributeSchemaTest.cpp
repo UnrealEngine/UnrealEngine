@@ -77,7 +77,7 @@ namespace UE::UAF::Tests
 
 			// The everything set
 			{
-				const FAttributeNamedSet* EverythingSet =Schema->FindNamedSet(NAME_None);
+				const FNamedSetSchema* EverythingSet =Schema->FindNamedSet(NAME_None);
 				UE_RETURN_ON_ERROR(EverythingSet != nullptr, TEXT("Everything named set should be valid"));
 				AddErrorIfFalse(!EverythingSet->IsEmpty(), TEXT("Everything named set should not be empty"));
 				AddErrorIfFalse(EverythingSet->GetName().IsNone(), TEXT("Unexpected named set name"));
@@ -91,7 +91,7 @@ namespace UE::UAF::Tests
 				{
 					const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
 
-					const FAttributeTypedSet* BoneSet =EverythingSet->FindTypedSet(FBoneTransformAnimationAttribute::StaticStruct());
+					const FTypedSetSchema* BoneSet =EverythingSet->FindTypedSet(FBoneTransformAnimationAttribute::StaticStruct());
 					UE_RETURN_ON_ERROR(BoneSet != nullptr, TEXT("Typed set should be valid"));
 					AddErrorIfFalse(!BoneSet->IsEmpty(), TEXT("Typed set should not be empty"));
 					AddErrorIfFalse(BoneSet->GetType() == FBoneTransformAnimationAttribute::StaticStruct(), TEXT("Unexpected typed set type"));
@@ -191,7 +191,7 @@ namespace UE::UAF::Tests
 
 				// The everything set
 				{
-					const FAttributeNamedSet* EverythingSet =Schema->FindNamedSet(NAME_None);
+					const FNamedSetSchema* EverythingSet =Schema->FindNamedSet(NAME_None);
 					UE_RETURN_ON_ERROR(EverythingSet != nullptr, TEXT("Everything named set should be valid"));
 					AddErrorIfFalse(!EverythingSet->IsEmpty(), TEXT("Everything named set should not be empty"));
 					AddErrorIfFalse(EverythingSet->GetName().IsNone(), TEXT("Unexpected named set name"));
@@ -205,7 +205,7 @@ namespace UE::UAF::Tests
 					{
 						const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
 
-						const FAttributeTypedSet* BoneSet =EverythingSet->FindTypedSet(FBoneTransformAnimationAttribute::StaticStruct());
+						const FTypedSetSchema* BoneSet =EverythingSet->FindTypedSet(FBoneTransformAnimationAttribute::StaticStruct());
 						UE_RETURN_ON_ERROR(BoneSet != nullptr, TEXT("Typed set should be valid"));
 						AddErrorIfFalse(!BoneSet->IsEmpty(), TEXT("Typed set should not be empty"));
 						AddErrorIfFalse(BoneSet->GetType() == FBoneTransformAnimationAttribute::StaticStruct(), TEXT("Unexpected typed set type"));
@@ -308,7 +308,7 @@ namespace UE::UAF::Tests
 
 				// The everything set
 				{
-					const FAttributeNamedSet* EverythingSet =Schema->FindNamedSet(NAME_None);
+					const FNamedSetSchema* EverythingSet =Schema->FindNamedSet(NAME_None);
 					UE_RETURN_ON_ERROR(EverythingSet != nullptr, TEXT("Everything named set should be valid"));
 					AddErrorIfFalse(!EverythingSet->IsEmpty(), TEXT("Everything named set should not be empty"));
 					AddErrorIfFalse(EverythingSet->GetName().IsNone(), TEXT("Unexpected named set name"));
@@ -322,7 +322,7 @@ namespace UE::UAF::Tests
 					{
 						const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
 
-						const FAttributeTypedSet* BoneSet =EverythingSet->FindTypedSet(FBoneTransformAnimationAttribute::StaticStruct());
+						const FTypedSetSchema* BoneSet =EverythingSet->FindTypedSet(FBoneTransformAnimationAttribute::StaticStruct());
 						UE_RETURN_ON_ERROR(BoneSet != nullptr, TEXT("Typed set should be valid"));
 						AddErrorIfFalse(!BoneSet->IsEmpty(), TEXT("Typed set should not be empty"));
 						AddErrorIfFalse(BoneSet->GetType() == FBoneTransformAnimationAttribute::StaticStruct(), TEXT("Unexpected typed set type"));
@@ -394,7 +394,7 @@ namespace UE::UAF::Tests
 					}
 
 					{
-						const FAttributeTypedSet* FloatSet =EverythingSet->FindTypedSet(FFloatAnimationAttribute::StaticStruct());
+						const FTypedSetSchema* FloatSet =EverythingSet->FindTypedSet(FFloatAnimationAttribute::StaticStruct());
 						UE_RETURN_ON_ERROR(FloatSet != nullptr, TEXT("Typed set should be valid"));
 						AddErrorIfFalse(!FloatSet->IsEmpty(), TEXT("Typed set should not be empty"));
 						AddErrorIfFalse(FloatSet->GetType() == FFloatAnimationAttribute::StaticStruct(), TEXT("Unexpected typed set type"));
@@ -454,7 +454,7 @@ namespace UE::UAF::Tests
 				}
 
 				{
-					const FAttributeNamedSet* FullBodySet =Schema->FindNamedSet(TEXT("FullBody"));
+					const FNamedSetSchema* FullBodySet =Schema->FindNamedSet(TEXT("FullBody"));
 					UE_RETURN_ON_ERROR(FullBodySet != nullptr, TEXT("FullBody named set should be valid"));
 					AddErrorIfFalse(!FullBodySet->IsEmpty(), TEXT("FullBody named set should not be empty"));
 					AddErrorIfFalse(FullBodySet->GetName() == TEXT("FullBody"), TEXT("Unexpected named set name"));
@@ -468,7 +468,7 @@ namespace UE::UAF::Tests
 					{
 						const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
 
-						const FAttributeTypedSet* BoneSet =FullBodySet->FindTypedSet(FBoneTransformAnimationAttribute::StaticStruct());
+						const FTypedSetSchema* BoneSet =FullBodySet->FindTypedSet(FBoneTransformAnimationAttribute::StaticStruct());
 						UE_RETURN_ON_ERROR(BoneSet != nullptr, TEXT("Typed set should be valid"));
 						AddErrorIfFalse(!BoneSet->IsEmpty(), TEXT("Typed set should not be empty"));
 						AddErrorIfFalse(BoneSet->GetType() == FBoneTransformAnimationAttribute::StaticStruct(), TEXT("Unexpected typed set type"));
@@ -556,7 +556,7 @@ namespace UE::UAF::Tests
 					}
 
 					{
-						const FAttributeTypedSet* FloatSet =FullBodySet->FindTypedSet(FFloatAnimationAttribute::StaticStruct());
+						const FTypedSetSchema* FloatSet =FullBodySet->FindTypedSet(FFloatAnimationAttribute::StaticStruct());
 						UE_RETURN_ON_ERROR(FloatSet != nullptr, TEXT("Typed set should be valid"));
 						AddErrorIfFalse(!FloatSet->IsEmpty(), TEXT("Typed set should not be empty"));
 						AddErrorIfFalse(FloatSet->GetType() == FFloatAnimationAttribute::StaticStruct(), TEXT("Unexpected typed set type"));
@@ -616,7 +616,7 @@ namespace UE::UAF::Tests
 				}
 
 				{
-					const FAttributeNamedSet* UpperBodySet =Schema->FindNamedSet(TEXT("UpperBody"));
+					const FNamedSetSchema* UpperBodySet =Schema->FindNamedSet(TEXT("UpperBody"));
 					UE_RETURN_ON_ERROR(UpperBodySet != nullptr, TEXT("UpperBody named set should be valid"));
 					AddErrorIfFalse(!UpperBodySet->IsEmpty(), TEXT("UpperBody named set should not be empty"));
 					AddErrorIfFalse(UpperBodySet->GetName() == TEXT("UpperBody"), TEXT("Unexpected named set name"));
@@ -630,7 +630,7 @@ namespace UE::UAF::Tests
 					{
 						const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
 
-						const FAttributeTypedSet* BoneSet =UpperBodySet->FindTypedSet(FBoneTransformAnimationAttribute::StaticStruct());
+						const FTypedSetSchema* BoneSet =UpperBodySet->FindTypedSet(FBoneTransformAnimationAttribute::StaticStruct());
 						UE_RETURN_ON_ERROR(BoneSet != nullptr, TEXT("Typed set should be valid"));
 						AddErrorIfFalse(!BoneSet->IsEmpty(), TEXT("Typed set should not be empty"));
 						AddErrorIfFalse(BoneSet->GetType() == FBoneTransformAnimationAttribute::StaticStruct(), TEXT("Unexpected typed set type"));
@@ -704,7 +704,7 @@ namespace UE::UAF::Tests
 					}
 
 					{
-						const FAttributeTypedSet* FloatSet =UpperBodySet->FindTypedSet(FFloatAnimationAttribute::StaticStruct());
+						const FTypedSetSchema* FloatSet =UpperBodySet->FindTypedSet(FFloatAnimationAttribute::StaticStruct());
 						UE_RETURN_ON_ERROR(FloatSet != nullptr, TEXT("Typed set should be valid"));
 						AddErrorIfFalse(!FloatSet->IsEmpty(), TEXT("Typed set should not be empty"));
 						AddErrorIfFalse(FloatSet->GetType() == FFloatAnimationAttribute::StaticStruct(), TEXT("Unexpected typed set type"));
@@ -780,7 +780,7 @@ namespace UE::UAF::Tests
 					{
 						const FName SetName = SetNames[SetNameIndex];
 
-						const FAttributeNamedSet* NamedSet = Schema->FindNamedSet(SetName);
+						const FNamedSetSchema* NamedSet = Schema->FindNamedSet(SetName);
 						UE_RETURN_ON_ERROR(NamedSet != nullptr, TEXT("Named set should be valid"));
 
 						const FPoseValueBundle* DefaultValues = Schema->GetDefaultAttributeValues(SetName);
@@ -793,7 +793,7 @@ namespace UE::UAF::Tests
 						AddErrorIfFalse(RetargetModes.Num() == ExpectedNumBones[SetNameIndex], TEXT("Unexpected number of default retarget modes"));
 
 						// Retarget modes are indexed by the bone typed set's attribute set index, so the run is as long as that set
-						const FAttributeTypedSet* BoneSet = NamedSet->FindTypedSet(FBoneTransformAnimationAttribute::StaticStruct());
+						const FTypedSetSchema* BoneSet = NamedSet->FindTypedSet(FBoneTransformAnimationAttribute::StaticStruct());
 						UE_RETURN_ON_ERROR(BoneSet != nullptr, TEXT("Typed set should be valid"));
 						AddErrorIfFalse(RetargetModes.Num() == BoneSet->Num(), TEXT("Unexpected number of default retarget modes"));
 					}
@@ -851,7 +851,7 @@ namespace UE::UAF::Tests
 			AddErrorIfFalse(Schema->NumLODs() == 1, TEXT("Unexpected number of LODs"));
 			AddErrorIfFalse(Schema->NumAttributes(FBoneTransformAnimationAttribute::StaticStruct()) == 8, TEXT("Unexpected number of bone attributes"));
 
-			const FAttributeNamedSet* EverythingSet =Schema->FindNamedSet(NAME_None);
+			const FNamedSetSchema* EverythingSet =Schema->FindNamedSet(NAME_None);
 			UE_RETURN_ON_ERROR(EverythingSet != nullptr, TEXT("Everything named set should be valid"));
 			AddErrorIfFalse(!EverythingSet->IsEmpty(), TEXT("Everything named set should not be empty"));
 			AddErrorIfFalse(EverythingSet->GetName().IsNone(), TEXT("Unexpected named set name"));
@@ -864,13 +864,13 @@ namespace UE::UAF::Tests
 			{
 				// Unlike other sets, the 'Everything' set will also contain all bones of the source skeleton
 
-				const FAttributeTypedSet* BoneSet =EverythingSet->FindTypedSet(FBoneTransformAnimationAttribute::StaticStruct());
+				const FTypedSetSchema* BoneSet =EverythingSet->FindTypedSet(FBoneTransformAnimationAttribute::StaticStruct());
 				UE_RETURN_ON_ERROR(BoneSet != nullptr, TEXT("Typed set should be valid"));
 				AddErrorIfFalse(!BoneSet->IsEmpty(), TEXT("Typed set should not be empty"));
 				AddErrorIfFalse(BoneSet->Num() == 8, TEXT("Unexpected typed set number of attributes"));
 			}
 
-			const FAttributeNamedSet* FullBodySet =Schema->FindNamedSet(TEXT("FullBody"));
+			const FNamedSetSchema* FullBodySet =Schema->FindNamedSet(TEXT("FullBody"));
 			UE_RETURN_ON_ERROR(FullBodySet != nullptr, TEXT("FullBody named set should be valid"));
 			AddErrorIfFalse(!FullBodySet->IsEmpty(), TEXT("FullBody named set should not be empty"));
 			AddErrorIfFalse(FullBodySet->GetName() == TEXT("FullBody"), TEXT("Unexpected named set name"));
@@ -883,13 +883,13 @@ namespace UE::UAF::Tests
 			{
 				// The 'FullBody' set should include the 'Spine_01' attribute from its child 'UpperBody' set
 
-				const FAttributeTypedSet* BoneSet =FullBodySet->FindTypedSet(FBoneTransformAnimationAttribute::StaticStruct());
+				const FTypedSetSchema* BoneSet =FullBodySet->FindTypedSet(FBoneTransformAnimationAttribute::StaticStruct());
 				UE_RETURN_ON_ERROR(BoneSet != nullptr, TEXT("Typed set should be valid"));
 				AddErrorIfFalse(!BoneSet->IsEmpty(), TEXT("Typed set should not be empty"));
 				AddErrorIfFalse(BoneSet->Num() == 1, TEXT("Unexpected typed set number of attributes"));
 			}
 
-			const FAttributeNamedSet* UpperBodySet =Schema->FindNamedSet(TEXT("UpperBody"));
+			const FNamedSetSchema* UpperBodySet =Schema->FindNamedSet(TEXT("UpperBody"));
 			UE_RETURN_ON_ERROR(UpperBodySet != nullptr, TEXT("UpperBody named set should be valid"));
 			AddErrorIfFalse(!UpperBodySet->IsEmpty(), TEXT("UpperBody named set should not be empty"));
 			AddErrorIfFalse(UpperBodySet->GetName() == TEXT("UpperBody"), TEXT("Unexpected named set name"));
@@ -902,13 +902,13 @@ namespace UE::UAF::Tests
 			{
 				// The 'UpperBody' set has an explicit binding to the 'Spine_01' attribute
 
-				const FAttributeTypedSet* BoneSet =UpperBodySet->FindTypedSet(FBoneTransformAnimationAttribute::StaticStruct());
+				const FTypedSetSchema* BoneSet =UpperBodySet->FindTypedSet(FBoneTransformAnimationAttribute::StaticStruct());
 				UE_RETURN_ON_ERROR(BoneSet != nullptr, TEXT("Typed set should be valid"));
 				AddErrorIfFalse(!BoneSet->IsEmpty(), TEXT("Typed set should not be empty"));
 				AddErrorIfFalse(BoneSet->Num() == 1, TEXT("Unexpected typed set number of attributes"));
 			}
 
-			const FAttributeNamedSet* NeckSet =Schema->FindNamedSet(TEXT("Neck"));
+			const FNamedSetSchema* NeckSet =Schema->FindNamedSet(TEXT("Neck"));
 			UE_RETURN_ON_ERROR(NeckSet != nullptr, TEXT("Neck named set should be valid"));
 			AddErrorIfFalse(!NeckSet->IsEmpty(), TEXT("Neck named set should not be empty"));
 			AddErrorIfFalse(NeckSet->GetName() == TEXT("Neck"), TEXT("Unexpected named set name"));
@@ -921,7 +921,7 @@ namespace UE::UAF::Tests
 			{
 				// Nothing is bound to the 'Neck' set and it has no children sets with any bindings either
 
-				const FAttributeTypedSet* BoneSet =NeckSet->FindTypedSet(FBoneTransformAnimationAttribute::StaticStruct());
+				const FTypedSetSchema* BoneSet =NeckSet->FindTypedSet(FBoneTransformAnimationAttribute::StaticStruct());
 				UE_RETURN_ON_ERROR(BoneSet != nullptr, TEXT("Typed set should be valid"));
 				AddErrorIfFalse(BoneSet->IsEmpty(), TEXT("Typed set should be empty"));
 			}

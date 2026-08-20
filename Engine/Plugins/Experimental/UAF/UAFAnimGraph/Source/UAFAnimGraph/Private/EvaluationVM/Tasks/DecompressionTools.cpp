@@ -18,7 +18,7 @@
 #include "Logging/StructuredLog.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
 #include "UAF/ValueRuntime/PoseValueBundle.h"
-#include "UAF/Attributes/AttributeNamedSet.h"
+#include "UAF/Attributes/NamedSetSchema.h"
 #include "UAF/Attributes/EngineAttributes.h"
 #include "RetargetingTools.h"
 
@@ -107,7 +107,7 @@ namespace Private
 		const TArray<FTransform>& RetargetTransforms,
 		const FRootMotionReset& RootMotionReset)
 	{
-		const FAttributeTypedSet& BoneSet = OutBoneTransforms.GetTypedSet();
+		const FTypedSetSchema& BoneSet = OutBoneTransforms.GetTypedSet();
 		const int32 NumBoneTransforms = OutBoneTransforms.Num();
 		const int32 NumTracks = CompressedData.CompressedTrackToSkeletonMapTable.Num();
 
@@ -268,7 +268,7 @@ namespace Private
 
 		// Fetch the target mesh reference pose.
 		// This is the SkeletalMesh's ref pose (not the USkeleton's), which reflects actual mesh proportions.
-		const FAttributeNamedSet& NamedSet = OutBoneTransforms.GetTypedSet().GetNamedSet();
+		const FNamedSetSchema& NamedSet = OutBoneTransforms.GetTypedSet().GetNamedSet();
 		const FValueBundle& MeshReferenceValues = NamedSet.GetDefaultAttributeValues();
 		const TBoundValueMap<FBoneTransformAnimationAttribute>* MeshRefBoneTransforms =
 			MeshReferenceValues.GetBoundValueMaps().Find<FBoneTransformAnimationAttribute>(OutBoneTransforms.GetMappingKey());
@@ -361,7 +361,7 @@ namespace Private
 
 			const int32 NumBoneTransforms = OutBoneTransforms.Num();
 			const int32 NumRawSkeletonBones = AnimSequence->GetSkeleton()->GetReferenceSkeleton().GetRawBoneNum();
-			const FAttributeTypedSet& BoneSet = OutBoneTransforms.GetTypedSet();
+			const FTypedSetSchema& BoneSet = OutBoneTransforms.GetTypedSet();
 
 			for (FAttributeSetIndex AttributeSetIndex(0); AttributeSetIndex < NumBoneTransforms; ++AttributeSetIndex)
 			{
@@ -737,7 +737,7 @@ void FDecompressionTools::GetAnimationCurves(const UAnimSequence* AnimSequence, 
 				if (FloatAttributes != nullptr && !FloatAttributes->IsEmpty())
 				{
 					// Extract our set defined floats out into our set map
-					const FAttributeTypedSet& FloatSet = FloatAttributes->GetTypedSet();
+					const FTypedSetSchema& FloatSet = FloatAttributes->GetTypedSet();
 
 					// TODO: We can perform a tape merge since both inputs are in sorted order (in reverse order since we remove values from our temp curve array)
 
@@ -821,7 +821,7 @@ void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequen
 	}
 }
 
-void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, const FAttributeNamedSet& NamedSet, FValueBundle& OutCollection, bool bForceUseRawData)
+void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequence, const FAnimExtractContext& ExtractionContext, const FNamedSetSchema& NamedSet, FValueBundle& OutCollection, bool bForceUseRawData)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_EvaluateAttributes);
 
@@ -848,7 +848,7 @@ void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequen
 			return;
 		}
 
-		const FAttributeTypedSet* BoneTypedSet = NamedSet.FindTypedSet<FBoneTransformAnimationAttribute>();
+		const FTypedSetSchema* BoneTypedSet = NamedSet.FindTypedSet<FBoneTransformAnimationAttribute>();
 
 		for (const TPair<FAnimationAttributeIdentifier, FAttributeCurve>& BakedAttribute : AnimSequence->AttributeCurves)
 		{
@@ -864,7 +864,7 @@ void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequen
 					// Our parent bone is present within the current named set
 					const FName AttributeName = BakedAttribute.Key.GetName();
 
-					if (const FAttributeTypedSet* AttributeTypedSet = NamedSet.FindTypedSet(AttributeType))
+					if (const FTypedSetSchema* AttributeTypedSet = NamedSet.FindTypedSet(AttributeType))
 					{
 						if (const FAttributeSetIndex SetIndex = AttributeTypedSet->FindIndex(AttributeName))
 						{
@@ -906,7 +906,7 @@ void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequen
 #if 0
 				const FName AttributeName = BakedAttribute.Key.GetName();
 
-				if (const FAttributeTypedSet* AttributeTypedSet = NamedSet.FindTypedSet(AttributeType))
+				if (const FTypedSetSchema* AttributeTypedSet = NamedSet.FindTypedSet(AttributeType))
 				{
 					if (const FAttributeSetIndex SetIndex = AttributeTypedSet->FindIndex(AttributeName))
 					{

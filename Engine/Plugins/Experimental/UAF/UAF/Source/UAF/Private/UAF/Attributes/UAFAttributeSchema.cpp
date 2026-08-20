@@ -361,7 +361,7 @@ void UUAFAttributeSchema::Init(TNonNullPtr<const UAbstractSkeletonSetBinding> Bi
 					AttributeCountPerTypedSet[TypedSetIndex] = NumSetAttributes;
 					StreamOffsetPerTypedSet[TypedSetIndex] = TotalStreamBytes;
 
-					TotalStreamBytes += FAttributeTypedSet::GetStreamBytes(NumSetAttributes, NumUniqueAttributeNamesPerType[AttributeTypeIndex]);
+					TotalStreamBytes += FTypedSetSchema::GetStreamBytes(NumSetAttributes, NumUniqueAttributeNamesPerType[AttributeTypeIndex]);
 				}
 			}
 		}
@@ -421,21 +421,21 @@ void UUAFAttributeSchema::Init(TNonNullPtr<const UAbstractSkeletonSetBinding> Bi
 		static_assert(alignof(FName) <= SchemaBlobAlignment);
 
 		// Region 4: NamedSets
-		const size_t NamedSetsOffset = Align(Offset, alignof(FAttributeNamedSet));
-		Offset = NamedSetsOffset + NamedSetsNumElements * sizeof(FAttributeNamedSet);
-		static_assert(std::is_trivially_destructible_v<FAttributeNamedSet>, "FAttributeNamedSet lives in the schema blob and must stay trivially destructible.");
-		static_assert(alignof(FAttributeNamedSet) <= SchemaBlobAlignment);
+		const size_t NamedSetsOffset = Align(Offset, alignof(FNamedSetSchema));
+		Offset = NamedSetsOffset + NamedSetsNumElements * sizeof(FNamedSetSchema);
+		static_assert(std::is_trivially_destructible_v<FNamedSetSchema>, "FNamedSetSchema lives in the schema blob and must stay trivially destructible.");
+		static_assert(alignof(FNamedSetSchema) <= SchemaBlobAlignment);
 
 		// Region 5: TypedSets
-		const size_t TypedSetsOffset = Align(Offset, alignof(FAttributeTypedSet));
-		Offset = TypedSetsOffset + TypedSetsNumElements * sizeof(FAttributeTypedSet);
-		static_assert(std::is_trivially_destructible_v<FAttributeTypedSet>, "FAttributeTypedSet lives in the schema blob and must stay trivially destructible.");
-		static_assert(alignof(FAttributeTypedSet) <= SchemaBlobAlignment);
+		const size_t TypedSetsOffset = Align(Offset, alignof(FTypedSetSchema));
+		Offset = TypedSetsOffset + TypedSetsNumElements * sizeof(FTypedSetSchema);
+		static_assert(std::is_trivially_destructible_v<FTypedSetSchema>, "FTypedSetSchema lives in the schema blob and must stay trivially destructible.");
+		static_assert(alignof(FTypedSetSchema) <= SchemaBlobAlignment);
 
 		// Region 6: Per typed set attribute streams backing region 5
-		const size_t TypedSetStreamsOffset = Align(Offset, FAttributeTypedSet::StreamAlignment);
+		const size_t TypedSetStreamsOffset = Align(Offset, FTypedSetSchema::StreamAlignment);
 		Offset = TypedSetStreamsOffset + TotalStreamBytes;
-		static_assert(FAttributeTypedSet::StreamAlignment <= SchemaBlobAlignment);
+		static_assert(FTypedSetSchema::StreamAlignment <= SchemaBlobAlignment);
 
 		// Region 7: Retarget modes view per named set
 		const size_t DefaultRetargetModesOffset = Align(Offset, alignof(TArrayView<EUAFTranslationRetargetMode>));
@@ -471,10 +471,10 @@ void UUAFAttributeSchema::Init(TNonNullPtr<const UAbstractSkeletonSetBinding> Bi
 		AttributeNamesData = reinterpret_cast<FName*>(SchemaBlobBase + AttributeNamesOffset);
 
 		// Region 4: NamedSets
-		NamedSets = TArrayView<FAttributeNamedSet>(reinterpret_cast<FAttributeNamedSet*>(SchemaBlobBase + NamedSetsOffset), NamedSetsNumElements);
+		NamedSets = TArrayView<FNamedSetSchema>(reinterpret_cast<FNamedSetSchema*>(SchemaBlobBase + NamedSetsOffset), NamedSetsNumElements);
 
 		// Region 5: TypedSets
-		TypedSets = TArrayView<FAttributeTypedSet>(reinterpret_cast<FAttributeTypedSet*>(SchemaBlobBase + TypedSetsOffset), TypedSetsNumElements);
+		TypedSets = TArrayView<FTypedSetSchema>(reinterpret_cast<FTypedSetSchema*>(SchemaBlobBase + TypedSetsOffset), TypedSetsNumElements);
 
 		// Region 6: Per typed set attribute streams backing region 5
 		TypedSetStreamsData = SchemaBlobBase + TypedSetStreamsOffset;
@@ -575,8 +575,8 @@ void UUAFAttributeSchema::Init(TNonNullPtr<const UAbstractSkeletonSetBinding> Bi
 		for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
 		{
 			// Named sets are ordered topologically, then by LOD
-			FAttributeTypedSet& NamedSetTypedSets = TypedSets[(NamedSetIndex * NumAttributeTypes * NumLODs) + LODIndex];
-			FAttributeNamedSet& NamedSet = *new (&NamedSets[(NamedSetIndex * NumLODs) + LODIndex]) FAttributeNamedSet(this, Set.SetName, LODIndex, NumLODs, NamedSetIndex, NamedSetTypedSets);
+			FTypedSetSchema& NamedSetTypedSets = TypedSets[(NamedSetIndex * NumAttributeTypes * NumLODs) + LODIndex];
+			FNamedSetSchema& NamedSet = *new (&NamedSets[(NamedSetIndex * NumLODs) + LODIndex]) FNamedSetSchema(this, Set.SetName, LODIndex, NumLODs, NamedSetIndex, NamedSetTypedSets);
 
 			for (int32 AttributeTypeIndex = 0; AttributeTypeIndex < NumAttributeTypes; ++AttributeTypeIndex)
 			{
@@ -592,7 +592,7 @@ void UUAFAttributeSchema::Init(TNonNullPtr<const UAbstractSkeletonSetBinding> Bi
 
 				check(Attributes.Num() == AttributeCountPerTypedSet[TypedSetIndex]);
 
-				new (&TypedSets[TypedSetIndex]) FAttributeTypedSet(NamedSet, AttributeType, TypedSetStreams, Attributes, AttributeNames);
+				new (&TypedSets[TypedSetIndex]) FTypedSetSchema(NamedSet, AttributeType, TypedSetStreams, Attributes, AttributeNames);
 			}
 		}
 	}
@@ -637,7 +637,7 @@ void UUAFAttributeSchema::Init(TNonNullPtr<const UAbstractSkeletonSetBinding> Bi
 
 		for (int32 NamedSetIndex = 0; NamedSetIndex < NumNamedSets; ++NamedSetIndex)
 		{
-			const FAttributeNamedSet& NamedSet = NamedSets[NamedSetIndex * NumLODs];
+			const FNamedSetSchema& NamedSet = NamedSets[NamedSetIndex * NumLODs];
 
 			TUniquePtr<FPoseValueBundleHeap> DefaultAttributeValues = MakeUnique<FPoseValueBundleHeap>(NamedSet);
 			DefaultAttributeValues->SetValueSpace(FValueSpace(EValueSpaceType::Local));
@@ -817,7 +817,7 @@ int32 UUAFAttributeSchema::FindNamedSetIndex(FName SetName) const
 	return NamedSetNameToIndexMap[Index].Get<1>();
 }
 
-const UE::UAF::FAttributeNamedSet* UUAFAttributeSchema::FindNamedSet(FName SetName) const
+const UE::UAF::FNamedSetSchema* UUAFAttributeSchema::FindNamedSet(FName SetName) const
 {
 	using namespace UE::UAF;
 

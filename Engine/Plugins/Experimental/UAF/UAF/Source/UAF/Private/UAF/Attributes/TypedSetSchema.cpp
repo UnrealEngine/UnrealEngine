@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "UAF/Attributes/AttributeTypedSet.h"
+#include "UAF/Attributes/TypedSetSchema.h"
 
 #include "Algo/BinarySearch.h"
 #include "Algo/Sort.h"
@@ -8,7 +8,7 @@
 
 namespace UE::UAF
 {
-	FAttributeTypedSet::FAttributeTypedSet(FAttributeNamedSet& InNamedSet, TNonNullPtr<UScriptStruct> InType, uint8* InStreams, TConstArrayView<FAttributeDescription> InSetAttributes, TConstArrayView<FName> InBindingAttributes)
+	FTypedSetSchema::FTypedSetSchema(FNamedSetSchema& InNamedSet, TNonNullPtr<UScriptStruct> InType, uint8* InStreams, TConstArrayView<FAttributeDescription> InSetAttributes, TConstArrayView<FName> InBindingAttributes)
 		: Type(InType)
 		, NamedSet(InNamedSet)
 	{
@@ -106,7 +106,7 @@ namespace UE::UAF
 		Algo::Sort(AttributeNameToIndexMap, [](const TTuple<FName, uint16>& EntryA, const TTuple<FName, uint16>& EntryB) { return EntryA.Key.FastLess(EntryB.Key); });
 	}
 
-	size_t FAttributeTypedSet::GetStreamBytes(int32 InNumAttributes, int32 InNumBindingAttributes)
+	size_t FTypedSetSchema::GetStreamBytes(int32 InNumAttributes, int32 InNumBindingAttributes)
 	{
 		if (InNumAttributes == 0)
 		{
@@ -124,42 +124,42 @@ namespace UE::UAF
 		return Align(StreamBytes, StreamAlignment);
 	}
 
-	const FAttributeNamedSet& FAttributeTypedSet::GetNamedSet() const
+	const FNamedSetSchema& FTypedSetSchema::GetNamedSet() const
 	{
 		return NamedSet;
 	}
 
-	TNonNullPtr<const UUAFAttributeSchema> FAttributeTypedSet::GetSchema() const
+	TNonNullPtr<const UUAFAttributeSchema> FTypedSetSchema::GetAttributeSchema() const
 	{
-		return NamedSet.GetSchema();
+		return NamedSet.GetAttributeSchema();
 	}
 
-	UScriptStruct* FAttributeTypedSet::GetType() const
+	UScriptStruct* FTypedSetSchema::GetType() const
 	{
 		return Type;
 	}
 
-	int32 FAttributeTypedSet::GetLOD() const
+	int32 FTypedSetSchema::GetLOD() const
 	{
 		return NamedSet.GetLOD();
 	}
 
-	int32 FAttributeTypedSet::Num() const
+	int32 FTypedSetSchema::Num() const
 	{
 		return AttributeKeys.Num();
 	}
 
-	int32 FAttributeTypedSet::NumLODs() const
+	int32 FTypedSetSchema::NumLODs() const
 	{
 		return NamedSet.SetNumLODs;
 	}
 
-	bool FAttributeTypedSet::IsEmpty() const
+	bool FTypedSetSchema::IsEmpty() const
 	{
 		return AttributeKeys.IsEmpty();
 	}
 
-	const FAttributeTypedSet* FAttributeTypedSet::AtLOD(int32 LOD) const
+	const FTypedSetSchema* FTypedSetSchema::AtLOD(int32 LOD) const
 	{
 		if (LOD < 0 || LOD >= NamedSet.SetNumLODs)
 		{
@@ -167,11 +167,11 @@ namespace UE::UAF
 			return nullptr;
 		}
 
-		const FAttributeTypedSet* FirstLOD = this - NamedSet.LOD;
+		const FTypedSetSchema* FirstLOD = this - NamedSet.LOD;
 		return FirstLOD + LOD;
 	}
 
-	FAttributeSetKey FAttributeTypedSet::FindKey(FName AttributeName) const
+	FAttributeSetKey FTypedSetSchema::FindKey(FName AttributeName) const
 	{
 		const int32 AttributeNameIndex = Algo::LowerBoundBy(AttributeNameToIndexMap, AttributeName, [](const TTuple<FName, uint16>& Entry) { return Entry.Key; }, FNameFastLess());
 		if (AttributeNameIndex >= AttributeNameToIndexMap.Num())
@@ -197,7 +197,7 @@ namespace UE::UAF
 		return AttributeKeys[AttributeIndex];
 	}
 
-	FName FAttributeTypedSet::FindName(FAttributeSetKey AttributeKey) const
+	FName FTypedSetSchema::FindName(FAttributeSetKey AttributeKey) const
 	{
 		const int32 AttributeIndex = Algo::LowerBound(AttributeKeys, AttributeKey);
 		if (AttributeIndex >= AttributeKeys.Num() || AttributeKeys[AttributeIndex] != AttributeKey)
@@ -209,7 +209,7 @@ namespace UE::UAF
 		return AttributeNames[AttributeIndex];
 	}
 
-	FAttributeSetIndex FAttributeTypedSet::FindIndex(FName AttributeName) const
+	FAttributeSetIndex FTypedSetSchema::FindIndex(FName AttributeName) const
 	{
 		const int32 AttributeNameIndex = Algo::LowerBoundBy(AttributeNameToIndexMap, AttributeName, [](const TTuple<FName, uint16>& Entry) { return Entry.Key; }, FNameFastLess());
 		if (AttributeNameIndex >= AttributeNameToIndexMap.Num())
@@ -235,7 +235,7 @@ namespace UE::UAF
 		return FAttributeSetIndex(AttributeIndex);
 	}
 
-	FAttributeSetIndex FAttributeTypedSet::FindIndex(FAttributeSetKey AttributeKey) const
+	FAttributeSetIndex FTypedSetSchema::FindIndex(FAttributeSetKey AttributeKey) const
 	{
 		const int32 AttributeIndex = Algo::LowerBound(AttributeKeys, AttributeKey);
 		if (AttributeIndex >= AttributeKeys.Num() || AttributeKeys[AttributeIndex] != AttributeKey)
@@ -247,13 +247,13 @@ namespace UE::UAF
 		return FAttributeSetIndex(AttributeIndex);
 	}
 
-	FAttributeBindingIndex FAttributeTypedSet::FindBindingIndex(FName AttributeName) const
+	FAttributeBindingIndex FTypedSetSchema::FindBindingIndex(FName AttributeName) const
 	{
 		// TODO: Store an array view of the attribute names directly within each typed set
-		return GetSchema()->FindBindingIndex(AttributeName, Type);
+		return GetAttributeSchema()->FindBindingIndex(AttributeName, Type);
 	}
 
-	FAttributeSetIndex FAttributeTypedSet::GetIndex(FAttributeBindingIndex BindingIndex) const
+	FAttributeSetIndex FTypedSetSchema::GetIndex(FAttributeBindingIndex BindingIndex) const
 	{
 		if (!BindingIndexToSetIndexMap.IsValidIndex(BindingIndex.GetInt()))
 		{
@@ -271,7 +271,7 @@ namespace UE::UAF
 		return FAttributeSetIndex(AttributeIndex);
 	}
 
-	FAttributeBindingIndex FAttributeTypedSet::GetBindingIndex(FAttributeSetIndex AttributeIndex) const
+	FAttributeBindingIndex FTypedSetSchema::GetBindingIndex(FAttributeSetIndex AttributeIndex) const
 	{
 		if (AttributeIndex.GetInt() < 0 || AttributeIndex.GetInt() >= AttributeKeys.Num())
 		{
@@ -283,7 +283,7 @@ namespace UE::UAF
 		return FAttributeBindingIndex(BindingIndex != uint16(INDEX_NONE) ? BindingIndex : INDEX_NONE);
 	}
 
-	FAttributeSetIndex FAttributeTypedSet::GetParentIndex(FAttributeSetIndex AttributeIndex) const
+	FAttributeSetIndex FTypedSetSchema::GetParentIndex(FAttributeSetIndex AttributeIndex) const
 	{
 		if (AttributeIndex.GetInt() < 0 || AttributeIndex.GetInt() >= AttributeKeys.Num())
 		{
@@ -295,7 +295,7 @@ namespace UE::UAF
 		return FAttributeSetIndex(ParentIndex != uint16(INDEX_NONE) ? ParentIndex : INDEX_NONE);
 	}
 
-	FName FAttributeTypedSet::GetName(FAttributeSetIndex AttributeIndex) const
+	FName FTypedSetSchema::GetName(FAttributeSetIndex AttributeIndex) const
 	{
 		if (AttributeIndex.GetInt() < 0 || AttributeIndex.GetInt() >= AttributeKeys.Num())
 		{
@@ -306,7 +306,7 @@ namespace UE::UAF
 		return AttributeNames[AttributeIndex.GetInt()];
 	}
 
-	FAttributeSetKey FAttributeTypedSet::GetKey(FAttributeSetIndex AttributeIndex) const
+	FAttributeSetKey FTypedSetSchema::GetKey(FAttributeSetIndex AttributeIndex) const
 	{
 		if (AttributeIndex.GetInt() < 0 || AttributeIndex.GetInt() >= AttributeKeys.Num())
 		{

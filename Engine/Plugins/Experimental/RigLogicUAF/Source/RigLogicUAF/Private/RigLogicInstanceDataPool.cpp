@@ -5,7 +5,7 @@
 
 namespace UE::UAF
 {
-	TSharedPtr<FRigLogicInstanceData> FRigLogicInstanceDataPool::RequestData(const USkeletalMesh* InSkeletalMesh, const FAttributeNamedSet& NamedSet)
+	TSharedPtr<FRigLogicInstanceData> FRigLogicInstanceDataPool::RequestData(const USkeletalMesh* InSkeletalMesh, const FNamedSetSchema& NamedSet)
 	{
 		LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 

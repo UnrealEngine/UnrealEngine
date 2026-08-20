@@ -35,7 +35,7 @@ namespace UE::UAF
 
 			if (TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = ValueBundle.FindBoneTransforms())
 			{
-				const FAttributeTypedSet& BoneTypedSet = BoneTransforms->GetTypedSet();
+				const FTypedSetSchema& BoneTypedSet = BoneTransforms->GetTypedSet();
 
 				const int32 SetBoneNum = BoneTypedSet.Num();
 
@@ -65,7 +65,7 @@ namespace UE::UAF
 
 			if (DeltaTime > UE_SMALL_NUMBER)
 			{
-				const FAttributeTypedSet* AttributeTypedSet = ValueBundle.GetNamedSet().FindTypedSet<FTransformAnimationAttribute>();
+				const FTypedSetSchema* AttributeTypedSet = ValueBundle.GetNamedSet().FindTypedSet<FTransformAnimationAttribute>();
 				if (AttributeTypedSet != nullptr)
 				{
 					const FAttributeSetIndex SetIndex = AttributeTypedSet->FindIndex(UE::Anim::IAnimRootMotionProvider::AttributeName);

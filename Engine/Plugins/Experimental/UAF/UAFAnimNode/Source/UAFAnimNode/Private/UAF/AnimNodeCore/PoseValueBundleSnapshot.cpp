@@ -2,7 +2,7 @@
 
 #include "UAF/AnimNodeCore/PoseValueBundleSnapshot.h"
 
-#include "UAF/Attributes/AttributeNamedSet.h"
+#include "UAF/Attributes/NamedSetSchema.h"
 #include "UAF/Attributes/UAFAttributeSchema.h"
 
 namespace UE::UAF
@@ -11,7 +11,7 @@ namespace UE::UAF
 
 	void FPoseValueBundleSnapshot::SetPose(const FPoseValueBundle& InPose)
 	{
-		const FAttributeNamedSet& NamedSet = InPose.GetNamedSet();
+		const FNamedSetSchema& NamedSet = InPose.GetNamedSet();
 
 		if (!Pose.IsSet())
 		{
@@ -22,7 +22,7 @@ namespace UE::UAF
 		Pose.GetValue() = InPose;
 
 		// TWeakObjectPtr assignment deduces a raw pointer, so TNonNullPtr's implicit conversion cannot fire
-		Schema = NamedSet.GetSchema().Get();
+		Schema = NamedSet.GetAttributeSchema().Get();
 	}
 
 	const FPoseValueBundle* FPoseValueBundleSnapshot::GetPose(const UUAFAttributeSchema* CurrentSchema) const

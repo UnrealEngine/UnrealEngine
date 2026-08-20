@@ -27,12 +27,12 @@ namespace UE::UAF
 			// The transform type our bone transforms should use
 			EBoneTransformType TransformType = DEFAULT_BONE_TRANSFORM_TYPE;
 
-			FConstructArgs(const FAttributeTypedSet& InTypedSet, UScriptStruct* InValueType, FReallocFun InReallocFun)
+			FConstructArgs(const FTypedSetSchema& InTypedSet, UScriptStruct* InValueType, FReallocFun InReallocFun)
 				: FBoundValueMap::FDefaultConstructArgs(InTypedSet, InValueType, InReallocFun)
 			{
 			}
 
-			FConstructArgs(const FAttributeTypedSet& InTypedSet, UScriptStruct* InValueType, FReallocFun InReallocFun, EBoneTransformType InTransformType)
+			FConstructArgs(const FTypedSetSchema& InTypedSet, UScriptStruct* InValueType, FReallocFun InReallocFun, EBoneTransformType InTransformType)
 				: FBoundValueMap::FDefaultConstructArgs(InTypedSet, InValueType, InReallocFun)
 				, TransformType(InTransformType)
 			{

@@ -6,8 +6,8 @@
 #include "Animation/NodeMappingContainer.h"
 #include "Engine/SkeletalMesh.h"
 #include "UAF/ValueRuntime/PoseValueBundle.h"
-#include "UAF/Attributes/AttributeNamedSet.h"
-#include "UAF/Attributes/AttributeTypedSet.h"
+#include "UAF/Attributes/NamedSetSchema.h"
+#include "UAF/Attributes/TypedSetSchema.h"
 
 namespace UE::UAF::ControlRig
 {
@@ -180,7 +180,7 @@ void FAnimNextControlRigPoseAdapter::CopyCurvesFrom(const TArray<FRigCurveElemen
 	// Bound curves come first
 	if (const TBoundValueMap<FFloatAnimationAttribute>* Curves = Pose.FindFloatCurves())
 	{
-		const FAttributeTypedSet& TypedSet = Curves->GetTypedSet();
+		const FTypedSetSchema& TypedSet = Curves->GetTypedSet();
 
 		const int32 NumBoundCurves = Curves->Num();
 		PoseCurveToHierarchyCurve.AddUninitialized(NumBoundCurves);
@@ -537,7 +537,7 @@ void FAnimNextControlRigPoseAdapter::UpdateInputOutputMappingIfRequired(const TA
 	ElementIndexToPoseIndex.Reset();
 	PoseIndexToElementIndex.Reset();
 
-	const FAttributeTypedSet* BonesTypedSet = nullptr;
+	const FTypedSetSchema* BonesTypedSet = nullptr;
 
 	int32 NumBonesInPose = 0;
 	if (const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = InPose.FindBoneTransforms())

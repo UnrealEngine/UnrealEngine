@@ -28,7 +28,7 @@ namespace UE::UAF::Transformers
 			return;
 		}
 
-		const FAttributeTypedSet& BoneSet =BoneTransforms->GetTypedSet();
+		const FTypedSetSchema& BoneSet =BoneTransforms->GetTypedSet();
 		const int32 NumBones = BoneTransforms->Num();
 
 		// Root is equivalent in both spaces, skip it
@@ -74,7 +74,7 @@ namespace UE::UAF::Transformers
 			return;
 		}
 
-		const FAttributeTypedSet& BoneSet =BoneTransforms->GetTypedSet();
+		const FTypedSetSchema& BoneSet =BoneTransforms->GetTypedSet();
 		const int32 NumBones = BoneTransforms->Num();
 
 		// Root is equivalent in both spaces, skip it
@@ -126,7 +126,7 @@ namespace UE::UAF::Transformers
 			return;
 		}
 
-		const FAttributeTypedSet& BoneSet =BoneTransforms->GetTypedSet();
+		const FTypedSetSchema& BoneSet =BoneTransforms->GetTypedSet();
 		const int32 NumBones = BoneTransforms->Num();
 
 		// Root is equivalent in both spaces, skip it
@@ -186,7 +186,7 @@ namespace UE::UAF::Transformers
 			return;
 		}
 
-		const FAttributeTypedSet& BoneSet =BoneTransforms->GetTypedSet();
+		const FTypedSetSchema& BoneSet =BoneTransforms->GetTypedSet();
 		const int32 NumBones = BoneTransforms->Num();
 
 		// Root is equivalent in both spaces, skip it
@@ -238,7 +238,7 @@ namespace UE::UAF::Transformers
 			return;
 		}
 
-		const FAttributeTypedSet& BoneSet =BoneTransforms->GetTypedSet();
+		const FTypedSetSchema& BoneSet =BoneTransforms->GetTypedSet();
 		const int32 NumBones = BoneTransforms->Num();
 
 		const FBoneTransformAnimationAttribute Identity{ FTransform::Identity };
@@ -300,7 +300,7 @@ namespace UE::UAF::Transformers
 			return;
 		}
 
-		const FAttributeTypedSet& BoneSet =BoneTransforms->GetTypedSet();
+		const FTypedSetSchema& BoneSet =BoneTransforms->GetTypedSet();
 		const int32 NumBones = BoneTransforms->Num();
 
 		const FBoneTransformAnimationAttribute Identity{ FTransform::Identity };
@@ -353,7 +353,7 @@ namespace UE::UAF::Transformers
 			return;
 		}
 
-		const FAttributeTypedSet& BoneSet =BoneTransforms->GetTypedSet();
+		const FTypedSetSchema& BoneSet =BoneTransforms->GetTypedSet();
 		const int32 NumBones = BoneTransforms->Num();
 
 		// Root is equivalent in both spaces, skip it
@@ -412,7 +412,7 @@ namespace UE::UAF::Transformers
 			return;
 		}
 
-		const FAttributeTypedSet& BoneSet =BoneTransforms->GetTypedSet();
+		const FTypedSetSchema& BoneSet =BoneTransforms->GetTypedSet();
 		const int32 NumBones = BoneTransforms->Num();
 
 		// Root is equivalent in both spaces, skip it

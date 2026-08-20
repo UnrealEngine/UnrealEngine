@@ -16,20 +16,20 @@ class UUAFAttributeSchema;
 
 namespace UE::UAF
 {
-	class FAttributeNamedSet;
+	class FNamedSetSchema;
 
-	class FAttributeTypedSet
+	class FTypedSetSchema
 	{
 	public:
-		UE_NONCOPYABLE(FAttributeTypedSet);	// We disallow copy/move semantics
+		UE_NONCOPYABLE(FTypedSetSchema);	// We disallow copy/move semantics
 
-		FAttributeTypedSet() = delete;
+		FTypedSetSchema() = delete;
 
 		// Returns the named set this typed set is part of
-		[[nodiscard]] UE_API const FAttributeNamedSet& GetNamedSet() const;
+		[[nodiscard]] UE_API const FNamedSetSchema& GetNamedSet() const;
 
 		// Returns the schema that owns this typed set
-		[[nodiscard]] UE_API TNonNullPtr<const UUAFAttributeSchema> GetSchema() const;
+		[[nodiscard]] UE_API TNonNullPtr<const UUAFAttributeSchema> GetAttributeSchema() const;
 
 		// Returns the type of attributes held in this set, O(1)
 		[[nodiscard]] UE_API UScriptStruct* GetType() const;
@@ -48,7 +48,7 @@ namespace UE::UAF
 
 		// Returns the typed set of the same type at the specified LOD, O(1)
 		// Returns null if the LOD specified is invalid
-		[[nodiscard]] UE_API const FAttributeTypedSet* AtLOD(int32 LOD) const;
+		[[nodiscard]] UE_API const FTypedSetSchema* AtLOD(int32 LOD) const;
 
 		// Searches for an attribute set key using an attribute name, O(logN)
 		// Returns an invalid key if the attribute isn't found within the set
@@ -94,7 +94,7 @@ namespace UE::UAF
 		[[nodiscard]] bool IsValidIndex(FAttributeSetIndex AttributeIndex) const;
 
 	private:
-		FAttributeTypedSet(FAttributeNamedSet& InNamedSet, TNonNullPtr<UScriptStruct> InType, uint8* InStreams, TConstArrayView<FAttributeDescription> InSetAttributes, TConstArrayView<FName> InBindingAttributes);
+		FTypedSetSchema(FNamedSetSchema& InNamedSet, TNonNullPtr<UScriptStruct> InType, uint8* InStreams, TConstArrayView<FAttributeDescription> InSetAttributes, TConstArrayView<FName> InBindingAttributes);
 
 		// Our six attribute streams live back to back within the schema's blob.
 		// They are ordered by descending element alignment so no interior padding is needed.
@@ -108,7 +108,7 @@ namespace UE::UAF
 		UScriptStruct* Type;
 
 		// The named set that contains us, we reach the owning schema through it
-		FAttributeNamedSet& NamedSet;
+		FNamedSetSchema& NamedSet;
 
 		// Sorted list of attribute names, maps a name to its attribute index
 		TArrayView<TTuple<FName, uint16>> AttributeNameToIndexMap;
@@ -134,7 +134,7 @@ namespace UE::UAF
 	//////////////////////////////////////////////////////////////////////////
 	// Inline Implementation
 
-	inline bool FAttributeTypedSet::IsValidIndex(FAttributeSetIndex AttributeIndex) const
+	inline bool FTypedSetSchema::IsValidIndex(FAttributeSetIndex AttributeIndex) const
 	{
 		return AttributeIndex.GetInt() >= 0 && AttributeIndex.GetInt() < AttributeKeys.Num();
 	}

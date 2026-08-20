@@ -29,7 +29,7 @@ namespace UE::UAF
 			return {};
 		}
 
-		const FAttributeNamedSet* InNamedSet = InAttributeSchema->FindNamedSet(InSetName);
+		const FNamedSetSchema* InNamedSet = InAttributeSchema->FindNamedSet(InSetName);
 		if (InNamedSet == nullptr)
 		{
 			// This schema has no set with this name
@@ -39,7 +39,7 @@ namespace UE::UAF
 		return FUAFAnimOpValueEvaluationContext(InSetBinding, InLabelBinding, InSkeletalMesh, InAttributeSchema, InNamedSet);
 	}
 
-	FUAFAnimOpValueEvaluationContext::FUAFAnimOpValueEvaluationContext(TNonNullPtr<const UAbstractSkeletonSetBinding> InSetBinding, TNonNullPtr<const UAbstractSkeletonLabelBinding> InLabelBinding, const USkeletalMesh* InSkeletalMesh, TNonNullPtr<const UUAFAttributeSchema> InAttributeSchema, TNonNullPtr<const FAttributeNamedSet> InNamedSet)
+	FUAFAnimOpValueEvaluationContext::FUAFAnimOpValueEvaluationContext(TNonNullPtr<const UAbstractSkeletonSetBinding> InSetBinding, TNonNullPtr<const UAbstractSkeletonLabelBinding> InLabelBinding, const USkeletalMesh* InSkeletalMesh, TNonNullPtr<const UUAFAttributeSchema> InAttributeSchema, TNonNullPtr<const FNamedSetSchema> InNamedSet)
 		: SetBinding(InSetBinding)
 		, LabelBinding(InLabelBinding)
 		, SkeletalMesh(InSkeletalMesh)
@@ -52,7 +52,7 @@ namespace UE::UAF
 
 	bool FUAFAnimOpValueEvaluationContext::SetNamedSet(FName InSetName)
 	{
-		const FAttributeNamedSet* InNamedSet = AttributeSchema->FindNamedSet(InSetName);
+		const FNamedSetSchema* InNamedSet = AttributeSchema->FindNamedSet(InSetName);
 		if (InNamedSet == nullptr)
 		{
 			// Named set not found
@@ -81,7 +81,7 @@ namespace UE::UAF
 		
 		const UScriptStruct* LabelType = InLabelBinding.LabelRequiredType;
 		// TODO: Const-ify args to FindTypedSet
-		const FAttributeTypedSet* TypedSet = NamedSet->FindTypedSet(const_cast<UScriptStruct*>(LabelType));
+		const FTypedSetSchema* TypedSet = NamedSet->FindTypedSet(const_cast<UScriptStruct*>(LabelType));
 		if (TypedSet == nullptr)
 		{
 			return FAttributeBindingIndex();
@@ -125,7 +125,7 @@ namespace UE::UAF
 		return EvaluationContextStack.Last();
 	}
 
-	const FAttributeNamedSet& FUAFAnimOpValueEvaluator::GetActiveNamedSet() const
+	const FNamedSetSchema& FUAFAnimOpValueEvaluator::GetActiveNamedSet() const
 	{
 		return EvaluationContextStack.Last().GetNamedSet();
 	}

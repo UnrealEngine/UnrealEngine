@@ -36,7 +36,7 @@ namespace UE::UAF::Tests
 			return Map != nullptr ? Map->Find(Name) : nullptr;
 		}
 
-		FValueBundleHeap MakeLocalBundle(const FAttributeNamedSet& NamedSet)
+		FValueBundleHeap MakeLocalBundle(const FNamedSetSchema& NamedSet)
 		{
 			FValueBundleHeap Bundle(NamedSet);
 			Bundle.SetValueSpace(FValueSpace(EValueSpaceType::Local));
@@ -48,7 +48,7 @@ namespace UE::UAF::Tests
 		// that transformer, so every type has to be exercised.
 		template <typename AttributeType>
 		void CheckLayerRetainsBaseOnlyValue(
-			const FAttributeNamedSet& NamedSet,
+			const FNamedSetSchema& NamedSet,
 			const AttributeType& BaseValueA,
 			const AttributeType& LayerValueA,
 			const AttributeType& BaseValueB,
@@ -108,9 +108,9 @@ namespace UE::UAF::Tests
 		SetBinding->AddBoneToSet(TEXT("Root"), SetAGuid);
 
 		const UUAFAttributeSchema* Schema = SetBinding->GetOrAddAttributeSchema(nullptr);
-		const FAttributeNamedSet* SetAPtr = Schema->FindNamedSet(TEXT("SetA"));
+		const FNamedSetSchema* SetAPtr = Schema->FindNamedSet(TEXT("SetA"));
 		REQUIRE_MESSAGE("SetA should be valid", SetAPtr != nullptr);
-		const FAttributeNamedSet& SetA = *SetAPtr;
+		const FNamedSetSchema& SetA = *SetAPtr;
 
 		// Unbound maps are keyed by name alone, so they do not need to be declared in the set
 

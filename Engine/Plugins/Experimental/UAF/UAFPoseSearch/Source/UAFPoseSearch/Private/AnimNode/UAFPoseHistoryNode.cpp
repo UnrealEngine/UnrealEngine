@@ -93,8 +93,8 @@ private:
 
 	const TBoundValueMap<FBoneTransformAnimationAttribute>* DefaultBoneTransforms;
 	const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms;
-	const FAttributeTypedSet* DefaultBoneSet = nullptr;
-	const FAttributeTypedSet* BoneSet = nullptr;
+	const FTypedSetSchema* DefaultBoneSet = nullptr;
+	const FTypedSetSchema* BoneSet = nullptr;
 
 	TArray<uint8, TInlineAllocator<256, TMemStackAllocator<>>> ComponentSpaceFlags;
 	TArray<FTransform, TInlineAllocator<256, TMemStackAllocator<>>> ComponentSpaceTransforms;
@@ -182,7 +182,7 @@ void FUAFHistoryCollectorPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Ev
 
 				if (BoundCurves != nullptr)
 				{
-					const FAttributeTypedSet& CurvesTypedSet = BoundCurves->GetTypedSet();
+					const FTypedSetSchema& CurvesTypedSet = BoundCurves->GetTypedSet();
 					if (const FAttributeBindingIndex CurveBindingIndex = CurvesTypedSet.FindBindingIndex(CurveName))
 					{
 						// This is a known, bound curve

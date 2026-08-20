@@ -222,8 +222,8 @@ namespace UE::UAF
 			// If the sequence has root motion enabled, extract it into its own attribute
 			if (AnimSequence->HasRootMotion())
 			{
-				const FAttributeNamedSet& NamedSet = ValueBundle.GetNamedSet();
-				if (const FAttributeTypedSet* AttributeTypedSet = NamedSet.FindTypedSet<FTransformAnimationAttribute>())
+				const FNamedSetSchema& NamedSet = ValueBundle.GetNamedSet();
+				if (const FTypedSetSchema* AttributeTypedSet = NamedSet.FindTypedSet<FTransformAnimationAttribute>())
 				{
 					// AttributeName: RootMotionDelta
 					if (const FAttributeSetIndex SetIndex = AttributeTypedSet->FindIndex(UE::Anim::IAnimRootMotionProvider::AttributeName))

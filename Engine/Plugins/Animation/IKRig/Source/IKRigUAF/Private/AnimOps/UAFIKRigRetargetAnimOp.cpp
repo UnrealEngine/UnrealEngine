@@ -8,7 +8,7 @@
 #include "ReferencePose.h"
 #include "Retargeter/IKRetargeter.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
-#include "UAF/Attributes/AttributeTypedSet.h"
+#include "UAF/Attributes/TypedSetSchema.h"
 #include "UAF/Attributes/EngineAttributes.h"
 
 namespace UE::UAF
@@ -26,8 +26,8 @@ namespace UE::UAF
 				return;
 			}
 
-			const FAttributeTypedSet& InputSet = Input->GetTypedSet();
-			const FAttributeTypedSet& OutputSet = Output->GetTypedSet();
+			const FTypedSetSchema& InputSet = Input->GetTypedSet();
+			const FTypedSetSchema& OutputSet = Output->GetTypedSet();
 
 			const int32 NumValues = FMath::Min(Input->Num(), InputSet.Num());
 			for (int32 Index = 0; Index < NumValues; ++Index)
@@ -58,8 +58,8 @@ namespace UE::UAF
 		const USkeletalMesh* InSourceMesh,
 		const FReferenceSkeleton& InSourceRefSkeleton,
 		const USkeletalMesh* InTargetMesh,
-		const FAttributeNamedSet& InSourceNamedSet,
-		const FAttributeNamedSet& InTargetNamedSet)
+		const FNamedSetSchema& InSourceNamedSet,
+		const FNamedSetSchema& InTargetNamedSet)
 	{
 		if (JoinCache.IsBuiltFor(InSourceMesh, InTargetMesh, InSourceNamedSet, InTargetNamedSet))
 		{
@@ -75,7 +75,7 @@ namespace UE::UAF
 			JoinCache.bBuildFailed = bFailed;
 		};
 
-		const FAttributeTypedSet* TargetBoneSet = InTargetNamedSet.FindTypedSet<FBoneTransformAnimationAttribute>();
+		const FTypedSetSchema* TargetBoneSet = InTargetNamedSet.FindTypedSet<FBoneTransformAnimationAttribute>();
 		if (TargetBoneSet == nullptr)
 		{
 			// No target bones to write, pass the pose through untouched
@@ -83,7 +83,7 @@ namespace UE::UAF
 			return false;
 		}
 
-		const FAttributeTypedSet* SourceBoneSet = InSourceNamedSet.FindTypedSet<FBoneTransformAnimationAttribute>();
+		const FTypedSetSchema* SourceBoneSet = InSourceNamedSet.FindTypedSet<FBoneTransformAnimationAttribute>();
 		const int32 NumSourceBones = SourceBoneSet != nullptr ? SourceBoneSet->Num() : 0;
 		if (NumSourceBones == 0)
 		{
@@ -203,7 +203,7 @@ namespace UE::UAF
 		}
 
 		const FPoseValueBundle& InputPose = InputRef->Get();
-		const FAttributeNamedSet& InputNamedSet = InputPose.GetNamedSet();
+		const FNamedSetSchema& InputNamedSet = InputPose.GetNamedSet();
 
 		// The retargeter consumes local-space bones, anything else passes through untouched
 		const FValueSpace InputSpace = InputPose.GetValueSpace();
@@ -221,7 +221,7 @@ namespace UE::UAF
 
 		const FUAFAnimOpValueEvaluationContext& Context = Evaluator.GetActiveEvaluationContext();
 		const USkeletalMesh* TargetMesh = Context.GetSkeletalMesh();
-		const FAttributeNamedSet& TargetNamedSet = Context.GetNamedSet();
+		const FNamedSetSchema& TargetNamedSet = Context.GetNamedSet();
 
 		if (SourceRefSkeleton == nullptr || TargetMesh == nullptr || Retargeter == nullptr)
 		{
@@ -267,7 +267,7 @@ namespace UE::UAF
 		InputCurveValues.Reset();
 		if (const TBoundValueMap<FFloatAnimationAttribute>* InputCurves = InputPose.FindFloatCurves())
 		{
-			const FAttributeTypedSet& CurveSet = InputCurves->GetTypedSet();
+			const FTypedSetSchema& CurveSet = InputCurves->GetTypedSet();
 			const int32 NumCurves = FMath::Min(InputCurves->Num(), CurveSet.Num());
 			for (int32 CurveIndex = 0; CurveIndex < NumCurves; ++CurveIndex)
 			{

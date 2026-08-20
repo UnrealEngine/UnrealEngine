@@ -23,7 +23,7 @@ namespace UE::UAF
 	{
 	}
 
-	FValueBundle::FValueBundle(const FAttributeNamedSet& InNamedSet, FReallocFun InReallocFun)
+	FValueBundle::FValueBundle(const FNamedSetSchema& InNamedSet, FReallocFun InReallocFun)
 		: NamedSet(&InNamedSet)
 		, BoundMaps(InNamedSet, InReallocFun)
 		, UnboundMaps(InReallocFun)
@@ -121,7 +121,7 @@ namespace UE::UAF
 		{
 			for (auto It = NamedSet->CreateTypedSetIterator(); It; ++It)
 			{
-				const FAttributeTypedSet& TypedSet = *It;
+				const FTypedSetSchema& TypedSet = *It;
 
 				// By default, attributes map to values of their type
 				const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo(TypedSet.GetType());

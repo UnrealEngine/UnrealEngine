@@ -218,7 +218,7 @@ namespace UE::UAF
 			const UUAFBlendProfile::FSkeletonBoneWeightArray& ProfileBoneWeights = BlendProfile->GetSkeletonBoneWeights();
 			BoneWeightsMap->FillWithValue(FFloatAnimationAttribute{ GlobalEasedWeightB });
 
-			const FAttributeTypedSet* BoneTransforms = Evaluator.GetActiveNamedSet().FindTypedSet<FBoneTransformAnimationAttribute>();
+			const FTypedSetSchema* BoneTransforms = Evaluator.GetActiveNamedSet().FindTypedSet<FBoneTransformAnimationAttribute>();
 			const FReferenceSkeleton& RefSkeleton = BlendProfile->GetSkeleton()->GetReferenceSkeleton();
 				
 			if (BlendProfile->GetType() == EUAFBlendProfileType::TimeFactor)

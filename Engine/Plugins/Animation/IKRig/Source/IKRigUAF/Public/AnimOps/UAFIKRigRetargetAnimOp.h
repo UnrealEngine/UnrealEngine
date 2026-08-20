@@ -4,8 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "UAF/AnimOps/UAFRetargetMethodDesc.h"
-#include "UAF/Attributes/AttributeNamedSet.h"
-#include "UAF/Attributes/AttributeTypedSet.h"
+#include "UAF/Attributes/NamedSetSchema.h"
+#include "UAF/Attributes/TypedSetSchema.h"
 #include "UAF/ValueRuntime/PoseValueBundle.h"
 #include "Retargeter/IKRetargetProcessor.h"
 #include "Retargeter/IKRetargetProfile.h"
@@ -58,15 +58,15 @@ namespace UE::UAF
 			TWeakObjectPtr<const USkeletalMesh> SourceMesh;
 			TWeakObjectPtr<const USkeletalMesh> TargetMesh;
 			// Named sets are schema-owned and never null, pointer identity is the comparison
-			const FAttributeNamedSet* SourceNamedSet = nullptr;
-			const FAttributeNamedSet* TargetNamedSet = nullptr;
+			const FNamedSetSchema* SourceNamedSet = nullptr;
+			const FNamedSetSchema* TargetNamedSet = nullptr;
 
 			// Set when the last build for the stamped pairing failed, so an unusable pairing is not
 			// rebuilt every frame
 			bool bBuildFailed = false;
 
 			[[nodiscard]] bool IsBuiltFor(const USkeletalMesh* InSourceMesh, const USkeletalMesh* InTargetMesh,
-				const FAttributeNamedSet& InSourceNamedSet, const FAttributeNamedSet& InTargetNamedSet) const
+				const FNamedSetSchema& InSourceNamedSet, const FNamedSetSchema& InTargetNamedSet) const
 			{
 				// Callers guarantee non-null meshes, so a stale weak pointer resolves to null and never matches
 				return SourceMesh.Get() == InSourceMesh && TargetMesh.Get() == InTargetMesh
@@ -75,8 +75,8 @@ namespace UE::UAF
 		};
 
 		bool RefreshJoinCache(const USkeletalMesh* InSourceMesh, const FReferenceSkeleton& InSourceRefSkeleton,
-			const USkeletalMesh* InTargetMesh, const FAttributeNamedSet& InSourceNamedSet,
-			const FAttributeNamedSet& InTargetNamedSet);
+			const USkeletalMesh* InTargetMesh, const FNamedSetSchema& InSourceNamedSet,
+			const FNamedSetSchema& InTargetNamedSet);
 		void GatherSourcePose(const FReferenceSkeleton& InSourceRefSkeleton, const FPoseValueBundle& InInputPose);
 		void WriteRetargetedPose(const TArray<FTransform>& InTargetGlobalPose, FPoseValueBundle& OutPose) const;
 

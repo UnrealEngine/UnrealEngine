@@ -104,7 +104,7 @@ namespace UE::UAF::Tests
 
 		// Bound value map collection
 		{
-			const FAttributeNamedSet* FullBodySet = Schema->FindNamedSet(TEXT("FullBody"));
+			const FNamedSetSchema* FullBodySet = Schema->FindNamedSet(TEXT("FullBody"));
 			REQUIRE_MESSAGE("FullBody named set should be valid", FullBodySet != nullptr);
 
 			FBoundMapCollectionHeap Collection0(*FullBodySet);
@@ -953,7 +953,7 @@ PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 
 		// Bound value map collection
 		{
-			const FAttributeNamedSet* FullBodySet = Schema->FindNamedSet(TEXT("FullBody"));
+			const FNamedSetSchema* FullBodySet = Schema->FindNamedSet(TEXT("FullBody"));
 			REQUIRE_MESSAGE("FullBody named set should be valid", FullBodySet != nullptr);
 
 			FBoundMapCollectionHeap Collection0(*FullBodySet);

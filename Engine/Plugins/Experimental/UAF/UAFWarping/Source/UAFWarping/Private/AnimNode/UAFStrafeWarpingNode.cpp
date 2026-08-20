@@ -47,7 +47,7 @@ struct FUAFStrafeWarpingUtils
 		return Dot >= 0 ? Angle : -Angle;
 	}
 
-	static bool IsBoneChildOf(FAttributeSetIndex ChildIndex, FAttributeSetIndex ParentIndex, const FAttributeTypedSet& BoneSet)
+	static bool IsBoneChildOf(FAttributeSetIndex ChildIndex, FAttributeSetIndex ParentIndex, const FTypedSetSchema& BoneSet)
 	{
 		if (!ParentIndex.IsValid())
 		{
@@ -83,7 +83,7 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpRootMotion(FUAFAnimOpValueEvaluator& Eva
 
 	FPoseValueBundle& ValueBundle = InputRef->GetMutable();
 
-	const FAttributeTypedSet* AttributeTypedSet = ValueBundle.GetNamedSet().FindTypedSet<FTransformAnimationAttribute>();
+	const FTypedSetSchema* AttributeTypedSet = ValueBundle.GetNamedSet().FindTypedSet<FTransformAnimationAttribute>();
 	if (!AttributeTypedSet)
 	{
 		UE_LOGF(LogAnimNextWarping, Error, "FUAFStrafeWarpingPostAnimOp::DoWarpRootMotion, AttributeTypedSet not found");
@@ -263,7 +263,7 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpRootMotion(FUAFAnimOpValueEvaluator& Eva
 #endif // ENABLE_VISUAL_LOG && ENABLE_ANIM_DEBUG
 }
 
-void FUAFStrafeWarpingPostAnimOp::InitializeSpineData(TArrayView<FSpineBoneData> OutSpineBoneData, const TArray<FName>& SpineBoneNames, const FAttributeTypedSet& BoneSet)
+void FUAFStrafeWarpingPostAnimOp::InitializeSpineData(TArrayView<FSpineBoneData> OutSpineBoneData, const TArray<FName>& SpineBoneNames, const FTypedSetSchema& BoneSet)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(FStrafeWarpingNode_InitializeSpineData);
 
@@ -357,7 +357,7 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpPose(FUAFAnimOpValueEvaluator& Evaluator
 		return;
 	}
 
-	const FAttributeTypedSet& BoneSet = ComponentSpaceBoneTransforms->GetTypedSet();
+	const FTypedSetSchema& BoneSet = ComponentSpaceBoneTransforms->GetTypedSet();
 
 	const float RootOffset = FMath::UnwindRadians(OrientationAngleForPoseWarpRad * SharedData->DistributedBoneOrientationAlpha);
 

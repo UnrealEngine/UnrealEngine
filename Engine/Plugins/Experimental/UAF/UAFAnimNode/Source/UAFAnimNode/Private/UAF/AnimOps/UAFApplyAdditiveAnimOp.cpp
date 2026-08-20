@@ -139,7 +139,7 @@ namespace UE::UAF
 				// Bone transforms weights
 				if (const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneMap = Cast<FBoneTransformAnimationAttribute>(It.GetMap()))
 				{
-					const FAttributeTypedSet& BoneSet =BoneMap->GetTypedSet();
+					const FTypedSetSchema& BoneSet =BoneMap->GetTypedSet();
 					const int32 NumBonesInSet = BoneMap->Num();
 
 					check(BlendMask->GetSkeletonBoneWeights().Num() >= NumBonesInSet);
@@ -167,7 +167,7 @@ namespace UE::UAF
 					SetWeights->FillWithValue(FFloatAnimationAttribute{ 0.0f });
 				
 					// Curves
-					const FAttributeTypedSet& FloatSet = FloatMap->GetTypedSet();
+					const FTypedSetSchema& FloatSet = FloatMap->GetTypedSet();
 					CurveMaskWeights.ForEachElement([&FloatSet, SetWeights, ActiveAdditiveWeight = AdditiveWeight](const UE::Anim::FCurveElement& Curve)
 						{
 							const FAttributeSetIndex SetIndex = FloatSet.FindIndex(Curve.Name);
@@ -191,7 +191,7 @@ namespace UE::UAF
 				{
 					SetWeights->FillWithValue(FFloatAnimationAttribute{ 0.0f });
 
-					const FAttributeTypedSet& TypedSet = It.GetMap()->GetTypedSet();
+					const FTypedSetSchema& TypedSet = It.GetMap()->GetTypedSet();
 					for (const FBlendProfileStandaloneCachedData::FMaskedAttributeWeight& AttributeWeight : AttributeMaskWeights)
 					{
 						const FAttributeSetIndex SetIndex = TypedSet.FindIndex(AttributeWeight.Attribute.GetName());

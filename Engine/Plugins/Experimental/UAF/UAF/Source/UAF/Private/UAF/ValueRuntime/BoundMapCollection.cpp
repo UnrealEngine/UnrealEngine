@@ -42,7 +42,7 @@ namespace UE::UAF
 		Other.MapCapacity = 0;
 	}
 
-	FBoundMapCollection::FBoundMapCollection(const FAttributeNamedSet& InNamedSet, FReallocFun InReallocFun)
+	FBoundMapCollection::FBoundMapCollection(const FNamedSetSchema& InNamedSet, FReallocFun InReallocFun)
 		: NamedSet(&InNamedSet)
 		, ReallocFun(InReallocFun)
 	{
@@ -119,12 +119,12 @@ namespace UE::UAF
 		return MapCount == 0;
 	}
 
-	const FAttributeNamedSet& FBoundMapCollection::GetNamedSet() const
+	const FNamedSetSchema& FBoundMapCollection::GetNamedSet() const
 	{
 		return *NamedSet;
 	}
 
-	void FBoundMapCollection::Reset(const FAttributeNamedSet& InNamedSet)
+	void FBoundMapCollection::Reset(const FNamedSetSchema& InNamedSet)
 	{
 		// Free our maps but retain the arrays that contains them
 		for (int32 MapIndex = 0; MapIndex < MapCount; ++MapIndex)
@@ -179,7 +179,7 @@ namespace UE::UAF
 
 	FBoundValueMap* FBoundMapCollection::Add(const FAttributeMappingKey& MappingKey)
 	{
-		const FAttributeTypedSet* TypedSet = NamedSet->FindTypedSet(MappingKey.GetAttributeType());
+		const FTypedSetSchema* TypedSet = NamedSet->FindTypedSet(MappingKey.GetAttributeType());
 		if (TypedSet == nullptr)
 		{
 			// Unknown attribute type, it isn't contained within our named set

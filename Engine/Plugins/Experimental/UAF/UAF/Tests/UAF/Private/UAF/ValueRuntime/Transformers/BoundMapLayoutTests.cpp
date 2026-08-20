@@ -20,15 +20,15 @@ namespace UE::UAF::Tests
 		// Builds a map the way a transformer does, but with the value type and the layout supplied separately
 		// so a test can deliberately mismatch them.
 		template <typename LayoutType>
-		FBoundValueMap* MakeBoundMapWithLayout(const FAttributeTypedSet& TypedSet, UScriptStruct* ReportedValueType, FReallocFun Allocator)
+		FBoundValueMap* MakeBoundMapWithLayout(const FTypedSetSchema& TypedSet, UScriptStruct* ReportedValueType, FReallocFun Allocator)
 		{
 			return MakeBoundValueMap<LayoutType>(FBoundValueMap::FConstructArgs(TypedSet, ReportedValueType, Allocator));
 		}
 
 		template <typename AttributeType>
-		void CheckLayoutAccepted(const FAttributeNamedSet& NamedSet, FReallocFun Allocator)
+		void CheckLayoutAccepted(const FNamedSetSchema& NamedSet, FReallocFun Allocator)
 		{
-			const FAttributeTypedSet* TypedSet = NamedSet.FindTypedSet<AttributeType>();
+			const FTypedSetSchema* TypedSet = NamedSet.FindTypedSet<AttributeType>();
 			REQUIRE_MESSAGE(FString::Format(TEXT("Typed set for {0} should be valid"), { *GetNameSafe(AttributeType::StaticStruct()) }), TypedSet != nullptr);
 
 			FBoundValueMap* Map = MakeBoundMapWithLayout<AttributeType>(*TypedSet, AttributeType::StaticStruct(), Allocator);
@@ -44,9 +44,9 @@ namespace UE::UAF::Tests
 		// transformer produces when its MakeBoundValueMap template argument does not match the type it is transforming,
 		// then checks the validator rejects it.
 		template <typename AttributeType, typename LayoutType>
-		void CheckMismatchedLayoutRejected(const FAttributeNamedSet& NamedSet, FReallocFun Allocator)
+		void CheckMismatchedLayoutRejected(const FNamedSetSchema& NamedSet, FReallocFun Allocator)
 		{
-			const FAttributeTypedSet* TypedSet = NamedSet.FindTypedSet<AttributeType>();
+			const FTypedSetSchema* TypedSet = NamedSet.FindTypedSet<AttributeType>();
 			REQUIRE_MESSAGE(FString::Format(TEXT("Typed set for {0} should be valid"), { *GetNameSafe(AttributeType::StaticStruct()) }), TypedSet != nullptr);
 
 			FBoundValueMap* Map = MakeBoundMapWithLayout<LayoutType>(*TypedSet, AttributeType::StaticStruct(), Allocator);
@@ -109,7 +109,7 @@ namespace UE::UAF::Tests
 		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("TransformB"), INDEX_NONE, NAME_None, FTransformAnimationAttribute::StaticStruct()), SetAGuid);
 
 		const UUAFAttributeSchema* Schema = SetBinding->GetOrAddAttributeSchema(nullptr);
-		const FAttributeNamedSet* SetA = Schema->FindNamedSet(TEXT("SetA"));
+		const FNamedSetSchema* SetA = Schema->FindNamedSet(TEXT("SetA"));
 		REQUIRE_MESSAGE("SetA should be valid", SetA != nullptr);
 
 		FReallocFun Allocator = &FAllocatorTypeTrait<FDefaultAllocator>::Realloc;
@@ -129,7 +129,7 @@ namespace UE::UAF::Tests
 		{
 			INFO("MatchingBoneTransformLayout");
 
-			const FAttributeTypedSet* BoneSet = SetA->FindTypedSet<FBoneTransformAnimationAttribute>();
+			const FTypedSetSchema* BoneSet = SetA->FindTypedSet<FBoneTransformAnimationAttribute>();
 			REQUIRE_MESSAGE("Bone typed set should be valid", BoneSet != nullptr);
 
 			for (EBoneTransformType TransformType : AllBoneTransformTypes())

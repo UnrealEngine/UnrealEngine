@@ -7,8 +7,8 @@
 #include "Rigs/RigHierarchy.h"
 #include "UAFInputPoseValueBundleDataSource.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonLabelBinding.h"
-#include "UAF/Attributes/AttributeNamedSet.h"
-#include "UAF/Attributes/AttributeTypedSet.h"
+#include "UAF/Attributes/NamedSetSchema.h"
+#include "UAF/Attributes/TypedSetSchema.h"
 #include "UAF/ValueRuntime/PoseValueBundle.h"
 #include "Units/RigUnitContext.h"
 
@@ -31,7 +31,7 @@ namespace UE::UAF::ControlRig::Private
 	struct FActiveSetAttribute
 	{
 		FName Name;
-		const FAttributeTypedSet* TypedSet = nullptr;
+		const FTypedSetSchema* TypedSet = nullptr;
 		FAttributeSetIndex SetIndex;
 
 		bool IsValid() const { return SetIndex.IsValid(); }
@@ -63,7 +63,7 @@ namespace UE::UAF::ControlRig::Private
 			return FActiveSetAttribute();
 		}
 
-		const FAttributeNamedSet* NamedSet = InputPoseDataSource->GetActiveNamedSet();
+		const FNamedSetSchema* NamedSet = InputPoseDataSource->GetActiveNamedSet();
 		if (!NamedSet)
 		{
 			return FActiveSetAttribute();
@@ -71,7 +71,7 @@ namespace UE::UAF::ControlRig::Private
 
 		const UScriptStruct* LabelType = LabelReferenceBinding.LabelRequiredType;
 		// TODO: Const-ify args to FindTypedSet
-		const FAttributeTypedSet* TypedSet = NamedSet->FindTypedSet(const_cast<UScriptStruct*>(LabelType));
+		const FTypedSetSchema* TypedSet = NamedSet->FindTypedSet(const_cast<UScriptStruct*>(LabelType));
 		if (!TypedSet)
 		{
 			return FActiveSetAttribute();
@@ -122,8 +122,8 @@ namespace UE::UAF::ControlRig::Private
 		}
 
 		// Binding indices are only comparable within the schema they were baked into.
-		const FAttributeTypedSet& AttributeTypedSet = BoundValues->GetTypedSet();
-		if (AttributeTypedSet.GetSchema() != ActiveAttribute.TypedSet->GetSchema())
+		const FTypedSetSchema& AttributeTypedSet = BoundValues->GetTypedSet();
+		if (AttributeTypedSet.GetAttributeSchema() != ActiveAttribute.TypedSet->GetAttributeSchema())
 		{
 			return false;
 		}

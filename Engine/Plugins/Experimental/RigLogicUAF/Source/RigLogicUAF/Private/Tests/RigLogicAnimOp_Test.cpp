@@ -30,8 +30,8 @@
 #include "UAF/AbstractSkeleton/AbstractSkeletonLabelBinding.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetCollection.h"
 #include "UAF/AnimOpCore/UAFAnimOpValueEvaluator.h"
-#include "UAF/Attributes/AttributeNamedSet.h"
-#include "UAF/Attributes/AttributeTypedSet.h"
+#include "UAF/Attributes/NamedSetSchema.h"
+#include "UAF/Attributes/TypedSetSchema.h"
 #include "UAF/Attributes/EngineAttributes.h"
 #include "UAF/ValueRuntime/AttributeMappingKey.h"
 #include "UAF/ValueRuntime/PoseValueBundle.h"
@@ -288,7 +288,7 @@ namespace UE::UAF::Tests
 			return Result;
 		}
 
-		const FAttributeTypedSet& TypedSet = FloatCurves->GetTypedSet();
+		const FTypedSetSchema& TypedSet = FloatCurves->GetTypedSet();
 
 		const int32 Num = FloatCurves->Num();
 		const FFloatAnimationAttribute* CurveData = FloatCurves->GetData();
@@ -304,7 +304,7 @@ namespace UE::UAF::Tests
 	{
 		if (TBoundValueMap<FFloatAnimationAttribute>* FloatCurves = Bundle.FindFloatCurves())
 		{
-			const FAttributeTypedSet& TypedSet = FloatCurves->GetTypedSet();
+			const FTypedSetSchema& TypedSet = FloatCurves->GetTypedSet();
 			{
 				const FAttributeSetIndex Index = TypedSet.FindIndex(CurveName);
 				if (Index.IsValid())
@@ -407,7 +407,7 @@ namespace UE::UAF::Tests
 		void CacheDNAJointMapping()
 		{
 			DNAJointToSetIndex.Reset();
-			const FAttributeTypedSet* BoneTypedSet = Evaluator->GetActiveNamedSet().FindTypedSet(FBoneTransformAnimationAttribute::StaticStruct());
+			const FTypedSetSchema* BoneTypedSet = Evaluator->GetActiveNamedSet().FindTypedSet(FBoneTransformAnimationAttribute::StaticStruct());
 			if (BoneTypedSet == nullptr)
 			{
 				return;
@@ -657,7 +657,7 @@ bool FRigLogicAnimOp_Evaluate_WritesNoNaN::RunTest(const FString&)
 	if (BoneTransforms != nullptr)
 	{
 		const int32 Num = BoneTransforms->Num();
-		const FAttributeTypedSet& TypedSet = BoneTransforms->GetTypedSet();
+		const FTypedSetSchema& TypedSet = BoneTransforms->GetTypedSet();
 		for (FAttributeSetIndex BoneIndex(0); BoneIndex < Num; ++BoneIndex)
 		{
 			if (BoneTransforms->GetValue(BoneIndex).Value.ContainsNaN())

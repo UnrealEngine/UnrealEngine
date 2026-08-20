@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "UAF/Attributes/AttributeTypedSet.h"
+#include "UAF/Attributes/TypedSetSchema.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
@@ -34,8 +34,8 @@ public:
 	UE::UAF::FPoseValueBundle* GetPoseValueBundle() { return Pose; }
 
 	// The named set the current evaluation is running with, owned by the schema it was baked into.
-	void SetActiveNamedSet(const UE::UAF::FAttributeNamedSet& InActiveNamedSet) { ActiveNamedSet = &InActiveNamedSet; }
-	const UE::UAF::FAttributeNamedSet* GetActiveNamedSet() const { return ActiveNamedSet; }
+	void SetActiveNamedSet(const UE::UAF::FNamedSetSchema& InActiveNamedSet) { ActiveNamedSet = &InActiveNamedSet; }
+	const UE::UAF::FNamedSetSchema* GetActiveNamedSet() const { return ActiveNamedSet; }
 
 	// The label binding the current evaluation is running with, used by rig units to resolve abstract labels.
 	void SetLabelBinding(const UAbstractSkeletonLabelBinding* InLabelBinding) { LabelBinding = InLabelBinding; }
@@ -51,7 +51,7 @@ public:
 private:
 	// Owned by the evaluation context that piped them in, only valid for the duration of a single evaluation.
 	UE::UAF::FPoseValueBundle* Pose = nullptr;
-	const UE::UAF::FAttributeNamedSet* ActiveNamedSet = nullptr;
+	const UE::UAF::FNamedSetSchema* ActiveNamedSet = nullptr;
 
 	UPROPERTY(Transient)
 	TObjectPtr<const UAbstractSkeletonLabelBinding> LabelBinding;

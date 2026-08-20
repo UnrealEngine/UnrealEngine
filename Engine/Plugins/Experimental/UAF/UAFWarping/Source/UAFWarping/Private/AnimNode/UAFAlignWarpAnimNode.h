@@ -9,7 +9,7 @@
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
 #include "UAF/AnimNodeCore/IUAFNodeComponentCache.h"
-#include "UAF/Attributes/AttributeTypedSet.h"
+#include "UAF/Attributes/TypedSetSchema.h"
 #include "UAF/PoseAttribute/UAFPoseAttributeRequest.h"
 #include "UAF/PoseAttribute/UAFPoseAttributeRequestComponent.h"
 #include "UAF/Notify/UAFSpawnModifierNotifyState.h"

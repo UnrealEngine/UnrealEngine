@@ -42,7 +42,7 @@ namespace UE::UAF::ControlRig::Tests
 	{
 		// The schema owns the memory of every named and typed set the fixture hands out.
 		TStrongObjectPtr<UUAFAttributeSchema> Schema;
-		const FAttributeNamedSet* UpperBodySet = nullptr;
+		const FNamedSetSchema* UpperBodySet = nullptr;
 
 		UAbstractSkeletonLabelCollection* LabelCollection = nullptr;
 		UAbstractSkeletonLabelBinding* LabelBinding = nullptr;
