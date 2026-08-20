@@ -9,6 +9,7 @@
 
 #include "SceneGraphUtil.h"
 
+#include "EngineDefines.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "ShowFlags.h"
 #include "SceneView.h"
@@ -22,6 +23,16 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EntityPrefabThumbnailRenderer)
 
 DEFINE_LOG_CATEGORY_STATIC(LogEntityPrefabThumbnailRenderer, Log, All);
+
+namespace EntityPrefabThumbnailRendererLocals
+{
+	bool AreBoundsUsableForThumbnail(const FBoxSphereBounds& Bounds)
+	{
+		return FMath::IsFinite(Bounds.SphereRadius)
+			&& Bounds.SphereRadius > 0.0
+			&& Bounds.SphereRadius <= HALF_WORLD_MAX;
+	}
+}
 
 UEntityPrefabThumbnailRenderer::UEntityPrefabThumbnailRenderer(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -67,7 +78,7 @@ bool UEntityPrefabThumbnailRenderer::CanVisualizeAsset(UObject* Object)
 	// the class icon rather than attempting a 3D render that would crash in CreateView.
 	FBoxSphereBounds Bounds(ForceInitToZero);
 	const bool bHasGeometry = UE::SceneGraphUtil::GetEntityBounds(DefaultObject, Bounds);
-	return bHasGeometry && FMath::IsFinite(Bounds.SphereRadius) && Bounds.SphereRadius > 0.0f;
+	return bHasGeometry && EntityPrefabThumbnailRendererLocals::AreBoundsUsableForThumbnail(Bounds);
 }
 
 void UEntityPrefabThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uint32 Width, uint32 Height, FRenderTarget* RenderTarget, FCanvas* Canvas, bool bAdditionalViewFamily)
@@ -202,13 +213,16 @@ void FEntityPrefabThumbnailScene::CreatePreviewEntity()
 
 	if (verse::transform_component* TransformComponent = UE::SceneGraphAPI::GetOrCreateComponentByType<verse::transform_component>(Entity))
 	{
-		FBoxSphereBounds Bounds;
-		UE::SceneGraphUtil::GetEntityBounds(Entity, Bounds);
-		const float BoundsZOffset = GetBoundsZOffset(Bounds);
-		const FVector Delta = FVector(0, 0, BoundsZOffset) - Bounds.Origin;
-		FTransform NewGlobalTransform = TransformComponent->GetGlobalFTransform();
-		NewGlobalTransform.SetTranslation(NewGlobalTransform.GetTranslation() + Delta);
-		UE::SceneGraphAPI::SetGlobalTransformOnComponent(TransformComponent, NewGlobalTransform);
+		FBoxSphereBounds Bounds(ForceInitToZero);
+		if (UE::SceneGraphUtil::GetEntityBounds(Entity, Bounds)
+			&& EntityPrefabThumbnailRendererLocals::AreBoundsUsableForThumbnail(Bounds))
+		{
+			const float BoundsZOffset = GetBoundsZOffset(Bounds);
+			const FVector Delta = FVector(0, 0, BoundsZOffset) - Bounds.Origin;
+			FTransform NewGlobalTransform = TransformComponent->GetGlobalFTransform();
+			NewGlobalTransform.SetTranslation(NewGlobalTransform.GetTranslation() + Delta);
+			UE::SceneGraphAPI::SetGlobalTransformOnComponent(TransformComponent, NewGlobalTransform);
+		}
 	}
 }
 
@@ -217,20 +231,20 @@ void FEntityPrefabThumbnailScene::GetViewMatrixParameters(const float InFOVDegre
 	const float HalfFOVRadians = FMath::DegreesToRadians<float>(InFOVDegrees) * 0.5f;
 
 	FBoxSphereBounds Bounds(ForceInitToZero);
+	bool bValidBounds = false;
 	if (ensureMsgf(CurrentEntity.IsValid(), TEXT("Entity invalid, FEntityPrefabThumbnailScene::SetPrefab was expected to be called prior to GetViewMatrixParameters")))
 	{
-		UE::SceneGraphUtil::GetEntityBounds(CurrentEntity.Get(), Bounds);
+		bValidBounds = UE::SceneGraphUtil::GetEntityBounds(CurrentEntity.Get(), Bounds);
 	}
 
-	// Guard against degenerate bounds (e.g. entities with no renderable geometry).
-	// CanVisualizeAsset filters the common case, but a bounded component may still
-	// produce zero or infinite bounds if its mesh asset is not set.
-	if (!FMath::IsFinite(Bounds.SphereRadius) || Bounds.SphereRadius <= 0.0f)
+	if (!bValidBounds || !EntityPrefabThumbnailRendererLocals::AreBoundsUsableForThumbnail(Bounds))
 	{
 		UE_LOGF(LogEntityPrefabThumbnailRenderer, Warning,
-			"Entity prefab '%ls' has degenerate bounds (SphereRadius=%f). Using fallback zoom distance for thumbnail.",
+			"Entity prefab '%ls' has unusable bounds (SphereRadius=%f). Using fallback zoom distance for thumbnail.",
 			*GetNameSafe(CurrentPrefab.Get()), Bounds.SphereRadius);
-		Bounds.SphereRadius = 50.0f;
+
+		constexpr double FallbackRadius = 50.0;
+		Bounds = FBoxSphereBounds(FVector::ZeroVector, FVector(FallbackRadius), FallbackRadius);
 	}
 
 	const float HalfMeshSize = static_cast<float>(Bounds.SphereRadius * 1.15);

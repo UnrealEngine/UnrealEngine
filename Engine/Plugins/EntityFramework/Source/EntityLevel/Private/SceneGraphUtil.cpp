@@ -315,8 +315,16 @@ bool UE::SceneGraphUtil::GetEntityBounds(TNotNull<const verse::entity*> EntityIn
 			Box += TransformComponent->GetGlobalFTransform().GetLocation();
 		}
 	}
+
+	if (Box.IsValid == 0)
+	{
+		// FBox leaves Min/Max uninitialized when IsValid == 0
+		OutBounds = FBoxSphereBounds(ForceInitToZero);
+		return false;
+	}
+
 	OutBounds = Box;
-	return Box.IsValid != 0;
+	return true;
 }
 
 bool UE::SceneGraphUtil::CanCreatePrefabFromEntity(TNotNull<const verse::entity*> Entity)
