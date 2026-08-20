@@ -1398,6 +1398,20 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 		// resolvable at link time.
 		`-DLLVM_ENABLE_PER_TARGET_RUNTIME_DIR=ON`,
 
+		// Pin the install library directory that compiler-rt would otherwise
+		// derive from LLVM_ENABLE_PER_TARGET_RUNTIME_DIR. base-config-ix.cmake
+		// publishes COMPILER_RT_INSTALL_LIBRARY_DIR through a plain
+		// set(... CACHE PATH ...), which writes a value only when the cache entry is
+		// absent, so the directory is fixed by whatever the flag happened to be on
+		// the very first configure of a build tree and no later reconfigure can
+		// change it. A tree whose cache holds the non-per-target value therefore
+		// installs into lib/<os>/<triple>, because get_compiler_rt_install_dir still
+		// appends the triple to it, and the runtimes land somewhere deploy does not
+		// look for them. Passing the value on the command line overrides the cache,
+		// which makes the install layout a function of these arguments alone and
+		// spares an existing build tree from having to be wiped.
+		`-DCOMPILER_RT_INSTALL_LIBRARY_DIR:PATH=lib`,
+
 		// Build all compiler-rt sanitizer libraries.
 		"-DCOMPILER_RT_BUILD_SANITIZERS=ON",
 		"-DCOMPILER_RT_SANITIZERS_TO_BUILD=all",
