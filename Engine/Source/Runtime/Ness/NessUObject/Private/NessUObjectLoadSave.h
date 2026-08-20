@@ -10,6 +10,7 @@
 #include "NessLoadMember.h"
 #include "NessRead.h"
 #include "NessSave.h"
+#include "NessUObjectPacketInternal.h"
 #include "NessUObjectRuntime.h"
 #include "StructUtils/PropertyBag.h"
 
@@ -43,6 +44,8 @@ inline constexpr uint32 Magics[] = {
 	MakeMagic("map"), // [4] Object map
 	MakeMagic("def"), // [5] Default instances
 	MakeMagic("bag"), // [6] Property bags
+	MakeMagic("end"), // [7] Packet terminal
+	MakeMagic("nss"), // [8] ToC footer magic
 };
 
 
@@ -63,14 +66,15 @@ FUObjectPacket	ReadUObjectPacket(FLinkerLoad&, int64 Pos=-1);
 // blob - so callers pass the blob bounds (Begin/End) to the accessors. Lets the section layout be parsed
 // once and reused (e.g. by FUObjectPacket) without copying or owning the bytes.
 class FUObjectPacketToc
+	: public FUObjectPacketTocBase
 {
 public:
 	// Sections of the packet, in serialized order (see Magics). Magics[3] is a per-object slice marker
-	// rather than a section boundary, so there is one fewer section than magic.
+	// rather than a section boundary, so there are fewer sections than magics.
 	enum class ESection : uint8 { Names, Schemas, Objects, ObjectMap, DefaultInstances, PropertyBags, Count };
-	static_assert((int32)ESection::Count == UE_ARRAY_COUNT(Magics) - 1, "Update ESection when the packet section layout changes");
+	static_assert((int32)ESection::Count == UE_ARRAY_COUNT(Magics) - 3, "Update ESection when the packet section layout changes");
 
-	// Walks the blob once to record each section's offset. Idempotent.
+	// Parses the blob once to record each section's offset. Idempotent.
 	// Note: InMemoryNames packets have no names section.
 	void			Read(FMemoryView Data, ESchemaFormat Format);
 
@@ -185,6 +189,7 @@ private:
 	FBuiltStruct* SaveImpl(FBindId Id, const UStruct* Class, const UObject* Object, const UStruct* ArchClass, const UObject* Arch);
 	void WriteStableNames(TArray64<uint8>& Out, TConstArrayView<FNameId> UsedNames) const;
 	TArray64<uint8> Write(const FWriter&, bool bWithNames) const;
+	void Write(const FWriter&, bool bWithNames, FUObjectPacketBuilder& Builder) const;
 
 	FInstancedStructTypeHandleBinding			InstancedStructTypeHandleBinding;
 	TArray<FSavedObject>						SavedObjects;

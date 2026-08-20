@@ -5,6 +5,7 @@
 #include "NessUeCoreBindings.h"
 #include "NessUObjectLoadSave.h"
 #include "NessUObjectMetaBindingsInternal.h"
+#include "NessUObjectPacketInternal.h"
 #include "NessUObjectRuntime.h"
 #include "NessWrite.h"
 #include "Serialization/BufferWriter.h"
@@ -257,25 +258,33 @@ TArray64<uint8>	FBatchSaver::Write(TArray<FStructId>* OutRuntimeIds) const
 
 TArray64<uint8> FBatchSaver::Write(const FWriter& Writer, bool bWithNames) const
 {
-	TArray64<uint8> Out;
+	TArray64<uint8> Dest;
+	FUObjectPacketBuilder Builder(Dest);
+	Write(Writer, bWithNames, Builder);
+	Builder.Finish();
+	return Dest;
+}
+
+void FBatchSaver::Write(const FWriter& Writer, bool bWithNames, FUObjectPacketBuilder& Builder) const
+{
+	TArray64<uint8> Tmp;
+	FUObjectPacketBuilder::FSection Out;
 
 	// Write out FNames when using StableNames
 	if (bWithNames)
 	{
-		WriteInt(Out, Magics[0]);
+		Out = Builder.Enter(Magics[0]);
 		WriteStableNames(Out, Writer.GetUsedNames());
 	}
 
 	// Write schemas
-	WriteAlignmentPadding<uint32>(Out);
-	WriteInt(Out, Magics[1]);
-	TArray64<uint8> Tmp;
+	Out = Builder.Enter(Magics[1]);
 	Writer.WriteSchemas(Tmp);
 	WriteNumAndArray(Out, TArrayView<const uint8, int64>(Tmp));
 	Tmp.Reset();
 
 	// Write objects
-	WriteInt(Out, Magics[2]);
+	Out = Builder.Enter(Magics[2]);
 	for (const FSavedObject& Object : SavedObjects)
 	{
 		WriteInt(Tmp, Magics[3]);
@@ -287,13 +296,13 @@ TArray64<uint8> FBatchSaver::Write(const FWriter& Writer, bool bWithNames) const
 
 	// Write object terminator
 	WriteSkippableSlice(Out, TConstArrayView64<uint8>());
-	WriteInt(Out, Magics[4]);
 
 	// Write object map that allows for empty objects/(indices) without built data
+	Out = Builder.Enter(Magics[4]);
 	WriteNumAndArray(Out, ObjectMap);
 
 	// Write default instances on the side, keyed by object index (only objects that have one)
-	WriteInt(Out, Magics[5]);
+	Out = Builder.Enter(Magics[5]);
 	for (int32 DefaultIndex = 0; DefaultIndex < SavedDefaults.Num(); ++DefaultIndex)
 	{
 		const FSavedDefault& Default = SavedDefaults[DefaultIndex];
@@ -308,7 +317,7 @@ TArray64<uint8> FBatchSaver::Write(const FWriter& Writer, bool bWithNames) const
 	WriteSkippableSlice(Out, TConstArrayView64<uint8>());
 
 	// Write property bags
-	WriteInt(Out, Magics[6]);
+	Out = Builder.Enter(Magics[6]);
 	for (const FSavedObject& Object : SavedPropertyBags)
 	{
 		WriteInt(Tmp, Writer.GetWriteId(Object.Id).Get().Idx);
@@ -319,8 +328,6 @@ TArray64<uint8> FBatchSaver::Write(const FWriter& Writer, bool bWithNames) const
 
 	// Write property bag terminator
 	WriteSkippableSlice(Out, TConstArrayView64<uint8>());
-
-	return Out;
 }
 
 } // namespace UE::Ness

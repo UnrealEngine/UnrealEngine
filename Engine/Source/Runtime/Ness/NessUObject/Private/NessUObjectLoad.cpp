@@ -97,51 +97,17 @@ void FUObjectPacketToc::Read(FMemoryView Data, ESchemaFormat Format)
 		return;
 	}
 
-	const uint8* Base = static_cast<const uint8*>(Data.GetData());
-	FByteReader It{ Data };
-	auto RecordOffset = [&](ESection Section) { SectionOffsets[(int32)Section] = static_cast<uint32>(It.Peek() - Base); };
+	int32 TocNum = FUObjectPacketTocBase::Read(Data);
+	check(TocNum > 0);
 
-	// Header + stable names. InMemoryNames packets have no names section, so leave its offset at
-	// UnreadOffset (0) to mark it absent - GetNameStream checks this.
-	if (Format == ESchemaFormat::StableNames)
-	{
-		verify(It.Grab<uint32>() == Magics[0]);
-		RecordOffset(ESection::Names);
-		(void)GrabNumAndArray<uint8>(It);	// name batch
-		(void)GrabNumAndArray<int32>(It);	// name numbers
-	}
+	SectionOffsets[int32(ESection::Names)] = uint32(Find(Magics[0]).Offset);
+	SectionOffsets[int32(ESection::Schemas)] = uint32(Find(Magics[1]).Offset);
+	SectionOffsets[int32(ESection::Objects)] = uint32(Find(Magics[2]).Offset);
+	SectionOffsets[int32(ESection::ObjectMap)] = uint32(Find(Magics[4]).Offset);
+	SectionOffsets[int32(ESection::DefaultInstances)] = uint32(Find(Magics[5]).Offset);
+	SectionOffsets[int32(ESection::PropertyBags)] = uint32(Find(Magics[6]).Offset);
 
-	// Schemas
-	It.SkipAlignmentPadding<uint32>();
-	verify(It.Grab<uint32>() == Magics[1]);
-	RecordOffset(ESection::Schemas);
-	const uint32 SchemasSize = It.Grab<uint32>();
-	(void)It.GrabSlice(SchemasSize);
-
-	// Objects
-	verify(It.Grab<uint32>() == Magics[2]);
-	RecordOffset(ESection::Objects);
-	while (uint64 NumBytes = It.GrabVarIntU())
-	{
-		(void)It.GrabSlice(NumBytes);
-	}
-
-	// Object map
-	verify(It.Grab<uint32>() == Magics[4]);
-	RecordOffset(ESection::ObjectMap);
-	(void)GrabNumAndArray<uint32>(It);
-
-	// Default instances
-	verify(It.Grab<uint32>() == Magics[5]);
-	RecordOffset(ESection::DefaultInstances);
-	while (uint64 NumBytes = It.GrabVarIntU())
-	{
-		(void)It.GrabSlice(NumBytes);
-	}
-
-	// Property bags
-	verify(It.Grab<uint32>() == Magics[6]);
-	RecordOffset(ESection::PropertyBags);
+	check(Format != ESchemaFormat::StableNames || SectionOffsets[int32(ESection::Names)] != 0);
 }
 
 FMemoryView FUObjectPacketToc::GetSchemas(const uint8* Begin) const

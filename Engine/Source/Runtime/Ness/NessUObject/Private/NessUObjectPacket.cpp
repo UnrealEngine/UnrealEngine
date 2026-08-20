@@ -3,6 +3,8 @@
 #include "NessLinker.h"
 #include "NessRestoreOverridableInternal.h"
 #include "NessUObjectLoadSave.h"
+#include "NessUObjectPacketInternal.h"
+#include "NessWrite.h"
 #include "Serialization/LargeMemoryReader.h"
 #include "Serialization/LargeMemoryWriter.h"
 #include "UObject/LinkerLoad.h"
@@ -236,6 +238,231 @@ FUObjectPacket ReadUObjectPacket(FLinkerLoad& Linker, int64 Pos)
 	FUObjectPacket Packet = ReadUObjectPacket(*Loader);
 	Loader->Seek(RestorePos);
 	return Packet;
+}
+
+
+
+////////////////////////////////////////////////////////////////////////////////
+struct FUObjectPacketTocBase::FTocEntry
+{
+	char	Magic[3];
+	uint8	SpanCount;
+	uint32	Offset;
+};
+
+
+
+////////////////////////////////////////////////////////////////////////////////
+FUObjectPacketBuilder::FSection::~FSection()
+{
+	if (Builder == nullptr)
+	{
+		return;
+	}
+	
+	check(Index < uint32(Builder->Marks.Num()));
+
+	/* If need be we could record size here */
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FUObjectPacketBuilder::FUObjectPacketBuilder(FDestType& InDest)
+: Dest(&InDest)
+{
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FUObjectPacketBuilder::~FUObjectPacketBuilder()
+{
+	check(Dest == nullptr);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FUObjectPacketBuilder::FSection FUObjectPacketBuilder::Enter(FMagic Magic)
+{
+	check(Dest != nullptr);
+
+	WriteAlignmentPadding<uint64>(*Dest);
+	WriteInt(*Dest, Magic);
+
+	FMark Mark = {
+		.Offset = uint64(Dest->Num()),
+		.Magic = Magic,
+	};
+	Marks.Add(Mark);
+
+	FSection Ret;
+	Ret.Builder = this;
+	Ret.Index = Marks.Num() - 1;
+	return Ret;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FUObjectPacketBuilder::Finish()
+{
+	check(Dest != nullptr);
+
+	// Terminal
+	Enter(Magics[7]);
+
+	// ToC
+	WriteAlignmentPadding<uint64>(*Dest);
+	for (const FMark& Mark : Marks)
+	{
+		// As each section is aligned to eight bytes prior to writing the magic
+		// we can expect least-significant bits to be a known value. Those bits
+		// can be discarded and we can fit plenty of offset in a uint32.
+		uint64 Offset = Mark.Offset;
+		check((Offset & 0x07) == sizeof(FMagic));
+
+		Offset >>= 3;
+		check((Offset & 0xffff'ffff'0000'0000ull) == 0);
+		check((Mark.Magic & (~0u << (MagicSize * 8))) == 0);
+
+		FUObjectPacketTocBase::FTocEntry Entry = {
+			.SpanCount = 1, // a placeholder should sections need to nest (not impl'd).
+			.Offset = uint32(Offset),
+		};
+		std::memcpy(Entry.Magic, &Mark.Magic, sizeof(Entry.Magic));
+
+		WriteData(*Dest, &Entry, sizeof(Entry));
+	}
+
+	// Footer
+	uint32 Count = Marks.Num();
+	WriteInt(*Dest, Count);
+	WriteInt(*Dest, Magics[8]);
+
+	check(Dest->Last() == 0x00);
+	Dest->Last() = Version;
+
+	Dest = nullptr;
+	Marks.Empty();
+}
+
+
+
+////////////////////////////////////////////////////////////////////////////////
+static bool TestMagic(FUObjectPacketTocBase::FMagic Candidate, const char (&Magic)[3])
+{
+	char Temp[3];
+	std::memcpy(Temp, &Candidate, sizeof(Temp));
+	return std::memcmp(Temp, Magic, sizeof(Temp)) == 0;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+int32 FUObjectPacketTocBase::Read(FMemoryView Data)
+{
+	struct FFooter
+	{
+		uint32	Count;
+		char	Magic[3];
+		uint8	Version;
+	};
+
+	static_assert(alignof(FTocEntry) == alignof(FFooter));
+	static_assert(sizeof(FTocEntry::Magic) == sizeof(FMark::Magic));
+
+	Marks.Empty();
+	
+	if (Data.GetSize() < sizeof(FFooter))
+	{
+		return -1;
+	}
+
+	const auto* Cursor = (uint8*)Data.GetData();
+	const auto* Footer = (FFooter*)(Cursor + Data.GetSize() - sizeof(FFooter));
+
+	if (Footer->Version != 1)
+	{
+		return -1;
+	}
+
+	if (!TestMagic(Magics[8], Footer->Magic))
+	{
+		return -1;
+	}
+
+	const auto* Entries = (FTocEntry*)Footer - Footer->Count;
+	if (PTRINT(Entries) < PTRINT(Cursor))
+	{
+		return -1;
+	}
+
+	for (const FTocEntry& Entry : TArrayView(Entries, Footer->Count))
+	{
+		FMark Mark = {
+			.Offset = (uint64(Entry.Offset) << 3) | sizeof(uint32),
+			.SpanCount = uint8(Entry.SpanCount),
+		};
+		std::memcpy(Mark.Magic, Entry.Magic, sizeof(Mark.Magic));
+		Marks.Add(Mark);
+	}
+
+	for (uint32 i = 0, n = Num(); i < n; ++i)
+	{
+		FLocation Location = GetLocation(i);
+		uint64 Size = Data.GetSize();
+		if (Location.Offset >= Size)					return -1;
+		if (Location.Offset + Location.Size >= Size)	return -1;
+	}
+
+	return Footer->Count;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+uint32 FUObjectPacketTocBase::Num() const
+{
+	return FMath::Max(Marks.Num() - 1, 0);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FUObjectPacketTocBase::FMagicLocation FUObjectPacketTocBase::Get(uint32 Index) const
+{
+	check(Index < Num());
+	FMagicLocation Ret = { .Location = GetLocation(Index) };
+	std::memcpy(&Ret.Magic, Marks[Index].Magic, sizeof(Marks[Index].Magic));
+	return Ret;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FUObjectPacketTocBase::FLocation FUObjectPacketTocBase::GetLocation(uint32 Index) const
+{
+	check(Index < Num());
+
+	uint64 Offset = Marks[Index].Offset;
+	uint64 Size = Marks[Index + 1].Offset - Offset;
+
+	return FLocation{ .Offset = Offset, .Size = int64(Size) };
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FUObjectPacketTocBase::FLocation FUObjectPacketTocBase::Find(FMagic Magic) const
+{
+	for (uint32 i = 0, n = Num(); i < n; ++i)
+	{
+		const FMark& Mark = Marks[i];
+		if (!TestMagic(Magic, Mark.Magic))
+		{
+			continue;
+		}
+
+		return GetLocation(i);
+	}
+
+	return {};
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FMemoryView FUObjectPacketTocBase::Find(FMagic Magic, FMemoryView Data) const
+{
+	FLocation Location = Find(Magic);
+	if (!Location.IsValid())
+	{
+		return {};
+	}
+
+	return Data.Mid(Location.Offset, Location.Size);
 }
 
 } // namespace UE::Ness
