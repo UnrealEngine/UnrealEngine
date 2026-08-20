@@ -89,6 +89,10 @@ bool FStatsAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 				{
 					EditableCounter->SetName(Session.StoreString(*Name));
 				}
+				else if (Counter && !Counter->GetName())
+				{
+					UE_LOGF(LogTraceServices, Error, "Stats counter %u redeclared with a name, but the previous declaration had none.", StatId);
+				}
 				else if (Counter && FCString::Strcmp(*Name, Counter->GetName()) != 0)
 				{
 					UE_LOGF(LogTraceServices, Error, "Stats counter %u redeclared with different name.", StatId);
@@ -101,6 +105,10 @@ bool FStatsAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 				{
 					EditableCounter->SetGroup(Session.StoreString(*Group));
 				}
+				else if (Counter && !Counter->GetGroup())
+				{
+					UE_LOGF(LogTraceServices, Error, "Stats counter %u redeclared with a group name, but the previous declaration had none.", StatId);
+				}
 				else if (Counter && FCString::Strcmp(*Group, Counter->GetGroup()) != 0)
 				{
 					UE_LOGF(LogTraceServices, Error, "Stats counter %u redeclared with different group name.", StatId);
@@ -112,6 +120,10 @@ bool FStatsAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 				if (!bIsAlreadyDeclared)
 				{
 					EditableCounter->SetDescription(Session.StoreString(*Description));
+				}
+				else if (Counter && !Counter->GetDescription())
+				{
+					UE_LOGF(LogTraceServices, Error, "Stats counter %u redeclared with a description, but the previous declaration had none.", StatId);
 				}
 				else if (Counter && FCString::Strcmp(*Description, Counter->GetDescription()) != 0)
 				{
