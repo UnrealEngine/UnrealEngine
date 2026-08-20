@@ -5,9 +5,6 @@
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/Class.h"
 #include "UObject/ObjectMacros.h"
-#if WITH_EDITOR
-#include "Application/ThrottleManager.h"
-#endif
 #include "AssetCompilingManager.generated.h"
 
 class FQueuedThreadPool;
@@ -133,9 +130,4 @@ private:
 	FAssetPostCompileEvent AssetPostCompileEvent;
 
 	FPackageScopeEvent PackageScopeEvent;
-
-#if WITH_EDITOR
-	/** Held while there are pending assets to prevent Slate from throttling the editor tick rate during compilation. */
-	FThrottleRequest ResponsiveModeHandle;
-#endif
 };
