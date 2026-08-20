@@ -57,6 +57,11 @@ struct AUTORTFM_DISABLE FSamplingProfiler final : FRunnable
 	COREUOBJECT_API void Start();
 	void Pause() { bPauseRequested.store(true, std::memory_order_seq_cst); }
 
+	/**
+	 * Drops the traced string table so every string a later sample references is declared again.
+	 */
+	void RequestStringRedeclaration() { bRedeclareStrings.store(true, std::memory_order_release); }
+
 	// FRunnable Interface
 	COREUOBJECT_API uint32 Run() override;
 	void Stop() override
@@ -85,6 +90,7 @@ struct AUTORTFM_DISABLE FSamplingProfiler final : FRunnable
 	std::atomic<bool> SampleRequested = false;
 	std::atomic<bool> bStopRequested = false;
 	std::atomic<bool> bPauseRequested = false;
+	std::atomic<bool> bRedeclareStrings = false;
 
 	std::atomic<bool> bThreadExited = false;
 

@@ -211,6 +211,14 @@ public:
 	static CORE_API TArrayView<uint8> GetSecureCertificate();
 
 	/**
+	 * Sets the hostname connecting peers needs to use, for applications that know the address Trace cannot
+	 * derive itself. Takes precedence over the [Trace]SecureHost config value, while -TraceSecureHost= still
+	 * wins over both. Must be called before the first secure trace is started to have any effect.
+	 * @param Host Hostname or IP to report to connecting peers. Ignored if empty.
+	 */
+	static CORE_API void SetSecureHost(FStringView Host);
+
+	/**
 	 * Gets the configured hostname connecting peers needs to use.
 	 * @return Hostname or IP
 	 */

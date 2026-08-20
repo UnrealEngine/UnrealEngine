@@ -124,6 +124,17 @@ AUTORTFM_DISABLE static void HandleTraceStopped(FTraceAuxiliary::EConnectionType
 	StopSamplerForEndedTrace();
 }
 
+AUTORTFM_DISABLE static void HandleTraceConnected()
+{
+	FSamplingProfiler* Sampler = GetSamplingProfiler();
+	if (Sampler == nullptr)
+	{
+		return;
+	}
+
+	Sampler->RequestStringRedeclaration();
+}
+
 AUTORTFM_DISABLE static void HandleTraceStarted(FTraceAuxiliary::EConnectionType, const FString&)
 {
 	// Requesting a channel state it already has does not call OnToggled, so a trace that ended
@@ -186,6 +197,11 @@ FSamplingProfiler::FSamplingProfiler()
 
 	// The channel toggle is not a reliable restart hook, so drive the restart off the trace itself.
 	FTraceAuxiliary::OnTraceStarted.AddStatic(&HandleTraceStarted);
+
+	// Starting a trace and a session connecting to it are not the same moment: the secure transport opens a
+	// listening socket and the peer attaches seconds later. Strings are declared once, so a session that attaches
+	// after the sampler has been running would never see the declarations its samples refer to.
+	FTraceAuxiliary::OnConnection.AddStatic(&HandleTraceConnected);
 #endif // UE_TRACE_MINIMAL_ENABLED
 
 	Start();
@@ -383,6 +399,13 @@ void FSamplingProfiler::ProcessSamples()
 	};
 
 	UE::TUniqueLock GCLock(ProcessingMutex);
+
+	if (bRedeclareStrings.exchange(false, std::memory_order_acq_rel))
+	{
+		UE_LOGF(LogVerseVM, Log, "Session connected, re-declaring %d traced strings", TracedStringIds.Num());
+		TracedStringIds.Reset();
+	}
+
 	TArray<FSampledFrame> LocalSamples;
 	{
 		UE::TUniqueLock Lock(SampleMutex);

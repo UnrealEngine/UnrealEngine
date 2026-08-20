@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "TraceService.h"
 
+#include "CoreGlobals.h"
 #include "MessageEndpoint.h"
 #include "MessageEndpointBuilder.h"
 #include "Misc/App.h"
@@ -313,10 +314,14 @@ void FTraceService::OnSecure(const FTraceControlSecure& Message, const TSharedRe
 	Options.TimeoutSeconds = 30.0f;
 	Options.Identity = TCHAR_TO_ANSI(*Identity);
 
-	const bool bSuccess = FTraceAuxiliary::StartSecure(Options);
+	FTraceAuxiliary::FOptions TraceOptions;
+	TraceOptions.bExcludeTail = Message.bExcludeTail;
+
+	const bool bSuccess = FTraceAuxiliary::StartSecure(Options, &TraceOptions, *Message.Channels);
 
 	if (!bSuccess)
 	{
+		UE_LOGF(LogCore, Warning, "Failed to start a secure trace. Requested channels: '%ls'.", *Message.Channels);
 		return;
 	}
 
@@ -334,6 +339,8 @@ void FTraceService::OnSecure(const FTraceControlSecure& Message, const TSharedRe
 		Response->Mode = ETraceSecureMode::AuthToken;
 		Response->Identity = Identity;
 	}
+
+	UE_LOGF(LogCore, Log, "Secure trace listening on %ls:%u, reported to the requesting peer.", *Response->Host, Response->Port);
 
 	MessageEndpoint->Send(Response, Context->GetSender());
 #endif

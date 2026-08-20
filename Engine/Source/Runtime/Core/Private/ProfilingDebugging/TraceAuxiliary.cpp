@@ -165,6 +165,7 @@ public:
 #if UE_TRACE_ALLOW_SECURE_TRACING
 	bool InitSecure();
 	bool ConnectSecure(FTraceAuxiliary::FSecureOptions& Options, uint16 SendFlags);
+	void SetSecureHost(FStringView Host);
 	FString GetSecureHost() const;
 	uint16 GetSecurePort() const;
 #endif
@@ -239,6 +240,7 @@ private:
 	bool bSecureInit = false;
 	FAnsiString SecureIdentity;
 	FString SecureHost;
+	FString SecureHostOverride;
 	uint16 SecurePort = 0;
 #endif
 
@@ -701,8 +703,14 @@ bool FTraceAuxiliaryImpl::InitSecure()
 		{
 			GConfig->GetString(TEXT("Trace"), TEXT("SecureCA"), CAPath, GEngineIni);
 			GConfig->GetString(TEXT("Trace"), TEXT("SecureKey"), PrivateKeyPath, GEngineIni);
+			GConfig->GetString(TEXT("Trace"), TEXT("SecureHost"), SecureHost, GEngineIni);
 			GConfig->GetBool(TEXT("Trace"), TEXT("SecureUsePreSharedKeys"), bUsePreSharedKeys, GEngineIni);
 			GConfig->GetInt(TEXT("Trace"), TEXT("SecurePort"), SecurePortInt32, GEngineIni);
+		}
+
+		if (!SecureHostOverride.IsEmpty())
+		{
+			SecureHost = SecureHostOverride;
 		}
 
 		FParse::Value(FCommandLine::Get(), TEXT("-TraceSecureCA="), CAPath);
@@ -719,7 +727,10 @@ bool FTraceAuxiliaryImpl::InitSecure()
 		// Setup how to connect to outside peers
 		if (SecureHost.IsEmpty())
 		{
-			UE_LOGF(LogTrace, Display, "No secure host specified, public IP will be used.");
+			// Falling back to loopback keeps a locally launched instance usable, but only a peer on the
+			// same machine can connect to it.
+			SecureHost = TEXT("127.0.0.1");
+			UE_LOGF(LogTrace, Display, "No secure host specified, only peers on this machine can connect. Set [Trace]SecureHost or -TraceSecureHost= to the address peers should use.");
 		}
 		if (SecurePortInt32 > 0 && SecurePortInt32 < UINT16_MAX)
 		{
@@ -797,12 +808,27 @@ bool FTraceAuxiliaryImpl::ConnectSecure(FTraceAuxiliary::FSecureOptions& InOptio
 	const bool bSuccess = UE::Trace::SecureSendTo(SecureOptions, SendFlags);
 	if (bSuccess)
 	{
-		FWriteScopeLock _(CurrentTargetLock);
-		CurrentTraceTarget.TraceType = FTraceAuxiliary::EConnectionType::SecureNetwork;
-		CurrentTraceTarget.TraceDest = TEXT("Secure network trace");
+		const FTraceAuxiliary::EConnectionType StartedType = FTraceAuxiliary::EConnectionType::SecureNetwork;
+		const FString StartedDest = TEXT("Secure network trace");
+
+		{
+			FWriteScopeLock _(CurrentTargetLock);
+			CurrentTraceTarget.TraceType = StartedType;
+			CurrentTraceTarget.TraceDest = StartedDest;
+		}
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(FTraceAux_OnTraceStarted);
+		FTraceAuxiliary::OnTraceStarted.Broadcast(StartedType, StartedDest);
 	}
 
 	return bSuccess;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FTraceAuxiliaryImpl::SetSecureHost(FStringView Host)
+{
+	FWriteScopeLock _(SecureAuthLock);
+	SecureHostOverride = Host;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -2148,6 +2174,12 @@ TArrayView<uint8> FTraceAuxiliary::GetSecureCertificate()
 		return TArrayView<uint8>();
 	}
 	return TArrayView<uint8>(Ptr, Size);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FTraceAuxiliary::SetSecureHost(FStringView Host)
+{
+	GTraceAuxiliary.SetSecureHost(Host);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
