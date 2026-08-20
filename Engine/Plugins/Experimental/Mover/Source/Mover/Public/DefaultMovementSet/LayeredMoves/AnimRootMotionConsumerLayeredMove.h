@@ -40,7 +40,7 @@ struct FLayeredMove_AnimRootMotionConsumer : public FLayeredMove_MontageStatePro
 	FMoverAnimMontageState MontageState;
 
 	// Generate a movement
-	UE_API virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
+	UE_API virtual bool GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove) override;
 
 	UE_API virtual bool HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const override;
 	UE_API virtual FLayeredMoveBase* Clone() const override;

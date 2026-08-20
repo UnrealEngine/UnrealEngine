@@ -50,7 +50,7 @@ struct FLayeredMove_LinearVelocity : public FLayeredMoveBase
 	virtual bool SupportsAsync() const override { return true; }
 
 	// Generate a movement
-	UE_API virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
+	UE_API virtual bool GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove) override;
 	// Async safe version of movement generation (does not use MagnitudeOverTime)
 	UE_API virtual bool GenerateMove_Async(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
 
@@ -157,7 +157,7 @@ struct FLayeredMove_JumpImpulseOverDuration : public FLayeredMoveBase
 	float UpwardsSpeed;
 
 	// Generate a movement 
-	UE_API virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
+	UE_API virtual bool GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove) override;
 
 	UE_API virtual FLayeredMoveBase* Clone() const override;
 
@@ -216,7 +216,7 @@ struct FLayeredMove_JumpTo : public FLayeredMoveBase
 	TObjectPtr<UCurveFloat> TimeMappingCurve;
 	
 	// Generate a movement 
-	UE_API virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
+	UE_API virtual bool GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove) override;
 	
 	UE_API virtual FLayeredMoveBase* Clone() const override;
 	
@@ -278,7 +278,7 @@ struct FLayeredMove_MoveTo : public FLayeredMoveBase
 	TObjectPtr<UCurveFloat> TimeMappingCurve;
 	
 	// Generate a movement 
-	UE_API virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
+	UE_API virtual bool GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove) override;
 
 	UE_API virtual FLayeredMoveBase* Clone() const override;
 
@@ -325,7 +325,7 @@ struct FLayeredMove_MoveToDynamic : public FLayeredMove_MoveTo
 	TObjectPtr<AActor> LocationActor;
 
 	// Generate a movement 
-	UE_API virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
+	UE_API virtual bool GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove) override;
 
 	UE_API virtual FLayeredMoveBase* Clone() const override;
 
@@ -398,7 +398,7 @@ struct FLayeredMove_RadialImpulse : public FLayeredMoveBase
 	FRotator FixedWorldDirection;
 	
 	// Generate a movement 
-	UE_API virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
+	UE_API virtual bool GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove) override;
 
 	UE_API virtual FLayeredMoveBase* Clone() const override;
 

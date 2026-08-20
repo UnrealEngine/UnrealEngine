@@ -75,6 +75,18 @@ public:
 			Sim->QueueInstantMovementEffect(ScheduledEffect);
 		}
 	}
+	virtual void QueueLayeredMove(const FQueueLayeredMoveParams& Params) override
+	{
+		if (UMoverSimulation* Sim = MoverSimulationPtr.Get())
+		{
+			FScheduledLayeredMove ScheduledMove;
+			ScheduledMove.SchedulingInfo.bIsFixedDt = true;
+			ScheduledMove.SchedulingInfo.ServerExecutionTime.FrameCount = 0;
+			ScheduledMove.Move = Params.Move;
+			Sim->QueueLayeredMove(ScheduledMove);
+		}
+	}
+
 	// ── end IMoverObjectInterface ───────────────────────────────
 
 

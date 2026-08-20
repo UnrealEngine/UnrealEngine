@@ -549,6 +549,48 @@ struct FMovementModifierDeactivatedParams
 	const FMoverAuxStateContext& AuxState;
 };
 
+/** Parameters for layered move activation. Only valid for the duration of the callback. Do not store. */
+struct FLayeredMoveOnActivatedParams
+{
+	// Information about the systems supporting the active simulation
+	FMoverSimContext SimContext;
+
+	// Blackboard (old style, soon to be removed)
+	UMoverBlackboard* SimBlackboard = nullptr;
+
+	// Simulation time at which this move became active
+	FMoverTime SimTime;
+};
+
+/** Parameters for layered move deactivation. Only valid for the duration of the callback. Do not store. */
+struct FLayeredMoveOnDeactivatedParams
+{
+	// Information about the systems supporting the active simulation
+	FMoverSimContext SimContext;
+
+	// Blackboard (old style, soon to be removed)
+	UMoverBlackboard* SimBlackboard = nullptr;
+
+	// Simulation time at which this move stopped being active
+	FMoverTime SimTime;
+};
+
+/** Parameters for layered move generation. Only valid for the duration of the callback. Do not store. */
+struct FLayeredMoveGenerateMoveParams
+{
+	// Information about the systems supporting the active simulation
+	FMoverSimContext SimContext;
+
+	// Simulation state at the start of the substep the move is contributing to
+	const FMoverTickStartData& StartState;
+
+	// Time and frame information for the substep the move is contributing to
+	FMoverTimeStep TimeStep;
+
+	// Blackboard (old style, soon to be removed)
+	UMoverBlackboard* SimBlackboard = nullptr;
+};
+
 /** Parameters passed to ApplyMovementEffect. Only valid for the duration of the call. Do not store. */
 struct FApplyInstantMovementEffectParams
 {
@@ -1032,6 +1074,19 @@ struct FQueueInstantMovementEffectParams
 
 	/** The effect to queue, matching UMoverComponent::QueueInstantMovementEffect. */
 	TSharedPtr<FInstantMovementEffect> Effect;
+};
+
+/** Parameters used when queueing a layered move through IMoverObjectInterface. */
+struct FQueueLayeredMoveParams
+{
+	FQueueLayeredMoveParams() = default;
+	explicit FQueueLayeredMoveParams(TSharedPtr<FLayeredMoveBase> InMove)
+		: Move(InMove)
+	{
+	}
+
+	/** The layered move to activate on the next simulation tick. */
+	TSharedPtr<FLayeredMoveBase> Move;
 };
 
 

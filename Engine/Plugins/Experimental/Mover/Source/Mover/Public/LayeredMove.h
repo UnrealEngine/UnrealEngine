@@ -9,6 +9,10 @@
 
 #define UE_API MOVER_API
 
+struct FMoverSimContext;
+struct FLayeredMoveOnActivatedParams;
+struct FLayeredMoveOnDeactivatedParams;
+struct FLayeredMoveGenerateMoveParams;
 struct FMoverTickStartData;
 struct FMoverTimeStep;
 struct FMoverTime;
@@ -116,21 +120,24 @@ struct FLayeredMoveBase
 	/** Adds all gameplay tags currently active on this layered move to InOutTags. */
 	virtual void GetGameplayTags(FGameplayTagContainer& InOutTags) const {}
 
-	// Kicks off this move, allowing any initialization to occur.
-	UE_API void StartMove(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs);
-	// Async version of the above
-	UE_API void StartMove_Async(UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime);
 
-	// Called when this layered move starts.
+	UE_DEPRECATED(5.9, "OnStart() has been replaced by OnActivated(), which receives an FMoverSimContext. Update your override.")
 	virtual void OnStart(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard) {}
-	// Async version of the above
-	virtual void OnStart_Async(UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime) {}
 
-	// TODO: consider whether MoverComp should just be part of FMoverTickStartData
-	// Generate a movement that will be combined with other sources
+	// Called when this layered move becomes active.
+	UE_API virtual void OnActivated(const FLayeredMoveOnActivatedParams& Params);
+
+	UE_DEPRECATED(5.9, "OnEnd() has been replaced by OnDeactivated(), which receives an FMoverSimContext. Update your override.")
+	virtual void OnEnd(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs) {}
+
+	// Called when this layered move stops being active.
+	UE_API virtual void OnDeactivated(const FLayeredMoveOnDeactivatedParams& Params);
+
+	UE_DEPRECATED(5.9, "This GenerateMove() overload has been replaced by the one receiving an FMoverSimContext. Update your override.")
 	virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) { return false; }
-	// Async version of the above
-	UE_API virtual bool GenerateMove_Async(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove);
+
+	// Generate a movement that will be combined with other sources.
+	UE_API virtual bool GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove);
 
 	// Returns true if this move supports async (worker thread) execution via GenerateMove_Async.
 	// Moves that return false will only have GenerateMove called on them, never GenerateMove_Async.
@@ -139,15 +146,28 @@ struct FLayeredMoveBase
 	// Runtime query whether this move is finished and can be destroyed. The default implementation is based on DurationMs.
 	UE_API virtual bool IsFinished(double CurrentSimTimeMs) const;
 
+
+
+	// Kicks off this move, allowing any initialization to occur.
+	UE_API void StartMove(const FMoverSimContext& SimContext, UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime);
 	// Ends this move, allowing any cleanup to occur.
-	UE_API void EndMove(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs);
-	// Async version of the above
-	UE_API void EndMove_Async(UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs);
-	
-	// Called when this layered move ends.
-	virtual void OnEnd(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs) {}
-	// Async version of the above
+	UE_API void EndMove(const FMoverSimContext& SimContext, UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime);
+
+
+	// Begin Async API
+	// The async API is used by the async friendly mover simulation class
+	// which is currently implemented in ChaosMover for async physics support.
+	// The standard Mover update does not currently require these async functions
+	// to be implemented
+	virtual void OnStart_Async(UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime) {}
 	virtual void OnEnd_Async(UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs) {}
+
+	UE_API virtual bool GenerateMove_Async(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove);
+
+	UE_API void StartMove_Async(UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime);
+	UE_API void EndMove_Async(UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs);
+	// End Async API
+
 
 	// @return newly allocated copy of this FLayeredMoveBase. Must be overridden by child classes
 	UE_API virtual FLayeredMoveBase* Clone() const;
@@ -215,7 +235,7 @@ struct FLayeredMoveGroup
 	}
 
 	// Generates active layered move list (by calling FlushMoveArrays) and returns the an array of all currently active layered moves
-	UE_API TArray<TSharedPtr<FLayeredMoveBase>> GenerateActiveMoves(const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard);
+	UE_API TArray<TSharedPtr<FLayeredMoveBase>> GenerateActiveMoves(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard);
 	UE_API TArray<TSharedPtr<FLayeredMoveBase>> GenerateActiveMoves_Async(const FMoverTimeStep& TimeStep, UMoverBlackboard* SimBlackboard);
 
 	/** Serialize all moves and their states for this group */
@@ -298,7 +318,7 @@ struct FLayeredMoveGroup
 
 protected:
 	// Clears out any finished or invalid active moves and adds any queued moves to the active moves
-	UE_API void FlushMoveArrays(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime, bool bIsAsync);
+	UE_API void FlushMoveArrays(const FMoverSimContext& SimContext, UMoverBlackboard* SimBlackboard, const FMoverTime& SimTime, bool bIsAsync);
 
 	// Helper function for gathering any residual velocity settings from layered moves that just ended
 	UE_API void GatherResidualVelocitySettings(const TSharedPtr<FLayeredMoveBase>& Move, bool& bResidualVelocityOverriden, bool& bClampVelocityOverriden);

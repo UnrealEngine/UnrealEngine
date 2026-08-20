@@ -24,12 +24,12 @@ struct MOVERTESTS_API FTestCustomLayeredMove : public FLayeredMoveBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	FName ForceMovementMode = NAME_None;
 
-	virtual void OnStart(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard) override;
+	virtual void OnActivated(const FLayeredMoveOnActivatedParams& Params) override;
 	
-	virtual void OnEnd(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs) override;
+	virtual void OnDeactivated(const FLayeredMoveOnDeactivatedParams& Params) override;
 	
 	// Generate a movement 
-	virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
+	virtual bool GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove) override;
 
 	virtual FLayeredMoveBase* Clone() const override;
 

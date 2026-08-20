@@ -321,19 +321,20 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 		bool bHasLayeredMoveContributions = false;
 		MovementMixer.ResetMixerState();
 		
-		TArray<TSharedPtr<FLayeredMoveBase>> ActiveMoves = CurrentLayeredMoves.GenerateActiveMoves(SubTimeStep, MoverComp, SimBlackboard);
+		TArray<TSharedPtr<FLayeredMoveBase>> ActiveMoves = CurrentLayeredMoves.GenerateActiveMoves(SimContext, SubTimeStep, SimBlackboard);
 		CurrentActiveLayeredMoves.FlushMoveArrays(SubTimeStep, SimBlackboard);
 		bHasLayeredMoveContributions = CurrentActiveLayeredMoves.GenerateMixedMove(WorkingSubstepStartData, SubTimeStep, MovementMixer, SimBlackboard, CombinedLayeredMove);
 
 		// Tick and accumulate all active moves
 		// Gather all proposed moves and distill this into a cumulative movement report. May include separate additive vs override moves.
 		// TODO: may want to sort by priority or other factors
+		FLayeredMoveGenerateMoveParams GenerateMoveParams{ SimContext, WorkingSubstepStartData, SubTimeStep, SimBlackboard };
 		for (TSharedPtr<FLayeredMoveBase>& ActiveMove : ActiveMoves)
 		{
 			FProposedMove MoveStep;
 			MoveStep.MixMode = ActiveMove->MixMode;	// Initialize using the move's mixmode, but allow it to be changed in GenerateMove
 
-			if (ActiveMove->GenerateMove(WorkingSubstepStartData, SubTimeStep, MoverComp, SimBlackboard, MoveStep))
+			if (ActiveMove->GenerateMove(GenerateMoveParams, MoveStep))
 			{
 				// If this active move is already past it's first tick we don't need to set the preferred mode again
 				if (ActiveMove->StartSimTimeMs < SubTimeStep.BaseSimTimeMs)

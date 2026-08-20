@@ -37,8 +37,19 @@ FLayeredMove_AnimRootMotion::FLayeredMove_AnimRootMotion()
 	MixMode = EMoveMixMode::OverrideAll;
 }
 
-bool FLayeredMove_AnimRootMotion::GenerateMove(const FMoverTickStartData& SimState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove)
+bool FLayeredMove_AnimRootMotion::GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove)
 {
+	const FMoverTickStartData& SimState = Params.StartState;
+	const FMoverTimeStep& TimeStep = Params.TimeStep;
+	const UMoverComponent* MoverComp = Cast<UMoverComponent>(Params.SimContext.SimulationOwner);
+	if (!MoverComp)
+	{
+		// Root motion is sampled through the component, so without one this move can never contribute. End it
+		// rather than leaving it active for the remainder of its duration.
+		DurationMs = 0.f;
+		return false;
+	}
+
 	float MeshMontagePos = -1.f;
 	// Stop this move if the montage is no longer playing on the mesh
 	if (!TimeStep.bIsResimulating)

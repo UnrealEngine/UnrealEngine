@@ -14,6 +14,7 @@ struct FMoverAuxStateContext;
 struct FModeChangeParams;
 struct FQueueModifierParams;
 struct FQueueInstantMovementEffectParams;
+struct FQueueLayeredMoveParams;
 
 class UMoverSimulation;
 
@@ -61,5 +62,8 @@ public:
 
 	/** Queue an instant movement effect for the next simulation tick. */
 	virtual void QueueInstantMovementEffect(const FQueueInstantMovementEffectParams& Params) {}
+
+	/** Queue a layered move to activate on the next simulation tick. */
+	virtual void QueueLayeredMove(const FQueueLayeredMoveParams& Params) {}
 
 };

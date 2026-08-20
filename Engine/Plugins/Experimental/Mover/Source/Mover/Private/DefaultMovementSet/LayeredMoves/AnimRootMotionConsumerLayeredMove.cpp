@@ -23,8 +23,19 @@ FLayeredMove_AnimRootMotionConsumer::FLayeredMove_AnimRootMotionConsumer()
 	MixMode = EMoveMixMode::OverrideAll;
 }
 
-bool FLayeredMove_AnimRootMotionConsumer::GenerateMove(const FMoverTickStartData& SimState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove)
+bool FLayeredMove_AnimRootMotionConsumer::GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove)
 {
+	const FMoverTickStartData& SimState = Params.StartState;
+	const FMoverTimeStep& TimeStep = Params.TimeStep;
+	const UMoverComponent* MoverComp = Cast<UMoverComponent>(Params.SimContext.SimulationOwner);
+	if (!MoverComp)
+	{
+		// This move samples root motion through the component's visual mesh, so without one it can never
+		// contribute. End it rather than leaving an infinite-duration move active for the rest of the sim.
+		DurationMs = 0.f;
+		return false;
+	}
+
 	const float DeltaSeconds = TimeStep.StepMs / 1000.f;
 
 	bool bHasRootMotion = false;
