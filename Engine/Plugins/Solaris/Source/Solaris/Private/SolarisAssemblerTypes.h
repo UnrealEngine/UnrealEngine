@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
 #include "uLang/Common/Containers/SharedPointer.h"
 #include "uLang/Diagnostics/Diagnostics.h"
 

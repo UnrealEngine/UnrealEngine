@@ -5,6 +5,7 @@
 #include "Containers/Map.h"
 #include "CoreTypes.h"
 #include "Misc/StringBuilder.h"
+#include "Serialization/Archive.h"
 #include "Templates/OverrideVoidReturnInvoker.h"
 #include "UObject/NameTypes.h"
 

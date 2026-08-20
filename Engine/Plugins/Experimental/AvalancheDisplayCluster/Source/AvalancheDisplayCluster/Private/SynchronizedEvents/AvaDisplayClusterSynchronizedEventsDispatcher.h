@@ -6,6 +6,7 @@
 #include "Containers/Set.h"
 #include "ModularFeature/AvaMediaSynchronizedEvent.h"
 #include "ModularFeature/IAvaMediaSynchronizedEventDispatcher.h"
+#include "Templates/UniquePtr.h"
 #include "Utils/AvaDisplayClusterTimeStamp.h"
 
 class IDisplayClusterClusterManager;

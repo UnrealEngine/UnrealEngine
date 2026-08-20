@@ -6,6 +6,7 @@
 #include "Online/OnlineTypeInfo.h"
 #include "Online/OnlineMeta.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
 
 namespace UE::Online { class IOnlineComponent; }
 

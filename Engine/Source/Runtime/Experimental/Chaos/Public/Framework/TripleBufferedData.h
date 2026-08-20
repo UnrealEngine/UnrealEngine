@@ -4,6 +4,7 @@
 
 #include "Templates/Atomic.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
 
 namespace Chaos
 {
