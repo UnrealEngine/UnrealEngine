@@ -25,6 +25,12 @@
 
 #define LOCTEXT_NAMESPACE "TaggedAssetBrowser"
 
+namespace UE::TaggedAssetBrowser::Private
+{
+	/** Narrowest the primary filter column may be dragged, while it has any filters to show. */
+	static constexpr float PrimaryFiltersMinSize = 50.0f;
+}
+
 void STaggedAssetBrowser::Construct(const FArguments& InArgs, const UTaggedAssetBrowserConfiguration& InTaggedAssetBrowserConfiguration)
 {
 	Configuration = &InTaggedAssetBrowserConfiguration;
@@ -41,6 +47,7 @@ void STaggedAssetBrowser::Construct(const FArguments& InArgs, const UTaggedAsset
 	AvailableClasses = InArgs._AvailableClasses;
 	DefaultDetailsTabConfiguration = InArgs._DefaultDetailsTabConfiguration;
 	CustomTabInfos = InArgs._CustomTabInfos;
+	SlotSizes = InArgs._SlotSizes;
 	RecentAndFavoritesList = InArgs._RecentAndFavoritesList;
 	AssetSelectionMode = InArgs._AssetSelectionMode;
 	OnAssetSelectedDelegate = InArgs._OnAssetSelected;
@@ -142,9 +149,6 @@ TSharedPtr<SAssetPicker> STaggedAssetBrowser::GetAssetPicker() const
 
 void STaggedAssetBrowser::InitializeValues()
 {
-	PrimaryFiltersSlotValues.DefaultMinSize = 50.f;
-	PrimaryFiltersSlotValues.DefaultSizeValue = 0.15f;
-
 	// If not supplied, we set it to return false by default.
 	// Since we always bind the custom tooltip widget delegate, if unbound, we will _always_ attempt to provide a custom tooltip, even if the Tagged Asset Browser has not been configured correctly
 	// Explicitly returning false allows us to fall back to the content browser widgets
@@ -178,17 +182,6 @@ void STaggedAssetBrowser::RefreshPrimaryFilterRootItems(bool bRefreshWidget)
 	{
 		PrimaryFilterSelector->SetTreeItemsSource(&PrimaryFilterRootItems);
 		PrimaryFilterSelector->RequestTreeRefresh();
-
-		if(PrimaryFilterRootItems.Num() == 0)
-		{
-			PrimaryFiltersSlot->AttachWidget(SNullWidget::NullWidget);
-			PrimaryFiltersSlot->SetResizable(false);
-		}
-		else
-		{
-			PrimaryFiltersSlot->AttachWidget(PrimaryFiltersSlotWidget.ToSharedRef());
-			PrimaryFiltersSlot->SetResizable(true);
-		}
 	}
 }
 
@@ -564,6 +557,7 @@ void STaggedAssetBrowser::PopulatePrimaryFiltersSlot()
 		.DelayChangeNotificationsWhileTyping(true);
 
 	PrimaryFiltersSlotWidget = SNew(SVerticalBox)
+		.Visibility(this, &STaggedAssetBrowser::GetPrimaryFiltersVisibility)
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		.Padding(2.f)
@@ -592,13 +586,12 @@ void STaggedAssetBrowser::PopulateAssetBrowserSplitterSlot()
 			.Orientation(Orient_Horizontal)
 			.PhysicalSplitterHandleSize(2.f)
 			+ SSplitter::Slot().Expose(PrimaryFiltersSlot)
-			.Value(this, &STaggedAssetBrowser::OnGetPrimaryFiltersSlotSizeValue)
-			.MinSize(this, &STaggedAssetBrowser::OnGetPrimaryFiltersSlotMinSize)
-			.OnSlotResized(this, &STaggedAssetBrowser::OnPrimaryFiltersSlotResized)
+			.Value(SlotSizes.PrimaryFilters)
+			.MinSize(UE::TaggedAssetBrowser::Private::PrimaryFiltersMinSize)
 			+ SSplitter::Slot().Expose(AssetBrowserContentSlot)
-			.Value(0.6f)
+			.Value(SlotSizes.AssetView)
 			+ SSplitter::Slot().Expose(CustomTabsSlot)
-			.Value(0.25f)
+			.Value(SlotSizes.DetailsArea)
 			.MinSize(100.f));
 	}
 	else
@@ -607,11 +600,10 @@ void STaggedAssetBrowser::PopulateAssetBrowserSplitterSlot()
 			.Orientation(Orient_Horizontal)
 			.PhysicalSplitterHandleSize(2.f)
 			+ SSplitter::Slot().Expose(PrimaryFiltersSlot)
-			.Value(this, &STaggedAssetBrowser::OnGetPrimaryFiltersSlotSizeValue)
-			.MinSize(this, &STaggedAssetBrowser::OnGetPrimaryFiltersSlotMinSize)
-			.OnSlotResized(this, &STaggedAssetBrowser::OnPrimaryFiltersSlotResized)
+			.Value(SlotSizes.PrimaryFilters)
+			.MinSize(UE::TaggedAssetBrowser::Private::PrimaryFiltersMinSize)
 			+ SSplitter::Slot().Expose(AssetBrowserContentSlot)
-			.Value(0.85f));
+			.Value(SlotSizes.AssetView + SlotSizes.DetailsArea));
 	}
 }
 
@@ -777,29 +769,11 @@ void STaggedAssetBrowser::PopulateCustomTabsSlot()
 	}
 }
 
-void STaggedAssetBrowser::OnPrimaryFiltersSlotResized(float InSize)
+EVisibility STaggedAssetBrowser::GetPrimaryFiltersVisibility() const
 {
-	PrimaryFiltersSlotValues.CurrentSizeValue = InSize;
-}
-
-float STaggedAssetBrowser::OnGetPrimaryFiltersSlotMinSize() const
-{
-	if(PrimaryFilterRootItems.Num() == 0)
-	{
-		return 0.f;
-	}
-
-	return PrimaryFiltersSlotValues.DefaultMinSize;
-}
-
-float STaggedAssetBrowser::OnGetPrimaryFiltersSlotSizeValue() const
-{
-	if(PrimaryFilterRootItems.Num() == 0)
-	{
-		return 0.f;
-	}
-
-	return PrimaryFiltersSlotValues.CurrentSizeValue;
+	// Collapsed rather than hidden: the splitter gives a collapsed slot no width, no minimum and no drag handle, which
+	// is what lets a section with no filters hand its column back instead of leaving a gap where the filters were.
+	return PrimaryFilterRootItems.Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 void STaggedAssetBrowser::InitializeFilters()
@@ -1343,6 +1317,7 @@ void STaggedAssetBrowserWindow::Construct(const FArguments& InArgs, const UTagge
 		.AvailableClasses(InArgs._AssetBrowserArgs._AvailableClasses)
 		.DefaultDetailsTabConfiguration(InArgs._AssetBrowserArgs._DefaultDetailsTabConfiguration)
 		.CustomTabInfos(InArgs._AssetBrowserArgs._CustomTabInfos)
+		.SlotSizes(InArgs._AssetBrowserArgs._SlotSizes)
 		.InterfaceOverrideProfiles(InArgs._AssetBrowserArgs._InterfaceOverrideProfiles)
 		.RecentAndFavoritesList(InArgs._AssetBrowserArgs._RecentAndFavoritesList)
 		.OnGetExtraFrontendFilters(InArgs._AssetBrowserArgs._OnGetExtraFrontendFilters)

@@ -10,6 +10,7 @@
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/Layout/SScaleBox.h"
 
 namespace UE::TaggedAssetBrowser
 {
@@ -93,17 +94,53 @@ void FAssetPreviewMoviePlayer::SetImageSize(const FVector2D& InImageSize)
 	ImageBrush->SetImageSize(InImageSize);
 }
 
+void FAssetPreviewMoviePlayer::UpdateImageSizeFromMedia()
+{
+	// An unopened media texture reports a 2x2 placeholder, which would collapse the preview to a dot.
+	const int32 Width = MediaTexture->GetWidth();
+	const int32 Height = MediaTexture->GetHeight();
+	if (Width <= 2 || Height <= 2)
+	{
+		return;
+	}
+
+	const FVector2D MediaSize(Width, Height);
+	if (!ImageBrush->GetImageSize().Equals(MediaSize))
+	{
+		ImageBrush->SetImageSize(MediaSize);
+	}
+}
+
 void SAssetPreviewMovie::Construct(const FArguments& InArgs, const TSharedRef<FAssetPreviewMoviePlayer>& InMoviePlayer)
 {
 	MoviePlayer = InMoviePlayer;
 
+	// Scaled to fit rather than filling the slot, because nothing constrains a recording's aspect ratio
+	// to whatever box the owner happens to give us. Letterboxing an odd shape is honest; stretching it
+	// silently misrepresents the effect being previewed.
 	ChildSlot
 	[
-		SNew(SImage)
-		.Image(InMoviePlayer->GetImageBrush())
+		SNew(SScaleBox)
+		.Stretch(EStretch::ScaleToFit)
+		[
+			SNew(SImage)
+			.Image(InMoviePlayer->GetImageBrush())
+		]
 	];
 
 	SetMoviePath(InArgs._MoviePath);
+}
+
+void SAssetPreviewMovie::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+	// Polled rather than driven by an open callback because the shared player may be switched to another
+	// movie by a different widget, and the brush has to follow whatever is actually on screen.
+	if (MoviePlayer.IsValid())
+	{
+		MoviePlayer->UpdateImageSizeFromMedia();
+	}
 }
 
 void SAssetPreviewMovie::SetMoviePath(const FSoftObjectPath& InMoviePath)

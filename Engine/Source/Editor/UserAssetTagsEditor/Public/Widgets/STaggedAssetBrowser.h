@@ -44,6 +44,26 @@ struct FTaggedAssetBrowserCustomTabInfo
 	FOnAssetSelected OnAssetSelected;
 };
 
+/**
+ * Share of the browser's width given to each of its three columns.
+ *
+ * Every field carries the standard layout, so a caller overrides only the ones it cares about. The splitter normalises
+ * whatever it is handed, so the values need not sum to 1 -- but keeping them summing to 1 is what makes them readable
+ * as percentages. No column width is saved: only the primary filter column can be dragged at all, and that width lives
+ * for the life of the widget, so every browser opens on these values.
+ */
+struct FTaggedAssetBrowserSlotSizes
+{
+	/** The primary filter tree, on the left. */
+	float PrimaryFilters = 0.15f;
+
+	/** The asset view, in the middle. Absorbs the details area's share when there is no details area. */
+	float AssetView = 0.6f;
+
+	/** The details and custom tabs area, on the right. Raise it for details content that needs the room. */
+	float DetailsArea = 0.25f;
+};
+
 struct FDefaultDetailsTabConfiguration
 {
 	FDefaultDetailsTabConfiguration() {};
@@ -89,6 +109,8 @@ public:
 		SLATE_ARGUMENT(FDefaultDetailsTabConfiguration, DefaultDetailsTabConfiguration)
 		/** If specified, will add these tabs in the details area via segmented controls. */
 		SLATE_ARGUMENT(TArray<FTaggedAssetBrowserCustomTabInfo>, CustomTabInfos)
+		/** Widths of the browser's three columns. Defaulted; override only the columns you need to change. */
+		SLATE_ARGUMENT(FTaggedAssetBrowserSlotSizes, SlotSizes)
 		/** If you wish to use specific overrides of menus, you can specify them in the InterfaceOverrideProfiles.
 		 * If not specified, the ProfileName will be used for all menu names. */
 		SLATE_ARGUMENT(FInterfaceOverrideProfiles, InterfaceOverrideProfiles)
@@ -186,9 +208,8 @@ private:
 	void PopulateAssetBrowserContentSlot();
 	void PopulateCustomTabsSlot();
 
-	void OnPrimaryFiltersSlotResized(float InSize);
-	float OnGetPrimaryFiltersSlotMinSize() const;
-	float OnGetPrimaryFiltersSlotSizeValue() const;
+	/** Collapses the primary filter column for a section that has no filters, so it gives its width back. */
+	EVisibility GetPrimaryFiltersVisibility() const;
 
 	/** We initialize the duplicated filters contained in the filter root of the asset so that the filters have context available. */
 	void InitializeFilters();
@@ -260,6 +281,7 @@ private:
 	TStrongObjectPtr<UTaggedAssetBrowserFilterRoot> FilterHierarchyRoot;
 	FDefaultDetailsTabConfiguration DefaultDetailsTabConfiguration;
 	TArray<FTaggedAssetBrowserCustomTabInfo> CustomTabInfos;
+	FTaggedAssetBrowserSlotSizes SlotSizes;
 	TAttribute<const FMainMRUFavoritesList*> RecentAndFavoritesList;
 	TOptional<FName> TaggedBrowserProfileName;
 	FInterfaceOverrideProfiles InterfaceOverrideProfiles;
@@ -316,18 +338,6 @@ private:
 	
 	/** We use this fallback as a means to save our last selected filter, in case we have no valid active selections anymore. */
 	mutable FName LastSelectedPrimaryFilterIdentifierFallback = NAME_None;
-
-	struct FSlotValues
-	{
-		FSlotValues() = default;
-
-		float CurrentSizeValue = 0.15f;
-		
-		float DefaultSizeValue = 0.15f;
-		float DefaultMinSize = 50.f;
-	};
-	
-	mutable FSlotValues PrimaryFiltersSlotValues;
 };
 
 class STaggedAssetBrowserWindow : public SWindow

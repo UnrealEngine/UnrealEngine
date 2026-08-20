@@ -55,6 +55,14 @@ public:
 
 	void SetImageSize(const FVector2D& InImageSize);
 
+	/**
+	 * Resizes the brush to the dimensions of whatever is currently playing.
+	 *
+	 * Media opens asynchronously, so the real dimensions are not known when playback is requested; until
+	 * they are, the brush keeps the size it was constructed with. Callers poll this while displaying.
+	 */
+	void UpdateImageSizeFromMedia();
+
 private:
 	bool IsPlayingMovie(const FSoftObjectPath& InMoviePath) const { return bIsPlaying && CurrentMoviePath == InMoviePath; }
 
@@ -87,6 +95,8 @@ public:
 
 	/** Plays a different movie through the same player. */
 	void SetMoviePath(const FSoftObjectPath& InMoviePath);
+
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 private:
 	TSharedPtr<FAssetPreviewMoviePlayer> MoviePlayer;

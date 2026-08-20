@@ -163,63 +163,72 @@ void SUserAssetTagBrowserSelectedAssetDetails::Construct(const FArguments& InArg
 			[
 				SNullWidget::NullWidget
 			]
+			// The thumbnail and the asset's name and type stay put.
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			.Padding(0.f)
 			[
 				CreateTitleWidget()
 			]
+			// Everything else shares one scroll box, taking the height the pinned rows leave rather than adding to it.
+			// That is what stops the panel overflowing: otherwise its height is just the sum of its parts, so a tall
+			// thumbnail -- a live preview viewport, say -- plus a long property list draws over whatever the owner
+			// placed beneath the panel. One scroll box for the whole remainder, so no two of them compete for the wheel.
 			+ SVerticalBox::Slot()
-			.AutoHeight()
-			.MaxHeight(150.f)
-			.Padding(0.f, 6.f)
+			.FillHeight(1.f)
 			[
 				SNew(SScrollBox)
-				.Visibility(this, &SUserAssetTagBrowserSelectedAssetDetails::GetDescriptionVisibility)
 				+ SScrollBox::Slot()
 				[
-					SNew(SBox)
-					.MaxDesiredWidth(InArgs._MaxDesiredDescriptionWidth)
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(0.f, 6.f)
 					[
-						DescriptionWidget.IsValid() ? DescriptionWidget.ToSharedRef() : SNullWidget::NullWidget
+						SNew(SBox)
+						.Visibility(this, &SUserAssetTagBrowserSelectedAssetDetails::GetDescriptionVisibility)
+						.MaxDesiredWidth(InArgs._MaxDesiredDescriptionWidth)
+						[
+							DescriptionWidget.IsValid() ? DescriptionWidget.ToSharedRef() : SNullWidget::NullWidget
+						]
+					]
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(0.f, 6.f)
+					[
+						SNew(SBox)
+						.Visibility(this, &SUserAssetTagBrowserSelectedAssetDetails::GetOptionalPropertiesVisibility)
+						.MaxDesiredWidth(InArgs._MaxDesiredPropertiesWidth)
+						[
+							OptionalPropertiesWidget.IsValid() ? OptionalPropertiesWidget.ToSharedRef() : SNullWidget::NullWidget
+						]
+					]
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(0.f, 6.f)
+					[
+						SNew(SBox)
+						.Visibility(this, &SUserAssetTagBrowserSelectedAssetDetails::GetCustomWidgetVisibility)
+						[
+							CustomWidget.IsValid() ? CustomWidget.ToSharedRef() : SNullWidget::NullWidget
+						]
+					]
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(0.f, 6.f)
+					[
+						CreatePathWidget()
+					]
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(0.f, 6.f)
+					[
+						CreateAssetTagRow()
 					]
 				]
 			]
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			.Padding(0.f, 6.f)
-			[
-				SNew(SBox)
-				.Visibility(this, &SUserAssetTagBrowserSelectedAssetDetails::GetOptionalPropertiesVisibility)
-				.MaxDesiredWidth(InArgs._MaxDesiredPropertiesWidth)
-				[
-					OptionalPropertiesWidget.IsValid() ? OptionalPropertiesWidget.ToSharedRef() : SNullWidget::NullWidget
-				]
-			]
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			.Padding(0.f, 6.f)
-			[
-				SNew(SBox)
-				.Visibility(this, &SUserAssetTagBrowserSelectedAssetDetails::GetCustomWidgetVisibility)
-				[
-					CustomWidget.IsValid() ? CustomWidget.ToSharedRef() : SNullWidget::NullWidget
-				]
-			]
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			.Padding(0.f, 6.f)
-			[
-				CreatePathWidget()
-			]
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			.Padding(0.f, 6.f)
-			[
-				CreateAssetTagRow()
-			]
 		]
-	]; 
+	];
 	// Hand the thumbnail slot to a registrant if one is bound; otherwise fall back to the default fixed-size thumbnail.
 	if (ThumbnailSlot)
 	{
