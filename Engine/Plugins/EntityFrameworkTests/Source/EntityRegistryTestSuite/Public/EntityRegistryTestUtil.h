@@ -5,6 +5,7 @@
 #include "Entity.h"
 #include "Component.h"
 #include "SimulationEntity.h"
+#include "VerseContentScope.h"
 
 #include "EntityRegistryTestSuite.entity_registry_test_entity.gen.h"
 #include "EntityRegistryTestSuite.entity_registry_not_used_test_entity.gen.h"
