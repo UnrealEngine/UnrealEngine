@@ -60,7 +60,19 @@ public:
 	// UObject interface
 	UE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
+	// This modifier is the anim context object for UAF systems it hosts; animation utilities (e.g. the
+	// EntityFrameworkPoseSearch transform provider) resolve the animating mesh's world transform through it
+	UE_API const FTransform& GetAnimContextTransform() const;
+
+	// Set at UAF system creation so GetAnimContextTransform can reach the animating mesh
+	UE_API void SetAnimContextMeshComponent(verse::mesh_component* InMeshComponent);
+
 protected:
+	TWeakObjectPtr<verse::mesh_component> AnimContextMeshComponent;
+
+	// GetAnimContextTransform returns a reference; refreshed from the mesh component on each call
+	mutable FTransform CachedAnimContextTransform = FTransform::Identity;
+
 	UFUNCTION()
 	void OnRep_CurrentSeconds();
 
