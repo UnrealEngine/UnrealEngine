@@ -8,6 +8,7 @@
 #include "../SceneData.ush"
 #include "../ComputeShaderUtils.ush"
 #include "../Common.ush"
+#include "/Engine/Shared/RayTracingTypes.h"
 #include "/Engine/Shared/RayTracingDebugTypes.h"
 
 #if NANITE_RAYTRACING
@@ -19,17 +20,6 @@
 #define THREADGROUP_SIZE 1
 #endif
 
-struct FRayTracingInstanceDescriptor
-{
-	uint GPUSceneInstanceOrTransformIndex;
-	uint OutputDescriptorIndex;
-	uint AccelerationStructureIndex;
-	uint InstanceId;
-	uint InstanceMaskAndFlags;
-	uint InstanceContributionToHitGroupIndex;
-	uint SceneInstanceIndexAndApplyLocalBoundsTransform;
-};
-
 uint MaxNumInstances;
 uint NumGroups;
 uint NumInstanceDescriptors;
@@ -39,11 +29,15 @@ uint BaseInstanceDescriptorIndex;
 float3 PreViewTranslationHigh;
 float3 PreViewTranslationLow;
 
-RWStructuredBuffer<FPlatformRayTracingInstanceDescriptor> OutPlatformInstanceDescriptors;
+RWStructuredBuffer<FPlatformRayTracingInstanceDescriptor> RWPlatformInstanceDescriptors;
 
-#if USE_SEPARATE_HIT_CONTRIBUTION_BUFFER
-RWStructuredBuffer<uint> OutHitGroupContributions;
-#endif
+#if OUTPUT_SEPARATE_HIT_CONTRIBUTION_BUFFER
+RWStructuredBuffer<uint> RWHitGroupContributions;
+#endif // OUTPUT_SEPARATE_HIT_CONTRIBUTION_BUFFER
+
+#if OUTPUT_INSTANCE_EXTRA_DATA
+RWStructuredBuffer<FRayTracingInstanceExtraData> RWInstanceExtraData;
+#endif // OUTPUT_INSTANCE_EXTRA_DATA
 
 StructuredBuffer<uint> InstanceGroupDescriptors;
 StructuredBuffer<FRayTracingInstanceDescriptor> InstanceDescriptors;
@@ -51,9 +45,6 @@ ByteAddressBuffer AccelerationStructureAddresses;
 // Transforms are float3x4 row-major matrices stored as 3 float4
 // because of FXC matrix packing issues when using StructuredBuffer<float3x4>
 StructuredBuffer<float4> InstanceTransforms;
-
-// Extra per instance data
-RWStructuredBuffer<FRayTracingInstanceExtraData> RWInstanceExtraData;
 
 #if OUTPUT_STATS
 RWStructuredBuffer<uint> RWOutputStats;
@@ -214,20 +205,6 @@ void ProcessInstance(FRayTracingInstanceDescriptor InputDesc)
 		return;
 	}
 
-#if OUTPUT_INSTANCE_EXTRA_DATA
-	if (!bCulled)
-	{
-		FRayTracingInstanceExtraData ExtraData;
-		ExtraData.SceneInstanceIndex = InputDesc.SceneInstanceIndexAndApplyLocalBoundsTransform & 0x7fffffff;
-#if USE_GPUSCENE
-		ExtraData.GPUSceneInstanceId = InputDesc.GPUSceneInstanceOrTransformIndex;
-#else
-		ExtraData.GPUSceneInstanceId = -1;
-#endif
-		RWInstanceExtraData[InputDesc.OutputDescriptorIndex] = ExtraData;
-	}
-#endif // OUTPUT_INSTANCE_EXTRA_DATA
-
 	uint2 BlasAddress = 0;
 
 	if (!bCulled)
@@ -243,7 +220,7 @@ void ProcessInstance(FRayTracingInstanceDescriptor InputDesc)
 #endif // NANITE_RAYTRACING
 	}
 
-	OutPlatformInstanceDescriptors[InputDesc.OutputDescriptorIndex] = BuildPlatformRayTracingInstanceDesc(
+	RWPlatformInstanceDescriptors[InputDesc.OutputDescriptorIndex] = BuildPlatformRayTracingInstanceDesc(
 		InputDesc.InstanceMaskAndFlags & 0xFF,
 		InputDesc.InstanceId,
 		TranslateRayTracingInstanceFlags((InputDesc.InstanceMaskAndFlags >> 8) & 0xFF),
@@ -251,9 +228,23 @@ void ProcessInstance(FRayTracingInstanceDescriptor InputDesc)
 		LocalToTranslatedWorld,
 		BlasAddress);
 		
-#if USE_SEPARATE_HIT_CONTRIBUTION_BUFFER
-	OutHitGroupContributions[InputDesc.OutputDescriptorIndex] = InputDesc.InstanceContributionToHitGroupIndex;
+#if OUTPUT_SEPARATE_HIT_CONTRIBUTION_BUFFER
+	RWHitGroupContributions[InputDesc.OutputDescriptorIndex] = InputDesc.InstanceContributionToHitGroupIndex;
+#endif // OUTPUT_SEPARATE_HIT_CONTRIBUTION_BUFFER
+
+#if OUTPUT_INSTANCE_EXTRA_DATA
+    if (!bCulled)
+	{
+		FRayTracingInstanceExtraData ExtraData;
+		ExtraData.SceneInstanceIndex = InputDesc.SceneInstanceIndexAndApplyLocalBoundsTransform & 0x7fffffff;
+#if USE_GPUSCENE
+		ExtraData.GPUSceneInstanceId = InputDesc.GPUSceneInstanceOrTransformIndex;
+#else
+		ExtraData.GPUSceneInstanceId = -1;
 #endif
+		RWInstanceExtraData[InputDesc.OutputDescriptorIndex] = ExtraData;
+	}
+#endif // OUTPUT_INSTANCE_EXTRA_DATA
 }
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]

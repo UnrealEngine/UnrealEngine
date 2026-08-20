@@ -4,6 +4,7 @@
 
 #include "RenderGraphDefinitions.h"
 #include "RHIUtilities.h"
+#include "RayTracingTypes.h"
 #include "CoreMinimal.h"
 
 #if RHI_RAYTRACING
@@ -15,7 +16,6 @@ struct FRayTracingCullingParameters;
 struct FDFVector3;
 
 struct FRayTracingInstanceGroup;
-struct FRayTracingInstanceDescriptor;
 struct FRayTracingGeometryInstance;
 
 struct FRayTracingInstanceBufferBuilderInitializer
@@ -31,15 +31,15 @@ struct FRayTracingInstanceBufferBuilderInitializer
 struct FRayTracingInstanceBufferBuildParams
 {
 	FRDGBufferUAVRef InstancesUAV = nullptr;
+	FRDGBufferUAVRef HitGroupContributionsUAV = nullptr;
+	FRDGBufferUAVRef InstanceExtraDataUAV = nullptr;
 	uint32 MaxNumInstances = 0;
 	const FGPUScene* GPUScene = nullptr;
 	const FRayTracingCullingParameters* CullingParameters = nullptr;
-	FRDGBufferUAVRef HitGroupContributionsUAV = nullptr;
 	FRDGBufferSRVRef NaniteBLASDataSRV = nullptr;
 	bool bCompactOutput = false;
 	FRDGBufferUAVRef OutputStatsUAV = nullptr;
 	uint32 OutputStatsOffset = 0;
-	FRDGBufferUAVRef InstanceExtraDataUAV = nullptr;
 	ERDGPassFlags ComputePassFlags = ERDGPassFlags::Compute;
 };
 
