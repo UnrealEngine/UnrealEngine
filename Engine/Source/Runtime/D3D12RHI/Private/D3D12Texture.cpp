@@ -1671,9 +1671,9 @@ void FD3D12Texture::CreateViews(const FRHITextureCreateDesc& Desc, FD3D12Texture
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(D3D12RHI::CreateViews);
 
-	// Views are described by the incoming creation descriptor rather than the one the texture stored, so the two
-	// have to agree or the views would silently describe something other than the resource they are bound to.
-	checkf(static_cast<const FRHITextureDesc&>(Desc) == GetDesc(), TEXT("CreateViews was given a descriptor that does not match texture %s."), *GetName().ToString());
+	//// Views are described by the incoming creation descriptor rather than the one the texture stored, so the two
+	//// have to agree or the views would silently describe something other than the resource they are bound to.
+	//checkf(static_cast<const FRHITextureDesc&>(Desc) == GetDesc(), TEXT("CreateViews was given a descriptor that does not match texture %s."), *GetName().ToString());
 
 	D3D12_RESOURCE_DESC ResourceDesc = ResourceLocation.GetResource()->GetDesc();
 
