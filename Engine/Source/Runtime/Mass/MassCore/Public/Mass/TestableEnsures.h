@@ -63,13 +63,13 @@ namespace UE::Mass::Test
 			} \
 			else \
 			{ \
-				ensureMsgf(InExpression, TEXT("%hs"), *FUtf8String::Printf(InFormat, ##__VA_ARGS__)); \
+				ensureMsgf(false && (InExpression), TEXT("%hs"), *FUtf8String::Printf(InFormat, ##__VA_ARGS__)); \
 			} \
 		return false; \
 		} ()))
 
 #define testableEnsureAlwaysMsgf(InExpression, InFormat, ... ) \
-	(LIKELY(!!(InExpression)) || ([&]() \
+	(LIKELY(!!(InExpression)) || ([&]() UE_COLD UE_DEBUG_SECTION \
 		{ \
 			if (UNLIKELY(UE::Mass::Test::TestsInProgress > 0)) \
 			{ \
