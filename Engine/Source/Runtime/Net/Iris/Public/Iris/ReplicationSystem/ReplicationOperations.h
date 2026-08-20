@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 #include "Net/Core/NetBitArray.h"
 #include "Iris/ReplicationSystem/ReplicationFragment.h"
+#include "Serialization/Archive.h"
 
 class FMemStackBase;
 namespace UE::Net

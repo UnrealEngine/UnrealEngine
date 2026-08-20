@@ -8,6 +8,7 @@
 #include "Containers/UnrealString.h"
 #include "Containers/Map.h"
 #include "CoreGlobals.h"
+#include "Serialization/Archive.h"
 
 
 class FConfigFileHierarchy : public TSparseMap<int32, FUtf8String>

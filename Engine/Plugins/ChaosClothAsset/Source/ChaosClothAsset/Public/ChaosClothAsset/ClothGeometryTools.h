@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Templates/SharedPointer.h"
+#include "UObject/SoftObjectPath.h"
 
 #define UE_API CHAOSCLOTHASSET_API
 

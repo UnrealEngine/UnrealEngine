@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Misc/Optional.h"
 #include "Online/CoreOnlineFwd.h"
 
 /**

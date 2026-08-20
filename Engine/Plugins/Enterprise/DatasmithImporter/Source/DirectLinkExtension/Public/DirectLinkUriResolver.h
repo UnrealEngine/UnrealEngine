@@ -5,6 +5,7 @@
 #include "Containers/UnrealString.h"
 #include "IUriResolver.h"
 #include "Misc/Guid.h"
+#include "Misc/Optional.h"
 
 namespace DirectLink
 {

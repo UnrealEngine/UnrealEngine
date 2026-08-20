@@ -4,6 +4,7 @@
 
 #include "Trace/Analyzer.h"
 #include "Containers/Map.h"
+#include "Templates/UniquePtr.h"
 
 namespace TraceServices
 {

@@ -7,6 +7,7 @@
 #include "Misc/Optional.h"
 #include "Misc/TVariant.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 
 #include "epic_rtc/core/stats.h"

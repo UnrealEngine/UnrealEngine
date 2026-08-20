@@ -7,6 +7,7 @@
 #define UE_API CHAOSCLOTHASSET_API
 
 struct FManagedArrayCollection;
+struct FSoftObjectPath;
 
 namespace UE::Chaos::ClothAsset
 {

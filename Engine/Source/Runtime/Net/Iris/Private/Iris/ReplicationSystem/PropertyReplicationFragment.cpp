@@ -8,6 +8,7 @@
 #include "Iris/Core/IrisLog.h"
 #include "HAL/IConsoleManager.h"
 #include "Iris/IrisConfigInternal.h"
+#include "Serialization/Archive.h"
 
 namespace UE::Net
 {

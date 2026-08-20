@@ -4,6 +4,7 @@
 
 #include "Containers/Map.h"
 #include "Misc/TVariant.h"
+#include "Serialization/Archive.h"
 #include "UObject/NameTypes.h"
 
 #define UE_API OPTIMUSCORE_API
