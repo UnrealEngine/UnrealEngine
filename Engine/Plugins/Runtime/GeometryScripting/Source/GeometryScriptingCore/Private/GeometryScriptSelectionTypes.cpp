@@ -48,24 +48,45 @@ FGeometryScriptMeshSelection::FGeometryScriptMeshSelection()
 	GeoSelection->InitializeTypes(EGeometryElementType::Face, EGeometryTopologyType::Triangle);
 }
 
+void FGeometryScriptMeshSelection::UnshareSelection()
+{
+	if (GeoSelection.IsUnique() == false)
+	{
+		GeoSelection = MakeShared<UE::Geometry::FGeometrySelection>(*GeoSelection);
+	}
+}
+
+void FGeometryScriptMeshSelection::UnshareSelectionForOverwrite()
+{
+	if (GeoSelection.IsUnique() == false)
+	{
+		TSharedPtr<UE::Geometry::FGeometrySelection> Unshared = MakeShared<UE::Geometry::FGeometrySelection>();
+		Unshared->InitializeTypes(*GeoSelection);
+		GeoSelection = MoveTemp(Unshared);
+	}
+}
+
 void FGeometryScriptMeshSelection::SetSelection(const FGeometryScriptMeshSelection& Selection)
 {
-	*GeoSelection = *Selection.GeoSelection;
+	SetSelection(*Selection.GeoSelection);
 }
 
 void FGeometryScriptMeshSelection::SetSelection(const UE::Geometry::FGeometrySelection& Selection)
 {
+	UnshareSelectionForOverwrite();
 	*GeoSelection = Selection;
 }
 
 void FGeometryScriptMeshSelection::SetSelection(UE::Geometry::FGeometrySelection&& Selection)
 {
+	UnshareSelectionForOverwrite();
 	*GeoSelection = MoveTemp(Selection);
 }
 
 
 void FGeometryScriptMeshSelection::ClearSelection()
 {
+	UnshareSelectionForOverwrite();
 	GeoSelection->Reset();
 }
 
@@ -183,6 +204,20 @@ void FGeometryScriptMeshSelection::CombineSelectionInPlace(const FGeometryScript
 		return;
 	}
 
+	// Specially handle the same-memory case, to keep the loops below from editing-while-iterating the set
+	if (GeoSelection.Get() == SelectionB.GeoSelection.Get())
+	{
+		// Set minus itself is empty
+		if (CombineMode == EGeometryScriptCombineSelectionMode::Subtract)
+		{
+			ClearSelection();
+		}
+		// else Set is added or intersected with itself, so unchanged
+		return;
+	}
+	
+	UnshareSelection();
+
 	if (GetSelectionType() != EGeometryScriptMeshSelectionType::Polygroups)
 	{
 		if (CombineMode == EGeometryScriptCombineSelectionMode::Add)
@@ -259,7 +294,7 @@ void FGeometryScriptMeshSelection::CombineSelectionInPlace(const FGeometryScript
 			for (uint64 ItemA : GeoSelection->Selection)
 			{
 				uint64 FoundItemB;
-				if (UE::Geometry::FindInSelectionByTopologyID(*GeoSelection, FGeoSelectionID(ItemA).TopologyID, FoundItemB) == false)
+				if (UE::Geometry::FindInSelectionByTopologyID(*SelectionB.GeoSelection, FGeoSelectionID(ItemA).TopologyID, FoundItemB) == false)
 				{
 					ToRemove.Add(ItemA);
 				}
