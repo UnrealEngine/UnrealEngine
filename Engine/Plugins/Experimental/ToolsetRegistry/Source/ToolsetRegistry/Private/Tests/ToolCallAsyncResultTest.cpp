@@ -3,6 +3,7 @@
 #include "Tests/ToolCallAsyncResultTest.h"
 
 #include "Async/Async.h"
+#include "Async/TaskGraphInterfaces.h"
 #include "Tasks/Task.h"
 #include "Dom/JsonObject.h"
 #include "Misc/AssertionMacros.h"
@@ -20,6 +21,7 @@
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/JsonValueOrError.h"
 #include "ToolsetRegistry/ToolCallAsyncResult.h"
+#include "ToolsetRegistry/ToolCallAsyncResultFutureHandler.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 #include "ToolsetRegistryTestFlags.h"
 
@@ -686,6 +688,72 @@ void FToolCallAsyncResultTestCancellation::Define()
 		Source->Cancel();
 		TestTrue(TEXT("the parent observes cancellation"), Parent->IsCanceled());
 		TestTrue(TEXT("so does the child, through the inherited token"), Child->IsCanceled());
+	});
+}
+
+BEGIN_DEFINE_SPEC(
+	FToolCallAsyncResultTestCompletionClaim,
+	"AIAssistant.ToolsetRegistry.ToolCallAsyncResult.CompletionClaim",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+END_DEFINE_SPEC(FToolCallAsyncResultTestCompletionClaim)
+
+AUTORTFM_DISABLE
+void FToolCallAsyncResultTestCompletionClaim::Define()
+{
+	It(TEXT("rejects a second completion attempted before the first reaches the game thread"), [this]
+	{
+		// Both calls run off the game thread, so neither completion has executed by the time the
+		// second is attempted. bIsComplete is still false in that window, so gating on it lets
+		// both callers through and runs SetFinalState twice; the claim is what closes it.
+		TStrongObjectPtr<UToolCallAsyncResult> Result(NewObject<UToolCallAsyncResult>());
+		AddExpectedMessage(
+			TEXT("Unable to complete '.*' more than once"),
+			ELogVerbosity::Type::Error, EAutomationExpectedMessageFlags::Contains, 1, true);
+
+		bool bFirstAccepted = false;
+		bool bSecondAccepted = false;
+		UToolCallAsyncResult* Subject = Result.Get();
+		TFuture<void> Attempts = Async(
+			EAsyncExecution::Thread,
+			[Subject, &bFirstAccepted, &bSecondAccepted]() -> void
+			{
+				bFirstAccepted = Subject->SetError(TEXT("first"));
+				bSecondAccepted = Subject->SetError(TEXT("second"));
+			});
+		Attempts.Wait();
+
+		TestTrue(TEXT("the first completion is accepted"), bFirstAccepted);
+		TestFalse(TEXT("the second completion is rejected"), bSecondAccepted);
+
+		// Run the queued completion so it publishes, and confirm the rejected caller did not
+		// overwrite the winner on its way out.
+		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+		TestEqual(TEXT("the winning error is the one published"), Result->Error, TEXT("first"));
+	});
+
+	It(TEXT("does not resolve a late subscriber until the claimed completion has published"), [this]
+	{
+		// A worker claims the completion and queues the final state for the game thread. A
+		// subscriber attaching before that queued work runs must not be resolved from the
+		// half-completed result: Error is still empty at this point, so resolving here hands the
+		// caller a success carrying a value the tool never set, and the subsequent
+		// OnCompleted.Clear() drops the listener so the real error is never delivered.
+		// ObjectFunctionToolCall subscribes exactly here - after the tool's UFUNCTION returned.
+		TStrongObjectPtr<UToolCallAsyncResultVoid> Result(NewObject<UToolCallAsyncResultVoid>());
+		UToolCallAsyncResult* Subject = Result.Get();
+		TFuture<void> Claimed = Async(
+			EAsyncExecution::Thread,
+			[Subject]() -> void { Subject->SetError(TEXT("tool failed")); });
+		Claimed.Wait();
+
+		// Waiting on the worker does not pump the game thread, so the final state is still queued.
+		if (!TestTrue(TEXT("the error has not published yet"), Result->Error.IsEmpty())) return;
+
+		TStrongObjectPtr<UToolCallAsyncResultFutureHandler> Handler =
+			UToolCallAsyncResultFutureHandler::Create(Result.Get());
+		TFuture<UE::ToolsetRegistry::FJsonValueOrError> Value = Handler->GetValueAsJson();
+		TestFalse(TEXT("the subscriber is not resolved from a half-completed result"),
+			Value.IsReady());
 	});
 }
 

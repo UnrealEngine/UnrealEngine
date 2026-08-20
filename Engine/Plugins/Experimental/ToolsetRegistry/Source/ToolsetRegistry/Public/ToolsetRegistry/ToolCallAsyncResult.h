@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include <atomic>
+
 #include "Async/Mutex.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/DelegateCombinations.h"
@@ -180,16 +182,22 @@ protected:
 	UE_API bool MaybeBroadcastCompletionWithNoValue();
 
 private:
-	// Thread safe access of bIsComplete.
-	void SetIsComplete();
-	bool GetIsComplete() const;
 
 	// Broadcast OnCompleted and clear all listeners from the delegate.
 	void BroadcastOnCompleted();
 
 private:
-	// Guards: bIsComplete.
-	mutable UE::FMutex CompletedLock;
+	// Lifecycle of this result's one completion. Claimed by the first completer from any thread;
+	// promoted to Published by the game thread once the final state has been written. The two
+	// states are distinct because a claimed result has neither Error nor Value set yet, so
+	// treating it as complete resolves subscribers with an empty success.
+	enum class ECompletionState : uint8
+	{
+		Unclaimed,
+		Claimed,
+		Published,
+	};
+	std::atomic<ECompletionState> CompletionState{ECompletionState::Unclaimed};
 
 	// Guards installing CancellationToken, and the copy GetCancellationToken() hands out.
 	mutable UE::FMutex TokenLock;

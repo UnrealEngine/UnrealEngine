@@ -82,7 +82,8 @@ bool UToolCallAsyncResult::BroadcastOnCompletedIfComplete()
 		return false;
 	}
 
-	bool bAlreadyComplete = GetIsComplete();
+	bool bAlreadyComplete =
+		CompletionState.load(std::memory_order_acquire) == ECompletionState::Published;
 	if (bAlreadyComplete)
 	{
 		TStrongObjectPtr<UToolCallAsyncResult> Result(this);
@@ -105,7 +106,9 @@ bool UToolCallAsyncResult::MaybeBroadcastCompletion(
 		return false;
 	}
 
-	if (GetIsComplete())
+	ECompletionState Unclaimed = ECompletionState::Unclaimed;
+	if (!CompletionState.compare_exchange_strong(
+			Unclaimed, ECompletionState::Claimed, std::memory_order_acq_rel))
 	{
 		UE_LOGF(
 			LogToolsetRegistry, Error, "Unable to complete '%ls' more than once",
@@ -162,22 +165,11 @@ bool UToolCallAsyncResult::IsCanceled() const
 	return CancellationToken.IsValid() && CancellationToken->IsCanceled();
 }
 
-void UToolCallAsyncResult::SetIsComplete()
-{
-	UE::TUniqueLock Lock(CompletedLock);
-	bIsComplete = true;
-}
-
-bool UToolCallAsyncResult::GetIsComplete() const
-{
-	UE::TUniqueLock Lock(CompletedLock);
-	return bIsComplete;
-}
-
 void UToolCallAsyncResult::BroadcastOnCompleted()
 {
 	ensureAlways(IsInGameThread());
-	SetIsComplete();
+	bIsComplete = true;
+	CompletionState.store(ECompletionState::Published, std::memory_order_release);
 	OnCompleted.Broadcast(this);
 	OnCompleted.Clear();
 }
