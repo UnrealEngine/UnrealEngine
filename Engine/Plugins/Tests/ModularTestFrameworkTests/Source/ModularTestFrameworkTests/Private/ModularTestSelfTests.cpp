@@ -662,6 +662,38 @@ void USelfTest_FailureRecording::RunTest_Implementation(UModularTestSuite* Suite
 
 	{
 		UModularTest* Inner = NewObject<USelfTest_FailureRecording>(GetTransientPackage());
+		Inner->AddError(TEXT("first line\nsecond line\r\nthird\tline"));
+		const FString& RecordedMessage = Inner->GetExecutionInfo().GetEntries()[0].Event.Message;
+		AssertFalse(TEXT("AddError strips embedded newlines"), RecordedMessage.Contains(TEXT("\n")));
+		AssertFalse(TEXT("AddError strips embedded carriage returns"), RecordedMessage.Contains(TEXT("\r")));
+		AssertFalse(TEXT("AddError strips embedded tabs"), RecordedMessage.Contains(TEXT("\t")));
+		AssertTrue(TEXT("AddError keeps every line's content"),
+			RecordedMessage.Contains(TEXT("first line")) && RecordedMessage.Contains(TEXT("second line")) && RecordedMessage.Contains(TEXT("third")) && RecordedMessage.Contains(TEXT("line")));
+	}
+
+	{
+		UModularTest* Inner = NewObject<USelfTest_FailureRecording>(GetTransientPackage());
+		Inner->AddWarning(TEXT("first line\nsecond line"));
+		const FString& RecordedMessage = Inner->GetExecutionInfo().GetEntries()[0].Event.Message;
+		AssertFalse(TEXT("AddWarning strips embedded newlines"), RecordedMessage.Contains(TEXT("\n")));
+	}
+
+	{
+		UModularTest* Inner = NewObject<USelfTest_FailureRecording>(GetTransientPackage());
+		Inner->AddCapturedRecord(TEXT("match text"), TEXT("first line\nsecond line"), /*bAsError=*/ true);
+		const FString& RecordedMessage = Inner->GetExecutionInfo().GetEntries()[0].Event.Message;
+		AssertFalse(TEXT("AddCapturedRecord strips embedded newlines"), RecordedMessage.Contains(TEXT("\n")));
+	}
+
+	{
+		UModularTest* Inner = NewObject<USelfTest_FailureRecording>(GetTransientPackage());
+		Inner->AddMessage(TEXT("first line\nsecond line"));
+		const FString& RecordedMessage = Inner->GetExecutionInfo().GetEntries()[0].Event.Message;
+		AssertFalse(TEXT("AddMessage strips embedded newlines"), RecordedMessage.Contains(TEXT("\n")));
+	}
+
+	{
+		UModularTest* Inner = NewObject<USelfTest_FailureRecording>(GetTransientPackage());
 		AssertFalse(TEXT("Fresh instance has no errors"), Inner->HasErrors());
 		AssertEqual_Int(TEXT("Fresh error count is 0"), Inner->GetExecutionInfo().GetErrorTotal(), 0);
 		AssertEqual_Int(TEXT("Fresh warning count is 0"), Inner->GetExecutionInfo().GetWarningTotal(), 0);

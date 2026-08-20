@@ -60,9 +60,13 @@ public:
 
 		ExecutionInfo.Clear();
 
+		// Executor-synthesized entries (skip reasons, XFAIL/setup-failure rewrites) never passed through
+		// ReportError/ReportWarning/ReportInfo, so they need their own flatten here; records stay single-line.
 		for (const FAutomationExecutionEntry& Entry : Info.GetEntries())
 		{
-			ExecutionInfo.AddEvent(Entry.Event, 0, false);
+			FAutomationEvent FlattenedEvent = Entry.Event;
+			FlattenedEvent.Message = FlattenToSingleLine(FlattenedEvent.Message);
+			ExecutionInfo.AddEvent(FlattenedEvent, 0, false);
 		}
 
 		ExecutionInfo.TelemetryItems = MoveTemp(SavedTelemetry);
@@ -76,31 +80,34 @@ public:
 	void ReportError(const FString& Message)
 	{
 		UE::TScopeLock Lock(ReportingLock);
-		AddError(Message);
+		AddError(FlattenToSingleLine(Message));
 	}
 
 	void ReportWarning(const FString& Message)
 	{
 		UE::TScopeLock Lock(ReportingLock);
-		AddWarning(Message);
+		AddWarning(FlattenToSingleLine(Message));
 	}
 
 	void ReportInfo(const FString& Message)
 	{
 		UE::TScopeLock Lock(ReportingLock);
-		AddInfo(Message);
+		AddInfo(FlattenToSingleLine(Message));
 	}
 
 	// Internal capture sink; bypasses AddWarning's matcher, which mutates the tallies HasMetExpectedErrors verifies.
+	// Most callers (Serialize's suppressed/ignored/ambient-warning paths) pass raw captured log text, which can
+	// carry embedded newlines from the original multi-line UE_LOG call; records stay single-line.
 	void ReportCapturedRecord(const FString& MatchText, const FString& RecordText, bool bAsError)
 	{
 		UE::TScopeLock Lock(ReportingLock);
 
 		if (IsInGameThread())
 		{
+			// MatchText stays raw for expected-message matching; only RecordText (the stored Event.Message) flattens.
 			if (!IsExpectedMessageReadOnly(MatchText))
 			{
-				ExecutionInfo.AddEvent(FAutomationEvent(bAsError ? EAutomationEventType::Error : EAutomationEventType::Warning, RecordText), 0, false);
+				ExecutionInfo.AddEvent(FAutomationEvent(bAsError ? EAutomationEventType::Error : EAutomationEventType::Warning, FlattenToSingleLine(RecordText)), 0, false);
 			}
 
 			return;
@@ -118,7 +125,7 @@ public:
 		{
 			if (!IsExpectedMessageReadOnly(Pending.MatchText))
 			{
-				ExecutionInfo.AddEvent(FAutomationEvent(Pending.bAsError ? EAutomationEventType::Error : EAutomationEventType::Warning, Pending.RecordText), 0, false);
+				ExecutionInfo.AddEvent(FAutomationEvent(Pending.bAsError ? EAutomationEventType::Error : EAutomationEventType::Warning, FlattenToSingleLine(Pending.RecordText)), 0, false);
 			}
 		}
 
@@ -147,6 +154,17 @@ private:
 		FString RecordText;
 		bool bAsError = false;
 	};
+
+	// Callers can pass pre-formatted multi-line text (e.g. a wrapped FText reason); records stay single-line.
+	static FString FlattenToSingleLine(const FString& Message)
+	{
+		FString FlattenedMessage = Message;
+		FlattenedMessage.ReplaceInline(TEXT("\r"), TEXT(""));
+		FlattenedMessage.ReplaceInline(TEXT("\n"), TEXT(" "));
+		FlattenedMessage.ReplaceInline(TEXT("\t"), TEXT(" "));
+
+		return FlattenedMessage;
+	}
 
 	// Game-thread only: engine GetExpectedMessages takes no lock. Matches on copies because Matches mutates
 	// its tally, and includes suppressed declarations.
