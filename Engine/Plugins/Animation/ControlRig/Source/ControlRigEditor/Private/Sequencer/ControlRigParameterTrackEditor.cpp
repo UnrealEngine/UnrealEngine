@@ -3409,7 +3409,8 @@ void FControlRigParameterTrackEditor::AddTrackForComponent(USceneComponent* InCo
 			UObject* Object = SkelMeshComp->GetDefaultAnimatingRig().LoadSynchronous();
 			TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = Object;
 			TScriptInterface<IControlRigEditorAssetInterface> EditorAsset = Object;
-			if (RuntimeAsset || EditorAsset)
+			URigVMBlueprintGeneratedClass* GeneratedClass = Cast<URigVMBlueprintGeneratedClass>(Object);
+			if (RuntimeAsset || EditorAsset || GeneratedClass)
 			{
 				if (TSharedPtr<ISequencer> Sequencer = GetSequencer())
 				{
@@ -3426,9 +3427,13 @@ void FControlRigParameterTrackEditor::AddTrackForComponent(USceneComponent* InCo
 							{
 								RigSource = EditorAsset->GetRuntimeAssetInterface().GetObject();
 							}
-							else
+							else if (RuntimeAsset)
 							{
 								RigSource = RuntimeAsset.GetObject();
+							}
+							else /* if (GeneratedClass) */
+							{
+								RigSource = GeneratedClass;
 							}
 
 							if (RigSource.IsValid())
