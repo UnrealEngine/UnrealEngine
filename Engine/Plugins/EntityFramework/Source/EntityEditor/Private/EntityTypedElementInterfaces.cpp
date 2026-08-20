@@ -1670,9 +1670,18 @@ FTypedElementHandle USceneGraphComponentTypedElementSelectionInterface::GetSelec
 	if (const UActorComponent* ActorComponent = ComponentElementDataUtil::GetComponentFromHandle(InElementHandle))
 	{
 		const IForwardsSelectionToTypedElement* SelectionForwarder = Cast<IForwardsSelectionToTypedElement>(ActorComponent);
-		if (!SelectionForwarder)
+		// Walk up from the clicked component because Verse bridge (NOT proxy) actors can nest: the
+		// primitive may belong to a descendant of the actor that holds the forwarding. Fall back to
+		// GetParentActor() when there is no owner, because UChildActorComponent defaults bSetOwner to
+		// false and links its child actor by parent component instead
+		constexpr int32 MaxSelectionForwarderDepth = 8;
+		const AActor* CurrentOwner = ActorComponent->GetOwner();
+		for (int32 Depth = 0; CurrentOwner && !SelectionForwarder && Depth < MaxSelectionForwarderDepth; ++Depth)
 		{
-			SelectionForwarder = Cast<IForwardsSelectionToTypedElement>(ActorComponent->GetOwner());
+			SelectionForwarder = Cast<IForwardsSelectionToTypedElement>(CurrentOwner);
+
+			const AActor* NextOwner = CurrentOwner->GetOwner();
+			CurrentOwner = NextOwner ? NextOwner : CurrentOwner->GetParentActor();
 		}
 		if (SelectionForwarder)
 		{
@@ -1897,5 +1906,3 @@ bool UEntityComponentElementWorldInterface::SetRelativeTransform(const FTypedEle
 	}
 	return false;
 }
-
-
