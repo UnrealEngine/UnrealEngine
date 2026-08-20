@@ -26,6 +26,7 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "Logging/MessageLog.h"
 #include "Misc/PathViews.h"
+#include "Misc/PackageName.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Modules/ModuleManager.h"
 #include "Editor.h"
@@ -33,6 +34,13 @@
 #define LOCTEXT_NAMESPACE "SourceControlChangelist"
 
 //////////////////////////////////////////////////////////////////////////
+
+bool FFileTreeItem::CanDiff() const
+{
+	return FileState->IsSourceControlled()
+		&& !FileState->IsDeleted()
+		&& (!FileState->IsAdded() || FPackageName::IsPackageFilename(FileState->GetFilename()));
+}
 
 FChangelistTreeItemPtr IChangelistTreeItem::GetParent() const
 {

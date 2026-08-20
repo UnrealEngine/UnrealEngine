@@ -287,8 +287,9 @@ struct FFileTreeItem : public IFileViewTreeItem
 	/** true if the item is enabled in the list */
 	bool IsEnabled() const { return !FileState->IsConflicted() && FileState->IsCurrent(); }
 
-	/** true if the item is source controlled and not marked for add nor for delete */
-	bool CanDiff() const { return FileState->IsSourceControlled() && !FileState->IsAdded() && !FileState->IsDeleted(); }
+	/** true if the item can be diffed through the asset diff path */
+	bool CanDiff() const;
+
 
 	/** true if the item is source controlled and can be reverted */
 	bool CanRevert() const { return FileState->IsSourceControlled() && FileState->CanRevert(); }

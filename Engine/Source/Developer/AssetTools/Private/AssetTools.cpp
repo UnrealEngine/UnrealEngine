@@ -3419,7 +3419,12 @@ void UAssetToolsImpl::DiffAgainstDepot( UObject* InObject, const FString& InPack
 		FString RelativeFileName;
 		if(FPackageName::DoesPackageExist(InPackagePath, &RelativeFileName))
 		{
-			if(SourceControlState->GetHistorySize() > 0)
+			if (SourceControlState->IsAdded() && SourceControlState->GetHistorySize() == 0)
+			{
+				FRevisionInfo EmptyRevision;
+				DiffAssets(nullptr, InObject, EmptyRevision, EmptyRevision);
+			}
+			else if(SourceControlState->GetHistorySize() > 0)
 			{
 				TSharedPtr<ISourceControlRevision, ESPMode::ThreadSafe> Revision = SourceControlState->GetHistoryItem(0);
 				check(Revision.IsValid());
