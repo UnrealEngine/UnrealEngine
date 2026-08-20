@@ -5,11 +5,13 @@
 
 namespace UE::UAF
 {
-	FAttributeNamedSet::FAttributeNamedSet(TNonNullPtr<UUAFAttributeSchema> InOwner, FName InName, int32 InLOD, int32 InNumLODs)
-		: Name(InName)
+	FAttributeNamedSet::FAttributeNamedSet(TNonNullPtr<UUAFAttributeSchema> InOwner, FName InName, int32 InLOD, int32 InNumLODs, int32 InNamedSetIndex, FAttributeTypedSet& InTypedSets)
+		: Owner(InOwner)
+		, TypedSets(&InTypedSets)
+		, Name(InName)
 		, LOD(InLOD)
 		, SetNumLODs(InNumLODs)
-		, Owner(InOwner)
+		, NamedSetIndex(InNamedSetIndex)
 	{
 	}
 
@@ -30,7 +32,7 @@ namespace UE::UAF
 
 	int32 FAttributeNamedSet::NumTypedSets() const
 	{
-		return TypedSetMap.Num();
+		return Owner->AttributeTypeTable.Num();
 	}
 
 	int32 FAttributeNamedSet::NumLODs() const
@@ -40,17 +42,21 @@ namespace UE::UAF
 
 	bool FAttributeNamedSet::IsEmpty() const
 	{
-		return TypedSetMap.IsEmpty();
+		return Owner->AttributeTypeTable.IsEmpty();
 	}
 
 	const FAttributeTypedSet* FAttributeNamedSet::FindTypedSet(UScriptStruct* Type) const
 	{
-		if (FAttributeTypedSet* const* TypedSet = TypedSetMap.Find(Type))
+		// Linear scan instead of binary search on a sorted attribute type table.
+		// The attribute type table is typically tiny.
+		const int32 TypeIndex = Owner->AttributeTypeTable.IndexOfByKey(Type);
+		if (TypeIndex == INDEX_NONE) [[unlikely]]
 		{
-			return *TypedSet;
+			// No attributes of this type in the schema
+			return nullptr;
 		}
 
-		return nullptr;
+		return &TypedSets[TypeIndex * SetNumLODs];
 	}
 
 	const FAttributeNamedSet* FAttributeNamedSet::AtLOD(int32 InLOD) const
@@ -65,14 +71,14 @@ namespace UE::UAF
 		return FirstLOD + InLOD;
 	}
 
-	FPoseValueBundlePtr FAttributeNamedSet::GetDefaultAttributeValues() const
+	const FPoseValueBundle& FAttributeNamedSet::GetDefaultAttributeValues() const
 	{
-		return GetSchema()->GetDefaultAttributeValues(Name);
+		return *GetSchema()->DefaultAttributeValuesPerNamedSet[NamedSetIndex];
 	}
 
 	TConstArrayView<EUAFTranslationRetargetMode> FAttributeNamedSet::GetDefaultRetargetModes() const
 	{
-		return GetSchema()->GetDefaultRetargetModes(Name);
+		return GetSchema()->DefaultRetargetModesPerNamedSet[NamedSetIndex];
 	}
 
 	bool FAttributeNamedSet::GetUseSourceRetargetModes() const

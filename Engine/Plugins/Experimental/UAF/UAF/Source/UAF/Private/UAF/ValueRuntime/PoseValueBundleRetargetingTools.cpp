@@ -211,8 +211,8 @@ namespace UE::UAF
 		OutData.TargetNamedSet = &TargetNamedSet;
 
 		const FAttributeTypedSet* BoneSet = TargetNamedSet.FindTypedSet<FBoneTransformAnimationAttribute>();
-		const FPoseValueBundlePtr TargetBindPose = TargetNamedSet.GetDefaultAttributeValues();
-		const TBoundValueMap<FBoneTransformAnimationAttribute>* TargetBindBones = TargetBindPose.IsValid() ? TargetBindPose->FindBoneTransforms() : nullptr;
+		const FPoseValueBundle& TargetBindPose = TargetNamedSet.GetDefaultAttributeValues();
+		const TBoundValueMap<FBoneTransformAnimationAttribute>* TargetBindBones = TargetBindPose.FindBoneTransforms();
 		const TConstArrayView<EUAFTranslationRetargetMode> RetargetModes = TargetNamedSet.GetDefaultRetargetModes();
 
 		if (BoneSet == nullptr || TargetBindBones == nullptr || RetargetModes.IsEmpty())
@@ -285,10 +285,10 @@ namespace UE::UAF
 
 		const FAttributeTypedSet* SourceBoneSet = SourceNamedSet.FindTypedSet<FBoneTransformAnimationAttribute>();
 		const FAttributeTypedSet* TargetBoneSet = TargetNamedSet.FindTypedSet<FBoneTransformAnimationAttribute>();
-		const FPoseValueBundlePtr SourceBindPose = SourceNamedSet.GetDefaultAttributeValues();
-		const FPoseValueBundlePtr TargetBindPose = TargetNamedSet.GetDefaultAttributeValues();
-		const TBoundValueMap<FBoneTransformAnimationAttribute>* SourceBindBones = SourceBindPose.IsValid() ? SourceBindPose->FindBoneTransforms() : nullptr;
-		const TBoundValueMap<FBoneTransformAnimationAttribute>* TargetBindBones = TargetBindPose.IsValid() ? TargetBindPose->FindBoneTransforms() : nullptr;
+		const FPoseValueBundle& SourceBindPose = SourceNamedSet.GetDefaultAttributeValues();
+		const FPoseValueBundle& TargetBindPose = TargetNamedSet.GetDefaultAttributeValues();
+		const TBoundValueMap<FBoneTransformAnimationAttribute>* SourceBindBones = SourceBindPose.FindBoneTransforms();
+		const TBoundValueMap<FBoneTransformAnimationAttribute>* TargetBindBones = TargetBindPose.FindBoneTransforms();
 		const TConstArrayView<EUAFTranslationRetargetMode> RetargetModes = TargetNamedSet.GetDefaultRetargetModes();
 
 		if (SourceBoneSet == nullptr || TargetBoneSet == nullptr || SourceBindBones == nullptr || TargetBindBones == nullptr || RetargetModes.IsEmpty())

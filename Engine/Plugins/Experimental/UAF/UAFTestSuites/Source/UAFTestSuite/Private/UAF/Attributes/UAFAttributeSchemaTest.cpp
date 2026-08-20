@@ -769,6 +769,44 @@ namespace UE::UAF::Tests
 						}
 					}
 				}
+
+				// Defaults are stored per named set index, the name lookup has to agree with the named set itself
+				{
+					const FName SetNames[] = { NAME_None, TEXT("FullBody"), TEXT("UpperBody") };
+					const int32 ExpectedNumBones[] = { 8, 7, 3 };
+					const int32 NumSetNames = UE_ARRAY_COUNT(SetNames);
+
+					for (int32 SetNameIndex = 0; SetNameIndex < NumSetNames; ++SetNameIndex)
+					{
+						const FName SetName = SetNames[SetNameIndex];
+
+						const FAttributeNamedSet* NamedSet = Schema->FindNamedSet(SetName);
+						UE_RETURN_ON_ERROR(NamedSet != nullptr, TEXT("Named set should be valid"));
+
+						const FPoseValueBundle* DefaultValues = Schema->GetDefaultAttributeValues(SetName);
+						AddErrorIfFalse(DefaultValues != nullptr, TEXT("Default attribute values should be valid"));
+						AddErrorIfFalse(&NamedSet->GetDefaultAttributeValues() == DefaultValues, TEXT("Named set and schema disagree on the default attribute values"));
+
+						const TConstArrayView<EUAFTranslationRetargetMode> RetargetModes = Schema->GetDefaultRetargetModes(SetName);
+						AddErrorIfFalse(NamedSet->GetDefaultRetargetModes().GetData() == RetargetModes.GetData(), TEXT("Named set and schema disagree on the default retarget modes"));
+						AddErrorIfFalse(NamedSet->GetDefaultRetargetModes().Num() == RetargetModes.Num(), TEXT("Named set and schema disagree on the default retarget modes"));
+						AddErrorIfFalse(RetargetModes.Num() == ExpectedNumBones[SetNameIndex], TEXT("Unexpected number of default retarget modes"));
+
+						// Retarget modes are indexed by the bone typed set's attribute set index, so the run is as long as that set
+						const FAttributeTypedSet* BoneSet = NamedSet->FindTypedSet(FBoneTransformAnimationAttribute::StaticStruct());
+						UE_RETURN_ON_ERROR(BoneSet != nullptr, TEXT("Typed set should be valid"));
+						AddErrorIfFalse(RetargetModes.Num() == BoneSet->Num(), TEXT("Unexpected number of default retarget modes"));
+					}
+
+					// Every named set owns its own bundle and its own run of retarget modes
+					AddErrorIfFalse(Schema->GetDefaultAttributeValues(NAME_None) != Schema->GetDefaultAttributeValues(TEXT("FullBody")), TEXT("Named sets should not share default attribute values"));
+					AddErrorIfFalse(Schema->GetDefaultAttributeValues(TEXT("FullBody")) != Schema->GetDefaultAttributeValues(TEXT("UpperBody")), TEXT("Named sets should not share default attribute values"));
+					AddErrorIfFalse(Schema->GetDefaultRetargetModes(NAME_None).GetData() != Schema->GetDefaultRetargetModes(TEXT("FullBody")).GetData(), TEXT("Named sets should not share default retarget modes"));
+					AddErrorIfFalse(Schema->GetDefaultRetargetModes(TEXT("FullBody")).GetData() != Schema->GetDefaultRetargetModes(TEXT("UpperBody")).GetData(), TEXT("Named sets should not share default retarget modes"));
+
+					AddErrorIfFalse(Schema->GetDefaultAttributeValues(TEXT("DoesNotExist")) == nullptr, TEXT("GetDefaultAttributeValues returned an unexpected value"));
+					AddErrorIfFalse(Schema->GetDefaultRetargetModes(TEXT("DoesNotExist")).IsEmpty(), TEXT("GetDefaultRetargetModes returned an unexpected value"));
+				}
 			}
 		}
 

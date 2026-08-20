@@ -526,9 +526,8 @@ namespace UE::UAF::Transformers
 			if (BaseBoneTransforms == nullptr)
 			{
 				// Our base is missing, use the reference pose
-				const FAttributeTypedSet& TypedSet =Input->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet.GetSchema()->GetDefaultAttributeValues(TypedSet.GetNamedSet().GetName());
-				Base = ReferenceValues->GetBoundValueMaps().Find(Input->GetMappingKey());
+				const FValueBundle& ReferenceValues = Input->GetTypedSet().GetNamedSet().GetDefaultAttributeValues();
+				Base = ReferenceValues.GetBoundValueMaps().Find(Input->GetMappingKey());
 
 				if (Base == nullptr)
 				{
@@ -624,9 +623,8 @@ namespace UE::UAF::Transformers
 			if (Base == nullptr)
 			{
 				// Our base is missing, use the user authored default values
-				const FAttributeTypedSet& TypedSet =Input->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet.GetSchema()->GetDefaultAttributeValues(TypedSet.GetNamedSet().GetName());
-				Base = ReferenceValues->GetBoundValueMaps().Find(Input->GetMappingKey());
+				const FValueBundle& ReferenceValues = Input->GetTypedSet().GetNamedSet().GetDefaultAttributeValues();
+				Base = ReferenceValues.GetBoundValueMaps().Find(Input->GetMappingKey());
 			}
 
 			if (Output == nullptr)
@@ -705,9 +703,8 @@ namespace UE::UAF::Transformers
 			if (Base == nullptr)
 			{
 				// Our base is missing, use the user authored default values
-				const FAttributeTypedSet& TypedSet =Input->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet.GetSchema()->GetDefaultAttributeValues(TypedSet.GetNamedSet().GetName());
-				Base = ReferenceValues->GetBoundValueMaps().Find(Input->GetMappingKey());
+				const FValueBundle& ReferenceValues = Input->GetTypedSet().GetNamedSet().GetDefaultAttributeValues();
+				Base = ReferenceValues.GetBoundValueMaps().Find(Input->GetMappingKey());
 			}
 
 			if (Output == nullptr)
@@ -786,9 +783,8 @@ namespace UE::UAF::Transformers
 			if (Base == nullptr)
 			{
 				// Our base is missing, use the reference pose
-				const FAttributeTypedSet& TypedSet =Input->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet.GetSchema()->GetDefaultAttributeValues(TypedSet.GetNamedSet().GetName());
-				Base = ReferenceValues->GetBoundValueMaps().Find(Input->GetMappingKey());
+				const FValueBundle& ReferenceValues = Input->GetTypedSet().GetNamedSet().GetDefaultAttributeValues();
+				Base = ReferenceValues.GetBoundValueMaps().Find(Input->GetMappingKey());
 			}
 
 			if (Output == nullptr)
@@ -883,9 +879,8 @@ namespace UE::UAF::Transformers
 			if (Base == nullptr)
 			{
 				// Our base is missing, use the user authored default values
-				const FAttributeTypedSet& TypedSet =Input->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet.GetSchema()->GetDefaultAttributeValues(TypedSet.GetNamedSet().GetName());
-				Base = ReferenceValues->GetBoundValueMaps().Find(Input->GetMappingKey());
+				const FValueBundle& ReferenceValues = Input->GetTypedSet().GetNamedSet().GetDefaultAttributeValues();
+				Base = ReferenceValues.GetBoundValueMaps().Find(Input->GetMappingKey());
 			}
 
 			if (Output == nullptr)
@@ -964,9 +959,8 @@ namespace UE::UAF::Transformers
 			if (Base == nullptr)
 			{
 				// Our base is missing, use the user authored default values
-				const FAttributeTypedSet& TypedSet =Input->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet.GetSchema()->GetDefaultAttributeValues(TypedSet.GetNamedSet().GetName());
-				Base = ReferenceValues->GetBoundValueMaps().Find(Input->GetMappingKey());
+				const FValueBundle& ReferenceValues = Input->GetTypedSet().GetNamedSet().GetDefaultAttributeValues();
+				Base = ReferenceValues.GetBoundValueMaps().Find(Input->GetMappingKey());
 			}
 
 			if (Output == nullptr)
@@ -1115,9 +1109,8 @@ namespace UE::UAF::Transformers
 			if (BaseBoneTransforms == nullptr)
 			{
 				// Our base is missing, use the reference pose
-				const FAttributeTypedSet& TypedSet =Additive->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet.GetSchema()->GetDefaultAttributeValues(TypedSet.GetNamedSet().GetName());
-				Base = ReferenceValues->GetBoundValueMaps().Find(Additive->GetMappingKey());
+				const FValueBundle& ReferenceValues = Additive->GetTypedSet().GetNamedSet().GetDefaultAttributeValues();
+				Base = ReferenceValues.GetBoundValueMaps().Find(Additive->GetMappingKey());
 
 				if (Base == nullptr)
 				{
@@ -1232,9 +1225,8 @@ namespace UE::UAF::Transformers
 			if (Base == nullptr)
 			{
 				// Our base is missing, use the user authored default values
-				const FAttributeTypedSet& TypedSet =Additive->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet.GetSchema()->GetDefaultAttributeValues(TypedSet.GetNamedSet().GetName());
-				Base = ReferenceValues->GetBoundValueMaps().Find(Additive->GetMappingKey());
+				const FValueBundle& ReferenceValues = Additive->GetTypedSet().GetNamedSet().GetDefaultAttributeValues();
+				Base = ReferenceValues.GetBoundValueMaps().Find(Additive->GetMappingKey());
 			}
 
 			if (Output == nullptr)
@@ -1328,9 +1320,8 @@ namespace UE::UAF::Transformers
 			if (Base == nullptr)
 			{
 				// Our base is missing, use the user authored default values
-				const FAttributeTypedSet& TypedSet =Additive->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet.GetSchema()->GetDefaultAttributeValues(TypedSet.GetNamedSet().GetName());
-				Base = ReferenceValues->GetBoundValueMaps().Find(Additive->GetMappingKey());
+				const FValueBundle& ReferenceValues = Additive->GetTypedSet().GetNamedSet().GetDefaultAttributeValues();
+				Base = ReferenceValues.GetBoundValueMaps().Find(Additive->GetMappingKey());
 			}
 
 			if (Output == nullptr)
@@ -1424,9 +1415,8 @@ namespace UE::UAF::Transformers
 			if (Base == nullptr)
 			{
 				// Our base is missing, use the reference pose
-				const FAttributeTypedSet& TypedSet =Additive->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet.GetSchema()->GetDefaultAttributeValues(TypedSet.GetNamedSet().GetName());
-				Base = ReferenceValues->GetBoundValueMaps().Find(Additive->GetMappingKey());
+				const FValueBundle& ReferenceValues = Additive->GetTypedSet().GetNamedSet().GetDefaultAttributeValues();
+				Base = ReferenceValues.GetBoundValueMaps().Find(Additive->GetMappingKey());
 			}
 
 			if (Output == nullptr)
@@ -1582,9 +1572,8 @@ namespace UE::UAF::Transformers
 			if (Base == nullptr)
 			{
 				// Our base is missing, use the user authored default values
-				const FAttributeTypedSet& TypedSet =Additive->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet.GetSchema()->GetDefaultAttributeValues(TypedSet.GetNamedSet().GetName());
-				Base = ReferenceValues->GetBoundValueMaps().Find(Additive->GetMappingKey());
+				const FValueBundle& ReferenceValues = Additive->GetTypedSet().GetNamedSet().GetDefaultAttributeValues();
+				Base = ReferenceValues.GetBoundValueMaps().Find(Additive->GetMappingKey());
 			}
 
 			if (Output == nullptr)
@@ -1678,9 +1667,8 @@ namespace UE::UAF::Transformers
 			if (Base == nullptr)
 			{
 				// Our base is missing, use the user authored default values
-				const FAttributeTypedSet& TypedSet =Additive->GetTypedSet();
-				const FValueBundlePtr ReferenceValues = TypedSet.GetSchema()->GetDefaultAttributeValues(TypedSet.GetNamedSet().GetName());
-				Base = ReferenceValues->GetBoundValueMaps().Find(Additive->GetMappingKey());
+				const FValueBundle& ReferenceValues = Additive->GetTypedSet().GetNamedSet().GetDefaultAttributeValues();
+				Base = ReferenceValues.GetBoundValueMaps().Find(Additive->GetMappingKey());
 			}
 
 			if (Output == nullptr)

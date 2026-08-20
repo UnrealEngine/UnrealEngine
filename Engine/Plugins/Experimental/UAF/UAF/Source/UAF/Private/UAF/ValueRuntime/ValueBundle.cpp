@@ -87,9 +87,9 @@ namespace UE::UAF
 			case EValueSpaceType::Local:
 			{
 				// From local space reference pose
-				const FPoseValueBundlePtr& DefaultValues = NamedSet->GetDefaultAttributeValues();
+				const FPoseValueBundle& DefaultValues = NamedSet->GetDefaultAttributeValues();
 
-				const FBoundMapCollection& DefaultBoundValues = DefaultValues->GetBoundValueMaps();
+				const FBoundMapCollection& DefaultBoundValues = DefaultValues.GetBoundValueMaps();
 				BoundMaps.Reset(*NamedSet);
 				BoundMaps.Reserve(DefaultBoundValues.Num());
 
@@ -105,7 +105,7 @@ namespace UE::UAF
 					}
 				}
 
-				UnboundMaps = DefaultValues->GetUnboundValueMaps();
+				UnboundMaps = DefaultValues.GetUnboundValueMaps();
 
 				bIsInitialized = true;
 				break;

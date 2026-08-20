@@ -3,14 +3,125 @@
 #include "UAF/Attributes/AttributeTypedSet.h"
 
 #include "Algo/BinarySearch.h"
+#include "Algo/Sort.h"
 #include "UAF/Attributes/UAFAttributeSchema.h"
 
 namespace UE::UAF
 {
-	FAttributeTypedSet::FAttributeTypedSet(FAttributeNamedSet& InNamedSet, TNonNullPtr<UScriptStruct> InType)
+	FAttributeTypedSet::FAttributeTypedSet(FAttributeNamedSet& InNamedSet, TNonNullPtr<UScriptStruct> InType, uint8* InStreams, TConstArrayView<FAttributeDescription> InSetAttributes, TConstArrayView<FName> InBindingAttributes)
 		: Type(InType)
 		, NamedSet(InNamedSet)
 	{
+		const int32 NumAttributes = InSetAttributes.Num();
+
+		if (NumAttributes == 0)
+		{
+			return;
+		}
+		
+		// Streams are ordered in terms of decreasing alignment to avoid padding.
+		static_assert(decltype(AttributeNameToIndexMap)::GetTypeAlignment() <= decltype(AttributeKeys)::GetTypeAlignment());
+		static_assert(decltype(AttributeNames)::GetTypeAlignment() <= decltype(AttributeNameToIndexMap)::GetTypeAlignment());
+		static_assert(decltype(ParentAttributeIndices)::GetTypeAlignment() <= decltype(AttributeNames)::GetTypeAlignment());
+		static_assert(decltype(BindingIndices)::GetTypeAlignment() <= decltype(ParentAttributeIndices)::GetTypeAlignment());
+		static_assert(decltype(BindingIndexToSetIndexMap)::GetTypeAlignment() <= decltype(BindingIndices)::GetTypeAlignment());
+		
+		uint8* StreamData = InStreams;
+
+		AttributeKeys = TArrayView<FAttributeSetKey>(reinterpret_cast<FAttributeSetKey*>(StreamData), NumAttributes);
+		StreamData += sizeof(FAttributeSetKey) * NumAttributes;
+		
+		AttributeNameToIndexMap = TArrayView<TTuple<FName, uint16>>(reinterpret_cast<TTuple<FName, uint16>*>(StreamData), NumAttributes);
+		StreamData += sizeof(TTuple<FName, uint16>) * NumAttributes;
+		
+		AttributeNames = TArrayView<FName>(reinterpret_cast<FName*>(StreamData), NumAttributes);
+		StreamData += sizeof(FName) * NumAttributes;
+
+		ParentAttributeIndices = TArrayView<uint16>(reinterpret_cast<uint16*>(StreamData), NumAttributes);
+		StreamData += sizeof(uint16) * NumAttributes;
+		
+		BindingIndices = TArrayView<uint16>(reinterpret_cast<uint16*>(StreamData), NumAttributes);
+		StreamData += sizeof(uint16) * NumAttributes;
+
+		BindingIndexToSetIndexMap = TArrayView<uint16>(reinterpret_cast<uint16*>(StreamData), InBindingAttributes.Num());
+		StreamData += sizeof(uint16) * InBindingAttributes.Num();
+
+		check(Align(static_cast<size_t>(StreamData - InStreams), StreamAlignment) == GetStreamBytes(NumAttributes, InBindingAttributes.Num()));
+
+		TArray<TTuple<FAttributeSetKey, int32>> AttributeKeyToSourceIndexMap;
+		AttributeKeyToSourceIndexMap.AddUninitialized(NumAttributes);
+
+		for (int32 SourceAttributeIndex = 0; SourceAttributeIndex < NumAttributes; ++SourceAttributeIndex)
+		{
+			const FAttributeDescription& Attribute = InSetAttributes[SourceAttributeIndex];
+
+			check(Attribute.Type == Type);
+			check(!Attribute.Name.IsNone());
+			check(Attribute.LOD >= 0 && Attribute.LOD < 16);
+
+			const FAttributeBindingIndex BindingIndex(InBindingAttributes.IndexOfByKey(Attribute.Name));
+			check(BindingIndex.IsValid());
+
+			FAttributeBindingIndex ParentBindingIndex;
+			if (!Attribute.ParentName.IsNone())
+			{
+				ParentBindingIndex = FAttributeBindingIndex(InBindingAttributes.IndexOfByKey(Attribute.ParentName));
+				check(ParentBindingIndex.IsValid());
+			}
+
+			const FAttributeSetKey AttributeKey(BindingIndex, ParentBindingIndex, Attribute.LOD);
+			AttributeKeyToSourceIndexMap[SourceAttributeIndex] = MakeTuple(AttributeKey, SourceAttributeIndex);
+		}
+
+		// Sort by higher LOD first, then by parent hash, and by name hash
+		AttributeKeyToSourceIndexMap.Sort([](const TTuple<FAttributeSetKey, int32>& EntryA, const TTuple<FAttributeSetKey, int32>& EntryB) { return EntryA.Key < EntryB.Key; });
+
+		// Our streams are raw blob memory. The names have to start as None because the loop below searches
+		// them for parents while it fills them, and the reverse map keeps INDEX_NONE for every binding index
+		// this set doesn't hold. The other four streams are written in full so they need no priming.
+		FMemory::Memzero(AttributeNames.GetData(), AttributeNames.Num() * sizeof(FName));
+		FMemory::Memset(BindingIndexToSetIndexMap.GetData(), 0xFF, BindingIndexToSetIndexMap.Num() * sizeof(uint16));
+
+		for (int32 AttributeIndex = 0; AttributeIndex < NumAttributes; ++AttributeIndex)
+		{
+			const TTuple<FAttributeSetKey, int32>& Entry = AttributeKeyToSourceIndexMap[AttributeIndex];
+			const FName AttributeName = InSetAttributes[Entry.Value].Name;
+
+			AttributeKeys[AttributeIndex] = Entry.Key;
+			AttributeNames[AttributeIndex] = AttributeName;
+			AttributeNameToIndexMap[AttributeIndex] = MakeTuple(AttributeName, static_cast<uint16>(AttributeIndex));
+
+			const int32 BindingIndex = InBindingAttributes.IndexOfByKey(AttributeName);
+			check(BindingIndex != INDEX_NONE);
+
+			BindingIndexToSetIndexMap[BindingIndex] = AttributeIndex;
+			BindingIndices[AttributeIndex] = BindingIndex;
+
+			const FName ParentAttributeName = InSetAttributes[Entry.Value].ParentName;
+
+			ParentAttributeIndices[AttributeIndex] = !ParentAttributeName.IsNone() ? AttributeNames.IndexOfByKey(ParentAttributeName) : INDEX_NONE;
+			checkf(ParentAttributeIndices[AttributeIndex] == uint16(INDEX_NONE) || ParentAttributeIndices[AttributeIndex] < AttributeIndex, TEXT("Attributes should be sorted parent first"));
+		}
+
+		Algo::Sort(AttributeNameToIndexMap, [](const TTuple<FName, uint16>& EntryA, const TTuple<FName, uint16>& EntryB) { return EntryA.Key.FastLess(EntryB.Key); });
+	}
+
+	size_t FAttributeTypedSet::GetStreamBytes(int32 InNumAttributes, int32 InNumBindingAttributes)
+	{
+		if (InNumAttributes == 0)
+		{
+			return 0;
+		}
+
+		const size_t StreamBytes =
+			(sizeof(FAttributeSetKey) * InNumAttributes) +
+			(sizeof(TTuple<FName, uint16>) * InNumAttributes) +
+			(sizeof(FName) * InNumAttributes) +
+			(sizeof(uint16) * InNumAttributes) +
+			(sizeof(uint16) * InNumAttributes) +
+			(sizeof(uint16) * InNumBindingAttributes);
+
+		return Align(StreamBytes, StreamAlignment);
 	}
 
 	const FAttributeNamedSet& FAttributeTypedSet::GetNamedSet() const
@@ -204,117 +315,5 @@ namespace UE::UAF
 		}
 
 		return AttributeKeys[AttributeIndex.GetInt()];
-	}
-
-	void FAttributeTypedSet::Init(TConstArrayView<FAttributeDescription> SetAttributes, TConstArrayView<FName> BindingAttributes)
-	{
-		const int32 NumAttributes = SetAttributes.Num();
-		if (NumAttributes == 0)
-		{
-			return;	// Nothing to do, no need to reset
-		}
-
-		// Temporary since we don't retain the source attribute list
-		TArray<TTuple<FAttributeSetKey, int32>> AttributeKeyToSourceIndexMap;
-		AttributeKeyToSourceIndexMap.Reserve(NumAttributes);
-		AttributeKeyToSourceIndexMap.AddUninitialized(NumAttributes);
-
-		for (int32 SourceAttributeIndex = 0; SourceAttributeIndex < NumAttributes; ++SourceAttributeIndex)
-		{
-			const FAttributeDescription& Attribute = SetAttributes[SourceAttributeIndex];
-
-			if (Attribute.Type != Type)
-			{
-				// Inconsistent attribute types
-				Reset();
-				return;
-			}
-
-			if (Attribute.Name.IsNone())
-			{
-				// Invalid attribute name
-				Reset();
-				return;
-			}
-
-			if (Attribute.LOD < 0 || Attribute.LOD >= 16)
-			{
-				// Invalid attribute LOD
-				Reset();
-				return;
-			}
-
-			const FAttributeBindingIndex BindingIndex(BindingAttributes.IndexOfByKey(Attribute.Name));
-			if (!BindingIndex.IsValid())
-			{
-				// This attribute must exist in the binding
-				Reset();
-				return;
-			}
-
-			FAttributeBindingIndex ParentBindingIndex;
-			if (!Attribute.ParentName.IsNone())
-			{
-				ParentBindingIndex = FAttributeBindingIndex(BindingAttributes.IndexOfByKey(Attribute.ParentName));
-				if (!ParentBindingIndex.IsValid())
-				{
-					// This attribute must exist in the binding
-					Reset();
-					return;
-				}
-			}
-
-			const FAttributeSetKey AttributeKey(BindingIndex, ParentBindingIndex, Attribute.LOD);
-			AttributeKeyToSourceIndexMap[SourceAttributeIndex] = MakeTuple(AttributeKey, SourceAttributeIndex);
-		}
-
-		// Sort by higher LOD first, then by parent hash, and by name hash
-		AttributeKeyToSourceIndexMap.Sort([](const TTuple<FAttributeSetKey, int32>& EntryA, const TTuple<FAttributeSetKey, int32>& EntryB) { return EntryA.Key < EntryB.Key; });
-
-		AttributeKeys.Reserve(NumAttributes);
-		AttributeKeys.AddUninitialized(NumAttributes);
-		AttributeNames.Reserve(NumAttributes);
-		AttributeNames.AddDefaulted(NumAttributes);
-		AttributeNameToIndexMap.Reserve(NumAttributes);
-		AttributeNameToIndexMap.AddUninitialized(NumAttributes);
-		ParentAttributeIndices.Reserve(NumAttributes);
-		ParentAttributeIndices.AddUninitialized(NumAttributes);
-		BindingIndices.Reserve(NumAttributes);
-		BindingIndices.AddUninitialized(NumAttributes);
-		BindingIndexToSetIndexMap.Reserve(BindingAttributes.Num());
-		BindingIndexToSetIndexMap.Init(INDEX_NONE, BindingAttributes.Num());
-
-		for (int32 AttributeIndex = 0; AttributeIndex < NumAttributes; ++AttributeIndex)
-		{
-			const TTuple<FAttributeSetKey, int32>& Entry = AttributeKeyToSourceIndexMap[AttributeIndex];
-			const FName AttributeName = SetAttributes[Entry.Value].Name;
-
-			AttributeKeys[AttributeIndex] = Entry.Key;
-			AttributeNames[AttributeIndex] = AttributeName;
-			AttributeNameToIndexMap[AttributeIndex] = MakeTuple(AttributeName, static_cast<uint16>(AttributeIndex));
-
-			const int32 BindingIndex = BindingAttributes.IndexOfByKey(AttributeName);
-			check(BindingIndex != INDEX_NONE);
-
-			BindingIndexToSetIndexMap[BindingIndex] = AttributeIndex;
-			BindingIndices[AttributeIndex] = BindingIndex;
-
-			const FName ParentAttributeName = SetAttributes[Entry.Value].ParentName;
-			ParentAttributeIndices[AttributeIndex] = !ParentAttributeName.IsNone() ? AttributeNames.IndexOfByKey(ParentAttributeName) : INDEX_NONE;
-			checkf(ParentAttributeIndices[AttributeIndex] == uint16(INDEX_NONE) || ParentAttributeIndices[AttributeIndex] < AttributeIndex, TEXT("Attributes should be sorted parent first"));
-		}
-
-		// Sort by name
-		AttributeNameToIndexMap.Sort([](const TTuple<FName, uint16>& EntryA, const TTuple<FName, uint16>& EntryB) { return EntryA.Key.FastLess(EntryB.Key); });
-	}
-
-	void FAttributeTypedSet::Reset()
-	{
-		AttributeNameToIndexMap.Empty();
-		AttributeKeys.Empty();
-		AttributeNames.Empty();
-		ParentAttributeIndices.Empty();
-		BindingIndices.Empty();
-		BindingIndexToSetIndexMap.Empty();
 	}
 }
