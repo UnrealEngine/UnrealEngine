@@ -6,11 +6,13 @@
 #include "UbaHttpServer.h"
 #include "UbaLogger.h"
 #include "UbaMap.h"
+#include "UbaStorage.h"
 #include "UbaStringBuffer.h"
 #include "UbaUnorderedMap.h"
 
 namespace uba
 {
+	template<typename Key, typename Value> struct HashMap2;
 	class CompactCasKeyTable;
 	class Config;
 	class NetworkServer;
@@ -110,7 +112,7 @@ namespace uba
 		void RebuildBucketCasRefs(Bucket& bucket); // Parallel refcount rebuild after bucket deserialize
 		CasKey GetNormalizedCasKey(Bucket& bucket, u32 casKeyOffset);
 		bool AddCacheEntryRefs(Bucket& bucket, CacheEntries& cacheEntries, CacheEntry& entry, u32 clientId);
-		void ReleaseCacheEntryRefs(Bucket& bucket, const CacheEntry& entry, Vector<CasKey>& outZeroRefKeys, u32 validTableSize = ~0u);
+		void ReleaseCacheEntryRefs(Bucket& bucket, const CacheEntry& entry, Vector<CasKey>& outZeroRefKeys, u32 validTableSize = ~0u, const HashMap2<u32, u32>* oldToNewCasKeyOffset = nullptr);
 		void QueueCasDrops(Vector<CasKey>& zeroRefKeys);
 		void AppendForceDeletedCas(const UnorderedSet<CasKey>& keys);
 		bool SaveBucket(Bucket& bucket, Vector<u8>& temp);
@@ -228,6 +230,8 @@ namespace uba
 		Atomic<u64> m_forceDeletedCasTotal; // Since boot; shown on web page
 
 		UnorderedSet<CasKey> m_zeroRefCasCandidates; // two-sweep gc of unreferenced cas; only touched by service loop
+		Futex m_casGcStatsLock;
+		StorageImpl::CasGcStats m_casGcStats; // latest complete sweep, guarded by m_casGcStatsLock
 		u64 m_nextStorageGcTime = 0;
 		u64 m_nextEvictionTime = 0;
 		u32 m_lastSweepBucketIndex = ~0u; // round-robin position for the sweep

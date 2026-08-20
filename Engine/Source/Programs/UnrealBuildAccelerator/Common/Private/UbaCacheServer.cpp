@@ -1011,10 +1011,13 @@ namespace uba
 		return true;
 	}
 
-	void CacheServer::ReleaseCacheEntryRefs(Bucket& bucket, const CacheEntry& entry, Vector<CasKey>& outZeroRefKeys, u32 validTableSize)
+	void CacheServer::ReleaseCacheEntryRefs(Bucket& bucket, const CacheEntry& entry, Vector<CasKey>& outZeroRefKeys, u32 validTableSize, const HashMap2<u32, u32>* oldToNewCasKeyOffset)
 	{
 		auto releaseOffset = [&](u32 casKeyOffset)
 			{
+				if (oldToNewCasKeyOffset)
+					if (auto newOffset = oldToNewCasKeyOffset->Find(casKeyOffset))
+						casKeyOffset = *newOffset;
 				if (u64(casKeyOffset) + sizeof(CasKey) >= validTableSize) // corrupt offset; resolving it would read outside the table and no valid ref can exist for it
 					return;
 				CasKey casKey = GetNormalizedCasKey(bucket, casKeyOffset);
@@ -1327,9 +1330,13 @@ namespace uba
 					{
 						BinaryReader rangesReader(entry.sharedInputCasKeyOffsetRanges);
 						u64 begin, end;
+						u64 previousEnd = 0;
 						while (rangesReader.GetLeft())
-							if (!rangesReader.TryRead7BitEncoded(begin) || !rangesReader.TryRead7BitEncoded(end) || begin > end || end > sharedSize)
+						{
+							if (!rangesReader.TryRead7BitEncoded(begin) || !rangesReader.TryRead7BitEncoded(end) || begin < previousEnd || begin > end || end > sharedSize)
 								return false;
+							previousEnd = end;
+						}
 						for (const Vector<u8>* offsets : { &entry.extraInputCasKeyOffsets, &entry.outputCasKeyOffsets, &entry.inputCasRefs })
 						{
 							BinaryReader r(*offsets);
@@ -1661,10 +1668,21 @@ namespace uba
 				{
 					// Update all casKeyOffsets (including inputCasRefs)
 					u64 updateEntriesStart = GetTime();
-					m_server.ParallelFor<100>(workerCountToUse, bucket.m_cacheEntryLookup, [&, temp = Vector<u32>(), temp2 = Vector<u8>(), temp3 = Vector<u8>()](const WorkContext&, auto& it) mutable
+					Atomic<u64> corruptDuringUpdate = 0;
+					m_server.ParallelFor<100>(workerCountToUse, bucket.m_cacheEntryLookup, [&, temp = Vector<u32>(), temp2 = Vector<u8>(), temp3 = Vector<u8>(), localZeroRefKeys = Vector<CasKey>()](const WorkContext&, auto& it) mutable
 						{
-							it->second.UpdateEntries(m_logger, oldToNewCasKeyOffset, temp, temp2, temp3);
+							it->second.UpdateEntries(m_logger, oldToNewCasKeyOffset, temp, temp2, temp3, [&](const CacheEntry& corruptEntry)
+								{
+									ReleaseCacheEntryRefs(bucket, corruptEntry, localZeroRefKeys, bucket.m_casKeyTable.GetSize(), &oldToNewCasKeyOffset);
+									++deleteEntryCount;
+									++corruptEntryCount;
+									++corruptDuringUpdate;
+									bucket.hasDeletedEntries = true;
+								});
+							QueueCasDrops(localZeroRefKeys);
 						}, TCV("ParallelForEntries2"));
+					u64 removed = corruptDuringUpdate.load();
+					bucket.totalEntryCount -= Min(bucket.totalEntryCount, removed);
 					m_logger.Detail(TC("    Bucket %u Updated cache entries with new tables (%s)"), bucket.index, TimeToText(GetTime() - updateEntriesStart).str);
 				}
 
@@ -1860,7 +1878,13 @@ namespace uba
 		if (now > m_nextStorageGcTime || force)
 		{
 			m_nextStorageGcTime = now + MsToTime(10*60*1000);
-			if (u32 dropped = m_storage.DropUnreferencedCasFiles(m_zeroRefCasCandidates))
+			StorageImpl::CasGcStats gcStats;
+			u32 dropped = m_storage.DropUnreferencedCasFiles(m_zeroRefCasCandidates, gcStats);
+			{
+				SCOPED_FUTEX(m_casGcStatsLock, statsLock);
+				m_casGcStats = gcStats;
+			}
+			if (dropped)
 				m_logger.Detail(TC("  Dropped %u unreferenced cas files"), dropped);
 		}
 
@@ -3202,11 +3226,13 @@ namespace uba
 		// makes the client time out and drop its cache connection for good, so log stalls to make that visible
 		#if UBA_STALL_DIAGNOSTICS
 		u64 stallStart = GetTime();
+		#endif
 		{
 			UBA_SET_CURRENT_THREAD_WORK("WaitBucketMaintenance");
 			bucket.activeUseLock.EnterRead();
 		}
 		auto readLockGuard = MakeGuard([&]() { bucket.activeUseLock.LeaveRead(); });
+		#if UBA_STALL_DIAGNOSTICS
 		u64 stallTime = GetTime() - stallStart;
 		if (TimeToMs(stallTime) > 1000)
 			m_logger.Info(TC("Client %u message stalled %s behind maintenance on bucket %u"), clientId, TimeToText(stallTime).str, bucket.index);
@@ -3543,7 +3569,7 @@ namespace uba
 			SCOPED_FUTEX(m_forceDeletedCasLock, fdLock);
 			AppendJson(out, ",\"forceDeletedTotal\":%llu,\"forceDeletedPending\":%llu", (unsigned long long)m_forceDeletedCasTotal.load(), (unsigned long long)m_forceDeletedCas.size());
 		}
-		AppendJson(out, ",\"tcpConnectionCount\":%u,\"tcpPeakConnectionCount\":%u,\"clientCount\":%u,\"rpcCount\":%llu,\"workerStalls\":%llu,\"workerStallDepth\":%u,\"workerStallDepthPeak\":%u", m_server.GetConnectionCount(), m_server.GetPeakConnectionCount(), m_server.GetActiveClientCount(), (unsigned long long)m_server.GetMessageCount(), (unsigned long long)m_server.GetWorkerStallCount(), m_server.GetWorkerStallDepth(), m_server.GetWorkerStallDepthPeak());
+		AppendJson(out, ",\"tcpConnectionCount\":%u,\"tcpPeakConnectionCount\":%u,\"clientCount\":%u,\"rpcCount\":%llu,\"workerStalls\":%llu,\"workerStallDepth\":%u,\"workerStallDepthPeak\":%u,\"activeStoreRefs\":%llu", m_server.GetConnectionCount(), m_server.GetPeakConnectionCount(), m_server.GetActiveClientCount(), (unsigned long long)m_server.GetMessageCount(), (unsigned long long)m_server.GetWorkerStallCount(), m_server.GetWorkerStallDepth(), m_server.GetWorkerStallDepthPeak(), (unsigned long long)m_storage.GetActiveStoreRefCount());
 
 		if (includeStallDiagnostics)
 		{
@@ -3621,7 +3647,21 @@ namespace uba
 			bucketsLock.Leave();
 
 			AppendJson(out, ",\"details\":{\"casTotalBytes\":%llu,\"casCapacityBytes\":%llu,\"casCount\":%llu,\"trackedDeleteCount\":%llu", (unsigned long long)casTotalBytes, (unsigned long long)m_storage.GetStorageCapacity(), (unsigned long long)casCount, (unsigned long long)trackedDeleteCount);
-			AppendJson(out, ",\"bucketCount\":%llu,\"maxPathTableSize\":%u,\"maxKeyTableSize\":%u}", (unsigned long long)bucketCount, maxPathTable, maxKeyTable);
+			AppendJson(out, ",\"bucketCount\":%llu,\"maxPathTableSize\":%u,\"maxKeyTableSize\":%u", (unsigned long long)bucketCount, maxPathTable, maxKeyTable);
+
+			StorageImpl::CasGcStats gc;
+			{
+				SCOPED_FUTEX(m_casGcStatsLock, statsLock);
+				gc = m_casGcStats;
+			}
+			if (u64 snapshotTime = gc.snapshotTime)
+			{
+				AppendJson(out, ",\"casGc\":{\"ageMs\":%llu,\"durationMs\":%llu,\"preSweepNodes\":%llu,\"verifiedExists\":%llu,\"verifiedMissing\":%llu,\"unverifiedExists\":%llu,\"tombstones\":%llu",
+					(unsigned long long)TimeToMs(GetTime() - snapshotTime), (unsigned long long)TimeToMs(gc.duration), (unsigned long long)gc.totalNodes, (unsigned long long)gc.verifiedExistsNodes, (unsigned long long)gc.verifiedMissingNodes, (unsigned long long)gc.unverifiedExistsNodes, (unsigned long long)gc.tombstoneNodes);
+				AppendJson(out, ",\"beingWritten\":%llu,\"transferRefNodes\":%llu,\"transferRefs\":%llu,\"cacheRefNodes\":%llu,\"cacheRefs\":%llu,\"memoryHandleNodes\":%llu,\"candidates\":%llu,\"emptyRemoved\":%llu}",
+					(unsigned long long)gc.beingWrittenNodes, (unsigned long long)gc.transferRefNodes, (unsigned long long)gc.transferRefs, (unsigned long long)gc.cacheRefNodes, (unsigned long long)gc.cacheRefs, (unsigned long long)gc.memoryHandleNodes, (unsigned long long)gc.candidateNodes, (unsigned long long)gc.emptyNodesRemoved);
+			}
+			AppendJson(out, "}");
 		}
 
 		AppendJson(out, "}");
@@ -4101,6 +4141,7 @@ namespace uba
 						ReleaseCacheEntryRefs(bucket, *matchingEntry, zeroRefKeys, bucket.m_casKeyTable.GetSize());
 						QueueCasDrops(zeroRefKeys);
 						cacheEntries.entries.erase(matchingEntry);
+						m_totalEntryCount -= Min(m_totalEntryCount.load(), u64(1));
 						shouldOverwrite = true;
 						++bucket.overwrittenSinceMaintenance; // store-time deletes are otherwise invisible in the maintenance history
 						bucket.hasDeletedEntries = true; // old entry's table offsets are unused now; compaction reclaims them
@@ -5055,12 +5096,25 @@ namespace uba
 				kv.second.activeUseLock.EnterRead(); // block exclusive compaction (table swap + entry rewrite) while reading
 				auto useGuard = MakeGuard([&]() { kv.second.activeUseLock.LeaveRead(); });
 				Bucket& bucket = kv.second;
+				SCOPED_READ_LOCK(bucket.m_cacheEntryLookupLock, lookupLock);
+				Vector<CasKey> zeroRefKeys;
+				u64 removed = 0;
 				for (auto& kv2 : bucket.m_cacheEntryLookup)
 				{
 					CacheEntries& entries = kv2.second;
-					SCOPED_READ_LOCK(entries.lock, lock3);
-					entries.UpdateEntries(m_logger, oldToNewCasKeyOffset, temp, temp2, temp3);
+					SCOPED_WRITE_LOCK(entries.lock, lock3);
+					entries.UpdateEntries(m_logger, oldToNewCasKeyOffset, temp, temp2, temp3, [&](const CacheEntry& corruptEntry)
+						{
+							ReleaseCacheEntryRefs(bucket, corruptEntry, zeroRefKeys, bucket.m_casKeyTable.GetSize());
+							++removed;
+						});
 				}
+				lookupLock.Leave();
+				QueueCasDrops(zeroRefKeys);
+				bucket.totalEntryCount -= Min(bucket.totalEntryCount, removed);
+				m_totalEntryCount -= Min(m_totalEntryCount.load(), removed);
+				if (removed)
+					bucket.hasDeletedEntries = true;
 				bucket.needsSave = true;
 			}
 		}

@@ -9,6 +9,7 @@
 #include "UbaHashMap.h"
 #include "UbaNetworkBackendTcp.h"
 #include "UbaNetworkClient.h"
+#include "UbaNetworkMessage.h"
 #include "UbaNetworkServer.h"
 #include "UbaProcessStartInfo.h"
 #include "UbaRootPaths.h"
@@ -648,6 +649,115 @@ namespace uba
 			CacheServer cacheServer(csci);
 			CHECK_TRUE(cacheServer.Load(false));
 		}
+		return true;
+	}
+
+	UBA_TEST(Cache, CorruptEntryCleanupCallback)
+	{
+		CacheEntries entries;
+		entries.sharedInputCasKeyOffsets.push_back(1);
+		entries.sharedInputCasKeyOffsets.push_back(2);
+
+		CacheEntry entry;
+		entry.id = 42;
+		StackBinaryWriter<16> ranges;
+		ranges.Write7BitEncoded(0);
+		ranges.Write7BitEncoded(2);
+		ranges.Write7BitEncoded(1); // Overlaps the previous range and must be rejected
+		ranges.Write7BitEncoded(2);
+		entry.sharedInputCasKeyOffsetRanges.resize(ranges.GetPosition());
+		memcpy(entry.sharedInputCasKeyOffsetRanges.data(), ranges.GetData(), ranges.GetPosition());
+		entry.outputCasKeyOffsets.push_back(3);
+		entry.inputCasRefs.push_back(4);
+		entries.entries.push_back(std::move(entry));
+
+		HashMap2<u32, u32> oldToNewCasKeyOffset;
+		MemoryBlock memory(TC("CorruptEntryCleanupCallback"), 64*1024);
+		oldToNewCasKeyOffset.Init(memory, 1);
+		Vector<u32> temp;
+		Vector<u8> temp2;
+		Vector<u8> temp3;
+		u32 callbackCount = 0;
+		bool callbackDataValid = true;
+		entries.UpdateEntries(logger, oldToNewCasKeyOffset, temp, temp2, temp3, [&](const CacheEntry& corruptEntry)
+			{
+				++callbackCount;
+				callbackDataValid &= corruptEntry.id == 42;
+				callbackDataValid &= !corruptEntry.outputCasKeyOffsets.empty();
+				callbackDataValid &= !corruptEntry.inputCasRefs.empty();
+			});
+
+		CHECK_TRUE(callbackCount == 1);
+		CHECK_TRUE(callbackDataValid);
+		CHECK_TRUE(entries.entries.empty());
+		return true;
+	}
+
+	UBA_TEST(Cache, StorageMissAndAbandonedStoreCleanup)
+	{
+		LogWriter& logWriter = logger.m_writer;
+		StringBuffer<MaxPath> rootDir;
+		rootDir.Append(testRootDir).Append(TCV("UbaStorageMissCleanup"));
+		CHECK_TRUE(DeleteAllFiles(logger, rootDir.data));
+
+		bool ctorSuccess = true;
+		NetworkBackendTcp tcpBackend(logWriter);
+		NetworkServer server(ctorSuccess, { logWriter });
+		StorageServerCreateInfo storageInfo(server, rootDir.data, logWriter);
+		StorageServer storage(storageInfo);
+		u16 port = 1366;
+		CHECK_TRUE(server.StartListen(tcpBackend, port));
+		auto disconnectServer = MakeGuard([&]() { server.DisconnectClients(); });
+
+		NetworkClient client(ctorSuccess, { logWriter });
+		CHECK_TRUE(client.Connect(tcpBackend, TC("127.0.0.1"), port));
+		auto disconnectClient = MakeGuard([&]() { client.Disconnect(); });
+
+		const u8 missingData[] = { 1, 2, 3, 4 };
+		CasKey missingKey = storage.CalculateCasKey(missingData, sizeof(missingData), true);
+		u64 countBefore;
+		{
+			SCOPED_READ_LOCK(storage.m_casLookupLock, lock);
+			countBefore = storage.m_casLookup.size();
+		}
+
+		StackBinaryWriter<64> writer;
+		NetworkMessage msg(client, StorageServiceId, StorageMessageType_ExistsOnServer, writer);
+		writer.WriteCasKey(missingKey);
+		StackBinaryReader<16> reader;
+		CHECK_TRUE(msg.Send(reader));
+		CHECK_TRUE(!reader.ReadBool());
+		{
+			SCOPED_READ_LOCK(storage.m_casLookupLock, lock);
+			CHECK_TRUE(storage.m_casLookup.size() == countBefore);
+		}
+
+		const u8 abandonedData[] = { 5, 6, 7, 8 };
+		CasKey abandonedKey = storage.CalculateCasKey(abandonedData, sizeof(abandonedData), true);
+		StackBinaryWriter<128> storeWriter;
+		NetworkMessage storeMessage(client, StorageServiceId, StorageMessageType_StoreBegin, storeWriter);
+		storeWriter.WriteCasKey(abandonedKey);
+		storeWriter.WriteU64(1024);
+		storeWriter.WriteU64(1024);
+		storeWriter.WriteString(TCV("abandoned-test-store"));
+		StackBinaryReader<16> storeReader;
+		CHECK_TRUE(storeMessage.Send(storeReader));
+		u16 storeId = storeReader.ReadU16();
+		CHECK_TRUE(storeId != 0 && storeId != u16(~0));
+		client.Disconnect();
+		disconnectClient.Cancel();
+		CHECK_TRUE(storage.GetActiveStoreRefCount() == 0);
+
+		UnorderedSet<CasKey> candidates;
+		StorageImpl::CasGcStats gcStats;
+		storage.DropUnreferencedCasFiles(candidates, gcStats);
+		CHECK_TRUE(gcStats.snapshotTime != 0);
+		CHECK_TRUE(gcStats.emptyNodesRemoved != 0);
+		{
+			SCOPED_READ_LOCK(storage.m_casLookupLock, lock);
+			CHECK_TRUE(storage.m_casLookup.find(abandonedKey) == storage.m_casLookup.end());
+		}
+
 		return true;
 	}
 

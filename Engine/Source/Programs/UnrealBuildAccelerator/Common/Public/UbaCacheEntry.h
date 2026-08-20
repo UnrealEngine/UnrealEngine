@@ -52,7 +52,7 @@ namespace uba
 		bool Write(BinaryWriter& writer, u32 clientVersion, bool toDisk);
 		bool ReadFromDisk(Logger& logger, BinaryReader& reader, u32 databaseVersion);
 		void BuildInputs(CacheEntry& entry, const Set<u32>& inputs);
-		void UpdateEntries(Logger& logger, const HashMap2<u32, u32>& oldToNewCasKeyOffset, Vector<u32>& temp, Vector<u8>& temp2, Vector<u8>& temp3);
+		void UpdateEntries(Logger& logger, const HashMap2<u32, u32>& oldToNewCasKeyOffset, Vector<u32>& temp, Vector<u8>& temp2, Vector<u8>& temp3, const Function<void(const CacheEntry&)>& onCorrupt = {});
 		bool Validate(Logger& logger);
 
 		// Return false when the entry has corrupt shared ranges. out then contains only the inputs that could be
