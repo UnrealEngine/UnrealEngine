@@ -5328,6 +5328,18 @@ private:
 	COREUOBJECT_API class UObject* GetInstancedSubobject( class UObject* SourceSubobject, class UObject* CurrentValue, class UObject* CurrentObject, EInstancePropertyValueFlags Flags );
 
 	/**
+	 * Determines if the current value of a property should be discarded in favor of instancing a new object based on the source archetype.
+	 *
+	 * @param	SubObjectTemplate	the archetype to find the corresponding instance for (can be NULL)
+	 * @param	CurrentValue		the archetype currently assigned as the value for the property being instanced
+	 * @param	Owner				the object that owns the property currently being instanced
+	 * @param	Flags				reinstancing flags - see EInstancePropertyValueFlags
+	 *
+	 * @return	true if the current value should be discarded and replaced with its default value
+	 */
+	bool ShouldDiscardCurrentValue(UObject* SubObjectTemplate, TNotNull<UObject*> CurrentValue, TNotNull<UObject*> Owner, EInstancePropertyValueFlags Flags) const;
+
+	/**
 	 * The root of the object tree that is the source used for instancing components;
 	 * - when placing an instance of an actor class, this would be the actor class default object
 	 * - when placing an instance of an archetype, this would be the archetype

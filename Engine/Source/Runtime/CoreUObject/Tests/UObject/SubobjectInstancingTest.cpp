@@ -3,6 +3,8 @@
 #if WITH_TESTS
 
 #include "SubobjectInstancingTest.h"
+#include "Logging/LogScopedVerbosityOverride.h"
+#include "Misc/ScopeExit.h"
 #include "Tests/TestHarnessAdapter.h"
 #include "UObject/Package.h"
 #include "UObject/PropertyOptional.h"
@@ -3089,6 +3091,199 @@ namespace SubobjectInstancingTest::Private
 			REQUIRE(OuterObject->InnerObject != nullptr);
 			CHECK(OuterObject->InnerObject != ClassDefaultSubobject);
 			CHECK(OuterObject->InnerObject->IsInOuter(OuterObject));
+		}
+
+		// Simulates loading an object that was saved before the default subobject that its archetype holds for an instanced property
+		// changed type: classic delta serialization leaves the loaded instance containing, and referencing, a subobject of the old
+		// class under the template's name. Instancing is expected to discard that serialized export in favor of the basis that the
+		// archetype now holds, so that the value is reconstructed from the current type and default-initialized from it. Any data
+		// that was serialized with the stale object is lost as a result, so this is restricted to owner types that opt into dynamic
+		// subobject instancing and/or override serialization - native and legacy non-native (Blueprint) types keep the value as-is.
+		SECTION("Change of default subobject basis")
+		{
+			constexpr ERenameFlags RenameFlags = REN_DoNotDirty | REN_NonTransactional | REN_DontCreateRedirectors;
+			const bool bExpectDiscardOfSerializedValue = InstancingTestClass->ShouldUseDynamicSubobjectInstancing();
+
+			USubobjectInstancingTestOuterObject* OuterObject = NewObject<USubobjectInstancingTestOuterObject>(GetTransientPackage(), InstancingTestClass);
+			REQUIRE(OuterObject != nullptr);
+
+			UObject* Constructed = OuterObject->InnerObject;
+			REQUIRE(Constructed != nullptr);
+			REQUIRE(Constructed->IsIn(OuterObject));
+			const FName SubobjectName = Constructed->GetFName();
+
+			// Displace the constructed subobject and put a stale object of a different class at its name,
+			// mirroring the object graph that loading an old package produces.
+			Constructed->Rename(nullptr, GetTransientPackage(), RenameFlags);
+			USubobjectInstancingTestDerivedObject* StaleObject = NewObject<USubobjectInstancingTestDerivedObject>(OuterObject, SubobjectName);
+			OuterObject->InnerObject = StaleObject;
+
+			// Any other reference that was saved alongside it would have resolved to the same export on load.
+			OuterObject->InternalObject = StaleObject;
+
+			// Simulate that both objects were serialized; this is how instancing identifies an export that a reference resolved to on load.
+			OuterObject->SetFlags(RF_WasLoaded);
+			StaleObject->SetFlags(RF_WasLoaded);
+
+			// These objects were constructed rather than loaded, so they never get RF_LoadCompleted. The flag must not outlive this scope, or
+			// the load flag verification that runs over the whole object array on GC will ensure on them (see AsyncLoading2.cpp).
+			ON_SCOPE_EXIT
+			{
+				OuterObject->ClearFlags(RF_WasLoaded);
+				StaleObject->ClearFlags(RF_WasLoaded);
+			};
+
+			{
+				// Discarding the serialized value warns that data is being permanently dropped. That is the behavior under test here, so
+				// keep the warning out of the log, where anything scraping test output would otherwise read it as a failure.
+				LOG_SCOPE_VERBOSITY_OVERRIDE(LogUObjectGlobals, ELogVerbosity::Error);
+
+				FObjectInstancingGraph InstanceGraph;
+				InstanceGraph.SetDestinationRoot(OuterObject);
+				InstanceGraph.SetLoadingObject(true);
+				OuterObject->InstanceSubobjectTemplates(&InstanceGraph);
+			}
+
+			REQUIRE(OuterObject->InnerObject != nullptr);
+			if (bExpectDiscardOfSerializedValue)
+			{
+				// The stale export was evicted (renamed aside) and the subobject was reconstructed from the archetype's basis.
+				CHECK(OuterObject->InnerObject != StaleObject);
+				CHECK(OuterObject->InnerObject->GetClass() == USubobjectInstancingTestObject::StaticClass());
+				CHECK(OuterObject->InnerObject->GetFName() == SubobjectName);
+				CHECK(OuterObject->InnerObject->GetOuter() == OuterObject);
+				CHECK(StaleObject->GetFName() != SubobjectName);
+			}
+			else
+			{
+				// The serialized export is kept as-is; nothing is evicted and no new instance is constructed from the archetype's basis.
+				CHECK(OuterObject->InnerObject == StaleObject);
+				CHECK(StaleObject->GetClass() == USubobjectInstancingTestDerivedObject::StaticClass());
+				CHECK(StaleObject->GetFName() == SubobjectName);
+				CHECK(StaleObject->GetOuter() == OuterObject);
+			}
+
+			// Control: an in-instance subobject whose class still matches the archetype's basis must be preserved in every case,
+			// keeping any state it was loaded with.
+			USubobjectInstancingTestOuterObject* ControlObject = NewObject<USubobjectInstancingTestOuterObject>(GetTransientPackage(), InstancingTestClass);
+			REQUIRE(ControlObject != nullptr);
+
+			UObject* ControlSubobject = ControlObject->InnerObject;
+			REQUIRE(ControlSubobject != nullptr);
+
+			ControlObject->SetFlags(RF_WasLoaded);
+			ControlSubobject->SetFlags(RF_WasLoaded);
+
+			ON_SCOPE_EXIT
+			{
+				ControlObject->ClearFlags(RF_WasLoaded);
+				ControlSubobject->ClearFlags(RF_WasLoaded);
+			};
+
+			{
+				FObjectInstancingGraph InstanceGraph;
+				InstanceGraph.SetDestinationRoot(ControlObject);
+				InstanceGraph.SetLoadingObject(true);
+				ControlObject->InstanceSubobjectTemplates(&InstanceGraph);
+			}
+
+			CHECK(ControlObject->InnerObject == ControlSubobject);
+		}
+
+		// Same as above, but for a subobject whose class is transient. A transient class declares that its instances are never
+		// usefully serialized, so the stale object's data cannot initialize the current type either way; the expected result is
+		// otherwise identical to the non-transient case and remains gated on the owner type.
+		SECTION("Change of default subobject basis for a transient type")
+		{
+			constexpr ERenameFlags RenameFlags = REN_DoNotDirty | REN_NonTransactional | REN_DontCreateRedirectors;
+			const bool bExpectDiscardOfSerializedValue = InstancingTestClass->ShouldUseDynamicSubobjectInstancing();
+
+			// Stands in for the "old type" of the subobject; deriving it from the transient test type also inherits CLASS_Transient.
+			UClass* StaleObjectClass = FSubobjectInstancingTestUtils::CreateNonNativeInstancingTestClass(USubobjectInstancingTransientTestObject::StaticClass());
+			REQUIRE(StaleObjectClass != nullptr);
+			REQUIRE(StaleObjectClass->HasAnyClassFlags(CLASS_Transient));
+
+			USubobjectInstancingTestOuterObject* OuterObject = NewObject<USubobjectInstancingTestOuterObject>(GetTransientPackage(), InstancingTestClass);
+			REQUIRE(OuterObject != nullptr);
+
+			UObject* Constructed = OuterObject->TransientInnerObjectFromType;
+			REQUIRE(Constructed != nullptr);
+			REQUIRE(Constructed->IsIn(OuterObject));
+			const FName SubobjectName = Constructed->GetFName();
+
+			// Displace the constructed subobject and put a stale object of a different class at its name,
+			// mirroring the object graph that loading an old package produces.
+			Constructed->Rename(nullptr, GetTransientPackage(), RenameFlags);
+			USubobjectInstancingTransientTestObject* StaleObject = NewObject<USubobjectInstancingTransientTestObject>(OuterObject, StaleObjectClass, SubobjectName);
+			OuterObject->TransientInnerObjectFromType = StaleObject;
+
+			// Simulate that both objects were serialized; this is how instancing identifies an export that a reference resolved to on load.
+			OuterObject->SetFlags(RF_WasLoaded);
+			StaleObject->SetFlags(RF_WasLoaded);
+
+			// These objects were constructed rather than loaded, so they never get RF_LoadCompleted. The flag must not outlive this scope, or
+			// the load flag verification that runs over the whole object array on GC will ensure on them (see AsyncLoading2.cpp).
+			ON_SCOPE_EXIT
+			{
+				OuterObject->ClearFlags(RF_WasLoaded);
+				StaleObject->ClearFlags(RF_WasLoaded);
+			};
+
+			{
+				// Discarding the serialized value warns that data is being permanently dropped. That is the behavior under test here, so
+				// keep the warning out of the log, where anything scraping test output would otherwise read it as a failure.
+				LOG_SCOPE_VERBOSITY_OVERRIDE(LogUObjectGlobals, ELogVerbosity::Error);
+
+				FObjectInstancingGraph InstanceGraph;
+				InstanceGraph.SetDestinationRoot(OuterObject);
+				InstanceGraph.SetLoadingObject(true);
+				OuterObject->InstanceSubobjectTemplates(&InstanceGraph);
+			}
+
+			REQUIRE(OuterObject->TransientInnerObjectFromType != nullptr);
+			if (bExpectDiscardOfSerializedValue)
+			{
+				// The stale export was evicted (renamed aside) and the subobject was reconstructed from the archetype's basis.
+				CHECK(OuterObject->TransientInnerObjectFromType != StaleObject);
+				CHECK(OuterObject->TransientInnerObjectFromType->GetClass() == USubobjectInstancingTransientTestObject::StaticClass());
+				CHECK(OuterObject->TransientInnerObjectFromType->GetFName() == SubobjectName);
+				CHECK(OuterObject->TransientInnerObjectFromType->GetOuter() == OuterObject);
+				CHECK(StaleObject->GetFName() != SubobjectName);
+			}
+			else
+			{
+				// The serialized export is kept as-is; nothing is evicted and no new instance is constructed from the archetype's basis.
+				CHECK(OuterObject->TransientInnerObjectFromType == StaleObject);
+				CHECK(StaleObject->GetClass() == StaleObjectClass);
+				CHECK(StaleObject->GetFName() == SubobjectName);
+				CHECK(StaleObject->GetOuter() == OuterObject);
+			}
+
+			// Control: an in-instance subobject whose class still matches the archetype's basis must be preserved in every case,
+			// keeping any state it was loaded with.
+			USubobjectInstancingTestOuterObject* ControlObject = NewObject<USubobjectInstancingTestOuterObject>(GetTransientPackage(), InstancingTestClass);
+			REQUIRE(ControlObject != nullptr);
+
+			UObject* ControlSubobject = ControlObject->TransientInnerObjectFromType;
+			REQUIRE(ControlSubobject != nullptr);
+
+			ControlObject->SetFlags(RF_WasLoaded);
+			ControlSubobject->SetFlags(RF_WasLoaded);
+
+			ON_SCOPE_EXIT
+			{
+				ControlObject->ClearFlags(RF_WasLoaded);
+				ControlSubobject->ClearFlags(RF_WasLoaded);
+			};
+
+			{
+				FObjectInstancingGraph InstanceGraph;
+				InstanceGraph.SetDestinationRoot(ControlObject);
+				InstanceGraph.SetLoadingObject(true);
+				ControlObject->InstanceSubobjectTemplates(&InstanceGraph);
+			}
+
+			CHECK(ControlObject->TransientInnerObjectFromType == ControlSubobject);
 		}
 	}
 

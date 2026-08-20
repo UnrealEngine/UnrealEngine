@@ -13,6 +13,7 @@
 #include "UObject/DynamicDelegatePayload.h"
 #include "UObject/Stack.h"
 #include "UObject/OverridableManager.h"
+#include "UObject/PropertyBagRepository.h"
 #include "VerseVM/VVMVerseHangDetection.h"
 
 #if WITH_EDITORONLY_DATA
@@ -148,6 +149,12 @@ static TAutoConsoleVariable<bool> CVarEnableLinkerPatchingForReinstancedExports(
 	TEXT("s.EnableLinkerPatchingForReinstancedExports"),
 	true,
 	TEXT("Enable/disable linker patching of existing exports that get moved aside during deferred subobject instancing on load.")
+);
+
+static TAutoConsoleVariable<bool> CVarEnableDiscardOfRebasedInstancedSubobjects(
+	TEXT("s.EnableDiscardOfRebasedInstancedSubobjects"),
+	true,
+	TEXT("Enable/disable discarding a serialized subobject whose default object basis on the owner's archetype has changed type.")
 );
 
 /*-----------------------------------------------------------------------------
@@ -464,6 +471,15 @@ UObject* FObjectInstancingGraph::InstancePropertyValue(UObject* SubObjectTemplat
 
 	UObject* CurrentSourceRoot = SourceRoot;
 
+	// A serialized reference may no longer be based on the default subobject that the owner's archetype holds for this property. In that case,
+	// we discard it and revert to the default value so that instancing resolves to the subobject's archetype and instances a new copy from it.
+	// Note that when dynamic instancing is enabled, we rely on the current value to determine whether or not instancing should occur. For that
+	// reason we do this check first so that we have the right context for the current value below.
+	if (ShouldDiscardCurrentValue(SubObjectTemplate, CurrentValue, Owner, Flags))
+	{
+		CurrentValue = SubObjectTemplate;
+	}
+
 	if (CurrentValue->GetClass()->HasAnyClassFlags(CLASS_DefaultToInstanced))
 	{
 		bCausesInstancing = true; // these are always instanced no matter what
@@ -675,4 +691,110 @@ void FObjectInstancingGraph::RetrieveObjectInstances( UObject* SearchOuter, TArr
 			}
 		}
 	}
+}
+
+/**
+ * Determines whether a serialized subobject reference should be discarded in favor of the default subobject that the owner's archetype
+ * currently holds for the property, so that subobject instancing constructs a new instance from that basis instead of keeping the value.
+ *
+ * All subobject exports are expected to have been instanced from the default subobject that the owner's archetype holds for the property.
+ * If it is not, then the default object that it was instanced from no longer exists (e.g. the type of the instantiation changed in the
+ * owner's schema after the value had been saved), and any of its fields that were not explicitly serialized with it will no longer be
+ * initialized from their original default values. Deferring to the archetype's value lets instancing construct a new instance of the type
+ * that the archetype now holds, and enables all fields to be properly default-initialized based on the archetype's default instantiation.
+ *
+ * @todo - Needs a migration path to preserve any base data from the serialized object that is still compatible with the archetype's schema.
+ * For now, reinstancing the referenced subobject will cause any base data overrides that were previously saved to also be discarded on load.
+ */
+bool FObjectInstancingGraph::ShouldDiscardCurrentValue(UObject* SubObjectTemplate, TNotNull<UObject*> CurrentValue, TNotNull<UObject*> Owner, EInstancePropertyValueFlags Flags) const
+{
+	if (!CVarEnableDiscardOfRebasedInstancedSubobjects.GetValueOnAnyThread())
+	{
+		return false;
+	}
+
+	// Restrict to loading paths where instancing is enabled to reconstruct the value from a reference to its archetype basis.
+	// Any current value references to deferred export placeholders and object redirectors should now be resolved at this point.
+	if (!IsLoadingObject() || !IsSubobjectInstancingEnabled())
+	{
+		return false;
+	}
+
+	// Restrict to instancing paths where discarding the current value would result in a new instance being constructed in its place.
+	const bool bDoNotCreateNewInstances = !!(Flags & EInstancePropertyValueFlags::DoNotCreateNewInstance);
+	const bool bIsInstancingTemplatesOnly = !!(InstancingOptions & EObjectInstancingGraphOptions::InstanceTemplatesOnly);
+	if (bDoNotCreateNewInstances || bIsInstancingTemplatesOnly)
+	{
+		return false;
+	}
+
+	// We can ignore CDOs because construction is explicit and does not rely on archetypes to restore default subobject instantiations.
+	if (Owner->HasAnyFlags(RF_ClassDefaultObject) || !Owner->HasAnyFlags(RF_WasLoaded))
+	{
+		return false;
+	}
+
+	// Restrict to non-native script owner types. Native types are constructed explicitly and do not rely on instancing.
+	const UClass* OwnerClass = Owner->GetClass();
+	if (!OwnerClass->HasAnyClassFlags(CLASS_CompiledFromBlueprint))
+	{
+		return false;
+	}
+
+	// Restrict to types that are enabled for dynamic instancing, or to paths that directly cause instancing on owners that are
+	// also enabled for override serialization, where an instanced subobject relies on its archetype to initialize it as an export.
+	//
+	// Ex: We have native UHT 'Instanced' properties that are inherited by non-native Verse classes. These can have values injected
+	// into them at compile time through a Verse class constructor. Since archetype instantiations are the basis for initialization,
+	// it's possible those archetypes can change after instanced copies have already been serialized. Since the ptrs in those cases
+	// are also explicitly serialized as overrides, we need to discard this value if the basis has changed, because they cannot be
+	// fully re-initialized from the serialized data on load. In that case, we need the archetype basis to initialize its defaults.
+	//
+	// However, since fields that directly cause instancing are also inherited by legacy non-native BPs, we prevent them from being
+	// discarded by additionally requiring the owner to be enabled for override serialization, which also depends on the archetype.
+	const bool bCausesInstancing = !!(Flags & EInstancePropertyValueFlags::CausesInstancing);
+	if (!OwnerClass->ShouldUseDynamicSubobjectInstancing()
+		&& (!bCausesInstancing || !FOverridableManager::Get().IsEnabled(Owner)))
+	{
+		return false;
+	}
+
+	// We need a default subobject basis on the owner's archetype to fall back to. There's nothing to do if we're already referencing it.
+	if (!SubObjectTemplate || !SubObjectTemplate->IsTemplate() || CurrentValue == SubObjectTemplate)
+	{
+		return false;
+	}
+
+	// The value should be a serialized export that was constructed directly within the current owner's scope (i.e. - exclude nested values).
+	if (!CurrentValue->HasAnyFlags(RF_WasLoaded) || CurrentValue->GetOuter() != Owner)
+	{
+		return false;
+	}
+
+	// A placeholder-typed export is not a rebased instantiation; its type simply did not resolve on load, and the placeholder exists to keep the
+	// serialized data intact until it does. Discarding it in favor of the archetype's basis would throw away the data it was created to preserve.
+	if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(CurrentValue))
+	{
+		return false;
+	}
+
+	// If the owner's archetype has no match, or if the archetype resolves to a matching basis that we find at that scope, we are good to go.
+	// Otherwise, if the archetype resolves to a different basis (e.g. CDO), we discard the current value and let instancing construct a new one.
+	UObject* OwnerArchetype = Owner->GetArchetype();
+	UObject* ArchetypeBasis = OwnerArchetype ? StaticFindObjectFast(UObject::StaticClass(), OwnerArchetype, CurrentValue->GetFName()) : nullptr;
+	if (!ArchetypeBasis || CurrentValue->GetArchetype() == ArchetypeBasis)
+	{
+		return false;
+	}
+
+	UE_LOGF(LogUObjectGlobals, Warning,
+		"Discarding the serialized subobject %ls because its archetype no longer resolves to its current default subobject basis %ls.\n"
+		"The object will be replaced with a new instance of type %ls on load - any data that was serialized with the discarded object will be lost.\n"
+		"Resaving %ls will remove this warning and permanently discard the serialized subobject, along with any overridden values it may have saved.",
+		*CurrentValue->GetFullName(),
+		*SubObjectTemplate->GetFullName(),
+		*SubObjectTemplate->GetClass()->GetName(),
+		*CurrentValue->GetOutermost()->GetPathName());
+
+	return true;
 }
