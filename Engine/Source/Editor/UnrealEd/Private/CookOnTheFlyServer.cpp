@@ -3648,6 +3648,19 @@ void UCookOnTheFlyServer::QueueDiscoveredPackage(UE::Cook::FPackageData& Package
 		return;
 	}
 
+	if (PackageData.IsGenerated() && DiscoveredReachability != EReachability::Runtime)
+	{
+		// We don't allow Reachability types other than EReachability::Runtime for generated packages because they
+		// should be unnecessary, and it would add complexity to handle them. QueueDiscoveredPackage calls from
+		// CookSavePackage (or anywhere) are supposed to be skipped for generated packages for reachability other
+		// than Runtime; log a warning if one occurs and early-exit.
+		UE_LOGF(LogCook, Warning,
+			"QueueDiscoveredPackage called for generated package %ls, with DiscoveredReachability bits == 0x%x and Instigator == %ls. "
+			"Generated packages are only supposed to be reported as discoverable for EReachability::Runtime. Ignoring the report.",
+			*PackageData.GetPackageName().ToString(), (uint32)DiscoveredReachability, *Instigator.ToString());
+		return;
+	}
+
 	if (bHiddenDependenciesDebug)
 	{
 		OnDiscoveredPackageDebug(PackageData.GetPackageName(), Instigator);

@@ -1827,7 +1827,7 @@ UPackage* FGenerationHelper::TryCreateGeneratedPackage(FCookGenerationInfo& Gene
 }
 
 void FGenerationHelper::FinishGeneratorPlatformSave(FPackageData& PackageData, bool bFirstPlatform,
-	TArray<FAssetDependency>& OutPackageDependencies)
+	TArray<FAssetDependency>& OutPackageDependencies, FBuildResultDependenciesMap& OutBuildResultDependencies)
 {
 	ConditionalInitialize();
 
@@ -1845,21 +1845,28 @@ void FGenerationHelper::FinishGeneratorPlatformSave(FPackageData& PackageData, b
 		FAssetDependency& Dependency = OutPackageDependencies.Emplace_GetRef();
 		Dependency.AssetId = FAssetIdentifier(GeneratedInfo.PackageData->GetPackageName());
 		Dependency.Category = UE::AssetRegistry::EDependencyCategory::Package;
-		// The dependencies we write on the generated packages should be soft, not build, and
+		// The dependencies we write on the generated packages should be soft, build, and
 		// game by default but optionally editor-only.
 		// Soft because they're not necessarily hard imports and the generator's package does not need to load them
 		// before it loads. The generator may have added them as imports, but we don't need to record that in the AR.
-		// Not build because they they don't affect whether the generator package needs to be recooked.
-		// Game by default because usually they are needed at runtime (and therefore mounted in the same chunk),
-		// but some Generator classes may want to override that behavior for some generated packages
-		// e.g. world partition may want streaming cells for a content bundle to be chunked with the content bundle).
-		// See the comment on bCopyChunkAssignmentFromGenerator in ICookPackageSplitter, and see the use of this
-		// dependency in FAssetRegistryGenerator::CalculateChunkIdsAndAssignToManifest.
-		Dependency.Properties = UE::AssetRegistry::EDependencyProperty::None;
+		// Build because they affect whether the generator package needs to be recooked; we store them as transitive
+		// build dependencies in OutBuildResultDependencies. Game by default because usually they are needed at runtime
+		// (and therefore mounted in the same chunk), but some Generator classes may want to override that behavior
+		// for some generated packages e.g. world partition may want streaming cells for a content bundle to be chunked
+		// with the content bundle). See the comment on bCopyChunkAssignmentFromGenerator in ICookPackageSplitter, and
+		// see the use of this dependency in FAssetRegistryGenerator::CalculateChunkIdsAndAssignToManifest.
+		Dependency.Properties = UE::AssetRegistry::EDependencyProperty::Build;
 		if (GeneratedInfo.IsCopyChunkAssignmentFromGenerator())
 		{
 			Dependency.Properties |= UE::AssetRegistry::EDependencyProperty::Game;
 		}
+
+		// Store a transitive build dependency on each generated package, so that any build dependencies we detected
+		// during the save of the generated package also cause the generator package to be recooked. Recooking the
+		// generator package is required by the current design of CookPackageSplitters for any of its generated
+		// packages to be recooked.
+		OutBuildResultDependencies.FindOrAdd(UE::Cook::BuildResult::NAME_Save)
+			.Add(FCookDependency::TransitiveBuild(GeneratedInfo.PackageData->GetPackageName()));
 	}
 
 	if (bFirstPlatform)

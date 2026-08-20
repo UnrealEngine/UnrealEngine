@@ -371,13 +371,13 @@ public:
 	UPackage* TryCreateGeneratedPackage(FCookGenerationInfo& GenerationInfo, bool bResetToEmpty);
 	/**
 	 * Called when a generator package is in FSaveCookedPackageContext::FinishPlatformSave.
-	 * Calculates AssetRegistryData.
+	 * Calculates AssetRegistryData and any extra required AssetRegistry and Build dependencies.
 	 */
 	void FinishGeneratorPlatformSave(FPackageData& PackageData, bool bFirstPlatform,
-		TArray<FAssetDependency>& OutPackageDependencies);
+		TArray<FAssetDependency>& OutPackageDependencies, FBuildResultDependenciesMap& OutBuildResultDependencies);
 	/**
 	 * Called when a generated package is in FSaveCookedPackageContext::FinishPlatformSave.
-	 * Calculates AssetRegistryData.
+	 * Calculates AssetRegistryData and any extra required AssetRegistry and Build dependencies.
 	 */
 	void FinishGeneratedPlatformSave(FPackageData& PackageData, const ITargetPlatform* TargetPlatform,
 		FAssetPackageData& OutAssetPackageData, TArray<FAssetDependency>& OutARDependencies,

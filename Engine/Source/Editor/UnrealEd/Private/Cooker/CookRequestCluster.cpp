@@ -1852,16 +1852,6 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIncrementa
 					EIncrementallyModifiedReason::NoGenerator, SetModifiedArgs);
 				continue;
 			}
-			check(ParentPackageData); // Set above in the IsGenerated && GenerationHelper case
-			// If a generator is marked incrementally unmodified, then by contract we are not required to test its
-			// generated packages; they are all marked incrementally unmodified as well
-			const FPackagePlatformData* ParentPlatformData =
-				ParentPackageData->GetPlatformDatas().Find(TargetPlatform);
-			if (ParentPlatformData && ParentPlatformData->IsIncrementallyUnmodified())
-			{
-				SetIncrementallyUnmodified(PlatformIndex, PackagePlatformData);
-				continue;
-			}
 		}
 		if (!Artifacts.HasKeyMatch(TargetPlatform, GenerationHelper.GetReference()))
 		{
@@ -1894,7 +1884,8 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIncrementa
 			Artifacts.GetTransitiveBuildDependencies(TransitiveBuildDependencies);
 			for (FName TransitiveBuildPackageName : TransitiveBuildDependencies)
 			{
-				FVertexData& TransitiveBuildVertex = GraphSearch.Cluster.FindOrAddVertex(TransitiveBuildPackageName);
+				FVertexData& TransitiveBuildVertex = GraphSearch.Cluster.FindOrAddVertex(
+					TransitiveBuildPackageName, GenerationHelper.GetReference());
 				if (!TransitiveBuildVertex.GetPackageData())
 				{
 					// A build dependency on a non-existent package can occur e.g. if the package is in an
@@ -2285,10 +2276,14 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::QueueVisitsOfDependenc
 					bAddToVisitVertexQueue = true;
 				}
 			}
-			if (HasBuildPlatformByIndex[PlatformIndex] && PlatformIndex != CookerLoadingPlatformIndex)
-			{
+			if (HasBuildPlatformByIndex[PlatformIndex]
 				// CookerLoadingPlatform does not cause BuildDependencies.
-
+				&& PlatformIndex != CookerLoadingPlatformIndex
+				// Marking BuildDependencies on Generated packages as EReachability::Build is not required and not
+				// allowed; e.g. we give a warning and ignore the report in QueueDiscoveredPackage. We use them to
+				// decide IncrementallyModified, but skip queuing their BuildPhase cook here.
+				&& !DependencyPackageData.IsGenerated())
+			{
 				// BuildDependencies from session platforms set the packages build reachability no matter what kind of
 				// cluster we're in, but they only get added to cluster if we're in a EReachability::Build cluster,
 				// Otherwise they will need to get picked up later by UCookOnTheFlyServer::KickBuildDependencies.

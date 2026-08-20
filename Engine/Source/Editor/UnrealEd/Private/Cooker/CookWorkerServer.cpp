@@ -1335,6 +1335,19 @@ void FCookWorkerServer::QueueDiscoveredPackage(FDiscoveredPackageReplication&& D
 		// generator, the message that a CookWorker has discovered the referred-to generated package can show up
 		// on the director AFTER all save messages have already been processed and the GenerationHelper has shut
 		// down and destroyed its information about the list of generated packages.
+		if (DiscoveredReachability != EReachability::Runtime)
+		{
+			// We don't allow Reachability types other than EReachability::Runtime for generated packages because they
+			// should be unnecessary, and it would add complexity to handle them. QueueDiscoveredPackage calls from
+			// CookSavePackage (or anywhere) are supposed to be skipped for generated packages for reachability other
+			// than Runtime; log a warning if one occurs and early-exit.
+			UE_LOGF(LogCook, Warning,
+				"CookWorkerServer received a QueueDiscoveredPackage message from CookWorker %d for generated package %ls, with DiscoveredReachability bits == 0x%x and Instigator == %ls. "
+				"Generated packages are only supposed to be reported as discoverable for EReachability::Runtime. Ignoring the report.",
+				GetProfileId(), *DiscoveredPackage.PackageName.ToString(), (uint32)DiscoveredReachability,
+				*Instigator.ToString());
+			return;
+		}
 		PackageData.SetGenerated(DiscoveredPackage.ParentGenerator);
 		PackageData.SetDoesGeneratedRequireGenerator(DiscoveredPackage.DoesGeneratedRequireGenerator);
 		FPackageData* GeneratorPackageData = PackageDatas.FindPackageDataByPackageName(

@@ -745,7 +745,7 @@ void FSaveCookedPackageContext::FinishPlatform()
 
 	// Calculate up-to-date assetregistry data for Generator and Generated packages
 	TOptional<TArray<FAssetDependency>> OverridePackageDependencies;
-	TOptional<FBuildResultDependenciesMap> GeneratedPackageBuildResultDependencies;
+	TOptional<FBuildResultDependenciesMap> ExtraPackageBuildResultDependencies;
 	TOptional<FAssetPackageData> AssetPackageDataBuffer;
 	TOptional<FAssetPackageData> OverrideAssetPackageData;
 	const FAssetPackageData* AssetPackageData = nullptr;
@@ -758,16 +758,18 @@ void FSaveCookedPackageContext::FinishPlatform()
 		if (GenerationHelper = PackageData.GetGenerationHelper(); GenerationHelper)
 		{
 			OverridePackageDependencies.Emplace();
-			GenerationHelper->FinishGeneratorPlatformSave(PackageData, PlatformIndex == 0, *OverridePackageDependencies);
+			ExtraPackageBuildResultDependencies.Emplace();
+			GenerationHelper->FinishGeneratorPlatformSave(PackageData, PlatformIndex == 0,
+				*OverridePackageDependencies, *ExtraPackageBuildResultDependencies);
 		}
 		else if (GenerationHelper = PackageData.GetParentGenerationHelper(); GenerationHelper)
 		{
 			bGenerated = true;
 			OverrideAssetPackageData.Emplace();
 			OverridePackageDependencies.Emplace();
-			GeneratedPackageBuildResultDependencies.Emplace();
+			ExtraPackageBuildResultDependencies.Emplace();
 			GenerationHelper->FinishGeneratedPlatformSave(PackageData, TargetPlatform, *OverrideAssetPackageData,
-				 *OverridePackageDependencies, *GeneratedPackageBuildResultDependencies);
+				 *OverridePackageDependencies, *ExtraPackageBuildResultDependencies);
 			AssetPackageData = OverrideAssetPackageData.GetPtrOrNull();
 		}
 		if (!AssetPackageData)
@@ -800,7 +802,7 @@ void FSaveCookedPackageContext::FinishPlatform()
 		// MoveTemp and moving BuildResultDependencies out of it. It must come last in the Calculate functions.
 		CalculateCookDependencies(GenerationHelper.GetReference(), bGenerated,
 			OverridePackageDependencies.GetPtrOrNull() /** const, not modified */,
-			GeneratedPackageBuildResultDependencies.GetPtrOrNull() /** non-const, function sets it to empty */);
+			ExtraPackageBuildResultDependencies.GetPtrOrNull() /** non-const, function sets it to empty */);
 		RecordPlatformBuildDependencies();
 		RecordCookImportsCheckerData();
 	}
@@ -1262,10 +1264,21 @@ void FSaveCookedPackageContext::RecordPlatformBuildDependencies()
 	for (FName TransitivePackageName : TransitiveBuildDependencies)
 	{
 		FPackageData* BuildPackageData = COTFS.PackageDatas->TryAddPackageDataByPackageName(TransitivePackageName);
-		if (BuildPackageData)
+		if (!BuildPackageData)
 		{
-			CurrentDependencies.Add(BuildPackageData);
+			continue;
 		}
+		if (BuildPackageData->IsGenerated())
+		{
+			// Generated packages are transitive build dependencies for IncrementalCook, but we do not need to mark
+			// them reachable for EReachability::Build because that is redundant: CookGenerationHelper already reports
+			// them for cooking. Reporting them as discovered EReachability::Build packages causes a race condition
+			// with the completion of the GenerationHelper, and if the Build dependency message loses the race and
+			// comes after GenerationHelper finishes saving, then we create a new GenerationHelper that then never
+			// gets processed. Skip reporting these as EReachability::Build packages.
+			continue;
+		}
+		CurrentDependencies.Add(BuildPackageData);
 	}
 }
 

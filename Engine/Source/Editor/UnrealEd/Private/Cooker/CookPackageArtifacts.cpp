@@ -873,38 +873,44 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 					continue;
 				}
 
-				// Remove dependencies to generated packages, except for a generated package's dependency to itself.
-				// We do not yet support the availability of the digest of other generated packages when requested from
-				// the savepackage and dependency collection of a generated package or a generator; 
+				// Remove package dependencies to generated packages, except for a generated package's dependency to
+				// itself. We do not yet support the availability of the digest of other generated packages when
+				// requested from the savepackage and dependency collection of a generated package or a generator; 
 				// the digests only become available when the target generated package is saved, which can happen after
-				// the save of the packages that refer to it.
-				if (MountPoint == EPackageMountPoint::GeneratedContent && DependencyName != PackageName)
+				// the save of the packages that refer to it. TransitiveBuild dependencies are keepable, because they
+				// do not require any information about the target package at the time of dependencywrite other than
+				// its name.
+				if (Dependency.GetType() == ECookDependency::Package
+					&& MountPoint == EPackageMountPoint::GeneratedContent && DependencyName != PackageName)
 				{
 					Iter.RemoveCurrentSwap();
 					continue;
 				}
 
-				bool bPackageExistOnDisk = AssetRegistry->DoesPackageExistOnDisk(DependencyName);
-				if (!bPackageExistOnDisk)
+				if (MountPoint != EPackageMountPoint::GeneratedContent)
 				{
-					TStringBuilder<256> DependencyNameStr(InPlace, DependencyName);
-					UPackage* DependencyPackage = FindPackage(nullptr, *DependencyNameStr);
-
-					if (DependencyPackage && DependencyPackage->HasAnyPackageFlags(PKG_NewlyCreated))
+					bool bPackageExistOnDisk = AssetRegistry->DoesPackageExistOnDisk(DependencyName);
+					if (!bPackageExistOnDisk)
 					{
-						// If the package is a newly created package (in-memory package) then ignore it.
-						// In-memory packages are ignored because we can't compute their digest. Only packages on disk have a digest.
-						Iter.RemoveCurrentSwap();
-						continue;
-					}
-					// else the package is not on disk, in-memory and not newly created. This can happen for packages
-					// with soft dependencies which have been deleted from disk - register it to the dependencies
-					// so that we can later detect if it's been re-added and recook packages that depend on it.
-				}
+						TStringBuilder<256> DependencyNameStr(InPlace, DependencyName);
+						UPackage* DependencyPackage = FindPackage(nullptr, *DependencyNameStr);
 
-				// Package dependencies of all kinds (Runtime, Build, TransitiveBuild) also cause RedirectionTarget
-				// dependencies.
-				RedirectionTargets.Add(DependencyName);
+						if (DependencyPackage && DependencyPackage->HasAnyPackageFlags(PKG_NewlyCreated))
+						{
+							// If the package is a newly created package (in-memory package) then ignore it.
+							// In-memory packages are ignored because we can't compute their digest. Only packages on disk have a digest.
+							Iter.RemoveCurrentSwap();
+							continue;
+						}
+						// else the package is not on disk, in-memory and not newly created. This can happen for packages
+						// with soft dependencies which have been deleted from disk - register it to the dependencies
+						// so that we can later detect if it's been re-added and recook packages that depend on it.
+					}
+
+					// Package dependencies of all kinds (Runtime, Build, TransitiveBuild) also cause RedirectionTarget
+					// dependencies (only applies to non-generated packages).
+					RedirectionTargets.Add(DependencyName);
+				}
 
 				// Deprecated TransitiveBuildAndRuntime dependencies can also cause runtime dependencies;
 				// convert them to separate dependencies now.
@@ -934,6 +940,8 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 				switch (MountPoint)
 				{
 				case EPackageMountPoint::GeneratedContent:
+					// No need for redirection dependencies for generated packages.
+					break;
 				case EPackageMountPoint::Content:
 					// Keep it
 					RedirectionTargets.Add(DependencyPackageName);
