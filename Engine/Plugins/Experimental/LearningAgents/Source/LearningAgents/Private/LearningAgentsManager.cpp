@@ -365,7 +365,11 @@ UObject* ULearningAgentsManager::GetAgent(const int32 AgentId, const TSubclassOf
 	
 	if (!Agents[AgentId].IsA(AgentClass))
 	{
-		UE_LOGF(LogLearning, Error, "%ls: AgentId %d cast invalid. Agent was of class '%ls', not '%ls'.", *GetName(), AgentId, *Agents[AgentId]->GetClass()->GetName(), *AgentClass->GetName());
+		UE_LOGF(LogLearning, Error, "%ls: AgentId %d cast invalid. Agent was of class '%ls', not '%ls'.", 
+			*GetName(), 
+			AgentId, 
+			Agents[AgentId]->GetClass() ? *Agents[AgentId]->GetClass()->GetName() : TEXT("null"), 
+			*AgentClass->GetName());
 		return nullptr;
 	}
 	
@@ -394,7 +398,11 @@ void ULearningAgentsManager::GetAgents(TArray<UObject*>& OutAgents, const TArray
 		
 		if (!Agents[AgentIds[AgentIdIdx]].IsA(AgentClass))
 		{
-			UE_LOGF(LogLearning, Error, "%ls: AgentId %d cast invalid. Agent was of class '%ls', not '%ls'.", *GetName(), AgentIds[AgentIdIdx], *Agents[AgentIds[AgentIdIdx]]->GetClass()->GetName(), *AgentClass->GetName());
+			UE_LOGF(LogLearning, Error, "%ls: AgentId %d cast invalid. Agent was of class '%ls', not '%ls'.", 
+				*GetName(), 
+				AgentIds[AgentIdIdx], 
+				Agents[AgentIds[AgentIdIdx]]->GetClass() ? *Agents[AgentIds[AgentIdIdx]]->GetClass()->GetName() : TEXT("nullptr"),
+				*AgentClass->GetName());
 			OutAgents[AgentIdIdx] = nullptr;
 			continue;
 		}
