@@ -121,6 +121,13 @@ private:
 			HashBuilder.Reset();
 		}
 
+		// Override default no-op for FName so they affect the hash
+		virtual FArchive& operator<<(FName& Value) override
+		{
+			FString NameString = Value.ToString().ToLower(); // FName comparison is case insensitive
+			return *this << NameString;
+		}
+
 		virtual FArchive& operator<<(UObject*& Value) override { return CheckObjectReferences(); }
 		virtual FArchive& operator<<(FLazyObjectPtr& Value) override { return CheckObjectReferences(); }
 		virtual FArchive& operator<<(FObjectPtr& Value) override { return CheckObjectReferences(); }
