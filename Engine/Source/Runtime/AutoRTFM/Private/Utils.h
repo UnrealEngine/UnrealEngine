@@ -257,8 +257,7 @@ private:
 	::AutoRTFM::LogV(__FILE__, __LINE__, /* ProgramCounter */ nullptr, autortfm_log_warn, Format, Args)
 #define AUTORTFM_ERROR_V(Format, Args) \
 	::AutoRTFM::LogV(__FILE__, __LINE__, /* ProgramCounter */ nullptr, autortfm_log_error, Format, Args)
-#define AUTORTFM_FATAL_V(Format, Args) \
-	::AutoRTFM::LogFatalV(__FILE__, __LINE__, /* ProgramCounter */ nullptr, Format, Args)
+#define AUTORTFM_FATAL_V(Format, Args) ::AutoRTFM::LogFatalV(__FILE__, __LINE__, /* ProgramCounter */ nullptr, Format, Args)
 
 #define AUTORTFM_VERBOSE_IF(Condition, Format, ...)  \
 	do                                               \
