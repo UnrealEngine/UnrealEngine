@@ -33,7 +33,7 @@ namespace RigVMJsonUtils
 
 	RIGVMDEVELOPER_API FJsonWriterRef MakeJsonWriter(FString& OutJsonText);
 
-	struct FIntrospectionSettings
+	struct RIGVMDEVELOPER_API FIntrospectionSettings
 	{
 		FIntrospectionSettings(FRigVMRegistryHandle& InRegistry);
 
