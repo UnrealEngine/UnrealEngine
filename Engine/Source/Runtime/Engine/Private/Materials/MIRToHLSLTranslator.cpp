@@ -419,11 +419,6 @@ struct FEntryPointCodeGen
 	// Used to emit only the subgraph reachable from a selected set of output values.
 	TSet<MIR::FValue const*> const* ReachableFilter = nullptr;
 
-	// Instructions that every consumer bypasses rather than references, and which therefore must not be given a local declaration.
-	// Applies to components of composites going through the (ECompositeLowering) BroadcastScalarToLWC or WholeVectorCast code
-	// paths.  Rebuilt per entry point by BuildCompositeBypassedSet, since it depends on per-entry-point use counts.
-	TSet<const MIR::FInstruction*> CompositeBypassedInstructions{};
-
 	FEntryPointCodeGen(const MIR::FModule* Module, TArray<const UMaterialAggregate*>& MaterialAggregateRequiringDeclaration)
 	: Module { Module }
 	, Printer{ MaterialAggregateRequiringDeclaration, 1 }
@@ -439,8 +434,6 @@ struct FEntryPointCodeGen
 		bCompilingPreviousFrame = bPreviousFrame;
 		ReachableFilter = ReachableValues;
 		InstrToLocalIndex.Empty(InstrToLocalIndex.Num());
-
-		BuildCompositeBypassedSet(EntryPoint.RootBlock);
 
 		LowerBlock(EntryPoint.RootBlock);
 		ReachableFilter = nullptr;
@@ -472,15 +465,6 @@ struct FEntryPointCodeGen
 
 		// Emit local variable declarations for the subgraph.
 		const MIR::FModule::FEntryPoint& EntryPoint = Module->GetEntryPoint(Stage);
-		BuildCompositeBypassedSet(EntryPoint.RootBlock);
-
-		// The return statement below references Arg directly.  That isn't one of the use edges the analyzer counted, so
-		// Arg can look bypassed when it isn't; keep its local unconditionally.
-		if (const MIR::FInstruction* ArgInstr = MIR::AsInstruction(Arg))
-		{
-			CompositeBypassedInstructions.Remove(ArgInstr);
-		}
-
 		LowerBlock(EntryPoint.RootBlock);
 		ReachableFilter = nullptr;
 
@@ -521,13 +505,6 @@ struct FEntryPointCodeGen
 
 			// If instruction should be inlined, don't lower it to HLSL now, but when it is referenced.
 			if (InstructionShouldBeInlined(Instr))
-			{
-				continue;
-			}
-
-			// Every consumer of this instruction prints the value underneath it rather than referencing it, so
-			// declaring a local here would produce one that nothing reads.  See BuildCompositeBypassedSet.
-			if (CompositeBypassedInstructions.Contains(Instr))
 			{
 				continue;
 			}
@@ -595,7 +572,7 @@ struct FEntryPointCodeGen
 		// referencing them, and so bCurrentConsumerHalf is deliberately not set for those.
 		const bool PrevConsumerHalf = bCurrentConsumerHalf;
 		const bool PrevConsumerBoundedOutput = bCurrentConsumerBoundedOutput;
-		if (!MIR::ConsumerImposesPrecisionOnOperands(Instr))
+		if (!InstructionImposesPrecisionOnOperands(Instr))
 		{
 			// Texture reads define their result precision through the sample function they call, not through their operands.
 			// Force a full precision consumer scope (rather than inheriting the caller's) so a texture read by a half
@@ -690,6 +667,22 @@ struct FEntryPointCodeGen
 	void LowerLocalDeclarationType(const MIR::FInstruction* Instr)
 	{
 		EmitTypeAtPrecision(Instr->Type, Instr->HasFlags(MIR::EValueFlags::Analysis_Half));
+	}
+
+	// Whether an instruction's resolved precision should be pushed onto its operands as a narrowing cast.  Mirrors the
+	// analyzer's BackwardPass_VotesOnOperands: texture reads carry their own precision channel (the sampler type and the
+	// _Prec wrapper selection in LowerStandardTextureRead), and their float UV operands are used for addressing rather
+	// than math, and are full precision in every TextureSampleFunctions.ush overload.
+	static bool InstructionImposesPrecisionOnOperands(const MIR::FInstruction* Instr)
+	{
+		switch (Instr->Kind)
+		{
+			case MIR::VK_TextureRead:
+			case MIR::VK_VTPageTableRead:
+				return false;
+			default:
+				return true;
+		}
 	}
 
 	// Determines whether a Value operand requires a precision-narrowing cast wrap.  Cast is needed only when a full operand
@@ -1342,40 +1335,20 @@ struct FEntryPointCodeGen
 		}
 	}
 
-	// Which of LowerPrimitiveComposite's printing strategies applies to a given composite.
-	enum class ECompositeLowering : uint8
+	void LowerPrimitiveComposite(const MIR::FComposite* Composite, MIR::FPrimitive PrimitiveType)
 	{
-		// All components are the same value and the composite isn't LWC: "(MaterialFloat3)_1".  References the component.
-		Broadcast,
-
-		// All components are the same non-LWC value promoted to a LWC vector: "WSPromote((float3)_1)".  Reaches through
-		// the component's cast to print the value underneath it.
-		BroadcastScalarToLWC,
-
-		// Every component is the same cast chain applied to a different element of a single vector, so the whole
-		// composite collapses into one vector cast: "WSPromote(<uniform>.xy)".  Reaches through every component.
-		WholeVectorCast,
-
-		// An all-constant LWC vector, printed directly from the constant values.
-		ConstantLWCVector,
-
-		// The general case: a constructor referencing each component in turn.
-		Elementwise,
-	};
-
-	ECompositeLowering GetCompositeLowering(const MIR::FComposite* Composite, MIR::FPrimitive PrimitiveType)
-	{
+		check(!PrimitiveType.IsScalar());
 		TConstArrayView<MIR::FValue*> Components = Composite->GetComponents();
-
+		
 		// In order to generate smaller and tidier HLSL, first check whether all components
-		// of this dimensional are actually the same. If so, we can simply emit the
+		// of this dimensional are actually the same. If so, we can simply emit the 
 		// component and cast it to the type.  LWC doesn't support casting, and always needs
 		// to call a function to convert types.
 		bool bSameComponents = true;
 
 		// Track if all components are part of a constant vector
 		bool bConstantVector = Components[0]->As<MIR::FConstant>() && PrimitiveType.IsRowVector();
-
+		
 		// We can also generate tidier HLSL for cases where casts are done for whole vectors.  This is a frequent case for LWC, where casts happen
 		// in both directions (LWC to float and back), due to operations automatically casting their inputs or outputs.  For example, BO_Sub
 		// automatically downcasts LWC to float, but if you feed that into a BO_Add that has LWC for its other input, it will immediately cast it
@@ -1389,33 +1362,8 @@ struct FEntryPointCodeGen
 			bConstantVector &= Components[i]->As<MIR::FConstant>() != nullptr;
 			bWholeVectorCast = bWholeVectorCast && HasMatchingScalarComponentCastChain(Components[0], Components[i], i, Components.Num());
 		}
-
+		
 		if (bSameComponents && !PrimitiveType.IsDouble())
-		{
-			return ECompositeLowering::Broadcast;
-		}
-		if (bSameComponents && PrimitiveType.IsRowVector() && IsScalarToLWCVectorCast(Components[0]))
-		{
-			return ECompositeLowering::BroadcastScalarToLWC;
-		}
-		if (bWholeVectorCast)
-		{
-			return ECompositeLowering::WholeVectorCast;
-		}
-		if (bConstantVector && PrimitiveType.IsDouble())
-		{
-			return ECompositeLowering::ConstantLWCVector;
-		}
-		return ECompositeLowering::Elementwise;
-	}
-
-	void LowerPrimitiveComposite(const MIR::FComposite* Composite, MIR::FPrimitive PrimitiveType)
-	{
-		check(!PrimitiveType.IsScalar());
-		TConstArrayView<MIR::FValue*> Components = Composite->GetComponents();
-		const ECompositeLowering Lowering = GetCompositeLowering(Composite, PrimitiveType);
-
-		if (Lowering == ECompositeLowering::Broadcast)
 		{
 			// Constants use the precision of their instruction scope, rather than their local flag.
 			const bool bIsHalf = Composite->IsConstant() ? bCurrentConsumerHalf : Composite->HasFlags(MIR::EValueFlags::Analysis_Half);
@@ -1424,7 +1372,7 @@ struct FEntryPointCodeGen
 			EmitTypeAtPrecision(Composite->Type, bIsHalf);
 			Printer << TEXTVIEW(")") << LowerValue(Components[0]);
 		}
-		else if (Lowering == ECompositeLowering::BroadcastScalarToLWC)
+		else if (bSameComponents && PrimitiveType.IsRowVector() && IsScalarToLWCVectorCast(Components[0]))
 		{
 			// Cast scalar to float vector, then promote, for example:  "WSPromote((float3)1.0f)"
 			Printer << TEXTVIEW("WSPromote") << TEXTVIEW("((float") << PrimitiveType.NumColumns << TEXTVIEW(")");
@@ -1444,11 +1392,11 @@ struct FEntryPointCodeGen
 			}
 			Printer << TEXTVIEW(")");
 		}
-		else if (Lowering == ECompositeLowering::WholeVectorCast)
+		else if (bWholeVectorCast)
 		{
 			LowerVectorCastChain(Components[0], Components.Num());
 		}
-		else if (Lowering == ECompositeLowering::ConstantLWCVector)
+		else if (bConstantVector && PrimitiveType.IsDouble())
 		{
 			// Special case for LWC constant vectors
 			bool bAllTileValuesZero = true;
@@ -1516,105 +1464,6 @@ struct FEntryPointCodeGen
 			}
 
 			Printer << EndArgs;
-		}
-	}
-
-	// Tallies one entry per component slot a composite instruction bypasses instead of referencing.  One entry
-	// *per slot* rather than per distinct instruction, so the tally lines up with the per-use-edge NumUsers
-	// bookkeeping the analyzer does (a composite with the same value in two slots counts as two users of it).
-	static void AddCompositeBypassed(const MIR::FInstruction* Instr, TMap<const MIR::FInstruction*, uint32>& OutCounts)
-	{
-		if (Instr)
-		{
-			++OutCounts.FindOrAdd(Instr, 0);
-		}
-	}
-
-	// Counts references to instructions this composite bypasses when it is printed.
-	void CountCompositeBypassedInstructions(const MIR::FComposite* Composite, TMap<const MIR::FInstruction*, uint32>& OutCounts)
-	{
-		TOptional<MIR::FPrimitive> PrimitiveType = Composite->Type.AsPrimitive();
-		if (!PrimitiveType || PrimitiveType->IsScalar())
-		{
-			// Aggregate composites reference each live component directly, and scalars never reach LowerPrimitiveComposite.
-			return;
-		}
-
-		TConstArrayView<MIR::FValue*> Components = Composite->GetComponents();
-		switch (GetCompositeLowering(Composite, *PrimitiveType))
-		{
-			case ECompositeLowering::BroadcastScalarToLWC:
-				// Prints the value inside the component's cast, leaving the cast itself unreferenced.
-				for (const MIR::FValue* Component : Components)
-				{
-					AddCompositeBypassed(Component->As<MIR::FScalar>(), OutCounts);
-				}
-				break;
-
-			case ECompositeLowering::WholeVectorCast:
-				// LowerVectorCastChain descends the cast chain of Components and prints the vector underneath it, so every
-				// FScalar on the way down the chain goes unreferenced.
-				for (const MIR::FValue* Component : Components)
-				{
-					const MIR::FValue* Value = Component;
-					while (const MIR::FScalar* Scalar = Value->As<MIR::FScalar>())
-					{
-						AddCompositeBypassed(Scalar, OutCounts);
-						Value = Scalar->Arg;
-					}
-				}
-				break;
-
-			default:
-				// Broadcast and Elementwise reference their components; ConstantLWCVector prints constants, which are
-				// inlined rather than given locals in the first place.
-				break;
-		}
-	}
-
-	// Collects all counts for instructions bypassed by composites when they are printed.
-	void CollectCompositeBypassedInstructions(const MIR::FBlock& Block, TMap<const MIR::FInstruction*, uint32>& OutCounts)
-	{
-		for (const MIR::FInstruction* Instr = Block.Instructions; Instr; Instr = Instr->GetNext(CurrentEntryPointIndex))
-		{
-			// Mirror the instructions LowerBlock declines to lower, so we only count reach-throughs that actually happen.
-			if (ReachableFilter && !ReachableFilter->Contains(Instr))
-			{
-				continue;
-			}
-			if (Instr->HasFlags(MIR::EValueFlags::Preshader) && !Instr->HasFlags(MIR::EValueFlags::TrivialTailSwizzle))
-			{
-				continue;
-			}
-
-			if (const MIR::FBranch* Branch = Instr->As<MIR::FBranch>())
-			{
-				CollectCompositeBypassedInstructions(Branch->TrueBlock[CurrentEntryPointIndex], OutCounts);
-				CollectCompositeBypassedInstructions(Branch->FalseBlock[CurrentEntryPointIndex], OutCounts);
-			}
-			else if (const MIR::FComposite* Composite = Instr->As<MIR::FComposite>())
-			{
-				CountCompositeBypassedInstructions(Composite, OutCounts);
-			}
-		}
-	}
-
-	// Walks an entry point's blocks looking for instructions solely referenced by composites that bypass their components
-	// and emit an underlying value directly in LowerPrimitiveComposite.  We want to suppress associated per-component
-	// cast (Scalar) instructions from being lowered, as they aren't actually used by other instructions.
-	void BuildCompositeBypassedSet(const MIR::FBlock& RootBlock)
-	{
-		TMap<const MIR::FInstruction*, uint32> CompositeBypassedCounts;
-		CollectCompositeBypassedInstructions(RootBlock, CompositeBypassedCounts);
-
-		CompositeBypassedInstructions.Empty(CompositeBypassedCounts.Num());
-
-		for (const TPair<const MIR::FInstruction*, uint32>& Pair : CompositeBypassedCounts)
-		{
-			if (Pair.Value >= Pair.Key->GetNumUsers(CurrentEntryPointIndex))
-			{
-				CompositeBypassedInstructions.Add(Pair.Key);
-			}
 		}
 	}
 

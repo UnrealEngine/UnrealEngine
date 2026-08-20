@@ -4049,9 +4049,15 @@ void UMaterialExpressionTime::Build(MIR::FEmitter& Em)
 	// When pausing the game is ignored for this time expression, use real-time instead of game-time.
 	if (!bOverride_Period)
 	{
-		// Note the time externs are emitted with EPrecisionFlags::Unbounded set (see EmitGameTime/EmitRealTime), which
-		// keeps any downstream subexpression that depends on them at full precision until a bounded-output op is reached.
-		Em.Output(0, bIgnorePause ? MaterialToMIR::EmitRealTime(Em) : MaterialToMIR::EmitGameTime(Em));
+		FValueRef TimeValue = bIgnorePause ? MaterialToMIR::EmitRealTime(Em) : MaterialToMIR::EmitGameTime(Em);
+
+		// Mark the raw View time extern as Unbounded so the precision analyzer keeps any downstream subexpression that
+		// depends on this value at full precision.  Half loses the precision necessary to represent frame time deltas after just a
+		// handful of seconds.  Bounded-output ops (sin/cos/fmod/frac/saturate, etc) further down the graph cancel out Unbounded
+		// and allow demotion past that point, similar to the logic that was already applied when Period is used (see below).
+		// If the user wants to prevent the auto-demotion, they can manually override precision on the relevant node.
+		TimeValue->PrecisionFlags |= MIR::EPrecisionFlags::Unbounded;
+		Em.Output(0, TimeValue);
 	}
 	else if (Period == 0.0f)
 	{
@@ -4063,6 +4069,7 @@ void UMaterialExpressionTime::Build(MIR::FEmitter& Em)
 		// MaterialFloat (half when half precision is enabled).  The "Unbounded" flag now makes this sort of demotion
 		// happen everywhere in the graph automatically, so we can use a standard Fmod.
 		FValueRef TimeValue = bIgnorePause ? MaterialToMIR::EmitRealTime(Em) : MaterialToMIR::EmitGameTime(Em);
+		TimeValue->PrecisionFlags |= MIR::EPrecisionFlags::Unbounded;
 		FValueRef PeriodValue = Em.ConstantFloat(Period);
 		Em.Output(0, Em.Fmod(TimeValue, PeriodValue));
 	}
@@ -5938,6 +5945,9 @@ void UMaterialExpressionRotator::Build(MIR::FEmitter& Em)
 	if (!TimeValue)
 	{
 		TimeValue = MaterialToMIR::EmitGameTime(Em);
+		
+		// See comments in UMaterialExpressionTime::Build.
+		TimeValue->PrecisionFlags |= MIR::EPrecisionFlags::Unbounded;
 	}
 	TimeValue = Em.Multiply(TimeValue, Em.ConstantFloat(Speed));
 
@@ -6451,8 +6461,11 @@ void UMaterialExpressionPanner::Build(MIR::FEmitter& Em)
 	else
 	{
 		TimeArg = MaterialToMIR::EmitGameTime(Em);
-	}
 
+		// See comments in UMaterialExpressionTime::Build.
+		TimeArg->PrecisionFlags |= MIR::EPrecisionFlags::Unbounded;
+	}
+	
 	FValueRef SpeedVectorArg = Em.InputDefaultFloat2(&Speed, FVector2f(SpeedX, SpeedY));
 
 	// TODO:  When preshaders get implemented, the original translator generates a unique "PeriodicHint" preshader op for this expression,

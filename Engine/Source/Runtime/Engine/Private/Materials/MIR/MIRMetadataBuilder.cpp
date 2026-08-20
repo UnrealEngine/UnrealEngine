@@ -62,8 +62,7 @@ void FMetadataBuilder::Setup(FMaterialInsights* InInsights)
 	ValueOriginInsightSet.Empty();
 	ValueContextInsightSet.Empty();
 	ValueToSource.Empty();
-	ConnectionInsightsData.Empty();
-	ScalarizedOperators.Empty();
+	ConnectionInsightOutputValues.Empty();
 	CurrentOrigin = nullptr;
 	CurrentSubgraph = nullptr;
 }
@@ -124,26 +123,7 @@ FMetadataBuilder::FValueSource FMetadataBuilder::FindValueSource(const MIR::FVal
 	return Found ? *Found : FValueSource{};
 }
 
-void FMetadataBuilder::OnOperatorScalarized(const MIR::FValue* VectorResult, const MIR::FValue* ScalarResult)
-{
-	if (!Insights || !VectorResult || !ScalarResult || VectorResult == ScalarResult)
-	{
-		return;
-	}
-
-	ScalarizedOperators.Add(VectorResult, ScalarResult);
-}
-
-const MIR::FValue* FMetadataBuilder::ResolveScalarizedOperator(const MIR::FValue* Value) const
-{
-	while (const MIR::FValue* const* ScalarResult = ScalarizedOperators.Find(Value))
-	{
-		Value = *ScalarResult;
-	}
-	return Value;
-}
-
-void FMetadataBuilder::OnConnection(const UObject* InputObject, int32 InputIndex, const UMaterialExpression* OutputExpression, int32 OutputIndex, const MIR::FValue* OutputValue, const MIR::FValue* ConsumerValue)
+void FMetadataBuilder::OnConnection(const UObject* InputObject, int32 InputIndex, const UMaterialExpression* OutputExpression, int32 OutputIndex, const MIR::FValue* OutputValue)
 {
 	if (!Insights || !OutputValue || OutputValue->Type.IsPoison() || !OutputExpression)
 	{
@@ -160,69 +140,7 @@ void FMetadataBuilder::OnConnection(const UObject* InputObject, int32 InputIndex
 	};
 
 	Insights->ConnectionInsights.Push(Insight);
-	ConnectionInsightsData.Push({ OutputValue, ConsumerValue });
-}
-
-// Whether Value resolved a precision of its own that a wire can be colored from.
-static bool HasOwnPrecision(const MIR::FValue* Value)
-{
-	if (!Value)
-	{
-		return false;
-	}
-
-	// The Analysis_Half flag is only conclusive if the analyzer actually reached this value.  Values go unvisited
-	// whenever their subgraph didn't survive to the final module, generally due to operator folding.
-	if (!EnumHasAnyFlags(Value->Flags, MIR::EValueFlags::AnalyzedInAllStagesMask))
-	{
-		return false;
-	}
-
-	// Constants are analyzed but have no precision of their own to report: they are precision-polymorphic and
-	// adopt whatever the consumer needs.  The forward pass doesn't attempt to set precision on these.
-	if (Value->IsConstant())
-	{
-		return false;
-	}
-
-	return true;
-}
-
-// Resolves the precision a wire should be colored at from the value that consumes it, for producers that carry no
-// precision of their own.  Returns false when the consumer can't answer either, leaving the wire unresolved.
-//
-// This mirrors the consumer precision scope FEntryPointCodeGen::LowerInstruction pushes onto its operands, so the
-// color matches what the operand is actually emitted at rather than guessing.
-static bool TryGetPrecisionFromConsumer(const MIR::FValue* Consumer, bool& bOutIsHalf)
-{
-	if (!Consumer || !EnumHasAnyFlags(Consumer->Flags, MIR::EValueFlags::AnalyzedInAllStagesMask))
-	{
-		return false;
-	}
-
-	// A constant consumer imposes nothing -- it forwards its own enclosing scope, which isn't recorded here.
-	if (Consumer->IsConstant())
-	{
-		return false;
-	}
-
-	// Texture reads pin their operands to full regardless of the precision the read itself resolved to.
-	if (!MIR::ConsumerImposesPrecisionOnOperands(Consumer))
-	{
-		bOutIsHalf = false;
-		return true;
-	}
-
-	// A bounded-output op (a sin/cos/frac/fmod that absorbed an unbounded operand) runs its inputs at full precision
-	// and narrows only its own result, so a half result here does not mean the operand is read as half.
-	if (Consumer->HasFlags(MIR::EValueFlags::Analysis_BoundedOutput))
-	{
-		bOutIsHalf = false;
-		return true;
-	}
-
-	bOutIsHalf = Consumer->HasFlags(MIR::EValueFlags::Analysis_Half);
-	return true;
+	ConnectionInsightOutputValues.Push(OutputValue);
 }
 
 void FMetadataBuilder::FinalizeConnectionInsightPrecision()
@@ -234,46 +152,19 @@ void FMetadataBuilder::FinalizeConnectionInsightPrecision()
 
 	TArray<FConnectionInsight>& ConnectionInsights = Insights->ConnectionInsights;
 	const int32 Count = ConnectionInsights.Num();
-	checkSlow(Count == ConnectionInsightsData.Num());
+	checkSlow(Count == ConnectionInsightOutputValues.Num());
 
 	for (int32 Index = 0; Index < Count; ++Index)
 	{
-		const MIR::FValue* Producer = ConnectionInsightsData[Index].Output;
-		if (!Producer)
+		const MIR::FValue* Value = ConnectionInsightOutputValues[Index];
+		if (Value && Value->HasFlags(MIR::EValueFlags::Analysis_Half))
 		{
-			continue;
+			ConnectionInsights[Index].bIsHalf = true;
 		}
-
-		// A producer with no precision of its own may just be the splat wrapper a scalarized operator returned, in
-		// which case the scalar operator underneath it is the value that really carries this wire.
-		if (!HasOwnPrecision(Producer))
-		{
-			Producer = ResolveScalarizedOperator(Producer);
-		}
-
-		if (HasOwnPrecision(Producer))
-		{
-			ConnectionInsights[Index].bIsHalf = Producer->HasFlags(MIR::EValueFlags::Analysis_Half);
-			continue;
-		}
-
-		// The producing value can't answer, so the wire carries whatever precision its consumer emits it at.
-		// Resolved through scalarization unconditionally: a scalarized consumer never reads its operands through the
-		// splat wrapper, so the wrapper's own precision would describe the wrong instruction.
-		bool bInheritedIsHalf = false;
-		if (TryGetPrecisionFromConsumer(ResolveScalarizedOperator(ConnectionInsightsData[Index].Consumer), bInheritedIsHalf))
-		{
-			ConnectionInsights[Index].bIsHalf = bInheritedIsHalf;
-			ConnectionInsights[Index].bPrecisionInherited = true;
-			continue;
-		}
-
-		ConnectionInsights[Index].bPrecisionUnresolved = true;
 	}
 
-	// Side-tables have served their purpose; release them so the builder can be reused.
-	ConnectionInsightsData.Empty();
-	ScalarizedOperators.Empty();
+	// Side-table has served its purpose; release it so the builder can be reused.
+	ConnectionInsightOutputValues.Empty();
 }
 
 bool FMetadataBuilder::FValueOriginInsightKeyFuncs::Matches(KeyInitType A, KeyInitType B)
