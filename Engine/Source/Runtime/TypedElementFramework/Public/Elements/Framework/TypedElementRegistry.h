@@ -595,6 +595,7 @@ private:
 			if (!RegisteredElementType)
 			{
 				// Stale handle
+				InElementHandle.Private_GetInternalData()->LogExternalReferences();
 				return;
 			}
 

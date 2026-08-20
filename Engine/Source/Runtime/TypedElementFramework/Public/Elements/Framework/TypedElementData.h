@@ -276,6 +276,22 @@ public:
 #endif	// UE_TYPED_ELEMENT_HAS_REFTRACKING
 	}
 
+	void LogExternalReferences() const
+	{	
+#if UE_TYPED_ELEMENT_HAS_REFTRACKING		
+		if (References)
+		{
+			References->LogReferences();
+		}
+		else
+		{
+			UE_LOGF(LogCore, Warning, "Enable CVar 'TypedElements.EnableReferenceTracking' for Element reference tracking.");
+		}
+#else	// UE_TYPED_ELEMENT_HAS_REFTRACKING
+		UE_LOGF(LogCore, Warning, "UE_TYPED_ELEMENT_HAS_REFTRACKING is disabled. Enable it, recompile and enable CVar 'TypedElements.EnableReferenceTracking' for reference tracking.");
+#endif	// UE_TYPED_ELEMENT_HAS_REFTRACKING
+	}
+	
 	void LogExternalReferencesOnDestruction() const
 	{
 #if DO_CHECK
@@ -284,17 +300,9 @@ public:
 		{
 #if UE_TYPED_ELEMENT_HAS_REFTRACKING
 			UE_LOGF(LogCore, Warning, "Element '%ls' is still externally referenced when being destroyed. Ref-count: %d;", *GetDebugId(), LocalRefCount);
-			if (References)
-			{
-				References->LogReferences();
-			}
-			else
-			{
-				UE_LOGF(LogCore, Warning, "Enable CVar 'TypedElements.EnableReferenceTracking' for Element reference tracking.");
-			}
+			LogExternalReferences();
 #else	// UE_TYPED_ELEMENT_HAS_REFTRACKING
 			UE_LOGF(LogCore, Warning, "Element '%ls' is still externally referenced when being destroyed. Ref-count: %d", *GetDebugId(), LocalRefCount);
-			UE_LOGF(LogCore, Warning, "UE_TYPED_ELEMENT_HAS_REFTRACKING is disabled. Enable it, recompile and enable CVar 'TypedElements.EnableReferenceTracking' for reference tracking.");
 #endif	// UE_TYPED_ELEMENT_HAS_REFTRACKING
 		}
 #endif	// DO_CHECK
