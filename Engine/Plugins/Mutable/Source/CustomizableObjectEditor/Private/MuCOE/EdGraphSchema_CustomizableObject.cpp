@@ -120,6 +120,7 @@
 #include "Nodes/CONodeBoolParameter.h"
 #include "Nodes/CONodeBoolConstant.h"
 #include "Nodes/CONodeBoolIsNull.h"
+#include "Nodes/CONodeBoolPerPlatform.h"
 #include "Nodes/CONodeClipMeshWithMesh.h"
 #include "Nodes/CONodeClipSkeletalMeshWithSkeletalMesh.h"
 #include "Nodes/CONodeConditional.h"
@@ -768,6 +769,7 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCONodeBoolAnd>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeBoolOr>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeBoolNot>(),
+			ContextMenuBuilder.CreateTemplateNode<UCONodeBoolPerPlatform>(),
 		};
 		
 		AddNewNodeCategoryActionsFiltered(BoolTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Bool), GeneralGrouping, Filter);
