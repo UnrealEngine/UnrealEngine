@@ -368,7 +368,7 @@ UObject* ULearningAgentsManager::GetAgent(const int32 AgentId, const TSubclassOf
 		UE_LOGF(LogLearning, Error, "%ls: AgentId %d cast invalid. Agent was of class '%ls', not '%ls'.", 
 			*GetName(), 
 			AgentId, 
-			Agents[AgentId]->GetClass() ? *Agents[AgentId]->GetClass()->GetName() : TEXT("null"), 
+			Agents[AgentId]->GetClass() ? *Agents[AgentId]->GetClass()->GetName() : TEXT("nullptr"), 
 			*AgentClass->GetName());
 		return nullptr;
 	}
