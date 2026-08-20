@@ -99,117 +99,86 @@ static bool LooksLikeTestCompanionPlugin(const IPlugin& Plugin)
 }
 
 
-static TOptional<FModularTestResolvedConfigResult> TryDirectParentHit(
-	const FModularTestUnresolvedPluginRef& Input,
-	const FString& ResolvedName,
-	FModularTestConfigRegistry& Registry,
-	TSet<FModularTestUnresolvedPluginRef>& MatchedCompanions,
-	const TWeakPtr<IModularTestResolver>& Resolver)
+// Scoped to this batch's own targets only, never the whole registry, so it can't reintroduce a cross-plugin owner guess.
+static TMap<FModularTestUnresolvedPluginRef, FString> BuildBatchOwnerByCompanion(TConstArrayView<FModularTestUnresolvedPluginRef> PluginsToResolve, const TMap<UE::Core::FVersePath, FString>& VersePathToNameMap, FModularTestConfigRegistry& Registry)
 {
-	const FModularTestConfig* Config = Registry.FindByParentPlugin(ResolvedName);
-	if (!Config)
+	TMap<FModularTestUnresolvedPluginRef, FString> BatchOwnerByCompanion;
+
+	for (const FModularTestUnresolvedPluginRef& OtherInput : PluginsToResolve)
 	{
-		return {};
+		const FString OtherResolvedName = ResolvePluginName(OtherInput, VersePathToNameMap);
+		const FModularTestConfig* OtherOwnConfig = OtherResolvedName.IsEmpty() ? nullptr : Registry.FindByParentPlugin(OtherResolvedName);
+		if (!OtherOwnConfig)
+		{
+			continue;
+		}
+
+		for (const FModularTestConfigEntry& Entry : OtherOwnConfig->Entries)
+		{
+			if (Entry.TestPlugin != OtherInput)
+			{
+				BatchOwnerByCompanion.Add(Entry.TestPlugin, OtherResolvedName);
+			}
+		}
 	}
 
-	UE_LOGF(LogModularTest, Display, "[LocalModularTestResolver] Found TestConfig for parent '%ls' (as '%ls') (%d entries).", *Input.ToString(), *ResolvedName, Config->Entries.Num());
-	for (const FModularTestConfigEntry& Entry : Config->Entries)
-	{
-		MatchedCompanions.Add(Entry.TestPlugin);
-	}
-	return FModularTestResolvedConfigResult{ Input, MakeValue(MakeShared<FBasicModularTestResolvedConfigHandle>(ResolvedName, ResolvedName, *Config, Resolver)) };
+	return BatchOwnerByCompanion;
 }
 
-static TOptional<FModularTestResolvedConfigResult> TryCompanionFallback(
+// Own TestConfig and self-companion status combine additively, not as a priority chain, so a companion never needs a resolved "owner".
+static TOptional<FModularTestResolvedConfigResult> TryOwnConfigAndSelfHit(
 	const FModularTestUnresolvedPluginRef& Input,
 	const FString& ResolvedName,
 	FModularTestConfigRegistry& Registry,
-	TSet<FModularTestUnresolvedPluginRef>& MatchedCompanions,
+	const TMap<FModularTestUnresolvedPluginRef, FString>& BatchOwnerByCompanion,
 	const TWeakPtr<IModularTestResolver>& Resolver)
 {
-	TArray<TPair<FString, const FModularTestConfig*>> Candidates;
-	for (const TPair<FString, FModularTestConfig>& Pair : Registry.AllByParent())
-	{
-		for (const FModularTestConfigEntry& Entry : Pair.Value.Entries)
-		{
-			if (Entry.TestPlugin == Input)
-			{
-				Candidates.Emplace(Pair.Key, &Pair.Value);
-				break;
-			}
-		}
-	}
+	const FModularTestConfig* OwnConfig = Registry.FindByParentPlugin(ResolvedName);
 
-	if (Candidates.IsEmpty())
+	TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(ResolvedName);
+	const bool bLooksLikeCompanion = Plugin.IsValid() && LooksLikeTestCompanionPlugin(*Plugin);
+
+	if (!OwnConfig && !bLooksLikeCompanion)
 	{
+		UE::MTF::RecordCompanionSkipReason(Input.ToString(), TEXT("has no TestConfig and is not a test companion plugin"));
 		return {};
 	}
 
-	Candidates.Sort([](const TPair<FString, const FModularTestConfig*>& A, const TPair<FString, const FModularTestConfig*>& B)
-	{
-		return A.Key < B.Key;
-	});
+	const FString* OwningParent = BatchOwnerByCompanion.Find(Input);
 
-	if (Candidates.Num() > 1)
+	// Batch ownership only ever suppresses a redundant SELF-HIT - it must never suppress this input's
+	// own TestConfig, which is the only place ITS OWN referenced companions (and its own Suites/TagFilter) live.
+	if (!OwnConfig && OwningParent)
 	{
-		FString OtherParents;
-		for (int32 Index = 1; Index < Candidates.Num(); ++Index)
-		{
-			if (!OtherParents.IsEmpty())
-			{
-				OtherParents += TEXT(", ");
-			}
-			OtherParents += Candidates[Index].Key;
-		}
-		UE_LOGF(LogModularTest, Warning, "[LocalModularTestResolver] '%ls' (as '%ls') claimed by multiple parents (also: %ls). Using '%ls'.", *Input.ToString(), *ResolvedName, *OtherParents, *Candidates[0].Key);
+		UE_LOGF(LogModularTest, Display, "[LocalModularTestResolver] '%ls' (as '%ls') already covered by '%ls' in this same run - not mounting a second self entry.", *Input.ToString(), *ResolvedName, **OwningParent);
+
+		// Attributed to the owner, not returned unresolved - an empty {} here reads upstream as "no resolver handled this" and logs a spurious warning.
+		return FModularTestResolvedConfigResult{ Input, MakeValue(MakeShared<FBasicModularTestResolvedConfigHandle>(ResolvedName, *OwningParent, FModularTestConfig{}, Resolver)) };
 	}
 
-	const FString& ParentName = Candidates[0].Key;
-	const FModularTestConfig* ParentConfig = Candidates[0].Value;
+	FModularTestConfig Result;
 
-	if (MatchedCompanions.Contains(Input))
+	if (OwnConfig)
 	{
-		UE_LOGF(LogModularTest, Display, "[LocalModularTestResolver] '%ls' (as '%ls') already covered via parent '%ls'.", *Input.ToString(), *ResolvedName, *ParentName);
+		UE_LOGF(LogModularTest, Display, "[LocalModularTestResolver] Found TestConfig for '%ls' (as '%ls') (%d entries).", *Input.ToString(), *ResolvedName, OwnConfig->Entries.Num());
+		Result = *OwnConfig;
 	}
 	else
 	{
-		UE_LOGF(LogModularTest, Display, "[LocalModularTestResolver] Resolved '%ls' (as '%ls') as TestPlugin of '%ls'.", *Input.ToString(), *ResolvedName, *ParentName);
-		MatchedCompanions.Add(Input);
+		Result.SourceLabel = FString::Printf(TEXT("<self:%ls>"), *Input.ToString());
 	}
 
-	FModularTestConfig Filtered;
-	Filtered.SourceLabel = ParentConfig->SourceLabel;
-	for (const FModularTestConfigEntry& Entry : ParentConfig->Entries)
+	// A batch owner already covers scanning this plugin's own module for tests, so adding a self entry here too would register them twice.
+	if (bLooksLikeCompanion && !OwningParent && !Result.FindMatchingEntry(Input))
 	{
-		if (Entry.TestPlugin == Input)
-		{
-			Filtered.Entries.Add(Entry);
-		}
-	}
-	return FModularTestResolvedConfigResult{ Input, MakeValue(MakeShared<FBasicModularTestResolvedConfigHandle>(ResolvedName, ParentName, MoveTemp(Filtered), Resolver)) };
-}
+		UE_LOGF(LogModularTest, Display, "[LocalModularTestResolver] '%ls' (as '%ls') is itself a test companion - mounting it and running its own tests.", *Input.ToString(), *ResolvedName);
 
-static TOptional<FModularTestResolvedConfigResult> TrySelfReferentialFallback(
-	const FModularTestUnresolvedPluginRef& Input,
-	const FString& ResolvedName,
-	TSet<FModularTestUnresolvedPluginRef>& MatchedCompanions,
-	const TWeakPtr<IModularTestResolver>& Resolver)
-{
-	TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(ResolvedName);
-	if (!Plugin.IsValid() || !LooksLikeTestCompanionPlugin(*Plugin))
-	{
-		return {};
+		FModularTestConfigEntry SelfEntry;
+		SelfEntry.TestPlugin = Input;
+		Result.Entries.Add(MoveTemp(SelfEntry));
 	}
 
-	UE_LOGF(LogModularTest, Warning, "[LocalModularTestResolver] '%ls' (as '%ls') has no TestConfig - treating as self-referential test companion.", *Input.ToString(), *ResolvedName);
-	const FString SyntheticParentKey = FString::Printf(TEXT("<self:%ls>"), *Input.ToString());
-	FModularTestConfig Synthesized;
-	Synthesized.SourceLabel = SyntheticParentKey;
-	FModularTestConfigEntry SyntheticEntry;
-	SyntheticEntry.TestPlugin = Input;
-	Synthesized.Entries.Add(MoveTemp(SyntheticEntry));
-	MatchedCompanions.Add(Input);
-	return FModularTestResolvedConfigResult{ Input, MakeValue(MakeShared<FBasicModularTestResolvedConfigHandle>(ResolvedName, SyntheticParentKey, MoveTemp(Synthesized), Resolver)) };
+	return FModularTestResolvedConfigResult{ Input, MakeValue(MakeShared<FBasicModularTestResolvedConfigHandle>(ResolvedName, ResolvedName, MoveTemp(Result), Resolver)) };
 }
 
 } // namespace LocalModularTestResolver
@@ -228,12 +197,11 @@ void FLocalModularTestResolver::ResolvePluginTestConfigs(TConstArrayView<FModula
 	TMap<UE::Core::FVersePath, FString> VersePathToNameMap = LocalModularTestResolver::BuildPluginVersePathToNameMap();
 	const TWeakPtr<IModularTestResolver> WeakSelf = AsShared();
 
+	// Precomputed once so ownership of a shared companion doesn't depend on loop order below.
+	const TMap<FModularTestUnresolvedPluginRef, FString> BatchOwnerByCompanion = LocalModularTestResolver::BuildBatchOwnerByCompanion(PluginsToResolve, VersePathToNameMap, Registry);
+
 	TArray<FModularTestResolvedConfigResult> Results;
 	Results.Reserve(PluginsToResolve.Num());
-
-	// Tracks companion names already covered by a result from an earlier input in this batch
-	// (mirrors the IsCompanionAlreadyClaimed check from the previous framework-side waterfall).
-	TSet<FModularTestUnresolvedPluginRef> MatchedCompanions;
 
 	for (const FModularTestUnresolvedPluginRef& Input : PluginsToResolve)
 	{
@@ -244,26 +212,10 @@ void FLocalModularTestResolver::ResolvePluginTestConfigs(TConstArrayView<FModula
 			continue;
 		}
 
-		if (TOptional<FModularTestResolvedConfigResult> Result = LocalModularTestResolver::TryDirectParentHit(Input, ResolvedName, Registry, MatchedCompanions, WeakSelf))
+		if (TOptional<FModularTestResolvedConfigResult> Result = LocalModularTestResolver::TryOwnConfigAndSelfHit(Input, ResolvedName, Registry, BatchOwnerByCompanion, WeakSelf))
 		{
 			Results.Add(MoveTemp(Result.GetValue()));
-			continue;
 		}
-
-		if (TOptional<FModularTestResolvedConfigResult> Result = LocalModularTestResolver::TryCompanionFallback(Input, ResolvedName, Registry, MatchedCompanions, WeakSelf))
-		{
-			Results.Add(MoveTemp(Result.GetValue()));
-			continue;
-		}
-
-		if (TOptional<FModularTestResolvedConfigResult> Result = LocalModularTestResolver::TrySelfReferentialFallback(Input, ResolvedName, MatchedCompanions, WeakSelf))
-		{
-			Results.Add(MoveTemp(Result.GetValue()));
-			continue;
-		}
-
-		// This is the lowest-priority resolver in the waterfall, so a candidate reaching here has no TestConfig anywhere.
-		UE::MTF::RecordCompanionSkipReason(Input.ToString(), TEXT("has no TestConfig and is not a self-referential test companion"));
 	}
 
 	LocalModularTestResolver::DeliverOrDefer(MoveTemp(Results), MoveTemp(OnComplete));
