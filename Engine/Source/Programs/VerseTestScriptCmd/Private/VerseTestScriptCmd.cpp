@@ -6029,10 +6029,10 @@ AUTORTFM_DISABLE bool RunTestScriptMethods(const CUTF8String& SourceFilePath)
                     const Verse::SRuntimeDiagnosticInfo& Actual =
                         Verse::GetRuntimeDiagnosticInfo(GState.LastRuntimeError->Diagnostic);
                     ReportError(GState.Asserts[AssertIndex]._Locus,
-                                CUTF8String("Expected runtime error %s but got %s: %ls",
+                                CUTF8String("Expected runtime error %s but got %s: %s",
                                             ExpectedName,
                                             Actual.Name,
-                                            *GState.LastRuntimeError->Message)
+                                            TCHAR_TO_UTF8(*GState.LastRuntimeError->Message))
                                     .AsCString());
                     bResultIsUnexpected = true;
                 }
@@ -6055,9 +6055,9 @@ AUTORTFM_DISABLE bool RunTestScriptMethods(const CUTF8String& SourceFilePath)
                     const Verse::SRuntimeDiagnosticInfo& Info =
                         Verse::GetRuntimeDiagnosticInfo(GState.LastRuntimeError->Diagnostic);
                     ReportError(GState.Asserts[AssertIndex]._Locus,
-                                CUTF8String("Expected result but encountered runtime error: %s (%ls)",
+                                CUTF8String("Expected result but encountered runtime error: %s (%s)",
                                             Info.Name,
-                                            *GState.LastRuntimeError->Message)
+                                            TCHAR_TO_UTF8(*GState.LastRuntimeError->Message))
                                     .AsCString());
                 }
                 else
