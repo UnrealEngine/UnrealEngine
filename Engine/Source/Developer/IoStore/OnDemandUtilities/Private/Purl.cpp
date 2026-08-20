@@ -9,6 +9,7 @@
 #include <IO/Http/Client.h>
 #include <Misc/Paths.h>
 #include <Misc/ScopeExit.h>
+#include <Serialization/Archive.h>
 
 #if PLATFORM_WINDOWS
 #	include <Windows/AllowWindowsPlatformTypes.h>

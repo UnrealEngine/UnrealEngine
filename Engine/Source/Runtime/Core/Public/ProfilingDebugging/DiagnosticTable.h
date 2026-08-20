@@ -13,8 +13,10 @@
 #include "Containers/UnrealString.h"
 #include "Misc/DateTime.h"
 #include "HAL/PlatformProcess.h"
+#include "HAL/PlatformProperties.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
+#include "Serialization/Archive.h"
 
 #if ALLOW_DEBUG_FILES
 
