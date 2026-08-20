@@ -19,8 +19,12 @@ struct FDebuggerRecordingControls : TraceBasedDebuggers::FRecordingControls
 
 	bool CanStartRecordingLocalSession() const;
 
-	/** Starts recording in the local session and makes it the selected session. */
-	void StartRecordingLocalSession();
+	/**
+	 * Starts recording in the local session and makes it the selected session.
+	 * @return Whether a recording is active or the start command was issued.
+	 * A true result does not guarantee the recording started; asynchronous connection attempts can still fail after the command is sent.
+	 */
+	bool StartRecordingLocalSession();
 
 	void StopRecordingLocalSession();
 
@@ -42,7 +46,7 @@ protected:
 	virtual void SendStartRecordingCommandInternal(const FMessageAddress& InAddress, TUniquePtr<TraceBasedDebuggers::FStartRecordingCommandMessage> InStartRecordingCommand) override;
 	virtual void SendStopRecordingCommandInternal(const FMessageAddress& InAddress) override;
 
-	virtual void OnToggleRecordingStateInternal(const TSharedRef<TraceBasedDebuggers::FSessionInfo>& InSessionInfo) override;
+	virtual bool OnToggleRecordingStateInternal(const TSharedRef<TraceBasedDebuggers::FSessionInfo>& InSessionInfo) override;
 	virtual void CloseSessionByRemoteSessionIDInternal(const FGuid& InSessionId) override;
 	virtual const TraceBasedDebuggers::FTraceSessionDescriptor& GetCurrentSessionDescriptorInternal() override;
 	

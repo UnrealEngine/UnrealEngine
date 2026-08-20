@@ -186,18 +186,25 @@ bool FDebuggerRecordingControls::CanStartRecordingLocalSession() const
 		&& IsRecordingAvailableForSessionInternal(LocalSessionInfo.ToSharedRef());
 }
 
-void FDebuggerRecordingControls::StartRecordingLocalSession()
+bool FDebuggerRecordingControls::StartRecordingLocalSession()
 {
 	using namespace UE::TraceBasedDebuggers;
+	bool bStartCommandIssued = false;
 	if (const TSharedPtr<FSessionInfo> LocalSessionInfo = GetLocalSessionInfo())
 	{
-		if (!LocalSessionInfo->IsRecording(DebuggerGuid))
+		if (LocalSessionInfo->IsRecording(DebuggerGuid))
 		{
-			ToggleRecordingState(LocalSessionInfo.ToSharedRef());
+			bStartCommandIssued = true;
+		}
+		else
+		{
+			bStartCommandIssued = ToggleRecordingState(LocalSessionInfo.ToSharedRef());
 		}
 
 		SelectTargetSession(LocalSessionInfo->InstanceId);
 	}
+
+	return bStartCommandIssued;
 }
 
 void FDebuggerRecordingControls::StopRecordingLocalSession()
@@ -274,9 +281,9 @@ void FDebuggerRecordingControls::SendStopRecordingCommandInternal(const FMessage
 	}
 }
 
-void FDebuggerRecordingControls::OnToggleRecordingStateInternal(const TSharedRef<TraceBasedDebuggers::FSessionInfo>& InSessionInfo)
+bool FDebuggerRecordingControls::OnToggleRecordingStateInternal(const TSharedRef<TraceBasedDebuggers::FSessionInfo>& InSessionInfo)
 {
-	ToggleSingleSessionRecordingState(InSessionInfo);
+	return ToggleSingleSessionRecordingState(InSessionInfo);
 }
 
 void FDebuggerRecordingControls::CloseSessionByRemoteSessionIDInternal(const FGuid& InSessionId)

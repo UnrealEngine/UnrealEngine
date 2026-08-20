@@ -581,32 +581,32 @@ void FRuntimeModule::HandleTraceStopRequest(FTraceAuxiliary::EConnectionType Tra
 
 bool FRuntimeModule::WaitForTraceSessionDisconnect()
 {
-	float MaxWaitTime = CVarMaxTimeToWaitForDisconnect->GetFloat();
-	float CurrentWaitTime = 0.0f;
+	const float MaxWaitTime = CVarMaxTimeToWaitForDisconnect->GetFloat();
+
+	// Counting whole intervals keeps the slow task's completed work exactly at its total, which FSlowTask's overflow ensure requires
+	constexpr float WaitIntervalSeconds = 0.1f;
+	const int32 NumWaitIntervals = FMath::CeilToInt32(MaxWaitTime / WaitIntervalSeconds);
 
 #if WITH_EDITOR
-	FScopedSlowTask DisconnectAttemptSlowTask(MaxWaitTime, LOCTEXT("DisconnectAttemptMessage", " Active Trace Session detected, attempting to disconnect ..."));
+	constexpr float WorkPerWaitInterval = 1.0f;
+	FScopedSlowTask DisconnectAttemptSlowTask(static_cast<float>(NumWaitIntervals) * WorkPerWaitInterval, LOCTEXT("DisconnectAttemptMessage", " Active Trace Session detected, attempting to disconnect ..."));
 
 	constexpr bool bShowCancelButton = false;
 	constexpr bool bAllowInPIE = true;
 	DisconnectAttemptSlowTask.MakeDialog(bShowCancelButton, bAllowInPIE);
 #endif
 
-	while (CurrentWaitTime < MaxWaitTime)
+	for (int32 IntervalIndex = 0; IntervalIndex < NumWaitIntervals; ++IntervalIndex)
 	{
-		constexpr float WaitInterval = 0.1f;
-		FPlatformProcess::Sleep(0.1f);
+		FPlatformProcess::Sleep(WaitIntervalSeconds);
 
 		if (!FTraceAuxiliary::IsConnected())
 		{
 			return true;
 		}
 
-		// We don't need to be precise for this, we can just accumulate the wait
-		CurrentWaitTime += WaitInterval;
-
 #if WITH_EDITOR
-		DisconnectAttemptSlowTask.EnterProgressFrame(CurrentWaitTime);
+		DisconnectAttemptSlowTask.EnterProgressFrame(WorkPerWaitInterval);
 #endif
 	}
 
@@ -623,31 +623,31 @@ bool FRuntimeModule::WaitForTraceChannelsEnabled(float MaxWaitTimeSeconds)
 
 	UE_LOG_REF(LogCategory, Log, TEXT("[%hs] Waiting for trace channels to be enabled..."), __func__);
 
+	// Counting whole intervals keeps the slow task's completed work exactly at its total, which FSlowTask's overflow ensure requires
+	constexpr float WaitIntervalSeconds = 0.1f;
+	constexpr uint32 WaitIntervalMs = 100;
+	const int32 NumWaitIntervals = FMath::CeilToInt32(MaxWaitTimeSeconds / WaitIntervalSeconds);
+
 #if WITH_EDITOR
-	FScopedSlowTask WaitForChannelsSlowTask(MaxWaitTimeSeconds,
+	constexpr float WorkPerWaitInterval = 1.0f;
+	FScopedSlowTask WaitForChannelsSlowTask(static_cast<float>(NumWaitIntervals) * WorkPerWaitInterval,
 		LOCTEXT("WaitForTraceChannelsMessage", "Waiting for trace channels to be enabled..."));
 	WaitForChannelsSlowTask.MakeDialog(/*bShowCancelButton*/true, /*bAllowInPIE*/true);
 #endif
 
-	float CurrentWaitTime = 0.0f;
-	while (CurrentWaitTime < MaxWaitTimeSeconds)
+	for (int32 IntervalIndex = 0; IntervalIndex < NumWaitIntervals; ++IntervalIndex)
 	{
-		constexpr float WaitIntervalSeconds = 0.1f;
-		constexpr uint32 WaitIntervalMs = 100;
-
 		if (TraceChannelsEnabledEvent->Wait(WaitIntervalMs))
 		{
-			UE_LOG_REF(LogCategory, Log, TEXT("[%hs] Trace channels enabled after %.1f seconds"), __func__, CurrentWaitTime);
+			UE_LOG_REF(LogCategory, Log, TEXT("[%hs] Trace channels enabled after %.1f seconds"), __func__, static_cast<float>(IntervalIndex) * WaitIntervalSeconds);
 			return true;
 		}
 
-		CurrentWaitTime += WaitIntervalSeconds;
-
 #if WITH_EDITOR
-		WaitForChannelsSlowTask.EnterProgressFrame(WaitIntervalSeconds);
+		WaitForChannelsSlowTask.EnterProgressFrame(WorkPerWaitInterval);
 		if (WaitForChannelsSlowTask.ShouldCancel())
 		{
-			UE_LOG_REF(LogCategory, Log, TEXT("[%hs] Cancelled waiting for trace channels to be enabled per user request after %.1f seconds"), __func__, CurrentWaitTime);
+			UE_LOG_REF(LogCategory, Log, TEXT("[%hs] Cancelled waiting for trace channels to be enabled per user request after %.1f seconds"), __func__, static_cast<float>(IntervalIndex + 1) * WaitIntervalSeconds);
 			return false;
 		}
 #endif

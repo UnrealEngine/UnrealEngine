@@ -153,7 +153,11 @@ public:
 	/** Starts a new recording for the local session */
 	virtual void StartRecording() const override;
 
-	void StartRecordingLocalSession() const;
+	/**
+	 * Starts recording in the local session.
+	 * @return Whether the start command was issued.
+	 */
+	bool StartRecordingLocalSession() const;
 	bool CanStartRecordingLocalSession() const;
 	bool IsRecordingLocalSession() const;
 

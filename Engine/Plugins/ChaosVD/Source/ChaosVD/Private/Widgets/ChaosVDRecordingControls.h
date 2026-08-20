@@ -44,7 +44,7 @@ protected:
 	virtual void SendStopRecordingCommandInternal(const FMessageAddress& InAddress) override;
 
 	virtual bool IsRecordingAvailableForSessionInternal(const TSharedRef<UE::TraceBasedDebuggers::FSessionInfo>& InSessionInfo) const override;
-	virtual void OnToggleRecordingStateInternal(const TSharedRef<UE::TraceBasedDebuggers::FSessionInfo>& InSessionInfo) override;
+	virtual bool OnToggleRecordingStateInternal(const TSharedRef<UE::TraceBasedDebuggers::FSessionInfo>& InSessionInfo) override;
 
 	virtual void CloseSessionByRemoteSessionIDInternal(const FGuid& InSessionId) override;
 
@@ -81,7 +81,11 @@ protected:
 
 	bool CanChangeLoadingMode() const;
 
-	void ToggleMultiSessionSessionRecordingState(const TSharedRef<UE::TraceBasedDebuggers::FMultiSessionInfo>& InSessionInfoRef);
+	/**
+	 * Toggles the recording state of every inner session of the provided multi-session wrapper.
+	 * @return Whether the state change command was issued to every inner session
+	 */
+	bool ToggleMultiSessionSessionRecordingState(const TSharedRef<UE::TraceBasedDebuggers::FMultiSessionInfo>& InSessionInfoRef);
 
 	TWeakPtr<SChaosVDMainTab> MainTabWeakPtr;
 

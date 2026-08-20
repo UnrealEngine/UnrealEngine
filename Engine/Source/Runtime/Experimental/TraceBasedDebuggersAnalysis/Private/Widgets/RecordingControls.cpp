@@ -663,12 +663,12 @@ void FRecordingControls::FAsyncConnectionAttemptTask::Execute()
 	}
 }
 
-void FRecordingControls::ToggleSingleSessionRecordingState(const TSharedRef<FSessionInfo>& InSessionInfo)
+bool FRecordingControls::ToggleSingleSessionRecordingState(const TSharedRef<FSessionInfo>& InSessionInfo)
 {
-	SetSessionRecordingState(!InSessionInfo->IsRecording(DebuggerGuid), InSessionInfo);
+	return SetSessionRecordingState(!InSessionInfo->IsRecording(DebuggerGuid), InSessionInfo);
 }
 
-void FRecordingControls::SetSessionRecordingState(const bool bIsRecording, const TSharedRef<FSessionInfo>& SessionInfoRef)
+bool FRecordingControls::SetSessionRecordingState(const bool bIsRecording, const TSharedRef<FSessionInfo>& SessionInfoRef)
 {
 #if WITH_TRACE_BASED_DEBUGGERS
 	using namespace UE::TraceBasedDebuggers;
@@ -676,7 +676,7 @@ void FRecordingControls::SetSessionRecordingState(const bool bIsRecording, const
 	if (!RemoteSessionManager)
 	{
 		UE_LOG_REF(LogCategory, Error, TEXT("[%hs] Session Manager is not available"), __func__);
-		return;
+		return false;
 	}
 
 	if (bIsRecording)
@@ -728,7 +728,7 @@ void FRecordingControls::SetSessionRecordingState(const bool bIsRecording, const
 			{
 				UE_LOG_REF(LogCategory, Error, TEXT("[%hs] Failed to connect to live session using direct trace mode"), __func__);
 				RecordingAttemptFailedCallback();
-				return;
+				return false;
 			}
 
 			// If we get here it means we have at least one valid session
@@ -748,6 +748,8 @@ void FRecordingControls::SetSessionRecordingState(const bool bIsRecording, const
 					return SessionInfoPtr->GetTraceConnectionDetails().IsValid();
 
 				}, RecordingAttemptFailedCallback);
+
+			return true;
 		}
 		else if (RecordingParams->TransportMode == ETraceTransportMode::Relay)
 		{
@@ -757,7 +759,7 @@ void FRecordingControls::SetSessionRecordingState(const bool bIsRecording, const
 			{
 				UE_LOG_REF(LogCategory, Error, TEXT("[%hs] Failed to connect to live session using relay trace mode"), __func__);
 				RecordingAttemptFailedCallback();
-				return;
+				return false;
 			}
 
 			SendStartRecordingCommandInternal(SessionInfoRef->Address, MoveTemp(RecordingParams));
@@ -813,25 +815,34 @@ void FRecordingControls::SetSessionRecordingState(const bool bIsRecording, const
 						return false;
 					}
 				}, RecordingAttemptFailedCallback);
+
+			return true;
 		}
+
+		UE_LOG_REF(LogCategory, Error, TEXT("[%hs] Unsupported transport mode, no recording command issued"), __func__);
+		RecordingAttemptFailedCallback();
+		return false;
 	}
 	else
 	{
 		CancelInFlightConnectionAttempt(SessionInfoRef.ToSharedPtr());
 		SendStopRecordingCommandInternal(SessionInfoRef->Address);
+		return true;
 	}
+#else
+	return false;
 #endif // WITH_TRACE_BASED_DEBUGGERS
 }
 
-void FRecordingControls::ToggleRecordingState(const TSharedPtr<FSessionInfo>& InSessionInfo)
+bool FRecordingControls::ToggleRecordingState(const TSharedPtr<FSessionInfo>& InSessionInfo)
 {
 	using namespace UE::TraceBasedDebuggers;
 	if (!InSessionInfo)
 	{
-		return;
+		return false;
 	}
 
-	OnToggleRecordingStateInternal(InSessionInfo.ToSharedRef());
+	return OnToggleRecordingStateInternal(InSessionInfo.ToSharedRef());
 }
 
 bool FRecordingControls::IsRecordingPossibleForSession(const TSharedPtr<FSessionInfo>& InSessionInfo) const

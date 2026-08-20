@@ -48,14 +48,6 @@ SRewindDebugger::SRewindDebugger()
 
 SRewindDebugger::~SRewindDebugger()
 {
-#if WITH_TRACE_BASED_DEBUGGERS
-	// Sessions discovery no longer needed after closing the main debugger window
-	using namespace UE::RewindDebugger;
-	if (TSharedPtr<UE::TraceBasedDebuggers::FRemoteSessionsManager> RemoteSessionManager = FRewindDebuggerEngineEditorBridge::Get().GetSessionsManager())
-	{
-		RemoteSessionManager->StopSessionDiscovery(DebuggerGuid);
-	}
-#endif // WITH_TRACE_BASED_DEBUGGERS
 }
 
 void SRewindDebugger::TrackCursor(const bool bReverse)
@@ -463,9 +455,6 @@ void SRewindDebugger::Construct(const FArguments& InArgs, TSharedRef<FUICommandL
 	using namespace UE::TraceBasedDebuggers;
 	if (const TSharedPtr<FRemoteSessionsManager> RemoteSessionManager = FRewindDebuggerEngineEditorBridge::Get().GetSessionsManager())
 	{
-		// Start remote sessions discovery
-		RemoteSessionManager->StartSessionDiscovery(DebuggerGuid);
-
 		// Add status bar for connection statistics updates
 		if (UStatusBarSubsystem* StatusBarSubsystem = GEditor ? GEditor->GetEditorSubsystem<UStatusBarSubsystem>() : nullptr)
 		{

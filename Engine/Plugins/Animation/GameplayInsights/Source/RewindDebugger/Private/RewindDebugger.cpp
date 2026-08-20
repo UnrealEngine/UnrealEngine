@@ -147,6 +147,9 @@ FRewindDebugger::FRewindDebugger()
 	using namespace UE::RewindDebugger;
 	if (const TSharedPtr<FRemoteSessionsManager> RemoteSessionManager = FRewindDebuggerEngineEditorBridge::Get().GetSessionsManager())
 	{
+		// Auto-record on PIE needs the local session discovered even when the debugger instance was created without the main tab widget
+		RemoteSessionManager->StartSessionDiscovery(DebuggerGuid);
+
 		// Create remote sessions recording controls and register them to the main toolbar
 		RecordingControls = MakeShared<FDebuggerRecordingControls>(FRewindDebuggerModule::MainStatusBarName
 			, RemoteSessionManager.ToSharedRef()
@@ -177,6 +180,11 @@ FRewindDebugger::~FRewindDebugger()
 	if (RewindDebugger::FRewindDebuggerRuntime* Runtime = RewindDebugger::FRewindDebuggerRuntime::Instance())
 	{
 		Runtime->ClearRecording.Remove(ClearRecordingHandle);
+	}
+
+	if (const TSharedPtr<UE::TraceBasedDebuggers::FRemoteSessionsManager> RemoteSessionManager = UE::RewindDebugger::FRewindDebuggerEngineEditorBridge::Get().GetSessionsManager())
+	{
+		RemoteSessionManager->StopSessionDiscovery(UE::RewindDebugger::DebuggerGuid);
 	}
 
 	if (RecordingControls)
@@ -237,20 +245,26 @@ void FRewindDebugger::OnPIEStarted(bool bSimulating)
 	bPIEStarted = true;
 	bPIESimulating = true;
 
-	if (ShouldAutoRecordOnPIE())
+	// The debugger instance and session discovery outlive all tabs, so the setting alone does not imply visible UI.
+	// Auto-record only while the main debugger window is open; the details panel alone does not use recorded data.
+	if (ShouldAutoRecordOnPIE() && FRewindDebuggerModule::Get().IsMainDebuggerTabOpen())
 	{
-		StartRecordingLocalSession();
-
 #if WITH_TRACE_BASED_DEBUGGERS
 		// Wait for trace channels to be enabled before PIE continues to BeginPlay.
 		// StartRecordingLocalSession triggers an async chain:
 		//   FRuntimeModule::StartRecording -> Trace worker thread -> HandleTraceConnectionEstablished -> EnableRequiredTraceChannels
 		// Without this wait, early lifecycle trace events (OnBeginPlay, etc.) are lost.
-		if (::RewindDebugger::FRewindDebuggerRuntime* Runtime = ::RewindDebugger::FRewindDebuggerRuntime::Instance())
+		// Only an issued start command leads to the channels-enabled event being signaled.
+		if (StartRecordingLocalSession())
 		{
-			constexpr float MaxWaitTimeSeconds = 3.0f;
-			Runtime->WaitForTraceChannelsEnabled(MaxWaitTimeSeconds);
+			if (::RewindDebugger::FRewindDebuggerRuntime* Runtime = ::RewindDebugger::FRewindDebuggerRuntime::Instance())
+			{
+				constexpr float MaxWaitTimeSeconds = 3.0f;
+				Runtime->WaitForTraceChannelsEnabled(MaxWaitTimeSeconds);
+			}
 		}
+#else
+		StartRecordingLocalSession();
 #endif // WITH_TRACE_BASED_DEBUGGERS
 	}
 }
@@ -541,17 +555,14 @@ bool FRewindDebugger::CanStartRecordingLocalSession() const
 		&& RecordingControls->CanStartRecordingLocalSession();
 }
 
-void FRewindDebugger::StartRecordingLocalSession() const
+bool FRewindDebugger::StartRecordingLocalSession() const
 {
 	if (!CanStartRecordingLocalSession())
 	{
-		return;
+		return false;
 	}
 
-	if (RecordingControls)
-	{
-		RecordingControls->StartRecordingLocalSession();
-	}
+	return RecordingControls && RecordingControls->StartRecordingLocalSession();
 }
 
 #if UE_WITH_TRACE_BASED_DEBUGGERS_ANALYSIS

@@ -141,23 +141,38 @@ protected:
 	 */
 	UE_API virtual bool ShouldFilterOutSessionInternal(const TSharedRef<FSessionInfo>& InSessionInfo) const;
 
-	virtual void OnToggleRecordingStateInternal(const TSharedRef<FSessionInfo>& InSessionInfo) = 0;
+	/**
+	 * @return Whether the state change command was issued (see SetSessionRecordingState)
+	 */
+	virtual bool OnToggleRecordingStateInternal(const TSharedRef<FSessionInfo>& InSessionInfo) = 0;
 	virtual void CloseSessionByRemoteSessionIDInternal(const FGuid& InSessionId) = 0;
 
 	virtual const FTraceSessionDescriptor& GetCurrentSessionDescriptorInternal() = 0;
 
 	UE_API void SelectTargetSession(FGuid SessionId);
 
-	UE_API void ToggleRecordingState(const TSharedPtr<FSessionInfo>& InSessionInfo);
+	/**
+	 * Toggles the recording state of the provided session.
+	 * @return Whether the state change command was issued (see SetSessionRecordingState)
+	 */
+	UE_API bool ToggleRecordingState(const TSharedPtr<FSessionInfo>& InSessionInfo);
 	FReply ToggleRecordingState()
 	{
 		ToggleRecordingState(GetCurrentSessionInfo());
 		return FReply::Handled();
 	}
 
-	UE_API void ToggleSingleSessionRecordingState(const TSharedRef<FSessionInfo>& InSessionInfo);
+	/**
+	 * @return Whether the state change command was issued (see SetSessionRecordingState)
+	 */
+	UE_API bool ToggleSingleSessionRecordingState(const TSharedRef<FSessionInfo>& InSessionInfo);
 
-	UE_API void SetSessionRecordingState(bool bIsRecording, const TSharedRef<FSessionInfo>& SessionInfoRef);
+	/**
+	 * Requests a recording state change for the provided session.
+	 * @return Whether the state change command was issued to the session.
+	 * A true result does not guarantee the recording started; asynchronous connection attempts can still fail after the command is sent.
+	 */
+	UE_API bool SetSessionRecordingState(bool bIsRecording, const TSharedRef<FSessionInfo>& SessionInfoRef);
 	UE_API bool IsRecording() const;
 	UE_API bool IsRecordingPossibleForSession(const TSharedPtr<FSessionInfo>& InSessionInfo) const;
 	bool IsRecordingToggleButtonEnabled() const

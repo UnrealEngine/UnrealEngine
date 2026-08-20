@@ -221,16 +221,14 @@ bool FChaosVDRecordingControls::IsRecordingAvailableForSessionInternal(const TSh
 	return true;
 }
 
-void FChaosVDRecordingControls::OnToggleRecordingStateInternal(const TSharedRef<UE::TraceBasedDebuggers::FSessionInfo>& InSessionInfo)
+bool FChaosVDRecordingControls::OnToggleRecordingStateInternal(const TSharedRef<UE::TraceBasedDebuggers::FSessionInfo>& InSessionInfo)
 {
 	if (EnumHasAnyFlags(InSessionInfo->GetSessionTypeAttributes(), UE::TraceBasedDebuggers::ERemoteSessionAttributes::IsMultiSessionWrapper))
 	{
-		ToggleMultiSessionSessionRecordingState(StaticCastSharedPtr<UE::TraceBasedDebuggers::FMultiSessionInfo>(InSessionInfo.ToSharedPtr()).ToSharedRef());
+		return ToggleMultiSessionSessionRecordingState(StaticCastSharedPtr<UE::TraceBasedDebuggers::FMultiSessionInfo>(InSessionInfo.ToSharedPtr()).ToSharedRef());
 	}
-	else
-	{
-		ToggleSingleSessionRecordingState(InSessionInfo);
-	}
+
+	return ToggleSingleSessionRecordingState(InSessionInfo);
 }
 
 void FChaosVDRecordingControls::CloseSessionByRemoteSessionIDInternal(const FGuid& InSessionId)
@@ -606,12 +604,12 @@ bool FChaosVDRecordingControls::CanChangeLoadingMode() const
 	return false;
 }
 
-void FChaosVDRecordingControls::ToggleMultiSessionSessionRecordingState(const TSharedRef<UE::TraceBasedDebuggers::FMultiSessionInfo>& InSessionInfoRef)
+bool FChaosVDRecordingControls::ToggleMultiSessionSessionRecordingState(const TSharedRef<UE::TraceBasedDebuggers::FMultiSessionInfo>& InSessionInfoRef)
 {
 	const TSharedPtr<SChaosVDMainTab> MainTabSharedPtr = MainTabWeakPtr.Pin();
 	if (!ensure(MainTabSharedPtr))
 	{
-		return;
+		return false;
 	}
 
 	bool bNewRecordingState = !IsRecording();
@@ -622,11 +620,15 @@ void FChaosVDRecordingControls::ToggleMultiSessionSessionRecordingState(const TS
 		MainTabSharedPtr->GetChaosVDEngineInstance()->CloseActiveTraceSessions();
 	}
 
-	InSessionInfoRef->EnumerateInnerSessions([this, bNewRecordingState](const TSharedRef<UE::TraceBasedDebuggers::FSessionInfo>& InInnerSessionRef)
+	// A false aggregate can still leave some inner sessions recording; per-session failures are handled by SetSessionRecordingState itself
+	bool bAllCommandsIssued = true;
+	InSessionInfoRef->EnumerateInnerSessions([this, bNewRecordingState, &bAllCommandsIssued](const TSharedRef<UE::TraceBasedDebuggers::FSessionInfo>& InInnerSessionRef)
 	{
-		SetSessionRecordingState(bNewRecordingState, InInnerSessionRef);
+		bAllCommandsIssued &= SetSessionRecordingState(bNewRecordingState, InInnerSessionRef);
 		return true;
 	});
+
+	return bAllCommandsIssued;
 }
 
 #undef LOCTEXT_NAMESPACE

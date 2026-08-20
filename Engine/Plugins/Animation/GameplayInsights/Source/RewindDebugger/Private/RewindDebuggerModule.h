@@ -30,6 +30,12 @@ public:
 	virtual TSharedRef<SDockTab> SpawnRewindDebuggerTab(const FSpawnTabArgs& SpawnTabArgs) override;
 	virtual TSharedRef<SDockTab> SpawnRewindDebuggerDetailsTab(const FSpawnTabArgs& SpawnTabArgs) override;
 
+	/** Returns whether the main Rewind Debugger tab is currently open. */
+	bool IsMainDebuggerTabOpen() const
+	{
+		return RewindDebuggerWidget.IsValid();
+	}
+
 	static const FName MainToolBarName;
 	static const FName RightToolBarName;
 	static const FName CategoriesMenuName;
