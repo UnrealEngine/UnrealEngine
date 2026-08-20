@@ -72,9 +72,10 @@ namespace verse
 			}
 		}
 
-		if (Entity->IsNameStableForNetworking())
+		// Fully stable entities are loaded by the client independently of replication, so an exclusion filter cannot hide them.
+		if (Entity->IsFullNameStableForNetworking())
 		{
-			ensureMsgf(Entity->IsFullNameStableForNetworking() == false, TEXT("The presentation_component is only supported on dynamic entities for the moment. SetPresentableToPlayers should not be called on entity: %s"), *GetPathNameSafe(Entity));
+			ensureMsgf(false, TEXT("The presentation_component is not supported on fully stable entities. SetPresentableToPlayers should not be called on entity: %s"), *GetPathNameSafe(Entity));
 
 			bDisabled = true;
 			return;
