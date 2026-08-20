@@ -11,6 +11,7 @@
 #include "EditorModes.h"
 #include "ModelingToolsEditorMode.h"
 #include "DrawPolygonTool.h"
+#include "Subsystems/EditorActorSubsystem.h"
 
 BEGIN_DEFINE_SPEC(
 	FExtrudePolygonSpec, "Editor.Plugins.Tools.Modeling.EditorMode",
@@ -117,7 +118,15 @@ void FExtrudePolygonSpec::Define()
 					StaticMesh = StaticMeshComponent->GetStaticMesh();
 				}
 				// Removing PolygonMesh Actor
-				World->EditorDestroyActor(PolygonMesh, false);
+				if (UEditorActorSubsystem* EditorActorSubsystem = GEditor->GetEditorSubsystem<UEditorActorSubsystem>())
+				{
+					EditorActorSubsystem->DestroyActor(PolygonMesh);
+				}
+				else
+				{
+					GEditor->SelectActor(PolygonMesh, false, true);
+					World->EditorDestroyActor(PolygonMesh, false);
+				}
 			}
 			// Cleaning up temporary Static Mesh that doesn't get removed by removing the Actor
 			if (StaticMesh)
