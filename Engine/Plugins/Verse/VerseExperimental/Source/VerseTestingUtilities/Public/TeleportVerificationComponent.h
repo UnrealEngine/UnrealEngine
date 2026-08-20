@@ -6,7 +6,7 @@
 
 #include "Entity.h"
 #include "TimerManager.h"
-#include "VerseCoroutine.h"
+#include "VerseVM/VVMCoroutine.h"
 
 #include "TeleportVerificationComponent.generated.h"
 

@@ -7,7 +7,7 @@
 #include "Entity.h"
 #include "Net/NetIDVariant.h"
 #include "TimerManager.h"
-#include "VerseCoroutine.h"
+#include "VerseVM/VVMCoroutine.h"
 
 #include "TransformVerificationComponent.generated.h"
 

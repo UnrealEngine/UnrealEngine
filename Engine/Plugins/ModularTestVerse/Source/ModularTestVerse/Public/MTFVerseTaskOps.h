@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "StructUtils/InstancedStruct.h"
-#include "VerseCoroutine.h"
+#include "VerseVM/VVMCoroutine.h"
 
 #include "E2E/MTFObjectHandle.h"
 #include "E2E/MTFOpRegistry.h"

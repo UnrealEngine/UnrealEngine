@@ -11,6 +11,7 @@
 #include "Net/Serialization/FastArraySerializer.h"
 #include "UObject/ObjectKey.h"
 #include "UObject/WeakFieldPtr.h"
+#include "VerseContentScope.h"
 #include "VerseField.h"
 #include "VerseVM/VVMNames.h"
 

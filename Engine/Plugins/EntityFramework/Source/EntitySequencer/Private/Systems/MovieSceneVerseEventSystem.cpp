@@ -13,6 +13,7 @@
 #include "Evaluation/SequenceDirectorPlaybackCapability.h"
 #include "IMovieScenePlayer.h"
 #include "Templates/Greater.h"
+#include "VerseContentScope.h"
 #include "VerseFunction.h"
 #include "VerseVM/VVMExecutionContext.h"
 #include "VerseVM/VVMNames.h"

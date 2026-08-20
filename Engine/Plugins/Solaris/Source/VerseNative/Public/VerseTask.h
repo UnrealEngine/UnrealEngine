@@ -3,7 +3,7 @@
 
 #if WITH_VERSE_BPVM
 #include "Containers/IntrusiveDoubleLinkedList.h"
-#include "VerseCoroutine.h"
+#include "VerseVM/VVMCoroutine.h"
 #include "VerseVM/VVMExecutionContext.h"
 #include "VerseFunction.h"
 #include "Templates/SharedPointer.h"

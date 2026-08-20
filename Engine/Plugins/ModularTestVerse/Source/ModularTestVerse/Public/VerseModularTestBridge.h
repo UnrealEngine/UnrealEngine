@@ -4,7 +4,7 @@
 
 #include "VerseModularTest.h"
 #include "VerseInteropTypes.h"
-#include "VerseCoroutine.h"
+#include "VerseVM/VVMCoroutine.h"
 #include "ModularTestVerse.modular_test_base.gen.h"
 #include "ModularTestVerse.verse_modular_test.gen.h"
 

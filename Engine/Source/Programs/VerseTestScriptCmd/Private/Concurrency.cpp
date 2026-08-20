@@ -2,9 +2,9 @@
 
 #include "Concurrency.h"
 #include "CoroUtils.h"
-#include "VerseCoroutine.h"
 #include "VerseTestScriptCmd.gen.h"
 #include "VerseTestScriptCmd.test_native_defers.gen.ipp"
+#include "VerseVM/VVMCoroutine.h"
 #include "VerseVM/VVMExecutionContext.h"
 
 namespace verse {

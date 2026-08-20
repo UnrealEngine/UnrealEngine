@@ -10,9 +10,9 @@
 #include "Misc/Paths.h"
 #include "Result.h"
 #include "Templates/Function.h"
-#include "VerseCoroutine.h"
 #include "VerseString.h"
 #include "VerseVM/VVMContentScope.h"
+#include "VerseVM/VVMCoroutine.h"
 #include "VerseVM/VVMExecutionContext.h"
 #include "VerseValue.h"
 #include <cstdint>

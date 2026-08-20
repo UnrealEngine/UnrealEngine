@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "UObject/Class.h"
 #include "UObject/ObjectPtr.h"
-#include "VerseContentScope.h"
+#include "VerseVM/VVMContentScope.h"
 #include "VerseVM/VVMExecutionContext.h"
 #include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMVerse.h"
@@ -14,23 +14,26 @@
 #define WITH_VERSE_CALL_USE_AFTER_FREE_CHECK DO_CHECK
 
 #if !WITH_VERSE_BPVM
+#include "VerseVM/Inline/VVMEnterVMInline.h"
 #include "VerseVM/VVMNativeConverter.h"
 #include "VerseVM/VVMTask.h"
 #include "VerseVM/VVMVerseEnum.h"
 #include "VerseVM/VVMWriteBarrier.h"
-#include "VerseVM/Inline/VVMEnterVMInline.h"
 
 #if WITH_VERSE_CALL_USE_AFTER_FREE_CHECK
 #include "VerseVM/VVMWeakCellMap.h"
 // All TVerseCalls register in this global map, so when they return we can check if they are still valid
-extern VERSENATIVE_API Verse::TGlobalHeapPtr<Verse::VWeakCellMap> GlobalValidVerseCallRegistry;
+extern COREUOBJECT_API Verse::TGlobalHeapPtr<Verse::VWeakCellMap> GlobalValidVerseCallRegistry;
 #endif
 #endif
 
 #if WITH_VERSE_BPVM
 enum class ECoroutineResult : uint64;
 #endif
-namespace verse { class task; }
+namespace verse
+{
+class task;
+}
 enum class EVerseTrue : uint8;
 
 class FVerseTask
@@ -48,14 +51,19 @@ public:
 #if WITH_VERSE_BPVM
 	FVerseTask(verse::task* Task)
 		: _Task(Task)
-	{}
+	{
+	}
 #else
 	FVerseTask(Verse::FAccessContext Context, Verse::VTask* Task)
 		: _Task(Context, Task)
-	{}
+	{
+	}
 #endif
 
-	operator bool() const { return _Task.Get() != nullptr; }
+	operator bool() const
+	{
+		return _Task.Get() != nullptr;
+	}
 	friend bool operator==(const FVerseTask& A, const FVerseTask& B) { return A._Task == B._Task; }
 
 #if WITH_VERSE_BPVM
@@ -65,7 +73,7 @@ public:
 	}
 
 	bool IsValid() const;
-#else // WITH_VERSE_BPVM
+#else  // WITH_VERSE_BPVM
 	void AddReferencedObjects(FReferenceCollector& Collector)
 	{
 		Collector.AddReferencedVerseValue(_Task);
@@ -78,23 +86,24 @@ public:
 	TOptional<EVerseTrue> Completed() const;
 
 	// Run `F` when this task completes, is canceled, or is terminated.
-	template<typename TFunc>
+	template <typename TFunc>
 	AUTORTFM_OPEN void Await(verse::FExecutionContext ExecContext, TFunc&& F);
 
 	V_AUTORTFM_OPEN void Cancel(verse::FExecutionContext ExecContext);
 
-	template<typename TResult>
+	template <typename TResult>
 	V_AUTORTFM_OPEN TResult GetResult();
 };
 
 // Helper template used in UHT definitions so that the return type is encoded as part of the API declaration
-template<typename TResult>
+template <typename TResult>
 class TVerseTask : public FVerseTask
 {
 public:
 	TVerseTask() = default;
 	TVerseTask(std::nullptr_t) {}
-	TVerseTask(const FVerseTask& rhs) : FVerseTask(rhs) {}
+	TVerseTask(const FVerseTask& rhs)
+		: FVerseTask(rhs) {}
 
 #if WITH_VERSE_BPVM
 	TVerseTask(verse::task* Task)
@@ -108,7 +117,10 @@ public:
 	}
 #endif
 
-	friend bool operator==(const TVerseTask& A, const TVerseTask& B) { return A._Task == B._Task; }
+	friend bool operator==(const TVerseTask& A, const TVerseTask& B)
+	{
+		return A._Task == B._Task;
+	}
 	friend bool operator==(const FVerseTask& A, const TVerseTask& B) { return A._Task == B._Task; }
 	friend bool operator==(const TVerseTask& A, const FVerseTask& B) { return A._Task == B._Task; }
 
@@ -119,8 +131,10 @@ public:
 class FVerseResult
 {
 public:
-	FVerseResult(ECoroutineResult InResult) : Result(InResult) {}
+	FVerseResult(ECoroutineResult InResult)
+		: Result(InResult) {}
 	bool IsComplete() const;
+
 private:
 	ECoroutineResult Result;
 };
@@ -132,7 +146,7 @@ public:
 	{
 		Return, // No result. Value is uninitialized. Returned by `Call.Return()` on a suspended task.
 		Resume, // Result contained in Value. Returned by `Call.Return()` on a running task.
-		Yield,	// No result yet. Value is uninitialized. Returned by `Call.Suspend()` on a running task.
+		Yield,  // No result yet. Value is uninitialized. Returned by `Call.Suspend()` on a running task.
 		Error,  // A runtime error occurred, and an exception was raised. Value is undefined.
 	};
 
@@ -165,14 +179,14 @@ public:
 ///		Call.Defer(ExecContext, [=] { CleanUp(Handle); });
 ///		return Call.Suspend(ExecContext);
 /// }
-template<typename TResult>
+template <typename TResult>
 class TVerseCall
 {
 public:
 #if WITH_VERSE_BPVM
 	// The callee coroutine frame.
 	TObjectPtr<verse::task> _Callee = nullptr;
-#else // !WITH_VERSE_BPVM
+#else  // !WITH_VERSE_BPVM
 	// The task that made the call. On entry to the callee, the caller is at the top of its stack.
 	Verse::TWriteBarrier<Verse::VTask> _Task;
 	// The content scope associated with the call. (In BPVM, this is part of the task.)
@@ -191,10 +205,11 @@ public:
 	// Build a `TVerseCall` from a non-void callee's coroutine frame.
 	TVerseCall(verse::task* Callee)
 		: _Callee(Callee)
-	{}
+	{
+	}
 #else // !WITH_VERSE_BPVM
 	// Build a `TVerseCall` from the current active task.
-	template<typename T = TResult>
+	template <typename T = TResult>
 	TVerseCall(Verse::FRunningContext Context)
 	{
 		Verse::VTask* Task = nullptr;
@@ -242,8 +257,11 @@ public:
 
 	void AddRef();
 	void ReleaseRef();
-#else // !WITH_VERSE_BPVM
-	explicit operator bool() const { return _Task.Get() != nullptr; }
+#else  // !WITH_VERSE_BPVM
+	explicit operator bool() const
+	{
+		return _Task.Get() != nullptr;
+	}
 	friend bool operator==(const TVerseCall& A, const TVerseCall& B) { return A._Task == B._Task && A._Scope == B._Scope; }
 	friend uint32 GetTypeHash(TVerseCall Value) { return HashCombine(GetTypeHash(Value._Task), GetTypeHash(Value._Scope)); }
 
@@ -276,7 +294,7 @@ public:
 #endif // WITH_VERSE_BPVM
 
 	// Run `F` when the caller is resumed, or the task is canceled or terminated.
-	template<typename TFunc>
+	template <typename TFunc>
 	void Defer(verse::FExecutionContext ExecContext, AUTORTFM_IMPLICIT_ENABLE TFunc F) const;
 
 	// Clear Defer callback
@@ -286,11 +304,11 @@ public:
 	FVerseResult Suspend(verse::FExecutionContext ExecContext) const;
 
 	// Resume the caller of a non-void callee coroutine.
-	template<typename T, std::enable_if_t<!std::is_void_v<T>, int> = 0>
+	template <typename T, std::enable_if_t<!std::is_void_v<T>, int> = 0>
 	FVerseResult Return(verse::FExecutionContext ExecContext, T&& RetVal) const;
 
 	// Resume the caller of a void callee coroutine.
-	template<typename T = TResult, std::enable_if_t<std::is_void_v<T>, int> = 0>
+	template <typename T = TResult, std::enable_if_t<std::is_void_v<T>, int> = 0>
 	FVerseResult Return(verse::FExecutionContext ExecContext) const;
 
 protected:
@@ -310,7 +328,7 @@ protected:
 
 // RAII wrapper for storing a TVerseCall in lambda captures or other containers that are hard to reach by visitors
 // Use only as last resort when a visitor pattern is extremely difficult to implement
-template<typename TResult>
+template <typename TResult>
 class TStrongVerseCall : public TVerseCall<TResult>
 {
 public:
@@ -353,7 +371,7 @@ inline TOptional<EVerseTrue> FVerseTask::Completed() const
 	return _Task->Completed() ? EVerseTrue::Value : TOptional<EVerseTrue>{};
 }
 
-template<typename TFunc>
+template <typename TFunc>
 void FVerseTask::Await(verse::FExecutionContext ExecContext, AUTORTFM_IMPLICIT_ENABLE TFunc&& F)
 {
 #if UE_AUTORTFM_ENABLED
@@ -375,7 +393,7 @@ inline void FVerseTask::Cancel(verse::FExecutionContext ExecContext)
 	});
 }
 
-template<typename TResult>
+template <typename TResult>
 TResult FVerseTask::GetResult()
 {
 	Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
@@ -385,30 +403,30 @@ TResult FVerseTask::GetResult()
 	return ReturnValue.GetValue();
 }
 
-template<typename TResult>
-template<typename TFunc>
+template <typename TResult>
+template <typename TFunc>
 void TVerseCall<TResult>::Defer(verse::FExecutionContext ExecContext, AUTORTFM_IMPLICIT_ENABLE TFunc F) const
 {
 	// Take F by value so any copy or move construction (e.g. of captured TSharedPtrs) happens in the caller in the closed.
 	AutoRTFM::Open([&] {
-		_Task->Defer(ExecContext.GetContext(), [F = MoveTemp(F)] AUTORTFM_ENABLE (Verse::FAccessContext, Verse::VTask*) mutable { F(); });
+		_Task->Defer(ExecContext.GetContext(), [F = MoveTemp(F)] AUTORTFM_ENABLE(Verse::FAccessContext, Verse::VTask*) mutable { F(); });
 	});
 }
 
-template<typename TResult>
+template <typename TResult>
 void TVerseCall<TResult>::ClearDefer() const
 {
 	_Task->ClearDefer();
 }
 
-template<typename TResult>
+template <typename TResult>
 FVerseResult TVerseCall<TResult>::Suspend(verse::FExecutionContext ExecContext) const
 {
 	return {FVerseResult::Yield};
 }
 
-template<typename TResult>
-template<typename T, std::enable_if_t<!std::is_void_v<T>, int>>
+template <typename TResult>
+template <typename T, std::enable_if_t<!std::is_void_v<T>, int>>
 FVerseResult TVerseCall<TResult>::Return(verse::FExecutionContext ExecContext, T&& RetVal) const
 {
 	FVerseResult Result{FVerseResult::Return};
@@ -438,8 +456,8 @@ FVerseResult TVerseCall<TResult>::Return(verse::FExecutionContext ExecContext, T
 	return Result;
 }
 
-template<typename TResult>
-template<typename T, std::enable_if_t<std::is_void_v<T>, int>>
+template <typename TResult>
+template <typename T, std::enable_if_t<std::is_void_v<T>, int>>
 FVerseResult TVerseCall<TResult>::Return(verse::FExecutionContext ExecContext) const
 {
 	FVerseResult Result{FVerseResult::Return};

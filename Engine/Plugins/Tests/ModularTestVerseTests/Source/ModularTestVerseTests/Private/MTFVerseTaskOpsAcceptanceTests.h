@@ -4,8 +4,8 @@
 
 #include "CoreMinimal.h"
 
-#include "VerseCoroutine.h"
 #include "VerseInteropTypes.h"
+#include "VerseVM/VVMCoroutine.h"
 
 #include "ModularTestVerseTests.verse_test_task_base.gen.h"
 #include "ModularTestVerseTests.verse_test_task_helper.gen.h"

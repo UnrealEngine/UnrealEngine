@@ -109,7 +109,7 @@ namespace EpicGames.UHT.Utils
 		public bool VerseTaskCpp { get; set; } = false;
 
 		/// <summary>
-		/// If true, VerseCoroutine.h is required
+		/// If true, VerseVM/VVMCoroutine.h is required
 		/// </summary>
 		public bool VerseCoroutine { get; set; } = false;
 

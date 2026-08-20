@@ -8,7 +8,7 @@
  
 #include "Command.h"
 #include "TInputTarget.h"
-#include "VerseCoroutine.h"
+#include "VerseVM/VVMCoroutine.h"
 
 namespace CmdRunner {
 

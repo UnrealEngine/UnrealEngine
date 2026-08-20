@@ -16,8 +16,8 @@
 #include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtr.h"
 #include "VerseContentScope.h"
-#include "VerseCoroutine.h"
 #include "VerseVM/VBPVMFunctionRef.h"
+#include "VerseVM/VVMCoroutine.h"
 #include "VerseVM/VVMExecutionContext.h"
 #include "VerseVM/VVMIfNoRuntimeError.h"
 #include "VerseVM/VVMNativeConverter.h"
@@ -34,9 +34,9 @@
 
 #include <cstring>
 #else
-#include "VerseCoroutine.h"
 #include "VerseTask.h"
 #include "VerseTuple.h"
+#include "VerseVM/VVMCoroutine.h"
 #include "VerseVM/VVMFunction.h"
 #include "VerseVM/VVMIfNoRuntimeError.h"
 #include "VerseVM/VVMNames.h"

@@ -6,7 +6,7 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "UObject/GCObject.h"
-#include "VerseCoroutine.h"
+#include "VerseVM/VVMCoroutine.h"
 #include "VerseVM/VVMExecutionContext.h"
 
 struct FWaitingTask

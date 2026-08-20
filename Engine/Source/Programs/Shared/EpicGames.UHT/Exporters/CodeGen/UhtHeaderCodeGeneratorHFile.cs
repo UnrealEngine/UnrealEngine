@@ -225,7 +225,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			if (headerInfo.Headers.VerseCoroutine)
 			{
-				includesToAdd.Add("VerseCoroutine.h");
+				includesToAdd.Add("VerseVM/VVMCoroutine.h");
 			}
 			builder.AppendIncludes(includesToAdd, headerInfo.IncludePath);
 		}

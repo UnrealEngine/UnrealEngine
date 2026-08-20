@@ -2,7 +2,7 @@
 #pragma once
 
 #include "Containers/Queue.h"
-#include "VerseCoroutine.h"
+#include "VerseVM/VVMCoroutine.h"
 
 /** Maintains a queue of refcounted Verse calls that are pending execution on a future tick. */
 class FTickQueue
