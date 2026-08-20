@@ -33,7 +33,7 @@ FPersistentCVarSettings::FPersistentCVarSettings(
 		IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Name);
 		if (Variable == nullptr)
 		{
-			UE_LOG(LogCore, Warning, TEXT("FPersistentCVarSettings ('%s') could not resolve the cvar '%s' so it will not be persisted."), *SettingsSection, Name);
+			UE_LOGF(LogCore, Warning, "FPersistentCVarSettings ('%ls') could not resolve the cvar '%ls' so it will not be persisted.", *SettingsSection, Name);
 			continue;
 		}
 
