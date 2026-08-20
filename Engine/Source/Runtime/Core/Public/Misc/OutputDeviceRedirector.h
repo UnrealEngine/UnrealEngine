@@ -143,9 +143,16 @@ public:
 	 */
 	CORE_API void Serialize(const TCHAR* Data, ELogVerbosity::Type Verbosity, const FName& Category) final;
 
-	/** Same as Serialize(). */
-	CORE_API void RedirectLog(const FName& Category, ELogVerbosity::Type Verbosity, const TCHAR* Data);
-	CORE_API void RedirectLog(const FLazyName& Category, ELogVerbosity::Type Verbosity, const TCHAR* Data);
+	UE_DEPRECATED(6.0, "Use Serialize.")
+	UE_REWRITE void RedirectLog(const FName& Category, ELogVerbosity::Type Verbosity, const TCHAR* Data)
+	{
+		Serialize(Data, Verbosity, Category, -1.0);
+	}
+	UE_DEPRECATED(6.0, "Use Serialize.")
+	UE_REWRITE void RedirectLog(const FLazyName& Category, ELogVerbosity::Type Verbosity, const TCHAR* Data)
+	{
+		Serialize(Data, Verbosity, Category, -1.0);
+	}
 
 	/**
 	 * Creates a fence that tracks the status of async operations started prior to creation of the fence.

@@ -944,16 +944,6 @@ void FOutputDeviceRedirector::Serialize(const TCHAR* Data, ELogVerbosity::Type V
 	Serialize(Data, Verbosity, Category, -1.0);
 }
 
-void FOutputDeviceRedirector::RedirectLog(const FName& Category, ELogVerbosity::Type Verbosity, const TCHAR* Data)
-{
-	Serialize(Data, Verbosity, Category, -1.0);
-}
-
-void FOutputDeviceRedirector::RedirectLog(const FLazyName& Category, ELogVerbosity::Type Verbosity, const TCHAR* Data)
-{
-	Serialize(Data, Verbosity, Category, -1.0);
-}
-
 FOutputDeviceFence FOutputDeviceRedirector::CreateFence()
 {
 	AutoRTFM::UnreachableIfClosed();
