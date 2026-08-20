@@ -353,13 +353,18 @@ class FMemoryBatchLoader
 public:
 	FMemoryBatchLoader(const FCustomBindings& Customs, FMemoryView Data, TConstArrayView<FStructId> RuntimeIds)
 	{
-		// Read and mount schemas
 		FByteReader It(Data);
-		verify(It.Grab<uint32>() == Magics[1]);
-		It.SkipAlignmentPadding<uint32>();
+
+		auto ExpectMagic = [&It] (uint32 Magic) {
+			It.SkipAlignmentPadding<uint64>();
+			verify(It.Grab<uint32>() == Magic);
+		};
+
+		// Read and mount schemas
+		ExpectMagic(Magics[1]);
 		uint32 SchemasSize = It.Grab<uint32>();
 		const FSchemaBatch* SavedSchemas = ValidateSchemas(It.GrabSlice(SchemasSize));
-		verify(It.Grab<uint32>() == Magics[2]);
+		ExpectMagic(Magics[2]);
 		
 		FSchemaBatchId Batch = MountReadSchemas(SavedSchemas);
 
@@ -373,18 +378,18 @@ public:
 			Objects.Add({ { Id, Batch }, ObjIt });
 		}
 		
-		verify(It.Grab<uint32>() == Magics[4]);
+		ExpectMagic(Magics[4]);
 		verify(GrabNumAndArray<uint32>(It).Num() == Objects.Num());
 
 		// Skip the default instances section (not exercised by the in-memory test)
-		verify(It.Grab<uint32>() == Magics[5]);
+		ExpectMagic(Magics[5]);
 		verify(It.GrabVarIntU() == 0);
 
 		// Skip the property bag section (not exercised by the in-memory test)
-		verify(It.Grab<uint32>() == Magics[6]);
+		ExpectMagic(Magics[6]);
 		verify(It.GrabVarIntU() == 0);
 
-		It.CheckEmpty();
+		ExpectMagic(Magics[7]);
 		check(!Objects.IsEmpty());
 
 		// Finally create load plans
