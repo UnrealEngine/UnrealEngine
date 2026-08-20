@@ -1,0 +1,82 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+struct FHitObjectRayResult
+{
+	bool bHit;
+	bool bFrontFace;
+	bool bTwoSided;
+	float HitT;
+	uint SceneInstanceIndex;
+	float3 WorldGeometryNormal;
+
+	NvHitObject HitObject;
+};
+
+// #LUMEN_REF_TODO: Replace with dxr::HitObject when GetClusterID will be available (6.10 shader model)
+FHitObjectRayResult TraceHitObject(RaytracingAccelerationStructure TLAS, FRayDesc Ray, inout FRayTracedLightingContext Context)
+{
+	uint RayFlags = 0;
+	RayFlags |= Context.bAcceptFirstHitAndEndSearch ? RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH : 0;
+	RayFlags |= Context.bForceOpaque ? RAY_FLAG_FORCE_OPAQUE : 0;
+	RayFlags |= Context.CullingMode;
+
+	FPackedMaterialClosestHitPayload Payload = (FPackedMaterialClosestHitPayload)0;
+	Payload.SetLumenPayload();
+	Payload.SetIgnoreTranslucentMaterials();
+
+	NvHitObject HitObject;
+	NvTraceRayHitObject(TLAS, RayFlags, Context.InstanceMask, RAY_TRACING_SHADER_SLOT_MATERIAL, RAY_TRACING_NUM_SHADER_SLOTS, 0, Ray.GetNativeDesc(), Payload, HitObject);
+
+	FHitObjectRayResult RayResult;
+	RayResult.bHit = HitObject.IsHit();
+	RayResult.bFrontFace = true;
+	RayResult.bTwoSided = false;
+	RayResult.HitT = Ray.TMax;
+	RayResult.SceneInstanceIndex = 0;
+	RayResult.WorldGeometryNormal = float3(0, 0, 1);
+	RayResult.HitObject = HitObject;
+
+	if (RayResult.bHit)
+	{
+		RayResult.HitT = HitObject.GetRayDesc().TMax;
+		RayResult.bFrontFace = HitObject.GetHitKind() == HIT_KIND_TRIANGLE_FRONT_FACE;
+		RayResult.SceneInstanceIndex = HitObject.GetInstanceID();
+
+		const uint GeometryIndex = HitObject.GetGeometryIndex();
+		const uint InstanceContributionToHitGroupIndex = HitObject.GetShaderTableIndex() - RAY_TRACING_SHADER_SLOT_MATERIAL - GeometryIndex * RAY_TRACING_NUM_SHADER_SLOTS;
+
+		const FHitGroupRootConstants HitData = Context.HitGroupData[GeometryIndex + InstanceContributionToHitGroupIndex / RAY_TRACING_NUM_SHADER_SLOTS];
+		RayResult.bTwoSided = (HitData.UserData >> 30) & 0x1;
+
+		const FInstanceSceneData InstanceData = GetInstanceSceneData(RayResult.SceneInstanceIndex);
+
+		uint ClusterID = 0;
+		#if NANITE_RAY_TRACING && PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+		if (UsingCLAS)
+		{
+			ClusterID = HitObject.GetClusterID();
+		}
+		#endif
+
+		float3 WorldGeometryNormal = GetGeometryNormalFromInlineRayTracingTriangleAttributes(
+			Context.RayTracingSceneMetadata,
+			RayResult.SceneInstanceIndex,
+			InstanceContributionToHitGroupIndex,
+			GeometryIndex,
+			HitObject.GetPrimitiveIndex(),
+			ClusterID,
+			transpose(DFToFloat3x3(InstanceData.WorldToLocal)));
+
+		RayResult.WorldGeometryNormal = RayResult.bFrontFace ? WorldGeometryNormal : -WorldGeometryNormal;
+	}
+
+	return RayResult;
+}
+
+void InvokeHitObject(RaytracingAccelerationStructure TLAS, FHitObjectRayResult RayResult, inout FPackedMaterialClosestHitPayload Payload)
+{
+	NvReorderThread(RayResult.HitObject);
+	NvInvokeHitObject(TLAS, RayResult.HitObject, Payload);
+}

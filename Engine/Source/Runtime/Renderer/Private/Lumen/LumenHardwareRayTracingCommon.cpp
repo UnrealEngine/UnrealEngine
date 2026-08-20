@@ -362,7 +362,7 @@ void FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironment(const FGlo
 	OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
 }
 
-void FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironmentInternal(Lumen::ERayTracingShaderDispatchType ShaderDispatchType, bool UseThreadGroupSize64, bool bUseInlineRayTracingInRGS, FShaderCompilerEnvironment& OutEnvironment)
+void FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironmentInternal(Lumen::ERayTracingShaderDispatchType ShaderDispatchType, bool UseThreadGroupSize64, FShaderCompilerEnvironment& OutEnvironment)
 {
 	const bool bInlineRayTracing = ShaderDispatchType == Lumen::ERayTracingShaderDispatchType::Inline;
 	if (bInlineRayTracing && !UseThreadGroupSize64)
@@ -370,7 +370,7 @@ void FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironmentInternal(Lu
 		OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
 	}
 
-	if (ShaderDispatchType == Lumen::ERayTracingShaderDispatchType::Inline || bUseInlineRayTracingInRGS)
+	if (bInlineRayTracing)
 	{
 		OutEnvironment.SetDefine(TEXT("LUMEN_HARDWARE_INLINE_RAYTRACING"), 1);
 		OutEnvironment.CompilerFlags.Add(CFLAG_InlineRayTracing);

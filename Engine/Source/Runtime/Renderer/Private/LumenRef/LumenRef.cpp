@@ -189,7 +189,18 @@ namespace LumenRef
 		return CVarLumenRefSupported.GetValueOnAnyThread()
 			&& IsFeatureLevelSupported(ShaderPlatform, ERHIFeatureLevel::SM6)
 			&& RHISupportsWaveOperations(ShaderPlatform)
-			&& RHISupportsRayTracing(ShaderPlatform);
+			&& RHISupportsRayTracing(ShaderPlatform)
+			&& FDataDrivenShaderPlatformInfo::GetSupportsShaderExecutionReordering(ShaderPlatform);
+	}
+
+	void ModifyCompilationEnvironment(FShaderCompilerEnvironment& OutEnvironment)
+	{
+		// Enable HitObjects
+		OutEnvironment.SetDefine(TEXT("RAY_TRACING_USE_SER"), 1);
+
+		// Enable extracting geometry normal from HitObjects without running a CHS
+		OutEnvironment.SetDefine(TEXT("LUMEN_HARDWARE_INLINE_RAYTRACING"), 1);
+		OutEnvironment.CompilerFlags.Add(CFLAG_InlineRayTracing);
 	}
 
 	bool IsEnabled(const FViewInfo& View)
@@ -198,6 +209,8 @@ namespace LumenRef
 			&& CVarLumenRefAllowed.GetValueOnRenderThread()
 			&& IsRayTracingEnabled()
 			&& GRHISupportsRayTracingShaders
+			&& GRHIGlobals.SupportsShaderExecutionReordering
+			&& FDataDrivenShaderPlatformInfo::GetSupportsShaderExecutionReordering(View.GetShaderPlatform())
 			&& View.IsRayTracingAllowedForView();
 	}
 
@@ -365,7 +378,6 @@ class FLumenRefInitialSampling : public FLumenHardwareRayTracingShaderBase
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
-
 		if (RemapPermutation(PermutationVector) != PermutationVector)
 		{
 			return false;
@@ -390,6 +402,7 @@ class FLumenRefInitialSampling : public FLumenHardwareRayTracingShaderBase
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironment(Parameters, ShaderDispatchType, Lumen::ESurfaceCacheSampling::AlwaysResidentPagesWithoutFeedback, OutEnvironment);
+		LumenRef::ModifyCompilationEnvironment(OutEnvironment);
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
@@ -398,7 +411,7 @@ class FLumenRefInitialSampling : public FLumenHardwareRayTracingShaderBase
 	}
 };
 
-IMPLEMENT_LUMEN_REF_RAYGEN_RAYTRACING_SHADER(FLumenRefInitialSampling, /*bUseInlineRayTracingInRGS*/ true);
+IMPLEMENT_LUMEN_REF_RAYGEN_RAYTRACING_SHADER(FLumenRefInitialSampling);
 
 IMPLEMENT_GLOBAL_SHADER(FLumenRefInitialSamplingRGS, "/Engine/Private/LumenRef/LumenRefInitialSampling.usf", "LumenRefInitialSamplingRGS", SF_RayGen);
 

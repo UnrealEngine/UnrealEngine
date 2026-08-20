@@ -213,6 +213,7 @@ class FLumenRefWorldCacheLighting : public FLumenHardwareRayTracingShaderBase
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironment(Parameters, ShaderDispatchType, Lumen::ESurfaceCacheSampling::AlwaysResidentPagesWithoutFeedback, OutEnvironment);
+		LumenRef::ModifyCompilationEnvironment(OutEnvironment);
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
@@ -221,7 +222,7 @@ class FLumenRefWorldCacheLighting : public FLumenHardwareRayTracingShaderBase
 	}
 };
 
-IMPLEMENT_LUMEN_REF_RAYGEN_RAYTRACING_SHADER(FLumenRefWorldCacheLighting, /*bUseInlineRayTracingInRGS*/ true)
+IMPLEMENT_LUMEN_REF_RAYGEN_RAYTRACING_SHADER(FLumenRefWorldCacheLighting)
 
 IMPLEMENT_GLOBAL_SHADER(FLumenRefWorldCacheLightingRGS, "/Engine/Private/LumenRef/LumenRefWorldCacheLighting.usf", "LumenRefWorldCacheLightingRGS", SF_RayGen);
 
@@ -280,6 +281,7 @@ class FLumenRefWorldCacheSampleMaterial : public FLumenHardwareRayTracingShaderB
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironment(Parameters, ShaderDispatchType, Lumen::ESurfaceCacheSampling::AlwaysResidentPagesWithoutFeedback, OutEnvironment);
+		LumenRef::ModifyCompilationEnvironment(OutEnvironment);
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
@@ -288,7 +290,7 @@ class FLumenRefWorldCacheSampleMaterial : public FLumenHardwareRayTracingShaderB
 	}
 };
 
-IMPLEMENT_LUMEN_REF_RAYGEN_RAYTRACING_SHADER(FLumenRefWorldCacheSampleMaterial, /*bUseInlineRayTracingInRGS*/ true)
+IMPLEMENT_LUMEN_REF_RAYGEN_RAYTRACING_SHADER(FLumenRefWorldCacheSampleMaterial)
 
 IMPLEMENT_GLOBAL_SHADER(FLumenRefWorldCacheSampleMaterialRGS, "/Engine/Private/LumenRef/LumenRefWorldCacheSampleMaterial.usf", "LumenRefWorldCacheSampleMaterialRGS", SF_RayGen);
 
@@ -332,6 +334,7 @@ class FLumenRefWorldCacheVisualize : public FLumenHardwareRayTracingShaderBase
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironment(Parameters, ShaderDispatchType, Lumen::ESurfaceCacheSampling::AlwaysResidentPagesWithoutFeedback, OutEnvironment);
+		LumenRef::ModifyCompilationEnvironment(OutEnvironment);
 
 		// Enable ShaderPrint for debug drawing
 		OutEnvironment.SetDefine(TEXT("DEBUG_MODE"), 1);
@@ -343,7 +346,7 @@ class FLumenRefWorldCacheVisualize : public FLumenHardwareRayTracingShaderBase
 	}
 };
 
-IMPLEMENT_LUMEN_REF_RAYGEN_RAYTRACING_SHADER(FLumenRefWorldCacheVisualize, /*bUseInlineRayTracingInRGS*/ true)
+IMPLEMENT_LUMEN_REF_RAYGEN_RAYTRACING_SHADER(FLumenRefWorldCacheVisualize)
 
 IMPLEMENT_GLOBAL_SHADER(FLumenRefWorldCacheVisualizeRGS, "/Engine/Private/LumenRef/LumenRefWorldCacheVisualize.usf", "LumenRefWorldCacheVisualizeRGS", SF_RayGen);
 

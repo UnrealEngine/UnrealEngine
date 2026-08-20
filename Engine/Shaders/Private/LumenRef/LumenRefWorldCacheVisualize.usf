@@ -9,15 +9,14 @@
 #include "../Lumen/LumenHardwareRayTracingCommon.ush"
 #include "LumenRef.ush"
 #include "LumenRefWorldCache.ush"
+#include "LumenRefRayTracing.ush"
 
 RaytracingAccelerationStructure TLAS;
 RaytracingAccelerationStructure FarFieldTLAS;
 
-#if LUMEN_HARDWARE_INLINE_RAYTRACING
-	StructuredBuffer<FHitGroupRootConstants> HitGroupData;
-	StructuredBuffer<FRayTracingSceneMetadataRecord> RayTracingSceneMetadata;
-	RWStructuredBuffer<uint> RWInstanceHitCountBuffer;
-#endif
+StructuredBuffer<FHitGroupRootConstants> HitGroupData;
+StructuredBuffer<FRayTracingSceneMetadataRecord> RayTracingSceneMetadata;
+RWStructuredBuffer<uint> RWInstanceHitCountBuffer;
 
 StructuredBuffer<uint> WorldCacheCompactedEntryCount;
 RWStructuredBuffer<uint> RWWorldCacheSelectedEntry;
@@ -57,15 +56,11 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefWorldCacheVisualize)
 		LUMEN_REF_MAX_TRAVERSAL_ITERATIONS,
 		/*bMeshSectionVisibilityTest*/ true);
 
-	#if LUMEN_HARDWARE_INLINE_RAYTRACING
-	{
-		Context.HitGroupData = HitGroupData;
-		Context.RayTracingSceneMetadata = RayTracingSceneMetadata;
-		Context.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
-	}
-	#endif
+	Context.HitGroupData = HitGroupData;
+	Context.RayTracingSceneMetadata = RayTracingSceneMetadata;
+	Context.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
 
-	FLumenMinimalRayResult RayResult = TraceLumenMinimalRay(TLAS, Ray, Context);
+	FHitObjectRayResult RayResult = TraceHitObject(TLAS, Ray, Context);
 
 	FDebugContext DebugContext = InitDebugContext(true, float2(0.7, 0.05));
 	Print(DebugContext, TEXT("WorldCache"), FontTitle);
@@ -88,13 +83,13 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefWorldCacheVisualize)
 		float3 HitTranslatedWorldPosition = Ray.Origin + Ray.Direction * RayResult.HitT;
 
 		float3 Jitter = 0.0;
-		FWorldCacheSample WorldCacheSample = SampleWorldCache(HitTranslatedWorldPosition, RayResult.HitNormal, Jitter);
+		FWorldCacheSample WorldCacheSample = SampleWorldCache(HitTranslatedWorldPosition, RayResult.WorldGeometryNormal, Jitter);
 
 		Print(DebugContext, TEXT("VisHit         : "));
 		Print(DebugContext, HitTranslatedWorldPosition, FontValue, 12, 3);
 		Newline(DebugContext);
 		Print(DebugContext, TEXT("VisHitNormal   : "));
-		Print(DebugContext, RayResult.HitNormal, FontValue, 8, 3);
+		Print(DebugContext, RayResult.WorldGeometryNormal, FontValue, 8, 3);
 		Newline(DebugContext);
 
 		const uint HashTableClipmapIndex = GetWorldCacheClipmapIndex(HitTranslatedWorldPosition);

@@ -102,6 +102,12 @@ class FLumenRefVisualizeHardwareRayTracing : public FLumenHardwareRayTracingShad
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType)
 	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (RemapPermutation(PermutationVector) != PermutationVector)
+		{
+			return false;
+		}
+
 		return LumenRef::ShouldCompileShaders(Parameters.Platform)
 			&& FLumenHardwareRayTracingShaderBase::ShouldCompilePermutation(Parameters, ShaderDispatchType);
 	}
@@ -114,6 +120,7 @@ class FLumenRefVisualizeHardwareRayTracing : public FLumenHardwareRayTracingShad
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironment(Parameters, ShaderDispatchType, Lumen::ESurfaceCacheSampling::AlwaysResidentPagesWithoutFeedback, OutEnvironment);
+		LumenRef::ModifyCompilationEnvironment(OutEnvironment);
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
@@ -122,7 +129,7 @@ class FLumenRefVisualizeHardwareRayTracing : public FLumenHardwareRayTracingShad
 	}
 };
 
-IMPLEMENT_LUMEN_REF_RAYGEN_RAYTRACING_SHADER(FLumenRefVisualizeHardwareRayTracing, /*bUseInlineRayTracingInRGS*/ true)
+IMPLEMENT_LUMEN_REF_RAYGEN_RAYTRACING_SHADER(FLumenRefVisualizeHardwareRayTracing)
 
 IMPLEMENT_GLOBAL_SHADER(FLumenRefVisualizeHardwareRayTracingRGS, "/Engine/Private/LumenRef/LumenRefVisualize.usf", "LumenRefVisualizeHardwareRayTracingRGS", SF_RayGen);
 

@@ -1,0 +1,93 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "/Engine/Shared/RayTracingDefinitions.h"
+
+#if PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES
+
+/**
+ * Compute the world space geometry normal for trace inline hits without a CHS
+ */
+float3 GetGeometryNormalFromInlineRayTracingTriangleAttributes(
+	StructuredBuffer<FRayTracingSceneMetadataRecord> RayTracingSceneMetadata,
+	uint GPUSceneInstanceIndex,
+	uint InstanceContributionToHitGroupIndex,
+	uint GeometryIndex,
+	uint PrimitiveIndex,
+	uint ClusterID,
+	float3x3 WorldToObject)
+{
+	float3 LocalEdges[2];
+
+#if NANITE_RAY_TRACING
+	const FInstanceSceneData InstanceData = GetInstanceSceneData(GPUSceneInstanceIndex);
+	const FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
+
+#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+	if (UsingCLAS && PrimitiveData.NaniteResourceID != uint(-1))
+	{
+		const uint AssemblyTransformIndex = NANITE_MAX_ASSEMBLY_TRANSFORMS;
+
+		const uint PageIndex = ClusterID & NANITE_MAX_GPU_PAGES_MASK;
+		const uint ClusterIndex = (ClusterID >> NANITE_MAX_GPU_PAGES_BITS) & NANITE_MAX_CLUSTERS_PER_PAGE_MASK;
+
+		GetNaniteTriangleEdges(
+			PageIndex,
+			ClusterIndex,
+			PrimitiveIndex,
+			AssemblyTransformIndex,
+			PrimitiveData.NaniteAssemblyTransformOffset,
+			LocalEdges[0],
+			LocalEdges[1]);
+	}
+	else
+#endif // PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+	if (PrimitiveData.NaniteRayTracingDataOffset != uint(-1))
+	{
+		const uint HitGroupFirstPrimitive = GetInlineRayTracingHitGroupFirstPrimitive(
+			RayTracingSceneMetadata,
+			InstanceContributionToHitGroupIndex,
+			RAY_TRACING_NUM_SHADER_SLOTS,
+			GeometryIndex);
+
+		GetNaniteTriangleEdges(PrimitiveData.NaniteRayTracingDataOffset + HitGroupFirstPrimitive + PrimitiveIndex, PrimitiveData.NaniteAssemblyTransformOffset, LocalEdges[0], LocalEdges[1]);
+	}
+	else
+#endif // NANITE_RAY_TRACING
+	{
+		FTriangleBaseAttributes Attributes = LoadInlineRayTracingTriangleAttributes(
+			RayTracingSceneMetadata,
+			InstanceContributionToHitGroupIndex,
+			RAY_TRACING_NUM_SHADER_SLOTS,
+			GeometryIndex,
+			PrimitiveIndex);
+
+		LocalEdges[0] = Attributes.LocalPositions[1] - Attributes.LocalPositions[0];
+		LocalEdges[1] = Attributes.LocalPositions[2] - Attributes.LocalPositions[0];
+	}
+
+	const float3 LocalNormal = cross(LocalEdges[1], LocalEdges[0]);
+	return normalize(mul(LocalNormal, WorldToObject));
+}
+
+float3 GetGeometryNormalFromInlineRayTracingTriangleAttributes(
+	StructuredBuffer<FRayTracingSceneMetadataRecord> RayTracingSceneMetadata,
+	FTraceRayInlineResult TraceRayResult)
+{
+	uint ClusterID = 0;
+#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+	ClusterID = TraceRayResult.ClusterID;
+#endif
+
+	return GetGeometryNormalFromInlineRayTracingTriangleAttributes(
+		RayTracingSceneMetadata,
+		TraceRayResult.InstanceID,
+		TraceRayResult.InstanceContributionToHitGroupIndex,
+		TraceRayResult.GeometryIndex,
+		TraceRayResult.PrimitiveIndex,
+		ClusterID,
+		(float3x3)TraceRayResult.WorldToObject3x4);
+}
+
+#endif // PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES

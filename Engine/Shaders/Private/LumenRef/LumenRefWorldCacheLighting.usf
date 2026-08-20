@@ -20,6 +20,10 @@
 RaytracingAccelerationStructure TLAS;
 RaytracingAccelerationStructure FarFieldTLAS;
 
+StructuredBuffer<FHitGroupRootConstants> HitGroupData;
+StructuredBuffer<FRayTracingSceneMetadataRecord> RayTracingSceneMetadata;
+RWStructuredBuffer<uint> RWInstanceHitCountBuffer;
+
 StructuredBuffer<uint> WorldCacheCompactedEntryList;
 StructuredBuffer<uint> WorldCacheCompactedEntryCount;
 StructuredBuffer<uint> WorldCacheSelectedEntry;
@@ -62,15 +66,11 @@ float3 SampleIndirectLighting(inout FRandomSequence RandSequence, float3 Transla
 			LUMEN_REF_MAX_TRAVERSAL_ITERATIONS,
 			/*MeshSectionVisibilityTest*/ true);
 
-		#if LUMEN_HARDWARE_INLINE_RAYTRACING
-		{
-			Context.HitGroupData = HitGroupData;
-			Context.RayTracingSceneMetadata = RayTracingSceneMetadata;
-			Context.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
-		}
-		#endif
+		Context.HitGroupData = HitGroupData;
+		Context.RayTracingSceneMetadata = RayTracingSceneMetadata;
+		Context.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
 
-		FLumenMinimalRayResult RayResult = TraceLumenMinimalRay(TLAS, Ray, Context);
+		FHitObjectRayResult RayResult = TraceHitObject(TLAS, Ray, Context);
 
 		float3 RayRadiance = 0.0;
 
@@ -84,7 +84,7 @@ float3 SampleIndirectLighting(inout FRandomSequence RandSequence, float3 Transla
 				float3 RayHitTranslatedWorldPosition = Ray.Origin + Ray.Direction * RayResult.HitT;
 
 				float3 Jitter = 0.0;
-				FWorldCacheSample WorldCacheSample = SampleWorldCache(RayHitTranslatedWorldPosition, RayResult.HitNormal, Jitter);
+				FWorldCacheSample WorldCacheSample = SampleWorldCache(RayHitTranslatedWorldPosition, RayResult.WorldGeometryNormal, Jitter);
 				RayRadiance += WorldCacheSample.Lighting;
 			}
 		}
@@ -216,16 +216,13 @@ float3 SampleDirectLighting(inout FRandomSequence RandSequence, float3 Translate
 		RayContext.bAcceptFirstHitAndEndSearch = true;
 		RayContext.InstanceMask = RAY_TRACING_MASK_OPAQUE_SHADOW;
 		RayContext.bIsShadowRay = true;
+		RayContext.bForceOpaque = true;
 
-		#if LUMEN_HARDWARE_INLINE_RAYTRACING
-		{
-			RayContext.HitGroupData = HitGroupData;
-			RayContext.RayTracingSceneMetadata = RayTracingSceneMetadata;
-			RayContext.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
-		}
-		#endif
+		RayContext.HitGroupData = HitGroupData;
+		RayContext.RayTracingSceneMetadata = RayTracingSceneMetadata;
+		RayContext.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
 
-		FLumenMinimalRayResult TraceResult = TraceLumenMinimalRay(TLAS, Ray, RayContext);
+		FHitObjectRayResult TraceResult = TraceHitObject(TLAS, Ray, RayContext);
 
 		if (!TraceResult.bHit)
 		{

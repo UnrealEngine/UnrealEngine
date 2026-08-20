@@ -17,8 +17,7 @@
 #include "LumenRefMaterialSampling.ush"
 #include "LumenRefLightSampling.ush"
 #include "LumenRefWorldCache.ush"
-#include "../OctahedralCommon.ush"
-#include "../PackUnpack.ush"
+#include "LumenRefRayTracing.ush"
 
 struct FPathState
 {
@@ -34,6 +33,10 @@ struct FPathState
 
 RaytracingAccelerationStructure TLAS;
 RaytracingAccelerationStructure FarFieldTLAS;
+
+StructuredBuffer<FHitGroupRootConstants> HitGroupData;
+StructuredBuffer<FRayTracingSceneMetadataRecord> RayTracingSceneMetadata;
+RWStructuredBuffer<uint> RWInstanceHitCountBuffer;
 
 RWTexture2D<float3> RWPathRadiance;
 RWTexture2D<float3> RWPathThroughput;
@@ -54,6 +57,14 @@ float ScreenTraceRelativeDepthThickness;
 float ScreenTraceMaxTraceDistance;
 float ScreenTracePullbackBias;
 float ScreenTraceHitDepthThreshold;
+
+// [Akenine-Moller 2021, "Improved Shader and Texture Level of Detail Using Ray Cones"]
+float EstimateRayFootprint(float RayHitT, float Roughness)
+{
+	float Alpha2 = min(Pow4(Roughness), 0.9999);
+	float RayFootprint = RayHitT * sqrt(0.5 * Alpha2 / (1.0 - Alpha2));
+	return RayFootprint;
+}
 
 LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 {
@@ -128,6 +139,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 
 				bool bRayHit = false;
 				bool bValidRayHit = true;
+				bool bTerminatePathAndSampleWorldCache = false;
 				float RayHitT = LumenRefMaxTraceDistance;
 				float3 RayHitGeometryWorldNormal = float3(0, 0, 0);
 				FGBufferData RayHitGBufferData = (FGBufferData)0;
@@ -203,9 +215,6 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 					}
 				}*/
 
-				// Whether it's the last ray segment
-				bool bTerminatePath = BounceIndex + 1 >= LumenRefMaxBounces;
-
 				ApplyRayBias(Ray, MaterialSample.bBackface ? -PathState.GeometryNormal : PathState.GeometryNormal, BounceIndex == 0 ? GBufferRayBias : RayHitRayBias);
 
 				FRayCone RayCone = (FRayCone)0;
@@ -217,88 +226,71 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 					LUMEN_REF_MAX_TRAVERSAL_ITERATIONS,
 					/*bMeshSectionVisibilityTest*/ true);
 
-				#if LUMEN_HARDWARE_INLINE_RAYTRACING
-				{
-					Context.HitGroupData = HitGroupData;
-					Context.RayTracingSceneMetadata = RayTracingSceneMetadata;
-					Context.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
-				}
-				#endif
+				Context.HitGroupData = HitGroupData;
+				Context.RayTracingSceneMetadata = RayTracingSceneMetadata;
+				Context.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
 
 				Context.InstanceMask = RAY_TRACING_MASK_OPAQUE;
 				Context.bUseReflectionCaptures = false;
 				Context.bHitLightingSkylight = false;
 				Context.bHitLightingDirectLighting = false;
 				Context.HitLightingShadowMode = 0;
+				Context.bForceOpaque = true;
 
 				float3 RayRadiance = float3(0, 0, 0);
 
-				if (bTerminatePath)
+				FPackedMaterialClosestHitPayload Payload = (FPackedMaterialClosestHitPayload)0;
+				Payload.SetLumenPayload();
+				Payload.SetIndirectLightingRay();
+				Payload.SetIgnoreTranslucentMaterials();
+				Payload.SetRandom(0.5);
+
+				FHitObjectRayResult RayResult = TraceHitObject(TLAS, Ray, Context);
+
+				if (RayResult.bHit)
 				{
-					FLumenMinimalRayResult RayResult = TraceLumenMinimalRay(TLAS, Ray, Context);
+					bRayHit = true;
+					RayHitT = RayResult.HitT;
+					bValidRayHit = RayResult.bFrontFace || RayResult.bTwoSided;
 
-					if (RayResult.bHit)
+					if (bValidRayHit)
 					{
-						bRayHit = true;
-						RayHitT = RayResult.HitT;
-						bValidRayHit = RayResult.bFrontFace || RayResult.bTwoSided;
-						RayHitGeometryWorldNormal = RayResult.HitNormal;
+						RayHitGeometryWorldNormal = RayResult.WorldGeometryNormal;
 
-						if (bValidRayHit)
+						float3 RayHitTranslatedWorldPosition = Ray.Origin + Ray.Direction * RayHitT;
+						uint ClipmapIndex = GetWorldCacheClipmapIndex(RayHitTranslatedWorldPosition);
+						float CellSize = GetWorldCacheCellSize(ClipmapIndex);
+
+						// Sample world cache on the last bounce
+						bTerminatePathAndSampleWorldCache = BounceIndex + 1 >= LumenRefMaxBounces;
+
+						// Otherwise only use world cache if ray footprint is larger than cell size and we traveled outside of the original cell
+						const float RayFootprint = EstimateRayFootprint(RayHitT, PathState.PathRoughness);
+						if (RayHitT > CellSize * sqrt(3.0)
+							&& RayFootprint > CellSize)
 						{
-							float3 Jitter = 0.0;
-
-							float3 RayHitTranslatedWorldPosition = Ray.Origin + Ray.Direction * RayHitT;
-							PathWorldCacheEntryIndex = MarkWorldCache(Ray.Origin, RayHitTranslatedWorldPosition, RayHitGeometryWorldNormal, Jitter);
+							bTerminatePathAndSampleWorldCache = true;
 						}
-					}
-					else
-					{
-						RayRadiance = SampleSky(Ray.Direction);
-					}
-				}
-				else
-				{
-					FLumenRayHitBookmark Bookmark = (FLumenRayHitBookmark) 0;
 
-					FPackedMaterialClosestHitPayload Payload = (FPackedMaterialClosestHitPayload)0;
-					Payload.SetLumenPayload();
-					Payload.SetIndirectLightingRay();
-					Payload.SetIgnoreTranslucentMaterials();
-					Payload.SetRandom(0.5);
-
-					TraceLumenHitLightingRay(TLAS, Ray, Context, Bookmark, Payload);
-
-					#if DEBUG_MODE
-					if (DebugContext.bIsActive && DebugMode == DEBUG_MODE_OPAQUE)
-					{
-						float3 RayStart = Ray.Origin + Ray.Direction * Ray.TMin;
-						float3 RayEnd = Ray.Origin + Ray.Direction * (Payload.IsHit() ? Payload.HitT : Ray.TMax);
-						float4 RayColor = float4(1, 1, 0, 1);
-						AddCrossTWS(DebugContext, RayStart, 10.0, RayColor);
-						AddLineTWS(DebugContext, RayStart, RayEnd, RayColor);
-					}
-					#endif
-
-					if (Payload.IsHit())
-					{
-						bRayHit = true;
-						RayHitT = Payload.HitT;
-						bValidRayHit = Payload.IsFrontFace() || Payload.IsTwoSided();
-
-						float3 RayHitTranslatedWorldPosition = Ray.Origin + Ray.Direction * Payload.HitT;
-						RayHitGeometryWorldNormal = Payload.IsFrontFace() ? Payload.GetGeometryNormal() : -Payload.GetGeometryNormal();
-						RayHitGBufferData = GetGBufferDataFromPayload(Payload);
-
-						if (bValidRayHit)
+						if (bTerminatePathAndSampleWorldCache)
 						{
+							PathWorldCacheEntryIndex = MarkWorldCache(Ray.Origin, RayHitTranslatedWorldPosition, RayHitGeometryWorldNormal, /*Jitter*/ 0.0);
+						}
+						else
+						{
+							// Compute material at hit point and shade it
+							InvokeHitObject(TLAS, RayResult, Payload);
+							RayHitGBufferData = GetGBufferDataFromPayload(Payload);
+
 							// Emissive
 							RayRadiance = Payload.GetRadiance();
 
 							// Direct lighting
 							RayRadiance += SampleDirectLighting(
 								TLAS,
-								FarFieldTLAS,
+								HitGroupData,
+								RayTracingSceneMetadata,
+								RWInstanceHitCountBuffer,
 								/*bGBufferRay*/ false,
 								-Ray.Direction,
 								RayHitTranslatedWorldPosition,
@@ -307,10 +299,10 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 								RandSequence);
 						}
 					}
-					else
-					{
-						RayRadiance = SampleSky(Ray.Direction);
-					}
+				}
+				else
+				{
+					RayRadiance = SampleSky(Ray.Direction);
 				}
 
 				PathThroughput *= MaterialSample.Weight;
@@ -319,6 +311,16 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 				#if DEBUG_MODE
 				if (DebugContext.bIsActive)
 				{
+					if (DebugMode == DEBUG_MODE_OPAQUE)
+					{
+						float3 RayStart = Ray.Origin + Ray.Direction * Ray.TMin;
+						float3 RayEnd = Ray.Origin + Ray.Direction * RayHitT;
+						float4 RayColor = bTerminatePathAndSampleWorldCache ? float4(1, 1, 0, 1) : float4(RayRadiance / Luminance(RayRadiance), 1.0);
+
+						AddLineTWS(DebugContext, RayStart, RayEnd, RayColor);
+						AddCrossTWS(DebugContext, RayEnd, 2.0, RayColor);
+					}
+
 					Print(DebugContext, TEXT("BounceIndex        : "));
 					Print(DebugContext, BounceIndex, FontSelected, 8);
 					Newline(DebugContext);
@@ -337,20 +339,8 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 				}
 				#endif
 
-				#if DEBUG_MODE
-				if (DebugContext.bIsActive && DebugMode == DEBUG_MODE_OPAQUE)
-				{
-					float3 RayStart = Ray.Origin + Ray.Direction * Ray.TMin;
-					float3 RayEnd = Ray.Origin + Ray.Direction * RayHitT;
-					float4 RayColor = float4(RayRadiance / Luminance(RayRadiance), 1.0);
-
-					AddLineTWS(DebugContext, RayStart, RayEnd, RayColor);
-					AddCrossTWS(DebugContext, RayEnd, 2.0, RayColor);
-				}
-				#endif
-
-				// Setup next ray
-				if (bRayHit && bValidRayHit)
+				// Setup path continuation ray
+				if (bRayHit && bValidRayHit && !bTerminatePathAndSampleWorldCache)
 				{
 					PathState.TranslatedWorldPosition = Ray.Origin + Ray.Direction * RayHitT;
 					PathState.ViewDirection = -Ray.Direction;
@@ -358,7 +348,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 					PathState.GBufferData = RayHitGBufferData;
 
 					// Accumulate roughness in order to speedup path termination
-					PathState.PathRoughness = 1.0 - (1.0 - PathState.PathRoughness) * (1.0 - PathState.GBufferData.Roughness);
+					PathState.PathRoughness = saturate(PathState.PathRoughness + PathState.GBufferData.Roughness);
 					PathState.GBufferData.Roughness = PathState.PathRoughness;
 				}
 				else
