@@ -827,7 +827,10 @@ struct MIR::Internal::FModuleBuilder
 			if ((BitFieldPage & (1ull << BitFieldPageOffset)) == 0)
 			{
 				BitFieldPage |= (1ull << BitFieldPageOffset);
-				Params.MetadataBuilder->OnConnection(SubgraphCtx->SubgraphExpression, InputIndex, SubgraphInput->Expression, SubgraphInput->OutputIndex, Result.GetValue());
+
+				// No consumer value: this fires while resolving the subgraph's input, before any inner expression that
+				// consumes it has been built.  A producer with no precision of its own stays unresolved here.
+				Params.MetadataBuilder->OnConnection(SubgraphCtx->SubgraphExpression, InputIndex, SubgraphInput->Expression, SubgraphInput->OutputIndex, Result.GetValue(), /*ConsumerValue*/ nullptr);
 			}
 		}
 
@@ -1022,7 +1025,8 @@ struct MIR::Internal::FModuleBuilder
 			}
 
 			// Push insight for the MaterialAttributes connection itself so the edge colorizes.
-			Params.MetadataBuilder->OnConnection(Params.MaterialInterface->GetMaterial(), (int32)MP_MaterialAttributes, InputDesc.Input->Expression, InputDesc.Input->OutputIndex, MaterialAttributesValue);
+			// The consumer is the material output rather than an expression, so there is no consumer value.
+			Params.MetadataBuilder->OnConnection(Params.MaterialInterface->GetMaterial(), (int32)MP_MaterialAttributes, InputDesc.Input->Expression, InputDesc.Input->OutputIndex, MaterialAttributesValue, /*ConsumerValue*/ nullptr);
 		}
 
 		// The declared models narrowed to what this platform actually compiles.
@@ -1193,8 +1197,9 @@ struct MIR::Internal::FModuleBuilder
 			// Finally, push this connection insight.  Record it against OutputArg (not PropertyValue), which is the
 			// output after StageSwitch peeling was applied (pixel or vertex specific output).  This is the value
 			// that entry point precision analysis actually occurs on, while the original StageSwitch never gets
-			// precision markup set on it.
-			Params.MetadataBuilder->OnConnection(Params.MaterialInterface->GetMaterial(), (int32)Property, InputDesc.Input->Expression, InputDesc.Input->OutputIndex, OutputArg);
+			// precision markup set on it.  As above, the consumer is the material output, so no consumer value is
+			// available as a precision fallback.
+			Params.MetadataBuilder->OnConnection(Params.MaterialInterface->GetMaterial(), (int32)Property, InputDesc.Input->Expression, InputDesc.Input->OutputIndex, OutputArg, /*ConsumerValue*/ nullptr);
 		}
 
 		if (MaterialAttributesValue)
@@ -1504,9 +1509,33 @@ struct MIR::Internal::FModuleBuilder
 		return true;
 	}
 
+	// The value an expression produced, used as the precision fallback for the wires feeding into it: an operand that
+	// carries no precision of its own is emitted at whatever precision its consumer resolved to.  Only valid once the
+	// expression's Build() has bound its outputs.  The fallback generally applies to constants (which adopt the precision
+	// of their counterpart in a math op), and folded operations (such as adding a zero constant or multiplying by one),
+	// where the precision of the input provides no signal, due to being optimized out, and therefore similarly adopts
+	// the precision of its counterpart.
+	//
+	// An expression doesn't record which of its outputs consumed which of its inputs, so the first bound output stands
+	// in for all of them.  That's exact for the single-output nodes this typically applies to (math ops, ComponentMask,
+	// AppendVector) and an approximation for multi-output ones.
+	MIR::FValue* FindExpressionConsumerValue(UMaterialExpression* Expression)
+	{
+		for (FExpressionOutput& Output : Expression->GetOutputs())
+		{
+			MIR::FValue** ValuePtr = OutputValues.Find({ &Output, CurrentContext });
+			if (ValuePtr && *ValuePtr && !(*ValuePtr)->IsPoison())
+			{
+				return *ValuePtr;
+			}
+		}
+		return nullptr;
+	}
+
 	// Records a single connection insight for an expression input that has a built value flowing into it.
 	// Resolves through subgraph output mappings, mirroring the producer side of RequestInputValue.
-	void PushInputConnectionInsight(const UObject* InputObject, const FExpressionInput* Input, int32 InputIndex)
+	// ConsumerValue may be null, in which case a producer with no precision of its own leaves the wire unresolved.
+	void PushInputConnectionInsight(const UObject* InputObject, const FExpressionInput* Input, int32 InputIndex, const MIR::FValue* ConsumerValue)
 	{
 		const int32 OutputIndex = Input->GetConnectedOutputIndex();
 		if (OutputIndex == INDEX_NONE || !Input->Expression)
@@ -1530,7 +1559,7 @@ struct MIR::Internal::FModuleBuilder
 		MIR::FValue** ValuePtr = OutputValues.Find({ Output, Context });
 		if (ValuePtr)
 		{
-			Params.MetadataBuilder->OnConnection(InputObject, InputIndex, Input->Expression, OutputIndex, *ValuePtr);
+			Params.MetadataBuilder->OnConnection(InputObject, InputIndex, Input->Expression, OutputIndex, *ValuePtr, ConsumerValue);
 		}
 	}
 
@@ -1550,10 +1579,14 @@ struct MIR::Internal::FModuleBuilder
 			return;
 		}
 
+		// This runs after Build(), so the expression's outputs are bound and can serve as the precision fallback for
+		// any input whose own value was folded away or is a constant.
+		MIR::FValue* ConsumerValue = FindExpressionConsumerValue(Expression);
+
 		// Go over all expression inputs and emit the connection insights for those that have a value coming in.
 		for (FExpressionInputIterator It{ Expression }; It; ++It)
 		{
-			PushInputConnectionInsight(Expression, It.Input, It.Index);
+			PushInputConnectionInsight(Expression, It.Input, It.Index, ConsumerValue);
 		}
 
 		// Named Reroute Usages can reference a Declaration node without a direct input wire, so we need to treat those as
@@ -1565,7 +1598,10 @@ struct MIR::Internal::FModuleBuilder
 			if (Declaration && !RerouteDeclarationInsightsRecorded.Contains(Declaration))
 			{
 				RerouteDeclarationInsightsRecorded.Add(Declaration);
-				PushInputConnectionInsight(Declaration, &Declaration->Input, /*InputIndex*/ 0);
+
+				// The usage's output is a verbatim passthrough of the declaration's input, so the usage's value is
+				// also the consumer of that edge.
+				PushInputConnectionInsight(Declaration, &Declaration->Input, /*InputIndex*/ 0, ConsumerValue);
 			}
 		}
 	}

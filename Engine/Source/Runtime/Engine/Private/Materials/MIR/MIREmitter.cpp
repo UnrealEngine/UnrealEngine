@@ -174,6 +174,14 @@ struct FEmitter::FPrivate
 		return Emitter.MakeParameterInfo(ParameterName);
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
+
+	static void NotifyOperatorScalarized(FEmitter& Emitter, FValue* VectorResult, FValue* ScalarResult)
+	{
+		if (Emitter.MetadataBuilder)
+		{
+			Emitter.MetadataBuilder->OnOperatorScalarized(VectorResult, ScalarResult);
+		}
+	}
 };
 
 // Creates a copy of specified array using the Module allocator and returns it.
@@ -3591,7 +3599,15 @@ static FValue* TryFoldComponentwiseOperator(FEmitter& Emitter, EOperator Op, FVa
 	{
 		FValueRef SingleComponentResult = Emitter.Operator(Op, A->As<FComposite>()->GetComponents()[0], B ? B->As<FComposite>()->GetComponents()[0] : nullptr, nullptr);
 
-		return Emitter.Cast(SingleComponentResult, ResultType);
+		FValueRef VectorResult = Emitter.Cast(SingleComponentResult, ResultType);
+
+		// Record the scalarized version of the operator as the source of precision insights, so the editor attributes the operand
+		// wires to the precision the scalar operator ends up actually running at.  Editor-only bookkeeping, with no effect on the
+		// emitted value.  Without this notification, the fallback behavior of defaulting insights to consumer precision will apply,
+		// causing artifacts like material output precision incorrectly leaking onto the operator feeding it as well.
+		FEmitter::FPrivate::NotifyOperatorScalarized(Emitter, VectorResult, SingleComponentResult);
+
+		return VectorResult;
 	}
 
 	// Check that at least one component of the resulting composite value would folded.

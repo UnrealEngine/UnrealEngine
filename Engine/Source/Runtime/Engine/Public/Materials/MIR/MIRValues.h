@@ -363,6 +363,15 @@ FInstruction* AsInstruction(FValue* Value);
 // If specified value is not null, it tries to cast this value to an instruction and returns it. Otherwise, it returns null.
 const FInstruction* AsInstruction(const FValue* Value);
 
+// Whether a consumer pushes its own resolved precision (EValueFlags::Analysis_Half) down onto its operands.
+//
+// Most values do: an operand with no precision of its own -- a constant, or something the emitter folded away before
+// analysis -- is emitted at whatever precision its consumer resolved to.  Texture reads are the exception.  They define
+// their result precision through the sample function they call rather than through their operands, and their float UV
+// operands address a texture rather than feed math, and are full precision in every TextureSampleFunctions.ush
+// overload regardless of what the read itself resolved to.
+UE_API bool ConsumerImposesPrecisionOnOperands(const FValue* Consumer);
+
 template <EValueKind TTypeKind>
 struct TValue : FValue
 {
