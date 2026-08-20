@@ -10,7 +10,7 @@
 
 // Aged large-alloc cache: cached blocks idle longer than GCachedOSPageAllocatorTrimTime are returned to the OS on Trim (<=0 = off).
 #ifndef UE_DEFAULT_GCachedOSPageAllocatorTrimTime
-#	define UE_DEFAULT_GCachedOSPageAllocatorTrimTime 2
+#	define UE_DEFAULT_GCachedOSPageAllocatorTrimTime -1
 #endif
 
 #if UE_MBC_ALLOW_RUNTIME_TWEAKING
