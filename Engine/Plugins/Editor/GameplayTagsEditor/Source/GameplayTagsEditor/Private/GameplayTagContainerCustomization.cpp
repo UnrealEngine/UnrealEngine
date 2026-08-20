@@ -44,7 +44,19 @@ void FGameplayTagContainerCustomization::CustomizeHeader(TSharedRef<IPropertyHan
 	
 	FGameplayTagContainer CurrentTagContainer;
 	CurrentTagContainer.FromExportString(CurrentValue);
-	bool bHasValidCategories = CurrentTagContainer.IsEmpty() || MetaDataCategories.IsEmpty() || CurrentTagContainer.HasAll(MetaDataCategories);
+	bool bHasValidCategories = CurrentTagContainer.IsEmpty() || MetaDataCategories.IsEmpty();
+	if (!bHasValidCategories)
+	{
+		bHasValidCategories = true;
+		for (const FGameplayTag& Tag : CurrentTagContainer)
+		{
+			if (!Tag.MatchesAny(MetaDataCategories))
+			{
+				bHasValidCategories = false;
+				break;
+			}
+		}
+	}
 
 	HeaderRow
 		.FilterString(FText::AsCultureInvariant(CurrentTagContainer.ToStringSimple()))
