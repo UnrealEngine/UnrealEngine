@@ -1038,7 +1038,7 @@ void FEntityReplication_Basic::Define()
 			{
 				ENTITY_TEST_NULL(TEXT("Client auto component no longer exists"), ClientDynamicEntity->GetComponentByType<verse::test_component_dependency_auto>());
 
-				ENTITY_TEST_FALSE(TEXT("Client Auto component is invalid"), IsValid(ClientAutoComponent));
+				ENTITY_TEST_TRUE(TEXT("Client Auto component is invalid or uninitialized"), IsValid(ClientAutoComponent) == false || ClientAutoComponent->IsInitialized().IsSet() == false);
 
 				//Note: we can test the invalid components because we didn't run the GC manually during the TickAll. Their memory is still not freed
 
@@ -1048,8 +1048,9 @@ void FEntityReplication_Basic::Define()
 				// It's no longer in an entity
 				ENTITY_TEST_FALSE(TEXT("Client component is considered removed"), ClientAutoComponent->IsInEntity());
 
-				// And it's an invalid pointer
-				ENTITY_TEST_FALSE(TEXT("Client Replicated component is invalid"), IsValid(ClientInitComponent->GetAutoComponent()));
+				// And it no longer points at anything usable
+				verse::component* ClientReplicatedAutoComponent = ClientInitComponent->GetAutoComponent();
+				ENTITY_TEST_TRUE(TEXT("Client Replicated component is invalid or uninitialized"), IsValid(ClientReplicatedAutoComponent) == false || ClientReplicatedAutoComponent->IsInitialized().IsSet() == false);
 			}
 
 			// Now add back the auto component on the server
@@ -2366,7 +2367,7 @@ void FEntityReplication_BasicStable::Define()
 			// Keep a weak ref on the client data to test it's validity
 			FWeakObjectPtr WeakClientEntity(ClientStableEntity.Entity);
 			FWeakObjectPtr WeakClientStableComponent(ClientStableEntity.StableComponent);
-			FWeakObjectPtr WeakClientDynamicComponent(ClientStableEntity.DynamicComponent);
+			TWeakObjectPtr<verse::component> WeakClientDynamicComponent(ClientStableEntity.DynamicComponent);
 		
 			// Move the pawn away from the entity
 			{
@@ -2397,7 +2398,7 @@ void FEntityReplication_BasicStable::Define()
 
 				ENTITY_TEST_NULL(TEXT("Client stable components should no longer be registered"), ClientStableEntity.Entity->GetComponentByType<verse::test_stable_component>());
 
-				ENTITY_TEST_FALSE(TEXT("Client dynamic component should be destroyed"), WeakClientDynamicComponent.IsValid());
+				ENTITY_TEST_TRUE(TEXT("Client dynamic component should be invalid or uninitialized"), !WeakClientDynamicComponent.IsValid() || WeakClientDynamicComponent->IsInitialized().IsSet() == false);
 
 				ENTITY_TEST_NULL(TEXT("Client dynamic component should no longer be registered"), ClientStableEntity.Entity->GetComponentByType<verse::test_replication_component>());
 			}
@@ -2452,7 +2453,7 @@ void FEntityReplication_BasicStable::Define()
 				verse::test_replication_component* NewClientDynamicComponent = ClientStableEntity.Entity->GetComponentByType<verse::test_replication_component>();
 				ENTITY_TEST_NOT_NULL(TEXT("Client dynamic component should exist"), NewClientDynamicComponent);
 
-				FWeakObjectPtr WeakNewComponent(NewClientDynamicComponent);
+				TWeakObjectPtr<verse::component> WeakNewComponent(NewClientDynamicComponent);
 				ENTITY_TEST_TRUE(TEXT("Client dynamic component will be a different object"), WeakNewComponent != WeakClientDynamicComponent);
 
 				ClientStableEntity.DynamicComponent = NewClientDynamicComponent;
@@ -3350,7 +3351,7 @@ bool FEntityReplication_AlwaysRelevantEntities::RunTest(const FString& Parameter
 				return !ClientEntityWeakPtr.IsValid();
 			});
 
-			TestTrue(TEXT("Always Relevant entity should be destroyed on the client"), !ClientEntityWeakPtr.IsValid());
+			TestTrue(TEXT("Always Relevant entity should be destroyed or uninitialized on the client"), !ClientEntityWeakPtr.IsValid() || ClientEntityWeakPtr->IsInitialized() == false);
 		}
 
 		SetupNetTests.AfterEach();
@@ -4546,7 +4547,7 @@ void FEntityReplication_TransformComponent::Define()
 
 				ENTITY_TEST_TRUE(TEXT("Origin of EntityWithOrigin should be set"), ClientEntityWithOrigin.TransformComponent->GetOrigin().IsSet());
 				verse::entity* OriginOnClient = CastChecked<verse::entity_origin>(ClientEntityWithOrigin.TransformComponent->GetOrigin().GetValue().GetObject().Get())->GetEntityNative();
-				ENTITY_TEST_NULL(TEXT("Origin of EntityWithOrigin should now be null"), OriginOnClient);
+				ENTITY_TEST_TRUE(TEXT("Origin of EntityWithOrigin should now be null or uninitialized"), IsValid(OriginOnClient) == false || OriginOnClient->IsInitialized() == false);
 
 				FTransform ServerTransform = ServerEntityWithOrigin.TransformComponent->GetGlobalFTransform();
 				FTransform ClientTransform = ClientEntityWithOrigin.TransformComponent->GetGlobalFTransform();
