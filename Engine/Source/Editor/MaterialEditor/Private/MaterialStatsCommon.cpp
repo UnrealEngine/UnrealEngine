@@ -441,13 +441,20 @@ void FMaterialStatsUtils::GetRepresentativeShaderTypesAndDescriptions(TMap<FName
 }
 
 #if WITH_EDITORONLY_DATA
-// Returns the specified array of shader statistics as string. Each entry begins with a newline character '\n'.
+// Returns the specified array of shader statistics as string, with entries separated by '\n' (not led by one).
 static FString GenericShaderStatsToString(const TArray<FGenericShaderStat>& Statistics)
 {
 	TStringBuilder<2048> StatisticsStrBuilder;
+	bool bFirstStat = true;
 	for (const FGenericShaderStat& Stat : Statistics)
 	{
-		StatisticsStrBuilder << "\n" << Stat.StatName << ": ";
+		if (!bFirstStat)
+		{
+			StatisticsStrBuilder << "\n";
+		}
+		bFirstStat = false;
+
+		StatisticsStrBuilder << Stat.StatName << ": ";
 		Visit([&StatisticsStrBuilder](auto& StoredValue)
  		{
 			StatisticsStrBuilder << StoredValue;
@@ -587,10 +594,15 @@ void FMaterialStatsUtils::ExtractMatertialStatsInfo(EShaderPlatform ShaderPlatfo
 	{
 		FShaderStatsInfo::FContent Content;
 
-		Content.StrDescription = ShaderInstructionInfo[InstructionIndex].InstructionCount > 0 ? FString::Printf(TEXT("%u"), ShaderInstructionInfo[InstructionIndex].InstructionCount) : TEXT("n/a");
-		Content.StrDescriptionLong = ShaderInstructionInfo[InstructionIndex].InstructionCount > 0 ?
-			FString::Printf(TEXT("%s: %u instructions\nStats: %s"), *ShaderInstructionInfo[InstructionIndex].ShaderDescription, ShaderInstructionInfo[InstructionIndex].InstructionCount, *ShaderInstructionInfo[InstructionIndex].ShaderStatisticsString) :
-			TEXT("Offline shader compiler not available or an error was encountered!");
+		const bool bHasInstructionCount = ShaderInstructionInfo[InstructionIndex].InstructionCount > 0;
+
+		Content.StrDescription = bHasInstructionCount ? FString::Printf(TEXT("%u"), ShaderInstructionInfo[InstructionIndex].InstructionCount) : TEXT("n/a");
+
+		// A shader format may report no instruction count even for a fully successful compile; the platform
+		// statistics live in their own row (GenericShaderStatistics below), so this failure is not one either.
+		Content.StrDescriptionLong = bHasInstructionCount ?
+			FString::Printf(TEXT("%u instructions"), ShaderInstructionInfo[InstructionIndex].InstructionCount) :
+			FString(TEXT("instruction count unavailable (not reported by this shader format, or the offline shader compiler is missing)"));
 
 		OutInfo.ShaderInstructionCount.Add(ShaderInstructionInfo[InstructionIndex].ShaderType, Content);
 

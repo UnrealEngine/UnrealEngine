@@ -211,32 +211,19 @@ FText FShaderPlatformSettings::GetShaderCountText(const EMaterialQualityLevel::T
 	);
 }
 
-/** returns all shaders' stats concatenated together*/
-FString FShaderPlatformSettings::GetShadersStats() const
+/** appends one statistic to the copied stats text, ignoring statistics that were never filled in */
+static void AppendShaderStatsEntry(FString& OutStats, const FString& StatDescription)
 {
-	static FString ExtraLine("---------------------------------------------\n");
-	FString ShadersStats;
-	for (const FPlatformData& LevelData : PlatformData)
+	if (StatDescription.IsEmpty())
 	{
-		for (int32 ShaderType = 0; ShaderType < (int32)ERepresentativeShader::Num; ++ShaderType)
-		{
-			for (const FInstanceData& InstanceData : LevelData.Instances)
-			{
-				if (InstanceData.ShaderStatsInfo.ShaderInstructionCount.IsEmpty())
-				{
-					continue;
-				}
-				
-				if (auto* Count = InstanceData.ShaderStatsInfo.ShaderInstructionCount.Find((ERepresentativeShader)ShaderType))
-				{
-					ShadersStats += FString("\n") + ExtraLine + FMaterialStatsUtils::RepresentativeShaderTypeToString((ERepresentativeShader)ShaderType);
-					ShadersStats += Count->StrDescriptionLong;
-				}
-			}
-		}
+		return;
 	}
-	
-	return ShadersStats;
+
+	OutStats += StatDescription;
+	if (!StatDescription.EndsWith(TEXT("\n"), ESearchCase::CaseSensitive))
+	{
+		OutStats += TEXT("\n");
+	}
 }
 
 void FShaderPlatformSettings::AllocateMaterialResources()
@@ -887,20 +874,113 @@ FText FMaterialStats::GetShaderCountText(const EShaderPlatform PlatformID, const
 	return (*Entry)->GetShaderCountText(QualityType, InstanceIndex);
 }
 
+/** builds one row's label out of whichever of the grid's fixed descriptor columns are non-empty for that row */
+static FString GetGridRowLabel(const TSharedPtr<FMaterialStatsGrid>& Grid, const int32 RowID)
+{
+	static const FName LabelColumns[] = { FMaterialStatsGrid::DescriptorColumnName, FMaterialStatsGrid::ShaderColumnName, FMaterialStatsGrid::ShaderStatisticColumnName };
+
+	FString Label;
+	for (const FName& ColumnName : LabelColumns)
+	{
+		const TSharedPtr<FGridCell> Cell = Grid->GetCell(RowID, ColumnName);
+		const FString Content = Cell.IsValid() ? Cell->GetCellContentLong() : FString();
+		if (!Content.IsEmpty())
+		{
+			AppendShaderStatsEntry(Label, Content);
+		}
+	}
+
+	return Label;
+}
+
+/** returns all shaders' stats concatenated together, sourced from the same grid the UI displays */
 FString FMaterialStats::GetShadersStats() const
 {
-	static FString ExtraLine("=============================================\n");
+	static const FString GroupSeparator(TEXT("=============================================\n"));
+	static const FString RowSeparator(TEXT("---------------------------------------------\n"));
+
+	if (!StatsGrid.IsValid())
+	{
+		return FString();
+	}
+
+	const TArray<TSharedPtr<int32>>& RowIDs = *StatsGrid->GetGridRowIDs();
+
 	FString ShadersStats;
-	int Index = 0; 
+	int32 PlatformIndex = 0;
+
 	for (const auto& MapEntry : ShaderPlatformStatsDB)
 	{
 		TSharedPtr<FShaderPlatformSettings> PlatformPtr = MapEntry.Value;
-		FString PlatformShadersStats = PlatformPtr->GetShadersStats();
-		if (PlatformShadersStats.Len())
+
+		// The database holds every known platform; only those enabled in the grid have been analyzed.
+		if (!PlatformPtr.IsValid() || !PlatformPtr->IsPresentInGrid())
 		{
-			ShadersStats += (Index ? FString("\n\n") : FString("")) + ExtraLine + ExtraLine + PlatformPtr->GetPlatformName().GetPlainNameString();
-			ShadersStats += PlatformShadersStats;
-			++Index;
+			continue;
+		}
+
+		FString PlatformStats;
+
+		for (int32 QualityLevelIndex = 0; QualityLevelIndex < EMaterialQualityLevel::Num; ++QualityLevelIndex)
+		{
+			const EMaterialQualityLevel::Type QualityLevel = (EMaterialQualityLevel::Type)QualityLevelIndex;
+
+			// Unselected quality levels are neither compiled nor shown in the grid, so their stats are stale or absent.
+			if (!bArrStatsQualitySelector[QualityLevelIndex])
+			{
+				continue;
+			}
+
+			const int32 NumInstances = PlatformPtr->GetPlatformData(QualityLevel).Instances.Num();
+			for (int32 InstanceIndex = 0; InstanceIndex < NumInstances; ++InstanceIndex)
+			{
+				const FName ColumnName = FMaterialStatsGrid::MakePlatformColumnName(PlatformPtr, QualityLevel, InstanceIndex);
+
+				FString InstanceStats;
+				for (const TSharedPtr<int32>& RowIDPtr : RowIDs)
+				{
+					if (!RowIDPtr.IsValid())
+					{
+						continue;
+					}
+
+					const int32 RowID = *RowIDPtr;
+					const TSharedPtr<FGridCell> ValueCell = StatsGrid->GetCell(RowID, ColumnName);
+					const FString ValueContent = ValueCell.IsValid() ? ValueCell->GetCellContentLong() : FString();
+					if (ValueContent.IsEmpty())
+					{
+						continue;
+					}
+
+					const FString Label = GetGridRowLabel(StatsGrid, RowID);
+
+					InstanceStats += RowSeparator;
+					InstanceStats += Label;
+					AppendShaderStatsEntry(InstanceStats, ValueContent);
+				}
+
+				// Compile errors are never shown as a grid row (only as an icon on the offending cell), so they
+				// have to be read directly rather than picked up while walking the grid like everything else.
+				const FString& ShaderErrors = PlatformPtr->GetInstanceData(QualityLevel, InstanceIndex).ShaderStatsInfo.StrShaderErrors;
+				if (!ShaderErrors.IsEmpty())
+				{
+					InstanceStats += RowSeparator;
+					AppendShaderStatsEntry(InstanceStats, ShaderErrors);
+				}
+
+				if (!InstanceStats.IsEmpty())
+				{
+					PlatformStats += TEXT("\n");
+					PlatformStats += InstanceStats;
+				}
+			}
+		}
+
+		if (!PlatformStats.IsEmpty())
+		{
+			ShadersStats += (PlatformIndex ? FString(TEXT("\n\n")) : FString()) + GroupSeparator + GroupSeparator + PlatformPtr->GetPlatformName().GetPlainNameString();
+			ShadersStats += PlatformStats;
+			++PlatformIndex;
 		}
 	}
 

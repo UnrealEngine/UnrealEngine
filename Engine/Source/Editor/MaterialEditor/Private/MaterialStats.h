@@ -290,9 +290,6 @@ public:
 	/** returns the number of shaders in this material w/o compiling shaders */
 	FText GetShaderCountText(const EMaterialQualityLevel::Type QualityType, const int32 InstanceIndex);
 
-	/** returns all shaders' stats concatenated together*/
-	FString GetShadersStats() const;
-
 	/** call this whenever the analyzed material or material instance is changed */
 	void SetMaterial(UMaterial *InBaseMaterial, UMaterialInstance *InBaseMaterialInstance, const TArray<TObjectPtr<UMaterialInstance>>& InDerivedMaterialInstances);
 
