@@ -2,6 +2,7 @@
 
 #include "OnlineSubsystemUtilsModule.h"
 #include "Online.h"
+#include "OnlineSubsystemNames.h"
 #include "OnlineSubsystemUtils.h"
 #include "OnlineServicesEngineUtilsImpl.h"
 #include "OnlineDelegates.h"
@@ -28,7 +29,15 @@ static bool HasAuthCommandLineStatic()
 #if WITH_EDITOR
 static bool IsAnyLocalUserLoggedIn()
 {
-	IOnlineIdentityPtr Identity = Online::GetIdentityInterface();
+	IOnlineSubsystem* DefaultSubsystem = IOnlineSubsystem::Get();
+
+	// The null subsystem reports LoggedIn for its auto-created local users; that is not a live login worth preserving.
+	if (DefaultSubsystem == nullptr || DefaultSubsystem->GetSubsystemName() == NULL_SUBSYSTEM)
+	{
+		return false;
+	}
+
+	IOnlineIdentityPtr Identity = DefaultSubsystem->GetIdentityInterface();
 
 	if (!Identity.IsValid())
 	{
