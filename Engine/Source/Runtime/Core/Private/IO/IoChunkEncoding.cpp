@@ -462,12 +462,44 @@ FIoChunkBlockDecodeResult FIoChunkEncoding::DecodeBlock(const FIoChunkBlockDecod
 
 	if (Params.BlockHash.IsEmpty() == false)
 	{
-		check(Params.HashFunction == EIoSignatureHashFunction::Sha1);
-		FSHAHash ShaHash;
-		FSHA1::HashBuffer(EncodedBlock.GetData(), AlignedEncodedSize, ShaHash.Hash);
-		FMemoryView BlockHash(ShaHash.Hash, sizeof(ShaHash.Hash));
+		FSHAHash	ShaHash;
+		FIoHash		IoHash;
+		FMemoryView	ComputedHash;
 
-		if (0 != Params.BlockHash.CompareBytes(BlockHash))
+		switch (Params.HashFunction)
+		{
+		case EIoSignatureHashFunction::Sha1:
+			FSHA1::HashBuffer(EncodedBlock.GetData(), AlignedEncodedSize, ShaHash.Hash);
+			ComputedHash = MakeMemoryView(ShaHash.Hash, sizeof(ShaHash.Hash));
+			break;
+
+		case EIoSignatureHashFunction::IoHash:
+			// Any number of leading bytes up to the size of FIoHash may be compared
+			if (Params.BlockHash.GetSize() < sizeof(FIoBlockHash) || Params.BlockHash.GetSize() > sizeof(FIoHash::ByteArray))
+			{
+				UE_LOGF(LogIoDispatcher, Warning, "Invalid block hash size '%" UINT64_FMT "', expected '%" UINT64_FMT "' to '%" UINT64_FMT "' bytes",
+					Params.BlockHash.GetSize(), uint64(sizeof(FIoBlockHash)), uint64(sizeof(FIoHash::ByteArray)));
+
+				return FIoChunkBlockDecodeResult
+				{
+					.ErrorCode = EIoErrorCode::InvalidParameter
+				};
+			}
+
+			IoHash			= FIoHash::HashBuffer(EncodedBlock.GetData(), AlignedEncodedSize);
+			ComputedHash	= MakeMemoryView(IoHash.GetBytes(), Params.BlockHash.GetSize());
+			break;
+
+		default:
+			UE_LOGF(LogIoDispatcher, Warning, "Unknown signature hash function '%u'", uint32(Params.HashFunction));
+
+			return FIoChunkBlockDecodeResult
+			{
+				.ErrorCode = EIoErrorCode::InvalidParameter
+			};
+		}
+
+		if (0 != Params.BlockHash.CompareBytes(ComputedHash))
 		{
 			return FIoChunkBlockDecodeResult
 			{

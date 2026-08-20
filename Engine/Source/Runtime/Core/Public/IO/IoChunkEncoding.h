@@ -52,7 +52,8 @@ ENUM_CLASS_FLAGS(EIoDecodeFlags);
 /** List of supported signature hash functions used when decoding an I/O store chunk block. */
 enum class EIoSignatureHashFunction : uint8
 {
-	Sha1
+	Sha1,
+	IoHash
 };
 
 /** Parameters for decoding a single I/O store chunk block. */
