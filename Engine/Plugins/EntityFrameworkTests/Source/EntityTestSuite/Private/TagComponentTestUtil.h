@@ -9,6 +9,7 @@
 #include "EntityTagFunctions.h"
 #include "SimulationEntity.h"
 #include "TagKey.h"
+#include "VerseContentScope.h"
 #include "VerseTagsTestUtil.h"
 
 #if WITH_AUTOMATION_WORKER
