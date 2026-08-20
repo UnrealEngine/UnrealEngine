@@ -8,9 +8,9 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "PersonaModule.h"
-#include "PropertyCustomizationHelpers.h"
 #include "SPositiveActionButton.h"
 #include "ScopedTransaction.h"
+#include "UAF/AbstractSkeleton/SAttributeTypeComboBox.h"
 #include "UAF/AbstractSkeleton/Sets/SetDragDrop.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 #include "ToolMenus.h"
@@ -169,22 +169,25 @@ namespace UE::UAF::Editor
 			else if (ColumnName == ColumnId_AttributeType)
 			{
 				return SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					.Padding(2, 2)
-					[
-						SNew(SStructPropertyEntryBox)
-							.AllowNone(false)
-							.SelectedStruct_Lambda([this]()
-								{
-									return Item->Attribute.GetType();
-								})
-							.OnSetStruct_Lambda([this](const UScriptStruct* InNewAttributeType)
-								{
-									OnAttributeTypeChanged.ExecuteIfBound(InNewAttributeType);
-								})
-					];
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(2, 2)
+				[
+					SNew(SAttributeTypeComboBox)
+					.IncludeFlags(EIncludeValueMapTypesFlag::Bound)
+					.SelectedType_Lambda([this]()
+					{
+						return Item->Attribute.GetType();
+					})
+					.OnTypeSelected_Lambda([this](const UScriptStruct* InNewAttributeType)
+					{
+						if (InNewAttributeType)
+						{
+							OnAttributeTypeChanged.ExecuteIfBound(InNewAttributeType);
+						}
+					})
+				];
 			}
 			else 
 			{
