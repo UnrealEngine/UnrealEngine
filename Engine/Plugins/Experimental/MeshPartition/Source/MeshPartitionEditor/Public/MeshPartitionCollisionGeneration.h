@@ -19,6 +19,18 @@ namespace UE::MeshPartition::Collision
 		QEM
 	};
 
+	// How different collision accuracy scale factors (from weight maps and surface normals) should be combined
+	UENUM()
+	enum class EAccuracyScaleCombine
+	{
+		// Use whichever scale asks for more accuracy
+		MostAccurate,
+		// Use whichever scale asks for less accuracy
+		LeastAccurate,
+		// Multiply the two, so they compound
+		Multiply
+	};
+
 	USTRUCT()
 	struct FCollisionSimplificationSettings
 	{
@@ -58,7 +70,7 @@ namespace UE::MeshPartition::Collision
 		UPROPERTY(EditAnywhere, Category = "Simplification", meta = (Units = "cm", EditCondition = "SimplifyMethod==ECollisionSimplificationMethod::QEM && bOverrideErrorToleranceBelowWorldZ"))
 		float WorldZThreshold = 0.f;
 
-		// Override geometric error tolerance applied below WorldZThreshold. Note ScaleAccuracyViaNormal settings do not apply to this overridden value.
+		// Override geometric error tolerance applied below WorldZThreshold. Scaled by density weight channel, but not ScaleAccuracyViaNormal settings.
 		UPROPERTY(EditAnywhere, Category = "Simplification", meta = (Units = "cm", ClampMin = 0, EditCondition = "SimplifyMethod==ECollisionSimplificationMethod::QEM && bOverrideErrorToleranceBelowWorldZ"))
 		float ErrorToleranceBelowWorldZ = 50.f;
 
@@ -87,6 +99,41 @@ namespace UE::MeshPartition::Collision
 		UPROPERTY(EditAnywhere, Category = "Simplification|ScaleAccuracy", meta = (EditCondition = "bScaleAccuracyViaNormal"))
 		FVector3d ScaleAccuracyNormalDirection = FVector(0., 0., 1.);
 
+
+		// Whether to scale the requested collision accuracy (error tolerance or edge length) by the weights of a channel
+		UPROPERTY(EditAnywhere, Category = "Simplification")
+		bool bUseDensityWeightChannel = false;
+
+		// Channel whose weights drive the collision density
+		UPROPERTY(EditAnywhere, Category = "Simplification|DensityWeightChannel", meta = (EditCondition = "bUseDensityWeightChannel", NoResetToDefault))
+		FName DensityWeightChannelName;
+
+		// Accuracy scale where the channel weight is 0; values above 1 increase accuracy and less than 1 decrease
+		UPROPERTY(EditAnywhere, Category = "Simplification|DensityWeightChannel", meta = (EditCondition = "bUseDensityWeightChannel", ClampMin = 0.01, UIMin = "0.25", UIMax = "4.0"))
+		float AccuracyScaleAtZeroWeight = 1.f;
+
+		// Accuracy scale where the channel weight is 1, interpolated linearly from AccuracyScaleAtZeroWeight
+		UPROPERTY(EditAnywhere, Category = "Simplification|DensityWeightChannel", meta = (EditCondition = "bUseDensityWeightChannel", ClampMin = 0.01, UIMin = "0.25", UIMax = "4.0"))
+		float AccuracyScaleAtFullWeight = 2.f;
+
+		// How this channel's accuracy scale resolves against the normal-based one. No effect unless a normal-based scale is also active.
+		UPROPERTY(EditAnywhere, Category = "Simplification|DensityWeightChannel", meta = (EditCondition = "bUseDensityWeightChannel"))
+		EAccuracyScaleCombine CombineWithNormalScale = EAccuracyScaleCombine::MostAccurate;
+
+		// Whether the channel is set to something that would actually change the result
+		bool HasDensityWeightEffect() const
+		{
+			return bUseDensityWeightChannel && (AccuracyScaleAtZeroWeight != 1.f || AccuracyScaleAtFullWeight != 1.f);
+		}
+
+		// Accuracy scale requested by a single vertex weight
+		float GetAccuracyScaleForWeight(float InWeight) const
+		{
+			const float Scale = FMath::Lerp(AccuracyScaleAtZeroWeight, AccuracyScaleAtFullWeight, FMath::Clamp(InWeight, 0.f, 1.f));
+			// Scale must be above zero; negative tolerance would disable tolerance in simplifier
+			return FMath::Max(Scale, UE_KINDA_SMALL_NUMBER);
+		}
+
 		#if WITH_EDITOR
 		void MESHPARTITIONEDITOR_API GatherDependencies(MeshPartition::IDependencyInterface& Dependencies) const;
 		#endif
@@ -112,5 +159,5 @@ namespace UE::MeshPartition::Collision
 		FTransform LocalToWorld = FTransform::Identity;
 	};
 
-	void ConvertMeshToCollisionData(const FMeshData& Mesh, FMeshPartitionCollisionData& CollisionData, const FMeshToCollisionSettings& Settings);
+	void MESHPARTITIONEDITOR_API ConvertMeshToCollisionData(const FMeshData& Mesh, FMeshPartitionCollisionData& CollisionData, const FMeshToCollisionSettings& Settings);
 } // namespace UE::MeshPartition::Collision

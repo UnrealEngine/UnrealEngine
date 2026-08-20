@@ -2,6 +2,7 @@
 
 #include "MeshPartitionCollisionGeneration.h"
 
+#include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "DynamicMesh/Operations/MergeCoincidentMeshEdges.h"
 #include "IndexTypes.h"
@@ -19,6 +20,162 @@
 
 namespace UE::MeshPartitionCollisionGenerationLocals
 {
+	using EAccuracyScaleCombine = UE::MeshPartition::Collision::EAccuracyScaleCombine;
+
+	// Combine the enabled normal and weight scales, discarding disabled scales. Returns 1 if both disabled.
+	double CombineAccuracyScales(double NormalScale, bool bNormalEnabled, double WeightScale, bool bWeightEnabled, EAccuracyScaleCombine CombineMode)
+	{
+		if (!bNormalEnabled)
+		{
+			return bWeightEnabled ? WeightScale : 1.;
+		}
+		if (!bWeightEnabled)
+		{
+			return NormalScale;
+		}
+
+		switch (CombineMode)
+		{
+		case EAccuracyScaleCombine::LeastAccurate:
+			return FMath::Min(NormalScale, WeightScale);
+		case EAccuracyScaleCombine::Multiply:
+			return NormalScale * WeightScale;
+		default:
+			return FMath::Max(NormalScale, WeightScale);
+		}
+	}
+
+	double CosDegrees(float AngleDeg)
+	{
+		return (double)FMath::Cos(FMath::DegreesToRadians(AngleDeg));
+	}
+
+	// Helper for scaling collision accuracy based on surface normal alignment
+	struct FNormalAccuracyScale
+	{
+		bool bEnabled = false;
+		double MaxScale = 1.;
+		FVector3f AlignNormal = FVector3f::UnitZ();
+		FVector2d AlignmentRange = FVector2d::Zero();
+
+		FNormalAccuracyScale(const UE::MeshPartition::Collision::FCollisionSimplificationSettings& Settings)
+			: bEnabled(Settings.bScaleAccuracyViaNormal)
+		{
+			if (bEnabled)
+			{
+				MaxScale = Settings.LocalAccuracyScale;
+				AlignNormal = (FVector3f)Settings.ScaleAccuracyNormalDirection;
+				if (!UE::Geometry::Normalize(AlignNormal))
+				{
+					AlignNormal = FVector3f::UnitZ();
+				}
+				AlignmentRange = FVector2d(CosDegrees(Settings.ScaleFromMaxNormalAngle), CosDegrees(Settings.ScaleToMinNormalAngle));
+			}
+		}
+
+		double Get(const FVector3f& Normal) const
+		{
+			return FMath::GetMappedRangeValueClamped<double>(AlignmentRange, { 1., MaxScale }, Normal | AlignNormal);
+		}
+
+		// for a candidate edge, the better-aligned of its two ends decides
+		double Get(const FVector3f& NormalA, const FVector3f& NormalB) const
+		{
+			return FMath::GetMappedRangeValueClamped<double>(AlignmentRange, { 1., MaxScale }, FMath::Max(NormalA | AlignNormal, NormalB | AlignNormal));
+		}
+	};
+
+	// Helper for managing the different collision accuracy scale factors (normal, weight, below-Z-override)
+	struct FAccuracyScales
+	{
+		FAccuracyScales(const UE::Geometry::FDynamicMesh3& EditMesh,
+			const UE::MeshPartition::Collision::FCollisionSimplificationSettings& InSettings, const FTransform& InLocalToWorld)
+			: Settings(InSettings)
+			, LocalToWorld(InLocalToWorld)
+			, NormalScale(InSettings)
+		{
+			using namespace UE::Geometry;
+
+			if (Settings.HasDensityWeightEffect() && EditMesh.HasAttributes())
+			{
+				const FDynamicMeshAttributeSet* Attributes = EditMesh.Attributes();
+				for (int32 Idx = 0; Idx < Attributes->NumWeightLayers(); ++Idx)
+				{
+					if (Attributes->GetWeightLayer(Idx)->GetName() == Settings.DensityWeightChannelName)
+					{
+						WeightLayer = Attributes->GetWeightLayer(Idx);
+						break;
+					}
+				}
+			}
+
+			if (Settings.bOverrideErrorToleranceBelowWorldZ && Settings.ErrorTolerance > 0.f && Settings.ErrorToleranceBelowWorldZ > 0.f)
+			{
+				bOverrideBelowWorldZ = true;
+				// scales measured error, so below Z the effective tolerance = ErrorTolerance / OverrideScale = ErrorToleranceBelowWorldZ
+				OverrideScale = (double)Settings.ErrorTolerance / (double)Settings.ErrorToleranceBelowWorldZ;
+			}
+		}
+
+		bool HasLocalScale() const
+		{
+			return NormalScale.bEnabled || WeightLayer != nullptr;
+		}
+
+		bool HasGeometricErrorScale() const
+		{
+			return HasLocalScale() || bOverrideBelowWorldZ;
+		}
+
+		// Scaling for the measured edge length
+		double GetLocalScale(const UE::Geometry::FDynamicMesh3& Mesh, int32 VA, int32 VB) const
+		{
+			const bool bHasWeightScale = WeightLayer != nullptr;
+			const double ScaleFromWeight = bHasWeightScale ? GetWeightScale(VA, VB) : 1.;
+			const double ScaleFromNormal = NormalScale.bEnabled ? NormalScale.Get(Mesh.GetVertexNormal(VA), Mesh.GetVertexNormal(VB)) : 1.;
+			return CombineAccuracyScales(ScaleFromNormal, NormalScale.bEnabled, ScaleFromWeight, bHasWeightScale, Settings.CombineWithNormalScale);
+		}
+
+		// Scaling for the measured geometric error; combines GetLocalScale and the below-Z override
+		double GetGeometricErrorScale(const UE::Geometry::FDynamicMesh3& Mesh, int32 VA, int32 VB) const
+		{
+			if (bOverrideBelowWorldZ && IsEdgeBelowWorldZ(Mesh, VA, VB))
+			{
+				// Weights directly scale the override tolerance (ie treats it as a new baseline; does not use CombineWithNormalScale)
+				return OverrideScale * (WeightLayer ? GetWeightScale(VA, VB) : 1.);
+			}
+			return GetLocalScale(Mesh, VA, VB);
+		}
+
+	private:
+		double GetWeightScale(int32 VA, int32 VB) const
+		{
+			float WeightA = 0.f;
+			float WeightB = 0.f;
+			WeightLayer->GetValue(VA, &WeightA);
+			WeightLayer->GetValue(VB, &WeightB);
+			// favor the endpoint asking for more accuracy
+			return FMath::Max(Settings.GetAccuracyScaleForWeight(WeightA), Settings.GetAccuracyScaleForWeight(WeightB));
+		}
+
+		bool IsEdgeBelowWorldZ(const UE::Geometry::FDynamicMesh3& Mesh, int32 VA, int32 VB) const
+		{
+			const double Threshold = (double)Settings.WorldZThreshold;
+			return LocalToWorld.TransformPosition(Mesh.GetVertex(VA)).Z < Threshold
+				&& LocalToWorld.TransformPosition(Mesh.GetVertex(VB)).Z < Threshold;
+		}
+
+		const UE::MeshPartition::Collision::FCollisionSimplificationSettings& Settings;
+		FTransform LocalToWorld;
+		FNormalAccuracyScale NormalScale;
+
+		// null when the channel is off, inert, or its layer is not on the mesh
+		const UE::Geometry::FDynamicMeshWeightAttribute* WeightLayer = nullptr;
+
+		bool bOverrideBelowWorldZ = false;
+		double OverrideScale = 1.;
+	};
+
 	// struct to organize additional QEM simplifier configuration that is not currently exposed to the user
 	struct FQEMSimplifyMeshOptions
 	{
@@ -43,12 +200,11 @@ namespace UE::MeshPartitionCollisionGenerationLocals
 
 		FQEMSimplifyMeshOptions QEMOptions;
 
-		// we need attributes for material IDs (if present), but can clear other attributes
+		// UVs and normals are unused here
 		if (EditMesh.HasAttributes())
 		{
 			EditMesh.Attributes()->SetNumUVLayers(0);
 			EditMesh.Attributes()->SetNumNormalLayers(0);
-			EditMesh.Attributes()->SetNumWeightLayers(0);
 		}
 
 		// undo splitting done by uv layout
@@ -109,58 +265,30 @@ namespace UE::MeshPartitionCollisionGenerationLocals
 		}
 		Simplifier.RegularizeWeight = .0000001;
 
-		// Scale error measure w/ the normal Z-alignment
-		auto CosDegrees = [](float AngleDeg) -> double { return (double)FMath::Cos(FMath::DegreesToRadians(AngleDeg)); };
-		TFunction<double(const FDynamicMesh3&, int VertexA, int VertexB)> CustomScaleF = nullptr;
-		if (SimplifySettings.bScaleAccuracyViaNormal)
-		{
-			FVector3f AlignNormal = (FVector3f)SimplifySettings.ScaleAccuracyNormalDirection;
-			if (!Normalize(AlignNormal))
-			{
-				AlignNormal = FVector3f::UnitZ();
-			}
-			CustomScaleF = [&SimplifySettings, AlignNormal,
-				ScaleRange = FVector2d(CosDegrees(SimplifySettings.ScaleFromMaxNormalAngle), CosDegrees(SimplifySettings.ScaleToMinNormalAngle))]
-			(const FDynamicMesh3& Mesh, int32 VA, int32 VB) -> double
-			{
-				float ZA = Mesh.GetVertexNormal(VA) | AlignNormal;
-				float ZB = Mesh.GetVertexNormal(VB) | AlignNormal;
-				return FMath::GetMappedRangeValueClamped<double>(ScaleRange, { 1., (double)SimplifySettings.LocalAccuracyScale }, FMath::Max(ZA, ZB));
-			};
-		}
-
-		TFunction<double(const FDynamicMesh3&, int VertexA, int VertexB)> GeometricErrorScaleF = CustomScaleF;
-		// Optionally swap the error tolerance to a fixed override value when below a world-space Z height
-		if (bUsingGeometricTolerance && SimplifySettings.bOverrideErrorToleranceBelowWorldZ
-			&& SimplifySettings.ErrorTolerance > 0 && SimplifySettings.ErrorToleranceBelowWorldZ > 0)
-		{
-			// CustomGeometricErrorScaleF scales measured error, so below Z effective tolerance = ErrorTolerance / OverrideScale = ErrorToleranceBelowWorldZ
-			const double OverrideScale = (double)SimplifySettings.ErrorTolerance / (double)SimplifySettings.ErrorToleranceBelowWorldZ;
-			GeometricErrorScaleF = [&CustomScaleF, &LocalToWorld, OverrideScale,
-				WorldZThreshold = (double)SimplifySettings.WorldZThreshold]
-				(const FDynamicMesh3& Mesh, int32 VA, int32 VB) -> double
-				{
-					const double WorldZA = LocalToWorld.TransformPosition(Mesh.GetVertex(VA)).Z;
-					const double WorldZB = LocalToWorld.TransformPosition(Mesh.GetVertex(VB)).Z;
-					if (WorldZA < WorldZThreshold && WorldZB < WorldZThreshold)
-					{
-						return OverrideScale;
-					}
-					// if either vertex is above threshold, use the standard scaling instead
-					return CustomScaleF ? CustomScaleF(Mesh, VA, VB) : 1.0;
-				};
-		}
+		const FAccuracyScales AccuracyScales(EditMesh, SimplifySettings, LocalToWorld);
 
 		if (bUsingGeometricTolerance)
 		{
 			Simplifier.GeometricErrorConstraint = SimplificationType::EGeometricErrorCriteria::PredictedPointToProjectionTarget;
 			Simplifier.GeometricErrorTolerance = SimplifySettings.ErrorTolerance;
-			Simplifier.CustomGeometricErrorScaleF = GeometricErrorScaleF;
+			if (AccuracyScales.HasGeometricErrorScale())
+			{
+				Simplifier.CustomGeometricErrorScaleF = [&AccuracyScales](const FDynamicMesh3& Mesh, int32 VA, int32 VB) -> double
+				{
+					return AccuracyScales.GetGeometricErrorScale(Mesh, VA, VB);
+				};
+			}
 		}
 
 		if (SimplifySettings.EdgeLength > 0)
 		{
-			Simplifier.CustomEdgeLengthScaleF = CustomScaleF;
+			if (AccuracyScales.HasLocalScale())
+			{
+				Simplifier.CustomEdgeLengthScaleF = [&AccuracyScales](const FDynamicMesh3& Mesh, int32 VA, int32 VB) -> double
+				{
+					return AccuracyScales.GetLocalScale(Mesh, VA, VB);
+				};
+			}
 			Simplifier.SimplifyToEdgeLength(SimplifySettings.EdgeLength);
 		}
 		else
@@ -264,7 +392,9 @@ namespace UE::MeshPartitionCollisionGenerationLocals
 		return Adapter;
 	}
 
-	UE::Geometry::FDynamicMesh3 ConvertCollisionMeshToDynamicMesh(const FTriMeshCollisionData& MeshCollisionData)
+	// If VertexWeights is not empty, will be added as a per-vertex weight layer on the returned mesh
+	UE::Geometry::FDynamicMesh3 ConvertCollisionMeshToDynamicMesh(const FTriMeshCollisionData& MeshCollisionData,
+		TConstArrayView<float> VertexWeights, const FName& WeightLayerName)
 	{
 		using namespace UE::Geometry;
 
@@ -275,15 +405,31 @@ namespace UE::MeshPartitionCollisionGenerationLocals
 		}
 
 		bool bHasMaterials = !MeshCollisionData.MaterialIndices.IsEmpty();
+		const bool bHasWeights = !VertexWeights.IsEmpty();
 		FDynamicMeshMaterialAttribute* MaterialIDs = nullptr;
-		if (bHasMaterials)
+		if (bHasMaterials || bHasWeights)
 		{
 			Result.EnableAttributes();
-			// Enable attributes only for material IDs; disable UVs and normals
+			// Enable attributes only for material IDs and density weights; disable UVs and normals
 			Result.Attributes()->SetNumUVLayers(0);
 			Result.Attributes()->SetNumNormalLayers(0);
-			Result.Attributes()->EnableMaterialID();
-			MaterialIDs = Result.Attributes()->GetMaterialID();
+			if (bHasMaterials)
+			{
+				Result.Attributes()->EnableMaterialID();
+				MaterialIDs = Result.Attributes()->GetMaterialID();
+			}
+			if (bHasWeights)
+			{
+				// vertex weights must be 1:1 with input mesh vertices
+				check(VertexWeights.Num() == MeshCollisionData.Vertices.Num());
+				Result.Attributes()->SetNumWeightLayers(1);
+				FDynamicMeshWeightAttribute* WeightLayer = Result.Attributes()->GetWeightLayer(0);
+				WeightLayer->SetName(WeightLayerName);
+				for (int32 VID = 0; VID < VertexWeights.Num(); ++VID)
+				{
+					WeightLayer->SetValue(VID, &VertexWeights[VID]);
+				}
+			}
 		}
 		for (int32 Idx = 0; Idx < MeshCollisionData.Indices.Num(); ++Idx)
 		{
@@ -298,15 +444,22 @@ namespace UE::MeshPartitionCollisionGenerationLocals
 		return Result;
 	}
 
-	// Convert mesh to a collision mesh, cutting triangles along physical material boundaries as needed
+	// Convert mesh to a collision mesh, cutting triangles along physical material boundaries as needed.
+	// @param OutVertexWeights If set, filled with DensityWeightChannel weights per collision mesh vertex. Assumes weight channel exists on input mesh.
 	FTriMeshCollisionData CutAndConvertMeshToCollisionMesh(const UE::MeshPartition::FMeshData& Mesh, TConstArrayView<UPhysicalMaterial*> ReferencePhysicalMaterials,
-		TConstArrayView<UE::MeshPartition::FPhysicalMaterialChannel> PhysicalMaterialChannels, bool bCut, double VertexSnapTolerance)
+		TConstArrayView<UE::MeshPartition::FPhysicalMaterialChannel> PhysicalMaterialChannels, bool bCut, double VertexSnapTolerance,
+		const FName& DensityWeightChannel, TArray<float>* OutVertexWeights)
 	{
 		using namespace UE::Geometry;
 
 		// Convert initial geometry
 		FTriMeshCollisionData CollisionMesh;
 		CollisionMesh.Vertices.Reserve(Mesh.VertexCount());
+		if (OutVertexWeights)
+		{
+			OutVertexWeights->Reset();
+			OutVertexWeights->Reserve(Mesh.VertexCount());
+		}
 		TArray<int32> CompactVertexMap;
 		CompactVertexMap.Init(INDEX_NONE, Mesh.MaxVertexID());
 		for (int32 VID = 0; VID < Mesh.MaxVertexID(); ++VID)
@@ -314,6 +467,10 @@ namespace UE::MeshPartitionCollisionGenerationLocals
 			if (Mesh.IsVertex(VID))
 			{
 				CompactVertexMap[VID] = CollisionMesh.Vertices.Add((FVector3f)Mesh.GetVertex(VID));
+				if (OutVertexWeights)
+				{
+					OutVertexWeights->Add(Mesh.GetWeightLayerValue(DensityWeightChannel, VID));
+				}
 			}
 		}
 		TArray<int32> CompactTriangleMap;
@@ -441,18 +598,31 @@ namespace UE::MeshPartitionCollisionGenerationLocals
 		CurveAdapter.SetDefaultFindCutFunctions(CurveAdapter.GetVertexLabelWeight);
 
 		MeshIsoCurve::FMeshUpdateAdapter UpdateAdapter;
-		UpdateAdapter.AddInterpolatedEdgeVertex = [&CollisionMesh, &CompactVertexMap](int32 A, int32 B, double T)
+		UpdateAdapter.AddInterpolatedEdgeVertex = [&CollisionMesh, &CompactVertexMap, OutVertexWeights](int32 A, int32 B, double T)
 		{
 			FVector3f InterpV = (FVector3f)FMath::LerpStable(CollisionMesh.Vertices[CompactVertexMap[A]], CollisionMesh.Vertices[CompactVertexMap[B]], (float)T);
+			if (OutVertexWeights)
+			{
+				const float InterpWeight = FMath::LerpStable((*OutVertexWeights)[CompactVertexMap[A]], (*OutVertexWeights)[CompactVertexMap[B]], (float)T);
+				OutVertexWeights->Add(InterpWeight);
+			}
 			return CompactVertexMap.Add(CollisionMesh.Vertices.Add(InterpV));
 		};
-		UpdateAdapter.AddInterpolatedTriangleVertex = [&CollisionMesh, &CompactVertexMap](FIndex3i Tri, FVector3d Bary)
+		UpdateAdapter.AddInterpolatedTriangleVertex = [&CollisionMesh, &CompactVertexMap, OutVertexWeights](FIndex3i Tri, FVector3d Bary)
 		{
 			const FVector3f& A = CollisionMesh.Vertices[CompactVertexMap[Tri.A]];
 			const FVector3f& B = CollisionMesh.Vertices[CompactVertexMap[Tri.B]];
 			const FVector3f& C = CollisionMesh.Vertices[CompactVertexMap[Tri.C]];
 			FVector3f Baryf = (FVector3f)Bary;
 			FVector3f InterpV = A * Baryf.X + B * Baryf.Y + C * Baryf.Z;
+			if (OutVertexWeights)
+			{
+				const float InterpWeight = 
+					  (*OutVertexWeights)[CompactVertexMap[Tri.A]] * Baryf.X
+					+ (*OutVertexWeights)[CompactVertexMap[Tri.B]] * Baryf.Y
+					+ (*OutVertexWeights)[CompactVertexMap[Tri.C]] * Baryf.Z;
+				OutVertexWeights->Add(InterpWeight);
+			}
 			return CompactVertexMap.Add(CollisionMesh.Vertices.Add(InterpV));
 		};
 		auto ToTriLabel = [](int32 InLabel) -> uint16
@@ -591,6 +761,13 @@ namespace UE::MeshPartition::Collision
 			Dependencies += ScaleToMinNormalAngle;
 			Dependencies += ScaleFromMaxNormalAngle;
 			Dependencies += ScaleAccuracyNormalDirection;
+			if (HasDensityWeightEffect())
+			{
+				Dependencies += DensityWeightChannelName;
+				Dependencies += AccuracyScaleAtZeroWeight;
+				Dependencies += AccuracyScaleAtFullWeight;
+				Dependencies += CombineWithNormalScale;
+			}
 			// Version key to allow experimentation w/ the underlying methods, to be bumped with algorithm changes
 			static FGuid SimplificationVersionKey(TEXT("eca20698-b25e-4e08-8e93-887db53263fd"));
 			Dependencies += SimplificationVersionKey;
@@ -613,6 +790,16 @@ namespace UE::MeshPartition::Collision
 			SimplifySettings.EdgeLength > 0;
 
 		TArray<UPhysicalMaterial*> ReferencePhysicalMaterials = GetReferencePhysicalMaterials(Settings.DefaultPhysicalMaterial, Settings.PhysicalMaterialChannels);
+
+		TArray<float> DensityWeights;
+		bool bUseDensityWeights = false;
+		if ((bApplyQEMSimplify || bApplyClusterSimplify) && SimplifySettings.HasDensityWeightEffect())
+		{
+			bUseDensityWeights = Mesh.HasWeightLayer(SimplifySettings.DensityWeightChannelName);
+			UE_CLOGF(!bUseDensityWeights, LogMegaMeshEditor, Verbose, "ConvertMeshToCollisionData: density weight channel '%ls' is not on this mesh; collision accuracy will not be weighted",
+				*SimplifySettings.DensityWeightChannelName.ToString());
+		}
+
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(ConvertMeshToCollisionData::InitialCutConvert);
 			
@@ -621,7 +808,8 @@ namespace UE::MeshPartition::Collision
 			Timer.Start();
 			
 			MeshCollisionData = CutAndConvertMeshToCollisionMesh(Mesh, ReferencePhysicalMaterials, Settings.PhysicalMaterialChannels, 
-				Settings.SimplificationSettings.bCutMeshAlongMaterialBoundaries, Settings.SimplificationSettings.MaterialBoundaryCutSnapTolerance);
+				Settings.SimplificationSettings.bCutMeshAlongMaterialBoundaries, Settings.SimplificationSettings.MaterialBoundaryCutSnapTolerance,
+				SimplifySettings.DensityWeightChannelName, bUseDensityWeights ? &DensityWeights : nullptr);
 			
 			Timer.Stop();
 			UE_LOGF(LogMegaMeshEditor, Verbose, "CutConvertMeshToComplexCollision: Prepared collision data, %.2f seconds, %d verts / %d tris", Time, MeshCollisionData.Vertices.Num(), MeshCollisionData.Indices.Num());
@@ -634,7 +822,8 @@ namespace UE::MeshPartition::Collision
 			double Time = 0.0;
 			FDurationTimer Timer(Time);
 			Timer.Start();
-			FDynamicMesh3 DMesh = ConvertCollisionMeshToDynamicMesh(MeshCollisionData);
+			FDynamicMesh3 DMesh = ConvertCollisionMeshToDynamicMesh(MeshCollisionData,
+				bUseDensityWeights ? TConstArrayView<float>(DensityWeights) : TConstArrayView<float>(), SimplifySettings.DensityWeightChannelName);
 			
 			FQEMSimplifyMeshOptions Options;
 			// Fully qualified to disambiguate from UE::MeshPartition::SimplifyDynamicMesh, also visible here.
@@ -710,13 +899,17 @@ namespace UE::MeshPartition::Collision
 			SimplifyOptions.PreserveEdges.SetSeamConstraints(UE::Geometry::MeshClusterSimplify::FSimplifyOptions::EConstraintLevel::Free);
 			SimplifyOptions.bTransferAttributes = !UnsimplifiedMesh.MaterialIndices.IsEmpty();
 			SimplifyOptions.TargetEdgeLength = SimplifySettings.EdgeLength;
-			auto CosDegrees = [](float AngleDeg) -> double { return (double)FMath::Cos(FMath::DegreesToRadians(AngleDeg)); };
-			SimplifyOptions.OptionalTargetEdgeLengthScale = [&VertexNormals, &SimplifySettings, 
-				ScaleRange = FVector2d(CosDegrees(SimplifySettings.ScaleFromMaxNormalAngle),CosDegrees(SimplifySettings.ScaleToMinNormalAngle))](int32 VID)
+			check(!bUseDensityWeights || DensityWeights.Num() == UnsimplifiedMesh.Vertices.Num());
+			// this scale is per-vertex rather than per-edge, but otherwise resolves the same way as FAccuracyScales::GetLocalScale
+			const FNormalAccuracyScale NormalScale(SimplifySettings);
+			SimplifyOptions.OptionalTargetEdgeLengthScale = [&VertexNormals, &SimplifySettings, &DensityWeights, bUseDensityWeights, &NormalScale](int32 VID)
 				{
-					double ErrScale = FMath::GetMappedRangeValueClamped<double>(ScaleRange, { 1., (double)SimplifySettings.LocalAccuracyScale }, VertexNormals[VID].Z);
+					const double ScaleFromWeight = bUseDensityWeights ? SimplifySettings.GetAccuracyScaleForWeight(DensityWeights[VID]) : 1.;
+					const double ScaleFromNormal = NormalScale.bEnabled ? NormalScale.Get(VertexNormals[VID]) : 1.;
+					const double AccuracyScale = CombineAccuracyScales(ScaleFromNormal, NormalScale.bEnabled,
+						ScaleFromWeight, bUseDensityWeights, SimplifySettings.CombineWithNormalScale);
 					// invert metric scales to get target length scale
-					return (ErrScale > 0.) ? 1. / ErrScale : 1.;
+					return (AccuracyScale > 0.) ? 1. / AccuracyScale : 1.;
 				};
 			bool bRet = UE::Geometry::MeshClusterSimplify::Simplify(InputAdapter, ResultAdapter, SimplifyOptions);
 			ensure(bRet);

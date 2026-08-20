@@ -32,6 +32,31 @@ namespace MeshPartitionCollisionTransformerLocals
 		}
 		return Parent ? Parent->GetActorTransform() : FTransform::Identity;
 	}
+
+	void WarnIfDensityWeightChannelMissing(const Collision::FCollisionSimplificationSettings& InSettings, const MeshPartition::FTransformerContext& InTransformerContext)
+	{
+		const bool bWillSimplify = InSettings.bSimplifyCollision
+			&& (InSettings.SimplifyMethod == Collision::ECollisionSimplificationMethod::QEM || InSettings.EdgeLength > 0.f);
+		if (!bWillSimplify || !InSettings.HasDensityWeightEffect())
+		{
+			return;
+		}
+
+		const FName ChannelName = InSettings.DensityWeightChannelName;
+		int32 MissingCount = 0;
+		for (const MeshPartition::FTransformerUnit& TransformerUnit : InTransformerContext.TransformerUnits)
+		{
+			if (TransformerUnit.MeshData && !TransformerUnit.MeshData->HasWeightLayer(ChannelName))
+			{
+				++MissingCount;
+			}
+		}
+
+		const int32 TotalCount = InTransformerContext.TransformerUnits.Num();
+		UE_CLOGF(MissingCount > 0 && TotalCount == MissingCount, LogMegaMeshEditor, Warning,
+			"Collision density weight channel '%ls' is missing from all section meshes; collision accuracy will not be weighted.",
+			*ChannelName.ToString());
+	}
 } // namespace MeshPartitionCollisionTransformerLocals
 
 void FCollisionTransformer::Initialize(const MeshPartition::UMeshPartitionDefinition* InDefinition, const MeshPartition::FCommonBuildVariant& InVariant, MeshPartition::ETransformerMode InMode)
@@ -47,6 +72,8 @@ void FCollisionTransformer::Initialize(const MeshPartition::UMeshPartitionDefini
 
 bool FCollisionTransformer::Execute(MeshPartition::FTransformerContext& InTransformerContext) const
 {
+	MeshPartitionCollisionTransformerLocals::WarnIfDensityWeightChannelMissing(CollisionSimplificationSettings, InTransformerContext);
+
 	// Currently using one collision surface per preview mesh
 	TArray<TSharedPtr<FMeshPartitionCollisionData>> CollisionData;
 	TArray<UE::Tasks::FTask> BuildCollisionTasks;
