@@ -303,7 +303,7 @@ void FUObjectPacketBuilder::Finish()
 	check(Dest != nullptr);
 
 	// Terminal
-	Enter(Magics[7]);
+	Enter(FMagics::End);
 
 	// ToC
 	WriteAlignmentPadding<uint64>(*Dest);
@@ -317,7 +317,7 @@ void FUObjectPacketBuilder::Finish()
 
 		Offset >>= 3;
 		check((Offset & 0xffff'ffff'0000'0000ull) == 0);
-		check((Mark.Magic & (~0u << (MagicSize * 8))) == 0);
+		check((Mark.Magic & (~0u << (FMagics::MagicSize * 8))) == 0);
 
 		FUObjectPacketTocBase::FTocEntry Entry = {
 			.SpanCount = 1, // a placeholder should sections need to nest (not impl'd).
@@ -331,7 +331,7 @@ void FUObjectPacketBuilder::Finish()
 	// Footer
 	uint32 Count = Marks.Num();
 	WriteInt(*Dest, Count);
-	WriteInt(*Dest, Magics[8]);
+	WriteInt(*Dest, FMagics::Footer);
 
 	check(Dest->Last() == 0x00);
 	Dest->Last() = Version;
@@ -378,7 +378,7 @@ int32 FUObjectPacketTocBase::Read(FMemoryView Data)
 		return -1;
 	}
 
-	if (!TestMagic(Magics[8], Footer->Magic))
+	if (!TestMagic(FMagics::Footer, Footer->Magic))
 	{
 		return -1;
 	}

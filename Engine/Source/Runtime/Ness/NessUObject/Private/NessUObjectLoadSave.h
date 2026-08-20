@@ -34,18 +34,25 @@ inline consteval uint32 MakeMagic(const char (&Value)[4])
 	return uint32(Value[0]) | (Value[1] << 8) | (Value[2] << 16);
 }
 
-enum { MagicSize = 3 };
+struct FMagics
+{
+	enum { MagicSize = 3 };
 
-inline constexpr uint32 Magics[] = {
-	MakeMagic("nam"), // [0] Stable names
-	MakeMagic("sch"), // [1] Schemas
-	MakeMagic("obj"), // [2] Objects
-	MakeMagic("mrk"), // [3] Per-object slice marker
-	MakeMagic("map"), // [4] Object map
-	MakeMagic("def"), // [5] Default instances
-	MakeMagic("bag"), // [6] Property bags
-	MakeMagic("end"), // [7] Packet terminal
-	MakeMagic("nss"), // [8] ToC footer magic
+	// Section magics.
+	static constexpr uint32 Names		= MakeMagic("nam"); // Stable names
+	static constexpr uint32 Schemas		= MakeMagic("sch"); // Schemas
+	static constexpr uint32 Values		= MakeMagic("obj"); // Objects
+	static constexpr uint32 ObjectMap	= MakeMagic("map"); // Object map
+	static constexpr uint32 Defaults	= MakeMagic("def"); // Default instances
+	static constexpr uint32 PropBags	= MakeMagic("bag"); // Property bags
+	enum { MagicNum = 6 };
+
+	// Mechanical magics.
+	static constexpr uint32 SliceMarker	= MakeMagic("mrk"); // Per-object slice marker
+	static constexpr uint32 End			= MakeMagic("end"); // Packet terminal
+	static constexpr uint32 Footer		= MakeMagic("nss"); // ToC footer magic
+
+	FMagics() = delete;
 };
 
 
@@ -72,7 +79,7 @@ public:
 	// Sections of the packet, in serialized order (see Magics). Magics[3] is a per-object slice marker
 	// rather than a section boundary, so there are fewer sections than magics.
 	enum class ESection : uint8 { Names, Schemas, Objects, ObjectMap, DefaultInstances, PropertyBags, Count };
-	static_assert((int32)ESection::Count == UE_ARRAY_COUNT(Magics) - 3, "Update ESection when the packet section layout changes");
+	static_assert((int32)ESection::Count == FMagics::MagicNum, "Update ESection when the packet section layout changes");
 
 	// Parses the blob once to record each section's offset. Idempotent.
 	// Note: InMemoryNames packets have no names section.

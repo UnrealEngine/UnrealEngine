@@ -100,12 +100,12 @@ void FUObjectPacketToc::Read(FMemoryView Data, ESchemaFormat Format)
 	int32 TocNum = FUObjectPacketTocBase::Read(Data);
 	check(TocNum > 0);
 
-	SectionOffsets[int32(ESection::Names)] = uint32(Find(Magics[0]).Offset);
-	SectionOffsets[int32(ESection::Schemas)] = uint32(Find(Magics[1]).Offset);
-	SectionOffsets[int32(ESection::Objects)] = uint32(Find(Magics[2]).Offset);
-	SectionOffsets[int32(ESection::ObjectMap)] = uint32(Find(Magics[4]).Offset);
-	SectionOffsets[int32(ESection::DefaultInstances)] = uint32(Find(Magics[5]).Offset);
-	SectionOffsets[int32(ESection::PropertyBags)] = uint32(Find(Magics[6]).Offset);
+	SectionOffsets[int32(ESection::Names)] = uint32(Find(FMagics::Names).Offset);
+	SectionOffsets[int32(ESection::Schemas)] = uint32(Find(FMagics::Schemas).Offset);
+	SectionOffsets[int32(ESection::Objects)] = uint32(Find(FMagics::Values).Offset);
+	SectionOffsets[int32(ESection::ObjectMap)] = uint32(Find(FMagics::ObjectMap).Offset);
+	SectionOffsets[int32(ESection::DefaultInstances)] = uint32(Find(FMagics::Defaults).Offset);
+	SectionOffsets[int32(ESection::PropertyBags)] = uint32(Find(FMagics::PropBags).Offset);
 
 	check(Format != ESchemaFormat::StableNames || SectionOffsets[int32(ESection::Names)] != 0);
 }
@@ -295,7 +295,7 @@ FBatchLoader::FBatchLoader(FCustomBindings& InCustoms, FUObjectBatch&& InBatch, 
 		while (uint64 NumBytes = It.GrabVarIntU())
 		{
 			FByteReader ObjIt(It.GrabSlice(NumBytes));
-			verify(ObjIt.Grab<uint32>() == Magics[3]);
+			verify(ObjIt.Grab<uint32>() == FMagics::SliceMarker);
 			const FStructSchemaId Id = { ObjIt.Grab<uint32>() };
 			Objects.Add({ { Id, Batch.MountedBatch }, ObjIt});
 		}

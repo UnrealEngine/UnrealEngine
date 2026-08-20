@@ -273,21 +273,21 @@ void FBatchSaver::Write(const FWriter& Writer, bool bWithNames, FUObjectPacketBu
 	// Write out FNames when using StableNames
 	if (bWithNames)
 	{
-		Out = Builder.Enter(Magics[0]);
+		Out = Builder.Enter(FMagics::Names);
 		WriteStableNames(Out, Writer.GetUsedNames());
 	}
 
 	// Write schemas
-	Out = Builder.Enter(Magics[1]);
+	Out = Builder.Enter(FMagics::Schemas);
 	Writer.WriteSchemas(Tmp);
 	WriteNumAndArray(Out, TArrayView<const uint8, int64>(Tmp));
 	Tmp.Reset();
 
 	// Write objects
-	Out = Builder.Enter(Magics[2]);
+	Out = Builder.Enter(FMagics::Values);
 	for (const FSavedObject& Object : SavedObjects)
 	{
-		WriteInt(Tmp, Magics[3]);
+		WriteInt(Tmp, FMagics::SliceMarker);
 		WriteInt(Tmp, Writer.GetWriteId(Object.Id).Get().Idx);
 		Writer.WriteMembers(Tmp, Object.Id, *Object.Built);
 		WriteSkippableSlice(Out, Tmp);
@@ -298,11 +298,11 @@ void FBatchSaver::Write(const FWriter& Writer, bool bWithNames, FUObjectPacketBu
 	WriteSkippableSlice(Out, TConstArrayView64<uint8>());
 
 	// Write object map that allows for empty objects/(indices) without built data
-	Out = Builder.Enter(Magics[4]);
+	Out = Builder.Enter(FMagics::ObjectMap);
 	WriteNumAndArray(Out, ObjectMap);
 
 	// Write default instances on the side, keyed by object index (only objects that have one)
-	Out = Builder.Enter(Magics[5]);
+	Out = Builder.Enter(FMagics::Defaults);
 	for (int32 DefaultIndex = 0; DefaultIndex < SavedDefaults.Num(); ++DefaultIndex)
 	{
 		const FSavedDefault& Default = SavedDefaults[DefaultIndex];
@@ -317,7 +317,7 @@ void FBatchSaver::Write(const FWriter& Writer, bool bWithNames, FUObjectPacketBu
 	WriteSkippableSlice(Out, TConstArrayView64<uint8>());
 
 	// Write property bags
-	Out = Builder.Enter(Magics[6]);
+	Out = Builder.Enter(FMagics::PropBags);
 	for (const FSavedObject& Object : SavedPropertyBags)
 	{
 		WriteInt(Tmp, Writer.GetWriteId(Object.Id).Get().Idx);

@@ -361,10 +361,10 @@ public:
 		};
 
 		// Read and mount schemas
-		ExpectMagic(Magics[1]);
+		ExpectMagic(FMagics::Schemas);
 		uint32 SchemasSize = It.Grab<uint32>();
 		const FSchemaBatch* SavedSchemas = ValidateSchemas(It.GrabSlice(SchemasSize));
-		ExpectMagic(Magics[2]);
+		ExpectMagic(FMagics::Values);
 		
 		FSchemaBatchId Batch = MountReadSchemas(SavedSchemas);
 
@@ -372,24 +372,24 @@ public:
  		while (uint64 NumBytes = It.GrabVarIntU())
 		{	
 			FByteReader ObjIt(It.GrabSlice(NumBytes));
-			verify(ObjIt.Grab<uint32>() == Magics[3]);
+			verify(ObjIt.Grab<uint32>() == FMagics::SliceMarker);
 			FStructSchemaId Id = { ObjIt.Grab<uint32>() };
 			check(Id != FStructSchemaId{});
 			Objects.Add({ { Id, Batch }, ObjIt });
 		}
 		
-		ExpectMagic(Magics[4]);
+		ExpectMagic(FMagics::ObjectMap);
 		verify(GrabNumAndArray<uint32>(It).Num() == Objects.Num());
 
 		// Skip the default instances section (not exercised by the in-memory test)
-		ExpectMagic(Magics[5]);
+		ExpectMagic(FMagics::Defaults);
 		verify(It.GrabVarIntU() == 0);
 
 		// Skip the property bag section (not exercised by the in-memory test)
-		ExpectMagic(Magics[6]);
+		ExpectMagic(FMagics::PropBags);
 		verify(It.GrabVarIntU() == 0);
 
-		ExpectMagic(Magics[7]);
+		ExpectMagic(FMagics::End);
 		check(!Objects.IsEmpty());
 
 		// Finally create load plans
@@ -787,7 +787,7 @@ public:
 			while (uint64 NumBytes = It.GrabVarIntU())
 			{
 				FByteReader ObjIt(It.GrabSlice(NumBytes));
-				verify(ObjIt.Grab<uint32>() == Magics[3]);
+				verify(ObjIt.Grab<uint32>() == FMagics::SliceMarker);
 				FStructSchemaId Id = { ObjIt.Grab<uint32>() };
 				Objects.Add({ { Id, Batch }, ObjIt });
 			}
