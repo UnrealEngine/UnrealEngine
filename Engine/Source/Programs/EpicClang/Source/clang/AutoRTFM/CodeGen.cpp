@@ -148,8 +148,8 @@ private:
 //   * AutoRTFM C-API status queries are skipped by name: the LLVM-side
 //     PostProcessAutoRTFMCalls constant-folds these, and a wrapping
 //     marker would defeat the fold.
-std::optional<autortfm_mode> ResolveMarkerMode(CodeGenFunction& CGF,
-                                               const Decl* TargetDecl) {
+std::optional<autortfm_mode> GetCallSiteMarkerMode(CodeGenFunction& CGF,
+                                                   const Decl* TargetDecl) {
     if (!CGF.getLangOpts().AutoRTFM) {
         return std::nullopt;
     }
@@ -293,7 +293,7 @@ void EmitNoexceptEHEndModeBlock(CodeGenFunction& CGF,
 CallSiteMarker BeginCallSiteMarker(CodeGenFunction& CGF, const Decl* TargetDecl,
                                    bool IsMustTail) {
     CallSiteMarker Marker;
-    Marker.Mode = ResolveMarkerMode(CGF, TargetDecl);
+    Marker.Mode = GetCallSiteMarkerMode(CGF, TargetDecl);
     if (!Marker.Mode) {
         return Marker;
     }
@@ -406,7 +406,7 @@ StaticInitMarker BeginStaticInitMarker(CodeGenFunction& CGF, const VarDecl& D) {
     //
     // Caller mode comes from CurCodeDecl (the lambda's call op for a
     // lambda body) not CurFuncDecl (the non-closure enclosing
-    // function) - see the rationale on ResolveMarkerMode above.
+    // function) - see the rationale on GetCallSiteMarkerMode above.
     auto* Tracker = CGF.getContext().AutoRTFMModeTracker;
     const auto* CallerFD = llvm::dyn_cast_or_null<FunctionDecl>(CGF.CurCodeDecl);
     if (!CGF.getLangOpts().AutoRTFM || !D.isStaticLocal() || !CallerFD ||

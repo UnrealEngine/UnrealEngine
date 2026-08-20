@@ -1,12 +1,12 @@
 # EpicTSAN Compiler Design
 
-Last updated: 2026-07-17
+Last updated: 2026-08-19
 
-This document describes the Clang and LLVM modifications that implement **EpicTSAN**,
-a lightweight memory-access instrumentation feature hosted by the EpicClang compiler
-toolchain. EpicTSAN is independent of AutoRTFM (see [AutoRTFM.md](AutoRTFM.md)) but ships
-in the same compiler and shares its out-of-tree source convention and build/patch
-workflow, which are documented in [EpicClang.md](EpicClang.md).
+**EpicTSAN** is a lightweight memory-access instrumentation feature hosted by the
+EpicClang compiler toolchain. It is independent of AutoRTFM (see
+[AutoRTFM.md](AutoRTFM.md)) but ships in the same compiler and shares its
+out-of-tree source convention and build and patch workflow, which are documented
+in [EpicClang.md](EpicClang.md).
 
 ## Table of Contents
 
@@ -145,10 +145,10 @@ matches calls to MSVC STL atomic members by demangled name using a set of
 exchange / compare_exchange / fetch_*). Each match is converted into the appropriate
 `__Instrument_Atomic*` callback.
 
-Care is taken to avoid false positives — e.g. distinguishing `std::atomic_ref<T>`
-from `std::atomic<T>` so the correct memory location is instrumented, and rejecting
-lambda conversion-operator names that merely resemble the atomic patterns. Pointee
-sizes for RMW operations are cached.
+The matcher distinguishes `std::atomic_ref<T>` from `std::atomic<T>`, since they
+instantiate the same storage templates but hold the memory location in different
+places, and it rejects lambda conversion-operator names that merely resemble the
+atomic patterns. Pointee sizes for RMW operations are cached.
 
 ### Main Pass
 
@@ -224,43 +224,37 @@ this compiler change and is not part of the EpicClang toolchain.
 
 | Path | Purpose |
 |------|---------|
-| `Source/llvm/EpicTSAN/CustomMemoryInstrumentation.h` | Pass declaration + `AtomicCallSite` / options data structures |
-| `Source/llvm/EpicTSAN/CustomMemoryInstrumentation.cpp` | Pass implementation (two-phase instrumentation, MSVC std::atomic regexes, TBAA vptr detection, AutoRTFM integration) |
+| `Source/llvm/EpicTSAN/CustomMemoryInstrumentation.h` | Pass declaration plus the `AtomicCallSite` and options data structures |
+| `Source/llvm/EpicTSAN/CustomMemoryInstrumentation.cpp` | Pass implementation, covering the two-phase instrumentation, the MSVC `std::atomic` regexes, TBAA vptr detection, and the AutoRTFM integration |
 | `Lit/EpicTSAN/` | FileCheck-based lit tests |
 
-The `.cpp` is compiled into `LLVMInstrumentation` via the patched
-`llvm/lib/Transforms/Instrumentation/CMakeLists.txt`, which lists it by absolute path
-(`"${EPIC_CLANG_DIR}/Source/llvm/EpicTSAN/CustomMemoryInstrumentation.cpp"`) under
-`PARTIAL_SOURCES_INTENDED`, exactly like the AutoRTFM out-of-tree sources. The header is
-found via the `${EPIC_CLANG_DIR}/Source` include directory added by
-`CMake/InjectIncludeDirectories.cmake`, so both `BackendUtil.cpp` and the `.cpp` include
-it as `"llvm/EpicTSAN/CustomMemoryInstrumentation.h"`. No redirect header or per-feature
-include directory is required.
+The `.cpp` is compiled into `LLVMInstrumentation` by the patched
+`llvm/lib/Transforms/Instrumentation/CMakeLists.txt`, and the header is found via
+the include directory that `CMake/InjectIncludeDirectories.cmake` adds, exactly as
+for the AutoRTFM out-of-tree sources. See
+[Out-of-Tree Sources and LLVM Patches](EpicClang.md#out-of-tree-sources-and-llvm-patches).
 
 ---
 
 ## Platform Support
 
-The pass operates on LLVM IR and is architecture-independent. Concretely:
+The pass operates on LLVM IR and so is architecture-independent, but two parts of
+the feature are not. The MSVC `std::atomic` pre-pass and the MSVC
+static-init-guard hardening both specifically target the MSVC STL, and
+UnrealBuildTool enables `-fepictsan` on the Windows `EpicClang-cl` toolchain when
+instrumentation is requested. The lit suite exercises Linux x86-64 and AArch64
+through the `%linux_x64_options` and `%linux_aarch64_options` substitutions.
 
-- The MSVC std::atomic pre-pass and the MSVC static-init-guard hardening specifically
-  support **Windows / MSVC STL** targets, and UBT enables `-fepictsan` on the Windows
-  EpicClang (`EpicClang-cl`) toolchain when instrumentation is requested.
-- The lit suite exercises **Linux x86-64 and AArch64** (`%linux_x64_options`,
-  `%linux_aarch64_options`).
-
-(The exact set of shipped/validated target platforms is owned by the EpicTSAN runtime;
-confirm against `Engine/Source/Runtime/Instrumentation/` before relying on a specific
-target.)
+The set of shipped and validated target platforms is owned by the EpicTSAN
+runtime rather than by the compiler, so confirm against
+`Engine/Source/Runtime/Instrumentation/` before relying on a specific target.
 
 ---
 
 ## Building and Testing
 
-EpicTSAN is built, tested, and deployed as part of the EpicClang toolchain — see
-[Building the Compiler](EpicClang.md#building-the-compiler) in EpicClang.md for the
-`build.go` workflow, the LLVM patch series, and the source/patch bidirectional-sync
-rules. EpicTSAN adds `0004-EpicTSAN.patch` to that series.
-
-The lit tests under `Engine/Source/Programs/EpicClang/Lit/EpicTSAN/` run with the rest
-of the suite (`build.bat test`):
+EpicTSAN is built, tested, and deployed as part of the EpicClang toolchain. See
+[Building the Compiler](EpicClang.md#building-the-compiler) for the `build.go`
+workflow, the LLVM patch series, and the source and patch bidirectional-sync
+rules. EpicTSAN adds `0004-EpicTSAN.patch` to that series, and its lit tests under
+`Lit/EpicTSAN/` run with the rest of the suite under `build.bat test`.

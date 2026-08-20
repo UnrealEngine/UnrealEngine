@@ -20,7 +20,7 @@ namespace llvm::AutoRTFM {
 // and classifies each participating function by the role the pass gave it.
 //
 // The classification is NOT the same as the function's `autortfm` mode
-// attribute (see Utils.h's GetMode). The mode attribute is set by the Clang
+// attribute (see Utils.h's GetStampedMode). The mode attribute is set by the Clang
 // frontend and describes the *original* function (enable / disable / open /
 // internal). The role recorded here describes what the *pass produced*, which
 // the mode attribute cannot express - most importantly, an open function, its
@@ -46,16 +46,13 @@ public:
 	// closed variant Clone (whose body we transform).
 	void AddInstrumentedClone(Function* Open, Function* Clone);
 
-	// Record an open-mode function Open paired with a calling-convention
-	// trampoline (not instrumented; its mode effects are encoded as
-	// autortfm_begin_mode / autortfm_end_mode markers in the body, so they
-	// survive inlining).
-	void AddTrampoline(Function* Open, Function* Trampoline);
-
-	// Record an external mapping pairing Open with a pre-formed closed function.
-	// When Open == Closed the function is its own closed variant (it resolves to
-	// itself in both directions).
-	void AddExternalMapping(Function* Open, Function* Closed);
+	// Record Open paired with a closed variant that is not cloned from Open by this TU.
+	// This covers an open-mode trampoline, a closed function named by an external
+	// mapping, and a closed clone that another translation unit clones while
+	// this one only declares it. Passing the same function as both Open and
+	// Closed records it as its own closed variant, resolving to itself in both
+	// directions.
+	void AddUninstrumentedMapping(Function* Open, Function* Closed);
 
 	// Erase a function (and its counterpart's reverse entry) from the map. Used
 	// when a function is deleted from the module.
@@ -81,6 +78,9 @@ public:
 	// external closed, or self-mapped). Equivalent to MapClosedToOpen(F) != null.
 	bool IsClosedFunction(const Function* F) const;
 
+	// Returns true if F already participates in the pairing, on either side.
+	bool Contains(const Function* F) const;
+
 	// Returns every instrumented clone in module declaration order. Iterating
 	// the module (rather than the map) gives a deterministic order and keeps
 	// callers safe when the loop body adds runtime-function declarations to M.
@@ -101,9 +101,9 @@ private:
 		// A `__RTFM.` clone whose body we instrumented. Counterpart is its Original.
 		InstrumentedClone,
 
-		// A closed function we did NOT instrument: an open-mode trampoline or an
-		// external-mapping-supplied closed. No consumer distinguishes the two.
-		// Counterpart is its Original.
+		// A closed function we did NOT instrument: an open-mode trampoline, an
+		// external-mapping-supplied closed, or one that another translation unit
+		// clones and this one only declares.
 		UninstrumentedClosed,
 
 		// An external mapping whose open and closed names are identical: the

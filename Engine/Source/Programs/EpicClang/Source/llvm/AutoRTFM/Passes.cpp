@@ -366,7 +366,7 @@ namespace
 // Unconditionally excludes:
 //   - Global constructors/destructors (compiler-generated, run before main)
 //   - Non-enable-mode functions (open, disable, internal, etc.)
-//   - Functions with external closed variants (from .aem mappings)
+//   - Either side of a pairing already recorded in IFM
 //
 // Transitively excludes (fixed-point - only if ALL callers are excluded):
 //   - Functions passed to atexit / __cxa_atexit
@@ -380,7 +380,7 @@ using OpenOnlyBlocksCacheType = DenseMap<Function*, DenseSet<BasicBlock*>>;
 DenseSet<Function*> GatherNonTransactionalFunctions(
     Module& M,
     OpenOnlyBlocksCacheType& OpenOnlyBlocksCache,
-    const FExternalMappings* ExternalMappings)
+    const InstrumentedFunctionMap& IFM)
 {
     DenseSet<Function*> Exclude;
 
@@ -407,26 +407,11 @@ DenseSet<Function*> GatherNonTransactionalFunctions(
         }
     }
 
-    // 2) Non-enable-mode functions and externally-mapped functions.
-    DenseSet<StringRef> ExternallyMappedNames;
-    if (ExternalMappings)
-    {
-        for (const FExternalMapping& Mapping : ExternalMappings->Functions)
-        {
-            if (!Mapping.Closed.Name.empty())
-            {
-                ExternallyMappedNames.insert(Mapping.Open.Name);
-            }
-        }
-    }
-
+    // 2) Non-enable-mode functions, and both sides of a pairing that
+    // ResolveExternalMappings has already recorded.
     for (Function& F : M)
     {
-        if (GetMode(F) != autortfm_mode_enable)
-        {
-            Exclude.insert(&F);
-        }
-        else if (ExternallyMappedNames.count(F.getName()))
+        if (GetStampedMode(F) != autortfm_mode_enable || IFM.Contains(&F))
         {
             Exclude.insert(&F);
         }
@@ -584,7 +569,7 @@ static void EmitModeTrampolinesForAddressTakes(Module& M, ImportedFunctions& Imp
         {
             continue;
         }
-        if (!NeedsModeTrampoline(GetMode(F)))
+        if (!NeedsModeTrampoline(GetStampedMode(F)))
         {
             continue;
         }
@@ -611,7 +596,7 @@ static void EmitModeTrampolinesForAddressTakes(Module& M, ImportedFunctions& Imp
             continue;
         }
 
-        const autortfm_mode FMode = GetMode(*F);
+        const autortfm_mode FMode = GetStampedMode(*F);
         Value* const ModeArg = ConstantInt::get(
             Import.Ty.Int32, static_cast<int>(FMode));
 
@@ -721,15 +706,10 @@ struct AutoRTFMEarlyPassImpl final
             , SanitizerEnabled{SanitizerEnabled}
     {}
 
-    // Diagnoses non-inlinable open->closed mappings, and as a safety net
-    // stamps autortfm_mode_disable on disable-mapped functions.
-    //
-    // The clang frontend's ApplyExternalMappings already stamps the
-    // disable mode on every matching FunctionDecl, so for the standard
-    // -fautortfm flow this pass sees disable already applied via the
-    // autortfm function attribute. SetMode below remains for direct
-    // opt-driven IR inputs that didn't go through clang.
-    void RegisterExternalMappings()
+    // Checks that the module agrees with the external mappings. A disable mapping
+    // must already be reflected in the function's mode, and an open->closed mapping
+    // must name something the optimizer cannot inline past.
+    void ValidateExternalMappings()
     {
         if (!ExternalMappings)
         {
@@ -746,7 +726,23 @@ struct AutoRTFMEarlyPassImpl final
 
             if (Mapping.IsDisable())
             {
-                SetMode(*Open, autortfm_mode_disable);
+                // The frontend's ModeTracker consults the disable mappings for every
+                // function it resolves a mode for, ahead of every other source of a
+                // mode, so CodeGen has already stamped the attribute by the time this
+                // pass runs. Any other mode here means the frontend matched the
+                // mangled name differently from this lookup, and stamping the mode
+                // now would hide that disagreement behind IR that happens to work.
+                const autortfm_mode Mode = GetStampedMode(*Open);
+                if (Mode != autortfm_mode_disable)
+                {
+                    Error{*Open}
+                        << "AutoRTFM internal error: '"
+                        << DemangleOrMangled(Open->getName())
+                        << "' is named by a disable mapping in "
+                        << ExternalMappings->Files[Mapping.File] << ":" << (Mapping.Line + 1)
+                        << " but the frontend resolved its mode as "
+                        << autortfm_mode_to_string(Mode);
+                }
             }
             else
             {
@@ -778,47 +774,6 @@ struct AutoRTFMEarlyPassImpl final
             : "__gxx_personality_v0";
         FunctionType* FT = FunctionType::get(Import.Ty.Int32, true);
         return cast<Constant>(M.getOrInsertFunction(Name, FT).getCallee());
-    }
-
-    // Creates a cleanup basic block that calls end_mode for each (handle, mode)
-    // pair, then chains to UnwindDest (or unwinds to caller if null).
-    // Handles both WinEH (cleanuppad + cleanupret) and Itanium (landingpad + resume).
-    BasicBlock* CreateEndModeCleanupBlock(
-        Function& F, StringRef Name,
-        ArrayRef<std::pair<Value*, Value*>> EndModePairs,
-        BasicBlock* UnwindDest, DebugLoc DL)
-    {
-        Triple TT(M.getTargetTriple());
-        BasicBlock* CleanupBB = BasicBlock::Create(C, Name, &F);
-        IRBuilder<> Builder(CleanupBB);
-        Builder.SetCurrentDebugLocation(DL);
-
-        if (TT.isOSWindows())
-        {
-            CleanupPadInst* Pad = Builder.CreateCleanupPad(
-                ConstantTokenNone::get(C), {});
-            for (auto& [Handle, ModeArg] : EndModePairs)
-            {
-                ForceFixupCall(Builder.CreateCall(
-                    Import.EndMode(), { Handle, ModeArg },
-                    { OperandBundleDef("funclet", Pad) }));
-            }
-            Builder.CreateCleanupRet(Pad, UnwindDest);
-        }
-        else
-        {
-            Type* ExTy = StructType::get(Import.Ty.Ptr, Import.Ty.Int32);
-            LandingPadInst* LP = Builder.CreateLandingPad(ExTy, 0);
-            LP->setCleanup(true);
-            for (auto& [Handle, ModeArg] : EndModePairs)
-            {
-                ForceFixupCall(Builder.CreateCall(
-                    Import.EndMode(), { Handle, ModeArg }));
-            }
-            Builder.CreateResume(LP);
-        }
-
-        return CleanupBB;
     }
 
     // Creates a cleanup basic block that calls enable_sanitizer(Handle) then
@@ -1042,7 +997,7 @@ struct AutoRTFMEarlyPassImpl final
 
         if (AutoRTFMEnabled)
         {
-            RegisterExternalMappings();
+            ValidateExternalMappings();
             EmitModeTrampolinesForAddressTakes(M, Import);
             EmitSanitizerCalls();
 
@@ -1101,10 +1056,11 @@ struct AutoRTFMInstrumentationPassImpl final
         }
     }
 
-    // Registers all the function mappings in ExternalMappings with the open<->closed function registry.
-    // Replaces any use of the "autortfm_external_mappings" global variable with a populated
-    // autortfm_open_to_closed_mappings table.
-    void RegisterExternalMappings()
+    // Resolves every name in ExternalMappings to a Function and records the resulting
+    // pairings in the open<->closed map.
+    // Also replaces any use of the "autortfm_external_mappings" global variable with a
+    // populated autortfm_open_to_closed_mappings table.
+    void ResolveExternalMappings()
     {
         if (!ExternalMappings)
         {
@@ -1142,7 +1098,7 @@ struct AutoRTFMInstrumentationPassImpl final
                 Closed->setCallingConv(Open->getCallingConv());
             }
 
-            IFM.AddExternalMapping(Open, Closed);
+            IFM.AddUninstrumentedMapping(Open, Closed);
             TrySkipGlobalRegister(Open);
         }
 
@@ -1247,122 +1203,30 @@ struct AutoRTFMInstrumentationPassImpl final
     {
         DebugDumpTaggedFunctions(M, "pre-InstrumentationPass");
 
-        {
-            SmallVector<Type*, 2> MemberTypes
-            {
-                Ty.Ptr, // Function table
-                Ty.Ptr, // Prev
-                Ty.Ptr, // Next
-            };
-            OpenToClosedTableType = StructType::create(C, MemberTypes, "autortfm_open_to_closed_table");
-        }
-
-        if (bIsTargetWindows)
-        {
-            for (const char* const Name : {"__local_stdio_printf_options", "__local_stdio_scanf_options"})
-            {
-                if (Function* const F = M.getFunction(Name))
-                {
-                    SetMode(*F, autortfm_mode_internal);
-                }
-            }
-        }
+        CreateOpenToClosedTableType();
+        ApplyTargetModeOverrides();
 
         if (AutoRTFMEnabled)
         {
-            RegisterExternalMappings();
-
+            ResolveExternalMappings();
             CloneFunctions();
         }
 
-        // Perform simplification of calls to autortfm_*() calls, including
-        // replacement of autortfm_is_open() and autortfm_get_context_status()
-        // with constants where appropriate.
-        // This also operates on open functions, and must be called even when
-        // AutoRTFM instrumentation is not enabled.
+        // This runs even without instrumentation, since it folds autortfm_is_closed()
+        // and the context-status queries in open code.
         PostProcessAutoRTFMCalls();
 
         if (AutoRTFMEnabled)
         {
-            ClosedInstrumentationVisitor Visitor
-            {
-                M,
-                Import,
-                DeferredCallsToProcess,
-                IFM,
-                GetTLI,
-                VerifyOpt,
-                StaticLinkageOpt,
-                ErrorOnUnsupportedInstructionOpt,
-				EnableRedirectionInstrumentation
-            };
+            InstrumentClosedFunctions();
+            EmitLinkerMetadata();
 
-            // Apply the instrumentation by visiting each instruction and applying
-            // the appropriate transformations.
-            for (Function* InstrumentedFunction : IFM.GatherInstrumentedClones(M))
+            if (SanitizerEnabled)
             {
-                ClosedInstrumentationVisitor::StoreMapType StoreMap = Visitor.Visit(*InstrumentedFunction);
-                RemoveRedundantStoreRecordings(*InstrumentedFunction, StoreMap);
+                RunOpenSanitizer();
             }
 
-            // Our calls can mess with the CFG, so we process them after the main
-            // IR visit above.
-            ProcessDeferredCalls();
-            RemoveRedundantLookupCalls();
-        }
-
-        if (AutoRTFMEnabled)
-        {
-            for (Function& F : M.functions())
-            {
-                ApplyMagicConstant(F);
-            }
-
-            DefeatTheDreadedICF();
-            InjectConstructor();
-        }
-
-        if (AutoRTFMEnabled && SanitizerEnabled)
-        {
-            OpenSanitizerVisitor Visitor{M, Import, GetTLI, VerifyOpt};
-            for (Function& F : M.functions())
-            {
-                if (!F.isDeclaration())
-                {
-                    // Internal-mode functions must never have their writes
-                    // instrumented with autortfm_sanitizer_open_write.
-                    // There are no brackets around their bodies, so the
-                    // suppression has to come from the visitor's BaseMode:
-                    // with BaseMode=internal, ComputeInstructionModes returns
-                    // no instructions for the body (internal is not in
-                    // TargetModes={open, disable}). For any other function,
-                    // use the existing closed-clone-vs-open-variant rule.
-                    autortfm_mode BaseMode;
-                    if (GetMode(F) == autortfm_mode_internal)
-                    {
-                        BaseMode = autortfm_mode_internal;
-                    }
-                    else
-                    {
-                        BaseMode = IFM.IsInstrumentedClone(&F)
-                            ? autortfm_mode_enable : autortfm_mode_open;
-                    }
-                    Visitor.Visit(F, BaseMode);
-                }
-            }
-        }
-
-        // Convert autortfm_begin_mode / autortfm_end_mode markers to runtime
-        // calls or strip them. This must run after both ClosedInstrumentationVisitor
-        // and OpenSanitizerVisitor so that ComputeInstructionModes() can use the
-        // markers to determine per-instruction modes while the visitors are running.
-        // See ConvertModeMarkers() for the full conversion rules.
-        if (AutoRTFMEnabled)
-        {
-            SmallVector<Function*, 16> MarkerFunctions = ConvertModeMarkers();
-
-            CleanupDeadMarkerSlots(MarkerFunctions);
-            SimplifyCFGForFunctions(MarkerFunctions);
+            FinalizeModeMarkers();
         }
 
         RemoveUnusedFunctionAndVarPrototypes();
@@ -1374,6 +1238,123 @@ struct AutoRTFMInstrumentationPassImpl final
         DebugDumpTaggedFunctions(M, "post-InstrumentationPass", /* bStrip */ true);
 
         Reset();
+    }
+
+    // Creates the autortfm_open_to_closed_table struct type used by the global
+    // registration table that InjectConstructor builds on the non-Windows path.
+    void CreateOpenToClosedTableType()
+    {
+        SmallVector<Type*, 2> MemberTypes
+        {
+            Ty.Ptr, // Function table
+            Ty.Ptr, // Prev
+            Ty.Ptr, // Next
+        };
+        OpenToClosedTableType = StructType::create(C, MemberTypes, "autortfm_open_to_closed_table");
+    }
+
+    // Stamps modes that the target's runtime headers imply but no attribute carries.
+    void ApplyTargetModeOverrides()
+    {
+        if (!bIsTargetWindows)
+        {
+            return;
+        }
+
+        for (const char* const Name : {"__local_stdio_printf_options", "__local_stdio_scanf_options"})
+        {
+            if (Function* const F = M.getFunction(Name))
+            {
+                SetMode(*F, autortfm_mode_internal);
+            }
+        }
+    }
+
+    // Applies the transactional instrumentation to every closed clone, then rewires
+    // the call sites the visitor deferred because they would have changed the CFG
+    // mid-walk.
+    void InstrumentClosedFunctions()
+    {
+        ClosedInstrumentationVisitor Visitor
+        {
+            M,
+            Import,
+            DeferredCallsToProcess,
+            IFM,
+            GetTLI,
+            VerifyOpt,
+            StaticLinkageOpt,
+            ErrorOnUnsupportedInstructionOpt,
+            EnableRedirectionInstrumentation
+        };
+
+        for (Function* InstrumentedFunction : IFM.GatherInstrumentedClones(M))
+        {
+            ClosedInstrumentationVisitor::StoreMapType StoreMap = Visitor.Visit(*InstrumentedFunction);
+            RemoveRedundantStoreRecordings(*InstrumentedFunction, StoreMap);
+        }
+
+        ProcessDeferredCalls();
+        RemoveRedundantLookupCalls();
+    }
+
+    // Emits everything the linker and the runtime need in order to recover a closed
+    // variant from its open function.
+    void EmitLinkerMetadata()
+    {
+        for (Function& F : M.functions())
+        {
+            ApplyMagicConstant(F);
+        }
+
+        DefeatTheDreadedICF();
+        InjectConstructor();
+    }
+
+    void RunOpenSanitizer()
+    {
+        OpenSanitizerVisitor Visitor{M, Import, GetTLI, VerifyOpt};
+
+        for (Function& F : M.functions())
+        {
+            if (F.isDeclaration())
+            {
+                continue;
+            }
+
+            // Internal-mode functions must never have their writes instrumented
+            // with autortfm_sanitizer_open_write. There are no brackets around
+            // their bodies, so the suppression has to come from the visitor's
+            // BaseMode. With BaseMode=internal, ComputeInstructionModes returns no
+            // instructions for the body, because internal is not in
+            // TargetModes={open, disable}. For any other function, use the
+            // closed-clone-vs-open-variant rule.
+            autortfm_mode BaseMode;
+            if (GetStampedMode(F) == autortfm_mode_internal)
+            {
+                BaseMode = autortfm_mode_internal;
+            }
+            else
+            {
+                BaseMode = IFM.IsInstrumentedClone(&F)
+                    ? autortfm_mode_enable : autortfm_mode_open;
+            }
+
+            Visitor.Visit(F, BaseMode);
+        }
+    }
+
+    // Converts autortfm_begin_mode / autortfm_end_mode markers to runtime calls or
+    // strips them. This must run after both ClosedInstrumentationVisitor and
+    // OpenSanitizerVisitor so that ComputeInstructionModes() can use the markers to
+    // determine per-instruction modes while the visitors are running. See
+    // ConvertModeMarkers() for the full conversion rules.
+    void FinalizeModeMarkers()
+    {
+        SmallVector<Function*, 16> MarkerFunctions = ConvertModeMarkers();
+
+        CleanupDeadMarkerSlots(MarkerFunctions);
+        SimplifyCFGForFunctions(MarkerFunctions);
     }
 
     // Verifies that no autortfm_is_closed, autortfm_begin_mode, or
@@ -1642,13 +1623,13 @@ struct AutoRTFMInstrumentationPassImpl final
     void CloneFunctions()
     {
         OpenOnlyBlocksCacheType OpenOnlyBlocksCache;
-        DenseSet<Function*> Exclude = GatherNonTransactionalFunctions(M, OpenOnlyBlocksCache, ExternalMappings.get());
+        DenseSet<Function*> Exclude = GatherNonTransactionalFunctions(M, OpenOnlyBlocksCache, IFM);
 
         // Open functions are not instrumented, but we do need to create a
         // trampoline function. Remove these from the exclude set.
         for (Function& F : M)
         {
-            if (::AutoRTFM::IsOpen(GetMode(F)))
+            if (::AutoRTFM::IsOpen(GetStampedMode(F)))
             {
                 Exclude.erase(&F);
             }
@@ -1671,13 +1652,15 @@ struct AutoRTFMInstrumentationPassImpl final
             {
                 FixDeclaration(F);
 
-                if (!StaticLinkageOpt)
+                if (StaticLinkageOpt)
                 {
-                    continue;
+                    Exclude.insert(DeclareStaticallyLinkedClosedFunction(F, VMap));
                 }
+
+                continue;
             }
 
-            const autortfm_mode Mode = GetMode(F);
+            const autortfm_mode Mode = GetStampedMode(F);
             const bool bOpen = ::AutoRTFM::IsOpen(Mode);
             if (bOpen && F.getFunctionType()->isVarArg())
             {
@@ -1696,7 +1679,7 @@ struct AutoRTFMInstrumentationPassImpl final
             {
                 BuildClosedToOpenTrampoline(*NewF, F);
 
-                IFM.AddTrampoline(&F, NewF);
+                IFM.AddUninstrumentedMapping(&F, NewF);
             }
             else
             {
@@ -1727,6 +1710,28 @@ struct AutoRTFMInstrumentationPassImpl final
             InstrumentedFunction->setDLLStorageClass(GlobalValue::DefaultStorageClass);
         }
         
+    }
+
+    // Declares the closed variant of a function this module only declares, so that
+    // -autortfm-closed-static-linkage can bind closed call sites straight to the
+    // `__RTFM.` symbol. There is no body to clone, so the linker resolves the symbol
+    // against the translation unit that defines F or fails the link, which is the
+    // diagnostic the option exists to provide.
+    Function* DeclareStaticallyLinkedClosedFunction(Function& F, ValueToValueMapTy& VMap)
+    {
+        Function* const Closed = CopyFunctionSignature(F, VMap);
+
+        // The closed variant is resolved from this link rather than imported from a DLL.
+        Closed->setDLLStorageClass(GlobalValue::DefaultStorageClass);
+
+        IFM.AddUninstrumentedMapping(&F, Closed);
+
+        // The translation unit that defines F registers the pair, and referencing the
+        // closed declaration from the table here would pin an unused undefined symbol
+        // into the link for every function the module merely declares.
+        OpenSkipsGlobalRegister.insert(&F);
+
+        return Closed;
     }
 
     // Creates a new function with the same signature (type, arguments, linkage)
@@ -1832,7 +1837,7 @@ struct AutoRTFMInstrumentationPassImpl final
             
             if (OpenFunction)
             {
-                switch(GetMode(*OpenFunction))
+                switch(GetStampedMode(*OpenFunction))
                 {
                     case autortfm_mode_disable:
                         // Disabled-function validation is performed by the

@@ -29,7 +29,7 @@
 
 namespace llvm::AutoRTFM {
 
-autortfm_mode GetMode(const Function& Fn)
+autortfm_mode GetStampedMode(const Function& Fn)
 {
 	if (Attribute A = Fn.getFnAttribute(llvm::Attribute::AutoRTFM); A.isValid()) {
 		return static_cast<autortfm_mode>(A.getValueAsInt());
@@ -483,7 +483,7 @@ void DebugDumpTaggedFunctions(Module& M, StringRef Label, bool bStrip)
     {
         errs() << "\n; === autortfm_debug_dump_ir [" << Label << "] === "
                << F->getName()
-               << " (mode=" << autortfm_mode_to_string(GetMode(*F)) << ")"
+               << " (mode=" << autortfm_mode_to_string(GetStampedMode(*F)) << ")"
                << " ===\n";
         F->print(errs());
         errs() << "; === end ===\n\n";
@@ -528,6 +528,20 @@ DenseSet<BasicBlock*> ComputeOpenOnlyBlocks(Function& F, DominatorTree& DT)
         return {};
     }
 
+    // A query that reached F by being inlined out of an open, internal or
+    // disabled callee is not a closed-context guard.
+    std::optional<InstructionModeSet> NonEnableRegions;
+    auto IsInNonEnableRegion = [&](Instruction& I) -> bool
+    {
+        if (!NonEnableRegions.has_value())
+        {
+            NonEnableRegions = ComputeInstructionModes(
+                F, *F.getParent(), autortfm_mode_enable,
+                {autortfm_mode_open, autortfm_mode_internal, autortfm_mode_disable});
+        }
+        return NonEnableRegions->Contains(&I);
+    };
+
     SmallVector<Value*, 8> Worklist;
     for (BasicBlock& BB : F)
     {
@@ -537,6 +551,10 @@ DenseSet<BasicBlock*> ComputeOpenOnlyBlocks(Function& F, DominatorTree& DT)
             {
                 if (IsClosedF && CB->getCalledFunction() == IsClosedF)
                 {
+                    if (IsInNonEnableRegion(I))
+                    {
+                        continue;
+                    }
                     KnownPredicates[CB] = Polarity::ClosedWhenTrue;
                     Worklist.push_back(CB);
                 }
@@ -547,6 +565,10 @@ DenseSet<BasicBlock*> ComputeOpenOnlyBlocks(Function& F, DominatorTree& DT)
                     if (auto* Arg = dyn_cast<ConstantInt>(CB->getArgOperand(0));
                         Arg && Arg->equalsInt(autortfm_status_on_track))
                     {
+                        if (IsInNonEnableRegion(I))
+                        {
+                            continue;
+                        }
                         KnownPredicates[CB] = Polarity::ClosedWhenTrue;
                         Worklist.push_back(CB);
                     }

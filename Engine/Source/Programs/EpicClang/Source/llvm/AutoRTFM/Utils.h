@@ -33,10 +33,13 @@ using GetTLIFn = function_ref<const TargetLibraryInfo& (Function&)>;
 
 static constexpr StringRef AutoRTFMPrefix = "__RTFM.";
 
-// Returns the AutoRTFM mode for the given function
-autortfm_mode GetMode(const Function&);
+// Returns the mode stamped on the function as the `autortfm` attribute, which
+// the Clang frontend resolves and CodeGen writes. A function carrying no
+// attribute reads back as autortfm_mode_enable, the default the frontend leaves
+// unstamped, and the value is never autortfm_mode_infer.
+autortfm_mode GetStampedMode(const Function&);
 
-// Sets the AutoRTFM mode for the given function
+// Stamps the AutoRTFM mode on the given function.
 void SetMode(Function&, autortfm_mode);
 
 // Returns true if the function carries the AutoRTFMNoSanitize attribute,

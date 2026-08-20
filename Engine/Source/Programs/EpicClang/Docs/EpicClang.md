@@ -1,21 +1,33 @@
 # EpicClang Toolchain
 
-Last updated: 2026-07-21
+Last updated: 2026-08-19
 
 EpicClang is Epic's customized Clang/LLVM toolchain. It is an otherwise-normal
 build of Clang, LLD, clangd, and compiler-rt from a pinned upstream LLVM release,
 with a small series of patches applied on top and a body of out-of-tree source
-that implements Epic-specific compiler features. This document describes the parts
-of the toolchain that are common to every hosted feature: what the toolchain is,
-how its sources and patches are organized, and how `build.go` builds, tests, and
-deploys it.
+that implements Epic-specific compiler features. This document covers how its
+sources and patches are organized and how `build.go` builds, tests, and deploys
+it.
 
-The compiler-hosted features are documented separately:
+Three features are hosted here.
 
-- **AutoRTFM** — the transactional-memory compiler instrumentation. See
+- **AutoRTFM** is the transactional-memory compiler instrumentation. See
   [AutoRTFM.md](AutoRTFM.md).
-- **EpicTSAN** — the lightweight memory-access instrumentation used for race
+- **EpicTSAN** is the lightweight memory-access instrumentation used for race
   detection. See [EpicTSAN.md](EpicTSAN.md).
+- **Unreal Engine convention diagnostics** are the two warning groups below.
+
+`-Wunreal-engine-symbol-export` flags declarations that do not follow the
+symbol-export convention for code shared across a DLL or shared-library
+boundary, such as a whole class exported where individual members would do, or a
+member carrying an export annotation it does not need.
+`-Wunreal-engine-minimal-api` flags a reflected type (one declared with
+`UCLASS`, `USTRUCT` or `UINTERFACE`) that is exported without the `MinimalAPI`
+specifier, which inflates the module ABI. The `-Wunreal-engine` umbrella group
+enables both. The hooks live in `0006-Export-diagnostics.patch`, which calls
+into `Source/clang/Diagnostics/SymbolExport.cpp` and `MinimalApi.cpp` from
+`Sema::Initialize` and `Sema::ActOnTagFinishDefinition`, and the tests are under
+`Lit/Diagnostics/`.
 
 ## Table of Contents
 
@@ -61,8 +73,8 @@ The per-host binaries produced by the build are:
 
 - `EpicClang-cl.exe` / `EpicClang++` — the compiler driver.
 - `EpicClangd.exe` / `EpicClangd` — the language server (with AutoRTFM
-  hover/inlay support).
-- `lld-link.exe` / `ld.lld` — the linker.
+  hover/inlay support). Not shipped from a PGO-instrumented build.
+- `lld-link` and `ld.lld` — both linker drivers ship on every host.
 - `llvm-cov.exe`, `llvm-profdata.exe` — coverage tools (Windows only).
 
 All substantive feature code lives out-of-tree; the changes to upstream
@@ -76,14 +88,14 @@ LLVM/Clang are kept to a minimal set of hooks delivered as patches (see
 The implementation of every hosted feature lives under
 `Engine/Source/Programs/EpicClang/Source/`, split into `clang/` and `llvm/`
 subtrees with a per-feature subdirectory beneath each (for example
-`Source/clang/AutoRTFM/`, `Source/llvm/AutoRTFM/`, and
-`Source/llvm/EpicTSAN/`). Each feature's own design document lists its specific
-files.
+`Source/clang/AutoRTFM/`, `Source/llvm/AutoRTFM/`, `Source/llvm/EpicTSAN/` and
+`Source/clang/Diagnostics/`). Each feature's own design document lists its
+specific files.
 
 The changes to upstream LLVM/Clang are minimal hooks delivered as a series of
 git format-patch files under `Engine/Source/Programs/EpicClang/Patches/LLVM20/`,
 one file per logical change (each corresponds to one CL). There are currently
-four:
+seven:
 
 | Patch | Purpose |
 |-------|---------|
@@ -91,12 +103,16 @@ four:
 | `0002-AutoRTFM-clangd.patch` | Clangd hover / inlay-hint integration for AutoRTFM |
 | `0003-Reproducible-builds.patch` | Reproducible-build fixes |
 | `0004-EpicTSAN.patch` | EpicTSAN frontend hooks and pass registration |
+| `0005-UBA-support.patch` | Unreal Build Accelerator support |
+| `0006-Export-diagnostics.patch` | The Unreal Engine symbol-export and MinimalAPI convention diagnostics |
+| `0007-Do-not-instrument-catch-block-parameters-on-Windows.patch` | Upstream cherry-pick that skips ASan instrumentation of WinEH catch parameters |
 
-The out-of-tree `.cpp` files are compiled into the LLVM/Clang libraries via
-`PARTIAL_SOURCES_INTENDED` directives in the patched `CMakeLists.txt` files
-(for example `llvm/lib/Transforms/Instrumentation/CMakeLists.txt` and
-`clang/lib/AST/CMakeLists.txt`), which spell the paths as
-`${EPIC_CLANG_DIR}/Source/...`. Headers are found via the
+The out-of-tree `.cpp` files are compiled into the LLVM/Clang libraries by
+listing them in the patched `CMakeLists.txt` of the library each belongs to
+(`llvm/lib/Transforms/Instrumentation`, `clang/lib/AST`, `clang/lib/CodeGen` and
+`clang/lib/Sema`), spelled as `${EPIC_CLANG_DIR}/Source/...`. The
+Instrumentation list additionally needs a `PARTIAL_SOURCES_INTENDED` directive,
+because that directory enforces source-file coverage. Headers are found via the
 `${EPIC_CLANG_DIR}/Source` include directory added by
 `CMake/InjectIncludeDirectories.cmake`, so both the in-tree hooks and the
 out-of-tree sources include them with paths like
@@ -177,6 +193,8 @@ build.bat genpgo
 | `--build` | `RELEASE` | CMake build type (`RELEASE`, `DEBUG`, etc.) |
 | `--version` | `all` | Comma-separated list of LLVM versions to build (e.g., `20`, `llvm-20`). Default builds all versions. |
 | `--force-deploy` | `false` | Deploy even if the build type is not RELEASE |
+| `--skip-p4-reconcile` | `false` | Skip the p4 reconcile and file-type steps in deploy. Use this when a later step, such as the BuildGraph `<Reconcile>` task, owns p4 submission |
+| `--uba` | `false` | Distribute the ninja build and install step via `UbaNinja.exe` |
 
 Examples:
 ```bash
@@ -199,9 +217,9 @@ The build script performs these steps in order:
    source is checked out to `Engine/Intermediate/EpicClang/llvm-20/source/`. The
    script then applies the series of patch files from `Engine/Source/Programs/EpicClang/Patches/LLVM20/`
    (one git format-patch file per logical change) on top of the tag. Each patch
-   corresponds to one CL; currently there are four: `0001-AutoRTFM-core.patch`,
-   `0002-AutoRTFM-clangd.patch`, `0003-Reproducible-builds.patch`, and
-   `0004-EpicTSAN.patch`. The script bidirectionally syncs between the local source
+   corresponds to one CL; see [Out-of-Tree Sources and LLVM
+   Patches](#out-of-tree-sources-and-llvm-patches) for the current series. The
+   script bidirectionally syncs between the local source
    commits and the P4 patch files (source changes export new patches; patch file
    changes re-apply to the source), tracking each patch's content by SHA256 hash
    in a `source-patch-cache.json` file in the intermediate directory.
@@ -228,7 +246,8 @@ The build script performs these steps in order:
    CarefullyRedist cross toolchain and `CrossCompileForLinuxToolchain.cmake`,
    with the target triple, sysroot, and zlib flavor selected by host
    architecture. Key CMake settings common to all hosts:
-   - LLVM projects: `clang;lld;clang-tools-extra`
+   - LLVM projects: `clang;lld`, plus `clang-tools-extra` for clangd on
+     everything but a PGO-instrumented build
    - Targets: `AArch64;X86`
    - `-DEPIC_CLANG_DIR=<path>` -- points to `Engine/Source/Programs/EpicClang/`; the
      patched `CMakeLists.txt` files spell out-of-tree source paths as
@@ -246,9 +265,10 @@ The build script performs these steps in order:
    - Once with `-autortfm-verify` enabled (full verification)
    - Once without verification
 
-   The suite covers all hosted features (AutoRTFM and EpicTSAN). Tests run only
-   for the native Windows x64 host; the cross-built hosts cannot execute on the
-   build machine.
+   The suite covers every hosted feature, with one top-level directory each for
+   AutoRTFM, EpicTSAN and the Unreal Engine diagnostics. Tests run only for the
+   native Windows x64 host; the cross-built hosts cannot execute on the build
+   machine.
 
 6. **Deploy** -- Copies the built binaries to the deployment directories, one
    root per host operating system:
@@ -258,11 +278,8 @@ The build script performs these steps in order:
    Beneath each root the layout is keyed by architecture. Each host's compiler
    binaries live under `bin/<hostArch>` (`bin/x64`, `bin/arm64`), the shared
    clang resource headers under `include`, and the per-target compiler-rt
-   runtimes under `lib/<targetArch>`. The per-host binaries are:
-   - `EpicClang-cl.exe` / `EpicClang++` (the compiler)
-   - `EpicClangd.exe` / `EpicClangd` (language server with AutoRTFM hover/inlay support)
-   - `lld-link.exe` / `ld.lld` (linker)
-   - `llvm-cov.exe`, `llvm-profdata.exe` (coverage tools, Windows only)
+   runtimes under `lib/<targetArch>`. The per-host binaries are the ones listed
+   in [Overview](#overview).
 
 ### Directory Layout
 
@@ -295,16 +312,13 @@ Engine/Source/Programs/EpicClang/
       term/                           # Terminal colour handling
   CMake/                              # CMake toolchain and include-injection files
   Docs/                               # Compiler design docs (this file)
-  Lit/                                # Lit test suite (AutoRTFM/ and EpicTSAN/)
+  Lit/                                # Lit test suite, one directory per feature
   Patches/LLVM20/                     # Per-CL git format-patch files for LLVM
-    0001-AutoRTFM-core.patch
-    0002-AutoRTFM-clangd.patch
-    0003-Reproducible-builds.patch
-    0004-EpicTSAN.patch
   ProfData/
     llvm20-instrumented.profdata      # PGO profile data
   Source/
     clang/AutoRTFM/                   # Out-of-tree Clang sources (AutoRTFM)
+    clang/Diagnostics/                # Out-of-tree Clang sources (UE diagnostics)
     llvm/AutoRTFM/                    # Out-of-tree LLVM sources (AutoRTFM)
     llvm/EpicTSAN/                    # Out-of-tree LLVM sources (EpicTSAN)
 
@@ -413,33 +427,21 @@ the Windows (PE/PDB) host builds only.
 
 ### Why go.mod and go.work
 
-The tools under `Scripts/cmd/` share code from the packages under
-`Scripts/utils/` (project-root discovery, the intermediate directory layout,
-terminal handling, and filesystem helpers). Go lets one package import another by
-import path only when both belong to a module, so the whole EpicClang directory
-is a single module named `epicgames.com/epicclang`, declared by the `go.mod` at
-its root.
+The whole EpicClang directory is a single Go module named
+`epicgames.com/epicclang`, because Go lets one package import another by import
+path only when both belong to a module, and the tools under `Scripts/cmd/` share
+the packages under `Scripts/utils/`.
 
-That module is what lets the tools be split into packages, but it complicates
-`go run`. Go chooses the active module from the current working directory, so
-`go run ./Scripts/cmd/build` resolves the module and its shared packages only
-when the working directory is inside the module, and it fails from the repository
-root or anywhere else.
+The module is what allows that split, but Go picks the active module from the
+current working directory, so `go run ./Scripts/cmd/build` only resolves from
+inside the module. Changing directory first would break the tools that take a
+path argument, since `symbolize` reads its crash file relative to where the user
+invoked it.
 
-Changing into the module directory first (with `cd` or `go -C`) would resolve the
-packages but break the tools that take a path. `symbolize` reads its crash file
-relative to the caller's working directory, so moving the working directory would
-make a relative path resolve against the module directory rather than where the
-user actually is.
-
-`go.work` covers both needs at once. It is a workspace file at the module root
-that names the module, and setting the `GOWORK` environment variable to its
-absolute path makes that module active regardless of the working directory. A
-tool then runs as `go run epicgames.com/epicclang/Scripts/cmd/<tool>` from any
-directory, its shared packages resolve, and because nothing changes the working
-directory a relative file argument still resolves against the caller's directory.
-
-The wrappers exist to set this up. Each derives the absolute path to `go.work`
-from its own location, exports `GOWORK`, and runs its tool by import path without
-changing directory. The EpicClang BuildGraph does the same, writing `GOWORK` into
-the environment file its build nodes pass to Go.
+`go.work` solves both at once. Setting `GOWORK` to its absolute path makes the
+module active regardless of the working directory, so a tool runs as
+`go run epicgames.com/epicclang/Scripts/cmd/<tool>` from anywhere with its
+relative path arguments intact. That is all the wrappers do. Each derives the
+path to `go.work` from its own location, exports `GOWORK`, and runs its tool by
+import path without changing directory. The EpicClang BuildGraph does the same,
+writing `GOWORK` into the environment file its build nodes pass to Go.

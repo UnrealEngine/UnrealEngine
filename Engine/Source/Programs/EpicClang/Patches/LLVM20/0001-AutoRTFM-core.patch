@@ -1533,7 +1533,7 @@ diff --git a/llvm/lib/Transforms/IPO/FunctionAttrs.cpp b/llvm/lib/Transforms/IPO
      if (!F || F->hasOptNone() || F->hasFnAttribute(Attribute::Naked) ||
 -        F->isPresplitCoroutine()) {
 +        F->isPresplitCoroutine() ||
-+        llvm::AutoRTFM::GetMode(*F) == autortfm_mode_open /* SOL-8428 */) {
++        llvm::AutoRTFM::GetStampedMode(*F) == autortfm_mode_open /* SOL-8428 */) {
        // Treat any function we're trying not to optimize as if it were an
        // indirect call and omit it from the node set used below.
        Res.HasUnknownCall = true;

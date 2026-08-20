@@ -4,6 +4,8 @@
 
 #include "AutoRTFM/Constants.h"
 
+#include <optional>
+
 #define AUTORTFM_DEBUG_UTILS_ENABLED 0
 
 #if AUTORTFM_DEBUG_UTILS_ENABLED && !defined(_MSC_VER)
@@ -29,34 +31,47 @@ class Function;
 
 namespace clang::AutoRTFM {
 
-// Evaluates the AutoRTFM mode used by the given function or class.
-// Returns true on success, false on failure.
-// Returns false (without setting ModeOut) when the mode cannot be determined
-// yet - in particular for a template/std FunctionDecl whose body has not been
-// instantiated in this TU. Callers must handle that case explicitly (defer
-// the query, or be conservative) instead of relying on a default mode.
+// Evaluates the AutoRTFM mode that the *declaration* of the given function or
+// class establishes, from its attributes and the template/std heuristic.
+//
+// This is not the mode a function ends up with, and it is not what the LLVM
+// passes read. It knows nothing of `infer` resolution or of an
+// -autortfm-mappings `disable` entry, and both of those outrank a declaration.
+// ModeTracker::ResolveMode answers that question, so anything deciding how a
+// function behaves, or stamping a mode for the passes to read, wants it instead.
+//
+// Returns nullopt when the mode cannot be determined yet, in particular for a
+// template/std FunctionDecl whose body has not been instantiated in this TU.
+// That is not the same answer as `enable`: callers must handle it explicitly,
+// by deferring the query or by being conservative.
 // If ModeSourceDecl is non-null, it is set to the Decl that provided the mode
 // (e.g. a parent class with AUTORTFM_DISABLE), or nullptr if the mode is the
 // default or inferred from template context.
-[[nodiscard]] bool GetMode(const Decl* D, autortfm_mode& ModeOut, const Decl** ModeSourceDecl = nullptr);
+[[nodiscard]] std::optional<autortfm_mode> GetDeclaredMode(
+    const Decl* D, const Decl** ModeSourceDecl = nullptr);
+
+// True when a declaration fixes the mode on its own, meaning a mode is
+// available and it is not `infer`.
+[[nodiscard]] inline bool IsFixedMode(std::optional<autortfm_mode> Mode) {
+  return Mode.has_value() && *Mode != autortfm_mode_infer;
+}
 
 // Returns the attribute spelling for the given mode, as it appears in
 // source code (e.g. "AUTORTFM_DISABLE", "AUTORTFM_OPEN").
 const char* ModeAttributeName(autortfm_mode Mode);
 
-// Returns true and sets ModeOut when D's AutoRTFM mode is established
-// *unconditionally* by an explicit [[clang::autortfm(mode)]] attribute (one with
-// no condition) on D or an enclosing declaration, following the same
-// lexical+semantic ancestry walk as GetMode. Returns false when no explicit
-// attribute applies, or when the applicable attribute carries a condition
-// (AUTORTFM_*_IF), in which case the mode is conditional rather than
+// Returns the mode that an explicit [[clang::autortfm(mode)]] attribute with no
+// condition establishes on D or an enclosing declaration, following the same
+// lexical+semantic ancestry walk as GetDeclaredMode. Returns nullopt when no
+// explicit attribute applies, or when the applicable attribute carries a
+// condition (AUTORTFM_*_IF), in which case the mode is conditional rather than
 // unconditional. The reported mode may be any value including enable or infer.
 //
 // This deliberately does not consult inference, the template/std default, or
 // external mappings: those establish a mode only conditionally or indirectly.
 // The caller-must-be-enabled validator uses this so that only unconditionally
 // non-enabled callers are flagged.
-[[nodiscard]] bool GetUnconditionalAutoRTFMMode(const Decl* D, autortfm_mode& ModeOut);
+[[nodiscard]] std::optional<autortfm_mode> GetUnconditionallyDeclaredMode(const Decl* D);
 
 // Returns true if the declaration (or any enclosing declaration) carries the
 // [[clang::autortfm_no_sanitize]] attribute. The no-sanitize property is

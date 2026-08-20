@@ -216,7 +216,7 @@ void OpenSanitizerVisitor::PrepareBrackets(Function& F)
 					Function* const Callee = GetCalledFunctionThroughAliases(CB);
 					if (!Callee
 					    || (!HasNoSanitize(*Callee)
-					        && GetMode(*Callee) != autortfm_mode_internal))
+					        && GetStampedMode(*Callee) != autortfm_mode_internal))
 					{
 						UsedBrackets.insert(Stack.back());
 					}

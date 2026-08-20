@@ -160,16 +160,48 @@ bool IsExternTemplateOrDLLInterface(const FunctionDecl* FD) {
   return false;
 }
 
+// Which attributes an ancestry walk accepts.
+enum class EAttrModeQuery {
+  // Any attribute that applies, whether or not it carries a condition. A
+  // condition that cannot be evaluated is diagnosed.
+  Applicable,
+  // Only an attribute with no condition at all. A satisfied condition stops the
+  // walk without a mode, because a conditional attribute does not establish one
+  // unconditionally, and nothing is diagnosed because the caller is asking a
+  // secondary question about an already-diagnosed declaration.
+  UnconditionalOnly,
+};
+
 // Searches for an explicit AutoRTFMAttr ([[clang::autortfm(mode)]]) on the
 // declaration or any enclosing class declaration via ForEachEnclosingDecl.
 // These attributes propagate to nested lambdas and local functions.
 // Returns nullopt if no attribute is found. Sets the bool* to true if a
 // diagnostic error was reported (exclusive attrs, invalid condition, etc.).
 // If SourceDecl is non-null, it is set to the Decl that had the attribute.
-std::optional<autortfm_mode> GetExplicitAutoRTFMAttrMode(const Decl* D, bool* OutError,
+std::optional<autortfm_mode> GetExplicitAutoRTFMAttrMode(const Decl* D,
+                                                         EAttrModeQuery Query,
+                                                         bool* OutError = nullptr,
                                                          const Decl** SourceDecl = nullptr) {
+  if (!D) {
+    return std::nullopt;
+  }
+
+  const bool bUnconditionalOnly = Query == EAttrModeQuery::UnconditionalOnly;
+
   ASTContext& Context = D->getASTContext();
   DiagnosticsEngine& Diags = Context.getDiagnostics();
+
+  auto Fail = [&](const Decl* Cur, bool bDiagnose) {
+    if (bUnconditionalOnly) {
+      return;
+    }
+    if (bDiagnose) {
+      Diags.Report(Cur->getLocation(), diag::err_autortfm_invalid_condition);
+    }
+    if (OutError) {
+      *OutError = true;
+    }
+  };
 
   std::optional<autortfm_mode> Result;
   ForEachEnclosingDecl(D, [&](const Decl* Cur) {
@@ -179,19 +211,22 @@ std::optional<autortfm_mode> GetExplicitAutoRTFMAttrMode(const Decl* D, bool* Ou
     }
     if (const Expr* Condition = Attr->getCondition()) {
       if (Condition->isValueDependent()) {
-        Diags.Report(Cur->getLocation(), diag::err_autortfm_invalid_condition);
-        *OutError = true;
+        Fail(Cur, /* bDiagnose */ true);
         return false;
       }
 
       bool CondResult = false;
       if (!Condition->EvaluateAsBooleanCondition(CondResult, Context)) {
-        *OutError = true;
+        Fail(Cur, /* bDiagnose */ false);
         return false;
       }
       if (!CondResult) {
         // Attribute condition evaluated to false. Continue walking.
         return true;
+      }
+      if (bUnconditionalOnly) {
+        // Applicable, but only conditionally so. Stop without a mode.
+        return false;
       }
     }
 
@@ -265,31 +300,30 @@ bool IsNonCallMethodOfLambdaClosure(const Decl* D) {
 //      TUs via `extern template` or a dll interface default to enable, so the
 //      providing TU agrees with consuming TUs that cannot see the body (see
 //      IsExternTemplateOrDLLInterface). If the body has not yet been
-//      instantiated the mode cannot be determined - return false so the
+//      instantiated the mode cannot be determined - return nullopt so the
 //      caller knows to defer or be conservative, rather than silently
 //      falling through to enable.
 //
 //   4. Default: enable.
 //
-bool GetMode(const Decl* D, autortfm_mode& ModeOut, const Decl** ModeSourceDecl) {
+std::optional<autortfm_mode> GetDeclaredMode(const Decl* D, const Decl** ModeSourceDecl) {
   if (ModeSourceDecl) {
     *ModeSourceDecl = nullptr;
   }
 
   // 1. Lambda implicit special members / conversion operators.
   if (IsNonCallMethodOfLambdaClosure(D)) {
-    ModeOut = autortfm_mode_infer;
-    return true;
+    return autortfm_mode_infer;
   }
 
   // 2. AutoRTFMAttr on the function or enclosing declarations.
   bool bError = false;
-  if (auto Mode = GetExplicitAutoRTFMAttrMode(D, &bError, ModeSourceDecl)) {
-    ModeOut = *Mode;
-    return true;
+  if (auto Mode = GetExplicitAutoRTFMAttrMode(D, EAttrModeQuery::Applicable,
+                                              &bError, ModeSourceDecl)) {
+    return Mode;
   }
   if (bError) {
-    return false;
+    return std::nullopt;
   }
 
   // 3. Template/std heuristic.
@@ -301,61 +335,25 @@ bool GetMode(const Decl* D, autortfm_mode& ModeOut, const Decl** ModeSourceDecl)
       // its (non-enable) inferred mode would emit no closed clone for the
       // consumer's closed lookup to resolve. See IsExternTemplateOrDLLInterface.
       if (IsExternTemplateOrDLLInterface(FD)) {
-        ModeOut = autortfm_mode_enable;
-        return true;
+        return autortfm_mode_enable;
       }
       if (!FD->doesThisDeclarationHaveABody()) {
         // Template/std member without a body in this TU. The mode will
         // eventually default to infer (when the body is instantiated) or to
         // enable (if the body never lands here), but we can't say which yet.
         // Force callers to acknowledge.
-        return false;
+        return std::nullopt;
       }
-      ModeOut = autortfm_mode_infer;
-      return true;
+      return autortfm_mode_infer;
     }
   }
 
   // 4. Default.
-  ModeOut = autortfm_mode_enable;
-  return true;
+  return autortfm_mode_enable;
 }
 
-bool GetUnconditionalAutoRTFMMode(const Decl* D, autortfm_mode& ModeOut) {
-  if (!D) {
-    return false;
-  }
-  ASTContext& Context = D->getASTContext();
-  bool Found = false;
-  ForEachEnclosingDecl(D, [&](const Decl* Cur) {
-    const AutoRTFMAttr* Attr = Cur->getAttr<AutoRTFMAttr>();
-    if (!Attr) {
-      return true;  // keep walking enclosing declarations
-    }
-    if (const Expr* Condition = Attr->getCondition()) {
-      // The mode here comes from a conditional attribute (AUTORTFM_*_IF). A
-      // false condition does not apply, so keep walking to an enclosing
-      // declaration. A true (or non-evaluable) condition means the mode is
-      // established conditionally, which is not "unconditional", so stop
-      // without recording a mode.
-      if (Condition->isValueDependent()) {
-        return false;  // dependent condition: treat as conditional, stop
-      }
-      bool CondResult = false;
-      if (!Condition->EvaluateAsBooleanCondition(CondResult, Context)) {
-        return false;  // cannot evaluate: conservatively conditional, stop
-      }
-      if (!CondResult) {
-        return true;  // condition false: does not apply, keep walking
-      }
-      return false;  // condition true: applicable but conditional, stop
-    }
-    // Unconditional explicit attribute applies.
-    ModeOut = static_cast<autortfm_mode>(Attr->getMode());
-    Found = true;
-    return false;  // stop
-  });
-  return Found;
+std::optional<autortfm_mode> GetUnconditionallyDeclaredMode(const Decl* D) {
+  return GetExplicitAutoRTFMAttrMode(D, EAttrModeQuery::UnconditionalOnly);
 }
 
 void handleAutoRTFMAttr(Sema &S, Decl *D, const ParsedAttr &AL) {
@@ -465,28 +463,42 @@ const char* ModeAttributeName(autortfm_mode Mode) {
   return "AUTORTFM_UNKNOWN";
 }
 
-// Resolves the mode of the FunctionDecl behind `D` through the frontend
-// ModeTracker if available. Falls back to the declared mode when D is not
-// a FunctionDecl or no tracker is registered (for example, when called
-// from a tooling client that bypasses Sema). Returns false if no mode is
-// available at all.
-static bool ResolveModeForCodeGen(const Decl* D, autortfm_mode& Mode) {
-  autortfm_mode Declared{};
-  if (!GetMode(D, Declared)) {
-    return false;
-  }
-  Mode = Declared;
-  // Run the on-demand resolver so the LLVM Function carries the
-  // resolved mode (never `infer`). The LLVM-side EarlyPass relies on
-  // the frontend having stamped the resolved mode here.
-  if (Declared == autortfm_mode_infer) {
-    if (const auto* FD = llvm::dyn_cast<FunctionDecl>(D)) {
-      if (auto* Tracker = FD->getASTContext().AutoRTFMModeTracker) {
-        Mode = Tracker->ResolveMode(FD);
-      }
+// The mode CodeGen should stamp on the LLVM function, or nullopt when no mode is
+// available.
+//
+// The ModeTracker is the authority for a function, because it owns two answers a
+// declaration cannot express: an -autortfm-mappings `disable` entry, which
+// outranks whatever the declaration says, and the derived mode of an `infer`
+// function. Asking it keeps what is stamped here in agreement with the modes the
+// frontend validators enforce and with what __autortfm_get_mode reports, and it
+// never answers `infer`.
+//
+// The declaration is only consulted when there is no tracker (-fautortfm off, or
+// a tooling client that bypasses Sema) or when D is a record rather than a
+// function.
+static std::optional<autortfm_mode> ResolveModeForCodeGen(const Decl* D) {
+  if (const auto* FD = llvm::dyn_cast_or_null<FunctionDecl>(D)) {
+    if (auto* Tracker = FD->getASTContext().AutoRTFMModeTracker) {
+      return Tracker->ResolveMode(FD);
     }
   }
-  return true;
+  return GetDeclaredMode(D);
+}
+
+// Stamps the resolved mode and the no-sanitize property onto the LLVM function.
+//
+// `enable` is not stamped because an unset attribute already reads as `enable`,
+// and `infer` is never stamped because the LLVM passes must not see it. A
+// declaration whose mode is not yet determinable is left for the definition hook,
+// by which point a late-instantiated template body has been recorded.
+static void StampAutoRTFMAttributes(const Decl* D, llvm::Function& F) {
+  const std::optional<autortfm_mode> Mode = ResolveModeForCodeGen(D);
+  if (IsFixedMode(Mode) && *Mode != autortfm_mode_enable) {
+    llvm::AutoRTFM::SetMode(F, *Mode);
+  }
+  if (GetNoSanitize(D)) {
+    llvm::AutoRTFM::SetNoSanitize(F, true);
+  }
 }
 
 // Stamps the hot-patch padding of a [[gnu::patchable_function_entry]] function
@@ -512,45 +524,19 @@ static void SetPatchableFunctionEntry(const Decl* D, llvm::Function* F) {
   }
 }
 
-// Calls SetPatchableFunctionEntry() and sets the AutoRTFM mode on the LLVM
-// function based on GetMode().
 // Called for both declarations and definitions. For declarations of template
-// functions, the body may not yet be available - the mode will be re-evaluated
-// when SetLLVMFunctionAttributesForDefinition is called with the definition.
+// functions, the body may not yet be available - the mode is re-evaluated when
+// SetLLVMFunctionAttributesForDefinition is called with the definition.
 void SetFunctionAttributes(const Decl* D, llvm::Function *F, const LangOptions &LangOpts) {
   SetPatchableFunctionEntry(D, F);
-
-  autortfm_mode Mode{};
-  if (!ResolveModeForCodeGen(D, Mode)) {
-    return;
-  }
-  if (Mode == autortfm_mode_infer) {
-    // Defer to SetLLVMFunctionAttributesForDefinition when only a
-    // declaration is visible - the body may not yet be recorded, so the
-    // resolver could not give a final answer. The LLVM-side EarlyPass
-    // never sees `infer` either way (the function attribute simply
-    // remains unset when no body is reachable from this TU, matching the
-    // `enable` default).
-  } else if (Mode != autortfm_mode_enable) {
-    llvm::AutoRTFM::SetMode(*F, Mode);
-  }
-  if (GetNoSanitize(D)) {
-    llvm::AutoRTFM::SetNoSanitize(*F, true);
-  }
+  StampAutoRTFMAttributes(D, *F);
 }
 
 void SetLLVMFunctionAttributesForDefinition(const Decl *D, llvm::Function *F) {
   // Re-resolve now that the definition is available - the body may have
   // been recorded since SetFunctionAttributes ran with only a declaration
   // (e.g. for a late-instantiated template specialization).
-  autortfm_mode Mode{};
-  if (ResolveModeForCodeGen(D, Mode) &&
-      Mode != autortfm_mode_enable && Mode != autortfm_mode_infer) {
-    llvm::AutoRTFM::SetMode(*F, Mode);
-  }
-  if (GetNoSanitize(D)) {
-    llvm::AutoRTFM::SetNoSanitize(*F, true);
-  }
+  StampAutoRTFMAttributes(D, *F);
 }
 
 // Public version of GetExplicitAutoRTFMNoSanitizeAttrDecl as defined in the
@@ -696,7 +682,7 @@ bool EvaluateAutoRTFMGetMode(const ASTContext& Context, const UnaryExprOrTypeTra
   // Route function-mode queries through the frontend ModeTracker so the
   // result reflects the resolved mode of infer functions. The tracker
   // may not be registered (for example when -fautortfm is off, or for a
-  // tooling client that bypasses Sema), in which case fall back to GetMode
+  // tooling client that bypasses Sema), in which case fall back to GetDeclaredMode
   // directly so behaviour for explicit, non-infer modes is unchanged.
   if (const auto* FD = dyn_cast<FunctionDecl>(D)) {
     if (ModeTracker* Tracker = Context.AutoRTFMModeTracker) {
@@ -705,7 +691,11 @@ bool EvaluateAutoRTFMGetMode(const ASTContext& Context, const UnaryExprOrTypeTra
     }
   }
 
-  return GetMode(D, Result);
+  if (auto Mode = GetDeclaredMode(D)) {
+    Result = *Mode;
+    return true;
+  }
+  return false;
 
 #undef DEBUG_FAILURES
 #undef FAIL

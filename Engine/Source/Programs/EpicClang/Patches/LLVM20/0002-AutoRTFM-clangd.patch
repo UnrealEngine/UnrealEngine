@@ -1,11 +1,11 @@
 Subject: AutoRTFM clangd
 
 ---
- clang-tools-extra/clangd/Hover.cpp          | 17 +++++++++++++++++
+ clang-tools-extra/clangd/Hover.cpp          | 15 +++++++++++++++
  clang-tools-extra/clangd/Hover.h            |  2 ++
- clang-tools-extra/clangd/InlayHints.cpp     | 15 +++++++++++++++
+ clang-tools-extra/clangd/InlayHints.cpp     | 13 +++++++++++++
  clang-tools-extra/clangd/ModulesBuilder.cpp |  2 +-
- 4 files changed, 35 insertions(+), 1 deletion(-)
+ 4 files changed, 31 insertions(+), 1 deletion(-)
 
 diff --git a/clang-tools-extra/clangd/Hover.cpp b/clang-tools-extra/clangd/Hover.cpp
 --- a/clang-tools-extra/clangd/Hover.cpp
@@ -18,26 +18,24 @@ diff --git a/clang-tools-extra/clangd/Hover.cpp b/clang-tools-extra/clangd/Hover
  #include "clang/Basic/CharInfo.h"
  #include "clang/Basic/LLVM.h"
  #include "clang/Basic/SourceLocation.h"
-@@ -387,6 +388,11 @@ void fillFunctionTypeAndParams(HoverInfo &HI, const Decl *D,
+@@ -387,6 +388,10 @@ void fillFunctionTypeAndParams(HoverInfo &HI, const Decl *D,
    for (const ParmVarDecl *PVD : FD->parameters())
      HI.Parameters->emplace_back(toHoverInfoParam(PVD, PP));
  
-+  autortfm_mode Mode{};
-+  if (AutoRTFM::GetMode(D, Mode)) {
++  if (auto Mode = AutoRTFM::GetDeclaredMode(D)) {
 +    HI.AutoRTFMMode = Mode;
 +  }
 +
    // We don't want any type info, if name already contains it. This is true for
    // constructors/destructors and conversion operators.
    const auto NK = FD->getDeclName().getNameKind();
-@@ -672,6 +678,14 @@ HoverInfo getHoverContents(const NamedDecl *D, const PrintingPolicy &PP,
+@@ -672,6 +677,13 @@ HoverInfo getHoverContents(const NamedDecl *D, const PrintingPolicy &PP,
    }
  
    HI.Definition = printDefinition(D, PP, TB);
 +
-+  if (const auto *R = dyn_cast<CXXRecordDecl>(D)) {
-+    autortfm_mode Mode{};
-+    if (AutoRTFM::GetMode(D, Mode)) {
++  if (isa<CXXRecordDecl>(D)) {
++    if (auto Mode = AutoRTFM::GetDeclaredMode(D)) {
 +      HI.AutoRTFMMode = Mode;
 +    }
 +  }
@@ -45,7 +43,7 @@ diff --git a/clang-tools-extra/clangd/Hover.cpp b/clang-tools-extra/clangd/Hover
    return HI;
  }
  
-@@ -1440,6 +1454,9 @@ markup::Document HoverInfo::present() const {
+@@ -1440,6 +1452,9 @@ markup::Document HoverInfo::present() const {
    // level 1 and 2 headers in a huge font, see
    // https://github.com/microsoft/vscode/issues/88417 for details.
    markup::Paragraph &Header = Output.addHeading(3);
@@ -85,29 +83,27 @@ diff --git a/clang-tools-extra/clangd/InlayHints.cpp b/clang-tools-extra/clangd/
  #include "clang/Basic/Builtins.h"
  #include "clang/Basic/OperatorKinds.h"
  #include "clang/Basic/SourceLocation.h"
-@@ -532,6 +533,13 @@ public:
+@@ -532,6 +533,12 @@ public:
    }
  
    bool VisitFunctionDecl(FunctionDecl *D) {
-+    autortfm_mode Mode{};
-+    if (AutoRTFM::GetMode(D, Mode)) {
++    if (auto Mode = AutoRTFM::GetDeclaredMode(D)) {
 +      addInlayHint(D->getSourceRange(), HintSide::Left, InlayHintKind::Designator,
 +                    /* Prefix */ "",
-+                    /* Label */ autortfm_mode_to_string(Mode),
++                    /* Label */ autortfm_mode_to_string(*Mode),
 +                    /* Suffix */ " ");
 +    }
      if (auto *FPT =
              llvm::dyn_cast<FunctionProtoType>(D->getType().getTypePtr())) {
        if (!FPT->hasTrailingReturn()) {
-@@ -631,6 +639,13 @@ public:
+@@ -631,6 +638,12 @@ public:
  
    bool VisitLambdaExpr(LambdaExpr *E) {
      FunctionDecl *D = E->getCallOperator();
-+    autortfm_mode Mode{};
-+    if (AutoRTFM::GetMode(D, Mode)) {
++    if (auto Mode = AutoRTFM::GetDeclaredMode(D)) {
 +      addInlayHint(E->getSourceRange(), HintSide::Left, InlayHintKind::Designator,
 +                    /* Prefix */ "",
-+                    /* Label */ autortfm_mode_to_string(Mode),
++                    /* Label */ autortfm_mode_to_string(*Mode),
 +                    /* Suffix */ " ");
 +    }
      if (!E->hasExplicitResultType()) {

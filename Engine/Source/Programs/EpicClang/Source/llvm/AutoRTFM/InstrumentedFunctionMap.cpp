@@ -25,13 +25,7 @@ void InstrumentedFunctionMap::AddInstrumentedClone(Function* const Open, Functio
 	SetFunctionInfo(Clone, {FunctionKind::InstrumentedClone, Open});
 }
 
-void InstrumentedFunctionMap::AddTrampoline(Function* const Open, Function* const Trampoline)
-{
-	SetFunctionInfo(Open, {FunctionKind::Original, Trampoline});
-	SetFunctionInfo(Trampoline, {FunctionKind::UninstrumentedClosed, Open});
-}
-
-void InstrumentedFunctionMap::AddExternalMapping(Function* const Open, Function* const Closed)
+void InstrumentedFunctionMap::AddUninstrumentedMapping(Function* const Open, Function* const Closed)
 {
 	if (Open == Closed)
 	{
@@ -108,6 +102,11 @@ bool InstrumentedFunctionMap::IsInstrumentedClone(const Function* F) const
 bool InstrumentedFunctionMap::IsClosedFunction(const Function* F) const
 {
 	return MapClosedToOpen(F) != nullptr;
+}
+
+bool InstrumentedFunctionMap::Contains(const Function* F) const
+{
+	return Functions.contains(F);
 }
 
 SmallVector<Function*, 16> InstrumentedFunctionMap::GatherInstrumentedClones(Module& M) const
