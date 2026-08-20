@@ -36,6 +36,20 @@ struct FMutableMeshContext
 
 	/** IDs per LOD */
 	TArray<TArray<uint32>> SurfaceIDs;
+
+	/**
+	 * Bits of the absolute LOD indices whose FSkelMeshRenderSections have been modified by mesh streaming and whose
+	 * primitives have not been notified yet.
+	 *
+	 * Keep it in the mesh context so that cancelled requests don't leave primitives in an inconsistent state.
+	 * Otherwise, the next request for the same LOD would find the sections already correct, skip the notification,
+	 * and leave the primitives referencing stale section data.
+	 */
+	uint32 PendingRenderStateDirtyLODs = 0;
+
+	void AddPendingRenderStateDirtyLODs(uint32 LODMask);
+	bool HasPendingRenderStateDirtyLODs() const;
+	void ClearPendingRenderStateDirtyLODs();
 };
 
 

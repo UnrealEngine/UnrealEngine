@@ -75,11 +75,13 @@ namespace SkeletalMeshConversionUtils
 	 * @param LODResource - LODRenderData to update
 	 * @param InMutableMesh - Mutable mesh to be used as reference for the vertex data update on the Skeletal Mesh
 	 * @param bAllowCPUAccess - Keeps this LODs data on the CPU so it can be used for things such as sampling in FX.
+	 * @param bIsStreaming - Copy vertex buffers from LOD streamin request
 	 */
 	UE_API void CopyMutableVertexBuffers(
 		FSkeletalMeshLODRenderData& LODResource,
 		const FMesh* InMutableMesh,
-		const bool bAllowCPUAccess);
+		const bool bAllowCPUAccess,
+		const bool bIsStreaming = false);
 
 	/**
 	 * Initializes the LODResource's IndexBuffers with dummy data to prepare it for streaming.
@@ -117,22 +119,6 @@ namespace SkeletalMeshConversionUtils
 		USkeletalMesh& Owner,
 		int32 LODIndex,
 		const FMesh* InMutableMesh
-	);
-
-	/**
-	 *Performs a copy of the render data of a specific Skeletal Mesh LOD to another Skeletal Mesh
-	 * @param LODResource - LODRenderData to copy to.
-	 * @param SourceLODResource - LODRenderData to copy from.
-	 * @param Owner - Outer mesh of the LODResource and SourceLODResource.
-	 * @param LODIndex - LOD Index to copy to.
-	 * @param bAllowCPUAccess - Keeps this LODs data on the CPU so it can be used for things such as sampling in FX.
-	 */
-	UE_API void CopySkeletalMeshLODRenderData(
-		FSkeletalMeshLODRenderData& LODResource,
-		FSkeletalMeshLODRenderData& SourceLODResource,
-		USkeletalMesh& Owner,
-		int32 LODIndex,
-		const bool bAllowCPUAccess
 	);
 
 	/**
