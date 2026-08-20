@@ -1972,7 +1972,7 @@ void FRewindDebugger::RegisterToolBar()
 			}));
 	}
 
-	// Preview world selector — sits after TraceActions
+	// Preview world selector - sits after TraceActions
 	{
 		RegisterPreviewMenu();
 
@@ -1994,7 +1994,7 @@ void FRewindDebugger::RegisterToolBar()
 		));
 	}
 	
-	// Categories section — populated by the Visual Logger plugin with per-category record/display filters.
+	// Categories section - populated by the Visual Logger plugin with per-category record/display filters.
 	{
 		FToolMenuSection& CategoriesSection = Menu->FindOrAddSection("CategoriesControls");
 		CategoriesSection.AddEntry(FToolMenuEntry::InitComboButton(
