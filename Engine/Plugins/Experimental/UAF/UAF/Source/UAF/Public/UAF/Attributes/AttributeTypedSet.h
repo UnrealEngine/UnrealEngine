@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/ArrayView.h"
 #include "Templates/NonNullPointer.h"
 #include "UAF/Attributes/AttributeBindingIndex.h"
 #include "UAF/Attributes/AttributeDescription.h"
@@ -93,9 +94,15 @@ namespace UE::UAF
 		[[nodiscard]] bool IsValidIndex(FAttributeSetIndex AttributeIndex) const;
 
 	private:
-		FAttributeTypedSet(FAttributeNamedSet& InNamedSet, TNonNullPtr<UScriptStruct> InType);
-		void Init(TConstArrayView<FAttributeDescription> SetAttributes, TConstArrayView<FName> BindingAttributes);
-		void Reset();
+		FAttributeTypedSet(FAttributeNamedSet& InNamedSet, TNonNullPtr<UScriptStruct> InType, uint8* InStreams, TConstArrayView<FAttributeDescription> InSetAttributes, TConstArrayView<FName> InBindingAttributes);
+
+		// Our six attribute streams live back to back within the schema's blob.
+		// They are ordered by descending element alignment so no interior padding is needed.
+		static constexpr uint32 StreamAlignment = alignof(FAttributeSetKey);
+
+		// Returns the bytes a typed set of this shape needs, padded so the next set's block stays aligned.
+		// The schema calls this to size the blob, so it is the single source of truth for the layout above.
+		[[nodiscard]] static size_t GetStreamBytes(int32 InNumAttributes, int32 InNumBindingAttributes);
 
 		// The type that attributes in this set have, never null
 		UScriptStruct* Type;
@@ -104,22 +111,22 @@ namespace UE::UAF
 		FAttributeNamedSet& NamedSet;
 
 		// Sorted list of attribute names, maps a name to its attribute index
-		TArray<TTuple<FName, uint16>> AttributeNameToIndexMap;
+		TArrayView<TTuple<FName, uint16>> AttributeNameToIndexMap;
 
 		// List of attributes (sorted by key)
-		TArray<FAttributeSetKey> AttributeKeys;
+		TArrayView<FAttributeSetKey> AttributeKeys;
 
 		// List of attribute names (sorted by key)
-		TArray<FName> AttributeNames;
+		TArrayView<FName> AttributeNames;
 
 		// List of parent attribute set indices (sorted by key)
-		TArray<uint16> ParentAttributeIndices;
+		TArrayView<uint16> ParentAttributeIndices;
 
 		// List of attribute binding indices (sorted by key)
-		TArray<uint16> BindingIndices;
+		TArrayView<uint16> BindingIndices;
 
 		// Maps each attribute binding index to an attribute set index
-		TArray<uint16> BindingIndexToSetIndexMap;
+		TArrayView<uint16> BindingIndexToSetIndexMap;
 
 		friend class ::UUAFAttributeSchema;
 	};

@@ -2,9 +2,16 @@
 
 #include "UAF/Attributes/UAFAttributeSchema.h"
 
+#include "Algo/Accumulate.h"
+#include "Algo/BinarySearch.h"
+#include "Algo/Sort.h"
 #include "Animation/BuiltInAttributeTypes.h"
 #include "Animation/Skeleton.h"
+#include "Containers/ArrayView.h"
+#include "Containers/Set.h"
 #include "Engine/SkeletalMesh.h"
+#include "EngineLogs.h"
+#include "Templates/MemoryOps.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetCollection.h"
 #include "UAF/Attributes/EngineAttributes.h"
@@ -89,6 +96,7 @@ namespace UE::UAF
 
 			for (const FAbstractSkeleton_AttributeBinding& AttributeBinding : AttributeBindings)
 			{
+				check(AttributeBinding.Attribute.GetType() != FBoneTransformAnimationAttribute::StaticStruct());
 				AttributeTypes.AddUnique(AttributeBinding.Attribute.GetType());
 			}
 
@@ -268,18 +276,16 @@ void UUAFAttributeSchema::Init(TNonNullPtr<const UAbstractSkeletonSetBinding> Bi
 
 	checkf(NamedSets.IsEmpty() && TypedSets.IsEmpty(), TEXT("An attribute schema can only be baked once."));
 
-	
 	const USkeleton* Skeleton = Binding->GetSkeleton();
 	check(Skeleton); // MakeAttributeSchema has already rejected a binding with no skeleton
 
 	const FReferenceSkeleton& SkeletonRefSkeleton = Skeleton->GetReferenceSkeleton();
 	const FReferenceSkeleton* SkeletalMeshRefSkeleton = SkeletalMesh ? &SkeletalMesh->GetRefSkeleton() : nullptr;
+	const int32 NumSkeletonToMeshIndices = SkeletalMeshRefSkeleton ? SkeletonRefSkeleton.GetNum() : 0;
 
 	const TConstArrayView<FAbstractSkeleton_AttributeBinding> AttributeBindings = Binding->GetAttributeBindings();
 
-	UScriptStruct* const BoneTransformType = FBoneTransformAnimationAttribute::StaticStruct();
-
-	// Collect every set names and attribute type
+	// Collect every set name and attribute type
 	const TArray<FUAFSet> Sets = CollectSets(Binding);
 	const TArray<UScriptStruct*> AttributeTypes = CollectAttributeTypes(Skeleton, SkeletonRefSkeleton, AttributeBindings);
 
@@ -289,18 +295,244 @@ void UUAFAttributeSchema::Init(TNonNullPtr<const UAbstractSkeletonSetBinding> Bi
 	const int32 NumNamedSets = Sets.Num();
 	const int32 NumAttributeTypes = AttributeTypes.Num();
 
-	NamedSetMap.Reserve(NumNamedSets);
+	UScriptStruct* const BoneTransformType = FBoneTransformAnimationAttribute::StaticStruct();
+	UScriptStruct* const FloatTransformType = FFloatAnimationAttribute::StaticStruct();
 
+	const int32 BoneTransformTypeIndex = AttributeTypes.IndexOfByKey(BoneTransformType);
+	const bool bSchemaIncludesBoneTransformType = BoneTransformTypeIndex != INDEX_NONE;
+
+	// Count how many attributes exist for each attribute type
+	TArray<int32> NumUniqueAttributeNamesPerType;
+	using FAttributeTypeAndName = TTuple<UScriptStruct*, FName>;
+	TSet<FAttributeTypeAndName, DefaultKeyFuncs<FAttributeTypeAndName>> UniqueAttributeNamesPerType; // Doesn't include bone transform type
 	{
-		AttributeNamesByType.Reserve(NumAttributeTypes);
+		NumUniqueAttributeNamesPerType.AddZeroed(NumAttributeTypes);
 
+		if (bSchemaIncludesBoneTransformType)
 		{
-			const TArray<FMeshBoneInfo>& BoneInfoList = SkeletonRefSkeleton.GetRefBoneInfo();
-			const int32 NumSkeletonBones = BoneInfoList.Num();
+			NumUniqueAttributeNamesPerType[BoneTransformTypeIndex] = SkeletonRefSkeleton.GetNum();
+		}
 
-			TArray<FName>& BoneAttributeNames = AttributeNamesByType.Add(BoneTransformType);
-			BoneAttributeNames.Reserve(NumSkeletonBones);
-			BoneAttributeNames.AddUninitialized(NumSkeletonBones);
+		Skeleton->ForEachCurveMetaData([FloatTransformType, &UniqueAttributeNamesPerType](FName CurveName, const FCurveMetaData&)
+		{
+			UniqueAttributeNamesPerType.Add(FAttributeTypeAndName(FloatTransformType, CurveName));
+		});
+
+		for (const FAbstractSkeleton_AttributeBinding& AttributeBinding : AttributeBindings)
+		{
+			check(AttributeBinding.Attribute.GetType() != BoneTransformType);
+
+			UniqueAttributeNamesPerType.Add(FAttributeTypeAndName(AttributeBinding.Attribute.GetType(), AttributeBinding.Attribute.GetName()));
+		}
+
+		for (const FAttributeTypeAndName& Item : UniqueAttributeNamesPerType)
+		{
+			const int32 AttributeIndex = AttributeTypes.IndexOfByKey(Item.Get<0>());
+			check(AttributeIndex != INDEX_NONE);
+
+			++NumUniqueAttributeNamesPerType[AttributeIndex];
+		}
+	}
+
+	int32 TotalUniqueAttributeNameTypePairs = Algo::Accumulate(NumUniqueAttributeNamesPerType, 0);
+
+	// Measure the attribute streams each typed set needs before the blob is sized
+	TArray<int32> AttributeCountPerTypedSet;
+	TArray<size_t> StreamOffsetPerTypedSet;
+	size_t TotalStreamBytes = 0;
+	{
+		const int32 NumTypedSets = NumNamedSets * NumLODs * NumAttributeTypes;
+		AttributeCountPerTypedSet.AddZeroed(NumTypedSets);
+		StreamOffsetPerTypedSet.AddZeroed(NumTypedSets);
+
+		for (int32 NamedSetIndex = 0; NamedSetIndex < NumNamedSets; ++NamedSetIndex)
+		{
+			const FUAFSetGuid SetGuid = Sets[NamedSetIndex].Guid;
+
+			for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
+			{
+				const FNamedSetPartition& SetPartition = LODPartitions[LODIndex].NamedSets[SetGuid];
+
+				for (int32 AttributeTypeIndex = 0; AttributeTypeIndex < NumAttributeTypes; ++AttributeTypeIndex)
+				{
+					const int32 TypedSetIndex = (NamedSetIndex * NumAttributeTypes * NumLODs) + (AttributeTypeIndex * NumLODs) + LODIndex;
+
+					const int32 NumSetAttributes = SetPartition.AttributesPerType[AttributeTypes[AttributeTypeIndex]].Num();
+					AttributeCountPerTypedSet[TypedSetIndex] = NumSetAttributes;
+					StreamOffsetPerTypedSet[TypedSetIndex] = TotalStreamBytes;
+
+					TotalStreamBytes += FAttributeTypedSet::GetStreamBytes(NumSetAttributes, NumUniqueAttributeNamesPerType[AttributeTypeIndex]);
+				}
+			}
+		}
+	}
+
+	// A named set's retarget modes run parallel to its LOD 0 bone typed set, so it has one mode per bone in that set.
+	auto GetNumRetargetModes = [&](int32 NamedSetIndex) -> int32
+	{
+		if (!bSchemaIncludesBoneTransformType)
+		{
+			return 0;
+		}
+
+		return AttributeCountPerTypedSet[(NamedSetIndex * NumAttributeTypes * NumLODs) + (BoneTransformTypeIndex * NumLODs)];
+	};
+
+	size_t TotalRetargetModes = 0;
+	for (int32 NamedSetIndex = 0; NamedSetIndex < NumNamedSets; ++NamedSetIndex)
+	{
+		TotalRetargetModes += GetNumRetargetModes(NamedSetIndex);
+	}
+
+	// Base pointers for the regions that have no schema member of their own.
+	// The other regions are reached through their member view once it points at the blob.
+	FName* AttributeNamesData = nullptr;
+	uint8* TypedSetStreamsData = nullptr;
+	EUAFTranslationRetargetMode* RetargetModesData = nullptr;
+
+	// Allocate the schema data as a single blob
+	{
+		const size_t NamedSetsNumElements = NumNamedSets * NumLODs;
+		const size_t TypedSetsNumElements = NumNamedSets * NumLODs * NumAttributeTypes;
+
+		size_t Offset = 0;
+		constexpr uint32 SchemaBlobAlignment = PLATFORM_CACHE_LINE_SIZE;
+
+		// Note: Nothing in the blob is ever destructed, it is only ever freed.
+
+		// Region 0: Attribute Types
+		// Every type lookup scans this table, so it starts on a cache line and is placed first.
+		const size_t AttributeTypesOffset = Align(Offset, PLATFORM_CACHE_LINE_SIZE);
+		Offset = AttributeTypesOffset + NumAttributeTypes * sizeof(UScriptStruct*);
+
+		// Region 1: Names of Named Sets
+		const size_t NamedSetNameToIndexOffset = Align(Offset, alignof(TTuple<FName, int32>));
+		Offset = NamedSetNameToIndexOffset + NumNamedSets * sizeof(TTuple<FName, int32>);
+		static_assert(alignof(TTuple<FName, int32>) <= SchemaBlobAlignment);
+
+		// Region 2: Attribute Names By Type
+		const size_t AttributeNamesByTypeOffset = Align(Offset, alignof(TArrayView<FName>));
+		Offset = AttributeNamesByTypeOffset + NumAttributeTypes * sizeof(TArrayView<FName>);
+		static_assert(alignof(TArrayView<FName>) <= SchemaBlobAlignment);
+
+		// Region 3: Attribute Names backing region 2
+		const size_t AttributeNamesOffset = Align(Offset, alignof(FName));
+		Offset = AttributeNamesOffset + TotalUniqueAttributeNameTypePairs * sizeof(FName);
+		static_assert(alignof(FName) <= SchemaBlobAlignment);
+
+		// Region 4: NamedSets
+		const size_t NamedSetsOffset = Align(Offset, alignof(FAttributeNamedSet));
+		Offset = NamedSetsOffset + NamedSetsNumElements * sizeof(FAttributeNamedSet);
+		static_assert(std::is_trivially_destructible_v<FAttributeNamedSet>, "FAttributeNamedSet lives in the schema blob and must stay trivially destructible.");
+		static_assert(alignof(FAttributeNamedSet) <= SchemaBlobAlignment);
+
+		// Region 5: TypedSets
+		const size_t TypedSetsOffset = Align(Offset, alignof(FAttributeTypedSet));
+		Offset = TypedSetsOffset + TypedSetsNumElements * sizeof(FAttributeTypedSet);
+		static_assert(std::is_trivially_destructible_v<FAttributeTypedSet>, "FAttributeTypedSet lives in the schema blob and must stay trivially destructible.");
+		static_assert(alignof(FAttributeTypedSet) <= SchemaBlobAlignment);
+
+		// Region 6: Per typed set attribute streams backing region 5
+		const size_t TypedSetStreamsOffset = Align(Offset, FAttributeTypedSet::StreamAlignment);
+		Offset = TypedSetStreamsOffset + TotalStreamBytes;
+		static_assert(FAttributeTypedSet::StreamAlignment <= SchemaBlobAlignment);
+
+		// Region 7: Retarget modes view per named set
+		const size_t DefaultRetargetModesOffset = Align(Offset, alignof(TArrayView<EUAFTranslationRetargetMode>));
+		Offset = DefaultRetargetModesOffset + NumNamedSets * sizeof(TArrayView<EUAFTranslationRetargetMode>);
+		static_assert(alignof(TArrayView<EUAFTranslationRetargetMode>) <= SchemaBlobAlignment);
+
+		// Region 8: Flat retarget mode run backing region 7
+		const size_t RetargetModesOffset = Align(Offset, alignof(EUAFTranslationRetargetMode));
+		Offset = RetargetModesOffset + TotalRetargetModes * sizeof(EUAFTranslationRetargetMode);
+		static_assert(alignof(EUAFTranslationRetargetMode) <= SchemaBlobAlignment);
+
+		// Region 9: Mesh bone index per skeleton bone
+		const size_t SkeletonToMeshIndicesOffset = Align(Offset, alignof(FMeshPoseBoneIndex));
+		Offset = SkeletonToMeshIndicesOffset + NumSkeletonToMeshIndices * sizeof(FMeshPoseBoneIndex);
+		static_assert(alignof(FMeshPoseBoneIndex) <= SchemaBlobAlignment);
+
+		const size_t SchemaBlobTotalBytes = Offset;
+		uint8* SchemaBlobBase = static_cast<uint8*>(FMemory::Malloc(SchemaBlobTotalBytes, SchemaBlobAlignment));
+		SchemaBlob = TUniquePtr<uint8, FDeleterFree>(SchemaBlobBase);
+
+		// Point every region at the blob, in region order. Nothing is initialized yet, the fill below does that.
+
+		// Region 0: Attribute Types
+		AttributeTypeTable = TArrayView<UScriptStruct*>(reinterpret_cast<UScriptStruct**>(SchemaBlobBase + AttributeTypesOffset), NumAttributeTypes);
+
+		// Region 1: Names of Named Sets
+		NamedSetNameToIndexMap = TArrayView<TTuple<FName, int32>>(reinterpret_cast<TTuple<FName, int32>*>(SchemaBlobBase + NamedSetNameToIndexOffset), NumNamedSets);
+
+		// Region 2: Attribute Names By Type
+		AttributeNamesByType = TArrayView<TArrayView<FName>>(reinterpret_cast<TArrayView<FName>*>(SchemaBlobBase + AttributeNamesByTypeOffset), NumAttributeTypes);
+
+		// Region 3: Attribute Names backing region 2
+		AttributeNamesData = reinterpret_cast<FName*>(SchemaBlobBase + AttributeNamesOffset);
+
+		// Region 4: NamedSets
+		NamedSets = TArrayView<FAttributeNamedSet>(reinterpret_cast<FAttributeNamedSet*>(SchemaBlobBase + NamedSetsOffset), NamedSetsNumElements);
+
+		// Region 5: TypedSets
+		TypedSets = TArrayView<FAttributeTypedSet>(reinterpret_cast<FAttributeTypedSet*>(SchemaBlobBase + TypedSetsOffset), TypedSetsNumElements);
+
+		// Region 6: Per typed set attribute streams backing region 5
+		TypedSetStreamsData = SchemaBlobBase + TypedSetStreamsOffset;
+
+		// Region 7: Retarget modes view per named set
+		DefaultRetargetModesPerNamedSet = TArrayView<TArrayView<EUAFTranslationRetargetMode>>(reinterpret_cast<TArrayView<EUAFTranslationRetargetMode>*>(SchemaBlobBase + DefaultRetargetModesOffset), NumNamedSets);
+
+		// Region 8: Flat retarget mode run backing region 7
+		RetargetModesData = reinterpret_cast<EUAFTranslationRetargetMode*>(SchemaBlobBase + RetargetModesOffset);
+
+		// Region 9: Mesh bone index per skeleton bone
+		SkeletonToMeshIndices = TArrayView<FMeshPoseBoneIndex>(reinterpret_cast<FMeshPoseBoneIndex*>(SchemaBlobBase + SkeletonToMeshIndicesOffset), NumSkeletonToMeshIndices);
+	}
+
+	// Fill region 0: the attribute type table, plus the strong references that keep those types alive
+	{
+		ConstructItems<UScriptStruct*>(AttributeTypeTable.GetData(), AttributeTypes.GetData(), NumAttributeTypes);
+
+		ReferencedAttributeTypes.Reserve(NumAttributeTypes);
+		for (UScriptStruct* AttributeType : AttributeTypeTable)
+		{
+			ReferencedAttributeTypes.Add(AttributeType);
+		}
+	}
+
+	// Fill region 1: the set name lookup, sorted so FindNamedSetIndex can binary search it
+	{
+		for (int32 NamedSetIndex = 0; NamedSetIndex < NumNamedSets; ++NamedSetIndex)
+		{
+			NamedSetNameToIndexMap[NamedSetIndex] = TTuple<FName, int32>(Sets[NamedSetIndex].SetName, NamedSetIndex);
+		}
+
+		Algo::SortBy(NamedSetNameToIndexMap, [](const TTuple<FName, int32>& Entry) { return Entry.Get<0>(); }, FNameFastLess());
+	}
+
+	// Fill regions 2 and 3: one name run per attribute type, then the names within each run.
+	// The typed sets below are built from these runs, so they have to be complete and sorted first.
+	{
+		int32 NameRunOffset = 0;
+		for (int32 AttributeTypeIndex = 0; AttributeTypeIndex < NumAttributeTypes; ++AttributeTypeIndex)
+		{
+			const int32 NumNamesForThisType = NumUniqueAttributeNamesPerType[AttributeTypeIndex];
+
+			AttributeNamesByType[AttributeTypeIndex] = TArrayView<FName>(AttributeNamesData + NameRunOffset, NumNamesForThisType);
+			NameRunOffset += NumNamesForThisType;
+		}
+
+		// Bone names must stay in skeleton order because a bone's position here is its skeleton bone index.
+		// CollectAttributeTypes only registers the bone transform type when the skeleton actually has bones.
+		const TArray<FMeshBoneInfo>& BoneInfoList = SkeletonRefSkeleton.GetRefBoneInfo();
+		const int32 NumSkeletonBones = BoneInfoList.Num();
+
+		if (NumSkeletonBones > 0)
+		{
+			check(bSchemaIncludesBoneTransformType);
+
+			TArrayView<FName>& BoneAttributeNames = AttributeNamesByType[BoneTransformTypeIndex];
+			check(BoneAttributeNames.Num() == NumSkeletonBones);
 
 			for (int32 SkeletonBoneIndex = 0; SkeletonBoneIndex < NumSkeletonBones; ++SkeletonBoneIndex)
 			{
@@ -308,60 +540,43 @@ void UUAFAttributeSchema::Init(TNonNullPtr<const UAbstractSkeletonSetBinding> Bi
 			}
 		}
 
-		for (const FAbstractSkeleton_AttributeBinding& AttributeBinding : AttributeBindings)
+		TArray<int32> NextInsertionIndexForNamePerAttributeType;
+		NextInsertionIndexForNamePerAttributeType.AddZeroed(NumAttributeTypes);
+
+		for (const FAttributeTypeAndName& Attribute : UniqueAttributeNamesPerType)
 		{
-			TArray<FName>& AttributeNames = AttributeNamesByType.FindOrAdd(AttributeBinding.Attribute.GetType());
-			AttributeNames.Add(AttributeBinding.Attribute.GetName());
+			const int32 AttributeTypeIndex = AttributeTypeTable.IndexOfByKey(Attribute.Get<0>());
+			check(AttributeTypeIndex != INDEX_NONE);
+
+			const int32 NameInsertIndex = NextInsertionIndexForNamePerAttributeType[AttributeTypeIndex]++;
+
+			TArrayView<FName>& AttributeNames = AttributeNamesByType[AttributeTypeIndex];
+			AttributeNames[NameInsertIndex] = Attribute.Get<1>();
 		}
 
-		// Add skeleton curve names
-		if (Skeleton && Skeleton->GetNumCurveMetaData() > 0)
+		// Every type except bone transforms is found by binary search, so those runs have to be sorted
+		for (int32 AttributeTypeIndex = 0; AttributeTypeIndex < NumAttributeTypes; ++AttributeTypeIndex)
 		{
-			UScriptStruct* FloatType = FFloatAnimationAttribute::StaticStruct();
-			TArray<FName>& CurveAttributeNames = AttributeNamesByType.FindOrAdd(FloatType);
-
-			Skeleton->ForEachCurveMetaData([&CurveAttributeNames](FName CurveName, const FCurveMetaData&)
+			if (AttributeTypeTable[AttributeTypeIndex] == BoneTransformType)
 			{
-				CurveAttributeNames.AddUnique(CurveName);
-			});
-		}
-
-		// Sort our attribute names
-		for (UScriptStruct* AttributeType : AttributeTypes)
-		{
-			if (AttributeType == BoneTransformType)
-			{
-				// Bone transform attribute names aren't sorted
 				continue;
 			}
 
-			TArray<FName>& AttributeNames = AttributeNamesByType.FindChecked(AttributeType);
+			TArrayView<FName>& AttributeNames = AttributeNamesByType[AttributeTypeIndex];
 			AttributeNames.Sort(FNameFastLess());
-			AttributeNames.Shrink();
 		}
 	}
 
-	ReferencedAttributeTypes.Reserve(AttributeNamesByType.Num());
-	for (const TPair<UScriptStruct*, TArray<FName>>& Pair : AttributeNamesByType)
-	{
-		ReferencedAttributeTypes.Add(Pair.Key);
-	}
-
-	// Neither set type has a default state so we leave the storage raw and construct each entry in place below.
-	// The loops that follow visit every entry exactly once, which is what makes that safe.
-	NamedSets.SetNumUninitialized(NumNamedSets * NumLODs);
-	TypedSets.SetNumUninitialized(NumNamedSets * NumLODs * NumAttributeTypes);
-
+	// Fill regions 4, 5 and 6: the named sets, their typed sets, and the attribute streams those sets carve up
 	for (int32 NamedSetIndex = 0; NamedSetIndex < NumNamedSets; ++NamedSetIndex)
 	{
 		const FUAFSet Set = Sets[NamedSetIndex];
 
 		for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
 		{
-			// Named sets are sorted by name, then by LOD
-			FAttributeNamedSet& NamedSet = *new (&NamedSets[(NamedSetIndex * NumLODs) + LODIndex]) FAttributeNamedSet(this, Set.SetName, LODIndex, NumLODs);
-
-			NamedSet.TypedSetMap.Reserve(NumAttributeTypes);
+			// Named sets are ordered topologically, then by LOD
+			FAttributeTypedSet& NamedSetTypedSets = TypedSets[(NamedSetIndex * NumAttributeTypes * NumLODs) + LODIndex];
+			FAttributeNamedSet& NamedSet = *new (&NamedSets[(NamedSetIndex * NumLODs) + LODIndex]) FAttributeNamedSet(this, Set.SetName, LODIndex, NumLODs, NamedSetIndex, NamedSetTypedSets);
 
 			for (int32 AttributeTypeIndex = 0; AttributeTypeIndex < NumAttributeTypes; ++AttributeTypeIndex)
 			{
@@ -369,23 +584,43 @@ void UUAFAttributeSchema::Init(TNonNullPtr<const UAbstractSkeletonSetBinding> Bi
 
 				// Typed sets are sorted by named set, by type, then by LOD
 				const int32 TypedSetIndex = (NamedSetIndex * NumAttributeTypes * NumLODs) + (AttributeTypeIndex * NumLODs) + LODIndex;
-				FAttributeTypedSet& TypedSet = *new (&TypedSets[TypedSetIndex]) FAttributeTypedSet(NamedSet, AttributeType);
+
+				const TArrayView<FName>& AttributeNames = AttributeNamesByType[AttributeTypeIndex];
+				uint8* TypedSetStreams = TypedSetStreamsData + StreamOffsetPerTypedSet[TypedSetIndex];
 
 				const TArray<FAttributeDescription>& Attributes = LODPartitions[LODIndex].NamedSets[Set.Guid].AttributesPerType[AttributeType];
-				const TArray<FName>& AttributeNames = AttributeNamesByType[AttributeType];
-				TypedSet.Init(Attributes, AttributeNames);
 
-				// TODO: Order is the same for these in every named set, can we optimize?
-				NamedSet.TypedSetMap.Add(AttributeType, &TypedSet);
-			}
+				check(Attributes.Num() == AttributeCountPerTypedSet[TypedSetIndex]);
 
-			if (LODIndex == 0)
-			{
-				NamedSetMap.Add(Set.SetName, &NamedSet);
+				new (&TypedSets[TypedSetIndex]) FAttributeTypedSet(NamedSet, AttributeType, TypedSetStreams, Attributes, AttributeNames);
 			}
 		}
 	}
 
+	// Fill regions 7 and 8: one retarget mode run per named set. The modes themselves are written by the
+	// default value pass below, which is the first point the per-bone order of a named set is known.
+	{
+		FMemory::Memzero(RetargetModesData, TotalRetargetModes * sizeof(EUAFTranslationRetargetMode));
+		static_assert(static_cast<int32>(EUAFTranslationRetargetMode::Animation) == 0);
+
+		int32 RetargetModeRunOffset = 0;
+		for (int32 NamedSetIndex = 0; NamedSetIndex < NumNamedSets; ++NamedSetIndex)
+		{
+			const int32 NumRetargetModes = GetNumRetargetModes(NamedSetIndex);
+
+			DefaultRetargetModesPerNamedSet[NamedSetIndex] = TArrayView<EUAFTranslationRetargetMode>(RetargetModesData + RetargetModeRunOffset, NumRetargetModes);
+			RetargetModeRunOffset += NumRetargetModes;
+		}
+	}
+
+	// Fill region 9: the mesh bone index for each skeleton bone. Empty when there is no skeletal mesh.
+	for (int32 SkeletonBoneIndex = 0; SkeletonBoneIndex < NumSkeletonToMeshIndices; ++SkeletonBoneIndex)
+	{
+		const FName BoneName = SkeletonRefSkeleton.GetBoneName(SkeletonBoneIndex);
+		new (&SkeletonToMeshIndices[SkeletonBoneIndex]) FMeshPoseBoneIndex(SkeletalMeshRefSkeleton->FindBoneIndex(BoneName));
+	}
+
+	// Build the default value bundle for each named set, and with it the retarget modes in region 8
 	{
 		// TODO: Should we cache all the user authored attributes within the same collection per named set? e.g. translation retarget
 		// This would avoid having 1 collection per authored type and reduce waste
@@ -397,12 +632,14 @@ void UUAFAttributeSchema::Init(TNonNullPtr<const UAbstractSkeletonSetBinding> Bi
 		// The compatible skeleton workflow authors retarget modes once on the source skeleton
 		bUseSourceRetargetModes = Skeleton->GetUseRetargetModesFromCompatibleSkeleton();
 
-		for (auto NamedSetIt = CreateNamedSetIterator(); NamedSetIt; ++NamedSetIt)
-		{
-			const FAttributeNamedSet& NamedSet = *NamedSetIt;
-			const FName SetName = NamedSet.GetName();
+		// The bundles are the one thing the schema owns outside the blob
+		DefaultAttributeValuesPerNamedSet.SetNum(NumNamedSets);
 
-			FPoseValueBundlePtr DefaultAttributeValues = MakeShared<FPoseValueBundleHeap>(NamedSet);
+		for (int32 NamedSetIndex = 0; NamedSetIndex < NumNamedSets; ++NamedSetIndex)
+		{
+			const FAttributeNamedSet& NamedSet = NamedSets[NamedSetIndex * NumLODs];
+
+			TUniquePtr<FPoseValueBundleHeap> DefaultAttributeValues = MakeUnique<FPoseValueBundleHeap>(NamedSet);
 			DefaultAttributeValues->SetValueSpace(FValueSpace(EValueSpaceType::Local));
 
 			for (auto TypedSetIt = NamedSet.CreateTypedSetIterator(); TypedSetIt; ++TypedSetIt)
@@ -481,8 +718,8 @@ void UUAFAttributeSchema::Init(TNonNullPtr<const UAbstractSkeletonSetBinding> Bi
 					const int32 NumValues = DefaultValues->Num();
 
 					// Bake the per-bone translation retarget modes as a default alongside the bind pose (indexed by the same set index)
-					TArray<EUAFTranslationRetargetMode>& RetargetModes = DefaultRetargetModesByName.Add(SetName);
-					RetargetModes.SetNumZeroed(NumValues);
+					const TArrayView<EUAFTranslationRetargetMode> RetargetModes = DefaultRetargetModesPerNamedSet[NamedSetIndex];
+					check(RetargetModes.Num() == NumValues);
 
 					// Set every value within our map
 					if (SkeletalMeshRefSkeleton)
@@ -494,10 +731,7 @@ void UUAFAttributeSchema::Init(TNonNullPtr<const UAbstractSkeletonSetBinding> Bi
 
 							RetargetModes[ValueIndex.GetInt()] = ToUAFTranslationRetargetMode(Skeleton->GetBoneTranslationRetargetingMode(SkeletonBoneIndex.GetInt(), /*bDisableRetargeting*/ false));
 
-							FName BoneName = SkeletonRefSkeleton.GetBoneName(SkeletonBoneIndex.GetInt());
-							int32 MeshBoneIndex = SkeletalMeshRefSkeleton->FindBoneIndex(BoneName);
-
-							SkeletonToMeshIndicesMap.Add(SkeletonBoneIndex, FMeshPoseBoneIndex(MeshBoneIndex));
+							const int32 MeshBoneIndex = SkeletonToMeshIndices[SkeletonBoneIndex.GetInt()].GetInt();
 
 							if (MeshBoneIndex != INDEX_NONE)
 							{
@@ -533,89 +767,118 @@ void UUAFAttributeSchema::Init(TNonNullPtr<const UAbstractSkeletonSetBinding> Bi
 				}
 			}
 
-			DefaultAttributeValuesByName.Add(SetName, MoveTemp(DefaultAttributeValues));
+			DefaultAttributeValuesPerNamedSet[NamedSetIndex] = MoveTemp(DefaultAttributeValues);
 		}
 	}
 
 	BindingAsset = Binding;
+	CachedNumLODs = NumLODs;
 }
 
 int32 UUAFAttributeSchema::NumNamedSets() const
 {
-	return NamedSetMap.Num();
+	return NamedSetNameToIndexMap.Num();
 }
 
 int32 UUAFAttributeSchema::NumLODs() const
 {
-	return NamedSetMap.IsEmpty() ? 0 : (NamedSets.Num() / NamedSetMap.Num());
+	return CachedNumLODs;
 }
 
 bool UUAFAttributeSchema::IsEmpty() const
 {
-	return NamedSetMap.IsEmpty();
+	return NamedSetNameToIndexMap.IsEmpty();
 }
 
 int32 UUAFAttributeSchema::NumAttributes(UScriptStruct* AttributeType) const
 {
-	if (const TArray<FName>* AttributeNames = AttributeNamesByType.Find(AttributeType))
+	const int32 AttributeIndex = AttributeTypeTable.IndexOfByKey(AttributeType);
+	if (AttributeIndex == INDEX_NONE) [[unlikely]]
 	{
-		return AttributeNames->Num();
+		return 0;
 	}
 
-	// Attribute type not found
-	return 0;
+	const TArrayView<FName>& AttributeNames = AttributeNamesByType[AttributeIndex];
+	return AttributeNames.Num();
+}
+
+int32 UUAFAttributeSchema::FindNamedSetIndex(FName SetName) const
+{
+	// The lookup is sorted with FNameFastLess so the search has to use that same predicate.
+	const int32 Index = Algo::BinarySearchBy(NamedSetNameToIndexMap, SetName,
+		[](const TTuple<FName, int32>& Entry) { return Entry.Get<0>(); }, FNameFastLess());
+
+	if (Index == INDEX_NONE) [[unlikely]]
+	{
+		// Set not found
+		return INDEX_NONE;
+	}
+
+	return NamedSetNameToIndexMap[Index].Get<1>();
 }
 
 const UE::UAF::FAttributeNamedSet* UUAFAttributeSchema::FindNamedSet(FName SetName) const
 {
 	using namespace UE::UAF;
 
-	if (FAttributeNamedSet* const * NamedSet = NamedSetMap.Find(SetName))
+	const int32 NamedSetIndex = FindNamedSetIndex(SetName);
+	if (NamedSetIndex == INDEX_NONE) [[unlikely]]
 	{
-		return *NamedSet;
+		return nullptr;
 	}
 
-	return nullptr;
+	return &NamedSets[NamedSetIndex * NumLODs()];
 }
 
 UE::UAF::FAttributeBindingIndex UUAFAttributeSchema::FindBindingIndex(FName AttributeName, UScriptStruct* AttributeType) const
 {
 	using namespace UE::UAF;
 
-	if (const TArray<FName>* AttributeNames = AttributeNamesByType.Find(AttributeType))
+	const int32 AttributeIndex = AttributeTypeTable.IndexOfByKey(AttributeType);
+	if (AttributeIndex == INDEX_NONE)
 	{
-		// TODO: If we aren't a bone transform, we can do a binary search
-		return FAttributeBindingIndex(AttributeNames->IndexOfByKey(AttributeName));
+		return FAttributeBindingIndex();
 	}
 
-	// Attribute not found
-	return FAttributeBindingIndex();
+	const TArrayView<FName>& AttributeNames = AttributeNamesByType[AttributeIndex];
+	if (AttributeType == FBoneTransformAnimationAttribute::StaticStruct())
+	{
+		// Bone names are held in skeleton order rather than sorted, so they can only be scanned.
+		return FAttributeBindingIndex(AttributeNames.IndexOfByKey(AttributeName));
+	}
+	else
+	{
+		// Every other type is sorted with FNameFastLess, so the search has to use that same predicate.
+		return FAttributeBindingIndex(Algo::BinarySearch(AttributeNames, AttributeName, FNameFastLess()));
+	}
 }
 
-UE::UAF::FPoseValueBundlePtr UUAFAttributeSchema::GetDefaultAttributeValues(FName SetName) const
+const UE::UAF::FPoseValueBundle* UUAFAttributeSchema::GetDefaultAttributeValues(FName SetName) const
 {
 	using namespace UE::UAF;
 
-	if (const FPoseValueBundlePtr* AttributeCollection = DefaultAttributeValuesByName.Find(SetName))
+	const int32 NamedSetIndex = FindNamedSetIndex(SetName);
+	if (NamedSetIndex == INDEX_NONE) [[unlikely]]
 	{
-		return *AttributeCollection;
+		// Set not found
+		return nullptr;
 	}
 
-	// Set not found
-	return FPoseValueBundlePtr();
+	return DefaultAttributeValuesPerNamedSet[NamedSetIndex].Get();
 }
 
 TConstArrayView<UE::UAF::EUAFTranslationRetargetMode> UUAFAttributeSchema::GetDefaultRetargetModes(FName SetName) const
 {
 	using namespace UE::UAF;
 
-	if (const TArray<EUAFTranslationRetargetMode>* RetargetModes = DefaultRetargetModesByName.Find(SetName))
+	const int32 NamedSetIndex = FindNamedSetIndex(SetName);
+	if (NamedSetIndex == INDEX_NONE) [[unlikely]]
 	{
-		return *RetargetModes;
+		// Set not found
+		return {};
 	}
 
-	// Set not found
-	return {};
+	return DefaultRetargetModesPerNamedSet[NamedSetIndex];
 }
 
 bool UUAFAttributeSchema::GetUseSourceRetargetModes() const
@@ -625,11 +888,52 @@ bool UUAFAttributeSchema::GetUseSourceRetargetModes() const
 
 namespace UE::UAF
 {
+	namespace Private
+	{
+		// Rejects bindings the bake cannot represent so everything downstream can assert instead of recover.
+		// Every problem is reported rather than just the first.
+		static bool ValidateBinding(TNonNullPtr<const UAbstractSkeletonSetBinding> Binding)
+		{
+			UScriptStruct* const BoneTransformType = FBoneTransformAnimationAttribute::StaticStruct();
+
+			bool bIsValid = true;
+
+			for (const FAbstractSkeleton_AttributeBinding& AttributeBinding : Binding->GetAttributeBindings())
+			{
+				const FName AttributeName = AttributeBinding.Attribute.GetName();
+				UScriptStruct* const AttributeType = AttributeBinding.Attribute.GetType();
+
+				check(AttributeType != BoneTransformType);
+
+				if (AttributeName.IsNone())
+				{
+					UE_LOGF(LogAnimation, Warning, "'%ls' has an unnamed attribute binding.", *Binding->GetFullName());
+					bIsValid = false;
+				}
+
+				if (AttributeType == nullptr)
+				{
+					UE_LOGF(LogAnimation, Warning, "'%ls' has an attribute binding '%ls' with no type.", *Binding->GetFullName(), *AttributeName.ToString());
+					bIsValid = false;
+				}
+			}
+
+			return bIsValid;
+		}
+	}
+
 	UUAFAttributeSchema* MakeAttributeSchema(TNonNullPtr<const UAbstractSkeletonSetBinding> Binding, const USkeletalMesh* SkeletalMesh)
 	{
+		using namespace UE::UAF::Private;
+
 		const USkeleton* Skeleton = Binding->GetSkeleton();
 
 		if (Skeleton == nullptr)
+		{
+			return nullptr;
+		}
+
+		if (!ValidateBinding(Binding))
 		{
 			return nullptr;
 		}

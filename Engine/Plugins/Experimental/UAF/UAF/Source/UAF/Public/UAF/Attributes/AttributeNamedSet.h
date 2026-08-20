@@ -13,54 +13,58 @@ class UUAFAttributeSchema;
 
 namespace UE::UAF
 {
-	using FPoseValueBundlePtr = TSharedPtr<class FPoseValueBundle, ESPMode::ThreadSafe>;
+	class FPoseValueBundle;
 
 	class FAttributeNamedSet
 	{
 	public:
-		using TypedSetMapType = TSortedMap<UScriptStruct*, FAttributeTypedSet*>;
-
 		class FTypedSetIterator
 		{
 		public:
-			[[nodiscard]] UE_FORCEINLINE_HINT explicit FTypedSetIterator(const TypedSetMapType& TypedSetMap)
-				: Iterator(TypedSetMap.CreateConstIterator())
+			[[nodiscard]] UE_FORCEINLINE_HINT explicit FTypedSetIterator(const FAttributeNamedSet& InNamedSet)
+				: TypedSets(InNamedSet.TypedSets)
+				, Index(0)
+				, Num(InNamedSet.NumTypedSets())
+				, Stride(InNamedSet.SetNumLODs)
 			{
 			}
 
 			UE_FORCEINLINE_HINT FTypedSetIterator& operator++()
 			{
-				++Iterator;
+				++Index;
 				return *this;
 			}
 
 			/** conversion to "bool" returning true if the iterator is valid. */
 			[[nodiscard]] UE_FORCEINLINE_HINT explicit operator bool() const
 			{
-				return !!Iterator;
+				return Index < Num;
 			}
 
 			[[nodiscard]] UE_FORCEINLINE_HINT bool operator==(const FTypedSetIterator& Rhs) const
 			{
-				return Iterator == Rhs.Iterator;
+				return TypedSets == Rhs.TypedSets && Index == Rhs.Index;
 			}
 			[[nodiscard]] UE_FORCEINLINE_HINT bool operator!=(const FTypedSetIterator& Rhs) const
 			{
-				return Iterator != Rhs.Iterator;
+				return !(*this == Rhs);
 			}
 
 			[[nodiscard]] UE_FORCEINLINE_HINT const FAttributeTypedSet& operator*() const
 			{
-				return *Iterator.Value();
+				return TypedSets[Index * Stride];
 			}
 
 			[[nodiscard]] UE_FORCEINLINE_HINT const FAttributeTypedSet* operator->() const
 			{
-				return Iterator.Value();
+				return TypedSets + (Index * Stride);
 			}
 
 		private:
-			TypedSetMapType::TConstIterator Iterator;
+			const FAttributeTypedSet* TypedSets;
+			int32 Index;
+			int32 Num;
+			int32 Stride;
 		};
 
 		// A named set is meaningless without the schema that owns it, so there is no default state
@@ -81,16 +85,17 @@ namespace UE::UAF
 		// Returns the number of distinct LODs in this set, O(1)
 		[[nodiscard]] UE_API int32 NumLODs() const;
 
-		// Returns whether or not this set is empty, O(1)
+		// Returns whether or not this set has any typed sets, O(1)
+		// A named set holds one typed set per attribute type in the schema
 		[[nodiscard]] UE_API bool IsEmpty() const;
 
-		// Returns the typed set associated with the specified type, O(logN)
-		// Returns null if this named set contains no attributes of that type
+		// Returns the typed set associated with the specified type, O(T)
+		// Returns null if the schema has no attributes of that type, the set returned can still be empty for this named set
 		template <class AttributeType>
 		[[nodiscard]] const FAttributeTypedSet* FindTypedSet() const;
 
-		// Returns the typed set associated with the specified type, O(logN)
-		// Returns null if this named set contains no attributes of that type
+		// Returns the typed set associated with the specified type, O(T)
+		// Returns null if the schema has no attributes of that type, the set returned can still be empty for this named set
 		[[nodiscard]] UE_API const FAttributeTypedSet* FindTypedSet(UScriptStruct* Type) const;
 
 		// Returns this named set at the specified LOD, O(1)
@@ -98,10 +103,11 @@ namespace UE::UAF
 		[[nodiscard]] UE_API const FAttributeNamedSet* AtLOD(int32 LOD) const;
 
 		// Returns an iterator over all typed sets contained within
-		[[nodiscard]] UE_FORCEINLINE_HINT FTypedSetIterator CreateTypedSetIterator() const { return FTypedSetIterator(TypedSetMap); }
+		[[nodiscard]] UE_FORCEINLINE_HINT FTypedSetIterator CreateTypedSetIterator() const { return FTypedSetIterator(*this); }
 
 		// Returns a collection of the default attribute values for this named set
-		[[nodiscard]] UE_API FPoseValueBundlePtr GetDefaultAttributeValues() const;
+		// The schema owns the bundle, and the bundle points back into it, so it must not outlive the schema
+		[[nodiscard]] UE_API const FPoseValueBundle& GetDefaultAttributeValues() const;
 
 		// Returns the per-bone translation retarget modes for this named set, indexed by the bone typed set's FAttributeSetIndex
 		[[nodiscard]] UE_API TConstArrayView<EUAFTranslationRetargetMode> GetDefaultRetargetModes() const;
@@ -112,7 +118,13 @@ namespace UE::UAF
 	private:
 		UE_NONCOPYABLE(FAttributeNamedSet);	// We disallow copy/move semantics
 
-		FAttributeNamedSet(TNonNullPtr<UUAFAttributeSchema> InOwner, FName InName, int32 InLOD, int32 InNumLODs);
+		FAttributeNamedSet(TNonNullPtr<UUAFAttributeSchema> InOwner, FName InName, int32 InLOD, int32 InNumLODs, int32 InNamedSetIndex, FAttributeTypedSet& InTypedSets);
+
+		// The schema that owns our memory, never null
+		UUAFAttributeSchema* Owner;
+
+		// Typed sets within our named set indexed by attribute type index, never null
+		FAttributeTypedSet* TypedSets;
 
 		// The name of this set
 		FName Name;
@@ -123,11 +135,9 @@ namespace UE::UAF
 		// The number of LODs within this named set instance
 		int32 SetNumLODs;
 
-		// The schema that owns our memory, never null
-		UUAFAttributeSchema* Owner;
-
-		// A map of attribute type to its typed set within our named set
-		TypedSetMapType TypedSetMap;
+		// The index of this named set among the schema's named sets
+		// This indexes the schema's per named set arrays, our own entry in the schema's NamedSets is at Index * SetNumLODs
+		int32 NamedSetIndex;
 
 		friend class ::UUAFAttributeSchema;
 		friend FAttributeTypedSet;

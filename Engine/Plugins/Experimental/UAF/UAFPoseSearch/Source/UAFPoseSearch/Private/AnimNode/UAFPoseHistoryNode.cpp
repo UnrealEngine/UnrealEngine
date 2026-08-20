@@ -36,9 +36,7 @@ struct FUAFComponentSpacePoseProvider : public UE::PoseSearch::IComponentSpacePo
 		: ValueBundle(InValueBundle)
 		, Skeleton(InSkeleton)
 	{
-		const FPoseValueBundlePtr DefaultValues = ValueBundle.GetNamedSet().GetDefaultAttributeValues();
-
-		DefaultBoneTransforms = DefaultValues->FindBoneTransforms();
+		DefaultBoneTransforms = ValueBundle.GetNamedSet().GetDefaultAttributeValues().FindBoneTransforms();
 		BoneTransforms = ValueBundle.FindBoneTransforms();
 		DefaultBoneSet = &DefaultBoneTransforms->GetTypedSet();
 		BoneSet = &BoneTransforms->GetTypedSet();

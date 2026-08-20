@@ -269,10 +269,9 @@ namespace Private
 		// Fetch the target mesh reference pose.
 		// This is the SkeletalMesh's ref pose (not the USkeleton's), which reflects actual mesh proportions.
 		const FAttributeNamedSet& NamedSet = OutBoneTransforms.GetTypedSet().GetNamedSet();
-		const FValueBundlePtr& MeshReferenceValues = NamedSet.GetDefaultAttributeValues();
-		const TBoundValueMap<FBoneTransformAnimationAttribute>* MeshRefBoneTransforms = MeshReferenceValues.IsValid()
-			? MeshReferenceValues->GetBoundValueMaps().Find<FBoneTransformAnimationAttribute>(OutBoneTransforms.GetMappingKey())
-			: nullptr;
+		const FValueBundle& MeshReferenceValues = NamedSet.GetDefaultAttributeValues();
+		const TBoundValueMap<FBoneTransformAnimationAttribute>* MeshRefBoneTransforms =
+			MeshReferenceValues.GetBoundValueMaps().Find<FBoneTransformAnimationAttribute>(OutBoneTransforms.GetMappingKey());
 		const bool bHasMeshRefPose = MeshRefBoneTransforms != nullptr && !MeshRefBoneTransforms->IsEmpty();
 
 		if (bIsFirstBoneRoot && bHasMeshRefPose)

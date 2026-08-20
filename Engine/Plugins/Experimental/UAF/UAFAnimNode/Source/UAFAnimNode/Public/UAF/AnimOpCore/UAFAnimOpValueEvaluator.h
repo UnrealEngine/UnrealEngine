@@ -67,9 +67,10 @@ namespace UE::UAF
 		// Returns the bone transform type
 		EBoneTransformType GetBoneTransformType() const;
 
-		// Returns the default attribute values for the current named set, may be null if the set has no defaults
-		[[nodiscard]] const FPoseValueBundlePtr& GetDefaultAttributeValues() const;
-		
+		// Returns the default attribute values for the current named set
+		// Owned by the schema, which this context roots for its own lifetime
+		[[nodiscard]] const FPoseValueBundle& GetDefaultAttributeValues() const;
+
 		// Resolves an abstract label into a concrete attribute index for the binding data we're evaluating with
 		// Returns invalid index if could not resolve label
 		// This index should be cached where possible to avoid expensive lookup
@@ -97,8 +98,8 @@ namespace UE::UAF
 		// Named set instance to produce an output for, never null
 		const FAttributeNamedSet* NamedSet;
 
-		// Default values as specified by the current set binding and named set
-		FPoseValueBundlePtr DefaultAttributeValues;
+		// Default values as specified by the current set binding and named set, never null
+		const FPoseValueBundle* DefaultAttributeValues;
 
 		// The current transform type we evaluate with
 		EBoneTransformType BoneTransformType = DEFAULT_BONE_TRANSFORM_TYPE;
@@ -221,9 +222,9 @@ namespace UE::UAF
 		return BoneTransformType;
 	}
 
-	inline const FPoseValueBundlePtr& FUAFAnimOpValueEvaluationContext::GetDefaultAttributeValues() const
+	inline const FPoseValueBundle& FUAFAnimOpValueEvaluationContext::GetDefaultAttributeValues() const
 	{
-		return DefaultAttributeValues;
+		return *DefaultAttributeValues;
 	}
 
 	inline TUAFStack<FPoseValueBundleCoWRef>& FUAFAnimOpValueEvaluator::GetEvaluationStack()

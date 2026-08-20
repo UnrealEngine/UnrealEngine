@@ -46,7 +46,7 @@ namespace UE::UAF
 		, Skeleton(InSetBinding->GetSkeleton())
 		, AttributeSchema(InAttributeSchema)
 		, NamedSet(InNamedSet)
-		, DefaultAttributeValues(InNamedSet->GetDefaultAttributeValues())
+		, DefaultAttributeValues(&InNamedSet->GetDefaultAttributeValues())
 	{
 	}
 
@@ -60,7 +60,7 @@ namespace UE::UAF
 		}
 
 		NamedSet = InNamedSet;
-		DefaultAttributeValues = NamedSet->GetDefaultAttributeValues();
+		DefaultAttributeValues = &NamedSet->GetDefaultAttributeValues();
 		return true;
 	}
 
