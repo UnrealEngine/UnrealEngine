@@ -2,12 +2,9 @@
 
 #include "EntityPrefabToolkit.h"
 
-#include "ActorMode.h"
-#include "ActorTreeItem.h"
 #include "AssetEditorModeManager.h"
 #include "CardLayoutCvar.h"
 #include "Columns/EntityIdentificationColumns.h" // FEntityTag
-#include "ComponentTreeItem.h"
 #include "EditorViewportCommands.h"
 #include "EditorViewportTabContent.h"
 #include "MeshEntityComponent.h"
@@ -31,7 +28,6 @@
 #include "EntityDetails.h"
 #include "EntityProxyActor.h"
 #include "EntityDetailsFilter.h"
-#include "EntityDragDrop.h"
 #include "EntityElementPrefabEditorSelectionCustomization.h"
 #include "ComponentElementPrefabEditorSelectionCustomization.h"
 #include "EntityProxyActorElementSelectionCustomization.h"
@@ -40,15 +36,11 @@
 #include "ISCSEditorUICustomization.h"
 #include "LevelEditor.h"
 #include "LevelEntity.h"
-#include "LevelTreeItem.h"
-#include "WorldTreeItem.h"
-#include "FolderTreeItem.h"
 #include "SceneGraphEditorUIUtil.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphSubobjectEditorUtil.h"
 #include "SceneGraphUtil.h"
 #include "SSubobjectBlueprintEditor.h"
-#include "SceneOutlinerModule.h"
 #include "TedsAlertColumns.h"
 #include "TedsFilter.h"
 #include "TedsQueryNode.h"
@@ -84,11 +76,8 @@
 #include "Elements/Columns/TypedElementPackageColumns.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
 #include "Elements/Columns/TypedElementVisibilityColumns.h"
-#include "Outliner/EntityHierarchy.h"
-#include "Outliner/EntityTreeItem.h"
 #include "Widgets/Composite/STedsCompositeHierarchyViewer.h"
 #include "Widgets/TableViewerWidgetDropHandler.h"
-#include "Containers/Ticker.h"
 #include "AdvancedPreviewSceneModule.h"
 #include "Elements/Actor/ActorElementData.h"
 #include "Elements/Framework/TypedElementQueryContext.h"
@@ -132,11 +121,6 @@ namespace EntityPrefabToolkitLocals
 		true,
 		TEXT("If true, allows the entity editor for prefab assets to use multiple selection."));
 
-	TAutoConsoleVariable<bool> CvarUseTedsHierarchyViewerInPrefabEditor(
-		TEXT("EntityEditor.UseTedsHierarchyViewerInPrefabEditor"),
-		true,
-		TEXT("If true, uses the generic hierarchy viewer widget in the prefab editor instead of the Outliner."));
-
 	TAutoConsoleVariable<bool> CVarPersistTedsUIRowsInPrefabEditor(
 		TEXT("EntityEditor.PersistTedsUIRowsInPrefabEditor"),
 		true,
@@ -167,11 +151,6 @@ namespace EntityPrefabToolkitLocals
 		true,
 		TEXT("If true, enables ITF based drag interactions, camera controls, and gizmos in the prefab editor."));
 
-	bool UseTedsHierarchyViewer()
-	{
-		return CvarUseTedsHierarchyViewerInPrefabEditor->GetBool();
-	}
-	
 	bool PersistTedsUIRowsInPrefabEditor()
 	{
 		return CVarPersistTedsUIRowsInPrefabEditor->GetBool();
@@ -417,481 +396,6 @@ namespace EntityPrefabToolkitLocals
 }
 
 //----------------------------------------------------------------------//
-// FEntityPrefabOutlinerMode
-//----------------------------------------------------------------------//
-class FEntityPrefabOutlinerMode : public FActorMode
-{
-public:
-
-	FEntityPrefabOutlinerMode(SSceneOutliner* InSceneOutliner, TWeakPtr<FEntityPrefabToolkit> InEntityPrefabEditorPtr, TWeakObjectPtr<UWorld> InSpecifiedWorldToDisplay = nullptr)
-		// Set bCanInteractWithSelectableActoryOnly=false to ignore global interactability of entities (otherwise e.g. editor modes in the level editor could restrict selection).
-		: FActorMode(FActorModeParams(InSceneOutliner, InSpecifiedWorldToDisplay, true, true, true, true, false))
-		, EntityPrefabEditorPtr(InEntityPrefabEditorPtr)
-	{
-		FCoreDelegates::OnActorLabelChanged.AddRaw(this, &FEntityPrefabOutlinerMode::OnActorLabelChanged);
-	}
-
-	~FEntityPrefabOutlinerMode() override
-	{
-		FCoreDelegates::OnActorLabelChanged.RemoveAll(this);
-	}
-
-	virtual bool IsInteractive() const override
-	{
-		return true;
-	}
-
-	virtual bool CanRenameItem(const ISceneOutlinerTreeItem& Item) const override
-	{
-		if (!Item.GetParent().IsValid())
-		{
-			return false;
-		}
-
-		// Cannot rename the root entity (it just reverts on saving anyways) or sub-entities that belong to a child prefab
-		if (UE::SceneGraph::AreEntityProxyActorsEnabled())
-		{
-			if (const FActorTreeItem* ActorItem = Item.CastTo<FActorTreeItem>())
-			{
-				if (const AEntityProxyActor* ProxyActor = Cast<AEntityProxyActor>(ActorItem->Actor.Get()))
-				{
-					verse::entity* Entity = ProxyActor->GetEntity();
-					if (!Entity || EntityPrefabEditorPtr.Pin()->IsRootEntity(Entity))
-					{
-						return false;
-					}
-					return UE::SceneGraphUtil::CanRenameEntity(Entity);
-				}
-			}
-		}
-
-		return true;
-	}
-
-	virtual bool CanRename() const override
-	{
-		const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
-
-		if (Selection.Num() != 1)
-		{
-			return false;
-		}
-
-		if (FSceneOutlinerTreeItemPtr Item = Selection.SelectedItems[0].Pin())
-		{
-			return CanRenameItem(*Item.Get());
-		}
-
-		return false;
-	}
-
-	virtual ESelectionMode::Type GetSelectionMode() const override
-	{
-		return EntityPrefabToolkitLocals::CVarUseMultiSelectInEntityPrefabEditor->GetBool() ? ESelectionMode::Multi : ESelectionMode::Single;
-	}
-
-	virtual void OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Item, ESelectInfo::Type SelectionType, const FSceneOutlinerItemSelection& Selection) override
-	{
-		using namespace UE::Editor::DataStorage;
-		if(SelectionType == ESelectInfo::Direct)
-		{
-			return; // Direct selection means we selected from outside the Outliner i.e through TEDS, so we don't need to redo the column addition
-		}
-
-		FScopedTransaction Transaction(LOCTEXT("SelectEntityInOutliner","Select Entity"));
-		
-		if(AreEditorDataStorageFeaturesEnabled())
-		{
-			const ICompatibilityProvider* DataStorageCompatibilityInterface = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
-			bool bSelectedValidItem = false;
-
-			if (EntityPrefabToolkitLocals::CVarUseMultiSelectInEntityPrefabEditor->GetBool())
-			{
-				if (UE::SceneGraph::AreEntityProxyActorsEnabled())
-				{
-					TArray<FTypedElementHandle> ElementsToSelect;
-					Selection.ForEachItem<FActorTreeItem>([&ElementsToSelect](FActorTreeItem& ActorTreeItem)
-					{
-						if (AEntityProxyActor* ProxyActor = Cast<AEntityProxyActor>(ActorTreeItem.Actor.Get()))
-						{
-							ElementsToSelect.Add(UE::EntityTypedElementSupport::AcquireTypedElementHandle(ProxyActor->GetEntity(), true));
-						}
-					});
-					bSelectedValidItem = EntityPrefabEditorPtr.Pin()->GetEditorModeManager().GetEditorSelectionSet()->SetSelection(
-						ElementsToSelect, 
-						FTypedElementSelectionOptions().SetNameForTEDSIntegration(EntityPrefabEditorPtr.Pin()->GetTEDSSelectionSetName()));
-				}
-			}
-			else if(Item)
-			{
-				if(FActorTreeItem* ActorTreeItem = Item->CastTo<FActorTreeItem>())
-				{
-					if (UE::SceneGraph::AreEntityProxyActorsEnabled())
-					{
-						if(AEntityProxyActor* ProxyActor = Cast<AEntityProxyActor>(ActorTreeItem->Actor.Get()))
-						{
-							EntityPrefabEditorPtr.Pin()->SelectEntity(ProxyActor->GetEntity());
-							bSelectedValidItem = true;
-						}
-					}
-				}
-			}
-			if(!bSelectedValidItem)
-			{
-				EntityPrefabEditorPtr.Pin()->SelectEntity(nullptr);
-			}
-		}
-	}
-	
-	virtual void OnItemDoubleClick(FSceneOutlinerTreeItemPtr Item) override
-	{
-		// It is safe to assume that the item we are double clicking on is selected
-		EntityPrefabEditorPtr.Pin()->FocusOnSelection();
-	}
-	
-	virtual FReply OnKeyDown(const FKeyEvent& InKeyEvent) override
-	{
-		const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
-
-		// The Outliner currently does not support rebindable hotkeys, eventually we need to use the command system to allow Outliner modes
-		// to add commands similar to asset editors, but for now this logic is similar to FActorBrowsingMode::OnKeyDown. 
-		if (InKeyEvent.GetKey() == EKeys::F2)
-		{
-			if (Selection.Num() == 1)
-			{
-				FSceneOutlinerTreeItemPtr ItemToRename = Selection.SelectedItems[0].Pin();
-
-				if (ItemToRename.IsValid() && CanRenameItem(*ItemToRename) && ItemToRename->CanInteract())
-				{
-					SceneOutliner->SetPendingRenameItem(ItemToRename);
-					SceneOutliner->ScrollItemIntoView(ItemToRename);
-				}
-
-				return FReply::Handled();
-			}
-		}
-
-		return FReply::Unhandled();
-	}
-
-	void OnActorLabelChanged(AActor* ChangedActor)
-	{
-		if (!ensure(ChangedActor))
-		{
-			return;
-		}
-
-		if (IsActorDisplayable(ChangedActor) && RepresentingWorld.Get() == ChangedActor->GetWorld())
-		{
-			// Force create the item otherwise the outliner may not be notified of a change to the item if it is filtered out
-			if (FSceneOutlinerTreeItemPtr Item = CreateItemFor<FEntityTreeItem>(ChangedActor, true))
-			{
-				SceneOutliner->OnItemLabelChanged(Item);
-			}
-		}
-	}
-
-	virtual bool CanSupportDragAndDrop() const override { return true; }
-	
-	virtual bool ParseDragDrop(FSceneOutlinerDragDropPayload& OutPayload, const FDragDropOperation& Operation) const override
-	{
-		FActorMode::ParseDragDrop(OutPayload, Operation);
-		return true;
-	}
-
-	verse::entity* GetRootEntity() const
-	{
-		TSharedPtr<FEntityPrefabToolkit> Toolkit = EntityPrefabEditorPtr.Pin();
-		return Toolkit ? Toolkit->GetRootEntity() : nullptr;
-	}
-	
-	verse::entity* GetTargetEntity(const ISceneOutlinerTreeItem& DropTarget) const
-	{
-		if (DropTarget.IsA<FEntityTreeItem>())
-		{
-			if (AEntityProxyActor* Proxy = Cast<AEntityProxyActor>(static_cast<const FActorTreeItem&>(DropTarget).Actor.Get()))
-			{
-				return Proxy->GetEntity();
-			}
-		}
-		else if (DropTarget.IsA<FWorldTreeItem>() || DropTarget.IsA<FLevelTreeItem>() || DropTarget.IsA<FFolderTreeItem>())
-		{
-			return GetRootEntity();
-		}
-		return nullptr;
-	}
-	
-	FSceneOutlinerDragValidationInfo ValidateExternalDrop(const ISceneOutlinerTreeItem& DropTarget, const FDragDropOperation& Operation) const
-	{
-		verse::entity* Target = GetTargetEntity(DropTarget);
-		if (!Target)
-		{
-			return { ESceneOutlinerDropCompatibility::Incompatible, LOCTEXT("Drop_InvalidTarget", "Drop target is unsupported.") };
-		}
-
-		FText Error;
-		if (!UE::Editor::Entity::CanDrop(Target, Operation, &Error))
-		{
-			return { ESceneOutlinerDropCompatibility::Incompatible, MoveTemp(Error) };
-		}
-		
-		FText Message;
-		if (Target == GetRootEntity())
-		{
-			Message = LOCTEXT("Drop_ValidRoot", "Drop on root.");
-		}
-		else
-		{
-			Message = FText::Format(LOCTEXT("Drop_ValidTarget", "Drop on '{0}'."), FText::FromString(DropTarget.GetDisplayString()));
-		}
-		return { ESceneOutlinerDropCompatibility::Compatible, MoveTemp(Message) };
-	}
-	
-	virtual FSceneOutlinerDragValidationInfo ValidateDrop(const ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload) const override
-	{
-		if (Payload.DraggedItems.IsEmpty())
-		{
-			return ValidateExternalDrop(DropTarget, Payload.SourceOperation);
-		}
-	
-		const FActorTreeItem* DropTargetActor = DropTarget.CastTo<FActorTreeItem>();
-		
-		// Don't allow dropping items outside the root of the prefab
-		if (!DropTargetActor)
-		{
-			return FSceneOutlinerDragValidationInfo(ESceneOutlinerDropCompatibility::Incompatible, LOCTEXT("MoveOutsidePrefabRoot", "Cannot move entity outside the prefab root"));
-		}
-
-		// Lambda so we can manage flow better by early exiting
-		auto TryValidateEntityDrop = [this, DropTargetActor, &Payload]() -> TOptional<FSceneOutlinerDragValidationInfo>
-		{
-			if (UE::SceneGraph::AreEntityProxyActorsEnabled())
-			{
-				AEntityProxyActor* DropTargetActorProxy = Cast<AEntityProxyActor>(DropTargetActor->Actor);
-
-				if(!ensure(DropTargetActorProxy))
-				{
-					return TOptional<FSceneOutlinerDragValidationInfo>();
-				}
-
-				// Get the actual entity being dropped onto
-				verse::entity* DropTargetEntity = DropTargetActorProxy->GetEntity();
-
-				if(!ensure(DropTargetEntity))
-				{
-					return TOptional<FSceneOutlinerDragValidationInfo>();
-				}
-
-				// Get the entities being dragged
-				TArray<TWeakObjectPtr<verse::entity>> DraggedEntities;
-
-				TArray<AActor*> DraggedActors = Payload.GetData<AActor*>(SceneOutliner::FActorSelector());
-			
-				for (AActor* DragActor : DraggedActors)
-				{
-					AEntityProxyActor* DragActorProxy = Cast<AEntityProxyActor>(DragActor);
-
-					if(!ensure(DragActorProxy))
-					{
-						continue;
-					}
-			
-					verse::entity* DragEntity = DragActorProxy->GetEntity();
-
-					if(!ensure(DragEntity))
-					{
-						continue;
-					}
-
-					DraggedEntities.Add(DragEntity);
-				}
-
-				FText ErrorMsg;
-
-				// Check if the drop is invalid
-				if(!UE::SceneGraphEditorUtil::ValidateEntityDrop(DropTargetEntity, DraggedEntities, &ErrorMsg))
-				{
-					return FSceneOutlinerDragValidationInfo(ESceneOutlinerDropCompatibility::IncompatibleGeneric,
-						ErrorMsg);
-				}
-			}
-			
-			return TOptional<FSceneOutlinerDragValidationInfo>();
-		};
-
-		TOptional<FSceneOutlinerDragValidationInfo> EntityDropValidation = TryValidateEntityDrop();
-
-		if(EntityDropValidation.IsSet())
-		{
-			return EntityDropValidation.GetValue();
-		}
-
-		// If the drop is valid from the entity side of things, we still want to go through the regular actor proxy checks and route for now
-		return FActorMode::ValidateDrop(DropTarget, Payload);
-	}
-	
-	void OnExternalDrop(const ISceneOutlinerTreeItem& DropTarget, const FDragDropOperation& Operation) const
-	{
-		verse::entity* Target = GetTargetEntity(DropTarget);
-		if (!Target)
-		{
-			UE_LOGF(LogEntity, Error, "Drop target is unsupported.");
-			return;
-		}
-
-		FScopedTransaction Transaction(LOCTEXT("Drop_Transaction", "Drop on Prefab Outliner."));
-		FText ErrorText;
-		TOptional<UE::Editor::Entity::FDropResult> Result = UE::Editor::Entity::Drop(Target, Operation, &ErrorText);
-		if (!Result)
-		{
-			UE_LOGF(LogEntity, Error, "%ls", *ErrorText.ToString());
-			Transaction.Cancel();
-			return;
-		}
-
-		// Select the result if possible
-		if (!Result->Elements.IsEmpty())
-		{
-			if (TSharedPtr<FEntityPrefabToolkit> Toolkit = EntityPrefabEditorPtr.Pin())
-			{
-				Toolkit->SelectEntities(Result->Elements);
-			}
-		}
-	}
-	
-	virtual void OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload, const FSceneOutlinerDragValidationInfo& ValidationInfo) const override
-	{
-		if (Payload.DraggedItems.IsEmpty())
-		{
-			if (ValidationInfo.IsValid())
-			{
-				OnExternalDrop(DropTarget, Payload.SourceOperation);
-			}
-			return;
-		}
-		// Detaching entities in the prefab editor would make them leave the scope of the prefab. Instead, we attach them to the root of the prefab.
-		if (ValidationInfo.CompatibilityType == ESceneOutlinerDropCompatibility::CompatibleMultipleDetach || ValidationInfo.CompatibilityType == ESceneOutlinerDropCompatibility::CompatibleDetach)
-		{
-			TArray<TWeakObjectPtr<AActor>> DraggedActors = Payload.GetData<TWeakObjectPtr<AActor>>(SceneOutliner::FWeakActorSelector());
-			if (DraggedActors.IsEmpty())
-			{
-				return;
-			}
-			
-			TSharedPtr<FEntityPrefabToolkit> Toolkit = EntityPrefabEditorPtr.Pin();
-			if (!Toolkit)
-			{
-				return;
-			}
-			
-			verse::entity* RootEntity = Toolkit->GetRootEntity();
-			checkf(RootEntity != nullptr, TEXT("Expected root entity of prefab editor to be non-null."));
-			
-			TArray<TNotNull<verse::entity*>> Entities;
-			Entities.Reserve(DraggedActors.Num());
-			for (const TWeakObjectPtr<AActor>& Actor : DraggedActors)
-			{
-				AEntityProxyActor* Proxy = CastChecked<AEntityProxyActor>(Actor.Get());
-				verse::entity* Entity = Proxy->GetEntity();
-				checkf(Entity != nullptr, TEXT("Expected proxy to have valid entity."));
-
-				if (Entity->GetParentNative() != RootEntity)
-				{
-					Entities.Add(Entity);
-				}
-			}
-
-			if (Entities.IsEmpty())
-			{
-				return;
-			}
-			
-			const FScopedTransaction Transaction(LOCTEXT("UndoAction_AttachEntities", "Attach entities"));
-			for (TNotNull<verse::entity*> Entity : Entities)
-			{
-				UE::SceneGraphAPI::AddEntity(RootEntity, Entity);
-			}
-			return;
-		}
-		
-		return FActorMode::OnDrop(DropTarget, Payload, ValidationInfo);
-	}
-	
-	/** Returns a context menu widget based on the current selection */
-	virtual TSharedPtr<SWidget> CreateContextMenu() override
-	{
-		UEntityPrefabEditorMenuContext* ContextObject = NewObject<UEntityPrefabEditorMenuContext>();
-		ContextObject->Toolkit = EntityPrefabEditorPtr;
-		FToolMenuContext ToolMenuContext(EntityPrefabEditorPtr.Pin()->GetToolkitCommands(), TSharedPtr<FExtender>(), ContextObject);
-
-		TSharedPtr<SWidget> MenuWidget = UToolMenus::Get()->GenerateWidget(FEntityPrefabEditorContextMenu::GetContextMenuName(), ToolMenuContext);
-		MenuWidget->AddMetadata<FTagMetaData>(MakeShared<FTagMetaData>(FEntityPrefabEditorContextMenu::GetContextMenuName()));
-		return MenuWidget;
-	}
-
-protected:
-
-	// Called when actors are attached to a parent actor via drag and drop
-	virtual void OnActorsAttached(AActor* ParentActor, TArray<TWeakObjectPtr<AActor>> ChildActors) const override
-	{
-		// When an entity is attached to another entity, it gets some default components so we need to update the details panel to display those
-		EntityPrefabEditorPtr.Pin()->OnComponentsEdited();
-	}
-
-	virtual TUniquePtr<ISceneOutlinerHierarchy> CreateHierarchy() override
-	{
-		TUniquePtr<FEntityHierarchy> ActorHierarchy = FEntityHierarchy::Create(this, RepresentingWorld);
-		ActorHierarchy->SetShowingComponents(!bHideComponents);
-		ActorHierarchy->SetShowingOnlyActorWithValidComponents(!bHideComponents && bHideActorWithNoComponent);
-		ActorHierarchy->SetShowingLevelInstances(!bHideLevelInstanceHierarchy);
-		ActorHierarchy->SetShowingUnloadedActors(!bHideUnloadedActors);
-		ActorHierarchy->SetShowingEmptyFolders(!bHideEmptyFolders);
-		ActorHierarchy->SetSearchComponentsByActorName(bSearchComponentsByActorName);
-
-		return ActorHierarchy;
-	}
-	
-private:
-	TWeakPtr<FEntityPrefabToolkit> EntityPrefabEditorPtr;
-};
-
-//----------------------------------------------------------------------//
-// FEntityPrefabFilter
-//----------------------------------------------------------------------//
-struct FEntityPrefabFilter : public FSceneOutlinerFilter
-{
-	FEntityPrefabFilter()
-		: FSceneOutlinerFilter(EDefaultBehaviour::Fail)
-	{}
-
-	virtual bool PassesFilter(const ISceneOutlinerTreeItem& InItem) const override
-	{
-		if (UE::SceneGraph::AreEntityProxyActorsEnabled())
-		{
-			if (const FActorTreeItem* ActorItem = InItem.CastTo<FActorTreeItem>())
-			{
-				return ActorItem->IsValid() && Cast<AEntityProxyActor>(ActorItem->Actor.Get());
-			}
-			else if (const FComponentTreeItem* ComponentItem = InItem.CastTo<FComponentTreeItem>())
-			{
-				return ComponentItem->IsValid() && Cast<UEntityProxyActorComponent>(ComponentItem->Component.Get());
-			}
-		}
-
-		return DefaultBehaviour == EDefaultBehaviour::Pass;
-	}
-
-	virtual bool GetInteractiveState(const ISceneOutlinerTreeItem& InItem) const override
-	{
-		if (const FActorTreeItem* ActorItem = InItem.CastTo<FActorTreeItem>())
-		{
-			return ActorItem->IsValid() && !ActorItem->Actor.Get()->HasAnyFlags(RF_ClassDefaultObject);
-		}
-		return DefaultBehaviour == EDefaultBehaviour::Pass;
-	}
-};
-
-//----------------------------------------------------------------------//
 // FEntityPrefabToolkit
 //----------------------------------------------------------------------//
 FEntityPrefabToolkit::FEntityPrefabToolkit(UAssetEditor* InOwningAssetEditor)
@@ -977,11 +481,6 @@ FEntityPrefabToolkit::~FEntityPrefabToolkit()
 			DataStorage->RemoveScopeRow(PrefabEditorScopeRow);
 			PrefabEditorScopeRow = UE::Editor::DataStorage::InvalidRowHandle;
 		}
-	}
-
-	if (OnPackageSavedHandle.IsValid())
-	{
-		UPackage::PackageSavedWithContextEvent.Remove(OnPackageSavedHandle);
 	}
 
 	if (EntityPrefabToolkitLocals::CVarDisconnectLevelEditorHooksInPrefabEditor->GetBool() == false)
@@ -1577,20 +1076,13 @@ void FEntityPrefabToolkit::RenameSelectedEntities()
 	using namespace UE::Editor::DataStorage;
 	
 	// The selection is already synced to our selection so we simply execute a rename there
-	if (EntityPrefabToolkitLocals::UseTedsHierarchyViewer())
+	if (FTableViewerRenameSelectionColumn* RenameEventColumn
+		= DataStorage->GetColumn<FTableViewerRenameSelectionColumn>(HierarchyViewer->GetWidgetRowHandle()))
 	{
-		if (FTableViewerRenameSelectionColumn* RenameEventColumn
-			= DataStorage->GetColumn<FTableViewerRenameSelectionColumn>(HierarchyViewer->GetWidgetRowHandle()))
+		if (RenameEventColumn->OnRenameSelection)
 		{
-			if (RenameEventColumn->OnRenameSelection)
-			{
-				RenameEventColumn->OnRenameSelection->Broadcast();
-			}
+			RenameEventColumn->OnRenameSelection->Broadcast();
 		}
-	}
-	else
-	{
-		SceneOutliner->Rename_Execute();
 	}
 }
 
@@ -2262,12 +1754,6 @@ void FEntityPrefabToolkit::ExpandWithParentsInOutliner(verse::entity* Entity)
 {
 	using namespace UE::Editor::DataStorage;
 
-	// We'll only support this for the new outliner since the old one will be phased out
-	if (!EntityPrefabToolkitLocals::UseTedsHierarchyViewer())
-	{
-		return;
-	}
-
 	const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
 	const ICoreProvider* Storage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
 	if (!ensure(Compatibility && Storage && IsValid(Entity)))
@@ -2502,42 +1988,8 @@ void FEntityPrefabToolkit::PostInitAssetEditor()
 		FExecuteAction::CreateSP(this, &FEntityPrefabToolkit::RenameSelectedEntities),
 		FCanExecuteAction::CreateSP(this, &FEntityPrefabToolkit::CanRenameSelectedEntities));
 
-
-
-	OnPackageSavedHandle = UPackage::PackageSavedWithContextEvent.AddSP(this, &FEntityPrefabToolkit::OnPackageSaved);
-
 	// Start with the root entity selected so that we have things in the subobject tree viewer right away
 	SelectEntity(GetRootEntity());
-}
-
-void FEntityPrefabToolkit::OnPackageSaved(const FString& PackageFileName, UPackage* Package, FObjectPostSaveContext ObjectSaveContext)
-{
-	const UObject* const Asset = ensure(Package) ? Package->FindAssetInPackage() : nullptr;
-
-	if (Asset)
-	{
-		for (const UObject* const EditingObject : GetEditingObjects())
-		{
-			if (EditingObject == Asset)
-			{
-				const TWeakPtr<ISceneOutliner> WeakOutliner = SceneOutliner;
-				const UE::Editor::DataStorage::RowHandle ScopeRow = PrefabEditorScopeRow;
-
-				// Wait a tick before trying to refresh the outliner
-				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakOutliner, ScopeRow](float Delta) -> bool
-				{
-					UE::Editor::DataStorage::Scope::FPushScopeGuard PushScopeGuard(ScopeRow);
-					if (const TSharedPtr<ISceneOutliner> PinnedOutliner = WeakOutliner.Pin())
-					{
-						PinnedOutliner->FullRefresh();
-					}
-					return false;	// one-shot ticker delegate
-				}));
-
-				break;
-			}
-		}
-	}	
 }
 
 void FEntityPrefabToolkit::CreateAddEntitySubmenu(UToolMenu* InMenu, verse::entity* OwningEntity)
@@ -2650,22 +2102,6 @@ void FEntityPrefabToolkit::CreateWidgets()
 		LevelEditor.OnComponentsEdited().AddRaw(this, &FEntityPrefabToolkit::OnComponentsEdited);
 	}
 	
-	FSceneOutlinerInitializationOptions SceneOutlinerOptions;
-	SceneOutlinerOptions.bShowTransient = true;
-
-	SceneOutlinerOptions.OutlinerIdentifier = TEXT("EntityPrefabOutliner");
-	SceneOutlinerOptions.FilterBarOptions.bUseSharedSettings = false;
-
-	SceneOutlinerOptions.Filters->Add(MakeShared<FEntityPrefabFilter>());
-	UWorld* World = AdvancedPreviewScene->GetWorld();
-	SceneOutlinerOptions.ModeFactory = FCreateSceneOutlinerMode::CreateLambda([SpecifiedWorld = TWeakObjectPtr<UWorld>(World), EntityPrefabEditor = StaticCastSharedRef<FEntityPrefabToolkit>(AsShared())](SSceneOutliner* Outliner)
-	{
-		return new FEntityPrefabOutlinerMode(Outliner, EntityPrefabEditor, SpecifiedWorld);
-	});
-
-	FSceneOutlinerModule& SceneOutlinerModule = FModuleManager::Get().LoadModuleChecked<FSceneOutlinerModule>("SceneOutliner");
-	SceneOutliner = SceneOutlinerModule.CreateSceneOutliner(SceneOutlinerOptions);
-	
 	CreateHierarchyViewer();
 }
 
@@ -2750,22 +2186,6 @@ void FEntityPrefabToolkit::OnClose()
 	}
 
 	// The dtor will release the world which cleans up the rest.
-}
-
-void FEntityPrefabToolkit::OnAssetsSaved(const TArray<UObject*>& SavedObjects)
-{
-	FBaseAssetToolkit::OnAssetsSaved(SavedObjects);
-
-	// Update any UI as our displayed entities might have been regenerated.
-	if (EntityPrefabToolkitLocals::UseTedsHierarchyViewer())
-	{
-		// We don't need to refresh the hierarchy viewer since the query stack will handle it on tick
-	}
-	else
-	{
-		SceneOutliner->FullRefresh();
-	}
-	
 }
 
 void FEntityPrefabToolkit::OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source)
@@ -2968,7 +2388,7 @@ TSharedRef<SDockTab> FEntityPrefabToolkit::SpawnTab_Outliner(const FSpawnTabArgs
 			.UseDynamicInvalidation(true)
 			[
 #endif
-				EntityPrefabToolkitLocals::UseTedsHierarchyViewer() ? HierarchyViewer->AsShared() : SceneOutliner->AsShared()
+				HierarchyViewer->AsShared()
 #if UE_SLATE_WITH_DYNAMIC_INVALIDATION
 			]
 #endif
@@ -3481,10 +2901,7 @@ void FEntityPrefabToolkit::Tick(float DeltaTime)
 
 	if (bSelectionDirty)
 	{
-		if (EntityPrefabToolkitLocals::UseTedsHierarchyViewer())
-		{
-			HierarchyViewer->ClearSelection();
-		}
+		HierarchyViewer->ClearSelection();
 
 		TArray<TWeakObjectPtr<verse::entity>> NewSelection = QuerySelectedEntities();
 
@@ -3502,47 +2919,26 @@ void FEntityPrefabToolkit::Tick(float DeltaTime)
 		NewComponentSelection.SetNum(NewComponentArraySize);
 		bAnyComponentSelected = (NewComponentSelection.Num() > 0);
 
-		if (EntityPrefabToolkitLocals::UseTedsHierarchyViewer())
+		const ICompatibilityProvider* Compat = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+
+		for (const TWeakObjectPtr<verse::entity>& Entity : NewSelection)
 		{
-			const ICompatibilityProvider* Compat = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+			RowHandle Row = Compat->FindRowWithCompatibleObject(Entity.Get());
 
-			for (const TWeakObjectPtr<verse::entity>& Entity : NewSelection)
+			if (DataStorage->IsRowAvailable(Row))
 			{
-				RowHandle Row = Compat->FindRowWithCompatibleObject(Entity.Get());
-
-				if (DataStorage->IsRowAvailable(Row))
-				{
-					HierarchyViewer->SetSelection(Row, true, ESelectInfo::Direct);
-					HierarchyViewer->ScrollIntoView(Row);
-				}
-			}
-
-			for (const TWeakObjectPtr<verse::component>& Component : NewComponentSelection)
-			{
-				const RowHandle Row = Compat->FindRowWithCompatibleObject(Component.Get());
-				if (DataStorage->IsRowAvailable(Row))
-				{
-					HierarchyViewer->SetSelection(Row, true, ESelectInfo::Direct);
-				}
+				HierarchyViewer->SetSelection(Row, true, ESelectInfo::Direct);
+				HierarchyViewer->ScrollIntoView(Row);
 			}
 		}
-		else
+
+		for (const TWeakObjectPtr<verse::component>& Component : NewComponentSelection)
 		{
-			// Let the Outliner know that the selection was updated
-			SceneOutliner->SetSelection([&NewSelection](ISceneOutlinerTreeItem& InItem) -> bool
+			const RowHandle Row = Compat->FindRowWithCompatibleObject(Component.Get());
+			if (DataStorage->IsRowAvailable(Row))
 			{
-				if (UE::SceneGraph::AreEntityProxyActorsEnabled())
-				{
-					if(FActorTreeItem* ActorTreeItem = InItem.CastTo<FActorTreeItem>())
-					{
-						if (AEntityProxyActor* ProxyActor = Cast<AEntityProxyActor>(ActorTreeItem->Actor.Get()))
-						{
-							return ProxyActor->GetEntity() && NewSelection.Contains(ProxyActor->GetEntity());
-						}
-					}
-				}
-				return false;
-			});
+				HierarchyViewer->SetSelection(Row, true, ESelectInfo::Direct);
+			}
 		}
 
 		auto ComponentIsSelected = [this](TNotNull<const verse::component*> Component)
@@ -3552,14 +2948,9 @@ void FEntityPrefabToolkit::Tick(float DeltaTime)
 				return false;
 			}
 
-			if (EntityPrefabToolkitLocals::UseTedsHierarchyViewer())
-			{
-				const ICompatibilityProvider* const Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
-				const RowHandle Row = Compatibility->FindRowWithCompatibleObjectExplicit(Component);
-				return DataStorage->HasColumns<FTypedElementSelectionColumn>(Row);
-			}
-
-			return false;
+			const ICompatibilityProvider* const Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+			const RowHandle Row = Compatibility->FindRowWithCompatibleObjectExplicit(Component);
+			return DataStorage->HasColumns<FTypedElementSelectionColumn>(Row);
 		};
 
 		for (TWeakObjectPtr<verse::entity> SelectedEntityWeak : PreviousFrameSelection)

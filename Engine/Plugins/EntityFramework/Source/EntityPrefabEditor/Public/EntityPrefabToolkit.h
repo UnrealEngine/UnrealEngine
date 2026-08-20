@@ -7,12 +7,10 @@
 #include "Delegates/IDelegateInstance.h" // FDelegateHandle
 #include "Tools/BaseAssetToolkit.h"
 #include "EditorUndoClient.h"
-#include "SceneOutlinerFwd.h"
 #include "DataStorage/Handles.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
-#include "UObject/ObjectSaveContext.h"
 
 #define UE_API ENTITYPREFABEDITOR_API
 
@@ -170,7 +168,6 @@ protected:
 	UE_API virtual void CreateWidgets() override;
 	UE_API virtual void CreateEditorModeManager() override;
 	UE_API virtual void OnClose() override;
-	UE_API virtual void OnAssetsSaved(const TArray<UObject*>& SavedObjects) override;
 	UE_API virtual void OnBuildViewportInteractions(UViewportInteractionsBehaviorSource* Source) override;
 	virtual void AddViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget, int32 ZOrder /* = INDEX_NONE */) override;
 	virtual void RemoveViewportOverlayWidget(TSharedRef<SWidget> InViewportOverlayWidget) override;
@@ -252,9 +249,6 @@ private:
 	 *  InvalidRowHandle. Used to gate the Construct Access row's visibility. */
 	bool RowHasConstructorAccess(UE::Editor::DataStorage::RowHandle Row) const;
 
-	// Called when any package is saved. Used to refresh the Outliner if the prefab is auto-saved
-	void OnPackageSaved(const FString& PackageFileName, UPackage* Package, FObjectPostSaveContext ObjectSaveContext);
-
 	/**
 	 * Puts this editor's context columns on a viewport's widget row and parents that row to the prefab editor's scope.
 	 * Called by the viewport layout while a pane is being created, before the viewport widget is constructed.
@@ -304,10 +298,7 @@ private:
 	TWeakObjectPtr<verse::entity> RootEntity = nullptr;
 	TWeakObjectPtr<AEntityProxyActor> RootProxyActor = nullptr;
 
-	/** Scene outliner of the prefab being edited */
-	TSharedPtr<ISceneOutliner> SceneOutliner;
-
-	/** TEDS based Hierarchy view of the prefab being edited that can be used in place of the Scene Outliner */
+	/** TEDS based Hierarchy view of the prefab being edited */
 	TSharedPtr<UE::Editor::DataStorage::STedsCompositeHierarchyViewer> HierarchyViewer;
 
 	/** Subobject editor to show components on the entity. */
@@ -355,8 +346,6 @@ private:
 	/** Editor Scope Tree row that anchors the Details panel below the prefab editor scope.
 	 *  Pushed in SpawnTab_Details so property visibility checks see the correct editing scope. */
 	UE::Editor::DataStorage::RowHandle DetailsPanelScopeRow = UE::Editor::DataStorage::InvalidRowHandle;
-
-	FDelegateHandle OnPackageSavedHandle;
 
 	bool bComponentSelectionValid = true;
 };
