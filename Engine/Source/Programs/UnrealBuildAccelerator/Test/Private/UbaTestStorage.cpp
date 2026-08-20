@@ -106,7 +106,7 @@ namespace uba
 		return true;
 	}
 
-	UBA_TEST(Storage, CompressedDiskPreferred)
+	UBA_TEST_IF(Storage, CompressedDiskPreferred, IsWindows)
 	{
 		WorkManagerImpl workManager(1);
 		StringBuffer<> rootDir;
