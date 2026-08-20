@@ -198,7 +198,7 @@ void FProxyTableEditor::BindCommands()
 
 	ToolkitCommands->MapAction(
 		Commands.EditTableSettings,
-		FExecuteAction::CreateSP(this, &FProxyTableEditor::SelectRootProperties));
+		FExecuteAction::CreateSP(this, &FProxyTableEditor::ClearSelectedRows));
 
 	ToolkitCommands->MapAction(
 		FGenericCommands::Get().Copy,
@@ -251,6 +251,26 @@ void FProxyTableEditor::InitEditor( const EToolkitMode::Type Mode, const TShared
 	DetailsViewArgs.NotifyHook = this;
 	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 	DetailsView = PropertyEditorModule.CreateDetailView( DetailsViewArgs );
+
+	// Disable property editing when any selected row is inherited (read-only).
+	DetailsView->SetIsPropertyEditingEnabledDelegate(
+		FIsPropertyEditingEnabled::CreateLambda([this]() -> bool
+		{
+			UProxyTable* EditingTable = EditingObjects.IsEmpty() ? nullptr : Cast<UProxyTable>(EditingObjects[0]);
+			if (!EditingTable)
+			{
+				return false;
+			}
+			for (const TObjectPtr<UProxyRowDetails>& Row : SelectedRows)
+			{
+				if (Row && Row->ProxyTable != EditingTable)
+				{
+					return false;
+				}
+			}
+			return true;
+		}));
+
 	// This is where we bumped layout version for this editor toolkit.
 	const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout( "Standalone_ProxyTableEditor_Layout_v3" )
 	->AddArea
@@ -326,8 +346,16 @@ void FProxyTableEditor::NotifyPreChange(FProperty* PropertyAboutToChange)
 
 void FProxyTableEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged)
 {
-	// for all details panel changes, just refresh the table
-	UpdateTableRows(/*bForceRebuild=*/true);
+	// Write property bag edits back to the underlying FProxyEntry immediately.
+	// FInstancedPropertyBag inner-property edits may not fire OnObjectTransacted
+	// for the owning UProxyRowDetails, so this is the primary write-back path.
+	for (const TObjectPtr<UProxyRowDetails>& RowDetails : SelectedRows)
+	{
+		WriteBackRowDetailsToEntry(RowDetails);
+	}
+
+	// Don't force-rebuild: the table shape hasn't changed.
+	UpdateTableRows();
 
 	// Rebuild the asset picker when any root property changes so filter modifications
 	// (e.g. changing the Skeleton inside an AssetBrowserFilter entry) take effect immediately.
@@ -1331,9 +1359,9 @@ void FProxyTableEditor::RefreshRowSelectionDetails()
 			}
 
 			Selection->Properties.SetValueString(FName("Comment"), Entry.Comment);
-		}
 
-		DetailsObjects.Add(Selection.Get());
+			DetailsObjects.Add(Selection.Get());
+		}
 	}
 
 	if (DetailsView.IsValid())
@@ -1701,7 +1729,7 @@ TSharedRef<SDockTab> FProxyTableEditor::SpawnTableTab( const FSpawnTabArgs& Args
 
 						for (const TSharedPtr<FProxyTableRow>& Item : CurrentSelection)
 						{
-							if (!Item.IsValid())
+							if (!Item.IsValid() || Item->RowIndex < 0)
 							{
 								continue;
 							}
@@ -2161,8 +2189,11 @@ void FProxyTableEditor::UpdateTableRows(bool bForceRebuild)
 	else if (TableView.IsValid())
 	{
 		// Snapshot selected row GUIDs before the rebuild wipes the shared pointers,
-		// so we can restore the selection afterward.
+		// so we can restore the selection afterward. For brand-new rows whose
+		// FProxyEntry has no valid GUID (Proxy == nullptr, Key == NAME_None),
+		// fall back to (ProxyTable, RowIndex) so they survive the rebuild too.
 		TArray<FGuid> PreviousSelectionGuids;
+		TArray<TPair<TWeakObjectPtr<UProxyTable>, int32>> PreviousSelectionIndices;
 		for (const TObjectPtr<UProxyRowDetails>& Row : SelectedRows)
 		{
 			if (Row && Row->ProxyTable && Row->ProxyTable->Entries.IsValidIndex(Row->Row))
@@ -2171,6 +2202,10 @@ void FProxyTableEditor::UpdateTableRows(bool bForceRebuild)
 				if (Guid.IsValid())
 				{
 					PreviousSelectionGuids.AddUnique(Guid);
+				}
+				else
+				{
+					PreviousSelectionIndices.Emplace(Row->ProxyTable, Row->Row);
 				}
 			}
 		}
@@ -2197,6 +2232,34 @@ void FProxyTableEditor::UpdateTableRows(bool bForceRebuild)
 			SelectByGuids(PreviousSelectionGuids);
 		}
 
+		// Restore selection for brand-new rows that had no valid GUID.
+		if (PreviousSelectionIndices.Num() > 0)
+		{
+			auto TryMatchByIndex = [&](const TSharedPtr<FProxyTableRow>& InRow)
+			{
+				if (!InRow.IsValid() || InRow->RowIndex < 0)
+				{
+					return;
+				}
+				for (const auto& [WeakTable, RowIdx] : PreviousSelectionIndices)
+				{
+					if (InRow->ProxyTable == WeakTable && InRow->RowIndex == RowIdx)
+					{
+						TableView->SetItemSelection(InRow, true, ESelectInfo::Direct);
+						break;
+					}
+				}
+			};
+			for (const TSharedPtr<FProxyTableRow>& Row : TableRows)
+			{
+				TryMatchByIndex(Row);
+				for (const TSharedPtr<FProxyTableRow>& Child : Row->Children)
+				{
+					TryMatchByIndex(Child);
+				}
+			}
+		}
+
 		// Restore group header selection by matching stable GroupId.
 		for (const TSharedPtr<FProxyTableRow>& TableRow : TableRows)
 		{
@@ -2207,6 +2270,71 @@ void FProxyTableEditor::UpdateTableRows(bool bForceRebuild)
 			}
 		}
 	}
+}
+
+void FProxyTableEditor::WriteBackRowDetailsToEntry(UProxyRowDetails* RowDetails)
+{
+	UProxyTable* EditingTable = EditingObjects.IsEmpty() ? nullptr : Cast<UProxyTable>(EditingObjects[0]);
+	if (!EditingTable || !RowDetails || RowDetails->ProxyTable != EditingTable)
+	{
+		return;
+	}
+	if (!EditingTable->Entries.IsValidIndex(RowDetails->Row))
+	{
+		return;
+	}
+
+	EditingTable->Modify();
+
+	FProxyEntry& Entry = EditingTable->Entries[RowDetails->Row];
+
+	if (TValueOrError<UObject*, EPropertyBagResult> ProxyResult =
+			RowDetails->Properties.GetValueObject(FName("Proxy"), UProxyAsset::StaticClass());
+		ProxyResult.IsValid())
+	{
+		Entry.Proxy = Cast<UProxyAsset>(ProxyResult.GetValue());
+	}
+
+	if (TValueOrError<FName, EPropertyBagResult> KeyResult =
+			RowDetails->Properties.GetValueName(FName("Key"));
+		KeyResult.IsValid())
+	{
+		Entry.Key = KeyResult.GetValue();
+	}
+
+	if (TValueOrError<FStructView, EPropertyBagResult> ValueResult =
+			RowDetails->Properties.GetValueStruct(FName("Value"), FInstancedStruct::StaticStruct());
+		ValueResult.IsValid())
+	{
+		Entry.ValueStruct = ValueResult.GetValue().Get<FInstancedStruct>();
+	}
+
+	if (TValueOrError<const FPropertyBagArrayRef, EPropertyBagResult> ArrayResult =
+			RowDetails->Properties.GetArrayRef(FName("OutputStructData"));
+		ArrayResult.IsValid())
+	{
+		const FPropertyBagArrayRef& ArrayRef = ArrayResult.GetValue();
+		Entry.OutputStructData.Reset();
+		Entry.OutputStructData.Reserve(ArrayRef.Num());
+		for (int32 i = 0; i < ArrayRef.Num(); ++i)
+		{
+			if (TValueOrError<FStructView, EPropertyBagResult> ElemResult =
+					ArrayRef.GetValueStruct(i, FProxyStructOutput::StaticStruct());
+				ElemResult.IsValid())
+			{
+				Entry.OutputStructData.Add(ElemResult.GetValue().Get<FProxyStructOutput>());
+			}
+		}
+	}
+
+	if (TValueOrError<FString, EPropertyBagResult> CommentResult =
+			RowDetails->Properties.GetValueString(FName("Comment"));
+		CommentResult.IsValid())
+	{
+		Entry.Comment = CommentResult.GetValue();
+	}
+
+	EditingTable->MarkPackageDirty();
 }
 
 void FProxyTableEditor::OnObjectTransacted(UObject* InObject, const FTransactionObjectEvent& InTransactionObjectEvent)
@@ -2235,77 +2363,7 @@ void FProxyTableEditor::OnObjectTransacted(UObject* InObject, const FTransaction
 	// same UProxyRowDetails, so this path also covers the inverse direction.
 	if (UProxyRowDetails* RowDetails = Cast<UProxyRowDetails>(InObject))
 	{
-		UProxyTable* EditingTable = EditingObjects.IsEmpty() ? nullptr : Cast<UProxyTable>(EditingObjects[0]);
-		if (!EditingTable || RowDetails->ProxyTable != EditingTable)
-		{
-			return;
-		}
-		if (!EditingTable->Entries.IsValidIndex(RowDetails->Row))
-		{
-			return;
-		}
-
-		FProxyEntry& Entry = EditingTable->Entries[RowDetails->Row];
-
-		if (TValueOrError<UObject*, EPropertyBagResult> ProxyResult =
-				RowDetails->Properties.GetValueObject(FName("Proxy"), UProxyAsset::StaticClass());
-			ProxyResult.IsValid())
-		{
-			Entry.Proxy = Cast<UProxyAsset>(ProxyResult.GetValue());
-		}
-		else
-		{
-			UE_LOGF(LogTemp, Warning, "ProxyTableEditor: Failed to read 'Proxy' from property bag for row %d.", RowDetails->Row);
-		}
-
-		if (TValueOrError<FName, EPropertyBagResult> KeyResult =
-				RowDetails->Properties.GetValueName(FName("Key"));
-			KeyResult.IsValid())
-		{
-			Entry.Key = KeyResult.GetValue();
-		}
-		else
-		{
-			UE_LOGF(LogTemp, Warning, "ProxyTableEditor: Failed to read 'Key' from property bag for row %d.", RowDetails->Row);
-		}
-
-		if (TValueOrError<FStructView, EPropertyBagResult> ValueResult =
-				RowDetails->Properties.GetValueStruct(FName("Value"), FInstancedStruct::StaticStruct());
-			ValueResult.IsValid())
-		{
-			Entry.ValueStruct = ValueResult.GetValue().Get<FInstancedStruct>();
-		}
-		else
-		{
-			UE_LOGF(LogTemp, Warning, "ProxyTableEditor: Failed to read 'Value' from property bag for row %d.", RowDetails->Row);
-		}
-
-		if (TValueOrError<const FPropertyBagArrayRef, EPropertyBagResult> ArrayResult =
-				RowDetails->Properties.GetArrayRef(FName("OutputStructData"));
-			ArrayResult.IsValid())
-		{
-			const FPropertyBagArrayRef& ArrayRef = ArrayResult.GetValue();
-			Entry.OutputStructData.Reset();
-			Entry.OutputStructData.Reserve(ArrayRef.Num());
-			for (int32 i = 0; i < ArrayRef.Num(); ++i)
-			{
-				if (TValueOrError<FStructView, EPropertyBagResult> ElemResult =
-						ArrayRef.GetValueStruct(i, FProxyStructOutput::StaticStruct());
-					ElemResult.IsValid())
-				{
-					Entry.OutputStructData.Add(ElemResult.GetValue().Get<FProxyStructOutput>());
-				}
-			}
-		}
-
-		if (TValueOrError<FString, EPropertyBagResult> CommentResult =
-				RowDetails->Properties.GetValueString(FName("Comment"));
-			CommentResult.IsValid())
-		{
-			Entry.Comment = CommentResult.GetValue();
-		}
-
-		EditingTable->MarkPackageDirty();
+		WriteBackRowDetailsToEntry(RowDetails);
 		UpdateTableRows();
 	}
 }
