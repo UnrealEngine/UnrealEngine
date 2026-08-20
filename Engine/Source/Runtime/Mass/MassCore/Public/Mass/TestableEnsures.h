@@ -48,6 +48,11 @@ namespace UE::Mass::Test
 	};
 }
 
+// PVS: callers legitimately pass a literal false condition ("report always"), which expands to
+// false && (false) inside the macro and trips V501 (identical operands of &&).
+//-V:testableEnsureMsgf(:501
+//-V:testableEnsureAlwaysMsgf(:501
+
 // The failure lambda carries the same attributes UE_ENSURE_IMPL2 puts on ensureMsgf's, for the same reason: the
 // body expands to a UE_LOGF plus a whole nested ensureMsgf, which the compiler will otherwise inline into every
 // caller. UE_COLD asks for it to be kept out of line - __declspec(noinline) on MSVC, which honours it on lambdas
