@@ -1516,6 +1516,7 @@ TSharedRef<ITableRow> SModularTestRunTabs::OnGenerateLogRow(TSharedPtr<FModularT
 			SNew(STextBlock)
 			.Text(FText::FromString(Node->Text))
 			.ColorAndOpacity(Color)
+			.AutoWrapText(true)
 		]
 	];
 }

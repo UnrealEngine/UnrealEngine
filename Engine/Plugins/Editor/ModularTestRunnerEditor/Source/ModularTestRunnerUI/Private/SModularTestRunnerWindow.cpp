@@ -684,6 +684,7 @@ TSharedRef<ITableRow> SModularTestRunnerWindow::OnGenerateRow(TSharedRef<FTestLo
 		SNew(STextBlock)
 		.Text(FText::FromString(Message->Text))
 		.ColorAndOpacity(Color)
+		.AutoWrapText(true)
 	];
 }
 
