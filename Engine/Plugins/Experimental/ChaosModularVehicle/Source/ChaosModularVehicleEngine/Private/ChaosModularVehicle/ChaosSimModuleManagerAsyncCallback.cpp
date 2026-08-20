@@ -432,6 +432,17 @@ void FModularVehicleAsyncInput::ProcessInputs()
 
 	if (bIsLocallyControlled && !bIsResimming)
 	{
+		if (VehicleSim->PreInputRecordCallback.IsBound())
+		{
+			// Merge physics-thread-produced input before the assignment: whatever is in VehicleInputs
+			// when the rewind callback records this step is what gets networked and what a resim
+			// replays. The interface wraps the networked container directly so writes go through the
+			// same quantizing SetValue path as game-thread-marshaled input.
+			UE::TReadScopeLock InputConfigLock(VehicleSim->InputConfigurationLock);
+			FInputInterface InputInterface(VehicleSim->InputNameMap, PhysicsInputs.NetworkInputs.VehicleInputs.Container, VehicleSim->InputQuantizationType);
+			VehicleSim->PreInputRecordCallback.Broadcast(VehicleSim, InputInterface, Proxy);
+		}
+
 		VehicleSim->VehicleInputs = PhysicsInputs.NetworkInputs.VehicleInputs;
 	}
 	else

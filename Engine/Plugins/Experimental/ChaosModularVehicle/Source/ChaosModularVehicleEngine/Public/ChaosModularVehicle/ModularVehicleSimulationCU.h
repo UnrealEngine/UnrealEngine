@@ -59,6 +59,7 @@ struct FCachedSuspensionRaycast
 
 class FModularVehicleSimulation;
 DECLARE_MULTICAST_DELEGATE_EightParams(FModularVehicleSimulationCallback, FModularVehicleSimulation*, UWorld*, float, const FModularVehicleAsyncInput&, Chaos::FAllInputs&, IPhysicsProxyBase*, Chaos::FPBDRigidParticleHandle*, Chaos::FSimModuleTree*);
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FModularVehiclePreInputRecordCallback, FModularVehicleSimulation*, FInputInterface&, IPhysicsProxyBase*);
 
 class FModularVehicleSimulation
 {
@@ -159,6 +160,12 @@ public:
 	bool bSuspensionRaycastCacheValid = false;
 
 	FModularVehicleSimulationCallback VehicleSimulationCallback;
+
+	/**
+	 * Dispatched from FModularVehicleAsyncInput::ProcessInputs on locally
+	 * controlled, non-resim steps, before this step's inputs are assigned and recorded.
+	 */
+	FModularVehiclePreInputRecordCallback PreInputRecordCallback;
 };
 
 #undef UE_API
