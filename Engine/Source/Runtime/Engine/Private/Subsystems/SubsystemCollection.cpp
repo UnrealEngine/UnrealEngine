@@ -5,6 +5,7 @@
 #include "Algo/RemoveIf.h"
 #include "Subsystems/Subsystem.h"
 #include "UObject/Interface.h"
+#include "UObject/UObjectArray.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectBase.h"
 #include "UObject/UObjectHash.h"
@@ -288,6 +289,35 @@ FSubsystemCollectionBase::~FSubsystemCollectionBase()
 	// TEMP disabled check so we can run without errors for now
 	// @todo fix the underlying issue and turn this check back on
 	//checkf( Outer == nullptr , TEXT("FSubsystemCollectionBase destructor called before Deinitialize!\n") );
+
+	// The purge resets every unreachable object's index before running any destructor, so Deinitialize's
+	// IsValid test would resolve a freed index. ObjectToIndex is safe here because it only reads the
+	// field. Skipping the subsystems costs only their Deinitialize; they are purged in the same pass.
+	if (Outer != nullptr && GUObjectArray.ObjectToIndex(Outer) == INDEX_NONE)
+	{
+		// BaseType is always native; the owner's class may be a BP class this purge already destroyed.
+		UE_LOGF(LogSubsystemCollection, Warning,
+			"A %ls collection was garbage collected without being deinitialized, so its subsystems will not receive Deinitialize. Its owner needs to deinitialize the collection during its own shutdown.",
+			*GetNameSafe(BaseType));
+
+		if (ModulesUnloadedHandle.IsValid())
+		{
+			FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.Remove(ModulesUnloadedHandle);
+			ModulesUnloadedHandle.Reset();
+		}
+
+		GlobalSubsystemCollections.Remove(this);
+		if (GlobalSubsystemCollections.IsEmpty())
+		{
+			FSubsystemModuleWatcher::DeinitializeModuleWatcher();
+		}
+
+		SubsystemArrayMap.Empty();
+		SubsystemMap.Empty();
+		Outer = nullptr;
+		bDeinitComplete = true;
+		return;
+	}
 
 	// ensure that it is called even if client didn't
 	//	otherwise a deleted pointer is left in GlobalSubsystemCollections
