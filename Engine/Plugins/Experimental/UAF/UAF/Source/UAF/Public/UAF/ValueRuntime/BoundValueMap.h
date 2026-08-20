@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Templates/MemoryOps.h"
-#include "UAF/Attributes/AttributeTypedSet.h"
+#include "UAF/Attributes/TypedSetSchema.h"
 #include "UAF/Attributes/EngineAttributes.h"
 #include "UAF/ValueRuntime/AttributeMappingKey.h"
 #include "UAF/ValueRuntime/IndirectAllocator.h"
@@ -21,11 +21,11 @@ namespace UE::UAF
 
 		struct FDefaultConstructArgs
 		{
-			const FAttributeTypedSet& TypedSet;
+			const FTypedSetSchema& TypedSet;
 			UScriptStruct* ValueType = nullptr;
 			FReallocFun ReallocFun = nullptr;
 
-			FDefaultConstructArgs(const FAttributeTypedSet& InTypedSet, UScriptStruct* InValueType, FReallocFun InReallocFun)
+			FDefaultConstructArgs(const FTypedSetSchema& InTypedSet, UScriptStruct* InValueType, FReallocFun InReallocFun)
 				: TypedSet(InTypedSet)
 				, ValueType(InValueType)
 				, ReallocFun(InReallocFun)
@@ -42,7 +42,7 @@ namespace UE::UAF
 		[[nodiscard]] UE_API int32 Num() const;
 
 		// Returns the attribute typed set we map to
-		[[nodiscard]] UE_API const FAttributeTypedSet& GetTypedSet() const;
+		[[nodiscard]] UE_API const FTypedSetSchema& GetTypedSet() const;
 
 		// Returns the attribute type we map to
 		[[nodiscard]] UE_API UScriptStruct* GetAttributeType() const;
@@ -104,7 +104,7 @@ namespace UE::UAF
 
 		// The set whose attributes we map values to
 		// Never null, a map is always constructed against a typed set
-		const FAttributeTypedSet* TypedSet = nullptr;
+		const FTypedSetSchema* TypedSet = nullptr;
 
 		// The type of values this map contains
 		UScriptStruct* ValueTypeStruct = nullptr;

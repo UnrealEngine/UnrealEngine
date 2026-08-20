@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Misc/IntrusiveUnsetOptionalState.h"
-#include "UAF/Attributes/AttributeNamedSet.h"
+#include "UAF/Attributes/NamedSetSchema.h"
 #include "UAF/ValueRuntime/AttributeMappingKey.h"
 #include "UAF/ValueRuntime/BoundValueMap.h"
 #include "UAF/ValueRuntime/IndirectAllocator.h"
@@ -74,7 +74,7 @@ namespace UE::UAF
 		};
 
 	public:
-		UE_API FBoundMapCollection(const FAttributeNamedSet& NamedSet, FReallocFun InReallocFun);
+		UE_API FBoundMapCollection(const FNamedSetSchema& NamedSet, FReallocFun InReallocFun);
 		UE_API FBoundMapCollection(const FBoundMapCollection& Other);
 		UE_API FBoundMapCollection(FBoundMapCollection&& Other);
 		UE_API ~FBoundMapCollection();
@@ -86,10 +86,10 @@ namespace UE::UAF
 		[[nodiscard]] UE_API bool IsEmpty() const;
 
 		// Returns the named set this collection maps to
-		[[nodiscard]] UE_API const FAttributeNamedSet& GetNamedSet() const;
+		[[nodiscard]] UE_API const FNamedSetSchema& GetNamedSet() const;
 
 		// Drops every map we hold and rebases the collection onto the specified named set
-		UE_API void Reset(const FAttributeNamedSet& NamedSet);
+		UE_API void Reset(const FNamedSetSchema& NamedSet);
 
 		// Drops every map we hold and frees the entry array, retaining our named set
 		UE_API void Empty();
@@ -171,7 +171,7 @@ namespace UE::UAF
 
 		// The named set we are based on, every map uses a typed set within it
 		// Never null, a collection is always constructed against a named set
-		const FAttributeNamedSet* NamedSet = nullptr;
+		const FNamedSetSchema* NamedSet = nullptr;
 
 		// An array of maps (sorted by mapping key)
 		FMapEntry* Maps = nullptr;
@@ -196,7 +196,7 @@ namespace UE::UAF
 		FBoundMapCollectionHeap() = delete;
 
 		// Constructs an empty collection based on the specified named set
-		explicit FBoundMapCollectionHeap(const FAttributeNamedSet& NamedSet);
+		explicit FBoundMapCollectionHeap(const FNamedSetSchema& NamedSet);
 
 		using FBoundMapCollection::operator=;
 	};
@@ -208,7 +208,7 @@ namespace UE::UAF
 		FBoundMapCollectionStack() = delete;
 
 		// Constructs an empty collection based on the specified named set
-		explicit FBoundMapCollectionStack(const FAttributeNamedSet& NamedSet);
+		explicit FBoundMapCollectionStack(const FNamedSetSchema& NamedSet);
 
 		using FBoundMapCollection::operator=;
 	};
@@ -240,7 +240,7 @@ namespace UE::UAF
 			return nullptr;
 		}
 
-		const FAttributeTypedSet* TypedSet = NamedSet->FindTypedSet(MappingKey.GetAttributeType());
+		const FTypedSetSchema* TypedSet = NamedSet->FindTypedSet(MappingKey.GetAttributeType());
 		if (!TypedSet)
 		{
 			// Unknown attribute type, it isn't contained within our named set
@@ -318,12 +318,12 @@ namespace UE::UAF
 		return FConstIterator(*this);
 	}
 
-	inline FBoundMapCollectionHeap::FBoundMapCollectionHeap(const FAttributeNamedSet& InNamedSet)
+	inline FBoundMapCollectionHeap::FBoundMapCollectionHeap(const FNamedSetSchema& InNamedSet)
 		: FBoundMapCollection(InNamedSet, &FAllocatorTypeTrait<FDefaultAllocator>::Realloc)
 	{
 	}
 
-	inline FBoundMapCollectionStack::FBoundMapCollectionStack(const FAttributeNamedSet& InNamedSet)
+	inline FBoundMapCollectionStack::FBoundMapCollectionStack(const FNamedSetSchema& InNamedSet)
 		: FBoundMapCollection(InNamedSet, &FAllocatorTypeTrait<TMemStackAllocator<>>::Realloc)
 	{
 	}

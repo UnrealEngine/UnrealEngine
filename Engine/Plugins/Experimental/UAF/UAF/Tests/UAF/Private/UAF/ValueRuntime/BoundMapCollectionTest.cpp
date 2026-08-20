@@ -77,7 +77,7 @@ namespace UE::UAF::Tests
 		}
 
 		{
-			const FAttributeNamedSet* FullBodySet = Schema->FindNamedSet(TEXT("FullBody"));
+			const FNamedSetSchema* FullBodySet = Schema->FindNamedSet(TEXT("FullBody"));
 			REQUIRE_MESSAGE("FullBody named set should be valid", FullBodySet != nullptr);
 
 			FBoundMapCollectionHeap Collection(*FullBodySet);

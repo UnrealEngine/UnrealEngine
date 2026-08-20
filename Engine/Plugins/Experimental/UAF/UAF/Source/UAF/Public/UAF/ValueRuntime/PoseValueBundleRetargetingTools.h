@@ -83,13 +83,13 @@ namespace UE::UAF
 		TWeakObjectPtr<const USkeletalMesh> SourceMesh;
 
 		// Null until this data has been built
-		const FAttributeNamedSet* TargetNamedSet = nullptr;
+		const FNamedSetSchema* TargetNamedSet = nullptr;
 
 		// Returns whether this data was built for the specified source/target pairing
-		[[nodiscard]] UE_API bool IsBuiltFor(const FReferencePose& InSourceRefPose, const FAttributeNamedSet& InTargetNamedSet) const;
+		[[nodiscard]] UE_API bool IsBuiltFor(const FReferencePose& InSourceRefPose, const FNamedSetSchema& InTargetNamedSet) const;
 
 		// Returns whether this data was built for the specified source/target named set pairing
-		[[nodiscard]] UE_API bool IsBuiltFor(const FAttributeNamedSet& InSourceNamedSet, const FAttributeNamedSet& InTargetNamedSet) const;
+		[[nodiscard]] UE_API bool IsBuiltFor(const FNamedSetSchema& InSourceNamedSet, const FNamedSetSchema& InTargetNamedSet) const;
 
 		UE_API void Reset();
 	};
@@ -115,7 +115,7 @@ namespace UE::UAF
 		 */
 		static UE_API void BuildRetargetData(
 			const FReferencePose& SourceRefPose,
-			const FAttributeNamedSet& TargetNamedSet,
+			const FNamedSetSchema& TargetNamedSet,
 			FPoseValueBundleRetargetData& OutData);
 
 		/**
@@ -126,8 +126,8 @@ namespace UE::UAF
 		 * @param OutData           Receives the per-mode retargeting pairs.
 		 */
 		static UE_API void BuildRetargetData(
-			const FAttributeNamedSet& SourceNamedSet,
-			const FAttributeNamedSet& TargetNamedSet,
+			const FNamedSetSchema& SourceNamedSet,
+			const FNamedSetSchema& TargetNamedSet,
 			FPoseValueBundleRetargetData& OutData);
 
 		/**

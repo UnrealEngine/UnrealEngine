@@ -6,7 +6,7 @@
 #include "RigInstance.h"
 #include "LODPose.h"
 #include "Engine/SkeletalMesh.h"
-#include "UAF/Attributes/AttributeNamedSet.h"
+#include "UAF/Attributes/NamedSetSchema.h"
 
 struct FSharedRigRuntimeContext;
 struct FDNAIndexMapping;
@@ -80,14 +80,14 @@ namespace UE::UAF
 
 		/**
 		 * Initialize from a skeletal mesh and an attribute named set.
-		 * The named set provides the FAttributeTypedSet used for bone name -> FAttributeSetIndex lookups.
+		 * The named set provides the FTypedSetSchema used for bone name -> FAttributeSetIndex lookups.
 		 */
-		void Init(const USkeletalMesh* SkeletalMesh, const FAttributeNamedSet& NamedSet);
+		void Init(const USkeletalMesh* SkeletalMesh, const FNamedSetSchema& NamedSet);
 
 	private:
-		void InitBoneMappings(const FReferenceSkeleton& RefSkeleton, const FAttributeTypedSet& BoneTypedSet);
-		void InitDriverJointMappings(const FReferenceSkeleton& RefSkeleton, const FAttributeTypedSet& BoneTypedSet);
-		void InitCurveIndexMaps(const FAttributeTypedSet* FloatTypedSet);
+		void InitBoneMappings(const FReferenceSkeleton& RefSkeleton, const FTypedSetSchema& BoneTypedSet);
+		void InitDriverJointMappings(const FReferenceSkeleton& RefSkeleton, const FTypedSetSchema& BoneTypedSet);
+		void InitCurveIndexMaps(const FTypedSetSchema* FloatTypedSet);
 	};
 } // namespace UE::UAF
 

@@ -109,7 +109,7 @@ namespace UE::UAF
 
 		// Per-bone weights only apply to bone transforms. 
 		// Curves and other attributes are absent from this map and so fall back to the uniform weight downstream.
-		const FAttributeTypedSet* BoneTransforms = Evaluator.GetActiveNamedSet().FindTypedSet<FBoneTransformAnimationAttribute>();
+		const FTypedSetSchema* BoneTransforms = Evaluator.GetActiveNamedSet().FindTypedSet<FBoneTransformAnimationAttribute>();
 		if (BoneTransforms == nullptr)
 		{
 			return;

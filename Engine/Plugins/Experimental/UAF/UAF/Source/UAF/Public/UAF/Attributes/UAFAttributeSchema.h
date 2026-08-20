@@ -9,8 +9,8 @@
 #include "Templates/NonNullPointer.h"
 #include "Templates/Tuple.h"
 #include "Templates/UniquePtr.h"
-#include "UAF/Attributes/AttributeNamedSet.h"
-#include "UAF/Attributes/AttributeTypedSet.h"
+#include "UAF/Attributes/NamedSetSchema.h"
+#include "UAF/Attributes/TypedSetSchema.h"
 #include "UAF/Attributes/UAFTranslationRetargetMode.h"
 #include "UAF/ValueRuntime/PoseValueBundle.h"
 #include "BoneIndices.h"
@@ -46,6 +46,8 @@ class UUAFAttributeSchema : public UObject
 public:
 	// Visits every named set at LOD 0, in set name order.
 	// The named sets themselves are stored in topological order so this walks the sorted name lookup instead.
+	using NamedSetMapType = TSortedMap<FName, UE::UAF::FNamedSetSchema*, FDefaultAllocator, FNameFastLess>;
+
 	class FNamedSetIterator
 	{
 	public:
@@ -78,18 +80,18 @@ public:
 			return !(*this == Rhs);
 		}
 
-		[[nodiscard]] UE_FORCEINLINE_HINT const UE::UAF::FAttributeNamedSet& operator*() const
+		[[nodiscard]] UE_FORCEINLINE_HINT const UE::UAF::FNamedSetSchema& operator*() const
 		{
 			return *operator->();
 		}
 
-		[[nodiscard]] UE_FORCEINLINE_HINT const UE::UAF::FAttributeNamedSet* operator->() const
+		[[nodiscard]] UE_FORCEINLINE_HINT const UE::UAF::FNamedSetSchema* operator->() const
 		{
 			return NamedSets + (NamedSetIndices[Index].Get<1>() * SchemaNumLODs);
 		}
 
 	private:
-		const UE::UAF::FAttributeNamedSet* NamedSets;
+		const UE::UAF::FNamedSetSchema* NamedSets;
 		TConstArrayView<TTuple<FName, int32>> NamedSetIndices;
 		int32 Index;
 		int32 SchemaNumLODs;
@@ -110,7 +112,7 @@ public:
 
 	// Returns the named set with the specified name, O(logN)
 	// Returns null if no set with that name is found
-	[[nodiscard]] UE_API const UE::UAF::FAttributeNamedSet* FindNamedSet(FName SetName) const;
+	[[nodiscard]] UE_API const UE::UAF::FNamedSetSchema* FindNamedSet(FName SetName) const;
 
 	// Returns an iterator over all named sets contained within
 	[[nodiscard]] UE_FORCEINLINE_HINT FNamedSetIterator CreateNamedSetIterator() const { return FNamedSetIterator(*this); }
@@ -171,11 +173,11 @@ private:
 
 	// A named set entry per LOD (NumSets * NumLODs)
 	// Using the LOD index within the named set, we can quickly navigate to other LODs using a pointer offset
-	TArrayView<UE::UAF::FAttributeNamedSet> NamedSets;
+	TArrayView<UE::UAF::FNamedSetSchema> NamedSets;
 
 	// A typed set entry per type and LOD for each named set (NumSets * NumTypes * NumLODs)
 	// Using the LOD index within the outer named set, we can quickly navigate to other LODs using a pointer offset
-	TArrayView<UE::UAF::FAttributeTypedSet> TypedSets;
+	TArrayView<UE::UAF::FTypedSetSchema> TypedSets;
 
 	// Default per-bone translation retarget modes per named set, indexed by named set index.
 	// Baked from the skeleton and indexed like the bind pose, so a run is as long as that set's bone typed set.
@@ -206,7 +208,7 @@ private:
 
 	uint8 CachedNumLODs = 0;
 
-	friend class UE::UAF::FAttributeNamedSet;
+	friend class UE::UAF::FNamedSetSchema;
 };
 
 #undef UE_API

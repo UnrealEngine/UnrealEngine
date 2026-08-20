@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Misc/IntrusiveUnsetOptionalState.h"
 #include "Misc/MemStack.h"
-#include "UAF/Attributes/AttributeNamedSet.h"
+#include "UAF/Attributes/NamedSetSchema.h"
 #include "UAF/ValueRuntime/BoundMapCollection.h"
 #include "UAF/ValueRuntime/IndirectAllocator.h"
 #include "UAF/ValueRuntime/UnboundMapCollection.h"
@@ -40,7 +40,7 @@ namespace UE::UAF
 	{
 	public:
 		FValueBundle() = delete;
-		UE_API FValueBundle(const FAttributeNamedSet& NamedSet, FReallocFun InReallocFun);
+		UE_API FValueBundle(const FNamedSetSchema& NamedSet, FReallocFun InReallocFun);
 		UE_API FValueBundle(const FValueBundle& Other);
 		UE_API FValueBundle(FValueBundle&& Other);
 		~FValueBundle();
@@ -52,7 +52,7 @@ namespace UE::UAF
 		[[nodiscard]] bool IsEmpty() const;
 
 		// Returns the named set this collection maps to
-		[[nodiscard]] const FAttributeNamedSet& GetNamedSet() const;
+		[[nodiscard]] const FNamedSetSchema& GetNamedSet() const;
 
 		// Returns the space our values live in
 		[[nodiscard]] FValueSpace GetValueSpace() const;
@@ -73,7 +73,7 @@ namespace UE::UAF
 		[[nodiscard]] bool IsAdditive() const;
 
 		// Drops every value we hold and rebases the bundle onto the specified named set
-		void Reset(const FAttributeNamedSet& NamedSet);
+		void Reset(const FNamedSetSchema& NamedSet);
 
 		// Drops every value we hold, retaining our named set
 		void Empty();
@@ -102,7 +102,7 @@ namespace UE::UAF
 		// The one exception is TOptional's unset state, which no caller can observe as a live bundle.
 		// A non-owning interior pointer into the schema that baked it, so the caller is
 		// responsible for keeping that schema alive for as long as the bundle lives.
-		const FAttributeNamedSet* NamedSet = nullptr;
+		const FNamedSetSchema* NamedSet = nullptr;
 
 		// A collection of bound value maps
 		FBoundMapCollection BoundMaps;
@@ -124,7 +124,7 @@ namespace UE::UAF
 		FValueBundleHeap() = delete;
 
 		// Constructs an empty bundle based on the specified named set
-		explicit FValueBundleHeap(const FAttributeNamedSet& NamedSet);
+		explicit FValueBundleHeap(const FNamedSetSchema& NamedSet);
 
 		using FValueBundle::operator=;
 
@@ -149,7 +149,7 @@ namespace UE::UAF
 		FValueBundleStack() = delete;
 
 		// Constructs an empty bundle based on the specified named set
-		explicit FValueBundleStack(const FAttributeNamedSet& NamedSet);
+		explicit FValueBundleStack(const FNamedSetSchema& NamedSet);
 
 		using FValueBundle::operator=;
 
@@ -254,7 +254,7 @@ namespace UE::UAF
 		return BoundMaps.IsEmpty() && UnboundMaps.IsEmpty();
 	}
 
-	inline const FAttributeNamedSet& FValueBundle::GetNamedSet() const
+	inline const FNamedSetSchema& FValueBundle::GetNamedSet() const
 	{
 		return *NamedSet;
 	}
@@ -274,7 +274,7 @@ namespace UE::UAF
 		return ValueSpace.IsAdditive();
 	}
 
-	inline void FValueBundle::Reset(const FAttributeNamedSet& InNamedSet)
+	inline void FValueBundle::Reset(const FNamedSetSchema& InNamedSet)
 	{
 		BoundMaps.Reset(InNamedSet);
 		UnboundMaps.Reset();
@@ -316,12 +316,12 @@ namespace UE::UAF
 		return UnboundMaps;
 	}
 
-	inline FValueBundleHeap::FValueBundleHeap(const FAttributeNamedSet& NamedSet)
+	inline FValueBundleHeap::FValueBundleHeap(const FNamedSetSchema& NamedSet)
 		: FValueBundle(NamedSet, &FAllocatorTypeTrait<FDefaultAllocator>::Realloc)
 	{
 	}
 
-	inline FValueBundleStack::FValueBundleStack(const FAttributeNamedSet& NamedSet)
+	inline FValueBundleStack::FValueBundleStack(const FNamedSetSchema& NamedSet)
 		: FValueBundle(NamedSet, &FAllocatorTypeTrait<TMemStackAllocator<>>::Realloc)
 	{
 	}

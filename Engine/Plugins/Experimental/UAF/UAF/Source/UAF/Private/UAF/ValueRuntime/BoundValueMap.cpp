@@ -30,7 +30,7 @@ namespace UE::UAF
 		return NumValues;
 	}
 
-	const FAttributeTypedSet& FBoundValueMap::GetTypedSet() const
+	const FTypedSetSchema& FBoundValueMap::GetTypedSet() const
 	{
 		return *TypedSet;
 	}

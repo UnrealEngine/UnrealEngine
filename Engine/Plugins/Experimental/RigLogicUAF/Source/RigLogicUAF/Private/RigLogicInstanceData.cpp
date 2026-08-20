@@ -56,7 +56,7 @@ namespace UE::UAF
 		return true;
 	}
 
-	void FRigLogicInstanceData::Init(const USkeletalMesh* InSkeletalMesh, const FAttributeNamedSet& NamedSet)
+	void FRigLogicInstanceData::Init(const USkeletalMesh* InSkeletalMesh, const FNamedSetSchema& NamedSet)
 	{
 		LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 
@@ -74,7 +74,7 @@ namespace UE::UAF
 		// MeshBoneIndex (from DNAIndexMapping::MapJoints) is an index into SkeletalMesh->GetRefSkeleton(), and the mesh and skeleton ref skeletons can have different bone orderings.
 		const FReferenceSkeleton& RefSkeleton = InSkeletalMesh->GetRefSkeleton();
 
-		const FAttributeTypedSet* BoneTypedSet = NamedSet.FindTypedSet<FBoneTransformAnimationAttribute>();
+		const FTypedSetSchema* BoneTypedSet = NamedSet.FindTypedSet<FBoneTransformAnimationAttribute>();
 		if (!BoneTypedSet)
 		{
 			return;
@@ -85,11 +85,11 @@ namespace UE::UAF
 
 		// Always build the curve index maps so they are sized to match the DNA curve lists, even when the
 		// skeleton has no Curve Metadata. In that case we fall back to name-based lookups in the unbound float map.
-		const FAttributeTypedSet* FloatTypedSet = NamedSet.FindTypedSet<FFloatAnimationAttribute>();
+		const FTypedSetSchema* FloatTypedSet = NamedSet.FindTypedSet<FFloatAnimationAttribute>();
 		InitCurveIndexMaps(FloatTypedSet);
 	}
 
-	void FRigLogicInstanceData::InitBoneMappings(const FReferenceSkeleton& RefSkeleton, const FAttributeTypedSet& BoneTypedSet)
+	void FRigLogicInstanceData::InitBoneMappings(const FReferenceSkeleton& RefSkeleton, const FTypedSetSchema& BoneTypedSet)
 	{
 		LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 
@@ -103,7 +103,7 @@ namespace UE::UAF
 		{
 			// Bone name to FAttributeSetIndex resolution is LOD-independent, but we need a valid
 			// typed set instance. Try the current LOD first, fall back to LOD 0 if unavailable.
-			const FAttributeTypedSet* LODBoneTypedSet = BoneTypedSet.AtLOD(LODLevel);
+			const FTypedSetSchema* LODBoneTypedSet = BoneTypedSet.AtLOD(LODLevel);
 			if (LODBoneTypedSet == nullptr)
 			{
 				LODBoneTypedSet = BoneTypedSet.AtLOD(0);
@@ -132,7 +132,7 @@ namespace UE::UAF
 		}
 	}
 
-	void FRigLogicInstanceData::InitDriverJointMappings(const FReferenceSkeleton& RefSkeleton, const FAttributeTypedSet& BoneTypedSet)
+	void FRigLogicInstanceData::InitDriverJointMappings(const FReferenceSkeleton& RefSkeleton, const FTypedSetSchema& BoneTypedSet)
 	{
 		LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 
@@ -145,7 +145,7 @@ namespace UE::UAF
 
 		for (uint32 LODLevel = 0; LODLevel < NumLODs; ++LODLevel)
 		{
-			const FAttributeTypedSet* LODBoneTypedSet = BoneTypedSet.AtLOD(LODLevel);
+			const FTypedSetSchema* LODBoneTypedSet = BoneTypedSet.AtLOD(LODLevel);
 			if (LODBoneTypedSet == nullptr)
 			{
 				LODBoneTypedSet = BoneTypedSet.AtLOD(0);
@@ -192,7 +192,7 @@ namespace UE::UAF
 
 	static FCachedCurveIndexMap BuildCurveIndexMap(
 		const TBaseBlendedCurve<FDefaultAllocator, UE::Anim::FCurveElementIndexed>& SourceCurves,
-		const FAttributeTypedSet* FloatTypedSet)
+		const FTypedSetSchema* FloatTypedSet)
 	{
 		FCachedCurveIndexMap IndexMap;
 		IndexMap.Reserve(SourceCurves.Num());
@@ -205,7 +205,7 @@ namespace UE::UAF
 		return IndexMap;
 	}
 
-	void FRigLogicInstanceData::InitCurveIndexMaps(const FAttributeTypedSet* FloatTypedSet)
+	void FRigLogicInstanceData::InitCurveIndexMaps(const FTypedSetSchema* FloatTypedSet)
 	{
 		const FDNAIndexMapping* IndexMapping = DNAContext.DNAIndexMapping.Get();
 		if (!IndexMapping)

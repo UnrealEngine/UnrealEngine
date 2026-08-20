@@ -16,7 +16,7 @@ namespace UE::UAF
 
 		if (TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = Output.FindBoneTransforms())
 		{
-			const FAttributeTypedSet& TypedSet = BoneTransforms->GetTypedSet();
+			const FTypedSetSchema& TypedSet = BoneTransforms->GetTypedSet();
 			const FReferencePose& RefPose = Input.GetRefPose();
 			const int32 NumLODBones = Input.GetNumBones();
 
@@ -56,7 +56,7 @@ namespace UE::UAF
 
 		if (const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = Input.FindBoneTransforms())
 		{
-			const FAttributeTypedSet& TypedSet = BoneTransforms->GetTypedSet();
+			const FTypedSetSchema& TypedSet = BoneTransforms->GetTypedSet();
 			const int32 NumPoseLODBones = Output.GetNumBones();
 
 			for (int32 LODBoneIndex = 0; LODBoneIndex < NumPoseLODBones; ++LODBoneIndex)
@@ -94,7 +94,7 @@ namespace UE::UAF
 	{
 		if (TBoundValueMap<FFloatAnimationAttribute>* FloatCurves = Output.FindFloatCurves())
 		{
-			const FAttributeTypedSet& TypedSet = FloatCurves->GetTypedSet();
+			const FTypedSetSchema& TypedSet = FloatCurves->GetTypedSet();
 			TUnboundValueMap<FFloatAnimationAttribute>* UnboundFloats = nullptr;
 
 			Input.ForEachElement([FloatCurves, &TypedSet, &UnboundFloats, &Output](const auto& CurveElement)
@@ -178,7 +178,7 @@ namespace UE::UAF
 		// 2. Bound value maps (overwrites unbound on name collision)
 		if (const TBoundValueMap<FFloatAnimationAttribute>* FloatCurves = Input.FindFloatCurves())
 		{
-			const FAttributeTypedSet& TypedSet = FloatCurves->GetTypedSet();
+			const FTypedSetSchema& TypedSet = FloatCurves->GetTypedSet();
 
 			const auto GetNameFromIndex = [&TypedSet](int32 CurveIndex)
 				{
@@ -225,7 +225,7 @@ namespace UE::UAF
 				// We have some bound values of this type
 				FUnboundValueMap* UnboundValues = nullptr;
 
-				const FAttributeTypedSet& TypedSet =BoundValues->GetTypedSet();
+				const FTypedSetSchema& TypedSet =BoundValues->GetTypedSet();
 
 				const int32 NumAttributes = Keys.Num();
 				for (int32 AttributeIndex = 0; AttributeIndex < NumAttributes; AttributeIndex++)
@@ -336,7 +336,7 @@ namespace UE::UAF
 		for (auto It = Input.GetBoundValueMaps().CreateConstIterator(); It; ++It)
 		{
 			const FBoundValueMap* Map = It.GetMap();
-			const FAttributeTypedSet& TypedSet = Map->GetTypedSet();
+			const FTypedSetSchema& TypedSet = Map->GetTypedSet();
 
 			if (const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = Cast<FBoneTransformAnimationAttribute>(Map))
 			{

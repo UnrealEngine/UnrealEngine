@@ -207,7 +207,7 @@ namespace UE::UAF
 	{
 		TransformType* BoneTransforms = OutBoneTransforms.GetData<TransformType>();
 
-		const FAttributeTypedSet& BoneSet = OutBoneTransforms.GetTypedSet();
+		const FTypedSetSchema& BoneSet = OutBoneTransforms.GetTypedSet();
 		const int32 NumBoneTransforms = OutBoneTransforms.Num();
 
 		// Note that the root bone does not require fix-up because it has no parent bone
@@ -626,8 +626,8 @@ namespace UE::UAF
 		const FVQVTransformd* TargetReferenceBoneTransformsRaw = TargetReferenceBoneTransforms.GetData<FVQVTransformd>();
 		TransformType* BoneTransformsRaw = OutBoneTransforms.GetData<TransformType>();
 
-		const FAttributeTypedSet& TargetReferenceBoneSet = TargetReferenceBoneTransforms.GetTypedSet();
-		const FAttributeTypedSet& BoneSet = OutBoneTransforms.GetTypedSet();
+		const FTypedSetSchema& TargetReferenceBoneSet = TargetReferenceBoneTransforms.GetTypedSet();
+		const FTypedSetSchema& BoneSet = OutBoneTransforms.GetTypedSet();
 
 		// Anim Scale Retargeting
 		int32 const NumBonesToScaleRetarget = AnimScaleRetargetingPairs.Num();

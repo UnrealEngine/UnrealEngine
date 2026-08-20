@@ -83,10 +83,10 @@ namespace UE::UAF::Tests
 		{
 			FReallocFun Allocator = &FAllocatorTypeTrait<FDefaultAllocator>::Realloc;
 
-			const FAttributeNamedSet* FullBodySet = Schema->FindNamedSet(TEXT("FullBody"));
+			const FNamedSetSchema* FullBodySet = Schema->FindNamedSet(TEXT("FullBody"));
 			REQUIRE_MESSAGE("FullBody named set should be valid", FullBodySet != nullptr);
 
-			const FAttributeTypedSet* FullBodyBoneSet = FullBodySet->FindTypedSet<FBoneTransformAnimationAttribute>();
+			const FTypedSetSchema* FullBodyBoneSet = FullBodySet->FindTypedSet<FBoneTransformAnimationAttribute>();
 			REQUIRE_MESSAGE("FullBody bone typed set should be valid", FullBodyBoneSet != nullptr);
 
 			// Bone transform -> Attr value

@@ -37,9 +37,9 @@ namespace UE::UAF::Tests
 		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrC"), INDEX_NONE, NAME_None, FIntegerAnimationAttribute::StaticStruct()), SetCGuid);
 
 		const UUAFAttributeSchema* Schema = SetBinding->GetOrAddAttributeSchema(nullptr);
-		const FAttributeNamedSet& SetA = *Schema->FindNamedSet("SetA");
-		const FAttributeNamedSet& SetB = *Schema->FindNamedSet("SetB");
-		const FAttributeNamedSet& SetC = *Schema->FindNamedSet("SetC");
+		const FNamedSetSchema& SetA = *Schema->FindNamedSet("SetA");
+		const FNamedSetSchema& SetB = *Schema->FindNamedSet("SetB");
+		const FNamedSetSchema& SetC = *Schema->FindNamedSet("SetC");
 
 		// Overwrite
 		{

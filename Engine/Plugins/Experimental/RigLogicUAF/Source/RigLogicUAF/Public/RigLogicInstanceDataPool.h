@@ -21,7 +21,7 @@ namespace UE::UAF
 		 * The named set is only used on first access to initialize the bone mappings.
 		 * Returns a shared pointer as multiple anim ops share the same data for the same mesh.
 		 */
-		TSharedPtr<FRigLogicInstanceData> RequestData(const USkeletalMesh* SkeletalMesh, const FAttributeNamedSet& NamedSet);
+		TSharedPtr<FRigLogicInstanceData> RequestData(const USkeletalMesh* SkeletalMesh, const FNamedSetSchema& NamedSet);
 
 		/** Remove entries for skeletal meshes that are no longer loaded. Call periodically (e.g. on GC). */
 		void GarbageCollect();

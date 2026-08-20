@@ -370,9 +370,9 @@ namespace UE::UAF::Transformers
 			const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeights, float DefaultLayerWeight,
 			TBoundValueMap<FBoneTransformAnimationAttribute>& Output)
 		{
-			const FAttributeTypedSet& BaseTypedSet =BaseInput.GetTypedSet();
-			const FAttributeTypedSet& LayerTypedSet =LayerInput.GetTypedSet();
-			const FAttributeTypedSet* PerValueWeightTypedSet = PerValueWeights != nullptr ? &PerValueWeights->GetTypedSet() : nullptr;
+			const FTypedSetSchema& BaseTypedSet =BaseInput.GetTypedSet();
+			const FTypedSetSchema& LayerTypedSet =LayerInput.GetTypedSet();
+			const FTypedSetSchema* PerValueWeightTypedSet = PerValueWeights != nullptr ? &PerValueWeights->GetTypedSet() : nullptr;
 
 			const TransformType* BaseInputTransforms = BaseInput.GetData<TransformType>();
 			const TransformType* LayerInputTransforms = LayerInput.GetData<TransformType>();
@@ -506,9 +506,9 @@ namespace UE::UAF::Transformers
 			check(PerValueWeights == nullptr || &Base->GetTypedSet() == &PerValueWeights->GetTypedSet());
 			check(PerValueWeights == nullptr || Base->Num() == PerValueWeights->Num());
 
-			const FAttributeTypedSet& BaseTypedSet =Base->GetTypedSet();
-			const FAttributeTypedSet& LayerTypedSet =Layer->GetTypedSet();
-			const FAttributeTypedSet* PerValueWeightTypedSet = PerValueWeights != nullptr ? &PerValueWeights->GetTypedSet() : nullptr;
+			const FTypedSetSchema& BaseTypedSet =Base->GetTypedSet();
+			const FTypedSetSchema& LayerTypedSet =Layer->GetTypedSet();
+			const FTypedSetSchema* PerValueWeightTypedSet = PerValueWeights != nullptr ? &PerValueWeights->GetTypedSet() : nullptr;
 
 			const TBoundValueMap<FFloatAnimationAttribute>* BaseFloats = CastChecked<FFloatAnimationAttribute>(Base);
 			const TBoundValueMap<FFloatAnimationAttribute>* LayerFloats = CastChecked<FFloatAnimationAttribute>(Layer);
@@ -600,9 +600,9 @@ namespace UE::UAF::Transformers
 			check(PerValueWeights == nullptr || &Base->GetTypedSet() == &PerValueWeights->GetTypedSet());
 			check(PerValueWeights == nullptr || Base->Num() == PerValueWeights->Num());
 
-			const FAttributeTypedSet& BaseTypedSet =Base->GetTypedSet();
-			const FAttributeTypedSet& LayerTypedSet =Layer->GetTypedSet();
-			const FAttributeTypedSet* PerValueWeightTypedSet = PerValueWeights != nullptr ? &PerValueWeights->GetTypedSet() : nullptr;
+			const FTypedSetSchema& BaseTypedSet =Base->GetTypedSet();
+			const FTypedSetSchema& LayerTypedSet =Layer->GetTypedSet();
+			const FTypedSetSchema* PerValueWeightTypedSet = PerValueWeights != nullptr ? &PerValueWeights->GetTypedSet() : nullptr;
 
 			const TBoundValueMap<FIntegerAnimationAttribute>* BaseIntegers = CastChecked<FIntegerAnimationAttribute>(Base);
 			const TBoundValueMap<FIntegerAnimationAttribute>* LayerIntegers = CastChecked<FIntegerAnimationAttribute>(Layer);
@@ -701,9 +701,9 @@ namespace UE::UAF::Transformers
 			check(PerValueWeights == nullptr || &Base->GetTypedSet() == &PerValueWeights->GetTypedSet());
 			check(PerValueWeights == nullptr || Base->Num() == PerValueWeights->Num());
 
-			const FAttributeTypedSet& BaseTypedSet =Base->GetTypedSet();
-			const FAttributeTypedSet& LayerTypedSet =Layer->GetTypedSet();
-			const FAttributeTypedSet* PerValueWeightTypedSet = PerValueWeights != nullptr ? &PerValueWeights->GetTypedSet() : nullptr;
+			const FTypedSetSchema& BaseTypedSet =Base->GetTypedSet();
+			const FTypedSetSchema& LayerTypedSet =Layer->GetTypedSet();
+			const FTypedSetSchema* PerValueWeightTypedSet = PerValueWeights != nullptr ? &PerValueWeights->GetTypedSet() : nullptr;
 
 			const TBoundValueMap<FTransformAnimationAttribute>* BaseTransforms = CastChecked<FTransformAnimationAttribute>(Base);
 			const TBoundValueMap<FTransformAnimationAttribute>* LayerTransforms = CastChecked<FTransformAnimationAttribute>(Layer);
@@ -796,9 +796,9 @@ namespace UE::UAF::Transformers
 			check(PerValueWeights == nullptr || &Base->GetTypedSet() == &PerValueWeights->GetTypedSet());
 			check(PerValueWeights == nullptr || Base->Num() == PerValueWeights->Num());
 
-			const FAttributeTypedSet& BaseTypedSet =Base->GetTypedSet();
-			const FAttributeTypedSet& LayerTypedSet =Layer->GetTypedSet();
-			const FAttributeTypedSet* PerValueWeightTypedSet = PerValueWeights != nullptr ? &PerValueWeights->GetTypedSet() : nullptr;
+			const FTypedSetSchema& BaseTypedSet =Base->GetTypedSet();
+			const FTypedSetSchema& LayerTypedSet =Layer->GetTypedSet();
+			const FTypedSetSchema* PerValueWeightTypedSet = PerValueWeights != nullptr ? &PerValueWeights->GetTypedSet() : nullptr;
 
 			const TBoundValueMap<FVectorAnimationAttribute>* BaseVectors = CastChecked<FVectorAnimationAttribute>(Base);
 			const TBoundValueMap<FVectorAnimationAttribute>* LayerVectors = CastChecked<FVectorAnimationAttribute>(Layer);
@@ -893,9 +893,9 @@ namespace UE::UAF::Transformers
 			check(PerValueWeights == nullptr || &Base->GetTypedSet() == &PerValueWeights->GetTypedSet());
 			check(PerValueWeights == nullptr || Base->Num() == PerValueWeights->Num());
 
-			const FAttributeTypedSet& BaseTypedSet =Base->GetTypedSet();
-			const FAttributeTypedSet& LayerTypedSet =Layer->GetTypedSet();
-			const FAttributeTypedSet* PerValueWeightTypedSet = PerValueWeights != nullptr ? &PerValueWeights->GetTypedSet() : nullptr;
+			const FTypedSetSchema& BaseTypedSet =Base->GetTypedSet();
+			const FTypedSetSchema& LayerTypedSet =Layer->GetTypedSet();
+			const FTypedSetSchema* PerValueWeightTypedSet = PerValueWeights != nullptr ? &PerValueWeights->GetTypedSet() : nullptr;
 
 			const TBoundValueMap<FQuaternionAnimationAttribute>* BaseQuaternions = CastChecked<FQuaternionAnimationAttribute>(Base);
 			const TBoundValueMap<FQuaternionAnimationAttribute>* LayerQuaternions = CastChecked<FQuaternionAnimationAttribute>(Layer);

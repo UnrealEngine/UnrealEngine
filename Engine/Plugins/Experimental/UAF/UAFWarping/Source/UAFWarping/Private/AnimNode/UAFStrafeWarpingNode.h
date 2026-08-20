@@ -6,7 +6,7 @@
 #include "CoreMinimal.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNode.h"
 #include "UAF/AnimNodeCore/UAFModifierAnimNodeDesc.h"
-#include "UAF/Attributes/AttributeTypedSet.h"
+#include "UAF/Attributes/TypedSetSchema.h"
 
 // @todo: remove this include and move common data into a separate header
 #include "../StrafeWarpingTrait.h"
@@ -46,7 +46,7 @@ struct FUAFStrafeWarpingPostAnimOp : public FUAFAnimOp
 
 	void DoWarpRootMotion(FUAFAnimOpValueEvaluator& Evaluator, const FVector& RotationAxisVector, const FVector& TargetMoveDir, float& OutTargetOrientationAngleRad);
 	void DoWarpPose(FUAFAnimOpValueEvaluator& Evaluator, const FVector& RotationAxisVector);
-	void InitializeSpineData(TArrayView<FSpineBoneData> OutSpineBoneData, const TArray<FName>& SpineBoneNames, const FAttributeTypedSet& BoneSet);
+	void InitializeSpineData(TArrayView<FSpineBoneData> OutSpineBoneData, const TArray<FName>& SpineBoneNames, const FTypedSetSchema& BoneSet);
 
 	/** Target orientation per instance */
 	FQuat TargetOrientation = FQuat::Identity;

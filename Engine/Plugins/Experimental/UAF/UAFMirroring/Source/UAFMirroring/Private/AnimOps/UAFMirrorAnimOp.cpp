@@ -237,7 +237,7 @@ namespace UE::UAF
 			return;
 		}
 
-		const FAttributeTypedSet& BoneTypedSet = BoneMap->GetTypedSet();
+		const FTypedSetSchema& BoneTypedSet = BoneMap->GetTypedSet();
 
 		const FReferenceSkeleton& RefSkel = Skeleton->GetReferenceSkeleton();
 		const int32 NumSetBones = BoneTypedSet.Num();
@@ -331,7 +331,7 @@ namespace UE::UAF
 			return;
 		}
 
-		const FAttributeTypedSet& TypedSet = FloatMap->GetTypedSet();
+		const FTypedSetSchema& TypedSet = FloatMap->GetTypedSet();
 
 		for (const TPair<FName, FName>& Pair : Cache.MirrorCurvePairs)
 		{
@@ -350,7 +350,7 @@ namespace UE::UAF
 
 	void FUAFMirrorAnimOp::MirrorAttributes(FPoseValueBundle& Pose, const USkeleton* Skeleton) const
 	{
-		const FAttributeTypedSet* TransformTypedSet = Pose.GetNamedSet().FindTypedSet<FTransformAnimationAttribute>();
+		const FTypedSetSchema* TransformTypedSet = Pose.GetNamedSet().FindTypedSet<FTransformAnimationAttribute>();
 		if (TransformTypedSet == nullptr)
 		{
 			return;

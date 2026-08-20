@@ -61,7 +61,7 @@ FUAFUseExternalPoseAnimOp::FUAFUseExternalPoseAnimOp()
 
 void FUAFUseExternalPoseAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 {
-	const FAttributeNamedSet& NamedSet = Evaluator.GetActiveEvaluationContext().GetNamedSet();
+	const FNamedSetSchema& NamedSet = Evaluator.GetActiveEvaluationContext().GetNamedSet();
 
 	// Direct FValueBundle path, push an immutable reference, CoW handles copying if needed
 	// TODO: Verify this path once the system output is an actual value bundle.

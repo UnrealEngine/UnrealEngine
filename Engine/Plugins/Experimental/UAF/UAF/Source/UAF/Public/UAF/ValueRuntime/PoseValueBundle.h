@@ -22,7 +22,7 @@ namespace UE::UAF
 	{
 	public:
 		// A helper which forwards the arguments to FValueBundle
-		FPoseValueBundle(const FAttributeNamedSet& NamedSet, FReallocFun ReallocFun);
+		FPoseValueBundle(const FNamedSetSchema& NamedSet, FReallocFun ReallocFun);
 
 		using FValueBundle::operator=;
 
@@ -60,7 +60,7 @@ namespace UE::UAF
 		 * Example: Look up a bone by name
 		 * @code
 		 *   TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = Pose.FindBoneTransforms();
-		 *   const FAttributeTypedSet& BoneTypedSet = BoneTransforms->GetTypedSet();
+		 *   const FTypedSetSchema& BoneTypedSet = BoneTransforms->GetTypedSet();
 		 *   FAttributeSetIndex HeadIndex = BoneTypedSet.FindIndex(FName("head"));
 		 *   if (HeadIndex.IsValid())
 		 *   {
@@ -90,7 +90,7 @@ namespace UE::UAF
 		 * Example: Read/write a curve by name
 		 * @code
 		 *   TBoundValueMap<FFloatAnimationAttribute>* FloatCurves = Pose.FindFloatCurves();
-		 *   const FAttributeTypedSet& FloatTypedSet = FloatCurves->GetTypedSet();
+		 *   const FTypedSetSchema& FloatTypedSet = FloatCurves->GetTypedSet();
 		 *   FAttributeSetIndex Index = FloatTypedSet.FindIndex(FName("smile_left"));
 		 *   if (Index.IsValid())
 		 *   {
@@ -196,7 +196,7 @@ namespace UE::UAF
 		FPoseValueBundleHeap() = delete;
 
 		// Constructs an empty pose bundle based on the specified named set
-		explicit FPoseValueBundleHeap(const FAttributeNamedSet& NamedSet);
+		explicit FPoseValueBundleHeap(const FNamedSetSchema& NamedSet);
 
 		using FPoseValueBundle::operator=;
 
@@ -221,7 +221,7 @@ namespace UE::UAF
 		FPoseValueBundleStack() = delete;
 
 		// Constructs an empty pose bundle based on the specified named set
-		explicit FPoseValueBundleStack(const FAttributeNamedSet& NamedSet);
+		explicit FPoseValueBundleStack(const FNamedSetSchema& NamedSet);
 
 		using FPoseValueBundle::operator=;
 
@@ -244,7 +244,7 @@ namespace UE::UAF
 	//////////////////////////////////////////////////////////////////////////
 	// Inline implementation
 
-	inline FPoseValueBundle::FPoseValueBundle(const FAttributeNamedSet& InNamedSet, FReallocFun InReallocFun)
+	inline FPoseValueBundle::FPoseValueBundle(const FNamedSetSchema& InNamedSet, FReallocFun InReallocFun)
 		: FValueBundle(InNamedSet, InReallocFun)
 	{
 	}
@@ -317,12 +317,12 @@ namespace UE::UAF
 		return From(Ref.Get());
 	}
 
-	inline FPoseValueBundleHeap::FPoseValueBundleHeap(const FAttributeNamedSet& NamedSet)
+	inline FPoseValueBundleHeap::FPoseValueBundleHeap(const FNamedSetSchema& NamedSet)
 		: FPoseValueBundle(NamedSet, &FAllocatorTypeTrait<FDefaultAllocator>::Realloc)
 	{
 	}
 
-	inline FPoseValueBundleStack::FPoseValueBundleStack(const FAttributeNamedSet& NamedSet)
+	inline FPoseValueBundleStack::FPoseValueBundleStack(const FNamedSetSchema& NamedSet)
 		: FPoseValueBundle(NamedSet, &FAllocatorTypeTrait<TMemStackAllocator<>>::Realloc)
 	{
 	}

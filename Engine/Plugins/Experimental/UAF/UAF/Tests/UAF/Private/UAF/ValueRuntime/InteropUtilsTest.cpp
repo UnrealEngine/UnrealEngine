@@ -94,7 +94,7 @@ namespace UE::UAF::Tests
 		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("BoundCurve"), INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), SetAGuid);
 
 		const UUAFAttributeSchema* Schema = SetBinding->GetOrAddAttributeSchema(nullptr);
-		const FAttributeNamedSet& SetA = *Schema->FindNamedSet(TEXT("SetA"));
+		const FNamedSetSchema& SetA = *Schema->FindNamedSet(TEXT("SetA"));
 
 		const float BoundValue = 0.5f;
 		const float UnboundValue = 1.25f;
@@ -261,7 +261,7 @@ namespace UE::UAF::Tests
 		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("BoundVec"), INDEX_NONE, NAME_None, FVectorAnimationAttribute::StaticStruct()), SetAGuid);
 
 		const UUAFAttributeSchema* Schema = SetBinding->GetOrAddAttributeSchema(nullptr);
-		const FAttributeNamedSet& SetA = *Schema->FindNamedSet(TEXT("SetA"));
+		const FNamedSetSchema& SetA = *Schema->FindNamedSet(TEXT("SetA"));
 
 		const FVector BoundVecValue(1.0, 2.0, 3.0);
 		const FVector UnboundVecValue(10.0, 20.0, 30.0);
@@ -536,7 +536,7 @@ namespace UE::UAF::Tests
 		SetBinding->AddBoneToSet(TEXT("ChildA"), SetAGuid);
 
 		const UUAFAttributeSchema* Schema = SetBinding->GetOrAddAttributeSchema(nullptr);
-		const FAttributeNamedSet& SetA = *Schema->FindNamedSet(TEXT("SetA"));
+		const FNamedSetSchema& SetA = *Schema->FindNamedSet(TEXT("SetA"));
 
 		// Build a minimal reference pose covering the three bones at LOD 0.
 		USkeleton* Skeleton = const_cast<USkeleton*>(SetBinding->GetSkeleton().Get());
@@ -565,7 +565,7 @@ namespace UE::UAF::Tests
 			CHECK_MESSAGE("Bone transforms map exists", BoneTransforms != nullptr);
 			if (BoneTransforms != nullptr)
 			{
-				const FAttributeTypedSet& TypedSet = BoneTransforms->GetTypedSet();
+				const FTypedSetSchema& TypedSet = BoneTransforms->GetTypedSet();
 
 				const FAttributeSetIndex RootIndex = TypedSet.FindIndex(FName(TEXT("Root")));
 				CHECK_MESSAGE("Root index valid", RootIndex.IsValid());
@@ -607,7 +607,7 @@ namespace UE::UAF::Tests
 			CHECK_MESSAGE("Bone transforms map exists", BoneTransforms != nullptr);
 			if (BoneTransforms != nullptr)
 			{
-				const FAttributeTypedSet& TypedSet = BoneTransforms->GetTypedSet();
+				const FTypedSetSchema& TypedSet = BoneTransforms->GetTypedSet();
 
 				const FAttributeSetIndex RootIndex = TypedSet.FindIndex(FName(TEXT("Root")));
 				CHECK_MESSAGE("Root index valid", RootIndex.IsValid());
@@ -643,7 +643,7 @@ namespace UE::UAF::Tests
 				return;
 			}
 
-			const FAttributeTypedSet& TypedSet = BoneTransforms->GetTypedSet();
+			const FTypedSetSchema& TypedSet = BoneTransforms->GetTypedSet();
 			const FAttributeSetIndex RootIndex = TypedSet.FindIndex(FName(TEXT("Root")));
 			const FAttributeSetIndex ChildAIndex = TypedSet.FindIndex(FName(TEXT("ChildA")));
 
@@ -684,7 +684,7 @@ namespace UE::UAF::Tests
 				return;
 			}
 
-			const FAttributeTypedSet& TypedSet = BoneTransforms->GetTypedSet();
+			const FTypedSetSchema& TypedSet = BoneTransforms->GetTypedSet();
 			const FAttributeSetIndex RootIndex = TypedSet.FindIndex(FName(TEXT("Root")));
 			const FAttributeSetIndex ChildAIndex = TypedSet.FindIndex(FName(TEXT("ChildA")));
 

@@ -55,10 +55,10 @@ void UUAFAbstractBlendMask::PopulateWeightsBundle(UE::UAF::FValueBundle& PerValu
 {
 	using namespace UE::UAF;
 	
-	const FAttributeNamedSet& ActiveNamedSet = PerValueWeights.GetNamedSet();
+	const FNamedSetSchema& ActiveNamedSet = PerValueWeights.GetNamedSet();
 
 	// Assign all attributes in our active named set a weight of 1.0f
-	for (FAttributeNamedSet::FTypedSetIterator ActiveTypedSetIt = ActiveNamedSet.CreateTypedSetIterator(); ActiveTypedSetIt; ++ActiveTypedSetIt)
+	for (FNamedSetSchema::FTypedSetIterator ActiveTypedSetIt = ActiveNamedSet.CreateTypedSetIterator(); ActiveTypedSetIt; ++ActiveTypedSetIt)
 	{
 		FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo(ActiveTypedSetIt->GetType(), FFloatAnimationAttribute::StaticStruct());
 
@@ -66,7 +66,7 @@ void UUAFAbstractBlendMask::PopulateWeightsBundle(UE::UAF::FValueBundle& PerValu
 		WeightsMap->FillWithValue(FFloatAnimationAttribute{ 1.0f });
 	}
 
-	const UUAFAttributeSchema* Schema = ActiveNamedSet.GetSchema();
+	const UUAFAttributeSchema* Schema = ActiveNamedSet.GetAttributeSchema();
 
 	// Read the mask weight assigned to each named set and apply that to the attributes inside
 	if (SetCollection)
@@ -76,7 +76,7 @@ void UUAFAbstractBlendMask::PopulateWeightsBundle(UE::UAF::FValueBundle& PerValu
 			const FName SetName = SetCollection->FindSetName(SetWeight.SetGuid);
 
 			// TODO: Should be GUID lookupable
-			const FAttributeNamedSet* SourceNamedSet = Schema->FindNamedSet(SetName);
+			const FNamedSetSchema* SourceNamedSet = Schema->FindNamedSet(SetName);
 			if (SourceNamedSet == nullptr)
 			{
 				// The set topology inside loaded mask assets should always match the set collection they're bound to
@@ -87,7 +87,7 @@ void UUAFAbstractBlendMask::PopulateWeightsBundle(UE::UAF::FValueBundle& PerValu
 			{
 				FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo(SourceTypedSetIt->GetType(), FFloatAnimationAttribute::StaticStruct());
 
-				const FAttributeTypedSet* ActiveTypedSet = ActiveNamedSet.FindTypedSet(SourceTypedSetIt->GetType());
+				const FTypedSetSchema* ActiveTypedSet = ActiveNamedSet.FindTypedSet(SourceTypedSetIt->GetType());
 				if (!ensure(ActiveTypedSet != nullptr))
 				{
 					continue;

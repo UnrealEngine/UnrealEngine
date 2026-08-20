@@ -116,7 +116,7 @@ namespace UE::UAF
 			const FPoseValueBundle& AlphaCurveCollection = AlphaCurveInputIndex == 0 ? InputA : InputB;
 			if (const TBoundValueMap<FFloatAnimationAttribute>* FloatMap = AlphaCurveCollection.FindFloatCurves())
 			{
-				const FAttributeTypedSet& TypedSet = FloatMap->GetTypedSet();
+				const FTypedSetSchema& TypedSet = FloatMap->GetTypedSet();
 				if (FAttributeSetIndex CurveIndex = TypedSet.FindIndex(AlphaSourceCurveName))
 				{
 					Alpha = FloatMap->GetValue(CurveIndex).Value;

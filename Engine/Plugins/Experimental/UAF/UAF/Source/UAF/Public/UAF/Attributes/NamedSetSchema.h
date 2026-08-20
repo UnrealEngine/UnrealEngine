@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Templates/NonNullPointer.h"
-#include "UAF/Attributes/AttributeTypedSet.h"
+#include "UAF/Attributes/TypedSetSchema.h"
 #include "UAF/Attributes/UAFTranslationRetargetMode.h"
 
 #define UE_API UAF_API
@@ -15,13 +15,13 @@ namespace UE::UAF
 {
 	class FPoseValueBundle;
 
-	class FAttributeNamedSet
+	class FNamedSetSchema
 	{
 	public:
 		class FTypedSetIterator
 		{
 		public:
-			[[nodiscard]] UE_FORCEINLINE_HINT explicit FTypedSetIterator(const FAttributeNamedSet& InNamedSet)
+			[[nodiscard]] UE_FORCEINLINE_HINT explicit FTypedSetIterator(const FNamedSetSchema& InNamedSet)
 				: TypedSets(InNamedSet.TypedSets)
 				, Index(0)
 				, Num(InNamedSet.NumTypedSets())
@@ -50,28 +50,28 @@ namespace UE::UAF
 				return !(*this == Rhs);
 			}
 
-			[[nodiscard]] UE_FORCEINLINE_HINT const FAttributeTypedSet& operator*() const
+			[[nodiscard]] UE_FORCEINLINE_HINT const FTypedSetSchema& operator*() const
 			{
 				return TypedSets[Index * Stride];
 			}
 
-			[[nodiscard]] UE_FORCEINLINE_HINT const FAttributeTypedSet* operator->() const
+			[[nodiscard]] UE_FORCEINLINE_HINT const FTypedSetSchema* operator->() const
 			{
 				return TypedSets + (Index * Stride);
 			}
 
 		private:
-			const FAttributeTypedSet* TypedSets;
+			const FTypedSetSchema* TypedSets;
 			int32 Index;
 			int32 Num;
 			int32 Stride;
 		};
 
 		// A named set is meaningless without the schema that owns it, so there is no default state
-		FAttributeNamedSet() = delete;
+		FNamedSetSchema() = delete;
 
 		// Returns the schema that owns this named set
-		[[nodiscard]] UE_API TNonNullPtr<const UUAFAttributeSchema> GetSchema() const;
+		[[nodiscard]] UE_API TNonNullPtr<const UUAFAttributeSchema> GetAttributeSchema() const;
 
 		// Returns the name of this set, O(1)
 		[[nodiscard]] UE_API FName GetName() const;
@@ -92,15 +92,15 @@ namespace UE::UAF
 		// Returns the typed set associated with the specified type, O(T)
 		// Returns null if the schema has no attributes of that type, the set returned can still be empty for this named set
 		template <class AttributeType>
-		[[nodiscard]] const FAttributeTypedSet* FindTypedSet() const;
+		[[nodiscard]] const FTypedSetSchema* FindTypedSet() const;
 
 		// Returns the typed set associated with the specified type, O(T)
 		// Returns null if the schema has no attributes of that type, the set returned can still be empty for this named set
-		[[nodiscard]] UE_API const FAttributeTypedSet* FindTypedSet(UScriptStruct* Type) const;
+		[[nodiscard]] UE_API const FTypedSetSchema* FindTypedSet(UScriptStruct* Type) const;
 
 		// Returns this named set at the specified LOD, O(1)
 		// Returns null if the LOD specified is invalid
-		[[nodiscard]] UE_API const FAttributeNamedSet* AtLOD(int32 LOD) const;
+		[[nodiscard]] UE_API const FNamedSetSchema* AtLOD(int32 LOD) const;
 
 		// Returns an iterator over all typed sets contained within
 		[[nodiscard]] UE_FORCEINLINE_HINT FTypedSetIterator CreateTypedSetIterator() const { return FTypedSetIterator(*this); }
@@ -116,15 +116,15 @@ namespace UE::UAF
 		[[nodiscard]] UE_API bool GetUseSourceRetargetModes() const;
 
 	private:
-		UE_NONCOPYABLE(FAttributeNamedSet);	// We disallow copy/move semantics
+		UE_NONCOPYABLE(FNamedSetSchema);	// We disallow copy/move semantics
 
-		FAttributeNamedSet(TNonNullPtr<UUAFAttributeSchema> InOwner, FName InName, int32 InLOD, int32 InNumLODs, int32 InNamedSetIndex, FAttributeTypedSet& InTypedSets);
+		FNamedSetSchema(TNonNullPtr<UUAFAttributeSchema> InOwner, FName InName, int32 InLOD, int32 InNumLODs, int32 InNamedSetIndex, FTypedSetSchema& InTypedSets);
 
 		// The schema that owns our memory, never null
 		UUAFAttributeSchema* Owner;
 
 		// Typed sets within our named set indexed by attribute type index, never null
-		FAttributeTypedSet* TypedSets;
+		FTypedSetSchema* TypedSets;
 
 		// The name of this set
 		FName Name;
@@ -140,14 +140,14 @@ namespace UE::UAF
 		int32 NamedSetIndex;
 
 		friend class ::UUAFAttributeSchema;
-		friend FAttributeTypedSet;
+		friend FTypedSetSchema;
 	};
 
 	//////////////////////////////////////////////////////////////////////////
 	// Implementation
 
 	template <class AttributeType>
-	inline const FAttributeTypedSet* FAttributeNamedSet::FindTypedSet() const
+	inline const FTypedSetSchema* FNamedSetSchema::FindTypedSet() const
 	{
 		return FindTypedSet(AttributeType::StaticStruct());
 	}
