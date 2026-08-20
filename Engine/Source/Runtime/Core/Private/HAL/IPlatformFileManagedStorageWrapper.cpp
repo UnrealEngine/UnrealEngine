@@ -7,6 +7,10 @@
 #include "Misc/CoreMisc.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Modules/ModuleManager.h"
+#include "String/ParseTokens.h"
+#include "String/RemoveFrom.h"
+#include "String/Split.h"
+
 
 DEFINE_LOG_CATEGORY(LogPlatformFileManagedStorage);
 
@@ -275,6 +279,15 @@ FPersistentStorageManager::FCategoryInfo FPersistentStorageManager::InitCategori
 		}
 	}
 
+	struct FParsedCategory
+	{
+		FStringView Name;
+		TArray<FStringView> Directories;
+		int64 QuotaMB = -1; // default to infinite quota
+		int64 OptionalQuotaMB = 0; // default to no optional quota
+		bool bParseOk = true;
+	};
+
 	// Takes on the pattern
 	// (Name="CategoryName",QuotaMB=100,Directories=("Dir1","Dir2","Dir3"))
 	TArray<FString> CategoryConfigs;
@@ -283,59 +296,115 @@ FPersistentStorageManager::FCategoryInfo FPersistentStorageManager::InitCategori
 	Categories.Empty(CategoryConfigs.Num());
 	for (const FString& Category : CategoryConfigs)
 	{
-		FString TrimmedCategory = Category;
+		FStringView TrimmedCategory(Category);
 		TrimmedCategory.TrimStartAndEndInline();
-		if (TrimmedCategory.Left(1) == TEXT("("))
+		TrimmedCategory = UE::String::RemoveFromStart(TrimmedCategory, TEXT("("));
+		TrimmedCategory = UE::String::RemoveFromEnd(TrimmedCategory, TEXT(")"));
+
+		FParsedCategory ParseCategory;
+
+		const UE::String::EParseTokensOptions ParseTokensOptions = UE::String::EParseTokensOptions::SkipEmpty | UE::String::EParseTokensOptions::Trim;
+		UE::String::ParseTokens(TrimmedCategory, TEXT(','), [&ParseCategory](FStringView Token)
 		{
-			TrimmedCategory.RightChopInline(1, EAllowShrinking::No);
+			FStringView Key;
+			FStringView Value;
+			if (!UE::String::SplitFirstChar(Token, TEXT('='), Key, Value))
+			{
+				return;
+			}
+			Key.TrimStartAndEndInline();
+			Value.TrimStartAndEndInline();
+
+			if (Key == TEXT("Name"))
+			{
+				Value = UE::String::RemoveFromStart(Value, TEXT("\""));
+				Value = UE::String::RemoveFromEnd(Value, TEXT("\""));
+
+				if (Value.Len() == 0)
+				{
+					UE_LOGF(LogPlatformFileManagedStorage, Error, "Found unnamed category in [PersistentStorageManager]:Categories");
+					ParseCategory.bParseOk = false;
+				}
+				else
+				{
+					ParseCategory.Name = Value;
+				}
+			}
+			else if (Key == TEXT("QuotaMB"))
+			{
+				TStringBuilder<64> Builder;
+				if (!LexTryParseString(ParseCategory.QuotaMB, *(Builder << Value)))
+				{
+					UE_LOGF(LogPlatformFileManagedStorage, Error, "Found unparsable quota in [PersistentStorageManager]:Categories");
+					ParseCategory.bParseOk = false;
+				}
+			}
+			else if (Key == TEXT("OptionalQuotaMB"))
+			{
+				TStringBuilder<64> Builder;
+				if (!LexTryParseString(ParseCategory.OptionalQuotaMB, *(Builder << Value)))
+				{
+					UE_LOGF(LogPlatformFileManagedStorage, Error, "Found unparsable optional quota in [PersistentStorageManager]:Categories");
+					ParseCategory.bParseOk = false;
+				}
+			}
+			else if (Key == TEXT("Directories"))
+			{
+				if (Value.StartsWith(TEXT("(")))
+				{
+					// Value is a list and we need to find the end
+					const TCHAR* ValueBegin = Value.GetData();
+					// Extend to end of string which we know is null terminated
+					const int32 EndIndex = FStringView(ValueBegin).Find(TEXT(")"));
+					if (EndIndex == INDEX_NONE)
+					{
+						UE_LOGF(LogPlatformFileManagedStorage, Error, "Found unparsable directory list in [PersistentStorageManager]:Categories");
+						ParseCategory.bParseOk = false;
+					}
+					else
+					{
+						Value = FStringView(ValueBegin, EndIndex + 1);
+
+						// Split Directories
+						Value = UE::String::RemoveFromStart(Value, TEXT("("));
+						Value = UE::String::RemoveFromEnd(Value, TEXT(")"));
+
+						UE::String::ParseTokens(Value, TEXT(','), ParseCategory.Directories, ParseTokensOptions);
+					}
+				}
+				else
+				{
+					// Value is a single directory
+					ParseCategory.Directories.Add(Value);
+				}
+
+				for (FStringView& Dir : ParseCategory.Directories)
+				{
+					Dir = UE::String::RemoveFromStart(Dir, TEXT("\""));
+					Dir = UE::String::RemoveFromEnd(Dir, TEXT("\""));
+					Dir.TrimStartAndEndInline();
+				}
+
+				// Don't allow empty dirs that match everything
+				ParseCategory.Directories.RemoveAll([](FStringView Dir) { return Dir.IsEmpty(); });
+			}
+
+		}, ParseTokensOptions);
+
+		if (ParseCategory.bParseOk && ParseCategory.Name.IsEmpty())
+		{
+			// This can happen if the Name Key was never provided
+			UE_LOGF(LogPlatformFileManagedStorage, Error, "Found unnamed category in [PersistentStorageManager]:Categories");
+			ParseCategory.bParseOk = false;
 		}
-		if (TrimmedCategory.Right(1) == TEXT(")"))
+
+		if (ParseCategory.bParseOk)
 		{
-			TrimmedCategory.LeftChopInline(1, EAllowShrinking::No);
-		}
-
-		// Find all custom chunks and parse
-		const TCHAR* PropertyName = TEXT("Name=");
-		const TCHAR* PropertyQuotaMB = TEXT("QuotaMB=");
-		const TCHAR* PropertyDirectories = TEXT("Directories=");
-		const TCHAR* PropertyOptionalQuotaMB = TEXT("OptionalQuotaMB=");
-		FString CategoryName;
-		int64 QuotaInMB;
-		FString DirectoryNames;
-
-		if (FParse::Value(*TrimmedCategory, PropertyName, CategoryName) &&
-			FParse::Value(*TrimmedCategory, PropertyQuotaMB, QuotaInMB) &&
-			FParse::Value(*TrimmedCategory, PropertyDirectories, DirectoryNames, false))
-		{
-			if (CategoryName.Len() == 0)
-			{
-				UE_LOGF(LogPlatformFileManagedStorage, Error, "Found empty category in [PersistentStorageManager]:Categories");
-				continue;
-			}
-
-			int64 OptionalQuotaMB;
-			if (FParse::Value(*TrimmedCategory, PropertyOptionalQuotaMB, OptionalQuotaMB) == false)
-			{
-				OptionalQuotaMB = 0;
-			}
-
-			CategoryName.ReplaceInline(TEXT("\""), TEXT(""));
-
-			// Split Directories
-			if (DirectoryNames.Left(1) == TEXT("("))
-			{
-				DirectoryNames.RightChopInline(1, EAllowShrinking::No);
-			}
-			if (DirectoryNames.Right(1) == TEXT(")"))
-			{
-				DirectoryNames.LeftChopInline(1, EAllowShrinking::No);
-			}
-
 			TArray<FString> Directories;
-			DirectoryNames.ParseIntoArray(Directories, TEXT(","));
-			for (FString& DirectoryName : Directories)
+			Directories.Empty(ParseCategory.Directories.Num());
+			for (FStringView& ParseDir : ParseCategory.Directories)
 			{
-				DirectoryName.ReplaceInline(TEXT("\""), TEXT(""));
+				FString DirectoryName(ParseDir);
 
 				bool bUsedCustomDirectory = false;
 				for (const TPair<FString, FString>& DirectoryMapping : CustomDirectoryReplace)
@@ -355,20 +424,13 @@ FPersistentStorageManager::FCategoryInfo FPersistentStorageManager::InitCategori
 					// ConvertRelativePathToFull also normalizes
 					DirectoryName = FPaths::ConvertRelativePathToFull(FPaths::ProjectPersistentDownloadDir() / DirectoryName);
 				}
+
+				Directories.Add(MoveTemp(DirectoryName));
 			}
 
-			// see if there are any commandline config overrides
-
-			int64 QuotaInMBOverride = -1;
-			FString CommandLineOptionName = FString::Printf(TEXT("persistentstoragequota%s="), *CategoryName);
-			if (FParse::Value(FCommandLine::Get(), *CommandLineOptionName, QuotaInMBOverride))
-			{
-				QuotaInMB = QuotaInMBOverride;
-			}
-
-			int64 Quota = (QuotaInMB >= 0) ? QuotaInMB * 1024 * 1024 : -1;	// Quota being negative means infinite quota
-			int64 OptionalQuota = (OptionalQuotaMB >= 0) ? OptionalQuotaMB * 1024 * 1024 : 0;
-			Categories.Emplace(MoveTemp(CategoryName), MoveTemp(Directories), Quota, OptionalQuota);
+			const int64 Quota = (ParseCategory.QuotaMB >= 0) ? ParseCategory.QuotaMB * 1024 * 1024 : -1;	// Quota being negative means infinite quota
+			const int64 OptionalQuota = (ParseCategory.OptionalQuotaMB >= 0) ? ParseCategory.OptionalQuotaMB * 1024 * 1024 : 0;
+			Categories.Emplace(FString(ParseCategory.Name), MoveTemp(Directories), Quota, OptionalQuota);
 		}
 	}
 
