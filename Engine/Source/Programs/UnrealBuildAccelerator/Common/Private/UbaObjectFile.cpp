@@ -15,6 +15,146 @@
 
 namespace uba
 {
+	namespace
+	{
+		struct RadObjHeaderForDiagnostics
+		{
+			u64 magic;
+			u32 version;
+			u32 headerSize;
+			u64 rawSize;
+			u32 segmentSize;
+			u32 segmentCount;
+			u64 directoryOffset;
+			u64 dataOffset;
+			u32 compressor;
+			u32 flags;
+			u64 reserved;
+		};
+
+		struct RadObjSegmentForDiagnostics
+		{
+			u64 fileOffset;
+			u32 storedSize;
+			u32 rawSize;
+			u32 flags;
+			u32 reserved;
+		};
+
+		static_assert(sizeof(RadObjHeaderForDiagnostics) == 64);
+		static_assert(sizeof(RadObjSegmentForDiagnostics) == 24);
+
+		template<typename Type>
+		Type ReadUnaligned(const u8* data)
+		{
+			Type value;
+			memcpy(&value, data, sizeof(value));
+			return value;
+		}
+
+		void AppendBytePrefix(StringBufferBase& out, const u8* data, u64 dataSize)
+		{
+			u64 byteCount = Min<u64>(dataSize, 32);
+			out.Appendf(TC("firstBytes[%llu]="), byteCount);
+			for (u64 i = 0; i != byteCount; ++i)
+			{
+				if (i)
+					out.Append(TC(" "));
+				out.Appendf(TC("%02x"), u32(data[i]));
+			}
+			if (dataSize > byteCount)
+				out.Append(TC(" ..."));
+
+			out.Append(TC(" ascii=\""));
+			for (u64 i = 0; i != byteCount; ++i)
+			{
+				u8 c = data[i];
+				out.Append(tchar(c >= 32 && c < 127 ? c : '.'));
+			}
+			if (dataSize > byteCount)
+				out.Append(TC("..."));
+			out.Append(TC("\""));
+		}
+
+		void AppendCoffProbe(StringBufferBase& out, const u8* data, u64 dataSize)
+		{
+			if (dataSize < 20)
+				return;
+
+			u16 machine = ReadUnaligned<u16>(data);
+			u16 sectionCount = ReadUnaligned<u16>(data + 2);
+			u32 symbolTableOffset = ReadUnaligned<u32>(data + 8);
+			u32 symbolCount = ReadUnaligned<u32>(data + 12);
+			u16 optionalHeaderSize = ReadUnaligned<u16>(data + 16);
+			u16 characteristics = ReadUnaligned<u16>(data + 18);
+			out.Appendf(TC("; coffProbe: machine=0x%04x sections=%u symbols=%u symTable=%u optHeader=%u characteristics=0x%04x"),
+				u32(machine), u32(sectionCount), symbolCount, symbolTableOffset, u32(optionalHeaderSize), u32(characteristics));
+
+			u64 firstSectionOffset = 20 + u64(optionalHeaderSize);
+			if (firstSectionOffset + 8 <= dataSize)
+			{
+				out.Append(TC(" firstSection=\""));
+				for (u32 i = 0; i != 8; ++i)
+				{
+					u8 c = data[firstSectionOffset + i];
+					if (!c)
+						break;
+					out.Append(tchar(c >= 32 && c < 127 ? c : '.'));
+				}
+				out.Append(TC("\""));
+			}
+
+			if (dataSize >= 56 && machine == 0 && sectionCount == 0xffff)
+			{
+				u16 bigObjVersion = ReadUnaligned<u16>(data + 4);
+				u16 bigObjMachine = ReadUnaligned<u16>(data + 6);
+				u32 bigObjSectionCount = ReadUnaligned<u32>(data + 40);
+				u32 bigObjSymbolTableOffset = ReadUnaligned<u32>(data + 44);
+				u32 bigObjSymbolCount = ReadUnaligned<u32>(data + 48);
+				out.Appendf(TC("; bigObjProbe: version=%u machine=0x%04x sections=%u symbols=%u symTable=%u"),
+					u32(bigObjVersion), u32(bigObjMachine), bigObjSectionCount, bigObjSymbolCount, bigObjSymbolTableOffset);
+			}
+		}
+
+		void AppendObjectDataDiagnostics(StringBufferBase& out, const u8* data, u64 dataSize)
+		{
+			AppendBytePrefix(out, data, dataSize);
+			if (dataSize >= sizeof(u32))
+				out.Appendf(TC("; u32le0=0x%08x"), ReadUnaligned<u32>(data));
+			if (dataSize >= sizeof(u64))
+				out.Appendf(TC("; u64le0=0x%016llx"), ReadUnaligned<u64>(data));
+			AppendCoffProbe(out, data, dataSize);
+		}
+
+		void AppendRadObjDiagnostics(StringBufferBase& out, const u8* data, u64 dataSize)
+		{
+			if (dataSize < sizeof(RadObjHeaderForDiagnostics))
+			{
+				out.Appendf(TC("radObjContainerSize=%llu, truncatedHeader"), dataSize);
+				return;
+			}
+
+			RadObjHeaderForDiagnostics header = ReadUnaligned<RadObjHeaderForDiagnostics>(data);
+			out.Appendf(TC("radObjContainerSize=%llu rawSize=%llu segmentSize=%u segments=%u flags=0x%08x compressor=%u dir=%llu data=%llu reserved=%llu"),
+				dataSize, header.rawSize, header.segmentSize, header.segmentCount, header.flags, header.compressor,
+				header.directoryOffset, header.dataOffset, header.reserved);
+
+			u32 segmentCount = Min<u32>(header.segmentCount, 3);
+			for (u32 segmentIndex = 0; segmentIndex != segmentCount; ++segmentIndex)
+			{
+				u64 segmentOffset = header.directoryOffset + u64(segmentIndex) * sizeof(RadObjSegmentForDiagnostics);
+				if (segmentOffset + sizeof(RadObjSegmentForDiagnostics) > dataSize)
+				{
+					out.Appendf(TC(" segment%u=<out-of-bounds>"), segmentIndex);
+					continue;
+				}
+				RadObjSegmentForDiagnostics segment = ReadUnaligned<RadObjSegmentForDiagnostics>(data + segmentOffset);
+				out.Appendf(TC(" segment%u={fileOffset=%llu stored=%u raw=%u flags=0x%08x reserved=%u}"),
+					segmentIndex, segment.fileOffset, segment.storedSize, segment.rawSize, segment.flags, segment.reserved);
+			}
+		}
+	}
+
 	u8 SymbolFileVersion = 4; // v4: data exports carry st_size + alignment (ELF copy relocations need both)
 
 	ObjectFile* ObjectFile::OpenAndParse(Logger& logger, ObjectFileParseMode parseMode, const tchar* filename)
@@ -38,27 +178,64 @@ namespace uba
 	ObjectFile* ObjectFile::Parse(Logger& logger, ObjectFileParseMode parseMode, u8* data, u64 dataSize, const tchar* hint)
 	{
 		ObjectFile* objectFile = nullptr;
+		u64 originalDataSize = dataSize;
+		bool wasUbaCompressed = false;
+		u64 ubaDecompressedSize = 0;
+		bool wasRadObj = false;
+		StringBuffer<1024> radObjDiagnostics;
 
 		bool ownsData = false;
 		if (dataSize >= sizeof(CompressedFileHeader) && ((CompressedFileHeader*)data)->IsValid())
 		{
+			wasUbaCompressed = true;
+			if (dataSize < sizeof(CompressedFileHeader) + sizeof(u64))
+			{
+				logger.Error(TC("Compressed object file header is truncated (Size %llu) (%s)"), dataSize, hint);
+				return nullptr;
+			}
+
 			u64 decompressedSize = *(u64*)(data + sizeof(CompressedFileHeader));
+			ubaDecompressedSize = decompressedSize;
 			u8* readPos = data + sizeof(CompressedFileHeader) + 8;
+			u8* readEnd = data + dataSize;
 
 			u8* decompressedData = (u8*)malloc(decompressedSize);
+			if (!decompressedData)
+			{
+				logger.Error(TC("Failed to allocate %llu bytes while decompressing object file %s"), decompressedSize, hint);
+				return nullptr;
+			}
+			auto decompressedDataGuard = MakeGuard([decompressedData]() { free(decompressedData); });
 			u8* writePos = decompressedData;
 
 			OO_SINTa decoredMemSize = OodleLZDecoder_MemorySizeNeeded(OodleLZ_Compressor_Kraken);
 			void* decoderMem = malloc(decoredMemSize);
+			if (!decoderMem)
+			{
+				logger.Error(TC("Failed to allocate %llu bytes for Oodle decoder memory while decompressing object file %s"), u64(decoredMemSize), hint);
+				return nullptr;
+			}
 			auto mg = MakeGuard([decoderMem]() { free(decoderMem); });
 
 			u64 left = decompressedSize;
+			u32 blockIndex = 0;
 			while (left)
 			{
+				if (u64(readEnd - readPos) < 8)
+				{
+					logger.Error(TC("Compressed object file block %u header is truncated (Compressed size %llu, Decompressed size %llu) (%s)"), blockIndex, dataSize, decompressedSize, hint);
+					return nullptr;
+				}
 				u32 compressedBlockSize = *(u32*)readPos;
 				readPos += 4;
 				u32 decompressedBlockSize = *(u32*)readPos;
 				readPos += 4;
+				if (decompressedBlockSize > left || u64(readEnd - readPos) < compressedBlockSize)
+				{
+					logger.Error(TC("Compressed object file block %u is invalid (Block compressed %u, Block decompressed %u, Remaining decompressed %llu, Remaining compressed %llu, Compressed size %llu, Decompressed size %llu) (%s)"),
+						blockIndex, compressedBlockSize, decompressedBlockSize, left, u64(readEnd - readPos), dataSize, decompressedSize, hint);
+					return nullptr;
+				}
 
 				OO_SINTa decompLen = OodleLZ_Decompress(readPos, (OO_SINTa)compressedBlockSize, writePos, (OO_SINTa)decompressedBlockSize,
 					OodleLZ_FuzzSafe_Yes, OodleLZ_CheckCRC_No, OodleLZ_Verbosity_None, NULL, 0, NULL, NULL, decoderMem, decoredMemSize);
@@ -71,15 +248,19 @@ namespace uba
 				readPos += compressedBlockSize;
 				writePos += decompressedBlockSize;
 				left -= decompressedBlockSize;
+				++blockIndex;
 			}
 
 			data = decompressedData;
 			dataSize = decompressedSize;
 			ownsData = true;
+			decompressedDataGuard.Cancel();
 		}
 
 		if (IsRadObj(data, dataSize))
 		{
+			wasRadObj = true;
+			AppendRadObjDiagnostics(radObjDiagnostics, data, dataSize);
 			u8* decodedData = nullptr;
 			u64 decodedSize = 0;
 			if (!DecodeRadObj(logger, data, dataSize, decodedData, decodedSize, hint))
@@ -107,9 +288,17 @@ namespace uba
 			objectFile = new ObjectFileImportLib();
 		else
 		{
+			StringBuffer<2048> details;
+			details.Appendf(TC("originalSize=%llu"), originalDataSize);
+			if (wasUbaCompressed)
+				details.Appendf(TC(", ubaCompressed=true, ubaDecompressedSize=%llu"), ubaDecompressedSize);
+			if (wasRadObj)
+				details.Appendf(TC(", radObjDecoded=true, %s"), radObjDiagnostics.data);
+			details.Append(TC("; finalData: "));
+			AppendObjectDataDiagnostics(details, data, dataSize);
 			if (ownsData)
 				free(data);
-			logger.Error(TC("Unknown object file format (Size %llu). Maybe msvc FE IL? (%s)"), dataSize, hint);
+			logger.Error(TC("Unknown object file format (Size %llu). Maybe msvc FE IL? (%s). Details: %s"), dataSize, hint, details.data);
 			return nullptr;
 		}
 

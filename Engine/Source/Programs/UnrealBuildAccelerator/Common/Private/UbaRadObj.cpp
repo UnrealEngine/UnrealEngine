@@ -445,6 +445,8 @@ namespace uba
 			return logger.Error(TC("Invalid RAD OBJ raw size %llu in %s"), header.rawSize, hint);
 		if (header.segmentSize < 64 * 1024 || (header.segmentSize & (header.segmentSize - 1)) != 0)
 			return logger.Error(TC("Invalid RAD OBJ segment size %u in %s"), header.segmentSize, hint);
+		if (header.compressor != u32(OodleLZ_Compressor_Kraken))
+			return logger.Error(TC("Unsupported RAD OBJ compressor %u in %s"), header.compressor, hint);
 
 		u64 expectedSegmentCount = header.rawSize / header.segmentSize + (header.rawSize % header.segmentSize != 0);
 		if (expectedSegmentCount > std::numeric_limits<u32>::max() || header.segmentCount != expectedSegmentCount)
@@ -487,6 +489,11 @@ namespace uba
 		u8* decoded = static_cast<u8*>(malloc(size_t(header.rawSize)));
 		if (!decoded)
 			return logger.Error(TC("Failed to allocate %llu bytes while decoding RAD OBJ %s"), header.rawSize, hint);
+		auto decodedGuard = MakeGuard([decoded]() { free(decoded); });
+
+		OO_SINTa decoderMemSize = 0;
+		void* decoderMem = nullptr;
+		auto decoderMemGuard = MakeGuard([&decoderMem]() { free(decoderMem); });
 
 		for (u32 segmentIndex = 0; segmentIndex != header.segmentCount; ++segmentIndex)
 		{
@@ -499,19 +506,28 @@ namespace uba
 				continue;
 			}
 
+			if (!decoderMem)
+			{
+				decoderMemSize = OodleLZDecoder_MemorySizeNeeded(OodleLZ_Compressor_Kraken);
+				if (decoderMemSize <= 0)
+					return logger.Error(TC("Failed to size RAD OBJ decoder memory in %s"), hint);
+				decoderMem = malloc(decoderMemSize);
+				if (!decoderMem)
+					return logger.Error(TC("Failed to allocate %llu bytes for RAD OBJ decoder memory in %s"), u64(decoderMemSize), hint);
+			}
+
 			OO_SINTa decodedSize = OodleLZ_Decompress(input + segment.fileOffset, segment.storedSize,
 				decoded + rawOffset, segment.rawSize,
 				OodleLZ_FuzzSafe_Yes, OodleLZ_CheckCRC_No, OodleLZ_Verbosity_None,
-				nullptr, 0, nullptr, nullptr, nullptr, 0, OodleLZ_Decode_Unthreaded);
+				nullptr, 0, nullptr, nullptr, decoderMem, decoderMemSize, OodleLZ_Decode_Unthreaded);
 			if (decodedSize != segment.rawSize)
-			{
-				free(decoded);
-				return logger.Error(TC("Failed to decode RAD OBJ segment %u in %s"), segmentIndex, hint);
-			}
+				return logger.Error(TC("Failed to decode RAD OBJ segment %u in %s (fileOffset %llu, stored %u, raw %u, flags 0x%08x, decoded %lld)"),
+					segmentIndex, hint, segment.fileOffset, segment.storedSize, segment.rawSize, segment.flags, s64(decodedSize));
 		}
 
 		outData = decoded;
 		outSize = header.rawSize;
+		decodedGuard.Cancel();
 		return true;
 	}
 
