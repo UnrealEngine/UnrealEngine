@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "uLang/Common/Containers/SharedPointer.h"
