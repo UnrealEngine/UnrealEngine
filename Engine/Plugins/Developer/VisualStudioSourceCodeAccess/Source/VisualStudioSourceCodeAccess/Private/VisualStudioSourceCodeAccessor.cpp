@@ -518,18 +518,29 @@ bool FVisualStudioSourceCodeAccessor::OpenVisualStudioFilesInternalViaDTE(const 
 							{
 								// Potential exception can be thrown here in the form of 'Call was rejected by callee'
 								// See https://msdn.microsoft.com/en-us/library/ms228772.aspx
-								if (!SUCCEEDED(DTE->get_ActiveDocument(&Document)) ||
-									!SUCCEEDED(Document->get_Selection(&SelectionDispatch)) ||
-									!SUCCEEDED(SelectionDispatch->QueryInterface(&Selection)))
+								// 
+								// Note that a success code being returned does not guarantee that a valid interface was also
+								// return so we need to check that they are valid before using them.
+								if (SUCCEEDED(DTE->get_ActiveDocument(&Document)) && Document.IsValid() &&
+									SUCCEEDED(Document->get_Selection(&SelectionDispatch)) && SelectionDispatch.IsValid() &&
+									SUCCEEDED(SelectionDispatch->QueryInterface(&Selection)) && Selection.IsValid())
 								{
-									if (RetryCount == 0)
-									{
-										UE_LOGF(LogVSAccessor, Warning, "Couldn't goto line number '%i' in '%ls'.", Request.LineNumber, *Request.FullPath);
-									}
-									else
-									{
-										FPlatformProcess::Sleep(0.1f);
-									}
+									break;
+								}
+
+								if (RetryCount == 0)
+								{
+									UE_LOGF(LogVSAccessor, Warning, "Couldn't goto line number '%i' in '%ls'.", Request.LineNumber, *Request.FullPath);
+								}
+								else
+								{
+									// Reset any comptr that might have been set since they will be overwriten without a release being called when
+									// the loop tries again.
+									Document.Reset();
+									SelectionDispatch.Reset();
+									Selection.Reset();
+
+									FPlatformProcess::Sleep(0.1f);
 								}
 
 							} while (--RetryCount >= 0);
