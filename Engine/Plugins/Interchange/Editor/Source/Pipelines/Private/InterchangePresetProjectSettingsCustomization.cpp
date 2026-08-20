@@ -287,9 +287,27 @@ void FInterchangePresetSettingsCustomization::RefreshProfileBar()
 						 [this]()
 						 {
 							 SettingsCDO->Modify();
+							 
+							 auto ProfileExists = [this](const FString& Name)
+							 {
+								return SettingsCDO->Profiles.ContainsByPredicate(
+								[&](const FInterchangeImportPresetProfile& Profile)
+								{
+									return Profile.ProfileName.Equals(Name, ESearchCase::IgnoreCase);
+								});
+							 };
+
+							 int32 Index = 1;
+							 FString NewName;
+							 do
+							 {
+								 NewName = FString::Printf(TEXT("Profile%d"), Index);
+								 Index++;
+							 } while (ProfileExists(NewName));
 
 							 FInterchangeImportPresetProfile& NewProfile = SettingsCDO->Profiles.AddDefaulted_GetRef();
-							 NewProfile.ProfileName = FString::Printf(TEXT("Profile%d"), SettingsCDO->Profiles.Num());
+							 NewProfile.ProfileName = NewName;
+
 							 SettingsCDO->SetActiveProfile(SettingsCDO->Profiles.Num() - 1);
 
 							 if (PresetWidget.IsValid())
