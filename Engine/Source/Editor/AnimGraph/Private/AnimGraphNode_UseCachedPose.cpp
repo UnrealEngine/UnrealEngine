@@ -207,13 +207,10 @@ void UAnimGraphNode_UseCachedPose::OnProcessDuringCompilation(IAnimBlueprintComp
 
 	bool bSuccessful = false;
 
-	// Link to the saved cached pose. The node we reference is the one that gets linked, rather than whatever
-	// its cache name resolves to, so that this edge and the one walked by
-	// UAnimBlueprintExtension_CachedPose::BuildCachedPoseNodeUpdateOrder can never disagree.
-	if(UAnimGraphNode_SaveCachedPose* AssociatedSaveNode = SaveCachedPoseNode.Get())
+	// Link to the saved cached pose
+	if(SaveCachedPoseNode.IsValid())
 	{
-		// Confirms the node was collected for this compilation under an unambiguous name
-		if (CompilerExtension->GetSaveCachedPoseNodes().FindRef(AssociatedSaveNode->CacheName) == AssociatedSaveNode)
+		if (UAnimGraphNode_SaveCachedPose* AssociatedSaveNode = CompilerExtension->GetSaveCachedPoseNodes().FindRef(SaveCachedPoseNode->CacheName))
 		{
 			FStructProperty* LinkProperty = FindFProperty<FStructProperty>(FAnimNode_UseCachedPose::StaticStruct(), TEXT("LinkToCachingNode"));
 			check(LinkProperty);
@@ -226,8 +223,8 @@ void UAnimGraphNode_UseCachedPose::OnProcessDuringCompilation(IAnimBlueprintComp
 			bSuccessful = true;
 
 			// Save CachePoseName for debug
-			FName CachePoseName = FName(*AssociatedSaveNode->CacheName);
-			AssociatedSaveNode->Node.CachePoseName = CachePoseName;
+			FName CachePoseName = FName(*SaveCachedPoseNode->CacheName);
+			SaveCachedPoseNode->Node.CachePoseName = CachePoseName;
 			Node.CachePoseName = CachePoseName;
 		}
 	}
