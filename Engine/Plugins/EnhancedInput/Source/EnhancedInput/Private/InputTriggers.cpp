@@ -247,88 +247,53 @@ ETriggerState UInputTriggerTap::UpdateState_Implementation(const UEnhancedPlayer
 
 UInputTriggerRepeatedTap::UInputTriggerRepeatedTap()
 {
-	// The time window between taps is the whole point of this trigger. Without always-tick,
-	// UEnhancedPlayerInput::ProcessActionMappingEvent skips evaluation on frames where the key
-	// has no event, and the action state collapses from Ongoing to None between taps — firing
-	// a spurious Canceled and resetting NumberOfTapsSinceLastTrigger. See UE-226494.
+	// Without always-tick, UEnhancedPlayerInput::ProcessActionMappingEvent skips evaluation on frames where the key
+	// has no event. This would cause the "cancelled" event to fire any time you aren't pressing
+	// the button. We want a consistent "Ongoing" trigger while you are within the possible repeat
+	// timing window, so we will always tick this trigger.
 	bShouldAlwaysTick = true;
 }
 
 ETriggerState UInputTriggerRepeatedTap::UpdateState_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue ModifiedValue, float DeltaTime)
 {
-	const float LastHeldDuration = HeldDuration;
+	// Returns None while the key is up and Ongoing while it is held, updating HeldDuration.
+	const ETriggerState BaseState = Super::UpdateState_Implementation(PlayerInput, ModifiedValue, DeltaTime);
 
-	// Updates the held duration.
-	// This will return "none" if the key is not currently actuated, and "ongoing" if the key is currently being held down.
-	ETriggerState State = Super::UpdateState_Implementation(PlayerInput, ModifiedValue, DeltaTime);
-	
-	const bool bHasSingleTap = 
-		IsActuated(LastValue) &&						// If the key was actuated last frame...
-		State == ETriggerState::None &&					// and it now is not...
-		LastHeldDuration < TapReleaseTimeThreshold;		// and the amount of time that they key was held down before it was released is within our "single tap" time threshold...	
-	
+	const bool bIsActuated = BaseState == ETriggerState::Ongoing;
+	const bool bIsPressEdge = bIsActuated && !IsActuated(LastValue);
 	const double CurrentTime = FPlatformTime::Seconds();
-
-	// Is the amount of time which has passed within the acceptable time frame to be considered a "repeat" tap? 
-	const bool bIsWithinValidRepeatTimeRange = CurrentTime <= RepeatTime;
-
-	// Preserve Ongoing between taps so a pending repeat doesn't bounce through None
-	// (which would emit a spurious Canceled). Requires bShouldAlwaysTick set in the
-	// constructor so the pipeline keeps evaluating us on frames where the key is idle.
-	// bAwaitingRepeatTap covers the window after the first tap — NumberOfTapsSinceLastTrigger
-	// is only incremented from the second tap onward, so the counter alone can't carry
-	// Ongoing across the gap before the first increment.
-	State = (NumberOfTapsSinceLastTrigger > 0 || bAwaitingRepeatTap || (bHasSingleTap && IsActuated(LastValue))) ? ETriggerState::Ongoing : State;
-
-	// If too much time has passed to be within a valid repeat range, and a repeat sequence is pending,
-	// then we need to cancel this trigger.
-	if (!bIsWithinValidRepeatTimeRange && (NumberOfTapsSinceLastTrigger > 0 || bAwaitingRepeatTap))
-	{
-		State = ETriggerState::None;
-	}
-	// If the key is currently being held down for longer then is allowed for a single "tap", then we also need to cancel.
-	else if (HeldDuration >= TapReleaseTimeThreshold)
-	{
-		State = ETriggerState::None;
-	}
-	// Otherwise, if we have detected a single tap and are within the allowed time range for repeating a tap, increment
-	// our tap count and see if we should trigger.
-	else if (bHasSingleTap && bIsWithinValidRepeatTimeRange)
-	{
-		++NumberOfTapsSinceLastTrigger;
-		const bool bHasReachedRepeatThreshold = NumberOfTapsSinceLastTrigger >= (NumberOfTapsWhichTriggerRepeat - 1);
-
-		if (bHasReachedRepeatThreshold)
-		{
-			State = ETriggerState::Triggered;
-		}
-		else
-		{
-			State = ETriggerState::Ongoing;
-		}
-	}
-
-	// Keep track of the next time range which is acceptable for another repeat, and mark that a
-	// repeat sequence is now in progress so idle frames between taps stay Ongoing.
-	if (bHasSingleTap)
-	{
-		RepeatTime = CurrentTime + RepeatDelay;
-		bAwaitingRepeatTap = true;
-	}
-
-	// If the trigger has been cancelled somehow, reset the number of taps we have
-	if (State == ETriggerState::None || State == ETriggerState::Triggered)
-	{
-		NumberOfTapsSinceLastTrigger = 0;
-		bAwaitingRepeatTap = false;
-	}
 	
-	return State;
+	// If the last press has gone over the repeat delay count, reset our tap counter
+	if (!TapStartTimes.IsEmpty() && CurrentTime - TapStartTimes.Last() > RepeatDelay)
+	{
+		TapStartTimes.Reset();
+	}
+
+	// Holding past the single-tap threshold disqualifies any further taps, reset
+	if (bIsActuated && HeldDuration >= TapReleaseTimeThreshold)
+	{
+		TapStartTimes.Reset();
+		return ETriggerState::None;
+	}
+
+	if (bIsPressEdge)
+	{
+		TapStartTimes.Add(CurrentTime);
+		if (TapStartTimes.Num() >= NumberOfTapsWhichTriggerRepeat)
+		{
+			// Fire on the press that completes the sequence and resets
+			TapStartTimes.Reset();
+			return ETriggerState::Triggered;
+		}
+	}
+
+	// Return ongoing if we have a valid pending tap count
+	return TapStartTimes.IsEmpty() ? ETriggerState::None : ETriggerState::Ongoing;
 }
 
 FString UInputTriggerRepeatedTap::GetDebugState() const
 {
-	return FString::Printf(TEXT("Repeated Taps:%d/%d"), NumberOfTapsSinceLastTrigger, NumberOfTapsWhichTriggerRepeat);
+	return FString::Printf(TEXT("Repeated Taps:%d/%d"), TapStartTimes.Num(), NumberOfTapsWhichTriggerRepeat);
 }
 
 void UInputTriggerPulse::ReceiveTriggerReinstanced_Implementation(const UInputTrigger* OldTrigger)

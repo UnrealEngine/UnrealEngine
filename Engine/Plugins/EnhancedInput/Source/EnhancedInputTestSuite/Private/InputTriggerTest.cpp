@@ -1228,34 +1228,90 @@ bool FInputTriggerRepeatedTapTest::RunTest(const FString& Parameters)
 		THEN(TestTrue(TEXT("RepeatedTap must opt into always-tick"), T->bShouldAlwaysTick));
 	}
 
-	TRIGGER_SUBTEST("Double tap: state stays Ongoing between taps and fires Triggered on the second press")
+	TRIGGER_SUBTEST("Double tap fires Triggered on the second press, before its release")
 	{
 		UInputTriggerRepeatedTap* T = GIVEN(ATrigger<UInputTriggerRepeatedTap>());
 		T->TapReleaseTimeThreshold = FrameTime * TapWindowFrames;
 		T->NumberOfTapsWhichTriggerRepeat = 2;
 		// RepeatDelay default (0.5s) is larger than this test's wall-clock span, so the
-		// "within valid repeat time range" check stays true throughout.
+		// press-to-press repeat window stays open throughout.
 
 		// First press: Ongoing (held, HeldDuration < threshold).
 		WHEN(TriggerGetsValue(true, FrameTime));
 		THEN(TriggerStateIs(ETriggerState::Ongoing));
 
-		// Release within the tap window: bHasSingleTap fires, counter increments to 1,
-		// State is forced to Ongoing by the NumberOfTapsSinceLastTrigger > 0 clause.
+		// Release within the tap window: the tap stays buffered and the pending sequence
+		// keeps the state Ongoing.
 		WHEN(TriggerGetsValue(false, FrameTime));
 		THEN(TriggerStateIs(ETriggerState::Ongoing));
 
 		// Key still up: value=0. Without the always-tick fix, the pipeline skips
 		// evaluation here and the action-level state collapses to None (firing Canceled).
-		// At the trigger level the NumberOfTapsSinceLastTrigger > 0 guard keeps us Ongoing.
+		// At the trigger level the buffered tap keeps us Ongoing.
 		WHEN(TriggerGetsValue(false, FrameTime));
 		THEN(TriggerStateIs(ETriggerState::Ongoing));
 
-		// Second press within the repeat window: NumberOfTapsSinceLastTrigger hits the
-		// repeat threshold and state flips to Triggered.
+		// The second press completes the sequence immediately: no release needed.
 		WHEN(TriggerGetsValue(true, FrameTime));
-		AND(TriggerGetsValue(false, FrameTime));
 		THEN(TriggerStateIs(ETriggerState::Triggered));
+
+		// Firing consumed the sequence: holding and then releasing the tap that fired stays
+		// quiet instead of reading as a new attempt (which would end in a spurious Canceled).
+		WHEN(TriggerGetsValue(true, FrameTime));
+		THEN(TriggerStateIs(ETriggerState::None));
+		WHEN(TriggerGetsValue(false, FrameTime));
+		THEN(TriggerStateIs(ETriggerState::None));
+
+		// A third quick tap starts a fresh sequence...
+		WHEN(TriggerGetsValue(true, FrameTime));
+		THEN(TriggerStateIs(ETriggerState::Ongoing));
+
+		// ...and a fourth completes it, firing again on its press.
+		WHEN(TriggerGetsValue(false, FrameTime));
+		AND(TriggerGetsValue(true, FrameTime));
+		THEN(TriggerStateIs(ETriggerState::Triggered));
+	}
+
+	TRIGGER_SUBTEST("Holding a tap past TapReleaseTimeThreshold cancels the pending sequence")
+	{
+		UInputTriggerRepeatedTap* T = GIVEN(ATrigger<UInputTriggerRepeatedTap>());
+		T->TapReleaseTimeThreshold = FrameTime * 2.5f;
+		T->NumberOfTapsWhichTriggerRepeat = 2;
+
+		WHEN(TriggerGetsValue(true, FrameTime));
+		AND(TriggerGetsValue(true, FrameTime));
+		THEN(TriggerStateIs(ETriggerState::Ongoing));
+
+		// Third held frame crosses the threshold (HeldDuration = 3 frames >= 2.5 frames).
+		WHEN(TriggerGetsValue(true, FrameTime));
+		THEN(TriggerStateIs(ETriggerState::None));
+
+		// The disqualified press didn't count as a tap, so the next press starts a fresh
+		// sequence instead of completing one.
+		WHEN(TriggerGetsValue(false, FrameTime));
+		AND(TriggerGetsValue(true, FrameTime));
+		THEN(TriggerStateIs(ETriggerState::Ongoing));
+	}
+
+	TRIGGER_SUBTEST("A press outside the repeat window starts a new sequence instead of triggering")
+	{
+		UInputTriggerRepeatedTap* T = GIVEN(ATrigger<UInputTriggerRepeatedTap>());
+		T->TapReleaseTimeThreshold = FrameTime * TapWindowFrames;
+		T->NumberOfTapsWhichTriggerRepeat = 2;
+		// Zero window: wall-clock time always advances between evaluations, so no two
+		// presses can ever chain.
+		T->RepeatDelay = 0.0;
+
+		WHEN(TriggerGetsValue(true, FrameTime));
+		THEN(TriggerStateIs(ETriggerState::Ongoing));
+
+		// The pending tap lapses, cancelling the sequence...
+		WHEN(TriggerGetsValue(false, FrameTime));
+		THEN(TriggerStateIs(ETriggerState::None));
+
+		// ...so the next press is tap one of a fresh sequence, not a completing tap.
+		WHEN(TriggerGetsValue(true, FrameTime));
+		THEN(TriggerStateIs(ETriggerState::Ongoing));
 	}
 
 	return true;
@@ -1316,13 +1372,20 @@ bool FInputIntegrationTriggerRepeatedTapTest::RunTest(const FString& Parameters)
 		}
 	}
 
-	TRIGGER_SUBTEST("Second press fires Triggered")
+	TRIGGER_SUBTEST("Second press fires Triggered on the press tick, before its release")
 	{
 		WHEN(AKeyIsActuated(Data, TestKey));
 		AND(InputIsTicked(Data, FrameTime));
-		AND(AKeyIsReleased(Data, TestKey));
+		THEN(PressingKeyTriggersAction(Data, TestAction));
+	}
+
+	TRIGGER_SUBTEST("Releasing the tap that fired completes without firing again")
+	{
+		WHEN(AKeyIsReleased(Data, TestKey));
 		AND(InputIsTicked(Data, FrameTime));
-		THEN(ReleasingKeyTriggersAction(Data, TestAction));
+		THEN(ReleasingKeyTriggersCompleted(Data, TestAction));
+		ANDALSO(!ReleasingKeyTriggersAction(Data, TestAction));
+		ANDALSO(!ReleasingKeyTriggersCanceled(Data, TestAction));
 	}
 
 	return true;

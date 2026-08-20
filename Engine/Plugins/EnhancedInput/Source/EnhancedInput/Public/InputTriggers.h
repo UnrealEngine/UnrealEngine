@@ -379,8 +379,13 @@ public:
 };
 
 /**
- * Fires the "Triggered" event upon a repeated taps of a key.
+ * Fires the "Triggered" event when a key is tapped NumberOfTapsWhichTriggerRepeat times in
+ * quick succession, firing on the press of the final tap rather than its release. Firing
+ * consumes the sequence, so another full set of taps is required to fire again. While a
+ * sequence of taps is pending the state stays Ongoing.
  * 
+ * Not pressing the button within the RepeatDelay window or holding a button down past TapReleaseTimeThreshold cancels it.
+ *
  * Note: You can use this trigger to easily make a "Double Tap" effect.
  */
 UCLASS(NotBlueprintable, MinimalAPI, meta = (DisplayName = "Repeated Tap"))
@@ -396,16 +401,9 @@ public:
 	UE_API UInputTriggerRepeatedTap();
 
 	/**
-	 * The max amount of time which can pass in between single taps that can pass and still be considered
-	 * a repeat tap. For example:
-	 *
-	 * -> Single Key Tap (the first tap)
-	 * --
-	 * -- ... Some time passes
-	 * --
-	 * -> Another single key tap (the second tap)
-	 *
-	 * -- if (time passed <= RepeatDelay) then trigger repeat tap
+	 * The max amount of time, in seconds, which can pass between the start of one tap and the
+	 * start of the next for them to count as the same repeat sequence. Measured press-to-press:
+	 * a press within RepeatDelay of the previous tap's press continues the sequence.
 	 */
 	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category="Trigger Settings", meta = (ClampMin = "0"))
 	double RepeatDelay = 0.5;
@@ -413,7 +411,8 @@ public:
 	/**
 	 * The number of taps in a row it takes for this to be considered triggered.
 	 *
-	 * Note: To create a "Double tap" trigger, this value should be 2.
+	 * Note: To create a "Double tap" trigger, this value should be 2. A value of 1 fires on
+	 * every press.
 	 */
 	UPROPERTY(EditAnywhere, Config, BlueprintReadWrite, Category="Trigger Settings", meta = (ClampMin = "1"))
 	int32 NumberOfTapsWhichTriggerRepeat = 2;
@@ -424,28 +423,11 @@ public:
 
 protected:
 	/**
-	 * This is the time at which we need to be <= on the next detection of a
-	 * tap in order to be considered a double tap.
-	 *
-	 * This is set to (FPlatform::Seconds() + RepeatDelay) whenever we detect a tap
+	 * Press timestamps (FPlatformTime::Seconds()) of the taps in the sequence being built,
+	 * oldest first. 
 	 */
 	UPROPERTY()
-	double RepeatTime = 0.0;
-
-	/**
-	 * Tracks the number of individual taps that have occurred since the last time we met
-	 */
-	UPROPERTY()
-	int32 NumberOfTapsSinceLastTrigger = 0;
-
-	/**
-	 * True once we've detected a single tap and are still within the repeat window, waiting for
-	 * the next tap. Keeps the trigger state Ongoing on idle frames between taps (the first tap
-	 * doesn't increment NumberOfTapsSinceLastTrigger, so we need a separate flag to represent
-	 * "a repeat sequence is in progress"). Cleared when the sequence triggers or is cancelled.
-	 */
-	UPROPERTY()
-	bool bAwaitingRepeatTap = false;
+	TArray<double> TapStartTimes;
 };
 
 /** UInputTriggerPulse
