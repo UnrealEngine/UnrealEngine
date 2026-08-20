@@ -215,6 +215,9 @@ namespace UE::ProxyTableEditor
 		void OnObjectsReplaced(const TMap<UObject*, UObject*>& ReplacementMap);
 		void OnObjectTransacted(UObject* InObject, const FTransactionObjectEvent& InTransactionObjectEvent);
 
+		/** Copies property bag values from RowDetails back to the underlying FProxyEntry. */
+		void WriteBackRowDetailsToEntry(UProxyRowDetails* RowDetails);
+
 		/** Details view */
 		TSharedPtr< class IDetailsView > DetailsView;
 
