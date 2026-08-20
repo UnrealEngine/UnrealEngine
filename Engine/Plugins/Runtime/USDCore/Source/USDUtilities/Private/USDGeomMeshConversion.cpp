@@ -1510,12 +1510,19 @@ namespace UE::UsdGeomMeshConversion::Private
 				CustomPrimvar.Data.Set<pxr::VtArray<pxr::GfVec2f>>(PrimvarFloat2);
 			}
 			else if (pxr::VtArray<pxr::GfVec3f> PrimvarFloat3;
-					 PrimvarType == pxr::SdfValueTypeNames->Float3Array && Primvar.Get(&(PrimvarFloat3), Options.TimeCode))
+					 (PrimvarType == pxr::SdfValueTypeNames->Float3Array
+					  || PrimvarType == pxr::SdfValueTypeNames->Color3fArray
+					  || PrimvarType == pxr::SdfValueTypeNames->Normal3fArray
+					  || PrimvarType == pxr::SdfValueTypeNames->Vector3fArray
+					  || PrimvarType == pxr::SdfValueTypeNames->Point3fArray)
+					 && Primvar.Get(&(PrimvarFloat3), Options.TimeCode))
 			{
 				CustomPrimvar.Data.Set<pxr::VtArray<pxr::GfVec3f>>(PrimvarFloat3);
 			}
 			else if (pxr::VtArray<pxr::GfVec4f> PrimvarFloat4;
-					 PrimvarType == pxr::SdfValueTypeNames->Float4Array && Primvar.Get(&(PrimvarFloat4), Options.TimeCode))
+					 (PrimvarType == pxr::SdfValueTypeNames->Float4Array
+					  || PrimvarType == pxr::SdfValueTypeNames->Color4fArray)
+					 && Primvar.Get(&(PrimvarFloat4), Options.TimeCode))
 			{
 				CustomPrimvar.Data.Set<pxr::VtArray<pxr::GfVec4f>>(PrimvarFloat4);
 			}
