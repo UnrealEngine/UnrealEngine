@@ -11,25 +11,21 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneParticleTemplate)
 
-
 DECLARE_CYCLE_STAT(TEXT("Particle Track Token Execute"), MovieSceneEval_ParticleTrack_TokenExecute, STATGROUP_MovieSceneEval);
 
 static UFXSystemComponent* GetFXSystemComponentFromObject(UObject* Object)
 {
-	// MovieSceneParticleTrack is Cascade-specific: narrow to UParticleSystemComponent so a Niagara
-	// component on the same actor doesn't get driven instead.
-	UClass* CascadePSCClass = FCascadeTypeLookup::GetParticleSystemComponentClass();
-	if (CascadePSCClass == nullptr)
+	if (UFXSystemComponent* FXSystemComponent = Cast<UFXSystemComponent>(Object))
 	{
-		return nullptr;
+		return FXSystemComponent;
 	}
-	if (Object && Object->IsA(CascadePSCClass))
-	{
-		return Cast<UFXSystemComponent>(Object);
-	}
+
 	if (AActor* Actor = Cast<AActor>(Object))
 	{
-		return Cast<UFXSystemComponent>(Actor->FindComponentByClass(CascadePSCClass));
+		if (UClass* CascadePSCClass = FCascadeTypeLookup::GetParticleSystemComponentClass())
+		{
+			return Cast<UFXSystemComponent>(Actor->FindComponentByClass(CascadePSCClass));
+		}
 	}
 	return nullptr;
 }
