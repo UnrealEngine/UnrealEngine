@@ -7,8 +7,10 @@
 #include "UAFStateTreeNodeContext.h"
 #include "Script/UAFRigVMComponent.h"
 #include "Logging/LogScopedVerbosityOverride.h"
+#include "Logging/StructuredLog.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimNodes/IUAFAnimNodeTimeline.h"
+#include "UAF/AnimNodes/UAFNullPoseNode.h"
 #include "UAF/AnimNodes/UAFSimpleTransitionNode.h"
 #include "UAF/AnimNodeCore/UAFGraphFactoryAssetAnimNodeFactory.h"
 #include "ObjectTrace.h"
@@ -248,10 +250,13 @@ FUAFAnimNodePtr  FUAFStateTreeNodeDesc::CreateInstance(FUAFAnimGraphUpdateContex
 	{
 		return MakeAnimNode<FUAFStateTreeNode>(Context, StateTree->StateTree);
 	}
-	else
-	{
-		return nullptr;
-	}
+
+	// The node has no state tree, and thus it can play nothing.
+	UE_LOGFMT(LogAnimation, Error,
+		"FUAFStateTreeNodeDesc: no state tree asset is set, so the node gives an empty pose. Host: '{Host}'",
+		("Host", GetNameSafe(Context.GetHostObject())));
+
+	return MakeAnimNode<FUAFNullPoseNode>(Context);
 }
 
 void* FUAFStateTreeNodeDesc::GetInterface(FUAFAnimNodeDescInterfaceId Id)

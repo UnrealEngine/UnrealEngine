@@ -2,6 +2,7 @@
 
 #include "UAF/AnimNodes/UAFBlendByBoolNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
+#include "UAF/AnimNodes/UAFNullPoseNode.h"
 #include "UAFAssetInstance.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFBlendByBoolNode)
@@ -99,7 +100,9 @@ FUAFAnimNodePtr FUAFBlendByBoolNodeDesc::CreateInstance(FUAFAnimGraphUpdateConte
 				return FalseNode.Get()->CreateInstance(Context);
 			}
 		}
-		return FUAFAnimNodePtr();
+
+		// The selected branch has no node.
+		return MakeAnimNode<FUAFNullPoseNode>(Context);
 	}
 
 	return MakeAnimNode<FUAFBlendByBoolNode>(Context, *this);

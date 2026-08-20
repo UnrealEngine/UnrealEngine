@@ -25,7 +25,11 @@ namespace UE::UAF
 	
 		virtual ~FUAFAnimNodeDesc() = default;
 
-		// Creates a new node instance based on the current node data
+		// Makes a new node instance from this node data.
+		//
+		// This function must always give a valid node. It must never return null, even when the data is
+		// incomplete or incorrect. Instead, return MakeAnimNode<FUAFNullPoseNode>(Context), and write a log
+		// message or fail an ensure if the condition is an error.
 		[[nodiscard]] UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const;
 
 		// Returns a pointer to the specified interface or nullptr if the interface is not supported by the current node data

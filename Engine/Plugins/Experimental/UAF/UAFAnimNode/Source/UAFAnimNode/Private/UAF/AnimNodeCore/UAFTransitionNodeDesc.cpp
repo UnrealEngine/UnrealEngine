@@ -8,7 +8,11 @@ namespace UE::UAF
 {
 	FUAFAnimNodePtr FUAFTransitionDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr Source, FUAFAnimNodePtr Target) const
 	{
+		// A subclass must implement this function. Reaching this code is an error in the program.
 		ensureMsgf(false, TEXT("FUAFTransitionDesc CreateInstance Unimplemented!!"));
-		return nullptr;
+
+		// CreateInstance should never return a null pointer, instead we return the target node directly.
+		// This is equivalent to a transition with a zero duration.
+		return Target;
 	}
 }

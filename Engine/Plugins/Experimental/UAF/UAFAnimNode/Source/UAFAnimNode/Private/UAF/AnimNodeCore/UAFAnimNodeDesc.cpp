@@ -2,13 +2,18 @@
 
 #include "UAF/AnimNodeCore/UAFAnimNodeDesc.h"
 
+#include "UAF/AnimNodes/UAFNullPoseNode.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFAnimNodeDesc)
 
 namespace UE::UAF
 {
 	FUAFAnimNodePtr FUAFAnimNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 	{
+		// A subclass must implement this function. Reaching this code is an error in the program.
 		ensureMsgf(false, TEXT("FUAFAnimNodeDesc::CreateInstance Unimplemented!!"));
-		return nullptr;
+
+		// CreateInstance should never return a null pointer, instead we should return a null pose.
+		return MakeAnimNode<FUAFNullPoseNode>(Context);
 	}
 }
