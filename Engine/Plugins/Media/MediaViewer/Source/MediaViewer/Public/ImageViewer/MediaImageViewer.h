@@ -403,11 +403,11 @@ public:
 	}
 
 	//~ Begin FNotifyHook
-	virtual void NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FProperty* InPropertyThatChanged) override;
+	MEDIAVIEWER_API virtual void NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FProperty* InPropertyThatChanged) override;
 	//~ End FNotifyHook
 
 	//~ Begin FGCObject
-	virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
+	MEDIAVIEWER_API virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
 	//~ End FGCObject
 
 protected:
