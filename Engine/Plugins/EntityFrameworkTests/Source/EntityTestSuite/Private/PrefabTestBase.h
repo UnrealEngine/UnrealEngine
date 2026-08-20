@@ -20,7 +20,6 @@ class FPrefabTestsBaseFixture : public FAutomationSpecBase
 public:
 	explicit FPrefabTestsBaseFixture(const FString& InName)
 	: FAutomationSpecBase(InName, false)
-	, bPreviousIDOEnableCVar(PreviousIDOCvarValues[0])
 	{
 	}
 
@@ -44,12 +43,6 @@ public:
 	TObjectPtr<verse::entity> ReloadedInstance2 = nullptr;
 	FString (*SaveFunc)(UObject&) = nullptr;
 	UObject* (*LoadFunc)(const FString&, const FString&) = nullptr;
-
-	static constexpr int32 IDOEnableCVarCount = 4;
-	static const TCHAR* IDOEnableCVarNames[IDOEnableCVarCount];
-
-	bool PreviousIDOCvarValues[IDOEnableCVarCount] = {0};
-	bool& bPreviousIDOEnableCVar;
 
 	TArray<UObject*> CreatedPrefabs;
 
