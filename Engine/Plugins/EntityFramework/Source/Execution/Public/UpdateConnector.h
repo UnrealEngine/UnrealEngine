@@ -37,13 +37,13 @@ struct FUpdateConnector
 	FUpdateConnector() = default;
 
 	FUpdateConnector(const FUpdateConnector& Other)
-		: UpdateNode(Other.UpdateNode), Object(Other.Object)
+		: UpdateNode(Other.UpdateNode), Object(Other.Object), SerialNumber(Other.SerialNumber)
 	{
 	}
 
 	FUpdateConnector(FUpdateConnector&& Other)
-		: UpdateNode(Other.UpdateNode), Object(Other.Object)
-	{		
+		: UpdateNode(Other.UpdateNode), Object(Other.Object), SerialNumber(Other.SerialNumber)
+	{
 		Other.Reset();
 	}
 
@@ -53,15 +53,17 @@ struct FUpdateConnector
 		{
 			UpdateNode = Other.UpdateNode;
 			Object = Other.Object;
+			SerialNumber = Other.SerialNumber;
 			Other.Reset();
 		}
 		return *this;
 	}
-	
+
 	FUpdateConnector& operator= (const FUpdateConnector& Other)
 	{
 		UpdateNode = Other.UpdateNode;
 		Object = Other.Object;
+		SerialNumber = Other.SerialNumber;
 		return *this;
 	}
 
@@ -70,6 +72,11 @@ struct FUpdateConnector
 		return UpdateNode != nullptr;
 	}
 
+	// True while the connected node's pool slot still belongs to the generation this connector was
+	// created against: a released (and possibly recycled) node is no longer live for this handle.
+	// Defined in ExecutionManager.h, it needs the full FUpdateNodeBase definition.
+	bool IsActive() const;
+
 	~FUpdateConnector()
 	{
 		//@todo-ec: Decide if we validate it's been successfully disconnected or if we auto-disconnect here
@@ -77,24 +84,25 @@ struct FUpdateConnector
 		ensureAlwaysMsgf(!IsConnected() || IsEngineExitRequested(), TEXT("A connector or a subscription is being destory but it is still connected!"));
 	}	
 		
-	bool operator== (const FUpdateConnector& Other) const	
+	bool operator== (const FUpdateConnector& Other) const
 	{
 		return UpdateNode == Other.UpdateNode &&
+			   SerialNumber == Other.SerialNumber &&
 			   Object == Other.Object;
 	}
 
 
 protected:
 
-	FUpdateConnector(FUpdateNodeBase& Node, UObject* InObject = nullptr)
-		: UpdateNode(&Node), Object(InObject)
-	{
-	}
+	// Defined in ExecutionManager.h: stamps SerialNumber from the node, which is only
+	// forward-declared here
+	FUpdateConnector(FUpdateNodeBase& Node, UObject* InObject = nullptr);
 
 	void Reset()
 	{
 		UpdateNode = nullptr;
 		Object.Reset();
+		SerialNumber = 0;
 	}
 
 
@@ -112,6 +120,8 @@ protected:
 
 	FUpdateNodeBase* UpdateNode = nullptr;
 	TWeakObjectPtr<UObject>		Object;
+	// Generation of UpdateNode's pool slot when this connector was created (see IsActive)
+	uint32						SerialNumber = 0;
 };
 
 struct FUpdateConnectorWeak : public FUpdateConnector

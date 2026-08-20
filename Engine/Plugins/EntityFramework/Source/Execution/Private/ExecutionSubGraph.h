@@ -25,6 +25,8 @@ struct FExecutionSubGraph
 	bool								bNeedReorder = false;
 	bool								bIsSignaled = false;
 	bool								bIsSignalable = false;
+	// The graph is currently running (re-entrancy guard for graph links, see RunLinkedGraph)
+	bool								bIsRunning = false;
 	// UpdateNodeList not yet materialised; nodes accumulating before connecting to the main graph
 	bool								bStaging = false;
 	uint32								NumberOfNodes = 0;

@@ -27,6 +27,7 @@ enum class EExecCaptureEvent : uint8
 	ContinueEnd            = 11,
 	NodeExeStart           = 12,
 	NodeExeEnd             = 13,
+	RegisterGraphLink      = 14,
 };
 
 // Attached to FExecutionManager::CaptureRecorder. Writes a snapshot of
@@ -51,7 +52,8 @@ public:
 	void OnRegisterSyncNode(FName Name, bool bSignalable, const FUpdateDependencies& Deps, const FUpdateConnector& Connector);
 	void OnRegisterFunction(FName Name, const FUpdateDependencies& Deps, float Interval, const FUpdateConnector& Connector);
 	void OnRegisterObjectFunction(FName Name, const FUpdateDependencies& Deps, float Interval, uint8 MaxThreadWidth, const FUpdateConnector& Connector);
-	void OnRegisterContinuation(FName Name, const FUpdateDependencies& Deps, const FUpdateConnector& Connector);
+	void OnRegisterContinuation(FName Name, bool bStandAlone, const FUpdateDependencies& Deps, const FUpdateConnector& Connector);
+	void OnRegisterGraphLink(FName Name, const FUpdateConnector& LinkedContinuation, const FUpdateDependencies& Deps, const FUpdateConnector& Connector);
 	void OnUnregister(const FUpdateConnector& Connector);
 	void OnRunAfter(const FUpdateConnector& Node, const FUpdateConnector& After);
 	void OnRunBefore(const FUpdateConnector& Node, const FUpdateConnector& Before);
@@ -70,7 +72,7 @@ private:
 	// via "friend class FExecutionCaptureRecorder" in UpdateConnector.h.
 	static uint32 NodeIdOf(const FUpdateConnector& C);
 	static void   SerializeDepIds(FArchive& Ar, const FUpdateDependencies& Deps,
-	                               TArray<uint32>& OutRunAfter, TArray<uint32>& OutRunBefore, TArray<uint32>& OutSignalables);
+	                               TArray<uint32>& OutRunAfter, TArray<uint32>& OutRunBefore, TArray<uint32>& OutSignaling, TArray<uint32>& OutSignaledBy);
 	static void   WriteDeps(FArchive& Ar, const FUpdateDependencies& Deps);
 	static void   WriteEventType(FArchive& Ar, EExecCaptureEvent Type);
 
@@ -104,7 +106,11 @@ class UExecCaptureReplayProxy;
 // Object-update nodes get a UExecCaptureReplayProxy instance so their windows
 // drain from a real object update. Sync and continuation nodes have no
 // callbacks and run no user code, so their captured windows carry no events;
-// the divergence report ignores event-less leftover windows.
+// the divergence report ignores event-less leftover windows. Graph links are
+// re-registered against their captured target and also run no user code, but
+// their windows are not empty: they nest the linked graph's node windows, and
+// events directly inside them are machine generated, so the player drops them
+// (the replayed link run regenerates them).
 class FExecutionCapturePlayer
 {
 public:
@@ -123,7 +129,8 @@ private:
 	{
 		TArray<uint32> RunAfter;
 		TArray<uint32> RunBefore;
-		TArray<uint32> Signalables;
+		TArray<uint32> Signaling;
+		TArray<uint32> SignaledBy;
 	};
 
 	// Snapshot record for one node
@@ -135,6 +142,8 @@ private:
 		FSerializedDeps  Deps;
 		bool             bSignalable    = false;
 		bool             bIsSignalable  = false;
+		bool             bStandAlone    = false;	// continuations only
+		uint32           LinkedNodeId   = static_cast<uint32>(INDEX_NONE);	// graph links only
 		float            Interval       = 0.0f;
 		uint8            MaxThreadWidth = 1;
 	};
@@ -149,10 +158,11 @@ private:
 		float             Interval       = 0.0f;
 		uint8             MaxThreadWidth = 1;
 		bool              bSignalable    = false;
+		bool              bStandAlone    = false;	// RegisterContinuation
 		uint32            OutNodeId      = 0;
 		// Single-node events (Unregister, Signal, RunAfter/Before, NodeExeStart/End)
 		uint32            NodeId         = 0;
-		uint32            OtherNodeId    = 0;	// second node for RunAfter/RunBefore
+		uint32            OtherNodeId    = 0;	// second node for RunAfter/RunBefore, linked continuation for RegisterGraphLink
 		// Execute / Continue
 		float             DT             = 0.0f;
 		// Sequence validation
@@ -218,6 +228,9 @@ private:
 	// class members.
 	static void ReadDeps(FArchive& Ar, FSerializedDeps& Out);
 	static void ReadEventRecord(FArchive& Ar, FEventRecord& Event);
+
+	// Needs friend access to FUpdateConnector::UpdateNode.
+	static bool IsStandAloneContinuation(const FUpdateConnector* Connector);
 };
 
 #endif // UE_ENABLE_EXECUTIONMANAGER_CAPTURE

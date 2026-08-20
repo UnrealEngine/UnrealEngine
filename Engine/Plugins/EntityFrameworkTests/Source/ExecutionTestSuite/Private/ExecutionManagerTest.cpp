@@ -379,69 +379,430 @@ namespace FExecutionManagerTest
 			});
 		});
 
-		Describe("InGraphSignalable", [this]()
+		Describe("SignalPropagation", [this]()
 		{
 			It("Taken", [this]()
 			{
 				EXECUTION_MANAGER_TEST_HARNESS
-				// 1 ---(signalable)---> 2
+				// S ---(signal)---> 2, with 1 -> 2 ordering in the same graph
 				FUpdateDependencies Deps;
 				int  ExecutionOrder = 1;
 				int  Func1Order = 0;
 				int  Func2Order = 0;
 
-				FUpdateConnector Connector2 = ExecutionManager->RegisterFunction([&](float DT)
-					{
-						Func2Order = ExecutionOrder++;
-					}, Deps);
+				FUpdateConnector SyncConnector = ExecutionManager->RegisterSyncNode("SignalSource", true, Deps);
 
-				Deps.Signalables.Add(Connector2);
 				FUpdateConnector Connector1 = ExecutionManager->RegisterFunction([&](float DT)
-					{
-						ExecutionManager->Signal(Connector2);
-						Func1Order = ExecutionOrder++;
-					}, Deps);
+				{
+					Func1Order = ExecutionOrder++;
+				}, Deps);
 
+				Deps.RunAfter.Add(Connector1);
+				Deps.SignaledBy.Add(SyncConnector);
+				FUpdateConnector Connector2 = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					Func2Order = ExecutionOrder++;
+				}, Deps);
 
+				// 1st run builds the graphs, function2 is gated by its signal source and skipped
 				ExecutionManager->Execute();
 
 				ENTITY_TEST_EQUAL(TEXT("Expecting function1 to be executed 1st"), Func1Order, 1);
-				ENTITY_TEST_EQUAL(TEXT("Expecting function2 to be executed 2nd"), Func2Order, 2);
+				ENTITY_TEST_EQUAL(TEXT("Function2 should not be executed"), Func2Order, 0);
+
+				// Signaling the source propagates to function2 which runs on the next execution
+				ExecutionManager->Signal(SyncConnector);
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting function1 to be executed again"), Func1Order, 2);
+				ENTITY_TEST_EQUAL(TEXT("Expecting function2 to be executed after function1"), Func2Order, 3);
 
 				ExecutionManager->Unregister(Connector1);
 				ExecutionManager->Unregister(Connector2);
+				ExecutionManager->Unregister(SyncConnector);
 			});
 
 			It("NotTaken", [this]()
 			{
 				EXECUTION_MANAGER_TEST_HARNESS
-				// 1 -> 2
+				// S ---(signal)---> 2, with 1 -> 2 ordering in the same graph, the source is never signaled
 				FUpdateDependencies Deps;
 				int  ExecutionOrder = 1;
 				int  Func1Order = 0;
 				int  Func2Order = 0;
 
-				FUpdateConnector Connector2 = ExecutionManager->RegisterFunction([&](float DT)
-					{
-						Func2Order = ExecutionOrder++;
-					}, Deps);
+				FUpdateConnector SyncConnector = ExecutionManager->RegisterSyncNode("SignalSource", true, Deps);
 
-				Deps.Signalables.Add(Connector2);
 				FUpdateConnector Connector1 = ExecutionManager->RegisterFunction([&](float DT)
-					{
-						//ExecutionManager->Signal(Connector2);
-						Func1Order = ExecutionOrder++;
-					}, Deps);
+				{
+					Func1Order = ExecutionOrder++;
+				}, Deps);
 
+				Deps.RunAfter.Add(Connector1);
+				Deps.SignaledBy.Add(SyncConnector);
+				FUpdateConnector Connector2 = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					Func2Order = ExecutionOrder++;
+				}, Deps);
 
 				ExecutionManager->Execute();
+				ExecutionManager->Execute();
 
-				ENTITY_TEST_EQUAL(TEXT("Expecting function1 to be executed 1st"), Func1Order, 1);
-				ENTITY_TEST_EQUAL(TEXT("Expecting function2 to not be executed"), Func2Order, 0);
+				ENTITY_TEST_EQUAL(TEXT("Expecting function1 to be executed twice"), Func1Order, 2);
+				ENTITY_TEST_EQUAL(TEXT("Function2 should not be executed"), Func2Order, 0);
 
 				ExecutionManager->Unregister(Connector1);
 				ExecutionManager->Unregister(Connector2);
+				ExecutionManager->Unregister(SyncConnector);
+			});
 
+			It("AcrossGraphs", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				// Graph A: 1 -> S, the source is raised during function1's first update
+				// Graph B: 2, gated by S through a signal propagation dependency only
+				FUpdateDependencies Deps;
+				int  ExecutionOrder = 1;
+				int  Func1Order = 0;
+				int  Func2Order = 0;
+
+				FUpdateConnector SyncConnector;
+
+				FUpdateConnector Connector1 = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					if (Func1Order == 0)
+					{
+						ExecutionManager->Signal(SyncConnector);
+					}
+					Func1Order = ExecutionOrder++;
+				}, Deps);
+
+				Deps.RunAfter.Add(Connector1);
+				SyncConnector = ExecutionManager->RegisterSyncNode("SignalSource", true, Deps);
+
+				Deps.Clear();
+				Deps.SignaledBy.Add(SyncConnector);
+				FUpdateConnector Connector2 = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					Func2Order = ExecutionOrder++;
+				}, Deps);
+
+				// The signal raised in graph A propagates to function2 in graph B, which runs exactly once
+				ExecutionManager->Execute();
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting function1's second run to carry order stamp 3"), Func1Order, 3);
+				ENTITY_TEST_EQUAL(TEXT("Expecting function2's single run to carry order stamp 2"), Func2Order, 2);
+
+				ExecutionManager->Unregister(Connector1);
+				ExecutionManager->Unregister(Connector2);
+				ExecutionManager->Unregister(SyncConnector);
+			});
+
+			It("OnlyTheSignaledHeadReadsSignaled", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				// Two signalable heads sharing a graph: the graph-level signaled flag must not
+				// leak one head's signal to the other, IsSignaled reads the node's own bit
+				FUpdateDependencies Deps;
+				int  JoinRunCount = 0;
+
+				FUpdateConnector SyncA = ExecutionManager->RegisterSyncNode("HeadA", true, Deps);
+				FUpdateConnector SyncB = ExecutionManager->RegisterSyncNode("HeadB", true, Deps);
+
+				Deps.RunAfter.Add(SyncA);
+				Deps.RunAfter.Add(SyncB);
+				FUpdateConnector Join = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					JoinRunCount++;
+				}, Deps);
+
+				ExecutionManager->Execute();
+
+				ExecutionManager->Signal(SyncA);
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting the signaled head to read signaled"), ExecutionManager->IsSignaled(SyncA), true);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the unsignaled head to not read signaled"), ExecutionManager->IsSignaled(SyncB), false);
+
+				ExecutionManager->Unregister(SyncA);
+				ExecutionManager->Unregister(SyncB);
+				ExecutionManager->Unregister(Join);
+			});
+
+			It("MixedPredecessorsClassifyUnconditional", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				// A node with any unconditional in-graph predecessor is unconditional, whatever
+				// order the predecessor set iterates in. Several instances with distinct
+				// unconditional predecessors so a classification that depends on set order
+				// cannot get lucky on every one of them.
+				constexpr int32 NumTargets = 6;
+				FUpdateDependencies Deps;
+				int  TargetRunCounts[NumTargets] = {};
+
+				FUpdateConnector Source = ExecutionManager->RegisterSyncNode("Source", true, Deps);
+
+				FUpdateConnector Unconditional[NumTargets];
+				FUpdateConnector Targets[NumTargets];
+				for (int32 i = 0; i < NumTargets; ++i)
+				{
+					Deps.Clear();
+					Unconditional[i] = ExecutionManager->RegisterFunction([](float DT)
+					{
+					}, Deps);
+
+					Deps.Clear();
+					Deps.RunAfter.Add(Source);
+					Deps.RunAfter.Add(Unconditional[i]);
+					Targets[i] = ExecutionManager->RegisterFunction([&TargetRunCounts, i](float DT)
+					{
+						TargetRunCounts[i]++;
+					}, Deps);
+				}
+
+				ExecutionManager->Execute();
+
+				for (int32 i = 0; i < NumTargets; ++i)
+				{
+					ENTITY_TEST_EQUAL(TEXT("Expecting a target with an unconditional predecessor to run unconditionally"), TargetRunCounts[i], 1);
+				}
+
+				ExecutionManager->Unregister(Source);
+				for (int32 i = 0; i < NumTargets; ++i)
+				{
+					ExecutionManager->Unregister(Unconditional[i]);
+					ExecutionManager->Unregister(Targets[i]);
+				}
+			});
+
+			It("ChainedThroughGates", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				// S ---(signal)---> M ---(signal)---> T ---(signal)---> F, all living in separate graphs
+				FUpdateDependencies Deps;
+				int  ExecutionOrder = 1;
+				int  FuncMOrder = 0;
+				int  FuncFOrder = 0;
+
+				FUpdateConnector SourceConnector = ExecutionManager->RegisterSyncNode("SignalSource", true, Deps);
+				FUpdateConnector RelayConnector = ExecutionManager->RegisterSyncNode("SignalRelay", true, Deps);
+
+				// The middle node relays the source's signal onward to the relay connector
+				Deps.SignaledBy.Add(SourceConnector);
+				Deps.Signaling.Add(RelayConnector);
+				FUpdateConnector ConnectorM = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					FuncMOrder = ExecutionOrder++;
+				}, Deps);
+
+				Deps.Clear();
+				Deps.SignaledBy.Add(RelayConnector);
+				FUpdateConnector ConnectorF = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					FuncFOrder = ExecutionOrder++;
+				}, Deps);
+
+				// 1st run builds the graphs, nothing is signaled
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_EQUAL(TEXT("FunctionM should not be executed"), FuncMOrder, 0);
+				ENTITY_TEST_EQUAL(TEXT("FunctionF should not be executed"), FuncFOrder, 0);
+
+				// The signal chains from the source through the gated middle node to the final consumer
+				ExecutionManager->Signal(SourceConnector);
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_TRUE(TEXT("Expecting functionM to be executed"), FuncMOrder != 0);
+				ENTITY_TEST_TRUE(TEXT("Expecting functionF to be executed"), FuncFOrder != 0);
+
+				ExecutionManager->Unregister(ConnectorM);
+				ExecutionManager->Unregister(ConnectorF);
+				ExecutionManager->Unregister(SourceConnector);
+				ExecutionManager->Unregister(RelayConnector);
+			});
+
+			It("DeferredToNextContinue", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				// S ---(signal)---> F2, F2 anchored behind a continuation in a host graph: F1 -> C1 -> F2
+				FUpdateDependencies Deps;
+				int  ExecutionOrder = 1;
+				int  Func1Order = 0;
+				int  Func2Order = 0;
+
+				FUpdateConnector SourceConnector = ExecutionManager->RegisterSyncNode("SignalSource", true, Deps);
+
+				FUpdateConnector Continuation1 = ExecutionManager->RegisterContinuation("Cont1", Deps);
+
+				Deps.RunBefore.Add(Continuation1);
+				FUpdateConnector Connector1 = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					Func1Order = ExecutionOrder++;
+				}, Deps);
+
+				Deps.Clear();
+				Deps.RunAfter.Add(Continuation1);
+				Deps.SignaledBy.Add(SourceConnector);
+				FUpdateConnector Connector2 = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					Func2Order = ExecutionOrder++;
+				}, Deps);
+
+				// Frame 1: a signal raised before the continue point is consumed in the same frame
+				ExecutionManager->Signal(SourceConnector);
+				ExecutionManager->Execute();
+				ExecutionManager->Continue(Continuation1);
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting function2 to consume the signal at the frame's continue"), Func2Order, 2);
+
+				// Frame 2: no signal, the gated node is skipped by the continue
+				ExecutionManager->Execute();
+				ExecutionManager->Continue(Continuation1);
+
+				ENTITY_TEST_EQUAL(TEXT("Function2 should not be executed without a signal"), Func2Order, 2);
+
+				// Signal raised after this frame's continue point already ran
+				ExecutionManager->Signal(SourceConnector);
+
+				ENTITY_TEST_EQUAL(TEXT("Function2 should not be executed on the signal alone"), Func2Order, 2);
+
+				// Frame 3: the late signal is not consumed at the frame start, only at the continue point
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_EQUAL(TEXT("Function2 should not be executed at the frame start"), Func2Order, 2);
+
+				ExecutionManager->Continue(Continuation1);
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting function2 to consume the late signal on the next frame's continue"), Func2Order, 5);
+
+				ExecutionManager->Unregister(Connector1);
+				ExecutionManager->Unregister(Connector2);
+				ExecutionManager->Unregister(SourceConnector);
+				ExecutionManager->Unregister(Continuation1);
+			});
+
+			It("KeptWhenRaisedPastTheConsumePoint", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				// S ---(signal)---> F2, F2 gated in a host graph: C1 -> {F2, F3}. F3 runs after F2's
+				// consume point and raises the signal mid-run: the signal missed this frame's check,
+				// so it must be kept and consumed at the next frame's window run.
+				FUpdateDependencies Deps;
+				int  ExecutionOrder = 1;
+				int  Func2Order = 0;
+				int  Func3Order = 0;
+				bool bRaiseSignal = true;
+
+				FUpdateConnector SourceConnector = ExecutionManager->RegisterSyncNode("SignalSource", true, Deps);
+
+				FUpdateConnector Continuation1 = ExecutionManager->RegisterContinuation("Cont1", Deps);
+
+				Deps.RunAfter.Add(Continuation1);
+				Deps.SignaledBy.Add(SourceConnector);
+				FUpdateConnector Connector2 = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					Func2Order = ExecutionOrder++;
+				}, Deps);
+
+				Deps.Clear();
+				Deps.RunAfter.Add(Continuation1);
+				FUpdateConnector Connector3 = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					Func3Order = ExecutionOrder++;
+					if (bRaiseSignal)
+					{
+						ExecutionManager->Signal(SourceConnector);
+					}
+				}, Deps);
+
+				// Frame 1: the signal is raised from F3, after F2's consume point already ran
+				ExecutionManager->Execute();
+				ExecutionManager->Continue(Continuation1);
+
+				ENTITY_TEST_EQUAL(TEXT("Function3 should have executed and raised the signal"), Func3Order, 1);
+				ENTITY_TEST_EQUAL(TEXT("Function2 should not consume a signal raised past its consume point in the same frame"), Func2Order, 0);
+
+				// Frame 2: the kept signal is consumed at the next frame's window run
+				bRaiseSignal = false;
+				ExecutionManager->Execute();
+				ExecutionManager->Continue(Continuation1);
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting function2 to consume the kept signal at the next frame's window run"), Func2Order, 2);
+
+				ExecutionManager->Unregister(Connector2);
+				ExecutionManager->Unregister(Connector3);
+				ExecutionManager->Unregister(SourceConnector);
+				ExecutionManager->Unregister(Continuation1);
+			});
+
+			It("ReSignalDuringOwnRunIsKeptForTheNextFrame", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				// Signalable graph: S2 -> F3. F3 re-raises S2's signal during the graph's own run,
+				// after S2's consume point: the re-signal must queue the graph again next frame.
+				FUpdateDependencies Deps;
+				int  Func3RunCount = 0;
+				bool bRaiseSignal = true;
+
+				FUpdateConnector SourceConnector = ExecutionManager->RegisterSyncNode("SignalSource", true, Deps);
+
+				Deps.RunAfter.Add(SourceConnector);
+				FUpdateConnector Connector3 = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					Func3RunCount++;
+					if (bRaiseSignal)
+					{
+						bRaiseSignal = false;
+						ExecutionManager->Signal(SourceConnector);
+					}
+				}, Deps);
+
+				// Frame 1: the graph runs from the external signal; F3 re-signals mid-run
+				ExecutionManager->Signal(SourceConnector);
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_EQUAL(TEXT("Function3 should have executed on the first signal"), Func3RunCount, 1);
+
+				// Frame 2: the re-signal was raised past S2's consume point and must have been kept
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting the re-signal to run the graph again at the next frame"), Func3RunCount, 2);
+
+				ExecutionManager->Unregister(Connector3);
+				ExecutionManager->Unregister(SourceConnector);
+			});
+
+			It("DeliveredToAConsumerRegisteredTheSameFrame", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				// S is placed; F2 registers gated by S and is signaled in the same frame, before its
+				// placement: the signal must be delivered at F2's first opportunity to run.
+				FUpdateDependencies Deps;
+				int  Func2RunCount = 0;
+
+				FUpdateConnector SourceConnector = ExecutionManager->RegisterSyncNode("SignalSource", true, Deps);
+
+				// Settle: place the source
+				ExecutionManager->Execute();
+
+				Deps.SignaledBy.Add(SourceConnector);
+				FUpdateConnector Connector2 = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					Func2RunCount++;
+				}, Deps);
+
+				// The consumer is not placed yet; the signal propagates through S and must be kept
+				ExecutionManager->Signal(SourceConnector);
+
+				ENTITY_TEST_EQUAL(TEXT("Function2 should not run before its placement"), Func2RunCount, 0);
+
+				// Next frame places the consumer; the kept signal is consumed at its first run
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting function2 to consume the signal at its first execute"), Func2RunCount, 1);
+
+				ExecutionManager->Unregister(Connector2);
+				ExecutionManager->Unregister(SourceConnector);
 			});
 		});
 
@@ -737,6 +1098,66 @@ namespace FExecutionManagerTest
 					ExecutionManager->Unregister(SyncC);
 					ExecutionManager->Unregister(Connector);
 
+				});
+
+			It("GainedSignalSourceGatesAPlacedTarget", [this]()
+				{
+					// The reclassification gap only exists on the incremental insert path: the
+					// legacy path dirties every subgraph on any registration, and the resulting
+					// full rebuild reclassifies the target as a side effect. bIncrementalInsert is
+					// set from the cvar at manager construction, so set it before the harness.
+					IConsoleVariable* IncrementalInsertsCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("EntityFrameWork.Execution.IncrementalNodeInserts"));
+					ENTITY_TEST_NOT_NULL(TEXT("IncrementalNodeInserts cvar must exist"), IncrementalInsertsCVar);
+					if (!IncrementalInsertsCVar)
+					{
+						return;
+					}
+					const int32 SavedIncrementalInserts = IncrementalInsertsCVar->GetInt();
+					IncrementalInsertsCVar->Set(1);
+					ON_SCOPE_EXIT{ IncrementalInsertsCVar->Set(SavedIncrementalInserts); };
+
+					EXECUTION_MANAGER_TEST_HARNESS
+					// K -> T live in their own graph, away from the root graph: a newly registered
+					// signal source stages alone, and the staging sweep dirties (and thereby
+					// reclassifies) the root graph, which would hide the transition for a
+					// root-graph target. A source registering with Signaling={T} must gate the
+					// already-placed T immediately: from then on T only runs when signaled.
+					FUpdateDependencies Deps;
+					int  FuncKRunCount = 0;
+					int  TargetRunCount = 0;
+
+					FUpdateConnector ConnectorK = ExecutionManager->RegisterFunction([&](float DT)
+						{
+							FuncKRunCount++;
+						}, Deps);
+
+					Deps.RunAfter.Add(ConnectorK);
+					FUpdateConnector Target = ExecutionManager->RegisterFunction([&](float DT)
+						{
+							TargetRunCount++;
+						}, Deps);
+
+					ExecutionManager->Execute();
+
+					ENTITY_TEST_EQUAL(TEXT("Expecting the target to run unconditionally before it has a signal source"), TargetRunCount, 1);
+
+					Deps.Clear();
+					Deps.Signaling.Add(Target);
+					FUpdateConnector Source = ExecutionManager->RegisterSyncNode("Source", true, Deps);
+
+					ExecutionManager->Execute();
+
+					ENTITY_TEST_EQUAL(TEXT("Expecting the target's graph to keep running for its other nodes"), FuncKRunCount, 2);
+					ENTITY_TEST_EQUAL(TEXT("Expecting the target to be signal gated as soon as it gains a signal source"), TargetRunCount, 1);
+
+					ExecutionManager->Signal(Source);
+					ExecutionManager->Execute();
+
+					ENTITY_TEST_EQUAL(TEXT("Expecting the gated target to run when its source is signaled"), TargetRunCount, 2);
+
+					ExecutionManager->Unregister(ConnectorK);
+					ExecutionManager->Unregister(Target);
+					ExecutionManager->Unregister(Source);
 				});
 		});
 
@@ -2774,6 +3195,365 @@ namespace FExecutionManagerTest
 				ExecutionManager->Unregister(Continuation11);
 				ExecutionManager->Unregister(Continuation21);
 			});
+
+			It("StandAloneContinuation", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				FUpdateDependencies Deps;
+				int  ExecutionOrder = 1;
+				int  Func2Order = 0;
+
+				// S: signal source in its own graph
+				// Stand alone graph: C1 -> F2, F2 gated by S through a signal propagation dependency
+				FUpdateConnector SyncConnector = ExecutionManager->RegisterSyncNode("SignalSource", true, Deps);
+
+				FUpdateConnector Continuation1 = ExecutionManager->RegisterContinuation("Cont1", Deps, /*bStandAlone*/true);
+
+				Deps.RunAfter.Add(Continuation1);
+				Deps.SignaledBy.Add(SyncConnector);
+				FUpdateConnector Connector2 = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					Func2Order = ExecutionOrder++;
+				}, Deps);
+
+				// 1st run suspends the stand alone graph on its continuation
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_EQUAL(TEXT("Function2 should not be executed"), Func2Order, 0);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the suspended continuation to be continuable"), ExecutionManager->CanBeContinued(Continuation1), true);
+
+				ExecutionManager->Signal(SyncConnector);
+				ExecutionManager->Continue(Continuation1);
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting function2 to be executed on continue after the signal"), Func2Order, 1);
+
+				// The stand alone graph is not suspended anymore but can be entered again at any time
+				ENTITY_TEST_EQUAL(TEXT("Expecting the stand alone continuation to be continuable on a not suspended graph"), ExecutionManager->CanBeContinued(Continuation1), true);
+
+				ExecutionManager->Continue(Continuation1);
+
+				ENTITY_TEST_EQUAL(TEXT("Function2 should not have run again without a new signal"), Func2Order, 1);
+
+				// Signal and enter the stand alone graph again mid frame
+				ExecutionManager->Signal(SyncConnector);
+				ExecutionManager->Continue(Continuation1);
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting function2 to be executed again"), Func2Order, 2);
+
+				ExecutionManager->Unregister(SyncConnector);
+				ExecutionManager->Unregister(Connector2);
+				ExecutionManager->Unregister(Continuation1);
+			});
+
+			It("ContinueOnANotRanGraphWithoutOptIn", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				FUpdateDependencies Deps;
+				int  ExecutionOrder = 1;
+				int  Func1Order = 0;
+				int  Func2Order = 0;
+
+				// F1 -> C1 -> F2, the continuation does not opt into starting the graph
+				FUpdateConnector Continuation1 = ExecutionManager->RegisterContinuation("Cont1", Deps);
+
+				Deps.RunBefore.Add(Continuation1);
+				FUpdateConnector Connector1 = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					Func1Order = ExecutionOrder++;
+				}, Deps);
+
+				Deps.Clear();
+				Deps.RunAfter.Add(Continuation1);
+				FUpdateConnector Connector2 = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					Func2Order = ExecutionOrder++;
+				}, Deps);
+
+				// 1st run is normal
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting function1 to be executed 1st"), Func1Order, 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the suspended continuation to be continuable"), ExecutionManager->CanBeContinued(Continuation1), true);
+
+				ExecutionManager->Continue(Continuation1);
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting function2 to be executed 2nd"), Func2Order, 2);
+
+				// The graph has fully ran and is not suspended anymore, a non flagged continuation can not enter it
+				ENTITY_TEST_EQUAL(TEXT("Expecting the continuation to not be continuable on a not ran graph"), ExecutionManager->CanBeContinued(Continuation1), false);
+
+				ExecutionManager->Unregister(Connector1);
+				ExecutionManager->Unregister(Connector2);
+				ExecutionManager->Unregister(Continuation1);
+			});
+
+			It("StandAloneContinuationAcrossFrames", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				FUpdateDependencies Deps;
+				int  ExecutionOrder = 1;
+				int  Func2Order = 0;
+
+				// S: signal source in its own graph
+				// Stand alone graph: C1 -> F2, F2 gated by S through a signal propagation dependency
+				FUpdateConnector SyncConnector = ExecutionManager->RegisterSyncNode("SignalSource", true, Deps);
+
+				FUpdateConnector Continuation1 = ExecutionManager->RegisterContinuation("Cont1", Deps, /*bStandAlone*/true);
+
+				Deps.RunAfter.Add(Continuation1);
+				Deps.SignaledBy.Add(SyncConnector);
+				FUpdateConnector Connector2 = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					Func2Order = ExecutionOrder++;
+				}, Deps);
+
+				// Frame 1: the graph suspends on its continuation, both continue points run without a signal
+				ExecutionManager->Execute();
+				ExecutionManager->Continue(Continuation1);
+				ExecutionManager->Continue(Continuation1);
+
+				ENTITY_TEST_EQUAL(TEXT("Function2 should not be executed without a signal"), Func2Order, 0);
+
+				// Signal raised after the frame's last continue point
+				ExecutionManager->Signal(SyncConnector);
+
+				// Frame 2: the frame start does not enter the stand alone graph, the pending signal must survive
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_EQUAL(TEXT("Function2 should not be executed at the frame start"), Func2Order, 0);
+
+				// The late signal is consumed at the next frame's first continue point
+				ExecutionManager->Continue(Continuation1);
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting function2 to consume the late signal on the next frame's continue"), Func2Order, 1);
+
+				// The second continue point of frame 2 has nothing left to consume
+				ExecutionManager->Continue(Continuation1);
+
+				ENTITY_TEST_EQUAL(TEXT("Function2 should not have run again without a new signal"), Func2Order, 1);
+
+				ExecutionManager->Unregister(SyncConnector);
+				ExecutionManager->Unregister(Connector2);
+				ExecutionManager->Unregister(Continuation1);
+			});
+		});
+
+		Describe("GraphLinks", [this]()
+		{
+			It("AutoContinueLinkedGraph", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				FUpdateDependencies Deps;
+				int  ExecutionOrder = 1;
+				int  Func1Order = 0;
+				int  Func2Order = 0;
+				int  Func3Order = 0;
+
+				// Stand alone graph: C1 -> F2; host graph: F1 -> Link(C1)
+				FUpdateConnector Continuation1 = ExecutionManager->RegisterContinuation("Cont1", Deps, /*bStandAlone*/true);
+
+				Deps.RunAfter.Add(Continuation1);
+				FUpdateConnector Connector2 = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					Func2Order = ExecutionOrder++;
+				}, Deps);
+
+				Deps.Clear();
+				FUpdateConnector Connector1 = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					Func1Order = ExecutionOrder++;
+				}, Deps);
+
+				Deps.RunAfter.Add(Connector1);
+				FUpdateConnector Link = ExecutionManager->RegisterGraphLink("Link1", Continuation1, Deps);
+
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting function1 to be executed 1st"), Func1Order, 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the linked graph to be executed 2nd"), Func2Order, 2);
+
+				// The linked graph stays independently continuable
+				ExecutionManager->Continue(Continuation1);
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting function2 to be executed again"), Func2Order, 3);
+
+				// Registering a new node forces a graph rebuild, the link must survive it and fire again
+				Deps.Clear();
+				FUpdateConnector Connector3 = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					Func3Order = ExecutionOrder++;
+				}, Deps);
+
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting function1 to be executed again after the rebuild"), Func1Order, 4);
+				ENTITY_TEST_EQUAL(TEXT("Expecting the linked graph to be executed again after the rebuild"), Func2Order, 5);
+				ENTITY_TEST_TRUE(TEXT("Expecting function3 to be executed"), Func3Order != 0);
+
+				// The link goes first: unregistering its anchor nodes while it is still scheduled
+				// is a teardown-order bug (ensure'd in Unregister)
+				ExecutionManager->Unregister(Link);
+				ExecutionManager->Unregister(Connector1);
+				ExecutionManager->Unregister(Connector2);
+				ExecutionManager->Unregister(Connector3);
+				ExecutionManager->Unregister(Continuation1);
+			});
+
+			It("EmptyWindowWithAGraphLinkIsSkippable", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				FUpdateDependencies Deps;
+				int  Func1RunCount = 0;
+
+				// Stand alone graph: C1 -> F1; host window: C2 -> Link(C1) -> End sync. A graph
+				// link is not window-owned work (the linked graph can be entered at any time and
+				// runs at its other link points): an otherwise empty window stays skippable.
+				FUpdateConnector Continuation1 = ExecutionManager->RegisterContinuation("Cont1", Deps, /*bStandAlone*/true);
+
+				Deps.RunAfter.Add(Continuation1);
+				FUpdateConnector Connector1 = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					Func1RunCount++;
+				}, Deps);
+
+				Deps.Clear();
+				FUpdateConnector Continuation2 = ExecutionManager->RegisterContinuation("Cont2", Deps);
+
+				Deps.RunAfter.Add(Continuation2);
+				FUpdateConnector Link = ExecutionManager->RegisterGraphLink("Link1", Continuation1, Deps);
+
+				Deps.Clear();
+				Deps.RunAfter.Add(Link);
+				FUpdateConnector EndSync = ExecutionManager->RegisterSyncNode("End", false, Deps);
+
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting the window to be skippable: a graph link is not window-owned work"), ExecutionManager->ContinuationIsEmpty(Continuation2), true);
+
+				// With a real update in the window it is not skippable anymore
+				Deps.Clear();
+				Deps.RunAfter.Add(Continuation2);
+				Deps.RunBefore.Add(EndSync);
+				FUpdateConnector Connector2 = ExecutionManager->RegisterFunction([](float DT)
+				{
+				}, Deps);
+
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting the window to have work once an update is registered in it"), ExecutionManager->ContinuationIsEmpty(Continuation2), false);
+
+				// The link goes first: unregistering its anchor nodes while it is still scheduled
+				// is a teardown-order bug (ensure'd in Unregister)
+				ExecutionManager->Unregister(Link);
+				ExecutionManager->Unregister(Connector1);
+				ExecutionManager->Unregister(Connector2);
+				ExecutionManager->Unregister(EndSync);
+				ExecutionManager->Unregister(Continuation1);
+				ExecutionManager->Unregister(Continuation2);
+			});
+
+			It("StaleLinkDoesNotRunARecycledContinuationSlot", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				// The link holds a weak connector to its stand alone continuation. Unregistering
+				// the continuation and letting a new one reuse its pool slot must not let the
+				// stale link run the newcomer's graph.
+				FUpdateDependencies Deps;
+				int  Window1RunCount = 0;
+				int  Window2RunCount = 0;
+
+				FUpdateConnector Continuation1 = ExecutionManager->RegisterContinuation("Target", Deps, /*bStandAlone*/true);
+
+				Deps.RunAfter.Add(Continuation1);
+				FUpdateConnector Window1 = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					Window1RunCount++;
+				}, Deps);
+
+				Deps.Clear();
+				FUpdateConnector Host = ExecutionManager->RegisterFunction([](float DT)
+				{
+				}, Deps);
+
+				Deps.Clear();
+				Deps.RunAfter.Add(Host);
+				FUpdateConnector Link = ExecutionManager->RegisterGraphLink("Link1", Continuation1, Deps);
+
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting the linked stand alone window to run inline"), Window1RunCount, 1);
+
+				ExecutionManager->Unregister(Window1);
+				ExecutionManager->Unregister(Continuation1);
+
+				// Releases the unregistered nodes' pool slots
+				ExecutionManager->Execute();
+
+				// Reuses the released continuation slot (LIFO free list)
+				Deps.Clear();
+				FUpdateConnector Continuation2 = ExecutionManager->RegisterContinuation("Recycled", Deps, /*bStandAlone*/true);
+
+				Deps.RunAfter.Add(Continuation2);
+				FUpdateConnector Window2 = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					Window2RunCount++;
+				}, Deps);
+
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting the recycled continuation's graph not to run through the stale link"), Window2RunCount, 0);
+
+				ExecutionManager->Continue(Continuation2);
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting the recycled continuation to still be continuable directly"), Window2RunCount, 1);
+
+				// The link goes first: its anchor (Host) must outlive it
+				ExecutionManager->Unregister(Link);
+				ExecutionManager->Unregister(Host);
+				ExecutionManager->Unregister(Continuation2);
+				ExecutionManager->Unregister(Window2);
+			});
+		});
+
+		Describe("ContinuationReEntry", [this]()
+		{
+			It("IdleGraphReEntersFromItsFirstNodeContinuation", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				// The world execution phases rely on this: a continuation that heads its graph
+				// re-enters it whenever the graph is idle, without being declared stand alone
+				// (see FWorldExecutionPhase::ExecuteDelegate). Registering the continuation with
+				// RunBefore severs the window's Root auto-edge, making it the graph's first node.
+				FUpdateDependencies Deps;
+				int  WindowRunCount = 0;
+
+				FUpdateConnector Window = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					WindowRunCount++;
+				}, Deps);
+
+				Deps.RunBefore.Add(Window);
+				FUpdateConnector Continuation1 = ExecutionManager->RegisterContinuation("Head", Deps);
+
+				ExecutionManager->Execute();
+
+				ENTITY_TEST_EQUAL(TEXT("Window content should not run before the continuation"), WindowRunCount, 0);
+				ENTITY_TEST_TRUE(TEXT("Expecting the suspended graph to be continuable"), ExecutionManager->CanBeContinued(Continuation1));
+
+				ExecutionManager->Continue(Continuation1);
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting the window content to run on continue"), WindowRunCount, 1);
+
+				// The graph completed; its first-node continuation can re-enter it at any time
+				ENTITY_TEST_TRUE(TEXT("Expecting the idle graph to be continuable from its head continuation"), ExecutionManager->CanBeContinued(Continuation1));
+
+				ExecutionManager->Continue(Continuation1);
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting the window content to run again on re-entry"), WindowRunCount, 2);
+
+				ExecutionManager->Unregister(Continuation1);
+				ExecutionManager->Unregister(Window);
+			});
 		});
 
 		Describe("PendingRemoval", [this]()
@@ -2804,6 +3584,39 @@ namespace FExecutionManagerTest
 				// keeps its memory allocated.
 				ExecutionManager->Execute();
 				ENTITY_TEST_EQUAL(TEXT("Released node slot should remain invalid after the drain"), Node->IsValid(), false);
+			});
+
+			// A node synchronously unregistered after the frame completed stays in its graph's
+			// execution list until the next Execute's removal flush. Re-entering the completed
+			// graph through its stand alone continuation must not run it.
+			It("UnregisteredNodeDoesNotRunOnStandAloneReEntry", [this]()
+			{
+				EXECUTION_MANAGER_TEST_HARNESS
+				FUpdateDependencies Deps;
+				int  Func1RunCount = 0;
+
+				FUpdateConnector Continuation1 = ExecutionManager->RegisterContinuation("Cont1", Deps, /*bStandAlone*/true);
+
+				Deps.RunAfter.Add(Continuation1);
+				FUpdateConnector Connector1 = ExecutionManager->RegisterFunction([&](float DT)
+				{
+					Func1RunCount++;
+				}, Deps);
+
+				ExecutionManager->Execute();
+				ExecutionManager->Continue(Continuation1);
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting function1 to be executed on the first continue"), Func1RunCount, 1);
+
+				// Synchronous unregistration: all graphs are complete, nothing defers
+				ExecutionManager->Unregister(Connector1);
+
+				// Stand alone re-entry before the removal is flushed: the unregistered node must not run
+				ExecutionManager->Continue(Continuation1);
+
+				ENTITY_TEST_EQUAL(TEXT("Expecting the unregistered function to not be executed on re-entry"), Func1RunCount, 1);
+
+				ExecutionManager->Unregister(Continuation1);
 			});
 		});
 

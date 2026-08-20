@@ -129,7 +129,8 @@ SIZE_T FUpdateNodeBase::GetAllocatedSize(void) const
 template<typename T>
 void FUpdateNodeBase::ForAllOutgoing(T&& Function)
 {
-	// Signalable nodes are intentionally not iterated separately - they are already in RunBefore.
+	// Signal propagation edges (Signaling/SignaledBy) are intentionally not iterated: they are
+	// not ordering edges and must not merge graphs.
 	for (FUpdateNodeBase* Node : Dependencies.RunBefore)
 	{
 		Function(*Node);
@@ -140,7 +141,8 @@ void FUpdateNodeBase::ForAllOutgoing(T&& Function)
 template<typename T>
 void FUpdateNodeBase::ForAll(T&& Function)
 {
-	// Signalable nodes are intentionally not iterated separately - they are already in RunBefore.
+	// Signal propagation edges (Signaling/SignaledBy) are intentionally not iterated: they are
+	// not ordering edges and must not merge graphs.
 	for (FUpdateNodeBase* Node : Dependencies.RunBefore)
 	{
 		Function(*Node);
@@ -268,7 +270,11 @@ void FUObjectUpdateNode::UpdateHash()
 	{
 		Hash = CityHash64WithSeed((char*)&Value, sizeof(Value), Hash);
 	}
-	for (auto& Value : Dependencies.Signalables)
+	for (auto& Value : Dependencies.Signaling)
+	{
+		Hash = CityHash64WithSeed((char*)&Value, sizeof(Value), Hash);
+	}
+	for (auto& Value : Dependencies.SignaledBy)
 	{
 		Hash = CityHash64WithSeed((char*)&Value, sizeof(Value), Hash);
 	}
@@ -298,6 +304,21 @@ void FContinuationNode::Run(float DT)
 }
 
 void FContinuationNode::DisableUpdate(const FUpdateConnector& Connector)
+{
+}
+
+//----------------------------------------------------------------------//
+// FGraphLinkNode
+//----------------------------------------------------------------------//
+
+void FGraphLinkNode::Run(float DT)
+{
+	// The linked graph run is handled by the execution manager: RunGraph dispatches graph links
+	// to RunLinkedGraph and must never fall through to Run
+	checkNoEntry();
+}
+
+void FGraphLinkNode::DisableUpdate(const FUpdateConnector& Connector)
 {
 }
 
@@ -574,7 +595,7 @@ FUpdateConnector FExecutionManager::RegisterObjectFunction(UObject* Object, TUOb
 	return Result;
 }
 
-FUpdateConnector FExecutionManager::RegisterContinuation(FName Name, const FUpdateDependencies& Dependencies)
+FUpdateConnector FExecutionManager::RegisterContinuation(FName Name, const FUpdateDependencies& Dependencies, bool bStandAlone /*= false*/)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::RegisterContinuation);
 
@@ -582,11 +603,12 @@ FUpdateConnector FExecutionManager::RegisterContinuation(FName Name, const FUpda
 	check(ContinuationNode.AllocIndex != INDEX_NONE);
 	ContinuationNode.Type = FUpdateNodeBase::Continuation;
 	ContinuationNode.Name = Name;
+	ContinuationNode.bStandAlone = bStandAlone;
 	ContinuationNode.Index = IndexPool.AcquireIndex();
 	++NumLiveNodes;
 
 #if UE_EXECUTION_NODES_NAMES
-	//ContinuationNode.NodeName = ??
+	ContinuationNode.NodeName = Name.ToString();
 #endif
 
 	FinishRegisterNode(ContinuationNode, Dependencies);
@@ -594,10 +616,38 @@ FUpdateConnector FExecutionManager::RegisterContinuation(FName Name, const FUpda
 	ConditionalValidate();
 
 	FUpdateConnector Result(ContinuationNode);
-	UE_EXEC_CAPTURE(OnRegisterContinuation(Name, Dependencies, Result));
+	UE_EXEC_CAPTURE(OnRegisterContinuation(Name, bStandAlone, Dependencies, Result));
 	return Result;
 }
 
+FUpdateConnector FExecutionManager::RegisterGraphLink(FName Name, FUpdateConnectorRef LinkedContinuation, const FUpdateDependencies& Dependencies)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FExecutionManager::RegisterGraphLink);
+
+	FUpdateNodeBase* LinkedNode = ((FUpdateConnector&)LinkedContinuation).UpdateNode;
+	checkf(((FUpdateConnector&)LinkedContinuation).IsActive() && LinkedNode->IsValid(), TEXT("Expecting a live registered connector to link to"));
+	checkf(LinkedNode->Type == FUpdateNodeBase::Continuation && ((FContinuationNode*)LinkedNode)->bStandAlone, TEXT("Graph links can only target stand alone continuations"));
+
+	FGraphLinkNode& LinkNode = GraphLinkNodes.Allocate();
+	check(LinkNode.AllocIndex != INDEX_NONE);
+	LinkNode.Type = FUpdateNodeBase::GraphLink;
+	LinkNode.Name = Name;
+	LinkNode.LinkedContinuation = (FUpdateConnector&)LinkedContinuation;
+	LinkNode.Index = IndexPool.AcquireIndex();
+	++NumLiveNodes;
+
+#if UE_EXECUTION_NODES_NAMES
+	LinkNode.NodeName = Name.ToString();
+#endif
+
+	FinishRegisterNode(LinkNode, Dependencies);
+
+	ConditionalValidate();
+
+	FUpdateConnector Result(LinkNode);
+	UE_EXEC_CAPTURE(OnRegisterGraphLink(Name, (FUpdateConnector&)LinkedContinuation, Dependencies, Result));
+	return Result;
+}
 
 void FExecutionManager::ResolveDependencies(const FUpdateDependencies& Dependencies, FResolvedUpdateDependencies& Resolved, FUpdateNodeBase& ForNode, bool bAllowExternalChanges)
 {
@@ -644,6 +694,8 @@ void FExecutionManager::ResolveDependencies(const FUpdateDependencies& Dependenc
 		}
 	};
 
+	const bool bStandAloneContinuation = ForNode.Type == FUpdateNodeBase::Continuation && ((FContinuationNode&)ForNode).bStandAlone;
+
 	// Adding nodes without dependencies automatically connects them to the root node to avoid creating a ton of single node groups (will be undone if other nodes are connected to the node)
 	// Root itself must not take the auto-edge: its own resolve is deferred in incremental mode, and
 	// by the time it runs the Root connector is already assigned; a self-loop would leave the root
@@ -651,7 +703,9 @@ void FExecutionManager::ResolveDependencies(const FUpdateDependencies& Dependenc
 	// Signalable nodes must not take it either: under Root's non-signalable head the graph never
 	// classifies signalable, so IsSignaled() would report false for them forever. They stay heads
 	// of their own signalable graph until a dependent connects to them.
-	if (Dependencies.IsEmpty() && !ForNode.bSignalable && Root.IsConnected() && Root.UpdateNode != &ForNode)
+	// Stand alone continuations must not take it either: they are graph re-entry points that must
+	// stay the first node of their graph, and the auto-edge puts Root ahead of them.
+	if (Dependencies.IsEmpty() && !ForNode.bSignalable && !bStandAloneContinuation && Root.IsConnected() && Root.UpdateNode != &ForNode)
 	{
 		Resolved.RunAfter.Add(Root.UpdateNode);
 		if (bAllowExternalChanges)
@@ -661,7 +715,13 @@ void FExecutionManager::ResolveDependencies(const FUpdateDependencies& Dependenc
 		}		
 	}
 	
-	for (const FUpdateConnector& Connector : Dependencies.Signalables)
+	// Continuations run through Continue() and graph links, not the signal gate: a signal-gated
+	// continuation flips its graph's classification to signalable, which CanBeContinued refuses,
+	// wedging the phase.
+	checkf(ForNode.Type != FUpdateNodeBase::Continuation || Dependencies.SignaledBy.IsEmpty(),
+		TEXT("Continuation '%s' cannot be signal-gated (SignaledBy)"), *ForNode.GetName());
+
+	for (const FUpdateConnector& Connector : Dependencies.SignaledBy)
 	{
 		checkf(Connector.UpdateNode, TEXT("Expecting a registered connector"));
 
@@ -674,23 +734,69 @@ void FExecutionManager::ResolveDependencies(const FUpdateDependencies& Dependenc
 		}
 
 		checkf(Connector.UpdateNode->IsValid(), TEXT("Expecting a valid connector"));
+		checkf(Connector.UpdateNode->IsInherentlySignalable(), TEXT("Expecting a signalable node as a signal source"));
 
-		//@todo-ec : check if we have an object and make sure the node is dissociated from it it's node into a new node?
-		//linking the nodes without dissociating will work but might introduce unnecessary ordering constraints in a threaded environment
-		Resolved.Signalables.Add(Connector.UpdateNode);
-		Resolved.RunBefore.Add(Connector.UpdateNode);
+		// Signal propagation dependency: the connector is a signal source of ForNode. This adds no
+		// ordering edge, so the linked nodes can live in separate graphs and the signal propagates
+		// across them.
+		Resolved.SignaledBy.Add(Connector.UpdateNode);
 
 		if (bAllowExternalChanges)
 		{
-			ClearRootNodeConnection(Connector);
-
 			bool bWasAlreadyInSet;
-			Connector.UpdateNode->Dependencies.RunAfter.Add(&ForNode, &bWasAlreadyInSet);
+			Connector.UpdateNode->Dependencies.Signaling.Add(&ForNode, &bWasAlreadyInSet);
 
 			if (!bWasAlreadyInSet)
 			{
 				check(Connector.UpdateNode->IsValid());
 				ModifiedNodes.Add(Connector.UpdateNode);
+			}
+		}
+	}
+
+	for (const FUpdateConnector& Connector : Dependencies.Signaling)
+	{
+		checkf(Connector.UpdateNode, TEXT("Expecting a registered connector"));
+
+		if (Connector.UpdateNode->bPendingRemove)
+		{
+			continue;
+		}
+
+		checkf(Connector.UpdateNode->IsValid(), TEXT("Expecting a valid connector"));
+
+		// Continuations are not signal targets; see the SignaledBy rule above.
+		checkf(Connector.UpdateNode->Type != FUpdateNodeBase::Continuation,
+			TEXT("Cannot signal continuation '%s' through a Signaling edge"), *Connector.UpdateNode->GetName());
+
+		// Resolved.SignaledBy can be smaller than the declared set (pending-remove sources are
+		// skipped above); the declared set still proves the caller registered a signal-gated node.
+		checkf(ForNode.bSignalable || Resolved.SignaledBy.Num() > 0 || Dependencies.SignaledBy.Num() > 0, TEXT("Expecting a signalable node as a signal source"));
+
+		// Signal propagation dependency: the connector is a signal target of ForNode
+		Resolved.Signaling.Add(Connector.UpdateNode);
+
+		if (bAllowExternalChanges)
+		{
+			bool bWasAlreadyInSet;
+			Connector.UpdateNode->Dependencies.SignaledBy.Add(&ForNode, &bWasAlreadyInSet);
+
+			if (!bWasAlreadyInSet)
+			{
+				check(Connector.UpdateNode->IsValid());
+				ModifiedNodes.Add(Connector.UpdateNode);
+
+				// The target may have just become signalable purely through this source: an
+				// already-placed target must be reclassified (bIsSignalable and its graph's head
+				// counter) or it keeps running unconditionally, so rebuild its graph.
+				// Staging/dirty graphs reclassify at materialisation/rebuild anyway.
+				// @todo-ec: signal edges never change the topological order, so a targeted update
+				// of the subgraph's signalability flags and head counter would avoid the reorder.
+				if (Connector.UpdateNode->IsInherentlySignalable() && !Connector.UpdateNode->bIsSignalable &&
+					Connector.UpdateNode->SubGraph && !Connector.UpdateNode->SubGraph->bStaging && !Connector.UpdateNode->SubGraph->bNeedReorder)
+				{
+					MarkSubGraphDirty(*Connector.UpdateNode->SubGraph);
+				}
 			}
 		}
 	}
@@ -705,6 +811,10 @@ void FExecutionManager::ResolveDependencies(const FUpdateDependencies& Dependenc
 		}
 
 		checkf(Connector.UpdateNode->IsValid(), TEXT("Expecting a valid connector"));
+
+		// Nothing can be ordered ahead of a stand alone continuation (see the RunAfter rule above)
+		checkf(Connector.UpdateNode->Type != FUpdateNodeBase::Continuation || !((FContinuationNode*)Connector.UpdateNode)->bStandAlone,
+			TEXT("Cannot run before stand alone continuation '%s', it must stay the first node of its graph"), *Connector.UpdateNode->GetName());
 
 		if (bAllowExternalChanges)
 		{
@@ -724,6 +834,11 @@ void FExecutionManager::ResolveDependencies(const FUpdateDependencies& Dependenc
 		//linking the nodes without dissociating will work but might introduce unnecessary ordering constraints in a threaded environment
 		Resolved.RunBefore.Add(Connector.UpdateNode);
 	}
+
+	// A stand alone continuation is a graph re-entry point and must stay the first node of its
+	// graph; it cannot be ordered after anything.
+	checkf(!bStandAloneContinuation || Dependencies.RunAfter.IsEmpty(),
+		TEXT("Stand alone continuation '%s' cannot be registered with RunAfter dependencies, it must stay the first node of its graph"), *ForNode.GetName());
 
 	for (const FUpdateConnector& Connector : Dependencies.RunAfter)
 	{
@@ -768,8 +883,11 @@ void FExecutionManager::ResolveDependencies(const FUpdateDependencies& Dependenc
 
 bool FExecutionManager::IsConnectedToDefaultRootNode(const FUpdateConnector& Connector) const
 {
+	// Only ordering edges matter here: the auto-edge exists to give dep-free nodes an ordering
+	// home, and signal propagation edges are not ordering edges. A node whose only ordering
+	// dependency is the Root auto-edge must be severable regardless of its signal edges, or the
+	// new dependent's graph gets merged into Root's.
 	return Connector.UpdateNode->Dependencies.RunBefore.IsEmpty() &&
-		Connector.UpdateNode->Dependencies.Signalables.IsEmpty() &&
 		Connector.UpdateNode->Dependencies.RunAfter.Num() == 1 &&
 		Connector.UpdateNode->Dependencies.RunAfter.Contains(Root.UpdateNode);
 }
@@ -795,7 +913,7 @@ void FExecutionManager::PropagateSignalability(FExecutionSubGraph& Graph)
 bool FExecutionManager::RecomputeNodeSignalability(FExecutionSubGraph& Graph, FUpdateNodeBase& GraphNode)
 {
 	const bool bOldIsSignalable = GraphNode.bIsSignalable;
-	GraphNode.bIsSignalable = GraphNode.bSignalable;
+	GraphNode.bIsSignalable = GraphNode.IsInherentlySignalable();
 	if (!GraphNode.bIsSignalable)
 	{
 		bool bPredecessorChainSignalable = false;
@@ -807,8 +925,10 @@ bool FExecutionManager::RecomputeNodeSignalability(FExecutionSubGraph& Graph, FU
 			{
 				continue;
 			}
-			if (!PrevNode->bIsSignalable && !PrevNode->Dependencies.Signalables.Contains(&GraphNode))
+			if (!PrevNode->bIsSignalable)
 			{
+				// Any unconditional in-graph predecessor makes this node unconditional
+				bPredecessorChainSignalable = false;
 				break;
 			}
 			else
@@ -868,7 +988,7 @@ void FExecutionManager::UpdateGraphSignalability(FExecutionSubGraph& Graph, cons
 	{
 		for (FUpdateNodeBase* Node : *HeadNodes)
 		{
-			if (!Node->bSignalable)
+			if (!Node->IsInherentlySignalable())
 			{
 				++NumNonSignalableHeads;
 			}
@@ -889,7 +1009,7 @@ void FExecutionManager::UpdateGraphSignalability(FExecutionSubGraph& Graph, cons
 					break;
 				}
 			}
-			if (!bHasInGraphPredecessor && !Node->bSignalable)
+			if (!bHasInGraphPredecessor && !Node->IsInherentlySignalable())
 			{
 				++NumNonSignalableHeads;
 			}
@@ -965,7 +1085,7 @@ void FExecutionManager::MaterializeStagingSubGraph(FExecutionSubGraph& Graph, FU
 		if (InDegree[Node->SubGraphIndex] == 0)
 		{
 			Queue.Add(Node);
-			if (!Node->bSignalable)
+			if (!Node->IsInherentlySignalable())
 			{
 				++NumNonSignalableHeads;
 			}
@@ -1046,6 +1166,19 @@ void FExecutionManager::MaterializeStagingSubGraph(FExecutionSubGraph& Graph, FU
 		}
 		else
 		{
+#if DO_CHECK
+			// Validate stand alone continuations on the clean path (no full rebuild follows):
+			// their generated graph must start with them so that Continue can enter the graph
+			// at any time in the frame
+			for (FUpdateNodeBase* Node : Graph.UpdateNodeList)
+			{
+				if (Node->Type == FUpdateNodeBase::Continuation && ((FContinuationNode*)Node)->bStandAlone)
+				{
+					checkf(Graph.UpdateNodeList[0] == Node, TEXT("Stand alone continuation '%s' must be the first node of its graph, another node is linked ahead of it through an ordering dependency"), *((FContinuationNode*)Node)->Name.ToString());
+				}
+			}
+#endif
+
 			Graph.bNeedReorder = false;
 		}
 	}
@@ -1118,15 +1251,18 @@ void FExecutionManager::Unregister(FUpdateConnector& Connector)
 		return;
 	}
 
+	// Always remove from SignaledConnectors: a node signaled while unplaced/staging (directly or
+	// through signal propagation, where signal-gated nodes are not bSignalable/bIsSignalable yet)
+	// and then unregistered would otherwise leave a dangling entry; a node signaled while staging
+	// and then materialized into a real subgraph may also still have a live entry here.
+	if (Connector.UpdateNode->DeferredSignalIndex != INDEX_NONE)
+	{
+		RemoveDeferredSignalAt(Connector.UpdateNode->DeferredSignalIndex);
+		Connector.UpdateNode->DeferredSignalIndex = INDEX_NONE;
+	}
+
 	if (Connector.UpdateNode->bSignalable || Connector.UpdateNode->bIsSignalable)
 	{
-		// Always remove from SignaledConnectors: a node signaled while staging and then materialized
-		// into a real subgraph (e.g. via ReOrderNodesAndBreakCycles) may still have a live entry here.
-		if (Connector.UpdateNode->DeferredSignalIndex != INDEX_NONE)
-		{
-			RemoveDeferredSignalAt(Connector.UpdateNode->DeferredSignalIndex);
-			Connector.UpdateNode->DeferredSignalIndex = INDEX_NONE;
-		}
 		if (Connector.UpdateNode->SubGraph && !Connector.UpdateNode->SubGraph->bStaging)
 		{
 			Connector.UpdateNode->SubGraph->SignaledNode[Connector.UpdateNode->SubGraphIndex] = false;
@@ -1157,11 +1293,44 @@ void FExecutionManager::Unregister(FUpdateConnector& Connector)
 	for (FUpdateNodeBase* Node : UpdateNode->Dependencies.RunAfter)
 	{
 		Node->Dependencies.RunBefore.Remove(UpdateNode);
-		Node->Dependencies.Signalables.Remove(UpdateNode);
 	}
 	for (FUpdateNodeBase* Node : UpdateNode->Dependencies.RunBefore)
 	{
+		// A scheduled graph link losing a RunAfter anchor is a teardown-order bug: the orphaned
+		// link becomes a graph head and fires its linked graph at an arbitrary point every frame.
+		// Unregister links (or destroy their owning stand alone phase) before the nodes that
+		// place them; losing a RunBefore successor is normal content churn around an entry link.
+		ensureMsgf(Node->Type != FUpdateNodeBase::GraphLink || Node->bPendingRemove,
+			TEXT("Unregistering '%s' strips an ordering anchor off scheduled graph link '%s'"),
+			*UpdateNode->GetName(), *((FGraphLinkNode*)Node)->Name.ToString());
 		Node->Dependencies.RunAfter.Remove(UpdateNode);
+	}
+	for (FUpdateNodeBase* Node : UpdateNode->Dependencies.SignaledBy)
+	{
+		Node->Dependencies.Signaling.Remove(UpdateNode);
+	}
+	for (FUpdateNodeBase* Node : UpdateNode->Dependencies.Signaling)
+	{
+		Node->Dependencies.SignaledBy.Remove(UpdateNode);
+
+		// The target may have been signalable purely through this source: with the edge gone its
+		// classification (and its graph's head counter) can be stale. Cheapest correct answer on
+		// this rare event is a rebuild of that graph; staging/dirty graphs reclassify anyway.
+		// @todo-ec: signal edges never change the topological order, so a targeted update of the
+		// subgraph's signalability flags and head counter would avoid the reorder entirely.
+		if (!Node->IsInherentlySignalable() && Node->bIsSignalable &&
+			Node->SubGraph && !Node->SubGraph->bStaging && !Node->SubGraph->bNeedReorder)
+		{
+			MarkSubGraphDirty(*Node->SubGraph);
+		}
+
+		// A target that lost its last signal source no longer defers signals; its pending entry
+		// goes with the edge
+		if (!Node->IsInherentlySignalable() && Node->DeferredSignalIndex != INDEX_NONE)
+		{
+			RemoveDeferredSignalAt(Node->DeferredSignalIndex);
+			Node->DeferredSignalIndex = INDEX_NONE;
+		}
 	}
 
 	// Signalability maintenance in lockstep with the strips above (see NumNonSignalableHeads):
@@ -1174,7 +1343,7 @@ void FExecutionManager::Unregister(FUpdateConnector& Connector)
 	{
 		// The dying node leaves the head set iff nothing in-graph precedes it; its own dep list
 		// is intact except for previously-peeled same-frame removals.
-		if (!UpdateNode->bSignalable)
+		if (!UpdateNode->IsInherentlySignalable())
 		{
 			bool bWasHead = true;
 			for (FUpdateNodeBase* Dep : UpdateNode->Dependencies.RunAfter)
@@ -1193,19 +1362,17 @@ void FExecutionManager::Unregister(FUpdateConnector& Connector)
 
 		// Surviving in-graph successors: promote new heads (we were just stripped from their
 		// RunAfter; if nothing in-graph remains they head the graph now) and recompute their
-		// chain signalability, propagating only actual changes. The dedup list guards against a
-		// successor listed in both RunBefore and Signalables.
+		// chain signalability, propagating only actual changes. RunBefore is a set, so each
+		// successor is visited exactly once.
 		TArray<FUpdateNodeBase*, TInlineAllocator<8>> Worklist;
-		TArray<FUpdateNodeBase*, TInlineAllocator<8>> SeenSuccessors;
 		for (FUpdateNodeBase* Succ : UpdateNode->Dependencies.RunBefore)
 		{
-			if (Succ->SubGraph != RemovalGraph || SeenSuccessors.Contains(Succ))
+			if (Succ->SubGraph != RemovalGraph)
 			{
 				continue;
 			}
-			SeenSuccessors.Add(Succ);
 
-			if (!Succ->bSignalable)
+			if (!Succ->IsInherentlySignalable())
 			{
 				bool bNowHead = true;
 				for (FUpdateNodeBase* Dep : Succ->Dependencies.RunAfter)
@@ -1315,6 +1482,11 @@ void FExecutionManager::RunAfter(FUpdateConnector& Node, FUpdateConnector& RunAf
 	check(!GIsAllowObjectNodeSharing || !Node.Object.IsValid());
 	check(!GIsAllowObjectNodeSharing || !RunAfter.Object.IsValid());
 
+	// A stand alone continuation is a graph re-entry point and must stay the first node of its
+	// graph; refuse giving it a predecessor (RunBefore delegates here, so this covers both APIs)
+	checkf(Node.UpdateNode->Type != FUpdateNodeBase::Continuation || !((FContinuationNode*)Node.UpdateNode)->bStandAlone,
+		TEXT("Cannot order stand alone continuation '%s' after another node, it must stay the first node of its graph"), *Node.UpdateNode->GetName());
+
 	Node.UpdateNode->Dependencies.RunAfter.Add(RunAfter.UpdateNode);
 	RunAfter.UpdateNode->Dependencies.RunBefore.Add(Node.UpdateNode);
 
@@ -1347,7 +1519,9 @@ void FExecutionManager::Signal(FUpdateConnector& Connector)
 	// pending signal list and are processed after materialisation at Execute() time.
 	if (!Connector.UpdateNode->SubGraph || Connector.UpdateNode->SubGraph->bStaging)
 	{
-		checkf(Connector.UpdateNode->bSignalable, TEXT("Expecting an explicitely signalable connector"));
+		// A node registered mid-frame carries no resolved dependencies until its deferred
+		// FinishRegisterNode runs, so its SignaledBy set cannot be inspected yet.
+		checkf(Connector.UpdateNode->IsInherentlySignalable() || Connector.UpdateNode->bPendingFinishRegister, TEXT("Expecting an explicitly signalable or signal-gated connector"));
 		// Coalesce through the back-index: one pending entry per node (repeat signals are
 		// idempotent on delivery anyway).
 		if (Connector.UpdateNode->DeferredSignalIndex == INDEX_NONE)
@@ -1400,46 +1574,84 @@ void FExecutionManager::Signal(TNotNull<FUpdateNodeBase*> UpdateNode)
 				Signal(SignalableNode);
 			}
 		}
+
+		// Propagate to the signal propagation targets, which can live in separate graphs
+		for (FUpdateNodeBase* SignalTarget : UpdateNode->Dependencies.Signaling)
+		{
+			if (!SignalTarget->SubGraph || SignalTarget->SubGraph->bStaging)
+			{
+				// Not placed yet: bIsSignalable is only computed at placement, so gate on the
+				// declared signalability and keep the signal in the deferred list; it is
+				// delivered at the target's placement or the next frame's drain
+				if (!SignalTarget->bPendingRemove && SignalTarget->IsInherentlySignalable() &&
+					SignalTarget->DeferredSignalIndex == INDEX_NONE)
+				{
+					SignalTarget->DeferredSignalIndex = SignaledConnectors.Add(FUpdateConnectorWeak(*SignalTarget));
+				}
+			}
+			else if (SignalTarget->bIsSignalable &&
+				!SignalTarget->SubGraph->SignaledNode[SignalTarget->SubGraphIndex])
+			{
+				Signal(SignalTarget);
+			}
+		}
 	}
 }
 
-bool FExecutionManager::IsSignaled(FUpdateConnector& Connector) const
+bool FExecutionManager::IsSignaled(const FUpdateConnector& Connector) const
 {	
 	TSet<FUpdateNodeBase*> VisitedNodes;
 	return IsSignaled(Connector, VisitedNodes);
 }
 
-bool FExecutionManager::IsSignaled(FUpdateConnector& Connector, TSet<FUpdateNodeBase*>& VisitedNodes) const
+bool FExecutionManager::IsSignaled(const FUpdateConnector& Connector, TSet<FUpdateNodeBase*>& VisitedNodes) const
 {
 	FUpdateNodeBase* UpdateNode = Connector.UpdateNode;	
 	
 	if (UpdateNode)
 	{
-		if (UpdateNode->SubGraph && !UpdateNode->SubGraph->bStaging && UpdateNode->SubGraph->bIsSignalable && UpdateNode->SubGraph->bIsSignaled)
+		if (UpdateNode->SubGraph && !UpdateNode->SubGraph->bStaging)
+		{
+			// Always the node's own bit, never the graph-level bIsSignaled: with several
+			// signalable heads (or a signal kept past its consume point) the graph flag does not
+			// imply this node was signaled. Signal() sets the bits transitively, so chain-gated
+			// nodes that will run carry their own bit too.
+			// Dirty graphs can transiently carry an unsized bitset; they rebuild before running.
+			if (UpdateNode->SubGraph->SignaledNode.IsValidIndex(UpdateNode->SubGraphIndex))
+			{
+				return UpdateNode->SubGraph->SignaledNode[UpdateNode->SubGraphIndex];
+			}
+			return false;
+		}
+
+		// Not placed yet (or staging): a pending signal lives in the deferred list
+		if (UpdateNode->DeferredSignalIndex != INDEX_NONE)
 		{
 			return true;
 		}
-		else if (!UpdateNode->SubGraph || UpdateNode->SubGraph->bStaging)
+
+		// avoid infinite recursion if the graph is not built correctly
+		VisitedNodes.Add(UpdateNode);
+
+		// check nodes we're running after to see if they're signaled
+		for (FUpdateNodeBase* RunAfter : UpdateNode->Dependencies.RunAfter)
 		{
-			if (UpdateNode->DeferredSignalIndex != INDEX_NONE)
+			FUpdateConnectorWeak WeakConnector(*RunAfter);
+
+			if (!VisitedNodes.Contains(RunAfter) && IsSignaled(WeakConnector, VisitedNodes))
 			{
 				return true;
 			}
+		}
 
-			// avoid infinite recursion if the graph is not built correctly			
-			VisitedNodes.Add(UpdateNode);
+		// check our signal sources to see if they're signaled
+		for (FUpdateNodeBase* SignalSource : UpdateNode->Dependencies.SignaledBy)
+		{
+			FUpdateConnectorWeak WeakConnector(*SignalSource);
 
-			// check nodes we're running after to see if they're signaled
-			for (FUpdateNodeBase* RunAfter : UpdateNode->Dependencies.RunAfter)
+			if (!VisitedNodes.Contains(SignalSource) && IsSignaled(WeakConnector, VisitedNodes))
 			{
-				FUpdateConnectorWeak WeakConnector(*RunAfter);
-				
-				if (!VisitedNodes.Contains(RunAfter) && IsSignaled(WeakConnector, VisitedNodes))
-				{
-					return true;
-				}
-
-				
+				return true;
 			}
 		}
 	}
@@ -1497,6 +1709,12 @@ void FExecutionManager::ForAllNodes(T&& Functor)
 		if (Node.IsValid())
 			Functor(Node);
 	}
+
+	for (FGraphLinkNode& Node : GraphLinkNodes)
+	{
+		if (Node.IsValid())
+			Functor(Node);
+	}
 }
 
 
@@ -1507,6 +1725,7 @@ void FExecutionManager::LogNode(FUpdateNodeBase* Node, bool bLogDependencies /* 
 		TEXT("Function"),
 		TEXT("Object"),
 		TEXT("Continuation"),
+		TEXT("GraphLink"),
 		TEXT("Invalid") };
 
 	FString Dependencies;
@@ -1523,9 +1742,14 @@ void FExecutionManager::LogNode(FUpdateNodeBase* Node, bool bLogDependencies /* 
 			Dependencies.Appendf(TEXT("\n\tRunBefore %s Node: %s (%p)"), TypeToName[NodeDep->Type], *NodeDep->GetName(), NodeDep);
 		}
 
-		for (FUpdateNodeBase* NodeDep : Node->Dependencies.Signalables)
+		for (FUpdateNodeBase* NodeDep : Node->Dependencies.Signaling)
 		{
-			Dependencies.Appendf(TEXT("\n\tSignalable %s Node: %s (%p)"), TypeToName[NodeDep->Type], *NodeDep->GetName(), NodeDep);
+			Dependencies.Appendf(TEXT("\n\tSignaling %s Node: %s (%p)"), TypeToName[NodeDep->Type], *NodeDep->GetName(), NodeDep);
+		}
+
+		for (FUpdateNodeBase* NodeDep : Node->Dependencies.SignaledBy)
+		{
+			Dependencies.Appendf(TEXT("\n\tSignaledBy %s Node: %s (%p)"), TypeToName[NodeDep->Type], *NodeDep->GetName(), NodeDep);
 		}
 	}
 
@@ -1635,7 +1859,7 @@ void FExecutionManager::ValidateGraph()
 							// if 2 graphs intersects this way we have an invalid link construction
 							LogNode(&FromNode, true, TEXT("From Node:"), ELogVerbosity::Error);
 							LogNode(&Node, true, TEXT("To Node:"), ELogVerbosity::Error);
-							check(LocalNodeToSubGraphId[Node.Index] == SubGraphId);
+							checkf(LocalNodeToSubGraphId[Node.Index] == SubGraphId, TEXT("Node '%s' is reachable from two different execution graphs, the dependency links are invalid - see the LogExecutionManager errors above for both nodes and their dependencies"), *Node.GetName());
 						}
 					});
 			};
@@ -1675,6 +1899,9 @@ void FExecutionManager::ReleaseNodeResources(FUpdateNodeBase* Node)
 		}
 		case FUpdateNodeBase::Continuation:
 			ContinuationNodes.Release(*(FContinuationNode*)Node);
+			break;
+		case FUpdateNodeBase::GraphLink:
+			GraphLinkNodes.Release(*(FGraphLinkNode*)Node);
 			break;
 		default:
 			check(false);
@@ -1807,10 +2034,11 @@ void FExecutionManager::FlushPendingRemovalsIncremental()
 		// Compact SignaledNode before mutating the lists. Iterating old indices 0..OldSize-1 in order
 		// and skipping removed produces new indices matching the post-compaction order of Graph->Nodes,
 		// so no pointer bookkeeping is required.
-		if (!Graph->bIsSignaled)
+		if (!Graph->bIsSignaled && Graph->SignaledNode.Find(true) == INDEX_NONE)
 		{
-			// No pending signal state (set bits imply bIsSignaled): the compacted array is all
-			// zero: one Init instead of a per-bit rebuild. The common case.
+			// No pending signal state (non-signalable graphs keep signals raised past their
+			// consume point as set bits without bIsSignaled): the compacted array is all zero:
+			// one Init instead of a per-bit rebuild. The common case.
 			Graph->SignaledNode.Init(false, OldSize - RemovedNodes.Num());
 		}
 		else
@@ -2068,7 +2296,7 @@ void FExecutionManager::AssignSubGraphs()
 						ValidateGraph();
 					}
 
-					check(Node.SubGraph == Graph);
+					checkf(Node.SubGraph == Graph, TEXT("Node '%s' is reachable from two different execution graphs, the dependency links are invalid - see the LogExecutionManager warnings above for both nodes and their dependencies"), *Node.GetName());
 				}
 			});
 		};
@@ -2353,8 +2581,8 @@ void FExecutionManager::TryIncrementalInsert(FUpdateNodeBase& Node)
 		// WAS a head stops being one (it just gained us as a predecessor; registration wiring
 		// already put us in its RunAfter, hence the != &Node exclusion). Signalable heads never
 		// affect the counter, so only non-signalable targets are tested; the dedup list guards
-		// against a dep listed in both RunBefore and Signalables.
-		if (WindowLo == -1 && !Node.bSignalable)
+		// against re-visiting a RunBefore target.
+		if (WindowLo == -1 && !Node.IsInherentlySignalable())
 		{
 			++Graph->NumNonSignalableHeads;
 		}
@@ -2362,7 +2590,7 @@ void FExecutionManager::TryIncrementalInsert(FUpdateNodeBase& Node)
 		for (FUpdateNodeBase* Dep : Deps.RunBefore)
 		{
 			if (Dep->SubGraph != Graph || Dep->TopologicalIndex == INDEX_NONE ||
-				Dep->bSignalable || DemotedHeads.Contains(Dep))
+				Dep->IsInherentlySignalable() || DemotedHeads.Contains(Dep))
 			{
 				continue;
 			}
@@ -2610,7 +2838,7 @@ void FExecutionManager::TryIncrementalInsert(FUpdateNodeBase& Node)
 	{
 		MergedNonSignalableHeads += Src->NumNonSignalableHeads;
 	}
-	if (WindowLo == -1 && !Node.bSignalable)
+	if (WindowLo == -1 && !Node.IsInherentlySignalable())
 	{
 		++MergedNonSignalableHeads;
 	}
@@ -2619,7 +2847,7 @@ void FExecutionManager::TryIncrementalInsert(FUpdateNodeBase& Node)
 		for (FUpdateNodeBase* Dep : Deps.RunBefore)
 		{
 			if (!Dep->SubGraph || Dep->SubGraph->TransientIndex == INDEX_NONE ||
-				Dep->bSignalable || DemotedHeads.Contains(Dep))
+				Dep->IsInherentlySignalable() || DemotedHeads.Contains(Dep))
 			{
 				continue;
 			}
@@ -2785,7 +3013,7 @@ void FExecutionManager::ReOrderNodesAndBreakCycles()
 				Nodes[Node.SubGraphIndex] = &Node;
 
 				//@todo-ec : Use ForAllOutgoing if we don't need to differentiate between signalable or not
-				// Signalable nodes are already in RunBefore - no separate iteration needed.
+				// Signal propagation edges are not ordering edges - they must not contribute graph edges.
 				for (FUpdateNodeBase* ToNode : Node.Dependencies.RunBefore)
 				{
 					Edges.Add(ToNode->SubGraphIndex);
@@ -2941,6 +3169,18 @@ void FExecutionManager::ReOrderNodesAndBreakCycles()
 				}
 			}
 
+#if DO_CHECK
+			// Validate stand alone continuations: their generated graph must start with them so that
+			// Continue can enter the graph at any time in the frame
+			for (FUpdateNodeBase* Node : Graph->UpdateNodeList)
+			{
+				if (Node->Type == FUpdateNodeBase::Continuation && ((FContinuationNode*)Node)->bStandAlone)
+				{
+					checkf(Graph->UpdateNodeList[0] == Node, TEXT("Stand alone continuation '%s' must be the first node of its graph, another node is linked ahead of it through an ordering dependency"), *((FContinuationNode*)Node)->Name.ToString());
+				}
+			}
+#endif
+
 			UpdateGraphSignalability(*Graph, &HeadNodes);
 			PropagateSignalability(*Graph);
 
@@ -2957,172 +3197,6 @@ void FExecutionManager::ReOrderNodesAndBreakCycles()
 			DumpState();
 		}
 
-	}
-
-	bNeedReorder = false;
-}
-
-void FExecutionManager::ReOrderNodes()
-{
-	//@todo-ec investigate if we can isolate sections of the graph as "connection peninsulas" and do partial updates (phases with no outgoing connections would be a good 1st test) and concurrent updates
-	if (bNeedReorder)
-	{
-		AssignSubGraphs();
-
-		// Build execution list for each Graph
-		for (const TUniquePtr<FExecutionSubGraph>& OwnedGraph : SubGraphs)
-		{
-			FExecutionSubGraph* Graph = OwnedGraph.Get();
-			// skip unmodified graphs
-			if (!Graph->bNeedReorder)
-			{
-				continue;
-			}
-
-			Graph->UpdateNodeList.Empty();
-			uint32 GraphNumberOfNodes = Graph->NumberOfNodes;
-
-			//@todo-ec actual topological sort goes here
-			TArray<FUpdateNodeBase*>	Nodes;
-			Nodes.Init(nullptr, GraphNumberOfNodes);
-
-			// Build adjacency list
-			TArray<uint32>					NodeEdgesIndex;
-			NodeEdgesIndex.Init(~0, GraphNumberOfNodes +1);
-
-			TArray<uint32>					Edges;	//@todo-ec : maintain a count of the number of edges so we can do 1 reserve, keep the memory allocated in-between calls? need to compare alloc cost VS algo cost before deciding
-
-			auto InsertDependencies = [&NodeEdgesIndex, &Edges, &Nodes](FUpdateNodeBase& Node)
-			{
-				NodeEdgesIndex[Node.SubGraphIndex] = Edges.Num();
-				Nodes[Node.SubGraphIndex] = &Node;
-
-				//@todo-ec : Use ForAllOutgoing if we don't need to differentiate between signalable or not
-				// Signalable nodes are already in RunBefore - no separate iteration needed.
-				for (FUpdateNodeBase* ToNode :  Node.Dependencies.RunBefore)
-				{
-					Edges.Add(ToNode->SubGraphIndex);
-				}
-			};
-
-			for (FUpdateNodeBase* Node : Graph->Nodes)
-			{
-				InsertDependencies(*Node);
-			}
-
-			// sentinel value to avoid boundary condition
-			NodeEdgesIndex[GraphNumberOfNodes] = Edges.Num();
-
-			// Topological sort (Kahn's algorithm)
-
-			// Establish Indegree count
-			TArray<uint32>	IndegreeCount;	//ie the number of links going in a node
-			IndegreeCount.Init(0, GraphNumberOfNodes);
-
-			for (uint32 FromEdgeIndex = 0; FromEdgeIndex < GraphNumberOfNodes; FromEdgeIndex++)
-			{
-				uint32 NbEdges = NodeEdgesIndex[FromEdgeIndex + 1] - NodeEdgesIndex[FromEdgeIndex];
-
-				uint32 BaseEdgeIndex = NodeEdgesIndex[FromEdgeIndex];
-
-				for (uint32 i = 0; i < NbEdges; i++)
-				{
-					uint32 ToEdge = Edges[i+BaseEdgeIndex];
-					IndegreeCount[ToEdge]++;
-				}
-			}
-
-			uint32 VisitedCount = 0;
-
-			TArray<uint32> Queue;
-
-			// Prime with indegree 0
-			for(int32 i = 0; i < IndegreeCount.Num(); i++)
-			{
-				if (IndegreeCount[i] == 0)
-					Queue.Add(i);
-			}
-
-			// evaluate whether the graphs is a signalable one
-			// a signalable graph is a graph starting only from signalable sync nodes
-			// this means all nodes with an indegree of 0 must be sync signalable nodes
-			int32 NumNonSignalableHeads = 0;
-			for (int32 i : Queue)
-			{
-				if (!Nodes[i]->bSignalable)
-				{
-					++NumNonSignalableHeads;
-				}
-			}
-
-			// Keep the head counter in sync; the incremental insert deltas build on it.
-			Graph->NumNonSignalableHeads = NumNonSignalableHeads;
-			Graph->bIsSignalable = NumNonSignalableHeads == 0;
-
-			if (Queue.Num() == 0 && GraphNumberOfNodes)
-			{
-				//Cycle detected
-
-
-			}
-
-			while (Queue.Num() != 0)
-			{
-				uint32 NodeIndex = Queue[0];
-				Queue.RemoveAt(0);
-
-				Graph->UpdateNodeList.Add(Nodes[NodeIndex]);
-
-				// decrement indegree for nodes we reference
-				uint32 NbEdges = NodeEdgesIndex[NodeIndex + 1] - NodeEdgesIndex[NodeIndex];
-				uint32 BaseEdgeIndex = NodeEdgesIndex[NodeIndex];
-
-				for (uint32 i = 0; i < NbEdges; i++)
-				{
-					uint32 EdgeIndex = Edges[i + BaseEdgeIndex];
-					IndegreeCount[EdgeIndex]--;
-					if (IndegreeCount[EdgeIndex] == 0)
-					{
-						Queue.Add(EdgeIndex);
-					}
-				}
-
-				VisitedCount++;
-			}
-
-			if (VisitedCount != GraphNumberOfNodes)
-			{
-				// Cycle detected
-				check(false);
-			}
-
-			// Mark all nodes in signalable chains as signalables
-			for(FUpdateNodeBase* Node :  Graph->UpdateNodeList)
-			{
-				Node->bIsSignalable = Node->bSignalable;
-				if (!Node->bIsSignalable)
-				{
-					bool bDependantNodeAreSignalables = false;
-
-					for (FUpdateNodeBase* PrevNode :  Node->Dependencies.RunAfter)
-					{
-						if (!PrevNode->bIsSignalable && !PrevNode->Dependencies.Signalables.Contains(Node))
-						{
-							break;
-						}
-						else
-						{
-							bDependantNodeAreSignalables = true;
-						}
-					}
-
-					Node->bIsSignalable = bDependantNodeAreSignalables;
-				}
-			}
-
-			Graph->bNeedReorder = false;
-
-		}
 	}
 
 	bNeedReorder = false;
@@ -3156,6 +3230,7 @@ bool FExecutionManager::RunGraph(FExecutionSubGraph& Graph, FUpdateNodeBase* Fro
 	checkf(!FromNode || FromNode->Type == FUpdateNodeBase::Continuation, TEXT("Expected to continue from a continuation node"));
 	checkf(Graph.SuspendedNode == FromNode, TEXT("There is a mismatch in the continuation logic"));
 	TGuardValue<bool>	Executing(bIsExecuting, true);
+	TGuardValue<bool>	Running(Graph.bIsRunning, true);
 
 	for (FUpdateNodeBase* Node : Graph.UpdateNodeList)
 	{
@@ -3175,10 +3250,29 @@ bool FExecutionManager::RunGraph(FExecutionSubGraph& Graph, FUpdateNodeBase* Fro
 			return false;
 		}
 
+		// An unregistered node lingers in UpdateNodeList until the next rebuild or removal
+		// compaction; its callback must not run anymore
+		if (Node->bPendingRemove)
+		{
+			continue;
+		}
+
 		if (!Node->bIsSignalable || Graph.SignaledNode[Node->SubGraphIndex])
 		{
+			// Consume the node's signal at its check: a signal raised later in the run (past this
+			// consume point) stays on the node and is consumed at the next frame's run
+			Graph.SignaledNode[Node->SubGraphIndex] = false;
+
 			UE_EXEC_CAPTURE_SCOPED(OnNodeExeStart(Node->Index), OnNodeExeEnd(Node->Index));
-			Node->Run(DT);
+			if (Node->Type == FUpdateNodeBase::GraphLink)
+			{
+				// Run the linked stand alone graph inline before proceeding with this graph
+				RunLinkedGraph(*(FGraphLinkNode*)Node, DT);
+			}
+			else
+			{
+				Node->Run(DT);
+			}
 
 			if (Node->bIsSignalable)
 			{
@@ -3192,12 +3286,7 @@ bool FExecutionManager::RunGraph(FExecutionSubGraph& Graph, FUpdateNodeBase* Fro
 					{
 						continue;
 					}
-					//@todo-ec: There are many strategies to avoid a search here (bitmask for signalables, bitpacking the flag in the ptr, 2 arrays, 1 array sorted [signalable/non-signalable] with an index indicating where it's split)
-					// we'll choose the best one further down the line when the data structure is closer to final state
-					if (!Node->Dependencies.Signalables.Contains(DependantNode))
-					{
-						Graph.SignaledNode[DependantNode->SubGraphIndex] = true;
-					}
+					Graph.SignaledNode[DependantNode->SubGraphIndex] = true;
 				}
 			}
 		}
@@ -3206,10 +3295,55 @@ bool FExecutionManager::RunGraph(FExecutionSubGraph& Graph, FUpdateNodeBase* Fro
 	//@todo-ec: Execute pending after each graph? Or once after all graphs
 	//ExecutePendingOperations();
 
-	// Reset all signals since we're done with this graph
-	Graph.SignaledNode.SetRange(0, Graph.SignaledNode.Num(), false);
-
 	return true;
+}
+
+void FExecutionManager::RunLinkedGraph(FGraphLinkNode& LinkNode, float DT)
+{
+	// IsActive: a stale link whose target's pool slot was released (and possibly recycled) must
+	// never run whatever node occupies the slot now
+	FUpdateNodeBase* LinkedNode = LinkNode.LinkedContinuation.IsActive() ? LinkNode.LinkedContinuation.UpdateNode : nullptr;
+	if (!LinkedNode)
+	{
+		// Only reachable when the linked continuation was unregistered while this link stayed
+		// scheduled: a teardown-order bug
+		UE_LOGF(LogExecutionManager, Warning, "Graph link '%ls' skipped: its linked continuation is gone", *LinkNode.Name.ToString());
+		return;
+	}
+	if (LinkedNode->bPendingRemove || !LinkedNode->SubGraph || LinkedNode->SubGraph->bStaging)
+	{
+		// Linked graph not built/materialised yet (or its continuation is mid-unregister), nothing
+		// to run; a staging graph has no UpdateNodeList and cannot take a suspension
+		return;
+	}
+
+	checkf(LinkedNode->Type == FUpdateNodeBase::Continuation && ((FContinuationNode*)LinkedNode)->bStandAlone, TEXT("Graph links can only target stand alone continuations"));
+
+	FExecutionSubGraph* LinkedGraph = LinkedNode->SubGraph;
+	checkf(!LinkedGraph->bIsRunning, TEXT("Graph link '%s' would re-enter a graph that is already running (self or cyclic link)"), *LinkNode.Name.ToString());
+	checkf(!LinkedGraph->bIsSignalable, TEXT("Not expecting a graph link into a signalable graph"));
+
+	// Enter the stand alone graph like Continue would
+	if (!LinkedGraph->SuspendedNode)
+	{
+		LinkedGraph->SuspendedNode = LinkedNode;
+	}
+
+	if (LinkedGraph->SuspendedNode == LinkedNode)
+	{
+		if (!RunGraph(*LinkedGraph, LinkedNode, DT))
+		{
+			// Suspended mid-run on an inner continuation; the suspension survives for an explicit
+			// Continue but the hosting graph does not wait for it
+			UE_LOGF(LogExecutionManager, Log, "Graph link '%ls': the linked graph suspended mid-run and awaits an explicit Continue", *LinkNode.Name.ToString());
+		}
+	}
+	else
+	{
+		// Suspended on another node (e.g. a second link into the same graph already fired this
+		// frame): the linked graph does not run through this link
+		UE_LOGF(LogExecutionManager, Log, "Graph link '%ls' skipped: the linked graph is suspended elsewhere", *LinkNode.Name.ToString());
+	}
 }
 
 bool FExecutionManager::Execute(float DT)
@@ -3259,7 +3393,11 @@ bool FExecutionManager::Execute(float DT)
 		checkf(!Graph->bIsSignalable, TEXT("Not expecting a signalable graph in the non signalable list"));
 
 		// If graph was suspended, discard it as users did not resume it but the frame was restarted
-		Graph->SuspendedNode = nullptr;
+		if (Graph->SuspendedNode)
+		{
+			UE_LOGF(LogExecutionManager, Verbose, "Execute: discarding unresumed suspension at '%ls' (graph restarted)", *Graph->SuspendedNode->GetName());
+			Graph->SuspendedNode = nullptr;
+		}
 
 		bAllGraphHaveFinishExecuting &= RunGraph(*Graph, nullptr, DT);
 	}
@@ -3283,7 +3421,10 @@ bool FExecutionManager::Execute(float DT)
 		}
 	}
 
-	// 3. Now execute any signaled graphs
+	// 3. Now execute any signaled graphs. Continue refuses re-entry while this iterator is live
+	// (see bFlushingSignaledGraphs).
+	TGuardValue<bool> FlushGuard(bFlushingSignaledGraphs, true);
+	TArray<FExecutionSubGraph*, TInlineAllocator<4>> KeptSignaledGraphs;
 	for(TArray<FExecutionSubGraph*>::TIterator Itr(SignaledGraphs); Itr; ++Itr)
 	{
 		FExecutionSubGraph* Graph = *Itr;
@@ -3293,8 +3434,17 @@ bool FExecutionManager::Execute(float DT)
 
 		if (RunGraph(*Graph, /*FromNode*/nullptr, DT))
 		{
-			Graph->bIsSignaled = false;
 			Graph->SuspendedNode = nullptr;
+			if (Graph->SignaledNode.Find(true) != INDEX_NONE)
+			{
+				// Signals raised during the run past their node's consume point are kept: requeue
+				// the graph after the drain so they are consumed at the next frame's run
+				KeptSignaledGraphs.Add(Graph);
+			}
+			else
+			{
+				Graph->bIsSignaled = false;
+			}
 			Itr.RemoveCurrent();
 		}
 		else
@@ -3306,6 +3456,14 @@ bool FExecutionManager::Execute(float DT)
 	if (bAllGraphHaveFinishExecuting)
 	{
 		checkf(SignaledGraphs.IsEmpty(), TEXT("Expecting all signaled graphs to be executed"));
+	}
+
+	// Requeued before the pending-operation and removal drains: subgraph destruction (Strategy D
+	// absorption, empty-graph compaction) scrubs this list, so kept graphs must already be back in it
+	SignaledGraphs.Append(KeptSignaledGraphs);
+
+	if (bAllGraphHaveFinishExecuting)
+	{
 		// @todo-ec: Once per run for now, still pondering the implications
 		ExecutePendingOperations();
 		FlushPendingRemovals();
@@ -3322,9 +3480,18 @@ bool FExecutionManager::CanBeContinued(FUpdateConnectorRef FromConnector)
 
 	const FExecutionSubGraph* FromGraph = FromNode->SubGraph;
 
-	if (FromGraph && !FromGraph->bIsSignalable && !FromGraph->bStaging)
+	if (FromGraph && !FromGraph->bIsSignalable && !FromGraph->bStaging && !FromGraph->bIsRunning)
 	{
-		return (!FromGraph->SuspendedNode || FromGraph->SuspendedNode == FromNode);
+		if (FromGraph->SuspendedNode)
+		{
+			return FromGraph->SuspendedNode == FromNode;
+		}
+
+		// The graph is not suspended: only its first node can (re)enter it, at any time in the
+		// frame. Declared stand alone continuations are validated to be that first node; the
+		// implicit head-of-graph form covers the world execution phases, whose re-ticked worlds
+		// enter the phase chain from its head.
+		return FromGraph->UpdateNodeList.Num() > 0 && FromGraph->UpdateNodeList[0] == FromNode;
 	}
 
 	return false;
@@ -3366,6 +3533,11 @@ bool FExecutionManager::ContinuationIsEmpty(FUpdateConnectorRef FromConnector)
 						// ok to skip those we can continue
 						break;
 					}
+					case FUpdateNodeBase::GraphLink:
+					{
+						// runs another stand alone graph inline; not window-owned work
+						break;
+					}
 					default:
 					{
 						return false;
@@ -3395,7 +3567,8 @@ SIZE_T FExecutionManager::GetAllocatedSize() const
 		UObjectUpdateNodes.GetAllocatedSize() +
 		UpdateNodes.GetAllocatedSize() +
 		SyncNodes.GetAllocatedSize() +
-		ContinuationNodes.GetAllocatedSize();
+		ContinuationNodes.GetAllocatedSize() +
+		GraphLinkNodes.GetAllocatedSize();
 
 	for (const TUniquePtr<FExecutionSubGraph>& Graph : SubGraphs)
 	{
@@ -3427,6 +3600,9 @@ bool FExecutionManager::Continue(FUpdateConnectorRef FromConnector, float DT)
 		return false;
 	}
 
+	checkf(!FromGraph->bIsRunning, TEXT("Continue on '%s' would re-enter its graph, which is already running (Continue called from inside one of the graph's own nodes)"), *FromNode->GetName());
+	checkf(!bFlushingSignaledGraphs, TEXT("Continue on '%s' while the signaled graphs are being flushed (Continue called from a signaled graph's node): the flush iteration cannot be mutated re-entrantly"), *FromNode->GetName());
+
 	bool bAllGraphHaveFinishExecuting = true;
 
 	// 1. check if this graph is a non signalable one
@@ -3439,7 +3615,9 @@ bool FExecutionManager::Continue(FUpdateConnectorRef FromConnector, float DT)
 				continue;
 			}
 
-			if (!Graph->SuspendedNode && Graph->UpdateNodeList[0] == FromNode)
+			// First-node re-entry of an idle graph (see CanBeContinued): covers declared stand
+			// alone continuations and the implicit head-of-graph world phase form
+			if (!Graph->SuspendedNode && Graph->UpdateNodeList.Num() > 0 && Graph->UpdateNodeList[0] == FromNode)
 			{
 				Graph->SuspendedNode = FromNode;
 			}
@@ -3474,7 +3652,10 @@ bool FExecutionManager::Continue(FUpdateConnectorRef FromConnector, float DT)
 		}
 	}
 
-	// 3. Continue on the signaled graphs
+	// 3. Continue on the signaled graphs. Continue refuses re-entry while this iterator is live
+	// (see bFlushingSignaledGraphs).
+	TGuardValue<bool> FlushGuard(bFlushingSignaledGraphs, true);
+	TArray<FExecutionSubGraph*, TInlineAllocator<4>> KeptSignaledGraphs;
 	for (TArray<FExecutionSubGraph*>::TIterator Itr(SignaledGraphs); Itr; ++Itr)
 	{
 		FExecutionSubGraph* Graph = *Itr;
@@ -3488,11 +3669,28 @@ bool FExecutionManager::Continue(FUpdateConnectorRef FromConnector, float DT)
 			continue;
 		}
 
+		// A graph that is running higher up the stack (this Continue was called from inside one
+		// of its nodes) must not be re-entered; the running frame finishes its bookkeeping
+		if (Graph->bIsRunning)
+		{
+			bAllGraphHaveFinishExecuting = false;
+			continue;
+		}
+
 		checkf(FromGraph == nullptr || FromGraph == Graph, TEXT("The first graph we should resume should be the one passed in parameter, otherwise all the other one should be suspended"));
 
 		if (RunGraph(*Graph, FromNode, DT))
 		{
-			Graph->bIsSignaled = false;
+			if (Graph->SignaledNode.Find(true) != INDEX_NONE)
+			{
+				// Signals raised during the run past their node's consume point are kept: requeue
+				// the graph after the drain so they are consumed at the next frame's run
+				KeptSignaledGraphs.Add(Graph);
+			}
+			else
+			{
+				Graph->bIsSignaled = false;
+			}
 			Itr.RemoveCurrent();
 		}
 		else
@@ -3506,6 +3704,14 @@ bool FExecutionManager::Continue(FUpdateConnectorRef FromConnector, float DT)
 	if (bAllGraphHaveFinishExecuting)
 	{
 		checkf(SignaledGraphs.IsEmpty(), TEXT("Expecting all signaled graphs to be executed"));
+	}
+
+	// Requeued before any drain (mirrors Execute): subgraph destruction scrubs this list, so kept
+	// graphs must already be back in it
+	SignaledGraphs.Append(KeptSignaledGraphs);
+
+	if (bAllGraphHaveFinishExecuting)
+	{
 		// @todo-ec: Once per run for now, still pondering the implications
 		// @todo-ec: Track pending operations per subgraph so we can do it as we're executing
 		//ExecutePendingOperations();
@@ -3570,6 +3776,13 @@ void FExecutionManager::DumpGraphs()
 				FContinuationNode* ContinuationNode = (FContinuationNode*)Node;
 				Shape = TEXT("octagon");
 				Name += " " + ContinuationNode->Name.ToString();
+				break;
+			}
+			case FUpdateNodeBase::GraphLink:
+			{
+				FGraphLinkNode* LinkNode = (FGraphLinkNode*)Node;
+				Shape = TEXT("doubleoctagon");
+				Name += " " + LinkNode->Name.ToString();
 				break;
 			}
 		}
@@ -3669,6 +3882,7 @@ void FExecutionManager::DumpState()
 			case FUpdateNodeBase::Function:		return TEXT("Func");
 			case FUpdateNodeBase::Object:		return TEXT("Obj");
 			case FUpdateNodeBase::Continuation:	return TEXT("Cont");
+			case FUpdateNodeBase::GraphLink:	return TEXT("Link");
 			default:							return TEXT("?");
 		}
 	};

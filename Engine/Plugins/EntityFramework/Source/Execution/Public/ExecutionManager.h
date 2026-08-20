@@ -31,22 +31,29 @@ public:
 	{
 		RunBefore.Empty();
 		RunAfter.Empty();
-		Signalables.Empty();
+		Signaling.Empty();
+		SignaledBy.Empty();
 	}
 
 	bool IsEmpty() const
 	{
-		return RunBefore.IsEmpty() && RunAfter.IsEmpty() && Signalables.IsEmpty();
+		return RunBefore.IsEmpty() && RunAfter.IsEmpty() && Signaling.IsEmpty() && SignaledBy.IsEmpty();
 	}
 	
 	SIZE_T GetAllocatedSize() const
 	{
-		return RunBefore.GetAllocatedSize() + RunAfter.GetAllocatedSize() + Signalables.GetAllocatedSize();
+		return RunBefore.GetAllocatedSize() + RunAfter.GetAllocatedSize() + Signaling.GetAllocatedSize() + SignaledBy.GetAllocatedSize();
 	}
 
-	ContainerType<T> RunBefore;	
+	// Ordering dependencies, they merge the linked nodes into the same execution graph
+	ContainerType<T> RunBefore;
 	ContainerType<T> RunAfter;
-	ContainerType<T> Signalables;
+	// Signal propagation dependencies, not ordering dependencies: the linked nodes can live in separate
+	// graphs and Signal() propagates across them. Signal edges must originate from signalable nodes.
+	// Nodes this node is signaling (its signal propagates to them)
+	ContainerType<T> Signaling;
+	// Nodes this node is signaled by (a node with signal sources only runs when signaled)
+	ContainerType<T> SignaledBy;
 };
 
 using FUpdateDependencies			= TUpdateDependencies<FUpdateConnectorWeak, TArray>;
@@ -63,6 +70,7 @@ struct FUpdateNodeBase
 		Function,
 		Object,
 		Continuation,
+		GraphLink,
 		Invalid
 	};
 
@@ -77,6 +85,9 @@ struct FUpdateNodeBase
 	NodeType						Type = Invalid;
 
 	uint32							AllocIndex = INDEX_NONE;
+	// Pool-slot generation, bumped by TChunkedPool::Release when the slot is recycled. Connectors
+	// are stamped with it at creation so stale handles self-invalidate (see FUpdateConnector::IsActive)
+	uint32							Serial = 0;
 	uint32							Index = INDEX_NONE;
 	uint32							SubGraphIndex = 0;			// index into FExecutionSubGraph::Nodes (unordered)
 	int32							TopologicalIndex = INDEX_NONE;	// index into FExecutionSubGraph::UpdateNodeList (sorted)
@@ -89,6 +100,10 @@ struct FUpdateNodeBase
 	UE_API virtual SIZE_T GetAllocatedSize() const;
 
 	bool IsValid() { return Type != Invalid && Index != INDEX_NONE && !bPendingRemove; }
+
+	// Signalable regardless of predecessor chain: marked signalable by the system user, or
+	// signal-gated (a node with signal sources only runs when signaled)
+	bool IsInherentlySignalable() const { return bSignalable || Dependencies.SignaledBy.Num() > 0; }
 
 #if UE_EXECUTION_NODES_NAMES
 	FString							NodeName;
@@ -103,6 +118,17 @@ struct FUpdateNodeBase
 	template<typename T>
 	void ForAll(T&& Function);
 };
+
+// Defined here rather than in UpdateConnector.h: both need the full FUpdateNodeBase definition.
+inline FUpdateConnector::FUpdateConnector(FUpdateNodeBase& Node, UObject* InObject)
+	: UpdateNode(&Node), Object(InObject), SerialNumber(Node.Serial)
+{
+}
+
+inline bool FUpdateConnector::IsActive() const
+{
+	return UpdateNode != nullptr && UpdateNode->Serial == SerialNumber;
+}
 
 struct FNodeUpdateInterval
 {
@@ -165,6 +191,24 @@ struct FContinuationNode : FUpdateNodeBase
 	// UE-TODO!!! Decide whether we use FName or FString
 	FName Name;
 
+	// The generated graph under this node must start with it (validated after graph generation),
+	// allowing Continue() to enter the graph at any time in the frame
+	bool bStandAlone = false;
+
+	UE_API virtual void Run(float DT) override;
+	UE_API virtual void DisableUpdate(const FUpdateConnector& Connector) override;
+};
+
+// Auto-continue link: when execution reaches this node, the manager runs the linked stand alone
+// graph inline (from its continuation) before proceeding with the current graph
+struct FGraphLinkNode : FUpdateNodeBase
+{
+	// UE-TODO!!! Decide whether we use FName or FString
+	FName Name;
+
+	// The stand alone continuation of the graph to run when this node is reached
+	FUpdateConnectorWeak LinkedContinuation;
+
 	UE_API virtual void Run(float DT) override;
 	UE_API virtual void DisableUpdate(const FUpdateConnector& Connector) override;
 };
@@ -205,7 +249,11 @@ class TChunkedPool : public TChunkedArray<T>
 	{
 		const uint32 Index = InElement.AllocIndex;
 		check(Index != INDEX_NONE);
+		// The generation serial survives the reset and invalidates every connector still stamped
+		// with the old generation (see FUpdateConnector::IsActive)
+		const uint32 NextSerial = InElement.Serial + 1;
 		(*this)[Index] = T();
+		(*this)[Index].Serial = NextSerial;
 		FreeObjectIndices.Add(Index);
 	}
 
@@ -326,11 +374,26 @@ public:
 
 	/**
 	 * Creates and adds a continuation node.
-	 * 
-	 * @todo-ec: Internal to the integration of the update manager in UE to allow external stop/start points. 
-	 * 
+	 *
+	 * @todo-ec: Internal to the integration of the update manager in UE to allow external stop/start points.
+	 *
+	 * @param Name The name of the node for debugging purposes
+	 * @param Dependencies The set of dependent nodes associated with this node
+	 * @param bStandAlone The generated graph under this node must start with it (validated after graph generation), allowing Continue() to enter the graph at any time in the frame
 	 */
-	[[nodiscard]] UE_API FUpdateConnector RegisterContinuation(FName Name, const FUpdateDependencies& Dependencies);
+	[[nodiscard]] UE_API FUpdateConnector RegisterContinuation(FName Name, const FUpdateDependencies& Dependencies, bool bStandAlone = false);
+
+	/**
+	 * Creates and adds a graph link node.
+	 *
+	 * When execution reaches the link node, the linked stand alone graph is run inline (from its
+	 * continuation) before the current graph proceeds. Links can only target stand alone continuations.
+	 *
+	 * @param Name The name of the node for debugging purposes
+	 * @param LinkedContinuation The stand alone continuation of the graph to run when the link is reached
+	 * @param Dependencies The set of dependent nodes associated with this node
+	 */
+	[[nodiscard]] UE_API FUpdateConnector RegisterGraphLink(FName Name, FUpdateConnectorRef LinkedContinuation, const FUpdateDependencies& Dependencies);
 
 	/**
 	 * Unregisters an update, it'll not be called anymore and all dependents are disconnected from it. 
@@ -366,11 +429,11 @@ public:
 	UE_API void Signal(FUpdateConnector& Connector);
 
 	/**
-	 * Queries the execution manager for the signaled state of a node. 
+	 * Queries the execution manager for the signaled state of a node.
 	 *
-	 * @param Connector The node that is to be signaled. 	 
+	 * @param Connector The node whose signaled state is queried.
 	 */
-	UE_API bool IsSignaled(FUpdateConnector& Connector) const;
+	UE_API bool IsSignaled(const FUpdateConnector& Connector) const;
 
 	/**
 	 * Triggers an execution run of the execution manager. If necessary the update node graphs will be
@@ -382,7 +445,8 @@ public:
 	UE_API bool Execute(float DT = 0.0f);
 
 	/**
-	 * Continue any suspended execution
+	 * Continue any suspended execution. Stand alone continuations (see RegisterContinuation) can also
+	 * (re)enter their graph when it is not suspended, at any time in the frame.
 	 * @param FromConnector Expected connector to resume execution
 	 * @param DT delta time of the current frame
 	 * @return true if it successfully executed all nodes in the graphs and no suspension, if false will need to call Continue again to finish execution
@@ -390,8 +454,10 @@ public:
 	UE_API bool Continue(FUpdateConnectorRef FromConnector, float DT = 0.0f);
 
 	/**
-	 * Determines if the execution graph can be continued from a specific connector. 
-	 * 
+	 * Determines if the execution graph can be continued from a specific connector. A stand alone
+	 * continuation can be entered at any time in the frame once its graph is built, unless the graph
+	 * is suspended elsewhere or is already running (e.g. Continue called from inside its own nodes).
+	 *
 	 * @param FromConnector Expected connector to resume execution
 	 * @return true if the graph can be successfully continued from this connector, false otherwise
 	 */
@@ -439,7 +505,6 @@ private:
 	friend class FExecutionCapturePlayer;
 	UE_API void ObjectUpdateNodeModified(FUObjectUpdateNode& Node);
 	UE_API void ResolveDependencies(const FUpdateDependencies& Dependencies, FResolvedUpdateDependencies& Resolved, FUpdateNodeBase& ForNode, bool bAllowExternalChanges = true);
-	UE_API void ReOrderNodes();
 	UE_API void ReOrderNodesAndBreakCycles();
 	UE_API void AssignSubGraphs();
 	UE_API void AssignTopologicalIndices(FExecutionSubGraph& Graph);
@@ -462,8 +527,9 @@ private:
 	void MaterializeStagingSubGraph(FExecutionSubGraph& Graph, FUpdateNodeBase* NodeBeingInserted = nullptr);
 	UE_API void ExecutePendingOperations();
 	UE_API bool RunGraph(FExecutionSubGraph& Graph, FUpdateNodeBase* FromNode, float DT);
+	UE_API void RunLinkedGraph(FGraphLinkNode& LinkNode, float DT);
 	UE_API void Signal(TNotNull<FUpdateNodeBase*> UpdateNode);
-	UE_API bool IsSignaled(FUpdateConnector& Connector, TSet<FUpdateNodeBase*>& VisitedNodes) const;
+	UE_API bool IsSignaled(const FUpdateConnector& Connector, TSet<FUpdateNodeBase*>& VisitedNodes) const;
 
 
 	// SubGraphs owns the heap-allocated FExecutionSubGraph instances; SignaledGraphs and
@@ -492,6 +558,9 @@ private:
 	TMap<uint64, FUObjectUpdateNode*> ObjectUpdateNodes;
 	bool bNeedReorder;
 	bool bAllowContinuationReorders;
+	// True while Execute/Continue iterate SignaledGraphs (their step 3): a nested Continue would
+	// mutate the list under the live iterator, so Continue refuses re-entry during the flush
+	bool bFlushingSignaledGraphs = false;
 	bool bIncrementalInsert = true;		// set from EntityFrameWork.Execution.IncrementalNodeInserts at construction; false forces legacy full rebuild
 	bool bIncrementalRemove = true;		// set from EntityFrameWork.Execution.IncrementalNodeRemovals at construction; false forces full rebuild on every removal
 	bool bIsRebuildingGraph = false;	// true while ReOrderNodesAndBreakCycles is running; graph dumps fall back to a flat node listing
@@ -506,6 +575,7 @@ private:
 	TChunkedPool<FUpdateNode> UpdateNodes;	
 	TChunkedPool<FUpdateSyncNode> SyncNodes;	
 	TChunkedPool<FContinuationNode> ContinuationNodes;
+	TChunkedPool<FGraphLinkNode> GraphLinkNodes;
 
 	FUpdateConnector	Root;
 

@@ -31,6 +31,25 @@ namespace FExecutionPhaseTest
 		bool bOperationSucceeded ;
 		uint32 ExecutionOrder ;
 		TObjectPtr<UContentScopeRepository> ContentScopeRepository = nullptr;
+		// Failure-path safety net: phases registered here are destroyed by AfterEach before the
+		// manager is deleted, even when an ENTITY_TEST early-return skips a test's tail
+		TArray<FExecutionPhase*> ScratchPhases;
+
+		template<typename PhaseType>
+		PhaseType* TrackPhase(PhaseType* Phase)
+		{
+			ScratchPhases.Add(Phase);
+			return Phase;
+		}
+
+		// For tests that must destroy a tracked phase mid-body (e.g. a link-owning phase before
+		// its anchor nodes unregister); removes it from the safety net to avoid a double destroy
+		template<typename PhaseType>
+		void DestroyTrackedPhase(PhaseType*& Phase)
+		{
+			ScratchPhases.Remove(Phase);
+			FExecutionPhase::Destroy(Phase);
+		}
 	END_DEFINE_SPEC(FExecutionPhaseTestFixture)
 
 	void FExecutionPhaseTestFixture::Define()
@@ -57,6 +76,7 @@ namespace FExecutionPhaseTest
 				EngineEnd = nullptr;
 				bOperationSucceeded = false;
 				ExecutionOrder = 1;
+				ScratchPhases.Reset();
 				verse::test_phase_user::ResetCounter();
 			});
 
@@ -244,8 +264,226 @@ namespace FExecutionPhaseTest
 			});
 
 
+		Describe("ContinuablePhases", [this]()
+			{
+				It("SuspendAndContinue", [this]()
+					{
+						// The window of a continuable phase only runs when the phase is continued
+						uint32 WindowOrder = 0;
+
+						FExecutionPhaseDependencies Deps;
+						FContinuableExecutionPhase* Phase = TrackPhase(FContinuableExecutionPhase::Create(FName("ContinuablePhase"), Deps, false));
+
+						FUpdateConnector Window = Phase->RegisterFunction([&](float DT)
+							{
+								WindowOrder = ExecutionOrder++;
+							});
+
+						ExecutionManager->Execute();
+
+						ENTITY_TEST_EQUAL("Window content should not run before the phase is continued", WindowOrder, 0);
+						ENTITY_TEST_TRUE("Expecting the suspended phase to be continuable", Phase->CanBeContinued());
+
+						Phase->Continue(0.0f);
+
+						ENTITY_TEST_EQUAL("Expecting the window content to run on continue", WindowOrder, 1);
+
+						ExecutionManager->Unregister(Window);
+					});
+
+				It("ChainedContinuablePhases", [this]()
+					{
+						// A continuable phase chained after a regular phase suspends the shared graph at its entry
+						uint32 FirstWindowOrder = 0;
+						uint32 SecondWindowOrder = 0;
+
+						FExecutionPhaseDependencies Deps;
+						FExecutionPhase* FirstPhase = TrackPhase(FExecutionPhase::Create(FName("FirstPhase"), Deps, false));
+
+						Deps.RunAfterPhases.Add(FirstPhase);
+						FContinuableExecutionPhase* SecondPhase = TrackPhase(FContinuableExecutionPhase::Create(FName("SecondPhase"), Deps, false));
+
+						FUpdateConnector FirstWindow = FirstPhase->RegisterFunction([&](float DT)
+							{
+								FirstWindowOrder = ExecutionOrder++;
+							});
+
+						FUpdateConnector SecondWindow = SecondPhase->RegisterFunction([&](float DT)
+							{
+								SecondWindowOrder = ExecutionOrder++;
+							});
+
+						ExecutionManager->Execute();
+
+						ENTITY_TEST_EQUAL("Expecting the first phase window to run 1st", FirstWindowOrder, 1);
+						ENTITY_TEST_EQUAL("Second phase window should not run before the phase is continued", SecondWindowOrder, 0);
+
+						SecondPhase->Continue(0.0f);
+
+						ENTITY_TEST_EQUAL("Expecting the second phase window to run on continue", SecondWindowOrder, 2);
+
+						ExecutionManager->Unregister(FirstWindow);
+						ExecutionManager->Unregister(SecondWindow);
+					});
+
+				It("StandAlonePhase", [this]()
+					{
+						// A stand alone phase lives in its own graph and can be continued at any time
+						uint32 WindowRuns = 0;
+
+						FStandAloneExecutionPhase* Phase = TrackPhase(FStandAloneExecutionPhase::Create(FName("StandAlonePhase"), false));
+
+						FUpdateConnector Window = Phase->RegisterFunction([&](float DT)
+							{
+								WindowRuns++;
+							});
+
+						ExecutionManager->Execute();
+
+						ENTITY_TEST_EQUAL("Window content should not run before the phase is continued", WindowRuns, 0);
+
+						Phase->Continue(0.0f);
+						ENTITY_TEST_EQUAL("Expecting the window content to run on continue", WindowRuns, 1);
+
+						ENTITY_TEST_TRUE("Expecting the stand alone phase to be continuable at any time", Phase->CanBeContinued());
+						Phase->Continue(0.0f);
+						ENTITY_TEST_EQUAL("Expecting the window content to run again on demand", WindowRuns, 2);
+
+						ExecutionManager->Unregister(Window);
+					});
+
+				It("ReEnterCompletedChainFromHead", [this]()
+					{
+						// Worlds ticked outside of (or multiple times per) BeginFrame/EndFrame re-enter
+						// the completed chain from its stand alone head, then continue the chain in order
+						uint32 HeadWindowRuns = 0;
+						uint32 SecondWindowRuns = 0;
+
+						FStandAloneExecutionPhase* HeadPhase = TrackPhase(FStandAloneExecutionPhase::Create(FName("ChainHeadPhase"), false));
+
+						FExecutionPhaseDependencies Deps;
+						Deps.RunAfterPhases.Add(HeadPhase);
+						FContinuableExecutionPhase* SecondPhase = TrackPhase(FContinuableExecutionPhase::Create(FName("ChainSecondPhase"), Deps, false));
+
+						FUpdateConnector HeadWindow = HeadPhase->RegisterFunction([&](float DT)
+							{
+								HeadWindowRuns++;
+							});
+
+						FUpdateConnector SecondWindow = SecondPhase->RegisterFunction([&](float DT)
+							{
+								SecondWindowRuns++;
+							});
+
+						// 1st tick is the normal suspended flow
+						ExecutionManager->Execute();
+						HeadPhase->Continue(0.0f);
+						SecondPhase->Continue(0.0f);
+
+						ENTITY_TEST_EQUAL("Expecting the head window to have run once", HeadWindowRuns, 1);
+						ENTITY_TEST_EQUAL("Expecting the second window to have run once", SecondWindowRuns, 1);
+
+						// 2nd tick without an Execute in between: the chain has completed, the stand
+						// alone head re-enters it from the top and the chain continues in order
+						HeadPhase->Continue(0.0f);
+						SecondPhase->Continue(0.0f);
+
+						ENTITY_TEST_EQUAL("Expecting the head window to have run again", HeadWindowRuns, 2);
+						ENTITY_TEST_EQUAL("Expecting the second window to have run again", SecondWindowRuns, 2);
+
+						ExecutionManager->Unregister(HeadWindow);
+						ExecutionManager->Unregister(SecondWindow);
+					});
+
+				It("LinkedStandAlonePhase", [this]()
+					{
+						// A graph link runs the stand alone phase inline when the hosting graph reaches it
+						uint32 HostOrder = 0;
+						uint32 WindowOrder = 0;
+
+						FUpdateConnector Host = ExecutionManager->RegisterFunction([&](float DT)
+							{
+								HostOrder = ExecutionOrder++;
+							}, FUpdateDependencies());
+
+						FStandAloneExecutionPhase* Phase = TrackPhase(FStandAloneExecutionPhase::Create(FName("LinkedPhase"), false));
+
+						FUpdateConnector Window = Phase->RegisterFunction([&](float DT)
+							{
+								WindowOrder = ExecutionOrder++;
+							});
+
+						FUpdateDependencies LinkDeps;
+						LinkDeps.RunAfter.Add(Host);
+						Phase->Schedule(FName("LinkedPhaseLink"), LinkDeps);
+
+						ExecutionManager->Execute();
+
+						ENTITY_TEST_EQUAL("Expecting the host function to run 1st", HostOrder, 1);
+						ENTITY_TEST_EQUAL("Expecting the linked stand alone window to run 2nd", WindowOrder, 2);
+
+						// The linked phase can still be continued on demand
+						Phase->Continue(0.0f);
+						ENTITY_TEST_EQUAL("Expecting the window to run again on demand", WindowOrder, 3);
+
+						ExecutionManager->Unregister(Window);
+						// The phase owns the link anchored to Host: destroy it (links first) before
+						// unregistering Host, or the link would lose its anchor while scheduled
+						DestroyTrackedPhase(Phase);
+						ExecutionManager->Unregister(Host);
+					});
+
+				It("EntryLink", [this]()
+					{
+						// An entry link runs the stand alone phase at the entry of the host phase's window,
+						// before content registered afterwards
+						uint32 LinkedOrder = 0;
+						uint32 HostWindowOrder = 0;
+
+						// The host goes first: the safety net destroys in reverse creation order, and
+						// the link-owning phase must be destroyed before the host it anchors to
+						FExecutionPhaseDependencies Deps;
+						FContinuableExecutionPhase* Host = TrackPhase(FContinuableExecutionPhase::Create(FName("EntryLinkHost"), Deps, false));
+
+						FStandAloneExecutionPhase* LinkedPhase = TrackPhase(FStandAloneExecutionPhase::Create(FName("EntryLinkedPhase"), false));
+
+						FUpdateConnector LinkedWindow = LinkedPhase->RegisterFunction([&](float DT)
+							{
+								LinkedOrder = ExecutionOrder++;
+							});
+
+						LinkedPhase->ScheduleAtEntryOf(*Host);
+
+						// Registered after the entry link, runs after it
+						FUpdateConnector HostWindow = Host->RegisterFunction([&](float DT)
+							{
+								HostWindowOrder = ExecutionOrder++;
+							});
+
+						ExecutionManager->Execute();
+
+						ENTITY_TEST_EQUAL("Nothing should run before the host phase is continued", LinkedOrder, 0);
+						ENTITY_TEST_EQUAL("Nothing should run before the host phase is continued", HostWindowOrder, 0);
+
+						Host->Continue(0.0f);
+
+						ENTITY_TEST_EQUAL("Expecting the linked stand alone window to run 1st", LinkedOrder, 1);
+						ENTITY_TEST_EQUAL("Expecting the host window content to run 2nd", HostWindowOrder, 2);
+
+						ExecutionManager->Unregister(LinkedWindow);
+						ExecutionManager->Unregister(HostWindow);
+					});
+			});
+
 		AfterEach([this]()
 			{
+				// Destroy in reverse creation order so dependents go before their dependencies
+				for (int32 i = ScratchPhases.Num() - 1; i >= 0; --i)
+				{
+					FExecutionPhase::Destroy(ScratchPhases[i]);
+				}
+				ScratchPhases.Reset();
+
 				if (Engine)
 				{
 					FExecutionPhase::Destroy(Engine);
