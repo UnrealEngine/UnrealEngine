@@ -163,7 +163,6 @@ void FContext::AbortTransaction(ETransactionStatus Reason)
 			break;
 		[[unlikely]] default:
 			AUTORTFM_FATAL("invalid Reason in AbortTransaction: %d", static_cast<int>(Reason));
-			break;
 	}
 
 	Status = EContextStatus::Aborting;
@@ -527,7 +526,6 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 
 			default:
 				AUTORTFM_FATAL("Invalid transaction status: %s", ToString(TransactionStatus));
-				break;
 		}
 
 		break;

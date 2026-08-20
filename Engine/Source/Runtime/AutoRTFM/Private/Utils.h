@@ -33,7 +33,7 @@ namespace AutoRTFM
 // based on ForTheRuntime::GetInternalAbortAction() and
 // ForTheRuntime::GetEnsureOnInternalAbort().
 // If ProgramCounter is null, then the return address of the call will be used.
-AUTORTFM_DISABLE __attribute__((__format__(__printf__, 4, 5))) UE_AUTORTFM_API void ReportError(
+[[noreturn]] AUTORTFM_DISABLE __attribute__((__format__(__printf__, 4, 5))) UE_AUTORTFM_API void ReportError(
 	const char* File, int Line, void* ProgramCounter, const char* Format, ...);
 
 [[noreturn]] inline void InternalUnreachable();
@@ -69,6 +69,19 @@ inline void LogV(const char* File, int Line, void* ProgramCounter, autortfm_log_
 	GExternAPI.Log(File, Line, ProgramCounter, Severity, Format, Args);
 }
 
+// Logs a fatal message using a printf-style format string and va_list arguments.
+// Forces termination of the process, so does not return.
+[[noreturn]] inline void LogFatalV(const char* File, int Line, void* ProgramCounter, const char* Format, va_list Args)
+{
+	if (ProgramCounter == nullptr)
+	{
+		ProgramCounter = __builtin_return_address(0);
+	}
+
+	GExternAPI.Log(File, Line, ProgramCounter, autortfm_log_fatal, Format, Args);
+	__builtin_unreachable();
+}
+
 // Logs a message using a printf-style format string and variadic arguments.
 __attribute__((__format__(__printf__, 5, 6))) inline void Log(
 	const char* File, int Line, void* ProgramCounter, autortfm_log_severity Severity, const char* Format, ...)
@@ -82,6 +95,24 @@ __attribute__((__format__(__printf__, 5, 6))) inline void Log(
 	va_start(Args, Format);
 	GExternAPI.Log(File, Line, ProgramCounter, Severity, Format, Args);
 	va_end(Args);
+}
+
+// Logs a fatal message using a printf-style format string and variadic arguments.
+// Does not return.
+[[noreturn]] __attribute__((__format__(__printf__, 4, 5))) inline void LogFatal(
+	const char* File, int Line, void* ProgramCounter, const char* Format, ...)
+{
+	if (ProgramCounter == nullptr)
+	{
+		ProgramCounter = __builtin_return_address(0);
+	}
+
+	va_list Args;
+	va_start(Args, Format);
+	GExternAPI.Log(File, Line, ProgramCounter, autortfm_log_fatal, Format, Args);
+	va_end(Args);
+
+	__builtin_unreachable();
 }
 
 // Logs a message with a callstack using a printf-style format string and va_list arguments.
@@ -216,7 +247,7 @@ private:
 #define AUTORTFM_LOG(Format, ...) AUTORTFM_LOG_AT_SEVERITY(autortfm_log_info, Format, ##__VA_ARGS__)
 #define AUTORTFM_WARN(Format, ...) AUTORTFM_LOG_AT_SEVERITY(autortfm_log_warn, Format, ##__VA_ARGS__)
 #define AUTORTFM_ERROR(Format, ...) AUTORTFM_LOG_AT_SEVERITY(autortfm_log_error, Format, ##__VA_ARGS__)
-#define AUTORTFM_FATAL(Format, ...) AUTORTFM_LOG_AT_SEVERITY(autortfm_log_fatal, Format, ##__VA_ARGS__)
+#define AUTORTFM_FATAL(Format, ...) ::AutoRTFM::LogFatal(__FILE__, __LINE__, /* ProgramCounter */ nullptr, Format, ##__VA_ARGS__)
 
 #define AUTORTFM_VERBOSE_V(Format, Args) \
 	::AutoRTFM::LogV(__FILE__, __LINE__, /* ProgramCounter */ nullptr, autortfm_log_verbose, Format, Args)
@@ -227,7 +258,7 @@ private:
 #define AUTORTFM_ERROR_V(Format, Args) \
 	::AutoRTFM::LogV(__FILE__, __LINE__, /* ProgramCounter */ nullptr, autortfm_log_error, Format, Args)
 #define AUTORTFM_FATAL_V(Format, Args) \
-	::AutoRTFM::LogV(__FILE__, __LINE__, /* ProgramCounter */ nullptr, autortfm_log_fatal, Format, Args)
+	::AutoRTFM::LogFatalV(__FILE__, __LINE__, /* ProgramCounter */ nullptr, Format, Args)
 
 #define AUTORTFM_VERBOSE_IF(Condition, Format, ...)  \
 	do                                               \

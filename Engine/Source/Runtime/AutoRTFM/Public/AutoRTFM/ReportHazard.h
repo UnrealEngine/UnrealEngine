@@ -27,7 +27,7 @@ enum class EHazardType
  * Prints an AutoRTFM Hazard banner, with descriptive text based on the hazard type, and a callstack.
  * Concludes with AutoRTFM::ReportError, which will terminate the process under normal circumstances.
  */
-AUTORTFM_OPEN UE_AUTORTFM_API void ReportAutoRTFMHazard(EHazardType HazardType);
+[[noreturn]] AUTORTFM_OPEN UE_AUTORTFM_API void ReportAutoRTFMHazard(EHazardType HazardType);
 
 }
 
@@ -35,9 +35,14 @@ AUTORTFM_OPEN UE_AUTORTFM_API void ReportAutoRTFMHazard(EHazardType HazardType);
  * Reports an AutoRTFM hazard if this block of code is reached from the closed.
  * `autortfm_is_closed` is optimized away at compile time, so this compiles away to nothing in an open function.
  */
-#define UE_AUTORTFM_REPORT_HAZARD_IF_CLOSED(InHazardType)                                                                         \
-	(autortfm_is_closed() ? ::AutoRTFM::ForTheRuntime::ReportAutoRTFMHazard(::AutoRTFM::ForTheRuntime::EHazardType::InHazardType) \
-						  : (void)0)
+#define UE_AUTORTFM_REPORT_HAZARD_IF_CLOSED(InHazardType)                                                          \
+	do                                                                                                             \
+	{                                                                                                              \
+		if (AUTORTFM_UNLIKELY(autortfm_is_closed()))                                                               \
+		{                                                                                                          \
+			::AutoRTFM::ForTheRuntime::ReportAutoRTFMHazard(::AutoRTFM::ForTheRuntime::EHazardType::InHazardType); \
+		}                                                                                                          \
+	} while (false)
 
 #else
 

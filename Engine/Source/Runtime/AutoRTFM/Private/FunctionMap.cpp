@@ -266,14 +266,12 @@ AUTORTFM_INTERNAL static void* FunctionMapReportError(void* Open, const char* Wh
 		|| Open == &DeleteCriticalSection)
 	{
 		ForTheRuntime::ReportAutoRTFMHazard(ForTheRuntime::EHazardType::CriticalSection);
-		return nullptr;
 	}
 	else if (Open == &TryAcquireSRWLockExclusive || Open == &AcquireSRWLockExclusive || Open == &ReleaseSRWLockExclusive
 			 || Open == &TryAcquireSRWLockShared || Open == &AcquireSRWLockShared || Open == &ReleaseSRWLockShared
 			 || Open == &TryAcquireSRWLockExclusive)
 	{
 		ForTheRuntime::ReportAutoRTFMHazard(ForTheRuntime::EHazardType::RWLock);
-		return nullptr;
 	}
 #elif AUTORTFM_PLATFORM_LINUX
 	if (Open == &pthread_mutexattr_init || Open == &pthread_mutexattr_settype || Open == &pthread_mutex_init
@@ -281,14 +279,12 @@ AUTORTFM_INTERNAL static void* FunctionMapReportError(void* Open, const char* Wh
 		|| Open == &pthread_mutex_lock || Open == &pthread_mutex_unlock)
 	{
 		ForTheRuntime::ReportAutoRTFMHazard(ForTheRuntime::EHazardType::CriticalSection);
-		return nullptr;
 	}
 	else if (Open == &pthread_rwlock_init || Open == &pthread_rwlock_destroy || Open == &pthread_rwlock_trywrlock
 			 || Open == &pthread_rwlock_wrlock || Open == &pthread_rwlock_unlock || Open == &pthread_rwlock_tryrdlock
 			 || Open == &pthread_rwlock_rdlock)
 	{
 		ForTheRuntime::ReportAutoRTFMHazard(ForTheRuntime::EHazardType::RWLock);
-		return nullptr;
 	}
 #endif
 
@@ -309,7 +305,6 @@ AUTORTFM_INTERNAL static void* FunctionMapReportError(void* Open, const char* Wh
 	{
 		AUTORTFM_REPORT_ERROR("Could not find function %p '%s'.", Open, FunctionDescription->c_str());
 	}
-	return nullptr;
 }
 
 }  // anonymous namespace

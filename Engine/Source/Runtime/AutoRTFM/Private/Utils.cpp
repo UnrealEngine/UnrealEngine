@@ -105,12 +105,10 @@ UE_AUTORTFM_API UE_AUTORTFM_FORCENOINLINE void ReportError(const char* File, int
 			{
 				Context->AbortTransactionAndThrow(ETransactionStatus::AbortedByLanguage);
 			}
-			break;
+			AUTORTFM_FATAL("ReportError() raised outside of a transaction");
 
 		default:
-			::AutoRTFM::EnsureFailure(
-				File, Line, ProgramCounter, "Unexpected InternalAbortAction", "InternalAbortAction = %d", int(InternalAbortAction));
-			break;
+			AUTORTFM_FATAL("Unexpected InternalAbortAction %d", int(InternalAbortAction));
 	}
 }
 
