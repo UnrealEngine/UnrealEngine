@@ -1296,7 +1296,7 @@ bool ALandscapeProxy::ShouldGenerateGrass() const
 		return false;
 	}
 
-	// HACK [jonathan.bard] : for hotfix : don't let grass be rendered until all components of the proxy have been registered. That prevents grass maps to be rendered on those components, which 
+	// Don't let grass be rendered until all components of the proxy have been registered. That prevents grass maps to be rendered on those components, which 
 	//  allows LandscapeInfo to be valid by the time the grass results are fetched
 	if (!HasActorRegisteredAllComponents())
 	{

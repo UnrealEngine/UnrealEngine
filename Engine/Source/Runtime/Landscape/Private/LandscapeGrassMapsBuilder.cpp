@@ -340,10 +340,18 @@ void FLandscapeGrassMapsBuilder::FPendingComponent::UpdatePriorityDistance(const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FLandscapeGrassMapsBuilder::FPendingComponent::UpdatePriorityDistance);
 	ULandscapeComponent* Component = State->Component;
-	FBoxSphereBounds WorldBounds = Component->CalcBounds(Component->GetComponentTransform());
-	const double MinSqrDistanceToComponent = UE::Landscape::Grass::Private::CalculateMinDistanceToCamerasSquared(Cameras, WorldBounds);
-	const double ThresholdDistance = Component->GrassTypeSummary.MaxInstanceDiscardDistance * MustHaveDistanceScale;
-	PriorityKey = MinSqrDistanceToComponent - ThresholdDistance * ThresholdDistance;
+	if (Component == nullptr)
+	{
+		// Unregistered component : move to the bottom of the heap
+		PriorityKey = TNumericLimits<double>::Max();
+	}
+	else
+	{
+		FBoxSphereBounds WorldBounds = Component->CalcBounds(Component->GetComponentTransform());
+		const double MinSqrDistanceToComponent = UE::Landscape::Grass::Private::CalculateMinDistanceToCamerasSquared(Cameras, WorldBounds);
+		const double ThresholdDistance = Component->GrassTypeSummary.MaxInstanceDiscardDistance * MustHaveDistanceScale;
+		PriorityKey = MinSqrDistanceToComponent - ThresholdDistance * ThresholdDistance;
+	}
 }
 
 void FAsyncFetchTask::DoWork()
@@ -380,15 +388,17 @@ bool FLandscapeGrassMapsBuilder::UpdateTrackedComponents(const TArray<FVector>& 
 	for (auto It = ComponentStates.CreateIterator(); It; ++It, ++ComponentStateIndex)
 	{
 		FComponentState* State = It.Value();
-		ULandscapeComponent* Component = State->Component;
 		State->TickCount += DeltaTicks;
 
-		if (bCancelAndEvictAllImmediately || (Component == nullptr))
+		if (bCancelAndEvictAllImmediately || !State->IsComponentValid())
 		{
 			// fallthrough to CancelAndEvict below
 		}
 		else
 		{
+			ULandscapeComponent* Component = State->Component;
+			// IsComponentValid() should ensure this is always valid : 
+			check(Component != nullptr);
 			switch (State->Stage)
 			{
 			case EComponentStage::Pending:
@@ -537,7 +547,7 @@ bool FLandscapeGrassMapsBuilder::UpdateTrackedComponents(const TArray<FVector>& 
 			else
 			{
 				// component is still registered, but has been invalidated.  Remove foliage instances.
-				ComponentsToRemoveFoliageInstances.Add(Component);
+				ComponentsToRemoveFoliageInstances.Add(State->Component);
 			}
 			bChanged = true;
 		}
@@ -550,6 +560,10 @@ bool FLandscapeGrassMapsBuilder::UpdateTrackedComponents(const TArray<FVector>& 
 		for (int32 i = 0; (RenderingCount < LocalMaxRendering) && (i < StreamingStatesToProcess.Num()); i++)
 		{
 			FComponentState* State = StreamingStatesToProcess[i];
+			check(State->IsComponentValid());
+			ULandscapeComponent* Component = State->Component;
+			// IsComponentValid() should ensure this is always valid : 
+			check(Component != nullptr);
 			check(State->Stage == EComponentStage::TextureStreaming);
 
 			if (State->AreTexturesStreamedIn())
@@ -557,7 +571,7 @@ bool FLandscapeGrassMapsBuilder::UpdateTrackedComponents(const TArray<FVector>& 
 #if WITH_EDITOR
 				// in editor the renderability can change unexpectedly -- so check one last time just before we actually render
 				// (in game, we only check at the beginning of kicking off the generation process)
-				if (!State->Component->CanRenderGrassMap())
+				if (!Component->CanRenderGrassMap())
 				{
 					// can't render, move to NotReady state, which will monitor until it is renderable
 					StreamingToNotReady(*State);
@@ -689,7 +703,6 @@ void FLandscapeGrassMapsBuilder::StartPrioritizedGrassMapGeneration(const TArray
 	{
 		const FPendingComponent Pending = PendingComponentsHeap[0];
 		FComponentState* State = Pending.State;
-		const ULandscapeComponent* Component = State->Component;
 		check(State->Stage == EComponentStage::Pending);
 		check(Pending.PriorityKey != TNumericLimits<double>::Lowest()); // default value, indicates the priority was never calculated
 
@@ -820,8 +833,11 @@ void FLandscapeGrassMapsBuilder::AmortizedUpdateGrassMaps(
 			for (auto It = ComponentStates.CreateIterator(); It; ++It)
 			{
 				FComponentState* State = It.Value();
-				if (ULandscapeComponent* Component = State->Component)
+				if (State->IsComponentValid())
 				{
+					ULandscapeComponent* Component = State->Component;
+					// IsComponentValid() should ensure this is always valid : 
+					check(Component != nullptr);
 					bool bDebugThisComponent = Component->GetName().Contains(GGrassMapRenderEveryFrame);
 					if (!bDebugThisComponent)
 					{
@@ -834,7 +850,7 @@ void FLandscapeGrassMapsBuilder::AmortizedUpdateGrassMaps(
 
 					if (bDebugThisComponent)
 					{
-						UE_LOGF(LogGrass, Display, "Issuing debug render for the grassmap on component'%ls'", *State->Component->GetName());
+						UE_LOGF(LogGrass, Display, "Issuing debug render for the grassmap on component'%ls'", *Component->GetName());
 						DebugComponents.Add(Component);;
 					}
 				}
@@ -1087,12 +1103,15 @@ bool FLandscapeGrassMapsBuilder::BuildGrassMapsNowForComponents(
 		for (ULandscapeComponent* Component : LandscapeComponents)
 		{
 			FComponentState* State = ComponentStates.FindRef(Component);
-			if ((State == nullptr) || (State->Component == nullptr))
+			if ((State == nullptr) || !State->IsComponentValid())
 			{
 				// untracked or unregistered components will not be built
 				FailedComponents.Add(Component);
 				continue;
 			}
+
+			// IsComponentValid() should ensure this is always valid : 
+			check(State->Component != nullptr);
 
 			if (State->Stage == EComponentStage::Pending)
 			{
@@ -1152,7 +1171,10 @@ bool FLandscapeGrassMapsBuilder::BuildGrassMapsNowForComponents(
 
 			if (State->Stage == EComponentStage::NotReady)
 			{
-				if (!Component->GetLandscapeActor()->ShouldGenerateGrass())
+				// IsComponentValid() should ensure this is always valid : 
+				ALandscape* Landscape = Component->GetLandscapeActor();
+				check(Landscape != nullptr);
+				if (!Landscape->ShouldGenerateGrass())
 				{
 					// nothing to do for this component
 					++UpToDateCount;
@@ -1341,7 +1363,6 @@ bool FLandscapeGrassMapsBuilder::CancelAndEvict(FComponentState& State, bool bCa
 	case EComponentStage::GrassMapsPopulated:
 		{
 			ULandscapeComponent* Component = State.Component;
-		
 			if (!bCancelImmediately && (Component == nullptr))
 			{
 				// component was unregistered. Wait a few ticks to see if it comes back before fully evicting.
@@ -1352,7 +1373,7 @@ bool FLandscapeGrassMapsBuilder::CancelAndEvict(FComponentState& State, bool bCa
 			}
 
 			// if the component is still around, clear any existing grass data from it
-			if (Component && Component->GrassData->HasValidData())
+			if ((Component != nullptr) && Component->GrassData->HasValidData())
 			{
 				Component->RemoveGrassMap();
 			}
@@ -1632,7 +1653,9 @@ void FLandscapeGrassMapsBuilder::KickOffRenderAndReadback(FComponentState& State
 	check(State.ActiveRender == nullptr);
 	constexpr bool bInNeedsGrassmap = true;
 	constexpr bool bInNeedsHeightmap = true;
-	State.ActiveRender.Reset(new FLandscapeGrassWeightExporter(Component->GetLandscapeActor(), { Component }, UE::Landscape::Grass::EGrassWeightExporterFlags::Default, /*InRequestedGrassNames = */{}, MakeConstArrayView(HeightMips)));
+	ALandscape* Landscape = Component->GetLandscapeActor();
+	check(Landscape != nullptr);
+	State.ActiveRender.Reset(new FLandscapeGrassWeightExporter(Landscape, { Component }, UE::Landscape::Grass::EGrassWeightExporterFlags::Default, /*InRequestedGrassNames = */{}, MakeConstArrayView(HeightMips)));
 	check(State.ActiveRender != nullptr);
 
 	State.Stage = EComponentStage::Rendering;
@@ -1744,6 +1767,11 @@ bool FLandscapeGrassMapsBuilder::FComponentState::IsBeyondEvictionRange(const TA
 	const float DiscardDistanceScale = GGrassMapGuardBandDiscardMultiplier * GGrassCullDistanceScale;
 	const float MinEvictDistance = Component->GrassTypeSummary.MaxInstanceDiscardDistance * DiscardDistanceScale;
 	return (MinSqrDistanceToComponent > MinEvictDistance * MinEvictDistance);
+}
+
+bool FLandscapeGrassMapsBuilder::FComponentState::IsComponentValid() const
+{
+	return (Component != nullptr) && (Component->GetLandscapeInfo() != nullptr) && (Component->GetLandscapeActor() != nullptr);
 }
 
 
