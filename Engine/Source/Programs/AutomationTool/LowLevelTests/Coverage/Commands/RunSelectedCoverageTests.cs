@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using AutomationTool;
+using EpicGames.Horde;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Utilities;
 using LowLevelTests.Coverage.Core;
@@ -39,6 +40,9 @@ namespace LowLevelTests.Coverage.Commands
 	///
 	/// -RequireStreamContains gates the command to one stream (only Fortnite/Main has nightly coverage today);
 	/// a mismatch is a silent no-op success. Empty string disables it.
+	///
+	/// No Horde server configured locally (UE_HORDE_URL, or HKCU/HKLM Software\Epic Games\Horde Url) is also
+	/// a no-op success, not a failure - it's a routine local-machine condition, not a problem with the CL.
 	///
 	/// -CoverageTarget/-RunTarget are split because module selection needs the built binary name
 	/// (TargetNameFinal) the nightly lcov was captured under, while build+run uses the Target.cs name via
@@ -108,6 +112,13 @@ namespace LowLevelTests.Coverage.Commands
 			else if (!Path.IsPathRooted(OutputDir))
 			{
 				OutputDir = Path.Combine(Unreal.RootDirectory.FullName, OutputDir);
+			}
+
+			if (HordeOptions.GetServerUrlFromEnvironmentOrDefault() == null)
+			{
+				Logger.LogInformation("No Horde server configured locally (UE_HORDE_URL env var, or HKCU/HKLM Software\\Epic Games\\Horde Url); " +
+					"nightly coverage isn't reachable here, so there's nothing to select or run. Skipping.");
+				return ExitCode.Success;
 			}
 
 			Logger.LogInformation("Fetching latest nightly coverage.lcov for '{CoverageTarget}'...", CoverageTarget);
