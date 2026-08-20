@@ -548,7 +548,7 @@ FString FModuleInputValue::ToString() const
 	case EModuleInputValueType::MBoolean:
 		return FString(IsNonZero() ? TEXT("true") : TEXT("false"));
 	case EModuleInputValueType::MInteger:
-		return FString(TEXT("%d"), ValueInt);
+		return FString::Printf(TEXT("%d"), ValueInt);
 	case EModuleInputValueType::MAxis1D:
 		return FString::Printf(TEXT("%3.3f"), Value.X);
 	case EModuleInputValueType::MAxis2D:
