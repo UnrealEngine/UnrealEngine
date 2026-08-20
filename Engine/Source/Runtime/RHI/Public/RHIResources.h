@@ -285,6 +285,7 @@ struct FClearValueBinding
 	explicit FClearValueBinding(float DepthClearValue, uint32 StencilClearValue = 0)
 		: ColorBinding(EClearBinding::EDepthStencilBound)
 	{
+		ensure(!FMath::IsNaN(DepthClearValue));
 		Value.DSValue.Depth = DepthClearValue;
 		Value.DSValue.Stencil = StencilClearValue;
 	}
@@ -308,15 +309,12 @@ struct FClearValueBinding
 		{
 			if (ColorBinding == EClearBinding::EColorBound)
 			{
-				return
-					Value.Color[0] == Other.Value.Color[0] &&
-					Value.Color[1] == Other.Value.Color[1] &&
-					Value.Color[2] == Other.Value.Color[2] &&
-					Value.Color[3] == Other.Value.Color[3];
-
+				// Use bit-to-bit instead of float comparison, so that textures can be cleared with Nan (e.g. reinterpret_cast<float>(0xffffffff)) or any value, really : it's allowed, as long as the shader interprets it properly.
+				return FMemory::Memcmp(Value.Color, Other.Value.Color, sizeof(Value.Color)) == 0;
 			}
 			if (ColorBinding == EClearBinding::EDepthStencilBound)
 			{
+				// Unlike EColorBound, Depth keeps float comparison
 				return
 					Value.DSValue.Depth == Other.Value.DSValue.Depth &&
 					Value.DSValue.Stencil == Other.Value.DSValue.Stencil;
@@ -332,14 +330,12 @@ struct FClearValueBinding
 
 		if (Binding.ColorBinding == EClearBinding::EColorBound)
 		{
-			Hash = HashCombine(Hash, GetTypeHash(Binding.Value.Color[0]));
-			Hash = HashCombine(Hash, GetTypeHash(Binding.Value.Color[1]));
-			Hash = HashCombine(Hash, GetTypeHash(Binding.Value.Color[2]));
-			Hash = HashCombine(Hash, GetTypeHash(Binding.Value.Color[3]));
+			// Hash the same bytes operator== compares: GetTypeHash(float) normalizes -0.0 to +0.0, which would collide values that bit-to-bit equality treats as distinct.
+			Hash = HashCombine(Hash, FCrc::MemCrc32(Binding.Value.Color, sizeof(Binding.Value.Color)));
 		}
 		else if (Binding.ColorBinding == EClearBinding::EDepthStencilBound)
 		{
-			Hash = HashCombine(Hash, GetTypeHash(Binding.Value.DSValue.Depth  ));
+			Hash = HashCombine(Hash, GetTypeHash(Binding.Value.DSValue.Depth));
 			Hash = HashCombine(Hash, GetTypeHash(Binding.Value.DSValue.Stencil));
 		}
 
