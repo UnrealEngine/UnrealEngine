@@ -74,6 +74,11 @@ namespace UnrealBuildTool
 			return new ClangToolChainInfo(IWYUPath.Directory, IWYUPath, IWYUPath, Logger);
 		}
 
+		protected override bool TrackCompilerAsPrerequisite(CppCompileEnvironment CompileEnvironment)
+		{
+			return true;
+		}
+
 		protected override string GetFileNameFromExtension(string AbsolutePath, string Extension)
 		{
 			string FileName = Path.GetFileName(AbsolutePath);

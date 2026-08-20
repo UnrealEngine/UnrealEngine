@@ -122,6 +122,15 @@ namespace UnrealBuildTool
 		/// Full path using forward paths, eg: d:/dev/folder/file.h
 		/// </summary>
 		public string Full { get; set; }
+
+		/// <summary>
+		/// The include IWYU recommends adding, with its surrounding quotes or angle brackets
+		/// removed. Combine with <see cref="System"/> to rebuild the include directive.
+		/// </summary>
+		public string Printable { get; set; }
+
+		/// <summary>True if <see cref="Printable"/> should be written as an angle-bracket include.</summary>
+		public bool System { get; set; }
 	}
 
 	/// <summary>
@@ -159,12 +168,12 @@ namespace UnrealBuildTool
 		/// Note, this is based on what iwyu believes should be in all includes. So it will not look at "seen includes"
 		/// and only use its generated list.
 		/// </summary>
-		public Dictionary<string, string> TransitiveIncludes = [];
+		public HashSet<string> TransitiveIncludes = [];
 
 		/// <summary>
 		/// Transitive forward declarations. Same as transitive includes
 		/// </summary>
-		public Dictionary<string, string> TransitiveForwardDeclarations = [];
+		public HashSet<string> TransitiveForwardDeclarations = [];
 
 		/// <summary>
 		/// Which .iwyu file that produced this info. Note, it might be null for some special cases (like .generated.h files)
@@ -1151,21 +1160,31 @@ namespace UnrealBuildTool
 
 				foreach (IWYUMissingInclude MissingInclude in Info.MissingIncludes)
 				{
-					if (Info.TransitiveIncludes.ContainsKey(MissingInclude.Full))
+					if (Info.TransitiveIncludes.Contains(MissingInclude.Full))
 					{
 						continue;
 					}
 					if (Infos.TryGetValue(MissingInclude.Full, out IWYUInfo? value) && value.Module != null)
 					{
-						string fixedPath = value.File.Replace('/', '\\');
-						foreach (DirectoryReference? Dir in value.Module.PublicIncludePaths.Union(value.Module.PrivateIncludePaths).Union(value.Module.PublicSystemIncludePaths))
+						// Prefer the public include IWYU already computed.
+						if (!string.IsNullOrEmpty(MissingInclude.Printable))
 						{
-							if (fixedPath.StartsWith(Dir.FullName, StringComparison.Ordinal))
+							IWYUIncludeEntry entry = new IWYUIncludeEntry() { Full = MissingInclude.Full, Printable = MissingInclude.Printable, System = MissingInclude.System, Resolved = value, };
+							Info.Includes.Add(entry);
+						}
+						else
+						{
+							// Fallback for older .iwyu data that predates the Printable field.
+							string fixedPath = value.File.Replace('/', '\\');
+							foreach (DirectoryReference? Dir in value.Module.PublicIncludePaths.Union(value.Module.PrivateIncludePaths).Union(value.Module.PublicSystemIncludePaths))
 							{
-								string printable = value.File.Substring(Dir.FullName.Length + 1);
-								IWYUIncludeEntry entry = new IWYUIncludeEntry() { Full = MissingInclude.Full, Printable = printable, System = false, Resolved = value, };
-								Info.Includes.Add(entry);
-								break;
+								if (fixedPath.StartsWith(Dir.FullName, StringComparison.Ordinal))
+								{
+									string printable = value.File.Substring(Dir.FullName.Length + 1);
+									IWYUIncludeEntry entry = new IWYUIncludeEntry() { Full = MissingInclude.Full, Printable = printable, System = false, Resolved = value, };
+									Info.Includes.Add(entry);
+									break;
+								}
 							}
 						}
 					}
@@ -1198,10 +1217,9 @@ namespace UnrealBuildTool
 			parsingSkipped.End();
 
 			ObjectPool<StringBuilder> stacks = ObjectPool.Create<StringBuilder>();
-			if (bWrite || bCompare)
+			Logger.LogInformation($"Generating transitive include lists and forward declaration lists...");
+			using (TelemetrySpan generateTransitive = UbtTracer.StartActiveSpan("GenerateTransitiveIncludeLists"))
 			{
-				Logger.LogInformation($"Generating transitive include lists and forward declaration lists...");
-				using TelemetrySpan generateTransitive = UbtTracer.StartActiveSpan("GenerateTransitiveIncludeLists");
 				Parallel2.ForEach(Infos.Values, Info =>
 				{
 					using ObjectPooled<StringBuilder> stack = stacks.UsingRented();
@@ -1209,14 +1227,12 @@ namespace UnrealBuildTool
 					Info.TransitiveForwardDeclarations.EnsureCapacity(300);
 					CalculateTransitive(Info, Info, stack, Info.TransitiveIncludes, Info.TransitiveForwardDeclarations, false);
 				});
-				generateTransitive.End();
 			}
 
 			// If we have built .gen.cpp it means that it is not inlined in another cpp file
 			// And we need to promote the includes needed to the header since we can never modify the .gen.cpp file
 			Logger.LogInformation($"Transferring needed includes from .gen.cpp to owning file...");
 
-			// Safe to parallelize: each .gen.cpp resolves to a unique IncluderInfo
 			Parallel2.ForEach(GeneratedCppInfos, entry =>
 			{
 				IWYUInfo GeneratedCpp = entry.Item1;
@@ -1262,34 +1278,26 @@ namespace UnrealBuildTool
 					}
 				}
 
-				foreach (IWYUIncludeEntry Include in entry.Item2)
+				// Multiple .gen.cpp entries can resolve to the same IncluderInfo, so writes to IncluderInfo.Includes must be synchronized
+				lock (IncluderInfo!)
 				{
-					//if (neededIncludes.Contains(Include.Full))
-					//{
-					//	continue;
-					//}
-
-					// TODO: Remove UObject check once we've added "IWYU pragma: keep" around the includes in ScriptMacros and ObjectMacros
-
-					//if (Include.Full.Contains(".generated.h") || Include.Printable.StartsWith("UObject/"))
-					//{
-					//	continue;
-					//}
-
-					// If file included by .gen.cpp (or file .gen.cpp is inlined into) does not see needed include, then we need to add it
-					if (IncluderInfo!.TransitiveIncludes.ContainsKey(Include.Full))
+					foreach (IWYUIncludeEntry Include in entry.Item2)
 					{
-						continue;
-					}
-
-					bool isExcluded = Include.Full.Contains("/ThirdParty/", StringComparison.Ordinal) || systemPaths.Any(systemPath => Include.InPath(systemPath));
-					if (!isExcluded)
-					{
-						if (Include.Resolved == null)
+						// If file included by .gen.cpp (or file .gen.cpp is inlined into) does not see needed include, then we need to add it
+						if (IncluderInfo.TransitiveIncludes.Contains(Include.Full))
 						{
-							Infos.TryGetValue(Include.Full, out Include.Resolved);
+							continue;
 						}
-						IncluderInfo.Includes.Add(Include);
+
+						bool isExcluded = Include.Full.Contains("/ThirdParty/", StringComparison.Ordinal) || systemPaths.Any(systemPath => Include.InPath(systemPath));
+						if (!isExcluded)
+						{
+							if (Include.Resolved == null)
+							{
+								Infos.TryGetValue(Include.Full, out Include.Resolved);
+							}
+							IncluderInfo.Includes.Add(Include);
+						}
 					}
 				}
 			});
@@ -1304,9 +1312,9 @@ namespace UnrealBuildTool
 					{
 						Logger.LogInformation("--- {IWYUFilePath} ---", info.File);
 						Logger.LogInformation($"  Transitive includes");
-						foreach (KeyValuePair<string, string> i in info.TransitiveIncludes)
+						foreach (string TransitiveInclude in info.TransitiveIncludes)
 						{
-							Logger.LogInformation("    {TransitiveInclude}", i.Key);
+							Logger.LogInformation("    {TransitiveInclude}", TransitiveInclude);
 						}
 						found = true;
 					}
@@ -1663,12 +1671,12 @@ namespace UnrealBuildTool
 							if (Include2.Resolved != null && Include != Include2)
 							{
 								string Key = Include.Full;
-								string? TransitivePath;
-								if (Include2.Resolved.TransitiveIncludes!.TryGetValue(Key, out TransitivePath))
+								if (Include2.Resolved.TransitiveIncludes!.Contains(Key))
 								{
 									if (sortedLog != null)
 									{
-										TransitivelyIncluded.TryAdd(QuotedPrintable, String.Join(" -> ", Include2.Printable, TransitivePath));
+										// HashSet drops the provenance chain; the immediate includer is enough for the diagnostic log.
+										TransitivelyIncluded.TryAdd(QuotedPrintable, Include2.Printable);
 									}
 
 									Keep = false;
@@ -1690,7 +1698,7 @@ namespace UnrealBuildTool
 					foreach (IWYUIncludeEntry Seen in Info.IncludesSeenInFile)
 					{
 						string QuotedPrintable = Seen.System ? $"<{Seen.Printable}>" : $"\"{Seen.Printable}\"";
-						if (!CleanedupIncludes.Contains(QuotedPrintable) && Info.TransitiveIncludes.ContainsKey(Seen.Full))
+						if (!CleanedupIncludes.Contains(QuotedPrintable) && Info.TransitiveIncludes.Contains(Seen.Full))
 						{
 							CleanedupIncludes.Add(QuotedPrintable);
 						}
@@ -1707,7 +1715,7 @@ namespace UnrealBuildTool
 						{
 							foreach (IWYUIncludeEntry Include2 in Info.Includes)
 							{
-								if (Include2.Resolved != null && Include2.Resolved.TransitiveForwardDeclarations!.ContainsKey(ForwardDeclaration.Printable))
+								if (Include2.Resolved != null && Include2.Resolved.TransitiveForwardDeclarations!.Contains(ForwardDeclaration.Printable))
 								{
 									Add = false;
 									break;
@@ -2152,7 +2160,7 @@ namespace UnrealBuildTool
 							return false;
 						}
 
-						return Info.TransitiveIncludes.ContainsKey(Full);
+						return Info.TransitiveIncludes.Contains(Full);
 					});
 
 					if (LinesRemoved.Count > 0)
@@ -2378,36 +2386,28 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Calculate all indirect transitive includes for a file. This list contains does not contain itself and will handle circular dependencies
 		/// </summary>
-		static void CalculateTransitive(IWYUInfo Root, IWYUInfo Info, StringBuilder Stack, Dictionary<string, string> TransitiveIncludes, Dictionary<string, string> TransitiveForwardDeclarations, bool UseSeenIncludes)
+		static void CalculateTransitive(IWYUInfo Root, IWYUInfo Info, StringBuilder Stack, HashSet<string> TransitiveIncludes, HashSet<string> TransitiveForwardDeclarations, bool UseSeenIncludes)
 		{
 			List<IWYUIncludeEntry> Includes = UseSeenIncludes ? Info.IncludesSeenInFile : Info.Includes;
 			foreach (IWYUIncludeEntry Include in Includes)
 			{
 				string Key = Include.Full;
 
-				if (TransitiveIncludes.ContainsKey(Key) || Include.Resolved == Root)
+				if (TransitiveIncludes.Contains(Key) || Include.Resolved == Root)
 				{
 					continue;
 				}
 
-				int length = Stack.Length;
-				if (length > 0)
-				{
-					Stack.Append(" <- ");
-				}
-				Stack.Append(Include.Printable);
-				TransitiveIncludes.Add(Key, Stack.ToString());
+				TransitiveIncludes.Add(Key);
 				if (Include.Resolved != null)
 				{
 					CalculateTransitive(Root, Include.Resolved, Stack, TransitiveIncludes, TransitiveForwardDeclarations, UseSeenIncludes);
 				}
-				Stack.Length = length;
 			}
 
 			foreach (IWYUForwardEntry ForwardDeclaration in Info.ForwardDeclarations)
 			{
-				string Key = ForwardDeclaration.Printable;
-				TransitiveForwardDeclarations.TryAdd(Key, Info.File);
+				TransitiveForwardDeclarations.Add(ForwardDeclaration.Printable);
 			}
 		}
 
@@ -2446,7 +2446,7 @@ namespace UnrealBuildTool
 
 			ConcurrentDictionary<string, long> AllSeenIncludes = new();
 
-			List<ValueTuple<IWYUInfo, Dictionary<string, string>>> InfosToCompare = new();
+			List<ValueTuple<IWYUInfo, HashSet<string>>> InfosToCompare = new();
 
 			Logger.LogInformation($"Generating transitive seen include lists...");
 			Parallel2.ForEach(Infos.Values, Info =>
@@ -2456,18 +2456,18 @@ namespace UnrealBuildTool
 					return;
 				}
 
-				Dictionary<string, string> SeenTransitiveIncludes = new();
+				HashSet<string> SeenTransitiveIncludes = new();
 				StringBuilder stack = new();
-				CalculateTransitive(Info, Info, stack, SeenTransitiveIncludes, new Dictionary<string, string>(), true);
+				CalculateTransitive(Info, Info, stack, SeenTransitiveIncludes, new HashSet<string>(), true);
 
 				lock (InfosToCompare)
 				{
 					InfosToCompare.Add(new(Info, SeenTransitiveIncludes));
 				}
 
-				foreach (KeyValuePair<string, string> Include in SeenTransitiveIncludes.Union(Info.TransitiveIncludes))
+				foreach (string Include in SeenTransitiveIncludes.Union(Info.TransitiveIncludes))
 				{
-					AllSeenIncludes.TryAdd(Include.Key, 0);
+					AllSeenIncludes.TryAdd(Include, 0);
 				}
 			});
 
@@ -2485,12 +2485,12 @@ namespace UnrealBuildTool
 			{
 				long OptimizedSize = 0;
 				long SeenSize = 0;
-				foreach (string Include in Kvp.Item1.TransitiveIncludes.Keys)
+				foreach (string Include in Kvp.Item1.TransitiveIncludes)
 				{
 					OptimizedSize += FileToSize[Include];
 				}
 
-				foreach (string? Include in Kvp.Item2.Keys)
+				foreach (string? Include in Kvp.Item2)
 				{
 					SeenSize += FileToSize[Include];
 				}
@@ -2551,7 +2551,7 @@ namespace UnrealBuildTool
 				long Saved = ByteSizeDiffList[I].Item1;
 				IWYUInfo File = ByteSizeDiffList[I].Item2;
 				long OptimizedSize = 0;
-				foreach (string Include in File.TransitiveIncludes.Keys)
+				foreach (string Include in File.TransitiveIncludes)
 				{
 					OptimizedSize += FileToSize[Include];
 				}

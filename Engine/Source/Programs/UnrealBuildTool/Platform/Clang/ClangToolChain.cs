@@ -328,6 +328,16 @@ namespace UnrealBuildTool
 			ExternalDependencies.Add(FileItem.GetItemByFileReference(Info.Archiver));
 		}
 
+		/// <summary>
+		/// Whether the compiler executable should be added as an explicit prerequisite of each
+		/// compile action, so that changing the compiler binary forces the source to rebuild.
+		/// Needed when the compiler's reported version string doesn't change across rebuilds.
+		/// </summary>
+		protected virtual bool TrackCompilerAsPrerequisite(CppCompileEnvironment CompileEnvironment)
+		{
+			return CompileEnvironment.bUseAutoRTFMCompiler;
+		}
+
 		public override FileReference? GetCppCompilerPath()
 		{
 			return LazyInfo.Value.Clang;
@@ -1472,13 +1482,15 @@ namespace UnrealBuildTool
 			// copy the global arguments into the file arguments, so GetCompileArguments_FileType can remove entries if needed (special case but can be important)
 			List<string> FileArguments = [.. GlobalArguments];
 
-			// If we are using the AutoRTFM compiler, we make the compile action depend on the version of the compiler itself.
-			// This lets us update the compiler (which might not cause a version update of the compiler, which instead tracks
-			// the LLVM versioning scheme that Clang uses), but ensure that we rebuild the source if the compiler has changed.
+			// Track the compiler executable itself as a prerequisite of the compile action when its version string can't be relied on to change across rebuilds.
+			if (TrackCompilerAsPrerequisite(CompileEnvironment))
+			{
+				CompileAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(Info.Clang));
+			}
+
 			// AutoRTFM also depends on external mapping files, which requires a full rebuild when changed.
 			if (CompileEnvironment.bUseAutoRTFMCompiler)
 			{
-				CompileAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(Info.Clang));
 				foreach (FileItem File in CompileEnvironment.AutoRTFMExternalMappingFiles)
 				{
 					CompileAction.PrerequisiteItems.Add(File);
