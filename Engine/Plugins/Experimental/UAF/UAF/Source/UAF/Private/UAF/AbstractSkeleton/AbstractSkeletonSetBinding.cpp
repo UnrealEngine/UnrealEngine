@@ -374,7 +374,11 @@ void UAbstractSkeletonSetBinding::OnBindingsChanged()
 
 UUAFAttributeSchema* UAbstractSkeletonSetBinding::GetOrAddAttributeSchema(const USkeletalMesh* SkeletalMesh) const
 {
-	check(SkeletalMesh == nullptr || SkeletalMesh->GetSkeleton() == Skeleton);
+	if (SkeletalMesh != nullptr && SkeletalMesh->GetSkeleton() != Skeleton)
+	{
+		UE_LOGF(LogAnimation, Error, "Cannot use set binding %ls with skeletal mesh %ls whose skeleton does not match the set binding's skeleton.", *GetName(), *SkeletalMesh->GetName());
+		return nullptr;
+	}
 
 	UUAFAttributeSchema* Schema = nullptr;
 
