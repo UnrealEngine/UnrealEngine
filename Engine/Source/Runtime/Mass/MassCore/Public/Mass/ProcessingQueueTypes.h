@@ -21,6 +21,7 @@ namespace UE::Mass
 	struct FQueryInfo;
 	class FChunkWorker;
 	class FProcessorWorker;
+	class FLazyCommandBufferScope;
 
 	/**
 	 * Dynamically sized bit-matrix to track contention between items.
@@ -508,8 +509,28 @@ namespace UE::Mass
 
 	};
 
+	/** Provider for a chunk dispatched without a worker to own its buffer. */
+	class FLazyCommandBufferScope : public IMassDeferredCommandBufferProvider
+	{
+	public:
+		explicit FLazyCommandBufferScope(FProcessingQueue& InQueue)
+			: OwningQueue(InQueue)
+		{
+		}
+		~FLazyCommandBufferScope();
+
+		FLazyCommandBufferScope(const FLazyCommandBufferScope&) = delete;
+		FLazyCommandBufferScope& operator=(const FLazyCommandBufferScope&) = delete;
+
+		virtual TSharedPtr<FMassCommandBuffer> GetOrCreateDeferredCommandBuffer() override;
+
+	private:
+		FProcessingQueue& OwningQueue;
+		TSharedPtr<FMassCommandBuffer> CommandBuffer;
+	};
+
 	/** A worker to execute queued processors */
-	class FProcessorWorker
+	class FProcessorWorker : public IMassDeferredCommandBufferProvider
 	{
 	public:
 		FProcessorWorker(FProcessingQueue& InQueue, const FMassExecutionContext& InExecutionContext, bool bInInlineExecution = false);
@@ -528,6 +549,7 @@ namespace UE::Mass
 		void ProcessChunks();
 		void Cleanup();
 		void ChunkDone(FQueuedChunk* InChunk);
+		virtual TSharedPtr<FMassCommandBuffer> GetOrCreateDeferredCommandBuffer() override;
 
 		/**
 		 * Force-inline mode: execute a single chunk immediately on the calling thread without
@@ -550,7 +572,7 @@ namespace UE::Mass
 	};
 
 	/** A worker to process queued chunks */
-	class FChunkWorker
+	class FChunkWorker : public IMassDeferredCommandBufferProvider
 	{
 	public:
 
@@ -563,6 +585,12 @@ namespace UE::Mass
 			Chunk = InChunk;
 		}
 		TSharedPtr<FMassCommandBuffer>& GetOrCreateCommandBuffer();
+		virtual TSharedPtr<FMassCommandBuffer> GetOrCreateDeferredCommandBuffer() override
+		{
+			// rebinds the owning thread, unlike the other implementations, so one buffer serves every chunk
+			// this worker runs
+			return GetOrCreateCommandBuffer();
+		}
 
 		FProcessingQueue& OwningQueue;
 		FQueuedChunk* Chunk = nullptr;

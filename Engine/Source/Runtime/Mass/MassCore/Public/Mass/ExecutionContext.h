@@ -12,6 +12,7 @@
 
 // Mass/SystemAccess.h is needed for the SystemAccess member and the subsystem accessor template definitions.
 #include "Mass/SystemAccess.h"
+#include "HAL/PlatformTLS.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "Mass/Processor.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
@@ -44,6 +45,17 @@ struct FMassEntityLinkFragment;
 struct FMassArchetypeChunk;
 struct FMassArchetypeData;
 struct FMassSubsystemAccess;
+
+/**
+ * Supplies an execution context's deferred command buffer on first use, so a worker whose processors never
+ * defer never acquires one. The implementation owns the buffer and is responsible for handing it back.
+ * Reachable from one thread only.
+ */
+struct IMassDeferredCommandBufferProvider
+{
+	virtual ~IMassDeferredCommandBufferProvider() = default;
+	virtual TSharedPtr<FMassCommandBuffer> GetOrCreateDeferredCommandBuffer() = 0;
+};
 
 struct FMassExecutionContext
 {
@@ -106,7 +118,13 @@ private:
 	FMassSubsystemAccess& SubsystemAccess();
 
 	// mz@todo make this shared ptr thread-safe and never auto-flush in MT environment.
-	TSharedPtr<FMassCommandBuffer> DeferredCommandBuffer;
+	mutable TSharedPtr<FMassCommandBuffer> DeferredCommandBuffer;
+	/** Non-owning, and not carried by either copy. The defaulted move does carry it, which is the one way a
+	 *  provider reaches two contexts. */
+	IMassDeferredCommandBufferProvider* DeferredCommandBufferProvider = nullptr;
+#if WITH_MASSENTITY_DEBUG
+	uint32 DeferredCommandBufferProviderThreadId = 0;
+#endif // WITH_MASSENTITY_DEBUG
 	TArrayView<FMassEntityHandle> EntityListView;
 
 	/** If set this indicates the exact archetype and its chunks to be processed.
@@ -211,6 +229,11 @@ public:
 	UE_API FMassExecutionContext(FMassExecutionContext&& Other);
 	UE_API FMassExecutionContext(const FMassExecutionContext& Other);
 	UE_API FMassExecutionContext(const FMassExecutionContext& Other, FMassEntityQuery& Query, const TSharedPtr<FMassCommandBuffer>& InCommandBuffer = {});
+	/**
+	 * The only way to get a provider-backed copy; plain copying drops the provider. InProvider must outlive
+	 * this context.
+	 */
+	UE_API FMassExecutionContext(const FMassExecutionContext& Other, IMassDeferredCommandBufferProvider& InProvider);
 	UE_API ~FMassExecutionContext();
 
 	/** For internal use only, should never be exported as part of API */
@@ -458,14 +481,45 @@ public:
 	/**
 	 * Note that within processor code the returned pointer must not be retained past UMassProcessor::Execute's
 	 * return - see the notes on SetDeferredCommandBuffer.
+	 * Resolves the provider's buffer now rather than on first Defer(): the returned pointer is the buffer
+	 * itself, outside the provider's reach. Null when the context has neither a buffer nor a provider.
 	 */
 	TSharedPtr<FMassCommandBuffer> GetSharedDeferredCommandBuffer() const
 	{
+		MaterializeDeferredCommandBufferIfNeeded();
 		return DeferredCommandBuffer;
 	}
+	/** InProvider must outlive this context and must not be shared with a context on another thread. */
+	void SetDeferredCommandBufferProvider(IMassDeferredCommandBufferProvider& InProvider)
+	{
+		DeferredCommandBuffer.Reset();
+		DeferredCommandBufferProvider = &InProvider;
+#if WITH_MASSENTITY_DEBUG
+		DeferredCommandBufferProviderThreadId = FPlatformTLS::GetCurrentThreadId();
+#endif // WITH_MASSENTITY_DEBUG
+	}
+
+	void MaterializeDeferredCommandBufferIfNeeded() const
+	{
+		if (UNLIKELY(DeferredCommandBuffer.IsValid() == false && DeferredCommandBufferProvider != nullptr))
+		{
+#if WITH_MASSENTITY_DEBUG
+			checkf(DeferredCommandBufferProviderThreadId == FPlatformTLS::GetCurrentThreadId()
+				, TEXT("Materializing a deferred command buffer from a thread other than the one that installed ")
+					TEXT("the provider. The provider's buffer member is written without synchronization, so a copy ")
+					TEXT("that crosses a thread must be given its own provider."));
+#endif // WITH_MASSENTITY_DEBUG
+			DeferredCommandBuffer = DeferredCommandBufferProvider->GetOrCreateDeferredCommandBuffer();
+		}
+	}
+
 	FMassCommandBuffer& Defer() const
 	{
-		checkSlow(DeferredCommandBuffer.IsValid());
+		MaterializeDeferredCommandBufferIfNeeded();
+		// a context can reach here with neither a buffer nor a provider
+		checkf(DeferredCommandBuffer.IsValid()
+			, TEXT("Defer() on a context with no command buffer and no provider. A context copied for parallel ")
+				TEXT("work inherits neither, so materialize on the copying thread first or install a provider."));
 		return *DeferredCommandBuffer.Get();
 	}
 
@@ -1034,6 +1088,9 @@ inline void FMassExecutionContext::SetFlushDeferredCommands(const bool bNewFlush
 inline void FMassExecutionContext::SetDeferredCommandBuffer(const TSharedPtr<FMassCommandBuffer>& InDeferredCommandBuffer)
 {
 	DeferredCommandBuffer = InDeferredCommandBuffer;
+	// clearing this is what stops a sub-context built on another thread from materializing through the
+	// worker's provider
+	DeferredCommandBufferProvider = nullptr;
 }
 
 inline void FMassExecutionContext::ClearEntityCollection()

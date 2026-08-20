@@ -449,7 +449,6 @@ namespace UE::Mass
 		: OwningQueue(InQueue)
 		, GlobalExecutionContext(InExecutionContext)
 		, bInlineExecution(bInMainThread)
-		, CommandBuffer(OwningQueue.AcquireCommandBuffer())
 	{
 		CHECK_THREAD_CONSISTENCY(bInlineExecution);
 		LOG_PROC_WORKER("Creating FProcessorWorker (%p): bInlineExecution: %s", this, bInlineExecution ? "true" : "false");
@@ -459,6 +458,32 @@ namespace UE::Mass
 	{
 		LOG_PROC_WORKER("Destroying FProcessorWorker");
 		Cleanup();
+	}
+
+	TSharedPtr<FMassCommandBuffer> FProcessorWorker::GetOrCreateDeferredCommandBuffer()
+	{
+		if (CommandBuffer.IsValid() == false)
+		{
+			CommandBuffer = OwningQueue.AcquireCommandBuffer();
+		}
+		return CommandBuffer;
+	}
+
+	FLazyCommandBufferScope::~FLazyCommandBufferScope()
+	{
+		if (CommandBuffer.IsValid())
+		{
+			OwningQueue.HandOverCommandBuffer(MoveTemp(CommandBuffer));
+		}
+	}
+
+	TSharedPtr<FMassCommandBuffer> FLazyCommandBufferScope::GetOrCreateDeferredCommandBuffer()
+	{
+		if (CommandBuffer.IsValid() == false)
+		{
+			CommandBuffer = OwningQueue.AcquireCommandBuffer();
+		}
+		return CommandBuffer;
 	}
 
 	void FProcessorWorker::Cleanup()
@@ -512,10 +537,9 @@ namespace UE::Mass
 
 		if (bUseContextCommandBuffer && !Chunk->Params.bParallelExecution)
 		{
-			if (!bInlineExecution)
-			{
-				SourceContext.Defer().ForceUpdateCurrentThreadID();
-			}
+			// sharing SourceContext means sharing the processor worker's provider, so this has to be the thread
+			// that owns it. MakeChunkWorker is where the two bools that get us here are set together.
+			checkf(bInlineExecution, TEXT("A chunk sharing the processor's execution context must run inline."));
 			LOG_CHUNK_WORKER_CHUNK(Chunk, "Executing chunk serially");
 			Chunk->Params.Archetype->ExecutionFunctionForChunk(
 				SourceContext,
@@ -529,9 +553,8 @@ namespace UE::Mass
 			LOG_CHUNK_WORKER_CHUNK(Chunk, "Executing chunk in parallel");
 
 			// need to create a local execution context for parallel execution
-			FMassExecutionContext LocalExecutionContext(SourceContext);
+			FMassExecutionContext LocalExecutionContext(SourceContext, *this);
 			LocalExecutionContext.PushQuery(*Chunk->Params.SourceQuery);
-			LocalExecutionContext.SetDeferredCommandBuffer(GetOrCreateCommandBuffer());
 			Chunk->Params.Archetype->ExecutionFunctionForChunk(
 				LocalExecutionContext,
 				*Chunk->Params.ExecuteFunction,
@@ -585,11 +608,11 @@ namespace UE::Mass
 #if WITH_MASSENTITY_DEBUG
 		DebugCurrentExecutionContext = &ProcessorExecutionContext;
 #endif
-		// the context holds a second reference until this function returns, so the buffer is still aliased when
-		// Cleanup() below hands it over. It only has to be unaliased by the time the drain recycles it, which
-		// task-completion order provides - not the finalize's IsProcessing wait, since ProcessingScope below is
-		// destroyed before this context drops its reference.
-		ProcessorExecutionContext.SetDeferredCommandBuffer(CommandBuffer);
+		// once anything defers, this context holds a second reference until the function returns, so the buffer
+		// is still aliased when Cleanup() hands it over. It only has to be unaliased by the time the drain
+		// recycles it, which task-completion order provides - not the finalize's IsProcessing wait, since
+		// ProcessingScope is destroyed before this context drops its reference.
+		ProcessorExecutionContext.SetDeferredCommandBufferProvider(*this);
 
 		if (UE::Mass::Tweakables::bForceInlineProcessorExecution)
 		{
@@ -615,12 +638,11 @@ namespace UE::Mass
 								static const FMassQueryRequirementIndicesMapping EmptyMapping;
 								FMassExecutionContext& SourceContext = *LocalParams.SourceContext;
 
-								TSharedPtr<FMassCommandBuffer> ChunkCommandBuffer = OwningQueue.AcquireCommandBuffer();
-
 								{
-									FMassExecutionContext LocalExecutionContext(SourceContext);
+									// outlives the context, so the hand-over precedes the work below
+									FLazyCommandBufferScope ChunkBufferScope(OwningQueue);
+									FMassExecutionContext LocalExecutionContext(SourceContext, ChunkBufferScope);
 									LocalExecutionContext.PushQuery(*LocalParams.SourceQuery);
-									LocalExecutionContext.SetDeferredCommandBuffer(ChunkCommandBuffer);
 
 									LocalParams.Archetype->ExecutionFunctionForChunk(
 										LocalExecutionContext,
@@ -631,8 +653,6 @@ namespace UE::Mass
 
 									LocalExecutionContext.PopQuery(*LocalParams.SourceQuery);
 								}
-
-								OwningQueue.HandOverCommandBuffer(MoveTemp(ChunkCommandBuffer));
 							},
 							UE::Tasks::ETaskPriority::Normal);
 
@@ -796,10 +816,13 @@ namespace UE::Mass
 			OwningQueue.Reserve(RunningProcessor->ContentionIndex);
 		}
 
-		if (!bInlineExecution)
+		// the buffer exists only if something on the processor's own context deferred; parallel chunks get their
+		// own. No dispatch path currently leaves it bound elsewhere, which is what the assert is here to catch.
+		if (!bInlineExecution && CommandBuffer.IsValid())
 		{
-			// Chunk workers might have run on a different thread using this command buffer.
-			// Reset the thread ID to handle deferred commands from the processor after the queue.
+			checkf(CommandBuffer->IsInOwnerThread()
+				, TEXT("The processor's command buffer was last bound to another thread, so something other than ")
+					TEXT("this worker deferred into it."));
 			CommandBuffer->ForceUpdateCurrentThreadID();
 		}
 	}
@@ -829,11 +852,11 @@ namespace UE::Mass
 					{
 						static const FMassQueryRequirementIndicesMapping EmptyMapping;
 						FMassExecutionContext& SourceContext = *LocalParams.SourceContext;
-						TSharedPtr<FMassCommandBuffer> ChunkCommandBuffer = OwningQueue.AcquireCommandBuffer();
 						{
-							FMassExecutionContext LocalExecutionContext(SourceContext);
+							// outlives the context, so the hand-over precedes the contention release below
+							FLazyCommandBufferScope ChunkBufferScope(OwningQueue);
+							FMassExecutionContext LocalExecutionContext(SourceContext, ChunkBufferScope);
 							LocalExecutionContext.PushQuery(*LocalParams.SourceQuery);
-							LocalExecutionContext.SetDeferredCommandBuffer(ChunkCommandBuffer);
 							LocalParams.Archetype->ExecutionFunctionForChunk(
 								LocalExecutionContext,
 								*LocalParams.ExecuteFunction,
@@ -842,7 +865,6 @@ namespace UE::Mass
 								LocalParams.Filter ? *LocalParams.Filter : FMassQueryExecutionFilter{});
 							LocalExecutionContext.PopQuery(*LocalParams.SourceQuery);
 						}
-						OwningQueue.HandOverCommandBuffer(MoveTemp(ChunkCommandBuffer));
 
 						if (ColorMask != 0)
 						{

@@ -40,6 +40,12 @@ FMassExecutionContext::FMassExecutionContext(const FMassExecutionContext& Other,
 	SetDeferredCommandBuffer(InCommandBuffer);
 }
 
+FMassExecutionContext::FMassExecutionContext(const FMassExecutionContext& Other, IMassDeferredCommandBufferProvider& InProvider)
+	: FMassExecutionContext(Other)
+{
+	SetDeferredCommandBufferProvider(InProvider);
+}
+
 // Hand-written because we intentionally skip QueriesStack and processing callbacks - callers
 // manage those explicitly after copy. Every data member of FMassExecutionContext must appear here;
 // if you add a member to the struct, add it to this operator too.
@@ -51,6 +57,13 @@ FMassExecutionContext& FMassExecutionContext::operator=(const FMassExecutionCont
 		CachedIndirectEntityView = Other.CachedIndirectEntityView;
 		SystemAccess = Other.SystemAccess;
 		DeferredCommandBuffer = Other.DeferredCommandBuffer;
+		// Not copied: copies may run concurrently with the original on other threads, and the provider's
+		// buffer member is written without synchronization. Copies that need to defer take a provider
+		// through the constructor that names one.
+		DeferredCommandBufferProvider = nullptr;
+#if WITH_MASSENTITY_DEBUG
+		DeferredCommandBufferProviderThreadId = 0;
+#endif // WITH_MASSENTITY_DEBUG
 		EntityListView = Other.EntityListView;
 		EntityCollection = Other.EntityCollection;
 		AuxData = Other.AuxData;

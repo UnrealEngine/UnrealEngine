@@ -57,6 +57,7 @@ namespace UE::Mass
 	private:
 		friend FProcessorWorker;
 		friend FChunkWorker;
+		friend FLazyCommandBufferScope;
 
 		void RunMainThread(FMassExecutionContext& ExecutionContext);
 		void Run(FMassExecutionContext& ExecutionContext);

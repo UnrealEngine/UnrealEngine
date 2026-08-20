@@ -567,6 +567,9 @@ void FMassEntityQuery::ParallelForEachEntityChunkInCollection(TConstArrayView<FM
 		return;
 	}
 
+	// the copies below inherit no provider, so they can only defer into a buffer that already exists
+	ExecutionContext.MaterializeDeferredCommandBufferIfNeeded();
+
 	ParallelFor(EntityCollections.Num(), [this, &ExecutionContext, &ExecuteFunction, &EntityCollections, Flags](const int32 JobIndex)
 	{
 		FMassExecutionContext LocalExecutionContext = ExecutionContext;
