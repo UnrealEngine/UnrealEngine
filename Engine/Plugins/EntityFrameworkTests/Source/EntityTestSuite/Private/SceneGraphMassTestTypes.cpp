@@ -165,6 +165,12 @@ UEntityMassConstSharedStripTestProcessor::UEntityMassConstSharedStripTestProcess
 	bAutoRegisterWithObserverRegistry = false;
 }
 
+void UEntityMassConstSharedStripTestProcessor::SetObservedFragmentType(const UScriptStruct& FragmentType)
+{
+	ObservedTypes.Reset();
+	ObservedTypes.Add(&FragmentType);
+}
+
 void UEntityMassConstSharedStripTestProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
 	Query.AddRequirement<FVerseEntityFragment>(EMassFragmentAccess::ReadOnly);

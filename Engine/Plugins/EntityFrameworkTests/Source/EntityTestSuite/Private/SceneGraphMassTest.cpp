@@ -1590,6 +1590,155 @@ bool FSceneGraphMassBatchCreationDriftRebuildTest::RunTest(const FString& Parame
 }
 
 //-----------------------------------------------------------------------------
+// Drifted members that still share (composition, shared values) rebuild GROUPED, not serially:
+// an earlier group's creation observers drift two later members identically, and the drifted set builds through one broadcast.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassBatchCreationDriftRegroupTest, TEST_NAME_ROOT ".BatchCreation.DriftedSetRebuildsGrouped", WorldTestFlags)
+bool FSceneGraphMassBatchCreationDriftRegroupTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	const FScopedBoolCVar EnableBatching{TEXT("SceneGraph.Mass.BatchEntityCreation"), true};
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	// B and C carry the same const-shared base value A lacks: they share a later group and A's group builds first.
+	verse::entity* EntityA = Fixture.CreateContributingChild(*this);
+	verse::entity* EntityB = Fixture.CreateContributingChild(*this);
+	verse::entity* EntityC = Fixture.CreateContributingChild(*this);
+	if (!EntityA || !EntityB || !EntityC)
+	{
+		return false;
+	}
+	FMassPhysicsCollisionSettingsFragment BaseCollision;
+	BaseCollision.CollisionType = ECollisionEnabled::NoCollision;
+	UTEST_TRUE(TEXT("Contributing the base const shared value to the second member succeeds"), UE::SceneGraphAPI::Mass::AddConstFragmentToShare(EntityB, FInstancedStruct::Make(BaseCollision)));
+	UTEST_TRUE(TEXT("Contributing the base const shared value to the third member succeeds"), UE::SceneGraphAPI::Mass::AddConstFragmentToShare(EntityC, FInstancedStruct::Make(BaseCollision)));
+
+	// One one-shot mutator per target: both fire during A's build and drift B and C identically.
+	UEntityMassSiblingMutationTestProcessor* MutatorB = NewObject<UEntityMassSiblingMutationTestProcessor>();
+	MutatorB->SiblingToMutate = EntityB;
+	Fixture.EntityManager->GetObserverManager().AddObserverInstance(MutatorB);
+	ON_SCOPE_EXIT
+	{
+		Fixture.EntityManager->GetObserverManager().RemoveObserverInstance(MutatorB);
+	};
+	UEntityMassSiblingMutationTestProcessor* MutatorC = NewObject<UEntityMassSiblingMutationTestProcessor>();
+	MutatorC->SiblingToMutate = EntityC;
+	Fixture.EntityManager->GetObserverManager().AddObserverInstance(MutatorC);
+	ON_SCOPE_EXIT
+	{
+		Fixture.EntityManager->GetObserverManager().RemoveObserverInstance(MutatorC);
+	};
+	UEntityMassCreationCountingTestProcessor* Counter = NewObject<UEntityMassCreationCountingTestProcessor>();
+	Fixture.EntityManager->GetObserverManager().AddObserverInstance(Counter);
+	ON_SCOPE_EXIT
+	{
+		Fixture.EntityManager->GetObserverManager().RemoveObserverInstance(Counter);
+	};
+
+	UTEST_TRUE(TEXT("Adding the three entities outside Mass processing succeeds"), Fixture.RootEntity->AddEntitiesNative({ EntityA, EntityB, EntityC }));
+
+	UTEST_EQUAL(TEXT("The identically drifted members rebuilt through one broadcast: the first group, then the re-grouped drifted set"), Counter->ExecutionCount, 2);
+	UTEST_EQUAL(TEXT("All three entities were created"), Counter->ObservedEntityCount, 3);
+	for (verse::entity* Drifted : { EntityB, EntityC })
+	{
+		const FMassEntityView DriftedView = UE::SceneGraphAPI::Mass::GetEntityView(Drifted);
+		UTEST_TRUE(TEXT("The drifted member's Mass entity is built"), DriftedView.IsValid());
+		const FEntityMassSiblingMutationTestFragment* TestFragment = DriftedView.GetFragmentDataPtr<FEntityMassSiblingMutationTestFragment>();
+		UTEST_NOT_NULL(TEXT("The mid-broadcast fragment contribution landed on the drifted member"), TestFragment);
+		UTEST_EQUAL(TEXT("The contributed fragment carries the observer's value"), TestFragment->Value, 42);
+		const FMassPhysicsCollisionSettingsFragment* Settings = DriftedView.GetConstSharedFragmentDataPtr<FMassPhysicsCollisionSettingsFragment>();
+		UTEST_NOT_NULL(TEXT("The drifted member carries the const shared type"), Settings);
+		UTEST_EQUAL(TEXT("The observer's const shared value replaced the base value"), Settings->CollisionType.GetValue(), ECollisionEnabled::QueryOnly);
+	}
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// A drifted rebuild's own observers can drift ANOTHER pending member, so drifted rebuilds cascade:
+// A's build drifts B and C, B's rebuild strips C's interned const-shared type, and C still converges to a build without the stripped type.
+// Exercises a third re-group round and the cross-round re-resolve + re-intern of pending state.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassBatchCreationDriftCascadeTest, TEST_NAME_ROOT ".BatchCreation.DriftCascadeConverges", WorldTestFlags)
+bool FSceneGraphMassBatchCreationDriftCascadeTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	const FScopedBoolCVar EnableBatching{TEXT("SceneGraph.Mass.BatchEntityCreation"), true};
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	// B carries a const-shared base value A lacks; C additionally carries the group-split fragment,
+	// so the drifted rebuilds keep B and C in separate groups with B's building first.
+	verse::entity* EntityA = Fixture.CreateContributingChild(*this);
+	verse::entity* EntityB = Fixture.CreateContributingChild(*this);
+	verse::entity* EntityC = Fixture.CreateContributingChild(*this);
+	if (!EntityA || !EntityB || !EntityC)
+	{
+		return false;
+	}
+	FMassPhysicsCollisionSettingsFragment BaseCollision;
+	BaseCollision.CollisionType = ECollisionEnabled::NoCollision;
+	UTEST_TRUE(TEXT("Contributing the base const shared value to the second member succeeds"), UE::SceneGraphAPI::Mass::AddConstFragmentToShare(EntityB, FInstancedStruct::Make(BaseCollision)));
+	UTEST_TRUE(TEXT("Contributing the base const shared value to the third member succeeds"), UE::SceneGraphAPI::Mass::AddConstFragmentToShare(EntityC, FInstancedStruct::Make(BaseCollision)));
+	const FEntityMassGroupSplitTestFragment SplitFragment;
+	UE::SceneGraphAPI::Mass::AddFragmentInstance(EntityC, FConstStructView::Make(SplitFragment));
+
+	UEntityMassSiblingMutationTestProcessor* MutatorB = NewObject<UEntityMassSiblingMutationTestProcessor>();
+	MutatorB->SiblingToMutate = EntityB;
+	Fixture.EntityManager->GetObserverManager().AddObserverInstance(MutatorB);
+	ON_SCOPE_EXIT
+	{
+		Fixture.EntityManager->GetObserverManager().RemoveObserverInstance(MutatorB);
+	};
+	UEntityMassSiblingMutationTestProcessor* MutatorC = NewObject<UEntityMassSiblingMutationTestProcessor>();
+	MutatorC->SiblingToMutate = EntityC;
+	Fixture.EntityManager->GetObserverManager().AddObserverInstance(MutatorC);
+	ON_SCOPE_EXIT
+	{
+		Fixture.EntityManager->GetObserverManager().RemoveObserverInstance(MutatorC);
+	};
+	// The strip triggers on the mutation fragment type, which first materializes on B's drifted rebuild:
+	// it fires mid-cascade and drifts C a second time, off its already-rebuilt group snapshot.
+	UEntityMassConstSharedStripTestProcessor* Stripper = NewObject<UEntityMassConstSharedStripTestProcessor>();
+	Stripper->SetObservedFragmentType(*FEntityMassSiblingMutationTestFragment::StaticStruct());
+	Stripper->SiblingToStrip = EntityC;
+	Fixture.EntityManager->GetObserverManager().AddObserverInstance(Stripper);
+	ON_SCOPE_EXIT
+	{
+		Fixture.EntityManager->GetObserverManager().RemoveObserverInstance(Stripper);
+	};
+	UEntityMassCreationCountingTestProcessor* Counter = NewObject<UEntityMassCreationCountingTestProcessor>();
+	Fixture.EntityManager->GetObserverManager().AddObserverInstance(Counter);
+	ON_SCOPE_EXIT
+	{
+		Fixture.EntityManager->GetObserverManager().RemoveObserverInstance(Counter);
+	};
+
+	UTEST_TRUE(TEXT("Adding the three entities outside Mass processing succeeds"), Fixture.RootEntity->AddEntitiesNative({ EntityA, EntityB, EntityC }));
+
+	UTEST_EQUAL(TEXT("The cascade built through three broadcasts: A's group, B's rebuild, C's re-drifted rebuild"), Counter->ExecutionCount, 3);
+	UTEST_EQUAL(TEXT("All three entities were created"), Counter->ObservedEntityCount, 3);
+	const FMassEntityView CascadeView = UE::SceneGraphAPI::Mass::GetEntityView(EntityC);
+	UTEST_TRUE(TEXT("The twice-drifted member's Mass entity is built"), CascadeView.IsValid());
+	const FEntityMassSiblingMutationTestFragment* TestFragment = CascadeView.GetFragmentDataPtr<FEntityMassSiblingMutationTestFragment>();
+	UTEST_NOT_NULL(TEXT("The first drift's fragment contribution landed"), TestFragment);
+	UTEST_EQUAL(TEXT("The contributed fragment carries the observer's value"), TestFragment->Value, 42);
+	UTEST_NULL(TEXT("The second drift's strip removed the const shared type"), CascadeView.GetConstSharedFragmentDataPtr<FMassPhysicsCollisionSettingsFragment>());
+	const FMassEntityView FirstRebuildView = UE::SceneGraphAPI::Mass::GetEntityView(EntityB);
+	UTEST_TRUE(TEXT("The once-drifted member's Mass entity is built"), FirstRebuildView.IsValid());
+	const FMassPhysicsCollisionSettingsFragment* Settings = FirstRebuildView.GetConstSharedFragmentDataPtr<FMassPhysicsCollisionSettingsFragment>();
+	UTEST_NOT_NULL(TEXT("The once-drifted member keeps the const shared type"), Settings);
+	UTEST_EQUAL(TEXT("The observer's const shared value replaced the base value"), Settings->CollisionType.GetValue(), ECollisionEnabled::QueryOnly);
+	return true;
+}
+
+//-----------------------------------------------------------------------------
 // Nested scopes are absorbed by the outermost: an inner scope closing flushes nothing, and the entity
 // stays batch-pending until the outermost scope closes.
 //-----------------------------------------------------------------------------

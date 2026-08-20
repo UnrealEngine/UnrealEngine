@@ -1676,18 +1676,13 @@ static void BuildPendingEntityCreations(FMassEntityManager& EntityManager, TCons
 	Requests.Reserve(Entries.Num());
 	for (const FPendingEntityCreation& Entry : Entries)
 	{
-		verse::entity* Entity = Entry.Entity.Get();
-		if (FEntityMassState* StatePtr = ResolvePendingCreationState(EntityManager, Entity, Entry.EntityHandle, Entry.BuildGeneration))
-		{
-			InternConstFragmentsToShare(EntityManager, Entity, *StatePtr);
-			Requests.Add({Entity, StatePtr, Entry.EntityHandle, Entry.BuildGeneration});
-		}
+		Requests.Add({Entry.Entity.Get(), /*State*/ nullptr, Entry.EntityHandle, Entry.BuildGeneration});
 	}
 
 	// Group by (non-sparse composition, shared values) - the pair BatchCreateReservedEntities takes once for a whole call.
 	// Sparse elements are stripped from the key because archetype identity ignores them (see FMassEntityManager::CreateArchetype); the sparse pass stays per member at finalize.
 	// Each group snapshots its key: an earlier group's creation observers can mutate a later member's pending state, which the pre-build recheck below detects against the snapshot.
-	// The hash requires sorted, interned values (see InternConstFragmentsToShare above); it prefilters and HasSameValues/operator== decide.
+	// The hash requires sorted, interned values (see the InternConstFragmentsToShare call below); it prefilters and HasSameValues/operator== decide.
 	struct FCreationGroup
 	{
 		FMassElementBitSet Composition;
@@ -1696,70 +1691,88 @@ static void BuildPendingEntityCreations(FMassEntityManager& EntityManager, TCons
 	};
 	TArray<FCreationGroup> Groups;
 	TMap<uint32, TArray<int32, TInlineAllocator<1>>> GroupsByKeyHash;
-
-	for (int32 RequestIndex = 0; RequestIndex < Requests.Num(); ++RequestIndex)
-	{
-		const FCreationBuildRequest& Request = Requests[RequestIndex];
-		FMassElementBitSet NonSparseComposition = Request.State->Composition.AndNot(FMassElementBitSet::GetAllSparseElements());
-		const uint32 KeyHash = HashCombine(GetTypeHash(NonSparseComposition), GetTypeHash(Request.State->ConstSharedFragmentValues));
-
-		TArray<int32, TInlineAllocator<1>>& CandidateGroups = GroupsByKeyHash.FindOrAdd(KeyHash);
-		int32 GroupIndex = INDEX_NONE;
-		for (const int32 CandidateIndex : CandidateGroups)
-		{
-			if (Groups[CandidateIndex].Composition == NonSparseComposition
-				&& Groups[CandidateIndex].SharedValues.HasSameValues(Request.State->ConstSharedFragmentValues))
-			{
-				GroupIndex = CandidateIndex;
-				break;
-			}
-		}
-		if (GroupIndex == INDEX_NONE)
-		{
-			GroupIndex = Groups.Emplace(FCreationGroup{MoveTemp(NonSparseComposition), Request.State->ConstSharedFragmentValues, {}});
-			CandidateGroups.Add(GroupIndex);
-		}
-		Groups[GroupIndex].RequestIndices.Add(RequestIndex);
-	}
-
 	TArray<FCreationBuildRequest> GroupMembers;
 	TArray<int32> DriftedIndices;
-	for (const FCreationGroup& CreationGroup : Groups)
+
+	// Grouped rounds: build the pending set grouped, then re-group whatever drifted and go again -
+	// a drifted rebuild's own creation observers can drift further pending members, so one drifted pass is not enough.
+	// Termination: grouping fires no observers, so a round's first checked member sees exactly the state it was grouped against and cannot drift;
+	// every round therefore builds or drops at least one member.
+	TArray<int32> PendingIndices;
+	PendingIndices.Reserve(Requests.Num());
+	for (int32 RequestIndex = 0; RequestIndex < Requests.Num(); ++RequestIndex)
 	{
-		GroupMembers.Reset();
-		for (const int32 RequestIndex : CreationGroup.RequestIndices)
+		PendingIndices.Add(RequestIndex);
+	}
+	while (!PendingIndices.IsEmpty())
+	{
+		Groups.Reset();
+		GroupsByKeyHash.Reset();
+		for (const int32 RequestIndex : PendingIndices)
 		{
 			const FCreationBuildRequest& Request = Requests[RequestIndex];
+			// Prior rounds' builds ran observers that may have freed or replaced the cached aggregator state,
+			// and drifted members can carry fresh un-interned const-shared contributions: resolve and intern anew every round.
+			// The pointer goes stale at the first build below; the build loop re-resolves per member.
 			FEntityMassState* StatePtr = ResolvePendingCreationState(EntityManager, Request.Entity, Request.EntityHandle, Request.BuildGeneration);
 			if (StatePtr == nullptr)
 			{
 				continue;
 			}
-			// Pending state drifted from the group snapshot (a contribution made by an earlier group's observers):
-			// the member no longer belongs in this archetype and builds individually below, from its current state.
-			if (!StatePtr->ConstFragmentsToShare.IsEmpty()
-				|| !(StatePtr->Composition.AndNot(FMassElementBitSet::GetAllSparseElements()) == CreationGroup.Composition)
-				|| !StatePtr->ConstSharedFragmentValues.HasSameValues(CreationGroup.SharedValues))
-			{
-				DriftedIndices.Add(RequestIndex);
-				continue;
-			}
-			GroupMembers.Add({Request.Entity, StatePtr, Request.EntityHandle, Request.BuildGeneration});
-		}
-		if (!GroupMembers.IsEmpty())
-		{
-			BuildReservedMassEntityGroup(EntityManager, CreationGroup.Composition, CreationGroup.SharedValues, GroupMembers);
-		}
-	}
+			InternConstFragmentsToShare(EntityManager, Request.Entity, *StatePtr);
 
-	// @todo re-group the drifted set instead of building serially: a drifted build's own observers can drift more members, so the cascade is unbounded.
-	for (const int32 DriftedIndex : DriftedIndices)
-	{
-		const FCreationBuildRequest& Request = Requests[DriftedIndex];
-		if (FEntityMassState* StatePtr = ResolvePendingCreationState(EntityManager, Request.Entity, Request.EntityHandle, Request.BuildGeneration))
-		{
-			BuildReservedMassEntity(EntityManager, Request.Entity, *StatePtr);
+			FMassElementBitSet NonSparseComposition = StatePtr->Composition.AndNot(FMassElementBitSet::GetAllSparseElements());
+			const uint32 KeyHash = HashCombine(GetTypeHash(NonSparseComposition), GetTypeHash(StatePtr->ConstSharedFragmentValues));
+
+			TArray<int32, TInlineAllocator<1>>& CandidateGroups = GroupsByKeyHash.FindOrAdd(KeyHash);
+			int32 GroupIndex = INDEX_NONE;
+			for (const int32 CandidateIndex : CandidateGroups)
+			{
+				if (Groups[CandidateIndex].Composition == NonSparseComposition
+					&& Groups[CandidateIndex].SharedValues.HasSameValues(StatePtr->ConstSharedFragmentValues))
+				{
+					GroupIndex = CandidateIndex;
+					break;
+				}
+			}
+			if (GroupIndex == INDEX_NONE)
+			{
+				GroupIndex = Groups.Emplace(FCreationGroup{MoveTemp(NonSparseComposition), StatePtr->ConstSharedFragmentValues, {}});
+				CandidateGroups.Add(GroupIndex);
+			}
+			Groups[GroupIndex].RequestIndices.Add(RequestIndex);
 		}
+
+		DriftedIndices.Reset();
+		for (const FCreationGroup& CreationGroup : Groups)
+		{
+			GroupMembers.Reset();
+			for (const int32 RequestIndex : CreationGroup.RequestIndices)
+			{
+				const FCreationBuildRequest& Request = Requests[RequestIndex];
+				FEntityMassState* StatePtr = ResolvePendingCreationState(EntityManager, Request.Entity, Request.EntityHandle, Request.BuildGeneration);
+				if (StatePtr == nullptr)
+				{
+					continue;
+				}
+				// Pending state drifted from the group snapshot (a contribution made by an earlier group's observers):
+				// the member no longer belongs in this archetype and re-groups into the next round, from its current state.
+				if (!StatePtr->ConstFragmentsToShare.IsEmpty()
+					|| !(StatePtr->Composition.AndNot(FMassElementBitSet::GetAllSparseElements()) == CreationGroup.Composition)
+					|| !StatePtr->ConstSharedFragmentValues.HasSameValues(CreationGroup.SharedValues))
+				{
+					DriftedIndices.Add(RequestIndex);
+					continue;
+				}
+				GroupMembers.Add({Request.Entity, StatePtr, Request.EntityHandle, Request.BuildGeneration});
+			}
+			if (!GroupMembers.IsEmpty())
+			{
+				BuildReservedMassEntityGroup(EntityManager, CreationGroup.Composition, CreationGroup.SharedValues, GroupMembers);
+			}
+		}
+		// Swap keeps both arrays at their peak capacity across rounds.
+		Swap(PendingIndices, DriftedIndices);
 	}
 }
 

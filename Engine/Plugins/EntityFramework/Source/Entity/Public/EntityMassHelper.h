@@ -211,6 +211,9 @@ namespace UE::SceneGraphAPI::Mass
 	 * Scopes nest - inner scopes are absorbed by the outermost - and are game-thread only.
 	 * verse::entity opens one around each scene-add notification loop; SceneGraph.Mass.BatchEntityCreation=false stops scopes from collecting and restores the per-entity builds.
 	 * Creation observers broadcast for the whole group before any member is finalized (Live).
+	 * A creation observer may contribute to another entity that is still pending in the same flush; the mutated member then leaves its group and rebuilds,
+	 * re-grouped with any other drifted members, in a later round of the same flush (cascading as needed - a drifted rebuild's observers can drift further members).
+	 * Each member is still created through exactly one batched call, but the flush's broadcast count and build order are not fixed by the initial grouping.
 	 * Observer broadcasts during a flush can free or replace the per-entity aggregator state:
 	 * never cache a state reference across a call that can broadcast observers - re-resolve it afterwards.
 	 */

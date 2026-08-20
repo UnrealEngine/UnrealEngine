@@ -56,6 +56,13 @@ struct FEntityMassSiblingMutationTestFragment : public FMassFragment
 	int32 Value = 0;
 };
 
+/** Test-only fragment pre-contributed to a member so it groups separately from otherwise-identical siblings. */
+USTRUCT()
+struct FEntityMassGroupSplitTestFragment : public FMassFragment
+{
+	GENERATED_BODY()
+};
+
 /**
  * Test-only creation observer that contributes to a SIBLING entity from inside a creation broadcast, exercising the same-group mutation window:
  * the sibling's aggregator still reads BuildPending while its Mass entity is already built,
@@ -149,6 +156,13 @@ class UEntityMassConstSharedStripTestProcessor : public UMassObserverProcessor
 public:
 	/** Sibling entity to strip the collision settings const-shared type from; ignored while unset. */
 	TWeakObjectPtr<verse::entity> SiblingToStrip;
+
+	/**
+	 * Retargets the trigger to fire when FragmentType is added instead of at every entity creation, so a test can
+	 * chain the strip off a specific rebuild (see the BatchCreation.DriftCascadeConverges scenario).
+	 * Call before registering.
+	 */
+	void SetObservedFragmentType(const UScriptStruct& FragmentType);
 
 protected:
 	virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
