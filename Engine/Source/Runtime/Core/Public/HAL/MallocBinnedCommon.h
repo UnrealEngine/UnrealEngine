@@ -776,16 +776,22 @@ protected:
 		}
 	};
 
+	// The registration mutex and list are constructed in place in static storage and intentionally never
+	// destructed. Threads that are joined during static destruction still unregister their TLS caches and
+	// must not touch destroyed statics.
 	static UE::FPlatformRecursiveMutex& GetFreeBlockListsRegistrationMutex()
 	{
-		static UE::FPlatformRecursiveMutex FreeBlockListsRegistrationMutex;
-		return FreeBlockListsRegistrationMutex;
+		alignas(UE::FPlatformRecursiveMutex) static uint8 MutexStorage[sizeof(UE::FPlatformRecursiveMutex)];
+		static UE::FPlatformRecursiveMutex* FreeBlockListsRegistrationMutex = new (MutexStorage) UE::FPlatformRecursiveMutex();
+		return *FreeBlockListsRegistrationMutex;
 	}
 
 	static TArray<FPerThreadFreeBlockLists*>& GetRegisteredFreeBlockLists()
 	{
-		static TArray<FPerThreadFreeBlockLists*> RegisteredFreeBlockLists;
-		return RegisteredFreeBlockLists;
+		using FRegisteredFreeBlockListsArray = TArray<FPerThreadFreeBlockLists*>;
+		alignas(FRegisteredFreeBlockListsArray) static uint8 ArrayStorage[sizeof(FRegisteredFreeBlockListsArray)];
+		static FRegisteredFreeBlockListsArray* RegisteredFreeBlockLists = new (ArrayStorage) FRegisteredFreeBlockListsArray();
+		return *RegisteredFreeBlockLists;
 	}
 
 	virtual void SetupTLSCachesOnCurrentThread() override
