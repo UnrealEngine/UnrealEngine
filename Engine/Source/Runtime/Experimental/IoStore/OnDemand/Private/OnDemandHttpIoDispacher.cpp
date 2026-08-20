@@ -400,7 +400,7 @@ static TAutoConsoleVariable<int32> CVar_DLBWBandwidthOverride(
 	TEXT("Value to set and apply an override for bandwidth allocation from the Downlink Bandwidth Manager. This is designed as a testing and safety value for IAX release and is not something to be supported by the end product.")
 );
 
-int32 GIaxMinimumBandwidthInKiBPerSecond = 1;
+int32 GIaxMinimumBandwidthInKiBPerSecond = 256;
 static FAutoConsoleVariableRef CVar_IaxMinimumBandwidthInKiBPerSecond(
 	TEXT("iax.DLBWMinimumBandwidthInKiBPerSecond"),
 	GIaxMinimumBandwidthInKiBPerSecond,
@@ -414,12 +414,31 @@ static FAutoConsoleVariableRef CVar_AllowOverSubscriptionOfBandwidthForDLBW(
 	TEXT("This acts as a development rollback state for managing oversubscription of bandwidth from BA and should be removed from the final product.")
 );
 
+bool GAllowUnlimitedIasHttpRateLimitForDLBW = false;
+static FAutoConsoleVariableRef CVar_DLBWAllowUnlimitedIasHttpRateLimit(
+	TEXT("iax.AllowUnlimitedIasHttpRateLimitForDLBW"),
+	GAllowUnlimitedIasHttpRateLimitForDLBW,
+	TEXT("If true, and EnableOverSubscriptionToDLBW is also true, then a value of 0 is respected as 'unlimited' rather than 'zero'")
+);
+
+bool GApplyHttpRateLimitDuringNonGameplayForDLBW = false;
+static FAutoConsoleVariableRef CVar_ApplyHttpRateLimitDuringNonGameplay(
+	TEXT("iax.ApplyHttpRateLimitDuringNonGameplayForDLBW"),
+	GApplyHttpRateLimitDuringNonGameplayForDLBW,
+	TEXT("When using the DownlinkBandwidthManager to provide bandwidth values, the bandwidth will also be used during NonGameplay periods such as the FrontEnd")
+);
+
 bool GLegacyBatchSorting = false;
 static FAutoConsoleVariableRef CVar_UseLegacyBatchSorting(
 	TEXT("iax.LegacyBatchSorting"),
 	GLegacyBatchSorting,
 	TEXT("Toggle between legacy or new batch sorting.")
 );
+
+////////////////////////////////////////////////////////////////////////////////
+
+// 1 Kilobit is equal to (1000 / 8 / 1024) kibibytes
+static constexpr float KilobitToKibibyte = (1000.0f / 8.0f) / 1024.0f;
 
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -1903,15 +1922,12 @@ bool FHttpDispatcher::Init()
 
 void FHttpDispatcher::SubscribeToBandwidthManager()
 {
-	// 1 Kilobit is equal to (1000 / 8 / 1024) kibibytes
-	constexpr float KilobitToKibibyte = (1000.0f / 8.0f) / 1024.0f;
-
 	FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
 	UE::BandwidthManager::FManagedServiceConfigurableData BandwidthConfig;
 
 	BandwidthConfig.IdleGameplayPriority = UE::BandwidthManager::EBandwidthPriority::HighPriority;
 	BandwidthConfig.InGameplayPriority = UE::BandwidthManager::EBandwidthPriority::LowPriority;
-	BandwidthConfig.GuaranteedBandwidthInKbps = static_cast<int32>((float)GIasHttpRateLimitKiBPerSecond / KilobitToKibibyte);
+	BandwidthConfig.GuaranteedBandwidthInKbps = static_cast<int32>((float)GIasHttpRateLimitKiBPerSecond / UE::IoStore::KilobitToKibibyte);
 	CVar_DLBWBandwidthOverride->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda(
 		[this](IConsoleVariable* ConsoleVariable)
 		{
@@ -1930,33 +1946,45 @@ void FHttpDispatcher::SubscribeToBandwidthManager()
 	constexpr bool bStartActive = true;
 	bool& bSubscriptionLogSpamControl = bRestrictBandwidthOverSubscriptionLogSpam;
 	BandwidthManagerServiceHandle = DBManager.RegisterMonitoredService(TEXT("HttpDispatcher"), BandwidthConfig, bStartActive,
-		[&bSubscriptionLogSpamControl, &DBManager, KilobitToKibibyte](int32 AllottedBandwidthKbps)
+		[&bSubscriptionLogSpamControl, &DBManager](int32 AllottedBandwidthKbps)
 		{
 			LLM_SCOPE_BYNAME("FileSystem/OnDemandIoStore");
-
+			
 			const int32 RateLimitKiBPerSecond = static_cast<int32>((float)AllottedBandwidthKbps * KilobitToKibibyte);
 			// Use the minimum value in KiB so that 1 KiB minimum is respected rather than 1 Kilobit being rounded down to 0 Kibibytes
 			int32 RateCorrectedAgainstMinimum = FMath::Max(GIaxMinimumBandwidthInKiBPerSecond, RateLimitKiBPerSecond);
 
-			if (GAllowOverSubscriptionOfBandwidthForDLBW)
+			if (bShouldApplyBandwidthLimit)
 			{
-				if (GIasHttpRateLimitKiBPerSecond == 0)
+				const int32 RateLimitKiBPerSecond = static_cast<int32>((float)AllottedBandwidthKbps * UE::IoStore::KilobitToKibibyte);
+				// Use the minimum value in KiB so that 1 KiB minimum is respected rather than 1 Kilobit being rounded down to 0 Kibibytes
+				int32 RateCorrectedAgainstMinimum = FMath::Max(GIaxMinimumBandwidthInKiBPerSecond, RateLimitKiBPerSecond);
+
+				if (GAllowOverSubscriptionOfBandwidthForDLBW)
 				{
-					// supporting the case where if we are oversubscribing and the default is unlimited then we should be a 0 value
-					DLBWHttpRateLimitKiBPerSecond = GIasHttpRateLimitKiBPerSecond;
+					if (GIaxMinimumBandwidthInKiBPerSecond == 0 && GAllowUnlimitedIasHttpRateLimitForDLBW)
+					{
+						// supporting the case where if we are oversubscribing and the default is unlimited then we should be a 0 value
+						DLBWHttpRateLimitKiBPerSecond = GIaxMinimumBandwidthInKiBPerSecond;
+					}
+					else
+					{
+						// If not unlimited, 1 is the lowest value permitted
+						DLBWHttpRateLimitKiBPerSecond = FMath::Max(1, RateCorrectedAgainstMinimum);
+					}
 				}
 				else
 				{
-					DLBWHttpRateLimitKiBPerSecond = FMath::Max(GIasHttpRateLimitKiBPerSecond, RateCorrectedAgainstMinimum);
+					DLBWHttpRateLimitKiBPerSecond = FMath::Max(UE::BandwidthManager::MinimumEnforcementBandwidthKbps, RateLimitKiBPerSecond);
 				}
 
 				// We should track that an oversubscription has occurred here
-				if (DLBWHttpRateLimitKiBPerSecond != RateCorrectedAgainstMinimum)
+				if (DLBWHttpRateLimitKiBPerSecond > RateLimitKiBPerSecond && DLBWHttpRateLimitKiBPerSecond != 0)
 				{
 					if (!bSubscriptionLogSpamControl)
 					{
 						bSubscriptionLogSpamControl = true;
-						UE_LOGF(LogHttpIoDispatcher, Warning, "FHttpDispatcher has entered an over subscription state with DLBW! Actual Allocation: %i KiBps", RateCorrectedAgainstMinimum);
+						UE_LOGF(LogHttpIoDispatcher, Warning, "FHttpDispatcher has entered an over subscription state with DLBW! Actual Allocation: %i KiBps from AllottedBandwidth: %i KiBs", DLBWHttpRateLimitKiBPerSecond.load(), RateLimitKiBPerSecond );
 						DBManager.TrackAllocationErrors();
 					}
 				}
@@ -1964,13 +1992,16 @@ void FHttpDispatcher::SubscribeToBandwidthManager()
 				{
 					bSubscriptionLogSpamControl = false;
 				}
+
+				UE_LOGF(LogHttpIoDispatcher, Log, "Setting Gameplay DLBWHttpRateLimitKiBPerSecond: %i", DLBWHttpRateLimitKiBPerSecond.load());
 			}
 			else
 			{
-				DLBWHttpRateLimitKiBPerSecond = FMath::Max(UE::BandwidthManager::MinimumEnforcementBandwidthKbps, RateCorrectedAgainstMinimum);
+				//If we're not in gameplay, fall back to the value used if Bandwidth Allocator is disabled
+				DLBWHttpRateLimitKiBPerSecond = GIasHttpRateLimitKiBPerSecond;
+				UE_LOGF(LogHttpIoDispatcher, Log, "Setting Non-Gameplay DLBWHttpRateLimitKiBPerSecond: %i", DLBWHttpRateLimitKiBPerSecond.load());
 			}
-
-			UE_LOGF(LogHttpIoDispatcher, Log, "Setting DLBWHttpRateLimitKiBPerSecond: %i", DLBWHttpRateLimitKiBPerSecond.load());
+			
 		});
 
 	OnBandwidthPriorityStateChangeHandle = DBManager.RegisterPriorityStateChangeCallback(

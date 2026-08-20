@@ -259,6 +259,9 @@ public:
 	// Sets the minimum Gameplay bandwidth for the Manager to reserve during the gameplay state
 	void SetGameplayBandwidthCapMinimum(int32 InKbps) { MinReservedGameplayBandwidthKbps = InKbps; };
 
+	// Returns true if using the prioritization configuration for Gameplay (allocating a reserved Gameplay Bandwidth to protect gameplay).
+	UE_API bool IsUsingGameplayPrioritization();
+
 	// Increments TelemetryAllocatorErrors so the manager can internally track overall correctness
 	void TrackAllocationErrors() { TelemetryAllocatorErrors++; };
 
