@@ -89,6 +89,7 @@
 	DETOURED_FUNCTION(FlushViewOfFile) \
 	DETOURED_FUNCTION(UnmapViewOfFile) \
 	DETOURED_FUNCTION(UnmapViewOfFileEx) \
+	DETOURED_FUNCTION(UnmapViewOfFile2) \
 	DETOURED_FUNCTION(GetFinalPathNameByHandleW) \
 	DETOURED_FUNCTION(CreateProcessW) \
 	DETOURED_FUNCTION(CreateProcessA) \
@@ -366,7 +367,6 @@
 	DETOURED_FUNCTION(IsProcessorFeaturePresent) \
 	DETOURED_FUNCTION(VirtualAlloc2) \
 	DETOURED_FUNCTION(VirtualAlloc2FromApp) \
-	DETOURED_FUNCTION(UnmapViewOfFile2) \
 	DETOURED_FUNCTION(GetModuleHandleW) \
 	DETOURED_FUNCTION(GetStartupInfoW) \
 	DETOURED_FUNCTION(GetSystemTimeAsFileTime) \

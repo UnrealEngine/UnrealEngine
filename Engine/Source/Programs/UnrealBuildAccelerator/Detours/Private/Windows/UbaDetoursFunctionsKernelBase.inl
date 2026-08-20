@@ -2678,6 +2678,18 @@ BOOL Detoured_UnmapViewOfFile(LPCVOID lpBaseAddress)
 	return Detoured_UnmapViewOfFileEx((PVOID)lpBaseAddress, 0);
 }
 
+BOOL Detoured_UnmapViewOfFile2(HANDLE Process, PVOID BaseAddress, ULONG UnmapFlags)
+{
+	DETOURED_CALL(UnmapViewOfFile2);
+	UBA_ASSERT(Process == GetCurrentProcess());
+	BOOL result;
+	if (TryUnmapBackendFileMappingView(BaseAddress, (UnmapFlags & MEM_PRESERVE_PLACEHOLDER) != 0, result))
+		return result;
+	auto res = True_UnmapViewOfFile2(Process, BaseAddress, UnmapFlags);
+	//DEBUG_LOG_TRUE(L"UnmapViewOfFile2", L"0x%llx -> %ls", uintptr_t(BaseAddress), ToString(res)); // Spammy since SharedMemoryAllocator use it
+	return res;
+}
+
 DWORD Detoured_GetFinalPathNameByHandleW(HANDLE hFile, LPTSTR lpszFilePath, DWORD cchFilePath, DWORD dwFlags)
 {
 	DETOURED_CALL(GetFinalPathNameByHandleW);
@@ -4634,18 +4646,6 @@ PVOID Detoured_VirtualAlloc2FromApp(HANDLE Process, PVOID BaseAddress, SIZE_T Si
 	UBA_ASSERT(!isDetouredHandle(Process));
 	auto res = True_VirtualAlloc2FromApp(Process, BaseAddress, Size, AllocationType, PageProtection, ExtendedParameters, ParameterCount);
 	DEBUG_LOG_TRUE(L"VirtualAlloc2FromApp", L"-> 0x%llx", uintptr_t(res));
-	return res;
-}
-
-BOOL Detoured_UnmapViewOfFile2(HANDLE Process, PVOID BaseAddress, ULONG UnmapFlags)
-{
-	DETOURED_CALL(UnmapViewOfFile2);
-	UBA_ASSERT(Process == GetCurrentProcess());
-	BOOL result;
-	if (TryUnmapBackendFileMappingView(BaseAddress, (UnmapFlags & MEM_PRESERVE_PLACEHOLDER) != 0, result))
-		return result;
-	auto res = True_UnmapViewOfFile2(Process, BaseAddress, UnmapFlags);
-	//DEBUG_LOG_TRUE(L"UnmapViewOfFile2", L"0x%llx -> %ls", uintptr_t(BaseAddress), ToString(res)); // Spammy since SharedMemoryAllocator use it
 	return res;
 }
 
