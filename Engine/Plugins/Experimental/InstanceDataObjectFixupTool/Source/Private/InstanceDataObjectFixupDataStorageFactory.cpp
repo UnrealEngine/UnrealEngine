@@ -52,6 +52,7 @@ void UInstanceDataObjectFixupDataStorageFactory::RegisterQueries(UE::Editor::Dat
 		SetupQueries_PlaceholderAlertAction(DataStorage);
 		SetupQueries_ConnectPlaceholderFixupHierarchy(DataStorage);
 		SetupQueries_PlaceholderCount(DataStorage);
+		SetupQueries_PlaceholderAdditionObserver(DataStorage);
 		SetupQueries_PlaceholderRemovalObserver(DataStorage);
 	}
 }
@@ -209,6 +210,27 @@ void UInstanceDataObjectFixupDataStorageFactory::SetupQueries_PlaceholderCount(U
 
 	PlaceholderCountQueryHandle = DataStorage.RegisterQuery(
 		Count()
+		.Where()
+			.All<FTypedElementPropertyBagPlaceholderTag>()
+		.Compile());
+}
+
+void UInstanceDataObjectFixupDataStorageFactory::SetupQueries_PlaceholderAdditionObserver(UE::Editor::DataStorage::ICoreProvider& DataStorage) const
+{
+	using namespace UE::Editor::DataStorage::Queries;
+
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Notify placeholder fix-up tool of placeholder addition"),
+			FObserver::OnAdd<FTypedElementPropertyBagPlaceholderTag>().SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext&, const RowHandle*)
+			{
+				// GetModulePtr: the observer outlives the module (it belongs to data storage), so it can fire during teardown.
+				if (FInstanceDataObjectFixupToolModule* Module = FModuleManager::GetModulePtr<FInstanceDataObjectFixupToolModule>("InstanceDataObjectFixupTool"))
+				{
+					Module->NotifyPlaceholderAdded();
+				}
+			})
 		.Where()
 			.All<FTypedElementPropertyBagPlaceholderTag>()
 		.Compile());

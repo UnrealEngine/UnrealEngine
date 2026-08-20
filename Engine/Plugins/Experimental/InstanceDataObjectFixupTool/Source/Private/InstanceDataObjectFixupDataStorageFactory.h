@@ -32,6 +32,7 @@ private:
 	void SetupQueries_PlaceholderAlertAction(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
 	void SetupQueries_ConnectPlaceholderFixupHierarchy(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
 	void SetupQueries_PlaceholderCount(UE::Editor::DataStorage::ICoreProvider& DataStorage);
+	void SetupQueries_PlaceholderAdditionObserver(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
 	void SetupQueries_PlaceholderRemovalObserver(UE::Editor::DataStorage::ICoreProvider& DataStorage) const;
 
 	static void ShowFixUpToolForPlaceholders(UE::Editor::DataStorage::RowHandle Row);

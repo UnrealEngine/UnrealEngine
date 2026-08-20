@@ -9,12 +9,12 @@
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
 #include "DataStorage/Features.h"
-#include "Editor.h"
 #include "Elements/Framework/TypedElementRegistry.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
 #include "Modules/ModuleManager.h"
+#include "Styling/AppStyle.h"
 #include "UObject/PropertyBagRepository.h"
 #include "Widgets/Docking/SDockTab.h"
 
@@ -56,8 +56,6 @@ void FInstanceDataObjectFixupToolModule::StartupModule()
 		RegisterPlaceholderTabSpawner();
 	}
 
-	FEditorDelegates::OnMapOpened.AddRaw(this, &FInstanceDataObjectFixupToolModule::OnMapOpened);
-
 	{
 		using namespace UE::Editor::DataStorage;
 
@@ -84,8 +82,6 @@ void FInstanceDataObjectFixupToolModule::ShutdownModule()
 			Storage->OnUpdateCompleted().RemoveAll(this);
 		}
 	}
-
-	FEditorDelegates::OnMapOpened.RemoveAll(this);
 
 	UnregisterTabSpawners();
 
@@ -197,10 +193,10 @@ void FInstanceDataObjectFixupToolModule::NotifyPlaceholderRemoved()
 	bCloseTabIfNoPlaceholdersOnNextUpdate = IsPlaceholderFixupToolEnabled();
 }
 
-void FInstanceDataObjectFixupToolModule::OnMapOpened(const FString& /*Filename*/, bool /*bAsTemplate*/)
+void FInstanceDataObjectFixupToolModule::NotifyPlaceholderAdded()
 {
-	// Opens the placeholder fixup tab after a map containing placeholders finishes loading. The count is deferred
-	// to OnDataStorageUpdateCompleted because placeholder rows aren't queryable until the next data-storage update.
+	// Opens the placeholder fixup tab when a new placeholder is added.  The count is deferred to
+	// OnDataStorageUpdateCompleted to include all placeholders added or removed during the current update.
 	bOpenTabIfAnyPlaceholdersOnNextUpdate = IsPlaceholderFixupToolEnabled();
 }
 

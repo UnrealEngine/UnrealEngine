@@ -26,6 +26,7 @@ public:
 	/** Opens the placeholder fixup tool. No-op unless the tool is enabled. */
 	void OpenPlaceholderFixupTool();
 
+	void NotifyPlaceholderAdded();
 	void NotifyPlaceholderRemoved();
 
 private:
@@ -34,8 +35,6 @@ private:
 	void UnregisterTabSpawners() const;
 
 	TSharedRef<SDockTab> CreateLoosePropertyFixupToolTab() const;
-
-	void OnMapOpened(const FString& Filename, bool bAsTemplate);
 
 	void OnDataStorageFeaturesEnabled();
 	void OnDataStorageUpdateCompleted();
