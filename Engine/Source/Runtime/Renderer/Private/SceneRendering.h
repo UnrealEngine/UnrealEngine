@@ -2462,9 +2462,6 @@ public:
 	*/
 	static bool ShouldCompositeEditorPrimitives(const FViewInfo& View);
 
-	/** Apply the ResolutionFraction on ViewSize, taking into account renderer's requirements. */
-	static FIntPoint ApplyResolutionFraction(const FIntPoint& UnscaledViewSize, float ResolutionFraction);
-
 	/** Quantize the ViewRect.Min according to various renderer's downscale requirements. */
 	static FIntPoint QuantizeViewRectMin(const FIntPoint& ViewRectMin);
 

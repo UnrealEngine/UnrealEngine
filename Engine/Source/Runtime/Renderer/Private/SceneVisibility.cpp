@@ -2,6 +2,7 @@
 
 #include "SceneVisibility.h"
 #include "SceneVisibilityPrivate.h"
+#include "AutomaticViewMipBias.h"
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "IndirectLightingSceneExtension.h"
 #include "CoreMinimal.h"
@@ -5415,6 +5416,23 @@ void FSceneRenderer::PreVisibilityFrameSetup(FRDGBuilder& GraphBuilder)
 	}
 }
 
+float ComputeAutomaticViewMipBias(float EffectivePrimaryResolutionFraction)
+{
+	float MipBias = -(FMath::Max(-FMath::Log2(EffectivePrimaryResolutionFraction), 0.0f)) + CVarAutomaticViewMipBiasOffset.GetValueOnAnyThread();
+	MipBias = FMath::Clamp(FMath::Max(MipBias, CVarAutomaticViewMipBiasMin.GetValueOnAnyThread()), -4.0f, 4.0f);
+
+	// Quantize to discrete values between -4.0f and 4.0f (range of 8.0f), since each value creates a unique sampler state
+	const int32 MipBiasQuantization = CVarAutomaticViewMipBiasQuantization.GetValueOnAnyThread();
+	if (MipBiasQuantization > 0)
+	{
+		// Divide the 8.0f range by the number of desired steps to get the step size
+		const float QuantizationStepSize = 8.0f / ((float)MipBiasQuantization);
+		MipBias = FMath::CeilToFloat(MipBias / QuantizationStepSize) * QuantizationStepSize;
+	}
+
+	return MipBias;
+}
+
 void FSceneRenderer::PrepareViewStateForVisibility(const FSceneTexturesConfig& SceneTexturesConfig)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(PrepareViewStateForVisibility);
@@ -5628,20 +5646,7 @@ void FSceneRenderer::PrepareViewStateForVisibility(const FSceneTexturesConfig& S
 				SampleY = Halton(TemporalSampleIndex + 1, 3) - 0.5f;
 
 				// Adjust Automatic View Mip Bias
-				float MipBias = -(FMath::Max(-FMath::Log2(EffectivePrimaryResolutionFraction), 0.0f)) + CVarAutomaticViewMipBiasOffset.GetValueOnRenderThread();
-				MipBias = FMath::Clamp(FMath::Max(MipBias, CVarAutomaticViewMipBiasMin.GetValueOnRenderThread()), -4.0f, 4.0f);
-
-				// Quantize to discrete values between -4.0f and 4.0f (range of 8.0f), since each value creates a unique sampler state
-				const int32 MipBiasQuantization = CVarAutomaticViewMipBiasQuantization.GetValueOnRenderThread();
-
-				if (MipBiasQuantization > 0)
-				{
-					// Divide the 8.0f range by the number of desired steps to get the step size
-					const float QuantizationStepSize = 8.0f / ((float)MipBiasQuantization);
-					MipBias = FMath::CeilToFloat(MipBias / QuantizationStepSize) * QuantizationStepSize;
-				}
-				
-				View.MaterialTextureMipBias = MipBias;
+				View.MaterialTextureMipBias = ComputeAutomaticViewMipBias(EffectivePrimaryResolutionFraction);
 			}
 			else if( CVarTemporalAASamplesValue == 2 )
 			{

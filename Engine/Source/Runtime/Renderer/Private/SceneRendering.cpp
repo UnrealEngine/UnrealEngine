@@ -7,6 +7,7 @@
 #include "SceneRendering.h"
 #include "CoreMinimal.h"
 #include "AmbientLightingVolumeRendering.h"
+#include "ApplyResolutionFraction.h"
 #include "Async/Mutex.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "BatchedElements.h"
@@ -3345,8 +3346,7 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 	GDumpInstancingStats = 0;
 }
 
-// static
-FIntPoint FSceneRenderer::ApplyResolutionFraction(const FIntPoint& UnscaledViewSize, float ResolutionFraction)
+FIntPoint ApplyResolutionFraction(const FIntPoint& UnscaledViewSize, float ResolutionFraction)
 {
 	FIntPoint ViewSize;
 

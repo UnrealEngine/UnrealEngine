@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PostProcess/TemporalAA.h"
+#include "ApplyResolutionFraction.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "PostProcess/PostProcessTonemap.h"
 #include "PostProcess/PostProcessing.h"
@@ -2018,7 +2019,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 			ResolutionFractionUpperBound = PrimaryResolutionFractionUpperBound * View.Family->SecondaryViewFraction * View.SceneViewInitOptions.OverscanResolutionFraction;
 		}
 
-		FIntPoint MaxRenderingViewSize = FSceneRenderer::ApplyResolutionFraction(View.UnconstrainedViewRect.Size(), ResolutionFractionUpperBound);
+		FIntPoint MaxRenderingViewSize = ApplyResolutionFraction(View.UnconstrainedViewRect.Size(), ResolutionFractionUpperBound);
 
 		FIntPoint QuantizedMaxGuideSize;
 		QuantizeSceneBufferSize(MaxRenderingViewSize, QuantizedMaxGuideSize);
