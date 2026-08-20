@@ -987,10 +987,6 @@ namespace UnrealBuildTool
 		internal WindowsTargetRules(TargetRules Target)
 		{
 			this.Target = Target;
-			if (!UEBuildPlatform.IsPlatformInGroup(Target.Platform, UnrealPlatformGroup.Windows))
-			{
-				bAllowRadObj = false; // Right now only windows support these objects
-			}
 		}
 	}
 

@@ -948,7 +948,7 @@ namespace UnrealBuildTool
 					}
 				}
 
-				if (TargetRules != null && TargetRules.WindowsPlatform.bAllowRadObj)
+				if (TargetRules != null && TargetRules.WindowsPlatform.bAllowRadObj && UEBuildPlatform.IsPlatformInGroup(CompileEnvironment.Platform, UnrealPlatformGroup.Windows))
 				{
 					AdditionalArguments += " /radobj";
 				}
