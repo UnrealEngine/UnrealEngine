@@ -40,8 +40,8 @@ skeletal_animation<public><native> := class<epic_internal><castable>(skeletal_an
          }If this animation has an infinite duration, then this event will never fire.")
     PreFinishEvent<epic_internal><native>(Offset:float)<transacts><decides>:listenable()
 
+    # AutoPlay is to be replaced by the playable IsPlaying default.
     @doc("Controls if the `skeletal_animation` should play automatically when created.")
-    @editable
     @replicated("")
     AutoPlay<epic_internal><native>:logic = true
 

@@ -10,6 +10,19 @@
 #include "VerseModifierStackEntry.h"
 #include "ModifierStack/EntitySkeletonModifierStackImpl.h"
 #include "Modules/ModuleManager.h"
+#include "EntityProxySkeletonModifier.h"
+#include "Framework/Application/SlateApplication.h"
+#include "HAL/IConsoleManager.h"
+#include "SSimpleButton.h"
+#include "Widgets/SBoxPanel.h"
+
+#define LOCTEXT_NAMESPACE "EntitySkeletalAnimationEditor"
+
+// Internal-only while the feature is under review. The modifier stays fully functional either way.
+static TAutoConsoleVariable<bool> CVarEnableProxySkeletonModifierUI(
+	TEXT("SceneGraph.ProxySkeletonModifier.EnableUI"),
+	false,
+	TEXT("Show the Proxy Skeleton button in the skeletal-animation modifier picker."));
 
 class FEntitySkeletalAnimationEditorModule : public IModuleInterface
 {
@@ -22,10 +35,38 @@ class FEntitySkeletalAnimationEditorModule : public IModuleInterface
 		VerseModifierEditorModule.RegisterModifierPickerFactory(UEntitySkeletonModifierStackImpl::StaticClass(),
 			FOnGetModifierPicker::CreateLambda([](FOnModifierClassPicked OnModifierClassPicked) -> TSharedRef<SWidget>
 			{
-				return FSkeletalAnimationCustomization::MakeSkeletalAnimationPicker(FOnSkeletalAnimationClassPicked::CreateLambda([OnModifierClassPicked](TSubclassOf<verse::skeletal_animation> InClass)
-					{
-						OnModifierClassPicked.ExecuteIfBound(InClass);
-					}));
+				TSharedRef<SVerticalBox> PickerBox = SNew(SVerticalBox);
+
+				// Native modifiers (proxy_skeleton_modifier) have no backing asset, so they are explicit
+				// commands above the asset-driven skeletal_animation picker. CVar-gated while internal-only.
+				if (CVarEnableProxySkeletonModifierUI.GetValueOnGameThread())
+				{
+					PickerBox->AddSlot()
+						.AutoHeight()
+						.Padding(4.0f, 4.0f, 4.0f, 0.0f)
+						[
+							SNew(SSimpleButton)
+							.Text(LOCTEXT("ProxySkeleton", "Proxy Skeleton"))
+							.ToolTipText(LOCTEXT("ProxySkeletonTooltip", "Follow the skeletal animation of another entity's mesh, so this mesh follows it. Set the Source entity on the new entry."))
+							.OnClicked_Lambda([OnModifierClassPicked]()
+							{
+								FSlateApplication::Get().DismissAllMenus();
+								OnModifierClassPicked.ExecuteIfBound(verse::proxy_skeleton_modifier::StaticClass());
+								return FReply::Handled();
+							})
+						];
+				}
+
+				PickerBox->AddSlot()
+					.FillHeight(1.0f)
+					[
+						FSkeletalAnimationCustomization::MakeSkeletalAnimationPicker(FOnSkeletalAnimationClassPicked::CreateLambda([OnModifierClassPicked](TSubclassOf<verse::skeletal_animation> InClass)
+							{
+								OnModifierClassPicked.ExecuteIfBound(InClass);
+							}))
+					];
+
+				return PickerBox;
 			}));
 
 		FPersonaModule& PersonaModule = FModuleManager::LoadModuleChecked<FPersonaModule>("Persona");
@@ -48,10 +89,9 @@ class FEntitySkeletalAnimationEditorModule : public IModuleInterface
 		}
 	}
 
-	FName ModifierStackClassName;
-	FName ModifierStackEntryClassName;
-	FName SkeletalAnimationClassName;
 	FDelegateHandle MeshDetailsDelegateHandle;
 };
+
+#undef LOCTEXT_NAMESPACE
 
 IMPLEMENT_MODULE(FEntitySkeletalAnimationEditorModule, EntitySkeletalAnimationEditor);
