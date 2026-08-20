@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/UniquePointer.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 #define UE_API EDITORWIDGETS_API

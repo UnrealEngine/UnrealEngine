@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Serialization/Archive.h"
 #include "Templates/SharedPointer.h"
 
 /**
