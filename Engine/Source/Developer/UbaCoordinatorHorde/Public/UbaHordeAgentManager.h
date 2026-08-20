@@ -4,6 +4,7 @@
 #include "Containers/AnsiString.h"
 #include "Containers/Array.h"
 #include "HAL/Thread.h"
+#include "Templates/UniquePtr.h"
 #include "UbaBase.h"
 #include "UbaHordeConfig.h"
 

@@ -4,6 +4,7 @@
 #include "Containers/Array.h"
 #include "CoreTypes.h"
 #include "Messages/SignalFlowEntryKey.h"
+#include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
 
 #define UE_API AUDIOINSIGHTS_API

@@ -4,6 +4,7 @@
 
 #include "UObject/NameTypes.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
 
 class FPrimitiveDrawInterface;
 class FSceneView;
