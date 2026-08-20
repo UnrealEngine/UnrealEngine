@@ -3,4 +3,4 @@
 
 #include "CoreMinimal.h"
 
-#include COMPILED_PLATFORM_HEADER(PlatformHttp.h)
+#include COMPILED_PLATFORM_HEADER(PlatformHttp.h) // IWYU pragma: export

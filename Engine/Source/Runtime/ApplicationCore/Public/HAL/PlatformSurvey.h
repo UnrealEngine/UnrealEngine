@@ -3,5 +3,5 @@
 
 #include "CoreTypes.h"
 
-#include COMPILED_PLATFORM_HEADER(PlatformSurvey.h)
+#include COMPILED_PLATFORM_HEADER(PlatformSurvey.h) // IWYU pragma: export
 

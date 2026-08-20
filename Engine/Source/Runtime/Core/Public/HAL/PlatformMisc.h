@@ -3,7 +3,7 @@
 
 #include "CoreTypes.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
-#include COMPILED_PLATFORM_HEADER(PlatformMisc.h)
+#include COMPILED_PLATFORM_HEADER(PlatformMisc.h) // IWYU pragma: export
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #ifndef UE_DEBUG_BREAK

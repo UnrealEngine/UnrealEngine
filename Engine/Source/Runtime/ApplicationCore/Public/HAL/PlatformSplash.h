@@ -3,4 +3,4 @@
 
 #include "CoreTypes.h"
 
-#include COMPILED_PLATFORM_HEADER(PlatformSplash.h)
+#include COMPILED_PLATFORM_HEADER(PlatformSplash.h) // IWYU pragma: export

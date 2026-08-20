@@ -4,4 +4,4 @@
 
 #include "CoreTypes.h"
 
-#include COMPILED_PLATFORM_HEADER(PlatformInput.h)
+#include COMPILED_PLATFORM_HEADER(PlatformInput.h) // IWYU pragma: export
