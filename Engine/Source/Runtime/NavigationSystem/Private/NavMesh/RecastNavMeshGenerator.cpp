@@ -2625,7 +2625,7 @@ void FRecastTileGenerator::AppendModifier(const FCompositeNavModifier& Modifier,
 										"                           Bounds: %ls",
 			*LexToString(AreaNavModifier.GetShapeType()),
 			*LexToString(AreaNavModifier.GetApplyMode()),
-			*AreaNavModifier.GetAreaClass()->GetName(),
+			*GetNameSafe(AreaNavModifier.GetAreaClass().Get()),
 			*AreaNavModifier.GetBounds().ToString());
 		}
 	}
@@ -2670,8 +2670,8 @@ void FRecastTileGenerator::AppendGeometry(const FNavigationRelevantData& Element
 	const int32 NumIndices = CollisionCache.Header.NumFaces * 3;
 	if (NumIndices > 0)
 	{
-		UE_LOGF(LogNavigationDataBuild, VeryVerbose, "%s adding %i vertices from %ls.",
-			__FUNCTION__, CollisionCache.Header.NumVerts, *ElementData.SourceElement.Get().GetFullName());
+		UE_LOGF(LogNavigationDataBuild, VeryVerbose, "%s adding %i vertices and %i faces from %ls.",
+			__FUNCTION__, CollisionCache.Header.NumVerts, CollisionCache.Header.NumFaces, *ElementData.SourceElement.Get().GetFullName());
 
 		GeometryElement.GeomCoords.SetNumUninitialized(NumCoords);
 		GeometryElement.GeomIndices.SetNumUninitialized(NumIndices);

@@ -211,11 +211,12 @@ void FNavigationDirtyAreasController::AddAreas(const TConstArrayView<FBox> NewAr
 					ActorInfo = FString::Printf(TEXT("| Actor: %s | Actor label: %s"), *GetFullNameSafe(Actor), *Actor->GetActorNameOrLabel());
 				}
 
-				return FString::Printf(TEXT("From: %s | Object: %s %s | Bounds: %s %s"),
+				return FString::Printf(TEXT("From: %s | Object: %s %s | Bounds: %s (%s) %s"),
 					*DebugReason.ToString(),
 					*GetFullNameSafe(SourceObject),
 					*ObjectInfo,
 					*BoundsSize.ToString(),
+					*NewArea.ToString(),
 					*ActorInfo);
 			};
 

@@ -653,13 +653,34 @@ void FNavRegenTimeSliceManager::ResetTileHistoryData(const TArray<TObjectPtr<ANa
 		HistoryData.Empty();
 	}
 	TileHistoryStartTime = FPlatformTime::Seconds();
+	
+	UE_SUPPRESS(LogNavigationHistory, Verbose, 
+	{
+		TStringBuilder<512> Builder;
+		for (int32 Idx = 0; Idx < NavDataSet.Num(); ++Idx)
+		{
+			if (Builder.Len())
+			{
+				Builder.Append(", ");
+			}
+			Builder.Appendf(TEXT("%d-%ls"), Idx, *GetNameSafe(NavDataSet[Idx]));
+		}
+		if (Builder.Len() > 0)
+		{
+			UE_LOGF(LogNavigationHistory, Verbose, "Tile data history NavData: %ls", Builder.ToString()); 
+		}
+	});
 }
 
 void FNavRegenTimeSliceManager::PushTileHistoryData(const int32 NavDataIndex, const FTileHistoryData& TileData)
 {
 	if (TileHistoryData.IsValidIndex(NavDataIndex))
 	{
-		TileHistoryData[NavDataIndex].Add(TileData);	
+		TileHistoryData[NavDataIndex].Add(TileData);
+
+		UE_LOGF(LogNavigationHistory, Verbose, "Tile: NavData:%d Coord[%d,%d] Regen:%lss Wait:%lss Frames:%lld", 
+			NavDataIndex, TileData.TileX, TileData.TileY, *FString::SanitizeFloat(TileData.TileRegenTime), 
+			*FString::SanitizeFloat(TileData.TileWaitTime), TileData.EndRegenFrame - TileData.StartRegenFrame);
 	}
 }
 #endif // UE_BUILD_SHIPPING
@@ -824,6 +845,27 @@ void FNavRegenTimeSliceManager::LogTileStatistics(const TArray<TObjectPtr<ANavig
 						HistoryData.Num(), HistoryData.Num()/HistoryDuration);
 				}
 			}
+		}
+	});
+	
+	UE_SUPPRESS(LogNavigationHistory, Verbose,
+	{
+		TStringBuilder<512> Builder;
+		for (int32 Idx = 0; Idx < NavDataSet.Num(); ++Idx)
+		{
+			const ANavigationData* NavData = NavDataSet[Idx].Get();
+			if (const FNavDataGenerator* NavDataGenerator = NavData ? NavData->GetGenerator() : nullptr)
+			{
+				if (Builder.Len() > 0)
+				{
+					Builder.Append(", ");
+				}
+				Builder.Appendf(TEXT("%d-%ls:%d"), Idx, *GetNameSafe(NavDataSet[Idx]), NavDataGenerator->GetNumRemaningBuildTasks());
+			}
+		}
+		if (Builder.Len() > 0)
+		{
+			UE_LOGF(LogNavigationHistory, Verbose, "NavData remaining build tasks: %ls", Builder.ToString()); 
 		}
 	});
 }
@@ -1305,6 +1347,7 @@ void UNavigationSystemV1::ConstructNavOctree()
 	double NavOctreeRadius = 64000;
 
 	const FBox Bounds = GetNavigableWorldBounds();
+	UE_LOGF(LogNavigation, Verbose, "%s, Bounds: %ls", __FUNCTION__, *Bounds.ToString());
 	if(Bounds.IsValid)
 	{
 		NavOctreeCenter = Bounds.GetCenter();
