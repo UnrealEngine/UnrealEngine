@@ -720,6 +720,7 @@ namespace uba
 			return fileName.EndsWith(TCV(".d"))
 				|| fileName.EndsWith(TCV(".d.tmp"))
 				|| fileName.EndsWith(TCV(".iwyu"))
+				|| fileName.EndsWith(TCV(".wio"))
 				;
 		}
 	};
@@ -868,6 +869,7 @@ namespace uba
 			{ ApplicationHash(TC("shadercompileworker.exe")),	new ApplicationRulesShaderCompileWorker() },
 			{ ApplicationHash(TC("instr-clang-cl.exe")),		new ApplicationRulesClangClExe() },
 			{ ApplicationHash(TC("include-what-you-use.exe")),	new ApplicationRulesIWYU() },
+			{ ApplicationHash(TC("whyinclude.exe")),			new ApplicationRulesIWYU() },
 			{ ApplicationHash(TC("ubatestapp.exe")),			new ApplicationRulesUbaTestApp() },
 			{ ApplicationHash(TC("pgocvt.exe")),				new ApplicationRulesLinkExe() },
 			{ ApplicationHash(TC("pgomgr.exe")),				new ApplicationRulesVcLink() },
