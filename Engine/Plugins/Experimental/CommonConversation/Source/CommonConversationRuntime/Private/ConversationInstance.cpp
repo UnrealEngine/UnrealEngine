@@ -614,6 +614,8 @@ void UConversationInstance::ProcessCurrentConversationNode()
 	check(GetCurrentChoiceReference().IsValid());
 
 #if USE_CONVERSATION_DEBUGGER
+	RecordVisitedNode();
+
 	// Give any conversation-editor debugger the chance to halt on a breakpoint before this node's
 	// side effects run. A suspended conversation re-enters here via DebuggerResumeSuspendedNode.
 	{
@@ -626,8 +628,6 @@ void UConversationInstance::ProcessCurrentConversationNode()
 		}
 		bSuspendedByDebugger = false;
 	}
-
-	RecordVisitedNode();
 #endif
 
 	FConversationContext AnonContext = FConversationContext::CreateServerContext(this, nullptr);
@@ -714,6 +714,11 @@ void UConversationInstance::RecordVisitedNode()
 	if (ActiveDebuggerCounter <= 0)
 	{
 		return;
+	}
+	
+	for (const FConversationNodeHandle& ScopeHandle : CurrentBranchPoint.ReturnScopeStack)
+	{
+		VisitedNodeGuids.Add(ScopeHandle.NodeGUID);
 	}
 
 	const FGuid NodeGuid = GetCurrentNodeHandle().NodeGUID;

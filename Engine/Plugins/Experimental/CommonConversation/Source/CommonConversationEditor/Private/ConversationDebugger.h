@@ -90,9 +90,11 @@ private:
 	/** cached PIE state */
 	uint32 bIsPIEActive : 1;
 
-	/** GUID of the node whose breakpoint the debugged conversation is currently stopped on; invalid when not stopped.
-	  * Also used to let that node execute (instead of re-breaking) when the conversation resumes through it. */
+	/** GUID of the node whose breakpoint the debugged conversation is currently stopped on; invalid when not stopped. */
 	FGuid StoppedOnBreakpointNodeGuid;
+	
+	/** It's possible to hit multiple breakpoints in a single suspension. We need to remember which ones we've hit so far so we don't trigger the same one twice. */ 
+	TSet<FGuid> BreakpointsHitDuringSuspension;
 
 	/** conversation instance a breakpoint suspended; resumed from Tick once the play session is unpaused */
 	TWeakObjectPtr<UConversationInstance> SuspendedInstance;

@@ -164,16 +164,37 @@ void FConversationDebugger::OnConversationProcessingNode(UConversationInstance* 
 		return;
 	}
 
-	const FGuid NodeGuid = ConversationInstance->GetCurrentNodeHandle().NodeGUID;
-	if (!NodeGuid.IsValid() || !ActiveBreakpoints.Contains(NodeGuid))
+	const bool bIsSuspendedInstance = (ConversationInstance == SuspendedInstance.Get());
+
+	FGuid FoundBreakpointedNodeGuid;
 	{
-		return;
+		// Find the first node breakpoint hit that hasn't been hit already this suspension
+		
+		auto CheckNodeBreakpointed = [this, bIsSuspendedInstance, &FoundBreakpointedNodeGuid](const FGuid& Guid)
+			{
+				if (!FoundBreakpointedNodeGuid.IsValid() && ActiveBreakpoints.Contains(Guid))
+				{
+					if (!bIsSuspendedInstance || !BreakpointsHitDuringSuspension.Contains(Guid))
+					{
+						FoundBreakpointedNodeGuid = Guid;
+					}
+				}
+			};
+
+		for (const FConversationNodeHandle& ScopeHandle : ConversationInstance->GetCurrentReturnScopeStack())
+		{
+			CheckNodeBreakpointed(ScopeHandle.NodeGUID);
+		}
+		CheckNodeBreakpointed(ConversationInstance->GetCurrentNodeHandle().NodeGUID);
 	}
 
-	// The conversation is resuming through the node it stopped on so let it execute this time.
-	if (ConversationInstance == SuspendedInstance.Get() && NodeGuid == StoppedOnBreakpointNodeGuid)
+	if (!FoundBreakpointedNodeGuid.IsValid())
 	{
-		StoppedOnBreakpointNodeGuid.Invalidate();
+		if (bIsSuspendedInstance)
+		{
+			StoppedOnBreakpointNodeGuid.Invalidate();
+			BreakpointsHitDuringSuspension.Reset();
+		}
 		return;
 	}
 
@@ -183,7 +204,7 @@ void FConversationDebugger::OnConversationProcessingNode(UConversationInstance* 
 		if (AlreadySuspended != ConversationInstance && AlreadySuspended->IsSuspendedByDebugger())
 		{
 			UE_LOGF(LogCommonConversationRuntime, Log, "Conversation %ls hit breakpoint node %ls but conversation %ls is already suspended on a breakpoint this frame; ignoring the second breakpoint",
-				*ConversationInstance->GetName(), *NodeGuid.ToString(), *AlreadySuspended->GetName());
+				*ConversationInstance->GetName(), *FoundBreakpointedNodeGuid.ToString(), *AlreadySuspended->GetName());
 			return;
 		}
 	}
@@ -192,7 +213,8 @@ void FConversationDebugger::OnConversationProcessingNode(UConversationInstance* 
 	// Tick() resumes the conversation once the session is unpaused.
 	bInOutSuspendExecution = true;
 	SuspendedInstance = ConversationInstance;
-	StoppedOnBreakpointNodeGuid = NodeGuid;
+	StoppedOnBreakpointNodeGuid = FoundBreakpointedNodeGuid;
+	BreakpointsHitDuringSuspension.Add(FoundBreakpointedNodeGuid);
 	DebuggedInstance = ConversationInstance;
 
 	UpdateActiveNodeHighlight();
@@ -201,7 +223,7 @@ void FConversationDebugger::OnConversationProcessingNode(UConversationInstance* 
 	{
 		EditorOwnerPtr->FocusWindow(ConversationDatabase);
 
-		if (UEdGraphNode* GraphNode = ConversationDatabase->GetSourceGraphNodeFromGuid(NodeGuid))
+		if (UEdGraphNode* GraphNode = ConversationDatabase->GetSourceGraphNodeFromGuid(FoundBreakpointedNodeGuid))
 		{
 			EditorOwnerPtr->JumpToNode(GraphNode);
 		}
@@ -214,6 +236,7 @@ void FConversationDebugger::ClearSuspensionState()
 {
 	SuspendedInstance.Reset();
 	StoppedOnBreakpointNodeGuid.Invalidate();
+	BreakpointsHitDuringSuspension.Reset();
 }
 
 void FConversationDebugger::ClearMarkedGraphNodes()
@@ -540,13 +563,6 @@ void FConversationDebugger::GetMatchingInstances(TArray<UConversationInstance*>&
  	{
  		if (UConversationInstance* Instance = KnownInstances[Index].Get())
  		{
- 			// Check the current node as it wouldn't have been added to the visited node array yet.
-			if (ConversationDatabase->IsNodeReachable(Instance->GetCurrentNodeHandle()))
-			{
-				MatchingInstances.Add(Instance);
-				continue;
-			}
-
 			// Match if any node this conversation has visited belongs to the graph we're editing
 			for (const FGuid& VisitedNodeGuid : Instance->GetVisitedNodeGuids())
 			{

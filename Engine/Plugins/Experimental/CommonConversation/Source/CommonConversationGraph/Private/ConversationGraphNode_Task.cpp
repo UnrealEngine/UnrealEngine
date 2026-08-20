@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ConversationGraphNode_Task.h"
-#include "ConversationLinkNode.h"
 #include "ConversationTaskNode.h"
 #include "ConversationGraphTypes.h"
 #include "ConversationGraphSchema.h"
@@ -122,8 +121,7 @@ void UConversationGraphNode_Task::GetNodeContextMenuActions(UToolMenu* Menu, UGr
 
 bool UConversationGraphNode_Task::CanPlaceBreakpoints() const
 {
-	// Breakpoints on link nodes can never hit because they're compiled out.
-	return GetRuntimeNode<UConversationLinkNode>() == nullptr;
+	return true;
 }
 
 void UConversationGraphNode_Task::ApplyAddRequirementMenu(FMenuBuilder& MenuBuilder, UEdGraph* Graph)

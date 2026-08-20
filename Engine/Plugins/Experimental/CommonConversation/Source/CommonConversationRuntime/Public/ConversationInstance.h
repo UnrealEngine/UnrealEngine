@@ -111,6 +111,8 @@ public:
 #if USE_CONVERSATION_DEBUGGER
 	const TSet<FGuid>& GetVisitedNodeGuids() const { return VisitedNodeGuids; }
 
+	const TArray<FConversationNodeHandle>& GetCurrentReturnScopeStack() const { return CurrentBranchPoint.ReturnScopeStack; }
+
 	const TMap<TWeakObjectPtr<const UConversationNode>, EConversationRequirementResult>& GetRequirementResults() const { return RequirementResults; }
 
 	/** Bumped whenever the recorded debug data changes; lets the debugger skip repaints while nothing moved */
