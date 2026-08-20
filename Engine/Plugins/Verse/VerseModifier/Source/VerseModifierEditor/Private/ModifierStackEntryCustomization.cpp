@@ -44,7 +44,7 @@ void FModifierStackEntryCustomization::CustomizeChildren(TSharedRef<IPropertyHan
 
 	IDetailPropertyRow& ModifierRow = ChildBuilder.AddProperty(ModifierHandle.ToSharedRef());
 
-	ModifierRow.CustomWidget(/*bShowChildren*/true)
+	ModifierRow.CustomWidget()
 	.NameContent()
 	[
 		ModifierHandle->CreatePropertyNameWidget()
