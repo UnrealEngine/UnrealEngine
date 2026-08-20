@@ -491,8 +491,14 @@ bool UStatusBarSubsystem::TriggerContentBrowser(EDrawerTriggerMode DrawerTrigger
 
 	if(!bWasAlreadyOpened && EnumHasAllFlags(DrawerTriggerMode, EDrawerTriggerMode::Open))
 	{
-		TSharedPtr<SWindow> Window = ParentWindow;
-		GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateUObject(this, &UStatusBarSubsystem::HandleDeferredOpenContentBrowser, Window));
+		TWeakPtr<SWindow> WeakWindow = ParentWindow;
+		GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, WeakWindow]()
+		{
+			if (TSharedPtr<SWindow> Window = WeakWindow.Pin())
+			{
+				HandleDeferredOpenContentBrowser(Window);
+			}
+		}));
 	}
 
 	return true;
