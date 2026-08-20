@@ -138,6 +138,10 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 		List<DataStoreSegmentId> orderedSegments = new List<DataStoreSegmentId>(knownGenerations.Keys);
 		orderedSegments.Sort();
 
+		// Read once for the whole replay rather than per segment, so every segment of one replay is read the same way
+		// even if the setting is changed underneath it.
+		int entryBatchSize = _settings.CurrentValue.SegmentReadEntryBatchSize;
+
 		int startIndex = 0;
 		if (startSegment != null)
 		{
@@ -176,7 +180,7 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 				continue;
 			}
 
-			await using DataStoreObjectStreamReader streamReader = new DataStoreObjectStreamReader(fs, FilesystemDataStoreTableLog.MaxObjectSize * 2, _keyspaceId, _type, _prefix, segmentId);
+			await using DataStoreObjectStreamReader streamReader = new DataStoreObjectStreamReader(fs, FilesystemDataStoreTableLog.MaxObjectSize * 2, _keyspaceId, _type, _prefix, segmentId, entryBatchSize);
 
 			if (cancellationToken.IsCancellationRequested)
 			{

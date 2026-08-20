@@ -47,6 +47,12 @@ public class DataStoreSettings
 	/// Enable to use the new more compact in memory representation of partitions which uses much fewer objects
 	/// </summary>
 	public bool CompactPartitionsEnabled { get; set; } = false;
+
+	/// <summary>
+	/// How many decoded entries a segment read hands to the replay per bounded channel operation. Clamped by the
+	/// reader so that batching cannot raise how many entries are held in flight, only how they are grouped.
+	/// </summary>
+	public int SegmentReadEntryBatchSize { get; set; } = DataStoreObjectStreamReader.DefaultEntryBatchSize;
 }
 
 public record DataStoreFile(string Path, long Size, DateTime LastModifiedUtc)

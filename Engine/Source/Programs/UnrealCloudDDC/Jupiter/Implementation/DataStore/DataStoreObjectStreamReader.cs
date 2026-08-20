@@ -72,7 +72,7 @@ public record CbObjectStreamHeader
 	public uint Magic { get; set; }
 }
 
-internal class DataStoreObjectStreamReader(FileStream fs, int bufferSize, KeyspaceId keyspaceId, TableType type, string prefix, DataStoreSegmentId segmentId) : IDisposable, IAsyncDisposable
+internal class DataStoreObjectStreamReader(FileStream fs, int bufferSize, KeyspaceId keyspaceId, TableType type, string prefix, DataStoreSegmentId segmentId, int entryBatchSize = DataStoreObjectStreamReader.DefaultEntryBatchSize) : IDisposable, IAsyncDisposable
 {
 	public void Dispose()
 	{
@@ -85,14 +85,29 @@ internal class DataStoreObjectStreamReader(FileStream fs, int bufferSize, Keyspa
 	}
 		
 	/// <summary>
-	/// How many parsed entries may sit between the parser and the consumer. Bounded so that a segment cannot pile up in
-	/// memory the way the previous unbounded queue allowed, but deep enough that the consumer rarely finds it empty.
+	/// How many parsed entries may sit in the channel between the parser and the consumer. Bounded so that a segment
+	/// cannot pile up in memory the way the previous unbounded queue allowed, but deep enough that the consumer rarely
+	/// finds it empty. The channel carries batches, so its capacity is this divided by the batch size - which only
+	/// holds the ceiling if the batch size is itself no larger than the ceiling, hence the clamp below. The parser can
+	/// be filling one further batch while the channel is full, so the peak is this plus one batch.
 	/// </summary>
-	private const int EntryChannelCapacity = 1024;
+	private const int MaxEntriesInFlight = 1024;
+
+	/// <summary>
+	/// Entries handed over per channel operation. Clamped to <see cref="MaxEntriesInFlight"/>, so that batching can
+	/// only change how the entries in flight are grouped and never how many there are.
+	/// Set <see cref="DataStoreSettings.SegmentReadEntryBatchSize"/> to 1 to restore the previous entry-at-a-time
+	/// handover exactly.
+	/// </summary>
+	internal const int DefaultEntryBatchSize = 64;
+
+	private readonly int _entryBatchSize = Math.Clamp(entryBatchSize, 1, MaxEntriesInFlight);
 
 	public async IAsyncEnumerable<(DataStorePartitionKey, byte[])> GetObjectBuffersAsync([EnumeratorCancellation] CancellationToken cancellationToken)
 	{
-		Channel<(DataStorePartitionKey, byte[])> entries = Channel.CreateBounded<(DataStorePartitionKey, byte[])>(new BoundedChannelOptions(EntryChannelCapacity)
+		// Capacity in batches, so the entry ceiling stays at MaxEntriesInFlight however the entries are grouped.
+		int capacityInBatches = Math.Max(1, MaxEntriesInFlight / _entryBatchSize);
+		Channel<(DataStorePartitionKey, byte[])[]> entries = Channel.CreateBounded<(DataStorePartitionKey, byte[])[]>(new BoundedChannelOptions(capacityInBatches)
 		{
 			SingleWriter = true,
 			SingleReader = true,
@@ -105,9 +120,15 @@ internal class DataStoreObjectStreamReader(FileStream fs, int bufferSize, Keyspa
 		bool drained = false;
 		try
 		{
-			await foreach ((DataStorePartitionKey key, byte[] payload) in entries.Reader.ReadAllAsync(cancellationToken))
+			// Unpacked here rather than handed on as a batch: the callers above this all want an entry at a time, and
+			// re-fanning the batch back to one entry per yield measured at ~1% of the read stage. The channel is what
+			// costs, not the iterator.
+			await foreach ((DataStorePartitionKey Key, byte[] Payload)[] batch in entries.Reader.ReadAllAsync(cancellationToken))
 			{
-				yield return (key, payload);
+				for (int i = 0; i < batch.Length; i++)
+				{
+					yield return batch[i];
+				}
 			}
 
 			drained = true;
@@ -147,8 +168,24 @@ internal class DataStoreObjectStreamReader(FileStream fs, int bufferSize, Keyspa
 	/// backpressure: it runs ahead of the consumer only as far as the channel is deep, and blocks instead of buffering
 	/// the whole segment.
 	/// </summary>
-	private async Task ParseEntriesAsync(ChannelWriter<(DataStorePartitionKey, byte[])> writer, CancellationToken cancellationToken)
+	private async Task ParseEntriesAsync(ChannelWriter<(DataStorePartitionKey, byte[])[]> writer, CancellationToken cancellationToken)
 	{
+		// Filled as entries are decoded and handed over once full. Replaced rather than reused on handover, because
+		// the consumer reads it after the write returns.
+		(DataStorePartitionKey, byte[])[] batch = new (DataStorePartitionKey, byte[])[_entryBatchSize];
+		int batchCount = 0;
+
+		async ValueTask PublishAsync(DataStorePartitionKey key, byte[] payload)
+		{
+			batch[batchCount++] = (key, payload);
+			if (batchCount == _entryBatchSize)
+			{
+				await writer.WriteAsync(batch, cancellationToken);
+				batch = new (DataStorePartitionKey, byte[])[_entryBatchSize];
+				batchCount = 0;
+			}
+		}
+
 		try
 		{
 			using IMemoryOwner<byte> owner = MemoryPool<byte>.Shared.Rent(bufferSize);
@@ -196,7 +233,7 @@ internal class DataStoreObjectStreamReader(FileStream fs, int bufferSize, Keyspa
 					byte[] b = reader.ReadFixedLengthBytes(length).ToArray();
 
 					int bytesFromNewMemory = payloadSize - amountOfMemorySaved;
-					await writer.WriteAsync((key, b), cancellationToken);
+					await PublishAsync(key, b);
 
 					mem = mem[bytesFromNewMemory..];
 					amountOfMemorySaved = 0;
@@ -227,7 +264,7 @@ internal class DataStoreObjectStreamReader(FileStream fs, int bufferSize, Keyspa
 						// full object read
 						bytesRemaining -= payloadSize;
 
-						await writer.WriteAsync((key, b), cancellationToken);
+						await PublishAsync(key, b);
 						mem = mem[payloadSize..];
 					}
 				}
@@ -246,6 +283,31 @@ internal class DataStoreObjectStreamReader(FileStream fs, int bufferSize, Keyspa
 		}
 		finally
 		{
+			// Hand over whatever is in the partial batch before releasing the consumer. This runs on the failure path
+			// too, and deliberately so: entry-at-a-time handover published an entry the moment it was decoded, so a
+			// segment that faults part way through still delivered everything read before the fault. Flushing here
+			// keeps that, rather than silently losing up to a batch of entries from a segment that is already going to
+			// be reported as unreadable.
+			//
+			// Cancellable, and that is load bearing rather than tidiness. The channel is routinely full at end of
+			// parse, and a consumer that walks away stops draining it - while waiting on this very task inside its own
+			// dispose. An uncancellable write here parks with nobody left to make room and nobody left to complete the
+			// channel, which is a deadlock rather than a lost batch. Testing the token before writing instead does not
+			// help: the check and the consumer's cancellation are concurrent, so the write can start just after the
+			// check passes.
+			if (batchCount != 0)
+			{
+				try
+				{
+					await writer.WriteAsync(batch[..batchCount], cancellationToken);
+				}
+				catch (OperationCanceledException)
+				{
+					// nobody is left to read it. Swallowed because this is a finally: letting it out would replace the
+					// InvalidStreamException the caller filters on with one it does not.
+				}
+			}
+
 			// always release the consumer, however this ended - the outcome travels on this method's Task
 			writer.Complete();
 		}
