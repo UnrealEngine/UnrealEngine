@@ -123,6 +123,7 @@ struct FDynamicMeshBuilderSettings
 	bool bCanApplyViewModeOverrides = false;
 	bool bUseWireframeSelectionColoring = false;
 	bool bIsFirstPerson = false;
+	bool bUseForMaterial = true;
 };
 
 /**

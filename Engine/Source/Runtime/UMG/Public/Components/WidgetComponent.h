@@ -197,6 +197,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category=UserInterface)
 	UMG_API UMaterialInstanceDynamic* GetMaterialInstance() const;
 
+	/** Returns the material instance that writes the widget into the depth prepass, or null when disabled */
+	UMG_API UMaterialInstanceDynamic* GetDepthPrepassMaterialInstance() const;
+
 	/** Returns the window containing the user widget content */
 	UMG_API TSharedPtr<SWindow> GetSlateWindow() const;
 
@@ -305,6 +308,14 @@ public:
 	/** Sets whether Transparent widgets output depth and velocity. */
 	UFUNCTION(BlueprintCallable, Category = Rendering)
 	UMG_API void SetOutputDepthAndVelocity( const bool bWantOutputDepthAndVelocity );
+
+	/** Sets whether Transparent widgets write their opaque pixels into the depth prepass. */
+	UFUNCTION(BlueprintCallable, Category = Rendering)
+	UMG_API void SetWriteDepthPrepass( const bool bWantWriteDepthPrepass );
+
+	/** Sets the lowest widget opacity that writes depth when the depth prepass is enabled. */
+	UFUNCTION(BlueprintCallable, Category = Rendering)
+	UMG_API void SetDepthPrepassOpacityThreshold( const float InThreshold );
 
 	/** Gets whether the widget ticks when offscreen or not */
 	UFUNCTION(BlueprintCallable, Category = Animation)
@@ -645,6 +656,32 @@ protected:
 	UPROPERTY(EditAnywhere, Category=Rendering, meta=(EditCondition="BlendMode==EWidgetBlendMode::Transparent"))
 	bool bOutputDepthAndVelocity;
 
+	/**
+	 * For Transparent widgets, writes the widget's opaque pixels into the depth prepass so that
+	 * overlapping widgets occlude each other by depth.
+	 *
+	 * Translucency orders whole primitives by the distance from the view to their bounds origin, so
+	 * two widgets of differing size or extent can swap order as the camera moves even when one is
+	 * clearly in front of the other. A depth prepass resolves them per pixel instead. Note this also
+	 * makes the widget occlude opaque geometry behind it, as a masked widget would.
+	 */
+	UPROPERTY(EditAnywhere, Category=Rendering, meta=(EditCondition="BlendMode==EWidgetBlendMode::Transparent"))
+	bool bWriteDepthPrepass;
+
+	/**
+	 * Lowest widget opacity that writes depth when bWriteDepthPrepass is set.
+	 *
+	 * The default sits just below 1 so that only pixels the widget draws as solid contribute depth,
+	 * with enough margin to survive render-target precision. Lowering it extends depth ordering to
+	 * partly transparent pixels, at the cost of those pixels losing what is behind them: they occlude
+	 * it, and under a full depth prepass they then blend over geometry it skipped shading, so the
+	 * whole background is lost rather than the fraction their alpha would have let through. Ordering
+	 * partly transparent widgets against each other is a translucency sorting problem that writing
+	 * depth cannot solve, since the depth test is all-or-nothing.
+	 */
+	UPROPERTY(EditAnywhere, Category=Rendering, meta=(EditCondition="bWriteDepthPrepass", ClampMin="0.0", ClampMax="1.0"))
+	float DepthPrepassOpacityThreshold;
+
 	/** Should the component tick the widget when it's off screen? */
 	UPROPERTY(EditAnywhere, Category=Animation)
 	bool TickWhenOffscreen;
@@ -684,6 +721,10 @@ protected:
 	/** The material instance for masked, one-sided widget components. */
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> MaskedMaterial_OneSided;
+
+	/** The material instance that writes this widget into the depth prepass */
+	UPROPERTY(Transient, DuplicateTransient)
+	TObjectPtr<UMaterialInstanceDynamic> DepthPrepassMaterialInstance;
 
 	/** The target to which the user widget is rendered */
 	UPROPERTY(Transient, DuplicateTransient)

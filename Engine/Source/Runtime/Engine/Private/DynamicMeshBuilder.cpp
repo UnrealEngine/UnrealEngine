@@ -922,6 +922,7 @@ void FDynamicMeshBuilder::GetMesh(
 		Mesh.Type = PT_TriangleList;
 		Mesh.DepthPriorityGroup = DepthPriorityGroup;
 		Mesh.bUseSelectionOutline = Settings.bUseSelectionOutline;
+		Mesh.bUseForMaterial = Settings.bUseForMaterial;
 		Mesh.BatchHitProxyId = HitProxyId;
 
 		BatchElement.FirstIndex = DrawOffset ? DrawOffset->FirstIndex : 0;

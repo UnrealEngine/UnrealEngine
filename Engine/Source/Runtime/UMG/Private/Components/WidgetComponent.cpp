@@ -325,6 +325,7 @@ public:
 		, Renderer( InRenderer )
 		, RenderTarget( InComponent->GetRenderTarget() )
 		, MaterialInstance( InComponent->GetMaterialInstance() )
+		, DepthPrepassMaterialInstance( InComponent->GetDepthPrepassMaterialInstance() )
 		, BlendMode( InComponent->GetBlendMode() )
 		, GeometryMode(InComponent->GetGeometryMode())
 		, BodySetup(InComponent->GetBodySetup())
@@ -388,7 +389,19 @@ public:
 					float UL = QuadSize.X * (1.0f - static_cast<float>(Pivot.X));
 					float VL = QuadSize.Y * (1.0f - static_cast<float>(Pivot.Y));
 
-					int32 VertexIndices[4];
+					// The depth batch has to cover exactly the same quad as the shaded one, so both are
+					// built from here.
+					const auto BuildQuad = [U, V, UL, VL](FDynamicMeshBuilder& Builder)
+					{
+						int32 VertexIndices[4];
+						VertexIndices[0] = Builder.AddVertex(-FVector3f(0, U, V ),  FVector2f(0, 0), FVector3f(0, -1, 0), FVector3f(0, 0, -1), FVector3f(1, 0, 0), FColor::White);
+						VertexIndices[1] = Builder.AddVertex(-FVector3f(0, U, VL),  FVector2f(0, 1), FVector3f(0, -1, 0), FVector3f(0, 0, -1), FVector3f(1, 0, 0), FColor::White);
+						VertexIndices[2] = Builder.AddVertex(-FVector3f(0, UL, VL), FVector2f(1, 1), FVector3f(0, -1, 0), FVector3f(0, 0, -1), FVector3f(1, 0, 0), FColor::White);
+						VertexIndices[3] = Builder.AddVertex(-FVector3f(0, UL, V),  FVector2f(1, 0), FVector3f(0, -1, 0), FVector3f(0, 0, -1), FVector3f(1, 0, 0), FColor::White);
+
+						Builder.AddTriangle(VertexIndices[0], VertexIndices[1], VertexIndices[2]);
+						Builder.AddTriangle(VertexIndices[0], VertexIndices[2], VertexIndices[3]);
+					};
 
 					for ( int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++ )
 					{
@@ -396,13 +409,7 @@ public:
 
 						if ( VisibilityMap & ( 1 << ViewIndex ) )
 						{
-							VertexIndices[0] = MeshBuilder.AddVertex(-FVector3f(0, U, V ),  FVector2f(0, 0), FVector3f(0, -1, 0), FVector3f(0, 0, -1), FVector3f(1, 0, 0), FColor::White);
-							VertexIndices[1] = MeshBuilder.AddVertex(-FVector3f(0, U, VL),  FVector2f(0, 1), FVector3f(0, -1, 0), FVector3f(0, 0, -1), FVector3f(1, 0, 0), FColor::White);
-							VertexIndices[2] = MeshBuilder.AddVertex(-FVector3f(0, UL, VL), FVector2f(1, 1), FVector3f(0, -1, 0), FVector3f(0, 0, -1), FVector3f(1, 0, 0), FColor::White);
-							VertexIndices[3] = MeshBuilder.AddVertex(-FVector3f(0, UL, V),  FVector2f(1, 0), FVector3f(0, -1, 0), FVector3f(0, 0, -1), FVector3f(1, 0, 0), FColor::White);
-
-							MeshBuilder.AddTriangle(VertexIndices[0], VertexIndices[1], VertexIndices[2]);
-							MeshBuilder.AddTriangle(VertexIndices[0], VertexIndices[2], VertexIndices[3]);
+							BuildQuad(MeshBuilder);
 
 							FDynamicMeshBuilderSettings Settings;
 							Settings.bDisableBackfaceCulling = false;
@@ -410,6 +417,16 @@ public:
 							Settings.bUseSelectionOutline = true;
 							Settings.bIsFirstPerson = IsFirstPerson();
 							MeshBuilder.GetMesh(ViewportLocalToWorld, PreviousLocalToWorld, ParentMaterialProxy, SDPG_World, Settings, nullptr, ViewIndex, Collector, FHitProxyId());
+
+							if (DepthPrepassMaterialInstance)
+							{
+								FDynamicMeshBuilder DepthMeshBuilder(Views[ViewIndex]->GetFeatureLevel());
+								BuildQuad(DepthMeshBuilder);
+
+								FDynamicMeshBuilderSettings DepthSettings = Settings;
+								DepthSettings.bUseForMaterial = false;
+								DepthMeshBuilder.GetMesh(ViewportLocalToWorld, PreviousLocalToWorld, DepthPrepassMaterialInstance->GetRenderProxy(), SDPG_World, DepthSettings, nullptr, ViewIndex, Collector, FHitProxyId());
+							}
 						}
 					}
 				}
@@ -613,6 +630,8 @@ private:
 	ISlate3DRenderer& Renderer;
 	UTextureRenderTarget2D* RenderTarget;
 	UMaterialInstanceDynamic* MaterialInstance;
+	/** Masked material laying the widget's opaque pixels into the depth prepass; null when disabled. */
+	UMaterialInstanceDynamic* DepthPrepassMaterialInstance;
 	FMaterialRelevance MaterialRelevance;
 	EWidgetBlendMode BlendMode;
 	EWidgetGeometryMode GeometryMode;
@@ -645,6 +664,8 @@ UWidgetComponent::UWidgetComponent( const FObjectInitializer& PCIP )
 	, RenderTargetFormatOverride( RTF_RGBA8 )
 	, bIsTwoSided( false )
 	, bOutputDepthAndVelocity( false )
+	, bWriteDepthPrepass( false )
+	, DepthPrepassOpacityThreshold( 0.99f )
 	, TickWhenOffscreen( false )
 	, SharedLayerName(TEXT("WidgetComponentScreenLayer"))
 	, LayerZOrder(-100)
@@ -723,40 +744,57 @@ void UWidgetComponent::PostLoad()
 
 void UWidgetComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
 {
-	if (MaterialInstance)
+	if (!MaterialInstance && !DepthPrepassMaterialInstance)
 	{
-		FMaterialInterfacePSOPrecacheParams& ComponentParams = OutParams[OutParams.AddDefaulted()];
-		ComponentParams.Priority = EPSOPrecachePriority::High;
-		ComponentParams.MaterialInterface = MaterialInstance;
-		ComponentParams.PSOPrecacheParams = BasePrecachePSOParams;
+		return;
+	}
 
-		if (RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
+	FPSOPrecacheVertexFactoryDataList VertexFactoryDataList;
+	if (RHISupportsManualVertexFetch(GMaxRHIShaderPlatform))
+	{
+		VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FLocalVertexFactory::StaticType));
+	}
+	else
+	{
+		FVertexDeclarationElementList VtxElements;
+		VtxElements.Add(FVertexElement(0, 0, VET_Float3, 0, sizeof(FVector3f)));
+		VtxElements.Add(FVertexElement(1, 0, VET_PackedNormal, 1, sizeof(FPackedNormal) * 2));
+		VtxElements.Add(FVertexElement(1, sizeof(FPackedNormal), VET_PackedNormal, 2, sizeof(FPackedNormal) * 2));
+		VtxElements.Add(FVertexElement(2, 0, VET_Color, 3, sizeof(FColor)));
+		VtxElements.Add(FVertexElement(3, 0, VET_Float2, 4, sizeof(FVector2f)));
+		VtxElements.Add(FVertexElement(3, 0, VET_Float2, 5, sizeof(FVector2f)));
+		VtxElements.Add(FVertexElement(3, 0, VET_Float2, 6, sizeof(FVector2f)));
+		VtxElements.Add(FVertexElement(3, 0, VET_Float2, 7, sizeof(FVector2f)));
+		VtxElements.Add(FVertexElement(3, 0, VET_Float2, 15, sizeof(FVector2f)));
+		if (IsGPUSkinPassThroughSupported(GMaxRHIShaderPlatform))
 		{
-			ComponentParams.VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FLocalVertexFactory::StaticType));
+			VtxElements.Add(FVertexElement(4, 0, VET_Float4, 14, 0));
+			VtxElements.Add(InstanceCullingVertexElement(5, 13, 0));
 		}
 		else
 		{
-			FVertexDeclarationElementList VtxElements;
-			VtxElements.Add(FVertexElement(0, 0, VET_Float3, 0, sizeof(FVector3f)));
-			VtxElements.Add(FVertexElement(1, 0, VET_PackedNormal, 1, sizeof(FPackedNormal) * 2));
-			VtxElements.Add(FVertexElement(1, sizeof(FPackedNormal), VET_PackedNormal, 2, sizeof(FPackedNormal) * 2));
-			VtxElements.Add(FVertexElement(2, 0, VET_Color, 3, sizeof(FColor)));
-			VtxElements.Add(FVertexElement(3, 0, VET_Float2, 4, sizeof(FVector2f)));
-			VtxElements.Add(FVertexElement(3, 0, VET_Float2, 5, sizeof(FVector2f)));
-			VtxElements.Add(FVertexElement(3, 0, VET_Float2, 6, sizeof(FVector2f)));
-			VtxElements.Add(FVertexElement(3, 0, VET_Float2, 7, sizeof(FVector2f)));
-			VtxElements.Add(FVertexElement(3, 0, VET_Float2, 15, sizeof(FVector2f)));
-			if (IsGPUSkinPassThroughSupported(GMaxRHIShaderPlatform))
-			{
-				VtxElements.Add(FVertexElement(4, 0, VET_Float4, 14, 0));
-				VtxElements.Add(InstanceCullingVertexElement(5, 13, 0));
-			}
-			else
-			{
-				VtxElements.Add(InstanceCullingVertexElement(4, 13, 0));
-			}
-			ComponentParams.VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FLocalVertexFactory::StaticType, VtxElements));
+			VtxElements.Add(InstanceCullingVertexElement(4, 13, 0));
 		}
+		VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FLocalVertexFactory::StaticType, VtxElements));
+	}
+
+	const auto AddMaterialParams = [&BasePrecachePSOParams, &OutParams, &VertexFactoryDataList](UMaterialInterface* Material)
+	{
+		FMaterialInterfacePSOPrecacheParams& ComponentParams = OutParams[OutParams.AddDefaulted()];
+		ComponentParams.Priority = EPSOPrecachePriority::High;
+		ComponentParams.MaterialInterface = Material;
+		ComponentParams.PSOPrecacheParams = BasePrecachePSOParams;
+		ComponentParams.VertexFactoryDataList = VertexFactoryDataList;
+	};
+
+	if (MaterialInstance)
+	{
+		AddMaterialParams(MaterialInstance);
+	}
+
+	if (DepthPrepassMaterialInstance)
+	{
+		AddMaterialParams(DepthPrepassMaterialInstance);
 	}
 }
 
@@ -801,6 +839,7 @@ void UWidgetComponent::UpdateMaterialInstance()
 {
 	// Always clear the material instance in case we're going from 3D to 2D.
 	MaterialInstance = nullptr;
+	DepthPrepassMaterialInstance = nullptr;
 
 	if (Space == EWidgetSpace::Screen)
 	{
@@ -813,6 +852,21 @@ void UWidgetComponent::UpdateMaterialInstance()
 	{
 		MaterialInstance->AddToCluster(this);
 	}
+
+	// Opaque and Masked widgets already lay down their own depth in the base pass. The masked
+	// material is reused so the widget's own alpha selects which pixels contribute depth, and its
+	// clip value has to be positive for the threshold below to mean anything.
+	UMaterialInterface* DepthPrepassMaterial = bIsTwoSided ? MaskedMaterial : MaskedMaterial_OneSided;
+	if (bWriteDepthPrepass && BlendMode == EWidgetBlendMode::Transparent
+		&& DepthPrepassMaterial && DepthPrepassMaterial->GetOpacityMaskClipValue() > 0.0f)
+	{
+		DepthPrepassMaterialInstance = UMaterialInstanceDynamic::Create(DepthPrepassMaterial, this);
+		if (DepthPrepassMaterialInstance)
+		{
+			DepthPrepassMaterialInstance->AddToCluster(this);
+		}
+	}
+
 	UpdateMaterialInstanceParameters();
 
 	PrecachePSOs();
@@ -1683,6 +1737,14 @@ void UWidgetComponent::ApplyComponentInstanceData(FWidgetComponentInstanceData* 
 		MaterialInstance->SetTextureParameterValue("SlateUI", RenderTarget);
 	}
 
+	// UpdateRenderTarget only assigns SlateUI when it creates the target, and the restore above hands
+	// it a live one, so the depth material would keep sampling the default white texture and mask
+	// nothing away.
+	if ( DepthPrepassMaterialInstance && RenderTarget )
+	{
+		DepthPrepassMaterialInstance->SetTextureParameterValue("SlateUI", RenderTarget);
+	}
+
 	MarkRenderStateDirty();
 }
 
@@ -1691,6 +1753,11 @@ void UWidgetComponent::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterial
 	if (MaterialInstance)
 	{
 		OutMaterials.AddUnique(MaterialInstance);
+	}
+
+	if (DepthPrepassMaterialInstance)
+	{
+		OutMaterials.AddUnique(DepthPrepassMaterialInstance);
 	}
 }
 
@@ -1747,6 +1814,8 @@ void UWidgetComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyCha
 		static FName OpacityFromTextureName = GET_MEMBER_NAME_CHECKED(UWidgetComponent, OpacityFromTexture);
 		static FName BlendModeName = GET_MEMBER_NAME_CHECKED(UWidgetComponent, BlendMode);
 		static FName OutputDepthAndVelocityName = GET_MEMBER_NAME_CHECKED(UWidgetComponent, bOutputDepthAndVelocity);
+		static FName WriteDepthPrepassName = GET_MEMBER_NAME_CHECKED(UWidgetComponent, bWriteDepthPrepass);
+		static FName DepthPrepassOpacityThresholdName = GET_MEMBER_NAME_CHECKED(UWidgetComponent, DepthPrepassOpacityThreshold);
 		static FName GeometryModeName = GET_MEMBER_NAME_CHECKED(UWidgetComponent, GeometryMode);
 		static FName CylinderArcAngleName = GET_MEMBER_NAME_CHECKED(UWidgetComponent, CylinderArcAngle);
 		static FName bWindowFocusableName = GET_MEMBER_NAME_CHECKED(UWidgetComponent, bWindowFocusable);
@@ -1791,15 +1860,23 @@ void UWidgetComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyCha
 			UpdateBodySetup(true);
 			RecreatePhysicsState();
 		}
-		else if (PropertyName == OutputDepthAndVelocityName)
+		else if (PropertyName == OutputDepthAndVelocityName
+			|| PropertyName == WriteDepthPrepassName
+			|| PropertyName == IsTwoSidedName
+			|| PropertyName == BlendModeName)
 		{
-			// Switches the base material, so rebuild the cached MID rather than just re-rendering.
+			// All of these select which base materials the cached MIDs are built from, so rebuild
+			// them rather than just re-rendering with the old ones.
 			UpdateMaterialInstance();
 		}
-		else if (PropertyName == IsTwoSidedName
-			|| PropertyName == BlendModeName
-			|| PropertyName == BackgroundColorName
-			|| PropertyName == TintColorAndOpacityName
+		else if (PropertyName == DepthPrepassOpacityThresholdName
+			|| PropertyName == TintColorAndOpacityName)
+		{
+			// Both feed the depth material's clip threshold.
+			UpdateMaterialInstanceParameters();
+			MarkRenderStateDirty();
+		}
+		else if (PropertyName == BackgroundColorName
 			|| PropertyName == OpacityFromTextureName)
 		{
 			MarkRenderStateDirty();
@@ -2054,6 +2131,13 @@ void UWidgetComponent::UpdateRenderTarget(FIntPoint DesiredRenderTargetSize)
 			{
 				MaterialInstance->SetTextureParameterValue("SlateUI", RenderTarget);
 			}
+
+			// Without the widget's own alpha the depth material's mask passes everywhere, so the
+			// whole quad would lay down depth and cull the scene behind its transparent margins.
+			if ( DepthPrepassMaterialInstance )
+			{
+				DepthPrepassMaterialInstance->SetTextureParameterValue("SlateUI", RenderTarget);
+			}
 		}
 		else
 		{
@@ -2282,6 +2366,11 @@ UMaterialInstanceDynamic* UWidgetComponent::GetMaterialInstance() const
 	return MaterialInstance;
 }
 
+UMaterialInstanceDynamic* UWidgetComponent::GetDepthPrepassMaterialInstance() const
+{
+	return DepthPrepassMaterialInstance;
+}
+
 const TSharedPtr<SWidget>& UWidgetComponent::GetSlateWidget() const
 {
 	return SlateWidget;
@@ -2389,7 +2478,9 @@ void UWidgetComponent::SetBlendMode( const EWidgetBlendMode NewBlendMode )
 		this->BlendMode = NewBlendMode;
 		if( IsRegistered() )
 		{
-			MarkRenderStateDirty();
+			// Selects both the shaded base material and whether a depth material exists at all, so
+			// the cached MIDs have to be rebuilt.
+			UpdateMaterialInstance();
 		}
 	}
 }
@@ -2401,8 +2492,32 @@ void UWidgetComponent::SetTwoSided( const bool bWantTwoSided )
 		this->bIsTwoSided = bWantTwoSided;
 		if( IsRegistered() )
 		{
-			MarkRenderStateDirty();
+			// Picks the one-sided or two-sided variant of both the shaded and depth materials.
+			UpdateMaterialInstance();
 		}
+	}
+}
+
+void UWidgetComponent::SetWriteDepthPrepass( const bool bWantWriteDepthPrepass )
+{
+	if( bWantWriteDepthPrepass != this->bWriteDepthPrepass )
+	{
+		this->bWriteDepthPrepass = bWantWriteDepthPrepass;
+		if( IsRegistered() )
+		{
+			// Adds or drops the depth material instance, which the scene proxy caches.
+			UpdateMaterialInstance();
+		}
+	}
+}
+
+void UWidgetComponent::SetDepthPrepassOpacityThreshold( const float InThreshold )
+{
+	const float ClampedThreshold = FMath::Clamp(InThreshold, 0.0f, 1.0f);
+	if( !FMath::IsNearlyEqual(ClampedThreshold, this->DepthPrepassOpacityThreshold) )
+	{
+		this->DepthPrepassOpacityThreshold = ClampedThreshold;
+		UpdateMaterialInstanceParameters();
 	}
 }
 
@@ -2491,6 +2606,27 @@ void UWidgetComponent::UpdateMaterialInstanceParameters()
 		MaterialInstance->SetTextureParameterValue("SlateUI", RenderTarget);
 		MaterialInstance->SetVectorParameterValue("TintColorAndOpacity", TintColorAndOpacity);
 		MaterialInstance->SetScalarParameterValue("OpacityFromTexture", OpacityFromTexture);
+	}
+
+	if ( DepthPrepassMaterialInstance )
+	{
+		DepthPrepassMaterialInstance->SetTextureParameterValue("SlateUI", RenderTarget);
+		DepthPrepassMaterialInstance->SetScalarParameterValue("OpacityFromTexture", OpacityFromTexture);
+
+		// OpacityMaskClipValue is a static property, so the threshold can't be set on the instance
+		// directly. Scaling the tint alpha moves the widget alpha that lands on the parent's fixed
+		// clip value instead: masked opacity is (widget alpha * tint alpha), so a tint alpha of
+		// ClipValue/Threshold makes the clip bite at exactly Threshold. Read the clip value off the
+		// parent, whose copy is populated on load; the instance caches its own only once a static
+		// permutation update runs.
+		const UMaterialInterface* DepthPrepassParent = DepthPrepassMaterialInstance->Parent;
+		const float ClipValue = DepthPrepassParent ? DepthPrepassParent->GetOpacityMaskClipValue() : 0.0f;
+		const float SafeThreshold = FMath::Max(DepthPrepassOpacityThreshold, UE_KINDA_SMALL_NUMBER);
+
+		// The widget's own tint alpha still has to scale the mask, or a widget faded out through tint
+		// would keep writing depth at full strength and occlude the scene while invisible.
+		const float TintAlpha = FMath::Clamp(ClipValue * TintColorAndOpacity.A / SafeThreshold, 0.0f, 1.0f);
+		DepthPrepassMaterialInstance->SetVectorParameterValue("TintColorAndOpacity", FLinearColor(1.0f, 1.0f, 1.0f, TintAlpha));
 	}
 }
 
