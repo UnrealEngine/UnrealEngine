@@ -19,6 +19,7 @@
 #include "VerseRuntimeType.h"
 #include "VerseTuple.h"
 #endif
+#include "VerseContentScope.h"
 #include "VerseNativeCVars.h"
 #include "VersePredictsContext.h"
 #include "VersePredictsLogging.h"
