@@ -238,9 +238,21 @@
 
 	<Do If="!$(SkipUpdateAuditCollections) and ContainsItem('$(TargetPlatforms)', 'Win64', '+')">
 		<Agent Name="UpdateAuditCollections" Type="Win64">
-			<Node Name="$(ProjectName) UpdateAuditCollections" After="$(PreNodeName)Stage Win64" Produces="#AuditInCookCollection">
+			<!-- When publishing cloud artifacts the staged files aren't copied to the network share, so wait on the cloud staged publish instead of the plain stage. -->
+			<Property Name="AuditManifestSource" Value="$(PreNodeName)Stage Win64" />
+			<Property Name="AuditManifestSource" Value="$(PreNodeName)Publish Staged Win64 (Cloud)" If="$(PublishCloudArtifacts)" />
+			<Node Name="$(ProjectName) UpdateAuditCollections" After="$(AuditManifestSource)" Produces="#AuditInCookCollection">
 				<Property Name="UpdateAuditCollectionsArgs" Value="" />
-				<Copy Files="Manifest_UFSFiles_Win64.txt" From="$(NetworkOutputDirectory)/Windows/Staged" To="$(RootDir)/Engine/Programs/AutomationTool/Saved"/>
+				<Switch>
+					<!-- Retrieve just the manifest from the staged cloud artifact instead of copying it from the network share. -->
+					<Case If="$(PublishCloudArtifacts)">
+						<RetrieveCloudArtifact Name="$(ProjectName)-Win64-Staged" Type="staged-build" OutputDir="$(ProjectOutputDirectory)/AuditManifest" Project="$(TargetProject)" Platform="Windows" Include="Manifest_UFSFiles_Win64.txt" />
+						<Copy Files="Manifest_UFSFiles_Win64.txt" From="$(ProjectOutputDirectory)/AuditManifest" To="$(RootDir)/Engine/Programs/AutomationTool/Saved"/>
+					</Case>
+					<Default>
+						<Copy Files="Manifest_UFSFiles_Win64.txt" From="$(NetworkOutputDirectory)/Windows/Staged" To="$(RootDir)/Engine/Programs/AutomationTool/Saved"/>
+					</Default>
+				</Switch>
 				<Command Name="Lyra_UpdateAuditCollections" Arguments="$(UpdateAuditCollectionsArgs)"/>
 				<Tag Files="$(RootDir)/$(ProjectPath)/Content/Collections/Audit_InCook.collection" With="#AuditInCookCollection"/>
 			</Node>
