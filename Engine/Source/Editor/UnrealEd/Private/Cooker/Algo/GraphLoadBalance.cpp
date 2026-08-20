@@ -7,6 +7,7 @@
 #include "Algo/Transform.h"
 #include "GraphReachability.h"
 #include "Math/UnrealMathUtility.h"
+#include "Misc/Optional.h"
 #include "Misc/ScopeExit.h"
 #include "Packing.h"
 #include "SortSpecialCases.h"

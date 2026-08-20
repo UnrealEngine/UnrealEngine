@@ -4,6 +4,7 @@
 #include "HAL/Platform.h"
 #include "Containers/UnrealString.h"
 #include "GenericPlatform/GenericPlatformFile.h"
+#include "Serialization/Archive.h"
 #include "Templates/SharedPointer.h"
 
 namespace Chaos::VisualDebugger::CombinedTraceFile

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Async/Future.h"
+#include "UObject/SoftObjectPath.h"
 
 struct FConcertReplicationStream;
 struct FConcertReplication_ChangeStream_Request;

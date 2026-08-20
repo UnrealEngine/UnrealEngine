@@ -9,6 +9,7 @@
 #include "Containers/StringView.h"
 #include "HAL/Platform.h"
 #include "Misc/AssertionMacros.h"
+#include "Templates/UniquePtr.h"
 
 #ifndef WITH_ASYNCIODELETE_DEBUG
 	#if DO_CHECK
