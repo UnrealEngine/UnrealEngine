@@ -25,11 +25,27 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ToolsetLibrary)
 
+namespace
+{
+	// Raises the shared script error for an entry point handed an object that has been destroyed.
+	void RaiseDestroyedError(const TCHAR* ToolName, const UObject* Object)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("%s: '%s' has been destroyed; query for a current one instead of reusing this reference."),
+			ToolName, *Object->GetPathName()));
+	}
+}
+
 FString UToolsetLibrary::ListStructProperties(
 	const UStruct* Struct, bool bUserVisiblePropertiesOnly)
 {
 	if (!Struct)
 	{
+		return FString();
+	}
+	if (!IsValid(Struct))
+	{
+		RaiseDestroyedError(TEXT("ListStructProperties"), Struct);
 		return FString();
 	}
 	FString JsonProperties;
@@ -50,6 +66,11 @@ FString UToolsetLibrary::GetObjectProperties(const UObject* Object, const TArray
 	if (!Object)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Null object provided"));
+		return FString();
+	}
+	if (!IsValid(Object))
+	{
+		RaiseDestroyedError(TEXT("GetObjectProperties"), Object);
 		return FString();
 	}
 	TSharedPtr<FJsonObject> PropertyData = MakeShared<FJsonObject>();
@@ -97,6 +118,11 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 
 	if (!Object)
 	{
+		return false;
+	}
+	if (!IsValid(Object))
+	{
+		RaiseDestroyedError(TEXT("SetObjectProperties"), Object);
 		return false;
 	}
 
@@ -245,6 +271,11 @@ TArray<FSoftClassPath> UToolsetLibrary::GetDerivedClasses(UClass* BaseClass)
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Null base class provided"));
 		return DerivedClasses;
 	}
+	if (!IsValid(BaseClass))
+	{
+		RaiseDestroyedError(TEXT("GetDerivedClasses"), BaseClass);
+		return DerivedClasses;
+	}
 
 	FAssetRegistryModule& AssetRegistryModule =
 		FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
@@ -271,6 +302,11 @@ TArray<UScriptStruct*> UToolsetLibrary::GetDerivedStructs(UScriptStruct* BaseStr
 	if (!BaseStruct)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Null base struct provided"));
+		return DerivedStructs;
+	}
+	if (!IsValid(BaseStruct))
+	{
+		RaiseDestroyedError(TEXT("GetDerivedStructs"), BaseStruct);
 		return DerivedStructs;
 	}
 
