@@ -34,6 +34,11 @@ namespace LowLevelTests
 
 		public void PreRunTests()
 		{
+			// A server left behind by an earlier run keeps 8000/8001 bound, so the new server fails to
+			// start while WaitUntilWebServerPortOpen still sees the stale ports as open. The tests then
+			// run against that stale server and fail with connection errors as soon as it goes away.
+			EnsureWebServerPortsFree();
+
 			if (bUseCppServer)
 			{
 				BuildWebTestsServerCpp();
@@ -134,10 +139,18 @@ namespace LowLevelTests
 
 		private void InstallPythonServer()
 		{
+			string ScriptFile = Path.Combine(WebTestsServerPyDir(), OperatingSystem.IsWindows() ? "createenv.bat" : "createenv.sh");
+			if (!File.Exists(ScriptFile))
+			{
+				throw new FileNotFoundException($"WebTestsServerPy environment script not found at: {ScriptFile}");
+			}
+
 			ProcessStartInfo StartInfo = new ProcessStartInfo();
 			StartInfo.WorkingDirectory = WebTestsServerPyDir();
 			StartInfo.FileName = OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sh";
-			StartInfo.Arguments = OperatingSystem.IsWindows() ? "/c createenv.bat" : "-c './createenv.sh'";
+			// Invoke the script by full path: cmd.exe does not search the working directory when
+			// NoDefaultCurrentDirectoryInExePath is set, so "createenv.bat" alone can fail to resolve.
+			StartInfo.Arguments = OperatingSystem.IsWindows() ? $"/c \"\"{ScriptFile}\"\"" : $"-c '{ScriptFile}'";
 			StartInfo.UseShellExecute = false;
 			StartInfo.CreateNoWindow = true;
 
@@ -146,6 +159,11 @@ namespace LowLevelTests
 			InstallProcess.Start();
 			InstallProcess.WaitForExit();
 
+			if (InstallProcess.ExitCode != 0)
+			{
+				throw new Exception($"Failed to create the WebTestsServerPy Python environment using {ScriptFile} (exit code {InstallProcess.ExitCode}).");
+			}
+
 			Console.WriteLine("Requirements installed.");
 		}
 
@@ -153,6 +171,10 @@ namespace LowLevelTests
 		{
 			string WorkingDir = WebTestsServerPyDir();
 			string PythonFile = Path.Combine(WorkingDir, "env", OperatingSystem.IsWindows() ? "Scripts" : "bin", OperatingSystem.IsWindows() ? "python.exe" : "python");
+			if (!File.Exists(PythonFile))
+			{
+				throw new FileNotFoundException($"WebTestsServerPy Python environment not found at: {PythonFile}. Run createenv from {WorkingDir} to create it.");
+			}
 
 			ProcessStartInfo StartInfo = new ProcessStartInfo();
 			StartInfo.WorkingDirectory = WorkingDir;
@@ -173,6 +195,17 @@ namespace LowLevelTests
 		// Shared
 		// -----------------------------------------------------------------------
 
+		private void EnsureWebServerPortsFree()
+		{
+			foreach (int Port in new int[] { 8000, 8001 })
+			{
+				if (IsServerPortOpen("127.0.0.1", Port))
+				{
+					throw new Exception($"Port {Port} is already in use, most likely by a web server left running by an earlier test run. Stop that process before running WebTests.");
+				}
+			}
+		}
+
 		private void WaitUntilWebServerPortOpen()
 		{
 			// Use localhost for the port check — the server binds to 0.0.0.0/127.0.0.1 locally.
@@ -189,7 +222,7 @@ namespace LowLevelTests
 
 			while (!Port8000Open || !Port8001Open)
 			{
-				if (bUseCppServer && ServerProcess.HasExited)
+				if (ServerProcess.HasExited)
 				{
 					throw new Exception($"Web server process exited unexpectedly (exit code {ServerProcess.ExitCode}) before ports opened.");
 				}
@@ -240,15 +273,13 @@ namespace LowLevelTests
 		{
 			if (ServerProcess != null)
 			{
-				if (bUseCppServer)
+				// Kill the whole tree: the Python launcher spawns a child process that owns the listening
+				// sockets, so CloseMainWindow() left both running and kept 8000/8001 bound after the run.
+				if (!ServerProcess.HasExited)
 				{
-					ServerProcess.Kill();
-					ServerProcess.WaitForExit();
+					ServerProcess.Kill(true);
 				}
-				else
-				{
-					ServerProcess.CloseMainWindow();
-				}
+				ServerProcess.WaitForExit();
 				ServerProcess = null;
 
 				Console.WriteLine("Web server killed.");
