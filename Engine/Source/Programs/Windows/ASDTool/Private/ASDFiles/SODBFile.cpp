@@ -213,6 +213,27 @@ bool FSODBFactory::Initialize()
 ID3D12StateObjectDatabase* FSODBFactory::CreateDatabase(const FString& OutputPath)
 {
 	ID3D12StateObjectDatabase* Database = nullptr;
+
+#if ASD_HAS_SODB_V2
+	// SODBs are always generated from scratch, so a rollback journal has almost nothing to record:
+	// every page is new and rollback is just a truncate. The API default behaves like WAL, which
+	// writes the whole payload twice and measured ~2x
+	TRefCountPtr<ID3D12StateObjectDatabaseFactory1> Factory1;
+	if (SUCCEEDED(Factory->QueryInterface(IID_PPV_ARGS(Factory1.GetInitReference()))) && Factory1)
+	{
+		D3D12_STATE_OBJECT_DATABASE_DESC Desc = {};
+		Desc.Flags = D3D12_STATE_OBJECT_DATABASE_FLAG_NONE;
+		Desc.JournalMode = D3D12_JOURNAL_MODE_DELETE;
+		Desc.BusyTimeoutMs = 0;
+
+		if (SUCCEEDED(Factory1->CreateStateObjectDatabaseFromFile1(*OutputPath, &Desc, nullptr, IID_PPV_ARGS(&Database))) && Database)
+		{
+			return Database;
+		}
+		Database = nullptr;
+	}
+#endif
+
 	HRESULT hr = Factory->CreateStateObjectDatabaseFromFile(
 		*OutputPath,
 		D3D12_STATE_OBJECT_DATABASE_FLAG_NONE,
