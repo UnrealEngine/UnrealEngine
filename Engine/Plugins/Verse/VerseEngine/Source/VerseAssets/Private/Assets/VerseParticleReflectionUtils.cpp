@@ -2,6 +2,7 @@
 
 #include "VerseParticleReflectionUtils.h"
 
+#include "Assets/ManifestGenerationUtils.h"
 #include "Colors/VerseColor.h"
 #include "Engine/Texture.h"
 #include "Materials/MaterialInterface.h"
@@ -425,6 +426,11 @@ void FVerseParticleReflectionUtils::WriteCodeForVariablesInternal(uLang::CUTF8St
 			const uLang::CUTF8String MangledVariableName = FULangConversionUtils::FStringToULangStr(Verse::Names::VersePropToUEName(FULangConversionUtils::ULangStrToFString(*VerseVariable.GetVerseName()), FULangConversionUtils::ULangStrToFString(*FullyQualifiedVariableName)));
 			const uLang::CUTF8String InternalVariableName("%s_Internal", *MangledVariableName);
 
+			const uLang::CUTF8String IndexArg = VerseAssetsReflection::MakeAccessorArgName("Index", InternalVariableName);
+			const uLang::CUTF8String ValueArg = VerseAssetsReflection::MakeAccessorArgName("NewValue", InternalVariableName);
+			const uLang::CUTF8String FieldArg = VerseAssetsReflection::MakeAccessorArgName("Field", InternalVariableName);
+			const uLang::CUTF8String FieldValueArg = VerseAssetsReflection::MakeAccessorArgName("NewFieldValue", InternalVariableName);
+
 			const uLang::CUTF8String VariableRepNotifyName("OnRep__%s_Changed", *InternalVariableName);
 
 			StringBuilder.AppendFormat("%s@replicated(\"RepNotify=%s\")\n", *Indent, *VariableRepNotifyName);
@@ -449,22 +455,22 @@ void FVerseParticleReflectionUtils::WriteCodeForVariablesInternal(uLang::CUTF8St
 			StringBuilder.AppendFormat("%s\t%s\n", *Indent, *InternalVariableName);
 
 			const uLang::CUTF8String VariableSetterName("Set_%s", *MangledVariableName);
-			StringBuilder.AppendFormat("%s%s(:accessor, NewValue:%s)<transacts>:void =\n", *Indent, *VariableSetterName, *VerseVariable.GetVerseType());
+			StringBuilder.AppendFormat("%s%s(:accessor, %s:%s)<transacts>:void =\n", *Indent, *VariableSetterName, *ValueArg, *VerseVariable.GetVerseType());
 			if (VerseVariable.VariableConversion->bSupportsEquality)
 			{
-				StringBuilder.AppendFormat("%s\tif (NewValue <> %s):\n", *Indent, *InternalVariableName);
-				StringBuilder.AppendFormat("%s\t\tset %s = NewValue\n", *Indent, *InternalVariableName);
+				StringBuilder.AppendFormat("%s\tif (%s <> %s):\n", *Indent, *ValueArg, *InternalVariableName);
+				StringBuilder.AppendFormat("%s\t\tset %s = %s\n", *Indent, *InternalVariableName, *ValueArg);
 				if (bCallVerseSetter)
 				{
-					StringBuilder.AppendFormat("%s\t\t%s(\"%s\", NewValue, true)\n", *Indent, *VerseVariable.GetVerseSetterNativeFunction(), *VerseVariable.GetVerseName());
+					StringBuilder.AppendFormat("%s\t\t%s(\"%s\", %s, true)\n", *Indent, *VerseVariable.GetVerseSetterNativeFunction(), *VerseVariable.GetVerseName(), *ValueArg);
 				}
 			}
 			else
 			{
-				StringBuilder.AppendFormat("%s\tset %s = NewValue\n", *Indent, *InternalVariableName);
+				StringBuilder.AppendFormat("%s\tset %s = %s\n", *Indent, *InternalVariableName, *ValueArg);
 				if (bCallVerseSetter)
 				{
-					StringBuilder.AppendFormat("%s\t%s(\"%s\", NewValue, true)\n", *Indent, *VerseVariable.GetVerseSetterNativeFunction(), *VerseVariable.GetVerseName());
+					StringBuilder.AppendFormat("%s\t%s(\"%s\", %s, true)\n", *Indent, *VerseVariable.GetVerseSetterNativeFunction(), *VerseVariable.GetVerseName(), *ValueArg);
 				}
 			}
 
@@ -473,14 +479,14 @@ void FVerseParticleReflectionUtils::WriteCodeForVariablesInternal(uLang::CUTF8St
 				const uLang::CUTF8String ArrayEntryType = VerseVariable.GetVerseType().Replace("[]", "");
 
 				// Array Entry: Getter / Setter
-				StringBuilder.AppendFormat("%s%s(:accessor, Index:int)<decides><transacts>:%s =\n", *Indent, *VariableGetterName, *ArrayEntryType);
-				StringBuilder.AppendFormat("%s\t%s[Index]\n", *Indent, *InternalVariableName);
+				StringBuilder.AppendFormat("%s%s(:accessor, %s:int)<decides><transacts>:%s =\n", *Indent, *VariableGetterName, *IndexArg, *ArrayEntryType);
+				StringBuilder.AppendFormat("%s\t%s[%s]\n", *Indent, *InternalVariableName, *IndexArg);
 
-				StringBuilder.AppendFormat("%s%s(:accessor, Index:int, NewValue:%s)<decides><transacts>:void =\n", *Indent, *VariableSetterName, *ArrayEntryType);
+				StringBuilder.AppendFormat("%s%s(:accessor, %s:int, %s:%s)<decides><transacts>:void =\n", *Indent, *VariableSetterName, *IndexArg, *ValueArg, *ArrayEntryType);
 				if (VerseVariable.VariableConversion->bSupportsEquality)
 				{
-					StringBuilder.AppendFormat("%s\tif (NewValue <> %s[Index]):\n", *Indent, *InternalVariableName);
-					StringBuilder.AppendFormat("%s\t\tset %s[Index] = NewValue\n", *Indent, *InternalVariableName);
+					StringBuilder.AppendFormat("%s\tif (%s <> %s[%s]):\n", *Indent, *ValueArg, *InternalVariableName, *IndexArg);
+					StringBuilder.AppendFormat("%s\t\tset %s[%s] = %s\n", *Indent, *InternalVariableName, *IndexArg, *ValueArg);
 					if (bCallVerseSetter)
 					{
 						StringBuilder.AppendFormat("%s\t\t%s(\"%s\", %s, true)\n", *Indent, *VerseVariable.GetVerseSetterNativeFunction(), *VerseVariable.GetVerseName(), *InternalVariableName);
@@ -488,7 +494,7 @@ void FVerseParticleReflectionUtils::WriteCodeForVariablesInternal(uLang::CUTF8St
 				}
 				else
 				{
-					StringBuilder.AppendFormat("%s\tset %s[Index] = NewValue\n", *Indent, *InternalVariableName);
+					StringBuilder.AppendFormat("%s\tset %s[%s] = %s\n", *Indent, *InternalVariableName, *IndexArg, *ValueArg);
 					if (bCallVerseSetter)
 					{
 						StringBuilder.AppendFormat("%s\t%s(\"%s\", %s, true)\n", *Indent, *VerseVariable.GetVerseSetterNativeFunction(), *VerseVariable.GetVerseName(), *InternalVariableName);
@@ -502,27 +508,27 @@ void FVerseParticleReflectionUtils::WriteCodeForVariablesInternal(uLang::CUTF8St
 					const uLang::CUTF8String& FieldDefaultValue = VerseVariable.VariableConversion->FieldDefaultValue;
 
 					// Getter
-					StringBuilder.AppendFormat("%s%s(:accessor, Index:int, Field:[]char)<decides><transacts>:%s =\n", *Indent, *VariableGetterName, *FieldType);
-					StringBuilder.AppendFormat("%s\tcase(Field):\n", *Indent);
+					StringBuilder.AppendFormat("%s%s(:accessor, %s:int, %s:[]char)<decides><transacts>:%s =\n", *Indent, *VariableGetterName, *IndexArg, *FieldArg, *FieldType);
+					StringBuilder.AppendFormat("%s\tcase(%s):\n", *Indent, *FieldArg);
 					for (const uLang::CUTF8String& FieldName : VerseVariable.VariableConversion->FieldMemberNames)
 					{
-						StringBuilder.AppendFormat("%s\t\t\"%s\" => return %s[Index].%s\n", *Indent, *FieldName, *InternalVariableName, *FieldName);
+						StringBuilder.AppendFormat("%s\t\t\"%s\" => return %s[%s].%s\n", *Indent, *FieldName, *InternalVariableName, *IndexArg, *FieldName);
 					}
 					StringBuilder.AppendFormat("%s\t\t_ => return %s\n", *Indent, *FieldDefaultValue);
 
 					// Setter
-					StringBuilder.AppendFormat("%s%s(:accessor, Index:int, Field:[]char, NewFieldValue:%s)<decides><transacts>:void =\n", *Indent, *VariableSetterName, *FieldType);
-					StringBuilder.AppendFormat("%s\tvar NewValue:%s = %s[Index]\n", *Indent, *ArrayEntryType, *InternalVariableName);
-					StringBuilder.AppendFormat("%s\tcase(Field):\n", *Indent);
+					StringBuilder.AppendFormat("%s%s(:accessor, %s:int, %s:[]char, %s:%s)<decides><transacts>:void =\n", *Indent, *VariableSetterName, *IndexArg, *FieldArg, *FieldValueArg, *FieldType);
+					StringBuilder.AppendFormat("%s\tvar %s:%s = %s[%s]\n", *Indent, *ValueArg, *ArrayEntryType, *InternalVariableName, *IndexArg);
+					StringBuilder.AppendFormat("%s\tcase(%s):\n", *Indent, *FieldArg);
 					for (const uLang::CUTF8String& FieldName : VerseVariable.VariableConversion->FieldMemberNames)
 					{
-						StringBuilder.AppendFormat("%s\t\t\"%s\" => set NewValue.%s = NewFieldValue\n", *Indent, *FieldName, *FieldName);
+						StringBuilder.AppendFormat("%s\t\t\"%s\" => set %s.%s = %s\n", *Indent, *FieldName, *ValueArg, *FieldName, *FieldValueArg);
 					}
 					StringBuilder.AppendFormat("%s\t\t_ =>\n", *Indent);
 					if (VerseVariable.VariableConversion->bSupportsEquality)
 					{
-						StringBuilder.AppendFormat("%s\tif (NewValue <> %s[Index]):\n", *Indent, *InternalVariableName);
-						StringBuilder.AppendFormat("%s\t\tset %s[Index] = NewValue\n", *Indent, *InternalVariableName);
+						StringBuilder.AppendFormat("%s\tif (%s <> %s[%s]):\n", *Indent, *ValueArg, *InternalVariableName, *IndexArg);
+						StringBuilder.AppendFormat("%s\t\tset %s[%s] = %s\n", *Indent, *InternalVariableName, *IndexArg, *ValueArg);
 						if (bCallVerseSetter)
 						{
 							StringBuilder.AppendFormat("%s\t\t%s(\"%s\", %s, true)\n", *Indent, *VerseVariable.GetVerseSetterNativeFunction(), *VerseVariable.GetVerseName(), *InternalVariableName);
@@ -530,7 +536,7 @@ void FVerseParticleReflectionUtils::WriteCodeForVariablesInternal(uLang::CUTF8St
 					}
 					else
 					{
-						StringBuilder.AppendFormat("%s\tset %s[Index] = NewValue\n", *Indent, *InternalVariableName);
+						StringBuilder.AppendFormat("%s\tset %s[%s] = %s\n", *Indent, *InternalVariableName, *IndexArg, *ValueArg);
 						if (bCallVerseSetter)
 						{
 							StringBuilder.AppendFormat("%s\t%s(\"%s\", %s, true)\n", *Indent, *VerseVariable.GetVerseSetterNativeFunction(), *VerseVariable.GetVerseName(), *InternalVariableName);
@@ -547,8 +553,8 @@ void FVerseParticleReflectionUtils::WriteCodeForVariablesInternal(uLang::CUTF8St
 					const uLang::CUTF8String& FieldDefaultValue = VerseVariable.VariableConversion->FieldDefaultValue;
 
 					// Getter
-					StringBuilder.AppendFormat("%s%s(:accessor, Field:[]char)<transacts>:%s =\n", *Indent, *VariableGetterName, *FieldType);
-					StringBuilder.AppendFormat("%s\tcase(Field):\n", *Indent);
+					StringBuilder.AppendFormat("%s%s(:accessor, %s:[]char)<transacts>:%s =\n", *Indent, *VariableGetterName, *FieldArg, *FieldType);
+					StringBuilder.AppendFormat("%s\tcase(%s):\n", *Indent, *FieldArg);
 					for (const uLang::CUTF8String& FieldName : VerseVariable.VariableConversion->FieldMemberNames)
 					{
 						StringBuilder.AppendFormat("%s\t\t\"%s\" => return %s.%s\n", *Indent, *FieldName, *InternalVariableName, *FieldName);
@@ -556,29 +562,29 @@ void FVerseParticleReflectionUtils::WriteCodeForVariablesInternal(uLang::CUTF8St
 					StringBuilder.AppendFormat("%s\t\t_ => return %s\n", *Indent, *FieldDefaultValue);
 
 					// Setter
-					StringBuilder.AppendFormat("%s%s(:accessor, Field:[]char, NewFieldValue:%s)<transacts>:void =\n", *Indent, *VariableSetterName, *FieldType);
-					StringBuilder.AppendFormat("%s\tvar NewValue:%s = %s\n", *Indent, *VerseVariable.GetVerseType(), *InternalVariableName);
-					StringBuilder.AppendFormat("%s\tcase(Field):\n", *Indent);
+					StringBuilder.AppendFormat("%s%s(:accessor, %s:[]char, %s:%s)<transacts>:void =\n", *Indent, *VariableSetterName, *FieldArg, *FieldValueArg, *FieldType);
+					StringBuilder.AppendFormat("%s\tvar %s:%s = %s\n", *Indent, *ValueArg, *VerseVariable.GetVerseType(), *InternalVariableName);
+					StringBuilder.AppendFormat("%s\tcase(%s):\n", *Indent, *FieldArg);
 					for (const uLang::CUTF8String& FieldName : VerseVariable.VariableConversion->FieldMemberNames)
 					{
-						StringBuilder.AppendFormat("%s\t\t\"%s\" => set NewValue.%s = NewFieldValue\n", *Indent, *FieldName, *FieldName);
+						StringBuilder.AppendFormat("%s\t\t\"%s\" => set %s.%s = %s\n", *Indent, *FieldName, *ValueArg, *FieldName, *FieldValueArg);
 					}
 					StringBuilder.AppendFormat("%s\t\t_ =>\n", *Indent);
 					if (VerseVariable.VariableConversion->bSupportsEquality)
 					{
-						StringBuilder.AppendFormat("%s\tif (NewValue <> %s):\n", *Indent, *InternalVariableName);
-						StringBuilder.AppendFormat("%s\t\tset %s = NewValue\n", *Indent, *InternalVariableName);
+						StringBuilder.AppendFormat("%s\tif (%s <> %s):\n", *Indent, *ValueArg, *InternalVariableName);
+						StringBuilder.AppendFormat("%s\t\tset %s = %s\n", *Indent, *InternalVariableName, *ValueArg);
 						if (bCallVerseSetter)
 						{
-							StringBuilder.AppendFormat("%s\t\t%s(\"%s\", NewValue, true)\n", *Indent, *VerseVariable.GetVerseSetterNativeFunction(), *VerseVariable.GetVerseName());
+							StringBuilder.AppendFormat("%s\t\t%s(\"%s\", %s, true)\n", *Indent, *VerseVariable.GetVerseSetterNativeFunction(), *VerseVariable.GetVerseName(), *ValueArg);
 						}
 					}
 					else
 					{
-						StringBuilder.AppendFormat("%s\tset %s = NewValue\n", *Indent, *InternalVariableName);
+						StringBuilder.AppendFormat("%s\tset %s = %s\n", *Indent, *InternalVariableName, *ValueArg);
 						if (bCallVerseSetter)
 						{
-							StringBuilder.AppendFormat("%s\t%s(\"%s\", NewValue, true)\n", *Indent, *VerseVariable.GetVerseSetterNativeFunction(), *VerseVariable.GetVerseName());
+							StringBuilder.AppendFormat("%s\t%s(\"%s\", %s, true)\n", *Indent, *VerseVariable.GetVerseSetterNativeFunction(), *VerseVariable.GetVerseName(), *ValueArg);
 						}
 					}
 				}

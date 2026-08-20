@@ -124,6 +124,11 @@ FString UnmangleGetterSetterShadowVarName(const FString& MangledName)
 using FInstancedAssetReflectionOutput = Verse::AssetReflection::FInstancedAssetReflectionOutput;
 using FInstancedAssetReflectionInput = Verse::AssetReflection::FInstancedAssetReflectionInput;
 
+uLang::CUTF8String MakeAccessorArgName(const ANSICHAR* ArgName, const uLang::CUTF8String& UniqueVarName)
+{
+	return uLang::CUTF8String("%s_%s", ArgName, *UniqueVarName);
+}
+
 static void AddReplicationDependencies(FInstancedAssetReflectionOutput& Output)
 {
 	Output.UsingPaths.FindOrAdd("/Verse.org/Temporary/EpicGamesRestricted/Network");
@@ -541,6 +546,12 @@ void ReflectVariableWithGettersAndSetters(const FReflectVariableParameters& Para
 		ShadowVarName = Params.InternalName;
 	}
 
+	const uLang::CUTF8String IndexArg = MakeAccessorArgName("Index", ShadowVarName);
+	const uLang::CUTF8String ValueArg = MakeAccessorArgName("NewVal", ShadowVarName);
+	const uLang::CUTF8String FieldArg = MakeAccessorArgName("Field", ShadowVarName);
+	const uLang::CUTF8String SubFieldArg = MakeAccessorArgName("SubField", ShadowVarName);
+	const uLang::CUTF8String FieldValueArg = MakeAccessorArgName("Value", ShadowVarName);
+
 	static IConsoleVariable* CVarEnableUMGAssetLocus = IConsoleManager::Get().FindConsoleVariable(TEXT("Verse.TypeEditor.EnableUMGAssetLocus"));
 	if (CVarEnableUMGAssetLocus && CVarEnableUMGAssetLocus->GetBool())
 	{
@@ -610,9 +621,10 @@ void ReflectVariableWithGettersAndSetters(const FReflectVariableParameters& Para
 	{
 		// Generate setter decl, let callback generate implementation
 		// Set___MyVar_Internal<epic_internal>(:accessor, NewVal:float)<transacts>:void=
-		ClassStringBuilder.AppendFormat("%sSet%s<epic_internal>(:accessor, NewVal:%s%s)<transacts>:void="
+		ClassStringBuilder.AppendFormat("%sSet%s<epic_internal>(:accessor, %s:%s%s)<transacts>:void="
 			, *Params.Indent
 			, *ShadowVarName
+			, *ValueArg
 			, *ArrayString
 			, Params.GetType()
 		);
@@ -624,13 +636,15 @@ void ReflectVariableWithGettersAndSetters(const FReflectVariableParameters& Para
 	// Set___MyVar_Internal<epic_internal>(:accessor, NewVal:float)<transacts>:void=
 	//     set ___MyVar_Internal = NewVal
 	//     OnPropertyChanged("___MyVar_Internal")
-	ClassStringBuilder.AppendFormat("%sSet%s<epic_internal>(:accessor, NewVal:%s%s)<transacts>:void=\n%sset %s = NewVal\n%sOnPropertyChanged(\"%s\")\n"
+	ClassStringBuilder.AppendFormat("%sSet%s<epic_internal>(:accessor, %s:%s%s)<transacts>:void=\n%sset %s = %s\n%sOnPropertyChanged(\"%s\")\n"
 		, *Params.Indent
 		, *ShadowVarName
+		, *ValueArg
 		, *ArrayString
 		, Params.GetType()
 		, *Params.Indent[1]
 		, *ShadowVarName
+		, *ValueArg
 		, *Params.Indent[1]
 		, *ShadowVarName
 	);
@@ -641,23 +655,29 @@ void ReflectVariableWithGettersAndSetters(const FReflectVariableParameters& Para
 	{
 		// Generate the array index getter implementation
 		// Get___MyVar_Internal<epic_internal>(:accessor, Index:int)<decides><transacts>:float=___MyVar_Internal[Index]
-		ClassStringBuilder.AppendFormat("%sGet%s<epic_internal>(:accessor, Index:int)<decides><transacts>:%s=%s[Index]\n"
+		ClassStringBuilder.AppendFormat("%sGet%s<epic_internal>(:accessor, %s:int)<decides><transacts>:%s=%s[%s]\n"
 			, *Params.Indent
 			, *ShadowVarName
+			, *IndexArg
 			, Params.GetType()
 			, *ShadowVarName
+			, *IndexArg
 		);
 
 		// Generate the array index setter implementation
 		// Set___MyVar_Internal<epic_internal>(:accessor, Index:int, NewVal:float)<decides><transacts>:void=
 		//     set ___MyVar_Internal[Index] = NewVal
 		//     OnPropertyChanged("___MyVar_Internal")
-		ClassStringBuilder.AppendFormat("%sSet%s<epic_internal>(:accessor, Index:int, NewVal:%s)<decides><transacts>:void=\n%sset %s[Index] = NewVal\n%sOnPropertyChanged(\"%s\")\n"
+		ClassStringBuilder.AppendFormat("%sSet%s<epic_internal>(:accessor, %s:int, %s:%s)<decides><transacts>:void=\n%sset %s[%s] = %s\n%sOnPropertyChanged(\"%s\")\n"
 			, *Params.Indent
 			, *ShadowVarName
+			, *IndexArg
+			, *ValueArg
 			, Params.GetType()
 			, *Params.Indent[1]
 			, *ShadowVarName
+			, *IndexArg
+			, *ValueArg
 			, *Params.Indent[1]
 			, *ShadowVarName
 		);
@@ -667,21 +687,27 @@ void ReflectVariableWithGettersAndSetters(const FReflectVariableParameters& Para
 	{
 		// Generate the string index getter implementation
 		// Get___MyVar_Internal<epic_internal>(:accessor, Index:int)<decides><transacts>:char=___MyVar_Internal[Index]
-		ClassStringBuilder.AppendFormat("%sGet%s<epic_internal>(:accessor, Index:int)<decides><transacts>:char=%s[Index]\n"
+		ClassStringBuilder.AppendFormat("%sGet%s<epic_internal>(:accessor, %s:int)<decides><transacts>:char=%s[%s]\n"
 			, *Params.Indent
 			, *ShadowVarName
+			, *IndexArg
 			, *ShadowVarName
+			, *IndexArg
 		);
 
 		// Generate the string index setter implementation
 		// Set___MyVar_Internal<epic_internal>(:accessor, Index:int, NewVal:char)<decides><transacts>:void=
 		//     set ___MyVar_Internal[Index] = NewVal
 		//     OnPropertyChanged("___MyVar_Internal")
-		ClassStringBuilder.AppendFormat("%sSet%s<epic_internal>(:accessor, Index:int, NewVal:char)<decides><transacts>:void=\n%sset %s[Index] = NewVal\n%sOnPropertyChanged(\"%s\")\n"
+		ClassStringBuilder.AppendFormat("%sSet%s<epic_internal>(:accessor, %s:int, %s:char)<decides><transacts>:void=\n%sset %s[%s] = %s\n%sOnPropertyChanged(\"%s\")\n"
 			, *Params.Indent
 			, *ShadowVarName
+			, *IndexArg
+			, *ValueArg
 			, *Params.Indent[1]
 			, *ShadowVarName
+			, *IndexArg
+			, *ValueArg
 			, *Params.Indent[1]
 			, *ShadowVarName
 		);
@@ -694,10 +720,12 @@ void ReflectVariableWithGettersAndSetters(const FReflectVariableParameters& Para
 		//         "G" => return ___MyVar_Internal.G
 		//         "B" => return ___MyVar_Internal.B
 		//         _ => return 0.0
-		ClassStringBuilder.AppendFormat("%sGet%s<epic_internal>(:accessor, Field:[]char)<decides><transacts>:float=\n%scase(Field):\n%s\"R\" => return %s.R\n%s\"G\" => return %s.G\n%s\"B\" => return %s.B\n%s_ => return 0.0\n"
+		ClassStringBuilder.AppendFormat("%sGet%s<epic_internal>(:accessor, %s:[]char)<decides><transacts>:float=\n%scase(%s):\n%s\"R\" => return %s.R\n%s\"G\" => return %s.G\n%s\"B\" => return %s.B\n%s_ => return 0.0\n"
 			, *Params.Indent
 			, *ShadowVarName
+			, *FieldArg
 			, *Params.Indent[1]
+			, *FieldArg
 			, *Params.Indent[2]
 			, *ShadowVarName
 			, *Params.Indent[2]
@@ -713,16 +741,22 @@ void ReflectVariableWithGettersAndSetters(const FReflectVariableParameters& Para
 		//         "B" => set ___MyVar_Internal.B = Value
 		//         _ => 
 		//     OnPropertyChanged("___MyVar_Internal")
-		ClassStringBuilder.AppendFormat("%sSet%s<epic_internal>(:accessor, Field:[]char, Value:float)<decides><transacts>:void=\n%scase(Field):\n%s\"R\" => set %s.R = Value\n%s\"G\" => set %s.G = Value\n%s\"B\" => set %s.B = Value\n%s_ => \n%sOnPropertyChanged(\"%s\")\n"
+		ClassStringBuilder.AppendFormat("%sSet%s<epic_internal>(:accessor, %s:[]char, %s:float)<decides><transacts>:void=\n%scase(%s):\n%s\"R\" => set %s.R = %s\n%s\"G\" => set %s.G = %s\n%s\"B\" => set %s.B = %s\n%s_ => \n%sOnPropertyChanged(\"%s\")\n"
 			, *Params.Indent
 			, *ShadowVarName
+			, *FieldArg
+			, *FieldValueArg
 			, *Params.Indent[1]
+			, *FieldArg
 			, *Params.Indent[2]
 			, *ShadowVarName
+			, *FieldValueArg
 			, *Params.Indent[2]
 			, *ShadowVarName
+			, *FieldValueArg
 			, *Params.Indent[2]
 			, *ShadowVarName
+			, *FieldValueArg
 			, *Params.Indent[2]
 			, *Params.Indent[1]
 			, *ShadowVarName
@@ -735,10 +769,12 @@ void ReflectVariableWithGettersAndSetters(const FReflectVariableParameters& Para
 		//         "Color" => return ___MyVar_Internal.Color
 		//         "A" => return ___MyVar_Internal.A
 		//         _ => return false
-		ClassStringBuilder.AppendFormat("%sGet%s<epic_internal>(:accessor, Field:[]char)<decides><transacts>:any=\n%scase(Field):\n%s\"Color\" => return %s.Color\n%s\"A\" => return %s.A\n%s_ => return false\n"
+		ClassStringBuilder.AppendFormat("%sGet%s<epic_internal>(:accessor, %s:[]char)<decides><transacts>:any=\n%scase(%s):\n%s\"Color\" => return %s.Color\n%s\"A\" => return %s.A\n%s_ => return false\n"
 			, *Params.Indent
 			, *ShadowVarName
+			, *FieldArg
 			, *Params.Indent[1]
+			, *FieldArg
 			, *Params.Indent[2]
 			, *ShadowVarName
 			, *Params.Indent[2]
@@ -751,10 +787,13 @@ void ReflectVariableWithGettersAndSetters(const FReflectVariableParameters& Para
 		//         "G" => return ___MyVar_Internal.Color.G
 		//         "B" => return ___MyVar_Internal.Color.B
 		//         _ => return 0.0
-		ClassStringBuilder.AppendFormat("%sGet%s<epic_internal>(:accessor, Field:[]char, SubField:[]char)<decides><transacts>:float=\n%scase(SubField):\n%s\"R\" => return %s.Color.R\n%s\"G\" => return %s.Color.G\n%s\"B\" => return %s.Color.B\n%s_ => return 0.0\n"
+		ClassStringBuilder.AppendFormat("%sGet%s<epic_internal>(:accessor, %s:[]char, %s:[]char)<decides><transacts>:float=\n%scase(%s):\n%s\"R\" => return %s.Color.R\n%s\"G\" => return %s.Color.G\n%s\"B\" => return %s.Color.B\n%s_ => return 0.0\n"
 			, *Params.Indent
 			, *ShadowVarName
+			, *FieldArg
+			, *SubFieldArg
 			, *Params.Indent[1]
+			, *SubFieldArg
 			, *Params.Indent[2]
 			, *ShadowVarName
 			, *Params.Indent[2]
@@ -769,14 +808,19 @@ void ReflectVariableWithGettersAndSetters(const FReflectVariableParameters& Para
 		//         "A" => set ___MyVar_Internal.A = UnsafeCast(Value, float)
 		//         _ => 
 		//     OnPropertyChanged("___MyVar_Internal")
-		ClassStringBuilder.AppendFormat("%sSet%s<epic_internal>(:accessor, Field:[]char, Value:any)<decides><transacts>:void=\n%scase(Field):\n%s\"Color\" => set %s.Color = UnsafeCast(Value, color)\n%s\"A\" => set %s.A = UnsafeCast(Value, float)\n%s_ => \n%sOnPropertyChanged(\"%s\")\n"
+		ClassStringBuilder.AppendFormat("%sSet%s<epic_internal>(:accessor, %s:[]char, %s:any)<decides><transacts>:void=\n%scase(%s):\n%s\"Color\" => set %s.Color = UnsafeCast(%s, color)\n%s\"A\" => set %s.A = UnsafeCast(%s, float)\n%s_ => \n%sOnPropertyChanged(\"%s\")\n"
 			, *Params.Indent
 			, *ShadowVarName
+			, *FieldArg
+			, *FieldValueArg
 			, *Params.Indent[1]
+			, *FieldArg
 			, *Params.Indent[2]
 			, *ShadowVarName
+			, *FieldValueArg
 			, *Params.Indent[2]
 			, *ShadowVarName
+			, *FieldValueArg
 			, *Params.Indent[2]
 			, *Params.Indent[1]
 			, *ShadowVarName
@@ -788,16 +832,23 @@ void ReflectVariableWithGettersAndSetters(const FReflectVariableParameters& Para
 		//         "B" => set ___MyVar_Internal.Color.B = Value
 		//         _ => 
 		//     OnPropertyChanged("___MyVar_Internal")
-		ClassStringBuilder.AppendFormat("%sSet%s<epic_internal>(:accessor, Field:[]char, SubField:[]char, Value:float)<decides><transacts>:void=\n%scase(SubField):\n%s\"R\" => set %s.Color.R = Value\n%s\"G\" => set %s.Color.G = Value\n%s\"B\" => set %s.Color.B = Value\n%s_ => \n%sOnPropertyChanged(\"%s\")\n"
+		ClassStringBuilder.AppendFormat("%sSet%s<epic_internal>(:accessor, %s:[]char, %s:[]char, %s:float)<decides><transacts>:void=\n%scase(%s):\n%s\"R\" => set %s.Color.R = %s\n%s\"G\" => set %s.Color.G = %s\n%s\"B\" => set %s.Color.B = %s\n%s_ => \n%sOnPropertyChanged(\"%s\")\n"
 			, *Params.Indent
 			, *ShadowVarName
+			, *FieldArg
+			, *SubFieldArg
+			, *FieldValueArg
 			, *Params.Indent[1]
+			, *SubFieldArg
 			, *Params.Indent[2]
 			, *ShadowVarName
+			, *FieldValueArg
 			, *Params.Indent[2]
 			, *ShadowVarName
+			, *FieldValueArg
 			, *Params.Indent[2]
 			, *ShadowVarName
+			, *FieldValueArg
 			, *Params.Indent[2]
 			, *Params.Indent[1]
 			, *ShadowVarName
@@ -811,10 +862,12 @@ void ReflectVariableWithGettersAndSetters(const FReflectVariableParameters& Para
 		//         "Up" => return ___MyVar_Internal.Up
 		//         "Forward" => return ___MyVar_Internal.Forward
 		//         _ => return 0.0
-		ClassStringBuilder.AppendFormat("%sGet%s<epic_internal>(:accessor, Field:[]char)<decides><transacts>:float=\n%scase(Field):\n%s\"Left\" => return %s.Left\n%s\"Up\" => return %s.Up\n%s\"Forward\" => return %s.Forward\n%s_ => return 0.0\n"
+		ClassStringBuilder.AppendFormat("%sGet%s<epic_internal>(:accessor, %s:[]char)<decides><transacts>:float=\n%scase(%s):\n%s\"Left\" => return %s.Left\n%s\"Up\" => return %s.Up\n%s\"Forward\" => return %s.Forward\n%s_ => return 0.0\n"
 			, *Params.Indent
 			, *ShadowVarName
+			, *FieldArg
 			, *Params.Indent[1]
+			, *FieldArg
 			, *Params.Indent[2]
 			, *ShadowVarName
 			, *Params.Indent[2]
@@ -830,16 +883,22 @@ void ReflectVariableWithGettersAndSetters(const FReflectVariableParameters& Para
 		//         "Forward" => set ___MyVar_Internal.Forward = Value
 		//         _ => 
 		//     OnPropertyChanged("___MyVar_Internal")
-		ClassStringBuilder.AppendFormat("%sSet%s<epic_internal>(:accessor, Field:[]char, Value:float)<decides><transacts>:void=\n%scase(Field):\n%s\"Left\" => set %s.Left = Value\n%s\"Up\" => set %s.Up = Value\n%s\"Forward\" => set %s.Forward = Value\n%s_ => \n%sOnPropertyChanged(\"%s\")\n"
+		ClassStringBuilder.AppendFormat("%sSet%s<epic_internal>(:accessor, %s:[]char, %s:float)<decides><transacts>:void=\n%scase(%s):\n%s\"Left\" => set %s.Left = %s\n%s\"Up\" => set %s.Up = %s\n%s\"Forward\" => set %s.Forward = %s\n%s_ => \n%sOnPropertyChanged(\"%s\")\n"
 			, *Params.Indent
 			, *ShadowVarName
+			, *FieldArg
+			, *FieldValueArg
 			, *Params.Indent[1]
+			, *FieldArg
 			, *Params.Indent[2]
 			, *ShadowVarName
+			, *FieldValueArg
 			, *Params.Indent[2]
 			, *ShadowVarName
+			, *FieldValueArg
 			, *Params.Indent[2]
 			, *ShadowVarName
+			, *FieldValueArg
 			, *Params.Indent[2]
 			, *Params.Indent[1]
 			, *ShadowVarName

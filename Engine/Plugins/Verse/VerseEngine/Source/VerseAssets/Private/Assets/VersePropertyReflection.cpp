@@ -6,6 +6,7 @@
 #include "VerseAssetsModule.h"
 #include "AssetRegistry/AssetData.h"
 #include "Assets/AssetTypes.h"
+#include "Assets/ManifestGenerationUtils.h"
 #include "Containers/VersePath.h"
 #include "Engine/EngineTypes.h"
 #include "HAL/IConsoleManager.h"
@@ -481,6 +482,12 @@ namespace IPropertyReflection
 							uLang::CUTF8String SetterDecl("Set%s", *InternalDecl);
 							uLang::CUTF8String GetterDecl("Get%s", *InternalDecl);
 
+							const uLang::CUTF8String IndexArg = VerseAssetsReflection::MakeAccessorArgName("Index", InternalDecl);
+							const uLang::CUTF8String ValueArg = VerseAssetsReflection::MakeAccessorArgName("NewValue", InternalDecl);
+							const uLang::CUTF8String FieldArg = VerseAssetsReflection::MakeAccessorArgName("FieldName", InternalDecl);
+							const uLang::CUTF8String FieldValueArg = VerseAssetsReflection::MakeAccessorArgName("NewFieldValue", InternalDecl);
+							const uLang::CUTF8String ExistingValueArg = VerseAssetsReflection::MakeAccessorArgName("ExistingValue", InternalDecl);
+
 							const uLang::CUTF8String& SourcePropertyName = Entry.SourcePropertyName.Get(Entry.Name);
 
 							// Emits the native setter call
@@ -506,23 +513,23 @@ namespace IPropertyReflection
 							const uLang::CUTF8String ElementType = Entry.Type.Replace("[]", "");
 
 							//PropertySetters
-							ClassStringBuilder.AppendFormat("%s%s<epic_internal>(:accessor, NewValue:%s)<transacts>:void=\n", *Input.Indent[1], *SetterDecl, *Entry.Type);
-							ClassStringBuilder.AppendFormat("%sset %s = NewValue\n", *Input.Indent[2], *InternalDecl);
-							AppendSetterCall(Input.Indent[2], uLang::CUTF8String("NewValue"), true, true);
+							ClassStringBuilder.AppendFormat("%s%s<epic_internal>(:accessor, %s:%s)<transacts>:void=\n", *Input.Indent[1], *SetterDecl, *ValueArg, *Entry.Type);
+							ClassStringBuilder.AppendFormat("%sset %s = %s\n", *Input.Indent[2], *InternalDecl, *ValueArg);
+							AppendSetterCall(Input.Indent[2], ValueArg, true, true);
 
 							if (bRequiresSubstringReflection && !bIsArrayConversion)
 							{
-								ClassStringBuilder.AppendFormat("%s%s<epic_internal>(:accessor, FieldName:[]char, NewFieldValue:%s)<transacts>:void=\n", *Input.Indent[1], *SetterDecl, *AvailableSetConversion->OptionalSubstrings.Type);
-								ClassStringBuilder.AppendFormat("%svar NewValue:%s = %s\n", *Input.Indent[2], *Entry.Type, *InternalDecl);
-								ClassStringBuilder.AppendFormat("%scase(FieldName):\n", *Input.Indent[2]);
+								ClassStringBuilder.AppendFormat("%s%s<epic_internal>(:accessor, %s:[]char, %s:%s)<transacts>:void=\n", *Input.Indent[1], *SetterDecl, *FieldArg, *FieldValueArg, *AvailableSetConversion->OptionalSubstrings.Type);
+								ClassStringBuilder.AppendFormat("%svar %s:%s = %s\n", *Input.Indent[2], *ValueArg, *Entry.Type, *InternalDecl);
+								ClassStringBuilder.AppendFormat("%scase(%s):\n", *Input.Indent[2], *FieldArg);
 								for (uLang::CUTF8String& Substring : AvailableSetConversion->OptionalSubstrings.Substrings)
 								{
-									ClassStringBuilder.AppendFormat("%s\"%s\" => set NewValue.%s = NewFieldValue\n", *Input.Indent[3], *Substring, *Substring);
+									ClassStringBuilder.AppendFormat("%s\"%s\" => set %s.%s = %s\n", *Input.Indent[3], *Substring, *ValueArg, *Substring, *FieldValueArg);
 								}
 								/*default*/	ClassStringBuilder.AppendFormat("%s_ =>\n", *Input.Indent[3]);
 
-								ClassStringBuilder.AppendFormat("%sset %s = NewValue\n", *Input.Indent[2], *InternalDecl);
-								AppendSetterCall(Input.Indent[2], uLang::CUTF8String("NewValue"), true, true);
+								ClassStringBuilder.AppendFormat("%sset %s = %s\n", *Input.Indent[2], *InternalDecl, *ValueArg);
+								AppendSetterCall(Input.Indent[2], ValueArg, true, true);
 							}
 
 							//PropertyGetters
@@ -532,12 +539,12 @@ namespace IPropertyReflection
 							if (bRequiresSubstringReflection && !bIsArrayConversion)
 							{
 								//A default substring return value MUST be specified.
-								ClassStringBuilder.AppendFormat("%s%s<epic_internal>(:accessor, FieldName:[]char)<transacts>:%s=\n", *Input.Indent[1], *GetterDecl, *AvailableSetConversion->OptionalSubstrings.Type);
-								ClassStringBuilder.AppendFormat("%svar ExistingValue:%s = %s\n", *Input.Indent[2], *Entry.Type, *InternalDecl);
-								ClassStringBuilder.AppendFormat("%scase(FieldName):\n", *Input.Indent[2]);
+								ClassStringBuilder.AppendFormat("%s%s<epic_internal>(:accessor, %s:[]char)<transacts>:%s=\n", *Input.Indent[1], *GetterDecl, *FieldArg, *AvailableSetConversion->OptionalSubstrings.Type);
+								ClassStringBuilder.AppendFormat("%svar %s:%s = %s\n", *Input.Indent[2], *ExistingValueArg, *Entry.Type, *InternalDecl);
+								ClassStringBuilder.AppendFormat("%scase(%s):\n", *Input.Indent[2], *FieldArg);
 								for (uLang::CUTF8String& Substring : AvailableSetConversion->OptionalSubstrings.Substrings)
 								{
-									ClassStringBuilder.AppendFormat("%s\"%s\" => return ExistingValue.%s\n", *Input.Indent[3], *Substring, *Substring);
+									ClassStringBuilder.AppendFormat("%s\"%s\" => return %s.%s\n", *Input.Indent[3], *Substring, *ExistingValueArg, *Substring);
 								}
 								/*default*/	ClassStringBuilder.AppendFormat("%s_ => return %s\n", *Input.Indent[3], *AvailableSetConversion->OptionalSubstrings.DefaultReturnValue);
 							}
@@ -545,33 +552,33 @@ namespace IPropertyReflection
 							// Array element (and element-field) accessors
 							if (bIsArrayConversion)
 							{
-								ClassStringBuilder.AppendFormat("%s%s<epic_internal>(:accessor, Index:int)<decides><transacts>:%s=\n", *Input.Indent[1], *GetterDecl, *ElementType);
-								ClassStringBuilder.AppendFormat("%s%s[Index]\n", *Input.Indent[2], *InternalDecl);
+								ClassStringBuilder.AppendFormat("%s%s<epic_internal>(:accessor, %s:int)<decides><transacts>:%s=\n", *Input.Indent[1], *GetterDecl, *IndexArg, *ElementType);
+								ClassStringBuilder.AppendFormat("%s%s[%s]\n", *Input.Indent[2], *InternalDecl, *IndexArg);
 
-								ClassStringBuilder.AppendFormat("%s%s<epic_internal>(:accessor, Index:int, NewValue:%s)<decides><transacts>:void=\n", *Input.Indent[1], *SetterDecl, *ElementType);
-								ClassStringBuilder.AppendFormat("%sset %s[Index] = NewValue\n", *Input.Indent[2], *InternalDecl);
+								ClassStringBuilder.AppendFormat("%s%s<epic_internal>(:accessor, %s:int, %s:%s)<decides><transacts>:void=\n", *Input.Indent[1], *SetterDecl, *IndexArg, *ValueArg, *ElementType);
+								ClassStringBuilder.AppendFormat("%sset %s[%s] = %s\n", *Input.Indent[2], *InternalDecl, *IndexArg, *ValueArg);
 								AppendSetterCall(Input.Indent[2], InternalDecl, true, true);
 
 								if (bRequiresSubstringReflection)
 								{
-									ClassStringBuilder.AppendFormat("%s%s<epic_internal>(:accessor, Index:int, FieldName:[]char)<decides><transacts>:%s=\n", *Input.Indent[1], *GetterDecl, *AvailableSetConversion->OptionalSubstrings.Type);
-									ClassStringBuilder.AppendFormat("%svar ExistingValue:%s = %s[Index]\n", *Input.Indent[2], *ElementType, *InternalDecl);
-									ClassStringBuilder.AppendFormat("%scase(FieldName):\n", *Input.Indent[2]);
+									ClassStringBuilder.AppendFormat("%s%s<epic_internal>(:accessor, %s:int, %s:[]char)<decides><transacts>:%s=\n", *Input.Indent[1], *GetterDecl, *IndexArg, *FieldArg, *AvailableSetConversion->OptionalSubstrings.Type);
+									ClassStringBuilder.AppendFormat("%svar %s:%s = %s[%s]\n", *Input.Indent[2], *ExistingValueArg, *ElementType, *InternalDecl, *IndexArg);
+									ClassStringBuilder.AppendFormat("%scase(%s):\n", *Input.Indent[2], *FieldArg);
 									for (uLang::CUTF8String& Substring : AvailableSetConversion->OptionalSubstrings.Substrings)
 									{
-										ClassStringBuilder.AppendFormat("%s\"%s\" => return ExistingValue.%s\n", *Input.Indent[3], *Substring, *Substring);
+										ClassStringBuilder.AppendFormat("%s\"%s\" => return %s.%s\n", *Input.Indent[3], *Substring, *ExistingValueArg, *Substring);
 									}
 									ClassStringBuilder.AppendFormat("%s_ => return %s\n", *Input.Indent[3], *AvailableSetConversion->OptionalSubstrings.DefaultReturnValue);
 
-									ClassStringBuilder.AppendFormat("%s%s<epic_internal>(:accessor, Index:int, FieldName:[]char, NewFieldValue:%s)<decides><transacts>:void=\n", *Input.Indent[1], *SetterDecl, *AvailableSetConversion->OptionalSubstrings.Type);
-									ClassStringBuilder.AppendFormat("%svar NewValue:%s = %s[Index]\n", *Input.Indent[2], *ElementType, *InternalDecl);
-									ClassStringBuilder.AppendFormat("%scase(FieldName):\n", *Input.Indent[2]);
+									ClassStringBuilder.AppendFormat("%s%s<epic_internal>(:accessor, %s:int, %s:[]char, %s:%s)<decides><transacts>:void=\n", *Input.Indent[1], *SetterDecl, *IndexArg, *FieldArg, *FieldValueArg, *AvailableSetConversion->OptionalSubstrings.Type);
+									ClassStringBuilder.AppendFormat("%svar %s:%s = %s[%s]\n", *Input.Indent[2], *ValueArg, *ElementType, *InternalDecl, *IndexArg);
+									ClassStringBuilder.AppendFormat("%scase(%s):\n", *Input.Indent[2], *FieldArg);
 									for (uLang::CUTF8String& Substring : AvailableSetConversion->OptionalSubstrings.Substrings)
 									{
-										ClassStringBuilder.AppendFormat("%s\"%s\" => set NewValue.%s = NewFieldValue\n", *Input.Indent[3], *Substring, *Substring);
+										ClassStringBuilder.AppendFormat("%s\"%s\" => set %s.%s = %s\n", *Input.Indent[3], *Substring, *ValueArg, *Substring, *FieldValueArg);
 									}
 									ClassStringBuilder.AppendFormat("%s_ =>\n", *Input.Indent[3]);
-									ClassStringBuilder.AppendFormat("%sset %s[Index] = NewValue\n", *Input.Indent[2], *InternalDecl);
+									ClassStringBuilder.AppendFormat("%sset %s[%s] = %s\n", *Input.Indent[2], *InternalDecl, *IndexArg, *ValueArg);
 									AppendSetterCall(Input.Indent[2], InternalDecl, true, true);
 								}
 							}

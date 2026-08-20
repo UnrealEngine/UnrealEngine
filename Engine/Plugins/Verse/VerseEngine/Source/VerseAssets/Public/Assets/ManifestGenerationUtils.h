@@ -48,6 +48,9 @@ namespace verse::VerseAssetsReflection
 		FGenerateVariablesGetterSetterFunc GetterSetterImpl;
 	};
 
+	// Accessor args carry the mangled internal name so they can't be ambiguous with a same-named reflected variable
+	VERSEASSETS_API uLang::CUTF8String MakeAccessorArgName(const ANSICHAR* ArgName, const uLang::CUTF8String& UniqueVarName);
+
 	VERSEASSETS_API void AddDependencies(const FDependencies& Dependencies, Verse::AssetReflection::FInstancedAssetReflectionOutput& Output, const uint32 VerseUploadedAtFNVersion);
 	VERSEASSETS_API void GenerateVariables(const TCHAR*& VariableBuffer, const Verse::AssetReflection::FInstancedAssetReflectionInput& Input, uLang::CUTF8StringBuilder& ClassStringBuilder, FDependencies& Dependencies, uLang::CUTF8String SubscribablePropertyChangedEventTypeName, bool bUseGettersSetters);
 	VERSEASSETS_API void GenerateVariable(FGenerateVariableParams& Params, const Verse::AssetReflection::FInstancedAssetReflectionInput& Input, uLang::CUTF8StringBuilder& ClassStringBuilder, FDependencies& Dependencies, uLang::CUTF8String SubscribablePropertyChangedEventTypeName, bool bUseGettersSetters);
