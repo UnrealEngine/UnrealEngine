@@ -36,7 +36,10 @@ vr::IVRSystem* FLiveLinkOpenVRModule::GetVrSystem()
 {
 	if (!VrSystem)
 	{
-		ensure(LoadOpenVRLibrary());
+		if (!LoadOpenVRLibrary())                                                                                                                                                                                                                        
+		{
+			UE_LOGFMT(LogLiveLinkOpenVR, Error, "Failed to initialize OpenVR.");
+		} 
 	}
 
 	return VrSystem;

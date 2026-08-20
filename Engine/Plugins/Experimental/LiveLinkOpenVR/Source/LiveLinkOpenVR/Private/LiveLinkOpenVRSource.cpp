@@ -7,6 +7,7 @@
 #include "LiveLinkSubjectSettings.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/App.h"
+#include "Misc/AppTime.h"
 #include "Misc/CoreDelegates.h"
 #include "Roles/LiveLinkInputDeviceRole.h"
 #include "Roles/LiveLinkInputDeviceTypes.h"
@@ -285,7 +286,9 @@ uint32 FLiveLinkOpenVRSource::Run()
 		{
 			LastFrameTimeSec = TimeNowSec;
 
-			const TOptional<FQualifiedFrameTime> CurrentFrameTime = FApp::GetCurrentFrameTime();
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			const TOptional<FQualifiedFrameTime> CurrentFrameTime = FAppTime::Get_UnsafeNoCheck().CurrentFrameTime;
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			// Update poses.
 			VrSystem->GetDeviceToAbsoluteTrackingPose(
