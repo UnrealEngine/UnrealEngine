@@ -271,7 +271,7 @@ static const TCHAR* ImportProperties(
 	{
 		OverriddenProperties = FOverridableManager::Get().GetOverriddenProperties(SubobjectOuter);
 	}
-	FEnableOverridableSerializationScope Scope(OverriddenProperties != nullptr, OverriddenProperties);
+	FEnableOverridableSerializationScope Scope(true, OverriddenProperties);
 
 	// Cannot create subobjects when importing struct defaults, or if SubobjectOuter (used as the Outer for any subobject declarations encountered) is NULL
 	bool bSubObjectsAllowed = !ObjectStruct->IsA(UScriptStruct::StaticClass()) && SubobjectOuter != NULL;
@@ -996,8 +996,8 @@ const TCHAR* ImportObjectProperties( FImportObjectParams& InParams )
  			{
  				OverriddenProperties = FOverridableManager::Get().GetOverriddenProperties(InParams.SubobjectOuter);
  			}
- 			FEnableOverridableSerializationScope Scope(OverriddenProperties != nullptr, OverriddenProperties);
- 			
+			FEnableOverridablePropertyScope Scope(true, OverriddenProperties);
+
 			UObject* SubobjectArchetype = InParams.SubobjectOuter->GetArchetype();
 			InParams.ObjectStruct->InstanceSubobjectTemplates(InParams.DestData, SubobjectArchetype, SubobjectArchetype->GetClass(),
 				InParams.SubobjectOuter, &InstanceGraph);
@@ -1623,7 +1623,7 @@ static const TCHAR* ImportPropertiesStep(
 	{
 		OverriddenProperties = FOverridableManager::Get().GetOverriddenProperties(SubobjectOuter);
 	}
-	FEnableOverridableSerializationScope Scope(OverriddenProperties != nullptr, OverriddenProperties);
+	FEnableOverridableSerializationScope Scope(true, OverriddenProperties);
 
 	// Cannot create subobjects when importing struct defaults, or if SubobjectOuter (used as the Outer for any subobject declarations encountered) is NULL
 	bool bSubObjectsAllowed = !ObjectStruct->IsA(UScriptStruct::StaticClass()) && SubobjectOuter != NULL;
@@ -1980,8 +1980,8 @@ const TCHAR* ImportObjectsPropertiesStep(FMultiStepsImportObjectParams& InParams
 			{
 				OverriddenProperties = FOverridableManager::Get().GetOverriddenProperties(InParams.SubobjectOuter);
 			}
-			FEnableOverridableSerializationScope Scope(OverriddenProperties != nullptr, OverriddenProperties);
-			
+			FEnableOverridablePropertyScope Scope(true, OverriddenProperties);
+
 			UObject* SubobjectArchetype = InParams.SubobjectOuter->GetArchetype();
 			InParams.ObjectStruct->InstanceSubobjectTemplates(InParams.DestData, SubobjectArchetype, SubobjectArchetype->GetClass(),
 				InParams.SubobjectOuter, &InstanceGraph);
