@@ -1429,6 +1429,7 @@ namespace uba
 		{
 			NetworkServerCreateInfo nsci(logWriter);
 			nsci.useThreadedSend = true;
+			//nsci.threadedSendHandoffMaxBytes = 2ull * 1024 * 1024;
 			nsci.Apply(config);
 
 			//nsci.workerCount = 4;
@@ -1471,7 +1472,6 @@ namespace uba
 			//info.storeIntermediateFilesCompressed = false;
 			info.readIntermediateFilesCompressed = true;
 			//info.treatTempDirAsEmpty = false;
-			//info.extractObjFilesSymbols = true;
 			info.writeFilesBottleneck = 24;
 			info.writeFilesFileMapMaxMb = 1;
 
@@ -1598,6 +1598,7 @@ namespace uba
 					CoordinatorCreateInfo cinfo;
 					cinfo.workDir = coordinatorWorkDir.data;
 					cinfo.binariesDir = binariesDir.data;
+					cinfo.maxCoreCount = 2000;
 
 					cinfo.logging = false;
 					if (!coordinator.Create(logger, coordinatorName.c_str(), cinfo, networkBackend, networkServer, sessionServer.GetTrace()))
