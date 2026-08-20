@@ -40,6 +40,7 @@ const TArray<FInputActionKeyMapping> UPlayerInput::NoKeyMappings;
 const TArray<FInputAxisKeyMapping> UPlayerInput::NoAxisMappings;
 TArray<FInputActionKeyMapping> UPlayerInput::EngineDefinedActionMappings;
 TArray<FInputAxisKeyMapping> UPlayerInput::EngineDefinedAxisMappings;
+UPlayerInput::FOnPlayerInputFlushed UPlayerInput::OnPlayerInputFlushed;
 
 namespace UE
 {
@@ -213,6 +214,11 @@ void UPlayerInput::FlushPressedKeys()
 #if UE_PLAYER_INPUT_INCLUDE_DEBUG
 	UE::Input::FPlayerInputDebugging::BroadcastPlayerInputFlushed(this);
 #endif
+
+	if (IsInGameThread())
+	{
+		OnPlayerInputFlushed.Broadcast(*this);
+	}
 }
 
 void UPlayerInput::FlushPressedActionBindingKeys(FName ActionName)

@@ -630,6 +630,14 @@ public:
 	ENGINE_API virtual UWorld* GetWorld() const override;
 	//~ End UObject Interface
 
+	/**
+	 * Broadcast at the end of FlushPressedKeys, after this player's key state has been cleared,
+	 * so systems mirroring key state elsewhere (e.g. a physics-thread player input) can flush too.
+	 * Game thread only.
+	 */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPlayerInputFlushed, UPlayerInput&);
+	static ENGINE_API FOnPlayerInputFlushed OnPlayerInputFlushed;
+
 	/** Flushes the current key state. */
 	ENGINE_API virtual void FlushPressedKeys();
 
