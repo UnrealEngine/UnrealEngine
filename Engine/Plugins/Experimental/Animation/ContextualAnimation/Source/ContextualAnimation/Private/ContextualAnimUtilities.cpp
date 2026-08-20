@@ -199,7 +199,7 @@ void UContextualAnimUtilities::DrawDebugAnimSet(const UWorld* World, const UCont
 		{
 			const FTransform Transform = (FTransform(SceneAsset.GetMeshToComponentForRole(AnimTrack.Role).GetRotation()) * SceneAsset.GetAlignmentTransform(AnimTrack, 0, Time)) * ToWorldTransform;
 
-			if (const UAnimSequenceBase* Animation = AnimTrack.GetAnimation_Ensured())
+			if (const UAnimSequenceBase* Animation = AnimTrack.Animation)
 			{
 				DrawPose(World, Animation, Time, Transform, Color, LifeTime, Thickness);
 			}
@@ -438,7 +438,7 @@ void UContextualAnimUtilities::GenerateAlignmentTrack(const UContextualAnimScene
 	// but any allocation from outside the game tick (like here when generating the alignment tracks off-line) must explicitly add a mark to avoid a leak 
 	FMemMark Mark(FMemStack::Get());
 
-	//UE_LOGF(LogContextualAnim, Log, "Generating AlignmentTracks Tracks. Animation: %ls", *GetNameSafe(AnimTrack.GetAnimation_Ensured()));
+	//UE_LOGF(LogContextualAnim, Log, "Generating AlignmentTracks Tracks. Animation: %ls", *GetNameSafe(AnimTrack.Animation));
 
 	int32 SectionIndex = InBinding.GetSectionIdx();
 	int32 AnimSetIndex = InBinding.GetAnimSetIdx();
@@ -460,7 +460,7 @@ void UContextualAnimUtilities::GenerateAlignmentTrack(const UContextualAnimScene
 		Container.Tracks.AnimationTracks.AddZeroed();
 	}
 
-	if (const UAnimSequenceBase* Animation = InBinding.GetAnimation_Ensured())
+	if (const UAnimSequenceBase* Animation = InBinding.GetAnimation())
 	{
 		float Time = 0.f;
 		float EndTime = Animation->GetPlayLength();
@@ -544,8 +544,6 @@ FCompactPoseBoneIndex UContextualAnimUtilities::GetCompactPoseBoneIndexFromPose(
 
 void UContextualAnimUtilities::GenerateIKTargetTrack(const UContextualAnimSceneAsset& SceneAsset, const FContextualAnimSceneBinding& InBinding, const FContextualAnimSceneBindings& InBindings, FContextualAnimAlignmentTrackContainer& Container)
 {
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_ContextualAnim_GenerateIKTargetTrack);
-
 	// @TODO: Optimize
 	// We are generating IK Target tracks for the duration of the animation and for all the sets in the section
 	// We should generate those tracks only for the animations with IK windows and only for the range of that window
@@ -560,7 +558,7 @@ void UContextualAnimUtilities::GenerateIKTargetTrack(const UContextualAnimSceneA
 		return;
 	}
 
-	if (UAnimSequenceBase* Animation = InBinding.GetAnimation_Ensured())
+	if (UAnimSequenceBase* Animation = InBinding.GetAnimation())
 	{
 		UE_LOGF(LogContextualAnim, Log, "Generating IK Target Tracks. Animation: %ls", *GetNameSafe(Animation));
 
@@ -592,12 +590,7 @@ void UContextualAnimUtilities::GenerateIKTargetTrack(const UContextualAnimSceneA
 				{
 					// Find track for target role. 
 					const FContextualAnimSceneBinding* TargetBinding = InBindings.FindBindingByRole(TargetRole);
-					if (TargetBinding == nullptr)
-					{
-						UE_LOGF(LogContextualAnim, Warning, "\t Can't find binding for TargetRole '%ls'", *TargetRole.ToString());
-						continue;
-					}
-
+					
 					DataPtr = &PoseExtractionHelperMap.Add(TargetRole);
 					DataPtr->TargetBindingPtr = TargetBinding;
 				}
@@ -615,7 +608,7 @@ void UContextualAnimUtilities::GenerateIKTargetTrack(const UContextualAnimSceneA
 				// Find TargetBoneIndex. Note that we add TargetBoneIndex even if it is INDEX_NONE. In this case, my bone will be relative to the origin of the target actor. 
 				// This is to support cases where the target actor doesn't have animation or TargetBoneName is None
 				FName TargetBoneName = IKTargetDef.TargetBoneName;
-				const UAnimSequenceBase* TargetAnimation = DataPtr->TargetBindingPtr->GetAnimation_Ensured();
+				const UAnimSequenceBase* TargetAnimation = DataPtr->TargetBindingPtr->GetAnimation();
 
 				const int32 TargetBoneIndex = TargetAnimation ? TargetAnimation->GetSkeleton()->GetReferenceSkeleton().FindBoneIndex(TargetBoneName) : INDEX_NONE;
 				if (TargetBoneIndex == INDEX_NONE)
@@ -666,7 +659,7 @@ void UContextualAnimUtilities::GenerateIKTargetTrack(const UContextualAnimSceneA
 					FCSPose<FCompactPose> OtherComponentSpacePose;
 					TArray<FBoneIndexType> OtherRequiredBoneIndexArray;
 					FBoneContainer OtherBoneContainer;
-					UAnimSequenceBase* OtherAnimation = Data.Value.TargetBindingPtr->GetAnimation_Ensured();
+					UAnimSequenceBase* OtherAnimation = Data.Value.TargetBindingPtr->GetAnimation();
 					if (OtherAnimation)
 					{
 						// Prepare array with the indices of the bones to extract from target animation
@@ -998,7 +991,7 @@ void UContextualAnimUtilities::BP_SceneBindings_AddOrUpdateWarpTargetsForSection
 				{
 					if (UMotionWarpingComponent* MotionWarpComp = Binding.GetActor()->FindComponentByClass<UMotionWarpingComponent>())
 					{
-						const float Time = UContextualAnimUtilities::GetSyncTimeForWarpSection(Binding.GetAnimation_Ensured(), WarpPointDef.WarpTargetName);
+						const float Time = UContextualAnimUtilities::GetSyncTimeForWarpSection(Binding.GetAnimation(), WarpPointDef.WarpTargetName);
 						const FTransform TransformRelativeToWarpPoint = Bindings.GetAlignmentTransformFromBinding(Binding, WarpPointDef.WarpTargetName, Time);
 						const FTransform WarpTargetTransform = TransformRelativeToWarpPoint * WarpPoint.Transform;
 						MotionWarpComp->AddOrUpdateWarpTargetFromTransform(WarpPoint.Name, WarpTargetTransform);
@@ -1071,7 +1064,7 @@ const UAnimSequenceBase* UContextualAnimUtilities::BP_SceneBinding_GetAnimationF
 		return nullptr;
 	}
 
-	return Binding.GetAnimation_Ensured();
+	return Binding.GetAnimation();
 }
 
 FName UContextualAnimUtilities::BP_SceneBinding_GetRoleFromBinding(const FContextualAnimSceneBindings& Bindings, const FContextualAnimSceneBinding& Binding)
@@ -1231,7 +1224,7 @@ void UContextualAnimUtilities::GenerateAlignmentTrackForBinding(UContextualAnimS
 		AlignmentData.Tracks.AnimationTracks.AddZeroed();
 	}
 
-	if (const UAnimSequenceBase* Animation = Binding.GetAnimation_Ensured())
+	if (const UAnimSequenceBase* Animation = Binding.GetAnimation())
 	{
 		float Time = 0.f;
 		float EndTime = Animation->GetPlayLength();
@@ -1278,7 +1271,7 @@ void UContextualAnimUtilities::BuildWarpPointRoleData(const FContextualAnimScene
 	for (const FContextualAnimSceneBinding& Binding : Bindings)
 	{
 		FWarpPointRoleData& RoleData = OutRoleData.Add(Bindings.GetRoleFromBinding(Binding));
-		RoleData.Animation = Binding.GetAnimation_Ensured();
+		RoleData.Animation = Binding.GetAnimation();
 		RoleData.MeshToScene = Binding.GetMeshToScene();
 		RoleData.Actor = Binding.GetActor();
 	}
@@ -1290,7 +1283,7 @@ void UContextualAnimUtilities::BuildWarpPointRoleData(const FContextualAnimSet& 
 	for (const FContextualAnimTrack& Track : AnimSet.Tracks)
 	{
 		FWarpPointRoleData& RoleData = OutRoleData.Add(Track.Role);
-		RoleData.Animation = Track.GetAnimation_Ensured();
+		RoleData.Animation = Track.Animation;
 		RoleData.MeshToScene = Track.MeshToScene;
 	}
 }

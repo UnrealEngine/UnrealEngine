@@ -68,13 +68,10 @@ USkeleton* UContextualAnimNewIKTargetParams::GetSkeleton(bool& bInvalidSkeletonI
 		// Iterate over the AnimTracks until find the first track with animation and pull the skeleton from there.
 		GetSceneAsset().ForEachAnimTrack([&Skeleton, Role](const FContextualAnimTrack& AnimTrack)
 			{
-				if (AnimTrack.Role == Role)
+				if (AnimTrack.Role == Role && AnimTrack.Animation)
 				{
-					if (UAnimSequenceBase* Anim = AnimTrack.GetAnimation_Ensured())
-					{
-						Skeleton = Anim->GetSkeleton();
-						return UE::ContextualAnim::EForEachResult::Break;
-					}
+					Skeleton = AnimTrack.Animation->GetSkeleton();
+					return UE::ContextualAnim::EForEachResult::Break;
 				}
 
 				return UE::ContextualAnim::EForEachResult::Continue;

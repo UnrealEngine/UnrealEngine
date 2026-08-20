@@ -12,7 +12,6 @@
 
 class UContextualAnimSceneInstance;
 class UContextualAnimSceneAsset;
-struct FStreamableHandle;
 
 UENUM(BlueprintType)
 enum class EContextualAnimCollisionBehavior : uint8
@@ -319,12 +318,6 @@ public:
 	
 	UE_API void ForEachAnimTrack(FForEachAnimTrackFunction Function) const;
 
-	/** 
-	 * Returns in OutPaths the soft animation paths for a role. 
-	 * if AnimSetIdx == INDEX_NONE gathers all sets, otherwise only that set index. 
-	 */
-	UE_API void GetAnimationPathsForRole(const FName& Role, int32 AnimSetIdx, TArray<FSoftObjectPath>& OutPaths) const;
-
 	inline const FGameplayTag& GetTag() const { return Tag; }
 	inline const FName& GetPrimaryRole() const { return PrimaryRole; }
 	UE_DEPRECATED(5.9, "Direct access has been deprecated, Please use CollisionBehaviors array version instead")
@@ -333,7 +326,6 @@ public:
 	inline const TArray<FContextualAnimCollisionBehaviorParams>&  GetCollisionBehaviors() const { return CollisionBehaviors; }
 	inline int32 GetSampleRate() const { return SampleRate; }
 	inline float GetRadius() const { return Radius; }
-	inline EContextualAnimLoadBehavior GetLoadBehavior() const { return LoadBehavior; }
 	inline bool ShouldPrecomputeAlignmentTracks() const { return bPrecomputeAlignmentTracks; }
 	inline bool ShouldIgnoreClientMovementErrorChecksAndCorrection() const { return bIgnoreClientMovementErrorChecksAndCorrection; }
 	inline bool ShouldDisableMovementReplicationForSimulatedProxy() const { return bDisableMovementReplicationForSimulatedProxy; }
@@ -463,10 +455,6 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	float Radius = 0.f;
 
-	/** Async strategy for tracks that use soft animation reference. */
-	UPROPERTY(EditAnywhere, Category = "Settings")
-	EContextualAnimLoadBehavior LoadBehavior = EContextualAnimLoadBehavior::AsyncPrefetchAllSets;
-
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Direct access has been deprecated, Please use CollisionBehaviors array version instead"))
 	EContextualAnimCollisionBehavior CollisionBehavior_DEPRECATED = EContextualAnimCollisionBehavior::None;
@@ -515,14 +503,6 @@ protected:
 	int32 SampleRate = 15;
 
  	friend class FContextualAnimViewModel;
-
-private:
-
-	/**
-	 * Sync-loads all of the asset's soft-referenced animations.
-	 * Callers own the returned handle's lifetime. Used by the editor to preview async/soft tracks.
-	 */
-	UE_API TSharedPtr<FStreamableHandle> RequestSyncLoadAllAnimations() const;
 };
 
 #undef UE_API

@@ -94,7 +94,7 @@ void FContextualAnimEdMode::Render(const FSceneView* View, FViewport* Viewport, 
 							// Draw warp target transforms for each actor using this warp point in White. This is where the root should end up at the end of the warping window.
 							for (const FContextualAnimSceneBinding& Binding : Bindings)
 							{
-								const UAnimSequenceBase* AnimationSequence = Binding.GetAnimation_Ensured();
+								const UAnimSequenceBase* AnimationSequence = Binding.GetAnimation();
 								if(AnimationSequence)
 								{
 									const float Time = UContextualAnimUtilities::GetSyncTimeForWarpSection(AnimationSequence, WarpPointDef.WarpTargetName);
@@ -212,7 +212,7 @@ void FContextualAnimEdMode::Render(const FSceneView* View, FViewport* Viewport, 
 							const EMultiOptionDrawMode EntryPosesDrawMode = ViewportClient->GetEntryPosesDrawMode();
 							if (EntryPosesDrawMode == EMultiOptionDrawMode::All || (EntryPosesDrawMode == EMultiOptionDrawMode::Single && bIsActiveSet))
 							{
-								const UAnimSequenceBase* TrackAnimationSequence = Binding->GetAnimation_Ensured();
+								const UAnimSequenceBase* TrackAnimationSequence = Binding->GetAnimation();
 								if (AnimTrack.Role != PrimaryRole && TrackAnimationSequence)
 								{
 									const float Time = 0.f;

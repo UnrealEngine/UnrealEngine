@@ -81,9 +81,9 @@ EMovieSceneSectionMovedResult UContextualAnimMovieSceneTrack::OnSectionMoved(UMo
 		UContextualAnimMovieSceneSection* NotifySection = CastChecked<UContextualAnimMovieSceneSection>(&Section);
 
 		const FContextualAnimTrack& AnimTrack = NotifySection->GetAnimTrack();
-		if(UAnimSequenceBase* TrackAnim = AnimTrack.GetAnimation_Ensured())
+		if(AnimTrack.Animation)
 		{
-			const float AnimLength = TrackAnim->GetPlayLength();
+			const float AnimLength = AnimTrack.Animation->GetPlayLength();
 			const FFrameRate TickResolution = GetTypedOuter<UMovieScene>()->GetTickResolution();
 			NotifySection->SetRange(TRange<FFrameNumber>::Inclusive(0, (AnimLength * TickResolution).RoundToFrame()));
 		}

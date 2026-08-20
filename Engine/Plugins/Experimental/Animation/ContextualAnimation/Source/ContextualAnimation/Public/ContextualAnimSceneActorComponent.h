@@ -16,7 +16,6 @@ class FPrimitiveSceneProxy;
 class UAnimInstance;
 class UAnimMontage;
 class UAnimSequenceBase;
-struct FStreamableHandle;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FContextualAnimSceneActorCompDelegate, class UContextualAnimSceneActorComponent*, SceneActorComponent);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FContextualAnimPlayMontageNotifyBeginDelegate, class UContextualAnimSceneActorComponent*, SceneActorComponent, FName, NotifyName);
@@ -251,22 +250,6 @@ public:
 
 	UE_API bool IsOwnerLocallyControlled() const;
 
-	/**
-	 * Preload this component's SceneAsset soft animations so a subsequent interaction can start without waiting for the animations load.
-	 * Pair with ReleasePreloadedAnims when the animations are not needed anymore to trigger the unload.
-	 * See: UContextualAnimPreloadSphereComponent.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Contextual Anim|Scene Actor Component")
-	UE_API void RequestPreloadAnims();
-
-	/**
-	 * Drops one preload request made by RequestPreloadAnims. When the last request is released, 
-	 * the preloaded animations are free for GC to collect (unload) after a short grace period (a.ContextualAnim.PreloadReleaseDelaySeconds; 0 = immediate).
-	 * See: UContextualAnimPreloadSphereComponent.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Contextual Anim|Scene Actor Component")
-	UE_API void ReleasePreloadedAnims();
-
 	UFUNCTION()
 	UE_API void OnIgnoredActorEndPlay(AActor* Actor, EEndPlayReason::Type EndPlayReason);
 
@@ -432,14 +415,8 @@ protected:
 	UFUNCTION(Server, Reliable)
 	UE_API void ServerEarlyOutContextualAnimScene(bool bStopEveryone);
 
-	/** 
-	 * Extra condition that subclasses can override before playing the animation. 
-	 * If returns false, animation will not play, it will get cached instead and is up to the user to call TryPlayAnimation again
-	 */
-	UE_API virtual bool CanPlayAnimationNow(const FContextualAnimSceneBinding& Binding) const;
-
-	/** Plays the animation for this actor if CanPlayAnimationNow returns true and every other actor's animation is loaded (so everyone can start at the same time) */
-	UE_API void TryPlayAnimation();
+	/** Play animation in the binding or stops current one, montage sync, and warp target setup. */
+	UE_API virtual void PlayAnimationAndUpdateWarpTargets(const FContextualAnimSceneBinding& Binding, float StartTime, bool bSyncPlaybackTime, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
 
 	UE_API virtual void AddOrUpdateWarpTargets(int32 SectionIdx, int32 AnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
 
@@ -473,40 +450,8 @@ private:
 	/** Stops the current montage on this actor. */
 	void StopAnimation_Internal();
 
-	/** Syncs this actor's montage with the sync leader */
-	bool SyncMontageWithLeader();
-
-	/**
-	 * Requests playback of the binding's animation. Async-loads it first if needed, then plays it once ready.
-	 */
-	void RequestPlayAnimation(const FContextualAnimSceneBinding& Binding, float StartTime, bool bSyncPlaybackTime, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
-
-	/** Plays the binding's animation (or stops the current one), montage sync, and warp target setup. */
-	void PlayAnimationAndUpdateWarpTargets(const FContextualAnimSceneBinding& Binding, float StartTime, bool bSyncPlaybackTime, bool bInApplyCatchUpPlayRate, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
-
-	void RequestAsyncAnimLoad(const FContextualAnimSceneBinding& Binding);
-	void OnAsyncAnimLoaded(uint32 Generation);
-	void FinishAsyncAnimLoad(uint32 Generation);
-
-	/** Returns true if the animations for every other actor in the interaction are already loaded. */
-	bool AreOtherActorsAnimLoaded() const;
-
-	/** Timer functions for preventing a failed anim load from blocking playback forever. */
-	void SetWaitForOtherActorsAnimLoadSafetyTimer();
-	void ClearWaitForOtherActorsAnimLoadSafetyTimer();
-	void OnWaitForOtherActorsAnimLoadTimeout();
-
-	/**
-	 * If SceneAsset's LoadBehavior is AsyncPrefetchStartingSet or AsyncPrefetchAllSets, it async-loads this actor's animations 
-	 * for the starting set or all sets across every section so they are likely to be loaded when the transition happens.
-	 */
-	void PrefetchAnimsFromAllSectionsIfNeeded(const FContextualAnimSceneBinding& Binding);
-
-	/** Preload every soft animation the SceneAsset can play into PreloadedAnimsHandle. */
-	void PreloadSceneAssetAnims();
-
-	/** Grace-timer callback for releasing PreloadedAnimsHandle if no preload requests remain. */
-	void OnPreloadReleaseTimer();
+	/** Syncs this actor's active montage instance with the sync leader's montage. */
+	void SyncMontageWithLeader();
 
 	/** Leaves the scene for all actors in the current bindings, not just the owner. Other participants leave first, then the owner. */
 	void LeaveSceneWithAllActors();
@@ -517,52 +462,11 @@ private:
 	 */
 	float CalculatePredictionCatchUpPlayRate(float RemainingAnimDuration) const;
 
-	/** True when play rate catch up should be applied by the server. */
+	/** When true, PlayAnimationAndUpdateWarpTargets will compute and apply a catch-up play rate. Consumed on use. */
 	bool bApplyCatchUpPlayRate = false;
 
 	TArray<TWeakObjectPtr<const UAnimMontage>, TInlineAllocator<5>> AnimsPlayed;
 	int32 LoopCounter = 0;
-
-	struct FPendingAnimPlay
-	{
-		bool bSet = false;
-		float StartTime = 0.f;
-		bool bSyncPlaybackTime = false;
-		bool bApplyCatchUpPlayRate = false;
-		TArray<FContextualAnimWarpPoint> WarpPoints;
-		TArray<FContextualAnimWarpTarget> ExternalWarpTargets;
-	};
-	FPendingAnimPlay PendingPlay;
-
-	/** Handle to prevent GC from collecting the async-loaded animation currently playing. Reassigned on every play. */
-	TSharedPtr<FStreamableHandle> AnimLoadHandle;
-
-	/** Handle to prevent GC from collecting the async-loaded animations from all sections. Held for the whole scene, reset in LeaveScene. */
-	TSharedPtr<FStreamableHandle> AnimPrefetchHandle;
-
-	/** Counter to ensure FinishAsyncAnimLoad only process the expected async load */
-	uint32 AnimLoadGeneration = 0;
-
-	/** Whether an async load request is on the fly */
-	bool bAsyncAnimLoadPending = false;
-
-	/** True while this actor is waiting to establish montage sync with the leader. Used to retry during tick pose. */
-	bool bSyncWithLeaderPending = false;
-
-	/** Set when the wait for other actors' animation loads times out, so we don't wait forever. */
-	bool bWaitForOtherActorsAnimLoadTimedOut = false;
-	FTimerHandle WaitForOtherActorsAnimLoadSafetyTimerHandle;
-
-	// Request-based preload (RequestPreloadAnims/ReleasePreloadedAnims).
-	int32 PreloadRefCount = 0;
-	TSharedPtr<FStreamableHandle> PreloadedAnimsHandle;
-	FTimerHandle PreloadReleaseTimerHandle;
-
-	// Async-load profiling.
-	double AnimLoadStartSeconds = 0.0;
-	double AnimLoadTimeMs = 0.0;
-	bool bAsyncAnimAlreadyLoaded = false;
-	FTimerHandle AnimLoadDebugTimerHandle;
 };
 
 #undef UE_API

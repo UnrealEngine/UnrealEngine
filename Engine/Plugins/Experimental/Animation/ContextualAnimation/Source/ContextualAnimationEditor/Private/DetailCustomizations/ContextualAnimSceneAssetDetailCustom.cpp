@@ -33,47 +33,8 @@ void FContextualAnimSceneAssetDetailCustom::CustomizeDetails(IDetailLayoutBuilde
 	const UContextualAnimSceneAsset* SceneAsset = Cast<const UContextualAnimSceneAsset>(ObjectList[0].Get());
 	check(SceneAsset);
 
-	// Uncommon priority so this category sits at the bottom of the panel.
-	IDetailCategoryBuilder& DevelopmentCategory = DetailBuilder.EditCategory(TEXT("Development"), FText::GetEmpty(), ECategoryPriority::Uncommon);
-
-	// Add button to convert every track's animation in the asset between hard and soft references.
-	DevelopmentCategory.AddCustomRow(FText::GetEmpty())
-		.ValueContent()
-		.VAlign(VAlign_Center)
-		.MaxDesiredWidth(250)
-		[
-			SNew(SButton)
-			.Text_Lambda([ViewModel]()
-				{
-					return ViewModel->AreAllTrackAnimationsSoft()
-						? LOCTEXT("ConvertToHardRefsLabel", "Convert Anims to Hard Refs")
-						: LOCTEXT("ConvertToSoftRefsLabel", "Convert Anims to Soft Refs");
-				})
-			.OnClicked_Lambda([ViewModel]()
-				{
-					if (ViewModel->AreAllTrackAnimationsSoft())
-					{
-						const FText DialogMsg = LOCTEXT("ConvertToHardRefsDialog", "This will convert every track's animation in the asset to a hard reference (loaded with the asset). Are you sure you want to continue?");
-						if (FMessageDialog::Open(EAppMsgType::YesNo, DialogMsg) == EAppReturnType::Yes)
-						{
-							ViewModel->ConvertTracksToHardReferences();
-						}
-					}
-					else
-					{
-						const FText DialogMsg = LOCTEXT("ConvertToSoftRefsDialog", "This will convert every track's animation in the asset to a soft reference (async-loaded). Are you sure you want to continue?");
-						if (FMessageDialog::Open(EAppMsgType::YesNo, DialogMsg) == EAppReturnType::Yes)
-						{
-							ViewModel->ConvertTracksToSoftReferences();
-						}
-					}
-
-					return FReply::Handled();
-				})
-		];
-
 	IDetailCategoryBuilder& SettingsCategory = DetailBuilder.EditCategory(TEXT("Settings"));
-	SettingsCategory.SetSortOrder(1);
+	SettingsCategory.SetSortOrder(0);
 
 	// Add button to update role tracks for the scene
 	SettingsCategory.AddCustomRow(FText::GetEmpty())
@@ -95,7 +56,7 @@ void FContextualAnimSceneAssetDetailCustom::CustomizeDetails(IDetailLayoutBuilde
 		];
 
 	IDetailCategoryBuilder& PreviewCategory = DetailBuilder.EditCategory(TEXT("Preview"));
-	PreviewCategory.SetSortOrder(2);
+	PreviewCategory.SetSortOrder(1);
 
 	IDetailCategoryBuilder& Category = DetailBuilder.EditCategory(TEXT("Defaults"));
 	Category.SetCategoryVisibility(false);

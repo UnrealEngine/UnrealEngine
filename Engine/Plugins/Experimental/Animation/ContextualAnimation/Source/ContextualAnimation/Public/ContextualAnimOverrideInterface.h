@@ -24,20 +24,10 @@ struct FContextualAnimationOverrideData
 
 	FContextualAnimationOverrideData(const FContextualAnimTrack& InAnimTrack)
 	{
-		// Set only the soft field so a provider can override via SoftAnimSequence (or leave it to keep the base). A provider-set hard AnimSequence still wins in GetEffectiveSoftAnimation.
-		// @TODO: Merge AnimSequence and SoftAnimSequence into a single soft field (like the binding) and remove GetEffectiveSoftAnimation. Requires migrating BP override providers.
-		SoftAnimSequence = InAnimTrack.Animation ? TSoftObjectPtr<UAnimSequenceBase>(InAnimTrack.Animation.Get()) : InAnimTrack.SoftAnimation;
+		AnimSequence = InAnimTrack.Animation;
 		MeshToScene = InAnimTrack.MeshToScene;
 	}
-
-	TSoftObjectPtr<UAnimSequenceBase> GetEffectiveSoftAnimation() const
-	{
-		return AnimSequence ? TSoftObjectPtr<UAnimSequenceBase>(AnimSequence.Get()) : SoftAnimSequence;
-	}
-
-	UPROPERTY(EditAnywhere, Category = Overrides)
-	TSoftObjectPtr<UAnimSequenceBase> SoftAnimSequence = nullptr;
-
+	
 	UPROPERTY(EditAnywhere, Category = Overrides)
 	TObjectPtr<UAnimSequenceBase> AnimSequence = nullptr;
 

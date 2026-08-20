@@ -25,31 +25,11 @@ const FContextualAnimSceneBinding FContextualAnimSceneBinding::InvalidBinding;
 
 void FContextualAnimSceneBinding::SetOverrideData(const FContextualAnimationOverrideData& InData)
 {
-	SoftAnimation = InData.GetEffectiveSoftAnimation();
+	Animation = InData.AnimSequence;
 	MeshToScene = InData.MeshToScene;
 
 	AlignmentData = InData.AlignmentData;
 	IKTargetData = InData.IKTargetData;
-
-	// The override may have changed the animation, so the cached alignment/IK target tracks need to be regenerated at runtime.
-	bAlignmentRegenPending = true;
-	bIKTargetsRegenPending = true;
-}
-
-UAnimSequenceBase* FContextualAnimSceneBinding::GetAnimation_Ensured() const
-{
-	// Return animation if already loaded, ensure otherwise
-	if (!SoftAnimation.IsNull())
-	{
-		if (UAnimSequenceBase* Anim = SoftAnimation.Get())
-		{
-			return Anim;
-		}
-
-		ensureMsgf(false, TEXT("FContextualAnimSceneBinding::GetAnimation_Ensured. Expected '%s' to be loaded"), *SoftAnimation.ToString());
-	}
-
-	return nullptr;
 }
 
 const FContextualAnimTrack FContextualAnimTrack::EmptyTrack;
@@ -103,15 +83,14 @@ void FContextualAnimTrack::GetStartAndEndTimeForWarpSection(int32 WarpSectionInd
 	OutStartTime = 0.f;
 	OutEndTime = 0.f;
 
-	const UAnimSequenceBase* Anim = GetAnimation_Ensured();
-	if (Anim && WarpSectionIndex >= 0)
+	if (Animation && WarpSectionIndex >= 0)
 	{
 		FName LastWarpTargetName = NAME_None;
 		int32 LastWarpSectionIndex = INDEX_NONE;
 
-		for (int32 Idx = 0; Idx < Anim->Notifies.Num(); Idx++)
+		for (int32 Idx = 0; Idx < Animation->Notifies.Num(); Idx++)
 		{
-			const FAnimNotifyEvent& NotifyEvent = Anim->Notifies[Idx];
+			const FAnimNotifyEvent& NotifyEvent = Animation->Notifies[Idx];
 			if (const UAnimNotifyState_MotionWarping* Notify = Cast<const UAnimNotifyState_MotionWarping>(NotifyEvent.NotifyStateClass))
 			{
 				if (const URootMotionModifier_Warp* Modifier = Cast<const URootMotionModifier_Warp>(Notify->RootMotionModifier))
@@ -168,12 +147,11 @@ void FContextualAnimTrack::GetStartAndEndTimeForWarpSection(const FName& WarpSec
 
 	int32 Index = INDEX_NONE;
 	float LastEndTime = 0.f;
-	const UAnimSequenceBase* Anim = GetAnimation_Ensured();
-	if (Anim && WarpSectionName != NAME_None)
+	if (Animation && WarpSectionName != NAME_None)
 	{
-		for (int32 Idx = 0; Idx < Anim->Notifies.Num(); Idx++)
+		for (int32 Idx = 0; Idx < Animation->Notifies.Num(); Idx++)
 		{
-			const FAnimNotifyEvent& NotifyEvent = Anim->Notifies[Idx];
+			const FAnimNotifyEvent& NotifyEvent = Animation->Notifies[Idx];
 			if (const UAnimNotifyState_MotionWarping* Notify = Cast<const UAnimNotifyState_MotionWarping>(NotifyEvent.NotifyStateClass))
 			{
 				if (const URootMotionModifier_Warp* Config = Cast<const URootMotionModifier_Warp>(Notify->RootMotionModifier))
@@ -195,7 +173,7 @@ void FContextualAnimTrack::GetStartAndEndTimeForWarpSection(const FName& WarpSec
 
 	if(Index != INDEX_NONE)
 	{
-		const FAnimNotifyEvent& NotifyEvent = Anim->Notifies[Index];
+		const FAnimNotifyEvent& NotifyEvent = Animation->Notifies[Index];
 		OutStartTime = NotifyEvent.GetTriggerTime();
 		OutEndTime = NotifyEvent.GetEndTriggerTime();
 	}
@@ -222,34 +200,12 @@ bool FContextualAnimTrack::DoesQuerierPassSelectionCriteria(const FContextualAni
 FTransform FContextualAnimTrack::GetRootTransformAtTime(float Time) const
 {
 	FTransform RootTransform = FTransform::Identity;
-	if (UAnimSequenceBase* Anim = GetAnimation_Ensured())
+	if (Animation)
 	{
-		RootTransform = UContextualAnimUtilities::ExtractRootTransformFromAnimation(Anim, Time);
+		RootTransform = UContextualAnimUtilities::ExtractRootTransformFromAnimation(Animation, Time);
 	}
 
 	return RootTransform * MeshToScene;
-}
-
-UAnimSequenceBase* FContextualAnimTrack::GetAnimation_Ensured() const
-{
-	// Prefer the hard reference (loaded with the asset)
-	if (Animation)
-	{
-		return Animation;
-	}
-
-	// Return soft animation if already loaded, ensure otherwise
-	if (!SoftAnimation.IsNull())
-	{
-		if (UAnimSequenceBase* Anim = SoftAnimation.Get())
-		{
-			return Anim;
-		}
-
-		ensureMsgf(false, TEXT("FContextualAnimTrack::GetAnimation_Ensured. Expected '%s' to be loaded"), *SoftAnimation.ToString());
-	}
-
-	return nullptr;
 }
 
 // FContextualAnimSceneBindingContext
@@ -395,7 +351,7 @@ void FContextualAnimSceneBinding::SetAnimTrack(const FContextualAnimTrack& InAni
 	SectionIdx = InAnimTrack.SectionIdx;
 	AnimSetIdx = InAnimTrack.AnimSetIdx;
 	AnimTrackIdx = InAnimTrack.AnimTrackIdx;
-	SoftAnimation = InAnimTrack.Animation ? TSoftObjectPtr<UAnimSequenceBase>(InAnimTrack.Animation.Get()) : InAnimTrack.SoftAnimation;
+	Animation = InAnimTrack.Animation;
 	AlignmentData = InAnimTrack.AlignmentData;
 	IKTargetData = InAnimTrack.IKTargetData;
 	MeshToScene = InAnimTrack.MeshToScene;
@@ -1253,150 +1209,66 @@ bool FContextualAnimSceneBindings::UpdateBindingOverridesIfNeeded()
 				{
 					const AActor* VLogOwner = Binding.GetActor();
 					const FName Role = GetRoleFromBinding(Binding);
-					const TSoftObjectPtr<UAnimSequenceBase> OrigAnim = AnimTrack->Animation ? TSoftObjectPtr<UAnimSequenceBase>(AnimTrack->Animation.Get()) : AnimTrack->GetSoftAnimation();
-					const TSoftObjectPtr<UAnimSequenceBase> OverrideAnim = OverrideData.GetEffectiveSoftAnimation();
-					const bool bAnimChanged = OverrideAnim.ToSoftObjectPath() != OrigAnim.ToSoftObjectPath();
+					const bool bAnimChanged = OverrideData.AnimSequence != AnimTrack->Animation;
 					UE_VLOG(VLogOwner, LogContextualAnim, Log, TEXT("CAS Override applied: Role:%s OrigAnim:%s OverrideAnim:%s AnimChanged:%d"),
-						*Role.ToString(), *OrigAnim.ToString(), *OverrideAnim.ToString(), bAnimChanged ? 1 : 0);
+						*Role.ToString(), *GetNameSafe(AnimTrack->Animation), *GetNameSafe(OverrideData.AnimSequence), bAnimChanged ? 1 : 0);
 				}
 #endif
 			}
 		}
 	}
 
-	// Try to regenerate warp points and alignment tracks for cases where animations are already loaded at this point.
-	// If not, TryPlayAnimation will try again once all the animations are loaded
-	TryRecomputeWarpPointOverrides();
+	// Recalculate warp point transforms when overrides change animations.
+	// AnimSet->WarpPoints are authored for the original animations. When an override changes
+	// the animation, the root position at time 0 (which defines the warp point in scene space)
+	// may differ, producing wrong alignment transforms. Recompute and store overrides here.
+	{
+		const FContextualAnimSceneBinding* PrimaryBinding = GetPrimaryBinding();
+		const FContextualAnimSceneSection* Section = PrimaryBinding ? SceneAsset->GetSection(PrimaryBinding->GetSectionIdx()) : nullptr;
+		if (Section)
+		{
+			TMap<FName, UContextualAnimUtilities::FWarpPointRoleData> RoleData;
+			UContextualAnimUtilities::BuildWarpPointRoleData(*this, RoleData);
+			UContextualAnimUtilities::ComputeWarpPointTransforms(*SceneAsset, *Section, RoleData, WarpPointOverrides);
+
+#if ENABLE_VISUAL_LOG
+			if (FVisualLogger::IsRecording())
+			{
+				const FContextualAnimSet* AnimSet = Section->GetAnimSet(PrimaryBinding->GetAnimSetIdx());
+				const AActor* VLogOwner = PrimaryBinding->GetActor();
+				for (const TPair<FName, FTransform>& Pair : WarpPointOverrides)
+				{
+					const FTransform* OriginalWP = AnimSet ? AnimSet->WarpPoints.Find(Pair.Key) : nullptr;
+					if (OriginalWP)
+					{
+						const float Dist = FVector::Dist(OriginalWP->GetLocation(), Pair.Value.GetLocation());
+						UE_VLOG(VLogOwner, LogContextualAnim, Log, TEXT("WarpPoint Override: %s Original:%s New:%s Diff:%.2f"),
+							*Pair.Key.ToString(), *OriginalWP->GetLocation().ToCompactString(), *Pair.Value.GetLocation().ToCompactString(), Dist);
+					}
+					else
+					{
+						UE_VLOG(VLogOwner, LogContextualAnim, Log, TEXT("WarpPoint Override: %s New:%s (no original)"),
+							*Pair.Key.ToString(), *Pair.Value.GetLocation().ToCompactString());
+					}
+				}
+			}
+#endif
+		}
+		else
+		{
+			WarpPointOverrides.Reset();
+		}
+	}
 
 	for (FContextualAnimSceneBinding& Binding : Data)
 	{
-		TryRecomputeAlignmentTrackForBinding(Binding);
-	}
-
-	return true;
-}
-
-bool FContextualAnimSceneBindings::AreAllAnimationsLoaded() const
-{
-	for (const FContextualAnimSceneBinding& Binding : Data)
-	{
-		if (Binding.HasAnimation() && !Binding.IsAnimationLoaded())
+		// We need to "Recompute" these tracks with the updated data
+		if (SceneAsset->ShouldPrecomputeAlignmentTracks())
 		{
-			return false;
+			UContextualAnimUtilities::GenerateAlignmentTrack(*SceneAsset, Binding, *this, Binding.GetAlignmentData());
 		}
-	}
 
-	return true;
-}
-
-bool FContextualAnimSceneBindings::TryRecomputeWarpPointOverrides()
-{
-	const FContextualAnimSceneBinding* PrimaryBinding = SceneAsset ? GetPrimaryBinding() : nullptr;
-	const FContextualAnimSceneSection* Section = PrimaryBinding ? SceneAsset->GetSection(PrimaryBinding->GetSectionIdx()) : nullptr;
-	if (Section == nullptr)
-	{
-		WarpPointOverrides.Reset();
-		return false;
-	}
-
-	// Can't recompute until every animation is loaded
-	if (!AreAllAnimationsLoaded())
-	{
-		return false;
-	}
-
-	TMap<FName, UContextualAnimUtilities::FWarpPointRoleData> RoleData;
-	UContextualAnimUtilities::BuildWarpPointRoleData(*this, RoleData);
-	UContextualAnimUtilities::ComputeWarpPointTransforms(*SceneAsset, *Section, RoleData, WarpPointOverrides);
-
-#if ENABLE_VISUAL_LOG
-	if (FVisualLogger::IsRecording())
-	{
-		const FContextualAnimSet* AnimSet = Section->GetAnimSet(PrimaryBinding->GetAnimSetIdx());
-		const AActor* VLogOwner = PrimaryBinding->GetActor();
-		for (const TPair<FName, FTransform>& Pair : WarpPointOverrides)
-		{
-			const FTransform* OriginalWP = AnimSet ? AnimSet->WarpPoints.Find(Pair.Key) : nullptr;
-			if (OriginalWP)
-			{
-				const float Dist = FVector::Dist(OriginalWP->GetLocation(), Pair.Value.GetLocation());
-				UE_VLOG(VLogOwner, LogContextualAnim, Log, TEXT("WarpPoint Override: %s Original:%s New:%s Diff:%.2f"),
-					*Pair.Key.ToString(), *OriginalWP->GetLocation().ToCompactString(), *Pair.Value.GetLocation().ToCompactString(), Dist);
-			}
-			else
-			{
-				UE_VLOG(VLogOwner, LogContextualAnim, Log, TEXT("WarpPoint Override: %s New:%s (no original)"),
-					*Pair.Key.ToString(), *Pair.Value.GetLocation().ToCompactString());
-			}
-		}
-	}
-#endif
-
-	return true;
-}
-
-bool FContextualAnimSceneBindings::TryRecomputeAlignmentTrackForBinding(FContextualAnimSceneBinding& Binding)
-{
-	if (!Binding.bAlignmentRegenPending)
-	{
-		return false;
-	}
-
-	// Nothing to do if ShouldPrecomputeAlignmentTracks is false in the scene asset
-	if (SceneAsset == nullptr || !SceneAsset->ShouldPrecomputeAlignmentTracks())
-	{
-		Binding.bAlignmentRegenPending = false;
-		return false;
-	}
-
-	// Nothing to do if animations are not loaded yet
-	if ((Binding.HasAnimation() && !Binding.IsAnimationLoaded()) || !AreAllAnimationsLoaded())
-	{
-		return false;
-	}
-
-	UContextualAnimUtilities::GenerateAlignmentTrack(*SceneAsset, Binding, *this, Binding.GetAlignmentData());
-	Binding.bAlignmentRegenPending = false;
-	return true;
-}
-
-bool FContextualAnimSceneBindings::TryRecomputeIKTargetTrackForBinding(FContextualAnimSceneBinding& Binding)
-{
-	if (!Binding.bIKTargetsRegenPending)
-	{
-		return false;
-	}
-
-	// Nothing to do if involved animations are not loaded yet
-	if ((Binding.HasAnimation() && !Binding.IsAnimationLoaded()) || !AreIKTargetRoleAnimationsLoaded(Binding))
-	{
-		return false;
-	}
-
-	UContextualAnimUtilities::GenerateIKTargetTrack(*SceneAsset, Binding, *this, Binding.GetIKTargetData());
-	Binding.bIKTargetsRegenPending = false;
-	return true;
-}
-
-bool FContextualAnimSceneBindings::AreIKTargetRoleAnimationsLoaded(const FContextualAnimSceneBinding& Binding) const
-{
-	if (SceneAsset == nullptr)
-	{
-		return false;
-	}
-
-	const FName& Role = GetRoleFromBinding(Binding);
-	const TArray<FContextualAnimIKTargetDefinition>& IKTargetDefs = SceneAsset->GetIKTargetDefsForRole(Role).IKTargetDefs;
-	for (const FContextualAnimIKTargetDefinition& IKTargetDef : IKTargetDefs)
-	{
-		if (IKTargetDef.Provider == EContextualAnimIKTargetProvider::Autogenerated)
-		{
-			const FContextualAnimSceneBinding* TargetBinding = FindBindingByRole(IKTargetDef.TargetRoleName);
-			if (TargetBinding && TargetBinding->HasAnimation() && !TargetBinding->IsAnimationLoaded())
-			{
-				return false;
-			}
-		}
+		UContextualAnimUtilities::GenerateIKTargetTrack(*SceneAsset, Binding, *this, Binding.GetIKTargetData());
 	}
 
 	return true;
