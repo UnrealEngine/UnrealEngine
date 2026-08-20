@@ -10,6 +10,7 @@
 #include "ProfilingDebugging/ProfilingHelpers.h"
 #include "Misc/DateTime.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/Parse.h"
 #include "Misc/CommandLine.h"
@@ -118,7 +119,7 @@ void SendDataToPCViaUnrealConsole( const FString& NotifyType, const FString& Ful
 	const FString NotifyString = NotifyType + AbsoluteFilename + LINE_TERMINATOR;
 	
 	// send it across via UnrealConsole
-	FMsg::SendNotificationString( *NotifyString );
+	FPlatformMisc::LowLevelOutputDebugString( *NotifyString );
 }
 
 

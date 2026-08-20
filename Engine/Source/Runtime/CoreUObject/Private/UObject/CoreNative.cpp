@@ -38,7 +38,7 @@ public:
 	{
 #if UE_RAISE_RUNTIME_ERRORS && !NO_LOGGING
 		check((Verbosity == ELogVerbosity::Error) || (Verbosity == ELogVerbosity::Warning));
-		FMsg::Logf_Internal(FileName, LineNumber, LogScript.GetCategoryName(), Verbosity, TEXT("%s(%d): Runtime %s: \"%s\""), ANSI_TO_TCHAR(FileName), LineNumber, (Verbosity == ELogVerbosity::Error) ? TEXT("Error") : TEXT("Warning"), *Message.ToString());
+		FMsg::Logf(FileName, LineNumber, LogScript.GetCategoryName(), Verbosity, TEXT("%s(%d): Runtime %s: \"%s\""), ANSI_TO_TCHAR(FileName), LineNumber, (Verbosity == ELogVerbosity::Error) ? TEXT("Error") : TEXT("Warning"), *Message.ToString());
 #endif
 		FFrame::KismetExecutionMessage(*Message.ToString(), Verbosity);
 	}
