@@ -26,4 +26,7 @@ public:
 
 	/** Drop our registry entry on module unload. No-op if we are not the registered entry. */
 	static void UnregisterIfActive();
+
+	/** Queues the registration to run once reflection is ready. Call from module startup. */
+	static void QueueDeferredRegistration();
 };

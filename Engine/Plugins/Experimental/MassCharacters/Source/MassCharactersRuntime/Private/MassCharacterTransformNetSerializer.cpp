@@ -155,13 +155,18 @@ void FMassCharacterTransformNetSerializer::UnregisterIfActive()
 	}
 }
 
-// Register at end-of-engine-init when reflection and the registry are ready; re-run on live-coding reload.
-static FDelayedAutoRegisterHelper GMassCharacterTransformNetSerializerReg(
-	EDelayedRegisterRunPhase::EndOfEngineInit,
-	[]
-	{
-		FMassNetFragmentSerializerRegistry::Get().Register(
-			FMassCharacterReplicatedTransformFragment::StaticStruct(),
-			&GMassCharacterTransformNetSerializer);
-	},
-	/*bRerunOnLiveCodingReload=*/ true);
+void FMassCharacterTransformNetSerializer::QueueDeferredRegistration()
+{
+	// EndOfEngineInit runs once reflection and the registry exist, well before the first replicated entity
+	// needs a profile. A module loading after that point registers straight away.
+	// No live-coding rerun: nothing ever clears that binding, so one would pile up per module startup.
+	FDelayedAutoRegisterHelper(
+		EDelayedRegisterRunPhase::EndOfEngineInit,
+		[]
+		{
+			FMassNetFragmentSerializerRegistry::Get().Register(
+				FMassCharacterReplicatedTransformFragment::StaticStruct(),
+				&GMassCharacterTransformNetSerializer);
+		},
+		/*bRerunOnLiveCodingReload=*/ false);
+}
