@@ -100,6 +100,45 @@ TSharedPtr<SWidget> FOutlinerVisibilityHeaderConstructor::CreateWidget(UE::Edito
 // SVisibilityWidget
 //
 
+namespace UE::Editor::Outliner::Private
+{
+	/** Records a visibility change against the transaction that is currently open. */
+	static void StoreVisibilityUndo(FRowHandleArray&& ChangedRows, bool bVisible)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		if (!GUndo || ChangedRows.IsEmpty())
+		{
+			return;
+		}
+
+		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		if (!ensure(DataStorage))
+		{
+			return;
+		}
+
+		// We need some UObject to use for the transaction. We'll grab the world from one of the rows
+		UWorld* WorldToUse = nullptr;
+		for (RowHandle Row : ChangedRows.GetRows())
+		{
+			if (const FTypedElementWorldColumn* WorldColumn = DataStorage->GetColumn<FTypedElementWorldColumn>(Row))
+			{
+				if (UWorld* World = WorldColumn->World.Get())
+				{
+					WorldToUse = World;
+					break;
+				}
+			}
+		}
+
+		if (ensure(WorldToUse))
+		{
+			GUndo->StoreUndo(WorldToUse, MakeUnique<FVisibilityColumnChange>(MoveTemp(ChangedRows), bVisible));
+		}
+	}
+}
+
 class FTEDSVisibilityDragDropOp : public FDragDropOperation
 {
 public:
@@ -111,6 +150,16 @@ public:
 
 	/** Undo transaction stolen from the gutter which is kept alive for the duration of the drag */
 	TUniquePtr<FScopedTransaction> UndoTransaction;
+
+	/** Every row drag painting has actually changed, accumulated across the drag */
+	UE::Editor::DataStorage::FRowHandleArray ChangedRows;
+
+	virtual ~FTEDSVisibilityDragDropOp() override
+	{
+		// Issue an undo for all the changed rows we gathered across OnDragEnter calls. 
+		// Our FScopedTransaction is not yet destroyed at this point in the destructor
+		UE::Editor::Outliner::Private::StoreVisibilityUndo(MoveTemp(ChangedRows), !bHidden);
+	}
 
 	/** The widget decorator to use */
 	virtual TSharedPtr<SWidget> GetDefaultDecorator() const override
@@ -213,7 +262,7 @@ void STedsOutlinerVisibilityWidget::OnDragEnter(const FGeometry& MyGeometry, con
 	auto VisibilityOp = DragDropEvent.GetOperationAs<FTEDSVisibilityDragDropOp>();
 	if (VisibilityOp.IsValid())
 	{
-		SetIsVisible(TargetRow, !VisibilityOp->bHidden);
+		SetIsVisible(TargetRow, !VisibilityOp->bHidden, &VisibilityOp->ChangedRows);
 	}
 }
 
@@ -247,34 +296,12 @@ FReply STedsOutlinerVisibilityWidget::HandleClick()
 		SetIsVisible(TargetRow, bVisible, &ChangedRows);
 	}
 
-	// Store undo change for the changed rows
-	if (GUndo && !ChangedRows.IsEmpty())
-	{
-		// We need some UObject to use for the transaction. We'll grab the world from one of the rows
-		UWorld* WorldToUse = nullptr;
-		ICoreProvider* DataStorage = GetDataStorage();
-		if (ensure(DataStorage))
-		{
-			for (RowHandle Row : ChangedRows.GetRows())
-			{
-				if (const FTypedElementWorldColumn* WorldColumn = DataStorage->GetColumn<FTypedElementWorldColumn>(Row))
-				{
-					if (UWorld* World = WorldColumn->World.Get())
-					{
-						WorldToUse = World;
-						break;
-					}
-				}
-			}
-		}
-		
-		if (ensure(WorldToUse))
-		{
-			GUndo->StoreUndo(WorldToUse, MakeUnique<FVisibilityColumnChange>(MoveTemp(ChangedRows), bVisible));
-		}
-	}
+	// Store undo change for the changed rows. If this press turns into a drag, the rows painted over by the drag are stored the same way when the drag ends.
+	UE::Editor::Outliner::Private::StoreVisibilityUndo(MoveTemp(ChangedRows), bVisible);
 
-	return FReply::Handled().DetectDrag(SharedThis(this), EKeys::LeftMouseButton);
+	return FReply::Handled()
+		.CaptureMouse(SharedThis(this))
+		.DetectDrag(SharedThis(this), EKeys::LeftMouseButton);
 }
 
 FReply STedsOutlinerVisibilityWidget::OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
@@ -299,7 +326,8 @@ FReply STedsOutlinerVisibilityWidget::OnMouseButtonUp(const FGeometry& MyGeometr
 	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
 		UndoTransaction.Reset();
-		return FReply::Handled();
+
+		return FReply::Handled().ReleaseMouseCapture();
 	}
 
 	return FReply::Unhandled();
