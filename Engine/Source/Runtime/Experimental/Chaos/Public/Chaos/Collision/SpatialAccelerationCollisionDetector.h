@@ -49,6 +49,9 @@ namespace Chaos
 				SCOPE_CYCLE_COUNTER(STAT_Collisions_NarrowPhase);
 				CSV_SCOPED_TIMING_STAT(PhysicsVerbose, DetectCollisions_NarrowPhase);
 				BroadPhase.ProduceCollisions(Dt);
+				// Sorting is gated on determinism because the PBD solve is sequential: constraint ORDER changes the
+				// result at ULP scale, and an unsorted order is per-process, so two processes simulating the same
+				// scene diverge. Note this flag is PUSHED here from the solver, so it can lag IsDetemerministic().
 				BroadPhase.GatherConstraints(GetCollisionContainer().GetIsDeterministic());
 			}
 			GetCollisionContainer().EndDetectCollisions();

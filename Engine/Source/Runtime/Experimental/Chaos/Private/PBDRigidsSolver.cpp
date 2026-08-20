@@ -3970,10 +3970,11 @@ TRACE_COUNTER_SET(ChaosTraceCounter_##Name, Value)
 			{
 				SetCollisionDepenetrationVelocity(ChaosSolverDepenetrationVelocity);
 			}
-			if (ChaosSolverDeterministic >= 0)
-			{
-				UpdateIsDeterministic();
-			}
+			// Unconditional, unlike the guards above: those apply a CVar value, whereas this RECOMPUTES
+			// IsDetemerministic(), which is also true for rewind capture and for physics prediction. Gating it on
+			// ChaosSolverDeterministic meant those two never reached the evolution, leaving the collision
+			// container flagged non-deterministic and its constraints unsorted.
+			UpdateIsDeterministic();
 		}
 	}
 
