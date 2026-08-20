@@ -33,6 +33,7 @@
 #include "VulkanRayTracing.h"
 #include "VulkanChunkedPipelineCache.h"
 #include "VulkanPipelineBinaryCache.h"
+#include "VulkanShaderObjectManager.h"
 #include "VulkanBindlessDescriptorManager.h"
 #if PLATFORM_ANDROID
 #include "Android/AndroidPlatformMisc.h"
@@ -1835,6 +1836,8 @@ void FVulkanDynamicRHI::SavePipelineCache()
 	GVulkanRHI->Device->PipelineStateCache->Save(CacheFile);
 
 	GVulkanRHI->Device->GetPipelineBinaryCacheManager()->Save();
+
+	GVulkanRHI->Device->GetShaderObjectManager()->Save();
 }
 
 void FVulkanDynamicRHI::RebuildPipelineCache()

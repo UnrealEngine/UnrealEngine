@@ -3042,6 +3042,7 @@ void FVulkanPipelineStateCacheManager::TickLRU()
 	}
 
 	Device->GetPipelineBinaryCacheManager()->Tick();
+	Device->GetShaderObjectManager()->Tick();
 
 	if (!bUseLRU || GVulkanPSOLRUEvictAfterUnusedFrames == 0)
 	{

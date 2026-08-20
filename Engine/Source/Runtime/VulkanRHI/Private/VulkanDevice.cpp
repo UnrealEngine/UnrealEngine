@@ -1477,6 +1477,7 @@ void FVulkanDevice::InitGPU()
 	BindlessDescriptorManager->Init();
 
 	ShaderObjectManager = new FVulkanShaderObjectManager(*this);
+	ShaderObjectManager->InitAndLoad();
 
 	InitGlobalSamplers();
 
