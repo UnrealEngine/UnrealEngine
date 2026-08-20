@@ -89,6 +89,32 @@ namespace UnrealBuildTool
 		private WarningLevel _disablePluginsConflictWarningLevel;
 
 		/// <summary>
+		/// How to treat a plugin name listed in EnablePlugins that does not match any built plugins
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[CommandLine]
+		[BasicWarningLevelDefault(WarningLevel.Warning)]
+		public WarningLevel NotBuiltEnabledPluginWarningLevel
+		{
+			get => ResolveWarning(ParentCppCompileWarnings?.NotBuiltEnabledPluginWarningLevel, _notBuiltEnabledPluginWarningLevel);
+			set => _notBuiltEnabledPluginWarningLevel = value;
+		}
+		private WarningLevel _notBuiltEnabledPluginWarningLevel;
+
+		/// <summary>
+		/// How to treat a plugin name listed in DisablePlugins that does not match any known plugin
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[CommandLine]
+		[BasicWarningLevelDefault(WarningLevel.Off)]
+		public WarningLevel UnknownDisabledPluginWarningLevel
+		{
+			get => ResolveWarning(ParentCppCompileWarnings?.UnknownDisabledPluginWarningLevel, _unknownDisabledPluginWarningLevel);
+			set => _unknownDisabledPluginWarningLevel = value;
+		}
+		private WarningLevel _unknownDisabledPluginWarningLevel;
+
+		/// <summary>
 		/// Enable warnings for when there are .gen.cpp files that could be inlined in a matching handwritten cpp file
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]

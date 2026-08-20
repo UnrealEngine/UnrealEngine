@@ -1561,9 +1561,44 @@ namespace UnrealBuildTool
 				}
 			}
 
+			bool anyErrors = false;
+
+			static LogLevel ToLogLevel(WarningLevel warningLevel) => warningLevel switch
+			{
+				WarningLevel.Error => LogLevel.Error,
+				WarningLevel.Warning => LogLevel.Warning,
+				_ => LogLevel.Debug,
+			};
+
+			WarningLevel notBuiltEnabledPluginWarningLevel = Rules.CppCompileWarningSettings.NotBuiltEnabledPluginWarningLevel;
+			if (notBuiltEnabledPluginWarningLevel != WarningLevel.Off && BuildPlugins != null)
+			{
+				LogLevel logLevel = ToLogLevel(notBuiltEnabledPluginWarningLevel);
+
+				HashSet<string> builtPluginNames = new(BuildPlugins.Select(x => x.Name), StringComparer.InvariantCultureIgnoreCase);
+				foreach (string pluginName in Rules.EnablePlugins.Where(x => !builtPluginNames.Contains(x)))
+				{
+					anyErrors |= logLevel == LogLevel.Error;
+					logger.Log(logLevel, KnownLogEvents.Validation, "Plugin '{PluginName}' is listed in EnablePlugins but did not resolve to a plugin that is built for target '{TargetName}'.", pluginName, TargetName);
+				}
+			}
+
+			WarningLevel unknownDisabledPluginWarningLevel = Rules.CppCompileWarningSettings.UnknownDisabledPluginWarningLevel;
+			if (unknownDisabledPluginWarningLevel != WarningLevel.Off && Rules.DisablePlugins.Count > 0)
+			{
+				LogLevel logLevel = ToLogLevel(unknownDisabledPluginWarningLevel);
+
+				HashSet<string> availablePluginNames = new(RulesAssembly.EnumeratePlugins().Select(x => x.Name), StringComparer.InvariantCultureIgnoreCase);
+				foreach (string pluginName in Rules.DisablePlugins.Where(x => !availablePluginNames.Contains(x)))
+				{
+					anyErrors |= logLevel == LogLevel.Error;
+					logger.Log(logLevel, KnownLogEvents.Validation, "Plugin '{PluginName}' is listed in DisablePlugins for target '{TargetName}' but no plugin with that name was found.", pluginName, TargetName);
+				}
+			}
+
 			if (BuildPlugins == null)
 			{
-				return false;
+				return anyErrors;
 			}
 
 			foreach (UEBuildPlugin plugin in BuildPlugins)
@@ -1572,7 +1607,7 @@ namespace UnrealBuildTool
 			}
 
 			// Intentionally not ordered by name to maintain the reference include order
-			return BuildPlugins.Select(plugin => ValidatePlugin(plugin, logger)).Any(x => x);
+			return BuildPlugins.Select(plugin => ValidatePlugin(plugin, logger)).Any(x => x) || anyErrors;
 		}
 
 		/// <summary>
