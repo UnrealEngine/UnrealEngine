@@ -3732,7 +3732,7 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 		check(!GameFeatureDataPaths.IsEmpty() || LoadGFDState != ELoadState::Pending);
 
 		// Load AR Active Mount
-		if (UE::GameFeatures::CVarEnableActiveMountsRegister->GetBool())
+		if (UE::GameFeatures::CVarEnableActiveMountsRegister->GetBool() && IAssetRegistry::GetChecked().ActiveMountsIsEnabled())
 		{
 			ARLoadStartTime = FPlatformTime::Seconds();
 
