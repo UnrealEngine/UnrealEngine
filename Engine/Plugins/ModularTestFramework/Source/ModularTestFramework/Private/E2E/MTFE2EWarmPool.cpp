@@ -427,7 +427,7 @@ namespace UE::MTF::E2E
 				return;
 			}
 
-			// Timeout suppression bounds test budgets, not infrastructure reaping; reap a stuck reset at a debugger-friendly multiple instead of never.
+			// WorkerSilentSeconds already carries the debugger scale; -MTF.NoTimeouts/an explicit override still gets its own generous multiple on top, same as before.
 			const double ResetReapSeconds = UE::MTF::AreTimeoutsSuppressed() ? WorkerSilentSeconds * 10.0 : WorkerSilentSeconds;
 			if (Now - Slot.ResetSentTime > ResetReapSeconds)
 			{
@@ -462,7 +462,7 @@ namespace UE::MTF::E2E
 				return;
 			}
 
-			// Timeout suppression bounds test budgets, not infrastructure reaping; reap a stuck session leave at a debugger-friendly multiple instead of never.
+			// WorkerSilentSeconds already carries the debugger scale; -MTF.NoTimeouts/an explicit override still gets its own generous multiple on top, same as before.
 			const double LeaveReapSeconds = UE::MTF::AreTimeoutsSuppressed() ? WorkerSilentSeconds * 10.0 : WorkerSilentSeconds;
 			if (Now - Slot.DisconnectSentTime > LeaveReapSeconds)
 			{

@@ -275,10 +275,11 @@ void FMTFMultiProcessBackend::DriveFindClaim()
 	Pool->ProgressAllSlots();
 
 	const bool bSuppressTimeouts = UE::MTF::AreTimeoutsSuppressed();
-	const double EmptyCensusBudget = bSuppressTimeouts ? 60.0 : 6.0;
-	const double CensusBudget = bSuppressTimeouts ? 60.0 : 30.0;
+	const double Scale = UE::MTF::GetEffectiveTimeoutScale();
+	const double EmptyCensusBudget = bSuppressTimeouts ? 60.0 : 6.0 * Scale;
+	const double CensusBudget = bSuppressTimeouts ? 60.0 : 30.0 * Scale;
 	const double CensusRebroadcastInterval = 2.0;
-	const double WakeBudget = bSuppressTimeouts ? 600.0 : 60.0;
+	const double WakeBudget = bSuppressTimeouts ? 600.0 : 60.0 * Scale;
 	const double Now = FPlatformTime::Seconds();
 
 	// Census phase: wait until every gap role has an assignable responder or the census budget expires, then broadcast the wake once.
@@ -864,7 +865,7 @@ void FMTFMultiProcessBackend::AdvanceInit()
 			if (!bServerOk)
 			{
 				Phase = EPhase::Failed;
-				InitErrorText = FString::Printf(TEXT("Server handshake rejected: %ls"), *Err);
+				InitErrorText = FString::Printf(TEXT("Server handshake failed: %ls"), *Err);
 				UE_LOGF(LogMTFE2EProc, Error, "MultiProcess init: %ls", *InitErrorText);
 				return;
 			}
@@ -880,7 +881,7 @@ void FMTFMultiProcessBackend::AdvanceInit()
 				if (!bClientOk)
 				{
 					Phase = EPhase::Failed;
-					InitErrorText = FString::Printf(TEXT("Client%d handshake rejected: %ls"), ClientIndex, *ClientErr);
+					InitErrorText = FString::Printf(TEXT("Client%d handshake failed: %ls"), ClientIndex, *ClientErr);
 					UE_LOGF(LogMTFE2EProc, Error, "MultiProcess init: %ls", *InitErrorText);
 					return;
 				}
@@ -896,17 +897,10 @@ void FMTFMultiProcessBackend::AdvanceInit()
 			if (ActiveSession->TryGetWorkerListenAddress(UE::MTF::E2E::NAME_Server, ServerListenAddress))
 			{
 				FString ClientURL = ServerListenAddress;
+				// ?TimeoutScale= was a dead engine option (nothing parsed it) and is gone; a merely scaled run keeps its real net-connection timeout, only true suppression disables it.
 				if (UE::MTF::AreTimeoutsSuppressed())
 				{
 					ClientURL += TEXT("?NoTimeouts");
-				}
-				else
-				{
-					const double Scale = UE::MTF::GetEffectiveTimeoutScale();
-					if (Scale != 1.0)
-					{
-						ClientURL += FString::Printf(TEXT("?TimeoutScale=%.4f"), Scale);
-					}
 				}
 
 				const UE2EModularTestSuite* E2ESuite = OwningEnv.IsValid() ? Cast<UE2EModularTestSuite>(OwningEnv->GetOuter()) : nullptr;
@@ -1028,17 +1022,10 @@ void FMTFMultiProcessBackend::MaintainClientConnections()
 	RetryInputs.bTimeoutsSuppressed = UE::MTF::AreTimeoutsSuppressed();
 
 	FString ClientURL = ServerListenAddress;
+	// ?TimeoutScale= was a dead engine option (nothing parsed it) and is gone; a merely scaled run keeps its real net-connection timeout, only true suppression disables it.
 	if (UE::MTF::AreTimeoutsSuppressed())
 	{
 		ClientURL += TEXT("?NoTimeouts");
-	}
-	else
-	{
-		const double Scale = UE::MTF::GetEffectiveTimeoutScale();
-		if (Scale != 1.0)
-		{
-			ClientURL += FString::Printf(TEXT("?TimeoutScale=%.4f"), Scale);
-		}
 	}
 
 	bool bAnyRedispatched = false;
@@ -1446,17 +1433,10 @@ bool FMTFMultiProcessBackend::TryFinalizeAdditionalClient(int32 Index, TObjectPt
 			}
 
 			FString ClientURL = ServerListenAddress;
+			// ?TimeoutScale= was a dead engine option (nothing parsed it) and is gone; a merely scaled run keeps its real net-connection timeout, only true suppression disables it.
 			if (UE::MTF::AreTimeoutsSuppressed())
 			{
 				ClientURL += TEXT("?NoTimeouts");
-			}
-			else
-			{
-				const double Scale = UE::MTF::GetEffectiveTimeoutScale();
-				if (Scale != 1.0)
-				{
-					ClientURL += FString::Printf(TEXT("?TimeoutScale=%.4f"), Scale);
-				}
 			}
 
 			ActiveSession->SendConnectToServer(PendingJoinInProgress->WorkerAddr, ClientURL);
@@ -1487,17 +1467,10 @@ bool FMTFMultiProcessBackend::TryFinalizeAdditionalClient(int32 Index, TObjectPt
 			if (ActiveSession->TryGetWorkerListenAddress(UE::MTF::E2E::NAME_Server, ServerListenAddress))
 			{
 				FString ClientURL = ServerListenAddress;
+				// ?TimeoutScale= was a dead engine option (nothing parsed it) and is gone; a merely scaled run keeps its real net-connection timeout, only true suppression disables it.
 				if (UE::MTF::AreTimeoutsSuppressed())
 				{
 					ClientURL += TEXT("?NoTimeouts");
-				}
-				else
-				{
-					const double Scale = UE::MTF::GetEffectiveTimeoutScale();
-					if (Scale != 1.0)
-					{
-						ClientURL += FString::Printf(TEXT("?TimeoutScale=%.4f"), Scale);
-					}
 				}
 
 				ActiveSession->SendConnectToServer(PendingJoinInProgress->WorkerAddr, ClientURL);

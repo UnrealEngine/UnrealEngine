@@ -128,9 +128,11 @@ bool UMTFAcc_ConnectFailFastSuite::IsSetupTestSuiteComplete_Implementation()
 		return true;
 	}
 
-	if (!UE::MTF::AreTimeoutsSuppressed() && FPlatformTime::Seconds() - InjectTimeSeconds > MTFConnectFailFastPrivate::LatchDeadlineSeconds)
+	const double ScaledLatchDeadlineSeconds = MTFConnectFailFastPrivate::LatchDeadlineSeconds * UE::MTF::GetEffectiveTimeoutScale();
+
+	if (!UE::MTF::AreTimeoutsSuppressed() && FPlatformTime::Seconds() - InjectTimeSeconds > ScaledLatchDeadlineSeconds)
 	{
-		AddError(FString::Printf(TEXT("Backend did not latch the injected connect failure within %.0fs"), MTFConnectFailFastPrivate::LatchDeadlineSeconds));
+		AddError(FString::Printf(TEXT("Backend did not latch the injected connect failure within %.0fs"), ScaledLatchDeadlineSeconds));
 		return true;
 	}
 

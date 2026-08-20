@@ -32,14 +32,14 @@ namespace UE::MTF
 
 	bool AreTimeoutsSuppressed()
 	{
-		// The override is absolute: an explicit false beats the debugger check, which otherwise suppresses unconditionally.
+		// The override is absolute: an explicit false beats -MTF.NoTimeouts, which otherwise suppresses unconditionally.
 		if (GTimeoutsSuppressedOverride.IsSet())
 		{
 			return GTimeoutsSuppressedOverride.GetValue();
 		}
 
 		static const bool bCached = FParse::Param(FCommandLine::Get(), TEXT("MTF.NoTimeouts"));
-		return bCached || FPlatformMisc::IsDebuggerPresent();
+		return bCached;
 	}
 
 	void SetTimeoutScaleOverride(TOptional<double> Override)
@@ -106,7 +106,12 @@ namespace UE::MTF
 
 		const UMTFTimeoutSettings* Settings = UMTFTimeoutSettings::Get();
 		const double SettingsScale = (Settings != nullptr && Settings->Scale > 0.0) ? Settings->Scale : 1.0;
-		return FMath::Max(CmdlineScale, SettingsScale);
+
+		// A debugger adds enough overhead to trip caps sized for undebugged runs.
+		const bool bDebuggerScaleApplies = FPlatformMisc::IsDebuggerPresent() && Settings != nullptr && Settings->DebuggerScale > 0.0;
+		const double DebuggerScale = bDebuggerScaleApplies ? Settings->DebuggerScale : 1.0;
+
+		return FMath::Max3(CmdlineScale, SettingsScale, DebuggerScale);
 	}
 }
 

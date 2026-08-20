@@ -37,7 +37,7 @@ namespace UE::MTF::E2E
 		bool bHasServerListenAddress = false;
 		int32 RetriesUsed = 0;
 		int32 MaxRetries = 0;
-		// Suppression bounds test budgets, not connect maintenance: an exhausted retry count keeps redispatching instead of failing out from under a debugger.
+		// Suppression bounds test budgets, not connect maintenance: an exhausted retry count keeps redispatching instead of failing out under -MTF.NoTimeouts.
 		bool bTimeoutsSuppressed = false;
 	};
 

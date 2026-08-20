@@ -222,6 +222,10 @@ namespace UE::MTF
 			FTimespan EffectiveDuration;
 			double DefaultCap = 0.0;
 			double Remaining = 0.0;
+			const UMTFTimeoutSettings* Settings = UMTFTimeoutSettings::Get();
+			const double Scale = UE::MTF::GetEffectiveTimeoutScale();
+			const double BackendCost = Env != nullptr ? Env->GetBackendCostMultiplier() : 1.0;
+
 			if (UE::MTF::AreTimeoutsSuppressed())
 			{
 				// FTimespan::MaxValue is UE's "wait forever" idiom; matches TFuture::Get and TaskGraph defaults.
@@ -229,9 +233,6 @@ namespace UE::MTF
 			}
 			else
 			{
-				const UMTFTimeoutSettings* Settings = UMTFTimeoutSettings::Get();
-				const double Scale = UE::MTF::GetEffectiveTimeoutScale();
-				const double BackendCost = Env != nullptr ? Env->GetBackendCostMultiplier() : 1.0;
 				DefaultCap = Settings->OpDispatchSeconds * BackendCost * Scale;
 				Remaining = Env != nullptr ? Env->Deadline().Remaining() : FTimespan::MaxValue().GetTotalSeconds();
 				const double EffectiveCap = FMath::Min(DefaultCap, Remaining);
@@ -243,7 +244,7 @@ namespace UE::MTF
 			FMTFDeadlineScope DeadlineGuard(Env, EffectiveDuration.GetTotalSeconds());
 
 			const bool bSuppressed = UE::MTF::AreTimeoutsSuppressed();
-			const double SilentCap = bSuppressed ? TNumericLimits<double>::Max() : UMTFTimeoutSettings::Get()->OpDispatchSeconds;
+			const double SilentCap = bSuppressed ? TNumericLimits<double>::Max() : Settings->OpDispatchSeconds * BackendCost * Scale;
 			const double OuterCap = bSuppressed ? TNumericLimits<double>::Max() : EffectiveDuration.GetTotalSeconds();
 			const UE::MTF::Private::EWireWaitOutcome WaitOutcome = UE::MTF::Private::WaitForWireFutureWithHeartbeat(
 				Future,
@@ -392,15 +393,16 @@ namespace UE::MTF
 		FTimespan EffectiveDuration;
 		double DefaultCap = 0.0;
 		double Remaining = 0.0;
+		const UMTFTimeoutSettings* Settings = UMTFTimeoutSettings::Get();
+		const double Scale = GetEffectiveTimeoutScale();
+		const double BackendCost = Env != nullptr ? Env->GetBackendCostMultiplier() : 1.0;
+
 		if (AreTimeoutsSuppressed())
 		{
 			EffectiveDuration = FTimespan::MaxValue();
 		}
 		else
 		{
-			const UMTFTimeoutSettings* Settings = UMTFTimeoutSettings::Get();
-			const double Scale = GetEffectiveTimeoutScale();
-			const double BackendCost = Env != nullptr ? Env->GetBackendCostMultiplier() : 1.0;
 			DefaultCap = Settings->OpDispatchSeconds * BackendCost * Scale;
 			Remaining = Env != nullptr ? Env->Deadline().Remaining() : FTimespan::MaxValue().GetTotalSeconds();
 			EffectiveDuration = FTimespan::FromSeconds(FMath::Min(DefaultCap, Remaining));
@@ -412,7 +414,7 @@ namespace UE::MTF
 		FMTFDeadlineScope DeadlineGuard(Env, EffectiveDuration.GetTotalSeconds());
 
 		const bool bSuppressed = AreTimeoutsSuppressed();
-		const double SilentCap = bSuppressed ? TNumericLimits<double>::Max() : UMTFTimeoutSettings::Get()->OpDispatchSeconds;
+		const double SilentCap = bSuppressed ? TNumericLimits<double>::Max() : Settings->OpDispatchSeconds * BackendCost * Scale;
 		const double OuterCap = bSuppressed ? TNumericLimits<double>::Max() : EffectiveDuration.GetTotalSeconds();
 		const UE::MTF::Private::EWireWaitOutcome WaitOutcome = UE::MTF::Private::WaitForWireFutureWithHeartbeat(
 			Future,

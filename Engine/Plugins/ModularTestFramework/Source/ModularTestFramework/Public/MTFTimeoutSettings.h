@@ -46,6 +46,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Timeouts")
 	double Scale = 1.0;
 
+	// Multiplied into every per-stage cap like Scale, but only while a debugger is attached.
+	UPROPERTY(config, EditAnywhere, Category = "Timeouts")
+	double DebuggerScale = 3.0;
+
 	// Upper bound on JIP additional-client slots the pool pre-spawns. Demand comes from the resolved suites' declared
 	// counts; this caps the concurrent worker-editor footprint on memory-limited agents. Over-cap demand cold-spawns.
 	UPROPERTY(config, EditAnywhere, Category = "Pool")

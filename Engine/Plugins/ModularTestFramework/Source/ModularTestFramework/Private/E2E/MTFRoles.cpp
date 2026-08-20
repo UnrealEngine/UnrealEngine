@@ -318,7 +318,7 @@ bool UMTFServerRole::DispatchOpHashedOverWire(uint64 OpHash, bool bServerSide, T
 	const double BackendCost = Env != nullptr ? Env->GetBackendCostMultiplier() : 1.0;
 	const double DefaultCap = Settings->OpDispatchSeconds * BackendCost * Scale;
 	const double Remaining = Env != nullptr ? Env->Deadline().Remaining() : FTimespan::MaxValue().GetTotalSeconds();
-	const double SilentCap = bSuppressed ? TNumericLimits<double>::Max() : Settings->OpDispatchSeconds;
+	const double SilentCap = bSuppressed ? TNumericLimits<double>::Max() : DefaultCap;
 	const double OuterCap = bSuppressed ? TNumericLimits<double>::Max() : FMath::Min(DefaultCap, Remaining);
 
 	const UE::MTF::Private::EWireWaitOutcome WaitOutcome = UE::MTF::Private::WaitForWireFutureWithHeartbeat(
@@ -466,7 +466,7 @@ bool UMTFClientRole::DispatchOpHashedOverWire(uint64 OpHash, bool bServerSide, T
 	const double BackendCost = Env != nullptr ? Env->GetBackendCostMultiplier() : 1.0;
 	const double DefaultCap = Settings->OpDispatchSeconds * BackendCost * Scale;
 	const double Remaining = Env != nullptr ? Env->Deadline().Remaining() : FTimespan::MaxValue().GetTotalSeconds();
-	const double SilentCap = bSuppressed ? TNumericLimits<double>::Max() : Settings->OpDispatchSeconds;
+	const double SilentCap = bSuppressed ? TNumericLimits<double>::Max() : DefaultCap;
 	const double OuterCap = bSuppressed ? TNumericLimits<double>::Max() : FMath::Min(DefaultCap, Remaining);
 
 	const UE::MTF::Private::EWireWaitOutcome WaitOutcome = UE::MTF::Private::WaitForWireFutureWithHeartbeat(

@@ -416,9 +416,11 @@ void FModularTestExecutor::PollUntilComplete(FControlFlowNodeRef FlowHandle, TFu
 	TWeakPtr<FControlFlow> WeakPollFlow = CurrentFlow;
 	TSharedRef<double> StartTime = MakeShared<double>(FPlatformTime::Seconds());
 	TSharedRef<bool> bTimeoutFired = MakeShared<bool>(false);
+	// Scaled once here so every caller's GetPhaseTimeout() (base or override) grows under a debugger without each override having to know about it.
+	const double ScaledTimeout = static_cast<double>(Timeout) * UE::MTF::GetEffectiveTimeoutScale();
 	FTSTicker::GetCoreTicker().AddTicker(
 		FTickerDelegate::CreateLambda(
-			[WeakSelf, WeakPollFlow, FlowHandle, IsComplete = MoveTemp(IsComplete), Timeout, OnTimeout = MoveTemp(OnTimeout), StartTime, bTimeoutFired](float DeltaTime) -> bool
+			[WeakSelf, WeakPollFlow, FlowHandle, IsComplete = MoveTemp(IsComplete), ScaledTimeout, OnTimeout = MoveTemp(OnTimeout), StartTime, bTimeoutFired](float DeltaTime) -> bool
 			{
 				TSharedPtr<FModularTestExecutor> Self = WeakSelf.Pin();
 				if (!Self.IsValid())
@@ -461,7 +463,7 @@ void FModularTestExecutor::PollUntilComplete(FControlFlowNodeRef FlowHandle, TFu
 
 				double Elapsed = FPlatformTime::Seconds() - *StartTime;
 
-				if (!*bTimeoutFired && Elapsed > static_cast<double>(Timeout))
+				if (!*bTimeoutFired && Elapsed > ScaledTimeout)
 				{
 					*bTimeoutFired = true;
 					TGuardValue<bool> ReentrancyGuard(Self->bFlowStepExecuting, true);
@@ -471,7 +473,7 @@ void FModularTestExecutor::PollUntilComplete(FControlFlowNodeRef FlowHandle, TFu
 					}
 				}
 
-				if (Elapsed > static_cast<double>(Timeout) * 3.0)
+				if (Elapsed > ScaledTimeout * 3.0)
 				{
 					FlowHandle->ContinueFlow();
 					return false;
@@ -485,9 +487,11 @@ void FModularTestExecutor::PollUntilComplete(TFunction<bool()> IsComplete, float
 	TWeakPtr<FModularTestExecutor> WeakSelf = AsWeak();
 	TSharedRef<double> StartTime = MakeShared<double>(FPlatformTime::Seconds());
 	TSharedRef<bool> bTimeoutFired = MakeShared<bool>(false);
+	// Scaled once here so every caller's GetPhaseTimeout() (base or override) grows under a debugger without each override having to know about it.
+	const double ScaledTimeout = static_cast<double>(Timeout) * UE::MTF::GetEffectiveTimeoutScale();
 	FTSTicker::GetCoreTicker().AddTicker(
 		FTickerDelegate::CreateLambda(
-			[WeakSelf, IsComplete = MoveTemp(IsComplete), Timeout, OnTimeout = MoveTemp(OnTimeout), OnComplete = MoveTemp(OnComplete), StartTime, bTimeoutFired](float DeltaTime) -> bool
+			[WeakSelf, IsComplete = MoveTemp(IsComplete), ScaledTimeout, OnTimeout = MoveTemp(OnTimeout), OnComplete = MoveTemp(OnComplete), StartTime, bTimeoutFired](float DeltaTime) -> bool
 			{
 				TSharedPtr<FModularTestExecutor> Self = WeakSelf.Pin();
 				if (!Self.IsValid())
@@ -511,7 +515,7 @@ void FModularTestExecutor::PollUntilComplete(TFunction<bool()> IsComplete, float
 
 				double Elapsed = FPlatformTime::Seconds() - *StartTime;
 
-				if (!*bTimeoutFired && Elapsed > static_cast<double>(Timeout))
+				if (!*bTimeoutFired && Elapsed > ScaledTimeout)
 				{
 					*bTimeoutFired = true;
 					if (OnTimeout)
@@ -520,7 +524,7 @@ void FModularTestExecutor::PollUntilComplete(TFunction<bool()> IsComplete, float
 					}
 				}
 
-				if (Elapsed > static_cast<double>(Timeout) * 3.0)
+				if (Elapsed > ScaledTimeout * 3.0)
 				{
 					if (OnComplete)
 					{
@@ -1161,13 +1165,13 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 					Execute(Test, WeakNewSuite.Get());
 				}
 
-				RecordLivePhase(Name, WeakNewSuite.Get(), PhaseTimeout);
+				RecordLivePhase(Name, WeakNewSuite.Get(), PhaseTimeout * static_cast<float>(UE::MTF::GetEffectiveTimeoutScale()));
 
 				PollUntilComplete(
 					FlowHandle,
 					[StrongTest, IsComplete]() { UModularTest* Test = StrongTest.Get(); return !Test || Test->HasFatalFailure() || IsComplete(Test); },
 					PhaseTimeout,
-					[StrongTest]() { if (UModularTest* Test = StrongTest.Get()) { Test->AddError(TEXT("Phase timed out")); } });
+					[StrongTest, Name]() { if (UModularTest* Test = StrongTest.Get()) { Test->AddError(FString::Printf(TEXT("%ls phase timed out"), *Name)); } });
 			});
 	};
 
@@ -1330,7 +1334,7 @@ void FModularTestExecutor::BeginSuiteTeardown(UModularTestSuite* Suite, const FS
 	LiveTeardownBucketKey = BucketKey;
 
 	UE_LOGF(LogModularTest, Display, "[SuiteTeardown] Starting: %ls", *LiveTeardownSuiteDisplayName);
-	RecordLivePhase(TEXT("SuiteTeardown"), Suite, Suite->GetPhaseTimeout());
+	RecordLivePhase(TEXT("SuiteTeardown"), Suite, Suite->GetPhaseTimeout() * static_cast<float>(UE::MTF::GetEffectiveTimeoutScale()));
 	EmitLivePhaseEvent(EModularTestPhaseEventType::PhaseStarted, TEXT("SuiteTeardown"), LiveTeardownPluginName, LiveTeardownBucketKey, LiveTeardownSuiteDisplayName, 0.0, EModularTestPhaseOutcome::Completed);
 	Suite->TeardownTestSuite();
 }
@@ -1369,7 +1373,7 @@ void FModularTestExecutor::TeardownCurrentHotBucket()
 		{
 			break;
 		}
-		if (!UE::MTF::AreTimeoutsSuppressed() && FPlatformTime::Seconds() - StartTime > SuiteTimeout)
+		if (!UE::MTF::AreTimeoutsSuppressed() && FPlatformTime::Seconds() - StartTime > SuiteTimeout * UE::MTF::GetEffectiveTimeoutScale())
 		{
 			Suite->AddError(TEXT("Suite teardown timed out"));
 			bTimedOut = true;
@@ -1521,7 +1525,7 @@ void FModularTestExecutor::QueueSuiteSetup(FControlFlow& Flow, TWeakObjectPtr<UM
 			// Query timeout AFTER SetupTestSuite so the backend cost multiplier reflects the live Env.
 			UModularTestSuite* SuiteNow = WeakSuite.Get();
 			const float SuiteTimeout = SuiteNow != nullptr ? SuiteNow->GetPhaseTimeout() : 0.0f;
-			SetLivePhaseBudget(SuiteTimeout);
+			SetLivePhaseBudget(SuiteTimeout * static_cast<float>(UE::MTF::GetEffectiveTimeoutScale()));
 
 			PollUntilComplete(
 				FlowHandle,

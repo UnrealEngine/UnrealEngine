@@ -116,8 +116,15 @@ float UMTFSelfTest_PhaseTimeoutNamesPhase::GetPhaseTimeout_Implementation() cons
 
 void UMTFSelfTest_PhaseTimeoutNamesPhase::Setup_Implementation(UModularTestSuite* Suite)
 {
-	// Deliberately does nothing; IsSetupComplete_Implementation never signals completion outside
-	// -MTF.NoTimeouts, forcing the Setup phase's own PollUntilComplete deadline to fire.
+	// The Setup phase's own timeout fires (and calls AddError) before RunTest_Implementation ever
+	// runs, so the expectation must be registered here, not there, or it registers too late to match.
+	if (!UE::MTF::AreTimeoutsSuppressed())
+	{
+		AddExpectedError(TEXT("Setup phase timed out"), 1);
+	}
+
+	// Otherwise deliberately does nothing; IsSetupComplete_Implementation never signals completion
+	// outside -MTF.NoTimeouts, forcing the Setup phase's own PollUntilComplete deadline to fire.
 }
 
 bool UMTFSelfTest_PhaseTimeoutNamesPhase::IsSetupComplete_Implementation()
@@ -127,13 +134,8 @@ bool UMTFSelfTest_PhaseTimeoutNamesPhase::IsSetupComplete_Implementation()
 
 void UMTFSelfTest_PhaseTimeoutNamesPhase::RunTest_Implementation(UModularTestSuite* Suite)
 {
-	if (UE::MTF::AreTimeoutsSuppressed())
-	{
-		// Skip under -MTF.NoTimeouts; the deliberate Setup-never-completes hang has no terminating cap.
-		return;
-	}
-
-	AddExpectedError(TEXT("Setup phase timed out"), 1);
+	// Nothing left to do here: the expectation is registered in Setup_Implementation, and under
+	// -MTF.NoTimeouts Setup completed cleanly with nothing further to verify.
 }
 
 TSubclassOf<UModularTestSuite> UMTFSelfTest_TimeoutCountsAsTestFailure::GetTestSuite_Implementation() const

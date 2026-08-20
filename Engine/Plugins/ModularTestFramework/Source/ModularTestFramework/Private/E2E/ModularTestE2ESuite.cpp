@@ -136,7 +136,7 @@ FString UE2EModularTestSuite::GetLiveStatusText_Implementation() const
 			return FString::Printf(TEXT("role-wait %.0fs (%ls)%ls"), WaitElapsedSeconds, *BuildRoleStatusText(), *DetailSuffix);
 		}
 
-		return FString::Printf(TEXT("role-wait %.0fs/%.0fs (%ls)%ls"), WaitElapsedSeconds, static_cast<double>(GetPhaseTimeout()), *BuildRoleStatusText(), *DetailSuffix);
+		return FString::Printf(TEXT("role-wait %.0fs/%.0fs (%ls)%ls"), WaitElapsedSeconds, static_cast<double>(GetPhaseTimeout()) * UE::MTF::GetEffectiveTimeoutScale(), *BuildRoleStatusText(), *DetailSuffix);
 	}
 
 	// A Join-In-Progress claim waits after setup on a worker that is still a pool slot, so no role speaks for it yet.
@@ -202,7 +202,7 @@ bool UE2EModularTestSuite::IsSetupTestSuiteComplete_Implementation()
 	if (!UE::MTF::AreTimeoutsSuppressed())
 	{
 		const double SetupElapsedSeconds = FPlatformTime::Seconds() - ReadyWaitStartTimeSeconds;
-		const double SetupCeilingSeconds = static_cast<double>(GetPhaseTimeout());
+		const double SetupCeilingSeconds = static_cast<double>(GetPhaseTimeout()) * UE::MTF::GetEffectiveTimeoutScale();
 
 		if (SetupElapsedSeconds > SetupCeilingSeconds)
 		{
@@ -331,13 +331,13 @@ bool UE2EModularTestSuite::ShouldFailOnIgnoreListedErrors_Implementation() const
 
 float UE2EModularTestSuite::GetPhaseTimeout_Implementation() const
 {
+	// Unscaled: callers apply UE::MTF::GetEffectiveTimeoutScale() themselves, the same as every other GetPhaseTimeout_Implementation() override.
 	// Suite phase (setup / teardown) has to cover backend init in the worst case; pull from the same setting that bounds init so they stay in sync.
 	const UMTFTimeoutSettings* Settings = UMTFTimeoutSettings::Get();
 	const double BaseSeconds = Settings != nullptr ? Settings->OverallCeilingSeconds : 450.0;
-	const double Scale = UE::MTF::GetEffectiveTimeoutScale();
 	const double Multiplier = Env != nullptr ? Env->GetBackendCostMultiplier() : 1.0;
 
-	return static_cast<float>(BaseSeconds * Scale * Multiplier);
+	return static_cast<float>(BaseSeconds * Multiplier);
 }
 
 bool UE2EModularTestSuite::ShouldFrameworkConnectClient_Implementation() const

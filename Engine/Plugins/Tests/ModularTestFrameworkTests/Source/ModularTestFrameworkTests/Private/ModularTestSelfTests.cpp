@@ -2142,7 +2142,7 @@ void USelfTest_TimeoutsSuppressedOverride::RunTest_Implementation(UModularTestSu
 	AssertTrue(TEXT("Override forces suppression on"), UE::MTF::AreTimeoutsSuppressed());
 
 	UE::MTF::SetTimeoutsSuppressedOverride(false);
-	AssertFalse(TEXT("An explicit false beats the cmdline flag and the debugger check"), UE::MTF::AreTimeoutsSuppressed());
+	AssertFalse(TEXT("An explicit false beats the cmdline flag"), UE::MTF::AreTimeoutsSuppressed());
 
 	UE::MTF::SetTimeoutsSuppressedOverride(TOptional<bool>());
 	AssertTrue(TEXT("Clearing the override restores the cmdline fallback"), UE::MTF::AreTimeoutsSuppressed() == bBaseline);
