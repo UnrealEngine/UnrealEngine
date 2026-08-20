@@ -12,6 +12,7 @@
 #include "SceneRendering.h"
 #include "DeferredShadingRenderer.h"
 #include "ScenePrivate.h"
+#include "MobileBasePassRendering.h"
 #include "Velocity/VelocitySceneExtension.h"
 #include "ScreenSpaceRayTracing.h"
 #include "PostProcess/PostProcessMotionBlur.h"
@@ -1293,32 +1294,13 @@ bool FVelocityMeshProcessor::Process(
 	
 	if (FeatureLevel == ERHIFeatureLevel::ES3_1 && EarlyZPassMode == DDM_AllOpaqueNoVelocity)
 	{
-		extern TOptional<uint32> GetOptionalDitheringFlag(
-			const FSceneView * SceneView,
-			const FMeshBatch & RESTRICT Mesh,
-			int32 StaticMeshId);
+		MobileBasePass::SetPrepassDepthStencilState(
+			PassDrawRenderState,
+			MeshBatch,
+			PrimitiveSceneProxy,
+			MaterialResource,
+			GetOptionalDitheringFlag(ViewIfDynamicMeshCommand, MeshBatch, StaticMeshId));
 
-		extern void SetMobileBasePassDepthState(
-			FMeshPassProcessorRenderState& DrawRenderState, 
-			const FPrimitiveSceneProxy* PrimitiveSceneProxy,
-			const FMaterial& Material, 
-			FMaterialShadingModelField ShadingModels, 
-			bool bUsesDeferredShading,
-			TOptional<uint32> DitheringFlag, 
-			bool bKeepStencilDither);
-
-		// *Don't* get shading models from MaterialResource since it's for a default material
-		FMaterialShadingModelField ShadingModels = MeshBatch.MaterialRenderProxy->GetIncompleteMaterialWithFallback(ERHIFeatureLevel::ES3_1).GetShadingModels();
-		bool bUsesDeferredShading = IsMobileDeferredShadingEnabled(GetFeatureLevelShaderPlatform(FeatureLevel));
-		SetMobileBasePassDepthState(
-			PassDrawRenderState, 
-			PrimitiveSceneProxy, 
-			MaterialResource, 
-			ShadingModels, 
-			bUsesDeferredShading, 
-			GetOptionalDitheringFlag(ViewIfDynamicMeshCommand, MeshBatch, StaticMeshId),
-			true);
-			
 		bAllowDither = true;
 	}
 
@@ -1395,10 +1377,16 @@ bool FVelocityMeshProcessor::CollectPSOInitializersInternal(
 			ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite_StencilWrite, RenderTargetsInfo);
 	}
 
+	FMeshPassProcessorRenderState DrawRenderState(PassDrawRenderState);
+	if (FeatureLevel == ERHIFeatureLevel::ES3_1 && EarlyZPassMode == DDM_AllOpaqueNoVelocity)
+	{
+		MobileBasePass::SetPrepassDepthStencilStateForPSOCollection(DrawRenderState, MaterialResource);
+	}
+
 	AddGraphicsPipelineStateInitializer(
 		VertexFactoryData,
 		MaterialResource,
-		PassDrawRenderState,
+		DrawRenderState,
 		RenderTargetsInfo,
 		VelocityPassShaders,
 		MeshFillMode,

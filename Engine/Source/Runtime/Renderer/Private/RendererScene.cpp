@@ -3987,9 +3987,16 @@ FExclusiveDepthStencil::Type FScene::GetDefaultBasePassDepthStencilAccess(ERHIFe
 {
 	FExclusiveDepthStencil::Type BasePassDepthStencilAccess = FExclusiveDepthStencil::DepthWrite_StencilWrite;
 
-	if (GetFeatureLevelShadingPath(InFeatureLevel) == EShadingPath::Deferred)
+	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(InFeatureLevel);
+	if (GetFeatureLevelShadingPath(InFeatureLevel) == EShadingPath::Mobile)
 	{
-		const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(InFeatureLevel);
+		if (MobileUsesFullDepthPrepass(ShaderPlatform))
+		{
+			BasePassDepthStencilAccess = FExclusiveDepthStencil::DepthRead_StencilWrite;
+		}
+	}
+	else
+	{
 		if (ShouldForceFullDepthPass(ShaderPlatform)
 			&& CVarBasePassWriteDepthEvenWithFullPrepass.GetValueOnAnyThread() == 0)
 		{
