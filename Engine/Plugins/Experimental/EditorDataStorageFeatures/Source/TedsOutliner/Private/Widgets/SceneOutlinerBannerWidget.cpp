@@ -95,7 +95,11 @@ bool SRepairErrorsBannerWidget::HasErrors() const
 
 FText SRepairErrorsBannerWidget::GetErrorsText() const
 {
-	return LOCTEXT("WorldHasInvalidActorFiles", "The world contains invalid actor files. Click the Repair button to repair them.");
+	if (UWorld* World = GetValidPartitionedWorld())
+	{
+		return WorldPartitionEditorModule->GetErrorsText(World);
+	}
+	return FText::GetEmpty();
 }
 
 void SRepairErrorsBannerWidget::RepairErrors()

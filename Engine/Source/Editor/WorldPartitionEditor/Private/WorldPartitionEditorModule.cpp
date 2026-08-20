@@ -1193,30 +1193,60 @@ static bool ShouldRepairWorldDataLayers(UWorld* World)
 	return false;
 }
 
+static bool ShouldRepairExternalActors(const UWorld* World)
+{
+	return World && !World->PersistentLevel->IsUsingExternalActors();
+}
+
+static bool ShouldRepairInvalidActors(const UWorldPartition* WorldPartition)
+{
+	bool bHasInvalidActors = false;
+
+	WorldPartition->ForEachActorDescContainerInstanceBreakable([&bHasInvalidActors](UActorDescContainerInstance* ActorDescContainerInstance)
+	{
+		if (ActorDescContainerInstance->GetContainer()->HasInvalidActors())
+		{
+			bHasInvalidActors = true;
+		}
+		return !bHasInvalidActors;
+	});
+
+	return bHasInvalidActors;
+}
+
 bool FWorldPartitionEditorModule::HasErrors(UWorld* World) const
 {
 	if (UWorldPartition* const WorldPartition = World ? World->GetWorldPartition() : nullptr)
 	{
-		if (ShouldRepairWorldDataLayers(World))
-		{
-			return true;
-		}
-
-		bool bHasErrors = false;
-
-		WorldPartition->ForEachActorDescContainerInstanceBreakable([&bHasErrors](UActorDescContainerInstance* ActorDescContainerInstance)
-		{
-			if (ActorDescContainerInstance->GetContainer()->HasInvalidActors())
-			{
-				bHasErrors = true;
-			}
-			return !bHasErrors;
-		});
-
-		return bHasErrors;
+		return ShouldRepairExternalActors(World) || ShouldRepairWorldDataLayers(World) || ShouldRepairInvalidActors(WorldPartition);
 	}
 
 	return false;
+}
+
+FText FWorldPartitionEditorModule::GetErrorsText(UWorld* World) const
+{
+	TArray<FText> Errors;
+
+	if (UWorldPartition* const WorldPartition = World ? World->GetWorldPartition() : nullptr)
+	{
+		if (ShouldRepairExternalActors(World))
+		{
+			Errors.Add(LOCTEXT("WorldIsNotUsingExternalActors", "This partitioned world is not using external actors, so new actors are saved inside the level file and any edit checks out the whole level. Click the Repair button to move them into their own files."));
+		}
+
+		if (ShouldRepairWorldDataLayers(World))
+		{
+			Errors.Add(LOCTEXT("WorldDataLayersNotSaved", "The world's data layers have not been saved. Click the Repair button to save them."));
+		}
+
+		if (ShouldRepairInvalidActors(WorldPartition))
+		{
+			Errors.Add(LOCTEXT("WorldHasInvalidActorFiles", "The world contains invalid actor files. Click the Repair button to repair them."));
+		}
+	}
+
+	return FText::Join(FText::FromString(TEXT("\n")), Errors);
 }
 
 void FWorldPartitionEditorModule::RepairErrors(UWorld* World)
@@ -1314,6 +1344,20 @@ void FWorldPartitionEditorModule::RepairErrors(UWorld* World)
 				SourceControlProvider.Execute(ISourceControlOperation::Create<FDelete>(), ActorFilesToDelete);
 				SlowTask.EnterProgressFrame(ActorFilesToDelete.Num());
 			}
+		}
+
+		if (ShouldRepairExternalActors(World))
+		{
+			ULevel* PersistentLevel = World->PersistentLevel;
+
+			FScopedSlowTask SlowTask(0, LOCTEXT("ConvertingActorsToExternalPackages", "Converting actors to external packages..."));
+			SlowTask.MakeDialogDelayed(1.0f);
+
+			PersistentLevel->Modify();
+			PersistentLevel->ConvertAllActorsToPackaging(/*bExternal=*/true);
+
+			// Operation cannot be undone
+			GEditor->ResetTransaction(LOCTEXT("RepairExternalActorsResetTrans", "Repair External Actors"));
 		}
 	}
 }

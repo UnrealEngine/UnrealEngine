@@ -170,7 +170,7 @@ void SSceneOutliner::Construct(const FArguments& InArgs, const FSceneOutlinerIni
 			.Visibility_Lambda([this]() { return Mode->HasErrors() ? EVisibility::Visible : EVisibility::Collapsed; })
 			.Font(IDetailLayoutBuilder::GetDetailFontBold())
 			.BackgroundColor(FAppStyle::GetColor("ErrorReporting.WarningBackgroundColor"))
-			.Text(Mode->GetErrorsText())
+			.Text_Lambda([this]() { return Mode->GetErrorsText(); })
 			.AutoWrapText(true)
 		]
 		+ SVerticalBox::Slot()

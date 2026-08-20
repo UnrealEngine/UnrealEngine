@@ -1400,7 +1400,12 @@ bool FActorBrowsingMode::HasErrors() const
 
 FText FActorBrowsingMode::GetErrorsText() const
 {
-	return LOCTEXT("WorldHasInvalidActorFiles", "The world contains invalid actor files. Click the Repair button to repair them.");
+	if (RepresentingWorld.IsValid() && !bRepresentingWorldGameWorld && bRepresentingWorldPartitionedWorld && WorldPartitionEditorModule)
+	{
+		return WorldPartitionEditorModule->GetErrorsText(RepresentingWorld.Get());
+	}
+
+	return FText();
 }
 
 void FActorBrowsingMode::RepairErrors() const

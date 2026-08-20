@@ -75,6 +75,9 @@ public:
 	/** Returns if the partitioned world contains errors. */
 	virtual bool HasErrors(UWorld* World) const = 0;
 
+	/** Returns a description of the errors detected in the world, or empty text if it has none. */
+	virtual FText GetErrorsText(UWorld* World) const = 0;
+
 	/** Repairs detected errors in the partitioned world. */
 	virtual void RepairErrors(UWorld* World) = 0;
 
