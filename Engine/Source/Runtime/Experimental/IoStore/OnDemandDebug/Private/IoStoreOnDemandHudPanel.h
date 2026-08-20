@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "CoreTypes.h"
 #include "Delegates/IDelegateInstance.h"
 #include "IO/IoStoreOnDemand.h"
 #include "Templates/UniquePtr.h"
@@ -10,10 +11,12 @@
 class UCanvas;
 class APlayerController;
 
+#if !UE_BUILD_SHIPPING
 namespace UE
 {
 class FPersistentCVarSettings;
 }
+#endif // !UE_BUILD_SHIPPING
 
 namespace UE::IoStore
 {
@@ -52,8 +55,10 @@ private:
 
 	FDelegateHandle DebugDrawDelegateHandle;
 
+#if !UE_BUILD_SHIPPING
 	/** Persists the hud's customization cvars across sessions and provides the iax.HudResetToDefault command. */
 	TUniquePtr<UE::FPersistentCVarSettings> HudSettings;
+#endif // !UE_BUILD_SHIPPING
 
 	/**
 	 * Stabilized throughput samples, newest first. One entry is pushed per sample bucket reported by the marker delta,

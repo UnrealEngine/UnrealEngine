@@ -110,6 +110,8 @@ static FAutoConsoleVariableRef CVar_IaxHudScale(
 	TEXT("Scale of the IAX debug hud as a percentage. 100 = normal size, 50 = half size."),
 	ECVF_Default);
 
+#if !UE_BUILD_SHIPPING
+
 /**
  * The hud customization cvars persisted across sessions, managed by the panel's FPersistentCVarSettings. The
  * names double as the keys written to its config section. The top-level iax.ShowDebugHud visibility toggle is
@@ -129,6 +131,8 @@ static const TCHAR* const GHudPersistentCVarNames[] =
 	TEXT("iax.HudHostGroupDetail"),
 	TEXT("iax.HudScale"),
 };
+
+#endif // !UE_BUILD_SHIPPING
 
 /** Maps a detail level cvar onto EIaxStatDetail. Levels beyond the last one defined fall back to the highest. */
 static EIaxStatDetail ToStatDetail(int32 Level)
@@ -629,11 +633,13 @@ static void DrawStatLines(
 
 FIoStoreOnDemandHudPanel::FIoStoreOnDemandHudPanel()
 {
+#if !UE_BUILD_SHIPPING
 	HudSettings = MakeUnique<UE::FPersistentCVarSettings>(
 		TEXT("IoStoreOnDemand.DebugHud"),
 		GHudPersistentCVarNames,
 		TEXT("iax.HudResetSettings"),
 		TEXT("Clear the saved IAX debug hud settings and restore the built-in defaults."));
+#endif // !UE_BUILD_SHIPPING
 
 	// Render through the debug draw service. The service invokes the callback during the viewport
 	// draw, when the viewport debug canvas is valid, so there is no viewport binding to miss and no

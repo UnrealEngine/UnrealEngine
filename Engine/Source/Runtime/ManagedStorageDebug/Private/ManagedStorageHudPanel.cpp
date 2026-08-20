@@ -85,6 +85,8 @@ static FAutoConsoleVariableRef CVar_ManagedStorageHudMinOptionalOverageMiB(
 	TEXT("A category exceeding only its soft quota is not reported as over budget until it does so by more than this many MiB. Matches the MinOptionalOverage argument the analytics report passes to GenerateOverBudgetCategoryStats."),
 	ECVF_Default);
 
+#if !UE_BUILD_SHIPPING
+
 /**
  * The presentation cvars persisted across sessions, managed by the panel's FPersistentCVarSettings. The names
  * double as the keys written to its config section.
@@ -105,6 +107,8 @@ static const TCHAR* const GHudPersistentCVarNames[] =
 	TEXT("ManagedStorage.Hud.OnlyOverBudget"),
 	TEXT("ManagedStorage.Hud.Detail"),
 };
+
+#endif // !UE_BUILD_SHIPPING
 
 /** Horizontal gap between the columns of a row, in natural (unscaled) units. */
 static constexpr float GColumnGap = 14.0f;
@@ -580,11 +584,13 @@ static void DrawMeter(
 
 FManagedStorageHudPanel::FManagedStorageHudPanel()
 {
+#if !UE_BUILD_SHIPPING
 	HudSettings = MakeUnique<UE::FPersistentCVarSettings>(
 		TEXT("ManagedStorage.DebugHud"),
 		GHudPersistentCVarNames,
 		TEXT("ManagedStorage.Hud.ResetSettings"),
 		TEXT("Clear the saved persistent storage debug hud settings and restore the built-in defaults."));
+#endif // !UE_BUILD_SHIPPING
 
 	// Render through the debug draw service. The service invokes the callback during the viewport draw, when the
 	// viewport debug canvas is valid, so there is no viewport binding to miss and no transient canvas to query at

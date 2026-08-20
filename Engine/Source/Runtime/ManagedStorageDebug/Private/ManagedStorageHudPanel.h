@@ -12,10 +12,12 @@
 class APlayerController;
 class UCanvas;
 
+#if !UE_BUILD_SHIPPING
 namespace UE
 {
 class FPersistentCVarSettings;
 }
+#endif // !UE_BUILD_SHIPPING
 
 namespace UE::ManagedStorage
 {
@@ -99,8 +101,10 @@ private:
 
 	FDelegateHandle DebugDrawDelegateHandle;
 
+#if !UE_BUILD_SHIPPING
 	/** Persists the panel's customization cvars across sessions and provides the ManagedStorage.Hud.ResetSettings command. */
 	TUniquePtr<UE::FPersistentCVarSettings> HudSettings;
+#endif // !UE_BUILD_SHIPPING
 
 	/** Tracks a stable width for the panel that may be a bit wider than it strictly needs, so it does not resize distractingly often. */
 	float StableBoxWidth = 0.0f;

@@ -2,13 +2,24 @@
 
 #include "Misc/PersistentCVarSettings.h"
 
+#if !UE_BUILD_SHIPPING
+
 #include "CoreGlobals.h"
 #include "HAL/IConsoleManager.h"
+#include "Logging/LogMacros.h"
+#include "Misc/AssertionMacros.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Templates/UnrealTemplate.h"
 
 namespace UE
 {
+
+/** Resolves a managed cvar from its name, or null if it is no longer registered. */
+static IConsoleVariable* FindManagedCVar(const FString& Name)
+{
+	IConsoleObject* Object = IConsoleManager::Get().FindConsoleObject(*Name, false);
+	return Object != nullptr ? Object->AsVariable() : nullptr;
+}
 
 FPersistentCVarSettings::FPersistentCVarSettings(
 	const TCHAR* InSettingsSection,
@@ -19,14 +30,23 @@ FPersistentCVarSettings::FPersistentCVarSettings(
 {
 	for (const TCHAR* Name : InCVarNames)
 	{
-		if (IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Name))
+		IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Name);
+		if (Variable == nullptr)
 		{
-			// Add to the cvar's multicast OnChanged delegate rather than SetOnChangedCallback, which owns the single
-			// legacy slot. The returned handle lets the destructor remove only this instance's entry, so several
-			// FPersistentCVarSettings (or any other system) can watch the same cvar without clobbering each other.
-			const FDelegateHandle OnChangedHandle = Variable->OnChangedDelegate().AddRaw(this, &FPersistentCVarSettings::OnCVarChanged);
-			ManagedCVars.Add(FManagedCVar{ Name, Variable, OnChangedHandle });
+			UE_LOG(LogCore, Warning, TEXT("FPersistentCVarSettings ('%s') could not resolve the cvar '%s' so it will not be persisted."), *SettingsSection, Name);
+			continue;
 		}
+
+		// Add to the cvar's multicast OnChanged delegate rather than SetOnChangedCallback the
+		// callback only supports one listener at a time and we do not want to block game code from using it.
+		const int32 ManagedIndex = ManagedCVars.Num();
+		const FDelegateHandle OnChangedHandle = Variable->OnChangedDelegate().AddLambda(
+			[this, ManagedIndex](IConsoleVariable* CVar)
+			{
+				OnCVarChanged(CVar, ManagedIndex);
+			});
+
+		ManagedCVars.Add(FManagedCVar{ Name, OnChangedHandle });
 	}
 
 	Load();
@@ -44,45 +64,43 @@ FPersistentCVarSettings::~FPersistentCVarSettings()
 {
 	for (const FManagedCVar& Managed : ManagedCVars)
 	{
-		Managed.Variable->OnChangedDelegate().Remove(Managed.OnChangedHandle);
+		if (IConsoleVariable* Variable = FindManagedCVar(Managed.Name))
+		{
+			Variable->OnChangedDelegate().Remove(Managed.OnChangedHandle);
+		}
 	}
 }
 
-void FPersistentCVarSettings::PersistCVar(const FManagedCVar& Managed)
+void FPersistentCVarSettings::PersistCVar(const FManagedCVar& Managed, IConsoleVariable& CVar)
 {
 	if (GConfig == nullptr)
 	{
 		return;
 	}
 
-	GConfig->SetString(*SettingsSection, Managed.Name, *Managed.Variable->GetString(), GGameUserSettingsIni);
+	GConfig->SetString(*SettingsSection, *Managed.Name, *CVar.GetString(), GGameUserSettingsIni);
 	GConfig->Flush(false, GGameUserSettingsIni);
 }
 
-void FPersistentCVarSettings::OnCVarChanged(IConsoleVariable* CVar)
+void FPersistentCVarSettings::OnCVarChanged(IConsoleVariable* CVar, int32 ManagedIndex)
 {
+	// The callback runs synchronously inside the setter, so setting a managed cvar off the game thread would race
+	// bSuppressPersistence and write the config from that thread.
+	check(IsInGameThread());
+
 	if (bSuppressPersistence)
 	{
 		return;
 	}
 
-	// Only edits made through the console (SetByConsole) are the user's own choices, so only those are persisted.
-	// Command line, ini load and code changes are ignored, which keeps a -dpcvars override from being saved back
-	// as if the user had chosen it.
+	// We only want to persist edits made through the console (SetByConsole)
 	const EConsoleVariableFlags SetBy = EConsoleVariableFlags(CVar->GetFlags() & ECVF_SetByMask);
 	if (SetBy != ECVF_SetByConsole)
 	{
 		return;
 	}
 
-	for (const FManagedCVar& Managed : ManagedCVars)
-	{
-		if (Managed.Variable == CVar)
-		{
-			PersistCVar(Managed);
-			break;
-		}
-	}
+	PersistCVar(ManagedCVars[ManagedIndex], *CVar);
 }
 
 void FPersistentCVarSettings::Load()
@@ -92,23 +110,28 @@ void FPersistentCVarSettings::Load()
 		return;
 	}
 
-	// Apply the saved values below command line priority, so a -dpcvars override still wins for this session.
+	// Apply the saved values below command line priority so that they can be overridden
 	TGuardValue<bool> SuppressGuard(bSuppressPersistence, true);
 	for (const FManagedCVar& Managed : ManagedCVars)
 	{
 		FString SavedValue;
-		if (GConfig->GetString(*SettingsSection, Managed.Name, SavedValue, GGameUserSettingsIni))
+		if (!GConfig->GetString(*SettingsSection, *Managed.Name, SavedValue, GGameUserSettingsIni))
 		{
-			Managed.Variable->Set(*SavedValue, ECVF_SetByConsoleVariablesIni);
+			continue;
+		}
+
+		if (IConsoleVariable* Variable = FindManagedCVar(Managed.Name))
+		{
+			Variable->Set(*SavedValue, ECVF_SetByConsoleVariablesIni);
 		}
 	}
 }
 
 void FPersistentCVarSettings::ResetToDefault()
 {
-	// The defaults are written at SetByConsole so they override any value the user set live this session. The
-	// suppress guard keeps that restore from being persisted, so the config is genuinely emptied rather than
-	// refilled with the defaults.
+	check(IsInGameThread());
+
+	// The guard on bSuppressPersistence prevents us from saving the reset which would defeat the point.
 	TGuardValue<bool> SuppressGuard(bSuppressPersistence, true);
 
 	if (GConfig != nullptr)
@@ -119,8 +142,13 @@ void FPersistentCVarSettings::ResetToDefault()
 
 	for (const FManagedCVar& Managed : ManagedCVars)
 	{
-		Managed.Variable->Set(*Managed.Variable->GetDefaultValue(), ECVF_SetByConsole);
+		if (IConsoleVariable* Variable = FindManagedCVar(Managed.Name))
+		{
+			Variable->Set(*Variable->GetDefaultValue(), ECVF_SetByConsole);
+		}
 	}
 }
 
 } // namespace UE
+
+#endif // !UE_BUILD_SHIPPING

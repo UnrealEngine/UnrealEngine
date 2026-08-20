@@ -12,22 +12,24 @@
 class FAutoConsoleCommand;
 class IConsoleVariable;
 
+#if !UE_BUILD_SHIPPING
+
 namespace UE
 {
 
 /**
- * Persists a set of console variables across game sessions.
+ * A utility class to allow the users cvar changes to persist between game sessions.
+ * 
+ * This class collects the edits made to the cvars provided to it and saves them out to the per-user config files
+ * so that they can be re-applied next session.
+ * 
+ * The restored settings use SetByConsoleVariablesIni priority and so can be overridden by the commandline.
+ * Only edits via the console are persisted so commandline overrides will not be saved.
  *
- * A user's live console edits (SetByConsole) to the managed cvars are saved to the per-user config and
- * re-applied on the next session, so they come back the way the user left them. Saved values are applied at
- * SetByConsoleVariablesIni priority, which sits below SetByCommandline. A -dpcvars override on the command line
- * therefore still wins for that session, while the saved value persists underneath and applies whenever no
- * command line override is present. Only console edits are persisted, so a command line override is never saved
- * back as if the user had chosen it.
+ * This class is game thread only. The managed cvars must only be set from the game thread as the change callback
+ * runs synchronously inside the setter.
  *
- * Construct one of these with the cvars to manage; its lifetime drives the whole feature. While it lives it
- * watches those cvars and saves the user's edits; when it is destroyed it stops watching and unregisters its
- * reset command.
+ * This is intended for development tools only and will not be available in shipping configuration.
  */
 class FPersistentCVarSettings
 {
@@ -58,24 +60,31 @@ public:
 	CORE_API void ResetToDefault();
 
 private:
-	/** A managed cvar resolved to its console object, paired with the name used as its config key. */
+	/**
+	 * A managed cvar's name, which doubles as its config key, and this instance's entry in its OnChanged delegate.
+	 *
+	 * The console object is deliberately not cached here. Nothing guarantees that a cvar outlives this object, so
+	 * it is always re-resolved from the name at the point of use.
+	 */
 	struct FManagedCVar
 	{
-		const TCHAR* Name = nullptr;
-		IConsoleVariable* Variable = nullptr;
+		FString Name;
 
 		/** Handle for this instance's entry in the cvar's multicast OnChanged delegate, so it can remove only its own. */
 		FDelegateHandle OnChangedHandle;
 	};
 
-	/** Applies any previously saved values, below command line priority so a -dpcvars override still wins. */
+	/** Applies any previously saved values */
 	void Load();
 
-	/** Change callback shared by every managed cvar. Persists the value only when the edit came from the console. */
-	void OnCVarChanged(IConsoleVariable* CVar);
+	/**
+	 * Change callback shared by every managed cvar, invoked with the index of the entry it was bound for. Persists
+	 * the value only when the edit came from the console.
+	 */
+	void OnCVarChanged(IConsoleVariable* CVar, int32 ManagedIndex);
 
 	/** Writes one cvar's current value into the saved config section and flushes it to disk. */
-	void PersistCVar(const FManagedCVar& Managed);
+	void PersistCVar(const FManagedCVar& Managed, IConsoleVariable& CVar);
 
 	FString SettingsSection;
 	TArray<FManagedCVar> ManagedCVars;
@@ -83,7 +92,7 @@ private:
 	/**
 	 * Set while values are applied programmatically (load and reset), so the change callback does not write those
 	 * values straight back to the config. The callback fires synchronously inside Set on the game thread, so a
-	 * plain flag is sufficient.
+	 * plain flag is sufficient. The game thread requirement is asserted where the flag is used.
 	 */
 	bool bSuppressPersistence = false;
 
@@ -92,3 +101,6 @@ private:
 };
 
 } // namespace UE
+
+#endif // !UE_BUILD_SHIPPING
+
