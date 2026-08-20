@@ -11,7 +11,6 @@
 #include "MuCOE/Nodes/CONodeBoolConstant.h"
 #include "MuCOE/Nodes/CONodeBoolParameter.h"
 #include "MuCOE/Nodes/CONodeBoolAnd.h"
-#include "MuCOE/Nodes/CONodeBoolPerPlatform.h"
 #include "MuCOE/Nodes/CONodeBoolNot.h"
 #include "MuCOE/Nodes/CONodeBoolOr.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
@@ -230,21 +229,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceB
 }
 
 
-UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceBoolPerPlatform(const UCONodeBoolPerPlatform& Node, FMutableGraphGenerationContext& GenerationContext)
-{
-	const ITargetPlatform* TargetCompilationPlatform = GenerationContext.CompilationContext->Options.TargetPlatform;
-	check(TargetCompilationPlatform);
-	
-	const FDataDrivenPlatformInfo& TargetPlatformInfo = TargetCompilationPlatform->GetPlatformInfo();
-	const FName CurrentPlatformName = TargetPlatformInfo.IniPlatformName;
-		
-	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBoolConstant> Result = new UE::Mutable::Private::NodeBoolConstant();
-	Result->Value = Node.Platforms.GetValueForPlatform(CurrentPlatformName);
-	
-	return Result;
-}
-
-
 UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceBool(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext)	
 {
 	MUTABLE_CPUPROFILER_SCOPE(GenerateMutableSourceBool);
@@ -291,10 +275,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeBool> GenerateMutableSourceB
 	else if (const UCONodeBoolIsNull* BoolIsParameterNull = Cast<UCONodeBoolIsNull>(Node))
 	{
 		Result = GenerateMutableSourceBoolIsParameterNull(*BoolIsParameterNull, GenerationContext);
-	}
-	else if (const UCONodeBoolPerPlatform* BoolPerPlatformNode = Cast<UCONodeBoolPerPlatform>(Node))
-	{
-		Result = GenerateMutableSourceBoolPerPlatform(*BoolPerPlatformNode, GenerationContext);
 	}
 	else
 	{
