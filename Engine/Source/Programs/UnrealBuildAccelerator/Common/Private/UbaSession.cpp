@@ -4434,7 +4434,7 @@ namespace uba
 
 	bool Session::ConvertRadObjFile(ProcessImpl& process, WrittenFile& file)
 	{
-		TimerScope ts(Stats().radObjFile);
+		TimerScope ts(process.m_sessionStats.radObjFile);
 		SharedMemoryHandle memoryHandle = file.memoryHandle;
 		bool createdMemoryHandle = false;
 
@@ -4564,7 +4564,7 @@ namespace uba
 
 	bool Session::ExtractSymbolsForProcessTree(ProcessImpl& rootProcess)
 	{
-		TimerScope ts(Stats().extractSymbols);
+		TimerScope ts(rootProcess.m_sessionStats.extractSymbols);
 		auto& rules = *rootProcess.m_startInfo.rules;
 
 		SCOPED_FUTEX(rootProcess.m_shared.writtenFilesLock, lock);

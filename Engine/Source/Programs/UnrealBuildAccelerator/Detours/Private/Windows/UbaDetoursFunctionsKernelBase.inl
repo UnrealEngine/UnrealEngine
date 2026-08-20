@@ -2400,9 +2400,16 @@ bool TryUnmapBackendFileMappingView(void* address, bool preservePlaceholder, BOO
 	bool success;
 	if (view.isPlaceholder)
 	{
-		success = g_sharedMemoryFileMappingBackend.UnmapPlaceholder(address, view.size, view.size, nullptr, 0);
-		if (success && preservePlaceholder)
+		if (preservePlaceholder)
+		{
+			// On POSIX, ReservePlaceholder uses MAP_FIXED and atomically replaces the mapped
+			// view. Unmapping first would expose the address range to concurrent mappings.
 			success = g_sharedMemoryFileMappingBackend.ReservePlaceholder(address, view.size) == address;
+		}
+		else
+		{
+			success = g_sharedMemoryFileMappingBackend.UnmapPlaceholder(address, view.size, view.size, nullptr, 0);
+		}
 	}
 	else
 	{
