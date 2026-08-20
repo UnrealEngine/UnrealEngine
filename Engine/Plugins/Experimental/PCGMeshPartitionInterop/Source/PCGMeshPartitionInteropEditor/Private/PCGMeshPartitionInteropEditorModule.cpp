@@ -51,7 +51,11 @@ void FPCGMegaMeshInteropEditorModule::RegisterDataVisualizations()
 
 void FPCGMegaMeshInteropEditorModule::UnregisterDataVisualizations()
 {
-	if (FPCGModule::IsPCGModuleLoaded())
+	// UnregisterPCGDataVisualization takes a TSubclassOf, which has no operator==, so TMap::Remove compares
+	// keys through the implicit operator UClass*() -> operator*() -> Class->IsChildOf(). At
+	// UnloadModulesAtShutdown the UObject graph has already been purged, so that dereferences freed
+	// memory. Skip the unregistration entirely in that case; the map is about to go away anyway.
+	if (FPCGModule::IsPCGModuleLoaded() && UObjectInitialized() && !IsEngineExitRequested())
 	{
 		FPCGDataVisualizationRegistry& DataVisRegistry = FPCGModule::GetMutablePCGDataVisualizationRegistry();
 		DataVisRegistry.UnregisterPCGDataVisualization(UE::MeshPartition::UPCGMeshTerrainSectionData::StaticClass());

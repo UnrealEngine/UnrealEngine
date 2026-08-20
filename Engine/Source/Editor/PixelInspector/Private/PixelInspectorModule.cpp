@@ -187,9 +187,14 @@ void FPixelInspectorModule::UnregisterTabSpawner()
 {
 	bHasRegisteredTabSpawners = false;
 
-	//Unregister the custom detail layout
-	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-	PropertyModule.UnregisterCustomClassLayout(UPixelInspectorView::StaticClass()->GetFName());
+	// UPixelInspectorView::StaticClass()->GetFName() dereferences the class's reflection data, which is
+	// unsafe once the UObject graph has been purged during UnloadModulesAtShutdown.
+	if (UObjectInitialized() && !IsEngineExitRequested())
+	{
+		//Unregister the custom detail layout
+		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		PropertyModule.UnregisterCustomClassLayout(UPixelInspectorView::StaticClass()->GetFName());
+	}
 
 	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner("LevelEditorPixelInspector");
 }
