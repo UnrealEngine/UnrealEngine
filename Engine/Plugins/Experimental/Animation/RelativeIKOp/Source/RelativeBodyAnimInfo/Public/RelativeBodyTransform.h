@@ -18,7 +18,7 @@ RELATIVEBODYANIMINFO_API void ComputeBodyTransform(
 	FRelativeBodyTransform& OutTransform,
 	const FTransform& BodyOffsetTfm,
 	const FTransform& BoneWorldTfm,
-	const FQuat ApplyDeltaRot = FQuat::Identity,
+	const FQuat& ApplyDeltaRot = FQuat::Identity,
 	const double ApplyScale = 1.0);
 
 // Apply body transform to point (local to world)

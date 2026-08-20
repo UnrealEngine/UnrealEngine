@@ -51,6 +51,10 @@ struct FRelativeConstraintComputeParams
 	
 	// Interpolation alpha for spring constraint (should always be 0.5 for now)
 	double RetargetSpringAlpha = 0.5;
+	
+	// Dynamic floor info for floor constraint handling
+	FQuat FloorOrientation = FQuat::Identity;
+	FVector FloorOffset = FVector::ZeroVector;
 };
 
 // Settings for amplifying some weights to keep e.g. hands on props
@@ -210,7 +214,10 @@ struct FNodeTargetFrameData
 // Resolved edge data, currently used for user-edited effector edge-weight linkup
 struct FEdgeTargetFrameData
 {
+	// Runtime defined edge-weight
 	double Weight = 1.0;
+	// Is this a baked edge
+	uint8 bIsBaked : 1 = false;
 };
 
 // Holds per-node (mostly target) data we keep around between frames

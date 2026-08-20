@@ -164,11 +164,17 @@ void FIKRetargetRelativeIKOp::Run(
 
 	// Reset Frame bone constraints
 	FrameBoneConstraints.Reset();
+	
+	UpdateFloorData();
 
 	// Initialize per-frame node data
 	SetupNodeFrameData(GraphData, InProcessor, InSourceGlobalPose, TargetPoseOverlay);
 	// Initialize (if reset) cross-frame node delta data
 	SetupNodeDeltaData(GraphData, InSourceGlobalPose);
+	
+	// Drop floor node edges if floor is flipped relative to gravity
+	VerifyFloorNode(GraphData);
+	
 	// Initialize targets (movable nodes)
 	SetupRelativeIKTargets(GraphData, InProcessor);
 	
@@ -188,6 +194,10 @@ void FIKRetargetRelativeIKOp::Run(
 		// Compute runtime closest points for constraint solver
 		ComputeRuntimePairData(RuntimeFrameData, GraphData, InSourceGlobalPose, SourceScale);
 	}
+	
+	FQuat FloorOrient;
+	FVector FloorOffset;
+	GetFloorData(FloorOrient, FloorOffset);
 	
 	// Setup context for constraint computations/solver
 	FRelativeConstraintsContext SolverContext = {
@@ -211,7 +221,9 @@ void FIKRetargetRelativeIKOp::Run(
 		Settings.FloorThreshold,
 		Settings.FloorConstraintScalar,
 		Settings.FeasibilityLengthBias,
-		0.5
+		0.5,
+		FloorOrient,
+		FloorOffset
 	};
 	
 	// Compute retarget local space pairs
@@ -520,18 +532,35 @@ void FIKRetargetRelativeIKOp::InitializeRuntimeGraph(const FIKRetargetProcessor&
 		});
 	}
 	
-	auto AddRelEdge = [&RelEdges, &RelEdgeNodes](int32 NodeAIdx, int32 NodeBIdx)
+	const int32 FloorNodeIdx = RelNodes.Num();
+	const int32 FloorOffsetIdx = 0;
+	RelNodes.Add({
+		FName("Floor"),
+		FTransform::Identity,
+		true,
+		false,
+		false
+	});
+	
+	auto AddRelEdge = [&RelEdges, &RelEdgeNodes](int32 NodeAIdx, int32 NodeBIdx, bool bFloor = false)
 		{
 			ensure(NodeAIdx < 128 && NodeBIdx < 128);
 			RelEdgeNodes.Add({static_cast<int8>(NodeAIdx), false});
 			RelEdgeNodes.Add({static_cast<int8>(NodeBIdx), false});
-			RelEdges.Add({ERelativeBodyNodeConstraintType::Full, FVector3f::ZeroVector});
+			if (bFloor)
+			{
+				RelEdges.Add({ERelativeBodyNodeConstraintType::Normal, FVector3f::UpVector});
+			}
+			else
+			{
+				RelEdges.Add({ERelativeBodyNodeConstraintType::Full, FVector3f::ZeroVector});
+			}
 		};
 	
 	// Make valid edges
 	for (int32 EffectorIdx=0; EffectorIdx < NumEffectors; ++EffectorIdx)
 	{
-		int32 NodeIdxA = EffectorIdx + NumTracking;
+		int32 NodeIdxA = EffectorIdx + NumTracking + FloorOffsetIdx;
 		
 		// Skip if this effector isn't actually an attach/goal bone (for whatever reason)
 		if (RelNodes[NodeIdxA].bForceFixed)
@@ -546,7 +575,7 @@ void FIKRetargetRelativeIKOp::InitializeRuntimeGraph(const FIKRetargetProcessor&
 		
 		for (int32 TrackingIdx=0; TrackingIdx < NumTracking; ++TrackingIdx)
 		{
-			int32 NodeIdxB = TrackingIdx;
+			int32 NodeIdxB = TrackingIdx + FloorOffsetIdx;
 			// Skip edges for tracking bones we can't find in skel, or if they are on the end effectors chain
 			FName TrackingBoneName = RelNodes[NodeIdxB].BoneName;
 			int32 TrackingBoneIdx = SourceSkeleton.FindBoneIndexByName(TrackingBoneName);
@@ -565,6 +594,9 @@ void FIKRetargetRelativeIKOp::InitializeRuntimeGraph(const FIKRetargetProcessor&
 				AddRelEdge(NodeIdxB, NodeIdxA);
 			}
 		}
+		
+		// Add a floor-edge
+		AddRelEdge(NodeIdxA, FloorNodeIdx, true);
 	}
 	
 	// TODO: Should we always add reasonable effector/effector edges?
@@ -755,6 +787,7 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 	GlobalIndicatorIndex = FMath::Max(SourceSkel.BoneNames.Num(), TargetSkel.BoneNames.Num());
 
 	const int32 NumNodes = GraphData.Nodes.Num();
+	GraphFloorNodeIndex = INDEX_NONE;
 	NodeFrameData.Init({}, NumNodes);
 
 	// Also set up pin/node index maps
@@ -861,6 +894,7 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 		else
 		{
 			// Special "global" bone, always > Source/Target skel bones length
+			GraphFloorNodeIndex = NodeIdx;
 			NodeFrameData[NodeIdx].SourceSkelIndex = GlobalIndicatorIndex;
 			NodeFrameData[NodeIdx].TargetSkelIndex = GlobalIndicatorIndex;
 		}
@@ -881,10 +915,9 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 	
 	// TODO: This should probably go in its own setup func
 	// Set up edge weights if we're using runtime graph
-	EdgeFrameData.Reset();
+	EdgeFrameData.Init({}, GraphData.Edges.Num());
 	if (!bUseBakedData)
 	{
-		EdgeFrameData.Init({}, GraphData.Edges.Num());
 		for (int32 EffEdgeIdx=0; EffEdgeIdx < Settings.EffectorEffectorEdges.Num(); ++EffEdgeIdx)
 		{
 			// These can be INDEX_NONE in case we didn't link up the effectors for some reason
@@ -896,6 +929,13 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 			
 			EdgeFrameData[EdgeIdx].Weight = Settings.EffectorEffectorEdges[EffEdgeIdx].Weight;
 		}
+	}
+	
+	// TODO: This is in prep for a hybrid bake/runtime graph
+	// set baked for all edges
+	for (int32 EdgeIdx=0; EdgeIdx < GraphData.Edges.Num(); ++EdgeIdx)
+	{
+		EdgeFrameData[EdgeIdx].bIsBaked = bUseBakedData;
 	}
 }
 
@@ -1322,7 +1362,13 @@ void FIKRetargetRelativeIKOp::ComputeRuntimePairData(FRelativeBodyFrameData& Pai
 	const int32 NumEdges = GraphData.Edges.Num();
 	const int32 NumEdgeNodes = GraphData.EdgeNodes.Num();
 	PairData.LocalPairPts.Init(FVector3f::ZeroVector, NumEdgeNodes);
-
+	
+	FQuat FloorOrient;
+	FVector FloorOffset;
+	GetFloorData(FloorOrient, FloorOffset);
+	// TODO: May also need to handle scale-pivot cases
+	const FTransform FloorTfm = BuildFloorTransform(FloorOrient, FloorOffset, SourceScale);
+	
 	// Match ComputePairConstraint bIgnoreSourceScale convention
 	const double ScaledDistThresh = (Settings.bIgnoreSourceScale) ? Settings.DistanceThreshold * SourceScale : Settings.DistanceThreshold;
 	
@@ -1347,11 +1393,6 @@ void FIKRetargetRelativeIKOp::ComputeRuntimePairData(FRelativeBodyFrameData& Pai
 		
 		// Graph data protocol requires floor node always be B-side 
 		bool bIsFloorConstraint = (GraphData.Nodes[NodeIdxB].BoneName == FName("Floor"));
-		// TODO: Actually compute floor constraint points
-		if (bIsFloorConstraint)
-		{
-			continue;
-		}
 
 		const int32 SourceBoneIdxA = NodeFrameData[NodeIdxA].SourceSkelIndex;
 		const int32 SourceBoneIdxB = NodeFrameData[NodeIdxB].SourceSkelIndex;
@@ -1360,40 +1401,60 @@ void FIKRetargetRelativeIKOp::ComputeRuntimePairData(FRelativeBodyFrameData& Pai
 			continue;
 		}
 
-		const FTransform& SourceBoneTfmA = SourcePose[SourceBoneIdxA];
-		const FTransform& SourceBoneTfmB = SourcePose[SourceBoneIdxB];
+		const FTransform& SourceBoneTfmA = SourcePose.IsValidIndex(SourceBoneIdxA) ? SourcePose[SourceBoneIdxA] : FTransform::Identity;
+		const FTransform& SourceBoneTfmB = SourcePose.IsValidIndex(SourceBoneIdxB) ? SourcePose[SourceBoneIdxB] : FloorTfm;
 		
 		const FRelativeBodyVolumeShape& VolShapeA = RuntimeVolumes[NodeIdxA].SourceVolume;
 		const FRelativeBodyVolumeShape& VolShapeB = RuntimeVolumes[NodeIdxB].SourceVolume;
-
-		// Reject based on max spheres/threshold dist
-		// TODO: Verify how useful this actually is in profiling
-		const FVector CenterA = SourceBoneTfmA.TransformPosition(VolShapeA.Offset * SourceScale);
-		const FVector CenterB = SourceBoneTfmB.TransformPosition(VolShapeB.Offset * SourceScale);
-		const double MaxReachA = VolShapeA.ScaleSize.GetMax() * SourceScale;
-		const double MaxReachB = VolShapeB.ScaleSize.GetMax() * SourceScale;
-		const double CenterDistSq = FVector::DistSquared(CenterA, CenterB);
-		const double RadThresh = ScaledDistThresh + MaxReachA + MaxReachB;
-		if (CenterDistSq > RadThresh*RadThresh)
-		{
-			continue;
-		}
-
-		// Volume query needs shape data scaled to match the already-source-scaled bone positions — scaling
-		// the shape (rather than the bone transform) is what correctly generalizes to fixed/non-animated
-		// nodes like Floor, which never went through the engine's source-scale-with-pivot pass at all.
+		
+		// Volume query needs shape data scaled to match the already-source-scaled bone positions
 		const FRelativeBodyVolumeShape ScaledShapeA{
 			VolShapeA.ShapeType,
 			VolShapeA.Offset*SourceScale,
 			VolShapeA.Rotation,
 			VolShapeA.ScaleSize*SourceScale
 		};
-		FRelativeBodyVolumeShape ScaledShapeB{
+		
+		const FRelativeBodyVolumeShape ScaledShapeB{
 			VolShapeB.ShapeType,
 			VolShapeB.Offset*SourceScale,
 			VolShapeB.Rotation,
 			VolShapeB.ScaleSize*SourceScale
 		};
+		
+		// Handle floor constraints
+		if (bIsFloorConstraint)
+		{
+			// We compute the planar projection and actual gravity-dir constraint as part of special case floor-code in ComputePairConstraints
+			const FVector FloorNormal = FloorOrient.RotateVector(FVector::UpVector);
+			const FVector SurfaceA = FRelativeBodyVolumeHelpers::ComputeSupportPoint(SourceBoneTfmA, ScaledShapeA, -FloorNormal);
+			const FVector PlaneVec = FloorTfm.GetTranslation() - SurfaceA;
+			const FVector PlanePt = SurfaceA + PlaneVec.ProjectOnToNormal(-FloorNormal);
+		
+			// Convert world-space surface points into body-local space — same ComputeBodyTransform/InverseBodyTransform
+			// round-trip, same SourceScale, that ComputePairConstraints will use to expand these points back to world.
+			FRelativeBodyTransform BodyTfmA;
+			FRelativeBodyTransform BodyTfmB;
+			ComputeBodyTransform(BodyTfmA, NodeFrameData[NodeIdxA].SourceOffsetTfm, SourceBoneTfmA, FQuat::Identity, SourceScale);
+			ComputeBodyTransform(BodyTfmB, NodeFrameData[NodeIdxB].SourceOffsetTfm, SourceBoneTfmB, FQuat::Identity, SourceScale);
+
+			PairData.LocalPairPts[2*EdgeIdx+0] = FVector3f(InverseBodyTransform(BodyTfmA, SurfaceA));
+			PairData.LocalPairPts[2*EdgeIdx+1] = FVector3f(InverseBodyTransform(BodyTfmB, PlanePt));
+			continue;
+		}
+
+		// Reject based on max spheres/threshold dist
+		// TODO: Verify how useful this actually is in profiling
+		const FVector CenterA = SourceBoneTfmA.TransformPosition(ScaledShapeA.Offset);
+		const FVector CenterB = SourceBoneTfmB.TransformPosition(ScaledShapeB.Offset);
+		const double MaxReachA = ScaledShapeA.ScaleSize.GetMax();
+		const double MaxReachB = ScaledShapeB.ScaleSize.GetMax();
+		const double CenterDistSq = FVector::DistSquared(CenterA, CenterB);
+		const double RadThresh = ScaledDistThresh + MaxReachA + MaxReachB;
+		if (CenterDistSq > RadThresh*RadThresh)
+		{
+			continue;
+		}
 
 		FVector SurfaceA, SurfaceB, Direction;
 		double Dist = FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta(SurfaceA, SurfaceB, Direction, SourceBoneTfmA, ScaledShapeA, SourceBoneTfmB, ScaledShapeB);
@@ -1487,6 +1548,35 @@ FName FIKRetargetRelativeIKOp::ApplyBodyMap(FName BodyName) const
 	}
 
 	return Settings.BodyMapping[BodyName];
+}
+
+void FIKRetargetRelativeIKOp::VerifyFloorNode(const FRelativeBodyGraphData& GraphData)
+{
+	if (GraphFloorNodeIndex == INDEX_NONE)
+	{
+		return;
+	}
+	
+	FQuat FloorOrient;
+	FVector FloorOffset;
+	GetFloorData(FloorOrient, FloorOffset);
+	if (!VerifyFloorConstraint(FloorOrient))
+	{
+		NodeFrameData[GraphFloorNodeIndex].Weight = 0.0;
+	}
+}
+
+void FIKRetargetRelativeIKOp::GetFloorData(FQuat& OutFloorOrient, FVector& OutFloorOffset) const
+{
+	OutFloorOrient = FloorOrientComp;
+	OutFloorOffset = FloorOffsetComp;
+}
+
+void FIKRetargetRelativeIKOp::UpdateFloorData()
+{
+	// TODO: move this update to animgraph if we need to get comp-world tfm
+	FloorOrientComp = Settings.GroundOrientation;
+	FloorOffsetComp = Settings.GroundOffset;
 }
 
 void FIKRetargetRelativeIKOp::LoadAttribsFromNotifyCache()
@@ -1677,6 +1767,14 @@ void FIKRetargetRelativeIKOp::UpdateDebugInfo(
 	// Direct copy (computed before overlay updates)
 	DebugDrawInfo.PairRetargetInfo = PairSpaces;
 	
+	// Set up floor transforms for making constraint draw
+	FQuat FloorOrient;
+	FVector FloorOffset;
+	GetFloorData(FloorOrient, FloorOffset);
+	
+	const FTransform SourceFloorTfm = BuildFloorTransform(FloorOrient, FloorOffset, SourceScale);
+	const FTransform TargetFloorTfm = BuildFloorTransform(FloorOrient, FloorOffset);
+	
 	// TODO: Allow swapping to solve positions for debugging
 	// Make solve contribution info (deltas) relative to final goal location
 	BuildSolverGoalDebugInfo(
@@ -1696,6 +1794,8 @@ void FIKRetargetRelativeIKOp::UpdateDebugInfo(
 		SourcePose,
 		OutPoseOverlay,
 		Settings.DebugFullRetargetPairBones,
+		SourceFloorTfm,
+		TargetFloorTfm,
 		bUseBakedData);
 
 	// Debug body volume (source/target) info

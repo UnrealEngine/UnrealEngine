@@ -52,6 +52,14 @@ struct FIKRetargetRelativePelvicMotionOpSettings
 	// NOTE: unlike relative ik, these bones are not pinned by the op.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Settings", meta=(ReinitializeOnEdit))
 	TArray<FPinBoneSettings> CheckPropBones;
+	
+	// Generalized ground plane direction (in component-space)
+	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = "Ground Plane")
+	FQuat GroundOrientation = FQuat::Identity;
+	
+	// Generalized ground plane offset from origin (in component-space)
+	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = "Ground Plane")
+	FVector GroundOffset = FVector::ZeroVector;
 
 	// Maximum distance for which prop-floor info is baked
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0.1"))
@@ -213,11 +221,10 @@ private:
 	const FRelativeNodeSettingEntry* GetRuntimeSettingEntry(int32 NodeIdx) const;
 	
 	// Possibly drop weight on floor node if it's upside down
-	void VerifyFloorNode(const FRelativeBodyGraphData& GraphData);
-	// Get generalized floor data
-	void GetFloorData(FVector& OutFloorDir, FVector& OutFloorPoint) const;
-	// Project gravity
-	double GetGravityProjection(FVector& OutGravityDir, const FVector& FloorDir) const;
+    void VerifyFloorNode(const FRelativeBodyGraphData& GraphData);
+    // Get generalized floor data
+    void GetFloorData(FQuat& FloorOrient, FVector& OutFloorOffset) const;
+    void UpdateFloorData();
 	
 	// Apply Source/Target bone mapping
 	FName ApplyBodyMap(FName BodyName) const;
@@ -280,8 +287,6 @@ private:
 	// Are we using baked data
 	bool bUseBakedData = false;
 	bool bValidBakeData = false;
-	// Just store the floor index for easy access
-	int32 FloorNodeIndex = INDEX_NONE;
 	// Baked anim attribute graph/frame data (Loaded from animation annotation)
 	FRelativeBodyGraphData BakeGraphData;
 	FRelativeBodyFrameData BakeFrameData;
@@ -289,6 +294,11 @@ private:
 	FRelativeBodyGraphData RuntimeGraphData;
 	FRelativeBodyFrameData RuntimeFrameData;
 	TArray<FRelativeBodyVolumeData> RuntimeVolumes;
+	
+	// Generalized floor handling
+	int32 GraphFloorNodeIndex = INDEX_NONE;
+	FQuat FloorOrientComp = FQuat::Identity;
+	FVector FloorOffsetComp = FVector::ZeroVector;
 	
 	// Copy-on-Write target data
 	FPoseOverlay TargetPoseOverlay;
@@ -304,6 +314,8 @@ private:
 	TArray<FNodeTargetDeltaData> NodeDeltaData;
 	// Per-frame graph node data (computed at top of ::Run)
 	TArray<FNodeTargetFrameData> NodeFrameData;
+	// Per-frame edge data
+	TArray<FEdgeTargetFrameData> EdgeFrameData;
 	// Per-frame bone constraints
 	TArray<FSolverNodeConstraint> FrameBoneConstraints;
 	

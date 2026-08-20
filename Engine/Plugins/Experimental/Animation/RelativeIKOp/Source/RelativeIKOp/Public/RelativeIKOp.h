@@ -97,6 +97,14 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	// List of bones to pin. Should include all attach bones that may be affected by relative ik bake data 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Attach Bones", meta=(ReinitializeOnEdit, TitleProperty="BoneName"))
 	TArray<FPinBoneSettings> PinPropBones;
+	
+	// Generalized ground plane direction (in component-space)
+	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = "Ground Plane")
+	FQuat GroundOrientation = FQuat::Identity;
+	
+	// Generalized ground plane offset from origin (in component-space)
+	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = "Ground Plane")
+	FVector GroundOffset = FVector::ZeroVector;
 
 	// Maximum distance for which prop-floor info is baked
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Solver Params", meta=(ClampMin = "0.1"))
@@ -360,6 +368,12 @@ private:
 	static void MakeEndEffectorChainPair(TArray<TPair<FName,const FResolvedBoneChain*>>& EffectorChainMap, const FIKRetargetProcessor& Processor, const FIKRetargetRunIKRigOp* ParentRigOp, ERetargetSourceOrTarget SourceOrTarget);
 
 	FName ApplyBodyMap(FName BodyName) const;
+	
+	// Possibly drop weight on floor node if it's upside down
+	void VerifyFloorNode(const FRelativeBodyGraphData& GraphData);
+	// Get generalized floor data
+	void GetFloorData(FQuat& FloorOrient, FVector& OutFloorOffset) const;
+	void UpdateFloorData();
 
 	// TODO: Delete these when we move to anim attribs
 	void LoadAttribsFromNotifyCache();
@@ -488,6 +502,11 @@ private:
 	TArray<FRelativeBodyVolumeData> RuntimeVolumes;
 	// Convenience mapping to pass effector-effector edge weights to real edges per-frame
 	TArray<int32> EffectorEdgeToGraphEdge;
+	
+	// Generalized floor handling
+	int32 GraphFloorNodeIndex = INDEX_NONE;
+	FQuat FloorOrientComp = FQuat::Identity;
+	FVector FloorOffsetComp = FVector::ZeroVector;
 	
 	// TODO: Potentially put this in "PinContainer" similar to targets
 	// Runtime pin components/associated structures

@@ -8,6 +8,13 @@ class FPoseOverlay;
 struct FRelativeBodyGraphData;
 struct FRelativeBodyFrameData;
 
+FTransform BuildFloorTransform(
+	const FQuat& Rotation,
+	const FVector& Translation,
+	double SourceScale = 1.0);
+
+bool VerifyFloorConstraint(const FQuat& FloorNormal);
+
 void ComputePairConstraints(
 	TArray<FSolverNodeConstraint>& OutConstraints,
 	const FRelativeConstraintsContext& SolverContext,

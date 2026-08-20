@@ -15,7 +15,7 @@ void ComputeBodyTransform(
 	FRelativeBodyTransform& OutTransform,
 	const FTransform& BodyOffsetTfm,
 	const FTransform& BoneWorldTfm,
-	const FQuat ApplyDeltaRot,
+	const FQuat& ApplyDeltaRot,
 	const double ApplyScale)
 {
 	const FQuat BodyRot = BodyOffsetTfm.GetRotation();

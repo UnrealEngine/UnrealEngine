@@ -73,6 +73,9 @@ void BuildConstraintDebugInfo(
 	const TArray<FTransform>& SourcePose,
 	const FPoseOverlay& TargetPose,
 	const TArray<FName>& FullRetargetBones,
+	const FTransform SourceFloorTfm,
+	const FTransform TargetFloorTfm,
+	// TODO: Should use runtime edge info instead of bBaked overall setting
 	bool bBakedData);
 
 // Fill constraint pair space (feasibility) info

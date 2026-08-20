@@ -10,6 +10,7 @@
 #include "RelativeBodyAnimAttributes.h"
 #include "RelativeConstraintTypes.h"
 #include "Engine/EngineTypes.h"
+#include "RelativeConstraintSolver.h"
 
 void BuildConstraintDebugInfo(
 	TArray<FDebugConstraintVerts>& OutSourceConstraintVerts,
@@ -20,6 +21,8 @@ void BuildConstraintDebugInfo(
 	const TArray<FTransform>& SourcePose,
 	const FPoseOverlay& TargetPose,
 	const TArray<FName>& FullRetargetBones,
+	const FTransform SourceFloorTfm,
+	const FTransform TargetFloorTfm,
 	bool bBakedData)
 {
 	const int32 NumEdges = GraphData.Edges.Num();
@@ -41,12 +44,14 @@ void BuildConstraintDebugInfo(
 		const int32 SrcBoneIdxB = NodeFrameData[NodeIdxB].SourceSkelIndex;
 		const int32 TgtBoneIdxA = NodeFrameData[NodeIdxA].TargetSkelIndex;
 		const int32 TgtBoneIdxB = NodeFrameData[NodeIdxB].TargetSkelIndex;
+		
+		const FTransform UseSourceFloorTfm = (bBakedData) ? FTransform::Identity : SourceFloorTfm; 
 
 		const FTransform SrcTfmA = SourcePose.IsValidIndex(SrcBoneIdxA) ? SourcePose[SrcBoneIdxA] : FTransform::Identity;
-		const FTransform SrcTfmB = SourcePose.IsValidIndex(SrcBoneIdxB) ? SourcePose[SrcBoneIdxB] : FTransform::Identity;
+		const FTransform SrcTfmB = SourcePose.IsValidIndex(SrcBoneIdxB) ? SourcePose[SrcBoneIdxB] : UseSourceFloorTfm;
 		
 		const FTransform TgtTfmA = TargetPose.IsValidIndex(TgtBoneIdxA) ? TargetPose[TgtBoneIdxA] : FTransform::Identity;
-		const FTransform TgtTfmB = TargetPose.IsValidIndex(TgtBoneIdxB) ? TargetPose[TgtBoneIdxB] : FTransform::Identity;
+		const FTransform TgtTfmB = TargetPose.IsValidIndex(TgtBoneIdxB) ? TargetPose[TgtBoneIdxB] : TargetFloorTfm;
 
 		const bool bNormal = (GraphData.Edges[EdgeIdx].ConstraintType == ERelativeBodyNodeConstraintType::Normal);
 		const bool bFullA = FullRetargetBones.Contains(GraphData.Nodes[NodeIdxA].BoneName);

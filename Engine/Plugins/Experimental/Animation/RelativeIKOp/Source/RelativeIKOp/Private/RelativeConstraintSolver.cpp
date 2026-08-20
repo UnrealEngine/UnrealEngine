@@ -149,6 +149,20 @@ double GetDistanceWeight(EDistanceWeightMode DistanceWeightMode, double Distance
 }
 
 
+FTransform BuildFloorTransform(const FQuat& Rotation, const FVector& Translation, double SourceScale)
+{
+	return FTransform(Rotation, Translation * SourceScale);
+}
+
+bool VerifyFloorConstraint(const FQuat& FloorOrient)
+{
+	// TODO: Probably should do real angle math, but angle causing > 5x seems a reasonable cutoff
+	const double MinFloorProjection = 0.2;
+	const FVector FloorNormal = FloorOrient.RotateVector(FVector::UpVector);
+	const double GravityProj = FVector::DotProduct(FloorNormal, FVector::UpVector);
+	return (GravityProj >= MinFloorProjection);
+}
+
 void ComputePairConstraints(
 	TArray<FSolverNodeConstraint>& OutConstraints,
 	const FRelativeConstraintsContext& SolverContext,
@@ -156,6 +170,16 @@ void ComputePairConstraints(
 	double SourceScale)
 {
 	const double InvSourceScale = (ConstraintParams.bIgnoreSourceScale) ? 1.0 / SourceScale : 1.0;
+	
+	// These are convenience settings so just have it available everywhere
+	const FVector UpDir = FVector::UpVector;
+	// Dynamic floor passed as part of constraint params
+	const FQuat FloorOrient = ConstraintParams.FloorOrientation;
+	const FVector FloorOffset = ConstraintParams.FloorOffset;
+	
+	// Per-edge (baked/runtime) decide on source tfm, target always uses dynamic floor
+	const FTransform SourceFloorTfm = BuildFloorTransform(FloorOrient, FloorOffset, SourceScale);
+	const FTransform TargetFloorTfm = BuildFloorTransform(FloorOrient, FloorOffset);
 	
 	// Convenience accessors
 	const TArray<FRelativeBodyPairData>& Edges = SolverContext.GraphData.Edges;
@@ -217,9 +241,14 @@ void ComputePairConstraints(
 			continue;
 		}
 		
+		// TODO: Currently assume all "invalid" bone indices imply floor constraint
+		bool bBakedEdge = SolverContext.EdgeData[EdgeIdx].bIsBaked;
+		bool bRuntimeFloor = bIsFloorConstraint && !bBakedEdge;
+		const FTransform SourceComputedTfm = (bRuntimeFloor) ? SourceFloorTfm : FTransform::Identity;
+		
 		// Get valid transforms for bones (can have "global" bone => identity transform)
 		const FTransform SourceBoneTfmA = SourcePose.IsValidIndex(SourceBoneIdxA) ? SourcePose[SourceBoneIdxA] : FTransform::Identity;
-		const FTransform SourceBoneTfmB = SourcePose.IsValidIndex(SourceBoneIdxB) ? SourcePose[SourceBoneIdxB] : FTransform::Identity;
+		const FTransform SourceBoneTfmB = SourcePose.IsValidIndex(SourceBoneIdxB) ? SourcePose[SourceBoneIdxB] : SourceComputedTfm;
 		
 		int32 TargetBoneIdxA = NodeDataA.TargetSkelIndex;
 		int32 TargetBoneIdxB = NodeDataB.TargetSkelIndex;
@@ -234,11 +263,12 @@ void ComputePairConstraints(
 		
 		// TODO: Properly handle constraint types here
 		ERelativeBodyNodeConstraintType ConstraintType = Edges[EdgeIdx].ConstraintType;
-		FVector PlaneNormalB = FVector(Edges[EdgeIdx].PlaneNormal);
+		// Floor constraints should always end up being FVector::UpVector in "bone" space
+		const FVector PlaneNormalB = FVector(Edges[EdgeIdx].PlaneNormal);
 		
 		const TArray<FTransform>& TargetPose = TargetPoseOverlay.GetBasePose();
 		const FTransform TargetBoneTfmA = TargetPose.IsValidIndex(TargetBoneIdxA) ? TargetPoseOverlay[TargetBoneIdxA] : FTransform::Identity;
-		const FTransform TargetBoneTfmB = TargetPose.IsValidIndex(TargetBoneIdxB) ? TargetPoseOverlay[TargetBoneIdxB] : FTransform::Identity;
+		const FTransform TargetBoneTfmB = TargetPose.IsValidIndex(TargetBoneIdxB) ? TargetPoseOverlay[TargetBoneIdxB] : TargetFloorTfm;
 		
 		// Compute source transforms and source-space vertex distance
 		const FVector3f& NodeLocalPosA = SolverContext.BodyData.LocalPairPts[2*EdgeIdx+0];
@@ -300,7 +330,9 @@ void ComputePairConstraints(
 			
 			if (ConstraintType == ERelativeBodyNodeConstraintType::Normal)
 			{
-				SourceVertDist = SourceNormDist;
+				// Scale floor constraints up by ground/gravity projection
+				const double GravityProj = FVector::DotProduct(SourceCompNormB, UpDir);
+				SourceVertDist = (bIsFloorConstraint) ? (SourceNormDist / GravityProj) : SourceNormDist;
 			}
 			// TODO: clean up and handle InPlane constraints (possibly soft InPlane/Normal combo)
 			// else if (ConstraintType == ERelativeIKNodeConstraintType::InPlane)
@@ -335,27 +367,35 @@ void ComputePairConstraints(
 			double TargetOffsetDist = (SourceVertDist - TargetNormDist);
 			TargetOffsetVec = TargetOffsetDist * TargetCompNormB;
 			
+			// This is a bit of a cheat, but we know the actual floor constraint will be pointed up
+			const FVector RadialDir = (bIsFloorConstraint) ? UpDir : TargetCompNormB;
+			
 			FVector FullRadialA = TargetVertPosA_A - TargetBonePos_A;
 			FVector FullRadialB = TargetVertPosB_B - TargetBonePos_B;
-			TargetRadialA = FullRadialA.ProjectOnToNormal(-TargetCompNormB);
-			TargetRadialB = FullRadialB.ProjectOnToNormal(TargetCompNormB);
+			TargetRadialA = FullRadialA.ProjectOnToNormal(RadialDir);
+			TargetRadialB = FullRadialB.ProjectOnToNormal(RadialDir);
 			
 			// TODO: Need to actually form orthonormal basis (probably at bake-time) and properly compute weighting diagonal
 			// For now can just use comp-sqr because we are only using global plane constraints (e.g. [0,0,1])
-			WeightMultiplier = TargetCompNormB * TargetCompNormB;
+			WeightMultiplier = RadialDir * RadialDir;
 			if (bIsFloorConstraint)
 			{
+				// Compute distance to plane projection then scale up by gravity projection
+				const double GravityProj = FVector::DotProduct(TargetCompNormB, UpDir);
+				const double TargetFloorNormDist = FVector::DotProduct(TargetDistVec, -TargetCompNormB) / GravityProj;	
+				const double FloorOffsetDist = (SourceVertDist - TargetFloorNormDist);
+				
 				// Use FloorThreshold Instead
 				SourceWeight = GetDistanceWeight(ConstraintParams.DistanceMode, ScaledSourceVertDist, ConstraintParams.FloorThreshold, ConstraintParams.DistHalfPointLambda);
 				// Compute floor threshold from actual threshold * scaled half-point lambda
 				// TODO: Consider implications of this heuristic
 				const double ActualFloorThreshold = ConstraintParams.DistHalfPointLambda * ConstraintParams.FloorThreshold;
 				// Offset vector (A -> Floor(B)) solver tries to get this offset -> 0
-				double TargetFloorOffset = FMath::Max(-TargetNormDist, -ActualFloorThreshold);
+				double TargetFloorOffset = FMath::Max(-TargetFloorNormDist, -ActualFloorThreshold);
 				// TODO: See above note (should all planar projections be left +/-)?
 				// Recompute source projection here (makes sure source weight is large for below-floor points)
 				double TargetWeight = GetDistanceWeight(ConstraintParams.DistanceMode, -TargetFloorOffset, ActualFloorThreshold, ConstraintParams.DistHalfPointLambda);
-				TargetOffsetVec = FMath::Lerp(TargetFloorOffset, TargetOffsetDist, SourceWeight) * TargetCompNormB;
+				TargetOffsetVec = FMath::Lerp(TargetFloorOffset, FloorOffsetDist, SourceWeight) * UpDir;
 				Weight = ConstraintParams.FloorConstraintAmplifier * FMath::Lerp(TargetWeight, 1.0, SourceWeight);
 			}
 		}
@@ -437,11 +477,32 @@ void ComputePairConstraints(
 			
 			if (bNormalConstraint)
 			{
-				FVector SourceCompNormBDbg = ApplyBodyTransformNormal(SourceTfmB, PlaneNormalB);
-				FVector TargetCompNormBDbg = ApplyBodyTransformNormal(TargetTfmB, PlaneNormalB);
+				const FVector SourceCompNormBDbg = ApplyBodyTransformNormal(SourceTfmB, PlaneNormalB);
+				const FVector TargetCompNormBDbg = ApplyBodyTransformNormal(TargetTfmB, PlaneNormalB);
 				
-				FVector DbgSourceProjB_B = SourceVertCompPosA + SourceDistVec.ProjectOnToNormal(-SourceCompNormBDbg);
-				FVector DbgTargetProjB_B = TargetVertPosA_A + TargetDistVec.ProjectOnToNormal(-TargetCompNormBDbg);
+				const double SourceNormDistB = FVector::DotProduct(SourceDistVec, -SourceCompNormBDbg);
+				const double TargetNormDistB = FVector::DotProduct(TargetDistVec, -TargetCompNormBDbg);
+				
+				FVector ApplySourceDir = -SourceCompNormBDbg;
+				FVector ApplyTargetDir = -TargetCompNormBDbg;
+				
+				double ApplySourceDist = SourceNormDistB;
+				double ApplyTargetDist = TargetNormDistB;
+				
+				if (bIsFloorConstraint)
+				{
+					const double GravitySourceProj = FVector::DotProduct(SourceCompNormBDbg, UpDir);
+					const double GravityTargetProj = FVector::DotProduct(TargetCompNormBDbg, UpDir);
+					
+					ApplySourceDir = -UpDir;
+					ApplyTargetDir = -UpDir;
+					
+					ApplySourceDist = SourceNormDistB / GravitySourceProj;
+					ApplyTargetDist = TargetNormDistB / GravityTargetProj;
+				}
+				
+				const FVector DbgSourceProjB_B = SourceVertCompPosA + ApplySourceDir * ApplySourceDist;
+				const FVector DbgTargetProjB_B = TargetVertPosA_A + ApplyTargetDir * ApplyTargetDist;
 
 				DbgSourceB_B = SourceBoneTfmB.InverseTransformPosition(DbgSourceProjB_B);
 				DbgTargetB_B = TargetBoneTfmB.InverseTransformPosition(DbgTargetProjB_B);

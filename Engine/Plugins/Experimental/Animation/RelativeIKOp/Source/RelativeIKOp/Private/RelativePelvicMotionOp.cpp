@@ -146,13 +146,15 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 	// Reset Frame bone constraints
 	FrameBoneConstraints.Reset();
 	
+	UpdateFloorData();
+	
 	// Initialize per-frame node data
 	SetupNodeFrameData(GraphData, InProcessor, InSourceGlobalPose, TargetPoseOverlay);
 	// Initialize (if reset) cross-frame node delta data
 	SetupNodeDeltaData(GraphData, InSourceGlobalPose);
 	
 	// Drop floor node edges if floor is flipped relative to gravity
-	VerifyFloorNode(GraphData);;
+	VerifyFloorNode(GraphData);
 	
 	// Initialize targets (movable nodes)
 	SetupRelativePelvicTarget(GraphData, InProcessor, TargetPelvisIdx);
@@ -174,8 +176,9 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 		ComputeRuntimePairData(RuntimeFrameData, GraphData, InSourceGlobalPose, SourceScale);
 	}
 	
-	// Need a real lvalue for edge data even though it's not really used
-	TArray<FEdgeTargetFrameData> EdgeData;
+	FQuat FloorOrient;
+	FVector FloorOffset;
+	GetFloorData(FloorOrient, FloorOffset);
 	
 	// Setup context for constraint computations/solver
 	FRelativeConstraintsContext SolverContext = {
@@ -185,7 +188,7 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 		FrameData,
 		NodeTargetContainer,
 		NodeFrameData,
-		EdgeData,
+		EdgeFrameData,
 		NodeDeltaData
 	};
 	
@@ -199,7 +202,9 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 		Settings.FloorThreshold,
 		Settings.FloorConstraintScalar,
 		0.0,
-		0.5
+		0.5,
+		FloorOrient,
+		FloorOffset
 	};
 	
 	// Compute retarget local space pairs
@@ -415,6 +420,8 @@ void FIKRetargetRelativePelvicMotionOp::InitializeRuntimeGraph(const FIKRetarget
 	}
 	
 	// Add special "Floor" node
+	const int32 FloorNodeIdx = RelNodes.Num();
+	const int32 FloorOffsetIdx = 0;
 	RelNodes.Add({
 		FName("Floor"),
 		FTransform::Identity,
@@ -423,10 +430,10 @@ void FIKRetargetRelativePelvicMotionOp::InitializeRuntimeGraph(const FIKRetarget
 		false
 	});
 	
-	const int32 FloorNodeIdx = RelNodes.Num() - 1;
-	for (int32 TrackingNodeIdx = 0; TrackingNodeIdx < NumTracking; ++TrackingNodeIdx)
+	for (int32 TrackingIdx = 0; TrackingIdx < NumTracking; ++TrackingIdx)
 	{
-		RelEdgeNodes.Add({static_cast<int8>(TrackingNodeIdx), true});
+		int32 NodeIdxA = TrackingIdx + FloorOffsetIdx;
+		RelEdgeNodes.Add({static_cast<int8>(NodeIdxA), true});
 		RelEdgeNodes.Add({static_cast<int8>(FloorNodeIdx), false});
 		RelEdges.Add({ERelativeBodyNodeConstraintType::Normal, FVector3f::UpVector});
 	}
@@ -517,7 +524,7 @@ void FIKRetargetRelativePelvicMotionOp::SetupNodeFrameData(
 	GlobalIndicatorIndex = FMath::Max(SourceSkel.BoneNames.Num(), TargetSkel.BoneNames.Num());
 	
 	const int32 NumNodes = GraphData.Nodes.Num();
-	FloorNodeIndex = INDEX_NONE;
+	GraphFloorNodeIndex = INDEX_NONE;
 	NodeFrameData.Init({}, NumNodes);
 	
 	// Setup node runtime data
@@ -525,7 +532,7 @@ void FIKRetargetRelativePelvicMotionOp::SetupNodeFrameData(
 	{
 		// TODO: More general special (global) bone handling
 		FName TargetBoneName = NAME_None;
-		bool bGlobalBone = GraphData.Nodes[NodeIdx].BoneName == FName("Floor"); 
+		bool bGlobalBone = GraphData.Nodes[NodeIdx].BoneName == FName("Floor");
 		if (!bGlobalBone)
 		{
 			// Standard bone/mapping handling (get indices in source/target skel)
@@ -599,7 +606,7 @@ void FIKRetargetRelativePelvicMotionOp::SetupNodeFrameData(
 		else
 		{
 			// Special "global" bone, always > Source/Target skel bones length
-			FloorNodeIndex = NodeIdx;
+			GraphFloorNodeIndex = NodeIdx;
 			NodeFrameData[NodeIdx].SourceSkelIndex = GlobalIndicatorIndex;
 			NodeFrameData[NodeIdx].TargetSkelIndex = GlobalIndicatorIndex;
 		}
@@ -612,6 +619,13 @@ void FIKRetargetRelativePelvicMotionOp::SetupNodeFrameData(
 		}
 		NodeFrameData[NodeIdx].bAccumulateDelta = false;
 		NodeFrameData[NodeIdx].bIsDamped = false;
+	}
+	
+	// Setup plane edges special handling for floor (runtime vs. bake cases)
+	EdgeFrameData.Init({}, GraphData.Edges.Num());
+	for (int32 EdgeIdx=0; EdgeIdx < GraphData.Edges.Num(); ++EdgeIdx)
+	{
+		EdgeFrameData[EdgeIdx].bIsBaked = bUseBakedData;
 	}
 }
 
@@ -685,16 +699,23 @@ void FIKRetargetRelativePelvicMotionOp::ComputeRuntimePairData(FRelativeBodyFram
 	const int32 NumEdgeNodes = GraphData.EdgeNodes.Num();
 	PairData.LocalPairPts.Init(FVector3f::ZeroVector, NumEdgeNodes);
 	
-	if (FloorNodeIndex == INDEX_NONE)
+	// Skip computations if we don't have a floor node in graph
+	if (GraphFloorNodeIndex == INDEX_NONE)
 	{
 		return;
 	}
 	
-	FVector GravityDir;
-	FVector FloorDir;
-	FVector FloorPt;
-	GetFloorData(FloorDir, FloorPt);
-	const double GravityProj = GetGravityProjection(GravityDir, FloorDir);
+	// TODO: We can check this later (per-edge) if we want to support non-floor runtime edges
+	if (FMath::IsNearlyZero(NodeFrameData[GraphFloorNodeIndex].Weight))
+	{
+		return;
+	}
+	
+	FQuat FloorOrient;
+	FVector FloorOffset;
+	GetFloorData(FloorOrient, FloorOffset);
+	// TODO: May also need to handle scale-pivot cases
+	const FTransform FloorTfm = BuildFloorTransform(FloorOrient, FloorOffset, SourceScale);
 	
 	for (int32 EdgeIdx = 0; EdgeIdx < NumEdges; ++EdgeIdx)
 	{
@@ -707,7 +728,7 @@ void FIKRetargetRelativePelvicMotionOp::ComputeRuntimePairData(FRelativeBodyFram
 		const int32 NodeIdxB = GraphData.EdgeNodes[2*EdgeIdx+1].NodeIndex;
 		
 		// TODO: Potentially could support non-floor runtime edges
-		if (NodeIdxB != FloorNodeIndex)
+		if (NodeIdxB != GraphFloorNodeIndex)
 		{
 			continue;
 		}
@@ -739,19 +760,21 @@ void FIKRetargetRelativePelvicMotionOp::ComputeRuntimePairData(FRelativeBodyFram
 			VolShapeA.ScaleSize*SourceScale
 		};
 		
-		const FVector SurfaceA = FRelativeBodyVolumeHelpers::ComputeSupportPoint(SourceBoneTfmA, ScaledShapeA, -FloorDir);
-		const FVector PlaneVec = SurfaceA - FloorPt;
-		const double t = FVector::DotProduct(PlaneVec, FloorDir) / GravityProj;
-		
-		const FVector PlanePt = SurfaceA + t * GravityDir;
+		// We compute the planar projection and actual gravity-dir constraint as part of special case floor-code in ComputePairConstraints
+		const FVector FloorNormal = FloorOrient.RotateVector(FVector::UpVector);
+		const FVector SurfaceA = FRelativeBodyVolumeHelpers::ComputeSupportPoint(SourceBoneTfmA, ScaledShapeA, -FloorNormal);
+		const FVector PlaneVec = FloorTfm.GetTranslation() - SurfaceA;
+		const FVector PlanePt = SurfaceA + PlaneVec.ProjectOnToNormal(-FloorNormal);
 		
 		// Convert world-space surface points into body-local space — same ComputeBodyTransform/InverseBodyTransform
 		// round-trip, same SourceScale, that ComputePairConstraints will use to expand these points back to world.
 		FRelativeBodyTransform BodyTfmA;
+		FRelativeBodyTransform BodyTfmB;
 		ComputeBodyTransform(BodyTfmA, NodeFrameData[NodeIdxA].SourceOffsetTfm, SourceBoneTfmA, FQuat::Identity, SourceScale);
+		ComputeBodyTransform(BodyTfmB, NodeFrameData[NodeIdxB].SourceOffsetTfm, FloorTfm, FQuat::Identity, SourceScale);
 
 		PairData.LocalPairPts[2*EdgeIdx+0] = FVector3f(InverseBodyTransform(BodyTfmA, SurfaceA));
-		PairData.LocalPairPts[2*EdgeIdx+1] = FVector3f(PlanePt);
+		PairData.LocalPairPts[2*EdgeIdx+1] = FVector3f(InverseBodyTransform(BodyTfmB, PlanePt));
 	}
 }
 
@@ -759,6 +782,7 @@ void FIKRetargetRelativePelvicMotionOp::ApplyNodeWeights(const FRelativeBodyGrap
 {
 	for (int32 EdgeIdx=0; EdgeIdx < GraphData.Edges.Num(); ++EdgeIdx)
 	{
+		// TODO: Should we not bother with this (or always set inactive weight to zero)?
 		if (!NodeTargetContainer.IsEdgeActive(EdgeIdx))
 		{
 			continue;
@@ -790,35 +814,31 @@ const FRelativeNodeSettingEntry* FIKRetargetRelativePelvicMotionOp::GetRuntimeSe
 
 void FIKRetargetRelativePelvicMotionOp::VerifyFloorNode(const FRelativeBodyGraphData& GraphData)
 {
-	FVector GravityDir;
-	FVector FloorDir;
-	FVector FloorPt;
-	
-	if (FloorNodeIndex == INDEX_NONE)
+	if (GraphFloorNodeIndex == INDEX_NONE)
 	{
 		return;
 	}
 	
-	GetFloorData(FloorDir, FloorPt);
-	const double GravityProj = GetGravityProjection(GravityDir, FloorDir);
-	
-	// Generalized floor dir can be parallel/upside-down don't make a constraint if it is drop our constraints
-	if (GravityProj < 0.0 || FMath::IsNearlyZero(GravityProj))
+	FQuat FloorOrient;
+	FVector FloorOffset;
+	GetFloorData(FloorOrient, FloorOffset);
+	if (!VerifyFloorConstraint(FloorOrient))
 	{
-		NodeFrameData[FloorNodeIndex].Weight = 0.0;
+		NodeFrameData[GraphFloorNodeIndex].Weight = 0.0;
 	}
 }
 
-void FIKRetargetRelativePelvicMotionOp::GetFloorData(FVector& OutFloorDir, FVector& OutFloorPoint) const
+void FIKRetargetRelativePelvicMotionOp::GetFloorData(FQuat& OutFloorOrient, FVector& OutFloorOffset) const
 {
-	OutFloorDir = FVector::UpVector;
-	OutFloorPoint = FVector::ZeroVector;
+	OutFloorOrient = FloorOrientComp;
+	OutFloorOffset = FloorOffsetComp;
 }
 
-double FIKRetargetRelativePelvicMotionOp::GetGravityProjection(FVector& OutGravityDir, const FVector& FloorDir) const
+void FIKRetargetRelativePelvicMotionOp::UpdateFloorData()
 {
-	OutGravityDir = -FVector::UpVector;
-	return -FVector::DotProduct(OutGravityDir, FloorDir);;
+	// TODO: move this update to animgraph if we need to get comp-world tfm
+	FloorOrientComp = Settings.GroundOrientation;
+	FloorOffsetComp = Settings.GroundOffset;
 }
 
 
@@ -962,6 +982,14 @@ void FIKRetargetRelativePelvicMotionOp::UpdateDebugInfo(
 
 	// Direct copy (computed before overlay updates)
 	DebugDrawInfo.PairRetargetInfo = PairSpaces;
+	
+	// Set up floor transforms for making constraint draw
+	FQuat FloorOrient;
+	FVector FloorOffset;
+	GetFloorData(FloorOrient, FloorOffset);
+	
+	const FTransform SourceFloorTfm = BuildFloorTransform(FloorOrient, FloorOffset, SourceScale);
+	const FTransform TargetFloorTfm = BuildFloorTransform(FloorOrient, FloorOffset);
 
 	// Make solve contribution info (deltas) relative to final goal location
 	BuildSolverGoalDebugInfo(
@@ -982,6 +1010,8 @@ void FIKRetargetRelativePelvicMotionOp::UpdateDebugInfo(
 		SourcePose,
 		OutPoseOverlay,
 		Settings.DebugFullRetargetPairBones,
+		SourceFloorTfm,
+		TargetFloorTfm,
 		bUseBakedData);
 
 	// Debug body volume (source/target) info
