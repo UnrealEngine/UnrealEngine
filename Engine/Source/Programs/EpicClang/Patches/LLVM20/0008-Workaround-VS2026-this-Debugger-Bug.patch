@@ -1,4 +1,4 @@
-Subject: Workaround VS2026 Debugger Bug
+Subject: Workaround VS2026 'this' Debugger Bug
 
 Clang describes a local only with an S_LOCAL and the ranged S_DEFRANGE_*
 records that follow it. MSVC also emits an unranged record, which carries no
@@ -15,7 +15,6 @@ build, gets S_REGISTER: MSVC instead names the ABI parameter home slot even
 when the code never writes it, and naming the register describes the value
 truthfully. The ranged records stay authoritative for where the variable
 lives at a given program counter.
-
 ---
  llvm/lib/CodeGen/AsmPrinter/CodeViewDebug.cpp | 59 +++++++++++++++++
  llvm/test/DebugInfo/COFF/regrel-locals.ll     | 66 +++++++++++++++++++
