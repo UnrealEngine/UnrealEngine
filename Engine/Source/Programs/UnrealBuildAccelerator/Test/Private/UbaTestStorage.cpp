@@ -415,6 +415,74 @@ namespace uba
 		return true;
 	}
 
+	UBA_TEST(Storage, RemoteFetchUncompressedFromCompressedServer)
+	{
+		auto& logWriter = logger.m_writer;
+		NetworkBackendTcp serverTcp(logWriter, TC("ServerTcp"));
+		NetworkBackendTcp storeTcp(logWriter, TC("StoreTcp"));
+		NetworkBackendTcp fetchTcp(logWriter, TC("FetchTcp"));
+
+		bool ctorSuccess = true;
+		NetworkServer server(ctorSuccess, logWriter);
+		NetworkClient storeClient(ctorSuccess, logWriter);
+		NetworkClient fetchClient(ctorSuccess, logWriter);
+		auto dg = MakeGuard([&]() { storeClient.Disconnect(); fetchClient.Disconnect(); });
+
+		StringBuffer<> rootDir;
+		rootDir.Append(testRootDir).Append(TCV("UbaRemoteFetchUncompressed"));
+		CHECK_TRUE(DeleteAllFiles(logger, rootDir.data));
+
+		StorageServerCreateInfo storageServerInfo(server, rootDir.data, logWriter);
+		storageServerInfo.casCapacityBytes = 1024ull * 1024 * 1024;
+		storageServerInfo.storeCompressed = true;
+		StorageServer storageServer(storageServerInfo);
+		auto sg = MakeGuard([&]() { server.DisconnectClients(); });
+
+		StringBuffer<> storeRoot(rootDir);
+		storeRoot.Append(TCV("StoreClient"));
+		StorageClientCreateInfo storeStorageInfo(storeClient, storeRoot.data);
+		StorageClient storeStorage(storeStorageInfo);
+		storeStorage.Start();
+		CHECK_TRUE(storeStorage.LoadCasTable(true));
+
+		StringBuffer<> fetchRoot(rootDir);
+		fetchRoot.Append(TCV("FetchClient"));
+		StorageClientCreateInfo fetchStorageInfo(fetchClient, fetchRoot.data);
+		StorageClient fetchStorage(fetchStorageInfo);
+		fetchStorage.Start();
+		CHECK_TRUE(fetchStorage.LoadCasTable(true));
+
+		CHECK_TRUEF(server.StartListen(serverTcp, 1234), TC("Failed to listen"));
+		Sleep(100);
+		CHECK_TRUEF(storeClient.Connect(storeTcp, TC("127.0.0.1"), 1234), TC("Failed to connect store client"));
+		CHECK_TRUEF(fetchClient.Connect(fetchTcp, TC("127.0.0.1"), 1234), TC("Failed to connect fetch client"));
+
+		storeRoot.EnsureEndsWithSlash();
+		StringBuffer<> sourceFile(storeRoot);
+		sourceFile.Append(TCV("UbaTestFile.obj"));
+		{
+			FileAccessor file(logger, sourceFile.data);
+			CHECK_TRUEF(file.CreateWrite(), TC("Failed to create source file"));
+			const u8 contents[] = { 'R', 'A', 'D', 'O', 'B', 'J' };
+			CHECK_TRUE(file.Write(contents, sizeof(contents)));
+			CHECK_TRUE(file.Close());
+		}
+
+		CasKey casKey;
+		bool storeCompressed = false;
+		CHECK_TRUEF(storeStorage.StoreCasFileClient(casKey, ToStringKeyLower(sourceFile), sourceFile.data, SharedMemoryHandle{}, 0, 0, TC("UbaTestFile.obj"), false, storeCompressed), TC("Failed to store source file"));
+		CHECK_TRUE(!IsCompressed(casKey));
+
+		Storage::RetrieveResult result;
+		CHECK_TRUEF(fetchStorage.RetrieveCasFile(result, casKey, StringKeyZero, TC("KnownInput")), TC("Failed to retrieve uncompressed CAS from compressed server"));
+		CHECK_TRUE(result.casKey == casKey);
+
+		StringBuffer<> retrievedFile;
+		fetchStorage.GetCasFileName(retrievedFile, result.casKey);
+		CHECK_TRUEF(FilesEqual(logger, sourceFile.data, retrievedFile.data), TC("Retrieved CAS content differs from source"));
+		return true;
+	}
+
 	UBA_TEST(Storage, RemoteFetch)
 	{
 		auto& logWriter = logger.m_writer;

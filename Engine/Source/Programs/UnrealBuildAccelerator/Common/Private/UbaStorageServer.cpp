@@ -629,7 +629,8 @@ namespace uba
 				todoRemoveMe(2);
 
 				u64 start = GetTime();
-				casKey = reader.ReadCasKey();
+				CasKey requestedCasKey = reader.ReadCasKey();
+				casKey = requestedCasKey;
 				StringKey keyHint = {};
 				if (connectionInfo.GetStorageVersion() >= 5)
 					keyHint = reader.ReadStringKey();
@@ -647,13 +648,14 @@ namespace uba
 
 				workContext.tracker.AddHint(logHint.GetFileName());
 
-				casKey = AsCompressed(casKey, m_storeCompressed);
+				const CasKey preferredCasKey = AsCompressed(requestedCasKey, m_storeCompressed);
+				casKey = preferredCasKey;
 
 				bool detailedTrace = m_traceFetch;
 				if (detailedTrace)
-					m_trace->FileFetchBegin(connectionInfo.GetId(), casKey, logHint);
+					m_trace->FileFetchBegin(connectionInfo.GetId(), preferredCasKey, logHint);
 
-				auto traceFetchGuard = MakeGuard([&](){ if (detailedTrace) m_trace->FileFetchEnd(connectionInfo.GetId(), casKey); });
+				auto traceFetchGuard = MakeGuard([&](){ if (detailedTrace) m_trace->FileFetchEnd(connectionInfo.GetId(), preferredCasKey); });
 
 
 				CasEntry* casEntryPtr = nullptr;
@@ -662,6 +664,14 @@ namespace uba
 				{
 					UBA_SET_CURRENT_THREAD_WORK("FetchBegin.HasCasFile");
 					has = HasCasFile(casKey, &casEntryPtr, false, allowFail); // HasCasFile writes deferred cas entries if in queue. Also increase CasEntry refcount
+					// RAD objects are deliberately uploaded uncompressed even when the server prefers compressed CAS files.
+					if (!has && casKey != requestedCasKey)
+					{
+						casKey = requestedCasKey;
+						has = HasCasFile(casKey, &casEntryPtr, false, allowFail);
+						if (!has)
+							casKey = preferredCasKey;
+					}
 				}
 
 				todoRemoveMe(3);
@@ -845,9 +855,9 @@ namespace uba
 				todoRemoveMe(7);
 
 				if (detailedTrace)
-					m_trace->FileFetchSize(connectionInfo.GetId(), casKey, fileSize);
+					m_trace->FileFetchSize(connectionInfo.GetId(), preferredCasKey, fileSize);
 				else if (m_trace)
-					m_trace->FileFetchLight(connectionInfo.GetId(), casKey, fileSize);
+					m_trace->FileFetchLight(connectionInfo.GetId(), preferredCasKey, fileSize);
 
 				u64 left = fileSize;
 
@@ -855,7 +865,7 @@ namespace uba
 				*fetchId = 0;
 				writer.Write7BitEncoded(fileSize);
 				u8 flags = 0;
-				flags |= u8(m_storeCompressed) << 0;
+				flags |= u8(IsCompressed(casKey)) << 0;
 				flags |= u8(m_traceFetch)    << 1;
 				writer.WriteByte(flags);
 
@@ -906,7 +916,7 @@ namespace uba
 				todoRemoveMe(9);
 
 				u64 actualSize = fileSize;
-				if (m_storeCompressed)
+				if (IsCompressed(casKey))
 					actualSize = *(u64*)writeBuffer;
 
 				StorageStats& stats = Stats();
