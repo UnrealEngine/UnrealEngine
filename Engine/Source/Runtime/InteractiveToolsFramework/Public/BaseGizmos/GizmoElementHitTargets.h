@@ -115,6 +115,12 @@ public:
 public:
 	INTERACTIVETOOLSFRAMEWORK_API virtual FInputRayHit IsHit(const FInputDeviceRay& ClickPos) const override;
 
+	/**
+	 * Finds the point on the part identified by InPartIdentifier that is closest to the given world ray.
+	 * @return unset if the part was not found, is not currently hittable, or has no closest-point implementation.
+	 */
+	INTERACTIVETOOLSFRAMEWORK_API virtual TOptional<FVector> GetClosestPointOnPart(const FRay& InWorldRay, uint32 InPartIdentifier) const;
+
 	INTERACTIVETOOLSFRAMEWORK_API virtual void UpdateHoverState(bool bHovering, uint32 PartIdentifier) override;
 
 	INTERACTIVETOOLSFRAMEWORK_API virtual void UpdateHoverState(bool bHovering, uint32 PartIdentifier, bool bInAllowMultipleElements);

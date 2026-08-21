@@ -5,6 +5,7 @@
 #include "Algo/ForEach.h"
 #include "BaseGizmos/GizmoMath.h"
 #include "BaseGizmos/GizmoRenderingUtil.h"
+#include "Distance/DistRay3Segment3.h"
 #include "DynamicMeshBuilder.h"
 #include "GizmoPrivateUtil.h"
 #include "InputState.h"
@@ -274,6 +275,31 @@ FInputRayHit UGizmoElementCylinder::LineTrace(const UGizmoViewContext* ViewConte
 	}
 
 	return FInputRayHit();
+}
+
+TOptional<UGizmoElementBase::FClosestPointOutput> UGizmoElementCylinder::GetClosestPointToRay(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FRay& Ray, uint32 InPartIdFilter)
+{
+	if (InPartIdFilter != MatchAnyPartIdentifier && PartIdentifier != InPartIdFilter)
+	{
+		return {};
+	}
+
+	FLineTraceTraversalState CurrentLineTraceState(LineTraceState);
+	if (!UpdateLineTraceState(ViewContext, Base, CurrentLineTraceState))
+	{
+		return {};
+	}
+
+	// UpdateLineTraceState has already moved the state's origin to Base, so the axis runs from the local origin
+	// to Direction * Height. Returning a point on the axis rather than on the cylinder's surface keeps the
+	// result inside the hit volume for any view direction.
+	const FVector WorldStart = CurrentLineTraceState.LocalToWorldTransform.GetLocation();
+	const FVector WorldEnd = CurrentLineTraceState.LocalToWorldTransform.TransformPosition(Direction * Height);
+
+	UE::Geometry::TDistRay3Segment3<double> AxisDistance(Ray, UE::Geometry::FSegment3d(WorldStart, WorldEnd));
+	AxisDistance.ComputeResult();
+
+	return FClosestPointOutput(AxisDistance.SegmentClosestPoint, Ray, PartIdentifier);
 }
 
 void UGizmoElementCylinder::SetBase(const FVector& InBase)

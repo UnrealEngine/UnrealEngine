@@ -555,6 +555,21 @@ public:
 		return IndirectManipulationButton;
 	}
 
+	/**
+	 * Finds the position in the viewport at which the given part is closest to InViewportPosition.
+	 * @return unset if the part was not found, is not currently hittable, or has no closest-point implementation.
+	 */
+	UE_API virtual TOptional<FVector2D> GetClosestPointOnPartInViewport(ETransformGizmoPartIdentifier InPartId, const FVector2D& InViewportPosition) const;
+
+	/**
+	 * World-space variant of GetClosestPointOnPartInViewport, which returns the world-space point instead.
+	 * @see GetClosestPointOnPartInViewport
+	 */
+	UE_API virtual TOptional<FVector> GetClosestPointOnPart(ETransformGizmoPartIdentifier InPartId, const FVector2D& InViewportPosition) const;
+
+	/** Returns the gizmo's origin projected into the viewport, in unscaled viewport pixels. */
+	UE_API TOptional<FVector2D> GetOriginPositionInViewport() const;
+
 public:
 
 	/** The active target object for the Gizmo */

@@ -5,6 +5,7 @@
 #include "Algo/ForEach.h"
 #include "DynamicMeshBuilder.h"
 #include "Materials/MaterialInterface.h"
+#include "Math/Ray.h"
 #include "PrimitiveDrawInterface.h"
 #include "SceneManagement.h"
 #include "SceneView.h"
@@ -622,6 +623,68 @@ void GizmoMath::ClosetPointOnCircle(
 	}
 }
 
+
+FVector GizmoMath::ClosestPointOnArcToRay(
+	const UE::Geometry::FCircle3d& InCircle,
+	double StartAngleRad, double EndAngleRad,
+	const FRay& Ray)
+{
+	// The coarse sweep resolution and refinement step count are fixed so that this query is deterministic.
+	// 64 samples over the swept range is dense enough to bracket the minimum for the arcs used by gizmo
+	// handles, and 48 ternary steps narrows the bracket well below floating point precision.
+	static constexpr int32 NumCoarseSamples = 64;
+	static constexpr int32 NumRefineSteps = 48;
+
+	auto DistanceAtAngle = [&InCircle, &Ray](const double InAngleRad) -> double
+	{
+		const FVector Point = InCircle.GetPointFromAngleR(InAngleRad);
+		return FVector::Distance(Point, Ray.ClosestPoint(Point));
+	};
+
+	const double SweptAngle = FMath::Max(EndAngleRad - StartAngleRad, 0.0);
+	if (SweptAngle < UE_DOUBLE_SMALL_NUMBER)
+	{
+		return InCircle.GetPointFromAngleR(StartAngleRad);
+	}
+
+	// Coarse sweep to bracket the closest angle.
+	const double CoarseStep = SweptAngle / static_cast<double>(NumCoarseSamples);
+	double BestAngle = StartAngleRad;
+	double BestDistance = TNumericLimits<double>::Max();
+
+	for (int32 SampleIndex = 0; SampleIndex <= NumCoarseSamples; ++SampleIndex)
+	{
+		const double Angle = StartAngleRad + CoarseStep * static_cast<double>(SampleIndex);
+		const double Distance = DistanceAtAngle(Angle);
+		if (Distance < BestDistance)
+		{
+			BestDistance = Distance;
+			BestAngle = Angle;
+		}
+	}
+
+	// Refine within the neighbouring samples of the best one, clamped to the swept range.
+	double LowAngle = FMath::Max(BestAngle - CoarseStep, StartAngleRad);
+	double HighAngle = FMath::Min(BestAngle + CoarseStep, EndAngleRad);
+
+	for (int32 StepIndex = 0; StepIndex < NumRefineSteps; ++StepIndex)
+	{
+		const double Third = (HighAngle - LowAngle) / 3.0;
+		const double MidLow = LowAngle + Third;
+		const double MidHigh = HighAngle - Third;
+
+		if (DistanceAtAngle(MidLow) < DistanceAtAngle(MidHigh))
+		{
+			HighAngle = MidHigh;
+		}
+		else
+		{
+			LowAngle = MidLow;
+		}
+	}
+
+	return InCircle.GetPointFromAngleR((LowAngle + HighAngle) * 0.5);
+}
 
 
 void GizmoMath::MakeNormalPlaneBasis(

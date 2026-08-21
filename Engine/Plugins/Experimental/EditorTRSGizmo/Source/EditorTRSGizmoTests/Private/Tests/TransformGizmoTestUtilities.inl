@@ -6,7 +6,6 @@
 
 #if WITH_EDITOR && WITH_AUTOMATION_TESTS
 
-#include "DrawDebugHelpers.h"
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "EditorGizmos/TransformGizmoAccessor.h"
 #include "EditorViewportCommands.h"
@@ -79,92 +78,219 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 	}
 
 	template <typename Derived, typename AsserterType>
-	bool TTransformGizmoTest<Derived, AsserterType>::GetHitPositionForPart(const ETransformGizmoPartIdentifier InPartId, FVector& OutHitPosition)
+	double TTransformGizmoTest<Derived, AsserterType>::GetViewportDiagonalLength() const
 	{
-		FEditorViewportClient* ViewportClient = this->SharedEnvironment->EditorProvider->GetEditorViewportClient();
-		if (!this->Assert.IsNotNull(ViewportClient, TEXT("Viewport client isn't valid")))
-		{
-			return false;
-		}
+		return this->SharedEnvironment->EditorProvider->ViewportSize.Size();
+	}
 
+	template <typename Derived, typename AsserterType>
+	bool TTransformGizmoTest<Derived, AsserterType>::GetViewportPositionOffset(FVector2D& OutOffset)
+	{
 		const UTransformGizmo* TransformGizmo = GetTransformGizmo();
 		if (!this->Assert.IsNotNull(TransformGizmo, TEXT("Transform gizmo isn't valid")))
 		{
 			return false;
 		}
 
-		const FVector ViewLocation = ViewportClient->GetViewTransform().GetLocation();
-		FVector ViewDirection = ViewportClient->GetViewTransform().GetRotation().Vector();
+		// The automation driver moves relative to the viewport widget's centre, whereas the gizmo's view context
+		// works in absolute viewport pixels. Projecting the same world point through both gives the offset between
+		// them without having to reason about how the two view rects are set up.
+		const FVector GizmoOrigin = FTransformGizmoAccessor().GetGizmoTransform(*TransformGizmo).GetLocation();
 
-		FTransform GizmoTransform = FTransformGizmoAccessor().GetGizmoTransform(*TransformGizmo);
-		UGizmoElementHitMultiTarget* HitTarget = FTransformGizmoAccessor().GetHitTarget(*TransformGizmo);
-		if (!this->Assert.IsNotNull(HitTarget, TEXT("Hit target isn't valid")))
+		const TOptional<FVector2D> AbsolutePosition = TransformGizmo->GetOriginPositionInViewport();
+		if (!AbsolutePosition.IsSet())
 		{
 			return false;
 		}
 
-		const FVector DirectionToGizmo = (GizmoTransform.GetLocation() - ViewLocation).GetSafeNormal();
-
-		constexpr int32 NumAttempts = 16384;
-		int32 AttemptNum = 0;
-
-		FRandomStream RandomDirectionStream(128);
-
-		constexpr double MaxHalfConeAngleRad = FMath::DegreesToRadians(80.0f);
-		constexpr double MinHalfConeAngleRad = FMath::DegreesToRadians(0.5f);
-		constexpr double ExpandHalfConeAngleRadStep = FMath::DegreesToRadians(4.0f);
-		constexpr uint32 ConeExpandSampleThreshold = NumAttempts / 16; // The number of ray samples before the cone is adjusted
-		
-		constexpr bool bDebugHitPoints = false;
-		
-		double HalfConeAngleRad = MaxHalfConeAngleRad;
-
-		FInputDeviceRay Ray;
-		Ray.WorldRay.Origin = ViewLocation;
-		Ray.WorldRay.Direction = DirectionToGizmo;
-
-		TOptional<ETransformGizmoPartIdentifier> HitPartId;
-		while (AttemptNum < NumAttempts && !HitPartId.IsSet())
+		FVector2D RelativePosition = FVector2D::ZeroVector;
+		if (!this->SharedEnvironment->EditorProvider->WorldToPixel(GizmoOrigin, RelativePosition))
 		{
-			FInputRayHit Hit = HitTarget->IsHit(Ray);
-			if (Hit.bHit)
-			{
-				if (Hit.HitIdentifier == static_cast<uint32>(InPartId))
-				{
-					OutHitPosition = Ray.WorldRay.PointAt(Hit.HitDepth);
-
-					// Debug
-					if (bDebugHitPoints)
-					{
-						const UWorld* World = this->TestWorld->GetWorld();
-						DrawDebugPoint(World, Ray.WorldRay.Origin + Ray.WorldRay.Direction * 100.0f, 5.0f, FColor::Red, false, 1.0f);
-					}
-
-					return true;
-				}
-
-				// Something hit, but not the correct part, adjust the cone angle
-				HalfConeAngleRad = FMath::Clamp(
-					MinHalfConeAngleRad + (ExpandHalfConeAngleRadStep * (AttemptNum / ConeExpandSampleThreshold)),
-					MinHalfConeAngleRad,
-					MaxHalfConeAngleRad);
-			}
-
-			// Set a new ray direction
-			RandomDirectionStream.GenerateNewSeed();
-			Ray.WorldRay.Direction = RandomDirectionStream.VRandCone(DirectionToGizmo, HalfConeAngleRad);
-
-			// Debug
-			if (bDebugHitPoints)
-			{
-				const UWorld* World = this->TestWorld->GetWorld();
-				DrawDebugPoint(World, Ray.WorldRay.Origin + Ray.WorldRay.Direction * 100.0f, 5.0f, FLinearColor::Gray.ToFColor(true), false, 4.0f);
-			}
-
-			++AttemptNum;
+			return false;
 		}
 
-		this->Assert.Fail(TEXT("Failed to get hit position for gizmo part."));
+		OutOffset = AbsolutePosition.GetValue() - RelativePosition;
+
+		return true;
+	}
+
+	template <typename Derived, typename AsserterType>
+	TOptional<FVector2D> TTransformGizmoTest<Derived, AsserterType>::GetGizmoOriginViewportPosition()
+	{
+		const UTransformGizmo* TransformGizmo = GetTransformGizmo();
+		if (!this->Assert.IsNotNull(TransformGizmo, TEXT("Transform gizmo isn't valid")))
+		{
+			return {};
+		}
+
+		const FVector GizmoOrigin = FTransformGizmoAccessor().GetGizmoTransform(*TransformGizmo).GetLocation();
+
+		FVector2D OriginPosition = FVector2D::ZeroVector;
+		if (!this->SharedEnvironment->EditorProvider->WorldToPixel(GizmoOrigin, OriginPosition))
+		{
+			return {};
+		}
+
+		return OriginPosition;
+	}
+
+	template <typename Derived, typename AsserterType>
+	TOptional<FVector2D> TTransformGizmoTest<Derived, AsserterType>::GetViewportPositionAlongScreenAxis(const EAxis::Type InAxis, const double InPixelDistance)
+	{
+		const UTransformGizmo* TransformGizmo = GetTransformGizmo();
+		if (!this->Assert.IsNotNull(TransformGizmo, TEXT("Transform gizmo isn't valid")))
+		{
+			return {};
+		}
+
+		const TOptional<FVector2D> OriginPosition = GetGizmoOriginViewportPosition();
+		if (!OriginPosition.IsSet())
+		{
+			return {};
+		}
+
+		// Note this is the raw screen projection, in pixel space where Y grows downwards - UserDragDirectionMultiplier
+		// is deliberately not applied, as this is a viewport position rather than a user-facing drag direction.
+		const FVector AxisVector = Tests::GetAxisVector(InAxis);
+		const FVector2D ScreenAxis = FTransformGizmoAccessor().GetScreenProjectedDirection(*TransformGizmo, AxisVector);
+
+		return OriginPosition.GetValue() + ScreenAxis * InPixelDistance;
+	}
+
+	template <typename Derived, typename AsserterType>
+	TOptional<FVector2D> TTransformGizmoTest<Derived, AsserterType>::GetDefaultClickReferencePosition(const ETransformGizmoPartIdentifier InPartId, const EAxis::Type InAxis)
+	{
+		// A distance of at least the viewport diagonal guarantees the reference position is outside the viewport, so
+		// the resolved point is always the part's outer extent in that direction rather than something part way along
+		// it. UGizmoViewContext::PixelToScreenRay clamps the position back to the viewport bounds when building the ray.
+		const double ReferenceDistance = GetViewportDiagonalLength();
+
+		const bool bIsRotatePart =
+			InPartId == ETransformGizmoPartIdentifier::RotateXAxis ||
+			InPartId == ETransformGizmoPartIdentifier::RotateYAxis ||
+			InPartId == ETransformGizmoPartIdentifier::RotateZAxis ||
+			InPartId == ETransformGizmoPartIdentifier::RotateXGimbal ||
+			InPartId == ETransformGizmoPartIdentifier::RotateYGimbal ||
+			InPartId == ETransformGizmoPartIdentifier::RotateZGimbal;
+
+		if (!bIsRotatePart)
+		{
+			// Translate and scale handles extend along their axis, so their far end lies along the projected axis.
+			return GetViewportPositionAlongScreenAxis(InAxis, ReferenceDistance);
+		}
+
+		// A rotation ring lies in the plane perpendicular to its axis, so it is at its narrowest along the projected
+		// axis and at its widest perpendicular to it. Grab it at its widest point.
+		const TOptional<FVector2D> AlongAxis = GetViewportPositionAlongScreenAxis(InAxis, ReferenceDistance);
+		const TOptional<FVector2D> OriginPosition = GetGizmoOriginViewportPosition();
+		if (!AlongAxis.IsSet() || !OriginPosition.IsSet())
+		{
+			return {};
+		}
+
+		const FVector2D AxisOffset = AlongAxis.GetValue() - OriginPosition.GetValue();
+
+		return OriginPosition.GetValue() + FVector2D(-AxisOffset.Y, AxisOffset.X);
+	}
+
+	template <typename Derived, typename AsserterType>
+	ETransformGizmoPartIdentifier TTransformGizmoTest<Derived, AsserterType>::GetHitPartAtViewportPosition(const FVector2D& InPosition)
+	{
+		const UTransformGizmo* TransformGizmo = GetTransformGizmo();
+		if (!TransformGizmo)
+		{
+			return ETransformGizmoPartIdentifier::Default;
+		}
+
+		FVector2D PositionOffset = FVector2D::ZeroVector;
+		if (!GetViewportPositionOffset(PositionOffset))
+		{
+			return ETransformGizmoPartIdentifier::Default;
+		}
+		
+		if (!TransformGizmo->GizmoViewContext || !TransformGizmo->HitTarget)
+		{
+			return ETransformGizmoPartIdentifier::Default;
+		}
+
+		const FVector2D ViewportPosition = InPosition + PositionOffset;
+		FInputDeviceRay DeviceRay(TransformGizmo->GizmoViewContext->PixelToScreenRay(ViewportPosition), ViewportPosition);
+
+		const FInputRayHit Hit = TransformGizmo->HitTarget->IsHit(DeviceRay);
+		if (!Hit.bHit)
+		{
+			return ETransformGizmoPartIdentifier::Default;
+		}
+
+		return static_cast<ETransformGizmoPartIdentifier>(Hit.HitIdentifier);
+	}
+
+	template <typename Derived, typename AsserterType>
+	bool TTransformGizmoTest<Derived, AsserterType>::GetClickPositionForPart(const ETransformGizmoPartIdentifier InPartId, const FVector2D& InReferencePosition, FVector2D& OutClickPosition)
+	{
+		const UTransformGizmo* TransformGizmo = GetTransformGizmo();
+		if (!this->Assert.IsNotNull(TransformGizmo, TEXT("Transform gizmo isn't valid")))
+		{
+			return false;
+		}
+
+		FVector2D PositionOffset = FVector2D::ZeroVector;
+		if (!this->Assert.IsTrue(GetViewportPositionOffset(PositionOffset), TEXT("Unable to resolve viewport position offset")))
+		{
+			return false;
+		}
+
+		// Resolves the point on the part closest to the given reference position, and returns it if a click there
+		// would actually reach the part.
+		const auto TryReferencePosition = [this, TransformGizmo, InPartId, &PositionOffset, &OutClickPosition](const FVector2D& InCandidateReference) -> bool
+		{
+			const TOptional<FVector2D> AbsoluteClickPosition = TransformGizmo->GetClosestPointOnPartInViewport(InPartId, InCandidateReference + PositionOffset);
+
+			if (!AbsoluteClickPosition.IsSet())
+			{
+				return false;
+			}
+
+			const FVector2D CandidateClickPosition = AbsoluteClickPosition.GetValue() - PositionOffset;
+			if (GetHitPartAtViewportPosition(CandidateClickPosition) != InPartId)
+			{
+				return false;
+			}
+
+			OutClickPosition = CandidateClickPosition;
+
+			return true;
+		};
+
+		if (TryReferencePosition(InReferencePosition))
+		{
+			return true;
+		}
+
+		// The closest point is occluded by another part, or the part isn't reachable from this direction. Walk the
+		// resolved point along the part by offsetting the reference position, in a fixed order so that this stays
+		// reproducible. Widening rings of offsets keep the result as close to the requested position as possible.
+		static constexpr double FallbackRadii[] = { 32.0, 64.0, 128.0, 256.0, 512.0 };
+		static constexpr int32 NumFallbackDirections = 8;
+
+		for (const double FallbackRadius : FallbackRadii)
+		{
+			for (int32 DirectionIndex = 0; DirectionIndex < NumFallbackDirections; ++DirectionIndex)
+			{
+				const double AngleRad = (UE_DOUBLE_TWO_PI * DirectionIndex) / static_cast<double>(NumFallbackDirections);
+				const FVector2D Offset = FVector2D(FMath::Cos(AngleRad), FMath::Sin(AngleRad)) * FallbackRadius;
+
+				if (TryReferencePosition(InReferencePosition + Offset))
+				{
+					return true;
+				}
+			}
+		}
+
+		this->Assert.Fail(FString::Printf(
+			TEXT("Unable to find a click position on gizmo part %d reachable from reference position %s"),
+			static_cast<uint32>(InPartId), *InReferencePosition.ToString()));
+
 		return false;
 	}
 
@@ -254,7 +380,7 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 	void TTransformGizmoTest<Derived, AsserterType>::TestTransformDirectAxis(
 		const TArray<FKey>& InModifierKeys, const TArray<EMouseButtons::Type>& InMouseButtons, const ETransformGizmoPartIdentifier InPartId, const EAxis::Type InAxis, const FVector2D& InDragDirection,
 		const TFunction<float(const FTransform&, const FTransform&, const EAxis::Type)>& InGetDeltaFunction, const TFunction<FString(const FTransform&, const EAxis::Type)>& InGetValueStringFunction,
-		const FString& InValuePastFormLabel)
+		const FString& InValuePastFormLabel, const TOptional<FVector2D>& InClickReferencePosition)
 	{
 		this->TestTransformDirectAxisInternal(
 			InModifierKeys,
@@ -268,14 +394,15 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 					CVarDragSteps.GetValueOnAnyThread()),
 			InGetDeltaFunction,
 			InGetValueStringFunction,
-			InValuePastFormLabel);
+			InValuePastFormLabel,
+			InClickReferencePosition);
 	}
 
 	template <typename Derived, typename AsserterType>
 	void TTransformGizmoTest<Derived, AsserterType>::TestTransformDirectAxis(
 		const TArray<FKey>& InModifierKeys, const TArray<EMouseButtons::Type>& InMouseButtons, const ETransformGizmoPartIdentifier InPartId, const EAxis::Type InAxis, const TOptional<const Tests::FLocator>& InStartLocatorOverride, const Tests::FLocator::FOffsetFunction& InDragFunction,
 		const TFunction<float(const FTransform&, const FTransform&, const EAxis::Type)>& InGetDeltaFunction, const TFunction<FString(const FTransform&, const EAxis::Type)>& InGetValueStringFunction,
-		const FString& InValuePastFormLabel)
+		const FString& InValuePastFormLabel, const TOptional<FVector2D>& InClickReferencePosition)
 	{
 		this->TestTransformDirectAxisInternal(
 			InModifierKeys,
@@ -291,14 +418,15 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 				CVarDragSteps.GetValueOnAnyThread()),
 			InGetDeltaFunction,
 			InGetValueStringFunction,
-			InValuePastFormLabel);
+			InValuePastFormLabel,
+			InClickReferencePosition);
 	}
 
 	template <typename Derived, typename AsserterType>
 	void TTransformGizmoTest<Derived, AsserterType>::TestTransformDirectAxisInternal(
 		const TArray<FKey>& InModifierKeys, const TArray<EMouseButtons::Type>& InMouseButtons, const ETransformGizmoPartIdentifier InPartId, const EAxis::Type InAxis, const TOptional<const Tests::FLocator>& InStartLocatorOverride, const Tests::FLocator& InEndLocator,
 		const TFunction<float(const FTransform&, const FTransform&, const EAxis::Type)>& InGetDeltaFunction, const TFunction<FString(const FTransform&, const EAxis::Type)>& InGetValueStringFunction,
-		const FString& InValuePastFormLabel)
+		const FString& InValuePastFormLabel, const TOptional<FVector2D>& InClickReferencePosition)
 	{
 		using namespace UE::Editor::InteractiveToolsFramework::Tests;
 
@@ -314,16 +442,18 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 		}
 		else
 		{
-			FVector HitPositionOnPart = FVector::ZeroVector;
-			const bool bHitPart = this->GetHitPositionForPart(InPartId, HitPositionOnPart);
-			ASSERT_THAT(IsTrue(bHitPart, *FString::Printf(TEXT("Unable to get hit position for gizmo part %d"), static_cast<uint32>(InPartId))));
+			const TOptional<FVector2D> ClickReferencePosition = InClickReferencePosition.IsSet()
+				? InClickReferencePosition
+				: this->GetDefaultClickReferencePosition(InPartId, InAxis);
+			ASSERT_THAT(IsTrue(ClickReferencePosition.IsSet(), *FString::Printf(TEXT("Unable to resolve a click reference position for gizmo part %d"), static_cast<uint32>(InPartId))));
 
-			FVector2D HitPosition2D;
-			ASSERT_THAT(IsTrue(this->SharedEnvironment->EditorProvider->WorldToPixel(HitPositionOnPart, HitPosition2D), TEXT("Unable to convert hit position to screen space")));
+			FVector2D ClickPosition2D = FVector2D::ZeroVector;
+			const bool bResolvedClickPosition = this->GetClickPositionForPart(InPartId, ClickReferencePosition.GetValue(), ClickPosition2D);
+			ASSERT_THAT(IsTrue(bResolvedClickPosition, *FString::Printf(TEXT("Unable to get click position for gizmo part %d"), static_cast<uint32>(InPartId))));
 
 			StartLocator = FLocator::FromOffset(
 				this->SharedEnvironment->EditorProvider->ViewportLocator.ToSharedRef(),
-				FIntPoint(HitPosition2D.X, HitPosition2D.Y));
+				FIntPoint(ClickPosition2D.X, ClickPosition2D.Y));
 		}
 
 		this->DoClickDrag(

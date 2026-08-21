@@ -3781,6 +3781,44 @@ FVector2D UTransformGizmo::GetScreenProjectedAxis(const UGizmoViewContext* View,
 	return -(AxisEnd - Origin).GetSafeNormal();	
 }
 
+TOptional<FVector> UTransformGizmo::GetClosestPointOnPart(ETransformGizmoPartIdentifier InPartId, const FVector2D& InViewportPosition) const
+{
+	if (!GizmoViewContext || !HitTarget || !VerifyPartIdentifier(static_cast<uint32>(InPartId)))
+	{
+		return {};
+	}
+
+	// Build the ray for the reference position the same way input handling does, so that a reference position
+	// which is already over the part resolves to the point directly beneath it.
+	const FRay ReferenceRay = GizmoViewContext->PixelToScreenRay(InViewportPosition);
+
+	return HitTarget->GetClosestPointOnPart(ReferenceRay, static_cast<uint32>(InPartId));
+}
+
+TOptional<FVector2D> UTransformGizmo::GetClosestPointOnPartInViewport(ETransformGizmoPartIdentifier InPartId, const FVector2D& InViewportPosition) const
+{
+	const TOptional<FVector> WorldPoint = GetClosestPointOnPart(InPartId, InViewportPosition);
+	
+	FVector2D ViewportPosition = FVector2D::ZeroVector;
+	if (!WorldPoint.IsSet() || !GizmoViewContext->ScreenToPixel(GizmoViewContext->WorldToScreen(WorldPoint.GetValue()), ViewportPosition))
+	{
+		return {};
+	}
+
+	return ViewportPosition;
+}
+
+TOptional<FVector2D> UTransformGizmo::GetOriginPositionInViewport() const
+{
+	FVector2D ViewportPosition = FVector2D::ZeroVector;
+	if (!GizmoViewContext || !GizmoViewContext->ScreenToPixel(GizmoViewContext->WorldToScreen(GetGizmoTransform().GetLocation()), ViewportPosition))
+	{
+		return {};
+	}
+
+	return ViewportPosition;
+}
+
 void UTransformGizmo::ApplyTranslateDelta(const FVector& InTranslateDelta)
 {
 	CurrentTransform.AddToTranslation(InTranslateDelta);

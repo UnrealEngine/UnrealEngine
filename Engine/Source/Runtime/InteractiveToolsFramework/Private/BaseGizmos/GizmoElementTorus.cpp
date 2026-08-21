@@ -241,6 +241,30 @@ FInputRayHit UGizmoElementTorus::LineTrace(const UGizmoViewContext* ViewContext,
 	return FInputRayHit();
 }
 
+TOptional<UGizmoElementBase::FClosestPointOutput> UGizmoElementTorus::GetClosestPointToRay(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FRay& Ray, uint32 InPartIdFilter)
+{
+	if (InPartIdFilter != MatchAnyPartIdentifier && PartIdentifier != InPartIdFilter)
+	{
+		return {};
+	}
+
+	FLineTraceTraversalState CurrentLineTraceState(LineTraceState);
+	if (!UpdateLineTraceState(ViewContext, Center, CurrentLineTraceState))
+	{
+		return {};
+	}
+
+	// The torus is hittable within its tube, so the ring that the tube is swept around is the point of the handle
+	// that is furthest from any edge - a stable place to grab it. LineTrace is likewise expressed relative to this
+	// ring for both the planar and glancing-angle cases.
+	const double CurrentRadius = GetCurrentRadius();
+	const FCircleHitRegion Region = MakeCircleHitRegion(ViewContext, CurrentLineTraceState, CurrentRadius, CurrentRadius);
+
+	const FVector WorldPoint = GetClosestPointInCircleHitRegionToRay(Region, Ray);
+
+	return FClosestPointOutput(WorldPoint, Ray, PartIdentifier);
+}
+
 double UGizmoElementTorus::GetCurrentInnerRadius() const
 {
 	auto GetMultipliedInnerRadius = [this](const float InMultiplier) -> float

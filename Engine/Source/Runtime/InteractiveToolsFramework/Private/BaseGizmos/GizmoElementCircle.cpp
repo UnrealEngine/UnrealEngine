@@ -222,6 +222,34 @@ FInputRayHit UGizmoElementCircle::LineTrace(const UGizmoViewContext* ViewContext
 	return FInputRayHit();
 }
 
+TOptional<UGizmoElementBase::FClosestPointOutput> UGizmoElementCircle::GetClosestPointToRay(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FRay& Ray, uint32 InPartIdFilter)
+{
+	if (!bHitMesh && !bHitLine)
+	{
+		return {};
+	}
+
+	if (InPartIdFilter != MatchAnyPartIdentifier && PartIdentifier != InPartIdFilter)
+	{
+		return {};
+	}
+
+	FLineTraceTraversalState CurrentLineTraceState(LineTraceState);
+	if (!UpdateLineTraceState(ViewContext, Center, CurrentLineTraceState))
+	{
+		return {};
+	}
+
+	// A mesh-hittable circle is a filled disc; otherwise only the outline is hittable. LineTrace uses Radius
+	// rather than GetCurrentRadius() for both, so this does too.
+	const double MinRadius = bHitMesh ? 0.0 : Radius;
+	const FCircleHitRegion Region = MakeCircleHitRegion(ViewContext, CurrentLineTraceState, MinRadius, Radius);
+
+	const FVector WorldPoint = GetClosestPointInCircleHitRegionToRay(Region, Ray);
+
+	return FClosestPointOutput(WorldPoint, Ray, PartIdentifier);
+}
+
 void UGizmoElementCircle::SetDrawMesh(bool InDrawMesh)
 {
 	bDrawMesh = InDrawMesh;

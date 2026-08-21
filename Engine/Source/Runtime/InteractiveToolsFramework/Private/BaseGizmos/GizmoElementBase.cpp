@@ -5,6 +5,7 @@
 #include "BaseGizmos/GizmoRenderingUtil.h"
 #include "BaseGizmos/GizmoViewContext.h"
 #include "Materials/MaterialInterface.h"
+#include "Math/Ray.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GizmoElementBase)
 
@@ -490,6 +491,15 @@ FInputRayHit UGizmoElementBase::MakeRayHit(const double InHitDepth, FLineTraceOu
 	OutLineTraceOutput.HitPriority = HitPriority;
 
 	return Hit;
+}
+
+TOptional<UGizmoElementBase::FClosestPointOutput> UGizmoElementBase::GetClosestPointToRay(
+	const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState,
+	const FRay& Ray,
+	uint32 InPartIdFilter)
+{
+	// Elements without shape-specific closest-point math contribute nothing.
+	return {};
 }
 
 bool UGizmoElementBase::GetVisibleState() const

@@ -2,9 +2,11 @@
  
 #include "BaseGizmos/GizmoElementBox.h"
 #include "BaseGizmos/GizmoRenderingUtil.h"
+#include "FrameTypes.h"
 #include "Materials/MaterialInterface.h"
 #include "InputState.h"
 #include "Intersection/IntrRay3OrientedBox3.h"
+#include "Math/Box.h"
 #include "PrimitiveDrawingUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GizmoElementBox)
@@ -70,6 +72,38 @@ FInputRayHit UGizmoElementBox::LineTrace(const UGizmoViewContext* ViewContext, c
 	}
 
 	return FInputRayHit();
+}
+
+TOptional<UGizmoElementBase::FClosestPointOutput> UGizmoElementBox::GetClosestPointToRay(const UGizmoViewContext* ViewContext, const FLineTraceTraversalState& LineTraceState, const FRay& Ray, uint32 InPartIdFilter)
+{
+	if (InPartIdFilter != MatchAnyPartIdentifier && PartIdentifier != InPartIdFilter)
+	{
+		return {};
+	}
+
+	FLineTraceTraversalState CurrentLineTraceState(LineTraceState);
+	if (!UpdateLineTraceState(ViewContext, Center, CurrentLineTraceState))
+	{
+		return {};
+	}
+
+	// Same box basis and extents that LineTrace builds, minus the pixel hit threshold - clamping into the
+	// unpadded box guarantees the result is within the padded volume LineTrace tests against.
+	const FVector YAxis = CurrentLineTraceState.LocalToWorldTransform.TransformVectorNoScale(SideDirection);
+	const FVector ZAxis = CurrentLineTraceState.LocalToWorldTransform.TransformVectorNoScale(UpDirection);
+	const FVector XAxis = FVector::CrossProduct(YAxis, ZAxis);
+	const FVector WorldCenter = CurrentLineTraceState.LocalToWorldTransform.GetLocation();
+	const double Scale = CurrentLineTraceState.LocalToWorldTransform.GetScale3D().X;
+	const FVector WorldExtent = Dimensions * Scale * 0.5;
+
+	// Take the point on the ray nearest the box center and clamp it into the box. For handles this small, the
+	// ray either passes through the box - in which case the clamped point lies on the entry face - or misses it,
+	// in which case the clamp yields the nearest point on the box to the ray.
+	const UE::Geometry::FFrame3d Frame(WorldCenter, XAxis, YAxis, ZAxis);
+	const FVector LocalPoint = Frame.ToFramePoint(Ray.ClosestPoint(WorldCenter));
+	const FVector WorldPoint = Frame.FromFramePoint(FBox(-WorldExtent, WorldExtent).GetClosestPointTo(LocalPoint));
+
+	return FClosestPointOutput(WorldPoint, Ray, PartIdentifier);
 }
 
 void UGizmoElementBox::SetCenter(const FVector& InCenter)
