@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "VerseFunction.h"
+#include "VerseVM/VVMNativeFunction.h"
 #include "Misc/StringBuilder.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMObjectPrinting.h"

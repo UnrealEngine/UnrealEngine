@@ -4,7 +4,7 @@
 
 #include "InterfaceInstance.h"
 #include "Iris/Serialization/NetSerializer.h"
-#include "VerseFunction.h"
+#include "VerseVM/VVMNativeFunction.h"
 #include "EntitySampledEasingModifierNative.generated.h"
 
 #define UE_API ENTITYMODIFIERS_API

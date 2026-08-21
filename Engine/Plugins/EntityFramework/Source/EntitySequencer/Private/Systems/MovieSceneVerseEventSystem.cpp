@@ -14,9 +14,9 @@
 #include "IMovieScenePlayer.h"
 #include "Templates/Greater.h"
 #include "VerseContentScope.h"
-#include "VerseFunction.h"
 #include "VerseVM/VVMExecutionContext.h"
 #include "VerseVM/VVMNames.h"
+#include "VerseVM/VVMNativeFunction.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneVerseEventSystem)
 

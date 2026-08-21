@@ -11,7 +11,7 @@
 #include "Templates/Casts.h"
 #include "UObject/DynamicallyTypedValue.h"
 #include "PropertyReference.h"
-#include "VerseFunction.h"
+#include "VerseVM/VVMNativeFunction.h"
 
 using namespace ::UE::Verse;
 

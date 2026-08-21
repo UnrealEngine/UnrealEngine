@@ -3,6 +3,7 @@
 #pragma once
 
 #include "VerseVM/VBPVMRuntimeType.h"
+#include "VerseVM/VVMNativeFunction.h"
 #include "Containers/StringFwd.h"
 #include "CoreMinimal.h"
 #include <cinttypes>
@@ -13,9 +14,9 @@
 #include "UObject/DynamicallyTypedValue.h"
 #include "UObject/Class.h"
 #include "InterfaceInstance.h"
-#include "VerseFunction.h"
 #include "VerseRational.h"
 #include "VerseString.h"
+#include "VerseTuple.h"
 
 #include "PropertyReference.h"
 

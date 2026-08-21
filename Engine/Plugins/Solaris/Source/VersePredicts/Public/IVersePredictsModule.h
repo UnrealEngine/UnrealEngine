@@ -3,8 +3,8 @@
 #pragma once
 
 #include "Modules/ModuleInterface.h"
-#include "VerseFunction.h"
 #include "VerseValue.h"
+#include "VerseVM/VVMNativeFunction.h"
 
 #include "VersePredictsTypes.h"
 

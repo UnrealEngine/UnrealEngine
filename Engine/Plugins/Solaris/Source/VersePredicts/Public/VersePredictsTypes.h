@@ -7,9 +7,9 @@
 #include "Serialization/MemoryWriter.h"
 #include "Templates/Function.h"
 #include "VersePredictsContext.h"
-#include "VerseFunction.h"
 #include "VerseString.h"
 #include "VerseValue.h"
+#include "VerseVM/VVMNativeFunction.h"
 #include "VerseVM/VVMRuntimeError.h"
 
 #if WITH_ENGINE

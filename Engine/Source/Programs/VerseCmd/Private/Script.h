@@ -7,8 +7,8 @@
 #include "Containers/UnrealString.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
-#include "VerseFunction.h"
 #include "VerseString.h"
+#include "VerseVM/VVMNativeFunction.h"
 
 namespace VerseCmd {
 struct FEventLoopExit;

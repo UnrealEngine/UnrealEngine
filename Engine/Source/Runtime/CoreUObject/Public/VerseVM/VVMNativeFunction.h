@@ -6,8 +6,8 @@
 #if WITH_VERSE_BPVM
 #include "Containers/StringFwd.h"
 #include "CoreTypes.h"
-#include "Misc/AssertionMacros.h"
 #include "Logging/LogMacros.h"
+#include "Misc/AssertionMacros.h"
 #include "Serialization/StructuredArchiveSlots.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/TypeCompatibleBytes.h"
@@ -15,36 +15,33 @@
 #include "UObject/ScriptDelegates.h"
 #include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtr.h"
-#include "VerseContentScope.h"
 #include "VerseVM/VBPVMFunctionRef.h"
+#include "VerseVM/VVMContentScope.h"
 #include "VerseVM/VVMCoroutine.h"
 #include "VerseVM/VVMExecutionContext.h"
 #include "VerseVM/VVMIfNoRuntimeError.h"
 #include "VerseVM/VVMNativeConverter.h"
+#include "VerseVM/VVMNativeTuple.h"
 #include "VerseVM/VVMRuntimeError.h"
 #include "VerseVM/VVMVerseClass.h"
-#include "VerseInteropLogCategory.h"
-#include "VerseString.h"
-#include "VerseTuple.h"
 
 #include "Math/FloatStateSaveRestore.h"
 
+#include <memory>  // For `std::addressof`, needed to take the address of incomplete types
 #include <utility> // For `std::index_sequence_for`, used for unpacking tuple parameters
-#include <memory> // For `std::addressof`, needed to take the address of incomplete types
 
 #include <cstring>
 #else
-#include "VerseTask.h"
-#include "VerseTuple.h"
+#include "VerseVM/Inline/VVMEnterVMInline.h"
+#include "VerseVM/Inline/VVMShapeInline.h"
+#include "VerseVM/Inline/VVMVerseClassInline.h"
 #include "VerseVM/VVMCoroutine.h"
 #include "VerseVM/VVMFunction.h"
 #include "VerseVM/VVMIfNoRuntimeError.h"
 #include "VerseVM/VVMNames.h"
+#include "VerseVM/VVMNativeTuple.h"
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMVerseFunction.h"
-#include "VerseVM/Inline/VVMEnterVMInline.h"
-#include "VerseVM/Inline/VVMVerseClassInline.h"
-#include "VerseVM/Inline/VVMShapeInline.h"
 #endif // WITH_VERSE_BPVM
 
 // IWYU pragma: end_exports
@@ -56,26 +53,27 @@
 // Helper struct to allow native <decides> functions to fail
 struct FDecidesContext
 {
-	enum class EDefaultContruct { UnsafeDoNotUse };
+	enum class EDefaultContruct
+	{
+		UnsafeDoNotUse
+	};
 	FDecidesContext() = delete;
 	FDecidesContext(EDefaultContruct) {}
 
 	// Create a new failure context from within a native function implementation
-	template<typename TFunctor> // (FDecidesContext)->TOptional<ReturnType>
+	template <typename TFunctor> // (FDecidesContext)->TOptional<ReturnType>
 	FORCENOINLINE static auto Transact(AUTORTFM_IMPLICIT_ENABLE const TFunctor& Functor)
 	{
 		using ReturnType = decltype(Functor(FDecidesContext(FDecidesContext::EDefaultContruct::UnsafeDoNotUse)));
 		static_assert(TIsTOptional_V<ReturnType>, "Functor must return TOptional<>");
 		ReturnType Result;
 #if WITH_VERSE_BPVM
-		AutoRTFM::Transact([&]
-			{
-				Result = Functor(FDecidesContext(FDecidesContext::EDefaultContruct::UnsafeDoNotUse));
-			});
+		AutoRTFM::Transact([&] {
+			Result = Functor(FDecidesContext(FDecidesContext::EDefaultContruct::UnsafeDoNotUse));
+		});
 #else
 		Verse::FRunningContext Context = Verse::FRunningContextPromise();
-		Context.TransactThenEnterVM([&]
-		{
+		Context.TransactThenEnterVM([&] {
 			AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&] { Result = Functor(FDecidesContext(FDecidesContext::EDefaultContruct::UnsafeDoNotUse)); });
 		});
 #endif
@@ -84,282 +82,307 @@ struct FDecidesContext
 };
 
 // This allows an explicit form of default construction for FVerseFunction/TVerseFunction.
-enum class EDefaultConstructVerseFunction { UnsafeDoNotUse };
+enum class EDefaultConstructVerseFunction
+{
+	UnsafeDoNotUse
+};
 
 #if WITH_VERSE_BPVM
-struct FVerseIgnoredResult {};
+struct FVerseIgnoredResult
+{
+};
 
 namespace _Verse_Private___
 {
-	// Map C++ parameter types to the types used to store them in the BPVM param struct.
-	template<typename ParamType> struct TVerseParamTypeInfo
-	{
-		using LocalType = ParamType;
-	};
-	template<typename DereferencedParamType>
-	struct TVerseParamTypeInfo<const DereferencedParamType&>
-	{
-		using LocalType = DereferencedParamType;
-	};
+// Map C++ parameter types to the types used to store them in the BPVM param struct.
+template <typename ParamType>
+struct TVerseParamTypeInfo
+{
+	using LocalType = ParamType;
+};
+template <typename DereferencedParamType>
+struct TVerseParamTypeInfo<const DereferencedParamType&>
+{
+	using LocalType = DereferencedParamType;
+};
 
-	struct FPropertyGuard
+struct FPropertyGuard
+{
+	FPropertyGuard(const FProperty* InProperty, void* InBuffer)
+		: Property(InProperty)
+		, Buffer(InBuffer)
 	{
-		FPropertyGuard(const FProperty* InProperty, void* InBuffer)
-			: Property(InProperty)
-			, Buffer(InBuffer)
+		if (Buffer)
 		{
-			if (Buffer)
-			{
-				Property->InitializeValue(Buffer);
-			}
-		}
-
-		FPropertyGuard(const FPropertyGuard&) = delete;
-
-		FPropertyGuard(FPropertyGuard&&) = delete;
-
-		FPropertyGuard& operator=(const FPropertyGuard&) = delete;
-
-		FPropertyGuard& operator=(FPropertyGuard&&) = delete;
-
-		~FPropertyGuard()
-		{
-			if (Buffer)
-			{
-				Property->DestroyValue(Buffer);
-			}
-		}
-
-		const FProperty* Property;
-		void* Buffer;
-	};
-
-	struct FPropertyInContainerGuard
-	{
-		FPropertyInContainerGuard(const FProperty* InProperty, void* InBuffer)
-			: Property(InProperty)
-			, Buffer(InBuffer)
-		{
-			if (Buffer)
-			{
-				Property->InitializeValue_InContainer(Buffer);
-			}
-		}
-
-		FPropertyInContainerGuard(const FPropertyInContainerGuard&) = delete;
-
-		FPropertyInContainerGuard(FPropertyInContainerGuard&&) = delete;
-
-		FPropertyInContainerGuard& operator=(const FPropertyInContainerGuard&) = delete;
-
-		FPropertyInContainerGuard& operator=(FPropertyInContainerGuard&&) = delete;
-
-		~FPropertyInContainerGuard()
-		{
-			if (Buffer)
-			{
-				Property->DestroyValue_InContainer(Buffer);
-			}
-		}
-
-		const FProperty* Property;
-		void* Buffer;
-	};
-
-	template <typename TArg>
-	void CopyProperty(const FProperty* Property, char* Buffer, TArg&& Arg)
-	{
-		Property->CopyCompleteValue(Buffer + Property->GetOffset_ForUFunction(), std::addressof(Arg));
-	}
-
-	template <>
-	inline void CopyProperty(const FProperty* Property, char* Buffer, FVerseIgnoredResult& Arg)
-	{
-	}
-
-	inline void CopyProperties(const FProperty*, char*)
-	{
-	}
-
-	template <typename TArg, typename... TArgs>
-	void CopyProperties(const FProperty* Property, char* Buffer, TArg&& Arg, TArgs&&... Args)
-	{
-		_Verse_Private___::CopyProperty(Property, Buffer, ::Forward<TArg>(Arg));
-		return _Verse_Private___::CopyProperties(
-			static_cast<const FProperty*>(Property->Next),
-			Buffer,
-			::Forward<TArgs>(Args)...);
-	}
-
-	template <typename TArg>
-	void CopyReturn(const FProperty* ReturnProperty, const char* Buffer, TArg&& Arg)
-	{
-		ReturnProperty->CopyCompleteValue(std::addressof(Arg), Buffer + ReturnProperty->GetOffset_ForUFunction());
-	}
-
-	template <>
-	inline void CopyReturn(const FProperty* ReturnProperty, const char* Buffer, FVerseIgnoredResult& Arg)
-	{
-	}
-
-	inline void InvokeInternal(verse::FExecutionContext ExecutionContext, UObject* Object, UFunction* Function, char* Buffer)
-	{
-		UE::FFloatStateSaveRestoreGuard FloatStateGuard;
-		verse::FEnsureGameThreadScope EnsureGameThreadScope;
-		if (AutoRTFM::IsClosed())
-		{
-			Object->ProcessEvent(Function, Buffer);
-		}
-		else
-		{
-			// #jira SOL-6303: What should we do with a failing transaction?
-			// Verse functions should only be called from outside a transaction entirely, or in the closed while in a transaction.
-			verify(!AutoRTFM::IsTransactional());
-			UE_AUTORTFM_TRANSACT { Object->ProcessEvent(Function, Buffer); };
+			Property->InitializeValue(Buffer);
 		}
 	}
 
-	template <typename TResult, typename... TArgs>
-	void Invoke(verse::FExecutionContext ExecutionContext, UObject* Object, UFunction* Function, TResult& Result, TArgs&&... Args)
+	FPropertyGuard(const FPropertyGuard&) = delete;
+
+	FPropertyGuard(FPropertyGuard&&) = delete;
+
+	FPropertyGuard& operator=(const FPropertyGuard&) = delete;
+
+	FPropertyGuard& operator=(FPropertyGuard&&) = delete;
+
+	~FPropertyGuard()
 	{
-		uint16 ParmsSize = Function->ParmsSize;
-		int32 ParmsAlignment = Function->GetMinAlignment();
-		char* const Buffer = static_cast<char*>(FMemory_Alloca_Aligned(ParmsSize, ParmsAlignment));
-		checkSlow(Buffer || ParmsSize == 0);
-		FStructProperty* ArgProperty = static_cast<FStructProperty*>(Function->ChildProperties);
-		FProperty* ArgProperties = static_cast<FProperty*>(ArgProperty->Struct->ChildProperties);
-		FPropertyInContainerGuard ArgGuard(ArgProperty, Buffer);
-		_Verse_Private___::CopyProperties(ArgProperties, Buffer, ::Forward<TArgs>(Args)...);
-		FProperty* ReturnProperty = Function->GetReturnProperty();
-		FPropertyInContainerGuard ReturnGuard(ReturnProperty, Buffer);
-		_Verse_Private___::CopyProperty(ReturnProperty, Buffer, Result);
-		InvokeInternal(ExecutionContext, Object, Function, Buffer);
-		_Verse_Private___::CopyReturn(ReturnProperty, Buffer, Result);
+		if (Buffer)
+		{
+			Property->DestroyValue(Buffer);
+		}
 	}
 
-	template <typename... TArgs>
-	void VoidInvoke(verse::FExecutionContext ExecutionContext, UObject* Object, UFunction* Function, TArgs&&... Args)
+	const FProperty* Property;
+	void* Buffer;
+};
+
+struct FPropertyInContainerGuard
+{
+	FPropertyInContainerGuard(const FProperty* InProperty, void* InBuffer)
+		: Property(InProperty)
+		, Buffer(InBuffer)
 	{
-		FStructProperty* ArgProperty = static_cast<FStructProperty*>(Function->ChildProperties);
-		UStruct* ArgStruct = ArgProperty->Struct;
-		FProperty* ArgProperties = static_cast<FProperty*>(ArgProperty->Struct->ChildProperties);
-		char* const Buffer = static_cast<char*>(FMemory_Alloca_Aligned(ArgStruct->PropertiesSize, ArgStruct->GetMinAlignment()));
-		checkSlow(Buffer || ArgStruct->PropertiesSize == 0);
-		FPropertyInContainerGuard ArgGuard(ArgProperty, Buffer);
-		_Verse_Private___::CopyProperties(
-			static_cast<FProperty*>(ArgProperties),
-			Buffer,
-			::Forward<TArgs>(Args)...);
-		InvokeInternal(ExecutionContext, Object, Function, Buffer);
+		if (Buffer)
+		{
+			Property->InitializeValue_InContainer(Buffer);
+		}
 	}
 
-	template <typename... TArgs>
-	void TaskInvoke(verse::FExecutionContext ExecutionContext, UObject* Object, UFunction* Function, verse::task*& Result, verse::task* Caller, int64 CallerResumeState, int64 CallerCancelState, TArgs&&... Args)
+	FPropertyInContainerGuard(const FPropertyInContainerGuard&) = delete;
+
+	FPropertyInContainerGuard(FPropertyInContainerGuard&&) = delete;
+
+	FPropertyInContainerGuard& operator=(const FPropertyInContainerGuard&) = delete;
+
+	FPropertyInContainerGuard& operator=(FPropertyInContainerGuard&&) = delete;
+
+	~FPropertyInContainerGuard()
 	{
-		uint16 ParmsSize = Function->ParmsSize;
-		int32 ParmsAlignment = Function->GetMinAlignment();
-		char* const Buffer = static_cast<char*>(FMemory_Alloca_Aligned(ParmsSize, ParmsAlignment));
-		checkSlow(Buffer || ParmsSize == 0);
-
-		checkSlow(Function->ChildProperties->IsA<FObjectProperty>());
-		FObjectProperty* CallerProperty = static_cast<FObjectProperty*>(Function->ChildProperties);
-		FPropertyInContainerGuard ArgGuardCaller(CallerProperty, Buffer);
-		_Verse_Private___::CopyProperty(CallerProperty, Buffer, Caller);
-
-		checkSlow(CallerProperty->Next->IsA<FInt64Property>());
-		FInt64Property* ResumeProperty = static_cast<FInt64Property*>(CallerProperty->Next);
-		FPropertyInContainerGuard ArgGuardResume(ResumeProperty, Buffer);
-		_Verse_Private___::CopyProperty(ResumeProperty, Buffer, CallerResumeState);
-
-		checkSlow(ResumeProperty->Next->IsA<FInt64Property>());
-		FInt64Property* CancelProperty = static_cast<FInt64Property*>(ResumeProperty->Next);
-		FPropertyInContainerGuard ArgGuardCancel(CancelProperty, Buffer);
-		_Verse_Private___::CopyProperty(CancelProperty, Buffer, CallerCancelState);
-
-		checkSlow(CancelProperty->Next->IsA<FStructProperty>());
-		FStructProperty* ArgProperty = static_cast<FStructProperty*>(CancelProperty->Next);
-		FProperty* ArgProperties = static_cast<FProperty*>(ArgProperty->Struct->ChildProperties);
-		FPropertyInContainerGuard ArgGuard(ArgProperty, Buffer);
-		_Verse_Private___::CopyProperties(ArgProperties, Buffer + ArgProperty->GetOffset_ForUFunction(), ::Forward<TArgs>(Args)...);
-
-		FProperty* ReturnProperty = Function->GetReturnProperty();
-		FPropertyInContainerGuard ReturnGuard(ReturnProperty, Buffer);
-		_Verse_Private___::CopyProperty(ReturnProperty, Buffer, Result);
-
-		InvokeInternal(ExecutionContext, Object, Function, Buffer);
-
-		_Verse_Private___::CopyReturn(ReturnProperty, Buffer, Result);
+		if (Buffer)
+		{
+			Property->DestroyValue_InContainer(Buffer);
+		}
 	}
 
-	template <typename TResult, typename TArg>
-	void Invoke(verse::FExecutionContext ExecutionContext, UObject* Object, UFunction* Function, TResult& Result, TArg&& Arg)
-	{
-		uint16 ParmsSize = Function->ParmsSize;
-		int32 ParmsAlignment = Function->GetMinAlignment();
-		char* const Buffer = static_cast<char*>(FMemory_Alloca_Aligned(ParmsSize, ParmsAlignment));
-		checkSlow(Buffer || ParmsSize == 0);
-		FProperty* ArgProperty = static_cast<FProperty*>(Function->ChildProperties);
-		FPropertyInContainerGuard ArgGuard(ArgProperty, Buffer);
-		_Verse_Private___::CopyProperty(ArgProperty, Buffer, ::Forward<TArg>(Arg));
-		FProperty* ReturnProperty = Function->GetReturnProperty();
-		FPropertyInContainerGuard ReturnGuard(ReturnProperty, Buffer);
-		_Verse_Private___::CopyProperty(ReturnProperty, Buffer, Result);
-		InvokeInternal(ExecutionContext, Object, Function, Buffer);
-		_Verse_Private___::CopyReturn(ReturnProperty, Buffer, Result);
-	}
+	const FProperty* Property;
+	void* Buffer;
+};
 
-	template <typename TArg>
-	void VoidInvoke(verse::FExecutionContext ExecutionContext, UObject* Object, UFunction* Function, TArg&& Arg)
-	{
-		FProperty* ArgProperty = static_cast<FProperty*>(Function->ChildProperties);
-		char* const Buffer = static_cast<char*>(FMemory_Alloca_Aligned(ArgProperty->GetSize(), ArgProperty->GetMinAlignment()));
-		checkSlow(Buffer);
-		FPropertyInContainerGuard ArgGuard(ArgProperty, Buffer);
-		_Verse_Private___::CopyProperty(ArgProperty, Buffer, ::Forward<TArg>(Arg));
-		InvokeInternal(ExecutionContext, Object, Function, Buffer);
-	}
-
-	template <typename TArg>
-	void TaskInvoke(verse::FExecutionContext ExecutionContext, UObject* Object, UFunction* Function, verse::task*& Result, verse::task* Caller, int64 CallerResumeState, int64 CallerCancelState, TArg&& Arg)
-	{
-		uint16 ParmsSize = Function->ParmsSize;
-		int32 ParmsAlignment = Function->GetMinAlignment();
-		char* const Buffer = static_cast<char*>(FMemory_Alloca_Aligned(ParmsSize, ParmsAlignment));
-		checkSlow(Buffer || ParmsSize == 0);
-
-		checkSlow(Function->ChildProperties->IsA<FObjectProperty>());
-		FObjectProperty* CallerProperty = static_cast<FObjectProperty*>(Function->ChildProperties);
-		FPropertyInContainerGuard ArgGuardCaller(CallerProperty, Buffer);
-		_Verse_Private___::CopyProperty(CallerProperty, Buffer, Caller);
-
-		checkSlow(CallerProperty->Next->IsA<FInt64Property>());
-		FInt64Property* ResumeProperty = static_cast<FInt64Property*>(CallerProperty->Next);
-		FPropertyInContainerGuard ArgGuardResume(ResumeProperty, Buffer);
-		_Verse_Private___::CopyProperty(ResumeProperty, Buffer, CallerResumeState);
-
-		checkSlow(ResumeProperty->Next->IsA<FInt64Property>());
-		FInt64Property* CancelProperty = static_cast<FInt64Property*>(ResumeProperty->Next);
-		FPropertyInContainerGuard ArgGuardCancel(CancelProperty, Buffer);
-		_Verse_Private___::CopyProperty(CancelProperty, Buffer, CallerCancelState);
-
-		FProperty* ArgProperty = static_cast<FProperty*>(CancelProperty->Next);
-		FPropertyInContainerGuard ArgGuard(ArgProperty, Buffer);
-		_Verse_Private___::CopyProperty(ArgProperty, Buffer, ::Forward<TArg>(Arg));
-
-		FProperty* ReturnProperty = Function->GetReturnProperty();
-		FPropertyInContainerGuard ReturnGuard(ReturnProperty, Buffer);
-		_Verse_Private___::CopyProperty(ReturnProperty, Buffer, Result);
-
-		InvokeInternal(ExecutionContext, Object, Function, Buffer);
-
-		_Verse_Private___::CopyReturn(ReturnProperty, Buffer, Result);
-	}
-
+template <typename TArg>
+void CopyProperty(const FProperty* Property, char* Buffer, TArg&& Arg)
+{
+	Property->CopyCompleteValue(Buffer + Property->GetOffset_ForUFunction(), std::addressof(Arg));
 }
 
+template <>
+inline void CopyProperty(const FProperty* Property, char* Buffer, FVerseIgnoredResult& Arg)
+{
+}
+
+inline void CopyProperties(const FProperty*, char*)
+{
+}
+
+template <typename TArg, typename... TArgs>
+void CopyProperties(const FProperty* Property, char* Buffer, TArg&& Arg, TArgs&&... Args)
+{
+	_Verse_Private___::CopyProperty(Property, Buffer, ::Forward<TArg>(Arg));
+	return _Verse_Private___::CopyProperties(
+		static_cast<const FProperty*>(Property->Next),
+		Buffer,
+		::Forward<TArgs>(Args)...);
+}
+
+template <typename TArg>
+void CopyReturn(const FProperty* ReturnProperty, const char* Buffer, TArg&& Arg)
+{
+	ReturnProperty->CopyCompleteValue(std::addressof(Arg), Buffer + ReturnProperty->GetOffset_ForUFunction());
+}
+
+template <>
+inline void CopyReturn(const FProperty* ReturnProperty, const char* Buffer, FVerseIgnoredResult& Arg)
+{
+}
+
+inline void InvokeInternal(verse::FExecutionContext ExecutionContext, UObject* Object, UFunction* Function, char* Buffer)
+{
+	UE::FFloatStateSaveRestoreGuard FloatStateGuard;
+	verse::FEnsureGameThreadScope EnsureGameThreadScope;
+	if (AutoRTFM::IsClosed())
+	{
+		Object->ProcessEvent(Function, Buffer);
+	}
+	else
+	{
+		// #jira SOL-6303: What should we do with a failing transaction?
+		// Verse functions should only be called from outside a transaction entirely, or in the closed while in a transaction.
+		verify(!AutoRTFM::IsTransactional());
+		UE_AUTORTFM_TRANSACT
+		{
+			Object->ProcessEvent(Function, Buffer);
+		};
+	}
+}
+
+template <typename TResult, typename... TArgs>
+void Invoke(verse::FExecutionContext ExecutionContext, UObject* Object, UFunction* Function, TResult& Result, TArgs&&... Args)
+{
+	uint16 ParmsSize = Function->ParmsSize;
+	int32 ParmsAlignment = Function->GetMinAlignment();
+	char* const Buffer = static_cast<char*>(FMemory_Alloca_Aligned(ParmsSize, ParmsAlignment));
+	checkSlow(Buffer || ParmsSize == 0);
+	FStructProperty* ArgProperty = static_cast<FStructProperty*>(Function->ChildProperties);
+	FProperty* ArgProperties = static_cast<FProperty*>(ArgProperty->Struct->ChildProperties);
+	FPropertyInContainerGuard ArgGuard(ArgProperty, Buffer);
+	_Verse_Private___::CopyProperties(ArgProperties, Buffer, ::Forward<TArgs>(Args)...);
+	FProperty* ReturnProperty = Function->GetReturnProperty();
+	FPropertyInContainerGuard ReturnGuard(ReturnProperty, Buffer);
+	_Verse_Private___::CopyProperty(ReturnProperty, Buffer, Result);
+	InvokeInternal(ExecutionContext, Object, Function, Buffer);
+	_Verse_Private___::CopyReturn(ReturnProperty, Buffer, Result);
+}
+
+template <typename... TArgs>
+void VoidInvoke(verse::FExecutionContext ExecutionContext, UObject* Object, UFunction* Function, TArgs&&... Args)
+{
+	FStructProperty* ArgProperty = static_cast<FStructProperty*>(Function->ChildProperties);
+	UStruct* ArgStruct = ArgProperty->Struct;
+	FProperty* ArgProperties = static_cast<FProperty*>(ArgProperty->Struct->ChildProperties);
+	char* const Buffer = static_cast<char*>(FMemory_Alloca_Aligned(ArgStruct->PropertiesSize, ArgStruct->GetMinAlignment()));
+	checkSlow(Buffer || ArgStruct->PropertiesSize == 0);
+	FPropertyInContainerGuard ArgGuard(ArgProperty, Buffer);
+	_Verse_Private___::CopyProperties(
+		static_cast<FProperty*>(ArgProperties),
+		Buffer,
+		::Forward<TArgs>(Args)...);
+	InvokeInternal(ExecutionContext, Object, Function, Buffer);
+}
+
+template <typename... TArgs>
+void TaskInvoke(verse::FExecutionContext ExecutionContext, UObject* Object, UFunction* Function, verse::task*& Result, verse::task* Caller, int64 CallerResumeState, int64 CallerCancelState, TArgs&&... Args)
+{
+	uint16 ParmsSize = Function->ParmsSize;
+	int32 ParmsAlignment = Function->GetMinAlignment();
+	char* const Buffer = static_cast<char*>(FMemory_Alloca_Aligned(ParmsSize, ParmsAlignment));
+	checkSlow(Buffer || ParmsSize == 0);
+
+	checkSlow(Function->ChildProperties->IsA<FObjectProperty>());
+	FObjectProperty* CallerProperty = static_cast<FObjectProperty*>(Function->ChildProperties);
+	FPropertyInContainerGuard ArgGuardCaller(CallerProperty, Buffer);
+	_Verse_Private___::CopyProperty(CallerProperty, Buffer, Caller);
+
+	checkSlow(CallerProperty->Next->IsA<FInt64Property>());
+	FInt64Property* ResumeProperty = static_cast<FInt64Property*>(CallerProperty->Next);
+	FPropertyInContainerGuard ArgGuardResume(ResumeProperty, Buffer);
+	_Verse_Private___::CopyProperty(ResumeProperty, Buffer, CallerResumeState);
+
+	checkSlow(ResumeProperty->Next->IsA<FInt64Property>());
+	FInt64Property* CancelProperty = static_cast<FInt64Property*>(ResumeProperty->Next);
+	FPropertyInContainerGuard ArgGuardCancel(CancelProperty, Buffer);
+	_Verse_Private___::CopyProperty(CancelProperty, Buffer, CallerCancelState);
+
+	checkSlow(CancelProperty->Next->IsA<FStructProperty>());
+	FStructProperty* ArgProperty = static_cast<FStructProperty*>(CancelProperty->Next);
+	FProperty* ArgProperties = static_cast<FProperty*>(ArgProperty->Struct->ChildProperties);
+	FPropertyInContainerGuard ArgGuard(ArgProperty, Buffer);
+	_Verse_Private___::CopyProperties(ArgProperties, Buffer + ArgProperty->GetOffset_ForUFunction(), ::Forward<TArgs>(Args)...);
+
+	FProperty* ReturnProperty = Function->GetReturnProperty();
+	FPropertyInContainerGuard ReturnGuard(ReturnProperty, Buffer);
+	_Verse_Private___::CopyProperty(ReturnProperty, Buffer, Result);
+
+	InvokeInternal(ExecutionContext, Object, Function, Buffer);
+
+	_Verse_Private___::CopyReturn(ReturnProperty, Buffer, Result);
+}
+
+template <typename TResult, typename TArg>
+void Invoke(verse::FExecutionContext ExecutionContext, UObject* Object, UFunction* Function, TResult& Result, TArg&& Arg)
+{
+	uint16 ParmsSize = Function->ParmsSize;
+	int32 ParmsAlignment = Function->GetMinAlignment();
+	char* const Buffer = static_cast<char*>(FMemory_Alloca_Aligned(ParmsSize, ParmsAlignment));
+	checkSlow(Buffer || ParmsSize == 0);
+	FProperty* ArgProperty = static_cast<FProperty*>(Function->ChildProperties);
+	FPropertyInContainerGuard ArgGuard(ArgProperty, Buffer);
+	_Verse_Private___::CopyProperty(ArgProperty, Buffer, ::Forward<TArg>(Arg));
+	FProperty* ReturnProperty = Function->GetReturnProperty();
+	FPropertyInContainerGuard ReturnGuard(ReturnProperty, Buffer);
+	_Verse_Private___::CopyProperty(ReturnProperty, Buffer, Result);
+	InvokeInternal(ExecutionContext, Object, Function, Buffer);
+	_Verse_Private___::CopyReturn(ReturnProperty, Buffer, Result);
+}
+
+template <typename TArg>
+void VoidInvoke(verse::FExecutionContext ExecutionContext, UObject* Object, UFunction* Function, TArg&& Arg)
+{
+	FProperty* ArgProperty = static_cast<FProperty*>(Function->ChildProperties);
+	char* const Buffer = static_cast<char*>(FMemory_Alloca_Aligned(ArgProperty->GetSize(), ArgProperty->GetMinAlignment()));
+	checkSlow(Buffer);
+	FPropertyInContainerGuard ArgGuard(ArgProperty, Buffer);
+	_Verse_Private___::CopyProperty(ArgProperty, Buffer, ::Forward<TArg>(Arg));
+	InvokeInternal(ExecutionContext, Object, Function, Buffer);
+}
+
+template <typename TArg>
+void TaskInvoke(verse::FExecutionContext ExecutionContext, UObject* Object, UFunction* Function, verse::task*& Result, verse::task* Caller, int64 CallerResumeState, int64 CallerCancelState, TArg&& Arg)
+{
+	uint16 ParmsSize = Function->ParmsSize;
+	int32 ParmsAlignment = Function->GetMinAlignment();
+	char* const Buffer = static_cast<char*>(FMemory_Alloca_Aligned(ParmsSize, ParmsAlignment));
+	checkSlow(Buffer || ParmsSize == 0);
+
+	checkSlow(Function->ChildProperties->IsA<FObjectProperty>());
+	FObjectProperty* CallerProperty = static_cast<FObjectProperty*>(Function->ChildProperties);
+	FPropertyInContainerGuard ArgGuardCaller(CallerProperty, Buffer);
+	_Verse_Private___::CopyProperty(CallerProperty, Buffer, Caller);
+
+	checkSlow(CallerProperty->Next->IsA<FInt64Property>());
+	FInt64Property* ResumeProperty = static_cast<FInt64Property*>(CallerProperty->Next);
+	FPropertyInContainerGuard ArgGuardResume(ResumeProperty, Buffer);
+	_Verse_Private___::CopyProperty(ResumeProperty, Buffer, CallerResumeState);
+
+	checkSlow(ResumeProperty->Next->IsA<FInt64Property>());
+	FInt64Property* CancelProperty = static_cast<FInt64Property*>(ResumeProperty->Next);
+	FPropertyInContainerGuard ArgGuardCancel(CancelProperty, Buffer);
+	_Verse_Private___::CopyProperty(CancelProperty, Buffer, CallerCancelState);
+
+	FProperty* ArgProperty = static_cast<FProperty*>(CancelProperty->Next);
+	FPropertyInContainerGuard ArgGuard(ArgProperty, Buffer);
+	_Verse_Private___::CopyProperty(ArgProperty, Buffer, ::Forward<TArg>(Arg));
+
+	FProperty* ReturnProperty = Function->GetReturnProperty();
+	FPropertyInContainerGuard ReturnGuard(ReturnProperty, Buffer);
+	_Verse_Private___::CopyProperty(ReturnProperty, Buffer, Result);
+
+	InvokeInternal(ExecutionContext, Object, Function, Buffer);
+
+	_Verse_Private___::CopyReturn(ReturnProperty, Buffer, Result);
+}
+
+} // namespace _Verse_Private___
+
 // Forward declaration for friend declaration.
-namespace UE { namespace Verse { struct FRuntimeTypeFunction; } }
-namespace UE { namespace Verse { namespace Private { template<typename> struct TRuntimeTypeFromCType; } } }
+namespace UE
+{
+namespace Verse
+{
+struct FRuntimeTypeFunction;
+}
+} // namespace UE
+namespace UE
+{
+namespace Verse
+{
+namespace Private
+{
+template <typename>
+struct TRuntimeTypeFromCType;
+}
+} // namespace Verse
+} // namespace UE
 
 // A Verse function with any signature.
 //
@@ -369,11 +392,12 @@ namespace UE { namespace Verse { namespace Private { template<typename> struct T
 struct FVerseFunction : public FVerseFunctionRef
 {
 	friend struct UE::Verse::FRuntimeTypeFunction;
-	template<typename> friend struct UE::Verse::Private::TRuntimeTypeFromCType;
+	template <typename>
+	friend struct UE::Verse::Private::TRuntimeTypeFromCType;
 
 	FVerseFunction(EDefaultConstructVerseFunction) {}
 
-	VERSENATIVE_API FVerseFunction(verse::FExecutionContext ExecContext, UObject* InContext, FUtf8StringView DecoratedFunctionName);
+	COREUOBJECT_API FVerseFunction(verse::FExecutionContext ExecContext, UObject* InContext, FUtf8StringView DecoratedFunctionName);
 
 	FVerseFunction(UObject* InContext, const FName& InFunction)
 		: FVerseFunctionRef(InContext, InFunction)
@@ -503,10 +527,9 @@ struct FVerseFunction : public FVerseFunctionRef
 		return Invoke<TOptional<ReturnType>, ParamTypes...>(ExecContext, NamedArgs, Args...);
 	}
 
-	VERSENATIVE_API void AppendDiagnosticString(FUtf8StringBuilderBase& Builder, uint32 RecursionDepth) const;
+	COREUOBJECT_API void AppendDiagnosticString(FUtf8StringBuilderBase& Builder, uint32 RecursionDepth) const;
 
 private:
-
 	FVerseFunction() = default;
 };
 
@@ -550,9 +573,9 @@ struct FVerseFunction
 		}
 	}
 
-	VERSENATIVE_API bool IsValid() const;
+	COREUOBJECT_API bool IsValid() const;
 
-	VERSENATIVE_API UObject* GetUObject() const;
+	COREUOBJECT_API UObject* GetUObject() const;
 
 	FName GetUFunctionName() const
 	{
@@ -583,7 +606,7 @@ struct FVerseFunction
 		return HashCombine(SelfHash, GetTypeHash(InFunction.Function->Procedure.Get().ExtractCell()));
 	}
 
-	VERSENATIVE_API bool CanBeCalledFromPredicts() const;
+	COREUOBJECT_API bool CanBeCalledFromPredicts() const;
 
 protected:
 	template <typename ReturnType, typename... ParamTypes>
@@ -591,7 +614,7 @@ protected:
 	{
 		Verse::FRunningContext Context = ExecContext.GetContext();
 
-		Verse::FOpResult OpResult = InvokeInternal(Context, NamedArgs, { Verse::FNativeConverter::ToVValue(Context, Args)... });
+		Verse::FOpResult OpResult = InvokeInternal(Context, NamedArgs, {Verse::FNativeConverter::ToVValue(Context, Args)...});
 		if (OpResult.IsReturn())
 		{
 			Verse::TFromVValue<ReturnType> ReturnValue;
@@ -609,7 +632,7 @@ protected:
 	{
 		Verse::FRunningContext Context = ExecContext.GetContext();
 
-		Verse::FOpResult OpResult = InvokeInternal(Context, NamedArgs, { Verse::FNativeConverter::ToVValue(Context, Args)... });
+		Verse::FOpResult OpResult = InvokeInternal(Context, NamedArgs, {Verse::FNativeConverter::ToVValue(Context, Args)...});
 		if (OpResult.IsReturn())
 		{
 			Verse::TFromVValue<ReturnType> Result;
@@ -628,7 +651,7 @@ protected:
 	{
 		Verse::FRunningContext Context = ExecContext.GetContext();
 
-		InvokeInternal(Context, NamedArgs, { Verse::FNativeConverter::ToVValue(Context, Args)... });
+		InvokeInternal(Context, NamedArgs, {Verse::FNativeConverter::ToVValue(Context, Args)...});
 	}
 
 	template <typename... ParamTypes>
@@ -636,10 +659,9 @@ protected:
 	{
 		Verse::FRunningContext Context = ExecContext.GetContext();
 
-		Verse::VFunction::Args ArgValues{ Verse::FNativeConverter::ToVValue(Context, Args)... };
+		Verse::VFunction::Args ArgValues{Verse::FNativeConverter::ToVValue(Context, Args)...};
 		Verse::FOpResult OpResult{Verse::FOpResult::Error};
-		Context.EnterVM([this, Context, NamedArgs, &ArgValues, &OpResult]
-		{
+		Context.EnterVM([this, Context, NamedArgs, &ArgValues, &OpResult] {
 			Verse::VFunction::Args NamedArgValues;
 			TArray<Verse::TWriteBarrier<Verse::VUniqueString>> ArgNames = MapNamedArgs(Context, NamedArgs, ArgValues, NamedArgValues);
 			OpResult = Function->Spawn(Context, MoveTemp(ArgValues), MoveTemp(ArgNames), MoveTemp(NamedArgValues));
@@ -652,7 +674,7 @@ protected:
 	{
 		Verse::FRunningContext Context = ExecContext.GetContext();
 
-		Verse::FOpResult OpResult = InvokeInternal(Context, NamedArgs, { Verse::FNativeConverter::ToVValue(Context, Args)... });
+		Verse::FOpResult OpResult = InvokeInternal(Context, NamedArgs, {Verse::FNativeConverter::ToVValue(Context, Args)...});
 		if (OpResult.IsReturn())
 		{
 			Verse::TFromVValue<ReturnType> ReturnValue;
@@ -707,13 +729,12 @@ private:
 	AUTORTFM_DISABLE Verse::FOpResult InvokeInternal(Verse::FRunningContext Context, TArrayView<const FUtf8StringView> NamedArgs, Verse::VFunction::Args ArgValues) const
 	{
 		Verse::FOpResult OpResult{Verse::FOpResult::Error};
-		Context.EnterVM([this, Context, NamedArgs, &ArgValues, &OpResult]
-		{
+		Context.EnterVM([this, Context, NamedArgs, &ArgValues, &OpResult] {
 			if (NamedArgs.IsEmpty())
 			{
 				OpResult = Function->Invoke(Context, MoveTemp(ArgValues));
 			}
-			else 
+			else
 			{
 				Verse::VFunction::Args NamedArgValues;
 				TArray<Verse::TWriteBarrier<Verse::VUniqueString>> ArgNames = MapNamedArgs(Context, NamedArgs, ArgValues, NamedArgValues);
@@ -752,7 +773,8 @@ struct TVerseFunction<ReturnType(ParamTypes...)> final : public FVerseFunction
 {
 	using FVerseFunction::FVerseFunction;
 
-	TVerseFunction(const FVerseFunction& Copyee): FVerseFunction(Copyee) {}
+	TVerseFunction(const FVerseFunction& Copyee)
+		: FVerseFunction(Copyee) {}
 
 	template <typename... ArgTypes>
 	TIfNoRuntimeError<ReturnType> operator()(verse::FExecutionContext ExecContext, ArgTypes&&... Args) const
@@ -761,7 +783,7 @@ struct TVerseFunction<ReturnType(ParamTypes...)> final : public FVerseFunction
 	}
 
 	template <typename... ArgTypes>
-	TIfNoRuntimeError<ReturnType> operator()(verse::FExecutionContext ExecContext, const verse::tuple<ArgTypes...>& Args) const
+	TIfNoRuntimeError<ReturnType> operator()(verse::FExecutionContext ExecContext, const Verse::TNativeTuple<ArgTypes...>& Args) const
 	{
 		return Apply(ExecContext, {}, Args, std::index_sequence_for<ArgTypes...>{});
 	}
@@ -789,7 +811,8 @@ struct TVerseFunction<EVerseNativeCallResult(ReturnType&, ParamTypes...)> final 
 {
 	using FVerseFunction::FVerseFunction;
 
-	TVerseFunction(const FVerseFunction& Copyee) : FVerseFunction(Copyee) {}
+	TVerseFunction(const FVerseFunction& Copyee)
+		: FVerseFunction(Copyee) {}
 
 	template <typename... ArgTypes>
 	EVerseNativeCallResult operator()(verse::FExecutionContext ExecContext, ReturnType& Result, ArgTypes&&... Args) const
@@ -798,7 +821,7 @@ struct TVerseFunction<EVerseNativeCallResult(ReturnType&, ParamTypes...)> final 
 	}
 
 	template <typename... ArgTypes>
-	EVerseNativeCallResult operator()(verse::FExecutionContext ExecContext, ReturnType& Result, const verse::tuple<ArgTypes...>& Args) const
+	EVerseNativeCallResult operator()(verse::FExecutionContext ExecContext, ReturnType& Result, const Verse::TNativeTuple<ArgTypes...>& Args) const
 	{
 		return Apply(ExecContext, Result, {}, Args, std::index_sequence_for<ArgTypes...>{});
 	}
@@ -824,13 +847,14 @@ template <typename... ParamTypes>
 struct TVerseFunction<void(ParamTypes...)> final : public FVerseFunction
 {
 	using FVerseFunction::FVerseFunction;
-	
+
 	TVerseFunction(EDefaultConstructVerseFunction)
-		:FVerseFunction(EDefaultConstructVerseFunction::UnsafeDoNotUse)
+		: FVerseFunction(EDefaultConstructVerseFunction::UnsafeDoNotUse)
 	{
 	}
 
-	TVerseFunction(const FVerseFunction& Copyee) : FVerseFunction(Copyee) {}
+	TVerseFunction(const FVerseFunction& Copyee)
+		: FVerseFunction(Copyee) {}
 
 	template <typename... ArgTypes>
 	void operator()(verse::FExecutionContext ExecContext, ArgTypes&&... Args) const
@@ -839,7 +863,7 @@ struct TVerseFunction<void(ParamTypes...)> final : public FVerseFunction
 	}
 
 	template <typename... ArgTypes>
-	void operator()(verse::FExecutionContext ExecContext, const verse::tuple<ArgTypes...>& Args) const
+	void operator()(verse::FExecutionContext ExecContext, const Verse::TNativeTuple<ArgTypes...>& Args) const
 	{
 		Apply(ExecContext, {}, Args, std::index_sequence_for<ArgTypes...>{});
 	}
@@ -866,7 +890,8 @@ struct TVerseDecidesFunctionBase : public FVerseFunction
 {
 	using FVerseFunction::FVerseFunction;
 
-	TVerseDecidesFunctionBase(const FVerseFunction& Copyee) : FVerseFunction(Copyee) {}
+	TVerseDecidesFunctionBase(const FVerseFunction& Copyee)
+		: FVerseFunction(Copyee) {}
 
 	template <typename... ArgTypes>
 	TIfNoRuntimeError<TOptional<ReturnType>> operator()(verse::FExecutionContext ExecContext, FDecidesContext DecidesContext, ArgTypes&&... Args) const
@@ -875,7 +900,7 @@ struct TVerseDecidesFunctionBase : public FVerseFunction
 	}
 
 	template <typename... ArgTypes>
-	TIfNoRuntimeError<TOptional<ReturnType>> operator()(verse::FExecutionContext ExecContext, FDecidesContext DecidesContext, const verse::tuple<ArgTypes...>& Args) const
+	TIfNoRuntimeError<TOptional<ReturnType>> operator()(verse::FExecutionContext ExecContext, FDecidesContext DecidesContext, const Verse::TNativeTuple<ArgTypes...>& Args) const
 	{
 		return Apply(ExecContext, DecidesContext, {}, Args, std::index_sequence_for<ArgTypes...>{});
 	}
@@ -891,17 +916,15 @@ struct TVerseDecidesFunctionBase : public FVerseFunction
 	template <typename... ArgTypes>
 	TIfNoRuntimeError<TOptional<ReturnType>> TransactThenInvoke(verse::FExecutionContext ExecContext, ArgTypes&&... Args) const
 	{
-		TIfNoRuntimeError<TOptional<ReturnType>> Result{ TOptional<ReturnType>{} };
+		TIfNoRuntimeError<TOptional<ReturnType>> Result{TOptional<ReturnType>{}};
 
 #if WITH_VERSE_BPVM
-		AutoRTFM::Transact([&]
-			{
-				Result = DecidesInvoke<ReturnType, ParamTypes...>(ExecContext, FDecidesContext(FDecidesContext::EDefaultContruct::UnsafeDoNotUse), {}, ::Forward<ArgTypes>(Args)...);
-			});
+		AutoRTFM::Transact([&] {
+			Result = DecidesInvoke<ReturnType, ParamTypes...>(ExecContext, FDecidesContext(FDecidesContext::EDefaultContruct::UnsafeDoNotUse), {}, ::Forward<ArgTypes>(Args)...);
+		});
 #else
 		Verse::FRunningContext Context = Verse::FRunningContextPromise();
-		Context.TransactThenEnterVM([&]
-		{
+		Context.TransactThenEnterVM([&] {
 			Result = DecidesInvokeOpen<ReturnType, ParamTypes...>(ExecContext, FDecidesContext(FDecidesContext::EDefaultContruct::UnsafeDoNotUse), {}, ::Forward<ArgTypes>(Args)...);
 		});
 #endif
@@ -925,7 +948,8 @@ struct TVerseFunction<ReturnType(FDecidesContext, ParamTypes...)> final : public
 {
 	using TVerseDecidesFunctionBase<ReturnType, ParamTypes...>::TVerseDecidesFunctionBase;
 
-	TVerseFunction(const FVerseFunction& Copyee) : TVerseDecidesFunctionBase<ReturnType, ParamTypes...>(Copyee) {}
+	TVerseFunction(const FVerseFunction& Copyee)
+		: TVerseDecidesFunctionBase<ReturnType, ParamTypes...>(Copyee) {}
 };
 
 // Specialize TVerseFunction for decides functions that return void
@@ -934,7 +958,8 @@ struct TVerseFunction<void(FDecidesContext, ParamTypes...)> final : public TVers
 {
 	using TVerseDecidesFunctionBase<EVerseTrue, ParamTypes...>::TVerseDecidesFunctionBase;
 
-	TVerseFunction(const FVerseFunction& Copyee) : TVerseDecidesFunctionBase<void, ParamTypes...>(Copyee) {}
+	TVerseFunction(const FVerseFunction& Copyee)
+		: TVerseDecidesFunctionBase<void, ParamTypes...>(Copyee) {}
 };
 
 // Specialize TVerseFunction for coroutines - implementation in VerseTask.h
@@ -943,25 +968,26 @@ struct TVerseFunction<FVerseResult(TVerseCall<ReturnType>, ParamTypes...)> final
 {
 	using FVerseFunction::FVerseFunction;
 
-	TVerseFunction(const FVerseFunction& Copyee): FVerseFunction(Copyee) {}
+	TVerseFunction(const FVerseFunction& Copyee)
+		: FVerseFunction(Copyee) {}
 
 	template <typename... ArgTypes>
 	FVerseTask operator()(verse::FExecutionContext ExecContext, ArgTypes&&... Args) const;
 
 	template <typename... ArgTypes>
-	FVerseTask operator()(verse::FExecutionContext ExecContext, const verse::tuple<ArgTypes...>& Args) const;
+	FVerseTask operator()(verse::FExecutionContext ExecContext, const Verse::TNativeTuple<ArgTypes...>& Args) const;
 
 #if !WITH_VERSE_BPVM
 	template <typename... ArgTypes>
 	FVerseTask CallWithNamedParams(verse::FExecutionContext ExecContext, ECallWithNamedParams, TArrayView<const FUtf8StringView> NamedArgs, ArgTypes&&... Args) const;
 #endif
 };
- 
+
 #if !WITH_VERSE_BPVM
 template <typename ReturnType, typename... ParamTypes>
 struct Verse::TFromVValue<TVerseFunction<ReturnType(ParamTypes...)>>
 {
-	TVerseFunction<ReturnType(ParamTypes...)> Value{ EDefaultConstructVerseFunction::UnsafeDoNotUse };
+	TVerseFunction<ReturnType(ParamTypes...)> Value{EDefaultConstructVerseFunction::UnsafeDoNotUse};
 	const TVerseFunction<ReturnType(ParamTypes...)>& GetValue() { return Value; }
 };
 

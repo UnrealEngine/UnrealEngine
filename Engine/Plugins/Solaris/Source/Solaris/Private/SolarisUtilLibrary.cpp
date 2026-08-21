@@ -12,13 +12,13 @@
 
 #if WITH_VERSE_BPVM
 #include "UObject/VerseStringProperty.h"
+#include "VerseVM/VVMNativeFunction.h"
 #include "VerseVM/VVMRuntimeError.h"
 #include "VerseVM/VVMVerseStruct.h"
 #include "VerseVM/VVMVerseClass.h"
 #include "VerseClassVarProxy.h"
 #include "UObject/PropertyOptional.h"
 #include "PropertyReference.h"
-#include "VerseFunction.h"
 #include "VerseFunctionReport.h"
 #include "VerseValue.h"
 #include "VerseVM/VBPVMDynamicProperty.h"

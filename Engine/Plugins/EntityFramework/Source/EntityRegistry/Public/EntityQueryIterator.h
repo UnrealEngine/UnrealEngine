@@ -9,8 +9,8 @@
 #include "SceneGraph.slow_entity_array_copy_query_iterator.gen.h"
 #include "Templates/IsClass.h"
 #include "VerseField.h"
-#include "VerseFunction.h"
 #include "VerseInteropMacros.h"
+#include "VerseVM/VVMNativeFunction.h"
 
 #define UE_API ENTITYREGISTRY_API
 

@@ -6,9 +6,9 @@
 #include "Misc/AssertionMacros.h"
 #include "VerseDataTypeTraits.h"
 #include "VerseArgument.h"
-#include "VerseFunction.h"
 #include "VerseVM/VVMExecutionContext.h"
 #include "VerseVM/VVMIfNoRuntimeError.h"
+#include "VerseVM/VVMNativeFunction.h"
 
 namespace CmdRunner
 {

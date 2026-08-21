@@ -13,10 +13,10 @@
 #include "ULangUEUtils.h"
 #include "VerseComputationLimitControl.h"
 #include "VerseContentScope.h"
-#include "VerseFunction.h"
 #include "VerseString.h"
 #include "VerseTask.h"
 #include "VerseVM/VVMCoroutine.h"
+#include "VerseVM/VVMNativeFunction.h"
 #include "uLang/SourceProject/VerseVersion.h"
 #include "uLang/Toolchain/ProgramBuildManager.h"
 #include <stdio.h> // for fprintf

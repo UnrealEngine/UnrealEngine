@@ -6,7 +6,7 @@
 #include "Channels/MovieSceneChannelData.h"
 #include "Channels/MovieSceneChannelTraits.h"
 #include "MovieSceneClipboard.h"
-#include "VerseFunction.h"
+#include "VerseVM/VVMNativeFunction.h"
 
 #include "MovieSceneVerseEventChannel.generated.h"
 

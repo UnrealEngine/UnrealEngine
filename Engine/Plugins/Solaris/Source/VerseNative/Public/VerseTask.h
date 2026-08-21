@@ -5,7 +5,7 @@
 #include "Containers/IntrusiveDoubleLinkedList.h"
 #include "VerseVM/VVMCoroutine.h"
 #include "VerseVM/VVMExecutionContext.h"
-#include "VerseFunction.h"
+#include "VerseVM/VVMNativeFunction.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/Object.h"
 #include "VerseValue.h"
