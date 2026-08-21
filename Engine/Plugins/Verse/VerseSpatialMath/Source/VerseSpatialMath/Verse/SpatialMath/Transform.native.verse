@@ -22,7 +22,7 @@ transform<native><public> := struct<concrete><computes><predicts><uht_comparable
     Scale<native><public>:vector3 := vector3{Forward:=1.0,Left:=1.0,Up:=1.0}
 
 @doc("Makes a `vector3` by applying `InTransform` to `InVector`.")
-operator'*'<public>(InVector:vector3, InTransform:transform)<reads>:vector3=
+operator'*'<public>(InVector:vector3, InTransform:transform)<reads><predicts>:vector3=
     ((InTransform.Scale * InVector) * InTransform.Rotation) + InTransform.Translation
 
 @doc("Makes a `string` representation of `InTransform` where the result is on the form.\n{

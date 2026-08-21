@@ -24,7 +24,7 @@ Easing<public> := module:
     @doc("Linear interpolation function. `Linear` animations move at a constant speed.")
     @experimental
     @available{MinUploadedAtFNVersion := 4100}
-    Linear<public><native_callable>(Value:float)<reads>:float =
+    Linear<public><native_callable>(Value:float)<reads><predicts>:float =
         Value
     
     @doc("Ease interpolation function. `Ease` animations start slowly, speed up, then end slowly. The speed of the animation is slightly slower at the end than the start.")
