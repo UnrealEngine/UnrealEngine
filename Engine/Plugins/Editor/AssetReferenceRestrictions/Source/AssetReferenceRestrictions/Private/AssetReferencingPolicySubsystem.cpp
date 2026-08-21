@@ -8,6 +8,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "DomainAssetReferenceFilter.h"
 #include "Editor.h"
+#include "EditorValidatorSubsystem.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/PathViews.h"
 
@@ -135,9 +136,44 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 		return NumMissingDependencyAssets;
 	};
 
-	auto ShouldSkipError = [&InAssetData](const FName PackageDependency, const FNameBuilder& PackageDependencyString)
+	const bool bIsUnreferencedRedirector = [&AssetRegistry, &InAssetData]()
+		{
+			if (!InAssetData.IsRedirector())
+			{
+				return false;
+			}
+
+			const UEditorValidatorSubsystem* const EditorValidationSubsystem = GEditor != nullptr ? GEditor->GetEditorSubsystem<UEditorValidatorSubsystem>() : nullptr;
+			const FValidateAssetsSettings Settings;
+			FDataValidationContext ValidationContext(false, Settings.ValidationUsecase, {});
+
+			TArray<FName> RedirectorReferencerPackageNames;
+			AssetRegistry.GetReferencers(InAssetData.PackageName, RedirectorReferencerPackageNames, UE::AssetRegistry::EDependencyCategory::Package, UE::AssetRegistry::EDependencyQuery::Game);
+			for (const FName PackageName : RedirectorReferencerPackageNames)
+			{
+				TArray<FAssetData> PackageAssetsData;
+				AssetRegistry.GetAssetsByPackageName(PackageName, PackageAssetsData, bIncludeOnlyOnDiskAssets);
+
+				for (const FAssetData& AssetData : PackageAssetsData)
+				{
+					if (EditorValidationSubsystem->ShouldValidateAsset(AssetData, Settings, ValidationContext))
+					{
+						return false;
+					}
+				}
+			}
+
+			return true;
+		}();
+
+	auto ShouldSkipError = [&InAssetData, bIsUnreferencedRedirector](const FName PackageDependency, const FNameBuilder& PackageDependencyString)
 		{
 			if (PackageDependency == TransientName)
+			{
+				return true;
+			}
+
+			if (bIsUnreferencedRedirector)
 			{
 				return true;
 			}
