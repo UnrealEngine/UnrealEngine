@@ -3,6 +3,9 @@
 #pragma once
 
 #include "Concepts/DistinctTypes.h"
+#include "Concepts/EqualityComparable.h"
+#include "Misc/UEOps.h"
+#include "Templates/Models.h"
 #include "Templates/Requires.h"
 #include "TVariantMeta.h"
 #include <type_traits>
@@ -218,6 +221,18 @@ public:
 	[[nodiscard]] SIZE_T GetIndex() const
 	{
 		return (SIZE_T)TypeIndex;
+	}
+
+	/** Returns true if both variants hold the same type and those types compare equal, otherwise returns false. */
+	[[nodiscard]] bool UEOpEquals(const TVariant& Other) const
+		requires (TModels_V<CEqualityComparable, T> && (TModels_V<CEqualityComparable, Ts> && ...))
+	{
+		if (TypeIndex != Other.TypeIndex)
+		{
+			return false;
+		}
+
+		return UE::Core::Private::TEqualityOperatorLookup<T, Ts...>::Equals(TypeIndex, &UE::Core::Private::CastToStorage(*this).Storage, &UE::Core::Private::CastToStorage(Other).Storage);
 	}
 
 	/** 

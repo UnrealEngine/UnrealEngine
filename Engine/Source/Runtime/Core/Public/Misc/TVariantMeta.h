@@ -245,6 +245,30 @@ namespace Private
 		}
 	};
 
+	/** A utility for comparing two objects of a given type */
+	template <typename T>
+	struct TEqualityOperatorCaller
+	{
+		/** Compare two objects of type T at the given addresses */
+		static bool Equals(const void* Lhs, const void* Rhs)
+		{
+			return (*static_cast<const T*>(Lhs) == *static_cast<const T*>(Rhs)) ? true : false;
+		}
+	};
+
+	/** A utility for comparing two objects of a given type based on an index into a template parameter pack. */
+	template <typename... Ts>
+	struct TEqualityOperatorLookup
+	{
+		/** Compare two objects of the type at the index in the template parameter pack */
+		static bool Equals(SIZE_T TypeIndex, const void* Lhs, const void* Rhs)
+		{
+			static constexpr bool(*EqualityOperators[])(const void*, const void*) = { &TEqualityOperatorCaller<Ts>::Equals... };
+			check(TypeIndex < UE_ARRAY_COUNT(EqualityOperators));
+			return EqualityOperators[TypeIndex](Lhs, Rhs);
+		}
+	};
+
 	/** Determine if the type with the provided index in the template parameter pack is the same */
 	template <typename LookupType, typename... Ts>
 	struct TIsType

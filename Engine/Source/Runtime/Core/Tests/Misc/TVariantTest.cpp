@@ -2,11 +2,13 @@
 
 #if WITH_TESTS
 
+#include "Concepts/EqualityComparable.h"
 #include "CoreTypes.h"
 #include "Math/UnrealMath.h"
 #include "Misc/TVariant.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+#include "Templates/Models.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "Tests/TestHarnessAdapter.h"
@@ -345,6 +347,119 @@ TEST_CASE_NAMED(FTVariantSelfAssignTest, "System::Core::Misc::TVariant::SelfAssi
 
 	Var = MoveTemp(Var);
 	check(Var.Get<int>() == 20);
+
+}
+
+struct FVariantTestNotComparable
+{
+	int Value = 0;
+};
+
+// Only defines operator==, relying on C++20 to rewrite operator!= from it
+struct FVariantTestOnlyEquals
+{
+	int Value = 0;
+
+	bool operator==(const FVariantTestOnlyEquals& Other) const
+	{
+		return Value == Other.Value;
+	}
+};
+
+// A TVariant is equality comparable if and only if every type in its parameter pack is
+static_assert( TModels_V<CEqualityComparable, FVariantTestOnlyEquals>);
+static_assert(!TModels_V<CEqualityComparable, FVariantTestNotComparable>);
+static_assert( TModels_V<CEqualityComparable, TVariant<int, float, FString>>);
+static_assert( TModels_V<CEqualityComparable, TVariant<FVariantTestOnlyEquals>>);
+static_assert( TModels_V<CEqualityComparable, TVariant<TVariant<int, float>, FString>>);
+static_assert(!TModels_V<CEqualityComparable, TVariant<FVariantTestNotComparable>>);
+static_assert(!TModels_V<CEqualityComparable, TVariant<int, FVariantTestNotComparable>>);
+static_assert(!TModels_V<CEqualityComparable, TVariant<TVariant<FVariantTestNotComparable>, int>>);
+
+TEST_CASE_NAMED(FTVariantEqualityTest, "System::Core::Misc::TVariant::Equality", "[ApplicationContextMask][EngineFilter]")
+{
+	// TVariants holding the same type compare their values
+	using FVariant = TVariant<int, float, FString>;
+
+	// Equal values held by distinct variants
+	{
+		FVariant One{ TInPlaceType<int>(), 20 };
+		FVariant Two{ TInPlaceType<int>(), 20 };
+
+		CHECK(One == Two);
+		CHECK_FALSE(One != Two);
+	}
+
+	// Different values of the same type
+	{
+		FVariant One{ TInPlaceType<int>(), 20 };
+		FVariant Two{ TInPlaceType<int>(), 30 };
+
+		CHECK(One != Two);
+		CHECK_FALSE(One == Two);
+	}
+
+	// Comparison dispatches on the stored type, not on the first type in the parameter pack
+	{
+		FVariant Foo{ TInPlaceType<FString>(), TEXT("Foo") };
+		FVariant AlsoFoo{ TInPlaceType<FString>(), TEXT("Foo") };
+		FVariant Bar{ TInPlaceType<FString>(), TEXT("Bar") };
+
+		CHECK(Foo == AlsoFoo);
+		CHECK(Foo != Bar);
+	}
+
+	// Variants holding different types are never equal, even when the values would compare equal
+	{
+		FVariant Int{ TInPlaceType<int>(), 0 };
+		FVariant Float{ TInPlaceType<float>(), 0.0f };
+
+		CHECK(Int != Float);
+		CHECK_FALSE(Int == Float);
+	}
+
+	// A variant is equal to itself
+	{
+		FVariant Var{ TInPlaceType<FString>(), TEXT("Foo") };
+
+		CHECK(Var == Var);
+	}
+
+}
+
+TEST_CASE_NAMED(FTVariantEqualityConstTest, "System::Core::Misc::TVariant::EqualityConst", "[ApplicationContextMask][EngineFilter]")
+{
+	// TVariants can be compared regardless of the constness of either side
+	using FVariant = TVariant<int, FString>;
+
+	const FVariant ConstOne{ TInPlaceType<int>(), 20 };
+	const FVariant ConstTwo{ TInPlaceType<int>(), 20 };
+	FVariant Mutable{ TInPlaceType<int>(), 20 };
+	const FVariant ConstOther{ TInPlaceType<int>(), 30 };
+
+	CHECK(ConstOne == ConstTwo);
+	CHECK(ConstOne == Mutable);
+	CHECK(Mutable == ConstOne);
+	CHECK(ConstOne != ConstOther);
+
+}
+
+TEST_CASE_NAMED(FTVariantEqualityNestedTest, "System::Core::Misc::TVariant::EqualityNested", "[ApplicationContextMask][EngineFilter]")
+{
+	// A TVariant of TVariants compares the inner variants
+	using FInner = TVariant<int, float>;
+	using FOuter = TVariant<FInner, FString>;
+
+	FOuter Twenty{ TInPlaceType<FInner>(), FInner{ TInPlaceType<int>(), 20 } };
+	FOuter AlsoTwenty{ TInPlaceType<FInner>(), FInner{ TInPlaceType<int>(), 20 } };
+	FOuter Thirty{ TInPlaceType<FInner>(), FInner{ TInPlaceType<int>(), 30 } };
+	FOuter TwentyFloat{ TInPlaceType<FInner>(), FInner{ TInPlaceType<float>(), 20.0f } };
+	FOuter String{ TInPlaceType<FString>(), TEXT("Foo") };
+
+	CHECK(Twenty == AlsoTwenty);
+	CHECK(Twenty != Thirty);
+	CHECK(Twenty != TwentyFloat);
+	CHECK(Twenty != String);
 
 }
 
