@@ -106,6 +106,8 @@ namespace UE::BandwidthManager
 		TypeWrapper<float> GameplayQualityPaddingLossUpper{};
 		TypeWrapper<float> GameplayQualityPaddingLatencyLower{};
 		TypeWrapper<float> GameplayQualityPaddingLatencyUpper{};
+		TypeWrapper<float> GameplayQualityPaddingLatencyShiftMS{};
+		TypeWrapper<float> GameplayQualityScoringDelta{};
 		TypeWrapper<float> GameplayProtectionRecoveryTimeInSeconds{};
 		TypeWrapper<float> GameplayQualityPaddingStepExp{};
 	};
@@ -162,6 +164,8 @@ struct FBandwidthAllocatorTelemetry
 	float PingVarianceSoftPercentage = 0.0f;
 	float PingVarianceHardPercentage = 0.0f;
 	float AverageGameplayNetworkingScorePercentage = 0.0f;
+	float AverageGameplayNetworkingScoreDeltaPercentage = 0.0f;
+	float GameplayNetworkingScoreDeltaPercentage = 0.0f;
 	int32 AdditionalGameplayBandwidthPaddingKbps = 0;
 
 	// Measurement quality
@@ -332,6 +336,9 @@ private:
 	// Broadcast function for CVarSubscriptionDelegate that can be called without exposure
 	friend void BroadcastCVarSubscription();
 
+	// Helper to calculate Difference of Gameplay Protection Scoring, always returns a positive 0-1 difference
+	float GetGameplayProtectionScoringDifference() const;
+
 	// Determines the preferred degradation score metric to use for gameplay protection, value will be 0-1
 	float CalculateGameplayDegradationScore() const;
 
@@ -368,6 +375,12 @@ private:
 
 	// The most current scoring metrics from the local player to average against for threshold comparison
 	UE::BandwidthManager::FGameplayBandwidthProtectionScoring CurrentGameplayNetworkingScore;
+
+	// The last frames 0-1 evaluation of gameplay performance to determine GameplayBandwidthQualityPaddingKbps
+	float PreviousGameplayPerformanceProportion = 0.0f;
+
+	// The Current 0-1 evaluation of gameplay performance to determine GameplayBandwidthQualityPaddingKbps
+	float CurrentGameplayPerformanceProportion = 0.0f;
 
 	// Incrementing Handle value for external services to track their FManagedService data within the manager
 	int32 NextServiceId = UE_INVALID_BANDWIDTH_SERVICE_HANDLE;
