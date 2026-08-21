@@ -12,7 +12,6 @@ using FluentAvalonia.Styling;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
-using Unreal.Avalonia;
 using UnrealToolbox.Plugins.Artifacts;
 using UnrealToolbox.Plugins.GitHubMarketplace;
 using UnrealToolbox.Plugins.HordeAgent;
@@ -209,49 +208,16 @@ namespace UnrealToolbox
 				return;
 			}
 
-			App? toolboxApp = app as App;
-			SettingsWindow? settingsWindow = toolboxApp?._settingsWindow;
-			bool reopenSettings = false;
-			if (settingsWindow != null && settingsWindow.OwnedWindows.Count == 0)
+			faTheme.PreferUserAccentColor = true;
+			if (theme == AppTheme.System)
 			{
-				reopenSettings = true;
-				settingsWindow.Close();
-			}
-
-			UnrealTheme? unrealTheme = app.Styles.OfType<UnrealTheme>().FirstOrDefault();
-			if (theme == AppTheme.Unreal)
-			{
-				faTheme.PreferSystemTheme = false;
-				faTheme.PreferUserAccentColor = false;
-				app.RequestedThemeVariant = ThemeVariant.Dark;
-				if (unrealTheme == null)
-				{
-					app.Styles.Add(new UnrealTheme());
-				}
+				faTheme.PreferSystemTheme = true;
+				app.RequestedThemeVariant = ThemeVariant.Default;
 			}
 			else
 			{
-				if (unrealTheme != null)
-				{
-					app.Styles.Remove(unrealTheme);
-				}
-				faTheme.PreferUserAccentColor = true;
-
-				if (theme == AppTheme.System)
-				{
-					faTheme.PreferSystemTheme = true;
-					app.RequestedThemeVariant = ThemeVariant.Default;
-				}
-				else
-				{
-					faTheme.PreferSystemTheme = false;
-					app.RequestedThemeVariant = theme == AppTheme.Dark ? ThemeVariant.Dark : ThemeVariant.Light;
-				}
-			}
-
-			if (reopenSettings && toolboxApp != null)
-			{
-				toolboxApp.OpenToolboxPageMainThread(ToolboxPage.GeneralSettings);
+				faTheme.PreferSystemTheme = false;
+				app.RequestedThemeVariant = theme == AppTheme.Dark ? ThemeVariant.Dark : ThemeVariant.Light;
 			}
 		}
 
