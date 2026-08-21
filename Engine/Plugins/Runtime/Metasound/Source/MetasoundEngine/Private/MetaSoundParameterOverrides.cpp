@@ -87,6 +87,20 @@ namespace Metasound::ParameterOverride
 		return true;
 	}
 
+	static bool ValidateOverride(const FMetaSoundParameterOverride& InOverride, FTopLevelAssetPath& OutAssetPath, FString& OutError)
+	{
+		if (!TryParseAssetPath(InOverride.Asset, OutAssetPath, OutError))
+		{
+			return false;
+		}
+		if (InOverride.Input.IsNone())
+		{
+			OutError = TEXT("Record has empty Input");
+			return false;
+		}
+		return true;
+	}
+
 	static bool ShouldReapplyForChangedSections(const TSet<FString>& InSectionNames)
 	{
 		// Only re-apply when a hotfix touched our own section. Derived from the class so a rename cannot
@@ -105,6 +119,19 @@ namespace Metasound::ParameterOverride
 
 		UMetaSoundSource* Source = FindObject<UMetaSoundSource>(InAssetPath);
 		return IsValid(Source) ? Source : nullptr;
+	}
+
+	static bool ValidateValueAgainstSource(const UMetaSoundSource& InSource, const FMetaSoundParameterOverride& InOverride, FString& OutError)
+	{
+		EAudioParameterType InputParamType = EAudioParameterType::None;
+		if (!InSource.TryGetRuntimeInputType(InOverride.Input, InputParamType))
+		{
+			// only validate against inputs the source explicitly names.
+			return true;
+		}
+
+		FAudioParameter ResolvedParameter;
+		return UMetaSoundParameterOverrides::TryResolveOverrideValue(InOverride.Input, InOverride.Value, InputParamType, ResolvedParameter, OutError);
 	}
 
 	static void PushGraphInputToLiveInstances(const UMetaSoundSource& InSource, const FAudioParameter& InParameter)
@@ -189,7 +216,7 @@ namespace Metasound::ParameterOverride
 
 	FAutoConsoleCommand GMetaSoundRemoveDefaultOverrideCommand(
 		TEXT("au.MetaSound.RemoveDefaultOverride"),
-		TEXT("Removes a recorded MetaSound parameter override; future plays get the authored default. Does NOT change already-playing instances. Usage: au.MetaSound.RemoveDefaultOverride <AssetPath> <Input>, where AssetPath is /Game/Path/MSS_Name or /Game/Path/MSS_Name.MSS_Name.\n"),
+		TEXT("Removes a recorded MetaSound parameter override whatever its origin. Future plays get the authored default. Does NOT change already-playing instances, and does NOT reload config.\n"),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 		{
 			if (Args.Num() != 2)
@@ -236,9 +263,24 @@ namespace Metasound::ParameterOverride
 		})
 	);
 
+	FAutoConsoleCommand GMetaSoundPrintDefaultOverridesCommand(
+		TEXT("au.MetaSound.PrintDefaultOverrides"),
+		TEXT("Logs every recorded MetaSound parameter override, grouped by asset, with the value in force and whether it came from config or a console command. Read-only.\n"),
+		FConsoleCommandDelegate::CreateLambda([]()
+		{
+			UMetaSoundParameterOverrides* Overrides = GetOverrides();
+			if (Overrides == nullptr)
+			{
+				UE_LOGF(LogMetaSoundParameterOverride, Warning, "au.MetaSound.PrintDefaultOverrides: parameter overrides unavailable");
+				return;
+			}
+			Overrides->LogRecordedOverrides();
+		})
+	);
+
 	FAutoConsoleCommand GMetaSoundApplyConfigOverridesCommand(
 		TEXT("au.MetaSound.ApplyConfigOverrides"),
-		TEXT("Reloads MetaSound parameter overrides from config ([/Script/MetasoundEngine.MetaSoundParameterOverrides]) and records them (seed-only). Mirrors the runtime TSOnConfigSectionsChanged path. Additive: applies/updates records; does not remove entries dropped from config.\n"),
+		TEXT("Reloads MetaSound parameter overrides from config ([/Script/MetasoundEngine.MetaSoundParameterOverrides]) and records them (seed-only). Replaces what config contributed: entries dropped from config stop applying. Console-set values outrank config and are left standing.\n"),
 		FConsoleCommandDelegate::CreateLambda([]()
 		{
 			UMetaSoundParameterOverrides* Overrides = GetOverrides();
@@ -294,13 +336,10 @@ void UMetaSoundParameterOverrides::OnConfigSectionsChanged_GameThread()
 void UMetaSoundParameterOverrides::ReloadAndApplyConfigOverrides()
 {
 	check(IsInGameThread());
-	// The two hotfix paths reload and broadcast in opposite orders, so refresh our own config before
-	// applying rather than trusting it to be current.
 	ReloadConfig();
-	UE_LOGF(LogMetaSoundParameterOverride, Log, "Reloaded config; applying %d MetaSound parameter override(s)", Overrides.Num());
-	// Additive: adds or updates records, but does not un-apply entries dropped from config -- that would
-	// need provenance to tell config-set from console-set records. Fix a bad value by shipping a new one.
-	ApplyAll(Overrides);
+	// Counts what config holds, not what survives validation; ReplaceConfigOverrides warns per bad record.
+	UE_LOGF(LogMetaSoundParameterOverride, Log, "Reloaded config; %d MetaSound parameter override record(s) in config", Overrides.Num());
+	ReplaceConfigOverrides(Overrides);
 }
 
 void UMetaSoundParameterOverrides::GetRawOverridesForSource(const FTopLevelAssetPath& InAssetPath, TMap<FName, FString>& OutRaw) const
@@ -312,9 +351,15 @@ void UMetaSoundParameterOverrides::GetRawOverridesForSource(const FTopLevelAsset
 	}
 
 	FReadScopeLock ReadLock(RecordedOverridesLock);
-	if (const TMap<FName, FString>* PerInput = RecordedOverrides.Find(InAssetPath))
+
+	// Config first, then console over the top
+	if (const TMap<FName, FString>* ConfigForAsset = ConfigOverrides.Find(InAssetPath))
 	{
-		OutRaw = *PerInput;
+		OutRaw = *ConfigForAsset;
+	}
+	if (const TMap<FName, FString>* ConsoleForAsset = ConsoleOverrides.Find(InAssetPath))
+	{
+		OutRaw.Append(*ConsoleForAsset);
 	}
 }
 
@@ -390,23 +435,26 @@ void UMetaSoundParameterOverrides::RepublishLoadedSource(const FTopLevelAssetPat
 	Source->RebuildRuntimeInputMap(RawForSource);
 }
 
-bool UMetaSoundParameterOverrides::RecordOverride(const FMetaSoundParameterOverride& InOverride, FTopLevelAssetPath& OutAssetPath, FString& OutError)
+bool UMetaSoundParameterOverrides::RecordConsoleOverride(const FMetaSoundParameterOverride& InOverride, FTopLevelAssetPath& OutAssetPath, FString& OutError)
 {
 	check(IsInGameThread());
 
-	if (!Metasound::ParameterOverride::TryParseAssetPath(InOverride.Asset, OutAssetPath, OutError))
+	if (!Metasound::ParameterOverride::ValidateOverride(InOverride, OutAssetPath, OutError))
 	{
-		return false;
-	}
-	if (InOverride.Input.IsNone())
-	{
-		OutError = TEXT("Record has empty Input");
 		return false;
 	}
 
+	// If the source is already loaded, we can validate against it directly rather than recording an invalid override
+	if (const UMetaSoundSource* Source = Metasound::ParameterOverride::FindLoadedSource(OutAssetPath))
+	{
+		if (!Metasound::ParameterOverride::ValidateValueAgainstSource(*Source, InOverride, OutError))
+		{
+			return false;
+		}
+	}
+
 	FWriteScopeLock WriteLock(RecordedOverridesLock);
-	TMap<FName, FString>& PerInput = RecordedOverrides.FindOrAdd(OutAssetPath);
-	PerInput.Add(InOverride.Input, InOverride.Value);
+	ConsoleOverrides.FindOrAdd(OutAssetPath).Add(InOverride.Input, InOverride.Value);
 	bHasAnyOverrides.store(true, std::memory_order_relaxed);
 	return true;
 }
@@ -414,7 +462,7 @@ bool UMetaSoundParameterOverrides::RecordOverride(const FMetaSoundParameterOverr
 bool UMetaSoundParameterOverrides::AddDefaultOverride(const FMetaSoundParameterOverride& InOverride, FString& OutError)
 {
 	FTopLevelAssetPath AssetPath;
-	if (!RecordOverride(InOverride, AssetPath, OutError))
+	if (!RecordConsoleOverride(InOverride, AssetPath, OutError))
 	{
 		return false;
 	}
@@ -440,45 +488,122 @@ bool UMetaSoundParameterOverrides::RemoveDefaultOverride(const FString& InAsset,
 
 	{
 		FWriteScopeLock WriteLock(RecordedOverridesLock);
-		TMap<FName, FString>* PerInput = RecordedOverrides.Find(AssetPath);
-		if (PerInput == nullptr || PerInput->Remove(InInput) == 0)
+
+		auto RemoveFrom = [&AssetPath, InInput](TMap<FTopLevelAssetPath, TMap<FName, FString>>& InPlane)
 		{
-			OutError = FString::Printf(TEXT("No recorded override for '%ls.%ls'"), *AssetPath.ToString(), *InInput.ToString());
+			TMap<FName, FString>* PerInput = InPlane.Find(AssetPath);
+			if (PerInput == nullptr || PerInput->Remove(InInput) == 0)
+			{
+				return false;
+			}
+			if (PerInput->IsEmpty())
+			{
+				InPlane.Remove(AssetPath);
+			}
+			return true;
+		};
+
+		// Both run; short-circuiting would leave the console value standing when config also had one.
+		const bool bRemovedConfig = RemoveFrom(ConfigOverrides);
+		const bool bRemovedConsole = RemoveFrom(ConsoleOverrides);
+		if (!bRemovedConfig && !bRemovedConsole)
+		{
+			OutError = FString::Printf(TEXT("No recorded override for input '%ls' on '%ls'"), *InInput.ToString(), *AssetPath.ToString());
 			return false;
 		}
-		if (PerInput->IsEmpty())
-		{
-			RecordedOverrides.Remove(AssetPath);
-		}
-		bHasAnyOverrides.store(!RecordedOverrides.IsEmpty(), std::memory_order_relaxed);
+		bHasAnyOverrides.store(!ConfigOverrides.IsEmpty() || !ConsoleOverrides.IsEmpty(), std::memory_order_relaxed);
 	}
 
 	RepublishLoadedSource(AssetPath);
 	return true;
 }
 
-void UMetaSoundParameterOverrides::ApplyAll(TConstArrayView<FMetaSoundParameterOverride> InOverrides)
+void UMetaSoundParameterOverrides::ReplaceConfigOverrides(TConstArrayView<FMetaSoundParameterOverride> InOverrides)
 {
-	// Every record lands before anything republishes, so an asset carrying N records is rebuilt once rather
-	// than N times, and is never rebuilt against a half-applied set.
-	TSet<FTopLevelAssetPath> TouchedAssets;
+	check(IsInGameThread());
+
+	TArray<TPair<FTopLevelAssetPath, const FMetaSoundParameterOverride*>> ValidRecords;
+	ValidRecords.Reserve(InOverrides.Num());
 	for (const FMetaSoundParameterOverride& Override : InOverrides)
 	{
 		FTopLevelAssetPath AssetPath;
-		FString RecordError;
-		if (RecordOverride(Override, AssetPath, RecordError))
+		FString ValidateError;
+		if (Metasound::ParameterOverride::ValidateOverride(Override, AssetPath, ValidateError))
 		{
-			TouchedAssets.Add(AssetPath);
+			ValidRecords.Emplace(AssetPath, &Override);
 			continue;
 		}
 
-		UE_LOGF(LogMetaSoundParameterOverride, Warning, "MetaSound parameter override skipped (%ls.%ls=%ls): %ls",
-			*Override.Asset, *Override.Input.ToString(), *Override.Value, *RecordError);
+		UE_LOGF(LogMetaSoundParameterOverride, Warning, "MetaSound parameter override skipped: input '%ls' = '%ls' on '%ls': %ls",
+			*Override.Input.ToString(), *Override.Value, *Override.Asset, *ValidateError);
+	}
+
+	TSet<FTopLevelAssetPath> TouchedAssets;
+	{
+		FWriteScopeLock WriteLock(RecordedOverridesLock);
+
+		ConfigOverrides.GetKeys(TouchedAssets);
+		ConfigOverrides.Reset();
+
+		// Among config records the last one wins. InOverrides is the merged config array
+		for (const TPair<FTopLevelAssetPath, const FMetaSoundParameterOverride*>& Valid : ValidRecords)
+		{
+			ConfigOverrides.FindOrAdd(Valid.Key).Add(Valid.Value->Input, Valid.Value->Value);
+			TouchedAssets.Add(Valid.Key);
+		}
+
+		bHasAnyOverrides.store(!ConfigOverrides.IsEmpty() || !ConsoleOverrides.IsEmpty(), std::memory_order_relaxed);
 	}
 
 	for (const FTopLevelAssetPath& AssetPath : TouchedAssets)
 	{
 		RepublishLoadedSource(AssetPath);
+	}
+}
+
+void UMetaSoundParameterOverrides::LogRecordedOverrides() const
+{
+	FReadScopeLock ReadLock(RecordedOverridesLock);
+
+	if (ConfigOverrides.IsEmpty() && ConsoleOverrides.IsEmpty())
+	{
+		UE_LOGF(LogMetaSoundParameterOverride, Display, "No MetaSound parameter overrides recorded");
+		return;
+	}
+
+	TSet<FTopLevelAssetPath> AllAssets;
+	ConfigOverrides.GetKeys(AllAssets);
+
+	TSet<FTopLevelAssetPath> ConsoleAssets;
+	ConsoleOverrides.GetKeys(ConsoleAssets);
+
+	AllAssets.Append(ConsoleAssets);
+
+	for (const FTopLevelAssetPath& AssetPath : AllAssets)
+	{
+		UE_LOGF(LogMetaSoundParameterOverride, Display, "%ls", *AssetPath.ToString());
+
+		const TMap<FName, FString>* ConsoleForAsset = ConsoleOverrides.Find(AssetPath);
+
+		if (const TMap<FName, FString>* ConfigForAsset = ConfigOverrides.Find(AssetPath))
+		{
+			for (const TPair<FName, FString>& InputPair : *ConfigForAsset)
+			{
+				const bool bShadowed = ConsoleForAsset && ConsoleForAsset->Contains(InputPair.Key);
+				UE_LOGF(LogMetaSoundParameterOverride, Display, "  %ls = %ls  (config%ls)",
+					*InputPair.Key.ToString(), *InputPair.Value,
+					bShadowed ? TEXT(", overridden by console") : TEXT(""));
+			}
+		}
+
+		if (ConsoleForAsset != nullptr)
+		{
+			for (const TPair<FName, FString>& InputPair : *ConsoleForAsset)
+			{
+				UE_LOGF(LogMetaSoundParameterOverride, Display, "  %ls = %ls  (console)",
+					*InputPair.Key.ToString(), *InputPair.Value);
+			}
+		}
 	}
 }
 
