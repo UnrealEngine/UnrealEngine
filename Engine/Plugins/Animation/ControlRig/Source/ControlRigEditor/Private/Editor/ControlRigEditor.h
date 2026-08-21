@@ -570,8 +570,16 @@ protected:
 	FTimerHandle RecordReplayTimerHandle;
 	FRigPose BonePoseFromLastEvaluation;
 
+protected:
+	/** Derives the asset's promises from InConstructedRig's byte code and from what its construction produced. */
+	void DerivePromisesFromConstructedRig(const UControlRig* InConstructedRig);
+
+	/** When set to true, derivses promise after compiling. Useful to only derive when compiling via UI or save */
+	TAtomic<bool> bDerivePromisesAfterCompile = false;
+
 public:
 	void SetupTimelineDelegates(FAnimationScrubPanelDelegates& InOutDelegates);
+
 protected:
 	bool ShowReplayOnTimeline() const;
 	TOptional<bool> HandleReplayIsRecordingActive() const;

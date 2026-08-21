@@ -1136,8 +1136,12 @@ bool UControlRig::Execute(const FName& InEventName)
 	PublicContext.Hierarchy = GetHierarchy();
 	PublicContext.ControlRig = this;
 
+	// Copy the settings the units read field by field, so the promise store stays out of the context. This
+	// runs for every event of every evaluation.
+	Context.HierarchySettings.ElementNameDisplayMode = HierarchySettings.ElementNameDisplayMode;
+	Context.HierarchySettings.ProceduralElementLimit = HierarchySettings.ProceduralElementLimit;
+
 	// allow access to the hierarchy
-	Context.HierarchySettings = HierarchySettings;
 	check(PublicContext.Hierarchy);
 
 	// allow access to the shape libraries

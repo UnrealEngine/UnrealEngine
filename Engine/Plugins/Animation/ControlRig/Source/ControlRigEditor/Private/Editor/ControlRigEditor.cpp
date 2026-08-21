@@ -131,6 +131,7 @@
 #include "Overrides/OverrideStatusDetailsObjectFilter.h"
 #include "RigVMFunctions/RigVMDispatch_Constant.h"
 #include "Editor/Hierarchy/DragDrop/RigHierarchyElementDragDropOp.h"
+#include "Editor/Promises/Derivation/RigPromiseDerivation.h"
 
 #if WITH_RIGVMLEGACYEDITOR
 #include "SKismetInspector.h"
@@ -1987,6 +1988,12 @@ void FControlRigBaseEditor::OnCreateGraphEditorCommandsImpl(TSharedPtr<FUIComman
 void FControlRigBaseEditor::HandleVMCompiledEventImpl(UObject* InCompiledObject, URigVM* InVM, FRigVMExtendedExecuteContext& InContext)
 {
 	HandleVMCompiledEventSuper(InCompiledObject, InVM, InContext);
+
+	if (UE::ControlRig::Promises::ArePromisesEnabled() && 
+		SharedRigVMEditorRef()->IsCompilingThroughUI())
+	{
+		bDerivePromisesAfterCompile = true;
+	}
 
 	if(bRefreshDirectionManipulationTargetsRequired)
 	{
@@ -7015,6 +7022,30 @@ void FControlRigBaseEditor::OnPostConstruction_AnyThread(UControlRig* InRig, con
 	bIsConstructionEventRunning = false;
 	const bool bShouldExecute = ShouldExecuteControlRig(InRig);
 
+	// Derive promises, only for the asset's rig. Auto-recompiles rerun construction on every
+	// graph change, so the derivation waits for a compile through the UI
+	if (!IsDebuggingExternalControlRig(InRig) &&
+		bDerivePromisesAfterCompile.Exchange(false))
+	{
+		if (IsInGameThread())
+		{
+			DerivePromisesFromConstructedRig(InRig);
+		}
+		else
+		{
+			const TWeakPtr<FControlRigBaseEditor> WeakEditor = SharedRef().ToWeakPtr();
+			const TWeakObjectPtr<UControlRig> WeakRig(InRig);
+			ExecuteOnGameThread(UE_SOURCE_LOCATION, [WeakEditor, WeakRig]()
+				{
+					const TSharedPtr<FControlRigBaseEditor> Editor = WeakEditor.Pin();
+					if (Editor.IsValid() && WeakRig.IsValid())
+					{
+						Editor->DerivePromisesFromConstructedRig(WeakRig.Get());
+					}
+				});
+		}
+	}
+
 	if(FControlRigAssetInterfacePtr RigBlueprint = GetControlRigAssetInterface())
 	{
 		if(bShouldExecute && RigBlueprint->IsControlRigModule())
@@ -7130,6 +7161,63 @@ void FControlRigBaseEditor::OnEarlyExit_AnyThread(URigVMHost* InHost, URigVMHost
 	}
 
 	Hierarchy->SetPose(BonePoseFromLastEvaluation, ERigTransformType::CurrentGlobal);
+}
+
+void FControlRigBaseEditor::DerivePromisesFromConstructedRig(const UControlRig* InConstructedRig)
+{
+	using namespace UE::ControlRigEditor::Promises;
+
+	if (!InConstructedRig ||
+		!UE::ControlRig::Promises::ArePromisesEnabled())
+	{
+		return;
+	}
+
+	FControlRigAssetInterfacePtr ControlRigAsset = GetControlRigAssetInterface();
+	if (!ControlRigAsset)
+	{
+		return;
+	}
+
+	const TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = ControlRigAsset->GetRuntimeAssetInterface();
+	UObject* const EditorAssetObject = ControlRigAsset.GetObject();
+	UObject* const RuntimeAssetObject = RuntimeAsset.GetObject() != EditorAssetObject ? RuntimeAsset.GetObject() : nullptr;
+
+	constexpr bool bAlwaysMarkDirty = false;
+	for (UObject* const AssetObject : { EditorAssetObject, RuntimeAssetObject })
+	{
+		if (AssetObject)
+		{
+			AssetObject->Modify(bAlwaysMarkDirty);
+		}
+	}
+
+	FRigPromiseDerivation PromiseDerivation(*InConstructedRig, ControlRigAsset->GetHierarchySettings().PromiseStore);
+	const FRigPromiseDerivationResult DerivationResult = PromiseDerivation.ComputeAfterConstruction();
+
+	if (DerivationResult.bPromisesChanged)
+	{
+		for (UObject* const AssetObject : { EditorAssetObject, RuntimeAssetObject })
+		{
+			if (AssetObject)
+			{
+				AssetObject->MarkPackageDirty();
+			}
+		}
+
+		const FRigVMEditorAssetInterfacePtr RigVMAsset = ControlRigAsset->GetRigVMAssetInterface();
+
+		// A blueprint seeds its class default object during compilation, so a write made after that has to
+		// reach the default object itself
+		if (RigVMAsset && RigVMAsset->IsBlueprintAsset())
+		{
+			UControlRig* const DefaultRig = InConstructedRig->GetClass()->GetDefaultObject<UControlRig>();
+			if (DefaultRig)
+			{
+				DefaultRig->HierarchySettings.PromiseStore = ControlRigAsset->GetHierarchySettings().PromiseStore;
+			}
+		}
+	}
 }
 
 void FControlRigBaseEditor::SetupTimelineDelegates(FAnimationScrubPanelDelegates& InOutDelegates)

@@ -183,6 +183,8 @@ public:
 	virtual bool IsRunGraphOnceOn() const = 0;
 	virtual bool CanRunGraphOnce() const = 0;
 
+	virtual bool IsCompilingThroughUI() const = 0;
+
 	virtual bool IsDetailsPanelEditingGlobalOptions() const = 0;
 	virtual bool IsDetailsPanelEditingClassDefaults() const = 0;
 
@@ -285,6 +287,7 @@ public:
 
 	UE_API void Compile();
 	UE_API bool IsCompilingEnabled() const;
+	virtual bool IsCompilingThroughUI() const override { return bIsCompilingThroughUI; }
 
 	UE_API void DeleteSelectedNodes();
 	UE_API bool CanDeleteNodes() const;
