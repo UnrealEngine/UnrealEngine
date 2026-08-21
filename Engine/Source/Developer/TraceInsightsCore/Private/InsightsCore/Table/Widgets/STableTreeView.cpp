@@ -3627,6 +3627,11 @@ void STableTreeView::SetExpandValueForChildGroupsRec(FBaseTreeNode& InGroupNode,
 
 void STableTreeView::OnClose()
 {
+	// Waiting for the in progress async operation is only valid from the game thread. If an async
+	// task holds the last reference to this widget, the destructor's backup call to OnClose() ends
+	// up waiting, on a worker thread, for the very task that is executing it.
+	check(IsInGameThread());
+
 	if (bIsCloseScheduled)
 	{
 		return;

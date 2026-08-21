@@ -136,6 +136,9 @@ void SObjectProfilerWindow::OnTabClosed_ObjectTableTreeView(TSharedRef<SDockTab>
 
 	if (ObjectTableTreeView)
 	{
+		// Cancel and wait for the in-flight async operation while we still hold a reference,
+		// so the tree view is always destroyed on the game thread.
+		ObjectTableTreeView->OnClose();
 		ObjectTableTreeView = nullptr;
 	}
 
