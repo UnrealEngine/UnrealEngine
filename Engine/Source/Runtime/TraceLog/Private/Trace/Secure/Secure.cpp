@@ -180,7 +180,7 @@ bool FSSLContext::Initialize(const FSecureTraceSettings& Options)
 		OPENSSL_init_ssl(OpenSSLOptions, nullptr);
 	}
 
-	auto* Method = TLSv1_2_server_method();
+	auto* Method = TLS_server_method();
 	Context = SSL_CTX_new(Method);
 
 	if (!Context)
