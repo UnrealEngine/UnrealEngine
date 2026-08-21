@@ -39,6 +39,8 @@
 #include "Engine/StaticMesh.h"
 #include "Components/StaticMeshComponent.h"
 #include "DetailCustomizations/ContextualAnimSceneAssetDetailCustom.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 
 #define LOCTEXT_NAMESPACE "ContextualAnimViewModel"
 
@@ -290,9 +292,10 @@ AActor* FContextualAnimViewModel::SpawnPreviewActor(const FContextualAnimTrack& 
 	}
 
 	// if not explicit preview mesh is defined for a role with a valid animation, try to pull the preview mesh from the animation
-	if (PreviewType == EContextualAnimActorPreviewType::None && AnimTrack.Animation && AnimTrack.Animation->GetSkeleton())
+	UAnimSequenceBase* TrackAnim = AnimTrack.GetAnimation_Ensured();
+	if (PreviewType == EContextualAnimActorPreviewType::None && TrackAnim && TrackAnim->GetSkeleton())
 	{
-		PreviewSkeletalMesh = AnimTrack.Animation->GetSkeleton()->GetPreviewMesh(true);
+		PreviewSkeletalMesh = TrackAnim->GetSkeleton()->GetPreviewMesh(true);
 
 		if (PreviewSkeletalMesh)
 		{
@@ -332,7 +335,7 @@ AActor* FContextualAnimViewModel::SpawnPreviewActor(const FContextualAnimTrack& 
 
 				if (UAnimPreviewInstance* AnimInstance = Cast<UAnimPreviewInstance>(SkelMeshComp->GetAnimInstance()))
 				{
-					AnimInstance->SetAnimationAsset(AnimTrack.Animation, false, 0.f);
+					AnimInstance->SetAnimationAsset(TrackAnim, false, 0.f);
 					AnimInstance->PlayAnim(false, 0.f);
 				}
 			}
@@ -418,7 +421,7 @@ AActor* FContextualAnimViewModel::SpawnPreviewActor(const FContextualAnimTrack& 
 
 						if (UAnimPreviewInstance* AnimInstance = Cast<UAnimPreviewInstance>(SkelMeshComp->GetAnimInstance()))
 						{
-							AnimInstance->SetAnimationAsset(AnimTrack.Animation, false, 0.f);
+							AnimInstance->SetAnimationAsset(TrackAnim, false, 0.f);
 							AnimInstance->PlayAnim(false, 0.f);
 						}
 					}
@@ -462,6 +465,9 @@ void FContextualAnimViewModel::ResetTimeline()
 
 void FContextualAnimViewModel::SetDefaultMode()
 {
+	// In editor we load all the animation up-front
+	PreviewAnimLoadHandle = SceneAsset->RequestSyncLoadAllAnimations();
+
 	ClearSelection();
 
 	if (EditingAnimation.IsValid())
@@ -514,9 +520,9 @@ void FContextualAnimViewModel::SetDefaultMode()
 				UContextualAnimMovieSceneSection* NewSection = NewObject<UContextualAnimMovieSceneSection>(MovieSceneTrack, UContextualAnimMovieSceneSection::StaticClass(), NAME_None, RF_Transactional);
 				check(NewSection);
 
-				if (AnimTrack.Animation)
+				if (UAnimSequenceBase* TrackAnim = AnimTrack.GetAnimation_Ensured())
 				{
-					const float AnimLength = FMath::Min(AnimTrack.Animation->GetPlayLength(), FallbackDuration);
+					const float AnimLength = FMath::Min(TrackAnim->GetPlayLength(), FallbackDuration);
 					const FFrameNumber StartFrame = (StartTime * TickResolution).RoundToFrame();
 					const FFrameNumber EndFrame = ((StartTime + AnimLength) * TickResolution).RoundToFrame();
 					NewSection->SetRange(TRange<FFrameNumber>::Inclusive(StartFrame, EndFrame));
@@ -569,9 +575,9 @@ void FContextualAnimViewModel::SetDefaultMode()
 			{
 				for (const FContextualAnimTrack& AnimTrack : AnimSet->Tracks)
 				{
-					if (AnimTrack.Animation)
+					if (UAnimSequenceBase* TrackAnim = AnimTrack.GetAnimation_Ensured())
 					{
-						FallbackDuration = FMath::Max(FallbackDuration, AnimTrack.Animation->GetPlayLength());
+						FallbackDuration = FMath::Max(FallbackDuration, TrackAnim->GetPlayLength());
 					}
 				}
 			}
@@ -619,7 +625,7 @@ void FContextualAnimViewModel::SetNotifiesMode(const FContextualAnimTrack& AnimT
 		EditingAnimation->UnregisterOnNotifyChanged(this);
 	}
 
-	EditingAnimation = AnimTrack.Animation;
+	EditingAnimation = AnimTrack.GetAnimation_Ensured();
 
 	// Add Animation Track
 	{
@@ -652,7 +658,7 @@ void FContextualAnimViewModel::SetNotifiesMode(const FContextualAnimTrack& AnimT
 		}
 
 		// Listen for when the notifies in the animation changes, so we can refresh the notify sections here
-		AnimTrack.Animation->RegisterOnNotifyChanged(UAnimSequenceBase::FOnNotifyChanged::CreateSP(this, &FContextualAnimViewModel::OnAnimNotifyChanged, EditingAnimation.Get()));
+		EditingAnimation->RegisterOnNotifyChanged(UAnimSequenceBase::FOnNotifyChanged::CreateSP(this, &FContextualAnimViewModel::OnAnimNotifyChanged, EditingAnimation.Get()));
 	}
 
 	Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
@@ -704,6 +710,30 @@ void FContextualAnimViewModel::RefreshPreviewScene()
 	if (SceneAsset->PreviewOverrideProvider)
 	{
 		SceneBindings.SetOverrideProvider(TScriptInterface<IContextualAnimOverrideInterface>(SceneAsset->PreviewOverrideProvider->GetDefaultObject()));
+		
+		// Force sync-load overriden soft animations
+		TArray<FSoftObjectPath> OverridePaths;
+		for (const FContextualAnimSceneBinding& Binding : SceneBindings)
+		{
+			const TSoftObjectPtr<UAnimSequenceBase>& SoftAnim = Binding.GetSoftAnimation();
+			if (!SoftAnim.IsNull() && SoftAnim.Get() == nullptr)
+			{
+				OverridePaths.AddUnique(SoftAnim.ToSoftObjectPath());
+			}
+		}
+
+		if (OverridePaths.Num() > 0)
+		{
+			PreviewOverrideAnimLoadHandle = UAssetManager::GetStreamableManager().RequestSyncLoad(OverridePaths);
+
+			// Animations were just sync-loaded, so all these is guaranteed to run.
+			SceneBindings.TryRecomputeWarpPointOverrides();
+			for (FContextualAnimSceneBinding& Binding : SceneBindings)
+			{
+				SceneBindings.TryRecomputeAlignmentTrackForBinding(Binding);
+				SceneBindings.TryRecomputeIKTargetTrackForBinding(Binding);
+			}
+		}
 	}
 
 	// Pause all anims and disable auto blend out
@@ -728,7 +758,7 @@ void FContextualAnimViewModel::AddNewAnimSet(const FContextualAnimNewAnimSetPara
 	{
 		FContextualAnimTrack AnimTrack;
 		AnimTrack.Role = Data.RoleName;
-		AnimTrack.Animation = Data.Animation;
+		AnimTrack.SoftAnimation = Data.Animation;
 		AnimTrack.MovementMode = Data.MovementMode;
 		AnimTrack.CustomMovementMode = Data.CustomMovementMode;
 		AnimTrack.bOptional = Data.bOptional;
@@ -736,12 +766,12 @@ void FContextualAnimViewModel::AddNewAnimSet(const FContextualAnimNewAnimSetPara
 		AnimSet.RandomWeight = Params.RandomWeight;
 
 		// Update preview mesh if necessary
-		if (Data.Animation && AnimTrack.Animation->GetSkeleton())
+		if (Data.Animation && Data.Animation->GetSkeleton())
 		{
 			const FName Role = Data.RoleName;
 			if (!SceneAsset->OverridePreviewData.ContainsByPredicate([Role](const FContextualAnimActorPreviewData& Item) { return Item.Role == Role; }))
 			{
-				if (USkeletalMesh* SkelMesh = AnimTrack.Animation->GetSkeleton()->GetPreviewMesh(true))
+				if (USkeletalMesh* SkelMesh = Data.Animation->GetSkeleton()->GetPreviewMesh(true))
 				{
 					FContextualAnimActorPreviewData NewPreviewData;
 					NewPreviewData.Role = Role;
@@ -1069,9 +1099,9 @@ bool FContextualAnimViewModel::TryBuildMultiSectionPreviewTimelineData()
 		float SegmentDuration = 0.f;
 		for (const FContextualAnimTrack& Track : AnimSet->Tracks)
 		{
-			if (Track.Animation)
+			if (UAnimSequenceBase* TrackAnim = Track.GetAnimation_Ensured())
 			{
-				SegmentDuration = FMath::Max(SegmentDuration, Track.Animation->GetPlayLength());
+				SegmentDuration = FMath::Max(SegmentDuration, TrackAnim->GetPlayLength());
 			}
 		}
 		SegmentDuration = FMath::Max(SegmentDuration, KINDA_SMALL_NUMBER);
@@ -1187,7 +1217,7 @@ void FContextualAnimViewModel::UpdatePreviewActorTransform(const FContextualAnim
 
 		// Skip position update for animations with ForceRootLock since they have no meaningful root motion data. 
 		// Preserves the actor's current position from the previous section.
-		if (HasForceRootLock(AnimTrack.Animation.Get(), Time))
+		if (HasForceRootLock(AnimTrack.GetAnimation_Ensured(), Time))
 		{
 			return;
 		}
@@ -1726,6 +1756,82 @@ void FContextualAnimViewModel::UpdateRoles()
 	SetDefaultMode();
 }
 
+bool FContextualAnimViewModel::AreAllTrackAnimationsSoft() const
+{
+	bool bHasAnimation = false;
+	bool bAnyHard = false;
+	SceneAsset->ForEachAnimTrack([&bHasAnimation, &bAnyHard](const FContextualAnimTrack& AnimTrack)
+		{
+			if (AnimTrack.Animation)
+			{
+				bAnyHard = true;
+				return UE::ContextualAnim::EForEachResult::Break;
+			}
+
+			if (!AnimTrack.SoftAnimation.IsNull())
+			{
+				bHasAnimation = true;
+			}
+
+			return UE::ContextualAnim::EForEachResult::Continue;
+		});
+
+	return bHasAnimation && !bAnyHard;
+}
+
+void FContextualAnimViewModel::ConvertTracksToSoftReferences()
+{
+	FScopedTransaction Transaction(LOCTEXT("CAS_ConvertTracksToSoft", "Convert Animations To Soft References"));
+	SceneAsset->Modify();
+
+	for (FContextualAnimSceneSection& Section : SceneAsset->Sections)
+	{
+		for (FContextualAnimSet& AnimSet : Section.AnimSets)
+		{
+			for (FContextualAnimTrack& Track : AnimSet.Tracks)
+			{
+				if (Track.Animation)
+				{
+					Track.SoftAnimation = Track.Animation.Get();
+					Track.Animation = nullptr;
+				}
+			}
+		}
+	}
+
+	SetDefaultMode();
+}
+
+void FContextualAnimViewModel::ConvertTracksToHardReferences()
+{
+	FScopedTransaction Transaction(LOCTEXT("CAS_ConvertTracksToHard", "Convert Animations To Hard References"));
+	SceneAsset->Modify();
+
+	for (FContextualAnimSceneSection& Section : SceneAsset->Sections)
+	{
+		for (FContextualAnimSet& AnimSet : Section.AnimSets)
+		{
+			for (FContextualAnimTrack& Track : AnimSet.Tracks)
+			{
+				if (!Track.SoftAnimation.IsNull())
+				{
+					if (UAnimSequenceBase* Loaded = Track.SoftAnimation.LoadSynchronous())
+					{
+						Track.Animation = Loaded;
+						Track.SoftAnimation = nullptr;
+					}
+					else
+					{
+						UE_LOGF(LogContextualAnim, Warning, "FContextualAnimViewModel::ConvertTracksToHardReferences Could not load '%ls'. Leaving as soft reference.", *Track.SoftAnimation.ToString());
+					}
+				}
+			}
+		}
+	}
+
+	SetDefaultMode();
+}
+
 void FContextualAnimViewModel::CacheWarpPoints()
 {
 	for (FContextualAnimSceneSection& Section : SceneAsset->Sections)
@@ -1836,6 +1942,7 @@ void FContextualAnimViewModel::OnFinishedChangingProperties(const FPropertyChang
 		(PropertyName == GET_MEMBER_NAME_CHECKED(UContextualAnimSceneAsset, Sections) ||
 		 PropertyName == GET_MEMBER_NAME_CHECKED(FContextualAnimSceneSection, AnimSets) ||
 		 PropertyName == GET_MEMBER_NAME_CHECKED(FContextualAnimTrack, Animation) ||
+		 PropertyName == GET_MEMBER_NAME_CHECKED(FContextualAnimTrack, SoftAnimation) ||
 		 PropertyName == GET_MEMBER_NAME_CHECKED(FContextualAnimTrack, MeshToScene)))
 	{
 		SetDefaultMode();

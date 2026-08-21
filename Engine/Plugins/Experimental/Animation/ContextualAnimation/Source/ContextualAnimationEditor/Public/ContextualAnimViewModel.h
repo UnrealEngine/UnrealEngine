@@ -30,6 +30,7 @@ class UContextualAnimNewIKTargetParams;
 struct FMovieSceneSectionMovedParams;
 struct FContextualAnimNewAnimSetParams;
 struct FContextualAnimTrack;
+struct FStreamableHandle;
 
 /** Represents a single segment in the flattened multi-section preview timeline */
 struct FPreviewTimelineSegment
@@ -159,6 +160,15 @@ public:
 	void CacheWarpPoints();
 	void UpdateRoles();
 
+	/** Returns true if at least one track has an animation and every track's animation uses the soft reference. */
+	bool AreAllTrackAnimationsSoft() const;
+
+	/** Moves every track's hard animation reference into its soft reference. */
+	void ConvertTracksToSoftReferences();
+
+	/** Sync-loads and moves each track's soft animation reference into its hard reference. A reference that fails to load is left soft (and a warning is logged). */
+	void ConvertTracksToHardReferences();
+
 private:
 
 	struct FContextualAnimEdSelectionInfo
@@ -240,6 +250,12 @@ private:
 	ETimelineMode TimelineMode = ETimelineMode::Default;
 
 	TWeakObjectPtr<UAnimSequenceBase> EditingAnimation = nullptr;
+
+	/** Handle to prevent GC from collecting all the soft preview animations from the Scene Asset */
+	TSharedPtr<FStreamableHandle> PreviewAnimLoadHandle;
+
+	/** Handle to prevent GC from collecting overridden soft preview animations */
+	TSharedPtr<FStreamableHandle> PreviewOverrideAnimLoadHandle;
 
 	/** Enum to track the current state when modifying the transform of an actor in the scene */
 	enum class EModifyActorTransformInSceneState : uint8 {  Inactive, Modifying, WaitingForConfirmation };

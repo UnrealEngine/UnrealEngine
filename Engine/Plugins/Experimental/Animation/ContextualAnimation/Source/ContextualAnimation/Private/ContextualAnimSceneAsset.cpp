@@ -6,6 +6,7 @@
 #include "ContextualAnimUtilities.h"
 #include "ContextualAnimSelectionCriterion.h"
 #include "UObject/ObjectSaveContext.h"
+#include "Engine/AssetManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ContextualAnimSceneAsset)
 
@@ -100,7 +101,9 @@ void FContextualAnimSceneSection::GenerateAlignmentTracks(UContextualAnimSceneAs
 		// Generate alignment tracks relative to warp points
 		for (FContextualAnimTrack& AnimTrack : AnimSet.Tracks)
 		{
-			UE_LOGF(LogContextualAnim, Log, "Generating AlignmentTracks Tracks. Animation: %ls", *GetNameSafe(AnimTrack.Animation));
+			const UAnimSequenceBase* Animation = AnimTrack.GetAnimation_Ensured();
+
+			UE_LOGF(LogContextualAnim, Log, "Generating AlignmentTracks Tracks. Animation: %ls", *GetNameSafe(Animation));
 
 			const FTransform MeshToComponentInverse = FTransform(SceneAsset.GetMeshToComponentForRole(AnimTrack.Role).GetRotation()).Inverse();
 			const float SampleInterval = 1.f / SceneAsset.GetSampleRate();
@@ -114,7 +117,7 @@ void FContextualAnimSceneSection::GenerateAlignmentTracks(UContextualAnimSceneAs
 				AnimTrack.AlignmentData.Tracks.AnimationTracks.AddZeroed();
 			}
 
-			if (const UAnimSequenceBase* Animation = AnimTrack.Animation)
+			if (Animation)
 			{
 				float Time = 0.f;
 				float EndTime = Animation->GetPlayLength();
@@ -177,7 +180,8 @@ void FContextualAnimSceneSection::GenerateIKTargetTracks(UContextualAnimSceneAss
 				continue;
 			}
 
-			if (UAnimSequenceBase* Animation = AnimTrack.Animation)
+			UAnimSequenceBase* Animation = AnimTrack.GetAnimation_Ensured();
+			if (Animation)
 			{
 				UE_LOGF(LogContextualAnim, Log, "Generating IK Target Tracks. Animation: %ls", *GetNameSafe(Animation));
 
@@ -228,7 +232,7 @@ void FContextualAnimSceneSection::GenerateIKTargetTracks(UContextualAnimSceneAss
 						// Find TargetBoneIndex. Note that we add TargetBoneIndex even if it is INDEX_NONE. In this case, my bone will be relative to the origin of the target actor. 
 						// This is to support cases where the target actor doesn't have animation or TargetBoneName is None
 						FName TargetBoneName = IKTargetDef.TargetBoneName;
-						const UAnimSequenceBase* TargetAnimation = DataPtr->TargetAnimTrackPtr->Animation;
+						const UAnimSequenceBase* TargetAnimation = DataPtr->TargetAnimTrackPtr->GetAnimation_Ensured();
 						const int32 TargetBoneIndex = TargetAnimation ? TargetAnimation->GetSkeleton()->GetReferenceSkeleton().FindBoneIndex(TargetBoneName) : INDEX_NONE;
 						if (TargetBoneIndex == INDEX_NONE)
 						{
@@ -278,7 +282,7 @@ void FContextualAnimSceneSection::GenerateIKTargetTracks(UContextualAnimSceneAss
 							FCSPose<FCompactPose> OtherComponentSpacePose;
 							TArray<FBoneIndexType> OtherRequiredBoneIndexArray;
 							FBoneContainer OtherBoneContainer;
-							UAnimSequenceBase* OtherAnimation = Data.Value.TargetAnimTrackPtr->Animation;
+							UAnimSequenceBase* OtherAnimation = Data.Value.TargetAnimTrackPtr->GetAnimation_Ensured();
 							if (OtherAnimation)
 							{
 								// Prepare array with the indices of the bones to extract from target animation
@@ -440,8 +444,36 @@ void UContextualAnimSceneAsset::PostLoad()
 
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITORONLY_DATA
+}
 
-	
+TSharedPtr<FStreamableHandle> UContextualAnimSceneAsset::RequestSyncLoadAllAnimations() const
+{
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_ContextualAnim_RequestSyncLoadAllAnimations);
+
+	TArray<FSoftObjectPath> PathsToLoad;
+	ForEachAnimTrack([&PathsToLoad](const FContextualAnimTrack& AnimTrack)
+		{
+			if (!AnimTrack.SoftAnimation.IsNull())
+			{
+				PathsToLoad.AddUnique(AnimTrack.SoftAnimation.ToSoftObjectPath());
+			}
+			return UE::ContextualAnim::EForEachResult::Continue;
+		});
+
+	return PathsToLoad.Num() > 0 ? UAssetManager::GetStreamableManager().RequestSyncLoad(PathsToLoad) : nullptr;
+}
+
+void UContextualAnimSceneAsset::GetAnimationPathsForRole(const FName& Role, int32 AnimSetIdx, TArray<FSoftObjectPath>& OutPaths) const
+{
+	ForEachAnimTrack([&](const FContextualAnimTrack& AnimTrack)
+		{
+			const bool bSetMatches = (AnimSetIdx == INDEX_NONE) || (AnimTrack.AnimSetIdx == AnimSetIdx);
+			if (AnimTrack.Role == Role && bSetMatches && !AnimTrack.SoftAnimation.IsNull())
+			{
+				OutPaths.AddUnique(AnimTrack.SoftAnimation.ToSoftObjectPath());
+			}
+			return UE::ContextualAnim::EForEachResult::Continue;
+		});
 }
 
 void UContextualAnimSceneAsset::PreSave(FObjectPreSaveContext ObjectSaveContext)
@@ -457,6 +489,10 @@ void UContextualAnimSceneAsset::PrecomputeData()
 	{
 		return;
 	}
+
+	// Precompute samples the animations offline. Soft-referenced anims aren't loaded with the asset
+	// like hard refs are, so sync-load them here. The handle drops (allowing unload) at scope exit.
+	TSharedPtr<FStreamableHandle> AnimLoadHandle = RequestSyncLoadAllAnimations();
 
 	// Set indices on each AnimTrack
 	for (int32 SectionIdx = 0; SectionIdx < Sections.Num(); SectionIdx++)
@@ -484,11 +520,16 @@ void UContextualAnimSceneAsset::PrecomputeData()
 
 const FContextualAnimTrack* UContextualAnimSceneAsset::FindAnimTrackByAnimation(const UAnimSequenceBase* Animation) const
 {
-	const FContextualAnimTrack* Result = nullptr;
+	if (Animation == nullptr) 
+	{ 
+		return nullptr; 
+	}
 
-	ForEachAnimTrack([&Result, Animation](const FContextualAnimTrack& AnimTrack)
+	const TSoftObjectPtr<const UAnimSequenceBase> AnimAsSoftObjPtr = Animation;
+	const FContextualAnimTrack* Result = nullptr;
+	ForEachAnimTrack([&Result, &AnimAsSoftObjPtr, Animation](const FContextualAnimTrack& AnimTrack)
 		{
-			if(AnimTrack.Animation == Animation)
+			if(AnimTrack.Animation == Animation || AnimTrack.SoftAnimation == AnimAsSoftObjPtr)
 			{
 				Result = &AnimTrack;
 				return UE::ContextualAnim::EForEachResult::Break;
@@ -605,7 +646,7 @@ bool UContextualAnimSceneAsset::Query(FName Role, FContextualAnimQueryResult& Ou
 	if (AnimTrack)
 	{
 		OutResult.AnimSetIdx = AnimTrack->AnimSetIdx;
-		OutResult.Animation = Cast<UAnimMontage>(AnimTrack->Animation);
+		OutResult.Animation = Cast<UAnimMontage>(AnimTrack->GetAnimation_Ensured());
 		OutResult.EntryTransform = GetAlignmentTransform(*AnimTrack, 0, 0.f) * ToWorldTransform;
 		OutResult.SyncTransform = GetAlignmentTransform(*AnimTrack, 0, AnimTrack->GetSyncTimeForWarpSection(0)) * ToWorldTransform;
 
@@ -743,9 +784,9 @@ FTransform UContextualAnimSceneAsset::GetAlignmentTransform(const FContextualAni
 		{
 			const FTransform MeshToComponentInverse = FTransform(GetMeshToComponentForRole(AnimTrack.Role).GetRotation()).Inverse();
 
-			if (AnimTrack.Animation)
+			if (UAnimSequenceBase* Anim = AnimTrack.GetAnimation_Ensured())
 			{
-				const FTransform RootTransform = MeshToComponentInverse * (UContextualAnimUtilities::ExtractRootTransformFromAnimation(AnimTrack.Animation, Time) * AnimTrack.MeshToScene);
+				const FTransform RootTransform = MeshToComponentInverse * (UContextualAnimUtilities::ExtractRootTransformFromAnimation(Anim, Time) * AnimTrack.MeshToScene);
 				return RootTransform.GetRelativeTransform(*WarpPointTransformPtr);
 			}
 			else
@@ -815,7 +856,7 @@ FTransform UContextualAnimSceneAsset::GetAlignmentTransform(const FContextualAni
 		return FTransform::Identity;
 	}
 
-	const UAnimSequenceBase* Animation = InBinding.GetAnimation();
+	const UAnimSequenceBase* Animation = InBinding.GetAnimation_Ensured();
 
 	if (const FTransform* WarpPointTransformPtr = InBindings.FindWarpPointTransform(*AnimSet, WarpPointName))
 	{
@@ -870,7 +911,7 @@ static FContextualAnimPoint GetContextualAnimPoint(const UContextualAnimSceneAss
 {
 	check(SampleRate > 0);
 
-	if (SecondaryAnimTrack.Animation)
+	if (const UAnimSequenceBase* SecondaryAnim = SecondaryAnimTrack.GetAnimation_Ensured())
 	{
 		const float Interval = 1.f / SampleRate;
 
@@ -881,7 +922,7 @@ static FContextualAnimPoint GetContextualAnimPoint(const UContextualAnimSceneAss
 		}
 		else if(Type == EContextualAnimPointType::LastFrame)
 		{
-			T1 = FMath::Max(SecondaryAnimTrack.Animation->GetPlayLength() - Interval, 0.f);
+			T1 = FMath::Max(SecondaryAnim->GetPlayLength() - Interval, 0.f);
 		}
 
 		float T2 = T1 + Interval;
@@ -966,7 +1007,7 @@ void UContextualAnimSceneAsset::GetAlignmentPointsForSecondaryRoleConsideringSel
 UAnimSequenceBase* UContextualAnimSceneAsset::BP_FindAnimationForRole(int32 SectionIdx, int32 AnimSetIdx, FName Role) const
 {
 	const FContextualAnimTrack* AnimTrack = GetAnimTrack(SectionIdx, AnimSetIdx, Role);
-	return AnimTrack ? AnimTrack->Animation : nullptr;
+	return AnimTrack ? AnimTrack->GetAnimation_Ensured() : nullptr;
 }
 
 FTransform UContextualAnimSceneAsset::BP_GetAlignmentTransformForRoleRelativeToWarpPoint(int32 SectionIdx, int32 AnimSetIdx, FName Role, float Time) const
@@ -991,13 +1032,14 @@ FTransform UContextualAnimSceneAsset::BP_GetIKTargetTransformForBindingAtTime(co
 
 int32 UContextualAnimSceneAsset::BP_FindAnimSetIndexByAnimation(int32 SectionIdx, const UAnimSequenceBase* Animation) const
 {
-	if (Sections.IsValidIndex(SectionIdx))
+	if (Sections.IsValidIndex(SectionIdx) && Animation)
 	{
+		const TSoftObjectPtr<const UAnimSequenceBase> AnimAsSoftObjPtr = Animation;
 		for (const FContextualAnimSet& Set : Sections[SectionIdx].AnimSets)
 		{
 			for (const FContextualAnimTrack& AnimTrack : Set.Tracks)
 			{
-				if (AnimTrack.Animation == Animation)
+				if (AnimTrack.Animation == Animation || AnimTrack.SoftAnimation == AnimAsSoftObjPtr)
 				{
 					return AnimTrack.AnimSetIdx;
 				}

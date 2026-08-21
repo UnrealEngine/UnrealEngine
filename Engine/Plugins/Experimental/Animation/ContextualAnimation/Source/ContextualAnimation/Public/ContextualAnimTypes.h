@@ -26,9 +26,9 @@ class IContextualAnimOverrideInterface;
 struct FAnimMontageInstance;
 struct FContextualAnimationOverrideData;
 
-namespace UE 
+namespace UE
 {
-	namespace ContextualAnim 
+	namespace ContextualAnim
 	{
 		enum class EForEachResult : uint8
 		{
@@ -37,6 +37,24 @@ namespace UE
 		};
 	}
 }
+
+/** Async prefetch strategy for a scene asset's tracks that use SoftAnimation. */
+UENUM()
+enum class EContextualAnimLoadBehavior : uint8
+{
+	// Async-load animation right before it plays.
+	Async,
+
+	// Async-load animation right before it plays.
+	// It also async-loads the animations for the STARTING anim-set index across all sections.
+	// Useful for interactions where the anim-set selected after the first section matches the starting set.
+	AsyncPrefetchStartingSet,
+
+	// Async-load animation right before it plays.
+	// It also async-loads the animations for ALL anim-set variants across all sections.
+	// Useful for interactions that pick sets dynamically/randomly per section.
+	AsyncPrefetchAllSets
+};
 
 /** Container for alignment tracks */
 USTRUCT()
@@ -73,8 +91,13 @@ struct FContextualAnimTrack
 {
 	GENERATED_BODY()
 
+	/** Hard reference: the animation is loaded with the asset. Leave empty to async-load via SoftAnimation instead. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Defaults")
 	TObjectPtr<UAnimSequenceBase> Animation = nullptr;
+
+	/** Soft reference: async-loaded at scene start. Mutually exclusive with Animation. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Defaults")
+	TSoftObjectPtr<UAnimSequenceBase> SoftAnimation = nullptr;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Defaults")
 	float AnimMaxStartTime = 0.f;
@@ -135,6 +158,21 @@ struct FContextualAnimTrack
 	UE_API bool DoesQuerierPassSelectionCriteria(const FContextualAnimSceneBindingContext& PrimaryActorData, const FContextualAnimSceneBindingContext& QuerierData) const;
 
 	UE_API FTransform GetRootTransformAtTime(float Time) const;
+
+	/** Whether there is an animation for this track (hard or soft) */
+	bool HasAnimation() const { return Animation != nullptr || !SoftAnimation.IsNull(); }
+
+	/** Whether the animation for this track is already loaded */
+	bool IsAnimationLoaded() const { return Animation != nullptr || SoftAnimation.Get() != nullptr; }
+
+	/**
+	 * Returns the animation for this track if it's loaded, nullptr otherwise.
+	 * Ensures if the soft animation is set but not loaded.
+	 */
+	UE_API UAnimSequenceBase* GetAnimation_Ensured() const;
+
+	/** Returns the 'soft' animation for this binding. May not be loaded yet */
+	const TSoftObjectPtr<UAnimSequenceBase>& GetSoftAnimation() const { return SoftAnimation; }
 
 	static UE_API const FContextualAnimTrack EmptyTrack;
 };
@@ -494,7 +532,23 @@ struct FContextualAnimSceneBinding
 
 	static UE_API const FContextualAnimSceneBinding InvalidBinding;
 
-	UAnimSequenceBase* GetAnimation() const { return Animation; }
+	/** Whether the animation for this binding is already loaded */
+	bool IsAnimationLoaded() const { return SoftAnimation.Get() != nullptr; }
+
+	/**
+	 * Returns the animation for this binding if it's loaded, nullptr otherwise.
+	 * It may differ from the one in the Scene Asset if overridden by an 'OverrideProvider'.
+	 */
+	UAnimSequenceBase* GetAnimation() const { return SoftAnimation.Get(); }
+
+	/** Same as GetAnimation but ensures if the animation is set but not loaded. */
+	UE_API UAnimSequenceBase* GetAnimation_Ensured() const;
+
+	/** Returns the 'soft' animation for this binding. May not be loaded yet */
+	const TSoftObjectPtr<UAnimSequenceBase>& GetSoftAnimation() const { return SoftAnimation; }
+
+	/** Whether there is an animation for this binding */
+	bool HasAnimation() const { return !SoftAnimation.IsNull(); }
 
 	FContextualAnimAlignmentTrackContainer& GetAlignmentData() { return AlignmentData; }
 	const FContextualAnimAlignmentTrackContainer& GetAlignmentData() const { return AlignmentData; }
@@ -524,8 +578,12 @@ private:
 	UPROPERTY()
 	int8 AnimTrackIdx = INDEX_NONE;
 
+	/** 
+	 * Soft Animation for this binding. 
+	 * It could be the animation assigned in the SceneAsset or overridden at runtime 
+	 */
 	UPROPERTY()
-	TObjectPtr<UAnimSequenceBase> Animation = nullptr;
+	TSoftObjectPtr<UAnimSequenceBase> SoftAnimation = nullptr;
 
 	/** Container for alignment tracks */
 	UPROPERTY(NotReplicated)
@@ -534,7 +592,13 @@ private:
 	/** Container for auto generate IK Target Tracks */
 	UPROPERTY(NotReplicated)
 	FContextualAnimAlignmentTrackContainer IKTargetData;
-	
+
+	UPROPERTY(NotReplicated)
+	bool bAlignmentRegenPending = false;
+
+	UPROPERTY(NotReplicated)
+	bool bIKTargetsRegenPending = false;
+
 	UPROPERTY()
 	FTransform MeshToScene;
 
@@ -644,12 +708,33 @@ struct FContextualAnimSceneBindings
 	*/
 	UE_API bool UpdateBindingOverridesIfNeeded();
 
+	/** Recomputes the scene's warp points if all the animations are loaded. Needed when animations are overridden. */
+	UE_API bool TryRecomputeWarpPointOverrides();
+
+	/**
+	 * Regenerates the alignment track for a single binding if flagged pending (when animations are overridden), 
+	 * ShouldPrecomputeAlignmentTracks true, and every binding's animation is loaded. 
+	 */
+	UE_API bool TryRecomputeAlignmentTrackForBinding(FContextualAnimSceneBinding& Binding);
+
+	/**
+	 * Regenerates the IK target tracks for a single binding if flagged pending (when animations are overridden) 
+	 * and its own animation and target animations are loaded.
+	 */
+	UE_API bool TryRecomputeIKTargetTrackForBinding(FContextualAnimSceneBinding& Binding);
+
 	/** Returns the override warp point transform if one exists, otherwise falls back to AnimSet->WarpPoints. */
 	UE_API const FTransform* FindWarpPointTransform(const struct FContextualAnimSet& AnimSet, const FName& WarpTargetName) const;
 
 private:
 
 	friend class UContextualAnimManager;
+
+	/** Returns true if every binding that has an animation has it loaded. */
+	UE_API bool AreAllAnimationsLoaded() const;
+
+	/** Returns true if every Autogenerated IK target role of the binding has its animation loaded. */
+	UE_API bool AreIKTargetRoleAnimationsLoaded(const FContextualAnimSceneBinding& Binding) const;
 
 	UPROPERTY()
 	uint8 Id = 0;

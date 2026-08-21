@@ -96,9 +96,9 @@ FText FContextualAnimSection::GetSectionTitle() const
 {
 	if (UContextualAnimMovieSceneSection* Section = Cast<UContextualAnimMovieSceneSection>(WeakSection.Get()))
 	{
-		if(Section->GetAnimTrack().Animation)
+		if (UAnimSequenceBase* Anim = Section->GetAnimTrack().GetAnimation_Ensured())
 		{
-			return FText::FromString(GetNameSafe(Section->GetAnimTrack().Animation));
+			return FText::FromString(GetNameSafe(Anim));
 		}
 		else
 		{
@@ -116,7 +116,7 @@ FReply FContextualAnimSection::OnSectionDoubleClicked(const FGeometry& SectionGe
 		if(Section->IsActive())
 		{
 			FContextualAnimTrack& AnimTrack = Section->GetAnimTrack();
-			if(AnimTrack.Animation)
+			if(AnimTrack.HasAnimation())
 			{
 				Section->GetOwnerTrack().GetViewModel().SetNotifiesMode(Section->GetAnimTrack());
 			}
