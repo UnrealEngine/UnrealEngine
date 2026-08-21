@@ -1,13 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using Avalonia.Controls;
+using FluentAvalonia.UI.Controls;
 using Microsoft.Extensions.Logging;
 
 namespace UnrealToolbox.Plugins.UnrealOnboard;
 
 [AppStorageId("UnrealOnboard")]
-sealed class UnrealOnboardPlugin : ToolboxPluginBase
+sealed partial class UnrealOnboardPlugin : ToolboxPluginBase
 {
+	static readonly FAIconSource s_icon = CreateIcon();
+
 	/// <summary>The scheme the plugin claims, both for OS registration and for matching an incoming url.</summary>
 	public const string UrlScheme = "unreal-onboard";
 
@@ -26,6 +29,8 @@ sealed class UnrealOnboardPlugin : ToolboxPluginBase
 
 	public override string Name => "Unreal Onboard";
 
+	public override FAIconSource Icon => s_icon;
+
 	/// <summary>The plugin's own top-level deep-link scheme; the host registers it and routes its links here (D-A-29).</summary>
 	public override IReadOnlyList<string> UrlProtocols
 		=> new[] { UrlScheme };
@@ -34,6 +39,15 @@ sealed class UnrealOnboardPlugin : ToolboxPluginBase
 
 	public override Control CreateSettingsPage(SettingsContext ctx)
 		=> new UnrealOnboardSettingsPage(ctx, _coordinator, _launcher, _p4Source);
+
+	static FAIconSource CreateIcon()
+	{
+		FAIconSource icon = new FASymbolIconSource { Symbol = FASymbol.Document };
+		ConfigureIcon(ref icon);
+		return icon;
+	}
+
+	static partial void ConfigureIcon(ref FAIconSource icon);
 
 	/// <summary>
 	/// Handles a link in the plugin's deep-link grammar (<see cref="UnrealOnboardDeepLink"/>). The plugin is a thin

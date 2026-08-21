@@ -9,14 +9,6 @@
 			x:DataType="local:ToolsWindowViewModel"
 			Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
 
-	<UserControl.Resources>
-		<ResourceDictionary>
-			<ResourceDictionary.MergedDictionaries>
-				<ResourceInclude Source="/Icons.axaml"/>
-			</ResourceDictionary.MergedDictionaries>
-		</ResourceDictionary>
-	</UserControl.Resources>
-
 	<UserControl.Styles>
 		<StyleInclude Source="/Styles.axaml"/>
 
@@ -236,9 +228,10 @@
 					ToolTip.Tip="Installed">
 					<Viewbox Width="20" Height="20">
 						<Canvas Width="24" Height="24">
-							<Path Opacity="0.95"
-								Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
-								Data="{StaticResource ExternalDriveIconGeometry}"/>
+							<ContentControl x:Name="_installedFilterIcon" Width="24" Height="24" Opacity="0.95">
+								<ui:FASymbolIcon Symbol="MapDrive" FontSize="20"
+									Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
+							</ContentControl>
 							<Ellipse Classes="InstalledFilterBadge"
 								Width="10" Height="10" Canvas.Left="13.5" Canvas.Top="1.5"/>
 							<Path Classes="InstalledFilterCheck"
@@ -284,10 +277,14 @@
 				<StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
 					<Border Width="1" Height="28" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="0 0 6 0"/>
 					<Button Padding="6 4" ToolTip.Tip="List view" AutomationProperties.Name="List view" IsEnabled="{Binding IsGridView}" Click="OnListViewClick">
-						<PathIcon Width="16" Height="16" Opacity="0.95" Data="{StaticResource ListViewIconGeometry}"/>
+						<ContentControl x:Name="_listViewIcon" Width="16" Height="16" Opacity="0.95">
+							<ui:FASymbolIcon Symbol="List" FontSize="16"/>
+						</ContentControl>
 					</Button>
 					<Button Padding="6 4" ToolTip.Tip="Grid view" AutomationProperties.Name="Grid view" IsEnabled="{Binding IsListView}" Click="OnGridViewClick">
-						<PathIcon Width="16" Height="16" Opacity="0.95" Data="{StaticResource GridViewIconGeometry}"/>
+						<ContentControl x:Name="_gridViewIcon" Width="16" Height="16" Opacity="0.95">
+							<ui:FASymbolIcon Symbol="ViewAll" FontSize="16"/>
+						</ContentControl>
 					</Button>
 				</StackPanel>
 			</StackPanel>

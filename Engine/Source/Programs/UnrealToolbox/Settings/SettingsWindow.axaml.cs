@@ -32,6 +32,7 @@ namespace UnrealToolbox
 		public SettingsWindow(IServiceProvider serviceProvider)
 		{
 			InitializeComponent();
+			ConfigureRestrictedIcons();
 
 			_serviceProvider = serviceProvider;
 			_aboutNavItem.Tag = AboutTag;
@@ -41,6 +42,8 @@ namespace UnrealToolbox
 
 			Refresh();
 		}
+
+		partial void ConfigureRestrictedIcons();
 
 		public void Refresh()
 		{

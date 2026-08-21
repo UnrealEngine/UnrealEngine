@@ -26,6 +26,7 @@ namespace UnrealToolbox
 		public ToolsView(IServiceProvider serviceProvider)
 		{
 			InitializeComponent();
+			ConfigureRestrictedIcons();
 
 			if (serviceProvider != null)
 			{
@@ -45,6 +46,8 @@ namespace UnrealToolbox
 
 			AttachedToVisualTree += OnAttachedToVisualTree;
 		}
+
+		partial void ConfigureRestrictedIcons();
 
 		void OnAttachedToVisualTree(object? sender, Avalonia.VisualTreeAttachmentEventArgs e)
 		{
