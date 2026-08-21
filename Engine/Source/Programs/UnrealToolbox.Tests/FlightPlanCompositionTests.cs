@@ -1,0 +1,360 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.ComponentModel;
+using EpicGames.Core;
+using EpicGames.Perforce;
+using Microsoft.Extensions.Logging.Abstractions;
+using UnrealToolbox.Plugins.UnrealOnboard;
+using Xunit;
+
+namespace UnrealToolbox.Tests
+{
+	/// <summary>
+	/// Covers the flight plan composed from resolved <see cref="ILeg"/> sections (D-LC-9): Confirm gated on every
+	/// section's own validity, and confirm freezing each section into the one <see cref="IFlightPlanContext"/> the
+	/// confirmed journey carries — including the single resolved <see cref="DeployLeg"/> today's journeys run, whose
+	/// gating (a workspace root) is unchanged by the composition's new shape.
+	/// </summary>
+	public class FlightPlanCompositionTests
+	{
+		/// <summary>
+		/// A section whose validity a test drives directly, recording the context confirm seeded it with. Shaped like
+		/// <see cref="DeployLeg"/>'s form half: one required field, raising <see cref="IsValid"/> as it changes.
+		/// </summary>
+		[LegType("fake")]
+		class FakeSection : ObservableObject, ILeg
+		{
+			string? _value;
+			string? _note;
+
+			public FakeSection(string key, string? value = null)
+			{
+				Key = key;
+				_value = value;
+			}
+
+			/// <summary>The context key this section seeds — distinct per section, so a test sees each one's own write.</summary>
+			public string Key { get; }
+
+			public string? Value
+			{
+				get => _value;
+				set
+				{
+					SetProperty(ref _value, value);
+					OnPropertyChanged(nameof(IsValid));
+				}
+			}
+
+			/// <summary>A field this section's validity does not depend on, and never forwards to <see cref="IsValid"/>.</summary>
+			public string? Note
+			{
+				get => _note;
+				set => SetProperty(ref _note, value);
+			}
+
+			/// <summary>The context this section was seeded into, or null when confirm never reached it.</summary>
+			public IFlightPlanContext? SeededInto { get; private set; }
+
+			/// <summary>Raises the blanket "every property changed" notification a section reset performs.</summary>
+			public void RaiseReset() => OnPropertyChanged((string?)null);
+
+			public bool IsValid => !string.IsNullOrWhiteSpace(Value);
+
+			public void SeedContext(IFlightPlanContext context)
+			{
+				SeededInto = context;
+				context.Set(Key, Value);
+			}
+
+			public Task<LegResult> ExecuteAsync(JsonNode? config, DirectoryReference journeyDir, TravelPackage package, IFlightPlanContext context, IOutputWriter output, CancellationToken ct)
+				=> Task.FromResult(LegResult.Completed);
+		}
+
+		[LegType("fake-2")]
+		sealed class SecondFakeSection : FakeSection
+		{
+			public SecondFakeSection(string key, string? value = null)
+				: base(key, value)
+			{
+			}
+		}
+
+		/// <summary>A Perforce environment with nothing set — the connection fields start null, as they do off a machine
+		/// with no P4 variables.</summary>
+		sealed class UnsetPerforceEnvironment : IPerforceEnvironment
+		{
+			public string? GetValue(string name) => null;
+		}
+
+		sealed class NoWorkspaces : IP4WorkspaceProvider
+		{
+			public Task<IReadOnlyList<P4Workspace>> GetWorkspacesAsync(CancellationToken ct)
+				=> Task.FromResult<IReadOnlyList<P4Workspace>>(Array.Empty<P4Workspace>());
+		}
+
+		/// <summary>Execution-side dependencies the flight-plan form never touches — a call here is a test failure by itself.</summary>
+		sealed class UnusedHordeToolService : IHordeToolService
+		{
+			public Task<ResolvedTool> ResolveAsync(string toolId, string? pinnedDeploymentId, CancellationToken ct) => throw new NotSupportedException();
+
+			public Task<IReadOnlyList<CachedTool>> ListCachedAsync(CancellationToken ct) => throw new NotSupportedException();
+
+			public Task DeleteAsync(string toolId, string deploymentId, CancellationToken ct) => throw new NotSupportedException();
+		}
+
+		sealed class UnusedProcessRunner : IProcessRunner
+		{
+			public void Start(ILaunchBlock launch) => throw new NotSupportedException();
+
+			public IAwaitableProcessHandle Start(IAwaitableLaunchBlock launch) => throw new NotSupportedException();
+		}
+
+		static BoardingPass MakePass() => new BoardingPass("pkg-1", "{\"stream\":\"//Fortnite/Main\"}", "//Fortnite/Main");
+
+		static FlightPlanViewModel Plan(TravelPackage? package, params ILeg[] legs)
+			=> new FlightPlanViewModel(new NullUnrealOnboardCoordinator(), "pkg-1", package, [.. legs.Select(Resolved)]);
+
+		/// <summary>Pairs a section with a declaration naming its own leg type, the way <see cref="LegRegistry.Resolve"/>
+		/// hands the two to the flight plan. Ids are positional here — no test declares a dependency between sections.</summary>
+		static ResolvedLeg Resolved(ILeg leg, int index)
+			=> new ResolvedLeg(
+				new DeclaredLeg(leg.GetType().GetCustomAttribute<LegTypeAttribute>()!.Type, $"leg-{index}", Array.Empty<string>(), null),
+				leg);
+
+		static DeployLeg BuildDeployLeg()
+			=> new DeployLeg(
+				new NoWorkspaces(),
+				new JsonConfig<UnrealOnboardSettings>(new FileReference(Path.Combine(Path.GetTempPath(), $"uc-flight-plan-{Guid.NewGuid():N}.json"))),
+				new UnsetPerforceEnvironment(),
+				new UnusedHordeToolService(),
+				new UnusedProcessRunner(),
+				NullLogger<DeployLeg>.Instance);
+
+		[Fact]
+		public void A_section_short_of_what_it_needs_blocks_confirm()
+		{
+			using FlightPlanViewModel plan = Plan(MakePass(), new FakeSection("a"));
+
+			Assert.False(plan.CanConfirm);
+		}
+
+		[Fact]
+		public void Confirm_opens_only_once_every_section_is_valid()
+		{
+			FakeSection first = new FakeSection("a", "set");
+			FakeSection second = new SecondFakeSection("b");
+			using FlightPlanViewModel plan = Plan(MakePass(), first, second);
+
+			// One invalid section is enough to hold the whole plan closed.
+			Assert.False(plan.CanConfirm);
+
+			second.Value = "set";
+
+			Assert.True(plan.CanConfirm);
+		}
+
+		[Fact]
+		public void A_package_declaring_no_legs_cannot_confirm()
+		{
+			using FlightPlanViewModel plan = Plan(MakePass());
+
+			Assert.False(plan.CanConfirm);
+		}
+
+		[Fact]
+		public void A_sections_validity_change_re_raises_CanConfirm()
+		{
+			FakeSection section = new FakeSection("a");
+			using FlightPlanViewModel plan = Plan(MakePass(), section);
+			List<string?> changed = new List<string?>();
+			plan.PropertyChanged += (sender, args) => changed.Add(args.PropertyName);
+
+			section.Value = "set";
+
+			// The view re-reads CanConfirm off the notification; nothing polls the sections.
+			Assert.Contains(nameof(FlightPlanViewModel.CanConfirm), changed);
+		}
+
+		[Fact]
+		public void A_change_to_a_section_field_its_validity_ignores_still_re_raises_CanConfirm()
+		{
+			FakeSection section = new FakeSection("a", "set");
+			using FlightPlanViewModel plan = Plan(MakePass(), section);
+			List<string?> changed = new List<string?>();
+			plan.PropertyChanged += (sender, args) => changed.Add(args.PropertyName);
+
+			// The gating tracks the notification itself, not IsValid's name — a section never has to remember to forward
+			// to it for Confirm to keep up with the form.
+			section.Note = "typed";
+
+			Assert.Equal(new[] { nameof(FlightPlanViewModel.CanConfirm) }, changed);
+		}
+
+		[Fact]
+		public void A_sections_blanket_reset_re_raises_CanConfirm()
+		{
+			FakeSection section = new FakeSection("a", "set");
+			using FlightPlanViewModel plan = Plan(MakePass(), section);
+			List<string?> changed = new List<string?>();
+			plan.PropertyChanged += (sender, args) => changed.Add(args.PropertyName);
+
+			// A null property name means "everything changed" — validity may have moved with it.
+			section.RaiseReset();
+
+			Assert.Contains(nameof(FlightPlanViewModel.CanConfirm), changed);
+		}
+
+		[Fact]
+		public void Confirm_seeds_every_section_into_one_shared_context()
+		{
+			FakeSection first = new FakeSection("a", "first");
+			FakeSection second = new SecondFakeSection("b", "second");
+			using FlightPlanViewModel plan = Plan(MakePass(), first, second);
+			Journey? confirmed = null;
+			plan.Confirmed += journey => confirmed = journey;
+
+			plan.Confirm();
+
+			// One store per journey, shared by every section — the carrier a later leg reads an earlier leg's keys from.
+			Assert.NotNull(first.SeededInto);
+			Assert.Same(first.SeededInto, second.SeededInto);
+			Assert.Equal("first", first.SeededInto!.Get<string>("a"));
+			Assert.Equal("second", first.SeededInto!.Get<string>("b"));
+			Assert.NotNull(confirmed);
+			Assert.Same(first.SeededInto, confirmed!.Context);
+		}
+
+		[Fact]
+		public void The_confirmed_journey_carries_the_package_and_its_resolved_sections()
+		{
+			BoardingPass pass = MakePass();
+			FakeSection section = new FakeSection("a", "set");
+			using FlightPlanViewModel plan = Plan(pass, section);
+			Journey? confirmed = null;
+			plan.Confirmed += journey => confirmed = journey;
+
+			plan.Confirm();
+
+			Assert.NotNull(confirmed);
+			Assert.Same(pass, confirmed!.Pass);
+			// The journey carries the pair, not a bare instance: the runner orders execution by the declaration's
+			// DependsOn and hands the leg its own declared config.
+			ResolvedLeg resolved = Assert.Single(confirmed.Legs);
+			Assert.Same(section, resolved.Instance);
+			Assert.Equal("fake", resolved.Declaration.Type);
+			Assert.Equal("pkg-1", confirmed.DisplayName);
+			Assert.NotEmpty(confirmed.Id);
+		}
+
+		[Fact]
+		public void Confirming_an_invalid_flight_plan_does_nothing()
+		{
+			FakeSection section = new FakeSection("a");
+			using FlightPlanViewModel plan = Plan(MakePass(), section);
+			bool confirmed = false;
+			plan.Confirmed += journey => confirmed = true;
+
+			plan.Confirm();
+
+			Assert.False(confirmed);
+			Assert.Null(section.SeededInto);
+		}
+
+		[Fact]
+		public void Confirming_without_a_resolved_package_does_nothing()
+		{
+			FakeSection section = new FakeSection("a", "set");
+			using FlightPlanViewModel plan = Plan(null, section);
+			bool confirmed = false;
+			plan.Confirmed += journey => confirmed = true;
+
+			plan.Confirm();
+
+			Assert.False(confirmed);
+			Assert.Null(section.SeededInto);
+		}
+
+		[Fact]
+		public void A_disposed_flight_plan_stops_tracking_its_sections()
+		{
+			FakeSection section = new FakeSection("a");
+			FlightPlanViewModel plan = Plan(MakePass(), section);
+			List<string?> changed = new List<string?>();
+			plan.PropertyChanged += (sender, args) => changed.Add(args.PropertyName);
+
+			plan.Dispose();
+			section.Value = "set";
+
+			// The window is gone; the section (still live, still editable) no longer drives it.
+			Assert.Empty(changed);
+		}
+
+		[Fact]
+		public void The_resolved_deploy_leg_gates_confirm_on_its_workspace_root()
+		{
+			DeployLeg leg = BuildDeployLeg();
+			using FlightPlanViewModel plan = Plan(MakePass(), leg);
+			List<string?> changed = new List<string?>();
+			plan.PropertyChanged += (sender, args) => changed.Add(args.PropertyName);
+
+			// Parity with the single-section flight plan as it was: the Perforce connection alone is not enough.
+			Assert.False(plan.CanConfirm);
+
+			leg.Port = "ssl:perforce:1666";
+			leg.User = "buildmachine";
+			leg.Client = "ws-client";
+
+			Assert.False(plan.CanConfirm);
+
+			leg.Root = "D:/ws";
+
+			Assert.True(plan.CanConfirm);
+			Assert.Contains(nameof(FlightPlanViewModel.CanConfirm), changed);
+		}
+
+		[Fact]
+		public void Whitespace_alone_does_not_open_confirm_on_the_deploy_leg()
+		{
+			DeployLeg leg = BuildDeployLeg();
+			using FlightPlanViewModel plan = Plan(MakePass(), leg);
+
+			leg.Root = "   ";
+
+			Assert.False(plan.CanConfirm);
+		}
+
+		[Fact]
+		public void Confirming_the_deploy_leg_freezes_the_connection_the_user_confirmed()
+		{
+			DeployLeg leg = BuildDeployLeg();
+			using FlightPlanViewModel plan = Plan(MakePass(), leg);
+			Journey? confirmed = null;
+			plan.Confirmed += journey => confirmed = journey;
+
+			leg.Port = "ssl:perforce:1666";
+			leg.User = "buildmachine";
+			leg.SelectedWorkspace = new P4Workspace("ws-a", "D:/ws-a", "//Fortnite/Main");
+			plan.Confirm();
+
+			Assert.NotNull(confirmed);
+			Assert.Equal("ssl:perforce:1666", confirmed!.Context.Get<string>(DeployLeg.PortKey));
+			Assert.Equal("buildmachine", confirmed.Context.Get<string>(DeployLeg.UserKey));
+			Assert.Equal("ws-a", confirmed.Context.Get<string>(DeployLeg.ClientKey));
+			Assert.Equal("D:/ws-a", confirmed.Context.Get<string>(DeployLeg.RootKey));
+
+			// The form stays live behind the window: a later edit cannot reach the frozen store the run reads.
+			leg.Root = "D:/edited-after-confirm";
+
+			Assert.Equal("D:/ws-a", confirmed.Context.Get<string>(DeployLeg.RootKey));
+		}
+	}
+}
