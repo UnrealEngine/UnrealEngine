@@ -322,7 +322,8 @@ namespace EpicGames.Horde.Compute.Clients
 
 				if (httpResponse.StatusCode is HttpStatusCode.ServiceUnavailable or HttpStatusCode.TooManyRequests)
 				{
-					_logger.LogDebug("No compute resource is available. Reason: {Reason}", await httpResponse.Content.ReadAsStringAsync(cancellationToken));
+					string reason = await httpResponse.Content.ReadAsStringAsync(cancellationToken);
+					workerLogger.LogInformation("No compute resource is available (HTTP status {StatusCode}). Reason: {Reason}", (int)httpResponse.StatusCode, reason);
 					yield break;
 				}
 
