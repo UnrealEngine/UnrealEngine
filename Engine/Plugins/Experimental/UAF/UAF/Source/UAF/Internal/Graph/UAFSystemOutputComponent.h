@@ -26,6 +26,7 @@ class ISystemOutputAdapter;
 namespace UE::UAF::Tests
 {
 struct FUAFSystemTests;
+struct FUAFControlRigNodeTests;
 }
 
 struct FUAFNotifyHandlerPipelineTests;
@@ -129,6 +130,7 @@ private:
 	friend UE::UAF::FVirtualValueBundle_SystemOutput;
 	friend UUAFComponent;
 	friend UE::UAF::Tests::FUAFSystemTests;
+	friend UE::UAF::Tests::FUAFControlRigNodeTests;
 	friend struct UE::UAF::FSystemReference;
 	friend struct ::FUAFNotifyHandlerPipelineTests;
 	friend struct ::FUAFImmediateNotifyTests;
