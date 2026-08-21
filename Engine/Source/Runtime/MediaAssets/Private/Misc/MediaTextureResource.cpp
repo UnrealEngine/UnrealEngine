@@ -6,6 +6,7 @@
 #include "DeviceProfiles/DeviceProfile.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
 #include "ExternalTexture.h"
+#include "HAL/IConsoleManager.h"
 #include "IMediaModule.h"
 #include "IMediaClock.h"
 #include "IMediaClockSink.h"
@@ -25,16 +26,23 @@
 #include "Misc/Timespan.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
+#include "Templates/Atomic.h"
 
 #include "MediaTexture.h"
 
 #if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
-static int32 GMediaCaptureTexture = 0;
-static FAutoConsoleVariableRef CVarMediaTextureTriggerCapture(
-	TEXT("r.Media.CaptureTexture"),
-	GMediaCaptureTexture,
-	TEXT("Trigger a GPU capture for the media texture resource update (debug/development builds only).")
-);
+namespace
+{
+	TAtomic<bool> GMediaTextureCaptureRequested(false);
+
+	FAutoConsoleCommand MediaTextureCaptureCommand(
+		TEXT("r.Media.CaptureTexture"),
+		TEXT("Trigger a GPU capture for the next valid media texture resource update (debug/development builds only)."),
+		FConsoleCommandDelegate::CreateLambda([]()
+		{
+			GMediaTextureCaptureRequested.Store(true);
+		}));
+}
 #endif
 
 #if PLATFORM_ANDROID
@@ -581,8 +589,7 @@ void FMediaTextureResource::Render(const FRenderParams& Params)
 
 #if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
 			// Placed inside the UseSample branch to guarantee the capture of a valid frame sample update
-			RenderCaptureInterface::FScopedCapture RenderCapture(GMediaCaptureTexture > 0, &RHICmdList, TEXT("FMediaTextureResource::Render"));
-			GMediaCaptureTexture = 0;
+			RenderCaptureInterface::FScopedCapture RenderCapture(GMediaTextureCaptureRequested.Exchange(false), &RHICmdList, TEXT("FMediaTextureResource::Render"));
 #endif
 
 			const uint8 TargetNumMips = UE::MediaTexture::Private::CalcGeneratedNumMips(*Sample, bEnableGenMips);
