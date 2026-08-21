@@ -340,13 +340,6 @@ protected:
 	UPROPERTY(Config)
 	float UpdateCheckAvailabilityCompleteDelay;
 
-	/** Check the platform OSS for an update */
-	UE_DEPRECATED(4.25, "Set FPatchCheck::bCheckPlatformOSSForUpdate using section [PatchCheck] instead.")
-	bool bCheckPlatformOSSForUpdate;
-	/** Check the default OSS for an update */
-	UE_DEPRECATED(4.25, "Set FPatchCheck::bCheckOSSForUpdate using section [PatchCheck] instead.")
-	bool bCheckOSSForUpdate;
-
 	/**
 	 * Patch check
 	 */
