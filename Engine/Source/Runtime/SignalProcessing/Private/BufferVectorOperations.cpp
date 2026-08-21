@@ -64,7 +64,7 @@ namespace Audio
 	 * For clarity, the layout of vectors for each function variant is given in a block comment above that function.
 	 */
 
-	void Apply2ChannelGain(FAlignedFloatBuffer& StereoBuffer, const float* RESTRICT Gains)
+	void Apply2ChannelGain(TArrayView<float> StereoBuffer, const float* RESTRICT Gains)
 	{
 		Apply2ChannelGain(StereoBuffer.GetData(), StereoBuffer.Num(), Gains);
 	}
@@ -81,7 +81,7 @@ namespace Audio
 		}
 	}
 
-	void Apply2ChannelGain(FAlignedFloatBuffer& StereoBuffer, const float* RESTRICT StartGains, const float* RESTRICT EndGains)
+	void Apply2ChannelGain(TArrayView<float> StereoBuffer, const float* RESTRICT StartGains, const float* RESTRICT EndGains)
 	{
 		Apply2ChannelGain(StereoBuffer.GetData(), StereoBuffer.Num(), StartGains, EndGains);
 	}
@@ -104,7 +104,7 @@ namespace Audio
 		}
 	}
 
-	void MixMonoTo2ChannelsFast(const FAlignedFloatBuffer& MonoBuffer, FAlignedFloatBuffer& DestinationBuffer, const float* RESTRICT Gains)
+	void MixMonoTo2ChannelsFast(TArrayView<const float> MonoBuffer, TArrayView<float> DestinationBuffer, const float* RESTRICT Gains)
 	{
 		MixMonoTo2ChannelsFast(MonoBuffer.GetData(), DestinationBuffer.GetData(), DestinationBuffer.Num() / 2, Gains);
 	}
@@ -133,7 +133,7 @@ namespace Audio
 		}
 	}
 
-	void MixMonoTo2ChannelsFast(const FAlignedFloatBuffer& MonoBuffer, FAlignedFloatBuffer& DestinationBuffer, const float* RESTRICT StartGains, const float* RESTRICT EndGains)
+	void MixMonoTo2ChannelsFast(TArrayView<const float> MonoBuffer, TArrayView<float> DestinationBuffer, const float* RESTRICT StartGains, const float* RESTRICT EndGains)
 	{
 		MixMonoTo2ChannelsFast(MonoBuffer.GetData(), DestinationBuffer.GetData(), DestinationBuffer.Num() / 2, StartGains, EndGains);
 	}
@@ -173,7 +173,7 @@ namespace Audio
 		}
 	}
 
-	void MixMonoTo2ChannelsFast(const FAlignedFloatBuffer& MonoBuffer, FAlignedFloatBuffer& DestinationBuffer)
+	void MixMonoTo2ChannelsFast(TArrayView<const float> MonoBuffer, TArrayView<float> DestinationBuffer)
 	{
 		MixMonoTo2ChannelsFast(MonoBuffer.GetData(), DestinationBuffer.GetData(), MonoBuffer.Num());
 	}
@@ -207,7 +207,7 @@ namespace Audio
 		}
 	}
 
-	void Mix2ChannelsTo2ChannelsFast(const FAlignedFloatBuffer& SourceBuffer, FAlignedFloatBuffer& DestinationBuffer, const float* RESTRICT Gains)
+	void Mix2ChannelsTo2ChannelsFast(TArrayView<const float> SourceBuffer, TArrayView<float> DestinationBuffer, const float* RESTRICT Gains)
 	{
 		Mix2ChannelsTo2ChannelsFast(SourceBuffer.GetData(), DestinationBuffer.GetData(), DestinationBuffer.Num() / 2, Gains);
 	}
@@ -247,7 +247,7 @@ namespace Audio
 		}
 	}
 
-	void Mix2ChannelsTo2ChannelsFast(const FAlignedFloatBuffer& SourceBuffer, FAlignedFloatBuffer& DestinationBuffer, const float* RESTRICT StartGains, const float* RESTRICT EndGains)
+	void Mix2ChannelsTo2ChannelsFast(TArrayView<const float> SourceBuffer, TArrayView<float> DestinationBuffer, const float* RESTRICT StartGains, const float* RESTRICT EndGains)
 	{
 		Mix2ChannelsTo2ChannelsFast(SourceBuffer.GetData(), DestinationBuffer.GetData(), DestinationBuffer.Num() / 2, StartGains, EndGains);
 	}
@@ -304,7 +304,7 @@ namespace Audio
 		}
 	}
 
-	void Apply4ChannelGain(FAlignedFloatBuffer& InterleavedBuffer, const float* RESTRICT Gains)
+	void Apply4ChannelGain(TArrayView<float> InterleavedBuffer, const float* RESTRICT Gains)
 	{
 		Apply4ChannelGain(InterleavedBuffer.GetData(), InterleavedBuffer.Num(), Gains);
 	}
@@ -321,7 +321,7 @@ namespace Audio
 		}
 	}
 
-	void Apply4ChannelGain(FAlignedFloatBuffer& InterleavedBuffer, const float* RESTRICT StartGains, const float* RESTRICT EndGains)
+	void Apply4ChannelGain(TArrayView<float> InterleavedBuffer, const float* RESTRICT StartGains, const float* RESTRICT EndGains)
 	{
 		Apply4ChannelGain(InterleavedBuffer.GetData(), InterleavedBuffer.Num(), StartGains, EndGains);
 	}
@@ -344,7 +344,7 @@ namespace Audio
 		}
 	}
 
-	void MixMonoTo4ChannelsFast(const FAlignedFloatBuffer& MonoBuffer, FAlignedFloatBuffer& DestinationBuffer, const float* RESTRICT Gains)
+	void MixMonoTo4ChannelsFast(TArrayView<const float> MonoBuffer, TArrayView<float> DestinationBuffer, const float* RESTRICT Gains)
 	{
 		MixMonoTo4ChannelsFast(MonoBuffer.GetData(), DestinationBuffer.GetData(), DestinationBuffer.Num() / AUDIO_NUM_FLOATS_PER_VECTOR_REGISTER, Gains);
 	}
@@ -375,7 +375,7 @@ namespace Audio
 		}
 	}
 
-	void MixMonoTo4ChannelsFast(const FAlignedFloatBuffer& MonoBuffer, FAlignedFloatBuffer& DestinationBuffer, const float* RESTRICT StartGains, const float* RESTRICT EndGains)
+	void MixMonoTo4ChannelsFast(TArrayView<const float> MonoBuffer, TArrayView<float> DestinationBuffer, const float* RESTRICT StartGains, const float* RESTRICT EndGains)
 	{
 		MixMonoTo4ChannelsFast(MonoBuffer.GetData(), DestinationBuffer.GetData(), DestinationBuffer.Num() / AUDIO_NUM_FLOATS_PER_VECTOR_REGISTER, StartGains, EndGains);
 	}
@@ -411,7 +411,7 @@ namespace Audio
 		}
 	}
 
-	void Mix2ChannelsTo4ChannelsFast(const FAlignedFloatBuffer& SourceBuffer, FAlignedFloatBuffer& DestinationBuffer, const float* RESTRICT Gains)
+	void Mix2ChannelsTo4ChannelsFast(TArrayView<const float> SourceBuffer, TArrayView<float> DestinationBuffer, const float* RESTRICT Gains)
 	{
 		Mix2ChannelsTo4ChannelsFast(SourceBuffer.GetData(), DestinationBuffer.GetData(), DestinationBuffer.Num() / AUDIO_NUM_FLOATS_PER_VECTOR_REGISTER, Gains);
 	}
@@ -450,7 +450,7 @@ namespace Audio
 		}
 	}
 
-	void Mix2ChannelsTo4ChannelsFast(const FAlignedFloatBuffer& SourceBuffer, FAlignedFloatBuffer& DestinationBuffer, const float* RESTRICT StartGains, const float* RESTRICT EndGains)
+	void Mix2ChannelsTo4ChannelsFast(TArrayView<const float> SourceBuffer, TArrayView<float> DestinationBuffer, const float* RESTRICT StartGains, const float* RESTRICT EndGains)
 	{
 		Mix2ChannelsTo4ChannelsFast(SourceBuffer.GetData(), DestinationBuffer.GetData(), DestinationBuffer.Num() / AUDIO_NUM_FLOATS_PER_VECTOR_REGISTER, StartGains, EndGains);
 	}
@@ -498,7 +498,7 @@ namespace Audio
 		}
 	}
 
-	void Apply6ChannelGain(FAlignedFloatBuffer& InterleavedBuffer, const float* RESTRICT Gains)
+	void Apply6ChannelGain(TArrayView<float> InterleavedBuffer, const float* RESTRICT Gains)
 	{
 		Apply6ChannelGain(InterleavedBuffer.GetData(), InterleavedBuffer.Num(), Gains);
 	}
@@ -525,7 +525,7 @@ namespace Audio
 		}
 	}
 
-	void Apply6ChannelGain(FAlignedFloatBuffer& InterleavedBuffer, const float* RESTRICT StartGains, const float* RESTRICT EndGains)
+	void Apply6ChannelGain(TArrayView<float> InterleavedBuffer, const float* RESTRICT StartGains, const float* RESTRICT EndGains)
 	{
 		Apply6ChannelGain(InterleavedBuffer.GetData(), InterleavedBuffer.Num(), StartGains, EndGains);
 	}
@@ -568,7 +568,7 @@ namespace Audio
 		}
 	}
 
-	void MixMonoTo6ChannelsFast(const FAlignedFloatBuffer& MonoBuffer, FAlignedFloatBuffer& DestinationBuffer, const float* RESTRICT Gains)
+	void MixMonoTo6ChannelsFast(TArrayView<const float> MonoBuffer, TArrayView<float> DestinationBuffer, const float* RESTRICT Gains)
 	{
 		MixMonoTo6ChannelsFast(MonoBuffer.GetData(), DestinationBuffer.GetData(), DestinationBuffer.Num() / 6, Gains);
 	}
@@ -611,7 +611,7 @@ namespace Audio
 		}
 	}
 
-	void MixMonoTo6ChannelsFast(const FAlignedFloatBuffer& MonoBuffer, FAlignedFloatBuffer& DestinationBuffer, const float* RESTRICT StartGains, const float* RESTRICT EndGains)
+	void MixMonoTo6ChannelsFast(TArrayView<const float> MonoBuffer, TArrayView<float> DestinationBuffer, const float* RESTRICT StartGains, const float* RESTRICT EndGains)
 	{
 		MixMonoTo6ChannelsFast(MonoBuffer.GetData(), DestinationBuffer.GetData(), DestinationBuffer.Num() / 6, StartGains, EndGains);
 	}
@@ -670,7 +670,7 @@ namespace Audio
 		}
 	}
 
-	void Mix2ChannelsTo6ChannelsFast(const FAlignedFloatBuffer& SourceBuffer, FAlignedFloatBuffer& DestinationBuffer, const float* RESTRICT Gains)
+	void Mix2ChannelsTo6ChannelsFast(TArrayView<const float> SourceBuffer, TArrayView<float> DestinationBuffer, const float* RESTRICT Gains)
 	{
 		Mix2ChannelsTo6ChannelsFast(SourceBuffer.GetData(), DestinationBuffer.GetData(), DestinationBuffer.Num() / 6, Gains);
 	}
@@ -731,7 +731,7 @@ namespace Audio
 		}
 	}
 
-	void Mix2ChannelsTo6ChannelsFast(const FAlignedFloatBuffer& SourceBuffer, FAlignedFloatBuffer& DestinationBuffer, const float* RESTRICT StartGains, const float* RESTRICT EndGains)
+	void Mix2ChannelsTo6ChannelsFast(TArrayView<const float> SourceBuffer, TArrayView<float> DestinationBuffer, const float* RESTRICT StartGains, const float* RESTRICT EndGains)
 	{
 		Mix2ChannelsTo6ChannelsFast(SourceBuffer.GetData(), DestinationBuffer.GetData(), DestinationBuffer.Num() / 6, StartGains, EndGains);
 	}
@@ -829,7 +829,7 @@ namespace Audio
 		}
 	}
 
-	void Apply8ChannelGain(FAlignedFloatBuffer& InterleavedBuffer, const float* RESTRICT Gains)
+	void Apply8ChannelGain(TArrayView<float> InterleavedBuffer, const float* RESTRICT Gains)
 	{
 		Apply8ChannelGain(InterleavedBuffer.GetData(), InterleavedBuffer.Num(), Gains);
 	}
@@ -851,7 +851,7 @@ namespace Audio
 		}
 	}
 
-	void Apply8ChannelGain(FAlignedFloatBuffer& InterleavedBuffer, const float* RESTRICT StartGains, const float* RESTRICT EndGains)
+	void Apply8ChannelGain(TArrayView<float> InterleavedBuffer, const float* RESTRICT StartGains, const float* RESTRICT EndGains)
 	{
 		Apply8ChannelGain(InterleavedBuffer.GetData(), InterleavedBuffer.Num(), StartGains, EndGains);
 	}
@@ -884,7 +884,7 @@ namespace Audio
 		}
 	}
 
-	void MixMonoTo8ChannelsFast(const FAlignedFloatBuffer& MonoBuffer, FAlignedFloatBuffer& DestinationBuffer, const float* RESTRICT Gains)
+	void MixMonoTo8ChannelsFast(TArrayView<const float> MonoBuffer, TArrayView<float> DestinationBuffer, const float* RESTRICT Gains)
 	{
 		MixMonoTo8ChannelsFast(MonoBuffer.GetData(), DestinationBuffer.GetData(), DestinationBuffer.Num() / 8, Gains);
 	}
@@ -920,7 +920,7 @@ namespace Audio
 		}
 	}
 
-	void MixMonoTo8ChannelsFast(const FAlignedFloatBuffer& MonoBuffer, FAlignedFloatBuffer& DestinationBuffer, const float* RESTRICT StartGains, const float* RESTRICT EndGains)
+	void MixMonoTo8ChannelsFast(TArrayView<const float> MonoBuffer, TArrayView<float> DestinationBuffer, const float* RESTRICT StartGains, const float* RESTRICT EndGains)
 	{
 		MixMonoTo8ChannelsFast(MonoBuffer.GetData(), DestinationBuffer.GetData(), DestinationBuffer.Num() / 8, StartGains, EndGains);
 	}
@@ -965,7 +965,7 @@ namespace Audio
 		}
 	}
 
-	void Mix2ChannelsTo8ChannelsFast(const FAlignedFloatBuffer& SourceBuffer, FAlignedFloatBuffer& DestinationBuffer, const float* RESTRICT Gains)
+	void Mix2ChannelsTo8ChannelsFast(TArrayView<const float> SourceBuffer, TArrayView<float> DestinationBuffer, const float* RESTRICT Gains)
 	{
 		Mix2ChannelsTo8ChannelsFast(SourceBuffer.GetData(), DestinationBuffer.GetData(), DestinationBuffer.Num() / 8, Gains);
 	}
@@ -1012,7 +1012,7 @@ namespace Audio
 		}
 	}
 
-	void Mix2ChannelsTo8ChannelsFast(const FAlignedFloatBuffer& SourceBuffer, FAlignedFloatBuffer& DestinationBuffer, const float* RESTRICT StartGains, const float* RESTRICT EndGains)
+	void Mix2ChannelsTo8ChannelsFast(TArrayView<const float> SourceBuffer, TArrayView<float> DestinationBuffer, const float* RESTRICT StartGains, const float* RESTRICT EndGains)
 	{
 		Mix2ChannelsTo8ChannelsFast(SourceBuffer.GetData(), DestinationBuffer.GetData(), DestinationBuffer.Num() / 8, StartGains, EndGains);
 	}
@@ -1080,7 +1080,7 @@ namespace Audio
 	/**
 	 * These functions are non-vectorized versions of the Mix[N]ChannelsTo[N]Channels functions above:
 	 */
-	void DownmixBuffer(int32 NumSourceChannels, int32 NumDestinationChannels, const FAlignedFloatBuffer& SourceBuffer, FAlignedFloatBuffer& DestinationBuffer, const float* RESTRICT Gains)
+	void DownmixBuffer(int32 NumSourceChannels, int32 NumDestinationChannels, TArrayView<const float> SourceBuffer, TArrayView<float> DestinationBuffer, const float* RESTRICT Gains)
 	{
 		DownmixBuffer(NumSourceChannels, NumDestinationChannels, SourceBuffer.GetData(), DestinationBuffer.GetData(), SourceBuffer.Num() / NumSourceChannels, Gains);
 	}
@@ -1104,7 +1104,7 @@ namespace Audio
 		}
 	}
 
-	void DownmixBuffer(int32 NumSourceChannels, int32 NumDestinationChannels, const FAlignedFloatBuffer& SourceBuffer, FAlignedFloatBuffer& DestinationBuffer, float* RESTRICT StartGains, const float* RESTRICT EndGains)
+	void DownmixBuffer(int32 NumSourceChannels, int32 NumDestinationChannels, TArrayView<const float> SourceBuffer, TArrayView<float> DestinationBuffer, float* RESTRICT StartGains, const float* RESTRICT EndGains)
 	{
 		DownmixBuffer(NumSourceChannels, NumDestinationChannels, SourceBuffer.GetData(), DestinationBuffer.GetData(), SourceBuffer.Num() / NumSourceChannels, StartGains, EndGains);
 	}
@@ -1144,7 +1144,7 @@ namespace Audio
 	}
 
 
-	void DownmixAndSumIntoBuffer(int32 NumSourceChannels, int32 NumDestinationChannels, const FAlignedFloatBuffer& SourceBuffer, FAlignedFloatBuffer& BufferToSumTo, const float* RESTRICT Gains)
+	void DownmixAndSumIntoBuffer(int32 NumSourceChannels, int32 NumDestinationChannels, TArrayView<const float> SourceBuffer, TArrayView<float> BufferToSumTo, const float* RESTRICT Gains)
 	{
 		DownmixAndSumIntoBuffer(NumSourceChannels, NumDestinationChannels, SourceBuffer.GetData(), BufferToSumTo.GetData(), SourceBuffer.Num() / NumSourceChannels, Gains);
 	}
@@ -1272,14 +1272,14 @@ namespace Audio
 
 	// class FBufferLinearEase implementation
 	FBufferLinearEase::FBufferLinearEase() {}
-	FBufferLinearEase::FBufferLinearEase(const FAlignedFloatBuffer & InSourceValues, const FAlignedFloatBuffer & InTargetValues, int32 InLerpLength)
+	FBufferLinearEase::FBufferLinearEase(TArrayView<const float> InSourceValues, TArrayView<const float> InTargetValues, int32 InLerpLength)
 	{
 		Init(InSourceValues, InTargetValues, InLerpLength);
 	}
 
 	FBufferLinearEase::~FBufferLinearEase() {}
 
-	void FBufferLinearEase::Init(const FAlignedFloatBuffer & InSourceValues, const FAlignedFloatBuffer & InTargetValues, int32 InLerpLength)
+	void FBufferLinearEase::Init(TArrayView<const float> InSourceValues, TArrayView<const float> InTargetValues, int32 InLerpLength)
 	{
 		check(InSourceValues.Num());
 		check(InTargetValues.Num());
@@ -1301,7 +1301,7 @@ namespace Audio
 		ArrayMultiplyByConstantInPlace(DeltaBuffer, OneOverLerpLength);
 	}
 
-	bool FBufferLinearEase::Update(FAlignedFloatBuffer & InSourceValues)
+	bool FBufferLinearEase::Update(TArrayView<float> InSourceValues)
 	{
 		check(InSourceValues.Num() == BufferLength);
 		check(CurrentLerpStep != LerpLength);
@@ -1316,7 +1316,7 @@ namespace Audio
 		return false;
 	}
 
-	bool FBufferLinearEase::Update(uint32 StepsToJumpForward, FAlignedFloatBuffer & InSourceValues)
+	bool FBufferLinearEase::Update(uint32 StepsToJumpForward, TArrayView<float> InSourceValues)
 	{
 		check(InSourceValues.Num() == BufferLength);
 		check(CurrentLerpStep != LerpLength);
