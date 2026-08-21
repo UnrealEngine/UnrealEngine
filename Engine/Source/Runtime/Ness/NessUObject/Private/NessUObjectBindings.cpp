@@ -4334,7 +4334,8 @@ private:
 	{
 		FMemberBinding Inner = BindSingleProperty(Property->Inner);
 
-		const bool bIsOverridable = Property->HasAnyPropertyFlags(CPF_ExperimentalOverridableLogic);
+		const bool bIsOverridable = Property->HasAnyPropertyFlags(CPF_ExperimentalOverridableLogic) 
+			&& Property->Inner->IsA<FObjectProperty>();
 
 		if (bIsOverridable)
 		{
