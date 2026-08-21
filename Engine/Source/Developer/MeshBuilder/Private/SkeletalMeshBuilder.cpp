@@ -370,7 +370,8 @@ public:
 		if (!NaniteAssembliesSupported())
 		{
 			UE_LOGF(LogSkeletalMesh, Warning,
-				"Failed to build Nanite Assembly skeletal mesh %ls. Nanite assemblies are not enabled for the project. " "Enable Nanite Foliage in the project settings or configure r.Nanite.AllowAssemblies=1 to enable support.",
+				"Failed to build Nanite Assembly skeletal mesh %ls. Nanite assemblies are not enabled for the project. "
+				"Enable Nanite Foliage in the project settings or configure r.Nanite.AllowAssemblies=1 to enable support.",
 				*SkeletalMesh->GetPathName());
 			return false;
 		}
@@ -639,7 +640,9 @@ private:
 			if (NaniteSettings.ShapePreservation == ENaniteShapePreservation::Voxelize && !NaniteVoxelsSupported())
 			{
 				UE_LOGF(LogSkeletalMesh, Warning,
-					"Skeletal mesh %ls has Shape Preservation set to \"Voxelize\", but voxels aren't enabled for the project. " "Voxelization will be disabled for the mesh. Enable Nanite Foliage in the project settings or configure " "r.Nanite.AllowVoxels=1 to enable support.",
+					"Skeletal mesh %ls has Shape Preservation set to \"Voxelize\", but voxels aren't enabled for the project. "
+					"Voxelization will be disabled for the mesh. Enable Nanite Foliage in the project settings or configure "
+					"r.Nanite.AllowVoxels=1 to enable support.",
 					*SkeletalMesh->GetFullName());
 				NaniteSettings.ShapePreservation = ENaniteShapePreservation::None;
 			}

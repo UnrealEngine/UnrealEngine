@@ -5010,7 +5010,9 @@ void FCsvProfiler::RecordEventAtTimestamp(int32 CategoryIndex, const FString& Ev
 		if (IsContinuousWriteEnabled(false))
 		{
 			UE_LOGF(LogCsvProfiler, Warning, 
-				"RecordEventAtTimestamp is not compatible with continuous CSV writing. " "Some events may be missing in the output file. Set 'csv.ContinuousWrites' " "to 0 to ensure events recorded with specific timestamps are captured correctly.");
+				"RecordEventAtTimestamp is not compatible with continuous CSV writing. "
+				"Some events may be missing in the output file. Set 'csv.ContinuousWrites' "
+				"to 0 to ensure events recorded with specific timestamps are captured correctly.");
 		}
 	}
 }

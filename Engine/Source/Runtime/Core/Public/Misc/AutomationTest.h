@@ -5282,7 +5282,9 @@ protected:
 		{
 			// Must log here so that Gauntlet can also pick up the error for its report. Otherwise, it will only show up in the Automation log.
 			UE_LOGF(LogLatentCommands, Warning,
-				"%ls has been set to Unlimited retries. Will be using MaxTotalRunTime to prevent " "running forever. Default time is set at 300 seconds. If this is not enough time, " "make sure to override this in your Execute() loop.", *GetTestAndCommandName());
+				"%ls has been set to Unlimited retries. Will be using MaxTotalRunTime to prevent "
+				"running forever. Default time is set at 300 seconds. If this is not enough time, "
+				"make sure to override this in your Execute() loop.", *GetTestAndCommandName());
 		}
 	}
 

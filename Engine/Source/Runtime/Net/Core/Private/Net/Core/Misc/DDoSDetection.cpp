@@ -296,7 +296,8 @@ void FDDoSDetection::PreFrameReceive(float DeltaTime)
 		if (((StartFrameRecvTimestamp - LastPerSecQuotaBegin) - 1.0) > 0.0)
 		{
 			UE_CLOGF(DroppedPacketCounter > 0, LogNetCore, Warning,
-				"DDoS Detection dropped '%i' packets during last second (bHitFrameNonConnLimit: %i, bHitFrameNetConnLimit: %i, " "DetectionSeverity: %ls).",
+				"DDoS Detection dropped '%i' packets during last second (bHitFrameNonConnLimit: %i, bHitFrameNetConnLimit: %i, "
+				"DetectionSeverity: %ls).",
 				DroppedPacketCounter, (int32)bHitFrameNonConnLimit, (int32)bHitFrameNetConnLimit,
 				*DetectionSeverity[ActiveState].SeverityCategory);
 

@@ -369,7 +369,8 @@ void FLongPackagePathsSingleton::InsertMountPoint(const TRefCountPtr<UE::Package
 	if (!MountPoint)
 	{
 		UE_LOGF(LogPackageName, Error,
-			"IMountPoint passed to FPackageName that is not an FMountPoint subclass. This is unexpected, all IMountPoints should be FMountPoint. " "LongPackageName: %.*ls, LocalPathStandard: %.*ls",
+			"IMountPoint passed to FPackageName that is not an FMountPoint subclass. This is unexpected, all IMountPoints should be FMountPoint. "
+			"LongPackageName: %.*ls, LocalPathStandard: %.*ls",
 			PublicMountPoint->GetLongPackageName().Len(), PublicMountPoint->GetLongPackageName().GetData(),
 			PublicMountPoint->GetLocalPathStandard().Len(), PublicMountPoint->GetLocalPathStandard().GetData());
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Display);
@@ -575,7 +576,8 @@ void FLongPackagePathsSingleton::RemoveMountPoint(const TRefCountPtr<UE::Package
 	if (!MountPoint)
 	{
 		UE_LOGF(LogPackageName, Error,
-			"IMountPoint passed to FPackageName that is not an FMountPoint subclass. This is unexpected, all IMountPoints should be FMountPoint. " "LongPackageName: %.*ls, LocalPathStandard: %.*ls",
+			"IMountPoint passed to FPackageName that is not an FMountPoint subclass. This is unexpected, all IMountPoints should be FMountPoint. "
+			"LongPackageName: %.*ls, LocalPathStandard: %.*ls",
 			PublicMountPoint->GetLongPackageName().Len(), PublicMountPoint->GetLongPackageName().GetData(),
 			PublicMountPoint->GetLocalPathStandard().Len(), PublicMountPoint->GetLocalPathStandard().GetData());
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Display);
@@ -1374,7 +1376,8 @@ FString FPackageName::FilenameToLongPackageName(const FString& InFilename)
 		}
 
 		UE_LOGF(LogPackageName, Display, "FilenameToLongPackageName failed, we will issue a fatal log. Diagnostics:"
-			"\n\tInFilename=%ls" "\n\tConvertToRelativePath=%ls"
+			"\n\tInFilename=%ls"
+			"\n\tConvertToRelativePath=%ls"
 			"\n\tConvertRelativePathToFull=%ls"
 			"\n\tRootDir=%ls"
 			"\n\tBaseDir=%ls"

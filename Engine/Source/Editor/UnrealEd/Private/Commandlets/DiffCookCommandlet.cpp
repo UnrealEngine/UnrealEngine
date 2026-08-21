@@ -384,7 +384,8 @@ bool UDiffCookCommandlet::TryLoadDepotSummaries()
 		if (ProjectNames.Num() > 1)
 		{
 			UE_LOGF(LogCook, Error,
-				"Could not determine project name in -%ls at '%ls'; multiple candidates were found. " " Looked for paths of the form %ls, and found more than one: { %ls }.",
+				"Could not determine project name in -%ls at '%ls'; multiple candidates were found. "
+				" Looked for paths of the form %ls, and found more than one: { %ls }.",
 				DepotName, *Depot.CookPath,
 				*FPaths::Combine(
 					Depot.CookPath, TEXT("<ProjectName>"), TEXT("MetaData"), TEXT("CookedSettings.txt")),
@@ -437,7 +438,8 @@ bool UDiffCookCommandlet::TryLoadDepotSummaries()
 						if (!FAssetRegistryState::LoadFromDisk(*ChunkFileName, Options, ChunkState))
 						{
 							UE_LOGF(LogCook, Warning,
-								"Loading %ls chunk-specific AssetRegistry from path '%ls' failed." " Information requiring the AssetRegistry will not be available for files in that chunk.",
+								"Loading %ls chunk-specific AssetRegistry from path '%ls' failed."
+								" Information requiring the AssetRegistry will not be available for files in that chunk.",
 								DepotName, *ChunkFileName);
 						}
 						Depot.ARState.InitializeFromExisting(ChunkState, DevelopmentSerializationOptions,
@@ -465,7 +467,8 @@ bool UDiffCookCommandlet::TryLoadDepotSummaries()
 	if (CompDepot.bValid && BaseDepot.ProjectName != CompDepot.ProjectName)
 	{
 		UE_LOGF(LogCook, Error,
-			"Projectnames do not match for the requested depots. -base at '%ls' has projectname=%ls, -comp at '%ls' has projectname=%ls." " Projectnames are found by looking for paths of the form %ls under each cookroot.",
+			"Projectnames do not match for the requested depots. -base at '%ls' has projectname=%ls, -comp at '%ls' has projectname=%ls."
+			" Projectnames are found by looking for paths of the form %ls under each cookroot.",
 			*BaseDepot.CookPath, *BaseDepot.ProjectName,
 			*CompDepot.CookPath, *CompDepot.ProjectName,
 			*FPaths::Combine(
@@ -488,7 +491,8 @@ bool UDiffCookCommandlet::TryLoadDepotSummaries()
 	{
 		check(BaseDepot.TargetPlatform != nullptr && CompDepot.TargetPlatform != nullptr);
 		UE_LOGF(LogCook, Error,
-			"TargetPlatforms do not match for the requested depots. -base at '%ls' has targetplatform=%ls, -comp at '%ls' has targetplatform=%ls." " TargetPlatforms are found from the leafname of the depotpath, or from the -targetplatform argument.",
+			"TargetPlatforms do not match for the requested depots. -base at '%ls' has targetplatform=%ls, -comp at '%ls' has targetplatform=%ls."
+			" TargetPlatforms are found from the leafname of the depotpath, or from the -targetplatform argument.",
 			*BaseDepot.CookPath, *BaseDepot.TargetPlatform->IniPlatformName(),
 			*CompDepot.CookPath, *CompDepot.TargetPlatform->IniPlatformName());
 		bResult = false;
@@ -496,7 +500,8 @@ bool UDiffCookCommandlet::TryLoadDepotSummaries()
 	if (!BaseDepot.TargetPlatform)
 	{
 		UE_LOGF(LogCook, Warning,
-			"TargetPlatform could not be detected. TargetPlatforms are found from the leafname of the depotpath, or from the -targetplatform argument." " Information that relies on targetplatform (such as -show=serialize) will not be available.");
+			"TargetPlatform could not be detected. TargetPlatforms are found from the leafname of the depotpath, or from the -targetplatform argument."
+			" Information that relies on targetplatform (such as -show=serialize) will not be available.");
 	}
 
 	return bResult;

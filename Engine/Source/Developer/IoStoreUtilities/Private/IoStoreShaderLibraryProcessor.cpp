@@ -2498,7 +2498,10 @@ void FIoStoreShaderLibraryProcessor::LogChunkOverrideStats(FName FormatAndPlatfo
 		}
 
 		UE_LOGF(LogIoStore, Display,
-			"Shader library collection %ls shadermap stats:\n" "  Unique shader maps:              %d\n" "  Shader map copies in old chunks: %d (%.3f : 1 ratio)\n" "  Shader map copies in new chunks: %d (%.3f : 1 ratio)",
+			"Shader library collection %ls shadermap stats:\n"
+			"  Unique shader maps:              %d\n"
+			"  Shader map copies in old chunks: %d (%.3f : 1 ratio)\n"
+			"  Shader map copies in new chunks: %d (%.3f : 1 ratio)",
 			*FormatAndPlatformName.ToString(),
 			NumUniqueShaderMaps,
 			NumShaderMapCopiesInOldChunks,

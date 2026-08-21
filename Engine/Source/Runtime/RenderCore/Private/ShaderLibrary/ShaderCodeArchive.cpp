@@ -197,7 +197,9 @@ bool FSerializedShaderArchive::FindOrAddShaderMapEditor(const FShaderHash& Hash,
 	if (!AssociatedAssets || AssociatedAssets->IsEmpty())
 	{
 		UE_LOGF(LogShaderLibrary, Error,
-			"FindOrAddShaderMapEditor must be called with non-empty AssociatedAssets using the ShaderMap. " "ShaderMaps without assets will be pruned. Pass NAME_None for ShaderMaps that are re-added on every cook. " "Hash %ls is being assigned to NAME_None and will be pruned next cook.",
+			"FindOrAddShaderMapEditor must be called with non-empty AssociatedAssets using the ShaderMap. "
+			"ShaderMaps without assets will be pruned. Pass NAME_None for ShaderMaps that are re-added on every cook. "
+			"Hash %ls is being assigned to NAME_None and will be pruned next cook.",
 			*Hash.ToString());
 		AssociatedAssetsProxy.Add(NAME_None);
 		AssociatedAssets = &AssociatedAssetsProxy;

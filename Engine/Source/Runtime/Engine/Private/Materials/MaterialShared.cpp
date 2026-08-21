@@ -3967,7 +3967,12 @@ TShaderRef<FShader> FMaterial::GetShader(FMeshMaterialShaderType* ShaderType, FV
 				// Assert with detailed information if the shader wasn't found for rendering.  
 				// This is usually the result of an incorrect ShouldCache function.
 				UE_LOGF(LogMaterial, Error,
-					"Couldn't find Shader (%ls, %d) for Material Resource %ls!\n" "		RenderMeshShaderMap %d, RenderThreadShaderMap %d\n" "		GameMeshShaderMap %d, GameThreadShaderMap %d, bShaderWasFoundInGameShaderMap %d\n" "		With VF=%ls, Platform=%ls\n" "		ShouldCache: Mat=%u, VF=%u, Shader=%u \n" "		MaterialUsageDesc: %ls",
+					"Couldn't find Shader (%ls, %d) for Material Resource %ls!\n"
+					"		RenderMeshShaderMap %d, RenderThreadShaderMap %d\n"
+					"		GameMeshShaderMap %d, GameThreadShaderMap %d, bShaderWasFoundInGameShaderMap %d\n"
+					"		With VF=%ls, Platform=%ls\n"
+					"		ShouldCache: Mat=%u, VF=%u, Shader=%u \n"
+					"		MaterialUsageDesc: %ls",
 					ShaderType->GetName(), PermutationId, *GetFriendlyName(),
 					MeshShaderMap != nullptr, RenderingThreadShaderMap != nullptr,
 					CachedGameMeshShaderMap != nullptr, CachedGameThreadShaderMap != nullptr, bShaderWasFoundInGameShaderMap,
@@ -4405,7 +4410,8 @@ FShaderPipelineRef FMaterial::GetShaderPipeline(class FShaderPipelineType* Shade
 				// Assert with detailed information if the shader wasn't found for rendering.  
 				// This is usually the result of an incorrect ShouldCache function.
 				UE_LOGF(LogMaterial, Fatal,
-					"		With VF=%ls, Platform=%ls\n" "		MaterialUsageDesc: %ls",
+					"		With VF=%ls, Platform=%ls\n"
+					"		MaterialUsageDesc: %ls",
 					VertexFactoryType->GetName(), *LegacyShaderPlatformToShaderFormat(GetShaderPlatform()).ToString(),
 					*MaterialUsage
 					);

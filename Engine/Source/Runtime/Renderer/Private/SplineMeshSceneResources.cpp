@@ -389,7 +389,9 @@ void FSplineMeshSceneUpdater::PostGPUSceneUpdate(FRDGBuilder& GraphBuilder)
 		if (!SceneData->bOverflowError)
 		{
 			UE_LOGF(LogRenderer, Error,
-				"Too many spline meshes have been registered with the scene. The spline mesh texture has grown " "to its max size (%dx%d - see r.SplineMesh.BakeToTexture.MaxDimension) and has ran out of space. " "Expect some spline meshes to render incorrectly.",
+				"Too many spline meshes have been registered with the scene. The spline mesh texture has grown "
+				"to its max size (%dx%d - see r.SplineMesh.BakeToTexture.MaxDimension) and has ran out of space. "
+				"Expect some spline meshes to render incorrectly.",
 				NeededSize, NeededSize
 			);
 			SceneData->bOverflowError = true;

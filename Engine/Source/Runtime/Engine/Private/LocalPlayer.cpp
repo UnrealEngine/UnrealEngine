@@ -584,7 +584,17 @@ public:
 		if (bPrintHelp)
 		{
 			UE_LOGF(LogConsoleResponse,Display,
-				"Locks the player view and rendering time.\n" "r.LockView ?\n" "   Displays this message.\n" "r.LockView\n" "   Toggles whether the view is currently locked.\n" "r.LockView <name>\n" "   Locks the view at the named location. If there is no stored view with that name the current view is stored with that name.\n" "r.LockView x y z pitch yaw roll\n" "   Locks the view at the specified location and rotation.\n" "r.LockView <name> x y z pitch yaw roll\n" "   Locks the view at the specified location and rotation and stores it with the specified name.\n"
+				"Locks the player view and rendering time.\n"
+				"r.LockView ?\n"
+				"   Displays this message.\n"
+				"r.LockView\n"
+				"   Toggles whether the view is currently locked.\n"
+				"r.LockView <name>\n"
+				"   Locks the view at the named location. If there is no stored view with that name the current view is stored with that name.\n"
+				"r.LockView x y z pitch yaw roll\n"
+				"   Locks the view at the specified location and rotation.\n"
+				"r.LockView <name> x y z pitch yaw roll\n"
+				"   Locks the view at the specified location and rotation and stores it with the specified name.\n"
 				);
 		}
 	}

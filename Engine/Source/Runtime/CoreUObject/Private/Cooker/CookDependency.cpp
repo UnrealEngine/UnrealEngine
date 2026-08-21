@@ -225,7 +225,9 @@ FCookDependency FCookDependency::AssetRegistryQuery(FARFilter Filter)
 	if (!Filter.bIncludeOnlyOnDiskAssets)
 	{
 		UE_LOGF(LogCore, Warning,
-			"An AssetRegistryQuery dependency has an ARFilter with bIncludeOnlyOnDiskAssets=false. " "This will create cookindeterminism since the packages in can vary between cooks. Caller should set bIncludeOnlyOnDiskAssets=true. " "For the recorded dependency we are forcing bIncludeOnlyOnDiskAssets=true. Callstack of the AssetRegistryQuery construction: "
+			"An AssetRegistryQuery dependency has an ARFilter with bIncludeOnlyOnDiskAssets=false. "
+			"This will create cookindeterminism since the packages in can vary between cooks. Caller should set bIncludeOnlyOnDiskAssets=true. "
+			"For the recorded dependency we are forcing bIncludeOnlyOnDiskAssets=true. Callstack of the AssetRegistryQuery construction: "
 		);
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Display);
 		Filter.bIncludeOnlyOnDiskAssets = true;
@@ -582,7 +584,8 @@ void FCookDependency::UpdateHash(FCookDependencyContext& Context, FBlake3Hash* O
 				if (!ARFilter->bIncludeOnlyOnDiskAssets)
 				{
 					UE_LOGF(LogCore, Error,
-						"An AssetRegistryQuery dependency has an ARFilter with bIncludeOnlyOnDiskAssets=false. " "This is supposed to be prevented on construction of FCookDependency::AssetRegistryQuery.");
+						"An AssetRegistryQuery dependency has an ARFilter with bIncludeOnlyOnDiskAssets=false. "
+						"This is supposed to be prevented on construction of FCookDependency::AssetRegistryQuery.");
 					ARFilter->bIncludeOnlyOnDiskAssets = true;
 				}
 				AssetRegistry->EnumerateAssets(*ARFilter, [&Context, &PackageNames](const FAssetData& AssetData)

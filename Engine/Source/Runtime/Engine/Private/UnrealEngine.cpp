@@ -6303,7 +6303,28 @@ static void DumpHelp(UWorld* InWorld)
 	FString FilePath = FPaths::ProjectSavedDir() + TEXT("ConsoleHelp.html");
 
 	UE_LOGF(LogEngine, Display,
-		"Console Help:\n" "=============\n" "\n" "A console variable is an engine wide key-value pair. The key is a string usually starting with the subsystem\n" "prefix followed by '.' e.g. r.BloomQuality. Values can have different types such as float, int, or string.\n" "\n" "Console variables can be put into ini files (e.g. ConsoleVariables.ini or BaseEngine.ini) with this syntax:\n" "<Console variable> = <value>\n" "\n" "A console command has no state associated with it and gets executed immediately.\n" "\n" "DumpCVars                   Lists all console variables\n" "DumpCCmds                   Lists all registered console commands. Not all commands are registered.\n" "DumpConsoleCommands         Lists all console commands, registered and unregistered\n" "\n" "<Console variable>          Get the console variable value and how it was last set\n" "<Console variable> ?        Get the console variable help text\n" "<Console variable> <value>  Set the console variable value\n" "\n" "<Console command> [params]  Execute the console command with optional parameters\n" "\n" "To browse console variables open this file: '%ls'", *FilePath);
+		"Console Help:\n"
+		"=============\n"
+		"\n"
+		"A console variable is an engine wide key-value pair. The key is a string usually starting with the subsystem\n"
+		"prefix followed by '.' e.g. r.BloomQuality. Values can have different types such as float, int, or string.\n"
+		"\n"
+		"Console variables can be put into ini files (e.g. ConsoleVariables.ini or BaseEngine.ini) with this syntax:\n"
+		"<Console variable> = <value>\n"
+		"\n"
+		"A console command has no state associated with it and gets executed immediately.\n"
+		"\n"
+		"DumpCVars                   Lists all console variables\n"
+		"DumpCCmds                   Lists all registered console commands. Not all commands are registered.\n"
+		"DumpConsoleCommands         Lists all console commands, registered and unregistered\n"
+		"\n"
+		"<Console variable>          Get the console variable value and how it was last set\n"
+		"<Console variable> ?        Get the console variable help text\n"
+		"<Console variable> <value>  Set the console variable value\n"
+		"\n"
+		"<Console command> [params]  Execute the console command with optional parameters\n"
+		"\n"
+		"To browse console variables open this file: '%ls'", *FilePath);
 
 	const bool bSuccess = ConsoleCommandLibrary_DumpLibraryHTML(InWorld, *GEngine, FilePath);
 

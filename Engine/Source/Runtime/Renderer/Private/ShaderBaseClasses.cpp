@@ -326,7 +326,8 @@ void FMaterialShader::SetParameters(
 		if (ParameterCollectionUniformBuffers.Num() < ParameterCollectionsNum)
 		{
 			UE_LOGF(LogRenderer, Warning,
-				"ParameterCollectionUniformBuffers.Num() [%u] < ParameterCollectionsNum [%u], this would crash below on SetUniformBufferParameter.\n" "RenderProxy=%ls Material=%ls",
+				"ParameterCollectionUniformBuffers.Num() [%u] < ParameterCollectionsNum [%u], this would crash below on SetUniformBufferParameter.\n"
+				"RenderProxy=%ls Material=%ls",
 				ParameterCollectionUniformBuffers.Num(),
 				ParameterCollectionsNum,
 				*MaterialRenderProxy->GetFriendlyName(),
@@ -389,7 +390,8 @@ void FMaterialShader::GetShaderBindings(
 		if (ParameterCollectionUniformBuffers.Num() < ParameterCollectionsNum)
 		{
 			UE_LOGF(LogRenderer, Warning,
-				"ParameterCollectionUniformBuffers.Num() [%u] < ParameterCollectionsNum [%u], this would crash below on SetUniformBufferParameter.\n" "RenderProxy=%ls Material=%ls",
+				"ParameterCollectionUniformBuffers.Num() [%u] < ParameterCollectionsNum [%u], this would crash below on SetUniformBufferParameter.\n"
+				"RenderProxy=%ls Material=%ls",
 				ParameterCollectionUniformBuffers.Num(),
 				ParameterCollectionsNum,
 				*MaterialRenderProxy.GetFriendlyName(),

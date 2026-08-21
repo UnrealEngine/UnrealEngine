@@ -1653,13 +1653,24 @@ void FStaticLightingSystem::ReportStatistics()
 			+ LightmassStatistics.FinishingTime;
 		double UntrackedTime = LightmassStatistics.TotalTime - TrackedTime;
 		UE_LOGF(LogStaticLightingSystem, Log,
-			"Illumination: %ls total\n" "   %3.1f%%\t%8.1fs    Untracked time\n"
+			"Illumination: %ls total\n"
+			"   %3.1f%%\t%8.1fs    Untracked time\n"
 			, *FPlatformTime::PrettyTime(LightmassStatistics.TotalTime)
 			, UntrackedTime / LightmassStatistics.TotalTime * 100.0
 			, UntrackedTime
 		);
 		UE_LOGF(LogStaticLightingSystem, Log,
-			"Breakdown of Illumination time\n" "   %3.1f%%\t%8.1fs \tStarting up\n" "   %3.1f%%\t%8.1fs \tCollecting\n" "   %3.1f%%\t%8.1fs \t--> Preparing lights\n" "   %3.1f%%\t%8.1fs \t--> Gathering lighting info\n" "   %3.1f%%\t%8.1fs \tProcessing\n" "   %3.1f%%\t%8.1fs \tImporting\n" "   %3.1f%%\t%8.1fs \tApplying\n" "   %3.1f%%\t%8.1fs \tEncoding\n" "   %3.1f%%\t%8.1fs \tInvalidating\n" "   %3.1f%%\t%8.1fs \tFinishing\n"
+			"Breakdown of Illumination time\n"
+			"   %3.1f%%\t%8.1fs \tStarting up\n"
+			"   %3.1f%%\t%8.1fs \tCollecting\n"
+			"   %3.1f%%\t%8.1fs \t--> Preparing lights\n"
+			"   %3.1f%%\t%8.1fs \t--> Gathering lighting info\n"
+			"   %3.1f%%\t%8.1fs \tProcessing\n"
+			"   %3.1f%%\t%8.1fs \tImporting\n"
+			"   %3.1f%%\t%8.1fs \tApplying\n"
+			"   %3.1f%%\t%8.1fs \tEncoding\n"
+			"   %3.1f%%\t%8.1fs \tInvalidating\n"
+			"   %3.1f%%\t%8.1fs \tFinishing\n"
 			, LightmassStatistics.StartupTime / LightmassStatistics.TotalTime * 100.0
 			, LightmassStatistics.StartupTime
 			, LightmassStatistics.CollectTime / LightmassStatistics.TotalTime * 100.0
@@ -1682,7 +1693,16 @@ void FStaticLightingSystem::ReportStatistics()
 			, LightmassStatistics.FinishingTime
 			);
 		UE_LOGF(LogStaticLightingSystem, Log,
-			"Breakdown of Processing time\n" "   %3.1f%%\t%8.1fs \tCollecting Lightmass scene\n" "   %3.1f%%\t%8.1fs \tExporting\n" "   %3.1f%%\t%8.1fs \tLightmass\n" "   %3.1f%%\t%8.1fs \tSwarm startup\n" "   %3.1f%%\t%8.1fs \tSwarm callback\n" "   %3.1f%%\t%8.1fs \tSwarm job open\n" "   %3.1f%%\t%8.1fs \tSwarm job close\n" "   %3.1f%%\t%8.1fs \tImporting\n" "   %3.1f%%\t%8.1fs \tApplying\n"
+			"Breakdown of Processing time\n"
+			"   %3.1f%%\t%8.1fs \tCollecting Lightmass scene\n"
+			"   %3.1f%%\t%8.1fs \tExporting\n"
+			"   %3.1f%%\t%8.1fs \tLightmass\n"
+			"   %3.1f%%\t%8.1fs \tSwarm startup\n"
+			"   %3.1f%%\t%8.1fs \tSwarm callback\n"
+			"   %3.1f%%\t%8.1fs \tSwarm job open\n"
+			"   %3.1f%%\t%8.1fs \tSwarm job close\n"
+			"   %3.1f%%\t%8.1fs \tImporting\n"
+			"   %3.1f%%\t%8.1fs \tApplying\n"
 			, LightmassStatistics.CollectLightmassSceneTime / LightmassStatistics.TotalTime * 100.0
 			, LightmassStatistics.CollectLightmassSceneTime
 			, LightmassStatistics.ExportTime / LightmassStatistics.TotalTime * 100.0
@@ -1704,7 +1724,16 @@ void FStaticLightingSystem::ReportStatistics()
 		);
 
 		UE_LOGF(LogStaticLightingSystem, Log,
-			"Breakdown of Export Times\n" "   %8.1fs\tVisibility Data\n" "   %8.1fs\tVolumetricLightmap Data\n" "   %8.1fs\tLights\n" "   %8.1fs\tModels\n" "   %8.1fs\tStatic Meshes\n" "   %8.1fs\tMaterials\n" "   %8.1fs\tMesh Instances\n" "   %8.1fs\tLandscape Instances\n" "   %8.1fs\tMappings\n"
+			"Breakdown of Export Times\n"
+			"   %8.1fs\tVisibility Data\n"
+			"   %8.1fs\tVolumetricLightmap Data\n"
+			"   %8.1fs\tLights\n"
+			"   %8.1fs\tModels\n"
+			"   %8.1fs\tStatic Meshes\n"
+			"   %8.1fs\tMaterials\n"
+			"   %8.1fs\tMesh Instances\n"
+			"   %8.1fs\tLandscape Instances\n"
+			"   %8.1fs\tMappings\n"
 			, LightmassStatistics.ExportVisibilityDataTime
 			, LightmassStatistics.ExportVolumetricLightmapDataTime
 			, LightmassStatistics.ExportLightsTime
@@ -1717,7 +1746,11 @@ void FStaticLightingSystem::ReportStatistics()
 		);
 
 		UE_LOGF(LogStaticLightingSystem, Log,
-			"Scratch counters\n" "   %3.1f%%\tScratch0\n" "   %3.1f%%\tScratch1\n" "   %3.1f%%\tScratch2\n" "   %3.1f%%\tScratch3\n"
+			"Scratch counters\n"
+			"   %3.1f%%\tScratch0\n"
+			"   %3.1f%%\tScratch1\n"
+			"   %3.1f%%\tScratch2\n"
+			"   %3.1f%%\tScratch3\n"
 			, LightmassStatistics.Scratch0
 			, LightmassStatistics.Scratch1
 			, LightmassStatistics.Scratch2

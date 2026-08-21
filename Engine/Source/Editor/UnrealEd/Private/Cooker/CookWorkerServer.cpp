@@ -1079,7 +1079,8 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 		if (PendingPackages.Remove(PackageData) != 1)
 		{
 			UE_LOGF(LogCook, Display,
-				"CookWorkerServer %d received FPackageResultsMessage for package %ls which is not a pending package. Ignoring it." "\n\tState = %ls, WorkerId = %ls, CookResults = { %ls }, Result.GetSuppressCookReason = %ls",
+				"CookWorkerServer %d received FPackageResultsMessage for package %ls which is not a pending package. Ignoring it."
+				"\n\tState = %ls, WorkerId = %ls, CookResults = { %ls }, Result.GetSuppressCookReason = %ls",
 				ProfileId, *Result.GetPackageName().ToString(),
 				LexToString(PackageData->GetState()), *Director.GetDisplayName(PackageData->GetWorkerAssignment()),
 				*WriteCookStatus(*PackageData, COTFS.GetSessionPlatforms()), LexToString(Result.GetSuppressCookReason()));
@@ -1380,7 +1381,8 @@ void FCookWorkerServer::HandleGeneratorMessage(FGeneratorEventMessage& Generator
 	{
 		// This error should be impossible because GeneratorMessages are only sent in response to assignment from the server.
 		UE_LOGF(LogCook, Error,
-			"CookWorkerServer received unexpected GeneratorMessage for package %ls. The PackageData %ls does not exist on the CookDirector. " "\n\tCook of this generator package and its generated packages will be invalid.",
+			"CookWorkerServer received unexpected GeneratorMessage for package %ls. The PackageData %ls does not exist on the CookDirector. "
+			"\n\tCook of this generator package and its generated packages will be invalid.",
 			*GeneratorMessage.PackageName.ToString(),
 			(!PackageData ? TEXT("does not exist") : TEXT("is not a valid generator")));
 		return;

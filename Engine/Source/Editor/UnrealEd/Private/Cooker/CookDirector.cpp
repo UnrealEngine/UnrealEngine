@@ -1240,7 +1240,8 @@ void FCookDirector::MoveFileSynchronized(const TCHAR* TempFileName, const TCHAR*
 	if (!bMoveSucceeded)
 	{
 		UE_LOGF(LogCook, Error,
-			"Could not move UObject::CookAdditionalFilesOverride file transferred from CookWorker %ls from %ls -> %ls. " "The file will be missing from cook output.",
+			"Could not move UObject::CookAdditionalFilesOverride file transferred from CookWorker %ls from %ls -> %ls. "
+			"The file will be missing from cook output.",
 			WorkerId.IsLocal() ? TEXT("Local") : *FString::Printf(TEXT("%u"), WorkerProfileId),
 			TempFileName, TargetFileName);
 	}

@@ -4091,7 +4091,8 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 										ensure(FoundObject == nullptr);
 
 										UE_LOGF(LogNetTraffic, Log,
-												"UNetConnection::ReceivedPacket: Unable to find static actor to cleanup for ignored bunch. " "(Channel %d NetGUID %ls)", Bunch.ChIndex, *ActorGUID.ToString());
+											"UNetConnection::ReceivedPacket: Unable to find static actor to cleanup for ignored bunch. "
+											"(Channel %d NetGUID %ls)", Bunch.ChIndex, *ActorGUID.ToString());
 									}
 								}
 							}

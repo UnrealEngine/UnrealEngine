@@ -797,7 +797,8 @@ namespace Audio
 			}
 
 			UE_LOGF(LogAudioMixer, Error,
-				"TryFinishStopGeneratingAudio() timed out after %.2fs waiting for render thread to stop. " "Abandoning render thread to avoid deadlock. The thread may still be blocked in Task.Wait(). InstanceID=%d",
+				"TryFinishStopGeneratingAudio() timed out after %.2fs waiting for render thread to stop. "
+				"Abandoning render thread to avoid deadlock. The thread may still be blocked in Task.Wait(). InstanceID=%d",
 				ElapsedSeconds, InstanceID);
 		}
 

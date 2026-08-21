@@ -2515,7 +2515,8 @@ public:
 			{
 				UObject* ExistingObject = PackageRef->GetPublicExport(PublicExportKey.GetExportHash());
 				UE_CLOGF(!ExistingObject, LogStreaming, Fatal,
-					"FGlobalImportStore::VerifyObjectForRemoval: The loaded public export object '%ls' with flags (ObjectFlags=%x, InternalObjectFlags=%x) and id %ls:0x%llX is missing in GlobalImportStore. " "Reason unknown. Double delete? Bug or hash collision?",
+					"FGlobalImportStore::VerifyObjectForRemoval: The loaded public export object '%ls' with flags (ObjectFlags=%x, InternalObjectFlags=%x) and id %ls:0x%llX is missing in GlobalImportStore. "
+					"Reason unknown. Double delete? Bug or hash collision?",
 					*GCObject->GetFullName(),
 					GCObject->GetFlags(),
 					int(GCObject->GetInternalFlags()),
@@ -2523,7 +2524,8 @@ public:
 					PublicExportKey.GetExportHash());
 
 				UE_CLOGF(ExistingObject != GCObject, LogStreaming, Fatal,
-					"FGlobalImportStore::VerifyObjectForRemoval: The loaded public export object '%ls' with flags (ObjectFlags=%x, InternalObjectFlags=%x) and id %ls:0x%llX is not matching the object '%ls' in GlobalImportStore. " "Reason unknown. Overwritten after it was added? Bug or hash collision?",
+					"FGlobalImportStore::VerifyObjectForRemoval: The loaded public export object '%ls' with flags (ObjectFlags=%x, InternalObjectFlags=%x) and id %ls:0x%llX is not matching the object '%ls' in GlobalImportStore. "
+					"Reason unknown. Overwritten after it was added? Bug or hash collision?",
 					*GCObject->GetFullName(),
 					GCObject->GetFlags(),
 					int(GCObject->GetInternalFlags()),
@@ -2534,7 +2536,8 @@ public:
 			else
 			{
 				UE_LOGF(LogStreaming, Warning,
-					"FGlobalImportStore::VerifyObjectForRemoval: The package for the serialized GC object '%ls' with flags (ObjectFlags=%x, InternalObjectFlags=%x) and id %ls:0x%llX is missing in GlobalImportStore. " "Most likely this object has been moved into this package after it was loaded, while the original package is still around.",
+					"FGlobalImportStore::VerifyObjectForRemoval: The package for the serialized GC object '%ls' with flags (ObjectFlags=%x, InternalObjectFlags=%x) and id %ls:0x%llX is missing in GlobalImportStore. "
+					"Most likely this object has been moved into this package after it was loaded, while the original package is still around.",
 					*GCObject->GetFullName(),
 					GCObject->GetFlags(),
 					int(GCObject->GetInternalFlags()),
@@ -2550,7 +2553,8 @@ public:
 		FPackageId PackageId = Package->GetPackageId();
 
 		UE_CLOGF(PackageRef.GetPackageRefCount() > 0, LogStreaming, Fatal,
-			"FGlobalImportStore::VerifyPackageForRemoval: %ls (0x%ls) - " "Package removed while still being referenced, RefCount %d > 0.",
+			"FGlobalImportStore::VerifyPackageForRemoval: %ls (0x%ls) - "
+			"Package removed while still being referenced, RefCount %d > 0.",
 			*Package->GetName(),
 			*LexToString(PackageId),
 			PackageRef.GetPackageRefCount());
@@ -2572,7 +2576,8 @@ public:
 					{
 						FPackageId ObjectPackageId = PublicExportKey.GetPackageId();
 						UE_CLOGF(ObjectPackageId != PackageId, LogStreaming, Fatal,
-							"FGlobalImportStore::VerifyPackageForRemoval: %ls (%ls) - " "The loaded public export object '%ls' has a mismatching package id %ls in GlobalImportStore.",
+							"FGlobalImportStore::VerifyPackageForRemoval: %ls (%ls) - "
+							"The loaded public export object '%ls' has a mismatching package id %ls in GlobalImportStore.",
 							*Package->GetName(),
 							*FormatPackageId(PackageId),
 							*Object->GetFullName(),
@@ -2581,10 +2586,11 @@ public:
 				);
 			
 			UE_CLOGF(!bExists, LogStreaming, Fatal,
-						"FGlobalImportStore::VerifyPackageForRemoval: %ls (%ls) - " "The loaded public export object '%ls' is missing in GlobalImportStore.",
-						*Package->GetName(),
-						*FormatPackageId(PackageId),
-						*Object->GetFullName());
+				"FGlobalImportStore::VerifyPackageForRemoval: %ls (%ls) - "
+				"The loaded public export object '%ls' is missing in GlobalImportStore.",
+				*Package->GetName(),
+				*FormatPackageId(PackageId),
+				*Object->GetFullName());
 
 			VerifyObjectForRemoval(Object, &PackageId, &PackageRef);
 		}
@@ -2654,7 +2660,8 @@ public:
 				int32 ExistingObjectIndex = GUObjectArray.ObjectToIndex(ExistingObject);
 
 				UE_LOGF(LogStreaming, Verbose,
-					"FGlobalImportStore::StoreGlobalObject: The constructed public export object '%ls' with index %d and id %ls:0x%llX collides with object '%ls' (ObjectFlags=%X, InternalObjectFlags=%x) with index %d in GlobalImportStore. " "The existing object will be replaced since it or its package was most likely renamed after it was loaded the first time.",
+					"FGlobalImportStore::StoreGlobalObject: The constructed public export object '%ls' with index %d and id %ls:0x%llX collides with object '%ls' (ObjectFlags=%X, InternalObjectFlags=%x) with index %d in GlobalImportStore. "
+					"The existing object will be replaced since it or its package was most likely renamed after it was loaded the first time.",
 					Object ? *Object->GetFullName() : TEXT("null"),
 					ObjectIndex,
 					*FormatPackageId(Key.GetPackageId()),
@@ -2683,11 +2690,12 @@ public:
 		if (bPreviousExportRemoved)
 		{
 			UE_LOGF(LogStreaming, Verbose,
-						"FGlobalImportStore::StoreGlobalObject: The constructed public export object '%ls' with index %d and id %ls:0x%llX already exists in GlobalImportStore but with a different key %ls:0x%llX." "The existing object will be replaced since it or its package was most likely renamed after it was loaded the first time.",
-						Object ? *Object->GetFullName() : TEXT("null"),
-						ObjectIndex,
-						*FormatPackageId(Key.GetPackageId()), Key.GetExportHash(),
-						*FormatPackageId(ExistingKey.GetPackageId()), ExistingKey.GetExportHash());
+				"FGlobalImportStore::StoreGlobalObject: The constructed public export object '%ls' with index %d and id %ls:0x%llX already exists in GlobalImportStore but with a different key %ls:0x%llX."
+				"The existing object will be replaced since it or its package was most likely renamed after it was loaded the first time.",
+				Object ? *Object->GetFullName() : TEXT("null"),
+				ObjectIndex,
+				*FormatPackageId(Key.GetPackageId()), Key.GetExportHash(),
+				*FormatPackageId(ExistingKey.GetPackageId()), ExistingKey.GetExportHash());
 
 			// Break the link with the old package now because otherwise, we wouldn't be able to remove the export
 			// during GC since the ObjectIndex can only be linked to a single package ref.
@@ -11935,7 +11943,8 @@ void FAsyncLoadingThread2::RemoveUnreachableObjects(FUnreachableObjects& Objects
 
 	const double StopTime = FPlatformTime::Seconds();
 	UE_LOGF(LogStreaming, Log,
-		"%.3f ms for processing %d objects in RemoveUnreachableObjects(Queued=%d, Async=%d). " "Removed %d (%d->%d) packages and %d (%d->%d) public exports.",
+		"%.3f ms for processing %d objects in RemoveUnreachableObjects(Queued=%d, Async=%d). "
+		"Removed %d (%d->%d) packages and %d (%d->%d) public exports.",
 		(StopTime - StartTime) * 1000,
 		ObjectCount,
 		GetNumQueuedPackages(), GetNumAsyncPackages(),

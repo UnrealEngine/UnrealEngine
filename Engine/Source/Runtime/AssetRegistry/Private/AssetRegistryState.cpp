@@ -3823,7 +3823,8 @@ void FAssetRegistryState::UpdateAssetData(FAssetData* AssetData, FAssetData&& Ne
 		if (bExisting)
 		{
 			UE_LOGF(LogAssetRegistry, Error,
-				"UpdateAssetData called with a change in ObjectPath from Old=\"%ls\" to New=\"%ls\", " "but the new ObjectPath is already present with another AssetData. This will overwrite and leak the existing AssetData.",
+				"UpdateAssetData called with a change in ObjectPath from Old=\"%ls\" to New=\"%ls\", "
+				"but the new ObjectPath is already present with another AssetData. This will overwrite and leak the existing AssetData.",
 				*OldKey.ToString(), *NewKey.ToString());
 }
 		else

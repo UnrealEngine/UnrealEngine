@@ -6334,7 +6334,8 @@ bool FPakPlatformFile::Mount(const FPakMountArgs& MountArgs, FIoStatus* OutIoMou
 						if (!bParentOfMountPoint)
 						{
 							UE_LOGF(LogPakFile, Display,
-								"Mount point '%ls' is not mounted to a valid Root Path yet, " "assets in this pak file may not be accessible until a corresponding UFS Mount Point is added through FPackageName::RegisterMountPoint.",
+								"Mount point '%ls' is not mounted to a valid Root Path yet, "
+								"assets in this pak file may not be accessible until a corresponding UFS Mount Point is added through FPackageName::RegisterMountPoint.",
 								*MountPoint);
 						}
 					}

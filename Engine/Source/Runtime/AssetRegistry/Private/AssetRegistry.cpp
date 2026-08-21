@@ -1505,7 +1505,9 @@ static void ResolveRules(
 		{
 			const bool bIsDuplicate = (OrderedList[0].bInclude == RuleIt->bInclude);
 			UE_CLOGF(!bSuppressWarnings && !bIsDuplicate, LogAssetRegistry, Warning, 
-				"There is a wildcard rule to %ls tag \"%.*ls\", " "but there is another rule to %ls that tag for class \"%ls\". " "Only wildcard rule is accepted. Ignoring another rule.",
+				"There is a wildcard rule to %ls tag \"%.*ls\", "
+				"but there is another rule to %ls that tag for class \"%ls\". "
+				"Only wildcard rule is accepted. Ignoring another rule.",
 				OrderedList[0].bInclude ? TEXT("include") : TEXT("exclude"),
 				TagName.Len(), TagName.GetData(),
 				RuleIt->bInclude ? TEXT("include") : TEXT("exclude"),
@@ -2196,7 +2198,9 @@ void UAssetRegistryImpl::WaitForCompletion()
 				}
 
 				UE_LOGF(LogAssetRegistry, Warning,
-					"Exiting from UAssetRegistryImpl::WaitForCompletion with gather almost completed " "but missing the final broadcast of events, so IsInitialSearchCompleted is still false. " "We cannot execute the broadcast because %ls.", Reason);
+					"Exiting from UAssetRegistryImpl::WaitForCompletion with gather almost completed "
+					"but missing the final broadcast of events, so IsInitialSearchCompleted is still false. "
+					"We cannot execute the broadcast because %ls.", Reason);
 				break;
 			} 
 		}
@@ -3118,7 +3122,8 @@ void UAssetRegistryImpl::GetPackagesByName(FStringView PackageName, TArray<FName
 	UE::AssetRegistry::FInterfaceReadScopeLock InterfaceScopeLock(InterfaceLock);
 	const FAssetRegistryState& State = GuardedData.GetState();
 	UE_CLOGF(GuardedData.IsInitialSearchStarted() && !GuardedData.IsInitialSearchCompleted(), LogAssetRegistry, Warning,
-		"GetPackagesByName has been called before AssetRegistry gather is complete and it does not wait. " "The search may return incomplete results.");
+		"GetPackagesByName has been called before AssetRegistry gather is complete and it does not wait. "
+		"The search may return incomplete results.");
 	State.GetPackagesByName(PackageName, OutPackageNames);
 
 }
@@ -3131,7 +3136,8 @@ FName UAssetRegistryImpl::GetFirstPackageByName(FStringView PackageName) const
 		UE::AssetRegistry::FInterfaceReadScopeLock InterfaceScopeLock(InterfaceLock);
 		const FAssetRegistryState& State = GuardedData.GetState();
 		UE_CLOGF(GuardedData.IsInitialSearchStarted() && !GuardedData.IsInitialSearchCompleted(), LogAssetRegistry, Warning,
-			"GetFirstPackageByName has been called before AssetRegistry gather is complete and it does not wait. " "The search may fail to find the package.");
+			"GetFirstPackageByName has been called before AssetRegistry gather is complete and it does not wait. "
+			"The search may fail to find the package.");
 		LongPackageName = State.GetFirstPackageByName(PackageName);
 		bSearchAllAssets = GuardedData.IsSearchAllAssets();
 	}
@@ -3145,7 +3151,9 @@ FName UAssetRegistryImpl::GetFirstPackageByName(FStringView PackageName) const
 		if (LongPackageName.IsNone())
 		{
 			UE_LOGF(LogAssetRegistry, Warning,
-				"GetFirstPackageByName is being called in `-game` to resolve partial package name. " "This may cause a slow scan on disk. " "Consider using the fully qualified package name for better performance. ");
+				"GetFirstPackageByName is being called in `-game` to resolve partial package name. "
+				"This may cause a slow scan on disk. "
+				"Consider using the fully qualified package name for better performance. ");
 			FString LongPackageNameString;
 			if (FPackageName::SearchForPackageOnDisk(FString(PackageName), &LongPackageNameString))
 			{
@@ -7209,7 +7217,8 @@ bool FAssetRegistryImpl::TryPostLoadAssetRegistryTags(FAssetData* AssetData, EDe
 					CycleText << CyclePath.ToString() << TEXT(", ");
 				}
 				UE_LOGF(LogAssetRegistry, Warning,
-					"Cycle detected in ParentClasses, ObjectRedirectors, or CoreRedirects, starting from AssetClassPath %ls. Skipping AssetRegistry normalization of assets with that class." "\n\tCycle: { %ls }",
+					"Cycle detected in ParentClasses, ObjectRedirectors, or CoreRedirects, starting from AssetClassPath %ls. Skipping AssetRegistry normalization of assets with that class."
+					"\n\tCycle: { %ls }",
 					*AssetData->AssetClassPath.ToString(), *CycleText);
 
 				// We have given the relevant warning, there is nothing further we need to do with this class,
@@ -9550,7 +9559,8 @@ void FAssetRegistryImpl::AddCachedBPClassParent(const FTopLevelAssetPath& ClassP
 	if (!RedirectedParentObjectName.OuterName.IsNone())
 	{
 		UE_LOGF(LogAssetRegistry, Error,
-			"Class redirect exists from %ls -> %ls, which is invalid because ClassNames must be TopLevelAssetPaths. " "Redirect will be ignored in AssetRegistry queries.",
+			"Class redirect exists from %ls -> %ls, which is invalid because ClassNames must be TopLevelAssetPaths. "
+			"Redirect will be ignored in AssetRegistry queries.",
 			*NotYetRedirectedParentPath.ToString(), *RedirectedParentObjectName.ToString());
 	}
 	else

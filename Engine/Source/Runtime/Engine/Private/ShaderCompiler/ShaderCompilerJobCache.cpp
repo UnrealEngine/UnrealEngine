@@ -2171,7 +2171,9 @@ void FShaderJobCache::AddJobOutput(FShaderJobData& JobData, const FShaderCommonC
 			UE_LOGF(
 				LogShaderCompilers,
 				Warning,
-				"Job cache validation found output mismatch!\n" "Cached job: %ls\n" "Original job: %ls\n",
+				"Job cache validation found output mismatch!\n"
+				"Cached job: %ls\n"
+				"Original job: %ls\n",
 				**CachedJobName, FinishedJobName.ToString());
 
 			if (!ShaderCompiler::IsDumpShaderDebugInfoAlwaysEnabled())

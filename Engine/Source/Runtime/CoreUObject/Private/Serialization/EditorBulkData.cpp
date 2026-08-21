@@ -820,7 +820,9 @@ void FEditorBulkData::LogRegisterError(UE::BulkDataRegistry::ERegisterResult Val
 		else if (bOtherExists)
 		{
 			UE_LOGF(LogBulkDataRegistry, Verbose,
-				"%ls failed to register BulkData %ls from %ls in the BulkDataRegistry: it already exists with owner %ls.\n" "            Payload: %ls\n" "    ExistingPayload: %ls",
+				"%ls failed to register BulkData %ls from %ls in the BulkDataRegistry: it already exists with owner %ls.\n"
+				"            Payload: %ls\n"
+				"    ExistingPayload: %ls",
 				*OwnerPathName, *FailedBulkDataId.ToString(), CallerName, *OtherOwnerPackageName,
 				*WriteToString<64>(GetPayloadId()), *WriteToString<64>(OtherBulkData.GetPayloadId()));
 			bMessageLogged = true;

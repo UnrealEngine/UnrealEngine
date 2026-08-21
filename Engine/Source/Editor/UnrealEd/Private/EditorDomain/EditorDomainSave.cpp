@@ -506,7 +506,8 @@ void FEditorDomainSaveServer::PollIncomingConnections(bool& bInOutIsIdle)
 		if (!ClientSocket)
 		{
 			UE_LOGF(LogEditorDomainSave, Warning,
-				"Listen socket received a pending connection event but ListenSocket->Accept " "failed to create a ClientSocket.");
+				"Listen socket received a pending connection event but ListenSocket->Accept "
+				"failed to create a ClientSocket.");
 		}
 		else
 		{

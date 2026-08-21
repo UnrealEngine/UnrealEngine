@@ -680,7 +680,10 @@ void FShaderParametersMetadata::InitializeLayout(FRHIUniformBufferLayoutInitiali
 			if (BaseType == UBMT_BOOL)
 			{
 				UE_LOGF(LogRendererCore, Fatal,
-					"%lsbool are actually illegal in shader parameter structure, " "because bool type in HLSL means using scalar register to store binary information. " "Boolean information should always be packed explicitly in bitfield to reduce memory footprint, " "and use HLSL comparison operators to translate into clean SGPR, to have minimal VGPR footprint.", *GetMemberErrorPrefix());
+					"%lsbool are actually illegal in shader parameter structure, "
+					"because bool type in HLSL means using scalar register to store binary information. "
+					"Boolean information should always be packed explicitly in bitfield to reduce memory footprint, "
+					"and use HLSL comparison operators to translate into clean SGPR, to have minimal VGPR footprint.", *GetMemberErrorPrefix());
 			}
 
 			if (BaseType == UBMT_REFERENCED_STRUCT || BaseType == UBMT_RDG_UNIFORM_BUFFER)

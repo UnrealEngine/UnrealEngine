@@ -10741,10 +10741,11 @@ static TAutoConsoleVariable<FString> CVarPostProcessDebugProperty(
 					}
 					FString ValidPropertyNames = StringBuilder.ToString();
 
-					UE_LOGF(LogWorld, Error, 
-						   "Cannot find %ls\n" "Valid property names are:\n%ls",
-						   *NewPropertyName,
-						   *ValidPropertyNames);
+					UE_LOGF(LogWorld, Error,
+						"Cannot find %ls\n"
+						"Valid property names are:\n%ls",
+						*NewPropertyName,
+						*ValidPropertyNames);
 				}
 			}
 		}

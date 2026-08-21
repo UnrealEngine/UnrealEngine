@@ -7352,7 +7352,9 @@ void UCookOnTheFlyServer::WriteFileOnCookDirector(const UE::PackageWriter::Priva
 		if (!TargetPlatform)
 		{
 			UE_LOGF(LogCook, Error,
-				"Output file requested during cooking from CookAdditionalFilesOverride was invalid. " "Output files must be under the platform's cooked root output, such as %ls. " "File %ls is not under the cooked root for any platform being cooked. The file will be missing from the cooked output.",
+				"Output file requested during cooking from CookAdditionalFilesOverride was invalid. "
+				"Output files must be under the platform's cooked root output, such as %ls. "
+				"File %ls is not under the cooked root for any platform being cooked. The file will be missing from the cooked output.",
 				!CookRoot.IsEmpty() ? *CookRoot : TEXT("<UnknownBecauseNoSessionPlatforms>"),
 				*FileData.Filename);
 			return;
@@ -10587,7 +10589,9 @@ void FDependencyTrackingConfigParser::Parse()
 	{
 		// Incremental cook uses TargetDomain storage of dependencies which is only implemented in ZenStore
 		UE_CLOGF(bInIssueLogs, LogCook, Display,
-			"INCREMENTAL COOK DEPENDENCIES: Disabled. Incremental Cook Dependencies are disabled because the cooker is not using ZenStore, " "and we do not yet support storage of Incremental Cook dependency data with loose cooked packages. " "Falling back to legacy iterative cook mode.");
+			"INCREMENTAL COOK DEPENDENCIES: Disabled. Incremental Cook Dependencies are disabled because the cooker is not using ZenStore, "
+			"and we do not yet support storage of Incremental Cook dependency data with loose cooked packages. "
+			"Falling back to legacy iterative cook mode.");
 		bOutLegacyBuildDependencies = true;
 		bOutLegacyBuildDependenciesUsedDueToNoZenStore = true;
 	}
@@ -10847,7 +10851,8 @@ void UCookOnTheFlyServer::LoadBeginCookIncrementalFlagsLocal(FBeginCookContext& 
 					if (!bDefaultIncremental && !bForceRecookCommandLineArgPresent)
 					{
 						UE_LOGF(LogCook, Display,
-							"FULL COOK: Incremental Cooks are disabled by default in Editor.ini:[CookSettings]:CookIncrementalDefaultIncremental=false, and commandline did not specify -forcerecook=false. " "Deleting previously cooked packages for platform %ls and recooking all packages discovered in the current cook.",
+							"FULL COOK: Incremental Cooks are disabled by default in Editor.ini:[CookSettings]:CookIncrementalDefaultIncremental=false, and commandline did not specify -forcerecook=false. "
+							"Deleting previously cooked packages for platform %ls and recooking all packages discovered in the current cook.",
 							*TargetPlatform->PlatformName());
 					}
 					else
@@ -10953,7 +10958,8 @@ void UCookOnTheFlyServer::LoadBeginCookIncrementalFlagsLocal(FBeginCookContext& 
 		if (PlatformData->bFullBuild && !bFullBuildAllowed)
 		{
 			UE_LOGF(LogCook, Fatal,
-				"INCREMENTAL COOK: A diffonly cook mode was specified (-diffonly or -incrementalvalidate), " "and we guarantee state will not be wiped. But an incremental cook was found to not be possible (see logs above). Aborting the cook.");
+				"INCREMENTAL COOK: A diffonly cook mode was specified (-diffonly or -incrementalvalidate), "
+				"and we guarantee state will not be wiped. But an incremental cook was found to not be possible (see logs above). Aborting the cook.");
 		}
 	}
 }

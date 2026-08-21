@@ -765,7 +765,9 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 									{
 										bWarnOnce = true;
 										UE_LOGF(LogVulkanRHI, Warning,
-											"GPU timestamp can't be moved to CPU timeline.  " "Calibration data is invalid (Curr=%lld  Cal=%lld)!  " "CPU and GPU profiling data will not line up!",
+											"GPU timestamp can't be moved to CPU timeline.  "
+											"Calibration data is invalid (Curr=%lld  Cal=%lld)!  "
+											"CPU and GPU profiling data will not line up!",
 										QueryResult, GPUCalibrationTimestamp);
 									}
 

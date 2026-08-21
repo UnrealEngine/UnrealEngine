@@ -4467,7 +4467,10 @@ void FStaticMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, UStatic
 		else if (DerivedDataKey != NewDerivedDataKey)
 		{
 			UE_LOGF(LogStaticMesh, Error,
-				"Indeterminism in FStaticMeshRenderData::Cache call to BuildStaticMeshDerivedDataKey. Using the previously computed RenderData even though the key is now different." "\n\tStaticMesh=%ls, Platform=%ls" "\n\tPreviousKey=%ls" "\n\tCurrentKey =%ls",
+				"Indeterminism in FStaticMeshRenderData::Cache call to BuildStaticMeshDerivedDataKey. Using the previously computed RenderData even though the key is now different."
+				"\n\tStaticMesh=%ls, Platform=%ls"
+				"\n\tPreviousKey=%ls"
+				"\n\tCurrentKey =%ls",
 				*Owner->GetPathName(), *TargetPlatform->PlatformName(),
 				*DerivedDataKey, *NewDerivedDataKey);
 		}
@@ -7037,7 +7040,10 @@ FStaticMeshRenderData& UStaticMesh::GetPlatformStaticMeshRenderData(UStaticMesh*
 		if (PlatformRenderData->SupportedPlatforms.Contains(Platform) && IsRunningCookCommandlet())
 		{
 			UE_LOGF(LogStaticMesh, Error,
-				"Indeterminism in GetPlatformStaticMeshRenderData call to BuildStaticMeshDerivedDataKey. Using the previously computed RenderData even though the key is now different." "\n\tStaticMesh=%ls, Platform=%ls" "\n\tPreviousKey=%ls" "\n\tCurrentKey =%ls",
+				"Indeterminism in GetPlatformStaticMeshRenderData call to BuildStaticMeshDerivedDataKey. Using the previously computed RenderData even though the key is now different."
+				"\n\tStaticMesh=%ls, Platform=%ls"
+				"\n\tPreviousKey=%ls"
+				"\n\tCurrentKey =%ls",
 				*Mesh->GetPathName(), *Platform->PlatformName(),
 				*PlatformRenderData->DerivedDataKey, *PlatformDerivedDataKey);
 			break;
@@ -7121,7 +7127,8 @@ bool UStaticMesh::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* Target
 		if (PlatformRenderData.NumCacheAttempts >= 2)
 		{
 			UE_LOGF(LogStaticMesh, Error,
-				"Failed to recover Nanite streaming from DDC for '%ls', even after multiple attempts. " "Abandoning the attempt to build the static mesh renderdata; the mesh will be broken at runtime.", *GetPathName());
+				"Failed to recover Nanite streaming from DDC for '%ls', even after multiple attempts. "
+				"Abandoning the attempt to build the static mesh renderdata; the mesh will be broken at runtime.", *GetPathName());
 			return true;
 		}
 		UE_LOGF(LogStaticMesh, Log, "Failed to recover Nanite streaming from DDC for '%ls'. Rebuilding and retrying.", *GetPathName());

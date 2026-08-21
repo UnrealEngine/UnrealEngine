@@ -1405,7 +1405,9 @@ void FRequestCluster::FGraphSearch::ResolveTransitiveBuildDependencyCycle()
 	check(FirstVertex); // This function should not be called if PendingTransitiveBuildDependencyVertices is empty.
 	PendingTransitiveBuildDependencyVertices.Empty();
 	UE_LOGF(LogCook, Verbose,
-		"Cycle detected in the graph of transitive build dependencies." " No vertices in the cycle are invalidated by their direct dependencies, so marking them all as incrementally skippable." "\n\tVertex in the cycle: %ls",
+		"Cycle detected in the graph of transitive build dependencies."
+		" No vertices in the cycle are invalidated by their direct dependencies, so marking them all as incrementally skippable."
+		"\n\tVertex in the cycle: %ls",
 		*FirstVertex->GetPackageName().ToString());
 }
 
@@ -1423,7 +1425,8 @@ void FRequestCluster::FGraphSearch::UpdateDisplay()
 		}
 
 		UE_LOGF(LogCook, Warning,
-			"FRequestCluster waited more than %.0lfs for previous build results from the oplog. " "NumPendingBatches == %d, NumPendingRequestsInBatches == %d. Continuing to wait...",
+			"FRequestCluster waited more than %.0lfs for previous build results from the oplog. "
+			"NumPendingBatches == %d, NumPendingRequestsInBatches == %d. Continuing to wait...",
 			WarningTimeout, NumBatches, NumPendingRequestsInBatches);
 		LastActivityTime = FPlatformTime::Seconds();
 	}
@@ -1894,7 +1897,9 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIncrementa
 					// package as not incrementally unmodified.
 					// This is an unexpected data layout however, so log it as a warning.
 					UE_LOGF(LogCook, Warning,
-						"TransitiveBuildDependency to non-existent package." " Package %ls has a transitive build dependency on package %ls, which does not exist or is not mounted." " Package %ls will be marked as not incrementally skippable and will be recooked.",
+						"TransitiveBuildDependency to non-existent package."
+						" Package %ls has a transitive build dependency on package %ls, which does not exist or is not mounted."
+						" Package %ls will be marked as not incrementally skippable and will be recooked.",
 						*Vertex->GetPackageName().ToString(), *TransitiveBuildPackageName.ToString(),
 						*Vertex->GetPackageName().ToString());
 					ModifiedTransitiveBuildDependency = TransitiveBuildPackageName;

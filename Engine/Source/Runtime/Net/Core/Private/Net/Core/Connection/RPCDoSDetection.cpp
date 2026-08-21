@@ -200,7 +200,8 @@ bool FRPCDoSState::HasHitQuota_Time(const FRPCDoSCounters(&PerPeriodHistory)[16]
 				EscalateTimeQuotaSecsPerPeriod, EscalateTimeQuotaMSPerPeriod);
 
 		UE_CLOGF(bReturnVal ^ bDebugReturnVal, LogNetCore, Warning,
-				"HasHitQuota_Time: Approximate vs Debug Period Quota mismatch: " "AccumPerPeriodRPCTime: %f, DebugAccumPerPeriodRPCTime: %f, Limit: %f (%i ms)",
+				"HasHitQuota_Time: Approximate vs Debug Period Quota mismatch: "
+				"AccumPerPeriodRPCTime: %f, DebugAccumPerPeriodRPCTime: %f, Limit: %f (%i ms)",
 				(PeriodCounter.AccumRPCTime + InFrameCounter.AccumRPCTime),
 				(PeriodCounter.DebugAccumRPCTime + InFrameCounter.DebugAccumRPCTime),
 				EscalateTimeQuotaSecsPerPeriod, EscalateTimeQuotaMSPerPeriod);

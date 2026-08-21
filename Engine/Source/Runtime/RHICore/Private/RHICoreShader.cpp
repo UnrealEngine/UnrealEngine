@@ -30,7 +30,9 @@ void UE::RHICore::ValidateStaticUniformBuffer(FRHIUniformBuffer* UniformBuffer, 
 		if (!EnumHasAnyFlags(BindingFlags, EUniformBufferBindingFlags::Shader))
 		{
 			UE_LOGF(LogRHICore, Fatal,
-				"Shader requested a global uniform buffer of type '%ls' at static slot '%ls', but it was null. The uniform buffer should " "be bound using RHICmdList.SetStaticUniformBuffers() or passed into an RDG pass using SHADER_PARAMETER_STRUCT_REF() or " "SHADER_PARAMETER_RDG_UNIFORM_BUFFER().",
+				"Shader requested a global uniform buffer of type '%ls' at static slot '%ls', but it was null. The uniform buffer should "
+				"be bound using RHICmdList.SetStaticUniformBuffers() or passed into an RDG pass using SHADER_PARAMETER_STRUCT_REF() or "
+				"SHADER_PARAMETER_RDG_UNIFORM_BUFFER().",
 				ExpectedStructMetadata->GetShaderVariableName(), *SlotRegistry.GetDebugDescription(Slot));
 		}
 	}

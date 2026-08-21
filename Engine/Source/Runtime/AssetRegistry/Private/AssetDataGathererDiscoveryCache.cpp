@@ -176,7 +176,8 @@ void FAssetDataDiscoveryCache::LoadAndUpdateCache()
 			case EFileJournalResult::JournalWrapped:
 			{
 				UE_LOGF(LogAssetRegistry, Display,
-					"PlatformFileJournal journal has wrapped for volume '%ls'. AssetRegistry discovery of files on this volume will be uncached. Notes on wrapping:" "\r\n%ls",
+					"PlatformFileJournal journal has wrapped for volume '%ls'. AssetRegistry discovery of files on this volume will be uncached. Notes on wrapping:"
+					"\r\n%ls",
 					*VolumeName, *VolumeInfo.LastError);
 
 				UE::Telemetry::AssetRegistry::FFileJournalWrappedTelemetry WrappedJournalTelemetry;
@@ -188,7 +189,8 @@ void FAssetDataDiscoveryCache::LoadAndUpdateCache()
 			default:
 			{
 				UE_LOGF(LogAssetRegistry, Warning,
-					"PlatformFileJournal is not available for volume '%ls'. AssetRegistry discovery of files on this volume will be uncached. Unavailability reason:" "\n\t%ls",
+					"PlatformFileJournal is not available for volume '%ls'. AssetRegistry discovery of files on this volume will be uncached. Unavailability reason:"
+					"\n\t%ls",
 					*VolumeName, *VolumeInfo.LastError);
 				bReportCacheErrorDiagnostics = true;
 

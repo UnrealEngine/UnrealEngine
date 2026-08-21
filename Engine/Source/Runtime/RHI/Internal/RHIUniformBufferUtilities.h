@@ -191,15 +191,21 @@ void SetUniformBufferResourcesFromTables(TBinder && Binder, FRHIShader const& Sh
 
 			// This might mean you are accessing a data you haven't bound e.g. GBuffer
 			UE_LOGF(LogRHI, Fatal,
-			       "Uniform buffer bound to slot %u is not what the shader expected:\n" "\tBound                : Uniform Buffer[%ls] with Hash[0x%08x]\n" "\tExpected             : Uniform Buffer[%ls] with Hash[0x%08x]\n" "\tShader Name          : %ls\n" "\tLayout CB Size       : %d\n" "\tLayout Num Resources : %d\n" "\tResource Types       : %ls\n"
-			       , BufferIndex
-			       , *BufferLayout.GetDebugName(), BufferLayout.GetHash()
-			       , *Shader.GetUniformBufferName(BufferIndex), SRT.ResourceTableLayoutHashes[BufferIndex]
-			       , Shader.GetShaderName()
-			       , BufferLayout.ConstantBufferSize
-			       , BufferLayout.Resources.Num()
-			       , *ResourcesString
-			       );
+				"Uniform buffer bound to slot %u is not what the shader expected:\n"
+				"\tBound                : Uniform Buffer[%ls] with Hash[0x%08x]\n"
+				"\tExpected             : Uniform Buffer[%ls] with Hash[0x%08x]\n"
+				"\tShader Name          : %ls\n"
+				"\tLayout CB Size       : %d\n"
+				"\tLayout Num Resources : %d\n"
+				"\tResource Types       : %ls\n"
+				, BufferIndex
+				, *BufferLayout.GetDebugName(), BufferLayout.GetHash()
+				, *Shader.GetUniformBufferName(BufferIndex), SRT.ResourceTableLayoutHashes[BufferIndex]
+				, Shader.GetShaderName()
+				, BufferLayout.ConstantBufferSize
+				, BufferLayout.Resources.Num()
+				, *ResourcesString
+			);
 		}
 
 		#endif // DO_CHECK

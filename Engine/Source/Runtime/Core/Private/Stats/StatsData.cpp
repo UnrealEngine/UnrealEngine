@@ -873,7 +873,8 @@ void FStatsThreadState::ProcessNonFrameStats(FStatMessagesArray& Data, TSet<FNam
 				{
 					UE_LOGF(
 						LogStats, Error,
-						"Stat %ls was cleared every frame, but we don't have metadata for it. Data loss." " (N.B. One cause for this can be duplicately named stats)",
+						"Stat %ls was cleared every frame, but we don't have metadata for it. Data loss."
+						" (N.B. One cause for this can be duplicately named stats)",
 						*Item.NameAndInfo.GetRawName().ToString()
 					);
 				}

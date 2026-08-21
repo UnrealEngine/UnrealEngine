@@ -1452,7 +1452,9 @@ EPollStatus FPackageData::RefreshObjectCache(bool& bOutFoundNewObjects)
 		if (++GetNumRetriesBeginCacheOnObjects() > FPackageData::GetMaxNumRetriesBeginCacheOnObjects())
 		{
 			UE_LOGF(LogCook, Error,
-				"Cooker has repeatedly tried to call BeginCacheForCookedPlatformData on all objects in the package, but keeps finding new objects.\n" "Aborting the save of the package; programmer needs to debug why objects keep getting added to the package.\n" "Package: %ls. Most recent created object: %ls.",
+				"Cooker has repeatedly tried to call BeginCacheForCookedPlatformData on all objects in the package, but keeps finding new objects.\n"
+				"Aborting the save of the package; programmer needs to debug why objects keep getting added to the package.\n"
+				"Package: %ls. Most recent created object: %ls.",
 				*GetPackageName().ToString(), *NewObjects[0]->GetFullName());
 			return EPollStatus::Error;
 		}

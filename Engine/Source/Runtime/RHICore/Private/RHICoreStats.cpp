@@ -33,7 +33,8 @@ static void UpdateReservedResourceVirtualSizeStats(int64 SizeDelta)
 		if (CurrentSizeGB > BudgetSizeGB && !bWarningReported)
 		{
 			UE_LOGF(LogRHICore, Warning,
-				"Total reserved resource allocated virtual size (%d GB) exceeds the budget (%d GB). " "Use `rhi.DumpMemory` and `rhi.DumpResourceMemory` console commands to investigate.",
+				"Total reserved resource allocated virtual size (%d GB) exceeds the budget (%d GB). "
+				"Use `rhi.DumpMemory` and `rhi.DumpResourceMemory` console commands to investigate.",
 				uint32(CurrentSizeGB), uint32(BudgetSizeGB));
 
 			bWarningReported = true;

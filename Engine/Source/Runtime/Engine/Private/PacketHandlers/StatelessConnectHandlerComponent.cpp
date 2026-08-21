@@ -1741,11 +1741,14 @@ bool StatelessConnectHandlerComponent::CheckVersion(const FParsedHandshakeData& 
 		FNetworkVersion::DescribeNetworkRuntimeFeaturesBitset(HandshakeData.RemoteNetworkFeatures, RemoteNetFeaturesDescription);
 
 		UE_CLOGF((DDoS == nullptr || !DDoS->CheckLogRestrictions()), LogHandshake, Log,
-				"CheckVersion: Incompatible version. bValidHandshakeVersion: %i, bValidNetVersion: %i, " "GHandshakeEnforceNetworkCLVersion: %i, RemoteMinVersion: %u, RemoteCurVersion: %u, MinSupportedHandshakeVersion: %i, " "CurrentHandshakeVersion: %i, RemoteNetworkVersion: %u, LocalNetworkVersion: %u, RemoteNetworkFeatures: %ls, " "LocalNetworkFeatures: %ls",
-				(int32)bValidHandshakeVersion, (int32)bValidNetCLVersion, GHandshakeEnforceNetworkCLVersion, RemoteMinVersionUint8,
-				static_cast<uint8>(HandshakeData.RemoteCurVersion), MinSupportedHandshakeVersion, CurrentHandshakeVersion,
-				HandshakeData.RemoteNetworkVersion, LocalNetworkVersion, RemoteNetFeaturesDescription.ToString(), 
-				LocalNetFeaturesDescription.ToString());
+			"CheckVersion: Incompatible version. bValidHandshakeVersion: %i, bValidNetVersion: %i, "
+			"GHandshakeEnforceNetworkCLVersion: %i, RemoteMinVersion: %u, RemoteCurVersion: %u, MinSupportedHandshakeVersion: %i, "
+			"CurrentHandshakeVersion: %i, RemoteNetworkVersion: %u, LocalNetworkVersion: %u, RemoteNetworkFeatures: %ls, "
+			"LocalNetworkFeatures: %ls",
+			(int32)bValidHandshakeVersion, (int32)bValidNetCLVersion, GHandshakeEnforceNetworkCLVersion, RemoteMinVersionUint8,
+			static_cast<uint8>(HandshakeData.RemoteCurVersion), MinSupportedHandshakeVersion, CurrentHandshakeVersion,
+			HandshakeData.RemoteNetworkVersion, LocalNetworkVersion, RemoteNetFeaturesDescription.ToString(),
+			LocalNetFeaturesDescription.ToString());
 	}
 #endif
 

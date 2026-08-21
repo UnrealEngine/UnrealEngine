@@ -252,7 +252,8 @@ int32 FD3D12ExplicitDescriptorHeap::Allocate(uint32 InNumDescriptors)
 		if (Type == D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER)
 		{
 			UE_LOGF(LogD3D12RHI, Fatal,
-			       "Explicit sampler descriptor heap overflow. " "It is not possible to recover from this error, as maximum D3D12 sampler heap size is 2048.");
+				"Explicit sampler descriptor heap overflow. "
+				"It is not possible to recover from this error, as maximum D3D12 sampler heap size is 2048.");
 		}
 		else if ((uint32)GD3D12ExplicitViewDescriptorHeapSize <= MaxNumDescriptors && FPlatformAtomics::InterlockedOr(&GD3D12ExplicitViewDescriptorHeapOverflowReported, 1) == 0)
 		{
@@ -260,8 +261,9 @@ int32 FD3D12ExplicitDescriptorHeap::Allocate(uint32 InNumDescriptors)
 			// allocations may be happening simultaneously, but we only want to report the error once.
 
 			UE_LOGF(LogD3D12RHI, Error,
-			       "Explicit view descriptor heap overflow. Current frame will not be rendered correctly. " "Increase r.D3D12.RayTracingViewDescriptorHeapSize to at least %d to fix this issue.",
-			       MaxNumDescriptors * 2);
+				"Explicit view descriptor heap overflow. Current frame will not be rendered correctly. "
+				"Increase r.D3D12.RayTracingViewDescriptorHeapSize to at least %d to fix this issue.",
+				MaxNumDescriptors * 2);
 		}
 
 		Result = -1;

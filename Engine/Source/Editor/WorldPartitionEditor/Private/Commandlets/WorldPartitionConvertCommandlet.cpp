@@ -911,7 +911,9 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 				if (NewFoliageType == nullptr)
 				{
 					UE_LOGF(LogWorldPartitionConvertCommandlet, Error,
-						   "Level contains embedded FoliageType settings: please save the FoliageType setting assets, " "use the SaveFoliageTypeToContentFolder switch, " "specify FoliageTypePath in configuration file or the commandline.");
+						"Level contains embedded FoliageType settings: please save the FoliageType setting assets, "
+						"use the SaveFoliageTypeToContentFolder switch, "
+						"specify FoliageTypePath in configuration file or the commandline.");
 					return false;
 				}
 

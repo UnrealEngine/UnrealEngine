@@ -231,7 +231,9 @@ struct FShaderParameterStructBindingContext
 						if (ParameterAllocation->Size != 1)
 						{
 							UE_LOGF(LogShaders, Fatal,
-								"Error with shader %ls's (Permutation Id %d) parameter %ls is %i bytes, cpp name = %ls." "The shader compiler should give precisely which elements of an array did not get compiled out, " "for optimal automatic render graph pass dependency with ClearUnusedGraphResources().",
+								"Error with shader %ls's (Permutation Id %d) parameter %ls is %i bytes, cpp name = %ls."
+								"The shader compiler should give precisely which elements of an array did not get compiled out, "
+								"for optimal automatic render graph pass dependency with ClearUnusedGraphResources().",
 								Shader->GetTypeUnfrozen()->GetName(), PermutationId,
 								*ElementShaderBindingName, ParameterAllocation->Size, *CppName);
 						}

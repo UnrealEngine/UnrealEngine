@@ -407,8 +407,11 @@ bool FPackagePath::TryFromMountedName(FStringView InPackageNameOrFilePath, FPack
 		if (ObjectName.Len() > 0)
 		{
 			UE_LOGF(LogPackageName, Warning,
-				"FPackagePath::TryFromMountedName was passed an ObjectPath (%.*ls) rather than a PackageName or FilePath;" " it will be converted to the PackageName." " Accepting ObjectPaths is deprecated behavior and will be removed in a future release;" " TryFromMountedName will fail on ObjectPaths.",
-					InPackageNameOrFilePath.Len(), InPackageNameOrFilePath.GetData());
+				"FPackagePath::TryFromMountedName was passed an ObjectPath (%.*ls) rather than a PackageName or FilePath;"
+				" it will be converted to the PackageName."
+				" Accepting ObjectPaths is deprecated behavior and will be removed in a future release;"
+				" TryFromMountedName will fail on ObjectPaths.",
+				InPackageNameOrFilePath.Len(), InPackageNameOrFilePath.GetData());
 		}
 		OutPackagePath = FromMountedComponents(PackageNameRoot, FilePathRoot, RelPath, Extension, CustomExtension);
 		return true;
@@ -806,7 +809,8 @@ void FPackagePath::AppendLocalFullPath(FStringBuilderBase& Builder, EPackageSegm
 			else
 			{
 				UE_LOGF(LogPackageName, Warning,
-					"GetLocalFullPath called on FPackagePath %ls which has an unspecified header extension," " and the path does not exist on disk. Assuming EPackageExtension::Asset.",
+					"GetLocalFullPath called on FPackagePath %ls which has an unspecified header extension,"
+					" and the path does not exist on disk. Assuming EPackageExtension::Asset.",
 					Builder.ToString() + BeforeLen); // Can't use GetDebugName since that can call this function recursively
 				// This warning is a bug in the calling code so we need a callstack to diagnose. But only write it on
 				// the first occurrence to prevent spam.

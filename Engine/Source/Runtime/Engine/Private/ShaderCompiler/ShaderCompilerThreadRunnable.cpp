@@ -1082,7 +1082,11 @@ void FShaderCompileThreadRunnable::PrintWorkerMemoryUsageWithLockTaken()
 		{
 			NumValidWorkers++;
 			UE_LOGF(LogShaderCompilers, Display,
-				"ShaderCompileWorker [%d/%d] MemoryStats:" "\n\t     UsedPhysical %llu (%.2f GiB)" "\n\t PeakUsedPhysical %llu (%.2f GiB)" "\n\t      UsedVirtual %llu (%.2f GiB)" "\n\t  PeakUsedVirtual %llu (%.2f GiB)",
+				"ShaderCompileWorker [%d/%d] MemoryStats:"
+				"\n\t     UsedPhysical %llu (%.2f GiB)"
+				"\n\t PeakUsedPhysical %llu (%.2f GiB)"
+				"\n\t      UsedVirtual %llu (%.2f GiB)"
+				"\n\t  PeakUsedVirtual %llu (%.2f GiB)",
 				Iter + 1,
 				End,
 				MemoryStats.UsedPhysical, double(MemoryStats.UsedPhysical) / Gibibyte,
@@ -1101,7 +1105,11 @@ void FShaderCompileThreadRunnable::PrintWorkerMemoryUsageWithLockTaken()
 	if (NumValidWorkers > 0)
 	{
 		UE_LOGF(LogShaderCompilers, Display,
-			"Sum of MemoryStats for %d ShaderCompileWorker(s):" "\n\t     UsedPhysical %llu (%.2f GiB)" "\n\t PeakUsedPhysical %llu (%.2f GiB)" "\n\t      UsedVirtual %llu (%.2f GiB)" "\n\t  PeakUsedVirtual %llu (%.2f GiB)",
+			"Sum of MemoryStats for %d ShaderCompileWorker(s):"
+			"\n\t     UsedPhysical %llu (%.2f GiB)"
+			"\n\t PeakUsedPhysical %llu (%.2f GiB)"
+			"\n\t      UsedVirtual %llu (%.2f GiB)"
+			"\n\t  PeakUsedVirtual %llu (%.2f GiB)",
 			NumValidWorkers,
 			TotalMemoryStats.UsedPhysical, double(TotalMemoryStats.UsedPhysical) / Gibibyte,
 			TotalMemoryStats.PeakUsedPhysical, double(TotalMemoryStats.PeakUsedPhysical) / Gibibyte,

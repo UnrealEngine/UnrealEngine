@@ -174,7 +174,9 @@ namespace UE::CookAssetRegistryAccessTracker
 			if (!NewRecord.Filter.bIncludeOnlyOnDiskAssets)
 			{
 				UE_LOGF(LogCook, Warning,
-					"An AssetRegistry query is executing during a package load or save, and it uses an ARFilter with bIncludeOnlyOnDiskAssets=false. " "This will create cookindeterminism since the packages in can vary between cooks. Caller should set bIncludeOnlyOnDiskAssets=true. " "For the recorded dependency we are forcing bIncludeOnlyOnDiskAssets=true. Callstack of the AssetRegistryQuery construction: "
+					"An AssetRegistry query is executing during a package load or save, and it uses an ARFilter with bIncludeOnlyOnDiskAssets=false. "
+					"This will create cookindeterminism since the packages in can vary between cooks. Caller should set bIncludeOnlyOnDiskAssets=true. "
+					"For the recorded dependency we are forcing bIncludeOnlyOnDiskAssets=true. Callstack of the AssetRegistryQuery construction: "
 				);
 				FDebug::DumpStackTraceToLog(ELogVerbosity::Display);
 				NewRecord.Filter.bIncludeOnlyOnDiskAssets = true;

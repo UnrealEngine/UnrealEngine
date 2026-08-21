@@ -344,7 +344,10 @@ bool UObject::Rename(const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags)
 						TEXT("before calling Rename, otherwise ensure this object has been postloaded by waiting for the target package's load to complete, or explicitly calling ConditionalPostload(ObjectToRename).");
 
 					UE_LOGF(LogObj, Error,
-						"Rename is moving object '%ls' to a new package (%ls) or a new linker while the object is still being loaded (it hasn't been %ls yet). " "%ls " "Renaming a partially loaded object without first calling FLinkerLoad::InvalidateExport(ObjectToRename) " "will result in a partially loaded package likely leading to crashes and/or corrupt data.",
+						"Rename is moving object '%ls' to a new package (%ls) or a new linker while the object is still being loaded (it hasn't been %ls yet). "
+						"%ls "
+						"Renaming a partially loaded object without first calling FLinkerLoad::InvalidateExport(ObjectToRename) "
+						"will result in a partially loaded package likely leading to crashes and/or corrupt data.",
 						*GetFullName(),
 						*NewOuter->GetPackage()->GetFullName(),
 						(HasAnyFlags(RF_NeedLoad) ? TEXT("serialized") : TEXT("postloaded")),

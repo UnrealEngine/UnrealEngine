@@ -423,7 +423,17 @@ void FUbaHordeConfig::Initialize()
 
 		UE_LOGF(
 			LogUbaHorde, Display,
-			"UBA/Horde Configuration [%ls]:" "\n  Server:            %ls (%ls)" "\n  Pool:              %ls (%ls)" "\n  Condition:         %ls (%ls)" "\n  Cluster:           %ls (%ls)" "\n  Host:              %ls (%ls)" "\n  MaxCores:          %d (%ls)" "\n  MaxWorkers:        %d (%ls)" "\n  Allow Wine:        %ls (%ls)" "\n  Mode:              %ls (%ls)" "\n  Encryption:        %ls (%ls)"
+			"UBA/Horde Configuration [%ls]:"
+			"\n  Server:            %ls (%ls)"
+			"\n  Pool:              %ls (%ls)"
+			"\n  Condition:         %ls (%ls)"
+			"\n  Cluster:           %ls (%ls)"
+			"\n  Host:              %ls (%ls)"
+			"\n  MaxCores:          %d (%ls)"
+			"\n  MaxWorkers:        %d (%ls)"
+			"\n  Allow Wine:        %ls (%ls)"
+			"\n  Mode:              %ls (%ls)"
+			"\n  Encryption:        %ls (%ls)"
 			, *Provider
 			, GetConfigValue(*HordeServer), GetConfigSource(ConfigParser.Server.Source)
 			, GetConfigValue(*GetHordePool()), GetConfigSource(ConfigParser.Pool.Source)

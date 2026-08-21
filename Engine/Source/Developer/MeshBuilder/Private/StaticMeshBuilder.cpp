@@ -246,7 +246,8 @@ static bool PrepareNaniteStaticMeshBuild(
 			if (HiResMeshDescription->IsEmpty())
 			{
 				UE_LOGF(LogStaticMeshBuilder, Display,
-					"Invalid hi-res mesh description during Nanite build [%ls]. The hi-res mesh is empty. " "This is not supported and LOD 0 will be used as a fallback to build Nanite data.",
+					"Invalid hi-res mesh description during Nanite build [%ls]. The hi-res mesh is empty. "
+					"This is not supported and LOD 0 will be used as a fallback to build Nanite data.",
 					*StaticMesh->GetFullName());
 			}
 			else
@@ -257,7 +258,9 @@ static bool PrepareNaniteStaticMeshBuild(
 				if (HiResMeshDescription->PolygonGroups().Num() > NumLOD0PolyGroups)
 				{
 					UE_LOGF(LogStaticMeshBuilder, Display,
-						"Invalid hi-res mesh description during Nanite build [%ls]. " "The number of sections from the hires mesh is higher than LOD 0 section count. " "This is not supported and LOD 0 will be used as a fallback to build Nanite data.",
+						"Invalid hi-res mesh description during Nanite build [%ls]. "
+						"The number of sections from the hires mesh is higher than LOD 0 section count. "
+						"This is not supported and LOD 0 will be used as a fallback to build Nanite data.",
 						*StaticMesh->GetFullName());
 				}
 				else
@@ -265,7 +268,8 @@ static bool PrepareNaniteStaticMeshBuild(
 					if (HiResMeshDescription->PolygonGroups().Num() < NumLOD0PolyGroups)
 					{
 						UE_LOGF(LogStaticMeshBuilder, Display,
-							"Nanite hi-res mesh description for [%ls] has fewer sections than lod 0. " "Verify you have the proper material id result when Nanite is turned on.",
+							"Nanite hi-res mesh description for [%ls] has fewer sections than lod 0. "
+							"Verify you have the proper material id result when Nanite is turned on.",
 							*StaticMesh->GetFullName());
 					}
 					bUseHiResSourceModel = true;
@@ -287,7 +291,9 @@ static bool PrepareNaniteStaticMeshBuild(
 	if (OutContext.Settings.ShapePreservation == ENaniteShapePreservation::Voxelize && !NaniteVoxelsSupported())
 	{
 		UE_LOGF(LogStaticMeshBuilder, Warning,
-			"Static mesh %ls has Shape Preservation set to \"Voxelize\", but voxels aren't enabled for the project. " "Voxelization will be disabled for the mesh. Enable Nanite Foliage in the project settings or configure " "r.Nanite.AllowVoxels=1 to enable support.",
+			"Static mesh %ls has Shape Preservation set to \"Voxelize\", but voxels aren't enabled for the project. "
+			"Voxelization will be disabled for the mesh. Enable Nanite Foliage in the project settings or configure "
+			"r.Nanite.AllowVoxels=1 to enable support.",
 			*StaticMesh->GetFullName());
 		OutContext.Settings.ShapePreservation = ENaniteShapePreservation::None;
 	}

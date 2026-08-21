@@ -252,7 +252,9 @@ FD3D11Viewport::FD3D11Viewport(FD3D11DynamicRHI* InD3DRHI, HWND InWindowHandle, 
 				const TCHAR* D3DFormatString = UE::DXGIUtilities::GetFormatString(SwapChainDesc.BufferDesc.Format);
 
 				UE_LOGF(LogD3D11RHI, Error,
-					"CreateSwapChain failed with E_INVALIDARG: \n" " Size:%ix%i Format:%ls(0x%08X) \n" " Windowed:%i SwapEffect:%i Flags: 0x%08X",
+					"CreateSwapChain failed with E_INVALIDARG: \n"
+					" Size:%ix%i Format:%ls(0x%08X) \n"
+					" Windowed:%i SwapEffect:%i Flags: 0x%08X",
 					SwapChainDesc.BufferDesc.Width, SwapChainDesc.BufferDesc.Height, D3DFormatString, SwapChainDesc.BufferDesc.Format,
 					SwapChainDesc.Windowed, SwapChainDesc.SwapEffect, SwapChainDesc.Flags);
 

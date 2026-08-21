@@ -2594,7 +2594,10 @@ void FMeshMergeUtilities::MergeComponentsToStaticMesh(const TArray<UPrimitiveCom
 
 				// Let user know name of merged static mesh has changed
 				UE_LOGF(LogMeshMerging, Warning,
-					"Cannot create %ls %ls.%ls\n" "An object with the same fully qualified name but a different class already exists.\n" "\tExisting Object: %ls\n" "The merged mesh will be named %ls.%ls",
+					"Cannot create %ls %ls.%ls\n"
+					"An object with the same fully qualified name but a different class already exists.\n"
+					"\tExisting Object: %ls\n"
+					"The merged mesh will be named %ls.%ls",
 					*UStaticMesh::StaticClass()->GetName(), *ExistingObject->GetOutermost()->GetPathName(),	*ExistingObject->GetName(),
 					*ExistingObject->GetFullName(), *Package->GetPathName(), *AssetName);
 			}

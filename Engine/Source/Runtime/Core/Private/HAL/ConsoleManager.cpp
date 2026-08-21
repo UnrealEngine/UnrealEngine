@@ -1015,7 +1015,10 @@ public:
 			if (HighestSetBy == SETBY_ERROR)
 			{
 				UE_LOGF(LogConsoleManager, Display, 
-					"Trying to Replace Cvar=%ls Set By Constructor Value implicitly by calling SetWithCurrentPriority or ReplaceCurrentPriorityAndTag.\n" "This is not allowed, possible solutions:\n" "1. Use SetWithCurrentPriority or ReplaceCurrentPriorityAndTag with explicit MinPriority and MaxPriority values, with MinPriority >= ECVF_SetByScalability.\n" "2. Use explicit Set, Cvar->Set(<Value>, <SetByPriority>)",
+					"Trying to Replace Cvar=%ls Set By Constructor Value implicitly by calling SetWithCurrentPriority or ReplaceCurrentPriorityAndTag.\n"
+					"This is not allowed, possible solutions:\n"
+					"1. Use SetWithCurrentPriority or ReplaceCurrentPriorityAndTag with explicit MinPriority and MaxPriority values, with MinPriority >= ECVF_SetByScalability.\n"
+					"2. Use explicit Set, Cvar->Set(<Value>, <SetByPriority>)",
 					*IConsoleManager::Get().FindConsoleObjectName(this));
 			}
 		}

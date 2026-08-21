@@ -4850,7 +4850,8 @@ void UAssetManager::ModifyCook(TConstArrayView<const ITargetPlatform*> TargetPla
 			const ITargetPlatform* PlatformThatDoesNotAllow =
 				bTargetPlatformsAllowDevelopmentObjects ? TargetPlatform : TargetPlatforms[0];
 			UE_LOGF(LogAssetManager, Error,
-				"Cooking platform %ls and %ls in a single cook is not supported, because they have different values for AllowsDevelopmentObjects. " "This cook session will use AllowsDevelopmentObjects = true, which will add packages to platform %ls that should not be present.",
+				"Cooking platform %ls and %ls in a single cook is not supported, because they have different values for AllowsDevelopmentObjects. "
+				"This cook session will use AllowsDevelopmentObjects = true, which will add packages to platform %ls that should not be present.",
 				*TargetPlatforms[0]->PlatformName(), *TargetPlatform->PlatformName(),
 				*PlatformThatDoesNotAllow->PlatformName());
 			bTargetPlatformsAllowDevelopmentObjects = true;

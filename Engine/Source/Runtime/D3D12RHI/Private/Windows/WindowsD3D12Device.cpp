@@ -1849,7 +1849,8 @@ void FD3D12DynamicRHI::Init()
 		{
 			GRHISupportsRayTracingDispatchIndirect = false;
 			UE_LOGF(LogD3D12RHI, Warning,
-				"Indirect ray tracing dispatch is disabled because of known bugs in the current driver. " "Please update to NVIDIA driver version 466.11 or newer.");
+				"Indirect ray tracing dispatch is disabled because of known bugs in the current driver. "
+				"Please update to NVIDIA driver version 466.11 or newer.");
 		}
 
 		if (GRHISupportsRayTracing

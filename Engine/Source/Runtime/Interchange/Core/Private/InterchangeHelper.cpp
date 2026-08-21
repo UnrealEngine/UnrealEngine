@@ -37,15 +37,19 @@ namespace UE::Interchange
 				if (ProjectConstraint < MinWorkable)
 				{
 					UE_LOGF(LogInterchangeCore, Error,
-							"Interchange can encounter import issues due to a Content path too long, and an OS limitation on path length.\n" "Content path: '%ls'\n" "System max path length: %d.\n"
-							, *FullPathProjectContentDir, FPlatformMisc::GetMaxPathLength());
+						"Interchange can encounter import issues due to a Content path too long, and an OS limitation on path length.\n"
+						"Content path: '%ls'\n"
+						"System max path length: %d.\n"
+						, *FullPathProjectContentDir, FPlatformMisc::GetMaxPathLength());
 				}
 
 				if (GInterchangeMaxAssetPathLength > ProjectConstraint)
 				{
 					UE_LOGF(LogInterchangeCore, Warning,
-							"The Interchange.MaxAssetPathLength value (%d) is too high for the current setup.\n" "Content path: '%ls'\n" "System max path length: %d.\n"
-							, GInterchangeMaxAssetPathLength, *FullPathProjectContentDir, FPlatformMisc::GetMaxPathLength());
+						"The Interchange.MaxAssetPathLength value (%d) is too high for the current setup.\n"
+						"Content path: '%ls'\n"
+						"System max path length: %d.\n"
+						, GInterchangeMaxAssetPathLength, *FullPathProjectContentDir, FPlatformMisc::GetMaxPathLength());
 				}
 
 				return true;
