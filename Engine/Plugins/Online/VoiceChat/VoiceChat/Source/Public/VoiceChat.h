@@ -210,43 +210,11 @@ public:
 	virtual bool GetAudioOutputDeviceMuted() const = 0;
 
 	/**
-	 * Get a list of available audio input device names
-	 *
-	 * @return Array of audio input devices names
-	 */
-	UE_DEPRECATED(4.26, "GetAvailableInputDevices is deprecated. Please use GetAvailableInputDeviceInfos instead!")
-	TArray<FString> GetAvailableInputDevices() const
-	{
-		TArray<FString> DeviceNames;
-		for (const FVoiceChatDeviceInfo& DeviceInfo : GetAvailableInputDeviceInfos())
-		{
-			DeviceNames.Emplace(DeviceInfo.DisplayName);
-		}
-		return DeviceNames;
-	}
-
-	/**
 	 * Get a list of available audio input devices
 	 *
 	 * @return Array of audio input devices
 	 */
 	virtual TArray<FVoiceChatDeviceInfo> GetAvailableInputDeviceInfos() const = 0;
-
-	/**
-	 * Get a list of available audio output device names
-	 *
-	 * @return Array of audio output device names
-	 */
-	UE_DEPRECATED(4.26, "GetAvailableOutputDevices is deprecated. Please use GetAvailableOutputDeviceInfos instead!")
-	TArray<FString> GetAvailableOutputDevices() const
-	{
-		TArray<FString> DeviceNames;
-		for (const FVoiceChatDeviceInfo& DeviceInfo : GetAvailableOutputDeviceInfos())
-		{
-			DeviceNames.Emplace(DeviceInfo.DisplayName);
-		}
-		return DeviceNames;
-	}
 
 	/**
 	 * Get a list of available audio output devices
@@ -256,29 +224,9 @@ public:
 	virtual TArray<FVoiceChatDeviceInfo> GetAvailableOutputDeviceInfos() const = 0;
 
 	/**
-	 * Delegate broadcast whenever the available audio devices change. Any cached values from GetAvailableInputDevices or GetAvailableOutputDevices should be discarded and requeried
+	 * Delegate broadcast whenever the available audio devices change. Any cached values from GetAvailableInputDeviceInfos or GetAvailableOutputDeviceInfos should be discarded and requeried
 	 */
 	virtual FOnVoiceChatAvailableAudioDevicesChangedDelegate& OnVoiceChatAvailableAudioDevicesChanged() = 0;
-
-	/**
-	 * Set the audio input device to use
-	 *
-	 * @param InputDevice String from GetAvailableInputDevice. If empty, will use the default input device
-	 */
-	UE_DEPRECATED(4.26, "SetInputDevice is deprecated. Please use SetInputDeviceId instead!")
-	void SetInputDevice(const FString& InputDeviceName)
-	{
-		FString InputDeviceId = InputDeviceName;
-		for (const FVoiceChatDeviceInfo& DeviceInfo : GetAvailableInputDeviceInfos())
-		{
-			if (InputDeviceName == DeviceInfo.DisplayName)
-			{
-				InputDeviceId = DeviceInfo.Id;
-				break;
-			}
-		}
-		SetInputDeviceId(InputDeviceId);
-	}
 
 	/**
 	 * Set the audio input device to use
@@ -290,38 +238,9 @@ public:
 	/**
 	 * Set the audio output device to use
 	 *
-	 * @param OutputDevice String from GetAvailableOutputDevice. If empty, will use the default output device
-	 */
-	UE_DEPRECATED(4.26, "SetOutputDevice is deprecated. Please use SetOutputDeviceId instead!")
-	void SetOutputDevice(const FString& OutputDeviceName)
-	{
-		FString OutputDeviceId = OutputDeviceName;
-		for (const FVoiceChatDeviceInfo& DeviceInfo : GetAvailableOutputDeviceInfos())
-		{
-			if (OutputDeviceName == DeviceInfo.DisplayName)
-			{
-				OutputDeviceId = DeviceInfo.Id;
-				break;
-			}
-		}
-		SetOutputDeviceId(OutputDeviceId);
-	}
-
-	/**
-	 * Set the audio output device to use
-	 *
 	 * @param OutputDeviceId Device Id from GetAvailableOutputDeviceInfos. If empty, will use the default output device
 	 */
 	virtual void SetOutputDeviceId(const FString& OutputDeviceId) = 0;
-
-	/**
-	 * Get the display name of the audio input device that is being used
-	 */
-	UE_DEPRECATED(4.26, "GetInputDevice is deprecated. Please use GetInputDeviceInfo instead!")
-	FString GetInputDevice() const
-	{
-		return GetInputDeviceInfo().DisplayName;
-	}
 
 	/**
 	 * Get the device info of the audio input device that is being used
@@ -329,41 +248,14 @@ public:
 	virtual FVoiceChatDeviceInfo GetInputDeviceInfo() const = 0;
 
 	/**
-	 * Get the display name of the audio output device that is being used
-	 */
-	UE_DEPRECATED(4.26, "GetOutputDevice is deprecated. Please use GetOutputDeviceInfo instead!")
-	FString GetOutputDevice() const
-	{
-		return GetOutputDeviceInfo().DisplayName;
-	}
-
-	/**
 	 * Get the device info of the audio output device that is being used
 	 */
 	virtual FVoiceChatDeviceInfo GetOutputDeviceInfo() const = 0;
 
 	/**
-	 * Get the display name of the default audio input device
-	 */
-	UE_DEPRECATED(4.26, "GetDefaultInputDevice is deprecated. Please use GetDefaultInputDeviceInfo instead!")
-	FString GetDefaultInputDevice() const
-	{
-		return GetDefaultInputDeviceInfo().DisplayName;
-	};
-
-	/**
 	 * Get the device info of the default audio input device
 	 */
 	virtual FVoiceChatDeviceInfo GetDefaultInputDeviceInfo() const = 0;
-
-	/**
-	 * Get the display name of the default audio output device
-	 */
-	UE_DEPRECATED(4.26, "GetDefaultOutputDevice is deprecated. Please use GetDefaultOutputDeviceInfo instead!")
-	FString GetDefaultOutputDevice() const
-	{
-		return GetDefaultOutputDeviceInfo().DisplayName;
-	}
 
 	/**
 	 * Get the device info of the default audio output device
