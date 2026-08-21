@@ -56,13 +56,13 @@ int32 UPythonOnlineDocsCommandlet::Main(const FString& Params)
 	UE_LOGF(LogPythonOnlineDocsCommandlet, Display, "\n\nGenerating Python documentation...");
 	FPyWrapperTypeRegistry::Get().GenerateStubCodeForWrappedTypes(DocGenFlags);
 
+	return 0;
+
 #else	// WITH_PYTHON
 	
 	UE_LOGF(LogPythonOnlineDocsCommandlet, Error, "Python docs cannot be generated as the plugin was built as a stub!");
 	return -1;
 
 #endif	// WITH_PYTHON
-
-	return 0;
 }
 
