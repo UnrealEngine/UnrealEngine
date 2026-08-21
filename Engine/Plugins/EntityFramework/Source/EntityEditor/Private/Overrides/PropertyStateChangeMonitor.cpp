@@ -8,6 +8,7 @@
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "EntityEditorUtils/PropertyPathHelpers.h"
+#include "Placeholders/PlaceholderUtils.h"
 #include "Subsystems/PropertyVisibilityOverrideSubsystem.h"
 #include "UObject/PropertyStateTracking.h"
 #include "UObject/InstanceDataObjectUtils.h"
@@ -265,13 +266,14 @@ void UPropertyStateChangeTedsFactory::RegisterQueries(UE::Editor::DataStorage::I
 					}
 
 					NewState.bNeedsIDOFixup = PropertyBagRepository.RequiresFixup(Object);
-					NewState.bIsPlaceholder = UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(Object);
+					NewState.bHasPlaceholder = UE::FPropertyBagRepository::IsPropertyBagPlaceholderObjectSupportEnabled()
+						&& (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(Object) || PlaceholderUtils::HasPlaceholderReferences(Object));
 				}
 				else
 				{
 					NewState.OverriddenState = EOverriddenState::NoOverrides;
 					NewState.bNeedsIDOFixup = false;
-					NewState.bIsPlaceholder = false;
+					NewState.bHasPlaceholder = false;
 				}
 
 				if ((ObjectState != NewState) || ChangeIDsView[RowIndex].ChangeId == 0)
@@ -328,7 +330,7 @@ bool operator==(const FPropertyState_ObjectState& Lhs, const FPropertyState_Obje
 {
 	return Lhs.OverriddenState == Rhs.OverriddenState
 		&& Lhs.bNeedsIDOFixup == Rhs.bNeedsIDOFixup
-		&& Lhs.bIsPlaceholder == Rhs.bIsPlaceholder;
+		&& Lhs.bHasPlaceholder == Rhs.bHasPlaceholder;
 }
 
 bool operator!=(const FPropertyState_ObjectState& Lhs, const FPropertyState_ObjectState& Rhs)

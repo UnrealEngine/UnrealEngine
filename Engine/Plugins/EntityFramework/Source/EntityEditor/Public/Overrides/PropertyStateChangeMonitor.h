@@ -82,8 +82,9 @@ struct FPropertyState_ObjectState : public FEditorDataStorageColumn
 	EOverriddenState OverriddenState = EOverriddenState::NoOverrides;
 	UPROPERTY()
 	bool bNeedsIDOFixup = false;
+	// The object itself, or one of its subobject references, is a placeholder object
 	UPROPERTY()
-	bool bIsPlaceholder = false;
+	bool bHasPlaceholder = false;
 };
 
 bool operator==(const FPropertyState_ObjectState& Lhs, const FPropertyState_ObjectState& Rhs);

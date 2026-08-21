@@ -31,6 +31,7 @@
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
 #include "Factories/TedsEditorHierarchyFactory.h"
+#include "Placeholders/PlaceholderUtils.h"
 #include "Subsystems/PropertyVisibilityOverrideSubsystem.h"
 #include "UObject/PropertyStateTracking.h"
 #include "UObject/InstanceDataObjectUtils.h"
@@ -164,7 +165,7 @@ namespace EntitySyncQueriesLocals
 	static void UpdateIDOStatus(
 		UE::Editor::DataStorage::Queries::IQueryContext& Context,
 		UE::Editor::DataStorage::RowHandle EntityRow,
-		const verse::entity* Entity)
+		TNotNull<verse::entity*> Entity)
 	{
 		using namespace UE::Editor::DataStorage;
 		using namespace UE::Editor::DataStorage::Columns;
@@ -173,14 +174,16 @@ namespace EntitySyncQueriesLocals
 		static const FName HasPlaceholderAlertName("EntityHasPlaceholderAlert");
 
 		UE::FPropertyBagRepository& PropertyBagRepository = UE::FPropertyBagRepository::Get();
+		const bool bPlaceholderSupportEnabled = UE::FPropertyBagRepository::IsPropertyBagPlaceholderObjectSupportEnabled();
 		bool bRequiresFixup = PropertyBagRepository.RequiresFixup(Entity);
 		bool bHasPlaceholder = false;
 
 		FForEachEntityComponentHelper::ForEachComponent(Entity,
-			[&PropertyBagRepository, &bRequiresFixup, &bHasPlaceholder](const verse::component* Component)
+			[&PropertyBagRepository, bPlaceholderSupportEnabled, &bRequiresFixup, &bHasPlaceholder](TNotNull<verse::component*> Component)
 			{
 				bRequiresFixup |= PropertyBagRepository.RequiresFixup(Component);
-				bHasPlaceholder |= UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(Component);
+				bHasPlaceholder |= bPlaceholderSupportEnabled
+					&& (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(Component) || PlaceholderUtils::HasPlaceholderReferences(Component));
 				return !bRequiresFixup || !bHasPlaceholder;
 			});
 
@@ -201,12 +204,13 @@ namespace EntitySyncQueriesLocals
 
 		if (bHasPlaceholder)
 		{
+			constexpr uint8 DefaultAlertPriority = 127;
 			Alerts::AddAlert(Context, EntityRow, HasPlaceholderAlertName,
 				LOCTEXT("EntityHasPlaceholderAlert",
-					"One or more of this entity's components is a placeholder.\n"
+					"One or more of this entity's components or their subobjects is a placeholder.\n"
 					"This is likely due to a Verse compilation error, or a renamed Verse class.\n"
 					"You may delete the placeholders or fix your verse code to recover the unknown class."),
-				FAlertColumnType::Warning);
+				FAlertColumnType::Error, DefaultAlertPriority, {}, UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
 		}
 		else
 		{
@@ -1134,34 +1138,24 @@ void UEntitySyncQueries::SetupQueries_SyncIDOStatus(UE::Editor::DataStorage::ICo
 
 	DataStorage.RegisterQuery(
 		Select(
-			TEXT("Add IDO info to Entity"),
+			TEXT("Mark entity IDO status dirty on entity added"),
 			FObserver::OnAdd<FTypedElementUObjectColumn>().SetExecutionMode(EExecutionMode::GameThread),
-			[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ObjectColumn)
+			[](IQueryContext& Context, RowHandle Row)
 			{
 				if (!UE::IsInstanceDataObjectSupportEnabled())
 				{
 					return;
 				}
 
-				if (const verse::entity* Entity = Cast<verse::entity>(ObjectColumn.Object))
-				{
-					EntitySyncQueriesLocals::UpdateIDOStatus(Context, Row, Entity);
-				}
+				Context.AddColumns<FEntityIDOStatusDirtyTag>(Row);
 			})
-		.Where()
-			.All<FEntityTag>()
-		.Compile());
-
-	QueryHandle EntityUObjectQuery = DataStorage.RegisterQuery(
-		Select()
-			.ReadOnly<FTypedElementUObjectColumn>()
 		.Where()
 			.All<FEntityTag>()
 		.Compile());
 
 	DataStorage.RegisterQuery(
 		Select(
-			TEXT("Update entity IDO status when child placeholder is removed"),
+			TEXT("Mark entity IDO status dirty when child placeholder is removed"),
 			FObserver::OnRemove<FTypedElementPropertyBagPlaceholderTag>().SetExecutionMode(EExecutionMode::GameThread),
 			[](IQueryContext& Context, RowHandle Row)
 			{
@@ -1171,29 +1165,94 @@ void UEntitySyncQueries::SetupQueries_SyncIDOStatus(UE::Editor::DataStorage::ICo
 				}
 
 				const RowHandle EntityRow = Context.GetParentRow(Row);
-				if (!Context.IsRowAvailable(EntityRow))
+				if (Context.IsRowAvailable(EntityRow) && Context.HasColumn<FEntityTag>(EntityRow))
 				{
-					return;
-				}
-
-				const verse::entity* Entity = nullptr;
-
-				Context.RunSubquery(0, EntityRow, CreateSubqueryCallbackBinding(
-					[&Entity](const FTypedElementUObjectColumn& ObjectColumn)
-					{
-						Entity = Cast<verse::entity>(ObjectColumn.Object);
-					}));
-
-				if (Entity)
-				{
-					EntitySyncQueriesLocals::UpdateIDOStatus(Context, EntityRow, Entity);
+					Context.AddColumns<FEntityIDOStatusDirtyTag>(EntityRow);
 				}
 			})
 		.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
 		.Where()
 			.Any<FEntityTag, FEntityComponentTag>()
-		.DependsOn()
-			.SubQuery(EntityUObjectQuery)
+		.Compile());
+
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Mark entity IDO status dirty when subobject placeholder is removed"),
+			FObserver::OnRemove<FTypedElementPropertyBagPlaceholderTag>().SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ObjectColumn)
+			{
+				if (!UE::IsInstanceDataObjectSupportEnabled())
+				{
+					return;
+				}
+
+				const UObject* Placeholder = ObjectColumn.Object.GetEvenIfUnreachable();
+				const verse::component* Component = Placeholder ? Placeholder->GetTypedOuter<verse::component>() : nullptr;
+				if (!IsValid(Component))
+				{
+					return;
+				}
+
+				const RowHandle ComponentRow = Context.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, FMapKeyView(Component));
+				if (Context.IsRowAvailable(ComponentRow))
+				{
+					const RowHandle EntityRow = Context.GetParentRow(ComponentRow);
+					if (Context.IsRowAvailable(EntityRow))
+					{
+						Context.AddColumns<FEntityIDOStatusDirtyTag>(EntityRow);
+					}
+				}
+			})
+		.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
+		.Where()
+			.None<FEntityTag, FEntityComponentTag>()
+		.Compile());
+
+	// Placeholder references on a component can appear or disappear through details panel edits and their undo/redo.
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Mark entity IDO status dirty on component sync"),
+			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
+				.SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle Row)
+			{
+				if (!UE::IsInstanceDataObjectSupportEnabled())
+				{
+					return;
+				}
+
+				const RowHandle EntityRow = Context.GetParentRow(Row);
+				if (Context.IsRowAvailable(EntityRow))
+				{
+					Context.AddColumns<FEntityIDOStatusDirtyTag>(EntityRow);
+				}
+			})
+		.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
+		.Where()
+			.All<FEntityComponentTag, FTypedElementSyncFromWorldTag>()
+		.Compile());
+
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Update entity IDO status on dirty entity"),
+			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
+				.SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& ObjectColumn)
+			{
+				Context.RemoveColumns<FEntityIDOStatusDirtyTag>(Row);
+
+				if (!UE::IsInstanceDataObjectSupportEnabled())
+				{
+					return;
+				}
+
+				if (verse::entity* Entity = Cast<verse::entity>(ObjectColumn.Object))
+				{
+					EntitySyncQueriesLocals::UpdateIDOStatus(Context, Row, Entity);
+				}
+			})
+		.Where()
+			.All<FEntityTag, FEntityIDOStatusDirtyTag>()
 		.Compile());
 }
 

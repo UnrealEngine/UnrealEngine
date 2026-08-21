@@ -95,6 +95,14 @@ struct FEntityOverrideAggregateDirtyTag final : public FEditorDataStorageTag
 	GENERATED_BODY()
 };
 
+// Dirties an entity row whose IDO status alerts (placeholders, loose properties) need re-evaluating because a
+// descendant changed. Set by the IDO status sync queries in EntitySyncQueries.cpp.
+USTRUCT(meta = (DisplayName = "Entity IDO Status Dirty"))
+struct FEntityIDOStatusDirtyTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
 // Column on rows representing a component defined in an entity's prefab but explicitly removed on the instanced entity.
 USTRUCT(meta = (DisplayName = "Prefab Removed Component Class"))
 struct FPrefabRemovedComponentColumn final : public FEditorDataStorageColumn

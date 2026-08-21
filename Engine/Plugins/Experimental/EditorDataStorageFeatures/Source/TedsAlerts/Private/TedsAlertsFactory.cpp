@@ -121,8 +121,9 @@ void UTedsAlertsFactory::RegisterSortUnsortedAlertsQuery(UE::Editor::DataStorage
 				RowHandle NextRow = NewAlert.NextAlert;
 				while (NewAlertContext.IsRowAssigned(NextRow))
 				{
+					const RowHandle CurrentRow = NextRow;
 					// Walk the chain and add link at the appropriate spot. This can include the row with the active alert.
-					NewAlertContext.RunSubquery(0, NextRow, CreateSubqueryCallbackBinding([NewAlertRow, &NewAlert, &NewAlertContext, &NextRow, AllConditions]
+					NewAlertContext.RunSubquery(0, CurrentRow, CreateSubqueryCallbackBinding([NewAlertRow, &NewAlert, &NewAlertContext, &NextRow, AllConditions]
 						(ISubqueryContext& Context, RowHandle TargetRow, FTedsAlertColumn& TargetAlert)
 						{
 							if (NewAlert.AlertType > TargetAlert.AlertType ||
@@ -171,6 +172,18 @@ void UTedsAlertsFactory::RegisterSortUnsortedAlertsQuery(UE::Editor::DataStorage
 								}
 							}
 						}));
+
+					if (NextRow == CurrentRow)
+					{
+						// NextRow only advances inside the subquery callback, so a row that no longer matches the
+						// subquery would make this loop spin forever. If the row lost its alert column, give it an
+						// empty one back so the queued alert can finish attaching on the next update.
+						if (!NewAlertContext.HasColumn<FTedsAlertColumn>(NextRow))
+						{
+							NewAlertContext.AddColumn(NextRow, FTedsAlertColumn{ .NextAlert = InvalidRowHandle });
+						}
+						break;
+					}
 				}
 			})
 		.Where()

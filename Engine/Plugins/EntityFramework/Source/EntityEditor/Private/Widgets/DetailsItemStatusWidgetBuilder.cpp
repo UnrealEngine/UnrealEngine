@@ -76,7 +76,7 @@ namespace DetailsItemStatusWidget::Private
 	{
 		EOverriddenState OverriddenState;
 		bool bNeedsIDOFixup;
-		bool bIsPlaceholder;
+		bool bHasPlaceholder;
 	};
 
 	struct ObjectStateFilter
@@ -90,7 +90,7 @@ namespace DetailsItemStatusWidget::Private
 		
 		TOptional<EOverriddenState> OverriddenState;
 		TOptional<bool> bNeedsIDOFixup;
-		TOptional<bool> bIsPlaceholder;
+		TOptional<bool> bHasPlaceholder;
 	};
 
 	static bool MatchFilter(const ObjectState& State, const ObjectStateFilter& Filter)
@@ -99,7 +99,7 @@ namespace DetailsItemStatusWidget::Private
 
 		bMatches = bMatches && (Filter.OverriddenState.IsSet() ? (State.OverriddenState == *Filter.OverriddenState) : true);
 		bMatches = bMatches && (Filter.bNeedsIDOFixup.IsSet() ? (State.bNeedsIDOFixup == *Filter.bNeedsIDOFixup) : true);
-		bMatches = bMatches && (Filter.bIsPlaceholder.IsSet() ? (State.bIsPlaceholder == *Filter.bIsPlaceholder) : true);
+		bMatches = bMatches && (Filter.bHasPlaceholder.IsSet() ? (State.bHasPlaceholder == *Filter.bHasPlaceholder) : true);
 
 		return bMatches;
 	}
@@ -133,13 +133,14 @@ namespace DetailsItemStatusWidget::Private
 						.bIsPlaceholder = true
 					},
 					.Result = {
-						.Icon = FAppStyle::GetBrush(TEXT("Icons.Warning.Solid")),
-						.HoveredIcon = FAppStyle::GetBrush(TEXT("Icons.Warning.Solid")),
+						.Icon = FAppStyle::GetBrush(TEXT("DetailsView.OverrideAlert")),
+						.HoveredIcon = FAppStyle::GetBrush(TEXT("DetailsView.OverrideAlert.Hovered")),
 						.Tooltip = LOCTEXT("IsPlaceholderToolTip",
 							"An error was encountered while loading this subobject and a placeholder was provided instead.\n"
 							"This is likely due to a Verse compilation error or a renamed Verse class.\n"
 							"To fix this, you can fix your Verse code and/or rename the Verse class back to the original name."),
-						.SlateIcon = FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Warning.Solid")
+						.Color = FStyleColors::Error,
+						.SlateIcon = FSlateIcon(FAppStyle::Get().GetStyleSetName(), "DetailsView.OverrideAlert")
 					},
 				},
 				{ // Undetermined state debug icon
@@ -236,15 +237,16 @@ namespace DetailsItemStatusWidget::Private
 			{
 				{
 					.Filter = {
-						.bIsPlaceholder = true
+						.bHasPlaceholder = true
 					},
 					.Result = {
-						.Icon = FAppStyle::GetBrush(TEXT("Icons.Warning.Solid")),
-						.HoveredIcon = FAppStyle::GetBrush(TEXT("Icons.Warning.Solid")),
-						.Tooltip = LOCTEXT("IsPlaceholder", 
-							"An error was encountered while loading this component and a placeholder was provided instead.\n"
+						.Icon = FAppStyle::GetBrush(TEXT("DetailsView.OverrideAlert")),
+						.HoveredIcon = FAppStyle::GetBrush(TEXT("DetailsView.OverrideAlert.Hovered")),
+						.Tooltip = LOCTEXT("HasPlaceholder",
+							"An error was encountered while loading this component or one of its subobjects, and a placeholder was provided instead.\n"
 							"This is likely due to a Verse compilation error, or a renamed Verse class.\n"
-							"To fix this, you can fix your Verse code and/or rename the Verse class back to the original name.")
+							"To fix this, you can fix your Verse code and/or rename the Verse class back to the original name."),
+						.Color = FStyleColors::Error
 					},
 				},
 				{
@@ -252,9 +254,10 @@ namespace DetailsItemStatusWidget::Private
 						.bNeedsIDOFixup = true
 					},
 					.Result = {
-						.Icon = FAppStyle::GetBrush(TEXT("Icons.Warning.Solid")),
-						.HoveredIcon = FAppStyle::GetBrush(TEXT("Icons.Warning.Solid")),
-						.Tooltip = LOCTEXT("NeedFixup", "This component has saved data that doesn't match its current properties.\nYou may re-add those properties to your verse code to recover the lost data.")
+						.Icon = FAppStyle::GetBrush(TEXT("DetailsView.OverrideAlert")),
+						.HoveredIcon = FAppStyle::GetBrush(TEXT("DetailsView.OverrideAlert.Hovered")),
+						.Tooltip = LOCTEXT("NeedFixup", "This component has saved data that doesn't match its current properties.\nYou may re-add those properties to your verse code to recover the lost data."),
+						.Color = FStyleColors::Warning
 					},
 				},
 				{ // Here
@@ -335,7 +338,7 @@ namespace DetailsItemStatusWidget::Private
 				ObjectState State;
 				State.OverriddenState = StateColumn->OverriddenState;
 				State.bNeedsIDOFixup = StateColumn->bNeedsIDOFixup;
-				State.bIsPlaceholder = StateColumn->bIsPlaceholder;
+				State.bHasPlaceholder = StateColumn->bHasPlaceholder;
 
 				Style = &GetObjectToStyleMap()->Match(State);
 			}

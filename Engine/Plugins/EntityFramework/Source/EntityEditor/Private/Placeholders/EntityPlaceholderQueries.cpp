@@ -11,6 +11,7 @@
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Entity.h"
+#include "Factories/TedsEditorHierarchyFactory.h"
 #include "Framework/Commands/UIAction.h"
 #include "TedsAlerts.h"
 #include "ToolMenu.h"
@@ -46,6 +47,7 @@ void UEntityPlaceholderQueries::SetupQueries_AddEntityComponentPlaceholderInfo(U
 				}
 
 				static FName AlertName("PlaceholderAlert");
+				constexpr uint8 DefaultAlertPriority = 127;
 				// Add alert
 				if (Object->IsA<verse::entity>())
 				{
@@ -54,7 +56,7 @@ void UEntityPlaceholderQueries::SetupQueries_AddEntityComponentPlaceholderInfo(U
 							"An error was encountered while loading this entity and a placeholder was provided instead.\n"
 							"This is likely due to a Verse compilation error, or a renamed Verse class.\n"
 							"To fix this, you can fix your Verse code and/or rename the Verse class back to the original name."),
-						FAlertColumnType::Warning);
+						FAlertColumnType::Error, DefaultAlertPriority, {}, UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
 				}
 				else if (Object->IsA<verse::component>())
 				{
@@ -63,7 +65,7 @@ void UEntityPlaceholderQueries::SetupQueries_AddEntityComponentPlaceholderInfo(U
 							"An error was encountered while loading this component and a placeholder was provided instead.\n"
 							"This is likely due to a Verse compilation error, or a renamed Verse class.\n"
 							"To fix this, you can fix your Verse code and/or rename the Verse class back to the original name."),
-						FAlertColumnType::Warning);
+						FAlertColumnType::Error);
 				}								
 			})
 		.Where()
@@ -104,7 +106,7 @@ void UEntityPlaceholderQueries::SetupQueries_AddSubobjectPlaceholderInfo(UE::Edi
 						"An error was encountered while loading this subobject and a placeholder was provided instead.\n"
 						"This is likely due to a Verse compilation error or a renamed Verse class.\n"
 						"To fix this, you can fix your Verse code and/or rename the Verse class back to the original name."),
-					FAlertColumnType::Warning);
+					FAlertColumnType::Error);
 			})
 		.Where()
 			.None<FEntityTag, FEntityComponentTag>()
