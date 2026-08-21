@@ -11,6 +11,13 @@
 
 namespace UE::Editor::DataStorage
 {
+	
+	namespace Private
+	{
+		static constexpr int32 PrefixBatchSize = 2500;
+		static constexpr int32 SortBatchSize = 2500;
+	} // namespace Private
+	
 	/**
 	 * @section Sort provider
 	 *
@@ -88,6 +95,19 @@ namespace UE::Editor::DataStorage
 		 * to be sorted.
 		 */
 		virtual FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const = 0;
+
+
+		/**
+		 * The number of rows processed per parallel task when collecting prefixes (used by FixedSize64, FixedSizeOnly, and HybridSort)
+		 */
+		virtual int32 GetPrefixBatchSize() const { return Private::PrefixBatchSize; }
+
+		/**
+		 * Sorters whose Compare() is expensive relative to CalculatePrefix() (builds/compares multiple strings or 
+		 * complex conditions) can override this to a much smaller value, so the non-comparison-based radix pass
+		 * is used at smaller row counts too.
+		 */
+		virtual int32 GetSortBatchSize() const { return Private::SortBatchSize; }
 	};
 
 	template<FColumnSorterInterface::ESortType SortType, typename ColumnType>

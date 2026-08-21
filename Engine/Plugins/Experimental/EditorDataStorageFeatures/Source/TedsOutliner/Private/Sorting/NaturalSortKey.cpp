@@ -5,6 +5,7 @@
 #include "Containers/StringView.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/Char.h"
+#include "Misc/StringBuilder.h"
 
 namespace UE::Editor::DataStorage
 {
@@ -22,12 +23,9 @@ namespace UE::Editor::DataStorage
 		constexpr int32 DigitRunEncodeOverhead = 1 + DigitLengthBytes * 2;
 	}
 
-	FString BuildNaturalSortKey(FStringView Label)
+	void AppendNaturalSortKey(FStringBuilderBase& Out, FStringView Label)
 	{
 		using namespace Private;
-
-		FString Key;
-		Key.Reserve(Label.Len() + DigitRunEncodeOverhead);
 
 		int32 Index = 0;
 		while (Index < Label.Len())
@@ -59,33 +57,28 @@ namespace UE::Editor::DataStorage
 				const int32 SignificantLen = FMath::Min(Index - SignificantStart, DigitLengthMax);
 				const int32 LeadingZeros = FMath::Min(SignificantStart - RunStart, DigitLengthMax);
 
-				// NOTE: must use AppendChars (not AppendChar). 
-				// FString::AppendChar silently drops zero values (String.cpp.inl: `if (InChar != 0)`), which would corrupt
-				// the encoding because the hi-bytes of SignificantLen/LeadingZeros are almost always zero,
-				// and LeadingZeros lo-byte is zero whenever there are no leading zeros. 
-				// AppendChars copies bytes unconditionally.
-				const TCHAR Header[3] =
-				{
-					NaturalSortDigitSentinel,
-					static_cast<TCHAR>((SignificantLen >> 8) & 0xFF),
-					static_cast<TCHAR>(SignificantLen & 0xFF),
-				};
-				Key.AppendChars(Header, UE_ARRAY_COUNT(Header));
-				Key.AppendChars(Label.GetData() + SignificantStart, Index - SignificantStart);
+				// Unlike FString::AppendChar, FStringBuilderBase::AppendChar copies the character unconditionally,
+				// so a 0x00 hi-byte (SignificantLen/LeadingZeros are almost always small) is safe to append directly.
+				Out.AppendChar(NaturalSortDigitSentinel);
+				Out.AppendChar(static_cast<TCHAR>((SignificantLen >> 8) & 0xFF));
+				Out.AppendChar(static_cast<TCHAR>(SignificantLen & 0xFF));
+				Out.Append(Label.GetData() + SignificantStart, Index - SignificantStart);
 				// Leading-zero count as a tiebreaker: when two numbers are numerically
 				// equal ("2" and "02"), the one with fewer leading zeros sorts first.
-				const TCHAR Trailer[2] =
-				{
-					static_cast<TCHAR>((LeadingZeros >> 8) & 0xFF),
-					static_cast<TCHAR>(LeadingZeros & 0xFF),
-				};
-				Key.AppendChars(Trailer, UE_ARRAY_COUNT(Trailer));
+				Out.AppendChar(static_cast<TCHAR>((LeadingZeros >> 8) & 0xFF));
+				Out.AppendChar(static_cast<TCHAR>(LeadingZeros & 0xFF));
 				continue;
 			}
 
-			Key.AppendChar(FChar::ToLower(Char));
+			Out.AppendChar(FChar::ToLower(Char));
 			++Index;
 		}
+	}
+
+	FString BuildNaturalSortKey(FStringView Label)
+	{
+		TStringBuilder<256> Key;
+		AppendNaturalSortKey(Key, Label);
 
 		// Case-sensitive suffix: appending the raw label makes byte-wise compare deterministic for labels that case-fold to the same natural-order key. 
 		// Without this, Algo::StableSort preserves whatever input order tied rows arrived in, which looks arbitrary to users.
@@ -97,11 +90,10 @@ namespace UE::Editor::DataStorage
 		// 0x00 is safe despite being a C-string terminator because the key is only ever consumed by CompareNaturalSortKeys (length-aware)
 		// and by TSortStringView in the prefix path (length-aware via View.Len()); 
 		// FString's own strcmp-based comparators must not be used on keys produced here.
-		const TCHAR Separator = static_cast<TCHAR>(0x00);
-		Key.AppendChars(&Separator, 1);
-		Key.AppendChars(Label.GetData(), Label.Len());
+		Key.AppendChar(static_cast<TCHAR>(0x00));
+		Key.Append(Label);
 
-		return Key;
+		return FString(Key.ToView());
 	}
 
 	int32 CompareNaturalSortKeys(FStringView A, FStringView B)

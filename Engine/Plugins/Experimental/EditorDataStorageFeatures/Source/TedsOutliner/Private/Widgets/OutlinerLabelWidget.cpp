@@ -9,6 +9,7 @@
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Layout/Margin.h"
+#include "Misc/StringBuilder.h"
 #include "Widgets/SNullWidget.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Layout/SSpacer.h"
@@ -31,11 +32,16 @@ namespace UE::Editor::DataStorage
 		return LOCTEXT("OutlinerLabelWidgetSorter", "Outliner Label Sorter");
 	}
 
+	int32 FOutlinerLabelWidgetSorter::GetSortBatchSize() const
+	{
+		// decrease the floor for when we should switch over to comparative sort
+		return 500;
+	}
+
 	int32 FOutlinerLabelWidgetSorter::Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const
 	{
 		const int32 LeftTypePriority = GetTypeInfoPriorityForRow(Storage, Left);
 		const int32 RightTypePriority = GetTypeInfoPriorityForRow(Storage, Right);
-
 		if (LeftTypePriority != RightTypePriority)
 		{
 			return LeftTypePriority - RightTypePriority;
@@ -45,13 +51,18 @@ namespace UE::Editor::DataStorage
 		const FTypedElementLabelColumn* RightLabelColumn = Storage.GetColumn<FTypedElementLabelColumn>(Right);
 		if (LeftLabelColumn && RightLabelColumn)
 		{
-			// Compare using the same encoded key that CalculatePrefix emits so the
-			// HybridSort's prefix buckets and comparator tiebreaker stay consistent.
-			// Must use CompareNaturalSortKeys (not FString::Compare) because the encoded
-			// key contains embedded 0x0000 TCHARs that would truncate strcmp-based compares.
-			return CompareNaturalSortKeys(
-				BuildNaturalSortKey(LeftLabelColumn->Label),
-				BuildNaturalSortKey(RightLabelColumn->Label));
+			TStringBuilder<128> LeftKey;
+			TStringBuilder<128> RightKey;
+			AppendNaturalSortKey(LeftKey, LeftLabelColumn->Label);
+			AppendNaturalSortKey(RightKey, RightLabelColumn->Label);
+
+			const int32 NaturalOrderResult = CompareNaturalSortKeys(LeftKey.ToView(), RightKey.ToView());
+			if (NaturalOrderResult != 0)
+			{
+				return NaturalOrderResult;
+			}
+			
+			return LeftLabelColumn->Label.Compare(RightLabelColumn->Label, ESearchCase::CaseSensitive);
 		}
 		
 		return 0;
@@ -61,25 +72,30 @@ namespace UE::Editor::DataStorage
 	{
 		if (const FTypedElementLabelColumn* LabelColumn = Storage.GetColumn<FTypedElementLabelColumn>(Row))
 		{
-			const FString SortKey = BuildNaturalSortKey(LabelColumn->Label);
-			return CreateSortPrefix(ByteIndex, GetTypeInfoPriorityForRow(Storage, Row), TSortStringView(FSortCaseSensitive{}, SortKey));
+			TStringBuilder<128> SortKey;
+			AppendNaturalSortKey(SortKey, LabelColumn->Label);
+			SortKey.AppendChar(static_cast<TCHAR>(0x00));
+			SortKey.Append(LabelColumn->Label);
+
+			return CreateSortPrefix(ByteIndex, GetTypeInfoPriorityForRow(Storage, Row), TSortStringView(FSortCaseSensitive{}, SortKey.ToView()));
 		}
 		return CreateSortPrefix(ByteIndex, -1);
 	}
 
 	int32 FOutlinerLabelWidgetSorter::GetTypeInfoPriorityForRow(const ICoreProvider& Storage, RowHandle Row) const
 	{
-		if (Storage.HasColumns<FEditorDataStorageWorldTag>(Row))
+		const TableHandle Table = Storage.FindTable(Row);
+		if (Storage.TableHasColumns<FEditorDataStorageWorldTag>(Table))
 		{
 			return 0;
 		}
 		
-		if (Storage.HasColumns<FEditorDataStorageLevelTag>(Row))
+		if (Storage.TableHasColumns<FEditorDataStorageLevelTag>(Table))
 		{
 			return 1;
 		}
 		
-		if(Storage.HasColumns<FFolderCompatibilityColumn>(Row))
+		if(Storage.TableHasColumns<FFolderCompatibilityColumn>(Table))
 		{
 			return 2;
 		}

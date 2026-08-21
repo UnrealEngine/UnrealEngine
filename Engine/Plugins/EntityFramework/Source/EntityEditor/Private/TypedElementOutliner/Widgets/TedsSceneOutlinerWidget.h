@@ -21,6 +21,7 @@ namespace UE::Editor::DataStorage
 		virtual FText GetShortName() const override;
 		virtual int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override;
 		virtual FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override;
+		virtual int32 GetSortBatchSize() const override;
 	};
 }
 

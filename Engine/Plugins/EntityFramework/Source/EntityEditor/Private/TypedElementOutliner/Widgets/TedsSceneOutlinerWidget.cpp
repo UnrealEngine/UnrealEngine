@@ -18,6 +18,7 @@
 #include "IVerseAccessSpecifierProvider.h"
 #include "LevelEditor.h"
 #include "LevelInstance/LevelInstanceInterface.h"
+#include "Misc/StringBuilder.h"
 #include "Modules/ModuleManager.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneOutlinerModule.h"
@@ -41,22 +42,27 @@ namespace UE::Editor::DataStorage
 	// If the Row is not an Entity, return the Label without modifying it
 	static FString GetGuidStrippedLabel(const ICoreProvider& Storage, const RowHandle& Row, const FTypedElementLabelColumn* LabelColumn)
 	{
-		FString Label;
 		if (LabelColumn)
 		{
-			Label = LabelColumn->Label;
-			if (Storage.HasColumns<FEntityTag>(Row))
+			if (const TableHandle Table = Storage.FindTable(Row); Storage.TableHasColumns<FEntityTag>(Table))
 			{
 				FName LabelFName = FName(*LabelColumn->Label);
 				UE::EntityNameHelpers::FUniversallyUniqueObjectNameResult Result;
 				if (UE::EntityNameHelpers::IsUniversallyUniqueObjectName(LabelFName, &Result))
 				{
-					Label = Result.PlainName.Left(Result.SuffixIndex);
+					return Result.PlainName.Left(Result.SuffixIndex);
 				}
 			}
+			return LabelColumn->Label;
 		}
-		return Label;
+		return FString();
 	}
+	
+	int32 FEntityEditorTedsSceneOutlinerLabelWidgetSorter::GetSortBatchSize() const
+	{
+		return 250;
+	}
+	
 
 	FText FEntityEditorTedsSceneOutlinerLabelWidgetSorter::GetShortName() const
 	{
@@ -71,20 +77,27 @@ namespace UE::Editor::DataStorage
 		{
 			return LeftTypePriority - RightTypePriority;
 		}
+
 		const FTypedElementLabelColumn* LeftLabelColumn = Storage.GetColumn<FTypedElementLabelColumn>(Left);
 		const FTypedElementLabelColumn* RightLabelColumn = Storage.GetColumn<FTypedElementLabelColumn>(Right);
 		if (LeftLabelColumn && RightLabelColumn)
 		{
-			// Compare using the same encoded key that CalculatePrefix emits so the
-			// HybridSort's prefix buckets and comparator tiebreaker stay consistent.
-			// Must use CompareNaturalSortKeys (not FString::Compare) because the encoded
-			// key contains embedded 0x0000 TCHARs that would truncate strcmp-based compares.
 			// If Left or Right are entities, strip the GUID before comparison
 			FString LeftLabel = GetGuidStrippedLabel(Storage, Left, LeftLabelColumn);
 			FString RightLabel = GetGuidStrippedLabel(Storage, Right, RightLabelColumn);
-			return CompareNaturalSortKeys(
-				BuildNaturalSortKey(LeftLabel),
-				BuildNaturalSortKey(RightLabel));
+			
+			TStringBuilder<128> LeftKey;
+			TStringBuilder<128> RightKey;
+			AppendNaturalSortKey(LeftKey, LeftLabel);
+			AppendNaturalSortKey(RightKey, RightLabel);
+
+			const int32 NaturalOrderResult = CompareNaturalSortKeys(LeftKey.ToView(), RightKey.ToView());
+			if (NaturalOrderResult != 0)
+			{
+				return NaturalOrderResult;
+			}
+
+			return LeftLabel.Compare(RightLabel, ESearchCase::CaseSensitive);
 		}
 		return 0;
 	}
@@ -95,8 +108,13 @@ namespace UE::Editor::DataStorage
 		{
 			// strip Guid if row is an entity
 			FString Label = GetGuidStrippedLabel(Storage, Row, LabelColumn);
-			const FString SortKey = BuildNaturalSortKey(Label);
-			return CreateSortPrefix(ByteIndex, GetTypeInfoPriorityForRow(Storage, Row), TSortStringView(FSortCaseSensitive{}, SortKey));
+
+			TStringBuilder<128> SortKey;
+			AppendNaturalSortKey(SortKey, Label);
+			SortKey.AppendChar(static_cast<TCHAR>(0x00));
+			SortKey.Append(Label);
+
+			return CreateSortPrefix(ByteIndex, GetTypeInfoPriorityForRow(Storage, Row), TSortStringView(FSortCaseSensitive{}, SortKey.ToView()));
 		}
 		return CreateSortPrefix(ByteIndex, -1);
 	}

@@ -2,10 +2,19 @@
 
 #pragma once
 
+#include "Containers/StringFwd.h"
 #include "Containers/UnrealString.h"
 
 namespace UE::Editor::DataStorage
 {
+	/**
+	 * Appends the natural-order encoding of Label to Out
+	 *
+	 * Unlike BuildNaturalSortKey, this does NOT include the trailing 0x00 separator + raw-label tiebreak
+	 * suffix, so it's cheap to build on the stack for callers that only need the natural-order portion
+	 */
+	TEDSOUTLINER_API void AppendNaturalSortKey(FStringBuilderBase& Out, FStringView Label);
+
 	/**
 	 * Builds a byte-sortable natural-order key from a label string.
 	 *

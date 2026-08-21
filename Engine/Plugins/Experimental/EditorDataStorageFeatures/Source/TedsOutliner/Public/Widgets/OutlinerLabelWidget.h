@@ -22,6 +22,8 @@ namespace UE::Editor::DataStorage
 		TEDSOUTLINER_API virtual int32 Compare(const ICoreProvider& Storage, RowHandle Left, RowHandle Right) const override;
 		
 		TEDSOUTLINER_API virtual FPrefixInfo CalculatePrefix(const ICoreProvider& Storage, RowHandle Row, uint32 ByteIndex) const override;
+		
+		TEDSOUTLINER_API virtual int32 GetSortBatchSize() const override;
 
 	protected:
 		TEDSOUTLINER_API int32 GetTypeInfoPriorityForRow(const ICoreProvider& Storage, RowHandle Row) const;
