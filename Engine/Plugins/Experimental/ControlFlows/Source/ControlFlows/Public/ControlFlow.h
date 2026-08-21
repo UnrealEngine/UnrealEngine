@@ -329,6 +329,42 @@ private:
 		QueueFunction(InDebugName).BindUObject(InBindingObject, InFunction, Params...);
 	}
 
+	template<typename BindingObjectClassT, typename...PayloadParamsT>
+	void QueueStep_Internal_UObject(const FString& InDebugName, const BindingObjectClassT* InBindingObject, typename TMemFunPtrType<true, BindingObjectClassT, EConditionalLoopResult(TSharedRef<FConditionalLoop>, PayloadParamsT...)>::Type InFunction, PayloadParamsT...Params)
+	{
+		QueueConditionalLoop(InDebugName).BindUObject(InBindingObject, InFunction, Params...);
+	}
+
+	template<typename BindingObjectClassT, typename...PayloadParamsT>
+	void QueueStep_Internal_UObject(const FString& InDebugName, const BindingObjectClassT* InBindingObject, typename TMemFunPtrType<true, BindingObjectClassT, void(TSharedRef<FConcurrentControlFlows>, PayloadParamsT...)>::Type InFunction, PayloadParamsT...Params)
+	{
+		QueueConcurrentFlows(InDebugName).BindUObject(InBindingObject, InFunction, Params...);
+	}
+
+	template<typename BindingObjectClassT, typename...PayloadParamsT>
+	void QueueStep_Internal_UObject(const FString& InDebugName, const BindingObjectClassT* InBindingObject, typename TMemFunPtrType<true, BindingObjectClassT, int32(TSharedRef<FControlFlowBranch>, PayloadParamsT...)>::Type InFunction, PayloadParamsT...Params)
+	{
+		QueueControlFlowBranch(InDebugName).BindUObject(InBindingObject, InFunction, Params...);
+	}
+
+	template<typename BindingObjectClassT, typename...PayloadParamsT>
+	void QueueStep_Internal_UObject(const FString& InDebugName, const BindingObjectClassT* InBindingObject, typename TMemFunPtrType<true, BindingObjectClassT, void(FControlFlowNodeRef, PayloadParamsT...)>::Type InFunction, PayloadParamsT...Params)
+	{
+		QueueWait(InDebugName).BindUObject(InBindingObject, InFunction, Params...);
+	}
+
+	template<typename BindingObjectClassT, typename...PayloadParamsT>
+	void QueueStep_Internal_UObject(const FString& InDebugName, const BindingObjectClassT* InBindingObject, typename TMemFunPtrType<true, BindingObjectClassT, void(TSharedRef<FControlFlow>, PayloadParamsT...)>::Type InFunction, PayloadParamsT...Params)
+	{
+		QueueControlFlow(InDebugName).BindUObject(InBindingObject, InFunction, Params...);
+	}
+
+	template<typename BindingObjectClassT, typename...PayloadParamsT>
+	void QueueStep_Internal_UObject(const FString& InDebugName, const BindingObjectClassT* InBindingObject, typename TMemFunPtrType<true, BindingObjectClassT, void(PayloadParamsT...)>::Type InFunction, PayloadParamsT...Params)
+	{
+		QueueFunction(InDebugName).BindUObject(InBindingObject, InFunction, Params...);
+	}
+
 private:
 	friend class FControlFlowNode;
 	friend class FControlFlowNode_RequiresCallback;
