@@ -720,6 +720,11 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassExecutionContext& Executi
 					}
 					return CommandBuffer;
 				}
+
+				bool HasPendingCommands() const
+				{
+					return CommandBuffer && CommandBuffer->HasPendingCommands();
+				}
 			private:
 				TSharedPtr<FMassCommandBuffer> CommandBuffer;
 			};
@@ -736,10 +741,13 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassExecutionContext& Executi
 					LocalExecutionContext.PopQuery(*this);
 				}, ParallelForFlags);
 
-			// merge all command buffers
+			// merge all command buffers; the guard keeps GetCommandBuffer from materializing a buffer for contexts that never ran
 			for (FTaskContext& CommandContext : TaskContext)
 			{
-				ExecutionContext.Defer().MoveAppend(*CommandContext.GetCommandBuffer());
+				if (CommandContext.HasPendingCommands())
+				{
+					ExecutionContext.Defer().MoveAppend(*CommandContext.GetCommandBuffer());
+				}
 			}
 		}
 		else
