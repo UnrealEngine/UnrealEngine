@@ -110,6 +110,8 @@ void UUAFRigVMAssetEditorData::ReportError(const TCHAR* InMessage)
 
 void UUAFRigVMAssetEditorData::ReconstructAllNodes()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UUAFRigVMAssetEditorData::ReconstructAllNodes);
+
 	// Avoid refreshing EdGraph nodes during cook
 	if (UE::GetIsCookerLoadingPackage())
 	{
@@ -261,6 +263,8 @@ void UUAFRigVMAssetEditorData::InitializeAssetUserData()
 
 void UUAFRigVMAssetEditorData::PostLoad()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UUAFRigVMAssetEditorData::PostLoad);
+
 	Super::PostLoad();
 
 	GraphModels.Reset();
@@ -418,12 +422,20 @@ void UUAFRigVMAssetEditorData::HandlePackageDone(const FEndLoadPackageContext& C
 
 void UUAFRigVMAssetEditorData::HandlePackageDone()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UUAFRigVMAssetEditorData::HandlePackageDone);
+
 	FCoreUObjectDelegates::OnEndLoadPackage.RemoveAll(this);
 
 	{
 		TGuardValue<bool> ReentrantGuardSelf(bSuspendModelNotificationsForSelf, true);
-		GetRigVMClient()->PatchModelsOnLoad();
-		GetRigVMClient()->RefreshAllModels(ERigVMLoadType::PostLoad, false, bIsCompiling);
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(UUAFRigVMAssetEditorData::PatchModelsOnLoad);
+			GetRigVMClient()->PatchModelsOnLoad();
+		}
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(UUAFRigVMAssetEditorData::RefreshAllModels);
+			GetRigVMClient()->RefreshAllModels(ERigVMLoadType::PostLoad, false, bIsCompiling);
+		}
 	}
 
 	ConditionalPatchFunctionsOnLoad();
@@ -431,6 +443,8 @@ void UUAFRigVMAssetEditorData::HandlePackageDone()
 	// Register function references at RigVMBuildData
 	if (URigVMBuildData* BuildData = URigVMBuildData::Get())
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UUAFRigVMAssetEditorData::RegisterFunctionReferences);
+
 		TArray<FRigVMReferenceNodeData> ReferenceNodeDatas;
 		const TArray<URigVMGraph*> AllModels = GetAllModels();
 		for (URigVMGraph* ModelToVisit : AllModels)
@@ -522,6 +536,8 @@ void ReStampStaleFunctionReferencesInPin(URigVMController* InController, URigVMP
 
 void UUAFRigVMAssetEditorData::ReStampStaleFunctionReferencesOnLoad()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UUAFRigVMAssetEditorData::ReStampStaleFunctionReferencesOnLoad);
+
 	using namespace UE::UAF::UncookedOnly;
 
 	// References saved while FromHeader stamped the variant Guid fail runtime dispatch, which matches the
@@ -4156,6 +4172,8 @@ void UUAFRigVMAssetEditorData::UpgradeDataInterfaces()
 
 void UUAFRigVMAssetEditorData::ConditionalPatchFunctionsOnLoad()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UUAFRigVMAssetEditorData::ConditionalPatchFunctionsOnLoad);
+
 	// Mid-remap the store getter lands here; defer WITHOUT consuming the latch so the patch
 	// still runs from HandlePackageDone once the remap is done.
 	if (GetRigVMClient()->IsRemappingFunctionIdentifiers())
