@@ -305,6 +305,16 @@ namespace UE::SceneGraphEditorUtil
 		UE::Editor::DataStorage::EAccessResult MinAccessLevel);
 
 	/**
+	 * Returns true if ValueRow is readable at every level between it and the editing scope context.
+	 * Effectively used for outliners where intermediate rows that are inaccessible would block the visibility of leafier rows
+	 */
+	UE_INTERNAL ENTITYEDITOR_API bool CanReachValueFieldFromScope(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle EditingContextRow,
+		UE::Editor::DataStorage::RowHandle ValueRow,
+		UE::Editor::DataStorage::EAccessResult MinAccessLevel);
+
+	/**
 	 * Reports whether Verse access specifiers are being enforced in editor workflows.
 	 * Backed by the Verse.EnforceAccessSpecifierVisibility CVar.
 	 */

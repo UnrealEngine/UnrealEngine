@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EntityPrefabToolkit.h"
 
@@ -163,10 +163,11 @@ namespace EntityPrefabToolkitLocals
 
 	// Filter function to check whether a row should be displayed in the hierarchy viewer. Visibility toggles are read
 	// from UEntityPrefabEditorSettings on every call so updates to the settings take effect on the next refresh.
-	bool ShouldDisplayRowInHierarchyViewer(const UE::Editor::DataStorage::ICoreProvider* Storage,
+	bool ShouldDisplayRowInHierarchyViewer(UE::Editor::DataStorage::ICoreProvider* Storage,
 		UE::Editor::DataStorage::RowHandle InRowHandle, 
 		const UWorld* InPrefabEditorWorld,
-		const UEntityPrefabEditorSettings* Settings)
+		const UEntityPrefabEditorSettings* Settings,
+		UE::Editor::DataStorage::RowHandle InEditingContextRow)
 	{
 		using namespace UE::Editor::DataStorage::Queries;
 		
@@ -179,6 +180,11 @@ namespace EntityPrefabToolkitLocals
 		}
 		// No world column also means that this entity is not a part of this prefab
 		else
+		{
+			return false;
+		}
+
+		if (!UE::SceneGraphEditorUtil::CanReachValueFieldFromScope(*Storage, InEditingContextRow, InRowHandle, UE::Editor::DataStorage::EAccessResult::Full))
 		{
 			return false;
 		}
@@ -320,10 +326,12 @@ namespace EntityPrefabToolkitLocals
 	{
 	public:
 		
-		FPrefabEditorWorldNode(const UE::Editor::DataStorage::ICoreProvider* InStorage, TSharedRef<IRowNode> InParent, TWeakObjectPtr<UWorld> InWorld)
+		FPrefabEditorWorldNode(UE::Editor::DataStorage::ICoreProvider* InStorage, TSharedRef<IRowNode> InParent, TWeakObjectPtr<UWorld> InWorld,
+			UE::Editor::DataStorage::RowHandle InEditingContextRow)
 			: Storage(InStorage)
 			, Parent(MoveTemp(InParent))
 			, World(MoveTemp(InWorld))
+			, EditingContextRow(InEditingContextRow)
 		{
 			UpdateRows();
 		}
@@ -358,7 +366,7 @@ namespace EntityPrefabToolkitLocals
 			const UEntityPrefabEditorSettings* Settings = GetDefault<UEntityPrefabEditorSettings>();
 			for (UE::Editor::DataStorage::RowHandle Row : Parent->GetRows())
 			{
-				if (ShouldDisplayRowInHierarchyViewer(Storage, Row, World.Get(), Settings))
+				if (ShouldDisplayRowInHierarchyViewer(Storage, Row, World.Get(), Settings, EditingContextRow))
 				{
 					Rows.Add(Row);
 				}
@@ -387,9 +395,12 @@ namespace EntityPrefabToolkitLocals
 		}
 
 		RevisionId Revision = 0;
-		const UE::Editor::DataStorage::ICoreProvider* Storage;
+		UE::Editor::DataStorage::ICoreProvider* Storage;
 		TSharedRef<IRowNode> Parent;
 		TWeakObjectPtr<UWorld> World;
+		// The prefab editor's scope row, used to resolve Verse access. Outlives this node: created in the toolkit's
+		// constructor and removed in its destructor, so it cannot go stale while the hierarchy viewer exists.
+		UE::Editor::DataStorage::RowHandle EditingContextRow;
 		UE::Editor::DataStorage::FRowHandleArray Rows;
 		RevisionId CachedParentRevision = TNumericLimits<RevisionId>::Max();
 	};
@@ -1151,7 +1162,7 @@ void FEntityPrefabToolkit::CreateHierarchyViewer()
 
 	// Then we add a node to filter out entities/components that don't belong to our world
 	PrefabEditorWorldNode =
-		MakeShared<EntityPrefabToolkitLocals::FPrefabEditorWorldNode>(DataStorage, QueryResultsNode, AdvancedPreviewScene->GetWorld());
+		MakeShared<EntityPrefabToolkitLocals::FPrefabEditorWorldNode>(DataStorage, QueryResultsNode, AdvancedPreviewScene->GetWorld(), PrefabEditorScopeRow);
 
 	// Using the Teds Outliner Purpose for matching customization for now
 	IUiProvider::FPurposeID CellPurposeId = IUiProvider::FPurposeInfo("PrefabEditor", "Outliner", NAME_None).GeneratePurposeID();
@@ -1922,6 +1933,14 @@ void FEntityPrefabToolkit::PostInitAssetEditor()
 		ScopeStack.Stack.Add(MoveTemp(PrefabEntry));
 		DataStorage->SetScopeData<FEditingVerseScopeStack>(PrefabEditorScopeRow, MoveTemp(ScopeStack));
 		DataStorage->SetScopeData<FEditorModeToolsScope>(PrefabEditorScopeRow, FEditorModeToolsScope{ .ModeTools = GetEditorModeManager().AsWeak()});
+		
+		// The hierarchy viewer is built in CreateWidgets, which runs before this, so its first row evaluation happened
+		// with no scope published and fell open on the Verse access check. Re-evaluate now that the scope exists rather
+		// than waiting for a parent revision bump, so inaccessible rows are never briefly visible.
+		if (PrefabEditorWorldNode)
+		{
+			PrefabEditorWorldNode->RefreshVisibility();
+		}
 	}
 
 	if(UE::Editor::DataStorage::AreEditorDataStorageFeaturesEnabled())

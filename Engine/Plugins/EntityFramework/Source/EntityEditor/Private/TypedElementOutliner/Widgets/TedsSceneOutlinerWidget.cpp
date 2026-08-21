@@ -322,20 +322,25 @@ void FEntityEditorTedsSceneOutlinerWidgetConstructor::GetFilters(UE::Editor::Dat
 	));
 
 	// Hide entity and component rows not readable from the current editing scope, checked via the per-field access specifier on the owning field row.
-	// Call BuildConstQueryFunction explicitly to bind the exported ctor, not the template one (needed across DLLs).
+	// A row is only reachable when every ancestor below its editing scope root is readable too, so each ancestor's owning field is checked as well.
 	TConstQueryFunction<bool> HideVerseInaccessibleFilter = BuildConstQueryFunction<bool>(
 		[DataStorage](TConstQueryContext<CurrentRowInfo> Context) -> bool
 		{
 			using namespace UE::Editor::DataStorage;
 			const RowHandle Row = Context.GetCurrentRow();
-			if (!DataStorage->HasColumns<FEntityTag>(Row) && !DataStorage->HasColumns<FEntityComponentTag>(Row))
+
+			// Always pass things that are not verse::entity, verse::component, and placeholder rows for removed entities
+			if (!DataStorage->HasColumns<FEntityTag>(Row) &&
+				!DataStorage->HasColumns<FEntityComponentTag>(Row) &&
+				!DataStorage->HasColumns<FPrefabRemovedEntityTag>(Row))
 			{
 				return true;
 			}
 
-			const RowHandle ScopeVerseRow = UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(
-				*DataStorage, UE::Editor::DataStorage::Scope::GetCurrentScope(), /*QueryRow=*/Row);
-			return UE::SceneGraphEditorUtil::CanReadValueFieldFromScope(*DataStorage, ScopeVerseRow, Row, EAccessResult::Full);
+			// A removed entity placeholder has not field representation today, use the ancestor path to decide for now
+			// This will change in the future with more explicit verse representation of entity + component fields
+			return UE::SceneGraphEditorUtil::CanReachValueFieldFromScope(
+				*DataStorage, Scope::GetCurrentScope(), Row, EAccessResult::Full);
 		});
 	Filters.Add(MakeShared<UE::Editor::Outliner::FTedsOutlinerFilter>(
 		FName(TEXT("HideVerseInaccessibleRows")),
@@ -439,10 +444,6 @@ void FEntityEditorTedsSceneOutlinerWidgetConstructor::GetExpansionStateBridge(UE
 			if (const RowHandle UIRow = FindStableUIRow(Storage, Row, false); Storage->IsRowAvailable(UIRow))
 			{
 				return Storage->HasColumns<FExpandedInUITag>(UIRow);
-			}
-			if (Storage->HasColumns<FPrefabColumn>(Row))
-			{
-				return false;
 			}
 		}
 		// Fall back to base behavior

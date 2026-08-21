@@ -21,21 +21,7 @@ class SComboBox;
 namespace UE::EntityEditor::AccessSpecifier
 {
 	/**
-	 * Combo box editing one access-specifier axis (Read or Write) across the Field rows of the
-	 * current details panel selection. Offered options are:
-	 *  - Public
-	 *  - Internal
-	 *  - Scoped
-	 *  - EpicInternal when every target's verse-path row, or one of its VersePathChildOf
-	 *    ancestors, carries FVersePathEpicInternalTag
-	 *
-	 * TODO: Only Public and EpicInternal are committable
-	 * Internal and Scoped are shown greyed with an explanatory tooltip and cannot be selected until their Field-row serialization lands. 
-	 * Disagreeing targets display "Multiple Values" a current value outside the offered set displays its name with a
-	 * warning icon.
-	 *
-	 * Writes go through ApplyAccess inside a single FScopedTransaction. Undo/redo restores TEDS
-	 * state via each value object's FactoryTransactionAnnotation.
+	 * Combo box editing one access-specifier axis (ie. Read or Construct) of a set of Field rows
 	 */
 	class SVerseFieldAccessCombo
 		: public SCompoundWidget

@@ -1169,6 +1169,61 @@ bool UE::SceneGraphEditorUtil::CanReadValueFieldFromScope(
 	return ResolveVisibleTypeFromScope(Storage, ScopeVersePathRow, ValueRow).Result >= MinAccessLevel;
 }
 
+bool UE::SceneGraphEditorUtil::CanReachValueFieldFromScope(
+	UE::Editor::DataStorage::ICoreProvider& Storage,
+	UE::Editor::DataStorage::RowHandle EditingContextRow,
+	UE::Editor::DataStorage::RowHandle ValueRow,
+	UE::Editor::DataStorage::EAccessResult MinAccessLevel)
+{
+	using namespace UE::Editor::DataStorage;
+
+	if (!SceneGraphEditorUtilLocals::AreAccessSpecifiersEnforced())
+	{
+		return true;
+	}
+
+	// The value's own field has to be readable before its pathway is worth walking.
+	const RowHandle ScopeVerseRow = ResolveEditingScopeVerseRow(Storage, EditingContextRow, /*QueryRow=*/ValueRow);
+	if (!CanReadValueFieldFromScope(Storage, ScopeVerseRow, ValueRow, MinAccessLevel))
+	{
+		return false;
+	}
+
+	IVerseAccessSpecifierProvider* Provider = GetVerseAccessSpecifierProvider();
+	const FHierarchyHandle ObjectHierarchy = Storage.FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
+	if (Provider == nullptr || !Storage.IsValidHierarchyHandle(ObjectHierarchy))
+	{
+		return true;
+	}
+
+	// The scope is resolved for each ancestor up the chain. This is because the scope an ancestor belongs to can differ
+	// from the candidate's partway up the walk in order to accomodate modes such as edit-in-place mode.
+	for (RowHandle Ancestor = Storage.GetParentRow(ObjectHierarchy, ValueRow);
+		Ancestor != InvalidRowHandle;
+		Ancestor = Storage.GetParentRow(ObjectHierarchy, Ancestor))
+	{
+		if (ResolveEditingScopeRootRow(Storage, EditingContextRow, Ancestor) == Ancestor)
+		{
+			break;
+		}
+
+		const RowHandle AncestorFieldRow = UE::EntityEditor::VerseFields::FindFieldRowForValue(Storage, Ancestor);
+		if (AncestorFieldRow == InvalidRowHandle)
+		{
+			continue;
+		}
+
+		// An ancestor only has to be visible at all to form a pathway, hence Hidden rather than MinAccessLevel.
+		const RowHandle AncestorScopeVerseRow = ResolveEditingScopeVerseRow(Storage, EditingContextRow, /*QueryRow=*/Ancestor);
+		if (Provider->CanRead(Storage, AncestorScopeVerseRow, AncestorFieldRow).Result == EAccessResult::Hidden)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 UE::Editor::DataStorage::RowHandle UE::SceneGraphEditorUtil::ResolveEditingScopeVerseRow(
 	UE::Editor::DataStorage::ICoreProvider& Storage,
 	UE::Editor::DataStorage::RowHandle EditingScopeRow,
