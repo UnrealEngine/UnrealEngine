@@ -267,8 +267,12 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = Processor, config)
 	uint8 bAutoRegisterWithProcessingPhases : 1 = true;
 
-	/** Meant as a class property, make sure to set it in subclass' constructor. Controls whether there can be multiple
-	 *  instances of a given class in a single FMassRuntimePipeline and during dependency solving. */
+	/** 
+	 *  Meant as a class property, make sure to set it in subclass' constructor. Controls whether there can be multiple
+	 *  instances of a given class in a single FMassRuntimePipeline and during dependency solving. Instances need
+	 *  distinct FNames - dependency nodes are keyed by name in that case, and an instance whose name collides is
+	 *  dropped from dependency solving and execution, with only a log warning. 
+	 */
 	uint8 bAllowMultipleInstances : 1 = false;
 
 	UPROPERTY(EditDefaultsOnly, Category = Processor, config)
@@ -288,11 +292,13 @@ protected:
 
 private:
 	/**
-	 * Gets set to true when an instance of the processor gets added to the phase processing as a "dynamic processor".
-	 * Once set it's never expected to be cleared out to `false` thus the private visibility of the member variable.
-	 * A "dynamic" processor is a one that has bAutoRegisterWithProcessingPhases == false, meaning it's not automatically
-	 * added to the processing graph. Additionally, making processors dynamic allows one to have multiple instances
-	 * of processors of the same class.
+	 * Gets set to true when an instance of the processor gets added to the phase processing as a "dynamic processor",
+	 * i.e. an instance registered with a processing phase at runtime rather than instantiated automatically due to
+	 * bAutoRegisterWithProcessingPhases. The intended production route is FPhaseCoordinator::RegisterDynamicProcessor,
+	 * which only enqueues the request; the flag flips when the pending queue is flushed. Once set it's never expected
+	 * to be cleared out to `false` thus the private visibility of the member variable.
+	 * Note that being dynamic has no bearing on how many instances of a given class can take part in dependency
+	 * solving - that's governed by bAllowMultipleInstances.
 	 * @see MarkAsDynamic()
 	 * @see IsDynamic()
 	 */

@@ -742,9 +742,9 @@ void FMassProcessorDependencySolver::BuildDependencies()
 		AllNodes[NodeIndex].ExecuteBefore.Reset();
 	}
 
-	// at this point all nodes contain:
-	// - single "original dependency" pointing at its parent group
-	// - ExecuteAfter populated with node names
+	// at this point the only "original dependencies" are the parent-group edges CreateNodes gave nested group nodes; processor nodes have none yet
+	// entries folded in from ExecuteBefore always resolve (each is the declaring node's own name);
+	// only names declared in ExecuteAfter directly may lack an existing node
 
 	// Now, for every Name in ExecuteAfter we do the following:
 	//	if Name represents a processor, add it as "original dependency"
