@@ -243,25 +243,24 @@ UENUM(meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
 enum class EPCGNodeCapabilities : uint32
 {
 	None = 0 UMETA(Hidden),
-	/** Creates actors (and/or actor components) in the world. */
-	GeneratesActorArtifacts = 1 << 0,
-	/** Creates scene-graph entities. */
-	GeneratesEntityArtifacts = 1 << 1,
+	/** Creates artifacts in the world. */
+	GeneratesArtifacts = 1 << 0,
 	/** Only functional in the editor; cannot be part of runtime generation. */
-	EditorOnly = 1 << 2,
+	EditorOnly = 1 << 1,
 	/** Requires GPU execution support. */
-	RequiresGPU = 1 << 3,
+	RequiresGPU = 1 << 2,
 	/** Executes arbitrary user code (e.g. Blueprint elements). */
-	ExecutesArbitraryCode = 1 << 4,
+	ExecutesArbitraryCode = 1 << 3,
 	/** Reads data from sources external to the PCG data flow (file IO, external imports, ...). */
-	ReadsExternalData = 1 << 5,
+	ReadsExternalData = 1 << 4,
 	/** Writes data to targets external to the PCG data flow. */
-	WritesExternalData = 1 << 6,
+	WritesExternalData = 1 << 5,
 	/** Creates or modifies assets. */
-	WritesAssets = 1 << 7,
-
-	/** Convenience mask: creates artifacts of any kind in the world/scene. */
-	GeneratesArtifacts = GeneratesActorArtifacts | GeneratesEntityArtifacts
+	WritesAssets = 1 << 6,
+	/** Reads, writes, spawns or destroys actors/actor components. */
+	AccessesActors = 1 << 7,
+	/** Reads, writes, spawns or destroys entities/entity components. */
+	AccessesEntities = 1 << 8
 };
 ENUM_CLASS_FLAGS(EPCGNodeCapabilities);
 
