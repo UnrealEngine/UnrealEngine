@@ -1979,9 +1979,11 @@ static TArray<float> GetLODScreenSizeArray(const ALandscapeProxy* InLandscapePro
 		LOD0Distribution = InLandscapeProxy->LOD0DistributionSetting * CVarLSLOD0DistributionScale->GetFloat();
 	}
 	
+	// This CVar is registered in the Renderer, which may be missing on servers.
 	static TConsoleVariableData<float>* CVarSMLODDistanceScale = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.StaticMeshLODDistanceScale"));
-	
-	float CurrentScreenSize = LOD0ScreenSize / CVarSMLODDistanceScale->GetValueOnGameThread();
+	const float SMLODDistanceScale = CVarSMLODDistanceScale ? CVarSMLODDistanceScale->GetValueOnGameThread() : 1.0f;
+
+	float CurrentScreenSize = LOD0ScreenSize / SMLODDistanceScale;
 	const float ScreenSizeMult = 1.f / FMath::Max(LOD0Distribution , 1.01f);
 
 	TArray<float> Result;
@@ -2311,13 +2313,18 @@ FBoxSphereBounds ULandscapeComponent::CalcBounds(const FTransform& LocalToWorld)
 
 static void OnStaticMeshLODDistanceScaleChanged()
 {
-	extern RENDERER_API TAutoConsoleVariable<float> CVarStaticMeshLODDistanceScale;
+	// This CVar is registered in the Renderer, which may be missing; there are no render states to dirty then anyway.
+	static const TConsoleVariableData<float>* CVarStaticMeshLODDistanceScale = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.StaticMeshLODDistanceScale"));
+	if (!CVarStaticMeshLODDistanceScale)
+	{
+		return;
+	}
 
 	static float LastValue = 1.0f;
 
-	if (LastValue != CVarStaticMeshLODDistanceScale.GetValueOnAnyThread())
+	if (LastValue != CVarStaticMeshLODDistanceScale->GetValueOnAnyThread())
 	{
-		LastValue = CVarStaticMeshLODDistanceScale.GetValueOnAnyThread();
+		LastValue = CVarStaticMeshLODDistanceScale->GetValueOnAnyThread();
 
 		for (auto* LandscapeComponent : TObjectRange<ULandscapeComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 		{
@@ -3872,6 +3879,9 @@ bool ALandscape::IsValidRenderTargetFormatWeightmap(EPixelFormat InRenderTargetF
 
 bool ALandscape::RenderMergedTextureInternal(const FTransform& InRenderAreaWorldTransform, const FBox2D& InRenderAreaExtents, const TArray<FName>& InWeightmapLayerNames, UTextureRenderTarget* OutRenderTarget)
 {
+#if UE_SERVER
+	return false;
+#else
 	// TODO: We may want a version of this function that returns a lambda that can be passed to the render thread and run
 	// there to add the pass to an existing FRDGBuilder, in case the user wants this to be a part of a render graph with
 	// other passes. In that case RenderMergedTextureInternal would just use that function.
@@ -4173,6 +4183,7 @@ bool ALandscape::RenderMergedTextureInternal(const FTransform& InRenderAreaWorld
 	});
 
 	return true;
+#endif // UE_SERVER
 }
 
 bool ALandscape::RenderHeightmap(FTransform InRenderAreaWorldTransform, FBox2D InRenderAreaExtents, UTextureRenderTarget2D* OutRenderTarget)

@@ -263,7 +263,12 @@ static FAutoConsoleVariableRef CVarLandscapePSOPrecacheMeshProxyCreationStrategy
 extern TAutoConsoleVariable<int32> CVarLandscapeShowDirty;
 #endif
 
-extern RENDERER_API TAutoConsoleVariable<float> CVarStaticMeshLODDistanceScale;
+// This CVar is registered in the Renderer, which may be missing; the neutral scale is 1.0 then.
+static float GetStaticMeshLODDistanceScale()
+{
+	static const TConsoleVariableData<float>* CVarStaticMeshLODDistanceScale = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.StaticMeshLODDistanceScale"));
+	return CVarStaticMeshLODDistanceScale ? CVarStaticMeshLODDistanceScale->GetValueOnAnyThread() : 1.0f;
+}
 
 #if !UE_BUILD_SHIPPING
 uint32 GVarDumpLandscapeLODsCurrentFrame = 0;
@@ -1548,7 +1553,7 @@ FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy(ULandscapeComponent
 	{
 		float ScreenSizeRatioDivider = FMath::Max(LOD0Distribution, 1.01f);
 		// Cancel out so that landscape is not affected by r.StaticMeshLODDistanceScale
-		float CurrentScreenSizeRatio = LOD0ScreenSize / CVarStaticMeshLODDistanceScale.GetValueOnAnyThread();
+		float CurrentScreenSizeRatio = LOD0ScreenSize / GetStaticMeshLODDistanceScale();
 
 		LODScreenRatioSquared.AddUninitialized(MaxLOD + 1);
 
@@ -4488,7 +4493,7 @@ float FLandscapeComponentSceneProxy::ComputeLODForView(const FSceneView& InView)
 	const FVector& ViewOrigin = GetLODView(InView).ViewMatrices.GetViewOrigin();
 	const FMatrix& ViewProjectionMatrix = GetLODView(InView).ViewMatrices.GetViewToClip();
 
-	float LODScale = ViewLODDistanceFactor * CVarStaticMeshLODDistanceScale.GetValueOnRenderThread();
+	float LODScale = ViewLODDistanceFactor * GetStaticMeshLODDistanceScale();
 
 	FLandscapeRenderSystem* LandscapeRenderSystem = LandscapeRenderSystems.FindChecked(LandscapeKey);
 

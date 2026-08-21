@@ -74,6 +74,9 @@ namespace UE::Landscape::Grass::Private
 
 // ----------------------------------------------------------------------------------
 
+// GPU-only passes; never dispatched on servers.
+#if !UE_SERVER
+
 BEGIN_SHADER_PARAMETER_STRUCT(FLandscapeGrassPassParameters, )
 	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
@@ -222,6 +225,8 @@ public:
 
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FLandscapeGrassWeightPS, TEXT("/Engine/Private/LandscapeGrassWeight.usf"), TEXT("PSMain"), SF_Pixel);
 
+#endif // !UE_SERVER
+
 
 // ----------------------------------------------------------------------------------
 
@@ -230,13 +235,17 @@ namespace UE::Landscape::Grass::Private
 
 void AddGrassWeightShaderTypes(FMaterialShaderTypes& InOutShaderTypes)
 {
+#if !UE_SERVER
 	InOutShaderTypes.AddShaderType<FLandscapeGrassWeightVS>();
 	InOutShaderTypes.AddShaderType<FLandscapeGrassWeightPS>();
+#endif // !UE_SERVER
 }
 
 } // namespace UE::Landscape::Grass::Private
 
 // ----------------------------------------------------------------------------------
+
+#if !UE_SERVER
 
 class FLandscapeGrassWeightMeshProcessor : public FMeshPassProcessor
 {
@@ -493,10 +502,12 @@ IPSOCollector* CreateLandscapeGrassWeightPSOCollector(ERHIFeatureLevel::Type Fea
 FRegisterPSOCollectorCreateFunction RegisterLandscapeGrassWeightPSOCollector(&CreateLandscapeGrassWeightPSOCollector, EShadingPath::Deferred, LandscapeGrassWeightMeshPassName);
 FRegisterPSOCollectorCreateFunction RegisterMobileLandscapeGrassWeightPSOCollector(&CreateLandscapeGrassWeightPSOCollector, EShadingPath::Mobile, LandscapeGrassWeightMeshPassName);
 
+#endif // !UE_SERVER
+
 
 // ----------------------------------------------------------------------------------
 
-FLandscapeGrassWeightExporter_RenderThread::FLandscapeGrassWeightExporter_RenderThread(int32 InComponentSizeVerts, int32 InSubsectionSizeQuads, int32 InNumSubsections, 
+FLandscapeGrassWeightExporter_RenderThread::FLandscapeGrassWeightExporter_RenderThread(int32 InComponentSizeVerts, int32 InSubsectionSizeQuads, int32 InNumSubsections,
 	TConstArrayView<int32> InHeightMips, UE::Landscape::Grass::EGrassWeightExporterFlags InFlags)
 	: ComponentSizeVerts(InComponentSizeVerts)
 	, SubsectionSizeQuads(InSubsectionSizeQuads)
@@ -522,6 +533,8 @@ FLandscapeGrassWeightExporter_RenderThread::~FLandscapeGrassWeightExporter_Rende
 
 void FLandscapeGrassWeightExporter_RenderThread::RenderLandscapeComponentToTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FLandscapeAsyncTextureReadback* AsyncReadbackPtr)
 {
+	// Bodies are compiled out on dedicated servers so both overloads stay defined for their cross-module callers.
+#if !UE_SERVER
 	FRDGBuilder GraphBuilder(RHICmdList);
 
 	RHI_BREADCRUMB_EVENT_STAT(RHICmdList, LandscapeGrassMaps, "LandscapeGrassMaps");
@@ -542,10 +555,12 @@ void FLandscapeGrassWeightExporter_RenderThread::RenderLandscapeComponentToTextu
 	}
 
 	GraphBuilder.Execute();
+#endif // !UE_SERVER
 }
 
 void FLandscapeGrassWeightExporter_RenderThread::RenderLandscapeComponentToTexture_RenderThread(FRDGBuilder& GraphBuilder, FRDGTextureRef OutputTexture)
 {
+#if !UE_SERVER
 	RDG_EVENT_SCOPE(GraphBuilder, "RenderLandscapeComponentToTexture");
 
 	FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(nullptr, SceneInterface, FEngineShowFlags(ESFIM_Game))
@@ -593,6 +608,7 @@ void FLandscapeGrassWeightExporter_RenderThread::RenderLandscapeComponentToTextu
 				}
 			}
 		});
+#endif // !UE_SERVER
 }
 
 TValueOrError<FIntRect /*OutputRect*/, FLandscapeGrassWeightExporter_RenderThread::EHeightmapTextureInfoError> FLandscapeGrassWeightExporter_RenderThread::GetTextureInfoForHeight(const FIntPoint& InComponentKey, int32 InMipIndex)
@@ -788,6 +804,7 @@ FLandscapeGrassWeightExporter::FLandscapeGrassWeightExporter(ALandscape* InLands
 		0.5f / ZOffset,
 		ZOffset);
 
+#if !UE_SERVER
 	if (EnumHasAnyFlags(InFlags, UE::Landscape::Grass::EGrassWeightExporterFlags::RenderImmediately))
 	{
 		UE::RenderCommandPipe::FSyncScope SyncScope;
@@ -804,6 +821,7 @@ FLandscapeGrassWeightExporter::FLandscapeGrassWeightExporter(ALandscape* InLands
 				RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 			});
 	}
+#endif // !UE_SERVER
 }
 
 bool FLandscapeGrassWeightExporter::CheckAndUpdateAsyncReadback(bool& bOutRenderCommandsQueued, const bool bInForceFinish)

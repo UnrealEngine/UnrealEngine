@@ -25,13 +25,17 @@ public class Landscape : ModuleRules
 				"ImageCore",
 				"MathCore",
 				"RHI",
-				"Renderer",
 				"Foliage",
 				"GeometryCore",
 				"TraceLog",
 				"DeveloperSettings"
 			}
 		);
+
+		if (Target.Type != TargetType.Server)
+		{
+			PrivateDependencyModuleNames.Add("Renderer");
+		}
 
 		SetupModulePhysicsSupport(Target);
 
