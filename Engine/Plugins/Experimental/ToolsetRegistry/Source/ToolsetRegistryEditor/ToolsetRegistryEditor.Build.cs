@@ -37,6 +37,7 @@ public class ToolsetRegistryEditor : ModuleRules
 			new string[]
 			{
 				"AssetRegistry",
+				"AssetTools",
 				"ClassViewer",
 				"CoreUObject",
 				"DeveloperSettings",

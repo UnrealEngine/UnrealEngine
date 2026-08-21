@@ -32,6 +32,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Modules/ModuleManager.h"
+#include "ToolsetRegistry/ToolsetLibrary.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectHash.h"
@@ -262,6 +263,11 @@ UBehaviorTree* UBehaviorTreeToolset::CreateBehaviorTree(const FDirectoryPath& Fo
 	if (FolderPath.Path.IsEmpty() || AssetName.IsEmpty())
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("CreateBehaviorTree: FolderPath and AssetName are required."));
+		return nullptr;
+	}
+
+	if (!UToolsetLibrary::ValidateAssetPath(FolderPath.Path))
+	{
 		return nullptr;
 	}
 
@@ -658,6 +664,11 @@ UBlackboardData* UBehaviorTreeToolset::CreateBlackboardData(const FDirectoryPath
 	if (FolderPath.Path.IsEmpty() || AssetName.IsEmpty())
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("CreateBlackboardData: FolderPath and AssetName are required."));
+		return nullptr;
+	}
+
+	if (!UToolsetLibrary::ValidateAssetPath(FolderPath.Path))
+	{
 		return nullptr;
 	}
 

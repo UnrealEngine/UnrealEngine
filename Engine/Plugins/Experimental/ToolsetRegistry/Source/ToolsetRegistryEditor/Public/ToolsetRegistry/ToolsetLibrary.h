@@ -163,21 +163,46 @@ public:
 	 * that filter; where none is registered there is no filtering and every class is allowed, so this
 	 * is a no-op in an unrestricted editor.
 	 *
-	 * Toolsets call this before creating, instantiating, or attaching a UClass the agent supplied, and
-	 * when listing classes back to the agent, so the agent stays within the set a user could pick by
-	 * hand and does not generate content destined to fail upload validation. UX/steering guard, NOT a
-	 * security boundary — server-side upload validation is authoritative.
-	 *
-	 * @todo Asset creation performed by toolsets should funnel through a single guarded entry point
-	 *       rather than each toolset remembering to call this. Until then, every new tool that
-	 *       creates, instantiates, or attaches a caller-supplied class has to gate itself.
-	 *
 	 * @param Class The class to test.
 	 * @return True if the class is allowed, or if no global filter is registered. Returns false without
 	 *         raising for an unusable class, so callers can use this to filter a list.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
 	static UE_API bool IsClassAllowed(const UClass* Class);
+
+	/*
+	 * Returns the root content paths for enabled plugins that have content, e.g. ["/PluginName/"].
+	 * Restricted to project-owned plugins, wherever they live on disk, unless bIncludeEngine is
+	 * true, in which case engine-owned content plugins are included too.
+	 *
+	 * @param bIncludeEngine When true, also includes content plugins loaded from the engine.
+	 * @return The virtual content root path of each in-scope plugin that has a content directory.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
+	static UE_API TArray<FString> GetPluginContentPaths(bool bIncludeEngine = false);
+
+	/*
+	 * Returns the content-browser roots at which a toolset may create a new asset in the current
+	 * project: the project's own designated root plus the content mount of every enabled plugin
+	 * that has content, including engine plugins.
+	 *
+	 * @return The valid asset-creation root paths, e.g. ["/Game/", "/MyPlugin/"].
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
+	static UE_API TArray<FString> GetValidAssetCreationRoots();
+
+	/*
+	 * Returns whether FolderPath is a legitimate place to create a new asset in the current project:
+	 * under one of GetValidAssetCreationRoots() AND passing IAssetTools::AllPassWritableFolderFilter,
+	 * the same writable-folder check the Content Browser itself enforces (e.g. a UEFN/Valkyrie project
+	 * narrows this to plugins owned by the currently open project(s)). If not, raises a script error
+	 * listing the valid roots.
+	 *
+	 * @param FolderPath The content-browser folder path to validate (e.g. "/Game/Foo").
+	 * @return True if FolderPath is valid; false if it was rejected (and a script error raised).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
+	static UE_API bool ValidateAssetPath(const FString& FolderPath);
 };
 
 #undef UE_API

@@ -16,6 +16,7 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Modules/ModuleManager.h"
 #include "Selection.h"
+#include "ToolsetRegistry/ToolsetLibrary.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GameplayCueToolset)
 
@@ -241,6 +242,11 @@ FString UGameplayCueToolset::CreateCueNotifyAsset(
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("Gameplay cue tag '%s' does not exist. Add it first with AddCueTag."), *CueTag));
+		return FString();
+	}
+
+	if (!UToolsetLibrary::ValidateAssetPath(PackagePath))
+	{
 		return FString();
 	}
 

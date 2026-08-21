@@ -707,6 +707,11 @@ UWidgetBlueprint* UUMGToolSet::CreateWidgetBlueprint(const FString& FolderPath, 
 	}
 	NormalizedPath.RemoveFromEnd(TEXT("/"));
 
+	if (!UToolsetLibrary::ValidateAssetPath(NormalizedPath))
+	{
+		return nullptr;
+	}
+
 	const FString PackagePath = NormalizedPath / AssetName;
 
 	// Do not clobber an existing asset.

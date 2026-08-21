@@ -32,6 +32,7 @@ public class TextureGraphToolset : ModuleRules
 			"TextureGraphEngine",
 			"EditorScriptingUtilities",
 			"ImageCore",
+			"ToolsetRegistryEditor",
 		});
 	}
 }

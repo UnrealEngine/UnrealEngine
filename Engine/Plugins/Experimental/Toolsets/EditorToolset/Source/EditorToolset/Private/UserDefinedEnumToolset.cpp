@@ -10,6 +10,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/EnumEditorUtils.h"
 #include "Modules/ModuleManager.h"
+#include "ToolsetRegistry/ToolsetLibrary.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/TopLevelAssetPath.h"
 
@@ -18,6 +19,11 @@ UUserDefinedEnum* UUserDefinedEnumToolset::Create(const FString& FolderPath, con
 	if (FolderPath.IsEmpty() || AssetName.IsEmpty())
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("FolderPath and AssetName must not be empty."));
+		return nullptr;
+	}
+
+	if (!UToolsetLibrary::ValidateAssetPath(FolderPath))
+	{
 		return nullptr;
 	}
 

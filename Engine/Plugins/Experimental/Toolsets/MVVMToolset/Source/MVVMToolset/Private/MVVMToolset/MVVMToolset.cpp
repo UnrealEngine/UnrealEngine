@@ -135,6 +135,11 @@ UBlueprint* UMVVMToolset::CreateViewModel(const FString& ViewModelName, const FS
 		return nullptr;
 	}
 
+	if (!UToolsetLibrary::ValidateAssetPath(PackagePath))
+	{
+		return nullptr;
+	}
+
 	const FString FullPackageName = PackagePath / ViewModelName;
 	FText PackageNameError;
 	if(!FPackageName::IsValidLongPackageName(FullPackageName, false, &PackageNameError))

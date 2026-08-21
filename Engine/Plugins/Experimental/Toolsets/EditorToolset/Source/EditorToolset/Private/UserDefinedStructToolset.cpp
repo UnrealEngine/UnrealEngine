@@ -13,6 +13,7 @@
 #include "Kismet2/StructureEditorUtils.h"
 #include "Modules/ModuleManager.h"
 #include "StructUtils/UserDefinedStruct.h"
+#include "ToolsetRegistry/ToolsetLibrary.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/TopLevelAssetPath.h"
 #include "UserDefinedStructure/UserDefinedStructEditorData.h"
@@ -23,6 +24,11 @@ UUserDefinedStruct* UUserDefinedStructToolset::Create(
 	if (FolderPath.IsEmpty() || AssetName.IsEmpty())
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("FolderPath and AssetName must not be empty."));
+		return nullptr;
+	}
+
+	if (!UToolsetLibrary::ValidateAssetPath(FolderPath))
+	{
 		return nullptr;
 	}
 

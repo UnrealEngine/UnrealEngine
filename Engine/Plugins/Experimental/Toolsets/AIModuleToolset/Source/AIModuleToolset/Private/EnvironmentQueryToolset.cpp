@@ -22,6 +22,7 @@
 #include "IAssetTools.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Modules/ModuleManager.h"
+#include "ToolsetRegistry/ToolsetLibrary.h"
 #include "UObject/UObjectHash.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EnvironmentQueryToolset)
@@ -129,6 +130,11 @@ UEnvQuery* UEnvironmentQueryToolset::CreateEnvironmentQuery(const FDirectoryPath
 	if (FolderPath.Path.IsEmpty() || AssetName.IsEmpty())
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("CreateEnvironmentQuery: FolderPath and AssetName are required."));
+		return nullptr;
+	}
+
+	if (!UToolsetLibrary::ValidateAssetPath(FolderPath.Path))
+	{
 		return nullptr;
 	}
 

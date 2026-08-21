@@ -32,6 +32,7 @@
 #include "ScopedTransaction.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "ToolsetRegistry/ToolsetLibrary.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "UObject/Class.h"
@@ -292,6 +293,11 @@ FString UDataflowAgentToolset::CreateGraph(const FString& Name, const FString& P
 	FString PackageNameToUse;
 	AssetToolsModule.Get().CreateUniqueAssetName(FullPath, FString(), PackageNameToUse, UniqueAssetName);
 	const FString PackagePath = FPackageName::GetLongPackagePath(PackageNameToUse);
+
+	if (!UToolsetLibrary::ValidateAssetPath(PackagePath))
+	{
+		return {};
+	}
 
 	UObject* NewAsset = AssetToolsModule.Get().CreateAsset(UniqueAssetName, PackagePath, UDataflow::StaticClass(), nullptr);
 	UDataflow* Graph = Cast<UDataflow>(NewAsset);
@@ -1221,6 +1227,12 @@ namespace DataflowAgentToolset
 		FString UniquePackageName;
 		FString UniqueAssetName;
 		AssetToolsModule.Get().CreateUniqueAssetName(FullPath, FString(), UniquePackageName, UniqueAssetName);
+		const FString PackagePath = FPackageName::GetLongPackagePath(UniquePackageName);
+
+		if (!UToolsetLibrary::ValidateAssetPath(PackagePath))
+		{
+			return {};
+		}
 
 		UPackage* const Package = CreatePackage(*UniquePackageName);
 		if (!Package)

@@ -26,6 +26,7 @@
 #include "Model/ModelObject.h"
 #include "Model/Mix/MixUpdateCycle.h"
 #include "ToolsetRegistry/ToolCallAsyncResultVoid.h"
+#include "ToolsetRegistry/ToolsetLibrary.h"
 #include "UObject/StrongObjectPtr.h"
 
 #include <exception>
@@ -378,6 +379,11 @@ UTextureGraph* UTextureGraphTools::CreateTextureGraph(const FString& FolderPath,
 	if (AssetName.IsEmpty())
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("CreateTextureGraph: AssetName must not be empty."));
+		return nullptr;
+	}
+
+	if (!UToolsetLibrary::ValidateAssetPath(FolderPath))
+	{
 		return nullptr;
 	}
 

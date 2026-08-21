@@ -6,6 +6,11 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "EditorAssetLibrary.h"
+#include "IAssetTools.h"
+#include "Interfaces/IPluginManager.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
 #include "Misc/AssertionMacros.h"
@@ -529,4 +534,96 @@ int32 UToolsetLibrary::GetActiveUndoCount()
 	// Entries above the redo split: total queue length minus the portion
 	// that has been undone (and is therefore sitting in the redo half).
 	return GEditor->Trans->GetQueueLength() - GEditor->Trans->GetUndoCount();
+}
+
+TArray<FString> UToolsetLibrary::GetPluginContentPaths(bool bIncludeEngine)
+{
+	TArray<FString> Paths;
+	for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetEnabledPlugins())
+	{
+		if (!Plugin->CanContainContent())
+		{
+			continue;
+		}
+		// GetLoadedFrom() classifies by origin, not by on-disk location, so plugins pulled in
+		// via AdditionalPluginDirectories still classify correctly.
+		const bool bUnderProject = Plugin->GetLoadedFrom() == EPluginLoadedFrom::Project;
+		const bool bUnderEngine = bIncludeEngine && Plugin->GetLoadedFrom() == EPluginLoadedFrom::Engine;
+		if (!bUnderProject && !bUnderEngine)
+		{
+			continue;
+		}
+		const FString Mount = Plugin->GetMountedAssetPath();
+		if (!Mount.IsEmpty())
+		{
+			Paths.Add(Mount);
+		}
+	}
+	return Paths;
+}
+
+TArray<FString> UToolsetLibrary::GetValidAssetCreationRoots()
+{
+	TArray<FString> Roots;
+	Roots.Add(FString::Printf(TEXT("/%s/"), *UEditorAssetLibrary::GetProjectRootAssetDirectory()));
+	Roots.Append(GetPluginContentPaths(/*bIncludeEngine=*/true));
+	return Roots;
+}
+
+bool UToolsetLibrary::ValidateAssetPath(const FString& FolderPath)
+{
+	// Collapse ".." segments before any root/prefix check, so a path like "/Game/../Engine/Foo"
+	// is judged by where it actually resolves rather than by its unnormalized text.
+	FString NormalizedPath = FolderPath;
+	if (!FPaths::CollapseRelativeDirectories(NormalizedPath))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("FolderPath \"%s\" contains an unresolvable \"..\"."), *FolderPath));
+		return false;
+	}
+
+	// Test fixtures mount their own sandbox paths, which GetValidAssetCreationRoots doesn't know about.
+	FString ResolvedDir;
+	if (FPackageName::TryConvertLongPackageNameToFilename(NormalizedPath, ResolvedDir) &&
+		FPaths::ConvertRelativePathToFull(ResolvedDir).StartsWith(
+			FPaths::ConvertRelativePathToFull(FPaths::AutomationTransientDir())))
+	{
+		return true;
+	}
+
+	const TArray<FString> ValidRoots = GetValidAssetCreationRoots();
+	bool bUnderValidRoot = false;
+	for (FString Root : ValidRoots)
+	{
+		if (Root.EndsWith(TEXT("/")))
+		{
+			Root.LeftChopInline(1);
+		}
+		if (NormalizedPath.Equals(Root, ESearchCase::IgnoreCase) ||
+			NormalizedPath.StartsWith(Root + TEXT("/"), ESearchCase::IgnoreCase))
+		{
+			bUnderValidRoot = true;
+			break;
+		}
+	}
+
+	if (!bUnderValidRoot)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("FolderPath \"%s\" is outside this project's valid asset roots (%s)."),
+			*NormalizedPath, *FString::Join(ValidRoots, TEXT(", "))));
+		return false;
+	}
+
+	// A UEFN/Valkyrie project narrows writability further than "under some project plugin's
+	// root" (e.g. to only the plugins owned by the currently open project(s)); this is a no-op
+	// when nothing has populated the list, which is the case for a plain .uproject.
+	if (!IAssetTools::Get().AllPassWritableFolderFilter({ NormalizedPath }))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("FolderPath \"%s\" is not writable in this project."), *NormalizedPath));
+		return false;
+	}
+
+	return true;
 }

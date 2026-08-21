@@ -5,8 +5,13 @@
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Editor/TransBuffer.h"
+#include "EditorAssetLibrary.h"
+#include "HAL/FileManager.h"
+#include "IAssetTools.h"
 #include "JsonObjectConverter.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "PropertyPermissionList.h"
 
@@ -2288,6 +2293,158 @@ void FToolsetLibrarySpec::Define()
 			TestFalse(TEXT("no could-not-set for floatField"),
 				ExceptionHandler.GetException().Contains(TEXT("could not set")));
 			TestEqual(TEXT("number applied to float"), Obj->FloatField, 3.f);
+		});
+	});
+
+	Describe(TEXT("GetValidAssetCreationRoots"), [this]()
+	{
+		It(TEXT("includes the project's designated root."), [this]()
+		{
+			const FString ExpectedRoot =
+				FString::Printf(TEXT("/%s/"), *UEditorAssetLibrary::GetProjectRootAssetDirectory());
+			TArray<FString> Roots = UToolsetLibrary::GetValidAssetCreationRoots();
+			TestTrue(FString::Printf(TEXT("contains %s"), *ExpectedRoot), Roots.Contains(ExpectedRoot));
+		});
+	});
+
+	Describe(TEXT("GetPluginContentPaths"), [this]()
+	{
+		It(TEXT("includes engine plugins only when requested."), [this]()
+		{
+			TArray<FString> ProjectOnly = UToolsetLibrary::GetPluginContentPaths(/*bIncludeEngine=*/false);
+			TArray<FString> WithEngine = UToolsetLibrary::GetPluginContentPaths(/*bIncludeEngine=*/true);
+			for (const FString& Path : ProjectOnly)
+			{
+				TestTrue(FString::Printf(TEXT("%s present with engine included"), *Path),
+					WithEngine.Contains(Path));
+			}
+			TestTrue(TEXT("engine plugins add at least one path"), WithEngine.Num() > ProjectOnly.Num());
+		});
+	});
+
+	Describe(TEXT("ValidateAssetPath"), [this]()
+	{
+		It(TEXT("accepts a path under the project's designated root."), [this]()
+		{
+			const FString Root = UEditorAssetLibrary::GetProjectRootAssetDirectory();
+			TestTrue(TEXT("accepted"),
+				UToolsetLibrary::ValidateAssetPath(FString::Printf(TEXT("/%s/SomeFolder"), *Root)));
+		});
+
+		It(TEXT("rejects a path outside every valid root and raises a script error."), [this]()
+		{
+			FToolCallExceptionHandler ExceptionHandler;
+			bool bAccepted = true;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				bAccepted = UToolsetLibrary::ValidateAssetPath(TEXT("/ThisMountDoesNotExist/Foo"));
+			});
+			TestFalse(TEXT("rejected"), bAccepted);
+			TestNotEqual(TEXT("Raised error"), *ExceptionHandler.GetException(), TEXT(""));
+		});
+
+		It(TEXT("rejects a path under a real, registered mount that is not one of the project's valid roots."),
+			[this]()
+		{
+			// Unlike "/ThisMountDoesNotExist/Foo" above, "/Engine/" is a real mount the engine
+			// resolves to a filesystem path - GetValidAssetCreationRoots deliberately excludes core
+			// Engine content (unlike Engine plugin content, which it does allow) since creating
+			// gameplay assets directly under /Engine/ isn't a normal toolset workflow, so this
+			// proves rejection isn't just "unknown mount" detection.
+			FToolCallExceptionHandler ExceptionHandler;
+			bool bAccepted = true;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				bAccepted = UToolsetLibrary::ValidateAssetPath(TEXT("/Engine/Foo"));
+			});
+			TestFalse(TEXT("rejected"), bAccepted);
+			TestNotEqual(TEXT("Raised error"), *ExceptionHandler.GetException(), TEXT(""));
+		});
+
+		It(TEXT("rejects a path that uses \"..\" to escape a valid root."), [this]()
+		{
+			// "/Game/../Engine/Foo" textually starts with the "/Game" root, but resolves to
+			// "/Engine/Foo" once ".." is collapsed - proves the root check judges the resolved
+			// path, not the unnormalized text.
+			const FString Root = UEditorAssetLibrary::GetProjectRootAssetDirectory();
+			FToolCallExceptionHandler ExceptionHandler;
+			bool bAccepted = true;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				bAccepted = UToolsetLibrary::ValidateAssetPath(
+					FString::Printf(TEXT("/%s/../Engine/Foo"), *Root));
+			});
+			TestFalse(TEXT("rejected"), bAccepted);
+			TestNotEqual(TEXT("Raised error"), *ExceptionHandler.GetException(), TEXT(""));
+		});
+
+		It(TEXT("accepts a path under a content-bearing engine plugin's mount."), [this]()
+		{
+			TArray<FString> ProjectOnly = UToolsetLibrary::GetPluginContentPaths(/*bIncludeEngine=*/false);
+			TArray<FString> WithEngine = UToolsetLibrary::GetPluginContentPaths(/*bIncludeEngine=*/true);
+			FString EnginePluginRoot;
+			for (const FString& Path : WithEngine)
+			{
+				if (!ProjectOnly.Contains(Path))
+				{
+					EnginePluginRoot = Path;
+					break;
+				}
+			}
+			if (!TestFalse(TEXT("found an engine-only plugin content path"), EnginePluginRoot.IsEmpty()))
+			{
+				return;
+			}
+			TestTrue(TEXT("accepted"),
+				UToolsetLibrary::ValidateAssetPath(FString::Printf(TEXT("%sFoo"), *EnginePluginRoot)));
+		});
+
+		It(TEXT("accepts a path under an ad hoc mount backed by the automation transient directory."),
+			[this]()
+		{
+			// Regression guard: gating this on GIsAutomationTesting instead would accept every
+			// path while any test runs, making the rejection test above impossible to write.
+			const FString MountPoint = TEXT("/ToolsetLibraryValidateAssetPathTest/");
+			const FString MountDir =
+				FPaths::AutomationTransientDir() / TEXT("ToolsetLibraryValidateAssetPathTest");
+			IFileManager::Get().MakeDirectory(*MountDir, /*Tree=*/true);
+			FPackageName::RegisterMountPoint(MountPoint, MountDir);
+			ON_SCOPE_EXIT
+			{
+				FPackageName::UnRegisterMountPoint(MountPoint, MountDir);
+				IFileManager::Get().DeleteDirectory(*MountDir, /*RequireExists=*/false, /*Tree=*/true);
+			};
+			TestTrue(TEXT("accepted"),
+				UToolsetLibrary::ValidateAssetPath(MountPoint.LeftChop(1) / TEXT("Foo")));
+		});
+
+		It(TEXT("rejects a path under a valid root when the writable-folder permission list denies it."),
+			[this]()
+		{
+			// UEFN/Valkyrie projects narrow writability via IAssetTools's writable-folder list to less
+			// than "any plugin under the project's Plugins/ dir"; this proves ValidateAssetPath actually
+			// consults that list rather than only the root/mount check.
+			const FString Root = UEditorAssetLibrary::GetProjectRootAssetDirectory();
+			const FString FolderPath = FString::Printf(TEXT("/%s/WritableFolderFilterTest"), *Root);
+			TestTrue(TEXT("accepted before the deny-list entry exists"),
+				UToolsetLibrary::ValidateAssetPath(FolderPath));
+
+			TSharedRef<FPathPermissionList>& WritableFolders = IAssetTools::Get().GetWritableFolderPermissionList();
+			const FName TestOwner = TEXT("ToolsetLibraryValidateAssetPathWritableFolderTest");
+			WritableFolders->AddDenyListItem(TestOwner, FolderPath);
+			ON_SCOPE_EXIT
+			{
+				WritableFolders->UnregisterOwner(TestOwner);
+			};
+
+			FToolCallExceptionHandler ExceptionHandler;
+			bool bAccepted = true;
+			ExceptionHandler.CaptureErrorsIn([&]()
+			{
+				bAccepted = UToolsetLibrary::ValidateAssetPath(FolderPath);
+			});
+			TestFalse(TEXT("rejected"), bAccepted);
+			TestNotEqual(TEXT("Raised error"), *ExceptionHandler.GetException(), TEXT(""));
 		});
 	});
 }
