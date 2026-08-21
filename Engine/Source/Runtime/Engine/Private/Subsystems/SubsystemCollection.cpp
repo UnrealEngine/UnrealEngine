@@ -296,7 +296,7 @@ FSubsystemCollectionBase::~FSubsystemCollectionBase()
 	if (Outer != nullptr && GUObjectArray.ObjectToIndex(Outer) == INDEX_NONE)
 	{
 		// BaseType is always native; the owner's class may be a BP class this purge already destroyed.
-		UE_LOGF(LogSubsystemCollection, Warning,
+		UE_LOGF(LogSubsystemCollection, Log,
 			"A %ls collection was garbage collected without being deinitialized, so its subsystems will not receive Deinitialize. Its owner needs to deinitialize the collection during its own shutdown.",
 			*GetNameSafe(BaseType));
 
