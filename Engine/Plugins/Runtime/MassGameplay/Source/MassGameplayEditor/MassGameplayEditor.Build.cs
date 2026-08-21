@@ -41,6 +41,8 @@ namespace UnrealBuildTool.Rules
 
 			PrivateDependencyModuleNames.AddRange(
 			new string[] {
+				"MassCommon",
+				"MassGameplayDebug",
 				"RenderCore",
 				"GraphEditor",
 				"KismetWidgets",

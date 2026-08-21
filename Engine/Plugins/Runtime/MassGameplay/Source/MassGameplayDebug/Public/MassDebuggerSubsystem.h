@@ -6,6 +6,7 @@
 #include "MassSubsystemBase.h"
 #include "Mass/ExternalSubsystemTraits.h"
 #include "Misc/MTTransactionallySafeAccessDetector.h"
+#include "Misc/NotNull.h"
 #include "MassSystem.h"
 #include "MassDebuggerSubsystem.generated.h"
 
@@ -93,6 +94,17 @@ protected:
 	//~ USubsystem END
 
 	UE_API void OnEntitySelected(const FMassEntityManager& EntityManager, const FMassEntityHandle EntityHandle);
+
+#if WITH_EDITORONLY_DATA
+	/** Binds DebugVisualizer and VisualizationComponent together so the two never drift apart. */
+	UE_API void SetDebugVisualizer(TNotNull<AMassDebugVisualizer*> InDebugVisualizer);
+#endif // WITH_EDITORONLY_DATA
+
+	void ClearDebugVisualizer()
+	{
+		DebugVisualizer = nullptr;
+		VisualizationComponent = nullptr;
+	}
 
 	TArray<FShapeDesc> Shapes[static_cast<uint8>(EMassEntityDebugShape::MAX)];
 

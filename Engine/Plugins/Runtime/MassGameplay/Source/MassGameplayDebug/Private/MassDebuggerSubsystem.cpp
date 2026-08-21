@@ -27,6 +27,7 @@ void UMassDebuggerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 void UMassDebuggerSubsystem::Deinitialize()
 {
 	FMassDebugger::OnEntitySelectedDelegate.Remove(OnEntitySelectedHandle);
+	ClearDebugVisualizer();
 	Super::Deinitialize();
 }
 
@@ -80,14 +81,28 @@ void UMassDebuggerSubsystem::AppendSelectedEntityInfo(const FString& Info)
 	SelectedEntityDetails += Info;
 }
 
+#if WITH_EDITORONLY_DATA
+void UMassDebuggerSubsystem::SetDebugVisualizer(TNotNull<AMassDebugVisualizer*> InDebugVisualizer)
+{
+	DebugVisualizer = InDebugVisualizer;
+	VisualizationComponent = &InDebugVisualizer->GetDebugVisComponent();
+}
+#endif // WITH_EDITORONLY_DATA
+
 UMassDebugVisualizationComponent* UMassDebuggerSubsystem::GetVisualizationComponent()
 {
 #if WITH_EDITORONLY_DATA
+	// The visualizer actor can get destroyed from under us by editor level operations; drop the stale cache.
+	if (DebugVisualizer && !IsValid(DebugVisualizer))
+	{
+		ClearDebugVisualizer();
+	}
+
 	if (VisualizationComponent == nullptr)
 	{
 		if (!ensureMsgf(DebugVisualizer == nullptr, TEXT("If we do have a DebugVisualizer but don't have VisualizationComponent then something's wrong")))
 		{
-			VisualizationComponent = &DebugVisualizer->GetDebugVisComponent();
+			SetDebugVisualizer(DebugVisualizer);
 		}
 		else
 		{
@@ -95,8 +110,8 @@ UMassDebugVisualizationComponent* UMassDebuggerSubsystem::GetVisualizationCompon
 			if (World != nullptr
 				&& !World->bIsTearingDown)
 			{
-				const AMassDebugVisualizer& VisualizerActor = GetOrSpawnDebugVisualizer(*World);
-				VisualizationComponent = &VisualizerActor.GetDebugVisComponent();
+				// Sets VisualizationComponent as a side effect via SetDebugVisualizer.
+				GetOrSpawnDebugVisualizer(*World);
 			}
 		}
 	}
@@ -108,25 +123,37 @@ UMassDebugVisualizationComponent* UMassDebuggerSubsystem::GetVisualizationCompon
 #if WITH_EDITORONLY_DATA
 AMassDebugVisualizer& UMassDebuggerSubsystem::GetOrSpawnDebugVisualizer(UWorld& InWorld)
 {
+	// The visualizer actor can get destroyed from under us by editor level operations; drop the stale cache.
+	if (DebugVisualizer && !IsValid(DebugVisualizer))
+	{
+		ClearDebugVisualizer();
+	}
+
 	if (DebugVisualizer)
 	{
 		return *DebugVisualizer;
 	}
 
 	// see if there is one already and we've missed it somehow
-	for (const TActorIterator<AMassDebugVisualizer> It(&InWorld); It;)
+	for (TActorIterator<AMassDebugVisualizer> It(&InWorld); It; ++It)
 	{
-		DebugVisualizer = *It;
-		return *DebugVisualizer;
+		if (It->GetLevel() == InWorld.PersistentLevel)
+		{
+			SetDebugVisualizer(*It);
+			return *DebugVisualizer;
+		}
 	}
 
 	FActorSpawnParameters SpawnInfo;
 	SpawnInfo.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	// The helper actor is created on demand and only once per world so we can allow it to spawn during construction script.
 	SpawnInfo.bAllowDuringConstructionScript = true;
-	DebugVisualizer = InWorld.SpawnActor<AMassDebugVisualizer>(SpawnInfo);
-	check(DebugVisualizer);
-	VisualizationComponent = &DebugVisualizer->GetDebugVisComponent();
+	// The current level can be a streamed-in level owned by a different world (e.g. a level instance being edited).
+	// Spawn into the persistent level instead: caching an actor from such a level would keep the foreign world alive after discard.
+	SpawnInfo.OverrideLevel = InWorld.PersistentLevel;
+	AMassDebugVisualizer* SpawnedVisualizer = InWorld.SpawnActor<AMassDebugVisualizer>(SpawnInfo);
+	check(SpawnedVisualizer);
+	SetDebugVisualizer(SpawnedVisualizer);
 
 	return *DebugVisualizer;
 }
