@@ -82,8 +82,7 @@ namespace UE::Mass::Test
 			} \
 			else \
 			{ \
-				/* deliberately not passing InExpression: a side-effecting or racing condition must not be evaluated a second time */ \
-				ensureAlwaysMsgf(false, TEXT("%hs"), *FUtf8String::Printf(InFormat, ##__VA_ARGS__)); \
+				ensureAlwaysMsgf(false && (InExpression), TEXT("%hs"), *FUtf8String::Printf(InFormat, ##__VA_ARGS__)); \
 			} \
 		return false; \
 		} ()))
