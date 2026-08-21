@@ -3,7 +3,6 @@
 #pragma once
 
 #include "UObject/Object.h"
-#include "UObject/TopLevelAssetPath.h"
 
 #define UE_API CONTENTBROWSERASSETDATASOURCE_API
 
