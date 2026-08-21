@@ -278,8 +278,8 @@ bool FUObjectTrace::OutputObjectSpec(UObjectBase* Object, EUObjectTraceFlags Opt
 	constexpr bool bTraceResourceSize = true;
 	if (bTraceResourceSize)
 	{
-		// Exclusive Estimated (System/Video) Memory Size
-		FResourceSizeEx ResourceSize(EResourceSizeMode::Exclusive);
+		// Exclusive Estimated (System/Video) Memory Size, as well as UObject serialized memory
+		FResourceSizeEx ResourceSize(EResourceSizeMode::EstimatedObject);
 		Obj->GetResourceSizeEx(ResourceSize);
 		SIZE_T SystemMemoryBytes = ResourceSize.GetDedicatedSystemMemoryBytes() + ResourceSize.GetUnknownMemoryBytes();
 		SIZE_T VideoMemoryBytes = ResourceSize.GetDedicatedVideoMemoryBytes();
@@ -305,7 +305,7 @@ bool FUObjectTrace::OutputObjectSpec(UObjectBase* Object, EUObjectTraceFlags Opt
 
 	if (bTraceTotalResourceSize)
 	{
-		// Total Estimated (System/Video) Memory Size
+		// Total Estimated (System/Video) Memory Size, including nested subobjects
 		FResourceSizeEx TotalResourceSize(EResourceSizeMode::EstimatedTotal);
 		Obj->GetResourceSizeEx(TotalResourceSize);
 		SIZE_T SystemMemoryBytes = TotalResourceSize.GetDedicatedSystemMemoryBytes() + TotalResourceSize.GetUnknownMemoryBytes();

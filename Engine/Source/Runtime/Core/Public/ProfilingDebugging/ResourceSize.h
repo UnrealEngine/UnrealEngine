@@ -18,6 +18,8 @@ namespace EResourceSizeMode
 	{
 		/** Only include memory used by non-UObject resources that are directly owned by this UObject. This is used to show memory actually used at runtime */
 		Exclusive,
+		/** Include exclusive resources and UObject serialized memory for this object, but does not recursive into child UObjects. */
+		EstimatedObject,
 		/** Include exclusive resources and UObject serialized memory for this and all child UObjects, but not memory for external referenced assets or editor only members. This is used in the editor to estimate maximum required memory */
 		EstimatedTotal,
 	};

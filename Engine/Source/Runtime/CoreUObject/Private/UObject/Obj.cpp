@@ -2774,22 +2774,27 @@ void UObject::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>
 
 void UObject::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 {
-	if (CumulativeResourceSize.GetResourceSizeMode() == EResourceSizeMode::EstimatedTotal)
+	if (CumulativeResourceSize.GetResourceSizeMode() == EResourceSizeMode::EstimatedTotal ||
+		CumulativeResourceSize.GetResourceSizeMode() == EResourceSizeMode::EstimatedObject)
 	{
-		// Include this object's serialize size, and recursively call on direct subobjects
+		// Include this object's serialize size
 		FArchiveCountMem MemoryCount(this, true);
 		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(MemoryCount.GetMax());
 
-		TArray<UObject*> SubObjects;
-		GetObjectsWithOuter(this, SubObjects, EGetObjectsFlags::None);
-
-		for (UObject* SubObject : SubObjects)
+		if (CumulativeResourceSize.GetResourceSizeMode() == EResourceSizeMode::EstimatedTotal)
 		{
-#if WITH_EDITOR
-			if (!SubObject->IsEditorOnly() && (SubObject->NeedsLoadForClient() || SubObject->NeedsLoadForServer()))
-#endif // WITH_EDITOR
+			// Also recurse into all subobjects
+			TArray<UObject*> SubObjects;
+			GetObjectsWithOuter(this, SubObjects, EGetObjectsFlags::None);
+
+			for (UObject* SubObject : SubObjects)
 			{
-				SubObject->GetResourceSizeEx(CumulativeResourceSize);
+#if WITH_EDITOR
+				if (!SubObject->IsEditorOnly() && (SubObject->NeedsLoadForClient() || SubObject->NeedsLoadForServer()))
+#endif // WITH_EDITOR
+				{
+					SubObject->GetResourceSizeEx(CumulativeResourceSize);
+				}
 			}
 		}
 	}
@@ -5516,7 +5521,7 @@ bool StaticExec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 							{
 								FArchiveCountMem Count(Object);
 
-								// Get the 'old-style' resource size and the truer resource size
+								// Get the recursive resource size including subobjects, and the exclusive resource size
 								const SIZE_T ResourceSize = It->GetResourceSizeBytes(EResourceSizeMode::EstimatedTotal);
 								const SIZE_T TrueResourceSize = It->GetResourceSizeBytes(EResourceSizeMode::Exclusive);
 								
