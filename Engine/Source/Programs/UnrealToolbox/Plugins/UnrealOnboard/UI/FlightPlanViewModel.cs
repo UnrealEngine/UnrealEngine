@@ -1,0 +1,87 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+
+namespace UnrealToolbox.Plugins.UnrealOnboard;
+
+/// <summary>
+/// View-model for the flight-plan form. It owns the journey's configuration data — one <see cref="ILeg"/> section per
+/// leg the package declares, each resolved to its registered leg type (D-LC-9). Each section is a leg's own
+/// contribution; the flight plan composes them, gates Confirm on their validity, and on confirm freezes them into the
+/// journey's shared <see cref="IFlightPlanContext"/> via <see cref="ILeg.SeedContext"/>.
+/// It is standalone: it queues the journey on the coordinator directly and raises <see cref="Confirmed"/> /
+/// <see cref="CloseRequested"/> so its host window can close (and open the journey window) — it holds no reference
+/// to the settings page.
+/// </summary>
+partial class FlightPlanViewModel : ObservableObject, IDisposable
+{
+	readonly IUnrealOnboardCoordinator _coordinator;
+
+	public string Identifier { get; }
+
+	/// <summary>The resolved package being planned; its read-only summary renders per package type via DataTemplate.</summary>
+	public TravelPackage? Package { get; }
+
+	/// <summary>One section per leg the package declares, in declaration order — each the declaring entry paired with the
+	/// leg instance it resolved to: the journey's configuration the user edits and the flight plan owns, and the legs the
+	/// confirmed journey runs.</summary>
+	public IReadOnlyList<ResolvedLeg> Legs { get; }
+
+	/// <summary>Confirm is allowed once every section holds enough to run.</summary>
+	public bool CanConfirm => Legs.Count > 0 && Legs.All(leg => leg.Instance.IsValid);
+
+	/// <summary>Raised when the user confirms — carries the queued journey so the host opens its window (D-A-14).</summary>
+	public event Action<Journey>? Confirmed;
+
+	/// <summary>Raised when the user cancels — the host closes the flight-plan window.</summary>
+	public event Action? CloseRequested;
+
+	public FlightPlanViewModel(IUnrealOnboardCoordinator coordinator, string identifier, TravelPackage? package, IReadOnlyList<ResolvedLeg> legs)
+	{
+		_coordinator = coordinator;
+		Identifier = identifier;
+		Package = package;
+		Legs = legs;
+		foreach (ResolvedLeg leg in Legs)
+		{
+			leg.Instance.PropertyChanged += OnLegChanged;
+		}
+	}
+
+	// Re-evaluate whether Confirm is allowed on any change a section raises, over listening for IsValid's name alone:
+	// any of a section's fields can move its validity, and the notification itself is the only part ILeg enforces.
+	void OnLegChanged(object? sender, PropertyChangedEventArgs e) => OnPropertyChanged(nameof(CanConfirm));
+
+	// Confirm builds the journey from the form, queues it on the coordinator, and hands it back so the host opens
+	// its window (D-A-14). Guarded on CanConfirm/Package so an invalid or unresolved plan cannot run.
+	public void Confirm()
+	{
+		if (!CanConfirm || Package == null)
+		{
+			return;
+		}
+
+		// Freeze the flight-plan config at confirm: each section writes its confirmed input into the journey's shared
+		// store, which the legs read back as they run (D-LC-9), leaving the form itself live and editable.
+		FlightPlanContext context = new FlightPlanContext();
+		foreach (ResolvedLeg leg in Legs)
+		{
+			leg.Instance.SeedContext(context);
+		}
+
+		Journey journey = new Journey(Guid.NewGuid().ToString("N"), Identifier, Package, context, Legs);
+		_coordinator.Enqueue(journey);
+		Confirmed?.Invoke(journey);
+	}
+
+	public void Cancel() => CloseRequested?.Invoke();
+
+	public void Dispose()
+	{
+		foreach (ResolvedLeg leg in Legs)
+		{
+			leg.Instance.PropertyChanged -= OnLegChanged;
+		}
+	}
+}

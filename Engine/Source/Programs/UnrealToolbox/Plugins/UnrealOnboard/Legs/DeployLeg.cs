@@ -1,0 +1,313 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System.Collections.ObjectModel;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using EpicGames.Core;
+using EpicGames.Perforce;
+using Microsoft.Extensions.Logging;
+
+namespace UnrealToolbox.Plugins.UnrealOnboard;
+
+/// <summary>
+/// The deploy leg type — one class carrying both halves of the leg (D-LC-9): the flight-plan form section the user
+/// edits (the Perforce connection <see cref="Port"/>/<see cref="User"/>/<see cref="Client"/> and the workspace
+/// <see cref="Root"/>, chosen by path or by picking one of this machine's Perforce workspaces, which fills both
+/// <see cref="Root"/> and <see cref="Client"/>), and the <see cref="ILeg"/> executor that runs deploy.exe. One
+/// instance per flight-plan session, so a session's edits never leak into the next.
+/// <para>
+/// The form fields are seeded at construction: the tool identity (<see cref="ToolId"/>/
+/// <see cref="PinnedDeploymentId"/>) from the plugin's persisted, editable setting (D-STM-2), the Perforce connection
+/// from the ambient Perforce environment, which returns null for an unset variable. Unset stays null; we never fall
+/// back to a fabricated default (the OS username, p4's default port) the user didn't choose.
+/// </para>
+/// <para>
+/// The two halves meet at the flight plan's context: <see cref="SeedContext"/> writes the confirmed connection at
+/// confirm, and <see cref="ExecuteAsync"/> reads it back from there — so a run uses what the user confirmed, not
+/// whatever the (still live, still editable) form holds when the journey reaches this leg.
+/// </para>
+/// </summary>
+[LegType("deploy")]
+sealed partial class DeployLeg : ObservableObject, ILeg
+{
+	/// <summary>How long the workspace-loading skeleton is held, so a fast query doesn't flicker it on and off.</summary>
+	const int WorkspaceLoadingFloorMs = 400;
+
+	/// <summary>The context key carrying the confirmed Perforce server address (<c>P4PORT</c>).</summary>
+	internal const string PortKey = "deploy.p4.port";
+
+	/// <summary>The context key carrying the confirmed Perforce user (<c>P4USER</c>).</summary>
+	internal const string UserKey = "deploy.p4.user";
+
+	/// <summary>The context key carrying the confirmed Perforce client/workspace name (<c>P4CLIENT</c>).</summary>
+	internal const string ClientKey = "deploy.p4.client";
+
+	/// <summary>The context key carrying the confirmed workspace root directory.</summary>
+	internal const string RootKey = "deploy.p4.root";
+
+	/// <summary>The tool's entry binary — this leg's knowledge, not the generic Horde tool service's (D-LC-4).</summary>
+	const string DeployExecutable = "deploy.exe";
+
+	readonly IP4WorkspaceProvider _workspaceProvider;
+	readonly IHordeToolService _toolService;
+	readonly IProcessRunner _processRunner;
+	readonly ILogger<DeployLeg> _logger;
+	bool _workspacesRequested;
+
+	// Unset = null (genuinely undefined until provided, or seeded from the ambient P4 environment); the field
+	// hint lives in the view's placeholder, not the data.
+	[ObservableProperty]
+	string? _port;
+
+	[ObservableProperty]
+	string? _user;
+
+	[ObservableProperty]
+	string? _client;
+
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(IsValid))]
+	string? _root;
+
+	/// <summary>
+	/// The Horde tool id to run, seeded from the persisted setting. Platform/variant is baked into the id (Horde has no
+	/// separate variant axis), so this is the whole tool identity alongside <see cref="PinnedDeploymentId"/>.
+	/// </summary>
+	[ObservableProperty]
+	string _toolId;
+
+	/// <summary>The pinned Horde deployment id, or null for the latest deployment.</summary>
+	[ObservableProperty]
+	string? _pinnedDeploymentId;
+
+	/// <summary>Which workspace-root input is active: 0 = Path, 1 = Workspace.</summary>
+	[ObservableProperty]
+	int _workspaceTabIndex;
+
+	/// <summary>This machine's Perforce workspaces (empty until the query resolves, or if it found none).</summary>
+	public ObservableCollection<P4Workspace> Workspaces { get; } = new ObservableCollection<P4Workspace>();
+
+	public bool HasWorkspaces => Workspaces.Count > 0;
+
+	// True while the (real) Perforce workspace query is in flight — drives the loading skeleton, suppresses the
+	// "no workspaces" copy so it can't flash before the list resolves, and holds the manual refresh to one query.
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(ShowWorkspaceSkeleton))]
+	[NotifyPropertyChangedFor(nameof(ShowNoWorkspaces))]
+	[NotifyPropertyChangedFor(nameof(CanRefreshWorkspaces))]
+	[NotifyCanExecuteChangedFor(nameof(RefreshWorkspacesCommand))]
+	bool _isLoadingWorkspaces;
+
+	public bool ShowWorkspaceSkeleton => IsLoadingWorkspaces;
+
+	// The "no workspaces" copy shows only once the query has resolved to an empty list — never mid-load.
+	public bool ShowNoWorkspaces => !HasWorkspaces && !IsLoadingWorkspaces;
+
+	/// <summary>Whether a workspace query can start — one at a time; disables the refresh button while one runs.</summary>
+	public bool CanRefreshWorkspaces => !IsLoadingWorkspaces;
+
+	[ObservableProperty]
+	P4Workspace? _selectedWorkspace;
+
+	public DeployLeg(
+		IP4WorkspaceProvider workspaceProvider,
+		JsonConfig<UnrealOnboardSettings> store,
+		IPerforceEnvironment environment,
+		IHordeToolService toolService,
+		IProcessRunner processRunner,
+		ILogger<DeployLeg> logger)
+	{
+		_workspaceProvider = workspaceProvider;
+		_toolService = toolService;
+		_processRunner = processRunner;
+		_logger = logger;
+
+		UnrealOnboardSettings settings = store.Current;
+		_toolId = settings.DeployToolId;
+		_pinnedDeploymentId = settings.DeployToolPinnedDeploymentId;
+		_port = environment.GetValue("P4PORT");
+		_user = environment.GetValue("P4USER");
+		_client = environment.GetValue("P4CLIENT");
+	}
+
+#pragma warning disable CA1822 // Avalonia and registration consumers read this label from the DeployLeg instance.
+	/// <summary>Short label for this leg's form section.</summary>
+	public string Title => "Deploy";
+#pragma warning restore CA1822
+
+	internal void LogFolderPickerFailure(Exception ex)
+		=> _logger.LogWarning(ex, "Unable to open the workspace root folder picker.");
+
+	/// <summary>Whether the section holds enough to run — gates the flight plan's Confirm.</summary>
+	public bool IsValid => !string.IsNullOrWhiteSpace(Root);
+
+	/// <summary>
+	/// Writes the confirmed Perforce connection into the flight plan's shared store, under this leg type's own keys
+	/// (<see cref="PortKey"/>/<see cref="UserKey"/>/<see cref="ClientKey"/>/<see cref="RootKey"/>). Called once, at
+	/// flight-plan confirm. A null field clears its key, so an unset value reads back unset rather than as an empty
+	/// string. The tool identity is not seeded — <see cref="ExecuteAsync"/> resolves it from the declaring entry's own
+	/// config, falling back to the persisted setting (D-STM-2 as amended by D-LC-9).
+	/// </summary>
+	public void SeedContext(IFlightPlanContext context)
+	{
+		context.Set(PortKey, Port);
+		context.Set(UserKey, User);
+		context.Set(ClientKey, Client);
+		context.Set(RootKey, Root);
+	}
+
+	/// <inheritdoc/>
+	public async Task<LegResult> ExecuteAsync(JsonNode? config, DirectoryReference journeyDir, TravelPackage package, IFlightPlanContext context, IOutputWriter output, CancellationToken ct)
+	{
+		(string toolId, string? pinnedDeploymentId) = ResolveToolIdentity(config);
+		ResolvedTool tool = await _toolService.ResolveAsync(toolId, pinnedDeploymentId, ct);
+		FileReference deployExe = FileReference.Combine(tool.Directory, DeployExecutable);
+
+		// Stage the deploy ticket from the journey's package (leg-owned input staging, REQ-TP-8).
+		FileReference ticket = JourneyPaths.Ticket(journeyDir);
+		await FileReference.WriteAllTextAsync(ticket, package.RawJson, ct);
+		IReadOnlyList<string> arguments = BuildArguments(context, ticket);
+
+		await using IAwaitableProcessHandle handle = _processRunner.Start(new ContainedLaunch(deployExe.FullName, arguments)
+		{
+			// Tagged stdout/stderr flows straight through to the journey's output writer (job-object teardown on cancel).
+			// One target for both streams: the line already carries its source tag, so the writer keeps the distinction.
+			Output = new SplitOutputBlock(output.Write, output.Write),
+		});
+
+		try
+		{
+			int exitCode = await handle.WaitForExitAsync(ct);
+			return exitCode == 0 ? LegResult.Completed : LegResult.Failed;
+		}
+		catch (OperationCanceledException)
+		{
+			return LegResult.Cancelled;   // disposing the handle (kill-tree) happens as we leave the using
+		}
+	}
+
+	// deploy.exe command line (deploy.py's --key=value form). The ticket is the journey's copied boarding pass; the
+	// connection comes from the context SeedContext filled at confirm, an unset value contributing no flag at all.
+	static IReadOnlyList<string> BuildArguments(IFlightPlanContext context, FileReference ticket)
+	{
+		List<string> args = new List<string> { $"--ticket={ticket.FullName}" };
+		Add(args, "root", context.Get<string>(RootKey));
+		Add(args, "port", context.Get<string>(PortKey));
+		Add(args, "user", context.Get<string>(UserKey));
+		Add(args, "client", context.Get<string>(ClientKey));
+		return args;
+
+		static void Add(List<string> args, string name, string? value)
+		{
+			if (!string.IsNullOrWhiteSpace(value))
+			{
+				args.Add($"--{name}={value}");
+			}
+		}
+	}
+
+	/// <summary>
+	/// The tool identity a run uses: the declaring entry's own config first, falling back to the persisted setting
+	/// <see cref="ToolId"/>/<see cref="PinnedDeploymentId"/> carry (D-STM-2 as amended by D-LC-9), so a package can name
+	/// the tool it needs without a separate requirement type. The two keys fall back independently — a config naming
+	/// only one keeps the setting's value for the other.
+	/// <para>
+	/// The declared shape is <c>{ "toolId": "deploy-tool-windows", "pinnedDeploymentId": "&lt;deployment&gt;" }</c>,
+	/// read with the plugin's shared <see cref="UnrealOnboardJson.Options"/> so it follows the same camelCase,
+	/// case-insensitive convention as the rest of the plugin's JSON. A key that is absent, null, or blank is unset and
+	/// takes the setting's value, as does a key the shape does not recognise — a package with no opinion about the tool
+	/// declares nothing, which is the ordinary path, not an error. What is logged and declares nothing is a config that
+	/// is not a JSON object, or that gives a recognised key a wrong-typed value.
+	/// </para>
+	/// </summary>
+	internal (string ToolId, string? PinnedDeploymentId) ResolveToolIdentity(JsonNode? config)
+	{
+		DeclaredToolIdentity? declared;
+		try
+		{
+			declared = config.Deserialize<DeclaredToolIdentity>(UnrealOnboardJson.Options);
+		}
+		catch (JsonException ex)
+		{
+			// Hand-authored package data: a config the reader rejects — not an object, or a recognised key with a
+			// wrong-typed value — degrades to the configured tool rather than failing the run, and is logged so the
+			// authoring mistake stays visible.
+			_logger.LogWarning(ex, "The deploy leg's declared config is not a tool identity; using the configured deploy tool.");
+			declared = null;
+		}
+
+		return (
+			string.IsNullOrWhiteSpace(declared?.ToolId) ? ToolId : declared.ToolId,
+			string.IsNullOrWhiteSpace(declared?.PinnedDeploymentId) ? PinnedDeploymentId : declared.PinnedDeploymentId);
+	}
+
+	// Enumerate Perforce workspaces lazily — only when the Workspace picker is first shown, not on every open.
+	partial void OnWorkspaceTabIndexChanged(int value)
+	{
+		if (value == 1 && !_workspacesRequested)
+		{
+			_workspacesRequested = true;
+			_ = LoadWorkspacesAsync();
+		}
+	}
+
+	/// <summary>
+	/// Re-queries this machine's workspaces on demand, so a workspace created or changed elsewhere while the form is
+	/// open shows up without reopening it. Runs the same query as the lazy first load, and is deliberately not subject
+	/// to that load's once-only guard — the guard exists to keep the automatic load from re-firing on every glance at
+	/// the tab, not to limit the user to one query.
+	/// </summary>
+	[RelayCommand(CanExecute = nameof(CanRefreshWorkspaces))]
+	void RefreshWorkspaces()
+	{
+		// Re-checked here because ICommand.Execute runs regardless of CanExecute: the attribute disables the button,
+		// this keeps a programmatic call from starting a second concurrent query.
+		if (CanRefreshWorkspaces)
+		{
+			_ = LoadWorkspacesAsync();
+		}
+	}
+
+	// Picking a workspace fills both the root and the client name (the client *is* that workspace).
+	partial void OnSelectedWorkspaceChanged(P4Workspace? value)
+	{
+		if (value != null)
+		{
+			Root = value.Root;
+			Client = value.Name;
+		}
+	}
+
+	async Task LoadWorkspacesAsync()
+	{
+		long started = Environment.TickCount64;
+		IsLoadingWorkspaces = true;
+		try
+		{
+			IReadOnlyList<P4Workspace> workspaces = await _workspaceProvider.GetWorkspacesAsync(CancellationToken.None);
+			Workspaces.Clear();
+			foreach (P4Workspace workspace in workspaces)
+			{
+				Workspaces.Add(workspace);
+			}
+			OnPropertyChanged(nameof(HasWorkspaces));
+			OnPropertyChanged(nameof(ShowNoWorkspaces));
+
+			long remaining = WorkspaceLoadingFloorMs - (Environment.TickCount64 - started);
+			if (remaining > 0)
+			{
+				await Task.Delay((int)remaining);
+			}
+		}
+		finally
+		{
+			IsLoadingWorkspaces = false;
+		}
+	}
+
+	/// <summary>The tool identity a package's declared leg config may carry — this leg type's own payload shape, which
+	/// no generic code reads (D-LC-9). Both keys are optional; an omitted one keeps the persisted setting's value.</summary>
+	sealed record DeclaredToolIdentity(string? ToolId, string? PinnedDeploymentId);
+}

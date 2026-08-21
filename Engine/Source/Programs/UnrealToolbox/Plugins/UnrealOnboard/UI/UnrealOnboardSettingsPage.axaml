@@ -1,0 +1,169 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:local="using:UnrealToolbox.Plugins.UnrealOnboard"
+             xmlns:ui="using:FluentAvalonia.UI.Controls"
+             mc:Ignorable="d" d:DesignWidth="900" d:DesignHeight="640"
+             x:Class="UnrealToolbox.Plugins.UnrealOnboard.UnrealOnboardSettingsPage"
+             x:DataType="local:UnrealOnboardViewModel"
+             Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
+
+  <!-- Plugin theme tokens (Uc* brushes) merged at the page root so they resolve for the page itself and every
+       descendant view, independent of tree position. -->
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceInclude Source="/Plugins/UnrealOnboard/Theme/UnrealOnboardTheme.axaml"/>
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </UserControl.Resources>
+
+  <!-- Host base control styles (.Card, .SettingHeader, …) shared with the sibling plugins, plus this plugin's
+       own state-driven styles (journey state, favorite, output lines). -->
+  <UserControl.Styles>
+    <StyleInclude Source="/Styles.axaml"/>
+    <StyleInclude Source="/Plugins/UnrealOnboard/Theme/UnrealOnboardStyles.axaml"/>
+  </UserControl.Styles>
+
+  <!-- The one place type→view mappings live, resolved implicitly by type for the catalog cards, the flight-plan
+       summary, and the flight-plan leg sections. Generic views name no concrete package/leg type; each new type
+       adds one entry here. -->
+  <UserControl.DataTemplates>
+    <!-- Per-package-type card detail (catalog card) — a boarding pass shows its target stream. -->
+    <DataTemplate DataType="local:BoardingPassPresentation">
+      <StackPanel Orientation="Horizontal" Spacing="5">
+        <ui:FASymbolIcon Symbol="Globe" FontSize="11" VerticalAlignment="Center"
+                         Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+        <TextBlock Text="{Binding Stream}" FontSize="11" FontFamily="Cascadia Mono,Consolas,monospace"
+                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+      </StackPanel>
+    </DataTemplate>
+
+    <!-- Per-package-type master-detail view (catalog detail pane) — a boarding pass shows its drive disk-space. -->
+    <DataTemplate DataType="local:BoardingPassDetail">
+      <local:BoardingPassDiskView/>
+    </DataTemplate>
+
+    <!-- Settings category sections (stacked on a category page), each resolved by type. -->
+    <DataTemplate DataType="local:P4SourceSettingsViewModel">
+      <local:P4SourceSettingsView/>
+    </DataTemplate>
+    <DataTemplate DataType="local:FileSourceSettingsViewModel">
+      <local:FileSourceSettingsView/>
+    </DataTemplate>
+    <DataTemplate DataType="local:DeployToolSettingsViewModel">
+      <local:DeployToolSettingsView/>
+    </DataTemplate>
+    <DataTemplate DataType="local:ToolsViewModel">
+      <local:ToolsView/>
+    </DataTemplate>
+  </UserControl.DataTemplates>
+
+  <Grid DragDrop.AllowDrop="True">
+
+    <Grid ColumnDefinitions="210,*">
+
+      <!-- Sidebar: the "Unreal Onboard" header + the main sections with icons. Lives in its own column, so the
+           header never consumes vertical space in the main view. -->
+      <Border Grid.Column="0" Background="{DynamicResource LayerFillColorDefaultBrush}"
+              BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="0 0 1 0">
+        <DockPanel Margin="12 16">
+          <TextBlock DockPanel.Dock="Top" Text="Unreal Onboard" FontSize="18" FontWeight="SemiBold"
+                     Margin="8 0 0 16"/>
+          <ListBox SelectedIndex="{Binding SurfaceIndex}" Background="Transparent" VerticalAlignment="Top">
+            <ListBox.Styles>
+              <Style Selector="ListBoxItem">
+                <Setter Property="Padding" Value="10 8"/>
+                <Setter Property="Margin" Value="0 1"/>
+                <Setter Property="CornerRadius" Value="4"/>
+              </Style>
+            </ListBox.Styles>
+            <ListBoxItem>
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <ui:FASymbolIcon Symbol="Library" FontSize="16" VerticalAlignment="Center"/>
+                <TextBlock Text="Catalog" VerticalAlignment="Center"/>
+              </StackPanel>
+            </ListBoxItem>
+            <ListBoxItem>
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <ui:FASymbolIcon Symbol="Send" FontSize="16" VerticalAlignment="Center"/>
+                <TextBlock Text="Journeys" VerticalAlignment="Center"/>
+              </StackPanel>
+            </ListBoxItem>
+            <ListBoxItem>
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <ui:FASymbolIcon Symbol="Settings" FontSize="16" VerticalAlignment="Center"/>
+                <TextBlock Text="Settings" VerticalAlignment="Center"/>
+              </StackPanel>
+            </ListBoxItem>
+          </ListBox>
+        </DockPanel>
+      </Border>
+
+      <!-- Main view: a persistent breadcrumb labelling the current page/level, over the transitioning content host. -->
+      <DockPanel Grid.Column="1" Margin="24 16">
+
+        <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding Breadcrumbs}" Margin="0 0 0 16">
+          <ItemsControl.Styles>
+            <Style Selector="Button.crumb">
+              <Setter Property="Background" Value="Transparent"/>
+              <Setter Property="BorderThickness" Value="0"/>
+              <Setter Property="Padding" Value="0"/>
+              <Setter Property="MinHeight" Value="0"/>
+              <Setter Property="Cursor" Value="Hand"/>
+            </Style>
+            <Style Selector="Button.crumb:pointerover /template/ ContentPresenter">
+              <Setter Property="Background" Value="Transparent"/>
+            </Style>
+          </ItemsControl.Styles>
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="local:BreadcrumbViewModel">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="›" FontSize="22" Margin="8 0" IsVisible="{Binding !IsFirst}"
+                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+                <Button Classes="crumb" IsVisible="{Binding IsLink}" Command="{Binding Command}"
+                        CommandParameter="{Binding Parameter}">
+                  <TextBlock Text="{Binding Title}" FontSize="22"
+                             Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                </Button>
+                <TextBlock Text="{Binding Title}" FontSize="22" FontWeight="SemiBold" IsVisible="{Binding !IsLink}"
+                           VerticalAlignment="Center"/>
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <Carousel SelectedIndex="{Binding SurfaceIndex}">
+          <Carousel.PageTransition>
+            <PageSlide Duration="0:0:0.15" Orientation="Horizontal"/>
+          </Carousel.PageTransition>
+          <local:CatalogView DataContext="{Binding Catalog}"/>
+          <local:JourneysView DataContext="{Binding Journeys}"/>
+          <local:SettingsView DataContext="{Binding Settings}"/>
+        </Carousel>
+
+      </DockPanel>
+
+    </Grid>
+
+    <!-- Drop target overlay — fades in while a .json boarding pass is dragged over the page.
+         Non-hit-testable so it never intercepts the drag/drop events handled on the root. -->
+    <Border Classes="dropOverlay" Classes.open="{Binding IsDropTargetActive}" IsHitTestVisible="False" Background="{DynamicResource UcDropOverlayBrush}">
+      <Border Margin="24" CornerRadius="8" BorderThickness="2"
+              BorderBrush="{DynamicResource AccentFillColorDefaultBrush}" Background="{DynamicResource UcDropTargetFillBrush}">
+        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
+          <TextBlock Text="⤓" FontSize="44" HorizontalAlignment="Center" Foreground="{DynamicResource UcDropTargetForegroundBrush}"/>
+          <TextBlock Text="Drop to add a boarding pass" FontSize="18" FontWeight="SemiBold"
+                     Foreground="{DynamicResource UcDropTargetForegroundBrush}" HorizontalAlignment="Center"/>
+          <TextBlock Text="JSON boarding-pass file" FontSize="12" HorizontalAlignment="Center" Foreground="{DynamicResource UcDropTargetForegroundSecondaryBrush}"/>
+        </StackPanel>
+      </Border>
+    </Border>
+
+  </Grid>
+</UserControl>

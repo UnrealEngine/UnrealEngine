@@ -12,11 +12,13 @@ using FluentAvalonia.Styling;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
+using Unreal.Avalonia;
 using UnrealToolbox.Plugins.Artifacts;
 using UnrealToolbox.Plugins.GitHubMarketplace;
 using UnrealToolbox.Plugins.HordeAgent;
 using UnrealToolbox.Plugins.HordeProxy;
 using UnrealToolbox.Plugins.Tools;
+using UnrealToolbox.Plugins.UnrealOnboard;
 
 namespace UnrealToolbox
 {
@@ -135,6 +137,13 @@ namespace UnrealToolbox
 			serviceCollection.AddSingleton<ToolsPlugin>();
 			serviceCollection.AddSingleton<IToolboxPlugin>(sp => sp.GetRequiredService<ToolsPlugin>());
 
+			// UnrealOnboard uses an extension method rather than a direct AddSingleton call because it
+			// registers inner domain components (sources, executors, runner) alongside the plugin itself.
+			// Registering those here would expose plugin-specific types in this file. The extension method
+			// pattern is the intended approach for any plugin with inner DI components; the direct
+			// AddSingleton form used above is the existing convention for simpler plugins.
+			serviceCollection.AddUnrealOnboardPlugin();
+
 			if (runtimeFeatures.GitHubMarketplaceEnabled)
 			{
 				serviceCollection.AddSingleton(deployConfig.Current.GitHubMarketplace);
@@ -200,15 +209,49 @@ namespace UnrealToolbox
 				return;
 			}
 
-			if (theme == AppTheme.System)
+			App? toolboxApp = app as App;
+			SettingsWindow? settingsWindow = toolboxApp?._settingsWindow;
+			bool reopenSettings = false;
+			if (settingsWindow != null && settingsWindow.OwnedWindows.Count == 0)
 			{
-				faTheme.PreferSystemTheme = true;
-				app.RequestedThemeVariant = ThemeVariant.Default;
+				reopenSettings = true;
+				settingsWindow.Close();
+			}
+
+			UnrealTheme? unrealTheme = app.Styles.OfType<UnrealTheme>().FirstOrDefault();
+			if (theme == AppTheme.Unreal)
+			{
+				faTheme.PreferSystemTheme = false;
+				faTheme.PreferUserAccentColor = false;
+				app.RequestedThemeVariant = ThemeVariant.Dark;
+				if (unrealTheme == null)
+				{
+					app.Styles.Add(new UnrealTheme());
+				}
 			}
 			else
 			{
-				faTheme.PreferSystemTheme = false;
-				app.RequestedThemeVariant = theme == AppTheme.Dark ? ThemeVariant.Dark : ThemeVariant.Light;
+				if (unrealTheme != null)
+				{
+					app.Styles.Remove(unrealTheme);
+				}
+				faTheme.PreferUserAccentColor = true;
+
+				if (theme == AppTheme.System)
+				{
+					faTheme.PreferSystemTheme = true;
+					app.RequestedThemeVariant = ThemeVariant.Default;
+				}
+				else
+				{
+					faTheme.PreferSystemTheme = false;
+					app.RequestedThemeVariant = theme == AppTheme.Dark ? ThemeVariant.Dark : ThemeVariant.Light;
+				}
+			}
+
+			if (reopenSettings && toolboxApp != null)
+			{
+				toolboxApp.OpenToolboxPageMainThread(ToolboxPage.GeneralSettings);
 			}
 		}
 
@@ -671,8 +714,8 @@ namespace UnrealToolbox
 				_settingsWindow.Closed += SettingsWindow_Closed;
 			}
 
-			_settingsWindow.ShowPage(page);
 			Program.BringWindowToFront(_settingsWindow);
+			_settingsWindow.ShowPage(page);
 
 			if (page == ToolboxPage.Tools)
 			{

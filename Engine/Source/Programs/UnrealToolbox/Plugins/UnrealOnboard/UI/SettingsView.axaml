@@ -1,0 +1,67 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:local="using:UnrealToolbox.Plugins.UnrealOnboard"
+             xmlns:ui="using:FluentAvalonia.UI.Controls"
+             mc:Ignorable="d" d:DesignWidth="700" d:DesignHeight="420"
+             x:Class="UnrealToolbox.Plugins.UnrealOnboard.SettingsView"
+             x:DataType="local:SettingsPageViewModel">
+
+  <UserControl.Styles>
+    <!-- A Win11-style settings row: a full-width clickable card with a hover highlight. -->
+    <Style Selector="Button.settingsRow">
+      <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="6"/>
+      <Setter Property="Padding" Value="14"/>
+    </Style>
+    <Style Selector="Button.settingsRow:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorSecondaryBrush}"/>
+    </Style>
+  </UserControl.Styles>
+
+  <Panel>
+
+    <!-- Landing: the category list (icon · title · description · chevron), Win11 "System" style. -->
+    <ScrollViewer IsVisible="{Binding IsAtRoot}">
+      <ItemsControl ItemsSource="{Binding Categories}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="local:SettingsCategoryViewModel">
+            <Button Classes="settingsRow" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                    Margin="0 0 0 8"
+                    Command="{Binding $parent[ItemsControl].((local:SettingsPageViewModel)DataContext).OpenCategoryCommand}"
+                    CommandParameter="{Binding}">
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <ui:FASymbolIcon Grid.Column="0" Symbol="{Binding Icon}" FontSize="20"
+                                 VerticalAlignment="Center" Margin="0 0 14 0"/>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                  <TextBlock Text="{Binding Title}" FontWeight="SemiBold"/>
+                  <TextBlock Text="{Binding Description}" FontSize="12"
+                             Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                </StackPanel>
+                <TextBlock Grid.Column="2" Text="›" FontSize="18" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+              </Grid>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+
+    <!-- Category page: the category's sections stacked as cards (no inner sidebar). -->
+    <ScrollViewer IsVisible="{Binding !IsAtRoot}">
+      <ItemsControl ItemsSource="{Binding ActiveCategory.Sections}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Border Classes="Card" Padding="16" Margin="0 0 0 12">
+              <ContentControl Content="{Binding}"/>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+
+  </Panel>
+</UserControl>

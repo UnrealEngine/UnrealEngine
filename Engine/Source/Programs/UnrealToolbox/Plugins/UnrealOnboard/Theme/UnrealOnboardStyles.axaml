@@ -1,0 +1,105 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <!-- State-driven appearance for the plugin, expressed as Avalonia classes. View-models expose semantic state
+       (IsRunning/IsFavorite/IsError); the colour is chosen here from host theme brushes via {DynamicResource},
+       so everything follows the host light/dark variant. -->
+
+  <!-- Journey state: host semantic status brushes. -->
+  <Style Selector="TextBlock.jstate.running">
+    <Setter Property="Foreground" Value="{DynamicResource AccentFillColorDefaultBrush}"/>
+  </Style>
+  <Style Selector="TextBlock.jstate.completed">
+    <Setter Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}"/>
+  </Style>
+  <Style Selector="TextBlock.jstate.failed">
+    <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}"/>
+  </Style>
+  <Style Selector="TextBlock.jstate.idle">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}"/>
+  </Style>
+
+  <!-- Journey output console lines: stdout is normal text, stderr is the host critical colour. -->
+  <Style Selector="TextBlock.outputline">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+  </Style>
+  <Style Selector="TextBlock.outputline.stderr">
+    <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}"/>
+  </Style>
+
+  <!-- Favorite heart: outline when not favorited, filled with the brand red when favorited. -->
+  <Style Selector="Path.heart">
+    <Setter Property="Fill" Value="Transparent"/>
+    <Setter Property="StrokeThickness" Value="2.5"/>
+  </Style>
+  <Style Selector="Path.heart.favorited">
+    <Setter Property="Fill" Value="{DynamicResource UcFavoriteBrush}"/>
+    <Setter Property="StrokeThickness" Value="0"/>
+  </Style>
+
+  <!-- Catalog card grid: each card is centered in its ListBoxItem with even padding, so the host selection
+       highlight reads as a rounded box evenly around the card. The item margin is the inter-card spacing. -->
+  <Style Selector="ListBox.cards > ListBoxItem">
+    <Setter Property="Margin" Value="0 0 12 12"/>
+    <Setter Property="Padding" Value="5"/>
+    <Setter Property="CornerRadius" Value="12"/>
+  </Style>
+
+  <!-- Resize grips: a thin full-length divider line with a centered grab symbol (two short horizontal bars).
+       The whole splitter is the (transparent) grab area; the symbol sits on an opaque plate that hides the line
+       behind it. Line + bars turn accent on hover. -->
+  <!-- Resize handle: a minimal accent pill centered in the (transparent) grab area. -->
+  <Style Selector="GridSplitter">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Panel Background="{TemplateBinding Background}">
+          <Border Width="4" Height="40" CornerRadius="2" HorizontalAlignment="Center" VerticalAlignment="Center"
+                  Background="{DynamicResource AccentFillColorDefaultBrush}"/>
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+
+  <!-- Modal overlay (flight plan): fade the scrim and scale the dialog in/out. Closed = transparent and
+       non-interactive, so a fully-faded overlay never intercepts input; the .open class drives the open state. -->
+  <Style Selector="Border.modalOverlay">
+    <Setter Property="Opacity" Value="0"/>
+    <Setter Property="IsHitTestVisible" Value="False"/>
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.15"/>
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Border.modalOverlay.open">
+    <Setter Property="Opacity" Value="1"/>
+    <Setter Property="IsHitTestVisible" Value="True"/>
+  </Style>
+  <Style Selector="Border.modalOverlay &gt; Border.modalContent">
+    <Setter Property="RenderTransformOrigin" Value="50%,50%"/>
+    <Setter Property="RenderTransform" Value="scale(0.96)"/>
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.15"/>
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Border.modalOverlay.open &gt; Border.modalContent">
+    <Setter Property="RenderTransform" Value="scale(1)"/>
+  </Style>
+
+  <!-- Drop-target overlay: a simple fade in/out (kept non-hit-testable in the view). -->
+  <Style Selector="Border.dropOverlay">
+    <Setter Property="Opacity" Value="0"/>
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.15"/>
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Border.dropOverlay.open">
+    <Setter Property="Opacity" Value="1"/>
+  </Style>
+
+</Styles>

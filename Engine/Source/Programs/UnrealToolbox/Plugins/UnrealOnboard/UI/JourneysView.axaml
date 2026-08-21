@@ -1,0 +1,111 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:local="using:UnrealToolbox.Plugins.UnrealOnboard"
+             mc:Ignorable="d" d:DesignWidth="760" d:DesignHeight="480"
+             x:Class="UnrealToolbox.Plugins.UnrealOnboard.JourneysView"
+             x:DataType="local:JourneysViewModel">
+
+  <!-- Detail surface, resolved by row type (mirrors the output-line by-type pattern). A live/full row shows the full
+       output detail; an on-disk-only summary shows its recorded metadata (no output loaded for it here). -->
+  <UserControl.DataTemplates>
+    <DataTemplate DataType="local:JourneyViewModel">
+      <local:JourneyDetailView/>
+    </DataTemplate>
+    <DataTemplate DataType="local:JourneySummaryViewModel">
+      <StackPanel Margin="4" Spacing="8" VerticalAlignment="Top">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center"/>
+          <TextBlock Text="{Binding StateText}" Classes="jstate"
+                     Classes.running="{Binding IsRunning}" Classes.completed="{Binding IsCompleted}"
+                     Classes.failed="{Binding IsFailed}" Classes.idle="{Binding IsIdle}" VerticalAlignment="Center"/>
+        </StackPanel>
+        <TextBlock Text="{Binding TimeText}" FontSize="12" IsVisible="{Binding HasTime}"
+                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+        <!-- On-open reconstruction failed (record/package data missing/corrupt since the scan): a clear message, not a crash. -->
+        <TextBlock Text="{Binding ReconstructionError}" IsVisible="{Binding HasReconstructionError}"
+                   TextWrapping="Wrap" Foreground="{DynamicResource SystemFillColorCriticalBrush}"/>
+      </StackPanel>
+    </DataTemplate>
+  </UserControl.DataTemplates>
+
+  <Grid>
+
+    <!-- Master / detail -->
+    <Grid IsVisible="{Binding HasJourneys}" ColumnDefinitions="260,*">
+
+      <!-- List -->
+      <Border Grid.Column="0" Margin="0 0 8 0" Padding="4"
+              BorderThickness="1" CornerRadius="6"
+              BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+              Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+        <ListBox ItemsSource="{Binding Items}" SelectedItem="{Binding SelectedJourney}" Background="Transparent">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="local:JourneyRowViewModel">
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <TextBlock Grid.Column="0" Text="{Binding Glyph}" Classes="jstate"
+                           Classes.running="{Binding IsRunning}" Classes.completed="{Binding IsCompleted}"
+                           Classes.failed="{Binding IsFailed}" Classes.idle="{Binding IsIdle}"
+                           Margin="0 0 8 0" VerticalAlignment="Center"/>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock Text="{Binding TimeText}" FontSize="11" IsVisible="{Binding HasTime}"
+                             Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+                </StackPanel>
+                <TextBlock Grid.Column="2" Text="{Binding StateText}" FontSize="11" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Border>
+
+      <!-- Detail: selected journey's output (shared with the pop-out window) -->
+      <Border Grid.Column="1" Padding="12"
+              BorderThickness="1" CornerRadius="6"
+              BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+              Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+        <Grid RowDefinitions="Auto,*">
+          <Button Grid.Row="0" Content="Open in window ⧉" HorizontalAlignment="Right" Margin="0 0 0 8"
+                  IsVisible="{Binding CanOpenSelectedInWindow}" Command="{Binding OpenSelectedInWindow}"/>
+          <TransitioningContentControl Grid.Row="1" Content="{Binding SelectedJourney}">
+            <TransitioningContentControl.PageTransition>
+              <CrossFade Duration="0:0:0.15"/>
+            </TransitioningContentControl.PageTransition>
+          </TransitioningContentControl>
+        </Grid>
+      </Border>
+    </Grid>
+
+    <!-- Loading skeleton: placeholder rows in the list column while the on-disk history scan runs. -->
+    <Border IsVisible="{Binding ShowListSkeleton}" Width="260" HorizontalAlignment="Left" VerticalAlignment="Stretch"
+            Margin="0 0 8 0" Padding="4" BorderThickness="1" CornerRadius="6"
+            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+      <ItemsControl ItemsSource="{Binding SkeletonSlots}" VerticalAlignment="Top">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Grid ColumnDefinitions="Auto,*,Auto" Margin="4 7">
+              <local:Skeleton Grid.Column="0" Width="12" Height="12" CornerRadius="6" Margin="0 0 8 0"/>
+              <local:Skeleton Grid.Column="1" Height="12" Width="120" HorizontalAlignment="Left" CornerRadius="3"/>
+              <local:Skeleton Grid.Column="2" Width="40" Height="10" CornerRadius="3"/>
+            </Grid>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </Border>
+
+    <!-- Empty state (FTUE) -->
+    <StackPanel IsVisible="{Binding ShowEmptyState}" Spacing="6"
+                HorizontalAlignment="Center" VerticalAlignment="Center">
+      <TextBlock Text="No journeys yet." FontSize="16" HorizontalAlignment="Center"/>
+      <TextBlock Text="Configure a boarding pass to start one." HorizontalAlignment="Center"
+                 Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+      <Button Content="Open journeys location 🗁" Command="{Binding OpenJourneysLocation}"
+              HorizontalAlignment="Center" Margin="0 6 0 0"
+              ToolTip.Tip="Reveal the journeys folder in Explorer"/>
+    </StackPanel>
+
+  </Grid>
+</UserControl>

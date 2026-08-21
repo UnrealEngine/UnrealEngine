@@ -1,0 +1,101 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:local="using:UnrealToolbox.Plugins.UnrealOnboard"
+             mc:Ignorable="d" d:DesignWidth="520" d:DesignHeight="400"
+             x:Class="UnrealToolbox.Plugins.UnrealOnboard.JourneyDetailView"
+             x:DataType="local:JourneyViewModel">
+
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceInclude Source="/Plugins/UnrealOnboard/Theme/UnrealOnboardTheme.axaml"/>
+      </ResourceDictionary.MergedDictionaries>
+      <local:AvatarPaletteConverter x:Key="AvatarPaletteConverter"/>
+    </ResourceDictionary>
+  </UserControl.Resources>
+
+  <!-- Journey-state + output-line state styles, so this view colours correctly when hosted standalone in the
+       host window (previously supplied by JourneyWindow). -->
+  <UserControl.Styles>
+    <StyleInclude Source="/Plugins/UnrealOnboard/Theme/UnrealOnboardStyles.axaml"/>
+  </UserControl.Styles>
+
+  <!-- Output-line views, resolved by type. Default is the raw stdout/stderr-coloured line; a leg/output-type can
+       add a specialized subtype + its own template here for richer rendering (e.g. a richer structured-log viewer). -->
+  <UserControl.DataTemplates>
+    <DataTemplate DataType="local:RawOutputLineViewModel">
+      <Grid ColumnDefinitions="56,*">
+        <TextBlock Grid.Column="0" Text="{Binding SourceText}" Classes="outputline" Classes.stderr="{Binding IsError}"
+                   FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12"/>
+        <TextBlock Grid.Column="1" Text="{Binding Text}" Classes="outputline" Classes.stderr="{Binding IsError}" TextWrapping="Wrap"
+                   FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12"/>
+      </Grid>
+    </DataTemplate>
+  </UserControl.DataTemplates>
+
+  <Grid RowDefinitions="Auto,*">
+
+    <!-- Header: the travel package's avatar + label (rendered as the catalog does), its status, and the run
+         start/duration; the log/cancel actions dock right. -->
+    <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Margin="0 0 0 8">
+
+      <!-- Package avatar: initials over the identifier's stable palette brush (shared catalog presentation). -->
+      <Border Grid.Column="0" Width="40" Height="40" CornerRadius="6" VerticalAlignment="Center" Margin="0 0 12 0">
+        <Border.Background>
+          <MultiBinding Converter="{StaticResource AvatarPaletteConverter}">
+            <Binding Path="AvatarPaletteIndex"/>
+            <Binding Path="$parent[UserControl]"/>
+          </MultiBinding>
+        </Border.Background>
+        <!-- White initials read by contrast on the saturated identicon colour (a fixed identity colour), so this
+             literal stays and does not follow the light/dark variant. -->
+        <TextBlock Text="{Binding Initials}" Foreground="White" FontWeight="Bold" FontSize="14"
+                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+
+      <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center"
+                     TextTrimming="CharacterEllipsis"/>
+          <TextBlock Text="{Binding StateText}" Classes="jstate"
+                     Classes.running="{Binding IsRunning}" Classes.completed="{Binding IsCompleted}"
+                     Classes.failed="{Binding IsFailed}" Classes.idle="{Binding IsIdle}" VerticalAlignment="Center"/>
+        </StackPanel>
+        <!-- Run start + duration; each hides when its value is unknown (a running journey has no duration yet). -->
+        <StackPanel Orientation="Horizontal" Spacing="12">
+          <TextBlock Text="{Binding TimeText, StringFormat='Started {0}'}" FontSize="12" IsVisible="{Binding HasTime}"
+                     Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+          <TextBlock Text="{Binding DurationText, StringFormat='Took {0}'}" FontSize="12" IsVisible="{Binding HasDuration}"
+                     Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+        </StackPanel>
+      </StackPanel>
+
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+        <Button Content="Open log location 🗁" Command="{Binding OpenLogLocation}"
+                IsEnabled="{Binding CanOpenLog}"
+                ToolTip.Tip="Reveal this journey's log folder in Explorer"/>
+        <Button Content="Cancel" IsVisible="{Binding CanCancel}" Command="{Binding Cancel}"/>
+      </StackPanel>
+    </Grid>
+
+    <Border Grid.Row="1" CornerRadius="4" Padding="8" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+      <Grid>
+        <ScrollViewer>
+          <ItemsControl ItemsSource="{Binding Lines}"/>
+        </ScrollViewer>
+
+        <!-- Loading skeleton: placeholder console lines while the journey is starting, before output streams in. -->
+        <StackPanel IsVisible="{Binding ShowOutputSkeleton}" Spacing="7" VerticalAlignment="Top">
+          <local:Skeleton Height="10" Width="320" HorizontalAlignment="Left" CornerRadius="3"/>
+          <local:Skeleton Height="10" Width="260" HorizontalAlignment="Left" CornerRadius="3"/>
+          <local:Skeleton Height="10" Width="380" HorizontalAlignment="Left" CornerRadius="3"/>
+          <local:Skeleton Height="10" Width="200" HorizontalAlignment="Left" CornerRadius="3"/>
+          <local:Skeleton Height="10" Width="300" HorizontalAlignment="Left" CornerRadius="3"/>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+  </Grid>
+</UserControl>

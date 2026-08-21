@@ -1,0 +1,23 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:local="using:UnrealToolbox.Plugins.UnrealOnboard"
+             mc:Ignorable="d" d:DesignWidth="700" d:DesignHeight="220"
+             x:Class="UnrealToolbox.Plugins.UnrealOnboard.DeployToolSettingsView"
+             x:DataType="local:DeployToolSettingsViewModel">
+
+  <StackPanel Spacing="8">
+    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14"/>
+    <TextBlock Text="The Horde tool the deploy runs. The platform/variant is part of the id (e.g. deploy-tool-windows)."
+               Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+
+    <TextBlock Text="Tool id" FontWeight="SemiBold" Margin="0 4 0 0"/>
+    <TextBox Text="{Binding ToolId}" PlaceholderText="deploy-tool-windows"/>
+
+    <TextBlock Text="Pinned deployment" FontWeight="SemiBold" Margin="0 8 0 0"/>
+    <TextBlock Text="Leave empty to always use the latest deployment; set a deployment id to pin a specific version."
+               Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+    <TextBox Text="{Binding PinnedDeploymentId}" PlaceholderText="Latest"/>
+  </StackPanel>
+</UserControl>

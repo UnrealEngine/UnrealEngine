@@ -1,0 +1,401 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:local="using:UnrealToolbox.Plugins.UnrealOnboard"
+             mc:Ignorable="d" d:DesignWidth="820" d:DesignHeight="560"
+             x:Class="UnrealToolbox.Plugins.UnrealOnboard.CatalogView"
+             x:DataType="local:CatalogViewModel">
+
+  <UserControl.Styles>
+    <!-- Browse list row, replicating the host Tools list-view ToolCard using shared host brushes. -->
+    <Style Selector="Border.BoardingPassRow">
+      <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="6"/>
+    </Style>
+    <!-- Selection is a single affordance: an evenly-padded elevated background on the row. The item is retemplated to a
+         bare presenter so the FluentAvalonia selection pill and default selected fill don't stack on top of it. -->
+    <Style Selector="ListBox.rows > ListBoxItem">
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="Margin" Value="0"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <ContentPresenter Name="PART_ContentPresenter"
+                            Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalContentAlignment="Stretch"
+                            Background="Transparent"/>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="ListBox.rows > ListBoxItem:pointerover Border.BoardingPassRow">
+      <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorSecondaryBrush}"/>
+    </Style>
+    <Style Selector="ListBox.rows > ListBoxItem:selected Border.BoardingPassRow">
+      <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorSecondaryBrush}"/>
+    </Style>
+  </UserControl.Styles>
+
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceInclude Source="/Plugins/UnrealOnboard/Theme/UnrealOnboardTheme.axaml"/>
+      </ResourceDictionary.MergedDictionaries>
+      <local:AvatarPaletteConverter x:Key="AvatarPaletteConverter"/>
+    <!-- One card, reused by the Discover carousels and the Browse grid. The card grows with its description
+         between MinHeight and MaxHeight; the description is the flex row and Onboard docks to the bottom. -->
+    <DataTemplate x:Key="BoardingPassCard" x:DataType="local:CatalogEntryViewModel">
+      <Border Width="224" MinHeight="236" MaxHeight="300" CornerRadius="8" BorderThickness="1" ClipToBounds="True"
+              local:CardHydration.Enabled="True"
+              BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+              Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+        <Grid RowDefinitions="92,*">
+
+          <!-- Hero image (placeholder: gradient banner; real image slots into the Image source).
+               The "Featured" tag overlays the bottom-right of the hero. -->
+          <Panel Grid.Row="0">
+            <Border Background="{DynamicResource UcHeroPlaceholderBrush}"/>
+            <Image Source="{Binding HeroImage}" Stretch="UniformToFill"/>
+            <TextBlock Text="🖼" FontSize="26" Opacity="0.4" HorizontalAlignment="Center" VerticalAlignment="Center"
+                       IsVisible="{Binding !HasHeroImage}"/>
+            <Border IsVisible="{Binding IsFeatured}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0 0 6 6"
+                    Padding="6 2" CornerRadius="4" Background="{DynamicResource AccentFillColorDefaultBrush}">
+              <TextBlock Text="★ Featured" FontSize="11" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}"/>
+            </Border>
+          </Panel>
+
+          <!-- Content: title row, per-type detail, description (fills), tags, then the bottom-aligned Onboard button -->
+          <Grid Grid.Row="1" Margin="12" RowDefinitions="Auto,Auto,*,Auto,Auto">
+
+            <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto">
+              <TextBlock Grid.Column="0" Text="{Binding Identifier}" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center"/>
+              <Button Grid.Column="1" Command="{Binding ToggleFavorite}" Background="Transparent" BorderThickness="0"
+                      Padding="2" Margin="0 0 8 0" VerticalAlignment="Center" ToolTip.Tip="Favorite">
+                <Viewbox Width="16" Height="16">
+                  <Path StrokeJoin="Round" Classes="heart" Classes.favorited="{Binding IsFavorite}"
+                        Stroke="{DynamicResource UcFavoriteBrush}"
+                        Data="M12,21.35 l-1.45,-1.32 C5.4,15.36 2,12.28 2,8.5 2,5.42 4.42,3 7.5,3 c1.74,0 3.41,0.81 4.5,2.09 C13.09,3.81 14.76,3 16.5,3 19.58,3 22,5.42 22,8.5 c0,3.78 -3.4,6.86 -8.55,11.54 L12,21.35 Z"/>
+                </Viewbox>
+              </Button>
+              <Border Grid.Column="2" Padding="6 2" CornerRadius="4" VerticalAlignment="Center"
+                      Background="{DynamicResource CardBackgroundFillColorSecondaryBrush}">
+                <TextBlock Text="{Binding SourceTag}" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+              </Border>
+            </Grid>
+
+            <!-- Per-package-type card detail (e.g. a source-control stream), resolved by Presentation type via DataTemplate -->
+            <ContentControl Grid.Row="1" Content="{Binding Presentation}" Margin="0 6 0 0"/>
+
+            <TextBlock Grid.Row="2" Text="{Binding Description}" FontSize="12" Margin="0 6 0 0"
+                       TextWrapping="Wrap" MaxLines="4" TextTrimming="CharacterEllipsis" VerticalAlignment="Top"
+                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+
+            <!-- Up to two tag chips, then a "+N more" chip -->
+            <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="4" Margin="0 8 0 0">
+              <ItemsControl ItemsSource="{Binding VisibleTags}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="4"/></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="x:String">
+                    <Border Padding="6 2" CornerRadius="4" Background="{DynamicResource CardBackgroundFillColorSecondaryBrush}">
+                      <TextBlock Text="{Binding}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Border IsVisible="{Binding HasMoreTags}" Padding="6 2" CornerRadius="4"
+                      Background="{DynamicResource CardBackgroundFillColorSecondaryBrush}">
+                <TextBlock Text="{Binding MoreTagsLabel}" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+              </Border>
+            </StackPanel>
+
+            <Button Grid.Row="4" Content="Onboard" Command="{Binding Onboard}" HorizontalAlignment="Stretch" Margin="0 8 0 0"/>
+          </Grid>
+
+        </Grid>
+      </Border>
+    </DataTemplate>
+
+    <!-- A facet checkbox (label + count) -->
+    <DataTemplate x:Key="FacetOption" x:DataType="local:FilterOptionViewModel">
+      <CheckBox IsChecked="{Binding IsChecked}" Content="{Binding Display}" Margin="0 1"/>
+    </DataTemplate>
+
+    <!-- Loading-skeleton card: the BoardingPassCard silhouette (hero, title, detail, description, button) built
+         from shimmer blocks, on the same 224-wide / 236-tall envelope so the layout doesn't jump when real cards land. -->
+    <DataTemplate x:Key="SkeletonCard">
+      <Border Width="224" MinHeight="236" CornerRadius="8" BorderThickness="1" ClipToBounds="True"
+              BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+              Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+        <Grid RowDefinitions="92,*">
+          <local:Skeleton Grid.Row="0" CornerRadius="0"/>
+          <Grid Grid.Row="1" Margin="12" RowDefinitions="Auto,Auto,*,Auto">
+            <local:Skeleton Grid.Row="0" Height="16" Width="120" HorizontalAlignment="Left"/>
+            <local:Skeleton Grid.Row="1" Height="10" Width="90" HorizontalAlignment="Left" Margin="0 8 0 0"/>
+            <StackPanel Grid.Row="2" Spacing="6" Margin="0 10 0 0">
+              <local:Skeleton Height="9"/>
+              <local:Skeleton Height="9"/>
+              <local:Skeleton Height="9" Width="140" HorizontalAlignment="Left"/>
+            </StackPanel>
+            <local:Skeleton Grid.Row="3" Height="30" CornerRadius="4" Margin="0 10 0 0"/>
+          </Grid>
+        </Grid>
+      </Border>
+    </DataTemplate>
+    </ResourceDictionary>
+  </UserControl.Resources>
+
+  <Grid>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="*" MinWidth="460"/>
+      <ColumnDefinition Width="Auto"/>
+      <ColumnDefinition Width="{Binding DetailColumnWidth, Mode=TwoWay}" MinWidth="{Binding DetailColumnMinWidth}" MaxWidth="640"/>
+    </Grid.ColumnDefinitions>
+    <DockPanel Grid.Column="0">
+
+    <!-- Global search — narrows both Discover and Browse -->
+    <TextBox DockPanel.Dock="Top" Text="{Binding SearchText}" PlaceholderText="Search boarding passes…" Margin="0 0 0 12"/>
+
+    <TabStrip SelectedIndex="{Binding CatalogTabIndex}" DockPanel.Dock="Top" Margin="0 0 0 8">
+      <TabStripItem Content="Discover"/>
+      <TabStripItem Content="Browse all"/>
+    </TabStrip>
+
+    <Carousel SelectedIndex="{Binding CatalogTabIndex}">
+      <Carousel.PageTransition><PageSlide Duration="0:0:0.15" Orientation="Horizontal"/></Carousel.PageTransition>
+
+      <!-- DISCOVER — curated carousels, search only, no facet filters -->
+      <ScrollViewer Margin="0 8 0 0">
+        <StackPanel Spacing="12">
+
+            <!-- Loading skeleton: a row of placeholder cards while the catalog fetches. -->
+            <ItemsControl IsVisible="{Binding ShowCatalogSkeleton}" ItemsSource="{Binding SkeletonSlots}"
+                          ItemTemplate="{StaticResource SkeletonCard}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="12"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            </ItemsControl>
+
+            <Expander IsVisible="{Binding HasFeatured}" IsExpanded="{Binding FeaturedExpanded, Mode=TwoWay}"
+                      Header="Featured" HorizontalAlignment="Stretch">
+              <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                <ListBox Classes="cards" ItemContainerTheme="{StaticResource CardListBoxItemTheme}" ItemsSource="{Binding Featured}" SelectedItem="{Binding SelectedEntry, Mode=OneWay}" SelectionChanged="OnEntrySelected"
+                         ItemTemplate="{StaticResource BoardingPassCard}" Background="Transparent" Padding="0">
+                  <ListBox.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ListBox.ItemsPanel>
+                </ListBox>
+              </ScrollViewer>
+            </Expander>
+
+            <Expander IsVisible="{Binding HasFavorites}" IsExpanded="{Binding FavoritesExpanded, Mode=TwoWay}"
+                      Header="Favorites" HorizontalAlignment="Stretch">
+              <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                <ListBox Classes="cards" ItemContainerTheme="{StaticResource CardListBoxItemTheme}" ItemsSource="{Binding Favorites}" SelectedItem="{Binding SelectedEntry, Mode=OneWay}" SelectionChanged="OnEntrySelected"
+                         ItemTemplate="{StaticResource BoardingPassCard}" Background="Transparent" Padding="0">
+                  <ListBox.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ListBox.ItemsPanel>
+                </ListBox>
+              </ScrollViewer>
+            </Expander>
+
+            <!-- One carousel per catalog source: the File source, then each configured P4 catalog -->
+            <ItemsControl ItemsSource="{Binding CatalogGroups}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="12"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="local:CatalogGroupViewModel">
+                  <Expander IsExpanded="{Binding IsExpanded, Mode=TwoWay}" Header="{Binding Title}" HorizontalAlignment="Stretch">
+                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                      <ListBox Classes="cards" ItemContainerTheme="{StaticResource CardListBoxItemTheme}" ItemsSource="{Binding Items}"
+                               SelectedItem="{Binding $parent[UserControl].((local:CatalogViewModel)DataContext).SelectedEntry, Mode=OneWay}"
+                               SelectionChanged="OnEntrySelected" ItemTemplate="{StaticResource BoardingPassCard}" Background="Transparent" Padding="0">
+                        <ListBox.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ListBox.ItemsPanel>
+                      </ListBox>
+                    </ScrollViewer>
+                  </Expander>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <StackPanel IsVisible="{Binding ShowDiscoverNoMatches}" Margin="0 24 0 0" HorizontalAlignment="Center">
+              <TextBlock Text="No boarding passes match your search." FontSize="15" HorizontalAlignment="Center"/>
+              <TextBlock Text="Try the Browse all tab to search everything." HorizontalAlignment="Center"
+                         Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+            </StackPanel>
+
+            <StackPanel IsVisible="{Binding IsEmptyCatalog}" Spacing="6" Margin="0 24 0 0" HorizontalAlignment="Center">
+              <TextBlock Text="No boarding passes yet." FontSize="16" HorizontalAlignment="Center"/>
+              <TextBlock Text="Drop a boarding pass file here, or add a source in Settings." HorizontalAlignment="Center"
+                         Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+            </StackPanel>
+
+          </StackPanel>
+        </ScrollViewer>
+
+      <!-- BROWSE ALL — full grid with the facet sidebar -->
+      <Grid Margin="0 8 0 0">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="212" MinWidth="150" MaxWidth="420"/>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*" MinWidth="260"/>
+          </Grid.ColumnDefinitions>
+
+          <Border Grid.Column="0" Padding="6" CornerRadius="6" BorderThickness="1"
+                  BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                  Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+            <DockPanel>
+              <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="2 0 0 4">
+                <TextBlock Grid.Column="0" Text="Filters" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <Button Grid.Column="1" Content="Clear" Command="{Binding ClearFilters}" IsEnabled="{Binding HasActiveFilters}"
+                        Background="Transparent" BorderThickness="0" Padding="6 2"/>
+              </Grid>
+              <ScrollViewer>
+                <ItemsControl ItemsSource="{Binding FacetGroups}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="local:FacetGroupViewModel">
+                      <Expander Header="{Binding Category}" IsExpanded="True" HorizontalAlignment="Stretch">
+                        <ItemsControl ItemsSource="{Binding Options}" ItemTemplate="{StaticResource FacetOption}"/>
+                      </Expander>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </DockPanel>
+          </Border>
+
+          <GridSplitter Grid.Column="1" Width="10" ResizeDirection="Columns"/>
+
+          <DockPanel Grid.Column="2">
+            <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto,Auto" Margin="2 0 0 8">
+              <TextBlock Grid.Column="0" Text="{Binding ResultSummary}" VerticalAlignment="Center"
+                         Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+              <TextBlock Grid.Column="1" Text="Sort:" VerticalAlignment="Center" Margin="0 0 6 0"
+                         Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+              <ComboBox Grid.Column="2" MinWidth="150" ItemsSource="{Binding SortOptions}" SelectedIndex="{Binding SortIndex}"/>
+              <StackPanel Grid.Column="3" Orientation="Horizontal" Margin="8 0 0 0">
+                <ToggleButton IsChecked="{Binding IsGridView, Mode=OneWay}" Command="{Binding ShowGrid}" ToolTip.Tip="Grid view" Content="▦"/>
+                <ToggleButton IsChecked="{Binding IsListView, Mode=OneWay}" Command="{Binding ShowList}" ToolTip.Tip="List view" Content="☰"/>
+              </StackPanel>
+            </Grid>
+            <Grid>
+              <!-- Loading skeleton: placeholder cards over the grid cell while the catalog fetches. -->
+              <ItemsControl IsVisible="{Binding ShowCatalogSkeleton}" ItemsSource="{Binding SkeletonSlots}"
+                            ItemTemplate="{StaticResource SkeletonCard}" VerticalAlignment="Top">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              </ItemsControl>
+
+              <!-- GRID view: cards in a wrapping, self-scrolling list -->
+              <ListBox Classes="cards" ItemContainerTheme="{StaticResource CardListBoxItemTheme}" ItemsSource="{Binding All}" SelectedItem="{Binding SelectedEntry, Mode=OneWay}" SelectionChanged="OnEntrySelected"
+                       ItemTemplate="{StaticResource BoardingPassCard}" IsVisible="{Binding IsGridView}" Background="Transparent" Padding="0"
+                       ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
+              </ListBox>
+
+              <!-- LIST view: rich rows mirroring the host Tools list — avatar, source label, name/description, favorite, Onboard, overflow. -->
+              <ListBox Classes="rows" ItemsSource="{Binding All}" SelectedItem="{Binding SelectedEntry, Mode=OneWay}" SelectionChanged="OnEntrySelected"
+                       Background="Transparent" IsVisible="{Binding IsListView}"
+                       ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="local:CatalogEntryViewModel">
+                    <Border Classes="BoardingPassRow" Margin="0 4" Padding="12" ClipToBounds="True" HorizontalAlignment="Stretch">
+                      <Panel>
+                        <!-- Accent bar (full-height, left edge). Its colour is the entry's identicon palette brush, resolved
+                             from the palette index against this view's merged theme resources. -->
+                        <Border Width="3" HorizontalAlignment="Left" VerticalAlignment="Stretch"
+                                IsHitTestVisible="False" Margin="-12">
+                          <Border.Background>
+                            <MultiBinding Converter="{StaticResource AvatarPaletteConverter}">
+                              <Binding Path="AvatarPaletteIndex"/>
+                              <Binding Path="$parent[UserControl]"/>
+                            </MultiBinding>
+                          </Border.Background>
+                        </Border>
+                        <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto">
+
+                          <!-- Avatar -->
+                          <Border Grid.Column="0" Width="40" Height="40" CornerRadius="6"
+                                  VerticalAlignment="Center" Margin="4 0 12 0">
+                            <Border.Background>
+                              <MultiBinding Converter="{StaticResource AvatarPaletteConverter}">
+                                <Binding Path="AvatarPaletteIndex"/>
+                                <Binding Path="$parent[UserControl]"/>
+                              </MultiBinding>
+                            </Border.Background>
+                            <!-- White initials read by contrast on the saturated identicon colour (a fixed identity colour,
+                                 not a theme surface), so this literal stays and does not follow the light/dark variant. -->
+                            <TextBlock Text="{Binding Initials}" Foreground="White" FontWeight="Bold" FontSize="14"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          </Border>
+
+                          <!-- Catalog - id (muted), name (label), then description -->
+                          <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0 0 12 0">
+                            <TextBlock Text="{Binding RowSubheading}" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding Label}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding Description}" FontSize="12" FontWeight="Light" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" IsVisible="{Binding HasDescription}"/>
+                          </StackPanel>
+
+                          <!-- Favorite -->
+                          <Button Grid.Column="2" Command="{Binding ToggleFavorite}" Background="Transparent" BorderThickness="0"
+                                  Padding="2" VerticalAlignment="Center" ToolTip.Tip="Favorite">
+                            <Viewbox Width="16" Height="16">
+                              <Path StrokeJoin="Round" Classes="heart" Classes.favorited="{Binding IsFavorite}"
+                                    Stroke="{DynamicResource UcFavoriteBrush}"
+                                    Data="M12,21.35 l-1.45,-1.32 C5.4,15.36 2,12.28 2,8.5 2,5.42 4.42,3 7.5,3 c1.74,0 3.41,0.81 4.5,2.09 C13.09,3.81 14.76,3 16.5,3 19.58,3 22,5.42 22,8.5 c0,3.78 -3.4,6.86 -8.55,11.54 L12,21.35 Z"/>
+                            </Viewbox>
+                          </Button>
+
+                          <!-- Onboard -->
+                          <Button Grid.Column="3" Content="Onboard" Command="{Binding Onboard}" VerticalAlignment="Center" Margin="4 0"
+                                  Padding="12 4" CornerRadius="4" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}"
+                                  Background="{DynamicResource AccentFillColorDefaultBrush}"/>
+
+                          <!-- Overflow menu -->
+                          <Button Grid.Column="4" Content="&#x22EF;" Padding="8 4" VerticalAlignment="Center">
+                            <Button.Flyout>
+                              <MenuFlyout>
+                                <MenuItem Header="Onboard" Command="{Binding Onboard}"/>
+                                <MenuItem Header="{Binding FavoriteMenuText}" Command="{Binding ToggleFavorite}"/>
+                              </MenuFlyout>
+                            </Button.Flyout>
+                          </Button>
+                        </Grid>
+                      </Panel>
+                    </Border>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+
+              <!-- Empty states -->
+              <StackPanel IsVisible="{Binding ShowBrowseNoMatches}" Margin="0 24 0 0" VerticalAlignment="Top" HorizontalAlignment="Center">
+                <TextBlock Text="No boarding passes match your filters." FontSize="15" HorizontalAlignment="Center"/>
+              </StackPanel>
+
+              <StackPanel IsVisible="{Binding IsEmptyCatalog}" Spacing="6" Margin="0 24 0 0" VerticalAlignment="Top" HorizontalAlignment="Center">
+                <TextBlock Text="No boarding passes yet." FontSize="16" HorizontalAlignment="Center"/>
+                <TextBlock Text="Drop a boarding pass file here, or add a source in Settings." HorizontalAlignment="Center"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+              </StackPanel>
+            </Grid>
+          </DockPanel>
+
+        </Grid>
+
+    </Carousel>
+    </DockPanel>
+
+    <!-- Shared master-detail: the detail shows the selected entry (right), collapsed when nothing is selected;
+         the GridSplitter resizes it and its width persists via DetailColumnWidth. -->
+    <GridSplitter Grid.Column="1" Width="10" ResizeDirection="Columns"
+                  IsVisible="{Binding HasSelection}"/>
+
+    <TransitioningContentControl Grid.Column="2"
+                    IsVisible="{Binding HasSelection}" Content="{Binding SelectedEntry}">
+      <TransitioningContentControl.PageTransition>
+        <CrossFade Duration="0:0:0.15"/>
+      </TransitioningContentControl.PageTransition>
+      <TransitioningContentControl.ContentTemplate>
+        <DataTemplate><local:CatalogDetailView/></DataTemplate>
+      </TransitioningContentControl.ContentTemplate>
+    </TransitioningContentControl>
+  </Grid>
+</UserControl>

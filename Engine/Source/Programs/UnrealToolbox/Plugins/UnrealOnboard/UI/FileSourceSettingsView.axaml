@@ -1,0 +1,48 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:local="using:UnrealToolbox.Plugins.UnrealOnboard"
+             mc:Ignorable="d" d:DesignWidth="700" d:DesignHeight="220"
+             x:Class="UnrealToolbox.Plugins.UnrealOnboard.FileSourceSettingsView"
+             x:DataType="local:FileSourceSettingsViewModel">
+
+  <StackPanel Spacing="8">
+    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14"/>
+    <TextBlock Text="Drop a .json boarding pass anywhere on this page to add it, or add one here."
+               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+    <Button Content="Add file…" Click="OnAddFileAsync" HorizontalAlignment="Left"/>
+
+    <!-- Added files — scrollable, each removable from the catalog -->
+    <Border IsVisible="{Binding HasAddedFiles}" Padding="2" CornerRadius="6" BorderThickness="1"
+            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+      <ScrollViewer MaxHeight="140" HorizontalScrollBarVisibility="Disabled">
+        <ItemsControl ItemsSource="{Binding AddedFiles}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="local:AddedFileViewModel">
+              <Grid ColumnDefinitions="*,Auto" Margin="6 3">
+                <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                  <!-- The unique identifier is the exact string used in a deep link
+                       (unreal-onboard://boarding-pass/<id>). Monospace + selectable so spaces are visible and it
+                       can be copied verbatim; the caller URL-encodes it. -->
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBlock Text="ID" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+                    <SelectableTextBlock Text="{Binding Identifier}" FontWeight="SemiBold"
+                                         FontFamily="Cascadia Mono,Consolas,monospace" VerticalAlignment="Center"/>
+                  </StackPanel>
+                  <TextBlock Text="{Binding FileName}" FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+                </StackPanel>
+                <Button Grid.Column="1" Content="✕" Command="{Binding Remove}" ToolTip.Tip="Remove from catalog"
+                        Background="Transparent" BorderThickness="0" Padding="8 2" VerticalAlignment="Center"/>
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </Border>
+    <TextBlock IsVisible="{Binding !HasAddedFiles}" Text="No files added yet." FontSize="12"
+               Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+  </StackPanel>
+</UserControl>

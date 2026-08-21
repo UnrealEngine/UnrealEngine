@@ -1,0 +1,73 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:local="using:UnrealToolbox.Plugins.UnrealOnboard"
+             xmlns:ui="using:FluentAvalonia.UI.Controls"
+             mc:Ignorable="d" d:DesignWidth="460" d:DesignHeight="420"
+             x:Class="UnrealToolbox.Plugins.UnrealOnboard.FlightPlanView"
+             x:DataType="local:FlightPlanViewModel">
+
+  <!-- Type→view maps this view needs to render standalone (in the host window): the leg form sections and the
+       resolved package's summary chip. Kept here (not only in the settings page) so the flight-plan window renders. -->
+  <UserControl.DataTemplates>
+    <DataTemplate DataType="local:DeployLeg">
+      <local:DeployLegView/>
+    </DataTemplate>
+    <DataTemplate DataType="local:BoardingPass">
+      <Border Background="{DynamicResource CardBackgroundFillColorSecondaryBrush}" CornerRadius="6"
+              Padding="8 4" HorizontalAlignment="Left">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <ui:FASymbolIcon Symbol="Globe" FontSize="12" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+          <TextBlock Text="{Binding Stream}" FontFamily="Cascadia Mono,Consolas,monospace" FontSize="12"
+                     VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+  </UserControl.DataTemplates>
+
+  <Border CornerRadius="12" BorderThickness="1" ClipToBounds="True"
+          BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+          Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
+    <StackPanel Spacing="0">
+
+      <!-- Header: eyebrow, identifier, read-only target chip -->
+      <StackPanel Spacing="6" Margin="20 18 20 14">
+        <TextBlock Text="FLIGHT PLAN" FontSize="11" FontWeight="SemiBold" Opacity="0.55"
+                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+        <TextBlock Text="{Binding Identifier}" FontSize="20" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+        <ContentControl Content="{Binding Package}"/>
+      </StackPanel>
+
+      <Border Height="1" Background="{DynamicResource CardStrokeColorDefaultBrush}"/>
+
+      <!-- One section per declared leg; each renders its own view (resolved by leg type from the pair's leg instance) -->
+      <ItemsControl ItemsSource="{Binding Legs}" Margin="16">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><StackPanel Spacing="12"/></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate DataType="local:ResolvedLeg">
+            <ContentControl Content="{Binding Instance}"/>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <Border Height="1" Background="{DynamicResource CardStrokeColorDefaultBrush}"/>
+
+      <!-- Footer actions -->
+      <Grid ColumnDefinitions="*,Auto,Auto" Margin="16 12">
+        <Button Grid.Column="1" Content="Cancel" Command="{Binding Cancel}"
+                Background="Transparent" BorderThickness="0" Margin="0 0 8 0"/>
+        <Button Grid.Column="2" Command="{Binding Confirm}" IsEnabled="{Binding CanConfirm}" Classes="accent">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <ui:FASymbolIcon Symbol="Send" FontSize="14"/>
+            <TextBlock Text="Launch"/>
+          </StackPanel>
+        </Button>
+      </Grid>
+
+    </StackPanel>
+  </Border>
+</UserControl>

@@ -1,0 +1,72 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:local="using:UnrealToolbox.Plugins.UnrealOnboard"
+             mc:Ignorable="d" d:DesignWidth="360" d:DesignHeight="560"
+             x:Class="UnrealToolbox.Plugins.UnrealOnboard.CatalogDetailView"
+             x:DataType="local:CatalogEntryViewModel">
+
+  <!-- Provider-agnostic master-detail pane. Order: hero, then the generic details, then Onboard, then the
+       type-provided section (resolved by Detail's runtime type via a DataTemplate in UnrealOnboardSettingsPage).
+       Names no concrete package type. -->
+  <Border CornerRadius="8" BorderThickness="1" ClipToBounds="True"
+          BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+          Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+    <ScrollViewer>
+      <StackPanel>
+
+        <!-- Hero banner (placeholder: gradient; a real image slots into the Image source). Featured badge overlays. -->
+        <Panel Height="120">
+          <Border Background="{DynamicResource UcHeroPlaceholderBrush}"/>
+          <Image Source="{Binding HeroImage}" Stretch="UniformToFill"/>
+          <TextBlock Text="🖼" FontSize="34" Opacity="0.4" HorizontalAlignment="Center" VerticalAlignment="Center"
+                     IsVisible="{Binding !HasHeroImage}"/>
+          <Border IsVisible="{Binding IsFeatured}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0 0 8 8"
+                  Padding="6 2" CornerRadius="4" Background="{DynamicResource AccentFillColorDefaultBrush}">
+            <TextBlock Text="★ Featured" FontSize="11" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}"/>
+          </Border>
+        </Panel>
+
+        <StackPanel Margin="16" Spacing="12">
+
+          <!-- Generic details: identifier + favorite -->
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Grid.Column="0" Text="{Binding Identifier}" FontSize="18" FontWeight="SemiBold"
+                       TextWrapping="Wrap" VerticalAlignment="Center"/>
+            <Button Grid.Column="1" Command="{Binding ToggleFavorite}" Background="Transparent" BorderThickness="0"
+                    Padding="2" VerticalAlignment="Top" ToolTip.Tip="Favorite">
+              <Viewbox Width="18" Height="18">
+                <Path StrokeJoin="Round" Classes="heart" Classes.favorited="{Binding IsFavorite}" Stroke="{DynamicResource UcFavoriteBrush}"
+                      Data="M12,21.35 l-1.45,-1.32 C5.4,15.36 2,12.28 2,8.5 2,5.42 4.42,3 7.5,3 c1.74,0 3.41,0.81 4.5,2.09 C13.09,3.81 14.76,3 16.5,3 19.58,3 22,5.42 22,8.5 c0,3.78 -3.4,6.86 -8.55,11.54 L12,21.35 Z"/>
+              </Viewbox>
+            </Button>
+          </Grid>
+
+          <!-- Description -->
+          <TextBlock Text="{Binding Description}" TextWrapping="Wrap"
+                     Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+
+          <!-- All facets, label/value rows -->
+          <ItemsControl ItemsSource="{Binding Facets}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="local:Facet">
+                <Grid ColumnDefinitions="110,*" Margin="0 2">
+                  <TextBlock Grid.Column="0" Text="{Binding Category}" Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+                  <TextBlock Grid.Column="1" Text="{Binding DisplayLabel}" TextWrapping="Wrap"/>
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <!-- Onboard — below the generic details, above the package-specific section -->
+          <Button Content="Onboard" Command="{Binding Onboard}" Classes="accent" HorizontalAlignment="Stretch"/>
+
+          <!-- Package-specific detail (e.g. the boarding-pass disk-space view), resolved by Detail's type -->
+          <ContentControl Content="{Binding Detail}"/>
+
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+  </Border>
+</UserControl>

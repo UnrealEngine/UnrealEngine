@@ -1,0 +1,116 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:local="using:UnrealToolbox.Plugins.UnrealOnboard">
+
+  <!-- This plugin's theme extensions: only tokens the host (FluentAvalonia) theme has no semantic for.
+       Everything else - journey state, output console surface and text - consumes host brushes directly via
+       the styles in UnrealOnboardStyles.axaml, so nothing else is duplicated here.
+
+       The favorite heart is a brand red the host has no token for (it is not an error red). It still follows
+       the light/dark variant: the value is defined per variant in ThemeDictionaries below. -->
+
+  <ResourceDictionary.ThemeDictionaries>
+    <ResourceDictionary x:Key="Light">
+      <SolidColorBrush x:Key="UcFavoriteBrush" Color="#E11D48"/>
+      <!-- Projected workspace footprint ("required") — amber; the host has no semantic for this.
+           UcRequiredForegroundBrush is the label colour tuned to read on the amber in both variants. -->
+      <SolidColorBrush x:Key="UcRequiredBrush" Color="#D97706"/>
+      <SolidColorBrush x:Key="UcRequiredForegroundBrush" Color="#1A1100"/>
+      <!-- Hero/media placeholder: the gradient backdrop behind a catalog card's hero area until a real image loads.
+           The same dark banner in both variants (a media placeholder reads dark in either theme); kept in the
+           per-variant dictionaries to mirror the other Uc tokens. -->
+      <LinearGradientBrush x:Key="UcHeroPlaceholderBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+        <GradientStop Color="#3A4A6B" Offset="0"/>
+        <GradientStop Color="#212A3E" Offset="1"/>
+      </LinearGradientBrush>
+      <!-- Skeleton placeholder: a neutral base block and the lighter highlight the shimmer band sweeps across.
+           The host has no loading-skeleton semantic, so these are defined per variant here. -->
+      <SolidColorBrush x:Key="UcSkeletonBaseBrush" Color="#E2E5EA"/>
+      <Color x:Key="UcSkeletonShimmerColor">#80FFFFFF</Color>
+    </ResourceDictionary>
+    <ResourceDictionary x:Key="Dark">
+      <SolidColorBrush x:Key="UcFavoriteBrush" Color="#FF5573"/>
+      <SolidColorBrush x:Key="UcRequiredBrush" Color="#F59E0B"/>
+      <SolidColorBrush x:Key="UcRequiredForegroundBrush" Color="#1A1100"/>
+      <LinearGradientBrush x:Key="UcHeroPlaceholderBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+        <GradientStop Color="#3A4A6B" Offset="0"/>
+        <GradientStop Color="#212A3E" Offset="1"/>
+      </LinearGradientBrush>
+      <SolidColorBrush x:Key="UcSkeletonBaseBrush" Color="#2A2E37"/>
+      <Color x:Key="UcSkeletonShimmerColor">#26FFFFFF</Color>
+    </ResourceDictionary>
+  </ResourceDictionary.ThemeDictionaries>
+
+  <!-- In-page overlay scaffolding (flight-plan modal + drag-drop target; the modal is D-A-14 mock, replaced by a
+       window in the real flow). Fixed translucent tints: a scrim dims to the same dark regardless of theme, so
+       these are variant-independent (outside ThemeDictionaries). The host exposes no scrim/overlay token. -->
+  <SolidColorBrush x:Key="UcScrimBrush" Color="#99000000"/>
+  <SolidColorBrush x:Key="UcDropOverlayBrush" Color="#CC0B1220"/>
+  <SolidColorBrush x:Key="UcDropTargetFillBrush" Color="#22FFFFFF"/>
+  <SolidColorBrush x:Key="UcDropTargetForegroundBrush" Color="#FFFFFFFF"/>
+  <SolidColorBrush x:Key="UcDropTargetForegroundSecondaryBrush" Color="#CCFFFFFF"/>
+
+  <!-- Avatar identicon palette: eight fixed, saturated colours a list-row avatar picks from by a stable hash of its
+       identifier (AvatarPaletteConverter maps the index to the brush). Identity, not theme, so they are the same in
+       both variants and carry white initials by contrast — defined outside ThemeDictionaries. -->
+  <SolidColorBrush x:Key="UcAvatarPalette0" Color="#C2185B"/>
+  <SolidColorBrush x:Key="UcAvatarPalette1" Color="#7B1FA2"/>
+  <SolidColorBrush x:Key="UcAvatarPalette2" Color="#008476"/>
+  <SolidColorBrush x:Key="UcAvatarPalette3" Color="#54812D"/>
+  <SolidColorBrush x:Key="UcAvatarPalette4" Color="#D14317"/>
+  <SolidColorBrush x:Key="UcAvatarPalette5" Color="#1976D2"/>
+  <SolidColorBrush x:Key="UcAvatarPalette6" Color="#5E35B1"/>
+  <SolidColorBrush x:Key="UcAvatarPalette7" Color="#00838F"/>
+
+  <!-- Card ListBoxItem theme: derives from the host default and enlarges its selection indicator (the left accent
+       pill) for the tall cards. Applied via ItemContainerTheme on the catalog card ListBoxes. A plain style does
+       not match a control-theme template part, so the override lives in a BasedOn ControlTheme. -->
+  <ControlTheme x:Key="CardListBoxItemTheme" TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+    <Style Selector="^:selected /template/ Rectangle#SelectionIndicator">
+      <Setter Property="Width" Value="4"/>
+      <!-- Responsive: stretch to the card's height (clearing the default fixed height) with a uniform inset. -->
+      <Setter Property="Height" Value="NaN"/>
+      <Setter Property="VerticalAlignment" Value="Stretch"/>
+      <Setter Property="Margin" Value="0 14"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- Skeleton loading block: a clipped base fill with a gradient highlight band that scrolls left→right on an
+       infinite loop (the "shimmer"). Composed into card/row/line silhouettes at the call sites. Colours follow the
+       host light/dark variant via the per-variant resources above. -->
+  <ControlTheme x:Key="{x:Type local:Skeleton}" TargetType="local:Skeleton">
+    <Setter Property="CornerRadius" Value="6"/>
+    <Setter Property="Background" Value="{DynamicResource UcSkeletonBaseBrush}"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border ClipToBounds="True" CornerRadius="{TemplateBinding CornerRadius}"
+                Background="{TemplateBinding Background}">
+          <Border Name="PART_Band" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+            <!-- Explicit transform so the keyframe animator has a TranslateTransform to target (Avalonia #8791). -->
+            <Border.RenderTransform>
+              <TranslateTransform/>
+            </Border.RenderTransform>
+            <Border.Background>
+              <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+                <GradientStop Offset="0" Color="#00FFFFFF"/>
+                <GradientStop Offset="0.5" Color="{DynamicResource UcSkeletonShimmerColor}"/>
+                <GradientStop Offset="1" Color="#00FFFFFF"/>
+              </LinearGradientBrush>
+            </Border.Background>
+          </Border>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+
+    <!-- The sweep: translate the band across the block (clipped). The span comfortably clears our widest skeleton. -->
+    <Style Selector="^ /template/ Border#PART_Band">
+      <Style.Animations>
+        <Animation Duration="0:0:1.4" IterationCount="INFINITE" Easing="SineEaseInOut">
+          <KeyFrame Cue="0%"><Setter Property="TranslateTransform.X" Value="-400"/></KeyFrame>
+          <KeyFrame Cue="100%"><Setter Property="TranslateTransform.X" Value="400"/></KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
+  </ControlTheme>
+
+</ResourceDictionary>

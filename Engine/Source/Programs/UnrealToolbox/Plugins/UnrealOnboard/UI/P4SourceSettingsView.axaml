@@ -1,0 +1,56 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:local="using:UnrealToolbox.Plugins.UnrealOnboard"
+             xmlns:ui="using:FluentAvalonia.UI.Controls"
+             mc:Ignorable="d" d:DesignWidth="700" d:DesignHeight="260"
+             x:Class="UnrealToolbox.Plugins.UnrealOnboard.P4SourceSettingsView"
+             x:DataType="local:P4SourceSettingsViewModel">
+
+  <StackPanel Spacing="8">
+    <!-- Section header: title on the left, a whole-section refresh on the right -->
+    <Grid ColumnDefinitions="*,Auto">
+      <TextBlock Grid.Column="0" Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center"/>
+      <Button Grid.Column="1" Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh catalogs"
+              Background="Transparent" BorderThickness="0" Padding="6 2">
+        <ui:FASymbolIcon Symbol="Sync" FontSize="16"/>
+      </Button>
+    </Grid>
+    <TextBlock Text="Depot paths to the boarding-pass manifests the Perforce catalog source loads. Each loads independently."
+               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+
+    <!-- Add a manifest path -->
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+      <TextBox Grid.Column="0" Text="{Binding NewManifestPath}" PlaceholderText="//depot/path/to/manifest.json"/>
+      <Button Grid.Column="1" Content="Add" Command="{Binding AddCommand}"/>
+    </Grid>
+
+    <!-- Configured manifests — scrollable, each with its load status and removable from the config -->
+    <Border IsVisible="{Binding HasManifests}" Padding="2" CornerRadius="6" BorderThickness="1"
+            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+      <ScrollViewer MaxHeight="180" HorizontalScrollBarVisibility="Disabled">
+        <ItemsControl ItemsSource="{Binding Manifests}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="local:ManifestPathViewModel">
+              <Grid ColumnDefinitions="*,Auto" Margin="6 3">
+                <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                  <!-- The heading (label or depot path) is monospace + selectable so a path can be copied verbatim. -->
+                  <SelectableTextBlock Text="{Binding Heading}" FontWeight="SemiBold"
+                                       FontFamily="Cascadia Mono,Consolas,monospace" VerticalAlignment="Center"/>
+                  <TextBlock Text="{Binding Status}" FontSize="11"
+                             Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                </StackPanel>
+                <Button Grid.Column="1" Content="✕" Command="{Binding Remove}" ToolTip.Tip="Remove from config"
+                        Background="Transparent" BorderThickness="0" Padding="8 2" VerticalAlignment="Center"/>
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </Border>
+    <TextBlock IsVisible="{Binding !HasManifests}" Text="No manifests configured yet." FontSize="12"
+               Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+  </StackPanel>
+</UserControl>
