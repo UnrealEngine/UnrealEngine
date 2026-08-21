@@ -275,16 +275,28 @@ public:
 	//
 	// Only use this function with EnableExternalControl().
 	//
-	// Never call this function before ExternallySignalGCStartAndWaitUntilItDoes().
+	// Never call this function before ExternallySynchronouslyStartGC().
 	//
 	// Never pass a MarkStack that had objects from a previous collection (i.e. from before
-	// ExternallySignalGCStartAndWaitUntilItDoes()).
+	// ExternallySynchronouslyStartGC()).
 	//
 	// Never call ExternallySynchronouslyTerminateGC() if you have any MarkStacks that you haven't yet passed to
 	// the Verse GC using this AddExternalMarkStack() function.
 	//
 	// This function clears the contents of the MarkStack you give it.
 	COREUOBJECT_API static void AddExternalMarkStack(FMarkStack&&);
+
+	// AddExternalMarkStack on its own is insufficient for the Verse GC to see all VCells reachable via
+	// the external heap, because mutators may mark them via write barriers after a stack scan handshake
+	// but before termination. Such a VCell escapes both the stack scan and the external GC's marking.
+	//
+	// An incremental external GC should call this function after allowing the mutators to run during its
+	// marking phase, to give the Verse GC a chance to scan VCells marked by these sort of barriers.
+	//
+	// (This implies that you should only call this at times when AddExternalMarkStack is legal.)
+	//
+	// This is insufficient for a concurrent external GC.
+	COREUOBJECT_API static void ResumeIncrementalExternalMarking();
 
 	// It doesn't mean it's actually a valid cell, but it does mean that libpas owns this address.
 	// This doesn't alter the contents of the heap, so it's safe to call from the closed, and can be useful

@@ -476,6 +476,15 @@ void FHeap::Terminate()
 	V_DIE_IF(bIsTerminated);
 	V_DIE_UNLESS(Mutex.IsLocked());
 	V_DIE_UNLESS(MarkStack->IsEmpty());
+#if DO_CHECK
+	{
+		UE::TUniqueLock Lock(FContextImpl::LiveAndFreeContextsMutex);
+		for (FContextImpl* Context : *FContextImpl::LiveContexts)
+		{
+			V_DIE_UNLESS(Context->MarkStack.IsEmpty());
+		}
+	}
+#endif
 
 	// There's no way for more threads to decide to block termination, since that's only something we could have initiated.
 	V_DIE_IF(NumThreadsToScanStackManually);
@@ -1088,6 +1097,23 @@ void FHeap::AddExternalMarkStack(FMarkStack&& InMarkStack)
 	V_DIE_IF(MarkStack->IsEmpty());
 	CancelTermination();
 	ConditionVariable.NotifyAll();
+}
+
+void FHeap::ResumeIncrementalExternalMarking()
+{
+	using namespace UE;
+
+	TUniqueLock Lock(Mutex);
+	V_DIE_UNLESS(State == EState::Marking);
+	V_DIE_UNLESS(bIsExternallyControlled);
+
+	// This looks a lot like the weak read barrier, because VCell pointers in an external heap
+	// look a lot like weak pointers to the Verse GC.
+	if (WeakBarrierState == EWeakBarrierState::AttemptingToTerminate)
+	{
+		WeakBarrierState = EWeakBarrierState::MarkOnRead;
+		ConditionVariable.NotifyAll();
+	}
 }
 
 bool FHeap::OwnsAddress(void* Ptr)

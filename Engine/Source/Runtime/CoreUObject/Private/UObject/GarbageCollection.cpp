@@ -6021,6 +6021,11 @@ void FReachabilityAnalysisState::PerformReachabilityAnalysisAndConditionallyPurg
 	}
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	if (GIsIncrementalReachabilityPending)
+	{
+		Verse::FHeap::ResumeIncrementalExternalMarking();
+	}
+
 	// Wait to relinquish access until after PreCollectGarbageImpl calls FlushAsyncLoading.
 	Verse::FRunningContext RunningContext = Verse::FRunningContextPromise{};
 	Verse::FIOContext Context = RelinquishVerseHeapAccess(RunningContext);
