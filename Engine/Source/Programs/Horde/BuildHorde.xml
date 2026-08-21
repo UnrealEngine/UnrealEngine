@@ -142,6 +142,8 @@
 	<Property Name="EpicInternalBuildMarker" Value="Engine/Restricted/NotForLicensees/Build/EpicInternal.txt"/>
 	<Property Name="InternalUnrealToolboxDeployProfile" Value="Engine/Restricted/NotForLicensees/Source/Programs/UnrealToolbox/Deploy.json"/>
 	<Property Name="InternalUnrealToolboxPreReleaseDeployProfile" Value="Engine/Restricted/NotForLicensees/Source/Programs/UnrealToolbox/Deploy.PreRelease.json"/>
+	<Property Name="InternalUnrealToolboxSourceDir" Value="Engine/Restricted/NotForLicensees/Source/Programs/UnrealToolbox"/>
+	<Property Name="InternalUnrealToolboxProjectProps" Value="$(InternalUnrealToolboxSourceDir)/UnrealToolbox.Restricted.props"/>
 	<Property Name="ServerToolsStagingDir_P4VUtils" Value="$(ServerToolsStagingDir)/P4VUtils"/>
 	<Property Name="ServerToolsStagingDir_UnrealGameSync" Value="$(ServerToolsStagingDir)/UnrealGameSync"/>
 	<Property Name="ServerToolsStagingDir_UnrealGameSyncCmd" Value="$(ServerToolsStagingDir)/UnrealGameSyncCmd"/>
@@ -185,6 +187,8 @@
 	<Agent Name="UnrealToolbox">
 		<Node Name="Build UnrealToolbox" Produces="#UnrealToolboxFiles">
 			<Error Message="Missing internal Unreal Toolbox deploy profile: $(InternalUnrealToolboxDeployProfile)" If="Exists('$(EpicInternalBuildMarker)') And !Exists('$(InternalUnrealToolboxDeployProfile)')"/>
+			<Error Message="Missing internal Unreal Toolbox project props: $(InternalUnrealToolboxProjectProps)" If="Exists('$(EpicInternalBuildMarker)') And !Exists('$(InternalUnrealToolboxProjectProps)')"/>
+			<Tag Files="$(InternalUnrealToolboxSourceDir)/..." With="#InternalUnrealToolboxSource" If="Exists('$(EpicInternalBuildMarker)')"/>
 			<Delete Files="$(ServerToolsStagingDir_UnrealToolbox)/..."/>
 			<DotNet	Arguments="publish &quot;$(RootDir)/Engine/Source/Programs/UnrealToolbox/UnrealToolbox.csproj&quot; --output &quot;$(ServerToolsStagingDir_UnrealToolbox)&quot; --runtime win-x64 --self-contained $(VersionArguments)" DotNetPath="$(DotNetPath)" />
 			<Copy From="$(InternalUnrealToolboxDeployProfile)" To="$(ServerToolsStagingDir_UnrealToolbox)/Deploy.json" Overwrite="true" ErrorIfNotFound="true" If="Exists('$(InternalUnrealToolboxDeployProfile)')"/>

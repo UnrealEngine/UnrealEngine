@@ -51,6 +51,19 @@ namespace UnrealToolbox.Tests
 			Assert.DoesNotContain("<Copy From=\"$(RootDir)/Engine/Build/Build.version\" To=\"$(ServerToolsStagingDir_UnrealToolboxPreRelease)/Build/Build.version\" Overwrite=\"true\" ErrorIfNotFound=\"true\"/>", content, StringComparison.Ordinal);
 		}
 
+		[Fact]
+		public void HordeBuildIncludesRestrictedToolboxSourcesOnlyForInternalBuilds()
+		{
+			FileInfo? buildGraph = TryFindRepositoryFile("Engine", "Source", "Programs", "Horde", "BuildHorde.xml");
+			Assert.NotNull(buildGraph);
+
+			string content = File.ReadAllText(buildGraph!.FullName);
+
+			Assert.Contains("<Property Name=\"InternalUnrealToolboxProjectProps\" Value=\"$(InternalUnrealToolboxSourceDir)/UnrealToolbox.Restricted.props\"/>", content, StringComparison.Ordinal);
+			Assert.Contains("<Error Message=\"Missing internal Unreal Toolbox project props: $(InternalUnrealToolboxProjectProps)\" If=\"Exists('$(EpicInternalBuildMarker)') And !Exists('$(InternalUnrealToolboxProjectProps)')\"/>", content, StringComparison.Ordinal);
+			Assert.Contains("<Tag Files=\"$(InternalUnrealToolboxSourceDir)/...\" With=\"#InternalUnrealToolboxSource\" If=\"Exists('$(EpicInternalBuildMarker)')\"/>", content, StringComparison.Ordinal);
+		}
+
 		static FileInfo? TryFindRepositoryFile(params string[] pathParts)
 		{
 			DirectoryInfo? directory = new DirectoryInfo(AppContext.BaseDirectory);
