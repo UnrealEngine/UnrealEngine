@@ -124,16 +124,8 @@ FString FVerseTagTypeInfo::ToString() const
 }
 
 bool FVerseTagTypeInfo::operator==(FVerseTagTypeInfo const& Other) const
-{	
-	const bool IsThisValid = IsValid();
-	const bool IsOtherValid = Other.IsValid();
-	if (IsThisValid && IsOtherValid)
-	{
-		return InternalTag == Other.InternalTag;
-	}
-
-	// InvalidTag == OtherInvalidTag -> true
-	return !IsThisValid && !IsOtherValid;
+{
+	return InternalTag == Other.InternalTag;
 }
 
 bool FVerseTagTypeInfo::operator!=(FVerseTagTypeInfo const& Other) const
@@ -143,7 +135,7 @@ bool FVerseTagTypeInfo::operator!=(FVerseTagTypeInfo const& Other) const
 
 uint32 GetTypeHash(const FVerseTagTypeInfo& Tag)
 {
-	return Tag.IsValid() ? GetTypeHash(Tag.InternalTag) : 0u;
+	return GetTypeHash(Tag.InternalTag);
 }
 
 void FVerseTagTypeInfo::GetParentTagTypes(TArray<FVerseTagTypeInfo>& OutArray) const

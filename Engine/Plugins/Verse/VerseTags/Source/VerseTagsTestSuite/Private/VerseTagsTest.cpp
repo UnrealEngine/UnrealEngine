@@ -14,6 +14,28 @@
 
 namespace FVerseTagsTest
 {
+	// Retiring a class marks it CLASS_NewerVersionExists (see ModularTestDiscovery.cpp), and that flag alone is what
+	// turns FVerseTagTypeInfo::IsValid() false while the class object is still alive. Setting it directly is the
+	// only practical way to reach that state from a unit test - actually reinstancing needs an editor and a
+	// recompile - and matches how RPCDiscoveryFilteringTests.cpp covers the same flag.
+	struct FScopedNewerVersionExists
+	{
+		explicit FScopedNewerVersionExists(UClass* InClass)
+			: Class(InClass)
+			, OriginalClassFlags(InClass->ClassFlags)
+		{
+			Class->ClassFlags |= CLASS_NewerVersionExists;
+		}
+
+		~FScopedNewerVersionExists()
+		{
+			Class->ClassFlags = OriginalClassFlags;
+		}
+
+		UClass* Class;
+		EClassFlags OriginalClassFlags;
+	};
+
 	BEGIN_DEFINE_SPEC(FVerseTagsTestFixture, "Verse.Tags", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 		DECLARE_VERSE_TAGS_TEST_VARIABLES();
 	END_DEFINE_SPEC(FVerseTagsTestFixture)
@@ -112,6 +134,57 @@ namespace FVerseTagsTest
 				{
 					CHECK_FALSE_MESSAGE(TEXT("Test that InvalidTagTypeInfo is invalid"), InvalidTagTypeInfo.IsValid());
 					CHECK_MESSAGE(TEXT("Test that GetTypeHash of InvalidTagTypeInfo returns zero"), GetTypeHash(InvalidTagTypeInfo) == 0u);
+				});
+			});
+
+			// A reinstanced tag class stops being valid but keeps its identity. If hashing or equality followed
+			// validity instead, entries already stored in the tag query registries would become unreachable.
+			Describe("A reinstanced tag class", [this]()
+			{
+				It("Stops being valid", [this]()
+				{
+					UClass* SaabClass = verse::verse_tags_test_tag_vehicle_car_saab::StaticClass();
+					CHECK_MESSAGE(TEXT("Test that the saab tag is valid before reinstancing"), FVerseTagTypeInfo(SaabClass).IsValid());
+
+					const FScopedNewerVersionExists Reinstanced(SaabClass);
+					CHECK_FALSE_MESSAGE(TEXT("Test that the saab tag is invalid once CLASS_NewerVersionExists is set"), FVerseTagTypeInfo(SaabClass).IsValid());
+				});
+
+				It("Keeps its hash", [this]()
+				{
+					UClass* SaabClass = verse::verse_tags_test_tag_vehicle_car_saab::StaticClass();
+					const uint32 HashBeforeReinstancing = GetTypeHash(FVerseTagTypeInfo(SaabClass));
+
+					const FScopedNewerVersionExists Reinstanced(SaabClass);
+					CHECK_MESSAGE(TEXT("Test that GetTypeHash of the saab tag is unchanged by reinstancing"), GetTypeHash(FVerseTagTypeInfo(SaabClass)) == HashBeforeReinstancing);
+				});
+
+				It("Keeps comparing as itself rather than as any other invalid tag", [this]()
+				{
+					UClass* SaabClass = verse::verse_tags_test_tag_vehicle_car_saab::StaticClass();
+					UClass* DucatiClass = verse::verse_tags_test_tag_vehicle_bike_ducati::StaticClass();
+
+					const FScopedNewerVersionExists ReinstancedSaab(SaabClass);
+					const FScopedNewerVersionExists ReinstancedDucati(DucatiClass);
+
+					CHECK_MESSAGE(TEXT("Test that a reinstanced tag equals itself"), FVerseTagTypeInfo(SaabClass) == FVerseTagTypeInfo(SaabClass));
+					CHECK_FALSE_MESSAGE(TEXT("Test that two different reinstanced tags are not equal"), FVerseTagTypeInfo(SaabClass) == FVerseTagTypeInfo(DucatiClass));
+					CHECK_FALSE_MESSAGE(TEXT("Test that a reinstanced tag is not equal to a null tag"), FVerseTagTypeInfo(SaabClass) == InvalidTagTypeInfo);
+				});
+
+				It("Can still be removed from a map it was registered in", [this]()
+				{
+					UClass* SaabClass = verse::verse_tags_test_tag_vehicle_car_saab::StaticClass();
+
+					// Mirrors how the tag query registries key their entries: registered while the class is live,
+					// unregistered after it has been reinstanced away.
+					TMultiMap<FVerseTagTypeInfo, int32> RegisteredObjects;
+					RegisteredObjects.AddUnique(FVerseTagTypeInfo(SaabClass), 1);
+					CHECK_MESSAGE(TEXT("Test that the entry was registered"), RegisteredObjects.Num() == 1);
+
+					const FScopedNewerVersionExists Reinstanced(SaabClass);
+					RegisteredObjects.Remove(FVerseTagTypeInfo(SaabClass), 1);
+					CHECK_MESSAGE(TEXT("Test that the entry can still be unregistered after reinstancing"), RegisteredObjects.Num() == 0);
 				});
 			});
 
