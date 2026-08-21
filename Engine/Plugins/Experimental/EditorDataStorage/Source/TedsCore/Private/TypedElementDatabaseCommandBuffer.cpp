@@ -41,6 +41,10 @@ namespace UE::Editor::DataStorage::Legacy
 					{
 						ColumnType.CopyScriptStruct(Destination, Source);
 					});
+
+				// Initialize here else members with non-trivial constructors (e.g. FText) are invalid and later copied over the live column.
+				ColumnType->InitializeStruct(Result);
+				
 				return Result;
 			}
 		}
