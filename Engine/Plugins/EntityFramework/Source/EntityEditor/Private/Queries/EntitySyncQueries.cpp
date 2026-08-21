@@ -299,8 +299,8 @@ void UEntitySyncQueries::PostEditorDataStorageUpdate()
 
 	static FName AlertName = FName("UninitializedAlert_Entity");
 	
-	// Walk through all children in the Entity->Component hierarchy (i.e all child components) and gather their uninit component count to add an alert
-	// to the entity
+	// Iterate children in the Entity->Component hierarchy (i.e all child components) and gather their uninit component count to add an alert
+	// to the entity; sub-entities report through their own alert
 	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
 	{
 		FHierarchyHandle HierarchyHandle = Storage->FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
@@ -313,13 +313,14 @@ void UEntitySyncQueries::PostEditorDataStorageUpdate()
 			{
 				uint32 UninitPropertyCount = 0;
 
-				Storage->WalkDepthFirst(HierarchyHandle, Row,
-					[&UninitPropertyCount](const ICoreProvider& Context, RowHandle Parent, RowHandle Target)
+				Storage->IterateChildren(HierarchyHandle, Row,
+					[&UninitPropertyCount](const ICoreProvider& Context, RowHandle Child)
 					{
-						if (const FUninitializedPropertiesColumn* Column = Context.GetColumn<FUninitializedPropertiesColumn>(Target))
+						if (const FUninitializedPropertiesColumn* Column = Context.GetColumn<FUninitializedPropertiesColumn>(Child))
 						{
 							UninitPropertyCount += Column->UninitializedPropertyCount;
 						}
+						return true;
 					});
 
 				if (UninitPropertyCount == 0)
