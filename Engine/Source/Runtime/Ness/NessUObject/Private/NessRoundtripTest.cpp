@@ -547,6 +547,13 @@ struct FInstance
 			Arch->GetClass()->GetDefaultObject(/* create lazily */ true);
 		}
 
+		// Silence "Enum name collision" warning spam issued per enumerator per clone in UEnum::AddNamesToPrimaryList.
+		// Harmless side effect for memory roundtripping: the last clone ends up owning the package entry in AllEnumNames.
+		if (Orig->IsA<UEnum>())
+		{
+			Orig->SetFlags(RF_NewerVersionExists);
+		}
+
 		Id = GUE.Names.IndexBindId(IndexType(Class));
 	}
 };
