@@ -15,6 +15,7 @@
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "Physics/VersePhysicsScene.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "SceneGraphMassCVarNames.h"
 #include "TransformEntityComponent.h"
 
 namespace verse
@@ -24,7 +25,7 @@ namespace verse
 		bool bEnableInitializationInMass = false;
 		
 		FAutoConsoleVariableRef CVarEnableBodyInstancesInitializationInMass(
-			TEXT("SceneGraph.EnableBodyInstancesInitializationInMass"),
+			UE::SceneGraphConfig::MassBodyInstancesInitializationEnabledCVarName,
 			bEnableInitializationInMass,
 			TEXT("All body instances added to the scene will be initialized by Mass processors."
 				" Set before bodies are created; toggling it at runtime leaves existing bodies with stale Mass physics fragments."));
@@ -156,7 +157,7 @@ namespace verse
 
 	void UpdateCollisionSettingsFragment(FVerseRigidBody& VerseRigidBody)
 	{
-		// Deliberately not gated on SceneGraph.EnableBodyInstancesInitializationInMass:
+		// Deliberately not gated on SceneGraph.Mass.BodyInstancesInitialization.Enabled:
 		// navigation relevance (MassEngineNavigationProcessors) reads this fragment regardless of which path initializes the body instance.
 		verse::entity* Entity = VerseRigidBody.GetOwner()->GetEntity();
 

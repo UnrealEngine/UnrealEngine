@@ -23,6 +23,7 @@
 #endif // WITH_EDITOR
 #include "MeshEntityComponent.h"
 #include "Misc/CoreDelegates.h"
+#include "SceneGraphMassCVarNames.h"
 #include "PlayerPrimitiveDataEntityComponent.h"
 #include "SimulationEntity.h"
 #include "TimerManager.h"
@@ -193,11 +194,11 @@ static void DestroyTestGrid(const bool bWorldTearingDown = false)
 
 	if (GTestGrid.bActive)
 	{
-		if (IConsoleVariable* MassRendering = IConsoleManager::Get().FindConsoleVariable(TEXT("SceneGraph.MassRenderingEnabled")))
+		if (IConsoleVariable* MassRendering = IConsoleManager::Get().FindConsoleVariable(UE::SceneGraphConfig::MassRenderingEnabledCVarName))
 		{
 			MassRendering->Set(GTestGrid.bSavedMassRenderingEnabled);
 		}
-		if (IConsoleVariable* AutoISM = IConsoleManager::Get().FindConsoleVariable(TEXT("SceneGraph.MassAutoISMRenderingEnabled")))
+		if (IConsoleVariable* AutoISM = IConsoleManager::Get().FindConsoleVariable(UE::SceneGraphConfig::MassAutoISMRenderingEnabledCVarName))
 		{
 			AutoISM->Set(GTestGrid.bSavedMassAutoISMRenderingEnabled);
 		}
@@ -243,8 +244,8 @@ static int32 SpawnTestGrid(UWorld* World, const int32 CountPerRow, const bool bU
 		return 0;
 	}
 
-	IConsoleVariable* MassRendering = IConsoleManager::Get().FindConsoleVariable(TEXT("SceneGraph.MassRenderingEnabled"));
-	IConsoleVariable* AutoISM = IConsoleManager::Get().FindConsoleVariable(TEXT("SceneGraph.MassAutoISMRenderingEnabled"));
+	IConsoleVariable* MassRendering = IConsoleManager::Get().FindConsoleVariable(UE::SceneGraphConfig::MassRenderingEnabledCVarName);
+	IConsoleVariable* AutoISM = IConsoleManager::Get().FindConsoleVariable(UE::SceneGraphConfig::MassAutoISMRenderingEnabledCVarName);
 	if (!MassRendering || !AutoISM)
 	{
 		OutputDevice.Log(TEXT("SceneGraph rendering console variables are not available."));

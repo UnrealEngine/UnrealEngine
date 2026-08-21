@@ -15,6 +15,7 @@
 #include "Math/UnrealMathUtility.h"
 #include "MeshEntityComponent.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "SceneGraphMassCVarNames.h"
 #include "SimulationEntity.h"
 #include "Templates/UniquePtr.h"
 #include "TransformEntityComponent.h"
@@ -37,8 +38,8 @@
  *   despawns the entities and stops the movement.
  *
  * For the full consumer coverage, set BEFORE starting (the harness warns when they are off):
- *   SceneGraph.MassRenderingEnabled=true (mesh components use the Mass implementation -> FMassStaticMeshFragment)
- *   SceneGraph.EnableBodyInstancesInitializationInMass=true (collision -> FMassPhysicsCollisionSettingsFragment -> navigation relevance)
+ *   SceneGraph.Mass.Rendering.Enabled=true (mesh components use the Mass implementation -> FMassStaticMeshFragment)
+ *   SceneGraph.Mass.BodyInstancesInitialization.Enabled=true (collision -> FMassPhysicsCollisionSettingsFragment -> navigation relevance)
  *
  * Combine with SceneGraph.Mass.DeferTransformPublication to A/B the batched flush against the legacy per-entity
  * publication in a single build (compare the SceneGraphMass::* and UMassSignalSubsystem::SignalEntities trace scopes).
@@ -266,17 +267,19 @@ static void StartStress(const TArray<FString>& Args, UWorld* World, FOutputDevic
 		const IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Name);
 		return Variable != nullptr && Variable->GetBool();
 	};
-	if (!IsCVarEnabled(TEXT("SceneGraph.MassRenderingEnabled")))
+	if (!IsCVarEnabled(UE::SceneGraphConfig::MassRenderingEnabledCVarName))
 	{
-		OutputDevice.Log(ELogVerbosity::Warning,
-			TEXT("SceneGraph transform stress: SceneGraph.MassRenderingEnabled is false - mesh components will use the non-Mass implementation,"
-				" so no render-state fragments and no navigation relevance."));
+		OutputDevice.Logf(ELogVerbosity::Warning,
+			TEXT("SceneGraph transform stress: %s is false - mesh components will use the non-Mass implementation,"
+				" so no render-state fragments and no navigation relevance."),
+			UE::SceneGraphConfig::MassRenderingEnabledCVarName);
 	}
-	if (!IsCVarEnabled(TEXT("SceneGraph.EnableBodyInstancesInitializationInMass")))
+	if (!IsCVarEnabled(UE::SceneGraphConfig::MassBodyInstancesInitializationEnabledCVarName))
 	{
-		OutputDevice.Log(ELogVerbosity::Warning,
-			TEXT("SceneGraph transform stress: SceneGraph.EnableBodyInstancesInitializationInMass is false - no collision settings fragment,"
-				" so the navigation processors will ignore the entities."));
+		OutputDevice.Logf(ELogVerbosity::Warning,
+			TEXT("SceneGraph transform stress: %s is false - no collision settings fragment,"
+				" so the navigation processors will ignore the entities."),
+			UE::SceneGraphConfig::MassBodyInstancesInitializationEnabledCVarName);
 	}
 
 	// Preload once so per-entity component initialization does not pay a synchronous asset load.

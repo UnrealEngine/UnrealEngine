@@ -8,6 +8,7 @@
 #include "MeshEntityComponentImpl_Mass.h"
 #include "Engine/StaticMesh.h"
 #include "Origin.h"
+#include "SceneGraphMassCVarNames.h"
 #include "PresentationOrigin.h"
 
 #include "Component.gen.ipp"
@@ -51,7 +52,7 @@ namespace UE::SceneGraphConfig
 	}
 
 	static FAutoConsoleVariableRef CVarMassRenderingEnabled(
-		TEXT("SceneGraph.MassRenderingEnabled"), bMassRenderingEnabled,
+		MassRenderingEnabledCVarName, bMassRenderingEnabled,
 		TEXT("Whether to enable mass rendering or fallback to old implementation."),
 		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
 		{

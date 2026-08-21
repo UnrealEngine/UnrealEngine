@@ -11,6 +11,7 @@
 #include "MeshEntityComponent.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "ProfilingDebugging/ResourceSize.h"
+#include "SceneGraphMassCVarNames.h"
 #include "VerseVM/VVMNames.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogMeshEntityComponentMass, Log, All);
@@ -19,7 +20,7 @@ namespace UE::SceneGraphConfig
 {
 	static bool bMassAutoISMRenderingEnabled = true;
 	static FAutoConsoleVariableRef CVarMassAutoISMRenderingEnabled(
-		TEXT("SceneGraph.MassAutoISMRenderingEnabled"), bMassAutoISMRenderingEnabled,
+		MassAutoISMRenderingEnabledCVarName, bMassAutoISMRenderingEnabled,
 		TEXT("Whether to enable mass auto instanced static mesh rendering or not which will create one scene proxy per entity.")
 	);
 

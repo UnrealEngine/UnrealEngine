@@ -1,0 +1,14 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "HAL/Platform.h"
+
+// Console variable names for the SceneGraph Mass toggles, shared between the registration
+// sites and the code that looks them up or names them in messages, so the two cannot drift apart.
+namespace UE::SceneGraphConfig
+{
+	inline constexpr const TCHAR* MassRenderingEnabledCVarName = TEXT("SceneGraph.Mass.Rendering.Enabled");
+	inline constexpr const TCHAR* MassAutoISMRenderingEnabledCVarName = TEXT("SceneGraph.Mass.Rendering.AutoISM.Enabled");
+	inline constexpr const TCHAR* MassBodyInstancesInitializationEnabledCVarName = TEXT("SceneGraph.Mass.BodyInstancesInitialization.Enabled");
+} // UE::SceneGraphConfig
