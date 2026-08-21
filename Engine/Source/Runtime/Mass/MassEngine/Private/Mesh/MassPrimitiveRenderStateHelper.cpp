@@ -2,6 +2,7 @@
 
 #include "Mesh/MassPrimitiveRenderStateHelper.h"
 
+#include "Async/TaskGraphInterfaces.h"
 #include "Elements/Framework/TypedElementHandle.h"
 #include "Mass/EntityFragments.h"
 #include "Mass/EntityManager.h"
@@ -433,6 +434,23 @@ void FMassPrimitiveRenderStateHelper::OnPrecacheFinished(int32 JobSetThatJustCom
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_PSOPrecacheFinishedTask);
 	int32 CurrJobSetCompleted = LatestPSOPrecacheJobSetCompleted.load();
 	while (CurrJobSetCompleted < JobSetThatJustCompleted && !LatestPSOPrecacheJobSetCompleted.compare_exchange_weak(CurrJobSetCompleted, JobSetThatJustCompleted)) {}
+
+	// A superseded job set (an invalidate started a newer one) must not rebuild:
+	// the newest completion owns the render state.
+	if (JobSetThatJustCompleted < LatestPSOPrecacheJobSet)
+	{
+		return;
+	}
+
+	// A Delayed proxy was never created, so the full dirty pass (destroy, signal, tag removal) has nothing to do:
+	// resetting the state re-admits the entity through the create pass, which never tagged it in the first place.
+	if (ProxyState == EProxyCreationState::Delayed)
+	{
+		ProxyState = EProxyCreationState::None;
+		return;
+	}
+
+	// Fallback-material case: a real proxy exists and must rebuild with its final materials.
 	MarkRenderStateDirty();
 }
 
@@ -443,6 +461,32 @@ void FMassPrimitiveRenderStateHelper::RequestRecreateRenderStateWhenPSOPrecacheF
 	if (GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate)
 	{
 		LatestPSOPrecacheJobSet++;
+		if (PSOPrecacheCompileEvents.IsEmpty())
+		{
+			// Nothing to compile: complete the job set inline,
+			// otherwise IsPSOPrecaching stays true forever and a Delayed proxy never gets created.
+			LatestPSOPrecacheJobSetCompleted = LatestPSOPrecacheJobSet;
+		}
+		else
+		{
+			// AsWeak() pins the FMassRenderStateHelper object only; see its class comment for the entity-liveness caveat.
+			// This runs on the game thread because OnPrecacheFinished ends in MarkRenderStateDirty, which is game-thread-only.
+			FFunctionGraphTask::CreateAndDispatchWhenReady(
+				[WeakThis = AsWeak(), JobSetThatCompletes = LatestPSOPrecacheJobSet]()
+				{
+					if (const TSharedPtr<FMassRenderStateHelper> Helper = WeakThis.Pin())
+					{
+						Helper->OnPrecacheFinished(JobSetThatCompletes);
+					}
+				}
+				, TStatId()
+				, &PSOPrecacheCompileEvents
+				, ENamedThreads::GameThread);
+		}
+		// Inert on every reachable path: PrecachePSOs runs pre-proxy, so the state is None
+		// and the dirty guard passes on nothing here.
+		// The inertness is load-bearing - removing this call lets the create pass's own precache
+		// re-raise RenderStateDirty on every rebuild.
 		MarkRenderStateDirty();
 	}
 	bPSOPrecacheCalled = true;
@@ -534,15 +578,25 @@ void FMassPrimitiveRenderStateHelper::MarkPrecachePSOsRequired()
 #endif
 }
 
+void FMassPrimitiveRenderStateHelper::InvalidatePSOPrecache()
+{
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	// Mirrors the engine FPSOPrecacheComponentData::Reset contract: the stale request IDs must not receive priority boosts.
+	bPSOPrecacheCalled = false;
+	PSOPrecacheRequestPriority = EPSOPrecachePriority::Medium;
+	MaterialPSOPrecacheRequestIDs.Empty();
+#endif
+}
+
 void FMassPrimitiveRenderStateHelper::PrecachePSOs()
 {
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	TRACE_CPUPROFILER_EVENT_SCOPE(FMassPrimitiveRenderStateHelper::PrecachePSOs);
-
 	if (!bPSOPrecacheRequired)
 	{
 		return;
 	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FMassPrimitiveRenderStateHelper::PrecachePSOs);
 
 	// Clear the current request data
 	MaterialPSOPrecacheRequestIDs.Empty();

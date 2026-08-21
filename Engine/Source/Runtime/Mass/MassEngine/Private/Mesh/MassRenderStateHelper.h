@@ -6,6 +6,7 @@
 #include "Mass/EntityHandle.h"
 #include "Mass/ExternalSubsystemTraits.h"
 #include "PSOPrecacheValidation.h"
+#include "Templates/SharedPointer.h"
 
 #include "MassRenderStateHelper.generated.h"
 
@@ -84,9 +85,14 @@ struct TMassFragmentTraits<FMassRenderStateFragment> final
 };
 
 /**
- * Base helper to handle all the communication to the renderer from Mass
+ * Base helper to handle all the communication to the renderer from Mass.
+ * Shared-from-this so the PSO precache completion task holds a weak reference across the helper's destruction.
+ * Pin only guarantees the helper OBJECT is alive, not its entity.
+ * The destroy path keeps released helpers alive until the render thread drains,
+ * so the continuation may run against a dead EntityHandle;
+ * it is safe only because it checks plain proxy-state members before any entity access.
  */
-struct FMassRenderStateHelper
+struct FMassRenderStateHelper : public TSharedFromThis<FMassRenderStateHelper>
 {
 public:
 
@@ -103,6 +109,7 @@ public:
 	virtual void UpdateVisibility();
 	virtual void MarkPrecachePSOsRequired();
 	virtual void PrecachePSOs();
+	virtual void InvalidatePSOPrecache();
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 	virtual void OnPrecacheFinished(int32 JobSetThatJustCompleted);
 #endif

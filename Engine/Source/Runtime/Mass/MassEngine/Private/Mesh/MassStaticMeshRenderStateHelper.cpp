@@ -173,7 +173,9 @@ FPrimitiveSceneProxy* FMassBaseStaticMeshRenderStateHelper::CreateSceneProxy(EMa
 	check(SceneProxyDesc.FeatureLevel == Scene->GetFeatureLevel());
 	check(SceneProxyDesc.ComponentId == GetPrimitiveSceneId());
 
-	FStaticMeshComponentHelper::ESceneProxyCreationError SceneProxyCreationError;
+	// Initialized: the engine template's never-render-proxies path returns null without writing the error,
+	// and an indeterminate WaitingPSOs here would push a never-rendering entity through spurious Delayed cycles.
+	FStaticMeshComponentHelper::ESceneProxyCreationError SceneProxyCreationError = FStaticMeshComponentHelper::ESceneProxyCreationError::None;
 	FPrimitiveSceneProxy* SceneProxy = FStaticMeshComponentHelper::CreateSceneProxy<FMassBaseStaticMeshRenderStateHelper, /*bRenderDataReady=*/true>(*this, &SceneProxyCreationError);
 
 	if (SceneProxy == nullptr && OutError)
@@ -344,8 +346,9 @@ bool FMassBaseStaticMeshRenderStateHelper::IsDisplayNaniteFallbackMesh() const
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 void FMassBaseStaticMeshRenderStateHelper::CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
 {
-	// @TODO Implement this
-	//FStaticMeshComponentHelper::CollectPSOPrecacheData(*this, BasePrecachePSOParams, OutParams);
+	// The engine template reads Component.LODData directly; keep it in the always-empty state LODData documents.
+	LODData.Reset();
+	FStaticMeshComponentHelper::CollectPSOPrecacheData(*this, BasePrecachePSOParams, OutParams);
 }
 #endif
 

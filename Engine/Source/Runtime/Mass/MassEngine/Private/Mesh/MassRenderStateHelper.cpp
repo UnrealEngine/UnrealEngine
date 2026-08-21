@@ -85,6 +85,10 @@ void FMassRenderStateHelper::PrecachePSOs()
 {
 }
 
+void FMassRenderStateHelper::InvalidatePSOPrecache()
+{
+}
+
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 void FMassRenderStateHelper::OnPrecacheFinished(int32 JobSetThatJustCompleted)
 {

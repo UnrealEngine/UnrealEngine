@@ -212,8 +212,9 @@ FPrimitiveSceneProxy* FMassISMRenderStateHelper::CreateStaticMeshSceneProxy(cons
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 void FMassISMRenderStateHelper::CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams)
 {
-	// @TODO Implement this
-	//FInstancedStaticMeshComponentHelper::CollectPSOPrecacheData(*this, BasePrecachePSOParams, OutParams);
+	// The engine template reads Component.LODData directly; keep it in the always-empty state LODData documents.
+	LODData.Reset();
+	FInstancedStaticMeshComponentHelper::CollectPSOPrecacheData(*this, BasePrecachePSOParams, OutParams);
 }
 #endif
 

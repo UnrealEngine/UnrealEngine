@@ -51,6 +51,8 @@ UMassCreateRenderStateProcessor::UMassCreateRenderStateProcessor(const FObjectIn
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
 	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::CreateRenderState;
 	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::SetupRenderState);
+	// Runs after dirty consumption and PSO-precache invalidation so per-frame state is deterministic before creation.
+	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::UpdateRenderState);
 }
 
 #if WITH_EDITOR
@@ -100,6 +102,20 @@ void UMassCreateRenderStateProcessor::Execute(FMassEntityManager& EntityManager,
 				}
 
 				FMassPrimitiveRenderStateHelper& Helper = RenderStateFragments[*EntityIt].GetRenderStateHelper<FMassPrimitiveRenderStateHelper>();
+
+				// Delayed entities are never tagged, so this query keeps matching them
+				// until the completion task resets state to None.
+				// DestroyRenderState() below guards a force-completion path that could advance the job set without resetting state;
+				// CreateRenderState requires state None on entry.
+				if (Helper.IsRenderStateDelayed())
+				{
+					if (Helper.IsPSOPrecaching())
+					{
+						continue;
+					}
+					Helper.DestroyRenderState();
+				}
+
 				if (!Helper.IsRenderStateCreated() && Helper.ShouldCreateRenderState())
 				{
 					// Rebuilding here coalesces every instance move and removal since the last proxy into a single walk of the group.
@@ -119,6 +135,11 @@ void UMassCreateRenderStateProcessor::Execute(FMassEntityManager& EntityManager,
 					{
 						BatchingContext.Initialize(Helper.GetWorld());
 					}
+
+					// Must run before CreateRenderState, whose precache-strategy branch depends on this job set.
+					// Both calls are no-ops on a retry or once precached.
+					Helper.MarkPrecachePSOsRequired();
+					Helper.PrecachePSOs();
 					Helper.CreateRenderState(&BatchingContext);
 				}
 				else
@@ -149,7 +170,7 @@ UMassRenderStateDirtyUpdateProcessor::UMassRenderStateDirtyUpdateProcessor(const
 {
 	bRequiresGameThreadExecution = true; // @todo revisit if the execution is required on game thread
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
-	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::CreateRenderState;
+	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::UpdateRenderState;
 	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::SetupRenderState);
 }
 
@@ -222,6 +243,8 @@ void UMassRenderStateDirtyUpdateProcessor::SignalEntities(
 
 				if (!bHandled)
 				{
+					// A full rebuild changes mesh, materials, or visual flags feeding the PSO collect, so precaching must re-arm here.
+					Helper.InvalidatePSOPrecache();
 					Helper.DestroyRenderState();
 					Context.Defer().RemoveTag<FMassSceneProxyCreatedTag>(Context.GetEntity(*EntityIt));
 				}

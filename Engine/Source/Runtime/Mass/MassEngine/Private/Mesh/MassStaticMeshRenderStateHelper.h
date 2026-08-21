@@ -3,6 +3,10 @@
 #pragma once
 
 #include "MassMeshRenderStateHelper.h"
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+// The owning LODData member needs the complete type wherever the helper's destructor is instantiated.
+#include "StaticMeshComponentLODInfo.h"
+#endif
 
 class FColorVertexBuffer;
 class UMaterialInterface;
@@ -92,6 +96,16 @@ protected:
 	UMaterialInterface* GetMaterial(int32 MaterialIndex, bool bDoingNaniteMaterialAudit) const;
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 	virtual void CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams);
+
+	/**
+	 * Compatibility storage for the engine collect templates, which read Component.LODData directly.
+	 * Owning on purpose: a view would silently depend on the source component's array outliving the collect.
+	 * Always empty by design, matching the LODData that ResetSceneProxyDescUnsupportedProperties clears
+	 * before every proxy build.
+	 * If LODData ever becomes supported there, the collects must start copying the desc's data
+	 * so precache and proxy stay in sync.
+	 */
+	TArray<FStaticMeshComponentLODInfo> LODData;
 #endif
 
 #if WITH_EDITOR

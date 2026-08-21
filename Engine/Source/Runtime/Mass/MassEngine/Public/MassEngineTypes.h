@@ -23,6 +23,7 @@ namespace UE::Mass::Signals
 namespace UE::Mass::ProcessorGroupNames
 {
 	const FName SetupRenderState = FName(TEXT("SetupRenderState"));
+	const FName UpdateRenderState = FName(TEXT("UpdateRenderState"));
 	const FName CreateRenderState = FName(TEXT("CreateRenderState"));
 
 	const FName SetupBatchedInitializations = FName(TEXT("SetupBatchedInitializations"));

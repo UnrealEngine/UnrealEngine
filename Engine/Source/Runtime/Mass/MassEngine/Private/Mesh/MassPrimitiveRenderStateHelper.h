@@ -60,6 +60,12 @@ public:
 	bool IsDrawnInGame() const;
 	bool CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority NewPSOPrecachePriority = EPSOPrecachePriority::High);
 	bool IsPSOPrecaching() const;
+	/**
+	 * Re-arms PSO precaching after a change that alters the collected PSOs
+	 * (mesh, materials, or visual flags feeding the precache params).
+	 * Clears the latch MarkPrecachePSOsRequired sets, so the next create pass collects and precaches again.
+	 */
+	virtual void InvalidatePSOPrecache() override;
 	void SetCollisionEnabled(bool bInCollisionEnabled);
 	virtual void UpdateVisibility() override;
 	void UpdateTransform();
@@ -138,6 +144,8 @@ protected:
 	void SetupPrecachePSOParams(FPSOPrecacheParams& Params);
 	virtual void CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams) {}
 
+	// Game-thread-only state: every writer (the create pass, the completion continuation, the invalidate)
+	// runs on the game thread, which is what makes the plain int and the request array safe beside their atomic siblings.
 	// Cached array of material PSO requests which can be used to boost the priority
 	TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDs;
 	// Atomic int used to track the last PSO precache events
