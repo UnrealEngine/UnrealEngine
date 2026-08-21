@@ -189,10 +189,7 @@ static int32 UpdateAllChunksInfoCsv(const FString& CsvPath, const FString& CookD
 		++RewrittenRows;
 	}
 
-	// Rejoin with LF to match the original cook-time writer (which terminates every line with '\n').
-	FString Output = FString::Join(Lines, TEXT("\n"));
-	Output += TEXT("\n");
-	if (!FFileHelper::SaveStringToFile(Output, *CsvPath))
+	if (!FFileHelper::SaveStringArrayToFile(Lines, *CsvPath))
 	{
 		UE_LOGF(LogUnrealChunkAssigner, Error, "Failed to write AllChunksInfo.csv: %ls", *CsvPath);
 		return 1;
