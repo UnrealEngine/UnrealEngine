@@ -6,6 +6,7 @@
 #include "HAL/Event.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
+#include "HAL/PlatformProcess.h"
 #include "IO/IoDispatcherConfig.h"
 #include "IO/PlatformIoDispatcher.h"
 #include "IO/PlatformIoDispatcherBase.h"
@@ -19,9 +20,12 @@ class FGenericPlatformIoDispatcher final
 {
 	struct FFileHandle
 	{
-		bool IsValid() const { return Handle.IsValid(); }
+		bool					IsValid() const		{ return Handle.IsValid(); }
+		bool					IsWriteable() const { return EnumHasAnyFlags(Flags, EIoOpenFileReadFlags::AllowWrite); }
+		bool					IsReadOnly() const	{ return IsWriteable() == false; }
 
 		TUniquePtr<IFileHandle> Handle;
+		FString					Filename;
 		int64					FileSize = -1;
 		uint32					FileId = 0;
 		EIoOpenFileReadFlags	Flags = EIoOpenFileReadFlags::None;
@@ -68,6 +72,7 @@ TIoStatusOr<FIoFileHandle> FGenericPlatformIoDispatcher::OpenFileRead(const TCHA
 	IPlatformFile& Ipf = IPlatformFile::GetPlatformPhysical();
 
 	TUniquePtr<FFileHandle> FileHandle	= MakeUnique<FFileHandle>();
+	FileHandle->Filename				= FString(Filename);
 	FileHandle->FileSize				= Ipf.FileSize(Filename);
 	FileHandle->FileId					= GetNextFileId();
 	FileHandle->Flags					= Params.Flags;
@@ -79,6 +84,9 @@ TIoStatusOr<FIoFileHandle> FGenericPlatformIoDispatcher::OpenFileRead(const TCHA
 	}
 
 	const bool bAllowWrite = EnumHasAnyFlags(Params.Flags, EIoOpenFileReadFlags::AllowWrite);
+	UE_LOGF(LogPlatformIoDispatcher, Verbose, "Opening file, Filename='%ls', Mode=%s",
+		*FileHandle->Filename, bAllowWrite ? "Read/Write" : "ReadOnly");
+
 	const IPlatformFile::EOpenReadFlags OpenReadFlags = bAllowWrite ? IPlatformFile::EOpenReadFlags::AllowWrite : IPlatformFile::EOpenReadFlags::None;
 	FFileOpenResult OpenReadResult = Ipf.OpenReadNoBuffering(Filename, OpenReadFlags);
 	if (OpenReadResult.HasError())
@@ -101,8 +109,10 @@ FIoStatus FGenericPlatformIoDispatcher::CloseFile(FIoFileHandle FileHandle)
 {
 	if (FileHandle.IsValid())
 	{
-		FFileHandle* Handle = reinterpret_cast<FFileHandle*>(FileHandle.Value());
-		delete Handle;
+		TUniquePtr<FFileHandle> InternalHandle(reinterpret_cast<FFileHandle*>(FileHandle.Value()));
+		const bool bAllowWrite = EnumHasAnyFlags(InternalHandle->Flags, EIoOpenFileReadFlags::AllowWrite);
+		UE_LOGF(LogPlatformIoDispatcher, Verbose, "Closing file, Filename='%ls', Mode=%s",
+			*InternalHandle->Filename, bAllowWrite ? "Read/Write" : "ReadOnly");
 
 		return FIoStatus::Ok;
 	}
@@ -223,18 +233,53 @@ bool FGenericPlatformIoDispatcher::ProcessFileIo(bool& bOutWaitingForMemory)
 			FFileHandle&	FileHandle = *reinterpret_cast<FFileHandle*>(FileBlockRequest->FileHandle.Value());
 			int32			RetryCount = 0;
 
+			if (FileHandle.IsWriteable())
+			{
+				if (FileHandle.FileSize < int64(FileBlockRequest->FileOffset + FileBlockRequest->Size))
+				{
+					UE_LOGF(LogPlatformIoDispatcher, Log, "Reopening file, Filename='%ls', Mode=Read/Write", *FileHandle.Filename);
+
+					IPlatformFile& Ipf = IPlatformFile::GetPlatformPhysical();
+					FFileOpenResult OpenReadResult = Ipf.OpenReadNoBuffering(*FileHandle.Filename, IPlatformFile::EOpenReadFlags::AllowWrite);
+					while (OpenReadResult.HasError() && RetryCount++ < 5)
+					{
+						FPlatformProcess::SleepNoStats(0.005f);
+						OpenReadResult = Ipf.OpenReadNoBuffering(*FileHandle.Filename, IPlatformFile::EOpenReadFlags::AllowWrite);
+					}
+
+					if (OpenReadResult.HasValue())
+					{
+						FileHandle.Handle	= OpenReadResult.StealValue();
+						FileHandle.FileSize = FileHandle.Handle->Size();
+					}
+					else
+					{
+						UE_LOGF(LogPlatformIoDispatcher, Error, "Failed to re-open file '%ls', reason '%ls'",
+							*FileHandle.Filename, *OpenReadResult.GetError().GetMessage());
+
+						FileBlockRequest->ErrorCode = EIoErrorCode::FileOpenFailed;
+						EnqueueCompletedFileBlock(*FileBlockRequest);
+						return true;
+					}
+				}
+			}
+
 			Stats.OnFileBlockReadStarted(*FileBlockRequest);
 			FileBlockRequest->ErrorCode = EIoErrorCode::ReadError;
+			RetryCount					= 0;
+
 			while (RetryCount++ < 10)
 			{
 				if (FileHandle.Handle->Seek(int64(FileBlockRequest->FileOffset)) == false)
 				{
-					UE_LOGF(LogPlatformIoDispatcher, Warning, "Failed to seek to offset %lld", int64(FileBlockRequest->FileOffset));
+					UE_LOGF(LogPlatformIoDispatcher, Warning, "File seek failed, Filename='%ls', Offset=%lld",
+						*FileHandle.Filename, int64(FileBlockRequest->FileOffset));
 					continue;
 				}
 				if (FileHandle.Handle->Read(reinterpret_cast<uint8*>(FileBlockRequest->Buffer), int64(FileBlockRequest->Size)) == false)
 				{
-					UE_LOGF(LogPlatformIoDispatcher, Warning, "Failed to read %lld bytes at offset %lld", int64(FileBlockRequest->Size), int64(FileBlockRequest->FileOffset));
+					UE_LOGF(LogPlatformIoDispatcher, Warning, "File read failed, Filename='%ls', Offset=%lld, Size=%lld",
+						*FileHandle.Filename, int64(FileBlockRequest->FileOffset), int64(FileBlockRequest->Size));
 					continue;
 				}
 				FileBlockRequest->ErrorCode = EIoErrorCode::Ok;
@@ -252,13 +297,35 @@ bool FGenericPlatformIoDispatcher::ProcessFileIo(bool& bOutWaitingForMemory)
 
 FIoPlatformFileInfo FGenericPlatformIoDispatcher::GetPlatformFileInfo(FIoFileHandle FileHandle)
 {
-	if (const FFileHandle* InternalHandle = reinterpret_cast<const FFileHandle*>(FileHandle.Value()))
+	if (FFileHandle* InternalHandle = reinterpret_cast<FFileHandle*>(FileHandle.Value()))
 	{
-		return FIoPlatformFileInfo
+		if (InternalHandle->IsReadOnly())
 		{
-			.FileSize	= InternalHandle->FileSize,
+			return FIoPlatformFileInfo
+			{
+				.FileSize	= InternalHandle->FileSize,
+				.FileId		= InternalHandle->FileId
+			};
+		}
+
+		// For writeable files we need to query the current size in order
+		// to get the correct size of the last file block request. The internal
+		// state of the file handle will be updated on the platform I/O dispatcher thread.
+		IPlatformFile& Ipf = IPlatformFile::GetPlatformPhysical();
+		FIoPlatformFileInfo FileInfo
+		{
+			.FileSize	= Ipf.FileSize(*InternalHandle->Filename),
 			.FileId		= InternalHandle->FileId
 		};
+
+		for (int32 Attempt = 0, MaxAttempts = 5; Attempt < MaxAttempts && FileInfo.FileSize < 0; ++Attempt)
+		{
+			FPlatformProcess::SleepNoStats(0.005f);
+			FileInfo.FileSize = Ipf.FileSize(*InternalHandle->Filename);
+		}
+		UE_CLOGF(FileInfo.FileSize < 0, LogPlatformIoDispatcher, Error, "Failed to retreive current file size for writeable file, Filename='%ls'", *InternalHandle->Filename);
+
+		return FileInfo;
 	}
 	
 	return FIoPlatformFileInfo{};
