@@ -17,12 +17,6 @@ else
     relaunch=1
 fi
 
-executableargs=""
-for var in "$@"
-do
-    executableargs="$executableargs $var"
-done
-
 sleep 2s
 
 killall $name
@@ -41,5 +35,5 @@ mkdir -p "$versiondir"
 printf '%s' "$version" > $versionfile
 
 if [ "$relaunch" = "1" ]; then
-    nohup "$executable" $executableargs -root-dir "$rootdir" > /dev/null 2>&1 &
+    nohup "$executable" "$@" > /dev/null 2>&1 &
 fi

@@ -116,7 +116,10 @@ uint32 FUpdateService::StartAutoUpdateScript(bool bInAllowRelaunch)
 #if PLATFORM_WINDOWS
 	const FString Args = FString::Printf(TEXT("-ExecutionPolicy Bypass -file \"%s\" \"%s\" \"%s\" \"%s\" \"%s\" \"%s\" \"%s\" \"%s\" %s"),
 #elif PLATFORM_MAC
-	const FString Args = FString::Printf(TEXT("-c \"'%s' '%s' '%s' '%s' '%s' '%s' '%s' '%s' %s\""),
+	// The inherited command line carries quoted paths, and CreateProc ends a quoted argument at the
+	// first token closing a quote, so embedding it in the -c string truncates everything after it.
+	// Pass it as positional parameters instead.
+	const FString Args = FString::Printf(TEXT("-c \"'%s' \"$@\"\" sh \"%s\" \"%s\" \"%s\" \"%s\" \"%s\" \"%s\" \"%s\" %s"),
 #else
 	const FString Args = FString::Printf(TEXT("\"%s\" \"%s\" \"%s\" \"%s\" \"%s\" \"%s\" \"%s\" \"%s\" %s"),
 #endif
@@ -497,11 +500,43 @@ void FUpdateService::OnProcessDownloadRequestStream(void* InDataPtr, int64& InOu
 
 FString FUpdateService::GetSubmitToolArgs() const
 {
-	FString Commandline = FCommandLine::Get();
+	// Rebuilt from the parsed values rather than forwarded verbatim. A caller can pass \"value\", and
+	// FString::TrimQuotes trims each end independently, so CreateProc drops the closing quote off a
+	// token that does not also start with one. The unmatched quote left behind makes the next process
+	// read that value as the rest of the command line.
+	FString Commandline;
 
-	if (Commandline.Contains(TEXT("-cl default")))
+	for (const TSharedPtr<FCmdLineParameter>& Parameter : FSubmitToolCmdLine::SubmitToolCmdLineArgs)
 	{
-		Commandline.ReplaceInline(TEXT("-cl default"), *FString::Printf(TEXT("-cl %s"), *ServiceProvider.Pin()->GetService<IChangelistService>()->GetCLID()));
+		if (Parameter->bIsFlag)
+		{
+			if (FCmdLineParameters::Get().Contains(Parameter->Key))
+			{
+				Commandline += FString::Printf(TEXT(" -%s"), *Parameter->Key);
+			}
+
+			continue;
+		}
+
+		FString Value;
+		if (!FCmdLineParameters::Get().GetValue(Parameter->Key, Value) || Value.IsEmpty())
+		{
+			continue;
+		}
+
+		if (Parameter->Key == FSubmitToolCmdLine::P4ChangeList && Value.Equals(TEXT("default")))
+		{
+			const TSharedPtr<FSubmitToolServiceProvider> Provider = ServiceProvider.Pin();
+			Value = Provider.IsValid() ? Provider->GetService<IChangelistService>()->GetCLID() : FString();
+			if (Value.IsEmpty())
+			{
+				continue;
+			}
+		}
+
+		// Plain quotes: they survive CreateProc on every platform and keep values containing spaces
+		// in one piece.
+		Commandline += FString::Printf(TEXT(" -%s \"%s\""), *Parameter->Key, *Value);
 	}
 
 	return Commandline;

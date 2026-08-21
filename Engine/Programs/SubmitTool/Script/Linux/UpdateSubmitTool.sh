@@ -17,12 +17,6 @@ else
     relaunch=1
 fi
 
-executableargs=""
-for var in "$@"
-do
-    executableargs="$executableargs $var"
-done
-
 echo "--------------------------------------"
 echo "ZIP: $zip"
 echo "FOLDER: $folder"
@@ -32,7 +26,7 @@ echo "VERSION FILE: $versionfile"
 echo "EXE: $executable"
 echo "ROOTDIR: $rootdir"
 echo "RELAUNCH: $relaunch"
-echo "ARGS: $executableargs"
+echo "ARGS: $*"
 echo "--------------------------------------"
 
 echo "Waiting 2 seconds to allow $name to close"
@@ -56,8 +50,8 @@ mkdir -p "$versiondir"
 echo $version > $versionfile
 
 if [ "$relaunch" = "1" ]; then
-    echo "Invoking $executable with arguments: $executableargs"
-    nohup "$executable" $executableargs -root-dir "$rootdir" > /dev/null 2>&1 &
+    echo "Invoking $executable with arguments: $*"
+    nohup "$executable" "$@" > /dev/null 2>&1 &
 else
     echo "Update complete, not relaunching $name."
 fi

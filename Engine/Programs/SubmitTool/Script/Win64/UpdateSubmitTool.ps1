@@ -45,7 +45,7 @@ Add-Content $versionfile $version
 
 if ($relaunch -eq "1") {
     Write-Host "Invoking $($executable) with arguments: $($executableargs)"
-    & "$executable" $executableargs -root-dir "$rootdir"
+    & "$executable" $executableargs
 } else {
     Write-Host "Update complete, not relaunching $($name)."
 }
