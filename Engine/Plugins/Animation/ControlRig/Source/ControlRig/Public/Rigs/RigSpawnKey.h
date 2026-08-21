@@ -30,7 +30,7 @@ struct FRigSpawnCallPath
 	{
 	}
 
-	bool IsValid() const { return !Instructions.IsEmpty(); }
+	bool IsEmpty() const { return Instructions.IsEmpty(); }
 
 	bool operator==(const FRigSpawnCallPath& InOther) const
 	{
