@@ -5149,7 +5149,7 @@ static TArray<FBindId> GetStructsToSkip(EBatchType BatchType)
 	switch (BatchType)
 	{
 	case EBatchType::Linker:	return { GUE.Structs.SoftObjectPath, MovieScene };
-	default:					return {};
+	default:					return { MovieScene };
 	}
 }
 
@@ -5169,98 +5169,35 @@ static void InitBatchedProperties(EBatchType BatchType)
 	}
 }
 
-void SchemaBindAllTypes(EBindMode Mode, EBatchType BatchType)
-{
-	UE_LOGFMT(LogNessUObject, Display, "Binding types to Ness schemas...");
-	TRACE_CPUPROFILER_EVENT_SCOPE(BindAllTypes);
-
-	// Declare all UEnums
-	for (TObjectIterator<UEnum> It; It; ++It)
-	{
-		if (BatchType == EBatchType::Linker && It->GetPackage() == GetTransientPackage())
-		{
-			continue;
-		}
-
-		DeclareEnum(GUE.Names.IndexEnum(IndexType(*It)), *It);
-		BindEnumMeta(GUE.Names.IndexBindId(IndexMetaType(*It)), *It);
-	}
-
-	FReverseDependencies ReverseDependencies;
-	TArray<FBindId> SkipStructs = GetStructsToSkip(BatchType);
-	for (TObjectIterator<UStruct> It; It; ++It)
-	{
-		const UStruct* Struct = *It;
-
-		if (BatchType == EBatchType::Linker && Struct->GetPackage() == GetTransientPackage() && !Struct->IsA<UPropertyBag>())
-		{
-			continue;
-		}
-
-		FBindId Id = GUE.Names.IndexBindId(IndexType(Struct));
-		if (Algo::Find(SkipStructs, Id))
-		{
-			continue;
-		}
-		
-		// Additional 'IsA' exclusion check (e.g., to exclude UPropertyBag types).
-		bool bSkipStruct = false;
-		for (const UStruct* Base : UStruct::FConstSuperStructIterator(Struct->GetClass()))
-		{
-			FBindId BaseId = GUE.Names.IndexBindId(IndexType(Base));
-			if (Algo::Find(SkipStructs, BaseId))
-			{
-				bSkipStruct = true;
-				break;
-			}
-		}
-
-		if (bSkipStruct)
-		{
-			continue;
-		}
-
-		if (BindStructOnly(Id, Struct, &ReverseDependencies))
-		{
-			BindStructDefaults(Id, Struct);
-		}
-		GUE.Factories->BindScratch.Reset();
-	}
-	GUE.Factories->BindScratch.Empty();
-
-	GUE.StructSupport->ComputeUnsupportedStructs(ReverseDependencies);
-}
-
-void SchemaBindAllTypes()
-{
-	SchemaBindAllTypes(EBindMode::Source, EBatchType::Linker);
-}
-
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 class FNessBindingCapture
 {
 public:
-							FNessBindingCapture();
+							FNessBindingCapture(EBatchType BatchType);
 							~FNessBindingCapture();
+
+	void					OnUncapturedTypes(TConstArrayView<UField*> Fields);
 
 private:
 	void					OnNewEnums(TConstArrayView<UEnum*> NewEnums);
 	void					OnNewStructs(TConstArrayView<UStruct*> NewStruct);
 	void					OnNewCompiledInTypes();
 	void					OnNewBlueprintTypes(UObject* Object);
+	void					OnNewLoadedTypes(TConstArrayView<UPackage*> LoadedPackages);
 	void					DispatchDefaultBinds();
 	bool					ShouldSkip(const UStruct* Struct) const;
 	bool					SuperShouldSkip(const UStruct* Struct) const;
 	FDelegateHandle			PostCDODelegateHandle;
 	FDelegateHandle			OnBpCdoCompiledHandle;
+	FDelegateHandle			OnEndLoadPackageHandle;
 	TArray<const UStruct*>	PendingDefaultBinds;
 	TArray<FBindId>			SkipStructs;
 	TSet<FName>				CompletedCompiledInPackages;
 };
 
-FNessBindingCapture::FNessBindingCapture()
-: SkipStructs(GetStructsToSkip(EBatchType::Linker))
+FNessBindingCapture::FNessBindingCapture(EBatchType BatchType)
+: SkipStructs(GetStructsToSkip(BatchType))
 {
 	auto CompiledInThunk = [this] (FName, ECompiledInUObjectsRegisteredStatus Status)
 	{
@@ -5275,12 +5212,23 @@ FNessBindingCapture::FNessBindingCapture()
 		OnNewBlueprintTypes(Object);
 	};
 	OnBpCdoCompiledHandle = FCoreUObjectDelegates::OnObjectPostCDOCompiled.AddLambda(BlueprintThunk);
+
+	// Catch and bind data defined types loaded via the normal (non-Ness) load path.
+	// The Ness load path already binds them as they are being loaded.
+	// ToDo: UObject integration: OnEndLoadPackage is too late if a dynamic type loaded in a base package is used as an import in a ness package.
+	auto EndLoadPackageThunk = [this] (const FEndLoadPackageContext& Context)
+	{
+		OnNewLoadedTypes(Context.LoadedPackages);
+	};
+	OnEndLoadPackageHandle = FCoreUObjectDelegates::OnEndLoadPackage.AddLambda(EndLoadPackageThunk);
 #endif
+	UE_LOGFMT(LogNessUObject, Display, "Automatic schema binding registration enabled");
 }
 
 FNessBindingCapture::~FNessBindingCapture()
 {
 #if WITH_EDITOR
+	FCoreUObjectDelegates::OnEndLoadPackage.Remove(OnEndLoadPackageHandle);
 	FCoreUObjectDelegates::OnObjectPostCDOCompiled.Remove(OnBpCdoCompiledHandle);
 #endif
 	FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Remove(PostCDODelegateHandle);
@@ -5341,7 +5289,10 @@ void FNessBindingCapture::OnNewStructs(TConstArrayView<UStruct*> NewStructs)
 		GUE.Factories->BindScratch.Reset();
 	}
 
-	GUE.StructSupport->ComputeUnsupportedStructs(ReverseDependencies);
+	if (ReverseDependencies.Num())
+	{
+		GUE.StructSupport->ComputeUnsupportedStructs(ReverseDependencies);
+	}
 }
 
 void FNessBindingCapture::OnNewCompiledInTypes()
@@ -5417,6 +5368,84 @@ void FNessBindingCapture::OnNewBlueprintTypes(UObject* Object)
 	GUE.Factories->BindScratch.Empty();
 }
 
+void FNessBindingCapture::OnNewLoadedTypes(TConstArrayView<UPackage*> LoadedPackages)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(OnNewLoadedTypes);
+
+	TArray<UEnum*> NewEnums;
+	TArray<UStruct*> NewStructs;
+
+	for (UPackage* Package : LoadedPackages)
+	{
+		if (Package == nullptr || Package->HasAnyPackageFlags(PKG_CompiledIn))
+		{
+			continue;
+		}
+
+		ForEachObjectWithPackage(Package, [&NewEnums, &NewStructs](UObject* Obj)
+		{
+			if (UEnum* Enum = Cast<UEnum>(Obj))
+			{
+				NewEnums.Add(Enum);
+			}
+			else if (UStruct* Struct = Cast<UStruct>(Obj))
+			{
+				NewStructs.Add(Struct);
+			}
+			return true;
+		}, EGetObjectsFlags::IncludeNestedObjects, RF_ClassDefaultObject);
+	}
+
+	if (NewEnums.IsEmpty() && NewStructs.IsEmpty())
+	{
+		return;
+	}
+
+	OnNewEnums(NewEnums);
+	OnNewStructs(NewStructs);
+	DispatchDefaultBinds();
+
+	GUE.Factories->BindScratch.Empty();
+}
+
+// Types authored in memory are missed by the capture, bind them before saving a packet.
+// Todo: UObject integration with e.g. UStruct::Link and possibly UPropertyBag::GetOrCreateFromDesc.
+void FNessBindingCapture::OnUncapturedTypes(TConstArrayView<UField*> Fields)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(OnUncapturedTypes);
+
+	TArray<UEnum*> NewEnums;
+	TArray<UStruct*> NewStructs;
+
+	for (UField* Field : Fields)
+	{
+		if (UEnum* Enum = Cast<UEnum>(Field))
+		{
+			NewEnums.Add(Enum);
+		}
+		else if (UStruct* Struct = Cast<UStruct>(Field))
+		{
+			NewStructs.Add(Struct);
+		}
+	}
+
+	ForEachObjectOfClass(UPropertyBag::StaticClass(), [&NewStructs] (UObject* Object)
+	{
+		NewStructs.Add(CastChecked<UPropertyBag>(Object));
+	}, /* bIncludeDerivedClasses */ false);
+
+	if (NewEnums.IsEmpty() && NewStructs.IsEmpty())
+	{
+		return;
+	}
+
+	OnNewEnums(NewEnums);
+	OnNewStructs(NewStructs);
+	DispatchDefaultBinds();
+
+	GUE.Factories->BindScratch.Empty();
+}
+
 void FNessBindingCapture::DispatchDefaultBinds()
 {
 	TArray<const UStruct*> DefaultBinds = MoveTemp(PendingDefaultBinds);
@@ -5444,7 +5473,8 @@ struct FNessBindingScope
 	const FObjectProperty DefaultObjectProperty{FFieldVariant{}, FName{}};	// FObjectPropertyBase is abstract in client config
 	const FSoftClassProperty DefaultSoftClassProperty{FFieldVariant{}, FName{}};
 
-	FNessBindingScope()
+	FNessBindingScope(EBatchType BatchType)
+	: FNessBindingCapture(BatchType)
 	{
 		GUE.Defaults.BindStatic(Transform.BindId, &DefaultTransform);
 		GUE.Defaults.BindZeroes<FGuid>(Guid.BindId);
@@ -5651,6 +5681,19 @@ struct FNessBindingScope
 static TUniquePtr<UE::Ness::FNessBindingScope> BindingScopePtr = nullptr;
 static TUniquePtr<UE::Ness::DbgVis::FIdScope> DebugIdScopePtr = nullptr;
 
+namespace UE::Ness
+{
+
+void BindUncapturedTypes(TConstArrayView<UField*> Fields)
+{
+	if (BindingScopePtr)
+	{
+		BindingScopePtr->OnUncapturedTypes(Fields);
+	}
+}
+
+} // namespace UE::Ness
+
 class FNessUObjectModule final
 	: public IModuleInterface
 {
@@ -5677,7 +5720,7 @@ void FNessUObjectModule::StartupModule()
 		"Ness is enabled with automatic binding registration on module loads (BindMode={BindMode}, BatchType={BatchType}).",
 		uint8(BindMode), uint8(BatchType));
 	DebugIdScopePtr = MakeUnique<DbgVis::FIdScope>(GUE.Names, "SensName");
-	BindingScopePtr = MakeUnique<FNessBindingScope>();
+	BindingScopePtr = MakeUnique<FNessBindingScope>(BatchType);
 
 	InitBatchedProperties(BatchType);
 	GDontBind = GetPropertiesToSkip(BindMode);

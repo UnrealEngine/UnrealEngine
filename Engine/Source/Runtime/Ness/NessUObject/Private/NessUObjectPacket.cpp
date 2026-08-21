@@ -2,6 +2,7 @@
 
 #include "NessLinker.h"
 #include "NessRestoreOverridableInternal.h"
+#include "NessUObjectBindingsInternal.h"
 #include "NessUObjectLoadSave.h"
 #include "NessUObjectPacketInternal.h"
 #include "NessWrite.h"
@@ -43,6 +44,20 @@ FBindId IndexEffectiveStructBindId(const UStruct* Struct)
 FUObjectPacket CreateUObjectPacket(const FLinkerSave& LinkerSave)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(CreateUObjectPacket);
+
+	TArray<UField*, TInlineAllocator<16>> UncapturedFields;
+	for (const FObjectExport& Export : LinkerSave.ExportMap)
+	{
+		UObject* Object = Export.Object;
+		if (!Object->HasAnyFlags(RF_LoadCompleted))
+		{
+			if (UField* Field = Cast<UField>(Object))
+			{
+				UncapturedFields.Add(Field);
+			}
+		}
+	}
+	BindUncapturedTypes(UncapturedFields);
 
 	FLinkerPropertyBatch Properties(LinkerSave);
 	FLinkerPropertyBindings Customs(Properties, GUE.Customs);

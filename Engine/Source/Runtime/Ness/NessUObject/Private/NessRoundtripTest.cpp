@@ -15,7 +15,6 @@
 #include "NessUObjectDiffInternal.h"
 #include "NessUObjectHooks.h"
 #include "NessUObjectLoadSave.h"
-#include "NessUObjectBindingsInternal.h"
 #include "NessUObjectRuntime.h"
 #include "NessWrite.h"
 
@@ -123,7 +122,7 @@ NESSUOBJECT_API EBindMode GetBindModeFromCommandLine()
 	return IsNessCommandlineEnabled() ? EBindMode::Source : EBindMode::None;
 }
 
-NESSUOBJECT_API EBatchType GetBatchTypeFromCommandLine()
+EBatchType GetBatchTypeFromCommandLine()
 {
 	return IsRunningMemoryRoundtripCommandlet() ? EBatchType::Plain : EBatchType::Linker;
 }
@@ -595,6 +594,12 @@ static bool IncludeClass(UClass* Class)
 	// Exclude IDOs
 	static constexpr EClassFlags IdoFlags = CLASS_NotPlaceable | CLASS_Hidden | CLASS_HideDropDown;
 	if (Class->HasAllClassFlags(IdoFlags))
+	{
+		return false;
+	}
+
+	// Exclude REINST_/TRASHCLASS_ classes retired by blueprint recompilation
+	if (Class->HasAnyClassFlags(CLASS_NewerVersionExists))
 	{
 		return false;
 	}
@@ -1233,9 +1238,28 @@ bool FLinkerSandbox::LoadProperties(const FSerializeOverrideContext& Context)
 
 ////////////////////////////////////////////////////////////////////////////////
 
-static bool IsNativeCDO(UObject* Object)
+static bool IncludeObject(UObject* Object)
 {
-	return Object->HasAllFlags(RF_ClassDefaultObject) && Object->GetClass()->HasAllClassFlags(CLASS_Native);
+	UClass* Class = Object->GetClass();
+	if (Object->HasAllFlags(RF_ClassDefaultObject) && Class->HasAllClassFlags(CLASS_Native))
+	{
+		return false;
+	}
+	
+	if (!ShouldBind(Class) || !IncludeClass(Class))
+	{
+		return false;
+	}
+
+	for (UObject* Outer = Object; Outer; Outer = Outer->GetOuter())
+	{
+		UClass* OuterClass = Cast<UClass>(Outer);
+		if (OuterClass && !IncludeClass(OuterClass))
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 using FDiffSet = TSet<FDiffPath>;
@@ -1294,8 +1318,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 			{
 				ForEachObjectWithPackage(Object->GetPackage(), [&Instances](UObject* Obj)
 				{
-					UClass* Class = Obj->GetClass();
-					if (ShouldBind(Class) && IncludeClass(Class) && !IsNativeCDO(Obj))
+					if (IncludeObject(Obj))
 					{
 						Instances.Emplace(Obj->GetPathName(), Obj);
 					}
@@ -1315,12 +1338,11 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 		for (TObjectIterator<UObject> It(SkipFlags); It; ++It)
 		{
 			UObject* Object = *It;
-			UClass* Class = Object->GetClass();
 			if (SkipPackageSet.Num() && SkipPackageSet.Contains(Object->GetPackage()->GetFName()))
 			{
 				continue;
 			}
-			if (ShouldBind(Class) && IncludeClass(Class) && !IsNativeCDO(Object))
+			if (IncludeObject(Object))
 			{
 				Instances.Emplace(Object->GetPathName(), Object);
 			}
@@ -1340,6 +1362,21 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, TConstArrayView<
 		Instance.Init();
 	}
 	FlushAsyncLoading();
+
+	// Bind all transient classes required for the memory roundtrip.
+	// They are excluded by the module binding capture, and they are never required for persistent data.
+	TArray<UField*> TransientClasses;
+	for (TObjectIterator<UClass> It; It; ++It)
+	{
+		if (It->HasAnyFlags(RF_Transient))
+		{
+			if (!It->HasAnyClassFlags(CLASS_NewerVersionExists))
+			{
+				TransientClasses.Add(*It);
+			}
+		}
+	}
+	BindUncapturedTypes(TransientClasses);
 
 	for (FInstance& Instance : Instances)
 	{
@@ -2161,8 +2198,7 @@ int32 ResavePackages(TConstArrayView<UObject*> Objects, TConstArrayView<FName> S
 		for (TObjectIterator<UObject> Iter(SkipFlags); Iter; ++Iter)
 		{
 			UObject* Object = *Iter;
-			UClass* Class = Object->GetClass();
-			if (ShouldBind(Class) && IncludeClass(Class) && !IsNativeCDO(Object))
+			if (IncludeObject(Object))
 			{
 				GatheredObjects.Add(Object);
 			}

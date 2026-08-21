@@ -26,7 +26,6 @@ namespace UE::Ness
 
 ////////////////////////////////////////////////////////////////////////////////
 bool	IsHookingEditor();
-void	SchemaBindAllTypes();
 bool	UseObjectOverride(UObject* Object, FArchive& Ar);
 
 
@@ -144,7 +143,6 @@ static void EndHooks(UPTRINT Key)
 
 void HooksSystemInit()
 {
-	SchemaBindAllTypes();
 #if WITH_EDITOR
 	/* FDelegateHandle Handle = */ FCoreUObjectDelegates::OnEndLoadPackage.AddLambda(
 		[] (const FEndLoadPackageContext& Context)

@@ -33,30 +33,30 @@ static TConstArrayView<T> GrabNumAndArray(/* in-out */ FByteReader& It)
 	return MakeArrayView(reinterpret_cast<const T*>(It.GrabBytes(Num * sizeof(T))), Num);
 }
 
-static bool IsMetaType(FBindId MetaBase, FStructSchemaHandle SchemaHandle, TConstArrayView<FStructId> LoadStructIds, /* in-out */ TMap<FBindId, bool>& IsMetaCache)
+static bool IsChildOf(FBindId Base, FStructSchemaHandle SchemaHandle, TConstArrayView<FStructId> LoadStructIds, /* in-out */ TMap<FBindId, bool>& Cache)
 {
 	check(LoadStructIds.IsValidIndex(SchemaHandle.Id.Idx));
 	const FBindId BindId(LoadStructIds[SchemaHandle.Id.Idx]);
-	if (bool* bCachedIsMeta = IsMetaCache.Find(BindId))
+	if (bool* bCached = Cache.Find(BindId))
 	{
-		return *bCachedIsMeta;
+		return *bCached;
 	}
 
-	if (BindId == MetaBase)
+	if (BindId == Base)
 	{
-		return IsMetaCache.Emplace(BindId, true);
+		return Cache.Emplace(BindId, true);
 	}
 
 	const FOptionalStructSchemaHandle OptionalSuper = FSchemaVisitor(SchemaHandle).GetDeclSuper();
 	if (!OptionalSuper)
 	{
-		return IsMetaCache.Emplace(BindId, false);
+		return Cache.Emplace(BindId, false);
 	}
 
 	const FStructSchemaId SuperSchemaId = OptionalSuper.Id.Get();
 	check(LoadStructIds.IsValidIndex(SuperSchemaId.Idx));
-	const bool bIsMeta = IsMetaType(MetaBase, { SuperSchemaId, SchemaHandle.Batch }, LoadStructIds, IsMetaCache);
-	return IsMetaCache.Emplace(BindId, bIsMeta);
+	const bool bIsMeta = IsChildOf(Base, { SuperSchemaId, SchemaHandle.Batch }, LoadStructIds, Cache);
+	return Cache.Emplace(BindId, bIsMeta);
 }
 
 void FInstancedStructTypeHandleBinding::LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod) const
@@ -343,6 +343,7 @@ FBatchLoader::~FBatchLoader()
 
 void FBatchLoader::IdentifyMetaTypes(FMetaIndicesArray& OutEnumIndices, FMetaIndicesArray& OutStructIndices)
 {
+	static FTypenameId MetaId = GUE.Names.MakeTypename("Meta");
 	TSet<FStructSchemaId> VisitedSchemas;
 	TMap<FBindId, bool> IsStructMetaCache;
 	TMap<FBindId, bool> IsEnumMetaCache;
@@ -356,11 +357,18 @@ void FBatchLoader::IdentifyMetaTypes(FMetaIndicesArray& OutEnumIndices, FMetaInd
 		}
 		VisitedSchemas.Add(StructView.Schema.Id);
 
-		if (IsMetaType(GUE.Structs.Struct, StructView.Schema, Batch.LoadStructIds, IsStructMetaCache))
+		// Check if typename is "Meta" to exclude native base types
+		check(Batch.LoadStructIds.IsValidIndex(StructView.Schema.Id.Idx));
+		if (FTypenameId TypeId = GUE.Names.Resolve(Batch.LoadStructIds[StructView.Schema.Id.Idx]).Name; TypeId != MetaId)
+		{
+			continue;
+		}
+
+		if (IsChildOf(GUE.Structs.Struct, StructView.Schema, Batch.LoadStructIds, IsStructMetaCache))
 		{
 			OutStructIndices.Add(ObjectIndex);
 		}
-		else if (IsMetaType(GUE.Structs.Enum, StructView.Schema, Batch.LoadStructIds, IsEnumMetaCache))
+		else if (IsChildOf(GUE.Structs.Enum, StructView.Schema, Batch.LoadStructIds, IsEnumMetaCache))
 		{
 			OutEnumIndices.Add(ObjectIndex);
 		}

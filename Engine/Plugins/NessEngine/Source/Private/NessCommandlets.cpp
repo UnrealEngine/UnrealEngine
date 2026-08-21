@@ -32,9 +32,6 @@
 namespace UE::Ness
 {
 
-NESSUOBJECT_API EBatchType	GetBatchTypeFromCommandLine();
-NESSUOBJECT_API EBindMode	GetBindModeFromCommandLine();
-
 struct FDiffObjectContext;
 
 } // namespace UE::Ness
@@ -479,16 +476,12 @@ int32 UNessMemoryRoundtripCommandlet::Main(const FString& Params)
 {
 	using namespace UE::Ness;
 
-	EBatchType BatchType = GetBatchTypeFromCommandLine();
-	EBindMode Mode = GetBindModeFromCommandLine();
-
 	TArray<UObject*> Objects = LoadObjects(Params);
 	TArray<FName> SkipPackages = ParseSkipAssets(Params);
 	ERoundtrip RoundtripFlags = ERoundtrip::UPS | ERoundtrip::TPS;
 	EPrint PrintFlags = ParsePrintFlags(Params);
 
 	InitWorlds();
-	SchemaBindAllTypes(Mode, BatchType);
 
 	UE_LOGFMT(LogNessEngine, Display, "Starting memory roundtrip test...");
 
@@ -508,16 +501,12 @@ int32 UNessLinkerRoundtripCommandlet::Main(const FString& Params)
 {
 	using namespace UE::Ness;
 
-	EBatchType BatchType = GetBatchTypeFromCommandLine();
-	EBindMode Mode = GetBindModeFromCommandLine();
-
 	TArray<UObject*> Objects = LoadObjects(Params);
 	TArray<FName> SkipPackages = ParseSkipAssets(Params);
 	ERoundtrip RoundtripFlags = (Params.Find("-ups") != INDEX_NONE) ? ERoundtrip::UPS : ERoundtrip::TPS;
 	EPrint PrintFlags = ParsePrintFlags(Params);
 
 	InitWorlds();
-	SchemaBindAllTypes(Mode, BatchType);
 
 	UE_LOGFMT(LogNessEngine, Display, "Starting linker roundtrip test...");
 
@@ -547,10 +536,6 @@ int32 UNessResaveCommandlet::Main(const FString& Params)
 	TArray<UObject*> Objects = LoadObjects(Params);
 	TArray<FName> SkipPackages = ParseSkipAssets(Params);
 	EPrint PrintFlags = ParsePrintFlags(Params);
-
-	EBindMode Mode = GetBindModeFromCommandLine();
-	EBatchType BatchType = GetBatchTypeFromCommandLine();
-	SchemaBindAllTypes(Mode, BatchType);
 
 	return ResavePackages(MoveTemp(Objects), SkipPackages, PrintFlags);
 }
