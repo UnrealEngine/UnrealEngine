@@ -515,6 +515,26 @@ float UBlendSpace::ComputeAxisScaleFactor(const FVector& BlendSpacePosition, con
 	return FilterMultiplier;
 }
 
+/**
+ * Returns true when a marker tick record can drive the given animation. A record carried over from
+ * a previous frame can name markers that this animation does not have, because a cached blend
+ * sample can end up pointing at a different animation. Such a record must be rebuilt rather than used.
+ */
+static bool IsMarkerTickRecordUsableForAnimation(const FMarkerTickRecord& Record, const UAnimSequence& Animation, bool bLooping)
+{
+	if (!Record.IsValid(bLooping))
+	{
+		return false;
+	}
+
+	auto IsMarkerIndexUsable = [&Animation](int32 MarkerIndex)
+	{
+		return MarkerIndex == MarkerIndexSpecialValues::AnimationBoundary || Animation.AuthoredSyncMarkers.IsValidIndex(MarkerIndex);
+	};
+
+	return IsMarkerIndexUsable(Record.PreviousMarker.MarkerIndex) && IsMarkerIndexUsable(Record.NextMarker.MarkerIndex);
+}
+
 void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQueue& NotifyQueue, FAnimAssetTickContext& Context) const
 {
 	check(Instance.BlendSpace.BlendSampleDataCache);
@@ -700,18 +720,28 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 					{
 						bool bResetMarkerDataOnFollowers = false;
 						const UMirrorDataTable* LeaderMirrorDataTable = GetEffectiveMirrorDataTableForSample(Instance, LeaderSample);
-						
-						// Invalidate sample followers' tick records if instance doesn't have any valid sync marker data. 
-						if (!Instance.MarkerTickRecord->IsValid(Instance.bLooping))
+
+						// The leader sample can change from tick to tick, and its cached record and time can come
+						// from a different animation. Decide up front whether we can trust the record, and whether
+						// there is a sync start position to rebuild it from. An ungrouped blend space gets a new
+						// tick context every frame, so it never has a start position - see FAnimSync.
+						const bool bLeaderRecordUsable = IsMarkerTickRecordUsableForAnimation(LeaderSampleData.MarkerTickRecord, *LeaderSample.Animation, Instance.bLooping);
+						const bool bCanRebuildFromSyncPosition = Context.MarkerTickContext.GetMarkerSyncStartPosition().IsValid();
+
+						// Invalidate sample followers' tick records if instance doesn't have any valid sync marker data.
+						// Also take this path when the leader sample record cannot be trusted and cannot be rebuilt
+						// from a sync position. Rebasing the time on the blend space normalized time is what keeps it
+						// inside the leader sample play length, which the marker functions below rely on.
+						if (!Instance.MarkerTickRecord->IsValid(Instance.bLooping) || (!bLeaderRecordUsable && !bCanRebuildFromSyncPosition))
 						{
 							LeaderSampleData.MarkerTickRecord.Reset();
 							LeaderSampleData.Time = NormalizedCurrentTime * LeaderSample.GetSamplePlayLength();
 							bResetMarkerDataOnFollowers = true;
 						}
 						// Re-compute marker indices since the leader sample's tick record is invalid. Get previous and next markers.
-						else if (!LeaderSampleData.MarkerTickRecord.IsValid(Instance.bLooping) && Context.MarkerTickContext.GetMarkerSyncStartPosition().IsValid())
+						else if (!bLeaderRecordUsable)
 						{
-							// TODO: Look into the reason for not passing bLooping variable and just forcing the vale to be true. 
+							// TODO: Look into the reason for not passing bLooping variable and just forcing the vale to be true.
 							LeaderSample.Animation->GetMarkerIndicesForPosition(Context.MarkerTickContext.GetMarkerSyncStartPosition(), true, LeaderSampleData.MarkerTickRecord.PreviousMarker, LeaderSampleData.MarkerTickRecord.NextMarker, LeaderSampleData.Time, LeaderMirrorDataTable);
 						}
 
