@@ -6,6 +6,7 @@
 #include "Containers/StaticArray.h"
 #include "Misc/Optional.h"
 #include "RHIDefinitions.h"
+#include "Serialization/Archive.h"
 
 /*
 * FRHIUniformBufferShaderBindingLayout contains data on how a uniform buffer is used in a FRHIShaderBindingLayout
