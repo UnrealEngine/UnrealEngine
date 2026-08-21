@@ -97,7 +97,8 @@ namespace UE::UAF::Private
 	{
 		GetPool().FlushPendingActions();
 
-		FCoreDelegates::OnEnginePreExit.Remove(GSystemPoolPreExitHandle);
+		FCoreDelegates::OnPreExit.Remove(GSystemPoolPreExitHandle);
+		GSystemPoolPreExitHandle.Reset();
 	}
 }
 
@@ -288,14 +289,24 @@ void FSystemReference::Init()
 	checkf(Private::GPool == nullptr, TEXT("UAF: System pool has already been created"));
 	Private::GPool = new Private::FSystemPool();
 
-	Private::GSystemPoolPreExitHandle = FCoreDelegates::OnEnginePreExit.AddStatic(&Private::SystemPoolOnPreExit);
+	Private::GSystemPoolPreExitHandle = FCoreDelegates::OnPreExit.AddStatic(&Private::SystemPoolOnPreExit);
 }
 
 void FSystemReference::Destroy()
 {
 	checkf(Private::GPool != nullptr, TEXT("UAF: System pool has already been destroyed"));
-	checkf(Private::GPool->PendingActions.IsEmpty(), TEXT("UAF: System pool has pending actions that were added after Engine PreExit"));
-	checkf(Private::GPool->PendingDeletes.IsEmpty(), TEXT("UAF: System pool has pending deletes that were added after Engine PreExit"));
+
+	// The pre-exit handler normally runs first and removes itself, but shut down cleanly if we get here before it.
+	if (Private::GSystemPoolPreExitHandle.IsValid())
+	{
+		FCoreDelegates::OnPreExit.Remove(Private::GSystemPoolPreExitHandle);
+		Private::GSystemPoolPreExitHandle.Reset();
+
+		Private::GPool->FlushPendingActions();
+	}
+
+	checkf(Private::GPool->PendingActions.IsEmpty(), TEXT("UAF: System pool has pending actions that were added after PreExit"));
+	checkf(Private::GPool->PendingDeletes.IsEmpty(), TEXT("UAF: System pool has pending deletes that were added after PreExit"));
 	checkf(Private::GPool->SystemInstances.Num() == 0, TEXT("UAF: System pool is being destroyed with %d allocated entries"), Private::GPool->SystemInstances.Num());
 
 	delete Private::GPool;

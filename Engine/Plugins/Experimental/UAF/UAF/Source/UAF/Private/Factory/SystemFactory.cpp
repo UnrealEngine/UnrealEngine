@@ -101,13 +101,15 @@ TConstArrayView<TSubScriptStructOf<FUAFSystemFactoryAsset>> FSystemFactory::GetR
 
 void FSystemFactory::Init()
 {
-	Private::GSystemFactoryPreExitHandle = FCoreDelegates::OnEnginePreExit.AddStatic(&FSystemFactory::OnPreExit);
+	Private::GSystemFactoryPreExitHandle = FCoreDelegates::OnPreExit.AddStatic(&FSystemFactory::OnPreExit);
 }
 
 void FSystemFactory::Destroy()
 {
-	FCoreDelegates::OnEnginePreExit.Remove(Private::GSystemFactoryPreExitHandle);
+	FCoreDelegates::OnPreExit.Remove(Private::GSystemFactoryPreExitHandle);
 	Private::GSystemFactoryPreExitHandle.Reset();
+
+	OnPreExit();
 }
 
 void FSystemFactory::OnPreExit()

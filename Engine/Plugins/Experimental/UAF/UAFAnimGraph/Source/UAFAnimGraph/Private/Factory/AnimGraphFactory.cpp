@@ -159,13 +159,15 @@ void FAnimGraphFactory::RegisterAsset(const TSubScriptStructOf<FUAFGraphFactoryA
 
 void FAnimGraphFactory::Init()
 {
-	Private::GAnimGraphFactoryPreExitHandle = FCoreDelegates::OnEnginePreExit.AddStatic(&FAnimGraphFactory::OnPreExit);
+	Private::GAnimGraphFactoryPreExitHandle = FCoreDelegates::OnPreExit.AddStatic(&FAnimGraphFactory::OnPreExit);
 }
 
 void FAnimGraphFactory::Destroy()
 {
-	FCoreDelegates::OnEnginePreExit.Remove(Private::GAnimGraphFactoryPreExitHandle);
+	FCoreDelegates::OnPreExit.Remove(Private::GAnimGraphFactoryPreExitHandle);
 	Private::GAnimGraphFactoryPreExitHandle.Reset();
+
+	OnPreExit();
 }
 
 void FAnimGraphFactory::OnPreExit()

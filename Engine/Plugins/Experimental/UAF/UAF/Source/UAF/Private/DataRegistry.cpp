@@ -35,7 +35,7 @@ namespace UE::UAF
 		GAnimationDataRegistry = new FDataRegistry();
 
 		PostGarbageCollectHandle = FCoreUObjectDelegates::GetPostGarbageCollect().AddStatic(&FDataRegistry::HandlePostGarbageCollect);
-		DataRegistryPreExitHandle = FCoreDelegates::OnEnginePreExit.AddStatic(&FDataRegistry::OnPreExit);
+		DataRegistryPreExitHandle = FCoreDelegates::OnPreExit.AddStatic(&FDataRegistry::OnPreExit);
 	}
 }
 
@@ -46,7 +46,7 @@ namespace UE::UAF
 		FCoreUObjectDelegates::GetPostGarbageCollect().Remove(PostGarbageCollectHandle);
 		PostGarbageCollectHandle.Reset();
 
-		FCoreDelegates::OnEnginePreExit.Remove(DataRegistryPreExitHandle);
+		FCoreDelegates::OnPreExit.Remove(DataRegistryPreExitHandle);
 		DataRegistryPreExitHandle.Reset();
 
 		if (!GAnimationDataRegistry->GCComponentKeysToCleanup.IsEmpty() ||
