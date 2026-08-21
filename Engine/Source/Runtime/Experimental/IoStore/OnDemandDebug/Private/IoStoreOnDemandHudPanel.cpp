@@ -492,8 +492,13 @@ static bool IsMouseCursorVisible(const UGameViewportClient* GameViewport, const 
 /** Returns whether the cursor is both visible and currently hovering over the debug panel. */
 static bool IsMouseOverHud(const APlayerController* PlayerController, FVector2D BoxPosition, FVector2D BoxSize, float DPIScale)
 {
-	const UGameViewportClient* GameViewport = GEngine != nullptr ? GEngine->GameViewport : nullptr;
-	if (GameViewport == nullptr || !FApp::HasFocus())
+	if (GEngine == nullptr || !FApp::HasFocus())
+	{
+		return false;
+	}
+
+	const UGameViewportClient* GameViewport = GEngine->GameViewport;
+	if (GameViewport == nullptr)
 	{
 		return false;
 	}
