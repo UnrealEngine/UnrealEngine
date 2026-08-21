@@ -246,8 +246,15 @@ void FMultiServerTransport::CreatePeerState(FUniqueSocket&& PeerSocket, const ui
 
 #if CSV_PROFILER_STATS
 	const FString CsvCategoryName = FString::Printf(TEXT("MultiServerTransportPeer-%d"), PeerIndex);
-	FCsvProfiler::RegisterCategory(CsvCategoryName, true, false);
-	NewPeerState->CsvCategoryIndex = FCsvProfiler::GetCategoryIndex(CsvCategoryName);
+	int32 CsvCategoryIndex = FCsvProfiler::GetCategoryIndex(CsvCategoryName);
+	if (CsvCategoryIndex == -1)
+	{
+		FCsvProfiler::RegisterCategory(CsvCategoryName, true, false);
+		CsvCategoryIndex = FCsvProfiler::GetCategoryIndex(CsvCategoryName);
+	}
+
+	ensure(CsvCategoryIndex != -1);
+	NewPeerState->CsvCategoryIndex = CsvCategoryIndex;
 #endif
 
 	if (AuthMessageBytes)

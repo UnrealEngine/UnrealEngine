@@ -211,7 +211,6 @@ private:
 		EMessageType RecvMessageType = EMessageType::Unknown;
 		uint32 RecvMessageBufferOffset = 0;
 		
-		FString CsvCategoryName;
 		uint32 CsvCategoryIndex = 0;
 
 		bool bWaitingForPong = false;
