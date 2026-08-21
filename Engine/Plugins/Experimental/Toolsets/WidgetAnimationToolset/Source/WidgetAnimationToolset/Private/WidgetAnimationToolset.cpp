@@ -549,6 +549,12 @@ bool UWidgetAnimationToolset::RemoveWidgetBinding(UWidgetAnimation* Animation, F
 	{
 		return false;
 	}
+	if (!MovieScene->FindPossessable(BindingGuid))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT(
+			"RemoveWidgetBinding: BindingGuid does not match an existing binding on this animation."));
+		return false;
+	}
 
 	const FScopedTransaction Transaction(LOCTEXT("RemoveWidgetBinding", "Remove Widget Binding"));
 	Animation->Modify();
