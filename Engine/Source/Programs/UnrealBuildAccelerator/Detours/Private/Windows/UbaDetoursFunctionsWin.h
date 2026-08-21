@@ -192,6 +192,8 @@
 	DETOURED_FUNCTION(_waccess_s) \
 	DETOURED_FUNCTION(_wspawnl) \
 	DETOURED_FUNCTION(_get_osfhandle) \
+	DETOURED_FUNCTION(__stdio_common_vfprintf) \
+	DETOURED_FUNCTION(__stdio_common_vfwprintf) \
 	DETOURED_FUNCTION(_write) \
 	DETOURED_FUNCTION_X64(_isatty) \
 	DETOURED_WSPLITPATH \

@@ -213,6 +213,51 @@ errno_t Detoured__waccess_s(const wchar_t* path, int mode)
 //	return True__fileno(stream);
 //}
 
+bool IsDetachedStdStream(FILE* stream, bool& outIsError)
+{
+	if (!g_isDetachedProcess)
+		return false;
+	if (stream == g_ucrtIobFunc(1))
+	{
+		outIsError = false;
+		return true;
+	}
+	if (stream == g_ucrtIobFunc(2))
+	{
+		outIsError = true;
+		return true;
+	}
+	return false;
+}
+
+int Detoured___stdio_common_vfprintf(unsigned __int64 options, FILE* stream, const char* format, _locale_t locale, va_list args)
+{
+	DETOURED_CALL(__stdio_common_vfprintf);
+	bool isError;
+	if (!IsDetachedStdStream(stream, isError))
+		return True___stdio_common_vfprintf(options, stream, format, locale, args);
+
+	char buffer[16 * 1024] = {};
+	int result = __stdio_common_vsnprintf_s(options, buffer, sizeof_array(buffer), _TRUNCATE, format, locale, args);
+	u32 count = result >= 0 ? u32(result) : u32(strlen(buffer));
+	Shared_WriteConsole(buffer, count, isError);
+	return int(count);
+}
+
+int Detoured___stdio_common_vfwprintf(unsigned __int64 options, FILE* stream, const wchar_t* format, _locale_t locale, va_list args)
+{
+	DETOURED_CALL(__stdio_common_vfwprintf);
+	bool isError;
+	if (!IsDetachedStdStream(stream, isError))
+		return True___stdio_common_vfwprintf(options, stream, format, locale, args);
+
+	wchar_t buffer[16 * 1024] = {};
+	int result = __stdio_common_vsnwprintf_s(options, buffer, sizeof_array(buffer), _TRUNCATE, format, locale, args);
+	u32 count = result >= 0 ? u32(result) : u32(wcslen(buffer));
+	Shared_WriteConsole(buffer, count, isError);
+	return int(count);
+}
+
 intptr_t Detoured__get_osfhandle(int fd)
 {
 	DETOURED_CALL(_get_osfhandle);

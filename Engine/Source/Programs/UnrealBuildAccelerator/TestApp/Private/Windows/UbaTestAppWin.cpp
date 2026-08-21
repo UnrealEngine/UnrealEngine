@@ -2,6 +2,8 @@
 
 #define WINDOWS_LEAN_AND_MEAN
 #include <Windows.h>
+#include <io.h>
+#include <stdio.h>
 #include <wchar.h> 
 #include <stdarg.h>
 #include <time.h>
@@ -659,6 +661,15 @@ int wmain(int argc, wchar_t* argv[])
 					return GetLastError();
 				if (!WriteFile(GetStdHandle(STD_ERROR_HANDLE), bytes + 7, byteCount - 7, &written, nullptr))
 					return GetLastError();
+			}
+			else if (wcscmp(str, L"crt-stderr") == 0)
+			{
+				if (_fileno(stderr) != 2)
+					return 3;
+				if (fprintf(stderr, "crt error\n") < 0)
+					return 1;
+				if (fflush(stderr) != 0)
+					return 2;
 			}
 			else
 				wprintf(L"%s\n", str);

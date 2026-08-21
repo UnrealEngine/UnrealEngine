@@ -36,6 +36,9 @@ DETOURED_FUNCTIONS_MEMORY
 DETOURED_FUNCTIONS_MEMORY_NON_WINE
 #undef DETOURED_FUNCTION
 
+// Resolve-only: identifies the target UCRT's stdout/stderr FILE objects without detouring access to them.
+decltype(__acrt_iob_func)* g_ucrtIobFunc = ::__acrt_iob_func;
+
 #undef DETOURED_FUNCTION_UNKNOWN
 #define DETOURED_FUNCTION_UNKNOWN(Func) DETOURED_FUNCTION(Func)
 
@@ -907,6 +910,8 @@ int DetourAttachFunctions(bool runningRemote)
 
 	if (HMODULE moduleHandle = GetModuleHandleW(L"ucrtbase.dll"))
 	{
+		g_ucrtIobFunc = (decltype(g_ucrtIobFunc))(void*)GetProcAddress(moduleHandle, "__acrt_iob_func");
+		UBA_ASSERT(g_ucrtIobFunc);
 		DETOURED_FUNCTIONS_UCRTBASE
 		if (g_useMiMalloc)
 		{

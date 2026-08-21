@@ -18,7 +18,7 @@ namespace uba
 		LogEntryType type;
 	};
 
-	bool TestStdOut(LoggerWithWriter& logger, const StringBufferBase& testRootDir, bool remote, const tchar* app = nullptr, const tchar* arg = nullptr, const ExpectedStdOutLine* expectedLines = nullptr, u32 expectedLineCount = 0)
+	bool TestStdOut(LoggerWithWriter& logger, const StringBufferBase& testRootDir, bool remote, const tchar* app = nullptr, const tchar* arg = nullptr, const ExpectedStdOutLine* expectedLines = nullptr, u32 expectedLineCount = 0, u32 expectedExitCode = 0)
 	{
 		LogWriter& logWriter = logger.m_writer;
 		NetworkBackendTcp networkBackend(logWriter);
@@ -74,8 +74,7 @@ namespace uba
 
 		auto ph = remote ? sessionServer.RunProcessRemote(pi) : sessionServer.RunProcess(pi);
 		CHECK_TRUEF(ph.WaitForExit(5000), TC("Timed out waiting for process"));
-		if (auto ec = ph.GetExitCode())
-			return logger.Error(TC("Process exited with error code %u"), ec);
+		CHECK_TRUEF(ph.GetExitCode() == expectedExitCode, TC("Process exited with error code %u but expected %u"), ph.GetExitCode(), expectedExitCode);
 
 		networkBackend.StopListen();
 		networkServer.DisconnectClients();
@@ -148,5 +147,23 @@ namespace uba
 	{
 		ExpectedStdOutLine expectedLines[] = { { TC("wide error"), LogEntryType_Error } };
 		return TestStdOut(logger, testRootDir, false, nullptr, TC("-stdout=wide-stderr"), expectedLines, sizeof_array(expectedLines));
+	}
+
+	UBA_TEST_IF(StdOut, CrtStdErr, IsWindows)
+	{
+		ExpectedStdOutLine expectedLines[] = { { TC("crt error"), LogEntryType_Error } };
+		return TestStdOut(logger, testRootDir, false, nullptr, TC("-stdout=crt-stderr"), expectedLines, sizeof_array(expectedLines));
+	}
+
+	UBA_TEST_IF(StdOut, RadLinkStdErr, IsWindows)
+	{
+		StringBuffer<> radLink;
+		GetTestAppPath(logger, radLink);
+		radLink.Resize(radLink.Last(PathSeparator) - radLink.data).Append(TCV("\\..\\..\\RadDebugger\\x64\\radlink.exe")).FixPathSeparators();
+		if (!FileExists(logger, radLink.data))
+			return true;
+
+		ExpectedStdOutLine expectedLines[] = { { TC("Error(023): unable to find file \"missing.obj\""), LogEntryType_Error } };
+		return TestStdOut(logger, testRootDir, false, radLink.data, TC("/NOLOGO /OUT:missing.exe missing.obj"), expectedLines, sizeof_array(expectedLines), 23);
 	}
 }
