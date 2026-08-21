@@ -1142,6 +1142,7 @@ SNiagaraStack::FRowWidgets SNiagaraStack::ConstructNameAndValueWidgetsForItem(UN
 			{
 				RowBox->AddSlot()
 				.AutoWidth()
+				.VAlign(VAlign_Center)
 				.Padding(3, 0, 0, 0)
 				[
 					SNew(SResetToDefaultPropertyEditor, PropertyHandle)
