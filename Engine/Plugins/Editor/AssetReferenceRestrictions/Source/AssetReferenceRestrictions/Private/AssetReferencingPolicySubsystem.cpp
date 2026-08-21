@@ -144,6 +144,11 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 			}
 
 			const UEditorValidatorSubsystem* const EditorValidationSubsystem = GEditor != nullptr ? GEditor->GetEditorSubsystem<UEditorValidatorSubsystem>() : nullptr;
+			if (EditorValidationSubsystem == nullptr)
+			{
+				return false;
+			}
+			
 			const FValidateAssetsSettings Settings;
 			FDataValidationContext ValidationContext(false, Settings.ValidationUsecase, {});
 
