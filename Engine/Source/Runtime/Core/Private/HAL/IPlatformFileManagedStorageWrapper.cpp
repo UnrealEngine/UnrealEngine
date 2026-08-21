@@ -4,6 +4,7 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/FileManager.h"
 #include "Algo/Accumulate.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Modules/ModuleManager.h"
@@ -219,6 +220,55 @@ void FManagedStorageScopeFileLock::Lock()
 	}
 }
 
+namespace UE::PersistentStorageManager::CVars
+{
+	static TAutoConsoleVariable<FString> CVar_CategoryQuotaMB(
+		TEXT("ManagedStorage.CategoryQuotaMB"),
+		FString(),
+		TEXT("Format: 'Category1=128;Category2=64;...'"),
+		ECVF_SaveForNextBoot
+	);
+
+	static TAutoConsoleVariable<FString> CVar_CategoryOptionalQuotaMB(
+		TEXT("ManagedStorage.CategoryOptionalQuotaMB"),
+		FString(),
+		TEXT("Format: 'Category1=128;Category2=64;...'"),
+		ECVF_SaveForNextBoot
+	);
+
+	static TMap<FString, int64> GetQuotasFromCVar(const TAutoConsoleVariable<FString>& CVar)
+	{
+		TMap<FString, int64> ReturnValue;
+		const FString Str = CVar.GetValueOnAnyThread();
+		UE::String::ParseTokens(Str, TEXT(';'),
+			[&ReturnValue](FStringView Token)
+			{
+				FStringView Key;
+				FStringView Val;
+				if (!UE::String::SplitFirstChar(Token, TEXT('='), Key, Val))
+				{
+					UE_LOGFMT(LogPlatformFileManagedStorage, Error, "CVar contains bad token: {Token}, skipping", Token);
+					return;
+				}
+
+				int64 QuotaMB = 0;
+				if (!LexTryParseString(QuotaMB, *TStringBuilder<16>(InPlace, Val))) // Needs a CStr, bleh
+				{
+					UE_LOGFMT(LogPlatformFileManagedStorage, Error, "CVar contains non-numeric QuotaMB value: {Val}, skipping", Val);
+					return;
+				}
+
+				ReturnValue.Add(FString(Key), QuotaMB);
+			},
+			UE::String::EParseTokensOptions::SkipEmpty | UE::String::EParseTokensOptions::Trim
+		);
+
+		return ReturnValue;
+	}
+}
+
+bool FPersistentStorageManager::bReady = false;
+
 FPersistentStorageManager& FPersistentStorageManager::Get()
 {
 	check(IsReady());
@@ -292,6 +342,11 @@ FPersistentStorageManager::FCategoryInfo FPersistentStorageManager::InitCategori
 	// (Name="CategoryName",QuotaMB=100,Directories=("Dir1","Dir2","Dir3"))
 	TArray<FString> CategoryConfigs;
 	GConfig->GetArray(TEXT("PersistentStorageManager"), TEXT("Categories"), CategoryConfigs, GEngineIni);
+
+	TMap<FString, int64> CVarQuotas = UE::PersistentStorageManager::CVars::GetQuotasFromCVar(
+		UE::PersistentStorageManager::CVars::CVar_CategoryQuotaMB);
+	TMap<FString, int64> CVarOptionalQuotas = UE::PersistentStorageManager::CVars::GetQuotasFromCVar(
+		UE::PersistentStorageManager::CVars::CVar_CategoryOptionalQuotaMB);
 
 	Categories.Empty(CategoryConfigs.Num());
 	for (const FString& Category : CategoryConfigs)
@@ -426,6 +481,17 @@ FPersistentStorageManager::FCategoryInfo FPersistentStorageManager::InitCategori
 				}
 
 				Directories.Add(MoveTemp(DirectoryName));
+			}
+
+			if (int64* CVarQuotaMB = CVarQuotas.FindByHash(GetTypeHash(ParseCategory.Name), ParseCategory.Name))
+			{
+				ParseCategory.QuotaMB = *CVarQuotaMB;
+				UE_LOGFMT(LogPlatformFileManagedStorage, Log, "Using CVar Quota for category {category}", ParseCategory.Name);
+			}
+			if (int64* CVarOptionalQuotaMB = CVarOptionalQuotas.FindByHash(GetTypeHash(ParseCategory.Name), ParseCategory.Name))
+			{
+				ParseCategory.OptionalQuotaMB = *CVarOptionalQuotaMB;
+				UE_LOGFMT(LogPlatformFileManagedStorage, Log, "Using CVar Optional Quota for category {category}", ParseCategory.Name);
 			}
 
 			const int64 Quota = (ParseCategory.QuotaMB >= 0) ? ParseCategory.QuotaMB * 1024 * 1024 : -1;	// Quota being negative means infinite quota

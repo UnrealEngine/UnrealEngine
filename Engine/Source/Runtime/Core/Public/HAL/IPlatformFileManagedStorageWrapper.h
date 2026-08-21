@@ -180,7 +180,7 @@ public:
 		, StorageQuota(InQuota)
 		, OptionalStorageQuota(InOptionalQuota)
 	{
-		check(OptionalStorageQuota < StorageQuota || StorageQuota <= 0); // optional storage quota should be a subset of the total storage quota
+		ensure(OptionalStorageQuota < StorageQuota || StorageQuota <= 0); // optional storage quota should be a subset of the total storage quota
 	}
 
 	const FString& GetCategoryName() const
@@ -404,14 +404,24 @@ private:
 // of copy constructors for FPersistentStorageCategory which causes a compile error because std::atomic can't be copied.
 class FPersistentStorageManager
 {
+	static CORE_API bool bReady;
+
 public:
+	
+	// Prevents static initialization of the singleton until explicitly allowed by LaunchEngineLoop.
+	// Needed to prevent init before CVars are ready.
+	static void MakeReady()
+	{
+		bReady = true;
+	}
+
 	static bool IsReady()
 	{
 		// FPersistentStorageManager depends on FPaths which depends on the command line being initialized.
 		// FPersistentStorageManager depends on GConfig.
 		// FPersistentStorageManager can't be constructed until its dependencies are ready
 		// FPersistentStorageManager will try and allocate memory during a crash but this could hang during log file flushing
-		return GConfig && GConfig->IsReadyForUse() && FCommandLine::IsInitialized() && !GIsCriticalError;
+		return bReady && GConfig && GConfig->IsReadyForUse() && FCommandLine::IsInitialized() && !GIsCriticalError;
 	}
 
 	/** Singleton access **/
@@ -826,7 +836,7 @@ public:
 		bool bIsFileCategoryFull = Result != EPersistentStorageManagerFileSizeFlags::None;
 		if (bIsFileCategoryFull)
 		{
-			UE_LOGF(LogPlatformFileManagedStorage, Error, "Failed to write to file %ls.  The category of the file has reach quota limit in peristent storage.", *File.FullFilename);
+			UE_LOGF(LogPlatformFileManagedStorage, Error, "Failed to write to file %ls.  The category of the file has reach quota limit in persistent storage.", *File.FullFilename);
 			return false;
 		}
 

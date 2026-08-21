@@ -2875,6 +2875,15 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 	}
 
 	{
+#if PLATFORM_USE_PLATFORM_FILE_MANAGED_STORAGE_WRAPPER
+		SCOPED_BOOT_TIMING("FPersistentStorageManager::Initialize");
+		// Delay initialization of FPersistentStorageManager to a point where GConfig and device profiles are initialized
+		FPersistentStorageManager::MakeReady();
+		FPersistentStorageManager::Get().Initialize();
+#endif
+	}
+
+	{
 		SCOPED_BOOT_TIMING("Platform Initialization");
 		DECLARE_SCOPE_CYCLE_COUNTER(TEXT("Platform Initialization"), STAT_PlatformInit, STATGROUP_LoadTime);
 
@@ -7041,11 +7050,6 @@ bool FEngineLoop::AppInit()
 		SCOPED_BOOT_TIMING("FApp::InitializeSession");
 		FApp::InitializeSession();
 	}
-#endif
-
-#if PLATFORM_USE_PLATFORM_FILE_MANAGED_STORAGE_WRAPPER
-	// Delay initialization of FPersistentStorageManager to a point where GConfig is initialized
-	FPersistentStorageManager::Get().Initialize();
 #endif
 
 	// Checks.
