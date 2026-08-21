@@ -2147,6 +2147,67 @@ UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestCreationDependencyC
 	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ObjectReusingChildSubObjectInternalIndex->NetRefHandle));
 }
 
+// Detach a subobject from a creation-dependency-filtered child in the same frame the child's dependency link is removed.
+UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestCreationDependencySubObjectDetachedAfterLinkRemoved)
+{
+	UReplicationSystem* ReplicationSystem = Server->ReplicationSystem;
+	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();
+	FNetRefHandleManager& NetRefHandleManager = ReplicationSystem->GetReplicationSystemInternal()->GetNetRefHandleManager();
+
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn server objects, set up a creation dependency and add a subobject to the child
+	UReplicatedTestObject* ParentObject = Server->CreateObject();
+	UReplicatedTestObject* ChildObject = Server->CreateObject();
+	Bridge->AddCreationDependencyLink(ParentObject->NetRefHandle, ChildObject->NetRefHandle);
+	UReplicatedTestObject* ChildSubObject = Server->CreateSubObject(ChildObject->NetRefHandle);
+
+	// Send and deliver packets
+	Server->UpdateAndSend({ Client });
+
+	// All objects should exist on client
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ParentObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ChildObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ChildSubObject->NetRefHandle));
+
+	// Filter out the parent
+	ReplicationSystem->SetFilter(ParentObject->NetRefHandle, NotRoutedFilterHandle);
+
+	// Send and deliver packets
+	Server->UpdateAndSend({ Client });
+
+	// The child and its subobject should be filtered out through the creation dependency
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ParentObject->NetRefHandle));
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ChildObject->NetRefHandle));
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ChildSubObject->NetRefHandle));
+
+	// Remove the dependency link first so the child has no creation dependencies when the subobject is detached, then
+	// detach and destroy the subobject before the next update runs.
+	const FNetRefHandle ChildSubObjectHandle = ChildSubObject->NetRefHandle;
+	Bridge->RemoveCreationDependencyLink(ParentObject->NetRefHandle, ChildObject->NetRefHandle);
+	NetRefHandleManager.RemoveSubObject(ChildSubObjectHandle);
+	Server->DestroyObject(ChildSubObject);
+
+	// Send and deliver packets
+	Server->UpdateAndSend({ Client });
+	Server->UpdateAndSend({ Client });
+
+	// The child should come back into scope now that the link to the filtered out parent is gone
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ParentObject->NetRefHandle));
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ChildObject->NetRefHandle));
+	UE_NET_ASSERT_FALSE(Client->IsResolvableNetRefHandle(ChildSubObjectHandle));
+
+	// Create another object, should reuse the internal index of the destroyed subobject
+	UReplicatedTestObject* ObjectReusingInternalIndex = Server->CreateObject();
+
+	// Send and deliver packets
+	Server->UpdateAndSend({ Client });
+
+	// Stale creation dependency filter state from the destroyed subobject shouldn't filter out the new object
+	UE_NET_ASSERT_TRUE(Client->IsResolvableNetRefHandle(ObjectReusingInternalIndex->NetRefHandle));
+}
+
 UE_NET_TEST_FIXTURE(FTestFilteredDependentObjectFixture, TestCircularDependencyIsDenied)
 {
 	UReplicatedTestObjectBridge* Bridge = Server->GetReplicationBridge();

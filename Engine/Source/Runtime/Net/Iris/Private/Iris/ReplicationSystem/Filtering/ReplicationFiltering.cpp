@@ -1129,6 +1129,7 @@ void FReplicationFiltering::UpdateObjectsInScope()
 		uint32* GroupExcludedObjectsStorage = ConnectionInfo.GroupExcludedObjects.GetDataChecked(WordCountForObjectBitArrays);
 		uint32* GroupIncludedObjectsStorage = ConnectionInfo.GroupIncludedObjects.GetDataChecked(WordCountForObjectBitArrays);
 		uint32* ObjectsInScopeBeforeDynamicFiltering = ConnectionInfo.ObjectsInScopeBeforeDynamicFiltering.GetDataChecked(WordCountForObjectBitArrays);
+		uint32* FilteredOutCreationDependents = ConnectionInfo.FilteredOutCreationDependents.GetDataChecked(WordCountForObjectBitArrays);
 		uint32* DynamicFilteredOutObjects = HasDynamicFilters() ? ConnectionInfo.DynamicFilteredOutObjects.GetDataChecked(WordCountForObjectBitArrays) : nullptr;
 		uint32* DynamicFilteredOutObjectsHysteresisAdjusted = HasDynamicFilters() ? ConnectionInfo.DynamicFilteredOutObjectsHysteresisAdjusted.GetDataChecked(WordCountForObjectBitArrays) : nullptr;
 
@@ -1151,6 +1152,9 @@ void FReplicationFiltering::UpdateObjectsInScope()
 
 			// Note that we only filter out objects from exclusion groups here. Inclusion groups only overrides dynamic filtering.
 			ObjectsInScopeBeforeDynamicFiltering[WordIndex] = FilteredObjectsWord & ~GroupExcludedObjectsWord;
+
+			// Make sure to reset FilteredOutCreationDependents for new objects.
+			FilteredOutCreationDependents[WordIndex] &= ~NewObjects;
 
 			// Make sure to reset dynamic filtering for new objects. These can have been subobjects to other dynamically filtered objects.
 			if (HasDynamicFilters())
