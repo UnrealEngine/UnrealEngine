@@ -131,7 +131,7 @@ Chaos::FImplicitObjectPtr FMLLevelSet::CopyGeometry() const
 
 Chaos::FImplicitObjectPtr FMLLevelSet::CopyGeometryWithScale(const FVec3& Scale) const
 {
-	FMLLevelSet* Copy = new FMLLevelSet();
+	FMLLevelSetPtr Copy(new FMLLevelSet());
 
 	Copy->ActiveBoneNames = ActiveBoneNames;
 	Copy->ActiveBonesRelativeTransforms = ActiveBonesRelativeTransforms;
