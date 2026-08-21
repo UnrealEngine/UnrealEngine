@@ -11,6 +11,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DebugDrawCVarNames.h"
 #include "DebugDrawInternal.h"
+#include "Engine/EngineTypes.h"
 #include "FXRenderingUtils.h"
 #include "GlobalShader.h"
 #include "Misc/MemStack.h"
@@ -311,6 +312,32 @@ namespace UE::DebugDraw::Private
 		return true;
 	}
 
+	// Family-level capture gate shared by both view-family hooks. Checks the per-view capture flags AND the family's SceneCaptureSource:
+	// captures that rebuild views (e.g. Show Mesh Edges) drop the flags, leaving the source as the only discriminator.
+	// Blocklist data-capture sources rather than allowlisting final color: nDisplay uses SCS_SceneColorHDR for real
+	// display families (postprocess disabled or lightcard mode) that must keep debug draws.
+	static bool IsFamilyAllowed(const FSceneViewFamily& Family)
+	{
+		for (const FSceneView* View : Family.Views)
+		{
+			if (View != nullptr && (View->bIsSceneCapture || View->bIsReflectionCapture || View->bIsPlanarReflection))
+			{
+				return false;
+			}
+		}
+		switch (Family.SceneCaptureSource)
+		{
+		case SCS_SceneColorSceneDepth:
+		case SCS_SceneDepth:
+		case SCS_DeviceDepth:
+		case SCS_Normal:
+		case SCS_BaseColor:
+			return false;
+		default:
+			return true;
+		}
+	}
+
 	// Per-frame back-to-front sort of WD-Translucent primitives.
 	// Without this, two overlapping translucents render in submission order and the second one paints over the first
 	// - so a sphere submitted before a box always appears 'behind' the box even when geometrically in front of it.
@@ -472,19 +499,17 @@ void FDebugDrawViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFami
 	//    tick is still running - stranding the rest of the frame's submissions until the next frame, and worse, running the
 	//    CVar-driven pool resize with tick-spawned workers potentially still writing. The whole quiescence argument in
 	//    PublishFrame assumes UWorld::Tick has returned, which only holds for the primary viewport family.
-	// 2. IsViewAllowed already refuses to render into these families, so publishing on one does no work anyone consumes.
+	// 2. Debug draws never render into these families - PostRenderViewFamily_RenderThread applies this same
+	//    IsFamilyAllowed gate - so publishing on one does no work anyone consumes.
 	//
 	// A frame consisting only of capture families therefore publishes at the OnEndFrame fallback, which is correct.
 	//
 	// Beyond the predicate, InViewFamily is deliberately unused: the publish is process-global (the pools merge every
 	// world's submissions) and is gated to once per frame, so it must not be keyed off any single family. Note also that
 	// the FSceneRenderer and its FViewInfos do not exist yet at this point, so nothing here may capture a view pointer.
-	for (const FSceneView* View : InViewFamily.Views)
+	if (!IsFamilyAllowed(InViewFamily))
 	{
-		if (View != nullptr && (View->bIsSceneCapture || View->bIsReflectionCapture || View->bIsPlanarReflection))
-		{
-			return;
-		}
+		return;
 	}
 
 	PublishFrameIfNeeded(EPublishSite::ViewFamily);
@@ -525,6 +550,12 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 			UE_LOGF(LogDebugDraw, Log, "%hs: feature level %ls cannot run the DebugDraw shaders; shapes submitted to this view family are dropped.",
 				__FUNCTION__, *FeatureLevelName);
 		}
+		return;
+	}
+
+	// Load-bearing for data-capture families: their rebuilt views carry no capture flags, so IsViewAllowed alone would let them draw. See IsFamilyAllowed.
+	if (!IsFamilyAllowed(InViewFamily))
+	{
 		return;
 	}
 
@@ -598,6 +629,14 @@ void FDebugDrawViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& Gra
 	FrameTargetTexture_RT = TryCreateViewFamilyTexture(GraphBuilder, InViewFamily);
 	if (!FrameTargetTexture_RT)
 	{
+		return;
+	}
+	// Every pass below (shaders, PSOs, the scene-depth copy) is single-sample and cannot bind a multisampled target, so reject it here.
+	// This guard is load-bearing, not merely defensive:
+	// IsFamilyAllowed admits nDisplay display families (which can render into MSAA targets) without any per-view capture flag to catch them.
+	if (FrameTargetTexture_RT->Desc.NumSamples > 1)
+	{
+		FrameTargetTexture_RT = nullptr;
 		return;
 	}
 	FrameGraphBuilder_RT = &GraphBuilder;

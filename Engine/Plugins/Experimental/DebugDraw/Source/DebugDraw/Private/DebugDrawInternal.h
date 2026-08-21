@@ -249,9 +249,10 @@ namespace UE::DebugDraw::Private
 	 * to know whether the other already ran. Each hook applies its own filter before calling in, so "first call" and
 	 * "first call that publishes" are not the same thing.
 	 *
-	 * The normal winner is the frame's first NON-CAPTURE BeginRenderViewFamily (capture families are skipped there): it is
-	 * on the game thread after the world tick but before that family's scene render is enqueued, so the handoff render
-	 * command is ordered ahead of that render and shapes submitted during the tick appear in the SAME frame.
+	 * The normal winner is the frame's first NON-CAPTURE BeginRenderViewFamily (capture families are skipped there,
+	 * including data-capture families per IsFamilyAllowed): it is on the game thread after the world tick but before
+	 * that family's scene render is enqueued, so the handoff render command is ordered ahead of that render and
+	 * shapes submitted during the tick appear in the SAME frame.
 	 *
 	 * The OnEndFrame call is a fallback, not a duplicate. It covers every frame in which no view family publishes.
 	 * Without it those frames never drain: WriteCursor keeps advancing past the fixed Storage capacity and every further
@@ -263,8 +264,8 @@ namespace UE::DebugDraw::Private
 	 *     which deliberately allows a null Scene through.
 	 *   - The extension is inactive for the family because the scene's feature level cannot run the shaders
 	 *     (IsActiveThisFrame_Internal returns false), so BeginRenderViewFamily is never invoked.
-	 *   - Every family in the frame is a scene capture / reflection capture / planar reflection, which
-	 *     BeginRenderViewFamily deliberately skips (see the comment there).
+	 *   - Every family in the frame is rejected by IsFamilyAllowed (scene / reflection / planar capture views, or a
+	 *     data-capture SceneCaptureSource), which BeginRenderViewFamily deliberately skips (see the comment there).
 	 *
 	 * One case is not a fallback at all: with UE.DebugDraw.PublishAtViewFamily 0 the ViewFamily site returns early even
 	 * though it was reached, and OnEndFrame becomes the primary publish point - the pre-move timing, on purpose.

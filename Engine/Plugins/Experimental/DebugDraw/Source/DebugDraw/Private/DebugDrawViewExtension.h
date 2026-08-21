@@ -26,8 +26,8 @@ public:
 	 * which is what makes a one-shot DrawDebug* submitted during the tick visible in the frame it was submitted rather
 	 * than the next one. Submissions made later in the frame (AHUD::PostRender, UDebugDrawService callbacks) land after
 	 * the publish and still render a frame late - see the threading contract in DebugDraw.h.
-	 * Capture / reflection families can reach this hook from inside the world tick and are skipped for exactly that
-	 * reason - see the implementation.
+	 * Capture / reflection families can reach this hook from inside the world tick and are skipped for exactly that reason,
+	 * as are data-capture families such as the Show Mesh Edges wireframe capture - see IsFamilyAllowed in the implementation.
 	 *
 	 * At most one call per frame publishes: this fires once per view family, and PublishFrameIfNeeded keys on GFrameCounter
 	 * so later families no-op. It is the first NON-CAPTURE family that publishes, not simply the first family, and no call
