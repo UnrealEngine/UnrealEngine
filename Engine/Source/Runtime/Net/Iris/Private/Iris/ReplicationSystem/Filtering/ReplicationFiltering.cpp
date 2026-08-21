@@ -37,7 +37,7 @@ static FAutoConsoleVariableRef CVarRepFilterCullNonRelevant(TEXT("Net.Iris.CullN
 bool bCVarRepFilterValidateNoSubObjectInScopeWithFilteredOutRootObject = false;
 static FAutoConsoleVariableRef CVarRepFilterValidateNoSubObjectInScopeWithFilteredOutRootObject(TEXT("Net.Iris.Filtering.ValidateNobSubObjectInScopeWithFilteredOutRootObject"), bCVarRepFilterValidateNoSubObjectInScopeWithFilteredOutRootObject, TEXT("Validate there are no subobjects in scope with a filtered out root object."), ECVF_Default);
 
-bool bCVarRepFilterUpdateCreationDependenciesOnRelevancyChange = false;
+bool bCVarRepFilterUpdateCreationDependenciesOnRelevancyChange = true;
 static FAutoConsoleVariableRef CVarRepFilterUpdateCreationDependenciesOnRelevancyChange(TEXT("Net.Iris.Filtering.UpdateCreationDependenciesOnRelevancyChange"), bCVarRepFilterUpdateCreationDependenciesOnRelevancyChange, TEXT("When enabled, only update filtering of objects in creation dependency trees when they change relevancy."), ECVF_Default);
 
 FName GetStaticFilterName(FNetObjectFilterHandle Filter)
