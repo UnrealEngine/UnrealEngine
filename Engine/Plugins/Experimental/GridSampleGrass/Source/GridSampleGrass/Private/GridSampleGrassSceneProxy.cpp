@@ -433,7 +433,7 @@ FGridSampleGrassSceneProxy::FGridSampleGrassSceneProxy(UGridSampleGrassComponent
 	ImpostorMaterialProxy = (ImpostorMaterial ? ImpostorMaterial : UMaterial::GetDefaultMaterial(MD_Surface))->GetRenderProxy();
 	if (UTextureRenderTarget2D* AtlasRT = Component->GetImpostorAtlas())
 	{
-		AtlasRenderTargetResource = AtlasRT->GameThread_GetRenderTargetResource();
+		AtlasRenderTargetResource = static_cast<FTextureRenderTargetResource*>(AtlasRT->GetResource());
 		AtlasTileSizePx = AtlasRT->SizeX / (int32)Config.NumAzimuths;
 	}
 	if (UTexture2D* SplineMask = Component->GetSplineCoverageMask())
