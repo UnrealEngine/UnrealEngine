@@ -28,7 +28,32 @@ namespace verse
 			bEnableInitializationInMass,
 			TEXT("All body instances added to the scene will be initialized by Mass processors."
 				" Set before bodies are created; toggling it at runtime leaves existing bodies with stale Mass physics fragments."));
+
+		// Escape hatch, in case honouring the authored profile regresses content that relied on entity
+		// meshes occluding the interact trace. Only affects bodies whose filter data is built after the
+		// change, so set it at launch rather than mid-session.
+		bool bLegacyForceEntityBodiesBlockInteractTrace = false;
+
+		FAutoConsoleVariableRef CVarLegacyForceEntityBodiesBlockInteractTrace(
+			TEXT("SceneGraph.LegacyForceEntityBodiesBlockInteractTrace"),
+			bLegacyForceEntityBodiesBlockInteractTrace,
+			TEXT("Force every entity rigid body to block FCC_Trace_Interaction regardless of whether its entity is interactable, as builds before this change did."));
+
+		// Logs each entity body's interaction-channel response as it is applied, so a repro log shows which
+		// entity meshes occlude the interact trace and why.
+		bool bLogInteractCollisionSetup = false;
+
+		FAutoConsoleVariableRef CVarLogInteractCollisionSetup(
+			TEXT("SceneGraph.LogEntityInteractCollisionSetup"),
+			bLogInteractCollisionSetup,
+			TEXT("Log every entity rigid body's FCC_Trace_Interaction response as it is applied, at Display."));
 	} // VerseRigidBody::Private
+
+	FShouldEntityBlockInteractionTrace& GetShouldEntityBlockInteractionTraceDelegate()
+	{
+		static FShouldEntityBlockInteractionTrace Delegate;
+		return Delegate;
+	}
 
 	constexpr double VerseRigidBodyTransformEqualityTolerance = UE_SMALL_NUMBER;
 
@@ -96,14 +121,37 @@ namespace verse
 		return ECollisionEnabled::NoCollision;
 	}
 
-	void ApplyInteractableCollisionChannelHack(FBodyInstance& BodyInstance)
+	void FVerseRigidBody::ApplyInteractionTraceResponse()
 	{
-		// Add interaction trace collision
-		// TODO: Remove this when we have figured out how we want collision channels to
-		// work, and specifically how interactable_component traces should detect
-		// interactable objects, whilst also allowing interactable objects to not
-		// block movement, weapons, etc.
-		BodyInstance.SetResponseToChannel(ECC_GameTraceChannel1 /*FCC_Trace_Interaction*/, ECR_Block);
+		// Interactable entities are forced onto the interaction channel, since interactable_component does
+		// not require content to author collision for it.
+		//
+		// Everything else keeps what its profile authored: stock profiles leave custom trace channels at
+		// the default from DefaultChannelResponses, ECR_Ignore for FCC_Trace_Interaction, while the Fort*
+		// profiles that list the channel still block it.
+		//
+		// This used to force ECR_Block on every entity body. An entity hit carries no AActor so nothing can
+		// filter it out, and the reticle sweep stops on the first result it keeps - so a non-interactable
+		// entity shell hid any interactable actor inside it.
+		const FShouldEntityBlockInteractionTrace& ShouldBlockDelegate = GetShouldEntityBlockInteractionTraceDelegate();
+
+		const bool bIsInteractable = (Owner != nullptr) && ShouldBlockDelegate.IsBound() && ShouldBlockDelegate.Execute(*Owner);
+		const bool bForceBlock = bIsInteractable || VerseRigidBody::Private::bLegacyForceEntityBodiesBlockInteractTrace;
+
+		const ECollisionResponse InteractionResponse = bForceBlock ? ECR_Block : AuthoredInteractionResponse;
+
+		// SetResponseToChannel rebuilds the body's query filter data, so this is safe on a live body.
+		GetBodyInstance().SetResponseToChannel(ECC_GameTraceChannel1 /*FCC_Trace_Interaction*/, InteractionResponse);
+
+		UE_CLOGF(VerseRigidBody::Private::bLogInteractCollisionSetup, LogPhysics, Display,
+			"[InteractDiag] entity body owner='%ls' entity='%ls' FCC_Trace_Interaction=%ls (authored=%ls, interactable=%d) profile='%ls' collisionEnabled=%ls",
+			*GetNameSafe(Owner),
+			*GetNameSafe((Owner != nullptr) ? Owner->GetEntity() : nullptr),
+			*UEnum::GetValueAsString(InteractionResponse),
+			*UEnum::GetValueAsString(AuthoredInteractionResponse),
+			bIsInteractable ? 1 : 0,
+			*GetBodyInstance().GetCollisionProfileName().ToString(),
+			*UEnum::GetValueAsString(GetBodyInstance().GetCollisionEnabled()));
 	}
 
 	void UpdateCollisionSettingsFragment(FVerseRigidBody& VerseRigidBody)
@@ -183,6 +231,9 @@ namespace verse
 				BodyInstance.SetObjectType(BodySetup->DefaultInstance.GetObjectType());
 			}
 		}
+
+		// Remember what content asked for before ApplyInteractionTraceResponse can override it.
+		AuthoredInteractionResponse = BodyInstance.GetResponseToChannels().GetResponse(ECC_GameTraceChannel1 /*FCC_Trace_Interaction*/);
 
 		BodyInstance.SetInstanceNotifyRBCollision(true);
 	}
@@ -340,7 +391,7 @@ namespace verse
 		// external calls must be able to access the BodySetup (e.g., GetCollidable from has_collision interface)
 		BodyInstance.BodySetup = BodySetup;
 
-		ApplyInteractableCollisionChannelHack(BodyInstance);
+		ApplyInteractionTraceResponse();
 
 		if (VerseRigidBody::Private::bEnableInitializationInMass && UE::SceneGraphAPI::Mass::IsMassEnabled())
 		{
@@ -523,7 +574,10 @@ namespace verse
 		BodyInstance.SetObjectType(InChannel);
 		BodyInstance.SetResponseToChannels(InResponses);
 
-		ApplyInteractableCollisionChannelHack(BodyInstance);
+		// The incoming responses are the newly authored intent.
+		AuthoredInteractionResponse = InResponses.GetResponse(ECC_GameTraceChannel1 /*FCC_Trace_Interaction*/);
+
+		ApplyInteractionTraceResponse();
 
 		// UpdateBodyInstance doesn't need to be called, but we need to update our collision settings fragment
 		UpdateCollisionSettingsFragment(*this);

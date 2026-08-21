@@ -31,6 +31,24 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FOnVerseRigidBodyCollisionCallback, verse::
 
 namespace verse
 {
+	class component;
+
+	/**
+	 * Whether an entity body must block FCC_Trace_Interaction regardless of its authored collision profile.
+	 *
+	 * This module cannot answer that itself - interactable_component lives in the EntityInteract
+	 * game feature, which binds this on module startup. Unbound means no entity is interactable, so every
+	 * body keeps the response its own profile authored.
+	 *
+	 * Keyed on the component, not on initialisation state, so it does not depend on interactable_component
+	 * and the mesh's rigid body initialising in a particular order.
+	 */
+	DECLARE_DELEGATE_RetVal_OneParam(bool, FShouldEntityBlockInteractionTrace, const component& /*BodyOwner*/);
+	COMPONENT_API FShouldEntityBlockInteractionTrace& GetShouldEntityBlockInteractionTraceDelegate();
+}
+
+namespace verse
+{
 	class FVerseRigidBody : public TSharedFromThis<FVerseRigidBody>
 	{
 		friend class FVersePhysicsScene;
@@ -159,6 +177,13 @@ namespace verse
 		TSharedPtr<FEntityComponentChaosData> ChaosUserData;
 
 		FOnVerseRigidBodyCollisionCallback OnCollisionCallback;
+
+		// Applies this body's FCC_Trace_Interaction response: ECR_Block if the entity is interactable,
+		// otherwise AuthoredInteractionResponse.
+		void ApplyInteractionTraceResponse();
+
+		// The interaction-channel response the collision profile asked for, captured before we override it.
+		ECollisionResponse AuthoredInteractionResponse = ECR_Ignore;
 
 		bool bInPostPhysicsTick = false;
 		bool bStrictlyStatic = false;
