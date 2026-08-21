@@ -185,6 +185,13 @@ void FLiveLinkHubUnrealDeviceAuxManager::HandleSetSlateName(
 
 	if (UTakeRecorderSubsystem* TakeRecorder = GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>(); ensure(TakeRecorder))
 	{
+		if (TakeRecorder->IsRecording())
+		{
+			UE_LOGFMT(LogLiveLinkUnrealDevice, Warning, "Ignoring SetSlateName(\"{SlateName}\") while recording",
+				InCmd.SlateName);
+			return;
+		}
+
 		// Note the sender so that the resulting OnSlateNameChanged broadcast excludes it.
 		SlateNameChangeSource = InContext->GetSender();
 		TakeRecorder->SetSlateName(InCmd.SlateName);
@@ -207,6 +214,13 @@ void FLiveLinkHubUnrealDeviceAuxManager::HandleSetTakeNumber(
 
 	if (UTakeRecorderSubsystem* TakeRecorder = GEngine->GetEngineSubsystem<UTakeRecorderSubsystem>(); ensure(TakeRecorder))
 	{
+		if (TakeRecorder->IsRecording())
+		{
+			UE_LOGFMT(LogLiveLinkUnrealDevice, Warning, "Ignoring SetTakeNumber({TakeNumber}) while recording",
+				InCmd.TakeNumber);
+			return;
+		}
+
 		// Note the sender so that the resulting OnTakeNumberChanged broadcast excludes it.
 		TakeNumberChangeSource = InContext->GetSender();
 		TakeRecorder->SetTakeNumber(InCmd.TakeNumber);

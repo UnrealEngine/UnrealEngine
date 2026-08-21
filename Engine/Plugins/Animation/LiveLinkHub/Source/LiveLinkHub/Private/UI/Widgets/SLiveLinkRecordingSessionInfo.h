@@ -46,6 +46,15 @@ private:
 	/** Pushes InSlateName to the recording session, unless it is already the name held there. */
 	void PushSlateName(const FText& InSlateName);
 
+	/**
+	 * Whether the session name, slate name and take number fields accept edits. They are locked for the
+	 * duration of a recording because the recording is only named from them once it stops.
+	 */
+	bool CanEditSessionInfo() const;
+
+	/** Tooltip shared by the three fields, explaining why they are locked, or empty when they are not. */
+	FText GetSessionInfoToolTipText() const;
+
 	/** Whether InField held keyboard focus before the focus change described by the two paths, but not after. */
 	static bool HasFocusLeftField(const TSharedPtr<SEditableTextBox>& InField, const FWeakWidgetPath& InPreviousFocusPath, const FWidgetPath& InNewWidgetPath);
 

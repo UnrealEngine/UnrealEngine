@@ -486,6 +486,13 @@ public:
 
 	virtual bool SetSessionName(FStringView InSessionName) override
 	{
+		if (IsRecording())
+		{
+			UE_LOGF(LogLiveLinkHub, Warning, "Refused to change the session name to '%.*ls' while recording.",
+				InSessionName.Len(), InSessionName.GetData());
+			return false;
+		}
+
 		FScopeLock Lock(&CurrentSessionCS);
 		if (ensure(CurrentSession))
 		{
@@ -499,6 +506,13 @@ public:
 
 	virtual bool SetSlateName(FStringView InSlateName) override
 	{
+		if (IsRecording())
+		{
+			UE_LOGF(LogLiveLinkHub, Warning, "Refused to change the slate name to '%.*ls' while recording.",
+				InSlateName.Len(), InSlateName.GetData());
+			return false;
+		}
+
 		FScopeLock Lock(&CurrentSessionCS);
 		if (ensure(CurrentSession))
 		{
@@ -521,6 +535,12 @@ public:
 
 	virtual bool SetTakeNumber(int32 InTakeNumber) override
 	{
+		if (IsRecording())
+		{
+			UE_LOGF(LogLiveLinkHub, Warning, "Refused to change the take number to %d while recording.", InTakeNumber);
+			return false;
+		}
+
 		FScopeLock Lock(&CurrentSessionCS);
 		if (ensure(CurrentSession))
 		{

@@ -37,6 +37,8 @@ void SLiveLinkRecordingSessionInfo::Construct(const FArguments& InArgs)
 			SAssignNew(SessionNameField, SEditableTextBox)
 			.MinDesiredWidth(60)
 			.Padding(IntraElementPadding)
+			.IsEnabled(this, &SLiveLinkRecordingSessionInfo::CanEditSessionInfo)
+			.ToolTipText(this, &SLiveLinkRecordingSessionInfo::GetSessionInfoToolTipText)
 			.Text_Lambda([&SessionInfo] { return FText::FromString(SessionInfo.GetSessionName()); })
 			.OnTextChanged(this, &SLiveLinkRecordingSessionInfo::HandleSessionNameChanged)
 			.OnTextCommitted(this, &SLiveLinkRecordingSessionInfo::HandleSessionNameCommitted)
@@ -56,6 +58,8 @@ void SLiveLinkRecordingSessionInfo::Construct(const FArguments& InArgs)
 			SAssignNew(SlateNameField, SEditableTextBox)
 			.Padding(IntraElementPadding)
 			.MinDesiredWidth(60)
+			.IsEnabled(this, &SLiveLinkRecordingSessionInfo::CanEditSessionInfo)
+			.ToolTipText(this, &SLiveLinkRecordingSessionInfo::GetSessionInfoToolTipText)
 			.Text_Lambda([&SessionInfo] { return FText::FromString(SessionInfo.GetSlateName()); })
 			.OnTextChanged(this, &SLiveLinkRecordingSessionInfo::HandleSlateNameChanged)
 			.OnTextCommitted(this, &SLiveLinkRecordingSessionInfo::HandleSlateNameCommitted)
@@ -77,6 +81,8 @@ void SLiveLinkRecordingSessionInfo::Construct(const FArguments& InArgs)
 			.ContentPadding(FMargin(0.f, 1.5f))
 			.MinValue(1)
 			.Delta(1)
+			.IsEnabled(this, &SLiveLinkRecordingSessionInfo::CanEditSessionInfo)
+			.ToolTipText(this, &SLiveLinkRecordingSessionInfo::GetSessionInfoToolTipText)
 			.Value_Lambda([&SessionInfo] { return SessionInfo.GetTakeNumber(); })
 			.OnValueChanged_Lambda([&SessionInfo]
 				(int32 InTakeNumber)
@@ -159,6 +165,23 @@ void SLiveLinkRecordingSessionInfo::PushSlateName(const FText& InSlateName)
 	{
 		SessionInfo.SetSlateName(SlateName);
 	}
+}
+
+
+bool SLiveLinkRecordingSessionInfo::CanEditSessionInfo() const
+{
+	return !ILiveLinkRecordingSession::Get().IsRecording();
+}
+
+
+FText SLiveLinkRecordingSessionInfo::GetSessionInfoToolTipText() const
+{
+	if (!CanEditSessionInfo())
+	{
+		return LOCTEXT("SessionInfoLockedToolTip", "Locked while recording.");
+	}
+
+	return FText::GetEmpty();
 }
 
 
