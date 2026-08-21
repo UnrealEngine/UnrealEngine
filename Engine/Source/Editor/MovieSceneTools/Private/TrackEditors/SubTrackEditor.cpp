@@ -705,16 +705,6 @@ bool FSubTrackEditor::IsResizable(UMovieSceneTrack* InTrack) const
 
 void FSubTrackEditor::OnInitialize()
 {
-	GLevelEditorModeTools().ActivateDefaultMode();
-
-	GLevelEditorModeTools().ActivateMode(FSubTrackEditorMode::ModeName);
-	FSubTrackEditorMode* EditorMode = static_cast<FSubTrackEditorMode*>(GLevelEditorModeTools().GetActiveMode(FSubTrackEditorMode::ModeName));
-	if(EditorMode)
-	{
-		EditorMode->SetSequencer(GetSequencer());
-		EditorMode->GetOnOriginValueChanged().RemoveAll(this);
-		EditorMode->GetOnOriginValueChanged().AddSP(this, &FSubTrackEditor::UpdateOrigin);
-	}
 	GetSequencer()->GetViewModel()->GetSelection()->TrackArea.OnChanged.AddSP(this, &FSubTrackEditor::UpdateActiveMode);
 
 	SectionsWithPreviews.Empty();
@@ -726,10 +716,7 @@ void FSubTrackEditor::OnInitialize()
 
 void FSubTrackEditor::OnRelease()
 {
-	if(GLevelEditorModeTools().IsModeActive(FSubTrackEditorMode::ModeName))
-	{
-		GLevelEditorModeTools().DeactivateMode(FSubTrackEditorMode::ModeName);
-	}
+	DeactivateSubTrackEditorMode();
 
 	if (!GetSequencer())
 	{
@@ -1347,22 +1334,32 @@ void FSubTrackEditor::EditMetaData(UMovieSceneSubSection* Section)
 
 void FSubTrackEditor::UpdateActiveMode()
 {
+	if (IsTransformOriginSelected())
+	{
+		ActivateSubTrackEditorMode();
+	}
+	else
+	{
+		DeactivateSubTrackEditorMode();
+	}
+}
+
+bool FSubTrackEditor::IsTransformOriginSelected() const
+{
 	TArray<UMovieSceneSection*> Sections;
 	GetSequencer()->GetSelectedSections(Sections);
-	
+
 	for(UMovieSceneSection* Section : Sections)
 	{
 		if(UMovieSceneSubSection* SubSection = Cast<UMovieSceneSubSection>(Section))
 		{
 			if (SubSection->IsTransformOriginEditable())
 			{
-				GLevelEditorModeTools().ActivateDefaultMode();
-				GLevelEditorModeTools().ActivateMode(FSubTrackEditorMode::ModeName);
-				return;
+				return true;
 			}
 		}
 	}
-	
+
 	TArray<UMovieSceneTrack*> Tracks;
 	GetSequencer()->GetSelectedTracks(Tracks);
 
@@ -1376,14 +1373,43 @@ void FSubTrackEditor::UpdateActiveMode()
 				{
 					if (SubSection->IsTransformOriginEditable())
 					{
-						GLevelEditorModeTools().ActivateDefaultMode();
-						GLevelEditorModeTools().ActivateMode(FSubTrackEditorMode::ModeName);
-						return;
+						return true;
 					}
 				}
 			}
 		}
 	}
+
+	return false;
+}
+
+void FSubTrackEditor::ActivateSubTrackEditorMode()
+{
+	GLevelEditorModeTools().ActivateMode(FSubTrackEditorMode::ModeName);
+
+	// The mode is owned by the level editor mode manager and can be shared with another sequencer, so rebind it on every
+	// activation rather than once at startup.
+	if (FSubTrackEditorMode* EditorMode = static_cast<FSubTrackEditorMode*>(GLevelEditorModeTools().GetActiveMode(FSubTrackEditorMode::ModeName)))
+	{
+		EditorMode->SetSequencer(GetSequencer());
+		EditorMode->GetOnOriginValueChanged().RemoveAll(this);
+		EditorMode->GetOnOriginValueChanged().AddSP(this, &FSubTrackEditor::UpdateOrigin);
+	}
+}
+
+void FSubTrackEditor::DeactivateSubTrackEditorMode()
+{
+	if (!GLevelEditorModeTools().IsModeActive(FSubTrackEditorMode::ModeName))
+	{
+		return;
+	}
+
+	if (FSubTrackEditorMode* EditorMode = static_cast<FSubTrackEditorMode*>(GLevelEditorModeTools().GetActiveMode(FSubTrackEditorMode::ModeName)))
+	{
+		EditorMode->GetOnOriginValueChanged().RemoveAll(this);
+	}
+
+	GLevelEditorModeTools().DeactivateMode(FSubTrackEditorMode::ModeName);
 }
 
 bool FSubTrackEditor::CanAddSubSequence(const UMovieSceneSequence& Sequence) const

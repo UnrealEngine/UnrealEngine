@@ -96,6 +96,15 @@ public:
 	/** Update the current active edit mode when a subtrack or section is selected.*/
 	UE_API void UpdateActiveMode();
 
+	/** Returns true if the current selection contains a subsection whose transform origin can be edited. */
+	UE_API bool IsTransformOriginSelected() const;
+
+	/** Activate the sub track edit mode and point it at this track editor's sequencer. */
+	UE_API void ActivateSubTrackEditorMode();
+
+	/** Deactivate the sub track edit mode if it is active, restoring the level editor's previous mode. */
+	UE_API void DeactivateSubTrackEditorMode();
+
 	/**
 	 * Check whether the given sequence can be added as a sub-sequence.
 	 *
