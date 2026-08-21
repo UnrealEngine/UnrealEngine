@@ -98,6 +98,7 @@
     <ProjectReference Include="..\Plugins\Compute\HordeServer.Compute\HordeServer.Compute.csproj" />
     <ProjectReference Include="..\Plugins\ExamplePlugin\HordeServer.ExamplePlugin\HordeServer.ExamplePlugin.csproj" />
     <ProjectReference Include="..\Plugins\Experimental\HordeServer.Experimental\HordeServer.Experimental.csproj" />
+    <ProjectReference Include="..\Plugins\Lore\HordeServer.Lore\HordeServer.Lore.csproj" />
     <ProjectReference Include="..\Plugins\OdbcTelemetry\HordeServer.OdbcTelemetry\HordeServer.OdbcTelemetry.csproj" />
     <ProjectReference Include="..\Plugins\PerformanceTrends\HordeServer.PerformanceTrends\HordeServer.PerformanceTrends.csproj" />
     <ProjectReference Include="..\Plugins\Secrets\HordeServer.Secrets\HordeServer.Secrets.csproj" />

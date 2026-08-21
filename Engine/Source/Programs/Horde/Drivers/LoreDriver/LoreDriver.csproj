@@ -1,0 +1,111 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>LoreDriver</AssemblyName>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>false</EmbedUntrackedSources>
+    <NoWarn>$(NoWarn);1701;1702;NU3003</NoWarn>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
+    <DocumentationFile>LoreDriver.xml</DocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AWSSDK.Core" />
+    <PackageReference Include="AWSSDK.EC2" />
+    <PackageReference Include="AWSSDK.SimpleSystemsManagement" />
+    <PackageReference Include="Datadog.Trace.OpenTracing" />
+    <PackageReference Include="Google.Protobuf" />
+    <PackageReference Include="Grpc.Net.Client" />
+    <PackageReference Include="Grpc.Tools">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Meziantou.Analyzer">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.Extensions.Caching.Memory" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" />
+    <PackageReference Include="Microsoft.Extensions.Http" />
+    <PackageReference Include="Microsoft.Extensions.Http.Polly" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Options.DataAnnotations" />
+    <PackageReference Include="Microsoft.Management.Infrastructure" />
+    <PackageReference Include="Microsoft.VisualStudio.Threading.Analyzers">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="OpenTracing" />
+    <PackageReference Include="Serilog" />
+    <PackageReference Include="Serilog.Extensions.Hosting" />
+    <PackageReference Include="Serilog.Extensions.Logging" />
+    <PackageReference Include="Serilog.Settings.Configuration" />
+    <PackageReference Include="Serilog.Sinks.Console" />
+    <PackageReference Include="Serilog.Sinks.File" />
+    <PackageReference Include="System.Diagnostics.PerformanceCounter" />
+    <PackageReference Include="System.ServiceProcess.ServiceController" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\JobDriver\JobDriver.csproj" />
+    <ProjectReference Include="..\..\..\Shared\EpicGames.Core\EpicGames.Core.csproj" />
+    <ProjectReference Include="..\..\..\Shared\EpicGames.Horde\EpicGames.Horde.csproj" />
+    <ProjectReference Include="..\..\..\Shared\EpicGames.Perforce.Managed\EpicGames.Perforce.Managed.csproj" />
+    <ProjectReference Include="..\..\..\Shared\EpicGames.Perforce\EpicGames.Perforce.csproj" />
+  </ItemGroup>
+
+  <!-- The native lore binaries are not public, so they are staged from the restricted
+       tree rather than living beside this project. Override LoreToolsDir to stage them
+       from somewhere else. -->
+  <PropertyGroup>
+    <LoreToolsDir Condition="'$(LoreToolsDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\..\..\Restricted\NotForLicensees\Source\Programs\Horde\Drivers\LoreDriver\Tools</LoreToolsDir>
+  </PropertyGroup>
+
+  <!-- Lore binary deployment - include all platforms so a single build produces a
+       deployment that works on any OS. Each entry is guarded by Exists(), so a tree
+       without the restricted half still builds and the driver falls back to `lore` on
+       PATH. Link keeps the output layout at Tools/{rid}/, which is what
+       GetLoreExecutable() probes relative to AppContext.BaseDirectory. -->
+  <ItemGroup>
+    <Content Include="$(LoreToolsDir)\win-x64\lore.exe" Condition="Exists('$(LoreToolsDir)\win-x64\lore.exe')">
+      <Link>Tools\win-x64\lore.exe</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="$(LoreToolsDir)\linux-x64\lore" Condition="Exists('$(LoreToolsDir)\linux-x64\lore')">
+      <Link>Tools\linux-x64\lore</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="$(LoreToolsDir)\linux-arm64\lore" Condition="Exists('$(LoreToolsDir)\linux-arm64\lore')">
+      <Link>Tools\linux-arm64\lore</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="$(LoreToolsDir)\osx-arm64\lore" Condition="Exists('$(LoreToolsDir)\osx-arm64\lore')">
+      <Link>Tools\osx-arm64\lore</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="$(LoreToolsDir)\osx-x64\lore" Condition="Exists('$(LoreToolsDir)\osx-x64\lore')">
+      <Link>Tools\osx-x64\lore</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <!-- Deploy LoreDriver to HordeAgent bin directory for local development -->
+  <Target Name="DeployToHordeAgent" AfterTargets="Build">
+    <PropertyGroup>
+      <HordeAgentDriverDir>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..\HordeAgent\bin\$(Configuration)\$(TargetFramework)\LoreDriver'))</HordeAgentDriverDir>
+    </PropertyGroup>
+    <Message Importance="high" Text="Deploying LoreDriver to $(HordeAgentDriverDir)" />
+    <MakeDir Directories="$(HordeAgentDriverDir)" />
+    <ItemGroup>
+      <LoreDriverFiles Include="$(OutputPath)**\*.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(LoreDriverFiles)" DestinationFolder="$(HordeAgentDriverDir)\%(RecursiveDir)" SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

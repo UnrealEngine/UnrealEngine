@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>HordeServer</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HordeServer.Lore.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Grpc.AspNetCore" />
+    <PackageReference Include="Grpc.AspNetCore.Server.Reflection" />
+    <PackageReference Include="Grpc.Net.Client" />
+    <PackageReference Include="Grpc.Tools">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <!-- Copies of the parts of the Lore server's gRPC API this client calls, and nothing
+       more. Their imports are self-contained: everything here imports only model.proto.
+       When re-syncing from upstream, take only what is used rather than the whole
+       surface, because this tree is public. -->
+  <ItemGroup>
+    <Protobuf Include="Protos\auth_api.proto" ProtoRoot="Protos" GrpcServices="Client" />
+    <Protobuf Include="Protos\environment.proto" ProtoRoot="Protos" GrpcServices="Client" />
+    <Protobuf Include="Protos\model.proto" ProtoRoot="Protos" GrpcServices="Client" />
+    <Protobuf Include="Protos\repository.proto" ProtoRoot="Protos" GrpcServices="Client" />
+    <Protobuf Include="Protos\revision.proto" ProtoRoot="Protos" GrpcServices="Client" />
+    <Protobuf Include="Protos\storage.proto" ProtoRoot="Protos" GrpcServices="Client" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\..\Shared\EpicGames.Core\EpicGames.Core.csproj" />
+    <ProjectReference Include="..\..\..\..\Shared\EpicGames.Horde\EpicGames.Horde.csproj" />
+    <ProjectReference Include="..\..\..\HordeServer.Shared\HordeServer.Shared.csproj" />
+    <ProjectReference Include="..\..\Build\HordeServer.Build\HordeServer.Build.csproj" />
+    <ProjectReference Include="..\..\Compute\HordeServer.Compute\HordeServer.Compute.csproj" />
+  </ItemGroup>
+
+</Project>

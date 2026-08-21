@@ -37,6 +37,7 @@ cat > "$testSolution" <<'EOF'
   <Project Path="Plugins/Build/HordeServer.Build.Tests/HordeServer.Build.Tests.csproj" />
   <Project Path="Plugins/Compute/HordeServer.Compute.Tests/HordeServer.Compute.Tests.csproj" />
   <Project Path="Plugins/Experimental/HordeServer.Experimental.Tests/HordeServer.Experimental.Tests.csproj" />
+  <Project Path="Plugins/Lore/HordeServer.Lore.Tests/HordeServer.Lore.Tests.csproj" />
   <Project Path="Plugins/PerformanceTrends/HordeServer.PerformanceTrends.Tests/HordeServer.PerformanceTrends.Tests.csproj" />
   <Project Path="Plugins/Secrets/HordeServer.Secrets.Tests/HordeServer.Secrets.Tests.csproj" />
   <Project Path="Plugins/Storage/HordeServer.Storage.Tests/HordeServer.Storage.Tests.csproj" />
