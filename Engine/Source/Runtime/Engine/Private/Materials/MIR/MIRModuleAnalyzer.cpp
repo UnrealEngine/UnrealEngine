@@ -384,21 +384,16 @@ static const FMaterialAggregateAttribute* GetAggregateSubscriptWithPrecisionMark
 // EValueFlags::Analysis_BoundedOutput.
 static void ResolveAnalysisPrecision(MIR::FValue* Value, bool bDefaultParametersHalf)
 {
-	// Bools, integers, textures, aggregates and the like carry neither a magnitude that can overflow half nor a half
-	// representation of their own, so they terminate both the Unbounded propagation and the precision inheritance below.
-	if (!Value->Type.IsAnyFloat())
+	// Half precision only applies to 32-bit float values. Bools, integers, and doubles (LWC) stay full.
+	if (!Value->Type.IsFloat())
 	{
 		return;
 	}
 
 	// Unbounded flag propagation. The flag is OR'd from any Unbounded operand onto this value, then cleared
 	// (and Analysis_BoundedOutput set instead) when this value is a bounded-output op like sin/cos/frac/fmod.
-	// Leaf sources (time, world position) set Unbounded directly on their emitted FExtern in
-	// MaterialExpressionsToMIRCommon.cpp, which is why we also include this value's own pre-existing Unbounded
-	// flag in the initial state.  Note this runs for LWC (double) values too, and not just floats, to support
-	// world position getting demoted in precision by an LWC bounded output op (WSCos, WSSaturateDemote, etc).
-	// All bounded output LWC functions implicitly demote to float, so further demotion to half precision will
-	// only be applied to the float output for that case, never to the LWC input.
+	// Leaf sources set Unbounded directly on their emitted FExtern in MaterialExpressionsToMIR.cpp, which is
+	// why we also include this value's own pre-existing Unbounded flag in the initial state.
 	bool bIsUnbounded = EnumHasAnyFlags(Value->PrecisionFlags, MIR::EPrecisionFlags::Unbounded);
 	if (!bIsUnbounded)
 	{
@@ -437,15 +432,8 @@ static void ResolveAnalysisPrecision(MIR::FValue* Value, bool bDefaultParameters
 
 	if (bIsUnbounded)
 	{
-		// Publish unboundedness so downstream consumers see it.
+		// Publish Time-dependence so downstream consumers see it.
 		Value->PrecisionFlags |= MIR::EPrecisionFlags::Unbounded;
-	}
-
-	// Half precision only applies to 32-bit float values. Doubles (LWC) stay full, and are only processed above so they
-	// can relay the Unbounded flag.
-	if (!Value->Type.IsFloat())
-	{
-		return;
 	}
 
 	// Explicitly marked as full precision, no further action needed.
@@ -2413,9 +2401,9 @@ struct MIR::Internal::FModuleAnalyzer
 		// translation pass has no business reading it, and the const_cast below is a symptom of that. The set of
 		// never-analyzed values should come from the module itself (FModule owns every emitted value in Values), or
 		// the precision should be resolved when the value is emitted instead of being patched up here.
-		for (const MIR::FMetadataBuilder::FConnectionInsightData& InsightData : Params.MetadataBuilder->ConnectionInsightsData)
+		for (const MIR::FValue* InsightValue : Params.MetadataBuilder->ConnectionInsightOutputValues)
 		{
-			MIR::FValue* Value = const_cast<MIR::FValue*>(InsightData.Output);
+			MIR::FValue* Value = const_cast<MIR::FValue*>(InsightValue);
 			if (!(Value->Flags & MIR::EValueFlags::AnalyzedInAllStagesMask))
 			{
 				ResolveAnalysisPrecision(Value, Params.bDefaultParametersHalf);

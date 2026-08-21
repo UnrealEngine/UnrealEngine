@@ -32,9 +32,7 @@ struct FMaterialInsights
         int InputIndex;                               ///< Index of the input in the connection.
         int OutputIndex;                              ///< Index of the output in the connection.
         UE::Shader::EValueType ValueType;             ///< Type of the value flowing through the connection.
-        bool bIsHalf = false;                         ///< True when the connection was resolved to half precision. Filled in after Step_PerformModuleWideAnalysis. Only meaningful when bPrecisionUnresolved is false.
-        bool bPrecisionInherited = false;             ///< True when bIsHalf came from the consuming value rather than the producing one. The producer carried no precision of its own -- it is a constant, or the emitter folded it away before analysis -- so the wire is shown at the precision its consumer emits it at, which is the precision the operand really gets in HLSL. Purely informational: bIsHalf is a real decision either way.
-        bool bPrecisionUnresolved = false;            ///< True when neither the producing nor the consuming value could supply a precision, so bIsHalf is a default rather than a decision. Happens when a folded-away producer feeds a consumer that was itself folded away or is a constant, and for connections recorded before their consumer was built (subgraph inputs).
+        bool bIsHalf = false;                         ///< True when the analyzer resolved the producing value to half precision. Filled in after Step_PerformModuleWideAnalysis.
     };
 
 	enum FUniformBufferSlotComponentType {
