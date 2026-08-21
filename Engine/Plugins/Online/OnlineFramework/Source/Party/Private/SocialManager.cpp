@@ -468,11 +468,6 @@ FJoinPartyResult USocialManager::ValidateJoinAttempt(const FOnlinePartyTypeId& P
 	return ValidationResult;
 }
 
-FJoinPartyResult USocialManager::ValidateJoinTarget(const USocialUser& UserToJoin, const FOnlinePartyTypeId& PartyTypeId) const
-{
-	return ValidateJoinTarget(UserToJoin, PartyTypeId, FValidateJoinTargetOptions{});
-}
-
 bool USocialManager::ShouldReadPresenceFromOnlineServices()
 {
 	static const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("onlineframework.party.shouldreadpresencefromonlineservices"));

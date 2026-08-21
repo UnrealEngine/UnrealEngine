@@ -20,9 +20,6 @@ class FSessionsEOSGS;
 class FOnlineSessionIdRegistryEOSGS : public FOnlineSessionIdRegistryLAN
 {
 public:
-	UE_DEPRECATED(5.6, "This method is deprecated, please use GetRegistered(EOnlineServices)")
-	static FOnlineSessionIdRegistryEOSGS& Get() { return GetRegistered(EOnlineServices::Epic); }
-	
 	static ONLINESERVICESEOSGS_API FOnlineSessionIdRegistryEOSGS& GetRegistered(EOnlineServices Services);
 	
 private:
@@ -34,9 +31,6 @@ private:
 class FOnlineSessionInviteIdRegistryEOSGS : public FOnlineSessionInviteIdStringRegistry
 {
 public:
-	UE_DEPRECATED(5.6, "This method is deprecated, please use GetRegistered(EOnlineServices)")
-	static FOnlineSessionInviteIdRegistryEOSGS& Get() { return GetRegistered(EOnlineServices::Epic); }
-
 	static ONLINESERVICESEOSGS_API FOnlineSessionInviteIdRegistryEOSGS& GetRegistered(EOnlineServices Services);
 
 private:

@@ -9,7 +9,7 @@
 class ISocketSubsystem;
 
 UCLASS(MinimalAPI, Transient, Config=Engine)
-class UE_DEPRECATED(5.6, "UNetDriverEOSBase is deprecated, please use UNetDriverEOS") UNetDriverEOSBase
+class UE_DEPRECATED(All, "UNetDriverEOSBase is deprecated, please use UNetDriverEOS") UNetDriverEOSBase
 	: public UNetDriverEOS
 {
 	GENERATED_BODY()

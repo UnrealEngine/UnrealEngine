@@ -381,29 +381,6 @@ void USocialToolkit::SetLocalUserOnlineStateV2(UE::Online::EUserPresenceStatus O
 	}
 }
 
-void USocialToolkit::AddLocalUserOnlineProperties(FPresenceProperties OnlineProperties)
-{
-	if (IOnlineSubsystem* PrimaryOss = GetSocialOss(ESocialSubsystem::Primary))
-	{
-		IOnlinePresencePtr PresenceInterface = PrimaryOss->GetPresenceInterface();
-		FUniqueNetIdRepl LocalUserId = GetLocalUserNetId(ESocialSubsystem::Primary);
-		if (PresenceInterface.IsValid() && LocalUserId.IsValid())
-		{
-			TSharedPtr<FOnlineUserPresence> CurrentPresence;
-			PresenceInterface->GetCachedPresence(*LocalUserId, CurrentPresence);
-
-			FOnlinePresenceSetPresenceParameters NewStatus;
-			NewStatus.Properties.Emplace(CurrentPresence.IsValid() ? CurrentPresence->Status.Properties : FPresenceProperties());
-			for (TPair<FPresenceKey, FVariantData>& Pair : OnlineProperties)
-			{
-				NewStatus.Properties->Emplace(MoveTemp(Pair.Key), MoveTemp(Pair.Value));
-			}
-
-			PresenceInterface->SetPresence(*LocalUserId, MoveTemp(NewStatus));
-		}
-	}
-}
-
 USocialManager& USocialToolkit::GetSocialManager() const
 {
 	USocialManager* OuterSocialManager = GetTypedOuter<USocialManager>();

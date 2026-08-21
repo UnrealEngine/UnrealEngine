@@ -35,7 +35,7 @@ public:
 	UPROPERTY()
 	bool bIsPassthrough = false;
 
-	UE_DEPRECATED(5.6, "bIsUsingP2PSockets is deprecated. All code that used it now operates as if it were true")
+	UE_DEPRECATED(All, "bIsUsingP2PSockets is deprecated. All code that used it now operates as if it were true")
 	UPROPERTY(Config, meta=(DeprecatedProperty, DeprecationMessage="This property is obsolete. All code that used it now operates as if it were true"))
 	bool bIsUsingP2PSockets = true;
 };

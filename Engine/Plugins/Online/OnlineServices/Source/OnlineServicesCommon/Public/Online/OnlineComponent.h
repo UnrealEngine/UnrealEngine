@@ -103,12 +103,6 @@ public:
 		return **Queue;
 	}
 
-	UE_DEPRECATED(5.6, "GetConfigSectionHeiarchy has been renamed GetConfigSectionHierarchy")
-	TArray<FString> GetConfigSectionHeiarchy(const FString& OperationName = FString())
-	{
-		return GetConfigSectionHierarchy(OperationName);
-	}
-
 	UE_DEPRECATED(5.8, "GetConfigSectionHeirarchy has been renamed GetConfigSectionHierarchy")
 	TArray<FString> GetConfigSectionHeirarchy(const FString& OperationName = FString())
 	{

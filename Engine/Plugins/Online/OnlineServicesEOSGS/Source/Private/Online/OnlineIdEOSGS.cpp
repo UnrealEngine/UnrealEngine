@@ -11,12 +11,6 @@ namespace UE::Online {
 const uint8 OnlineIdEOSUtf8BufferLength = 32;
 const uint8 OnlineIdEOSHexBufferLength = 16;
 
-FOnlineAccountIdRegistryEOSGS::FOnlineAccountIdRegistryEOSGS()
-	: Registry(EOnlineServices::Epic)
-{
-
-}
-
 FOnlineAccountIdRegistryEOSGS::FOnlineAccountIdRegistryEOSGS(EOnlineServices Services)
 	: Registry(Services)
 {
@@ -104,11 +98,6 @@ FAccountId FOnlineAccountIdRegistryEOSGS::FromStringData(const FString& StringDa
 	return FindOrAddAccountId(ProductUserId);
 }
 
-IOnlineAccountIdRegistryEOSGS& FOnlineAccountIdRegistryEOSGS::GetRegistered()
-{
-	return FOnlineAccountIdRegistryEOSGS::GetRegistered(EOnlineServices::Epic);
-}
-
 IOnlineAccountIdRegistryEOSGS& FOnlineAccountIdRegistryEOSGS::GetRegistered(EOnlineServices Services)
 {
 	check(Services == EOnlineServices::Epic || Services == EOnlineServices::EpicGame);
@@ -131,19 +120,9 @@ EOS_ProductUserId GetProductUserIdChecked(const FAccountId& AccountId)
 	return ProductUserId;
 }
 
-FAccountId FindAccountId(const EOS_ProductUserId ProductUserId)
-{
-	return FindAccountId(EOnlineServices::Epic, ProductUserId);
-}
-
 FAccountId FindAccountId(EOnlineServices Services, const EOS_ProductUserId ProductUserId)
 {
 	return FOnlineAccountIdRegistryEOSGS::GetRegistered(Services).FindAccountId(ProductUserId);
-}
-
-FAccountId FindAccountIdChecked(const EOS_ProductUserId ProductUserId)
-{
-	return FindAccountIdChecked(EOnlineServices::Epic, ProductUserId);
 }
 
 FAccountId FindAccountIdChecked(EOnlineServices Services, const EOS_ProductUserId ProductUserId)

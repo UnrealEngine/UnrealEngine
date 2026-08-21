@@ -254,15 +254,12 @@ public:
 };
 typedef TUniquePtr<FEOSEventRegistration> FEOSEventRegistrationPtr;
 
-using EOSEventRegistration UE_DEPRECATED(5.6, "EOSEventRegistration renamed to FEOSEventRegistration") = FEOSEventRegistration;
-using EOSEventRegistrationPtr UE_DEPRECATED(5.6, "EOSEventRegistrationPtr renamed to FEOSEventRegistrationPtr") = FEOSEventRegistrationPtr;
-
 /** 
 * EOS event registration utility for binding an EOS notifier registration to a RAII object which handles
 * unregistering when it exits scope. Intended to be used from a TOnlineComponent class.
 * 
 * Example:
-*	EOSEventRegistrationPtr OnLobbyUpdatedEOSEventRegistration = EOS_RegisterComponentEventHandler(
+*	FEOSEventRegistrationPtr OnLobbyUpdatedEOSEventRegistration = EOS_RegisterComponentEventHandler(
 *		this,
 *		LobbyHandle,
 *		EOS_LOBBY_ADDNOTIFYLOBBYUPDATERECEIVED_API_LATEST,

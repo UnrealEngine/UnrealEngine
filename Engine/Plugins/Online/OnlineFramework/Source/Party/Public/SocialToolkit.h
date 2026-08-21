@@ -83,9 +83,6 @@ public:
 	UE_API virtual void SetLocalUserOnlineState(EOnlinePresenceState::Type OnlineState);
 	UE_API virtual void SetLocalUserOnlineStateV2(UE::Online::EUserPresenceStatus OnlineState);
 
-	UE_DEPRECATED(5.6, "AddLocalUserOnlineProperties is deprecated, please use IOnlinePresence::SetPresence instead.")
-	UE_API void AddLocalUserOnlineProperties(FPresenceProperties OnlineProperties);
-
 	UE_API ULocalPlayer* GetOwningLocalPlayerPtr() const;
 	UE_API USocialManager& GetSocialManager() const;
 

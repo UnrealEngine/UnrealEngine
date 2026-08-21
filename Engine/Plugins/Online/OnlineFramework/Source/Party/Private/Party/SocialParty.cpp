@@ -761,12 +761,6 @@ void USocialParty::OnInviteSentInternal(ESocialSubsystem SubsystemType, const US
 	}
 	
 	OnInviteSent().Broadcast(InvitedUser);
-
-	// Call the deprecated methods after the current OnInviteSentInternal
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	OnInviteSentInternal(SubsystemType, InvitedUser, bWasSuccessful, FailureReason, InviteMethod);
-	OnInviteSentInternal(SubsystemType, InvitedUser, bWasSuccessful);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 UPartyMember* USocialParty::GetOrCreatePartyMember(const FUniqueNetId& MemberId)

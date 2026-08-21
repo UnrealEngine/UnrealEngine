@@ -173,12 +173,6 @@ public:
 	 */
 	const FString& GetServiceConfigName() const { return ServiceConfigName; }
 
-	UE_DEPRECATED(5.6, "GetConfigSectionHeiarchy has been renamed GetConfigSectionHierarchy")
-	TArray<FString> GetConfigSectionHeiarchy(const FString& OperationName = FString()) const
-	{
-		return GetConfigSectionHierarchy(OperationName);
-	}
-
 	UE_DEPRECATED(5.8, "GetConfigSectionHeirarchy has been renamed GetConfigSectionHierarchy")
 	TArray<FString> GetConfigSectionHeirarchy(const FString& OperationName = FString()) const
 	{
@@ -248,12 +242,6 @@ public:
 		return LoadConfig(Struct, SectionHierarchy);
 	}
 	
-	UE_DEPRECATED(5.6, "GetConfigSectionHeirachWithOverrides has been renamed GetConfigSectionHierarchyWithOverrides")
-	TArray<FString> GetConfigSectionHeirachWithOverrides(const TArray<FString>& SectionHierarchy) const
-	{
-		return GetConfigSectionHierarchyWithOverrides(SectionHierarchy);
-	}
-
 	UE_DEPRECATED(5.8, "GetConfigSectionHeirarchyWithOverrides has been renamed GetConfigSectionHierarchyWithOverrides")
 	TArray<FString> GetConfigSectionHeirarchyWithOverrides(const TArray<FString>& SectionHierarchy) const
 	{

@@ -330,11 +330,6 @@ EOS_EpicAccountId GetEpicAccountIdChecked(const FAccountId& AccountId)
 	return EpicAccountId;
 }
 
-FAccountId FindAccountId(const EOS_EpicAccountId EpicAccountId)
-{
-	return FindAccountId(EOnlineServices::Epic, EpicAccountId);
-}
-
 FAccountId FindAccountId(EOnlineServices Services, const EOS_EpicAccountId EpicAccountId)
 {
 	if (Services == EOnlineServices::EpicAccount)
@@ -353,11 +348,6 @@ FAccountId FindAccountId(EOnlineServices Services, const EOS_EpicAccountId EpicA
 	}
 
 	return FAccountId();	
-}
-
-FAccountId FindAccountIdChecked(const EOS_EpicAccountId EpicAccountId)
-{
-	return FindAccountIdChecked(EOnlineServices::Epic, EpicAccountId);
 }
 
 FAccountId FindAccountIdChecked(EOnlineServices Services, const EOS_EpicAccountId EpicAccountId)

@@ -16,12 +16,6 @@ FInternetAddrEOS::FInternetAddrEOS()
 
 }
 
-FInternetAddrEOS::FInternetAddrEOS(const FString& InProductUserId, const FString& InSocketName, const int32 InChannel)
-	: FInternetAddrEOS(InProductUserId)
-{
-
-}
-
 FInternetAddrEOS::FInternetAddrEOS(const FString& InProductUserId)
 	: ProductUserId(nullptr)
 {
@@ -31,12 +25,6 @@ FInternetAddrEOS::FInternetAddrEOS(const FString& InProductUserId)
 }
 
 #if WITH_EOS_P2P
-FInternetAddrEOS::FInternetAddrEOS(const EOS_ProductUserId InProductUserId, const FString& InSocketName, const int32 InChannel)
-	: FInternetAddrEOS(InProductUserId)
-{
-
-}
-
 FInternetAddrEOS::FInternetAddrEOS(const EOS_ProductUserId InProductUserId)
 	: ProductUserId(InProductUserId)
 {

@@ -27,8 +27,6 @@ class FOnlineAccountIdRegistryEOSGS
 	: public IOnlineAccountIdRegistryEOSGS
 {
 public:
-	UE_DEPRECATED(5.6, "This method is deprecated, please use the new version taking a EOnlineServices parameter")
-	ONLINESERVICESEOSGS_API FOnlineAccountIdRegistryEOSGS();
 	ONLINESERVICESEOSGS_API FOnlineAccountIdRegistryEOSGS(EOnlineServices Services);
 
 	virtual ~FOnlineAccountIdRegistryEOSGS() = default;
@@ -47,9 +45,6 @@ public:
 	ONLINESERVICESEOSGS_API virtual FAccountId FromStringData(const FString& StringData) override;
 	// End IOnlineAccountIdRegistry
 
-	UE_DEPRECATED(5.6, "This method is deprecated, please use the new version taking a EOnlineServices parameter")
-	static ONLINESERVICESEOSGS_API IOnlineAccountIdRegistryEOSGS& GetRegistered();
-
 	static ONLINESERVICESEOSGS_API IOnlineAccountIdRegistryEOSGS& GetRegistered(EOnlineServices Services);
 
 private:
@@ -59,19 +54,8 @@ private:
 EOS_ProductUserId ONLINESERVICESEOSGS_API GetProductUserId(const FAccountId& AccountId);
 EOS_ProductUserId ONLINESERVICESEOSGS_API GetProductUserIdChecked(const FAccountId& AccountId);
 
-UE_DEPRECATED(5.6, "This method is deprecated, please use the new version taking a EOnlineServices parameter")
-FAccountId ONLINESERVICESEOSGS_API FindAccountId(const EOS_ProductUserId ProductUserId);
 FAccountId ONLINESERVICESEOSGS_API FindAccountId(EOnlineServices Services, const EOS_ProductUserId ProductUserId);
 
-UE_DEPRECATED(5.6, "This method is deprecated, please use the new version taking a EOnlineServices parameter")
-FAccountId ONLINESERVICESEOSGS_API FindAccountIdChecked(const EOS_ProductUserId ProductUserId);
 FAccountId ONLINESERVICESEOSGS_API FindAccountIdChecked(EOnlineServices Services, const EOS_ProductUserId ProductUserId);
-
-template<typename IdType>
-UE_DEPRECATED(5.6, "This method is deprecated, please add an equivalent method or perform the relevant checks in your calling code")
-inline bool ValidateOnlineId(const TOnlineId<IdType> OnlineId)
-{
-	return OnlineId.IsValid() && (OnlineId.GetOnlineServicesType() == EOnlineServices::Epic);
-}
 
 } /* namespace UE::Online */

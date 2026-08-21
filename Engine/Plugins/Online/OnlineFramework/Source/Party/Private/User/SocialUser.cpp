@@ -1863,13 +1863,6 @@ void USocialUser::HandlePartyRequestToJoinSent(const FUniqueNetId& LocalUserId, 
 	{
 		GetOwningToolkit().OnPartyRequestToJoinSent().Broadcast(*this);
 	}
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	HandlePartyRequestToJoinSent(LocalUserId, PartyLeaderId, ExpiresAt, Result, JoinMethod);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-void USocialUser::HandlePartyRequestToJoinSent(const FUniqueNetId& LocalUserId, const FUniqueNetId& PartyLeaderId, const FDateTime& ExpiresAt, const ERequestToJoinPartyCompletionResult Result, FName JoinMethod)
-{
 }
 
 TSharedPtr<const IOnlinePartyJoinInfo> USocialUser::GetPartyJoinInfo(const FOnlinePartyTypeId& PartyTypeId) const
@@ -2082,11 +2075,6 @@ void USocialUser::OnPresenceChangedInternal(ESocialSubsystem SubsystemType)
 
 void USocialUser::OnPartyInviteAcceptedInternal(const FOnlinePartyTypeId& PartyTypeId, const IOnlinePartyJoinInfo& Invite) const
 {
-	// Call deprecated method
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	OnPartyInviteAcceptedInternal(PartyTypeId);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	OnPartyInviteAccepted().Broadcast();
 }
 

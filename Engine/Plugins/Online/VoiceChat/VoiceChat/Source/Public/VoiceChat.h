@@ -570,24 +570,6 @@ public:
 		UnregisterOnVoiceChatBeforeRecvMixedAudioRenderedDelegate(Handle);
 	}
 
-	UE_DEPRECATED(5.6, "Please pass a FOnVoiceChatBeforeCaptureAudioSentDelegate2, which adds the ChannelName param")
-	virtual FDelegateHandle RegisterOnVoiceChatAfterCaptureAudioReadDelegate(const FOnVoiceChatAfterCaptureAudioReadDelegate::FDelegate& Delegate) final
-	{
-		return RegisterOnVoiceChatAfterCaptureAudioReadDelegate(FOnVoiceChatAfterCaptureAudioReadDelegate2::FDelegate::CreateLambda([Delegate](const FString& /* ChannelName */, TArrayView<int16> PcmSamples, int SampleRate, int Channels)
-			{
-				Delegate.ExecuteIfBound(PcmSamples, SampleRate, Channels);
-			}));
-	}
-
-	UE_DEPRECATED(5.6, "Please pass a FOnVoiceChatBeforeCaptureAudioSentDelegate2, which adds the ChannelName param")
-		virtual FDelegateHandle RegisterOnVoiceChatBeforeCaptureAudioSentDelegate(const FOnVoiceChatBeforeCaptureAudioSentDelegate::FDelegate& Delegate) final
-	{
-		return RegisterOnVoiceChatBeforeCaptureAudioSentDelegate(FOnVoiceChatBeforeCaptureAudioSentDelegate2::FDelegate::CreateLambda([Delegate](const FString& /* ChannelName */, TArrayView<const int16> PcmSamples, int SampleRate, int Channels, bool bIsSpeaking)
-			{
-				Delegate.ExecuteIfBound(PcmSamples, SampleRate, Channels, bIsSpeaking);
-			}));
-	}
-
 	/**
 	 * Generate Login/Join tokens. Should be used for development purposes only
 	 */

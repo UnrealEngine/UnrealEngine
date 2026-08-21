@@ -123,8 +123,6 @@ public:
 
 	UE_API virtual void NotifyPartyInitialized(USocialParty& Party);
 
-	UE_DEPRECATED(5.6, "ValidateJoinTarget has been deprecated, use the overloaded one instead")
-	UE_API virtual FJoinPartyResult ValidateJoinTarget(const USocialUser& UserToJoin, const FOnlinePartyTypeId& PartyTypeId) const;
 	UE_DEPRECATED(5.7, "Use ValidateJoinTarget that takes an options struct")
 	UE_API virtual FJoinPartyResult ValidateJoinTarget(const USocialUser& UserToJoin, const FOnlinePartyTypeId& PartyTypeId, bool bCheckPlatformSession) const;
 	
