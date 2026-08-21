@@ -36,7 +36,5 @@ public class MovieSceneTracks : ModuleRules
 				"UnrealEd",
 			]);
 		}
-
-		SetupIrisSupport(Target);
 	}
 }
