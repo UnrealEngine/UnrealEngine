@@ -36,6 +36,8 @@ private:
 	 */
 	void OnDraw(UCanvas* Canvas, APlayerController* PlayerController);
 
+	
+
 	/** This frame's data rate values produced by UpdateThroughputHistory: live readings for the numeric label plus the derived scale and scroll phase for the graph. */
 	struct FThroughputReadout
 	{
@@ -80,6 +82,20 @@ private:
 
 	/** Tracks a stable width for the panel that may be a bit wider than the panel strictly needs so we avoid frequent and distracting resizing. */
 	float StableBoxWidth = 0.0f;
+
+	/** Holds the state of the HUDs fading over time. */
+	struct FFade
+	{
+		float	VisibilityScale = 0.0f;
+		float	HoverScale = 1.0f;
+		double	LastDrawTimeSeconds = 0.0;
+
+		bool IsVisible() const;
+
+		void Reset();
+
+		float Update(bool bWantsVisible, float TargetHoverScale);
+	} Fade;
 };
 
 } // namespace UE::IoStore

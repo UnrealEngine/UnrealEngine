@@ -11,6 +11,7 @@
 #include "Engine/GameViewportClient.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
 #include "Math/Box2D.h"
 #include "Misc/App.h"
 #include "Misc/PersistentCVarSettings.h"
@@ -58,11 +59,18 @@ static FAutoConsoleVariableRef CVar_IaxHudOpacityText(
 	TEXT("Text opacity of the IAX debug hud, 0-100."),
 	ECVF_Default);
 
-static int32 GIaxHudHoverOpacityScale = 25;
+static int32 GIaxHudHoverOpacityScale = 10;
 static FAutoConsoleVariableRef CVar_IaxHudHoverOpacityScale(
 	TEXT("iax.HudOpacity.MouseOver"),
 	GIaxHudHoverOpacityScale,
 	TEXT("Opacity of the whole IAX debug hud as a percentage while the mouse is over it, so it stops obscuring the UI behind it. 100 = normal opacity, 0 = fully hidden."),
+	ECVF_Default);
+
+static float GIaxHudFadeTime = 0.25f;
+static FAutoConsoleVariableRef CVar_IaxHudFadeTime(
+	TEXT("iax.HudFadeTime"),
+	GIaxHudFadeTime,
+	TEXT("How long (in seconds) the IAX debug hud takes to fade all the way in or out. 0 = no fade."),
 	ECVF_Default);
 
 static bool GIaxHudShowDataRate = true;
@@ -127,6 +135,7 @@ static const TCHAR* const GHudPersistentCVarNames[] =
 	TEXT("iax.HudOpacity.Background"),
 	TEXT("iax.HudOpacity.Text"),
 	TEXT("iax.HudOpacity.MouseOver"),
+	TEXT("iax.HudFadeTime"),
 	TEXT("iax.HudShowDataRate"),
 	TEXT("iax.HudShowDataRateCap"),
 	TEXT("iax.HudShowDataRateValues"),
@@ -473,6 +482,24 @@ static FVector2D ResolveHudBoxPosition(int32 AnchorPos, float ViewWidth, float V
 	}
 }
 
+/** Longest fade step taken from a single draw. Caps how far the fade jumps across a hitch or a breakpoint. */
+static constexpr double MaxFadeDeltaTimeSeconds = 0.1;
+
+/**
+ * Eases CurrentFade towards the TargetFade at the constant rate iax.HudFadeTime asks for, so a full fade from invisible to
+ * fully opaque takes that many seconds no matter where it starts from.
+ */
+static float StepHudFade(float CurrentFade, float TargetFade, float DeltaTime)
+{
+	const float FadeTime = FMath::Max(GIaxHudFadeTime, 0.0f);
+	if (FadeTime <= 0.0f)
+	{
+		return TargetFade;
+	}
+
+	return FMath::FInterpConstantTo(CurrentFade, TargetFade, DeltaTime, 1.0f / FadeTime);
+}
+
 /**
  * Returns whether a mouse cursor is actually drawn on screen as the mouse should only affect the debug HUD
  * if it can be seen.
@@ -689,6 +716,34 @@ FIoStoreOnDemandHudPanel::~FIoStoreOnDemandHudPanel()
 	UDebugDrawService::Unregister(DebugDrawDelegateHandle);
 }
 
+bool FIoStoreOnDemandHudPanel::FFade::IsVisible() const
+{
+	return VisibilityScale > 0.0f;
+}
+
+void FIoStoreOnDemandHudPanel::FFade::Reset()
+{
+	VisibilityScale = 0.0f;
+	HoverScale = 1.0f;
+	LastDrawTimeSeconds = 0.0;
+}
+
+float FIoStoreOnDemandHudPanel::FFade::Update(bool bWantsVisible, float TargetHoverScale)
+{
+	const double DrawTimeSeconds = FPlatformTime::Seconds();
+
+	// The first draw after a reset has no previous timestamp to measure against, so the fade starts from a standstill.
+	const float DeltaTime = LastDrawTimeSeconds > 0.0
+		? float(FMath::Clamp(DrawTimeSeconds - LastDrawTimeSeconds, 0.0, MaxFadeDeltaTimeSeconds))
+		: 0.0f;
+	LastDrawTimeSeconds = DrawTimeSeconds;
+
+	VisibilityScale = StepHudFade(VisibilityScale, bWantsVisible ? 1.0f : 0.0f, DeltaTime);
+	HoverScale = StepHudFade(HoverScale, TargetHoverScale, DeltaTime);
+
+	return VisibilityScale * HoverScale;
+}
+
 FIoStoreOnDemandHudPanel::FThroughputReadout FIoStoreOnDemandHudPanel::UpdateThroughputHistory()
 {
 	FOnDemandHttpStats HttpStats;
@@ -766,8 +821,12 @@ FIoStoreOnDemandHudPanel::FThroughputReadout FIoStoreOnDemandHudPanel::UpdateThr
 void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas, APlayerController* PlayerController)
 {
 	const bool bShowFromLegacyCVar = GIasDisplayOnScreenStatistics;
-	if (!GIaxShowDebugHud && !bShowFromLegacyCVar)
+	const bool bWantsVisible = GIaxShowDebugHud || bShowFromLegacyCVar;
+
+	// Drawing continues after the hud is switched off until it has finished fading out.
+	if (!bWantsVisible && !Fade.IsVisible())
 	{
+		Fade.Reset();
 		return;
 	}
 
@@ -779,6 +838,8 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas, APlayerController* Player
 	TArray<FIaxStatLine> Lines;
 	if (IoStore == nullptr || !IoStore->GatherOnScreenStatLines(Lines, StatLineOptions))
 	{
+		// There is nothing to fade out, so drop the fade rather than resuming a stale one once the stats come back.
+		Fade.Reset();
 		return;
 	}
 
@@ -839,29 +900,31 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas, APlayerController* Player
 	const float BoxY = float(BoxPosition.Y);
 
 	// Fade the whole HUD out while the cursor is over it, so it stops obscuring the UI behind it.
-	// HoverScale multiplies every element's alpha (background, border, text, graph) below.
 	const bool bMouseOverHud = IsMouseOverHud(PlayerController, BoxPosition, FVector2D(BoxWidth, BoxHeight), Canvas->GetDPIScale());
-	const float HoverScale = bMouseOverHud
+	const float TargetHoverScale = bMouseOverHud
 		? float(FMath::Clamp(GIaxHudHoverOpacityScale, 0, 100)) / 100.0f
 		: 1.0f;
+
+	// The combined fade multiplies every element's alpha (background, border, text, graph) below.
+	const float HudOpacityScale = Fade.Update(bWantsVisible, TargetHoverScale);
 
 	const float DefaultPanelAlpha = 0.82f;
 	const float DefaultGraphBackgroundAlpha = 0.9f;
 	const float PanelAlpha = float(FMath::Clamp(GIaxHudOpacityBackground, 0, 100)) / 100.0f;
 
 	// Text opacity is independent of the background opacity, but still fades with the rest of the HUD on hover.
-	const float TextScale = HoverScale * float(FMath::Clamp(GIaxHudOpacityText, 0, 100)) / 100.0f;
+	const float TextScale = HudOpacityScale * float(FMath::Clamp(GIaxHudOpacityText, 0, 100)) / 100.0f;
 
 	// Semi-transparent background enclosing text + label + graph
 	FCanvasTileItem Background(
 		FVector2D(BoxX, BoxY),
 		FVector2D(BoxWidth, BoxHeight),
-		WithScaledAlpha(FLinearColor(0.08f, 0.08f, 0.08f, PanelAlpha), HoverScale));
+		WithScaledAlpha(FLinearColor(0.08f, 0.08f, 0.08f, PanelAlpha), HudOpacityScale));
 	Background.BlendMode = SE_BLEND_Translucent;
 	Canvas->DrawItem(Background);
 
 	// 1px black border
-	DrawTranslucentBox(Canvas, FVector2D(BoxX, BoxY), FVector2D(BoxWidth, BoxHeight), 1.0f, WithScaledAlpha(FLinearColor::Black, HoverScale));
+	DrawTranslucentBox(Canvas, FVector2D(BoxX, BoxY), FVector2D(BoxWidth, BoxHeight), 1.0f, WithScaledAlpha(FLinearColor::Black, HudOpacityScale));
 
 	// Draw text lines
 	DrawStatLines(Canvas, Font, Lines, ColumnRuns, FVector2D(BoxX + Padding, BoxY + Padding), ScaleFactor, LineHeight, LineSpacing, TextScale);
@@ -906,9 +969,9 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas, APlayerController* Player
 		GraphLabel.Scale = FVector2D(ScaleFactor, ScaleFactor);
 		Canvas->DrawItem(GraphLabel);
 
-		const float GraphBackgroundAlpha = FMath::Clamp(PanelAlpha * (DefaultGraphBackgroundAlpha / DefaultPanelAlpha), 0.0f, 1.0f) * HoverScale;
+		const float GraphBackgroundAlpha = FMath::Clamp(PanelAlpha * (DefaultGraphBackgroundAlpha / DefaultPanelAlpha), 0.0f, 1.0f) * HudOpacityScale;
 		const FGraphData GraphData = BuildDataRateGraphData(
-			ThroughputHistory, RateLimitHistory, Readout.MaxSamples, Readout.NicePeak, GraphBackgroundAlpha, HoverScale);
+			ThroughputHistory, RateLimitHistory, Readout.MaxSamples, Readout.NicePeak, GraphBackgroundAlpha, HudOpacityScale);
 		DrawGraph(Canvas, GraphOrigin, GraphSize, GraphData);
 
 		if (GIaxHudShowDataRateValues)
