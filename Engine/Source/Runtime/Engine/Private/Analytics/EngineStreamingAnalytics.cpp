@@ -9,6 +9,7 @@ EngineStreamingAnalytics.cpp: slot storage, cvars and math for the streaming qua
 #include <atomic>
 
 #include "CoreGlobals.h"
+#include "Engine/Engine.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/AssertionMacros.h"
@@ -86,6 +87,21 @@ namespace UE::Analytics::Streaming
 		TEXT("The wanting ratio must stay at/below the stable threshold continuously for this many seconds before\n")
 		TEXT("a stabilization is confirmed (latches converged, records the recovery duration). Rejects grazes."),
 		ECVF_Default);
+
+#if !UE_BUILD_SHIPPING
+	static TAutoConsoleVariable<int32> CVarStreamingAnalyticsDebug(
+		TEXT("Analytics.Streaming.Debug"),
+		0,
+		TEXT("Debug only, compiled out in shipping. When non-zero, shows an on-screen message per slot with its current time-in-bad accrual state.\n")
+		TEXT("Requires Analytics.Streaming.Enabled != 0."),
+		ECVF_Default);
+
+	static TAutoConsoleVariable<int32> CVarStreamingAnalyticsDebugInterval(
+		TEXT("Analytics.Streaming.Debug.Interval"),
+		15,
+		TEXT("Debug only. Analytics.Streaming.Debug is only refreshed every N calls, per slot."),
+		ECVF_Default);
+#endif // !UE_BUILD_SHIPPING
 
 	// -------------------------------------------------------------------------------------------------------
 	// Storage
@@ -183,6 +199,30 @@ namespace UE::Analytics::Streaming
 		}
 	}
 
+#if !UE_BUILD_SHIPPING
+	/**
+	 * Debug only (Analytics.Streaming.Debug): on-screen indicator of the top-level bad/ok state, one line per slot.
+	 */
+	static void ShowStreamingStateDebugMessage(EStreamingQualitySlot Slot, bool bInBad)
+	{
+		static int32 DebugMessageCountdown = 0;
+		if (--DebugMessageCountdown > 0)
+		{
+			return;
+		}
+		DebugMessageCountdown = FMath::Max(1, CVarStreamingAnalyticsDebugInterval.GetValueOnGameThread());
+
+		if (!GEngine)
+		{
+			return;
+		}
+
+		const uint64 Key = 0x5372BEEFull + static_cast<uint64>(Slot);
+		GEngine->AddOnScreenDebugMessage(Key, 5.0f, bInBad ? FColor::Red : FColor::Green,
+			FString::Printf(TEXT("Streaming[%d]: %s"), static_cast<int32>(Slot), bInBad ? TEXT("IN BAD STREAMING") : TEXT("in ok streaming")));
+	}
+#endif // !UE_BUILD_SHIPPING
+
 	/**
 	 * Confirms a stabilization and records how long it took to reach.
 	 * Two guards stop a nearly empty scene counting as stable: nothing is judged below StableMinTracked assets, and the wanting ratio must hold under 
@@ -236,7 +276,7 @@ namespace UE::Analytics::Streaming
 	 * Folds the current tally into the session metrics, weighted by the time since the last fold.
 	 * No-op until NumTracked > 0.
 	 */
-	static void AdvanceMetrics(FStreamingQualityStats& Stats, FStreamingQualityTimings& Clock, double NowSeconds,
+	static void AdvanceMetrics(EStreamingQualitySlot Slot, FStreamingQualityStats& Stats, FStreamingQualityTimings& Clock, double NowSeconds,
 	                           const FStreamingQualitySamplerConfig& Config)
 	{
 		const FStreamingResidencyStats& R = Stats.LastResidencySample;
@@ -278,6 +318,13 @@ namespace UE::Analytics::Streaming
 		AccumulateTimeInBad(Metrics.TimeInBadWithin1MipSec, Within1Ratio, Dt, Config.BadThreshold);
 		AccumulateTimeInBad(Metrics.TimeInBadWithin2MipSec, Within2Ratio, Dt, Config.BadThreshold);
 		UpdateTimeToStable(Clock, Metrics, WantingRatio, NowSeconds, R.NumTracked, Config);
+
+#if !UE_BUILD_SHIPPING
+		if (CVarStreamingAnalyticsDebug.GetValueOnGameThread() != 0)
+		{
+			ShowStreamingStateDebugMessage(Slot, WantingRatio > Config.BadThreshold);
+		}
+#endif
 
 		AccumulateTierTime(Metrics.TimeInWantingSec, WantingRatio, Dt);
 		AccumulateTierTime(Metrics.TimeInWithin1Sec, Within1Ratio, Dt);
@@ -347,7 +394,7 @@ namespace UE::Analytics::Streaming
 
 		Stats.LastResidencySample = Residency;
 
-		AdvanceMetrics(Stats, Working.Timings, FPlatformTime::Seconds(), Config);
+		AdvanceMetrics(Slot, Stats, Working.Timings, FPlatformTime::Seconds(), Config);
 	}
 
 	FStreamingQualityStats GetStreamingQualityStats(EStreamingQualitySlot Slot)
