@@ -15,6 +15,7 @@
 #include "Misc/ExpressionParserTypes.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopedSlowTask.h"
 #include "ProfilingDebugging/ScopedTimers.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GatherTextFromSourceCommandlet)
@@ -283,11 +284,16 @@ int32 UGatherTextFromSourceCommandlet::Main( const FString& Params )
 		ShouldGatherFromEditorOnlyData = false;
 	}
 
-	// Prepass for nested macros
 	bool SkipNestedMacroPrepass = Switches.Contains(UGatherTextCommandletBase::SkipNestedMacroPrepassSwitch);
 	static TArray<FParsedNestedMacro> PrepassResults;
 	static bool RanPrepassOnce = false;
-	if (!SkipNestedMacroPrepass && !RanPrepassOnce)
+	const bool bRunPrepassNow = !SkipNestedMacroPrepass && !RanPrepassOnce;
+
+	FScopedSlowTask SlowTask(1 + (bRunPrepassNow ? 2 : 0), NSLOCTEXT("GatherTextCommandlet", "GatherFromSource", "Gathering from Source..."));
+	SlowTask.MakeDialogDelayed(0.5f, /*bShowCancelButton*/true);
+
+	// Prepass for nested macros
+	if (bRunPrepassNow)
 	{
 		double StartTime = FPlatformTime::Seconds();
 
@@ -311,10 +317,26 @@ int32 UGatherTextFromSourceCommandlet::Main( const FString& Params )
 			ResolveLocalizationPath(Path);
 		}
 
+		// This search can take a long time, so force this status to be visible
+		SlowTask.Visibility = ESlowTaskVisibility::Important;
+		SlowTask.EnterProgressFrame(0.0f, NSLOCTEXT("GatherTextCommandlet", "GatherFromSourcePrepassFind", "Preparing to Parse Nested Macros..."));
+		SlowTask.ForceRefresh();
+
 		TArray<FString> IncludePathFiltersPrepass;
 		TArray<FString> FilesToProcessPrepass;
 		TArray<FString> FileNameFiltersPrepass = { TEXT("*.cpp"), TEXT("*.h"), TEXT(".inl") };
 		GetFilesToProcess(SearchDirectoryPathsPrepass, FileNameFiltersPrepass, IncludePathFiltersPrepass, ExcludePathFiltersPrepass, FilesToProcessPrepass, false);
+
+		SlowTask.EnterProgressFrame(1.0f, NSLOCTEXT("GatherTextCommandlet", "GatherFromSourcePrepassParse", "Parsing Nested Macros..."));
+		if (SlowTask.ShouldCancel() || (EmbeddedContext && EmbeddedContext->ShouldAbort()))
+		{
+			UE_LOGFMT(LogGatherTextFromSourceCommandlet, Error, "GatherText aborted!",
+				("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+			);
+			return -1;
+		}
+		SlowTask.ForceRefresh();
+		
 		CountFileTypes(FilesToProcessPrepass, EGatherSourcePasses::Prepass);
 
 		RunPass(EGatherSourcePasses::Prepass, ShouldGatherFromEditorOnlyData, FilesToProcessPrepass, GatheredSourceBasePath, PrepassResults);
@@ -324,6 +346,16 @@ int32 UGatherTextFromSourceCommandlet::Main( const FString& Params )
 		UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Ran source prepass for nested macros in %.2f seconds", Duration);
 
 		RanPrepassOnce = true;
+
+		SlowTask.EnterProgressFrame();
+		if (SlowTask.ShouldCancel() || (EmbeddedContext && EmbeddedContext->ShouldAbort()))
+		{
+			UE_LOGFMT(LogGatherTextFromSourceCommandlet, Error, "GatherText aborted!",
+				("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
+			);
+			return -1;
+		}
+		SlowTask.ForceRefresh();
 	}
 
 	// Mainpass
@@ -335,6 +367,8 @@ int32 UGatherTextFromSourceCommandlet::Main( const FString& Params )
 		double Duration = FPlatformTime::Seconds() - StartTime;
 		FileTypeStats[EGatherSourcePasses::Mainpass].Duration_sec = Duration;
 		UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Ran source mainpass in %.2f seconds", Duration);
+
+		SlowTask.EnterProgressFrame();
 	}
 
 	return 0;
@@ -365,15 +399,18 @@ void UGatherTextFromSourceCommandlet::GetFilesToProcess(const TArray<FString>& S
 		class FFileMatch : public IPlatformFile::FDirectoryVisitor
 		{
 		public:
+			const UGatherTextFromSourceCommandlet* This;
 			const TArray<FString>& WildCards;
 
 			UE::FMutex RootSourceFilesLock;
 			TArray<FString> RootSourceFiles;
 
-			FFileMatch(const TArray<FString>& InWildCards)
+			FFileMatch(const UGatherTextFromSourceCommandlet* InThis, const TArray<FString>& InWildCards)
 				: IPlatformFile::FDirectoryVisitor(EDirectoryVisitorFlags::ThreadSafe)
+				, This(InThis)
 				, WildCards(InWildCards)
 			{
+				check(This);
 			}
 
 			virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory)
@@ -403,11 +440,17 @@ void UGatherTextFromSourceCommandlet::GetFilesToProcess(const TArray<FString>& S
 					}
 				}
 
+				// We cannot break this parallel task, but keep the an embedded context ticking (from the game thread) so that the editor still feels responsive
+				if (This->EmbeddedContext && IsInGameThread())
+				{
+					This->EmbeddedContext->RunTick();
+				}
+
 				return true;
 			}
 		};
 
-		FFileMatch Visitor(FileNameFilters);
+		FFileMatch Visitor(this, FileNameFilters);
 		TSet<FString, FLocKeySetFuncs> ProcessedSearchDirectoryPaths;
 		for (const FString& IncludePathFilter : IncludePathFilters)
 		{
@@ -613,7 +656,7 @@ void UGatherTextFromSourceCommandlet::RunPass(EGatherSourcePasses Pass, bool Sho
 		Batch.SplitPlatforms = SplitPlatforms;
 	}
 
-	ParallelFor(Batches.Num(), [&Batches, &Pass](int32 Index)
+	ParallelFor(Batches.Num(), [this, &Batches, &Pass](int32 Index)
 	{
 		FBatchPerThread& Batch = Batches[Index];
 		TArray<FParsableDescriptor*>& Parsables = Batch.Parsables;
@@ -650,6 +693,12 @@ void UGatherTextFromSourceCommandlet::RunPass(EGatherSourcePasses Pass, bool Sho
 						("id", GatherTextFromSourceCommandlet::LocalizationLogIdentifier)
 					);
 				}
+			}
+
+			// We cannot break this parallel task, but keep the an embedded context ticking (from the game thread) so that the editor still feels responsive
+			if (EmbeddedContext && IsInGameThread())
+			{
+				EmbeddedContext->RunTick();
 			}
 		}
 	});
