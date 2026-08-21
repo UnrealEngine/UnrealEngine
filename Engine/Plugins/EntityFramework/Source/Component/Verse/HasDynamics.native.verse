@@ -6,10 +6,10 @@ using { /Verse.org/Temporary/EpicGamesRestricted/Network }
 
 @experimental
 @available{MinUploadedAtFNVersion := 4100}
-has_dynamics<epic_internal><native> := interface<epic_internal>(has_mesh_part_support):
+has_dynamics<public><native> := interface<epic_internal>(has_mesh_part_support):
 
     @doc("By default, true if any associated physics objects are physically simulated")
-    GetDynamic<epic_internal><final><native_callable>()<reads>:logic = 
+    GetDynamic<public><final><native_callable>()<reads>:logic = 
         if:
             Part := mesh_part[Self]
         then:
@@ -17,63 +17,63 @@ has_dynamics<epic_internal><native> := interface<epic_internal>(has_mesh_part_su
         return false
 
     @doc("By default, set the dynamic state for all associated physics objects")
-    SetDynamic<epic_internal><final><native_callable>(In:logic):void = 
+    SetDynamic<public><final><native_callable>(In:logic):void = 
         if:
             Part := mesh_part[Self]
         then:
             Part.HasDynamicsImpl.SetDynamicImpl(In)
 
-    ApplyLinearImpulse<epic_internal><final><native_callable>(LinearImpulse:vector3):void = 
+    ApplyLinearImpulse<public><final><native_callable>(LinearImpulse:vector3):void = 
         if: 
             Part := mesh_part[Self]
         then:
             Part.HasDynamicsImpl.ApplyLinearImpulseImpl(LinearImpulse)
 
-    ApplyAngularImpulse<epic_internal><final><native_callable>(AngularImpulse:vector3):void = 
+    ApplyAngularImpulse<public><final><native_callable>(AngularImpulse:vector3):void = 
         if: 
             Part := mesh_part[Self]
         then:
             Part.HasDynamicsImpl.ApplyAngularImpulseImpl(AngularImpulse)
 
-    GetLinearVelocity<epic_internal><final><native_callable>():vector3 = 
+    GetLinearVelocity<public><final><native_callable>():vector3 = 
         if: 
             Part := mesh_part[Self]
         then:
             return Part.HasDynamicsImpl.GetLinearVelocityImpl()
         return vector3{Left:=0.0,Up:=0.0,Forward:=0.0}
 
-    SetLinearVelocity<epic_internal><final><native_callable>(LinearVelocity:vector3):void = 
+    SetLinearVelocity<public><final><native_callable>(LinearVelocity:vector3):void = 
         if: 
             Part := mesh_part[Self]
         then:
             Part.HasDynamicsImpl.SetLinearVelocityImpl(LinearVelocity)
 
-    GetAngularVelocity<epic_internal><final><native_callable>():vector3 = 
+    GetAngularVelocity<public><final><native_callable>():vector3 = 
         if: 
             Part := mesh_part[Self]
         then:
             return Part.HasDynamicsImpl.GetAngularVelocityImpl()
         return vector3{Left:=0.0,Up:=0.0,Forward:=0.0}
 
-    SetAngularVelocity<epic_internal><final><native_callable>(AngularVelocity:vector3):void = 
+    SetAngularVelocity<public><final><native_callable>(AngularVelocity:vector3):void = 
         if: 
             Part := mesh_part[Self]
         then:
             Part.HasDynamicsImpl.SetAngularVelocityImpl(AngularVelocity)
 
-    ApplyForce<epic_internal><final><native_callable>(Force:vector3):void = 
+    ApplyForce<public><final><native_callable>(Force:vector3):void = 
         if: 
             Part := mesh_part[Self]
         then:
             Part.HasDynamicsImpl.ApplyForceImpl(Force)
 
-    ApplyTorque<epic_internal><final><native_callable>(Torque:vector3):void = 
+    ApplyTorque<public><final><native_callable>(Torque:vector3):void = 
         if: 
             Part := mesh_part[Self]
         then:
             Part.HasDynamicsImpl.ApplyTorqueImpl(Torque)
 
-    GetMass<epic_internal><final><native_callable>():float = 
+    GetMass<public><final><native_callable>():float = 
         if: 
             Part := mesh_part[Self]
         then:
