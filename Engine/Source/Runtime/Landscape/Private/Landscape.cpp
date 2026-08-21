@@ -4471,7 +4471,8 @@ const FLandscapeTargetLayerSettings& ULandscapeInfo::GetTargetLayerSettings(ULan
 	}
 	else
 	{
-		return Proxy->AddTargetLayer(LayerInfo->GetLayerName(), FLandscapeTargetLayerSettings(LayerInfo));
+		const static FLandscapeTargetLayerSettings EmptyLayerSettings;
+		return EmptyLayerSettings;
 	}
 }
 
