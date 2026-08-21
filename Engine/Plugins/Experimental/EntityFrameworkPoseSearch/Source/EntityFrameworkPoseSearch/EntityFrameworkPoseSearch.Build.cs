@@ -14,6 +14,7 @@ public class EntityFrameworkPoseSearch : ModuleRules
 				"Entity",
 				"EntitySkeletalAnimation",
 				"PoseSearch",
+				"Verse",
 				"VerseModifier",
 				"VerseNative",
 				"VerseSimulation",
