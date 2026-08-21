@@ -132,14 +132,15 @@ public class ScyllaBlockStore : IBlockStore
 		}
 	}
 
-	public async Task DeleteBlockAsync(NamespaceId ns, BlobId blockIdentifier)
+	public async Task DeleteBlockAsync(NamespaceId ns, BlobId metadataBlobId, BlobId? blockId)
 	{
 		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.delete_block_metadata");
-		
+
 		try
 		{
+			// despite its name the block_id column of block_context stores the metadata blob id, see ScyllaBlockContextEntry
 			List<string> foundContexts = new ();
-			foreach (ScyllaBlockContextEntry blockEntry in await _mapper.FetchAsync<ScyllaBlockContextEntry>("SELECT * FROM block_context WHERE block_id = ? ", blockIdentifier.HashData))
+			foreach (ScyllaBlockContextEntry blockEntry in await _mapper.FetchAsync<ScyllaBlockContextEntry>("SELECT * FROM block_context WHERE block_id = ? ", metadataBlobId.HashData))
 			{
 				if (string.Equals(blockEntry.Namespace, ns.ToString(), StringComparison.OrdinalIgnoreCase))
 				{
@@ -149,11 +150,16 @@ public class ScyllaBlockStore : IBlockStore
 
 			foreach (string blockContext in foundContexts)
 			{
-				await _mapper.DeleteAsync<ScyllaBlockContextEntry>("WHERE namespace = ? AND block_context = ? AND block_id = ?", ns.ToString(), blockContext, blockIdentifier.HashData);
+				await _mapper.DeleteAsync<ScyllaBlockContextEntry>("WHERE namespace = ? AND block_context = ? AND block_id = ?", ns.ToString(), blockContext, metadataBlobId.HashData);
 			}
 
 			scope.SetAttribute("UsedInCountOfContexts", foundContexts.Count);
-			await _mapper.DeleteAsync<ScyllaBlockIndexEntry>("WHERE namespace = ? AND block_id = ?", ns.ToString(), blockIdentifier.HashData);
+
+			// we will delete unused metadata blobs as part of the listBlock, that does not know the block it belongs to thus this is nullable and will be fixed up by the blob GC
+			if (blockId != null)
+			{
+				await _mapper.DeleteAsync<ScyllaBlockIndexEntry>("WHERE namespace = ? AND block_id = ?", ns.ToString(), blockId.HashData);
+			}
 		}
 		catch (Exception e) when (e is QueryExecutionException or TimeoutException)
 		{

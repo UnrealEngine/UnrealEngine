@@ -285,7 +285,7 @@ namespace Jupiter.Implementation
 						removeBlobScope.SetAttribute("wasBlock", true.ToString());
 
 						// this blob is a block, GC the block unique tracking
-						await _blockStore.DeleteBlockAsync(namespaceId, metadata);
+						await _blockStore.DeleteBlockAsync(namespaceId, metadata, blob);
 					}
 				}
 			}

@@ -2386,7 +2386,8 @@ namespace Jupiter.Controllers
 						{
 							// we are unable to return any block that doesn't exist, we do clean this up here so that it's not found next time
 							Interlocked.Increment(ref countMetadataMissing);
-							await _blockStore.DeleteBlockAsync(ns, blockMetadata);
+							// only the metadata blob id is known here, the block index entry is removed by the gc when the block itself is deleted
+							await _blockStore.DeleteBlockAsync(ns, blockMetadata, blockId: null);
 						}
 					});
 				}

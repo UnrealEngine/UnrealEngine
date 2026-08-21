@@ -66,10 +66,14 @@ public class MemoryBlockStore : IBlockStore
 		return Task.FromResult(_blockMetadata.TryGetValue(key, out BlobId? blobId) ? blobId : null);
 	}
 
-	public Task DeleteBlockAsync(NamespaceId ns, BlobId blockIdentifier)
+	public Task DeleteBlockAsync(NamespaceId ns, BlobId metadataBlobId, BlobId? blockId)
 	{
-		string key = BuildKeyBlockMetadata(ns, blockIdentifier);
-		_blockMetadata.TryRemove(key, out BlobId? _);
+		if (blockId != null)
+		{
+			string key = BuildKeyBlockMetadata(ns, blockId);
+			_blockMetadata.TryRemove(key, out BlobId? _);
+		}
+
 		return Task.CompletedTask;
 	}
 

@@ -86,6 +86,7 @@ namespace Jupiter.Implementation
 		Task AddBlockToContextAsync(NamespaceId ns, BlockContext blockContext, BlobId metadataBlockId);
 		Task PutBlockMetadataAsync(NamespaceId ns, BlobId blockIdentifier, BlobId metadataObjectId);
 		Task<BlobId?> GetBlockMetadataAsync(NamespaceId ns, BlobId blockIdentifier);
-		Task DeleteBlockAsync(NamespaceId ns, BlobId blockIdentifier);
+		// blockId is nullable as it can not be resolved from the metadata blob id, when it is null the block index entry is left for the gc to remove
+		Task DeleteBlockAsync(NamespaceId ns, BlobId metadataBlobId, BlobId? blockId);
 	}
 }
