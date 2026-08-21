@@ -2,6 +2,7 @@
 
 #include "Modules/ModuleManager.h" 
 
+#include "Collision/CollisionMaterial.h"
 #include "Components/ComponentInterfaces.h"
 #include "MeshEntityComponent.h"
 #include "MeshEntityComponentImpl_Static.h"

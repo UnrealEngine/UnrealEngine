@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Origin.h"
 #include "SceneGraph.has_origin.gen.h"
 #include "SceneGraph.has_origin_impl.gen.h"
 

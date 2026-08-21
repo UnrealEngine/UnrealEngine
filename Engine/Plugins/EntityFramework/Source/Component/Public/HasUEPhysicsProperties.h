@@ -3,7 +3,10 @@
 #pragma once
 
 #include "ScopedServerFrameTarget.h"
+#include "SpatialMath/Rotation.h"
+#include "SpatialMath/Vector3.h"
 #include "UE_CollisionMaterial.h"
+#include "Assets.material_like.gen.h"
 #include "SceneGraph.has_ue_physics_properties.gen.h"
 #include "SceneGraph.has_ue_physics_properties_impl.gen.h"
 #include "SceneGraph.ue_phys_sleep_type.gen.h"
