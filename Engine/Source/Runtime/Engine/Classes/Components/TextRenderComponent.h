@@ -159,6 +159,7 @@ class UTextRenderComponent : public UPrimitiveComponent
 
 	//~ Begin UPrimitiveComponent Interface.
 	ENGINE_API virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	ENGINE_API virtual void CreateRenderState_Concurrent(FRegisterComponentContext* Context) override;
 	ENGINE_API virtual void GetUsedMaterials( TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false ) const override;
 	ENGINE_API virtual int32 GetNumMaterials() const override;
 	ENGINE_API virtual UMaterialInterface* GetMaterial(int32 ElementIndex) const override;
@@ -187,6 +188,8 @@ class UTextRenderComponent : public UPrimitiveComponent
 
 	static ENGINE_API void InitializeMIDCache();
 	static ENGINE_API void ShutdownMIDCache();
+
+	ENGINE_API UMaterialInterface* GetEffectiveTextMaterial() const;
 };
 
 

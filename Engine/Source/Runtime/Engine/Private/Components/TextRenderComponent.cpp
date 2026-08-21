@@ -328,6 +328,8 @@ public:
 	/** Array of MIDs for a particular material and font */
 	struct FMIDData
 	{
+		FMIDData() = default;
+
 		FMIDData(UMaterialInterface* InMaterial, UFont* InFont)
 		{
 			check(InMaterial && InFont && InFont->FontCacheType == EFontCacheType::Offline);
@@ -401,10 +403,9 @@ public:
 			return bIsStale;
 		}
 
-
 		TArray<TObjectPtr<UMaterialInstanceDynamic>> MIDs;
 		TArray<FMaterialParameterInfo> FontParameters;
-		bool bIsCustomMID;
+		bool bIsCustomMID = false;
 	};
 
 	typedef TSharedRef<const FMIDData, ESPMode::ThreadSafe> FMIDDataRef;
@@ -449,6 +450,11 @@ public:
 
 		if (!MIDData.IsValid())
 		{
+			// FMIDData creates UObjects (game-thread only); off-thread misses return empty, filled by a later game-thread pass.
+			if (!IsInGameThread())
+			{
+				return MakeShared<FMIDData, ESPMode::ThreadSafe>();
+			}
 			MIDData = CachedMIDs.Add(FKey(InMaterial, InFont), MakeShareable(new FMIDData(InMaterial, InFont)));
 		}
 
@@ -690,24 +696,10 @@ FTextRenderSceneProxy::FTextRenderSceneProxy( UTextRenderComponent* Component) :
 	bAlwaysRenderAsText(Component->bAlwaysRenderAsText)
 {
 	SetWireframeColor(FLinearColor(1.f, 0.f, 0.f));
-	UMaterialInterface* EffectiveMaterial = nullptr;
 
-	if(Component->TextMaterial)
-	{
-		const UMaterial* BaseMaterial = Component->TextMaterial->GetMaterial_Concurrent();
-
-		if(BaseMaterial->MaterialDomain == MD_Surface || BaseMaterial->MaterialDomain == MD_DeferredDecal)
-		{
-			EffectiveMaterial = Component->TextMaterial;
-		}
-	}
-
-	if(!EffectiveMaterial)
-	{
-		EffectiveMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
-	}
-
-	TextMaterial = EffectiveMaterial;
+	// Resolve via the shared helper so this key matches the game-thread MID-cache prime, keeping the lookup below a pure cache hit
+	// (no UMaterialInstanceDynamic creation off the game thread).
+	TextMaterial = Component->GetEffectiveTextMaterial();
 	MaterialRelevance |= TextMaterial->GetMaterial_Concurrent()->GetRelevance(GetScene().GetShaderPlatform());
 
 	if (Font && Font->FontCacheType == EFontCacheType::Offline)
@@ -1299,9 +1291,34 @@ UTextRenderComponent::UTextRenderComponent(const FObjectInitializer& ObjectIniti
 	}
 }
 
+UMaterialInterface* UTextRenderComponent::GetEffectiveTextMaterial() const
+{
+	if (TextMaterial)
+	{
+		const UMaterial* BaseMaterial = TextMaterial->GetMaterial_Concurrent();
+		if (BaseMaterial->MaterialDomain == MD_Surface || BaseMaterial->MaterialDomain == MD_DeferredDecal)
+		{
+			return TextMaterial;
+		}
+	}
+
+	return UMaterial::GetDefaultMaterial(MD_Surface);
+}
+
 FPrimitiveSceneProxy* UTextRenderComponent::CreateSceneProxy()
 {
 	return new FTextRenderSceneProxy(this);
+}
+
+void UTextRenderComponent::CreateRenderState_Concurrent(FRegisterComponentContext* Context)
+{
+	// Warm the MID cache on the common game-thread path so the proxy constructor just hits it. Off-thread creation is guarded in GetMIDData.
+	if (Font && Font->FontCacheType == EFontCacheType::Offline && FTextRenderComponentMIDCache::IsValid())
+	{
+		FTextRenderComponentMIDCache::Get().GetMIDData(GetEffectiveTextMaterial(), Font);
+	}
+
+	Super::CreateRenderState_Concurrent(Context);
 }
 
 void UTextRenderComponent::GetUsedMaterials( TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials ) const
