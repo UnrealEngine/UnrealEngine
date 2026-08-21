@@ -1543,7 +1543,18 @@ func (b *Builder) buildCompilerRT(llvmVersion LLVMVersion, target compilerRTTarg
 			x64LibPaths := b.x64WindowsLibPaths()
 			exeLinkerFlags += x64LibPaths
 			sharedLinkerFlags += x64LibPaths
-			cmakeArgs = append(cmakeArgs, `-DCMAKE_ASM_MASM_FLAGS=-m64`)
+			// Pin the per-target runtime directory name. This is the only target
+			// that does not set COMPILER_RT_DEFAULT_TARGET_ONLY, so compiler-rt
+			// would otherwise take COMPILER_RT_DEFAULT_TARGET_TRIPLE from whatever
+			// LLVMConfig.cmake find_package resolves. The bootstrap redist ships
+			// neither llvm-config.exe nor LLVMConfig.cmake, so a console SDK on
+			// PATH can win and the runtimes install to lib/<foreign-triple>, which
+			// copySharedResources then fails to find. This cannot be combined with
+			// COMPILER_RT_DEFAULT_TARGET_ONLY: compiler-rt errors if both are set.
+			cmakeArgs = append(cmakeArgs,
+				`-DCMAKE_ASM_MASM_FLAGS=-m64`,
+				`-DCOMPILER_RT_DEFAULT_TARGET_TRIPLE=`+tripleWinX64,
+			)
 		}
 
 		cmakeArgs = append(cmakeArgs,
