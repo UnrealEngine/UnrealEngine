@@ -2658,6 +2658,193 @@ void UEditorActorSubsystem::ReplaceActors(
 	ULevel::LevelDirtiedEvent.Broadcast();
 }
 
+namespace UE::EditorActorSubsystem::Private
+{
+	// Rejects the inputs that would otherwise reach ReplaceActors' unchecked check(OldActor)
+	// or corrupt its rename-out-of-the-way/rename-back bookkeeping for a repeated actor.
+	bool ValidateActorsToReplace(const TArray<AActor*>& ActorsToReplace)
+	{
+		TSet<const AActor*> SeenActors;
+		SeenActors.Reserve(ActorsToReplace.Num());
+		for (const AActor* Actor : ActorsToReplace)
+		{
+			if (!Actor)
+			{
+				UE_LOGF(LogUtils, Error, "ActorsToReplace contains a null actor.");
+				return false;
+			}
+			bool bAlreadySeen = false;
+			SeenActors.Add(Actor, &bAlreadySeen);
+			if (bAlreadySeen)
+			{
+				UE_LOGF(LogUtils, Error, "ActorsToReplace contains '%ls' more than once.", *Actor->GetActorLabel());
+				return false;
+			}
+			// Matches the special-actor exclusions ReplaceSelectedActors applies to the current
+			// selection and GetAllLevelActors applies to its result, so a scripted caller can't
+			// pass an actor (the builder brush, WorldSettings) that those paths would never offer.
+			if (!Actor->IsUserManaged() || FActorEditorUtils::IsABuilderBrush(Actor) || Actor->IsA(AWorldSettings::StaticClass()))
+			{
+				UE_LOGF(LogUtils, Error, "ActorsToReplace contains '%ls', which cannot be replaced.", *Actor->GetActorLabel());
+				return false;
+			}
+		}
+		return true;
+	}
+
+	// Matches each new actor back to the original actor it replaced by guid, returning them in
+	// OriginalGuids' order.
+	TArray<AActor*> ReorderReplacedActorsByOriginalGuid(
+		const TArray<FGuid>& OriginalGuids, const TArray<AActor*>& UnorderedNewActors)
+	{
+		TMap<FGuid, AActor*> NewActorsByGuid;
+		NewActorsByGuid.Reserve(UnorderedNewActors.Num());
+		for (AActor* NewActor : UnorderedNewActors)
+		{
+			NewActorsByGuid.Add(NewActor->GetActorGuid(), NewActor);
+		}
+
+		TArray<AActor*> OrderedNewActors;
+		OrderedNewActors.Reserve(UnorderedNewActors.Num());
+		for (const FGuid& Guid : OriginalGuids)
+		{
+			if (AActor** Found = NewActorsByGuid.Find(Guid))
+			{
+				OrderedNewActors.Add(*Found);
+			}
+		}
+
+		ensureMsgf(OrderedNewActors.Num() == UnorderedNewActors.Num(),
+			TEXT("ReorderReplacedActorsByOriginalGuid: %d of %d replaced actors could not be ")
+			TEXT("matched back to an original guid."), UnorderedNewActors.Num() - OrderedNewActors.Num(),
+			UnorderedNewActors.Num());
+		return OrderedNewActors;
+	}
+}
+
+TArray<AActor*> UEditorActorSubsystem::ReplaceActorsWithClass(
+	const TArray<AActor*>& ActorsToReplace, TSubclassOf<AActor> NewActorClass)
+{
+	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+
+	TArray<AActor*> NewActors;
+	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
+	{
+		return NewActors;
+	}
+	// Provide the option to abort the delete
+	if (GEditor->ShouldAbortActorDeletion())
+	{
+		return NewActors;
+	}
+	if (!NewActorClass)
+	{
+		FFrame::KismetExecutionMessage(TEXT("ReplaceActorsWithClass. NewActorClass is not valid."), ELogVerbosity::Error);
+		return NewActors;
+	}
+	if (ActorsToReplace.IsEmpty())
+	{
+		return NewActors;
+	}
+	if (!UE::EditorActorSubsystem::Private::ValidateActorsToReplace(ActorsToReplace))
+	{
+		return NewActors;
+	}
+
+	UActorFactory* Factory = GEditor->FindActorFactoryForActorClass(NewActorClass);
+	if (!Factory)
+	{
+		UE_LOGF(LogUtils, Error, "ReplaceActorsWithClass. No actor factory is registered for class '%ls'.", *NewActorClass->GetName());
+		return NewActors;
+	}
+
+	// Non-content-backed classes (lights, empty actor, triggers, etc.) are driven by an
+	// FAssetData wrapping the actor class itself, matching how the "Replace Selected Actors
+	// With..." menu resolves these entries (see LevelEditorCreateActorMenu.cpp). Fall back to
+	// a truly empty FAssetData for factories that instead expect no asset at all.
+	const FAssetData ClassAssetData(NewActorClass);
+	const FAssetData NoAssetData;
+	FText ErrorMessage;
+	FAssetData ResolvedAssetData;
+	if (Factory->CanCreateActorFrom(ClassAssetData, ErrorMessage))
+	{
+		ResolvedAssetData = ClassAssetData;
+	}
+	else if (FText UnusedErrorMessage; Factory->CanCreateActorFrom(NoAssetData, UnusedErrorMessage))
+	{
+		ResolvedAssetData = NoAssetData;
+	}
+	else
+	{
+		UE_LOGF(LogUtils, Error, "ReplaceActorsWithClass. '%ls' requires a source asset; use ReplaceActorsWithAsset instead. (%ls)",
+			*NewActorClass->GetName(), *ErrorMessage.ToString());
+		return NewActors;
+	}
+
+	TArray<FGuid> OriginalGuids;
+	OriginalGuids.Reserve(ActorsToReplace.Num());
+	for (const AActor* Actor : ActorsToReplace)
+	{
+		OriginalGuids.Add(Actor->GetActorGuid());
+	}
+
+	// NewActorClass never resolves to a Blueprint factory here (FindActorFactoryForActorClass
+	// only matches a factory whose default actor is already NewActorClass, which a Blueprint's
+	// generated class never is), so there is no source-properties copy to opt into.
+	const FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "ReplaceActorsWithClass", "Replace Actor(s)"));
+	ReplaceActors(Factory, ResolvedAssetData, ActorsToReplace, &NewActors, /*bInCopySourceProperties*/false);
+	return UE::EditorActorSubsystem::Private::ReorderReplacedActorsByOriginalGuid(OriginalGuids, NewActors);
+}
+
+TArray<AActor*> UEditorActorSubsystem::ReplaceActorsWithAsset(
+	const TArray<AActor*>& ActorsToReplace, UObject* NewActorAsset, bool bCopySourceProperties)
+{
+	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+
+	TArray<AActor*> NewActors;
+	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
+	{
+		return NewActors;
+	}
+	// Provide the option to abort the delete
+	if (GEditor->ShouldAbortActorDeletion())
+	{
+		return NewActors;
+	}
+	if (!NewActorAsset)
+	{
+		FFrame::KismetExecutionMessage(TEXT("ReplaceActorsWithAsset. NewActorAsset is not valid."), ELogVerbosity::Error);
+		return NewActors;
+	}
+	if (ActorsToReplace.IsEmpty())
+	{
+		return NewActors;
+	}
+	if (!UE::EditorActorSubsystem::Private::ValidateActorsToReplace(ActorsToReplace))
+	{
+		return NewActors;
+	}
+
+	UActorFactory* Factory = FActorFactoryAssetProxy::GetFactoryForAssetObject(NewActorAsset);
+	if (!Factory)
+	{
+		UE_LOGF(LogUtils, Error, "ReplaceActorsWithAsset. No actor factory is registered for asset '%ls'.", *NewActorAsset->GetName());
+		return NewActors;
+	}
+
+	TArray<FGuid> OriginalGuids;
+	OriginalGuids.Reserve(ActorsToReplace.Num());
+	for (const AActor* Actor : ActorsToReplace)
+	{
+		OriginalGuids.Add(Actor->GetActorGuid());
+	}
+
+	const FAssetData AssetData(NewActorAsset);
+	const FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "ReplaceActorsWithAsset", "Replace Actor(s)"));
+	ReplaceActors(Factory, AssetData, ActorsToReplace, &NewActors, bCopySourceProperties);
+	return UE::EditorActorSubsystem::Private::ReorderReplacedActorsByOriginalGuid(OriginalGuids, NewActors);
+}
+
 AActor* UEditorActorSubsystem::DuplicateActor(AActor* ActorToDuplicate, UWorld* ToWorld/*= nullptr*/, FVector Offset/* = FVector::ZeroVector*/)
 {
 	return DuplicateActor(ActorToDuplicate, ToWorld, Offset, FActorDuplicateParameters());
