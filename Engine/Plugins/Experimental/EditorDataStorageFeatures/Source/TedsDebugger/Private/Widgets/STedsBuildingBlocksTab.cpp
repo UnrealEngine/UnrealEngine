@@ -80,12 +80,19 @@ namespace UE::Editor::DataStorage::Debug
 				AddFunctionIfNotDeprecated(FFunctionItem{ #Func, #Ret, { MakeArg Arg1, MakeArg Arg2 }, true });
 			#define ConstFunction3(Cap, Ret, Func, Arg1, Arg2, Arg3) \
 				AddFunctionIfNotDeprecated(FFunctionItem{ #Func, #Ret, { MakeArg Arg1, MakeArg Arg2, MakeArg Arg3 }, true });
+			#define ConstFunction4(Cap, Ret, Func, Arg1, Arg2, Arg3, Arg4) \
+				AddFunctionIfNotDeprecated(FFunctionItem{ #Func, #Ret, { MakeArg Arg1, MakeArg Arg2, MakeArg Arg3, MakeArg Arg4 }, true });
+
+			#define Function0(Cap, Ret, Func) \
+				AddFunctionIfNotDeprecated(FFunctionItem{ #Func, #Ret, {}, false });
 			#define Function1(Cap, Ret, Func, Arg1) \
 				AddFunctionIfNotDeprecated(FFunctionItem{ #Func, #Ret, { MakeArg Arg1 }, false });
 			#define Function2(Cap, Ret, Func, Arg1, Arg2) \
 				AddFunctionIfNotDeprecated(FFunctionItem{ #Func, #Ret, { MakeArg Arg1, MakeArg Arg2 }, false });
 			#define Function3(Cap, Ret, Func, Arg1, Arg2, Arg3) \
 				AddFunctionIfNotDeprecated(FFunctionItem{ #Func, #Ret, { MakeArg Arg1, MakeArg Arg2, MakeArg Arg3 }, false });
+			#define Function4(Cap, Ret, Func, Arg1, Arg2, Arg3, Arg4) \
+				AddFunctionIfNotDeprecated(FFunctionItem{ #Func, #Ret, { MakeArg Arg1, MakeArg Arg2, MakeArg Arg3, MakeArg Arg4 }, false });
 
 			#define DeprecatedFunction(Version, Msg) bNextFunctionIsDeprecated = true;
 			#include "Elements/Framework/TypedElementQueryCapabilities.inl"
@@ -98,9 +105,12 @@ namespace UE::Editor::DataStorage::Debug
 			#undef ConstFunction1
 			#undef ConstFunction2
 			#undef ConstFunction3
+			#undef ConstFunction4
+			#undef Function0
 			#undef Function1
 			#undef Function2
 			#undef Function3
+			#undef Function4
 
 			return Items;
 		}
