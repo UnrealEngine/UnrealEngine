@@ -3229,7 +3229,7 @@ void USelfTest_TestConfig_Spec::Define()
 			});
 		});
 
-		LatentIt(TEXT("companion-name target resolves through parent and filters to matching entries"), [this](TFunction<void()> Done)
+		LatentIt(TEXT("companion-name target mounts itself directly instead of guessing an owning parent"), [this](TFunction<void()> Done)
 		{
 			FModularTestRunParams Params;
 			Params.PluginNames.Add(FModularTestUnresolvedPluginRef(TEXT("ModularTestFrameworkTests")));
@@ -3241,20 +3241,79 @@ void USelfTest_TestConfig_Spec::Define()
 			{
 				DeferCompletionOverride.Reset();
 
-				// Owning parent is not pinned: a shared companion can have several parents, and which one wins depends on what is loaded.
-				TEST_ASSERT_FALSE(TEXT("Not keyed by the companion name"), Result.Contains(TEXT("ModularTestFrameworkTests")));
-				TEST_ASSERT_EQUAL_INT(TEXT("Resolves to exactly one owning parent"), Result.Num(), 1);
+				// Several plugins declare TestConfig entries naming this companion (ModularTestFramework, EntityFramework);
+				// naming it directly must mount it as itself, never pick one of those parents and inherit its Suites/TagFilter narrowing.
+				TEST_ASSERT_TRUE(TEXT("Resolves keyed by its own name"), Result.Contains(TEXT("ModularTestFrameworkTests")));
+				TEST_ASSERT_EQUAL_INT(TEXT("Resolves to exactly one result"), Result.Num(), 1);
 
-				for (const TPair<FString, FModularTestConfig>& Pair : Result)
+				const FModularTestConfig* Config = Result.Find(TEXT("ModularTestFrameworkTests"));
+				if (Config)
 				{
-					const FModularTestConfig* OwnerConfig = FModularTestConfigRegistry::Get().FindByParentPlugin(Pair.Key);
-					TEST_ASSERT_TRUE(TEXT("Resolved key is a real parent plugin"), OwnerConfig != nullptr);
-
-					TEST_ASSERT_TRUE(TEXT("Resolved config has at least one entry"), Pair.Value.Entries.Num() > 0);
-					for (const FModularTestConfigEntry& Entry : Pair.Value.Entries)
+					TEST_ASSERT_EQUAL_INT(TEXT("Exactly one self entry"), Config->Entries.Num(), 1);
+					if (Config->Entries.Num() == 1)
 					{
-						TEST_ASSERT_EQUAL_STRING(TEXT("Filtered to the targeted companion"), Entry.TestPlugin.ToString(), TEXT("ModularTestFrameworkTests"));
+						const FModularTestConfigEntry& Entry = Config->Entries[0];
+						TEST_ASSERT_EQUAL_STRING(TEXT("Self entry names itself"), Entry.TestPlugin.ToString(), TEXT("ModularTestFrameworkTests"));
+						TEST_ASSERT_TRUE(TEXT("No inherited Suites restriction"), Entry.Suites.IsEmpty());
+						TEST_ASSERT_TRUE(TEXT("No inherited TagFilter"), Entry.TagFilter.IsEmpty());
 					}
+				}
+				Done();
+			});
+		});
+
+		LatentIt(TEXT("companion named alongside its claiming parent registers once, under the parent"), [this](TFunction<void()> Done)
+		{
+			FModularTestRunParams Params;
+			Params.PluginNames.Add(FModularTestUnresolvedPluginRef(TEXT("ModularTestFrameworkTests")));
+			Params.PluginNames.Add(FModularTestUnresolvedPluginRef(TEXT("ModularTestFramework")));
+
+			// Companion listed FIRST: batch ownership must be order-independent, so the parent's claim still wins.
+			TSharedPtr<FScopedCVar<bool>> DeferCompletionOverride = MakeShared<FScopedCVar<bool>>(TEXT("ModularTest.LocalResolver.DeferCompletion"), true, "MTFSelfTests");
+
+			FModularTestRunner::DiscoverTestCompanions(Params, [this, Done, DeferCompletionOverride = MoveTemp(DeferCompletionOverride)](TMap<FString, FModularTestConfig> Result) mutable
+			{
+				DeferCompletionOverride.Reset();
+
+				TEST_ASSERT_TRUE(TEXT("Parent resolved"), Result.Contains(TEXT("ModularTestFramework")));
+				TEST_ASSERT_FALSE(TEXT("No separate self-keyed result for the claimed companion"), Result.Contains(TEXT("ModularTestFrameworkTests")));
+
+				const FModularTestConfig* Config = Result.Find(TEXT("ModularTestFramework"));
+				if (Config)
+				{
+					int32 CompanionEntryCount = 0;
+					for (const FModularTestConfigEntry& Entry : Config->Entries)
+					{
+						if (Entry.TestPlugin.ToString() == TEXT("ModularTestFrameworkTests"))
+						{
+							++CompanionEntryCount;
+						}
+					}
+					TEST_ASSERT_EQUAL_INT(TEXT("Companion appears exactly once under the parent"), CompanionEntryCount, 1);
+				}
+				Done();
+			});
+		});
+
+		LatentIt(TEXT("plugin with a TestConfig that is not itself a companion gets no self entry"), [this](TFunction<void()> Done)
+		{
+			FModularTestRunParams Params;
+			Params.PluginNames.Add(FModularTestUnresolvedPluginRef(TEXT("EntityFramework")));
+
+			TSharedPtr<FScopedCVar<bool>> DeferCompletionOverride = MakeShared<FScopedCVar<bool>>(TEXT("ModularTest.LocalResolver.DeferCompletion"), true, "MTFSelfTests");
+
+			FModularTestRunner::DiscoverTestCompanions(Params, [this, Done, DeferCompletionOverride = MoveTemp(DeferCompletionOverride)](TMap<FString, FModularTestConfig> Result) mutable
+			{
+				DeferCompletionOverride.Reset();
+
+				const FModularTestConfig* Config = Result.Find(TEXT("EntityFramework"));
+				TEST_ASSERT_TRUE(TEXT("Resolves under its own name"), Config != nullptr);
+				if (Config)
+				{
+					TEST_ASSERT_TRUE(TEXT("Has its own TestConfig entries"), Config->Entries.Num() > 0);
+
+					const bool bHasSelfEntry = Config->FindMatchingEntry(FModularTestUnresolvedPluginRef(TEXT("EntityFramework"))) != nullptr;
+					TEST_ASSERT_FALSE(TEXT("No self entry (not ExplicitlyLoaded, not a companion)"), bHasSelfEntry);
 				}
 				Done();
 			});
