@@ -117,6 +117,7 @@ struct FIoEncodedBlockRequest
 	EIoErrorCode					ErrorCode = EIoErrorCode::Unknown;
 	uint8							RemainingFileBlocks = 0;
 	uint8							FileBlockCount = 0;
+	EIoSignatureHashFunction 		HashFunction = EIoSignatureHashFunction::Sha1;
 };
 
 using FIoEncodedBlockRequestAllocator	= TSingleThreadedSlabAllocator<FIoEncodedBlockRequest, 1024>;

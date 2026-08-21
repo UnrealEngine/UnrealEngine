@@ -98,17 +98,18 @@ class FIoScatterGatherRequestParams
 public:
 	struct FScatterParams
 	{
-		uint64		BlockFileOffset			= 0;
-		uint32		BlockCompressedSize		= 0;
-		uint32		BlockUncompresedSize	= 0;
-		uint64		ScatterOffset			= 0;
-		uint64		ScatterSize				= 0;
-		uint64		DestinationOffset		= 0;
-		uint32		BlockIndex				= MAX_uint32;
-		FName		CompressionMethod		= NAME_None;
-		FMemoryView	EncryptionKey;
-		FMemoryView	BlockHash;
-		FIoBlockCipherParams Cipher;
+		uint64						BlockFileOffset			= 0;
+		uint32						BlockCompressedSize		= 0;
+		uint32						BlockUncompresedSize	= 0;
+		uint64						ScatterOffset			= 0;
+		uint64						ScatterSize				= 0;
+		uint64						DestinationOffset		= 0;
+		uint32						BlockIndex				= MAX_uint32;
+		FName						CompressionMethod		= NAME_None;
+		FMemoryView					EncryptionKey;
+		FMemoryView					BlockHash;
+		FIoBlockCipherParams		Cipher;
+		EIoSignatureHashFunction	HashFunction			= EIoSignatureHashFunction::Sha1;
 	};
 
 	using FScatterParamsArray = TArray<FScatterParams, TInlineAllocator<4>>;
@@ -149,6 +150,7 @@ public:
 	 *	@param	EncryptionKey			Optional memory view to the encryption key.
 	 *	@param	BlockHash				Optional memory view to the block hash for signature check.
 	 *	@param	Cipher					Cipher for this block. Defaults to AES-ECB
+	 *	@param	HashFunction			Hash function to use when validating block signatures.
 	 */
 	void Scatter(
 		uint64 BlockFileOffset,
@@ -161,7 +163,8 @@ public:
 		FName CompressionMethod,
 		FMemoryView EncryptionKey,
 		FMemoryView BlockHash,
-		FIoBlockCipherParams Cipher = FIoBlockCipherParams())
+		FIoBlockCipherParams Cipher = FIoBlockCipherParams(),
+		EIoSignatureHashFunction HashFunction = EIoSignatureHashFunction::Sha1)
 	{
 		Params.Add(FScatterParams
 		{
@@ -175,7 +178,8 @@ public:
 			.CompressionMethod		= CompressionMethod,
 			.EncryptionKey			= EncryptionKey,
 			.BlockHash				= BlockHash,
-			.Cipher					= Cipher
+			.Cipher					= Cipher,
+			.HashFunction			= HashFunction
 		});
 	}
 

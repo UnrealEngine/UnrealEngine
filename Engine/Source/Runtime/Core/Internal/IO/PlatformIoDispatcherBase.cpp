@@ -1012,6 +1012,7 @@ FIoFileReadRequest FPlatformIoDispatcherBase::ReadScatterGather(FIoScatterGather
 			BlockRequest.BlockCompressedSize	= ScatterParams.BlockCompressedSize;
 			BlockRequest.BlockUncompressedSize	= ScatterParams.BlockUncompresedSize; 
 			BlockRequest.CompressionMethod		= ScatterParams.CompressionMethod;
+			BlockRequest.HashFunction			= ScatterParams.HashFunction;
 
 			for (uint64 FileBlockIndex = FirstFileBlockIndex; FileBlockIndex <= LastFileBlockIndex; ++FileBlockIndex)
 			{
@@ -1347,7 +1348,8 @@ void FPlatformIoDispatcherBase::EnqueueBlockToDecode(FIoEncodedBlockRequest& Enc
 				.EncryptionKey		= EncodedBlockRequest.EncryptionKey,
 				.BlockHash			= EncodedBlockRequest.BlockHash,
 				.CompressionFormat	= EncodedBlockRequest.CompressionMethod,
-				.Cipher				= EncodedBlockRequest.Cipher,
+				.HashFunction		= EncodedBlockRequest.HashFunction,
+				.Cipher				= EncodedBlockRequest.Cipher
 			},
 			.EncodedBlock			= FMutableMemoryView(EncodedBlockRequest.EncodedData, EncodedBlockRequest.BlockCompressedSize),
 			.DecodedBlock			= FMutableMemoryView(EncodedBlockRequest.DecodedData, EncodedBlockRequest.BlockUncompressedSize),
@@ -1526,7 +1528,8 @@ bool FPlatformIoDispatcherBase::ProcessBlocksToDecode()
 						.EncryptionKey		= EncodedBlockRequest->EncryptionKey,
 						.BlockHash			= EncodedBlockRequest->BlockHash,
 						.CompressionFormat	= EncodedBlockRequest->CompressionMethod,
-						.Cipher				= EncodedBlockRequest->Cipher,
+						.HashFunction		= EncodedBlockRequest->HashFunction,
+						.Cipher				= EncodedBlockRequest->Cipher
 					},
 					FMutableMemoryView(EncodedBlockRequest->EncodedData, EncodedBlockRequest->BlockCompressedSize),
 					FMutableMemoryView(EncodedBlockRequest->DecodedData, EncodedBlockRequest->BlockUncompressedSize));

@@ -1034,7 +1034,8 @@ void FFileIoDispatcherBackend::ResolveIoRequests(FIoRequestList Requests, FIoReq
 				CompressionMethod,
 				EncryptionKey,
 				BlockHash,
-				Cipher);
+				Cipher,
+				EIoSignatureHashFunction::Sha1);
 
 			BlockFileOffset				+= BlockFileSize;
 			RequestRemainingBytes		-= ScatterSize; 
