@@ -1405,8 +1405,7 @@ void FLevelEditorSequencerIntegration::RestoreSpawnablePilotData()
 						if (AActor* Actor = Cast<AActor>(WeakObject.Get()))
 						{
 							// Update the actor lock using the previous settings, but with the new actor
-							FLevelViewportActorLock ActorLock = PilotData.PreviousActorLock;
-							ActorLock.LockedActor = Actor;
+							FLevelViewportActorLock ActorLock = FLevelViewportActorLock(Actor, PilotData.PreviousActorLock.AspectRatioAxisConstraint);
 							static_cast<FLevelEditorViewportClient&>(LevelViewport->GetAssetViewportClient()).SetActorLock(ActorLock);
 							break;
 						}

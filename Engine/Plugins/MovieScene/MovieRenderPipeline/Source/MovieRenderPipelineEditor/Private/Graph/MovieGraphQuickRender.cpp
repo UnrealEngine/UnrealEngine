@@ -948,12 +948,12 @@ void UMovieGraphQuickRenderSubsystem::CachePrePieData(UWorld* InEditorWorld)
 		if (ActorLock.HasValidLockedActor())
 		{
 			// Duplicate the pilot cam because it may be spawned by Sequencer. If that's the case, it'll be null by the time PIE starts up again.
-			CachedPrePieData.ViewportActorLock.Reset(DuplicateObject<AActor>(ActorLock.LockedActor.Get(), this));
+			CachedPrePieData.ViewportActorLock.Reset(DuplicateObject<AActor>(ActorLock.GetLockedActor(), this));
 
 			// Cache the pilot cam's current world position. Needs to be cached out now because Sequencer will potentially change it
 			// once PIE starts up.
 			CachedPrePieData.bUseViewportActorLockWorldTransform = true;
-			CachedPrePieData.ViewportActorLockWorldTransform = GetWorldSpaceCameraTransform(ActorLock.LockedActor.Get());
+			CachedPrePieData.ViewportActorLockWorldTransform = GetWorldSpaceCameraTransform(ActorLock.GetLockedActor());
 		}
 
 		// Duplicate the pilot cam component if there is one. As soon as PIE starts, the component's values will change to reflect the PIE world, so

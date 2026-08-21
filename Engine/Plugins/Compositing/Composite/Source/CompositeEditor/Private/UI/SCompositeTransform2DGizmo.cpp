@@ -2673,7 +2673,7 @@ bool SCompositeTransform2DGizmo::IsCompositeCameraPiloted() const
 	const AActor* LockedActor = ViewportClient->GetActiveActorLock().Get();
 	if (!LockedActor)
 	{
-		LockedActor = ViewportClient->GetCinematicActorLock().LockedActor.Get();
+		LockedActor = ViewportClient->GetCinematicActorLock().GetLockedActor();
 	}
 	if (!LockedActor)
 	{

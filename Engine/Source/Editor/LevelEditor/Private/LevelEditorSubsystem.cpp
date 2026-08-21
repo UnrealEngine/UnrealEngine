@@ -125,7 +125,7 @@ void ULevelEditorSubsystem::PilotLevelActor(AActor* ActorToPilot, FName Viewport
 		LevelViewportClient.SetActorLock(ActorToPilot);
 		if (LevelViewportClient.IsPerspective() && LevelViewportClient.GetActiveActorLock().IsValid())
 		{
-			LevelViewportClient.MoveCameraToLockedActor();
+			LevelViewportClient.MoveCameraToLockedItem();
 		}
 	}
 }

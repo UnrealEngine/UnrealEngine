@@ -35,6 +35,7 @@ class SActorPreview;
 class SCaptureRegionWidget;
 class SDebugCanvas;
 class UFoliageType;
+class UTypedElementSelectionSet;
 enum class EMapChangeType : uint8;
 enum ELabelAnchorMode : int;
 
@@ -288,14 +289,29 @@ public:
 	UE_API bool IsActorLocked(const TWeakObjectPtr<AActor> Actor) const;
 
 	/**
-	 * @return true if an actor is locked to the viewport
+	 * Note: This function is likely to be deprecated in favor of IsAnyElementLocked. In the meantime,
+	 *  Editor.Piloting.IsAnyActorLockedIncludesElements controls whether it would return true
+	 *  for a non-actor element lock (defaults to true, meaning that this function returns true
+	 *  as long as anything is locked, even if it's not an actor).
+	 * @return true if no cinematic lock is active and an actor is locked to the viewport.
 	 */
 	UE_API bool IsAnyActorLocked() const;
 
 	/**
-	 * @return true if the viewport is locked to selected actor
+	 * @return true if no cinematic lock is active and the viewport is locked to a single element 
+	 *  (which may be an actor).
+	 */
+	UE_API bool IsAnyElementLocked() const;
+
+	/**
+	 * @return true if no cinematic lock is active and the viewport is locked to selected actor
 	 */
 	UE_API bool IsSelectedActorLocked() const;
+
+	/**
+	 * @return true if no cinematic lock is active and the viewport is locked to the (single) currently selected element.
+	 */
+	UE_API bool IsSelectedElementLocked() const;
 
 	/**
 	 * Toggles enabling the exact camera view when locking a viewport to a camera
@@ -1098,6 +1114,10 @@ protected:
 
 	/** Can be overriden by derived classes to add new context objects to the new toolbar */
 	virtual void ExtendToolbarContext(FToolMenuContext& InToolMenuContext) {};
+
+private:
+	void LockItemInternal(const FLevelViewportActorLock& LockedItem);
+	UTypedElementSelectionSet* GetEditorSelectionSet() const;
 
 public:
 	static UE_API bool GetCameraInformationFromActor(AActor* Actor, FMinimalViewInfo& out_CameraInfo);

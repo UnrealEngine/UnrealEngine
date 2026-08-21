@@ -24,14 +24,14 @@ namespace UE::VCamCore
 	{
 		const TSharedPtr<SLevelViewport> Viewport = GetLevelViewport(ViewportID);
 		FLevelEditorViewportClient* ViewportClient = Viewport ? &Viewport->GetLevelViewportClient() : nullptr;
-		return ViewportClient ? ViewportClient->GetActorLock().LockedActor : nullptr;
+		return ViewportClient ? ViewportClient->GetActorLock().GetLockedActor() : nullptr;
 	}
 
 	TWeakObjectPtr<AActor> FEditorViewportSystem::GetCinematicActorLock(EVCamTargetViewportID ViewportID) const
 	{
 		const TSharedPtr<SLevelViewport> Viewport = GetLevelViewport(ViewportID);
 		FLevelEditorViewportClient* ViewportClient = Viewport ? &Viewport->GetLevelViewportClient() : nullptr;
-		return ViewportClient ? ViewportClient->GetCinematicActorLock().LockedActor : nullptr;
+		return ViewportClient ? ViewportClient->GetCinematicActorLock().GetLockedActor() : nullptr;
 	}
 
 	bool FEditorViewportSystem::IsViewportLocked(EVCamTargetViewportID ViewportID) const

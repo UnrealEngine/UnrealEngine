@@ -119,7 +119,12 @@
 #include "ShowFlagMenuCommands.h"
 #include "SkeletalRenderPublic.h"
 #include "ViewportToolBarContext.h"
+#include "Elements/Framework/TypedElementHandle.h"
+#include "Elements/Framework/TypedElementRegistry.h"
+#include "Elements/Framework/TypedElementSelectionSet.h"
+#include "Elements/Interfaces/TedsTypedElementBridgeInterface.h"
 #include "Elements/Interfaces/TypedElementObjectInterface.h"
+#include "Elements/Interfaces/TypedElementWorldInterface.h"
 #include "Subsystems/PanelExtensionSubsystem.h"
 #include "ViewportToolbar/LevelEditorSubmenus.h"
 #include "ViewportToolbar/LevelViewportContext.h"
@@ -221,7 +226,7 @@ namespace UE::SLevelViewport::Internal
 		return true;
 	}
 
-	// Clears existing selection, then selects the specified actor 
+	// Clears existing selection, then selects the specified actor
 	void SelectActor(AActor* InActor)
 	{
 		check(InActor);
@@ -1675,7 +1680,7 @@ void SLevelViewport::BindCommands()
 							LevelViewportWeak.Pin())
 					{
 						// Don't check action when piloting an actor
-						if (LevelViewportPinned->IsAnyActorLocked())
+						if (LevelViewportPinned->IsAnyElementLocked())
 						{
 							return false;
 						}
@@ -3431,6 +3436,11 @@ bool SLevelViewport::IsAnyActorLocked() const
 	return LevelViewportClient->IsAnyActorLocked();
 }
 
+bool SLevelViewport::IsAnyElementLocked() const
+{
+	return LevelViewportClient->IsAnyElementLocked();
+}
+
 void SLevelViewport::ToggleActorPilotCameraView()
 {
 	LevelViewportClient->bLockedCameraView = !LevelViewportClient->bLockedCameraView;
@@ -3462,12 +3472,27 @@ bool SLevelViewport::CanFindSelectedInLevelScript() const
 	return (Actor != nullptr);
 }
 
+UTypedElementSelectionSet* SLevelViewport::GetEditorSelectionSet() const
+{
+	TSharedPtr<ILevelEditor> LevelEditor = GetParentLevelEditor().Pin();
+	return LevelEditor ? LevelEditor->GetMutableElementSelectionSet() : GEditor->GetSelectedActors()->GetElementSelectionSet();
+}
+
 void SLevelViewport::OnSelectLockedActor()
 {
 	if (AActor* LockedActor = LevelViewportClient->GetActiveActorLock().Get())
 	{
 		// Deselect any currently selected actors, then select the locked/piloted actor
 		UE::SLevelViewport::Internal::SelectActor(LockedActor);
+	}
+	else if (FTypedElementHandle LockedElement = LevelViewportClient->GetActiveElementLock())
+	{
+		if (UTypedElementSelectionSet* SelectionSet = GetEditorSelectionSet())
+		{
+			const FTypedElementSelectionOptions Options;
+			SelectionSet->ClearSelection(Options);
+			SelectionSet->SelectElement(LockedElement, Options);
+		}
 	}
 }
 
@@ -3477,12 +3502,21 @@ bool SLevelViewport::CanExecuteSelectLockedActor() const
 	{
 		return LockedActor->IsSelectable();
 	}
+	else if (FTypedElementHandle LockedElement = LevelViewportClient->GetActiveElementLock())
+	{
+		if (const UTypedElementSelectionSet* SelectionSet = GetEditorSelectionSet())
+		{
+			const FTypedElementSelectionOptions Options;
+			return SelectionSet->CanSelectElement(LockedElement, Options);
+		}
+	}
 
 	return false;
 }
 
 void SLevelViewport::OnActorUnlock()
 {
+	// A bit of special handing for actors, which can override FOV
 	if (AActor* LockedActor = LevelViewportClient->GetActiveActorLock().Get())
 	{
 		// Check to see if the locked actor was previously overriding the camera settings
@@ -3491,7 +3525,11 @@ void SLevelViewport::OnActorUnlock()
 			// Reset the settings
 			LevelViewportClient->ViewFOV = LevelViewportClient->FOVAngle;
 		}
+	}
 
+	// For any elements (including actors) do the rest of the resetting
+	if (LevelViewportClient->IsAnyElementLocked())
+	{
 		// Read the pre-piloting view before SetActorLock(nullptr) clears the cache. The cache
 		// is populated by FLevelEditorViewportClient::SetActorLock for any caller (Level Editor
 		// pilot, Sequencer, ...) on the no-lock to lock transition; when it isn't set we leave
@@ -3517,41 +3555,67 @@ void SLevelViewport::OnActorUnlock()
 
 bool SLevelViewport::CanExecuteActorUnlock() const
 {
-	return IsAnyActorLocked();
+	return IsAnyElementLocked();
 }
 
 void SLevelViewport::OnActorLockSelected()
 {
-	USelection* ActorSelection = GEditor->GetSelectedActors();
-	if (1 == ActorSelection->Num())
+	const UTypedElementSelectionSet* SelectionSet = GetEditorSelectionSet();
+	if (!SelectionSet
+		|| SelectionSet->GetNumSelectedElements() != 1
+		// Same requirements as CanExecuteActorLockSelected: the world interface to move the item...
+		|| !SelectionSet->GetTopSelectedElement<ITypedElementWorldInterface>())
 	{
-		AActor* Actor = CastChecked<AActor>(ActorSelection->GetSelectedObject(0));
-		LockActorInternal(Actor);
+		return;
+	}
+
+	// ...and the bridge interface so that the lock can get a TEDS handle.
+	if (const TTypedElement<ITedsTypedElementBridgeInterface> Element = SelectionSet->GetTopSelectedElement<ITedsTypedElementBridgeInterface>())
+	{
+		LockItemInternal(FLevelViewportActorLock(Element));
 	}
 }
 
 bool SLevelViewport::CanExecuteActorLockSelected() const
 {
-	USelection* ActorSelection = GEditor->GetSelectedActors();
-	if (1 == ActorSelection->Num())
-	{
-		return true;
-	}
-	return false;
+	const UTypedElementSelectionSet* SelectionSet = GetEditorSelectionSet();
+	return SelectionSet
+		&& SelectionSet->GetNumSelectedElements() == 1
+		&& SelectionSet->GetTopSelectedElement<ITypedElementWorldInterface>()
+		// Makes sure that we'll be able to get a TEDS handle for the lock
+		&& SelectionSet->GetTopSelectedElement<ITedsTypedElementBridgeInterface>();
 }
 
 bool SLevelViewport::IsSelectedActorLocked() const
 {
 	USelection* ActorSelection = GEditor->GetSelectedActors();
-	if (1 == ActorSelection->Num() && IsAnyActorLocked())
+	if (1 == ActorSelection->Num() && IsAnyElementLocked())
 	{
-		AActor* Actor = CastChecked<AActor>(ActorSelection->GetSelectedObject(0));
-		if (LevelViewportClient->GetActiveActorLock().Get() == Actor)
+		AActor* Actor = Cast<AActor>(ActorSelection->GetSelectedObject(0));
+		if (Actor && LevelViewportClient->GetActiveActorLock().Get() == Actor)
 		{
 			return true;
 		}
 	}
 	return false;
+}
+
+bool SLevelViewport::IsSelectedElementLocked() const
+{
+	if (!IsAnyElementLocked())
+	{
+		return false;
+	}
+	const FTypedElementHandle LockedElement = LevelViewportClient->GetActiveElementLock();
+	if (!ensure(LockedElement))
+	{
+		return false;
+	}
+
+	const UTypedElementSelectionSet* SelectionSet = GetEditorSelectionSet();
+	return SelectionSet
+		&& SelectionSet->GetNumSelectedElements() == 1
+		&& SelectionSet->IsElementSelected(LockedElement, FTypedElementIsSelectedOptions());
 }
 
 float SLevelViewport::GetActorLockSceneOutlinerColumnWidth()
@@ -5507,13 +5571,27 @@ void SLevelViewport::OnSimulateSessionFinished()
 
 FText SLevelViewport::GetLockedIconToolTip() const
 {
-	FText ToolTipText;
-	if (IsAnyActorLocked())
+	if (!IsAnyElementLocked())
 	{
-		ToolTipText = FText::Format( LOCTEXT("ActorLockedIcon_ToolTip", "Viewport Locked to {0}"), FText::FromString( LevelViewportClient->GetActiveActorLock().Get()->GetActorLabel() ) );
+		return FText();
 	}
 
-	return ToolTipText;
+	FText ItemName = LOCTEXT("UnknownItemName", "Unknown");
+	if (const AActor* LockedActor = LevelViewportClient->GetActiveActorLock().Get())
+	{
+		ItemName = FText::FromString(LockedActor->GetActorLabel());
+	}
+	else if (FTypedElementHandle LockedElement = LevelViewportClient->GetActiveElementLock())
+	{
+		UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance();
+		ITypedElementObjectInterface* ObjectInterface = ensure(Registry) ? Registry->GetElementInterface<ITypedElementObjectInterface>(LockedElement) : nullptr;
+		const UObject* PilotObject = ObjectInterface ? ObjectInterface->GetObject(LockedElement) : nullptr;
+		if (PilotObject)
+		{
+			ItemName = FText::FromName(PilotObject->GetFName());
+		}
+	}
+	return FText::Format(LOCTEXT("ActorLockedIcon_ToolTip", "Viewport Locked to {0}"), ItemName);
 }
 
 UWorld* SLevelViewport::GetWorld() const
@@ -5700,14 +5778,19 @@ bool SLevelViewport::CanProduceActionForCommand(const TSharedRef<const FUIComman
 
 void SLevelViewport::LockActorInternal(AActor* NewActorToLock)
 {
-	if (NewActorToLock != nullptr)
+	LockItemInternal(FLevelViewportActorLock(NewActorToLock));
+}
+
+void SLevelViewport::LockItemInternal(const FLevelViewportActorLock& LockedItem)
+{
+	if (LockedItem.HasValidLockedElement())
 	{
 		// SetActorLock captures the pre-piloting view on the no-lock to lock transition;
 		// the eject path reads it back through GetCachedPrePilotCameraTransform.
-		LevelViewportClient->SetActorLock(NewActorToLock);
-		if (LevelViewportClient->IsPerspective() && LevelViewportClient->GetActiveActorLock().IsValid())
+		LevelViewportClient->SetActorLock(LockedItem);
+		if (LevelViewportClient->IsPerspective() && LevelViewportClient->IsAnyElementLocked())
 		{
-			LevelViewportClient->MoveCameraToLockedActor();
+			LevelViewportClient->MoveCameraToLockedItem();
 		}
 	}
 

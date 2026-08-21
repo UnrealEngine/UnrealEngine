@@ -208,7 +208,7 @@ public:
 	virtual bool IsCinematicActorLockExplicitlyNull(FMovieSceneEditorViewportHandle Viewport) const override
 	{
 		FLevelEditorViewportClient* LevelVC = ToLevelVC(Viewport);
-		return LevelVC && LevelVC->GetCinematicActorLock().LockedActor.IsExplicitlyNull();
+		return LevelVC && LevelVC->GetCinematicActorLock().IsExplicitlyNull();
 	}
 
 	virtual FVector GetViewLocation(FMovieSceneEditorViewportHandle Viewport) const override
