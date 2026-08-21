@@ -57,6 +57,7 @@ namespace UE::Editor::DataStorage
 			, _ShowHiddenRows(false)
 			, _GenerateRowToolTip(false)
 			, _AllowDragToScroll(false)
+			, _IsReadOnly(false)
 		{
 			
 		}
@@ -122,6 +123,9 @@ namespace UE::Editor::DataStorage
 		// Whether dragging over the list scrolls it (forwarded to the SListView)
 		SLATE_ARGUMENT(bool, AllowDragToScroll)
 
+		// When true, rows are dimmed, drag/drop is refused, and columns report non-editable. Can be updated after construction via SetReadOnly()
+		SLATE_ARGUMENT(bool, IsReadOnly)
+
 		SLATE_END_ARGS()
 
 	public:
@@ -162,6 +166,12 @@ namespace UE::Editor::DataStorage
 		TEDSTABLEVIEWER_API virtual bool IsSelected(RowHandle InRow) const override;
 
 		TEDSTABLEVIEWER_API virtual bool IsSelectedExclusively(RowHandle InRow) const override;
+
+		// Whether this table viewer is read-only
+		bool IsReadOnly() const { return bIsReadOnly; }
+
+		// Updates read-only state after construction, rebuilding columns and rows to apply it
+		TEDSTABLEVIEWER_API void SetReadOnly(bool bInIsReadOnly);
 
 		// Drag and Drop handlers
 		TEDSTABLEVIEWER_API virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
@@ -234,6 +244,9 @@ namespace UE::Editor::DataStorage
 
 		// The message to show in place of the table viewer when there are no rows provided by the current query stack
 		TAttribute<FText> EmptyRowsMessage;
+
+		// Is this table viewer read only
+		bool bIsReadOnly = false;
 		
 		// If the model hasn't been initialized yet, will check during OnModelChanged and let any PostModelInitialization functions run
 		bool bModelInitialized = false;

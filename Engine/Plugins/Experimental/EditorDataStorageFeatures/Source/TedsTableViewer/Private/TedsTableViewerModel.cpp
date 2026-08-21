@@ -27,6 +27,7 @@ namespace UE::Editor::DataStorage
 		, IsItemVisible(Args.IsItemVisibleDelegate)
 		, PrimaryColumn(Args.PrimaryColumn)
 		, bShowHiddenRows(Args.bShowHiddenRows)
+		, bReadOnly(Args.bReadOnly)
 	{
 		if (!GenericMetaData.IsValid())
 		{
@@ -203,11 +204,22 @@ namespace UE::Editor::DataStorage
 		GenerateColumns();
 	}
 
+	void FTedsTableViewerModel::SetReadOnly(bool bInReadOnly)
+	{
+		bReadOnly = bInReadOnly;
+
+		for (const TSharedRef<FTedsTableViewerColumn>& Column : ColumnsView)
+		{
+			Column->SetReadOnly(bInReadOnly);
+		}
+	}
+
 	void FTedsTableViewerModel::AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InColumn)
 	{
 		// Table Viewer TODO: We should allow users to specify sort order using a TEDS column on the UI row, but for now we put any custom
 		// columns on the front
 		ColumnsView.Insert(InColumn, 0);
+		InColumn->SetReadOnly(bReadOnly);
 		InColumn->SetSortDelegates(FTedsTableViewerColumn::FSortHandler
 			{
 				.OnSortHandler = FTedsTableViewerColumn::FOnSort::CreateRaw(this, &FTedsTableViewerModel::OnSort),
@@ -257,7 +269,7 @@ namespace UE::Editor::DataStorage
 				// Currently we are passing in metadata for all columns to individual columns, we might want to only pass in the metadata for the matched columns
 				// for each one
 				TSharedRef<FTedsTableViewerColumn> Column = MakeShared<FTedsTableViewerColumn>(NameId, CellConstructor, MoveTemp(MatchedColumnsCopy), HeaderConstructor,
-					*GenericMetaData, ColumnMetaData);
+					*GenericMetaData, ColumnMetaData, bReadOnly);
 			
 				Column->SetIsRowVisibleDelegate(FTedsTableViewerColumn::FIsRowVisible::CreateRaw(this, &FTedsTableViewerModel::IsRowVisible));
 				Column->SetSortDelegates(FTedsTableViewerColumn::FSortHandler

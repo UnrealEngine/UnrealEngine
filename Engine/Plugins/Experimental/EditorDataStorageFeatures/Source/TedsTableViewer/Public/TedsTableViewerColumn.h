@@ -19,6 +19,24 @@ namespace UE::Editor::DataStorage
 	class IUiProvider;
 	class ICoreProvider;
 
+	// Set via FColumnMetaData::AddImmutableData(IsReadOnlyExemptName, true) to keep a column's cell interactable in a read-only table viewer
+	inline static const FName IsReadOnlyExemptName("IsReadOnlyExempt");
+
+	// Forces columns to report non-editable when read-only, otherwise a no-op
+	class FForceReadOnlyMetaDataView final : public FMetaDataView
+	{
+	public:
+		~FForceReadOnlyMetaDataView() override = default;
+
+		TEDSTABLEVIEWER_API explicit FForceReadOnlyMetaDataView(bool bInIsReadOnly);
+		TEDSTABLEVIEWER_API FMetaDataEntryView FindGeneric(FName AttributeName) const override;
+		TEDSTABLEVIEWER_API FMetaDataEntryView FindForColumn(
+			TWeakObjectPtr<const UScriptStruct> Column, FName AttributeName) const override;
+
+	private:
+		bool bIsReadOnly = false;
+	};
+
 	/*
 	 * Class representing a column in the UI of the table viewer. Can be constructed using a NameID and a WidgetConstructor to create the actual
 	 * widgets for rows (optionally supplying a header widget constructor and widget metadata to use)
@@ -35,7 +53,8 @@ namespace UE::Editor::DataStorage
 			const TArray<TWeakObjectPtr<const UScriptStruct>>& InMatchedColumns = {}, // An optional list of matched Teds columns 
 			const IUiProvider::FWidgetConstructorPtr& InHeaderWidgetConstructor = nullptr, // Optional constructor to use for the header widget
 			const FMetaData& MetaData = FMetaData(), // Optional generic metadata to use when constructing widgets
-			const TArray<TSharedPtr<FColumnMetaData>>& ColumnMetaData = {});  // Optional metadata specific to the matched columns
+			const TArray<TSharedPtr<FColumnMetaData>>& ColumnMetaData = {}, // Optional metadata specific to the matched columns
+			const bool bInIsReadOnly = false); // When true, forces IsEditableName/IsConstName to non-editable regardless of ColumnMetaData
 
 		TEDSTABLEVIEWER_API ~FTedsTableViewerColumn();
 		
@@ -73,7 +92,10 @@ namespace UE::Editor::DataStorage
 		TEDSTABLEVIEWER_API bool HasSortInfo() const;
 		TEDSTABLEVIEWER_API void ClearSort();
 		TEDSTABLEVIEWER_API void OnSortCallback(EColumnSortPriority::Type InSortPriority, const FName& InColumnId, EColumnSortMode::Type InSortDirection);
-		TEDSTABLEVIEWER_API FComboMetaDataView<FGenericMetaDataView, FColumnsMetaDataView> GetMetaData() const;
+		TEDSTABLEVIEWER_API FComboMetaDataView<FForceReadOnlyMetaDataView, FGenericMetaDataView, FColumnsMetaDataView> GetMetaData() const;
+
+		// Updates whether this column reports non-editable regardless of its own ColumnMetaData
+		TEDSTABLEVIEWER_API void SetReadOnly(bool bInIsReadOnly);
 
 	protected:
 
@@ -106,6 +128,9 @@ namespace UE::Editor::DataStorage
 		// The Metadata used to create widgets
 		const FMetaData WidgetMetaData;
 		const TArray<TSharedPtr<FColumnMetaData>> ColumnMetaData;
+
+		// When true, GetMetaData() forces IsEditableName/IsConstName to non-editable regardless of ColumnMetaData
+		bool bIsReadOnly = false;
 
 		// TEDS Constructs
 		ICoreProvider* Storage;

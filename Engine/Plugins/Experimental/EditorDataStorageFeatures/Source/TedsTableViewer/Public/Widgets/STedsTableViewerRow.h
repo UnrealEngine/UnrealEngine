@@ -45,6 +45,7 @@ namespace UE::Editor::DataStorage
 			, _ShowWires(false)
 			, _ShowDropIndicator(false)
 			, _GenerateToolTip(false)
+			, _IsReadOnly(false)
 		{}
 
 		/** The list item for this row */
@@ -73,6 +74,9 @@ namespace UE::Editor::DataStorage
 			Cell widget factories can opt out of installing their own tooltip by checking FTedsTableViewerHasTooltipTag on their widget row. */
 		SLATE_ARGUMENT( bool, GenerateToolTip )
 
+		/** When true, renders the row as disabled and blocks interaction with cell content (unless the column opts out via IsReadOnlyExemptName) */
+		SLATE_ARGUMENT( bool, IsReadOnly )
+
 		SLATE_END_ARGS()
 		
 		/** Construct function for this widget */
@@ -80,6 +84,10 @@ namespace UE::Editor::DataStorage
 
 		/** Overridden from SMultiColumnTableRow. Generates a widget for this column of the tree row. */
 		virtual TSharedRef<SWidget> GenerateWidgetForColumn( const FName& ColumnName ) override;
+
+		/** Overridden from SWidget. Forces the row (and everything painted beneath it) to render disabled when read-only */
+		virtual int32 OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+			FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;
 
 	protected:
 
@@ -106,6 +114,7 @@ namespace UE::Editor::DataStorage
 		bool bShowWires = false;
 		bool bShowDropIndicator = false;
 		bool bHasRowToolTip = false;
+		bool bIsReadOnly = false;
 	};
 
 	/** Widget that represents a row in the hierarchy viewers. Generates widgets for each column and adds an expander arrow to the very first column. */

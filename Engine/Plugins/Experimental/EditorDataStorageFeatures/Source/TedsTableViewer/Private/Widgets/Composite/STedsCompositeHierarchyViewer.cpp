@@ -219,6 +219,7 @@ namespace UE::Editor::DataStorage
 			.ShowDropIndicator(HierarchyViewerArgs._ShowDropIndicator)
 			.ShowHiddenRows(HierarchyViewerArgs._ShowHiddenRows)
 			.AllowDragToScroll(HierarchyViewerArgs._AllowDragToScroll)
+			.IsReadOnly(HierarchyViewerArgs._IsReadOnly)
 			.OnModelChanged(InArgs._OnModelChanged);
 
 		AddDebugRowHandleColumnIfEnabled();
@@ -314,6 +315,16 @@ namespace UE::Editor::DataStorage
 	bool STedsCompositeHierarchyViewer::IsSelectedExclusively(RowHandle InRow) const
 	{
 		return HierarchyViewer->IsSelectedExclusively(InRow);
+	}
+
+	bool STedsCompositeHierarchyViewer::IsReadOnly() const
+	{
+		return HierarchyViewer->IsReadOnly();
+	}
+
+	void STedsCompositeHierarchyViewer::SetReadOnly(bool bInIsReadOnly)
+	{
+		HierarchyViewer->SetReadOnly(bInIsReadOnly);
 	}
 
 	void STedsCompositeHierarchyViewer::AddFilter(const TSharedPtr<FTedsFilter> InFilter) const

@@ -53,7 +53,8 @@ namespace UE::Editor::DataStorage
 		bShowWires = InArgs._ShowWires;
 		bShowDropIndicator = InArgs._ShowDropIndicator;
 		bGenerateRowToolTip = InArgs._GenerateRowToolTip;
-		
+		bIsReadOnly = InArgs._IsReadOnly;
+
 		IUiProvider::FPurposeID CellWidgetPurpose = InArgs._CellWidgetPurpose;
 
 		IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
@@ -84,7 +85,8 @@ namespace UE::Editor::DataStorage
 			.HeaderWidgetPurpose = HeaderWidgetPurpose,
 			.IsItemVisibleDelegate = FTedsTableViewerModel::FIsItemVisible::CreateSP(this, &SHierarchyViewer::IsItemVisible),
 			.PrimaryColumn = InArgs._PrimaryColumn,
-			.bShowHiddenRows = InArgs._ShowHiddenRows
+			.bShowHiddenRows = InArgs._ShowHiddenRows,
+			.bReadOnly = InArgs._IsReadOnly
 		});
 
 		TopLevelRowsNode = MakeShared<QueryStack::FTopLevelRowsNode>(Model->GetDataStorageInterface(), HierarchyInterface, Model->GetRowNode());
@@ -209,7 +211,7 @@ namespace UE::Editor::DataStorage
 
 	void SHierarchyViewer::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 	{
-		if (DropHandler)
+		if (!IsReadOnly() && DropHandler)
 		{
 			DropHandler->OnDragEnter(MyGeometry, DragDropEvent);
 		}
@@ -217,12 +219,12 @@ namespace UE::Editor::DataStorage
 
 	FReply SHierarchyViewer::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 	{
-		return DropHandler ? DropHandler->OnDragOver(MyGeometry, DragDropEvent) : FReply::Unhandled();
+		return (!IsReadOnly() && DropHandler) ? DropHandler->OnDragOver(MyGeometry, DragDropEvent) : FReply::Unhandled();
 	}
 
 	void SHierarchyViewer::OnDragLeave(const FDragDropEvent& DragDropEvent)
 	{
-		if (DropHandler)
+		if (!IsReadOnly() && DropHandler)
 		{
 			DropHandler->OnDragLeave(DragDropEvent);
 		}
@@ -235,7 +237,7 @@ namespace UE::Editor::DataStorage
 
 	FReply SHierarchyViewer::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 	{
-		FReply Reply = DropHandler ? DropHandler->OnDrop(MyGeometry, DragDropEvent) : FReply::Unhandled();
+		FReply Reply = (!IsReadOnly() && DropHandler) ? DropHandler->OnDrop(MyGeometry, DragDropEvent) : FReply::Unhandled();
 		if (ICoreProvider* DataStorage = Model->GetDataStorageInterface())
 		{
 			DataStorage->RemoveColumn<FTableViewerDropInfoColumn>(GetWidgetRowHandle());
@@ -392,6 +394,14 @@ namespace UE::Editor::DataStorage
 	{
 		Model->SetColumns(InColumns);
 		RefreshColumnWidgets();
+	}
+
+	void SHierarchyViewer::SetReadOnly(bool bInIsReadOnly)
+	{
+		bIsReadOnly = bInIsReadOnly;
+		Model->SetReadOnly(bInIsReadOnly);
+		RefreshColumnWidgets();
+		TreeView->RebuildList();
 	}
 
 	void SHierarchyViewer::SetTableViewerIdentifier(const FName& NewIdentifier)
@@ -608,7 +618,8 @@ namespace UE::Editor::DataStorage
 				.ShowWires(bShowWires)
 				.ShowDropIndicator(bShowDropIndicator)
 				.Item(InItem)
-				.GenerateToolTip(bGenerateRowToolTip);
+				.GenerateToolTip(bGenerateRowToolTip)
+				.IsReadOnly(IsReadOnly());
 	}
 } // namespace UE::Editor::DataStorage
 

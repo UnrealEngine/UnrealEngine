@@ -49,6 +49,7 @@ namespace UE::Editor::DataStorage
 			FIsItemVisible IsItemVisibleDelegate;
 			TWeakObjectPtr<const UScriptStruct> PrimaryColumn;
 			bool bShowHiddenRows = false;
+			bool bReadOnly = false;
 		};
 
 		TEDSTABLEVIEWER_API FTedsTableViewerModel(const FArguments& Args);
@@ -81,6 +82,9 @@ namespace UE::Editor::DataStorage
 		
 		// Clear the current list of columns being displayed and set it to the given list
 		TEDSTABLEVIEWER_API void SetColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns);
+
+		// Updates existing columns' read-only state in place, including ones added via AddCustomRowWidget
+		TEDSTABLEVIEWER_API void SetReadOnly(bool bInReadOnly);
 
 		// Add a custom row widget to display in the table viewer, that doesn't necessarily map to a Teds column
 		TEDSTABLEVIEWER_API void AddCustomRowWidget(const TSharedRef<FTedsTableViewerColumn>& InColumn);
@@ -176,6 +180,9 @@ namespace UE::Editor::DataStorage
 
 		// If true, rows tagged with FHideRowFromUITag will still be displayed
 		bool bShowHiddenRows = false;
+
+		// If true, forces every column's metadata to be non-editable
+		bool bReadOnly = false;
 
 		// TEDS -> UI columns is not a 1:1 mapping, so we cache the name of the UI column so widgets can query it easily
 		FName PrimaryUIColumnName;

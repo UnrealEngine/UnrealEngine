@@ -162,6 +162,10 @@ namespace UE::Editor::DataStorage
 
 		TEDSTABLEVIEWER_API virtual bool IsSelectedExclusively(RowHandle InRow) const override;
 
+		TEDSTABLEVIEWER_API bool IsReadOnly() const;
+
+		TEDSTABLEVIEWER_API void SetReadOnly(bool bInIsReadOnly);
+
 		TEDSTABLEVIEWER_API void AddFilter(const TSharedPtr<FTedsFilter> InFilter) const;
 
 		TEDSTABLEVIEWER_API void AddFilters(const TArray<TSharedPtr<FTedsFilter>>& InFilters) const;

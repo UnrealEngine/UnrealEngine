@@ -47,6 +47,7 @@ namespace UE::Editor::DataStorage
 		ItemHeight = InArgs._ItemHeight;
 		ItemPadding = InArgs._ItemPadding;
 		bGenerateRowToolTip = InArgs._GenerateRowToolTip;
+		bIsReadOnly = InArgs._IsReadOnly;
 
 		IUiProvider::FPurposeID CellWidgetPurpose = InArgs._CellWidgetPurpose;
 
@@ -78,7 +79,8 @@ namespace UE::Editor::DataStorage
 			.HeaderWidgetPurpose = HeaderWidgetPurpose,
 			.IsItemVisibleDelegate = FTedsTableViewerModel::FIsItemVisible::CreateSP(this, &STedsTableViewer::IsItemVisible),
 			.PrimaryColumn = InArgs._PrimaryColumn,
-			.bShowHiddenRows = InArgs._ShowHiddenRows
+			.bShowHiddenRows = InArgs._ShowHiddenRows,
+			.bReadOnly = InArgs._IsReadOnly
 		});
 
 		InstanceCounter++;
@@ -143,7 +145,7 @@ namespace UE::Editor::DataStorage
 
 	void STedsTableViewer::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 	{
-		if (DropHandler)
+		if (!IsReadOnly() && DropHandler)
 		{
 			DropHandler->OnDragEnter(MyGeometry, DragDropEvent);
 		}
@@ -151,12 +153,12 @@ namespace UE::Editor::DataStorage
 
 	FReply STedsTableViewer::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 	{
-		return DropHandler ? DropHandler->OnDragOver(MyGeometry, DragDropEvent) : FReply::Unhandled();
+		return (!IsReadOnly() && DropHandler) ? DropHandler->OnDragOver(MyGeometry, DragDropEvent) : FReply::Unhandled();
 	}
 
 	void STedsTableViewer::OnDragLeave(const FDragDropEvent& DragDropEvent)
 	{
-		if (DropHandler)
+		if (!IsReadOnly() && DropHandler)
 		{
 			DropHandler->OnDragLeave(DragDropEvent);
 		}
@@ -169,7 +171,7 @@ namespace UE::Editor::DataStorage
 
 	FReply STedsTableViewer::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 	{
-		FReply Reply = DropHandler ? DropHandler->OnDrop(MyGeometry, DragDropEvent) : FReply::Unhandled();
+		FReply Reply = (!IsReadOnly() && DropHandler) ? DropHandler->OnDrop(MyGeometry, DragDropEvent) : FReply::Unhandled();
 		if (ICoreProvider* DataStorage = Model->GetDataStorageInterface())
 		{
 			DataStorage->RemoveColumn<FTableViewerDropInfoColumn>(GetWidgetRowHandle());
@@ -180,6 +182,14 @@ namespace UE::Editor::DataStorage
 	void STedsTableViewer::SetDropHandler(TUniquePtr<FWidgetDropHandler> InDropHandler)
 	{
 		DropHandler = MoveTemp(InDropHandler);
+	}
+
+	void STedsTableViewer::SetReadOnly(bool bInIsReadOnly)
+	{
+		bIsReadOnly = bInIsReadOnly;
+		Model->SetReadOnly(bInIsReadOnly);
+		RefreshColumnWidgets();
+		ListView->RebuildList();
 	}
 
 	void STedsTableViewer::RequestListRefresh()
@@ -424,7 +434,8 @@ namespace UE::Editor::DataStorage
 				.WidgetRowHandle(TableViewerRowUIRow)
 				.TableViewerWidgetRowHandle(GetWidgetRowHandle())
 				.Item(InItem)
-				.GenerateToolTip(bGenerateRowToolTip);
+				.GenerateToolTip(bGenerateRowToolTip)
+				.IsReadOnly(IsReadOnly());
 	}
 } // namespace UE::Editor::DataStorage
 

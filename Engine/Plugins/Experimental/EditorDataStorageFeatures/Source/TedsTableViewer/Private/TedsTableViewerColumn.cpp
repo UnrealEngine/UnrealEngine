@@ -20,15 +20,42 @@
 
 namespace UE::Editor::DataStorage
 {
+	FForceReadOnlyMetaDataView::FForceReadOnlyMetaDataView(bool bInIsReadOnly)
+		: bIsReadOnly(bInIsReadOnly)
+	{
+	}
+
+	FMetaDataEntryView FForceReadOnlyMetaDataView::FindGeneric(FName AttributeName) const
+	{
+		if (bIsReadOnly)
+		{
+			if (AttributeName == IsEditableName)
+			{
+				return FMetaDataEntryView(false);
+			}
+			if (AttributeName == IsConstName)
+			{
+				return FMetaDataEntryView(true);
+			}
+		}
+		return FMetaDataEntryView();
+	}
+
+	FMetaDataEntryView FForceReadOnlyMetaDataView::FindForColumn(TWeakObjectPtr<const UScriptStruct> Column, FName AttributeName) const
+	{
+		return FindGeneric(AttributeName);
+	}
+
 	FTedsTableViewerColumn::FTedsTableViewerColumn(const FName& InColumnName, const IUiProvider::FWidgetConstructorPtr& InCellWidgetConstructor,
 		const TArray<TWeakObjectPtr<const UScriptStruct>>& InMatchedColumns, const IUiProvider::FWidgetConstructorPtr& InHeaderWidgetConstructor,
-		const FMetaData& InWidgetMetaData, const TArray<TSharedPtr<FColumnMetaData>>& InColumnMetaData)
+		const FMetaData& InWidgetMetaData, const TArray<TSharedPtr<FColumnMetaData>>& InColumnMetaData, const bool bInIsReadOnly)
 		: ColumnName(InColumnName)
 		, CellWidgetConstructor(InCellWidgetConstructor)
 		, HeaderWidgetConstructor(InHeaderWidgetConstructor)
 		, MatchedColumns(InMatchedColumns)
 		, WidgetMetaData(InWidgetMetaData)
 		, ColumnMetaData(InColumnMetaData)
+		, bIsReadOnly(bInIsReadOnly)
 	{
 		Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 		StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
@@ -480,9 +507,16 @@ namespace UE::Editor::DataStorage
 		}
 	}
 
-	FComboMetaDataView<FGenericMetaDataView, FColumnsMetaDataView> FTedsTableViewerColumn::GetMetaData() const
+	FComboMetaDataView<FForceReadOnlyMetaDataView, FGenericMetaDataView, FColumnsMetaDataView> FTedsTableViewerColumn::GetMetaData() const
 	{
-		return FComboMetaDataView(FGenericMetaDataView(WidgetMetaData)).Next(FColumnsMetaDataView(ColumnMetaData));
+		return FComboMetaDataView(FForceReadOnlyMetaDataView(bIsReadOnly))
+			.Next(FGenericMetaDataView(WidgetMetaData))
+			.Next(FColumnsMetaDataView(ColumnMetaData));
+	}
+
+	void FTedsTableViewerColumn::SetReadOnly(bool bInIsReadOnly)
+	{
+		bIsReadOnly = bInIsReadOnly;
 	}
 
 	FName FTedsTableViewerColumn::GetColumnName() const

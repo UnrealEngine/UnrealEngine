@@ -26,6 +26,7 @@ namespace UE::Editor::DataStorage
 		ItemHeight = InArgs._ItemHeight;
 		bShowWires = InArgs._ShowWires;
 		bShowDropIndicator = InArgs._ShowDropIndicator;
+		bIsReadOnly = InArgs._IsReadOnly;
 
 		const auto Args = FSuperRowType::FArguments()
 		.Padding(InArgs._Padding)
@@ -58,10 +59,22 @@ namespace UE::Editor::DataStorage
 
 			if (TSharedPtr<SWidget> RowWidget = Column->ConstructRowWidget(Item, WidgetRowSetupDelegate))
 			{
+				// Apply read only gating to block interaction with cell content unless the column opts out via IsReadOnlyExemptName
+				bool bCellEnabled = !bIsReadOnly;
+				if (!bCellEnabled)
+				{
+					FMetaDataEntryView ExemptEntry = Column->GetMetaData().FindForColumnsOrGeneric(Column->GetMatchedColumns(), IsReadOnlyExemptName);
+					if (const bool* bExempt = ExemptEntry.TryGetExact<bool>())
+					{
+						bCellEnabled = *bExempt;
+					}
+				}
+
 				return SNew(SBox)
 						.HeightOverride(this, &STedsTableViewerRow::GetCurrentItemHeight)
 						.MinDesiredHeight(20.f)
 						.VAlign(VAlign_Center)
+						.IsEnabled(bCellEnabled)
 						[
 							RowWidget.ToSharedRef()
 						];
@@ -69,6 +82,14 @@ namespace UE::Editor::DataStorage
 		}
 
 		return SNullWidget::NullWidget;
+	}
+
+	int32 STedsTableViewerRow::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+		FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
+	{
+		// Apply the ReadOnly state to show widgets in a disabled state (e.g. ESlateDrawEffect::DisabledEffect) without full disabled gating
+		return SMultiColumnTableRow<TableViewerItemPtr>::OnPaint(
+			Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled && !bIsReadOnly);
 	}
 
 	void STedsTableViewerRow::SetupWidgetColumns(ICoreProvider& InStorage, const RowHandle& InUIRowHandle)
@@ -93,7 +114,7 @@ namespace UE::Editor::DataStorage
 
 	FReply STedsTableViewerRow::HandleOnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 	{
-		if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+		if (!bIsReadOnly && MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
 		{
 			if (TSharedPtr<const ITableViewer> Viewer = WeakTableViewer.Pin())
 			{
@@ -120,6 +141,12 @@ namespace UE::Editor::DataStorage
 
 	void STedsTableViewerRow::HandleOnDragEnter(const FDragDropEvent& DragDropEvent)
 	{
+		// A read-only row can't accept a drop, so don't show drop-target affordances for it
+		if (bIsReadOnly)
+		{
+			return;
+		}
+
 		// If the drag enters this widget, the row handle corresponding to it is the drop target
 		// The actual drop logic is handled in the table viewer widget itself
 		if (ICoreProvider* Storage = TableViewerModel->GetDataStorageInterface())
@@ -135,6 +162,11 @@ namespace UE::Editor::DataStorage
 
 	void STedsTableViewerRow::HandleOnDragLeave(const FDragDropEvent& DragDropEvent)
 	{
+		if (bIsReadOnly)
+		{
+			return;
+		}
+
 		// If the drag exits this widget, remove the corresponding row handle as the drop target
 		// The actual drop logic is handled in the table viewer widget itself
 		if (ICoreProvider* Storage = TableViewerModel->GetDataStorageInterface())

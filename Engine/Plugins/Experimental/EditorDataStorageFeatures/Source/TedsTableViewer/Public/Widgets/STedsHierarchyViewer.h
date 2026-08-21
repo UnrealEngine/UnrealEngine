@@ -81,6 +81,7 @@ namespace UE::Editor::DataStorage
 			, _ShowHiddenRows(false)
 			, _GenerateRowToolTip(false)
 			, _AllowDragToScroll(false)
+			, _IsReadOnly(false)
 		{
 
 		}
@@ -154,6 +155,9 @@ namespace UE::Editor::DataStorage
 		// Whether dragging over the tree scrolls it (forwarded to the STreeView)
 		SLATE_ARGUMENT(bool, AllowDragToScroll)
 
+		// When true, rows are dimmed, drag/drop is refused, and columns report non-editable. Can be updated via SetReadOnly() to change after construction.
+		SLATE_ARGUMENT(bool, IsReadOnly)
+
 		SLATE_END_ARGS()
 
 	public:
@@ -198,6 +202,12 @@ namespace UE::Editor::DataStorage
 
 		// Get if a specific row is selected exclusively
 		TEDSTABLEVIEWER_API virtual bool IsSelectedExclusively(RowHandle InRow) const override;
+
+		// Whether this table viewer is read-only
+		bool IsReadOnly() const { return bIsReadOnly; }
+
+		// Updates read-only state after construction, rebuilding columns and rows to apply it
+		TEDSTABLEVIEWER_API void SetReadOnly(bool bInIsReadOnly);
 
 		// Recursively Expand all rows currently present in the viewer
 		TEDSTABLEVIEWER_API void ExpandAll() const;
@@ -313,5 +323,8 @@ namespace UE::Editor::DataStorage
 
 		// When true, MakeTableRowWidget forwards GenerateToolTip to each SHierarchyViewerRow.
 		bool bGenerateRowToolTip = false;
+
+		// Whether this table viewer is read-only
+		bool bIsReadOnly = false;
 	};
 }
