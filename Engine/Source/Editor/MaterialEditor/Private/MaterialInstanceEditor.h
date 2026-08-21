@@ -130,6 +130,9 @@ public:
 
 	bool IsDestructing() const { return bDestructing; }
 
+	/** True when the asset is open for Edit; false in read-only View mode. */
+	bool IsEditable() const;
+
 protected:
 	//~ FAssetEditorToolkit interface
 	virtual void SaveAsset_Execute() override;

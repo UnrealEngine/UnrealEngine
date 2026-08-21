@@ -52,7 +52,6 @@
 
 #define LOCTEXT_NAMESPACE "MaterialInstanceEditor"
 
-
 TSharedRef<IDetailCustomization> FMaterialInstanceParameterDetails::MakeInstance(UMaterialEditorInstanceConstant* MaterialInstance, SMaterialLayersFunctionsInstanceWrapper* InMaterialLayersFunctionsInstance, FGetShowHiddenParameters InShowHiddenDelegate)
 {
 	return MakeShareable(new FMaterialInstanceParameterDetails(MaterialInstance, InMaterialLayersFunctionsInstance, InShowHiddenDelegate));
@@ -65,6 +64,12 @@ FMaterialInstanceParameterDetails::FMaterialInstanceParameterDetails(UMaterialEd
 {
 }
 
+bool FMaterialInstanceParameterDetails::IsPropertyEditingEnabled() const
+{
+	TSharedPtr<IPropertyUtilities> Utilities = PropertyUtilities.Pin();
+	return !Utilities.IsValid() || Utilities->IsPropertyEditingEnabled();
+}
+
 FString FMaterialInstanceParameterDetails::GetFunctionParentPath() const
 {
 	FString PathString;
@@ -73,6 +78,21 @@ FString FMaterialInstanceParameterDetails::GetFunctionParentPath() const
 		PathString = MaterialEditorInstance->SourceFunction->Parent->GetPathName();
 	}
 	return PathString;
+}
+
+EVisibility FMaterialInstanceParameterDetails::GetEditConditionToggleVisibility()
+{
+	return IsPropertyEditingEnabled() ? EVisibility::Visible : EVisibility::HitTestInvisible;
+}
+
+void FMaterialInstanceParameterDetails::CreateCustomRowWithEditConditionVisibility(IDetailPropertyRow& PropertyRow)
+{
+	FDetailWidgetRow& Row = PropertyRow.CustomWidget(/*bShowChildren*/ true);
+	Row.EditConditionToggleVisibility(GetEditConditionToggleVisibility());
+
+	TSharedPtr<SWidget> NameWidget;
+	TSharedPtr<SWidget> ValueWidget;
+	PropertyRow.GetDefaultWidgets(NameWidget, ValueWidget, Row, /*bAddWidgetDecoration*/ true);
 }
 
 void UpdateBlendModeEnum();
@@ -261,6 +281,8 @@ void FMaterialInstanceParameterDetails::CustomizeDetails(IDetailLayoutBuilder& D
 							FEditorSupportDelegates::RedrawAllViewports.Broadcast();
 							}))
 					.OverrideResetToDefault(ResetPhysMatPropertyOverride);
+
+				CreateCustomRowWithEditConditionVisibility(PhysMatPropertyRow);
 			}
 		}
 
@@ -317,6 +339,8 @@ void FMaterialInstanceParameterDetails::CustomizeDetails(IDetailLayoutBuilder& D
 							FEditorSupportDelegates::RedrawAllViewports.Broadcast();
 					}))
 					.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateSP(this, &FMaterialInstanceParameterDetails::ShouldShowSubsurfaceProfile)));
+
+				CreateCustomRowWithEditConditionVisibility(PropertyRow);
 			}
 
 			// Set up the override logic for the specular and toon profiles
@@ -334,6 +358,7 @@ void FMaterialInstanceParameterDetails::CustomizeDetails(IDetailLayoutBuilder& D
 				}))
 				.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateSP(this, &FMaterialInstanceParameterDetails::ShouldShowSpecularProfile)));
 
+				CreateCustomRowWithEditConditionVisibility(SpecProfilePropertyRow);
 
 				TAttribute<bool> IsToonProfileParamEnabled = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateLambda([this](){ return (bool)MaterialEditorInstance->bOverrideToonProfile; }));
 			}
@@ -342,7 +367,9 @@ void FMaterialInstanceParameterDetails::CustomizeDetails(IDetailLayoutBuilder& D
 			CreateBasePropertyOverrideWidgets(DetailLayout, MaterialPropertyOverrideGroup);
 
 			// Append the nanite material override.
-			MaterialPropertyOverrideGroup.AddPropertyRow(DetailLayout.GetProperty("NaniteOverrideMaterial"));
+			IDetailPropertyRow& NaniteOverridePropertyRow = MaterialPropertyOverrideGroup.AddPropertyRow(DetailLayout.GetProperty("NaniteOverrideMaterial"));
+			// Create a custom row to be able to modify the edit condition visibility for read-only views.
+			CreateCustomRowWithEditConditionVisibility(NaniteOverridePropertyRow);
 
 			// Add the usage flag overrides
 			CreateUsageFlagOverrideWidgets(DetailLayout, DefaultCategory);
@@ -467,14 +494,19 @@ void FMaterialInstanceParameterDetails::CreateGroupsWidget(TSharedRef<IPropertyH
 					.Text(FText::FromName(It.Value.Group->GetGroupName()))
 			];
 
+		// Enabling/disabling all overrides mutates the instance, so gate on editability for read-only View mode.
+		FCanExecuteAction CanEditParameters = FCanExecuteAction::CreateSP(this, &FMaterialInstanceParameterDetails::IsPropertyEditingEnabled);
+
 		HeaderRow.AddCustomContextMenuAction(FUIAction(
-			FExecuteAction::CreateSP(this, &FMaterialInstanceParameterDetails::EnableGroupParameters, It.Value.AffectedGroupsIndices, true)),
+			FExecuteAction::CreateSP(this, &FMaterialInstanceParameterDetails::EnableGroupParameters, It.Value.AffectedGroupsIndices, true),
+			CanEditParameters),
 			LOCTEXT("ToggleParametersEnable", "Enable All Parameters"),
 			LOCTEXT("ToggleParametersEnableTooltip", "Enable All Parameters in group"),
 			FSlateIcon());
 
 		HeaderRow.AddCustomContextMenuAction(FUIAction(
-			FExecuteAction::CreateSP(this, &FMaterialInstanceParameterDetails::EnableGroupParameters, It.Value.AffectedGroupsIndices, false)),
+			FExecuteAction::CreateSP(this, &FMaterialInstanceParameterDetails::EnableGroupParameters, It.Value.AffectedGroupsIndices, false),
+			CanEditParameters),
 			LOCTEXT("ToggleParametersDisable", "Disable All Parameters"),
 			LOCTEXT("ToggleParametersDisableTooltip", "Disable All Parameters in group"),
 			FSlateIcon());
@@ -513,6 +545,9 @@ void FMaterialInstanceParameterDetails::CreateGroupsWidget(TSharedRef<IPropertyH
 			OnSiblingButtonClicked = FOnClicked::CreateStatic(&FMaterialPropertyHelpers::OnClickedSaveNewFunctionInstance,
 				ImplicitConv<UMaterialFunctionInterface*>(MaterialEditorInstance->SourceFunction->Parent), LocalSourceInstance, LocalEditorInstance);
 		}
+		// These raw buttons are not property rows, so the details view's read-only delegate does not
+		// reach them; gate them on the same editing-enabled signal.
+		TAttribute<bool> IsEditableAttribute = TAttribute<bool>::CreateSP(this, &FMaterialInstanceParameterDetails::IsPropertyEditingEnabled);
 		SaveInstanceRow.ValueContent()
 			.HAlign(HAlign_Fill)
 			[
@@ -527,6 +562,7 @@ void FMaterialInstanceParameterDetails::CreateGroupsWidget(TSharedRef<IPropertyH
 				.Padding(2.0f)
 				[
 					SNew(SButton)
+					.IsEnabled(IsEditableAttribute)
 					.Text(LOCTEXT("SaveSibling", "Save Sibling"))
 					.HAlign(HAlign_Center)
 					.OnClicked(OnSiblingButtonClicked)
@@ -537,6 +573,7 @@ void FMaterialInstanceParameterDetails::CreateGroupsWidget(TSharedRef<IPropertyH
 				.Padding(2.0f)
 				[
 					SNew(SButton)
+					.IsEnabled(IsEditableAttribute)
 					.Text(LOCTEXT("SaveChild", "Save Child"))
 					.HAlign(HAlign_Center)
 					.OnClicked(OnChildButtonClicked)
@@ -601,6 +638,9 @@ void FMaterialInstanceParameterDetails::CreateParameterCollectionOverrideCategor
 	FMaterialParameterPropertyRowOverrides RowOverrides;
 	RowOverrides.ShowHiddenDelegate = ShowHiddenDelegate;
 
+	const bool bEditingEnabled = IsPropertyEditingEnabled();
+	RowOverrides.CustomEditConditionVisibility = TAttribute<EVisibility>(bEditingEnabled ? EVisibility::Visible : EVisibility::HitTestInvisible);
+
 	for (auto& Entry : ParameterCollectionSharedOverrideMap)
 	{
 		UMaterialParameterCollection* ParameterCollection = Entry.Key;
@@ -627,7 +667,7 @@ void FMaterialInstanceParameterDetails::CreateParameterCollectionOverrideCategor
 				IDetailPropertyRow& PropertyRow = DetailGroup.AddProperty(FirstParameterEntry.ParameterValueProperty.ToSharedRef());
 
 				FMaterialPropertyHelpers::ConfigurePropertyRowForParameter(PropertyRow, FirstParameterEntry.ParameterValue, FirstParameterEntry.ParameterValueProperty, MaterialEditorInstance, RowOverrides);
-				FMaterialPropertyHelpers::SetPropertyRowParameterCollectionParameterWidget(PropertyRow, FirstParameterEntry.ParameterValue, FirstParameterEntry.ParameterValueProperty, ParameterCollection, MoveTemp(ValuePropertyHandles));
+				FMaterialPropertyHelpers::SetPropertyRowParameterCollectionParameterWidget(PropertyRow, FirstParameterEntry.ParameterValue, FirstParameterEntry.ParameterValueProperty, ParameterCollection, MoveTemp(ValuePropertyHandles), RowOverrides);
 			}
 		}
 	}
@@ -664,6 +704,9 @@ void FMaterialInstanceParameterDetails::CreateSingleGroupWidget(FEditorParameter
 	FMaterialParameterPropertyRowOverrides RowOverrides;
 	RowOverrides.ShowHiddenDelegate = ShowHiddenDelegate;
 
+	const bool bEditingEnabled = IsPropertyEditingEnabled();
+	RowOverrides.CustomEditConditionVisibility = TAttribute<EVisibility>(bEditingEnabled ? EVisibility::Visible : EVisibility::HitTestInvisible);
+
 	// Create a custom widget for each parameter in the group
 	for (int32 ParamIdx = 0; ParamIdx < ParameterGroup.Parameters.Num(); ++ParamIdx)
 	{
@@ -684,7 +727,7 @@ void FMaterialInstanceParameterDetails::CreateSingleGroupWidget(FEditorParameter
 				IDetailPropertyRow& PropertyRow = DetailGroup.AddPropertyRow(ParameterValueProperty.ToSharedRef());
 
 				FMaterialPropertyHelpers::ConfigurePropertyRowForParameter(PropertyRow, Parameter, ParameterValueProperty, MaterialEditorInstance, RowOverrides);
-				FMaterialPropertyHelpers::SetPropertyRowParameterWidget(PropertyRow, Parameter, ParameterValueProperty, MaterialEditorInstance);
+				FMaterialPropertyHelpers::SetPropertyRowParameterWidget(PropertyRow, Parameter, ParameterValueProperty, MaterialEditorInstance, RowOverrides);
 			}
 		}
 	}
@@ -921,6 +964,11 @@ void FMaterialInstanceParameterDetails::OnPasteParameterValues(const TArray<int3
 
 bool FMaterialInstanceParameterDetails::CanPasteParameterValues(const TArray<int32> ParameterGroupIndices)
 {
+	if (!IsPropertyEditingEnabled())
+	{
+		return false;
+	}
+
 	// First check the same criteria as copying.
 	if (!CanCopyParameterValues(ParameterGroupIndices))
 	{
@@ -974,6 +1022,8 @@ void FMaterialInstanceParameterDetails::CreateLightmassOverrideWidgets(IDetailLa
 		.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateSP(this, &FMaterialInstanceParameterDetails::IsOverriddenAndVisible, IsOverrideCastShadowAsMaskedEnabled)))
 		.OverrideResetToDefault(ResetCastShadowAsMaskedPropertyOverride);
 
+	CreateCustomRowWithEditConditionVisibility(CastShadowAsMaskedPropertyRow);
+
 	FIsResetToDefaultVisible IsEmissiveBoostPropertyResetVisible = FIsResetToDefaultVisible::CreateLambda([this](TSharedPtr<IPropertyHandle> InHandle) {
 		return MaterialEditorInstance->Parent != nullptr ? MaterialEditorInstance->LightmassSettings.EmissiveBoost.ParameterValue != MaterialEditorInstance->Parent->GetEmissiveBoost() : false;
 	});
@@ -995,6 +1045,8 @@ void FMaterialInstanceParameterDetails::CreateLightmassOverrideWidgets(IDetailLa
 	}))
 		.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateSP(this, &FMaterialInstanceParameterDetails::IsOverriddenAndVisible, IsOverrideEmissiveBoostEnabled)))
 		.OverrideResetToDefault(ResetEmissiveBoostPropertyOverride);
+
+	CreateCustomRowWithEditConditionVisibility(EmissiveBoostPropertyRow);
 
 	FIsResetToDefaultVisible IsDiffuseBoostPropertyResetVisible = FIsResetToDefaultVisible::CreateLambda([this](TSharedPtr<IPropertyHandle> InHandle) {
 		return MaterialEditorInstance->Parent != nullptr ? MaterialEditorInstance->LightmassSettings.DiffuseBoost.ParameterValue != MaterialEditorInstance->Parent->GetDiffuseBoost() : false;
@@ -1018,6 +1070,8 @@ void FMaterialInstanceParameterDetails::CreateLightmassOverrideWidgets(IDetailLa
 		.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateSP(this, &FMaterialInstanceParameterDetails::IsOverriddenAndVisible, IsOverrideDiffuseBoostEnabled)))
 		.OverrideResetToDefault(ResetDiffuseBoostPropertyOverride);
 
+	CreateCustomRowWithEditConditionVisibility(DiffuseBoostPropertyRow);
+
 	FIsResetToDefaultVisible IsExportResolutionScalePropertyResetVisible = FIsResetToDefaultVisible::CreateLambda([this](TSharedPtr<IPropertyHandle> InHandle) {
 		return MaterialEditorInstance->Parent != nullptr ? MaterialEditorInstance->LightmassSettings.ExportResolutionScale.ParameterValue != MaterialEditorInstance->Parent->GetDiffuseBoost() : false;
 	});
@@ -1039,6 +1093,8 @@ void FMaterialInstanceParameterDetails::CreateLightmassOverrideWidgets(IDetailLa
 	}))
 		.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateSP(this, &FMaterialInstanceParameterDetails::IsOverriddenAndVisible, IsOverrideExportResolutionScaleEnabled)))
 		.OverrideResetToDefault(ResetExportResolutionScalePropertyOverride);
+
+	CreateCustomRowWithEditConditionVisibility(ExportResolutionScalePropertyRow);
 }
 
 void FMaterialInstanceParameterDetails::CreatePostProcessOverrideWidgets(IDetailLayoutBuilder& DetailLayout)
@@ -1081,6 +1137,8 @@ void FMaterialInstanceParameterDetails::CreatePostProcessOverrideWidgets(IDetail
 			.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateSP(this, &FMaterialInstanceParameterDetails::IsOverriddenAndVisible, IsOverrideLocationEnabled)))
 			.OverrideResetToDefault(ResetBlendableLocationPropertyOverride);
 
+			CreateCustomRowWithEditConditionVisibility(BlendableLocationPropertyRow);
+
 		FIsResetToDefaultVisible IsBlendablePriorityPropertyResetVisible = FIsResetToDefaultVisible::CreateLambda([this](TSharedPtr<IPropertyHandle> InHandle) {
 			return MaterialEditorInstance->Parent && MaterialEditorInstance->Parent->GetMaterial() ?
 				MaterialEditorInstance->PostProcessOverrides.BlendablePriorityOverride != MaterialEditorInstance->Parent->GetMaterial()->BlendablePriority : false;
@@ -1104,6 +1162,8 @@ void FMaterialInstanceParameterDetails::CreatePostProcessOverrideWidgets(IDetail
 			}))
 			.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateSP(this, &FMaterialInstanceParameterDetails::IsOverriddenAndVisible, IsOverridePriorityEnabled)))
 			.OverrideResetToDefault(ResetBlendablePriorityPropertyOverride);
+
+			CreateCustomRowWithEditConditionVisibility(BlendablePriorityPropertyRow);
 
 		if (MaterialEditorInstance->PostProcessOverrides.UserSceneTextureInputs.Num())
 		{
@@ -1167,6 +1227,8 @@ void FMaterialInstanceParameterDetails::CreateBasePropertyOverrideWidgets(IDetai
 			.EditCondition(OverrideBoolAttr, FOnBooleanValueChanged::CreateSP(this, OverrideBoolChangedMemberFn))
 			.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateSP(this, OverrideAndVisibleMemberFn, OverrideBoolAttr)))
 			.OverrideResetToDefault(ResetPropertyOverride);
+
+			CreateCustomRowWithEditConditionVisibility(PropertyRow);
 	};
 
 #define CREATE_BASE_OVERRIDE_ROW_CUSTOM(PropertyName, PropertyVariableName, IsResetPropertyVisibleLambda, ResetPropertyHandlerLambda, IsOverriddenAndVisibleFn) \
@@ -1444,6 +1506,7 @@ void FMaterialInstanceParameterDetails::CreateUsageFlagOverrideWidgets(IDetailLa
 				OverrideProperty->SetValue(Value);
 			})
 		)
+		.EditConditionToggleVisibility(GetEditConditionToggleVisibility())
 		.OverrideResetToDefault(FResetToDefaultOverride::Create(
 			FIsResetToDefaultVisible::CreateLambda([this, UsageIndex](TSharedPtr<IPropertyHandle>)
 			{

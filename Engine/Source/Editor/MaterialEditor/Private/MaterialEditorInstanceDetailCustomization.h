@@ -40,6 +40,12 @@ private:
 	/** Returns the function parent path */
 	FString GetFunctionParentPath() const;
 
+	/** Returns the visibility for the Edit Condition Toggle present for parameters */
+	EVisibility GetEditConditionToggleVisibility();
+
+	/** Builds an identical custom row with the given visibility for the Edit Condition Toggle */
+	void CreateCustomRowWithEditConditionVisibility(IDetailPropertyRow& PropertyRow);
+
 	/** Builds the custom parameter groups category */
 	void CreateGroupsWidget(TSharedRef<IPropertyHandle> ParameterGroupsProperty, class IDetailCategoryBuilder& GroupsCategory);
 	void CreateParameterCollectionOverrideCategory(TSharedRef<IPropertyHandle> ParameterGroupsProperty, class IDetailLayoutBuilder& DetailLayout);
@@ -49,6 +55,9 @@ private:
 
 	/** Enable/Disable all parameter properties in a group */
 	void EnableGroupParameters(TArray<int32> ParameterGroupIndices, bool bShouldEnable);
+
+	/** True unless the asset is open read-only */
+	bool IsPropertyEditingEnabled() const;
 
 	/** Called to check if an asset can be set as a parent */
 	bool OnShouldSetAsset(const FAssetData& InAssetData) const;

@@ -25,6 +25,13 @@ EAssetCommandResult UAssetDefinition_MaterialInstanceConstant::OpenAssets(const 
 	return EAssetCommandResult::Handled;
 }
 
+FAssetOpenSupport UAssetDefinition_MaterialInstanceConstant::GetAssetOpenSupport(const FAssetOpenSupportArgs& OpenSupportArgs) const
+{
+	// Cooked/Read-Only instances open in a read-only editor
+	return FAssetOpenSupport(OpenSupportArgs.OpenMethod,
+		OpenSupportArgs.OpenMethod == EAssetOpenMethod::Edit || OpenSupportArgs.OpenMethod == EAssetOpenMethod::View);
+}
+
 EAssetCommandResult UAssetDefinition_MaterialInstanceConstant::PerformAssetDiff(const FAssetDiffArgs& DiffArgs) const
 {
 	UMaterialInstance* OldMaterialInstance = Cast<UMaterialInstance>(DiffArgs.OldAsset);

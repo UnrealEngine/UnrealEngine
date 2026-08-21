@@ -112,19 +112,23 @@ public:
 		: _InMaterialEditorInstance(nullptr),
 		_InGenerator(nullptr),
 		_InShowHiddenDelegate(),
-		_InNotifyHook(nullptr)
+		_InNotifyHook(nullptr),
+		_InIsEditable(true)
 	{}
 
 	SLATE_ARGUMENT(UMaterialEditorParameters*, InMaterialEditorInstance)
 	SLATE_ARGUMENT(TSharedPtr<class IPropertyRowGenerator>, InGenerator)
 	SLATE_ARGUMENT(FGetShowHiddenParameters, InShowHiddenDelegate)
 	SLATE_ARGUMENT(FNotifyHook*, InNotifyHook)
+	SLATE_ATTRIBUTE(bool, InIsEditable)
 	SLATE_END_ARGS()
-	
+
 	void Construct(const FArguments& InArgs);
 	virtual void SetEditorInstance(UMaterialEditorParameters* InMaterialEditorInstance) override;
 	virtual void Refresh() override;
 	bool HasLayers() const;
+
+	bool IsEditable() const { return IsEditableAttribute.Get(true); }
 
 	TSharedPtr<class IPropertyRowGenerator> GetGenerator();
 	TAttribute<ECheckBoxState> IsParamChecked;
@@ -133,10 +137,11 @@ public:
 
 	TSharedPtr<class SMaterialLayersTree> NestedTree;
 	FSimpleDelegate OnLayerPropertyChanged;
-	
-	
+
+
 private:
 	TWeakPtr<class IPropertyRowGenerator> Generator;
+	TAttribute<bool> IsEditableAttribute;
 };
 
 class SMaterialLayersTree: public STreeView<TSharedPtr<FSortedParamData>>
@@ -201,6 +206,8 @@ public:
 	bool IsLayerVisible(int32 Index) const;
 
 	SMaterialLayersFunctionsInstanceWrapper* GetWrapper() { return Wrapper; }
+
+	bool IsEditable() const { return Wrapper ? Wrapper->IsEditable() : true; }
 
 
 

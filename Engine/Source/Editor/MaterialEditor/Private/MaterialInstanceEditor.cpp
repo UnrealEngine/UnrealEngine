@@ -257,28 +257,33 @@ void FMaterialInstanceEditor::RegisterTabSpawners(const TSharedRef<class FTabMan
 
 	FAssetEditorToolkit::RegisterTabSpawners(InTabManager);
 	
+	// ETabReadOnlyBehavior::Custom keeps tab content interactive in read-only mode (scroll, search).
 	InTabManager->RegisterTabSpawner( FMaterialInstanceEditorTabs::PreviewTabId, FOnSpawnTab::CreateSP( this, &FMaterialInstanceEditor::SpawnTab_Preview ) )
 		.SetDisplayName( LOCTEXT( "ViewportTab", "Viewport" ) )
 		.SetGroup( WorkspaceMenuCategoryRef )
-		.SetIcon( FSlateIcon( FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Viewports" ) );
-	
+		.SetIcon( FSlateIcon( FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Viewports" ) )
+		.SetReadOnlyBehavior( ETabReadOnlyBehavior::Custom );
+
 	InTabManager->RegisterTabSpawner( FMaterialInstanceEditorTabs::PropertiesTabId, FOnSpawnTab::CreateSP( this, &FMaterialInstanceEditor::SpawnTab_Properties ) )
 		.SetDisplayName( LOCTEXT( "PropertiesTab", "Details" ) )
 		.SetGroup( WorkspaceMenuCategoryRef )
-		.SetIcon( FSlateIcon( FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details" ) );
+		.SetIcon( FSlateIcon( FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details" ) )
+		.SetReadOnlyBehavior( ETabReadOnlyBehavior::Custom );
 
 	if (!bIsFunctionPreviewMaterial)
 	{
 		InTabManager->RegisterTabSpawner(FMaterialInstanceEditorTabs::LayerPropertiesTabId, FOnSpawnTab::CreateSP(this, &FMaterialInstanceEditor::SpawnTab_LayerProperties))
 			.SetDisplayName(LOCTEXT("LayerPropertiesTab", "Layer Parameters"))
 			.SetGroup(WorkspaceMenuCategoryRef)
-			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Layers"));
+			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Layers"))
+			.SetReadOnlyBehavior(ETabReadOnlyBehavior::Custom);
 	}
-	
+
 	InTabManager->RegisterTabSpawner(FMaterialInstanceEditorTabs::PreviewSettingsTabId, FOnSpawnTab::CreateSP(this, &FMaterialInstanceEditor::SpawnTab_PreviewSettings))
 		.SetDisplayName(LOCTEXT("PreviewSceneSettingsTab", "Preview Scene Settings"))
 		.SetGroup(WorkspaceMenuCategoryRef)
-		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"));
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"))
+		.SetReadOnlyBehavior(ETabReadOnlyBehavior::Custom);
 
 	MaterialStatsManager->RegisterTabs();
 
@@ -486,6 +491,9 @@ void FMaterialInstanceEditor::InitMaterialInstanceEditor( const EToolkitMode::Ty
 	ObjectsToEdit.Add(ObjectToEdit);
 	ObjectsToEdit.Add(MaterialEditorInstance);
 	FAssetEditorToolkit::InitAssetEditor( Mode, InitToolkitHost, MaterialInstanceEditorAppIdentifier, StandaloneDefaultLayout, bCreateDefaultStandaloneMenu, bCreateDefaultToolbar, ObjectsToEdit );
+
+	// In read-only mode, lock the details panel.
+	MaterialInstanceDetails->SetIsPropertyEditingEnabledDelegate(FIsPropertyEditingEnabled::CreateSP(this, &FMaterialInstanceEditor::IsEditable));
 
 	AddMenuExtender(MaterialEditorModule->GetMenuExtensibilityManager()->GetAllExtenders(GetToolkitCommands(), GetEditingObjects()));
 
@@ -798,12 +806,17 @@ void FMaterialInstanceEditor::OnApply()
 
 bool FMaterialInstanceEditor::OnApplyEnabled() const
 {
-	return MaterialEditorInstance && MaterialEditorInstance->bIsFunctionInstanceDirty == true;
+	return IsEditable() && MaterialEditorInstance && MaterialEditorInstance->bIsFunctionInstanceDirty == true;
 }
 
 bool FMaterialInstanceEditor::OnApplyVisible() const
 {
 	return MaterialEditorInstance && MaterialEditorInstance->bIsFunctionPreviewMaterial == true;
+}
+
+bool FMaterialInstanceEditor::IsEditable() const
+{
+	return GetOpenMethod() == EAssetOpenMethod::Edit;
 }
 
 bool FMaterialInstanceEditor::OnRequestClose(EAssetEditorCloseReason InCloseReason)
@@ -873,7 +886,8 @@ void FMaterialInstanceEditor::CreateInternalWidgets()
 		MaterialLayersFunctionsInstance = SNew(SMaterialLayersFunctionsInstanceWrapper)
 			.InMaterialEditorInstance(MaterialEditorInstance)
 			.InShowHiddenDelegate(FGetShowHiddenParameters::CreateSP(this, &FMaterialInstanceEditor::GetShowHiddenParameters))
-			.InNotifyHook(this);
+			.InNotifyHook(this)
+			.InIsEditable(TAttribute<bool>::CreateSP(this, &FMaterialInstanceEditor::IsEditable));
 		MaterialLayersFunctionsInstance->OnLayerPropertyChanged.BindSP(this, &FMaterialInstanceEditor::Refresh);
 	}
 	

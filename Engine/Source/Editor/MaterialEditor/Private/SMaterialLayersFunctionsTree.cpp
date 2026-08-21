@@ -131,7 +131,7 @@ void SMaterialLayersFunctionsInstanceTreeItem::OnNameChanged(const FText& InText
 
 FReply SMaterialLayersFunctionsInstanceTreeItem::OnLayerDrop(const FDragDropEvent& DragDropEvent)
 {
-	if (!bIsHoveredDragTarget)
+	if (!bIsHoveredDragTarget || (Tree && !Tree->IsEditable()))
 	{
 		return FReply::Unhandled();
 	}
@@ -248,7 +248,7 @@ void SMaterialLayersFunctionsInstanceTreeItem::Construct(const FArguments& InArg
 #endif
 		TSharedRef<SHorizontalBox> HeaderRowWidget = SNew(SHorizontalBox);
 
-		if (StackParameterData->ParameterInfo.Index != 0)
+		if (StackParameterData->ParameterInfo.Index != 0 && Tree->IsEditable())
 		{
 			TAttribute<bool>::FGetter IsEnabledGetter = TAttribute<bool>::FGetter::CreateSP(Tree, &SMaterialLayersFunctionsInstanceTree::IsLayerVisible, StackParameterData->ParameterInfo.Index);
 			TAttribute<bool> IsEnabledAttribute = TAttribute<bool>::Create(IsEnabledGetter);
@@ -320,7 +320,8 @@ void SMaterialLayersFunctionsInstanceTreeItem::Construct(const FArguments& InArg
 
 		
 
-		if (StackParameterData->ParameterInfo.Index != 0)
+		// Base layer (index 0) is never renamable; in read-only View mode no layer is.
+		if (StackParameterData->ParameterInfo.Index != 0 && Tree->IsEditable())
 		{
 			HeaderRowWidget->AddSlot()
 				.VAlign(VAlign_Center)
@@ -340,7 +341,9 @@ void SMaterialLayersFunctionsInstanceTreeItem::Construct(const FArguments& InArg
 				.Padding(5.0f)
 				[
 					SNew(STextBlock)
-					.Text(NameOverride)
+					.Text(StackParameterData->ParameterInfo.Index != 0
+						? TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(this, &SMaterialLayersFunctionsInstanceTreeItem::GetLayerName, InArgs._InTree, StackParameterData->ParameterInfo.Index))
+						: TAttribute<FText>(NameOverride))
 				];
 		}
 
@@ -351,29 +354,34 @@ void SMaterialLayersFunctionsInstanceTreeItem::Construct(const FArguments& InArg
 			[
 				SNullWidget::NullWidget
 			];
-		HeaderRowWidget->AddSlot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(0.0f, 0.0f, 0.0f, 0.0f)
-			[
-				SNew(SButton)
-				.Text(LOCTEXT("Unlink", "Unlink"))
-				.HAlign(HAlign_Center)
-				.OnClicked(Tree, &SMaterialLayersFunctionsInstanceTree::UnlinkLayer, StackParameterData->ParameterInfo.Index)
-				.ToolTipText(LOCTEXT("UnlinkLayer", "Whether or not to unlink this layer/blend combination from the parent."))
-				.Visibility(Tree, &SMaterialLayersFunctionsInstanceTree::GetUnlinkLayerVisibility, StackParameterData->ParameterInfo.Index)
-			];
 
-		// Can only remove layers that aren't the base layer.
-		if (StackParameterData->ParameterInfo.Index != 0)
+		// Unlink/remove mutate the layer stack, so they are stripped in read-only View mode.
+		if (Tree->IsEditable())
 		{
 			HeaderRowWidget->AddSlot()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
-				.Padding(0.0f, 0.0f, 5.0f, 0.0f)
+				.Padding(0.0f, 0.0f, 0.0f, 0.0f)
 				[
-					PropertyCustomizationHelpers::MakeClearButton(FSimpleDelegate::CreateSP(InArgs._InTree, &SMaterialLayersFunctionsInstanceTree::RemoveLayer, StackParameterData->ParameterInfo.Index))
+					SNew(SButton)
+					.Text(LOCTEXT("Unlink", "Unlink"))
+					.HAlign(HAlign_Center)
+					.OnClicked(Tree, &SMaterialLayersFunctionsInstanceTree::UnlinkLayer, StackParameterData->ParameterInfo.Index)
+					.ToolTipText(LOCTEXT("UnlinkLayer", "Whether or not to unlink this layer/blend combination from the parent."))
+					.Visibility(Tree, &SMaterialLayersFunctionsInstanceTree::GetUnlinkLayerVisibility, StackParameterData->ParameterInfo.Index)
 				];
+
+			// Can only remove layers that aren't the base layer.
+			if (StackParameterData->ParameterInfo.Index != 0)
+			{
+				HeaderRowWidget->AddSlot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(0.0f, 0.0f, 5.0f, 0.0f)
+					[
+						PropertyCustomizationHelpers::MakeClearButton(FSimpleDelegate::CreateSP(InArgs._InTree, &SMaterialLayersFunctionsInstanceTree::RemoveLayer, StackParameterData->ParameterInfo.Index))
+					];
+			}
 		}
 		LeftSideWidget = HeaderRowWidget;
 	}
@@ -477,6 +485,7 @@ void SMaterialLayersFunctionsInstanceTreeItem::Construct(const FArguments& InArg
 				.FillWidth(1.0)
 				[
 					SNew(SObjectPropertyEntryBox)
+					.IsEnabled(Tree->IsEditable())
 					.AllowedClass(UMaterialFunctionInterface::StaticClass())
 					.ObjectPath(this, &SMaterialLayersFunctionsInstanceTreeItem::GetInstancePath, Tree)
 					.OnShouldFilterAsset(AssetFilter)
@@ -490,6 +499,7 @@ void SMaterialLayersFunctionsInstanceTreeItem::Construct(const FArguments& InArg
 				.Padding(FMargin(0.0f, 0.0f, 2.0f, 0.0f))
 				[
 					SNew(SCheckBox)
+					.IsEnabled(Tree->IsEditable())
 					.Type(ESlateCheckBoxType::ToggleButton)
 					.Style(&FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("ToggleButtonCheckboxAlt"))
 					.OnCheckStateChanged(this, &SMaterialLayersFunctionsInstanceTreeItem::FilterClicked, InArgs._InTree, StackParameterData)
@@ -520,17 +530,20 @@ void SMaterialLayersFunctionsInstanceTreeItem::Construct(const FArguments& InArg
 		ThumbnailBox->SetMinDesiredWidth(ThumbnailOverride.X);
 		ThumbnailBox->SetMaxDesiredWidth(ThumbnailOverride.X);
 
-		SaveInstanceBox->AddSlot()
-			.AutoWidth()
-			.Padding(2.0f)
-			[
-				SNew(SButton)
-				.Text(LOCTEXT("SaveChild", "Save Child"))
-				.HAlign(HAlign_Center)
-				.OnClicked(OnChildButtonClicked)
-				.ToolTipText(LOCTEXT("SaveToChildInstance", "Save To Child Instance"))
-			];
-			
+		if (Tree->IsEditable())
+		{
+			SaveInstanceBox->AddSlot()
+				.AutoWidth()
+				.Padding(2.0f)
+				[
+					SNew(SButton)
+					.Text(LOCTEXT("SaveChild", "Save Child"))
+					.HAlign(HAlign_Center)
+					.OnClicked(OnChildButtonClicked)
+					.ToolTipText(LOCTEXT("SaveToChildInstance", "Save To Child Instance"))
+				];
+		}
+
 		LeftSideWidget->SetEnabled(InArgs._InTree->FunctionInstance->EditorOnly.LayerStates[LayerStateIndex]);
 	}
 // END ASSET
@@ -546,6 +559,8 @@ void SMaterialLayersFunctionsInstanceTreeItem::Construct(const FArguments& InArg
 		PropertyRowOverrides.EditConditionValue = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(Tree, &SMaterialLayersFunctionsInstanceTree::IsOverriddenExpression, StackParameterData->Parameter, LayerStateIndex));
 		PropertyRowOverrides.OnEditConditionValueChanged = FOnBooleanValueChanged::CreateSP(this, &SMaterialLayersFunctionsInstanceTreeItem::OnOverrideParameter, StackParameterData->Parameter);
 		PropertyRowOverrides.Visibility = TAttribute<EVisibility>(EVisibility::Visible);
+		const bool bEditingEnabled = Tree->IsEditable();
+		PropertyRowOverrides.CustomEditConditionVisibility = TAttribute<EVisibility>(bEditingEnabled ? EVisibility::Visible : EVisibility::HitTestInvisible);
 
 		IDetailTreeNode& Node = *StackParameterData->ParameterNode;
 		TSharedPtr<IPropertyHandle> PropertyHandle = Node.CreatePropertyHandle();
@@ -553,7 +568,7 @@ void SMaterialLayersFunctionsInstanceTreeItem::Construct(const FArguments& InArg
 		IDetailPropertyRow& Row = *GeneratedRow.Get();
 
 		FMaterialPropertyHelpers::ConfigurePropertyRowForParameter(Row, StackParameterData->Parameter, PropertyHandle, MaterialEditorInstance, PropertyRowOverrides);
-		FMaterialPropertyHelpers::SetPropertyRowParameterWidget(Row, StackParameterData->Parameter, PropertyHandle, MaterialEditorInstance);
+		FMaterialPropertyHelpers::SetPropertyRowParameterWidget(Row, StackParameterData->Parameter, PropertyHandle, MaterialEditorInstance, PropertyRowOverrides);
 
 		FNodeWidgets NodeWidgets = Node.CreateNodeWidgets();
 		LeftSideWidget = SNew(SHorizontalBox)
@@ -578,7 +593,10 @@ void SMaterialLayersFunctionsInstanceTreeItem::Construct(const FArguments& InArg
 		PropertyHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(Tree, &SMaterialLayersFunctionsInstanceTree::UpdateThumbnailMaterial, StackParameterData->ParameterInfo.Association, StackParameterData->ParameterInfo.Index, false));
 		PropertyHandle->SetOnChildPropertyValueChanged(FSimpleDelegate::CreateSP(Tree, &SMaterialLayersFunctionsInstanceTree::UpdateThumbnailMaterial, StackParameterData->ParameterInfo.Association, StackParameterData->ParameterInfo.Index, false));
 
-		LeftSideWidget->SetEnabled(InArgs._InTree->FunctionInstance->EditorOnly.LayerStates[LayerStateIndex]);
+		const bool bLayerEnabled = InArgs._InTree->FunctionInstance->EditorOnly.LayerStates[LayerStateIndex];
+		SMaterialLayersFunctionsInstanceTree* LocalTree = Tree;
+		LeftSideWidget->SetEnabled(bLayerEnabled&& LocalTree->IsEditable());
+		RightSideWidget->SetEnabled(bLayerEnabled&& LocalTree->IsEditable());
 
 		RightSidePadding = FMargin(12.0f, 0.0f, 2.0f, 0.0f);	// Match DetailWidgetConstants::RightRowPadding
 	}
@@ -596,7 +614,7 @@ void SMaterialLayersFunctionsInstanceTreeItem::Construct(const FArguments& InArg
 
 		TAttribute<bool> EnabledAttribute = TAttribute<bool>::Create([this, LayerStateIndex]() -> bool
 			{
-				return FMaterialPropertyHelpers::IsOverriddenExpression(StackParameterData->Parameter) && Tree->FunctionInstance->EditorOnly.LayerStates[LayerStateIndex];
+				return Tree->IsEditable() && FMaterialPropertyHelpers::IsOverriddenExpression(StackParameterData->Parameter) && Tree->FunctionInstance->EditorOnly.LayerStates[LayerStateIndex];
 			});
 		RightSideWidget->SetEnabled(EnabledAttribute);
 
@@ -624,7 +642,8 @@ void SMaterialLayersFunctionsInstanceTreeItem::Construct(const FArguments& InArg
 					]
 				]
 			];
-		if (StackParameterData->ParameterInfo.Index != 0)
+		// The drag handle reorders layers, so omit it in read-only View mode.
+		if (StackParameterData->ParameterInfo.Index != 0 && Tree->IsEditable())
 		{
 			FinalStack->AddSlot()
 				.HAlign(HAlign_Center)
@@ -1494,7 +1513,8 @@ void SMaterialLayersFunctionsInstanceWrapper::Refresh()
 							NestedTree.ToSharedRef()
 						]
 				];
-			if (FMaterialPropertyHelpers::IsOverriddenExpression(NestedTree->GetFunctionParameter()))
+
+			if (IsEditable() && FMaterialPropertyHelpers::IsOverriddenExpression(NestedTree->GetFunctionParameter()))
 			{
 				HeaderBox->AddSlot()
 					.HAlign(HAlign_Left)
@@ -1513,40 +1533,44 @@ void SMaterialLayersFunctionsInstanceWrapper::Refresh()
 				[
 					SNullWidget::NullWidget
 				];
-			HeaderBox->AddSlot()
-				.AutoWidth()
-				.Padding(2.0f)
-				[
-					SNew(SButton)
-						.Text(LOCTEXT("Relink", "Relink"))
-						.HAlign(HAlign_Center)
-						.OnClicked(OnRelinkToParent)
-						.ToolTipText(LOCTEXT("RelinkToParentLayers", "Relink to Parent Layers and Blends"))
-						.Visibility_Lambda([this]()
-							{
-								return NestedTree->GetRelinkLayersToParentVisibility();
-							})
-				];
-			HeaderBox->AddSlot()
-				.AutoWidth()
-				.Padding(2.0f)
-				[
-					SNew(SButton)
-						.Text(LOCTEXT("SaveSibling", "Save Sibling"))
-						.HAlign(HAlign_Center)
-						.OnClicked(OnSiblingButtonClicked)
-						.ToolTipText(LOCTEXT("SaveToSiblingInstance", "Save to Sibling Instance"))
-				];
-			HeaderBox->AddSlot()
-				.AutoWidth()
-				.Padding(2.0f)
-				[
-					SNew(SButton)
-						.Text(LOCTEXT("SaveChild", "Save Child"))
-						.HAlign(HAlign_Center)
-						.OnClicked(OnChildButtonClicked)
-						.ToolTipText(LOCTEXT("SaveToChildInstance", "Save To Child Instance"))
-				];
+
+			if (IsEditable())
+			{
+				HeaderBox->AddSlot()
+					.AutoWidth()
+					.Padding(2.0f)
+					[
+						SNew(SButton)
+							.Text(LOCTEXT("Relink", "Relink"))
+							.HAlign(HAlign_Center)
+							.OnClicked(OnRelinkToParent)
+							.ToolTipText(LOCTEXT("RelinkToParentLayers", "Relink to Parent Layers and Blends"))
+							.Visibility_Lambda([this]()
+								{
+									return NestedTree->GetRelinkLayersToParentVisibility();
+								})
+					];
+				HeaderBox->AddSlot()
+					.AutoWidth()
+					.Padding(2.0f)
+					[
+						SNew(SButton)
+							.Text(LOCTEXT("SaveSibling", "Save Sibling"))
+							.HAlign(HAlign_Center)
+							.OnClicked(OnSiblingButtonClicked)
+							.ToolTipText(LOCTEXT("SaveToSiblingInstance", "Save to Sibling Instance"))
+					];
+				HeaderBox->AddSlot()
+					.AutoWidth()
+					.Padding(2.0f)
+					[
+						SNew(SButton)
+							.Text(LOCTEXT("SaveChild", "Save Child"))
+							.HAlign(HAlign_Center)
+							.OnClicked(OnChildButtonClicked)
+							.ToolTipText(LOCTEXT("SaveToChildInstance", "Save To Child Instance"))
+					];
+			}
 		}
 	}
 	else
@@ -1586,6 +1610,8 @@ void SMaterialLayersFunctionsInstanceWrapper::Construct(const FArguments& InArgs
 	LayerParameter = NestedTree->GetFunctionParameter();
 
 	MaterialEditorInstance = InArgs._InMaterialEditorInstance;
+
+	IsEditableAttribute = InArgs._InIsEditable;
 
 	Refresh();
 }
