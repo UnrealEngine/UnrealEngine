@@ -155,6 +155,7 @@ namespace uba
 		return TestStdOut(logger, testRootDir, false, nullptr, TC("-stdout=crt-stderr"), expectedLines, sizeof_array(expectedLines));
 	}
 
+#if 0 // Test is dependent on radlink existing and output not changing
 	UBA_TEST_IF(StdOut, RadLinkStdErr, IsWindows)
 	{
 		StringBuffer<> radLink;
@@ -163,7 +164,10 @@ namespace uba
 		if (!FileExists(logger, radLink.data))
 			return true;
 
-		ExpectedStdOutLine expectedLines[] = { { TC("Error(023): unable to find file \"missing.obj\""), LogEntryType_Error } };
+		StringBuffer<> expected;
+		expected.Append(TCV("Error(023): unable to find file \"")).Append(testRootDir).Append(TCV("WorkingDir\\missing.obj\"")).FixPathSeparators();
+		ExpectedStdOutLine expectedLines[] = { { expected.data, LogEntryType_Error } };
 		return TestStdOut(logger, testRootDir, false, radLink.data, TC("/NOLOGO /OUT:missing.exe missing.obj"), expectedLines, sizeof_array(expectedLines), 23);
 	}
+#endif
 }
