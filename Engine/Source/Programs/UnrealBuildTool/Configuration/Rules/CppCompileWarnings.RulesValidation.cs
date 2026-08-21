@@ -93,7 +93,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		[CommandLine]
-		[BasicWarningLevelDefault(WarningLevel.Warning)]
+		[BasicWarningLevelDefault(WarningLevel.Off)]
 		public WarningLevel NotBuiltEnabledPluginWarningLevel
 		{
 			get => ResolveWarning(ParentCppCompileWarnings?.NotBuiltEnabledPluginWarningLevel, _notBuiltEnabledPluginWarningLevel);
