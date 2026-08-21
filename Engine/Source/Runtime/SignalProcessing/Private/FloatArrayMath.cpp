@@ -3294,17 +3294,17 @@ namespace Audio
 			VectorRegister4Float VG = MakeVectorRegisterFloat(Gain, Gain, Gain, Gain);
 			VectorRegister4Float VNG = MakeVectorRegisterFloat(-Gain, -Gain, -Gain, -Gain);
 
-			for (int32 i = 0; i < InNum; i += AUDIO_NUM_FLOATS_PER_VECTOR_REGISTER)
+			for (int32 i = 0; i < NumToSIMD; i += AUDIO_NUM_FLOATS_PER_VECTOR_REGISTER)
 			{
-				VectorRegister4Float VInDelay = VectorLoadAligned(&InDelaySamples[i]);
-				VectorRegister4Float VInSamples = VectorLoadAligned(&InSamples[i]);
+				VectorRegister4Float VInDelay = VectorLoad(&InDelaySamples[i]);
+				VectorRegister4Float VInSamples = VectorLoad(&InSamples[i]);
 				// w[n] = x[n] + G * w[n - D]
 				VectorRegister4Float VOutDelay = VectorMultiplyAdd(VInDelay, VG, VInSamples);
-				VectorStoreAligned(VOutDelay, &OutDelaySamples[i]);
+				VectorStore(VOutDelay, &OutDelaySamples[i]);
 
 				// y[n] = -G * w[n] + w[n - D]
 				VectorRegister4Float VOut = VectorMultiplyAdd(VOutDelay, VNG, VInDelay);
-				VectorStoreAligned(VOut, &OutSamples[i]);
+				VectorStore(VOut, &OutSamples[i]);
 			}
 
 			// Calculate allpass for remaining samples that we couldn't SIMD

@@ -16,10 +16,12 @@ namespace Audio
 		if (NumInternalBufferSamples > NumDelaySamples)
 		{
 			NumInternalBufferSamples = NumDelaySamples;
-
-			// Block size must be divisible by simd alignment to support simd operations.
-			NumInternalBufferSamples -= (NumInternalBufferSamples % AUDIO_NUM_FLOATS_PER_VECTOR_REGISTER);
 		}
+
+		// FAlignedBlockBuffer keeps its read pointer aligned, so every operation that moves it has to be
+		// a whole number of registers. Unconditional, matching FLateReflectionsFast - when this sat inside
+		// the clamp above, a block size within the delay length skipped it and tripped RemoveSamples.
+		NumInternalBufferSamples -= (NumInternalBufferSamples % AUDIO_NUM_FLOATS_PER_VECTOR_REGISTER);
 
 		checkf(NumInternalBufferSamples > 1, TEXT("Invalid internal buffer length"));
 
