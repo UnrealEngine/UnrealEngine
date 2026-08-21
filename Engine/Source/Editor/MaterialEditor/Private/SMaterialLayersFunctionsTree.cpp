@@ -131,7 +131,7 @@ void SMaterialLayersFunctionsInstanceTreeItem::OnNameChanged(const FText& InText
 
 FReply SMaterialLayersFunctionsInstanceTreeItem::OnLayerDrop(const FDragDropEvent& DragDropEvent)
 {
-	if (!bIsHoveredDragTarget || (Tree && !Tree->IsEditable()))
+	if (!bIsHoveredDragTarget || !Tree || (Tree && !Tree->IsEditable()))
 	{
 		return FReply::Unhandled();
 	}
