@@ -4,8 +4,8 @@
 #include "Misc/StringBuilder.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMObjectPrinting.h"
-#include "VerseVM/VVMVerseFunction.h"
 #include "VerseVM/VVMValuePrinting.h"
+#include "VerseVM/VVMVerseFunction.h"
 
 #if WITH_VERSE_BPVM
 
