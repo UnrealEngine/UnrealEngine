@@ -8,6 +8,7 @@
 #include "Mass/EntityElementTypes.h"
 #include "Mass/EntityLinkFragments.h"
 #include "Mass/ExternalSubsystemTraits.h"
+#include "SceneTypes.h"
 
 #include "MassEngineMeshFragments.generated.h"
 
@@ -108,6 +109,28 @@ struct FMassOverrideMaterialsFragment : public FMassConstSharedFragment
 
 template<>
 struct TMassFragmentTraits<FMassVisualizationMeshFragment> final
+{
+	enum
+	{
+		AuthorAcceptsItsNotTriviallyCopyable = true
+	};
+};
+
+/**
+ * Authored custom primitive data for one entity.
+ * Optional: the render-state processors copy it into FMassRenderPrimitiveFragment when present; absent means no custom data.
+ */
+USTRUCT()
+struct FMassCustomPrimitiveDataFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Transient, VisibleAnywhere, Category = Debug)
+	FCustomPrimitiveData Data;
+};
+
+template<>
+struct TMassFragmentTraits<FMassCustomPrimitiveDataFragment> final
 {
 	enum
 	{

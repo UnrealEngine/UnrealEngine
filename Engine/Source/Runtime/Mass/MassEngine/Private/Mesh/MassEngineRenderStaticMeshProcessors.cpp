@@ -51,6 +51,7 @@ void UMassStaticMeshSetupRenderStateProcessor::ConfigureQueries(const TSharedRef
 {
 	Super::ConfigureQueries(EntityManager);
 	EntityQuery.AddTagRequirement<FMassRenderISMCandidateTag>(EMassFragmentPresence::None);
+	EntityQuery.AddRequirement<FMassCustomPrimitiveDataFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 	EntityQuery.AddRequirement<FMassRenderStaticMeshFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::None);
 }
 
@@ -66,6 +67,7 @@ void UMassStaticMeshSetupRenderStateProcessor::Execute(FMassEntityManager& Entit
 			const FMassEditorVisualizationMeshFragment* EditorMeshFragment = Context.GetConstSharedFragmentPtr<FMassEditorVisualizationMeshFragment>();
 #endif // WITH_EDITOR
 			const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
+			const TConstArrayView<FMassCustomPrimitiveDataFragment> CustomPrimitiveDataFragments = Context.GetFragmentView<FMassCustomPrimitiveDataFragment>();
 
 			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
@@ -73,6 +75,10 @@ void UMassStaticMeshSetupRenderStateProcessor::Execute(FMassEntityManager& Entit
 				RenderPrimitiveFragment.bIsVisible = true;
 				RenderPrimitiveFragment.LocalBounds = StaticMeshFragment.Mesh.Get()->GetBounds();
 				RenderPrimitiveFragment.WorldBounds = RenderPrimitiveFragment.LocalBounds.TransformBy(TransformFragments[*EntityIt].GetTransform());
+				if (!CustomPrimitiveDataFragments.IsEmpty())
+				{
+					RenderPrimitiveFragment.CustomPrimitiveData = CustomPrimitiveDataFragments[*EntityIt].Data;
+				}
 
 				FMassRenderStaticMeshFragment RenderStaticMeshFragment;
 				checkf(RenderStaticMeshFragment.StaticMeshSceneProxyDesc, TEXT("Expecting a valid proxy descriptor here"));
@@ -132,6 +138,7 @@ void UMassStaticMeshUpdateRenderStateProcessor::ConfigureQueries(const TSharedRe
 	EntityQuery.AddConstSharedRequirement<FMassEditorVisualizationMeshFragment>(EMassFragmentPresence::Optional);
 #endif // WITH_EDITOR
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FMassCustomPrimitiveDataFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
 
 	EntityQuery.AddRequirement<FMassRenderPrimitiveFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery.AddRequirement<FMassRenderStaticMeshFragment>(EMassFragmentAccess::ReadWrite);
@@ -156,6 +163,7 @@ void UMassStaticMeshUpdateRenderStateProcessor::SignalEntities(
 #endif // WITH_EDITOR
 			const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
 
+			const TConstArrayView<FMassCustomPrimitiveDataFragment> CustomPrimitiveDataFragments = Context.GetFragmentView<FMassCustomPrimitiveDataFragment>();
 			const TArrayView<FMassRenderPrimitiveFragment>& RenderPrimitiveFragments = Context.GetMutableFragmentView<FMassRenderPrimitiveFragment>();
 			const TArrayView<FMassRenderStaticMeshFragment>& RenderStaticMeshFragments = Context.GetMutableFragmentView<FMassRenderStaticMeshFragment>();
 
@@ -183,6 +191,12 @@ void UMassStaticMeshUpdateRenderStateProcessor::SignalEntities(
 				if (bTransformChanged || bMeshChanged || bVisualPropertyChanged)
 				{
 					UE::MassEngine::Mesh::InitializeStaticMeshSceneProxyDescFromFragment(StaticMeshFragment, MeshFragment, TransformFragments[*EntityIt], *RenderStaticMeshFragments[*EntityIt].StaticMeshSceneProxyDesc);
+				}
+
+				// Refresh the copy the proxy reads at creation; the dirty-update processor already rebuilds the render state for this same signal.
+				if (bVisualPropertyChanged && !CustomPrimitiveDataFragments.IsEmpty())
+				{
+					RenderPrimitiveFragments[*EntityIt].CustomPrimitiveData = CustomPrimitiveDataFragments[*EntityIt].Data;
 				}
 #if WITH_EDITOR
 				if (EditorMeshFragment && (bVisualPropertyChanged || bSelectionChanged || bLevelEditingStateChanged))

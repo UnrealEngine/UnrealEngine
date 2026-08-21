@@ -23,6 +23,7 @@ class UBodySetup;
 class UMaterialInterface;
 class FProperty;
 class FReferenceCollector;
+struct FCustomPrimitiveData;
 class IPrimitiveComponent;
 class IStaticMeshComponent;
 class ISkinnedMeshComponent;
@@ -61,6 +62,11 @@ struct FMeshEntityComponentBaseImpl
 
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) {}
 	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) {}
+
+	/** Deliver the owning component's custom primitive data to the presentation; implementations may defer the visual update. Called after the per-player callback pass. */
+	virtual void FlushCustomPrimitiveDataToScene()
+	{
+	}
 
 	virtual void OnOwnerBeginDestroy() {}
 	virtual bool IsReadyForOwnerFinishDestroy() const { return true; }

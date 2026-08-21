@@ -20,6 +20,23 @@ namespace verse {
 
 	PLAYER_PRIMITIVE_DATA_COMPONENT_IMPL()
 	
+	void player_primitive_data_component::OnInitializedInternal()
+	{
+		Super::OnInitializedInternal();
+
+		// Reserve the custom primitive data slots before the entity enters the scene: a non-empty store is the generic signal
+		// the mesh implementations use to keep this mesh on a per-primitive render path (an ISM group cannot vary the data per entity).
+		// The compute pass sizes the store to the real payload later; zeroed slots render the material's defaults until then.
+		constexpr int32 NumReservedPrimitiveDataSlots = 4;
+		verse::entity* OwnerEntity = GetEntity();
+		verse::mesh_component* MeshComp = OwnerEntity ? OwnerEntity->GetComponentByType<verse::mesh_component>() : nullptr;
+		FCustomPrimitiveData* Target = MeshComp ? MeshComp->GetCustomPrimitiveDataForWrite() : nullptr;
+		if (Target && Target->Data.IsEmpty())
+		{
+			Target->Data.SetNumZeroed(NumReservedPrimitiveDataSlots);
+		}
+	}
+
 	void player_primitive_data_component::OnBeginSimulation()
 	{
 		Super::OnBeginSimulation();

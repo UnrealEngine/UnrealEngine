@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MeshEntityComponentBaseImpl.h"
+#include "SceneTypes.h"
 
 #define UE_API COMPONENT_API
 
@@ -30,6 +31,7 @@ struct FMeshEntityComponentImpl_Mass : public FMeshEntityComponentBaseImpl
 	virtual int32 GetNumMaterials() const override;
 	virtual int32 GetMaterialSlotIndex(FName InMaterialSlotName) const override;
 	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+	virtual void FlushCustomPrimitiveDataToScene() override;
 
 #if WITH_EDITOR
 	virtual  void SetRenderAsSelected(bool bSelected) override;
@@ -49,6 +51,9 @@ private:
 	 * Refreshed on every GetBounds call: transforms flow through Mass, so there is no transform-change hook here to cache against.
 	 */
 	mutable FBoxSphereBounds CachedWorldBounds;
+
+	// One warning per component for custom primitive data written to an ISM-batched entity (see FlushCustomPrimitiveDataToScene).
+	bool bWarnedCustomPrimitiveDataOnISM = false;
 
 #if WITH_EDITOR
 	bool bRenderAsSelected = false;

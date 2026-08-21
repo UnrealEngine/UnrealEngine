@@ -1006,15 +1006,14 @@ namespace verse {
 
 	FCustomPrimitiveData* mesh_component::GetCustomPrimitiveDataForWrite()
 	{
-		FMeshEntityComponentImpl* MeshImpl = static_cast<FMeshEntityComponentImpl*>(Impl ? Impl->GetPrimitiveComponentInterface() : nullptr);
-		return MeshImpl ? &MeshImpl->CustomPrimitiveData : nullptr;
+		return &CustomPrimitiveData;
 	}
 
 	void mesh_component::FlushCustomPrimitiveDataToScene()
 	{
-		if (FMeshEntityComponentImpl* MeshImpl = static_cast<FMeshEntityComponentImpl*>(Impl ? Impl->GetPrimitiveComponentInterface() : nullptr))
+		if (Impl)
 		{
-			MeshImpl->FlushCustomPrimitiveDataToScene();
+			Impl->FlushCustomPrimitiveDataToScene();
 		}
 	}
 
@@ -1516,7 +1515,7 @@ namespace verse {
 
 	bool mesh_component::IsAllowedByDetailMode() const
 	{
-		// Read directly from the CVar instead of GetCachedScalabilityCVars() — the cache is refreshed
+		// Read directly from the CVar instead of GetCachedScalabilityCVars() - the cache is refreshed
 		// by a CVar sink that runs end-of-frame, so it lags one change behind when called from inside
 		// the OnScalabilitySettingsChanged delegate
 		static const IConsoleVariable* DetailModeCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DetailMode"));

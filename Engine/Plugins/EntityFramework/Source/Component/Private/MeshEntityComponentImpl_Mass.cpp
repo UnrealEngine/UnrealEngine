@@ -13,12 +13,20 @@
 #include "ProfilingDebugging/ResourceSize.h"
 #include "VerseVM/VVMNames.h"
 
+DEFINE_LOG_CATEGORY_STATIC(LogMeshEntityComponentMass, Log, All);
+
 namespace UE::SceneGraphConfig
 {
 	static bool bMassAutoISMRenderingEnabled = true;
 	static FAutoConsoleVariableRef CVarMassAutoISMRenderingEnabled(
 		TEXT("SceneGraph.MassAutoISMRenderingEnabled"), bMassAutoISMRenderingEnabled,
 		TEXT("Whether to enable mass auto instanced static mesh rendering or not which will create one scene proxy per entity.")
+	);
+
+	static bool bMassCustomPrimitiveDataEnabled = true;
+	static FAutoConsoleVariableRef CVarMassCustomPrimitiveDataEnabled(
+		TEXT("SceneGraph.Mass.CustomPrimitiveData.Enabled"), bMassCustomPrimitiveDataEnabled,
+		TEXT("Kill switch for the Mass mesh impl custom primitive data support. When false the impl exposes no custom primitive data store and flushes nothing.")
 	);
 } // UE::SceneGraphConfig
 
@@ -48,18 +56,30 @@ void FMeshEntityComponentImpl_Mass::InitializeMass(TNotNull<verse::entity*> Enti
 			}
 #endif // WITH_EDITOR
 
-			if (UE::SceneGraphConfig::bMassAutoISMRenderingEnabled)
-			{
-				UE::SceneGraphAPI::Mass::AddTag<FMassRenderISMCandidateTag>(Entity);
-			}
-
 		}
 	}
 }
 
 void FMeshEntityComponentImpl_Mass::AddToWorld()
 {
-	// Nothing to do
+	verse::mesh_component* Component = GetMeshComponentChecked();
+
+	// Custom primitive data is delivered per primitive, which an ISM group cannot represent per entity,
+	// so a mesh that uses it opts out of ISM batching (UE-392781 tracks per-instance delivery).
+	// The usage signal is a non-empty component store; CPD-driving siblings reserve their slots during entity initialization,
+	// so the decision runs here, after every sibling initialized, and still inside the deferred Mass creation window.
+	// The kill switch gates the opt-out too: with support disabled nothing can be delivered, so the mesh keeps ISM batching.
+	if (Cast<UStaticMesh>(Component->GetUEAsset()) && Component->IsVisible())
+	{
+		const bool bUsesCustomPrimitiveData = UE::SceneGraphConfig::bMassCustomPrimitiveDataEnabled && !Component->GetCustomPrimitiveData().Data.IsEmpty();
+		if (UE::SceneGraphConfig::bMassAutoISMRenderingEnabled && !bUsesCustomPrimitiveData)
+		{
+			if (verse::entity* Entity = Component->GetEntity())
+			{
+				UE::SceneGraphAPI::Mass::AddTag<FMassRenderISMCandidateTag>(Entity);
+			}
+		}
+	}
 }
 
 void FMeshEntityComponentImpl_Mass::RemoveFromWorld()
@@ -70,6 +90,7 @@ void FMeshEntityComponentImpl_Mass::RemoveFromWorld()
 		{ FMassStaticMeshFragment::StaticStruct()
 		, FMassVisualizationMeshFragment::StaticStruct()
 		, FMassOverrideMaterialsFragment::StaticStruct()
+		, FMassCustomPrimitiveDataFragment::StaticStruct()
 #if WITH_EDITOR
 		, FMassTypeElementFragment::StaticStruct()
 		, FMassEditorVisualizationMeshFragment::StaticStruct()
@@ -183,6 +204,34 @@ void FMeshEntityComponentImpl_Mass::GetResourceSizeEx(FResourceSizeEx& Cumulativ
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(sizeof(FMeshEntityComponentImpl_Mass));
 }
 
+void FMeshEntityComponentImpl_Mass::FlushCustomPrimitiveDataToScene()
+{
+	verse::entity* Entity = GetMeshComponentChecked()->GetEntity();
+	if (!Entity || !UE::SceneGraphConfig::bMassCustomPrimitiveDataEnabled)
+	{
+		return;
+	}
+
+	// An ISM-batched entity shares one primitive with its group, so per-primitive custom data cannot reach it (UE-392781 tracks per-instance delivery).
+	// The data is still staged below: it renders if the entity ever rebuilds on the per-entity-proxy path.
+	if (!bWarnedCustomPrimitiveDataOnISM)
+	{
+		const FMassEntityView EntityView = UE::SceneGraphAPI::Mass::GetEntityView(Entity);
+		if (EntityView.IsValid() && EntityView.HasTag<FMassRenderISMCandidateTag>())
+		{
+			bWarnedCustomPrimitiveDataOnISM = true;
+			UE_LOGF(LogMeshEntityComponentMass, Warning,
+				"Custom primitive data written to '%ls' will not render: the mesh is ISM-batched."
+				" Stage custom primitive data before the entity enters the scene to opt out of ISM batching.",
+				*GetNameSafe(GetMeshComponentChecked()));
+		}
+	}
+
+	FMassCustomPrimitiveDataFragment Fragment;
+	Fragment.Data = GetMeshComponentChecked()->GetCustomPrimitiveData();
+	UE::SceneGraphAPI::Mass::AddFragmentInstance(Entity, FConstStructView::Make(Fragment));
+	UE::SceneGraphAPI::Mass::Signal(Entity, UE::Mass::Signals::MeshVisualPropertyChanged);
+}
 
 #if WITH_EDITOR
 void FMeshEntityComponentImpl_Mass::SetupEditorVisualizationMeshFragment(TNotNull<verse::entity*> Entity) const

@@ -132,7 +132,6 @@ void FMeshEntityComponentImpl::AddReferencedObjects(FReferenceCollector& Collect
 void FMeshEntityComponentImpl::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 {
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(sizeof(FMeshEntityComponentImpl));
-	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(CustomPrimitiveData.Data.GetAllocatedSize());
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(OverrideMaterials.GetAllocatedSize());
 
 	if (PrimitiveSceneData.SceneProxy)
@@ -261,7 +260,7 @@ void FMeshEntityComponentImpl::FlushCustomPrimitiveDataToScene()
 {
 	if (FSceneInterface* Scene = GetScene())
 	{
-		Scene->UpdateCustomPrimitiveData(&PrimitiveSceneDesc, CustomPrimitiveData);
+		Scene->UpdateCustomPrimitiveData(&PrimitiveSceneDesc, GetMeshComponentChecked()->GetCustomPrimitiveData());
 	}
 }
 
@@ -374,7 +373,7 @@ void FMeshEntityComponentImpl::InitializeSceneProxyDescDynamicProperties()
 #if !WITH_STATE_STREAM
 	SceneProxyDesc.World = GetWorld();
 #endif
-	SceneProxyDesc.CustomPrimitiveData = &CustomPrimitiveData;
+	SceneProxyDesc.CustomPrimitiveData = GetMeshComponentChecked()->GetCustomPrimitiveDataForWrite();
 	SceneProxyDesc.Scene = GetScene();
 #if WITH_EDITOR
 	SceneProxyDesc.PrimitiveComponentInterface = this;

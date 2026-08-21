@@ -288,11 +288,16 @@ namespace verse {
 		void SetMeshDrawCommandStatsCategory(FName) {}
 #endif // MESH_DRAW_COMMAND_STATS
 
-		// Per-player Custom Primitive Data support. player_primitive_data_component (on the same entity) writes the
+		// Per-player Custom Primitive Data support. Sibling components (e.g. player_primitive_data_component) write the
 		// mesh's CPD through these: GetCustomPrimitiveDataForWrite() returns the live buffer to write into, and
-		// FlushCustomPrimitiveDataToScene() pushes it to the renderer after the per-player callback pass.
+		// FlushCustomPrimitiveDataToScene() delivers it to the presentation after the per-player callback pass.
+		// The store lives on the component so siblings can stage data at any point after attach, independent of the render impl's lifetime.
 		UE_API FCustomPrimitiveData* GetCustomPrimitiveDataForWrite();
 		UE_API void FlushCustomPrimitiveDataToScene();
+		const FCustomPrimitiveData& GetCustomPrimitiveData() const
+		{
+			return CustomPrimitiveData;
+		}
 
 	protected:
 		mutable FMeshEntityComponentEvent OnMaterialsChangedEvent;
@@ -306,6 +311,8 @@ namespace verse {
 		TPtr<bool> Enabled;
 		TUniquePtr<FMeshEntityComponentBaseImpl> Impl;
 		FName ImplFactoryKey;
+
+		FCustomPrimitiveData CustomPrimitiveData;
 
 		/** Cache pointer of this entity transform component */
 		TWeakObjectPtr<transform_component> TransformComponent;

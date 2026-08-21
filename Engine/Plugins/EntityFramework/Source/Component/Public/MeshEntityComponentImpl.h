@@ -46,8 +46,7 @@ struct FMeshEntityComponentImpl : public FMeshEntityComponentBaseImpl, public IP
 	UE_API virtual void UpdateRenderProxy(float DeltaTime);
 	UE_API virtual FPrimitiveSceneProxyDesc& GetSceneProxyDesc();
 
-	// Pushes the current custom primitive data to the renderer. Called after the per-player callback pass.
-	UE_API void FlushCustomPrimitiveDataToScene();
+	UE_API virtual void FlushCustomPrimitiveDataToScene() override;
 
 	/** Visual override of the render transform. Does not affect Verse transform GetTransform(). Composed only into the render matrix / scene proxy. */
 	UE_API void SetRenderTransformOverride(const FTransform& InWorld);
@@ -163,7 +162,6 @@ protected:
 
 	FPrimitiveSceneInfoData	PrimitiveSceneData;
 	FPrimitiveSceneDesc PrimitiveSceneDesc;
-	FCustomPrimitiveData CustomPrimitiveData;
 	FRenderCommandFence RenderCommandFence;
 
 	mutable FRenderAssetOwnerStreamingState StreamingState;

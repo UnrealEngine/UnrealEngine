@@ -20,6 +20,7 @@ namespace verse {
 
 	public:
 
+		COMPONENT_API virtual void OnInitializedInternal() override;
 		COMPONENT_API virtual void OnBeginSimulation() override;
 		COMPONENT_API virtual void OnPredictsClientSetObjectID() override;
 

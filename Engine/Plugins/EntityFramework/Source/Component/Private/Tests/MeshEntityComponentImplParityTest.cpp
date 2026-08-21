@@ -11,6 +11,7 @@
 #include "MeshEntityComponentImpl_Mass.h"
 #include "MeshEntityComponentImpl_Static.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "SceneTypes.h"
 #include "UObject/Package.h"
 
 #define TEST_NAME_ROOT "System.Engine.EntityFramework.Component.MeshImplParity"
@@ -129,6 +130,31 @@ bool FMeshEntityComponentImplParityBoundsTest::RunTest(const FString& Parameters
 
 	// The fixture component has no transform component, so its transform is identity and world == local.
 	TestBoundsEqual(*this, TEXT("GetBounds at identity transform"), Fixture.MassImpl->GetBounds(), Fixture.MassImpl->GetLocalBounds());
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshEntityComponentImplParityCustomPrimitiveDataTest, TEST_NAME_ROOT ".CustomPrimitiveData", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMeshEntityComponentImplParityCustomPrimitiveDataTest::RunTest(const FString& Parameters)
+{
+	using namespace MeshEntityComponentImplParityTests;
+
+	FParityFixture Fixture(CreateStaticMeshWithSlots({"SlotA"}));
+
+	// The store lives on the component, shared by both impls, so it must be writable regardless of which impl is installed.
+	FCustomPrimitiveData* Data = Fixture.Component->GetCustomPrimitiveDataForWrite();
+	if (!TestNotNull(TEXT("mesh_component exposes a custom primitive data store"), Data))
+	{
+		return false;
+	}
+
+	Data->Data = {1.0f, 2.0f, 3.0f};
+	TestEqual(TEXT("Writes read back through the accessor"), Fixture.Component->GetCustomPrimitiveData().Data, Data->Data);
+
+	// Both fixtures live outside a scene; the flush must tolerate that.
+	Fixture.MassImpl->FlushCustomPrimitiveDataToScene();
+	Fixture.StaticImpl->FlushCustomPrimitiveDataToScene();
 
 	return true;
 }
