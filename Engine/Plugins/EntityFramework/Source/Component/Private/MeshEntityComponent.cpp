@@ -221,10 +221,9 @@ namespace verse {
 	{
 		Super::OnAddedToSceneInternal();
 
-		// Anchored in the world's PrePhysicsTransformUpdated window, gated on the transform-changed
-		// connector's signal: the impl and rigid body receive the finalized entity transform right
-		// after the TransformComputation graph computed it, before the physics simulation. Signals raised
-		// later in the frame are consumed at the next frame's window.
+		// Anchored in the world's PrePhysicsTransformUpdated window, gated on the transform-changed connector's signal:
+		// the impl and rigid body receive the finalized entity transform right after the TransformComputation graph computed it, before the physics simulation.
+		// Signals raised later in the frame are consumed at the next frame's window.
 		FUpdateDependencies Deps;
 		Deps.SignaledBy.Add(TransformComponent->GetTransformChangedConnector());
 		const UWorld* World = GetWorld();
@@ -605,8 +604,7 @@ namespace verse {
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(mesh_component::UpdateMeshTransform);
 
-		// Impls should prefer connecting directly to the transform component's transform-changed
-		// connector (as UMeshEntityComponentImpl does); this callback remains for simple impls.
+		// Impls should prefer connecting directly to the transform component's transform-changed connector (as FMeshEntityComponentImpl does); this callback remains for simple impls.
 		if (Impl)
 		{
 			Impl->UpdateMeshTransform(DeltaTime);
