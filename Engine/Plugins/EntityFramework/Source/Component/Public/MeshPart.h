@@ -4,6 +4,7 @@
 
 #include "Collision/CollisionVolume.h"
 #include "SceneGraph.mesh_part.gen.h"
+#include "SceneGraph.mesh_part_collision_element.gen.h"
 #include "SceneGraph.has_mesh_part_support.gen.h"
 
 #define UE_API COMPONENT_API
@@ -65,6 +66,15 @@ namespace verse
 
 		// diagnosable implementation.
 		UE_API TNonNullPtr<verse::diagnostic> GetDiagnostic() const;
+	};
+
+	class mesh_part_collision_element : public collision_element
+	{
+		MESH_PART_COLLISION_ELEMENT_DEF();
+
+	public:
+
+		TVal<TArray<TNonNullPtr<verse::mesh_part>>> MeshParts;
 	};
 }
 

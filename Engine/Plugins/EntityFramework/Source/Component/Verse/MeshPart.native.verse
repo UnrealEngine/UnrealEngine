@@ -7,7 +7,7 @@ has_mesh_part_support<native><epic_internal> := interface<epic_internal>(){}
 
 @experimental
 @available{MinUploadedAtFNVersion := 4100}
-mesh_part<native><public> := class<abstract><epic_internal><unique>(diagnosable):
+mesh_part<native><epic_internal> := class<abstract><epic_internal><unique>(diagnosable):
 
     # Temp workaround for no support for <native> interface members:
     HasCollisionImpl<native><epic_internal>:has_collision_impl = has_collision_impl{}
@@ -30,3 +30,8 @@ mesh_part<native><public> := class<abstract><epic_internal><unique>(diagnosable)
 
     GetDiagnostic<override><native>()<reads>:diagnostic
 
+@experimental
+@available{MinUploadedAtFNVersion := 4100}
+mesh_part_collision_element<native><epic_internal> := class<epic_internal><concrete>(collision_element):
+    @experimental
+    MeshParts<native><epic_internal>:[]mesh_part = array{}

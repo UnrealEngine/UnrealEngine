@@ -61,6 +61,8 @@ namespace verse
 		}
 
 	private:
+		TObjectPtr<collision_volume_internal> GetDummyCollisionVolume();
+
 		// Collisions from the previous frame, keyed per (entity, mesh_component, mesh_part) rather than
 		// per component so enters and exits are symmetric: a contact resolving to several parts reports
 		// a hit for each, so each must report its own exit. Keying on the component alone gave one exit
@@ -71,8 +73,8 @@ namespace verse
 		// IsValidProxy checks our own body, not the target's. A target released while ours sleeps is
 		// carried forward with no exit; pre-existing, and why the exit builder validates the target too.
 		//
-		// The target component is retained so MakeCollisionExitHit can check the target's liveness; the
-		// key cannot supply it for a non-mesh target.
+		// The target component is retained for the exit hit's deprecated CollisionVolumes, which the key
+		// cannot supply for a non-mesh target.
 		struct FTrackedCollision
 		{
 			const IPhysicsProxyBase* Proxy = nullptr;
@@ -80,6 +82,7 @@ namespace verse
 		};
 		using FTrackedCollisionMap = TMap<mesh_hit_data, FTrackedCollision, FDefaultSetAllocator, TMeshHitDataIdentityKeyFuncs<FTrackedCollision>>;
 		FTrackedCollisionMap PreviousCollisions;
+		TObjectPtr<collision_volume_internal> DummyCollisionVolume;
 	};
 
 } // verse

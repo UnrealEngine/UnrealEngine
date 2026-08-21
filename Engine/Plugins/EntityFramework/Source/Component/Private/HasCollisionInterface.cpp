@@ -824,6 +824,8 @@ namespace verse
 						}
 
 						collision_hit& CollisionHit = CollisionHits[HitIndex];
+						CollisionHit.CollisionVolumes.SourceComponent = Owner ? Owner->GetOwner() : nullptr;
+						CollisionHit.CollisionVolumes.TargetComponent = OtherComponent;
 
 						// File each hit under the target mesh_part it was built for. Hits whose
 						// target part could not be resolved go under the null key, which is
