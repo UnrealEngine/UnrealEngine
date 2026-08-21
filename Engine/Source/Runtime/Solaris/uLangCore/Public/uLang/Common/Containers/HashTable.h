@@ -27,18 +27,22 @@ struct TKeyValuePair
 /// A Robin-Hood hash table
 /// Inspired by https://www.sebastiansylvan.com/post/robin-hood-hashing-should-be-your-default-hash-table-implementation/
 /// and http://codecapsule.com/2013/11/17/robin-hood-hashing-backward-shift-deletion/
+/// The allocator is held as a private base rather than a member so that stateless allocators
+/// (e.g. CHeapRawAllocator) are folded away by the empty base optimization,
+/// while stateful ones (CInstancedRawAllocator) still travel with the table.
 template<class KeyType, class KeyValueType, class HashTraits, class AllocatorType, typename... AllocatorArgsType>
-class THashTable
+class THashTable : private AllocatorType
 {
 public:
-    THashTable(AllocatorArgsType&&... AllocatorArgs) 
-        : _Allocator(ForwardArg<AllocatorArgsType>(AllocatorArgs)...)
+    THashTable(AllocatorArgsType&&... AllocatorArgs)
+        : AllocatorType(ForwardArg<AllocatorArgsType>(AllocatorArgs)...)
     {
     }
 
     THashTable(const THashTable& Other) = delete;
 
     THashTable(THashTable&& Other)
+        : AllocatorType(Other.GetAllocator()) // Adopt before swapping - a stateful allocator may not be default constructible
     {
         Swap(Other);
     }
@@ -49,12 +53,21 @@ public:
         return *this;
     }
 
+    // Delete these operators as the AllocatorType might implement them
+    // causing a confusing inaccessible error due to private scope
+    bool operator==(const THashTable&) const = delete;
+    bool operator!=(const THashTable&) const = delete;
+
     void Swap(THashTable& Other)
     {
         uLang::Swap(_Entries, Other._Entries);
         uLang::Swap(_NumEntries, Other._NumEntries);
         uLang::Swap(_NumOccupied, Other._NumOccupied);
-        uLang::Swap(_Allocator, Other._Allocator);
+        
+        // Swap by value to avoid corruption due to class EBO
+        AllocatorType Tmp = GetAllocator();
+        GetMutableAllocatorRef() = Other.GetAllocator();
+        Other.GetMutableAllocatorRef() = Tmp;
     }
 
     ~THashTable()
@@ -62,7 +75,7 @@ public:
         Empty();
         if (_Entries)
         {
-            _Allocator.Deallocate(_Entries);
+            GetAllocator().Deallocate(_Entries);
         }
     }
 
@@ -523,7 +536,7 @@ protected:
             ULANG_ASSERTF(CMath::IsPowerOf2(_NumEntries), "_NumEntries must be a power of 2.");
 
             size_t BytesToAllocate = _NumEntries * sizeof(SEntry);
-            _Entries = (SEntry*)_Allocator.Allocate(BytesToAllocate);
+            _Entries = (SEntry*)GetAllocator().Allocate(BytesToAllocate);
             for (uint32_t Pos = 0; Pos < _NumEntries; ++Pos)
             {
                 _Entries[Pos]._Hash = 0;
@@ -550,7 +563,7 @@ protected:
                     PrevEntry._KeyValue.~KeyValueType();
                 }
             }
-            _Allocator.Deallocate(PrevEntries);
+            GetAllocator().Deallocate(PrevEntries);
         }
     }
 
@@ -558,8 +571,16 @@ protected:
     uint32_t _NumEntries{};   // How many entries we have allocated in total
     uint32_t _NumOccupied{};  // How many entries are actually occupied
 
-    /// How to allocate the memory
-    /// This allocator can be 0 in size
-    AllocatorType _Allocator;
+private:
+    // Access to the allocator base subobject.
+    const AllocatorType& GetAllocator() const
+    {
+        return *this;
+    }
+    
+    AllocatorType& GetMutableAllocatorRef()
+    {
+        return *this;
+    }
 };
 }

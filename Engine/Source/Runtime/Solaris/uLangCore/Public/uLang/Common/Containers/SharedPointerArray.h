@@ -1040,7 +1040,7 @@ public:
     {
     public:
         Iterator() : _Item(nullptr) {} //-V730
-        Iterator(ElementType * const * Item, const typename InElementAllocatorType::RawAllocatorType & Allocator) : _Item(Item) { Ptr()._Allocator = Allocator; } //-V730
+        Iterator(ElementType * const * Item, const typename InElementAllocatorType::RawAllocatorType & Allocator) : _Item(Item) { Ptr().GetMutableAllocatorRef() = Allocator; } //-V730
         ~Iterator() = default;
         const PointerType& operator*() const { ULANG_ASSERT(_Item); Ptr()._Object = *_Item; Ptr().EnableRelease(); return Ptr(); }
         const ElementType* operator->() const { ULANG_ASSERT(_Item); return *_Item; }

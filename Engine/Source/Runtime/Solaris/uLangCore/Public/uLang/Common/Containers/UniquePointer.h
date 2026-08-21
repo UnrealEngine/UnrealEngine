@@ -10,22 +10,25 @@ namespace uLang
 
 template<class ObjectType, bool AllowNull, class AllocatorType, typename... AllocatorArgsType> class TUPtrArrayG;
 
+/// The allocator is held as a private base rather than a member so that stateless allocators
+/// (e.g. CHeapRawAllocator) are folded away by the empty base optimization,
+/// while stateful ones (CInstancedRawAllocator) still travel with the pointer.
 template <typename ObjectType, bool AllowNull, class AllocatorType, typename... AllocatorArgsType>
-class TUPtrG
+class TUPtrG : private AllocatorType
 {
 public:
 
     // Construction
 
-    TUPtrG(NullPtrType NullPtr = nullptr) : _Object(nullptr), _Allocator(DefaultInit) { static_assert(AllowNull, "Cannot default construct a unique reference, as it is not allowed to be null."); }
-    TUPtrG(TUPtrG && Other) : _Object(Other._Object), _Allocator(Other._Allocator) { Other._Object = nullptr; } // Note: We null here even when AllowNull==false since 99% likely will be destructed immediately after anyway
+    TUPtrG(NullPtrType NullPtr = nullptr) : AllocatorType(DefaultInit), _Object(nullptr) { static_assert(AllowNull, "Cannot default construct a unique reference, as it is not allowed to be null."); }
+    TUPtrG(TUPtrG && Other) : AllocatorType(Other.GetAllocator()), _Object(Other._Object) { Other._Object = nullptr; } // Note: We null here even when AllowNull==false since 99% likely will be destructed immediately after anyway
     template<class OtherObjectType, bool OtherAllowNull>
     requires (std::is_convertible_v<OtherObjectType*, ObjectType*> && (AllowNull || !OtherAllowNull))
-    TUPtrG(TUPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> && Other) : _Object(Other._Object), _Allocator(Other._Allocator) { Other._Object = nullptr; } // Note: We null here even when AllowNull==false since 99% likely will be destructed immediately after anyway
+    TUPtrG(TUPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> && Other) : AllocatorType(Other.GetAllocator()), _Object(Other._Object) { Other._Object = nullptr; } // Note: We null here even when AllowNull==false since 99% likely will be destructed immediately after anyway
     ~TUPtrG() { if (_Object) Release(); }
 
     template<typename... CtorArgsType>
-    TUPtrG& SetNew(CtorArgsType&&... CtorArgs) { if (_Object) { Release(); } _Object = new(_Allocator) ObjectType(uLang::ForwardArg<CtorArgsType>(CtorArgs)...); return *this; }
+    TUPtrG& SetNew(CtorArgsType&&... CtorArgs) { if (_Object) { Release(); } _Object = new(GetAllocator()) ObjectType(uLang::ForwardArg<CtorArgsType>(CtorArgs)...); return *this; }
     template<typename... CtorArgsType>
     static TUPtrG New(AllocatorArgsType&&... AllocatorArgs, CtorArgsType&&... CtorArgs) { AllocatorType Allocator(AllocatorArgs...); ObjectType * Object = new(Allocator) ObjectType(uLang::ForwardArg<CtorArgsType>(CtorArgs)...); return TUPtrG(Object, uLang::Move(Allocator)); }
 
@@ -50,7 +53,7 @@ public:
     ObjectType &          operator*() const { return *_Object; }
     ObjectType *          operator->() const { return _Object; }
     ObjectType *          Get() const { return _Object; }
-    const AllocatorType & GetAllocator() const { return _Allocator; }
+    const AllocatorType & GetAllocator() const { return *this; }
     void                  Reset() { if (_Object) { Release(); _Object = nullptr; } }
 
     TUPtrG<ObjectType, false, AllocatorType, AllocatorArgsType...>& AsRef() &
@@ -114,8 +117,8 @@ private:
     template<class OtherObjectType, bool OtherAllowNull, class OtherAllocatorType, typename... OtherAllocatorArgsType> friend class TUPtrArrayG;
 
     TUPtrG(ObjectType * Object, const AllocatorType & Allocator)
-        : _Object(Object)
-        , _Allocator(Allocator)
+        : AllocatorType(Allocator)
+        , _Object(Object)
     {
     }
 
@@ -128,7 +131,7 @@ private:
         }
 
         _Object = Other._Object;
-        _Allocator = Other._Allocator;
+        GetMutableAllocatorRef() = Other.GetAllocator();
         Other._Object = nullptr;
 
         return *this;
@@ -138,15 +141,14 @@ private:
     void Release()
     {
         _Object->~ObjectType();
-        _Allocator.Deallocate(_Object);
+        GetAllocator().Deallocate(_Object);
     }
 
     /// Pointer to original object
     ObjectType* _Object;
 
-    /// How to deallocate the object
-    /// This allocator can be 0 in size
-    AllocatorType _Allocator;
+private:
+    AllocatorType& GetMutableAllocatorRef() { return *this; }
 };
 
 /// Unique pointer that allocates object on the heap

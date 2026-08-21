@@ -66,27 +66,30 @@ private:
  * Reference() & Dereference()] and acts just like a regular pointer except that
  * it automatically references and dereferences the object as needed.
  * The AllocatorType must provide the methods void * Allocate(size_t) and void Deallocate(void *)
+ * The allocator is held as a private base rather than a member so that stateless allocators
+ * (e.g. CHeapRawAllocator) are folded away by the empty base optimization,
+ * while stateful ones (CInstancedRawAllocator) still travel with the pointer.
  */
 template<class ObjectType, bool AllowNull, class AllocatorType, typename... AllocatorArgsType>
-class AUTORTFM_INFER TSPtrG
+class AUTORTFM_INFER TSPtrG : private AllocatorType
 {
 public:
 
     // Construction
 
-    TSPtrG(NullPtrType NullPtr = nullptr) : _Object(nullptr), _Allocator(DefaultInit), _ReleaseFunc(nullptr) { static_assert(AllowNull, "Cannot default construct a shared reference, as it is not allowed to be null."); }
-    TSPtrG(const TSPtrG & Other) : _Object(Other._Object), _Allocator(Other._Allocator) { EnableRelease(); if (Other._Object) { Other._Object->Reference(); } }
+    TSPtrG(NullPtrType NullPtr = nullptr) : AllocatorType(DefaultInit), _Object(nullptr), _ReleaseFunc(nullptr) { static_assert(AllowNull, "Cannot default construct a shared reference, as it is not allowed to be null."); }
+    TSPtrG(const TSPtrG & Other) : AllocatorType(Other.GetAllocator()), _Object(Other._Object) { EnableRelease(); if (Other._Object) { Other._Object->Reference(); } }
     template<class OtherObjectType, bool OtherAllowNull>
     requires (std::is_convertible_v<OtherObjectType*, ObjectType*> && (AllowNull || !OtherAllowNull))
-    TSPtrG(const TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & Other) : _Object(Other._Object), _Allocator(Other._Allocator) { EnableRelease(); if (Other._Object) { Other._Object->Reference(); } }
-    TSPtrG(TSPtrG && Other) : _Object(Other._Object), _Allocator(Other._Allocator) { EnableRelease(); Other._Object = nullptr; } // Note: We null here even when OtherAllowNull==false since 99% likely will be destructed immediately after anyway
+    TSPtrG(const TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & Other) : AllocatorType(Other.GetAllocator()), _Object(Other._Object) { EnableRelease(); if (Other._Object) { Other._Object->Reference(); } }
+    TSPtrG(TSPtrG && Other) : AllocatorType(Other.GetAllocator()), _Object(Other._Object) { EnableRelease(); Other._Object = nullptr; } // Note: We null here even when OtherAllowNull==false since 99% likely will be destructed immediately after anyway
     template<class OtherObjectType, bool OtherAllowNull>
     requires (std::is_convertible_v<OtherObjectType*, ObjectType*> && (AllowNull || !OtherAllowNull))
-    TSPtrG(TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> && Other) : _Object(Other._Object), _Allocator(Other._Allocator) { EnableRelease(); Other._Object = nullptr; } // Note: We null here even when OtherAllowNull==false since 99% likely will be destructed immediately after anyway 
+    TSPtrG(TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> && Other) : AllocatorType(Other.GetAllocator()), _Object(Other._Object) { EnableRelease(); Other._Object = nullptr; } // Note: We null here even when OtherAllowNull==false since 99% likely will be destructed immediately after anyway
     ~TSPtrG() { if (_Object) Release(); }
 
     template<typename... CtorArgsType>
-    TSPtrG& SetNew(CtorArgsType&&... CtorArgs) { EnableRelease(); if (_Object) { Release(); } ObjectType * Object = new(_Allocator) ObjectType(uLang::ForwardArg<CtorArgsType>(CtorArgs)...); ULANG_ASSERT(Object); Object->Reference(); _Object = Object; return *this; }
+    TSPtrG& SetNew(CtorArgsType&&... CtorArgs) { EnableRelease(); if (_Object) { Release(); } ObjectType * Object = new(GetAllocator()) ObjectType(uLang::ForwardArg<CtorArgsType>(CtorArgs)...); ULANG_ASSERT(Object); Object->Reference(); _Object = Object; return *this; }
     template<typename... CtorArgsType>
     static TSPtrG New(AllocatorArgsType&&... AllocatorArgs, CtorArgsType&&... CtorArgs) { AllocatorType Allocator(AllocatorArgs...); ObjectType* Object = new(Allocator) ObjectType(uLang::ForwardArg<CtorArgsType>(CtorArgs)...); ULANG_ASSERT(Object); return TSPtrG(Object, uLang::Move(Allocator)); }
 
@@ -108,7 +111,7 @@ public:
     ObjectType &          operator*() const { ULANG_ASSERT(_Object); return *_Object; }
     ObjectType *          operator->() const { ULANG_ASSERT(AllowNull || _Object); return _Object; }
     ObjectType *          Get() const { ULANG_ASSERT(AllowNull || _Object); return _Object; }
-    const AllocatorType & GetAllocator() const { return _Allocator; }
+    const AllocatorType & GetAllocator() const { return *this; }
     void                  Reset() { if (_Object) { Release(); _Object = nullptr; } }
 
     TSPtrG<ObjectType, false, AllocatorType, AllocatorArgsType...>& AsRef()&
@@ -183,8 +186,8 @@ public:
     }
 
     TSPtrG(ObjectType& Object, const AllocatorType& Allocator)
-        : _Object(&Object)
-        , _Allocator(Allocator)
+        : AllocatorType(Allocator)
+        , _Object(&Object)
         , _ReleaseFunc(nullptr)
     {
         Object.Reference();
@@ -197,8 +200,8 @@ protected:
     friend class CSharedMix;
 
     TSPtrG(ObjectType* Object, const AllocatorType& Allocator)
-        : _Object(Object)
-        , _Allocator(Allocator)
+        : AllocatorType(Allocator)
+        , _Object(Object)
         , _ReleaseFunc(nullptr)
     {
         if (Object)
@@ -229,7 +232,7 @@ protected:
             }
 
             _Object = Other._Object;
-            _Allocator = Other._Allocator;
+            GetMutableAllocatorRef() = Other.GetAllocator();
         }
 
         return *this;
@@ -246,7 +249,7 @@ protected:
         }
 
         _Object = Other._Object;
-        _Allocator = Other._Allocator;
+        GetMutableAllocatorRef() = Other.GetAllocator();
         Other._Object = nullptr;
 
         return *this;
@@ -270,22 +273,25 @@ protected:
     void Release()
     {
         // Call the function set by EnableRelease() above
-        (_ReleaseFunc)(_Object, _Allocator);
+        (_ReleaseFunc)(_Object, GetAllocator());
     }
 
     /// Pointer to original object
     ObjectType * _Object;
 
-    /// How to deallocate the object
-    /// This allocator can be 0 in size
-    AllocatorType _Allocator;
-
     /// Indirection to keep knowledge about ObjectType out of default constructor and destructor
     /// so that TSPtrG can be forward declared with an incomplete ObjectType argument
-    /// The price we pay is 8 more bytes of memory, indirect function call on each release, 
+    /// The price we pay is 8 more bytes of memory, indirect function call on each release,
     /// and that we have to (re-)initialize this function pointer in all methods that can set the pointer to something non-null
     using ReleaseFuncType = void(*)(ObjectType *, const AllocatorType &);
     ReleaseFuncType _ReleaseFunc;
+
+ private:
+    // Access to the allocator base subobject
+    AllocatorType& GetMutableAllocatorRef()
+    {
+        return *this;
+    }
 };
 
 template<class ObjectType>
