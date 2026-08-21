@@ -8,6 +8,7 @@
 #include "Layout/Margin.h"
 #include "Layout/Visibility.h"
 #include "Misc/NotifyHook.h"
+#include "Misc/ScopedSlowTask.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SWidget.h"
 #include "Widgets/SCompoundWidget.h"
@@ -268,6 +269,11 @@ protected:
 
 	void PopulateCultureList()
 	{
+		// Culture data is no longer pre-loaded at boot, so populating this list forces the on-demand load of every culture
+		// (many small file reads); a delayed dialog only surfaces if that first-open cost is actually large.
+		FScopedSlowTask SlowTask(0.0f, LOCTEXT("PopulateCultureList", "Loading culture data..."));
+		SlowTask.MakeDialogDelayed(0.5f);
+
 		switch(FilterCulturesChoice)
 		{
 		case EFilterCulturesChoices::AllAvailableCultures:

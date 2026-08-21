@@ -11,6 +11,7 @@
 #include "Layout/Children.h"
 #include "Misc/Attribute.h"
 #include "Misc/CString.h"
+#include "Misc/ScopedSlowTask.h"
 #include "SlotBase.h"
 #include "Styling/SlateColor.h"
 #include "Templates/Function.h"
@@ -175,8 +176,14 @@ void SCulturePicker::BuildStockEntries()
 	TMap<FString, TSharedPtr<FCultureEntry>> AllStockCultureEntries;
 	AllStockCultureEntries.Reserve(StockCultureNames.Num());
 
+	// With culture data no longer pre-loaded at boot, the first GetCulture per name loads it here (many small file reads);
+	// a delayed dialog only surfaces if that first-open cost is actually large.
+	FScopedSlowTask SlowTask(static_cast<float>(StockCultureNames.Num()), LOCTEXT("BuildStockEntries", "Loading culture data..."));
+	SlowTask.MakeDialogDelayed(0.5f);
+
 	for (const FString& CultureName : StockCultureNames)
 	{
+		SlowTask.EnterProgressFrame();
 		const FCulturePtr Culture = FInternationalization::Get().GetCulture(CultureName);
 		if (Culture.IsValid())
 		{

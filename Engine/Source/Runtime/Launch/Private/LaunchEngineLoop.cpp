@@ -1718,6 +1718,12 @@ static void GenerateShaderHeaders()
 DECLARE_CYCLE_STAT(TEXT("FEngineLoop::PreInitPreStartupScreen.AfterStats"), STAT_FEngineLoop_PreInitPreStartupScreen_AfterStats, STATGROUP_LoadTime);
 DECLARE_CYCLE_STAT(TEXT("FEngineLoop::PreInitPostStartupScreen.AfterStats"), STAT_FEngineLoop_PreInitPostStartupScreen_AfterStats, STATGROUP_LoadTime);
 
+static bool GPreloadAllCultureData = false;
+static FAutoConsoleVariableRef CVarPreloadAllCultureData(
+	TEXT("Localization.PreloadAllCultureData"),
+	GPreloadAllCultureData,
+	TEXT("Pre-load every available culture's resource data on editor/commandlet boot (many small synchronous file reads) instead of on first use. Disabling moves the cost to the first UI that enumerates all cultures."));
+
 int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 {
 	ON_SCOPE_EXIT { FBootProfiling::OnPreInitPreStartupScreenComplete(); };
@@ -3143,7 +3149,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		FSlateApplication::InitializeCoreStyle();
 	}
 
-	if (GIsEditor)
+	if (GIsEditor && GPreloadAllCultureData)
 	{
 		// The editor makes use of all cultures in its UI, so pre-load the resource data now to avoid a hitch later
 		FInternationalization::Get().LoadAllCultureData();
