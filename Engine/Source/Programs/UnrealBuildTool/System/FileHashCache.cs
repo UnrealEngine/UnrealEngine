@@ -221,8 +221,8 @@ namespace UnrealBuildTool
 						continue;
 					}
 
-					List<KeyValuePair<FileItem, FileEntry>> files = new(partition.Files);
-					files.Sort(static (a, b) => a.Key.Location.CompareTo(b.Key.Location));
+					KeyValuePair<FileItem, FileEntry>[] files = partition.Files.ToArray();
+					Array.Sort(files, static (a, b) => a.Key.Location.CompareTo(b.Key.Location));
 
 					try
 					{
@@ -230,7 +230,7 @@ namespace UnrealBuildTool
 						using FileStream stream = File.Open(partition.Location.FullName, FileMode.Create, FileAccess.Write, FileShare.Read);
 						using BinaryWriter writer = new(stream, Encoding.Default, leaveOpen: false);
 						writer.Write(Partition.CurrentVersion);
-						writer.Write(partition.Files.Count);
+						writer.Write(files.Length);
 
 						string lastFullName = String.Empty;
 
