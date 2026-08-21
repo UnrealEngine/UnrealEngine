@@ -102,6 +102,18 @@ public class MemoryBuildStore : IBuildStore
 		await Task.CompletedTask;
 	}
 
+	public Task DeleteBuildPartsAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId)
+	{
+		string key = BuildKey(ns, bucket, buildId);
+
+		if (_builds.TryGetValue(key, out MemoryBuildRecord? value))
+		{
+			value.BuildParts.Clear();
+		}
+
+		return Task.CompletedTask;
+	}
+
 	public Task PutBuildAppendixAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, string appendixName, uint ttl)
 	{
 		string key = BuildKey(ns, bucket, buildId);

@@ -170,6 +170,22 @@ namespace Jupiter.Controllers
 
 			try
 			{
+				// we do not use GetBuildWithRetriesAsync here as the build is not expected to exist, retrying would add its delays to every build creation
+				BuildRecord? existingBuild = await _buildStore.GetBuildAsync(ns, bucket, buildId);
+				if (existingBuild != null)
+				{
+					if (existingBuild.IsFinalized)
+					{
+						// a finalized build is read only, we must not replace it with a new build object
+						return Problem($"Build {buildId} in bucket {bucket} is already finalized - it is read only.", null, (int)HttpStatusCode.Conflict);
+					}
+
+					// posting a build that exists but was never finalized means the previous upload failed and is being retried,
+					// the parts of that attempt are not part of the new build so we drop them - a stale part would otherwise block the build from ever finalizing
+					_logger.LogInformation("Build {BuildId} in {Namespace}.{Bucket} was posted again while not finalized, dropping the build parts of the previous upload attempt.", buildId, ns, bucket);
+					await _buildStore.DeleteBuildPartsAsync(ns, bucket, buildId);
+				}
+
 				await _buildStore.PutBuildAsync(ns, bucket, buildId, mutatedObject, ttl);
 			}
 			catch (RemoteServiceException e)

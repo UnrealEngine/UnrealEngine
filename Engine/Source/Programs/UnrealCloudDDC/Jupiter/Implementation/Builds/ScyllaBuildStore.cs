@@ -179,6 +179,20 @@ public class ScyllaBuildStore : IBuildStore
 		}
 	}
 
+	public async Task DeleteBuildPartsAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId)
+	{
+		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.delete_build_parts");
+
+		try
+		{
+			await _mapper.DeleteAsync<ScyllaBuildPartEntry>("WHERE namespace = ? AND bucket_id = ? AND build_id = ?", ns.ToString(), bucket.ToString(), buildId.ToByteArray());
+		}
+		catch (Exception e) when (e is QueryExecutionException or TimeoutException)
+		{
+			throw new RemoteServiceException("Error communicating with Scylla", e);
+		}
+	}
+
 	public async Task PutBuildAppendixAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, string appendixName, uint ttl)
 	{
 		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.put_build_appendix");

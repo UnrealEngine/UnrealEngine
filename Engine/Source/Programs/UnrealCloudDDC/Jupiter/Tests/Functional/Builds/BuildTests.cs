@@ -3348,6 +3348,149 @@ namespace Jupiter.FunctionalTests.Builds
 			}
 		}
 
+		/// <summary>
+		/// posting a build id that has already been finalized is rejected, a finalized build is read only
+		/// </summary>
+		[TestMethod]
+		public async Task PutBuildOverFinalizedBuildAsync()
+		{
+			CbObjectId buildId = CbObjectId.NewObjectId();
+
+			// this is the part id used by UploadSampleBuildAsync
+			CbObjectId partId = CbObjectId.Parse("d12ac1ba0000000150aca240");
+
+			await UploadSampleBuildAsync(buildId);
+
+			// finish the build upload, making the build read only
+			{
+				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/finalize", UriKind.Relative), null);
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
+			}
+
+			// posting the same build id again is rejected rather than replacing the finalized build
+			{
+				using HttpContent requestContent = new ByteArrayContent(GetSampleBuildObject().GetView().ToArray());
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.json", UriKind.Relative), requestContent);
+				Assert.AreEqual(HttpStatusCode.Conflict, result.StatusCode);
+			}
+
+			// the build is untouched, it is still finalized and still has its part
+			{
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.uecb", UriKind.Relative));
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
+
+				CbObject o = new CbObject(await result.Content.ReadAsByteArrayAsync());
+				Assert.AreEqual(true, o["isFinalized"].AsBool());
+
+				CbObject parts = o["parts"].AsObject();
+				Assert.AreEqual(1, parts.Count());
+				Assert.AreEqual(partId, parts.First().AsObjectId());
+			}
+
+			{
+				using HttpResponseMessage result = await _httpClient!.DeleteAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}", UriKind.Relative));
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
+			}
+		}
+
+		/// <summary>
+		/// posting a build id that exists but was never finalized drops the parts of the failed upload attempt
+		/// </summary>
+		[TestMethod]
+		public async Task PutBuildOverUnfinalizedBuildAsync()
+		{
+			CbObject sampleBuild = GetSampleBuildObject();
+			CbObject sampleBuildPartObject = GetSampleBuildPartObject();
+			CbObjectId buildId = CbObjectId.NewObjectId();
+
+			// we hardcode the part ids so that we always overwrite them, thus we do not need to cleanup the db between runs of the test
+			// the part of the upload that fails, none of its blobs are uploaded so its ref is never finalized
+			CbObjectId abandonedPartId = CbObjectId.Parse("d12ac1ba0000000150aca241");
+			// the part uploaded by the retry
+			CbObjectId retriedPartId = CbObjectId.Parse("d12ac1ba0000000150aca242");
+
+			// register the build
+			{
+				using HttpContent requestContent = new ByteArrayContent(sampleBuild.GetView().ToArray());
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.json", UriKind.Relative), requestContent);
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
+			}
+
+			// upload a part but none of the blobs it references, emulating an upload that failed part way through
+			{
+				using HttpContent requestContent = new ByteArrayContent(sampleBuildPartObject.GetView().ToArray());
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{abandonedPartId}/abandonedPart.json", UriKind.Relative), requestContent);
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
+				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
+
+				// all files should be missing
+				Assert.AreEqual(3, response.Needs.Length);
+			}
+
+			// the client retries by posting the same build id again, which drops the part of the failed attempt
+			{
+				using HttpContent requestContent = new ByteArrayContent(sampleBuild.GetView().ToArray());
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.json", UriKind.Relative), requestContent);
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
+			}
+
+			// upload the part again, this time completing the upload
+			{
+				using HttpContent requestContent = new ByteArrayContent(sampleBuildPartObject.GetView().ToArray());
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{retriedPartId}/retriedPart.json", UriKind.Relative), requestContent);
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
+			}
+
+			await UploadSampleBuildBlobsAsync(buildId);
+
+			{
+				using HttpContent requestContent = new ByteArrayContent(sampleBuildPartObject.GetView().ToArray());
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{retriedPartId}/retriedPart.json", UriKind.Relative), requestContent);
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
+				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
+
+				// all files are now present
+				Assert.AreEqual(0, response.Needs.Length);
+			}
+
+			// the never finalized part of the first attempt is gone, so the build can be finalized
+			{
+				using HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/finalize", UriKind.Relative), null);
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
+			}
+
+			// only the part of the retried upload is listed on the build
+			{
+				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.uecb", UriKind.Relative));
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
+
+				CbObject o = new CbObject(await result.Content.ReadAsByteArrayAsync());
+				CbObject parts = o["parts"].AsObject();
+
+				Assert.AreEqual(1, parts.Count());
+				CbField part = parts.First();
+				Assert.AreEqual("retriedPart", part.Name.ToString());
+				Assert.AreEqual(retriedPartId, part.AsObjectId());
+			}
+
+			{
+				using HttpResponseMessage result = await _httpClient!.DeleteAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}", UriKind.Relative));
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
+			}
+		}
+
 		private async Task UploadSampleBuildAsync(CbObjectId buildId)
 		{
 			CbObject sampleBuild = GetSampleBuildObject();
@@ -3379,6 +3522,27 @@ namespace Jupiter.FunctionalTests.Builds
 				Assert.AreEqual(3, response.Needs.Length);
 			}
 
+			await UploadSampleBuildBlobsAsync(buildId);
+
+			// verify that all files in the part is uploaded
+			{
+				using HttpContent requestContent = new ByteArrayContent(sampleBuildPartObject.GetView().ToArray());
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/{partName}.json", UriKind.Relative), requestContent);
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
+				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
+
+				// all parts are now present
+				Assert.AreEqual(0, response.Needs.Length);
+			}
+		}
+
+		/// <summary>
+		/// uploads every blob and block referenced by the sample build part
+		/// </summary>
+		private async Task UploadSampleBuildBlobsAsync(CbObjectId buildId)
+		{
 			// upload each blob
 			{
 				using HttpContent requestContent = new ByteArrayContent(_looseFileContents);
@@ -3415,20 +3579,8 @@ namespace Jupiter.FunctionalTests.Builds
 				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/blocks/{_block0Hash}/metadata", UriKind.Relative), requestContent);
 				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
-
-			// verify that all files in the part is uploaded
-			{
-				using HttpContent requestContent = new ByteArrayContent(sampleBuildPartObject.GetView().ToArray());
-				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
-
-				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/parts/{objectId}/{partName}.json", UriKind.Relative), requestContent);
-				await result.EnsureSuccessStatusCodeWithMessageAsync();
-				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
-
-				// all parts are now present
-				Assert.AreEqual(0, response.Needs.Length);
-			}
 		}
+
 		private static CbObject GetBlockBuildObject(string name, string branch)
 		{
 			CbWriter writer = new CbWriter();
