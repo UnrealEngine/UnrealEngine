@@ -5,6 +5,7 @@
 #if WITH_TESTS
 
 #include "Misc/StringBuilder.h"
+#include "Misc/LowLevelTestAdapter.h"
 #include "Tests/TestHarnessAdapter.h"
 
 namespace UE
@@ -86,6 +87,7 @@ TEST_CASE_NAMED(FPropertyPathNameTest, "CoreUObject::PropertyPathName", "[Core][
 
 		CHECK(PathName.GetSegmentCount() == 3);
 		CHECK(TEXTVIEW("TestArray[7] (ArrayProperty(StructProperty(TestType))) -> Position (StructProperty(IntVector)) -> X (IntProperty)").Equals(WriteToString<128>(PathName)));
+		CHECK_EQUALS_SENSITIVE(TEXT("Expected path names to match identically"), TEXTVIEW("TestArray[7] (ArrayProperty(StructProperty(TestType))) -> Position (StructProperty(IntVector)) -> X (IntProperty)"), WriteToString<128>(PathName).ToString());
 	}
 
 	SECTION("SetType/SetIndex")
