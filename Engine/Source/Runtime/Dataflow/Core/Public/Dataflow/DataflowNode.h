@@ -237,6 +237,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 ArchiveState IsLoading. */
 	virtual void PostSerialize(const FArchive& Ar) {}
 
+	/** Override to (de)serialize node state that does not survive UScriptStruct text export (e.g. FManagedArrayCollection). Called during clipboard copy/paste after the tagged-property text pass; base implementation is a no-op. */
+	virtual void SerializeCopyPasteExtras(FArchive& Ar) {}
+
 	/** Override this method to provide custom reconnections when a node inputs has been deprecated and removed. */
 	virtual FDataflowInput* RedirectSerializedInput(const FName& MissingInputName) { return nullptr; }
 	/** Override this method to provide custom reconnections when a node outputs has been deprecated and removed. */

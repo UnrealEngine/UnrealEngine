@@ -100,6 +100,9 @@ struct FDataflowToolNode : public FDataflowNode
 
 	UE_API virtual bool IsA(FName InType) const override;
 
+	/** Copy/paste-time payload for state that has no text serializer (the FManagedArrayCollection inside each snapshot). */
+	UE_API virtual void SerializeCopyPasteExtras(FArchive& Ar) override;
+
 public:
 	UE_API TConstArrayView<FDataflowToolNodeSnapshot> GetSnapshots(const UE::Dataflow::FContext& Context) const;
 	UE_API const FDataflowToolNodeSnapshot* GetActiveSnapshot(const UE::Dataflow::FContext& Context) const;

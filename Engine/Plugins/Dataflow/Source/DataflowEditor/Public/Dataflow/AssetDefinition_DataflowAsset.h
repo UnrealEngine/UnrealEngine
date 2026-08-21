@@ -96,6 +96,13 @@ struct FDataflowNodeData
 
 	UPROPERTY()
 	FVector2D Position = FVector2D::ZeroVector;
+
+	/** Optional extras payload 
+	* Nodes can provide a binary payload for properties that may not be text serializable
+	* This binary payload is then compressed and based64 encoded and with the rest of the node text serialized properties
+	*/
+	UPROPERTY()
+	FString ExtrasBase64;
 };
 
 USTRUCT()
