@@ -202,7 +202,7 @@ public:
 	 *
 	 * @return	the path name of the UObject represented by the resource at ImportIndex
 	 */
-	COREUOBJECT_API FString GetImportPathName(int32 ImportIndex);
+	COREUOBJECT_API FString GetImportPathName(int32 ImportIndex) const;
 	/**
 	 * Return the path name of the UObject represented by the specified import.
 	 * (can be used with StaticFindObject)
@@ -211,7 +211,7 @@ public:
 	 *
 	 * @return	the path name of the UObject represented by the resource at PackageIndex, or the empty string if this isn't an import
 	 */
-	FString GetImportPathName(FPackageIndex PackageIndex)
+	FString GetImportPathName(FPackageIndex PackageIndex) const
 	{
 		if (PackageIndex.IsImport())
 		{
@@ -230,7 +230,7 @@ public:
 	 *
 	 * @return	the path name of the UObject represented by the resource at ExportIndex
 	 */
-	COREUOBJECT_API FString GetExportPathName(const FString& RootPackagePath, int32 ExportIndex, bool bResolveForcedExports = false);
+	COREUOBJECT_API FString GetExportPathName(const FString& RootPackagePath, int32 ExportIndex, bool bResolveForcedExports = false) const;
 
 	/**
 	 * Return the full name of the UObject represented by the specified import.
@@ -324,7 +324,7 @@ public:
 	 * @param PackageIndex		PackageIndex that represents the export index
 	 * @return Class name of the export at specified PackageIndex if the PackageIndex represents an export. Otherwise NAME_None
 	 */
-	FName GetExportClassName(FPackageIndex PackageIndex)
+	FName GetExportClassName(FPackageIndex PackageIndex) const
 	{
 		if (PackageIndex.IsExport())
 		{
@@ -337,7 +337,7 @@ public:
 	 * @param ImportIdx			Import index
 	 * @return Class name of the import at specified index
 	 */
-	FName GetImportClassName(int32 ImportIdx)
+	FName GetImportClassName(int32 ImportIdx) const
 	{
 		return ImportMap[ImportIdx].ClassName;
 	}
@@ -346,7 +346,7 @@ public:
 	 * @param ImportIdx			Import PackageIndex
 	 * @return Class name of the import at specified PackageIndex if the PackageIndex represents an import. Otherwise NAME_None
 	 */
-	FName GetImportClassName(FPackageIndex PackageIndex)
+	FName GetImportClassName(FPackageIndex PackageIndex) const
 	{
 		if (PackageIndex.IsImport())
 		{
@@ -360,7 +360,7 @@ public:
 	 * @param PackageIndex		PackageIndex for the entry in the linker tables (import or export)
 	 * @return Class name of the export at specified PackageIndex if the PackageIndex is non-null. Otherwise NAME_None
 	 */
-	FName GetClassName(FPackageIndex PackageIndex)
+	FName GetClassName(FPackageIndex PackageIndex) const
 	{
 		if (PackageIndex.IsImport())
 		{
@@ -463,7 +463,7 @@ public:
 	 *
 	 * @return	the path name of the UObject represented by the resource at ExportIndex
 	 */
-	COREUOBJECT_API FString GetExportPathName(int32 ExportIndex, const TCHAR* FakeRoot = nullptr, bool bResolveForcedExports = false);
+	COREUOBJECT_API FString GetExportPathName(int32 ExportIndex, const TCHAR* FakeRoot = nullptr, bool bResolveForcedExports = false) const;
 
 	/**
 	 * Return the path name of the UObject represented by the specified export.
@@ -476,7 +476,7 @@ public:
 	 *
 	 * @return	the path name of the UObject represented by the resource at PackageIndex, or the empty string if this isn't an export
 	 */
-	FString GetExportPathName(FPackageIndex PackageIndex, const TCHAR* FakeRoot = nullptr, bool bResolveForcedExports = false)
+	FString GetExportPathName(FPackageIndex PackageIndex, const TCHAR* FakeRoot = nullptr, bool bResolveForcedExports = false) const
 	{
 		if (PackageIndex.IsExport())
 		{
@@ -493,7 +493,7 @@ public:
 	 *
 	 * @return	the path name of the UObject represented by the resource at PackageIndex, or the empty string if this is null
 	 */
-	FString GetPathName(FPackageIndex PackageIndex)
+	FString GetPathName(FPackageIndex PackageIndex) const
 	{
 		if (PackageIndex.IsImport())
 		{

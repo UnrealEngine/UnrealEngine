@@ -212,7 +212,7 @@ void FLinker::Serialize( FArchive& Ar )
  *
  * @return	the path name of the UObject represented by the resource at ImportIndex
  */
-FString FLinkerTables::GetImportPathName(int32 ImportIndex)
+FString FLinkerTables::GetImportPathName(int32 ImportIndex) const
 {
 	FString Result;
 	for (FPackageIndex LinkerIndex = FPackageIndex::FromImport(ImportIndex); !LinkerIndex.IsNull();)
@@ -256,7 +256,7 @@ FString FLinkerTables::GetImportPathName(int32 ImportIndex)
  *
  * @return	the path name of the UObject represented by the resource at ExportIndex
  */
-FString FLinkerTables::GetExportPathName(const FString& RootPackagePath, int32 ExportIndex, bool bResolveForcedExports/*=false*/)
+FString FLinkerTables::GetExportPathName(const FString& RootPackagePath, int32 ExportIndex, bool bResolveForcedExports/*=false*/) const
 {
 	TStringBuilder<64> Result;
 
@@ -383,7 +383,7 @@ bool FLinkerTables::AnyExportShareOuterWithImport(int32 ImportIndex) const
 	return false;
 }
 
-FString FLinker::GetExportPathName(int32 ExportIndex, const TCHAR* FakeRoot /*= nullptr*/, bool bResolveForcedExports/*=false*/)
+FString FLinker::GetExportPathName(int32 ExportIndex, const TCHAR* FakeRoot /*= nullptr*/, bool bResolveForcedExports/*=false*/) const
 {	
 	if (FakeRoot)
 	{
