@@ -413,9 +413,6 @@ void UKinematicActorSimulation::OnPreSimulationAdvance(const FMoverTimeStep& Tim
 
 void UKinematicActorSimulation::AdvanceSimulation(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartData, FMoverTickEndData& EndData)
 {
-	USceneComponent* UpdatedComp = MoverComp ? MoverComp->GetUpdatedComponent() : nullptr;
-	UPrimitiveComponent* UpdatedCompAsPrimitive = Cast<UPrimitiveComponent>(UpdatedComp);
-
 	FMoverSimContext SimContext;
 	SimContext.Simulation = this;
 	SimContext.Blackboard = GetRollbackBlackboardSimWrapper();
@@ -423,16 +420,18 @@ void UKinematicActorSimulation::AdvanceSimulation(const FMoverTimeStep& TimeStep
 
 	RollbackBlackboard->BeginSimulationFrame(TimeStep);
 
+	USceneComponent* UpdatedComp = MoverComp ? MoverComp->GetUpdatedComponent() : nullptr;
+
 	// Tick the actual simulation. This is where the proposed moves are queried and executed, affecting change to the moving actor's gameplay state and captured in the output sim state
 	if (IsInGameThread())
 	{
 		// If we're on the game thread, we can make use of a scoped movement update for better perf of multi-step movements.  If not, then we're definitely not moving the component in immediate mode so the scope would have no effect.
 		FScopedMovementUpdate ScopedMovementUpdate(UpdatedComp, EScopedUpdate::DeferredUpdates);
-		ModeFSM->OnSimulationTick(UpdatedComp, UpdatedCompAsPrimitive, Blackboard, SimContext, StartData, TimeStep, OUT EndData);
+		ModeFSM->OnSimulationTick(Blackboard, SimContext, StartData, TimeStep, OUT EndData);
 	}
 	else
 	{
-		ModeFSM->OnSimulationTick(UpdatedComp, UpdatedCompAsPrimitive, Blackboard, SimContext, StartData, TimeStep, OUT EndData);
+		ModeFSM->OnSimulationTick(Blackboard, SimContext, StartData, TimeStep, OUT EndData);
 	}
 
 	const FName MovementModeAfterTick = ModeFSM->GetCurrentModeName();

@@ -210,7 +210,7 @@ void UMovementModeStateMachine::ClearQueuedMode()
 }
 
 
-void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedComponent, UPrimitiveComponent* UpdatedPrimitive, UMoverBlackboard* SimBlackboard, const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FMoverTickEndData& OutputState)
+void UMovementModeStateMachine::OnSimulationTick(UMoverBlackboard* SimBlackboard, const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FMoverTickEndData& OutputState)
 {
 	//GEngine->AddOnScreenDebugMessage(-1, -0.1f, FColor::White, FString::Printf(TEXT("Mode Tick: %s  Queued: %s"), *CurrentModeName.ToString(), *NextModeName.ToString()));
 	FMoverTimeStep SubTimeStep = TimeStep;
@@ -565,7 +565,7 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 void UMovementModeStateMachine::OnSimulationPreRollback(const FMoverSyncState* InvalidSyncState, const FMoverSyncState* SyncState, const FMoverAuxStateContext* InvalidAuxState, const FMoverAuxStateContext* AuxState, const FMoverTimeStep& NewBaseTimeStep)
 {
 	CurrentBaseTimeStep = NewBaseTimeStep;
-	RollbackModifiers(InvalidSyncState, SyncState, InvalidAuxState, AuxState);
+	RollbackModifiers(InvalidSyncState, SyncState, InvalidAuxState, AuxState, NewBaseTimeStep);
 }
 
 void UMovementModeStateMachine::OnSimulationRollback(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState, const FMoverTimeStep& NewBaseTimeStep)
@@ -1010,14 +1010,14 @@ void UMovementModeStateMachine::FlushTagCancellationsToSyncState(FMoverSyncState
 	TagCancellationRequests.Empty();
 }
 
-void UMovementModeStateMachine::RollbackModifiers(const FMoverSyncState* InvalidSyncState, const FMoverSyncState* SyncState, const FMoverAuxStateContext* InvalidAuxState, const FMoverAuxStateContext* AuxState)
+void UMovementModeStateMachine::RollbackModifiers(const FMoverSyncState* InvalidSyncState, const FMoverSyncState* SyncState, const FMoverAuxStateContext* InvalidAuxState, const FMoverAuxStateContext* AuxState, const FMoverTimeStep& RollbackTimeStep)
 {
 	{
 		UE::TRWScopeLock QueueLock(ModifiersQueueLock, SLT_Write);
 		QueuedMovementModifiers.Empty();
 	}
 	
-	if (UMoverComponent* MoverComp = Simulation ? Simulation->GetTypedOuter<UMoverComponent>() : nullptr)
+	if (Simulation)
 	{
 		// This path has no incoming tick context, so build one for the whole rollback rather than per modifier.
 		const FMoverSimContext RollbackSimContext = GetSimContext();
@@ -1040,8 +1040,8 @@ void UMovementModeStateMachine::RollbackModifiers(const FMoverSyncState* Invalid
 		
 			if (!bContainsModifier)
 			{
-				UE_LOGF(LogMover, Verbose, "Modifier(%ls) was started on %ls after a rollback.", *ModifierFromRollbackIt->Get()->ToSimpleString(), *GetNameSafe(MoverComp->GetOwner()));
-				FMovementModifierActivatedParams ActivationParams{ RollbackSimContext, MoverComp->GetLastTimeStep(), *SyncState, *AuxState };
+				UE_LOGF(LogMover, Verbose, "Modifier(%ls) was started on %ls after a rollback.", *ModifierFromRollbackIt->Get()->ToSimpleString(), *GetNameSafe(RollbackSimContext.SimulationOwner));
+				FMovementModifierActivatedParams ActivationParams{ RollbackSimContext, RollbackTimeStep, *SyncState, *AuxState };
 
 				// Modifiers restored from authority carry their own start time through NetSerialize, so only stamp one
 				// when it is missing. Without a start time IsFinished can never retire the modifier.
@@ -1068,8 +1068,8 @@ void UMovementModeStateMachine::RollbackModifiers(const FMoverSyncState* Invalid
 	
 			if (!bContainsModifier)
 			{
-				UE_LOGF(LogMover, Verbose, "Modifier(%ls) was ended on %ls after a rollback.", *ModifierFromCacheIt->Get()->ToSimpleString(), *GetNameSafe(MoverComp->GetOwner()));
-				FMovementModifierDeactivatedParams DeactivationParams{ RollbackSimContext, MoverComp->GetLastTimeStep(), *SyncState, *AuxState };
+				UE_LOGF(LogMover, Verbose, "Modifier(%ls) was ended on %ls after a rollback.", *ModifierFromCacheIt->Get()->ToSimpleString(), *GetNameSafe(RollbackSimContext.SimulationOwner));
+				FMovementModifierDeactivatedParams DeactivationParams{ RollbackSimContext, RollbackTimeStep, *SyncState, *AuxState };
 				ModifierFromCacheIt->Get()->OnDeactivated(DeactivationParams);
 			}
 		}

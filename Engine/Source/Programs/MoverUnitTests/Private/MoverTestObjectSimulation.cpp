@@ -68,8 +68,6 @@ void UMoverTestObjectSimulation::DoSimulationTick(const FMoverTimeStep& InTimeSt
 
 	// Tick the state machine. No scene components in the standalone test path.
 	ModeFSM->OnSimulationTick(
-		/*UpdatedComponent=*/ nullptr,
-		/*UpdatedPrimitive=*/ nullptr,
 		GetBlackboard_Mutable(),
 		SimContext,
 		StartData,
