@@ -11,7 +11,6 @@ public class TakeRecorderSources : ModuleRules
                 "CinematicCamera",
                 "Core",
 				"CoreUObject",
-				"Engine",
 				"InputCore",
 				"LevelSequence",
                 "MovieScene",
@@ -19,7 +18,6 @@ public class TakeRecorderSources : ModuleRules
 				"SerializedRecorderInterface",
                 "Slate",
 				"SlateCore",
-				"TakesCore",
 				"TakeRecorder",
 				"TakeMovieScene"
 			}
@@ -28,9 +26,11 @@ public class TakeRecorderSources : ModuleRules
         PublicDependencyModuleNames.AddRange(
             new string[]
             {
-                "TakeTrackRecorders", 
                 "Core",
-            }
+				"Engine",
+				"TakeTrackRecorders",
+				"TakesCore"
+			}
         );
 
 		if (Target.bBuildEditor == true)

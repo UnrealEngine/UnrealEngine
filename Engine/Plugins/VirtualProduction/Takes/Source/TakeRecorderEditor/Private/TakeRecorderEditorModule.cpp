@@ -19,6 +19,9 @@
 #include "Recorder/TakeRecorder.h"
 #include "Recorder/TakeRecorderSubsystem.h"
 
+#include "TakesCVarSet.h"
+#include "Customization/TakesCVarSetCustomization.h"
+
 #include "WorkspaceMenuStructureModule.h"
 #include "WorkspaceMenuStructure.h"
 #include "Widgets/Input/SButton.h"
@@ -520,6 +523,10 @@ void FTakeRecorderEditorModule::RegisterDetailCustomizations()
 		PropertyEditorModule.RegisterCustomPropertyTypeLayout(FName(TEXT("DirectoryPath")),
 			FOnGetPropertyTypeCustomizationInstance::CreateLambda(&FNamingTokenDirectoryPathStructCustomization::MakeInstance),
 			MakeShared<UE::TakeRecorder::NamingTokens::FDirectoryPathPropertyTypeIdentifier>());
+
+		PropertyEditorModule.RegisterCustomPropertyTypeLayout(
+			FTakesCVarSet::StaticStruct()->GetFName(),
+			FOnGetPropertyTypeCustomizationInstance::CreateStatic(&UE::TakeRecorder::FTakesCVarSetCustomization::MakeInstance));
 	}
 }
 
@@ -532,6 +539,7 @@ void FTakeRecorderEditorModule::UnregisterDetailCustomizations()
 			PropertyEditorModule->UnregisterCustomClassLayout(UTakeRecorderProjectSettings::StaticClass()->GetFName());
 			PropertyEditorModule->UnregisterCustomPropertyTypeLayout(FName(TEXT("DirectoryPath")),
 				MakeShared<UE::TakeRecorder::NamingTokens::FDirectoryPathPropertyTypeIdentifier>());
+			PropertyEditorModule->UnregisterCustomPropertyTypeLayout(FTakesCVarSet::StaticStruct()->GetFName());
 		}
 	}
 }

@@ -127,6 +127,10 @@ public:
 	/** Calls the recording initialization flows on each of the specified sources. */
 	UFUNCTION(BlueprintCallable, Category = "Take Recorder")
 	UE_API void StartRecordingSource(TArray<UTakeRecorderSource*> InSources, const FQualifiedFrameTime& CurrentFrameTime);
+
+	/** Returns if the sources are currently running the recording tick loop. */
+	UFUNCTION(BlueprintPure, Category = "Take Recorder")
+	bool IsRecording() const { return bIsRecording; }
 	
 public:
 
