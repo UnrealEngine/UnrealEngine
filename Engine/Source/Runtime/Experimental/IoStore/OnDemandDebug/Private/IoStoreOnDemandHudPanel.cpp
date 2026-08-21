@@ -7,8 +7,12 @@
 #include "Debug/DebugDrawService.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
+#include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "Math/Box2D.h"
+#include "Misc/App.h"
 #include "Misc/PersistentCVarSettings.h"
 
 namespace UE::IoStore
@@ -470,27 +474,44 @@ static FVector2D ResolveHudBoxPosition(int32 AnchorPos, float ViewWidth, float V
 }
 
 /**
- * Returns the opacity multiplier applied to the whole HUD this frame. While the cursor is over the box the HUD fades
- * to iax.HudHoverOpacityScale so it stops obscuring the UI behind it; otherwise it returns 1 (no fade).
+ * Returns whether a mouse cursor is actually drawn on screen as the mouse should only affect the debug HUD
+ * if it can be seen.
  */
-static float ComputeHudHoverScale(float BoxX, float BoxY, float BoxWidth, float BoxHeight, float DPIScale)
+static bool IsMouseCursorVisible(const UGameViewportClient* GameViewport, const APlayerController* PlayerController)
 {
-	bool bMouseOverHud = false;
-	if (GEngine != nullptr && GEngine->GameViewport != nullptr)
+	const APlayerController* CursorOwner = PlayerController;
+	if (CursorOwner == nullptr && GameViewport->GetGameInstance() != nullptr)
 	{
-		FVector2D MousePosition;
-		if (GEngine->GameViewport->GetMousePosition(MousePosition))
-		{
-			MousePosition /= DPIScale;
-			bMouseOverHud =
-				MousePosition.X >= BoxX && MousePosition.X <= BoxX + BoxWidth &&
-				MousePosition.Y >= BoxY && MousePosition.Y <= BoxY + BoxHeight;
-		}
+		CursorOwner = GameViewport->GetGameInstance()->GetFirstLocalPlayerController();
 	}
 
-	return bMouseOverHud
-		? float(FMath::Clamp(GIaxHudHoverOpacityScale, 0, 100)) / 100.0f
-		: 1.0f;
+	// With no player controller nothing is hiding the cursor, e.g. an editor viewport, so it is on screen.
+	return CursorOwner == nullptr || CursorOwner->ShouldShowMouseCursor();
+}
+
+/** Returns whether the cursor is both visible and currently hovering over the debug panel. */
+static bool IsMouseOverHud(const APlayerController* PlayerController, FVector2D BoxPosition, FVector2D BoxSize, float DPIScale)
+{
+	const UGameViewportClient* GameViewport = GEngine != nullptr ? GEngine->GameViewport : nullptr;
+	if (GameViewport == nullptr || !FApp::HasFocus())
+	{
+		return false;
+	}
+
+	if (!IsMouseCursorVisible(GameViewport, PlayerController))
+	{
+		return false;
+	}
+
+	FVector2D MousePosition;
+	if (!GameViewport->GetMousePosition(MousePosition))
+	{
+		return false;
+	}
+
+	MousePosition /= DPIScale;
+
+	return FBox2D(BoxPosition, BoxPosition + BoxSize).IsInsideOrOn(MousePosition);
 }
 
 /** Horizontal gap between the columns of a stat line row, in natural (unscaled) units. */
@@ -655,17 +676,12 @@ FIoStoreOnDemandHudPanel::FIoStoreOnDemandHudPanel()
 #endif // WITH_EDITOR
 
 	DebugDrawDelegateHandle = UDebugDrawService::Register(
-		ShowFlagName, FDebugDrawDelegate::CreateRaw(this, &FIoStoreOnDemandHudPanel::OnDebugDraw));
+		ShowFlagName, FDebugDrawDelegate::CreateRaw(this, &FIoStoreOnDemandHudPanel::OnDraw));
 }
 
 FIoStoreOnDemandHudPanel::~FIoStoreOnDemandHudPanel()
 {
 	UDebugDrawService::Unregister(DebugDrawDelegateHandle);
-}
-
-void FIoStoreOnDemandHudPanel::OnDebugDraw(UCanvas* Canvas, APlayerController*)
-{
-	OnDraw(Canvas);
 }
 
 FIoStoreOnDemandHudPanel::FThroughputReadout FIoStoreOnDemandHudPanel::UpdateThroughputHistory()
@@ -742,7 +758,7 @@ FIoStoreOnDemandHudPanel::FThroughputReadout FIoStoreOnDemandHudPanel::UpdateThr
 	return Readout;
 }
 
-void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
+void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas, APlayerController* PlayerController)
 {
 	const bool bShowFromLegacyCVar = GIasDisplayOnScreenStatistics;
 	if (!GIaxShowDebugHud && !bShowFromLegacyCVar)
@@ -819,7 +835,10 @@ void FIoStoreOnDemandHudPanel::OnDraw(UCanvas* Canvas)
 
 	// Fade the whole HUD out while the cursor is over it, so it stops obscuring the UI behind it.
 	// HoverScale multiplies every element's alpha (background, border, text, graph) below.
-	const float HoverScale = ComputeHudHoverScale(BoxX, BoxY, BoxWidth, BoxHeight, Canvas->GetDPIScale());
+	const bool bMouseOverHud = IsMouseOverHud(PlayerController, BoxPosition, FVector2D(BoxWidth, BoxHeight), Canvas->GetDPIScale());
+	const float HoverScale = bMouseOverHud
+		? float(FMath::Clamp(GIaxHudHoverOpacityScale, 0, 100)) / 100.0f
+		: 1.0f;
 
 	const float DefaultPanelAlpha = 0.82f;
 	const float DefaultGraphBackgroundAlpha = 0.9f;

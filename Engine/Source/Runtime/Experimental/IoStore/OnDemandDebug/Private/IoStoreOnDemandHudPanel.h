@@ -28,11 +28,13 @@ public:
 	~FIoStoreOnDemandHudPanel();
 
 private:
-	/** Draws the HUD into the supplied debug canvas. Shared by every registered debug draw callback. */
-	void OnDraw(UCanvas* Canvas);
-
-	/** UDebugDrawService callback. Invoked during the viewport draw, when the debug canvas is valid. */
-	void OnDebugDraw(UCanvas* Canvas, APlayerController* PlayerController);
+	/**
+	 * Draws the HUD into the supplied debug canvas. Registered with UDebugDrawService, so it is invoked during the
+	 * viewport draw, when the debug canvas is valid.
+	 * @param Canvas			The debug canvas to render the HUD on.
+	 * @param PlayerController	The current owning controller, may be null if the current view does not have one (editor viewport for example)
+	 */
+	void OnDraw(UCanvas* Canvas, APlayerController* PlayerController);
 
 	/** This frame's data rate values produced by UpdateThroughputHistory: live readings for the numeric label plus the derived scale and scroll phase for the graph. */
 	struct FThroughputReadout
