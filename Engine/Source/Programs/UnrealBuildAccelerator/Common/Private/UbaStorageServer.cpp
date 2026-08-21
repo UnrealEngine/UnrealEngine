@@ -664,7 +664,8 @@ namespace uba
 				{
 					UBA_SET_CURRENT_THREAD_WORK("FetchBegin.HasCasFile");
 					has = HasCasFile(casKey, &casEntryPtr, false, allowFail); // HasCasFile writes deferred cas entries if in queue. Also increase CasEntry refcount
-					// RAD objects are deliberately uploaded uncompressed even when the server prefers compressed CAS files.
+					// Older helpers, or files produced before the server's preferred storage mode was known, can have
+					// uploaded the opposite CAS representation. Fall back to the exact key the client requested.
 					if (!has && casKey != requestedCasKey)
 					{
 						casKey = requestedCasKey;

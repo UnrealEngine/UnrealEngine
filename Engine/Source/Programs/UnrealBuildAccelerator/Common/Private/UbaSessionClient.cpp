@@ -999,7 +999,7 @@ namespace uba
 				#endif
 
 				bool keepMappingInMemory = IsWindows && IsMaybeReadAfterWritten(process, file.name) && file.memoryWritten < m_keepOutputFileMemoryMapsThreshold;
-				bool compressed = rules.SendFileCompressedFromClient(file.name) && !(process.m_radObj && rules.ShouldExtractSymbols(file.name));
+				bool compressed = rules.SendFileCompressedFromClient(file.name);
 				if (!SendFile(file, process.GetId(), keepMappingInMemory, compressed))
 					success = false;
 			}, TCV("SendFile"));

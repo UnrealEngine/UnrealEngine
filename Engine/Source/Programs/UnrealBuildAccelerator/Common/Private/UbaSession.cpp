@@ -313,7 +313,7 @@ namespace uba
 		{
 			RootsHandle rootsHandle = process.GetStartInfo().rootsHandle;
 
-			bool storeCompressed = m_storeIntermediateFilesCompressed && g_globalRules.FileCanBeCompressed(file.name) && !(process.m_radObj && rules.ShouldExtractSymbols(file.name));
+			bool storeCompressed = m_storeIntermediateFilesCompressed && g_globalRules.FileCanBeCompressed(file.name);
 			bool shouldDevirtualize = false;
 			bool escapeSpaces = false;
 			if (!storeCompressed)
