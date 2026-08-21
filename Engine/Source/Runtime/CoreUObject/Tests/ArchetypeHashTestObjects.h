@@ -207,9 +207,11 @@ public:
 	UPROPERTY()
 	TWeakObjectPtr<UObject> WeakRef;
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	/** Lazy object pointer - exercises the archive operator<<(FLazyObjectPtr&) path. */
 	UPROPERTY()
 	TLazyObjectPtr<UObject> LazyRef;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 #endif // WITH_TESTS

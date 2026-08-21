@@ -91,8 +91,10 @@ struct FFoliageInstanceBaseCache
 	// serialized
 	TMap<TSoftObjectPtr<UWorld>, TArray<FFoliageInstanceBasePtr>> InstanceBaseLevelMap;
 	
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// Deprecated data stored for deserializaton done in PostLoad
 	TMap<TSoftObjectPtr<UWorld>, TArray<FFoliageInstanceBasePtr_DEPRECATED>> InstanceBaseLevelMap_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 #endif// WITH_EDITORONLY_DATA
