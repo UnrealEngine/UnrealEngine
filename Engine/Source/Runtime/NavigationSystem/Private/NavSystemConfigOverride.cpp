@@ -236,7 +236,15 @@ void ANavSystemConfigOverride::InitializeForWorld(const TWeakObjectPtr<UNavigati
 		UE_LOGF(LogNavigation, Warning, "Failed initialization of ANavSystemConfigOverride (%ls) due to stale memory. This could be caused by having multiple ANavSystemConfigOverride actors in your level.", *GetName());
 		return;
 	}
-	
+
+	// If NewNavSys was superseded while this init was pending, initializing it now would root
+	// a crowd manager that is never unrooted, leaking the instance and its world.
+	if (World->GetNavigationSystem() != NewNavSys.Get())
+	{
+		UE_LOGF(LogNavigation, Log, "Skipped deferred initialization of %ls scheduled by ANavSystemConfigOverride (%ls): it is no longer the current navigation system of %ls.", *NewNavSys->GetName(), *GetName(), *World->GetName());
+		return;
+	}
+
 	NewNavSys->InitializeForWorld(*World, RunMode);
 }
 

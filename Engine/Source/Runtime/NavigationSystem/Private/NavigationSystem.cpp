@@ -1502,7 +1502,15 @@ void UNavigationSystemV1::OnBeginTearingDown(UWorld* World)
 void UNavigationSystemV1::OnWorldInitDone(FNavigationSystemRunMode Mode)
 {
 	UE_LOGF(LogNavigation, Verbose, "%s, Mode: %ls", __FUNCTION__, *UEnum::GetValueAsString(Mode));
-	
+
+	// bCleanUpDone is never reset so a cleaned-up instance must not be double initialized - 
+	// DoInitialSetup would root a new crowd manager that no code path can unroot
+	if (bCleanUpDone)
+	{
+		UE_LOGF(LogNavigation, Warning, "%s skipped for %ls: instance has already been cleaned up. It was likely superseded before a deferred initialization ran.", __FUNCTION__, *GetPathName());
+		return;
+	}
+
 	UNavigationSystemBase::OnNavigationInitStartStaticDelegate().Broadcast(*this);
 
 	OperationMode = Mode;
