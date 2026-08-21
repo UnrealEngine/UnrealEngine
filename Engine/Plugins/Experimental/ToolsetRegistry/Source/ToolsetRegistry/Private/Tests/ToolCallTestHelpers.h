@@ -83,7 +83,7 @@ namespace UE::ToolsetRegistry::TestHelpers
 
 	protected:
 		virtual TFuture<TValueOrError<FString, FString>> ExecuteToolInternal(
-			const FString&, const FString&) override
+			const FString&, const FString&, FToolCancellationToken) override
 		{
 			return Internal::FStringValueOrErrorFuture::MakeError(
 				TEXT("FTestToolset::ExecuteToolInternal is not used; call FObjectFunctionToolCall::Execute directly"));

@@ -9,6 +9,8 @@
 #include "Templates/ValueOrError.h"
 #include "UObject/NameTypes.h"
 
+#include "ToolsetRegistry/ToolCallAsyncResult.h"
+
 #define UE_API TOOLSETREGISTRY_API
 
 struct FToolsetManifestEntry;
@@ -29,10 +31,12 @@ namespace UE::ToolsetRegistry
 		///
 		/// @param ToolName Name of the tool to execute.
 		/// @param JsonInput JSON argument(s) for the tool.
+		/// @param CancellationToken Optional cooperative cancellation token handed to the toolset.
 		///
 		/// @returns A future with the JSON output or an error string if it failed.
 		UE_API TFuture<TValueOrError<FString, FString>> ExecuteTool(
-			const FString& ToolName, const FString& JsonInput);
+			const FString& ToolName, const FString& JsonInput,
+			FToolCancellationToken CancellationToken = {});
 
 		/// Get the JSON schema the enabled tools in this toolset.
 		/// Returns an empty string if the toolset is disabled or has no enabled tools.
@@ -73,7 +77,8 @@ namespace UE::ToolsetRegistry
 	protected:
 		/// Executes a tool by name. Called by ExecuteTool() after enable checks pass.
 		virtual TFuture<TValueOrError<FString, FString>> ExecuteToolInternal(
-			const FString& ToolName, const FString& JsonInput) = 0;
+			const FString& ToolName, const FString& JsonInput,
+			FToolCancellationToken CancellationToken) = 0;
 
 		/// Get the JSON schema for all tools in the toolset.
 		virtual FString GetJsonSchemaInternal() const = 0;

@@ -11,6 +11,7 @@
 #include "UObject/Class.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#include "ToolsetRegistry/ToolCallAsyncResult.h"
 #include "ToolsetRegistry/Toolset.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
@@ -56,7 +57,8 @@ namespace UE::ToolsetRegistry
 		// Executes a tool with the given name and JSON input, returning a future with the JSON
 		// output.
 		UE_API virtual TFuture<TValueOrError<FString, FString>> ExecuteToolInternal(
-			const FString& ToolName, const FString& JsonInput) override;
+			const FString& ToolName, const FString& JsonInput,
+			FToolCancellationToken CancellationToken) override;
 
 		// Returns the JSON schema for the toolset, minus any tools the definition withholds.
 		UE_API virtual FString GetJsonSchemaInternal() const override;

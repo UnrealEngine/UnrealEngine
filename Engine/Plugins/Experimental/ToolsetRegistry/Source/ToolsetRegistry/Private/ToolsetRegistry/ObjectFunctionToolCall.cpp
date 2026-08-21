@@ -309,7 +309,8 @@ namespace UE::ToolsetRegistry
 
 	TFuture<FJsonValueOrError> FObjectFunctionToolCall::Execute(
 		const TOptional<FFunctionInputParamsJson>& FunctionInputParamsJson,
-		TSharedPtr<FToolCallExceptionHandler> ExceptionHandler) const
+		TSharedPtr<FToolCallExceptionHandler> ExceptionHandler,
+		FToolCancellationToken CancellationToken) const
 	{
 		UFunction* LiveFunction = Function.Get();
 		UObject* LiveInstance = InstanceObject.Get();
@@ -470,6 +471,8 @@ namespace UE::ToolsetRegistry
 						TEXT("%s failed to return a UToolCallAsyncResult instance."),
 						*FunctionName));
 			}
+			MaybeToolCallAsyncResult.GetValue()->SetCancellationToken(
+				MoveTemp(CancellationToken));
 			TStrongObjectPtr<UToolCallAsyncResultFutureHandler>
 				ToolCallAsyncResultFutureHandler =
 					UToolCallAsyncResultFutureHandler::Create(*MaybeToolCallAsyncResult);

@@ -9,12 +9,15 @@
 #include "Editor/EditorEngine.h"
 #include "Kismet2/BlueprintImpl.h"
 #include "Misc/AutomationTest.h"
+#include "Tasks/Task.h"
 #include "UObject/StrongObjectPtr.h"
 
 #include "ToolsetRegistryTestFlags.h"
 #include "ToolsetRegistryTestFactory.h"
 #include "ToolsetRegistry/DelegateHandle.h"
+#include "ToolsetRegistry/ToolCallAsyncResultString.h"
 #include "ToolsetRegistry/Toolset.h"
+#include "ToolsetRegistry/UToolsetRegistry.h"
 #include "FakeToolset.h"
 #include "FakeConverter.h"
 
@@ -534,7 +537,8 @@ namespace UE::ToolsetRegistry
 
 	protected:
 		TFuture<TValueOrError<FString, FString>> ExecuteToolInternal(
-			const FString& ToolName, const FString& JsonInput) override
+			const FString& ToolName, const FString& JsonInput,
+			FToolCancellationToken CancellationToken) override
 		{
 			bThrottlingSuppressedDuringExecution = IsBackgroundCPUThrottlingSuppressed();
 			return MakeFulfilledPromise<TValueOrError<FString, FString>>(
@@ -548,6 +552,166 @@ namespace UE::ToolsetRegistry
 				*GetToolsetName(), *GetToolsetName());
 		}
 	};
+
+	BEGIN_DEFINE_SPEC(
+		FToolsetRegistryCancellationSpec,
+		"AIAssistant.ToolsetRegistry.ToolsetRegistry.Cancellation",
+		ToolsetRegistryTest::Flags)
+	END_DEFINE_SPEC(FToolsetRegistryCancellationSpec)
+
+	void FToolsetRegistryCancellationSpec::Define()
+	{
+		It(TEXT("hands the caller's token to the toolset, still live"), [this]
+		{
+			// The token has to arrive unresolved and stay tied to the caller's source: a copy
+			// snapshotted at dispatch would read false forever, and the whole point is that a
+			// stop pressed *after* dispatch is observable.
+			TSharedPtr<FToolsetRegistry> Registry =
+				FToolsetRegistryTestFactory::CreateForTesting();
+			TSharedPtr<FFakeToolset> Toolset = MakeShared<FFakeToolset>(TEXT("Fake"));
+			if (!TestTrue(TEXT("the fake toolset registered"), Registry->RegisterToolset(Toolset)))
+			{
+				return;
+			}
+			// Held and completed below: TPromise asserts on destruction if never fulfilled.
+			TSharedPtr<TPromise<TValueOrError<FString, FString>>> ToolResult =
+				Toolset->AddFakeToolCall(TEXT("Tool"));
+
+			const FToolCancellationSource Source = MakeShared<UE::Tasks::FCancellationToken>();
+			Registry->ExecuteTool(TEXT("Fake.Tool"), FString(), Source);
+
+			if (TestTrue(TEXT("the toolset received a token"),
+				Toolset->LastCancellationToken.IsValid()))
+			{
+				TestFalse(TEXT("not canceled at dispatch"),
+					Toolset->LastCancellationToken->IsCanceled());
+				Source->Cancel();
+				TestTrue(TEXT("canceling the caller's source is observed through it"),
+					Toolset->LastCancellationToken->IsCanceled());
+			}
+			ToolResult->EmplaceValue(MakeValue(FString(TEXT("{}"))));
+		});
+
+		It(TEXT("hands the toolset no token when the caller supplies none"), [this]
+		{
+			// The default: a call nobody can stop must not look cancellable to the toolset.
+			TSharedPtr<FToolsetRegistry> Registry =
+				FToolsetRegistryTestFactory::CreateForTesting();
+			TSharedPtr<FFakeToolset> Toolset = MakeShared<FFakeToolset>(TEXT("Fake"));
+			if (!TestTrue(TEXT("the fake toolset registered"), Registry->RegisterToolset(Toolset)))
+			{
+				return;
+			}
+			// Held and completed below: TPromise asserts on destruction if never fulfilled.
+			TSharedPtr<TPromise<TValueOrError<FString, FString>>> ToolResult =
+				Toolset->AddFakeToolCall(TEXT("Tool"));
+
+			TFuture<TValueOrError<FString, FString>> ToolCall =
+				Registry->ExecuteTool(TEXT("Fake.Tool"), FString());
+			TestFalse(TEXT("no token forwarded"), Toolset->LastCancellationToken.IsValid());
+			ToolResult->EmplaceValue(MakeValue(FString(TEXT("{}"))));
+			// An invalid token is also the state of a toolset dispatch never reached, so the
+			// assertion above only means something alongside this: a call that didn't arrive
+			// resolves to an error rather than to the tool's own value.
+			TestTrue(TEXT("dispatch reached the toolset"), ToolCall.Get().HasValue());
+		});
+
+		It(TEXT("inherits the parent call's token when dispatched as a sub-call"), [this]
+		{
+			// A script tool that runs tools of its own passes its own result as ParentCall, which
+			// is what puts the whole tree - the script and everything it runs - under the one
+			// source the host already holds.
+			//
+			// UToolsetRegistry::ExecuteTool is a static over the module-owned registry, so unlike
+			// the specs above this one registers into that registry and unregisters at the end.
+			FToolsetRegistry* Registry = FToolsetRegistry::Get();
+			if (!TestNotNull(TEXT("the module-owned registry is available"), Registry))
+			{
+				return;
+			}
+			TSharedPtr<FFakeToolset> Toolset = MakeShared<FFakeToolset>(TEXT("ParentCallFake"));
+			if (!TestTrue(TEXT("the fake toolset registered"), Registry->RegisterToolset(Toolset)))
+			{
+				return;
+			}
+			// Registration applied whatever name filters the host session configured, which would
+			// disable the fake and answer the call with a not-found error instead of reaching the
+			// toolset. This spec is about token plumbing, so drop them.
+			Toolset->SetNameFilters({}, {});
+			// Held and completed below: TPromise asserts on destruction if never fulfilled.
+			TSharedPtr<TPromise<TValueOrError<FString, FString>>> ToolResult =
+				Toolset->AddFakeToolCall(TEXT("Tool"));
+
+			TStrongObjectPtr<UToolCallAsyncResultString> ParentCall(
+				NewObject<UToolCallAsyncResultString>());
+			const FToolCancellationSource Source = MakeShared<UE::Tasks::FCancellationToken>();
+			ParentCall->SetCancellationToken(Source);
+
+			UToolCallAsyncResultString* SubCall = UToolsetRegistry::ExecuteTool(
+				TEXT("ParentCallFake"), TEXT("Tool"), TEXT("{}"), ParentCall.Get());
+			if (TestNotNull(TEXT("the sub-call returned a result"), SubCall))
+			{
+				TestFalse(TEXT("not canceled while the parent is live"), SubCall->IsCanceled());
+				// The token reached the toolset as well as the returned handle, so the running
+				// tool and its caller observe the same cancellation.
+				TestTrue(TEXT("the toolset received the parent's token"),
+					Toolset->LastCancellationToken.IsValid());
+
+				Source->Cancel();
+				TestTrue(TEXT("canceling the parent's source stops the sub-call too"),
+					SubCall->IsCanceled());
+			}
+
+			ToolResult->EmplaceValue(MakeValue(FString(TEXT("{}"))));
+			Registry->UnregisterToolset(Toolset);
+		});
+
+		It(TEXT("leaves a standalone call with no token to inherit"), [this]
+		{
+			// This entry point never mints a source of its own, so a call with no parent is
+			// simply not cancellable rather than quietly answering to something else.
+			FToolsetRegistry* Registry = FToolsetRegistry::Get();
+			if (!TestNotNull(TEXT("the module-owned registry is available"), Registry))
+			{
+				return;
+			}
+			TSharedPtr<FFakeToolset> Toolset = MakeShared<FFakeToolset>(TEXT("StandaloneFake"));
+			if (!TestTrue(TEXT("the fake toolset registered"), Registry->RegisterToolset(Toolset)))
+			{
+				return;
+			}
+			// Registration applied whatever name filters the host session configured, which would
+			// disable the fake and answer the call with a not-found error instead of reaching the
+			// toolset. This spec is about token plumbing, so drop them.
+			Toolset->SetNameFilters({}, {});
+			// Held and completed below: TPromise asserts on destruction if never fulfilled.
+			TSharedPtr<TPromise<TValueOrError<FString, FString>>> ToolResult =
+				Toolset->AddFakeToolCall(TEXT("Tool"));
+
+			UToolCallAsyncResultString* Standalone = UToolsetRegistry::ExecuteTool(
+				TEXT("StandaloneFake"), TEXT("Tool"), TEXT("{}"), nullptr);
+			// Completed ahead of the assertions rather than after them: none of them need the call
+			// still pending, and a handle carrying the tool's own value is what witnesses that
+			// dispatch arrived. Without it the negative assertions read the same whether no token
+			// was forwarded or the toolset was never reached at all.
+			ToolResult->EmplaceValue(MakeValue(FString(TEXT("{}"))));
+			if (TestNotNull(TEXT("the call returned a result"), Standalone))
+			{
+				TestTrue(TEXT("the call completed"), Standalone->bIsComplete);
+				// An error here means dispatch answered without ever reaching the toolset, which
+				// would make the negative assertions below vacuous. Completion alone doesn't say
+				// that: a not-found error completes the result too.
+				TestEqual(TEXT("dispatch reached the toolset"), Standalone->Error, FString());
+				TestFalse(TEXT("no token installed on the handle"),
+					Standalone->GetCancellationToken().IsValid());
+				TestFalse(TEXT("and so it never reports cancellation"), Standalone->IsCanceled());
+				TestFalse(TEXT("nor was one forwarded to the toolset"),
+					Toolset->LastCancellationToken.IsValid());
+			}
+
+			Registry->UnregisterToolset(Toolset);
+		});
+	}
 
 	BEGIN_DEFINE_SPEC(
 		FToolsetRegistryCPUThrottleSpec,

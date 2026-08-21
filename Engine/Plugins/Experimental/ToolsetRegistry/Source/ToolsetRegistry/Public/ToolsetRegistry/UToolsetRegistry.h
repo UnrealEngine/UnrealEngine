@@ -50,12 +50,16 @@ public:
 	UFUNCTION(BlueprintPure, Category="ToolsetRegistry")
 	static UE_API bool IsToolsetRegistered(const FString& InToolsetName);
 
-	// Execute a registered tool given a toolset and tool name as if it was being executed by an 
+	// Execute a registered tool given a toolset and tool name as if it was being executed by an
 	// AI assistant. If successful, the result's value is a JSON string containing the tool's
 	// return value. If a failure occurs, the result will contain an error.
+	//
+	// Pass the enclosing tool call as ParentCall to dispatch a sub-tool: it inherits the parent's
+	// cancellation token. Null makes this a standalone call, which is not cancellable.
 	UFUNCTION(BlueprintCallable, Category="ToolsetRegistry")
 	static UE_API UToolCallAsyncResultString* ExecuteTool(
-		const FString& ToolsetName, const FString& ToolName, const FString& JsonInput);
+		const FString& ToolsetName, const FString& ToolName, const FString& JsonInput,
+		UToolCallAsyncResult* ParentCall = nullptr);
 
 	// Get toolset JSON schema for a toolset class.
 	// Meant for use while testing.

@@ -730,8 +730,11 @@ FString FMCPClientToolset::GetJsonSchemaInternal() const
 }
 
 TFuture<TValueOrError<FString, FString>> FMCPClientToolset::ExecuteToolInternal(
-	const FString& ToolName, const FString& JsonInput)
+	const FString& ToolName, const FString& JsonInput, FToolCancellationToken CancellationToken)
 {
+	// CancellationToken is deliberately unused: this client never sends MCP's
+	// notifications/cancelled, so there is nothing to stop a call already on the wire.
+
 	// Case-sensitive: FString's default == is case-insensitive, which would otherwise let this
 	// intercept swallow a real server tool named e.g. "Reconnect" or "RECONNECT" too - only our own
 	// exactly-lowercase synthetic tool name should ever match. That alone still isn't enough: a real

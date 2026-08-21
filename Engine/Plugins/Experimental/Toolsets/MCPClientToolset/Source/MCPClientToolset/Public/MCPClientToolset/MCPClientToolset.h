@@ -18,6 +18,7 @@
 #include "Misc/Timespan.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/ValueOrError.h"
+#include "ToolsetRegistry/ToolCallAsyncResult.h"
 #include "ToolsetRegistry/Toolset.h"
 
 class FJsonObject;
@@ -129,7 +130,8 @@ public:
 
 	// FToolset interface
 	UE_API virtual TFuture<TValueOrError<FString, FString>> ExecuteToolInternal(
-		const FString& ToolName, const FString& JsonInput) override;
+		const FString& ToolName, const FString& JsonInput,
+		FToolCancellationToken CancellationToken) override;
 	UE_API virtual FString GetJsonSchemaInternal() const override;
 	UE_API virtual FString GetToolsetName()    const override;
 	UE_API virtual FString GetToolsetVersion() const override;

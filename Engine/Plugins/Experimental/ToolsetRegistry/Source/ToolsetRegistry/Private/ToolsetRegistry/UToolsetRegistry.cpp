@@ -5,10 +5,12 @@
 #include "Async/Future.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Variant.h"
+#include "Tasks/Task.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
+#include "ToolsetRegistry/ToolCallAsyncResult.h"
 #include "ToolsetRegistry/FunctionLibraryToolset.h"
 #include "ToolsetRegistry/ManifestBaker.h"
 #include "ToolsetRegistry/Module.h"
@@ -222,7 +224,8 @@ bool UToolsetRegistry::IsToolsetRegistered(const FString& InToolsetName)
 }
 
 UToolCallAsyncResultString* UToolsetRegistry::ExecuteTool(
-	const FString& ToolsetName, const FString& ToolName, const FString& JsonInput)
+	const FString& ToolsetName, const FString& ToolName, const FString& JsonInput,
+	UToolCallAsyncResult* ParentCall)
 {
 	TStrongObjectPtr<UToolCallAsyncResultString> AsyncResult =
 		TStrongObjectPtr(NewObject<UToolCallAsyncResultString>());
@@ -234,10 +237,19 @@ UToolCallAsyncResultString* UToolsetRegistry::ExecuteTool(
 		return AsyncResult.Get();
 	}
 
+	// This entry point never mints a source - nothing here owns the user's stop gesture - so a
+	// standalone call is simply not cancellable.
+	const UE::ToolsetRegistry::FToolCancellationToken CancellationToken =
+		ParentCall
+		? ParentCall->GetCancellationToken()
+		: UE::ToolsetRegistry::FToolCancellationToken();
+	// Installed on the returned handle too, so a caller polling it sees what the tool sees.
+	AsyncResult->SetCancellationToken(CancellationToken);
+
 	FToolDescriptor ToolDescriptor;
 	ToolDescriptor.ToolsetName = ToolsetName;
 	ToolDescriptor.ToolName = ToolName;
-	Registry->ExecuteTool(ToolDescriptor, JsonInput).Next(
+	Registry->ExecuteTool(ToolDescriptor, JsonInput, CancellationToken).Next(
 		[AsyncResult](TValueOrError<FString, FString>&& ToolResult) -> void
 		{
 			if (ToolResult.HasError())

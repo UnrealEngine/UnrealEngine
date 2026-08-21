@@ -4,7 +4,9 @@
 
 #include "Misc/AutomationTest.h"
 #include "Misc/Optional.h"
+#include "Tasks/Task.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 
@@ -303,6 +305,95 @@ void FObjectFunctionToolCallTest::Define()
 							ToolCallResult.GetError(),
 							TEXT("Broken failed to return a UToolCallAsyncResult instance."));
 					}));
+		});
+	});
+
+	Describe(TEXT("Cancellation"), [this]()
+	{
+		It(TEXT("runs a synchronous tool to completion even when passed an already-canceled token"),
+			[this]
+		{
+			TStrongObjectPtr<UToolCallFakeClass> Instance(NewObject<UToolCallFakeClass>());
+			Instance->Float = 20.0f;
+			const FName FunctionName(TEXT("TestFuncWithRequiredParam"));
+			FToolsetToolManifestEntry Entry =
+				TestHelpers::BakeToolEntry(Instance->GetClass(), FunctionName);
+			TSharedPtr<FObjectFunctionToolCall> ToolCall =
+				FObjectFunctionToolCall::Create(Instance.Get(), FunctionName, Entry);
+			if (!TestTrue(TEXT("tool call created"), ToolCall.IsValid()))
+			{
+				return;
+			}
+
+			// A synchronous tool has no channel to read the token through - dispatch installs it
+			// on the UToolCallAsyncResult an asynchronous tool returns, and this one returns a
+			// float - so an already-canceled token must not change its behaviour.
+			FToolCancellationSource Source = MakeShared<UE::Tasks::FCancellationToken>();
+			Source->Cancel();
+			FJsonValueOrError Result = ToolCall->Execute(
+				FObjectFunctionToolCall::FFunctionInputParamsJson(
+					TInPlaceType<FString>(), FString(TEXT(R"({"InFloat": 3.0})"))),
+				nullptr,
+				Source).Get();
+
+			if (!TestTrue(TEXT("result has value"), Result.HasValue()))
+			{
+				return;
+			}
+			TSharedPtr<FJsonValue> Value = Result.GetValue();
+			TSharedPtr<FJsonObject> Object = Value.IsValid() ? Value->AsObject() : nullptr;
+			if (!TestTrue(TEXT("result is an object"), Object.IsValid()))
+			{
+				return;
+			}
+			double ReturnValue = 0.0;
+			if (TestTrue(TEXT("has returnValue field"),
+				Object->TryGetNumberField(TEXT("returnValue"), ReturnValue)))
+			{
+				// 100 (constant) + 20 (Float) + 3 (InFloat).
+				TestEqual(TEXT("tool computed its normal result despite cancellation"),
+					ReturnValue, 123.0);
+			}
+		});
+
+		It(TEXT("installs the token on the async result an asynchronous tool returns"), [this]
+		{
+			// Without the install an async tool has no way to reach its token. Asserted through
+			// the result's own IsCanceled(), because that is the API a tool actually polls.
+			UToolCallFakeClass::LastPendingAsyncResult = nullptr;
+			TStrongObjectPtr<UToolCallFakeClass> Instance(NewObject<UToolCallFakeClass>());
+			const FName FunctionName(TEXT("TestFuncReturningPendingAsyncResult"));
+			FToolsetToolManifestEntry Entry =
+				TestHelpers::BakeToolEntry(Instance->GetClass(), FunctionName);
+			TSharedPtr<FObjectFunctionToolCall> ToolCall =
+				FObjectFunctionToolCall::Create(Instance.Get(), FunctionName, Entry);
+			if (!TestTrue(TEXT("tool call created"), ToolCall.IsValid()))
+			{
+				return;
+			}
+
+			FToolCancellationSource Source = MakeShared<UE::Tasks::FCancellationToken>();
+			// The tool returns a result it never completes, so this stays pending until the end.
+			TFuture<FJsonValueOrError> Pending =
+				ToolCall->Execute(TOptional<FObjectFunctionToolCall::FFunctionInputParamsJson>(),
+					nullptr, Source);
+
+			// Returning here does not abandon Pending: the only way this is null is that the tool
+			// returned no result, which Execute answers with an already-fulfilled error future.
+			UToolCallAsyncResultString* Result = UToolCallFakeClass::LastPendingAsyncResult.Get();
+			if (!TestNotNull(TEXT("tool returned an async result"), Result))
+			{
+				return;
+			}
+			TestFalse(TEXT("not canceled before the source is canceled"), Result->IsCanceled());
+
+			Source->Cancel();
+			TestTrue(TEXT("the dispatch path installed the token on the result"),
+				Result->IsCanceled());
+
+			// Complete the result so the future resolves rather than being abandoned.
+			Result->SetValue(TEXT("done"));
+			TestTrue(TEXT("future resolved once the tool completed"), Pending.Get().HasValue());
 		});
 	});
 }
