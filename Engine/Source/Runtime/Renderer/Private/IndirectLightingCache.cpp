@@ -382,78 +382,28 @@ FIndirectLightingCacheAllocation* FIndirectLightingCache::FindPrimitiveAllocatio
 	return PrimitiveAllocations.FindRef(PrimitiveId);
 }
 
-FAutoConsoleTaskPriority CPrio_FUpdateCachePrimitivesTask(
-	TEXT("TaskGraph.TaskPriorities.UpdateCachePrimitivesTask"),
-	TEXT("Task and thread priority for FUpdateCachePrimitivesTask."),
-	ENamedThreads::HighThreadPriority, // if we have high priority task threads, then use them...
-	ENamedThreads::NormalTaskPriority, // .. at normal task priority
-	ENamedThreads::HighTaskPriority // if we don't have hi pri threads, then use normal priority threads at high task priority instead
-	);
-
-class FUpdateCachePrimitivesTask
-{
-	FIndirectLightingCache* ILC;
-	FScene* Scene;
-	FSceneRenderer& Renderer;
-	TMap<FIntVector, FBlockUpdateInfo>& BlocksToUpdate;
-	TArray<FIndirectLightingCacheAllocation*>& TransitionsOverTimeToUpdate;
-	TArray<FPrimitiveSceneInfo*>& PrimitivesToUpdateStaticMeshes;
-	bool bAllowUnbuiltPreview;
-
-public:
-
-	FUpdateCachePrimitivesTask(
-		FIndirectLightingCache* InILC, 
-		FScene* InScene, FSceneRenderer& InRenderer, 
-		bool bInAllowUnbuiltPreview, 
-		TMap<FIntVector, FBlockUpdateInfo>& OutBlocksToUpdate, 
-		TArray<FIndirectLightingCacheAllocation*>& OutTransitionsOverTimeToUpdate, 
-		TArray<FPrimitiveSceneInfo*>& OutPrimitivesToUpdateStaticMeshes)
-		: ILC(InILC)
-		, Scene(InScene)
-		, Renderer(InRenderer)
-		, BlocksToUpdate(OutBlocksToUpdate)
-		, TransitionsOverTimeToUpdate(OutTransitionsOverTimeToUpdate)
-		, PrimitivesToUpdateStaticMeshes(OutPrimitivesToUpdateStaticMeshes)
-		, bAllowUnbuiltPreview(bInAllowUnbuiltPreview)
-	{
-	}
-
-	FORCEINLINE TStatId GetStatId() const
-	{
-		RETURN_QUICK_DECLARE_CYCLE_STAT(FUpdateCachePrimitivesTask, STATGROUP_TaskGraphTasks);
-	}
-
-	ENamedThreads::Type GetDesiredThread()
-	{
-		return CPrio_FUpdateCachePrimitivesTask.Get();
-	}
-
-	static ESubsequentsMode::Type GetSubsequentsMode() { return ESubsequentsMode::TrackSubsequents; }
-
-	void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
-	{
-		ILC->UpdateCachePrimitivesInternal(Scene, Renderer, bAllowUnbuiltPreview, BlocksToUpdate, TransitionsOverTimeToUpdate, PrimitivesToUpdateStaticMeshes);
-	}
-};
-
 void FIndirectLightingCache::StartUpdateCachePrimitivesTask(FScene* Scene, FSceneRenderer& Renderer, bool bAllowUnbuiltPreview, FILCUpdatePrimTaskData& OutTaskData)
 {
-	OutTaskData.TaskRef = TGraphTask<FUpdateCachePrimitivesTask>::CreateTask().ConstructAndDispatchWhenReady(
-		this, 
-		Scene, 
-		Renderer, 
-		bAllowUnbuiltPreview, 
-		OutTaskData.OutBlocksToUpdate, 
-		OutTaskData.OutTransitionsOverTimeToUpdate,
-		OutTaskData.OutPrimitivesToUpdateStaticMeshes
-	);
+	auto Params = Scene->PrimitiveData.MakeParameters()
+		.Read(Scene->PrimitiveData.SceneInfos)
+		.Read(Scene->PrimitiveData.PrimitiveBounds)
+		.Write(Scene->GetExtension<FIndirectLightingSceneExtension>().Allocations);
+	Scene->GetExtension<FLightingAttachmentGroupSceneExtension>().DeclareReadAccess(Params);
+
+	SceneData::AddProcessingTask(Params,
+		SceneData::FOptionalTaskArgs{ .Priority = UE::Tasks::ETaskPriority::High, .DebugName = TEXT("UpdateCachePrimitivesTask") },
+		[this, Scene, &Renderer, bAllowUnbuiltPreview, &OutTaskData]
+	{
+		UpdateCachePrimitivesInternal(Scene, Renderer, bAllowUnbuiltPreview, OutTaskData.OutBlocksToUpdate, OutTaskData.OutTransitionsOverTimeToUpdate, OutTaskData.OutPrimitivesToUpdateStaticMeshes);
+	});
 }
 
 void FIndirectLightingCache::FinalizeCacheUpdates(FRHICommandListBase& RHICmdList, FScene* Scene, FSceneRenderer& Renderer, FILCUpdatePrimTaskData& TaskData)
 {
-	SCOPE_CYCLE_COUNTER(STAT_UpdateIndirectLightingCacheFinalize);	
-	FTaskGraphInterface::Get().WaitUntilTaskCompletes(TaskData.TaskRef, ENamedThreads::GetRenderThread_Local());
+	SCOPE_CYCLE_COUNTER(STAT_UpdateIndirectLightingCacheFinalize);
+	SceneData::Wait(Scene->PrimitiveData.MakeParameters().Read(Scene->GetExtension<FIndirectLightingSceneExtension>().Allocations));
+
+
 	FinalizeUpdateInternal_RenderThread(RHICmdList, Scene, Renderer, TaskData.OutBlocksToUpdate, TaskData.OutTransitionsOverTimeToUpdate, TaskData.OutPrimitivesToUpdateStaticMeshes);
 }
 

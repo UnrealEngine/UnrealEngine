@@ -6197,7 +6197,6 @@ void FSceneRenderer::PostVisibilityFrameSetup(FILCUpdatePrimTaskData*& OutILCTas
 	{
 		OutILCTaskData = Allocator.Create<FILCUpdatePrimTaskData>();
 		IndirectLightingExtension->StartUpdateCachePrimitivesTask(*this, true, *OutILCTaskData);
-		check(OutILCTaskData->TaskRef.IsValid());
 	}
 }
 

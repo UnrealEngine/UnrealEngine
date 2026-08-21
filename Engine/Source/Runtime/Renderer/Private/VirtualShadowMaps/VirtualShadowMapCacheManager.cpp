@@ -457,11 +457,10 @@ using FVirtualShadowMapCacheEntrySet = TSet<const FVirtualShadowMapPerLightCache
 class FInvalidatingPrimitiveCollector
 {
 public:
-	FInvalidatingPrimitiveCollector(FVirtualShadowMapArrayCacheManager& InCacheManager, const FVirtualShadowMapCacheEntrySet& InCacheEntriesForInvalidation, bool bInPreUpdate = false)
+	FInvalidatingPrimitiveCollector(FVirtualShadowMapArrayCacheManager& InCacheManager, const FVirtualShadowMapCacheEntrySet& InCacheEntriesForInvalidation)
 		: Scene(InCacheManager.Scene)
 		, Manager(InCacheManager)
 		, CacheEntriesForInvalidation(InCacheEntriesForInvalidation)
-		, bPreUpdate(bInPreUpdate)
 	{
 	}
 	FVirtualShadowMapArrayCacheManager::FInstanceGPULoadBalancer Instances;
@@ -473,12 +472,8 @@ public:
 		Removed,
 		Updated,
 	};
-	void AddInvalidation(FPersistentPrimitiveIndex PersistentPrimitiveIndex, EInvalidationCause InvalidationCause, bool bMarkDynamic, const auto& InstanceDataAllocations, FSceneRendererPrimitiveBitArray& OutInvalidatedPrimitives)
+	void AddInvalidation(FPersistentPrimitiveIndex PersistentPrimitiveIndex, EInvalidationCause InvalidationCause, bool bMarkDynamic, const FInstanceDataAllocation& InstanceDataAllocation, FSceneRendererPrimitiveBitArray& OutInvalidatedPrimitives)
 	{
-		const FInstanceDataAllocation& InstanceDataAllocation = bPreUpdate 
-			? InstanceDataAllocations.GetPreviousValue(PersistentPrimitiveIndex)
-			: InstanceDataAllocations[PersistentPrimitiveIndex];
-
 		const int32 InstanceSceneDataOffset = InstanceDataAllocation.InstanceSceneDataOffset;
 		if (InstanceSceneDataOffset == INDEX_NONE)
 		{
@@ -562,7 +557,6 @@ public:
 	FScene& Scene;
 	FVirtualShadowMapArrayCacheManager& Manager;
 	const FVirtualShadowMapCacheEntrySet& CacheEntriesForInvalidation;
-	bool bPreUpdate = false;
 };
 
 class FVirtualShadowMapInvalidationSceneUpdater : public ISceneExtensionUpdater
@@ -1887,7 +1881,7 @@ FVirtualShadowMapArrayCacheManager::FViewData::FViewData()
 
 FVirtualShadowMapInvalidationSceneUpdater::FVirtualShadowMapInvalidationSceneUpdater(FVirtualShadowMapArrayCacheManager& InCacheManager)
 	: CacheManager(InCacheManager)
-	, PreUpdateCollector(InCacheManager, CacheEntriesForInvalidation, true)
+	, PreUpdateCollector(InCacheManager, CacheEntriesForInvalidation)
 {
 	SCOPED_NAMED_EVENT(FScene_VirtualShadowCollectVSMsForInvalidation, FColor::Orange);
 
@@ -1969,7 +1963,7 @@ void FVirtualShadowMapInvalidationSceneUpdater::PreSceneUpdate(FRDGBuilder& Grap
 		// Primitives that are tracked as always invalidating shadows, pipe through as transform updates
 		for (FPersistentPrimitiveIndex Id : ShadowScene.GetAlwaysInvalidatingPrimitives())
 		{
-			PreUpdateCollector.AddInvalidation(Id, FInvalidatingPrimitiveCollector::EInvalidationCause::Updated, true, InstanceDataAllocations, InvalidatedPrimitives);
+			PreUpdateCollector.AddInvalidation(Id, FInvalidatingPrimitiveCollector::EInvalidationCause::Updated, true, InstanceDataAllocations[Id], InvalidatedPrimitives);
 		}
 
 		// Note: skips added as they are not fully defined at this point (not primitive ID allocated, 
@@ -1978,7 +1972,7 @@ void FVirtualShadowMapInvalidationSceneUpdater::PreSceneUpdate(FRDGBuilder& Grap
 		{
 			check(Scene.PrimitiveData.DirtyState.IsDeleted(Id));
 			// All removed primitives must invalidate their footprints in the VSM before leaving.
-			PreUpdateCollector.AddInvalidation(Id, FInvalidatingPrimitiveCollector::EInvalidationCause::Removed, true, InstanceDataAllocations, InvalidatedPrimitives);
+			PreUpdateCollector.AddInvalidation(Id, FInvalidatingPrimitiveCollector::EInvalidationCause::Removed, true, InstanceDataAllocations[Id], InvalidatedPrimitives);
 			
 			// Clear tracking of removed items.
 			CacheManager.CachePrimitiveAsDynamic[Id] = false;
@@ -2056,7 +2050,7 @@ void FVirtualShadowMapInvalidationSceneUpdater::PostSceneUpdate(FRDGBuilder& Gra
 			{
 				// Assume the explicit invalidations are one-off, not going to cover all cases, but will work for the time being.
 				bool bMarkDynamic = !CacheManager.ExplicitInvalidateRequest.IsDirty(Id);
-				PreUpdateCollector.AddInvalidation(Id, FInvalidatingPrimitiveCollector::EInvalidationCause::Updated, bMarkDynamic, InstanceDataAllocations, InvalidatedPrimitives);
+				PreUpdateCollector.AddInvalidation(Id, FInvalidatingPrimitiveCollector::EInvalidationCause::Updated, bMarkDynamic, InstanceDataAllocations.GetPreviousValue(Id), InvalidatedPrimitives);
 			}
 		}
 
@@ -2180,7 +2174,7 @@ void FVirtualShadowMapInvalidationSceneUpdater::PostGPUSceneUpdate(FRDGBuilder& 
 		{
 			if (Scene.PrimitiveData.DirtyState.IsAdded(Id))
 			{
-				PostUpdateInvalidations.AddInvalidation(Id, FInvalidatingPrimitiveCollector::EInvalidationCause::Added, false, InstanceDataAllocations, InvalidatedPrimitives);
+				PostUpdateInvalidations.AddInvalidation(Id, FInvalidatingPrimitiveCollector::EInvalidationCause::Added, false, InstanceDataAllocations[Id], InvalidatedPrimitives);
 				
 				// Skip marking as dynamic if it is a static mesh (mobility is static & no WPO) or it is forced to behave as static
 				// this avoids needing to re-cache all static meshes.
@@ -2202,7 +2196,7 @@ void FVirtualShadowMapInvalidationSceneUpdater::PostGPUSceneUpdate(FRDGBuilder& 
 			{
 				// Assume the explicit invalidations are one-off, not going to cover all cases, but will work for the time being.
 				bool bMarkDynamic = !CacheManager.ExplicitInvalidateRequest.IsDirty(Id);
-				PostUpdateInvalidations.AddInvalidation(Id, FInvalidatingPrimitiveCollector::EInvalidationCause::Updated, bMarkDynamic, InstanceDataAllocations, InvalidatedPrimitives);
+				PostUpdateInvalidations.AddInvalidation(Id, FInvalidatingPrimitiveCollector::EInvalidationCause::Updated, bMarkDynamic, InstanceDataAllocations[Id], InvalidatedPrimitives);
 			}
 		}
 

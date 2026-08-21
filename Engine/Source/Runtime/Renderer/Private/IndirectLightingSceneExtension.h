@@ -175,7 +175,6 @@ public:
 
 struct FILCUpdatePrimTaskData
 {
-	FGraphEventRef TaskRef;
 	TMap<FIntVector, FBlockUpdateInfo> OutBlocksToUpdate;
 	TArray<FIndirectLightingCacheAllocation*> OutTransitionsOverTimeToUpdate;
 	TArray<FPrimitiveSceneInfo*> OutPrimitivesToUpdateStaticMeshes;
@@ -336,7 +335,6 @@ private:
 	/** Tracks primitive allocations by component, so that they persist across re-registers. */
 	TMap<FPrimitiveComponentId, FIndirectLightingCacheAllocation*> PrimitiveAllocations;
 
-	friend class FUpdateCachePrimitivesTask;
 	friend class FIndirectLightingSceneExtension;
 };
 

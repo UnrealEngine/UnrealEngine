@@ -143,6 +143,14 @@ protected:
 	friend FDependencyManager;
 };
 
+enum class EAccessContextValidationMode
+{
+	// Allows off-RenderThread access to root context to pass silently
+	AllowInvalidRootAccess,
+	// Validate that an access context for the current thread is correctly set up.
+	RequireValidContext,
+};
+
 /**
  * Access context specialization for data managers: adds the processing stage.
  */
@@ -151,8 +159,7 @@ class FDataManagerAccessContext : public FBaseAccessContext
 public:
 	using FBaseAccessContext::FBaseAccessContext;
 
-	/** Defined after FBaseDataManager. */
-	inline EProcessingStage GetProcessingStage(const FBaseDataManager& Manager) const;
+	inline EProcessingStage GetProcessingStage(const FBaseDataManager& Manager, EAccessContextValidationMode AccessContextValidationMode) const;
 
 	EProcessingStage ProcessingStage = EProcessingStage::MAX;
 };
@@ -1134,7 +1141,7 @@ public:
 protected:
 	friend class FDependencyManager;
 
-	/** Transitions CurrentProcessingStage and notifies the dependency manager (domain-level ReadOnlyUntracked aggregation). */
+	/** Transitions CurrentProcessingStage. */
 	void SetProcessingStage(EProcessingStage NewStage);
 
 	void AllocateResourceIdBlock();
@@ -1163,10 +1170,17 @@ inline int32 FBaseDataArray::GetResourceId() const
 	return Manager.GetBaseResourceIdOffset() + RegistrationId;
 }
 
-inline EProcessingStage FDataManagerAccessContext::GetProcessingStage(const FBaseDataManager& Manager) const
+inline EProcessingStage FDataManagerAccessContext::GetProcessingStage(const FBaseDataManager& Manager, EAccessContextValidationMode AccessContextValidationMode) const
 {
 	if (IsRoot())
 	{
+		// Off-RT call to root context (only path that leads to this function), suppress checks to allow legacy tasks to access data unsafely.
+		if (AccessContextValidationMode == EAccessContextValidationMode::AllowInvalidRootAccess && !IsInRenderingThread())
+		{
+			return EProcessingStage::None;
+		}
+
+		check(IsInRenderingThread());
 		return Manager.CurrentProcessingStage;
 	}
 	return ProcessingStage;
@@ -1262,7 +1276,7 @@ public:
 	explicit TDataArrayWriteView(ArrayType& InArray, FAccessContext& InAccessContext)
 		: FBaseAccessContext::FWriteScope(InAccessContext, InArray.GetResourceId())
 		, Array(InArray)
-		, ProcessingStage(InAccessContext.GetProcessingStage(InArray.DataManager))
+		, ProcessingStage(InAccessContext.GetProcessingStage(InArray.DataManager, EAccessContextValidationMode::RequireValidContext))
 		, DebugIdCached(SceneData::GetEffectiveDebugId())
 	{
 		Array.BeginWrite(DebugIdCached);
@@ -1330,7 +1344,7 @@ public:
 	SCENE_DATA_FORCEINLINE explicit TDataArrayReadView(const ArrayType& InArray, FAccessContext& InAccessContext)
 		: FBaseAccessContext::FReadScope(InAccessContext, InArray.GetResourceId())
 		, Array(InArray)
-		, ProcessingStage(InAccessContext.GetProcessingStage(InArray.DataManager))
+		, ProcessingStage(InAccessContext.GetProcessingStage(InArray.DataManager, EAccessContextValidationMode::AllowInvalidRootAccess))
 		, DebugIdCached(SceneData::GetEffectiveDebugId())
 	{
 		Array.BeginRead(DebugIdCached);
@@ -1759,7 +1773,7 @@ struct TDataArrayImpl : public TBaseDataArray<ManagerType>
 #if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
 		FBaseAccessContext::FReadScope Scope(DataManager.ResolveAccessContext(), this->GetResourceId(), FBaseAccessContext::ESyncMode::ValidateOnly);
 #endif
-		return GetReadReferenceInternal(Id, DataManager.CurrentProcessingStage);
+		return GetReadReferenceInternal(Id, EProcessingStage::None);
 	}
 
 	/**
@@ -1773,7 +1787,7 @@ struct TDataArrayImpl : public TBaseDataArray<ManagerType>
 		FBaseAccessContext::FReadScope Scope(AccessContext, this->GetResourceId(), FBaseAccessContext::ESyncMode::ValidateOnly);
 #endif
 		check(bEnableCopyOnWrite);
-		return GetPrevReadReferenceInternal(Id, AccessContext.GetProcessingStage(DataManager));
+		return GetPrevReadReferenceInternal(Id, AccessContext.GetProcessingStage(DataManager, EAccessContextValidationMode::RequireValidContext));
 	}
 
 	/**
@@ -1809,7 +1823,7 @@ struct TDataArrayImpl : public TBaseDataArray<ManagerType>
 		FBaseAccessContext::FWriteScope Scope(AccessContext, this->GetResourceId(), FBaseAccessContext::ESyncMode::ValidateOnly);
 #endif
 		// Context stage: CoW is active through this path during the (launch-time) update window, same as through write views.
-		return GetWriteReferenceInternal(Id, AccessContext.GetProcessingStage(DataManager));
+		return GetWriteReferenceInternal(Id, AccessContext.GetProcessingStage(DataManager, EAccessContextValidationMode::RequireValidContext));
 	}
 
 	/**
@@ -1874,14 +1888,10 @@ protected:
 	 */
 	SCENE_DATA_FORCEINLINE const DataType& GetPrevReadReferenceInternal(FId Id, EProcessingStage ProcessingStage) const
 	{
-		// TODO: ProcessingStage?
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+		ensure(ProcessingStage == EProcessingStage::Update);
+#endif
 		const int32 Index = DataManager.IdToIndex(Id);
-
-		if (UNLIKELY(SceneData::FBaseDataManager::bLogOutsideUpdateWrites) && ProcessingStage != EProcessingStage::Update)
-		{
-			FDebug::DumpStackTraceToLog(TEXT("Prev value access outside update window"), ELogVerbosity::Warning);
-		}
-
 		if (CopyOnWriteMask.IsValidIndex(Index) && CopyOnWriteMask[Index])
 		{
 			return CopyOnWriteData.ElementAt(Index);
@@ -2066,7 +2076,7 @@ struct TDataArray<bool, EMapping::Direct, ManagerType> : public TBaseDataArray<M
 		const int32 Index = DataManager.IdToIndex(Id);
 		if (Bits[Index] != bValue)
 		{
-			if (UNLIKELY(FBaseDataManager::bLogOutsideUpdateWrites) && AccessContext.GetProcessingStage(DataManager) == EProcessingStage::None)
+			if (UNLIKELY(FBaseDataManager::bLogOutsideUpdateWrites) && AccessContext.GetProcessingStage(DataManager, EAccessContextValidationMode::RequireValidContext) == EProcessingStage::None)
 			{
 				FDebug::DumpStackTraceToLog(TEXT("TDataArray<bool>: write outside update window"), ELogVerbosity::Warning);
 			}
@@ -2405,25 +2415,12 @@ public:
 	{
 		check(!bResourceIdsFinalized);
 		AttachedManagers.Add(&Manager);
-		UpdateRootUntrackedState();
 	}
 
 	/** Called from the data manager destructor. */
-	void OnManagerDetached(FBaseDataManager& Manager, EProcessingStage LastStage)
+	void OnManagerDetached(FBaseDataManager& Manager)
 	{
 		AttachedManagers.RemoveSingleSwap(&Manager);
-		NumManagersInReadOnlyUntracked -= (LastStage == EProcessingStage::ReadOnlyUntracked) ? 1 : 0;
-		UpdateRootUntrackedState();
-	}
-
-	/**
-	 * Domain-level ReadOnlyUntracked aggregation: root-context read suppression only engages when
-	 * every attached manager has entered ReadOnlyUntracked.
-	 */
-	void OnAttachedManagerStageChanged(EProcessingStage OldStage, EProcessingStage NewStage)
-	{
-		NumManagersInReadOnlyUntracked += (NewStage == EProcessingStage::ReadOnlyUntracked ? 1 : 0) - (OldStage == EProcessingStage::ReadOnlyUntracked ? 1 : 0);
-		UpdateRootUntrackedState();
 	}
 
 	/** */
@@ -2441,14 +2438,6 @@ public:
 private:
 	friend class FBaseAccessContext;
 
-	void UpdateRootUntrackedState()
-	{
-		bAllManagersReadOnlyUntracked = AttachedManagers.Num() > 0 && NumManagersInReadOnlyUntracked == AttachedManagers.Num();
-	}
-
-	/** Root-context read validation is suppressed only when every attached manager has quiesced. */
-	bool bAllManagersReadOnlyUntracked = false;
-
 	void WaitAndClear(const FResourceEvent& Event);
 	void ResetTrackingState();
 
@@ -2462,7 +2451,6 @@ private:
 	uint32                   CurrentContextId = 1u;
 	int32                    ActiveTaskCount = 0;
 	int32                    NumResourceIds = 0;
-	int32                    NumManagersInReadOnlyUntracked = 0;
 	bool                     bResourceIdsFinalized = false;
 	/**
 	 * Suppress checks caused by accessing the root context via non-RT, this allows arbitrary tasks to unsafely access the data for legacy purposes.
@@ -2484,7 +2472,7 @@ inline FBaseDataManager::FBaseDataManager(FDependencyManager& InDependencyManage
 
 inline FBaseDataManager::~FBaseDataManager()
 {
-	DependencyManager.OnManagerDetached(*this, CurrentProcessingStage);
+	DependencyManager.OnManagerDetached(*this);
 }
 
 inline int32 FBaseDataManager::GetBaseResourceIdOffset() const
@@ -2515,9 +2503,7 @@ inline FDataManagerAccessContext& FBaseDataManager::GetRootAccessContext()
 
 inline void FBaseDataManager::SetProcessingStage(EProcessingStage NewStage)
 {
-	const EProcessingStage OldStage = CurrentProcessingStage;
 	CurrentProcessingStage = NewStage;
-	DependencyManager.OnAttachedManagerStageChanged(OldStage, NewStage);
 }
 
 /**
@@ -2801,7 +2787,7 @@ public:
 		FFilter& Dirty(const TBaseDataArray<FDataManager>& Array)
 		{
 			// Only valid in the update stage (launch-time stage for async task bodies)
-			check(Array.DataManager.ResolveAccessContext().GetProcessingStage(Array.DataManager) == EProcessingStage::Update);
+			check(Array.DataManager.ResolveAccessContext().GetProcessingStage(Array.DataManager, EAccessContextValidationMode::RequireValidContext) == EProcessingStage::Update);
 
 			const auto& DirtyMasks = Array.DataManager.DirtyState.DirtyMasks;
 			if (!DirtyMasks.IsEmpty() && !DirtyMasks[Array.GetRegistrationId()].IsEmpty())
@@ -2924,18 +2910,18 @@ public:
 
 			if (Filter.IsIncludeAdded() && !SceneData.DirtyState.AddedMask.IsEmpty())
 			{
-				check(SceneData.ResolveAccessContext().GetProcessingStage(SceneData) == EProcessingStage::Update);
+				check(SceneData.ResolveAccessContext().GetProcessingStage(SceneData, EAccessContextValidationMode::RequireValidContext) == EProcessingStage::Update);
 				AddTrackedToAny(SceneData.DirtyState.AddedMask);
 			}
 			if (Filter.IsIncludeDeleted() && !SceneData.DirtyState.DeletedMask.IsEmpty())
 			{
-				check(SceneData.ResolveAccessContext().GetProcessingStage(SceneData) == EProcessingStage::PreUpdate);
+				check(SceneData.ResolveAccessContext().GetProcessingStage(SceneData, EAccessContextValidationMode::RequireValidContext) == EProcessingStage::PreUpdate);
 				AddTrackedToAny(SceneData.DirtyState.DeletedMask);
 			}
 			check(!(Filter.IsOnlyDeleted() && Filter.IsIncludeDeleted()));
 			if (Filter.IsOnlyDeleted())
 			{
-				check(SceneData.ResolveAccessContext().GetProcessingStage(SceneData) == EProcessingStage::PreUpdate);
+				check(SceneData.ResolveAccessContext().GetProcessingStage(SceneData, EAccessContextValidationMode::RequireValidContext) == EProcessingStage::PreUpdate);
 				if (SceneData.DirtyState.DeletedMask.IsEmpty())
 				{
 					// An empty AND term empties the whole set; it must not silently drop out and widen it.

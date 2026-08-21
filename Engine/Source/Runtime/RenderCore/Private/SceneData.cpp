@@ -140,10 +140,6 @@ void FBaseAccessContext::BeginReadAccess(int32 ResourceId, ESyncMode SyncMode)
 {
 	if (IsRoot())
 	{
-		if (DependencyManager.bAllManagersReadOnlyUntracked)
-		{
-			return;
-		}
 #if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
 		const bool bWaited = DependencyManager.WaitForResoureRead(ResourceId);
 
@@ -405,11 +401,15 @@ bool FDependencyManager::WaitForResoureRead(int32 ResourceId)
 
 bool FDependencyManager::WaitForResoureWrite(int32 ResourceId)
 {
-	if (bSuppressRootContextValidation && !IsInRenderingThread())
+	if (!IsInRenderingThread())
 	{
+#if SCENE_DATA_VALIDATE_ACCESS_CONTEXT
+		// Writes always require a valid access context: a declared task context, or the root context on the render thread. 
+		// The return keeps unchecked builds on the previous suppression behavior rather than racing the head state below.
+		SCENE_DATA_ENSURE_MSGF(false, TEXT("SceneData: root-context write access off the render thread; writes require a declared task access context."));
+#endif // 
 		return false;
 	}
-	check(IsInRenderingThread());
 
 	if (!ResourceHeadState.IsValidIndex(ResourceId))
 	{
