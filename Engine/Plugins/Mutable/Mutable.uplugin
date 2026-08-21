@@ -47,6 +47,6 @@
 
 	"CanContainContent": true,
 	"IsExperimentalVersion": false,
-	"IsBetaVersion": true,
+	"IsBetaVersion": false,
 	"EnabledByDefault": false
 }
