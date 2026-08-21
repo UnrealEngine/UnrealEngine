@@ -396,6 +396,12 @@ public:
 			// Segment is already deleted
 			return;
 		}
+
+		if (SplineSelection->IsSegmentSelected(ToDelete))
+		{
+			SplineSelection->DeSelectSegment(ToDelete, ESplineNavigationFlags::None);
+		}
+
 		SplinesComponent->Modify();
 
 		ToDelete->Modify();
@@ -452,6 +458,14 @@ public:
 			{
 				return;
 			}
+		}
+
+		// Deselect before deletion: a subsequent modal dialog in the same loop can trigger
+		// a reentrant GetWidgetRotation() call, which reads the first selected point and
+		// would access a pending-kill object.
+		if (SplineSelection->IsControlPointSelected(ToDelete))
+		{
+			SplineSelection->DeselectControlPoint(ToDelete, ESplineNavigationFlags::None);
 		}
 
 		SplinesComponent->Modify();
@@ -2020,8 +2034,10 @@ public:
 
 	void InternalProcessEditDelete()
 	{
-		TArray<ULandscapeSplineControlPoint*> SelectedSplineControlPoints = SplineSelection->GetSelectedSplineControlPoints();
-		TArray<ULandscapeSplineSegment*> SelectedSplineSegments = SplineSelection->GetSelectedSplineSegments();
+		// Copy the selected control points and segments into local arrays before deletion, since DeleteControlPoint and DeleteSegment 
+		// modify the active selection as a side effect. Iterating over the copies avoids mutating the container mid-loop.
+		const TArray<ULandscapeSplineControlPoint*> SelectedSplineControlPoints = SplineSelection->GetSelectedSplineControlPoints();
+		const TArray<ULandscapeSplineSegment*> SelectedSplineSegments = SplineSelection->GetSelectedSplineSegments();
 		TSet<ULandscapeSplinesComponent*> AffectedSplineComponents;
 
 		if (SelectedSplineControlPoints.Num() > 0 || SelectedSplineSegments.Num() > 0)
