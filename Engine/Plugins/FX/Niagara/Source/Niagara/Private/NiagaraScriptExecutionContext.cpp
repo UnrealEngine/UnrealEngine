@@ -89,6 +89,11 @@ bool FNiagaraScriptExecutionContextBase::Init(FNiagaraSystemInstance* ParentSyst
 
 void FNiagaraScriptExecutionContextBase::InitDITickLists(class FNiagaraSystemInstance* Instance)
 {
+	if (Script == nullptr || ScriptRuntimeData.IsValid() == false)
+	{
+		return;
+	}
+
 	ENiagaraScriptUsage Usage = Script->GetUsage();
 	for (auto& ResolvedDIInfo : ScriptRuntimeData->GetResolvedDataInterfaces())
 	{
