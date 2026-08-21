@@ -87,6 +87,9 @@ namespace EpicGames.UBA.Impl
 		static extern nint ProcessHandle_GetLogLine(nint process, uint index);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
+		static extern byte ProcessHandle_GetLogLineType(nint process, uint index);
+
+		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern ulong ProcessHandle_GetTotalProcessorTime(nint process);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
@@ -157,6 +160,22 @@ namespace EpicGames.UBA.Impl
 					line = Marshal.PtrToStringAuto(ProcessHandle_GetLogLine(_handle, (uint)logLines.Count));
 				}
 				return logLines;
+			}
+		}
+
+		public List<ProcessLogLine> LogEntries
+		{
+			get
+			{
+				List<ProcessLogLine> logEntries = [];
+				string? line = Marshal.PtrToStringAuto(ProcessHandle_GetLogLine(_handle, 0));
+				while (line != null)
+				{
+					uint index = (uint)logEntries.Count;
+					logEntries.Add(new(line, (LogEntryType)ProcessHandle_GetLogLineType(_handle, index)));
+					line = Marshal.PtrToStringAuto(ProcessHandle_GetLogLine(_handle, index + 1));
+				}
+				return logEntries;
 			}
 		}
 

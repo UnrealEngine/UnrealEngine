@@ -8,6 +8,13 @@ using EpicGames.UBA.Impl;
 namespace EpicGames.UBA
 {
 	/// <summary>
+	/// A captured process output line and its originating stream type.
+	/// </summary>
+	/// <param name="Text">The captured text.</param>
+	/// <param name="Type">The UBA log type; stderr is represented as <see cref="LogEntryType.Error"/>.</param>
+	public readonly record struct ProcessLogLine(string Text, LogEntryType Type);
+
+	/// <summary>
 	/// Information needed to create a process
 	/// </summary>
 	public struct ProcessStartInfo
@@ -118,6 +125,11 @@ namespace EpicGames.UBA
 		public List<string> LogLines { get; } = process.LogLines;
 
 		/// <summary>
+		/// Captured output lines with their originating stream types.
+		/// </summary>
+		public List<ProcessLogLine> LogEntries { get; } = process.LogEntries;
+
+		/// <summary>
 		/// Total time spent for the processor
 		/// </summary>
 		public TimeSpan TotalProcessorTime { get; } = process.TotalProcessorTime;
@@ -164,6 +176,11 @@ namespace EpicGames.UBA
 		/// Captured output lines
 		/// </summary>
 		public abstract List<string> LogLines { get; }
+
+		/// <summary>
+		/// Captured output lines with their originating stream types.
+		/// </summary>
+		public abstract List<ProcessLogLine> LogEntries { get; }
 
 		/// <summary>
 		/// Total time spent for the processor

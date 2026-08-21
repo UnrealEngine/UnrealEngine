@@ -615,7 +615,7 @@ namespace UnrealBuildTool
 					await writer.WriteAsync(String.Join(", ", action.PrerequisiteActions.Select(x => x.SortIndex)));
 					await writer.WriteLineAsync("]");
 				}
-				if (action.RootPaths.Any())
+				if (action.RootPaths.bUseVfs && action.RootPaths.Any())
 				{
 					await writer.WriteAsync("vfs: [");
 					bool isFirst = true;
@@ -988,7 +988,8 @@ namespace UnrealBuildTool
 					return ProcessFinishedResponse.None;
 				}
 
-				List<string> logLines = info.LogLines;
+				List<ProcessLogLine> logEntries = info.LogEntries;
+				List<string> logLines = [.. logEntries.Select(x => x.Text)];
 
 				ProcessUserData userData = (ProcessUserData)info.UserData;
 				LinkedAction action = userData.Action;

@@ -57,6 +57,11 @@ namespace EpicGames.UBA
 		List<string> LogLines { get; }
 
 		/// <summary>
+		/// Captured output lines with their originating stream types.
+		/// </summary>
+		List<ProcessLogLine> LogEntries { get; }
+
+		/// <summary>
 		/// The remote host that ran the process, if run remotely
 		/// </summary>
 		string? ExecutingHost { get; }
