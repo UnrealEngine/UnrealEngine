@@ -140,7 +140,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefVisualizeHardwareRayTracing)
 					FWorldCacheSample WorldCacheSample = SampleWorldCache(HitTranslatedWorldPosition, HitGeometryWorldNormal, Jitter);
 
 					// Pink - collision, yellow - empty
-					OutputColor = WorldCacheSample.HashTableKey == WORLD_CACHE_INVALID_HASH_KEY ? float3(1, 1, 0) : float3(1, 0, 1);
+					OutputColor = WorldCacheSample.bCollision ? float3(1, 0, 1) : float3(1, 1, 0);
 
 					if (VisualizeMode == LUMEN_REF_VISUALIZE_WORLD_CACHE_BASE_COLOR)
 					{
