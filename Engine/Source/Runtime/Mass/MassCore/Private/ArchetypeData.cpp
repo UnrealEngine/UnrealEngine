@@ -599,18 +599,38 @@ FMassArchetypeChunk& FMassArchetypeData::GetOrAddChunk(const FMassArchetypeShare
 {
 	UE_MT_SCOPED_WRITE_ACCESS(ChunkIterationDetector);
 
-	OutAbsoluteIndex = 0;
 	OutIndexWithinChunk = 0;
 
-	int32 ChunkIndex = 0;
+	const int32 NumChunks = Chunks.Num();
+
+	int32 ChunkIndex = GetCheckedFirstChunkWithSpaceHint();
+	// No shared fragment values -> a single values group, so the per-hash hint would just mirror the global
+	// one; skip the map and its hashing entirely for the common case (InvalidateChunkSpaceHint mirrors this).
+	int32* PerHashHint = nullptr;
+	if (!SharedFragmentValues.IsEmpty())
+	{
+		// The pointer stays valid only while nothing inserts into the map; nothing below does.
+		PerHashHint = &FirstChunkWithSpaceHintByHash.FindOrAdd(GetTypeHash(SharedFragmentValues), 0);
+		if (!testableEnsureMsgf(*PerHashHint <= NumChunks
+			, "FMassArchetypeData::FirstChunkWithSpaceHintByHash entry (%d) is past Chunks.Num() (%d)"
+			, *PerHashHint, NumChunks))
+		{
+			*PerHashHint = 0;
+		}
+		// Below the global hint is exactly full for every hash too, so raising the per-hash entry to it is a scan
+		// cost saving only: a cold entry would otherwise start at 0 and get walked up by the loop below regardless.
+		*PerHashHint = FMath::Max(*PerHashHint, FirstChunkWithSpaceHint);
+		ChunkIndex = *PerHashHint;
+	}
+	OutAbsoluteIndex = ChunkIndex * NumEntitiesPerChunk;
 	int32 EmptyChunkIndex = INDEX_NONE;
 	int32 EmptyAbsoluteIndex = INDEX_NONE;
 
 	FMassArchetypeChunk* DestinationChunk = nullptr;
 	// Check chunks for a free spot (trying to reuse the earlier ones first so later ones might get freed up)
-	//@TODO: This could be accelerated to include a cached index to the first chunk with free spots or similar
-	for (FMassArchetypeChunk& Chunk : Chunks)
+	for (; ChunkIndex < NumChunks; ++ChunkIndex)
 	{
+		FMassArchetypeChunk& Chunk = Chunks[ChunkIndex];
 		if (Chunk.GetNumInstances() == 0)
 		{
 			// Remember first empty chunk but continue looking for a chunk that has space and same group tag
@@ -628,8 +648,21 @@ FMassArchetypeChunk& FMassArchetypeData::GetOrAddChunk(const FMassArchetypeShare
 			DestinationChunk = &Chunk;
 			break;
 		}
+		else
+		{
+			// Full, or non-empty with different shared values - unusable for SharedFragmentValues either way
+			// until it empties, which pulls the hints back down.
+			if (PerHashHint && ChunkIndex == *PerHashHint)
+			{
+				*PerHashHint = ChunkIndex + 1;
+			}
+			if (ChunkIndex == FirstChunkWithSpaceHint && Chunk.GetNumInstances() == NumEntitiesPerChunk)
+			{
+				// Still an unbroken run of full chunks starting at the hint: push it past this one.
+				FirstChunkWithSpaceHint = ChunkIndex + 1;
+			}
+		}
 		OutAbsoluteIndex += NumEntitiesPerChunk;
-		++ChunkIndex;
 	}
 
 	if (DestinationChunk == nullptr)
@@ -649,6 +682,39 @@ FMassArchetypeChunk& FMassArchetypeData::GetOrAddChunk(const FMassArchetypeShare
 
 	check(DestinationChunk);
 	return *DestinationChunk;
+}
+
+int32 FMassArchetypeData::GetCheckedFirstChunkWithSpaceHint()
+{
+	if (!testableEnsureMsgf(FirstChunkWithSpaceHint <= Chunks.Num()
+		, "FMassArchetypeData::FirstChunkWithSpaceHint (%d) is past Chunks.Num() (%d)"
+		, FirstChunkWithSpaceHint, Chunks.Num()))
+	{
+		FirstChunkWithSpaceHint = 0;
+	}
+	return FirstChunkWithSpaceHint;
+}
+
+void FMassArchetypeData::InvalidateChunkSpaceHint(int32 ChunkIndex
+	, const FMassArchetypeSharedFragmentValues& ChunkSharedFragmentValues, bool bChunkIsNowEmpty)
+{
+	FirstChunkWithSpaceHint = FMath::Min(FirstChunkWithSpaceHint, ChunkIndex);
+	if (bChunkIsNowEmpty)
+	{
+		// An empty chunk can be recycled by any shared-values group, so every entry that advanced past this
+		// index comes back down, not just the chunk's own.
+		for (TPair<uint32, int32>& HintEntry : FirstChunkWithSpaceHintByHash)
+		{
+			HintEntry.Value = FMath::Min(HintEntry.Value, ChunkIndex);
+		}
+	}
+	else if (!ChunkSharedFragmentValues.IsEmpty())
+	{
+		if (int32* PerHashHint = FirstChunkWithSpaceHintByHash.Find(GetTypeHash(ChunkSharedFragmentValues)))
+		{
+			*PerHashHint = FMath::Min(*PerHashHint, ChunkIndex);
+		}
+	}
 }
 
 void FMassArchetypeData::RemoveEntity(FMassEntityHandle Entity)
@@ -718,6 +784,7 @@ void FMassArchetypeData::RemoveEntityInternal(const int32 AbsoluteIndex)
 	}
 
 	Chunk.RemoveInstance();
+	InvalidateChunkSpaceHint(ChunkIndex, Chunk.GetSharedFragmentValues(), Chunk.GetNumInstances() == 0);
 
 	// If the chunk itself is empty now, see if we can remove it entirely
 	// Note: This is only possible for trailing chunks, to avoid messing up the absolute indices in the entities map
@@ -1236,6 +1303,8 @@ void FMassArchetypeData::ExecutionFunctionForChunk(FMassExecutionContext& RunCon
 
 int32 FMassArchetypeData::CompactEntities(const double TimeAllowed)
 {
+	// Documented exception on FirstChunkWithSpaceHint: mutates chunk populations, EntityMap, and the hints
+	// without claiming ChunkIterationDetector; caller must serialize compaction against all chunk access.
 	int32 TotalEntitiesMoved = 0;
 	const double TimeAllowedEnd = FPlatformTime::Seconds() + TimeAllowed;
 
@@ -1308,6 +1377,13 @@ int32 FMassArchetypeData::CompactEntities(const double TimeAllowed)
 			FMemory::Memcpy(ToEntity, FromEntity, NumberOfEntitiesToMove * sizeof(FMassEntityHandle));
 			ChunkToFill->AddMultipleInstances(NumberOfEntitiesToMove);
 			ChunkToEmpty->RemoveMultipleInstances(NumberOfEntitiesToMove);
+
+			// Load-bearing when this empties the chunk: the sweep pulls down every per-hash entry that had
+			// advanced past it (those entries skip non-empty chunks of other groups), which is what keeps them
+			// <= Chunks.Num() once a later trailing removal drops this chunk.
+			const int32 ChunkToEmptyIdx = UE_PTRDIFF_TO_INT32(ChunkToEmpty - &Chunks[0]);
+			check(ChunkToEmptyIdx >= 0 && ChunkToEmptyIdx < Chunks.Num());
+			InvalidateChunkSpaceHint(ChunkToEmptyIdx, ChunkToEmpty->GetSharedFragmentValues(), ChunkToEmpty->GetNumInstances() == 0);
 
 			const int32 ChunkToFillIdx = UE_PTRDIFF_TO_INT32(ChunkToFill - &Chunks[0]);
 			check(ChunkToFillIdx >= 0 && ChunkToFillIdx < Chunks.Num());
@@ -1587,14 +1663,15 @@ SIZE_T FMassArchetypeData::GetAllocatedSize() const
 		PerChunkOwnedSize += Chunk.GetAllocatedSize();
 	}
 
-	return sizeof(FMassArchetypeData) +
-		ChunkFragmentsTemplate.GetAllocatedSize() +
-		FragmentConfigs.GetAllocatedSize() +
-		Chunks.GetAllocatedSize() +
-		(NumAllocatedChunkBuffers * GetChunkAllocSize()) +
-		PerChunkOwnedSize +
-		EntityMap.GetAllocatedSize() +
-		FragmentIndexMap.GetAllocatedSize();
+	return sizeof(FMassArchetypeData)
+		+ ChunkFragmentsTemplate.GetAllocatedSize()
+		+ FragmentConfigs.GetAllocatedSize()
+		+ Chunks.GetAllocatedSize()
+		+ (NumAllocatedChunkBuffers * GetChunkAllocSize())
+		+ PerChunkOwnedSize
+		+ EntityMap.GetAllocatedSize()
+		+ FragmentIndexMap.GetAllocatedSize()
+		+ FirstChunkWithSpaceHintByHash.GetAllocatedSize();
 }
 
 SIZE_T FMassArchetypeData::GetSparseElementsBookkeepingAllocatedSize() const
@@ -1897,7 +1974,13 @@ void FMassArchetypeData::BatchAddEntities(TConstArrayView<FMassEntityHandle> Ent
 	++ArchetypeVersion;
 
 	FMassArchetypeEntityCollection::FArchetypeEntityRange ResultSubchunk;
-	ResultSubchunk.ChunkIndex = 0;
+	// Chunks below the hint are full for every shared-values group; the batch paths skip the per-hash refinement.
+	{
+		// The seed's ensure-repair path can write the hint, so it needs the detector claimed. Scoped: the
+		// per-range placement calls below claim it themselves, and the detector does not nest.
+		UE_MT_SCOPED_WRITE_ACCESS(ChunkIterationDetector);
+		ResultSubchunk.ChunkIndex = GetCheckedFirstChunkWithSpaceHint();
+	}
 	int32 NumberMoved = 0;
 	EntityMap.Reserve(EntityMap.Num() + Entities.Num());
 	do
@@ -1977,7 +2060,13 @@ void FMassArchetypeData::BatchMoveEntitiesToAnotherArchetype(const FMassArchetyp
 		OutEntitiesBeingMoved.Append(DyingEntityPtr, RangeLength);
 
 		FMassArchetypeEntityCollection::FArchetypeEntityRange ResultSubChunk;
-		ResultSubChunk.ChunkIndex = 0;
+		// NewArchetype's global hint is values-agnostic, so the seed is valid whichever SharedFragmentValues
+		// each range ends up using below.
+		{
+			// See the equivalent scope in BatchAddEntities: the seed's ensure-repair path can write the hint.
+			UE_MT_SCOPED_WRITE_ACCESS(NewArchetype.ChunkIterationDetector);
+			ResultSubChunk.ChunkIndex = NewArchetype.GetCheckedFirstChunkWithSpaceHint();
+		}
 		ResultSubChunk.Length = 0;
 		int32 NumberMoved = 0;
 
@@ -2063,6 +2152,12 @@ FMassArchetypeEntityCollection::FArchetypeEntityRange FMassArchetypeData::Prepar
 	for (; ChunkIndex < Chunks.Num(); ++ChunkIndex)
 	{
 		FMassArchetypeChunk& Chunk = Chunks[ChunkIndex];
+		if (Chunk.GetNumInstances() == NumEntitiesPerChunk && ChunkIndex == FirstChunkWithSpaceHint)
+		{
+			// Same advance rule as GetOrAddChunk's scan; without it the hint never moves on batch-only archetypes,
+			// forcing every per-range reseed to re-walk the full chunks already filled.
+			FirstChunkWithSpaceHint = ChunkIndex + 1;
+		}
 		if (Chunk.GetNumInstances() < NumEntitiesPerChunk && Chunk.GetSharedFragmentValues().IsEquivalent(SharedFragmentValues))
 		{
 			StartIndexWithinChunk = Chunk.GetNumInstances();
@@ -2154,6 +2249,7 @@ void FMassArchetypeData::BatchRemoveEntitiesInternal(const int32 ChunkIndex, con
 	}
 
 	Chunk.RemoveMultipleInstances(NumberToRemove);
+	InvalidateChunkSpaceHint(ChunkIndex, Chunk.GetSharedFragmentValues(), Chunk.GetNumInstances() == 0);
 
 	// If the chunk itself is empty now, see if we can remove it entirely
 	// Note: This is only possible for trailing chunks, to avoid messing up the absolute indices in the entities map

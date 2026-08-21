@@ -455,6 +455,32 @@ private:
 
 	TArray<FMassArchetypeChunk> Chunks;
 
+	/**
+	 * Lower bound on the first Chunks index that might have free space, for any shared fragment values:
+	 * every chunk before it is exactly full. Advanced by GetOrAddChunk and PrepareNextEntitiesSpanInternal,
+	 * pulled down by InvalidateChunkSpaceHint(), which every space-freeing code path must call.
+	 * Under-advancing only costs extra scanning, never correctness. The hint cannot advance past a chunk that
+	 * is not exactly full: it may still be a fill target for its own values group, and once empty it is a
+	 * recycle target for any group. FirstChunkWithSpaceHintByHash is the per-values-hash refinement that gets
+	 * other groups past a partial chunk they cannot use.
+	 * Covered by ChunkIterationDetector write access, except CompactEntities (see its comment).
+	 */
+	int32 FirstChunkWithSpaceHint = 0;
+
+	/**
+	 * Per-shared-fragment-values-hash refinement of FirstChunkWithSpaceHint: [H] is a lower bound on the
+	 * first Chunks index usable (space and matching values) for values hashing to H. Unlike the global hint,
+	 * it also advances past non-empty chunks holding other groups' values, since those can never satisfy H
+	 * until they empty - and a chunk emptying pulls EVERY entry down, not just its own group's, since an
+	 * empty chunk can be recycled by any group. Only GetOrAddChunk advances entries; the batch scan advances
+	 * just the global hint, so entries lag behind under batch-heavy use until the next GetOrAddChunk for
+	 * their hash. A hash collision only costs precision (extra scanning/churn for the colliding groups),
+	 * never correctness - matching is always by exact comparison. Entries are never removed, so the map is
+	 * unbounded under pathological unique-shared-values churn. Consulted only for non-empty shared fragment
+	 * values.
+	 */
+	TMap<uint32, int32> FirstChunkWithSpaceHintByHash;
+
 	// Entity ID to index within archetype
 	//@TODO: Could be folded into FEntityData in the entity manager at the expense of a bit
 	// of loss of encapsulation and extra complexity during archetype changes
@@ -501,6 +527,8 @@ private:
 
 	/**
 	 * Guards the structure of the Chunks array: resizing (which can reallocate) vs iterating over it.
+	 * Also covers FirstChunkWithSpaceHint and FirstChunkWithSpaceHintByHash, which are mutated only under
+	 * it (CompactEntities excepted, see the members' comment).
 	 * Every resize site claims write access; readers claim it where practical - query-execution hot paths
 	 * iterate Chunks unguarded since per-chunk detector traffic there is a perf trade-off left unmade.
 	 */
@@ -838,6 +866,29 @@ public:
 	/** Fetches how much memory is allocated for active chunks, and how much of that memory is actually occupied */
 	void DebugGetEntityMemoryNumbers(SIZE_T& OutActiveChunksMemorySize, SIZE_T& OutActiveEntitiesMemorySize) const;
 
+	/** Test/debug read of the global chunk-space hint, for tests probing the hint mechanism itself; behavioral
+	 *  tests should assert placement outcomes instead. */
+	int32 DebugGetFirstChunkWithSpaceHint() const
+	{
+		return FirstChunkWithSpaceHint;
+	}
+
+	/** Per-hash hint entry for the given shared fragment values, or INDEX_NONE when none exists. The map is
+	 *  keyed by GetTypeHash, which hashes the shared struct instance POINTERS: the argument must hold the same
+	 *  FSharedStruct instances used at creation, and must be Sort()ed, or the lookup misses. */
+	int32 DebugGetChunkSpaceHintForValues(const FMassArchetypeSharedFragmentValues& SharedFragmentValues) const
+	{
+		checkSlow(SharedFragmentValues.IsSorted());
+		const int32* Entry = FirstChunkWithSpaceHintByHash.Find(GetTypeHash(SharedFragmentValues));
+		return Entry ? *Entry : INDEX_NONE;
+	}
+
+	/** Test-only corruption hook for exercising GetCheckedFirstChunkWithSpaceHint's repair path. */
+	void DebugCorruptFirstChunkWithSpaceHint(const int32 Value)
+	{
+		FirstChunkWithSpaceHint = Value;
+	}
+
 	/** Adds new debug name associated with the archetype. */
 	void AddUniqueDebugName(const FName& Name)
 	{
@@ -1120,7 +1171,27 @@ protected:
 
 	FMassArchetypeChunk& GetOrAddChunk(const FMassArchetypeSharedFragmentValues& SharedFragmentValues, int32& OutAbsoluteIndex, int32& OutIndexWithinChunk);
 
+	/**
+	 * Pulls FirstChunkWithSpaceHint and the relevant FirstChunkWithSpaceHintByHash entry down to ChunkIndex.
+	 * Every code path that reduces Chunks[ChunkIndex]'s instance count must call this, or GetOrAddChunk and
+	 * PrepareNextEntitiesSpanInternal can start skipping a chunk that has space. Callers hold
+	 * ChunkIterationDetector write access (CompactEntities excepted, see the hint members' comment).
+	 * ChunkSharedFragmentValues may be read either side of the decrement: a chunk's values only change via
+	 * Recycle(), which requires NumInstances == 0.
+	 *
+	 * @param bChunkIsNowEmpty whether Chunks[ChunkIndex] has zero instances *after* the decrement; when true,
+	 *   every per-hash entry gets pulled down, since an empty chunk can be recycled by any group.
+	 */
+	void InvalidateChunkSpaceHint(int32 ChunkIndex, const FMassArchetypeSharedFragmentValues& ChunkSharedFragmentValues, bool bChunkIsNowEmpty);
+
 private:
+	/** 
+	 *  Ensure-checked read of FirstChunkWithSpaceHint, used to seed every placement scan: a value past
+	 *  Chunks.Num() means some path decremented an instance count without calling InvalidateChunkSpaceHint(),
+	 *  and gets repaired to 0 (still correct, just pre-hint slow). *
+	 */
+	int32 GetCheckedFirstChunkWithSpaceHint();
+
 	/** Handles per-chunk bind/check/execute for a single subchunk range.
 	 *  Returns the number of entities actually executed (for limiter budget).
 	 *  @param InOutPrevSharedHash non-null = hash-optimize shared binding; null = always bind. */
