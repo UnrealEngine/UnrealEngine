@@ -15,12 +15,12 @@ namespace UnrealBuildTool
 	/// <param name="PeakMemoryUsed">Peak Memory Used</param>
 	/// <param name="Action">Action</param>
 	/// <param name="AdditionalDescription">Additional description of action</param>
-	record ExecuteResults(List<string> LogLines, int ExitCode, TimeSpan ExecutionTime, TimeSpan ProcessorTime, ulong PeakMemoryUsed, LinkedAction Action, string? AdditionalDescription = null)
+	record ExecuteResults(List<ActionOutputLine> LogLines, int ExitCode, TimeSpan ExecutionTime, TimeSpan ProcessorTime, ulong PeakMemoryUsed, LinkedAction Action, string? AdditionalDescription = null)
 	{
 		public string GetDescription()
 		{
 			string commandDescription = Action.CommandDescription ?? Action.CommandPath.GetFileNameWithoutExtension();
-			string status = Action.bShouldOutputStatusDescription || (LogLines.Count == 0) ? Action.StatusDescription : LogLines[0];
+			string status = Action.bShouldOutputStatusDescription || (LogLines.Count == 0) ? Action.StatusDescription : LogLines[0].Text;
 			string description = $"{commandDescription} {status}".Trim();
 
 			if (!String.IsNullOrEmpty(AdditionalDescription))
@@ -87,7 +87,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Action to invoke when writing tool output
 		/// </summary>
-		private readonly Action<string> _writeToolOutput;
+		private readonly Action<string, bool> _writeToolOutput;
 
 		/// <summary>
 		/// Flush the tool output after logging has completed
@@ -126,7 +126,7 @@ namespace UnrealBuildTool
 
 		private bool _disposedValue;
 
-		public ActionLogger(int actionCount, string progressWriterText, Action<string> writeToolOutput, System.Action flushToolOutput, ILogger logger)
+		public ActionLogger(int actionCount, string progressWriterText, Action<string, bool> writeToolOutput, System.Action flushToolOutput, ILogger logger)
 		{
 			Results = new ExecuteResults[actionCount];
 
@@ -157,7 +157,7 @@ namespace UnrealBuildTool
 		/// <param name="totalActions">Number of total actions</param>
 		private void LogAction(ExecuteResults executeTaskResult, int totalActions)
 		{
-			List<string>? logLines = executeTaskResult.LogLines;
+			List<ActionOutputLine> logLines = executeTaskResult.LogLines;
 			int exitCode = executeTaskResult.ExitCode;
 			TimeSpan executionTime = executeTaskResult.ExecutionTime;
 			TimeSpan processorTime = executeTaskResult.ProcessorTime;
@@ -237,25 +237,27 @@ namespace UnrealBuildTool
 						if (!ActionGroup.Equals(LastGroupPrefix, StringComparison.Ordinal))
 						{
 							LastGroupPrefix = ActionGroup;
-							_writeToolOutput(ActionGroup);
+							_writeToolOutput(ActionGroup, false);
 						}
 					}
 				}
 
 				s_previousLineLength = message.Length;
 
-				_writeToolOutput(message);
-				if (logLines != null && action.bShouldOutputLog)
+				bool messageIsError = !action.bShouldOutputStatusDescription && logLines.Count != 0 && logLines[0].IsError;
+				_writeToolOutput(message, messageIsError);
+				if (action.bShouldOutputLog)
 				{
-					foreach (string Line in logLines.Skip(action.bShouldOutputStatusDescription ? 0 : 1))
+					for (int lineIndex = action.bShouldOutputStatusDescription ? 0 : 1; lineIndex < logLines.Count; ++lineIndex)
 					{
+						ActionOutputLine line = logLines[lineIndex];
 						// suppress library creation messages when writing compact output
-						if (CompactOutput && Line.StartsWith("   Creating library ", StringComparison.OrdinalIgnoreCase) && Line.EndsWith(".exp", StringComparison.OrdinalIgnoreCase))
+						if (CompactOutput && line.Text.StartsWith("   Creating library ", StringComparison.OrdinalIgnoreCase) && line.Text.EndsWith(".exp", StringComparison.OrdinalIgnoreCase))
 						{
 							continue;
 						}
 
-						_writeToolOutput(Line);
+						_writeToolOutput(line.Text, line.IsError);
 
 						// Prevent overwriting of logged lines
 						s_previousLineLength = -1;

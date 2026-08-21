@@ -50,6 +50,27 @@ public class LogEventParserTests
 	}
 
 	[TestMethod]
+	public void TestUnmatchedLineUsesDefaultLevel()
+	{
+		LoggerCapture capture = new();
+
+		using (LogEventParser parser = new(capture))
+		{
+			parser.WriteLine("stdout before");
+			parser.WriteLine("stderr text", LogLevel.Error);
+			parser.WriteLine("stdout after");
+		}
+
+		Assert.AreEqual(3, capture.Events.Count);
+		Assert.AreEqual("stdout before", capture.Events[0].Message);
+		Assert.AreEqual(LogLevel.Information, capture.Events[0].Level);
+		Assert.AreEqual("stderr text", capture.Events[1].Message);
+		Assert.AreEqual(LogLevel.Error, capture.Events[1].Level);
+		Assert.AreEqual("stdout after", capture.Events[2].Message);
+		Assert.AreEqual(LogLevel.Information, capture.Events[2].Level);
+	}
+
+	[TestMethod]
 	public void TestTogglingOneMatcherOnce()
 	{
 		LoggerCapture capture = new();

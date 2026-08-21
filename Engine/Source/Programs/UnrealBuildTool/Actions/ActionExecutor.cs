@@ -82,11 +82,11 @@ namespace UnrealBuildTool
 		/// </summary>
 		public virtual bool VerifyOutputs => true;
 
-		protected void WriteToolOutput(string Line)
+		protected void WriteToolOutput(string Line, bool IsError = false)
 		{
 			lock (Parser)
 			{
-				Parser.WriteLine(Line);
+				Parser.WriteLine(Line, IsError ? LogLevel.Error : LogLevel.Information);
 			}
 		}
 

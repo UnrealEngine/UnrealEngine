@@ -228,15 +228,15 @@ internal class Action : IExternalAction
 		CacheBucket = new(Reader.ReadUnsignedInt(), Reader.ReadString());
 	}
 
-	internal static IEnumerable<string> GenericProcessOutput(IEnumerable<string> output, ActionType actionType)
+	internal static IEnumerable<ActionOutputLine> GenericProcessOutput(IEnumerable<ActionOutputLine> output, ActionType actionType)
 	{
-		foreach (string line in output)
+		foreach (ActionOutputLine line in output)
 		{
 			// Remove low-value spam lines.
 			// Make sure to document which actions any of these lines actually come from!
 
 			// "   Creating library " -> MSVC Link actions, confirmed with MSVC 14.44 and 14.50.
-			if (actionType == ActionType.Link && line.StartsWith("   Creating library ", StringComparison.Ordinal))
+			if (actionType == ActionType.Link && line.Text.StartsWith("   Creating library ", StringComparison.Ordinal))
 			{
 				continue;
 			}
@@ -245,7 +245,7 @@ internal class Action : IExternalAction
 		}
 	}
 
-	public IEnumerable<string> ProcessOutput(IEnumerable<string> output) => GenericProcessOutput(output, ActionType);
+	public IEnumerable<ActionOutputLine> ProcessOutput(IEnumerable<ActionOutputLine> output) => GenericProcessOutput(output, ActionType);
 
 	/// <summary>
 	/// ISerializable: Called when serialized to report additional properties that should be saved

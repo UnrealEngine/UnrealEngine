@@ -451,11 +451,11 @@ namespace UnrealBuildTool
 			RootPaths = new(reader);
 		}
 
-		public IEnumerable<string> ProcessOutput(IEnumerable<string> output)
+		public IEnumerable<ActionOutputLine> ProcessOutput(IEnumerable<ActionOutputLine> output)
 		{
 			if (TimingFile is null)
 			{
-				foreach (string line in Action.GenericProcessOutput(output, ActionType.Compile))
+				foreach (ActionOutputLine line in Action.GenericProcessOutput(output, ActionType.Compile))
 				{
 					yield return line;
 				}
@@ -465,16 +465,16 @@ namespace UnrealBuildTool
 
 			bool inTimingBlock = false;
 			using StreamWriter timingFileStream = File.CreateText(TimingFile.FullName);
-			foreach (string line in Action.GenericProcessOutput(output, ActionType.Compile))
+			foreach (ActionOutputLine line in Action.GenericProcessOutput(output, ActionType.Compile))
 			{
-				if (!inTimingBlock && line.StartsWith("Include Headers:", StringComparison.Ordinal))
+				if (!inTimingBlock && line.Text.StartsWith("Include Headers:", StringComparison.Ordinal))
 				{
 					inTimingBlock = true;
 				}
 
 				if (inTimingBlock)
 				{
-					timingFileStream.WriteLine(line);
+					timingFileStream.WriteLine(line.Text);
 				}
 				else
 				{

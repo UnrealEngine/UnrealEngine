@@ -39,7 +39,7 @@ internal record class ActionResult(
 			executeResults.GetDescription(),
 			executeResults.ExitCode,
 			executeResults.ExitCode == 0,
-			executeResults.LogLines,
+			[.. executeResults.LogLines.Select(x => x.Text)],
 			metrics);
 	}
 }

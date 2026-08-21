@@ -948,7 +948,7 @@ namespace UnrealBuildTool
 		{
 			_ubaStartTimeUtc = DateTime.UtcNow;
 
-			using ActionLogger actionLogger = new(inputActions.Count(), "Compiling C++ source code...", x => WriteToolOutput(x), () => FlushToolOutput(), logger)
+			using ActionLogger actionLogger = new(inputActions.Count(), "Compiling C++ source code...", (line, isError) => WriteToolOutput(line, isError), () => FlushToolOutput(), logger)
 			{
 				ShowCompilationTimes = UBAConfig.bShowCompilationTimes,
 				ShowCPUUtilization = UBAConfig.bShowCPUUtilization,
@@ -1137,15 +1137,15 @@ namespace UnrealBuildTool
 
 				peakProcessMemory = Math.Max(peakProcessMemory, peakMemory);
 
-				// Process the output in an action-specific way.
-				logLines = [.. action.ProcessOutput(logLines)];
+				// Keep text and originating stream together while action-specific processing filters output.
+				List<ActionOutputLine> processedLogLines = [.. action.ProcessOutput(logEntries.Select(x => new ActionOutputLine(x.Text, x.Type == LogEntryType.Error)))];
 
 				if (exitCode == 0)
 				{
-					if (action.bForceWarningsAsError && logLines.Any(x => ClangWarningSeverityRegex().IsMatch(x)))
+					if (action.bForceWarningsAsError && processedLogLines.Any(x => ClangWarningSeverityRegex().IsMatch(x.Text)))
 					{
 						exitCode = 1;
-						logLines = [.. logLines.Select(x => ClangWarningSeverityRegex().Replace(x, "${lead}error"))];
+						processedLogLines = [.. processedLogLines.Select(x => x with { Text = ClangWarningSeverityRegex().Replace(x.Text, "${lead}error") })];
 					}
 					else
 					{
@@ -1182,7 +1182,7 @@ namespace UnrealBuildTool
 					}
 				}
 
-				ExecuteResults result = new(logLines, exitCode, executionTime, processorTime, peakMemory, action, additionalDescription);
+				ExecuteResults result = new(processedLogLines, exitCode, executionTime, processorTime, peakMemory, action, additionalDescription);
 				actionLogger.AddActionToLog(result);
 				Task storeResultTask = Task.Run(
 					() => resultStore.StoreResultAsync(action, ActionResult.From(result), _cancellationSource.Token),

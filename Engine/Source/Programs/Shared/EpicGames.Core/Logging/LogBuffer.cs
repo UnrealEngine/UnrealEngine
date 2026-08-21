@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using Microsoft.Extensions.Logging;
 
 namespace EpicGames.Core
 {
@@ -15,6 +16,7 @@ namespace EpicGames.Core
 		int _historyIdx;
 		int _historyCount;
 		readonly List<string?> _nextLines;
+		readonly List<LogLevel> _nextLineLevels;
 
 		/// <summary>
 		/// Constructor
@@ -25,6 +27,7 @@ namespace EpicGames.Core
 			_lineNumber = 1;
 			_history = new string?[historySize];
 			_nextLines = [];
+			_nextLineLevels = [];
 		}
 
 		/// <summary>
@@ -39,6 +42,11 @@ namespace EpicGames.Core
 		/// <inheritdoc/>
 		public string? CurrentLine => this[0];
 
+		/// <summary>
+		/// Default log level for the current line if no matcher claims it.
+		/// </summary>
+		public LogLevel CurrentLevel => _nextLineLevels[0];
+
 		/// <inheritdoc/>
 		public int CurrentLineNumber => _lineNumber;
 
@@ -51,9 +59,17 @@ namespace EpicGames.Core
 		/// Add a new line to the buffer
 		/// </summary>
 		/// <param name="line">The new line</param>
-		public void AddLine(string? line)
+		public void AddLine(string? line) => AddLine(line, LogLevel.Information);
+
+		/// <summary>
+		/// Add a new line to the buffer
+		/// </summary>
+		/// <param name="line">The new line</param>
+		/// <param name="level">Default log level if no matcher claims the line.</param>
+		public void AddLine(string? line, LogLevel level)
 		{
 			_nextLines.Add(line);
+			_nextLineLevels.Add(level);
 			NeedMoreData = false;
 		}
 
@@ -63,7 +79,10 @@ namespace EpicGames.Core
 		/// <param name="lines">The new lines</param>
 		public void AddLines(IEnumerable<string?> lines)
 		{
-			_nextLines.AddRange(lines);
+			foreach (string? line in lines)
+			{
+				AddLine(line);
+			}
 			NeedMoreData = false;
 		}
 
@@ -101,6 +120,7 @@ namespace EpicGames.Core
 
 			_history[_historyIdx] = _nextLines[0];
 			_nextLines.RemoveAt(0);
+			_nextLineLevels.RemoveAt(0);
 
 			_lineNumber++;
 		}

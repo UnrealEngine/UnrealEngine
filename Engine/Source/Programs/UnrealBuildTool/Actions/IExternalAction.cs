@@ -6,6 +6,13 @@ using UnrealBuildBase;
 
 namespace UnrealBuildTool;
 
+/// <summary>
+/// A line of action output together with its originating stream.
+/// </summary>
+/// <param name="Text">Output text.</param>
+/// <param name="IsError">Whether the line originated from stderr.</param>
+readonly record struct ActionOutputLine(string Text, bool IsError);
+
 interface IExternalAction
 {
 	/// <summary>
@@ -167,5 +174,5 @@ interface IExternalAction
 	/// </summary>
 	/// <param name="output">The output from the action having ran.</param>
 	/// <returns>Processed output.</returns>
-	IEnumerable<string> ProcessOutput(IEnumerable<string> output) => output;
+	IEnumerable<ActionOutputLine> ProcessOutput(IEnumerable<ActionOutputLine> output) => output;
 }

@@ -656,7 +656,14 @@ namespace EpicGames.Core
 		/// Writes a line to the event filter
 		/// </summary>
 		/// <param name="line">The line to output</param>
-		public void WriteLine(string line)
+		public void WriteLine(string line) => WriteLine(line, LogLevel.Information);
+
+		/// <summary>
+		/// Writes a line to the event filter
+		/// </summary>
+		/// <param name="line">The line to output</param>
+		/// <param name="defaultLevel">Log level to use if no matcher claims the line.</param>
+		public void WriteLine(string line, LogLevel defaultLevel)
 		{
 			bool invalidJson = false;
 
@@ -700,7 +707,7 @@ namespace EpicGames.Core
 				}
 			}
 
-			_buffer.AddLine(StringUtils.ParseEscapeCodes(line));
+			_buffer.AddLine(StringUtils.ParseEscapeCodes(line), defaultLevel);
 
 			ProcessData(false, disableMatching: invalidJson);
 		}
@@ -988,7 +995,7 @@ namespace EpicGames.Core
 						}
 					}
 
-					_logger.Log(LogLevel.Information, KnownLogEvents.None, line, null, (state, exception) => state);
+					_logger.Log(_buffer.CurrentLevel, KnownLogEvents.None, line, null, (state, exception) => state);
 					_buffer.MoveNext();
 				}
 			}
