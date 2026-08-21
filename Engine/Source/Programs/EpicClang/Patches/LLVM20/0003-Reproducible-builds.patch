@@ -3,9 +3,42 @@ Subject: Reproducible builds
 Add -fmacro-prefix-map and -fdebug-prefix-map for EPIC_CLANG_PROJECT_ROOT and
 EPIC_CLANG_SDK_ROOT to strip absolute paths from all compiled objects.
 ---
+ lld/COFF/Writer.cpp                        | 21 ++++++++++++++--
  llvm/cmake/modules/HandleLLVMOptions.cmake | 29 ++++++++++++++++++++++
- 1 file changed, 29 insertions(+)
+ 2 files changed, 48 insertions(+), 2 deletions(-)
 
+diff --git a/lld/COFF/Writer.cpp b/lld/COFF/Writer.cpp
+--- a/lld/COFF/Writer.cpp
++++ b/lld/COFF/Writer.cpp
+@@ -1021,9 +1021,26 @@ void Writer::sortSections() {
+   if (!ctx.config.callGraphProfile.empty()) {
+     DenseMap<const SectionChunk *, int> order =
+         computeCallGraphProfileOrder(ctx);
++    // Several chunks can map to the same symbol name, because internal linkage
++    // symbols do not have to be unique across object files. TableGen emits
++    // identically named file static tables and functions into every target
++    // backend, so a single link can see several distinct MatchRegisterName or
++    // BuiltinInfo chunks, each with its own call graph priority. The priorities
++    // below are keyed by name, so all of those chunks collapse onto one entry,
++    // and a plain assignment would let whichever chunk this hash table happens
++    // to visit last decide the value. That visit order follows heap addresses
++    // and therefore varies from run to run, which makes the section layout, and
++    // with it the whole image, unreproducible. Keeping the lowest priority for
++    // each name is a commutative reduction, so the result no longer depends on
++    // the order the chunks are visited in. It also matches how the ELF port
++    // merges the priorities it derives from a symbol ordering file.
+     for (auto it : order) {
+-      if (DefinedRegular *sym = it.first->sym)
+-        ctx.config.order[sym->getName()] = it.second;
++      if (DefinedRegular *sym = it.first->sym) {
++        auto [entry, inserted] =
++            ctx.config.order.try_emplace(sym->getName(), it.second);
++        if (!inserted)
++          entry->second = std::min(entry->second, it.second);
++      }
+     }
+   }
+   if (!ctx.config.order.empty())
 diff --git a/llvm/cmake/modules/HandleLLVMOptions.cmake b/llvm/cmake/modules/HandleLLVMOptions.cmake
 --- a/llvm/cmake/modules/HandleLLVMOptions.cmake
 +++ b/llvm/cmake/modules/HandleLLVMOptions.cmake
