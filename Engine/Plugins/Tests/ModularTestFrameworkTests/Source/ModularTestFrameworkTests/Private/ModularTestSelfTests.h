@@ -743,6 +743,37 @@ public:
 	void RunTest_Implementation(UModularTestSuite* Suite) override;
 };
 
+// Exercises the tag-filter bypass of ShouldRunByDefault: a positive tag match force-runs an opt-out;
+// an exclusionary expression (NOT [X]) matches untagged tests and never forces anything.
+UCLASS()
+class USelfTest_TagFilterOptOutBypass : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// Discovered opt-out fixture carrying a class-level tag, so a positive -TagFilter= can force it into a real run.
+UCLASS()
+class USelfTest_TaggedOptOutStub : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	TSubclassOf<UModularTestSuite> GetTestSuite_Implementation() const override;
+	FString GetTags_Implementation() const override;
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
+// Opts out at the TEST level (suite stays default) - the decline gate's second branch, distinct from UOptOutSuite's.
+UCLASS()
+class USelfTest_TestLevelOptOutStub : public UModularTest
+{
+	GENERATED_BODY()
+public:
+	bool ShouldRunByDefault_Implementation() const override;
+	void RunTest_Implementation(UModularTestSuite* Suite) override;
+};
+
 UCLASS()
 class USelfTest_TestConfig_Spec : public UModularSpec
 {

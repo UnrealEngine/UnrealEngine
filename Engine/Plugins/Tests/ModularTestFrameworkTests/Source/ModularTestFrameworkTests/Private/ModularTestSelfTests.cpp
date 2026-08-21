@@ -2457,6 +2457,64 @@ void USelfTest_SuiteRunByDefault::RunTest_Implementation(UModularTestSuite* Suit
 #endif
 }
 
+void USelfTest_TagFilterOptOutBypass::RunTest_Implementation(UModularTestSuite* Suite)
+{
+#if WITH_MODULAR_TEST_RUNNER
+	USelfTest_OptOutStub* OptOut = NewObject<USelfTest_OptOutStub>(GetTransientPackage());
+	OptOut->StubName = TEXT("OptOutStub_TagFilterBypassProbe");
+
+	USelfTest_TestLevelOptOutStub* TestLevelOptOut = NewObject<USelfTest_TestLevelOptOutStub>(GetTransientPackage());
+
+	auto Passes = [](const TUniquePtr<FModularTestFilter>& Filter, const UModularTest* Test, const bool bTagFilterMatched)
+	{
+		const FString FullPath = Test->GetDisplayName().ToString();
+		return Filter->PassesFilter({ Test, FullPath, bTagFilterMatched });
+	};
+
+	{
+		TUniquePtr<FModularTestFilter> Filter = FModularTestRunParams::CreateNameFilter(FString(), false);
+		AssertTrue(TEXT("A positive tag match force-includes a suite-level opt-out test"), Passes(Filter, OptOut, true));
+		AssertFalse(TEXT("Without a tag match the bare sweep still declines the suite-level opt-out"), Passes(Filter, OptOut, false));
+		AssertTrue(TEXT("A positive tag match force-includes a test-level opt-out test"), Passes(Filter, TestLevelOptOut, true));
+		AssertFalse(TEXT("Without a tag match the bare sweep still declines the test-level opt-out"), Passes(Filter, TestLevelOptOut, false));
+	}
+
+	{
+		TUniquePtr<FModularTestFilter> Filter = FModularTestRunParams::CreateNameFilter(FString(), true);
+		AssertTrue(TEXT("RunAll with a positive tag match includes the opt-out"), Passes(Filter, OptOut, true));
+		AssertFalse(TEXT("RunAll without a tag match still declines the opt-out"), Passes(Filter, OptOut, false));
+	}
+
+	AssertTrue(TEXT("[X] selects on tags"), FModularTestRunner::IsPositiveTagFilterForTest(TEXT("[MTFSTagBypass_X]")));
+	AssertTrue(TEXT("[X] AND NOT [Y] selects on tags"), FModularTestRunner::IsPositiveTagFilterForTest(TEXT("[MTFSTagBypass_X] AND NOT [MTFSTagBypass_Y]")));
+	AssertFalse(TEXT("NOT [X] is exclusionary, not positive"), FModularTestRunner::IsPositiveTagFilterForTest(TEXT("NOT [MTFSTagBypass_X]")));
+	AssertFalse(TEXT("An empty expression is not positive"), FModularTestRunner::IsPositiveTagFilterForTest(FString()));
+#endif
+}
+
+TSubclassOf<UModularTestSuite> USelfTest_TaggedOptOutStub::GetTestSuite_Implementation() const
+{
+	return UOptOutSuite::StaticClass();
+}
+
+FString USelfTest_TaggedOptOutStub::GetTags_Implementation() const
+{
+	return TEXT("[MTFSelfForceRun]");
+}
+
+void USelfTest_TaggedOptOutStub::RunTest_Implementation(UModularTestSuite* Suite)
+{
+}
+
+bool USelfTest_TestLevelOptOutStub::ShouldRunByDefault_Implementation() const
+{
+	return false;
+}
+
+void USelfTest_TestLevelOptOutStub::RunTest_Implementation(UModularTestSuite* Suite)
+{
+}
+
 void UMTFLiveEventsCaptureSuite::SetupTestSuite_Implementation()
 {
 	CaptureHandle = FModularTestLiveEvents::Get().OnPhaseEvent.AddUObject(this, &UMTFLiveEventsCaptureSuite::HandlePhaseEvent);

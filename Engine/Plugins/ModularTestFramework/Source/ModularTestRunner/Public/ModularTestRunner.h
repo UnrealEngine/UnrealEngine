@@ -19,6 +19,9 @@ struct FModularTestFilterCandidate
 {
 	const UModularTest* Test = nullptr;
 	FStringView FullPath;
+
+	/** True when a positive tag filter selected this test by its tags; force-runs an opt-out like a matching name filter. */
+	bool bTagFilterMatched = false;
 };
 
 using FModularTestFilter = TDelegateFilter<const FModularTestFilterCandidate&>;
@@ -213,6 +216,9 @@ struct FModularTestRunner
 	MODULARTESTRUNNER_API static bool DoesEntryAllowSuite(const FModularTestConfigEntry& Entry, FStringView SuiteClassName);
 
 	MODULARTESTRUNNER_API static FString ComposeTagFilterForTest(const FString& GlobalTagFilter, const FString& EntryTagFilter);
+
+	/** True when the expression cannot match an untagged test, i.e. it selects on tags rather than merely excluding. */
+	MODULARTESTRUNNER_API static bool IsPositiveTagFilterForTest(const FString& TagFilterExpression);
 
 	/** Returns true if an executor test run is active (from first ExecuteTest dispatch until
 	 *  OnTestsComplete). External consumers (UI, tooling) poll this for completion. */

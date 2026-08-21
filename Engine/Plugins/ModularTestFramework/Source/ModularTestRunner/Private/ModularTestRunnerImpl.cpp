@@ -30,6 +30,7 @@
 #include "Modules/ModuleManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/TextFilterExpressionEvaluator.h"
 #include "HAL/IConsoleManager.h"
 #include "IAutomationControllerModule.h"
 #include "String/Find.h"
@@ -141,6 +142,20 @@ static FString ComposeTagFilter(const FString& GlobalTagFilter, const FString& C
 	return FString::Printf(TEXT("(%ls) AND (%ls)"), *GlobalTagFilter, *ConfigTagFilter);
 }
 
+// Probing with no tags detects exclusionary expressions (NOT [X]): untagged tests satisfy them, so their matches never force-run opt-outs.
+static bool IsPositiveTagFilter(const FString& TagFilterExpression)
+{
+	if (TagFilterExpression.IsEmpty())
+	{
+		return false;
+	}
+
+	FTextFilterExpressionEvaluator UntaggedProbe(ETextFilterExpressionEvaluatorMode::BasicString);
+	UntaggedProbe.SetFilterText(FText::FromString(TagFilterExpression));
+
+	return !UntaggedProbe.TestTextFilter(FBasicStringFilterExpressionContext(FString()));
+}
+
 static void MaybeExitOnEmptyTests(const FModularTestRunParams& Params, const TCHAR* Reason)
 {
 	if (!Params.bExitOnEmpty)
@@ -194,8 +209,19 @@ TUniquePtr<FModularTestFilter> FModularTestRunParams::CreateNameFilter(const FSt
 			return false;
 		}
 
-		// Empty filter = bare sweep, respect ShouldRunByDefault; a matching named filter force-runs an opt-out.
+		// Empty filter = bare sweep, respect ShouldRunByDefault; a matching named filter or a positive tag match force-runs an opt-out.
 		// RunAll stays quiet about declines since opt-outs are expected in a full sweep.
+		if (Filter.IsEmpty() && Candidate.bTagFilterMatched)
+		{
+			TSubclassOf<UModularTestSuite> SuiteClass = Test->GetTestSuite();
+			if ((SuiteClass && !SuiteClass->GetDefaultObject<UModularTestSuite>()->ShouldRunByDefault()) || !Test->ShouldRunByDefault())
+			{
+				UE_LOGF(LogModularTest, Display, "[ModularTestRunner] Force-including '%ls' - opt-out positively matched the tag filter.", *FString(Candidate.FullPath));
+			}
+
+			return true;
+		}
+
 		if (Filter.IsEmpty())
 		{
 			TSubclassOf<UModularTestSuite> SuiteClass = Test->GetTestSuite();
@@ -203,7 +229,7 @@ TUniquePtr<FModularTestFilter> FModularTestRunParams::CreateNameFilter(const FSt
 			{
 				if (!bIsRunAll)
 				{
-					UE_LOGF(LogModularTest, Display, "[ModularTestRunner] Declined '%ls' - suite %ls opts out of default runs; pass -ModularTest.Filter to force.", *FString(Candidate.FullPath), *SuiteClass->GetName());
+					UE_LOGF(LogModularTest, Display, "[ModularTestRunner] Declined '%ls' - suite %ls opts out of default runs; pass -ModularTest.Filter or a matching -TagFilter to force.", *FString(Candidate.FullPath), *SuiteClass->GetName());
 				}
 				return false;
 			}
@@ -212,7 +238,7 @@ TUniquePtr<FModularTestFilter> FModularTestRunParams::CreateNameFilter(const FSt
 			{
 				if (!bIsRunAll)
 				{
-					UE_LOGF(LogModularTest, Display, "[ModularTestRunner] Declined '%ls' - test opts out of default runs; pass -ModularTest.Filter to force.", *FString(Candidate.FullPath));
+					UE_LOGF(LogModularTest, Display, "[ModularTestRunner] Declined '%ls' - test opts out of default runs; pass -ModularTest.Filter or a matching -TagFilter to force.", *FString(Candidate.FullPath));
 				}
 				return false;
 			}
@@ -419,8 +445,12 @@ static FBucketRegistration CollectRegisterableBucketTests(const FModularTestBuck
 
 	TSet<FString> BucketAllowedPaths;
 	bool bBucketHasTagFilter = false;
+	bool bPositiveTagFilter = false;
 
 	const FString EffectiveFilter = bApplyTagFilters ? ComposeTagFilter(GlobalTagFilter, MatchingEntry ? MatchingEntry->TagFilter : Params.TagFilter) : FString();
+
+	// An entry-authored TagFilter is static config, not an invoker request; only the invoker's own filter may force-run opt-outs.
+	const FString InvokerTagFilter = bApplyTagFilters ? ComposeTagFilter(GlobalTagFilter, MatchingEntry ? FString() : Params.TagFilter) : FString();
 
 	if (!EffectiveFilter.IsEmpty())
 	{
@@ -444,6 +474,7 @@ static FBucketRegistration CollectRegisterableBucketTests(const FModularTestBuck
 
 		BucketAllowedPaths.Append(*CachedPaths);
 		bBucketHasTagFilter = true;
+		bPositiveTagFilter = IsPositiveTagFilter(InvokerTagFilter);
 	}
 
 	Result.SuiteDisplayName = Bucket.Suite.Get() ? Bucket.Suite->GetDisplayName().ToString() : TEXT("Default");
@@ -470,8 +501,9 @@ static FBucketRegistration CollectRegisterableBucketTests(const FModularTestBuck
 			for (const FString& InnerPath : SpecInnerPaths)
 			{
 				FString FullPath = FString::Printf(TEXT("ModularTest.%ls.%ls.%ls.%ls"), *Bucket.PluginName, *Result.SuiteDisplayName, *Spec->GetClass()->GetName(), *InnerPath);
+				const bool bTagFilterMatched = bPositiveTagFilter && BucketAllowedPaths.Contains(FullPath);
 
-				if (Params.TestFilter && !Params.TestFilter->PassesFilter({ Test, FullPath }))
+				if (Params.TestFilter && !Params.TestFilter->PassesFilter({ Test, FullPath, bTagFilterMatched }))
 				{
 					continue;
 				}
@@ -496,8 +528,9 @@ static FBucketRegistration CollectRegisterableBucketTests(const FModularTestBuck
 		{
 			FString TestDisplayName = Test->GetDisplayName().ToString();
 			FString FullPath = FString::Printf(TEXT("ModularTest.%ls.%ls.%ls"), *Bucket.PluginName, *Result.SuiteDisplayName, *TestDisplayName);
+			const bool bTagFilterMatched = bPositiveTagFilter && BucketAllowedPaths.Contains(FullPath);
 
-			if (Params.TestFilter && !Params.TestFilter->PassesFilter({ Test, FullPath }))
+			if (Params.TestFilter && !Params.TestFilter->PassesFilter({ Test, FullPath, bTagFilterMatched }))
 			{
 				continue;
 			}
@@ -617,6 +650,12 @@ static void FinalizeDiscovery(TSharedRef<FDiscoveryState> State, TArray<FString>
 	TMap<FString, TSet<FString>> TagPatternCache;
 
 	const FString GlobalTagFilter = ReadGlobalTagFilter();
+
+	if (!GlobalTagFilter.IsEmpty())
+	{
+		const TCHAR* Classification = IsPositiveTagFilter(GlobalTagFilter) ? TEXT("positive: its matches force-run opt-out tests") : TEXT("exclusionary: opt-out tests stay excluded");
+		UE_LOGF(LogModularTest, Display, "[ModularTestRunner] Global tag filter '%ls' is %ls.", *GlobalTagFilter, Classification);
+	}
 
 	constexpr int32 PhaseStride = 3;
 	constexpr int32 NumEnvRanks = 2;
@@ -1310,6 +1349,11 @@ void FModularTestRunner::UnmountPlugins(TArray<FModularTestUnresolvedPluginRef> 
 FString FModularTestRunner::ComposeTagFilterForTest(const FString& GlobalTagFilter, const FString& EntryTagFilter)
 {
 	return ComposeTagFilter(GlobalTagFilter, EntryTagFilter);
+}
+
+bool FModularTestRunner::IsPositiveTagFilterForTest(const FString& TagFilterExpression)
+{
+	return IsPositiveTagFilter(TagFilterExpression);
 }
 
 #endif // WITH_MODULAR_TEST_RUNNER

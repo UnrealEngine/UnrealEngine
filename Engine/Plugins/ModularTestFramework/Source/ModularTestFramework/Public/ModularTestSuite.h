@@ -40,8 +40,8 @@ public:
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Modular Test Suite")
 	MODULARTESTFRAMEWORK_API float GetPhaseTimeout() const;
 
-	/** When false, tests in this suite are skipped by bare -ModularTest.RunAll. Explicit
-	 *  -ModularTest.Run=<plugin>, -ModularTest.Tags=, or -ModularTest.ExcludeTags= still run them. */
+	/** When false, tests in this suite are skipped by unselected sweeps (-ModularTest.Run=<plugin> and -ModularTest.RunAll).
+	 *  A matching -ModularTest.Filter=<name> or a positively-matching -TagFilter= expression still runs them. */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Modular Test Suite")
 	MODULARTESTFRAMEWORK_API bool ShouldRunByDefault() const;
 
