@@ -52,7 +52,6 @@ FSaveContext::FSaveContext(UPackage* InPackage, UObject* InAsset, const TCHAR* I
 	, ObjectSavePackageSerializeContext(ObjectSaveContext)
 	, ArchiveSavePackageData(ObjectSavePackageSerializeContext, nullptr, nullptr)
 	, TargetCapabilities(InSaveArgs.GetTargetPlatform())
-	, Legacy_GameRealmExcludedObjectMarks(Legacy_GetExcludedObjectMarksForGameRealm(SaveArgs.GetTargetPlatform()))
 {
 	// Assumptions & checks
 	check(InPackage);
@@ -612,20 +611,6 @@ bool FSaveContext::RealmIncludesObject_BaseCase(ESaveRealm SaveRealm, UObject* O
 	default:
 		checkNoEntry();
 		return false;
-	}
-}
-
-// Validation-only: pre-refactor computation of the game realm's excluded object marks.
-// TODO: remove with the ConditionallyExcludeObjectForRealm validation scaffolding.
-EObjectMark FSaveContext::Legacy_GetExcludedObjectMarksForGameRealm(const ITargetPlatform* TargetPlatform)
-{
-	if (TargetPlatform)
-	{
-		return UE::SavePackageUtilities::Legacy_GetExcludedObjectMarksForTargetPlatform(TargetPlatform);
-	}
-	else
-	{
-		return static_cast<EObjectMark>(OBJECTMARK_NotForTargetPlatform | OBJECTMARK_EditorOnly);
 	}
 }
 

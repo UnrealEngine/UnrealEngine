@@ -271,19 +271,6 @@ struct FHarvestedRealm
 		ExclusionCache.Add(InObject, EObjectExclusionCacheState::NotExcluded);
 	}
 
-	// Validation-only duplicates that memoize into Legacy_ExclusionCache, so the legacy shadow computation in
-	// Legacy_ConditionallyExcludeObjectForRealm memoizes independently of the new one and the two do not mask each
-	// other. TODO: remove with the rest of the ConditionallyExcludeObjectForRealm validation scaffolding.
-	void Legacy_AddExcluded(TObjectPtr<UObject> InObject)
-	{
-		Legacy_ExclusionCache.Add(InObject, EObjectExclusionCacheState::Excluded);
-	}
-
-	void Legacy_AddNotExcluded(TObjectPtr<UObject> InObject)
-	{
-		Legacy_ExclusionCache.Add(InObject, EObjectExclusionCacheState::NotExcluded);
-	}
-
 	bool IsImport(TObjectPtr<UObject> InObject) const
 	{
 		return Imports.Contains(InObject);
@@ -312,19 +299,6 @@ struct FHarvestedRealm
 	bool IsNotExcluded(TObjectPtr<UObject> InObject) const
 	{
 		return ExclusionCache.FindRef(InObject, EObjectExclusionCacheState::Unset)
-			== EObjectExclusionCacheState::NotExcluded;
-	}
-
-	// Validation-only duplicates that read Legacy_ExclusionCache; see Legacy_AddExcluded above.
-	bool Legacy_IsExcluded(TObjectPtr<UObject> InObject) const
-	{
-		return Legacy_ExclusionCache.FindRef(InObject, EObjectExclusionCacheState::Unset)
-			== EObjectExclusionCacheState::Excluded;
-	}
-
-	bool Legacy_IsNotExcluded(TObjectPtr<UObject> InObject) const
-	{
-		return Legacy_ExclusionCache.FindRef(InObject, EObjectExclusionCacheState::Unset)
 			== EObjectExclusionCacheState::NotExcluded;
 	}
 
@@ -593,11 +567,6 @@ private:
 
 	/** Result of ConditionallyExcludeObjectForRealm on objects that have been tested. */
 	TMap<TObjectPtr<UObject>, EObjectExclusionCacheState> ExclusionCache;
-	/**
-	 * Validation-only duplicate of ExclusionCache used exclusively by Legacy_ConditionallyExcludeObjectForRealm
-	 * TODO: remove with the rest of the ConditionallyExcludeObjectForRealm validation scaffolding.
-	 */
-	TMap<TObjectPtr<UObject>, EObjectExclusionCacheState> Legacy_ExclusionCache;
 	// Set of objects marked as export
 	TSet<FTaggedExport> Exports;
 	// Set of objects marked as import
@@ -713,27 +682,6 @@ public:
 	}
 
 	bool RealmIncludesObject_BaseCase(ESaveRealm SaveRealm, UObject* Object);
-
-	/**
-	 * Validation-only: the pre-refactor mark-based exclusion set for a realm, used by
-	 * Legacy_ConditionallyExcludeObjectForRealm. TODO: remove with the validation scaffolding.
-	 */
-	EObjectMark Legacy_GetExcludedObjectMarks(ESaveRealm HarvestingRealm) const
-	{
-		switch (HarvestingRealm)
-		{
-		case ESaveRealm::Optional:
-			// When considering excluded objects for a platform, do not consider editor only object, not for platform, not for client and not for server objects in the optional context as excluded
-			return (EObjectMark)(Legacy_GameRealmExcludedObjectMarks & ~(EObjectMark::OBJECTMARK_EditorOnly | EObjectMark::OBJECTMARK_NotForTargetPlatform | EObjectMark::OBJECTMARK_NotForClient | EObjectMark::OBJECTMARK_NotForServer));
-		case ESaveRealm::Game:
-			return Legacy_GameRealmExcludedObjectMarks;
-		case ESaveRealm::Editor:
-			return EObjectMark::OBJECTMARK_NOMARKS;
-		default:
-			checkNoEntry();
-			return EObjectMark::OBJECTMARK_NOMARKS;
-		}
-	}
 
 	EObjectFlags GetTopLevelFlags() const
 	{
@@ -1377,8 +1325,6 @@ private:
 	void SetupHarvestingRealms();
 	ESaveableStatus GetSaveableStatusNoOuter(TObjectPtr<UObject> Obj,
 		UE::SavePackageUtilities::FObjectStatus& ObjectStatus);
-	// Validation-only: pre-refactor computation of the game realm's excluded marks. TODO: remove with scaffolding.
-	static EObjectMark Legacy_GetExcludedObjectMarksForGameRealm(const ITargetPlatform* TargetPlatform);
 
 	friend class FPackageHarvester;
 
@@ -1410,11 +1356,6 @@ private:
 
 	// Config classes shared with the old Save
 	FCanSkipEditorReferencedPackagesWhenCooking SkipEditorRefCookingSetting;
-
-	// Validation-only: pre-refactor cached game-realm excluded marks, consumed by Legacy_GetExcludedObjectMarks.
-	// An object matching any GameRealmExcludedObjectMarks should be excluded from imports or exports in the game realm.
-	// TODO: remove with the ConditionallyExcludeObjectForRealm validation scaffolding.
-	const EObjectMark Legacy_GameRealmExcludedObjectMarks;
 
 	// Harvested custom versions
 	FCustomVersionContainer CustomVersions;

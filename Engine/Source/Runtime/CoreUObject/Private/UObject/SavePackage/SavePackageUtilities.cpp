@@ -318,39 +318,6 @@ private:
 	TArray<TPair<FString, FString>> MovedOriginalFiles;	
 };
 
-// Validation-only: the pre-refactor computation of the marks excluded for a target platform, retained so
-// Legacy_ConditionallyExcludeObjectForRealm can validate the new implementation against the old one.
-// TODO: remove with the ConditionallyExcludeObjectForRealm validation scaffolding.
-EObjectMark Legacy_GetExcludedObjectMarksForTargetPlatform(const class ITargetPlatform* TargetPlatform)
-{
-	// we always want to exclude NotForTargetPlatform (in other words, later on, the target platform
-	// can mark an object as NotForTargetPlatform, and then this will exlude that object and anything
-	// inside it, from being saved out)
-	EObjectMark ObjectMarks = OBJECTMARK_NotForTargetPlatform;
-
-	if (TargetPlatform)
-	{
-		if (!TargetPlatform->AllowsEditorObjects())
-		{
-			ObjectMarks = (EObjectMark)(ObjectMarks | OBJECTMARK_EditorOnly);
-		}
-
-		const bool bIsServerOnly = TargetPlatform->IsServerOnly();
-		const bool bIsClientOnly = TargetPlatform->IsClientOnly();
-
-		if (bIsServerOnly)
-		{
-			ObjectMarks = (EObjectMark)(ObjectMarks | OBJECTMARK_NotForServer);
-		}
-		else if (bIsClientOnly)
-		{
-			ObjectMarks = (EObjectMark)(ObjectMarks | OBJECTMARK_NotForClient);
-		}
-	}
-
-	return ObjectMarks;
-}
-
 bool ComputeNeedsMarkAsUsedInGame_BaseCase(const UObject* Object)
 {
 	if (!Object)

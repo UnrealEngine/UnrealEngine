@@ -14,7 +14,6 @@
 #include "Serialization/FileRegions.h"
 #include "UObject/NameTypes.h"
 #include "UObject/Package.h"
-#include "UObject/UObjectMarks.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/SavePackage.h"
 #include "UObject/UObjectGlobals.h"
@@ -204,13 +203,6 @@ bool ComputeNeedsMarkAsUsedInGame_BaseCase(const UObject* Object);
  */
 bool ComputeNeedsCook_BaseCase(const UObject* Object, const FTargetPlatformCapabilities& TargetCapabilities,
 	const ITargetPlatform* TargetPlatform);
-
-/**
- * Validation-only: the pre-refactor computation of the marks excluded for a target platform, retained so
- * Legacy_ConditionallyExcludeObjectForRealm can validate the new implementation against the old one.
- * TODO: remove with the ConditionallyExcludeObjectForRealm validation scaffolding.
- */
-EObjectMark Legacy_GetExcludedObjectMarksForTargetPlatform(const ITargetPlatform* TargetPlatform);
 
 void FindMostLikelyCulprit(const TArray<UObject*>& BadObjects, FSaveContext& SaveContext,
 	ESaveRealm HarvestedRealm, UObject*& OutMostLikelyCulprit, UObject*& OutReferencer,
