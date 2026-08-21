@@ -525,7 +525,7 @@ private:
 	TObjectPtr<ULandscapeHeightfieldCollisionComponent> CollisionComponentRef;
 
 	/** Store  */ 
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, NonTransactional)
 	bool bUserTriggeredChangeRequested = false;
 	
 	UPROPERTY(Transient)
@@ -549,7 +549,7 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ULandscapeWeightmapUsage>> WeightmapTexturesUsage;
 
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, NonTransactional)
 	uint32 LayerUpdateFlagPerMode;
 
 	UPROPERTY(Transient)
