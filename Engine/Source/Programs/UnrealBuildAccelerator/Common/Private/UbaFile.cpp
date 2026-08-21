@@ -226,8 +226,11 @@ namespace uba
 #if PLATFORM_WINDOWS
 		ExtendedTimerScope ts(KernelStats::GetCurrent().getFileInfo);
 
-		if (IsRunningWine())
-			return GetFileBasicInformation(out, logger, fileName, errorOnFail);
+		// This was profiled to be much faster on wine.. but that was before native nt handles.. now I suspect the other path is faster
+		// .. it also cause issues with certain compressed obj files
+		//if (IsRunningWine())
+		//	return GetFileBasicInformation(out, logger, fileName, errorOnFail);
+
 		IO_STATUS_BLOCK b;
 		FILE_NETWORK_OPEN_INFORMATION info;
 		NTSTATUS res = NtQueryInformationFile(AsHANDLE(hFile), &b, &info, sizeof(info), FileNetworkOpenInformation);
