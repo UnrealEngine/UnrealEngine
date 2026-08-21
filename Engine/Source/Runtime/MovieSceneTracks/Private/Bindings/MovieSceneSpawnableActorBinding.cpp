@@ -16,6 +16,8 @@
 #include "Engine/LevelStreaming.h"
 #include "MovieScenePossessable.h"
 #include "MovieScene.h"
+#include "MovieSceneSpawnable.h"
+#include "MovieSceneFwd.h"
 #include "IMovieScenePlayer.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
@@ -25,6 +27,10 @@
 #include "MovieSceneCommonHelpers.h"
 #include "Serialization/ArchiveReplaceOrClearExternalReferences.h"
 #include "Systems/MovieSceneDeferredComponentMovementSystem.h"
+#include "HAL/IConsoleManager.h"
+#include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
+#include "Iris/ReplicationSystem/ReplicationSystem.h"
+#include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneSpawnableActorBinding)
 
@@ -34,6 +40,14 @@ static const FName SequencerPreviewActorTag("SequencerPreviewActor");
 
 namespace UE::MovieSceneTracks
 {
+	// Stopgap: OuterActor's FName isn't guaranteed to match between server and
+	// client when it isn't name-stable; its NetRefHandle is, once replicated.
+	static UE::Net::FNetRefHandle TryGetReplicatedRefHandle(AActor* OuterActor)
+	{
+		UReplicationSystem* RepSystem = UE::Net::FReplicationSystemUtil::GetReplicationSystem(OuterActor);
+		UObjectReplicationBridge* Bridge = RepSystem ? RepSystem->GetReplicationBridgeAs<UObjectReplicationBridge>() : nullptr;
+		return Bridge ? Bridge->GetReplicatedRefHandle(OuterActor) : UE::Net::FNetRefHandle::GetInvalid();
+	}
 class FArchiveClearExternalReferences : public FArchiveReplaceOrClearExternalReferences<UObject>
 {
 	using Super = FArchiveReplaceOrClearExternalReferences<UObject>;
@@ -377,6 +391,26 @@ FName UMovieSceneSpawnableActorBindingBase::GetNetAddressableName(TSharedRef<con
 	// Actor / player Name
 	if (AActor* OuterActor = AddressingContext->GetTypedOuter<AActor>())
 	{
+		// Neither a stable name nor replication to fall back on: there is no way to make this
+		// spawnable's net-addressable name consistent between server and client. FORT-1141787.
+		ensureMsgf(OuterActor->IsNameStableForNetworking() || OuterActor->GetIsReplicated(),
+			TEXT("Spawnable '%s' requested a net-addressable name, but its addressing context '%s' is neither name-stable nor replicated."), *BaseName, *OuterActor->GetName());
+
+		if (UE::MovieScene::UseReplicatedRefHandleForUnstableNetAddressableNames()
+			&& !OuterActor->IsNameStableForNetworking() && OuterActor->GetIsReplicated())
+		{
+			const UE::Net::FNetRefHandle StableHandle = UE::MovieSceneTracks::TryGetReplicatedRefHandle(OuterActor);
+			if (StableHandle.IsValid())
+			{
+				AddressableName.Appendf(TEXT("_NRH%llu"), StableHandle.GetId());
+				return FName(AddressableName.Len(), AddressableName.GetData());
+			}
+
+			// TODO (Sequencer/Networking): no valid NetRefHandle yet (not replicated to
+			// this connection, or never will be) -- falls through to the unstable name below.
+			UE_LOGF(LogMovieScene, Warning, "Spawnable '%ls' requested a net-addressable name under non-stable actor '%ls'; no replicated NetRefHandle available, falling back to local name.", *BaseName, *OuterActor->GetName());
+		}
+
 		AddressableName.AppendChar(TEXT('_'));
 		OuterActor->GetFName().AppendString(AddressableName);
 	}

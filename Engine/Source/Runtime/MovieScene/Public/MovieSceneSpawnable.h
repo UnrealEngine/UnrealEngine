@@ -16,6 +16,14 @@ struct FMovieSceneSequenceID;
 namespace UE::MovieScene
 {
 	struct FSharedPlaybackState;
+
+	/**
+	 * Whether a net-addressable spawnable whose addressing context actor is not name-stable should
+	 * fall back to that actor's replicated NetRefHandle instead of its local FName. Iris-only.
+	 * Single source of truth for Sequencer.UseReplicatedRefHandleForUnstableNetAddressableNames,
+	 * shared by both the FMovieSceneSpawnable and custom actor binding net-addressable-name paths.
+	 */
+	MOVIESCENE_API bool UseReplicatedRefHandleForUnstableNetAddressableNames();
 }
 
 UENUM()
