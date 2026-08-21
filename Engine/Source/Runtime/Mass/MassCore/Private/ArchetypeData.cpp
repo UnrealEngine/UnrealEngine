@@ -611,9 +611,11 @@ FMassArchetypeChunk& FMassArchetypeData::GetOrAddChunk(const FMassArchetypeShare
 	{
 		// The pointer stays valid only while nothing inserts into the map; nothing below does.
 		PerHashHint = &FirstChunkWithSpaceHintByHash.FindOrAdd(GetTypeHash(SharedFragmentValues), 0);
-		if (!testableEnsureMsgf(*PerHashHint <= NumChunks
+		// local copy keeps the dereference out of the macro expansion, where /analyze flags it as ignored (C6269)
+		const int32 PerHashHintValue = *PerHashHint;
+		if (!testableEnsureMsgf(PerHashHintValue <= NumChunks
 			, "FMassArchetypeData::FirstChunkWithSpaceHintByHash entry (%d) is past Chunks.Num() (%d)"
-			, *PerHashHint, NumChunks))
+			, PerHashHintValue, NumChunks))
 		{
 			*PerHashHint = 0;
 		}
