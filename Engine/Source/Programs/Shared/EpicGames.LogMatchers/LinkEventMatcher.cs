@@ -41,6 +41,10 @@ namespace EpicGames.LogMatchers
 		private static partial Regex MicrosoftErrorRegex();
 
 		[GeneratedRegex(
+			@"^\s*(?<severity>Error|Warning)\((?<code>\d{3})\):\s*(?<message>.+)$")]
+		private static partial Regex RadLinkDiagnosticRegex();
+
+		[GeneratedRegex(
 			@"^\s*ld: warning: Linker asked to preserve internal global:")]
 		private static partial Regex IgnoredLinkWarningRegex();
 
@@ -65,6 +69,19 @@ namespace EpicGames.LogMatchers
 		/// <inheritdoc/>
 		public LogEventMatch? Match(ILogCursor cursor)
 		{
+			Match? match;
+			if (cursor.TryMatch(RadLinkDiagnosticRegex(), out match))
+			{
+				LogEventBuilder builder = new(cursor);
+				Group severityGroup = match.Groups["severity"];
+				builder.Annotate(severityGroup, LogEventMarkup.Severity);
+				builder.Annotate(match.Groups["code"], LogEventMarkup.ErrorCode);
+				builder.Annotate(match.Groups["message"], LogEventMarkup.Message);
+
+				LogLevel level = severityGroup.Value.Equals("Error", StringComparison.Ordinal) ? LogLevel.Error : LogLevel.Warning;
+				return builder.ToMatch(LogEventPriority.High, level, KnownLogEvents.Linker);
+			}
+
 			if (cursor.IsMatch(IgnoredLinkWarningRegex()))
 			{
 				LogEventBuilder builder = new(cursor);
@@ -118,7 +135,6 @@ namespace EpicGames.LogMatchers
 				return builder.ToMatch(LogEventPriority.Normal, level, eventId);
 			}
 
-			Match? match;
 			if (cursor.TryMatch(UndefinedSymbolsForArchRegex(), out match))
 			{
 				LogEventBuilder builder = new(cursor);

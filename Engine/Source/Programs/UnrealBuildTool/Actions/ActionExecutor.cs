@@ -84,9 +84,13 @@ namespace UnrealBuildTool
 
 		protected void WriteToolOutput(string Line, bool IsError = false)
 		{
+			_ = IsError; // Stream provenance is intentionally dropped at the semantic log parser boundary.
 			lock (Parser)
 			{
-				Parser.WriteLine(Line, IsError ? LogLevel.Error : LogLevel.Information);
+				// Stderr identifies the originating stream, not semantic severity. Compilers and
+				// linkers commonly write warnings and status output there, so let the parser's
+				// matchers classify the text and retain Information as the unmatched fallback.
+				Parser.WriteLine(Line);
 			}
 		}
 

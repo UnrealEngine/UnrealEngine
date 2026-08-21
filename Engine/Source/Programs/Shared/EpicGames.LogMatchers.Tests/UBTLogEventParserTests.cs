@@ -625,6 +625,21 @@ namespace EpicGames.LogMatchers.Tests
 		}
 
 		[TestMethod]
+		public void RadLinkEventMatcher()
+		{
+			string[] lines =
+			[
+				@"Error(023): unable to find file ""D:\Missing\Input.obj""",
+				@"Warning(055): unknown switch ""/RAD_DEBUG_SYMBOL_STRIP_PREFIX:__RTFM""; this radlink build does not support it -- switch ignored",
+			];
+
+			List<LogEvent> logEvents = Parse(lines);
+			Assert.AreEqual(2, logEvents.Count);
+			CheckEventGroup(logEvents.Slice(0, 1), 0, 1, LogLevel.Error, KnownLogEvents.Linker);
+			CheckEventGroup(logEvents.Slice(1, 1), 1, 1, LogLevel.Warning, KnownLogEvents.Linker);
+		}
+
+		[TestMethod]
 		public void LinkerFatalEventMatcher()
 		{
 			string[] lines =
