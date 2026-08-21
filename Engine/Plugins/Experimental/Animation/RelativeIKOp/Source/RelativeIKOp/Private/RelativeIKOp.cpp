@@ -476,12 +476,13 @@ void FIKRetargetRelativeIKOp::InitializeRuntimeGraph(const FIKRetargetProcessor&
 	// TODO: We do need delta reset functionality based on some runtime thresholds or something
 	RuntimeGraphData.UID = 0;
 	
-	const int32 NumEffectors = Settings.EffectorVolumes.Num();
+	const int32 GuessNumPins = PinBoneData.Num();
+	const int32 GuessNumEffectors = Settings.EffectorVolumes.Num();
 	const int32 NumTracking = Settings.TrackingVolumes.Num();
 	
 	// Clear nodes, edges, etc.
-	const int32 GuessNodeNum = NumEffectors + NumTracking;
-	const int32 GuessEdgeNum = NumEffectors*NumEffectors + NumEffectors*NumTracking;
+	const int32 GuessNodeNum = GuessNumPins + GuessNumEffectors + NumTracking + 1;
+	const int32 GuessEdgeNum = (GuessNumEffectors+GuessNumPins)*(GuessNumEffectors + NumTracking + 1);
 	
 	// Convenience accessors for nodes/edges/edgenodes subarrays
 	TArray<FRelativeBodyNodeData>& RelNodes = RuntimeGraphData.Nodes;
@@ -491,6 +492,7 @@ void FIKRetargetRelativeIKOp::InitializeRuntimeGraph(const FIKRetargetProcessor&
 	RelNodes.Reset(GuessNodeNum);
 	RelEdges.Reset(GuessEdgeNum);
 	RelEdgeNodes.Reset(2*GuessEdgeNum);
+	RuntimeWeightMapping.Reset(GuessNodeNum);
 	
 	// Frame/edgenodes are always the same size, so reset that too
 	RuntimeFrameData.LocalPairPts.Reset(2*GuessEdgeNum);
@@ -500,9 +502,12 @@ void FIKRetargetRelativeIKOp::InitializeRuntimeGraph(const FIKRetargetProcessor&
 	TArray<TPair<FName, const FResolvedBoneChain*>> SourceEffectorChainMap;
 	MakeEndEffectorChainPair(SourceEffectorChainMap, Processor, ParentRigOp, ERetargetSourceOrTarget::Source);
 	
+	const int32 TrackingStartIdx = 0;
+	
 	// Add all tracking (non-moving relative to animation volumes)
-	for (const FRelativeNodeSettingEntry& TrackingVolume : Settings.TrackingVolumes)
+	for (int32 TrackingIdx=0; TrackingIdx < Settings.TrackingVolumes.Num(); ++TrackingIdx)
 	{
+		const FRelativeNodeSettingEntry& TrackingVolume = Settings.TrackingVolumes[TrackingIdx];
 		RelNodes.Add({
 			TrackingVolume.SourceBone.BoneName,
 			FTransform::Identity,
@@ -510,30 +515,69 @@ void FIKRetargetRelativeIKOp::InitializeRuntimeGraph(const FIKRetargetProcessor&
 			false,
 			false
 		});
+		
+		RuntimeWeightMapping.NodeSettingsEntries.Emplace(EWeightSettings::SettingsTracking, TrackingIdx);
 	}
+	
+	const int32 EffectorStartIdx = RelNodes.Num();
 	
 	// TODO: Make bone settings target-oriented and get generalized mapping/detail panels in
 	// Add all effectors (moveable target nodes)
 	// NOTE: In order to keep topology consistent w/ settings we always add a node regardless of whether it'll actually be a target
-	for (const FRelativeNodeSettingEntry& Effector : Settings.EffectorVolumes)
+	for (int32 EffectorIdx=0; EffectorIdx < Settings.EffectorVolumes.Num(); ++EffectorIdx)
 	{
+		const FRelativeNodeSettingEntry& Effector = Settings.EffectorVolumes[EffectorIdx];
 		const FName SourceBoneName = Effector.SourceBone.BoneName;
 		// TODO: Should we search PinBoneData instead?
 		const bool bIsAttach = Settings.PinPropBones.ContainsByPredicate([SourceBoneName](const FPinBoneSettings& Pin){return (SourceBoneName == Pin.SourceBone.BoneName);});
+		if (bIsAttach)
+		{
+			// Skip these as we directly add them as pins later
+			continue;
+		}
+		
 		// TODO: We should probably use stable mapping and search by target effectors here
 		const bool bIsGoal = SourceEffectorChainMap.ContainsByPredicate([SourceBoneName](const TPair<FName,const FResolvedBoneChain*>& MapEntry){return (MapEntry.Key == SourceBoneName);});
 
 		RelNodes.Add({
 			Effector.SourceBone.BoneName,
 			FTransform::Identity,
-			!bIsAttach && !bIsGoal,
-			bIsAttach,
+			!bIsGoal,
+			false,
 			false
 		});
+		
+		RuntimeWeightMapping.NodeSettingsEntries.Emplace(EWeightSettings::SettingsEffector, EffectorIdx);
 	}
 	
+	const int32 PinStartIdx = RelNodes.Num();
+	
+	// Add all pin nodes (as effectors)
+	for (int32 PinIdx=0; PinIdx < Settings.PinPropBones.Num(); ++PinIdx)
+	{
+		// Skip unmapped pins
+		const FPinBoneSettings& PinBone = Settings.PinPropBones[PinIdx];
+		if (SettingsPinIndex[PinIdx] == INDEX_NONE)
+		{
+			continue;
+		}
+		
+		const FName SourceBoneName = PinBone.SourceBone.BoneName;
+		RelNodes.Add({
+			SourceBoneName,
+			FTransform::Identity,
+			false,
+			true,
+			false
+		});
+		
+		RuntimeWeightMapping.NodeSettingsEntries.Emplace(EWeightSettings::SettingsPin, PinIdx);
+	}
+	
+	const int32 NumEffectors = PinStartIdx - EffectorStartIdx;
+	const int32 NumPins = RelNodes.Num() - PinStartIdx;
+	
 	const int32 FloorNodeIdx = RelNodes.Num();
-	const int32 FloorOffsetIdx = 0;
 	RelNodes.Add({
 		FName("Floor"),
 		FTransform::Identity,
@@ -557,10 +601,10 @@ void FIKRetargetRelativeIKOp::InitializeRuntimeGraph(const FIKRetargetProcessor&
 			}
 		};
 	
-	// Make valid edges
+	// Make valid tracking/effector edges
 	for (int32 EffectorIdx=0; EffectorIdx < NumEffectors; ++EffectorIdx)
 	{
-		int32 NodeIdxA = EffectorIdx + NumTracking + FloorOffsetIdx;
+		int32 NodeIdxA = EffectorIdx + EffectorStartIdx;
 		
 		// Skip if this effector isn't actually an attach/goal bone (for whatever reason)
 		if (RelNodes[NodeIdxA].bForceFixed)
@@ -575,7 +619,7 @@ void FIKRetargetRelativeIKOp::InitializeRuntimeGraph(const FIKRetargetProcessor&
 		
 		for (int32 TrackingIdx=0; TrackingIdx < NumTracking; ++TrackingIdx)
 		{
-			int32 NodeIdxB = TrackingIdx + FloorOffsetIdx;
+			int32 NodeIdxB = TrackingIdx + TrackingStartIdx;
 			// Skip edges for tracking bones we can't find in skel, or if they are on the end effectors chain
 			FName TrackingBoneName = RelNodes[NodeIdxB].BoneName;
 			int32 TrackingBoneIdx = SourceSkeleton.FindBoneIndexByName(TrackingBoneName);
@@ -584,50 +628,60 @@ void FIKRetargetRelativeIKOp::InitializeRuntimeGraph(const FIKRetargetProcessor&
 				continue;
 			}
 			
-			// TODO: May want to remove this, but currently keeps edgenode order same as (relik has now)
-			if (RelNodes[NodeIdxA].bAttachBone)
-			{
-				AddRelEdge(NodeIdxA, NodeIdxB);
-			}
-			else
-			{
-				AddRelEdge(NodeIdxB, NodeIdxA);
-			}
+			// Add in "old bake-style ordering"
+			AddRelEdge(NodeIdxB, NodeIdxA);
 		}
 		
 		// Add a floor-edge
 		AddRelEdge(NodeIdxA, FloorNodeIdx, true);
 	}
 	
-	// TODO: Should we always add reasonable effector/effector edges?
-	const int32 NumEffectorEdges = Settings.EffectorEffectorEdges.Num();
-	EffectorEdgeToGraphEdge.Init(INDEX_NONE, NumEffectorEdges);
-	for (int32 EffEdgeIdx=0; EffEdgeIdx < NumEffectorEdges; ++EffEdgeIdx)
+	// Make pin (effector) edges
+	for (int32 PinIdx=0; PinIdx < NumPins; ++PinIdx)
 	{
-		const FEffectorEffectorEdge& EffectorEdge = Settings.EffectorEffectorEdges[EffEdgeIdx]; 
+		int32 NodeIdxA = PinIdx + PinStartIdx;
 		
-		const FName EffA = EffectorEdge.EffectorA;
-		const FName EffB = EffectorEdge.EffectorB;
-		int32 EffectorIdxA = Settings.EffectorVolumes.IndexOfByPredicate([EffA](const FRelativeNodeSettingEntry& Entry){return (Entry.SourceBone == EffA);});
-		int32 EffectorIdxB = Settings.EffectorVolumes.IndexOfByPredicate([EffB](const FRelativeNodeSettingEntry& Entry){return (Entry.SourceBone == EffB);});
-		
-		if (EffectorIdxA == INDEX_NONE || EffectorIdxB == INDEX_NONE)
+		// Skip if this effector isn't actually an attach/goal bone (for whatever reason)
+		if (RelNodes[NodeIdxA].bForceFixed)
 		{
 			continue;
 		}
 		
-		int32 NodeIdxA = EffectorIdxA + NumTracking;
-		int32 NodeIdxB = EffectorIdxB + NumTracking;
-		
-		// Don't add an edge if neither effector is actually movable
-		if (RelNodes[NodeIdxA].bForceFixed && RelNodes[NodeIdxB].bForceFixed)
+		const FName SourceBoneName = RelNodes[NodeIdxA].BoneName;
+		for (int32 TrackingIdx=0; TrackingIdx < NumTracking; ++TrackingIdx)
 		{
-			continue;
+			int32 NodeIdxB = TrackingIdx + TrackingStartIdx;
+			// Skip edges for tracking bones we can't find in skel
+			// TODO: Can we do a chain (of parent) rejection, and should we?
+			FName TrackingBoneName = RelNodes[NodeIdxB].BoneName;
+			int32 TrackingBoneIdx = SourceSkeleton.FindBoneIndexByName(TrackingBoneName);
+			if (TrackingBoneIdx == INDEX_NONE)
+			{
+				continue;
+			}
+			
+			// TODO: May want to remove this, but currently keeps edgenode order same as (relik has now)
+			AddRelEdge(NodeIdxA, NodeIdxB);
 		}
 		
-		// Index of edge we're about to add
-		EffectorEdgeToGraphEdge[EffEdgeIdx] = RelEdges.Num();
-		AddRelEdge(NodeIdxA, NodeIdxB);
+		for (int32 EffectorIdx=0; EffectorIdx < NumEffectors; ++EffectorIdx)
+		{
+			int32 NodeIdxB = EffectorIdx + EffectorStartIdx;
+			// Skip edges for tracking bones we can't find in skel
+			// TODO: Can we do a chain (of parent) rejection, and should we?
+			FName TrackingBoneName = RelNodes[NodeIdxB].BoneName;
+			int32 TrackingBoneIdx = SourceSkeleton.FindBoneIndexByName(TrackingBoneName);
+			if (TrackingBoneIdx == INDEX_NONE)
+			{
+				continue;
+			}
+			
+			// TODO: May want to remove this, but currently keeps edgenode order same as (relik has now)
+			AddRelEdge(NodeIdxA, NodeIdxB);
+		}
+		
+		// Add a floor-edge
+		AddRelEdge(NodeIdxA, FloorNodeIdx, true);
 	}
 }
 
@@ -766,16 +820,24 @@ void FIKRetargetRelativeIKOp::ApplyEdgeWeights(const FRelativeBodyGraphData& Gra
 // 	}
 // }
 
-const FRelativeNodeSettingEntry* FIKRetargetRelativeIKOp::GetRuntimeSettingEntry(int32 NodeIdx) const
+
+const double* FIKRetargetRelativeIKOp::GetSettingsWeight(const FIKRetargetRelativeIKOpSettings& InSettings, EWeightSettings SettingsGroup, int32 SettingsIdx)
 {
-	// Same NodeIdx arithmetic as InitializeRuntimeGraph: tracking-first, then effectors.
-	const int32 EffectorIdx = NodeIdx - Settings.TrackingVolumes.Num();
-	if (!Settings.EffectorVolumes.IsValidIndex(EffectorIdx) && !Settings.TrackingVolumes.IsValidIndex(NodeIdx))
+	switch (SettingsGroup)
 	{
-		return nullptr;
+	case EWeightSettings::SettingsTracking:
+		return (InSettings.TrackingVolumes.IsValidIndex(SettingsIdx)) ? &InSettings.TrackingVolumes[SettingsIdx].Weight : nullptr;
+	case EWeightSettings::SettingsEffector:
+		return (InSettings.EffectorVolumes.IsValidIndex(SettingsIdx)) ? &InSettings.EffectorVolumes[SettingsIdx].Weight : nullptr;
+	case EWeightSettings::SettingsPin:
+		return (InSettings.PinPropBones.IsValidIndex(SettingsIdx)) ? &InSettings.PinPropBones[SettingsIdx].Weight : nullptr;
 	}
-	
-	return (EffectorIdx >= 0) ? &Settings.EffectorVolumes[EffectorIdx] : &Settings.TrackingVolumes[NodeIdx];
+	return nullptr;
+}
+
+const double* FIKRetargetRelativeIKOp::GetNodeSettingsWeight(int32 NodeIdx)
+{
+	return (NodeIdx != INDEX_NONE) ? RuntimeWeightMapping.GetSettingsEntry(Settings, NodeIdx) : nullptr;
 }
 
 void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& GraphData, const FIKRetargetProcessor& Processor, const TArray<FTransform>& SourcePose, const FPoseOverlay& PoseOverlay)
@@ -861,8 +923,8 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 			else
 			{
 				NodeFrameData[NodeIdx].Weight = 0.0;
-				const FRelativeNodeSettingEntry* EntryPtr = GetRuntimeSettingEntry(NodeIdx);
-				if (!ensure(EntryPtr != nullptr))
+				const double* WeightPtr = GetNodeSettingsWeight(NodeIdx);
+				if (!ensure(WeightPtr != nullptr))
 				{
 					continue;
 				}
@@ -888,7 +950,7 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 				NodeFrameData[NodeIdx].TargetOffsetTfm = FRelativeBodyVolumeHelpers::GetVolumePackedTransform(RuntimeVolumes[NodeIdx].TargetVolume);
 				
 				// Also set pull weight over if we're looking at runtime data
-				NodeFrameData[NodeIdx].Weight = EntryPtr->Weight;
+				NodeFrameData[NodeIdx].Weight = *WeightPtr;
 			}
 		}
 		else
@@ -913,26 +975,9 @@ void FIKRetargetRelativeIKOp::SetupNodeFrameData(const FRelativeBodyGraphData& G
 		UpdateNodeChainInfo(PoseOverlay, NodeIdx, TargetBoneName);
 	}
 	
-	// TODO: This should probably go in its own setup func
-	// Set up edge weights if we're using runtime graph
-	EdgeFrameData.Init({}, GraphData.Edges.Num());
-	if (!bUseBakedData)
-	{
-		for (int32 EffEdgeIdx=0; EffEdgeIdx < Settings.EffectorEffectorEdges.Num(); ++EffEdgeIdx)
-		{
-			// These can be INDEX_NONE in case we didn't link up the effectors for some reason
-			const int32 EdgeIdx = EffectorEdgeToGraphEdge[EffEdgeIdx];
-			if (EdgeIdx == INDEX_NONE)
-			{
-				continue;
-			}
-			
-			EdgeFrameData[EdgeIdx].Weight = Settings.EffectorEffectorEdges[EffEdgeIdx].Weight;
-		}
-	}
-	
 	// TODO: This is in prep for a hybrid bake/runtime graph
 	// set baked for all edges
+	EdgeFrameData.Init({}, GraphData.Edges.Num());
 	for (int32 EdgeIdx=0; EdgeIdx < GraphData.Edges.Num(); ++EdgeIdx)
 	{
 		EdgeFrameData[EdgeIdx].bIsBaked = bUseBakedData;

@@ -266,6 +266,32 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	double BlendPinsToSource = 0.0;
 };
 
+// TODO: Eval this approach for whether it's worth the boilerplate
+// This is a helper for trying to access settings components (e.g. weight) from multiple different settings lists
+template<typename TSettingsType, typename TSettingsFieldEnum, typename TEntryType>
+struct FNodeSettingsMapping
+{
+	using TAccessorFuncPtr = const TEntryType*(*)(const TSettingsType&, TSettingsFieldEnum, int32);
+	TAccessorFuncPtr Accessor = nullptr;
+	
+	using FSettingsEntry = TPair<TSettingsFieldEnum, int32>;
+	TArray<FSettingsEntry> NodeSettingsEntries;
+	
+	// Clear all nodesettings entries
+	void Reset(uint32 NewSize = 0) {NodeSettingsEntries.Reset(NewSize);}
+	
+	// Access mapping from nodes -> 1 or more settings field entries (e.g. tracking/effectors/pins)
+	const TEntryType* GetSettingsEntry(const TSettingsType& InSettings, int32 NodeIdx)
+	{
+		if (!Accessor || !NodeSettingsEntries.IsValidIndex(NodeIdx) || NodeSettingsEntries[NodeIdx].Value == INDEX_NONE)
+		{
+			return nullptr;
+		}
+		
+		return Accessor(InSettings, NodeSettingsEntries[NodeIdx].Key, NodeSettingsEntries[NodeIdx].Value);
+	}
+};
+
 USTRUCT(BlueprintType, meta = (DisplayName = "Relative IK Goals"))
 struct FIKRetargetRelativeIKOp : public FIKRetargetOpBase
 {
@@ -355,8 +381,10 @@ private:
 	// Compute runtime nearest (or approximation) for all graph edges
 	void ComputeRuntimePairData(FRelativeBodyFrameData& PairData, const FRelativeBodyGraphData& GraphData, const TArray<FTransform>& SourcePose, double SourceScale);
 	
-	// Runtime graph node build order is tracking-first, then effectors (see InitializeRuntimeGraph) — this resolves NodeIdx back to its settings entry
-	const FRelativeNodeSettingEntry* GetRuntimeSettingEntry(int32 NodeIdx) const;
+	// Semi-generalized access setup for multiple settings pieces
+	enum class EWeightSettings : uint8 {SettingsTracking, SettingsEffector, SettingsPin};
+	static const double* GetSettingsWeight(const FIKRetargetRelativeIKOpSettings& Settings, EWeightSettings SettingsGroup, int32 SettingsIdx);
+	const double* GetNodeSettingsWeight(int32 NodeIdx);
 
 	// Update IK goal targets from pose overlay
 	void UpdateIKGoalTargets(TArray<FIKRigGoal>& OutIKGoals, const FPoseOverlay& PoseOverlay);
@@ -500,8 +528,6 @@ private:
 	FRelativeBodyGraphData RuntimeGraphData;
 	FRelativeBodyFrameData RuntimeFrameData;
 	TArray<FRelativeBodyVolumeData> RuntimeVolumes;
-	// Convenience mapping to pass effector-effector edge weights to real edges per-frame
-	TArray<int32> EffectorEdgeToGraphEdge;
 	
 	// Generalized floor handling
 	int32 GraphFloorNodeIndex = INDEX_NONE;
@@ -515,6 +541,9 @@ private:
 	TArray<int32> NodePinIndex;
 	// Pin-to-node (per-frame) index map
 	TArray<int32> PinNodeFrameIndex;
+	
+	// Semi-generalized handler for mapping/accessing node data
+	FNodeSettingsMapping<FIKRetargetRelativeIKOpSettings,EWeightSettings,double> RuntimeWeightMapping = {&GetSettingsWeight};
 
 	// Copy-on-Write target data
 	FPoseOverlay TargetPoseOverlay;

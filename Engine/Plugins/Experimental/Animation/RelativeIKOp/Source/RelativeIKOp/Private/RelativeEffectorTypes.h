@@ -18,7 +18,7 @@ struct FRelativeNodeSettingEntry
 	FBoneReference SourceBone;
 
 	// Per-node weight modifier
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (ClampMin = "0", ClampMax = "1"))
 	double Weight = 1.0;
 };
 
