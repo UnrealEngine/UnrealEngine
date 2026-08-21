@@ -56,6 +56,7 @@
 #include "UObject/UObjectAllocator.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/NoExportTypes.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "Misc/PathViews.h"
 #include "Containers/Queue.h"
 #include "ShaderCodeLibrary.h"
@@ -3674,6 +3675,7 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 			UGameplayTagsManager::Get().AddTagIniSearchPath(PluginFolder / TEXT("Config") / TEXT("Tags"), GConfig->GetStagedPluginConfigCache(FName(*StateProperties.PluginName)));
 		}
 
+		StateProperties.GameFeatureData = nullptr;
 		LoadGFDState = ELoadState::Pending;
 		LoadARState = ELoadState::Pending;
 
@@ -3739,7 +3741,18 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 			FSharedEventRef WaitOnComplete;
 			const bool bAsyncLoading = UseAsyncLoading();
 
-			IAssetRegistry::GetChecked().ActiveMountsLoadAsync({Plugin->GetMountedAssetPath()}, [this, WaitCopy = WaitOnComplete, bAsyncLoading](bool bCanceled) {
+			UGameFeaturePluginStateMachine* CurrentMachine = UGameFeaturesSubsystem::Get().FindGameFeaturePluginStateMachine(StateProperties.PluginIdentifier);
+			auto OnActiveMountRegisterComplete = [this, WaitCopy = WaitOnComplete, WeakObject = TWeakObjectPtr<UObject>(CurrentMachine), PluginName = StateProperties.PluginName, MountedPath = Plugin->GetMountedAssetPath(), bAsyncLoading](bool bCanceled) {
+				bool bIsObjectValid = false;
+				TStrongObjectPtr<UObject> Pin = WeakObject.TryPin(bIsObjectValid);
+				if (!bIsObjectValid)
+				{
+					UE_LOGF(LogGameFeatures, Warning, 
+						"AR Active Mount tried starting for URL %ls, but state machine is gone. Unloading active mount.", 
+						*PluginName);
+					IAssetRegistry::GetChecked().ActiveMountsUnloadAsync({MountedPath});
+					return;
+				}
 				if (!bAsyncLoading)
 				{
 					// It is safe to set AR state here because GT wait for event.
@@ -3757,7 +3770,16 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 				{
 					// Have to force strict ordering of LoadARState by setting it on GT
 					// otherwise the GT will race with this callback in timeout handling.
-					ExecuteOnGameThread(UE_SOURCE_LOCATION, [this, bCanceled] () {
+					ExecuteOnGameThread(UE_SOURCE_LOCATION, [this, bCanceled, WeakObject, PluginName, MountedPath] () {
+						// don't need to pin on GT.
+						if (!WeakObject.IsValid())
+						{
+							UE_LOGF(LogGameFeatures, Warning, 
+								"AR Active Mount finished for URL %ls, but state machine is gone. Unloading active mount.", 
+								*PluginName);
+							IAssetRegistry::GetChecked().ActiveMountsUnloadAsync({MountedPath});
+							return;
+						}
 						if (bCanceled)
 						{
 							LoadARState = IAssetRegistry::GetChecked().ActiveMountsIsEnabled() ? ELoadState::Failed : ELoadState::Cancelled; 
@@ -3771,7 +3793,8 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 						UpdateStateMachineImmediate();
 					});
 				}
-			});
+			};
+			IAssetRegistry::GetChecked().ActiveMountsLoadAsync({Plugin->GetMountedAssetPath()}, MoveTemp(OnActiveMountRegisterComplete));
 
 			if (!bAsyncLoading)
 			{
