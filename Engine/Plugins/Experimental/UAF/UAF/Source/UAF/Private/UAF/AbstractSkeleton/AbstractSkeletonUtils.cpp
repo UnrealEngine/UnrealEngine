@@ -162,7 +162,7 @@ namespace UE::UAF::AbstractSkeleton::Private
 		FCoreUObjectDelegates::GetPostGarbageCollect().Remove(DefaultBindingsCachePostGarbageCollectHandle);
 		DefaultBindingsCachePostGarbageCollectHandle.Reset();
 
-		FCoreDelegates::OnEnginePreExit.Remove(DefaultBindingsCachePreExitHandle);
+		FCoreDelegates::OnPreExit.Remove(DefaultBindingsCachePreExitHandle);
 		DefaultBindingsCachePreExitHandle.Reset();
 
 		bool bHadPendingCleanup;
@@ -182,6 +182,11 @@ namespace UE::UAF::AbstractSkeleton::Private
 		{
 			FTSTicker::RemoveTicker(DefaultBindingsCacheGCCleanupTickerHandle);
 		}
+
+		{
+			UE::TUniqueLock Lock(DefaultBindingsCacheLock);
+			DefaultBindingsCache.Empty();
+		}
 	}
 
 	static void InitializeGameThread()
@@ -189,7 +194,7 @@ namespace UE::UAF::AbstractSkeleton::Private
 		check(IsInGameThread());
 
 		DefaultBindingsCachePostGarbageCollectHandle = FCoreUObjectDelegates::GetPostGarbageCollect().AddStatic(&HandlePostGarbageCollect);
-		DefaultBindingsCachePreExitHandle = FCoreDelegates::OnEnginePreExit.AddStatic(&HandleOnPreExit);
+		DefaultBindingsCachePreExitHandle = FCoreDelegates::OnPreExit.AddStatic(&HandleOnPreExit);
 	}
 
 	// Must be called under the exclusive lock.
