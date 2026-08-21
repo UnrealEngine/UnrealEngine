@@ -288,5 +288,9 @@ public:
 
 namespace PCGComputeKernel
 {
+	/** Virtual paths of the shader files providing the HLSL helpers that every PCG kernel depends on. */
+	PCG_API TConstArrayView<const TCHAR*> GetDefaultAdditionalSourceFilePaths();
+
+	UE_DEPRECATED(6.0, "Use GetDefaultAdditionalSourceFilePaths() instead.")
 	PCG_API TConstArrayView<FSoftObjectPath> GetDefaultAdditionalSourcePaths();
 }

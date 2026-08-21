@@ -9,7 +9,6 @@
 #include "PCGPin.h"
 #include "PCGSettings.h"
 #include "Compute/DataInterfaces/PCGComputeDataInterface.h"
-#include "Compute/PCGComputeSource.h"
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGPinPropertiesGPU.h"
 #include "Compute/Elements/PCGComputeGraphElement.h"
@@ -18,6 +17,7 @@
 #include "Graph/PCGGPUGraphCompilationContext.h"
 #include "Helpers/PCGSettingsHelpers.h"
 
+#include "ComputeFramework/ComputeSource.h"
 #include "ShaderCompilerCore.h"
 #include "Async/Async.h"
 
@@ -32,19 +32,26 @@ namespace PCGComputeKernel
 		true,
 		TEXT("Enables warnings when unsupported parameters are overidden on GPU nodes."));
 
-	static const TStaticArray<FSoftObjectPath, 3> DefaultAdditionalSourcePaths =
+	static const TStaticArray<const TCHAR*, 3> DefaultAdditionalSourceFilePaths =
 	{
-		FSoftObjectPath(TEXT("/Script/PCG.PCGComputeSource'/PCG/ComputeSources/PCGCS_ShaderUtils.PCGCS_ShaderUtils'")),
-		FSoftObjectPath(TEXT("/Script/PCG.PCGComputeSource'/PCG/ComputeSources/PCGCS_ShaderUtilsInternal.PCGCS_ShaderUtilsInternal'")),
+		TEXT("/Plugin/PCG/Private/Helpers/PCGShaderUtils.ush"),
+		TEXT("/Plugin/PCG/Private/Helpers/PCGShaderUtilsInternal.ush"),
 
 		// Note: PCGDataCollectionDataInterface.ush depends on the quaternion helpers, therefore all kernels also depend on the quaternion helpers.
-		// @todo_pcg: In the future quaternion compute source could be opt-in if the kernel does not manipulate point/attribute data.
-		FSoftObjectPath(TEXT("/Script/PCG.PCGComputeSource'/PCG/ComputeSources/PCGCS_Quaternion.PCGCS_Quaternion'"))
+		// @todo_pcg: In the future quaternion helpers could be opt-in if the kernel does not manipulate point/attribute data.
+		TEXT("/Plugin/PCG/Private/Helpers/PCGQuaternion.ush")
 	};
 
+	TConstArrayView<const TCHAR*> GetDefaultAdditionalSourceFilePaths()
+	{
+		return MakeArrayView(DefaultAdditionalSourceFilePaths);
+	}
+
+	// Deprecated (6.0)
 	TConstArrayView<FSoftObjectPath> GetDefaultAdditionalSourcePaths()
 	{
-		return MakeArrayView(DefaultAdditionalSourcePaths);
+		// The compute source assets these paths referred to no longer exist, so there is nothing valid to return.
+		return {};
 	}
 }
 
@@ -247,19 +254,7 @@ FString UPCGComputeKernel::GetCookedSource(FPCGGPUCompilationContext& InOutConte
 
 void UPCGComputeKernel::GatherAdditionalSources(TArray<TObjectPtr<UComputeSource>>& OutAdditionalSources) const
 {
-	for (const FSoftObjectPath& AdditionalSourcePath : PCGComputeKernel::DefaultAdditionalSourcePaths)
-	{
-		UPCGComputeSource* AdditionalSource = Cast<UPCGComputeSource>(AdditionalSourcePath.ResolveObject());
-		
-		if (ensure(AdditionalSource))
-		{
-			OutAdditionalSources.Add(AdditionalSource);
-		}
-		else
-		{
-			UE_LOGF(LogPCG, Error, "Default additional compute source '%ls' could not be resolved for kernel '%ls'.", *AdditionalSourcePath.ToString(), *GetName());
-		}
-	}
+	FPCGModule::GetPCGModuleChecked().GetDefaultKernelSources(OutAdditionalSources);
 }
 
 void UPCGComputeKernel::CreateKernelParamsDataInterface(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& InOutDataInterfaces) const

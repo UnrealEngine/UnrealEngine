@@ -13,8 +13,6 @@ class UPCGComputeSource;
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnPCGComputeSourceModified, const UPCGComputeSource*);
 #endif // WITH_EDITOR
 
-#define UE_API PCG_API
-
 UCLASS(MinimalAPI)
 class UPCGComputeSource : public UComputeSource, public IPCGCodeEditorTextProvider
 {
@@ -29,8 +27,8 @@ public:
 #endif
 
 	//~ Begin UComputeSource Interface.
-	UE_API FString GetSource() const override;
-	UE_API FString GetVirtualPath() const override;
+	PCG_API FString GetSource() const override;
+	PCG_API FString GetVirtualPath() const override;
 	//~ End UComputeSource Interface.
 
 #if WITH_EDITOR
@@ -43,7 +41,7 @@ public:
 	bool IsReadOnly() const override { return false; }
 	//~End IPCGCodeEditorTextProvider interface
 	
-	UE_API void SetSource(const FString& InSource);
+	PCG_API void SetSource(const FString& InSource);
 
 	static FOnPCGComputeSourceModified OnModifiedDelegate;
 #endif
@@ -68,4 +66,25 @@ public:
 #endif
 };
 
-#undef UE_API
+/** Compute source whose HLSL is read from a shader file. */
+UCLASS(MinimalAPI)
+class UPCGShaderFileComputeSource : public UComputeSource
+{
+	GENERATED_BODY()
+
+public:
+	//~ Begin UComputeSource Interface.
+	PCG_API FString GetSource() const override;
+	FString GetVirtualPath() const override;
+	//~ End UComputeSource Interface.
+
+#if WITH_EDITOR
+	void SetShaderFilePath(const FString& InShaderFilePath) { ShaderFilePath = InShaderFilePath; }
+#endif
+
+#if WITH_EDITORONLY_DATA
+protected:
+	UPROPERTY()
+	FString ShaderFilePath;
+#endif
+};

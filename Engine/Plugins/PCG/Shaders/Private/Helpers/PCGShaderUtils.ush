@@ -1,0 +1,125 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+// These follow the corresponding C++ functions in PCGHelpers.
+uint ComputeSeed(uint A, uint B)
+{
+	return ((A * 196314165U) + 907633515U) ^ ((B * 73148459U) + 453816763U);
+}
+
+uint ComputeSeed(uint A, uint B, uint C)
+{
+	return ((A * 196314165U) + 907633515U) ^ ((B * 73148459U) + 453816763U) ^ ((C * 34731343U) + 453816743U);
+}
+
+uint ComputeSeedFromPosition(float3 InPosition)
+{
+	const int3 PosInt = (int3)InPosition;
+	const int Seed = ((PosInt.x * 196314165U) + 907633515U) ^ ((PosInt.y * 73148459U) + 453816763U) ^ ((PosInt.z * 34731343U) + 453816743U);
+	return (uint)Seed;
+}
+
+// This follows the implementation in FRandomStream.
+float FRand(inout uint InOutSeed)
+{
+	InOutSeed = (InOutSeed * 196314165U) + 907633515U;
+	
+	const float Result = asfloat(0x3F800000U | (InOutSeed >> 9));
+
+	return Result - 1.0f;
+}
+
+float3 CreateGrid2D(uint ElementIndex, uint NumPoints, uint NumX, float3 Min, float3 Max)
+{
+	if (NumX == 0)
+	{
+		return Min;
+	}
+
+	const uint NumY = (uint)ceil(float(NumPoints) / NumX);
+	if (NumY == 0)
+	{
+		return Min;
+	}
+
+	const uint IndexX = ElementIndex % NumX;
+	const uint IndexY = ElementIndex / NumX;
+
+	float3 Spacing = (Max - Min);
+
+	if (NumX > 1)
+	{
+		Spacing.x /= (NumX - 1);
+	}
+
+	if (NumY > 1)
+	{
+		Spacing.y /= (NumY - 1);
+	}
+
+	float3 Position = Min;
+	Position.x += IndexX * Spacing.x;
+	Position.y += IndexY * Spacing.y;
+	
+	return Position;
+}
+
+float3 CreateGrid2D(uint ElementIndex, uint NumPoints, float3 Min, float3 Max)
+{
+	if (NumPoints == 0)
+	{
+		return Min;
+	}
+
+	const uint NumX = ceil(sqrt(NumPoints));
+	return CreateGrid2D(ElementIndex, NumPoints, NumX, Min, Max);
+}
+
+float3 CreateGrid3D(uint ElementIndex, uint NumPoints, uint NumX, uint NumY, float3 Min, float3 Max)
+{
+	if (NumX == 0 || NumY == 0)
+	{
+		return Min;
+	}
+
+	const uint NumZ = ceil(float(NumPoints) / (NumX * NumY));
+	
+	if (NumZ == 0)
+	{
+		return Min;
+	}
+	
+	uint3 Index;
+	Index.x = ElementIndex % NumX;
+	Index.y = (ElementIndex / NumX) % NumY;
+	Index.z = ElementIndex / (NumX * NumY);
+	
+	float3 Spacing = Max - Min;
+	if (NumX > 1)
+	{
+		Spacing.x /= (NumX - 1);
+	}
+	if (NumY > 1)
+	{
+		Spacing.y /= (NumY - 1);
+	}
+	if (NumZ > 1)
+	{
+		Spacing.z /= (NumZ - 1);
+	}
+	
+	return Min + Index * Spacing;
+}
+
+float3 CreateGrid3D(uint ElementIndex, uint NumPoints, float3 Min, float3 Max)
+{
+	if (NumPoints == 0)
+	{
+		return Min;
+	}
+
+	const uint NumPerDim = round(pow(NumPoints, 1.f / 3.f));
+	
+	return CreateGrid3D(ElementIndex, NumPoints, NumPerDim, NumPerDim, Min, Max);
+}

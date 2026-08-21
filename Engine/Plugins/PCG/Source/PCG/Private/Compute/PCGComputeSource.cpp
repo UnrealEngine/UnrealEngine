@@ -4,6 +4,8 @@
 
 #include "Compute/PCGComputeCommon.h"
 
+#include "ShaderCompilerCore.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGComputeSource)
 
 #if WITH_EDITOR
@@ -59,3 +61,27 @@ void UPCGComputeSource::SetSourceText(const FString& InText)
 	}
 }
 #endif
+
+FString UPCGShaderFileComputeSource::GetSource() const
+{
+#if WITH_EDITOR
+	FString Source;
+	ensure(LoadShaderSourceFile(*ShaderFilePath, EShaderPlatform::SP_PCD3D_SM5, &Source, nullptr));
+	return Source;
+#else
+	ensure(false);
+	return "";
+#endif
+}
+
+FString UPCGShaderFileComputeSource::GetVirtualPath() const
+{
+#if WITH_EDITOR
+	// Returns the shader file path rather than the base class path derived from the object name (which UPCGComputeSource does).
+	// The virtual path is emitted as an include into the kernel source, so deriving it from the object name would make shader compilation non-deterministic.
+	return ShaderFilePath;
+#else
+	ensure(false);
+	return "";
+#endif
+}

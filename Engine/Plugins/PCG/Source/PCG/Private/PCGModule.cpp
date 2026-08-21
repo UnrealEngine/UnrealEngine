@@ -9,6 +9,7 @@
 #include "PCGGraph.h"
 #include "PCGParamData.h"
 #include "Compute/PCGComputeKernel.h"
+#include "Compute/PCGComputeSource.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGPointData.h"
 #include "Data/PCGPolyLineData.h"
@@ -180,7 +181,7 @@ void FPCGModule::StartupModule()
 	const FString PluginShaderDir = FPaths::Combine(IPluginManager::Get().FindPlugin(TEXT("PCG"))->GetBaseDir(), TEXT("Shaders"));
 	AddShaderSourceDirectoryMapping(TEXT("/Plugin/PCG"), PluginShaderDir);
 
-	LoadAdditionalKernelSources();
+	CreateDefaultKernelSources();
 #endif // WITH_EDITOR
 
 	// Registering accessor methods
@@ -273,6 +274,8 @@ void FPCGModule::PreExit()
 	DeregisterNativeElementDeterminismTests();
 
 	PCGDeterminismTests::FNativeTestRegistry::Destroy();
+
+	DefaultKernelSources.Empty();
 #endif // WITH_EDITOR
 }
 
@@ -311,21 +314,26 @@ bool FPCGModule::Tick(float DeltaTime)
 
 #if WITH_EDITOR
 // todo_pcg: Could move to editor module once PCGComputeKernel.h is publicly exposed.
-void FPCGModule::LoadAdditionalKernelSources()
+void FPCGModule::CreateDefaultKernelSources()
 {
-	auto LoadSources = [](TConstArrayView<FSoftObjectPath> SourcePaths)
+	// The sources read their text on demand, so that edits to the shader files are picked up without restarting.
+	for (const TCHAR* SourceFilePath : PCGComputeKernel::GetDefaultAdditionalSourceFilePaths())
 	{
-		for (const FSoftObjectPath& SourcePath : SourcePaths)
-		{
-			if (!ensure(SourcePath.TryLoad()))
-			{
-				UE_LOGF(LogPCG, Error, "Failed to load compute source asset '%ls'.", *SourcePath.ToString());
-			}
-		}
-	};
+		UPCGShaderFileComputeSource* Source = NewObject<UPCGShaderFileComputeSource>();
+		Source->SetShaderFilePath(SourceFilePath);
 
-	// Load all additional sources needed by all kernels in PCG plugin here.
-	LoadSources(PCGComputeKernel::GetDefaultAdditionalSourcePaths());
+		DefaultKernelSources.Add(Source);
+	}
+}
+
+void FPCGModule::GetDefaultKernelSources(TArray<TObjectPtr<UComputeSource>>& OutSources) const
+{
+	OutSources.Append(DefaultKernelSources);
+}
+
+void FPCGModule::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	Collector.AddReferencedObjects(DefaultKernelSources);
 }
 
 void FPCGModule::RegisterNativeElementDeterminismTests()

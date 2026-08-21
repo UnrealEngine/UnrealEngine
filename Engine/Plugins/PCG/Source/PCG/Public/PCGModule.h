@@ -13,9 +13,11 @@
 #include "Physics/PCGPhysicsRegistry.h"
 #include "Utils/PCGLogErrors.h"
 
+#include "ComputeFramework/ComputeSource.h"
 #include "Containers/Ticker.h"
 #include "Delegates/Delegate.h"
 #include "Modules/ModuleInterface.h"
+#include "UObject/GCObject.h"
 
 // Logs
 PCG_API DECLARE_LOG_CATEGORY_EXTERN(LogPCG, Log, All);
@@ -37,6 +39,9 @@ LLM_DECLARE_TAG(PCG);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FPCGGraphChangedDelegate, UPCGGraph* /*InGraph*/, EPCGChangeType /*ChangeType*/);
 
 class FPCGModule final : public IModuleInterface
+#if WITH_EDITOR
+	, public FGCObject
+#endif
 {
 public:
 	//~ IModuleInterface implementation
@@ -44,6 +49,13 @@ public:
 	virtual void ShutdownModule() override;
 	virtual bool SupportsDynamicReloading() override { return true; }
 	//~ End IModuleInterface implementation
+
+#if WITH_EDITOR
+	//~ FGCObject implementation
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	virtual FString GetReferencerName() const override { return TEXT("FPCGModule"); }
+	//~ End FGCObject implementation
+#endif
 
 	void PreExit();
 	void OnPostInitEngine();
@@ -90,14 +102,17 @@ public:
 
 #if WITH_EDITOR
 	static FPCGGraphChangedDelegate& OnGraphChanged() { return OnGraphChangedDelegate; }
+
+	/** Appends the compute sources shared by all PCG kernels. */
+	void GetDefaultKernelSources(TArray<TObjectPtr<UComputeSource>>& OutSources) const;
 #endif
 
 private:
 	bool Tick(float DeltaTime);
 	
 #if WITH_EDITOR
-	/** Load additional source assets used by all kernels in the PCG plugin, so that they are ready to be consumed during compilation. */
-	void LoadAdditionalKernelSources();
+	/** Creates the compute sources shared by all PCG kernels. */
+	void CreateDefaultKernelSources();
 #endif
 
 	FPCGGetDataFunctionRegistry GetDataFunctionRegistry;
@@ -110,6 +125,8 @@ private:
 
 #if WITH_EDITOR
 	FPCGObjectHashFactory ObjectHashFactory;
+
+	TArray<TObjectPtr<UComputeSource>> DefaultKernelSources;
 #endif
 
 	FTSTicker::FDelegateHandle	TickDelegateHandle;
