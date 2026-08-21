@@ -149,6 +149,36 @@ uLang::CScope* LowestCommonAncestorByName(uLang::CScope& Left, uLang::CScope& Ri
     return PrevScope;
 }
 
+// @HACK: https://jira.it.epicgames.com/browse/SOL-8201 we have no way of adding effects like e.g. <castable>
+// behind an upload FN version check, so this table has to do for now in order to make existing classes
+// <castable> without breaking projects uploaded before they became castable.
+struct SLateCastableClass
+{
+    const char* ScopePath;
+    bool (*IsCastabilityEnforced)(uint32_t);
+};
+
+constexpr SLateCastableClass GLateCastableClasses[] =
+{
+    { "Verse.org/Simulation/Tags/tag",           &VerseFN::UploadedAtFNVersion::EnforceCastableTag },
+    { "UnrealEngine.com/Conversations/ai_error", &VerseFN::UploadedAtFNVersion::EnforceCastableAIError },
+};
+
+// Returns true if `Class` was only made <castable> after `UploadedAtFNVersion`, meaning code from that
+// upload must keep seeing it as uncastable.
+bool BecameCastableAfterUpload(const uLang::CClass& Class, const uint32_t UploadedAtFNVersion)
+{
+    const uLang::CUTF8String ScopePath = Class.GetScopePath('/', uLang::CScope::EPathMode::Default);
+    for (const SLateCastableClass& LateCastable : GLateCastableClasses)
+    {
+        if (!LateCastable.IsCastabilityEnforced(UploadedAtFNVersion) && ScopePath == LateCastable.ScopePath)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Flags to record what kind of jumps occur in some code that skip past the succeeding code.
 enum class ESkipFlags : uint8_t
 {
@@ -4969,18 +4999,14 @@ private:
             {
                 TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, Class->GetParentScope());
                 
-                // @HACK: https://jira.it.epicgames.com/browse/SOL-8201 we have no way of adding effects like e.g. <castable> behind an upload FN version check,
-                // so this hack will have to do for now in order to make "tag" <castable> without breaking older projects.
-                if (!VerseFN::UploadedAtFNVersion::EnforceCastableTag(_Context._Package->_UploadedAtFNVersion))
+                // Strip <castable> back off classes that only became castable after this code was uploaded.
+                if (BecameCastableAfterUpload(*Class, _Context._Package->_UploadedAtFNVersion))
                 {
-                    if (Class->GetScopePath('/', EPathMode::Default) == "Verse.org/Simulation/Tags/tag")
-                    {
-                        EnqueueDeferredTask(Deferred_PropagateAttributes,
-                            [this, Class]()
-                            {
-                                Class->_EffectAttributable.RemoveAttributeClass(_Program->_castableClass, *_Program);
-                            });
-                    }
+                    EnqueueDeferredTask(Deferred_PropagateAttributes,
+                        [this, Class]()
+                        {
+                            Class->_EffectAttributable.RemoveAttributeClass(_Program->_castableClass, *_Program);
+                        });
                 }
 
                 const CAttributable::EAttributableScope AttributedExprScope = GetAttributableClassScope(Class);
@@ -5481,32 +5507,41 @@ private:
     // Figure out if our marked castability makes sense given our attributes, base-castability, etc
     void ValidateCastability(const CAstNode* ErrorNode, CNormalType* NormalType)
     {
-        // Don't enforce the castability check for code uploaded prior to making tag castable to keep
-        // the backwards compatibility snapshots for projects with parametric tags working.
-        if (!VerseFN::UploadedAtFNVersion::EnforceCastableTag(_Context._Package->_UploadedAtFNVersion))
+        CClass* Class = NormalType->AsNullable<CClass>();
+        if (!Class)
         {
+            ULANG_ERRORF("ValidateCastability called with a non-class and non-interface type");
             return;
         }
 
         // Parametric classes and interfaces are uncastable
-        if (CClass* Class = NormalType->AsNullable<CClass>())
+        if (!Class->IsParametric())
         {
-            // Find out if we have or inherit the castable attribute
-            if (Class->IsExplicitlyCastable() && Class->IsParametric())
-            {
-                AppendGlitch(
-                    *ErrorNode,
-                    EDiagnostic::ErrSemantic_TypeNotMarkedAsCastable,
-                    CUTF8String("Parametric %s `%s` is not castable, but %s the <castable> attribute.",
-                        ClassKindAsCString(Class->GetClassKind()),
-                        Class->AsNameCString(),
-                        Class->HasCastableAttribute() ? "is marked with" : "inherits"));
-            }
+            return;
         }
-        else
+
+        // Find out if we have or inherit the castable attribute
+        const CNominalType* CastableBase = Class->FindExplicitlyCastableBase();
+        if (!CastableBase)
         {
-            ULANG_ERRORF("ValidateCastability called with a non-class and non-interface type");
+            return;
         }
+
+        // Don't enforce the check when the base only became castable after this code was uploaded, to keep
+        // the backwards compatibility snapshots for projects with e.g. parametric tags working.
+        const CClass* CastableBaseClass = CastableBase->AsNullable<CClass>();
+        if (CastableBaseClass && BecameCastableAfterUpload(*CastableBaseClass, _Context._Package->_UploadedAtFNVersion))
+        {
+            return;
+        }
+
+        AppendGlitch(
+            *ErrorNode,
+            EDiagnostic::ErrSemantic_TypeNotMarkedAsCastable,
+            CUTF8String("Parametric %s `%s` is not castable, but %s the <castable> attribute.",
+                ClassKindAsCString(Class->GetClassKind()),
+                Class->AsNameCString(),
+                Class->HasCastableAttribute() ? "is marked with" : "inherits"));
     }
 
     template <typename T>
