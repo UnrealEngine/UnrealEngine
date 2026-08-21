@@ -18,6 +18,7 @@
 #include "Templates/AlignmentTemplates.h"
 #include "Templates/Function.h"
 #include "Templates/TypeCompatibleBytes.h"
+#include "UObject/TopLevelAssetPath.h"
 #include "VerseVM/VVMLocalAllocator.h"
 #include "VerseVM/VVMLog.h"
 #include "VerseVM/VVMMarkStack.h"

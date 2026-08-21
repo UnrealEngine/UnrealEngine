@@ -3,11 +3,11 @@
 
 #include "Delegates/Delegate.h"
 #include "UObject/ObjectHandleDefines.h"
-#include "UObject/TopLevelAssetPath.h"
 #include "Templates/Function.h"
 #include <atomic>
 
 struct FObjectRef;
+struct FTopLevelAssetPath;
 
 namespace UE::CoreUObject
 {

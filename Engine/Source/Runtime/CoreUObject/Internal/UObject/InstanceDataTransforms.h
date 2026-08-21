@@ -9,6 +9,7 @@
 #include "Misc/NotNull.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/Object.h"
+#include "UObject/TopLevelAssetPath.h"
 
 #if !UE_BUILD_SHIPPING_WITH_EDITOR && WITH_EDITORONLY_DATA 
 

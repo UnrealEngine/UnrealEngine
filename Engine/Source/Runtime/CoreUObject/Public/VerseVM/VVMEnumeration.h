@@ -6,6 +6,7 @@
 #include "Containers/StringFwd.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/VVMNamedType.h"
+#include "VerseVM/VVMUniqueString.h"
 
 namespace Verse
 {

@@ -45,9 +45,7 @@
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectHandle.h"
-#include "UObject/PrimaryAssetId.h"
 #include "UObject/Script.h"
-#include "UObject/TopLevelAssetPath.h"
 #include "UObject/RemoteObjectTypes.h"
 #include "UObject/UnrealNames.h"
 #include "VerseTypesFwd.h"
@@ -391,10 +389,10 @@ UE_NODEBUG UE_FORCEINLINE_HINT UObject* StaticFindObject( UClass* Class, UObject
  *
  * @return	Returns a pointer to the found object or nullptr if none could be found
  */
-COREUOBJECT_API UObject* StaticFindObject(UClass* Class, FTopLevelAssetPath ObjectPath, EFindObjectFlags Flags = EFindObjectFlags::None);
+COREUOBJECT_API UObject* StaticFindObject(UClass* Class, const FTopLevelAssetPath& ObjectPath, EFindObjectFlags Flags = EFindObjectFlags::None);
 template <UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindObject")
-UE_NODEBUG UE_FORCEINLINE_HINT UObject* StaticFindObject(UClass* Class, FTopLevelAssetPath ObjectPath, ExactClassType bExactClass)
+UE_NODEBUG UE_FORCEINLINE_HINT UObject* StaticFindObject(UClass* Class, const FTopLevelAssetPath& ObjectPath, ExactClassType bExactClass)
 {
 	return StaticFindObject(Class, ObjectPath, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
 }
@@ -427,10 +425,10 @@ UE_NODEBUG UE_FORCEINLINE_HINT UObject* StaticFindObjectSafe( UClass* Class, UOb
  *
  * @return	Returns a pointer to the found object or nullptr if none could be found
  */
-COREUOBJECT_API UObject* StaticFindObjectSafe(UClass* Class, FTopLevelAssetPath ObjectPath, EFindObjectFlags Flags = EFindObjectFlags::None);
+COREUOBJECT_API UObject* StaticFindObjectSafe(UClass* Class, const FTopLevelAssetPath& ObjectPath, EFindObjectFlags Flags = EFindObjectFlags::None);
 template <UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("StaticFindObjectSafe")
-UE_NODEBUG UE_FORCEINLINE_HINT UObject* StaticFindObjectSafe(UClass* Class, FTopLevelAssetPath ObjectPath, ExactClassType bExactClass)
+UE_NODEBUG UE_FORCEINLINE_HINT UObject* StaticFindObjectSafe(UClass* Class, const FTopLevelAssetPath& ObjectPath, ExactClassType bExactClass)
 {
 	return StaticFindObjectSafe(Class, ObjectPath, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
 }
@@ -614,7 +612,7 @@ COREUOBJECT_API UClass* StaticLoadClass(UClass* BaseClass, UObject* InOuter, FSt
  *
  * @return	Returns a pointer to the found object or nullptr if none could be found
  */
-COREUOBJECT_API UObject* StaticLoadAsset(UClass* Class, FTopLevelAssetPath InPath, uint32 LoadFlags = LOAD_None, const FLinkerInstancingContext* InstancingContext = nullptr);
+COREUOBJECT_API UObject* StaticLoadAsset(UClass* Class, const FTopLevelAssetPath& InPath, uint32 LoadFlags = LOAD_None, const FLinkerInstancingContext* InstancingContext = nullptr);
 
 /**
  * Create a new instance of an object.  The returned object will be fully initialized.  If InFlags contains RF_NeedsLoad (indicating that the object still needs to load its object data from disk), components
@@ -923,7 +921,7 @@ struct FLoadAssetAsyncOptionalParams
  * @param	InOptionalParams		Optional parameters 
  * @return Unique ID associated with this load request (the same object or package can be associated with multiple IDs).
  */
-COREUOBJECT_API int32 LoadAssetAsync(FTopLevelAssetPath InAssetPath, FLoadAssetAsyncDelegate InCompletionDelegate, FLoadAssetAsyncOptionalParams InOptionalParams = FLoadAssetAsyncOptionalParams());
+COREUOBJECT_API int32 LoadAssetAsync(const FTopLevelAssetPath& InAssetPath, FLoadAssetAsyncDelegate InCompletionDelegate, FLoadAssetAsyncOptionalParams InOptionalParams = FLoadAssetAsyncOptionalParams());
 
 
 /**
@@ -2159,13 +2157,13 @@ UE_NODEBUG UE_FORCEINLINE_HINT T* FindObject(UObject* Outer, FStringView Name, E
  * @see StaticFindObject()
  */
 template< class T >
-inline T* FindObject(FTopLevelAssetPath InPath, EFindObjectFlags Flags = EFindObjectFlags::None)
+inline T* FindObject(const FTopLevelAssetPath& InPath, EFindObjectFlags Flags = EFindObjectFlags::None)
 {
 	return (T*)StaticFindObject(T::StaticClass(), InPath, Flags);
 }
 template <typename T, UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("FindObject")
-UE_NODEBUG UE_FORCEINLINE_HINT T* FindObject(FTopLevelAssetPath InPath, ExactClassType bExactClass)
+UE_NODEBUG UE_FORCEINLINE_HINT T* FindObject(const FTopLevelAssetPath& InPath, ExactClassType bExactClass)
 {
 	return FindObject<T>(InPath, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
 }
@@ -2207,13 +2205,13 @@ UE_NODEBUG UE_FORCEINLINE_HINT T* FindObjectSafe( UObject* Outer, FStringView Na
  * @see StaticFindObject()
  */
 template< class T >
-inline T* FindObjectSafe(FTopLevelAssetPath InPath, EFindObjectFlags Flags = EFindObjectFlags::None)
+inline T* FindObjectSafe(const FTopLevelAssetPath& InPath, EFindObjectFlags Flags = EFindObjectFlags::None)
 {
 	return (T*)StaticFindObjectSafe(T::StaticClass(), InPath, Flags);
 }
 template <typename T, UE::CSameAs<bool> ExactClassType>
 UE_EXACTCLASS_BOOL_DEPRECATED("FindObjectSafe")
-UE_NODEBUG UE_FORCEINLINE_HINT T* FindObjectSafe(FTopLevelAssetPath InPath, ExactClassType bExactClass)
+UE_NODEBUG UE_FORCEINLINE_HINT T* FindObjectSafe(const FTopLevelAssetPath& InPath, ExactClassType bExactClass)
 {
 	return FindObjectSafe<T>(InPath, bExactClass ? EFindObjectFlags::ExactClass : EFindObjectFlags::None);
 }
@@ -4507,3 +4505,8 @@ namespace UE::CodeGen::ConstInit
 	};
 }
 #endif // UE_WITH_CONSTINIT_UOBJECT
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_6_0
+#include "UObject/PrimaryAssetId.h"
+#include "UObject/TopLevelAssetPath.h"
+#endif

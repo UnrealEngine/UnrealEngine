@@ -6,6 +6,7 @@
 
 #include "AutoRTFM/Defines.h"
 #include "Misc/ScopeExit.h"
+#include "UObject/TopLevelAssetPath.h"
 #include "VVMContextImpl.h"
 #include "VVMHeap.h"
 #include "VVMOpResult.h"
