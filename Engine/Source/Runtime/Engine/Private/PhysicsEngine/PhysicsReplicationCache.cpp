@@ -15,6 +15,12 @@ namespace ReplicationCacheCvars
 	float LingerForSeconds = 1.0f;
 	FAutoConsoleVariableRef CVar_ReplicationCacheLingerForSeconds(TEXT("np2.ReplicationCache.LingerForNSeconds"), LingerForSeconds, TEXT("How long to keep data in the replication cache without the actor accessing it, after this we stop caching the actors state until it tries to access it again."));
 
+	bool bTeleportRequiresRegisteredEntry = true;
+	FAutoConsoleVariableRef CVar_bTeleportRequiresRegisteredEntry(TEXT("np2.ReplicationCache.Teleport.RequireRegisteredEntry"), bTeleportRequiresRegisteredEntry, TEXT("If true teleports require a registered entry to update, if false one will be created automatically."));
+
+	bool bEnableTeleportRegistration = true;
+	FAutoConsoleVariableRef CVar_ReplicationCacheEnableTeleportRegistration(TEXT("np2.ReplicationCache.EnableTeleportRegistration"), bEnableTeleportRegistration, TEXT("Whether teleport registration is enabled for the replication cache."));
+
 #if !UE_BUILD_SHIPPING
 	int32 LogTeleportSequence = 0;
 	FAutoConsoleVariableRef CVar_LogTeleportSequence(TEXT("np2.ReplicationCache.Teleport.LogVerbose"), LogTeleportSequence, TEXT("Log teleport-sequence bumps on the server-side cache."));
@@ -241,7 +247,7 @@ void FPhysicsReplicationCache::UnregisterForReplicationCache(UPrimitiveComponent
 
 /* static */ void FPhysicsReplicationCache::RegisterTeleportInternal(Chaos::FPhysicsObjectHandle PhysicsObject, FPhysScene* Scene)
 {
-	if (!PhysicsObject || !Scene)
+	if (!PhysicsObject || !Scene || !ReplicationCacheCvars::bEnableTeleportRegistration)
 	{
 		return;
 	}
@@ -271,6 +277,18 @@ void FPhysicsReplicationCache::UnregisterForReplicationCache(UPrimitiveComponent
 
 
 // -------------- Physics Thread --------------
+
+/** Resolve the entry a teleport-sequence bump should be applied to, honoring np2.ReplicationCache.Teleport.RequireRegisteredEntry.
+* Returns nullptr when the object has no entry and creating one is disallowed. */
+static FPhysicsReplicationCacheData* ResolveTeleportCacheData(TMap<Chaos::FConstPhysicsObjectHandle, FPhysicsReplicationCacheData>& ReplicationCache, const Chaos::FConstPhysicsObjectHandle& PhysicsObject)
+{
+	if (ReplicationCacheCvars::bTeleportRequiresRegisteredEntry != 0)
+	{
+		return ReplicationCache.Find(PhysicsObject);
+	}
+
+	return &ReplicationCache.FindOrAdd(PhysicsObject);
+}
 
 void FPhysicsReplicationCacheAsync::OnPreSimulate_Internal()
 {
@@ -313,14 +331,19 @@ void FPhysicsReplicationCacheAsync::ProcessAsyncInputs()
 			// Drain teleport bumps. SetAccessTime refresh keeps the entry alive past the linger-eviction window.
 			for (const Chaos::FConstPhysicsObjectHandle& PhysicsObject : AsyncInput->BumpTeleportSeq)
 			{
-				FPhysicsReplicationCacheData& CacheData = ReplicationCache_Internal.FindOrAdd(PhysicsObject);
-				++CacheData.OutboundTeleportSeq;
-				CacheData.SetAccessTime(RigidSolver->GetSolverTime());
+				FPhysicsReplicationCacheData* CacheData = ResolveTeleportCacheData(ReplicationCache_Internal, PhysicsObject);
+				if (!CacheData)
+				{
+					continue;
+				}
+
+				++CacheData->OutboundTeleportSeq;
+				CacheData->SetAccessTime(RigidSolver->GetSolverTime());
 
 #if !UE_BUILD_SHIPPING
 				if (ReplicationCacheCvars::LogTeleportSequence != 0)
 				{
-					UE_LOGF(LogPhysics, Log, "[TeleportSeq] Cache GT-drain: OutboundTeleportSeq=%u for PhysicsObject=%p", CacheData.OutboundTeleportSeq & 0x07, PhysicsObject);
+					UE_LOGF(LogPhysics, Log, "[TeleportSeq] Cache GT-drain: OutboundTeleportSeq=%u for PhysicsObject=%p", CacheData->OutboundTeleportSeq & 0x07, PhysicsObject);
 				}
 #endif
 			}
@@ -419,19 +442,24 @@ void FPhysicsReplicationCacheAsync::RegisterTeleport_Internal(Chaos::FConstPhysi
 		return;
 	}
 
-	FPhysicsReplicationCacheData& CacheData = ReplicationCache_Internal.FindOrAdd(Handle);
-	++CacheData.OutboundTeleportSeq;
+	FPhysicsReplicationCacheData* CacheData = ResolveTeleportCacheData(ReplicationCache_Internal, Handle);
+	if (!CacheData)
+	{
+		return;
+	}
 
-	// Refresh access time so linger eviction doesn't purge a freshly-created entry on the next populate.
+	++CacheData->OutboundTeleportSeq;
+
+	// Refresh access time so linger eviction doesn't purge the entry before the seq ships.
 	if (Chaos::FPBDRigidsSolver* RigidSolver = static_cast<Chaos::FPBDRigidsSolver*>(GetSolver()))
 	{
-		CacheData.SetAccessTime(RigidSolver->GetSolverTime());
+		CacheData->SetAccessTime(RigidSolver->GetSolverTime());
 	}
 
 #if !UE_BUILD_SHIPPING
 	if (ReplicationCacheCvars::LogTeleportSequence != 0)
 	{
-		UE_LOGF(LogPhysics, Log, "[TeleportSeq] Cache PT-direct: OutboundTeleportSeq=%u for PhysicsObject=%p", CacheData.OutboundTeleportSeq & 0x07, Handle);
+		UE_LOGF(LogPhysics, Log, "[TeleportSeq] Cache PT-direct: OutboundTeleportSeq=%u for PhysicsObject=%p", CacheData->OutboundTeleportSeq & 0x07, Handle);
 	}
 #endif
 }
