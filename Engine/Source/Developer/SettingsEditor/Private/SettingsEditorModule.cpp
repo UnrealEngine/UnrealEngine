@@ -338,7 +338,8 @@ private:
 		// Find game object
 		for ( TObjectIterator<UDeveloperSettings> SettingsIt(RF_NoFlags); SettingsIt; ++SettingsIt )
 		{
-			if ( UDeveloperSettings* Settings = *SettingsIt )
+			// Never register a settings object that is already garbage (could be a temp CDO object)
+			if ( UDeveloperSettings* Settings = IsValid(*SettingsIt) ? *SettingsIt : nullptr )
 			{
 				// Only Add the CDO of any UDeveloperSettings objects.
 				if ( Settings->HasAnyFlags(RF_ClassDefaultObject) && !Settings->GetClass()->HasAnyClassFlags(CLASS_Deprecated | CLASS_Abstract) )
