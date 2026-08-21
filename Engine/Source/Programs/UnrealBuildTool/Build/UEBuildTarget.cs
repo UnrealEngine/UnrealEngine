@@ -4617,19 +4617,12 @@ namespace UnrealBuildTool
 		{
 			List<UEBuildBinary> mergedBinaries = [];
 
-			foreach (UEBuildPlugin plugin in (BuildPlugins ?? []).Where(x => x.Descriptor.bMergeModules))
+			foreach ((PluginInfo plugin, List<UEBuildModuleCPP> pluginModules) in FindPluginModulesToMerge())
 			{
-				// Note there is no lower bound: a single module still gets the plugin-named binary, so the output layout
-				// doesn't depend on how many modules a plugin happens to build for this target.
-				if (plugin.Modules.Count == 0)
-				{
-					continue;
-				}
-
 				// Modules bound to the executable can't be relinked into a merged library. Precompiled modules can: the descriptor
 				// travels with the plugin, so prebuilt binaries were produced by this same merge and already match.
-				List<UEBuildModuleCPP> unmergableModules = plugin.Modules
-					.Where(x => x.Binary == null || x.Binary == Binaries[0] || x.Binary.Type != UEBuildBinaryType.DynamicLinkLibrary)
+				List<UEBuildModuleCPP> unmergableModules = pluginModules
+					.Where(x => x.Binary == Binaries[0] || x.Binary?.Type != UEBuildBinaryType.DynamicLinkLibrary)
 					.ToList();
 				if (unmergableModules.Count > 0)
 				{
@@ -4638,17 +4631,17 @@ namespace UnrealBuildTool
 					continue;
 				}
 
-				UEBuildModuleCPP primaryModule = SelectPluginPrimaryModule(plugin);
+				UEBuildModuleCPP primaryModule = SelectPluginPrimaryModule(plugin, pluginModules);
 
-				IEnumerable<UEBuildModuleCPP> modulesInOtherSubFolders = plugin.Modules.Where(x => x.Rules.BinariesSubFolder != primaryModule.Rules.BinariesSubFolder);
+				IEnumerable<UEBuildModuleCPP> modulesInOtherSubFolders = pluginModules.Where(x => x.Rules.BinariesSubFolder != primaryModule.Rules.BinariesSubFolder);
 				if (modulesInOtherSubFolders.Any())
 				{
 					Logger.LogWarning("Plugin '{PluginName}' sets MergeModules but module(s) {ModuleNames} declare a different BinariesSubFolder to '{PrimaryModuleName}'. The merged binary uses '{BinariesSubFolder}'.",
 						plugin.Name, String.Join(", ", modulesInOtherSubFolders.Select(x => x.Name)), primaryModule.Name, primaryModule.Rules.BinariesSubFolder);
 				}
 
-				UEBuildBinary mergedBinary = CreateDynamicLibraryForPlugin(plugin, primaryModule);
-				foreach (UEBuildModuleCPP module in plugin.Modules)
+				UEBuildBinary mergedBinary = CreateDynamicLibraryForPlugin(plugin, pluginModules, primaryModule);
+				foreach (UEBuildModuleCPP module in pluginModules)
 				{
 					module.Binary = mergedBinary;
 					module.bCreatePerModuleFile = false;
@@ -4657,7 +4650,7 @@ namespace UnrealBuildTool
 				mergedBinaries.Add(mergedBinary);
 
 				Logger.LogDebug("Plugin '{PluginName}': merged {NumModules} modules into {BinaryName} ({ModuleNames})",
-					plugin.Name, plugin.Modules.Count, mergedBinary.OutputFilePath.GetFileName(), String.Join(", ", plugin.Modules.Select(x => x.Name)));
+					plugin.Name, pluginModules.Count, mergedBinary.OutputFilePath.GetFileName(), String.Join(", ", pluginModules.Select(x => x.Name)));
 			}
 
 			if (mergedBinaries.Count == 0)
@@ -4690,23 +4683,57 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Includes plugins outside <see cref="BuildPlugins"/>: bBuildAllModules builds unenabled plugins' modules too, and
+		/// targets sharing a build environment must agree on the layout.
+		/// </summary>
+		/// <returns>Modules to merge for each plugin, in plugin name then descriptor order</returns>
+		private List<(PluginInfo Plugin, List<UEBuildModuleCPP> Modules)> FindPluginModulesToMerge()
+		{
+			IEnumerable<PluginInfo> plugins = Modules.Values
+				.OfType<UEBuildModuleCPP>()
+				.Select(x => x.Rules.Plugin)
+				.OfType<PluginInfo>()
+				.Where(x => x.Descriptor.bMergeModules)
+				.Distinct()
+				.OrderBy(x => x.Name, StringComparer.Ordinal);
+
+			List<(PluginInfo, List<UEBuildModuleCPP>)> pluginModules = [];
+			foreach (PluginInfo plugin in plugins)
+			{
+				// Descriptor modules only, so referenced modules stay out of the plugin's binary
+				List<UEBuildModuleCPP> modules = (plugin.Descriptor.Modules ?? [])
+					.Select(x => Modules.GetValueOrDefault(x.Name) as UEBuildModuleCPP)
+					.OfType<UEBuildModuleCPP>()
+					.Where(x => x.Rules.Plugin == plugin && x.Binary != null)
+					.ToList();
+
+				if (modules.Count > 0)
+				{
+					pluginModules.Add((plugin, modules));
+				}
+			}
+			return pluginModules;
+		}
+
+		/// <summary>
 		/// Chooses which of a plugin's modules owns the merged binary. The primary module determines the intermediate and output
 		/// directories, whether the binary counts as a game binary in the module manifest, and which module stays hot reloadable.
 		/// </summary>
 		/// <param name="plugin">The plugin being merged</param>
+		/// <param name="pluginModules">Candidates for the primary module</param>
 		/// <returns>The module to use as the primary module</returns>
-		private static UEBuildModuleCPP SelectPluginPrimaryModule(UEBuildPlugin plugin)
+		private static UEBuildModuleCPP SelectPluginPrimaryModule(PluginInfo plugin, List<UEBuildModuleCPP> pluginModules)
 		{
-			UEBuildModuleCPP? moduleNamedAfterPlugin = plugin.Modules.FirstOrDefault(x => x.Name.Equals(plugin.Name, StringComparison.Ordinal));
+			UEBuildModuleCPP? moduleNamedAfterPlugin = pluginModules.FirstOrDefault(x => x.Name.Equals(plugin.Name, StringComparison.Ordinal));
 			if (moduleNamedAfterPlugin != null)
 			{
 				return moduleNamedAfterPlugin;
 			}
 
-			int CountDependentsWithinPlugin(UEBuildModuleCPP module) => plugin.Modules.Count(x =>
+			int CountDependentsWithinPlugin(UEBuildModuleCPP module) => pluginModules.Count(x =>
 				(x.PublicDependencyModules ?? []).Contains(module) || (x.PrivateDependencyModules ?? []).Contains(module));
 
-			return plugin.Modules.OrderByDescending(CountDependentsWithinPlugin).ThenBy(x => x.Name, StringComparer.Ordinal).First();
+			return pluginModules.OrderByDescending(CountDependentsWithinPlugin).ThenBy(x => x.Name, StringComparer.Ordinal).First();
 		}
 
 		/// <summary>
@@ -4714,9 +4741,10 @@ namespace UnrealBuildTool
 		/// per-module libraries it replaces. Does not add the binary to the target.
 		/// </summary>
 		/// <param name="plugin">The plugin to create a binary for</param>
+		/// <param name="pluginModules">Modules the binary will hold</param>
 		/// <param name="primaryModule">The module that owns the binary</param>
 		/// <returns>The new binary</returns>
-		private UEBuildBinary CreateDynamicLibraryForPlugin(UEBuildPlugin plugin, UEBuildModuleCPP primaryModule)
+		private UEBuildBinary CreateDynamicLibraryForPlugin(PluginInfo plugin, List<UEBuildModuleCPP> pluginModules, UEBuildModuleCPP primaryModule)
 		{
 			DirectoryReference outputDirectory = DirectoryReference.Combine(GetBaseOutputDirectory(primaryModule.Rules), "Binaries", Platform.ToString());
 			if (!String.IsNullOrEmpty(primaryModule.Rules.BinariesSubFolder))
@@ -4726,7 +4754,7 @@ namespace UnrealBuildTool
 
 			// Only stay in DebugGame if every merged module can be built for it, since they now share one output path.
 			UnrealTargetConfiguration moduleConfiguration = Configuration;
-			if (Configuration == UnrealTargetConfiguration.DebugGame && !plugin.Modules.All(x => x.Rules.Context.bCanBuildDebugGame))
+			if (Configuration == UnrealTargetConfiguration.DebugGame && !pluginModules.All(x => x.Rules.Context.bCanBuildDebugGame))
 			{
 				moduleConfiguration = UnrealTargetConfiguration.Development;
 			}
@@ -4742,10 +4770,10 @@ namespace UnrealBuildTool
 				bBuildAdditionalConsoleApp: false,
 				bBuildConsoleAppOnly: false,
 				PrimaryModule: primaryModule,
-				bUsePrecompiled: plugin.Modules.All(x => x.Rules.bUsePrecompiled)
+				bUsePrecompiled: pluginModules.All(x => x.Rules.bUsePrecompiled)
 			);
 
-			binary.Modules.AddRange(plugin.Modules.Where(x => x != primaryModule));
+			binary.Modules.AddRange(pluginModules.Where(x => x != primaryModule));
 			return binary;
 		}
 
