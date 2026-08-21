@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if WITH_EDITOR
+
 #include "DetailLayoutBuilder.h"
 #include "IDetailCustomization.h"
 #include "MovieGraphPSDOutputNode.h"
@@ -34,3 +36,5 @@ public:
 			GET_MEMBER_NAME_CHECKED(UMovieGraphImageSequenceOutputNode_PSD, BurnInFileNameFormat)));
 	}
 };
+
+#endif	// WITH_EDITOR
