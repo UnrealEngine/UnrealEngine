@@ -6,6 +6,7 @@
 #include "WorkspaceViewportController.h"
 #include "Engine/SkeletalMesh.h"
 #include "Module/AnimNextModule.h"
+#include "UAF/UAFAssetData.h"
 
 namespace UE::UAF::LayeringEditor
 {
@@ -16,8 +17,8 @@ namespace UE::UAF::LayeringEditor
 		virtual void OnExit(FAdvancedPreviewScene* PreviewScene) override;
 
 	private:
-		void AddMeshToPreview(FAdvancedPreviewScene* PreviewScene, const TObjectPtr<const UUAFSystem> System, const TObjectPtr<const UUAFLayerStack> LayerStack, USkeletalMesh* InSkeletalMesh);
-		
+		void AddMeshToPreview(FAdvancedPreviewScene* PreviewScene, FSystemAssetHandle InSystemAssetHandle, const UUAFSystem* InGraphVariableSystem, UUAFLayerStack* LayerStack, USkeletalMesh* InSkeletalMesh);
+
 		TArray<AActor*> PreviewActors;
 	};
 }

@@ -115,9 +115,9 @@ public:
 	// sets the given layer's blend provider to NewType (must be child of FUAFLayerBlendProviderBase).
 	void SetLayerBlendProviderType(const TNonNullPtr<UUAFLayer> Layer, const TNonNullPtr<const UScriptStruct> NewType);
 
-	bool ShouldCreateAnimNodeData() const;
-	bool ShouldCreateTraitData() const;
-	UE::UAF::Layering::ELayerDataGenerationMode GetGenerationMode() const;
+	UE_API bool ShouldCreateAnimNodeData() const;
+	UE_API bool ShouldCreateTraitData() const;
+	UE_API UE::UAF::Layering::ELayerDataGenerationMode GetGenerationMode() const;
 	
 protected:
 	// Begin UUAFAnimGraph_EditorData interface
