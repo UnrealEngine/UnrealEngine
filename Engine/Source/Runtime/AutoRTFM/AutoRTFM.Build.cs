@@ -18,6 +18,11 @@ namespace UnrealBuildTool.Rules
 
 			AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/Internal.aem");
 			AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/StdLib.Common.aem");
+
+			if (Target.bPGOProfile)
+			{
+				AutoRTFMExternalMappingFiles.Add("Runtime/AutoRTFM/Public/PGO.aem");
+			}
 			
 			if (Target.Platform == UnrealTargetPlatform.Win64)
 			{

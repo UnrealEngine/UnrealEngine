@@ -2575,7 +2575,8 @@ namespace UnrealBuildTool
 			if (Target.bPGOOptimize && Target.PGOProfileDataFiles is { Count: > 0 } ProfileData)
 			{
 				ProfileData.ForEach(x => MakefileBuilder.AddInternalDependency(FileItem.GetItemByFileReference(x)));
-				MakefileBuilder.AddInternalDependency(FileItem.GetItemByFileReference(FileReference.Combine(ProfileData.First().Directory, "PGOProfileCompilerInfo.txt")));
+				FileReference CompilerInfoFile = WindowsPGOMetadata.GetCompilerInfoFileForRead(ProfileData.First());
+				MakefileBuilder.AddInternalDependency(FileItem.GetItemByFileReference(CompilerInfoFile));
 			}
 
 			if (Target.bPrintToolChainTimingInfo)
@@ -3683,7 +3684,7 @@ namespace UnrealBuildTool
 			{
 				VersionNumber CompilerVersion = EnvVars.Compiler.IsIntel() ? MicrosoftPlatformSDK.GetClangVersionForIntelCompiler(EnvVars.CompilerPath) : EnvVars.CompilerVersion;
 				string[] CompilerVersionLines = { EnvVars.Compiler.ToString(), CompilerVersion.ToString() };
-				FileReference CompilerVersionFile = FileReference.Combine(LinkEnvironment.PGOProfileFile.Directory, "PGOProfileCompilerInfo.txt");
+				FileReference CompilerVersionFile = WindowsPGOMetadata.GetCompilerInfoFile(LinkEnvironment.PGOProfileFile);
 				Utils.WriteFileIfChanged(CompilerVersionFile, CompilerVersionLines, Logger);
 			}
 
@@ -3693,7 +3694,9 @@ namespace UnrealBuildTool
 				{
 					// serialize the linker arguments for comparing /USEPROFILE and /GENPROFILE
 					IEnumerable<string> PGOArguments = RemovePGOIgnoredSwitches(Arguments);
-					FileReference PGOProfileLinkArgsFile = FileReference.Combine(LinkEnvironment.PGOProfileFile.Directory, "PGOProfileLinkArgs.txt");
+					FileReference PGOProfileLinkArgsFile = bPGOProfile
+						? WindowsPGOMetadata.GetLinkArgsFile(LinkEnvironment.PGOProfileFile)
+						: WindowsPGOMetadata.GetLinkArgsFileForRead(LinkEnvironment.PGOProfileFile);
 
 					if (bPGOProfile)
 					{

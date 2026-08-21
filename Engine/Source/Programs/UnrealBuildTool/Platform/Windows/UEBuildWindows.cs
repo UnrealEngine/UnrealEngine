@@ -2044,7 +2044,7 @@ namespace UnrealBuildTool
 				return null;
 			}
 
-			FileReference CompilerVersionFile = FileReference.Combine(ProfileData.First().Directory, "PGOProfileCompilerInfo.txt");
+			FileReference CompilerVersionFile = WindowsPGOMetadata.GetCompilerInfoFileForRead(ProfileData.First());
 			if (!FileReference.Exists(CompilerVersionFile))
 			{
 				return null;
