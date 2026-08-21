@@ -1510,6 +1510,11 @@ namespace uba
 								predictedMemoryUsage = Max(predictedMemoryUsage, dbIt->second.average);
 						}
 
+						// In previous refactorings m_forceRemote broke.. don't have time to fix it properly but it should be something like this:
+
+						//if (isLocal && m_forceRemote && entry->category != Category_Local)
+						//	return false;
+
 						if (applyThrottle && !LocalProcessMemoryOkToSpawn(AtomicStatsLoad(m_stats.runningLocalCount), predictedMemoryUsage))
 						{
 							outMemoryBlocked = true;

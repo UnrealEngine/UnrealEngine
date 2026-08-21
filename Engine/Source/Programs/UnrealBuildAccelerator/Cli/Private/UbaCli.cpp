@@ -1831,7 +1831,7 @@ namespace uba
 			info.forceRemote = isRemote;
 			info.forceNative = commandType == CommandType_Native;
 			info.maxLocalProcessors = maxProcessCount;
-			//info.maxRacingPercent = 50u;
+			info.maxRacingPercent = 50u;
 			//info.memWatchdog = true;
 			//info.memTracingLevel = 1;
 			info.cacheClients = cacheClients;
