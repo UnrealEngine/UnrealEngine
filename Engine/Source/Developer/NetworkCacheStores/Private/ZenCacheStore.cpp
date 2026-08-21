@@ -507,11 +507,25 @@ public:
 				{
 					const FCbObject& ResponseObj = Response.GetObject();
 					FCbFieldIterator DetailsFieldIt = ResponseObj[ANSITEXTVIEW("Details")].AsArray().CreateIterator();
+
+					bool bDetailsExhausted = false;
+					const auto NextDetailsObject = [&DetailsFieldIt, &bDetailsExhausted]() -> FCbObject
+					{
+						if (!DetailsFieldIt)
+						{
+							bDetailsExhausted = true;
+							return FCbObject();
+						}
+						FCbObject DetailsObject = DetailsFieldIt.AsObject();
+						++DetailsFieldIt;
+						return DetailsObject;
+					};
+
 					for (FCbField ResponseField : ResponseObj[ANSITEXTVIEW("Result")])
 					{
 						if (RequestIndex >= Batch.Num())
 						{
-							++DetailsFieldIt;
+							NextDetailsObject();
 							++RequestIndex;
 							continue;
 						}
@@ -521,18 +535,16 @@ public:
 						// Latency can't be measured for Put operations because it is intertwined with upload time.
 						RequestWithStats.Stats.Latency = FMonotonicTimeSpan::Infinity();
 
-						const FCacheKey& Key = RequestWithStats.Request.Record.GetKey();
+						FCbObject DetailsObject = NextDetailsObject();
 						const bool bPutSucceeded = ResponseField.AsBool();
-
-						bPutSucceeded ? OnHit(RequestWithStats, DetailsFieldIt.AsObject()) : OnMiss(RequestWithStats, DetailsFieldIt.AsObject());
-						++DetailsFieldIt;
+						bPutSucceeded ? OnHit(RequestWithStats, MoveTemp(DetailsObject)) : OnMiss(RequestWithStats, MoveTemp(DetailsObject));
 					}
-					if (RequestIndex != Batch.Num())
-					{
-						UE_LOGF(LogDerivedDataCache, Display,
-							"%ls: Invalid response received from PutCacheRecords RPC: %d results expected, received %d, from %ls",
-							*CacheStore.GetName(), Batch.Num(), RequestIndex, *WriteToString<256>(*HttpResponse));
-					}
+					UE_CLOGF(RequestIndex != Batch.Num(), LogDerivedDataCache, Display,
+						"%ls: Invalid response received from PutCacheRecords RPC: %d results expected, received %d, from %ls.",
+						*CacheStore.GetName(), Batch.Num(), RequestIndex, *WriteToString<256>(*HttpResponse));
+					UE_CLOGF(bDetailsExhausted, LogDerivedDataCache, Display,
+						"%ls: Invalid response received from PutCacheRecords RPC: fewer Details entries than results, from %ls.",
+						*CacheStore.GetName(), *WriteToString<256>(*HttpResponse));
 				}
 				else if (!bCanceled && (HttpResponse->GetStatusCode() != 404))
 				{
@@ -1001,11 +1013,25 @@ public:
 				{
 					const FCbObject& ResponseObj = Response.GetObject();
 					FCbFieldViewIterator DetailsFieldIt = ResponseObj[ANSITEXTVIEW("Details")].AsArrayView().CreateViewIterator();
+
+					bool bDetailsExhausted = false;
+					const auto NextDetailsObjectView = [&DetailsFieldIt, &bDetailsExhausted]() -> FCbObjectView
+					{
+						if (!DetailsFieldIt)
+						{
+							bDetailsExhausted = true;
+							return FCbObjectView();
+						}
+						FCbObjectView DetailsObjectView = DetailsFieldIt.AsObjectView();
+						++DetailsFieldIt;
+						return DetailsObjectView;
+					};
+
 					for (FCbField ResponseField : ResponseObj[ANSITEXTVIEW("Result")])
 					{
 						if (RequestIndex >= Batch.Num())
 						{
-							++DetailsFieldIt;
+							NextDetailsObjectView();
 							++RequestIndex;
 							continue;
 						}
@@ -1015,16 +1041,16 @@ public:
 						// Latency can't be measured for Put operations because it is intertwined with upload time.
 						RequestWithStats.Stats.Latency = FMonotonicTimeSpan::Infinity();
 
+						const FCbObjectView DetailsObjectView = NextDetailsObjectView();
 						const bool bPutSucceeded = ResponseField.AsBool();
-						bPutSucceeded ? OnHit(RequestWithStats, DetailsFieldIt.AsObjectView()) : OnMiss(RequestWithStats, DetailsFieldIt.AsObjectView());
-						++DetailsFieldIt;
+						bPutSucceeded ? OnHit(RequestWithStats, DetailsObjectView) : OnMiss(RequestWithStats, DetailsObjectView);
 					}
-					if (RequestIndex != Batch.Num())
-					{
-						UE_LOGF(LogDerivedDataCache, Display,
-							"%ls: Invalid response received from PutCacheValues RPC: %d results expected, received %d, from %ls",
-							*CacheStore.GetName(), Batch.Num(), RequestIndex, *WriteToString<256>(*HttpResponse));
-					}
+					UE_CLOGF(RequestIndex != Batch.Num(), LogDerivedDataCache, Display,
+						"%ls: Invalid response received from PutCacheValues RPC: %d results expected, received %d, from %ls.",
+						*CacheStore.GetName(), Batch.Num(), RequestIndex, *WriteToString<256>(*HttpResponse));
+					UE_CLOGF(bDetailsExhausted, LogDerivedDataCache, Display,
+						"%ls: Invalid response received from PutCacheValues RPC: fewer Details entries than results, from %ls.",
+						*CacheStore.GetName(), *WriteToString<256>(*HttpResponse));
 				}
 				else if (!bCanceled && (HttpResponse->GetStatusCode() != 404))
 				{
