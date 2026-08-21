@@ -41,22 +41,22 @@ public:
 	float GetFalloffPower() const { return FalloffPower; }
 
 protected:
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DynamicWind|Force",
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DynamicWindForce",
 	          meta = (ClampMin = "0.0",
 	                  Tooltip = "Pressure differential at force origin in pascals (Pa). Reference values: ~30 Pa = walking person, ~100 Pa = vehicle pass, ~500 Pa = grenade close-range, ~1000 Pa = strong shockwave. Multiplied by per-bone DragArea (m^2) at evaluation to produce force in newtons."))
 	float Strength = 100.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DynamicWind|Force",
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DynamicWindForce",
 	          meta = (ClampMin = "0.5", ClampMax = "4.0"))
 	float FalloffPower = 2.0f;
 
 	/** Slow strength variance amplitude. 0 = constant strength, 1 = swings between 0 and 2x Strength. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind|Force",
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWindForce",
 	          meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float StrengthVarianceAmount = 0.0f;
 
 	/** Frequency of the slow strength modulation in Hz. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWind|Force",
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DynamicWindForce",
 	          meta = (ClampMin = "0.0"))
 	float StrengthVarianceFrequency = 0.3f;
 

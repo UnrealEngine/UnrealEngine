@@ -42,11 +42,11 @@ public:
 	float GetPenetrationFalloff() const { return PenetrationFalloff; }
 
 protected:
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DynamicWind|PushCapsule",
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DynamicWindPushCapsule",
 	          meta = (ClampMin = "0.0"))
 	float Strength = 1000.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DynamicWind|PushCapsule",
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DynamicWindPushCapsule",
 	          meta = (ClampMin = "0.0"))
 	float PenetrationFalloff = 1.0f;
 
