@@ -19,7 +19,8 @@ using namespace UE::Geometry;
 void FCameraRectangle::Initialize()
 {
 	bIsInitialized = true;
-	SelectionDomain.Plane = FPlane3(CameraState.Forward(), CameraState.Position + CameraState.Forward());
+	const float NearClipPlane = CameraState.NearClipPlane.Get(1.0f);
+	SelectionDomain.Plane = FPlane3(CameraState.Forward(), CameraState.Position + CameraState.Forward() * NearClipPlane);
 	SelectionDomain.Rectangle = ProjectSelectionDomain().Rectangle;
 }
 
