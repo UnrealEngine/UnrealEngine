@@ -667,7 +667,7 @@ UObject* StaticFindObject( UClass* ObjectClass, UObject* InObjectPackage, FStrin
 //
 // Find an optional object.
 //
-UObject* StaticFindObject(UClass* Class, FTopLevelAssetPath ObjectPath, EFindObjectFlags Flags)
+UObject* StaticFindObject(UClass* Class, const FTopLevelAssetPath& ObjectPath, EFindObjectFlags Flags)
 {
 	UObject* Result = nullptr;
 	if (!ObjectPath.IsNull())
@@ -681,7 +681,7 @@ UObject* StaticFindObject(UClass* Class, FTopLevelAssetPath ObjectPath, EFindObj
 	return Result;
 }
 
-UObject* StaticFindObjectSafe(UClass* Class, FTopLevelAssetPath ObjectPath, EFindObjectFlags Flags)
+UObject* StaticFindObjectSafe(UClass* Class, const FTopLevelAssetPath& ObjectPath, EFindObjectFlags Flags)
 {
 	if (!UE::IsSavingPackage(nullptr) && !IsGarbageCollectingAndLockingUObjectHashTables())
 	{
@@ -1589,7 +1589,7 @@ UClass* StaticLoadClass( UClass* BaseClass, UObject* InOuter, FStringView InName
 	return Class;
 }
 
-UObject* StaticLoadAsset(UClass* Class, FTopLevelAssetPath InPath, uint32 LoadFlags, const FLinkerInstancingContext* InstancingContext)
+UObject* StaticLoadAsset(UClass* Class, const FTopLevelAssetPath& InPath, uint32 LoadFlags, const FLinkerInstancingContext* InstancingContext)
 {
 	// @todo: This could call StaticLoadObjectInternal directly with some refactoring
 
@@ -1598,7 +1598,7 @@ UObject* StaticLoadAsset(UClass* Class, FTopLevelAssetPath InPath, uint32 LoadFl
 	return StaticLoadObject(Class, nullptr, *ObjectNameString, nullptr, LoadFlags, nullptr, true, InstancingContext);
 }
 
-int32 LoadAssetAsync(FTopLevelAssetPath InAssetPath, FLoadAssetAsyncDelegate InCompletionDelegate, FLoadAssetAsyncOptionalParams InOptionalParams)
+int32 LoadAssetAsync(const FTopLevelAssetPath& InAssetPath, FLoadAssetAsyncDelegate InCompletionDelegate, FLoadAssetAsyncOptionalParams InOptionalParams)
 {
 	// Asset paths should always have a valid package
 	FPackagePath PackagePath = FPackagePath::FromPackageNameChecked(InAssetPath.GetPackageName());
