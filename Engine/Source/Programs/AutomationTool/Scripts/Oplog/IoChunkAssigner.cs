@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using UnrealBuildTool;
 
 namespace AutomationScripts.Oplog
 {
@@ -116,6 +117,7 @@ namespace AutomationScripts.Oplog
 		/// bulkdata map that <see cref="BuildIoChunks"/> produces is applied to the cooked package header by
 		/// position, so a missing or re-ordered payload corrupts the header.
 		/// </summary>
+		/// <exception cref="BuildException">Thrown if a memory mapped payload is assigned to an on demand container.</exception>
 		public void AssignPayload(BulkDataPayloadMetaData payload, ContainerChunk target)
 		{
 			if (payload.IsInline)
@@ -127,6 +129,11 @@ namespace AutomationScripts.Oplog
 
 			if (payload.IsMemoryMapped)
 			{
+				if (target.IsOnDemand)
+				{
+					throw new BuildException($"{DebugName}: memory mapped payload '{payload.ChunkId}' cannot be assigned to the on demand container '{target.Name}'.");
+				}
+
 				// The runtime forces a memory mapped payload's cooked index back to the default when it
 				// rebuilds the FIoChunkId (see FExportArchive::SerializeBulkData), so a package cannot have a
 				// second memory mapped IoChunk to split into.
