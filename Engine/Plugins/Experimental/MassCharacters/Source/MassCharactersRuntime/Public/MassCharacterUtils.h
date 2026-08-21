@@ -12,14 +12,14 @@ class USkeletalMesh;
 namespace UE::MassCharacters
 {
 	/** Utilities to help use SkeletalMeshes with MassCharacter */
-	class SkeletalMeshUtils
+	struct SkeletalMeshUtils
 	{
 		/**
 		 * Generates a unified bone map and converts skin weight indices at runtime for a set of SkeletalMeshes.
 		 * Meshes may be skipped if render data is missing or does not have CPU access.
 		 * NOTE: This only modifies runtime data. To persist the unified bone map, enable "Optimize For Instancing" in the mesh's build settings.
 		 */
-		UE_API void ConvertToUnifiedBoneMap(TArrayView<TObjectPtr<USkeletalMesh>> Meshes);
+		UE_API static void ConvertToUnifiedBoneMap(TArrayView<TObjectPtr<USkeletalMesh>> Meshes);
 	};
 }
 
