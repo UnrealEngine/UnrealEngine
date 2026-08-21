@@ -59,6 +59,7 @@ private:
 
 	TSharedRef<SWidget> GetSettingsButtonContent();
 
+	void CreateShowProjectOnlyMenu(class FMenuBuilder& Builder);
 	void CreatePlatformMenus(class FMenuBuilder& Builder, EPlatformCategoryType Category);
 	void CreatePlatformCategoryMenus(class FMenuBuilder& Builder);
 

@@ -410,9 +410,21 @@ void SMaterialEditorStatsWidget::CreatePlatformMenus(FMenuBuilder& Builder, EPla
 		};
 
 		// lambda function used to determine the enable state for the shader platform checkboxes
-		auto Lamda_PlatformEnableState = [PlatformPtr = PlatformPtr]()
+		auto Lamda_PlatformEnableState = [PlatformPtr = PlatformPtr, MaterialStatsWPtr = MaterialStatsWPtr]()
 		{
-			return PlatformPtr.IsValid() && !PlatformPtr->IsAlwaysOn() && PlatformPtr->IsStatsGridPresenceAllowed();
+			if (!PlatformPtr.IsValid() || PlatformPtr->IsAlwaysOn() || !PlatformPtr->IsStatsGridPresenceAllowed())
+			{
+				return false;
+			}
+
+			// project-only mode locks out non-targeted variants
+			const auto StatsPtr = MaterialStatsWPtr.Pin();
+			if (StatsPtr.IsValid() && StatsPtr->IsShowProjectOnly() && !FMaterialStats::IsShaderPlatformTargetedByProject(PlatformPtr->GetPlatformShaderType()))
+			{
+				return false;
+			}
+
+			return true;
 		};
 
 		// lambda used with shader platform checkboxes to add or remove selected shader platforms
@@ -485,16 +497,19 @@ void SMaterialEditorStatsWidget::CreateQualityMenus(FMenuBuilder& Builder)
 			const auto StatsPtr = MaterialStatsWPtr.Pin();
 			if (StatsPtr.IsValid())
 			{
-				return StatsPtr->GetStatsQualityFlag(QualityType) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				// in project-only mode, checked only if some visible platform actually resolved to this quality
+				const bool bActive = StatsPtr->IsShowProjectOnly() ? StatsPtr->IsQualityActiveForAnyPresentPlatform(QualityType) : StatsPtr->GetStatsQualityFlag(QualityType);
+				return bActive ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 			}
 
 			return ECheckBoxState::Unchecked;
 		};
 
-		auto Lamba_QualityCheckAlwaysOn = [QualityType = (EMaterialQualityLevel::Type)i, MaterialStatsWPtr = MaterialStatsWPtr]()
+		// locked when always-on, or when project-only mode resolves quality automatically
+		auto Lamda_QualityCheckEnabled = [QualityType = (EMaterialQualityLevel::Type)i, MaterialStatsWPtr = MaterialStatsWPtr]()
 		{
 			const auto StatsPtr = MaterialStatsWPtr.Pin();
-			return StatsPtr.IsValid() && !StatsPtr->GetStatsQualityFlagAlwaysOn(QualityType);
+			return StatsPtr.IsValid() && !StatsPtr->IsShowProjectOnly() && !StatsPtr->GetStatsQualityFlagAlwaysOn(QualityType);
 		};
 
 		const FText QualitySettingName = FText::FromString(FMaterialStatsUtils::MaterialQualityToString(QualityLevel));
@@ -502,7 +517,7 @@ void SMaterialEditorStatsWidget::CreateQualityMenus(FMenuBuilder& Builder)
 		auto QualityWidget = SNew(SCheckBox)
 			.OnCheckStateChanged(this, &SMaterialEditorStatsWidget::OnFlipQualityState, QualityLevel)
 			.IsChecked_Lambda(Lamda_QualityCheckState)
-			.IsEnabled_Lambda(Lamba_QualityCheckAlwaysOn)
+			.IsEnabled_Lambda(Lamda_QualityCheckEnabled)
 			.Content()
 			[
 				SNew(STextBlock)
@@ -582,9 +597,45 @@ void SMaterialEditorStatsWidget::CreateGlobalQualityMenu(class FMenuBuilder& Bui
 	Builder.AddSubMenu(GlobalQualityWidget, FNewMenuDelegate::CreateSP(this, &SMaterialEditorStatsWidget::CreateQualityMenus));
 }
 
+void SMaterialEditorStatsWidget::CreateShowProjectOnlyMenu(FMenuBuilder& Builder)
+{
+	auto Lamda_ShowProjectOnlyCheckState = [MaterialStatsWPtr = MaterialStatsWPtr]()
+	{
+		const auto StatsPtr = MaterialStatsWPtr.Pin();
+		return (StatsPtr.IsValid() && StatsPtr->IsShowProjectOnly()) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	};
+
+	auto Lamda_ShowProjectOnlyFlipState = [WidgetPtr = this](const ECheckBoxState NewState)
+	{
+		auto MaterialStats = WidgetPtr->MaterialStatsWPtr.Pin();
+		if (MaterialStats.IsValid())
+		{
+			MaterialStats->SetShowProjectOnly(NewState == ECheckBoxState::Checked);
+			WidgetPtr->OnColumnNumChanged();
+		}
+
+		WidgetPtr->RequestRefresh();
+	};
+
+	auto ShowProjectOnlyWidget = SNew(SCheckBox)
+		.OnCheckStateChanged_Lambda(Lamda_ShowProjectOnlyFlipState)
+		.IsChecked_Lambda(Lamda_ShowProjectOnlyCheckState)
+		.Content()
+		[
+			SNew(STextBlock)
+			.Text(LOCTEXT("ShowProjectOnly", "Show Project Only"))
+			.Margin(FMargin(2.0f, 2.0f, 4.0f, 2.0f))
+		];
+
+	Builder.AddMenuEntry(FUIAction(), ShowProjectOnlyWidget);
+}
+
 TSharedRef<SWidget> SMaterialEditorStatsWidget::GetSettingsButtonContent()
 {
 	FMenuBuilder Builder(false, nullptr);
+
+	CreateShowProjectOnlyMenu(Builder);
+	Builder.AddMenuSeparator();
 
 	CreatePlatformCategoryMenus(Builder);
 	if (bShowMaterialInstancesMenu)

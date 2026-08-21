@@ -54,7 +54,7 @@ void FStatsGridRow::FillPlatformCellsHelper(TSharedPtr<FMaterialStats> StatsMana
 		{
 			EMaterialQualityLevel::Type QualityLevel = (EMaterialQualityLevel::Type)q;
 
-			if (StatsManager->GetStatsQualityFlag(QualityLevel))
+			if (StatsManager->IsQualityActiveForPlatform(Platform, QualityLevel))
 			{
 				for (int32 InstanceIndex = 0; InstanceIndex < Platform->GetPlatformData(QualityLevel).Instances.Num(); ++InstanceIndex)
 				{
@@ -626,7 +626,7 @@ void FMaterialStatsGrid::CheckForErrors()
 			for (int32 q = 0; q < EMaterialQualityLevel::Num; ++q)
 			{
 				EMaterialQualityLevel::Type QualitySetting = static_cast<EMaterialQualityLevel::Type>(q);
-				if (StatsManager->GetStatsQualityFlag(QualitySetting))
+				if (StatsManager->IsQualityActiveForPlatform(Platform, QualitySetting))
 				{
 					for (int32 InstanceIndex = 0; InstanceIndex < Platform->GetPlatformData(QualitySetting).Instances.Num(); ++InstanceIndex)
 					{
@@ -847,7 +847,7 @@ void FMaterialStatsGrid::BuildColumnInfo()
 		{
 			auto QualityLevel = static_cast<EMaterialQualityLevel::Type>(q);
 
-			if (!StatsManager->GetStatsQualityFlag(QualityLevel))
+			if (!StatsManager->IsQualityActiveForPlatform(PlatformPair.Value, QualityLevel))
 			{
 				continue;
 			}
@@ -963,7 +963,7 @@ void FMaterialStatsGrid::OnAddOrRemovePlatform(TSharedPtr<FShaderPlatformSetting
 	{
 		auto QualityLevel = static_cast<EMaterialQualityLevel::Type>(q);
 
-		if (!StatsManager->GetStatsQualityFlag(QualityLevel))
+		if (!StatsManager->IsQualityActiveForPlatform(PlatformPtr, QualityLevel))
 		{
 			continue;
 		}
@@ -984,13 +984,14 @@ void FMaterialStatsGrid::OnQualitySettingChanged(const EMaterialQualityLevel::Ty
 	if (!StatsManager.IsValid())
 		return;
 
-	const bool bQualityOn = StatsManager->GetStatsQualityFlag(QualityLevel);
-
 	const auto& PlatformDB = StatsManager->GetPlatformsDB();
 	for (auto PlatformPair : PlatformDB)
 	{
 		if (PlatformPair.Value->IsPresentInGrid())
 		{
+			// per-platform: a global toggle can be a no-op if this platform resolved to a different quality
+			const bool bQualityOn = StatsManager->IsQualityActiveForPlatform(PlatformPair.Value, QualityLevel);
+
 			for (int32 InstanceIndex = 0; InstanceIndex < PlatformPair.Value->GetPlatformData(QualityLevel).Instances.Num(); ++InstanceIndex)
 			{
 				AddOrRemovePlatform(PlatformPair.Value, bQualityOn, QualityLevel, InstanceIndex);

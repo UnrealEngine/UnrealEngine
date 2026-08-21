@@ -96,6 +96,8 @@ UMaterialStatsOptions::UMaterialStatsOptions(const FObjectInitializer& ObjectIni
 	bMaterialQualityUsed[EMaterialQualityLevel::High] = 1;
 
 	MaterialStatsDerivedMIOption = EMaterialStatsDerivedMIOption::Ignore;
+
+	bShowProjectOnly = true;
 }
 
 UAnimationBlueprintEditorOptions::UAnimationBlueprintEditorOptions(const FObjectInitializer& ObjectInitializer)

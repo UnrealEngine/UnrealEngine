@@ -327,6 +327,9 @@ class FMaterialStats : public FGCObject, public TSharedFromThis<FMaterialStats>
 	bool bArrStatsQualitySelector[EMaterialQualityLevel::Num] = { false };
 	bool bArrStatsQualitySelectorAlwaysOn[EMaterialQualityLevel::Num] = { false };
 
+	/** when true, quality and shader-platform variants are resolved per platform from project config */
+	bool bShowProjectOnly = true;
+
 	/** inspect all derived material instances also */
 	EMaterialStatsDerivedMIOption MaterialStatsDerivedMIOption = EMaterialStatsDerivedMIOption::CompileOnly;
 
@@ -380,6 +383,12 @@ class FMaterialStats : public FGCObject, public TSharedFromThis<FMaterialStats>
 private:
 	/** adds a specified platform in the grid widget for analysis; usually called from BuildShaderPlatformDB() */
 	TSharedPtr<FShaderPlatformSettings> AddShaderPlatform(const EPlatformCategoryType PlatformType, const EShaderPlatform PlatformID, const FName PlatformName, const bool bAllowCodeView, const FString& Description, const bool bAlwaysOn = false);
+
+	/** resolves a platform's configured material quality level from its device profile */
+	static EMaterialQualityLevel::Type GetProjectMaterialQualityLevelForPlatform(const FName IniPlatformName);
+
+	/** re-applies project-only mode's quality and platform-presence defaults across all platforms */
+	void RefreshProjectOnlySelection();
 
 	/** build a collection of available shader platform for which we can extract various statistics */
 	void BuildShaderPlatformDB(const bool bAllowIgnoringCompilationErrors);
@@ -465,6 +474,19 @@ public:
 	void SetStatusQualityFlag(const EMaterialQualityLevel::Type Quality, const bool bValue);
 	FORCEINLINE bool GetStatsQualityFlag(const EMaterialQualityLevel::Type Quality);
 	FORCEINLINE bool GetStatsQualityFlagAlwaysOn(const EMaterialQualityLevel::Type Quality);
+
+	/** enables or disables project-only mode (quality and renderer resolved per platform from project config) */
+	void SetShowProjectOnly(const bool bValue);
+	FORCEINLINE bool IsShowProjectOnly() const;
+
+	/** returns whether Quality is active for Platform, resolved from project config in project-only mode */
+	bool IsQualityActiveForPlatform(const TSharedPtr<FShaderPlatformSettings>& Platform, const EMaterialQualityLevel::Type Quality) const;
+
+	/** returns whether Quality is resolved for any platform currently present in the grid */
+	bool IsQualityActiveForAnyPresentPlatform(const EMaterialQualityLevel::Type Quality);
+
+	/** returns whether the project actually targets this shader platform */
+	static bool IsShaderPlatformTargetedByProject(const EShaderPlatform ShaderPlatform);
 
 	void SetMaterialStatsDerivedMIOption(const EMaterialStatsDerivedMIOption value);
 	FORCEINLINE EMaterialStatsDerivedMIOption GetMaterialStatsDerivedMIOption() const;
@@ -612,6 +634,11 @@ FORCEINLINE bool FMaterialStats::GetStatsQualityFlagAlwaysOn(const EMaterialQual
 {
 	check(Quality < EMaterialQualityLevel::Num);
 	return bArrStatsQualitySelectorAlwaysOn[(int32)Quality];
+}
+
+FORCEINLINE bool FMaterialStats::IsShowProjectOnly() const
+{
+	return bShowProjectOnly;
 }
 
 FORCEINLINE EMaterialStatsDerivedMIOption FMaterialStats::GetMaterialStatsDerivedMIOption() const

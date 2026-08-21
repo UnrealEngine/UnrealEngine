@@ -37,4 +37,7 @@ class UMaterialStatsOptions : public UObject
 
 	UPROPERTY(EditAnywhere, config, Category=Options)
 	EMaterialStatsDerivedMIOption MaterialStatsDerivedMIOption;
+
+	UPROPERTY(EditAnywhere, config, Category=Options)
+	bool bShowProjectOnly;
 };

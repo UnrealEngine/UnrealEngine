@@ -26,9 +26,12 @@
 #include "Modules/ModuleManager.h"
 #include "MessageLogModule.h"
 #include "Interfaces/IShaderFormat.h"
+#include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Interfaces/IProjectManager.h"
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
+#include "DeviceProfiles/DeviceProfile.h"
+#include "DeviceProfiles/DeviceProfileManager.h"
 
 #define LOCTEXT_NAMESPACE "MaterialStats"
 
@@ -499,6 +502,9 @@ void FMaterialStats::Initialize(IMaterialEditor* InMaterialEditor, const bool bS
 		.ShowMaterialInstancesMenu(bShowMaterialInstancesMenu)
 		.AllowIgnoringCompilationErrors(bAllowIgnoringCompilationErrors);
 
+	// bShowProjectOnly defaults to on; apply it now that the grid and widget both exist
+	RefreshProjectOnlySelection();
+
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
 	FMessageLogInitializationOptions LogOptions;
 	// Show Pages so that user is never allowed to clear log messages
@@ -554,6 +560,7 @@ void FMaterialStats::LoadSettings(const bool bAllowIgnoringCompilationErrors)
 	}
 
 	MaterialStatsDerivedMIOption = Options->MaterialStatsDerivedMIOption;
+	bShowProjectOnly = Options->bShowProjectOnly;
 
 	// force compilation of derived instances if we're not allowed to ignore compilation errors
 	if (!bAllowIgnoringCompilationErrors && (MaterialStatsDerivedMIOption == EMaterialStatsDerivedMIOption::Ignore || MaterialStatsDerivedMIOption == EMaterialStatsDerivedMIOption::InvalidOrMax))
@@ -581,6 +588,7 @@ void FMaterialStats::SaveSettings()
 	}
 
 	Options->MaterialStatsDerivedMIOption = MaterialStatsDerivedMIOption;
+	Options->bShowProjectOnly = bShowProjectOnly;
 
 	Options->SaveConfig();
 }
@@ -730,6 +738,119 @@ TSharedPtr<FShaderPlatformSettings> FMaterialStats::AddShaderPlatform(const EPla
 	}
 
 	return PlatformPtr;
+}
+
+EMaterialQualityLevel::Type FMaterialStats::GetProjectMaterialQualityLevelForPlatform(const FName IniPlatformName)
+{
+	// read-only query; don't create a profile as a side effect
+	const UDeviceProfile* DeviceProfile = UDeviceProfileManager::Get().FindProfile(IniPlatformName.ToString(), false);
+
+	// GetConsolidatedCVarValue zeroes its out-param on failure, so resolve into a separate variable and only
+	// commit it on success -- this keeps the High fallback the only place that value is ever assigned.
+	int32 QualityLevelValue = EMaterialQualityLevel::High;
+	int32 ResolvedValue = 0;
+	if (DeviceProfile != nullptr && DeviceProfile->GetConsolidatedCVarValue(TEXT("r.MaterialQualityLevel"), ResolvedValue, true))
+	{
+		QualityLevelValue = ResolvedValue;
+	}
+
+	return (EMaterialQualityLevel::Type)FMath::Clamp(QualityLevelValue, 0, (int32)EMaterialQualityLevel::Num - 1);
+}
+
+bool FMaterialStats::IsShaderPlatformTargetedByProject(const EShaderPlatform ShaderPlatform)
+{
+	const FName IniPlatformName = FDataDrivenShaderPlatformInfo::GetPlatformName(ShaderPlatform);
+
+	// each target platform's own authoritative "what do I actually ship" answer; search all discovered platforms,
+	// not just active build targets, since a valid platform can otherwise be missed here
+	const FName ShaderFormat = LegacyShaderPlatformToShaderFormat(ShaderPlatform);
+	for (const ITargetPlatform* TargetPlatform : GetTargetPlatformManagerRef().GetTargetPlatforms())
+	{
+		if (TargetPlatform == nullptr || FName(TargetPlatform->IniPlatformName()) != IniPlatformName)
+		{
+			continue;
+		}
+
+		TArray<FName> TargetedShaderFormats;
+		TargetPlatform->GetAllTargetedShaderFormats(TargetedShaderFormats);
+		if (TargetedShaderFormats.Num() > 0)
+		{
+			return TargetedShaderFormats.Contains(ShaderFormat);
+		}
+		break;
+	}
+
+	return true;
+}
+
+bool FMaterialStats::IsQualityActiveForPlatform(const TSharedPtr<FShaderPlatformSettings>& Platform, const EMaterialQualityLevel::Type Quality) const
+{
+	if (!bShowProjectOnly)
+	{
+		return bArrStatsQualitySelector[Quality];
+	}
+
+	if (bArrStatsQualitySelectorAlwaysOn[Quality])
+	{
+		return true;
+	}
+
+	if (!Platform.IsValid())
+	{
+		return false;
+	}
+
+	const FName IniPlatformName = FDataDrivenShaderPlatformInfo::GetPlatformName(Platform->GetPlatformShaderType());
+	return Quality == GetProjectMaterialQualityLevelForPlatform(IniPlatformName);
+}
+
+bool FMaterialStats::IsQualityActiveForAnyPresentPlatform(const EMaterialQualityLevel::Type Quality)
+{
+	for (const auto& PlatformEntry : ShaderPlatformStatsDB)
+	{
+		const TSharedPtr<FShaderPlatformSettings>& Platform = PlatformEntry.Value;
+		if (Platform.IsValid() && Platform->IsPresentInGrid() && IsQualityActiveForPlatform(Platform, Quality))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void FMaterialStats::RefreshProjectOnlySelection()
+{
+	for (const auto& PlatformEntry : ShaderPlatformStatsDB)
+	{
+		const TSharedPtr<FShaderPlatformSettings>& Platform = PlatformEntry.Value;
+		if (!Platform.IsValid())
+		{
+			continue;
+		}
+
+		for (int32 i = 0; i < EMaterialQualityLevel::Num; ++i)
+		{
+			const EMaterialQualityLevel::Type Quality = (EMaterialQualityLevel::Type)i;
+			Platform->SetExtractStatsFlag(Quality, IsQualityActiveForPlatform(Platform, Quality));
+		}
+
+		// default off for untargeted variants; same presence flag as a manual toggle, so it can be re-checked
+		if (bShowProjectOnly && Platform->IsPresentInGrid() && !IsShaderPlatformTargetedByProject(Platform->GetPlatformShaderType()))
+		{
+			Platform->SetPresentInGrid(false);
+			GetStatsGrid()->OnAddOrRemovePlatform(Platform);
+		}
+	}
+
+	SaveSettings();
+	RefreshStatsGrid();
+}
+
+void FMaterialStats::SetShowProjectOnly(const bool bValue)
+{
+	bShowProjectOnly = bValue;
+
+	RefreshProjectOnlySelection();
 }
 
 void FMaterialStats::SignalMaterialChanged()
@@ -926,7 +1047,7 @@ FString FMaterialStats::GetShadersStats() const
 			const EMaterialQualityLevel::Type QualityLevel = (EMaterialQualityLevel::Type)QualityLevelIndex;
 
 			// Unselected quality levels are neither compiled nor shown in the grid, so their stats are stale or absent.
-			if (!bArrStatsQualitySelector[QualityLevelIndex])
+			if (!IsQualityActiveForPlatform(PlatformPtr, QualityLevel))
 			{
 				continue;
 			}
@@ -1906,11 +2027,15 @@ void FMaterialStats::ComputeGridWarnings()
 	TArray<FString> Messages;
 	TArray<bool> IsErrorMessage;
 
-	bool bAnyQualityPresent = false;
-	for (int32 q = 0; q < EMaterialQualityLevel::Num; ++q)
+	// in project-only mode quality is resolved automatically, not user-selected, so there's nothing to warn about here
+	bool bAnyQualityPresent = bShowProjectOnly;
+	if (!bShowProjectOnly)
 	{
-		auto Quality = static_cast<EMaterialQualityLevel::Type>(q);
-		bAnyQualityPresent |= GetStatsQualityFlag(Quality);
+		for (int32 q = 0; q < EMaterialQualityLevel::Num; ++q)
+		{
+			auto Quality = static_cast<EMaterialQualityLevel::Type>(q);
+			bAnyQualityPresent |= GetStatsQualityFlag(Quality);
+		}
 	}
 
 	if (!bAnyQualityPresent)
