@@ -127,13 +127,6 @@ static TAutoConsoleVariable<float> CVarLumenRefScreenTraceRelativeDepthThreshold
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<float> CVarLumenRefScreenTracesHitDepthThreshold(
-	TEXT("r.LumenRef.ScreenTraces.HitDepthThreshold"),
-	20.0f,
-	TEXT("Max world space distance between the ray depth and the scene depth at the screen trace hit point. Hits above this threshold are rejected and the ray continues using hardware ray tracing."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
 static TAutoConsoleVariable<int32> CVarLumenRefScreenTracesMaxIterations(
 	TEXT("r.LumenRef.ScreenTraces.MaxIterations"),
 	50,
@@ -364,7 +357,6 @@ class FLumenRefInitialSampling : public FLumenHardwareRayTracingShaderBase
 		SHADER_PARAMETER(float, ScreenTraceRelativeDepthThickness)
 		SHADER_PARAMETER(float, ScreenTraceMaxTraceDistance)
 		SHADER_PARAMETER(float, ScreenTracePullbackBias)
-		SHADER_PARAMETER(float, ScreenTraceHitDepthThreshold)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
@@ -586,7 +578,6 @@ void FDeferredShadingSceneRenderer::RenderLumenRef(
 			PassParameters->ScreenTraceRelativeDepthThickness = RelativeDepthThickness;
 			PassParameters->ScreenTracePullbackBias = FMath::Max(CVarLumenRefScreenTracesPullbackBias.GetValueOnRenderThread(), 0.0f);
 			PassParameters->ScreenTraceMaxTraceDistance = CVarLumenRefScreenTracesMaxDistance.GetValueOnRenderThread();
-			PassParameters->ScreenTraceHitDepthThreshold = FMath::Max(CVarLumenRefScreenTracesHitDepthThreshold.GetValueOnRenderThread(), 0.0f);
 			PassParameters->HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::ClosestHZB);
 
 			FLumenRefInitialSampling::FPermutationDomain PermutationVector;
