@@ -254,6 +254,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 		{
 			float3 SigmaT = PathState.GetSigmaT();
 			float4 ScatterData = PathState.GetSigmaSAndPhase();
+            ScatterData.xyz = min(ScatterData.xyz, SigmaT);
 			float3 MediumAlbedo = select(SigmaT > 0, ScatterData.xyz / SigmaT, 0.0);
 			float3 ColorChannelPdf = PathState.PathThroughput * MediumAlbedo;
 			float ScatterT = -1; 
