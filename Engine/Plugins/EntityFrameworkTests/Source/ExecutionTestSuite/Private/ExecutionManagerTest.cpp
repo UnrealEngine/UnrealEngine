@@ -612,8 +612,8 @@ namespace FExecutionManagerTest
 				ExecutionManager->Signal(SourceConnector);
 				ExecutionManager->Execute();
 
-				ENTITY_TEST_TRUE(TEXT("Expecting functionM to be executed"), FuncMOrder != 0);
-				ENTITY_TEST_TRUE(TEXT("Expecting functionF to be executed"), FuncFOrder != 0);
+				ENTITY_TEST_EQUAL(TEXT("Expecting functionM to be executed first"), FuncMOrder, 1);
+				ENTITY_TEST_EQUAL(TEXT("Expecting functionF to be executed second"), FuncFOrder, 2);
 
 				ExecutionManager->Unregister(ConnectorM);
 				ExecutionManager->Unregister(ConnectorF);
