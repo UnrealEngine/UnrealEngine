@@ -606,11 +606,11 @@ class transient_test_type : public UObject
 #define ENTITY_TEST_EXPRESSION(What, Expression)                          \
 	if (!(Expression))                                                    \
 	{                                                                     \
-		FAutomationTestFramework::Get().GetCurrentTest()->AddError(What); \
 		if (FEntityTestHelpers::ShouldDebugBreakAndReturnOnFailure())     \
 		{                                                                 \
 			UE_DEBUG_BREAK();                                             \
 		}                                                                 \
+		FAutomationTestFramework::Get().GetCurrentTest()->AddError(What); \
 		return;                                                           \
 	}
 
