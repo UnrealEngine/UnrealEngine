@@ -4369,13 +4369,14 @@ namespace Audio
 			PumpCommandQueue();
 		}
 
-		if (bSkipWaitForRenderThread)
+		// Update() reset the event, so if nothing signaled us the first time a second wait would
+		// block for the full timeout before failing the same way.
+		if (bTimedOut)
 		{
-			// Already pumped inline, no second wait needed.
 			CommandsProcessedEvent->Trigger();
 		}
 		// wait one more time for the double pump
-		else if (!CommandsProcessedEvent->Wait(1000))
+		else if (!CommandsProcessedEvent->Wait(CommandBufferFlushWaitTimeMsCvar))
 		{
 			CommandsProcessedEvent->Trigger();
 			UE_LOGF(LogAudioMixer, Warning, "Timed out waiting to flush the source manager command queue (2).");
