@@ -1815,6 +1815,10 @@ public class AndroidPlatform : Platform
 						"#!/bin/sh",
 						"cd \"`dirname \"$0\"`\"",
 						"AFS=./" + AFSExecutable,
+						// Non-archive packages do not stage the AFS tool next to the script (SC.ArchiveFiles
+						// only runs when archiving), so fall back to the engine copy. Skipped when archiving
+						// to keep the distributable free of build-machine paths.
+						Params.Archive ? "" : "if [ ! -x \"$AFS\" ]; then AFS=\"" + Path.Combine(Unreal.EngineDirectory.FullName, "Binaries", "DotNET", "Android", "UnrealAndroidFileTool", AFSExecutable).Replace("\\", "/") + "\"; fi",
 						"ADB=adb",
 						"if ! command -v -- \"$ADB\" >/dev/null 2>&1; then",
 						"\tSTUDIO_SDK_PATH=$ANDROID_HOME",
