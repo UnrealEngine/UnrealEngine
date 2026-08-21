@@ -15,29 +15,63 @@
 
 namespace PCGKernelParamsHelpers
 {
-	void OverrideKernelParamValue(FPCGContext* InContext, const UPCGSettings* InSettings, FInstancedPropertyBag& InOutKernelParams, const UStruct* KernelParamsStructType, FName InParamName, const FProperty* OverrideProperty, void* OverrideValuePtr, const UPCGData* InData)
+	/** Returns the attribute on the param's override pin that will supply its value, or null if there is none. */
+	const FPCGMetadataAttributeBase* ResolveOverrideAttribute(FPCGContext* InContext, const UPCGSettings* InSettings, const FPCGKernelOverridableParam& InParam, const UPCGData* InData)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(OverrideKernelParamValue);
-		check(KernelParamsStructType);
-		check(OverrideProperty);
-		check(OverrideValuePtr);
+		TRACE_CPUPROFILER_EVENT_SCOPE(ResolveOverrideAttribute);
 
 		const UPCGParamData* OverrideData = Cast<UPCGParamData>(InData);
 
 		if (!OverrideData)
 		{
-			PCG_KERNEL_VALIDATION_ERR(InContext, InSettings, FText::Format(LOCTEXT("NoOverrideData", "Override pin '{0}' has no data, we can't override it."), FText::FromName(InParamName)));
-			return;
+			PCG_KERNEL_VALIDATION_ERR(InContext, InSettings, FText::Format(LOCTEXT("NoOverrideData", "Override pin '{0}' has no data, we can't override it."), FText::FromName(InParam.Label)));
+			return nullptr;
 		}
 
-		const UPCGMetadata* Metadata = InData ? InData->ConstMetadata() : nullptr;
-		const FPCGMetadataAttributeBase* AttributeBase = Metadata ? Metadata->GetConstAttribute(Metadata->GetLatestAttributeNameOrNone()) : nullptr;
+		const UPCGMetadata* Metadata = OverrideData->ConstMetadata();
+		const int32 AttributeCount = Metadata ? Metadata->GetAttributeCount() : 0;
+
+		if (AttributeCount == 0)
+		{
+			PCG_KERNEL_VALIDATION_ERR(InContext, InSettings, FText::Format(LOCTEXT("NoOverrideAttribute", "Data on override pin '{0}' has no attributes, we can't override it."), FText::FromName(InParam.Label)));
+			return nullptr;
+		}
+
+		// A set carrying a single attribute is unambiguous. But if there are multiple attributes, the attribute name has to match the property name exactly.
+		const FName AttributeName = AttributeCount == 1 ? Metadata->GetLatestAttributeNameOrNone() : InParam.Label;
+		const FPCGMetadataAttributeBase* AttributeBase = Metadata->GetConstAttribute(AttributeName);
 
 		if (!AttributeBase)
 		{
-			PCG_KERNEL_VALIDATION_ERR(InContext, InSettings, FText::Format(LOCTEXT("NoOverrideAttribute", "Data on override pin '{0}' has no attributes, we can't override it."), FText::FromName(InParamName)));
-			return;
+			PCG_KERNEL_VALIDATION_WARN(
+				InContext,
+				InSettings,
+				FText::Format(LOCTEXT("OverrideAttributeNotFound", "Override pin '{0}' is connected, but attribute '{1}' was not found."),
+					FText::FromName(InParam.Label),
+					FText::FromName(AttributeName)));
+			return nullptr;
 		}
+
+		// A param holds a single value, so every entry past the first is dropped.
+		if (Metadata->GetLocalItemCount() > 1)
+		{
+			PCG_KERNEL_VALIDATION_WARN(
+				InContext,
+				InSettings,
+				FText::Format(LOCTEXT("MultipleEntriesOnOverridePin", "Multi entry attribute set was found on the override pin '{0}'. We will only use the first entry to override."),
+					FText::FromName(InParam.Label)));
+		}
+
+		return AttributeBase;
+	}
+
+	/** Reads the first entry of AttributeBase into the param value. Returns false if the attribute cannot feed the property. */
+	bool OverrideKernelParamValue(FPCGContext* InContext, const UPCGSettings* InSettings, FName InParamName, const FProperty* OverrideProperty, void* OverrideValuePtr, const FPCGMetadataAttributeBase* AttributeBase)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(OverrideKernelParamValue);
+		check(OverrideProperty);
+		check(OverrideValuePtr);
+		check(AttributeBase);
 
 		auto LogUnsupportedAttributeTypeError = [InContext, InSettings, InParamName, OverrideProperty, AttributeBase]()
 		{
@@ -66,7 +100,7 @@ namespace PCGKernelParamsHelpers
 					break;
 				default:
 					LogUnsupportedAttributeTypeError();
-					return;
+					return false;
 				}
 
 				NumericProperty->SetFloatingPointPropertyValue(OverrideValuePtr, Value);
@@ -85,7 +119,7 @@ namespace PCGKernelParamsHelpers
 					break;
 				default:
 					LogUnsupportedAttributeTypeError();
-					return;
+					return false;
 				}
 
 				NumericProperty->SetIntPropertyValue(OverrideValuePtr, Value);
@@ -103,7 +137,7 @@ namespace PCGKernelParamsHelpers
 					FText::Format(LOCTEXT("MissingUnderlyingNumericProperty", "Tried to override pin '{0}', but enum property '{1}' does not have a valid underlying numeric property."),
 						FText::FromName(InParamName),
 						FText::FromString(OverrideProperty->GetClass()->GetName())));
-				return;
+				return false;
 			}
 
 			int64 Value = 0;
@@ -118,7 +152,7 @@ namespace PCGKernelParamsHelpers
 				break;
 			default:
 				LogUnsupportedAttributeTypeError();
-				return;
+				return false;
 			}
 
 			UnderlyingNumericProperty->SetIntPropertyValue(OverrideValuePtr, Value);
@@ -140,7 +174,7 @@ namespace PCGKernelParamsHelpers
 				break;
 			default:
 				LogUnsupportedAttributeTypeError();
-				return;
+				return false;
 			}
 
 			BoolProperty->SetPropertyValue(OverrideValuePtr, Value);
@@ -151,7 +185,7 @@ namespace PCGKernelParamsHelpers
 
 			if (!ensure(Struct))
 			{
-				return;
+				return false;
 			}
 
 			bool bHandled = false;
@@ -167,7 +201,7 @@ namespace PCGKernelParamsHelpers
 				else \
 				{ \
 					LogUnsupportedAttributeTypeError(); \
-					return; \
+					return false; \
 				} \
 			}
 
@@ -188,6 +222,7 @@ namespace PCGKernelParamsHelpers
 					FText::Format(LOCTEXT("UnsupportedStructType", "Tried to override pin '{0}', but struct type '{1}' is not supported."),
 						FText::FromName(InParamName),
 						FText::FromString(Struct->GetName())));
+				return false;
 			}
 		}
 		else
@@ -198,7 +233,10 @@ namespace PCGKernelParamsHelpers
 				FText::Format(LOCTEXT("UnsupportedPropertyType", "Tried to override pin '{0}', but property of type '{1}' is not supported."),
 					FText::FromName(InParamName),
 					FText::FromString(OverrideProperty->GetClass()->GetName())));
+			return false;
 		}
+
+		return true;
 	}
 }
 
@@ -392,12 +430,22 @@ void FPCGKernelParamsCache::CacheOverridableParamDataIndices(FPCGContext* InCont
 				{
 					if (OverridableParam.bIsPropertyOverriddenByPin && OverridableParam.bRequiresGPUReadback)
 					{
-						const int32 OverridableParamDataIndex = InDataBinding->GetFirstInputDataIndex(Kernel, OverridableParam.Label);
+						const TArray<int32> PinDataIndices = InDataBinding->GetPinInputDataIndices(Kernel, OverridableParam.Label);
 
-						if (OverridableParamDataIndex != INDEX_NONE)
+						if (!PinDataIndices.IsEmpty())
 						{
+							// Only one attribute set can drive a param, so anything past the first is dropped.
+							if (PinDataIndices.Num() > 1)
+							{
+								PCG_KERNEL_VALIDATION_WARN(
+									InContext,
+									Kernel->GetSettings(),
+									FText::Format(LOCTEXT("MultipleAttributeSetsOnOverridePin", "Multiple attribute sets were found on the override pin '{0}'. We will use the first one."),
+										FText::FromName(OverridableParam.Label)));
+							}
+
 							TArray<TPair<FPCGKernelOverridableParam, int32>>& OverridableParamDataIndicesArray = OverridableParamDataIndices.FindOrAdd(KernelIndex);
-							OverridableParamDataIndicesArray.Emplace(OverridableParam, OverridableParamDataIndex);
+							OverridableParamDataIndicesArray.Emplace(OverridableParam, PinDataIndices[0]);
 						}
 					}
 				}
@@ -493,8 +541,17 @@ void FPCGKernelParamsCache::CreateAndCacheKernelParams(FPCGContext* InContext, c
 					continue;
 				}
 
-				PCGKernelParamsHelpers::OverrideKernelParamValue(InContext, Settings, NewKernelParams.OverriddenValues, KernelParamsStructType, OverridableParam.Label, OverrideProperty, OverrideValuePtr, Data);
-				NewKernelParams.OverriddenProperties.FindOrAdd(OverridableParam.Label) = { OverrideProperty, OverrideValuePtr };
+				const FPCGMetadataAttributeBase* AttributeBase = PCGKernelParamsHelpers::ResolveOverrideAttribute(InContext, Settings, OverridableParam, Data);
+
+				// Leave the param unregistered when the override could not be applied, so reads fall back to the value authored on the node instead of the default constructed property bag value.
+				if (AttributeBase && PCGKernelParamsHelpers::OverrideKernelParamValue(InContext, Settings, OverridableParam.Label, OverrideProperty, OverrideValuePtr, AttributeBase))
+				{
+					NewKernelParams.OverriddenProperties.FindOrAdd(OverridableParam.Label) = { OverrideProperty, OverrideValuePtr };
+				}
+				else
+				{
+					PCG_KERNEL_VALIDATION_ERR(InContext, Settings, FText::Format(LOCTEXT("OverrideNotApplied", "Override pin '{0}' did not produce a value, the value set on the node will be used instead."), FText::FromName(OverridableParam.Label)));
+				}
 			}
 		}
 
