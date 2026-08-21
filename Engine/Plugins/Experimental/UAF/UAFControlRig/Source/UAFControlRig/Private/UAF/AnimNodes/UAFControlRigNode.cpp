@@ -133,9 +133,12 @@ namespace UE::UAF
 #if WITH_EDITOR
 		if (bRefreshBindableObject) // AnimNext full recompile Thaw function does not set a binding object
 		{
-			UObject* AnimContext = Context.GetHostObject();
-			USkeletalMeshComponent* BindableObject = GetBindableObject(Context);
-			bRefreshBindableObject = !SetBindableObject(AnimContext, BindableObject);
+			if (UControlRig* ControlRig = AnimOp.GetControlRig())
+			{
+				UObject* AnimContext = Context.GetHostObject();
+				USkeletalMeshComponent* BindableObject = GetBindableObject(Context);
+				bRefreshBindableObject = !SetBindableObject(ControlRig, AnimContext, BindableObject);
+			}
 		}
 
 		if (bReinitializeControlRig)
@@ -209,7 +212,7 @@ namespace UE::UAF
 				ControlRig = ControlRigAssetReference.CreateInstance(AnimContext);
 				ControlRig->AtomicallyClearInternalFlags(EInternalObjectFlags::Async);
 
-				bSuccess = SetBindableObject(AnimContext, BindableObject);
+				bSuccess = SetBindableObject(ControlRig, AnimContext, BindableObject);
 			}
 
 #if WITH_EDITOR
@@ -251,24 +254,21 @@ namespace UE::UAF
 		return nullptr;
 	}
 
-	bool FUAFControlRig::SetBindableObject(UObject* AnimContext, USkeletalMeshComponent* BindableObject)
+	bool FUAFControlRig::SetBindableObject(TNonNullPtr<UControlRig> ControlRig, UObject* AnimContext, USkeletalMeshComponent* BindableObject)
 	{
-		if (UControlRig* ControlRig = AnimOp.GetControlRig())
+		if (ensure(AnimContext) && BindableObject)
 		{
-			if (ensure(AnimContext) && BindableObject)
-			{
-				ControlRig->SetObjectBinding(MakeShared<FControlRigObjectBinding>());
+			ControlRig->SetObjectBinding(MakeShared<FControlRigObjectBinding>());
 
-				UObject* ObjectToBind = BindableObject != nullptr ? BindableObject : FControlRigObjectBinding::GetBindableObject(AnimContext);
-				check(ObjectToBind != nullptr);
+			UObject* ObjectToBind = BindableObject != nullptr ? BindableObject : FControlRigObjectBinding::GetBindableObject(AnimContext);
+			check(ObjectToBind != nullptr);
 
-				ControlRig->GetObjectBinding()->BindToObject(ObjectToBind);
+			ControlRig->GetObjectBinding()->BindToObject(ObjectToBind);
 
-				// register bindable object as data source (used for To World / From World transformations)
-				ControlRig->GetDataSourceRegistry()->RegisterDataSource(UControlRig::OwnerComponent, ObjectToBind);
+			// register bindable object as data source (used for To World / From World transformations)
+			ControlRig->GetDataSourceRegistry()->RegisterDataSource(UControlRig::OwnerComponent, ObjectToBind);
 
-				return true;
-			}
+			return true;
 		}
 
 		return false;

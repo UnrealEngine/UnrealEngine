@@ -5,6 +5,7 @@
 #include "ControlRigAssetReference.h"
 #include "ControlRigTask.h"
 #include "StructUtils/PropertyBag.h"
+#include "Templates/NonNullPointer.h"
 #include "Tools/ControlRigVariableMappings.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
@@ -211,7 +212,7 @@ namespace UE::UAF
 		void DestroyControlRig();
 
 		USkeletalMeshComponent* GetBindableObject(const FUAFAnimGraphUpdateContext& Context);
-		bool SetBindableObject(UObject* InAnimContext, USkeletalMeshComponent* BindableObject);
+		bool SetBindableObject(TNonNullPtr<UControlRig> ControlRig, UObject* InAnimContext, USkeletalMeshComponent* BindableObject);
 
 		void HandleOnInitialized_AnyThread(URigVMHost*, const FName&);
 

@@ -23,6 +23,7 @@ public class UAFControlRigTests : TestModuleRules
 				"CoreUObject",
 				"Engine",
 				"UAF",
+				"UAFAnimNode",
 				"UAFControlRig"
 			}
 		);
