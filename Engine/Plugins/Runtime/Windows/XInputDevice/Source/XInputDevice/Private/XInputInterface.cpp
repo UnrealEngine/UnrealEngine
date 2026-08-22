@@ -28,8 +28,60 @@ FAutoConsoleVariableRef CVarForceControllerStateUpdate(
 
 DEFINE_LOG_CATEGORY_STATIC(LogXInput, Log, All);
 
-TSharedRef< XInputInterface > XInputInterface::Create(  const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler, bool bShouldBePrimaryDevice )
+// A DLL that loads but does not export XInputGetState would raise an unhandled 0xc06d007f.
+static bool ExportsXInputGetState(HMODULE Module)
 {
+	return ::GetProcAddress(Module, "XInputGetState") != nullptr;
+}
+
+// To avoid a potential crash during delay-loading that happens if the XInput DLL cannot be loaded, check whether it is
+// available by explicitly loading it. DLL is found by standard search order first but with a fallback to System32 if
+// not found.
+static bool IsXInputDllAvailable()
+{
+	static const bool bAvailable = []()
+	{
+		HMODULE Module = ::GetModuleHandleW(L"XInput1_4.dll");
+		if (Module && !ExportsXInputGetState(Module))
+		{
+			UE_LOGF(LogXInput, Error, "The already loaded XInput1_4.dll does not export XInputGetState; XInput devices will be unavailable.");
+			return false;
+		}
+
+		Module = ::LoadLibraryW(L"XInput1_4.dll");
+		if (Module)
+		{
+			if (ExportsXInputGetState(Module))
+			{
+				return true;
+			}
+
+			UE_LOGF(LogXInput, Warning, "The XInput1_4.dll found using standard search does not export XInputGetState.");
+			::FreeLibrary(Module);
+		}
+		else
+		{
+			UE_LOGF(LogXInput, Warning, "XInput1_4.dll failed to load via the standard search path (error %u).", ::GetLastError());
+		}
+
+		Module = ::LoadLibraryExW(L"XInput1_4.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+		if (Module && ExportsXInputGetState(Module))
+		{
+			UE_LOGF(LogXInput, Warning, "The standard search did not provide a usable XInput1_4.dll; using the System32 copy.");
+			return true;
+		}
+		UE_LOGF(LogXInput, Error, "No usable XInput1_4.dll (error %u); XInput devices will be unavailable.", ::GetLastError());
+		return false;
+	}();
+	return bAvailable;
+}
+
+TSharedPtr< XInputInterface > XInputInterface::Create(  const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler, bool bShouldBePrimaryDevice )
+{
+	if (!IsXInputDllAvailable())
+	{
+		return nullptr;
+	}
 	return MakeShareable( new XInputInterface( InMessageHandler, bShouldBePrimaryDevice ) );
 }
 

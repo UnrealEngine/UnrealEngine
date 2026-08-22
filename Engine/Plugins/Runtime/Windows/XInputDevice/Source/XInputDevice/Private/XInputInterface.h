@@ -25,7 +25,8 @@ class XInputInterface : public IInputDevice
 {
 public:
 
-	static TSharedRef< XInputInterface > Create( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler, bool bShouldBePrimaryDevice );
+	/** Returns null when no usable XInput1_4.dll exists, in which case XInput devices are unavailable. */
+	[[nodiscard]] static TSharedPtr< XInputInterface > Create( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler, bool bShouldBePrimaryDevice );
 
 	/**
 	 * Poll for controller state and send events if needed
