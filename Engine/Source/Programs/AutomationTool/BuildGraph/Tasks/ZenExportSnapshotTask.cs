@@ -251,14 +251,23 @@ namespace AutomationTool.Tasks
 		}
 
 		/// <summary>
-		/// Builds the --hosturl argument for reaching an export source's zenserver. A host name ending in
-		/// .sock is the engine's convention for a Unix domain socket endpoint (see FZenServiceEndpoint and
-		/// FZenProjectStoreWriter, which record the socket path as the host name with port 0); zen accepts
-		/// those as unix:// host URLs.
+		/// True when an export source's zenserver is reached over a Unix domain socket rather than TCP. A host
+		/// name ending in .sock is the engine's convention for a Unix domain socket endpoint (see
+		/// FZenServiceEndpoint and FZenProjectStoreWriter, which record the socket path as the host name with
+		/// port 0).
+		/// </summary>
+		private static bool IsUnixSocketHost(ExportSourceData exportSource)
+		{
+			return !String.IsNullOrEmpty(exportSource._hostName) && exportSource._hostName.EndsWith(".sock", StringComparison.OrdinalIgnoreCase);
+		}
+
+		/// <summary>
+		/// Builds the --hosturl argument for reaching an export source's zenserver; zen accepts Unix domain
+		/// socket paths as unix:// host URLs.
 		/// </summary>
 		private static string GetHostUrlArg(ExportSourceData exportSource)
 		{
-			if (!String.IsNullOrEmpty(exportSource._hostName) && exportSource._hostName.EndsWith(".sock", StringComparison.OrdinalIgnoreCase))
+			if (IsUnixSocketHost(exportSource))
 			{
 				return String.Format("--hosturl {0}", CommandUtils.MakePathSafeToUseWithCommandLine("unix://" + exportSource._hostName));
 			}
@@ -571,11 +580,6 @@ namespace AutomationTool.Tasks
 				throw new AutomationException("Missing project file - {0}", projectFile.FullName);
 			}
 
-			if (!_parameters.SkipZenLaunch)
-			{
-				ZenLaunch(projectFile);
-			}
-
 			List<ExportSourceData> exportSources = new List<ExportSourceData>();
 			foreach (string platform in _parameters.Platform.Split('+'))
 			{
@@ -627,6 +631,15 @@ namespace AutomationTool.Tasks
 					exportSources.Add(newExportSource);
 				}
 			}
+
+			// A Unix domain socket host name identifies an external zenserver (for example a cook worker's
+			// secure sidecar proxy); a locally launched instance cannot serve such sources, so only launch
+			// when a TCP source needs one.
+			if (!_parameters.SkipZenLaunch && exportSources.Any(exportSource => !IsUnixSocketHost(exportSource)))
+			{
+				ZenLaunch(projectFile);
+			}
+
 			int exportIndex;
 			string[] exportNames = new string[exportSources.Count];
 			string[] exportIds = new string[exportSources.Count];
