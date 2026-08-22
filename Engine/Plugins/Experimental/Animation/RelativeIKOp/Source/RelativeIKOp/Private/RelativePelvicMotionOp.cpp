@@ -169,105 +169,108 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 	PreupdateTargetPins(TargetPoseOverlay, InProcessor, InSourceGlobalPose);
 	
 	const double SourceScale = InProcessor.GetSourceScaleFactor();
-	if (!bUseBakedData)
-	{
-		// TODO: Also need runtime setup, such as pin-bounds loaded in here (or update in target pin update above)
-		// Compute runtime floor points for constraint solver
-		ComputeRuntimePairData(RuntimeFrameData, GraphData, InSourceGlobalPose, SourceScale);
-	}
-	
-	FQuat FloorOrient;
-	FVector FloorOffset;
-	GetFloorData(FloorOrient, FloorOffset);
-	
-	// Setup context for constraint computations/solver
-	FRelativeConstraintsContext SolverContext = {
-		InSourceGlobalPose,
-		TargetPoseOverlay,
-		GraphData,
-		FrameData,
-		NodeTargetContainer,
-		NodeFrameData,
-		EdgeFrameData,
-		NodeDeltaData
-	};
-	
-	// Setup compute constraint params
-	FRelativeConstraintComputeParams ComputeParams = {
-		Settings.bDebugDraw,
-		Settings.bIgnoreSourceScale,
-		Settings.DistanceWeightMode,
-		Settings.DistanceThreshold,
-		Settings.DistHalfPointLambda,
-		Settings.FloorThreshold,
-		Settings.FloorConstraintScalar,
-		0.0,
-		0.5,
-		FloorOrient,
-		FloorOffset
-	};
-	
-	// Compute retarget local space pairs
-	ComputePairConstraints(FrameBoneConstraints, SolverContext, ComputeParams, SourceScale);
-	// Apply user node weights
-	ApplyNodeWeights(GraphData);
-	
-	// TODO: Potentially move this back into solver and just compute internally
-	// Setup velocities for solver (prop damping)
-	TArray<FVector> Velocity;
-	Velocity.Init(FVector::ZeroVector, NodeFrameData.Num());
-	for (int32 NodeIdx=0; NodeIdx<NodeFrameData.Num(); ++NodeIdx)
-	{
-		int32 SourceBoneIdx = NodeFrameData[NodeIdx].SourceSkelIndex;
-		if (!InSourceGlobalPose.IsValidIndex(SourceBoneIdx))
-		{
-			continue;
-		}
-		
-		const FVector BoneLoc = InSourceGlobalPose[SourceBoneIdx].GetLocation();
-		const FVector BoneDelta = BoneLoc - NodeDeltaData[NodeIdx].PrevSourceLocation;
-		// Velocity[NodeIdx] = (!FMath::IsNearlyZero(InDeltaTime)) ? BoneDelta / InDeltaTime : FVector::ZeroVector;
-		Velocity[NodeIdx] = BoneDelta;
-	}
-	
-	// Pull solver params from op settings
-	FRelativeConstraintSolverParams SolverParams{
-		Settings.ContributionSumWeight,
-		Settings.MultiBoneRegularization,
-		Settings.PropBoneRegularization,
-	};
-	
 	// Update bone goals to relative IK positions
 	TArray<FRelativeConstraintSolveResult> SolveDeltas;
-	// Apply prop damping if enabled and have already done initial solve (otherwise do normal solve)
-	SolveConstraints(SolveDeltas, FrameBoneConstraints, SolverContext, Velocity, SolverParams, false, false);
-	
 #if WITH_EDITOR
-	// Have to get pair spaces before overlay is updated
 	TArray<FDebugConstraintSpace> ConstraintSpaces;
-	BuildSolverPairSpaceDebugInfo(
-		ConstraintSpaces,
-		FrameBoneConstraints,
-		GraphData,
-		NodeFrameData,
-		TargetPoseOverlay);
+#endif //WITH_EDITOR
+	for (int32 iter=0; iter<Settings.MaxIterationNumber; iter++)
+	{
+		if (!bUseBakedData)
+		{
+			// TODO: Also need runtime setup, such as pin-bounds loaded in here (or update in target pin update above)
+			// Compute runtime floor points for constraint solver
+			ComputeRuntimePairData(RuntimeFrameData, GraphData, InSourceGlobalPose, SourceScale);
+		}
+		
+		FQuat FloorOrient;
+		FVector FloorOffset;
+		GetFloorData(FloorOrient, FloorOffset);
+		
+		// Setup context for constraint computations/solver
+		FRelativeConstraintsContext SolverContext = {
+			InSourceGlobalPose,
+			TargetPoseOverlay,
+			GraphData,
+			FrameData,
+			NodeTargetContainer,
+			NodeFrameData,
+			EdgeFrameData,
+			NodeDeltaData
+		};
+		
+		// Setup compute constraint params
+		FRelativeConstraintComputeParams ComputeParams = {
+			Settings.bDebugDraw,
+			Settings.bIgnoreSourceScale,
+			Settings.DistanceWeightMode,
+			Settings.DistanceThreshold,
+			Settings.DistHalfPointLambda,
+			Settings.FloorThreshold,
+			Settings.FloorConstraintScalar,
+			0.0,
+			0.5,
+			FloorOrient,
+			FloorOffset
+		};
+		
+		// Compute retarget local space pairs
+		ComputePairConstraints(FrameBoneConstraints, SolverContext, ComputeParams, SourceScale);
+		// Apply user node weights
+		ApplyNodeWeights(GraphData);
+		
+		// TODO: Potentially move this back into solver and just compute internally
+		// Setup velocities for solver (prop damping)
+		TArray<FVector> Velocity;
+		Velocity.Init(FVector::ZeroVector, NodeFrameData.Num());
+		for (int32 NodeIdx=0; NodeIdx<NodeFrameData.Num(); ++NodeIdx)
+		{
+			int32 SourceBoneIdx = NodeFrameData[NodeIdx].SourceSkelIndex;
+			if (!InSourceGlobalPose.IsValidIndex(SourceBoneIdx))
+			{
+				continue;
+			}
+			
+			const FVector BoneLoc = InSourceGlobalPose[SourceBoneIdx].GetLocation();
+			const FVector BoneDelta = BoneLoc - NodeDeltaData[NodeIdx].PrevSourceLocation;
+			// Velocity[NodeIdx] = (!FMath::IsNearlyZero(InDeltaTime)) ? BoneDelta / InDeltaTime : FVector::ZeroVector;
+			Velocity[NodeIdx] = BoneDelta;
+		}
+		
+		// Pull solver params from op settings
+		FRelativeConstraintSolverParams SolverParams{
+			Settings.ContributionSumWeight,
+			Settings.MultiBoneRegularization,
+			Settings.PropBoneRegularization,
+		};
+		
+		// Apply prop damping if enabled and have already done initial solve (otherwise do normal solve)
+		SolveConstraints(SolveDeltas, FrameBoneConstraints, SolverContext, Velocity, SolverParams, false, false);
+		
+#if WITH_EDITOR
+		// Have to get pair spaces before overlay is updated
+		BuildSolverPairSpaceDebugInfo(
+			ConstraintSpaces,
+			FrameBoneConstraints,
+			GraphData,
+			NodeFrameData,
+			TargetPoseOverlay);
 
 #endif //WITH_EDITOR
-	
-	// Update pose overlay from (solved) deltas
-	const FVector PelvisBaseLoc = TargetPoseOverlay[TargetPelvisIdx].GetLocation();
-	ApplyConstraintDeltas(SolverContext, SolveDeltas, {PelvisBaseLoc});
-	
-	// Update ik goals from pose overlay data (pure copy)
-	if (!Settings.bDryRun || !Settings.bDebugDraw)
-	{
-		// Add pelvic bone delta to bone/children
-		UpdatePelvisTarget(OutTargetGlobalPose, InProcessor, TargetPoseOverlay, TargetPelvisIdx);
+		// Update pose overlay from (solved) deltas
+		const FVector PelvisBaseLoc = TargetPoseOverlay[TargetPelvisIdx].GetLocation();
+		ApplyConstraintDeltas(SolverContext, SolveDeltas, {PelvisBaseLoc});
 		
-		// Update delta accumulators for next frame
-		UpdateConstraintNodeDeltas(SolverContext, SolveDeltas, false);
+		// Update ik goals from pose overlay data (pure copy)
+		if (!Settings.bDryRun || !Settings.bDebugDraw)
+		{
+			// Add pelvic bone delta to bone/children
+			UpdatePelvisTarget(OutTargetGlobalPose, InProcessor, TargetPoseOverlay, TargetPelvisIdx);
+			
+			// Update delta accumulators for next frame
+			UpdateConstraintNodeDeltas(SolverContext, SolveDeltas, false);
+		}
 	}
-
 #if WITH_EDITOR
 	UpdateDebugInfo(GraphData, SourceScale, InProcessor, InSourceGlobalPose, TargetPoseOverlay, SolveDeltas, ConstraintSpaces);
 #endif

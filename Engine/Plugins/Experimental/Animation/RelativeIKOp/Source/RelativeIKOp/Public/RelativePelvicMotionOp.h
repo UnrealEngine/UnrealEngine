@@ -61,6 +61,10 @@ struct FIKRetargetRelativePelvicMotionOpSettings
 	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = "Ground Plane")
 	FVector GroundOffset = FVector::ZeroVector;
 
+	// Number of repeat iteration for Ops to converge
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "1"))
+	int32 MaxIterationNumber = 1;
+
 	// Maximum distance for which prop-floor info is baked
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0.1"))
 	double FloorThreshold = 50.0;
