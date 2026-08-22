@@ -3,12 +3,9 @@
 #include "AIAssistantToolResponse.h"
 
 #include "Async/UniqueLock.h"
-#include "Dom/JsonObject.h"
 #include "Internationalization/Culture.h"
 #include "Editor.h"
 #include "Misc/EngineVersion.h"
-#include "Serialization/JsonSerializer.h"
-#include "Serialization/JsonWriter.h"
 
 #include "AIAssistantRunSequential.h"
 #include "AIAssistantSubsystem.h"
@@ -43,50 +40,6 @@ namespace UE::AIAssistant
 			ToolResponse.ResponseRawJson = TEXT("{}");
 			ToolResponse.ErrorMessage = ToolResult.GetError();
 		}
-		return Options;
-	}
-
-	FAddMessageToConversationOptions CreateBackgroundedToolResponseMessage(
-		const FString& ToolName, const FString& ToolCallId, const FString& ConversationId)
-	{
-		const TSharedRef<FJsonObject> ResponseJson = MakeShared<FJsonObject>();
-		ResponseJson->SetStringField(TEXT("status"), TEXT("running"));
-		ResponseJson->SetStringField(TEXT("detail"), FString::Printf(
-			TEXT("'%s' is taking a while and is still running in the background. Continue ")
-			TEXT("with other work; its result will arrive in a later message. Do not call ")
-			TEXT("it again for this request."),
-			*ToolName));
-
-		FString Response;
-		const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Response);
-		FJsonSerializer::Serialize(ResponseJson, Writer);
-
-		FAddMessageToConversationOptions Options = CreateToolResponseMessage(
-			ToolName, ToolCallId, TValueOrError<FString, FString>(MakeValue(Response)));
-		Options.ConversationId.Emplace(MakeConversationId(ConversationId));
-		return Options;
-	}
-
-	FAddMessageToConversationOptions CreateBackgroundedToolOutcomeMessage(
-		const FString& ToolName, const FString& ToolCallId,
-		const FString& ConversationId,
-		const TValueOrError<FString, FString>& ToolResult)
-	{
-		FAddMessageToConversationOptions Options;
-		Options.ConversationId.Emplace(MakeConversationId(ConversationId));
-		Options.Message.MessageRole = EMessageRole::User;
-		FMessageContent& MessageContent = Options.Message.MessageContent.Emplace_GetRef();
-		MessageContent.bVisibleToUser = false;
-		MessageContent.ContentType = EMessageContentType::Text;
-		MessageContent.Content.Emplace<FTextMessageContent>();
-
-		const FString Outcome = ToolResult.HasValue()
-			? FString::Printf(TEXT("succeeded with result: %s"), *ToolResult.GetValue())
-			: FString::Printf(TEXT("failed with error: %s"), *ToolResult.GetError());
-
-		MessageContent.Content.Get<FTextMessageContent>().Text = FString::Printf(
-			TEXT("The backgrounded tool call '%s' (id %s) has finished. It %s"),
-			*ToolName, *ToolCallId, *Outcome);
 		return Options;
 	}
 }
