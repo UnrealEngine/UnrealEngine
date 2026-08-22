@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/AdderRef.h"
+#include "UObject/StrongObjectPtrTemplates.h"
 
 #include "CustomizableObjectExternalAssetCollector.generated.h"
 
@@ -24,4 +25,16 @@ struct FCustomizableObjectExternalAssetCollector
 	virtual void CollectAssets(TAdderReserverRef<FSoftObjectPath> Adder) const 
 	{
 	}
+	
+	void CollectObjects() const
+	{
+		FCustomizableObjectExternalAssetCollector* This = const_cast<FCustomizableObjectExternalAssetCollector*>(this);
+		CollectObjects(This->StrongObjects);
+	}
+	
+	virtual void CollectObjects(TArray<TStrongObjectPtr<UObject>>& Objects) const
+	{
+	}
+	
+	TArray<TStrongObjectPtr<UObject>> StrongObjects;
 };

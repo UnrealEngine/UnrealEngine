@@ -12,3 +12,9 @@ void FMutableAssetUserData::CollectAssets(TAdderReserverRef<FSoftObjectPath> Add
 		AssetCollector->CollectAssets(Adder);
 	}
 }
+
+
+void FMutableAssetUserData::CollectObjects(TArray<TStrongObjectPtr<UObject>>& Objects) const
+{
+	Objects.Add(TStrongObjectPtr<UObject>(AssetUserData));	
+}

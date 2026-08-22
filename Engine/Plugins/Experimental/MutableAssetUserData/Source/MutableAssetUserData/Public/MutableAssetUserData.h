@@ -22,6 +22,7 @@ struct FMutableAssetUserData : public FCustomizableObjectExternalAssetCollector
 
 	/** FCustomizableObjectExternalAssetCollector Interface */
 	UE_API virtual void CollectAssets(TAdderReserverRef<FSoftObjectPath> Adder) const override;
+	UE_API virtual void CollectObjects(TArray<TStrongObjectPtr<UObject>>& Objects) const override;
 };
 
 #undef UE_API

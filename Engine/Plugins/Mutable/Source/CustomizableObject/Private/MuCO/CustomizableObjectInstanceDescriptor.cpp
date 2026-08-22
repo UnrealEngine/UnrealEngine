@@ -8,6 +8,7 @@
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/MutableProjectorTypeUtils.h"
+#include "MuCO/CustomizableObjectExternalAssetCollector.h"
 #include "MuR/Model.h"
 #include "MuR/Parameters.h"
 #include "MuR/Ptr.h"
@@ -21,7 +22,14 @@
 #endif
  
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectInstanceDescriptor)
- 
+
+
+TAutoConsoleVariable<bool> CVarMutableFixExternalTypesGarbageCollected(
+	TEXT("Mutable.FixExternalTypesGarbageCollected"),
+	true,
+	TEXT("If true apply the fix."));
+
+
  
 void CustomizableObjectNullErrorMessage()
 {
@@ -1002,12 +1010,33 @@ TSharedPtr<UE::Mutable::Private::FParameters> FCustomizableObjectInstanceDescrip
 						for (int32 RangeIndex = 0; RangeIndex < ExternalTypeParameter.ParameterRangeValues.Num(); ++RangeIndex)
 						{
 							RangeIdxPtr->SetPosition(0, RangeIndex);
-							MutableParameters->SetInstancedStructValue(ParamIndex, UE::Mutable::Private::MakeManaged<const FInstancedStruct>(ExternalTypeParameter.ParameterRangeValues[RangeIndex]), RangeIdxPtr.Get());
+							
+							UE::Mutable::Private::TManagedRef<const FInstancedStruct> Managed = UE::Mutable::Private::MakeManaged<const FInstancedStruct>(ExternalTypeParameter.ParameterRangeValues[RangeIndex]);
+							
+							if (CVarMutableFixExternalTypesGarbageCollected.GetValueOnGameThread())
+							{
+								if (const FCustomizableObjectExternalAssetCollector* AssetCollector = Managed->GetPtr<FCustomizableObjectExternalAssetCollector>())
+								{
+									AssetCollector->CollectObjects();
+								}							
+							}
+							
+							MutableParameters->SetInstancedStructValue(ParamIndex, Managed, RangeIdxPtr.Get());
 						}
 					}
 					else
 					{
-						MutableParameters->SetInstancedStructValue(ParamIndex, UE::Mutable::Private::MakeManaged<const FInstancedStruct>(ExternalTypeParameter.ParameterValue));
+						UE::Mutable::Private::TManagedRef<const FInstancedStruct> Managed = UE::Mutable::Private::MakeManaged<const FInstancedStruct>(ExternalTypeParameter.ParameterValue);
+
+						if (CVarMutableFixExternalTypesGarbageCollected.GetValueOnGameThread())
+						{
+							if (const FCustomizableObjectExternalAssetCollector* AssetCollector = Managed->GetPtr<FCustomizableObjectExternalAssetCollector>())
+							{
+								AssetCollector->CollectObjects();
+							}
+						}		
+						
+						MutableParameters->SetInstancedStructValue(ParamIndex, Managed);
 					}
 
 					break;
