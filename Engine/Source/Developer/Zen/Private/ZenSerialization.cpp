@@ -4,9 +4,7 @@
 
 #include "Compression/OodleDataCompression.h"
 #include "HAL/FileManager.h"
-#include "IO/IoHash.h"
 #include "Misc/ScopeExit.h"
-#include "Misc/StringBuilder.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/CompactBinaryPackage.h"
 #include "Serialization/CompactBinarySerialization.h"
@@ -265,36 +263,6 @@ void SaveCbPackage(const FCbPackage& Package, FArchive& Ar)
 	}
 }
 
-static bool TrySetPackageObject(FCbPackage& Package, FSharedBuffer ObjectBuffer, const FIoHash& ExpectedHash)
-{
-	if (!ObjectBuffer)
-	{
-		UE_LOGF(LogZenSerialization, Warning, "Package root object is empty or could not be decompressed.");
-		return false;
-	}
-
-	const FIoHash ObjectHash = FIoHash::HashBuffer(ObjectBuffer);
-	if (!ExpectedHash.IsZero() && ObjectHash != ExpectedHash)
-	{
-		UE_LOGF(LogZenSerialization, Warning,
-			"Package root object is corrupt, computed hash %ls when expected hash %ls.",
-			*WriteToString<48>(ObjectHash), *WriteToString<48>(ExpectedHash));
-		return false;
-	}
-
-	if (const ECbValidateError Error = ValidateCompactBinary(ObjectBuffer, ECbValidateMode::Default);
-		Error != ECbValidateError::None)
-	{
-		UE_LOGF(LogZenSerialization, Warning,
-			"Package root object is malformed and cannot be read safely, validation error 0x%08x in %" UINT64_FMT " bytes.",
-			uint32(Error), ObjectBuffer.GetSize());
-		return false;
-	}
-
-	Package.SetObject(FCbObject(MoveTemp(ObjectBuffer)), ObjectHash);
-	return true;
-}
-
 bool TryLoadCbPackage(FCbPackage& Package, FArchive& Ar, FCbBufferAllocator Allocator)
 {
 	CbPackageHeader Hdr;
@@ -441,42 +409,35 @@ bool TryLoadCbPackage(FCbPackage& Package, FArchive& Ar, FCbBufferAllocator Allo
 			FCbAttachment Attachment(MoveTemp(CompBuf), Entry.AttachmentHash);
 			Package.AddAttachment(Attachment);
 		}
-		else if (Entry.Flags & CbAttachmentEntry::IsObject)
-		{
-			if (Index != 0)
-			{
-				UE_LOGF(LogZenSerialization, Warning, "Package has an object attachment at index %d, which is not supported", Index);
-				Ar.SetError();
-				return false;
-			}
-
-			FSharedBuffer ObjectBuffer;
-			if (Entry.Flags & CbAttachmentEntry::IsCompressed)
-			{
-				FCompressedBuffer CompBuf(FCompressedBuffer::FromCompressed(AttachmentData.MoveToShared()));
-				ObjectBuffer = CompBuf.Decompress();
-			}
-			else
-			{
-				ObjectBuffer = AttachmentData.MoveToShared();
-			}
-
-			if (!TrySetPackageObject(Package, MoveTemp(ObjectBuffer), Entry.AttachmentHash))
-			{
-				Ar.SetError();
-				return false;
-			}
-		}
 		else if (Entry.Flags & CbAttachmentEntry::IsCompressed)
 		{
 			FCompressedBuffer CompBuf(FCompressedBuffer::FromCompressed(AttachmentData.MoveToShared()));
-			FCbAttachment Attachment(MoveTemp(CompBuf), Entry.AttachmentHash);
-			Package.AddAttachment(Attachment);
+
+			if (Entry.Flags & CbAttachmentEntry::IsObject)
+			{
+				checkf(Index == 0, TEXT("Object attachments are not currently supported"));
+
+				Package.SetObject(FCbObject(CompBuf.Decompress()));
+			}
+			else
+			{
+				FCbAttachment Attachment(MoveTemp(CompBuf), Entry.AttachmentHash);
+				Package.AddAttachment(Attachment);
+			}
 		}
 		else /* not compressed */
 		{
-			FCbAttachment Attachment(AttachmentData.MoveToShared(), Entry.AttachmentHash);
-			Package.AddAttachment(Attachment);
+			if (Entry.Flags & CbAttachmentEntry::IsObject)
+			{
+				checkf(Index == 0, TEXT("Object attachments are not currently supported"));
+
+				Package.SetObject(FCbObject(AttachmentData.MoveToShared()));
+			}
+			else
+			{
+				FCbAttachment Attachment(AttachmentData.MoveToShared(), Entry.AttachmentHash);
+				Package.AddAttachment(Attachment);
+			}
 		}
 
 		++Index;
