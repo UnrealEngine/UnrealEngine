@@ -30,6 +30,57 @@ namespace UnrealToolbox.Tests
 	public class ToolsViewLayoutTests
 	{
 		[AvaloniaFact]
+		public void ToolOverflowAndContextMenusDoNotOfferIneffectivePinning()
+		{
+			using ToolsWindowItemViewModel listItem = CreateToolItem("layout-tool-menu-list");
+			using ToolsWindowItemViewModel gridItem = CreateToolItem("layout-tool-menu-grid");
+			using ToolsView listView = new ToolsView();
+			ToolsWindowViewModel listViewModel = new ToolsWindowViewModel();
+			listView.DataContext = listViewModel;
+			listViewModel.FilteredItems.Add(listItem);
+			using ToolsView gridView = new ToolsView();
+			ToolsWindowViewModel gridViewModel = new ToolsWindowViewModel
+			{
+				IsGridView = true,
+			};
+			gridView.DataContext = gridViewModel;
+			gridViewModel.FlattenedGridItems.Add(gridItem);
+
+			Window? listWindow = null;
+			Window? gridWindow = null;
+			try
+			{
+				listWindow = ShowWindow(listView);
+				gridWindow = ShowWindow(gridView);
+
+				Border listCard = Assert.Single(GetVisibleToolCards(listView));
+				Border gridCard = Assert.Single(GetVisibleToolTiles(gridView));
+				Button listOverflowButton = Assert.Single(listCard.GetVisualDescendants().OfType<Button>(), button => button.Classes.Contains("OverflowButton"));
+				Button gridOverflowButton = Assert.Single(gridCard.GetVisualDescendants().OfType<Button>(), button => button.Classes.Contains("OverflowButton"));
+				MenuFlyout[] menus =
+				[
+					Assert.IsType<MenuFlyout>(listOverflowButton.Flyout),
+					Assert.IsType<MenuFlyout>(gridOverflowButton.Flyout),
+					Assert.IsType<MenuFlyout>(gridCard.ContextFlyout),
+				];
+
+				Assert.All(menus, menu =>
+				{
+					List<MenuItem> items = menu.Items.OfType<MenuItem>().ToList();
+					Assert.Contains(items, item => item.Header as string == "Run");
+					Assert.DoesNotContain(items, item => item.Header as string is "Pin" or "Unpin");
+				});
+			}
+			finally
+			{
+				gridWindow?.Close();
+				listWindow?.Close();
+				gridViewModel.Dispose();
+				listViewModel.Dispose();
+			}
+		}
+
+		[AvaloniaFact]
 		public void ToolExtensionListReservesScrollbarClearance()
 		{
 			using ToolsView toolsView = new ToolsView();

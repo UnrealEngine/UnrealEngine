@@ -437,7 +437,7 @@ namespace UnrealToolbox
 
 		void OnToolExtensionRowPropertyChanged(object? sender, PropertyChangedEventArgs e)
 		{
-			if (ShowToolExtensions && ShowInstalledOnly && e.PropertyName == nameof(ToolExtensionItemViewModel.MatchesInstalledFilter))
+			if (ShowToolExtensions && e.PropertyName == nameof(ToolExtensionItemViewModel.MatchesInstalledFilter))
 			{
 				ApplyFilter();
 			}
@@ -676,15 +676,7 @@ namespace UnrealToolbox
 					return nameCompare;
 				}
 
-				if (a.IsPinned != b.IsPinned)
-				{
-					return b.IsPinned.CompareTo(a.IsPinned);
-				}
-				if (a.IsPinned)
-				{
-					return a.PinOrder.CompareTo(b.PinOrder);
-				}
-				return a.Category.CompareTo(b.Category);
+				return StringComparer.OrdinalIgnoreCase.Compare(a.Item.Id.ToString(), b.Item.Id.ToString());
 			});
 
 			foreach (ToolsWindowItemViewModel itemViewModel in matched)
@@ -694,19 +686,31 @@ namespace UnrealToolbox
 
 			matchedToolExtensions.Sort((a, b) =>
 			{
-				int hostCompare = StringComparer.OrdinalIgnoreCase.Compare(a.HostLabel, b.HostLabel);
+				int installedCompare = b.MatchesInstalledFilter.CompareTo(a.MatchesInstalledFilter);
+				if (installedCompare != 0)
+				{
+					return installedCompare;
+				}
+
+				int nameCompare = StringComparer.OrdinalIgnoreCase.Compare(a.ExtensionName, b.ExtensionName);
+				if (nameCompare != 0)
+				{
+					return nameCompare;
+				}
+
+				int idCompare = StringComparer.OrdinalIgnoreCase.Compare(a.ExtensionIdText, b.ExtensionIdText);
+				if (idCompare != 0)
+				{
+					return idCompare;
+				}
+
+				int hostCompare = StringComparer.OrdinalIgnoreCase.Compare(a.HostKey, b.HostKey);
 				if (hostCompare != 0)
 				{
 					return hostCompare;
 				}
 
-				int toolCompare = StringComparer.OrdinalIgnoreCase.Compare(a.ToolName, b.ToolName);
-				if (toolCompare != 0)
-				{
-					return toolCompare;
-				}
-
-				return StringComparer.OrdinalIgnoreCase.Compare(a.ExtensionName, b.ExtensionName);
+				return StringComparer.OrdinalIgnoreCase.Compare(a.ToolName, b.ToolName);
 			});
 
 			foreach (ToolExtensionItemViewModel extensionViewModel in matchedToolExtensions)
@@ -929,7 +933,7 @@ namespace UnrealToolbox
 			{
 				return 0;
 			}
-			return MatchesInstalledFilter(item) ? 1 : 0;
+			return MatchesInstalledFilter(item) ? 0 : 1;
 		}
 	}
 }

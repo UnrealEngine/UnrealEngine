@@ -399,7 +399,6 @@
 									<Button Grid.Column="5" Classes="OverflowButton" VerticalAlignment="Center" Margin="4 0 0 0" Content="&#x22EF;">
 											<Button.Flyout>
 												<MenuFlyout>
-													<MenuItem Header="{Binding PinBadgeText}" Command="{Binding TogglePin}"/>
 													<MenuItem Header="Run" Command="{Binding Run}" IsVisible="{Binding ShowRun}"/>
 													<MenuItem Header="Open Folder" Command="{Binding OpenFolder}" IsVisible="{Binding ShowOpenFolder}" ToolTip.Tip="{Binding OpenFolderTooltip}"/>
 													<MenuItem Header="Install" Command="{Binding AddAsync}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
@@ -458,7 +457,6 @@
 						<Border Classes="ToolTile GridCard" ClipToBounds="True" Tapped="OnGridTileTappedAsync" Cursor="Hand">
 							<Border.ContextFlyout>
 								<MenuFlyout>
-									<MenuItem Header="{Binding PinBadgeText}" Command="{Binding TogglePin}"/>
 									<MenuItem Header="Run" Command="{Binding Run}" IsVisible="{Binding ShowRun}"/>
 									<MenuItem Header="Open Folder" Command="{Binding OpenFolder}" IsVisible="{Binding ShowOpenFolder}" ToolTip.Tip="{Binding OpenFolderTooltip}"/>
 									<MenuItem Header="Install" Command="{Binding AddAsync}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>
@@ -497,7 +495,6 @@
 										<Button Grid.Column="1" Classes="OverflowButton" Margin="6 0 0 0" Content="&#x22EF;">
 											<Button.Flyout>
 												<MenuFlyout>
-													<MenuItem Header="{Binding PinBadgeText}" Command="{Binding TogglePin}"/>
 													<MenuItem Header="Run" Command="{Binding Run}" IsVisible="{Binding ShowRun}"/>
 													<MenuItem Header="Open Folder" Command="{Binding OpenFolder}" IsVisible="{Binding ShowOpenFolder}" ToolTip.Tip="{Binding OpenFolderTooltip}"/>
 													<MenuItem Header="Install" Command="{Binding AddAsync}" IsVisible="{Binding ShowAdd}" IsEnabled="{Binding CanInstall}" ToolTip.Tip="{Binding InstallActionTooltip}"/>

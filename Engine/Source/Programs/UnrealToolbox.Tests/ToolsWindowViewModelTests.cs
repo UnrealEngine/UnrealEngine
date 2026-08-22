@@ -190,16 +190,16 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
-		public void InstalledFilterSwitchesFromAvailableFirstToInstalledOnly()
+		public void InstalledFilterPreservesInstalledFirstAlphabeticalOrdering()
 		{
 			FakeCatalogItem installed = new FakeCatalogItem
 			{
-				Name = "Installed Tool",
+				Name = "Alpha Installed Tool",
 				Current = MakeCurrent("000000000000000000000001")
 			};
 			FakeCatalogItem updateAvailable = new FakeCatalogItem
 			{
-				Name = "Update Tool",
+				Name = "Beta Installed Tool",
 				Current = MakeCurrent("000000000000000000000002"),
 				Latest = MakeDeployment("000000000000000000000003")
 			};
@@ -219,17 +219,43 @@ namespace UnrealToolbox.Tests
 			Assert.False(viewModel.ShowInstalledOnly);
 			Assert.Collection(
 				viewModel.FilteredItems,
+				x => Assert.Equal("Alpha Installed Tool", x.Name),
+				x => Assert.Equal("Beta Installed Tool", x.Name),
 				x => Assert.Equal("Alpha Available Tool", x.Name),
-				x => Assert.Equal("Beta Available Tool", x.Name),
-				x => Assert.Equal("Installed Tool", x.Name),
-				x => Assert.Equal("Update Tool", x.Name));
+				x => Assert.Equal("Beta Available Tool", x.Name));
 
 			viewModel.ShowInstalledOnly = true;
 
 			Assert.Collection(
 				viewModel.FilteredItems,
-				x => Assert.Equal("Installed Tool", x.Name),
-				x => Assert.Equal("Update Tool", x.Name));
+				x => Assert.Equal("Alpha Installed Tool", x.Name),
+				x => Assert.Equal("Beta Installed Tool", x.Name));
+		}
+
+		[AvaloniaFact]
+		public void DuplicateToolNamesUseStableIdentifiersRatherThanLegacyPinOrder()
+		{
+			FakeCatalogItem pinned = new FakeCatalogItem
+			{
+				Id = new ToolId("tool-zulu"),
+				Name = "Shared Tool",
+				Current = MakeCurrent("000000000000000000000001"),
+				IsPinned = true,
+				PinOrder = 0,
+			};
+			FakeCatalogItem unpinned = new FakeCatalogItem
+			{
+				Id = new ToolId("tool-alpha"),
+				Name = "Shared Tool",
+				Current = MakeCurrent("000000000000000000000002"),
+			};
+
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(new FakeCatalog(pinned, unpinned));
+
+			Assert.Collection(
+				viewModel.FilteredItems,
+				x => Assert.Equal("tool-alpha", x.Item.Id.ToString()),
+				x => Assert.Equal("tool-zulu", x.Item.Id.ToString()));
 		}
 
 		[AvaloniaFact]
@@ -378,8 +404,8 @@ namespace UnrealToolbox.Tests
 
 			Assert.Collection(
 				viewModel.FilteredItems,
-				x => Assert.Equal("Available Tool", x.Name),
-				x => Assert.Equal("Installed Tool", x.Name));
+				x => Assert.Equal("Installed Tool", x.Name),
+				x => Assert.Equal("Available Tool", x.Name));
 
 			initialRefresh.SetResult();
 			for (int idx = 0; idx < 10 && viewModel.FilteredItems.Count != 3; idx++)
@@ -390,9 +416,9 @@ namespace UnrealToolbox.Tests
 
 			Assert.Collection(
 				viewModel.FilteredItems,
-				x => Assert.Equal("Available Tool", x.Name),
 				x => Assert.Equal("Installed Tool", x.Name),
-				x => Assert.Equal("Pending Tool", x.Name));
+				x => Assert.Equal("Pending Tool", x.Name),
+				x => Assert.Equal("Available Tool", x.Name));
 		}
 
 		[AvaloniaFact]
@@ -437,6 +463,44 @@ namespace UnrealToolbox.Tests
 
 			ToolExtensionItemViewModel extension = Assert.Single(viewModel.FilteredToolExtensions);
 			Assert.Equal("build-plugin", extension.ExtensionName);
+		}
+
+		[AvaloniaFact]
+		public async Task RemoteToolExtensionsSortInstalledFirstByDisplayNameAfterStateRefresh()
+		{
+			FakeToolExtensionCatalog extensionCatalog = new FakeToolExtensionCatalog();
+			CountingToolExtensionManager manager = new CountingToolExtensionManager();
+			manager.States["installed-zulu"] = ToolExtensionState.Installed;
+			manager.States["installed-alpha"] = ToolExtensionState.Installed;
+			manager.States["update-beta"] = ToolExtensionState.UpdateAvailable("Installed version 1.0.0, expected 2.0.0.");
+			manager.States["available-alpha"] = ToolExtensionState.NotInstalled;
+			manager.States["available-beta"] = ToolExtensionState.NotInstalled;
+
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(new FakeCatalog(), manager, extensionCatalog);
+
+			extensionCatalog.SetItems(
+				MakeRemoteExtension("installed-zulu", "hostA") with { DisplayName = "Zulu Installed" },
+				MakeRemoteExtension("available-beta", "hostB") with { DisplayName = "Beta Available" },
+				MakeRemoteExtension("update-beta", "hostB") with { DisplayName = "Beta Installed" },
+				MakeRemoteExtension("available-alpha", "hostA") with { DisplayName = "Alpha Available" },
+				MakeRemoteExtension("installed-alpha", "hostB") with { DisplayName = "Alpha Installed" });
+
+			viewModel.ShowToolExtensions = true;
+
+			Assert.False(viewModel.ShowInstalledOnly);
+			Assert.Equal(0, manager.GetStateCallCount);
+
+			await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+			await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+			Assert.Collection(
+				viewModel.FilteredToolExtensions,
+				x => Assert.Equal("Alpha Installed", x.ExtensionName),
+				x => Assert.Equal("Beta Installed", x.ExtensionName),
+				x => Assert.Equal("Zulu Installed", x.ExtensionName),
+				x => Assert.Equal("Alpha Available", x.ExtensionName),
+				x => Assert.Equal("Beta Available", x.ExtensionName));
+			Assert.Equal(5, manager.GetStateCallCount);
 		}
 
 		[AvaloniaFact]
