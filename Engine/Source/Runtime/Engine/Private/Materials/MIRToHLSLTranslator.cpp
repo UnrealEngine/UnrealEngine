@@ -572,7 +572,7 @@ struct FEntryPointCodeGen
 		// referencing them, and so bCurrentConsumerHalf is deliberately not set for those.
 		const bool PrevConsumerHalf = bCurrentConsumerHalf;
 		const bool PrevConsumerBoundedOutput = bCurrentConsumerBoundedOutput;
-		if (!InstructionImposesPrecisionOnOperands(Instr))
+		if (!MIR::ConsumerImposesPrecisionOnOperands(Instr))
 		{
 			// Texture reads define their result precision through the sample function they call, not through their operands.
 			// Force a full precision consumer scope (rather than inheriting the caller's) so a texture read by a half
@@ -667,22 +667,6 @@ struct FEntryPointCodeGen
 	void LowerLocalDeclarationType(const MIR::FInstruction* Instr)
 	{
 		EmitTypeAtPrecision(Instr->Type, Instr->HasFlags(MIR::EValueFlags::Analysis_Half));
-	}
-
-	// Whether an instruction's resolved precision should be pushed onto its operands as a narrowing cast.  Mirrors the
-	// analyzer's BackwardPass_VotesOnOperands: texture reads carry their own precision channel (the sampler type and the
-	// _Prec wrapper selection in LowerStandardTextureRead), and their float UV operands are used for addressing rather
-	// than math, and are full precision in every TextureSampleFunctions.ush overload.
-	static bool InstructionImposesPrecisionOnOperands(const MIR::FInstruction* Instr)
-	{
-		switch (Instr->Kind)
-		{
-			case MIR::VK_TextureRead:
-			case MIR::VK_VTPageTableRead:
-				return false;
-			default:
-				return true;
-		}
 	}
 
 	// Determines whether a Value operand requires a precision-narrowing cast wrap.  Cast is needed only when a full operand

@@ -45,10 +45,25 @@ struct FMetadataBuilder
 	// subgraph scope last seen by OnEnteredExpression.
 	void OnValueEmitted(const MIR::FValue* NewValue, UMaterialExpression* SourceExpression);
 
+	// A vector operator was scalarized: TryFoldComponentwiseOperator rewrote Op(A, B) over splat operands into
+	// Cast(Op(A[0], B[0])), so VectorResult is only a splat wrapper and ScalarResult is the op that actually runs.
+	// Recorded because the two can resolve to different precisions -- the backward pass demotes the wrapper from
+	// whatever consumes it (a half material output, say) while the scalar op keeps the precision its operands
+	// resolved to -- and it is the scalar op that describes the operands.
+	void OnOperatorScalarized(const MIR::FValue* VectorResult, const MIR::FValue* ScalarResult);
+
 	// An expression-input edge should be recorded in the connection insights.
-	void OnConnection(const UObject* InputObject, int32 InputIndex, const UMaterialExpression* OutputExpression, int32 OutputIndex, const MIR::FValue* OutputValue);
+	// ConsumerValue is the value the consuming expression produced, used as the precision fallback when OutputValue
+	// turns out to carry no precision of its own.  It may be null when the consumer isn't known or isn't built yet.
+	void OnConnection(const UObject* InputObject, int32 InputIndex, const UMaterialExpression* OutputExpression, int32 OutputIndex, const MIR::FValue* OutputValue, const MIR::FValue* ConsumerValue);
+
+	// Follows the ScalarizedOperators remapping to the value that does the actual work, or returns Value unchanged.
+	const MIR::FValue* ResolveScalarizedOperator(const MIR::FValue* Value) const;
 
 	// Walks the recorded connection insights and sets bIsHalf from the producing values' Analysis_Half flags.
+	// Producing values that carry no precision decision of their own -- never analyzed, or constant -- fall back to
+	// the precision their consumer emits them at (setting bPrecisionInherited).  Sets bPrecisionUnresolved when
+	// even that is unavailable, so callers can identify potentially unhandled cases.
 	void FinalizeConnectionInsightPrecision();
 
 	// Records the expression that first emitted a value alongside the subgraph scope active at the
@@ -77,6 +92,17 @@ struct FMetadataBuilder
 		static uint32 GetKeyHash(KeyInitType Key);
 	};
 
+	struct FConnectionInsightData
+	{
+		// The producing MIR value for each insight, captured during OnConnection.  Read by FinalizeConnectionInsightPrecision
+		// after the analyzer's forward and backward precision passes have resolved Analysis_Half.
+		const MIR::FValue* Output;
+
+		// The value the consuming expression produced, used as the precision fallback for producers that carry none of their own.
+		// Entries may be null.
+		const MIR::FValue* Consumer;
+	};
+
 	FMaterialInsights* Insights{};
 
 	// Resolves subgraph contexts to their interned insight node.
@@ -96,10 +122,12 @@ struct FMetadataBuilder
 	// queried during analysis to attribute errors and trace the subgraph chain back to root.
 	TMap<const MIR::FValue*, FValueSource> ValueToSource;
 
-	// Parallel to Insights->ConnectionInsights: the producing MIR value for each insight, captured
-	// during OnConnection.  Read by FinalizeConnectionInsightPrecision after the analyzer's forward
-	// and backward precision passes have resolved Analysis_Half.  Cleared after finalization.
-	TArray<const MIR::FValue*> ConnectionInsightOutputValues;
+	// Extra data parallel to Insights->ConnectionInsights.  Cleared after finalization.
+	TArray<FConnectionInsightData> ConnectionInsightsData;
+
+	// Maps the splat wrapper a scalarized vector operator returned to the scalar operator underneath it.
+	// See OnOperatorScalarized.  Cleared after finalization.
+	TMap<const MIR::FValue*, const MIR::FValue*> ScalarizedOperators;
 };
 
 } // namespace MIR
