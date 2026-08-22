@@ -8,6 +8,8 @@
 #include "IWebBrowserWindow.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/EngineVersion.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "Misc/Optional.h"
 #include "Misc/Paths.h"
 #include "Templates/Function.h"
@@ -275,8 +277,11 @@ namespace UE::AIAssistant
 			// Resolve immediately with the request's ConversationId (or empty) so tests
 			// that disable the base call don't leave TPromises unset.
 			TPromise<TValueOrError<FConversationId, FString>> Promise;
-			Promise.SetValue(MakeValue(
-				Options.ConversationId.Get(FConversationId{})));
+			Promise.SetValue(AddUserMessageToConversationResult.IsSet()
+				? MoveTemp(*AddUserMessageToConversationResult)
+				: TValueOrError<FConversationId, FString>(
+					MakeValue(Options.ConversationId.Get(FConversationId{}))));
+			AddUserMessageToConversationResult.Reset();
 			return Promise.GetFuture();
 		}
 
@@ -309,6 +314,9 @@ namespace UE::AIAssistant
 
 		bool bCallBaseAddUserMessageToConversation = true;
 		TArray<FAddMessageToConversationOptions> AddUserMessageToConversationCalls;
+		// Consumed by the next call, when the base call is disabled.
+		TOptional<TValueOrError<FConversationId, FString>>
+			AddUserMessageToConversationResult;
 
 		bool bCallBaseProcessMessage = true;
 		TArray<FMessage> ProcessMessageCalls;
@@ -1763,40 +1771,94 @@ namespace UE::AIAssistant
 		TSharedPtr<FFakeToolset> SandwichToolset;
 		TSharedPtr<TPromise<TValueOrError<FString, FString>>> ToolCallPromise;
 
+		TArray<TTuple<FString, TSharedPtr<TPromise<TValueOrError<FString, FString>>>>>
+			RegisteredToolCalls;
+
+		// Build the application under test. Rebuilding is how a test changes dev options.
+		void BuildApplication(const FString& DevOptionsRawJson);
+
+		// Tear the application down in the order its parts depend on each other. A
+		// rebuild must do this first: the application holds bare references into the
+		// tracker's fake JavaScript environment, so destroying the tracker while this
+		// spec still holds the application leaves it unbinding through freed memory.
+		void TearDownApplication();
+
+		TSharedPtr<TPromise<TValueOrError<FString, FString>>> AddToolCall(
+			const FString& ToolCallName);
+
+		// Resolve every registered tool call a test left unresolved; an unset TPromise
+		// checks when it is destroyed.
+		void DrainToolCalls();
+
 		static constexpr const TCHAR* ToolName = TEXT("SpreadPeanutButter");
 	END_DEFINE_SPEC(FAIAssistantWebApplicationStagingScopeSpec)
+
+	TSharedPtr<TPromise<TValueOrError<FString, FString>>>
+	FAIAssistantWebApplicationStagingScopeSpec::AddToolCall(const FString& ToolCallName)
+	{
+		TSharedPtr<TPromise<TValueOrError<FString, FString>>> Promise =
+			SandwichToolset->AddFakeToolCall(ToolCallName);
+		RegisteredToolCalls.Emplace(ToolCallName, Promise);
+		return Promise;
+	}
+
+	void FAIAssistantWebApplicationStagingScopeSpec::DrainToolCalls()
+	{
+		if (SandwichToolset)
+		{
+			for (const TTuple<FString, TSharedPtr<TPromise<TValueOrError<FString, FString>>>>&
+					RegisteredToolCall : RegisteredToolCalls)
+			{
+				// A recorded result means the promise was already set; setting it twice checks.
+				if (!SandwichToolset->ToolResultsByName.Find(RegisteredToolCall.Key))
+				{
+					RegisteredToolCall.Value->EmplaceValue(MakeError(TEXT("canceled")));
+				}
+			}
+		}
+		RegisteredToolCalls.Empty();
+	}
+
+	void FAIAssistantWebApplicationStagingScopeSpec::TearDownApplication()
+	{
+		DrainToolCalls();
+		Backend.Reset();
+		WebApplication.Reset();
+		Tracker.Reset();
+		Registry.Reset();
+		SandwichToolset.Reset();
+	}
+
+	void FAIAssistantWebApplicationStagingScopeSpec::BuildApplication(
+		const FString& DevOptionsRawJson)
+	{
+		TearDownApplication();
+
+		Registry = UE::ToolsetRegistry::FToolsetRegistryTestFactory::CreateForTesting();
+		SandwichToolset = MakeShared<FFakeToolset>(TEXT("Sandwich"));
+		ToolCallPromise = AddToolCall(ToolName);
+		Registry->RegisterToolset(SandwichToolset);
+
+		Tracker.Emplace(*this, DevOptionsRawJson);
+		WebApplication = Tracker->WebApplication;
+		WebApplication->SetRegistry(Registry);
+		if (!TestTrue(TEXT("Initialized"), Tracker->EnsureInitialized())) return;
+		WebApplication->bCallBaseAddUserMessageToConversation = false;
+
+		Backend = MakeShared<FFakeStagingBackend>();
+		FAIAssistantWebApplicationAccessor::SetStagingBackend(*WebApplication, Backend);
+	}
 
 	void FAIAssistantWebApplicationStagingScopeSpec::Define()
 	{
 		BeforeEach([this]
 		{
-			Registry = UE::ToolsetRegistry::FToolsetRegistryTestFactory::CreateForTesting();
-			SandwichToolset = MakeShared<FFakeToolset>(TEXT("Sandwich"));
-			ToolCallPromise = SandwichToolset->AddFakeToolCall(ToolName);
-			Registry->RegisterToolset(SandwichToolset);
-
-			Tracker.Emplace(*this);
-			WebApplication = Tracker->WebApplication;
-			WebApplication->SetRegistry(Registry);
-			if (!TestTrue(TEXT("Initialized"), Tracker->EnsureInitialized())) return;
-			WebApplication->bCallBaseAddUserMessageToConversation = false;
-
-			Backend = MakeShared<FFakeStagingBackend>();
-			FAIAssistantWebApplicationAccessor::SetStagingBackend(*WebApplication, Backend);
+			BuildApplication(FString());
 		});
 
 		AfterEach([this]
 		{
-			// Resolve an unconsumed tool promise; it checks on destruction otherwise.
-			if (SandwichToolset && !SandwichToolset->ToolResultsByName.Find(ToolName))
-			{
-				ToolCallPromise->EmplaceValue(MakeError(TEXT("canceled")));
-			}
-			Backend.Reset();
-			WebApplication.Reset();
-			Tracker.Reset();
-			Registry.Reset();
-			SandwichToolset.Reset();
+			TearDownApplication();
 		});
 
 		It(TEXT("completes the scope when the tool succeeds"), [this]
@@ -1831,6 +1893,324 @@ namespace UE::AIAssistant
 			(void)TestEqual(TEXT("AbortCount"), Backend->AbortCount, 1);
 			(void)TestEqual(TEXT("CompleteCount"), Backend->CompleteCount, 0);
 		});
+
+		It(TEXT("answers a tool call normally when it settles inside the blocking window"), [this]
+		{
+			WebApplication->AddUserMessageToConversationCalls.Reset();
+
+			WebApplication->ProcessToolCallContent(
+				MakeToolCallContent(
+					TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1)),
+				TEXT("conv-1"));
+			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+
+			if (!TestEqual(TEXT("OneMessage"),
+				WebApplication->AddUserMessageToConversationCalls.Num(), 1)) return;
+			const FMessageContent& Content =
+				WebApplication->AddUserMessageToConversationCalls[0].Message.MessageContent[0];
+			(void)TestEqual(
+				TEXT("IsToolResponse"), Content.ContentType, EMessageContentType::ToolResponse);
+			const FToolResponseContent* Response = Content.Content.TryGet<FToolResponseContent>();
+			if (!TestNotNull(TEXT("Response"), Response)) return;
+			(void)TestEqual(TEXT("Succeeded"), Response->Success.Get(false), true);
+			(void)TestFalse(TEXT("NotBackgrounded"),
+				Response->ResponseRawJson.Contains(TEXT("running")));
+		});
+
+		It(TEXT("answers a tool call that outlasts the blocking window as still running"), [this]
+		{
+			WebApplication->ProcessToolCallContent(
+				MakeToolCallContent(
+					TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1)),
+				TEXT("conv-1"));
+			WebApplication->AddUserMessageToConversationCalls.Reset();
+
+			// Push past the window without resolving the tool.
+			FTSTicker::GetCoreTicker().Tick(10.0f);
+
+			if (!TestEqual(TEXT("AnsweredOnce"),
+				WebApplication->AddUserMessageToConversationCalls.Num(), 1)) return;
+			const FMessageContent& Content =
+				WebApplication->AddUserMessageToConversationCalls[0].Message.MessageContent[0];
+			const FToolResponseContent* Response = Content.Content.TryGet<FToolResponseContent>();
+			if (!TestNotNull(TEXT("Response"), Response)) return;
+			(void)TestEqual(TEXT("ReportedAsSuccess"), Response->Success.Get(false), true);
+			(void)TestTrue(TEXT("SaysItIsRunning"),
+				Response->ResponseRawJson.Contains(TEXT("background")));
+
+			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+		});
+
+		It(TEXT("answers with parseable JSON when the tool name contains a quote"), [this]
+		{
+			// The name is the agent's text and reaches the response body, so it has to be
+			// escaped rather than pasted into a JSON literal.
+			const FString QuotedToolName = TEXT(R"(Say"Hi)");
+			TSharedPtr<TPromise<TValueOrError<FString, FString>>> QuotedPromise =
+				AddToolCall(QuotedToolName);
+
+			WebApplication->ProcessToolCallContent(
+				MakeToolCallContent(
+					FString::Printf(TEXT("Sandwich.%s"), *QuotedToolName), TEXT("{}"),
+					MakeTuple(1, 1)),
+				TEXT("conv-1"));
+			WebApplication->AddUserMessageToConversationCalls.Reset();
+
+			FTSTicker::GetCoreTicker().Tick(10.0f);
+
+			if (!TestEqual(TEXT("AnsweredOnce"),
+				WebApplication->AddUserMessageToConversationCalls.Num(), 1))
+			{
+				return;
+			}
+			const FMessageContent& Content =
+				WebApplication->AddUserMessageToConversationCalls[0].Message.MessageContent[0];
+			const FToolResponseContent* Response = Content.Content.TryGet<FToolResponseContent>();
+			if (!TestNotNull(TEXT("Response"), Response) || !Response)
+			{
+				return;
+			}
+
+			TSharedPtr<FJsonObject> Parsed;
+			const TSharedRef<TJsonReader<>> Reader =
+				TJsonReaderFactory<>::Create(Response->ResponseRawJson);
+			if (!TestTrue(TEXT("ResponseIsValidJson"),
+				FJsonSerializer::Deserialize(Reader, Parsed) && Parsed.IsValid()))
+			{
+				return;
+			}
+			(void)TestTrue(TEXT("DetailNamesTheTool"),
+				Parsed->GetStringField(TEXT("detail")).Contains(QuotedToolName));
+		});
+
+		It(TEXT("reports a backgrounded call's outcome as hidden context when it lands"), [this]
+		{
+			WebApplication->ProcessToolCallContent(
+				MakeToolCallContent(
+					TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1)),
+				TEXT("conv-1"));
+			FTSTicker::GetCoreTicker().Tick(10.0f);
+			WebApplication->AddUserMessageToConversationCalls.Reset();
+
+			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+
+			if (!TestEqual(TEXT("OneOutcomeMessage"),
+				WebApplication->AddUserMessageToConversationCalls.Num(), 1)) return;
+			const FMessageContent& Content =
+				WebApplication->AddUserMessageToConversationCalls[0].Message.MessageContent[0];
+			(void)TestEqual(TEXT("IsText"), Content.ContentType, EMessageContentType::Text);
+			(void)TestFalse(TEXT("HiddenFromUser"), Content.bVisibleToUser);
+			const FTextMessageContent* Text = Content.Content.TryGet<FTextMessageContent>();
+			if (!TestNotNull(TEXT("Text"), Text)) return;
+			(void)TestTrue(TEXT("NamesTheTool"),
+				Text->Text.Contains(TEXT("Sandwich.SpreadPeanutButter")));
+			(void)TestTrue(TEXT("SaysItFinished"), Text->Text.Contains(TEXT("finished")));
+			(void)TestTrue(TEXT("SaysItSucceeded"), Text->Text.Contains(TEXT("succeeded")));
+		});
+
+		It(TEXT("reports a backgrounded call's failure as hidden context"), [this]
+		{
+			WebApplication->ProcessToolCallContent(
+				MakeToolCallContent(
+					TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1)),
+				TEXT("conv-1"));
+			FTSTicker::GetCoreTicker().Tick(10.0f);
+			WebApplication->AddUserMessageToConversationCalls.Reset();
+
+			ToolCallPromise->SetValue(MakeError(TEXT("Sandwich caught fire, somehow")));
+
+			if (!TestEqual(TEXT("OneOutcomeMessage"),
+				WebApplication->AddUserMessageToConversationCalls.Num(), 1)) return;
+			const FMessageContent& Content =
+				WebApplication->AddUserMessageToConversationCalls[0].Message.MessageContent[0];
+			const FTextMessageContent* Text = Content.Content.TryGet<FTextMessageContent>();
+			if (!TestNotNull(TEXT("Text"), Text)) return;
+			(void)TestTrue(TEXT("SaysItFailed"), Text->Text.Contains(TEXT("failed")));
+			(void)TestTrue(TEXT("CarriesTheError"),
+				Text->Text.Contains(TEXT("Sandwich caught fire")));
+		});
+
+		It(TEXT("completes staging when a backgrounded tool actually finishes"), [this]
+		{
+			// Attribution follows the work, not the reply.
+			WebApplication->ProcessToolCallContent(
+				MakeToolCallContent(
+					TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1)),
+				TEXT("conv-1"));
+			FTSTicker::GetCoreTicker().Tick(10.0f);
+
+			(void)TestEqual(TEXT("NotCompletedYet"), Backend->CompleteCount, 0);
+
+			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+
+			(void)TestEqual(TEXT("CompletedOnFinish"), Backend->CompleteCount, 1);
+		});
+
+		It(TEXT("lets the next tool call in the message start once a call is backgrounded"),
+			[this]
+		{
+			TSharedPtr<TPromise<TValueOrError<FString, FString>>> JellyPromise =
+				AddToolCall(TEXT("SpreadJelly"));
+
+			WebApplication->ProcessMessage(
+				MakeAgentToolCallMessage(1, {
+					MakeToolCallContent(
+						TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1)),
+					MakeToolCallContent(
+						TEXT("Sandwich.SpreadJelly"), TEXT("{}"), MakeTuple(1, 2))}),
+				TEXT("conv-1"));
+
+			if (!TestEqual(TEXT("OnlyFirstDispatched"),
+				WebApplication->ProcessToolCallContentCalls.Num(), 1)) return;
+
+			// Push past the window.
+			FTSTicker::GetCoreTicker().Tick(10.0f);
+
+			(void)TestEqual(TEXT("SecondDispatched"),
+				WebApplication->ProcessToolCallContentCalls.Num(), 2);
+
+			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+			JellyPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+		});
+
+		It(TEXT("addresses a backgrounded call's outcome to the call's own conversation"),
+			[this]
+		{
+			WebApplication->ProcessToolCallContent(
+				MakeToolCallContent(
+					TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1)),
+				TEXT("conv-1"));
+			FTSTicker::GetCoreTicker().Tick(10.0f);
+			WebApplication->AddUserMessageToConversationCalls.Reset();
+
+			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+
+			if (!TestEqual(TEXT("OneOutcomeMessage"),
+				WebApplication->AddUserMessageToConversationCalls.Num(), 1)) return;
+			const TOptional<FConversationId>& OutcomeConversationId =
+				WebApplication->AddUserMessageToConversationCalls[0].ConversationId;
+			if (!TestTrue(TEXT("ConversationIdSet"), OutcomeConversationId.IsSet())) return;
+			(void)TestEqual(
+				TEXT("AddressedToTheCallsConversation"),
+				OutcomeConversationId->Id, TEXT("conv-1"));
+		});
+
+		It(TEXT("warns when a backgrounded call's outcome cannot be delivered"), [this]
+		{
+			// The outcome is a backgrounded call's only channel, so a dropped delivery must
+			// not be silent.
+			WebApplication->ProcessToolCallContent(
+				MakeToolCallContent(
+					TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1)),
+				TEXT("conv-1"));
+			FTSTicker::GetCoreTicker().Tick(10.0f);
+
+			WebApplication->AddUserMessageToConversationResult.Emplace(
+				MakeError(FString(TEXT("no conversation selected"))));
+			AddExpectedMessage(
+				TEXT("outcome could not be delivered"),
+				EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
+
+			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+		});
+
+		It(TEXT("keeps a tool call blocking for the default window when unconfigured"), [this]
+		{
+			WebApplication->ProcessToolCallContent(
+				MakeToolCallContent(
+					TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1)),
+				TEXT("conv-1"));
+			WebApplication->AddUserMessageToConversationCalls.Reset();
+
+			// Short of DefaultToolCallBlockingWindowSeconds.
+			FTSTicker::GetCoreTicker().Tick(4.0f);
+
+			(void)TestEqual(TEXT("NotBackgroundedYet"),
+				WebApplication->AddUserMessageToConversationCalls.Num(), 0);
+
+			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+		});
+
+		It(TEXT("backgrounds a tool call after the window set in dev options"), [this]
+		{
+			BuildApplication(TEXT(R"({"ToolCallBlockingWindowSeconds": 1.0})"));
+
+			WebApplication->ProcessToolCallContent(
+				MakeToolCallContent(
+					TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1)),
+				TEXT("conv-1"));
+			WebApplication->AddUserMessageToConversationCalls.Reset();
+
+			// Past the configured 1s but well short of DefaultToolCallBlockingWindowSeconds.
+			FTSTicker::GetCoreTicker().Tick(2.0f);
+
+			if (!TestEqual(TEXT("Backgrounded"),
+				WebApplication->AddUserMessageToConversationCalls.Num(), 1)) return;
+			const FMessageContent& Content =
+				WebApplication->AddUserMessageToConversationCalls[0].Message.MessageContent[0];
+			const FToolResponseContent* Response = Content.Content.TryGet<FToolResponseContent>();
+			if (!TestNotNull(TEXT("Response"), Response)) return;
+			(void)TestTrue(TEXT("SaysItIsRunning"),
+				Response->ResponseRawJson.Contains(TEXT("background")));
+
+			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+		});
+
+		It(TEXT("holds a tool call for a window longer than the default when configured"), [this]
+		{
+			// The configured value replaces the default rather than capping it.
+			BuildApplication(TEXT(R"({"ToolCallBlockingWindowSeconds": 100.0})"));
+
+			WebApplication->ProcessToolCallContent(
+				MakeToolCallContent(
+					TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1)),
+				TEXT("conv-1"));
+			WebApplication->AddUserMessageToConversationCalls.Reset();
+
+			FTSTicker::GetCoreTicker().Tick(10.0f);
+
+			(void)TestEqual(TEXT("StillBlocking"),
+				WebApplication->AddUserMessageToConversationCalls.Num(), 0);
+
+			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+		});
+
+		It(TEXT("falls back to the default when the configured window is negative"), [this]
+		{
+			AddExpectedMessage(
+				TEXT("ToolCallBlockingWindowSeconds"),
+				EAutomationExpectedMessageFlags::MatchType::Contains, 1, false);
+			BuildApplication(TEXT(R"({"ToolCallBlockingWindowSeconds": -1.0})"));
+
+			WebApplication->ProcessToolCallContent(
+				MakeToolCallContent(
+					TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1)),
+				TEXT("conv-1"));
+			WebApplication->AddUserMessageToConversationCalls.Reset();
+
+			FTSTicker::GetCoreTicker().Tick(4.0f);
+
+			(void)TestEqual(TEXT("DefaultWindowStillApplies"),
+				WebApplication->AddUserMessageToConversationCalls.Num(), 0);
+
+			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+		});
+
+		It(TEXT("treats a backgrounded call as answered, so it is not run again"), [this]
+		{
+			FToolCallContent ToolCall = MakeToolCallContent(
+				TEXT("Sandwich.SpreadPeanutButter"), TEXT("{}"), MakeTuple(1, 1));
+			WebApplication->ProcessToolCallContent(ToolCall, TEXT("conv-1"));
+			FTSTicker::GetCoreTicker().Tick(10.0f);
+
+			// The staging backend sees every call that gets as far as dispatch.
+			WebApplication->ProcessToolCallContent(ToolCall, TEXT("conv-1"));
+
+			(void)TestEqual(TEXT("DispatchedOnce"), Backend->BeginCount, 1);
+
+			ToolCallPromise->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+		});
+
 	}
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
