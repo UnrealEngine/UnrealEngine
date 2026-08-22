@@ -609,9 +609,26 @@ bool UToolsetLibrary::ValidateAssetPath(const FString& FolderPath)
 
 	if (!bUnderValidRoot)
 	{
+		// A project can have well over a hundred valid roots (one per content plugin), so listing
+		// all of them makes this message unreadable and, in bulk (e.g. many failing test cases in
+		// one run), a very large amount of log text. Show a handful and note how many were omitted.
+		constexpr int32 MaxRootsToList = 15;
+		FString RootsSummary;
+		if (ValidRoots.Num() <= MaxRootsToList)
+		{
+			RootsSummary = FString::Join(ValidRoots, TEXT(", "));
+		}
+		else
+		{
+			TArray<FString> ShownRoots;
+			ShownRoots.Append(ValidRoots.GetData(), MaxRootsToList);
+			RootsSummary = FString::Printf(
+				TEXT("%s, and %d more; look up the writable paths for the full list"),
+				*FString::Join(ShownRoots, TEXT(", ")), ValidRoots.Num() - MaxRootsToList);
+		}
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
 			TEXT("FolderPath \"%s\" is outside this project's valid asset roots (%s)."),
-			*NormalizedPath, *FString::Join(ValidRoots, TEXT(", "))));
+			*NormalizedPath, *RootsSummary));
 		return false;
 	}
 
