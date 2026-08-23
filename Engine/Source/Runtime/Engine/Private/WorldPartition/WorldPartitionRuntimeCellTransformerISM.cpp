@@ -58,7 +58,7 @@ void UWorldPartitionRuntimeCellTransformerISM::Transform(ULevel* InLevel)
 
 	struct FActorComponentBatcherDescriptor
 	{
-		TMap<TObjectPtr<AActor>*, TArray<UStaticMeshComponent*>> ActorComponents;
+		TMap<TObjectPtr<AActor>, TArray<UStaticMeshComponent*>> ActorComponents;
 		FISMComponentBatcher ISMComponentBatcher;
 	};
 
@@ -71,7 +71,7 @@ void UWorldPartitionRuntimeCellTransformerISM::Transform(ULevel* InLevel)
 			bool bContainsNonTransformable = false;
 			TArray<UStaticMeshComponent*> ActorTransformableComponents;
 			// Gather potential components that can be merged
-			Actor->ForEachComponent<UActorComponent>(true, [this, &ISMComponentBatchers, &ActorTransformableComponents, &bContainsNonTransformable, &Actor](UActorComponent* Component)
+			Actor->ForEachComponent<UActorComponent>(true, [this, &ActorTransformableComponents, &bContainsNonTransformable](UActorComponent* Component)
 			{
 				UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(Component);
 				if (StaticMeshComponent && !StaticMeshComponent->IsEditorOnly() && StaticMeshComponent->IsVisible() && (StaticMeshComponent->Mobility == EComponentMobility::Static) && IsComponentTransformable(StaticMeshComponent))
@@ -96,7 +96,7 @@ void UWorldPartitionRuntimeCellTransformerISM::Transform(ULevel* InLevel)
 				FWorldPartitionCellTransformerISMComponentDescriptor Descriptor;
 				Descriptor.bStrictBucketing = bStrictBucketing;
 				Descriptor.InitFrom(StaticMeshComponent);
-				ISMComponentBatchers.FindOrAdd(Descriptor).ActorComponents.FindOrAdd(&Actor).Add(StaticMeshComponent);
+				ISMComponentBatchers.FindOrAdd(Descriptor).ActorComponents.FindOrAdd(Actor).Add(StaticMeshComponent);
 			}
 		}
 	}
@@ -113,9 +113,9 @@ void UWorldPartitionRuntimeCellTransformerISM::Transform(ULevel* InLevel)
 			{
 				// For Blueprint actors, if any of their contributions fail MinNumInstances,
 				// we treat the entire actor as non-transformable to avoid partial conversion.
-				if (UBlueprint::GetBlueprintFromClass((*Actor)->GetClass()))
+				if (UBlueprint::GetBlueprintFromClass(Actor->GetClass()))
 				{
-					NonTransformableActors.Add(*Actor);
+					NonTransformableActors.Add(Actor);
 				}
 			}
 
@@ -125,14 +125,15 @@ void UWorldPartitionRuntimeCellTransformerISM::Transform(ULevel* InLevel)
 	}
 
 	int32 NumInstancedComponents = 0;
+	TSet<AActor*> ActorsToRemove;
 	for (auto& [ISMComponentDescriptor, ActorComponentBatcherDescriptor] : ISMComponentBatchers)
 	{
 		check((uint32)ActorComponentBatcherDescriptor.ActorComponents.Num() >= MinNumInstances);
-		
+
 		for (auto& [Actor, Components] : ActorComponentBatcherDescriptor.ActorComponents)
 		{
 			// Skip actors that were marked as non-transformable
-			if (NonTransformableActors.Contains(*Actor))
+			if (NonTransformableActors.Contains(Actor))
 			{
 				continue;
 			}
@@ -144,30 +145,43 @@ void UWorldPartitionRuntimeCellTransformerISM::Transform(ULevel* InLevel)
 				ActorComponentBatcherDescriptor.ISMComponentBatcher.Add(StaticMeshComponent);
 
 				// Remove the component from the actor
-				(*Actor)->RemoveOwnedComponent(StaticMeshComponent);
+				Actor->RemoveOwnedComponent(StaticMeshComponent);
 				StaticMeshComponent->MarkAsGarbage();
 
 				NumInstancedComponents++;
 			}
 
-			if (CanRemoveActor(*Actor))
+			if (CanRemoveActor(Actor))
 			{
-				*Actor = nullptr;
+				ActorsToRemove.Add(Actor);
 			}
-			else if (USceneComponent* OldRootComponent = (*Actor)->GetRootComponent(); OldRootComponent && !IsValid(OldRootComponent))
+			else if (USceneComponent* OldRootComponent = Actor->GetRootComponent(); OldRootComponent && !IsValid(OldRootComponent))
 			{
-				USceneComponent* NewRootComponent = NewObject<USceneComponent>(*Actor);
+				USceneComponent* NewRootComponent = NewObject<USceneComponent>(Actor);
 				NewRootComponent->SetRelativeTransform(OldRootComponent->GetRelativeTransform());
 				NewRootComponent->SetMobility(OldRootComponent->GetMobility());
-				(*Actor)->SetRootComponent(NewRootComponent);
+				Actor->SetRootComponent(NewRootComponent);
 
-				(*Actor)->ForEachComponent<USceneComponent>(false, [OldRootComponent, NewRootComponent](USceneComponent* Component)
+				Actor->ForEachComponent<USceneComponent>(false, [OldRootComponent, NewRootComponent](USceneComponent* Component)
 				{
 					if (Component->GetAttachParent() == OldRootComponent)
 					{
 						Component->SetupAttachment(NewRootComponent);
 					}
 				});
+			}
+		}
+	}
+
+	// Null out removed actors' slots in a single pass now that ISMComponentBatchers (keyed by actor identity,
+	// not by slot address) no longer needs InLevel->Actors to stay unmutated.
+	if (ActorsToRemove.Num())
+	{
+		for (TObjectPtr<AActor>& Actor : InLevel->Actors)
+		{
+			if (ActorsToRemove.Contains(Actor))
+			{
+				Actor = nullptr;
 			}
 		}
 	}
