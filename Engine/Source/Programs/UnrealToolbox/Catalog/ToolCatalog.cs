@@ -468,7 +468,14 @@ namespace UnrealToolbox
 		void UpdateMainThreadItemsState()
 		{
 			_mainThreadItems = _items;
-			_mainThreadItemList = _items.Values.Where(x => !IsUnavailableAndUninstalled(x)).OrderBy(x => x._state.Name).ToArray();
+			bool hasUnrealGameSyncMarketplace = _marketplaces.Any(marketplace => marketplace is UnrealGameSyncMarketplace);
+			_mainThreadItemList = _items.Values
+				.Where(item => !IsUnavailableAndUninstalled(item)
+					&& (hasUnrealGameSyncMarketplace
+						|| item._state.MarketplaceSource?.Kind != ToolSourceKind.UnrealGameSync
+						|| !_unavailableToolIds.Contains(item.Id)))
+				.OrderBy(item => item._state.Name)
+				.ToArray();
 		}
 
 		bool IsUnavailableAndUninstalled(Item item)

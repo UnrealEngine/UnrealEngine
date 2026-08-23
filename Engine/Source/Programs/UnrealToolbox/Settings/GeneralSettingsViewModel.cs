@@ -44,6 +44,7 @@ namespace UnrealToolbox
 		bool _isConnecting;
 
 		[ObservableProperty]
+		[NotifyPropertyChangedFor(nameof(CanResetManagedToolsRoot))]
 		string _managedToolsRoot = String.Empty;
 
 		[ObservableProperty]
@@ -57,6 +58,8 @@ namespace UnrealToolbox
 
 		public bool HasManagedToolsRootError => !String.IsNullOrEmpty(ManagedToolsRootError);
 		public bool HasManagedToolsPreferenceError => !String.IsNullOrEmpty(ManagedToolsPreferenceError);
+		public bool CanResetManagedToolsRoot => _generalConfig != null
+			&& !ManagedToolStorage.IsSamePath(ManagedToolsRoot, ToolCatalog.GetToolsDir().FullName);
 		internal Task ManagedToolsRootInitializationTask => _managedToolsRootInitializationTask;
 
 		bool _requestRefresh;
@@ -264,6 +267,48 @@ namespace UnrealToolbox
 			{
 				ManagedToolsRootError = "Unable to choose the managed tools folder.";
 			}
+		}
+
+		public void ResetManagedToolsRoot()
+		{
+			if (_generalConfig == null)
+			{
+				ManagedToolsRootError = "Managed tools settings are unavailable.";
+				return;
+			}
+
+			string defaultRoot = NormalizeManagedToolsRootForDisplay(ToolCatalog.GetToolsDir().FullName, out string? error);
+			if (error != null)
+			{
+				ManagedToolsRootError = error;
+				return;
+			}
+
+			Interlocked.Increment(ref _managedToolsRootValidationGeneration);
+			GeneralSettings current = _generalConfig.Current;
+			GeneralSettings next = new GeneralSettings
+			{
+				Theme = current.Theme,
+				ManagedToolsRoot = null,
+				AlwaysUseGlobalManagedToolsRoot = current.AlwaysUseGlobalManagedToolsRoot,
+			};
+
+			try
+			{
+				bool settingsChanged = _generalConfig.UpdateSettings(next);
+				if (!settingsChanged && _generalConfig.Current.ManagedToolsRoot != null)
+				{
+					throw new InvalidOperationException("The managed tools folder was not reset.");
+				}
+			}
+			catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is InvalidOperationException)
+			{
+				ManagedToolsRootError = "Unable to save the managed tools folder.";
+				return;
+			}
+
+			ManagedToolsRoot = defaultRoot;
+			ManagedToolsRootError = null;
 		}
 
 		internal bool TryApplyManagedToolsRoot(string selectedRoot)

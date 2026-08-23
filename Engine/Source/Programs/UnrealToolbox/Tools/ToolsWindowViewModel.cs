@@ -13,6 +13,7 @@ namespace UnrealToolbox
 	partial class SourceOptionItem : ObservableObject
 	{
 		public string Label { get; }
+		public string DisplayLabel { get; }
 		public IBrush? Brush { get; }
 		public bool ShowBadge { get; }
 		public event Action<SourceOptionItem>? SelectionChanged;
@@ -23,6 +24,7 @@ namespace UnrealToolbox
 		public SourceOptionItem(string label, IBrush? brush, bool isSelected = false)
 		{
 			Label = label;
+			DisplayLabel = label.Split(" (", 2, StringSplitOptions.None)[0];
 			Brush = brush;
 			ShowBadge = brush != null;
 			_isSelected = isSelected;
@@ -167,6 +169,7 @@ namespace UnrealToolbox
 		public bool HasSelectedSources => SelectedSourceCount > 0;
 		public IReadOnlyList<string> StatusOptions { get; } = new[] { "All", "Installed", "Not installed" };
 		public IReadOnlyList<string> SortOptions { get; } = new[] { "A to Z", "Z to A" };
+		public string SortButtonLabel => $"Sort by: {SortOptions[SelectedSortIndex]}";
 
 		[ObservableProperty]
 		string _searchText = String.Empty;
@@ -224,6 +227,9 @@ namespace UnrealToolbox
 
 		[ObservableProperty]
 		bool _showNoToolExtensions;
+
+		[ObservableProperty]
+		bool _isRefreshing;
 
 		partial void OnIsGridViewChanged(bool value)
 		{
@@ -344,6 +350,7 @@ namespace UnrealToolbox
 				_selectedSortIndex = previousValue >= 0 && previousValue < SortOptions.Count ? previousValue : 0;
 				OnPropertyChanged(nameof(SelectedSortIndex));
 			}
+			OnPropertyChanged(nameof(SortButtonLabel));
 			ApplyFilter();
 		}
 
@@ -519,6 +526,24 @@ namespace UnrealToolbox
 			}
 		}
 
+		public void Refresh()
+		{
+			if (ShowToolExtensions)
+			{
+				IsRefreshing = true;
+				RefreshToolExtensions();
+				if (_toolExtensionCatalog == null)
+				{
+					IsRefreshing = false;
+				}
+			}
+			else if (_catalog != null)
+			{
+				IsRefreshing = true;
+				_catalog.RequestUpdate();
+			}
+		}
+
 		public void RefreshToolExtensions()
 		{
 			_toolExtensionCatalog?.RequestUpdate();
@@ -617,6 +642,7 @@ namespace UnrealToolbox
 			RebuildToolExtensionHostFilters();
 			ApplyFilter();
 			UpdateSearchSuggestions();
+			IsRefreshing = false;
 		}
 
 		void OnItemSourceMayHaveChanged()
@@ -650,6 +676,7 @@ namespace UnrealToolbox
 			RebuildToolExtensionHostFilters();
 			ApplyFilter();
 			UpdateSearchSuggestions();
+			IsRefreshing = false;
 		}
 
 		void RebuildToolExtensionRows()

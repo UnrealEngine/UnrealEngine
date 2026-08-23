@@ -59,10 +59,14 @@ namespace UnrealToolbox.Tests
 			public IReadOnlyList<IToolCatalogItem> Items { get; private set; }
 			public Task InitialRefreshCompletedTask { get; }
 			public bool AutoUpdate { get; set; } = true;
+			public int RequestUpdateCount { get; private set; }
 
 			public event Action? OnItemsChanged;
 
-			public void RequestUpdate() { }
+			public void RequestUpdate()
+			{
+				RequestUpdateCount++;
+			}
 			public void SetPinned(ToolId id, bool pinned) { }
 
 			public void SetItems(params IToolCatalogItem[] items)
@@ -1252,6 +1256,45 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
+		public void ManualRefreshRequestsToolCatalogWhenToolsAreVisible()
+		{
+			FakeCatalog catalog = new FakeCatalog();
+			FakeToolExtensionCatalog extensionCatalog = new FakeToolExtensionCatalog();
+			CountingToolExtensionManager manager = new CountingToolExtensionManager();
+
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(catalog, manager, extensionCatalog);
+			viewModel.Refresh();
+
+			Assert.Equal(1, catalog.RequestUpdateCount);
+			Assert.Equal(0, extensionCatalog.RequestUpdateCount);
+			Assert.Equal(0, manager.InvalidateStateCacheCallCount);
+			Assert.True(viewModel.IsRefreshing);
+
+			catalog.SetItems();
+			Assert.False(viewModel.IsRefreshing);
+		}
+
+		[AvaloniaFact]
+		public void ManualToolExtensionRefreshWithoutExtensionCatalogDoesNotLeaveProgressActive()
+		{
+			FakeCatalog catalog = new FakeCatalog(new FakeCatalogItem
+			{
+				ToolExtensions = new[] { MakeRemoteExtension("embedded-plugin") },
+			});
+			CountingToolExtensionManager manager = new CountingToolExtensionManager();
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(catalog, manager);
+			viewModel.ShowToolExtensions = true;
+			manager.StateCallCounts.TryGetValue("embedded-plugin", out int queriesBeforeRefresh);
+
+			viewModel.Refresh();
+
+			Assert.False(viewModel.IsRefreshing);
+			Assert.Equal(1, manager.InvalidateStateCacheCallCount);
+			Assert.True(manager.StateCallCounts["embedded-plugin"] > queriesBeforeRefresh);
+			Assert.Equal(0, catalog.RequestUpdateCount);
+		}
+
+		[AvaloniaFact]
 		public void ManualToolExtensionRefreshRequestsCatalogAndRefreshesEveryStatus()
 		{
 			FakeCatalog catalog = new FakeCatalog();
@@ -1268,8 +1311,9 @@ namespace UnrealToolbox.Tests
 
 			manager.StateCallCounts.TryGetValue("visible-plugin", out int visibleQueriesBeforeRefresh);
 			manager.StateCallCounts.TryGetValue("hidden-plugin", out int hiddenQueriesBeforeRefresh);
-			viewModel.RefreshToolExtensions();
+			viewModel.Refresh();
 
+			Assert.Equal(0, catalog.RequestUpdateCount);
 			Assert.Equal(1, extensionCatalog.RequestUpdateCount);
 			Assert.Equal(1, manager.InvalidateStateCacheCallCount);
 			Assert.True(manager.StateCallCounts["visible-plugin"] > visibleQueriesBeforeRefresh);

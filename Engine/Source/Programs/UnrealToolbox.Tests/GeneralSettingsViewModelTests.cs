@@ -60,6 +60,59 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
+		public async Task ResetManagedToolsRootClearsOverrideAndPreservesOtherSettings()
+		{
+			string customRoot = CreateDirectory("custom-root");
+			FileReference configFile = new FileReference(Path.Combine(_tempRoot, "GeneralSettings.json"));
+			JsonConfig<GeneralSettings> config = new JsonConfig<GeneralSettings>(configFile);
+			Assert.True(config.UpdateSettings(new GeneralSettings
+			{
+				Theme = AppTheme.Light,
+				ManagedToolsRoot = customRoot,
+				AlwaysUseGlobalManagedToolsRoot = true,
+			}));
+
+			using ServiceProvider services = CreateServices(config);
+			using GeneralSettingsViewModel viewModel = new GeneralSettingsViewModel(new SettingsContext(null!, services));
+			await viewModel.ManagedToolsRootInitializationTask;
+			Assert.True(viewModel.CanResetManagedToolsRoot);
+
+			viewModel.ResetManagedToolsRoot();
+
+			Assert.Equal(Path.TrimEndingDirectorySeparator(ToolCatalog.GetToolsDir().FullName), viewModel.ManagedToolsRoot);
+			Assert.False(viewModel.CanResetManagedToolsRoot);
+			Assert.Null(config.Current.ManagedToolsRoot);
+			Assert.Equal(AppTheme.Light, config.Current.Theme);
+			Assert.True(config.Current.AlwaysUseGlobalManagedToolsRoot);
+			Assert.Null(viewModel.ManagedToolsRootError);
+
+			JsonConfig<GeneralSettings> reloadedConfig = new JsonConfig<GeneralSettings>(configFile);
+			Assert.True(reloadedConfig.LoadSettings());
+			Assert.Null(reloadedConfig.Current.ManagedToolsRoot);
+		}
+
+		[AvaloniaFact]
+		public async Task ResetManagedToolsRootWriteFailureKeepsOverrideAndDisplayedValue()
+		{
+			string customRoot = CreateDirectory("custom-root");
+			FileReference configFile = new FileReference(Path.Combine(_tempRoot, "GeneralSettings.json"));
+			JsonConfig<GeneralSettings> config = new JsonConfig<GeneralSettings>(configFile);
+			Assert.True(config.UpdateSettings(new GeneralSettings { ManagedToolsRoot = customRoot }));
+
+			using ServiceProvider services = CreateServices(config);
+			using GeneralSettingsViewModel viewModel = new GeneralSettingsViewModel(new SettingsContext(null!, services));
+			await viewModel.ManagedToolsRootInitializationTask;
+			Directory.CreateDirectory(configFile.FullName + ".incoming");
+
+			viewModel.ResetManagedToolsRoot();
+
+			Assert.Equal(customRoot, config.Current.ManagedToolsRoot);
+			Assert.Equal(customRoot, viewModel.ManagedToolsRoot);
+			Assert.True(viewModel.CanResetManagedToolsRoot);
+			Assert.Equal("Unable to save the managed tools folder.", viewModel.ManagedToolsRootError);
+		}
+
+		[AvaloniaFact]
 		public async Task InvalidPersistedRootIsDisplayedAndDoesNotFallBack()
 		{
 			FileReference configFile = new FileReference(Path.Combine(_tempRoot, "GeneralSettings.json"));
@@ -350,6 +403,7 @@ namespace UnrealToolbox.Tests
 			await viewModel.ManagedToolsRootInitializationTask;
 
 			Assert.Equal(Path.TrimEndingDirectorySeparator(ToolCatalog.GetToolsDir().FullName), viewModel.ManagedToolsRoot);
+			Assert.False(viewModel.CanResetManagedToolsRoot);
 			Assert.Null(config.Current.ManagedToolsRoot);
 			Assert.Null(viewModel.ManagedToolsRootError);
 		}

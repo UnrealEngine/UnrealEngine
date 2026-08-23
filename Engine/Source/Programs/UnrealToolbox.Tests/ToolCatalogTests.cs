@@ -58,6 +58,17 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
+		sealed class EmptyUnrealGameSyncInterop : UnrealGameSyncInterop
+		{
+			public EmptyUnrealGameSyncInterop()
+				: base(NullLogger<UnrealGameSyncInterop>.Instance)
+			{
+			}
+
+			internal override Task<(int ExitCode, string Output)> RunCommandAsync(string arguments, CancellationToken cancellationToken)
+				=> Task.FromResult((0, String.Empty));
+		}
+
 		sealed class CapturingTelemetry(string sessionId) : IToolboxTelemetry
 		{
 			readonly object _lockObject = new object();
@@ -145,6 +156,13 @@ namespace UnrealToolbox.Tests
 			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder(telemetry.SessionId, "unknown", "unknown");
 			return new ToolCatalog(marketplaces, NullLogger<ToolCatalog>.Instance, telemetry, builder, NullToolLaunchSettingsService.Instance, null, null, _configFile, _toolsDir);
 		}
+
+		UnrealGameSyncMarketplace CreateUnrealGameSyncMarketplace()
+			=> new UnrealGameSyncMarketplace(
+				new UnrealGameSyncMarketplaceDeploySettings(),
+				new EmptyUnrealGameSyncInterop(),
+				FileReference.Combine(_tempRoot, "UnrealGameSyncMarketplace.json"),
+				NullLogger<UnrealGameSyncMarketplace>.Instance);
 
 		ToolCatalog CreateCatalog(IToolboxTelemetry telemetry, params IToolMarketplace[] marketplaces)
 		{
@@ -2190,9 +2208,9 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public async Task DisabledUnrealGameSyncMarketplacePrunesUnavailableCachedEntriesEvenWhenPinned()
+		public async Task DisabledUnrealGameSyncMarketplaceHidesInstalledToolsAndPrunesUnavailableCachedEntriesEvenWhenPinned()
 		{
-			// Pinning must not retain an unavailable UGS card. Installed tools remain so they can still be removed.
+			// Disabled UGS tools must disappear from the UI while installed state remains available for future recovery.
 			ToolId uninstalledId = new ToolId("cached-ugs-tool");
 			ToolId pinnedId = new ToolId("pinned-ugs-tool");
 			ToolId installedId = new ToolId("installed-ugs-tool");
@@ -2248,9 +2266,7 @@ namespace UnrealToolbox.Tests
 
 			Assert.DoesNotContain(catalogItems, item => item.Id == uninstalledId);
 			Assert.DoesNotContain(catalogItems, item => item.Id == pinnedId);
-			IToolCatalogItem installedItem = Assert.Single(catalogItems, item => item.Id == installedId);
-			Assert.NotNull(installedItem.Current);
-			Assert.Null(installedItem.Latest);
+			Assert.DoesNotContain(catalogItems, item => item.Id == installedId);
 
 			// The startup reconciliation must survive shutdown before the asynchronous refresh saves state.
 			byte[]? persistedData = FileTransaction.ReadAllBytes(_configFile);
@@ -2260,6 +2276,7 @@ namespace UnrealToolbox.Tests
 			Assert.DoesNotContain(persistedItems, item => item.GetProperty("id").GetString() == uninstalledId.ToString());
 			Assert.DoesNotContain(persistedItems, item => item.GetProperty("id").GetString() == pinnedId.ToString());
 			JsonElement persistedInstalledItem = Assert.Single(persistedItems, item => item.GetProperty("id").GetString() == installedId.ToString());
+			Assert.NotEqual(JsonValueKind.Null, persistedInstalledItem.GetProperty("current").ValueKind);
 			Assert.Equal(JsonValueKind.Null, persistedInstalledItem.GetProperty("latestMarketplace").ValueKind);
 		}
 
@@ -2306,7 +2323,8 @@ namespace UnrealToolbox.Tests
 				UninstallCommand = new ToolCommand { FileName = $"missing-uninstall-{Guid.NewGuid():N}.exe" }
 			};
 
-			await using ToolCatalog catalog = CreateCatalog();
+			await using UnrealGameSyncMarketplace marketplace = CreateUnrealGameSyncMarketplace();
+			await using ToolCatalog catalog = CreateCatalog(marketplace);
 			ApplyAndFlush(catalog, MakeTool(toolId, "Failed Uninstall Tool", current: MakeCurrent(config: config), source: source));
 			catalog.SetMarketplaceTools(Array.Empty<MarketplaceTool>(), new HashSet<ToolSourceKind> { ToolSourceKind.UnrealGameSync });
 			catalog.UpdateMainThread();
@@ -3238,7 +3256,8 @@ namespace UnrealToolbox.Tests
 				SourceKind: ToolSourceKind.UnrealGameSync,
 				SourceDetail: "UnrealGameSync"));
 
-			await using ToolCatalog catalog = CreateCatalog();
+			await using UnrealGameSyncMarketplace marketplace = CreateUnrealGameSyncMarketplace();
+			await using ToolCatalog catalog = CreateCatalog(marketplace);
 			IToolCatalogItem item = Assert.Single(((IToolCatalog)catalog).Items);
 			Assert.Equal(builtInDeploymentDirectory, Assert.IsType<CurrentToolDeploymentInfo>(item.Current).Dir);
 			Assert.Null(item.ManagedToolsRoot);

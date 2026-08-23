@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -32,6 +33,126 @@ namespace UnrealToolbox.Tests
 	public class ToolsViewLayoutTests
 	{
 		[AvaloniaFact]
+		public void SearchSuggestionsDismissWhenClickingOutsideOrWindowDeactivates()
+		{
+			using ToolsView toolsView = new ToolsView();
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel();
+			toolsView.DataContext = viewModel;
+			Window? window = null;
+
+			try
+			{
+				window = ShowWindow(toolsView);
+				Popup searchSuggestions = Assert.IsType<Popup>(toolsView.FindControl<Popup>("_searchSuggestions"));
+				Button listViewControl = Assert.IsType<Button>(toolsView.FindControl<Button>("_listViewButton"));
+				viewModel.SearchSuggestions.Add(new ToolSearchSuggestion("Example", "TOOLS", "Installed", false));
+				viewModel.ShowSearchSuggestions = true;
+				window.UpdateLayout();
+
+				Assert.True(searchSuggestions.IsLightDismissEnabled);
+				Assert.True(searchSuggestions.IsOpen);
+				Tap(window, listViewControl);
+
+				Assert.False(searchSuggestions.IsOpen);
+				Assert.False(viewModel.ShowSearchSuggestions);
+
+				viewModel.ShowSearchSuggestions = true;
+				Assert.True(searchSuggestions.IsOpen);
+				Avalonia.Platform.IWindowBaseImpl platformWindow = Assert.IsAssignableFrom<Avalonia.Platform.IWindowBaseImpl>(window.PlatformImpl);
+				PropertyInfo deactivatedProperty = Assert.IsAssignableFrom<PropertyInfo>(typeof(Avalonia.Platform.IWindowBaseImpl).GetProperty("Deactivated", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic));
+				Action deactivated = Assert.IsAssignableFrom<Action>(deactivatedProperty.GetValue(platformWindow));
+				deactivated();
+
+				Assert.False(searchSuggestions.IsOpen);
+				Assert.False(viewModel.ShowSearchSuggestions);
+			}
+			finally
+			{
+				window?.Close();
+			}
+		}
+
+		[AvaloniaFact]
+		public void ToolbarRefreshClickRequestsCatalogAndShowsProgressUntilCatalogUpdates()
+		{
+			LayoutToolCatalog catalog = new LayoutToolCatalog();
+			using ToolsView toolsView = new ToolsView();
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(catalog);
+			toolsView.DataContext = viewModel;
+			Window? window = null;
+
+			try
+			{
+				window = ShowWindow(toolsView);
+				Button refreshControl = Assert.IsType<Button>(toolsView.FindControl<Button>("_refreshButton"));
+				ContentControl refreshIcon = Assert.IsType<ContentControl>(toolsView.FindControl<ContentControl>("_refreshIcon"));
+				Control refreshProgress = Assert.IsAssignableFrom<Control>(toolsView.FindControl<Control>("_refreshProgress"));
+
+				Assert.True(refreshIcon.IsVisible);
+				Assert.False(refreshProgress.IsVisible);
+				Tap(window, refreshControl);
+
+				Assert.Equal(1, catalog.RequestUpdateCount);
+				Assert.True(viewModel.IsRefreshing);
+				Assert.False(refreshIcon.IsVisible);
+				Assert.True(refreshProgress.IsVisible);
+
+				catalog.RaiseItemsChanged();
+
+				Assert.False(viewModel.IsRefreshing);
+				Assert.True(refreshIcon.IsVisible);
+				Assert.False(refreshProgress.IsVisible);
+			}
+			finally
+			{
+				window?.Close();
+			}
+		}
+
+		[AvaloniaFact]
+		public void ActiveFiltersFlowBesideRefreshAndWrapWhenToolbarSpaceRunsOut()
+		{
+			using ToolsView toolsView = new ToolsView();
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel();
+			toolsView.DataContext = viewModel;
+			Window? window = null;
+
+			try
+			{
+				window = ShowWindow(toolsView);
+				Grid resultsSurface = Assert.IsType<Grid>(toolsView.FindControl<Grid>("_resultsSurface"));
+				double resultsTopWithoutFilters = GetVerticalOffset(resultsSurface, toolsView);
+				viewModel.SelectedStatusIndex = 2;
+				window.UpdateLayout();
+
+				Button refreshControl = Assert.IsType<Button>(toolsView.FindControl<Button>("_refreshButton"));
+				ItemsControl activeFilters = Assert.IsType<ItemsControl>(toolsView.FindControl<ItemsControl>("_activeFilters"));
+				Button clearFilters = Assert.IsType<Button>(toolsView.FindControl<Button>("_clearFilters"));
+				Button filterChip = Assert.Single(activeFilters.GetVisualDescendants().OfType<Button>());
+				double refreshCenter = GetVerticalOffset(refreshControl, toolsView) + refreshControl.Bounds.Height / 2;
+				double filterCenter = GetVerticalOffset(filterChip, toolsView) + filterChip.Bounds.Height / 2;
+				double clearCenter = GetVerticalOffset(clearFilters, toolsView) + clearFilters.Bounds.Height / 2;
+
+				Assert.Equal(26, filterChip.Bounds.Height);
+				Assert.Equal(26, clearFilters.Bounds.Height);
+				Assert.Equal(resultsTopWithoutFilters, GetVerticalOffset(resultsSurface, toolsView));
+				Assert.InRange(Math.Abs(filterCenter - refreshCenter), 0, 1);
+				Assert.InRange(Math.Abs(clearCenter - refreshCenter), 0, 1);
+
+				toolsView.Width = 420;
+				window.UpdateLayout();
+
+				Assert.True(
+					GetVerticalOffset(filterChip, toolsView) >= GetVerticalOffset(refreshControl, toolsView) + refreshControl.Bounds.Height,
+					$"Filter top {GetVerticalOffset(filterChip, toolsView)}, refresh bottom {GetVerticalOffset(refreshControl, toolsView) + refreshControl.Bounds.Height}, window width {window.Bounds.Width}, view width {toolsView.Bounds.Width}");
+			}
+			finally
+			{
+				window?.Close();
+			}
+		}
+
+		[AvaloniaFact]
 		public void ToolsAndExtensionsShareAccessibleStatusAndSortControls()
 		{
 			using ToolsView toolsView = new ToolsView();
@@ -57,8 +178,11 @@ namespace UnrealToolbox.Tests
 				Border statusLabelSurface = Assert.IsType<Border>(toolsView.FindControl<Border>("_statusFilterLabelSurface"));
 				TextBlock statusLabel = Assert.IsType<TextBlock>(toolsView.FindControl<TextBlock>("_statusFilterLabel"));
 				Button hostControl = Assert.IsType<Button>(toolsView.FindControl<Button>("_hostOptions"));
+				ContentControl hostIcon = Assert.IsType<ContentControl>(toolsView.FindControl<ContentControl>("_hostIcon"));
 				Button refreshControl = Assert.IsType<Button>(toolsView.FindControl<Button>("_refreshButton"));
 				Button sortControl = Assert.IsType<Button>(toolsView.FindControl<Button>("_sortOptions"));
+				TextBlock sortLabel = Assert.IsType<TextBlock>(toolsView.FindControl<TextBlock>("_sortLabel"));
+				Control sortDropdownIcon = Assert.IsAssignableFrom<Control>(toolsView.FindControl<Control>("_sortDropdownIcon"));
 				Button listViewControl = Assert.IsType<Button>(toolsView.FindControl<Button>("_listViewButton"));
 				Button gridViewControl = Assert.IsType<Button>(toolsView.FindControl<Button>("_gridViewButton"));
 				Grid resultsSurface = Assert.IsType<Grid>(toolsView.FindControl<Grid>("_resultsSurface"));
@@ -71,7 +195,9 @@ namespace UnrealToolbox.Tests
 				Assert.Equal("Search tools and extensions", AutomationProperties.GetName(searchControl));
 				Assert.Equal(VerticalAlignment.Center, searchControl.VerticalContentAlignment);
 				Assert.NotNull(searchIcon.Content);
-				Assert.NotNull(refreshIcon.Content);
+				Viewbox refreshIconViewbox = Assert.IsType<Viewbox>(refreshIcon.Content);
+				Canvas refreshIconCanvas = Assert.IsType<Canvas>(refreshIconViewbox.Child);
+				Assert.IsType<Avalonia.Controls.Shapes.Path>(Assert.Single(refreshIconCanvas.Children));
 				Assert.Equal("Clear search", AutomationProperties.GetName(clearSearch));
 				Color toolbarColor = Color.Parse("#272727");
 				Assert.Equal(toolbarColor, Assert.IsAssignableFrom<ISolidColorBrush>(searchControl.Background).Color);
@@ -98,12 +224,15 @@ namespace UnrealToolbox.Tests
 				ISolidColorBrush suggestionBackground = Assert.IsAssignableFrom<ISolidColorBrush>(suggestionSurface.Background);
 				Assert.Equal(Byte.MaxValue, suggestionBackground.Color.A);
 				Assert.Equal("Filter tools and extensions by status", AutomationProperties.GetName(statusControl));
-				Assert.Equal(115, statusControl.Width);
-				Assert.Equal(115, sourceControl.Width);
+				Assert.Equal(85, statusControl.Width);
+				Assert.Equal(95, sourceControl.Width);
 				Assert.Equal("Status", statusLabel.Text);
 				Assert.Equal("Source", sourceLabel.Text);
 				Assert.Equal(HorizontalAlignment.Stretch, sourceControl.HorizontalContentAlignment);
 				Assert.False(sourceCountBadge.IsVisible);
+				Assert.Equal(16, sourceCountBadge.Height);
+				Assert.Equal(16, sourceCountBadge.MinWidth);
+				Assert.Equal(VerticalAlignment.Center, sourceCountBadge.VerticalAlignment);
 				Assert.Equal("0", sourceCount.Text);
 				Assert.True(sourceDropdownIcon.IsVisible);
 				Assert.Contains("FixedLabelFilter", statusControl.Classes);
@@ -123,7 +252,14 @@ namespace UnrealToolbox.Tests
 				Assert.Equal(viewModel.StatusOptions, Assert.IsAssignableFrom<IEnumerable<string>>(statusControl.ItemsSource));
 				Assert.Equal("Filter tools by source", AutomationProperties.GetName(sourceControl));
 				Assert.Equal("Filter extensions by host", AutomationProperties.GetName(hostControl));
+				Assert.Same(hostIcon, hostControl.Content);
+				Assert.NotNull(hostIcon.Content);
+				Assert.Equal(new Thickness(6, 4), hostControl.Padding);
+				Assert.Equal("Refresh tools and extensions", AutomationProperties.GetName(refreshControl));
+				Assert.True(refreshControl.IsVisible);
 				Assert.Equal("Sort tools and extensions", AutomationProperties.GetName(sortControl));
+				Assert.Equal("Sort by: A to Z", sortLabel.Text);
+				Assert.True(sortDropdownIcon.IsVisible);
 				Assert.Equal("Sort tools and extensions by name", AutomationProperties.GetName(sortDirection));
 				Assert.Equal("Show installed tools and extensions first", AutomationProperties.GetName(installedFirst));
 				Assert.Equal("Clear all filters", AutomationProperties.GetName(clearFilters));
@@ -134,6 +270,7 @@ namespace UnrealToolbox.Tests
 				viewModel.SelectedSortIndex = 1;
 				viewModel.GroupInstalledFirst = false;
 
+				Assert.Equal("Sort by: Z to A", sortLabel.Text);
 				Assert.Equal(2, viewModel.SelectedStatusIndex);
 				Assert.Collection(viewModel.ActiveFilters, x => Assert.Equal("Not installed", x.Label));
 				Assert.Equal("Status", statusLabel.Text);
@@ -1235,13 +1372,14 @@ namespace UnrealToolbox.Tests
 			public bool AutoUpdate { get; set; }
 			public Task InitialRefreshCompletedTask { get; } = Task.CompletedTask;
 			public IReadOnlyList<IToolCatalogItem> Items { get; } = Array.Empty<IToolCatalogItem>();
-			public event Action? OnItemsChanged
-			{
-				add { }
-				remove { }
-			}
+			public int RequestUpdateCount { get; private set; }
+			public event Action? OnItemsChanged;
 
-			public void RequestUpdate() { }
+			public void RequestUpdate()
+			{
+				RequestUpdateCount++;
+			}
+			public void RaiseItemsChanged() => OnItemsChanged?.Invoke();
 			public void SetPinned(ToolId id, bool pinned) { }
 		}
 

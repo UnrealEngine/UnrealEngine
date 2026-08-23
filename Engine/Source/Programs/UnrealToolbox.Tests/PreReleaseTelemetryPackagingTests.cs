@@ -54,14 +54,24 @@ namespace UnrealToolbox.Tests
 		[Fact]
 		public void HordeBuildIncludesRestrictedToolboxSourcesOnlyForInternalBuilds()
 		{
-			FileInfo? buildGraph = TryFindRepositoryFile("Engine", "Source", "Programs", "Horde", "BuildHorde.xml");
-			Assert.NotNull(buildGraph);
+			FileInfo? publicBuildGraph = TryFindRepositoryFile("Engine", "Source", "Programs", "Horde", "BuildHorde.xml");
+			Assert.NotNull(publicBuildGraph);
 
-			string content = File.ReadAllText(buildGraph!.FullName);
+			string publicContent = File.ReadAllText(publicBuildGraph!.FullName);
+			Assert.Contains("<Agent Name=\"UnrealToolbox\" Type=\"Win64_Licensee\">", publicContent, StringComparison.Ordinal);
+			Assert.DoesNotContain("InternalUnrealToolboxProjectProps", publicContent, StringComparison.Ordinal);
+			Assert.DoesNotContain("InternalUnrealToolboxSourceDir", publicContent, StringComparison.Ordinal);
 
-			Assert.Contains("<Property Name=\"InternalUnrealToolboxProjectProps\" Value=\"$(InternalUnrealToolboxSourceDir)/UnrealToolbox.Restricted.props\"/>", content, StringComparison.Ordinal);
-			Assert.Contains("<Error Message=\"Missing internal Unreal Toolbox project props: $(InternalUnrealToolboxProjectProps)\" If=\"Exists('$(EpicInternalBuildMarker)') And !Exists('$(InternalUnrealToolboxProjectProps)')\"/>", content, StringComparison.Ordinal);
-			Assert.Contains("<Tag Files=\"$(InternalUnrealToolboxSourceDir)/...\" With=\"#InternalUnrealToolboxSource\" If=\"Exists('$(EpicInternalBuildMarker)')\"/>", content, StringComparison.Ordinal);
+			FileInfo? internalBuildGraph = TryFindRepositoryFile("Engine", "Restricted", "NotForLicensees", "Source", "Programs", "Horde", "BuildHorde.xml");
+			if (internalBuildGraph == null)
+			{
+				return;
+			}
+
+			string internalContent = File.ReadAllText(internalBuildGraph.FullName);
+			Assert.Contains("<Property Name=\"InternalUnrealToolboxProjectProps\" Value=\"$(InternalUnrealToolboxSourceDir)/UnrealToolbox.Restricted.props\"/>", internalContent, StringComparison.Ordinal);
+			Assert.Contains("<Error Message=\"Missing internal Unreal Toolbox project props: $(InternalUnrealToolboxProjectProps)\" If=\"!Exists('$(InternalUnrealToolboxProjectProps)')\"/>", internalContent, StringComparison.Ordinal);
+			Assert.Contains("<Tag Files=\"$(InternalUnrealToolboxSourceDir)/...\" With=\"#InternalUnrealToolboxSource\"/>", internalContent, StringComparison.Ordinal);
 		}
 
 		static FileInfo? TryFindRepositoryFile(params string[] pathParts)

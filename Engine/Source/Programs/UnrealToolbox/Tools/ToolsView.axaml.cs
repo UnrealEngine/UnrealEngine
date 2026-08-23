@@ -17,6 +17,7 @@ namespace UnrealToolbox
 		readonly ToolsWindowViewModel? _viewModel;
 		readonly ILogger<ToolsView>? _logger;
 		readonly JsonConfig<GeneralSettings>? _generalSettings;
+		Window? _ownerWindow;
 		bool _hasRequestedInitialUpdate;
 
 		public ToolsView()
@@ -26,7 +27,9 @@ namespace UnrealToolbox
 		public ToolsView(IServiceProvider serviceProvider)
 		{
 			InitializeComponent();
+			object? refreshIconContent = _refreshIcon.Content;
 			ConfigureRestrictedIcons();
+			_refreshIcon.Content = refreshIconContent;
 
 			if (serviceProvider != null)
 			{
@@ -45,12 +48,23 @@ namespace UnrealToolbox
 			}
 
 			AttachedToVisualTree += OnAttachedToVisualTree;
+			DetachedFromVisualTree += OnDetachedFromVisualTree;
 		}
 
 		partial void ConfigureRestrictedIcons();
 
 		void OnAttachedToVisualTree(object? sender, Avalonia.VisualTreeAttachmentEventArgs e)
 		{
+			if (_ownerWindow != null)
+			{
+				_ownerWindow.Deactivated -= OnOwnerWindowDeactivated;
+			}
+			_ownerWindow = TopLevel.GetTopLevel(this) as Window;
+			if (_ownerWindow != null)
+			{
+				_ownerWindow.Deactivated += OnOwnerWindowDeactivated;
+			}
+
 			// Only request an update on first attach. Re-attaching (e.g. switching back to the
 			// Tools tab) would otherwise cancel any in-flight marketplace poll via ToolCatalog's
 			// update-event watcher, producing an exception storm and a UI hitch.
@@ -58,6 +72,23 @@ namespace UnrealToolbox
 			{
 				_hasRequestedInitialUpdate = true;
 				_catalog?.RequestUpdate();
+			}
+		}
+
+		void OnDetachedFromVisualTree(object? sender, Avalonia.VisualTreeAttachmentEventArgs e)
+		{
+			if (_ownerWindow != null)
+			{
+				_ownerWindow.Deactivated -= OnOwnerWindowDeactivated;
+				_ownerWindow = null;
+			}
+		}
+
+		void OnOwnerWindowDeactivated(object? sender, EventArgs e)
+		{
+			if (DataContext is ToolsWindowViewModel viewModel)
+			{
+				viewModel.ShowSearchSuggestions = false;
 			}
 		}
 
@@ -196,9 +227,12 @@ namespace UnrealToolbox
 			}
 		}
 
-		void OnRefreshToolExtensionsClick(object? sender, RoutedEventArgs e)
+		void OnRefreshClick(object? sender, RoutedEventArgs e)
 		{
-			_viewModel?.RefreshToolExtensions();
+			if (DataContext is ToolsWindowViewModel viewModel)
+			{
+				viewModel.Refresh();
+			}
 		}
 
 		void OnExpandCollapseClick(object? sender, RoutedEventArgs e)
