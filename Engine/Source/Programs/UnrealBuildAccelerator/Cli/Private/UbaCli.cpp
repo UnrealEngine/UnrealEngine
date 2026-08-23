@@ -26,6 +26,7 @@
 #include "UbaStorageClient.h"
 #include "UbaStorageServer.h"
 #include "UbaStorageUtils.h"
+#include "UbaStructuredLog.h"
 #include "UbaVersion.h"
 
 #include "UbaAWS.h"
@@ -94,6 +95,7 @@ namespace uba
 		logger.Info(TC("   -dir=<rootdir>          The directory used to store data. Defaults to \"%s\""), DefaultRootDir);
 		logger.Info(TC("   -port=[<host>:]<port>   The ip/name and port (default: %u) of the machine we want to help"), DefaultPort);
 		logger.Info(TC("   -log                    Log all processes detouring information to file (only works with debug builds)"));
+		logger.Info(TC("   -slog=<dir>             Write events.ndjson and process output files"));
 		logger.Info(TC("   -quiet                  Does not output any logging in console except errors"));
 		logger.Info(TC("   -uniqueid               Makes sure to always create session dir with a unique name"));
 		logger.Info(TC("   -loop=<count>           Loop the commandline <count> number of times. Will exit when/if it fails"));
@@ -359,6 +361,7 @@ namespace uba
 		TString testDecrypt;
 		TString addCas;
 		TString configFile;
+		TString structuredLogDir;
 		TString symbolFile;
 		u64 symbolOffset = 0;
 
@@ -479,6 +482,14 @@ namespace uba
 				else if (name.Equals(TCV("-log")))
 				{
 					logToFile = true;
+				}
+				else if (name.Equals(TCV("-slog")))
+				{
+					if (value.IsEmpty())
+						return PrintHelp(TC("-slog needs a directory"));
+					if (!ExpandEnvironmentVariables(value, PrintHelp))
+						return false;
+					structuredLogDir = value.data;
 				}
 				else if (name.Equals(TCV("-loop")))
 				{
@@ -1425,6 +1436,16 @@ namespace uba
 
 		bool isRemote = commandType == CommandType_Remote || commandType == CommandType_Agent;
 
+		if (StringView(application).EndsWith(TCV(".yaml")))
+		{
+			useScheduler = true;
+			if (!arguments.empty())
+				return logger.Error(TC("Application arguments can not be used when application is a .yaml-file"));
+		}
+
+		if (!structuredLogDir.empty() && !useScheduler)
+			return logger.Error(TC("-slog can only be used with scheduler runs"));
+
 		auto RunSession = [&](const Function<bool(SessionServer& sessionServer)>& func)
 		{
 			NetworkServerCreateInfo nsci(logWriter);
@@ -1444,9 +1465,6 @@ namespace uba
 				networkServer.RegisterCryptoKey(crypto128Data);
 				logger.Info(TC("Using crypto key %s for connections"), crypto.c_str());
 			}
-
-			if (StringView(application).EndsWith(TCV(".yaml")))
-				useScheduler = true;
 
 			StorageServerCreateInfo storageInfo(networkServer, g_rootDir.data, logWriter);
 			storageInfo.casCapacityBytes = storageCapacity;
@@ -1838,6 +1856,8 @@ namespace uba
 			info.cacheClientCount = cacheClient ? 1 : 0;
 			info.writeToCache = populateCache;
 			info.writeTrackedInputs = true;
+			StructuredLogWriter* structuredLog = nullptr;
+			auto structuredLogGuard = MakeGuard([&]() { delete structuredLog; });
 			Scheduler scheduler(info);
 
 			//agentCount = 2;
@@ -1868,9 +1888,17 @@ namespace uba
 
 			u32 queued, activeLocal, activeRemote, outFinished;
 			scheduler.GetStats(queued, activeLocal, activeRemote, outFinished);
+			if (!queued)
+				return logger.Error(TC("Scheduler has no processes to run"));
 
-			scheduler.SetProcessFinishedCallback([&](const ProcessHandle& ph)
+			structuredLog = new StructuredLogWriter(logger, structuredLogDir.c_str(), queued);
+			if (!structuredLogDir.empty() && !structuredLog->IsOpen())
+				return false;
+
+			scheduler.SetProcessFinishedCallback([&](u32 processIndex, const ProcessHandle& ph)
 				{
+					if (structuredLog->IsOpen())
+						structuredLog->ProcessFinished(processIndex, ph);
 					auto& si = ph.GetStartInfo();
 					const tchar* desc = si.description;
 					if (ph.GetExitCode() != 0 && ph.GetExitCode() != ProcessCancelExitCode)
@@ -1906,9 +1934,12 @@ namespace uba
 						return false;
 					u64 time = GetTime() - start;
 					logger.Info(TC("Scheduler run took %s"), TimeToText(time).str);
+					bool structuredLogSuccess = structuredLogDir.empty() || structuredLog->Finish();
+					if (structuredLogSuccess && !structuredLogDir.empty())
+						logger.Info(TC("Structured log written to %s"), structuredLogDir.c_str());
 					logger.Info(TC(""));
 					sessionServer.GetServer().DisconnectClients();
-					return success;
+					return success && structuredLogSuccess;
 				};
 
 			if (commandType == CommandType_Agent)

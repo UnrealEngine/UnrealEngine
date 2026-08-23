@@ -828,7 +828,7 @@ namespace uba
 		Atomic<u32> failedProcessCount = 0;
 		Atomic<bool> stopOnErrorTriggered = false;
 
-		scheduler.SetProcessFinishedCallback([&](const ProcessHandle& handle)
+		scheduler.SetProcessFinishedCallback([&](u32, const ProcessHandle& handle)
 			{
 				auto g = MakeGuard([](){ g_processStateChanged.Set(); });
 

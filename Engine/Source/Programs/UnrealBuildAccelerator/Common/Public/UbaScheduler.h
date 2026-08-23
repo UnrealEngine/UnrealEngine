@@ -150,7 +150,7 @@ namespace uba
 		bool EnqueueFromFile(const tchar* yamlFilename, const Function<void(EnqueueProcessInfo&)>& enqueued = {}); // Enqueue actions from file. Example of format of file is at the end of this file
 		bool EnqueueFromSpecialJson(const tchar* jsonFilename, const tchar* workingDir, const tchar* description, RootsHandle rootsHandle, void* userData = nullptr);
 
-		void SetProcessFinishedCallback(const Function<void(const ProcessHandle&)>& processFinished); // Set callback
+		void SetProcessFinishedCallback(const Function<void(u32 processIndex, const ProcessHandle&)>& processFinished); // Set callback
 		void SetPredictedMemoryCallback(const Function<u64(void* userData)>& predictedMemory); // Set callback queried per process (via its userData) to obtain an up-to-date memory estimate in bytes (0 means unknown). Called from the scheduler thread while it holds internal locks, so it must return quickly and must not call back into the scheduler.
 
 		SessionServer& GetSession() { return m_session; }
@@ -230,7 +230,7 @@ namespace uba
 		bool RaceRemoteProcess();
 		bool HandleGetNextProcess(Process& process, NextProcessInfo& outNextProcess, u32 prevExitCode, BinaryReader& prevStats, u32 timeoutMs);
 		void ExitProcess(ExitProcessInfo& info, Process& process, u32 exitCode, bool fromCache, bool forReuse);
-		void SkipProcess(ProcessStartInfo2& info);
+		void SkipProcess(u32 processIndex, ProcessStartInfo2& info);
 		void UpdateStatusHitMissCount();
 		void UpdateQueueCounter();
 		void StatsActive(SchedulerStats& s, Category cat, int d, float w);
@@ -238,7 +238,7 @@ namespace uba
 		void StatsPending(SchedulerStats& s, Category cat, int d, float w);
 		void StatsRunning(SchedulerStats& s, Category cat, int d, float w);
 		void TransitionStats(ProcessEntry& entry, StatsState newState, float weight);
-		void FinishProcess(const ProcessHandle& handle);
+		void FinishProcess(u32 processIndex, const ProcessHandle& handle);
 		void CreateCacheInputsAndOutputs(Vector<u8>& outInputs, Vector<u8>& outOutputs, ProcessStartInfo2& info, Process& process);
 		void WriteTrackedInputs(const Vector<u8>& inputs, const Vector<u8>& outputs, Process& process);
 		void KillNewestLocalProcess(StringView reason);
@@ -294,7 +294,7 @@ namespace uba
 		ProcessQueue m_readyToSkip;
 		ProcessQueue m_readyToCompleteFromCache; // Cache download done but deps were still pending; fired when last dep completes
 
-		Function<void(const ProcessHandle&)> m_processFinished;
+		Function<void(u32 processIndex, const ProcessHandle&)> m_processFinished;
 		Function<u64(void* userData)> m_predictedMemoryFunc;
 
 		Event m_updateThreadWakeup;

@@ -961,7 +961,7 @@ extern "C"
 
 	void Scheduler_SetProcessFinishedCallback(uba::Scheduler* scheduler)
 	{
-		scheduler->SetProcessFinishedCallback([](const uba::ProcessHandle&)
+		scheduler->SetProcessFinishedCallback([](uba::u32, const uba::ProcessHandle&)
 			{
 			});
 	}

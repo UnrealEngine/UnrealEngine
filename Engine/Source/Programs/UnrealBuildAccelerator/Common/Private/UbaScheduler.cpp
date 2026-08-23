@@ -820,10 +820,12 @@ namespace uba
 
 	void Scheduler::SkipAllQueued()
 	{
-		Vector<ProcessStartInfo2*> skipped;
+		struct Skipped { u32 index; ProcessStartInfo2* si; };
+		Vector<Skipped> skipped;
 		SCOPED_FUTEX(m_processEntriesLock, lock);
-		for (auto& entry : m_processEntries)
+		for (u32 i=0, e=u32(m_processEntries.size()); i!=e; ++i)
 		{
+			auto& entry = m_processEntries[i];
 			if (entry.runStatus != RunStatus_QueuedForRun)
 				continue;
 
@@ -847,7 +849,7 @@ namespace uba
 			entry.cacheStatus = CacheStatus_Failed;
 			entry.runStatus = RunStatus_Skipped;
 			// UpdateDependentsNoLock(RunStatus_Skipped, firstDependent); // No need to do this, all following entries are cancelled
-			skipped.push_back(entry.info);
+			skipped.push_back({i, entry.info});
 		}
 		ClearQueue(m_readyToTestCache);
 		ClearQueue(m_readyToDownloadCache);
@@ -860,8 +862,8 @@ namespace uba
 		ClearQueue(m_readyToCompleteFromCache);
 
 		lock.Leave();
-		for (auto pi : skipped)
-			SkipProcess(*pi);
+		for (auto& pi : skipped)
+			SkipProcess(pi.index, *pi.si);
 	}
 
 	void Scheduler::SetMaxLocalProcessors(u32 maxLocalProcessors)
@@ -924,7 +926,7 @@ namespace uba
 			lock.Leave();
 			UpdateDependents(RunStatus_Skipped, firstDependent, false); // walk outside lock; per-dep re-acquire
 			ProcessLink::DeleteAll(firstDependent);
-			SkipProcess(*pi);
+			SkipProcess(index, *pi);
 			delete pi;
 			return;
 		}
@@ -989,7 +991,7 @@ namespace uba
 		return false;
 	}
 
-	void Scheduler::SetProcessFinishedCallback(const Function<void(const ProcessHandle&)>& processFinished)
+	void Scheduler::SetProcessFinishedCallback(const Function<void(u32 processIndex, const ProcessHandle&)>& processFinished)
 	{
 		m_processFinished = processFinished;
 	}
@@ -1223,7 +1225,7 @@ namespace uba
 			entry.runStatus = RunStatus_Skipped;
 			TransitionStats(entry, StatsState_None, ei.weight);
 			ProcessHandle ph(&process);
-			FinishProcess(ph);
+			FinishProcess(processIndex, ph);
 
 			entry.firstDependent = nullptr;
 			lock.Leave();
@@ -1263,7 +1265,7 @@ namespace uba
 			lock.Leave();
 			UpdateDependents(RunStatus_Skipped, firstDependent, hadCacheHit); // walk outside lock; per-dep re-acquire
 			ProcessLink::DeleteAll(firstDependent);
-			SkipProcess(*pi);
+			SkipProcess(processIndex, *pi);
 			delete pi;
 			return;
 		}
@@ -1634,7 +1636,7 @@ namespace uba
 			WriteTrackedInputs(inputs,outputs, *process);
 		}
 
-		FinishProcess(ph);
+		FinishProcess(idx, ph);
 		delete si;
 		return true;
 	}
@@ -1756,7 +1758,7 @@ namespace uba
 							lock.Leave();
 							UpdateDependents(RunStatus_Skipped, firstDependent, true); // walk outside lock; per-dep re-acquire
 							ProcessLink::DeleteAll(firstDependent);
-							SkipProcess(*info);
+							SkipProcess(entryToProcess, *info);
 							delete cacheInfo;
 							delete info;
 							++m_cacheHitCount;
@@ -1809,7 +1811,7 @@ namespace uba
 			UBA_ASSERTF(entry.runStatus == RunStatus_Skipped, TC("Expected process to be skipped: %u"), u32(entry.runStatus));
 			UBA_ASSERT(!info->cacheInfo);
 			lock.Leave();
-			SkipProcess(*info);
+			SkipProcess(entryToProcess, *info);
 		}
 
 		return true;
@@ -1892,7 +1894,7 @@ namespace uba
 
 			if (wasSkipped || m_cancelled)
 			{
-				SkipProcess(*info);
+				SkipProcess(indexToRun, *info);
 				continue;
 			}
 
@@ -2095,7 +2097,7 @@ namespace uba
 
 			if (wasSkipped)
 			{
-				SkipProcess(*newInfo);
+				SkipProcess(indexToRun, *newInfo);
 				continue;
 			}
 
@@ -2253,7 +2255,7 @@ namespace uba
 				}
 			}
 			// Need to be called after cache write in order to prevent IsEmpty from returning true
-			FinishProcess(ph);
+			FinishProcess(info.processIndex, ph);
 
 			delete si;
 		}
@@ -2261,14 +2263,14 @@ namespace uba
 		ph.m_process = nullptr;
 	}
 
-	void Scheduler::SkipProcess(ProcessStartInfo2& info)
+	void Scheduler::SkipProcess(u32 processIndex, ProcessStartInfo2& info)
 	{
 		ProcessHandle ph(new SkippedProcess(info, ProcessCancelExitCode));
 		ProcessExitedResponse exitedResponse = ProcessExitedResponse_None;
 		if (auto func = info.exitedFunc)
 			func(info.userData, ph, exitedResponse);
 		UBA_ASSERT(exitedResponse == ProcessExitedResponse_None);
-		FinishProcess(ph);
+		FinishProcess(processIndex, ph);
 		m_updateThreadWakeup.Set();
 	}
 
@@ -2319,12 +2321,12 @@ namespace uba
 		}
 	}
 
-	void Scheduler::FinishProcess(const ProcessHandle& handle)
+	void Scheduler::FinishProcess(u32 processIndex, const ProcessHandle& handle)
 	{
 		++m_finishedProcesses;
 		UpdateQueueCounter();
 		if (m_processFinished)
-			m_processFinished(handle);
+			m_processFinished(processIndex, handle);
 	}
 
 	void Scheduler::CreateCacheInputsAndOutputs(Vector<u8>& outInputs, Vector<u8>& outOutputs, ProcessStartInfo2& info, Process& process)
