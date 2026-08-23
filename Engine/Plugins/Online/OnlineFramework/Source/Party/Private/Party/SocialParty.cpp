@@ -146,6 +146,16 @@ static FAutoConsoleVariableRef CVar_GateInitOnRepDataProcessed(
 	TEXT("0 = legacy behavior, flip on receipt regardless of async asset state."),
 	ECVF_Default);
 
+// Temporary cvar to be able to rollback new behavior
+static bool bSeedRepDataOnLeaderPromotion = true;
+static FAutoConsoleVariableRef CVar_SeedRepDataOnLeaderPromotion(
+	TEXT("Party.SeedRepDataOnLeaderPromotion"),
+	bSeedRepDataOnLeaderPromotion,
+	TEXT("Whether a local player promoted to leader of a not-yet-initialized party seeds its rep data so initialization can complete\n")
+	TEXT("true = seed and re-drive initialization (default).\n")
+	TEXT("false = legacy behavior, the party stays uninitialized unless rep data arrives from elsewhere."),
+	ECVF_Default);
+
 bool USocialParty::IsJoiningDuringLoadEnabled()
 {
 	return AllowPartyJoinsDuringLoad != 0;
@@ -1024,6 +1034,11 @@ void USocialParty::HandlePartyMemberPromoted(const FUniqueNetId& LocalUserId, co
 			NewLeader->NotifyMemberPromoted();
 			if (NewLeader->IsLocalPlayer())
 			{
+				// If we were promoted and bHasReceivedRepData was false, now we can initialize the party rep data
+				if (bSeedRepDataOnLeaderPromotion && !bIsInitialized && !bHasReceivedRepData)
+				{
+					InitializePartyRepData();
+				}
 				OnLocalPlayerIsLeaderChanged(true);
 			}
 		}
@@ -1032,6 +1047,11 @@ void USocialParty::HandlePartyMemberPromoted(const FUniqueNetId& LocalUserId, co
 		RefreshPublicJoinability();
 
 		OnPartyLeaderChangedEvent.Broadcast(NewLeader);
+
+		if (bSeedRepDataOnLeaderPromotion && !bIsInitialized)
+		{
+			TryFinishInitialization();
+		}
 	}
 }
 
