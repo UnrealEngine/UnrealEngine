@@ -39,6 +39,9 @@ namespace uba
 		         typename = std::enable_if_t<!std::is_convertible_v<InputIt, const tchar*>>>
 		TString(InputIt first, InputIt last)
 		{
+			using Category = typename std::iterator_traits<InputIt>::iterator_category;
+			if constexpr (std::is_base_of_v<std::forward_iterator_tag, Category>)
+				reserve(static_cast<size_type>(std::distance(first, last)));
 			while (first != last) push_back(tchar(*first++));
 		}
 
