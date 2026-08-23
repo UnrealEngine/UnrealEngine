@@ -3,7 +3,6 @@
 #pragma once
 
 #include "Sound/SoundWaveProxyDecodeCache.h"
-#include "SoundWaveProxyDecodeCacheImpl.h"
 #include "Interfaces/IAudioFormat.h"
 #include "AudioDecompress.h"
 
