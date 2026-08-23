@@ -4,6 +4,7 @@
 
 #include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
+#include "PixelStreaming2Stats.h"
 #include "UObject/Object.h"
 
 #include "PixelStreaming2Delegates.generated.h"
@@ -139,14 +140,30 @@ public:
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FStatsChanged, FString, PlayerId, FName, StatName, float, StatValue);
 
 	/** Invoked when a pixel streaming stat has changed. */
-	UPROPERTY(BlueprintAssignable, Category = "Pixel Streaming Delegates")
+	UPROPERTY(BlueprintAssignable, Category = "Pixel Streaming Delegates", meta = (DeprecatedProperty, DeprecationMessage = "Only reports numeric stats. Use OnStatValueChanged, which reports the stat's typed value."))
 	FStatsChanged OnStatChanged;
 
 	/** Delegate type for when a pixel streaming stat has changed. */
+	UE_DEPRECATED(6.0, "Only reports numeric stats. Use OnStatValueChangedNative, which reports the stat's typed value.")
 	DECLARE_TS_MULTICAST_DELEGATE_ThreeParams(FStatChangedNative, FString /* Peer id */, FName /* Stat name */, float);
 
 	/** Invoked when a pixel streaming stat has changed. */
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FStatChangedNative OnStatChangedNative;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	/** Blueprint delegate type for when a pixel streaming stat has changed. */
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FStatValueChanged, FString, PlayerId, FName, StatName, const FInstancedStruct&, StatValue);
+
+	/** Invoked when a pixel streaming stat has changed. */
+	UPROPERTY(BlueprintAssignable, Category = "Pixel Streaming Delegates")
+	FStatValueChanged OnStatValueChanged;
+
+	/** Delegate type for when a pixel streaming stat has changed. */
+	DECLARE_TS_MULTICAST_DELEGATE_ThreeParams(FStatValueChangedNative, FString /* Peer id */, FName /* Stat name */, UE::PixelStreaming2::FStatVariant /* Stat variant */);
+
+	/** Invoked when a pixel streaming stat has changed. */
+	FStatValueChangedNative OnStatValueChangedNative;
 
 	/** Blueprint delegate type for when the GPU ran out of available hardware encoders and fell back to software encoders. */
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE(FFallbackToSoftwareEncoding);
