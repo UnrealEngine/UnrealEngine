@@ -17,7 +17,7 @@ namespace UE::CsvProfilerToolset::Private
 
 	// Resolves a virtual content path to a filesystem path. '/Saved/' has no real package mount, so it
 	// is mapped by hand; every other mount goes through the engine. Returns false for an unmapped path.
-	// Mirrors the AssetTools read_file/write_file and DataFetchToolset download tools so every
+	// Mirrors the AssetTools read_file/edit_file and DataFetchToolset download tools so every
 	// file-taking toolset shares one path scheme.
 	bool ResolveVirtualContentPath(const FString& VirtualPath, FString& OutFilename)
 	{
