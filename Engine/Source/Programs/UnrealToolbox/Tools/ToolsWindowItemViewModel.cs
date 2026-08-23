@@ -476,7 +476,7 @@ namespace UnrealToolbox
 
 			Initials = ComputeInitials(Name);
 			UpdateIconImage(current, _item.MarketplaceIcon);
-			AvatarBackground = current == null && _item.MarketplaceIcon != null && IconImage != null
+			AvatarBackground = IconImage != null
 				? CreateBrush(s_transparentColor)
 				: ComputeAvatarColor(Name);
 

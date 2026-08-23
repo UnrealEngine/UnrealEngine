@@ -10,17 +10,66 @@ using Microsoft.Extensions.Logging;
 
 namespace UnrealToolbox
 {
-	class SourceOptionItem
+	partial class SourceOptionItem : ObservableObject
 	{
 		public string Label { get; }
 		public IBrush? Brush { get; }
 		public bool ShowBadge { get; }
+		public event Action<SourceOptionItem>? SelectionChanged;
 
-		public SourceOptionItem(string label, IBrush? brush)
+		[ObservableProperty]
+		bool _isSelected;
+
+		public SourceOptionItem(string label, IBrush? brush, bool isSelected = false)
 		{
 			Label = label;
 			Brush = brush;
 			ShowBadge = brush != null;
+			_isSelected = isSelected;
+		}
+
+		partial void OnIsSelectedChanged(bool value)
+		{
+			SelectionChanged?.Invoke(this);
+		}
+	}
+
+	class ToolSearchSuggestion
+	{
+		public string Label { get; }
+		public string Category { get; }
+		public string Detail { get; }
+		public bool IsToolExtension { get; }
+		public Bitmap? HostIconImage { get; }
+		public ToolsWindowItemViewModel? ToolItem { get; }
+		public ToolExtensionItemViewModel? ExtensionItem { get; }
+		public bool ShowDetailText => !IsToolExtension;
+		public bool ShowHostIcon => IsToolExtension && HostIconImage != null;
+		public bool ShowFallbackHostIcon => IsToolExtension && HostIconImage == null;
+
+		public ToolSearchSuggestion(string label, string category, string detail, bool isToolExtension, Bitmap? hostIconImage = null, ToolsWindowItemViewModel? toolItem = null, ToolExtensionItemViewModel? extensionItem = null)
+		{
+			Label = label;
+			Category = category;
+			Detail = detail;
+			IsToolExtension = isToolExtension;
+			HostIconImage = hostIconImage;
+			ToolItem = toolItem;
+			ExtensionItem = extensionItem;
+		}
+	}
+
+	class ActiveToolFilter
+	{
+		public string Label { get; }
+		public string Kind { get; }
+		public string Value { get; }
+
+		public ActiveToolFilter(string label, string kind, string value)
+		{
+			Label = label;
+			Kind = kind;
+			Value = value;
 		}
 	}
 
@@ -102,6 +151,7 @@ namespace UnrealToolbox
 		bool _hasCompletedInitialRefresh = true;
 		bool _hasCompletedInitialToolExtensionRefresh = true;
 		bool _toolExtensionStateRefreshQueued;
+		bool _isUpdatingSourceFilters;
 		bool _isUpdatingToolExtensionHostFilters;
 		bool _disposed;
 
@@ -110,12 +160,34 @@ namespace UnrealToolbox
 		public ObservableCollection<SourceOptionItem> SourceOptions { get; } = new ObservableCollection<SourceOptionItem>();
 		public ObservableCollection<ToolExtensionItemViewModel> FilteredToolExtensions { get; } = new ObservableCollection<ToolExtensionItemViewModel>();
 		public ObservableCollection<ToolExtensionHostFilterItem> ToolExtensionHostFilters { get; } = new ObservableCollection<ToolExtensionHostFilterItem>();
+		public ObservableCollection<ToolSearchSuggestion> SearchSuggestions { get; } = new ObservableCollection<ToolSearchSuggestion>();
+		public ObservableCollection<ActiveToolFilter> ActiveFilters { get; } = new ObservableCollection<ActiveToolFilter>();
+		public bool HasSearchText => !String.IsNullOrWhiteSpace(SearchText);
+		public int SelectedSourceCount => SourceOptions.Skip(1).Count(option => option.IsSelected);
+		public bool HasSelectedSources => SelectedSourceCount > 0;
+		public IReadOnlyList<string> StatusOptions { get; } = new[] { "All", "Installed", "Not installed" };
+		public IReadOnlyList<string> SortOptions { get; } = new[] { "A to Z", "Z to A" };
 
 		[ObservableProperty]
 		string _searchText = String.Empty;
 
 		[ObservableProperty]
+		bool _showSearchSuggestions;
+
+		[ObservableProperty]
+		bool _hasActiveFilters;
+
+		[ObservableProperty]
 		bool _showInstalledOnly;
+
+		[ObservableProperty]
+		int _selectedStatusIndex;
+
+		[ObservableProperty]
+		int _selectedSortIndex;
+
+		[ObservableProperty]
+		bool _groupInstalledFirst = true;
 
 		[ObservableProperty]
 		int _toolExtensionCount;
@@ -155,6 +227,13 @@ namespace UnrealToolbox
 
 		partial void OnIsGridViewChanged(bool value)
 		{
+			bool previousValue = _settings?.Current.IsGridView ?? false;
+			if (!TryPersistDisplaySettings("view"))
+			{
+				_isGridView = previousValue;
+				OnPropertyChanged(nameof(IsGridView));
+				value = previousValue;
+			}
 			IsListView = !value;
 		}
 
@@ -181,6 +260,18 @@ namespace UnrealToolbox
 			_telemetryEventBuilder = telemetryEventBuilder;
 			_showInstallDialog = showInstallDialog;
 			_showInstalledOnly = settings?.Current.ShowInstalledOnly ?? false;
+			int savedStatusIndex = settings?.Current.SelectedStatusIndex ?? 0;
+			_selectedStatusIndex = savedStatusIndex >= 0 && savedStatusIndex < StatusOptions.Count ? savedStatusIndex : 0;
+			if (_showInstalledOnly)
+			{
+				_selectedStatusIndex = 1;
+			}
+			_showInstalledOnly = _selectedStatusIndex == 1;
+			int savedSortIndex = settings?.Current.SelectedSortIndex ?? 0;
+			_selectedSortIndex = savedSortIndex >= 0 && savedSortIndex < SortOptions.Count ? savedSortIndex : 0;
+			_groupInstalledFirst = settings?.Current.GroupInstalledFirst ?? true;
+			_isGridView = settings?.Current.IsGridView ?? false;
+			_isListView = !_isGridView;
 			UpdateViewModeState();
 			if (_catalog != null)
 			{
@@ -201,30 +292,96 @@ namespace UnrealToolbox
 				_toolExtensionCatalog.OnItemsChanged += OnToolExtensionCatalogItemsChanged;
 			}
 			RefreshItems();
+			UpdateActiveFilters();
 		}
 
 		partial void OnSearchTextChanged(string value)
 		{
+			OnPropertyChanged(nameof(HasSearchText));
 			ApplyFilter();
+			UpdateSearchSuggestions();
 		}
 
 		partial void OnShowInstalledOnlyChanged(bool value)
 		{
-			if (_settings != null)
+			bool previousValue = _settings?.Current.ShowInstalledOnly ?? false;
+			int previousStatusIndex = _selectedStatusIndex;
+			_selectedStatusIndex = value ? 1 : 0;
+			OnPropertyChanged(nameof(SelectedStatusIndex));
+			if (!TryPersistDisplaySettings("Installed filter"))
 			{
-				bool previousValue = _settings.Current.ShowInstalledOnly;
-				try
-				{
-					_settings.UpdateSettings(new ToolsSettings { ShowInstalledOnly = value });
-				}
-				catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
-				{
-					_logger?.LogWarning(ex, "Unable to persist the Installed filter setting. Restoring the previous value.");
-					_showInstalledOnly = previousValue;
-					OnPropertyChanged(nameof(ShowInstalledOnly));
-				}
+				_showInstalledOnly = previousValue;
+				OnPropertyChanged(nameof(ShowInstalledOnly));
+				_selectedStatusIndex = previousStatusIndex;
+				OnPropertyChanged(nameof(SelectedStatusIndex));
+			}
+			UpdateActiveFilters();
+			ApplyFilter();
+		}
+
+		partial void OnSelectedStatusIndexChanged(int value)
+		{
+			int previousValue = _settings?.Current.SelectedStatusIndex ?? (_showInstalledOnly ? 1 : 0);
+			bool previousInstalledOnly = _showInstalledOnly;
+			_showInstalledOnly = value == 1;
+			OnPropertyChanged(nameof(ShowInstalledOnly));
+			if (value < 0 || value >= StatusOptions.Count || !TryPersistDisplaySettings("status"))
+			{
+				_selectedStatusIndex = previousValue >= 0 && previousValue < StatusOptions.Count ? previousValue : 0;
+				OnPropertyChanged(nameof(SelectedStatusIndex));
+				_showInstalledOnly = previousInstalledOnly;
+				OnPropertyChanged(nameof(ShowInstalledOnly));
+			}
+			UpdateActiveFilters();
+			ApplyFilter();
+		}
+
+		partial void OnSelectedSortIndexChanged(int value)
+		{
+			int previousValue = _settings?.Current.SelectedSortIndex ?? 0;
+			if (value < 0 || value >= SortOptions.Count || !TryPersistDisplaySettings("sort"))
+			{
+				_selectedSortIndex = previousValue >= 0 && previousValue < SortOptions.Count ? previousValue : 0;
+				OnPropertyChanged(nameof(SelectedSortIndex));
 			}
 			ApplyFilter();
+		}
+
+		partial void OnGroupInstalledFirstChanged(bool value)
+		{
+			bool previousValue = _settings?.Current.GroupInstalledFirst ?? true;
+			if (!TryPersistDisplaySettings("Installed first"))
+			{
+				_groupInstalledFirst = previousValue;
+				OnPropertyChanged(nameof(GroupInstalledFirst));
+			}
+			ApplyFilter();
+		}
+
+		bool TryPersistDisplaySettings(string settingName)
+		{
+			if (_settings == null)
+			{
+				return true;
+			}
+
+			try
+			{
+				_settings.UpdateSettings(new ToolsSettings
+				{
+					ShowInstalledOnly = ShowInstalledOnly,
+					SelectedStatusIndex = SelectedStatusIndex,
+					SelectedSortIndex = SelectedSortIndex,
+					GroupInstalledFirst = GroupInstalledFirst,
+					IsGridView = IsGridView,
+				});
+				return true;
+			}
+			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+			{
+				_logger?.LogWarning(ex, "Unable to persist the {SettingName} setting. Restoring the previous value.", settingName);
+				return false;
+			}
 		}
 
 		partial void OnShowToolExtensionsChanged(bool value)
@@ -234,12 +391,120 @@ namespace UnrealToolbox
 				ClearSelectedToolExtensionHostFilters();
 			}
 			UpdateViewModeState();
+			UpdateActiveFilters();
 			ApplyFilter();
 		}
 
 		partial void OnSelectedSourceIndexChanged(int value)
 		{
+			if (_isUpdatingSourceFilters)
+			{
+				return;
+			}
+
+			_isUpdatingSourceFilters = true;
+			try
+			{
+				for (int idx = 0; idx < SourceOptions.Count; idx++)
+				{
+					SourceOptions[idx].IsSelected = idx == value;
+				}
+			}
+			finally
+			{
+				_isUpdatingSourceFilters = false;
+			}
+			NotifySourceSelectionChanged();
+			UpdateActiveFilters();
 			ApplyFilter();
+		}
+
+		public void ClearFilters()
+		{
+			SelectedStatusIndex = 0;
+			SelectedSourceIndex = 0;
+			if (ShowToolExtensions)
+			{
+				ShowToolExtensions = false;
+			}
+			else
+			{
+				ClearSelectedToolExtensionHostFilters();
+			}
+			UpdateActiveFilters();
+			ApplyFilter();
+		}
+
+		public void RemoveFilter(ActiveToolFilter filter)
+		{
+			if (filter.Kind == "Status")
+			{
+				SelectedStatusIndex = 0;
+			}
+			else if (filter.Kind == "Source")
+			{
+				if (Int32.TryParse(filter.Value, out int sourceIndex) && sourceIndex > 0 && sourceIndex < SourceOptions.Count)
+				{
+					SourceOptions[sourceIndex].IsSelected = false;
+				}
+			}
+			else if (filter.Kind == "Host")
+			{
+				ToolExtensionHostFilterItem? hostFilter = ToolExtensionHostFilters.FirstOrDefault(x => String.Equals(x.Host, filter.Value, StringComparison.OrdinalIgnoreCase));
+				if (hostFilter != null)
+				{
+					hostFilter.IsSelected = false;
+				}
+			}
+		}
+
+		public void ApplySearchSuggestion(ToolSearchSuggestion suggestion)
+		{
+			if (ShowToolExtensions != suggestion.IsToolExtension)
+			{
+				ShowToolExtensions = suggestion.IsToolExtension;
+			}
+			if (suggestion.ToolItem is ToolsWindowItemViewModel toolItem)
+			{
+				bool isInstalled = MatchesInstalledFilter(toolItem);
+				if (SelectedStatusIndex != 0 && isInstalled != (SelectedStatusIndex == 1))
+				{
+					SelectedStatusIndex = isInstalled ? 1 : 2;
+				}
+				if (!MatchesSource(toolItem.Item))
+				{
+					ToolSourceInfo? source = toolItem.Item.Source;
+					int sourceIndex = source == null ? 0 : _sourceFilters.FindIndex(filter => filter.Kind == source.Kind
+						&& (filter.Detail == null || String.Equals(filter.Detail, source.Detail, StringComparison.OrdinalIgnoreCase)));
+					if (sourceIndex > 0 && sourceIndex < SourceOptions.Count)
+					{
+						SourceOptions[sourceIndex].IsSelected = true;
+					}
+					else
+					{
+						SelectedSourceIndex = 0;
+					}
+				}
+			}
+			else if (suggestion.ExtensionItem is ToolExtensionItemViewModel extensionItem)
+			{
+				if (!MatchesToolExtensionInstalledMode(extensionItem))
+				{
+					SelectedStatusIndex = extensionItem.MatchesInstalledFilter ? 1 : 2;
+				}
+				ToolExtensionHostFilterItem? hostFilter = ToolExtensionHostFilters.FirstOrDefault(x => String.Equals(x.Host, extensionItem.HostKey, StringComparison.OrdinalIgnoreCase));
+				if (hostFilter != null)
+				{
+					hostFilter.IsSelected = true;
+				}
+				else if (!MatchesToolExtensionHost(extensionItem))
+				{
+					ClearSelectedToolExtensionHostFilters();
+					UpdateActiveFilters();
+					ApplyFilter();
+				}
+			}
+			ShowSearchSuggestions = false;
 		}
 
 		public void SelectSourceFilter(ToolSourceKind kind)
@@ -267,6 +532,10 @@ namespace UnrealToolbox
 		public void Dispose()
 		{
 			_disposed = true;
+			foreach (SourceOptionItem option in SourceOptions)
+			{
+				option.SelectionChanged -= OnSourceOptionSelectionChanged;
+			}
 			DisposeToolExtensionHostFilters();
 			DisposeToolExtensionRows();
 			foreach (ToolsWindowItemViewModel item in _items.Values)
@@ -347,6 +616,7 @@ namespace UnrealToolbox
 			RebuildToolExtensionRows();
 			RebuildToolExtensionHostFilters();
 			ApplyFilter();
+			UpdateSearchSuggestions();
 		}
 
 		void OnItemSourceMayHaveChanged()
@@ -355,6 +625,7 @@ namespace UnrealToolbox
 			RebuildSourceOptions();
 			RebuildToolExtensionHostFilters();
 			ApplyFilter();
+			UpdateSearchSuggestions();
 		}
 
 		void OnToolExtensionCatalogItemsChanged()
@@ -378,6 +649,7 @@ namespace UnrealToolbox
 			RebuildToolExtensionRows();
 			RebuildToolExtensionHostFilters();
 			ApplyFilter();
+			UpdateSearchSuggestions();
 		}
 
 		void RebuildToolExtensionRows()
@@ -462,10 +734,11 @@ namespace UnrealToolbox
 				return;
 			}
 
-			// Remember current selection label so we can restore it after rebuild
-			string? previousLabel = (SelectedSourceIndex >= 0 && SelectedSourceIndex < _sourceFilters.Count)
-				? _sourceFilters[SelectedSourceIndex].Label
-				: null;
+			List<SourceFilterEntry> selectedSources = SourceOptions
+				.Select((option, index) => (option, index))
+				.Where(entry => entry.index > 0 && entry.option.IsSelected)
+				.Select(entry => _sourceFilters[entry.index])
+				.ToList();
 
 			bool hasHorde = false;
 			SortedSet<string> githubDetails = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -496,52 +769,112 @@ namespace UnrealToolbox
 				}
 			}
 
-			_sourceFilters.Clear();
-			SourceOptions.Clear();
-
-			_sourceFilters.Add(new SourceFilterEntry(AllSourcesLabel, null, null, null));
-			SourceOptions.Add(new SourceOptionItem(AllSourcesLabel, null));
-
-			if (hasHorde)
+			_isUpdatingSourceFilters = true;
+			try
 			{
-				_sourceFilters.Add(new SourceFilterEntry("Horde", ToolSourceKind.Horde, null, s_hordeSourceBrush));
-				SourceOptions.Add(new SourceOptionItem("Horde", s_hordeSourceBrush));
-			}
-
-			foreach (string detail in githubDetails)
-			{
-				_sourceFilters.Add(new SourceFilterEntry(detail, ToolSourceKind.GitHub, detail, s_githubSourceBrush));
-				SourceOptions.Add(new SourceOptionItem(detail, s_githubSourceBrush));
-			}
-
-			if (ugsDetails.Count > 0)
-			{
-				_sourceFilters.Add(new SourceFilterEntry("UnrealGameSync", ToolSourceKind.UnrealGameSync, null, s_ugsSourceBrush));
-				SourceOptions.Add(new SourceOptionItem("UnrealGameSync", s_ugsSourceBrush));
-			}
-
-			foreach (string detail in externalDetails)
-			{
-				_sourceFilters.Add(new SourceFilterEntry(detail, ToolSourceKind.External, detail, s_externalSourceBrush));
-				SourceOptions.Add(new SourceOptionItem(detail, s_externalSourceBrush));
-			}
-
-			UpdateFilterVisibility();
-
-			// Restore previous selection if it still exists
-			int restoredIndex = 0;
-			if (previousLabel != null)
-			{
-				for (int idx = 0; idx < _sourceFilters.Count; idx++)
+				foreach (SourceOptionItem option in SourceOptions)
 				{
-					if (String.Equals(_sourceFilters[idx].Label, previousLabel, StringComparison.Ordinal))
+					option.SelectionChanged -= OnSourceOptionSelectionChanged;
+				}
+				_sourceFilters.Clear();
+				SourceOptions.Clear();
+
+				AddSourceOption(AllSourcesLabel, null, null, null, false);
+
+				if (hasHorde)
+				{
+					AddSourceOption("Horde", ToolSourceKind.Horde, null, s_hordeSourceBrush, selectedSources.Any(source => source.Kind == ToolSourceKind.Horde));
+				}
+
+				foreach (string detail in githubDetails)
+				{
+					AddSourceOption(detail, ToolSourceKind.GitHub, detail, s_githubSourceBrush,
+						selectedSources.Any(source => source.Kind == ToolSourceKind.GitHub && String.Equals(source.Detail, detail, StringComparison.OrdinalIgnoreCase)));
+				}
+
+				if (ugsDetails.Count > 0)
+				{
+					AddSourceOption("UnrealGameSync", ToolSourceKind.UnrealGameSync, null, s_ugsSourceBrush,
+						selectedSources.Any(source => source.Kind == ToolSourceKind.UnrealGameSync));
+				}
+
+				foreach (string detail in externalDetails)
+				{
+					AddSourceOption(detail, ToolSourceKind.External, detail, s_externalSourceBrush,
+						selectedSources.Any(source => source.Kind == ToolSourceKind.External && String.Equals(source.Detail, detail, StringComparison.OrdinalIgnoreCase)));
+				}
+
+				int restoredIndex = SourceOptions.ToList().FindIndex(option => option.IsSelected);
+				SourceOptions[0].IsSelected = restoredIndex < 0;
+				SelectedSourceIndex = restoredIndex > 0 ? restoredIndex : 0;
+			}
+			finally
+			{
+				_isUpdatingSourceFilters = false;
+			}
+			NotifySourceSelectionChanged();
+			UpdateFilterVisibility();
+			UpdateActiveFilters();
+		}
+
+		void AddSourceOption(string label, ToolSourceKind? kind, string? detail, IBrush? brush, bool isSelected)
+		{
+			_sourceFilters.Add(new SourceFilterEntry(label, kind, detail, brush));
+			SourceOptionItem option = new SourceOptionItem(label, brush, isSelected);
+			option.SelectionChanged += OnSourceOptionSelectionChanged;
+			SourceOptions.Add(option);
+		}
+
+		void OnSourceOptionSelectionChanged(SourceOptionItem changedOption)
+		{
+			if (_isUpdatingSourceFilters || SourceOptions.Count == 0)
+			{
+				return;
+			}
+
+			_isUpdatingSourceFilters = true;
+			try
+			{
+				if (ReferenceEquals(changedOption, SourceOptions[0]))
+				{
+					if (changedOption.IsSelected)
 					{
-						restoredIndex = idx;
+						for (int idx = 1; idx < SourceOptions.Count; idx++)
+						{
+							SourceOptions[idx].IsSelected = false;
+						}
+					}
+					else if (!SourceOptions.Skip(1).Any(option => option.IsSelected))
+					{
+						changedOption.IsSelected = true;
+					}
+				}
+
+				int firstSelectedIndex = 0;
+				for (int idx = 1; idx < SourceOptions.Count; idx++)
+				{
+					if (SourceOptions[idx].IsSelected)
+					{
+						firstSelectedIndex = idx;
 						break;
 					}
 				}
+				SourceOptions[0].IsSelected = firstSelectedIndex == 0;
+				SelectedSourceIndex = firstSelectedIndex;
 			}
-			SelectedSourceIndex = restoredIndex;
+			finally
+			{
+				_isUpdatingSourceFilters = false;
+			}
+			NotifySourceSelectionChanged();
+			UpdateActiveFilters();
+			ApplyFilter();
+		}
+
+		void NotifySourceSelectionChanged()
+		{
+			OnPropertyChanged(nameof(SelectedSourceCount));
+			OnPropertyChanged(nameof(HasSelectedSources));
 		}
 
 		void RebuildToolExtensionHostFilters()
@@ -600,6 +933,68 @@ namespace UnrealToolbox
 			{
 				ApplyFilter();
 			}
+			UpdateActiveFilters();
+		}
+
+		void UpdateActiveFilters()
+		{
+			ActiveFilters.Clear();
+			if (SelectedStatusIndex == 1)
+			{
+				ActiveFilters.Add(new ActiveToolFilter("Installed", "Status", "1"));
+			}
+			else if (SelectedStatusIndex == 2)
+			{
+				ActiveFilters.Add(new ActiveToolFilter("Not installed", "Status", "2"));
+			}
+			if (ShowToolList)
+			{
+				for (int idx = 1; idx < SourceOptions.Count; idx++)
+				{
+					if (SourceOptions[idx].IsSelected)
+					{
+						ActiveFilters.Add(new ActiveToolFilter(SourceOptions[idx].Label, "Source", idx.ToString()));
+					}
+				}
+			}
+			if (ShowToolExtensions)
+			{
+				foreach (ToolExtensionHostFilterItem host in ToolExtensionHostFilters.Where(x => x.IsSelected))
+				{
+					ActiveFilters.Add(new ActiveToolFilter(host.Label, "Host", host.Host));
+				}
+			}
+			HasActiveFilters = ActiveFilters.Count > 0;
+		}
+
+		void UpdateSearchSuggestions()
+		{
+			SearchSuggestions.Clear();
+			string search = SearchText.Trim();
+			if (search.Length < 2)
+			{
+				ShowSearchSuggestions = false;
+				return;
+			}
+
+			foreach (ToolsWindowItemViewModel item in _items.Values
+				.Where(x => x.Name.Contains(search, StringComparison.OrdinalIgnoreCase))
+				.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
+				.Take(4))
+			{
+				string detail = MatchesInstalledFilter(item) ? "Installed" : "Not installed";
+				SearchSuggestions.Add(new ToolSearchSuggestion(item.Name, "TOOLS", detail, false, toolItem: item));
+			}
+
+			foreach (ToolExtensionItemViewModel item in _toolExtensionRows.Values
+				.Where(x => x.ExtensionName.Contains(search, StringComparison.OrdinalIgnoreCase)
+					|| x.Keywords.Any(keyword => keyword.Contains(search, StringComparison.OrdinalIgnoreCase)))
+				.OrderBy(x => x.ExtensionName, StringComparer.OrdinalIgnoreCase)
+				.Take(4))
+			{
+				SearchSuggestions.Add(new ToolSearchSuggestion(item.ExtensionName, "EXTENSIONS", item.HostLabel, true, item.HostIconImage, extensionItem: item));
+			}
+			ShowSearchSuggestions = SearchSuggestions.Count > 0;
 		}
 
 		void ClearSelectedToolExtensionHostFilters()
@@ -670,7 +1065,7 @@ namespace UnrealToolbox
 					return groupCompare;
 				}
 
-				int nameCompare = StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name);
+				int nameCompare = CompareDisplayNames(a.Name, b.Name);
 				if (nameCompare != 0)
 				{
 					return nameCompare;
@@ -686,13 +1081,16 @@ namespace UnrealToolbox
 
 			matchedToolExtensions.Sort((a, b) =>
 			{
-				int installedCompare = b.MatchesInstalledFilter.CompareTo(a.MatchesInstalledFilter);
-				if (installedCompare != 0)
+				if (GroupInstalledFirst && SelectedStatusIndex == 0)
 				{
-					return installedCompare;
+					int installedCompare = b.MatchesInstalledFilter.CompareTo(a.MatchesInstalledFilter);
+					if (installedCompare != 0)
+					{
+						return installedCompare;
+					}
 				}
 
-				int nameCompare = StringComparer.OrdinalIgnoreCase.Compare(a.ExtensionName, b.ExtensionName);
+				int nameCompare = CompareDisplayNames(a.ExtensionName, b.ExtensionName);
 				if (nameCompare != 0)
 				{
 					return nameCompare;
@@ -870,26 +1268,22 @@ namespace UnrealToolbox
 
 		bool MatchesSource(IToolCatalogItem item)
 		{
-			if (SelectedSourceIndex <= 0 || SelectedSourceIndex >= _sourceFilters.Count)
-			{
-				return true;
-			}
-
-			SourceFilterEntry filter = _sourceFilters[SelectedSourceIndex];
 			ToolSourceInfo? source = item.Source;
-			if (source == null)
+			bool hasSelectedSource = false;
+			for (int idx = 1; idx < SourceOptions.Count && idx < _sourceFilters.Count; idx++)
 			{
-				return false;
+				if (SourceOptions[idx].IsSelected)
+				{
+					hasSelectedSource = true;
+					SourceFilterEntry filter = _sourceFilters[idx];
+					if (source != null && source.Kind == filter.Kind
+						&& (filter.Detail == null || String.Equals(source.Detail, filter.Detail, StringComparison.OrdinalIgnoreCase)))
+					{
+						return true;
+					}
+				}
 			}
-			if (source.Kind != filter.Kind)
-			{
-				return false;
-			}
-			if (filter.Detail != null && !String.Equals(source.Detail, filter.Detail, StringComparison.OrdinalIgnoreCase))
-			{
-				return false;
-			}
-			return true;
+			return !hasSelectedSource;
 		}
 
 		bool MatchesToolExtensionHost(ToolExtensionItemViewModel item)
@@ -910,7 +1304,7 @@ namespace UnrealToolbox
 		}
 
 		bool MatchesToolExtensionInstalledMode(ToolExtensionItemViewModel item)
-			=> !ShowInstalledOnly || item.MatchesInstalledFilter;
+			=> SelectedStatusIndex == 0 || item.MatchesInstalledFilter == (SelectedStatusIndex == 1);
 
 		static bool MatchesInstalledFilter(ToolsWindowItemViewModel item)
 		{
@@ -924,12 +1318,23 @@ namespace UnrealToolbox
 			{
 				return isInstalled;
 			}
+			if (SelectedStatusIndex == 2)
+			{
+				return !isInstalled;
+			}
 			return _hasCompletedInitialRefresh || !isInstalled || item.Item.Current != null;
+		}
+
+		int CompareDisplayNames(string first, string second)
+		{
+			return SelectedSortIndex == 1
+				? StringComparer.OrdinalIgnoreCase.Compare(second, first)
+				: StringComparer.OrdinalIgnoreCase.Compare(first, second);
 		}
 
 		int GetSortGroup(ToolsWindowItemViewModel item)
 		{
-			if (ShowInstalledOnly)
+			if (SelectedStatusIndex != 0 || !GroupInstalledFirst)
 			{
 				return 0;
 			}

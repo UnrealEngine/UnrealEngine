@@ -9,18 +9,27 @@
 			x:DataType="local:ToolsWindowViewModel"
 			Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
 
+	<UserControl.Resources>
+		<SolidColorBrush x:Key="ToolsToolbarBackgroundBrush" Color="#272727"/>
+		<SolidColorBrush x:Key="ToolsToolbarHoverBackgroundBrush" Color="#303030"/>
+		<SolidColorBrush x:Key="ToolsResultsBackgroundBrush" Color="#101014"/>
+		<DataTemplate x:Key="ExtensionFallbackIconTemplate">
+			<ui:FASymbolIcon Symbol="Library" FontSize="22" Opacity="0.7" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+		</DataTemplate>
+	</UserControl.Resources>
+
 	<UserControl.Styles>
 		<StyleInclude Source="/Styles.axaml"/>
 
 		<Style Selector="Border.ToolCard">
-			<Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
+			<Setter Property="Background" Value="{StaticResource ToolsToolbarBackgroundBrush}"/>
 			<Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
 			<Setter Property="BorderThickness" Value="1"/>
 			<Setter Property="CornerRadius" Value="6"/>
 			<Setter Property="Padding" Value="12 10"/>
 		</Style>
 		<Style Selector="Border.ToolCard:pointerover">
-			<Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorSecondaryBrush}"/>
+			<Setter Property="Background" Value="{StaticResource ToolsToolbarHoverBackgroundBrush}"/>
 		</Style>
 		<Style Selector="Border.ListCard">
 			<Setter Property="MinHeight" Value="76"/>
@@ -41,7 +50,7 @@
 
 		<!-- Profile tile in grid view - same size as regular tool tiles -->
 		<Style Selector="Border.ProfileTileGrid">
-			<Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
+			<Setter Property="Background" Value="{StaticResource ToolsToolbarBackgroundBrush}"/>
 			<Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
 			<Setter Property="BorderThickness" Value="1"/>
 			<Setter Property="CornerRadius" Value="6"/>
@@ -51,7 +60,7 @@
 			<Setter Property="Margin" Value="4"/>
 		</Style>
 		<Style Selector="Border.ProfileTileGrid:pointerover">
-			<Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorSecondaryBrush}"/>
+			<Setter Property="Background" Value="{StaticResource ToolsToolbarHoverBackgroundBrush}"/>
 		</Style>
 
 		<!-- List view profile container (vertical) -->
@@ -75,7 +84,7 @@
 			<Setter Property="IsHitTestVisible" Value="True"/>
 		</Style>
 		<Style Selector="Border.ToolTile">
-			<Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
+			<Setter Property="Background" Value="{StaticResource ToolsToolbarBackgroundBrush}"/>
 			<Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
 			<Setter Property="BorderThickness" Value="1"/>
 			<Setter Property="CornerRadius" Value="6"/>
@@ -85,7 +94,7 @@
 			<Setter Property="Margin" Value="4"/>
 		</Style>
 		<Style Selector="Border.ToolTile:pointerover">
-			<Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorSecondaryBrush}"/>
+			<Setter Property="Background" Value="{StaticResource ToolsToolbarHoverBackgroundBrush}"/>
 		</Style>
 
 		<Style Selector="Border.Avatar">
@@ -155,6 +164,16 @@
 		<Style Selector="Button.ActionIconButton.UninstallActionButton">
 			<Setter Property="CornerRadius" Value="6"/>
 		</Style>
+		<Style Selector="Button.ToolbarSurfaceButton /template/ ContentPresenter">
+			<Setter Property="Background" Value="{StaticResource ToolsToolbarBackgroundBrush}"/>
+			<Setter Property="Transitions" Value="{x:Null}"/>
+		</Style>
+		<Style Selector="Button.ToolbarSurfaceButton:pointerover /template/ ContentPresenter">
+			<Setter Property="Background" Value="{StaticResource ToolsToolbarHoverBackgroundBrush}"/>
+		</Style>
+		<Style Selector="ComboBox.FixedLabelFilter /template/ ContentPresenter">
+			<Setter Property="Opacity" Value="0"/>
+		</Style>
 
 		<Style Selector="Border.ProfileRow">
 			<Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorSecondaryBrush}"/>
@@ -217,96 +236,201 @@
 		</Style>
 	</UserControl.Styles>
 
-	<Grid Margin="20" RowDefinitions="Auto,*,Auto" ClipToBounds="True">
+	<Grid Margin="20" RowDefinitions="Auto,*" ClipToBounds="True">
 		<!-- Search and view controls -->
-		<Grid Grid.Row="0" ColumnDefinitions="*,Auto">
-			<TextBox x:Name="_searchBox" Grid.Column="0" MinWidth="0" PlaceholderText="Search tools..." Text="{Binding SearchText}" Margin="0 0 8 0"/>
+		<Grid Grid.Row="0" RowDefinitions="Auto,Auto,Auto">
+			<TextBox x:Name="_searchBox" Grid.Row="0" MinHeight="40" CornerRadius="20" VerticalContentAlignment="Center"
+				Background="{StaticResource ToolsToolbarBackgroundBrush}"
+				PlaceholderText="Search tools and extensions..." Text="{Binding SearchText}"
+				AutomationProperties.Name="Search tools and extensions">
+				<TextBox.InnerLeftContent>
+					<ContentControl x:Name="_searchIcon" Width="18" Height="18" Margin="12 0 4 0" VerticalAlignment="Center">
+						<Path Stroke="{DynamicResource TextFillColorSecondaryBrush}" StrokeThickness="1.6"
+							Data="M11 11a6 6 0 1 0-1.5 1.5l5 5"/>
+					</ContentControl>
+				</TextBox.InnerLeftContent>
+				<TextBox.InnerRightContent>
+					<Button x:Name="_clearSearch" Width="28" Height="28" Padding="0" Margin="0 0 6 0"
+						Content="×" FontSize="16" Background="Transparent" BorderThickness="0" CornerRadius="14"
+						IsVisible="{Binding HasSearchText}" AutomationProperties.Name="Clear search"
+						Click="OnClearSearchClick"/>
+				</TextBox.InnerRightContent>
+			</TextBox>
+			<Popup x:Name="_searchSuggestions" PlacementTarget="{Binding #_searchBox}"
+				Placement="Bottom" IsOpen="{Binding ShowSearchSuggestions}">
+				<Border MinWidth="360" MaxWidth="560" MaxHeight="320" Margin="0 4 0 0" Padding="8"
+					Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
+					BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8"
+					BoxShadow="0 8 24 0 #80000000">
+					<ScrollViewer>
+						<ItemsControl ItemsSource="{Binding SearchSuggestions}">
+							<ItemsControl.ItemTemplate>
+								<DataTemplate x:DataType="local:ToolSearchSuggestion">
+									<Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+										Background="Transparent" Padding="10 7" Click="OnSearchSuggestionClick">
+										<Grid ColumnDefinitions="*,Auto">
+											<StackPanel>
+												<TextBlock Text="{Binding Category}" FontSize="10" Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+												<TextBlock Text="{Binding Label}" FontSize="13"/>
+											</StackPanel>
+											<TextBlock Grid.Column="1" Text="{Binding Detail}" VerticalAlignment="Center"
+												Margin="16 0 0 0" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+												IsVisible="{Binding ShowDetailText}"/>
+											<Grid Grid.Column="1" Width="22" Height="22" Margin="16 0 0 0"
+												IsVisible="{Binding IsToolExtension}" ToolTip.Tip="{Binding Detail}"
+												AutomationProperties.Name="{Binding Detail}">
+												<Image Source="{Binding HostIconImage}" Stretch="Uniform" IsVisible="{Binding ShowHostIcon}"/>
+												<ContentControl Content="{Binding}" ContentTemplate="{DynamicResource ExtensionFallbackIconTemplate}"
+													IsVisible="{Binding ShowFallbackHostIcon}"/>
+											</Grid>
+										</Grid>
+									</Button>
+								</DataTemplate>
+							</ItemsControl.ItemTemplate>
+						</ItemsControl>
+					</ScrollViewer>
+				</Border>
+			</Popup>
+			<Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0 10 0 0">
+			<StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+				<Grid Width="115" Height="34">
+					<ComboBox x:Name="_statusOptions" Classes="FixedLabelFilter" Width="115" Height="34"
+						Background="{StaticResource ToolsToolbarBackgroundBrush}"
+						ItemsSource="{Binding StatusOptions}"
+						SelectedIndex="{Binding SelectedStatusIndex}"
+						AutomationProperties.Name="Filter tools and extensions by status"
+						ToolTip.Tip="Installation status"/>
+					<Border x:Name="_statusFilterLabelSurface" Margin="1 1 35 1"
+						Background="{StaticResource ToolsToolbarBackgroundBrush}" IsHitTestVisible="False">
+						<TextBlock x:Name="_statusFilterLabel" Text="Status" Margin="11 0 0 0" VerticalAlignment="Center"/>
+					</Border>
+				</Grid>
+				<Button x:Name="_sourceOptions" Classes="ToolbarSurfaceButton" Width="115" Height="34"
+					Padding="11 0 9 0" HorizontalContentAlignment="Stretch"
+					Background="{StaticResource ToolsToolbarBackgroundBrush}"
+					IsVisible="{Binding ShowSourceFilter}" AutomationProperties.Name="Filter tools by source"
+					ToolTip.Tip="Source">
+					<Grid ColumnDefinitions="*,Auto,Auto">
+						<TextBlock x:Name="_sourceFilterLabel" Text="Source" VerticalAlignment="Center"/>
+						<Border x:Name="_sourceSelectionCountBadge" Grid.Column="1" MinWidth="18" Height="18" CornerRadius="9"
+							Padding="4 0" Margin="5 0 5 0" Background="White" VerticalAlignment="Center"
+							IsVisible="{Binding HasSelectedSources}">
+							<TextBlock x:Name="_sourceSelectionCount" Text="{Binding SelectedSourceCount}" FontSize="11"
+								FontFamily="avares://Avalonia.Fonts.Inter/Assets#Inter" FontWeight="Bold"
+								Foreground="Black" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+						</Border>
+						<ui:FASymbolIcon x:Name="_sourceDropdownIcon" Grid.Column="2" Symbol="ChevronDown" FontSize="10" VerticalAlignment="Center"/>
+					</Grid>
+					<Button.Flyout>
+						<Flyout>
+							<ItemsControl ItemsSource="{Binding SourceOptions}">
+								<ItemsControl.ItemTemplate>
+									<DataTemplate x:DataType="local:SourceOptionItem">
+										<CheckBox IsChecked="{Binding IsSelected}" AutomationProperties.Name="{Binding Label}" Margin="4 3">
+											<StackPanel Orientation="Horizontal" Spacing="8">
+												<Border Width="10" Height="10" CornerRadius="5" Background="{Binding Brush}" IsVisible="{Binding ShowBadge}" VerticalAlignment="Center"/>
+												<TextBlock Text="{Binding Label}" VerticalAlignment="Center"/>
+											</StackPanel>
+										</CheckBox>
+									</DataTemplate>
+								</ItemsControl.ItemTemplate>
+							</ItemsControl>
+						</Flyout>
+					</Button.Flyout>
+				</Button>
+				<Button x:Name="_hostOptions" Classes="ToolbarSurfaceButton" Height="34" Content="Host"
+					Background="{StaticResource ToolsToolbarBackgroundBrush}"
+					IsVisible="{Binding ShowToolExtensionHostButtons}"
+					AutomationProperties.Name="Filter extensions by host">
+					<Button.Flyout>
+						<Flyout>
+							<ItemsControl ItemsSource="{Binding ToolExtensionHostFilters}">
+								<ItemsControl.ItemTemplate>
+									<DataTemplate x:DataType="local:ToolExtensionHostFilterItem">
+										<CheckBox Content="{Binding Label}" IsChecked="{Binding IsSelected}"
+											AutomationProperties.Name="{Binding Label}" Margin="4 3"/>
+									</DataTemplate>
+								</ItemsControl.ItemTemplate>
+							</ItemsControl>
+						</Flyout>
+					</Button.Flyout>
+				</Button>
+				<Button x:Name="_refreshButton" Classes="ActionIconButton ToolbarSurfaceButton" Background="{StaticResource ToolsToolbarBackgroundBrush}" ToolTip.Tip="Refresh" AutomationProperties.Name="Refresh extensions" Click="OnRefreshToolExtensionsClick" IsVisible="{Binding ShowToolExtensionHostButtons}">
+					<ContentControl x:Name="_refreshIcon" Width="16" Height="16">
+						<Viewbox>
+							<Canvas Width="24" Height="24">
+								<Path Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+									StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round" Fill="Transparent"
+									Data="M21 12a9 9 0 1 1-2.64-6.36 M21 4v6h-6"/>
+							</Canvas>
+						</Viewbox>
+					</ContentControl>
+				</Button>
+			</StackPanel>
 			<StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-				<ToggleButton Classes="InstalledFilterButton" Width="34" Height="34" Padding="0" CornerRadius="17"
-					IsChecked="{Binding ShowInstalledOnly}"
-					AutomationProperties.Name="Installed"
-					ToolTip.Tip="Installed">
-					<Viewbox Width="20" Height="20">
-						<Canvas Width="24" Height="24">
-							<ContentControl x:Name="_installedFilterIcon" Width="24" Height="24" Opacity="0.95">
-								<ui:FASymbolIcon Symbol="MapDrive" FontSize="20"
-									Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
-							</ContentControl>
-							<Ellipse Classes="InstalledFilterBadge"
-								Width="10" Height="10" Canvas.Left="13.5" Canvas.Top="1.5"/>
-							<Path Classes="InstalledFilterCheck"
-								Data="M16 6.1L17.4 7.5L21 4.3"
-								StrokeThickness="1.5"
-								StrokeLineCap="Round"
-								StrokeJoin="Round"/>
-						</Canvas>
-					</Viewbox>
-				</ToggleButton>
-				<ItemsControl ItemsSource="{Binding ToolExtensionHostFilters}" IsVisible="{Binding ShowToolExtensionHostButtons}" MaxWidth="168">
-					<ItemsControl.ItemsPanel>
-						<ItemsPanelTemplate>
-							<WrapPanel Orientation="Horizontal"/>
-						</ItemsPanelTemplate>
-					</ItemsControl.ItemsPanel>
-					<ItemsControl.ItemTemplate>
-						<DataTemplate x:DataType="local:ToolExtensionHostFilterItem">
-							<ToggleButton Classes="InstalledFilterButton" Width="34" Height="34" Padding="0" Margin="0 0 8 0" CornerRadius="17"
-								IsChecked="{Binding IsSelected}"
-								AutomationProperties.Name="{Binding Label}"
-								ToolTip.Tip="{Binding Label}">
-								<Grid Width="20" Height="20">
-									<Image Source="{Binding IconImage}" Stretch="Uniform" IsVisible="{Binding ShowIcon}"/>
-									<ui:FASymbolIcon Symbol="Library" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowFallbackIcon}"/>
-								</Grid>
-							</ToggleButton>
-						</DataTemplate>
-					</ItemsControl.ItemTemplate>
-				</ItemsControl>
-				<Button Classes="ActionIconButton" ToolTip.Tip="Refresh" AutomationProperties.Name="Refresh extensions" Click="OnRefreshToolExtensionsClick" IsVisible="{Binding ShowToolExtensionHostButtons}">
-					<Viewbox Width="16" Height="16">
-						<Canvas Width="24" Height="24">
-							<Path Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-								StrokeThickness="2"
-								StrokeLineCap="Round"
-								StrokeJoin="Round"
-								Fill="Transparent"
-								Data="M21 12a9 9 0 1 1-2.64-6.36 M21 4v6h-6"/>
-						</Canvas>
-					</Viewbox>
+				<Button x:Name="_sortOptions" Classes="ToolbarSurfaceButton" Height="34" Content="Sort by"
+					Background="{StaticResource ToolsToolbarBackgroundBrush}"
+					AutomationProperties.Name="Sort tools and extensions"
+					ToolTip.Tip="Sort order">
+					<Button.Flyout>
+						<Flyout>
+							<StackPanel Spacing="8" MinWidth="160">
+								<TextBlock Text="Name"/>
+								<ComboBox x:Name="_sortDirection" HorizontalAlignment="Stretch"
+									ItemsSource="{Binding SortOptions}"
+									SelectedIndex="{Binding SelectedSortIndex}"
+									AutomationProperties.Name="Sort tools and extensions by name"/>
+								<CheckBox x:Name="_installedFirstToggle" Content="Installed first"
+									IsChecked="{Binding GroupInstalledFirst}"
+									AutomationProperties.Name="Show installed tools and extensions first"/>
+							</StackPanel>
+						</Flyout>
+					</Button.Flyout>
 				</Button>
 				<StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
 					<Border Width="1" Height="28" Background="{DynamicResource CardStrokeColorDefaultBrush}" Margin="0 0 6 0"/>
-					<Button Padding="6 4" ToolTip.Tip="List view" AutomationProperties.Name="List view" IsEnabled="{Binding IsGridView}" Click="OnListViewClick">
+					<Button x:Name="_listViewButton" Classes="ToolbarSurfaceButton" Padding="6 4" Background="{StaticResource ToolsToolbarBackgroundBrush}" ToolTip.Tip="List view" AutomationProperties.Name="List view" IsEnabled="{Binding IsGridView}" Click="OnListViewClick">
 						<ContentControl x:Name="_listViewIcon" Width="16" Height="16" Opacity="0.95">
 							<ui:FASymbolIcon Symbol="List" FontSize="16"/>
 						</ContentControl>
 					</Button>
-					<Button Padding="6 4" ToolTip.Tip="Grid view" AutomationProperties.Name="Grid view" IsEnabled="{Binding IsListView}" Click="OnGridViewClick">
+					<Button x:Name="_gridViewButton" Classes="ToolbarSurfaceButton" Padding="6 4" Background="{StaticResource ToolsToolbarBackgroundBrush}" ToolTip.Tip="Grid view" AutomationProperties.Name="Grid view" IsEnabled="{Binding IsListView}" Click="OnGridViewClick">
 						<ContentControl x:Name="_gridViewIcon" Width="16" Height="16" Opacity="0.95">
 							<ui:FASymbolIcon Symbol="ViewAll" FontSize="16"/>
 						</ContentControl>
 					</Button>
 				</StackPanel>
 			</StackPanel>
-		</Grid>
-
-		<!-- Source filter -->
-		<Grid Grid.Row="2" ColumnDefinitions="Auto,*" Margin="0 8 0 0" IsVisible="{Binding ShowSourceFilter}">
-			<TextBlock Grid.Column="0" Text="Source:" VerticalAlignment="Center" Margin="0 0 8 0" FontSize="12"/>
-			<ComboBox Grid.Column="1" ItemsSource="{Binding SourceOptions}" SelectedIndex="{Binding SelectedSourceIndex}" HorizontalAlignment="Stretch">
-				<ComboBox.ItemTemplate>
-					<DataTemplate x:DataType="local:SourceOptionItem">
-						<StackPanel Orientation="Horizontal" Spacing="8">
-							<Border Width="10" Height="10" CornerRadius="5" Background="{Binding Brush}" IsVisible="{Binding ShowBadge}" VerticalAlignment="Center"/>
-							<TextBlock Text="{Binding Label}" VerticalAlignment="Center"/>
-						</StackPanel>
-					</DataTemplate>
-				</ComboBox.ItemTemplate>
-			</ComboBox>
+			</Grid>
+			<StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" Margin="0 9 0 0"
+				IsVisible="{Binding HasActiveFilters}">
+				<ItemsControl x:Name="_activeFilters" ItemsSource="{Binding ActiveFilters}">
+					<ItemsControl.ItemsPanel>
+						<ItemsPanelTemplate>
+							<WrapPanel Orientation="Horizontal"/>
+						</ItemsPanelTemplate>
+					</ItemsControl.ItemsPanel>
+					<ItemsControl.ItemTemplate>
+						<DataTemplate x:DataType="local:ActiveToolFilter">
+							<Button CornerRadius="14" Padding="10 4" Margin="0 0 6 0" Click="OnRemoveFilterClick"
+								Background="{StaticResource ToolsToolbarBackgroundBrush}"
+								AutomationProperties.Name="{Binding Label}">
+								<StackPanel Orientation="Horizontal" Spacing="6">
+									<TextBlock Text="{Binding Label}"/>
+									<TextBlock Text="×"/>
+								</StackPanel>
+							</Button>
+						</DataTemplate>
+					</ItemsControl.ItemTemplate>
+				</ItemsControl>
+				<Button x:Name="_clearFilters" Content="Clear all" Background="Transparent"
+					AutomationProperties.Name="Clear all filters" Click="OnClearFiltersClick"/>
+			</StackPanel>
 		</Grid>
 
 		<!-- No results -->
-		<Grid Grid.Row="1" RowDefinitions="Auto,*" Margin="0 12 0 0">
+		<Grid x:Name="_resultsSurface" Grid.Row="1" RowDefinitions="Auto,*" Margin="0 12 0 0"
+			Background="{StaticResource ToolsResultsBackgroundBrush}">
 		<StackPanel Grid.Row="0">
 			<TextBlock Text="No matching tools." IsVisible="{Binding ShowNoResults}" Margin="0 0 0 12" FontSize="14" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
 			<TextBlock Text="No matching tool extensions." IsVisible="{Binding ShowNoToolExtensions}" Margin="0 0 0 12" FontSize="14" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
@@ -385,10 +509,10 @@
 										</StackPanel>
 
 										<!-- Run button (runs first/default profile) -->
-										<Button Grid.Column="3" IsVisible="{Binding ShowRun}" IsEnabled="{Binding ShowSecondaryBadge}" Command="{Binding SecondaryBadgeCommand}" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="Run">
+										<Button Grid.Column="3" IsVisible="{Binding ShowRun}" IsEnabled="{Binding ShowSecondaryBadge}" Command="{Binding SecondaryBadgeCommand}" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="Run" AutomationProperties.Name="Run tool">
 											<ui:FASymbolIcon Symbol="Play" FontSize="16"/>
 										</Button>
-										<Button Grid.Column="3" IsVisible="{Binding ShowOpenFolder}" Command="{Binding OpenFolder}" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="{Binding OpenFolderTooltip}">
+										<Button Grid.Column="3" IsVisible="{Binding ShowOpenFolder}" Command="{Binding OpenFolder}" VerticalAlignment="Center" Margin="4 0" Padding="6" CornerRadius="6" ToolTip.Tip="{Binding OpenFolderTooltip}" AutomationProperties.Name="Open tool folder">
 											<ui:FASymbolIcon Symbol="OpenFolder" FontSize="16"/>
 										</Button>
 
@@ -396,7 +520,7 @@
 										<ui:FAProgressRing Grid.Column="4" Width="16" Height="16" IsVisible="{Binding IsBusy}" VerticalAlignment="Center" Margin="4 0"/>
 
 										<!-- Overflow menu -->
-									<Button Grid.Column="5" Classes="OverflowButton" VerticalAlignment="Center" Margin="4 0 0 0" Content="&#x22EF;">
+									<Button Grid.Column="5" Classes="OverflowButton" VerticalAlignment="Center" Margin="4 0 0 0" Content="&#x22EF;" AutomationProperties.Name="Manage tool">
 											<Button.Flyout>
 												<MenuFlyout>
 													<MenuItem Header="Run" Command="{Binding Run}" IsVisible="{Binding ShowRun}"/>
@@ -492,7 +616,7 @@
 										<Button Grid.Column="0" Classes="StatusBadge" Background="{Binding StatusBrush}" IsVisible="{Binding ShowGridBadge}" Command="{Binding StatusBadgeCommandAsync}" IsHitTestVisible="{Binding IsStatusBadgeClickable}" ToolTip.Tip="{Binding InstallActionTooltip}" HorizontalAlignment="Left">
 											<TextBlock Text="{Binding StatusText}" Foreground="Black" FontSize="10" FontWeight="SemiBold"/>
 										</Button>
-										<Button Grid.Column="1" Classes="OverflowButton" Margin="6 0 0 0" Content="&#x22EF;">
+										<Button Grid.Column="1" Classes="OverflowButton" Margin="6 0 0 0" Content="&#x22EF;" AutomationProperties.Name="Manage tool">
 											<Button.Flyout>
 												<MenuFlyout>
 													<MenuItem Header="Run" Command="{Binding Run}" IsVisible="{Binding ShowRun}"/>
@@ -592,7 +716,7 @@
 								<Border Classes="Avatar ListAvatar" Grid.Column="0" Background="Transparent" VerticalAlignment="Center" Margin="4 4 12 4" IsVisible="{Binding ShowAvatar}">
 									<Panel ClipToBounds="True">
 										<Image Source="{Binding IconImage}" Stretch="UniformToFill" IsVisible="{Binding ShowIcon}"/>
-										<ui:FASymbolIcon Symbol="Library" FontSize="22" Opacity="0.7" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowFallbackIcon}"/>
+										<ContentControl Content="{Binding}" ContentTemplate="{DynamicResource ExtensionFallbackIconTemplate}" IsVisible="{Binding ShowFallbackIcon}"/>
 									</Panel>
 								</Border>
 								<StackPanel Grid.Column="1" VerticalAlignment="Center">
@@ -641,7 +765,7 @@
 											</Canvas>
 										</Viewbox>
 									</Button>
-								<Button Grid.Column="5" Classes="OverflowButton" ToolTip.Tip="Manage" VerticalAlignment="Center" Margin="8 0 0 0">
+								<Button Grid.Column="5" Classes="OverflowButton" ToolTip.Tip="Manage" VerticalAlignment="Center" Margin="8 0 0 0" AutomationProperties.Name="Manage extension">
 									<Panel>
 										<TextBlock Text="&#x22EF;" HorizontalAlignment="Center" VerticalAlignment="Center"/>
 									</Panel>
@@ -694,7 +818,7 @@
 										<Border Classes="Avatar GridAvatar" Grid.Column="0" Background="Transparent" VerticalAlignment="Top" Margin="0 0 10 0" IsVisible="{Binding ShowAvatar}">
 											<Panel ClipToBounds="True">
 												<Image Source="{Binding IconImage}" Stretch="UniformToFill" IsVisible="{Binding ShowIcon}"/>
-												<ui:FASymbolIcon Symbol="Library" FontSize="22" Opacity="0.7" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding ShowFallbackIcon}"/>
+												<ContentControl Content="{Binding}" ContentTemplate="{DynamicResource ExtensionFallbackIconTemplate}" IsVisible="{Binding ShowFallbackIcon}"/>
 											</Panel>
 										</Border>
 										<StackPanel Grid.Column="1" MinWidth="0" VerticalAlignment="Center">
@@ -736,7 +860,7 @@
 												</Canvas>
 											</Viewbox>
 										</Button>
-										<Button Grid.Column="3" Classes="OverflowButton" ToolTip.Tip="Manage" Margin="6 0 0 0">
+										<Button Grid.Column="3" Classes="OverflowButton" ToolTip.Tip="Manage" Margin="6 0 0 0" AutomationProperties.Name="Manage extension">
 											<Panel>
 												<TextBlock Text="&#x22EF;" HorizontalAlignment="Center" VerticalAlignment="Center"/>
 											</Panel>

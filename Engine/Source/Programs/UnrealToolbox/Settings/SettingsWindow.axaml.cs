@@ -44,6 +44,7 @@ namespace UnrealToolbox
 		}
 
 		partial void ConfigureRestrictedIcons();
+		partial void ConfigureSettingsIcon(ref FAIconSource icon);
 
 		public void Refresh()
 		{
@@ -55,7 +56,7 @@ namespace UnrealToolbox
 
 				_navView.MenuItems.Clear();
 
-				// Tools is pinned above General; other plugin entries follow.
+				// Tools is pinned above Settings; other plugin entries follow.
 				FANavigationViewItem? toolsItem = null;
 				List<FANavigationViewItem> otherPluginItems = new List<FANavigationViewItem>();
 
@@ -85,7 +86,9 @@ namespace UnrealToolbox
 					_navView.MenuItems.Add(toolsItem);
 				}
 
-				_navView.MenuItems.Add(new FANavigationViewItem() { Content = "General", IconSource = new FASymbolIconSource() { Symbol = FASymbol.Settings }, Tag = GeneralSettingsTag });
+				FAIconSource settingsIcon = new FASymbolIconSource() { Symbol = FASymbol.Settings };
+				ConfigureSettingsIcon(ref settingsIcon);
+				_navView.MenuItems.Add(new FANavigationViewItem() { Content = "Settings", IconSource = settingsIcon, Tag = GeneralSettingsTag });
 
 				foreach (FANavigationViewItem item in otherPluginItems)
 				{

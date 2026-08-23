@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Media;
 using Avalonia.Media.Transformation;
 using Avalonia.Threading;
 using EpicGames.Core;
@@ -157,6 +158,21 @@ namespace UnrealToolbox.Tests
 			{
 				SettingsWindow settingsWindow = new SettingsWindow(services);
 				windows.Add(settingsWindow);
+				FANavigationView navigationView = Assert.IsType<FANavigationView>(settingsWindow.FindControl<FANavigationView>("_navView"));
+				FANavigationViewItem toolsItem = Assert.IsType<FANavigationViewItem>(Assert.Single(navigationView.MenuItems, item => item is FANavigationViewItem { Content: "Tools" }));
+				FANavigationViewItem settingsItem = Assert.IsType<FANavigationViewItem>(Assert.Single(navigationView.MenuItems, item => item is FANavigationViewItem { Content: "Settings" }));
+				FANavigationViewItem aboutItem = Assert.IsType<FANavigationViewItem>(Assert.Single(navigationView.FooterMenuItems));
+				Assert.NotNull(toolsItem.IconSource);
+				Assert.NotNull(settingsItem.IconSource);
+				Assert.NotNull(aboutItem.IconSource);
+				foreach (FAIconSource icon in new[] { toolsItem.IconSource, settingsItem.IconSource, aboutItem.IconSource })
+				{
+					if (icon is FAPathIconSource pathIcon)
+					{
+						Assert.Equal(Stretch.None, pathIcon.Stretch);
+					}
+				}
+				Assert.DoesNotContain(navigationView.MenuItems, item => item is FANavigationViewItem { Content: "General" });
 				settingsWindow.ShowPage(ToolboxPage.Tools);
 				settingsWindow.ShowPage(ToolboxPage.GeneralSettings);
 				settingsWindow.ShowPage(ToolboxPage.About);

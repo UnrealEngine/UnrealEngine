@@ -9,6 +9,8 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -29,6 +31,130 @@ namespace UnrealToolbox.Tests
 {
 	public class ToolsViewLayoutTests
 	{
+		[AvaloniaFact]
+		public void ToolsAndExtensionsShareAccessibleStatusAndSortControls()
+		{
+			using ToolsView toolsView = new ToolsView();
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel();
+			toolsView.DataContext = viewModel;
+			Window? window = null;
+
+			try
+			{
+				window = ShowWindow(toolsView);
+				TextBox searchControl = Assert.IsType<TextBox>(toolsView.FindControl<TextBox>("_searchBox"));
+				ContentControl searchIcon = Assert.IsType<ContentControl>(toolsView.FindControl<ContentControl>("_searchIcon"));
+				ContentControl refreshIcon = Assert.IsType<ContentControl>(toolsView.FindControl<ContentControl>("_refreshIcon"));
+				Button clearSearch = Assert.IsType<Button>(toolsView.FindControl<Button>("_clearSearch"));
+				Popup searchSuggestions = Assert.IsType<Popup>(toolsView.FindControl<Popup>("_searchSuggestions"));
+				Border suggestionSurface = Assert.IsType<Border>(searchSuggestions.Child);
+				ComboBox statusControl = Assert.IsType<ComboBox>(toolsView.FindControl<ComboBox>("_statusOptions"));
+				Button sourceControl = Assert.IsType<Button>(toolsView.FindControl<Button>("_sourceOptions"));
+				TextBlock sourceLabel = Assert.IsType<TextBlock>(toolsView.FindControl<TextBlock>("_sourceFilterLabel"));
+				Border sourceCountBadge = Assert.IsType<Border>(toolsView.FindControl<Border>("_sourceSelectionCountBadge"));
+				TextBlock sourceCount = Assert.IsType<TextBlock>(toolsView.FindControl<TextBlock>("_sourceSelectionCount"));
+				Control sourceDropdownIcon = Assert.IsAssignableFrom<Control>(toolsView.FindControl<Control>("_sourceDropdownIcon"));
+				Border statusLabelSurface = Assert.IsType<Border>(toolsView.FindControl<Border>("_statusFilterLabelSurface"));
+				TextBlock statusLabel = Assert.IsType<TextBlock>(toolsView.FindControl<TextBlock>("_statusFilterLabel"));
+				Button hostControl = Assert.IsType<Button>(toolsView.FindControl<Button>("_hostOptions"));
+				Button refreshControl = Assert.IsType<Button>(toolsView.FindControl<Button>("_refreshButton"));
+				Button sortControl = Assert.IsType<Button>(toolsView.FindControl<Button>("_sortOptions"));
+				Button listViewControl = Assert.IsType<Button>(toolsView.FindControl<Button>("_listViewButton"));
+				Button gridViewControl = Assert.IsType<Button>(toolsView.FindControl<Button>("_gridViewButton"));
+				Grid resultsSurface = Assert.IsType<Grid>(toolsView.FindControl<Grid>("_resultsSurface"));
+				Button clearFilters = Assert.IsType<Button>(toolsView.FindControl<Button>("_clearFilters"));
+				Flyout sortFlyout = Assert.IsType<Flyout>(sortControl.Flyout);
+				StackPanel sortContent = Assert.IsType<StackPanel>(sortFlyout.Content);
+				ComboBox sortDirection = Assert.IsType<ComboBox>(sortContent.Children[1]);
+				CheckBox installedFirst = Assert.IsType<CheckBox>(sortContent.Children[2]);
+
+				Assert.Equal("Search tools and extensions", AutomationProperties.GetName(searchControl));
+				Assert.Equal(VerticalAlignment.Center, searchControl.VerticalContentAlignment);
+				Assert.NotNull(searchIcon.Content);
+				Assert.NotNull(refreshIcon.Content);
+				Assert.Equal("Clear search", AutomationProperties.GetName(clearSearch));
+				Color toolbarColor = Color.Parse("#272727");
+				Assert.Equal(toolbarColor, Assert.IsAssignableFrom<ISolidColorBrush>(searchControl.Background).Color);
+				Assert.Equal(toolbarColor, Assert.IsAssignableFrom<ISolidColorBrush>(statusControl.Background).Color);
+				Assert.Equal(toolbarColor, Assert.IsAssignableFrom<ISolidColorBrush>(sourceControl.Background).Color);
+				Assert.Equal(toolbarColor, Assert.IsAssignableFrom<ISolidColorBrush>(hostControl.Background).Color);
+				Assert.Equal(toolbarColor, Assert.IsAssignableFrom<ISolidColorBrush>(refreshControl.Background).Color);
+				Assert.Equal(toolbarColor, Assert.IsAssignableFrom<ISolidColorBrush>(sortControl.Background).Color);
+				Assert.Equal(toolbarColor, Assert.IsAssignableFrom<ISolidColorBrush>(listViewControl.Background).Color);
+				Assert.Equal(toolbarColor, Assert.IsAssignableFrom<ISolidColorBrush>(gridViewControl.Background).Color);
+				Assert.All(new[] { sourceControl, hostControl, refreshControl, sortControl, listViewControl, gridViewControl }, control =>
+					Assert.Contains("ToolbarSurfaceButton", control.Classes));
+				ContentPresenter sortPresenter = Assert.IsType<ContentPresenter>(sortControl.GetVisualDescendants().OfType<ContentPresenter>().First());
+				Assert.Null(sortPresenter.Transitions);
+				Point? sortOffset = sortControl.TranslatePoint(default, window);
+				Assert.True(sortOffset.HasValue);
+				window.MouseMove(sortOffset.GetValueOrDefault() + new Point(sortControl.Bounds.Width / 2, sortControl.Bounds.Height / 2));
+				Assert.Equal(Color.Parse("#303030"), Assert.IsAssignableFrom<ISolidColorBrush>(sortPresenter.Background).Color);
+				window.MouseMove(new Point(1, 1));
+				Assert.Equal(toolbarColor, Assert.IsAssignableFrom<ISolidColorBrush>(sortPresenter.Background).Color);
+				Assert.Equal(Color.Parse("#101014"), Assert.IsAssignableFrom<ISolidColorBrush>(resultsSurface.Background).Color);
+				Assert.Equal(new Thickness(0), clearSearch.BorderThickness);
+				Assert.Equal(28, clearSearch.Width);
+				ISolidColorBrush suggestionBackground = Assert.IsAssignableFrom<ISolidColorBrush>(suggestionSurface.Background);
+				Assert.Equal(Byte.MaxValue, suggestionBackground.Color.A);
+				Assert.Equal("Filter tools and extensions by status", AutomationProperties.GetName(statusControl));
+				Assert.Equal(115, statusControl.Width);
+				Assert.Equal(115, sourceControl.Width);
+				Assert.Equal("Status", statusLabel.Text);
+				Assert.Equal("Source", sourceLabel.Text);
+				Assert.Equal(HorizontalAlignment.Stretch, sourceControl.HorizontalContentAlignment);
+				Assert.False(sourceCountBadge.IsVisible);
+				Assert.Equal("0", sourceCount.Text);
+				Assert.True(sourceDropdownIcon.IsVisible);
+				Assert.Contains("FixedLabelFilter", statusControl.Classes);
+				Flyout sourceFlyout = Assert.IsType<Flyout>(sourceControl.Flyout);
+				ItemsControl sourceItems = Assert.IsType<ItemsControl>(sourceFlyout.Content);
+				sourceItems.DataContext = viewModel;
+				Assert.Same(viewModel.SourceOptions, sourceItems.ItemsSource);
+				ContentPresenter statusSelectionPresenter = Assert.Single(
+					statusControl.GetVisualDescendants().OfType<ContentPresenter>(),
+					presenter => Equals(presenter.Content, statusControl.SelectedItem));
+				Assert.Equal(0, statusSelectionPresenter.Opacity);
+				Assert.True(statusLabel.Bounds.Width > 0);
+				Assert.False(statusLabelSurface.IsHitTestVisible);
+				Assert.Equal(toolbarColor, Assert.IsAssignableFrom<ISolidColorBrush>(statusLabelSurface.Background).Color);
+				Assert.Equal(new[] { "All", "Installed", "Not installed" }, viewModel.StatusOptions);
+				Assert.Null(toolsView.FindControl<ContentControl>("_installedFilterIcon"));
+				Assert.Equal(viewModel.StatusOptions, Assert.IsAssignableFrom<IEnumerable<string>>(statusControl.ItemsSource));
+				Assert.Equal("Filter tools by source", AutomationProperties.GetName(sourceControl));
+				Assert.Equal("Filter extensions by host", AutomationProperties.GetName(hostControl));
+				Assert.Equal("Sort tools and extensions", AutomationProperties.GetName(sortControl));
+				Assert.Equal("Sort tools and extensions by name", AutomationProperties.GetName(sortDirection));
+				Assert.Equal("Show installed tools and extensions first", AutomationProperties.GetName(installedFirst));
+				Assert.Equal("Clear all filters", AutomationProperties.GetName(clearFilters));
+				Assert.True(statusControl.IsVisible);
+				Assert.True(sortControl.IsVisible);
+
+				statusControl.SelectedIndex = 2;
+				viewModel.SelectedSortIndex = 1;
+				viewModel.GroupInstalledFirst = false;
+
+				Assert.Equal(2, viewModel.SelectedStatusIndex);
+				Assert.Collection(viewModel.ActiveFilters, x => Assert.Equal("Not installed", x.Label));
+				Assert.Equal("Status", statusLabel.Text);
+				Assert.Equal(0, statusSelectionPresenter.Opacity);
+				Assert.True(statusLabel.Bounds.Width > 0);
+
+				viewModel.ShowToolExtensions = true;
+				window.UpdateLayout();
+
+				Assert.True(statusControl.IsVisible);
+				Assert.True(sortControl.IsVisible);
+				Assert.Equal(2, statusControl.SelectedIndex);
+				Assert.Equal(1, viewModel.SelectedSortIndex);
+				Assert.False(viewModel.GroupInstalledFirst);
+			}
+			finally
+			{
+				window?.Close();
+			}
+		}
+
 		[AvaloniaFact]
 		public void ToolOverflowAndContextMenusDoNotOfferIneffectivePinning()
 		{
@@ -55,8 +181,15 @@ namespace UnrealToolbox.Tests
 
 				Border listCard = Assert.Single(GetVisibleToolCards(listView));
 				Border gridCard = Assert.Single(GetVisibleToolTiles(gridView));
+				Color cardColor = Color.Parse("#272727");
+				Assert.Equal(cardColor, Assert.IsAssignableFrom<ISolidColorBrush>(listCard.Background).Color);
+				Assert.Equal(cardColor, Assert.IsAssignableFrom<ISolidColorBrush>(gridCard.Background).Color);
+				AssertCardHoverBrightens(listWindow, listCard);
+				AssertCardHoverBrightens(gridWindow, gridCard);
 				Button listOverflowButton = Assert.Single(listCard.GetVisualDescendants().OfType<Button>(), button => button.Classes.Contains("OverflowButton"));
 				Button gridOverflowButton = Assert.Single(gridCard.GetVisualDescendants().OfType<Button>(), button => button.Classes.Contains("OverflowButton"));
+				Assert.Equal("Manage tool", AutomationProperties.GetName(listOverflowButton));
+				Assert.Equal("Manage tool", AutomationProperties.GetName(gridOverflowButton));
 				MenuFlyout[] menus =
 				[
 					Assert.IsType<MenuFlyout>(listOverflowButton.Flyout),
@@ -246,6 +379,14 @@ namespace UnrealToolbox.Tests
 			{
 				toolWindow = ShowWindow(toolView);
 				extensionWindow = ShowWindow(extensionView);
+
+				Color cardColor = Color.Parse("#272727");
+				Assert.All(GetVisibleToolCards(toolView), card =>
+					Assert.Equal(cardColor, Assert.IsAssignableFrom<ISolidColorBrush>(card.Background).Color));
+				Assert.All(GetVisibleToolCards(extensionView), card =>
+					Assert.Equal(cardColor, Assert.IsAssignableFrom<ISolidColorBrush>(card.Background).Color));
+				AssertCardHoverBrightens(toolWindow, GetVisibleToolCards(toolView)[0]);
+				AssertCardHoverBrightens(extensionWindow, GetVisibleToolCards(extensionView)[0]);
 
 				double toolSpacing = GetVerticalSpacing(toolView);
 				double extensionSpacing = GetVerticalSpacing(extensionView);
@@ -671,6 +812,8 @@ namespace UnrealToolbox.Tests
 				Assert.Equal(2, cards.Count);
 				Assert.False(readyToInstall.ShowRun);
 				Assert.True(installed.ShowRun);
+				Button runButton = Assert.Single(cards[1].GetVisualDescendants().OfType<Button>(), button => AutomationProperties.GetName(button) == "Run tool");
+				Assert.True(runButton.IsVisible);
 
 				Button installPill = cards[0].GetVisualDescendants().OfType<Button>()
 					.Single(button => button.IsVisible && button.Classes.Contains("StatusBadge"));
@@ -906,6 +1049,16 @@ namespace UnrealToolbox.Tests
 
 		static ToolExtensionItemViewModel CreateExtensionItem(string id, string description, string policy = "optional", string management = "guide")
 			=> new ToolExtensionItemViewModel(CreateTemplateExtension(id, description, policy, management), NullToolExtensionManager.Instance);
+
+		static void AssertCardHoverBrightens(Window window, Border card)
+		{
+			Point? cardOffset = card.TranslatePoint(default, window);
+			Assert.True(cardOffset.HasValue);
+			window.MouseMove(cardOffset.GetValueOrDefault() + new Point(card.Bounds.Width / 2, card.Bounds.Height / 2));
+			Assert.Equal(Color.Parse("#303030"), Assert.IsAssignableFrom<ISolidColorBrush>(card.Background).Color);
+			window.MouseMove(new Point(1, 1));
+			Assert.Equal(Color.Parse("#272727"), Assert.IsAssignableFrom<ISolidColorBrush>(card.Background).Color);
+		}
 
 		static Window ShowWindow(Control content)
 		{

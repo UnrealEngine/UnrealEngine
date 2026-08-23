@@ -7,8 +7,10 @@ using Microsoft.Extensions.Logging;
 
 namespace UnrealToolbox.Plugins.Tools
 {
-	class ToolsPlugin : ToolboxPluginBase
+	partial class ToolsPlugin : ToolboxPluginBase
 	{
+		static readonly FAIconSource s_icon = CreateIcon();
+
 		readonly IToolboxPluginHost _host;
 		readonly IToolCatalog _toolCatalog;
 		readonly ILogger<ToolsPlugin> _logger;
@@ -16,7 +18,16 @@ namespace UnrealToolbox.Plugins.Tools
 
 		public override string Name => "Tools";
 
-		public override FAIconSource Icon => new FASymbolIconSource() { Symbol = FASymbol.Library };
+		public override FAIconSource Icon => s_icon;
+
+		static FAIconSource CreateIcon()
+		{
+			FAIconSource icon = new FASymbolIconSource { Symbol = FASymbol.Repair };
+			ConfigureIcon(ref icon);
+			return icon;
+		}
+
+		static partial void ConfigureIcon(ref FAIconSource icon);
 
 		public IToolCatalog ToolCatalog => _toolCatalog;
 

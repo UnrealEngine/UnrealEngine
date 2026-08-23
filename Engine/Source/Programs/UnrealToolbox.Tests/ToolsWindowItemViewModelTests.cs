@@ -359,13 +359,19 @@ namespace UnrealToolbox.Tests
 						"1.0",
 						new DirectoryReference(deploymentDirectory),
 						new ToolConfig { Icon = "icon.png" }),
-					LifecycleError = "The managed tool location is unavailable.",
 					MarketplaceIcon = s_marketplaceIcon,
 				};
 				using ToolsWindowItemViewModel viewModel = CreateVm(item);
 
+				Assert.True(viewModel.ShowIcon);
+				Assert.Equal(0, viewModel.AvatarBackground.Color.A);
+
+				item.LifecycleError = "The managed tool location is unavailable.";
+				item.RaiseChanged();
+
 				Assert.False(viewModel.ShowIcon);
 				Assert.True(viewModel.ShowInitialsAvatar);
+				Assert.Equal(255, viewModel.AvatarBackground.Color.A);
 			}
 			finally
 			{

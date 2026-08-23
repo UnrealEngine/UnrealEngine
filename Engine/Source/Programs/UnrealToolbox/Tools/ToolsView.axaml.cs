@@ -66,6 +66,39 @@ namespace UnrealToolbox
 			_searchBox.Focus();
 		}
 
+		void OnClearSearchClick(object? sender, RoutedEventArgs e)
+		{
+			if (DataContext is ToolsWindowViewModel viewModel)
+			{
+				viewModel.SearchText = String.Empty;
+				_searchBox.Focus();
+			}
+		}
+
+		void OnSearchSuggestionClick(object? sender, RoutedEventArgs e)
+		{
+			if (sender is Control control && control.DataContext is ToolSearchSuggestion suggestion && DataContext is ToolsWindowViewModel viewModel)
+			{
+				viewModel.ApplySearchSuggestion(suggestion);
+			}
+		}
+
+		void OnRemoveFilterClick(object? sender, RoutedEventArgs e)
+		{
+			if (sender is Control control && control.DataContext is ActiveToolFilter filter && DataContext is ToolsWindowViewModel viewModel)
+			{
+				viewModel.RemoveFilter(filter);
+			}
+		}
+
+		void OnClearFiltersClick(object? sender, RoutedEventArgs e)
+		{
+			if (DataContext is ToolsWindowViewModel viewModel)
+			{
+				viewModel.ClearFilters();
+			}
+		}
+
 		async void OnGridTileTappedAsync(object? sender, TappedEventArgs e)
 		{
 			if (sender is not Border border || border.DataContext is not ToolsWindowItemViewModel item)

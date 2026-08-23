@@ -25,7 +25,7 @@ namespace UnrealToolbox.Tests
 			public string Description { get; init; } = "Test description";
 			public ToolDeploymentInfo? Latest { get; init; }
 			public bool IsInstallReady { get; init; } = true;
-			public CurrentToolDeploymentInfo? Current { get; init; }
+			public CurrentToolDeploymentInfo? Current { get; set; }
 			public PendingToolDeploymentInfo? Pending { get; init; }
 			public ToolSourceInfo? Source { get; init; }
 			public IReadOnlyList<string> DependencyNames { get; init; } = Array.Empty<string>();
@@ -34,9 +34,8 @@ namespace UnrealToolbox.Tests
 			public bool IsPinned { get; init; }
 			public int PinOrder { get; init; }
 
-#pragma warning disable CS0067 // Test items are immutable after construction.
 			public event Action? OnItemChanged;
-#pragma warning restore CS0067
+			public void RaiseChanged() => OnItemChanged?.Invoke();
 
 			public void Cancel() { }
 			public void Install() { }
@@ -164,6 +163,228 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
+		public void LocalSearchSuggestionsCoverToolsExtensionsAndExtensionKeywords()
+		{
+			FakeCatalogItem buildTool = new FakeCatalogItem
+			{
+				Name = "Build Monitor",
+				Current = MakeCurrent("000000000000000000000001"),
+				Source = new ToolSourceInfo(ToolSourceKind.Horde, "Horde"),
+			};
+			FakeToolExtensionCatalog extensionCatalog = new FakeToolExtensionCatalog();
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(new FakeCatalog(buildTool), new CountingToolExtensionManager(), extensionCatalog);
+			extensionCatalog.SetItems(MakeRemoteExtension("automation-extension") with
+			{
+				DisplayName = "Rider Automation",
+				Keywords = new[] { "build" },
+			});
+
+			viewModel.SearchText = "b";
+			Assert.Empty(viewModel.SearchSuggestions);
+			Assert.False(viewModel.ShowSearchSuggestions);
+
+			viewModel.SearchText = "build";
+
+			Assert.Collection(
+				viewModel.SearchSuggestions,
+				x =>
+				{
+					Assert.Equal("Build Monitor", x.Label);
+					Assert.Equal("Installed", x.Detail);
+					Assert.False(x.IsToolExtension);
+					Assert.True(x.ShowDetailText);
+					Assert.False(x.ShowHostIcon);
+					Assert.False(x.ShowFallbackHostIcon);
+				},
+				x =>
+				{
+					Assert.Equal("Rider Automation", x.Label);
+					Assert.Equal("Host A", x.Detail);
+					Assert.True(x.IsToolExtension);
+					Assert.False(x.ShowDetailText);
+					Assert.True(x.ShowFallbackHostIcon);
+				});
+			Assert.True(viewModel.ShowSearchSuggestions);
+
+			ToolSearchSuggestion extensionSuggestion = viewModel.SearchSuggestions[1];
+			viewModel.ApplySearchSuggestion(extensionSuggestion);
+
+			Assert.Equal("build", viewModel.SearchText);
+			Assert.True(viewModel.ShowToolExtensions);
+			Assert.False(viewModel.ShowSourceFilter);
+			Assert.True(Assert.Single(viewModel.ToolExtensionHostFilters).IsSelected);
+			Assert.Collection(viewModel.ActiveFilters, x => Assert.Equal("Host A", x.Label));
+			Assert.False(viewModel.ShowSearchSuggestions);
+			Assert.Collection(viewModel.FilteredToolExtensions, x => Assert.Equal("Rider Automation", x.ExtensionName));
+
+			viewModel.RemoveFilter(Assert.Single(viewModel.ActiveFilters));
+
+			Assert.False(viewModel.ShowToolExtensions);
+			Assert.True(viewModel.ShowSourceFilter);
+			Assert.Empty(viewModel.ActiveFilters);
+			Assert.Collection(viewModel.FilteredItems, x => Assert.Equal("Build Monitor", x.Name));
+
+			viewModel.ApplySearchSuggestion(extensionSuggestion);
+			Assert.True(viewModel.ShowToolExtensions);
+
+			viewModel.ClearFilters();
+
+			Assert.False(viewModel.ShowToolExtensions);
+			Assert.True(viewModel.ShowSourceFilter);
+			Assert.Equal("build", viewModel.SearchText);
+		}
+
+		[AvaloniaFact]
+		public void ExtensionCatalogRefreshReplacesDisposedSearchSuggestionsAndClosesWhenEmpty()
+		{
+			FakeToolExtensionCatalog extensionCatalog = new FakeToolExtensionCatalog();
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(new FakeCatalog(), new CountingToolExtensionManager(), extensionCatalog);
+			extensionCatalog.SetItems(MakeRemoteExtension("build-original") with { DisplayName = "Build Original" });
+			viewModel.SearchText = "build";
+			ToolSearchSuggestion originalSuggestion = Assert.Single(viewModel.SearchSuggestions);
+
+			extensionCatalog.SetItems(MakeRemoteExtension("build-replacement") with { DisplayName = "Build Replacement" });
+
+			ToolSearchSuggestion replacementSuggestion = Assert.Single(viewModel.SearchSuggestions);
+			Assert.Equal("Build Replacement", replacementSuggestion.Label);
+			Assert.NotSame(originalSuggestion.ExtensionItem, replacementSuggestion.ExtensionItem);
+			Assert.True(viewModel.ShowSearchSuggestions);
+
+			extensionCatalog.SetItems();
+
+			Assert.Empty(viewModel.SearchSuggestions);
+			Assert.False(viewModel.ShowSearchSuggestions);
+		}
+
+		[AvaloniaFact]
+		public void ToolItemStateChangeRefreshesSearchSuggestionInstallationStatus()
+		{
+			FakeCatalogItem item = new FakeCatalogItem { Name = "Build Monitor" };
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(new FakeCatalog(item));
+			viewModel.SearchText = "build";
+			Assert.Equal("Not installed", Assert.Single(viewModel.SearchSuggestions).Detail);
+
+			item.Current = MakeCurrent("000000000000000000000001");
+			item.RaiseChanged();
+
+			Assert.Equal("Installed", Assert.Single(viewModel.SearchSuggestions).Detail);
+		}
+
+		[AvaloniaFact]
+		public void SelectingToolSuggestionChangesOnlyConflictingFiltersAndPreservesOtherMatches()
+		{
+			FakeCatalogItem selected = new FakeCatalogItem
+			{
+				Name = "VK Secure Sidecar",
+				Current = MakeCurrent("000000000000000000000001"),
+				Source = new ToolSourceInfo(ToolSourceKind.Horde, "Horde"),
+			};
+			FakeCatalogItem related = new FakeCatalogItem
+			{
+				Name = "VK Build Monitor",
+				Current = MakeCurrent("000000000000000000000002"),
+				Source = new ToolSourceInfo(ToolSourceKind.Horde, "Horde"),
+			};
+			FakeCatalogItem otherSource = new FakeCatalogItem
+			{
+				Name = "VK Other Source",
+				Current = MakeCurrent("000000000000000000000003"),
+				Source = new ToolSourceInfo(ToolSourceKind.External, "Internal Catalog"),
+			};
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(new FakeCatalog(selected, related, otherSource));
+			viewModel.SearchText = "vk";
+			viewModel.SelectedStatusIndex = 2;
+			viewModel.SelectSourceFilter(ToolSourceKind.External);
+			viewModel.SelectedSortIndex = 1;
+
+			ToolSearchSuggestion suggestion = Assert.Single(viewModel.SearchSuggestions, x => x.Label == "VK Secure Sidecar");
+			viewModel.ApplySearchSuggestion(suggestion);
+
+			Assert.Equal("vk", viewModel.SearchText);
+			Assert.Equal(1, viewModel.SelectedStatusIndex);
+			Assert.Equal("Horde", viewModel.SourceOptions[viewModel.SelectedSourceIndex].Label);
+			Assert.True(Assert.Single(viewModel.SourceOptions, option => option.Label == "Horde").IsSelected);
+			Assert.True(Assert.Single(viewModel.SourceOptions, option => option.Label == "Internal Catalog").IsSelected);
+			Assert.Equal(1, viewModel.SelectedSortIndex);
+			Assert.Collection(
+				viewModel.FilteredItems,
+				x => Assert.Equal("VK Secure Sidecar", x.Name),
+				x => Assert.Equal("VK Other Source", x.Name),
+				x => Assert.Equal("VK Build Monitor", x.Name));
+			Assert.False(viewModel.ShowSearchSuggestions);
+		}
+
+		[AvaloniaFact]
+		public void SelectingExtensionSuggestionAddsOnlyItsMissingHostAndPreservesExistingHostMatches()
+		{
+			FakeToolExtensionCatalog extensionCatalog = new FakeToolExtensionCatalog();
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(new FakeCatalog(), new CountingToolExtensionManager(), extensionCatalog);
+			extensionCatalog.SetItems(
+				MakeRemoteExtension("build-host-a", "hostA") with { DisplayName = "Build Host A" },
+				MakeRemoteExtension("build-host-b", "hostB") with { DisplayName = "Build Host B" });
+			ToolExtensionHostFilterItem hostA = Assert.Single(viewModel.ToolExtensionHostFilters, x => x.Host == "hostA");
+			ToolExtensionHostFilterItem hostB = Assert.Single(viewModel.ToolExtensionHostFilters, x => x.Host == "hostB");
+			hostA.IsSelected = true;
+			viewModel.SearchText = "build";
+
+			ToolSearchSuggestion suggestion = Assert.Single(viewModel.SearchSuggestions, x => x.Label == "Build Host B");
+			viewModel.ApplySearchSuggestion(suggestion);
+
+			Assert.Equal("build", viewModel.SearchText);
+			Assert.True(hostA.IsSelected);
+			Assert.True(hostB.IsSelected);
+			Assert.Collection(
+				viewModel.FilteredToolExtensions,
+				x => Assert.Equal("Build Host A", x.ExtensionName),
+				x => Assert.Equal("Build Host B", x.ExtensionName));
+			Assert.False(viewModel.ShowSearchSuggestions);
+		}
+
+		[AvaloniaFact]
+		public void ActiveFilterChipsCanBeRemovedAndClearAllPreservesSearchAndSorting()
+		{
+			FakeCatalogItem installed = new FakeCatalogItem
+			{
+				Name = "Build Monitor",
+				Current = MakeCurrent("000000000000000000000001"),
+				Source = new ToolSourceInfo(ToolSourceKind.Horde, "Horde"),
+			};
+			FakeCatalogItem available = new FakeCatalogItem
+			{
+				Name = "Build Insights",
+				Latest = MakeDeployment("000000000000000000000002"),
+				Source = new ToolSourceInfo(ToolSourceKind.External, "Internal Catalog"),
+			};
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(new FakeCatalog(installed, available));
+			viewModel.SearchText = "build";
+			viewModel.SelectedSortIndex = 1;
+			viewModel.GroupInstalledFirst = false;
+			viewModel.SelectedStatusIndex = 1;
+			viewModel.SelectSourceFilter(ToolSourceKind.Horde);
+
+			Assert.Collection(
+				viewModel.ActiveFilters,
+				x => Assert.Equal("Installed", x.Label),
+				x => Assert.Equal("Horde", x.Label));
+			Assert.True(viewModel.HasActiveFilters);
+
+			viewModel.RemoveFilter(viewModel.ActiveFilters[0]);
+
+			Assert.Equal(0, viewModel.SelectedStatusIndex);
+			Assert.Collection(viewModel.ActiveFilters, x => Assert.Equal("Horde", x.Label));
+
+			viewModel.ClearFilters();
+
+			Assert.Empty(viewModel.ActiveFilters);
+			Assert.False(viewModel.HasActiveFilters);
+			Assert.Equal(0, viewModel.SelectedSourceIndex);
+			Assert.Equal("build", viewModel.SearchText);
+			Assert.Equal(1, viewModel.SelectedSortIndex);
+			Assert.False(viewModel.GroupInstalledFirst);
+			Assert.Equal(2, viewModel.FilteredItems.Count);
+		}
+
+		[AvaloniaFact]
 		public void ExternalSourceFilterUsesStableSourceDetail()
 		{
 			FakeCatalogItem external = new FakeCatalogItem
@@ -187,6 +408,121 @@ namespace UnrealToolbox.Tests
 
 			ToolsWindowItemViewModel item = Assert.Single(viewModel.FilteredItems);
 			Assert.Equal("External Tool", item.Name);
+		}
+
+		[AvaloniaFact]
+		public void SourceSelectionsCanBeCombinedRemovedIndividuallyAndReset()
+		{
+			FakeCatalogItem horde = new FakeCatalogItem
+			{
+				Name = "Horde Tool",
+				Source = new ToolSourceInfo(ToolSourceKind.Horde, "Horde"),
+			};
+			FakeCatalogItem external = new FakeCatalogItem
+			{
+				Name = "External Tool",
+				Source = new ToolSourceInfo(ToolSourceKind.External, "Internal Catalog"),
+			};
+			FakeCatalogItem github = new FakeCatalogItem
+			{
+				Name = "GitHub Tool",
+				Source = new ToolSourceInfo(ToolSourceKind.GitHub, "GitHub Catalog"),
+			};
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(new FakeCatalog(horde, external, github));
+			SourceOptionItem allSources = viewModel.SourceOptions[0];
+			SourceOptionItem hordeSource = Assert.Single(viewModel.SourceOptions, option => option.Label == "Horde");
+			SourceOptionItem externalSource = Assert.Single(viewModel.SourceOptions, option => option.Label == "Internal Catalog");
+
+			Assert.True(allSources.IsSelected);
+			Assert.Equal(0, viewModel.SelectedSourceCount);
+			Assert.False(viewModel.HasSelectedSources);
+			hordeSource.IsSelected = true;
+			Assert.Equal(1, viewModel.SelectedSourceCount);
+			Assert.True(viewModel.HasSelectedSources);
+			externalSource.IsSelected = true;
+
+			Assert.False(allSources.IsSelected);
+			Assert.Equal(2, viewModel.SelectedSourceCount);
+			Assert.Collection(
+				viewModel.FilteredItems,
+				item => Assert.Equal("External Tool", item.Name),
+				item => Assert.Equal("Horde Tool", item.Name));
+			Assert.Collection(
+				viewModel.ActiveFilters,
+				filter => Assert.Equal("Horde", filter.Label),
+				filter => Assert.Equal("Internal Catalog", filter.Label));
+
+			viewModel.RemoveFilter(viewModel.ActiveFilters[0]);
+
+			Assert.False(hordeSource.IsSelected);
+			Assert.True(externalSource.IsSelected);
+			Assert.Equal(1, viewModel.SelectedSourceCount);
+			Assert.Equal("External Tool", Assert.Single(viewModel.FilteredItems).Name);
+			Assert.Equal("Internal Catalog", Assert.Single(viewModel.ActiveFilters).Label);
+
+			allSources.IsSelected = true;
+
+			Assert.False(externalSource.IsSelected);
+			Assert.Equal(0, viewModel.SelectedSourceCount);
+			Assert.False(viewModel.HasSelectedSources);
+			Assert.Empty(viewModel.ActiveFilters);
+			Assert.Equal(3, viewModel.FilteredItems.Count);
+		}
+
+		[AvaloniaFact]
+		public void SelectedSourcesSurviveCatalogRefresh()
+		{
+			FakeCatalogItem horde = new FakeCatalogItem
+			{
+				Name = "Horde Tool",
+				Source = new ToolSourceInfo(ToolSourceKind.Horde, "Horde"),
+			};
+			FakeCatalogItem external = new FakeCatalogItem
+			{
+				Name = "External Tool",
+				Source = new ToolSourceInfo(ToolSourceKind.External, "Internal Catalog"),
+			};
+			FakeCatalog catalog = new FakeCatalog(horde, external);
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(catalog);
+			Assert.Single(viewModel.SourceOptions, option => option.Label == "Horde").IsSelected = true;
+			Assert.Single(viewModel.SourceOptions, option => option.Label == "Internal Catalog").IsSelected = true;
+
+			catalog.SetItems(horde, external, new FakeCatalogItem
+			{
+				Name = "GitHub Tool",
+				Source = new ToolSourceInfo(ToolSourceKind.GitHub, "GitHub Catalog"),
+			});
+
+			Assert.True(Assert.Single(viewModel.SourceOptions, option => option.Label == "Horde").IsSelected);
+			Assert.True(Assert.Single(viewModel.SourceOptions, option => option.Label == "Internal Catalog").IsSelected);
+			Assert.Equal(2, viewModel.SelectedSourceCount);
+			Assert.False(Assert.Single(viewModel.SourceOptions, option => option.Label == "GitHub Catalog").IsSelected);
+			Assert.Equal(2, viewModel.FilteredItems.Count);
+		}
+
+		[AvaloniaFact]
+		public void SourceSelectionDoesNotExpandToAnotherSourceKindWithTheSameLabelAfterRefresh()
+		{
+			FakeCatalogItem github = new FakeCatalogItem
+			{
+				Name = "GitHub Tool",
+				Source = new ToolSourceInfo(ToolSourceKind.GitHub, "Internal Catalog"),
+			};
+			FakeCatalogItem external = new FakeCatalogItem
+			{
+				Name = "External Tool",
+				Source = new ToolSourceInfo(ToolSourceKind.External, "Internal Catalog"),
+			};
+			FakeCatalog catalog = new FakeCatalog(github, external);
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(catalog);
+			viewModel.SourceOptions.Last(option => option.Label == "Internal Catalog").IsSelected = true;
+
+			catalog.SetItems(github, external);
+
+			SourceOptionItem[] matchingSources = viewModel.SourceOptions.Where(option => option.Label == "Internal Catalog").ToArray();
+			Assert.Collection(matchingSources, option => Assert.False(option.IsSelected), option => Assert.True(option.IsSelected));
+			Assert.Equal(1, viewModel.SelectedSourceCount);
+			Assert.Equal("External Tool", Assert.Single(viewModel.FilteredItems).Name);
 		}
 
 		[AvaloniaFact]
@@ -233,6 +569,72 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
+		public void ToolStatusAndSortOptionsApplyIndependentlyAcrossInstalledAndAvailableItems()
+		{
+			FakeCatalogItem installedZulu = new FakeCatalogItem
+			{
+				Name = "Zulu Tool",
+				Current = MakeCurrent("000000000000000000000001"),
+			};
+			FakeCatalogItem installedBeta = new FakeCatalogItem
+			{
+				Name = "Beta Tool",
+				Current = MakeCurrent("000000000000000000000002"),
+			};
+			FakeCatalogItem availableAlpha = new FakeCatalogItem
+			{
+				Name = "Alpha Tool",
+				Latest = MakeDeployment("000000000000000000000003"),
+			};
+			FakeCatalogItem availableGamma = new FakeCatalogItem
+			{
+				Name = "Gamma Tool",
+				Latest = MakeDeployment("000000000000000000000004"),
+			};
+
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(new FakeCatalog(installedZulu, availableGamma, installedBeta, availableAlpha));
+
+			Assert.Collection(
+				viewModel.FilteredItems,
+				x => Assert.Equal("Beta Tool", x.Name),
+				x => Assert.Equal("Zulu Tool", x.Name),
+				x => Assert.Equal("Alpha Tool", x.Name),
+				x => Assert.Equal("Gamma Tool", x.Name));
+
+			viewModel.SelectedSortIndex = 1;
+
+			Assert.Collection(
+				viewModel.FilteredItems,
+				x => Assert.Equal("Zulu Tool", x.Name),
+				x => Assert.Equal("Beta Tool", x.Name),
+				x => Assert.Equal("Gamma Tool", x.Name),
+				x => Assert.Equal("Alpha Tool", x.Name));
+
+			viewModel.GroupInstalledFirst = false;
+
+			Assert.Collection(
+				viewModel.FilteredItems,
+				x => Assert.Equal("Zulu Tool", x.Name),
+				x => Assert.Equal("Gamma Tool", x.Name),
+				x => Assert.Equal("Beta Tool", x.Name),
+				x => Assert.Equal("Alpha Tool", x.Name));
+
+			viewModel.SelectedStatusIndex = 2;
+
+			Assert.Collection(
+				viewModel.FilteredItems,
+				x => Assert.Equal("Gamma Tool", x.Name),
+				x => Assert.Equal("Alpha Tool", x.Name));
+
+			viewModel.SelectedStatusIndex = 1;
+
+			Assert.Collection(
+				viewModel.FilteredItems,
+				x => Assert.Equal("Zulu Tool", x.Name),
+				x => Assert.Equal("Beta Tool", x.Name));
+		}
+
+		[AvaloniaFact]
 		public void DuplicateToolNamesUseStableIdentifiersRatherThanLegacyPinOrder()
 		{
 			FakeCatalogItem pinned = new FakeCatalogItem
@@ -259,7 +661,7 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
-		public void InstalledFilterSettingSurvivesViewModelRestart()
+		public void DisplayPreferencesSurviveViewModelRestartWithoutOverwritingEachOther()
 		{
 			DirectoryReference tempDir = new DirectoryReference(Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", "InstalledFilter", Guid.NewGuid().ToString("N")));
 			DirectoryReference.CreateDirectory(tempDir);
@@ -271,6 +673,9 @@ namespace UnrealToolbox.Tests
 				using (ToolsWindowViewModel firstViewModel = new ToolsWindowViewModel(new FakeCatalog(), NullToolExtensionManager.Instance, null, settings: firstConfig))
 				{
 					firstViewModel.ShowInstalledOnly = true;
+					firstViewModel.SelectedSortIndex = 1;
+					firstViewModel.GroupInstalledFirst = false;
+					firstViewModel.IsGridView = true;
 				}
 
 				JsonConfig<ToolsSettings> enabledConfig = new JsonConfig<ToolsSettings>(settingsFile);
@@ -278,13 +683,107 @@ namespace UnrealToolbox.Tests
 				using (ToolsWindowViewModel enabledViewModel = new ToolsWindowViewModel(new FakeCatalog(), NullToolExtensionManager.Instance, null, settings: enabledConfig))
 				{
 					Assert.True(enabledViewModel.ShowInstalledOnly);
-					enabledViewModel.ShowInstalledOnly = false;
+					Assert.Equal(1, enabledViewModel.SelectedStatusIndex);
+					Assert.Equal(1, enabledViewModel.SelectedSortIndex);
+					Assert.False(enabledViewModel.GroupInstalledFirst);
+					Assert.True(enabledViewModel.IsGridView);
+					Assert.False(enabledViewModel.IsListView);
+					enabledViewModel.SelectedStatusIndex = 2;
+					enabledViewModel.SelectedSortIndex = 0;
 				}
 
 				JsonConfig<ToolsSettings> disabledConfig = new JsonConfig<ToolsSettings>(settingsFile);
 				Assert.True(disabledConfig.LoadSettings());
-				using ToolsWindowViewModel disabledViewModel = new ToolsWindowViewModel(new FakeCatalog(), NullToolExtensionManager.Instance, null, settings: disabledConfig);
-				Assert.False(disabledViewModel.ShowInstalledOnly);
+				using (ToolsWindowViewModel disabledViewModel = new ToolsWindowViewModel(new FakeCatalog(), NullToolExtensionManager.Instance, null, settings: disabledConfig))
+				{
+					Assert.False(disabledViewModel.ShowInstalledOnly);
+					Assert.Equal(2, disabledViewModel.SelectedStatusIndex);
+					Assert.Equal(0, disabledViewModel.SelectedSortIndex);
+					Assert.False(disabledViewModel.GroupInstalledFirst);
+					Assert.True(disabledViewModel.IsGridView);
+					disabledViewModel.IsGridView = false;
+				}
+
+				JsonConfig<ToolsSettings> listConfig = new JsonConfig<ToolsSettings>(settingsFile);
+				Assert.True(listConfig.LoadSettings());
+				using ToolsWindowViewModel listViewModel = new ToolsWindowViewModel(new FakeCatalog(), NullToolExtensionManager.Instance, null, settings: listConfig);
+				Assert.False(listViewModel.ShowInstalledOnly);
+				Assert.Equal(2, listViewModel.SelectedStatusIndex);
+				Assert.Equal(0, listViewModel.SelectedSortIndex);
+				Assert.False(listViewModel.GroupInstalledFirst);
+				Assert.False(listViewModel.IsGridView);
+				Assert.True(listViewModel.IsListView);
+			}
+			finally
+			{
+				Directory.Delete(tempDir.FullName, recursive: true);
+			}
+		}
+
+		[AvaloniaFact]
+		public void LegacyToolsSettingsUseDefaultSortAndListView()
+		{
+			DirectoryReference tempDir = new DirectoryReference(Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", "LegacyToolsSettings", Guid.NewGuid().ToString("N")));
+			DirectoryReference.CreateDirectory(tempDir);
+			FileReference settingsFile = FileReference.Combine(tempDir, "ToolsSettings.json");
+
+			try
+			{
+				File.WriteAllText(settingsFile.FullName, "{\"showInstalledOnly\":true}");
+				JsonConfig<ToolsSettings> settings = new JsonConfig<ToolsSettings>(settingsFile);
+				Assert.True(settings.LoadSettings());
+
+				using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(new FakeCatalog(), NullToolExtensionManager.Instance, null, settings: settings);
+
+				Assert.True(viewModel.ShowInstalledOnly);
+				Assert.Equal(1, viewModel.SelectedStatusIndex);
+				Assert.Equal(0, viewModel.SelectedSortIndex);
+				Assert.True(viewModel.GroupInstalledFirst);
+				Assert.False(viewModel.IsGridView);
+				Assert.True(viewModel.IsListView);
+			}
+			finally
+			{
+				Directory.Delete(tempDir.FullName, recursive: true);
+			}
+		}
+
+		[AvaloniaFact]
+		public void InvalidSavedDisplayOptionsFallBackWithoutResettingOtherPreferences()
+		{
+			DirectoryReference tempDir = new DirectoryReference(Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", "InvalidToolSort", Guid.NewGuid().ToString("N")));
+			DirectoryReference.CreateDirectory(tempDir);
+			FileReference settingsFile = FileReference.Combine(tempDir, "ToolsSettings.json");
+
+			try
+			{
+				JsonConfig<ToolsSettings> writer = new JsonConfig<ToolsSettings>(settingsFile);
+				Assert.True(writer.UpdateSettings(new ToolsSettings
+				{
+					ShowInstalledOnly = false,
+					SelectedStatusIndex = 42,
+					SelectedSortIndex = 42,
+					GroupInstalledFirst = false,
+					IsGridView = true,
+				}));
+				JsonConfig<ToolsSettings> settings = new JsonConfig<ToolsSettings>(settingsFile);
+				Assert.True(settings.LoadSettings());
+
+				using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(new FakeCatalog(), NullToolExtensionManager.Instance, null, settings: settings);
+
+				Assert.False(viewModel.ShowInstalledOnly);
+				Assert.Equal(0, viewModel.SelectedStatusIndex);
+				Assert.Equal(0, viewModel.SelectedSortIndex);
+				Assert.False(viewModel.GroupInstalledFirst);
+				Assert.True(viewModel.IsGridView);
+
+				viewModel.SelectedSortIndex = 1;
+
+				Assert.False(settings.Current.ShowInstalledOnly);
+				Assert.Equal(0, settings.Current.SelectedStatusIndex);
+				Assert.Equal(1, settings.Current.SelectedSortIndex);
+				Assert.False(settings.Current.GroupInstalledFirst);
+				Assert.True(settings.Current.IsGridView);
 			}
 			finally
 			{
@@ -344,7 +843,7 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
-		public void CorruptToolsSettingsCannotBeOverwrittenByFilterToggle()
+		public void CorruptToolsSettingsCannotBeOverwrittenByDisplayPreferenceChanges()
 		{
 			DirectoryReference tempDir = new DirectoryReference(Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", "InstalledFilter", Guid.NewGuid().ToString("N")));
 			DirectoryReference.CreateDirectory(tempDir);
@@ -363,10 +862,22 @@ namespace UnrealToolbox.Tests
 					settings: config,
 					logger: NullLogger<ToolsWindowViewModel>.Instance);
 
-				Exception? exception = Record.Exception(() => viewModel.ShowInstalledOnly = true);
+				Exception? exception = Record.Exception(() =>
+				{
+					viewModel.ShowInstalledOnly = true;
+					viewModel.SelectedStatusIndex = 2;
+					viewModel.SelectedSortIndex = 1;
+					viewModel.GroupInstalledFirst = false;
+					viewModel.IsGridView = true;
+				});
 
 				Assert.Null(exception);
 				Assert.False(viewModel.ShowInstalledOnly);
+				Assert.Equal(0, viewModel.SelectedStatusIndex);
+				Assert.Equal(0, viewModel.SelectedSortIndex);
+				Assert.True(viewModel.GroupInstalledFirst);
+				Assert.False(viewModel.IsGridView);
+				Assert.True(viewModel.IsListView);
 				Assert.Equal(malformedJson, File.ReadAllText(settingsFile.FullName));
 			}
 			finally
@@ -500,6 +1011,42 @@ namespace UnrealToolbox.Tests
 				x => Assert.Equal("Zulu Installed", x.ExtensionName),
 				x => Assert.Equal("Alpha Available", x.ExtensionName),
 				x => Assert.Equal("Beta Available", x.ExtensionName));
+			Assert.Equal(5, manager.GetStateCallCount);
+
+			viewModel.SelectedSortIndex = 1;
+
+			Assert.Collection(
+				viewModel.FilteredToolExtensions,
+				x => Assert.Equal("Zulu Installed", x.ExtensionName),
+				x => Assert.Equal("Beta Installed", x.ExtensionName),
+				x => Assert.Equal("Alpha Installed", x.ExtensionName),
+				x => Assert.Equal("Beta Available", x.ExtensionName),
+				x => Assert.Equal("Alpha Available", x.ExtensionName));
+
+			viewModel.GroupInstalledFirst = false;
+
+			Assert.Collection(
+				viewModel.FilteredToolExtensions,
+				x => Assert.Equal("Zulu Installed", x.ExtensionName),
+				x => Assert.Equal("Beta Installed", x.ExtensionName),
+				x => Assert.Equal("Beta Available", x.ExtensionName),
+				x => Assert.Equal("Alpha Installed", x.ExtensionName),
+				x => Assert.Equal("Alpha Available", x.ExtensionName));
+
+			viewModel.SelectedStatusIndex = 2;
+
+			Assert.Collection(
+				viewModel.FilteredToolExtensions,
+				x => Assert.Equal("Beta Available", x.ExtensionName),
+				x => Assert.Equal("Alpha Available", x.ExtensionName));
+
+			viewModel.SelectedStatusIndex = 1;
+
+			Assert.Collection(
+				viewModel.FilteredToolExtensions,
+				x => Assert.Equal("Zulu Installed", x.ExtensionName),
+				x => Assert.Equal("Beta Installed", x.ExtensionName),
+				x => Assert.Equal("Alpha Installed", x.ExtensionName));
 			Assert.Equal(5, manager.GetStateCallCount);
 		}
 
@@ -684,6 +1231,7 @@ namespace UnrealToolbox.Tests
 
 			Assert.True(viewModel.ShowToolExtensions);
 			Assert.Collection(viewModel.FilteredToolExtensions, x => Assert.Equal("plugin-a", x.ExtensionName));
+			Assert.Collection(viewModel.ActiveFilters, x => Assert.Equal("Host A", x.Label));
 
 			hostBFilter.IsSelected = true;
 
@@ -691,6 +1239,7 @@ namespace UnrealToolbox.Tests
 				viewModel.FilteredToolExtensions,
 				x => Assert.Equal("plugin-a", x.ExtensionName),
 				x => Assert.Equal("plugin-b", x.ExtensionName));
+			Assert.Equal(2, viewModel.ActiveFilters.Count);
 
 			hostAFilter.IsSelected = false;
 
