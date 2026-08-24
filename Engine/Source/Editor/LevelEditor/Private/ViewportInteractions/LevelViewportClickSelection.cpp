@@ -7,6 +7,8 @@
 #include "EditorViewportSelectability.h"
 #include "EngineUtils.h"
 #include "HModel.h"
+#include "LevelInstance/LevelInstanceInterface.h"
+#include "LevelInstance/LevelInstanceSubsystem.h"
 #include "SceneView.h"
 #include "Subsystems/BrushEditingSubsystem.h"
 #include "UnrealEdGlobals.h"
@@ -41,6 +43,35 @@ void ProcessClick(FEditorViewportClient* InEditorViewportClient, const FViewport
 	if (ModeTools->HandleClick(InEditorViewportClient, InHitProxy, InViewportClick))
 	{
 		return;
+	}
+
+	// ALT+double-click to enter/exit level instance edit mode
+	if (InViewportClick.GetEvent() == IE_DoubleClick && InViewportClick.IsAltDown() && InHitProxy && InHitProxy->IsA(HActor::StaticGetType()))
+	{
+		AActor* ClickedActor = static_cast<HActor*>(InHitProxy)->Actor;
+		if (ClickedActor)
+		{
+			ILevelInstanceInterface* LevelInstance = Cast<ILevelInstanceInterface>(ClickedActor);
+			if (!LevelInstance)
+			{
+				if (ULevelInstanceSubsystem* Subsystem = ClickedActor->GetWorld()->GetSubsystem<ULevelInstanceSubsystem>())
+				{
+					LevelInstance = Subsystem->GetParentLevelInstance(ClickedActor);
+				}
+			}
+			if (LevelInstance)
+			{
+				if (LevelInstance->CanEnterEdit())
+				{
+					LevelInstance->EnterEdit(ClickedActor);
+				}
+				else if (LevelInstance->CanExitEdit())
+				{
+					LevelInstance->ExitEdit();
+				}
+				return;
+			}
+		}
 	}
 
 	const FTypedElementHandle HitElement = InHitProxy ? InHitProxy->GetElementHandle() : FTypedElementHandle();
