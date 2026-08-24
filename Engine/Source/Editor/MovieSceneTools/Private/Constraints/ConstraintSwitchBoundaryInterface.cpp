@@ -221,7 +221,7 @@ void FConstraintSwitchBoundaryInterface::RecompensateTraversedFrames(const FSwit
 			// 0) Recompensate authored keys the switch sweeps past: each flips sides of the boundary, so re-express its
 			//    world pose into the now-active state (evaluated per-frame so an animated target is not folded in).
 			UTickableTransformConstraint* Constraint = ResolveConstraint(InBoundary);
-			UTransformableHandle* ChildHandle = Constraint ? Constraint->ChildTRSHandle : nullptr;
+			UTransformableHandle* ChildHandle = Constraint ? Constraint->ChildTRSHandle.Get() : nullptr;
 			if (!Constraint || !ChildHandle || !Constraint->NeedsCompensation())
 			{
 				return;
