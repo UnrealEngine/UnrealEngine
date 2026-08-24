@@ -341,17 +341,21 @@ void SControlRigSnapper::OnActivateSequenceChanged(FMovieSceneSequenceIDRef ID)
 FReply SControlRigSnapper::OnActorToSnapClicked()
 {
 	ActorToSnap = GetSelection(true);
+	ActorToSnapBindings.Reset();
 	return FReply::Handled();
 }
 
 FReply SControlRigSnapper::OnParentToSnapToClicked()
 {
 	ParentToSnap = GetSelection(false);
+	ParentToSnapBindings.Reset();
 	return FReply::Handled();
 }
 
 FText SControlRigSnapper::GetActorToSnapText()
 {
+	RefreshActorBindings();
+
 	if (ActorToSnap.IsValid())
 	{
 		return (ActorToSnap.GetName());
@@ -362,6 +366,8 @@ FText SControlRigSnapper::GetActorToSnapText()
 
 FText SControlRigSnapper::GetParentToSnapText()
 {
+	RefreshActorBindings();
+
 	if (ParentToSnap.IsValid())
 	{
 		return (ParentToSnap.GetName());
@@ -456,6 +462,8 @@ FReply SControlRigSnapper::OnSwapChildrenAndParentClicked()
 		{
 			AppendSelection(ActorToSnap, ParentToSnap);
 			ParentToSnap = MoveTemp(NewParent);
+			ActorToSnapBindings.Reset();
+			ParentToSnapBindings.Reset();
 		}
 	}
 	return FReply::Handled();
@@ -487,6 +495,8 @@ FReply SControlRigSnapper::OnEndFrameClicked()
 
 FReply SControlRigSnapper::OnSnapAnimationClicked()
 {
+	RefreshActorBindings();
+
 	const UControlRigSnapSettings* SnapSettings = GetDefault<UControlRigSnapSettings>();
 	Snapper.SnapIt(StartFrame, EndFrame, ActorToSnap, ParentToSnap,SnapSettings);
 	return FReply::Handled();
@@ -518,6 +528,70 @@ void SControlRigSnapper::ClearActors()
 {
 	ActorToSnap.Clear();
 	ParentToSnap.Clear();
+	ActorToSnapBindings.Reset();
+	ParentToSnapBindings.Reset();
+}
+
+static void RefreshActorBindings(ISequencer* InSequencer, FControlRigSnapperSelection& InOutSelection,
+	TArray<FControlRigSnapperActorBinding>& InOutBindings)
+{
+	InOutBindings.SetNum(InOutSelection.Actors.Num());
+
+	const FMovieSceneSequenceID FocusedSequenceID = InSequencer->GetFocusedTemplateID();
+
+	for (int32 ActorIndex = 0; ActorIndex < InOutSelection.Actors.Num(); ++ActorIndex)
+	{
+		FActorForWorldTransforms& ActorSelection = InOutSelection.Actors[ActorIndex];
+		FControlRigSnapperActorBinding& Binding = InOutBindings[ActorIndex];
+
+		if (AActor* Actor = ActorSelection.Actor.Get())
+		{
+			Binding.ObjectBindingID = InSequencer->FindCachedObjectId(*Actor, FocusedSequenceID);
+			Binding.SequenceID = FocusedSequenceID;
+			Binding.ComponentName = ActorSelection.Component.IsValid() ? ActorSelection.Component->GetFName() : NAME_None;
+			continue;
+		}
+
+		if (!Binding.ObjectBindingID.IsValid())
+		{
+			continue;
+		}
+
+		//the actor is gone, but if it was a spawnable it will have been re-spawned as a new object that the binding now resolves to.
+		for (TWeakObjectPtr<> WeakBoundObject : InSequencer->FindBoundObjects(Binding.ObjectBindingID, Binding.SequenceID))
+		{
+			AActor* BoundActor = Cast<AActor>(WeakBoundObject.Get());
+			if (BoundActor == nullptr)
+			{
+				continue;
+			}
+
+			ActorSelection.Actor = BoundActor;
+			ActorSelection.Component = nullptr;
+			if (Binding.ComponentName != NAME_None)
+			{
+				TInlineComponentArray<USceneComponent*> Components(BoundActor);
+				for (USceneComponent* Component : Components)
+				{
+					if (Component->GetFName() == Binding.ComponentName)
+					{
+						ActorSelection.Component = Component;
+						break;
+					}
+				}
+			}
+			break;
+		}
+	}
+}
+
+void SControlRigSnapper::RefreshActorBindings()
+{
+	if (TSharedPtr<ISequencer> SequencerPtr = Snapper.GetSequencer().Pin())
+	{
+		::RefreshActorBindings(SequencerPtr.Get(), ActorToSnap, ActorToSnapBindings);
+		::RefreshActorBindings(SequencerPtr.Get(), ParentToSnap, ParentToSnapBindings);
+	}
 }
 
 void SControlRigSnapper::SetStartEndFrames()
@@ -628,6 +702,7 @@ void SControlRigSnapper::ActorParentSocketPicked(const FName SocketPicked, FActo
 	ParentToSnap.Actors.SetNum(0);
 	Selection.SocketName = SocketPicked;
 	ParentToSnap.Actors.Add(Selection);
+	ParentToSnapBindings.Reset();
 	//ParentToSnap
 }
 
