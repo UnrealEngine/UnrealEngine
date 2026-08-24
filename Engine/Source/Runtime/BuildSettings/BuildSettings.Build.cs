@@ -23,6 +23,7 @@ public class BuildSettings : ModuleRules
 		PrivateIncludePathModuleNames.Add("Core");
 
 		bRequiresImplementModule = false;
+		bCompileAsProjectModuleForSharedMonolithic = true;
 
 		if (Target.bBuildEditor)
 		{

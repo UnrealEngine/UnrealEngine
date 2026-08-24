@@ -18,6 +18,7 @@ namespace UnrealBuildTool.Rules
 			// Monolithic and non-editor builds compile in the enabled/disabled plugins. Non-monolithic editor builds save them in the plugin receipt to avoid invalidating the shared build environment.
 			bool bUsingTargetReceipt = ((Target.Type == TargetType.Editor) && (Target.BuildEnvironment == TargetBuildEnvironment.Shared) && (Target.LinkType != TargetLinkType.Monolithic));
 			PrivateDefinitions.Add($"READ_TARGET_ENABLED_PLUGINS_FROM_RECEIPT={(bUsingTargetReceipt ? "1" : "0")}");
+			bCompileAsProjectModuleForSharedMonolithic = true;
 
 			if (bUsingTargetReceipt)
 			{

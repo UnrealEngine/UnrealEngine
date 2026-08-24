@@ -1530,10 +1530,12 @@ namespace UnrealBuildTool
 
 			// Make sure that we don't explicitly enable or disable any plugins through the target rules. We can't do this with the shared build environment because it requires recompiling the "Projects" engine module.
 			bool bUsesTargetReceiptToEnablePlugins = (ThisRules.Type == TargetType.Editor && ThisRules.LinkType != TargetLinkType.Monolithic);
+			// Make sure that we don't explicitly enable or disable any plugins through the target rules. We can't do this with non-monolithic shared build environment because it requires recompiling the "Projects" engine module
+			bool bCanModifyProjectsForProject = (ThisRules.LinkType == TargetLinkType.Monolithic);
 			// programs can enable/disable plugins even when modular
 			bool bIsProgramTarget = ThisRules.Type == TargetType.Program;
 
-			if (!bUsesTargetReceiptToEnablePlugins && !bIsProgramTarget && (ThisRules.EnablePlugins.Count > 0 || ThisRules.DisablePlugins.Count > 0))
+			if (!bUsesTargetReceiptToEnablePlugins && !bCanModifyProjectsForProject && !bIsProgramTarget && (ThisRules.EnablePlugins.Count > 0 || ThisRules.DisablePlugins.Count > 0))
 			{
 				throw new BuildException(String.Format("Explicitly enabling and disabling plugins for a target is only supported when using a unique build environment (eg. for monolithic game targets). EnabledPlugins={0}, DisabledPlugins={1}",
 					String.Join(", ", ThisRules.EnablePlugins),
@@ -1648,6 +1650,14 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Modules permitted to set ModuleRules.bCompileAsProjectModuleForSharedMonolithic
+		/// </summary>
+		static readonly HashSet<string> s_compileAsProjectModuleAllowList = [
+			"BuildSettings",
+			"Projects",
+		];
+
+		/// <summary>
 		/// Validates a module
 		/// </summary>
 		/// <param name="module"></param>
@@ -1724,6 +1734,12 @@ namespace UnrealBuildTool
 						}
 					}
 				}
+			}
+
+			if (module.Rules.bCompileAsProjectModuleForSharedMonolithic && !s_compileAsProjectModuleAllowList.Contains(module.Name))
+			{
+				logger.LogError(KnownLogEvents.Validation, "Module '{ModuleName}' sets bCompileAsProjectModuleForSharedMonolithic, which is currently only supported for: {AllowList}.", module.Name, String.Join(", ", s_compileAsProjectModuleAllowList.Order()));
+				anyErrors = true;
 			}
 
 			return anyErrors;
@@ -5672,7 +5688,9 @@ namespace UnrealBuildTool
 				}
 			}
 
-			if (bUseSharedBuildEnvironment && !bHasImportantSDKOverride && (ModuleRules.Plugin == null || (ModuleRules.Plugin.Type != PluginType.External || ModuleRules.Plugin.bExplicitPluginTarget)))
+			bool bForceProjectDirectory = ModuleRules.bCompileAsProjectModuleForSharedMonolithic && bCompileMonolithic;
+
+			if (bUseSharedBuildEnvironment && !bHasImportantSDKOverride && !bForceProjectDirectory && (ModuleRules.Plugin == null || (ModuleRules.Plugin.Type != PluginType.External || ModuleRules.Plugin.bExplicitPluginTarget)))
 			{
 				BaseOutputDirectory = ModuleRules.Context.DefaultOutputBaseDir;
 			}
