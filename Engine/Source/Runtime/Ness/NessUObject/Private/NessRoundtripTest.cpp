@@ -56,8 +56,7 @@ namespace UE::Ness
 static bool IsNessCommandlineEnabled()
 {
 #if WITH_EDITOR
-	const TCHAR* Params = FCommandLine::Get();
-	if (FParse::Param(Params, TEXT("ness")) || FParse::Param(Params, TEXT("nesshooks")))
+	if (FStringView Params = FCommandLine::Get(); Params.Find(TEXT("-ness")) != INDEX_NONE)
 	{
 		return true;
 	}
