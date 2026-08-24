@@ -44,6 +44,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenRefRayTracingParameters, )
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FRayTracingLightGrid, LightGridParameters)
 #endif
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(LightFunctionAtlas::FLightFunctionAtlasGlobalParameters, LightFunctionAtlas)
 	SHADER_PARAMETER(FVector2f, GBufferRayBias)
 	SHADER_PARAMETER(FVector2f, RayHitRayBias)
 END_SHADER_PARAMETER_STRUCT()

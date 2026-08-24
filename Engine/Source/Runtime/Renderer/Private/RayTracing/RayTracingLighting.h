@@ -13,8 +13,6 @@
 
 #if RHI_RAYTRACING
 
-FRHIRayTracingShader* GetRayTracingLightingMissShader(const FGlobalShaderMap* ShaderMap);
-
 // This struct holds a light grid and list of raytracing lights for both building and rendering
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FRayTracingLightGrid, RENDERER_API)
 	SHADER_PARAMETER(uint32, SceneLightCount)
@@ -34,7 +32,6 @@ using FRayTracingLightFunctionMap = TMap<const FLightSceneInfo*, int32>;
 // Register this in the graph builder so we can easily move it around and access it from both the main rendering thread and RDG passes
 RDG_REGISTER_BLACKBOARD_STRUCT(FRayTracingLightFunctionMap)
 
-FRayTracingLightFunctionMap GatherLightFunctionLights(FScene* Scene, const FEngineShowFlags EngineShowFlags, ERHIFeatureLevel::Type InFeatureLevel);
 FRayTracingLightFunctionMap GatherLightFunctionLightsPathTracing(FScene* Scene, const FEngineShowFlags EngineShowFlags, ERHIFeatureLevel::Type InFeatureLevel);
 
 TRDGUniformBufferRef<FRayTracingLightGrid> CreateRayTracingLightData(
@@ -43,12 +40,6 @@ TRDGUniformBufferRef<FRayTracingLightGrid> CreateRayTracingLightData(
 	const FSceneView& View,
 	FGlobalShaderMap* ShaderMap,
 	bool bBuildLightGrid);
-
-void BindLightFunctionShaders(
-	FRHICommandList& RHICmdList,
-	const FScene* Scene,
-	const FRayTracingLightFunctionMap* RayTracingLightFunctionMap,
-	const class FViewInfo& View);
 
 void BindLightFunctionShadersPathTracing(
 	FRHICommandList& RHICmdList,

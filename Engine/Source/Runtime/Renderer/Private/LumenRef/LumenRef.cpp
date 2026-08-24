@@ -188,6 +188,8 @@ namespace LumenRef
 
 	void ModifyCompilationEnvironment(FShaderCompilerEnvironment& OutEnvironment)
 	{
+		OutEnvironment.SetDefine(TEXT("USE_LIGHT_FUNCTION_ATLAS"), 1);
+
 		// Enable HitObjects
 		OutEnvironment.SetDefine(TEXT("RAY_TRACING_USE_SER"), 1);
 
@@ -513,6 +515,7 @@ void LumenRef::SetRayTracingParameters(FRDGBuilder& GraphBuilder, const FViewInf
 	RayTracingParameters.ReflectionStruct = CreateReflectionUniformBuffer(GraphBuilder, View);
 	RayTracingParameters.LightGridParameters = View.RayTracingLightGridUniformBuffer;
 	RayTracingParameters.ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
+	RayTracingParameters.LightFunctionAtlas = LightFunctionAtlas::BindGlobalParameters(GraphBuilder, View);
 	RayTracingParameters.GBufferRayBias.X = CVarLumenRefGBufferRayBias.GetValueOnRenderThread();
 	RayTracingParameters.GBufferRayBias.Y = CVarLumenRefGBufferRayNormalBias.GetValueOnRenderThread();
 	RayTracingParameters.RayHitRayBias.X = CVarLumenRefRayHitRayBias.GetValueOnRenderThread();

@@ -30,8 +30,7 @@
 #define RAY_TRACING_NUM_SHADER_SLOTS		2
 
 #define RAY_TRACING_MISS_SHADER_SLOT_DEFAULT	0 // Main miss shader that simply sets HitT to a "miss" value (see FMinimalPayload::SetMiss())
-#define RAY_TRACING_MISS_SHADER_SLOT_LIGHTING	1 // Miss shader that may be used to evaluate light source radiance in ray traced reflections and translucency
-#define RAY_TRACING_NUM_MISS_SHADER_SLOTS		2
+#define RAY_TRACING_NUM_MISS_SHADER_SLOTS		1
 
 #define RAY_TRACING_LIGHT_COUNT_MAXIMUM		256
 #define RAY_TRACING_DECAL_COUNT_MAXIMUM		256

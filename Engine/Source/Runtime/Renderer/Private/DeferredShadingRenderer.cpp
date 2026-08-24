@@ -730,7 +730,6 @@ static void DeduplicateRayGenerationShaders(TArray< FRHIRayTracingShader*>& RayG
 BEGIN_SHADER_PARAMETER_STRUCT(FSetRayTracingBindingsPassParams, )
 	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FRayTracingLightGrid, LightGridPacked)
 	SHADER_PARAMETER_STRUCT_REF(FLumenHardwareRayTracingUniformBufferParameters, LumenHardwareRayTracingUniformBuffer)
 END_SHADER_PARAMETER_STRUCT()
 
@@ -1259,7 +1258,6 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 
 		FSetRayTracingBindingsPassParams* PassParams = GraphBuilder.AllocParameters<FSetRayTracingBindingsPassParams>();
 		PassParams->Scene = GetSceneUniformBufferRef(GraphBuilder);
-		PassParams->LightGridPacked = bIsPathTracing ? nullptr : View.RayTracingLightGridUniformBuffer; // accessed by FRayTracingLightingMS // Is this needed for anything?
 		PassParams->LumenHardwareRayTracingUniformBuffer = View.LumenHardwareRayTracingUniformBuffer;
 
 		const FRayTracingLightFunctionMap* RayTracingLightFunctionMap = GraphBuilder.Blackboard.Get<FRayTracingLightFunctionMap>();
@@ -1283,9 +1281,6 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 					else
 					{
 						SetupRayTracingDefaultMissShader(RHICmdList, View);
-						SetupRayTracingLightingMissShader(RHICmdList, View);
-
-						BindLightFunctionShaders(RHICmdList, Scene, RayTracingLightFunctionMap, View);
 					}
 
 					RHICmdList.CommitShaderBindingTable(View.MaterialRayTracingData.ShaderBindingTable);
@@ -2210,33 +2205,19 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			PreparePathTracingCloudMaterial(GraphBuilder, Scene, Views);
 		}
 
-		if (IsRayTracingEnabled(ViewFamily.GetShaderPlatform()) && ShouldCompileRayTracingShadersForProject(ViewFamily.GetShaderPlatform()))
+		if (IsRayTracingEnabled(ViewFamily.GetShaderPlatform()) 
+			&& ShouldCompileRayTracingShadersForProject(ViewFamily.GetShaderPlatform())
+			&& ViewFamily.EngineShowFlags.LightFunctions
+			&& ViewFamily.EngineShowFlags.PathTracing)
 		{
-			if (!ViewFamily.EngineShowFlags.PathTracing)
+			// gather all the light functions that may be used (and also count how many miss shaders we will need)
+			FRayTracingLightFunctionMap RayTracingLightFunctionMap = GatherLightFunctionLightsPathTracing(Scene, ViewFamily.EngineShowFlags, FeatureLevel);
+			
+			if (!RayTracingLightFunctionMap.IsEmpty())
 			{
-				// get the default lighting miss shader (to implicitly fill in the MissShader library before the RT pipeline is created)
-				GetRayTracingLightingMissShader(GetGlobalShaderMap(ViewFamily.GetShaderPlatform()));
-				RayTracingSBT.NumMissShaderSlots++;
-			}
-
-			if (ViewFamily.EngineShowFlags.LightFunctions)
-			{
-				// gather all the light functions that may be used (and also count how many miss shaders we will need)
-				FRayTracingLightFunctionMap RayTracingLightFunctionMap;
-				if (ViewFamily.EngineShowFlags.PathTracing)
-				{
-					RayTracingLightFunctionMap = GatherLightFunctionLightsPathTracing(Scene, ViewFamily.EngineShowFlags, FeatureLevel);
-				}
-				else
-				{
-					RayTracingLightFunctionMap = GatherLightFunctionLights(Scene, ViewFamily.EngineShowFlags, FeatureLevel);
-				}
-				if (!RayTracingLightFunctionMap.IsEmpty())
-				{
-					// If we got some light functions in our map, store them in the RDG blackboard so downstream functions can use them.
-					// The map itself will be strictly read-only from this point on.
-					GraphBuilder.Blackboard.Create<FRayTracingLightFunctionMap>(MoveTemp(RayTracingLightFunctionMap));
-				}
+				// If we got some light functions in our map, store them in the RDG blackboard so downstream functions can use them.
+				// The map itself will be strictly read-only from this point on.
+				GraphBuilder.Blackboard.Create<FRayTracingLightFunctionMap>(MoveTemp(RayTracingLightFunctionMap));
 			}
 		}
 #endif // RHI_RAYTRACING

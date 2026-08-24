@@ -13,6 +13,7 @@
 #include "PostProcess/PostProcessing.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "MegaLights/MegaLights.h"
+#include "LumenRef/LumenRef.h"
 #include "ShadowRendering.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
@@ -47,7 +48,6 @@ How to use the Atlas:
  - Super sample CVAR
  - Convert systems:
     - Path tracer
-	- Ray tracing?
 
 */
 
@@ -298,18 +298,21 @@ void FLightFunctionAtlas::BeginSceneFrame(const FViewFamilyInfo& ViewFamily, TAr
 	bool bDeferredlightingRequestsLF = false;
 	bool bMegaLightsRequestsLF = false;
 	bool bLumenRequestsLF = false;
+	bool bLumenRefRequestsLF = false;
 	if (bLightFunctionAtlasEnabled)
 	{
 		bVolumetricFogRequestsLF 	= bShouldRenderVolumetricFog && GVolumetricFogUsesLightFunctionAtlas > 0;
 		bDeferredlightingRequestsLF	= GDeferredUsesLightFunctionAtlas > 0;
 		bMegaLightsRequestsLF		= MegaLights::IsUsingLightFunctions(ViewFamily);
 		bLumenRequestsLF 			= GLumenUsesLightFunctionAtlas > 0;// && IsLumenTranslucencyGIEnabled();// GLumenScene enabled ...;
+		bLumenRefRequestsLF			= LumenRef::IsEnabled(Views[0]);
 
 		bLightFunctionAtlasEnabled = bLightFunctionAtlasEnabled && 
 			(bVolumetricFogRequestsLF || 
 			bDeferredlightingRequestsLF || 
 			bMegaLightsRequestsLF ||
 			bLumenRequestsLF ||
+			bLumenRefRequestsLF ||
 			GetSingleLayerWaterUsesLightFunctionAtlas() || 
 			GetTranslucentUsesLightFunctionAtlas()); 
 	}

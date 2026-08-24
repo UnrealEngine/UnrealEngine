@@ -31,8 +31,8 @@ struct FRTLightingData
 {
 	uint   Type;
 	float  IESAtlasIndex;
+	uint   LightFunctionAtlasLightIndex;
 	float  RectLightAtlasMaxLevel;
-	uint   LightMissShaderIndex;
 	float3 TranslatedLightPosition;
 	float  InvRadius;
 	float3 Direction;

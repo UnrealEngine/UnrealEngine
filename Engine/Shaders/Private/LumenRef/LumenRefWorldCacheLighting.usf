@@ -132,8 +132,7 @@ float3 SampleDirectLighting(inout FRandomSequence RandSequence, float3 Translate
 		uint LightIndex = CullData.GetLightIndex(GridLightIndex, Lit);
 
 		uint LightType = 0;
-		uint LightMissShaderIndex = 0;
-		FDeferredLightData LightData = GetRayTracingDeferredLightData(LightIndex, /*bIndirectLighting*/ true, LightType, LightMissShaderIndex);
+		FDeferredLightData LightData = GetRayTracingDeferredLightData(LightIndex, /*bIndirectLighting*/ true, LightType);
 
 		float3 DirectLighting = GetIrradianceForLight(LightData, WorldNormal, TranslatedWorldPosition, /*bSupportRectLight*/ true);
 		float SampleWeight = Luminance(DirectLighting);
@@ -164,8 +163,7 @@ float3 SampleDirectLighting(inout FRandomSequence RandSequence, float3 Translate
 	if (LightSampler.LightIndex < LUMEN_REF_MAX_LIGHT_INDEX)
 	{
 		uint LightType = 0;
-		uint LightMissShaderIndex = 0;
-		FDeferredLightData LightData = GetRayTracingDeferredLightData(LightSampler.LightIndex, /*bIndirectLighting*/ true, LightType, LightMissShaderIndex);
+		FDeferredLightData LightData = GetRayTracingDeferredLightData(LightSampler.LightIndex, /*bIndirectLighting*/ true, LightType);
 		const FLightShaderParameters LightParameters = ConvertToLightShaderParameters(LightData);
 
 		float2 LightSampleUV = RandSequence.Get2D();
