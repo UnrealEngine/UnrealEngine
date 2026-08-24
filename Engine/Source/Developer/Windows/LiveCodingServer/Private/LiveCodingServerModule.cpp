@@ -39,11 +39,11 @@ static void ServerLogOutput(Logging::Channel::Enum Channel, Logging::Type::Enum 
 
 	if (Count == 1)
 	{
-		FMsg::Logf(__FILE__, __LINE__, LogLiveCodingServer.GetCategoryName(), Verbosity, TEXT("%s"), Text);
+		FMsg::Logf(__FILE__, __LINE__, LogLiveCodingServer, Verbosity, TEXT("%s"), Text);
 	}
 	else
 	{
-		FMsg::Logf(__FILE__, __LINE__, LogLiveCodingServer.GetCategoryName(), Verbosity, TEXT("%s (repeated %d more times)"), Text, Count);
+		FMsg::Logf(__FILE__, __LINE__, LogLiveCodingServer, Verbosity, TEXT("%s (repeated %d more times)"), Text, Count);
 	}
 #endif
 }

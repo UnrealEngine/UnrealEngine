@@ -271,7 +271,7 @@ XrBool32 XRAPI_CALL FVirtualScoutingOpenXRExtension::XrDebugUtilsMessengerCallba
 	Types[2] = (InMessageTypes & XR_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT) ? TEXT('P') : TEXT('_');
 	Types[3] = (InMessageTypes & XR_DEBUG_UTILS_MESSAGE_TYPE_CONFORMANCE_BIT_EXT) ? TEXT('C') : TEXT('_');
 
-	FMsg::Logf(__FILE__, __LINE__, LogVirtualScoutingOpenXRDebug.GetCategoryName(), Verbosity,
+	FMsg::Logf(__FILE__, __LINE__, LogVirtualScoutingOpenXRDebug, Verbosity,
 		TEXT("[%s]: %S(): %S"), *Types, InCallbackData->functionName, InCallbackData->message);
 
 	// "A value of XR_TRUE indicates that the application wants to abort this call. [...]

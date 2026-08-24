@@ -706,7 +706,7 @@ public:
 		if (bDisplayLog)
 		{
 			FMsg::Logf(__FILE__, __LINE__,
-				UATHelper.GetCategoryName(),
+				UATHelper,
 				Verbosity,
 				TEXT("%s (%s): %s"), *TaskName.ToString(), *PlatformDisplayName.ToString(), *Message);
 		}

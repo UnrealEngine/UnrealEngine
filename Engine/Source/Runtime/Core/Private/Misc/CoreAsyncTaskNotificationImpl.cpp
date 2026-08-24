@@ -185,7 +185,7 @@ void FCoreAsyncTaskNotificationImpl::LogNotification()
 			// default:
 			// nothing
 			}
-			FMsg::Logf(nullptr, 0, LogCategory->GetCategoryName(), LogVerbosity, TEXT("[%s] %s"), *StateText.ToString(), *NotificationMessage);
+			FMsg::Logf(nullptr, 0, *LogCategory, LogVerbosity, TEXT("[%s] %s"), *StateText.ToString(), *NotificationMessage);
 		}
 	}
 #endif

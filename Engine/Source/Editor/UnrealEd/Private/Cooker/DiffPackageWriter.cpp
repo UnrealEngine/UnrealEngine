@@ -755,7 +755,7 @@ UE::DiffWriter::FMessageCallback FDiffPackageWriter::GetDiffWriterMessageCallbac
 
 void FDiffPackageWriter::OnDiffWriterMessage(ELogVerbosity::Type Verbosity, FStringView Message)
 {
-	FMsg::Logf(__FILE__, __LINE__, LogDiff.GetCategoryName(), Verbosity, TEXT("%s"), *ResolveText(Message));
+	FMsg::Logf(__FILE__, __LINE__, LogDiff, Verbosity, TEXT("%s"), *ResolveText(Message));
 }
 
 FString FDiffPackageWriter::ResolveText(FStringView Message)

@@ -46,6 +46,14 @@
 struct FMsg
 {
 	template <typename FmtType, typename... Types>
+	UE_REWRITE static void Logf(const ANSICHAR* File, int32 Line, const FLogCategoryBase& Category, ELogVerbosity::Type Verbosity, const FmtType& Fmt, Types... Args)
+	{
+		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a const TCHAR array.");
+		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FMsg::Logf");
+		LogfImpl(File, Line, Category, Verbosity, (const TCHAR*)Fmt, Args...);
+	}
+
+	template <typename FmtType, typename... Types>
 	UE_REWRITE static void Logf(const ANSICHAR* File, int32 Line, const FLogCategoryName& Category, ELogVerbosity::Type Verbosity, const FmtType& Fmt, Types... Args)
 	{
 		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a const TCHAR array.");
@@ -53,9 +61,11 @@ struct FMsg
 		LogfImpl(File, Line, Category, Verbosity, (const TCHAR*)Fmt, Args...);
 	}
 
+	AUTORTFM_OPEN CORE_API static void LogV(const ANSICHAR* File, int32 Line, const FLogCategoryBase& Category, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, va_list Args, void* ReturnAddress = nullptr);
 	AUTORTFM_OPEN CORE_API static void LogV(const ANSICHAR* File, int32 Line, const FLogCategoryName& Category, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, va_list Args, void* ReturnAddress = nullptr);
 
 private:
+	CORE_API static void VARARGS LogfImpl(const ANSICHAR* File, int32 Line, const FLogCategoryBase& Category, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, ...);
 	CORE_API static void VARARGS LogfImpl(const ANSICHAR* File, int32 Line, const FLogCategoryName& Category, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, ...);
 
 public:

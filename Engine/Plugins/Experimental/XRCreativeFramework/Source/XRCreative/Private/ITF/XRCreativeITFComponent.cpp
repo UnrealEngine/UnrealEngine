@@ -220,7 +220,7 @@ public:
 		}
 
 #if !NO_LOGGING
-		FMsg::Logf(__FILE__, __LINE__, LogXRCreative.GetCategoryName(), Verbosity,
+		FMsg::Logf(__FILE__, __LINE__, LogXRCreative, Verbosity,
 			TEXT("IToolsContextTransactionsAPI::DisplayMessage: %s"), *Message.ToString());
 #endif
 	}

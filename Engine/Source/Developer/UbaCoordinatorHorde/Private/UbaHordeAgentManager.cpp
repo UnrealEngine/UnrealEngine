@@ -755,7 +755,7 @@ void FUbaHordeAgentManager::Log(ELogVerbosity::Type Verbosity, const TCHAR* Fmt,
 		#if !NO_LOGGING
 		if (!LogUbaHorde.IsSuppressed(Verbosity))
 		{
-			FMsg::LogV(__FILE__, __LINE__, LogUbaHorde.GetCategoryName(), Verbosity, Fmt, Args);
+			FMsg::LogV(__FILE__, __LINE__, LogUbaHorde, Verbosity, Fmt, Args);
 		}
 		#endif
 	}

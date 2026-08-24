@@ -1126,7 +1126,7 @@ void FIncrementalValidatePackageWriter::MarkPackageCompletedOnDirector(FName Pac
 	case EPhase::AllInOnePhase:
 		for (FMessage& Message : *Messages)
 		{
-			FMsg::Logf(__FILE__, __LINE__, LogIncrementalValidate.GetCategoryName(), Message.Verbosity,
+			FMsg::Logf(__FILE__, __LINE__, LogIncrementalValidate, Message.Verbosity,
 				TEXT("%s"), *ResolveText(Message.Text));
 		}
 		break;
@@ -1158,12 +1158,12 @@ void FIncrementalValidatePackageWriter::LogIncrementalDifferences()
 
 	// Otherwise, no determinism issues, so the differences indicate a bug in Diff Package
 	SetPackageStatus(BeginInfo.PackageName, EPackageStatus::DeclaredUnmodified_FoundModified_FalsePositive);
-	FMsg::Logf(__FILE__, __LINE__, LogIncrementalValidate.GetCategoryName(), ELogVerbosity::Warning,
+	FMsg::Logf(__FILE__, __LINE__, LogIncrementalValidate, ELogVerbosity::Warning,
 		TEXT("IncrementalSkipFalsePositive package %s."), *BeginInfo.PackageName.ToString());
 	TArray<FMessage>& Messages = PackageMessageMap.FindOrAdd(BeginInfo.PackageName);
 	for (const FMessage& Message : Messages)
 	{
-		FMsg::Logf(__FILE__, __LINE__, LogIncrementalValidate.GetCategoryName(), Message.Verbosity,
+		FMsg::Logf(__FILE__, __LINE__, LogIncrementalValidate, Message.Verbosity,
 			TEXT("%s"), *ResolveText(Message.Text));
 	}
 }

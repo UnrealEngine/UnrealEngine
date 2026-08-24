@@ -259,7 +259,7 @@ static void APIENTRY OpenGLDebugMessageCallbackARB(
 	{
 		if (!LogRHI.IsSuppressed(Verbosity))
 		{
-			FMsg::Logf(__FILE__, __LINE__, LogRHI.GetCategoryName(), Verbosity,
+			FMsg::Logf(__FILE__, __LINE__, LogRHI, Verbosity,
 				TEXT("GL_DBG: [%s][%s][%s][%u] %s"),
 				SourceStr,
 				TypeStr,
@@ -350,7 +350,7 @@ static void APIENTRY OpenGLDebugMessageCallbackAMD(
 	{
 		if (!LogRHI.IsSuppressed(Verbosity))
 		{
-			FMsg::Logf(__FILE__, __LINE__, LogRHI.GetCategoryName(), Verbosity,
+			FMsg::Logf(__FILE__, __LINE__, LogRHI, Verbosity,
 				TEXT("[%s][%s][%u] %s"),
 				CategoryStr,
 				SeverityStr,

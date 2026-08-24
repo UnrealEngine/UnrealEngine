@@ -16,12 +16,25 @@ void StaticFailDebugV(const TCHAR* Error, const ANSICHAR* File, int32 Line, void
 
 CSV_DEFINE_CATEGORY(FMsgLogf, true);
 
+FORCENOINLINE void FMsg::LogfImpl(const ANSICHAR* File, int32 Line, const FLogCategoryBase& Category, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, ...)
+{
+	va_list Args;
+	va_start(Args, Fmt);
+	LogV(File, Line, Category.GetCategoryName(), Verbosity, Fmt, Args, PLATFORM_RETURN_ADDRESS());
+	va_end(Args);
+}
+
 FORCENOINLINE void FMsg::LogfImpl(const ANSICHAR* File, int32 Line, const FLogCategoryName& Category, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, ...)
 {
 	va_list Args;
 	va_start(Args, Fmt);
 	LogV(File, Line, Category, Verbosity, Fmt, Args, PLATFORM_RETURN_ADDRESS());
 	va_end(Args);
+}
+
+FORCENOINLINE void FMsg::LogV(const ANSICHAR* File, int32 Line, const FLogCategoryBase& Category, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, va_list Args, void* ReturnAddress)
+{
+	LogV(File, Line, Category.GetCategoryName(), Verbosity, Fmt, Args, ReturnAddress ? ReturnAddress : PLATFORM_RETURN_ADDRESS());
 }
 
 FORCENOINLINE void FMsg::LogV(const ANSICHAR* File, int32 Line, const FLogCategoryName& Category, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, va_list Args, void* ReturnAddress)

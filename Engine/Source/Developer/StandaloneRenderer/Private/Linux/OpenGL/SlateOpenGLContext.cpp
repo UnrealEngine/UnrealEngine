@@ -118,7 +118,7 @@ static void APIENTRY OpenGLDebugMessageCallbackARB(
 	{
 		if (!LogStandaloneRenderer.IsSuppressed(Verbosity))
 		{
-			FMsg::Logf(__FILE__, __LINE__, LogStandaloneRenderer.GetCategoryName(), Verbosity,
+			FMsg::Logf(__FILE__, __LINE__, LogStandaloneRenderer, Verbosity,
 				TEXT("[%s][%s][%s][%u] %s"),
 				SourceStr,
 				TypeStr,
