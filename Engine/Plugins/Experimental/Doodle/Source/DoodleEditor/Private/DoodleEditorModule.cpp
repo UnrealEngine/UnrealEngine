@@ -8,6 +8,7 @@
 #include "EditorState/EditorStateSubsystem.h"
 #include "Framework/Docking/TabManager.h"
 #include "LevelEditor/DoodleLevelEditorState.h"
+#include "LevelEditor/DoodleWorldBookmarkColumn.h"
 #include "Modules/ModuleManager.h"
 #include "Share/DoodleEditorSaveShareTarget.h"
 #include "Share/DoodleEditorShareTargetRegistry.h"
@@ -17,6 +18,7 @@
 #include "Viewport/DoodleEditorViewportIntegration.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/SDoodleEditorCanvas.h"
+#include "WorldBookmark/IWorldBookmarkModule.h"
 
 #define LOCTEXT_NAMESPACE "DoodleEditorModule"
 
@@ -48,6 +50,7 @@ void FEditorModule::StartupModule()
 		[this](double)
 		{
 			RegisterEditorStateTypes();
+			RegisterWorldBookmarkColumn();
 		});
 	EditorPreExitHandle = FEditorDelegates::OnEditorPreExit.AddRaw(this, &FEditorModule::OnEditorPreExit);
 
@@ -57,6 +60,7 @@ void FEditorModule::StartupModule()
 	if (GEditor)
 	{
 		RegisterEditorStateTypes();
+		RegisterWorldBookmarkColumn();
 	}
 }
 
@@ -69,6 +73,7 @@ void FEditorModule::ShutdownModule()
 	EditorPreExitHandle.Reset();
 
 	UnregisterEditorStateTypes();
+	UnregisterWorldBookmarkColumn();
 	UnregisterShareTargets();
 
 	if (IsEngineExitRequested())
@@ -96,6 +101,7 @@ void FEditorModule::ShutdownModule()
 void FEditorModule::OnEditorPreExit()
 {
 	UnregisterEditorStateTypes();
+	UnregisterWorldBookmarkColumn();
 	FShareTargetRegistry::TearDown();
 }
 
@@ -190,6 +196,30 @@ void FEditorModule::UnregisterShareTargets()
 		}
 	}
 	ShareTargetHandles.Reset();
+}
+
+void FEditorModule::RegisterWorldBookmarkColumn()
+{
+	if (!bWorldBookmarkColumnRegistered)
+	{
+		if (UE::WorldBookmark::IWorldBookmarkModule* WorldBookmarkModule = UE::WorldBookmark::LoadWorldBookmarkModule())
+		{
+			WorldBookmarkModule->RegisterColumn(MakeWorldBookmarkColumnEntry());
+			bWorldBookmarkColumnRegistered = true;
+		}
+	}
+}
+
+void FEditorModule::UnregisterWorldBookmarkColumn()
+{
+	if (bWorldBookmarkColumnRegistered)
+	{
+		if (UE::WorldBookmark::IWorldBookmarkModule* WorldBookmarkModule = UE::WorldBookmark::GetWorldBookmarkModule())
+		{
+			WorldBookmarkModule->UnregisterColumn(GetWorldBookmarkColumnId());
+		}
+		bWorldBookmarkColumnRegistered = false;
+	}
 }
 
 } // UE::Doodle

@@ -45,6 +45,9 @@ private:
     void RegisterShareTargets();
     void UnregisterShareTargets();
 
+    void RegisterWorldBookmarkColumn();
+    void UnregisterWorldBookmarkColumn();
+
     /** Handles integrating the doodle editor canvas in editor viewports */
     TSharedPtr<FEditorViewportIntegration> EditorViewportIntegration;
 
@@ -65,6 +68,9 @@ private:
 
     /** Determines whether the Level Editor State Types are registered */
     bool bEditorStateTypesRegistered = false;
+
+    /** Determines whether the World Bookmark browser column is registered */
+    bool bWorldBookmarkColumnRegistered = false;
 };
 
 } // UE::Doodle

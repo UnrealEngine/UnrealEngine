@@ -23,6 +23,23 @@ FLevelEditorModule& GetLevelEditorModule()
 } // Anonymous namespace
 } // Private
 
+void UDoodleLevelEditorState::OpenCanvas() const
+{
+	const TSharedPtr<ILevelEditor> LevelEditor = Private::GetLevelEditorModule().GetFirstLevelEditor();
+	if (!LevelEditor.IsValid())
+	{
+		return;
+	}
+
+	const TSharedPtr<SLevelViewport> LevelViewport = LevelEditor->GetActiveViewportInterface();
+	if (!LevelViewport.IsValid())
+	{
+		return;
+	}
+
+	OpenViewportCanvas(LevelViewport);
+	ApplyScene(LevelViewport);
+}
 
 FText UDoodleLevelEditorState::GetCategoryText() const
 {
@@ -117,24 +134,6 @@ void UDoodleLevelEditorState::ApplyScene(TSharedPtr<SLevelViewport> InLevelViewp
 			OutScene.MarkDirty(); // Generate a new change id for the scene.
 			return true;
 		}, /*bTransact*/false);
-}
-
-void UDoodleLevelEditorState::OpenDoodleCanvas()
-{
-	const TSharedPtr<ILevelEditor> LevelEditor = Private::GetLevelEditorModule().GetFirstLevelEditor();
-	if (!LevelEditor.IsValid())
-	{
-		return;
-	}
-
-	const TSharedPtr<SLevelViewport> LevelViewport = LevelEditor->GetActiveViewportInterface();
-	if (!LevelViewport.IsValid())
-	{
-		return;
-	}
-
-	OpenViewportCanvas(LevelViewport);
-	ApplyScene(LevelViewport);
 }
 
 } // UE::Doodle

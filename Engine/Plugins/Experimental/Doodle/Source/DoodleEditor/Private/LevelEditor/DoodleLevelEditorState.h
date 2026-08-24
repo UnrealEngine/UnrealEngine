@@ -20,6 +20,22 @@ class UDoodleLevelEditorState : public UWorldDependantEditorState
 {
 	GENERATED_BODY()
 
+public:
+	/** Whether a scene was captured. Unset means no canvas was open when this state was captured, not that the drawing is empty. */
+	bool HasScene() const
+	{
+		return Scene.IsSet();
+	}
+
+	/** Whether restoring this state also opens the canvas */
+	bool ShouldOpenCanvasOnRestore() const
+	{
+		return bOpenCanvas;
+	}
+
+	/** Opens the doodle canvas in the active level viewport and applies this state's scene */
+	void OpenCanvas() const;
+
 protected:
 	//~ Begin UEditorState
 	virtual FText GetCategoryText() const override;
@@ -33,10 +49,6 @@ private:
 
 	/** Applies the captured scene to the canvas open in the given viewport, or resets the canvas if scene is unset. */
 	void ApplyScene(TSharedPtr<SLevelViewport> InLevelViewport) const;
-
-	/** Opens the doodle canvas with the scene data applied */
-	UFUNCTION(CallInEditor, Category="Doodle")
-	void OpenDoodleCanvas();
 
 	/** If set, the scene data that was stored. Unset means that there was no scene available when CaptureState() was called. */
 	UPROPERTY()

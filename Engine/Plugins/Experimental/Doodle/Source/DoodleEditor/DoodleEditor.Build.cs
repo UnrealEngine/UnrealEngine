@@ -37,6 +37,7 @@ public class DoodleEditor : ModuleRules
                 "UMG",
                 "UnrealEd",
                 "InputCore",
+                "WorldBookmark",
             }
         );
     }
