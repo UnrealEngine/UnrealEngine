@@ -44,17 +44,23 @@ namespace LowLevelTests.Coverage.Commands
 	/// No Horde server configured locally (UE_HORDE_URL, or HKCU/HKLM Software\Epic Games\Horde Url) is also
 	/// a no-op success, not a failure - it's a routine local-machine condition, not a problem with the CL.
 	///
+	/// Selection is intersected with the modules -CoverageTarget's lcov actually contains. A touched module
+	/// outside that set (e.g. a Program module like SubmitTool) can't run in -RunTarget's test binary and
+	/// would otherwise crash UBT ("Conflicting module short names ... LaunchTests"); dropping it is a no-op success.
+	///
 	/// -CoverageTarget/-RunTarget are split because module selection needs the built binary name
 	/// (TargetNameFinal) the nightly lcov was captured under, while build+run uses the Target.cs name via
 	/// DynamicTarget. -RunTarget defaults by stripping "Tests" for the common same-implicit-target case.
 	///
-	/// -NarrowToTests (opt-in) narrows tests/modules to testsToRun's own modules instead of every test in each
-	/// touched module. Off by default since per-test attribution is newer/less-proven. Falls back to the whole
-	/// touched module(s) if the index lacks attribution or none matches this CL.
+	/// -NarrowToTests (opt-in, off by default) narrows to testsToRun's own modules instead of every test in
+	/// each touched module. Falls back to the whole module only if the index lacks attribution outright; if
+	/// attribution exists but finds nothing for this CL, that's trusted as "nothing to run", not papered over.
 	///
 	/// Reuses FetchCoverageLcov and SelectCoverageModules' logic in-process rather than shelling out.
 	/// </summary>
 	[RequireP4]
+	// Only P4Env.Branch is read, not Changelist/CodeChangelist (CL comes from the cmdline arg) - saves ~a minute at startup.
+	[DoesNotNeedP4CL]
 	public class RunSelectedCoverageTests : BuildCommand
 	{
 		public override ExitCode Execute()
@@ -139,11 +145,13 @@ namespace LowLevelTests.Coverage.Commands
 			}
 
 			string NameResolutionTarget = EnableNameResolution ? RunTarget : null;
-			ModuleSelectionReport Report = SelectModulesToRun(ChangelistNumber.Value, LcovPath, ModuleCoverageIndexPath, NameResolutionTarget, ConfigurationArg);
+			ModuleSelectionReport Report = SelectModulesToRun(ChangelistNumber.Value, LcovPath, ModuleCoverageIndexPath, NameResolutionTarget, ConfigurationArg, out HashSet<string> CoveredModules);
 			if (Report == null)
 			{
 				return ExitCode.Error_Unknown;
 			}
+
+			Report.ModulesTouched = KeepModulesCoverageTargetBuilds(Report.ModulesTouched, CoveredModules, CoverageTarget);
 
 			if (Report.ModulesTouched.Count == 0)
 			{
@@ -163,7 +171,9 @@ namespace LowLevelTests.Coverage.Commands
 				}
 				else if (Report.TestsToRun.Count == 0)
 				{
-					Logger.LogInformation("-NarrowToTests was passed, but no indexed test covers CL {CL}'s changed functions; running the whole touched module(s) instead.", ChangelistNumber.Value);
+					// Attribution exists but found nothing for this CL - trust that, don't fall back to whole-module.
+					Logger.LogInformation("-NarrowToTests was passed, but no indexed test covers CL {CL}'s changed functions; nothing to run.", ChangelistNumber.Value);
+					ModulesToRun = new List<string>();
 				}
 				else
 				{
@@ -174,6 +184,9 @@ namespace LowLevelTests.Coverage.Commands
 					Logger.LogInformation("Narrowed module scope to {Count} module(s): {Modules}", ModulesToRun.Count, string.Join(", ", ModulesToRun));
 				}
 			}
+
+			// The narrowed set comes from the index's own module attribution, not from the filter above.
+			ModulesToRun = KeepModulesCoverageTargetBuilds(ModulesToRun, CoveredModules, CoverageTarget);
 
 			if (ModulesToRun.Count == 0)
 			{
@@ -186,9 +199,42 @@ namespace LowLevelTests.Coverage.Commands
 				: ExitCode.Error_Unknown;
 		}
 
-		/// <summary>Runs the same CL-diff -&gt; coverage-check -&gt; module-selection pipeline as SelectCoverageModules, in-process.</summary>
-		private ModuleSelectionReport SelectModulesToRun(int ChangelistNumber, string LcovPath, string ModuleCoverageIndexPath, string NameResolutionTarget, string ConfigurationArg)
+		/// <summary>
+		/// Drops modules absent from the lcov - see the class doc. Returns the kept ones, logging what went.
+		/// </summary>
+		private List<string> KeepModulesCoverageTargetBuilds(List<string> Modules, HashSet<string> CoveredModules, string CoverageTarget)
 		{
+			List<string> Kept = new List<string>();
+			List<string> Dropped = new List<string>();
+			foreach (string Module in Modules)
+			{
+				if (CoveredModules.Contains(Module))
+				{
+					Kept.Add(Module);
+				}
+				else
+				{
+					Dropped.Add(Module);
+				}
+			}
+
+			if (Dropped.Count > 0)
+			{
+				Logger.LogInformation("Skipping {Count} touched module(s) that '{CoverageTarget}' doesn't build, so its test binary can't run them either: {Modules}",
+					Dropped.Count, CoverageTarget, string.Join(", ", Dropped));
+			}
+			return Kept;
+		}
+
+		/// <summary>
+		/// Runs SelectCoverageModules' CL-diff -&gt; coverage-check -&gt; selection pipeline in-process. CoveredModules
+		/// comes back with every module the lcov has a file for (what -CoverageTarget compiled).
+		/// </summary>
+		private ModuleSelectionReport SelectModulesToRun(int ChangelistNumber, string LcovPath, string ModuleCoverageIndexPath, string NameResolutionTarget, string ConfigurationArg,
+			out HashSet<string> CoveredModules)
+		{
+			CoveredModules = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
 			if (!File.Exists(LcovPath))
 			{
 				Logger.LogError("Lcov file not found: {LcovPath}", LcovPath);
@@ -206,6 +252,7 @@ namespace LowLevelTests.Coverage.Commands
 				return null;
 			}
 			int? CoverageChangelist = LcovMetadata.ReadCoverageChangelist(LcovPath);
+			CoveredModules = ModulePathUtils.ExtractModuleNames(Coverage.AllFiles.Select(Entry => Entry.Key));
 
 			ModuleCoverageIndexData Index = null;
 			if (File.Exists(ModuleCoverageIndexPath))

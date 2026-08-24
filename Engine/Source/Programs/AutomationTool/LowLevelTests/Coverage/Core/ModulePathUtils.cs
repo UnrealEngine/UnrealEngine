@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace LowLevelTests.Coverage.Core
@@ -28,6 +29,21 @@ namespace LowLevelTests.Coverage.Core
 			string PathBeforeMarker = Normalized.Substring(0, CutIndex);
 			int LastSlash = PathBeforeMarker.LastIndexOf('/');
 			return LastSlash >= 0 ? PathBeforeMarker.Substring(LastSlash + 1) : null;
+		}
+
+		/// <summary>Distinct owning modules of a set of source paths; paths with no module marker are dropped.</summary>
+		public static HashSet<string> ExtractModuleNames(IEnumerable<string> FilePaths)
+		{
+			HashSet<string> Modules = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			foreach (string FilePath in FilePaths)
+			{
+				string Module = ExtractModuleName(FilePath);
+				if (Module != null)
+				{
+					Modules.Add(Module);
+				}
+			}
+			return Modules;
 		}
 	}
 }
