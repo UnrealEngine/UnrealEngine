@@ -19,6 +19,22 @@
 
 class UControlRig;
 
+/**
+* Sequencer binding of an actor picked in the Snapper, cached so that the actor can be re-acquired if it gets
+* destroyed and re-created.
+*/
+struct FControlRigSnapperActorBinding
+{
+	/** Binding that the actor was resolved from, invalid if the actor isn't bound in Sequencer. */
+	FGuid ObjectBindingID;
+
+	/** Sequence the binding lives in. */
+	FMovieSceneSequenceID SequenceID = MovieSceneSequenceID::Root;
+
+	/** Name of the picked component on the actor, so it can be found again on the re-created actor. */
+	FName ComponentName = NAME_None;
+};
+
 class SControlRigSnapper : public SCompoundWidget
 {
 	SLATE_BEGIN_ARGS(SControlRigSnapper) {}
@@ -60,11 +76,16 @@ private:
 
 	FControlRigSnapperSelection GetSelection(bool bGetAll);
 
+	void RefreshActorBindings();
+
 	//FControlRigSnapper  ControlRigSnapper;
 	TSharedPtr<IDetailsView> SnapperDetailsView;
 
 	FControlRigSnapperSelection ActorToSnap;
 	FControlRigSnapperSelection ParentToSnap;
+
+	TArray<FControlRigSnapperActorBinding> ActorToSnapBindings;
+	TArray<FControlRigSnapperActorBinding> ParentToSnapBindings;
 
 	FFrameNumber StartFrame;
 	FFrameNumber EndFrame;
