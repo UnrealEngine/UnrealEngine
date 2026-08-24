@@ -53,7 +53,6 @@ struct FOpenGLES : public FOpenGLBase
 	static FORCEINLINE bool SupportsTextureCompare() { return false; }
 	static FORCEINLINE bool SupportsDrawIndexOffset() { return false; }
 	static FORCEINLINE bool SupportsDiscardFrameBuffer() { return true; }
-	static FORCEINLINE bool SupportsIndexedExtensions() { return false; }
 	static FORCEINLINE bool SupportsColorBufferFloat() { return bSupportsColorBufferFloat; }
 	static FORCEINLINE bool SupportsColorBufferHalfFloat() { return bSupportsColorBufferHalfFloat; }
 	static FORCEINLINE bool SupportsShaderFramebufferFetch() { return bSupportsShaderFramebufferFetch; }
@@ -468,6 +467,11 @@ struct FOpenGLES : public FOpenGLBase
 	static FORCEINLINE void GenerateMipmap( GLenum Target )
 	{
 		glGenerateMipmap( Target);
+	}
+
+	static FORCEINLINE const ANSICHAR* GetStringIndexed(GLenum Name, GLuint Index)
+	{
+		return (const ANSICHAR*)glGetStringi(Name, Index);
 	}
 
 	static FORCEINLINE GLuint GetMajorVersion()

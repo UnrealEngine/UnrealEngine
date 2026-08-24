@@ -407,25 +407,17 @@ void GetExtensionsString( FString& ExtensionsString)
 {
 	GLint ExtensionCount = 0;
 	ExtensionsString = TEXT("");
-	if ( FOpenGL::SupportsIndexedExtensions() )
+	glGetIntegerv(GL_NUM_EXTENSIONS, &ExtensionCount);
+	for (int32 ExtensionIndex = 0; ExtensionIndex < ExtensionCount; ++ExtensionIndex)
 	{
-		glGetIntegerv(GL_NUM_EXTENSIONS, &ExtensionCount);
-		for (int32 ExtensionIndex = 0; ExtensionIndex < ExtensionCount; ++ExtensionIndex)
+		const ANSICHAR* ExtensionString = FOpenGL::GetStringIndexed(GL_EXTENSIONS, ExtensionIndex);
+		if (ExtensionString == nullptr)
 		{
-			const ANSICHAR* ExtensionString = FOpenGL::GetStringIndexed(GL_EXTENSIONS, ExtensionIndex);
+			continue;
+		}
 
-			ExtensionsString += TEXT(" ");
-			ExtensionsString += ANSI_TO_TCHAR(ExtensionString);
-		}
-	}
-	else
-	{
-		const ANSICHAR* GlGetStringOutput = (const ANSICHAR*) glGetString( GL_EXTENSIONS );
-		if (GlGetStringOutput)
-		{
-			ExtensionsString += GlGetStringOutput;
-			ExtensionsString += TEXT(" ");
-		}
+		ExtensionsString += TEXT(" ");
+		ExtensionsString += ANSI_TO_TCHAR(ExtensionString);
 	}
 }
 

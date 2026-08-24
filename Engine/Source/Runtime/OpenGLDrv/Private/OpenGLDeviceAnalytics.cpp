@@ -218,56 +218,22 @@ static void DumpExtensions(FRHIDeviceAnalytics& Out)
 		}
 	};
 
-	if (FOpenGL::SupportsIndexedExtensions())
+	GLint NumExtensions = 0;
+	glGetIntegerv(GL_NUM_EXTENSIONS, &NumExtensions);
+	if (glGetError() != 0)
 	{
-		GLint NumExtensions = 0;
-		glGetIntegerv(GL_NUM_EXTENSIONS, &NumExtensions);
-		if (glGetError() != 0)
-		{
-			return;
-		}
-
-		for (GLint i = 0; i < NumExtensions; ++i)
-		{
-			const ANSICHAR* S = FOpenGL::GetStringIndexed(GL_EXTENSIONS, static_cast<GLuint>(i));
-			if (glGetError() != 0 || !S)
-			{
-				continue;
-			}
-
-			AddExtension(S);
-		}
+		return;
 	}
-	else
+
+	for (GLint i = 0; i < NumExtensions; ++i)
 	{
-		const ANSICHAR* AllExtensions = reinterpret_cast<const ANSICHAR*>(glGetString(GL_EXTENSIONS));
-		if (glGetError() != 0 || AllExtensions == nullptr)
+		const ANSICHAR* S = FOpenGL::GetStringIndexed(GL_EXTENSIONS, static_cast<GLuint>(i));
+		if (glGetError() != 0 || !S)
 		{
-			return;
+			continue;
 		}
 
-		TAnsiStringBuilder<128> Token;
-		for (const ANSICHAR* Cursor = AllExtensions; ; ++Cursor)
-		{
-			const ANSICHAR Ch = *Cursor;
-			if (Ch == ' ' || Ch == '\0')
-			{
-				if (Token.Len() > 0)
-				{
-					AddExtension(Token.ToString());
-					Token.Reset();
-				}
-
-				if (Ch == '\0')
-				{
-					break;
-				}
-			}
-			else
-			{
-				Token.AppendChar(Ch);
-			}
-		}
+		AddExtension(S);
 	}
 }
 
@@ -307,11 +273,6 @@ static void DumpCompressedFormats(FRHIDeviceAnalytics& Out)
 static void DumpSpirvExtensions(FRHIDeviceAnalytics& Out)
 {
 	// SPIR-V extensions can only be enumerated via the indexed accessor (glGetStringi)
-	if (!FOpenGL::SupportsIndexedExtensions())
-	{
-		return;
-	}
-
 	GLint NumSpirvExt = 0;
 	glGetIntegerv(0x9554 /*GL_NUM_SPIR_V_EXTENSIONS*/, &NumSpirvExt);
 	if (glGetError() != 0)
