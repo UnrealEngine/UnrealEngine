@@ -161,14 +161,21 @@ AVolume* UGeometryScriptLibrary_CreateNewAssetFunctions::CreateNewVolumeFromMesh
 		VolumeClass = Options.VolumeType;
 	}
 
+	// If the class has a ClassGeneratedBy, we need to reference that to get the correct actor factory
+	UObject* VolumeFactoryAsset = VolumeClass;
+	if (VolumeClass->ClassGeneratedBy)
+	{
+		VolumeFactoryAsset = VolumeClass->ClassGeneratedBy;
+	}
+
 	GEditor->BeginTransaction(LOCTEXT("CreateNewVolumeFromMesh_Transaction", "Create Volume"));
 
 	FTransform NewActorTransform = FTransform::Identity;
-	AVolume* const NewVolumeActor = [VolumeClass, CreateInWorld, &NewActorTransform]() -> AVolume*
+	AVolume* const NewVolumeActor = [VolumeFactoryAsset, CreateInWorld, &NewActorTransform]() -> AVolume*
 	{
-		if (UActorFactory* const VolumeFactory = FActorFactoryAssetProxy::GetFactoryForAssetObject(VolumeClass))
+		if (UActorFactory* const VolumeFactory = FActorFactoryAssetProxy::GetFactoryForAssetObject(VolumeFactoryAsset))
 		{
-			AActor* const Actor = VolumeFactory->CreateActor(VolumeClass, CreateInWorld->GetCurrentLevel(), NewActorTransform);
+			AActor* const Actor = VolumeFactory->CreateActor(VolumeFactoryAsset, CreateInWorld->GetCurrentLevel(), NewActorTransform);
 			return Cast<AVolume>(Actor);
 		}
 		return nullptr;
