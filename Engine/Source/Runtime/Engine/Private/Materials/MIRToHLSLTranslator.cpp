@@ -2873,6 +2873,7 @@ struct FEntryPointCodeGen
 			return !Instr->Type.IsPrimitive() || Instr->GetNumUsers(CurrentEntryPointIndex) <= 1;
 		}
 		return Instr->Kind == MIR::VK_Subscript
+			|| Instr->Kind == MIR::VK_Scalar
 			|| Instr->Kind == MIR::VK_StageSwitch
 			|| Instr->Kind == MIR::VK_SideEffect;
 	}

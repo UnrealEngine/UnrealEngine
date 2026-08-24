@@ -3986,6 +3986,24 @@ static FValueRef TryCollapseAggregateBranchComponents(FEmitter& Em, FValueRef Co
 	TConstArrayView<FValue*> FalseComponents = FalseAsComposite->GetComponents();
 	const int32 NumComponents = TrueComponents.Num();
 
+	// Unlike built-in attributes, custom output attributes (those registered via AddCustomAttribute) are deliberately left null when unassigned.
+	// Generate an error if one branch writes a slot while the other leaves it null, to prevent uninitialized data from being read.
+	if (const UMaterialAggregate* Aggregate = Type.AsAggregate())
+	{
+		if (Aggregate == MaterialAttributesAggregate::Get())
+		{
+			for (int32 i = 0; i < NumComponents; ++i)
+			{
+				const bool bIsCustomOutputSlot = MaterialAttributesAggregate::AttributeIndexToMaterialProperty(i) == MP_CustomOutput;
+				if (bIsCustomOutputSlot && ((TrueComponents[i] == nullptr) != (FalseComponents[i] == nullptr)))
+				{
+					Em.Errorf({}, TEXT("Custom output '%s' is set on only one branch of an If -- must be set on both or neither."), *Aggregate->Attributes[i].Name.ToString());
+					return Em.Poison();
+				}
+			}
+		}
+	}
+
 	// First pass: check if any component can be collapsed.
 	bool bHasCollapsed = false;
 	for (int32 i = 0; i < NumComponents; ++i)
