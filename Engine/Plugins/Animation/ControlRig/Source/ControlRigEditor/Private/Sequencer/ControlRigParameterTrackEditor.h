@@ -111,6 +111,8 @@ using FControlRigSectionParamMap = TMap<UMovieSceneControlRigParameterSection*, 
 /**
  * Tools for animation tracks
  */
+class FSequencerSwitchBoundaryTracker;
+
 class FControlRigParameterTrackEditor : public FKeyframeTrackEditor<UMovieSceneControlRigParameterTrack>, public IMovieSceneToolsAnimationBakeHelper,
 	public FEditorUndoClient, public IMovieSceneAnimMixerItemMenuProvider
 {
@@ -172,6 +174,9 @@ public:
 	virtual bool MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjects) const override;
 	virtual void PostUndo(bool bSuccess) override;
 	virtual void PostRedo(bool bSuccess) override { PostUndo(bSuccess); }
+
+	// Drives the switch-boundary tracker's deferred (next-Tick) processing.
+	virtual void Tick(float DeltaTime) override;
 
 	//IMovieSceneAnimMixerItemMenuProvider Interface
 	virtual const UClass* GetHandledMixerItemClass() const override;
@@ -258,7 +263,7 @@ private:
 		UMovieSceneControlRigParameterSection* Section,
 		FMovieSceneControlRigSpaceChannel* Channel,
 		const TArray<FKeyAddOrDeleteEventItem>& DeletedItems) const;
-	static void HandleSpaceKeyMoved(
+	void HandleSpaceKeyMoved(
 		UMovieSceneControlRigParameterSection* Section,
 		FMovieSceneControlRigSpaceChannel* Channel,
 		const TArray<FKeyMoveEventItem>& MovedItems);
@@ -271,7 +276,7 @@ private:
 		IMovieSceneConstrainedSection* InSection,
 		const FMovieSceneConstraintChannel* InConstraintChannel,
 		const TArray<FKeyAddOrDeleteEventItem>& InDeletedItems) const;
-	static void HandleConstraintKeyMoved(
+	void HandleConstraintKeyMoved(
 		IMovieSceneConstrainedSection* InSection,
 		const FMovieSceneConstraintChannel* InConstraintChannel,
 		const TArray<FKeyMoveEventItem>& InMovedItems);
@@ -530,6 +535,9 @@ private:
 
 	/** Set of delegate handles we have added delegate's too, need to clear them*/
 	TSet<FDelegateHandle> ConstraintHandlesToClear;
+
+	/** Tracks space/constraint switch keys and their shared boundary keys, and detects edits to them. */
+	TSharedPtr<FSequencerSwitchBoundaryTracker> BoundaryTracker;
 
 	friend class FControlRigBlueprintActions;
 	friend class FControlRigAssetActions;

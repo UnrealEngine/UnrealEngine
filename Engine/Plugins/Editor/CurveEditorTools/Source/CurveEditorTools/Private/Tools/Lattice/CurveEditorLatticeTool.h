@@ -27,6 +27,8 @@ class UCurveEditorTools_LatticeUndoObject;
 struct FTransactionContext;
 enum class ETransactionStateEventType : uint8;
 
+namespace UE::CurveEditor { struct FKeyMoveEntry; }
+
 namespace UE::CurveEditorTools
 {
 struct FLatticeBounds;
@@ -141,6 +143,9 @@ private:
 	void HandleMoveEdgeToOpposite(int32 InEdgeIndex);
 	/** Handles double-clicking the lattice center. */
 	void HandleMirrorGrid();
+
+	/** Build the co-moving key set for this drag so a SetKeyPositions write drops any companion a co-moving switch key already relocates. */
+	TArray<UE::CurveEditor::FKeyMoveEntry> BuildMoveEntries() const;
 	
 	/** Called when a control point is dragged. */
 	void OnMoveControlPoint(

@@ -10,6 +10,7 @@
 #include "MovieScene.h"
 #include "Channels/MovieSceneChannelProxy.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
+#include "Sequencer/ControlRigSequencerHelpers.h"
 #include "Tracks/MovieScene3DTransformTrack.h"
 #include "Evaluation/MovieSceneEvaluationTrack.h"
 #include "Variants/MovieSceneTimeWarpGetter.h"
@@ -2145,6 +2146,89 @@ TArray<FSpaceControlNameAndChannel>& UMovieSceneControlRigParameterSection::GetS
 const TArray< FSpaceControlNameAndChannel>& UMovieSceneControlRigParameterSection::GetSpaceChannels() const
 {
 	return SpaceChannels;
+}
+
+bool UMovieSceneControlRigParameterSection::ShouldPrevent(EMovieSceneKeyExemptionOperation InOperation, const FMovieSceneChannel* InChannel, FFrameNumber InTime) const
+{
+	// Every exemption operation (snap and key navigation) wants the same boundary companions excluded, so
+	// detection does not yet branch on InOperation.
+	if (!InChannel)
+	{
+		return false;
+	}
+
+	// Constraint switch boundaries are detected identically to UMovieScene3DTransformSection.
+	if (FMovieSceneConstrainedSectionHelper::IsConstraintBoundaryCompanionKey(*this, InChannel, InTime))
+	{
+		return true;
+	}
+
+	// Space switch boundaries: a companion sits one tick before the frame where a control's space changes.
+	UControlRig* ControlRigInstance = GetControlRig();
+	if (!ControlRigInstance)
+	{
+		return false;
+	}
+
+	const TArrayView<FMovieSceneFloatChannel*> AllFloatChannels = GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
+	for (const FSpaceControlNameAndChannel& SpaceAndChannel : GetSpaceChannels())
+	{
+		// InTime is a T-1 iff the control's space one tick later differs from its space here.
+		FMovieSceneControlRigSpaceBaseKey ValueAtTime, ValueAfter;
+		SpaceAndChannel.SpaceCurve.Evaluate(InTime, ValueAtTime);
+		SpaceAndChannel.SpaceCurve.Evaluate(InTime + 1, ValueAfter);
+		if (ValueAtTime == ValueAfter)
+		{
+			continue;
+		}
+
+		// GetInfoAndNumFloatChannels is the canonical resolver for a control's channel-map entry and the number of float
+		// channels its transform block occupies, so this stays correct as control types evolve instead of duplicating the
+		// type->count table here. Restrict to this control's own block so unrelated channels keyed at the same tick still snap.
+		const TPair<const FChannelMapInfo*, int32> ControlChannels =
+			FControlRigSequencerHelpers::GetInfoAndNumFloatChannels(ControlRigInstance, SpaceAndChannel.ControlName, this);
+		const FChannelMapInfo* ChannelInfo = ControlChannels.Key;
+		const int32 NumChannels = ControlChannels.Value;
+		if (!ChannelInfo || NumChannels == 0)
+		{
+			continue;
+		}
+		const int32 BaseIndex = ChannelInfo->ChannelIndex;
+		for (int32 Offset = 0; Offset < NumChannels && (BaseIndex + Offset) < AllFloatChannels.Num(); ++Offset)
+		{
+			if (AllFloatChannels[BaseIndex + Offset] == InChannel)
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+bool UMovieSceneControlRigParameterSection::IsSwitchChannel(const FMovieSceneChannel* InChannel) const
+{
+	if (!InChannel)
+	{
+		return false;
+	}
+
+	// A constraint active-state channel is a switch channel here for the same reason as on a transform section.
+	if (FMovieSceneConstrainedSectionHelper::IsConstraintSwitchChannel(*this, InChannel))
+	{
+		return true;
+	}
+
+	// A control's space curve is the switch channel for space boundaries; its companion transform channels are not.
+	for (const FSpaceControlNameAndChannel& SpaceAndChannel : GetSpaceChannels())
+	{
+		if (static_cast<const FMovieSceneChannel*>(&SpaceAndChannel.SpaceCurve) == InChannel)
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 uint32 UMovieSceneControlRigParameterSection::ComputeControlsHash(URigHierarchy* Hierarchy, const TArray<FRigControlElement*>& Controls)

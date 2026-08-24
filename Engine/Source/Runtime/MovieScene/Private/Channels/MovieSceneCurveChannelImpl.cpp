@@ -733,81 +733,108 @@ void TMovieSceneCurveChannelImpl<ChannelType>::AutoSetTangents(ChannelType* InCh
 		{
 			ChannelValueType NextKey = InChannel->Values[Index + 1];
 			float NewTangent = 0.0f; //flat tangent by default
-			double PrevToNextTimeDiff = FMath::Max<double>(KINDA_SMALL_NUMBER, InChannel->Times[Index + 1].Value - InChannel->Times[Index - 1].Value);
-			if (ThisKey.TangentMode == RCTM_SmartAuto)
+
+			// Skip a neighbor within 2 ticks: a near-coincident one blows up the tangent divisor and spikes the
+			// tangent. Tick interval cancels across each comparison, so the threshold is a fixed 2 ticks.
+			const double TickInterval          = InChannel->GetTickResolution().AsInterval();
+			const double NeighborTimeTolerance = 2.0 * TickInterval;
+			const double TimeToPreviousSec     = (InChannel->Times[Index    ].Value - InChannel->Times[Index - 1].Value) * TickInterval;
+			const double TimeToNextSec         = (InChannel->Times[Index + 1].Value - InChannel->Times[Index    ].Value) * TickInterval;
+			const bool   bIgnorePrev           = TimeToPreviousSec <= NeighborTimeTolerance;
+			const bool   bIgnoreNext           = TimeToNextSec     <= NeighborTimeTolerance;
+
+			if (bIgnorePrev && bIgnoreNext)
 			{
-				NewTangent = CalcSmartTangent(InChannel, Index);
-				//okay we changed our tangent so we need to recalc the previous tangent
-				//but only if it's non zero
-				if (FMath::IsNearlyZero(ThisKey.Tangent.ArriveTangent,1e-3f) == false && FMath::IsNearlyEqual(ThisKey.Tangent.ArriveTangent, NewTangent,1e-3f) == false)
+				NewTangent = 0.0f;
+			}
+			else if (bIgnorePrev)
+			{
+				const double TimeToNextSafe = FMath::Max<double>(KINDA_SMALL_NUMBER, InChannel->Times[Index + 1].Value - InChannel->Times[Index].Value);
+				NewTangent = static_cast<float>((1.0f - Tension) * (NextKey.Value - ThisKey.Value) / TimeToNextSafe);
+			}
+			else if (bIgnoreNext)
+			{
+				const double TimeToPrevSafe = FMath::Max<double>(KINDA_SMALL_NUMBER, InChannel->Times[Index].Value - InChannel->Times[Index - 1].Value);
+				NewTangent = static_cast<float>((1.0f - Tension) * (ThisKey.Value - PrevKey.Value) / TimeToPrevSafe);
+			}
+			else
+			{
+				double PrevToNextTimeDiff = FMath::Max<double>(KINDA_SMALL_NUMBER, InChannel->Times[Index + 1].Value - InChannel->Times[Index - 1].Value);
+				if (ThisKey.TangentMode == RCTM_SmartAuto)
 				{
-					if (SmartAutoCount < MaxSmartAutoIterations && Index >= 2)
+					NewTangent = CalcSmartTangent(InChannel, Index);
+					//okay we changed our tangent so we need to recalc the previous tangent
+					//but only if it's non zero
+					if (FMath::IsNearlyZero(ThisKey.Tangent.ArriveTangent,1e-3f) == false && FMath::IsNearlyEqual(ThisKey.Tangent.ArriveTangent, NewTangent,1e-3f) == false)
 					{
-						++SmartAutoCount;
-						Index -= 2; //go back 2 since we will increment by one
+						if (SmartAutoCount < MaxSmartAutoIterations && Index >= 2)
+						{
+							++SmartAutoCount;
+							Index -= 2; //go back 2 since we will increment by one
+						}
+						else
+						{
+							SmartAutoCount = 0;
+						}
 					}
 					else
 					{
 						SmartAutoCount = 0;
 					}
 				}
+				else if (GCachedSequencerAutoTangentInterpolation == 0)
+				{
+					//need to pass in the curve value type since though unfortunately tangents are just always floats (for doubles or floats),
+					//the AutoCalcTangent works with either.
+					CurveValueType ValueNewTangent = 0.0;
+					AutoCalcTangent(PrevKey.Value, ThisKey.Value, NextKey.Value, Tension, ValueNewTangent);
+					NewTangent = ValueNewTangent;
+					NewTangent /= PrevToNextTimeDiff;
+				}
 				else
 				{
-					SmartAutoCount = 0;
-				}
-			}
-			else if (GCachedSequencerAutoTangentInterpolation == 0)
-			{
-				//need to pass in the curve value type since though unfortunately tangents are just always floats (for doubles or floats),
-				//the AutoCalcTangent works with either.
-				CurveValueType ValueNewTangent = 0.0;
-				AutoCalcTangent(PrevKey.Value, ThisKey.Value, NextKey.Value, Tension, ValueNewTangent);
-				NewTangent = ValueNewTangent;
-				NewTangent /= PrevToNextTimeDiff;
-			}
-			else
-			{
-				if (GCachedSequencerAutoTangentInterpolation >= 1)
-				{
-					// if key doesn't lie between we keep it flat(0.0).
-					if ((ThisKey.Value > PrevKey.Value && ThisKey.Value < NextKey.Value) ||
-						(ThisKey.Value < PrevKey.Value && ThisKey.Value > NextKey.Value))
+					if (GCachedSequencerAutoTangentInterpolation >= 1)
 					{
-						CurveValueType ValueNewTangent = 0.0;
-						AutoCalcTangent(PrevKey.Value, ThisKey.Value, NextKey.Value, Tension, ValueNewTangent);
-						NewTangent = ValueNewTangent;
-						NewTangent /= PrevToNextTimeDiff;
-						if (GCachedSequencerAutoTangentInterpolation < 2)
+						// if key doesn't lie between we keep it flat(0.0).
+						if ((ThisKey.Value > PrevKey.Value && ThisKey.Value < NextKey.Value) ||
+							(ThisKey.Value < PrevKey.Value && ThisKey.Value > NextKey.Value))
 						{
-							//if within 0 to 15% or 85% to 100% range we gradually weight tangent to zero
-							const double AverageToZeroRange = 0.85;
-							const double ValDiff = FMath::Abs<double>(NextKey.Value - PrevKey.Value);
-							const double OurDiff = FMath::Abs<double>(ThisKey.Value - PrevKey.Value);
-							//ValDiff won't be zero ever due to previous check
-							double PercDiff = OurDiff / ValDiff;
-							if (PercDiff > AverageToZeroRange)
+							CurveValueType ValueNewTangent = 0.0;
+							AutoCalcTangent(PrevKey.Value, ThisKey.Value, NextKey.Value, Tension, ValueNewTangent);
+							NewTangent = ValueNewTangent;
+							NewTangent /= PrevToNextTimeDiff;
+							if (GCachedSequencerAutoTangentInterpolation < 2)
 							{
-								PercDiff = (PercDiff - AverageToZeroRange) / (1.0 - AverageToZeroRange);
-								NewTangent = NewTangent * (1.0 - PercDiff);
-							}
-							else if (PercDiff < (1.0 - AverageToZeroRange))
-							{
-								PercDiff = PercDiff / (1.0 - AverageToZeroRange);
-								NewTangent = NewTangent * PercDiff;
-							}
+								//if within 0 to 15% or 85% to 100% range we gradually weight tangent to zero
+								const double AverageToZeroRange = 0.85;
+								const double ValDiff = FMath::Abs<double>(NextKey.Value - PrevKey.Value);
+								const double OurDiff = FMath::Abs<double>(ThisKey.Value - PrevKey.Value);
+								//ValDiff won't be zero ever due to previous check
+								double PercDiff = OurDiff / ValDiff;
+								if (PercDiff > AverageToZeroRange)
+								{
+									PercDiff = (PercDiff - AverageToZeroRange) / (1.0 - AverageToZeroRange);
+									NewTangent = NewTangent * (1.0 - PercDiff);
+								}
+								else if (PercDiff < (1.0 - AverageToZeroRange))
+								{
+									PercDiff = PercDiff / (1.0 - AverageToZeroRange);
+									NewTangent = NewTangent * PercDiff;
+								}
 
-						}				
-						else if (GCachedSequencerAutoTangentInterpolation == 2) //use flattening, no overshoot
-						{
-							const double TwoThird = 2.0 / 3.0;
-							const double TimeToPrevious = FMath::Max<double>(KINDA_SMALL_NUMBER, InChannel->Times[Index].Value - InChannel->Times[Index - 1].Value);
-							const double TimeToNext = FMath::Max<double>(KINDA_SMALL_NUMBER, InChannel->Times[Index + 1].Value - InChannel->Times[Index].Value);
-							const double PreviousSlope = (ThisKey.Value - PrevKey.Value) / (TwoThird * TimeToPrevious);
-							const double NextSlope = (NextKey.Value - ThisKey.Value) / (TwoThird * TimeToNext);
-							NewTangent = ClampTangent<double>(NewTangent, PreviousSlope, NextSlope);
+							}
+							else if (GCachedSequencerAutoTangentInterpolation == 2) //use flattening, no overshoot
+							{
+								const double TwoThird = 2.0 / 3.0;
+								const double TimeToPrevious = FMath::Max<double>(KINDA_SMALL_NUMBER, InChannel->Times[Index].Value - InChannel->Times[Index - 1].Value);
+								const double TimeToNext = FMath::Max<double>(KINDA_SMALL_NUMBER, InChannel->Times[Index + 1].Value - InChannel->Times[Index].Value);
+								const double PreviousSlope = (ThisKey.Value - PrevKey.Value) / (TwoThird * TimeToPrevious);
+								const double NextSlope = (NextKey.Value - ThisKey.Value) / (TwoThird * TimeToNext);
+								NewTangent = ClampTangent<double>(NewTangent, PreviousSlope, NextSlope);
+
+							}
 
 						}
-						
 					}
 				}
 			}

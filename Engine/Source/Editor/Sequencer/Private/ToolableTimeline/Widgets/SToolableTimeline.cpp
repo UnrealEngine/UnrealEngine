@@ -141,8 +141,18 @@ void SToolableTimeline::Tick(const FGeometry& InGeometry, const double InCurrent
 
 	if (bRequestRecacheChannels && Timeline.IsValid())
 	{
-		Timeline->RecacheChannelModels();
-		bRequestRecacheChannels = false;
+		// Defer a channel rebuild while a tool is mid-drag: it would reallocate the view models the drag caches by
+		// weak pointer and abort the drag. Leave the flag set so the rebuild runs on the first Tick after the drag ends.
+		const TSharedPtr<FToolableTimelineBaseTool> ActiveTool = Timeline->GetActiveTool();
+		const bool bDeferForActiveDrag = ActiveTool.IsValid()
+			&& ActiveTool->IsDragging()
+			&& ActiveTool->ShouldDeferChannelRecacheWhileDragging();
+
+		if (!bDeferForActiveDrag)
+		{
+			Timeline->RecacheChannelModels();
+			bRequestRecacheChannels = false;
+		}
 	}
 
 	// Cache the size of the window and rescale the timeline if the size changes

@@ -8,6 +8,7 @@
 #include "Containers/Map.h"
 #include "CoreTypes.h"
 #include "CurveEditorTypes.h"
+#include "Curves/KeyHandle.h"
 #include "Curves/RichCurve.h"
 #include "Delegates/Delegate.h"
 #include "IBufferedCurveModel.h"
@@ -253,10 +254,36 @@ public:
 	 * @param DefaultInterpolationMode		Current default interpolation mode, returned if other keys not found or interpolation not supported
 	 * @return Interpolation mode to use at that frame
 	 */
-	virtual TPair<ERichCurveInterpMode, ERichCurveTangentMode> GetInterpolationMode(const double& InTime, ERichCurveInterpMode DefaultInterpolationMode, ERichCurveTangentMode DefaultTangentMode) const 
+	virtual TPair<ERichCurveInterpMode, ERichCurveTangentMode> GetInterpolationMode(const double& InTime, ERichCurveInterpMode DefaultInterpolationMode, ERichCurveTangentMode DefaultTangentMode) const
 	{
 		return TPair<ERichCurveInterpMode, ERichCurveTangentMode>(DefaultInterpolationMode, DefaultTangentMode);
 	}
+
+	/**
+	 * Whether this key's input (time) may be snapped to the grid during a drag. A key that must keep an exact
+	 * sub-frame time (e.g. a switch-boundary companion) returns false so snapping cannot collapse it onto its partner.
+	 *
+	 * @param InKeyHandle The key being considered for time-snapping.
+	 * @return true to snap this key's time normally (default); false to preserve it exactly.
+	 */
+	virtual bool ShouldSnapKeyInput(FKeyHandle InKeyHandle) const { return true; }
+
+	/**
+	 * Whether moving this curve's keys relocates keys on OTHER curves (e.g. a switch key carrying its boundary
+	 * companions), marking this as a driver curve. Default: drives nothing.
+	 */
+	virtual bool DrivesOtherKeysOnMove() const { return false; }
+
+	/**
+	 * Whether InHandle is driven by a co-moving key on InDriver (e.g. a switch-boundary companion whose switch key
+	 * is part of the same move), so a write here would fight the driver's relocation and must be suppressed.
+	 *
+	 * @param InHandle                 A key on this curve being considered for an interactive write.
+	 * @param InDriver                 A curve, part of the same move, that reports DrivesOtherKeysOnMove().
+	 * @param InDriverMovingHandles    The keys on InDriver that are moving in this operation.
+	 * @return true to suppress writing InHandle (the driver relocates it); false to write it normally (default).
+	 */
+	virtual bool IsKeyDrivenByCoMovingKey(FKeyHandle InHandle, const FCurveModel& InDriver, TArrayView<const FKeyHandle> InDriverMovingHandles) const { return false; }
 
 	/**
 	 * Evaluate this curve at the specified time

@@ -529,6 +529,12 @@ void FCompensationEvaluator::ComputeLocalTransformsBeforeDeletion(UWorld* InWorl
 
 void FCompensationEvaluator::ComputeCompensation(UWorld* InWorld, const TSharedPtr<ISequencer>& InSequencer, const FFrameNumber& InTime)
 {
+	// Historical behavior: preserve the world pose at InTime by expressing it in the space active one tick earlier.
+	ComputeCompensation(InWorld, InSequencer, InTime, InTime - 1);
+}
+
+void FCompensationEvaluator::ComputeCompensation(UWorld* InWorld, const TSharedPtr<ISequencer>& InSequencer, const FFrameNumber& InGlobalTime, const FFrameNumber& InLocalTime)
+{
 	using ConstraintPtr = TWeakObjectPtr<UTickableConstraint>;
 	const TArray<ConstraintPtr> Constraints = GetHandleTransformConstraints(InWorld);
 	if (Constraints.IsEmpty())
@@ -599,17 +605,17 @@ void FCompensationEvaluator::ComputeCompensation(UWorld* InWorld, const TSharedP
 	SpaceGlobals.SetNum(1);
 
 	
-	// evaluate at InTime and store global
-	EvaluateAt(InTime);
+	// evaluate at the global-sample time and store the world pose we must preserve
+	EvaluateAt(InGlobalTime);
 	ChildGlobals[0] = Handle->GetGlobalTransform();
 
-	// evaluate at InTime-1 and store local
-	EvaluateAt(InTime - 1);
+	// evaluate at the local-sample time and store local, leaving the constraint/space state on the write side
+	EvaluateAt(InLocalTime);
 	ChildLocals[0] = Handle->GetLocalTransform();
 
 	BakingWrapper.Stop();
-	
-	// if constraint at T-1 then switch to its space
+
+	// if a constraint is active on the local-sample side then express the preserved pose in its space
 	if (const UTickableTransformConstraint* LastConstraint = GetLastActiveConstraint())
 	{
 		SpaceGlobals[0] = LastConstraint->GetParentGlobalTransform();
@@ -1252,7 +1258,7 @@ void FMovieSceneConstraintChannelHelper::CompensateIfNeeded(
 	using CompensationData = TPair< UTickableTransformConstraint*, TArray<FFrameNumber> >;
 	TArray< CompensationData > ToCompensate;
 
-	// store constraints and times where compensation is needed 
+	// store constraints and times where compensation is needed
 	for (const FConstraintAndActiveChannel& Channel : TransformConstraintsChannels)
 	{
 		const TArrayView<const FFrameNumber> FramesToCompensate = GetConstraintTimesToCompensate(Channel);
@@ -1303,10 +1309,8 @@ void FMovieSceneConstraintChannelHelper::CompensateIfNeeded(
 			{
 				const FFrameNumber EvalTime = bCompPreviousTick ? Time : Time - 1;
 				const FFrameNumber SetTime = bCompPreviousTick ? Time - 1 : Time;
-				// compute transform to set
-				// if switching from active to inactive then we must add a key at T-1 in the constraint space
-				// if switching from inactive to active then we must add a key at T-1 in the previous constraint or parent space
-				Evaluator.ComputeCompensation(World, InSequencer, EvalTime);
+				// EvalTime/SetTime straddle the boundary: sample the space on the SetTime (write) side or the key lands in the wrong space.
+				Evaluator.ComputeCompensation(World, InSequencer, EvalTime, SetTime);
 				const TArray<FTransform>& LocalTransforms = Evaluator.ChildLocals;
 
 				Interface->AddHandleTransformKeys(InSequencer, Handle, { SetTime }, LocalTransforms, ChannelsToKey);

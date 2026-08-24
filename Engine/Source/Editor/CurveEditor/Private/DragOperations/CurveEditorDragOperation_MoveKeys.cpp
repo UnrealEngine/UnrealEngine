@@ -18,6 +18,7 @@
 #include "SCurveEditorView.h"
 #include "ScopedTransaction.h"
 #include "Modification/Utils/ScopedCurveChange.h"
+#include "Modification/Utils/ScopedKeyMoveContext.h"
 #include "Templates/Tuple.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
@@ -44,6 +45,7 @@ void FCurveEditorDragOperation_MoveKeys::OnBeginDrag(FVector2D InitialPosition, 
 	CurveEditor->SuppressBoundTransformUpdates(true);
 
 	LastMousePosition = CurrentPosition;
+
 	for (const TTuple<FCurveModelID, FKeyHandleSet>& Pair : CurveEditor->GetSelection().GetAll())
 	{
 		FCurveModelID CurveID = Pair.Key;
@@ -61,6 +63,14 @@ void FCurveEditorDragOperation_MoveKeys::OnBeginDrag(FVector2D InitialPosition, 
 
 			KeyData.InitialDragTransform = Curve->GetCurveTransform();
 			KeyData.LastDraggedKeyPositions = KeyData.StartKeyPositions;
+
+			// Freeze each key's snap-exempt role for the whole drag (mirrors FMultiChannelKeyCache::CacheSnapExemptions):
+			// a companion's role is fixed at drag start, so this avoids re-evaluating ShouldPrevent every tick.
+			KeyData.ShouldSnapInputByKey.SetNumUninitialized(KeyData.Handles.Num());
+			for (int32 KeyIndex = 0; KeyIndex < KeyData.Handles.Num(); ++KeyIndex)
+			{
+				KeyData.ShouldSnapInputByKey[KeyIndex] = Curve->ShouldSnapKeyInput(KeyData.Handles[KeyIndex]);
+			}
 		}
 	}
 
@@ -100,12 +110,14 @@ void FCurveEditorDragOperation_MoveKeys::OnCancelDrag()
 				Position = Position.Transform(InverseInitialDragTransform);
 			}
 
+			// A cancel writes every key back to its start (no move context): companions are restored directly
+			// rather than deferred to the switch key as a live move would.
 			Curve->SetKeyPositions(KeyData.Handles, KeyData.StartKeyPositions, EPropertyChangeType::ValueSet);
 		}
 	}
 
 	CurveEditor->SuppressBoundTransformUpdates(false);
-	
+
 	ScopedKeyChange->Cancel();
 	ScopedKeyChange.Reset();
 }
@@ -113,6 +125,10 @@ void FCurveEditorDragOperation_MoveKeys::OnCancelDrag()
 void FCurveEditorDragOperation_MoveKeys::OnEndDrag(FVector2D InitialPosition, FVector2D CurrentPosition, const FPointerEvent& MouseEvent)
 {
 	ICurveEditorKeyDragOperation::OnEndDrag(InitialPosition, CurrentPosition, MouseEvent);
+
+	// Publish the move so each SetKeyPositions drops companions the co-moving switch key already relocates,
+	// instead of fighting that relocation and forcing a corrective compensation.
+	const UE::CurveEditor::FScopedKeyMoveContext Move(CurveEditor->AsWeak(), BuildMoveEntries());
 
 	for (const FKeyData& KeyData : KeysByCurve)
 	{
@@ -123,7 +139,7 @@ void FCurveEditorDragOperation_MoveKeys::OnEndDrag(FVector2D InitialPosition, FV
 	}
 
 	CurveEditor->SuppressBoundTransformUpdates(false);
-	
+
 	ScopedKeyChange.Reset();
 }
 
@@ -140,9 +156,17 @@ FCurveEditorDragOperation_MoveKeys::FAccumulatedMouseMovement& FCurveEditorDragO
 
 void FCurveEditorDragOperation_MoveKeys::UpdateFromDrag(const FVector2D& InitialPosition, const FVector2D& MousePosition)
 {
-	TArray<FKeyPosition> NewKeyPositionScratch;
-	for (FKeyData& KeyData : KeysByCurve)
+	// Two passes: writing one curve can relocate keys on OTHER curves (a switch key carries its companions), so
+	// compute every target from the untouched snapshot first, then apply - else a write moves data before it is read.
+
+	// Pass 1: compute and cache each curve's new key positions; write nothing yet.
+	TArray<TArray<FKeyPosition>> NewKeyPositionsByCurve;
+	NewKeyPositionsByCurve.SetNum(KeysByCurve.Num());
+
+	for (int32 CurveIndex = 0; CurveIndex < KeysByCurve.Num(); ++CurveIndex)
 	{
+		FKeyData& KeyData = KeysByCurve[CurveIndex];
+
 		const SCurveEditorView* View = CurveEditor->FindFirstInteractiveView(KeyData.CurveID);
 		if (!View)
 		{
@@ -160,6 +184,7 @@ void FCurveEditorDragOperation_MoveKeys::UpdateFromDrag(const FVector2D& Initial
 		double DeltaInput = (MousePosition.X - InitialPosition.X) / CurveSpace.PixelsPerInput();
 		double DeltaOutput = -(MousePosition.Y - InitialPosition.Y) / CurveSpace.PixelsPerOutput();
 
+		TArray<FKeyPosition>& NewKeyPositionScratch = NewKeyPositionsByCurve[CurveIndex];
 		NewKeyPositionScratch.Reset();
 		NewKeyPositionScratch.Reserve(KeyData.StartKeyPositions.Num());
 
@@ -178,7 +203,9 @@ void FCurveEditorDragOperation_MoveKeys::UpdateFromDrag(const FVector2D& Initial
 				{
 					FKeyPosition StartPosition = KeyData.StartKeyPositions[KeyIndex].Transform(InverseInitialCurveTransform);
 
-					if (View->IsTimeSnapEnabled())
+					// Skip time-snap on a grabbed key its section forbids snapping (a switch-boundary companion):
+					// snapping the delta would yank the sub-frame key up a full tick onto its on-frame partner.
+					if (View->IsTimeSnapEnabled() && KeyData.ShouldSnapInputByKey[KeyIndex])
 					{
 						DeltaInput = SnapMetrics.SnapInputSeconds(StartPosition.InputValue + DeltaInput) - StartPosition.InputValue;
 					}
@@ -193,14 +220,20 @@ void FCurveEditorDragOperation_MoveKeys::UpdateFromDrag(const FVector2D& Initial
 				}
 			}
 		}
-		for (FKeyPosition StartPosition : KeyData.StartKeyPositions)
+		for (int32 KeyIndex = 0; KeyIndex < KeyData.StartKeyPositions.Num(); ++KeyIndex)
 		{
+			FKeyPosition StartPosition = KeyData.StartKeyPositions[KeyIndex];
 			StartPosition = StartPosition.Transform(InverseInitialCurveTransform);
 
 			StartPosition.InputValue += DeltaInput;
 			StartPosition.OutputValue += DeltaOutput;
 
-			StartPosition.InputValue = View->IsTimeSnapEnabled() ? SnapMetrics.SnapInputSeconds(StartPosition.InputValue) : StartPosition.InputValue;
+			// Snap each key's absolute time unless its section forbids it: a switch-boundary companion keeps its
+			// exact sub-frame tick so the rigid T / T-1 pair is not collapsed onto one frame.
+			if (View->IsTimeSnapEnabled() && KeyData.ShouldSnapInputByKey[KeyIndex])
+			{
+				StartPosition.InputValue = SnapMetrics.SnapInputSeconds(StartPosition.InputValue);
+			}
 
 			// Snap value keys individually if view mode is absolute.
 			if (View->ViewTypeID == ECurveEditorViewID::Absolute)
@@ -210,10 +243,44 @@ void FCurveEditorDragOperation_MoveKeys::UpdateFromDrag(const FVector2D& Initial
 
 			NewKeyPositionScratch.Add(StartPosition.Transform(CurveTransform));
 		}
+	}
+
+	// Pass 2: apply the cached targets. Re-find each curve fresh (a prior write can rebuild another curve's model);
+	// empty entries are skipped. Publishing the move lets each write drop companions the switch key already relocated.
+	const UE::CurveEditor::FScopedKeyMoveContext Move(CurveEditor->AsWeak(), BuildMoveEntries());
+
+	for (int32 CurveIndex = 0; CurveIndex < KeysByCurve.Num(); ++CurveIndex)
+	{
+		FKeyData& KeyData = KeysByCurve[CurveIndex];
+		const TArray<FKeyPosition>& NewKeyPositionScratch = NewKeyPositionsByCurve[CurveIndex];
+		if (NewKeyPositionScratch.Num() == 0)
+		{
+			continue;
+		}
+
+		FCurveModel* Curve = CurveEditor->FindCurve(KeyData.CurveID);
+		if (!Curve)
+		{
+			continue;
+		}
 
 		Curve->SetKeyPositions(KeyData.Handles, NewKeyPositionScratch, EPropertyChangeType::Interactive);
 
-		// Make sure the last dragged key positions are up to date
+		// Refresh the last-dragged snapshot so a dropped companion reads back where the switch key put it, keeping
+		// this array aligned with KeyData.Handles for OnEndDrag.
 		Curve->GetKeyPositions(KeyData.Handles, KeyData.LastDraggedKeyPositions);
 	}
+}
+
+TArray<UE::CurveEditor::FKeyMoveEntry> FCurveEditorDragOperation_MoveKeys::BuildMoveEntries() const
+{
+	TArray<UE::CurveEditor::FKeyMoveEntry> Entries;
+	Entries.Reserve(KeysByCurve.Num());
+
+	for (const FKeyData& KeyData : KeysByCurve)
+	{
+		UE::CurveEditor::AppendMoveEntry(Entries, KeyData.CurveID, KeyData.Handles);
+	}
+
+	return Entries;
 }

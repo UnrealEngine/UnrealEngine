@@ -15,6 +15,8 @@ class FCurveEditor;
 struct FCurveModelID;
 struct FKeyHandle;
 
+namespace UE::CurveEditor { struct FKeyMoveEntry; }
+
 UCLASS()
 class UCurveEditorRetimeToolData : public UObject
 {
@@ -69,6 +71,9 @@ private:
 	void SortAnchorsByTime();
 	/** Calculate positions of keys on the curve after retiming and save them to ChannelData.LastDraggedFrameNumbers for setting the key positions in OnDrag_RetimeKeysAndAnchors. */
 	void RecomputeLastDraggedFrameNumbersFromDrag(const FCurveEditor& CurveEditor, const int32 ChannelIndex, const double DragDeltaFromStartPx);
+
+	/** Build the co-moving key set for this drag so a SetKeyPositions write drops any companion a co-moving switch key already relocates. */
+	TArray<UE::CurveEditor::FKeyMoveEntry> BuildMoveEntries() const;
 
 	/** Returns true if the key event is a scrub time key event */
 	bool IsScrubTimeKeyEvent(const FKeyEvent& InKeyEvent) const;

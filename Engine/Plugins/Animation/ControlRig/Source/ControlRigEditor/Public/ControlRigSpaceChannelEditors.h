@@ -48,6 +48,10 @@ struct FControlRigSpaceChannelHelpers
 	static void SequencerSpaceChannelKeyDeleted(UControlRig* ControlRig, ISequencer* Sequencer, FName ControlName, FMovieSceneControlRigSpaceChannel* Channel, UMovieSceneControlRigParameterSection* SectionToKey, FFrameNumber TimeOfDeletion);
 	static UMovieSceneControlRigParameterSection* GetControlRigSection(ISequencer* Sequencer, const UControlRig* ControlRig);
 	static void CompensateIfNeeded(UControlRig* ControlRig, ISequencer* Sequencer, UMovieSceneControlRigParameterSection* Section, const TOptional<FFrameNumber>& Time, bool bCompPreviousTick);
+	// Re-project the control's keys at the given frames from one space into another, preserving each frame's world
+	// pose. Used when a space switch moves over stationary keys.
+	static void RecompensateFramesIntoSpace(UControlRig* ControlRig, ISequencer* Sequencer, FName ControlName, UMovieSceneControlRigParameterSection* Section,
+		const TArray<FFrameNumber>& Frames, const FMovieSceneControlRigSpaceBaseKey& CaptureSpace, const FMovieSceneControlRigSpaceBaseKey& TargetSpace);
 	static FSpaceChannelAndSection FindSpaceChannelAndSectionForControl(UControlRig* ControlRig, FName ControlName, ISequencer* Sequencer, bool bCreateIfNeeded);
 	static void SequencerBakeControlInSpace(UControlRig* ControlRig, ISequencer* Sequencer, FMovieSceneControlRigSpaceChannel* Channel, UMovieSceneSection* SectionToKey,
 		URigHierarchy* RigHierarchy, const FRigElementKey& ControlKey, FRigSpacePickerBakeSettings InSettings);

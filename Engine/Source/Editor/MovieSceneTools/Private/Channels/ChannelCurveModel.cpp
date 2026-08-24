@@ -24,9 +24,11 @@
 #include "Misc/FrameRate.h"
 #include "Misc/FrameTime.h"
 #include "Misc/Optional.h"
+#include "Modification/Utils/ScopedKeyMoveContext.h"
 #include "MovieScene.h"
 #include "MovieSceneNameableTrack.h"
 #include "MovieSceneSection.h"
+#include "Sections/MovieSceneKeyExemptionsSection.h"
 #include "Algo/IndexOf.h"
 #include "Styling/AppStyle.h"
 #include "Styling/ISlateStyle.h"
@@ -303,6 +305,34 @@ static int32 IndexOfKeyAfter(const TConstArrayView<FKeyHandle>& InHandles, const
 template <class ChannelType, class ChannelValue, class KeyType>
 void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::SetKeyPositions(TArrayView<const FKeyHandle> InKeys, TArrayView<const FKeyPosition> InKeyPositions, EPropertyChangeType::Type ChangeType)
 {
+	// During an interactive move, drop this curve's keys that a co-moving driver (a switch key carrying its
+	// companions) already relocates - writing them here would fight it. Ordinary drags publish no driver, so skip.
+	TArray<FKeyHandle> FilteredKeys;
+	TArray<FKeyPosition> FilteredPositions;
+	const UE::CurveEditor::FScopedKeyMoveContext* ActiveMove = UE::CurveEditor::FScopedKeyMoveContext::GetActive();
+	if (ActiveMove && !ActiveMove->GetDrivers().IsEmpty())
+	{
+		for (int32 Index = 0; Index < InKeys.Num(); ++Index)
+		{
+			if (!UE::CurveEditor::IsKeyLocked(*this, InKeys[Index], *ActiveMove))
+			{
+				FilteredKeys.Add(InKeys[Index]);
+				FilteredPositions.Add(InKeyPositions[Index]);
+			}
+		}
+
+		if (FilteredKeys.Num() != InKeys.Num())
+		{
+			if (FilteredKeys.IsEmpty())
+			{
+				// Every requested key is driven elsewhere; nothing to write and no change to broadcast.
+				return;
+			}
+			InKeys = FilteredKeys;
+			InKeyPositions = FilteredPositions;
+		}
+	}
+
 	UE::MovieScene::FScopedSignedObjectModifyDefer Defer;
 
 	ChannelType* Channel = ChannelHandle.Get();
@@ -387,6 +417,109 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::SetKeyPositions(TAr
 		
 		PostProcessChanges(Channel, Section);
 	}
+}
+
+template <class ChannelType, class ChannelValue, class KeyType>
+bool FChannelCurveModel<ChannelType, ChannelValue, KeyType>::ShouldSnapKeyInput(FKeyHandle InKeyHandle) const
+{
+	ChannelType* Channel = ChannelHandle.Get();
+	const UMovieSceneSection* Section = WeakSection.Get();
+	if (!Channel || !Section)
+	{
+		return true;
+	}
+
+	// Only sections that carry exempt keys implement the trait; every other section snaps normally.
+	const IMovieSceneKeyExemptionsSection* ExemptionSection = Cast<IMovieSceneKeyExemptionsSection>(Section);
+	if (!ExemptionSection)
+	{
+		return true;
+	}
+
+	TMovieSceneChannelData<ChannelValue> ChannelData = Channel->GetData();
+	const int32 KeyIndex = ChannelData.GetIndex(InKeyHandle);
+	if (KeyIndex == INDEX_NONE)
+	{
+		return true;
+	}
+
+	const FFrameNumber KeyTime = ChannelData.GetTimes()[KeyIndex];
+	return !ExemptionSection->ShouldPrevent(EMovieSceneKeyExemptionOperation::KeySnap, Channel, KeyTime);
+}
+
+template <class ChannelType, class ChannelValue, class KeyType>
+bool FChannelCurveModel<ChannelType, ChannelValue, KeyType>::DrivesOtherKeysOnMove() const
+{
+	ChannelType* Channel = ChannelHandle.Get();
+	const UMovieSceneSection* Section = WeakSection.Get();
+	if (!Channel || !Section)
+	{
+		return false;
+	}
+
+	// Only a switch channel drives other keys: moving one of its keys relocates that key's boundary companions.
+	const IMovieSceneKeyExemptionsSection* ExemptionSection = Cast<IMovieSceneKeyExemptionsSection>(Section);
+	if (!ExemptionSection)
+	{
+		return false;
+	}
+
+	return ExemptionSection->IsSwitchChannel(Channel);
+}
+
+template <class ChannelType, class ChannelValue, class KeyType>
+bool FChannelCurveModel<ChannelType, ChannelValue, KeyType>::IsKeyDrivenByCoMovingKey(FKeyHandle InHandle, const FCurveModel& InDriver, TArrayView<const FKeyHandle> InDriverMovingHandles) const
+{
+	ChannelType* Channel = ChannelHandle.Get();
+	const UMovieSceneSection* Section = WeakSection.Get();
+	if (!Channel || !Section)
+	{
+		return false;
+	}
+
+	// A switch key only relocates the boundary companions on its OWN section, so an unrelated switch never drives us.
+	if (InDriver.GetOwningObject() != Section)
+	{
+		return false;
+	}
+
+	const IMovieSceneKeyExemptionsSection* ExemptionSection = Cast<IMovieSceneKeyExemptionsSection>(Section);
+	if (!ExemptionSection)
+	{
+		return false;
+	}
+
+	TMovieSceneChannelData<ChannelValue> ChannelData = Channel->GetData();
+	const int32 KeyIndex = ChannelData.GetIndex(InHandle);
+	if (KeyIndex == INDEX_NONE)
+	{
+		return false;
+	}
+
+	// Only the sub-tick T-1 companion is driven (ShouldPrevent(KeySnap) flags exactly it); its switch key sits at T.
+	const FFrameNumber CompanionTime = ChannelData.GetTimes()[KeyIndex];
+	if (!ExemptionSection->ShouldPrevent(EMovieSceneKeyExemptionOperation::KeySnap, Channel, CompanionTime))
+	{
+		return false;
+	}
+
+	// This companion is driven only if its controlling switch key is actually one of the keys moving on InDriver.
+	const FFrameNumber DriverTime = CompanionTime + 1;
+	const FFrameRate TickResolution = Section->GetTypedOuter<UMovieScene>()->GetTickResolution();
+
+	TArray<FKeyPosition> DriverPositions;
+	DriverPositions.SetNumZeroed(InDriverMovingHandles.Num());
+	InDriver.GetKeyPositions(InDriverMovingHandles, DriverPositions);
+
+	for (const FKeyPosition& DriverPosition : DriverPositions)
+	{
+		if ((DriverPosition.InputValue * TickResolution).RoundToFrame() == DriverTime)
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 template <class ChannelType, class ChannelValue, class KeyType>

@@ -76,6 +76,9 @@ public:
 	UE_API void ComputeLocalTransforms(UWorld* InWorld, const FEvalParameters& InEvalParams);
 	UE_API void ComputeLocalTransformsBeforeDeletion(UWorld* InWorld, const FEvalParameters& InEvalParams);
 	UE_API void ComputeCompensation(UWorld* InWorld, const TSharedPtr<ISequencer>& InSequencer, const FFrameNumber& InTime);
+	// Preserves the world pose sampled at InGlobalTime by re-expressing it into the space active at InLocalTime,
+	// sampling the space on the InLocalTime (write) side so a key compensated across a switch boundary lands correctly.
+	UE_API void ComputeCompensation(UWorld* InWorld, const TSharedPtr<ISequencer>& InSequencer, const FFrameNumber& InGlobalTime, const FFrameNumber& InLocalTime);
 	UE_API void ComputeLocalTransformsForBaking(UWorld* InWorld, const FEvalParameters& InEvalParams);
 	UE_API void CacheTransforms(UWorld* InWorld, const FEvalParameters& InEvalParams);
 	UE_API void ComputeCurrentTransforms(UWorld* InWorld);

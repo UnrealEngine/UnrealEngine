@@ -22,6 +22,10 @@ struct FChannelKeyCache
 	FFrameTime LastDraggedFrameTime;
 
 	FFrameTime LastAppliedFrameTime;
+
+	/** Snap this key by its drag delta, not its absolute time, so a switch boundary's sub-frame companion is not
+	 *  rounded onto its on-frame partner and collapsed. Set once at drag-begin. */
+	bool bExemptFromSnap = false;
 };
 
 /**  */

@@ -11,6 +11,7 @@
 #include "Algo/MaxElement.h"
 #include "Modification/Keys/CurvesSnapshotBuilder.h"
 #include "Modification/Utils/ScopedCurveChange.h"
+#include "Modification/Utils/ScopedKeyMoveContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CurveEditorMultiScaleTool)
 
@@ -617,6 +618,17 @@ void FCurveEditorMultiScaleTool::UpdateBoundingBox()
 }
 
 
+TArray<UE::CurveEditor::FKeyMoveEntry> FCurveEditorMultiScaleTool::BuildMoveEntries() const
+{
+	TArray<UE::CurveEditor::FKeyMoveEntry> Entries;
+	Entries.Reserve(KeysByCurve.Num());
+	for (const FKeyData& KeyData : KeysByCurve)
+	{
+		UE::CurveEditor::AppendMoveEntry(Entries, KeyData.CurveID, KeyData.Handles);
+	}
+	return Entries;
+}
+
 void FCurveEditorMultiScaleTool::ScaleUnique(const FVector2D& InChangeAmount, const bool bInAffectsX, const bool bInAffectsY)
 {
 	TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
@@ -632,6 +644,8 @@ void FCurveEditorMultiScaleTool::ScaleUnique(const FVector2D& InChangeAmount, co
 	
 	// We now know if we need to affect both X and Y, and we know where we're scaling from. Now we can loop through the keys and actually modify their positions.
 	// We perform the scale on both axis (for simplicity) and then read which axis it should effect before assigning it back to the key position.
+	// Publish the co-moving key set so a driven boundary companion is dropped from the writes below - the tracker already relocates it from its switch key.
+	const UE::CurveEditor::FScopedKeyMoveContext Move(WeakCurveEditor, BuildMoveEntries());
 	for (FKeyData& KeyData : KeysByCurve)
 	{
 		const SCurveEditorView* View = CurveEditor->FindFirstInteractiveView(KeyData.CurveID);
@@ -695,6 +709,8 @@ void FCurveEditorMultiScaleTool::ApplyLastKeyPositions()
 		return;
 	}
 	
+	// See ScaleUnique: drop driven boundary companions from the final ValueSet writes too, so the commit matches the interactive drag.
+	const UE::CurveEditor::FScopedKeyMoveContext Move(WeakCurveEditor, BuildMoveEntries());
 	for (const FKeyData& KeyData : KeysByCurve)
 	{
 		if (!ensure(KeyData.Handles.Num() == KeyData.LastDraggedKeyPositions.Num()))

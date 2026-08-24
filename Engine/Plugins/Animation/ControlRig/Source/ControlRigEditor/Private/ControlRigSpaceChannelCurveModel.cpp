@@ -245,6 +245,16 @@ void FControlRigSpaceChannelCurveModel::SetKeyPositions(TArrayView<const FKeyHan
 				Section->ExpandToFrame(NewTime);
 			}
 		}
+
+		// Refresh views (incl. Simple View) like FChannelCurveModel. Loop-safe: the MoveKey calls above already
+		// claimed this section for the switch move (Route A), so the tracker suppresses Route B in this same stack.
+		// Fired synchronously on purpose: FChannelCurveModel skips this under IsInChangeScope() to avoid a re-entrant
+		// Modify(), but no OnChannelChangedWithTime subscriber Modifies here, so Simple View can refresh in this stack.
+		if (const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
+		{
+			const TArray<FFrameNumber> Frames;
+			Sequencer->OnChannelChangedWithTime().Broadcast(Frames, ChannelHandle.GetMetaData(), Section);
+		}
 	}
 }
 

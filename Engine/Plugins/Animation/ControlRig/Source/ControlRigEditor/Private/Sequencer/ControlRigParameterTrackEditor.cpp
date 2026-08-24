@@ -24,6 +24,9 @@
 #include "Animation/AnimMontage.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
+#include "Sequencer/SequencerSwitchBoundaryTracker.h"
+#include "Sequencer/ControlRigSwitchBoundaryInterface.h"
+#include "Constraints/ConstraintSwitchBoundaryInterface.h"
 #include "Framework/Commands/Commands.h"
 #include "Rendering/DrawElements.h"
 #include "Widgets/SBoxPanel.h"
@@ -342,6 +345,11 @@ FControlRigParameterTrackEditor::FControlRigParameterTrackEditor(TSharedRef<ISeq
 	{
 		GEditor->RegisterForUndo(this);
 	}
+
+	// Owns switch-boundary knowledge + edit detection for this track editor (space + constraint channels).
+	BoundaryTracker = MakeShared<FSequencerSwitchBoundaryTracker>(TWeakPtr<ISequencer>(InSequencer));
+	BoundaryTracker->AddInterface(MakeShared<FSpaceSwitchBoundaryInterface>());
+	BoundaryTracker->AddInterface(MakeShared<FConstraintSwitchBoundaryInterface>());
 }
 
 FText FControlRigParameterTrackEditor::GetDisplayName() const
@@ -569,6 +577,11 @@ void FControlRigParameterTrackEditor::OnInitialize()
 
 FControlRigParameterTrackEditor::~FControlRigParameterTrackEditor()
 {
+	if (BoundaryTracker)
+	{
+		BoundaryTracker->UntrackAll();
+	}
+
 	if (GEditor != nullptr)
 	{
 		GEditor->UnregisterForUndo(this);
@@ -3336,6 +3349,12 @@ void FControlRigParameterTrackEditor::OnChannelChanged(const TArray<FFrameNumber
 		return;
 	}
 
+	// Defer boundary repair: this broadcast is inside a scoped-change finalize where sync compensation isn't undoable.
+	if (BoundaryTracker && InSection)
+	{
+		BoundaryTracker->EnqueueSectionForCompensation(InSection);
+	}
+
 	UMovieSceneControlRigParameterSection* Section = Cast<UMovieSceneControlRigParameterSection>(InSection);
 	if (Section && Section->GetControlRig() && MetaData)
 	{
@@ -4292,6 +4311,12 @@ void FControlRigParameterTrackEditor::HandleOnSpaceAdded(UMovieSceneControlRigPa
 				});
 		}
 	}
+
+	// Begin/refresh boundary tracking for this section.
+	if (BoundaryTracker)
+	{
+		BoundaryTracker->TrackSection(Section);
+	}
 	//todoo do we need to remove this or not mz
 }
 
@@ -4338,10 +4363,26 @@ void FControlRigParameterTrackEditor::PostUndo(bool bSuccess)
 
 			TArray<FConstraintAndActiveChannel>& ConstraintChannels = Section->GetConstraintsChannels();
 			for (FConstraintAndActiveChannel& Channel: ConstraintChannels)
-			{ 
+			{
 				HandleOnConstraintAdded(Section, &(Channel.ActiveChannel));
 			}
 		}
+	}
+
+	// Re-baseline the tracker after undo; never treat the undo itself as a user edit.
+	if (BoundaryTracker)
+	{
+		BoundaryTracker->RebindAndResnapshot();
+	}
+}
+
+void FControlRigParameterTrackEditor::Tick(float DeltaTime)
+{
+	FKeyframeTrackEditor<UMovieSceneControlRigParameterTrack>::Tick(DeltaTime);
+
+	if (BoundaryTracker)
+	{
+		BoundaryTracker->Tick();
 	}
 }
 
@@ -4351,16 +4392,10 @@ void FControlRigParameterTrackEditor::HandleSpaceKeyDeleted(
 	FMovieSceneControlRigSpaceChannel* Channel,
 	const TArray<FKeyAddOrDeleteEventItem>& DeletedItems) const
 {
-	const TSharedPtr<ISequencer> ParentSequencer = GetSequencer();
-
-	if (Section && Section->GetControlRig() && Channel && ParentSequencer.IsValid())
+	// Route through the tracker (single source of truth); the adapter replicates the prior behavior.
+	if (BoundaryTracker)
 	{
-		const FName ControlName = Section->FindControlNameFromSpaceChannel(Channel);
-		for (const FKeyAddOrDeleteEventItem& EventItem : DeletedItems)
-		{
-			FControlRigSpaceChannelHelpers::SequencerSpaceChannelKeyDeleted(
-				Section->GetControlRig(), ParentSequencer.Get(), ControlName, Channel, Section,EventItem.Frame);
-		}
+		BoundaryTracker->DispatchSwitchKeyDeleted(Section, Channel, DeletedItems);
 	}
 }
 
@@ -4369,15 +4404,10 @@ void FControlRigParameterTrackEditor::HandleSpaceKeyMoved(
 	FMovieSceneControlRigSpaceChannel* SpaceChannel,
 	const  TArray<FKeyMoveEventItem>& MovedItems)
 {
-	if (Section && Section->GetControlRig() && SpaceChannel)
+	// Route through the tracker (single source of truth); the adapter replicates the prior behavior.
+	if (BoundaryTracker)
 	{
-		const FName ControlName = Section->FindControlNameFromSpaceChannel(SpaceChannel);
-		for (const FKeyMoveEventItem& MoveEventItem : MovedItems)
-		{
-			FControlRigSpaceChannelHelpers::HandleSpaceKeyTimeChanged(
-				Section->GetControlRig(), ControlName, SpaceChannel, Section,
-				MoveEventItem.Frame, MoveEventItem.NewFrame);
-		}
+		BoundaryTracker->DispatchSwitchKeyMoved(Section, SpaceChannel, MovedItems);
 	}
 }
 
@@ -4431,61 +4461,6 @@ void FControlRigParameterTrackEditor::ClearOutAllSpaceAndConstraintDelegates(con
 	});
 }
 
-namespace
-{
-	struct FConstraintAndControlData
-	{
-		static FConstraintAndControlData CreateFromSection(
-			const UMovieSceneControlRigParameterSection* InSection,
-			const FMovieSceneConstraintChannel* InConstraintChannel)
-		{
-			FConstraintAndControlData Data;
-			
-			// get constraint channel
-			const TArray<FConstraintAndActiveChannel>& ConstraintChannels = InSection->GetConstraintsChannels();
-			const int32 Index = ConstraintChannels.IndexOfByPredicate([InConstraintChannel](const FConstraintAndActiveChannel& InChannel)
-			{
-				return &(InChannel.ActiveChannel) == InConstraintChannel;
-			});
-	
-			if (Index == INDEX_NONE)
-			{
-				return Data;
-			}
-
-			Data.Constraint = Cast<UTickableTransformConstraint>(ConstraintChannels[Index].GetConstraint().Get());
-
-			// get constraint name
-			auto GetControlName = [InSection, Index]()
-			{
-				for (const TPair<FName, FChannelMapInfo>& It : InSection->ControlChannelMap)
-				{
-					const FChannelMapInfo& Info = It.Value;
-					if (Info.ConstraintsIndex.Contains(Index))
-					{
-						return It.Key;
-					}
-				}
-
-				static const FName DummyName = NAME_None;
-				return DummyName;
-			};
-	
-			Data.ControlName = GetControlName();
-			
-			return Data;
-		}
-
-		bool IsValid() const
-		{
-			return Constraint.IsValid() && ControlName != NAME_None; 
-		}
-		
-		TWeakObjectPtr<UTickableTransformConstraint> Constraint = nullptr;
-		FName ControlName = NAME_None;
-	};
-}
-
 void FControlRigParameterTrackEditor::HandleOnConstraintAdded(
 	IMovieSceneConstrainedSection* InSection,
 	FMovieSceneConstraintChannel* InConstraintChannel)
@@ -4527,6 +4502,15 @@ void FControlRigParameterTrackEditor::HandleOnConstraintAdded(
 	{
 		UTickableTransformConstraint::GetOnConstraintChanged().AddRaw(this, &FControlRigParameterTrackEditor::HandleConstraintPropertyChanged);
 	}
+
+	// Begin/refresh boundary tracking for this section.
+	if (BoundaryTracker)
+	{
+		if (UMovieSceneSection* Section = Cast<UMovieSceneSection>(InSection))
+		{
+			BoundaryTracker->TrackSection(Section);
+		}
+	}
 }
 
 void FControlRigParameterTrackEditor::HandleConstraintKeyDeleted(
@@ -4534,33 +4518,10 @@ void FControlRigParameterTrackEditor::HandleConstraintKeyDeleted(
 	const FMovieSceneConstraintChannel* InConstraintChannel,
 	const TArray<FKeyAddOrDeleteEventItem>& InDeletedItems) const
 {
-	if (FMovieSceneConstraintChannelHelper::bDoNotCompensate)
+	// Route through the tracker; the constraint adapter replicates the prior behavior (incl. the bDoNotCompensate guard).
+	if (BoundaryTracker)
 	{
-		return;
-	}
-
-	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
-	if (!Sequencer)
-	{
-		return;
-	}
-	
-	UMovieSceneControlRigParameterSection* Section = Cast<UMovieSceneControlRigParameterSection>(InSection);
-
-	const UControlRig* ControlRig = Section ? Section->GetControlRig() : nullptr;
-	if (!ControlRig || !InConstraintChannel)
-	{
-		return;
-	}
-	
-	const FConstraintAndControlData ConstraintAndControlData = FConstraintAndControlData::CreateFromSection(Section, InConstraintChannel);
-	if (ConstraintAndControlData.IsValid())
-	{
-		UTickableTransformConstraint* Constraint = ConstraintAndControlData.Constraint.Get();
-		for (const FKeyAddOrDeleteEventItem& EventItem: InDeletedItems)
-		{
-			FMovieSceneConstraintChannelHelper::HandleConstraintKeyDeleted(Constraint, InConstraintChannel, Sequencer, Section, EventItem.Frame);
-		}
+		BoundaryTracker->DispatchSwitchKeyDeleted(Cast<UMovieSceneSection>(InSection), InConstraintChannel, InDeletedItems);
 	}
 }
 
@@ -4569,20 +4530,10 @@ void FControlRigParameterTrackEditor::HandleConstraintKeyMoved(
 	const FMovieSceneConstraintChannel* InConstraintChannel,
 	const TArray<FKeyMoveEventItem>& InMovedItems)
 {
-	UMovieSceneControlRigParameterSection* Section = Cast<UMovieSceneControlRigParameterSection>(InSection);
-
-	const FConstraintAndControlData ConstraintAndControlData =
-	FConstraintAndControlData::CreateFromSection(Section, InConstraintChannel);
-
-	if (ConstraintAndControlData.IsValid())
+	// Route through the tracker (single source of truth); the constraint adapter replicates the prior behavior.
+	if (BoundaryTracker)
 	{
-		const UTickableTransformConstraint* Constraint = ConstraintAndControlData.Constraint.Get();
-		for (const FKeyMoveEventItem& MoveEventItem : InMovedItems)
-		{
-			FMovieSceneConstraintChannelHelper::HandleConstraintKeyMoved(
-				Constraint, InConstraintChannel, Section,
-				MoveEventItem.Frame, MoveEventItem.NewFrame);
-		}
+		BoundaryTracker->DispatchSwitchKeyMoved(Cast<UMovieSceneSection>(InSection), InConstraintChannel, InMovedItems);
 	}
 }
 

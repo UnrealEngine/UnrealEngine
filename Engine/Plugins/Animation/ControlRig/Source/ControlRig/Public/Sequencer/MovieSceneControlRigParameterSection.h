@@ -6,6 +6,7 @@
 #include "ConstraintsManager.h"
 #include "Sections/MovieSceneParameterSection.h"
 #include "Sections/MovieSceneConstrainedSection.h"
+#include "Sections/MovieSceneKeyExemptionsSection.h"
 #include "UObject/ObjectMacros.h"
 #include "Channels/MovieSceneFloatChannel.h"
 #include "Sections/MovieSceneSubSection.h"
@@ -221,6 +222,7 @@ struct FMovieSceneControlRigSpaceChannel;
 UCLASS(MinimalAPI)
 class UMovieSceneControlRigParameterSection : public UMovieSceneParameterSection
 															, public IMovieSceneConstrainedSection
+															, public IMovieSceneKeyExemptionsSection
 
 {
 	GENERATED_BODY()
@@ -253,6 +255,11 @@ public:
 	FSpaceChannelAddedEvent& SpaceChannelAdded() { return OnSpaceChannelAdded; }
 
 	UE_API const FName& FindControlNameFromConstraintChannel(const FMovieSceneConstraintChannel* InConstraintChannel) const;
+
+	//~ Begin IMovieSceneKeyExemptionsSection interface
+	UE_API virtual bool ShouldPrevent(EMovieSceneKeyExemptionOperation InOperation, const FMovieSceneChannel* InChannel, FFrameNumber InTime) const override;
+	UE_API virtual bool IsSwitchChannel(const FMovieSceneChannel* InChannel) const override;
+	//~ End IMovieSceneKeyExemptionsSection interface
 
 	UE_API void ForEachParameter(TFunction<void(FBaseParameterNameAndValue*)> InCallback);
 	UE_API void ForEachParameter(TOptional<ERigControlType> InControlType, TFunction<void(FBaseParameterNameAndValue*)> InCallback);
