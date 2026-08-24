@@ -167,7 +167,7 @@ void FVersePathVisitor::VisitElement(uLang::CAstNode& AstNode)
 	}
 }
 
-UE::Core::FWeakVersePath FVersePathVisitor::ProcessModule(const uLang::CModule* Module)
+UE::Core::FStrongVersePath FVersePathVisitor::ProcessModule(const uLang::CModule* Module)
 {
 	using namespace UE::VersePathRegistry;
 	using namespace uLang;
@@ -195,7 +195,7 @@ UE::Core::FWeakVersePath FVersePathVisitor::ProcessModule(const uLang::CModule* 
 	return PathDesc.Path;
 }
 
-UE::Core::FWeakVersePath FVersePathVisitor::ProcessClass(const uLang::CClass* Class)
+UE::Core::FStrongVersePath FVersePathVisitor::ProcessClass(const uLang::CClass* Class)
 {
 	using namespace UE::VersePathRegistry;
 	using namespace uLang;
@@ -222,12 +222,12 @@ UE::Core::FWeakVersePath FVersePathVisitor::ProcessClass(const uLang::CClass* Cl
 
 		// Since verse lets users define types in any order, 
 		// we can't be certain if we have seen the type yet
-		UE::Core::FWeakVersePath SuperInterfacePath = ProcessClass(SuperInterface);
+		UE::Core::FStrongVersePath SuperInterfacePath = ProcessClass(SuperInterface);
 		check(SuperInterfacePath.IsValidHandle());
-		SuperInterfacePaths.Add(UE::Core::FStrongVersePath(SuperInterfacePath));
+		SuperInterfacePaths.Emplace(MoveTemp(SuperInterfacePath));
 	}
 
-	UE::Core::FWeakVersePath SuperPath = UE::Core::InvalidVersePathHandle;
+	UE::Core::FStrongVersePath SuperPath;
 	if (Class->_Superclass)
 	{
 		const CAstNode* SuperNode = Class->_Superclass->Definition()->GetAstNode();
@@ -286,7 +286,7 @@ UE::Core::FWeakVersePath FVersePathVisitor::ProcessClass(const uLang::CClass* Cl
 	return PathDesc.Path;
 }
 
-UE::Core::FWeakVersePath FVersePathVisitor::ProcessFunction(const uLang::CFunction* Function)
+UE::Core::FStrongVersePath FVersePathVisitor::ProcessFunction(const uLang::CFunction* Function)
 {
 	using namespace UE::VersePathRegistry;
 	using namespace uLang;
@@ -299,13 +299,13 @@ UE::Core::FWeakVersePath FVersePathVisitor::ProcessFunction(const uLang::CFuncti
 		(Function->_Qualifier._Type == SQualifier::EType::Unknown && Function->_EnclosingScope.GetScopeOfKind(CScope::EKind::Function) != nullptr);
 	if (bIsLocalDefinition)
 	{
-		return UE::Core::InvalidVersePathHandle;
+		return {};
 	}
 
-	UE::Core::FWeakVersePath FunctionParent = GetEnclosingDefinitionPath(Function);
+	UE::Core::FStrongVersePath FunctionParent = GetEnclosingDefinitionPath(Function);
 	if (!FunctionParent.IsValidHandle())
 	{
-		return UE::Core::InvalidVersePathHandle;
+		return {};
 	}
 
 	CUTF8String FunctionPath = Function->GetScopePath('/', CScope::EPathMode::PrefixSeparator);
@@ -321,7 +321,7 @@ UE::Core::FWeakVersePath FVersePathVisitor::ProcessFunction(const uLang::CFuncti
 	PathDesc.Kind = EPathKind::Function;
 	PathDesc.Flags = EFlags::None;
 	PathDesc.ClassSuper.Reset();
-	PathDesc.Parent = UE::Core::FStrongVersePath(FunctionParent);
+	PathDesc.Parent = MoveTemp(FunctionParent);
 	check(PathDesc.Parent.IsValidHandle());
 
 	bool bResult = RegistryBuilder.RegisterPath(PathDesc);
@@ -329,7 +329,7 @@ UE::Core::FWeakVersePath FVersePathVisitor::ProcessFunction(const uLang::CFuncti
 	return PathDesc.Path;
 }
 
-UE::Core::FWeakVersePath FVersePathVisitor::ProcessData(const uLang::CDataDefinition* DataDefinition)
+UE::Core::FStrongVersePath FVersePathVisitor::ProcessData(const uLang::CDataDefinition* DataDefinition)
 {
 	using namespace UE::VersePathRegistry;
 	using namespace uLang;
@@ -358,7 +358,7 @@ UE::Core::FWeakVersePath FVersePathVisitor::ProcessData(const uLang::CDataDefini
 	FRegistryBuilder::FPathDesc PathDesc;
 	PathDesc.Path = MoveTemp(ScopePath);
 	PathDesc.Kind = EPathKind::Data;
-	PathDesc.Flags = EFlags::None;
+	PathDesc.Flags = DataDefinition->IsFinal(VisitedPackage->_UploadedAtFNVersion) ? EFlags::Final : EFlags::None;
 	PathDesc.ClassSuper.Reset();
 	SetAccessLevel(DataDefinition->DerivedAccessLevel(), PathDesc.ReadAccess, PathDesc.ReadScopeAccessPaths);
 	if (DataDefinition->IsVar())
@@ -375,7 +375,7 @@ UE::Core::FWeakVersePath FVersePathVisitor::ProcessData(const uLang::CDataDefini
 	return PathDesc.Path;
 }
 
-UE::Core::FWeakVersePath FVersePathVisitor::ProcessTypeAlias(const uLang::CTypeAlias* TypeAlias)
+UE::Core::FStrongVersePath FVersePathVisitor::ProcessTypeAlias(const uLang::CTypeAlias* TypeAlias)
 {
 	using namespace UE::VersePathRegistry;
 	using namespace uLang;
@@ -386,7 +386,7 @@ UE::Core::FWeakVersePath FVersePathVisitor::ProcessTypeAlias(const uLang::CTypeA
 	const CNormalType& ConcreteType = PositiveType->GetNormalType();
 	if (ConcreteType.GetKind() != uLang::ETypeKind::Class)
 	{
-		return UE::Core::InvalidVersePathHandle;
+		return {};
 	}
 
 	const CTypeAlias& TypeDefinition = PositiveType->AsAliasType()->GetDefinition();
@@ -397,7 +397,7 @@ UE::Core::FWeakVersePath FVersePathVisitor::ProcessTypeAlias(const uLang::CTypeA
 	}
 
 	const uLang::CClass* TargetClass = static_cast<const uLang::CClass*>(&ConcreteType);
-	UE::Core::FWeakVersePath TargetPath = ProcessClass(TargetClass);
+	UE::Core::FStrongVersePath TargetPath = ProcessClass(TargetClass);
 	check(TargetPath.IsValidHandle());
 
 	FRegistryBuilder::FPathDesc PathDesc;
@@ -415,7 +415,7 @@ UE::Core::FWeakVersePath FVersePathVisitor::ProcessTypeAlias(const uLang::CTypeA
 	return PathDesc.Path;
 }
 
-UE::Core::FWeakVersePath FVersePathVisitor::GetEnclosingScopePath(const uLang::CScope* Scope)
+UE::Core::FStrongVersePath FVersePathVisitor::GetEnclosingScopePath(const uLang::CScope* Scope)
 {
 	using namespace UE::VersePathRegistry;
 	using namespace uLang;
@@ -437,14 +437,14 @@ UE::Core::FWeakVersePath FVersePathVisitor::GetEnclosingScopePath(const uLang::C
 
 	if (!Scope)
 	{
-		return UE::Core::InvalidVersePathHandle;
+		return {};
 	}
 
 	// Data are only defined in classes but we need to skip over snippets if there are any
 	const CLogicalScope* EnclosingDefinition = GetDataScope(Scope);
 	if (!EnclosingDefinition)
 	{
-		return UE::Core::InvalidVersePathHandle;
+		return {};
 	}
 
 	check(EnclosingDefinition->GetKind() == CScope::EKind::Class || EnclosingDefinition->GetKind() == CScope::EKind::Module || EnclosingDefinition->GetKind() == CScope::EKind::ModulePart);
@@ -466,7 +466,7 @@ UE::Core::FWeakVersePath FVersePathVisitor::GetEnclosingScopePath(const uLang::C
 	return ProcessModule(Module);
 }
 
-UE::Core::FWeakVersePath FVersePathVisitor::GetEnclosingDefinitionPath(const uLang::CDefinition* Definition)
+UE::Core::FStrongVersePath FVersePathVisitor::GetEnclosingDefinitionPath(const uLang::CDefinition* Definition)
 {
 	using namespace UE::VersePathRegistry;
 	using namespace uLang;
@@ -496,7 +496,7 @@ UE::Core::FWeakVersePath FVersePathVisitor::GetEnclosingDefinitionPath(const uLa
 			}
 		}
 	}
-	return UE::Core::InvalidVersePathHandle;
+	return {};
 }
 
 void FVersePathVisitor::SetAccessLevel(const uLang::SAccessLevel& AccessLevel, EVerseAccessLevel& OutAccess, ::TArray<UE::Core::FStrongVersePath>& OutScopeAccessPaths)
@@ -526,9 +526,9 @@ void FVersePathVisitor::SetAccessLevel(const uLang::SAccessLevel& AccessLevel, E
 			OutAccess = EVerseAccessLevel::Scoped;
 			for (const CScope* Scope : AccessLevel._Scopes)
 			{
-				UE::Core::FWeakVersePath ScopePath = GetEnclosingScopePath(Scope);
+				UE::Core::FStrongVersePath ScopePath = GetEnclosingScopePath(Scope);
 				check(ScopePath.IsValidHandle());
-				OutScopeAccessPaths.Emplace(ScopePath);
+				OutScopeAccessPaths.Emplace(MoveTemp(ScopePath));
 			}
 			break;
 		}

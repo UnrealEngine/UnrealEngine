@@ -113,6 +113,20 @@ FAutoConsoleCommand StaticVersePathRegistryCanAccess(
 			UE_LOGFMT(LogVersePathRegistry, Display, "{Builder}", Builder.ToString());
 		}));
 
+#if !UE_BUILD_SHIPPING
+FAutoConsoleCommand StaticVersePathRegistryClear(
+	TEXT("VersePathRegistry.Clear"),
+	TEXT("Drops all registry information. Development only. Use with extreme caution.\n"),
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+		{
+			using namespace UE::VersePathRegistry;
+			using namespace UE::Core;
+
+			FVersePathRegistry& Registry = FVersePathRegistry::Get();
+			Registry.Empty();
+		}));
+#endif
+
 namespace UE::VersePathRegistry
 {
 const FPathHandle FPathHandle::Null = { 0, 0 };
@@ -135,12 +149,13 @@ const TCHAR* LexToString(EPathKind Kind)
 
 const TCHAR* LexToString(EFlags Flags)
 {
-	static_assert((int32)EFlags::Count == 4, "Missing handling of an EFlags value");
+	static_assert((int32)EFlags::Count == 5, "Missing handling of an EFlags value");
 	switch (Flags)
 	{
 		case EFlags::None: return TEXT("None");
 		case EFlags::Var: return TEXT("Var");
 		case EFlags::Abstract: return TEXT("Abstract");
+		case EFlags::Final: return TEXT("Final");
 		case EFlags::EpicInternalScope: return TEXT("EpicInternalScope");
 	}
 	return TEXT("<Invalid>");

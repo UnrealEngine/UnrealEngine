@@ -114,7 +114,7 @@ private:
 	uLang::TSRef<uLang::CSymbolTable> SharedSymTable;
 	uLang::TSRef<uLang::CSemanticProgram> SemProgram;
 	uLang::TSPtr<uLang::CProgramBuildManager> BuildManager;
-	uLang::TOptional<uLang::TModularFeatureRegHandle<FVersePathInjection>> VersePathInjection;
+	uLang::TSPtr<FVersePathInjection> VersePathInjection;
 	uLang::TOptional<uLang::TModularFeatureRegHandle<FAssetUsageInjection>> AssetUsageInjection;
 	uLang::TOptional<uLang::TModularFeatureRegHandle<uLang::CDeprecatedUsageTelemetryInjection>> DeprecatedUsageTelemetryInjection;
 	uLang::TOptional<uLang::TModularFeatureRegHandle<FVerseMarketplaceInjection>> MarketplaceInjection;

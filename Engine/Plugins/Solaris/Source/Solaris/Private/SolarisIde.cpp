@@ -1229,7 +1229,6 @@ FSolarisIde::FSolarisIde(const FSolIdeConfig& InConfig, TSharedRef<FSolarisRunti
 		PgmParams._ToolchainOverrides.Assembler = nullptr;
 	}
 	MarketplaceInjection = uLang::TModularFeatureRegHandle<FVerseMarketplaceInjection>();
-	VersePathInjection = uLang::TModularFeatureRegHandle<FVersePathInjection>();
 	if (EnumHasAnyFlags(InConfig.Flags, ESolIdeFlags::WithVerseExportMetadata))
 	{
 		VerseExportMetadataInjection = uLang::TModularFeatureRegHandle<FVerseExportMetadataInjection>();
@@ -1260,6 +1259,15 @@ FSolarisIde::FSolarisIde(const FSolIdeConfig& InConfig, TSharedRef<FSolarisRunti
 			}
 			UE_LOGF(LogSolarisIde, Log, UTF8TEXT("VerseSymbolIndex injection enabled — output: %ls"), *SymbolIndexInjection.GetValue()->OutputPath);
 		}
+	}
+
+	// Register our injection step manually as we don't want the registration that happens with TModularFeatureRegHandle. That would end up registering 
+	// multiple injection steps to run based on the number of Ide instances created, which is > 1 is some cases (e.g. VerseScriptTestCmd)
+	VersePathInjection = uLang::TSRef<FVersePathInjection>::New();
+	{
+		uLang::TSRefArray<uLang::IPostSemAnalysisInjection> PostSemAnalysisInjections = uLang::GetModularFeaturesOfType<uLang::IPostSemAnalysisInjection>();
+		PostSemAnalysisInjections.Add(VersePathInjection.AsRef());
+		PgmParams._ToolchainOverrides.PostSemAnalysisInjections = uLang::Move(PostSemAnalysisInjections);
 	}
 
 	BuildManager.SetNew(PgmParams);
@@ -1470,14 +1478,14 @@ void FSolarisIde::UpdateVersePathRegistry()
 
 	FRegistryEvents Events;
 	FVersePathRegistry& Registry = FVersePathRegistry::Get();
-	for (FRegistryBuilder& RegistryBuilder : VersePathInjection.GetValue()->OrderedPackageRegistries)
+	for (FRegistryBuilder& RegistryBuilder : VersePathInjection->OrderedPackageRegistries)
 	{
 		// Before appending, add any prefabs that were imported. Since we are past linking, all imported prefabs should be in memory now.
-		VersePathInjection.GetValue()->PopulatePrefabRegistry(RegistryBuilder);
+		VersePathInjection->PopulatePrefabRegistry(RegistryBuilder);
 		Registry.Append(RegistryBuilder, &Events);
 	}
 
-	VersePathInjection.GetValue()->Empty();
+	VersePathInjection->Empty();
 }
 
 void FSolarisIde::UpdateUsedPluginDependencies()

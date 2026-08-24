@@ -19,14 +19,14 @@ struct AUTORTFM_DISABLE FVersePathVisitor : public uLang::SAstVisitor
 	virtual void VisitElement(uLang::CAstNode& AstNode) override;
 	//~ End SAstVisitor interface
 
-	UE::Core::FWeakVersePath ProcessModule(const uLang::CModule* Module);
-	UE::Core::FWeakVersePath ProcessClass(const uLang::CClass* Class);
-	UE::Core::FWeakVersePath ProcessFunction(const uLang::CFunction* Function);
-	UE::Core::FWeakVersePath ProcessData(const uLang::CDataDefinition* DataDefinition);
-	UE::Core::FWeakVersePath ProcessTypeAlias(const uLang::CTypeAlias* TypeAlias);
+	UE::Core::FStrongVersePath ProcessModule(const uLang::CModule* Module);
+	UE::Core::FStrongVersePath ProcessClass(const uLang::CClass* Class);
+	UE::Core::FStrongVersePath ProcessFunction(const uLang::CFunction* Function);
+	UE::Core::FStrongVersePath ProcessData(const uLang::CDataDefinition* DataDefinition);
+	UE::Core::FStrongVersePath ProcessTypeAlias(const uLang::CTypeAlias* TypeAlias);
 	
-	UE::Core::FWeakVersePath GetEnclosingScopePath(const uLang::CScope* Scope);
-	UE::Core::FWeakVersePath GetEnclosingDefinitionPath(const uLang::CDefinition* Definition);
+	UE::Core::FStrongVersePath GetEnclosingScopePath(const uLang::CScope* Scope);
+	UE::Core::FStrongVersePath GetEnclosingDefinitionPath(const uLang::CDefinition* Definition);
 
 	void SetAccessLevel(const uLang::SAccessLevel& AccessLevel, EVerseAccessLevel& OutAccess, ::TArray<UE::Core::FStrongVersePath>& OutScopeAccessPaths);
 	void SetPackage(const uLang::CAstPackage* Package);

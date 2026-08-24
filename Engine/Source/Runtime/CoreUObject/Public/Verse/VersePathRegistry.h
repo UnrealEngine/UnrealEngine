@@ -47,10 +47,11 @@ enum class UE_INTERNAL EFlags : uint8
 	None		= 0,
 	Var			= 1 << 0,
 	Abstract	= 1 << 1,
+	Final		= 1 << 2,
 	// Set on paths at or under a root declared with DeclareEpicInternalCapableRoot
-	EpicInternalScope = 1 << 2,
+	EpicInternalScope = 1 << 3,
 
-	Count = 4
+	Count = 5
 };
 ENUM_CLASS_FLAGS(EFlags);
 COREUOBJECT_API const TCHAR* LexToString(EFlags Flags);
@@ -105,6 +106,7 @@ struct UE_INTERNAL FPathData
 
 	[[nodiscard]] bool IsVar() const;
 	[[nodiscard]] bool IsAbstract() const;
+	[[nodiscard]] bool IsFinal() const;
 	[[nodiscard]] bool IsEpicInternalScope() const;
 private:
 	friend class FVersePathRegistry;
@@ -517,6 +519,11 @@ inline bool FPathData::IsVar() const
 inline bool FPathData::IsAbstract() const
 {
 	return EnumHasAnyFlags(Flags, EFlags::Abstract);
+}
+
+inline bool FPathData::IsFinal() const
+{
+	return EnumHasAnyFlags(Flags, EFlags::Final);
 }
 
 inline bool FPathData::IsEpicInternalScope() const
