@@ -968,8 +968,6 @@ static const FName UsageColumnIds[] = {
 	"CID_UsageVirtualHeightfieldMesh",
 	"CID_UsageNanite",
 	"CID_UsageVoxels",
-	"CID_UsageCurves",
-	"CID_UsageNaniteAssemblies",
 	"CID_UsageVolumetricCloud",
 	"CID_UsageHeterogeneousVolumes",
 	"CID_UsageStaticMesh",
@@ -977,6 +975,8 @@ static const FName UsageColumnIds[] = {
 	"CID_UsageNeuralNetworks",
 	"CID_UsageMeshDeformer",
 	"CID_UsageInstancedSkinnedMesh",
+	"CID_UsageCurves",
+	"CID_UsageNaniteAssemblies",
 	"CID_UsageGridSampleGrass",
 };
 static_assert(UE_ARRAY_COUNT(UsageColumnIds) == MATUSAGE_MAX, "UsageColumnIds must match EMaterialUsage. Did you add a new MATUSAGE entry?");

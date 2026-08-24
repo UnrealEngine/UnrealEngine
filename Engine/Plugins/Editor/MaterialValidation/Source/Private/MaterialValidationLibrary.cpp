@@ -1579,8 +1579,6 @@ static const FName UsageFlagPropertyIds[] = {
 	"PID_UsageVirtualHeightfieldMesh",
 	"PID_UsageNanite",
 	"PID_UsageVoxels",
-	"PID_UsageCurves",
-	"PID_UsageNaniteAssemblies",
 	"PID_UsageVolumetricCloud",
 	"PID_UsageHeterogeneousVolumes",
 	"PID_UsageStaticMesh",
@@ -1588,6 +1586,8 @@ static const FName UsageFlagPropertyIds[] = {
 	"PID_UsageNeuralNetworks",
 	"PID_UsageMeshDeformer",
 	"PID_UsageInstancedSkinnedMesh",
+	"PID_UsageCurves",
+	"PID_UsageNaniteAssemblies",
 	"PID_UsageGridSampleGrass",
 };
 static_assert(UE_ARRAY_COUNT(UsageFlagPropertyIds) == MATUSAGE_MAX, "UsageFlagPropertyIds must match EMaterialUsage. Did you add a new MATUSAGE entry?");
