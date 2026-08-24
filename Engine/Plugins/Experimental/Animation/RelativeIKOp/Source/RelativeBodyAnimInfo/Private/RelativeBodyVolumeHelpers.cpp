@@ -472,7 +472,8 @@ double FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta_BoxCapsule(
 
 	FVector PSeg, PBox;
 	double Dist = SegmentDistToAABB(A1, A2, -HalfBoxXYZ1, HalfBoxXYZ1, PSeg, PBox);
-	OutDeltaDir = LocalToWorldTM1.TransformVectorNoScale((PBox-PSeg)/Dist);
+	const FVector LocalNormal = (PBox-PSeg).GetSafeNormal();
+	OutDeltaDir = LocalToWorldTM1.TransformVectorNoScale(LocalNormal);
 	if (Dist >= CapsuleRadius2)
 	{
 		ClosestPoint1 = LocalToWorldTM1.TransformPositionNoScale(PBox);
@@ -488,9 +489,9 @@ double FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta_BoxCapsule(
 		return DistToEdge;
 	}
 
-	// Use the segment midpoint as representative axis point
-	const FVector Mid = 0.5f * (A1 + A2);
-	const FVector absM(FMath::Abs(Mid.X), FMath::Abs(Mid.Y), FMath::Abs(Mid.Z));
+	// TODO: We need to actually do the closest pushout check on segment for real
+	// Use the segment point as rep
+	const FVector absM(FMath::Abs(PSeg.X), FMath::Abs(PSeg.Y), FMath::Abs(PSeg.Z));
 	const FVector clear(HalfBoxXYZ1.X - absM.X, HalfBoxXYZ1.Y - absM.Y, HalfBoxXYZ1.Z - absM.Z);
 
 	// If the axis is inside, at least one clearance should be >= 0
@@ -524,15 +525,15 @@ double FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta_BoxCapsule(
 	{
 		if (Axis == 0)
 		{
-			DeltaDir = FVector( (Mid.X >= 0 ? -1 : 1), 0, 0 );
+			DeltaDir = FVector( (PSeg.X >= 0 ? -1 : 1), 0, 0 );
 		}
 		else if (Axis == 1)
 		{
-			DeltaDir = FVector( 0, (Mid.Y >= 0 ? -1 : 1), 0 );
+			DeltaDir = FVector( 0, (PSeg.Y >= 0 ? -1 : 1), 0 );
 		}
 		else
 		{
-			DeltaDir = FVector( 0, 0, (Mid.Z >= 0 ? -1 : 1) );
+			DeltaDir = FVector( 0, 0, (PSeg.Z >= 0 ? -1 : 1) );
 		}
 		
 		ClosestPoint1 = LocalToWorldTM1.TransformPositionNoScale(0.5*(PBox+PSeg));
