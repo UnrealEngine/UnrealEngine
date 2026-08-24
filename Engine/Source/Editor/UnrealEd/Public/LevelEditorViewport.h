@@ -146,8 +146,14 @@ struct FLevelViewportActorLock
 	/** An optional aspect ratio axis constraint to use when resizing the viewport. */
 	TOptional<EAspectRatioAxisConstraint> AspectRatioAxisConstraint;
 
+	/* 
+	 * For internal use- catches some cases of deprecated LockedActor usage. Not exhaustive, particularly
+	 *  when the TEDS row is not ready yet, but would detect some common cases of initializing just that 
+	 *  member and using SetActorLock.
+	 */
+	UE_INTERNAL bool DoesDeprecatedLockedActorMatch() const;
 private:
-	
+
 	// Storing a FTypedElementHandle is problematic because we find cases that destroy the element before
 	//  the lock is released, causing us to reference an invalid handle. FScriptTypedElementHandle could be
 	//  used as a weak handle, but the struct then becomes not thread-safe to construct/copy/destroy, and it 

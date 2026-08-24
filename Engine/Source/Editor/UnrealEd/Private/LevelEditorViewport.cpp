@@ -236,7 +236,9 @@ FLevelViewportActorLock::FLevelViewportActorLock(const FTypedElementHandle& InEl
 	using namespace UE::Editor::DataStorage;
 	if (ensureMsgf(TedsRow != InvalidRowHandle, TEXT("Failed to get TEDS row for element lock!")))
 	{
-		if (const ICoreProvider* DataStorage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName))
+		const ICoreProvider* DataStorage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		// Skip this check if the row is just not fully initialized due to deferred registration
+		if (DataStorage && DataStorage->IsRowAssigned(TedsRow))
 		{
 			ensureMsgf(DataStorage->HasColumns<Compatibility::FTypedElementColumn>(TedsRow), TEXT("Unable to get TEv1 element "
 				"from TEDS row. Is TEDS.TypedElementBridge.Enable off? Viewport piloting requires it to be enabled."));
@@ -260,7 +262,9 @@ FLevelViewportActorLock::FLevelViewportActorLock(AActor* InActor, TOptional<EAsp
 
 		if (ensureMsgf(TedsRow != InvalidRowHandle, TEXT("Failed to get TEDS row for actor lock!")))
 		{
-			if (const ICoreProvider* DataStorage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName))
+			const ICoreProvider* DataStorage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
+			// Skip this check if the row is just not fully initialized due to deferred registration
+			if (DataStorage && DataStorage->IsRowAssigned(TedsRow))
 			{
 				ensureMsgf(DataStorage->HasColumns<Compatibility::FTypedElementColumn>(TedsRow), TEXT("Unable to get TEv1 element "
 					"from TEDS row. Is TEDS.TypedElementBridge.Enable off? Viewport piloting requires it to be enabled."));
@@ -327,6 +331,30 @@ FTypedElementHandle FLevelViewportActorLock::GetLockedElement() const
 		}
 	}
 	return FTypedElementHandle();
+}
+
+bool FLevelViewportActorLock::DoesDeprecatedLockedActorMatch() const
+{
+	using namespace UE::Editor::DataStorage;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (TedsRow == InvalidRowHandle)
+	{
+		return LockedActor.IsExplicitlyNull();
+	}
+
+	if (const ICoreProvider* DataStorage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		if (!DataStorage->IsRowAssigned(TedsRow))
+		{
+			// We won't be able to make a determination here since we don't have a way to know
+			//  what the row points to yet- it may be a non-actor, a dead actor, or a live actor
+			return true;
+		}
+	}
+
+	return LockedActor.Get() == GetLockedActor();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool FLevelViewportActorLock::IsExplicitlyNull() const
@@ -4757,14 +4785,13 @@ void FLevelEditorViewportClient::SetActorLock(const FLevelViewportActorLock& InA
 {
 	FLevelViewportActorLock NewLock = InActorLock;
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// Handle case of someone passing an inaccurately initialized lock (using public deprecated member)
-	if (NewLock.LockedActor.IsValid() && (!NewLock.HasValidLockedElement() || NewLock.LockedActor.Get() != NewLock.GetLockedActor()))
+	if (!ensureMsgf(NewLock.DoesDeprecatedLockedActorMatch(), TEXT("Code wrote to the deprecated LockedActor directly, which is not supported.")))
 	{
-		ensureMsgf(false, TEXT("Code wrote to the deprecated LockedActor directly, which is not supported."));
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		NewLock = FLevelViewportActorLock(NewLock.LockedActor.Get(), NewLock.AspectRatioAxisConstraint);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// To handle transacting the pilot movement, get the world interface for the previously locked item
 
@@ -4842,14 +4869,13 @@ void FLevelEditorViewportClient::SetCinematicActorLock(const FLevelViewportActor
 {
 	FLevelViewportActorLock NewLock = InActorLock;
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// Handle case of someone passing an inaccurately initialized lock (using public deprecated member)
-	if (NewLock.LockedActor.IsValid() && (!NewLock.HasValidLockedElement() || NewLock.LockedActor.Get() != NewLock.GetLockedActor()))
+	if (!ensureMsgf(NewLock.DoesDeprecatedLockedActorMatch(), TEXT("Code wrote to the deprecated LockedActor directly, which is not supported.")))
 	{
-		ensureMsgf(false, TEXT("Code wrote to the deprecated LockedActor directly, which is not supported."));
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		NewLock = FLevelViewportActorLock(NewLock.LockedActor.Get(), NewLock.AspectRatioAxisConstraint);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	if (ActorLocks.CinematicActorLock.GetLockedElement() != NewLock.GetLockedElement())
 	{
