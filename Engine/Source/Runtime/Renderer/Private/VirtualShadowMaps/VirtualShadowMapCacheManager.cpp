@@ -900,25 +900,28 @@ void FVirtualShadowMapArrayCacheManager::InitExtension(FScene& InScene)
 			}
 		}
 
-		const auto SceneInfos = Scene.PrimitiveData.SceneInfos.GetReadView();
-		for (const auto& Item : LargePageAreaItems)
+		if (!LargePageAreaItems.IsEmpty())
 		{
-			const FPersistentPrimitiveIndex PersistentPrimitiveId = Item.Key;
-			uint32 Overlap = Item.Value.PageArea;
-			if (Scene.PrimitiveData.IsValidIndex(PersistentPrimitiveId) && RealTimeSeconds - Item.Value.LastTimeSeen < 2.5f)
+			const auto SceneInfos = Scene.PrimitiveData.SceneInfos.GetReadView();
+			for (const auto& Item : LargePageAreaItems)
 			{
-				OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("Non-Nanite VSM page overlap performance Warning: Primitive '%s' overlapped %d Pages"), *SceneInfos[PersistentPrimitiveId]->GetOwnerActorNameOrLabelForDebuggingOnly(), Overlap)));
+				const FPersistentPrimitiveIndex PersistentPrimitiveId = Item.Key;
+				uint32 Overlap = Item.Value.PageArea;
+				if (Scene.PrimitiveData.IsValidIndex(PersistentPrimitiveId) && RealTimeSeconds - Item.Value.LastTimeSeen < 2.5f)
+				{
+					OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("Non-Nanite VSM page overlap performance Warning: Primitive '%s' overlapped %d Pages"), *SceneInfos[PersistentPrimitiveId]->GetOwnerActorNameOrLabelForDebuggingOnly(), Overlap)));
+				}
 			}
-		}
-		TrimLoggingInfo();
+			TrimLoggingInfo();
 
-		if (GVSMAccumulateStats > 0)
-		{
-			OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("Virtual Shadow Map Stats Accumulation (%d frames left)"), GVSMAccumulateStats)));
-		}
-		else if (GVSMAccumulateStats < 0)
-		{
-			OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("Virtual Shadow Map Stats Accumulation Active. Set r.Shadow.Virtual.AccumulateStats to 0 to stop."))));
+			if (GVSMAccumulateStats > 0)
+			{
+				OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("Virtual Shadow Map Stats Accumulation (%d frames left)"), GVSMAccumulateStats)));
+			}
+			else if (GVSMAccumulateStats < 0)
+			{
+				OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("Virtual Shadow Map Stats Accumulation Active. Set r.Shadow.Virtual.AccumulateStats to 0 to stop."))));
+			}
 		}
 	});
 #endif
