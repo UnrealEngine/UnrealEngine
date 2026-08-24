@@ -471,7 +471,7 @@ public:
 		const bool bPixelProgrammable = IsPixelProgrammable(MaterialParameters);
 		const bool bHasVertexUVs = bPixelProgrammable && (MaterialParameters.bHasVertexInterpolator || MaterialParameters.NumCustomizedUVs > 0);
 		const bool bHasTessellation = (!bHWRasterShader && MaterialParameters.bIsTessellationEnabled);
-		return MaterialParameters.bHasVertexPositionOffsetConnected || bHasVertexUVs || bHasTessellation || MaterialParameters.bHasMaterialCacheOutput || MaterialParameters.bHasFirstPersonInterpolation;
+		return MaterialParameters.bHasVertexPositionOffsetConnected || bHasVertexUVs || bHasTessellation || MaterialParameters.bHasFirstPersonInterpolation;
 	}
 
 	static bool IsVertexProgrammable(uint32 MaterialBitFlags)
