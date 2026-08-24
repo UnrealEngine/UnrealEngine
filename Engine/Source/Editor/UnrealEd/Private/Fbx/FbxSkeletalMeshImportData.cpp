@@ -85,13 +85,6 @@ bool UFbxSkeletalMeshImportData::GetImportContentFilename(FString& OutFilename, 
 	return true;
 }
 
-void UFbxSkeletalMeshImportData::AppendAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::AppendAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void UFbxSkeletalMeshImportData::AppendAssetRegistryTags(FAssetRegistryTagsContext Context)
 {
 	auto EFBXImportContentTypeToString = [](const EFBXImportContentType value)-> FString

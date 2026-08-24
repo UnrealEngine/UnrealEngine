@@ -7,6 +7,7 @@
 #include "LensFile.h"
 #include "EditorFramework/AssetImportData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/Package.h"
 #include "Misc/Paths.h"
 #include "VectorTypes.h"
@@ -60,14 +61,16 @@ void UCameraCalibration::PostLoad()
 	}
 }
 
-void UCameraCalibration::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
+void UCameraCalibration::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 #if WITH_EDITORONLY_DATA
-	if (AssetImportData != nullptr)
+	if (AssetImportData)
 	{
-		OutTags.Emplace(SourceFileTagName(), AssetImportData->GetSourceData().ToJson(), FAssetRegistryTag::TT_Hidden);
+		Context.AddTag(FAssetRegistryTag(SourceFileTagName(), AssetImportData->GetSourceData().ToJson(), FAssetRegistryTag::TT_Hidden));
 	}
 #endif
+
+	Super::GetAssetRegistryTags(Context);
 }
 
 bool UCameraCalibration::ConvertToTrackerNodeCameraModels(TArray<FCameraCalibration>& OutCalibrations,

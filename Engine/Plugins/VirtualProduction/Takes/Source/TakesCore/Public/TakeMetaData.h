@@ -79,8 +79,6 @@ public:
 	 * Extend the default ULevelSequence asset registry tags
 	 */
 	UE_API virtual void ExtendAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED_OVERRIDE(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	virtual void ExtendAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override {}
 
 #if WITH_EDITOR
 	/**

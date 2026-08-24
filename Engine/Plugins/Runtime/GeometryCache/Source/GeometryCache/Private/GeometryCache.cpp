@@ -102,13 +102,6 @@ FString UGeometryCache::GetDesc()
 	return FString::Printf(TEXT("%d Tracks"), NumTracks);
 }
 
-void UGeometryCache::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void UGeometryCache::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	// Information on number total of (per type) tracks

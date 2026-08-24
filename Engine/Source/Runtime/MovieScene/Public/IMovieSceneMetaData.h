@@ -27,8 +27,6 @@ public:
 	 * extend its default set of tags to include any from this meta-data object.
 	 */
 	virtual void ExtendAssetRegistryTags(FAssetRegistryTagsContext Context) const {}
-	UE_DEPRECATED_OVERRIDE(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	virtual void ExtendAssetRegistryTags(TArray<UObject::FAssetRegistryTag>& OutTags) const {}
 
 #if WITH_EDITOR
 

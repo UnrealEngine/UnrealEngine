@@ -4605,13 +4605,6 @@ void USkeletalMesh::RebuildRefSkeletonNameToIndexMap()
 #endif
 
 
-void USkeletalMesh::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void USkeletalMesh::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 #if WITH_EDITOR
@@ -4696,14 +4689,6 @@ void USkeletalMesh::GetAssetRegistryTags(FAssetRegistryTagsContext Context) cons
 	{
 		Context.AddTag( FAssetRegistryTag(SourceFileTagName(), GetAssetImportData()->GetSourceData().ToJson(), FAssetRegistryTag::TT_Hidden) );
 #if WITH_EDITOR
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-		TArray<UObject::FAssetRegistryTag> DeprecatedFunctionTags;
-		GetAssetImportData()->AppendAssetRegistryTags(DeprecatedFunctionTags);
-		for (UObject::FAssetRegistryTag& Tag : DeprecatedFunctionTags)
-		{
-			Context.AddTag(MoveTemp(Tag));
-		}
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 		GetAssetImportData()->AppendAssetRegistryTags(Context);
 #endif
 	}

@@ -46,8 +46,6 @@ public:
 	CHOOSER_API	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 
 	CHOOSER_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED_OVERRIDE(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	CHOOSER_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 
 	void OnDependentStructChanged(UUserDefinedStruct* Blueprint) { Compile(true); }
 	void OnDependencyCompiled(UBlueprint* Blueprint) { Compile(true); }

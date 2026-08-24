@@ -2481,76 +2481,9 @@ const FName FPrimaryAssetId::PrimaryAssetTypeTag(TEXT("PrimaryAssetType"));
 const FName FPrimaryAssetId::PrimaryAssetNameTag(TEXT("PrimaryAssetName"));
 const FName FPrimaryAssetId::PrimaryAssetDisplayNameTag(TEXT("PrimaryAssetDisplayName"));
 
-// This list of the objects that are forwarding from one GetAssetRegistry tags to the other has to be a list rather
-// than merely a bool because some GetAssetRegistryTags calls call GetAssetRegistryTags on other objects, e.g. UWorld
-// calls it on its LevelBlueprint.
-// UE_DEPRECATED(5.4, "Used to provide backwards compatibility for the deprecated GetAssetRegistryTags function") // UE_DEPRECATED seems not to work with thread_local
-thread_local TArray<const UObject*, TInlineAllocator<2>> GAssetRegistryTagsObjectsBeingForwarded;
-// UE_DEPRECATED(5.4, "Used to provide backwards compatibility for the deprecated GetAssetRegistryTags function") // UE_DEPRECATED seems not to work with thread_local
-thread_local FAssetBundleData const** TLegacyGetAssetRegistryTags_OutBundles = nullptr;
-
-
-void UObject::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	if (!GAssetRegistryTagsObjectsBeingForwarded.Contains(this))
-	{
-		FAssetRegistryTagsContextData Context(this, EAssetRegistryTagsCaller::Uncategorized);
-		Context.bWantsBundleResult = TLegacyGetAssetRegistryTags_OutBundles != nullptr;
-
-		GAssetRegistryTagsObjectsBeingForwarded.Add(this);
-		GetAssetRegistryTags(Context);
-		check(!GAssetRegistryTagsObjectsBeingForwarded.IsEmpty() && GAssetRegistryTagsObjectsBeingForwarded.Last() == this);
-		GAssetRegistryTagsObjectsBeingForwarded.Pop(EAllowShrinking::No);
-
-		OutTags.Reserve(OutTags.Num() + Context.Tags.Num());
-		for (TPair<FName, FAssetRegistryTag>& Pair : Context.Tags)
-		{
-			OutTags.Add(MoveTemp(Pair.Value));
-		}
-		if (TLegacyGetAssetRegistryTags_OutBundles)
-		{
-			checkf(*TLegacyGetAssetRegistryTags_OutBundles == nullptr, TEXT("Object %s has more than one FAssetBundleData!"), *GetPathName());
-			*TLegacyGetAssetRegistryTags_OutBundles = Context.BundleResult;
-		}
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void UObject::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	using namespace UE::Object::Private;
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	auto AddLegacyTags = [&Context](auto&& Callback)
-	{
-		TArray<FAssetRegistryTag> LegacyTags;
-		Callback(LegacyTags);
-		for (FAssetRegistryTag& Tag : LegacyTags)
-		{
-			Context.AddTag(MoveTemp(Tag));
-		}
-	};
-
-	// Forward this call to the legacy version for classes that have not converted yet.
-	if (!GAssetRegistryTagsObjectsBeingForwarded.Contains(this))
-	{
-		const FAssetBundleData* BundleResult = nullptr;
-		TOptional<TGuardValue<const FAssetBundleData**>> WantsBundleScope;
-		if (Context.WantsBundleResult())
-		{
-			WantsBundleScope.Emplace(TLegacyGetAssetRegistryTags_OutBundles, &BundleResult);
-		}
-		GAssetRegistryTagsObjectsBeingForwarded.Add(this);
-		AddLegacyTags([this](TArray<FAssetRegistryTag>& Tags) { GetAssetRegistryTags(Tags); });
-		check(!GAssetRegistryTagsObjectsBeingForwarded.IsEmpty() && GAssetRegistryTagsObjectsBeingForwarded.Last() == this);
-		GAssetRegistryTagsObjectsBeingForwarded.Pop(EAllowShrinking::No);
-		if (Context.WantsBundleResult() && BundleResult)
-		{
-			Context.SetBundleResult(BundleResult);
-		}
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 
 	UE::Core::Private::FPlayInEditorLoadingScope Scope(INDEX_NONE);
 
@@ -2571,6 +2504,15 @@ void UObject::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 	FAssetRegistryTag::OnGetExtraObjectTagsWithContext.Broadcast(Context);
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+	auto AddLegacyTags = [&Context](auto&& Callback)
+	{
+		TArray<FAssetRegistryTag> LegacyTags;
+		Callback(LegacyTags);
+		for (FAssetRegistryTag& Tag : LegacyTags)
+		{
+			Context.AddTag(MoveTemp(Tag));
+		}
+	};
 	AddLegacyTags([this](TArray<FAssetRegistryTag>& Tags)
 		{ FAssetRegistryTag::OnGetExtraObjectTags.Broadcast(this, Tags); });
 	if (Context.IsFullUpdate())

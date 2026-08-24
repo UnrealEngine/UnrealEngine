@@ -1446,13 +1446,6 @@ FString USoundWave::GetDesc()
 	return FString::Printf( TEXT( "%3.2fs %s" ), Duration, *Channels );
 }
 
-void USoundWave::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void USoundWave::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	Super::GetAssetRegistryTags(Context);

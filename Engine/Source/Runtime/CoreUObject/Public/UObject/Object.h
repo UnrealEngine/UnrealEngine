@@ -887,12 +887,9 @@ public:
 	 * Gathers a list of asset registry searchable tags which are name/value pairs with some type information.
 	 * This only needs to be implemented for asset objects.
 	 * For editor localization please also implement GetAssetRegistryTagMetadata.
-	 * @param	OutTags		A list of key-value pairs associated with this object and their types
 	 * @see GetAssetRegistryTagMetadata
 	 */
 	COREUOBJECT_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	COREUOBJECT_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const;
 
 #if WITH_EDITOR
 	/**

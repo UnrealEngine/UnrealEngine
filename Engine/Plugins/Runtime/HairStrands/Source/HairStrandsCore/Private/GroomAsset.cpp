@@ -1924,13 +1924,6 @@ void UGroomAsset::MarkMaterialsHasChanged()
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
-void UGroomAsset::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void UGroomAsset::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	if (AssetImportData)

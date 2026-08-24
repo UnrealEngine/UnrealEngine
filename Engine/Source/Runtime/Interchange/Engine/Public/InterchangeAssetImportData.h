@@ -74,14 +74,6 @@ public:
 
 #if WITH_EDITORONLY_DATA
 #if WITH_EDITOR
-	UE_DEPRECATED_OVERRIDE(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	virtual void AppendAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) override
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-		Super::AppendAssetRegistryTags(OutTags);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-	}
-
 	/**
 	 * This function adds tags to the asset registry.
 	 */
@@ -93,14 +85,6 @@ public:
 			{
 				if (const UInterchangeBaseNode* Node = GetStoredNode(NodeUniqueID))
 				{
-					PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-					TArray<UObject::FAssetRegistryTag> DeprecatedFunctionTags;
-					Node->AppendAssetRegistryTags(DeprecatedFunctionTags);
-					for (UObject::FAssetRegistryTag& Tag : DeprecatedFunctionTags)
-					{
-						Context.AddTag(MoveTemp(Tag));
-					}
-					PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 					Node->AppendAssetRegistryTags(Context);
 				}
 			}

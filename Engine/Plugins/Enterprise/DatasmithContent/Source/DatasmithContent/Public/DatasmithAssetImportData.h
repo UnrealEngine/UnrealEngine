@@ -45,8 +45,6 @@ struct FDatasmithImportInfo
 	FString SourceHash;
 
 	UE_API void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const;
-	UE_DEPRECATED(5.4, "Call the version that takes FAssetRegistryTagsContext instead.")
-	UE_API void GetAssetRegistryTags(TArray<UObject::FAssetRegistryTag>& OutTags) const;
 #endif // WITH_EDITORONLY_DATA
 };
 

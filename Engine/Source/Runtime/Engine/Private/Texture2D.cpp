@@ -720,13 +720,6 @@ void UTexture2D::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEven
 }
 #endif
 
-void UTexture2D::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void UTexture2D::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	FIntPoint SourceSize = GetImportedSize();

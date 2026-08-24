@@ -18,16 +18,6 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DatasmithAssetImportData)
 
 #if WITH_EDITORONLY_DATA
-void FDatasmithImportInfo::GetAssetRegistryTags(TArray<UObject::FAssetRegistryTag>& OutTags) const
-{
-	FAssetRegistryTagsContextData TagsContext(nullptr, EAssetRegistryTagsCaller::Uncategorized);
-	GetAssetRegistryTags(TagsContext);
-	for (TPair<FName, UObject::FAssetRegistryTag>& Pair : TagsContext.Tags)
-	{
-		OutTags.Add(MoveTemp(Pair.Value));
-	}
-}
-
 void FDatasmithImportInfo::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	using FAssetRegistryTag = UObject::FAssetRegistryTag;

@@ -1469,13 +1469,6 @@ void UTexture::PreSave(FObjectPreSaveContext ObjectSaveContext)
 }
 
 #if WITH_EDITORONLY_DATA
-void UTexture::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void UTexture::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	if (AssetImportData)

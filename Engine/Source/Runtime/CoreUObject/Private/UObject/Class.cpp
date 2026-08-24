@@ -5452,13 +5452,6 @@ FString UClass::GetDesc()
 	return GetName();
 }
 
-void UClass::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 namespace UE::CoreUObject::Private::AssetRegistryTags
 {
 #if WITH_EDITOR

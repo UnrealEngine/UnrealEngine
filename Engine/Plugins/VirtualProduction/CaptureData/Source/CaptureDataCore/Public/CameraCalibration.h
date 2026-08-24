@@ -91,8 +91,7 @@ public:
 	//~Begin UObject interface
 	UE_API virtual void PostInitProperties() override;
 	UE_API virtual void PostLoad() override;
-	UE_DEPRECATED_OVERRIDE(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
+	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 	//~End UObject interface
 
 	UPROPERTY(EditAnywhere, Category = Calibration)

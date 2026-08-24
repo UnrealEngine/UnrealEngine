@@ -203,13 +203,6 @@ bool ULevelSequence::IsFilterSupportedImpl(const FString& InFilterName) const
 	return SupportedFilters.Contains(InFilterName);
 }
 
-void ULevelSequence::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void ULevelSequence::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 #if WITH_EDITORONLY_DATA
@@ -224,14 +217,6 @@ void ULevelSequence::GetAssetRegistryTags(FAssetRegistryTagsContext Context) con
 		IMovieSceneMetaDataInterface* MetaDataInterface = Cast<IMovieSceneMetaDataInterface>(MetaData);
 		if (MetaDataInterface)
 		{
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-			TArray<UObject::FAssetRegistryTag> DeprecatedFunctionTags;
-			MetaDataInterface->ExtendAssetRegistryTags(DeprecatedFunctionTags);
-			for (UObject::FAssetRegistryTag& Tag : DeprecatedFunctionTags)
-			{
-				Context.AddTag(MoveTemp(Tag));
-			}
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 			MetaDataInterface->ExtendAssetRegistryTags(Context);
 		}
 	}

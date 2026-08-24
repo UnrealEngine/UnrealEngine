@@ -23,13 +23,6 @@ UMovieSceneSection* USequencerTrackBP::CreateNewSection()
 	return NewObject<UMovieSceneSection>(this, NAME_None, RF_Transactional);
 }
 
-void USequencerTrackBP::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void USequencerTrackBP::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	Super::GetAssetRegistryTags(Context);

@@ -368,13 +368,6 @@ void ULidarPointCloud::PostLoad()
 	InitializeCollisionRendering();
 }
 
-void ULidarPointCloud::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void ULidarPointCloud::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	Context.AddTag(FAssetRegistryTag("PointCount", PointCloudAssetRegistryCache.PointCount, FAssetRegistryTag::TT_Numerical));

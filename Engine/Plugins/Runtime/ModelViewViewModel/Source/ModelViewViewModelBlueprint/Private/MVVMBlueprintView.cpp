@@ -1001,10 +1001,6 @@ void UMVVMBlueprintView::PostEditUndo()
 	OnConditionsUpdated.Broadcast();
 }
 
-void UMVVMBlueprintView::AddAssetTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-}
-
 void UMVVMBlueprintView::AddAssetTags(FAssetRegistryTagsContext Context) const
 {
 
