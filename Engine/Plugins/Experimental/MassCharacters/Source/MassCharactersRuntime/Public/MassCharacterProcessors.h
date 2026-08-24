@@ -10,6 +10,8 @@
 
 #define UE_API MASSCHARACTERSRUNTIME_API
 
+class APlayerController;
+
 /**
  * 
  */
@@ -140,6 +142,37 @@ protected:
 	void CleanupStaleConnectionIds(FMassExecutionContext& Context, bool bHasEntities);
 
 	FMassEntityQuery EntityQuery;
+
+private:
+	/** Viewpoints of every local player sharing one client connection. Split-screen guests all
+	 *  contribute, so an entity takes the highest score across their cameras. */
+	struct FConnectionViewers
+	{
+		/** First PC seen on this connection; the stored client config is looked up by it. Split-screen
+		 *  guests share process-global cvars, so any local PC on the connection is equivalent. */
+		TWeakObjectPtr<APlayerController> ConfigBearingPC;
+
+		// Inline up to 4 viewers per connection (split-screen cap) so the common case avoids heap.
+		TArray<FVector, TInlineAllocator<4>> CameraLocations;
+		TArray<FVector, TInlineAllocator<4>> CameraDirections;
+		TArray<FVector, TInlineAllocator<4>> PawnLocations;
+	};
+
+	struct FProximityCandidate
+	{
+		FMassEntityHandle EntityHandle;
+		double SqrDistance = 0.0;
+	};
+
+	// Scratch buffers for Execute, held per-processor rather than as function-local statics so two
+	// worlds in one process (PIE server+client, a server hosting several worlds) do not share them.
+	// Contents are rebuilt from scratch every tick; only the allocations are meant to persist.
+	TMap<uint32, FConnectionViewers> ViewersByConnection;
+	TArray<float> EntitySignificances;
+	TArray<FMassEntityHandle> EntityHandles;
+	TArray<FProximityCandidate> ProximityCandidates;
+	TSet<FMassEntityHandle> ForcedSet;
+	TArray<float> NonForcedSignificances;
 };
 
 

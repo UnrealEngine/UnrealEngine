@@ -79,6 +79,9 @@ void UMassCharacterGridFilter::RemoveConnection(uint32 ConnectionId)
 
 void UMassCharacterGridFilter::Filter(FNetObjectFilteringParams& NetObjectFilteringParams)
 {
+	// Everything below mutates shared state unsynchronized, relying on Iris filtering serially on GT.
+	checkf(IsInGameThread(), TEXT("UMassCharacterGridFilter::Filter requires the game thread."));
+
 	// Apply base filter
 	Super::Filter(NetObjectFilteringParams);
 
@@ -102,9 +105,14 @@ void UMassCharacterGridFilter::ApplyPendingReplicationUpdates()
 {
 	if (!IsValid(CharacterSubsystem))
 	{
-		UEngineReplicationBridge* ReplicationBridge = ReplicationSystem->GetReplicationBridgeAs<UEngineReplicationBridge>();
-		UNetDriver* NetDriver = ReplicationBridge->GetNetDriver();
-		if (UWorld* World =	NetDriver->GetWorld())
+		// Every link here is optional: the filter can be initialized before a bridge/net driver/world
+		// is available, and the bridge may not be a UEngineReplicationBridge at all.
+		UEngineReplicationBridge* ReplicationBridge = IsValid(ReplicationSystem)
+			? ReplicationSystem->GetReplicationBridgeAs<UEngineReplicationBridge>()
+			: nullptr;
+		UNetDriver* NetDriver = ReplicationBridge != nullptr ? ReplicationBridge->GetNetDriver() : nullptr;
+		UWorld* World = NetDriver != nullptr ? NetDriver->GetWorld() : nullptr;
+		if (World != nullptr)
 		{
 			CharacterSubsystem = World->GetSubsystem<UMassCharacterSubsystem>();
 		}

@@ -375,10 +375,12 @@ struct FMassCharacterPawnReplicationFilterSharedFragment : public FMassSharedFra
 
 	// Cvar prefix bound to this archetype. Used by the replication filter processor to look up
 	// per-client overrides via UMassCharacterSubsystem::TryGetClientConfig.
+	UPROPERTY(Transient)
 	FName CVarPrefix;
 
 	// When true, an opted-in client config is required for selective filtering; otherwise this
 	// archetype force-replicates every entity to that connection (bypass mode).
+	UPROPERTY(Transient)
 	bool bRequiresClientOptIn = false;
 };
 

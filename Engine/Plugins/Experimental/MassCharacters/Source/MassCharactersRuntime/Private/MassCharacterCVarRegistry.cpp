@@ -48,6 +48,26 @@ namespace UE::MassCharacters::Private
 		return F;
 	}
 
+	bool HaveMatchingClampRanges(const FMassCharacterClientConfigBindings& A, const FMassCharacterClientConfigBindings& B)
+	{
+		return A.MinPawnsPerClientRange == B.MinPawnsPerClientRange
+			&& A.MaxPawnsPerClientRange == B.MaxPawnsPerClientRange
+			&& A.MinReplicatedTimeSecondsRange == B.MinReplicatedTimeSecondsRange
+			&& A.ProximityReplicateCountRange == B.ProximityReplicateCountRange
+			&& A.ProximityReplicateDistanceRange == B.ProximityReplicateDistanceRange;
+	}
+
+	FString DescribeClampRanges(const FMassCharacterClientConfigBindings& Bindings)
+	{
+		return FString::Printf(
+			TEXT("MinPawns=[%d,%d] MaxPawns=[%d,%d] MinReplicatedTime=[%.2f,%.2f] ProximityCount=[%d,%d] ProximityDistance=[%.2f,%.2f]"),
+			Bindings.MinPawnsPerClientRange.Min, Bindings.MinPawnsPerClientRange.Max,
+			Bindings.MaxPawnsPerClientRange.Min, Bindings.MaxPawnsPerClientRange.Max,
+			Bindings.MinReplicatedTimeSecondsRange.Min, Bindings.MinReplicatedTimeSecondsRange.Max,
+			Bindings.ProximityReplicateCountRange.Min, Bindings.ProximityReplicateCountRange.Max,
+			Bindings.ProximityReplicateDistanceRange.Min, Bindings.ProximityReplicateDistanceRange.Max);
+	}
+
 	void RegisterCVarsForPrefix(FName Prefix, const FMassCharacterClientConfig& InitialValues)
 	{
 		IConsoleManager& ConsoleManager = IConsoleManager::Get();
@@ -162,7 +182,19 @@ void FMassCharacterCVarRegistry::RegisterPrefix(const FMassCharacterClientConfig
 	TMap<FName, FMassCharacterClientConfigBindings>& Registered = GetRegisteredBindings();
 	const FName Prefix = Bindings.CVarPrefix;
 
-	const bool bIsNewPrefix = !Registered.Contains(Prefix);
+	const FMassCharacterClientConfigBindings* PreviousBindings = Registered.Find(Prefix);
+	const bool bIsNewPrefix = (PreviousBindings == nullptr);
+
+	// Which trait wins is decided by registration order, which for GFA-driven registration is not
+	// stable across clients, so surface the conflict rather than silently clamping to either range.
+	if (PreviousBindings != nullptr && !UE::MassCharacters::Private::HaveMatchingClampRanges(*PreviousBindings, Bindings))
+	{
+		UE_LOGF(LogMassCharacters, Warning,
+			"Prefix '%ls' re-registered with different clamp ranges; the new ranges take effect (last-write-wins). Previous: %ls. New: %ls.",
+			*Prefix.ToString(),
+			*UE::MassCharacters::Private::DescribeClampRanges(*PreviousBindings),
+			*UE::MassCharacters::Private::DescribeClampRanges(Bindings));
+	}
 
 	// Last-write-wins: traits sharing a prefix may declare different ranges; the most recently
 	// registered bindings entry takes effect for clamping.

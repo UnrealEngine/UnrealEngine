@@ -693,18 +693,6 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 	// Group viewpoints by client connection so split-screen players on the same connection contribute together.
 	// CameraLocations/CameraDirections drive significance angle tests. PawnLocations drive proximity (camera fallback when no pawn).
 	// Built once per tick and reused across every archetype below.
-	struct FConnectionViewers
-	{
-		// First PC seen on this connection; the config lookup keys on it. Split-screen guests share
-		// process-global cvars so any local PC's stored config is equivalent.
-		APlayerController* ConfigBearingPC = nullptr;
-		// Inline up to 4 viewers per connection (split-screen cap) so the common case avoids heap.
-		TArray<FVector, TInlineAllocator<4>> CameraLocations;
-		TArray<FVector, TInlineAllocator<4>> CameraDirections;
-		TArray<FVector, TInlineAllocator<4>> PawnLocations;
-	};
-	// Static to reuse allocations between frames. Safe as long as processor only runs in Game Thread.
-	static TMap<uint32, FConnectionViewers> ViewersByConnection;
 	ViewersByConnection.Reset();
 	for (FConstPlayerControllerIterator PlayerIterator = Context.GetWorld()->GetPlayerControllerIterator(); PlayerIterator; ++PlayerIterator)
 	{
@@ -728,7 +716,7 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 		const uint32 ConnectionId = ReplicationSystem->GetOwningNetConnection(PCRefHandle);
 
 		FConnectionViewers& Viewers = ViewersByConnection.FindOrAdd(ConnectionId);
-		if (Viewers.ConfigBearingPC == nullptr)
+		if (!Viewers.ConfigBearingPC.IsValid())
 		{
 			// First-PC-wins on this connection. Safe because cvars are process-global: in
 			// split-screen, every local PC pushes an identical FMassCharacterClientConfig to the
@@ -772,7 +760,7 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 
 			// Start from trait values; merge only the fields the client has explicitly overridden via
 			// cvar. Fields the client left at constructor default keep the trait's authored value.
-			APlayerController* ConfigBearingPC = Viewers.ConfigBearingPC;
+			APlayerController* ConfigBearingPC = Viewers.ConfigBearingPC.Get();
 			FMassCharacterClientConfig ResolvedConfig;
 			ResolvedConfig.MinPawnsPerClient        = static_cast<int32>(ReplicationFilterSharedFragment.MinPawnsPerClient);
 			ResolvedConfig.MaxPawnsPerClient        = static_cast<int32>(ReplicationFilterSharedFragment.MaxPawnsPerClient);
@@ -876,18 +864,8 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 				});
 			}
 
-			// Static to reuse allocations between frames. Safe as long as processor only runs in Game Thread.
-			static TArray<float> EntitySignificances;
-			static TArray<FMassEntityHandle> EntityHandles;
 			EntitySignificances.Reset();
 			EntityHandles.Reset();
-
-			struct FProximityCandidate
-			{
-				FMassEntityHandle EntityHandle;
-				double SqrDistance;
-			};
-			static TArray<FProximityCandidate> ProximityCandidates;
 			ProximityCandidates.Reset();
 			
 			{
@@ -897,7 +875,7 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 				const bool bProximityEnabled = ResolvedConfig.ProximityReplicateCount > 0;
 
 				// Go through all entities and calculate significance relative to this connection
-				EntityQuery.ForEachEntityChunk(Context, [&Viewers, bProximityEnabled, ProximityDistanceSq, ClientConnectionId, SharedFragmentPtr = &ReplicationFilterSharedFragment]
+				EntityQuery.ForEachEntityChunk(Context, [this, &Viewers, bProximityEnabled, ProximityDistanceSq, ClientConnectionId, SharedFragmentPtr = &ReplicationFilterSharedFragment]
 					(FMassExecutionContext& Context)
 				{
 					const FMassCharacterPawnReplicationFilterSharedFragment& ReplicationFilterSharedFragment =
@@ -974,7 +952,6 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 				: 0u;
 			const uint32 ForcedCount = FMath::Min(static_cast<uint32>(ResolvedProximity), ForcedCap);
 
-			static TSet<FMassEntityHandle> ForcedSet;
 			ForcedSet.Reset();
 			if (ForcedCount > 0 && ProximityCandidates.Num() > 0)
 			{
@@ -992,7 +969,6 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 
 			// Build the non-forced significance list for threshold computation. Forced entities are
 			// excluded so Min still draws from significance ranks alone.
-			static TArray<float> NonForcedSignificances;
 			NonForcedSignificances.Reset();
 			NonForcedSignificances.Reserve(EntitySignificances.Num());
 			for (int32 Idx = 0; Idx < EntitySignificances.Num(); ++Idx)
@@ -1010,7 +986,7 @@ void UMassCharacterPawnReplicationFilterProcessor::Execute(FMassEntityManager& E
 			uint32 ReplicatedPawnCount = 0;
 			// Calculate whether to replicate pawns with hysteresis
 			EntityQuery.ForEachEntityChunk(Context,
-				[ClientConnectionId, &ResolvedConfig, ResolvedMin, ResolvedMax, &ReplicatedPawnCount, SharedFragmentPtr = &ReplicationFilterSharedFragment]
+				[this, ClientConnectionId, &ResolvedConfig, ResolvedMin, ResolvedMax, &ReplicatedPawnCount, SharedFragmentPtr = &ReplicationFilterSharedFragment]
 				(FMassExecutionContext& Context)
 			{
 				if (&Context.GetSharedFragment<FMassCharacterPawnReplicationFilterSharedFragment>() != SharedFragmentPtr)
