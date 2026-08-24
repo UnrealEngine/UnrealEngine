@@ -104,12 +104,14 @@ void FEntityPrefabEditorContextMenu::RegisterMenuIfNeeded()
 		}
 
 		const TArray<TWeakObjectPtr<verse::entity>> Selection = Toolkit->QuerySelectedEntities();
+		const bool bIsEditingEnabled = Toolkit->IsEditingEnabled();
 
 		// Entity section
 		FToolMenuSection& EntitySection = InMenu->AddSection("Entity", LOCTEXT("EntitySectionHeader", "Entity"));
 
-		// Currently we handle the addition of entities to a single selected item or to none (in which case we pick root)
-		if (Selection.Num() < 2)
+		// Currently we handle the addition of entities to a single selected item or to none (in which case we pick root).
+		// Read-only prefabs (e.g. a cooked prefab opened for viewing) can't have entities added at all
+		if (bIsEditingEnabled && Selection.Num() < 2)
 		{
 			// Snapshot the ambient scope now; the submenu is built on hover, after the scope push has unwound
 			const UE::Editor::DataStorage::RowHandle EditingScopeRow = UE::Editor::DataStorage::Scope::GetCurrentScope();
@@ -164,7 +166,7 @@ void FEntityPrefabEditorContextMenu::RegisterMenuIfNeeded()
 			}
 		};
 
-		if (!Selection.IsEmpty())
+		if (bIsEditingEnabled && !Selection.IsEmpty())
 		{
 			EntitySection.AddMenuEntry(
 				"SaveAsPrefab",
@@ -196,12 +198,12 @@ void FEntityPrefabEditorContextMenu::RegisterMenuIfNeeded()
 		}
 
 		// Add shared entity context menu items for single entity selection
-		if (Selection.Num() == 1 && Selection[0].IsValid())
+		if (bIsEditingEnabled && Selection.Num() == 1 && Selection[0].IsValid())
 		{
 			FEntityContextMenu::FillEntityContextMenu(EntitySection, TNotNull<verse::entity*>(Selection[0].Get()));
 		}
 
-		if (Selection.Num() > 1)
+		if (bIsEditingEnabled && Selection.Num() > 1)
 		{
 			EntitySection.AddMenuEntry(
 				"GroupEntities",
@@ -238,6 +240,7 @@ void FEntityPrefabEditorContextMenu::RegisterMenuIfNeeded()
 				TEXT("EntityContextMenu_GroupEntities"));
 		}
 		
+		if (bIsEditingEnabled)
 		{
 			TArray<TNotNull<verse::entity*>> EntityArray;
 			EntityArray.Reserve(Selection.Num());
@@ -252,6 +255,7 @@ void FEntityPrefabEditorContextMenu::RegisterMenuIfNeeded()
 		}
 
 		// Attach To (available for any number of selected entities)
+		if (bIsEditingEnabled)
 		{
 			TArray<TNotNull<verse::entity*>> SelectedEntities;
 			// Don't really need the KeepAlive since the helper actually holds on to weak pointers for the submenu, despite
@@ -278,12 +282,12 @@ void FEntityPrefabEditorContextMenu::RegisterMenuIfNeeded()
 		{
 			FToolMenuSection& ComponentSection = InMenu->AddSection("Component", LOCTEXT("ComponentSectionHeader", "Component"));
 
-			if (ComponentSelection.Num() == 1 && ComponentSelection[0].IsValid())
+			if (bIsEditingEnabled && ComponentSelection.Num() == 1 && ComponentSelection[0].IsValid())
 			{
 				FEntityContextMenu::FillComponentContextMenu(ComponentSection, TNotNull<verse::component*>(ComponentSelection[0].Get()));
 			}
 
-			if (bHasLiveComponentSelected)
+			if (bIsEditingEnabled && bHasLiveComponentSelected)
 			{
 				ComponentSection.AddMenuEntry(
 					TEXT("DeleteComponent"),
@@ -306,7 +310,7 @@ void FEntityPrefabEditorContextMenu::RegisterMenuIfNeeded()
 						}
 					})));
 			}
-			else if (bHasRestorableRemovedComponents)
+			else if (bIsEditingEnabled && bHasRestorableRemovedComponents)
 			{
 				ComponentSection.AddMenuEntry(
 					TEXT("RestoreDeletedComponent"),
@@ -433,7 +437,11 @@ void FEntityPrefabEditorContextMenu::RegisterMenuIfNeeded()
 								}
 							}
 
-							ContextObject->Toolkit.Pin()->FocusOnClickedPoint( static_cast<FEditorViewportClient*>(ContextObject->ClickInfo->GetViewportClient()), ContextObject->ClickInfo->GetOrigin());
+							const TSharedPtr<FEntityPrefabToolkit> Toolkit = ContextObject->Toolkit.Pin();
+							if (Toolkit && ContextObject->ClickInfo)
+							{
+								Toolkit->FocusOnClickedPoint(static_cast<FEditorViewportClient*>(ContextObject->ClickInfo->GetViewportClient()), ContextObject->ClickInfo->GetOrigin());
+							}
 						})
 					));
 				}

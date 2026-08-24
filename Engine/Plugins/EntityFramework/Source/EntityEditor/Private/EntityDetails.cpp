@@ -1792,6 +1792,20 @@ namespace UE::EntityDetails
 			return Count;
 		};
 
+		// Read-only Subobject Editors (e.g. a cooked prefab opened for viewing) disallow adding new components or
+		// deriving new prefabs from the current selection, same as they disallow paste/delete/duplicate/rename.
+		auto IsSubobjectEditorEditingAllowed = [ExtensionContext]() -> bool
+		{
+			if (const USubobjectEditorExtensionContext* SCSEditorExtensionContext = Cast<USubobjectEditorExtensionContext>(ExtensionContext.Get()))
+			{
+				if (const TSharedPtr<SSubobjectEditor> SubobjectEditor = SCSEditorExtensionContext->GetSubobjectEditor().Pin())
+				{
+					return SubobjectEditor->IsEditingAllowed();
+				}
+			}
+			return true;
+		};
+
 		auto ShouldSelectSubclassesPredicate = [](const UClass* EntityComponentClass)
 		{
 			return EntityComponentClass != nullptr && FAssetComponentHelpers::IsAssetComponentBaseClass(EntityComponentClass);
@@ -1936,8 +1950,13 @@ namespace UE::EntityDetails
 			}
 		};
 
-		auto IsCreatePrefabVisible = [GetSelectedEntity, CountSelectedEntities]() -> bool
+		auto IsCreatePrefabVisible = [GetSelectedEntity, CountSelectedEntities, IsSubobjectEditorEditingAllowed]() -> bool
 		{
+			if (!IsSubobjectEditorEditingAllowed())
+			{
+				return false;
+			}
+
 			if (!UE::Editor::SceneGraph::IsCardlayoutEnabled())
 			{
 				const int32 Count = CountSelectedEntities();
@@ -2009,7 +2028,8 @@ namespace UE::EntityDetails
 				ShouldSelectSubclassesPredicate,
 				EntityComponentClassSelectedLambda,
 				GetAdditionalIconForClass,
-				CountSelectedEntities
+				CountSelectedEntities,
+				IsSubobjectEditorEditingAllowed
 			]()->TSharedRef<SVerseClassCombo>
 		{
 			if (UE::Editor::SceneGraph::IsCardlayoutEnabled())
@@ -2034,7 +2054,7 @@ namespace UE::EntityDetails
 						.InClassTypeRegistry(&FEntityComponentTypeRegistry::Get())
 						.ClassViewerFilter_Lambda([GetAddClassFilter]() { return GetAddClassFilter(); })
 						.ShouldSelectSubclassesPredicate(FClassPickerClassPredicate::CreateLambda(ShouldSelectSubclassesPredicate))
-						.Visibility_Lambda([GetSelectedEntity]() {return GetSelectedEntity() ? EVisibility::Visible : EVisibility::Collapsed; })
+						.Visibility_Lambda([GetSelectedEntity, IsSubobjectEditorEditingAllowed]() {return (GetSelectedEntity() && IsSubobjectEditorEditingAllowed()) ? EVisibility::Visible : EVisibility::Collapsed; })
 						.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("Entity.AddEntityComponent")))
 						.OnVerseClassSelected(FVerseClassSelected::CreateLambda(EntityComponentClassSelectedLambda))
 						.ToolTipText(LOCTEXT("AddComponent_Tooltip", "Add a new component to this entity."))
@@ -2062,7 +2082,7 @@ namespace UE::EntityDetails
 						.InClassTypeRegistry(&FEntityComponentTypeRegistry::Get())
 						.ClassViewerFilter_Lambda([GetAddClassFilter]() { return GetAddClassFilter(); })
 						.ShouldSelectSubclassesPredicate(FClassPickerClassPredicate::CreateLambda(ShouldSelectSubclassesPredicate))
-						.Visibility_Lambda([CountSelectedEntities]() { return CountSelectedEntities() > 0 ? EVisibility::Visible : EVisibility::Collapsed; })
+						.Visibility_Lambda([CountSelectedEntities, IsSubobjectEditorEditingAllowed]() { return (CountSelectedEntities() > 0 && IsSubobjectEditorEditingAllowed()) ? EVisibility::Visible : EVisibility::Collapsed; })
 						.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("Entity.AddEntityComponent")))
 						.OnVerseClassSelected(FVerseClassSelected::CreateLambda(EntityComponentClassSelectedLambda))
 						.ToolTipText(LOCTEXT("AddComponent_Tooltip", "Add a new component to this entity."))

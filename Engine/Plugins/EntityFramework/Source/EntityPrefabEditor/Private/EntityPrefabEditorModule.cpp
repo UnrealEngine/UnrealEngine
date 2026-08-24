@@ -309,7 +309,7 @@ void FEntityPrefabEditorModule::RegisterThumbnailRenderer()
 {
 	if (FApp::CanEverRender() && !bThumbnailRendererRegistered)
 	{
-		UThumbnailManager::Get().RegisterCustomRenderer(UEntityPrefab::StaticClass(), UEntityPrefabThumbnailRenderer::StaticClass());
+		UThumbnailManager::Get().RegisterCustomRenderer(verse::entity::StaticClass(), UEntityPrefabThumbnailRenderer::StaticClass());
 		bThumbnailRendererRegistered = true;
 	}
 }
@@ -318,7 +318,7 @@ void FEntityPrefabEditorModule::UnregisterThumbnailRenderer()
 {
 	if (bThumbnailRendererRegistered)
 	{
-		UThumbnailManager::Get().UnregisterCustomRenderer(UEntityPrefab::StaticClass());
+		UThumbnailManager::Get().UnregisterCustomRenderer(verse::entity::StaticClass());
 		bThumbnailRendererRegistered = false;
 		// Trigger GC to make sure thumbnail renderer is destroyed here enough(before it's collected somewhere too late where World/Level it's referencing are already gone)
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);

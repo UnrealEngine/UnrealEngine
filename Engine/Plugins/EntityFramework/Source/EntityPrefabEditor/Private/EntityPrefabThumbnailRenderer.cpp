@@ -32,6 +32,21 @@ namespace EntityPrefabThumbnailRendererLocals
 			&& Bounds.SphereRadius > 0.0
 			&& Bounds.SphereRadius <= HALF_WORLD_MAX;
 	}
+
+	// Resolves the compiled entity class backing Object: UEntityPrefab::GeneratedClass for a live (uncooked)
+	// prefab, or Object itself when it already is the generated class (a cooked prefab)
+	UClass* ResolvePrefabGeneratedClass(UObject* Object, UEntityPrefab** OutPrefab = nullptr)
+	{
+		if (UEntityPrefab* Prefab = Cast<UEntityPrefab>(Object))
+		{
+			if (OutPrefab)
+			{
+				*OutPrefab = Prefab;
+			}
+			return Prefab->GeneratedClass;
+		}
+		return Cast<UBlueprintGeneratedClass>(Object);
+	}
 }
 
 UEntityPrefabThumbnailRenderer::UEntityPrefabThumbnailRenderer(const FObjectInitializer& ObjectInitializer)
@@ -43,13 +58,13 @@ UEntityPrefabThumbnailRenderer::UEntityPrefabThumbnailRenderer(const FObjectInit
 
 bool UEntityPrefabThumbnailRenderer::CanVisualizeAsset(UObject* Object)
 {
-	UEntityPrefab* Prefab = Cast<UEntityPrefab>(Object);
-	if (!Prefab || !Prefab->GeneratedClass || !Prefab->GeneratedClass->IsChildOf(verse::entity::StaticClass()))
+	UClass* GeneratedClass = EntityPrefabThumbnailRendererLocals::ResolvePrefabGeneratedClass(Object);
+	if (!GeneratedClass || !GeneratedClass->IsChildOf(verse::entity::StaticClass()))
 	{
 		return false;
 	}
 
-	verse::entity* DefaultObject = Cast<verse::entity>(Prefab->GeneratedClass->GetDefaultObject());
+	verse::entity* DefaultObject = Cast<verse::entity>(GeneratedClass->GetDefaultObject());
 	if (!DefaultObject)
 	{
 		return false;
@@ -83,19 +98,31 @@ bool UEntityPrefabThumbnailRenderer::CanVisualizeAsset(UObject* Object)
 
 void UEntityPrefabThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y, uint32 Width, uint32 Height, FRenderTarget* RenderTarget, FCanvas* Canvas, bool bAdditionalViewFamily)
 {
-	UEntityPrefab* Prefab = Cast<UEntityPrefab>(Object);
+	UEntityPrefab* Prefab = nullptr;
+	UClass* GeneratedClass = EntityPrefabThumbnailRendererLocals::ResolvePrefabGeneratedClass(Object, &Prefab);
 
-	const bool bIsBlueprintValid = IsValid(Prefab)
-		&& IsValid(Prefab->GeneratedClass)
-		&& Prefab->bHasBeenRegenerated
-		//&& Blueprint->IsUpToDate() - This condition makes the thumbnail blank whenever the BP is dirty. It seems too strict.
-		&& !Prefab->bBeingCompiled
-		&& !Prefab->HasAnyFlags(RF_Transient);
-	if (bIsBlueprintValid)
+	// A live Blueprint's compile state needs checking; a cooked class is already compiled
+	const bool bIsValidToRender = Prefab
+		? (IsValid(Prefab)
+			&& IsValid(GeneratedClass)
+			&& Prefab->bHasBeenRegenerated
+			//&& Blueprint->IsUpToDate() - This condition makes the thumbnail blank whenever the BP is dirty. It seems too strict.
+			&& !Prefab->bBeingCompiled
+			&& !Prefab->HasAnyFlags(RF_Transient))
+		: IsValid(GeneratedClass);
+
+	if (bIsValidToRender)
 	{
-		TSharedRef<FEntityPrefabThumbnailScene> ThumbnailScene = ThumbnailScenes.EnsureThumbnailScene(Prefab->GeneratedClass);
+		TSharedRef<FEntityPrefabThumbnailScene> ThumbnailScene = ThumbnailScenes.EnsureThumbnailScene(GeneratedClass);
 
-		ThumbnailScene->SetPrefab(Prefab);
+		if (Prefab)
+		{
+			ThumbnailScene->SetPrefab(Prefab);
+		}
+		else
+		{
+			ThumbnailScene->SetGeneratedClass(GeneratedClass);
+		}
 		FSceneViewFamilyContext ViewFamily( FSceneViewFamily::ConstructionValues( RenderTarget, ThumbnailScene->GetScene(), FEngineShowFlags(ESFIM_Game) )
 			.SetTime(UThumbnailRenderer::GetTime())
 			.SetAdditionalViewFamily(bAdditionalViewFamily));
@@ -147,6 +174,7 @@ void UEntityPrefabThumbnailRenderer::OnBlueprintUnloaded(UBlueprint* Blueprint)
 FEntityPrefabThumbnailScene::FEntityPrefabThumbnailScene()
 	: FThumbnailPreviewScene()
 	, CurrentPrefab(nullptr)
+	, CurrentGeneratedClass(nullptr)
 	, CurrentEntity(nullptr)
 {
 }
@@ -154,11 +182,30 @@ FEntityPrefabThumbnailScene::FEntityPrefabThumbnailScene()
 void FEntityPrefabThumbnailScene::SetPrefab(UEntityPrefab* Prefab)
 {
 	CurrentPrefab = Prefab;
+
+	UClass* GeneratedClass = nullptr;
+	if (Prefab)
+	{
+		GeneratedClass = Prefab->GeneratedClass;
+	}
+	CurrentGeneratedClass = GeneratedClass;
+
+	CreatePreviewEntity();
+}
+
+void FEntityPrefabThumbnailScene::SetGeneratedClass(UClass* GeneratedClass)
+{
+	CurrentPrefab = nullptr;
+	CurrentGeneratedClass = GeneratedClass;
 	CreatePreviewEntity();
 }
 
 void FEntityPrefabThumbnailScene::PrefabChanged(UEntityPrefab* Prefab)
 {
+	if (Prefab)
+	{
+		CurrentGeneratedClass = Prefab->GeneratedClass;
+	}
 	CreatePreviewEntity();
 }
 
@@ -180,7 +227,7 @@ void FEntityPrefabThumbnailScene::CreatePreviewEntity()
 
 	if (CurrentEntity.IsValid())
 	{
-		if (CurrentEntity->GetClass() == CurrentPrefab->GeneratedClass)
+		if (CurrentEntity->GetClass() == CurrentGeneratedClass.Get())
 		{
 			return;
 		}
@@ -200,12 +247,11 @@ void FEntityPrefabThumbnailScene::CreatePreviewEntity()
 		return;
 	}
 
-	if (!CurrentPrefab.IsValid())
+	UClass* ClassToCreate = CurrentGeneratedClass.Get();
+	if (!ClassToCreate)
 	{
 		return;
 	}
-
-	UClass* ClassToCreate = CurrentPrefab->GeneratedClass;
 
 	const UE::SceneGraphUtil::FCreateEntityParams CreateEntityParams(World, ClassToCreate);
 	TNotNull<verse::entity*> Entity = UE::SceneGraphUtil::CreateEntity(CreateEntityParams);
@@ -240,8 +286,8 @@ void FEntityPrefabThumbnailScene::GetViewMatrixParameters(const float InFOVDegre
 	if (!bValidBounds || !EntityPrefabThumbnailRendererLocals::AreBoundsUsableForThumbnail(Bounds))
 	{
 		UE_LOGF(LogEntityPrefabThumbnailRenderer, Warning,
-			"Entity prefab '%ls' has unusable bounds (SphereRadius=%f). Using fallback zoom distance for thumbnail.",
-			*GetNameSafe(CurrentPrefab.Get()), Bounds.SphereRadius);
+			"Entity prefab class '%ls' has unusable bounds (SphereRadius=%f). Using fallback zoom distance for thumbnail.",
+			*GetNameSafe(CurrentGeneratedClass.Get()), Bounds.SphereRadius);
 
 		constexpr double FallbackRadius = 50.0;
 		Bounds = FBoxSphereBounds(FVector::ZeroVector, FVector(FallbackRadius), FallbackRadius);
@@ -251,21 +297,19 @@ void FEntityPrefabThumbnailScene::GetViewMatrixParameters(const float InFOVDegre
 	const float BoundsZOffset = GetBoundsZOffset(Bounds);
 	const float TargetDistance = HalfMeshSize / FMath::Tan(HalfFOVRadians);
 
-	UEntityPrefab* Prefab = CurrentPrefab.Get();
-	if (!ensureMsgf(Prefab, TEXT("FEntityPrefabThumbnailScene::GetViewMatrixParameters called when CurrentPrefab was Invalid")))
+	// Camera orbit/zoom is persisted on the live UEntityPrefab's ThumbnailInfo. A cooked prefab has no such
+	// object to persist to, so it always falls back to the type default.
+	USceneThumbnailInfo* ThumbnailInfo = nullptr;
+	if (UEntityPrefab* Prefab = CurrentPrefab.Get())
 	{
-		return;
-	}
-
-	USceneThumbnailInfo* ThumbnailInfo = Cast<USceneThumbnailInfo>(Prefab->ThumbnailInfo);
-	if ( ThumbnailInfo )
-	{
-		if ( TargetDistance + ThumbnailInfo->OrbitZoom < 0 )
+		ThumbnailInfo = Cast<USceneThumbnailInfo>(Prefab->ThumbnailInfo);
+		if (ThumbnailInfo && TargetDistance + ThumbnailInfo->OrbitZoom < 0)
 		{
 			ThumbnailInfo->OrbitZoom = -TargetDistance;
 		}
 	}
-	else
+
+	if (!ThumbnailInfo)
 	{
 		ThumbnailInfo = USceneThumbnailInfo::StaticClass()->GetDefaultObject<USceneThumbnailInfo>();
 	}

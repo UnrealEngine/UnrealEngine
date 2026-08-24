@@ -25,6 +25,8 @@ public:
 	ENTITYPREFABEDITOR_API FEntityPrefabThumbnailScene();
 
 	ENTITYPREFABEDITOR_API void SetPrefab(UEntityPrefab* Prefab);
+	/** Preview a cooked prefab's generated class directly since there is no live UEntityPrefab to read camera settings from. */
+	ENTITYPREFABEDITOR_API void SetGeneratedClass(UClass* GeneratedClass);
 
 	ENTITYPREFABEDITOR_API void PrefabChanged(UEntityPrefab* Prefab);
 
@@ -37,7 +39,10 @@ protected:
 	void CreatePreviewEntity();
 
 private:
+	/** Set only when previewing an editor (uncooked) prefab */
 	TWeakObjectPtr<UEntityPrefab> CurrentPrefab;
+	/** The entity class being previewed, either from a live prefab's GeneratedClass or a cooked generated class */
+	TWeakObjectPtr<UClass> CurrentGeneratedClass;
 	TWeakObjectPtr<verse::entity> CurrentEntity;
 };
 

@@ -46,6 +46,7 @@
 #include "TedsQueryNode.h"
 #include "TedsRowHandleSortNode.h"
 #include "TedsRowQueryResultsNode.h"
+#include "TedsTableViewerColumn.h"
 #include "TedsTableViewerWidgetColumns.h"
 #include "TedsTypeInfoUtils.h"
 #include "Algo/RemoveIf.h"
@@ -54,6 +55,7 @@
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
+#include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "VerseFields/VerseFieldsAPI.h"
 #include "VerseFields/VerseFieldsRelations.h"
 #include "SimulationEntity.h"
@@ -920,8 +922,7 @@ void FEntityPrefabToolkit::DeleteSelectedEntities()
 
 bool FEntityPrefabToolkit::CanDeleteSelectedEntities() const
 {
-	return !SelectionContainsRootEntity();
-
+	return IsEditingEnabled() && !SelectionContainsRootEntity();
 }
 
 bool FEntityPrefabToolkit::CanCopySelectedEntities() const
@@ -999,8 +1000,7 @@ bool FEntityPrefabToolkit::CanPasteCopiedEntities()
 	// robust system in the future once we handle copying entities directly
 	FString PasteString;
 	FPlatformApplicationMisc::ClipboardPaste(PasteString);
-	return PasteString.StartsWith( "Begin ElementGroup" );
-
+	return IsEditingEnabled() && PasteString.StartsWith( "Begin ElementGroup" );
 }
 
 void FEntityPrefabToolkit::PasteSelectedEntities()
@@ -1078,7 +1078,8 @@ bool FEntityPrefabToolkit::CanRenameSelectedEntities() const
 	// Cannot rename the root entity as it just reverts on saving anyways.
 	// We can also only rename if a single item is selected and the entity does not belong to a nested prefab.
 	const TArray<TWeakObjectPtr<verse::entity>> SelectedEntities = QuerySelectedEntities();
-	return EntityPrefabToolkitLocals::HaveSingleElementSelection(SelectedEntities)
+	return IsEditingEnabled()
+		&& EntityPrefabToolkitLocals::HaveSingleElementSelection(SelectedEntities)
 		&& !SelectionContainsRootEntity()
 		&& UE::SceneGraphUtil::CanRenameEntity(SelectedEntities[0].Get());
 }
@@ -1280,6 +1281,10 @@ void FEntityPrefabToolkit::CreateHierarchyViewer()
 		ColumnDescription.Add(FFavoriteTag::StaticStruct());
 	}
 
+	// Visibility toggling is a local view-state preference, not a prefab edit, so it stays interactive when in read-only mode
+	TSharedPtr<FColumnMetaData> VisibilityColumnMetaData = MakeShared<FColumnMetaData>(FVisibleInEditorColumn::StaticStruct(), FColumnMetaData::EFlags::None);
+	VisibilityColumnMetaData->AddImmutableData(IsReadOnlyExemptName, true);
+
 	HierarchyViewer = SNew(STedsCompositeHierarchyViewer, HierarchyData)
 		.Filters(Filters)
 		.CommonSectionFilters({"Prefab", "AlertFilter", "light_component", "mesh_component", "particle_system_component", "sound_component"})
@@ -1292,8 +1297,12 @@ void FEntityPrefabToolkit::CreateHierarchyViewer()
 			.TableViewerIdentifier(OutlinerTabID) // This will change to be the Prefab's ID post init
 			.Columns(ColumnDescription)
 			.PrimaryColumn(FTypedElementLabelColumn::StaticStruct()) // The expander arrow should show up on the label column
-			// Label column is editable but CanRenameEntity rules are applied inside FOutlinerEntityTextWidgetConstructor 
-			.ColumnMetaData({MakeShared<FColumnMetaData>(FTypedElementLabelColumn::StaticStruct(), FColumnMetaData::EFlags::IsMutable)})
+			// Label column is editable but CanRenameEntity rules are applied inside FOutlinerEntityTextWidgetConstructor
+			// A read-only prefab forces this non-mutable regardless, via the SetReadOnly() call in PostInitAssetEditor()
+			.ColumnMetaData({
+				MakeShared<FColumnMetaData>(FTypedElementLabelColumn::StaticStruct(), FColumnMetaData::EFlags::IsMutable),
+				VisibilityColumnMetaData
+			})
 			.CellWidgetPurpose(CellPurposeId)
 			.HeaderWidgetPurpose(HeaderPurposeId)
 			.OnSelectionChanged(SHierarchyViewer::FOnSelectionChanged::CreateSP(this, &FEntityPrefabToolkit::OnHierarchyViewerSelectionChanged))
@@ -1658,7 +1667,7 @@ FString FEntityPrefabToolkit::GetReferencerName() const
 
 bool FEntityPrefabToolkit::CanDuplicateSelectedEntities() const
 {
-	return CanCopySelectedEntities();
+	return IsEditingEnabled() && CanCopySelectedEntities();
 }
 
 void FEntityPrefabToolkit::FocusOnSelection()
@@ -1785,6 +1794,23 @@ void FEntityPrefabToolkit::ExpandWithParentsInOutliner(verse::entity* Entity)
 	}
 }
 
+EAssetOpenMethod FEntityPrefabToolkit::GetOpenMethod() const
+{
+	// Force View when the package itself is cooked-for-editor, or when there's no live UEntityPrefab left at all
+	// (cooking strips the source UEntityPrefab, leaving a bare UBlueprintGeneratedClass)
+	if (HasEditingObject())
+	{
+		const UObject* EditingObject = GetEditingObject();
+		const UPackage* Package = EditingObject->GetPackage();
+		if ((Package && Package->bIsCookedForEditor) || !Cast<UEntityPrefab>(EditingObject))
+		{
+			return EAssetOpenMethod::View;
+		}
+	}
+
+	return FBaseAssetToolkit::GetOpenMethod();
+}
+
 AssetEditorViewportFactoryFunction FEntityPrefabToolkit::GetViewportDelegate()
 {
 	return [this](const FAssetEditorViewportConstructionArgs& InArgs) -> TSharedRef<SAssetEditorViewport>
@@ -1826,12 +1852,12 @@ void FEntityPrefabToolkit::PostInitAssetEditor()
 	// Set up our prefab to be edited.
 	// TODO: This setup might be better to do somewhere in the asset editor class instead.
 	{
-		UEntityPrefab* EntityPrefab = Cast<UEntityPrefab>(GetEditingObject());
-		checkf(EntityPrefab && EntityPrefab->GeneratedClass, TEXT("Expecting a valid entity prefab"));
+		UClass* PrefabGeneratedClass = GetPrefabGeneratedClass();
+		checkf(PrefabGeneratedClass, TEXT("Expecting a valid entity prefab"));
 
 		// TODO: Revisit this. Currently, the entity we place into the world is the CDO itself, which seems
 		// a bit suspect, though it probably comes with some advantages.
-		RootEntity = CastChecked<verse::entity>(EntityPrefab->GeneratedClass.Get()->GetDefaultObject());
+		RootEntity = CastChecked<verse::entity>(PrefabGeneratedClass->GetDefaultObject());
 
 		UWorld* World = AdvancedPreviewScene->GetWorld();
 		checkf(World, TEXT("The preview scene and the world should be set up on toolkit construction."));
@@ -1887,6 +1913,12 @@ void FEntityPrefabToolkit::PostInitAssetEditor()
 		});
 	}
 
+	// The Hierarchy Viewer was constructed in CreateWidgets() before the editing object is setup so resync its read-only state now that it's reliable
+	if (ensure(HierarchyViewer))
+	{
+		HierarchyViewer->SetReadOnly(!IsEditingEnabled());
+	}
+
 	// Register the prefab editor specific common action handling
 	class FPrefabEditorCommonActionsCustomization : public FTypedElementCommonActionsCustomization
 	{
@@ -1917,9 +1949,9 @@ void FEntityPrefabToolkit::PostInitAssetEditor()
 
 		// Publish this session's scope stack with the prefab being edited
 		FEditingVerseScopeEntry PrefabEntry;
-		if (const UEntityPrefab* EntityPrefab = Cast<UEntityPrefab>(GetEditingObject()); EntityPrefab && EntityPrefab->GeneratedClass)
+		if (const UClass* PrefabGeneratedClass = GetPrefabGeneratedClass())
 		{
-			PrefabEntry.VersePath = EntityPrefab->GeneratedClass->GetVersePath().ToString();
+			PrefabEntry.VersePath = PrefabGeneratedClass->GetVersePath().ToString();
 		}
 		if (const ICompatibilityProvider* Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
 		{
@@ -2071,6 +2103,8 @@ void FEntityPrefabToolkit::CreateWidgets()
 			FConfigurePrefabViewportWidgetRow::CreateSP(this, &FEntityPrefabToolkit::ConfigureViewportWidgetRow));
 	}
 
+	DetailsView->SetIsPropertyEditingEnabledDelegate(FIsPropertyEditingEnabled::CreateSP(this, &FEntityPrefabToolkit::IsEditingEnabled));
+
 	if (!UE::Editor::SceneGraph::IsCardlayoutEnabled())
 	{
 		// The right column holds the override widget as an "
@@ -2079,8 +2113,9 @@ void FEntityPrefabToolkit::CreateWidgets()
 
 	SAssignNew(SubobjectEditor, SSubobjectBlueprintEditor)
 		.ObjectContext(this, &FEntityPrefabToolkit::GetSubobjectEditorContextObject)
-		.OnSelectionUpdated(this, &FEntityPrefabToolkit::OnSubobjectEditorSelectionChanged);
-	
+		.OnSelectionUpdated(this, &FEntityPrefabToolkit::OnSubobjectEditorSelectionChanged)
+		.AllowEditing(this, &FEntityPrefabToolkit::IsEditingEnabled);
+
 	SubobjectEditor->SetSelectionSet(EditorModeManager->GetEditorSelectionSet());
 	SubobjectEditor->SetUICustomization(MakeShared<FEntityDetailsPrefabSubobjectEditorUICustomization>());
 	DetailsView->SetObjectFilter(MakeShared<FEntityDetailsViewObjectFilter>(FEntityDetailsViewObjectFilter::EComponentRedirection::OwnerActor));
@@ -2159,20 +2194,37 @@ void FEntityPrefabToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& In
 {
 	FBaseAssetToolkit::RegisterTabSpawners(InTabManager);
 
+	// Both the Subobject Editor/DetailsPanel and the Outliner build their own view-mode logic to allow
+	// selection and panel navigation that the default View mode would otherwise restrict
+	if (const TSharedPtr<FTabSpawnerEntry> DetailsSpawner = InTabManager->FindTabSpawnerFor(DetailsTabID))
+	{
+		DetailsSpawner->SetReadOnlyBehavior(ETabReadOnlyBehavior::Custom);
+	}
+
+	// Currently, disable the entire viewport in View Only mode to block gizmo actions. 
+	// In the future, we may want custom handling to enable camera orbit for a better View mode experience
+	if (const TSharedPtr<FTabSpawnerEntry> ViewportSpawner = InTabManager->FindTabSpawnerFor(FBaseAssetToolkit::ViewportTabID))
+	{
+		ViewportSpawner->SetReadOnlyBehavior(ETabReadOnlyBehavior::Disabled);
+	}
+
 	InTabManager->RegisterTabSpawner(OutlinerTabID, FOnSpawnTab::CreateSP(this, &FEntityPrefabToolkit::SpawnTab_Outliner))
 		.SetDisplayName(LOCTEXT("Outliner", "Outliner"))
 		.SetGroup(AssetEditorTabsCategory.ToSharedRef())
-		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner"));
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner"))
+		.SetReadOnlyBehavior(ETabReadOnlyBehavior::Custom);
 
 	InTabManager->RegisterTabSpawner(PreviewSettingsTabID, FOnSpawnTab::CreateSP(this, &FEntityPrefabToolkit::SpawnTab_PreviewSceneSettings))
 		.SetDisplayName(LOCTEXT("PreviewSceneTab", "Preview Scene Settings"))
 		.SetGroup(AssetEditorTabsCategory.ToSharedRef())
-		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"));
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"))
+		.SetReadOnlyBehavior(ETabReadOnlyBehavior::Disabled);
 
 	InTabManager->RegisterTabSpawner(ClassSettingsTabID, FOnSpawnTab::CreateSP(this, &FEntityPrefabToolkit::SpawnTab_ClassSettings))
 		.SetDisplayName(LOCTEXT("ClassSettingsTab", "Class Settings"))
 		.SetGroup(AssetEditorTabsCategory.ToSharedRef())
-		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Toolbar.Settings"));
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Toolbar.Settings"))
+		.SetReadOnlyBehavior(ETabReadOnlyBehavior::Disabled);
 }
 
 void FEntityPrefabToolkit::OnClose()
@@ -2631,7 +2683,7 @@ TSharedRef<SDockTab> FEntityPrefabToolkit::SpawnTab_ClassSettings(const FSpawnTa
 											.OnNavigate(this, &FEntityPrefabToolkit::OpenSuperclassInPrefabEditor)
 											.Visibility_Lambda([this]()
 											{
-												// Link is hidden when there is no superclass
+												// Link is hidden when there's no superclass, or the superclass is a native (non-Blueprint) type with no asset to open
 												return CanOpenSuperclassInPrefabEditor() ? EVisibility::Visible : EVisibility::Hidden;
 											})
 										]
@@ -2837,24 +2889,28 @@ FText FEntityPrefabToolkit::GetPrefabName() const
 
 FText FEntityPrefabToolkit::GetPrefabSuperclassName() const
 {
-	const UBlueprint* Blueprint = Cast<UBlueprint>(GetEditingObject());
-	if (Blueprint && Blueprint->ParentClass)
+	if (const UClass* GeneratedClass = GetPrefabGeneratedClass())
 	{
-		return UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(Blueprint->ParentClass);
+		if (UClass* SuperClass = GeneratedClass->GetSuperClass())
+		{
+			return UE::SceneGraphEditorUtil::GetVerseClassDisplayNameText(SuperClass);
+		}
 	}
 	return FText::GetEmpty();
 }
 
 void FEntityPrefabToolkit::OpenSuperclassInPrefabEditor() const
 {
-	const UBlueprint* Blueprint = Cast<UBlueprint>(GetEditingObject());
-	if (Blueprint && Blueprint->ParentClass)
+	if (const UClass* GeneratedClass = GetPrefabGeneratedClass())
 	{
-		if (UObject* ClassGeneratedBy = Blueprint->ParentClass->ClassGeneratedBy)
+		if (UClass* SuperClass = GeneratedClass->GetSuperClass())
 		{
+			// Prefer the superclass's own Blueprint asset when it's still live (uncooked); otherwise the
+			// superclass is itself a cooked prefab asset that can be opened directly
+			UObject* AssetToOpen = SuperClass->ClassGeneratedBy ? ToRawPtr(SuperClass->ClassGeneratedBy) : static_cast<UObject*>(SuperClass);
 			if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
 			{
-				AssetEditorSubsystem->OpenEditorForAsset(ClassGeneratedBy);
+				AssetEditorSubsystem->OpenEditorForAsset(AssetToOpen);
 			}
 		}
 	}
@@ -2862,8 +2918,15 @@ void FEntityPrefabToolkit::OpenSuperclassInPrefabEditor() const
 
 bool FEntityPrefabToolkit::CanOpenSuperclassInPrefabEditor() const
 {
-	const UBlueprint* Blueprint = Cast<UBlueprint>(GetEditingObject());
-	return Blueprint && Blueprint->ParentClass && Blueprint->ParentClass->ClassGeneratedBy != nullptr;
+	if (const UClass* GeneratedClass = GetPrefabGeneratedClass())
+	{
+		if (const UClass* SuperClass = GeneratedClass->GetSuperClass())
+		{
+			// Openable either via its live Blueprint asset, or if cooked, directly as the bare generated class
+			return SuperClass->ClassGeneratedBy != nullptr || Cast<UBlueprintGeneratedClass>(SuperClass) != nullptr;
+		}
+	}
+	return false;
 }
 
 UE::Editor::DataStorage::RowHandle FEntityPrefabToolkit::GetVerseRowForOpenedPrefab() const
@@ -2875,13 +2938,13 @@ UE::Editor::DataStorage::RowHandle FEntityPrefabToolkit::GetVerseRowForOpenedPre
 		return InvalidRowHandle;
 	}
 
-	const UBlueprint* Prefab = Cast<UBlueprint>(GetEditingObject());
-	if (Prefab == nullptr || Prefab->GeneratedClass == nullptr)
+	const UClass* GeneratedClass = GetPrefabGeneratedClass();
+	if (GeneratedClass == nullptr)
 	{
 		return InvalidRowHandle;
 	}
 
-	const UE::Core::FVersePath VersePath = Prefab->GeneratedClass->GetVersePath();
+	const UE::Core::FVersePath VersePath = GeneratedClass->GetVersePath();
 	if (!VersePath.IsValid())
 	{
 		return InvalidRowHandle;
@@ -3416,6 +3479,17 @@ void FEntityPrefabToolkit::UpdateGizmoPivotLocation(TConstArrayView<TWeakObjectP
 bool FEntityPrefabToolkit::IsRootEntity(verse::entity* InEntity) const
 {
 	return InEntity && RootEntity.Get() == InEntity;
+}
+
+UClass* FEntityPrefabToolkit::GetPrefabGeneratedClass() const
+{
+	if (const UEntityPrefab* Prefab = Cast<UEntityPrefab>(GetEditingObject()))
+	{
+		return Prefab->GeneratedClass;
+	}
+
+	// Cooked prefab: the UEntityPrefab itself was stripped by cooking, so the editing object is the generated class directly
+	return Cast<UBlueprintGeneratedClass>(GetEditingObject());
 }
 
 UWorld* FEntityPrefabToolkit::GetWorld() const

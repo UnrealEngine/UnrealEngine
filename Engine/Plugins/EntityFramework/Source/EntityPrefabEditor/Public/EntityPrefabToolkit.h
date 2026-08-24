@@ -123,6 +123,9 @@ public:
 	UE_API virtual TSharedPtr<class FEditorViewportTabContent> CreateEditorViewportTabContent() const override;
 	UE_API virtual FText GetTabSuffix() const override;
 	UE_API virtual FName GetToolkitFName() const override;
+	/** Forces read-only (View) mode for a cooked prefab package or a bare generated class, regardless of the requested open method */
+	UE_API virtual EAssetOpenMethod GetOpenMethod() const override;
+
 
 	UE_API void OnComponentsEdited();
 
@@ -142,6 +145,11 @@ public:
 	/** @returns The root entity of the prefab being edited. */
 	verse::entity* GetRootEntity() const { return RootEntity.Get(); }
 
+	/**
+	 * @returns The generated class of the prefab being edited. Works whether the editing object is a live
+	 * UEntityPrefab (normal editing) or a bare UBlueprintGeneratedClass (a cooked prefab opened read-only)
+	 */
+	UClass* GetPrefabGeneratedClass() const;
 
 	UE_API UWorld* GetWorld() const;
 
@@ -154,6 +162,12 @@ public:
 	 * Return true from the delgate to continue exectution, false to stop.
 	 */
 	void ForEachViewportWidgetRow(TFunctionRef<bool(UE::Editor::DataStorage::ICoreProvider&, UE::Editor::DataStorage::RowHandle)> Action) const;
+
+	/**
+	 * False whenever the toolkit isn't open for Edit: a cooked/generated-class prefab always reports false, and an uncooked prefab may 
+	 * report false too if it was explicitly opened for View
+	 */
+	bool IsEditingEnabled() const { return GetOpenMethod() == EAssetOpenMethod::Edit; }
 
 protected:
 
