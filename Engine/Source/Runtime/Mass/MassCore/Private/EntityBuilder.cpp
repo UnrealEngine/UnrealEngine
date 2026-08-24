@@ -149,7 +149,7 @@ FEntityBuilder::FEntityBuilder(const FEntityBuilder& Other)
 
 FEntityBuilder& FEntityBuilder::operator=(const FEntityBuilder& Other)
 {
-	if (testableEnsureMsgf(Other.IsValid(), "Copying invalid entity builder instances is not supported"))
+	if (testableEnsureMsgf(Other.IsValid(), "Copying an invalid entity builder instance (moved-from, or one whose entity reservation failed) is not supported"))
 	{
 		// if we already have an EntityHandle reserved we might want to keep it - why reserve a handle again
 		// soon, the reserved handle doesn't have an archetype associated with it?
@@ -180,7 +180,7 @@ FEntityBuilder& FEntityBuilder::operator=(const FEntityBuilder& Other)
 
 FEntityBuilder& FEntityBuilder::operator=(FEntityBuilder&& Other)
 {
-	if (testableEnsureMsgf(Other.IsValid(), "Copying invalid entity builder instances is not supported"))
+	if (testableEnsureMsgf(Other.IsValid(), "Moving an invalid entity builder instance (moved-from, or one whose entity reservation failed) is not supported"))
 	{
 		// if we already have an EntityHandle reserved we might want to keep it - why reserve a handle again
 		// soon, the reserved handle doesn't have an archetype associated with it?
@@ -287,30 +287,38 @@ FMassEntityHandle FEntityBuilder::Commit()
 	}
 
 	CacheEntityHandle();
-	CacheSharedFragmentValue();
-	CacheArchetypeHandle();
-
-	if (bForceDeferred || EntityManager->RequiresDeferredCommands())
+	if (UNLIKELY(EntityHandle.IsValid() == false))
 	{
-		// we need to issue commands in this case
-		EntityManager->Defer().PushCommand<FMassDeferredCreateCommand>(
-					[ReservedEntityHandle = EntityHandle, SharedFragmentValues = CachedSharedFragmentValues
-					, ArchetypeHandle = CachedArchetypeHandle, FragmentsCopy = Fragments
-					, RelationsParams = RelationsParams
-					, CompositionBitSet = Composition.GetElementsBitSet()](FMassEntityManager& Manager)
-					{
-						FEntityBuilder::CreateEntityImpl(Manager, ReservedEntityHandle, ArchetypeHandle
-							, SharedFragmentValues, FragmentsCopy, RelationsParams, CompositionBitSet);
-					});
+		UE_MASS_DEBUG_LOGF(EntityManager->GetOwner(), LogMass, Error
+			, "%hs: no valid entity handle (builder is in an invalid state), unable to commit.", __FUNCTION__);
 	}
 	else
 	{
-		// directly create the entity, right now
-		CreateEntityImpl(*EntityManager, EntityHandle, CachedArchetypeHandle, CachedSharedFragmentValues
-			, Fragments, RelationsParams, Composition.GetElementsBitSet());
-	}
+		CacheSharedFragmentValue();
+		CacheArchetypeHandle();
 
-	State = EState::Committed;
+		if (bForceDeferred || EntityManager->RequiresDeferredCommands())
+		{
+			// we need to issue commands in this case
+			EntityManager->Defer().PushCommand<FMassDeferredCreateCommand>(
+						[ReservedEntityHandle = EntityHandle, SharedFragmentValues = CachedSharedFragmentValues
+						, ArchetypeHandle = CachedArchetypeHandle, FragmentsCopy = Fragments
+						, RelationsParams = RelationsParams
+						, CompositionBitSet = Composition.GetElementsBitSet()](FMassEntityManager& Manager)
+						{
+							FEntityBuilder::CreateEntityImpl(Manager, ReservedEntityHandle, ArchetypeHandle
+								, SharedFragmentValues, FragmentsCopy, RelationsParams, CompositionBitSet);
+						});
+		}
+		else
+		{
+			// directly create the entity, right now
+			CreateEntityImpl(*EntityManager, EntityHandle, CachedArchetypeHandle, CachedSharedFragmentValues
+				, Fragments, RelationsParams, Composition.GetElementsBitSet());
+		}
+
+		State = EState::Committed;
+	}
 
 	return EntityHandle;
 }
@@ -352,7 +360,10 @@ void FEntityBuilder::CreateEntityImpl(FMassEntityManager& EntityManager, FMassEn
 FMassEntityHandle FEntityBuilder::CommitAndReprepare()
 {
 	FMassEntityHandle CreatedEntity = Commit();
-	Reprepare();
+	if (LIKELY(CreatedEntity.IsValid()))
+	{
+		Reprepare();
+	}
 	return CreatedEntity;
 }
 
@@ -400,6 +411,11 @@ bool FEntityBuilder::SetReservedEntityHandle(const FMassEntityHandle ReservedEnt
 	}
 
 	EntityHandle = ReservedEntityHandle;
+	if (State == EState::Invalid)
+	{
+		// installing an externally reserved handle is the manual recovery path from a failed reservation
+		State = Composition.IsEmpty() ? EState::Empty : EState::ReadyToCommit;
+	}
 	return true;
 }
 
@@ -503,7 +519,7 @@ bool FEntityBuilder::CopyDataFromEntity(const FMassEntityHandle SourceEntityHand
 	return true;
 }
 
-FMassEntityHandle FEntityBuilder::GetEntityHandle() const
+FMassEntityHandle FEntityBuilder::GetOrReserveEntityHandle()
 {
 	CacheEntityHandle();
 	return EntityHandle;
@@ -519,12 +535,18 @@ void FEntityBuilder::ConditionallyReleaseEntityHandle()
 	EntityHandle.Reset();
 }
 
-void FEntityBuilder::CacheEntityHandle() const
+void FEntityBuilder::CacheEntityHandle()
 {
-	if (EntityHandle.IsValid() == false)
+	if ((EntityHandle.IsValid() == false) && (State != EState::Invalid))
 	{
 		checkf(State != EState::Committed, TEXT("Reserving an entity while the builder has already committed. This should not happen. Indicates an error during builder copying from another instance."));
 		EntityHandle = EntityManager->ReserveEntity();
+		if (UNLIKELY(EntityHandle.IsValid() == false))
+		{
+			// the composition mutators (Add, Add_GetRef, GetOrCreate, AppendDataFromEntity, CopyDataFromEntity, Reset) and SetReservedEntityHandle
+			// re-arm the builder; AddRelation, ConfigureArchetypeCreation and SetForceDeferredCommit do not
+			State = EState::Invalid;
+		}
 	}
 }
 
@@ -606,6 +628,12 @@ FEntityBuilder& FEntityBuilder::AddInternal(TInstancedStruct&& ElementInstance)
 
 		if (TargetContainer)
 		{
+			State = EState::ReadyToCommit;
+			if (bAlreadyInComposition == false)
+			{
+				CachedArchetypeHandle = FMassArchetypeHandle();
+			}
+
 			auto* FoundElement = bAlreadyInComposition
 				? TargetContainer->FindByPredicate(FStructInstanceFindingPredicate{Type})
 				: nullptr;

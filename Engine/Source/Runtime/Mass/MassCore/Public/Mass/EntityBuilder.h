@@ -56,6 +56,8 @@ namespace UE::Mass
  * Current Limitations:
  * - Committing entities while Mass's processing is in progress is not yet supported; this functionality will be implemented in the near future.
  * - no support for entity grouping
+ * - not thread-safe: each builder instance is meant to be used from a single thread.
+ *   Even const methods (like GetEntityHandle) can mutate internal state.
  */
 struct FEntityBuilder
 {
@@ -231,12 +233,26 @@ struct FEntityBuilder
 	 */
 	void ConfigureArchetypeCreation(const FMassArchetypeCreationParams& InCreationParams);
 
-	/** Converts the builder to a FMassEntityHandle, reserving the entity handle if not already committed. */
-	[[nodiscard]] UE_API FMassEntityHandle GetEntityHandle() const;
+	/**
+	 * Converts the builder to a FMassEntityHandle, reserving the entity handle if not already committed.
+	 * If the reservation fails an invalid handle is returned and the builder gets invalidated (IsValid() reports false);
+	 * mutating the composition or calling SetReservedEntityHandle re-arms it.
+	 */
+	[[nodiscard]] UE_API FMassEntityHandle GetOrReserveEntityHandle();
+
+	UE_DEPRECATED(5.9, "GetEntityHandle (const) is deprecated. Use GetOrReserveEntityHandle (mutable) instead.")
+	[[nodiscard]] FMassEntityHandle GetEntityHandle() const
+	{
+		return const_cast<FEntityBuilder*>(this)->GetOrReserveEntityHandle();
+	}
 
 	[[nodiscard]] UE_API FMassArchetypeHandle GetArchetypeHandle();
 
-	/** Checks whether the builder is in a valid, expected state */
+	/**
+	 * Checks whether the builder is in a valid, expected state.
+	 * Reports false for moved-from builders and after a failed entity handle reservation,
+	 * until the composition is mutated or the builder is handed a reserved handle via SetReservedEntityHandle.
+	 */
 	bool IsValid() const;
 
 	/** @return whether the builder has an entity handle reserved and the data has not been committed yet */
@@ -312,7 +328,7 @@ private:
 	/** Releases reserved handle if it has not been committed yet */
 	void ConditionallyReleaseEntityHandle();
 
-	void CacheEntityHandle() const;
+	void CacheEntityHandle();
 
 	static void CreateEntityImpl(FMassEntityManager& EntityManager, FMassEntityHandle EntityHandle, const FMassArchetypeHandle& ArchetypeHandle
 		, const FMassArchetypeSharedFragmentValues& SharedFragmentValues, TConstArrayView<FInstancedStruct> Fragments, TConstArrayView<FPendingRelationParams> RelationsParams
