@@ -119,8 +119,10 @@ bool UWorldPartitionHLODSourceActorsFromCell::LoadSourceActors(bool& bOutDirty, 
 		
 		for (TPair<FName, AActor*> Pair : ActorContainerDup->Actors)
 		{
-			AActor* DuplicatedActor = Pair.Value;
-			DuplicatedActor->Rename(nullptr, TargetWorld->PersistentLevel, REN_DoNotDirty);
+			if (AActor* DuplicatedActor = Pair.Value)
+			{
+				DuplicatedActor->Rename(nullptr, TargetWorld->PersistentLevel, REN_DoNotDirty);
+			}
 		}
 
 		for (AActor* DirtySourceActor : DirtySourceActors)

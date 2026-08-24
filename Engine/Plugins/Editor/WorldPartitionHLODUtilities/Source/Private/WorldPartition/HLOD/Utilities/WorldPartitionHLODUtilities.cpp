@@ -885,7 +885,10 @@ bool FWorldPartitionHLODUtilities::BuildHLOD(const FHLODBuildParams& InBuildPara
 
 			for (TPair<FName, AActor*> Pair : ActorContainerDup->Actors)
 			{
-				Pair.Value->Rename(nullptr, BuildHLODWorld->PersistentLevel, REN_DoNotDirty);
+				if (Pair.Value)
+				{
+					Pair.Value->Rename(nullptr, BuildHLODWorld->PersistentLevel, REN_DoNotDirty);
+				}
 			}
 
 			for (ARuntimeVirtualTextureVolume* SourceVolume : SourceRVTVolumes)
