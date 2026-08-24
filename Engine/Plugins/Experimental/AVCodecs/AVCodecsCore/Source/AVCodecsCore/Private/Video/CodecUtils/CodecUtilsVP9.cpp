@@ -41,6 +41,8 @@ namespace UE::AVCodecCore::VP9
 		if (OutHeader.frame_type == 0)
 		{
 			// Is Keyframe
+			OutHeader.bFrameIsIntra = true;
+
 			// frame sync code
 			if (ParseFrameSyncCode(Bitstream, OutHeader) != EAVResult::Success)
 			{
@@ -58,6 +60,13 @@ namespace UE::AVCodecCore::VP9
 			{
 				return FAVResult(EAVResult::Error, TEXT("Failed to parse frame size"), TEXT("VP9"));
 			}
+
+			if (ParseRenderSize(Bitstream, OutHeader) != EAVResult::Success)
+			{
+				return FAVResult(EAVResult::Error, TEXT("Failed to parse render size"), TEXT("VP9"));
+			}
+
+			OutHeader.refresh_frame_flags = 0xFF;
 		}
 		else
 		{
@@ -66,6 +75,8 @@ namespace UE::AVCodecCore::VP9
 			{
 				Bitstream.Read(OutHeader.intra_only); // u(1)
 			}
+
+			OutHeader.bFrameIsIntra = OutHeader.intra_only == 1;
 
 			if (OutHeader.error_resilient_mode == 0)
 			{
@@ -92,10 +103,66 @@ namespace UE::AVCodecCore::VP9
 					OutHeader.color_space = EColorSpace::BT_601;
 					OutHeader.sub_sampling = ESubSampling::k420;
 				}
-			}
 
-			// TODO (william.belcher): More VP9 "P" and "B" frame values. Not needed at the moment
+				Bitstream.Read(OutHeader.refresh_frame_flags); // u(8)
+
+				if (ParseFrameSize(Bitstream, OutHeader) != EAVResult::Success)
+				{
+					return FAVResult(EAVResult::Error, TEXT("Failed to parse frame size"), TEXT("VP9"));
+				}
+
+				if (ParseRenderSize(Bitstream, OutHeader) != EAVResult::Success)
+				{
+					return FAVResult(EAVResult::Error, TEXT("Failed to parse render size"), TEXT("VP9"));
+				}
+			}
+			else
+			{
+				Bitstream.Read(OutHeader.refresh_frame_flags); // u(8)
+
+				for (int32 RefIndex = 0; RefIndex < 3; ++RefIndex)
+				{
+					Bitstream.ReadBits(3); // ref_frame_idx[i] u(3)
+					Bitstream.ReadBits(1); // ref_frame_sign_bias[LAST_FRAME + i] u(1)
+				}
+
+				if (ParseFrameSizeWithRefs(Bitstream, OutHeader) != EAVResult::Success)
+				{
+					return FAVResult(EAVResult::Error, TEXT("Failed to parse frame size with refs"), TEXT("VP9"));
+				}
+
+				Bitstream.Read(OutHeader.allow_high_precision_mv); // u(1)
+
+				// read_interpolation_filter()
+				Bitstream.Read(OutHeader.is_filter_switchable); // u(1)
+				if (OutHeader.is_filter_switchable == 0)
+				{
+					Bitstream.Read(OutHeader.raw_interpolation_filter); // u(2)
+				}
+			}
 		}
+
+		if (OutHeader.error_resilient_mode == 0)
+		{
+			Bitstream.Read(OutHeader.refresh_frame_context,	   // u(1)
+				OutHeader.frame_parallel_decoding_mode);	   // u(1)
+		}
+
+		Bitstream.Read(OutHeader.frame_context_idx); // u(2)
+
+		// setup_past_independence() and the save_probs() calls that follow read no bits, so the position is unaffected.
+
+		if (ParseLoopFilterParams(Bitstream, OutHeader) != EAVResult::Success)
+		{
+			return FAVResult(EAVResult::Error, TEXT("Failed to parse loop filter params"), TEXT("VP9"));
+		}
+
+		if (ParseQuantizationParams(Bitstream, OutHeader) != EAVResult::Success)
+		{
+			return FAVResult(EAVResult::Error, TEXT("Failed to parse quantization params"), TEXT("VP9"));
+		}
+
+		// Segmentation params, tile info and header size all sit past the quantizer and are not parsed.
 
 		return EAVResult::Success;
 	}
@@ -105,7 +172,7 @@ namespace UE::AVCodecCore::VP9
 		Bitstream.Read(OutHeader.frame_sync_byte_0, // u(8)
 			OutHeader.frame_sync_byte_1,			// u(8)
 			OutHeader.frame_sync_byte_2);			// u(8)
-		return ((OutHeader.frame_sync_byte_0 == 0x49) && (OutHeader.frame_sync_byte_1 == 0x83) && (OutHeader.frame_sync_byte_2 = 0x42)) ? EAVResult::Success : EAVResult::Error;
+		return ((OutHeader.frame_sync_byte_0 == 0x49) && (OutHeader.frame_sync_byte_1 == 0x83) && (OutHeader.frame_sync_byte_2 == 0x42)) ? EAVResult::Success : EAVResult::Error;
 	}
 
 	FAVResult ParseColorConfig(FBitstreamReader& Bitstream, Header_t& OutHeader)
@@ -161,6 +228,101 @@ namespace UE::AVCodecCore::VP9
 
 		OutHeader.FrameWidth = OutHeader.frame_width_minus_1 + 1;
 		OutHeader.FrameHeight = OutHeader.frame_height_minus_1 + 1;
+
+		return EAVResult::Success;
+	}
+
+	FAVResult ParseRenderSize(FBitstreamReader& Bitstream, Header_t& OutHeader)
+	{
+		Bitstream.Read(OutHeader.render_and_frame_size_different); // u(1)
+		if (OutHeader.render_and_frame_size_different == 1)
+		{
+			Bitstream.Read(OutHeader.render_width_minus_1, // u(16)
+				OutHeader.render_height_minus_1);		   // u(16)
+		}
+
+		return EAVResult::Success;
+	}
+
+	FAVResult ParseFrameSizeWithRefs(FBitstreamReader& Bitstream, Header_t& OutHeader)
+	{
+		// The size is inherited from the first reference that claims it, otherwise coded inline.
+		bool bFoundRef = false;
+		for (int32 RefIndex = 0; RefIndex < 3; ++RefIndex)
+		{
+			if (Bitstream.ReadBits(1) == 1) // found_ref u(1)
+			{
+				bFoundRef = true;
+				break;
+			}
+		}
+
+		if (!bFoundRef)
+		{
+			if (ParseFrameSize(Bitstream, OutHeader) != EAVResult::Success)
+			{
+				return FAVResult(EAVResult::Error, TEXT("Failed to parse frame size"), TEXT("VP9"));
+			}
+		}
+
+		// compute_image_size() in the found_ref case reads no bits.
+
+		return ParseRenderSize(Bitstream, OutHeader);
+	}
+
+	FAVResult ParseLoopFilterParams(FBitstreamReader& Bitstream, Header_t& OutHeader)
+	{
+		Bitstream.Read(OutHeader.loop_filter_level,	 // u(6)
+			OutHeader.loop_filter_sharpness,		 // u(3)
+			OutHeader.loop_filter_delta_enabled);	 // u(1)
+
+		if (OutHeader.loop_filter_delta_enabled == 1)
+		{
+			Bitstream.Read(OutHeader.loop_filter_delta_update); // u(1)
+			if (OutHeader.loop_filter_delta_update == 1)
+			{
+				// 4 ref deltas then 2 mode deltas, each an optional s(6): 6 magnitude bits plus a sign bit.
+				for (int32 DeltaIndex = 0; DeltaIndex < 4; ++DeltaIndex)
+				{
+					if (Bitstream.ReadBits(1) == 1) // update_ref_delta u(1)
+					{
+						Bitstream.ReadBits(7); // loop_filter_ref_deltas[i] s(6)
+					}
+				}
+
+				for (int32 DeltaIndex = 0; DeltaIndex < 2; ++DeltaIndex)
+				{
+					if (Bitstream.ReadBits(1) == 1) // update_mode_delta u(1)
+					{
+						Bitstream.ReadBits(7); // loop_filter_mode_deltas[i] s(6)
+					}
+				}
+			}
+		}
+
+		return EAVResult::Success;
+	}
+
+	FAVResult ParseQuantizationParams(FBitstreamReader& Bitstream, Header_t& OutHeader)
+	{
+		Bitstream.Read(OutHeader.base_q_idx); // u(8)
+
+		// read_delta_q(): a flag, then s(4) as 4 magnitude bits plus a sign bit when present.
+		auto ReadDeltaQ = [&Bitstream]() -> int8 {
+			if (Bitstream.ReadBits(1) == 0) // delta_coded u(1)
+			{
+				return 0;
+			}
+
+			const int8 Magnitude = static_cast<int8>(Bitstream.ReadBits(4)); // delta_q s(4)
+			return Bitstream.ReadBits(1) == 1 ? -Magnitude : Magnitude;		 // sign
+		};
+
+		OutHeader.delta_q_y_dc = ReadDeltaQ();
+		OutHeader.delta_q_uv_dc = ReadDeltaQ();
+		OutHeader.delta_q_uv_ac = ReadDeltaQ();
+
+		OutHeader.bHasQuantizationParams = true;
 
 		return EAVResult::Success;
 	}

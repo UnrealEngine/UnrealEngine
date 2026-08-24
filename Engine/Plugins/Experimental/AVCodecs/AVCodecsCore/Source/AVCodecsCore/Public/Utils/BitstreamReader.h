@@ -135,12 +135,29 @@ public:
 
 	uint64 NumBytesRemaining() const
 	{
-		return DataSize - BytePosition;
+		// ReadBits and SkipBytes do not stop at the end of the buffer, and PeekBits sizes its loads off this.
+		// Without the clamp an unsigned wrap would turn a cursor overrun into an out of bounds read.
+		return BytePosition < DataSize ? DataSize - BytePosition : 0;
 	}
 
 	uint64 NumBitsRemaining() const
 	{
-		return NumBytesRemaining() * 8 + (BitPosition ? 8 - BitPosition : 0);
+		// BytePosition indexes the byte holding the cursor and BitPosition is the offset within it, so consumed bits are subtracted, not added.
+		// Clamped because ReadBits lets the cursor pass the end of the buffer.
+		uint64 const BitsTotal = DataSize * 8;
+		uint64 const BitsConsumed = BytePosition * 8 + BitPosition;
+
+		return BitsConsumed < BitsTotal ? BitsTotal - BitsConsumed : 0;
+	}
+
+	/**
+	 * True if a read has run past the end of the buffer, which invalidates everything read since.
+	 * Reads are zero filled rather than asserting, because this parses untrusted network data, so a caller
+	 * that loops until a sentinel value has no other way to tell a real zero from the end of the buffer.
+	 */
+	bool HasOverrun() const
+	{
+		return bOverran;
 	}
 
 	void Seek(uint64 NewBytePosition, uint32 NewBitPosition = 0)
@@ -152,6 +169,11 @@ public:
 	void SkipBytes(uint64 NumBytes)
 	{
 		BytePosition += NumBytes;
+
+		if (BytePosition > DataSize)
+		{
+			bOverran = true;
+		}
 	}
 
 	void SkipBits(uint64 NumBits)
@@ -231,11 +253,17 @@ public:
 	uint32 ReadBits(uint64 NumBits)
 	{
 		uint32 const Result = PeekBits(NumBits);
-		
+
 		uint32 const NewBitPosition = BitPosition + NumBits;
 		BytePosition += NewBitPosition >> 3;
 		BitPosition = NewBitPosition & 7;
-		
+
+		// PeekBits zero fills past the end of the buffer, so an overrun is otherwise indistinguishable from real zeros.
+		if (BytePosition > DataSize || (BytePosition == DataSize && BitPosition > 0))
+		{
+			bOverran = true;
+		}
+
 		return Result;
 	}
 
@@ -273,15 +301,25 @@ public:
 	template <typename ValueType>
 	void Read(FBitstreamSegment::UnsignedExpGolomb<ValueType>& Output)
 	{
-		int32 lz = -1;
-		for (uint32 b = 0; b == 0; ++lz)
+		// One peek plus a count, rather than a read per bit.
+		// A run of 32 zeros cannot start a valid code, so there is no terminator and reading on would run off the buffer.
+		uint32 const LeadingZeros = FMath::CountLeadingZeros(PeekBits(32));
+		if (LeadingZeros >= 32)
 		{
-			b = ReadBits(1);
+			// Consume what is left rather than returning with the cursor unmoved. Callers that loop until a
+			// sentinel value would otherwise decode zero forever off the same bits and never terminate.
+			SkipBits(NumBitsRemaining());
+			bOverran = true;
+
+			Output = static_cast<ValueType>(0u);
+			return;
 		}
 
-		if (lz > 0)
+		SkipBits(LeadingZeros + 1);
+
+		if (LeadingZeros > 0)
 		{
-			Output = static_cast<ValueType>(((1 << lz) | ReadBits(lz)) - 1);
+			Output = static_cast<ValueType>(((1u << LeadingZeros) | ReadBits(LeadingZeros)) - 1);
 		}
 		else
 		{
@@ -311,6 +349,8 @@ private:
 
 	uint64 BytePosition;
 	uint8 BitPosition;
+
+	bool bOverran = false;
 };
 
 // Requires template param for ValueType, so that all instantiations of U<0> route through this (and more importantly, the deleted specialization of FBitstreamReader::Read)

@@ -5,6 +5,7 @@
 #include "ColorConversion.h"
 #include "EpicRtcVideoBufferI420.h"
 #include "EpicRtcVideoBufferRHI.h"
+#include "PixelStreaming2PluginSettings.h"
 #include "PixelStreaming2Trace.h"
 #include "UtilsString.h"
 #include "UtilsCodecs.h"
@@ -120,14 +121,21 @@ namespace UE::PixelStreaming2
 
 		TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("PixelStreaming2 Decoding Video", PixelStreaming2Channel);
 
-		FAVResult Result = Decoder->SendPacket(FVideoPacket(
+		const FVideoPacket Packet(
 			// HACK GetData returns a `const uint8_t*` so requires const cast. If VideoPacket accepted TSharedPtr<cosnt uint8> const&, this would not be needed.
 			MakeShareable<uint8>(const_cast<uint8*>(Frame._buffer->GetData()), TFakeDeleter<uint8>()),
 			Frame._buffer->GetSize(),
 			Frame._timestampRtp,
 			FrameCount++,
 			Frame._qp,
-			Frame._frameType == EpicRtcVideoFrameType::I));
+			Frame._frameType == EpicRtcVideoFrameType::I);
+
+		// Frame._qp is the sender's quantizer, which is not transmitted, so it arrives as -1 and the real value comes from the bitstream.
+		// Gated because it parses a frame header per frame on the decode thread, and a stream that only needs pixels does not need the measurement.
+		const bool			   bParseQP = UPixelStreaming2PluginSettings::CVarDecoderParseQPFromBitstream.GetValueOnAnyThread();
+		const TOptional<uint8> ParsedQP = (bParseQP && InitialVideoConfig.IsValid()) ? InitialVideoConfig->ParseQP(Packet) : TOptional<uint8>();
+
+		FAVResult Result = Decoder->SendPacket(Packet);
 
 		if (Result.IsNotError())
 		{
@@ -175,8 +183,12 @@ namespace UE::PixelStreaming2
 				}	
 				
 				check(DecodedFrame._buffer->GetWidth() != 0 && DecodedFrame._buffer->GetHeight() != 0);
-				
-				CallbackDecoded->Decoded(DecodedFrame, FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64()) - TimestampDecodeStart, Frame._qp);
+
+				// Decoded takes a bare uint8 with no way to say "not measured" and accumulates whatever it is given into qpSum.
+				// Out of range for every codec, so it does not read as the lossless frame that 0 would imply.
+				static constexpr uint8 UnknownQP = 255;
+
+				CallbackDecoded->Decoded(DecodedFrame, FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64()) - TimestampDecodeStart, ParsedQP.Get(UnknownQP));
 				
 				return EpicRtcMediaResult::Ok;
 			}

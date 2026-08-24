@@ -187,6 +187,7 @@ static const TSet<TPair<FString, FString>> GetCmdArg = {
 	{ "PixelStreaming2.Encoder.KeyframeInterval", "KeyframeInterval" },
 	{ "PixelStreaming2.Encoder.MaxSessions", "MaxSessions" },
 	{ "PixelStreaming2.Encoder.EnableSimulcast", "EnableSimulcast" },
+	{ "PixelStreaming2.Decoder.ParseQPFromBitstream", "ParseQPFromBitstream" },
 	{ "PixelStreaming2.WebRTC.Fps", "WebRTCFps" },
 	{ "PixelStreaming2.WebRTC.StartBitrate", "WebRTCStartBitrate" },
 	{ "PixelStreaming2.WebRTC.MinBitrate", "WebRTCMinBitrate" },
@@ -498,6 +499,14 @@ TAutoConsoleVariable<bool> UPixelStreaming2PluginSettings::CVarEncoderDebugDumpF
 				Delegations->OnEncoderDebugDumpFrameChanged.Broadcast(Var); 
 			}
 		}),
+	ECVF_Default);
+
+// Begin Decoder CVars
+
+TAutoConsoleVariable<bool> UPixelStreaming2PluginSettings::CVarDecoderParseQPFromBitstream(
+	TEXT("PixelStreaming2.Decoder.ParseQPFromBitstream"),
+	true,
+	TEXT("Read the QP of each received frame out of its bitstream for accurate stats reporting at the cost of a partial header parse per frame. Default: true"),
 	ECVF_Default);
 
 // Begin WebRTC CVars

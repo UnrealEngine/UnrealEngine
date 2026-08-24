@@ -23,7 +23,9 @@ struct FVideoDecoderConfigH264 : public FVideoDecoderConfig
 
 	UE_API FAVResult Parse(FVideoPacket const& Packet, TArray<UE::AVCodecCore::H264::Slice_t>& OutSlices);
 
-    UE_API TOptional<int> GetLastSliceQP(TArray<UE::AVCodecCore::H264::Slice_t>& Slices);
+	UE_API TOptional<int> GetLastSliceQP(TArray<UE::AVCodecCore::H264::Slice_t>& Slices);
+
+	UE_API virtual TOptional<uint8> ParseQP(FVideoPacket const& Packet) override;
 };
 
 DECLARE_TYPEID(FVideoDecoderConfigH264, AVCODECSCORE_API);

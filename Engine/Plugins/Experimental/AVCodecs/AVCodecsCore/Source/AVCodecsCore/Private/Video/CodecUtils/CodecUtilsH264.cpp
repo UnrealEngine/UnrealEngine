@@ -483,6 +483,13 @@ namespace UE::AVCodecCore::H264
 					do
 					{
 						Bitstream.Read(modification_of_pic_nums_idc); // ue(v)
+
+						// The terminator is a coded value rather than a count, so a truncated list never reaches it.
+						if (Bitstream.HasOverrun())
+						{
+							return FAVResult(EAVResult::Error, TEXT("Ran out of data parsing ref_pic_list_modification for list 0"), TEXT("H264"));
+						}
+
 						if (modification_of_pic_nums_idc == 0 || modification_of_pic_nums_idc == 1)
 						{
 							FNalu::UE pic_num;
@@ -513,6 +520,13 @@ namespace UE::AVCodecCore::H264
 					do
 					{
 						Bitstream.Read(modification_of_pic_nums_idc); // ue(v)
+
+						// The terminator is a coded value rather than a count, so a truncated list never reaches it.
+						if (Bitstream.HasOverrun())
+						{
+							return FAVResult(EAVResult::Error, TEXT("Ran out of data parsing ref_pic_list_modification for list 1"), TEXT("H264"));
+						}
+
 						if (modification_of_pic_nums_idc == 0 || modification_of_pic_nums_idc == 1)
 						{
 							FNalu::UE pic_num;
@@ -557,6 +571,13 @@ namespace UE::AVCodecCore::H264
                     do
                     {
                         Bitstream.Read(memory_management_control_operation); // ue(v)
+
+                        // Terminates on zero, which is also what a truncated stream decodes to, so the overrun has to be caught here.
+                        if (Bitstream.HasOverrun())
+                        {
+                            return FAVResult(EAVResult::Error, TEXT("Ran out of data parsing dec_ref_pic_marking"), TEXT("H264"));
+                        }
+
                         if(memory_management_control_operation == 1 || memory_management_control_operation == 3)
                         {
                             Bitstream.Read(OutSlice.difference_of_pic_nums_minus1); // ue(v)

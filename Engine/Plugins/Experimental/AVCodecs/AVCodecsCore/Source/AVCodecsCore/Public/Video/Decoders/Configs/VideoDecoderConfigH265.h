@@ -12,7 +12,7 @@
  */
 struct FVideoDecoderConfigH265 : public FVideoDecoderConfig
 {
-    TMap<uint32, UE::AVCodecCore::H265::VPS_t> VPS;
+	TMap<uint32, UE::AVCodecCore::H265::VPS_t> VPS;
 	TMap<uint32, UE::AVCodecCore::H265::SPS_t> SPS;
 	TMap<uint32, UE::AVCodecCore::H265::PPS_t> PPS;
 	TArray<UE::AVCodecCore::H265::SEI_t> SEI;
@@ -24,7 +24,9 @@ struct FVideoDecoderConfigH265 : public FVideoDecoderConfig
 
 	UE_API FAVResult Parse(FVideoPacket const& Packet, TArray<UE::AVCodecCore::H265::Slice_t>& OutSlices);
 
-    UE_API TOptional<int> GetLastSliceQP(TArray<UE::AVCodecCore::H265::Slice_t>& Slices);
+	UE_API TOptional<int> GetLastSliceQP(TArray<UE::AVCodecCore::H265::Slice_t>& Slices);
+
+	UE_API virtual TOptional<uint8> ParseQP(FVideoPacket const& Packet) override;
 };
 
 DECLARE_TYPEID(FVideoDecoderConfigH265, AVCODECSCORE_API);

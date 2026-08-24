@@ -25,7 +25,7 @@ FAVResult FVideoDecoderConfigH265::Parse(FVideoPacket const& Packet, TArray<UE::
 	{
 		Result = EAVResult::Success;
 
-        TArray64<uint8> RBSP;
+		TArray64<uint8> RBSP;
 		RBSP.AddUninitialized(NaluInfo.Size);
 
 		int32 RBSPsize = EBSPtoRBSP(RBSP.GetData(), NaluInfo.Data, NaluInfo.Size);
@@ -43,8 +43,8 @@ FAVResult FVideoDecoderConfigH265::Parse(FVideoPacket const& Packet, TArray<UE::
 			case ENaluType::RADL_R:
 			case ENaluType::RASL_N:
 			case ENaluType::RASL_R:
-                OutSlices.AddUninitialized();
-                Result = ParseSliceHeader(BitStream, NaluInfo, VPS, SPS, PPS, OutSlices.Last());
+				OutSlices.AddUninitialized();
+				Result = ParseSliceHeader(BitStream, NaluInfo, VPS, SPS, PPS, OutSlices.Last());
 				break;
 			case ENaluType::RSV_VCL_N10:
 				checkNoEntry(); // Reserved
@@ -66,13 +66,13 @@ FAVResult FVideoDecoderConfigH265::Parse(FVideoPacket const& Packet, TArray<UE::
 				break;
 			case ENaluType::IDR_W_RADL:
 			case ENaluType::IDR_N_LP:
-				UE_LOGF(LogTemp, Verbose, "H256 Parsing: Recieved IDR");
+				UE_LOGF(LogTemp, Verbose, "H256 Parsing: Received IDR");
 			case ENaluType::BLA_W_LP:
 			case ENaluType::BLA_W_RADL:
 			case ENaluType::BLA_N_LP:
 			case ENaluType::CRA_NUT:
 				OutSlices.AddUninitialized();
-                Result = ParseSliceHeader(BitStream, NaluInfo, VPS, SPS, PPS, OutSlices.Last());
+				Result = ParseSliceHeader(BitStream, NaluInfo, VPS, SPS, PPS, OutSlices.Last());
 				break;
 			case ENaluType::RSV_IRAP_VCL22:
 				checkNoEntry(); // Reserved or Unspecified
@@ -105,7 +105,7 @@ FAVResult FVideoDecoderConfigH265::Parse(FVideoPacket const& Packet, TArray<UE::
 				checkNoEntry(); // Reserved
 				break;
 			case ENaluType::VPS_NUT:
-                Result = ParseVPS(BitStream, NaluInfo, VPS);
+				Result = ParseVPS(BitStream, NaluInfo, VPS);
 				break;
 			case ENaluType::SPS_NUT:
 				Result = ParseSPS(BitStream, NaluInfo, VPS, SPS);
@@ -163,18 +163,102 @@ FAVResult FVideoDecoderConfigH265::Parse(FVideoPacket const& Packet, TArray<UE::
 	return Result;
 }
 
+TOptional<uint8> FVideoDecoderConfigH265::ParseQP(FVideoPacket const& Packet)
+{
+	using namespace UE::AVCodecCore::H265;
+
+	TArray<FNaluH265> FoundNalus;
+	if (FindNALUs(Packet, FoundNalus).IsNotSuccess())
+	{
+		return {};
+	}
+
+	// A slice segment header sits at the front of its NALU, so only a prefix needs converting to RBSP.
+	// Sized to cover a header using weighted prediction and a full set of reference list modifications.
+	constexpr int32 MaxHeaderBytes = 1024;
+	uint8			RBSP[MaxHeaderBytes];
+
+	for (const FNaluH265& NaluInfo : FoundNalus)
+	{
+		// Types 0-9 and 16-21 carry a slice segment header. Reserved ranges are skipped, not asserted on, since this runs against network data.
+		const uint8 NaluType = static_cast<uint8>(NaluInfo.Type);
+		const bool	bIsSlice = NaluType <= static_cast<uint8>(ENaluType::RASL_R)
+			 || (NaluType >= static_cast<uint8>(ENaluType::BLA_W_LP) && NaluType <= static_cast<uint8>(ENaluType::CRA_NUT));
+
+		const bool bIsParameterSet = NaluInfo.Type == ENaluType::VPS_NUT
+			|| NaluInfo.Type == ENaluType::SPS_NUT
+			|| NaluInfo.Type == ENaluType::PPS_NUT;
+
+		if (!bIsSlice && !bIsParameterSet)
+		{
+			continue;
+		}
+
+		const int32 BytesToConvert = FMath::Min(static_cast<int32>(NaluInfo.Size), MaxHeaderBytes);
+		const int32 RBSPSize = EBSPtoRBSP(RBSP, NaluInfo.Data, BytesToConvert);
+
+		FBitstreamReader BitStream(RBSP, RBSPSize);
+
+		if (NaluInfo.Type == ENaluType::VPS_NUT)
+		{
+			ParseVPS(BitStream, NaluInfo, VPS);
+			continue;
+		}
+
+		if (NaluInfo.Type == ENaluType::SPS_NUT)
+		{
+			ParseSPS(BitStream, NaluInfo, VPS, SPS);
+			continue;
+		}
+
+		if (NaluInfo.Type == ENaluType::PPS_NUT)
+		{
+			ParsePPS(BitStream, NaluInfo, VPS, SPS, PPS);
+			continue;
+		}
+
+		Slice_t Slice;
+		if (ParseSliceHeader(BitStream, NaluInfo, VPS, SPS, PPS, Slice).IsNotSuccess())
+		{
+			return {};
+		}
+
+		// An overrun means the header did not fit in what we converted, or the stream is malformed. Either way the QP read off it is meaningless.
+		if (BitStream.HasOverrun() || (BytesToConvert < static_cast<int32>(NaluInfo.Size) && BitStream.NumBytesRemaining() == 0))
+		{
+			return {};
+		}
+
+		// GetLastSliceQP indexes PPS directly and asserts on a set not yet received, which happens when joining mid-stream.
+		if (!PPS.Contains(Slice.slice_pic_parameter_set_id))
+		{
+			return {};
+		}
+
+		// A picture split into several slice segments codes a QP for each, but one sample per frame is enough and stopping here skips the rest.
+		TArray<Slice_t> Slices;
+		Slices.Add(MoveTemp(Slice));
+
+		const TOptional<int> QP = GetLastSliceQP(Slices);
+
+		return QP.IsSet() ? TOptional<uint8>(static_cast<uint8>(QP.GetValue())) : TOptional<uint8>();
+	}
+
+	return {};
+}
+
 TOptional<int> FVideoDecoderConfigH265::GetLastSliceQP(TArray<UE::AVCodecCore::H265::Slice_t>& Slices)
 {
-    using namespace UE::AVCodecCore::H265;
+	using namespace UE::AVCodecCore::H265;
 
-    Slice_t& LastSlice = Slices.Last();
-    PPS_t& LastSlicePPS = PPS[LastSlice.slice_pic_parameter_set_id];
+	Slice_t& LastSlice = Slices.Last();
+	PPS_t& LastSlicePPS = PPS[LastSlice.slice_pic_parameter_set_id];
 
-    const int QP = 26 + LastSlicePPS.init_qp_minus26 + LastSlice.slice_qp_delta;
-    if(QP < 0 || QP > 51)
-    {
+	const int QP = 26 + LastSlicePPS.init_qp_minus26 + LastSlice.slice_qp_delta;
+	if(QP < 0 || QP > 51)
+	{
 		FAVResult::Log(EAVResult::Warning, FString::Printf(TEXT("QP of %d was outside of range 0 to 51 inclusive. Defaulting to 0"), QP), TEXT("H265"));
-        return TOptional<int>();
-    }
-    return QP;
+		return TOptional<int>();
+	}
+	return QP;
 }

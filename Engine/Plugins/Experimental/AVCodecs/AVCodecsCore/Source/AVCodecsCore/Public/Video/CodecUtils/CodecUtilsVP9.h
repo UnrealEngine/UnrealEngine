@@ -193,10 +193,38 @@ namespace UE::AVCodecCore::VP9
 		U<16> frame_width_minus_1;
 		U<16> frame_height_minus_1;
 
+		U<1>  render_and_frame_size_different = 0;
+		U<16> render_width_minus_1 = 0;
+		U<16> render_height_minus_1 = 0;
+
+		U<8> refresh_frame_flags = 0;
+		U<1> allow_high_precision_mv = 0;
+		U<1> is_filter_switchable = 0;
+		U<2> raw_interpolation_filter = 0;
+
+		U<1> refresh_frame_context = 0;
+		U<1> frame_parallel_decoding_mode = 0;
+		U<2> frame_context_idx = 0;
+
+		// loop_filter_params()
+		U<6> loop_filter_level = 0;
+		U<3> loop_filter_sharpness = 0;
+		U<1> loop_filter_delta_enabled = 0;
+		U<1> loop_filter_delta_update = 0;
+
+		// quantization_params()
+		U<8> base_q_idx = 0;
+		int8 delta_q_y_dc = 0;
+		int8 delta_q_uv_dc = 0;
+		int8 delta_q_uv_ac = 0;
+
 		// Pre-calculated helpers
 		EProfile Profile = EProfile::Profile0;
 		uint16		FrameWidth = 0;
 		uint16		FrameHeight = 0;
+		bool		bFrameIsIntra = false;
+		// False for a show_existing_frame, which replays an already decoded buffer and carries no quantizer of its own.
+		bool		bHasQuantizationParams = false;
 	};
 
 	FAVResult ParseHeader(FBitstreamReader& Bitstream, Header_t& OutHeader);
@@ -204,6 +232,10 @@ namespace UE::AVCodecCore::VP9
 	FAVResult ParseFrameSyncCode(FBitstreamReader& Bitstream, Header_t& OutHeader);
 	FAVResult ParseColorConfig(FBitstreamReader& Bitstream, Header_t& OutHeader);
 	FAVResult ParseFrameSize(FBitstreamReader& Bitstream, Header_t& OutHeader);
+	FAVResult ParseRenderSize(FBitstreamReader& Bitstream, Header_t& OutHeader);
+	FAVResult ParseFrameSizeWithRefs(FBitstreamReader& Bitstream, Header_t& OutHeader);
+	FAVResult ParseLoopFilterParams(FBitstreamReader& Bitstream, Header_t& OutHeader);
+	FAVResult ParseQuantizationParams(FBitstreamReader& Bitstream, Header_t& OutHeader);
 
 	AVCODECSCORE_API EInterLayerPrediction ScalabilityModeToInterLayerPredMode(EScalabilityMode ScalabilityMode);
 

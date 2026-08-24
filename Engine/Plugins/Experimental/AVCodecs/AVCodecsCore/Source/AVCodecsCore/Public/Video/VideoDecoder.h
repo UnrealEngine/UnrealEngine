@@ -16,6 +16,18 @@ struct FVideoDecoderConfig : public FVideoConfig
 public:
 	FVideoDecoderConfig(EAVPreset Preset = EAVPreset::Default)
 		: FVideoConfig(Preset) {}
+
+	// Configs are owned polymorphically, so the derived destructors have to run or their parsed parameter sets leak.
+	virtual ~FVideoDecoderConfig() = default;
+
+	/**
+	 * Read the quantization parameter of the frame carried by Packet out of its bitstream.
+	 * Sourced from the bitstream rather than the decoder so it behaves the same on hardware decoders, which cannot report a quantizer.
+	 * @param Packet The packet to read. Parameter sets come from this config, so packets must be passed in decode order.
+	 * @return The frame's QP, or unset if this codec cannot determine one.
+	 *         Treat unset as "no measurement" rather than substituting a value, which would skew any average.
+	 */
+	virtual TOptional<uint8> ParseQP(FVideoPacket const& Packet) { return {}; }
 };
 
 /**

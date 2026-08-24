@@ -24,6 +24,8 @@ struct FVideoDecoderConfigVP9 : public FVideoDecoderConfig
 	}
 
 	UE_API FAVResult Parse(FVideoPacket const& Packet, UE::AVCodecCore::VP9::Header_t& OutHeader);
+
+	UE_API virtual TOptional<uint8> ParseQP(FVideoPacket const& Packet) override;
 };
 
 DECLARE_TYPEID(FVideoDecoderConfigVP9, AVCODECSCORE_API);

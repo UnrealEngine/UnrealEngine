@@ -3,6 +3,9 @@
 #pragma once
 
 #include "Video/VideoDecoder.h"
+#include "Video/CodecUtils/CodecUtilsVP8.h"
+
+#define UE_API AVCODECSCORE_API
 
 /*
  * Configuration settings for VP8 decoders.
@@ -15,6 +18,12 @@ struct FVideoDecoderConfigVP8 : public FVideoDecoderConfig
 		: FVideoDecoderConfig(Preset)
 	{
 	}
+
+	UE_API FAVResult Parse(FVideoPacket const& Packet, UE::AVCodecCore::VP8::Header_t& OutHeader);
+
+	UE_API virtual TOptional<uint8> ParseQP(FVideoPacket const& Packet) override;
 };
 
 DECLARE_TYPEID(FVideoDecoderConfigVP8, AVCODECSCORE_API);
+
+#undef UE_API

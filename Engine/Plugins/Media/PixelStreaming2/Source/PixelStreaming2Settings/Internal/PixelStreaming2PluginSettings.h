@@ -334,6 +334,15 @@ public:
 	static UE_API TAutoConsoleVariable<bool> CVarEncoderDebugDumpFrame;
 	// End Encoder Settings
 
+	// Begin Decoder Settings
+	static UE_API TAutoConsoleVariable<bool> CVarDecoderParseQPFromBitstream;
+	UPROPERTY(config, EditAnywhere, Category = "DecoderSettings", meta = (
+		DisplayName = "Parse QP From Bitstream",
+		ToolTip = "Read the QP of each received frame out of its bitstream for accurate stats reporting at the cost of a partial header parse per frame. Default: true"
+		))
+	bool ParseQPFromBitstream = true;
+	// End Decoder Settings
+
 	// Begin WebRTC CVars
 	static UE_API TAutoConsoleVariable<int32> CVarWebRTCFps;
 	UPROPERTY(config, EditAnywhere, Category = "WebRtcSettings", meta = (
