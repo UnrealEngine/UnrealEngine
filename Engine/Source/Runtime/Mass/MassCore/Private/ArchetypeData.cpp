@@ -796,24 +796,31 @@ void FMassArchetypeData::RemoveEntityInternal(const int32 AbsoluteIndex)
 	}
 }
 
-FMassArchetypeData::FResolvedEntityRange FMassArchetypeData::TryResolveEntityRange(
-	const FMassArchetypeEntityCollection::FArchetypeEntityRange EntityRange, const ANSICHAR* CallerName)
+int32 FMassArchetypeData::TryResolveRangeLength(
+	const FMassArchetypeEntityCollection::FArchetypeEntityRange EntityRange, const ANSICHAR* CallerName) const
 {
 	if (!testableEnsureAlwaysMsgf(EntityRange.IsSet() && Chunks.IsValidIndex(EntityRange.ChunkIndex) && EntityRange.Length >= 0
 		, "%hs: expecting valid entity ranges", CallerName))
 	{
-		return FResolvedEntityRange();
+		return INDEX_NONE;
 	}
 
-	FMassArchetypeChunk& Chunk = Chunks[EntityRange.ChunkIndex];
+	const FMassArchetypeChunk& Chunk = Chunks[EntityRange.ChunkIndex];
 	const int32 RangeLength = CalculateRangeLength(EntityRange, Chunk);
 	if (RangeLength != 0 && !testableEnsureAlwaysMsgf(Chunk.IsValidSubChunk(EntityRange.SubchunkStart, RangeLength)
 		, "%hs: entity range extends past the chunk's current population, indicating a stale entity collection", CallerName))
 	{
-		return FResolvedEntityRange();
+		return INDEX_NONE;
 	}
 
-	return FResolvedEntityRange(Chunk, RangeLength);
+	return RangeLength;
+}
+
+FMassArchetypeData::FResolvedEntityRange FMassArchetypeData::TryResolveEntityRange(
+	const FMassArchetypeEntityCollection::FArchetypeEntityRange EntityRange, const ANSICHAR* CallerName)
+{
+	const int32 RangeLength = TryResolveRangeLength(EntityRange, CallerName);
+	return RangeLength != INDEX_NONE ? FResolvedEntityRange(Chunks[EntityRange.ChunkIndex], RangeLength) : FResolvedEntityRange();
 }
 
 void FMassArchetypeData::BatchDestroyEntityChunks(FMassArchetypeEntityCollection::FConstEntityRangeArrayView EntityRangeContainer, TArray<FMassEntityHandle>& OutEntitiesRemoved)
@@ -1280,9 +1287,7 @@ void FMassArchetypeData::ExecutionFunctionForChunk(FMassExecutionContext& RunCon
 	, const FMassArchetypeEntityCollection::FArchetypeEntityRange& EntityRange
 	, const FMassQueryExecutionFilter& Filter)
 {
-	FMassArchetypeChunk& Chunk = Chunks[EntityRange.ChunkIndex];
-	const int32 RangeLength = CalculateRangeLength(EntityRange, Chunk);
-
+	const int32 RangeLength = TryResolveRangeLength(EntityRange, __FUNCTION__);
 	if (RangeLength > 0)
 	{
 #if WITH_MASSENTITY_DEBUG
@@ -1688,24 +1693,27 @@ SIZE_T FMassArchetypeData::GetSparseElementsBookkeepingAllocatedSize() const
 
 void FMassArchetypeData::ExportEntityHandles(const TConstArrayView<FMassArchetypeEntityCollection::FArchetypeEntityRange> Ranges, TArray<FMassEntityHandle>& InOutHandles) const
 {
+	// resolve every range once up front so the reservation is exact and the append loop does no revalidation
+	TArray<int32, TInlineAllocator<32>> RangeLengths;
+	RangeLengths.Reserve(Ranges.Num());
 	int32 TotalEntities = 0;
 	for (const FMassArchetypeEntityCollection::FArchetypeEntityRange& Range : Ranges)
 	{
-		check(Chunks.IsValidIndex(Range.ChunkIndex));
-		TotalEntities += (Range.Length > 0) ? Range.Length : (Chunks[Range.ChunkIndex].GetNumInstances() - Range.SubchunkStart);
+		const int32 RangeLength = TryResolveRangeLength(Range, __FUNCTION__);
+		RangeLengths.Add(RangeLength);
+		TotalEntities += FMath::Max(0, RangeLength);
 	}
+	InOutHandles.Reserve(InOutHandles.Num() + TotalEntities);
 
-	int32 StartIndex = InOutHandles.Num();
-	InOutHandles.AddUninitialized(TotalEntities);
-
-	for (const FMassArchetypeEntityCollection::FArchetypeEntityRange& Range : Ranges)
+	for (int32 RangeIndex = 0; RangeIndex < Ranges.Num(); ++RangeIndex)
 	{
-		const FMassArchetypeChunk& Chunk = Chunks[Range.ChunkIndex];
-		const FMassEntityHandle* EntitiesArray = Chunk.GetEntityArray(EntityListOffsetWithinChunk);
-		const int32 RangeLength = CalculateRangeLength(Range, Chunk);
-		FMemory::Memcpy(&InOutHandles[StartIndex], &EntitiesArray[Range.SubchunkStart], RangeLength * sizeof(FMassEntityHandle));
-
-		StartIndex += RangeLength;
+		const int32 RangeLength = RangeLengths[RangeIndex];
+		if (RangeLength <= 0)
+		{
+			continue;
+		}
+		const FMassArchetypeEntityCollection::FArchetypeEntityRange& Range = Ranges[RangeIndex];
+		InOutHandles.Append(Chunks[Range.ChunkIndex].GetEntityArray(EntityListOffsetWithinChunk) + Range.SubchunkStart, RangeLength);
 	}
 }
 

@@ -10,6 +10,7 @@
 #include "Mass/ProcessingContext.h"
 #include "Algo/Compare.h"
 #include "Algo/RemoveIf.h"
+#include <atomic>
 
 #define LOCTEXT_NAMESPACE "MassTest"
 
@@ -648,32 +649,79 @@ IMPLEMENT_AI_INSTANT_TEST(FArchetypeEntityCollection_EmptyMiddleChunk_SparseAddR
 	, "System.Mass.Entity.ZeroLengthRanges.EmptyMiddleChunk.SparseAddRemove");
 
 /**
- * Drives a payload-consuming batch operation into an invalid range: destroying a trailing chunk's entities
- * removes the chunk itself, so a collection built beforehand keeps a range referring to a chunk index that
- * no longer exists. The batch must apply the ranges preceding the invalid one, then abort and report it.
+ * Regression guard rather than a reproduction, same as EmptyMiddleChunk_Destroy: the empty chunk's range
+ * resolves to zero entities, and emptying a chunk frees its RawMemory, so pre-guard the export formed
+ * nullptr + EntityListOffsetWithinChunk and memcpy'd zero bytes from it - UB that no build configuration
+ * would have caught. The guard pins the deliberate skip.
  */
-struct FArchetypeEntityCollection_StaleRange_PayloadAbort : FEntityTestBase
+struct FArchetypeEntityCollection_EmptyMiddleChunk_ExportHandles : FArchetypeEntityCollection_EmptyMiddleChunkTestBase
 {
 	virtual bool InstantTest() override
 	{
-		CA_ASSUME(EntityManager);
-		const FMassArchetypeHandle SourceArchetype = FloatsArchetype;
-		FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(SourceArchetype);
-		const int32 EntitiesPerChunk = ArchetypeData.GetNumEntitiesPerChunk();
-		const int32 EntityCount = 2 * EntitiesPerChunk;
-		TArray<FMassEntityHandle> Entities;
-		EntityManager->BatchCreateEntities(SourceArchetype, {}, EntityCount, Entities);
+		FMassArchetypeEntityCollection Collection;
+		if (!MakeGatherAllCollection(Collection))
+		{
+			return false;
+		}
 
-		FMassArchetypeEntityCollection Collection(SourceArchetype);
+		TArray<FMassEntityHandle> ExportedHandles;
+		AITEST_TRUE("The export reports it produced handles", Collection.ExportEntityHandles(ExportedHandles));
+		AITEST_TRUE("The empty chunk contributes nothing and the populated ones export in order"
+			, Algo::Compare(ExportedHandles, Entities));
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FArchetypeEntityCollection_EmptyMiddleChunk_ExportHandles
+	, "System.Mass.Entity.ZeroLengthRanges.EmptyMiddleChunk.ExportHandles");
+
+/**
+ * Shared setup for the StaleRange tests: fills two chunks and snapshots a whole-archetype collection, then
+ * destroys the trailing chunk's entities. An emptied trailing chunk is removed from the archetype, so the
+ * snapshot is left with a range referring to a chunk index that no longer exists.
+ */
+struct FArchetypeEntityCollection_StaleRangeTestBase : FEntityTestBase
+{
+	FMassArchetypeHandle SourceArchetype;
+	TArray<FMassEntityHandle> Entities;
+	FMassArchetypeEntityCollection Collection;
+	int32 EntitiesPerChunk = 0;
+
+	virtual bool SetUp() override
+	{
+		if (FEntityTestBase::SetUp() == false)
+		{
+			return false;
+		}
+
+		CA_ASSUME(EntityManager);
+		SourceArchetype = FloatsArchetype;
+		FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(SourceArchetype);
+		EntitiesPerChunk = ArchetypeData.GetNumEntitiesPerChunk();
+		EntityManager->BatchCreateEntities(SourceArchetype, {}, 2 * EntitiesPerChunk, Entities);
+
+		Collection = FMassArchetypeEntityCollection(SourceArchetype);
 		AITEST_EQUAL("Whole-archetype collection covers both chunks", Collection.GetRanges().Num(), 2);
 
 		EntityManager->BatchDestroyEntities(MakeArrayView(Entities.GetData() + EntitiesPerChunk, EntitiesPerChunk));
+		Entities.SetNum(EntitiesPerChunk, EAllowShrinking::No);
 		AITEST_EQUAL("Emptied trailing chunk got trimmed", ArchetypeData.GetChunkCount(), 1);
+		return true;
+	}
+};
 
+/**
+ * Drives a payload-consuming batch operation into the stale range. The batch must apply the ranges preceding
+ * the invalid one, then abort and report it.
+ */
+struct FArchetypeEntityCollection_StaleRange_PayloadAbort : FArchetypeEntityCollection_StaleRangeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(SourceArchetype);
 		const UScriptStruct* SparseType = FTestFragment_SparseInt::StaticStruct();
 		constexpr int32 PayloadValue = 7;
 		TArray<FTestFragment_SparseInt> Payload;
-		Payload.Init(FTestFragment_SparseInt(PayloadValue), EntityCount);
+		Payload.Init(FTestFragment_SparseInt(PayloadValue), 2 * EntitiesPerChunk);
 
 		UE::Mass::Test::FInProgressTestScope TestScope;
 		const bool bApplied = ArchetypeData.BatchAddSparseElementToEntities(Collection, SparseType, FStructArrayView(Payload));
@@ -684,6 +732,65 @@ struct FArchetypeEntityCollection_StaleRange_PayloadAbort : FEntityTestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FArchetypeEntityCollection_StaleRange_PayloadAbort, "System.Mass.Entity.ZeroLengthRanges.StaleRange.PayloadAbort");
+
+/**
+ * Covers ExportEntityHandles' rejection of a stale range, which resolves to INDEX_NONE rather than to a
+ * length spanning a chunk that is gone.
+ * Goes at the archetype directly because FMassArchetypeEntityCollection::ExportEntityHandles gates on
+ * IsUpToDate() first, and every removal path bumps EntityOrderVersion, so a stale range implies that gate
+ * fails: in a test scope it early-returns before the guard is reached, and outside one it is a check() that
+ * takes the process down. The guard's live audience is Shipping, where DO_CHECK strips that gate and the
+ * range would otherwise be read out of bounds.
+ */
+struct FArchetypeEntityCollection_StaleRange_ExportHandles : FArchetypeEntityCollection_StaleRangeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		const FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(SourceArchetype);
+
+		TArray<FMassEntityHandle> ExportedHandles;
+		{
+			MASS_SCOPED_ENSURE_TEST(TEXT("expecting valid entity ranges"), 1);
+			ArchetypeData.ExportEntityHandles(Collection.GetRanges(), ExportedHandles);
+		}
+
+		AITEST_TRUE("The surviving chunk's range still exported, the stale one contributed nothing"
+			, Algo::Compare(ExportedHandles, Entities));
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FArchetypeEntityCollection_StaleRange_ExportHandles, "System.Mass.Entity.ZeroLengthRanges.StaleRange.ExportHandles");
+
+/**
+ * Covers the stale-range guard in ExecutionFunctionForChunk, which is the per-range entry point the parallel
+ * path uses; ParallelExecutionFlags::Force keeps the call off the serial fallback. Before the guard the stale
+ * range indexed Chunks directly.
+ */
+struct FArchetypeEntityCollection_StaleRange_ParallelExecute : FArchetypeEntityCollection_StaleRangeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		FMassEntityQuery Query(EntityManager);
+		Query.AddRequirement<FTestFragment_Float>(EMassFragmentAccess::ReadOnly);
+
+		std::atomic<int32> ProcessedEntitiesCount = 0;
+		FMassExecutionContext Context = EntityManager->CreateExecutionContext(/*DeltaSeconds=*/0.f);
+		// lvalue on purpose: the rvalue overload asserts the collection is up to date, which is exactly what it is not
+		Context.SetEntityCollection(Collection);
+
+		{
+			MASS_SCOPED_ENSURE_TEST(TEXT("expecting valid entity ranges"), 1);
+			Query.ParallelForEachEntityChunk(Context, [&ProcessedEntitiesCount](FMassExecutionContext& Context)
+				{
+					ProcessedEntitiesCount += Context.GetNumEntities();
+				}, FMassEntityQuery::EParallelExecutionFlags::Force);
+		}
+
+		AITEST_EQUAL("Only the surviving chunk's entities got processed", ProcessedEntitiesCount.load(), EntitiesPerChunk);
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FArchetypeEntityCollection_StaleRange_ParallelExecute, "System.Mass.Entity.ZeroLengthRanges.StaleRange.ParallelExecute");
 
 struct FArchetypeEntityCollection_ExportHandles_Created : FEntityTestBase
 {

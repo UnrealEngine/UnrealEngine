@@ -845,7 +845,7 @@ public:
 	/** Sum of FChunkSparseElements::GetAllocatedSize across all chunks; subset of GetAllocatedSize. */
 	SIZE_T GetSparseElementsBookkeepingAllocatedSize() const;
 
-	void ExportEntityHandles(const TConstArrayView<FMassArchetypeEntityCollection::FArchetypeEntityRange> Ranges, TArray<FMassEntityHandle>& InOutHandles) const;
+	UE_API void ExportEntityHandles(const TConstArrayView<FMassArchetypeEntityCollection::FArchetypeEntityRange> Ranges, TArray<FMassEntityHandle>& InOutHandles) const;
 
 	void ExportEntityHandles(TArray<FMassEntityHandle>& InOutHandles) const;
 
@@ -1144,11 +1144,23 @@ protected:
 	 * end of the chunk" encoding (see CalculateRangeLength).
 	 * Invalid ranges - nonexistent chunk, entities past the chunk's current population (stale entity
 	 * collection), or otherwise malformed - are reported via CallerName on every occurrence (no throttling)
-	 * and come back invalid; callers must not process them.
-	 * A range resolving to no entities comes back empty, and an empty chunk's entity array may not be
+	 * and resolve to INDEX_NONE; callers must not process them.
+	 * A resolved length of 0 means no entities, in which case the chunk's entity array may not be
 	 * allocated at all - do not access it.
+	 * @param EntityRange the range to validate and resolve
+	 * @param CallerName the name reported by the ensure messages when the range is rejected
+	 * @return the resolved entity count, or INDEX_NONE for rejected ranges
+	 */
+	int32 TryResolveRangeLength(const FMassArchetypeEntityCollection::FArchetypeEntityRange EntityRange
+		, const ANSICHAR* CallerName) const;
+
+	/**
+	 * TryResolveRangeLength paired with the range's chunk.
 	 * The resolved chunk is invalidated by any chunk add or remove.
 	 * Acquires no ChunkIterationDetector scope; that is the caller's responsibility.
+	 * @param EntityRange the range to validate and resolve
+	 * @param CallerName the name reported by the ensure messages when the range is rejected
+	 * @return the resolved chunk and entity count; invalid (IsValid() == false) for rejected ranges
 	 */
 	FResolvedEntityRange TryResolveEntityRange(const FMassArchetypeEntityCollection::FArchetypeEntityRange EntityRange
 		, const ANSICHAR* CallerName);
