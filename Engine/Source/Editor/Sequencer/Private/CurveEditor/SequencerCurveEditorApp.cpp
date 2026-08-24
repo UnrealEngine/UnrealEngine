@@ -45,6 +45,7 @@ static TSharedRef<FCurveEditor> MakeCurveEditor(const TSharedRef<FSequencer>& In
 	check(SequencerSettings);
 	
 	FCurveEditorInitParams CurveEditorInitParams;
+	CurveEditorInitParams.HostIdentifier = FCurveEditorExtension::CurveEditorHostIdentifier;
 	CurveEditorInitParams.AdditionalEditorExtensions = { MakeShared<FSequencerCurveEditorToolbarExtender>(InSequencer.ToWeakPtr()) };
 	CurveEditorInitParams.ZoomScalingAttr.BindLambda([SequencerSettings]
 	{

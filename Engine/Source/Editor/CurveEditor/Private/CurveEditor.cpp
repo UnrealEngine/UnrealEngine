@@ -118,6 +118,8 @@ void FCurveEditor::InitCurveEditor(const FCurveEditorInitParams& InInitParams)
 	Selection = FCurveEditorSelection(SharedThis(this));
 	ZoomScalingAttr = InInitParams.ZoomScalingAttr;
 	ResolveCurveModelDelegate = InInitParams.ResolveCurveModelDelegate;
+	// Set before the extensions below are created: they are allowed to read it while they build themselves.
+	HostIdentifier = InInitParams.HostIdentifier;
 
 	// Editor Extensions can be registered in the Curve Editor module. To allow users to derive from FCurveEditor
 	// we have to manually reach out to the module and get a list of extensions to create an instance of them.

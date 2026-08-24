@@ -3,6 +3,7 @@
 #include "ControlRigTweenModels.h"
 
 #include "ControlRigTweenModel.h"
+#include "Math/Abstraction/TweenModelRegistry.h"
 #include "Math/Abstraction/TweenRangeTemplates.h"
 #include "Math/Models/CurveBufferTweenModel.h"
 #include "Math/Models/CurveKeyOffsetTweenModel.h"
@@ -41,7 +42,7 @@ static TArray<TweeningUtilsEditor::FTweenModelUIEntry> MakeTweenModels(
 			);
 		Result.Emplace(MoveTemp(TweenModel), FTweenModelDisplayInfo(TBlendFunction));
 	};
-	static_assert(static_cast<int32>(EBlendFunction::Num) == 14, "You probably want to add the new tween function here.");
+	static_assert(static_cast<int32>(EBlendFunction::Num) == 15, "You probably want to add the new tween function here.");
 
 	// Could use TweeningUtilsEditor::ForEachCurveTweenable, but the functions are supposed to be listed in this specific order.
 	AddCurveTweenable.template operator()<EBlendFunction::BlendNeighbor>();
@@ -86,6 +87,9 @@ static TArray<TweeningUtilsEditor::FTweenModelUIEntry> MakeTweenModels(
 			),
 		FTweenModelDisplayInfo(EBlendFunction::BlendToBuffer)
 	);
+	// Tween functions contributed by other modules, e.g. Blend To Mirror. Registered from FControlRigEditorModule so
+	// that the Curve Editor's toolbar lists them too - see FTweenModelRegistry.
+	FTweenModelRegistry::Get().AppendRegisteredModels(GetControlRigTweenToolbarHostId(), CurveEditorAttr, Result);
 
 	return Result;
 }

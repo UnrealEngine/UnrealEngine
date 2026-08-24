@@ -51,6 +51,9 @@ enum class EBlendFunction : uint8
 	ScaleFromNeighborLeft,
 	ScaleFromNeighborRight,
 
+	// Blends Control Rig controls toward their mirrored pose (Control Rig only - the generic curve editor has no rig to mirror).
+	BlendToMirror,
+
 	// Steps for adding a new function:
 	// 1. Add the function to KeyBlendingFunctions.h (consider splitting implementation to KeyBlendingFunctions_[YourFunc].cpp).
 	// 2. Extend this enum
@@ -107,7 +110,7 @@ enum class ETweenTangentFlattenSide : uint8
 constexpr ETweenTangentFlattenSide GetTangentFlattenSideForBlendFunction(EBlendFunction InFunction)
 {
 	static_assert(
-		static_cast<int32>(EBlendFunction::Num) == 14,
+		static_cast<int32>(EBlendFunction::Num) == 15,
 		"Decide which neighbor the newly added blend function should flatten tangents toward."
 		);
 

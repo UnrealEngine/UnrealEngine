@@ -24,6 +24,11 @@
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
 #include "Sequencer/MovieSceneControlRigSectionDetailsCustomization.h"
 #include "EditMode/ControlRigEditModeCommands.h"
+#include "EditMode/Tween/ControlRigMirrorTweenModel.h"
+#include "EditMode/Tween/ControlRigTweenModels.h"
+#include "Math/Abstraction/TweenModelRegistry.h"
+#include "Math/Models/TransactionalTweenModelProxy.h"
+#include "MVVM/CurveEditorExtension.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "ToolMenus.h"
 #include "ContentBrowserMenuContexts.h"
@@ -146,6 +151,30 @@ void FControlRigEditorModule::StartupModule()
 	FRigDependencyGraphCommands::Register();
 	FControlRigConstraintsCommands::Register();
 	FControlRigEditorStyle::Get();
+
+	// Blend To Mirror needs a Control Rig, so it cannot be listed by CurveEditorTools directly. Registering it here puts
+	// it in Control Rig's own tween toolbar and in the Level Sequence curve editor's, without either having to know the
+	// other's module.
+	UE::TweeningUtilsEditor::FTweenModelRegistry::Get().RegisterModel(
+		GetBlendToMirrorTweenModelId(), UE::TweeningUtilsEditor::EBlendFunction::BlendToMirror,
+		UE::TweeningUtilsEditor::FCreateTweenModelDelegate::CreateLambda(
+			[](FName InHostIdentifier, const TAttribute<TWeakPtr<FCurveEditor>>& InCurveEditorAttr)
+				-> TUniquePtr<UE::TweeningUtilsEditor::FTweenModel>
+			{
+				// The curve editor toolbar is built for every curve editor there is. Only the one Sequencer owns can
+				// ever show Control Rig curves; Niagara's and the curve asset editor's have no rig to mirror.
+				const bool bHasControlRigs = InHostIdentifier == UE::ControlRigEditor::GetControlRigTweenToolbarHostId()
+					|| InHostIdentifier == UE::Sequencer::FCurveEditorExtension::CurveEditorHostIdentifier;
+				if (!bHasControlRigs)
+				{
+					return nullptr;
+				}
+
+				// Blend To Mirror blends toward the tangents the mirror produced, so it takes the transaction proxy but
+				// not the tangent flattening one, which would fight it.
+				return MakeUnique<UE::TweeningUtilsEditor::TTransactionalTweenModelProxy<FControlRigMirrorTweenModel>>(InCurveEditorAttr);
+			})
+		);
 
 	EdGraphPanelPinFactory = MakeShared<FControlRigGraphPanelPinFactory>();
 	FEdGraphUtilities::RegisterVisualPinFactory(EdGraphPanelPinFactory);
@@ -382,6 +411,8 @@ void FControlRigEditorModule::StartupModule()
 
 void FControlRigEditorModule::ShutdownModule()
 {
+	UE::TweeningUtilsEditor::FTweenModelRegistry::Get().UnregisterModel(UE::ControlRigEditor::GetBlendToMirrorTweenModelId());
+
 	UE::ControlRig::SimpleView::FSequencerSimpleViewExtension::Unregister();
 
 	if (ICurveEditorModule* CurveEditorModule = FModuleManager::GetModulePtr<ICurveEditorModule>("CurveEditor"))
