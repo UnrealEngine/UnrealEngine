@@ -401,9 +401,8 @@ void FSplineMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 	}
 
 	RayTracingInstance.Geometry = &Geometry;
-	// scene proxies live for the duration of Render(), making array views below safe
-	const FMatrix& ThisLocalToWorld = GetLocalToWorld();
-	RayTracingInstance.InstanceTransformsView = MakeArrayView(&ThisLocalToWorld, 1);
+	RayTracingInstance.NumTransforms = 1;
+	// scene proxies live for the duration of Render(), so referencing it with an array view here is safe
 	RayTracingInstance.MaterialsView = MakeArrayView(CachedRayTracingMaterials);
 
 	const bool bAlwaysUpdate = bAnyMaterialHasWorldPositionOffset || (CVarRayTracingSplineMeshesForceUpdate.GetValueOnRenderThread() != 0);

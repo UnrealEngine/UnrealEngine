@@ -632,7 +632,16 @@ void FGeometryCollectionSceneProxyBase::GetDynamicRayTracingInstances(FRayTracin
 
 		FRayTracingInstance RayTracingInstance;
 		RayTracingInstance.Geometry = &RayTracingGeometry;
-		RayTracingInstance.InstanceTransforms.Emplace(LocalToWorld);
+		if (bIsNanite)
+		{
+			// can't use GPUScene for combined BLAS here since Nanite GC proxy stores bone transforms in GPUScene instance data
+			// (see UpdateInstanceSceneDataBuffers)
+			RayTracingInstance.InstanceTransforms.Emplace(LocalToWorld);
+		}
+		else
+		{
+			RayTracingInstance.NumTransforms = 1;
+		}
 		RayTracingInstance.MaterialsView = CollectorMeshBatches;
 
 		const bool bAlwaysUpdate = bAnyMaterialHasWorldPositionOffset || (CVarRayTracingGeometryCollectionForceUpdate.GetValueOnRenderThread() != 0);

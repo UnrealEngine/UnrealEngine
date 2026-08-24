@@ -3206,7 +3206,7 @@ void FLandscapeComponentSceneProxy::GetDynamicRayTracingInstances(FRayTracingIns
 
 						FRayTracingInstance RayTracingInstance;
 						RayTracingInstance.Geometry = &SectionRayTracingState.Geometry;
-						RayTracingInstance.InstanceTransforms.Add(GetLocalToWorld());
+						RayTracingInstance.NumTransforms = 1;
 						RayTracingInstance.MaterialsView = CollectorMeshBatches;
 
 						bool bIsEvicted = SectionRayTracingState.Geometry.IsEvicted();
