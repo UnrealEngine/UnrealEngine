@@ -5523,6 +5523,12 @@ namespace UnrealBuildTool
 					continue;
 				}
 
+				// A test plugin's modules never compile into shipping, whether or not each module denies it
+				if (Plugin.Descriptor.bTestPlugin && Configuration == UnrealTargetConfiguration.Shipping)
+				{
+					continue;
+				}
+
 				// Add all the modules
 				foreach (ModuleDescriptor ModuleDescriptor in Plugin.Descriptor.Modules)
 				{
@@ -6389,11 +6395,21 @@ namespace UnrealBuildTool
 				{
 					// Look to see if the target disable any modules from this plugin
 					Rules.DisablePluginModules.TryGetValue(Info.Name, out IEnumerable<string>? DisabledPluginModules);
+
+					// A test plugin's modules never compile into shipping, whether or not each module denies it
+					bool bIsTestPluginInShipping = Info.Descriptor.bTestPlugin && Configuration == UnrealTargetConfiguration.Shipping;
+
 					foreach (ModuleDescriptor ModuleInfo in Info.Descriptor.Modules)
 					{
 						if (DisabledPluginModules != null && DisabledPluginModules.Contains(ModuleInfo.Name, StringComparer.OrdinalIgnoreCase))
 						{
 							Logger.LogTrace("Disabling plugin module '{ModuleName}' from plugin '{PluginName}' (Rules.DisablePluginModules)", ModuleInfo.Name, Info.Name);
+							continue;
+						}
+
+						if (bIsTestPluginInShipping)
+						{
+							Logger.LogTrace("Disabling plugin module '{ModuleName}' from test plugin '{PluginName}' ({Configuration})", ModuleInfo.Name, Info.Name, Configuration);
 							continue;
 						}
 
