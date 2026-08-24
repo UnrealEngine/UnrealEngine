@@ -2123,6 +2123,10 @@ namespace Gauntlet
 						{
 							Log.Info("Skipping install due to SkipInstall");
 						}
+						else if (AppConfig.Build == null)
+						{
+							Log.Info("Skipping install for {0}, no build was found for this role.", Role);
+						}
 						else
 						{
 							// Telemetry
@@ -2155,7 +2159,7 @@ namespace Gauntlet
                         }
                     }
 
-					if (RolesToConfigs[Role].Build.SupportsAdditionalFileCopy)
+					if (RolesToConfigs[Role].Build != null && RolesToConfigs[Role].Build.SupportsAdditionalFileCopy)
 					{
 						Device.CopyAdditionalFiles(RolesToConfigs[Role].FilesToCopy);
 					}
@@ -2223,18 +2227,22 @@ namespace Gauntlet
 					continue;
 				}
 
-				// DeferredLaunch roles don't immediately execute a process.
-				// We cache deferred roles so users can launch the process at the desired time.
-				else if (Role.DeferredLaunch)
-				{
-					UnrealSessionInstance.RoleInstance DeferredRoleInstance = new(Role, null);
-					RoleInstances.Add(DeferredRoleInstance);
-					DeferredRolesToInstalls.Add(DeferredRoleInstance, Install);
-					continue;
-				}
-
 				try
 				{
+					if (Install == null)
+					{
+						throw new AutomationException("No install was created for role {0} on {1}, so there is nothing to launch.", Role, RolesToDevices[Role].Name);
+					}
+
+					// DeferredLaunch roles don't immediately execute a process. We cache deferred roles so users can launch the process at the desired time.
+					if (Role.DeferredLaunch)
+					{
+						UnrealSessionInstance.RoleInstance DeferredRoleInstance = new(Role, null);
+						RoleInstances.Add(DeferredRoleInstance);
+						DeferredRolesToInstalls.Add(DeferredRoleInstance, Install);
+						continue;
+					}
+
 					Log.Info("Launching {Install} on {DeviceName}", Install, RolesToDevices[Role].Name);
 					IAppInstance AppInstance = Install.Run();
 

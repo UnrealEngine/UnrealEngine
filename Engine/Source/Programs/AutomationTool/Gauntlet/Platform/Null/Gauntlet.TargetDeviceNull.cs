@@ -181,7 +181,7 @@ namespace Gauntlet
 
 		public IAppInstall CreateAppInstall(UnrealAppConfig AppConfig)
 		{
-			return null;
+			return new NullAppInstall(AppConfig.Name, this, AppConfig.CommandLine);
 		}
 
 		public void CopyAdditionalFiles(IEnumerable<UnrealFileToCopy> FilesToCopy)
