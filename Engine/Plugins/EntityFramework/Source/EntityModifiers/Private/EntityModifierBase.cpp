@@ -17,7 +17,7 @@
 #include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
 #include "UObject/UObjectIterator.h"
-#include "Verse.h"
+#include "Verse.Verse.gen.h"
 
 namespace UE::EntityModifiers::Private
 {

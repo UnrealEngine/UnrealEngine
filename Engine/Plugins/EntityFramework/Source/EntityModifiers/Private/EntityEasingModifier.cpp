@@ -20,7 +20,7 @@
 #include "Mass/MassUtils.h"
 #include "Net/Core/PushModel/PushModel.h"
 #include "UObject/UObjectIterator.h"
-#include "Verse.h"
+#include "Verse.Verse.gen.h"
 #include "VerseEvent.h"
 #include "Mass/EntityTimerFragment.h"
 #include "SpatialMath/Rotation.h"

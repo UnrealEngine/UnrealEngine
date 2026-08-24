@@ -5,35 +5,31 @@
 #include "Containers/Map.h"
 #include "Templates/NonNullPointer.h"
 #include "VerseString.h"
-#include "VerseMessage.generated.h"
+
+#include "Verse.message.gen.h"
+#include "Verse.locale.gen.h"
 
 namespace verse
 {
-class localizable_value;
+	class localizable_value;
 
-USTRUCT(Verse = (name = "locale", module = "Verse"))
-struct locale
-{
-	GENERATED_BODY()
-};
+	class message : public UObject
+	{
+		MESSAGE_BODY()
 
-UCLASS(MinimalAPI, Verse = (name = "message", module = "Verse"))
-class message : public UObject
-{
-	GENERATED_BODY()
+	public:
+		VERSE_API message();
 
-public:
-	VERSE_API message();
+		// Verse API
+		TVal<verse::string> Key;
+		TVal<verse::string> DefaultText;
+		TVal<TMap<verse::string, TNonNullPtr<verse::localizable_value>>> Substitutions;
 
-	UPROPERTY()
-	TVal<verse::string> Key;
+		virtual bool IsSupportedForNetworking() const override { return true; }
+	};
 
-	UPROPERTY()
-	TVal<verse::string> DefaultText;
-
-	UPROPERTY()
-	TVal<TMap<verse::string, TNonNullPtr<verse::localizable_value>>> Substitutions;
-
-	virtual bool IsSupportedForNetworking() const override { return true; }
-};
+	struct locale
+	{
+		LOCALE_BODY()
+	};
 }

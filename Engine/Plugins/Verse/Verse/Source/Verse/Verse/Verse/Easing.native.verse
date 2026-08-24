@@ -8,7 +8,6 @@ Easing<public> := module:
     CubicBezierInterpInternal<internal><native>(Value:float, X1:float, Y1:float, X2:float, Y2:float)<reads>:float
     
     # Additional manual capture class as BPVM does not support local functions
-    @cpp_name("verse::cubic_bezier_capture_internal")
     cubic_bezier_capture_internal<internal><native> := class<internal>:
         X1<internal><native>:float
         Y1<internal><native>:float

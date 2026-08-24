@@ -3,8 +3,7 @@
 #include "test_vni.h"
 
 #include "AutoRTFM.h"
-#include "ClassVarAccessor.h"
-#include "Verse.h"
+#include "Verse.Verse.gen.h"
 #include "VerseTestScriptCmd.NativeNestedTupleParameters.gen.h"
 #include "VerseTestScriptCmd.NativeNestedTupleParameters.gen.ipp"
 #include "VerseTestScriptCmd.SOL8380_class_direct.gen.ipp"

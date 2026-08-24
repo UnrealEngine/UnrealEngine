@@ -2,22 +2,9 @@
 
 #pragma once
 
+// IWYU pragma: begin_exports
+
 #include "CoreMinimal.h"
-#include "Subscribable.h"
-#include "Listenable.generated.h"
+#include "Verse.listenable.gen.h"
 
-namespace verse
-{
-
-UINTERFACE(Verse = (name = "listenable", module = "Verse"))
-class Ulistenable : public UInterface VINTERFACES(verse::Isubscribable)
-{
-	GENERATED_BODY()
-};
-
-class Ilistenable : public IInterface
-{
-	GENERATED_BODY()
-};
-
-}
+// IWYU pragma: end_exports
