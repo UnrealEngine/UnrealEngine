@@ -97,26 +97,39 @@ namespace UnrealConversionUtils
 		 * Initializes the skin vertex buffers object provided with the data found on the mutable buffers
 		 * @param OutVertexWeightBuffer - The Unreal's vertex buffers container to be updated with the mutable data.
 		 * @param NumVertices - The amount of vertices on the buffer
-		 * @param NumBones - The amount of bones to use to init the skin weights buffer
 		 * @param NumBoneInfluences - The amount of bone influences on the buffer
 		 * @param bNeedCPUAccess - Determines if CPU access is required
 		 * @param InMutableData - Mutable data buffer
+		 * @param BoneIndexSizeSource - Source BoneIndex type size in bytes
+		 * @param BoneWeightSizeSource - Source BoneWeight type size in bytes
+		 * @param bIsStreaming - Init SkinWeights from streaming request	
 		 */
 		void FSkinWeightVertexBuffer_InitWithMutableData(
 			FSkinWeightVertexBuffer& OutVertexWeightBuffer,
 			const int32 NumVertices,
-			const int32 NumBones,
 			const int32 NumBoneInfluences,
 			const bool bNeedCPUAccess,
 			const void* InMutableData,
-			const uint32 MutableDataSize)
+			const int32 BoneIndexSizeSource,
+			const int32 BoneWeightSizeSource,
+			const bool bIsStreaming)
 		{
 			MUTABLE_CPUPROFILER_SCOPE(InitSkinWeightVertexBuffer);
 
 			OutVertexWeightBuffer.SetNeedsCPUAccess(bNeedCPUAccess);
 
+			check(BoneIndexSizeSource == 1 || BoneIndexSizeSource == 2);
+			check(BoneWeightSizeSource == 1 || BoneWeightSizeSource == 2);
+
 			FSkinWeightDataVertexBuffer* VertexBuffer = OutVertexWeightBuffer.GetDataVertexBuffer();
-			VertexBuffer->SetMaxBoneInfluences(NumBoneInfluences);
+
+			if (!bIsStreaming) // Changing formats or MaxBoneInfluences when streaming mesh LODs will result in corrupted cached data, artifacts and potential GPU crashes.
+			{
+				OutVertexWeightBuffer.SetUse16BitBoneIndex(BoneIndexSizeSource == sizeof(uint16));
+				OutVertexWeightBuffer.SetUse16BitBoneWeight(BoneWeightSizeSource == sizeof(uint16));
+			
+				VertexBuffer->SetMetaData(NumVertices, NumBoneInfluences, VertexBuffer->Use16BitBoneIndex(), VertexBuffer->Use16BitBoneWeight());
+			}
 
 			if (!NumVertices)
 			{
@@ -129,77 +142,119 @@ namespace UnrealConversionUtils
 
 			if (!bIsVariableBonesPerVertex)
 			{
-				if (MaxBoneInfluences == NumBoneInfluences)
-				{
-					VertexBuffer->Init(NumBones, NumVertices);
-					uint32 OutVertexWeightBufferSize = VertexBuffer->GetVertexDataSize();
-					ensure(MutableDataSize == OutVertexWeightBufferSize);
-					void* Data = VertexBuffer->GetWeightData();
-					FMemory::Memcpy(Data, InMutableData, OutVertexWeightBufferSize);
-				}
-				else if (NumBones > 0)
-				{
-					// We need to expand it with blank data interleaved
-					uint32 MutableVertexDataSize = MutableDataSize / NumVertices;
-					uint32 FinalVertexDataSize = (MutableDataSize / NumBones) * MaxBoneInfluences;
-					VertexBuffer->Init(NumVertices * MaxBoneInfluences, NumVertices);
-					uint32 OutVertexWeightBufferSize = VertexBuffer->GetVertexDataSize();
-					ensure(FinalVertexDataSize * NumVertices == OutVertexWeightBufferSize);
+				VertexBuffer->Init(MaxBoneInfluences * NumVertices, NumVertices);
 
-					int32 BoneIndexSize = OutVertexWeightBuffer.GetBoneIndexByteSize();
-					int32 WeightSize = OutVertexWeightBuffer.GetBoneWeightByteSize();
 
-					const uint8* MutableData = reinterpret_cast<const uint8*>(InMutableData);
-					uint8* Data = VertexBuffer->GetWeightData();
-					FMemory::Memzero(Data, OutVertexWeightBufferSize);
-					for (int32 V = 0; V < NumVertices; ++V)
+				const int32 BoneIndexSize = OutVertexWeightBuffer.GetBoneIndexByteSize();
+				const int32 BoneWeightSize = OutVertexWeightBuffer.GetBoneWeightByteSize();
+
+				const int32 BoneIndicesStride = BoneIndexSize * MaxBoneInfluences;
+				const int32 BoneWeightsStride = BoneWeightSize * MaxBoneInfluences;
+				const int32 DestDataStride = BoneIndicesStride + BoneWeightsStride;
+
+				const int32 SourceBoneIndicesStride = BoneIndexSizeSource * NumBoneInfluences;
+				const int32 SourceBoneWeightsStride = BoneWeightSizeSource * NumBoneInfluences;
+				const int32 SourceDataStride = SourceBoneIndicesStride + SourceBoneWeightsStride;
+				
+				const int32 NumBoneInfluencesToCopy = FMath::Min(MaxBoneInfluences, NumBoneInfluences); // SetMaxBoneInfluences might truncate MaxBoneInfluences due to project settings. 
+
+				uint8* DestData = VertexBuffer->GetWeightData();
+				const uint8* SourceData = reinterpret_cast<const uint8*>(InMutableData);
+
+				if (BoneIndexSize == BoneIndexSizeSource &&
+					BoneWeightSize == BoneWeightSizeSource)
+				{
+					if (MaxBoneInfluences == NumBoneInfluences)
 					{
-						// Bone indices
-						FMemory::Memcpy(Data, MutableData, NumBoneInfluences * BoneIndexSize);
-						MutableData += NumBoneInfluences * BoneIndexSize;
-						Data += MaxBoneInfluences * BoneIndexSize;
+						uint32 OutVertexWeightBufferSize = VertexBuffer->GetVertexDataSize();
+						FMemory::Memcpy(DestData, SourceData, OutVertexWeightBufferSize);
+					}
+					else
+					{
+						FMemory::Memzero(DestData, DestDataStride * NumVertices);
+					
+						for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+						{
+							FMemory::Memcpy(DestData, SourceData, BoneIndexSizeSource * NumBoneInfluencesToCopy);
+							FMemory::Memcpy(DestData + BoneIndicesStride, SourceData + SourceBoneIndicesStride, BoneWeightSizeSource * NumBoneInfluencesToCopy);
 
-						// Weights
-						FMemory::Memcpy(Data, MutableData, NumBoneInfluences * WeightSize);
-						MutableData += NumBoneInfluences * WeightSize;
-						Data += MaxBoneInfluences * WeightSize;
+							DestData += DestDataStride;
+							SourceData += SourceDataStride;
+						}
+					}
+				}
+				else
+				{
+					FMemory::Memzero(DestData, DestDataStride * NumVertices);
+
+					for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
+					{
+						if (BoneIndexSize == BoneIndexSizeSource)
+						{
+							// Copy Indices
+							FMemory::Memcpy(DestData, SourceData, BoneIndexSizeSource * NumBoneInfluencesToCopy);
+						}
+						else
+						{
+							// Convert Indices to new format
+							for (int32 BoneIndex = 0; BoneIndex < NumBoneInfluencesToCopy; ++BoneIndex)
+							{
+								*(((uint16*)DestData) + BoneIndex) = *(SourceData + BoneIndex);
+							}
+						}
+
+						DestData += BoneIndicesStride;
+						SourceData += SourceBoneIndicesStride;
+
+						// Copy Weights
+						if (BoneWeightSize == BoneWeightSizeSource)
+						{
+							FMemory::Memcpy(DestData, SourceData, BoneWeightSizeSource * NumBoneInfluencesToCopy);
+						}
+						else
+						{
+							// Convert Weights to new format
+							for (int32 BoneIndex = 0; BoneIndex < NumBoneInfluencesToCopy; ++BoneIndex)
+							{
+								*(((uint16*)DestData) + BoneIndex) = (*(SourceData + BoneIndex) * 257);
+							}
+						}
+
+						DestData += BoneWeightsStride;
+						SourceData += SourceBoneWeightsStride;
 					}
 				}
 			}
 			else // TODO: Add engine API to optimize initialization when using UnlimitedBoneInfluences.
 			{
-				const int32 BoneIndexSize = OutVertexWeightBuffer.GetBoneIndexByteSize();
-				const int32 WeightSize = OutVertexWeightBuffer.GetBoneWeightByteSize();
-
 				TArray<FSkinWeightInfo> TempVertices;
 				TempVertices.SetNumZeroed(NumVertices);
 
 				const uint8* MutableData = reinterpret_cast<const uint8*>(InMutableData);
-
 				for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
 				{
 					FSkinWeightInfo& SkinWeightInfo = TempVertices[VertexIndex];
 
 					// Bone indices
-					if (BoneIndexSize == sizeof(FBoneIndexType))
+					if (BoneIndexSizeSource == sizeof(FBoneIndexType))
 					{
-						FMemory::Memcpy(&SkinWeightInfo.InfluenceBones[0], MutableData, NumBoneInfluences * BoneIndexSize);
-						MutableData += NumBoneInfluences * BoneIndexSize;
+						FMemory::Memcpy(&SkinWeightInfo.InfluenceBones[0], MutableData, NumBoneInfluences * BoneIndexSizeSource);
+						MutableData += NumBoneInfluences * BoneIndexSizeSource;
 					}
 					else
 					{
 						for (int32 InfluenceIndex = 0; InfluenceIndex < NumBoneInfluences; ++InfluenceIndex)
 						{
 							SkinWeightInfo.InfluenceBones[InfluenceIndex] = static_cast<FBoneIndexType>(*MutableData);
-							MutableData += BoneIndexSize;
+							MutableData += BoneIndexSizeSource;
 						}
 					}
 
 					// Weights
-					if (WeightSize == sizeof(uint16))
+					if (BoneWeightSizeSource == sizeof(uint16))
 					{
-						FMemory::Memcpy(&SkinWeightInfo.InfluenceWeights[0], MutableData, NumBoneInfluences * WeightSize);
-						MutableData += NumBoneInfluences * WeightSize;
+						FMemory::Memcpy(&SkinWeightInfo.InfluenceWeights[0], MutableData, NumBoneInfluences * BoneWeightSizeSource);
+						MutableData += NumBoneInfluences * BoneWeightSizeSource;
 					}
 					else
 					{
@@ -207,7 +262,7 @@ namespace UnrealConversionUtils
 						{
 							const uint16 SourceWeight = *MutableData;
 							SkinWeightInfo.InfluenceWeights[InfluenceIndex] = static_cast<uint16>((SourceWeight << 8) | SourceWeight);
-							MutableData += WeightSize;
+							MutableData += BoneWeightSizeSource;
 						}
 					}
 				}
@@ -442,12 +497,7 @@ namespace UnrealConversionUtils
 			LODResource.SkinWeightVertexBuffer.SetNeedsCPUAccess(bAllowCPUAccess);
 
 			FSkinWeightDataVertexBuffer* VertexBuffer = LODResource.SkinWeightVertexBuffer.GetDataVertexBuffer();
-
-			// NumBoneInfluences must be equal to MaxBoneInfluences. Set and then GetMaxBoneInfluences to know the number of bone influences to use (at least MAX_INFLUENCES_PER_STREAM).
-			VertexBuffer->SetMaxBoneInfluences(NumBoneInfluences);
-			NumBoneInfluences = VertexBuffer->GetMaxBoneInfluences();
 			
-			VertexBuffer->Init(NumBoneInfluences, DummyNumVertices);
 			VertexBuffer->SetMetaData(NumVertices, NumBoneInfluences, bUse16BitBoneIndex, bUse16BitBoneWeights);
 
 			if (VertexBuffer->GetVariableBonesPerVertex())
@@ -485,7 +535,8 @@ namespace UnrealConversionUtils
 	void CopyMutableVertexBuffers(
 		FSkeletalMeshLODRenderData& LODResource,
 		const UE::Mutable::Private::FMesh* MutableMesh,
-		const bool bAllowCPUAccess)
+		const bool bAllowCPUAccess,
+		const bool bIsStreaming)
 
 	{
 		MUTABLE_CPUPROFILER_SCOPE(CopyMutableVertexBuffers);
@@ -533,25 +584,16 @@ namespace UnrealConversionUtils
 				nullptr, nullptr, &BoneWeightFormat, nullptr, nullptr);
 		}
 
-		if (BoneIndexFormat == UE::Mutable::Private::EMeshBufferFormat::UInt16)
-		{
-			LODResource.SkinWeightVertexBuffer.SetUse16BitBoneIndex(true);
-		}
-
-		if (BoneWeightFormat == UE::Mutable::Private::EMeshBufferFormat::NUInt16)
-		{
-			LODResource.SkinWeightVertexBuffer.SetUse16BitBoneWeight(true);
-		}
-
 		// Init skin weight buffer
 		FSkinWeightVertexBuffer_InitWithMutableData(
 			LODResource.SkinWeightVertexBuffer,
 			NumVertices,
-			NumBoneInfluences * NumVertices,
 			NumBoneInfluences,
 			bAllowCPUAccess,
 			MutableMeshVertexBuffers.GetBufferData(BoneIndexBuffer),
-			MutableMeshVertexBuffers.GetBufferDataSize(BoneIndexBuffer)
+			GetMeshFormatData(BoneIndexFormat).SizeInBytes,
+			GetMeshFormatData(BoneWeightFormat).SizeInBytes,
+			bIsStreaming
 		);
 
 		// Optional buffers
@@ -603,13 +645,13 @@ namespace UnrealConversionUtils
 		if (MutableIndexCount == 0)
 		{
 			// Copy indices from an empty buffer
-			UE_LOGF(LogMutable, Error, "UCustomizableInstancePrivateData::BuildSkeletalMeshRenderData is converting an empty mesh.");
+			UE_LOGF(LogMutable, Error, "CopyMutableIndexBuffers is converting an empty mesh.");
 			return false;
 		}
 
 		if (InMutableMesh->GetIndexBuffers().IsDescriptor())
 		{
-			UE_LOGF(LogMutable, Error, "UCustomizableInstancePrivateData::BuildSkeletalMeshRenderData is converting a mesh descriptor.");
+			UE_LOGF(LogMutable, Error, "CopyMutableIndexBuffers is converting a mesh descriptor.");
 			return false;
 		}
 
@@ -626,9 +668,9 @@ namespace UnrealConversionUtils
 
 		// Don't assume the buffer is empty, otherwise we may add extra elements using Insert(). 
 		{
-			const int32 IndexCount = MutableIndexCount + 3*(int32)bAddCollapsedTriangle;
-			LODResource.MultiSizeIndexContainer.GetIndexBuffer()->Empty(IndexCount);
-			LODResource.MultiSizeIndexContainer.GetIndexBuffer()->Insert(0, IndexCount);
+			const int32 NumIndices = MutableIndexCount + 3*(int32)bAddCollapsedTriangle;
+			LODResource.MultiSizeIndexContainer.GetIndexBuffer()->Empty(NumIndices);
+			LODResource.MultiSizeIndexContainer.GetIndexBuffer()->Insert(0, NumIndices);
 		}
 
 		// The mutable mesh sizes its indices from its own vertex count, so it may be narrower than the buffer it is
@@ -639,18 +681,25 @@ namespace UnrealConversionUtils
 		{
 			FMemory::Memcpy(LODResource.MultiSizeIndexContainer.GetIndexBuffer()->GetPointerTo(0), DataPtr, MutableIndexCount * ElementSize);
 		}
-		else
+		else if (ElementSize == static_cast<int32>(sizeof(uint16))
+			&& DestElementSize == static_cast<int32>(sizeof(uint32)))
 		{
-			// Narrowing would silently corrupt the mesh. It must never be requested.
-			check(ElementSize == static_cast<int32>(sizeof(uint16)));
-			check(DestElementSize == static_cast<int32>(sizeof(uint32)));
-
 			const uint16* Src = reinterpret_cast<const uint16*>(DataPtr);
 			uint32* Dest = static_cast<uint32*>(LODResource.MultiSizeIndexContainer.GetIndexBuffer()->GetPointerTo(0));
 			for (int32 Index = 0; Index < MutableIndexCount; ++Index)
 			{
 				Dest[Index] = Src[Index];
 			}
+		}
+		else // Narrowing would silently corrupt the mesh. It must never be requested.
+		{
+			check(false);
+			return false;
+		}
+
+		if (bAddCollapsedTriangle)
+		{
+			FMemory::Memzero(LODResource.MultiSizeIndexContainer.GetIndexBuffer()->GetPointerTo(MutableIndexCount), 3 * DestElementSize);
 		}
 	
 		check(!RenderToMutableSectionIndexMap || RenderToMutableSectionIndexMap->Num() == LODResource.RenderSections.Num());
@@ -700,12 +749,17 @@ namespace UnrealConversionUtils
 			else
 			{
 				// Section.bDisabled = true; // UE-363228: Disabling sections after the mesh is generated produces visual artifacts.
-				Section.NumTriangles = 1; // UE-363228: Add collapsed triangle to avoid visual artifacts
+				
+				// Only report the section as modified if the values actually change. 
+				bOutMarkRenderStateDirty |= Section.NumTriangles != 1
+					|| Section.NumVertices != 0
+					|| Section.BaseIndex != MutableIndexCount
+					|| Section.BaseVertexIndex != 0;
+
+				Section.NumTriangles = 1;
 				Section.NumVertices = 0;
 				Section.BaseIndex = MutableIndexCount;
 				Section.BaseVertexIndex = 0;
-
-				bOutMarkRenderStateDirty = true;	
 			}
 		}
 		

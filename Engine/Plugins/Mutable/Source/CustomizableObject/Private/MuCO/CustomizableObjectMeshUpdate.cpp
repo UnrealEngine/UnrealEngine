@@ -67,6 +67,10 @@ void FCustomizableObjectMeshStreamIn::OnUpdateMeshFinished()
 		// Using TT_None ensure gets which could create a dead lock.
 		Tick(FSkeletalMeshUpdate::TT_None);
 	}
+	else // if IsCancelled
+	{
+		UpdateContext->LODs.Empty();
+	}
 }
 
 
@@ -359,8 +363,25 @@ void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context, bool&
 			RenderToMutableSectionIndexMap.Emplace(RenderToMutableSectionIndexMapStorage);
 		}
 
-		UnrealConversionUtils::CopyMutableVertexBuffers(LODResource, MutableMesh.Get(), bNeedsCPUAccess);
-		UnrealConversionUtils::CopyMutableIndexBuffers(LODResource, MutableMesh.Get(), bOutMarkRenderStateDirty, RenderToMutableSectionIndexMap);
+		UnrealConversionUtils::CopyMutableVertexBuffers(LODResource, MutableMesh.Get(), bNeedsCPUAccess, true);
+
+		bool bLODRenderSectionsModified = false;
+		if (!UnrealConversionUtils::CopyMutableIndexBuffers(LODResource, MutableMesh.Get(), bLODRenderSectionsModified, RenderToMutableSectionIndexMap))
+		{
+			Abort();
+			return;
+		}
+
+		if (bLODRenderSectionsModified)
+		{
+			check(LODIndexAbsolute >= 0 && LODIndexAbsolute < MAX_MESH_LOD_COUNT);
+			UpdateContext->MeshContext->AddPendingRenderStateDirtyLODs(1u << LODIndexAbsolute);
+		}
+
+		// Notify even if this request modified nothing: a previous request may have modified these sections and been
+		// cancelled before its notification reached the primitives.
+		bOutMarkRenderStateDirty |= UpdateContext->MeshContext->HasPendingRenderStateDirtyLODs();
+
 		UnrealConversionUtils::CopyMutableSkinWeightProfilesBuffers(LODResource, *const_cast<UCustomizableObjectSkeletalMesh*>(Mesh), LODIndexAbsolute, MutableMesh.Get());
 		UnrealConversionUtils::MorphTargetVertexInfoBuffers(LODResource, *Mesh, *MutableMesh.Get(), LODIndexAbsolute, bGenerateCPUMorphTargetsIfNeeded, RenderToMutableSectionIndexMap);
 		UnrealConversionUtils::ClothVertexBuffers(LODResource, *MutableMesh.Get(), RenderToMutableSectionIndexMap);
@@ -370,7 +391,7 @@ void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context, bool&
 	}
 
 	// Clear MeshUpdate data
-	UpdateContext = nullptr;
+	UpdateContext->LODs.Empty();
 }
 
 
@@ -393,9 +414,18 @@ void FCustomizableObjectMeshStreamIn::MarkRenderStateDirty(const FContext& Conte
 			IPrimitiveComponent* Component = const_cast<IPrimitiveComponent*>(ConstComponent);
 			Component->MarkRenderStateDirty();
 		}
+
+		// Only treat the notification as delivered if it actually reached the primitives. Recreating their render state
+		// is what re-reads the modified sections, and GetAssetComponents returns nothing when the simple streamable
+		// asset manager is enabled or the mesh is not registered for streaming.
+		if (!Components.IsEmpty())
+		{
+			UpdateContext->MeshContext->ClearPendingRenderStateDirtyLODs();
+		}
 	}
 	else
 	{
+		// Keep the pending LODs so that the next streaming request notifies the primitives.
 		Abort();
 	}
 	
