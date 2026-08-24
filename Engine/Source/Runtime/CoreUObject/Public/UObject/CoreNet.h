@@ -695,10 +695,8 @@ struct FNetDeltaSerializeInfo
 	/** Whether or not we support FFastArraySerializer::FastArrayDeltaSerialize_DeltaSerializeStructs */
 	bool bSupportsFastArrayDeltaStructSerialization = false;
 	
-#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
 	/** Whether or not FFastArraySerializer will call user provided client-side callbacks (e.g. PreReplicatedRemove()). */
 	bool bCallFastArrayClientCallbacks = true;
-#endif
 
 	/**
 	 * Whether or the connection is completely reliable.

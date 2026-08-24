@@ -1594,9 +1594,7 @@ void UProxyNetDriver::DisableActorLogicAndGameCode()
 	EnableExecuteRPCFunctions(false);
 	EnablePreReplication(false);
 
-#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
 	GetWorld()->EnableActorTickAndUserCallbacks(false);
-#endif
 }
 
 void UProxyNetDriver::GameServerAssignPlayerController(UNetConnection* ChildGameServerConnection, UNetConnection* NotUsedParentGameServerConnection, APlayerController* GameServerPlayerController)

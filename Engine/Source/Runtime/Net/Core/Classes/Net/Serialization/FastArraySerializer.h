@@ -1132,18 +1132,14 @@ void FFastArraySerializer::TFastArraySerializeHelper<Type, SerializerType>::Post
 			}
 
 			// Call the delete callbacks now, actually remove them at the end
-#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
 			if (Parms.bCallFastArrayClientCallbacks)
-#endif
 			{
 				Items[idx].PreReplicatedRemove(ArraySerializer);
 			}
 		}
 	}
 
-#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
 	if (Parms.bCallFastArrayClientCallbacks)
-#endif
 	{
 		ArraySerializer.PreReplicatedRemove(Header.DeletedIndices, FinalSize);
 	}
@@ -1154,9 +1150,7 @@ void FFastArraySerializer::TFastArraySerializeHelper<Type, SerializerType>::Post
 			PreRemoveSize, Items.Num());
 	}
 
-#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
 	if (Parms.bCallFastArrayClientCallbacks)
-#endif
 	{
 		for (int32 idx : AddedIndices)
 		{
@@ -1165,9 +1159,7 @@ void FFastArraySerializer::TFastArraySerializeHelper<Type, SerializerType>::Post
 		ArraySerializer.PostReplicatedAdd(AddedIndices, FinalSize);
 	}
 
-#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
 	if (Parms.bCallFastArrayClientCallbacks)
-#endif
 	{
 		for (int32 idx : ChangedIndices)
 		{
@@ -1354,9 +1346,7 @@ bool FFastArraySerializer::FastArrayDeltaSerialize(TArray<Type> &Items, FNetDelt
 				Parms.Reader = &Reader;
 				Parms.NetSerializeCB->NetSerializeStruct(Parms);
 
-#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
 				if (Parms.bCallFastArrayClientCallbacks)
-#endif
 				{
 					// Let the element know it changed
 					ThisElement->PostReplicatedChange(ArraySerializer);
@@ -1378,9 +1368,7 @@ bool FFastArraySerializer::FastArrayDeltaSerialize(TArray<Type> &Items, FNetDelt
 
 		if (Parms.bOutSomeObjectsWereMapped)
 		{
-#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
 			if (Parms.bCallFastArrayClientCallbacks)
-#endif
 			{
 				ArraySerializer.PostReplicatedChange(ChangedIndices, Items.Num());
 				Helper.CallPostReplicatedReceiveOrNot(Items.Num());
@@ -1612,9 +1600,7 @@ bool FFastArraySerializer::FastArrayDeltaSerialize(TArray<Type> &Items, FNetDelt
 
 		Helper.template PostReceiveCleanup<>(Header, ChangedIndices, AddedIndices, ArraySerializer.GuidReferencesMap);
 
-#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
 		if (Parms.bCallFastArrayClientCallbacks)
-#endif
 		{
 			Helper.CallPostReplicatedReceiveOrNot(OldNumItems);
 		}
@@ -1726,9 +1712,7 @@ bool FFastArraySerializer::FastArrayDeltaSerialize_DeltaSerializeStructs(TArray<
 
 		Parms.NetSerializeCB->UpdateUnmappedGuidsForFastArray(DeltaSerializeParams);
 
-#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
 		if (Parms.bCallFastArrayClientCallbacks)
-#endif
 		{
 			if (Parms.bOutSomeObjectsWereMapped)
 			{
@@ -1857,9 +1841,7 @@ bool FFastArraySerializer::FastArrayDeltaSerialize_DeltaSerializeStructs(TArray<
 
 		Helper.template PostReceiveCleanup<>(Header, ChangedIndices, AddedIndices, ArraySerializer.GuidReferencesMap_StructDelta);
 
-#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
 		if (Parms.bCallFastArrayClientCallbacks)
-#endif
 		{
 			Helper.CallPostReplicatedReceiveOrNot(OldNumItems);
 		}

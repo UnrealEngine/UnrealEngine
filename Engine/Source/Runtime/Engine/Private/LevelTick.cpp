@@ -1652,9 +1652,7 @@ void UWorld::Tick( ELevelTick TickType, float DeltaSeconds )
 	bool bDoingActorTicks = 
 		(TickType!=LEVELTICK_TimeOnly)
 		&&	!bIsPaused
-#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
 		&&  IsActorTickAndUserCallbacksEnabled()
-#endif
 		&&	(!NetDriver || !NetDriver->ServerConnection || NetDriver->ServerConnection->GetConnectionState()==USOCK_Open);
 
 	FLatentActionManager& CurrentLatentActionManager = GetLatentActionManager();
@@ -1828,9 +1826,7 @@ void UWorld::Tick( ELevelTick TickType, float DeltaSeconds )
 			StartAsyncSendAllEndOfFrameUpdates();
 
 			// Update cameras
-#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
 			if (IsActorTickAndUserCallbacksEnabled())
-#endif
 			{
 				SCOPE_CYCLE_COUNTER(STAT_UpdateCameraTime);
 				CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Camera);
@@ -1857,9 +1853,7 @@ void UWorld::Tick( ELevelTick TickType, float DeltaSeconds )
 			}
 
 			// Update streaming volumes
-#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
 			if (IsActorTickAndUserCallbacksEnabled())
-#endif
 			{
 				if (!bIsPaused && IsGameWorld())
 				{

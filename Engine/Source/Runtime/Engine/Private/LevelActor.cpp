@@ -970,11 +970,7 @@ bool UWorld::DestroyActor( AActor* ThisActor, bool bNetForce, bool bShouldModify
 			return false;
 		}
 
-		if (ThisActor->IsActorBeginningPlay()
-#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
-			&& IsActorTickAndUserCallbacksEnabled()
-#endif
-		)
+		if (ThisActor->IsActorBeginningPlay() && IsActorTickAndUserCallbacksEnabled())
 		{
 			FSetActorWantsDestroyDuringBeginPlay SetActorWantsDestroyDuringBeginPlay(ThisActor);
 			return true; // while we didn't actually destroy it now, we are going to, so tell the calling code it succeeded
@@ -988,72 +984,66 @@ bool UWorld::DestroyActor( AActor* ThisActor, bool bNetForce, bool bShouldModify
 	// Prevent recursion
 	FMarkActorIsBeingDestroyed MarkActorIsBeingDestroyed(ThisActor);
 
-#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
 	// Skip over all of the logic below (this won't cause an indent, so look for the ifdef)
 	if (IsActorTickAndUserCallbacksEnabled())
 	{
-#endif
+		// Notify the texture streaming manager about the destruction of this actor.
+		IStreamingManager::Get().NotifyActorDestroyed( ThisActor );
 
-	// Notify the texture streaming manager about the destruction of this actor.
-	IStreamingManager::Get().NotifyActorDestroyed( ThisActor );
+		OnActorDestroyed.Broadcast(ThisActor);
 
-	OnActorDestroyed.Broadcast(ThisActor);
+		// Tell this actor it's about to be destroyed.
+		ThisActor->Destroyed();
 
-	// Tell this actor it's about to be destroyed.
-	ThisActor->Destroyed();
+		// Detach this actor's children
+		TArray<AActor*> AttachedActors;
+		ThisActor->GetAttachedActors(AttachedActors);
 
-	// Detach this actor's children
-	TArray<AActor*> AttachedActors;
-	ThisActor->GetAttachedActors(AttachedActors);
-
-	if (AttachedActors.Num() > 0)
-	{
-		TInlineComponentArray<USceneComponent*> SceneComponents;
-		ThisActor->GetComponents(SceneComponents);
-
-		for (TArray< AActor* >::TConstIterator AttachedActorIt(AttachedActors); AttachedActorIt; ++AttachedActorIt)
+		if (AttachedActors.Num() > 0)
 		{
-			AActor* ChildActor = *AttachedActorIt;
-			if (ChildActor != NULL)
+			TInlineComponentArray<USceneComponent*> SceneComponents;
+			ThisActor->GetComponents(SceneComponents);
+
+			for (TArray< AActor* >::TConstIterator AttachedActorIt(AttachedActors); AttachedActorIt; ++AttachedActorIt)
 			{
-				for (USceneComponent* SceneComponent : SceneComponents)
+				AActor* ChildActor = *AttachedActorIt;
+				if (ChildActor != NULL)
 				{
-					ChildActor->DetachAllSceneComponents(SceneComponent, FDetachmentTransformRules::KeepWorldTransform);
+					for (USceneComponent* SceneComponent : SceneComponents)
+					{
+						ChildActor->DetachAllSceneComponents(SceneComponent, FDetachmentTransformRules::KeepWorldTransform);
+					}
+	#if WITH_EDITOR
+					if( GIsEditor )
+					{
+						GEngine->BroadcastLevelActorDetached(ChildActor, ThisActor);
+					}
+	#endif
 				}
-#if WITH_EDITOR
-				if( GIsEditor )
-				{
-					GEngine->BroadcastLevelActorDetached(ChildActor, ThisActor);
-				}
-#endif
 			}
 		}
-	}
 
-	// Detach from anything we were attached to
-	USceneComponent* RootComp = ThisActor->GetRootComponent();
-	if( RootComp != nullptr && RootComp->GetAttachParent() != nullptr)
-	{
-		AActor* OldParentActor = RootComp->GetAttachParent()->GetOwner();
-		if (OldParentActor)
+		// Detach from anything we were attached to
+		USceneComponent* RootComp = ThisActor->GetRootComponent();
+		if( RootComp != nullptr && RootComp->GetAttachParent() != nullptr)
 		{
-			// Attachment is persisted on the child so modify both actors for Undo/Redo but do not mark the Parent package dirty
-			OldParentActor->Modify(/*bAlwaysMarkDirty=*/false);
+			AActor* OldParentActor = RootComp->GetAttachParent()->GetOwner();
+			if (OldParentActor)
+			{
+				// Attachment is persisted on the child so modify both actors for Undo/Redo but do not mark the Parent package dirty
+				OldParentActor->Modify(/*bAlwaysMarkDirty=*/false);
+			}
+
+			ThisActor->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+
+	#if WITH_EDITOR
+			if( GIsEditor )
+			{
+				GEngine->BroadcastLevelActorDetached(ThisActor, OldParentActor);
+			}
+	#endif
 		}
-
-		ThisActor->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
-
-#if WITH_EDITOR
-		if( GIsEditor )
-		{
-			GEngine->BroadcastLevelActorDetached(ThisActor, OldParentActor);
-		}
-#endif
-	}
-
-#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
 	} // if (bEnableActorTickAndUserCallbacks)
-#endif
 
 	ThisActor->ClearComponentOverlaps();
 

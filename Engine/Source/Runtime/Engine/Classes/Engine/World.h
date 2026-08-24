@@ -1160,7 +1160,6 @@ public:
 	UPROPERTY()
 	FString										StreamingLevelsPrefix;
 
-#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
 	/** 
 	 * Enable/disable actor ticking and any user callbacks.
 	 *
@@ -1173,7 +1172,6 @@ public:
 	 */
 	UE_API void EnableActorTickAndUserCallbacks(bool bEnable);
 	bool IsActorTickAndUserCallbacksEnabled() const { return bEnableActorTickAndUserCallbacks; };
-#endif
 
 	/**
 	 * Experimental.
@@ -1236,9 +1234,7 @@ private:
 	UPROPERTY()
 	TObjectPtr<class UDemoNetDriver>						DemoNetDriver;
 
-#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
 	bool bEnableActorTickAndUserCallbacks = true;
-#endif
 
 public:
 	/** Gets the demo net driver for this world. */

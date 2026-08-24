@@ -2415,12 +2415,10 @@ void AActor::SetTickGroup(ETickingGroup NewTickGroup)
 
 void AActor::ClearComponentOverlaps()
 {
-#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
 	if (!GetWorld()->IsActorTickAndUserCallbacksEnabled())
 	{
 		return;
 	}
-#endif
 
 	TInlineComponentArray<UPrimitiveComponent*> PrimitiveComponents;
 	GetComponents(PrimitiveComponents);
@@ -4496,13 +4494,11 @@ void AActor::PostActorConstruction()
 
 	if (bActorsInitialized)
 	{
-#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
 		if (!GetWorld()->IsActorTickAndUserCallbacksEnabled())
 		{
 			AActor::PreInitializeComponents();
 		}
 		else
-#endif
 		{
 			PreInitializeComponents();
 		}
@@ -4566,13 +4562,11 @@ void AActor::PostActorConstruction()
 
 		if (IsValidChecked(this))
 		{
-#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
 			if (!GetWorld()->IsActorTickAndUserCallbacksEnabled())
 			{
 				AActor::PostInitializeComponents();
 			}
 			else
-#endif
 			{
 				PostInitializeComponents();
 			}
@@ -4845,19 +4839,15 @@ void AActor::DispatchBeginPlay(bool bFromLevelStreaming)
 
 		UE::Net::FReplicationSystemUtil::StartReplicatingActor(this);
 
-#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
 		// If we're loading from level streaming, allow a BeginPlay since it may spawn additional Actors
 		if (bFromLevelStreaming || World->IsActorTickAndUserCallbacksEnabled())
-#endif
 		{
 			BeginPlay();
 		}
-#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
 		else
 		{
 			ActorHasBegunPlay = EActorBeginPlayState::HasBegunPlay;
 		}
-#endif
 
 		ensure(BeginPlayCallDepth - 1 == CurrentCallDepth);
 		BeginPlayCallDepth = CurrentCallDepth;
@@ -4870,9 +4860,7 @@ void AActor::DispatchBeginPlay(bool bFromLevelStreaming)
 		}
 		
 		if (IsValidChecked(this)
-#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
 			&& World->IsActorTickAndUserCallbacksEnabled()
-#endif
 		)
 		{
 			// Initialize overlap state

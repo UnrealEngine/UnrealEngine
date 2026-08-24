@@ -2555,7 +2555,7 @@ public:
 
 				// Note: This will execute during the CoreTicker part of the EngineLoop (after Engine Tick is complete).
 				// This decision was made to avoid the previous Async implementation which ticks during Engine/World Tick (TG_PrePhysics).
-				// The reasoning is that the new MultiServer Proxy does not execute TickGroups (UE_SUPPORT_FOR_ACTOR_TICK_DISABLE).
+				// The reasoning is that the new MultiServer Proxy does not execute TickGroups (UWorld::EnableActorTickAndUserCallbacks(false))).
 				ExecuteOnGameThread(UE_SOURCE_LOCATION, [Cmd = FString(Command)]()
 					{
 						TArray<IConsoleCommandExecutor*> CmdExecutors = IModularFeatures::Get().GetModularFeatureImplementations<IConsoleCommandExecutor>(IConsoleCommandExecutor::ModularFeatureName());

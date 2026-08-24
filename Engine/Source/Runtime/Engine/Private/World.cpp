@@ -3622,7 +3622,6 @@ bool UWorld::IsLevelMakingInvisible(const ULevel* InLevel) const
 	return bIsMakingInvisible;
 }
 
-#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
 void UWorld::EnableActorTickAndUserCallbacks(bool bEnable)
 {
 	if (bEnable)
@@ -3636,7 +3635,6 @@ void UWorld::EnableActorTickAndUserCallbacks(bool bEnable)
 
 	bEnableActorTickAndUserCallbacks = bEnable;
 }
-#endif
 
 void UWorld::PushComponentGroupMove(const FScopedMovementUpdate* Scope)
 {

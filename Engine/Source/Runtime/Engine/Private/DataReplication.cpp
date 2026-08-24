@@ -375,12 +375,10 @@ bool FObjectReplicator::SendCustomDeltaProperty(UObject* InObject, uint16 Custom
 	Parms.CustomDeltaIndex = CustomDeltaIndex;
 	Parms.bSupportsFastArrayDeltaStructSerialization = bSupportsFastArrayDelta;
 	Parms.Connection = Connection;
-#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
 	if (ConnectionDriver && ConnectionDriver->GetWorld())
 	{
 		Parms.bCallFastArrayClientCallbacks = ConnectionDriver->GetWorld()->IsActorTickAndUserCallbacksEnabled();
 	}
-#endif
 	Parms.bInternalAck = Connection->IsInternalAck();
 
 	// When initializing baselines we should not modify the source data if it originates from the CDO or archetype
@@ -1159,12 +1157,10 @@ bool FObjectReplicator::ReceivedBunch(FNetBitReader& Bunch, const FReplicationFl
 			Parms.Reader = &Reader;
 			Parms.NetSerializeCB = &NetSerializeCB;
 			Parms.Connection = Connection;
-#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
 			if (ConnectionNetDriver && ConnectionNetDriver->GetWorld())
 			{
 				Parms.bCallFastArrayClientCallbacks = ConnectionNetDriver->GetWorld()->IsActorTickAndUserCallbacksEnabled();
 			}
-#endif
 			Parms.bInternalAck = Connection->IsInternalAck();
 			Parms.Object = Object;
 
@@ -1570,7 +1566,6 @@ bool FObjectReplicator::MoveMappedObjectToUnmapped(const FNetworkGUID& GUID)
 	FNetSerializeCB NetSerializeCB(Connection->Driver);
 	FNetDeltaSerializeInfo Parms;
 	Parms.Connection = Connection;
-#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
 	if (Connection)
 	{
 		UNetDriver* ConnectionDriver = Connection->GetDriver();
@@ -1579,7 +1574,6 @@ bool FObjectReplicator::MoveMappedObjectToUnmapped(const FNetworkGUID& GUID)
 			Parms.bCallFastArrayClientCallbacks = ConnectionDriver->GetWorld()->IsActorTickAndUserCallbacksEnabled();
 		}
 	}
-#endif
 	Parms.bInternalAck = Connection->IsInternalAck();
 	Parms.Map = Connection->PackageMap;
 	Parms.Object = GetObject();
@@ -2496,7 +2490,6 @@ void FObjectReplicator::UpdateUnmappedObjects(bool & bOutHasMoreUnmapped)
 	FNetDeltaSerializeInfo Parms;
 	Parms.Object = Object;
 	Parms.Connection = Connection;
-#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
 	if (Connection)
 	{
 		UNetDriver* ConnectionDriver = Connection->GetDriver();
@@ -2505,7 +2498,6 @@ void FObjectReplicator::UpdateUnmappedObjects(bool & bOutHasMoreUnmapped)
 			Parms.bCallFastArrayClientCallbacks = ConnectionDriver->GetWorld()->IsActorTickAndUserCallbacksEnabled();
 		}
 	}
-#endif
 	Parms.bInternalAck = Connection->IsInternalAck();
 	Parms.Map = Connection->PackageMap;
 	Parms.NetSerializeCB = &NetSerializeCB;

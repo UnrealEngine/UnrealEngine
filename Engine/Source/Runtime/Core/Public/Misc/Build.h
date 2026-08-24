@@ -525,12 +525,6 @@
 	#define WITH_PROCESS_PRIORITY_CONTROL 0
 #endif
 
-// A compile time flag used to enable support for disabling actor ticking and calls to user callbacks.
-// This functionality is not intended for general use and should be used with care.
-#ifndef UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
-	#define UE_SUPPORT_FOR_ACTOR_TICK_DISABLE 0
-#endif
-
 // Enables the universal placeholders feature, which allows all imported objects to be replaced with 
 // placeholder objects. This flag is internal and will dispear in the future without warning.
 // It is used to facilitate fast visualization of tagged property .uasset data by satisfying the 
