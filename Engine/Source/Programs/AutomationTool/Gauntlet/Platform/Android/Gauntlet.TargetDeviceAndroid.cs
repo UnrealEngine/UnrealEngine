@@ -2185,6 +2185,14 @@ namespace Gauntlet
 		private static readonly Regex WifiLinkSpeedRegex = new Regex(@"(?:Tx |Rx )?Link speed:\s*(-?\d+)Mbps", RegexOptions.Compiled);
 		private static readonly Regex WifiFrequencyRegex = new Regex(@"Frequency:\s*(\d+)MHz", RegexOptions.Compiled);
 
+		private static readonly Regex WifiUsabilityRecordRegex = new Regex(@"timestamp_ms=\d+,rssi=-\d+,", RegexOptions.Compiled);
+
+		private long PrevCcaBusyMs = -1;
+		private long PrevRadioOnFreqMs = -1;
+		private long PrevTxSuccess = -1;
+		private long PrevTxRetries = -1;
+		private long PrevTxBad = -1;
+
 		public AndroidAppInstance(TargetDeviceAndroid InDevice, AndroidAppInstall InInstall, IProcessResult InProcess)
 		{
 			AndroidDevice = InDevice;
@@ -2288,6 +2296,16 @@ namespace Gauntlet
 				Directory.CreateDirectory(SavedDirectory);
 			}
 			File.WriteAllText(Path.Combine(SavedDirectory, LogcatFilename), LogcatResult.Output);
+
+			if (Globals.Params.ParseParam("androiddiagnostics"))
+			{
+				IProcessResult WifiDump = Install.AndroidDevice.RunAdbDeviceCommand("shell dumpsys wifi", bShouldLogCommand: false);
+				if (WifiDump.ExitCode == 0 && !string.IsNullOrWhiteSpace(WifiDump.Output))
+				{
+					File.WriteAllText(Path.Combine(SavedDirectory, "DumpsysWifi.log"), WifiDump.Output);
+				}
+			}
+
 			bHaveSavedArtifacts = true;
 			if (!Globals.Params.ParseParam("NoAndroidScreenshots"))
 			{
@@ -2411,11 +2429,89 @@ namespace Gauntlet
 				string Frequency = FrequencyMatch.Success ? $"{FrequencyMatch.Groups[1].Value}MHz" : "unknown";
 
 				Log.Info("Android Diagnostics: WiFi RSSI={0}, LinkSpeed={1}, Frequency={2}", Rssi, LinkSpeed, Frequency);
+
+				LogWifiSpectrumLoad(WifiResult.Output);
 			}
 			catch (Exception Ex)
 			{
 				Log.Verbose("Android Diagnostics: Exception reading wifi state: {0}", Ex.Message);
 			}
+		}
+
+		private static long ParseUsabilityField(string Record, string Key)
+		{
+			Match FieldMatch = Regex.Match(Record, Key + @"=(-?\d+)");
+			return FieldMatch.Success ? long.Parse(FieldMatch.Groups[1].Value) : -1;
+		}
+
+		private void LogWifiSpectrumLoad(string DumpsysOutput)
+		{
+			Match LastRecord = null;
+			foreach (Match RecordMatch in WifiUsabilityRecordRegex.Matches(DumpsysOutput))
+			{
+				LastRecord = RecordMatch;
+			}
+
+			if (LastRecord == null)
+			{
+				return;
+			}
+
+			int RecordStart = LastRecord.Index;
+			int RecordEnd = DumpsysOutput.IndexOf("timestamp_ms=", RecordStart + LastRecord.Length, StringComparison.Ordinal);
+			string Record = RecordEnd > RecordStart
+				? DumpsysOutput.Substring(RecordStart, RecordEnd - RecordStart)
+				: DumpsysOutput.Substring(RecordStart);
+
+			long CcaBusyMs = ParseUsabilityField(Record, "total_cca_busy_freq_time_ms");
+			long RadioOnFreqMs = ParseUsabilityField(Record, "total_radio_on_freq_time_ms");
+			long TxSuccess = ParseUsabilityField(Record, "total_tx_success");
+			long TxRetries = ParseUsabilityField(Record, "total_tx_retries");
+			long TxBad = ParseUsabilityField(Record, "total_tx_bad");
+			long WifiScore = ParseUsabilityField(Record, "wifi_score");
+			long ApStations = ParseUsabilityField(Record, "sta_count");
+			long ApChannelUtilization = ParseUsabilityField(Record, "channel_utilization");
+
+			string CcaBusy = "n/a";
+			string TxRetryRate = "n/a";
+			string TxFailRate = "n/a";
+
+			if (PrevCcaBusyMs >= 0 && PrevRadioOnFreqMs >= 0 && CcaBusyMs >= PrevCcaBusyMs && RadioOnFreqMs > PrevRadioOnFreqMs)
+			{
+				CcaBusy = string.Format("{0:F0}%", 100.0 * (CcaBusyMs - PrevCcaBusyMs) / (RadioOnFreqMs - PrevRadioOnFreqMs));
+			}
+
+			if (PrevTxSuccess >= 0 && PrevTxRetries >= 0 && PrevTxBad >= 0 && TxSuccess >= PrevTxSuccess)
+			{
+				long DeltaTxSuccess = TxSuccess - PrevTxSuccess;
+				long DeltaTxRetries = TxRetries - PrevTxRetries;
+				long DeltaTxBad = TxBad - PrevTxBad;
+				if (DeltaTxRetries >= 0 && DeltaTxSuccess + DeltaTxRetries > 0)
+				{
+					TxRetryRate = string.Format("{0:F1}%", 100.0 * DeltaTxRetries / (DeltaTxSuccess + DeltaTxRetries));
+				}
+				if (DeltaTxBad >= 0 && DeltaTxSuccess + DeltaTxBad > 0)
+				{
+					TxFailRate = string.Format("{0:F1}%", 100.0 * DeltaTxBad / (DeltaTxSuccess + DeltaTxBad));
+				}
+			}
+
+			// A record missing a counter must not become the next baseline - the -1 sentinel would inflate the next delta by the counter's lifetime value.
+			if (CcaBusyMs >= 0 && RadioOnFreqMs >= 0)
+			{
+				PrevCcaBusyMs = CcaBusyMs;
+				PrevRadioOnFreqMs = RadioOnFreqMs;
+			}
+
+			if (TxSuccess >= 0 && TxRetries >= 0 && TxBad >= 0)
+			{
+				PrevTxSuccess = TxSuccess;
+				PrevTxRetries = TxRetries;
+				PrevTxBad = TxBad;
+			}
+
+			Log.Info("Android Diagnostics: WiFi Load: CCABusy={0}, TxRetry={1}, TxFail={2}, APStations={3}, APChanUtil={4}/255, Score={5}",
+				CcaBusy, TxRetryRate, TxFailRate, ApStations, ApChannelUtilization, WifiScore);
 		}
 	}
 
