@@ -2451,6 +2451,10 @@ namespace GroomDerivedDataCacheUtils
 		TempBytes.Reserve(512);
 		FMemoryWriter Ar(TempBytes, true);
 
+		// LOD count is part of the key as the serialized mesh data are for each LOD count (even if a LOD index has no mesh data). This takes into account LOD count change.
+		uint32 LODCount = LODs.Num();
+		Ar << LODCount;
+
 		Ar << GroupIndex;
 		for (int32 Index = 0; Index < SourceDescriptions.Num(); ++Index)
 		{
@@ -3203,6 +3207,10 @@ bool UGroomAsset::HasChanged_Cards(uint32 GroupIndex, TArray<bool>& OutIsValid) 
 	// The settings might have been previously cached without the data having been built
 	const uint32 LODCount = GetHairGroupsLOD()[GroupIndex].LODs.Num();
 	OutIsValid.Init(false, LODCount);
+
+	// Invalidate data when LOD count change
+	bHasChanged |= uint32(GroupData.Cards.LODs.Num()) != LODCount;
+
 	for (uint32 LODIt = 0; LODIt < LODCount; ++LODIt)
 	{
 		int32 SourceIt = 0;
@@ -3359,6 +3367,10 @@ bool UGroomAsset::HasChanged_Meshes(uint32 GroupIndex, TArray<bool>& OutIsValid)
 	// The settings might have been previously cached without the data having been built
 	const uint32 LODCount = GetHairGroupsLOD()[GroupIndex].LODs.Num();
 	OutIsValid.Init(false, LODCount);
+
+	// Invalidate data when LOD count change
+	bHasChanged |= uint32(GroupData.Meshes.LODs.Num()) != LODCount;
+
 	for (uint32 LODIt = 0; LODIt < LODCount; ++LODIt)
 	{
 		int32 SourceIt = 0;
