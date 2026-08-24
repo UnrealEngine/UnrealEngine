@@ -37,7 +37,8 @@ namespace UE::Mass::SmartObject
 	struct FPayload
 	{
 		FMassEntityHandle Entity;
-		TSharedPtr<FMassEntityManager> EntityManager;
+		/** Weak: the payload sits in the slot's delegate for the whole claim; a strong ref outlives the manager. */
+		TWeakPtr<FMassEntityManager> EntityManager;
 		TWeakObjectPtr<USmartObjectSubsystem> SmartObjectSubsystem;
 		TWeakObjectPtr<UMassSignalSubsystem> SignalSubsystem;
 	};
@@ -49,9 +50,9 @@ namespace UE::Mass::SmartObject
 		checkf(IsInGameThread(), TEXT("SmartObject slot invalidation must be broadcast on the game thread."));
 
 		USmartObjectSubsystem* SmartObjectSubsystem = Payload.SmartObjectSubsystem.Get();
-		FMassEntityManager* EntityManager = Payload.EntityManager.Get();
+		const TSharedPtr<FMassEntityManager> EntityManager = Payload.EntityManager.Pin();
 		UMassSignalSubsystem* SignalSubsystem = Payload.SignalSubsystem.Get();
-		if (SmartObjectSubsystem != nullptr && EntityManager != nullptr && SignalSubsystem != nullptr && EntityManager->IsEntityActive(Payload.Entity))
+		if (SmartObjectSubsystem != nullptr && EntityManager.IsValid() && SignalSubsystem != nullptr && EntityManager->IsEntityActive(Payload.Entity))
 		{
 			const FMassBehaviorEntityContext Context(FMassEntityView(*EntityManager, Payload.Entity), *SmartObjectSubsystem);
 
@@ -213,7 +214,7 @@ FSmartObjectClaimHandle FMassSmartObjectHandler::ClaimSmartObject(const FMassEnt
 	// Callback will be unregistered by UMassSmartObjectUserFragmentDeinitializer
 	UE::Mass::SmartObject::FPayload Payload;
 	Payload.Entity = Entity;
-	Payload.EntityManager = ExecutionContext.GetEntityManagerChecked().AsShared();
+	Payload.EntityManager = ExecutionContext.GetEntityManagerChecked().AsWeak();
 	Payload.SmartObjectSubsystem = &SmartObjectSubsystem;
 	Payload.SignalSubsystem = &SignalSubsystem;
 	SmartObjectSubsystem.RegisterSlotInvalidationCallback(ClaimHandle, FOnSlotInvalidated::CreateStatic(&UE::Mass::SmartObject::OnSlotInvalidated, Payload));
