@@ -8,6 +8,11 @@
 #include "ContentBrowserLog.h"
 #include "FrontendFilterBase.h"
 #include "IContentBrowserDataModule.h"
+#include "Editor.h"
+#include "Engine/Engine.h"
+#include "Interfaces/IPluginManager.h"
+#include "Misc/PackageName.h"
+#include "PluginDescriptor.h"
 
 #define LOCTEXT_NAMESPACE "ContentBrowser"
 
@@ -186,6 +191,167 @@ void FFilter_HideOtherDevelopers::SaveSettings(const FString& IniFilename, const
 
 /** Can be overriden for custom FilterBar subclasses to load settings, currently not implemented in any gneeric Filter Bar */
 void FFilter_HideOtherDevelopers::LoadSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString)
+{
+}
+
+/**
+ * FFilter_PluginDependencies
+ */
+
+FFilter_PluginDependencies::FFilter_PluginDependencies(TSharedPtr<FFrontendFilterCategory> InCategory)
+	: FFrontendFilter(InCategory)
+	, PathPermissionList(MakeShared<FPathPermissionList>())
+{
+	MapOpenedHandle = FEditorDelegates::OnMapOpened.AddRaw(this, &FFilter_PluginDependencies::HandleMapOpened);
+	MapChangedHandle = FEditorDelegates::MapChange.AddRaw(this, &FFilter_PluginDependencies::HandleMapChanged);
+
+	RebuildPermissionList();
+}
+
+FFilter_PluginDependencies::~FFilter_PluginDependencies()
+{
+	FEditorDelegates::OnMapOpened.Remove(MapOpenedHandle);
+	FEditorDelegates::MapChange.Remove(MapChangedHandle);
+}
+
+TSharedRef<const FPathPermissionList> FFilter_PluginDependencies::GetPathPermissionList() const
+{
+	return PathPermissionList;
+}
+
+bool FFilter_PluginDependencies::PassesFilter(FAssetFilterType InItem) const
+{
+	return !InItem.IsFile()
+		|| PathPermissionList->PassesStartsWithFilter(WriteToString<256>(InItem.GetInternalPath()));
+}
+
+void FFilter_PluginDependencies::RebuildPermissionList()
+{
+	static const FName NAME_PluginDeps("PluginDependencyFilter");
+
+	// Get the current editor world safely. GetEditorWorldContext() can check(false)
+	// if no editor world context exists during early startup or late shutdown.
+	UWorld* World = nullptr;
+	if (GEditor != nullptr && GEngine != nullptr)
+	{
+		for (const FWorldContext& Context : GEngine->GetWorldContexts())
+		{
+			if (Context.WorldType == EWorldType::Editor)
+			{
+				World = Context.World();
+				break;
+			}
+		}
+	}
+
+	if (World == nullptr)
+	{
+		CachedMountPoint = FName("__NoWorld__");
+		CurrentPluginName.Empty();
+		bHasValidContext = false;
+		PathPermissionList = MakeShared<FPathPermissionList>();
+		BroadcastChangedEvent();
+		return;
+	}
+
+	const FString PackageName = World->GetOutermost()->GetName();
+	const FName MountPoint = FPackageName::GetPackageMountPoint(PackageName);
+	if (MountPoint == CachedMountPoint)
+	{
+		return;
+	}
+
+	CachedMountPoint = MountPoint;
+	CurrentPluginName.Empty();
+	bHasValidContext = false;
+	PathPermissionList = MakeShared<FPathPermissionList>();
+
+	PathPermissionList->AddAllowListItem(NAME_PluginDeps, TEXTVIEW("/Game/"));
+	PathPermissionList->AddAllowListItem(NAME_PluginDeps, TEXTVIEW("/Engine/"));
+
+	if (MountPoint == NAME_None || MountPoint == FName("Game"))
+	{
+		bHasValidContext = true;
+		BroadcastChangedEvent();
+		return;
+	}
+
+	const TSharedPtr<IPlugin> MapPlugin = IPluginManager::Get().FindPlugin(MountPoint.ToString());
+	if (!MapPlugin.IsValid())
+	{
+		PathPermissionList = MakeShared<FPathPermissionList>();
+		BroadcastChangedEvent();
+		return;
+	}
+
+	CurrentPluginName = MapPlugin->GetName();
+	bHasValidContext = true;
+	PathPermissionList->AddAllowListItem(NAME_PluginDeps, MapPlugin->GetMountedAssetPath());
+
+	for (const FPluginReferenceDescriptor& PluginRef : MapPlugin->GetDescriptor().Plugins)
+	{
+		if (!PluginRef.bEnabled)
+		{
+			continue;
+		}
+
+		const TSharedPtr<IPlugin> DepPlugin = IPluginManager::Get().FindPlugin(PluginRef.Name);
+		if (DepPlugin.IsValid() && DepPlugin->IsEnabled() && DepPlugin->IsMounted() && DepPlugin->CanContainContent())
+		{
+			PathPermissionList->AddAllowListItem(NAME_PluginDeps, DepPlugin->GetMountedAssetPath());
+		}
+	}
+
+	BroadcastChangedEvent();
+}
+
+void FFilter_PluginDependencies::HandleMapOpened(const FString& Filename, bool bAsTemplate)
+{
+	RebuildPermissionList();
+}
+
+void FFilter_PluginDependencies::HandleMapChanged(uint32 MapChangeFlags)
+{
+	if (MapChangeFlags & MapChangeEventFlags::NewMap)
+	{
+		RebuildPermissionList();
+	}
+}
+
+FText FFilter_PluginDependencies::GetDisplayName() const
+{
+	if (bHasValidContext && !CurrentPluginName.IsEmpty())
+	{
+		return FText::Format(LOCTEXT("FrontendFilter_PluginDependenciesWithContext", "Map Dependencies ({0})"), FText::FromString(CurrentPluginName));
+	}
+
+	return LOCTEXT("FrontendFilter_PluginDependencies", "Map Plugin Dependencies");
+}
+
+FText FFilter_PluginDependencies::GetToolTipText() const
+{
+	if (bHasValidContext)
+	{
+		return LOCTEXT("FrontendFilter_PluginDependenciesTooltip_Active", "Restricts visible content to the current map's plugin and its direct dependencies.");
+	}
+
+	return LOCTEXT("FrontendFilter_PluginDependenciesTooltip_Inactive", "When active, restricts visible content to the current map's plugin dependencies. Open a map to activate.");
+}
+
+FName FFilter_PluginDependencies::GetIconName() const
+{
+	return NAME_None;
+}
+
+void FFilter_PluginDependencies::ActiveStateChanged(bool bActive)
+{
+}
+
+void FFilter_PluginDependencies::SaveSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString) const
+{
+}
+
+void FFilter_PluginDependencies::LoadSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString)
 {
 }
 

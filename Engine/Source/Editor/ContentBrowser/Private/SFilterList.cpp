@@ -91,11 +91,15 @@ void SFilterList::Construct( const FArguments& InArgs )
 	// This filter affecst the backend query so we must perform a full refresh when it changes
 	OtherDevelopersFilter->OnChanged().Add(this->OnFilterChanged);
 
+	TSharedRef<FFilter_PluginDependencies> PluginDepsFilter = MakeShared<FFilter_PluginDependencies>(DefaultCategory);
+	PluginDepsFilter->OnChanged().Add(this->OnFilterChanged);
+
 	// Add all built-in frontend filters here
 	AllFrontendFilters_Internal.Add( MakeShareable(new FFrontendFilter_CheckedOut(DefaultCategory)) );
 	AllFrontendFilters_Internal.Add( MakeShareable(new FFrontendFilter_Modified(DefaultCategory)) );
 	AllFrontendFilters_Internal.Add( MakeShareable(new FFrontendFilter_Writable(DefaultCategory)) );
 	AllFrontendFilters_Internal.Add(OtherDevelopersFilter);
+	AllFrontendFilters_Internal.Add(PluginDepsFilter);
 	AllFrontendFilters_Internal.Add( MakeShareable(new FFrontendFilter_ReplicatedBlueprint(DefaultCategory)) );
 	AllFrontendFilters_Internal.Add(MakeShared<FFilter_ShowRedirectors>(DefaultCategory));
 	AllFrontendFilters_Internal.Add( MakeShareable(new FFrontendFilter_InUseByLoadedLevels(DefaultCategory)) );
@@ -226,6 +230,12 @@ FARFilter SFilterList::GetCombinedBackendFilter(TArray<TSharedRef<const FPathPer
 	if (OtherDevelopersFilter.IsValid() && OtherDevelopersFilter->IsActive())
 	{
 		OutPermissionLists.Add(OtherDevelopersFilter->GetPathPermissionList());
+	}
+
+	TSharedPtr<FFilter_PluginDependencies> PluginDepsFilter = StaticCastSharedPtr<FFilter_PluginDependencies>(GetFrontendFilter("PluginDependenciesBackend"));
+	if (PluginDepsFilter.IsValid() && PluginDepsFilter->IsActive())
+	{
+		OutPermissionLists.Add(PluginDepsFilter->GetPathPermissionList());
 	}
 
 	FARFilter CombinedFilter = Super::GetCombinedBackendFilter();

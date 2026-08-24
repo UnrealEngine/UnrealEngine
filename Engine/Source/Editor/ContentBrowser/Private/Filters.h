@@ -152,3 +152,43 @@ private:
 	FDelegateHandle ItemDataUpdatedHandle;
 	FDelegateHandle ItemDataRefreshedHandle;
 };
+
+// Frontend filter which restricts the backend query to the current map's plugin and direct dependencies.
+class FFilter_PluginDependencies : public FFrontendFilter
+{
+public:
+	FFilter_PluginDependencies(TSharedPtr<FFrontendFilterCategory> InCategory);
+	FFilter_PluginDependencies& operator=(const FFilter_PluginDependencies&) = delete;
+	virtual ~FFilter_PluginDependencies();
+
+	TSharedRef<const FPathPermissionList> GetPathPermissionList() const;
+
+	virtual bool PassesFilter(FAssetFilterType InItem) const override;
+
+	virtual FString GetName() const override
+	{
+		return TEXT("PluginDependenciesBackend");
+	}
+
+	virtual FText GetDisplayName() const override;
+	virtual FText GetToolTipText() const override;
+	virtual FName GetIconName() const override;
+	virtual void ActiveStateChanged(bool bActive) override;
+	virtual void ModifyContextMenu(FMenuBuilder& MenuBuilder) override
+	{
+	}
+	virtual void SaveSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString) const override;
+	virtual void LoadSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString) override;
+
+private:
+	void RebuildPermissionList();
+	void HandleMapOpened(const FString& Filename, bool bAsTemplate);
+	void HandleMapChanged(uint32 MapChangeFlags);
+
+	FString CurrentPluginName;
+	bool bHasValidContext = false;
+	FName CachedMountPoint;
+	TSharedRef<FPathPermissionList> PathPermissionList;
+	FDelegateHandle MapOpenedHandle;
+	FDelegateHandle MapChangedHandle;
+};
