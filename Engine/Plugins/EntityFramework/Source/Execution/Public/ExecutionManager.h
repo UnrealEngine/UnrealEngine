@@ -112,6 +112,8 @@ struct FUpdateNodeBase
 	UE_API const FString& GetName() const;
 #endif
 
+	// Callbacks passed to ForAll/ForAllOutgoing may return EIteration to stop the
+	// iteration early, or return void to visit every neighbour.
 	template<typename T>
 	void ForAllOutgoing(T&& Function);
 

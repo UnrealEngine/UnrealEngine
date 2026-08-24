@@ -9,6 +9,7 @@
 #include "Templates/NonNullPointer.h"
 #include "Algo/RemoveIf.h"
 #include "HAL/FileManager.h"
+#include "Misc/Iteration.h"
 
 #if UE_ENABLE_EXECUTIONMANAGER_CAPTURE 
 #include "ExecutionManagerCapture.h"
@@ -126,6 +127,22 @@ SIZE_T FUpdateNodeBase::GetAllocatedSize(void) const
 	return AllocatedSize + Dependencies.GetAllocatedSize();
 }
 
+// Adapter so ForAll/ForAllOutgoing accept both void-returning callbacks (visit every
+// neighbour) and EIteration-returning ones (may Break out early).
+template<typename T>
+static EIteration InvokeCallback(T& Function, FUpdateNodeBase& Node)
+{
+	if constexpr (std::is_void_v<decltype(Function(Node))>)
+	{
+		Function(Node);
+		return EIteration::Continue;
+	}
+	else
+	{
+		return Function(Node);
+	}
+}
+
 template<typename T>
 void FUpdateNodeBase::ForAllOutgoing(T&& Function)
 {
@@ -133,7 +150,10 @@ void FUpdateNodeBase::ForAllOutgoing(T&& Function)
 	// not ordering edges and must not merge graphs.
 	for (FUpdateNodeBase* Node : Dependencies.RunBefore)
 	{
-		Function(*Node);
+		if (InvokeCallback(Function, *Node) == EIteration::Break)
+		{
+			return;
+		}
 	}
 }
 
@@ -145,12 +165,18 @@ void FUpdateNodeBase::ForAll(T&& Function)
 	// not ordering edges and must not merge graphs.
 	for (FUpdateNodeBase* Node : Dependencies.RunBefore)
 	{
-		Function(*Node);
+		if (InvokeCallback(Function, *Node) == EIteration::Break)
+		{
+			return;
+		}
 	}
 
 	for (FUpdateNodeBase* Node : Dependencies.RunAfter)
 	{
-		Function(*Node);
+		if (InvokeCallback(Function, *Node) == EIteration::Break)
+		{
+			return;
+		}
 	}
 }
 
@@ -1137,18 +1163,27 @@ void FExecutionManager::MaterializeStagingSubGraph(FExecutionSubGraph& Graph, FU
 		bool bHasUnplacedExternalDep = false;
 		for (FUpdateNodeBase* Node : Graph.Nodes)
 		{
-			for (FUpdateNodeBase* Dep : Node->Dependencies.RunAfter)
+			Node->ForAll([&bHasUnplacedExternalDep, NodeBeingInserted](FUpdateNodeBase& Dep) -> EIteration
 			{
 				// NodeBeingInserted has SubGraph=null by design: it is the node whose
 				// TryIncrementalInsert triggered this D1 materialization. It will be placed
 				// into the merged graph by D4 in the same call, so it is not a genuine
 				// unplaced dep.
-				if (!Dep->SubGraph && Dep != NodeBeingInserted)
+				//
+				// A bPendingFinishRegister neighbour is exempt too: its insert op is still
+				// queued behind this one, and the materialised graph will be in its touched
+				// set through this very edge, so its own drain slot places it or dirties us
+				// (the "will place themselves" contract of TryIncrementalInsert's dep scan).
+				// Only a CONSUMED-and-deferred neighbour (flag cleared, SubGraph still null)
+				// has no future op to honour the edge; committing clean next to one would
+				// break self-containment.
+				if (!Dep.SubGraph && &Dep != NodeBeingInserted && !Dep.bPendingFinishRegister)
 				{
 					bHasUnplacedExternalDep = true;
-					break;
+					return EIteration::Break;
 				}
-			}
+				return EIteration::Continue;
+			});
 			if (bHasUnplacedExternalDep)
 			{
 				break;
@@ -1157,7 +1192,7 @@ void FExecutionManager::MaterializeStagingSubGraph(FExecutionSubGraph& Graph, FU
 
 		if (bHasUnplacedExternalDep)
 		{
-			// A RunAfter dep with no SubGraph means a prior registration landed in a dirty
+			// An unplaced neighbour (in any edge list) means a prior registration landed in a dirty
 			// chain that hasn't been flood-filled yet. Marking this graph clean now would let
 			// TryIncrementalInsert treat it as a stable anchor, but AssignSubGraphs would
 			// later flood-fill from the unplaced dep into a node already assigned here,
