@@ -91,29 +91,7 @@ void UToolsetRegistry::RegisterToolsetClass(TSubclassOf<UToolsetDefinition> InTo
 		return;
 	}
 
-  #if UE_BUILD_SHIPPING
-	// Editor built in Shipping: UHT strips some UFunction metadata for game-tree modules
-	// in this configuration, so live-baking is unreliable. Prefer the pre-baked manifest.
-	if (TOptional<FToolsetManifestEntry> Loaded = UE::ToolsetRegistry::TryLoadManifestEntryForClass(InToolsetClass.Get()))
-	{
-		Entry = MoveTemp(*Loaded);
-	}
-	else
-	{
-		// Fall back to live-baking whenever the manifest lookup misses (plugin didn't opt in via EnableCookedRuntimeSupport)
-		// Engine-plugin metadata survives UHT stripping so the fallback is full-fidelity there; game-plugin metadata may be partial
-		const FName OwningPluginName = UE::ToolsetRegistry::GetOwningPluginNameForClass(InToolsetClass.Get());
-		const TSharedPtr<IPlugin> OwningPlugin = OwningPluginName.IsNone() ? nullptr : IPluginManager::Get().FindPlugin(OwningPluginName.ToString());
-		if (OwningPlugin.IsValid() && OwningPlugin->GetLoadedFrom() == EPluginLoadedFrom::Project)
-		{
-			UE_LOGF(LogToolsetRegistry, Warning, "Toolset %ls registered in a shipping build without baked information. See UToolsetRegistry::EnableCookedRuntimeSupport", *ToolsetName);
-		}
-		Entry = BakeEntryForToolsetClass(InToolsetClass);
-	}
-  #else
-	// Editor built in Dev/Test: full UFunction metadata is available, bake the entry live.
 	Entry = BakeEntryForToolsetClass(InToolsetClass);
-  #endif
 #else
 	// Cooked non-editor: UFunction metadata is stripped, use the pre-baked manifest.
 	const FString PackageName = InToolsetClass->GetPackage()->GetName();

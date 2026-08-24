@@ -1290,6 +1290,11 @@ namespace UnrealBuildTool
 		public bool bMinimizeGeneratedIncludes = false;
 
 		/// <summary>
+		/// Force-keep Comment/ToolTip metadata in shipping-editor builds
+		/// </summary>
+		public bool bForcePreserveMetaDataInShippingEditor = false;
+
+		/// <summary>
 		/// List of modules names (no path needed) with header files that our module's public headers needs access to, but we don't need to "import" or link against.
 		/// </summary>
 		public List<string> PublicIncludePathModuleNames = [];

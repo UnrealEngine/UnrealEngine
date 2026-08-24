@@ -131,6 +131,12 @@ namespace EpicGames.UHT.Types
 		public bool IsPlugin => Module.BaseDirectory.Replace('\\', '/').Contains("/Plugins/", StringComparison.Ordinal);
 
 		/// <summary>
+		/// If true, force-keeps Comment/ToolTip metadata for this module in shipping-editor builds
+		/// </summary>
+		[JsonIgnore]
+		public bool ForcePreserveMetaDataInShippingEditor => Module.ForcePreserveMetaDataInShippingEditor;
+
+		/// <summary>
 		/// Create a new module from the given manifest module
 		/// </summary>
 		/// <param name="session">Running session</param>

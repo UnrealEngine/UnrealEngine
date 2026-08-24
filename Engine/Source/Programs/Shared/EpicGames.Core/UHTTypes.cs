@@ -238,6 +238,7 @@ namespace EpicGames.Core
 			public bool AlwaysExportEnums { get; set; } = true;
 			public bool AllowUETypesInNamespaces { get; set; } = false;
 			public bool MinimizeGeneratedIncludes { get; set; } = false;
+			public bool ForcePreserveMetaDataInShippingEditor { get; set; } = false;
 
 			public override string ToString()
 			{

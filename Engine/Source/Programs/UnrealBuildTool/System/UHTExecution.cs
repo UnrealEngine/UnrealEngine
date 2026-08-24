@@ -233,6 +233,11 @@ namespace UnrealBuildTool
 		/// </summary>
 		public required bool MinimizeGeneratedIncludes;
 
+		/// <summary>
+		/// If true, force-keeps Comment/ToolTip metadata for this module in shipping-editor builds
+		/// </summary>
+		public required bool ForcePreserveMetaDataInShippingEditor;
+
 		public UHTModuleInfo()
 		{
 		}
@@ -270,6 +275,7 @@ namespace UnrealBuildTool
 			AlwaysExportEnums = Reader.ReadBool();
 			AllowUETypesInNamespaces = Reader.ReadBool();
 			MinimizeGeneratedIncludes = Reader.ReadBool();
+			ForcePreserveMetaDataInShippingEditor = Reader.ReadBool();
 		}
 
 		public void Write(BinaryArchiveWriter Writer)
@@ -304,6 +310,7 @@ namespace UnrealBuildTool
 			Writer.WriteBool(AlwaysExportEnums);
 			Writer.WriteBool(AllowUETypesInNamespaces);
 			Writer.WriteBool(MinimizeGeneratedIncludes);
+			Writer.WriteBool(ForcePreserveMetaDataInShippingEditor);
 		}
 
 		public override string ToString()
@@ -597,6 +604,7 @@ namespace UnrealBuildTool
 						AlwaysExportEnums = Module.Rules.bAlwaysExportEnums,
 						AllowUETypesInNamespaces = Module.Rules.bAllowUETypesInNamespaces,
 						MinimizeGeneratedIncludes = Module.Rules.bMinimizeGeneratedIncludes,
+						ForcePreserveMetaDataInShippingEditor = Module.Rules.bForcePreserveMetaDataInShippingEditor,
 					};
 					ModuleInfoArray[Idx] = Info;
 
@@ -1158,6 +1166,7 @@ namespace UnrealBuildTool
 						AlwaysExportEnums = UObjectModule.AlwaysExportEnums,
 						AllowUETypesInNamespaces = UObjectModule.AllowUETypesInNamespaces,
 						MinimizeGeneratedIncludes = UObjectModule.MinimizeGeneratedIncludes,
+						ForcePreserveMetaDataInShippingEditor = UObjectModule.ForcePreserveMetaDataInShippingEditor,
 					});
 			}
 

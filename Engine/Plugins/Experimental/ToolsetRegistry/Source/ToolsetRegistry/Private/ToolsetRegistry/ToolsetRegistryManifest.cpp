@@ -84,34 +84,6 @@ namespace UE::ToolsetRegistry
 		return NAME_None;
 	}
 
-	TOptional<FToolsetManifestEntry> TryLoadManifestEntryForClass(TNotNull<UClass*> ToolsetClass)
-	{
-		const FName PluginName = GetOwningPluginNameForClass(ToolsetClass);
-		if (PluginName.IsNone())
-		{
-			return {};
-		}
-
-		const FString ManifestObjectPath = GetCookedManifestObjectPath(PluginName);
-		UToolsetRegistryManifest* Manifest = LoadObject<UToolsetRegistryManifest>(nullptr, *ManifestObjectPath);
-		if (!Manifest)
-		{
-			return {};
-		}
-
-		const FString ToolsetName = FFunctionLibraryToolset::GetToolsetClassName(ToolsetClass);
-		const FToolsetManifestEntry* EntryPtr = Manifest->Toolsets.Find(FName(*ToolsetName));
-		if (!EntryPtr || EntryPtr->Tools.IsEmpty())
-		{
-			return {};
-		}
-
-		// Copy out: the loaded UToolsetRegistryManifest UAsset isn't rooted by anyone here,
-		// so a returned pointer/reference would dangle after GC. The copy is the entry's
-		// JsonSchema plus per-tool strings/sets -- non-trivial but paid once per registration.
-		return *EntryPtr;
-	}
-
 	void FilterEntryToRuntimeCallable(FToolsetManifestEntry& Entry, const FString& ToolsetName)
 	{
 		TSet<FString> SurvivingFullNames;

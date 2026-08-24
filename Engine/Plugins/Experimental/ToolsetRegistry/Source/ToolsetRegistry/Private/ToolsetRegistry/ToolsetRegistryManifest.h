@@ -87,11 +87,6 @@ namespace UE::ToolsetRegistry
 	/// if the class is not in a /Script/ package or no enabled plugin owns the module.
 	FName GetOwningPluginNameForClass(TNotNull<const UClass*> ToolsetClass);
 
-	/// NullOpt if the class's plugin, its baked manifest, or its manifest entry can't be
-	/// resolved, or if the resolved entry has no Tools. Loaded entries are therefore
-	/// guaranteed non-empty.
-	TOptional<FToolsetManifestEntry> TryLoadManifestEntryForClass(TNotNull<UClass*> ToolsetClass);
-
 	/// Removes tools without bRuntimeCallable from Entry and rewrites its catalog JSON to
 	/// match. ToolsetName is the qualified "QualifierName.ClassName" the catalog uses.
 	TOOLSETREGISTRY_API void FilterEntryToRuntimeCallable(FToolsetManifestEntry& Entry, const FString& ToolsetName);
