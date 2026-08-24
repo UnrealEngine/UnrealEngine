@@ -106,22 +106,9 @@ void UUpdateManager::Reset()
 	SetUpdateState(EUpdateState::UpdatePending);
 }
 
-void UUpdateManager::StartCheck(bool bInCheckHotfixOnly)
-{
-	StartCheckInternal(bInCheckHotfixOnly);
-}
-
 void UUpdateManager::StartUpdateCheck(const FString& ContextName)
 {
 	StartUpdateCheckInternal(GetContextDefinition(ContextName));
-}
-
-UUpdateManager::EUpdateStartResult UUpdateManager::StartCheckInternal(bool bInCheckHotfixOnly)
-{
-	FUpdateContextDefinition AdhocDefinition;
-	AdhocDefinition.Name = TEXT("Adhoc");
-	AdhocDefinition.bCheckAvailabilityOnly = bInCheckHotfixOnly;
-	return StartUpdateCheckInternal(AdhocDefinition);
 }
 
 UUpdateManager::EUpdateStartResult UUpdateManager::StartUpdateCheckInternal(const FUpdateContextDefinition& ContextDefinition)

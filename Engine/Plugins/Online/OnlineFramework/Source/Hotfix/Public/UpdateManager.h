@@ -193,17 +193,9 @@ public:
 	UE_API virtual ~UUpdateManager();
 
 	/**
-	 * Reset so you can call StartCheck again
+	 * Reset so you can call StartUpdateCheck again
 	 */
 	UE_API virtual void Reset();
-
-	/**
-	 * Start an patch and hotfix check
-	 *
-	 * @param bInCheckHotfixOnly check for the availability of a hotfix only (does not apply)
-	 */
-	UE_DEPRECATED_FORGAME(5.1, "UUpdateManager::StartCheck is deprecated, please use StartUpdateCheck instead.")
-	UE_API virtual void StartCheck(bool bInCheckHotfixOnly = false);
 
 	/**
 	 * Start an update check using properties defined by context.
@@ -300,15 +292,7 @@ protected:
 	UE_DEPRECATED_FORGAME(4.25, "UUpdateManager::EnvironmentWantsPatchCheck is deprecated, please override FPatchCheck::EnvironmentWantsPatchCheck instead.")
 	UE_API virtual bool EnvironmentWantsPatchCheck() const;
 
-	/** 
-	 * Internal call for StartCheck
-	 *
-	 * @return whether or not the check started, returned a cached value, or did nothing (already in progress)
-	 */
-	UE_DEPRECATED_FORGAME(5.1, "UUpdateManager::StartCheckInternal is deprecated, please override StartCheckUpdateInternal instead.")
-	UE_API virtual EUpdateStartResult StartCheckInternal(bool bInCheckHotfixOnly);
-
-	/** 
+	/**
 	 * Internal call for StartUpdateCheck
 	 *
 	 * @return whether or not the check started, returned a cached value, or did nothing (already in progress)
