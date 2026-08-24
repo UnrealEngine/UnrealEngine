@@ -14,6 +14,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "MaterialEditor.h"
 #include "MaterialEditorActions.h"
+#include "MaterialEditorHelpers.h"
 #include "Widgets/Input/STextComboBox.h"
 
 #define LOCTEXT_NAMESPACE "MaterialPalette"
@@ -173,6 +174,8 @@ void SMaterialPalette::Construct(const FArguments& InArgs, TWeakPtr<FMaterialEdi
 		]
 	];
 
+	bNewTranslatorUIEnabled = FMaterialEditorHelpers::IsNewMaterialTranslatorUIEnabled();
+
 	// Register with the Asset Registry to be informed when it is done loading up files.
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 	AssetRegistryModule.Get().OnAssetAdded().AddSP(this, &SMaterialPalette::AddAssetFromAssetRegistry);
@@ -240,6 +243,13 @@ void SMaterialPalette::RefreshAssetInRegistry(const FAssetData& InAddedAssetData
 
 void SMaterialPalette::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
+	const bool bTranslatorUIEnabled = FMaterialEditorHelpers::IsNewMaterialTranslatorUIEnabled();
+	if (bTranslatorUIEnabled != bNewTranslatorUIEnabled)
+	{
+		bNewTranslatorUIEnabled = bTranslatorUIEnabled;
+		bNeedRefresh = true;
+	}
+
 	if (bNeedRefresh)
 	{
 		RefreshActionsList(true);

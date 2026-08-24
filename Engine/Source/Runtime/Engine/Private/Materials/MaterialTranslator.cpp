@@ -47,7 +47,7 @@ static TAutoConsoleVariable<int32> CVarNewMaterialTranslatorUI(
 	TEXT("Controls visibility of the new material translator authoring UI.\n")
 	TEXT(" 0: Hide the opt-in toggle and palette nodes (default)\n")
 	TEXT(" 1: Show so a material can opt in to the new translator"),
-	ECVF_ReadOnly);
+	ECVF_Default);
 
 bool UE::MaterialInterface::Private::ShouldUseNewTranslator(bool bOverridden, bool bIsEnabled)
 {

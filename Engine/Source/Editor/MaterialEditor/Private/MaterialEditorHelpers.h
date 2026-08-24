@@ -16,6 +16,9 @@ public:
 	static void ExpandNode(FMaterialEditor& MaterialEditor);
 	static void ExpandNode(FMaterialEditor& MaterialEditor, FMaterialEditor& FunctionMaterialEditor, UMaterialGraphNode* FunctionCallNode);
 	static FMaterialEditor* OpenMaterialEditorForAsset(UObject* Asset);
+
+	/** Whether the new material translator authoring UI should be shown. */
+	static bool IsNewMaterialTranslatorUIEnabled();
 private:
 	static FBox2D GetNodesBounds(FMaterialEditor& MaterialEditor, const TSet<UEdGraphNode*>& Nodes);
 	static void FindNewNodes(FMaterialEditor& MaterialEditor, TMap<FGuid, UMaterialGraphNode*>& OutOldGuidToNewNode, const TMap<FGuid, FGuid>& OldToNewGuids);

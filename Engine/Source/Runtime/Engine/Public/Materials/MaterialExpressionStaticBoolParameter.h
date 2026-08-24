@@ -17,8 +17,8 @@ class UMaterialExpressionStaticBoolParameter : public UMaterialExpressionParamet
 	UPROPERTY(EditAnywhere, Category=MaterialExpressionStaticBoolParameter, meta = (ShowAsInputPin = "Primary"))
 	uint32 DefaultValue:1;
 
-	/**Change Parameter from "static bool" to (dynamic) bool type which enables it to be used with dynamic branching*/
-	UPROPERTY(EditAnywhere, Category=MaterialExpressionStaticBoolParameter, DisplayName="Dynamic")
+	/** Change Parameter from "static bool" to (dynamic) bool type which enables it to be used with dynamic branching. */
+	UPROPERTY(EditAnywhere, Category=MaterialExpressionStaticBoolParameter, DisplayName="Dynamic", meta = (NewMaterialTranslator))
 	uint32 DynamicBranch:1;
 
 	/** Custom label for the "true" segment in the material instance editor. If empty, displays "True". */

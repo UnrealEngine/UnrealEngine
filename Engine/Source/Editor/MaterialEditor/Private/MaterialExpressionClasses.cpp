@@ -7,6 +7,7 @@
 #include "Materials/MaterialExpression.h"
 #include "UObject/Package.h"
 #include "MaterialEditor.h"
+#include "MaterialEditorHelpers.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 #include "Modules/ModuleManager.h"
@@ -77,13 +78,21 @@ FCategorizedMaterialExpressionNode* MaterialExpressionClasses::GetCategoryNode(c
 	return NULL;
 }
 
+void MaterialExpressionClasses::Invalidate()
+{
+	// InitMaterialExpressionClasses() appends, so everything it fills has to be dropped here.
+	AllExpressionClasses.Empty();
+	FavoriteExpressionClasses.Empty();
+	CategorizedExpressionClasses.Empty();
+	UnassignedExpressionClasses.Empty();
+	bInitialized = false;
+}
+
 void MaterialExpressionClasses::InitMaterialExpressionClasses()
 {
 	if(!bInitialized)
 	{
-		static const auto CVarMaterialTranslatorEnableNew = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Material.Translator.EnableNew"));
-		static const auto CVarMaterialTranslatorEnableNewUI = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Material.Translator.EnableNewUI"));
-		const bool bShowNewTranslatorNodes = CVarMaterialTranslatorEnableNew->GetValueOnAnyThread() != 0 && CVarMaterialTranslatorEnableNewUI->GetValueOnAnyThread() != 0;
+		const bool bShowNewTranslatorNodes = FMaterialEditorHelpers::IsNewMaterialTranslatorUIEnabled();
 
 		UMaterialEditorOptions* EditorOptions = UMaterialEditorOptions::Get();
 		UClass* BaseType = UMaterialExpression::StaticClass();

@@ -31,6 +31,9 @@ public:
 	 */
 	void AddMaterialExpressionToFavorites(UClass* InExpression);
 
+	/** Discards the cached class lists so they are rebuilt on next Get(). */
+	void Invalidate();
+
 	/** array of UMaterialExpression-derived classes, shared between all material editor instances. */
 	TArray<struct FMaterialExpression> AllExpressionClasses;
 	TArray<struct FMaterialExpression> FavoriteExpressionClasses;

@@ -19,6 +19,7 @@
 #include "Materials/MaterialExpressionOperator.h"
 #include "Materials/MaterialExpressionPinBase.h"
 #include "Materials/MaterialExpressionTextureSampleParameter.h"
+#include "MaterialEditorHelpers.h"
 #include "MaterialLayersFunctionsCustomization.h"
 #include "PropertyEditorModule.h"
 #include "PropertyRestriction.h"
@@ -50,7 +51,6 @@
 #include "RenderUtils.h"
 #include "MaterialShared.h"
 #include "SColorGradientEditor.h"
-#include "SWarningOrErrorBox.h"
 #include "IDetailChildrenBuilder.h"
 
 static TAutoConsoleVariable<bool> CVarMaterialEdUseGroupCustomUI(
@@ -849,77 +849,61 @@ TSharedRef<class IDetailCustomization> FMaterialDetailCustomization::MakeInstanc
 	return MakeShareable( new FMaterialDetailCustomization );
 }
 
-static void HandleNewMaterialTranslatorToggleProperty(IDetailLayoutBuilder& DetailLayout, IDetailCategoryBuilder& MaterialCategory, TSharedRef<IPropertyHandle>& PropertyHandle)
+// The translator profile only means anything when the new translator is actually being used for the objects being edited,
+// and it is part of the new-translator authoring UI, so it follows the same CVar gate as the opt-in toggle itself.
+static void HideMaterialTranslatorProfileIfUnused(IDetailLayoutBuilder& DetailLayout)
 {
-	static const auto CVarMaterialTranslatorEnableNew = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Material.Translator.EnableNew"));
-	static const auto CVarMaterialTranslatorEnableNewUI = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Material.Translator.EnableNewUI"));
-
+	bool bShowProfile = FMaterialEditorHelpers::IsNewMaterialTranslatorUIEnabled();
+	if (bShowProfile)
 	{
 		TArray<TWeakObjectPtr<UObject>> Objects;
 		DetailLayout.GetObjectsBeingCustomized(Objects);
 
-		bool bNewTranslatorEffectivelyEnabled = Objects.Num() > 0;
+		bShowProfile = Objects.Num() > 0;
 		for (const TWeakObjectPtr<UObject>& Object : Objects)
 		{
 			if (const UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(Object.Get()))
 			{
-				bNewTranslatorEffectivelyEnabled &= MaterialInterface->IsUsingNewHLSLGenerator();
+				bShowProfile &= MaterialInterface->IsUsingNewHLSLGenerator();
 			}
 			else if (const UMaterialFunction* MaterialFunction = Cast<UMaterialFunction>(Object.Get()))
 			{
-				bNewTranslatorEffectivelyEnabled &= MaterialFunction->IsUsingNewHLSLGenerator();
+				bShowProfile &= MaterialFunction->IsUsingNewHLSLGenerator();
 			}
 			else
 			{
-				bNewTranslatorEffectivelyEnabled = false;
+				bShowProfile = false;
 			}
-		}
-
-		if (!bNewTranslatorEffectivelyEnabled)
-		{
-			if (TSharedPtr<IPropertyHandle> ProfileHandle = DetailLayout.GetProperty(FName(TEXT("MaterialTranslatorProfile"))))
-			{
-				DetailLayout.HideProperty(ProfileHandle);
-			}
-		}
-
-		// Flipping the new-translator toggle (or its override) changes whether the profile applies, so rebuild the layout.
-		const FSimpleDelegate ForceRefresh = FSimpleDelegate::CreateLambda([&DetailLayout]() { DetailLayout.ForceRefreshDetails(); });
-		PropertyHandle->SetOnPropertyValueChanged(ForceRefresh);
-		if (TSharedPtr<IPropertyHandle> OverriddenHandle = DetailLayout.GetProperty(FName(TEXT("bEnableNewHLSLGeneratorOverridden"))))
-		{
-			OverriddenHandle->SetOnPropertyValueChanged(ForceRefresh);
 		}
 	}
 
-	if (CVarMaterialTranslatorEnableNew->GetValueOnAnyThread() == 0 || CVarMaterialTranslatorEnableNewUI->GetValueOnAnyThread() == 0)
+	if (!bShowProfile)
+	{
+		if (TSharedPtr<IPropertyHandle> ProfileHandle = DetailLayout.GetProperty(FName(TEXT("MaterialTranslatorProfile"))))
+		{
+			DetailLayout.HideProperty(ProfileHandle);
+		}
+		if (TSharedPtr<IPropertyHandle> ProfileOverriddenHandle = DetailLayout.GetProperty(FName(TEXT("bMaterialTranslatorProfileOverridden"))))
+		{
+			DetailLayout.HideProperty(ProfileOverriddenHandle);
+		}
+	}
+}
+
+static void HandleNewMaterialTranslatorToggleProperty(IDetailLayoutBuilder& DetailLayout, TSharedRef<IPropertyHandle>& PropertyHandle)
+{
+	// Flipping the new-translator toggle (or its override) changes whether the profile applies, so rebuild the layout.
+	const FSimpleDelegate ForceRefresh = FSimpleDelegate::CreateLambda([&DetailLayout]() { DetailLayout.ForceRefreshDetails(); });
+	PropertyHandle->SetOnPropertyValueChanged(ForceRefresh);
+	if (TSharedPtr<IPropertyHandle> OverriddenHandle = DetailLayout.GetProperty(FName(TEXT("bEnableNewHLSLGeneratorOverridden"))))
+	{
+		OverriddenHandle->SetOnPropertyValueChanged(ForceRefresh);
+	}
+
+	if (!FMaterialEditorHelpers::IsNewMaterialTranslatorUIEnabled())
 	{
 		DetailLayout.HideProperty(PropertyHandle);
-		return;
 	}
-
-	const FText WarningText = LOCTEXT(
-		"NewMaterialTranslatorWarning",
-		"The new material translator is enabled for this material. This path is still experimental and incomplete. Please do not use it for production."
-	);
-
-	MaterialCategory.AddCustomRow(WarningText)
-		.WholeRowContent()
-		[
-			SNew(SBox)
-				.Padding(FMargin(0.f, 4.f))
-				.Visibility_Lambda([PropertyHandle]()
-					{
-						bool bEnabled = false;
-						PropertyHandle->GetValue(bEnabled);
-						return bEnabled ? EVisibility::Visible : EVisibility::Collapsed;
-					})
-				[
-					SNew(SWarningOrErrorBox)
-						.MessageStyle(EMessageStyle::Warning)
-						.Message(WarningText)
-				]
-		];
 }
 
 class FDetailGroupsPrioritiesBuilder : public FDetailArrayBuilder, public TSharedFromThis<FDetailGroupsPrioritiesBuilder>
@@ -1075,7 +1059,8 @@ void FMaterialDetailCustomization::CustomizeDetails( IDetailLayoutBuilder& Detai
 					&& 	PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, NumCustomizedUVs)
 					&&  PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, bEnableNewHLSLGenerator)
 					&&  PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, bEnableNewHLSLGeneratorOverridden)
-					&&  PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, MaterialTranslatorProfile))
+					&&  PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, MaterialTranslatorProfile)
+					&&  PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, bMaterialTranslatorProfileOverridden))
 				{
 					DetailLayout.HideProperty( PropertyHandle );
 				}
@@ -1104,7 +1089,7 @@ void FMaterialDetailCustomization::CustomizeDetails( IDetailLayoutBuilder& Detai
 
 			if (PropertyName == GET_MEMBER_NAME_CHECKED(UMaterial, bEnableNewHLSLGenerator))
 			{
-				HandleNewMaterialTranslatorToggleProperty(DetailLayout, MaterialCategory, PropertyHandle);
+				HandleNewMaterialTranslatorToggleProperty(DetailLayout, PropertyHandle);
 			}
 
 #if WITH_EDITORONLY_DATA
@@ -1115,6 +1100,8 @@ void FMaterialDetailCustomization::CustomizeDetails( IDetailLayoutBuilder& Detai
 			}
 #endif
 		}
+
+		HideMaterialTranslatorProfileIfUnused(DetailLayout);
 	}
 
 	// Translucency category
@@ -1256,10 +1243,12 @@ void FMaterialFunctionDetailCustomization::CustomizeDetails(IDetailLayoutBuilder
 
 			if (PropertyName == GET_MEMBER_NAME_CHECKED(UMaterial, bEnableNewHLSLGenerator))
 			{
-				HandleNewMaterialTranslatorToggleProperty(DetailLayout, MaterialCategory, PropertyHandle);
+				HandleNewMaterialTranslatorToggleProperty(DetailLayout, PropertyHandle);
 				break;
 			}
 		}
+
+		HideMaterialTranslatorProfileIfUnused(DetailLayout);
 	}
 
 	// Hide Thumbnail category if material function preview domain is set to UserInterface

@@ -1757,6 +1757,15 @@ void FMaterialEditor::CreateInternalWidgets()
 	DetailsViewArgs.NotifyHook = this;
 	MaterialDetailsView = PropertyEditorModule.CreateDetailView( DetailsViewArgs );
 
+	MaterialDetailsView->SetIsPropertyVisibleDelegate(FIsPropertyVisible::CreateLambda([](const FPropertyAndParent& PropertyAndParent)
+	{
+		if (PropertyAndParent.Property.HasMetaData(TEXT("NewMaterialTranslator")))
+		{
+			return FMaterialEditorHelpers::IsNewMaterialTranslatorUIEnabled();
+		}
+		return true;
+	}));
+
 	FOnGetDetailCustomizationInstance LayoutExpressionParameterDetails = FOnGetDetailCustomizationInstance::CreateStatic(
 		&FMaterialExpressionParameterDetails::MakeInstance, FOnCollectParameterGroups::CreateSP(this, &FMaterialEditor::UpdateAndGetMaterialExpressionGroups) );
 

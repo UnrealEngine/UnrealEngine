@@ -17,6 +17,14 @@
 
 #define LOCTEXT_NAMESPACE "MaterialEditor"
 
+bool FMaterialEditorHelpers::IsNewMaterialTranslatorUIEnabled()
+{
+	static const auto CVarMaterialTranslatorEnableNew = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Material.Translator.EnableNew"));
+	static const auto CVarMaterialTranslatorEnableNewUI = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Material.Translator.EnableNewUI"));
+
+	return CVarMaterialTranslatorEnableNew->GetValueOnAnyThread() != 0 && CVarMaterialTranslatorEnableNewUI->GetValueOnAnyThread() != 0;
+}
+
 void FMaterialEditorHelpers::CollapseToFunction(FMaterialEditor& MaterialEditor)
 {
 	if (!ensure(MaterialEditor.OriginalMaterialObject))
