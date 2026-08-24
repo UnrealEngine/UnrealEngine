@@ -13,6 +13,7 @@
 #include "WorldBookmark/WorldBookmark.h"
 #include "WorldBookmark/WorldBookmarkCommands.h"
 #include "WorldBookmark/WorldBookmarkFactory.h"
+#include "WorldBookmark/WorldBookmarkModule.h"
 #include "WorldBookmark/WorldBookmarkStyle.h"
 
 #include "Algo/AnyOf.h"
@@ -87,6 +88,12 @@ SWorldBookmarkBrowser::SWorldBookmarkBrowser()
 	ColumnsSortingParams[EColumnSortPriority::Secondary] = { Columns::Label.Id, EColumnSortMode::Ascending };
 
 	OnSettingsChangedHandle = UWorldBookmarkBrowserSettings::OnSettingsChanged().AddRaw(this, &SWorldBookmarkBrowser::OnSettingsChanged);
+
+	// Listen for columns registered by other modules, which can happen while this browser is open
+	if (FWorldBookmarkModule* const Module = FModuleManager::LoadModulePtr<FWorldBookmarkModule>(UE_MODULE_NAME))
+	{
+		OnColumnsChangedHandle = Module->OnColumnsChanged().AddRaw(this, &SWorldBookmarkBrowser::OnColumnsChanged);
+	}
 }
 
 SWorldBookmarkBrowser::~SWorldBookmarkBrowser()
@@ -104,6 +111,11 @@ SWorldBookmarkBrowser::~SWorldBookmarkBrowser()
 	LevelEditorModule.OnMapChanged().Remove(OnMapChangedHandle);
 
 	UWorldBookmarkBrowserSettings::OnSettingsChanged().Remove(OnSettingsChangedHandle);
+
+	if (FWorldBookmarkModule* const Module = FModuleManager::GetModulePtr<FWorldBookmarkModule>(UE_MODULE_NAME))
+	{
+		Module->OnColumnsChanged().Remove(OnColumnsChangedHandle);
+	}
 }
 
 void SWorldBookmarkBrowser::Construct(const FArguments& InArgs)
@@ -337,6 +349,33 @@ void SWorldBookmarkBrowser::RecreateColumns()
 				.Size(FVector2D(14,14))
 		];
 
+	TArray<SHeaderRow::FColumn::FArguments> CustomColumns;
+	if (FWorldBookmarkModule* Module = FModuleManager::LoadModulePtr<FWorldBookmarkModule>(UE_MODULE_NAME))
+	{
+		for (const IWorldBookmarkModule::FColumnEntry& CustomColumn : Module->GetColumnEntries())
+		{
+			SHeaderRow::FColumn::FArguments Column = SHeaderRow::Column(CustomColumn.Id)
+				.FixedWidth(CustomColumn.FixedWidth)
+				.DefaultLabel(CustomColumn.DefaultLabel)
+				.DefaultTooltip(CustomColumn.ToolTipText)
+				.HAlignHeader(HAlign_Left)
+				.VAlignHeader(VAlign_Center)
+				.HAlignCell(HAlign_Center)
+				.VAlignCell(VAlign_Center)
+				.HeaderContentPadding(FMargin(4.0f, 0.0f, 0.0f, 0.0f));
+
+			if (CustomColumn.HeaderIcon.IsSet())
+			{
+				Column.HeaderContent()
+				[
+					CreateIconWidget(CustomColumn.HeaderIcon, CustomColumn.ToolTipText)
+				];
+			}
+
+			CustomColumns.Add(MoveTemp(Column));
+		}
+	}
+
 	// Order columns differently based on the view mode
 	if (UWorldBookmarkBrowserSettings::IsViewMode(EWorldBookmarkBrowserViewMode::TreeView))
 	{
@@ -345,6 +384,7 @@ void SWorldBookmarkBrowser::RecreateColumns()
 		HeaderRow->AddColumn(CategoryColumn);
 		HeaderRow->AddColumn(FavoriteColumn);
 		HeaderRow->AddColumn(RecentlyUsedColumn);
+		HeaderRow->AddColumns(CustomColumns);
 	}
 	else
 	{
@@ -353,6 +393,7 @@ void SWorldBookmarkBrowser::RecreateColumns()
 		HeaderRow->AddColumn(CategoryColumn);
 		HeaderRow->AddColumn(LabelColumn);
 		HeaderRow->AddColumn(WorldColumn);
+		HeaderRow->AddColumns(CustomColumns);
 	}
 
 	// Reapply the hidden columns.
@@ -1072,6 +1113,12 @@ void SWorldBookmarkBrowser::OnSettingsChanged()
 		OnUncontrolledChangelistModuleChangedHandle.Reset();
 	}
 
+	RecreateColumns();
+	RefreshItems();
+}
+
+void SWorldBookmarkBrowser::OnColumnsChanged()
+{
 	RecreateColumns();
 	RefreshItems();
 }

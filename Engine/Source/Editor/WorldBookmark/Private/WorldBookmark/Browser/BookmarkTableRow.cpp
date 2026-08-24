@@ -6,7 +6,9 @@
 #include "WorldBookmark/Browser/Icons.h"
 #include "WorldBookmark/Browser/Settings.h"
 #include "WorldBookmark/WorldBookmark.h"
+#include "WorldBookmark/WorldBookmarkModule.h"
 
+#include "Algo/Find.h"
 #include "AssetToolsModule.h"
 #include "AssetViewUtils.h"
 #include "Modules/ModuleManager.h"
@@ -88,6 +90,17 @@ TSharedRef<SWidget> FWorldBookmarkTableRow::GenerateWidgetForColumn(const FName&
 						.ToolTipText(this, &FWorldBookmarkTableRow::GetCategoryText)
 						.CornerRadius(FVector4(4.0f, 4.0f, 4.0f, 4.0f))
 				];
+		}
+		else if (const FWorldBookmarkModule* const Module = FModuleManager::LoadModulePtr<FWorldBookmarkModule>(UE_MODULE_NAME))
+		{
+			const IWorldBookmarkModule::FColumnEntry* const Column = Algo::FindBy(Module->GetColumnEntries(), ColumnName, &IWorldBookmarkModule::FColumnEntry::Id);
+			if (Column && Column->CreateWidget.IsBound())
+			{
+				return Column->CreateWidget.Execute(IWorldBookmarkModule::FColumnContext
+					{
+						.WorldBookmark = WorldBookmark
+					});
+			}
 		}
 	}
 
