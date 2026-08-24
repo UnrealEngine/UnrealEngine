@@ -249,18 +249,6 @@ static FAutoConsoleVariable CVarAutoRTFMSanitizerRecordWriteCallstacks(
 );
 #endif
 
-static FAutoConsoleVariable CVarAutoRTFMEnabledProbability(
-	TEXT("AutoRTFMEnabledProbability"),
-	AutoRTFM::ForTheRuntime::GetAutoRTFMEnabledProbability(),
-	TEXT("A rational percentage from [0..100] of what threshold to `CoinTossDisable` AutoRTFM. 100 means always enable, 0 means always disable"),
-	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
-	{
-		const float Value = Variable->GetFloat();
-		AutoRTFM::ForTheRuntime::SetAutoRTFMEnabledProbability(Value);
-	}),
-	ECVF_Default
-);
-
 bool AutoRTFMIsSeverityActive(autortfm_log_severity Severity)
 {
 	switch (Severity)

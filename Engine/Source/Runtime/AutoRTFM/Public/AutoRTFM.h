@@ -1241,18 +1241,6 @@ UE_AUTORTFM_CRITICAL_INLINE bool IsAutoRTFMRuntimeEnabled()
 	return IsAutoRTFMRuntimeEnabledInternal();
 }
 
-// Set the percentage [0..100] chance that a call to `CoinTossDisable` will end up disabling AutoRTFM.
-// 100% means never disable via coin-toss, 0% means always disable. So passing `0.1` means disable
-// all but 1/1000's calls via `CoinTossDisable`.
-UE_AUTORTFM_API void SetAutoRTFMEnabledProbability(float Chance);
-
-// Get the enabled probability set via `SetAutoRTFMEnabledProbability`.
-UE_AUTORTFM_API float GetAutoRTFMEnabledProbability();
-
-// Call to randomly disable AutoRTFM with a probability set with `SetAutoRTFMEnabledProbability`.
-// Returns true if AutoRTFM was disabled by this call.
-UE_AUTORTFM_API bool CoinTossDisable();
-
 UE_AUTORTFM_API void SetInternalAbortAction(EAutoRTFMInternalAbortActionState State);
 
 UE_AUTORTFM_API EAutoRTFMInternalAbortActionState GetInternalAbortAction();

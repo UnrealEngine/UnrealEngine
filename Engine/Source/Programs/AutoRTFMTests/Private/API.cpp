@@ -1800,37 +1800,3 @@ TEST_CASE("API.IsAutoRTFMRuntimeEnabled")
 	REQUIRE(AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled());
 }
 
-TEST_CASE("API.CoinTossDisable")
-{
-	SECTION("With default enablement")
-	{
-		AutoRTFM::Testing::FEnabledStateResetterScoped _(AutoRTFM::ForTheRuntime::AutoRTFM_EnabledByDefault);
-
-		// Set the chance of disabling to 100.0, effectively disabling the coin toss.
-		AutoRTFM::ForTheRuntime::SetAutoRTFMEnabledProbability(100.0f);
-		REQUIRE(!AutoRTFM::ForTheRuntime::CoinTossDisable());
-
-		// Set the chance of disabling to 0.0, always disabling by coin toss.
-		AutoRTFM::ForTheRuntime::SetAutoRTFMEnabledProbability(0.0f);
-		REQUIRE(AutoRTFM::ForTheRuntime::CoinTossDisable());
-	}
-	
-	SECTION("With force enablement")
-	{
-		AutoRTFM::Testing::FEnabledStateResetterScoped _(AutoRTFM::ForTheRuntime::AutoRTFM_ForcedEnabled);
-
-		// Set the chance of enabling to 0.0, always disabling by coin toss - but this gets ignored because
-		// we are set to force enable.
-		AutoRTFM::ForTheRuntime::SetAutoRTFMEnabledProbability(0.0f);
-		REQUIRE(!AutoRTFM::ForTheRuntime::CoinTossDisable());
-	}
-
-	SECTION("Already disabled")
-	{
-		AutoRTFM::Testing::FEnabledStateResetterScoped _(AutoRTFM::ForTheRuntime::AutoRTFM_DisabledByDefault);
-
-		// Set the chance of disabling to 0.0, always disabling by coin toss.
-		AutoRTFM::ForTheRuntime::SetAutoRTFMEnabledProbability(0.0f);
-		REQUIRE(!AutoRTFM::ForTheRuntime::CoinTossDisable());
-	}
-}

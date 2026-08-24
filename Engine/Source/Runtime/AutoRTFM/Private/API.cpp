@@ -9,7 +9,6 @@
 #include "Transaction.h"
 
 #include <atomic>
-#include <random>
 #include <tuple>
 #include <utility>
 
@@ -32,11 +31,6 @@ std::atomic<int> GAutoRTFMRuntimeEnabled = AutoRTFM::ForTheRuntime::EAutoRTFMEna
 
 int GAutoRTFMInternalAbortAction = AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Crash;
 int GAutoRTFMRetryTransactions = AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry;
-
-// Set the percentage chance [0..100] that AutoRTFM will be enabled.
-// 100.0 means that AutoRTFM will always be enabled; 1.0 means that AutoRTFM has a 1% chance of being enabled.
-// See `AutoRTFM::ForTheRuntime::CoinTossDisable` for implementation details.
-float GAutoRTFMEnabledProbability = 100.0f;
 
 bool GAutoRTFMEnsureOnInternalAbort = true;
 
@@ -214,53 +208,6 @@ bool IsAutoRTFMRuntimeEnabledInternal()
 #else
 	return false;
 #endif
-}
-
-void SetAutoRTFMEnabledProbability(float Chance)
-{
-#if UE_AUTORTFM
-	AUTORTFM_ASSERT(Chance >= 0.0f && Chance <= 100.0f);
-	GAutoRTFMEnabledProbability = Chance;
-#else
-	UE_AUTORTFM_UNUSED(Chance);
-#endif
-}
-
-float GetAutoRTFMEnabledProbability()
-{
-#if UE_AUTORTFM
-	return GAutoRTFMEnabledProbability;
-#else
-	return 0.0f;
-#endif
-}
-
-bool CoinTossDisable()
-{
-#if UE_AUTORTFM
-	if (!IsAutoRTFMRuntimeEnabled())
-	{
-		return false;
-	}
-
-	static std::random_device Device;
-	static std::mt19937 Generator(Device());
-	static std::uniform_real_distribution<float> Distribution(0.0f, 100.0f);
-
-	// A value in the range [0..100), EG. inclusive of 0, exclusive of 100.
-	// So a `GAutoRTFMEnabledProbability` of 100 is always greater than the
-	// potential random range, and `GAutoRTFMEnabledProbability` of 0 is
-	// always less than or equal to the range.
-	const float Random = Distribution(Generator);
-
-	if (GAutoRTFMEnabledProbability <= Random)
-	{
-		// If we have the runtime cvar set to `ForcedEnabled` then it'll ignore this call!
-		return AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::AutoRTFM_ForcedDisabled);
-	}
-#endif
-
-	return false;
 }
 
 void SetInternalAbortAction(EAutoRTFMInternalAbortActionState State)

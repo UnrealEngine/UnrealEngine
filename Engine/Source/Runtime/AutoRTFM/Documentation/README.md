@@ -239,12 +239,6 @@ NOTE: Be aware that these settings are ignored in Shipping builds!
 | Retry non-nested      | `-dpcvars=AutoRTFMRetryTransactions=1` |
 | Retry nested too      | `-dpcvars=AutoRTFMRetryTransactions=2` |
 
-| AutoRTFM Enable Probability    | Server Flags                               |
-| :----------------------------- | :----------------------------------------- |
-| 0.1% chance to enable AutoRTFM | `-dpcvars=AutoRTFMEnabledProbability=0.1`  |
-| 5% chance to enable AutoRTFM   | `-dpcvars=AutoRTFMEnabledProbability=5.0`  |
-| 50% chance to enable AutoRTFM  | `-dpcvars=AutoRTFMEnabledProbability=50.0` |
-
 The following flag controls what happens when the runtime hits an internal abort. The
 `default` value leaves the current setting unchanged.
 
