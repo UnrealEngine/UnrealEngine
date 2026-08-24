@@ -784,7 +784,8 @@ FProcHandle FWindowsPlatformProcess::CreateProcInternal(const TCHAR* URL, const 
 	WORD ShowWindow;
 	if (bLaunchReallyHidden)
 	{
-		Flags = STARTF_USESHOWWINDOW;
+		// STARTF_FORCEOFFFEEDBACK to suppress the "Working In Background" cursor Windows displays after creating any GUI-subsystem process
+		Flags = STARTF_USESHOWWINDOW | STARTF_FORCEOFFFEEDBACK;
 		ShowWindow = SW_HIDE;
 	}
 	else if (bLaunchHidden)
