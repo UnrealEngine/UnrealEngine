@@ -806,13 +806,18 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 	}
 
 #if WITH_RHI_BREADCRUMBS
-	// For NV checkpoints, extend the lifetime of breadcrumbs by keeping an array of all the allocators
-	// populated until the next frame
-	if (Device->GetOptionalExtensions().HasNVDiagnosticCheckpoints &&
-		Payload->Queue.GetDiagnosticBuffer() && 
+	// Extend the lifetime of breadcrumbs by keeping the allocators and their ranges of the last few frames alive.
+	// Used by NV checkpoints, and to dump a breadcrumb history on drivers that only report a GPU crash
+	// once the interrupt queue has already drained.
+	if (Payload->Queue.GetDiagnosticBuffer() && 
 		Payload->Queue.GetDiagnosticBuffer()->ExtendedBreadcrumbAllocators.Num())
 	{
 		FVulkanDiagnosticBuffer& DiagnosticBuffer = *Payload->Queue.GetDiagnosticBuffer();
+
+		// Both arrays are sized together in the FVulkanDiagnosticBuffer constructor and share CurrentExtendedIndex.
+		checkf(DiagnosticBuffer.ExtendedBreadcrumbAllocators.Num() == DiagnosticBuffer.ExtendedBreadcrumbRanges.Num(),
+			TEXT("Extended breadcrumb allocators (%d) and ranges (%d) must have the same number of frames."),
+			DiagnosticBuffer.ExtendedBreadcrumbAllocators.Num(), DiagnosticBuffer.ExtendedBreadcrumbRanges.Num());
 
 		if (Payload->BreadcrumbAllocators.IsValid())
 		{
@@ -822,10 +827,16 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 			}
 		}
 
+		if (Payload->BreadcrumbRange)
+		{
+			DiagnosticBuffer.ExtendedBreadcrumbRanges[DiagnosticBuffer.CurrentExtendedIndex].AddUnique(Payload->BreadcrumbRange);
+		}
+
 		if (Payload->EndFrameEvent.IsSet())
 		{
 			DiagnosticBuffer.CurrentExtendedIndex = (DiagnosticBuffer.CurrentExtendedIndex + 1) % DiagnosticBuffer.ExtendedBreadcrumbAllocators.Num();
 			DiagnosticBuffer.ExtendedBreadcrumbAllocators[DiagnosticBuffer.CurrentExtendedIndex].Reset();
+			DiagnosticBuffer.ExtendedBreadcrumbRanges[DiagnosticBuffer.CurrentExtendedIndex].Reset();
 		}
 	}
 #endif // WITH_RHI_BREADCRUMBS

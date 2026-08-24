@@ -662,6 +662,16 @@ void FVulkanDynamicRHI::DumpCrashMarkers()
 					}
 				}
 
+				// Also include ranges retained from previous frames. Some drivers only report the
+				// crash once the interrupt queue has already drained, leaving nothing pending.
+				for (const TArray<FRHIBreadcrumbRange>& FrameRanges : DiagnosticBuffer->ExtendedBreadcrumbRanges)
+				{
+					for (const FRHIBreadcrumbRange& Range : FrameRanges)
+					{
+						Ranges.AddUnique(Range);
+					}
+				}
+
 				BreadcrumbState.Devices[DeviceIndex].Pipelines[Pipeline].MarkerOut = DiagnosticBuffer->ReadMarkerOut();
 				BreadcrumbState.Devices[DeviceIndex].Pipelines[Pipeline].MarkerIn = DiagnosticBuffer->ReadMarkerIn();
 			}

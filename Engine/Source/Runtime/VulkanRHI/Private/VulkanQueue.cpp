@@ -48,6 +48,16 @@ static TAutoConsoleVariable<int32> CVarVulkanExtendedLifetimeFrames(
 	ECVF_ReadOnly
 );
 
+static TAutoConsoleVariable<int32> CVarVulkanBreadcrumbsHistoryFrames(
+	TEXT("r.Vulkan.Breadcrumbs.HistoryFrames"),
+	0,
+	TEXT("Number of past frames of GPU breadcrumbs to keep alive so they can be dumped on a GPU crash.\n")
+	TEXT("Required on drivers that report the crash after the queue has already drained (eg Adreno).\n")
+	TEXT(" 0: Disabled\n")
+	TEXT(" 3: Temporary investigation default, the hang can predate the failing submit by a frame or two"),
+	ECVF_ReadOnly
+);
+
 int32 GVulkanDiagnosticBuffer = 1;
 static FAutoConsoleVariableRef CVarVulkanDiagnosticBuffer(
 	TEXT("r.Vulkan.DiagnosticBuffer"),
@@ -731,10 +741,17 @@ FVulkanDiagnosticBuffer::FVulkanDiagnosticBuffer(FVulkanDevice& InDevice, FVulka
 	FMemory::Memzero(Data, SizeInBytes);
 
 #if WITH_RHI_BREADCRUMBS
-	if (Device.GetOptionalExtensions().HasNVDiagnosticCheckpoints &&
-		UE::RHI::UseGPUCrashBreadcrumbs())
+	if (UE::RHI::UseGPUCrashBreadcrumbs())
 	{
-		ExtendedBreadcrumbAllocators.SetNumZeroed(CVarVulkanExtendedLifetimeFrames->GetInt());
+		const int32 NVFrames = Device.GetOptionalExtensions().HasNVDiagnosticCheckpoints
+			? CVarVulkanExtendedLifetimeFrames->GetInt()
+			: 0;
+		const int32 NumFrames = FMath::Max(NVFrames, CVarVulkanBreadcrumbsHistoryFrames->GetInt());
+		if (NumFrames > 0)
+		{
+			ExtendedBreadcrumbAllocators.SetNumZeroed(NumFrames);
+			ExtendedBreadcrumbRanges.SetNumZeroed(NumFrames);
+		}
 	}
 #endif
 }

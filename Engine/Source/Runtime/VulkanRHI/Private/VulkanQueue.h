@@ -221,7 +221,9 @@ private:
 #if WITH_RHI_BREADCRUMBS
 	// Extend lifetime of breadcrumbs so we can use the pointers directly
 	// One array per frame, and cycle which array is used on EndFrame
+	// The retained ranges are what a GPU crash dump walks, the allocators only keep the nodes alive
 	TArray<FRHIBreadcrumbAllocatorArray> ExtendedBreadcrumbAllocators;
+	TArray<TArray<FRHIBreadcrumbRange>> ExtendedBreadcrumbRanges;
 	int32 CurrentExtendedIndex = 0;
 #endif // WITH_RHI_BREADCRUMBS
 
