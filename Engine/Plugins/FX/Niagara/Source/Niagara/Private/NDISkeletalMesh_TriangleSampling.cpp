@@ -622,7 +622,7 @@ void UNiagaraDataInterfaceSkeletalMesh::RandomTriCoord(FVectorVMExternalFunction
 		{
 			RandHelper.GetAndAdvance();//We grab the rand info to a local value first so it can be used for multiple rand calls from the helper.
 			OutTri.SetAndAdvance(RandomTriIndex<FilterMode, AreaWeightingMode>(RandHelper, MeshAccessor, InstData, i));
-			OutBary.SetAndAdvance(RandomBarycentricCoord(Context.GetRandStream()));
+			OutBary.SetAndAdvance(RandHelper.RandomBarycentricCoord(i));
 		}
 	}
 	else
