@@ -274,6 +274,16 @@ namespace UE::MetaHuman::StateOps
 		return BuildMergedFaceDna(InIdentityModels, InBodyState, InFaceState, InBodyDna, InFaceDna, bInUpdateDescendentFaceJoints);
 	}
 
+	TSharedPtr<IDNAReader> FaceStateToDna(const FFaceState& InFaceState, TSharedPtr<IDNAReader> InBaseDna)
+	{
+		// Converts the current face state using the caller-supplied base Dna reader; serialization may return no reader.
+		if (InBaseDna)
+		{
+			return InFaceState.StateToDna(InBaseDna->Unwrap());
+		}
+		return nullptr;
+	}
+
 	TSharedPtr<IDNAReader> BodyStateToDna(const FBodyState& InBodyState, TSharedPtr<IDNAReader> InBaseDna)
 	{
 		// Converts the current body state using the caller-supplied base Dna reader; serialization may return no reader.

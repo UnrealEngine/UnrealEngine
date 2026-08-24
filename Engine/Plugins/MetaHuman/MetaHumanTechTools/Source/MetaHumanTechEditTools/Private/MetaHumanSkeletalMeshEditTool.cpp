@@ -1593,6 +1593,11 @@ TSharedPtr<IDNAReader> UMetaHumanSkeletalMeshEditTool::AlignFaceDnaWithBody(cons
 	return UE::MetaHuman::StateOps::AlignFaceDnaWithBody(InIdentityModels, InFaceMeshReferenceDna, *BodyState, *FaceState, InFaceDna, InBodyDna, bInUpdateDescendantFaceJoints);
 }
 
+TSharedPtr<IDNAReader> UMetaHumanSkeletalMeshEditTool::GetFaceDNAFromState(TSharedPtr<IDNAReader> InBaseDna) const
+{
+	return UE::MetaHuman::StateOps::FaceStateToDna(*FaceState, InBaseDna);
+}
+
 TSharedPtr<IDNAReader> UMetaHumanSkeletalMeshEditTool::GetBodyDnaFromCurrentState(TSharedPtr<IDNAReader> InBaseDna) const
 {
 	if (!ensureMsgf(bHasBodyModel, TEXT("GetBodyDnaFromCurrentState requires a body model; this character has a fixed body mesh")))

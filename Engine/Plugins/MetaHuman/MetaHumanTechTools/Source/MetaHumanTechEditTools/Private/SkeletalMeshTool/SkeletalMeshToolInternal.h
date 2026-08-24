@@ -43,6 +43,9 @@ namespace UE::MetaHuman
 		TSharedPtr<IDNAReader> BuildMergedFaceDna(const FIdentityModels& InIdentityModels, const FBodyState& InBodyState, const FFaceState& InFaceState, TSharedPtr<IDNAReader> InBodyDna, TSharedPtr<IDNAReader> InFaceDna, bool bInUpdateDescendentFaceJoints);
 		// Returns nullptr when the face Dna is invalid; returns the input face Dna unchanged when the reference/face Dna is incompatible or the body Dna is invalid; otherwise returns an aligned reader when alignment is needed.
 		TSharedPtr<IDNAReader> AlignFaceDnaWithBody(const FIdentityModels& InIdentityModels, TSharedPtr<IDNAReader> InFaceMeshReferenceDna, const FBodyState& InBodyState, const FFaceState& InFaceState, TSharedPtr<IDNAReader> InFaceDna, TSharedPtr<IDNAReader> InBodyDna, bool bInUpdateDescendentFaceJoints);
+		// Serializes the face state against a caller-supplied base reader. Returns nullptr when the base Dna
+		// is absent or face serialization returns no reader.
+		TSharedPtr<IDNAReader> FaceStateToDna(const FFaceState& InFaceState, TSharedPtr<IDNAReader> InBaseDna);
 		// Serializes the body state against a caller-supplied base reader. Returns nullptr when the base Dna
 		// is absent or body serialization returns no reader.
 		TSharedPtr<IDNAReader> BodyStateToDna(const FBodyState& InBodyState, TSharedPtr<IDNAReader> InBaseDna);

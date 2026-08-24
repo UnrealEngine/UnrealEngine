@@ -674,6 +674,13 @@ public:
 		TSharedPtr<IDNAReader> InBodyDna, 
 		TSharedPtr<IDNAReader> InFaceMeshReferenceDna, 
 		bool bInUpdateDescendantFaceJoints) const;
+
+	/**
+	 * Serializes the current live face state onto InBaseDna and returns a shared reader result.
+	 * The base reader is not modified in place or retained; an unset result indicates
+	 * delegated conversion failure. This const query is not thread-safe.
+	 */
+	UE_API TSharedPtr<IDNAReader> GetFaceDNAFromState(TSharedPtr<IDNAReader> InBaseDna) const;
 	
 	/** 
 	 * Serializes the current live body state onto InBaseDna and returns a shared reader result. 
