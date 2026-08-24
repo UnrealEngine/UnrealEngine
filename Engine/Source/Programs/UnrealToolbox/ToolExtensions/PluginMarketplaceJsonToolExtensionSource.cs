@@ -15,7 +15,7 @@ namespace UnrealToolbox
 	/// <summary>
 	/// Reads Tool Extension rows from a plugin marketplace JSON endpoint.
 	/// </summary>
-	class PluginMarketplaceJsonToolExtensionSource : IToolExtensionSource
+	class PluginMarketplaceJsonToolExtensionSource : IToolExtensionSource, IToolExtensionSourceRefreshState
 	{
 		readonly ToolExtensionSourceDeploySettings _settings;
 		readonly ToolExtensionHostRegistry _hostRegistry;
@@ -24,6 +24,12 @@ namespace UnrealToolbox
 		readonly FileReference? _cacheFile;
 		EntityTagHeaderValue? _entityTag;
 		IReadOnlyList<ToolExtensionInfo>? _cachedItems;
+
+		public ToolboxTelemetrySourceKind SourceKind => ToolboxTelemetrySourceKind.External;
+		public string ExtensionHost => _settings.Host;
+		public bool LastRefreshSucceeded { get; private set; }
+		public bool LastRefreshUsedCachedResult { get; private set; }
+		public ToolboxTelemetryErrorKind LastRefreshErrorKind { get; private set; }
 
 		public PluginMarketplaceJsonToolExtensionSource(ToolExtensionSourceDeploySettings settings, ToolExtensionHostRegistry hostRegistry, HttpClient httpClient, ILogger<PluginMarketplaceJsonToolExtensionSource> logger, FileReference? cacheFile = null)
 		{
@@ -75,12 +81,17 @@ namespace UnrealToolbox
 
 		public async Task<IReadOnlyList<ToolExtensionInfo>> GetToolExtensionsAsync(CancellationToken cancellationToken)
 		{
+			LastRefreshSucceeded = false;
+			LastRefreshUsedCachedResult = false;
+			LastRefreshErrorKind = ToolboxTelemetryErrorKind.None;
 			if (!_settings.Enabled || !String.Equals(_settings.Type, "pluginMarketplaceJson", StringComparison.OrdinalIgnoreCase))
 			{
+				LastRefreshErrorKind = ToolboxTelemetryErrorKind.InvalidConfiguration;
 				return Array.Empty<ToolExtensionInfo>();
 			}
 			if (!TryValidateSettings(out Uri? uri, out ToolExtensionHostInfo? hostInfo))
 			{
+				LastRefreshErrorKind = ToolboxTelemetryErrorKind.InvalidConfiguration;
 				return Array.Empty<ToolExtensionInfo>();
 			}
 
@@ -95,12 +106,16 @@ namespace UnrealToolbox
 				using HttpResponseMessage response = await _httpClient.SendAsync(request, cancellationToken);
 				if (response.StatusCode == HttpStatusCode.NotModified && _cachedItems != null)
 				{
+					LastRefreshSucceeded = true;
+					LastRefreshUsedCachedResult = true;
 					return _cachedItems;
 				}
 				if (!response.IsSuccessStatusCode)
 				{
 					_logger.LogWarning("Tool Extension source {SourceName} returned HTTP {StatusCode}.", _settings.Name, (int)response.StatusCode);
-					return GetCachedToolExtensions();
+					return GetFailedRefreshResult(response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+						? ToolboxTelemetryErrorKind.Auth
+						: ToolboxTelemetryErrorKind.Network);
 				}
 
 				string json = await response.Content.ReadAsStringAsync(cancellationToken);
@@ -108,13 +123,25 @@ namespace UnrealToolbox
 				_entityTag = response.Headers.ETag;
 				_cachedItems = items;
 				await WriteCacheAsync(json, cancellationToken);
+				LastRefreshSucceeded = true;
 				return items;
 			}
-			catch (Exception ex) when (ex is HttpRequestException || ex is TaskCanceledException || ex is JsonException || ex is NotSupportedException)
+			catch (Exception ex) when ((ex is HttpRequestException || ex is TaskCanceledException || ex is JsonException || ex is NotSupportedException)
+				&& !cancellationToken.IsCancellationRequested)
 			{
 				_logger.LogWarning(ex, "Tool Extension source {SourceName} could not be refreshed.", _settings.Name);
-				return GetCachedToolExtensions();
+				return GetFailedRefreshResult(ex is NotSupportedException
+					? ToolboxTelemetryErrorKind.InvalidConfiguration
+					: ToolCatalog.ClassifyErrorKind(ex));
 			}
+		}
+
+		IReadOnlyList<ToolExtensionInfo> GetFailedRefreshResult(ToolboxTelemetryErrorKind errorKind)
+		{
+			LastRefreshErrorKind = errorKind;
+			IReadOnlyList<ToolExtensionInfo> cachedItems = GetCachedToolExtensions();
+			LastRefreshUsedCachedResult = _cachedItems != null;
+			return cachedItems;
 		}
 
 		async Task WriteCacheAsync(string json, CancellationToken cancellationToken)

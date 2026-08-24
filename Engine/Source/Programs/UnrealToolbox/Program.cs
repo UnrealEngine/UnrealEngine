@@ -129,6 +129,10 @@ namespace UnrealToolbox
 			try
 			{
 				builder.StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
+				if (builder.Instance is App completedApp)
+				{
+					completedApp.MarkDesktopLifetimeCompleted();
+				}
 			}
 			finally
 			{

@@ -2,9 +2,11 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace UnrealToolbox.Tests
@@ -95,19 +97,21 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(expected, actual: enabledPlugins);
 		}
 
-		[Fact]
-		public void RedactorConvertsEnumsToTelemetryStrings()
+		[Theory]
+		[InlineData("MsiBusy", "msiBusy")]
+		[InlineData("DependencyBlocked", "dependencyBlocked")]
+		public void RedactorConvertsEnumsToTelemetryStrings(string errorKind, string expectedErrorKind)
 		{
 			Dictionary<string, object?> properties = new()
 			{
 				["sourceKind"] = ToolboxTelemetrySourceKind.UnrealGameSync,
-				["errorKind"] = ToolboxTelemetryErrorKind.MsiBusy,
+				["errorKind"] = Enum.Parse<ToolboxTelemetryErrorKind>(errorKind),
 			};
 
 			IReadOnlyDictionary<string, object?> redactedProperties = ToolboxTelemetryRedactor.RedactProperties(properties);
 
 			Assert.Equal("unrealGameSync", redactedProperties["sourceKind"]);
-			Assert.Equal("msiBusy", redactedProperties["errorKind"]);
+			Assert.Equal(expectedErrorKind, redactedProperties["errorKind"]);
 		}
 
 		[Fact]
@@ -122,8 +126,14 @@ namespace UnrealToolbox.Tests
 				["extensionActionKind"] = ToolboxTelemetryToolExtensionAction.ReinstallExtension,
 				["extensionId"] = "publisher.extension",
 				["extensionVersion"] = "1.2.3",
+				["exitCode"] = 17,
+				["returnedExtensionCount"] = 3,
+				["usedCachedResult"] = true,
 				["unsafeExtensionHost"] = "sampleHost",
 				["extensionPath"] = @"C:\Users\someone\extension.package",
+				["sourceUrl"] = "https://example.invalid/catalog?token=secret",
+				["commandOutput"] = "secret process output",
+				["exceptionMessage"] = "secret exception text",
 			};
 
 			IReadOnlyDictionary<string, object?> redactedProperties = ToolboxTelemetryRedactor.RedactProperties(properties);
@@ -135,8 +145,14 @@ namespace UnrealToolbox.Tests
 			Assert.Equal("reinstallExtension", redactedProperties["extensionActionKind"]);
 			Assert.Equal("publisher.extension", redactedProperties["extensionId"]);
 			Assert.Equal("1.2.3", redactedProperties["extensionVersion"]);
+			Assert.Equal(17, redactedProperties["exitCode"]);
+			Assert.Equal(3, redactedProperties["returnedExtensionCount"]);
+			Assert.Equal(true, redactedProperties["usedCachedResult"]);
 			Assert.False(redactedProperties.ContainsKey("unsafeExtensionHost"));
 			Assert.False(redactedProperties.ContainsKey("extensionPath"));
+			Assert.False(redactedProperties.ContainsKey("sourceUrl"));
+			Assert.False(redactedProperties.ContainsKey("commandOutput"));
+			Assert.False(redactedProperties.ContainsKey("exceptionMessage"));
 		}
 
 		[Fact]
@@ -174,6 +190,45 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(true, redactedProperties["success"]);
 			Assert.False(redactedProperties.ContainsKey("pid"));
 			Assert.False(redactedProperties.ContainsKey("isAdmin"));
+		}
+
+		[Fact]
+		public void RedactorKeepsReviewedRolloutHealthFieldsWithoutAllowingUnsafeValues()
+		{
+			IReadOnlyDictionary<string, object?> redactedProperties = ToolboxTelemetryRedactor.RedactProperties(new Dictionary<string, object?>
+			{
+				["isAuthoritative"] = false,
+				["previousSessionEndedCleanly"] = true,
+				["previousTelemetrySessionId"] = "0123456789abcdef0123456789abcdef",
+				["deliveryFailureCount"] = 2,
+				["droppedEventCount"] = 3,
+				["sourceKind"] = ToolboxTelemetrySourceKind.Roost,
+				["sourceUrl"] = "https://example.invalid/token=secret",
+				["deliveryFailureDetails"] = @"C:\Users\someone\secret.txt",
+			});
+
+			Assert.Equal(false, redactedProperties["isAuthoritative"]);
+			Assert.Equal(true, redactedProperties["previousSessionEndedCleanly"]);
+			Assert.Equal("0123456789abcdef0123456789abcdef", redactedProperties["previousTelemetrySessionId"]);
+			Assert.Equal(2, redactedProperties["deliveryFailureCount"]);
+			Assert.Equal(3, redactedProperties["droppedEventCount"]);
+			Assert.Equal("roost", redactedProperties["sourceKind"]);
+			Assert.False(redactedProperties.ContainsKey("sourceUrl"));
+			Assert.False(redactedProperties.ContainsKey("deliveryFailureDetails"));
+		}
+
+		[Theory]
+		[InlineData("https://example.invalid/session")]
+		[InlineData(@"C:\Users\someone\session.txt")]
+		[InlineData("someone@example.invalid")]
+		public void RedactorRejectsUnsafePreviousTelemetrySessionIdentifiers(string previousSessionId)
+		{
+			IReadOnlyDictionary<string, object?> redactedProperties = ToolboxTelemetryRedactor.RedactProperties(new Dictionary<string, object?>
+			{
+				["previousTelemetrySessionId"] = previousSessionId,
+			});
+
+			Assert.False(redactedProperties.ContainsKey("previousTelemetrySessionId"));
 		}
 
 		[Fact]
@@ -295,6 +350,115 @@ namespace UnrealToolbox.Tests
 			Assert.True(ToolboxTelemetryRedactor.IsSafeIdentifier(secondSessionId));
 			Assert.Equal(32, firstSessionId.Length);
 			Assert.Equal(32, secondSessionId.Length);
+		}
+
+		[Fact]
+		public void SessionStateDistinguishesFirstRunAbnormalTerminationAndCleanRestart()
+		{
+			string dataDirectory = Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(SessionStateDistinguishesFirstRunAbnormalTerminationAndCleanRestart), Guid.NewGuid().ToString("N"));
+			LoggingToolboxTelemetry firstTelemetry = new LoggingToolboxTelemetry("0123456789abcdef0123456789abcdef", NullLogger<LoggingToolboxTelemetry>.Instance);
+			LoggingToolboxTelemetry recoveredTelemetry = new LoggingToolboxTelemetry("fedcba9876543210fedcba9876543210", NullLogger<LoggingToolboxTelemetry>.Instance);
+			try
+			{
+				ToolboxTelemetrySessionState firstSession = new ToolboxTelemetrySessionState(dataDirectory, NullLogger.Instance);
+				Assert.Null(firstSession.Start(firstTelemetry));
+				Assert.Null(firstSession.PreviousTelemetrySessionId);
+
+				ToolboxTelemetrySessionState recoveredSession = new ToolboxTelemetrySessionState(dataDirectory, NullLogger.Instance);
+				Assert.Equal(false, recoveredSession.Start(recoveredTelemetry));
+				Assert.Equal(firstTelemetry.SessionId, recoveredSession.PreviousTelemetrySessionId);
+				recoveredSession.Complete();
+
+				ToolboxTelemetrySessionState cleanRestart = new ToolboxTelemetrySessionState(dataDirectory, NullLogger.Instance);
+				Assert.Equal(true, cleanRestart.Start(firstTelemetry));
+				Assert.Null(cleanRestart.PreviousTelemetrySessionId);
+				cleanRestart.Complete();
+			}
+			finally
+			{
+				if (Directory.Exists(dataDirectory))
+				{
+					Directory.Delete(dataDirectory, recursive: true);
+				}
+			}
+		}
+
+		[Fact]
+		public void SessionStateDoesNotExposeMalformedPreviousTelemetrySessionIdentifier()
+		{
+			string dataDirectory = Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(SessionStateDoesNotExposeMalformedPreviousTelemetrySessionIdentifier), Guid.NewGuid().ToString("N"));
+			Directory.CreateDirectory(dataDirectory);
+			File.WriteAllText(Path.Combine(dataDirectory, "TelemetrySession.state"), "not-a-session-id");
+			try
+			{
+				LoggingToolboxTelemetry telemetry = new LoggingToolboxTelemetry("0123456789abcdef0123456789abcdef", NullLogger<LoggingToolboxTelemetry>.Instance);
+				ToolboxTelemetrySessionState session = new ToolboxTelemetrySessionState(dataDirectory, NullLogger.Instance);
+
+				Assert.Equal(false, session.Start(telemetry));
+				Assert.Null(session.PreviousTelemetrySessionId);
+				session.Complete();
+			}
+			finally
+			{
+				Directory.Delete(dataDirectory, recursive: true);
+			}
+		}
+
+		[Fact]
+		public void SessionStateRecoversInterruptedTransactionalWrite()
+		{
+			string dataDirectory = Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(SessionStateRecoversInterruptedTransactionalWrite), Guid.NewGuid().ToString("N"));
+			Directory.CreateDirectory(dataDirectory);
+			const string PreviousSessionId = "0123456789abcdef0123456789abcdef";
+			File.WriteAllText(Path.Combine(dataDirectory, "TelemetrySession.state.incoming"), PreviousSessionId);
+			try
+			{
+				LoggingToolboxTelemetry telemetry = new LoggingToolboxTelemetry("fedcba9876543210fedcba9876543210", NullLogger<LoggingToolboxTelemetry>.Instance);
+				ToolboxTelemetrySessionState session = new ToolboxTelemetrySessionState(dataDirectory, NullLogger.Instance);
+
+				Assert.Equal(false, session.Start(telemetry));
+				Assert.Equal(PreviousSessionId, session.PreviousTelemetrySessionId);
+				Assert.Equal(telemetry.SessionId, File.ReadAllText(Path.Combine(dataDirectory, "TelemetrySession.state")));
+				session.Complete();
+				Assert.Equal("clean", File.ReadAllText(Path.Combine(dataDirectory, "TelemetrySession.state")));
+			}
+			finally
+			{
+				Directory.Delete(dataDirectory, recursive: true);
+			}
+		}
+
+		[Fact]
+		public void DisabledTelemetryNeverCreatesPersistentSessionState()
+		{
+			string dataDirectory = Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(DisabledTelemetryNeverCreatesPersistentSessionState), Guid.NewGuid().ToString("N"));
+			ToolboxTelemetrySessionState session = new ToolboxTelemetrySessionState(dataDirectory, NullLogger.Instance);
+
+			Assert.Null(session.Start(new NullToolboxTelemetry("session-1")));
+			session.Complete();
+			Assert.False(Directory.Exists(dataDirectory));
+		}
+
+		[Fact]
+		public void SessionStateStorageFailureDoesNotBlockStartup()
+		{
+			string rootDirectory = Path.Combine(Path.GetTempPath(), "UnrealToolbox.Tests", nameof(SessionStateStorageFailureDoesNotBlockStartup), Guid.NewGuid().ToString("N"));
+			Directory.CreateDirectory(rootDirectory);
+			string blockedDirectory = Path.Combine(rootDirectory, "blocked");
+			File.WriteAllText(blockedDirectory, "existing file");
+			try
+			{
+				LoggingToolboxTelemetry telemetry = new LoggingToolboxTelemetry("session-1", NullLogger<LoggingToolboxTelemetry>.Instance);
+				ToolboxTelemetrySessionState session = new ToolboxTelemetrySessionState(blockedDirectory, NullLogger.Instance);
+
+				Assert.Null(session.Start(telemetry));
+				session.Complete();
+				Assert.Equal("existing file", File.ReadAllText(blockedDirectory));
+			}
+			finally
+			{
+				Directory.Delete(rootDirectory, recursive: true);
+			}
 		}
 	}
 }

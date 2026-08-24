@@ -254,6 +254,15 @@ namespace UnrealToolbox.Tests
 			Assert.NotSame(originalSuggestion.ExtensionItem, replacementSuggestion.ExtensionItem);
 			Assert.True(viewModel.ShowSearchSuggestions);
 
+			viewModel.ShowSearchSuggestions = false;
+			extensionCatalog.SetItems(MakeRemoteExtension("build-background") with { DisplayName = "Build Background" });
+
+			Assert.Equal("Build Background", Assert.Single(viewModel.SearchSuggestions).Label);
+			Assert.False(viewModel.ShowSearchSuggestions);
+
+			viewModel.SearchText = "build b";
+			Assert.True(viewModel.ShowSearchSuggestions);
+
 			extensionCatalog.SetItems();
 
 			Assert.Empty(viewModel.SearchSuggestions);

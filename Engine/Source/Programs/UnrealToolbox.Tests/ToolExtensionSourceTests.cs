@@ -112,6 +112,9 @@ namespace UnrealToolbox.Tests
 
 			Assert.Same(first, second);
 			Assert.Equal(2, handler.Requests.Count);
+			Assert.True(source.LastRefreshSucceeded);
+			Assert.True(source.LastRefreshUsedCachedResult);
+			Assert.Equal(ToolboxTelemetryErrorKind.None, source.LastRefreshErrorKind);
 		}
 
 		[Fact]
@@ -173,6 +176,9 @@ namespace UnrealToolbox.Tests
 			IReadOnlyList<ToolExtensionInfo> extensions = await source.GetToolExtensionsAsync(CancellationToken.None);
 
 			Assert.Empty(extensions);
+			Assert.False(source.LastRefreshSucceeded);
+			Assert.False(source.LastRefreshUsedCachedResult);
+			Assert.Equal(ToolboxTelemetryErrorKind.Network, source.LastRefreshErrorKind);
 		}
 
 		[Fact]
@@ -186,6 +192,8 @@ namespace UnrealToolbox.Tests
 			IReadOnlyList<ToolExtensionInfo> extensions = await source.GetToolExtensionsAsync(CancellationToken.None);
 
 			Assert.Empty(extensions);
+			Assert.False(source.LastRefreshSucceeded);
+			Assert.Equal(ToolboxTelemetryErrorKind.InvalidManifest, source.LastRefreshErrorKind);
 		}
 
 		[Fact]
@@ -206,6 +214,9 @@ namespace UnrealToolbox.Tests
 
 				Assert.Equal("sample-plugin", Assert.Single(first).Id);
 				Assert.Same(first, second);
+				Assert.False(source.LastRefreshSucceeded);
+				Assert.True(source.LastRefreshUsedCachedResult);
+				Assert.Equal(ToolboxTelemetryErrorKind.InvalidManifest, source.LastRefreshErrorKind);
 				Assert.Equal("sample-plugin", Assert.Single(cachedSource.GetCachedToolExtensions()).Id);
 			}
 			finally
@@ -216,6 +227,213 @@ namespace UnrealToolbox.Tests
 				}
 			}
 		}
+
+		[Fact]
+		public async Task ExtensionCatalogRefreshRecordsSuccessfulLiveSource()
+		{
+			QueueHttpMessageHandler handler = new QueueHttpMessageHandler();
+			handler.Enqueue(_ => CreateResponse("{\"plugins\":[{\"name\":\"sample-plugin\",\"version\":\"1.0.0\"}]}"));
+			PluginMarketplaceJsonToolExtensionSource source = CreateSource(handler);
+			RecordingTelemetry telemetry = new RecordingTelemetry();
+			ToolExtensionCatalog catalog = CreateCatalog(source, telemetry);
+
+			catalog.RequestUpdate();
+			await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30.0));
+
+			ToolboxTelemetryEvent telemetryEvent = Assert.Single(telemetry.Events);
+			Assert.Equal(ToolboxTelemetryEventNames.ToolExtensionCatalogRefreshCompleted, telemetryEvent.EventName);
+			Assert.Equal("external", telemetryEvent.Properties["sourceKind"]);
+			Assert.Equal("sampleHostAlias", telemetryEvent.Properties["extensionHost"]);
+			Assert.Equal(true, telemetryEvent.Properties["success"]);
+			Assert.Equal(1, telemetryEvent.Properties["returnedExtensionCount"]);
+			Assert.Equal(false, telemetryEvent.Properties["usedCachedResult"]);
+			Assert.Equal("none", telemetryEvent.Properties["errorKind"]);
+			Assert.True((long)telemetryEvent.Properties["durationMs"]! >= 0);
+			Assert.Equal(0, telemetry.FlushCount);
+		}
+
+		[Theory]
+		[InlineData(HttpStatusCode.Unauthorized, "auth")]
+		[InlineData(HttpStatusCode.Forbidden, "auth")]
+		[InlineData(HttpStatusCode.ServiceUnavailable, "network")]
+		public async Task ExtensionCatalogRefreshRecordsFailedHttpAndCachedFallback(HttpStatusCode statusCode, string errorKind)
+		{
+			QueueHttpMessageHandler handler = new QueueHttpMessageHandler();
+			handler.Enqueue(_ => CreateResponse("{\"plugins\":[{\"name\":\"sample-plugin\",\"version\":\"1.0.0\"}]}"));
+			handler.Enqueue(_ => new HttpResponseMessage(statusCode));
+			PluginMarketplaceJsonToolExtensionSource source = CreateSource(handler);
+			Assert.Single(await source.GetToolExtensionsAsync(CancellationToken.None));
+			RecordingTelemetry telemetry = new RecordingTelemetry();
+			ToolExtensionCatalog catalog = CreateCatalog(source, telemetry);
+
+			catalog.RequestUpdate();
+			await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30.0));
+
+			ToolboxTelemetryEvent telemetryEvent = Assert.Single(telemetry.Events);
+			Assert.Equal(false, telemetryEvent.Properties["success"]);
+			Assert.Equal(true, telemetryEvent.Properties["usedCachedResult"]);
+			Assert.Equal(1, telemetryEvent.Properties["returnedExtensionCount"]);
+			Assert.Equal(errorKind, telemetryEvent.Properties["errorKind"]);
+			Assert.Single(catalog.Items);
+			Assert.Equal(1, telemetry.FlushCount);
+		}
+
+		[Fact]
+		public async Task ExtensionCatalogRefreshRecordsFailedHttpAndEmptyCachedFallback()
+		{
+			QueueHttpMessageHandler handler = new QueueHttpMessageHandler();
+			handler.Enqueue(_ => CreateResponse("{\"plugins\":[]}"));
+			handler.Enqueue(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+			PluginMarketplaceJsonToolExtensionSource source = CreateSource(handler);
+			Assert.Empty(await source.GetToolExtensionsAsync(CancellationToken.None));
+			RecordingTelemetry telemetry = new RecordingTelemetry();
+			ToolExtensionCatalog catalog = CreateCatalog(source, telemetry);
+
+			catalog.RequestUpdate();
+			await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30.0));
+
+			ToolboxTelemetryEvent telemetryEvent = Assert.Single(telemetry.Events);
+			Assert.Equal(false, telemetryEvent.Properties["success"]);
+			Assert.Equal(true, telemetryEvent.Properties["usedCachedResult"]);
+			Assert.Equal(0, telemetryEvent.Properties["returnedExtensionCount"]);
+			Assert.Equal("network", telemetryEvent.Properties["errorKind"]);
+			Assert.Empty(catalog.Items);
+			Assert.Equal(1, telemetry.FlushCount);
+		}
+
+		[Fact]
+		public async Task ExtensionCatalogRefreshRecordsNotModifiedAsSuccessfulCachedValidation()
+		{
+			QueueHttpMessageHandler handler = new QueueHttpMessageHandler();
+			handler.Enqueue(_ => CreateResponse("{\"plugins\":[{\"name\":\"sample-plugin\",\"version\":\"1.0.0\"}]}", "\"cached\""));
+			handler.Enqueue(_ => new HttpResponseMessage(HttpStatusCode.NotModified));
+			PluginMarketplaceJsonToolExtensionSource source = CreateSource(handler);
+			Assert.Single(await source.GetToolExtensionsAsync(CancellationToken.None));
+			RecordingTelemetry telemetry = new RecordingTelemetry();
+			ToolExtensionCatalog catalog = CreateCatalog(source, telemetry);
+
+			catalog.RequestUpdate();
+			await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30.0));
+
+			ToolboxTelemetryEvent telemetryEvent = Assert.Single(telemetry.Events);
+			Assert.Equal(true, telemetryEvent.Properties["success"]);
+			Assert.Equal(true, telemetryEvent.Properties["usedCachedResult"]);
+			Assert.Equal(1, telemetryEvent.Properties["returnedExtensionCount"]);
+			Assert.Equal("none", telemetryEvent.Properties["errorKind"]);
+			Assert.Equal(0, telemetry.FlushCount);
+		}
+
+		[Fact]
+		public async Task ExtensionCatalogRefreshRedactsInvalidConfiguredHost()
+		{
+			RecordingTelemetry telemetry = new RecordingTelemetry();
+			ToolExtensionCatalog catalog = CreateCatalog(CreateSource(new QueueHttpMessageHandler(), host: @"C:\Users\secret\host"), telemetry);
+
+			catalog.RequestUpdate();
+			await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30.0));
+
+			ToolboxTelemetryEvent telemetryEvent = Assert.Single(telemetry.Events);
+			Assert.Equal(false, telemetryEvent.Properties["success"]);
+			Assert.Equal(false, telemetryEvent.Properties["usedCachedResult"]);
+			Assert.Equal("invalidConfiguration", telemetryEvent.Properties["errorKind"]);
+			Assert.False(telemetryEvent.Properties.ContainsKey("extensionHost"));
+			Assert.Equal(1, telemetry.FlushCount);
+		}
+
+		[Fact]
+		public async Task ExtensionCatalogRefreshClassifiesSourceTimeout()
+		{
+			QueueHttpMessageHandler handler = new QueueHttpMessageHandler();
+			handler.Enqueue(_ => throw new TaskCanceledException("request timed out"));
+			RecordingTelemetry telemetry = new RecordingTelemetry();
+			ToolExtensionCatalog catalog = CreateCatalog(CreateSource(handler), telemetry);
+
+			catalog.RequestUpdate();
+			await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30.0));
+
+			ToolboxTelemetryEvent telemetryEvent = Assert.Single(telemetry.Events);
+			Assert.Equal(false, telemetryEvent.Properties["success"]);
+			Assert.Equal("timeout", telemetryEvent.Properties["errorKind"]);
+			Assert.Equal(1, telemetry.FlushCount);
+		}
+
+		[Fact]
+		public async Task ExtensionCatalogRefreshRecordsNetworkFailureWithoutCache()
+		{
+			QueueHttpMessageHandler handler = new QueueHttpMessageHandler();
+			handler.Enqueue(_ => throw new HttpRequestException("https://secret.invalid/path?token=private"));
+			RecordingTelemetry telemetry = new RecordingTelemetry();
+			ToolExtensionCatalog catalog = CreateCatalog(CreateSource(handler), telemetry);
+
+			catalog.RequestUpdate();
+			await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30.0));
+
+			ToolboxTelemetryEvent telemetryEvent = Assert.Single(telemetry.Events);
+			Assert.Equal(false, telemetryEvent.Properties["success"]);
+			Assert.Equal(false, telemetryEvent.Properties["usedCachedResult"]);
+			Assert.Equal(0, telemetryEvent.Properties["returnedExtensionCount"]);
+			Assert.Equal("network", telemetryEvent.Properties["errorKind"]);
+			Assert.DoesNotContain(telemetryEvent.Properties.Values, value => value?.ToString()?.Contains("secret", StringComparison.Ordinal) == true);
+			Assert.Equal(1, telemetry.FlushCount);
+		}
+
+		[Fact]
+		public async Task ExtensionSourcePropagatesCallerCancellationWithoutUsingCachedFallback()
+		{
+			QueueHttpMessageHandler handler = new QueueHttpMessageHandler();
+			using CancellationTokenSource cancellationSource = new CancellationTokenSource();
+			handler.Enqueue(_ =>
+			{
+				cancellationSource.Cancel();
+				throw new TaskCanceledException("caller cancelled");
+			});
+			PluginMarketplaceJsonToolExtensionSource source = CreateSource(handler);
+
+			await Assert.ThrowsAsync<TaskCanceledException>(() => source.GetToolExtensionsAsync(cancellationSource.Token));
+			Assert.False(source.LastRefreshSucceeded);
+			Assert.False(source.LastRefreshUsedCachedResult);
+		}
+
+		[Fact]
+		public async Task ExtensionCatalogThrownSourceFailureDoesNotClaimCachedFallback()
+		{
+			RecordingTelemetry telemetry = new RecordingTelemetry();
+			ToolExtensionCatalog catalog = new ToolExtensionCatalog(new IToolExtensionSource[] { new ThrowingToolExtensionSource() },
+				NullLogger<ToolExtensionCatalog>.Instance, telemetry, CreateBuilder(telemetry));
+
+			catalog.RequestUpdate();
+			await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30.0));
+
+			ToolboxTelemetryEvent telemetryEvent = Assert.Single(telemetry.Events);
+			Assert.Equal(false, telemetryEvent.Properties["success"]);
+			Assert.Equal(false, telemetryEvent.Properties["usedCachedResult"]);
+			Assert.Equal("network", telemetryEvent.Properties["errorKind"]);
+			Assert.Equal(1, telemetry.FlushCount);
+		}
+
+		[Fact]
+		public async Task ExtensionCatalogClassifiesThrownSourceTaskCancellationAsTimeout()
+		{
+			RecordingTelemetry telemetry = new RecordingTelemetry();
+			ToolExtensionCatalog catalog = new ToolExtensionCatalog(new IToolExtensionSource[]
+			{
+				new ThrowingToolExtensionSource(new TaskCanceledException("source timed out")),
+			}, NullLogger<ToolExtensionCatalog>.Instance, telemetry, CreateBuilder(telemetry));
+
+			catalog.RequestUpdate();
+			await catalog.InitialRefreshCompletedTask.WaitAsync(TimeSpan.FromSeconds(30.0));
+
+			ToolboxTelemetryEvent telemetryEvent = Assert.Single(telemetry.Events);
+			Assert.Equal("timeout", telemetryEvent.Properties["errorKind"]);
+			Assert.Equal(false, telemetryEvent.Properties["usedCachedResult"]);
+			Assert.Equal(1, telemetry.FlushCount);
+		}
+
+		static ToolExtensionCatalog CreateCatalog(PluginMarketplaceJsonToolExtensionSource source, RecordingTelemetry telemetry)
+			=> new ToolExtensionCatalog(new IToolExtensionSource[] { source }, NullLogger<ToolExtensionCatalog>.Instance, telemetry, CreateBuilder(telemetry));
+
+		static ToolboxTelemetryEventBuilder CreateBuilder(RecordingTelemetry telemetry)
+			=> new ToolboxTelemetryEventBuilder(telemetry.SessionId, "1.2.3", "internal");
 
 		[Fact]
 		public async Task PluginMarketplaceJsonSourceRejectsUnsafeCommandIdentifiers()
@@ -236,7 +454,7 @@ namespace UnrealToolbox.Tests
 			Assert.Equal("safe-plugin", extension.Id);
 		}
 
-		static PluginMarketplaceJsonToolExtensionSource CreateSource(HttpMessageHandler handler, FileReference? cacheFile = null)
+		static PluginMarketplaceJsonToolExtensionSource CreateSource(HttpMessageHandler handler, FileReference? cacheFile = null, string? host = null)
 		{
 			ToolExtensionHostRegistry hostRegistry = ToolExtensionHostRegistry.Create(new ToolExtensionsDeploySettings
 			{
@@ -264,7 +482,7 @@ namespace UnrealToolbox.Tests
 					Name = "sample-source",
 					DisplayName = "Sample Plugins",
 					Url = "https://example.invalid/marketplace.json",
-					Host = "sampleHostAlias",
+					Host = host ?? "sampleHostAlias",
 					Kind = "pluginPackage",
 					Management = "install",
 					Parameters = new Dictionary<string, string>
@@ -308,6 +526,39 @@ namespace UnrealToolbox.Tests
 				Requests.Add(request);
 				return Task.FromResult(_responses.Dequeue()(request));
 			}
+		}
+
+		sealed class RecordingTelemetry : IToolboxTelemetry
+		{
+			public string SessionId => "extension-session";
+			public List<ToolboxTelemetryEvent> Events { get; } = new List<ToolboxTelemetryEvent>();
+			public int FlushCount { get; private set; }
+
+			public void Record(ToolboxTelemetryEvent telemetryEvent) => Events.Add(telemetryEvent);
+
+			public Task FlushAsync(TimeSpan timeout, CancellationToken cancellationToken)
+			{
+				FlushCount++;
+				return Task.CompletedTask;
+			}
+
+			public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+		}
+
+		sealed class ThrowingToolExtensionSource : IToolExtensionSource
+		{
+			readonly Exception _exception;
+
+			public ThrowingToolExtensionSource(Exception? exception = null)
+			{
+				_exception = exception ?? new HttpRequestException("offline");
+			}
+
+			public IReadOnlyList<ToolExtensionInfo> GetCachedToolExtensions()
+				=> throw new InvalidOperationException("Cache must not be read while reporting a thrown source failure.");
+
+			public Task<IReadOnlyList<ToolExtensionInfo>> GetToolExtensionsAsync(CancellationToken cancellationToken)
+				=> Task.FromException<IReadOnlyList<ToolExtensionInfo>>(_exception);
 		}
 	}
 }

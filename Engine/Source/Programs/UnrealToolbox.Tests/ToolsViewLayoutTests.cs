@@ -199,7 +199,7 @@ namespace UnrealToolbox.Tests
 				Canvas refreshIconCanvas = Assert.IsType<Canvas>(refreshIconViewbox.Child);
 				Assert.IsType<Avalonia.Controls.Shapes.Path>(Assert.Single(refreshIconCanvas.Children));
 				Assert.Equal("Clear search", AutomationProperties.GetName(clearSearch));
-				Color toolbarColor = Color.Parse("#272727");
+				Color toolbarColor = Color.Parse("#242428");
 				Assert.Equal(toolbarColor, Assert.IsAssignableFrom<ISolidColorBrush>(searchControl.Background).Color);
 				Assert.Equal(toolbarColor, Assert.IsAssignableFrom<ISolidColorBrush>(statusControl.Background).Color);
 				Assert.Equal(toolbarColor, Assert.IsAssignableFrom<ISolidColorBrush>(sourceControl.Background).Color);
@@ -215,7 +215,7 @@ namespace UnrealToolbox.Tests
 				Point? sortOffset = sortControl.TranslatePoint(default, window);
 				Assert.True(sortOffset.HasValue);
 				window.MouseMove(sortOffset.GetValueOrDefault() + new Point(sortControl.Bounds.Width / 2, sortControl.Bounds.Height / 2));
-				Assert.Equal(Color.Parse("#303030"), Assert.IsAssignableFrom<ISolidColorBrush>(sortPresenter.Background).Color);
+				Assert.Equal(Color.Parse("#303034"), Assert.IsAssignableFrom<ISolidColorBrush>(sortPresenter.Background).Color);
 				window.MouseMove(new Point(1, 1));
 				Assert.Equal(toolbarColor, Assert.IsAssignableFrom<ISolidColorBrush>(sortPresenter.Background).Color);
 				Assert.Equal(Color.Parse("#101014"), Assert.IsAssignableFrom<ISolidColorBrush>(resultsSurface.Background).Color);
@@ -318,7 +318,7 @@ namespace UnrealToolbox.Tests
 
 				Border listCard = Assert.Single(GetVisibleToolCards(listView));
 				Border gridCard = Assert.Single(GetVisibleToolTiles(gridView));
-				Color cardColor = Color.Parse("#272727");
+				Color cardColor = Color.Parse("#242428");
 				Assert.Equal(cardColor, Assert.IsAssignableFrom<ISolidColorBrush>(listCard.Background).Color);
 				Assert.Equal(cardColor, Assert.IsAssignableFrom<ISolidColorBrush>(gridCard.Background).Color);
 				AssertCardHoverBrightens(listWindow, listCard);
@@ -517,7 +517,7 @@ namespace UnrealToolbox.Tests
 				toolWindow = ShowWindow(toolView);
 				extensionWindow = ShowWindow(extensionView);
 
-				Color cardColor = Color.Parse("#272727");
+				Color cardColor = Color.Parse("#242428");
 				Assert.All(GetVisibleToolCards(toolView), card =>
 					Assert.Equal(cardColor, Assert.IsAssignableFrom<ISolidColorBrush>(card.Background).Color));
 				Assert.All(GetVisibleToolCards(extensionView), card =>
@@ -1192,9 +1192,9 @@ namespace UnrealToolbox.Tests
 			Point? cardOffset = card.TranslatePoint(default, window);
 			Assert.True(cardOffset.HasValue);
 			window.MouseMove(cardOffset.GetValueOrDefault() + new Point(card.Bounds.Width / 2, card.Bounds.Height / 2));
-			Assert.Equal(Color.Parse("#303030"), Assert.IsAssignableFrom<ISolidColorBrush>(card.Background).Color);
+			Assert.Equal(Color.Parse("#303034"), Assert.IsAssignableFrom<ISolidColorBrush>(card.Background).Color);
 			window.MouseMove(new Point(1, 1));
-			Assert.Equal(Color.Parse("#272727"), Assert.IsAssignableFrom<ISolidColorBrush>(card.Background).Color);
+			Assert.Equal(Color.Parse("#242428"), Assert.IsAssignableFrom<ISolidColorBrush>(card.Background).Color);
 		}
 
 		static Window ShowWindow(Control content)

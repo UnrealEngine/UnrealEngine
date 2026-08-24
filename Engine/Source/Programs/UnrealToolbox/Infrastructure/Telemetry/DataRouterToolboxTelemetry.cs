@@ -15,6 +15,9 @@ namespace UnrealToolbox
 		readonly Task? _backgroundSenderTask;
 
 		long _lastLoggedDroppedEventCount;
+		long _deliveryFailureCount;
+		long _reportedDroppedEventCount;
+		long _reportedDeliveryFailureCount;
 		int _sendPending;
 
 		public string SessionId { get; }
@@ -30,6 +33,10 @@ namespace UnrealToolbox
 			_telemetrySender = telemetrySender;
 			_buffer = new ToolboxTelemetryBuffer(maxQueueLength);
 			_logger = logger;
+			if (telemetrySender is ToolboxDataRouterClient dataRouterClient)
+			{
+				dataRouterClient.DeferredFlushFailed += OnDeferredFlushFailed;
+			}
 
 			if (startBackgroundSender)
 			{
@@ -92,6 +99,10 @@ namespace UnrealToolbox
 			}
 
 			await FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
+			if (_telemetrySender is ToolboxDataRouterClient dataRouterClient)
+			{
+				dataRouterClient.DeferredFlushFailed -= OnDeferredFlushFailed;
+			}
 			_stopSource.Dispose();
 			_sendSignal.Dispose();
 			_sendLock.Dispose();
@@ -111,28 +122,85 @@ namespace UnrealToolbox
 		async Task SendBufferedEventsAsync(CancellationToken cancellationToken)
 		{
 			await _sendLock.WaitAsync(cancellationToken);
+			IReadOnlyList<ToolboxTelemetryEvent>? events = null;
 			try
 			{
-				IReadOnlyList<ToolboxTelemetryEvent> events = _buffer.Drain();
+				events = _buffer.Drain();
 				if (events.Count == 0)
 				{
 					return;
 				}
 
-				await _telemetrySender.SendAsync(events, cancellationToken);
+				long droppedEventCount = _buffer.DroppedEventCount;
+				long deliveryFailureCount = Interlocked.Read(ref _deliveryFailureCount);
+				IReadOnlyList<ToolboxTelemetryEvent> eventsToSend = AddDeliveryHealth(events, droppedEventCount, deliveryFailureCount);
+				await _telemetrySender.SendAsync(eventsToSend, cancellationToken);
+				_reportedDroppedEventCount = droppedEventCount;
+				_reportedDeliveryFailureCount = deliveryFailureCount;
 			}
 			catch (OperationCanceledException)
 			{
+				if (events != null)
+				{
+					_buffer.RequeueFront(events);
+					LogDroppedEventCount();
+				}
 				throw;
 			}
 			catch (Exception ex)
 			{
+				Interlocked.Increment(ref _deliveryFailureCount);
+				if (events != null)
+				{
+					_buffer.RequeueFront(events);
+					LogDroppedEventCount();
+				}
 				_logger.LogWarning(ex, "Failed to send telemetry events: {Message}", ex.Message);
 			}
 			finally
 			{
 				_sendLock.Release();
 			}
+		}
+
+		void OnDeferredFlushFailed(IReadOnlyList<ToolboxTelemetryEvent> events, Exception exception)
+		{
+			Interlocked.Increment(ref _deliveryFailureCount);
+			_buffer.RequeueFront(events);
+			LogDroppedEventCount();
+			_logger.LogWarning(exception, "Failed to send telemetry events after the flush wait was cancelled");
+			if (!_stopSource.IsCancellationRequested)
+			{
+				SignalBackgroundSender();
+			}
+		}
+
+		IReadOnlyList<ToolboxTelemetryEvent> AddDeliveryHealth(IReadOnlyList<ToolboxTelemetryEvent> events, long droppedEventCount, long deliveryFailureCount)
+		{
+			long unreportedDroppedEventCount = droppedEventCount - _reportedDroppedEventCount;
+			long unreportedDeliveryFailureCount = deliveryFailureCount - _reportedDeliveryFailureCount;
+			bool hasPreviousDeliveryHealth = events[0].Properties.ContainsKey("droppedEventCount")
+				|| events[0].Properties.ContainsKey("deliveryFailureCount");
+			if (unreportedDroppedEventCount == 0 && unreportedDeliveryFailureCount == 0 && !hasPreviousDeliveryHealth)
+			{
+				return events;
+			}
+
+			Dictionary<string, object?> properties = new Dictionary<string, object?>(events[0].Properties);
+			properties.Remove("droppedEventCount");
+			properties.Remove("deliveryFailureCount");
+			if (unreportedDroppedEventCount > 0)
+			{
+				properties["droppedEventCount"] = unreportedDroppedEventCount;
+			}
+			if (unreportedDeliveryFailureCount > 0)
+			{
+				properties["deliveryFailureCount"] = unreportedDeliveryFailureCount;
+			}
+
+			List<ToolboxTelemetryEvent> enrichedEvents = new List<ToolboxTelemetryEvent>(events);
+			enrichedEvents[0] = events[0] with { Properties = ToolboxTelemetryRedactor.RedactProperties(properties) };
+			return enrichedEvents;
 		}
 
 		void SignalBackgroundSender()

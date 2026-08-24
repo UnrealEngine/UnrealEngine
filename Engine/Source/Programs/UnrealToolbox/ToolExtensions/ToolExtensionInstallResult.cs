@@ -7,5 +7,11 @@ namespace UnrealToolbox
 	/// </summary>
 	/// <param name="Success">Whether the install completed successfully</param>
 	/// <param name="Message">User-facing result message</param>
-	public record class ToolExtensionInstallResult(bool Success, string Message);
+	public record class ToolExtensionInstallResult(bool Success, string Message)
+	{
+		/// <summary>Process exit code when a host command reached a terminal result.</summary>
+		public int? ExitCode { get; init; }
+
+		internal ToolboxTelemetryErrorKind ErrorKind { get; init; } = Success ? ToolboxTelemetryErrorKind.None : ToolboxTelemetryErrorKind.ProcessFailed;
+	}
 }

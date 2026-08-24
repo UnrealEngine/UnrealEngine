@@ -233,6 +233,7 @@ namespace UnrealToolbox
 			Stopwatch stopwatch = Stopwatch.StartNew();
 			bool success = false;
 			ToolboxTelemetryErrorKind errorKind = ToolboxTelemetryErrorKind.Unknown;
+			int? exitCode = null;
 			string pendingText = actionKind switch
 			{
 				ToolExtensionActionKind.UpdateExtension => "Updating",
@@ -256,7 +257,8 @@ namespace UnrealToolbox
 						? await _manager.UninstallAsync(_extension, CancellationToken.None)
 						: await _manager.InstallAsync(_extension, CancellationToken.None);
 				success = result.Success;
-				errorKind = result.Success ? ToolboxTelemetryErrorKind.None : ToolboxTelemetryErrorKind.ProcessFailed;
+				errorKind = result.ErrorKind;
+				exitCode = result.ExitCode;
 				if (result.Success)
 				{
 					if (actionKind == ToolExtensionActionKind.InstallHost)
@@ -294,7 +296,7 @@ namespace UnrealToolbox
 			catch (OperationCanceledException ex)
 			{
 				success = false;
-				errorKind = ToolboxTelemetryErrorKind.Cancelled;
+				errorKind = ex is TaskCanceledException ? ToolboxTelemetryErrorKind.Timeout : ToolboxTelemetryErrorKind.Cancelled;
 				StatusText = CreateFailureStatusText(actionKind);
 				StatusBrush = s_errorBrush;
 				DetailText = CreateInstallFailureDetail(ex.Message);
@@ -308,7 +310,7 @@ namespace UnrealToolbox
 			catch (Exception ex)
 			{
 				success = false;
-				errorKind = ToolboxTelemetryErrorKind.Unknown;
+				errorKind = ToolCatalog.ClassifyErrorKind(ex);
 				StatusText = CreateFailureStatusText(actionKind);
 				StatusBrush = s_errorBrush;
 				DetailText = CreateInstallFailureDetail(ex.Message);
@@ -324,7 +326,7 @@ namespace UnrealToolbox
 				_isActionRunning = false;
 				RaiseManagePropertiesChanged();
 				stopwatch.Stop();
-				RecordActionTelemetry(actionKind, success, stopwatch.ElapsedMilliseconds, errorKind);
+				RecordActionTelemetry(actionKind, success, stopwatch.ElapsedMilliseconds, errorKind, exitCode);
 			}
 		}
 
@@ -365,7 +367,7 @@ namespace UnrealToolbox
 				&& first.All(pair => second.TryGetValue(pair.Key, out string? value) && String.Equals(pair.Value, value, StringComparison.Ordinal));
 		}
 
-		void RecordActionTelemetry(ToolExtensionActionKind actionKind, bool success, long durationMs, ToolboxTelemetryErrorKind errorKind)
+		void RecordActionTelemetry(ToolExtensionActionKind actionKind, bool success, long durationMs, ToolboxTelemetryErrorKind errorKind, int? exitCode)
 		{
 			if (_telemetry == null || _telemetryEventBuilder == null)
 			{
@@ -386,6 +388,10 @@ namespace UnrealToolbox
 				["durationMs"] = Math.Max(0, durationMs),
 				["errorKind"] = errorKind,
 			};
+			if (exitCode.HasValue)
+			{
+				properties["exitCode"] = exitCode.Value;
+			}
 
 			_telemetry.Record(_telemetryEventBuilder.Create(ToolboxTelemetryEventNames.ToolExtensionActionCompleted, properties));
 			if (!success)

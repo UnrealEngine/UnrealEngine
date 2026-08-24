@@ -13,8 +13,10 @@ namespace UnrealToolbox
 		public const string AppStartupCompleted = "Toolbox.AppStartupCompleted";
 		public const string AppClosed = "Toolbox.AppClosed";
 		public const string CatalogRefreshCompleted = "Toolbox.CatalogRefreshCompleted";
+		public const string ToolExtensionCatalogRefreshCompleted = "Toolbox.ToolExtensionCatalogRefreshCompleted";
 		public const string ToolInstallCompleted = "Toolbox.ToolInstallCompleted";
 		public const string ToolUpdateCompleted = "Toolbox.ToolUpdateCompleted";
+		public const string ToolUninstallCompleted = "Toolbox.ToolUninstallCompleted";
 		public const string ToolLaunchHandoffCompleted = "Toolbox.ToolLaunchHandoffCompleted";
 		public const string ToolExtensionActionCompleted = "Toolbox.ToolExtensionActionCompleted";
 		public const string SelfUpdateStageCompleted = "Toolbox.SelfUpdateStageCompleted";
@@ -42,6 +44,9 @@ namespace UnrealToolbox
 		InvalidManifest,
 		UnsupportedPlatform,
 		MissingFile,
+		MissingHost,
+		InvalidConfiguration,
+		DependencyBlocked,
 		Timeout,
 		Cancelled,
 		Unknown,
@@ -111,6 +116,8 @@ namespace UnrealToolbox
 		Horde,
 		GitHub,
 		UnrealGameSync,
+		Roost,
+		External,
 		Local,
 		Future,
 		Unknown,

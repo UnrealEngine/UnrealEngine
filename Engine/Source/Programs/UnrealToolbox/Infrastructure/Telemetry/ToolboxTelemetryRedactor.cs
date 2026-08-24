@@ -35,6 +35,7 @@ namespace UnrealToolbox
 			"extensionVersion",
 			"fromDeploymentId",
 			"fromVersion",
+			"previousTelemetrySessionId",
 			"toDeploymentId",
 			"toVersion",
 			"toolId",
@@ -48,14 +49,20 @@ namespace UnrealToolbox
 
 		static readonly HashSet<string> s_scalarProperties = new HashSet<string>(StringComparer.Ordinal)
 		{
+			"deliveryFailureCount",
+			"droppedEventCount",
 			"durationMs",
 			"exitCode",
+			"isAuthoritative",
 			"pendingUpdateOnClose",
+			"previousSessionEndedCleanly",
 			"requiresElevation",
 			"returnedToolCount",
+			"returnedExtensionCount",
 			"sourceConfigured",
 			"success",
 			"uptimeSeconds",
+			"usedCachedResult",
 			"usesCustomManagedRoot",
 		};
 

@@ -12,11 +12,25 @@
 		Title="Unreal Toolbox"
 		Icon="/Resources/StatusNormal.ico">
 
-	<Panel>
+	<Window.Resources>
+		<SolidColorBrush x:Key="NavigationSurfaceBackgroundBrush" Color="#242428"/>
+	</Window.Resources>
+
+	<Window.Styles>
+		<Style Selector="ui|FANavigationView /template/ Grid#TopNavGrid">
+			<Setter Property="Background" Value="{StaticResource NavigationSurfaceBackgroundBrush}"/>
+		</Style>
+		<Style Selector="ui|FANavigationView /template/ Grid#TopNavContentOverlayAreaGrid">
+			<Setter Property="Background" Value="{StaticResource NavigationSurfaceBackgroundBrush}"/>
+		</Style>
+	</Window.Styles>
+
+	<Panel Background="{StaticResource NavigationSurfaceBackgroundBrush}">
 		<ui:FANavigationView x:Name="_navView"
 			OpenPaneLength="260"
 			IsSettingsVisible="False"
 			PaneDisplayMode="Top"
+			Background="{StaticResource NavigationSurfaceBackgroundBrush}"
 			BorderBrush="Transparent">
 
 			<ui:FANavigationView.PaneHeader>

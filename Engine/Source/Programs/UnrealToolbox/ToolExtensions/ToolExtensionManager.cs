@@ -67,7 +67,7 @@ namespace UnrealToolbox
 			IToolExtensionProvider? provider = _providers.FirstOrDefault(x => x.CanInstall(extension));
 			if (provider == null)
 			{
-				return Task.FromResult(new ToolExtensionInstallResult(false, "No provider available."));
+				return Task.FromResult(new ToolExtensionInstallResult(false, "No provider available.") { ErrorKind = ToolboxTelemetryErrorKind.MissingHost });
 			}
 			return provider.InstallAsync(extension, cancellationToken);
 		}
@@ -77,7 +77,7 @@ namespace UnrealToolbox
 			IToolExtensionProvider? provider = _providers.FirstOrDefault(x => x.CanUninstall(extension));
 			if (provider == null)
 			{
-				return Task.FromResult(new ToolExtensionInstallResult(false, "No uninstall provider available."));
+				return Task.FromResult(new ToolExtensionInstallResult(false, "No uninstall provider available.") { ErrorKind = ToolboxTelemetryErrorKind.MissingHost });
 			}
 			return provider.UninstallAsync(extension, cancellationToken);
 		}
@@ -88,7 +88,10 @@ namespace UnrealToolbox
 			if (!TryGetHostSetupUrl(extension, out string? setupUrl))
 			{
 				string displayName = hostInfo?.DisplayName ?? FormatHost(extension.Host);
-				return Task.FromResult(new ToolExtensionInstallResult(false, $"No setup URL configured for {displayName}."));
+				return Task.FromResult(new ToolExtensionInstallResult(false, $"No setup URL configured for {displayName}.")
+				{
+					ErrorKind = hostInfo == null ? ToolboxTelemetryErrorKind.MissingHost : ToolboxTelemetryErrorKind.InvalidConfiguration,
+				});
 			}
 
 			return InstallHostAsync(hostInfo?.DisplayName ?? FormatHost(extension.Host), setupUrl!, cancellationToken);
@@ -98,8 +101,8 @@ namespace UnrealToolbox
 		{
 			ToolExtensionProcessResult result = await _processRunner.OpenUrlAsync(setupUrl, cancellationToken);
 			return result.Started
-				? new ToolExtensionInstallResult(true, $"Opened {hostDisplayName} setup page.")
-				: new ToolExtensionInstallResult(false, $"{hostDisplayName} setup page could not be opened.");
+				? new ToolExtensionInstallResult(true, $"Opened {hostDisplayName} setup page.") { ExitCode = result.ExitCode }
+				: new ToolExtensionInstallResult(false, $"{hostDisplayName} setup page could not be opened.") { ErrorKind = ToolboxTelemetryErrorKind.MissingHost };
 		}
 
 		bool TryGetHostSetupUrl(ToolExtensionInfo extension, out string? setupUrl)

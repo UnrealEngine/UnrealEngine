@@ -305,7 +305,7 @@ namespace UnrealToolbox
 		{
 			OnPropertyChanged(nameof(HasSearchText));
 			ApplyFilter();
-			UpdateSearchSuggestions();
+			UpdateSearchSuggestions(openSuggestions: true);
 		}
 
 		partial void OnShowInstalledOnlyChanged(bool value)
@@ -994,7 +994,7 @@ namespace UnrealToolbox
 			HasActiveFilters = ActiveFilters.Count > 0;
 		}
 
-		void UpdateSearchSuggestions()
+		void UpdateSearchSuggestions(bool openSuggestions = false)
 		{
 			SearchSuggestions.Clear();
 			string search = SearchText.Trim();
@@ -1021,7 +1021,7 @@ namespace UnrealToolbox
 			{
 				SearchSuggestions.Add(new ToolSearchSuggestion(item.ExtensionName, "EXTENSIONS", item.HostLabel, true, item.HostIconImage, extensionItem: item));
 			}
-			ShowSearchSuggestions = SearchSuggestions.Count > 0;
+			ShowSearchSuggestions = SearchSuggestions.Count > 0 && (openSuggestions || ShowSearchSuggestions);
 		}
 
 		void ClearSelectedToolExtensionHostFilters()

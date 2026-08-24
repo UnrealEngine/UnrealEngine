@@ -68,5 +68,23 @@ namespace UnrealToolbox
 				return events;
 			}
 		}
+
+		public void RequeueFront(IReadOnlyList<ToolboxTelemetryEvent> events)
+		{
+			lock (_lockObject)
+			{
+				List<ToolboxTelemetryEvent> combinedEvents = new List<ToolboxTelemetryEvent>(events.Count + _events.Count);
+				combinedEvents.AddRange(events);
+				combinedEvents.AddRange(_events);
+				_events.Clear();
+
+				int droppedEventCount = Math.Max(0, combinedEvents.Count - _maxQueueLength);
+				_droppedEventCount += droppedEventCount;
+				for (int idx = droppedEventCount; idx < combinedEvents.Count; idx++)
+				{
+					_events.Enqueue(combinedEvents[idx]);
+				}
+			}
+		}
 	}
 }

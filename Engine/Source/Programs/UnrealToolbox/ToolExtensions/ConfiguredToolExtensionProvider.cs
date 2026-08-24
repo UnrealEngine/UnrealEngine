@@ -126,15 +126,15 @@ namespace UnrealToolbox
 		{
 			if (!TryGetAdapter(extension, out ToolExtensionHostAdapterDeploySettings? adapter))
 			{
-				return new ToolExtensionInstallResult(false, "No configured host adapter.");
+				return new ToolExtensionInstallResult(false, "No configured host adapter.") { ErrorKind = ToolboxTelemetryErrorKind.MissingHost };
 			}
 			if (adapter.Install == null)
 			{
-				return new ToolExtensionInstallResult(false, "No install command configured.");
+				return new ToolExtensionInstallResult(false, "No install command configured.") { ErrorKind = ToolboxTelemetryErrorKind.InvalidConfiguration };
 			}
 			if (!TryCreateInstallTarget(adapter, extension, out string? installTarget, out string? errorMessage))
 			{
-				return new ToolExtensionInstallResult(false, errorMessage ?? "Invalid extension target.");
+				return new ToolExtensionInstallResult(false, errorMessage ?? "Invalid extension target.") { ErrorKind = ToolboxTelemetryErrorKind.InvalidConfiguration };
 			}
 
 			IReadOnlyList<string> legacyInstallTargets = Array.Empty<string>();
@@ -174,7 +174,11 @@ namespace UnrealToolbox
 				ToolExtensionInstallResult? cleanupFailure = CreateInstallFailure(cleanupResult, adapter.Uninstall, "Legacy cleanup");
 				if (cleanupFailure != null)
 				{
-					ToolExtensionInstallResult migrationFailure = new ToolExtensionInstallResult(false, $"Installed current extension, but legacy cleanup failed: {cleanupFailure.Message}");
+					ToolExtensionInstallResult migrationFailure = new ToolExtensionInstallResult(false, $"Installed current extension, but legacy cleanup failed: {cleanupFailure.Message}")
+					{
+						ExitCode = cleanupFailure.ExitCode,
+						ErrorKind = cleanupFailure.ErrorKind,
+					};
 					LogInstallFailure(extension, adapter.Uninstall, cleanupResult, migrationFailure);
 					return migrationFailure;
 				}
@@ -186,22 +190,22 @@ namespace UnrealToolbox
 				SourceHash = TryGetSourceHash(extension, out string? sourceHash) ? sourceHash : null,
 				InstalledAtUtc = DateTimeOffset.UtcNow,
 			});
-			return new ToolExtensionInstallResult(true, "Installed.");
+			return new ToolExtensionInstallResult(true, "Installed.") { ExitCode = result.ProcessResult.ExitCode };
 		}
 
 		public async Task<ToolExtensionInstallResult> UninstallAsync(ToolExtensionInfo extension, CancellationToken cancellationToken)
 		{
 			if (!TryGetAdapter(extension, out ToolExtensionHostAdapterDeploySettings? adapter))
 			{
-				return new ToolExtensionInstallResult(false, "No configured host adapter.");
+				return new ToolExtensionInstallResult(false, "No configured host adapter.") { ErrorKind = ToolboxTelemetryErrorKind.MissingHost };
 			}
 			if (adapter.Uninstall == null)
 			{
-				return new ToolExtensionInstallResult(false, "No uninstall command configured.");
+				return new ToolExtensionInstallResult(false, "No uninstall command configured.") { ErrorKind = ToolboxTelemetryErrorKind.InvalidConfiguration };
 			}
 			if (!TryCreateInstallTarget(adapter, extension, out string? installTarget, out string? errorMessage))
 			{
-				return new ToolExtensionInstallResult(false, errorMessage ?? "Invalid extension target.");
+				return new ToolExtensionInstallResult(false, errorMessage ?? "Invalid extension target.") { ErrorKind = ToolboxTelemetryErrorKind.InvalidConfiguration };
 			}
 
 			IReadOnlyList<string> uninstallTargets = new[] { installTarget! };
@@ -217,9 +221,11 @@ namespace UnrealToolbox
 				}
 			}
 
+			int? exitCode = null;
 			foreach (string uninstallTarget in uninstallTargets)
 			{
 				CommandRunResult result = await RunCommandCandidatesAsync(adapter, adapter.Uninstall.Arguments, extension, uninstallTarget, cancellationToken);
+				exitCode = result.Started ? result.ProcessResult.ExitCode : null;
 				ToolExtensionInstallResult? uninstallFailure = CreateInstallFailure(result, adapter.Uninstall, "Uninstall");
 				if (uninstallFailure != null)
 				{
@@ -231,7 +237,7 @@ namespace UnrealToolbox
 
 			_installStateStore.RemoveRecord(extension);
 			ClearQueryCache();
-			return new ToolExtensionInstallResult(true, "Uninstalled.");
+			return new ToolExtensionInstallResult(true, "Uninstalled.") { ExitCode = exitCode };
 		}
 
 		void LogInstallFailure(ToolExtensionInfo extension, ToolExtensionCommandDeploySettings command, CommandRunResult result, ToolExtensionInstallResult failure)
@@ -273,17 +279,21 @@ namespace UnrealToolbox
 			string operationName = GetOperationName(command, fallbackName);
 			if (!String.IsNullOrWhiteSpace(result.ErrorMessage))
 			{
-				return new ToolExtensionInstallResult(false, $"{operationName}: {result.ErrorMessage}");
+				return new ToolExtensionInstallResult(false, $"{operationName}: {result.ErrorMessage}") { ErrorKind = ToolboxTelemetryErrorKind.InvalidConfiguration };
 			}
 			if (!result.Started)
 			{
 				string details = String.IsNullOrWhiteSpace(result.ProcessResult.StartErrorMessage) ? "." : $": {result.ProcessResult.StartErrorMessage.Trim()}";
-				return new ToolExtensionInstallResult(false, $"{operationName}: host command was not found{details}");
+				return new ToolExtensionInstallResult(false, $"{operationName}: host command was not found{details}") { ErrorKind = ToolboxTelemetryErrorKind.MissingHost };
 			}
 			if (!IsSuccessExitCode(command, result.ProcessResult.ExitCode))
 			{
 				string details = GetProcessDetails(result.ProcessResult);
-				return new ToolExtensionInstallResult(false, $"{operationName} failed with exit code {result.ProcessResult.ExitCode}{details}");
+				return new ToolExtensionInstallResult(false, $"{operationName} failed with exit code {result.ProcessResult.ExitCode}{details}")
+				{
+					ExitCode = result.ProcessResult.ExitCode,
+					ErrorKind = ToolboxTelemetryErrorKind.ProcessFailed,
+				};
 			}
 			return null;
 		}
@@ -548,6 +558,7 @@ namespace UnrealToolbox
 		{
 			bool anyCommandStarted = false;
 			string? lastStartErrorMessage = null;
+			string? argumentValidationError = null;
 			foreach (ToolExtensionCommandCandidateDeploySettings command in adapter.Commands.Where(IsCurrentPlatform))
 			{
 				if (String.IsNullOrWhiteSpace(command.FileName))
@@ -567,7 +578,8 @@ namespace UnrealToolbox
 				}
 				if (IsWindowsCommandShell(command.FileName) && arguments.Any(ContainsCommandShellMetacharacter))
 				{
-					lastStartErrorMessage = "Command arguments contain characters that are unsafe for cmd.exe.";
+					argumentValidationError = "Command arguments contain characters that are unsafe for cmd.exe.";
+					lastStartErrorMessage = argumentValidationError;
 					continue;
 				}
 
@@ -582,7 +594,7 @@ namespace UnrealToolbox
 				return new CommandRunResult(true, result);
 			}
 
-			return new CommandRunResult(anyCommandStarted, new ToolExtensionProcessResult(-1, false, lastStartErrorMessage ?? "Host command was not found."));
+			return new CommandRunResult(anyCommandStarted, new ToolExtensionProcessResult(-1, false, lastStartErrorMessage ?? "Host command was not found."), argumentValidationError);
 		}
 
 		static bool TryExpandArguments(ToolExtensionHostAdapterDeploySettings adapter, IReadOnlyList<string> templates, ToolExtensionInfo extension, string? installTarget, List<string> arguments, out string? errorMessage)

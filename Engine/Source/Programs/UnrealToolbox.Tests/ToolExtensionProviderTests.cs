@@ -52,6 +52,120 @@ namespace UnrealToolbox.Tests
 			ProcessCall call = Assert.Single(processRunner.Calls);
 			Assert.Equal("line-host", call.FileName);
 			Assert.Equal(new[] { "--install-extension", packageFile.FullName, "--profile", "Toolbox" }, call.Arguments);
+			Assert.Equal(0, result.ExitCode);
+			Assert.Equal(ToolboxTelemetryErrorKind.None, result.ErrorKind);
+		}
+
+		[Fact]
+		public void ExtensionInstallResultPreservesTwoValuePublicDeconstruction()
+		{
+			ToolExtensionInstallResult result = new ToolExtensionInstallResult(true, "Installed.") { ExitCode = 0 };
+			(bool success, string message) = result;
+
+			Assert.True(success);
+			Assert.Equal("Installed.", message);
+			Assert.Equal(0, result.ExitCode);
+		}
+
+		[AvaloniaFact]
+		public void ExtensionActionSuccessRecordsProductionProviderExitCode()
+		{
+			FakeProcessRunner processRunner = new FakeProcessRunner();
+			ConfiguredToolExtensionProvider provider = CreateProvider(processRunner);
+			ToolExtensionManager manager = new ToolExtensionManager(new[] { provider }, processRunner,
+				new ToolExtensionHostRegistry(new[] { MakeLineHostInfo("https://example.invalid/setup") }));
+			RecordingTelemetry telemetry = new RecordingTelemetry();
+			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder(telemetry.SessionId, "1.2.3", "internal");
+			using ToolExtensionItemViewModel viewModel = new ToolExtensionItemViewModel(MakeEditorExtension("publisher.extension", "1.2.3"), manager, telemetry, builder);
+
+			viewModel.InstallAsync();
+
+			ToolboxTelemetryEvent telemetryEvent = Assert.Single(telemetry.Events);
+			Assert.Equal(ToolboxTelemetryEventNames.ToolExtensionActionCompleted, telemetryEvent.EventName);
+			Assert.Equal("installExtension", telemetryEvent.Properties["extensionActionKind"]);
+			Assert.Equal(true, telemetryEvent.Properties["success"]);
+			Assert.Equal("none", telemetryEvent.Properties["errorKind"]);
+			Assert.Equal(0, telemetryEvent.Properties["exitCode"]);
+			Assert.True((long)telemetryEvent.Properties["durationMs"]! >= 0);
+			Assert.Equal(0, telemetry.FlushCount);
+		}
+
+		[AvaloniaFact]
+		public void ExtensionActionFailureRecordsProductionProcessExitCodeAndFlushes()
+		{
+			FakeProcessRunner processRunner = new FakeProcessRunner();
+			processRunner.Results.Enqueue(new ToolExtensionProcessResult(17, true, null, "secret stdout", "https://secret.invalid/path"));
+			ConfiguredToolExtensionProvider provider = CreateProvider(processRunner);
+			ToolExtensionManager manager = new ToolExtensionManager(new[] { provider }, processRunner,
+				new ToolExtensionHostRegistry(new[] { MakeLineHostInfo("https://example.invalid/setup") }));
+			RecordingTelemetry telemetry = new RecordingTelemetry();
+			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder(telemetry.SessionId, "1.2.3", "internal");
+			using ToolExtensionItemViewModel viewModel = new ToolExtensionItemViewModel(MakeEditorExtension("publisher.extension", "1.2.3"), manager, telemetry, builder);
+
+			viewModel.UpdateAsync();
+
+			ToolboxTelemetryEvent telemetryEvent = Assert.Single(telemetry.Events);
+			Assert.Equal("updateExtension", telemetryEvent.Properties["extensionActionKind"]);
+			Assert.Equal(false, telemetryEvent.Properties["success"]);
+			Assert.Equal("processFailed", telemetryEvent.Properties["errorKind"]);
+			Assert.Equal(17, telemetryEvent.Properties["exitCode"]);
+			Assert.DoesNotContain(telemetryEvent.Properties.Values, value => value?.ToString()?.Contains("secret", StringComparison.Ordinal) == true);
+			Assert.Equal(1, telemetry.FlushCount);
+		}
+
+		[AvaloniaTheory]
+		[InlineData(false, "uninstallExtension")]
+		[InlineData(true, "installHost")]
+		public void ExtensionUninstallAndHostSetupRecordTheirActionKinds(bool installHost, string expectedActionKind)
+		{
+			FakeProcessRunner processRunner = new FakeProcessRunner();
+			ConfiguredToolExtensionProvider provider = CreateProvider(processRunner);
+			ToolExtensionManager manager = new ToolExtensionManager(new[] { provider }, processRunner,
+				new ToolExtensionHostRegistry(new[] { MakeJsonHostInfo("https://example.invalid/setup") }));
+			RecordingTelemetry telemetry = new RecordingTelemetry();
+			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder(telemetry.SessionId, "1.2.3", "internal");
+			using ToolExtensionItemViewModel viewModel = new ToolExtensionItemViewModel(MakeJsonPluginExtension("sample-plugin", "1.2.3"), manager, telemetry, builder);
+
+			if (installHost)
+			{
+				viewModel.OpenSetupAsync();
+			}
+			else
+			{
+				viewModel.UninstallAsync();
+			}
+
+			ToolboxTelemetryEvent telemetryEvent = Assert.Single(telemetry.Events);
+			Assert.Equal(expectedActionKind, telemetryEvent.Properties["extensionActionKind"]);
+			Assert.Equal(true, telemetryEvent.Properties["success"]);
+			Assert.Equal("none", telemetryEvent.Properties["errorKind"]);
+			Assert.Equal(0, telemetryEvent.Properties["exitCode"]);
+		}
+
+		[AvaloniaTheory]
+		[InlineData(true, "timeout")]
+		[InlineData(false, "cancelled")]
+		public void ExtensionActionDistinguishesTimeoutFromCancellation(bool timeout, string expectedErrorKind)
+		{
+			FakeProcessRunner processRunner = new FakeProcessRunner
+			{
+				Failure = timeout ? new TaskCanceledException("request timed out") : new OperationCanceledException("user cancelled"),
+			};
+			ConfiguredToolExtensionProvider provider = CreateProvider(processRunner);
+			ToolExtensionManager manager = new ToolExtensionManager(new[] { provider }, processRunner,
+				new ToolExtensionHostRegistry(new[] { MakeLineHostInfo("https://example.invalid/setup") }));
+			RecordingTelemetry telemetry = new RecordingTelemetry();
+			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder(telemetry.SessionId, "1.2.3", "internal");
+			using ToolExtensionItemViewModel viewModel = new ToolExtensionItemViewModel(MakeEditorExtension("publisher.extension", "1.2.3"), manager, telemetry, builder);
+
+			viewModel.ReinstallAsync();
+
+			ToolboxTelemetryEvent telemetryEvent = Assert.Single(telemetry.Events);
+			Assert.Equal("reinstallExtension", telemetryEvent.Properties["extensionActionKind"]);
+			Assert.Equal(false, telemetryEvent.Properties["success"]);
+			Assert.Equal(expectedErrorKind, telemetryEvent.Properties["errorKind"]);
+			Assert.False(telemetryEvent.Properties.ContainsKey("exitCode"));
+			Assert.Equal(1, telemetry.FlushCount);
 		}
 
 		[Fact]
@@ -149,6 +263,8 @@ namespace UnrealToolbox.Tests
 
 			Assert.False(result.Success);
 			Assert.Equal("Install: host command was not found: missing", result.Message);
+			Assert.Equal(ToolboxTelemetryErrorKind.MissingHost, result.ErrorKind);
+			Assert.Null(result.ExitCode);
 		}
 
 		[Fact]
@@ -411,6 +527,8 @@ namespace UnrealToolbox.Tests
 
 			Assert.False(result.Success);
 			Assert.Equal("Register plugin marketplace failed with exit code 17: marketplace blocked", result.Message);
+			Assert.Equal(17, result.ExitCode);
+			Assert.Equal(ToolboxTelemetryErrorKind.ProcessFailed, result.ErrorKind);
 			Assert.Single(processRunner.Calls);
 		}
 
@@ -545,6 +663,7 @@ namespace UnrealToolbox.Tests
 
 			Assert.False(result.Success);
 			Assert.Empty(processRunner.Calls);
+			Assert.Equal(ToolboxTelemetryErrorKind.InvalidConfiguration, result.ErrorKind);
 		}
 
 		[Fact]
@@ -621,6 +740,7 @@ namespace UnrealToolbox.Tests
 			{
 				Assert.False(result.Success);
 				Assert.Contains("unsafe for cmd.exe", result.Message, StringComparison.OrdinalIgnoreCase);
+				Assert.Equal(ToolboxTelemetryErrorKind.InvalidConfiguration, result.ErrorKind);
 				Assert.Empty(processRunner.Calls);
 			}
 		}
@@ -1116,6 +1236,7 @@ namespace UnrealToolbox.Tests
 
 		sealed class FakeProcessRunner : IToolExtensionProcessRunner
 		{
+			public Exception? Failure { get; init; }
 			public List<ProcessCall> Calls { get; } = new List<ProcessCall>();
 			public List<string> OpenedUrls { get; } = new List<string>();
 			public HashSet<string> StartFailures { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -1124,6 +1245,10 @@ namespace UnrealToolbox.Tests
 			public Task<ToolExtensionProcessResult> RunAsync(string fileName, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
 			{
 				Calls.Add(new ProcessCall(fileName, arguments.ToArray()));
+				if (Failure != null)
+				{
+					return Task.FromException<ToolExtensionProcessResult>(Failure);
+				}
 				if (StartFailures.Contains(fileName))
 				{
 					return Task.FromResult(new ToolExtensionProcessResult(-1, false, "missing"));
@@ -1140,6 +1265,23 @@ namespace UnrealToolbox.Tests
 				OpenedUrls.Add(url);
 				return Task.FromResult(new ToolExtensionProcessResult(0, true, null));
 			}
+		}
+
+		sealed class RecordingTelemetry : IToolboxTelemetry
+		{
+			public string SessionId => "extension-action-session";
+			public List<ToolboxTelemetryEvent> Events { get; } = new List<ToolboxTelemetryEvent>();
+			public int FlushCount { get; private set; }
+
+			public void Record(ToolboxTelemetryEvent telemetryEvent) => Events.Add(telemetryEvent);
+
+			public Task FlushAsync(TimeSpan timeout, CancellationToken cancellationToken)
+			{
+				FlushCount++;
+				return Task.CompletedTask;
+			}
+
+			public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 		}
 
 		sealed class BlockingProcessRunner : IToolExtensionProcessRunner

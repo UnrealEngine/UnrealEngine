@@ -17,4 +17,17 @@ namespace UnrealToolbox
 		/// </summary>
 		Task<IReadOnlyList<ToolExtensionInfo>> GetToolExtensionsAsync(CancellationToken cancellationToken);
 	}
+
+	interface IToolExtensionSourceRefreshState
+	{
+		ToolboxTelemetrySourceKind SourceKind { get; }
+
+		string ExtensionHost { get; }
+
+		bool LastRefreshSucceeded { get; }
+
+		bool LastRefreshUsedCachedResult { get; }
+
+		ToolboxTelemetryErrorKind LastRefreshErrorKind { get; }
+	}
 }

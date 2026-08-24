@@ -38,6 +38,8 @@ namespace UnrealToolbox
 		readonly JsonConfig<GeneralSettings> _generalConfig;
 		readonly ILogger _logger;
 		readonly ToolboxTelemetryEventBuilder _telemetryEventBuilder;
+		readonly ToolboxTelemetrySessionState _telemetrySessionState;
+		readonly bool? _previousSessionEndedCleanly;
 		readonly DateTimeOffset _startTimeUtc = DateTimeOffset.UtcNow;
 		readonly bool _ugsMarketplaceEnabled;
 
@@ -52,6 +54,7 @@ namespace UnrealToolbox
 		Thread? _settingsThread;
 		ManualResetEvent? _settingsThreadStop;
 		int _appClosedTelemetryRecorded;
+		int _desktopLifetimeCompleted;
 
 		partial void RegisterAdditionalServices(IServiceCollection serviceCollection, DeploySettings deploySettings);
 
@@ -97,7 +100,9 @@ namespace UnrealToolbox
 			serviceCollection.AddSingleton(sp => new ToolExtensionCatalog(
 				sp.GetRequiredService<ToolExtensionsDeploySettings>(),
 				sp.GetRequiredService<ToolExtensionHostRegistry>(),
-				sp.GetRequiredService<ILoggerFactory>()));
+				sp.GetRequiredService<ILoggerFactory>(),
+				sp.GetRequiredService<IToolboxTelemetry>(),
+				sp.GetRequiredService<ToolboxTelemetryEventBuilder>()));
 			serviceCollection.AddSingleton<IToolExtensionCatalog>(sp => sp.GetRequiredService<ToolExtensionCatalog>());
 			serviceCollection.AddSingleton<IProcessRunner, ProcessRunner>();
 			serviceCollection.AddSingleton(typeof(IAppDirectories<>), typeof(AppDirectories<>));
@@ -172,6 +177,8 @@ namespace UnrealToolbox
 			_logger = _serviceProvider.GetRequiredService<ILogger<App>>();
 			IToolboxTelemetry telemetry = _serviceProvider.GetRequiredService<IToolboxTelemetry>();
 			_telemetryEventBuilder = _serviceProvider.GetRequiredService<ToolboxTelemetryEventBuilder>();
+			_telemetrySessionState = new ToolboxTelemetrySessionState(Program.DataDir.FullName, _logger);
+			_previousSessionEndedCleanly = _telemetrySessionState.Start(telemetry);
 
 			_logger.LogInformation("Telemetry session id: {TelemetrySessionId}", telemetry.SessionId);
 			RecordAppProcessStarted();
@@ -225,6 +232,10 @@ namespace UnrealToolbox
 		public async ValueTask DisposeAsync()
 		{
 			await RecordAppClosedAsync();
+			if (Volatile.Read(ref _desktopLifetimeCompleted) != 0)
+			{
+				_telemetrySessionState.Complete();
+			}
 
 			if (_settingsThreadStop != null)
 			{
@@ -234,6 +245,11 @@ namespace UnrealToolbox
 				_settingsThreadStop = null;
 			}
 			await _serviceProvider.DisposeAsync();
+		}
+
+		internal void MarkDesktopLifetimeCompleted()
+		{
+			Volatile.Write(ref _desktopLifetimeCompleted, 1);
 		}
 
 		/// <inheritdoc/>
@@ -285,6 +301,14 @@ namespace UnrealToolbox
 				["os"] = GetOsName(),
 				["platformRid"] = PlatformRidHelper.HostPlatformRids.FirstOrDefault(x => x != "any") ?? "any",
 			};
+			if (_previousSessionEndedCleanly.HasValue)
+			{
+				properties["previousSessionEndedCleanly"] = _previousSessionEndedCleanly.Value;
+			}
+			if (_previousSessionEndedCleanly == false && _telemetrySessionState.PreviousTelemetrySessionId != null)
+			{
+				properties["previousTelemetrySessionId"] = _telemetrySessionState.PreviousTelemetrySessionId;
+			}
 
 			IToolboxTelemetry telemetry = _serviceProvider.GetRequiredService<IToolboxTelemetry>();
 			telemetry.Record(_telemetryEventBuilder.Create(ToolboxTelemetryEventNames.AppProcessStarted, properties));
@@ -364,7 +388,7 @@ namespace UnrealToolbox
 			Dictionary<string, object?> properties = new Dictionary<string, object?>
 			{
 				["uptimeSeconds"] = Math.Max(0, (long)(DateTimeOffset.UtcNow - _startTimeUtc).TotalSeconds),
-				["shutdownReason"] = "normal",
+				["shutdownReason"] = Volatile.Read(ref _desktopLifetimeCompleted) != 0 ? "normal" : "abnormal",
 				["pendingUpdateOnClose"] = Program.Update?.IsUpdatePending() ?? false,
 			};
 

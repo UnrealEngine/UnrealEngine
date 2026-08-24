@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Diagnostics;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 
@@ -14,6 +15,8 @@ namespace UnrealToolbox
 
 		readonly IReadOnlyList<IToolExtensionSource> _sources;
 		readonly ILogger _logger;
+		readonly IToolboxTelemetry? _telemetry;
+		readonly ToolboxTelemetryEventBuilder? _telemetryEventBuilder;
 		readonly object _lockObject = new object();
 		readonly TaskCompletionSource _initialRefreshCompletion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		IReadOnlyList<ToolExtensionInfo> _items = Array.Empty<ToolExtensionInfo>();
@@ -22,15 +25,19 @@ namespace UnrealToolbox
 		bool _refreshAgain;
 		bool _started;
 
-		public ToolExtensionCatalog(ToolExtensionsDeploySettings settings, ToolExtensionHostRegistry hostRegistry, ILoggerFactory loggerFactory)
-			: this(CreateSources(settings, hostRegistry, loggerFactory), loggerFactory.CreateLogger<ToolExtensionCatalog>())
+		public ToolExtensionCatalog(ToolExtensionsDeploySettings settings, ToolExtensionHostRegistry hostRegistry, ILoggerFactory loggerFactory,
+			IToolboxTelemetry? telemetry = null, ToolboxTelemetryEventBuilder? telemetryEventBuilder = null)
+			: this(CreateSources(settings, hostRegistry, loggerFactory), loggerFactory.CreateLogger<ToolExtensionCatalog>(), telemetry, telemetryEventBuilder)
 		{
 		}
 
-		public ToolExtensionCatalog(IEnumerable<IToolExtensionSource> sources, ILogger<ToolExtensionCatalog> logger)
+		public ToolExtensionCatalog(IEnumerable<IToolExtensionSource> sources, ILogger<ToolExtensionCatalog> logger,
+			IToolboxTelemetry? telemetry = null, ToolboxTelemetryEventBuilder? telemetryEventBuilder = null)
 		{
 			_sources = sources.ToArray();
 			_logger = logger;
+			_telemetry = telemetry;
+			_telemetryEventBuilder = telemetryEventBuilder;
 		}
 
 		public IReadOnlyList<ToolExtensionInfo> Items
@@ -133,12 +140,57 @@ namespace UnrealToolbox
 			List<ToolExtensionInfo> items = new List<ToolExtensionInfo>();
 			foreach (IToolExtensionSource source in _sources)
 			{
-				IReadOnlyList<ToolExtensionInfo> sourceItems = await source.GetToolExtensionsAsync(CancellationToken.None);
-				items.AddRange(sourceItems);
+				Stopwatch stopwatch = Stopwatch.StartNew();
+				try
+				{
+					IReadOnlyList<ToolExtensionInfo> sourceItems = await source.GetToolExtensionsAsync(CancellationToken.None);
+					items.AddRange(sourceItems);
+					IToolExtensionSourceRefreshState? refreshState = source as IToolExtensionSourceRefreshState;
+					RecordRefreshTelemetry(source, refreshState?.LastRefreshSucceeded ?? true, stopwatch.ElapsedMilliseconds,
+						sourceItems.Count, refreshState?.LastRefreshUsedCachedResult ?? false, refreshState?.LastRefreshErrorKind ?? ToolboxTelemetryErrorKind.None);
+				}
+				catch (Exception ex)
+				{
+					RecordRefreshTelemetry(source, false, stopwatch.ElapsedMilliseconds, 0, false,
+						ex is TaskCanceledException ? ToolboxTelemetryErrorKind.Timeout
+							: ex is OperationCanceledException ? ToolboxTelemetryErrorKind.Cancelled
+							: ToolCatalog.ClassifyErrorKind(ex));
+					throw;
+				}
 			}
 
 			SetItems(items);
 			OnItemsChanged?.Invoke();
+		}
+
+		void RecordRefreshTelemetry(IToolExtensionSource source, bool success, long durationMs, int extensionCount, bool usedCachedResult,
+			ToolboxTelemetryErrorKind errorKind)
+		{
+			if (_telemetry == null || _telemetryEventBuilder == null)
+			{
+				return;
+			}
+
+			IToolExtensionSourceRefreshState? refreshState = source as IToolExtensionSourceRefreshState;
+			Dictionary<string, object?> properties = new Dictionary<string, object?>
+			{
+				["sourceKind"] = refreshState?.SourceKind ?? ToolboxTelemetrySourceKind.Unknown,
+				["success"] = success,
+				["durationMs"] = Math.Max(0, durationMs),
+				["returnedExtensionCount"] = extensionCount,
+				["usedCachedResult"] = usedCachedResult,
+				["errorKind"] = errorKind,
+			};
+			if (refreshState != null)
+			{
+				properties["extensionHost"] = refreshState.ExtensionHost;
+			}
+
+			_telemetry.Record(_telemetryEventBuilder.Create(ToolboxTelemetryEventNames.ToolExtensionCatalogRefreshCompleted, properties));
+			if (!success)
+			{
+				_ = _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
+			}
 		}
 
 		void LoadCachedItems()

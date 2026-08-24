@@ -10,8 +10,8 @@
 			Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
 
 	<UserControl.Resources>
-		<SolidColorBrush x:Key="ToolsToolbarBackgroundBrush" Color="#272727"/>
-		<SolidColorBrush x:Key="ToolsToolbarHoverBackgroundBrush" Color="#303030"/>
+		<SolidColorBrush x:Key="ToolsToolbarBackgroundBrush" Color="#242428"/>
+		<SolidColorBrush x:Key="ToolsToolbarHoverBackgroundBrush" Color="#303034"/>
 		<SolidColorBrush x:Key="ToolsResultsBackgroundBrush" Color="#101014"/>
 		<DataTemplate x:Key="ExtensionFallbackIconTemplate">
 			<ui:FASymbolIcon Symbol="Library" FontSize="22" Opacity="0.7" HorizontalAlignment="Center" VerticalAlignment="Center"/>

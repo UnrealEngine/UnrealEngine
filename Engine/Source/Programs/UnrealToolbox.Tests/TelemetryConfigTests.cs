@@ -130,6 +130,47 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
+		public void TelemetryBufferRequeuesFailedBatchBeforeEventsRecordedDuringSend()
+		{
+			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder("session-1", "1.2.3", "internal");
+			ToolboxTelemetryBuffer buffer = new ToolboxTelemetryBuffer(maxQueueLength: 3);
+			ToolboxTelemetryEvent first = builder.Create(ToolboxTelemetryEventNames.AppProcessStarted);
+			ToolboxTelemetryEvent second = builder.Create(ToolboxTelemetryEventNames.AppStartupCompleted);
+			ToolboxTelemetryEvent third = builder.Create(ToolboxTelemetryEventNames.AppClosed);
+
+			buffer.Enqueue(first);
+			buffer.Enqueue(second);
+			IReadOnlyList<ToolboxTelemetryEvent> failedBatch = buffer.Drain();
+			buffer.Enqueue(third);
+			buffer.RequeueFront(failedBatch);
+
+			IReadOnlyList<ToolboxTelemetryEvent> events = buffer.Drain();
+			Assert.Collection(events,
+				telemetryEvent => Assert.Equal(first.EventName, telemetryEvent.EventName),
+				telemetryEvent => Assert.Equal(second.EventName, telemetryEvent.EventName),
+				telemetryEvent => Assert.Equal(third.EventName, telemetryEvent.EventName));
+			Assert.Equal(0, buffer.DroppedEventCount);
+		}
+
+		[Fact]
+		public void TelemetryBufferRetryPreservesBoundAndDropsOldestEvents()
+		{
+			ToolboxTelemetryEventBuilder builder = new ToolboxTelemetryEventBuilder("session-1", "1.2.3", "internal");
+			ToolboxTelemetryBuffer buffer = new ToolboxTelemetryBuffer(maxQueueLength: 2);
+			buffer.Enqueue(builder.Create(ToolboxTelemetryEventNames.AppProcessStarted));
+			buffer.Enqueue(builder.Create(ToolboxTelemetryEventNames.AppStartupCompleted));
+			IReadOnlyList<ToolboxTelemetryEvent> failedBatch = buffer.Drain();
+			buffer.Enqueue(builder.Create(ToolboxTelemetryEventNames.AppClosed));
+
+			buffer.RequeueFront(failedBatch);
+
+			IReadOnlyList<ToolboxTelemetryEvent> events = buffer.Drain();
+			Assert.Equal(1, buffer.DroppedEventCount);
+			Assert.Equal(ToolboxTelemetryEventNames.AppStartupCompleted, events[0].EventName);
+			Assert.Equal(ToolboxTelemetryEventNames.AppClosed, events[1].EventName);
+		}
+
+		[Fact]
 		public void DeploySettingsTelemetryDefaultsDisabled()
 		{
 			DeploySettings settings = new DeploySettings();
