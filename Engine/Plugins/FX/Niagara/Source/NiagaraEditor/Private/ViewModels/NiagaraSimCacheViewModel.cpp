@@ -1096,7 +1096,10 @@ void FNiagaraSimCacheViewModel::UpdateCurrentEntries()
 	switch (SelectionMode)
 	{
 		case ESelectionMode::SystemInstance:
-			SelectedRootEntries.Add(RootEntries[0]);
+			if (RootEntries.Num() > 0)
+			{
+				SelectedRootEntries.Add(RootEntries[0]);
+			}
 			return;
 
 		case ESelectionMode::Emitter:
