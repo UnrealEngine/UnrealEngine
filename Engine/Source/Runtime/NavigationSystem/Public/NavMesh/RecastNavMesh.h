@@ -39,6 +39,9 @@
 //TIME_SLICE_NAV_REGEN must be 0 if we are async rebuilding recast
 #define TIME_SLICE_NAV_REGEN (ALLOW_TIME_SLICE_NAV_REGEN && !RECAST_ASYNC_REBUILDING)
 
+// Gathering for the tile state grid overlay.
+#define WITH_NAVMESH_TILE_STATE_GRID_DEBUG_DRAW (WITH_EDITOR || !(UE_BUILD_SHIPPING || UE_BUILD_TEST))
+
 // LWC_TODO_AI Note we are using int32 here for X and Y which does mean that we could overflow the limit of an int for LWCoords
 // unless fairly large tile sizes are used.As WORLD_MAX is currently in flux until we have a better idea of what we are
 // going to be able to support its probably not worth investing time in this potential issue right now.
@@ -1414,6 +1417,12 @@ public:
 	/** Returns the set of NotBuilt tile coords currently queued for background coverage scan. Game-thread only. */
 	const TSet<FIntPoint>& GetCoverageFrontier() const { return CoverageFrontier; }
 
+#if WITH_NAVMESH_TILE_STATE_GRID_DEBUG_DRAW
+	/** Keyed by world XY rounded to whole units. A key is traced once and kept, hit or "no ground" alike, so editing
+	 *  the geometry under one leaves the old height; only ApplyWorldOffset and the size-cap trim drop entries. Game-thread only. */
+	NAVIGATIONSYSTEM_API TMap<FIntPoint, FVector::FReal>& GetTileStateGridGroundHeights() const;
+#endif // WITH_NAVMESH_TILE_STATE_GRID_DEBUG_DRAW
+
 	/** Fills OutStats with a snapshot of the progressive-build / hybrid-invoker tile state for the debug panel.
 	 *  Returns false (and leaves OutStats default) when progressive build is off or there is no runtime generator.
 	 *  Game-thread only. */
@@ -1846,6 +1855,11 @@ private:
 
 	/** Lifetime total of tiles passed to OnNavMeshTilesUpdated. Cheap churn indicator; never reset. */
 	uint64 TotalUpdatedTilesCount = 0;
+
+#if WITH_NAVMESH_TILE_STATE_GRID_DEBUG_DRAW
+	/** Backing store for GetTileStateGridGroundHeights. Debug-draw only; never saved. */
+	mutable TMap<FIntPoint, FVector::FReal> TileStateGridGroundHeights;
+#endif // WITH_NAVMESH_TILE_STATE_GRID_DEBUG_DRAW
 
 #if RECAST_ASYNC_REBUILDING
 	/** batch query counter */

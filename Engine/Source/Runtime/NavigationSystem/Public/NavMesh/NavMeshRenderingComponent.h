@@ -76,7 +76,6 @@ struct FNavMeshSceneProxyData : public TSharedFromThis<FNavMeshSceneProxyData, E
 	TArray<FDebugRenderSceneProxy::FDebugLine> NavLinkLines;
 	TArray<FDebugRenderSceneProxy::FDebugLine> ClusterLinkLines;
 	TArray<FDebugRenderSceneProxy::FDebugLine> AuxLines;
-	TArray<FDebugRenderSceneProxy::FDebugLine> TileStateGridLines;
 	TArray<FDebugPoint> AuxPoints;
 	TArray<FDebugRenderSceneProxy::FDebugBox> AuxBoxes;
 	TArray<FDebugRenderSceneProxy::FMesh> Meshes;
@@ -98,6 +97,8 @@ struct FNavMeshSceneProxyData : public TSharedFromThis<FNavMeshSceneProxyData, E
 	FVector NavMeshDrawOffset;
 	uint32 bDataGathered : 1;
 	uint32 bNeedsNewData : 1;
+	/** Set when the tile state grid ran out of ground-sample budget, so another gather has work left to do. */
+	bool bTileStateGridHeightsPending = false;
 	int32 NavDetailFlags;
 
 	FNavMeshSceneProxyData() : NavMeshDrawOffset(0, 0, 10.f),
@@ -224,6 +225,8 @@ protected:
 protected:
 	uint32 bCollectNavigationData : 1;
 	uint32 bForceUpdate : 1;
+	/** Carried over from the last gather; makes the periodic timer ask for another one. */
+	uint32 bTileStateGridHeightsPending : 1;
 	FTimerHandle TimerHandle;
 	// Timer manager the periodic timer was set on in OnRegister; cleared from the same one in OnUnregister
 	// (provider availability can differ between the two, e.g. during editor shutdown).

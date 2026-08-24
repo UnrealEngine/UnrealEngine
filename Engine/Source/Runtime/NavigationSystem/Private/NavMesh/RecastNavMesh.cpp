@@ -775,6 +775,15 @@ void ARecastNavMesh::SetTileBuildState(const FIntPoint& Coord, ENavMeshTileBuild
 	}
 }
 
+#if WITH_NAVMESH_TILE_STATE_GRID_DEBUG_DRAW
+TMap<FIntPoint, FVector::FReal>& ARecastNavMesh::GetTileStateGridGroundHeights() const
+{
+	// Unlocked, and the same contract GetTileBuildState states: every path reaching this map calls that first.
+	check(IsInGameThread());
+	return TileStateGridGroundHeights;
+}
+#endif // WITH_NAVMESH_TILE_STATE_GRID_DEBUG_DRAW
+
 bool ARecastNavMesh::HasBuiltNeighbor(const FIntPoint& Coord) const
 {
 	check(IsInGameThread());
@@ -4191,6 +4200,11 @@ void ARecastNavMesh::ApplyWorldOffset(const FVector& InOffset, bool bWorldShift)
 	{
 		RecastNavMeshImpl->ApplyWorldOffset(InOffset, bWorldShift);
 	}
+
+#if WITH_NAVMESH_TILE_STATE_GRID_DEBUG_DRAW
+	// Keyed by world XY, which the shift has just moved out from under them.
+	TileStateGridGroundHeights.Empty();
+#endif // WITH_NAVMESH_TILE_STATE_GRID_DEBUG_DRAW
 
 	Super::ApplyWorldOffset(InOffset, bWorldShift);
 	RequestDrawingUpdate();

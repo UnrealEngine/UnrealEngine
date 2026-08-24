@@ -15,6 +15,12 @@
 #include "NavMesh/RecastHelpers.h"
 #include "NavMesh/RecastNavMesh.h"
 #include "NavMesh/RecastNavMeshGenerator.h"
+#include "CollisionQueryParams.h"
+#include "Engine/HitResult.h"
+#include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
+#include "Math/Box2D.h"
+#include "Misc/Optional.h"
 #include "Debug/DebugDrawService.h"
 #include "SceneInterface.h"
 #include "PrimitiveDrawingUtils.h"
@@ -47,6 +53,16 @@ static constexpr float LinkLines_LineThickness = 2.0f;
 static constexpr float GeneratedLinkLines_LineThickness = 4.0f;
 static constexpr float ClusterLinkLines_LineThickness = 2.0f;
 static constexpr float LinkLines_UnidirectionalArcVerticalSeparationDistance = 3.0f;
+
+#if WITH_NAVMESH_TILE_STATE_GRID_DEBUG_DRAW
+static float GNavMeshTileStateGridHeightOffset = 100.f;
+static FAutoConsoleVariableRef CVarNavMeshTileStateGridHeightOffset(
+	TEXT("ai.debug.nav.TileStateGridHeightOffset")
+	, GNavMeshTileStateGridHeightOffset
+	, TEXT("World units the tile state grid overlay is drawn above the navmesh or ground. Raise it when ground ")
+	  TEXT("rising inside a tile pushes through the overlay.")
+	, ECVF_Default);
+#endif // WITH_NAVMESH_TILE_STATE_GRID_DEBUG_DRAW
 
 namespace FNavMeshRenderingHelpers
 {
@@ -241,6 +257,551 @@ namespace FNavMeshRenderingHelpers
 		MeshData.Indices.Add(V2);
 	}
 
+#if WITH_NAVMESH_TILE_STATE_GRID_DEBUG_DRAW
+	/** Cached for a corner the trace found no ground under, so it isn't retraced every gather. Deliberately not the
+	 *  same value as the caller's "not solved yet" marker, which would make the two states indistinguishable. */
+	static constexpr FVector::FReal NoGroundHeight = TNumericLimits<FVector::FReal>::Max();
+
+	/** Cache key for a ground height: world XY rounded to whole units, so the heights survive a change of tile
+	 *  size. Unset past half an int32, which is as far as RoundToInt32 reads back. */
+	TOptional<FIntPoint> MakeGroundHeightKey(const FVector2D& Location)
+	{
+		// UE4::SSE::RoundToInt32 doubles its argument before converting, so half an int32 is as far as it reads
+		// back correctly. Phrased as a rejected test so a NaN coordinate takes this branch too.
+		static constexpr FVector::FReal MaxKeyCoordinate = MAX_int32 / 2;
+
+		if (!(FMath::Abs(Location.X) <= MaxKeyCoordinate && FMath::Abs(Location.Y) <= MaxKeyCoordinate))
+		{
+			return TOptional<FIntPoint>();
+		}
+
+		return FIntPoint(FMath::RoundToInt32(Location.X), FMath::RoundToInt32(Location.Y));
+	}
+
+	/** Drops heights outside KeepBounds once the map outgrows its cap, so touring a large map retires what the
+	 *  camera left behind rather than everything it has learned. */
+	void TrimGroundHeights(TMap<FIntPoint, FVector::FReal>& Heights, const FBox2D& KeepBounds)
+	{
+		// Around three times the corners the widest scan window reaches, which is 257 per axis.
+		static constexpr int32 MaxCachedGroundHeights = 200000;
+
+		if (Heights.Num() <= MaxCachedGroundHeights)
+		{
+			return;
+		}
+
+		for (auto It = Heights.CreateIterator(); It; ++It)
+		{
+			if (!KeepBounds.IsInside(FVector2D(It.Key().X, It.Key().Y)))
+			{
+				It.RemoveCurrent();
+			}
+		}
+
+		// KeepBounds is nine times the window's area, so what it keeps can pass the cap on its own. Start the map
+		// over rather than let it grow past that.
+		if (Heights.Num() > MaxCachedGroundHeights)
+		{
+			Heights.Reset();
+		}
+	}
+
+	/** Height of the first ECC_WorldStatic surface under Location flat enough to stand on, restarting below hits
+	 *  steeper than MinWalkableNormalZ. Unset when nothing sits between TopZ and BottomZ. World must be non-null. */
+	TOptional<FVector::FReal> FindGroundHeight(const UWorld* World, const FVector2D& Location, const FVector::FReal TopZ
+		, const FVector::FReal BottomZ, const FVector::FReal MinWalkableNormalZ)
+	{
+		static constexpr int32 MaxTraceSteps = 4;
+		static constexpr FVector::FReal RestartOffset = 10.;
+
+		const FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(NavMeshTileStateGridGround), /*bInTraceComplex*/false);
+		FVector::FReal TraceFromZ = TopZ;
+		TOptional<FVector::FReal> GroundZ;
+
+		for (int32 Step = 0; Step < MaxTraceSteps && TraceFromZ > BottomZ; ++Step)
+		{
+			FHitResult Hit;
+			const bool bHit = World->LineTraceSingleByChannel(Hit
+				, FVector(Location.X, Location.Y, TraceFromZ)
+				, FVector(Location.X, Location.Y, BottomZ)
+				, ECC_WorldStatic, QueryParams);
+
+			if (!bHit)
+			{
+				break;
+			}
+
+			// Running out of steps still leaves the last hit, which beats having no height at all.
+			GroundZ = Hit.ImpactPoint.Z;
+			if (Hit.ImpactNormal.Z >= MinWalkableNormalZ)
+			{
+				break;
+			}
+
+			TraceFromZ = Hit.ImpactPoint.Z - RestartOffset;
+		}
+
+		return GroundZ;
+	}
+
+	/** Tile coords the state grid overlay covers, max exclusive. Capped per axis: the quads carry no per-cell
+	 *  culling, and every cell costs ground samples. */
+	void ComputeTileStateGridWindow(const ARecastNavMesh* NavMesh, const TArray<FNavTileRef>& TileSet, FIntPoint& OutScanMin, FIntPoint& OutScanMax)
+	{
+		const FNavMeshTileGridExtent& GridExtent = NavMesh->GetTileGridExtent();
+		OutScanMin = GridExtent.Origin;
+		OutScanMax = GridExtent.Origin + FIntPoint(GridExtent.Width, GridExtent.Height);
+
+		if (TileSet.Num() > 0)
+		{
+			int32 WindowMinX = MAX_int32;
+			int32 WindowMinY = MAX_int32;
+			int32 WindowMaxX = MIN_int32;
+			int32 WindowMaxY = MIN_int32;
+			for (const FNavTileRef TileRef : TileSet)
+			{
+				int32 TileX = 0;
+				int32 TileY = 0;
+				int32 Layer = 0;
+				if (NavMesh->GetNavMeshTileXY(TileRef, TileX, TileY, Layer))
+				{
+					WindowMinX = FMath::Min(WindowMinX, TileX);
+					WindowMinY = FMath::Min(WindowMinY, TileY);
+					WindowMaxX = FMath::Max(WindowMaxX, TileX);
+					WindowMaxY = FMath::Max(WindowMaxY, TileY);
+				}
+			}
+
+			// Pad by 1 so the frontier ring (NotBuilt tiles bordering built ones) stays visible.
+			if (WindowMinX <= WindowMaxX)
+			{
+				OutScanMin.X = FMath::Max(OutScanMin.X, WindowMinX - 1);
+				OutScanMin.Y = FMath::Max(OutScanMin.Y, WindowMinY - 1);
+				OutScanMax.X = FMath::Min(OutScanMax.X, WindowMaxX + 2);
+				OutScanMax.Y = FMath::Min(OutScanMax.Y, WindowMaxY + 2);
+
+				static constexpr int32 MaxWindowedStateGridScanPerAxis = 256;
+				OutScanMax.X = FMath::Min(OutScanMax.X, OutScanMin.X + MaxWindowedStateGridScanPerAxis);
+				OutScanMax.Y = FMath::Min(OutScanMax.Y, OutScanMin.Y + MaxWindowedStateGridScanPerAxis);
+			}
+			else
+			{
+				// TileSet was provided but produced no resolvable window (e.g. navmesh momentarily
+				// invalid). Skip this frame rather than falling back to a full-grid coord scan.
+				OutScanMax = OutScanMin;
+			}
+		}
+		else
+		{
+			// Editor path (no TileSet): center the capped window on last frame's first rendered view, so the grid
+			// tracks roughly where the camera is looking. Fall back to the grid center when no view was rendered yet.
+			FIntPoint Center(GridExtent.Origin.X + GridExtent.Width / 2, GridExtent.Origin.Y + GridExtent.Height / 2);
+			if (const UWorld* World = NavMesh->GetWorld())
+			{
+				int32 TileX = 0;
+				int32 TileY = 0;
+				if (World->ViewLocationsRenderedLastFrame.Num() > 0
+					&& NavMesh->GetNavMeshTileXY(World->ViewLocationsRenderedLastFrame[0], TileX, TileY))
+				{
+					Center = FIntPoint(TileX, TileY);
+				}
+			}
+
+			static constexpr int32 MaxEditorStateGridScanPerAxis = 64;
+			const int32 HalfSpan = MaxEditorStateGridScanPerAxis / 2;
+			OutScanMin.X = FMath::Max(OutScanMin.X, Center.X - HalfSpan);
+			OutScanMin.Y = FMath::Max(OutScanMin.Y, Center.Y - HalfSpan);
+			OutScanMax.X = FMath::Min(OutScanMax.X, Center.X + HalfSpan + 1);
+			OutScanMax.Y = FMath::Min(OutScanMax.Y, Center.Y + HalfSpan + 1);
+		}
+
+		// Camera can sit outside the grid extent (or the grid can be momentarily empty), inverting the window.
+		OutScanMax.X = FMath::Max(OutScanMax.X, OutScanMin.X);
+		OutScanMax.Y = FMath::Max(OutScanMax.Y, OutScanMin.Y);
+	}
+
+	/** Builds the per-tile build-state overlay: one filled quad per cell, colored by build state and draped over
+	 *  the navmesh where it exists and over the ground where it doesn't.
+	 *  @param bOutHeightsPending  True when the ground-trace budget ran out, so a later gather has work left. */
+	void GatherTileStateGrid(const ARecastNavMesh* NavMesh, const TArray<FNavTileRef>& TileSet, const FVector& NavMeshDrawOffset
+		, TArray<FNavMeshSceneProxyData::FDebugMeshData>& MeshBuilders, bool& bOutHeightsPending)
+	{
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_TileStateGrid);
+
+		bOutHeightsPending = false;
+
+		static constexpr FColor StateGridColorBuilt(0, 200, 0, 90);
+		static constexpr FColor StateGridColorFrontier(230, 200, 0, 120);
+		static constexpr FColor StateGridColorNotBuilt(200, 0, 0, 90);
+
+		// Marks a height nothing has supplied yet. No navmesh or trace can produce it.
+		static constexpr FVector::FReal UnknownZ = TNumericLimits<FVector::FReal>::Lowest();
+
+		FIntPoint ScanMin, ScanMax;
+		ComputeTileStateGridWindow(NavMesh, TileSet, ScanMin, ScanMax);
+
+		const int32 CellsX = ScanMax.X - ScanMin.X;
+		const int32 CellsY = ScanMax.Y - ScanMin.Y;
+		const FBox FirstCellBox = NavMesh->GetNavMeshTileBoundsFromCoord(ScanMin);
+		if (CellsX <= 0 || CellsY <= 0 || !FirstCellBox.IsValid)
+		{
+			return;
+		}
+
+		const int32 CornersX = CellsX + 1;
+		const int32 CornersY = CellsY + 1;
+		const int32 NumCells = CellsX * CellsY;
+		const int32 NumCorners = CornersX * CornersY;
+
+		// World XY of each tile grid line, read off the analytic tile boxes. Probing the direction keeps this from
+		// baking in Recast2UnrealPoint's axis flip, which today has a tile coord count up as world XY counts down.
+		TArray<FVector::FReal> CornerWorldX;
+		TArray<FVector::FReal> CornerWorldY;
+		CornerWorldX.SetNumUninitialized(CornersX);
+		CornerWorldY.SetNumUninitialized(CornersY);
+		{
+			const bool bWorldXFollowsTileX = NavMesh->GetNavMeshTileBoundsFromCoord(FIntPoint(ScanMin.X + 1, ScanMin.Y)).Min.X
+				> FirstCellBox.Min.X;
+			const bool bWorldYFollowsTileY = NavMesh->GetNavMeshTileBoundsFromCoord(FIntPoint(ScanMin.X, ScanMin.Y + 1)).Min.Y
+				> FirstCellBox.Min.Y;
+
+			for (int32 CellX = 0; CellX < CellsX; ++CellX)
+			{
+				const FBox CellBox = NavMesh->GetNavMeshTileBoundsFromCoord(FIntPoint(ScanMin.X + CellX, ScanMin.Y));
+				CornerWorldX[CellX]     = bWorldXFollowsTileX ? CellBox.Min.X : CellBox.Max.X;
+				CornerWorldX[CellX + 1] = bWorldXFollowsTileX ? CellBox.Max.X : CellBox.Min.X;
+			}
+
+			for (int32 CellY = 0; CellY < CellsY; ++CellY)
+			{
+				const FBox CellBox = NavMesh->GetNavMeshTileBoundsFromCoord(FIntPoint(ScanMin.X, ScanMin.Y + CellY));
+				CornerWorldY[CellY]     = bWorldYFollowsTileY ? CellBox.Min.Y : CellBox.Max.Y;
+				CornerWorldY[CellY + 1] = bWorldYFollowsTileY ? CellBox.Max.Y : CellBox.Min.Y;
+			}
+		}
+
+		TArray<ENavMeshTileBuildState> CellStates;
+		CellStates.SetNumUninitialized(NumCells);
+
+		// Top of the lowest layer's polys, so the overlay sits just above the navmesh. Taking the lowest layer
+		// keeps it on the ground floor of a building instead of on its roof.
+		TArray<FVector::FReal> CellTopZ;
+		CellTopZ.Init(UnknownZ, NumCells);
+
+		{
+			QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_TileStateGrid_CellStates);
+
+			TArray<FNavTileRef> TileRefs;
+			for (int32 CellY = 0; CellY < CellsY; ++CellY)
+			{
+				for (int32 CellX = 0; CellX < CellsX; ++CellX)
+				{
+					const FIntPoint Coord(ScanMin.X + CellX, ScanMin.Y + CellY);
+					const int32 CellIndex = CellY * CellsX + CellX;
+					const ENavMeshTileBuildState State = NavMesh->GetTileBuildState(Coord);
+					CellStates[CellIndex] = State;
+
+					if (State != ENavMeshTileBuildState::Built)
+					{
+						continue;
+					}
+
+					TileRefs.Reset();
+					NavMesh->GetNavMeshTilesAt(Coord.X, Coord.Y, TileRefs);
+
+					// GetNavMeshTilesAt returns the layers in whatever order detour holds them.
+					for (const FNavTileRef TileRef : TileRefs)
+					{
+						const FBox TileBox = NavMesh->GetNavMeshTileBounds(TileRef);
+						if (TileBox.IsValid && (CellTopZ[CellIndex] == UnknownZ || TileBox.Max.Z < CellTopZ[CellIndex]))
+						{
+							CellTopZ[CellIndex] = TileBox.Max.Z;
+						}
+					}
+				}
+			}
+		}
+
+		// Height per corner, not per cell, so a quad tilts with the ground and shares its edge heights with its
+		// neighbors. A corner touching a built tile takes that tile's height.
+		TArray<FVector::FReal> CornerZ;
+		CornerZ.Init(UnknownZ, NumCorners);
+
+		// Corners no quad reaches, so heights are never solved for cells the grid skips.
+		TArray<bool> CornerInUse;
+		CornerInUse.Init(false, NumCorners);
+
+		{
+			QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_TileStateGrid_CornerHeights);
+
+			for (int32 CornerY = 0; CornerY < CornersY; ++CornerY)
+			{
+				for (int32 CornerX = 0; CornerX < CornersX; ++CornerX)
+				{
+					FVector::FReal TopZ = UnknownZ;
+					bool bInUse = false;
+					for (int32 CellY = FMath::Max(CornerY - 1, 0); CellY <= FMath::Min(CornerY, CellsY - 1); ++CellY)
+					{
+						for (int32 CellX = FMath::Max(CornerX - 1, 0); CellX <= FMath::Min(CornerX, CellsX - 1); ++CellX)
+						{
+							const int32 CellIndex = CellY * CellsX + CellX;
+							TopZ = FMath::Max(TopZ, CellTopZ[CellIndex]);
+							bInUse |= (CellStates[CellIndex] == ENavMeshTileBuildState::Built
+								|| CellStates[CellIndex] == ENavMeshTileBuildState::NotBuilt);
+						}
+					}
+
+					const int32 CornerIndex = CornerY * CornersX + CornerX;
+					CornerZ[CornerIndex] = TopZ;
+					CornerInUse[CornerIndex] = bInUse;
+				}
+			}
+		}
+
+		// Corners with no navmesh over them follow the terrain instead, traced once and cached.
+		const UWorld* World = NavMesh->GetWorld();
+		TMap<FIntPoint, FVector::FReal>& CachedHeights = NavMesh->GetTileStateGridGroundHeights();
+
+		// Keep a ring of already-traced ground around the window, so stepping back the way the camera came
+		// costs nothing, and retire the rest once the map outgrows its cap.
+		FBox2D WindowBounds(ForceInit);
+		WindowBounds += FVector2D(CornerWorldX[0], CornerWorldY[0]);
+		WindowBounds += FVector2D(CornerWorldX[CornersX - 1], CornerWorldY[CornersY - 1]);
+		TrimGroundHeights(CachedHeights, WindowBounds.ExpandBy(WindowBounds.GetSize()));
+
+		// What the cache already knows, which includes the corners it knows have no ground under them. Collecting
+		// the rest by index keeps the trace pass off CornerZ, where a cached miss and an unsolved corner look alike.
+		TArray<int32> CornersNeedingTrace;
+		{
+			QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_TileStateGrid_CachedHeights);
+
+			for (int32 CornerY = 0; CornerY < CornersY; ++CornerY)
+			{
+				for (int32 CornerX = 0; CornerX < CornersX; ++CornerX)
+				{
+					const int32 CornerIndex = CornerY * CornersX + CornerX;
+					if (CornerZ[CornerIndex] != UnknownZ || !CornerInUse[CornerIndex])
+					{
+						continue;
+					}
+
+					const TOptional<FIntPoint> CacheKey = MakeGroundHeightKey(FVector2D(CornerWorldX[CornerX], CornerWorldY[CornerY]));
+					if (!CacheKey.IsSet())
+					{
+						// Too far from the origin to key. Tracing it would repeat on every gather and never be
+						// remembered, so leave it to the flood fill.
+						continue;
+					}
+
+					if (const FVector::FReal* CachedZ = CachedHeights.Find(CacheKey.GetValue()))
+					{
+						// A cached NoGroundHeight leaves the corner for the flood fill, and asks for no trace.
+						if (*CachedZ != NoGroundHeight)
+						{
+							CornerZ[CornerIndex] = *CachedZ;
+						}
+
+						continue;
+					}
+
+					CornersNeedingTrace.Add(CornerIndex);
+				}
+			}
+		}
+
+		// Deriving the trace range costs a UNavigationSystemV1::GetWorldBounds, so only pay for it with corners to trace.
+		if (World && CornersNeedingTrace.Num() > 0)
+		{
+			QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_TileStateGrid_GroundTrace);
+
+			FBox TraceBounds(ForceInit);
+			if (const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World))
+			{
+				TraceBounds = NavSys->GetNavigableWorldBounds();
+			}
+
+			if (!TraceBounds.IsValid)
+			{
+				TraceBounds = NavMesh->GetNavMeshBounds();
+			}
+
+			if (TraceBounds.IsValid)
+			{
+				// Ground can sit outside the registered navigation bounds, so start and end clear of both.
+				static constexpr FVector::FReal TraceZMargin = 10000.;
+				const FVector::FReal TraceTopZ = TraceBounds.Max.Z + TraceZMargin;
+				const FVector::FReal TraceBottomZ = TraceBounds.Min.Z - TraceZMargin;
+
+				// The overlay's idea of standable ground matches the one the build used.
+				const FVector::FReal MinWalkableNormalZ = FMath::Cos(FMath::DegreesToRadians(NavMesh->AgentMaxSlope));
+
+				// A progressive build rebuilds this proxy on every completed tile, so spread the first pass over new
+				// ground across gathers. Corners left over take a neighbor's height from the flood fill.
+				static constexpr int32 MaxTracesPerGather = 1024;
+				int32 TracesRemaining = MaxTracesPerGather;
+
+				for (const int32 CornerIndex : CornersNeedingTrace)
+				{
+					if (TracesRemaining <= 0)
+					{
+						bOutHeightsPending = true;
+						break;
+					}
+
+					--TracesRemaining;
+
+					const int32 CornerX = CornerIndex % CornersX;
+					const int32 CornerY = CornerIndex / CornersX;
+					const FVector2D CornerLocation(CornerWorldX[CornerX], CornerWorldY[CornerY]);
+					const TOptional<FVector::FReal> GroundZ = FindGroundHeight(World, CornerLocation
+						, TraceTopZ, TraceBottomZ, MinWalkableNormalZ);
+
+					if (GroundZ.IsSet())
+					{
+						CornerZ[CornerIndex] = GroundZ.GetValue();
+					}
+
+					// Misses are cached as NoGroundHeight. Leaving them out would retrace every corner over water on
+					// every gather, and keep asking for another gather forever.
+					const TOptional<FIntPoint> CacheKey = MakeGroundHeightKey(CornerLocation);
+					if (CacheKey.IsSet())
+					{
+						CachedHeights.Add(CacheKey.GetValue(), GroundZ.Get(NoGroundHeight));
+					}
+				}
+			}
+		}
+
+		// Corners with neither navmesh nor ground inherit the nearest height that has one.
+		{
+			QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_TileStateGrid_FillHeights);
+
+			TArray<int32> SolvedCorners;
+			SolvedCorners.Reserve(NumCorners);
+			for (int32 CornerIndex = 0; CornerIndex < NumCorners; ++CornerIndex)
+			{
+				if (CornerZ[CornerIndex] != UnknownZ)
+				{
+					SolvedCorners.Add(CornerIndex);
+				}
+			}
+
+			if (SolvedCorners.Num() == 0)
+			{
+				// Nothing to spread: fall back to the navmesh's own origin plane.
+				for (FVector::FReal& Height : CornerZ)
+				{
+					Height = FirstCellBox.Min.Z;
+				}
+			}
+
+			// SolvedCorners doubles as the queue: every neighbor solved below is appended and visited in turn.
+			for (int32 QueueIndex = 0; QueueIndex < SolvedCorners.Num(); ++QueueIndex)
+			{
+				const int32 CornerIndex = SolvedCorners[QueueIndex];
+				const int32 CornerX = CornerIndex % CornersX;
+				const int32 CornerY = CornerIndex / CornersX;
+				const FIntPoint Neighbors[] = { FIntPoint(CornerX - 1, CornerY), FIntPoint(CornerX + 1, CornerY)
+					, FIntPoint(CornerX, CornerY - 1), FIntPoint(CornerX, CornerY + 1) };
+
+				for (const FIntPoint& Neighbor : Neighbors)
+				{
+					if (Neighbor.X < 0 || Neighbor.X >= CornersX || Neighbor.Y < 0 || Neighbor.Y >= CornersY)
+					{
+						continue;
+					}
+
+					const int32 NeighborIndex = Neighbor.Y * CornersX + Neighbor.X;
+					if (CornerZ[NeighborIndex] == UnknownZ)
+					{
+						CornerZ[NeighborIndex] = CornerZ[CornerIndex];
+						SolvedCorners.Add(NeighborIndex);
+					}
+				}
+			}
+		}
+
+		{
+			QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_TileStateGrid_AddQuads);
+
+			// One mesh per state, so the overlay costs three draws however many cells it covers. Cells of the
+			// same state share the corner vertices they have in common.
+			static constexpr int32 ColorIndexBuilt = 0;
+			static constexpr int32 ColorIndexFrontier = 1;
+			static constexpr int32 ColorIndexNotBuilt = 2;
+			static constexpr int32 NumStateGridColors = 3;
+			static constexpr int32 NumQuadCorners = 4;
+
+			FColor StateGridColors[NumStateGridColors];
+			StateGridColors[ColorIndexBuilt] = StateGridColorBuilt;
+			StateGridColors[ColorIndexFrontier] = StateGridColorFrontier;
+			StateGridColors[ColorIndexNotBuilt] = StateGridColorNotBuilt;
+
+			// Clears the navmesh polys drawn at NavMeshDrawOffset, and the ground rising between the corners a
+			// quad spans - a tile wide enough to hide a hill inside it needs this raised.
+			const FVector::FReal DrawOffsetZ = NavMeshDrawOffset.Z + GNavMeshTileStateGridHeightOffset;
+
+			const TSet<FIntPoint>& Frontier = NavMesh->GetCoverageFrontier();
+
+			FNavMeshSceneProxyData::FDebugMeshData StateMeshes[NumStateGridColors];
+			TArray<int32> StateCornerVertices[NumStateGridColors];
+			for (int32 ColorIndex = 0; ColorIndex < NumStateGridColors; ++ColorIndex)
+			{
+				StateCornerVertices[ColorIndex].Init(INDEX_NONE, NumCorners);
+			}
+
+			for (int32 CellY = 0; CellY < CellsY; ++CellY)
+			{
+				for (int32 CellX = 0; CellX < CellsX; ++CellX)
+				{
+					const ENavMeshTileBuildState State = CellStates[CellY * CellsX + CellX];
+					if (State != ENavMeshTileBuildState::Built && State != ENavMeshTileBuildState::NotBuilt)
+					{
+						continue;
+					}
+
+					const FIntPoint Coord(ScanMin.X + CellX, ScanMin.Y + CellY);
+					const int32 ColorIndex = (State == ENavMeshTileBuildState::Built)
+						? ColorIndexBuilt
+						: (Frontier.Contains(Coord) ? ColorIndexFrontier : ColorIndexNotBuilt);
+					FNavMeshSceneProxyData::FDebugMeshData& MeshData = StateMeshes[ColorIndex];
+					TArray<int32>& CornerVertices = StateCornerVertices[ColorIndex];
+
+					const FIntPoint QuadCorners[NumQuadCorners] = { FIntPoint(CellX, CellY), FIntPoint(CellX + 1, CellY)
+						, FIntPoint(CellX + 1, CellY + 1), FIntPoint(CellX, CellY + 1) };
+					int32 QuadVertices[NumQuadCorners];
+
+					for (int32 QuadCornerIndex = 0; QuadCornerIndex < NumQuadCorners; ++QuadCornerIndex)
+					{
+						const FIntPoint& Corner = QuadCorners[QuadCornerIndex];
+						const int32 CornerIndex = Corner.Y * CornersX + Corner.X;
+						if (CornerVertices[CornerIndex] == INDEX_NONE)
+						{
+							CornerVertices[CornerIndex] = MeshData.Vertices.Num();
+							const FVector Position(CornerWorldX[Corner.X], CornerWorldY[Corner.Y], CornerZ[CornerIndex] + DrawOffsetZ);
+							AddVertex(MeshData, Position, StateGridColors[ColorIndex]);
+						}
+
+						QuadVertices[QuadCornerIndex] = CornerVertices[CornerIndex];
+					}
+
+					AddTriangleIndices(MeshData, QuadVertices[0], QuadVertices[1], QuadVertices[2]);
+					AddTriangleIndices(MeshData, QuadVertices[0], QuadVertices[2], QuadVertices[3]);
+				}
+			}
+
+			for (int32 ColorIndex = 0; ColorIndex < NumStateGridColors; ++ColorIndex)
+			{
+				if (StateMeshes[ColorIndex].Indices.Num() > 0)
+				{
+					StateMeshes[ColorIndex].ClusterColor = StateGridColors[ColorIndex];
+					MeshBuilders.Add(MoveTemp(StateMeshes[ColorIndex]));
+				}
+			}
+		}
+	}
+#endif // WITH_NAVMESH_TILE_STATE_GRID_DEBUG_DRAW
+
 	void AddCluster(TArray<FNavMeshSceneProxyData::FDebugMeshData>& MeshBuilders, const TArray<int32>& MeshIndices, const TArray<FVector>& MeshVerts, const FColor Color, const FVector DrawOffset)
 	{
 		if (MeshIndices.Num() == 0)
@@ -322,13 +883,13 @@ namespace FNavMeshRenderingHelpers
 void FNavMeshSceneProxyData::Reset()
 {
 	MeshBuilders.Reset();
+	bTileStateGridHeightsPending = false;
 	ThickLineItems.Reset();
 	TileEdgeLines.Reset();
 	NavMeshEdgeLines.Reset();
 	NavLinkLines.Reset();
 	ClusterLinkLines.Reset();
 	AuxLines.Reset();
-	TileStateGridLines.Reset();
 	AuxPoints.Reset();
 	AuxBoxes.Reset();
 	DebugLabels.Reset();
@@ -375,8 +936,8 @@ void FNavMeshSceneProxyData::Serialize(FArchive& Ar)
 		Ar << MeshBuilder.ClusterColor;
 	}
 
-	TArray<FDebugRenderSceneProxy::FDebugLine>* LineArraysToSerialize[] = 
-		{ &ThickLineItems, &TileEdgeLines, &NavMeshEdgeLines, &NavLinkLines, &ClusterLinkLines, &AuxLines, &TileStateGridLines };
+	TArray<FDebugRenderSceneProxy::FDebugLine>* LineArraysToSerialize[] =
+		{ &ThickLineItems, &TileEdgeLines, &NavMeshEdgeLines, &NavLinkLines, &ClusterLinkLines, &AuxLines };
 
 	for (int32 ArrIdx = 0; ArrIdx < UE_ARRAY_COUNT(LineArraysToSerialize); ArrIdx++)
 	{
@@ -493,7 +1054,6 @@ uint32 FNavMeshSceneProxyData::GetAllocatedSize() const
 		NavLinkLines.GetAllocatedSize() +
 		ClusterLinkLines.GetAllocatedSize() +
 		AuxLines.GetAllocatedSize() +
-		TileStateGridLines.GetAllocatedSize() +
 		AuxPoints.GetAllocatedSize() +
 		AuxBoxes.GetAllocatedSize() +
 		DebugLabels.GetAllocatedSize() +
@@ -815,7 +1375,6 @@ void FNavMeshSceneProxyData::GatherData(const ARecastNavMesh* NavMesh, int32 InN
 			}
 		}
 
-		const bool bGatherTileStateGrid = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::TileStateGrid);
 		const bool bGatherTileLabels = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::TileLabels);
 		const bool bGatherTileBounds = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::TileBounds);
 		const bool bGatherTileResolutions = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::TileResolutions);
@@ -1054,198 +1613,12 @@ void FNavMeshSceneProxyData::GatherData(const ARecastNavMesh* NavMesh, int32 InN
 			}
 		}
 
-		if (bGatherTileStateGrid && NavMesh->bEnableProgressiveBuild)
+#if WITH_NAVMESH_TILE_STATE_GRID_DEBUG_DRAW
+		if (FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::TileStateGrid) && NavMesh->bEnableProgressiveBuild)
 		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_TileStateGrid);
-
-			static constexpr FColor StateGridColorBuilt(0, 200, 0, 255);
-			static constexpr FColor StateGridColorFrontier(220, 200, 0, 255);
-			static constexpr FColor StateGridColorNotBuilt(200, 0, 0, 255);
-			static constexpr float StateGridLineThickness = 5.f;
-			static constexpr FVector::FReal StateGridInsideOffset = 15.;
-
-			const FNavMeshTileGridExtent& GridExtent = NavMesh->GetTileGridExtent();
-			const TSet<FIntPoint>& Frontier = NavMesh->GetCoverageFrontier();
-
-			// Scan window (exclusive max), capped per axis so a large world doesn't add millions of debug lines the
-			// render path would just cull. Walk coords (not tile refs) so NotBuilt/frontier tiles stay visible.
-			int32 ScanMinX = GridExtent.Origin.X;
-			int32 ScanMinY = GridExtent.Origin.Y;
-			int32 ScanMaxX = GridExtent.Origin.X + GridExtent.Width;
-			int32 ScanMaxY = GridExtent.Origin.Y + GridExtent.Height;
-
-			if (TileSet.Num() > 0)
-			{
-				int32 WindowMinX = MAX_int32, WindowMinY = MAX_int32;
-				int32 WindowMaxX = MIN_int32, WindowMaxY = MIN_int32;
-				for (const FNavTileRef TileRef : TileSet)
-				{
-					int32 TileX, TileY, Layer;
-					if (NavMesh->GetNavMeshTileXY(TileRef, TileX, TileY, Layer))
-					{
-						WindowMinX = FMath::Min(WindowMinX, TileX);
-						WindowMinY = FMath::Min(WindowMinY, TileY);
-						WindowMaxX = FMath::Max(WindowMaxX, TileX);
-						WindowMaxY = FMath::Max(WindowMaxY, TileY);
-					}
-				}
-
-				// Pad by 1 so the frontier ring (NotBuilt tiles bordering built ones) stays visible.
-				if (WindowMinX <= WindowMaxX)
-				{
-					ScanMinX = FMath::Max(ScanMinX, WindowMinX - 1);
-					ScanMinY = FMath::Max(ScanMinY, WindowMinY - 1);
-					ScanMaxX = FMath::Min(ScanMaxX, WindowMaxX + 2);
-					ScanMaxY = FMath::Min(ScanMaxY, WindowMaxY + 2);
-
-					// Cap the windowed scan span so a large debugger window can't spike frame time on this coord walk.
-					static constexpr int32 MaxWindowedStateGridScanPerAxis = 256;
-					ScanMaxX = FMath::Min(ScanMaxX, ScanMinX + MaxWindowedStateGridScanPerAxis);
-					ScanMaxY = FMath::Min(ScanMaxY, ScanMinY + MaxWindowedStateGridScanPerAxis);
-				}
-				else
-				{
-					// TileSet was provided but produced no resolvable window (e.g. navmesh momentarily
-					// invalid). Skip this frame rather than falling back to a full-grid coord scan.
-					ScanMaxX = ScanMinX;
-					ScanMaxY = ScanMinY;
-				}
-			}
-			else
-			{
-				// Editor path (no TileSet): center the capped window on last frame's first rendered view, so the grid
-				// tracks roughly where the camera is looking. Fall back to the grid center when no view was rendered yet.
-				FIntPoint Center(GridExtent.Origin.X + GridExtent.Width / 2, GridExtent.Origin.Y + GridExtent.Height / 2);
-				if (const UWorld* World = NavMesh->GetWorld())
-				{
-					int32 TileX, TileY;
-					if (World->ViewLocationsRenderedLastFrame.Num() > 0 &&
-						NavMesh->GetNavMeshTileXY(World->ViewLocationsRenderedLastFrame[0], TileX, TileY))
-					{
-						Center = FIntPoint(TileX, TileY);
-					}
-				}
-
-				// Cap the camera-centered editor scan span so this always-on overlay can't spike frame time.
-				static constexpr int32 MaxEditorStateGridScanPerAxis = 64;
-				const int32 HalfSpan = MaxEditorStateGridScanPerAxis / 2;
-				ScanMinX = FMath::Max(ScanMinX, Center.X - HalfSpan);
-				ScanMinY = FMath::Max(ScanMinY, Center.Y - HalfSpan);
-				ScanMaxX = FMath::Min(ScanMaxX, Center.X + HalfSpan + 1);
-				ScanMaxY = FMath::Min(ScanMaxY, Center.Y + HalfSpan + 1);
-			}
-
-			// Camera can sit outside the grid extent (or the grid can be momentarily empty), inverting the window.
-			// Clamp so spans stay non-negative before reserving and scanning.
-			ScanMaxX = FMath::Max(ScanMaxX, ScanMinX);
-			ScanMaxY = FMath::Max(ScanMaxY, ScanMinY);
-
-			TArray<FNavTileRef> TileRefs;
-
-			// Z fallback for geometry-less tiles: seed once from the first Built tile with valid bounds so they
-			// never render at the navmesh-origin height. One representative plane is good enough for a coverage view.
-			FVector::FReal FallbackDrawZ = NavMeshDrawOffset.Z;
-
-			{
-				QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_TileStateGrid_FindSeed);
-
-				for (int32 Y = ScanMinY; Y < ScanMaxY; ++Y)
-				{
-					bool bSeedFound = false;
-					for (int32 X = ScanMinX; X < ScanMaxX; ++X)
-					{
-						if (NavMesh->GetTileBuildState(FIntPoint(X, Y)) != ENavMeshTileBuildState::Built)
-						{
-							continue;
-						}
-
-						TileRefs.Reset();
-						NavMesh->GetNavMeshTilesAt(X, Y, TileRefs);
-						if (TileRefs.Num() > 0)
-						{
-							const FBox SeedBox = NavMesh->GetNavMeshTileBounds(TileRefs[0]);
-							if (SeedBox.IsValid)
-							{
-								FallbackDrawZ = SeedBox.GetCenter().Z + NavMeshDrawOffset.Z;
-								bSeedFound = true;
-								break;
-							}
-						}
-					}
-
-					if (bSeedFound)
-					{
-						break;
-					}
-				}
-			}
-
-			{
-				QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_TileStateGrid_AddLines);
-
-				TileStateGridLines.Reserve(4 * (ScanMaxY - ScanMinY) * (ScanMaxX - ScanMinX));
-
-				for (int32 Y = ScanMinY; Y < ScanMaxY; ++Y)
-				{
-					for (int32 X = ScanMinX; X < ScanMaxX; ++X)
-					{
-						const FIntPoint Coord(X, Y);
-						const ENavMeshTileBuildState State = NavMesh->GetTileBuildState(Coord);
-
-						if (State != ENavMeshTileBuildState::Built && State != ENavMeshTileBuildState::NotBuilt)
-						{
-							continue;
-						}
-
-						const FColor LineColor = (State == ENavMeshTileBuildState::Built)
-							? StateGridColorBuilt
-							: (Frontier.Contains(Coord) ? StateGridColorFrontier : StateGridColorNotBuilt);
-
-						FBox TileBox(ForceInit);
-						FVector::FReal DrawZ = FallbackDrawZ;
-
-						if (State == ENavMeshTileBuildState::Built)
-						{
-							TileRefs.Reset();
-							NavMesh->GetNavMeshTilesAt(Coord.X, Coord.Y, TileRefs);
-							if (TileRefs.Num() > 0)
-							{
-								TileBox = NavMesh->GetNavMeshTileBounds(TileRefs[0]);
-							}
-							if (TileBox.IsValid)
-							{
-								DrawZ = TileBox.GetCenter().Z + NavMeshDrawOffset.Z;
-							}
-							else
-							{
-								TileBox = NavMesh->GetNavMeshTileBoundsFromCoord(Coord);
-								DrawZ = FallbackDrawZ;
-							}
-						}
-						else
-						{
-							TileBox = NavMesh->GetNavMeshTileBoundsFromCoord(Coord);
-							DrawZ = FallbackDrawZ;
-						}
-
-						if (!TileBox.IsValid)
-						{
-							continue;
-						}
-
-						const FVector LowerLeft (TileBox.Min.X + StateGridInsideOffset, TileBox.Min.Y + StateGridInsideOffset, DrawZ);
-						const FVector UpperRight(TileBox.Max.X - StateGridInsideOffset, TileBox.Max.Y - StateGridInsideOffset, DrawZ);
-						const FVector UpperLeft (LowerLeft.X,  UpperRight.Y, DrawZ);
-						const FVector LowerRight(UpperRight.X, LowerLeft.Y,  DrawZ);
-
-						TileStateGridLines.Add(FDebugRenderSceneProxy::FDebugLine(LowerLeft,  UpperLeft,  LineColor, StateGridLineThickness));
-						TileStateGridLines.Add(FDebugRenderSceneProxy::FDebugLine(UpperLeft,  UpperRight, LineColor, StateGridLineThickness));
-						TileStateGridLines.Add(FDebugRenderSceneProxy::FDebugLine(UpperRight, LowerRight, LineColor, StateGridLineThickness));
-						TileStateGridLines.Add(FDebugRenderSceneProxy::FDebugLine(LowerRight, LowerLeft,  LineColor, StateGridLineThickness));
-					}
-				}
-			}
+			FNavMeshRenderingHelpers::GatherTileStateGrid(NavMesh, TileSet, NavMeshDrawOffset, MeshBuilders, OUT bTileStateGridHeightsPending);
 		}
+#endif // WITH_NAVMESH_TILE_STATE_GRID_DEBUG_DRAW
 
 #if RECAST_INTERNAL_DEBUG_DATA
 		{
@@ -1878,35 +2251,6 @@ void FNavMeshSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView*>&
 					}
 				}
 			}
-
-			// TileStateGrid lines: same frustum check as other nav lines, but 10x the draw radius.
-			const FVector::FReal TileStateGridDrawDistSq = FMath::Square(10.) * ARecastNavMesh::GetDrawDistanceSq();
-			Num = ProxyData.TileStateGridLines.Num();
-			PDI->AddReserveLines(SDPG_World, Num, false, false);
-			const FVector ViewOrigin = View->ViewMatrices.GetViewOrigin();
-			for (int32 Index = 0; Index < Num; ++Index)
-			{
-				const FDebugRenderSceneProxy::FDebugLine& Line = ProxyData.TileStateGridLines[Index];
-				if (FVector::DistSquaredXY(Line.Start, ViewOrigin) > TileStateGridDrawDistSq ||
-					FVector::DistSquaredXY(Line.End,   ViewOrigin) > TileStateGridDrawDistSq)
-				{
-					continue;
-				}
-				bool bInFrustum = true;
-				for (int32 PlaneIdx = 0; PlaneIdx < View->ViewFrustum.Planes.Num(); ++PlaneIdx)
-				{
-					const FPlane& Plane = View->ViewFrustum.Planes[PlaneIdx];
-					if (Plane.PlaneDot(Line.Start) > 0.f && Plane.PlaneDot(Line.End) > 0.f)
-					{
-						bInFrustum = false;
-						break;
-					}
-				}
-				if (bInFrustum)
-				{
-					PDI->DrawLine(Line.Start, Line.End, Line.Color, SDPG_World, Line.Thickness, 0, true);
-				}
-			}
 		}
 	}
 }
@@ -2018,6 +2362,7 @@ UNavMeshRenderingComponent::UNavMeshRenderingComponent(const FObjectInitializer&
 	bSelectable = false;
 	bCollectNavigationData = false;
 	bForceUpdate = false;
+	bTileStateGridHeightsPending = false;
 }
 
 bool UNavMeshRenderingComponent::IsNavigationShowFlagSet(const UWorld* World)
@@ -2065,6 +2410,11 @@ void UNavMeshRenderingComponent::TimerFunction()
 	{
 		bForceUpdate = false;
 		bCollectNavigationData = bShowNavigation;
+		MarkRenderStateDirty();
+	}
+	else if (bShowNavigation && bTileStateGridHeightsPending)
+	{
+		// The last gather stopped at its ground-sample budget; this picks the rest up a batch at a time.
 		MarkRenderStateDirty();
 	}
 }
@@ -2121,6 +2471,10 @@ FDebugRenderSceneProxy* UNavMeshRenderingComponent::CreateDebugSceneProxy()
 
 	bCollectNavigationData = bShowNavigation;
 
+	// Only the gather below knows whether ground samples are still owed. Clearing it here rather than in that
+	// branch keeps a proxy build that skips the gather from leaving TimerFunction asking for another one forever.
+	bTileStateGridHeightsPending = false;
+
 	if (bCollectNavigationData && IsVisible())
 	{
 		const ARecastNavMesh* NavMesh = Cast<ARecastNavMesh>(GetOwner());
@@ -2128,6 +2482,7 @@ FDebugRenderSceneProxy* UNavMeshRenderingComponent::CreateDebugSceneProxy()
 		{
 			FNavMeshSceneProxyData ProxyData;
 			GatherData(*NavMesh, ProxyData);
+			bTileStateGridHeightsPending = ProxyData.bTileStateGridHeightsPending;
 
 			NavMeshSceneProxy = new FNavMeshSceneProxy(this, &ProxyData);
 			NavMeshDebugDrawDelegateManager.SetupFromProxy(NavMeshSceneProxy);
@@ -2153,6 +2508,23 @@ FBoxSphereBounds UNavMeshRenderingComponent::CalcBounds(const FTransform& LocalT
 	if (NavMesh)
 	{
 		BoundingBox = NavMesh->GetNavMeshBounds();
+
+#if WITH_NAVMESH_TILE_STATE_GRID_DEBUG_DRAW
+		// GetNavMeshBounds only covers built tiles, and the tile state grid draws where nothing is built yet -
+		// on a navmesh with no tiles at all it would otherwise have no bounds to be drawn against.
+		if (NavMesh->bDrawTileStateGrid && NavMesh->bEnableProgressiveBuild)
+		{
+			if (const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld()))
+			{
+				const FBox NavigableBounds = NavSys->GetNavigableWorldBounds();
+				if (NavigableBounds.IsValid)
+				{
+					BoundingBox += NavigableBounds;
+				}
+			}
+		}
+#endif // WITH_NAVMESH_TILE_STATE_GRID_DEBUG_DRAW
+
 		if (NavMesh->bDrawOctree)
 		{
 			const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
