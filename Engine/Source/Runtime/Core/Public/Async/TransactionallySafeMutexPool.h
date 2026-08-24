@@ -10,10 +10,10 @@
 namespace UE::Private::TransactionallySafeMutexPool
 {
 
-// The size of an object in the allocator pool is 16 bytes. This value is chosen to match
+// The size of an object in the allocator pool is 24 bytes. This value is chosen to match
 // `sizeof(FTransactionallySafeRecursiveMutex::FState)`. The other transactionally-safe
-// mutexes have state objects which also fit into 16 bytes or less.
-constexpr size_t PooledObjectSize = 16;
+// mutexes have state objects which also fit into 24 bytes or less.
+constexpr size_t PooledObjectSize = 24;
 
 /** Takes `PooledObjectSize` raw bytes from our mutex pool. */
 UE_API void* Allocate();

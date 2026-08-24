@@ -9,6 +9,7 @@
 #include "Async/TransactionallySafeSharedMutex.h"
 #include "Async/TransactionallySafeSharedRecursiveMutex.h"
 #include "Async/TransactionallySafeMutexPool.h"
+#include "Tests/EnsureScope.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -1667,6 +1668,201 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 
 	REQUIRE(NumLocksUsed == GetNumTransactionallySafeMutexPoolsUsed());
 }
+
+#if !UE_BUILD_SHIPPING
+// Each mutex keeps its state in a pooled fixed-size block. A state object that outgrows
+// TransactionallySafeMutexPool::PooledObjectSize still works, but silently falls back to a heap
+// allocation for every mutex in the engine, so the fit is worth pinning down.
+TEMPLATE_TEST_CASE("MutexTests.StateComesFromThePool", "",
+	UE::FTransactionallySafeMutex,
+	UE::FTransactionallySafeRecursiveMutex,
+	UE::FTransactionallySafeSharedMutex,
+	UE::FTransactionallySafeSharedRecursiveMutex)
+{
+	const int NumUsedBefore = UE::Private::TransactionallySafeMutexPool::GetNumUsed();
+	{
+		TestType Mutex;
+		REQUIRE(UE::Private::TransactionallySafeMutexPool::GetNumUsed() == NumUsedBefore + 1);
+	}
+	REQUIRE(UE::Private::TransactionallySafeMutexPool::GetNumUsed() == NumUsedBefore);
+}
+#endif // !UE_BUILD_SHIPPING
+
+#if DO_ENSURE
+// TTransactionallySafeMutex does not support an unbalanced number of Lock() / Unlock() calls within
+// a transaction nest: the underlying lock is taken on the first Lock() and released when the nest
+// ends, so a caller whose locking does not balance is left holding a lock that has gone, or expecting
+// one that was never taken. Each subtest below drives one of those mistakes and requires that it is
+// reported rather than passing silently.
+//
+// An Unlock() with nothing to unlock is reported where it happens. A Lock() that is never released
+// is reported later - when the mutex is next used outside a transaction, or when its state is
+// destroyed - never at the end of the nest, so that a mutex locked and then abandoned inside a
+// transaction stays silent (see "Locked Mutex In Destructed Object").
+//
+// FEnsureScope both counts the ensures and keeps them from reaching FDebug::GetNumEnsureFailures(),
+// which the test program's exit code is derived from.
+TEMPLATE_TEST_CASE("MutexTests.UnbalancedLockingIsDiagnosed", "",
+	UE::FTransactionallySafeRecursiveMutex,
+	UE::FTransactionallySafeSharedMutex,
+	UE::FTransactionallySafeSharedRecursiveMutex)
+{
+	using MutexType = TestType;
+
+	// A retry would re-run the body against the state the first attempt left behind.
+	AUTORTFM_SCOPED_DISABLE_RETRY();
+
+	FEnsureScope EnsureScope;
+
+	SECTION("Unlock Without Lock")
+	{
+		{
+			MutexType Mutex;
+			AutoRTFM::Testing::Commit([&]
+			{
+				Mutex.Unlock();
+			});
+		}
+		REQUIRE(EnsureScope.GetCount() > 0);
+	}
+
+	SECTION("One Unlock Too Many")
+	{
+		{
+			MutexType Mutex;
+			AutoRTFM::Testing::Commit([&]
+			{
+				Mutex.Lock();
+				Mutex.Unlock();
+				Mutex.Unlock();
+			});
+		}
+		REQUIRE(EnsureScope.GetCount() > 0);
+	}
+
+	SECTION("One Unlock Too Many After TryLock")
+	{
+		{
+			MutexType Mutex;
+			AutoRTFM::Testing::Commit([&]
+			{
+				REQUIRE(Mutex.TryLock());
+				Mutex.Unlock();
+				Mutex.Unlock();
+			});
+		}
+		REQUIRE(EnsureScope.GetCount() > 0);
+	}
+
+	SECTION("Lock Without Unlock")
+	{
+		{
+			MutexType Mutex;
+			AutoRTFM::Testing::Commit([&]
+			{
+				Mutex.Lock();
+			});
+		}
+		REQUIRE(EnsureScope.GetCount() > 0);
+	}
+
+	SECTION("TryLock Without Unlock")
+	{
+		{
+			MutexType Mutex;
+			AutoRTFM::Testing::Commit([&]
+			{
+				REQUIRE(Mutex.TryLock());
+			});
+		}
+		REQUIRE(EnsureScope.GetCount() > 0);
+	}
+
+	SECTION("Recursive Lock Without Matching Unlock")
+	{
+		{
+			MutexType Mutex;
+			AutoRTFM::Testing::Commit([&]
+			{
+				Mutex.Lock();
+				Mutex.Lock();
+				Mutex.Unlock();
+			});
+		}
+		REQUIRE(EnsureScope.GetCount() > 0);
+	}
+
+	SECTION("Locked Within, Then Used Outside")
+	{
+		{
+			MutexType Mutex;
+			AutoRTFM::Testing::Commit([&]
+			{
+				Mutex.Lock();
+			});
+
+			// The commit released the underlying lock, so these two balance against each other.
+			Mutex.Lock();
+			Mutex.Unlock();
+		}
+		REQUIRE(EnsureScope.GetCount() > 0);
+	}
+
+	// The remaining subtests are balanced, and must stay silent.
+
+	SECTION("Balanced Recursive Locking")
+	{
+		{
+			MutexType Mutex;
+			AutoRTFM::Testing::Commit([&]
+			{
+				Mutex.Lock();
+				Mutex.Lock();
+				Mutex.Unlock();
+				Mutex.Unlock();
+			});
+		}
+		REQUIRE(EnsureScope.GetCount() == 0);
+	}
+
+	SECTION("Nested Transaction Aborts While Holding The Lock")
+	{
+		// The lock count is maintained in the closed precisely so that the inner Lock() is rolled
+		// back by the abort. Were it tracked in the open, the outer transaction would reach its
+		// commit one lock up and report an imbalance that the caller never wrote.
+		{
+			MutexType Mutex;
+			AutoRTFM::Testing::Commit([&]
+			{
+				Mutex.Lock();
+
+				AutoRTFM::Testing::Abort([&]
+				{
+					Mutex.Lock();
+					AutoRTFM::AbortTransaction();
+				});
+
+				Mutex.Unlock();
+			});
+		}
+		REQUIRE(EnsureScope.GetCount() == 0);
+	}
+
+	SECTION("Aborted Transaction Never Unlocks")
+	{
+		// An abort discards the whole nest, including the Lock() that has no Unlock().
+		{
+			MutexType Mutex;
+			AutoRTFM::Testing::Abort([&]
+			{
+				Mutex.Lock();
+				AutoRTFM::AbortTransaction();
+			});
+		}
+		REQUIRE(EnsureScope.GetCount() == 0);
+	}
+}
+#endif // DO_ENSURE
 
 TEMPLATE_TEST_CASE("MutexTests.Benchmarks", "", 
 	UE::FTransactionallySafeMutex,

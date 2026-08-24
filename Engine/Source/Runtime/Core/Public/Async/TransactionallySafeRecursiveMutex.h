@@ -55,18 +55,23 @@ concept CAllowsIsLockShared = requires(MutexType& M)
 //   - Take the lock like before. Simple!
 //   - Free the lock like before too.
 // - In the closed (transactional):
-//   - During locking we query `TransactionalLockCount`:
-//     - 0 means we haven't taken the lock within our transaction nest and need to acquire the lock.
+//   - During locking we query `bTransactionallyLocked`:
+//     - False means we haven't taken the lock within our transaction nest and need to acquire the
+//       lock, registering the on-abort and on-commit handlers that will release it.
 //     - Otherwise we already have the lock (and are preventing non-transactional code seeing any
-//       modifications we've made while holding the lock), so just bump `TransactionalLockCount`.
-//     - We also register an on-abort handler to release the lock should we abort (but we need to
-//       query `TransactionalLockCount` even there because we could be aborting an inner transaction
-//       and the parent transaction still wants to have the lock held!).
-//   - During unlocking we defer doing the unlock until the transaction commits.
+//       modifications we've made while holding the lock), so there is nothing to do.
+//   - During unlocking we do nothing: those handlers release the lock when the nest ends.
+//   - Registering the handlers once per nest, rather than once per Lock()/Unlock() call, is what
+//     makes repeatedly locking and unlocking the same mutex inside a transaction cheap.
+//   - In an open region, or inside an on-commit / on-abort handler, we lock and unlock immediately
+//     (tracked by `DirectLockDepth`). An abort does not release these, so the caller owns the unlock.
 //
 // Thus with this approach we will hold this lock for the *entirety* of the transactional nest should
 // we take the lock during the transaction, thus preventing non-transactional code from seeing any
 // modifications we should make.
+//
+// Unbalanced Lock()/Unlock() that crosses the transaction boundary (e.g. lock-within/unlock-outside,
+// or lock-outside/unlock-within) and mixed open/closed locking are NOT supported.
 //
 // If the underlying LockType supports shared locking, shared locks are pessimised to exclusive locks
 // within a transaction. Note: it should potentially be possible to have shared locks work correctly,
@@ -117,7 +122,7 @@ struct TTransactionallySafeMutex
 		else
 		{
 			State->Mutex.LockShared(std::forward<ArgsType>(Args)...);
-			ensure(0 == State->TransactionalLockCount);
+			ensure(State->NoTransactionalLockHeld());
 		}
 	}
 
@@ -132,7 +137,7 @@ struct TTransactionallySafeMutex
 		}
 		else
 		{
-			ensure(0 == State->TransactionalLockCount);
+			ensure(State->NoTransactionalLockHeld());
 			State->Mutex.UnlockShared(std::forward<ArgsType>(Args)...);
 		}
 	}
@@ -146,7 +151,7 @@ struct TTransactionallySafeMutex
 		else
 		{
 			State->Mutex.Lock();
-			ensure(0 == State->TransactionalLockCount);
+			ensure(State->NoTransactionalLockHeld());
 		}
 	}
 
@@ -158,7 +163,7 @@ struct TTransactionallySafeMutex
 		}
 		else
 		{
-			ensure(0 == State->TransactionalLockCount);
+			ensure(State->NoTransactionalLockHeld());
 			State->Mutex.Unlock();
 		}
 	}
@@ -170,7 +175,7 @@ struct TTransactionallySafeMutex
 			return TryLockWithinTransaction();
 		}
 
-		checkSlow(0 == State->TransactionalLockCount);
+		checkSlow(State->NoTransactionalLockHeld());
 		return State->Mutex.TryLock();
 	}
 
@@ -183,7 +188,7 @@ struct TTransactionallySafeMutex
 			return TryLockWithinTransaction();
 		}
 
-		checkSlow(0 == State->TransactionalLockCount);
+		checkSlow(State->NoTransactionalLockHeld());
 		return State->Mutex.TryLockShared(std::forward<ArgsType>(Args)...);
 	}
 
@@ -224,100 +229,252 @@ private:
 
 	void LockWithinTransaction()
 	{
-		UE_AUTORTFM_OPEN
+		if (AutoRTFM::IsClosed())
 		{
-			State->LockTransactionalLock();
-		};
-
-		// We explicitly extend the lifetime of `State` here, in case `this` lives on the
-		// stack and ends up being overwritten before the on-abort is hit.
-		UE_AUTORTFM_ONABORT(State = FCaptureWithReference(this->State))
+			// Acquire the underlying lock (if not already held for this transaction nest) and hold it
+			// until the nest completes.
+			TransactionalAcquire();
+			State->PushTransactionalLock();
+		}
+		else
 		{
-			State->UnlockTransactionalLock();
-		};
+			// We are either in an open region of a transaction, or running inside a commit/abort
+			// handler. There is no transaction to defer the release to, so lock immediately.
+			State->LockDirect();
+		}
 	}
 
 	void UnlockWithinTransaction()
 	{
-		// We explicitly extend the lifetime of `State` here, in case `this` lives on the
-		// stack and ends up being overwritten before the on-commit is hit.
-		UE_AUTORTFM_ONCOMMIT(State = FCaptureWithReference(this->State))
+		if (AutoRTFM::IsClosed())
 		{
-			State->UnlockTransactionalLock();
-		};
+			// The release of the underlying lock is deferred to the on-commit / on-abort handlers
+			// registered when the lock was first taken in this transaction nest, so there is nothing
+			// to release here.
+			State->PopTransactionalLock();
+		}
+		else
+		{
+			State->UnlockDirect();
+		}
 	}
 
 	[[nodiscard]] bool TryLockWithinTransaction()
 	{
-		checkSlow(!AutoRTFM::IsIdle());
-
-		// The transactional system which can increment TransactionalLockCount
-		// is always single-threaded, thus this is safe to access without atomicity.
-		// For TryLock we should only lock when we have a 0 count as no one owns this lock
-		bool LockTaken = false;
-
-		if (State->TransactionalLockCount == 0)
+		if (AutoRTFM::IsClosed())
 		{
-			UE_AUTORTFM_OPEN
+			if (!TransactionalTryAcquire())
 			{
-				if (State->Mutex.TryLock())
-				{
-					LockTaken = true;
-					State->TransactionalLockCount = 1;
-				}
-			};
-
-			// Only setup the OnAbort if we *did* grab a lock; otherwise, we will not want to do
-			// anything with the count or lock.
-			if (LockTaken)
-			{
-				UE_AUTORTFM_ONABORT(State = FCaptureWithReference(this->State))
-				{
-					State->UnlockTransactionalLock();
-				};
+				return false;
 			}
+
+			State->PushTransactionalLock();
+			return true;
 		}
 
-		return LockTaken;
+		return State->TryLockDirect();
+	}
+
+	// Acquires the underlying lock for the duration of the current transaction nest. Assumes we are
+	// running in the closed.
+	void TransactionalAcquire()
+	{
+		// Cheap fast-path: if the underlying lock is already held for this transaction nest, there is
+		// nothing to do (this is just a read of an open-written flag).
+		if (State->bTransactionallyLocked)
+		{
+			return;
+		}
+
+		// First acquisition within this transaction nest. Take the underlying lock in the open (so the
+		// bookkeeping doesn't add to the transaction's instrumented write set), then register the
+		// handlers that release it when the nest completes.
+		UE_AUTORTFM_OPEN
+		{
+			State->MutexLock();
+			State->bTransactionallyLocked = true;
+		};
+
+		RegisterReleaseHandlers();
+	}
+
+	[[nodiscard]] bool TransactionalTryAcquire()
+	{
+		// For TryLock we only acquire the underlying lock when no one (including ourselves, within
+		// this transaction nest) currently holds it.
+		if (State->bTransactionallyLocked)
+		{
+			return false;
+		}
+
+		bool bAcquired = false;
+		UE_AUTORTFM_OPEN
+		{
+			if (!State->bTransactionallyLocked && State->Mutex.TryLock())
+			{
+				State->bTransactionallyLocked = true;
+				bAcquired = true;
+			}
+		};
+
+		if (bAcquired)
+		{
+			RegisterReleaseHandlers();
+		}
+
+		return bAcquired;
+	}
+
+	// Registers the single on-abort and on-commit handlers that release the underlying lock when the
+	// transaction nest completes. Assumes we are running in the closed.
+	void RegisterReleaseHandlers()
+	{
+		// We explicitly extend the lifetime of `State` here (via FCaptureWithReference), in case
+		// `this` lives on the stack and ends up being overwritten before the handler is hit.
+		//
+		// Both handlers clear `bTransactionallyLocked` before releasing the underlying lock, keeping
+		// that write covered by it. Releasing first leaves a window in which another thread holds the
+		// lock and reads the flag while this one is still writing it.
+		UE_AUTORTFM_ONABORT(State = FCaptureWithReference(this->State))
+		{
+			// The closed Lock() / Unlock() calls that maintain `TransactionalLockDepth` are rolled
+			// back with the transaction's other writes, so an abort has no balance left to check.
+			State->bTransactionallyLocked = false;
+			State->MutexUnlock();
+		};
+
+		UE_AUTORTFM_ONCOMMIT(State = FCaptureWithReference(this->State))
+		{
+			State->bTransactionallyLocked = false;
+			State->MutexUnlock();
+		};
 	}
 
 	struct FState final
 	{
+		// FState is sized to fit TransactionallySafeMutexPool::PooledObjectSize; a byte over and every
+		// mutex silently allocates from the heap instead.
 		LockType Mutex;
-		uint32 TransactionalLockCount = 0;
+		// Depth of immediate locks taken while running in an open region / commit / abort handler.
+		uint32 DirectLockDepth = 0;
+		// Closed Lock() calls in the current transaction nest not yet matched by an Unlock(), used
+		// only to diagnose unbalanced locking. Written in the closed so that an abort will restore
+		// its original state.
+		uint32 TransactionalLockDepth = 0;
+		// Tracks the number of FState owners. A state is owned by its mutex and by the handler
+		// captures registered for a transaction nest, so single digits is the working range.
 		uint32 RefCount = 1;
+		// True if the underlying lock has been taken for the duration of a transaction nest.
+		bool bTransactionallyLocked = false;
 
 		FState() = default;
 
 		AUTORTFM_DISABLE ~FState()
 		{
 			checkSlow(RefCount == 0);
-			ensure(0 == TransactionalLockCount);
+			ensure(!bTransactionallyLocked);
+			ensure(0 == DirectLockDepth);
+			if (TransactionalLockDepth > 0)
+			{
+				ReportUnbalancedLockAtDestruction();
+			}
 		}
 
 		UE_NONCOPYABLE(FState)
 
-		AUTORTFM_DISABLE void LockTransactionalLock()
+		AUTORTFM_OPEN void MutexLock()
 		{
-			// The transactional system which can increment TransactionalLockCount
-			// is always single-threaded, thus this is safe to check without atomicity.
-			if (0 == TransactionalLockCount)
+			Mutex.Lock();
+		}
+
+		AUTORTFM_OPEN bool MutexTryLock()
+		{
+			return Mutex.TryLock();
+		}
+
+		AUTORTFM_OPEN void MutexUnlock()
+		{
+			Mutex.Unlock();
+		}
+
+		// Records a Lock() taken in the closed. Deliberately instrumented rather than open: the count
+		// is written transactionally so that an abort rolls it back along with everything else the
+		// transaction did, which is what keeps a nested abort from stranding a count behind.
+		AUTORTFM_ENABLE void PushTransactionalLock()
+		{
+#if DO_ENSURE
+			TransactionalLockDepth += 1;
+#endif
+		}
+
+		// Records an Unlock() taken in the closed, reporting one that has no matching Lock() within
+		// this transaction nest.
+		AUTORTFM_ENABLE void PopTransactionalLock()
+		{
+#if DO_ENSURE
+			if (TransactionalLockDepth > 0)
+			{
+				TransactionalLockDepth -= 1;
+			}
+			else
+			{
+				ReportUnbalancedUnlock();
+			}
+#endif
+		}
+
+		// A Lock() left outstanding is caught the same way the count it replaces was: by the checks
+		// on the non-transactional paths below, when the mutex is next used outside a transaction,
+		// and by ~FState. Deliberately not checked when the nest ends, or a mutex locked and then
+		// abandoned within a transaction would report at every commit.
+		[[nodiscard]] AUTORTFM_OPEN bool NoTransactionalLockHeld() const
+		{
+			return !bTransactionallyLocked && 0 == TransactionalLockDepth;
+		}
+
+		AUTORTFM_OPEN void ReportUnbalancedUnlock()
+		{
+			ensureAlwaysMsgf(false, TEXT("Unlock() within a transaction has no matching Lock(). ")
+				TEXT("Lock() and Unlock() must be balanced within a transaction nest."));
+		}
+
+		AUTORTFM_OPEN void ReportUnbalancedLockAtDestruction()
+		{
+			ensureAlwaysMsgf(false, TEXT("Mutex destroyed with %u Lock() call(s) taken within a ")
+				TEXT("transaction and never unlocked."), TransactionalLockDepth);
+		}
+
+		// Immediate, depth-tracked lock used when running in an open region of a transaction, or
+		// inside a commit/abort handler. Only touches the underlying lock when it is not already held
+		// (by a transaction nest via `bTransactionallyLocked`, or by an outer direct lock).
+		AUTORTFM_OPEN void LockDirect()
+		{
+			if (DirectLockDepth == 0 && !bTransactionallyLocked)
 			{
 				Mutex.Lock();
 			}
-
-			TransactionalLockCount += 1;
+			DirectLockDepth += 1;
 		}
 
-		AUTORTFM_DISABLE void UnlockTransactionalLock()
+		AUTORTFM_OPEN void UnlockDirect()
 		{
-			ensure(TransactionalLockCount > 0);
-
-			TransactionalLockCount -= 1;
-			if (TransactionalLockCount == 0)
+			check(DirectLockDepth > 0);
+			DirectLockDepth -= 1;
+			if (DirectLockDepth == 0 && !bTransactionallyLocked)
 			{
 				Mutex.Unlock();
 			}
+		}
+
+		AUTORTFM_OPEN bool TryLockDirect()
+		{
+			bool bAcquiredLock = false;
+			if (DirectLockDepth == 0 && !bTransactionallyLocked)
+			{
+				bAcquiredLock = Mutex.TryLock();
+				DirectLockDepth += bAcquiredLock;
+			}
+			return bAcquiredLock;
 		}
 
 		AUTORTFM_ENABLE void Acquire()
