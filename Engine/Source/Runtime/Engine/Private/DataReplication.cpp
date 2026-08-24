@@ -1566,13 +1566,10 @@ bool FObjectReplicator::MoveMappedObjectToUnmapped(const FNetworkGUID& GUID)
 	FNetSerializeCB NetSerializeCB(Connection->Driver);
 	FNetDeltaSerializeInfo Parms;
 	Parms.Connection = Connection;
-	if (Connection)
+	UNetDriver* ConnectionDriver = Connection->GetDriver();
+	if (ConnectionDriver && ConnectionDriver->GetWorld())
 	{
-		UNetDriver* ConnectionDriver = Connection->GetDriver();
-		if (ConnectionDriver && ConnectionDriver->GetWorld())
-		{
-			Parms.bCallFastArrayClientCallbacks = ConnectionDriver->GetWorld()->IsActorTickAndUserCallbacksEnabled();
-		}
+		Parms.bCallFastArrayClientCallbacks = ConnectionDriver->GetWorld()->IsActorTickAndUserCallbacksEnabled();
 	}
 	Parms.bInternalAck = Connection->IsInternalAck();
 	Parms.Map = Connection->PackageMap;
@@ -2490,13 +2487,10 @@ void FObjectReplicator::UpdateUnmappedObjects(bool & bOutHasMoreUnmapped)
 	FNetDeltaSerializeInfo Parms;
 	Parms.Object = Object;
 	Parms.Connection = Connection;
-	if (Connection)
+	UNetDriver* ConnectionDriver = Connection->GetDriver();
+	if (ConnectionDriver && ConnectionDriver->GetWorld())
 	{
-		UNetDriver* ConnectionDriver = Connection->GetDriver();
-		if (ConnectionDriver && ConnectionDriver->GetWorld())
-		{
-			Parms.bCallFastArrayClientCallbacks = ConnectionDriver->GetWorld()->IsActorTickAndUserCallbacksEnabled();
-		}
+		Parms.bCallFastArrayClientCallbacks = ConnectionDriver->GetWorld()->IsActorTickAndUserCallbacksEnabled();
 	}
 	Parms.bInternalAck = Connection->IsInternalAck();
 	Parms.Map = Connection->PackageMap;
