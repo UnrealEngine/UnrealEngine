@@ -692,6 +692,12 @@ bool URigMapperDefinition::LoadFromJsonString(const FString& JsonString)
 	}
 
 	Empty();
+
+	// The definition's contents are about to change completely, but its identity (this object, this
+	// FSoftObjectPath) is not - the singleton cache is keyed by path, so without this it would keep
+	// serving the FRigMapper compiled from whatever was here before this call, silently stale.
+	FRigMapperDefinitionsSingleton::Get().ClearFromCache(this);
+
 	SetDefinitionValid(true);
 	
 	TArray<FString> FeatureNames;

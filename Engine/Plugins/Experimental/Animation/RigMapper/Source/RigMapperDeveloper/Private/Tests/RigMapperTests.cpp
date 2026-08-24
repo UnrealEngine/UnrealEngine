@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Misc/AutomationTest.h"
+#include "Algo/Reverse.h"
 #include "RigMapperDefinition.h"
 #include "RigMapper.h"
 #include "RigMapperProcessor.h"
@@ -1634,6 +1635,260 @@ bool FRigMapperMathOpTest::RunTest(const FString& InParameters)
 			UE_LOGF(LogRigMapperTest, Error, "Abs with 2 inputs should produce exactly a warning (no errors)")
 				return false;
 		}
+	}
+
+	return true;
+}
+
+/**
+ * Regression coverage for four defects in the batch/caching paths. None of these had any test coverage,
+ * which is how all four survived: EvaluateFrames has never been exercised at all, and every existing
+ * EvaluateFrame test supplies one fixed curve list and only checks the success path.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperProcessorRegressionTest, "RigMapper.RigMapperProcessorRegression", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRigMapperProcessorRegressionTest::RunTest(const FString& InParameters)
+{
+	const TArray<FName> InputNames = { TEXT("InputVal1"), TEXT("InputVal2"), TEXT("InputVal3"), TEXT("InputVal4"), TEXT("InputVal5") };
+
+	auto MakeInputValues = []()
+	{
+		FRigMapperProcessor::FPoseValues Values;
+		Values.Add(0.25f);
+		Values.Add(0.4f);
+		Values.Add(0.5f);
+		Values.Add(0.6f);
+		Values.Add(0.75f);
+		return Values;
+	};
+
+	/**
+	 * EvaluateFrames across a CHAINED pair of definitions.
+	 *
+	 * The output buffer used to be reset once per rig mapper rather than once per call, so the second
+	 * definition wiped the first one's results and then consumed the emptied array as its own input. Every
+	 * frame failed and came back empty. Two definitions is the minimum that reproduces it - a single
+	 * definition never enters the second iteration.
+	 */
+	{
+		const TArray<URigMapperDefinition*> Definitions = CreateValidRigMapperDefinitions1();
+		if (Definitions.Num() != 2)
+		{
+			UE_LOGF(LogRigMapperTest, Error, "Failed to create chained RigMapperDefinition assets");
+			return false;
+		}
+
+		FRigMapperProcessor Processor(Definitions);
+		if (!Processor.IsValid())
+		{
+			UE_LOGF(LogRigMapperTest, Error, "Failed to initialize RigMapperProcessor for the chained pair");
+			return false;
+		}
+
+		// Three identical frames: the per-frame result must not depend on how many frames were submitted.
+		TArray<FRigMapperProcessor::FPoseValues> InFrameValues;
+		InFrameValues.Add(MakeInputValues());
+		InFrameValues.Add(MakeInputValues());
+		InFrameValues.Add(MakeInputValues());
+
+		TArray<FRigMapperProcessor::FPoseValues> OutFrameValues;
+		if (!Processor.EvaluateFrames(InputNames, InFrameValues, OutFrameValues))
+		{
+			UE_LOGF(LogRigMapperTest, Error, "EvaluateFrames failed on a chained definition pair");
+			return false;
+		}
+
+		if (OutFrameValues.Num() != InFrameValues.Num())
+		{
+			UE_LOGF(LogRigMapperTest, Error, "EvaluateFrames returned %d frames instead of %d", OutFrameValues.Num(), InFrameValues.Num());
+			return false;
+		}
+
+		// The precise failure signature of the original bug: output present but empty.
+		for (int32 FrameIndex = 0; FrameIndex < OutFrameValues.Num(); FrameIndex++)
+		{
+			if (OutFrameValues[FrameIndex].IsEmpty())
+			{
+				UE_LOGF(LogRigMapperTest, Error, "EvaluateFrames produced an empty pose for frame %d of a chained pair", FrameIndex);
+				return false;
+			}
+		}
+
+		/**
+		 * Cross-check against the single-frame path, which chains correctly and is already covered by
+		 * FRigMapperProcessorTest. Comparing the two is what proves EvaluateFrames produces the right
+		 * values, not merely non-empty ones - a fix that returned garbage of the correct length would
+		 * pass the emptiness check above.
+		 */
+		FRigMapperProcessor SingleFrameProcessor(Definitions);
+		FRigMapperProcessor::FPoseValues ExpectedValues;
+		const FRigMapperProcessor::FPoseValues SingleFrameInput = MakeInputValues();
+		if (!SingleFrameProcessor.EvaluateFrame(InputNames, SingleFrameInput, ExpectedValues))
+		{
+			UE_LOGF(LogRigMapperTest, Error, "EvaluateFrame failed on the chained pair used as the reference result");
+			return false;
+		}
+
+		for (int32 FrameIndex = 0; FrameIndex < OutFrameValues.Num(); FrameIndex++)
+		{
+			if (OutFrameValues[FrameIndex].Num() != ExpectedValues.Num())
+			{
+				UE_LOGF(LogRigMapperTest, Error, "EvaluateFrames frame %d has %d values, EvaluateFrame produced %d",
+					FrameIndex, OutFrameValues[FrameIndex].Num(), ExpectedValues.Num());
+				return false;
+			}
+
+			for (int32 ValueIndex = 0; ValueIndex < ExpectedValues.Num(); ValueIndex++)
+			{
+				const TOptional<float>& Actual = OutFrameValues[FrameIndex][ValueIndex];
+				const TOptional<float>& Expected = ExpectedValues[ValueIndex];
+
+				if (Actual.IsSet() != Expected.IsSet())
+				{
+					UE_LOGF(LogRigMapperTest, Error, "EvaluateFrames frame %d value %d set-ness disagrees with EvaluateFrame", FrameIndex, ValueIndex);
+					return false;
+				}
+
+				if (Expected.IsSet() && !FMath::IsNearlyEqual(Actual.GetValue(), Expected.GetValue(), SMALL_NUMBER))
+				{
+					UE_LOGF(LogRigMapperTest, Error, "EvaluateFrames frame %d value %d is %f, EvaluateFrame produced %f",
+						FrameIndex, ValueIndex, Actual.GetValue(), Expected.GetValue());
+					return false;
+				}
+			}
+		}
+	}
+
+	/**
+	 * Index cache invalidation by CONTENT, not count.
+	 *
+	 * The cache used to be invalidated by comparing its allocated capacity against the curve count, so a
+	 * second call with the same NUMBER of curves but different NAMES silently reused the first call's
+	 * indices and mapped values onto the wrong inputs - wrong numbers, no error. Reversing the curve list
+	 * keeps the count identical and changes every index, so the stale-cache result is provably different
+	 * from the correct one.
+	 */
+	{
+		const TArray<URigMapperDefinition*> Definitions = CreateValidRigMapperDefinitions1();
+		if (Definitions.IsEmpty())
+		{
+			UE_LOGF(LogRigMapperTest, Error, "Failed to create RigMapperDefinition assets for the index cache test");
+			return false;
+		}
+
+		// A fresh processor evaluating the reversed list is by definition uncached, so its result is the
+		// ground truth the reused processor has to match.
+		TArray<FName> ReversedNames = InputNames;
+		Algo::Reverse(ReversedNames);
+
+		FRigMapperProcessor::FPoseValues ReversedValues = MakeInputValues();
+		Algo::Reverse(ReversedValues);
+
+		FRigMapperProcessor ReferenceProcessor(Definitions);
+		FRigMapperProcessor::FPoseValues ExpectedValues;
+		if (!ReferenceProcessor.EvaluateFrame(ReversedNames, ReversedValues, ExpectedValues))
+		{
+			UE_LOGF(LogRigMapperTest, Error, "Reference evaluation of the reversed curve list failed");
+			return false;
+		}
+
+		// Same processor, two calls: the first populates the cache, the second must invalidate it.
+		FRigMapperProcessor ReusedProcessor(Definitions);
+
+		FRigMapperProcessor::FPoseValues FirstCallValues;
+		const FRigMapperProcessor::FPoseValues OriginalInput = MakeInputValues();
+		if (!ReusedProcessor.EvaluateFrame(InputNames, OriginalInput, FirstCallValues))
+		{
+			UE_LOGF(LogRigMapperTest, Error, "First evaluation (populating the index cache) failed");
+			return false;
+		}
+
+		FRigMapperProcessor::FPoseValues SecondCallValues;
+		if (!ReusedProcessor.EvaluateFrame(ReversedNames, ReversedValues, SecondCallValues))
+		{
+			UE_LOGF(LogRigMapperTest, Error, "Second evaluation with a reordered curve list failed");
+			return false;
+		}
+
+		if (SecondCallValues.Num() != ExpectedValues.Num())
+		{
+			UE_LOGF(LogRigMapperTest, Error, "Reordered evaluation produced %d values instead of %d", SecondCallValues.Num(), ExpectedValues.Num());
+			return false;
+		}
+
+		for (int32 ValueIndex = 0; ValueIndex < ExpectedValues.Num(); ValueIndex++)
+		{
+			const TOptional<float>& Actual = SecondCallValues[ValueIndex];
+			const TOptional<float>& Expected = ExpectedValues[ValueIndex];
+
+			if (Actual.IsSet() != Expected.IsSet())
+			{
+				UE_LOGF(LogRigMapperTest, Error, "Stale index cache: value %d set-ness differs from an uncached evaluation", ValueIndex);
+				return false;
+			}
+
+			if (Expected.IsSet() && !FMath::IsNearlyEqual(Actual.GetValue(), Expected.GetValue(), SMALL_NUMBER))
+			{
+				UE_LOGF(LogRigMapperTest, Error, "Stale index cache: value %d is %f but an uncached evaluation gives %f",
+					ValueIndex, Actual.GetValue(), Expected.GetValue());
+				return false;
+			}
+		}
+	}
+
+	/**
+	 * EvaluateFrame must report failure rather than returning true unconditionally. A curve name list
+	 * shorter than the value list is rejected by EvaluateFrame_Internal, and that rejection has to reach
+	 * the caller.
+	 */
+	{
+		const TArray<URigMapperDefinition*> Definitions = CreateValidRigMapperDefinitions1();
+		if (Definitions.IsEmpty())
+		{
+			UE_LOGF(LogRigMapperTest, Error, "Failed to create RigMapperDefinition assets for the return value test");
+			return false;
+		}
+
+		FRigMapperProcessor Processor(Definitions);
+
+		TArray<FName> TooFewNames = InputNames;
+		TooFewNames.Pop();
+
+		const FRigMapperProcessor::FPoseValues MismatchedValues = MakeInputValues();
+
+		FRigMapperProcessor::FPoseValues OutputValues;
+		if (Processor.EvaluateFrame(TooFewNames, MismatchedValues, OutputValues))
+		{
+			UE_LOGF(LogRigMapperTest, Error, "EvaluateFrame reported success despite a name/value count mismatch");
+			return false;
+		}
+	}
+
+	/** An SDK with no keys must fail cleanly instead of indexing an empty key array. */
+	{
+		// (UObject*): every other NewObject call in this file casts GetTransientPackage() explicitly.
+		// Without it, non-unity builds can't resolve the NewObject<T> overload from a bare UPackage*.
+		URigMapperDefinition* Definition = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+		Definition->Inputs.Add(TEXT("InputVal1"));
+
+		FRigMapperSdkFeature EmptySdk(TEXT("EmptySdk"));
+		EmptySdk.Input = TEXT("InputVal1");
+		Definition->Features.SDKs.Add(EmptySdk);
+
+		Definition->Outputs.Add(TEXT("OutputVal1"), TEXT("EmptySdk"));
+
+		// Deliberately not validated: the point is that an unvalidated definition with an empty key table
+		// is still loadable and must not crash when evaluated.
+		FRigMapperProcessor Processor(Definition);
+
+		const TArray<FName> SdkInputNames = { TEXT("InputVal1") };
+		FRigMapperProcessor::FPoseValues SdkInputValues;
+		SdkInputValues.Add(0.5f);
+
+		FRigMapperProcessor::FPoseValues OutputValues;
+
+		// The assertion is simply that this returns rather than crashing on Keys[0].
+		Processor.EvaluateFrame(SdkInputNames, SdkInputValues, OutputValues);
 	}
 
 	return true;

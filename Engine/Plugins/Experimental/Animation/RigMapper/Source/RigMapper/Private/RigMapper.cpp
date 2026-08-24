@@ -413,6 +413,14 @@ namespace FacialRigMapping
 
 	bool FEvalNodePiecewiseLinear::Evaluate_Static(const double InputValue, TConstArrayView<TPair<double, double>> Keys, double& OutValue)
 	{
+		// An SDK with no keys defines no curve at all, so there is nothing to evaluate. This is reachable
+		// rather than theoretical: the JSON loader only warns about a key count below two without failing,
+		// and an unvalidated definition is still loaded and cached, so an empty key table can reach here.
+		if (Keys.IsEmpty())
+		{
+			return false;
+		}
+
 		if (InputValue <= Keys[0].Key)
 		{
 			OutValue = Keys[0].Value;

@@ -67,6 +67,7 @@ FRigMapperProcessor::FRigMapperProcessor(const TArray<URigMapperDefinition*>& In
 	}
 
 	IndexCache.AddDefaulted(RigMappers.Num());
+	CachedCurveNames.AddDefaulted(RigMappers.Num());
 }
 
 FRigMapperProcessor::FRigMapperProcessor(URigMapperDefinition* InDefinition)
@@ -83,6 +84,7 @@ FRigMapperProcessor::FRigMapperProcessor(URigMapperDefinition* InDefinition)
 		}
 		RigMappers.Add(MoveTemp(RigMapper));
 		IndexCache.AddDefaulted(RigMappers.Num());
+		CachedCurveNames.AddDefaulted(RigMappers.Num());
 	}
 }
 
@@ -112,12 +114,19 @@ bool FRigMapperProcessor::EvaluateFrames(const TArray<FName>& CurveNames, const 
 		return false;
 	}
 	bool bValid = true;
-	
+
+	/**
+	 * Allocated ONCE, outside the rig loop. Resetting per rig mapper wiped every intermediate result the
+	 * moment a second definition was chained: pass 1 wrote its outputs into OutFrameValues, pass 2 cleared
+	 * them and then fed the now-empty array back in as its own input, which EvaluateFrame_Internal rejects
+	 * on the name/value count check. Chained batch evaluation therefore produced empty output for every
+	 * frame and reported failure.
+	 */
+	OutFrameValues.Reset(InFrameValues.Num());
+	OutFrameValues.AddDefaulted(InFrameValues.Num());
+
 	for (int32 RigIndex = 0; RigIndex < RigMappers.Num(); RigIndex++)
 	{
-		OutFrameValues.Reset(InFrameValues.Num());
-		OutFrameValues.AddDefaulted(InFrameValues.Num());
-	
 		for (int32 FrameIndex = 0; FrameIndex < InFrameValues.Num(); FrameIndex++)
 		{
 			if (RigIndex == 0)
@@ -176,7 +185,10 @@ bool FRigMapperProcessor::EvaluateFrame(const TArray<FName>& CurveNames, const F
 		}
 	}
 
-	return true;
+	// Report what actually happened. This previously returned true unconditionally, so a mismatched
+	// name/value count or an invalid rig mapper was indistinguishable from success and surfaced only as
+	// silently unset outputs downstream.
+	return bValid;
 }
 
 bool FRigMapperProcessor::EvaluateFrame(const TArray<FName>& CurveNames, const FPoseValues& InCurveValues, TArray<FName>& OutCurveNames,
@@ -199,25 +211,35 @@ bool FRigMapperProcessor::EvaluateFrame_Internal(const TArray<FName>& CurveNames
 	{
 		return false;
 	}
-	if (IndexCache[RigIndex].Max() != CurveNames.Num())
+
+	const TArray<FName>& InputNames = RigMappers[RigIndex].GetInputNames();
+
+	/**
+	 * Rebuild the index cache whenever the curve names differ from the ones it was built from.
+	 *
+	 * Comparing CONTENTS rather than count is the whole point: the previous check compared the cache's
+	 * Max() - its allocated capacity, not even its element count - against the number of curve names, so a
+	 * different set of names with the same count silently reused the previous call's indices and mapped
+	 * values onto the wrong inputs. The full comparison costs one linear pass on the cache-hit path, which
+	 * is cheap next to the per-name Find it avoids.
+	 */
+	if (CachedCurveNames[RigIndex] != CurveNames)
 	{
+		CachedCurveNames[RigIndex] = CurveNames;
+
 		IndexCache[RigIndex].Reset(CurveNames.Num());
+		for (const FName& CurveName : CurveNames)
+		{
+			// INDEX_NONE for a curve this rig mapper has no input for; the set loop below skips those.
+			IndexCache[RigIndex].Add(InputNames.Find(CurveName));
+		}
 	}
-		
+
 	RigMappers[RigIndex].SetDirty();
 
 	// Set inputs
-	const TArray<FName>& InputNames = RigMappers[RigIndex].GetInputNames();
-		
 	for (int32 CurveIndex = 0; CurveIndex < CurveNames.Num(); CurveIndex++)
 	{
-		// Cache input indices
-		if (!IndexCache[RigIndex].IsValidIndex(CurveIndex))
-		{
-			IndexCache[RigIndex].Add(InputNames.Find(CurveNames[CurveIndex]));
-		}
-
-		// Set input from curve
 		const int32 InputIndex = IndexCache[RigIndex][CurveIndex];
 		if (InputNames.IsValidIndex(InputIndex) && InCurveValues[CurveIndex].IsSet())
 		{
