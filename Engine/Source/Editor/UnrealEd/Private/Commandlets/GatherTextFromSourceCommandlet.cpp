@@ -401,14 +401,16 @@ void UGatherTextFromSourceCommandlet::GetFilesToProcess(const TArray<FString>& S
 		public:
 			const UGatherTextFromSourceCommandlet* This;
 			const TArray<FString>& WildCards;
+			const FFuzzyPathMatcher& FuzzyPathMatcher;
 
 			UE::FMutex RootSourceFilesLock;
 			TArray<FString> RootSourceFiles;
 
-			FFileMatch(const UGatherTextFromSourceCommandlet* InThis, const TArray<FString>& InWildCards)
+			FFileMatch(const UGatherTextFromSourceCommandlet* InThis, const TArray<FString>& InWildCards, const FFuzzyPathMatcher& InFuzzyPathMatcher)
 				: IPlatformFile::FDirectoryVisitor(EDirectoryVisitorFlags::ThreadSafe)
 				, This(InThis)
 				, WildCards(InWildCards)
+				, FuzzyPathMatcher(InFuzzyPathMatcher)
 			{
 				check(This);
 			}
@@ -433,7 +435,8 @@ void UGatherTextFromSourceCommandlet::GetFilesToProcess(const TArray<FString>& S
 						}
 					}
 
-					if (bMatchesWildCard)
+					// Skip paths that do not pass the "fuzzy path" filters.
+					if (bMatchesWildCard && FuzzyPathMatcher.TestPath(FullFilename) == FFuzzyPathMatcher::EPathMatch::Included)
 					{
 						UE::TScopeLock ScopeLock(RootSourceFilesLock);
 						RootSourceFiles.Add(MoveTemp(FullFilename));
@@ -450,7 +453,8 @@ void UGatherTextFromSourceCommandlet::GetFilesToProcess(const TArray<FString>& S
 			}
 		};
 
-		FFileMatch Visitor(this, FileNameFilters);
+		const FFuzzyPathMatcher FuzzyPathMatcher = FFuzzyPathMatcher(IncludePathFilters, ExcludePathFilters);
+		FFileMatch Visitor(this, FileNameFilters, FuzzyPathMatcher);
 		TSet<FString, FLocKeySetFuncs> ProcessedSearchDirectoryPaths;
 		for (const FString& IncludePathFilter : IncludePathFilters)
 		{
@@ -481,22 +485,8 @@ void UGatherTextFromSourceCommandlet::GetFilesToProcess(const TArray<FString>& S
 		}
 	}
 
-	const FFuzzyPathMatcher FuzzyPathMatcher = FFuzzyPathMatcher(IncludePathFilters, ExcludePathFilters);
-	FilesToProcess.RemoveAll([&FuzzyPathMatcher](const FString& FoundFile)
-	{
-		// Filter out assets whose package file paths do not pass the "fuzzy path" filters.
-		if (FuzzyPathMatcher.TestPath(FoundFile) != FFuzzyPathMatcher::EPathMatch::Included)
-		{
-			return true;
-		}
-
-		return false;
-	});
-	FilesToProcess.Sort([](const FString& LHS, const FString& RHS)
-	{
-		return (LHS < RHS);
-	});
 	// Remove duplicates
+	FilesToProcess.Sort();
 	FilesToProcess.SetNum(Algo::Unique(FilesToProcess));
 }
 
