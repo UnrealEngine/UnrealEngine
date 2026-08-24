@@ -101,6 +101,10 @@ static bool LoadAllChunksInfoCsv(const FString& CsvPath, const FString& CookDir,
 	FString CsvContents;
 	FFileHelper::BufferToString(CsvContents, Buffer.GetData(), static_cast<int32>(Buffer.GetSize()));
 	CsvContents.ParseIntoArrayLines(OutLines, /*bCullEmpty*/ false);
+	while (OutLines.Num() > 0 && OutLines.Last().IsEmpty())
+	{
+		OutLines.Pop(EAllowShrinking::No);
+	}
 	return true;
 }
 
@@ -189,7 +193,34 @@ static int32 UpdateAllChunksInfoCsv(const FString& CsvPath, const FString& CookD
 		++RewrittenRows;
 	}
 
-	if (!FFileHelper::SaveStringArrayToFile(Lines, *CsvPath))
+	FString Combined;
+	{
+		int32 Length = 1;
+		for (const FString& Line : Lines)
+		{
+			Length += Line.Len() + 1;
+		}
+		Combined.Reserve(Length);
+		for (const FString& Line : Lines)
+		{
+			if (Line.IsEmpty())
+			{
+				continue;
+			}
+			Combined += Line;
+			Combined.AppendChar(TEXT('\n'));
+		}
+	}
+
+	TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileWriter(*CsvPath));
+	if (!Ar)
+	{
+		UE_LOGF(LogUnrealChunkAssigner, Error, "Failed to write AllChunksInfo.csv: %ls", *CsvPath);
+		return 1;
+	}
+	auto AnsiCsv = StringCast<ANSICHAR>(*Combined, Combined.Len());
+	Ar->Serialize(const_cast<ANSICHAR*>(AnsiCsv.Get()), AnsiCsv.Length() * sizeof(ANSICHAR));
+	if (!Ar->Close() || Ar->IsError())
 	{
 		UE_LOGF(LogUnrealChunkAssigner, Error, "Failed to write AllChunksInfo.csv: %ls", *CsvPath);
 		return 1;
