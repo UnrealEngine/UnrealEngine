@@ -55,15 +55,14 @@ public:
 	TArray<FMetaSoundParameterOverride> Overrides;
 
 	/**
-	 * Records a raw override for an asset, seeding future plays.
-	 * The source need not be loaded; an unloaded asset types the value when it registers. A loaded asset
-	 * types it now, so a value its graph input cannot accept is rejected instead of recorded.
+	 * Records a raw override in the console plane, seeding future plays and outranking config.
+	 * The value is typed against the graph input when the asset builds its runtime input map.
 	 *
 	 * @param InOverride
 	 * @param OutError
-	 * @return false + OutError for an invalid override, or for a value the loaded asset cannot accept
+	 * @return false + OutError for an unparseable asset path or an empty input name
 	 */
-	UE_API bool AddDefaultOverride(const FMetaSoundParameterOverride& InOverride, FString& OutError);
+	UE_API bool AddDefaultConsoleOverride(const FMetaSoundParameterOverride& InOverride, FString& OutError);
 	
 	/**
 	 * Erases a record whatever its origin, so future plays get the authored default.

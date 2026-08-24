@@ -121,19 +121,6 @@ namespace Metasound::ParameterOverride
 		return IsValid(Source) ? Source : nullptr;
 	}
 
-	static bool ValidateValueAgainstSource(const UMetaSoundSource& InSource, const FMetaSoundParameterOverride& InOverride, FString& OutError)
-	{
-		EAudioParameterType InputParamType = EAudioParameterType::None;
-		if (!InSource.TryGetRuntimeInputType(InOverride.Input, InputParamType))
-		{
-			// only validate against inputs the source explicitly names.
-			return true;
-		}
-
-		FAudioParameter ResolvedParameter;
-		return UMetaSoundParameterOverrides::TryResolveOverrideValue(InOverride.Input, InOverride.Value, InputParamType, ResolvedParameter, OutError);
-	}
-
 	static void PushGraphInputToLiveInstances(const UMetaSoundSource& InSource, const FAudioParameter& InParameter)
 	{
 		FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get();
@@ -207,7 +194,7 @@ namespace Metasound::ParameterOverride
 				return;
 			}
 			FString AddError;
-			if (!Overrides->AddDefaultOverride(Record, AddError))
+			if (!Overrides->AddDefaultConsoleOverride(Record, AddError))
 			{
 				UE_LOGF(LogMetaSoundParameterOverride, Warning, "au.MetaSound.AddDefaultOverride: failed for '%ls': %ls", *Record.Asset, *AddError);
 			}
@@ -318,7 +305,7 @@ void UMetaSoundParameterOverrides::OnConfigSectionsChanged(const FString& IniFil
 	}
 
 	// The apply path is game thread only; see the check()s in ReloadAndApplyConfigOverrides and
-	// AddDefaultOverride. The hotfix pipeline broadcasts on the game thread today, but marshal in case
+	// AddDefaultConsoleOverride. The hotfix pipeline broadcasts on the game thread today, but marshal in case
 	// that changes.
 	if (!IsInGameThread())
 	{
@@ -444,22 +431,13 @@ bool UMetaSoundParameterOverrides::RecordConsoleOverride(const FMetaSoundParamet
 		return false;
 	}
 
-	// If the source is already loaded, we can validate against it directly rather than recording an invalid override
-	if (const UMetaSoundSource* Source = Metasound::ParameterOverride::FindLoadedSource(OutAssetPath))
-	{
-		if (!Metasound::ParameterOverride::ValidateValueAgainstSource(*Source, InOverride, OutError))
-		{
-			return false;
-		}
-	}
-
 	FWriteScopeLock WriteLock(RecordedOverridesLock);
 	ConsoleOverrides.FindOrAdd(OutAssetPath).Add(InOverride.Input, InOverride.Value);
 	bHasAnyOverrides.store(true, std::memory_order_relaxed);
 	return true;
 }
 
-bool UMetaSoundParameterOverrides::AddDefaultOverride(const FMetaSoundParameterOverride& InOverride, FString& OutError)
+bool UMetaSoundParameterOverrides::AddDefaultConsoleOverride(const FMetaSoundParameterOverride& InOverride, FString& OutError)
 {
 	FTopLevelAssetPath AssetPath;
 	if (!RecordConsoleOverride(InOverride, AssetPath, OutError))
