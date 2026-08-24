@@ -1431,13 +1431,16 @@ namespace Chaos
 				// finally let's release the unique index
 				GetEvolution()->ReleaseUniqueIdx(Info.UniqueIdx);
 
+				// Null the handle before freeing particle memory so that any concurrent
+				// GetHandle_LowLevel() call during destruction returns null rather than a
+				// dangling pointer.
+				Info.Proxy->SetHandle(nullptr);
 				if (Info.Handle)
 				{
 					// Use the handle to destroy the particle data. Defer the view rebuild; done once after the loop.
 					GetEvolution()->DestroyParticle(Info.Handle, /*bUpdateViews*/ false);
 					bDestroyedAnyParticle = true;
 				}
-				Info.Proxy->SetHandle(nullptr);
 
 				delete Info.Proxy;
 				PendingDestroyPhysicsProxy.RemoveAtSwap(Idx, EAllowShrinking::No);
