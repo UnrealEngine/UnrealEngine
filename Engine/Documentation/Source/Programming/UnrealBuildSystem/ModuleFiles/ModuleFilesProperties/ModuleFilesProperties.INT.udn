@@ -142,7 +142,9 @@ $ PCHUsage (PCHUsageMode): Precompiled header usage for this module
 
 $ bTreatAsEngineModule (Boolean): Whether this module should be treated as an engine module (eg. using engine definitions, PCHs, compiled with optimizations enabled in DebugGame configurations, etc...). Initialized to a default based on the rules assembly it was created from.
 
-$ bValidateFormatStrings (Boolean): Emits compilation errors for incorrect UE_LOG format strings.
+$ bCompileAsProjectModuleForSharedMonolithic (Boolean): When set and the target is using a monolithic shared build environment, this module is compiled as a project module placing its intermediates under the project directory.
+
+$ bValidateFormatStrings (Boolean): Emits compilation errors for incorrect UE_LOGF format strings.
 
 $ bValidateInternalApi (Boolean): Emits deprecated warnings\errors for internal API usage for non-engine modules
 

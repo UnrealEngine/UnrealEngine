@@ -379,11 +379,11 @@ Spawns Docker and waits for it to complete.
 
 ### DotNet
 
-Spawns Docker and waits for it to complete.
+Spawns DotNet and waits for it to complete.
 
 |                 |               |          |                                                                                   |
 | --------------- | ------------- | -------- | --------------------------------------------------------------------------------- |
-| Arguments       | String        | Optional | Docker command line arguments                                                     |
+| Arguments       | String        | Optional | DotNet command line arguments                                                     |
 | BaseDir         | String        | Optional | Base directory for running the command                                            |
 | Environment     | String        | Optional | Environment variables to set                                                      |
 | EnvironmentFile | String        | Optional | File to read environment variables from                                           |
@@ -944,29 +944,30 @@ Writes text to a file.
 
 Exports an snapshot from Zen to a specified destination.
 
-|                                    |                    |          |                                                                                                                              |
-| ---------------------------------- | ------------------ | -------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Project                            | FileReference      | Optional | The project from which to export the snapshot                                                                                |
-| Platform                           | String             | Optional | The target platform(s) to export the snapshot for                                                                            |
-| Metadata                           | String             | Optional | The metadata to associate with the snapshot                                                                                  |
-| SnapshotBaseDescriptorFile         | FileReference      | Optional | A file to read with information about the snapshot that should be used as a base when exporting this new snapshot            |
-| SnapshotDescriptorFile             | FileReference      | Optional | A file to create with information about the snapshot that was exported                                                       |
-| DestinationStorageType             | String             | Required | The type of destination to export the snapshot to (cloud, ...)                                                               |
-| DestinationIdentifier              | String             | Optional | The identifier to use when exporting to a destination                                                                        |
-| DestinationCloudHost               | String             | Optional | The host name to use when exporting to a cloud destination                                                                   |
-| SnapshotDescriptorCloudHost        | String             | Optional | The host name to use when writing a snapshot descriptor for a cloud destination                                              |
-| SnapshotDescriptorPlatform         | String             | Optional | The target platform to use when writing a snapshot descriptor                                                                |
-| DestinationCloudHttpVersion        | String             | Optional | The http version to use when exporting to a cloud destination                                                                |
-| SnapshotDescriptorCloudHttpVersion | String             | Optional | The http version to use when writing a snapshot descriptor for a cloud destination                                           |
-| DestinationCloudNamespace          | String             | Optional | The namespace to use when exporting to a cloud destination                                                                   |
-| DestinationCloudBucket             | String             | Optional | A custom bucket name to use when exporting to a cloud destination                                                            |
-| DestinationZenHost                 | String             | Optional | The host name to use when exporting to a zen destination                                                                     |
-| DestinationFileDir                 | DirectoryReference | Optional | The directory to use when exporting to a file destination                                                                    |
-| DestinationFileName                | String             | Optional | The filename to use when exporting to a file destination                                                                     |
-| OverridePlatformCookedDir          | String             | Optional | Optional. Where to look for the ue.projectstore The pattern {Platform} can be used for exporting multiple platforms at once. |
-| ForceExport                        | Boolean            | Optional | Optional. Whether to force export of data even if the destination claims to have them.                                       |
-| SkipExport                         | Boolean            | Optional | Optional. Whether to entirely bypass the exporting of data and write a snapshot descriptor as if the data had been exported. |
-| If                                 | Condition          | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                            |
+|                                    |                    |          |                                                                                                                                                                                                                      |
+| ---------------------------------- | ------------------ | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Project                            | FileReference      | Optional | The project from which to export the snapshot                                                                                                                                                                        |
+| Platform                           | String             | Optional | The target platform(s) to export the snapshot for                                                                                                                                                                    |
+| Metadata                           | String             | Optional | The metadata to associate with the snapshot                                                                                                                                                                          |
+| SnapshotBaseDescriptorFile         | FileReference      | Optional | A file to read with information about the snapshot that should be used as a base when exporting this new snapshot                                                                                                    |
+| SnapshotDescriptorFile             | FileReference      | Optional | A file to create with information about the snapshot that was exported                                                                                                                                               |
+| DestinationStorageType             | String             | Required | The type of destination to export the snapshot to (cloud, ...)                                                                                                                                                       |
+| DestinationIdentifier              | String             | Optional | The identifier to use when exporting to a destination                                                                                                                                                                |
+| DestinationCloudHost               | String             | Optional | The host name to use when exporting to a cloud destination                                                                                                                                                           |
+| SnapshotDescriptorCloudHost        | String             | Optional | The host name to use when writing a snapshot descriptor for a cloud destination                                                                                                                                      |
+| SnapshotDescriptorPlatform         | String             | Optional | The target platform to use when writing a snapshot descriptor                                                                                                                                                        |
+| DestinationCloudHttpVersion        | String             | Optional | The http version to use when exporting to a cloud destination                                                                                                                                                        |
+| SnapshotDescriptorCloudHttpVersion | String             | Optional | The http version to use when writing a snapshot descriptor for a cloud destination                                                                                                                                   |
+| DestinationCloudNamespace          | String             | Optional | The namespace to use when exporting to a cloud destination                                                                                                                                                           |
+| DestinationCloudBucket             | String             | Optional | A custom bucket name to use when exporting to a cloud destination                                                                                                                                                    |
+| DestinationZenHost                 | String             | Optional | The host name to use when exporting to a zen destination                                                                                                                                                             |
+| DestinationFileDir                 | DirectoryReference | Optional | The directory to use when exporting to a file destination                                                                                                                                                            |
+| DestinationFileName                | String             | Optional | The filename to use when exporting to a file destination                                                                                                                                                             |
+| OverridePlatformCookedDir          | String             | Optional | Optional. Where to look for the ue.projectstore The pattern {Platform} can be used for exporting multiple platforms at once.                                                                                         |
+| ForceExport                        | Boolean            | Optional | Optional. Whether to force export of data even if the destination claims to have them.                                                                                                                               |
+| SkipExport                         | Boolean            | Optional | Optional. Whether to entirely bypass the exporting of data and write a snapshot descriptor as if the data had been exported.                                                                                         |
+| SkipZenLaunch                      | Boolean            | Optional | Optional. Skip launching a local zenserver before exporting. Use in environments where the source zenserver is externally managed (e.g. reached through a Unix domain socket proxy) and no local instance is wanted. |
+| If                                 | Condition          | Optional | Whether to execute this task. It is ignored if this condition evaluates to false.                                                                                                                                    |
 
 ### ZenImportOplog
 

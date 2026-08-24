@@ -269,7 +269,7 @@ $ MinGameModuleSourceFilesForUnityBuild : The number of source files in a game m
 
 $ bRequireObjectPtrForAddReferencedObjects : Require TObjectPtr for FReferenceCollector API's. (Needed for compatibility with incremental GC.)
 
-$ bValidateFormatStrings : Emits compilation errors for incorrect UE_LOG format strings.
+$ bValidateFormatStrings : Emits compilation errors for incorrect UE_LOGF format strings.
 
 $ bWarningsAsErrors : Whether to enable all warnings as errors. UE enables most warnings as errors already, but disables a few (such as deprecation warnings).
 
@@ -344,6 +344,12 @@ $ bPGOProfile : Whether to enable Profile Guided Optimization (PGO) instrumentat
 $ bPGOOptimize : Whether to optimize this build with Profile Guided Optimization (PGO).
 
 $ bCodeCoverage : Whether the target requires code coverage compilation and linking.
+
+$ CodeCoverageFilterFiles : Optional Clang special-case-list ("src:<glob>" per line) limiting coverage instrumentation to matching files. Empty means instrument every linked module.
+
+$ bCodeCoverageMethodOnly : Restricts bCodeCoverage instrumentation to function-level only (no -fcoverage-mapping): smaller binary, no line/branch coverage.
+
+$ bCodeCoverageOptimized : Compiles bCodeCoverage builds with /O1 instead of /Od: faster binary, less precise coverage.
 
 $ bSupportEditAndContinue : Whether to support edit and continue.
 
@@ -524,6 +530,8 @@ $ bClangStandaloneDebug : True if optimizations to reduce the size of debug info
 $ bAllowClangLinker : Obsolete, LLD is always used when compiling with Clang
 
 $ bAllowRadLinker : True if we should use the Rad linker
+
+$ bAllowRadObj : True if we should have uba output radlinker specific compressed obj files (does not work with -nouba)
 
 $ WindowsSdkVersion : The specific Windows SDK version to use. This may be a specific version number (for example, "8.1", "10.0" or "10.0.10150.0"), or the string "Latest", to select the newest available version. By default, and if it is available, we use the Windows SDK version indicated by WindowsPlatform.DefaultWindowsSdkVersion (otherwise, we use the latest version).
 

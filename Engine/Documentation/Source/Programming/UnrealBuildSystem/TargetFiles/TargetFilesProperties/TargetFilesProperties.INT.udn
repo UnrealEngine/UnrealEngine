@@ -425,7 +425,7 @@ $ DefaultWarningLevel (WarningLevel): Default treatment of uncategorized warning
 
 $ bRequireObjectPtrForAddReferencedObjects (Boolean): Require TObjectPtr for FReferenceCollector API's. (Needed for compatibility with incremental GC.)
 
-$ bValidateFormatStrings (Boolean): Emits compilation errors for incorrect UE_LOG format strings.
+$ bValidateFormatStrings (Boolean): Emits compilation errors for incorrect UE_LOGF format strings.
 
 $ CppCompileWarningSettings (CppCompileWarnings): C++ Warnings settings object used by the target
 
@@ -516,6 +516,12 @@ $ bPGOProfile (Boolean): Whether to enable Profile Guided Optimization (PGO) ins
 $ bPGOOptimize (Boolean): Whether to optimize this build with Profile Guided Optimization (PGO).
 
 $ bCodeCoverage (Boolean): Whether the target requires code coverage compilation and linking.
+
+$ CodeCoverageFilterFiles (String): Optional Clang special-case-list ("src:<glob>" per line) limiting coverage instrumentation to matching files. Empty means instrument every linked module.
+
+$ bCodeCoverageMethodOnly (Boolean): Restricts bCodeCoverage instrumentation to function-level only (no -fcoverage-mapping): smaller binary, no line/branch coverage.
+
+$ bCodeCoverageOptimized (Boolean): Compiles bCodeCoverage builds with /O1 instead of /Od: faster binary, less precise coverage.
 
 $ bSupportEditAndContinue (Boolean): Whether to support edit and continue.
 
@@ -624,6 +630,8 @@ $ BuildEnvironment (TargetBuildEnvironment): Specifies the build environment for
 $ bAllowSDKOverrideModulesWithSharedEnvironment (Boolean): If this true, a Shared build environment target will allow for any modules that are SDK version sensitive to have a project side module when an SDK is overridden. For instance, if IOSTargetPlatform, which is marked as IOS SDK version relevant, is compiled for a Target with this set to true, and that target overrides the IOS SDK, then this would compile to e.g. MyProject/Binaries/Win64/IOS/MyProject-IOSTargetPlatform.dll
 
 $ bOverrideBuildEnvironment (Boolean): Whether to ignore violations to the shared build environment (eg. editor targets modifying definitions)
+
+$ SharedEnvironmentBaseTargetName (String): Name of the target that defines the shared build environment for this target instead of the default for its TargetType
 
 $ AdditionalCompilerArguments (String): Additional arguments to pass to the compiler
 
