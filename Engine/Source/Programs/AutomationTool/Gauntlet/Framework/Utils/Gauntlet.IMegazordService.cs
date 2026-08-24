@@ -14,7 +14,7 @@ namespace Gauntlet
 	///
 	/// This is a partial interface: platform-specific methods are declared in
 	/// sibling files under the public platform paths (e.g. iOS contributes
-	/// <c>GetDeviceLockdownKeyAsync</c> from
+	/// <c>GetDevicePairingInfoAsync</c> from
 	/// <c>Engine/Source/Programs/AutomationTool/Gauntlet/Platform/IOS/Gauntlet.IMegazordService.cs</c>).
 	/// </summary>
 	public partial interface IMegazordService

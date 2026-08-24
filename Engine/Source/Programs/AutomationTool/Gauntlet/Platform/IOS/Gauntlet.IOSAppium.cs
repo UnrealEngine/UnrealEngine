@@ -74,6 +74,7 @@ namespace Gauntlet
 
 			/// <summary>
 			/// Launch Timeout for WebDriverAgent app in ms. Default: 120000ms (increased for VM environments)
+			/// Only used on the legacy (non-devicectl) path, where Appium builds/launches WDA itself.
 			/// </summary>
 			public int WdaLaunchTimeoutMs { get; set; } = 120000;
 
@@ -93,7 +94,21 @@ namespace Gauntlet
 			/// </summary>
 			public string AppiumLocation { get; set; }
 
-			public AppiumOptions GetCapabilities(string UUID, string PackageName)
+			/// <summary>
+			/// Port WebDriverAgent's HTTP server listens on when launched manually via devicectl.
+			/// Safe to leave as the WDA default (8100) for all devices since each has a distinct IP.
+			/// </summary>
+			public int WdaPort { get; set; } = 8100;
+
+			/// <summary>
+			/// Builds capabilities for the WebDriver session. On devicectl-managed devices, WDA has already
+			/// been launched by Gauntlet itself (see <see cref="AppiumContainer.Start"/>) and Appium is told
+			/// about it via webDriverAgentUrl so it connects directly instead of trying to build/launch/
+			/// discover WDA itself, which fails for devices only reachable via the devicectl (CoreDevice)
+			/// tunnel rather than classic usbmuxd. On the legacy (non-devicectl) path, Appium still manages
+			/// WDA's build/launch itself as before.
+			/// </summary>
+			public AppiumOptions GetCapabilities(string UUID, string PackageName, string DeviceIPAddress, string OSVersion)
 			{
 				AppiumOptions Capabilities = new AppiumOptions();
 				Capabilities.PlatformName = "iOS";
@@ -105,9 +120,34 @@ namespace Gauntlet
 				Capabilities.AddAdditionalAppiumOption("xcodeOrgId", OrgId);
 				Capabilities.AddAdditionalAppiumOption("xcodeSigningId", SigningId);
 				Capabilities.AddAdditionalAppiumOption("autoLaunch", false);
-				Capabilities.AddAdditionalAppiumOption("usePreinstalledWDA", true);
-				Capabilities.AddAdditionalAppiumOption("updatedWDABundleId", WdaBundleId);
-				Capabilities.AddAdditionalAppiumOption("wdaLaunchTimeout", WdaLaunchTimeoutMs);
+
+				if (TargetDeviceIOS.UseDeviceCtl)
+				{
+					Capabilities.AddAdditionalAppiumOption("skipLogCapture", true);
+
+					if (!string.IsNullOrEmpty(DeviceIPAddress))
+					{
+						Capabilities.AddAdditionalAppiumOption("webDriverAgentUrl", $"http://{DeviceIPAddress}:{WdaPort}");
+					}
+					else
+					{
+						Log.Warning("No device IP address available for {0}; cannot set webDriverAgentUrl capability", UUID);
+					}
+				}
+				else
+				{
+					Capabilities.AddAdditionalAppiumOption("usePreinstalledWDA", true);
+					Capabilities.AddAdditionalAppiumOption("updatedWDABundleId", WdaBundleId);
+					Capabilities.AddAdditionalAppiumOption("wdaLaunchTimeout", WdaLaunchTimeoutMs);
+				}
+
+				// Needed even with webDriverAgentUrl set: without it, Appium falls back to auto-detecting
+				// platformVersion by querying the connected real-device list via usbmuxd, which fails for
+				// devicectl/RemotePairing-only devices ("Could not find the expected device").
+				if (!string.IsNullOrEmpty(OSVersion))
+				{
+					Capabilities.PlatformVersion = OSVersion;
+				}
 
 				if (Log.Level == LogLevel.Verbose)
 				{
@@ -156,6 +196,11 @@ namespace Gauntlet
 		/// Server handle
 		/// </summary>
 		private AppiumLocalService Server = null;
+
+		/// <summary>
+		/// Handle to the manually-launched WebDriverAgent runner process on the device (see <see cref="Start"/>).
+		/// </summary>
+		private ILongProcessResult WdaProcess = null;
 
 		private Thread MonitorThread = null;
 
@@ -241,7 +286,7 @@ namespace Gauntlet
 		}
 		#endregion
 
-		public void Start(string PackageName)
+		public void Start(string PackageName, string DeviceIPAddress, string OSVersion)
 		{
 			Stop();
 
@@ -274,6 +319,32 @@ namespace Gauntlet
 			catch (Exception Ex)
 			{
 				throw new AutomationException($"Exception during WDA Install {Ex.Message}");
+			}
+
+			// Launch WDA's runner ourselves rather than letting Appium build/launch/discover it: Appium's own
+			// device-management path fails to find devices only reachable via the devicectl (CoreDevice) tunnel
+			// ("Could not find the expected device"). We launch it and point Appium at the resulting HTTP
+			// endpoint via the webDriverAgentUrl capability in GetCapabilities instead.
+			if (TargetDeviceIOS.UseDeviceCtl)
+			{
+				try
+				{
+					string WdaRunnerBundleId = $"{AppiumConfig.WdaBundleId}.xctrunner";
+					string WdaEnvironmentVariables = $"{{\"USE_PORT\":\"{AppiumConfig.WdaPort}\",\"WDA_PRODUCT_BUNDLE_IDENTIFIER\":\"{WdaRunnerBundleId}\"}}";
+					string WdaLaunchCommand = $"device process launch --terminate-existing --console --environment-variables {WdaEnvironmentVariables} --device {UUID} {WdaRunnerBundleId}";
+
+					Log.Info("Launching WebDriverAgent runner ({0}) on device {1}, listening on port {2}...", WdaRunnerBundleId, UUID, AppiumConfig.WdaPort);
+					WdaProcess = TargetDeviceIOS.ExecuteDevicectlCommandNoWait(WdaLaunchCommand, AdditionalOptions: ERunOptions.SpewIsVerbose);
+
+					if (WdaProcess.HasExited)
+					{
+						throw new AutomationException("Failed to launch WebDriverAgent runner on {0}: {1}", UUID, WdaProcess.Output);
+					}
+				}
+				catch (Exception Ex)
+				{
+					throw new AutomationException($"Exception while launching WebDriverAgent runner: {Ex.Message}");
+				}
 			}
 
 			lock (Mutex)
@@ -326,7 +397,8 @@ namespace Gauntlet
 						Log.Info("Starting Appium server for device {0} (attempt {1}/{2})", UUID, attemptCount, MaxRetries);
 						AppiumServiceBuilder ServerBuilder = new AppiumServiceBuilder()
 							.UsingAnyFreePort()
-							.WithIPAddress("127.0.0.1");
+							.WithIPAddress("127.0.0.1")
+							.WithEnvironment(new Dictionary<string, string> { { "APPIUM_XCUITEST_PREFER_DEVICECTL", "1" } });
 
 						if (!string.IsNullOrEmpty(AppiumConfig.AppiumLocation) && FileExists(AppiumConfig.AppiumLocation))
 						{
@@ -339,7 +411,7 @@ namespace Gauntlet
 
 						// Create Webdriver instance
 						Log.Info("Creating WebDriver for device {0} (attempt {1}/{2})", UUID, attemptCount, MaxRetries);
-						Driver = new IOSDriver(Server, AppiumConfig.GetCapabilities(UUID, PackageName));
+						Driver = new IOSDriver(Server, AppiumConfig.GetCapabilities(UUID, PackageName, DeviceIPAddress, OSVersion));
 						Log.Info("Successfully created WebDriver for device {0}", UUID);
 						break; // Success - exit retry loop
 					}
@@ -403,7 +475,23 @@ namespace Gauntlet
 			// Note: MonitorThread cleanup is handled by StopMonitorLoop() which should be called
 			// with an output directory parameter to save screenshots. See SaveArtifacts() in TargetDeviceIOS.
 
-			// TODO: Terminate WDA app - parse devicectl for pid, then kill?
+			if (WdaProcess != null)
+			{
+				// Launched with --console, so killing the local xcrun devicectl process tears down the
+				// remote WDA runner too (same mechanism TargetDeviceIOS uses to stop the game app).
+				if (!WdaProcess.HasExited)
+				{
+					try
+					{
+						WdaProcess.ProcessObject?.Kill(true);
+					}
+					catch (Exception Ex)
+					{
+						Log.Verbose("Failed to kill WebDriverAgent runner process: {0}", Ex.Message);
+					}
+				}
+				WdaProcess = null;
+			}
 		}
 
 		/// <summary>

@@ -1074,7 +1074,11 @@ namespace Gauntlet
 			if (AppiumContainer != null)
 			{
 				Log.Info("Appium Enabled: {0} on {1}", Install.Name, this);
-				AppiumContainer.Start(IOSInstall.PackageName);
+				// Major version only (e.g. "17") - needed so Appium doesn't try to auto-detect platformVersion
+				// by querying the connected real-device list via usbmuxd, which fails for devices only
+				// reachable via the devicectl (CoreDevice) tunnel ("Could not find the expected device").
+				string OSMajorVersionString = ConnectedDevices.TryGetValue(UUID, out ConnectedDevice ConnectedInfo) ? ConnectedInfo.IOSMajorVersion.ToString() : null;
+				AppiumContainer.Start(IOSInstall.PackageName, IPAddress, OSMajorVersionString);
 			}
 
 			Log.Info("Launching {0} on {1}", Install.Name, this);

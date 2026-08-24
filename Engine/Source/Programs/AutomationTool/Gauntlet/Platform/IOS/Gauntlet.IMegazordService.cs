@@ -35,24 +35,41 @@ namespace Gauntlet
 	}
 
 	/// <summary>
+	/// Bundle of host-side pairing artifacts for an iOS device returned by Megazord in a single lookup.
+	/// </summary>
+	public class IOSDevicePairingInfo
+	{
+		/// <summary>
+		/// Base64-encoded lockdown pair record plist for the device.
+		/// Decoded and written to <c>/var/db/lockdown/&lt;UDID&gt;.plist</c>.
+		/// </summary>
+		public string? LockdownKey { get; set; }
+
+		/// <summary>
+		/// Base64-encoded SystemConfiguration plist for the host that paired the device.
+		/// Decoded and written to <c>/var/db/lockdown/SystemConfiguration.plist</c>.
+		/// </summary>
+		public string? SystemConfig { get; set; }
+
+		/// <summary>
+		/// Base64-encoded RemotePairing peer record plist for the device.
+		/// Decoded and written to <c>/var/db/lockdown/RemotePairing/user_&lt;uid&gt;/peers/&lt;UDID&gt;.plist</c>.
+		/// </summary>
+		public string? PairingData { get; set; }
+	}
+
+	/// <summary>
 	/// iOS-specific portion of the <see cref="IMegazordService"/> contract.
 	/// </summary>
 	public partial interface IMegazordService
 	{
 		/// <summary>
-		/// Get the base64-encoded lockdown pair record plist for an iOS device by its UUID/serial.
-		/// Returns null if the device is not found or has no lockdown key.
+		/// Get the host-side pairing artifacts (lockdown key, SystemConfiguration plist, RemotePairing peer
+		/// record) for an iOS device by its UUID/serial in a single Megazord lookup.
+		/// Returns null if the device is not found. Individual fields are null if not recorded for the device.
 		/// </summary>
 		/// <param name="Serial">iOS device UDID</param>
-		Task<string?> GetDeviceLockdownKeyAsync(string Serial);
-
-		/// <summary>
-		/// Get the base64-encoded SystemConfiguration plist for the host that paired the iOS device.
-		/// Decoded contents are written to <c>/var/db/lockdown/SystemConfiguration.plist</c>.
-		/// Returns null if the device is not found or has no system_config recorded.
-		/// </summary>
-		/// <param name="Serial">iOS device UDID</param>
-		Task<string?> GetDeviceSystemConfigAsync(string Serial);
+		Task<IOSDevicePairingInfo?> GetDevicePairingInfoAsync(string Serial);
 
 		/// <summary>
 		/// Get the latest known battery state for an iOS device (cycle count, level, charging status,
