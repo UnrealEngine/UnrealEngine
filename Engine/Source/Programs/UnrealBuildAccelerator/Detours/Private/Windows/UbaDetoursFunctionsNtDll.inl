@@ -71,7 +71,7 @@ const tchar* StdToString(DWORD stdHandle)
 	return L"StdINVALID";
 }
 
-#if UBA_DEBUG_LOG_ENABLED
+#if UBA_DEBUG_LOG_ENABLED || UBA_ASSERTS_ENABLED
 StringBuffer<32> ToString(NTSTATUS s)
 {
 	StringBuffer<32> res;

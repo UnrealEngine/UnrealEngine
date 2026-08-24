@@ -100,6 +100,12 @@ namespace uba
 	#define UBA_SHIPPING_ASSERTF(x, fmt, ...) do { UBA_FMT_CHECK(fmt, ##__VA_ARGS__); if (x) break; uba::StringBuffer<> _buf; _buf.Appendf(fmt, ##__VA_ARGS__); uba::UbaAssert(_buf.data, __FILE__, __LINE__, #x, true, 543221, nullptr, 0); } while(false)
 
 	#if UBA_DEBUG
+	#define UBA_ASSERTS_ENABLED 1
+	#else
+	#define UBA_ASSERTS_ENABLED 0
+	#endif
+
+	#if UBA_ASSERTS_ENABLED
 	#define UBA_ASSERT(x) UBA_SHIPPING_ASSERT(x)
 	#define UBA_ASSERTF(x, fmt, ...) UBA_SHIPPING_ASSERTF(x, fmt, ##__VA_ARGS__)
 	#define UBA_ASSERT_MESSAGEBOX 0
