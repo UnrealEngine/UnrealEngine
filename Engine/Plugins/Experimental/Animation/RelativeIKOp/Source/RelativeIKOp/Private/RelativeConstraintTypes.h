@@ -8,8 +8,9 @@
 // Forward type declarations
 class FPoseOverlay;
 class FRelativeNodeTargetContainer;
-struct FNodeTargetFrameData;
 struct FEdgeTargetFrameData;
+struct FOneEuroFilterSettings;
+struct FNodeTargetFrameData;
 struct FNodeTargetDeltaData;
 struct FRelativeBodyFrameData;
 struct FRelativeBodyGraphData;
@@ -23,6 +24,33 @@ enum class EDistanceWeightMode : uint8
 	Cubic      UMETA(DisplayName = "Cubic"),
 	Quartic    UMETA(DisplayName = "Quartic"),
 	// Quintic    UMETA(DisplayName = "Quintic")
+};
+
+// filter a vector over time using directly passed velocity smoothed estimator (instead of derivative estimator)
+struct FOneEuroDirectVelocityFilter
+{
+	FVector Update(const FVector& InValue, const FVector& InVelocity, const double InDeltaTime, const FOneEuroFilterSettings& InSettings);
+
+	void Reset(const FVector& InValue)
+	{
+		PrevValue = InValue;
+		PrevVelocity = FVector::ZeroVector;
+		bIsFirstRun = false;
+	}
+
+	void Reset() { bIsFirstRun = true; }
+
+	static FVector AlphaFromHz(const double InDeltaTime, const FVector& InFreqCutoffHz);
+
+	static double ClampDeltaTime(const double InDeltaTime);
+
+	static double ClampFreqToFramerate(const double InHz, const double InDeltaTime);
+
+private:
+	
+	FVector PrevValue = FVector::ZeroVector;
+	FVector PrevVelocity = FVector::ZeroVector;
+	bool bIsFirstRun = true;
 };
 
 // Settings for computing pair constraints from source distance info
@@ -226,11 +254,20 @@ struct FNodeTargetDeltaData
 	// Previous frame source location for velocity computations
 	FVector PrevSourceLocation = FVector::ZeroVector;
 	
+	// Previous frame source rotation for pair velocity computations
+	FQuat PrevSourceRotation = FQuat::Identity;
+	
 	// Integrated delta over position (for maintaining global deltas and damping)
 	FVector AccumDeltaPos = FVector::ZeroVector;
 	
 	// Integrated delta over attach scales (accumulated scale diff from base)
 	double AccumDeltaScale = 0.0;
+};
+
+// Holds per-edgenode data between frames (currently the 1-euro filters for runtime smoothing)
+struct FEdgeNodeDeltaData
+{
+	FOneEuroDirectVelocityFilter PairPointFilters;
 };
 
 struct FTargetEffectPair

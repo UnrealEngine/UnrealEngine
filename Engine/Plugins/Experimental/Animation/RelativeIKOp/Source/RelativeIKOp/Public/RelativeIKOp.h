@@ -11,6 +11,7 @@
 #include "RelativePinTypes.h"
 #include "Retargeter/IKRetargetOps.h"
 #include "Retargeter/RetargetOps/PinBoneOp.h"
+#include "Retargeter/RetargetOps/RetargetOpUtils.h"
 
 #include "RelativeIKOp.generated.h"
 
@@ -261,6 +262,14 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Debug")
 	bool bDryRun = false;
 
+	// Apply 1-euro-like runtime constraint smoothing
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
+	bool bApplyAdaptiveRuntimeConstraintSmoothing = true;
+	
+	// 1-euro filter settings
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
+	FOneEuroFilterSettings RuntimeConstraintSmoothSettings = {0.7, 10.0, 15.0};
+	
 	// Apply prop pin post-solve
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
 	bool bApplyPostSolvePinning = true;
@@ -383,7 +392,7 @@ private:
 	void LoadTargetLocations(TArray<FVector>& OutTargetLocs, const TArray<FIKRigGoal>& IKGoals);
 	
 	// Compute runtime nearest (or approximation) for all graph edges
-	void ComputeRuntimePairData(FRelativeBodyFrameData& PairData, const FRelativeBodyGraphData& GraphData, const TArray<FTransform>& SourcePose, double SourceScale);
+	void ComputeRuntimePairData(FRelativeBodyFrameData& PairData, const FRelativeBodyGraphData& GraphData, const TArray<FTransform>& SourcePose, double SourceScale, double DeltaTime);
 	
 	// Semi-generalized access setup for multiple settings pieces
 	enum class EWeightSettings : uint8 {SettingsTracking, SettingsEffector, SettingsPin};
@@ -561,6 +570,8 @@ private:
 	FRelativeNodeTargetContainer NodeTargetContainer;
 	// Multi-frame (delta) target data
 	TArray<FNodeTargetDeltaData> NodeDeltaData;
+	// Multi-frame (delta) edge data
+	TArray<FEdgeNodeDeltaData> EdgeNodeDeltaData;
 	// Per-frame graph node data (computed at top of ::Run)
 	TArray<FNodeTargetFrameData> NodeFrameData;
 	// Per-frame edge data

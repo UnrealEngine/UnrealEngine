@@ -1030,8 +1030,10 @@ void UpdateConstraintNodeDeltas(
 		}
 		
 		const FVector BoneLoc = SourcePose[SourceBoneIdx].GetLocation();
+		const FQuat BoneRot = SourcePose[SourceBoneIdx].GetRotation();
 		// Update pos for next frame here
 		OutDeltaData[NodeIdx].PrevSourceLocation = BoneLoc;
+		OutDeltaData[NodeIdx].PrevSourceRotation = BoneRot;
 	}
 	
 	// Update target accumulators

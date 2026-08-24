@@ -122,6 +122,7 @@ bool FIKRetargetRelativeIKOp::Initialize(
 	// TODO: Possibly put this in general reset function
 	// Force delta-data reset on reinit
 	NodeDeltaData.Reset();
+	EdgeNodeDeltaData.Reset();
 	bPropDampingInitialized = false;
 	
 	bIsInitialized = true;
@@ -190,7 +191,7 @@ void FIKRetargetRelativeIKOp::Run(
 	{
 		// TODO: Also need runtime setup, such as pin-bounds loaded in here (or update in target pin update above)
 		// Compute runtime closest points for constraint solver
-		ComputeRuntimePairData(RuntimeFrameData, GraphData, InSourceGlobalPose, SourceScale);
+		ComputeRuntimePairData(RuntimeFrameData, GraphData, InSourceGlobalPose, SourceScale, InDeltaTime);
 	}
 	
 	FQuat FloorOrient;
@@ -1000,11 +1001,23 @@ void FIKRetargetRelativeIKOp::SetupNodeDeltaData(const FRelativeBodyGraphData& G
 			int32 SourceIdx = NodeFrameData[NodeIdx].SourceSkelIndex;
 			const FTransform SourceTfm = (SourcePose.IsValidIndex(SourceIdx)) ? SourcePose[SourceIdx] : FTransform::Identity;
 			NodeDeltaData[NodeIdx].PrevSourceLocation = SourceTfm.GetLocation();
+			NodeDeltaData[NodeIdx].PrevSourceRotation = SourceTfm.GetRotation();
 			NodeDeltaData[NodeIdx].AccumDeltaPos = FVector::ZeroVector;
 			NodeDeltaData[NodeIdx].AccumDeltaScale = 0.0;
 		}
 		
 		bPropDampingInitialized = false;
+	}
+	
+	bool bIncompatEdgeSize = GraphData.EdgeNodes.Num() != EdgeNodeDeltaData.Num();
+	if (bIncompatEdgeSize || bChangedGraphData)
+	{
+		// TODO: Might prefer to reset this elsewhere
+		EdgeNodeDeltaData.SetNumUninitialized(GraphData.EdgeNodes.Num());
+		for (int32 EdgeNodeIdx=0; EdgeNodeIdx < GraphData.EdgeNodes.Num(); ++EdgeNodeIdx)
+		{
+			EdgeNodeDeltaData[EdgeNodeIdx].PairPointFilters = {};
+		}
 	}
 	
 	// Force-reset scale delta accumulator (always relative to base pin scale) if not solving coupled prop scale
@@ -1403,7 +1416,7 @@ void FIKRetargetRelativeIKOp::LoadTargetLocations(TArray<FVector>& OutTargetLocs
 	}
 }
 
-void FIKRetargetRelativeIKOp::ComputeRuntimePairData(FRelativeBodyFrameData& PairData, const FRelativeBodyGraphData& GraphData, const TArray<FTransform>& SourcePose, double SourceScale)
+void FIKRetargetRelativeIKOp::ComputeRuntimePairData(FRelativeBodyFrameData& PairData, const FRelativeBodyGraphData& GraphData, const TArray<FTransform>& SourcePose, double SourceScale, double DeltaTime)
 {
 	const int32 NumEdges = GraphData.Edges.Num();
 	const int32 NumEdgeNodes = GraphData.EdgeNodes.Num();
@@ -1422,6 +1435,9 @@ void FIKRetargetRelativeIKOp::ComputeRuntimePairData(FRelativeBodyFrameData& Pai
 	{
 		if (!NodeTargetContainer.IsEdgeActive(EdgeIdx))
 		{
+			// Force-clear filters if we're skipping the edge
+			EdgeNodeDeltaData[2*EdgeIdx+0].PairPointFilters.Reset();
+			EdgeNodeDeltaData[2*EdgeIdx+1].PairPointFilters.Reset();
 			continue;
 		}
 
@@ -1434,6 +1450,9 @@ void FIKRetargetRelativeIKOp::ComputeRuntimePairData(FRelativeBodyFrameData& Pai
 		const double EdgeWeight = (EdgeFrameData.Num() > 0) ? EdgeFrameData[EdgeIdx].Weight : 1.0;
 		if (FMath::IsNearlyZero(NodeWeightA) || FMath::IsNearlyZero(NodeWeightB) || FMath::IsNearlyZero(EdgeWeight))
 		{
+			// Force-clear filters if we're skipping the edge
+			EdgeNodeDeltaData[2*EdgeIdx+0].PairPointFilters.Reset();
+			EdgeNodeDeltaData[2*EdgeIdx+1].PairPointFilters.Reset();
 			continue;
 		}
 		
@@ -1449,6 +1468,9 @@ void FIKRetargetRelativeIKOp::ComputeRuntimePairData(FRelativeBodyFrameData& Pai
 
 		const FTransform& SourceBoneTfmA = SourcePose.IsValidIndex(SourceBoneIdxA) ? SourcePose[SourceBoneIdxA] : FTransform::Identity;
 		const FTransform& SourceBoneTfmB = SourcePose.IsValidIndex(SourceBoneIdxB) ? SourcePose[SourceBoneIdxB] : FloorTfm;
+		
+		const FTransform SourceBoneTfmA_Prev = FTransform(NodeDeltaData[NodeIdxA].PrevSourceRotation, NodeDeltaData[NodeIdxA].PrevSourceLocation);
+		const FTransform SourceBoneTfmB_Prev = FTransform(NodeDeltaData[NodeIdxB].PrevSourceRotation, NodeDeltaData[NodeIdxB].PrevSourceLocation);
 		
 		const FRelativeBodyVolumeShape& VolShapeA = RuntimeVolumes[NodeIdxA].SourceVolume;
 		const FRelativeBodyVolumeShape& VolShapeB = RuntimeVolumes[NodeIdxB].SourceVolume;
@@ -1499,6 +1521,9 @@ void FIKRetargetRelativeIKOp::ComputeRuntimePairData(FRelativeBodyFrameData& Pai
 		const double RadThresh = ScaledDistThresh + MaxReachA + MaxReachB;
 		if (CenterDistSq > RadThresh*RadThresh)
 		{
+			// Force-clear filters if we're skipping the edge
+			EdgeNodeDeltaData[2*EdgeIdx+0].PairPointFilters.Reset();
+			EdgeNodeDeltaData[2*EdgeIdx+1].PairPointFilters.Reset();
 			continue;
 		}
 
@@ -1506,7 +1531,7 @@ void FIKRetargetRelativeIKOp::ComputeRuntimePairData(FRelativeBodyFrameData& Pai
 		double Dist = FRelativeBodyVolumeHelpers::GetClosestPointsWithDelta(SurfaceA, SurfaceB, Direction, SourceBoneTfmA, ScaledShapeA, SourceBoneTfmB, ScaledShapeB);
 		
 		const double SmallEps = 1e-4;
-		// Treat as interior point, use
+		// Treat as interior point, use single side of interior
 		if (Dist > 0)
 		{
 			SurfaceB = SurfaceA + Direction * SmallEps;
@@ -1517,9 +1542,33 @@ void FIKRetargetRelativeIKOp::ComputeRuntimePairData(FRelativeBodyFrameData& Pai
 		FRelativeBodyTransform BodyTfmA, BodyTfmB;
 		ComputeBodyTransform(BodyTfmA, NodeFrameData[NodeIdxA].SourceOffsetTfm, SourceBoneTfmA, FQuat::Identity, SourceScale);
 		ComputeBodyTransform(BodyTfmB, NodeFrameData[NodeIdxB].SourceOffsetTfm, SourceBoneTfmB, FQuat::Identity, SourceScale);
+		
+		FVector LocalPointA = InverseBodyTransform(BodyTfmA, SurfaceA);
+		FVector LocalPointB = InverseBodyTransform(BodyTfmB, SurfaceB);
+		
+		if (Settings.bApplyAdaptiveRuntimeConstraintSmoothing)
+		{
+			FRelativeBodyTransform BodyTfmA_Prev, BodyTfmB_Prev;
+			ComputeBodyTransform(BodyTfmA_Prev, NodeFrameData[NodeIdxA].SourceOffsetTfm, SourceBoneTfmA_Prev, FQuat::Identity, SourceScale);
+			ComputeBodyTransform(BodyTfmB_Prev, NodeFrameData[NodeIdxB].SourceOffsetTfm, SourceBoneTfmB_Prev, FQuat::Identity, SourceScale);
+			
+			const double InvSourceScale = (Settings.bIgnoreSourceScale) ? 1.0 / SourceScale : 1.0;
+			
+			const FVector PrevA = ApplyBodyTransform(BodyTfmA_Prev, LocalPointA);
+			const FVector PrevB = ApplyBodyTransform(BodyTfmB_Prev, LocalPointB);
+			const FVector DeltaA = SurfaceA - PrevA;
+			const FVector DeltaB = SurfaceB - PrevB;
+			const FVector RelativeVelB_A = (DeltaTime > UE_KINDA_SMALL_NUMBER) ? InvSourceScale * (DeltaB - DeltaA) / DeltaTime : FVector::ZeroVector;
+			
+			const FVector SmoothedPtA = EdgeNodeDeltaData[2*EdgeIdx+0].PairPointFilters.Update(SurfaceA, -RelativeVelB_A, DeltaTime, Settings.RuntimeConstraintSmoothSettings);
+			const FVector SmoothedPtB = EdgeNodeDeltaData[2*EdgeIdx+1].PairPointFilters.Update(SurfaceB, RelativeVelB_A, DeltaTime, Settings.RuntimeConstraintSmoothSettings);
+			
+			LocalPointA = InverseBodyTransform(BodyTfmA, SmoothedPtA);
+			LocalPointB = InverseBodyTransform(BodyTfmB, SmoothedPtB);
+		}
 
-		PairData.LocalPairPts[2*EdgeIdx+0] = FVector3f(InverseBodyTransform(BodyTfmA, SurfaceA));
-		PairData.LocalPairPts[2*EdgeIdx+1] = FVector3f(InverseBodyTransform(BodyTfmB, SurfaceB));
+		PairData.LocalPairPts[2*EdgeIdx+0] = FVector3f(LocalPointA);
+		PairData.LocalPairPts[2*EdgeIdx+1] = FVector3f(LocalPointB);
 	}
 }
 

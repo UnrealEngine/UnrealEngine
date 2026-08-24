@@ -3,6 +3,7 @@
 #include "RelativeConstraintTypes.h"
 
 #include "Containers/Array.h"
+#include "Retargeter/RetargetOps/RetargetOpUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RelativeConstraintTypes)
 
@@ -117,4 +118,59 @@ TArrayView<const int32> FRelativeNodeTargetContainer::GetEffectIndices(int32 Tar
 	const int32* StartPtr = TargetEdgeNodeEffectIdxCSR.GetData() + Offset;
 	
 	return TArrayView{StartPtr, Count};
+}
+
+FVector FOneEuroDirectVelocityFilter::Update(const FVector& InValue, const FVector& InVelocity, const double InDeltaTime, const FOneEuroFilterSettings& InSettings)
+{
+	auto LowPass = [](const FVector& InPrev, const FVector& InCurrent, const FVector& InAlpha) -> FVector
+		{
+			return FMath::Lerp(InPrev, InCurrent, InAlpha);
+		};
+		
+	if (bIsFirstRun)
+	{
+		PrevValue = InValue;
+		PrevVelocity = FVector::ZeroVector;
+		bIsFirstRun = false;
+	}
+
+	const double ClampedDeltaTime = ClampDeltaTime(InDeltaTime);
+
+	// TODO: Probably going to use smoothed value for velocity delta (externally, may need to think about that)
+	const FVector VelCutoffFreq = FVector(ClampFreqToFramerate(InSettings.VelocityCutoffFrequency, ClampedDeltaTime));
+	const FVector LowPassVelocity = LowPass(PrevVelocity, InVelocity, AlphaFromHz(ClampedDeltaTime, VelCutoffFreq));
+	PrevVelocity = LowPassVelocity;
+
+	// compute the cutoff frequency based on signal speed
+	const FVector CutoffFreq = FVector(ClampFreqToFramerate(InSettings.CutoffFrequency, ClampedDeltaTime));
+	const FVector Cutoff = CutoffFreq + InSettings.Responsiveness * LowPassVelocity.GetAbs();
+
+	// filter the signal
+	const FVector Result = LowPass(PrevValue, InValue, AlphaFromHz(ClampedDeltaTime, Cutoff));
+	PrevValue = Result;
+
+	return Result;
+}
+
+FVector FOneEuroDirectVelocityFilter::AlphaFromHz(const double InDeltaTime, const FVector& InFreqCutoffHz)
+{
+	const FVector OmegaDt = 2.0 * PI * InFreqCutoffHz * InDeltaTime;
+	return OmegaDt / (FVector::OneVector + OmegaDt);
+}
+
+double FOneEuroDirectVelocityFilter::ClampDeltaTime(const double InDeltaTime)
+{
+	constexpr double MAX_DELTATIME = 1.0 / 15.0;
+	constexpr double MIN_DELTATIME = 1.0 / 240.0;
+	return FMath::Clamp(InDeltaTime, MIN_DELTATIME, MAX_DELTATIME);
+}
+
+double FOneEuroDirectVelocityFilter::ClampFreqToFramerate(const double InHz, const double InDeltaTime)
+{
+	// calculate the theoretical maximum frequency we can sample (Speed Limit)
+	// Nyquist = SampleRate / 2 = (1 / DeltaTime) / 2
+	const double NyquistFreq = 0.5 / InDeltaTime;
+    
+	// clamp to AT MOST the Nyquist frequency
+	return (InHz > NyquistFreq) ? NyquistFreq : InHz;
 }

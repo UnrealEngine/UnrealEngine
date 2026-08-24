@@ -648,6 +648,7 @@ void FIKRetargetRelativePelvicMotionOp::SetupNodeDeltaData(const FRelativeBodyGr
 			int32 SourceIdx = NodeFrameData[NodeIdx].SourceSkelIndex;
 			const FTransform SourceTfm = (SourcePose.IsValidIndex(SourceIdx)) ? SourcePose[SourceIdx] : FTransform::Identity;
 			NodeDeltaData[NodeIdx].PrevSourceLocation = SourceTfm.GetLocation();
+			NodeDeltaData[NodeIdx].PrevSourceRotation = SourceTfm.GetRotation();
 			// NOTE: unused but should still probably initialize
 			NodeDeltaData[NodeIdx].AccumDeltaPos = FVector::ZeroVector;
 			NodeDeltaData[NodeIdx].AccumDeltaScale = 0.0;
