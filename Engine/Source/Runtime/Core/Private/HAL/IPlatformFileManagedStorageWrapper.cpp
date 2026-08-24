@@ -4,7 +4,9 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/FileManager.h"
 #include "Algo/Accumulate.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Modules/ModuleManager.h"
@@ -14,6 +16,8 @@
 
 
 DEFINE_LOG_CATEGORY(LogPlatformFileManagedStorage);
+
+CSV_DEFINE_CATEGORY(ManagedStorage, true);
 
 // Conditions under which Core.Build.cs adds ManagedStorageDebug to DynamicallyLoadedModuleNames.
 #if WITH_ENGINE && !UE_BUILD_SHIPPING && !IS_PROGRAM
@@ -220,6 +224,41 @@ void FManagedStorageScopeFileLock::Lock()
 	}
 }
 
+FPersistentStorageCategory::FPersistentStorageCategory(FString InCategoryName, TArray<FString> InDirectories, const int64 InQuota, const int64 InOptionalQuota)
+	: CategoryName(MoveTemp(InCategoryName))
+	, Directories(MoveTemp(InDirectories))
+	, StorageQuota(InQuota)
+	, OptionalStorageQuota(InOptionalQuota)
+#if CSV_PROFILER_STATS
+	, CsvStatQuota(*FString::Printf(TEXT("QuotaMB_%s"), *CategoryName))
+	, CsvStatOptionalQuota(*FString::Printf(TEXT("OptionalQuotaMB_%s"), *CategoryName))
+	, CsvStatUsedQuota(*FString::Printf(TEXT("UsedMB_%s"), *CategoryName))
+#endif
+{
+	ensure(OptionalStorageQuota < StorageQuota || StorageQuota <= 0); // optional storage quota should be a subset of the total storage quota
+}
+
+void FPersistentStorageCategory::UpdateCSVValues() const
+{
+#if CSV_PROFILER_STATS
+	auto BytesToCsvMiB = [](int64 NumBytes) -> double
+	{
+		// Negative values are the "unlimited" quota sentinel and pass through unscaled
+		return NumBytes < 0 ? double(NumBytes) : double(NumBytes) / (1024.0 * 1024.0);
+	};
+
+	FCsvProfiler::RecordCustomStat(
+		CsvStatQuota, CSV_CATEGORY_INDEX(ManagedStorage),
+		BytesToCsvMiB(GetCategoryQuota()), ECsvCustomStatOp::Set);
+	FCsvProfiler::RecordCustomStat(
+		CsvStatOptionalQuota, CSV_CATEGORY_INDEX(ManagedStorage),
+		BytesToCsvMiB(GetCategoryOptionalQuota()), ECsvCustomStatOp::Set);
+	FCsvProfiler::RecordCustomStat(
+		CsvStatUsedQuota, CSV_CATEGORY_INDEX(ManagedStorage),
+		BytesToCsvMiB(GetUsedSize()), ECsvCustomStatOp::Set);
+#endif
+}
+
 namespace UE::PersistentStorageManager::CVars
 {
 	static TAutoConsoleVariable<FString> CVar_CategoryQuotaMB(
@@ -281,6 +320,17 @@ FPersistentStorageManager::FPersistentStorageManager()
 	, Categories(InitCategories())
 {
 	RootDirectories.Init(Categories.GetCategories());
+
+#if CSV_PROFILER_STATS
+	FCsvProfiler::Get()->OnCSVProfileEndFrame().AddRaw(this, &FPersistentStorageManager::UpdateCSVValues);
+#endif
+}
+
+FPersistentStorageManager::~FPersistentStorageManager()
+{
+#if CSV_PROFILER_STATS
+	FCsvProfiler::Get()->OnCSVProfileEndFrame().RemoveAll(this);
+#endif
 }
 
 void FPersistentStorageManager::CheckPhysicalSpace() const
@@ -308,6 +358,21 @@ void FPersistentStorageManager::CheckPhysicalSpace() const
 
 		ensureMsgf(false, TEXT("Peristent storage Quotas (%" UINT64_FMT ") exceed available physical storage (%" UINT64_FMT ") for %s"), CategoryTotal, TotalDiskSpace, *PersistentDownloadDir);
 	}
+}
+
+void FPersistentStorageManager::UpdateCSVValues() const
+{
+#if CSV_PROFILER_STATS
+	if (!FCsvProfiler::IsCapturing())
+	{
+		return;
+	}
+
+	for (const FPersistentStorageCategory& Category : Categories.GetCategories())
+	{
+		Category.UpdateCSVValues();
+	}
+#endif
 }
 
 FPersistentStorageManager::FCategoryInfo FPersistentStorageManager::InitCategories()
@@ -534,4 +599,3 @@ FPersistentStorageManager::FCategoryInfo::FCategoryInfo(TArray<FPersistentStorag
 	, DefaultCategory(InDefaultCategory)
 {
 }
-

@@ -33,6 +33,7 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/ScopeRWLock.h"
+#include "ProfilingDebugging/CsvProfilerConfig.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 #include "Trace/Detail/Channel.h"
@@ -174,14 +175,7 @@ ENUM_CLASS_FLAGS(EPersistentStorageManagerFileSizeFlags);
 struct FPersistentStorageCategory
 {
 public:
-	FPersistentStorageCategory(FString InCategoryName, TArray<FString> InDirectories, const int64 InQuota, const int64 InOptionalQuota)
-		: CategoryName(MoveTemp(InCategoryName))
-		, Directories(MoveTemp(InDirectories))
-		, StorageQuota(InQuota)
-		, OptionalStorageQuota(InOptionalQuota)
-	{
-		ensure(OptionalStorageQuota < StorageQuota || StorageQuota <= 0); // optional storage quota should be a subset of the total storage quota
-	}
+	CORE_API FPersistentStorageCategory(FString InCategoryName, TArray<FString> InDirectories, const int64 InQuota, const int64 InOptionalQuota);
 
 	const FString& GetCategoryName() const
 	{
@@ -335,6 +329,8 @@ public:
 	FManagedStorageFileLockRegistry& GetLockRegistry() { return FileLockRegistry; }
 	const FManagedStorageFileLockRegistry& GetLockRegistry() const { return FileLockRegistry; }
 
+	void UpdateCSVValues() const;
+
 private:
 	EPersistentStorageManagerFileSizeFlags TryUpdateQuota(const int64 OldFileSize, const int64 NewFileSize, EPersistentStorageManagerFileSizeFlags Flags)
 	{
@@ -398,6 +394,12 @@ private:
 	mutable FRWLock FileSizesLock;
 
 	FManagedStorageFileLockRegistry FileLockRegistry;
+
+#if CSV_PROFILER_STATS
+	FName CsvStatQuota;
+	FName CsvStatOptionalQuota;
+	FName CsvStatUsedQuota;
+#endif // CSV_PROFILER_STATS
 };
 
 // NOTE: CORE_API is not used on the whole class because then FCategoryInfo is exported which appears to force the generation
@@ -428,9 +430,11 @@ public:
 	static CORE_API FPersistentStorageManager& Get();
 
 	FPersistentStorageManager();
+	~FPersistentStorageManager();
 
 private:
 	void CheckPhysicalSpace() const;
+	void UpdateCSVValues() const;
 
 public:
 	void Initialize()
