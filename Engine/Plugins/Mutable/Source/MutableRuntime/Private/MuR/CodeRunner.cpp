@@ -300,10 +300,6 @@ namespace UE::Mutable::Private
 				return ExternalResourceProvider->GetSkeletalMeshAsync(
 						Object.Get(), LODBegin, LODEnd, GeometryLODBegin, GeometryLODEnd, ConversionFlags, ResultCallback);
 			}
-			else
-			{
-				UE_LOGF(LogMutableCore, Error, "Trying to load an invalid USkeletaMesh object.");
-			}
 		}
 		else
 		{
