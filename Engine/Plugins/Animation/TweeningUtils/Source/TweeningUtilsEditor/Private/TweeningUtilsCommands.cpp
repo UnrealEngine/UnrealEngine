@@ -24,7 +24,7 @@ FTweeningUtilsCommands::FTweeningUtilsCommands()
 
 void FTweeningUtilsCommands::RegisterCommands()
 {
-	static_assert(static_cast<int32>(EBlendFunction::Num) == 14, "Add a command here");
+	static_assert(static_cast<int32>(EBlendFunction::Num) == 15, "Add a command here");
 	UI_COMMAND(SetControlsToTween, "Tween ", "Interpolates between the previous and next keys", EUserInterfaceActionType::RadioButton, FInputChord() );
 	UI_COMMAND(SetTweenPushPull, "Push / Pull", "Push or pull the values to the interpolation between the previous and next keys", EUserInterfaceActionType::RadioButton, FInputChord() );
 	UI_COMMAND(SetTweenBlendNeighbor, "Blend Neighbor", "Blend to the next or previous values for selected keys", EUserInterfaceActionType::RadioButton, FInputChord() );
@@ -39,6 +39,7 @@ void FTweeningUtilsCommands::RegisterCommands()
 	UI_COMMAND(SetTweenBlendToBuffer, "Blend To Buffer", "Blends the selected keys (or all drawn curves, if none are selected) toward their buffered curves.", EUserInterfaceActionType::RadioButton, FInputChord() );
 	UI_COMMAND(SetTweenScaleFromNeighborLeft, "Scale From Neighbor Left", "Scales the selected keys toward the unselected key on their left, landing on it at half strength and overshooting at full.", EUserInterfaceActionType::RadioButton, FInputChord() );
 	UI_COMMAND(SetTweenScaleFromNeighborRight, "Scale From Neighbor Right", "Scales the selected keys toward the unselected key on their right, landing on it at half strength and overshooting at full.", EUserInterfaceActionType::RadioButton, FInputChord() );
+	UI_COMMAND(SetTweenBlendToMirror, "Blend To Mirror", "Blends the selected keys (or the selected controls at the current time) toward their mirrored pose.", EUserInterfaceActionType::RadioButton, FInputChord() );
 	UI_COMMAND(ToggleOvershootMode, "Overshoot mode", "Overshoot extends the available range over 100%", EUserInterfaceActionType::ToggleButton, FInputChord(EKeys::U, EModifierKey::Control) );
 	
 	UI_COMMAND(DragAnimSliderTool, "Drag Anim Slider Tool", "Drag the anim slider", EUserInterfaceActionType::Button, FInputChord(EKeys::U));

@@ -147,6 +147,9 @@ public:
 
 	UE_API void InitCurveEditor(const FCurveEditorInitParams& InInitParams);
 
+	/** @return The editor this curve editor belongs to, or NAME_None. See FCurveEditorInitParams::HostIdentifier. */
+	FName GetHostIdentifier() const { return HostIdentifier; }
+
 	UE_API virtual int32 GetSupportedTangentTypes();
 
 	UE::CurveEditor::FTransactionManager* GetTransactionManager() const { return TransactionManager.Get(); }
@@ -807,6 +810,9 @@ protected:
 
 	/** The zoom scale config that was passed in to us in InitCurveEditor. */
 	TAttribute<const FCurveEditorZoomScaleConfig*> ZoomScalingAttr;
+
+	/** The host identifier that was passed in to us in InitCurveEditor. */
+	FName HostIdentifier;
 
 	/** List of tool extensions we have initialized. */
 	TMap<FCurveEditorToolID, TUniquePtr<ICurveEditorToolExtension>> ToolExtensions;

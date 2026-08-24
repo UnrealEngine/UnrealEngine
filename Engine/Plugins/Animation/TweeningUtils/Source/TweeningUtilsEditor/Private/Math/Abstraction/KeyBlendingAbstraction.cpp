@@ -60,7 +60,7 @@ struct FStaticBlendFunctionData
 
 static FStaticBlendFunctionData& GetFunctionData(EBlendFunction InFunction)
 {
-	static_assert(static_cast<int32>(EBlendFunction::Num) == 14, "Extend this array");
+	static_assert(static_cast<int32>(EBlendFunction::Num) == 15, "Extend this array");
 	constexpr int32 Num = static_cast<int32>(EBlendFunction::Num);
 	static FStaticBlendFunctionData Data[Num] =
 	{
@@ -161,6 +161,13 @@ static FStaticBlendFunctionData& GetFunctionData(EBlendFunction InFunction)
 			LOCTEXT("ScaleFromNeighborRight.Abbreviation", "SNR"),
 			LOCTEXT("ScaleFromNeighborRight.Description", "Scales the selected keys toward the unselected key on their right, landing on it at half strength and overshooting at full."),
 			TEXT("ScaleFromNeighborRight")
+		),
+		FStaticBlendFunctionData(
+			EBlendFunction::BlendToMirror, FTweeningUtilsCommands::Get().SetTweenBlendToMirror,
+			LOCTEXT("BlendToMirror.Label", "Blend To Mirror"),
+			LOCTEXT("BlendToMirror.Abbreviation", "BM"),
+			LOCTEXT("BlendToMirror.Description", "Blends the selected keys (or the selected controls at the current time) toward their mirrored pose."),
+			TEXT("BlendToMirror")
 		)
 	};
 

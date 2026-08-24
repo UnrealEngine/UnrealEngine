@@ -25,6 +25,7 @@ namespace UE
 namespace Sequencer
 {
 const FName FCurveEditorExtension::CurveEditorTabName = FName(TEXT("SequencerGraphEditor"));
+const FName FCurveEditorExtension::CurveEditorHostIdentifier = FName("Sequencer");
 
 FCurveEditorExtension::FCurveEditorExtension()
 {}

@@ -16,6 +16,7 @@
 
 class UControlRig;
 class ISequencer;
+struct FControlRigSelectedKeysResult;
 
 /** One stored pose together with the frame it is keyed at and the per-control channels to key. */
 struct FControlRigPoseAtFrame
@@ -50,6 +51,15 @@ public:
 	*/
 	static UE_API void MirrorControls(const TArray<UControlRig*>& InAllControlRigs, const TArray<UControlRig*>& InSelectedControlRigs, const TSharedPtr<ISequencer>& InSequencer,
 		bool bMirrorUnselected, bool bMirrorOnKeys, bool bAtCurrentTime, bool bCopyTangents, bool bFlipTangents);
+
+	/**
+	* Mirrors an already gathered set of selected keys, writing a mirrored key per key time. This is the keyed half of
+	* MirrorControls, split out so callers that gather their own key set (e.g. the Blend To Mirror tween, which mirrors
+	* the same keys repeatedly while the slider moves) can reuse it. Unlike MirrorControls this opens no transaction -
+	* the caller owns that - and it does not touch rigs that are absent from InKeys.
+	*/
+	static UE_API void MirrorControlsOnKeys(const TArray<UControlRig*>& InControlRigs, const TSharedPtr<ISequencer>& InSequencer,
+		const FControlRigSelectedKeysResult& InKeys, bool bMirrorUnselected, bool bAtCurrentTime, bool bCopyTangents, bool bFlipTangents);
 
 	/** Clears all stored entries (the shared mirror table is kept; it is just a lookup cache). */
 	UE_API void Reset();

@@ -3,6 +3,8 @@
 #include "CurveEditorTweenModels.h"
 
 #include "ContextAwareTweeningModel.h"
+#include "CurveEditor.h"
+#include "Math/Abstraction/TweenModelRegistry.h"
 #include "Math/Models/CurveBufferTweenModel.h"
 #include "Math/Models/CurveKeyOffsetTweenModel.h"
 #include "Math/Models/CurveTimeOffsetTweenModel.h"
@@ -27,7 +29,9 @@ static TArray<TweeningUtilsEditor::FTweenModelUIEntry> MakeTweenModels(TWeakPtr<
 			);
 		Result.Emplace(MoveTemp(TweenModel), FTweenModelDisplayInfo(TBlendFunction));
 	};
-	static_assert(static_cast<int32>(EBlendFunction::Num) == 14, "You probably want to add the new tween function here.");
+	// EBlendFunction::BlendToMirror is not listed here: it needs a Control Rig, which this module cannot depend on, so
+	// ControlRigEditor contributes it through FTweenModelRegistry (appended below) instead.
+	static_assert(static_cast<int32>(EBlendFunction::Num) == 15, "You probably want to add the new tween function here.");
 
 	// Could use TweeningUtilsEditor::ForEachCurveTweenable, but the functions are supposed to be listed in this specific order.
 	AddCurveTweenable.template operator()<EBlendFunction::BlendNeighbor>();
@@ -72,6 +76,14 @@ static TArray<TweeningUtilsEditor::FTweenModelUIEntry> MakeTweenModels(TWeakPtr<
 			),
 		FTweenModelDisplayInfo(EBlendFunction::BlendToBuffer)
 	);
+	// Tween functions contributed by other modules, e.g. Control Rig's Blend To Mirror. This toolbar is built for every
+	// curve editor in the editor, so the host identifier is what lets a contribution restrict itself to some of them.
+	const TSharedPtr<FCurveEditor> CurveEditorPin = InCurveEditor.Pin();
+	FTweenModelRegistry::Get().AppendRegisteredModels(
+		CurveEditorPin ? CurveEditorPin->GetHostIdentifier() : NAME_None,
+		TAttribute<TWeakPtr<FCurveEditor>>(InCurveEditor),
+		Result
+		);
 
 	return Result;
 }

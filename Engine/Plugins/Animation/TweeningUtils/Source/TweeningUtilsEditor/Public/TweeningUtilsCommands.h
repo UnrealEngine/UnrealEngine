@@ -28,6 +28,7 @@ public:
 	TSharedPtr<FUICommandInfo> SetTweenBlendToBuffer;
 	TSharedPtr<FUICommandInfo> SetTweenScaleFromNeighborLeft;
 	TSharedPtr<FUICommandInfo> SetTweenScaleFromNeighborRight;
+	TSharedPtr<FUICommandInfo> SetTweenBlendToMirror;
 	TSharedPtr<FUICommandInfo> ToggleOvershootMode;
 
 	/** Triggers detection of mouse movement to drive the slider indirectly. */

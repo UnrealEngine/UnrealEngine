@@ -312,144 +312,7 @@ void FControlRigPoseController::MirrorControls(const TArray<UControlRig*>& InAll
 
 	if (bHasKeys)
 	{
-		const FFrameRate TickResolution = InSequencer->GetFocusedTickResolution();
-		const FFrameNumber CurrentFrame = InSequencer->GetLocalTime().Time.FrameNumber;
-
-		//keys are written via FRigControlModifiedContext::LocalTime (seconds stored as float); replicate the
-		//track editor's seconds->frame rounding so the tangent pass looks the key up at exactly where it landed
-		auto ResolveKeyFrame = [TickResolution](FFrameNumber InFrame) -> FFrameNumber
-		{
-			const float Seconds = (float)TickResolution.AsSeconds(FFrameTime(InFrame));
-			return TickResolution.AsFrameTime((double)Seconds).RoundToFrame();
-		};
-
-		//for the "at current time" option, anchor the earliest selected key (across all rigs) to the current time
-		FFrameNumber EarliestFrame;
-		bool bEarliestSet = false;
-		if (bAtCurrentTime)
-		{
-			for (const TPair<UControlRig*, TMap<FFrameNumber, TMap<FName, EControlRigContextChannelToKey>>>& RigPair : Keys.RigToFrameToControlMask)
-			{
-				for (const TPair<FFrameNumber, TMap<FName, EControlRigContextChannelToKey>>& FramePair : RigPair.Value)
-				{
-					if (!bEarliestSet || FramePair.Key < EarliestFrame)
-					{
-						EarliestFrame = FramePair.Key;
-						bEarliestSet = true;
-					}
-				}
-			}
-		}
-
-		//tangent copying is a separate pass: capture before the paste (it may overwrite source keys), apply after
-		FControlRigKeyTangentTransfer TangentTransfer;
-
-		{
-			//suppress per-frame broadcasts, path-tracer invalidation, gizmo/pose refresh ("flashing") and spawnable
-			//churn while we sample many frames; these restore before the final ForceEvaluate below refreshes the UI
-			FControlRigEditMode::FTurnOffPosePoseUpdate TurnOffPoseUpdate;
-			FAllSpawnableRestoreState SpawnableRestoreState(InSequencer->GetSharedPlaybackState());
-			TSharedPtr<ISequencer> SequencerForBaking = InSequencer;
-			UE::Sequencer::FSequencerBakingSetupRestore BakingSetupRestore(SequencerForBaking);
-			InSequencer->EnterSilentMode();
-			ON_SCOPE_EXIT{ InSequencer->ExitSilentMode(); };
-
-			for (UControlRig* ControlRig : InAllControlRigs)
-			{
-				if (!ControlRig)
-				{
-					continue;
-				}
-				const TMap<FFrameNumber, TMap<FName, EControlRigContextChannelToKey>>* Frames = Keys.RigToFrameToControlMask.Find(ControlRig);
-				if (!Frames || Frames->Num() == 0)
-				{
-					continue;
-				}
-				ControlRig->Modify();
-
-				//gather all of the rig's parameter sections so tangent copying searches them (a selected key, and the
-				//key the paste writes, can live in any section when layered/additive sections are used)
-				TArray<UMovieSceneControlRigParameterSection*> RigSections;
-				if (bCopyTangents)
-				{
-					if (UMovieSceneSequence* FocusedSequence = InSequencer->GetFocusedMovieSceneSequence())
-					{
-						if (UMovieSceneControlRigParameterTrack* Track = FControlRigSequencerHelpers::FindControlRigTrack(FocusedSequence, ControlRig))
-						{
-							for (UMovieSceneSection* SectionObject : Track->GetAllSections())
-							{
-								if (UMovieSceneControlRigParameterSection* ParameterSection = Cast<UMovieSceneControlRigParameterSection>(SectionObject))
-								{
-									RigSections.Add(ParameterSection);
-								}
-							}
-						}
-					}
-				}
-
-				FControlRigPoseController Controller;
-
-				//gather the keyed controls and map each to its mirror counterpart; save only that set (keyed +
-				//counterparts) instead of the whole rig - SavePose evaluates once per space-switched control, so
-				//snapshotting only what we mirror is the dominant per-frame saving
-				TSet<FName> KeyedControls;
-				for (const TPair<FFrameNumber, TMap<FName, EControlRigContextChannelToKey>>& FramePair : *Frames)
-				{
-					for (const TPair<FName, EControlRigContextChannelToKey>& ControlPair : FramePair.Value)
-					{
-						KeyedControls.Add(ControlPair.Key);
-					}
-				}
-				TMap<FName, FName> MirrorNames;
-				Controller.BuildMirrorNameMap(ControlRig, KeyedControls.Array(), MirrorNames);
-
-				//the paste needs both the target controls and the counterparts it reads values from
-				TSet<FName> ControlsToSave = KeyedControls;
-				for (const TPair<FName, FName>& NamePair : MirrorNames)
-				{
-					ControlsToSave.Add(NamePair.Value);
-				}
-
-				bool bFirstFrame = true;
-				for (const TPair<FFrameNumber, TMap<FName, EControlRigContextChannelToKey>>& FramePair : *Frames)
-				{
-					const FFrameNumber SourceFrame = FramePair.Key;
-					//where the mirrored key is written: the original key time, or offset from the current time
-					const FFrameNumber DestFrame = (bAtCurrentTime && bEarliestSet) ? (CurrentFrame + (SourceFrame - EarliestFrame)) : SourceFrame;
-
-					//evaluate the rig at the original key time (lightweight; no playhead move) so the captured pose is the pose at that key
-					UE::AIE::FEvalHelpers::EvaluateControlRigAtFrame(InSequencer.Get(), ControlRig, SourceFrame, /*bDoubleEvaluate*/bFirstFrame);
-					bFirstFrame = false;
-
-					const int32 EntryIndex = Controller.AddEntry(DestFrame);
-					Controller.SaveEntryPose(EntryIndex, ControlRig, ControlsToSave);
-					for (const TPair<FName, EControlRigContextChannelToKey>& ControlPair : FramePair.Value)
-					{
-						const FName TargetControl = bMirrorUnselected ? MirrorNames.FindRef(ControlPair.Key) : ControlPair.Key;
-						if (TargetControl != NAME_None)
-						{
-							Controller.SetEntryChannelMask(EntryIndex, TargetControl, ControlPair.Value);
-							if (bCopyTangents && RigSections.Num() > 0)
-							{
-								TangentTransfer.CaptureSource(ControlRig, RigSections, ControlPair.Key, SourceFrame, TargetControl, ResolveKeyFrame(DestFrame), ControlPair.Value);
-							}
-						}
-					}
-				}
-
-				Controller.PasteAllEntries(ControlRig, /*bDoKey*/true, /*bDoMirror*/true, /*bDoAdditive*/false, TickResolution);
-			}
-
-			//apply the copied tangents to the freshly created mirrored keys
-			if (bCopyTangents)
-			{
-				TangentTransfer.ApplyToDest(bFlipTangents);
-			}
-		}
-
-		//the playhead never moved (we sampled via EvaluateControlRigAtFrame, not the playhead); refresh the rig at
-		//the user's current time now that the suppression scopes have been restored
-		InSequencer->ForceEvaluate();
+		MirrorControlsOnKeys(InAllControlRigs, InSequencer, Keys, bMirrorUnselected, bAtCurrentTime, bCopyTangents, bFlipTangents);
 	}
 
 	//rigs that have selected controls but no selected keys still mirror their current pose, so a mixed selection
@@ -461,6 +324,154 @@ void FControlRigPoseController::MirrorControls(const TArray<UControlRig*>& InAll
 			MirrorCurrentPose(ControlRig);
 		}
 	}
+}
+
+void FControlRigPoseController::MirrorControlsOnKeys(const TArray<UControlRig*>& InControlRigs, const TSharedPtr<ISequencer>& InSequencer,
+	const FControlRigSelectedKeysResult& InKeys, bool bMirrorUnselected, bool bAtCurrentTime, bool bCopyTangents, bool bFlipTangents)
+{
+	if (!InSequencer.IsValid() || !InKeys.HasAnyKeys())
+	{
+		return;
+	}
+
+	const FFrameRate TickResolution = InSequencer->GetFocusedTickResolution();
+	const FFrameNumber CurrentFrame = InSequencer->GetLocalTime().Time.FrameNumber;
+
+	//keys are written via FRigControlModifiedContext::LocalTime (seconds stored as float); replicate the
+	//track editor's seconds->frame rounding so the tangent pass looks the key up at exactly where it landed
+	auto ResolveKeyFrame = [TickResolution](FFrameNumber InFrame) -> FFrameNumber
+	{
+		const float Seconds = (float)TickResolution.AsSeconds(FFrameTime(InFrame));
+		return TickResolution.AsFrameTime((double)Seconds).RoundToFrame();
+	};
+
+	//for the "at current time" option, anchor the earliest selected key (across all rigs) to the current time
+	FFrameNumber EarliestFrame;
+	bool bEarliestSet = false;
+	if (bAtCurrentTime)
+	{
+		for (const TPair<UControlRig*, TMap<FFrameNumber, TMap<FName, EControlRigContextChannelToKey>>>& RigPair : InKeys.RigToFrameToControlMask)
+		{
+			for (const TPair<FFrameNumber, TMap<FName, EControlRigContextChannelToKey>>& FramePair : RigPair.Value)
+			{
+				if (!bEarliestSet || FramePair.Key < EarliestFrame)
+				{
+					EarliestFrame = FramePair.Key;
+					bEarliestSet = true;
+				}
+			}
+		}
+	}
+
+	//tangent copying is a separate pass: capture before the paste (it may overwrite source keys), apply after
+	FControlRigKeyTangentTransfer TangentTransfer;
+
+	{
+		//suppress per-frame broadcasts, path-tracer invalidation, gizmo/pose refresh ("flashing") and spawnable
+		//churn while we sample many frames; these restore before the final ForceEvaluate below refreshes the UI
+		FControlRigEditMode::FTurnOffPosePoseUpdate TurnOffPoseUpdate;
+		FAllSpawnableRestoreState SpawnableRestoreState(InSequencer->GetSharedPlaybackState());
+		TSharedPtr<ISequencer> SequencerForBaking = InSequencer;
+		UE::Sequencer::FSequencerBakingSetupRestore BakingSetupRestore(SequencerForBaking);
+		InSequencer->EnterSilentMode();
+		ON_SCOPE_EXIT{ InSequencer->ExitSilentMode(); };
+
+		for (UControlRig* ControlRig : InControlRigs)
+		{
+			if (!ControlRig)
+			{
+				continue;
+			}
+			const TMap<FFrameNumber, TMap<FName, EControlRigContextChannelToKey>>* Frames = InKeys.RigToFrameToControlMask.Find(ControlRig);
+			if (!Frames || Frames->Num() == 0)
+			{
+				continue;
+			}
+			ControlRig->Modify();
+
+			//gather all of the rig's parameter sections so tangent copying searches them (a selected key, and the
+			//key the paste writes, can live in any section when layered/additive sections are used)
+			TArray<UMovieSceneControlRigParameterSection*> RigSections;
+			if (bCopyTangents)
+			{
+				if (UMovieSceneSequence* FocusedSequence = InSequencer->GetFocusedMovieSceneSequence())
+				{
+					if (UMovieSceneControlRigParameterTrack* Track = FControlRigSequencerHelpers::FindControlRigTrack(FocusedSequence, ControlRig))
+					{
+						for (UMovieSceneSection* SectionObject : Track->GetAllSections())
+						{
+							if (UMovieSceneControlRigParameterSection* ParameterSection = Cast<UMovieSceneControlRigParameterSection>(SectionObject))
+							{
+								RigSections.Add(ParameterSection);
+							}
+						}
+					}
+				}
+			}
+
+			FControlRigPoseController Controller;
+
+			//gather the keyed controls and map each to its mirror counterpart; save only that set (keyed +
+			//counterparts) instead of the whole rig - SavePose evaluates once per space-switched control, so
+			//snapshotting only what we mirror is the dominant per-frame saving
+			TSet<FName> KeyedControls;
+			for (const TPair<FFrameNumber, TMap<FName, EControlRigContextChannelToKey>>& FramePair : *Frames)
+			{
+				for (const TPair<FName, EControlRigContextChannelToKey>& ControlPair : FramePair.Value)
+				{
+					KeyedControls.Add(ControlPair.Key);
+				}
+			}
+			TMap<FName, FName> MirrorNames;
+			Controller.BuildMirrorNameMap(ControlRig, KeyedControls.Array(), MirrorNames);
+
+			//the paste needs both the target controls and the counterparts it reads values from
+			TSet<FName> ControlsToSave = KeyedControls;
+			for (const TPair<FName, FName>& NamePair : MirrorNames)
+			{
+				ControlsToSave.Add(NamePair.Value);
+			}
+
+			bool bFirstFrame = true;
+			for (const TPair<FFrameNumber, TMap<FName, EControlRigContextChannelToKey>>& FramePair : *Frames)
+			{
+				const FFrameNumber SourceFrame = FramePair.Key;
+				//where the mirrored key is written: the original key time, or offset from the current time
+				const FFrameNumber DestFrame = (bAtCurrentTime && bEarliestSet) ? (CurrentFrame + (SourceFrame - EarliestFrame)) : SourceFrame;
+
+				//evaluate the rig at the original key time (lightweight; no playhead move) so the captured pose is the pose at that key
+				UE::AIE::FEvalHelpers::EvaluateControlRigAtFrame(InSequencer.Get(), ControlRig, SourceFrame, /*bDoubleEvaluate*/bFirstFrame);
+				bFirstFrame = false;
+
+				const int32 EntryIndex = Controller.AddEntry(DestFrame);
+				Controller.SaveEntryPose(EntryIndex, ControlRig, ControlsToSave);
+				for (const TPair<FName, EControlRigContextChannelToKey>& ControlPair : FramePair.Value)
+				{
+					const FName TargetControl = bMirrorUnselected ? MirrorNames.FindRef(ControlPair.Key) : ControlPair.Key;
+					if (TargetControl != NAME_None)
+					{
+						Controller.SetEntryChannelMask(EntryIndex, TargetControl, ControlPair.Value);
+						if (bCopyTangents && RigSections.Num() > 0)
+						{
+							TangentTransfer.CaptureSource(ControlRig, RigSections, ControlPair.Key, SourceFrame, TargetControl, ResolveKeyFrame(DestFrame), ControlPair.Value);
+						}
+					}
+				}
+			}
+
+			Controller.PasteAllEntries(ControlRig, /*bDoKey*/true, /*bDoMirror*/true, /*bDoAdditive*/false, TickResolution);
+		}
+
+		//apply the copied tangents to the freshly created mirrored keys
+		if (bCopyTangents)
+		{
+			TangentTransfer.ApplyToDest(bFlipTangents);
+		}
+	}
+
+	//the playhead never moved (we sampled via EvaluateControlRigAtFrame, not the playhead); refresh the rig at
+	//the user's current time now that the suppression scopes have been restored
+	InSequencer->ForceEvaluate();
 }
 
 #undef LOCTEXT_NAMESPACE
