@@ -4295,6 +4295,12 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 		}, UE::Tasks::ETaskPriority::Normal, bIsMobilePlatform ? UE::Tasks::EExtendedTaskPriority::Inline : UE::Tasks::EExtendedTaskPriority::None);
 	}
 
+	// PostLightsUpdate runs as part of the scene light update: after the light add/remove commands have been processed and before GPU-Scene's async light data setup task reads the light proxies.
+	SceneUpdateParameters.Callbacks.SkyAtmosphereOnRenderBegin = [&]
+	{
+		SkyAtmosphereOnRenderBegin(*Scene, ViewFamily.EngineShowFlags);
+	};
+
 	SceneUpdateParameters.Callbacks.PostStaticMeshUpdate = [&] (const UE::Tasks::FTask& StaticMeshUpdateTask)
 	{
 		PrepareSceneTexturesConfigTask.Wait();
@@ -4367,9 +4373,6 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 			}
 		}
 
-		// Notify the atmosphere system to update lights that are needed for this scene and all its renders.
-		SkyAtmosphereOnRenderBegin(*Scene, ViewFamily.EngineShowFlags);
-	
 		// Lighting is skipped when running ERendererOutput::DepthPrepassOnly
 		if (GetRendererOutput() == ERendererOutput::FinalSceneColor)
 		{
@@ -4401,6 +4404,8 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 	}
 	else
 	{
+		// FScene::Update is not run, so drive the callbacks manually, in the same order the scene update would have.
+		SceneUpdateParameters.Callbacks.SkyAtmosphereOnRenderBegin();
 		SceneUpdateParameters.Callbacks.PostStaticMeshUpdate(UE::Tasks::FTask{});
 	}
 
