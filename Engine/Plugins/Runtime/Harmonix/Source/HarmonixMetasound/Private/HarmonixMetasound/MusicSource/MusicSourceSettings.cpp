@@ -17,7 +17,7 @@ TScriptInterface<IMusicSource> FMusicSourceSettings::CreateSource(UObject* Outer
 
 TScriptInterface<IMusicSource> FMetasoundMusicSourceSettings::CreateSource(UObject* Outer) const
 {
-	if (!AudioComponent)
+	if (!::IsValid(AudioComponent))
 	{
 		return {};
 	}
