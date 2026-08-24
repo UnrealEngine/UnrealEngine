@@ -39,7 +39,7 @@ void Harmonix::FWorldTimeSourceController::Update()
 	double DeltaTime = GetDeltaTime() * Speed;
 
 	LatestSourceEvent = ESourceEvent::None;
-	
+
 	switch (TransportRequest)
 	{
 	default:
@@ -80,22 +80,15 @@ void Harmonix::FWorldTimeSourceController::Update()
 		break;
 	}
 	
-	if (CurrentSourceState == ESourceState::Running)
+	if (CurrentSourceState == ESourceState::Running && LatestSourceEvent == ESourceEvent::None)
 	{
 		RunTimeSeconds += DeltaTime;
-		if (LatestSourceEvent == ESourceEvent::None)
-		{
-			LatestSourceEvent = ESourceEvent::Advance;
-		}
+		LatestSourceEvent = ESourceEvent::Advance;
 
-		// Loop only on a plain advance frame, so we never clobber a Start/Seek/Continue event.
-		if (LoopRangeSeconds.IsSet() && LatestSourceEvent == ESourceEvent::Advance)
+		if (LoopRangeSeconds.IsSet() && RunTimeSeconds >= LoopRangeSeconds->GetEnd())
 		{
-			if (RunTimeSeconds >= LoopRangeSeconds->GetEnd())
-			{
-				RunTimeSeconds = LoopRangeSeconds->WrapTimeToRange(RunTimeSeconds);
-				LatestSourceEvent = ESourceEvent::Loop;
-			}
+			RunTimeSeconds = LoopRangeSeconds->WrapTimeToRange(RunTimeSeconds);
+			LatestSourceEvent = ESourceEvent::Loop;
 		}
 	}
 

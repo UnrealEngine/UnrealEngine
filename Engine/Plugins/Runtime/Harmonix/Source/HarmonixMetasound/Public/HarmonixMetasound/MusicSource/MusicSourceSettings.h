@@ -64,6 +64,10 @@ struct FMidiMusicSourceSettings : public FMusicSourceSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MusicSource")
 	TObjectPtr<UMidiFile> MidiFile;
 
+	/** Seconds into the content that playback starts from. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MusicSource")
+	float StartPositionSeconds = 0.f;
+
 	UE_API virtual TScriptInterface<IMusicSource> CreateSource(UObject* Outer) const override;
 };
 
@@ -87,6 +91,10 @@ struct FManualMusicSourceSettings : public FMusicSourceSettings
 	/** Initial time signature denominator (beat unit). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MusicSource", Meta = (ClampMin = "1", ClampMax = "32"))
 	int32 TimeSigDenominator = 4;
+
+	/** Seconds into the content that playback starts from. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MusicSource")
+	float StartPositionSeconds = 0.f;
 
 	UE_API virtual TScriptInterface<IMusicSource> CreateSource(UObject* Outer) const override;
 };

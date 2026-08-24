@@ -6,6 +6,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "HarmonixMidi/MusicTimeRange.h"
 
+#define UE_API HARMONIXMETASOUND_API
+
 namespace Harmonix
 {
 	
@@ -21,30 +23,30 @@ class FWorldTimeSourceController : public ITimeSource
 {
 public:
 
-	FWorldTimeSourceController(UObject* InContextObj);
+	UE_API FWorldTimeSourceController(UObject* InContextObj);
 
-	virtual FString GetDisplayName() const override;
+	UE_API virtual FString GetDisplayName() const override;
 
-	virtual TOptional<FVector> TryGetAudioSourceLocation() const override;
+	UE_API virtual TOptional<FVector> TryGetAudioSourceLocation() const override;
 
-	virtual void Update() override;
+	UE_API virtual void Update() override;
 
-	virtual ESourceState GetCurrentSourceState() const override;
+	UE_API virtual ESourceState GetCurrentSourceState() const override;
 
-	virtual ESourceEvent GetLatestSourceEvent() const override;
+	UE_API virtual ESourceEvent GetLatestSourceEvent() const override;
 
-	virtual double GetCurrentTime() const override;
+	UE_API virtual double GetCurrentTime() const override;
 
-	virtual float GetSpeed() const override;
+	UE_API virtual float GetSpeed() const override;
 
 	/** Set the playback speed multiplier. Clamped to [0.01, 10.0]. */
-	void SetSpeed(float InSpeed);
+	UE_API void SetSpeed(float InSpeed);
 
 	/** Start playback from the given time in seconds. */
-	void Start(float StartTime = 0.0f);
-	void Stop();
-	void Pause();
-	void Continue();
+	UE_API void Start(float StartTime = 0.0f);
+	UE_API void Stop();
+	UE_API void Pause();
+	UE_API void Continue();
 
 	// ITimeSource optional transport
 	virtual void RequestStart(float StartTime = 0.f) override { Start(StartTime); }
@@ -55,16 +57,22 @@ public:
 	virtual void RequestSetSpeed(float InSpeed) override { SetSpeed(InSpeed); }
 
 	/** Seek to an absolute time position in seconds. */
-	void Seek(float InSeekTime);
+	UE_API void Seek(float InSeekTime);
 
 	// ITimeSource looping: wrap RunTimeSeconds within the region and emit ESourceEvent::Loop.
-	virtual void RequestSetLoop(float StartSeconds, float LengthSeconds) override;
-	virtual void RequestClearLoop() override;
-	virtual TOptional<FTimeRange> GetLoopRange() const override;
+	UE_API virtual void RequestSetLoop(float StartSeconds, float LengthSeconds) override;
+	UE_API virtual void RequestClearLoop() override;
+	UE_API virtual TOptional<FTimeRange> GetLoopRange() const override;
+
+protected:
+
+	/**
+	 * Seconds of world time elapsed since the last Update. Virtual so a test can drive the transport
+	 * with a known delta instead of whatever the world happened to produce.
+	 */
+	UE_API virtual double GetDeltaTime() const;
 
 private:
-
-	double GetDeltaTime() const;
 
 	float Speed = 1.0f;
 	double RunTimeSeconds = 0.0;
@@ -79,3 +87,5 @@ private:
 };
 
 }
+
+#undef UE_API

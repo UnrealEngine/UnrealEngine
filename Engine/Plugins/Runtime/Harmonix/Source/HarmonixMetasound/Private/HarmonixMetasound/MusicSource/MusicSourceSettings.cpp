@@ -38,6 +38,7 @@ TScriptInterface<IMusicSource> FMidiMusicSourceSettings::CreateSource(UObject* O
 	TSharedPtr<Harmonix::FWorldTimeSourceController> TimeSource = MakeShared<Harmonix::FWorldTimeSourceController>(Outer);
 	URuntimeMusicSource* Source = NewObject<URuntimeMusicSource>(Outer);
 	Source->InitializeWithMidi(TimeSource, MidiFile);
+	Source->SetStartPositionSeconds(StartPositionSeconds);
 	UMidiClockUpdateSubsystem::TrackMusicSource(Source);
 	return TScriptInterface<IMusicSource>(Source);
 }
@@ -49,6 +50,7 @@ TScriptInterface<IMusicSource> FManualMusicSourceSettings::CreateSource(UObject*
 	Source->Initialize(TimeSource, nullptr);
 	Source->SetTempo(Tempo);
 	Source->SetTimeSignature(TimeSigNumerator, TimeSigDenominator);
+	Source->SetStartPositionSeconds(StartPositionSeconds);
 	UMidiClockUpdateSubsystem::TrackMusicSource(Source);
 	return TScriptInterface<IMusicSource>(Source);
 }

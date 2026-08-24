@@ -35,9 +35,6 @@ bool UMetasoundMusicSource::ConnectToAudioComponent(UAudioComponent* InAudioComp
 	AudioComponentToWatch = InAudioComponent;
 	MetasoundOutputName = OutputPinName;
 
-	OnAttachedDelegate = UMetasoundGeneratorHandle::FOnAttached::FDelegate::CreateLambda([](){});
-	OnDetachedDelegate = UMetasoundGeneratorHandle::FOnDetached::FDelegate::CreateLambda([](){});
-
 	return AttemptToConnect(InAudioComponent);
 }
 
@@ -51,6 +48,7 @@ void UMetasoundMusicSource::Disconnect()
 	CachedSourceState = Harmonix::ESourceState::Stopped;
 	CurrentPos.Reset();
 	PrevPos.Reset();
+	RawPos.Reset();
 }
 
 // ---- Transport (IMusicSource) ----
@@ -87,6 +85,11 @@ Harmonix::ESourceEvent UMetasoundMusicSource::GetLatestSourceEvent() const
 const FMidiSongPos& UMetasoundMusicSource::GetCurrentSongPos() const
 {
 	return CurrentPos;
+}
+
+const FMidiSongPos& UMetasoundMusicSource::GetCurrentRawSongPos() const
+{
+	return RawPos;
 }
 
 const FMidiSongPos& UMetasoundMusicSource::GetPreviousSongPos() const
@@ -221,6 +224,7 @@ void UMetasoundMusicSource::Update()
 		{
 			CurrentPos.Reset();
 			PrevPos.Reset();
+			RawPos.Reset();
 		}
 	}
 }
@@ -258,6 +262,7 @@ void UMetasoundMusicSource::RefreshFromHistory()
 	Metasound::FSampleCount LastRenderPosSampleCount = Entry->Item.SampleCount;
 	float SpeedAtRawRenderTime = Entry->Item.CurrentSpeed;
 	LastTickSeen = Entry->Item.UpToTick;
+	RawPos.SetByTick(static_cast<float>(Entry->Item.UpToTick), *CurrentMapChain->SongMaps);
 	bool bClockIsStopped = Entry->Item.CurrentTransportState != HarmonixMetasound::EMusicPlayerTransportState::Playing;
 
 	double CurrentWallClockSeconds = FPlatformTime::Seconds();
@@ -585,6 +590,8 @@ void UMetasoundMusicSource::DetachAllCallbacks()
 
 void UMetasoundMusicSource::OnGeneratorAttached()
 {
+	OnConnected.Broadcast();
+
 	UnderlyingGenerator = CurrentGeneratorHandle->GetGenerator();
 	SetClockHistory(UMidiClockUpdateSubsystem::GetOrCreateClockHistory(MidiSongPosAnalyzerAddress));
 	if (!ClockHistory)
@@ -631,6 +638,8 @@ void UMetasoundMusicSource::OnGeneratorDetached()
 	{
 		return;
 	}
+
+	OnDisconnected.Broadcast();
 
 	SetClockHistory(nullptr);
 	SmoothedClockHistoryCursor = HarmonixMetasound::Analysis::FMidiClockSongPositionHistory::FReadCursor();

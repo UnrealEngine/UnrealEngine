@@ -80,6 +80,12 @@ public:
 	/** The current musical position, updated once per frame via Update(). */
 	virtual const FMidiSongPos& GetCurrentSongPos() const = 0;
 
+	/**
+	 * The audio renderer's jittery position before smoothing into something stable
+	 * Prefer GetCurrentSongPos unless you know you need the raw audio render time.
+	 */
+	virtual const FMidiSongPos& GetCurrentRawSongPos() const { return GetCurrentSongPos(); }
+
 	/** The previous frame's musical position. */
 	virtual const FMidiSongPos& GetPreviousSongPos() const = 0;
 

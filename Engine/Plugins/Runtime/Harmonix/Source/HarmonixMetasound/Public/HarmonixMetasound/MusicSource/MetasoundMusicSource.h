@@ -65,6 +65,14 @@ public:
 	/** Disconnect from the Metasound and release all handles. */
 	UE_API void Disconnect();
 
+	DECLARE_MULTICAST_DELEGATE(FOnGeneratorConnection);
+
+	/** Fired when the Metasound generator attaches. */
+	FOnGeneratorConnection OnConnected;
+
+	/** Fired when the Metasound generator detaches. */
+	FOnGeneratorConnection OnDisconnected;
+
 	// ---- IMusicSource ----
 
 	virtual void Start() override;
@@ -76,6 +84,7 @@ public:
 	virtual Harmonix::ESourceEvent GetLatestSourceEvent() const override;
 
 	virtual const FMidiSongPos& GetCurrentSongPos() const override;
+	virtual const FMidiSongPos& GetCurrentRawSongPos() const override;
 	virtual const FMidiSongPos& GetPreviousSongPos() const override;
 	virtual const ISongMapEvaluator* GetCurrentSongMapEvaluator() const override;
 	virtual float GetCurrentClockAdvanceRate() const override;
@@ -103,9 +112,6 @@ private:
 	TWeakPtr<Metasound::FMetasoundGenerator> UnderlyingGenerator;
 
 	Metasound::Frontend::FAnalyzerAddress MidiSongPosAnalyzerAddress;
-
-	UMetasoundGeneratorHandle::FOnAttached::FDelegate OnAttachedDelegate;
-	UMetasoundGeneratorHandle::FOnDetached::FDelegate OnDetachedDelegate;
 
 	FDelegateHandle GeneratorAttachedCallbackHandle;
 	FDelegateHandle GeneratorDetachedCallbackHandle;
@@ -144,6 +150,9 @@ private:
 
 	FMidiSongPos CurrentPos;
 	FMidiSongPos PrevPos;
+
+	/** The audio renderer's position as read from the history ring, before smoothing. */
+	FMidiSongPos RawPos;
 
 	float CurrentAdvanceRate = 1.f;
 	int32 LastTickSeen = 0;

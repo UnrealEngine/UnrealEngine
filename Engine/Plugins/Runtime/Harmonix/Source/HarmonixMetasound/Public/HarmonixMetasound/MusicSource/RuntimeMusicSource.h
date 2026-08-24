@@ -48,6 +48,13 @@ public:
 	/** Get the underlying time source. */
 	TSharedPtr<Harmonix::ITimeSource> GetTimeSource() const { return TimeSource; }
 
+	/**
+	 * Where Start() begins, in seconds from the beginning of the content. Applied on every Start,
+	 * not just the first, so a restarted source returns to the same position.
+	 */
+	void SetStartPositionSeconds(float InStartPositionSeconds) { StartPositionSeconds = InStartPositionSeconds; }
+	float GetStartPositionSeconds() const { return StartPositionSeconds; }
+
 	// ---- IMusicSource ----
 
 	virtual void Start() override;
@@ -87,6 +94,9 @@ public:
 private:
 
 	TSharedPtr<Harmonix::ITimeSource> TimeSource;
+
+	/** Seconds into the content that Start() begins from. */
+	float StartPositionSeconds = 0.f;
 
 	/** External song maps (from MIDI file). */
 	TWeakObjectPtr<UMidiFile> MidiFile;

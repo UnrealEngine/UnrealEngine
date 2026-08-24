@@ -46,7 +46,7 @@ void URuntimeMusicSource::Start()
 {
 	if (TimeSource)
 	{
-		TimeSource->RequestStart();
+		TimeSource->RequestStart(StartPositionSeconds);
 	}
 }
 
