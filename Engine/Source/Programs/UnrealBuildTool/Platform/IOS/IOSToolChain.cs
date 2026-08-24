@@ -375,7 +375,8 @@ namespace UnrealBuildTool
 				string InstallName = LinkEnvironment.InstallName ?? $"@executable_path/Frameworks/{LinkEnvironment.OutputFilePath.MakeRelativeTo(LinkEnvironment.OutputFilePath.Directory.ParentDirectory!)}";
 				LinkArguments.Add($"-Xlinker -install_name -Xlinker {InstallName}");
 
-				LinkArguments.Add("-Xlinker -rpath -Xlinker @executable_path/Frameworks");
+				// GetLinkArguments_Global already added @executable_path/Frameworks, and a DLL is never a
+				// static library, so it always runs before this.
 				LinkArguments.Add("-Xlinker -rpath -Xlinker @loader_path/Frameworks");
 			}
 
