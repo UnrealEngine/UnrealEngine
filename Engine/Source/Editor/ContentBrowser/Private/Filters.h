@@ -153,11 +153,17 @@ private:
 	FDelegateHandle ItemDataRefreshedHandle;
 };
 
+class UWorld;
+class FObjectPostSaveContext;
+
 // Frontend filter which restricts the backend query to the current map's plugin and direct dependencies.
 class FFilter_PluginDependencies : public FFrontendFilter
 {
 public:
 	FFilter_PluginDependencies(TSharedPtr<FFrontendFilterCategory> InCategory);
+	// Both copy operations are deleted: a copied instance would alias the delegate handles and
+	// unregister the live filter's map delegates when the copy is destroyed.
+	FFilter_PluginDependencies(const FFilter_PluginDependencies&) = delete;
 	FFilter_PluginDependencies& operator=(const FFilter_PluginDependencies&) = delete;
 	virtual ~FFilter_PluginDependencies();
 
@@ -184,11 +190,15 @@ private:
 	void RebuildPermissionList();
 	void HandleMapOpened(const FString& Filename, bool bAsTemplate);
 	void HandleMapChanged(uint32 MapChangeFlags);
+	void HandlePostSaveWorld(UWorld* SavedWorld, FObjectPostSaveContext SaveContext);
 
 	FString CurrentPluginName;
 	bool bHasValidContext = false;
-	FName CachedMountPoint;
+	// Sentinel default: untitled maps legitimately resolve to a NAME_None mount point, so a
+	// default-constructed cache would falsely match on the very first RebuildPermissionList call.
+	FName CachedMountPoint = FName(TEXT("__Uninitialized__"));
 	TSharedRef<FPathPermissionList> PathPermissionList;
 	FDelegateHandle MapOpenedHandle;
 	FDelegateHandle MapChangedHandle;
+	FDelegateHandle PostSaveWorldHandle;
 };

@@ -13,6 +13,7 @@
 #include "Interfaces/IPluginManager.h"
 #include "Misc/PackageName.h"
 #include "PluginDescriptor.h"
+#include "UObject/ObjectSaveContext.h"
 
 #define LOCTEXT_NAMESPACE "ContentBrowser"
 
@@ -204,6 +205,7 @@ FFilter_PluginDependencies::FFilter_PluginDependencies(TSharedPtr<FFrontendFilte
 {
 	MapOpenedHandle = FEditorDelegates::OnMapOpened.AddRaw(this, &FFilter_PluginDependencies::HandleMapOpened);
 	MapChangedHandle = FEditorDelegates::MapChange.AddRaw(this, &FFilter_PluginDependencies::HandleMapChanged);
+	PostSaveWorldHandle = FEditorDelegates::PostSaveWorldWithContext.AddRaw(this, &FFilter_PluginDependencies::HandlePostSaveWorld);
 
 	RebuildPermissionList();
 }
@@ -212,6 +214,7 @@ FFilter_PluginDependencies::~FFilter_PluginDependencies()
 {
 	FEditorDelegates::OnMapOpened.Remove(MapOpenedHandle);
 	FEditorDelegates::MapChange.Remove(MapChangedHandle);
+	FEditorDelegates::PostSaveWorldWithContext.Remove(PostSaveWorldHandle);
 }
 
 TSharedRef<const FPathPermissionList> FFilter_PluginDependencies::GetPathPermissionList() const
@@ -279,7 +282,8 @@ void FFilter_PluginDependencies::RebuildPermissionList()
 	const TSharedPtr<IPlugin> MapPlugin = IPluginManager::Get().FindPlugin(MountPoint.ToString());
 	if (!MapPlugin.IsValid())
 	{
-		PathPermissionList = MakeShared<FPathPermissionList>();
+		// Keep the /Game + /Engine allow list built above: replacing it with an empty list
+		// would make the active filter fully permissive, the opposite of its contract.
 		BroadcastChangedEvent();
 		return;
 	}
@@ -316,6 +320,14 @@ void FFilter_PluginDependencies::HandleMapChanged(uint32 MapChangeFlags)
 	{
 		RebuildPermissionList();
 	}
+}
+
+void FFilter_PluginDependencies::HandlePostSaveWorld(UWorld* SavedWorld, FObjectPostSaveContext SaveContext)
+{
+	// A "Save Current Level As" into a different plugin changes the map's package (and so its
+	// mount point) without firing OnMapOpened or MapChange. Rebuild so the permission list follows
+	// the rename; the CachedMountPoint early-return keeps this a no-op for ordinary saves.
+	RebuildPermissionList();
 }
 
 FText FFilter_PluginDependencies::GetDisplayName() const
