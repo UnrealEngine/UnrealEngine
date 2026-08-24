@@ -137,7 +137,7 @@ struct FHeaderNg
 	FBufferNg	Value;
 };
 
-
+using FHeaderArray = TArray<FHeaderNg, TInlineAllocator<20>>;
 
 ////////////////////////////////////////////////////////////////////////////////
 class FDriverHeaders
@@ -182,7 +182,7 @@ public:
 	FOutcome			GetTransactId(FTlsPeer& Peer);
 	FTransactId			Submit(const FDriverHeaders& Headers);
 	FOutcome			Send(FTlsPeer& Peer);
-	FOutcome			RecvResponse(FTlsPeer& Peer, TArray<FHeaderNg>* Sink);
+	FOutcome			RecvResponse(FTlsPeer& Peer, FHeaderArray* Sink);
 	FOutcome			RecvBody(FTlsPeer& Peer, FMutableMemoryView Dest);
 	bool				CancelTransaction(FTlsPeer& Peer, FTransactId Id);
 	void				SkipTransaction();
@@ -194,7 +194,7 @@ private:
 	FOutcome			PumpRecv(FTlsPeer& Peer, FMemoryView Data);
 	int32 				OnHeader(nghttp2_rcbuf* Name, nghttp2_rcbuf* Value);
 	nghttp2_session*	Session;
-	TArray<FHeaderNg>*	ResponseHeaders = nullptr;
+	FHeaderArray*		ResponseHeaders = nullptr;
 	FMemoryView			SendPending;
 	int32				RecvRemaining;
 	bool				bWithTls;
@@ -478,7 +478,7 @@ FOutcome FDriverNg::Send(FTlsPeer& Peer)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-FOutcome FDriverNg::RecvResponse(FTlsPeer& Peer, TArray<FHeaderNg>* Sink)
+FOutcome FDriverNg::RecvResponse(FTlsPeer& Peer, FHeaderArray* Sink)
 {
 	if (RecvFrame.Type == FFrame::EType::Data)
 	{
@@ -784,7 +784,7 @@ public:
 	void				ReadHeaders(FResponse::FHeaderSink Sink) const;
 
 private:
-	TArray<FHeaderNg>	ResponseHeaders;
+	FHeaderArray		ResponseHeaders;
 	int64				ContentLength = -1;
 	uint32				StatusCode = 0;
 };
