@@ -10,7 +10,7 @@
 #include "Framework/Docking/LayoutService.h"
 #include "Misc/ConfigCacheIni.h"
 #include "SEditorViewport.h"
-#include "PrefabEditorViewportCapabilityColumns.h"
+#include "PrefabEditorViewportLocalCapabilityColumns.h"
 #include "PrefabEditorViewportPurpose.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogEntityPrefabViewport, Log, All);

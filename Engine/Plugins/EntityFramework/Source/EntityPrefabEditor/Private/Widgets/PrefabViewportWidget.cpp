@@ -6,6 +6,7 @@
 #include "PrefabEditorViewportPrivateColumns.h"
 #include "SEntityPrefabViewport.h"
 #include "PrefabEditorViewportCapabilityColumns.h"
+#include "PrefabEditorViewportLocalCapabilityColumns.h"
 #include "PrefabEditorViewportContextColumns.h"
 #include "PrefabEditorViewportPurpose.h"
 #include "Widgets/SNullWidget.h"

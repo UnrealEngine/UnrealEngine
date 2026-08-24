@@ -16,9 +16,9 @@ namespace UE::EntityPrefabEditor
 	/**
 	 * The ID of the widget purpose the Entity Prefab Editor creates its viewport from.
 	 */
-	inline Editor::DataStorage::IUiProvider::FPurposeID GetViewportPurposeID()
+	inline Editor::DataStorage::IUiProvider::FPurposeID GetViewportPurposeID(const FName& InViewportPurposeNamespace = ViewportPurposeNamespace)
 	{
 		return Editor::DataStorage::IUiProvider::FPurposeInfo(
-			ViewportPurposeNamespace, ViewportPurposeName, NAME_None).GeneratePurposeID();
+			InViewportPurposeNamespace, ViewportPurposeName, NAME_None).GeneratePurposeID();
 	}
 }

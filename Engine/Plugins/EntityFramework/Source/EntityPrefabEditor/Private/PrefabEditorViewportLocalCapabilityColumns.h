@@ -6,7 +6,7 @@
 #include "Delegates/Delegate.h"
 #include "Templates/SharedPointer.h"
 
-#include "PrefabEditorViewportCapabilityColumns.generated.h"
+#include "PrefabEditorViewportLocalCapabilityColumns.generated.h"
 
 class FUICommandList;
 class SEditorViewport;
@@ -29,19 +29,9 @@ DECLARE_DELEGATE_OneParam(FViewportRemoveOverlay, TSharedRef<SWidget> /*OverlayW
  * GetColumn<FViewportInvalidationColumn>(WidgetRow) returns non-null then this viewport supports invalidation, and if
  * it does not, the host simply skips that call. A viewport supplied by another plugin can therefore opt into as little
  * as it likes without the host having to know which widget it got.
+ * Once an external editor needs to access one or more of these columns, move their definition(s)
+ * to the Public/PrefabEditorViewportCapabilityColumns.h file.
  */
-
-/**
- * The viewport can be told that what it displays is out of date and needs to be redrawn. Required by any editor that
- * does not run its viewports in realtime.
- */
-USTRUCT(meta = (DisplayName = "Viewport invalidation"))
-struct FViewportInvalidationColumn : public FEditorDataStorageColumn
-{
-	GENERATED_BODY()
-
-	TSharedPtr<FSimpleMulticastDelegate> OnInvalidate;
-};
 
 /**
  * The viewport has interaction behaviours (gizmos, click/drag handling) that need to be set up once the editor has

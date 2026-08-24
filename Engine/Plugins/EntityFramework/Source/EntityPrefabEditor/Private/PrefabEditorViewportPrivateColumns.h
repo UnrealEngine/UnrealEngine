@@ -23,3 +23,16 @@ struct FPrefabEditorToolkitColumn : public FEditorDataStorageColumn
 
 	TWeakPtr<FEntityPrefabToolkit> Toolkit;
 };
+
+/**
+* The purpose namespace used when looking up editor's widgets with TEDS UI.
+* 
+* Stored during toolkit creation, it allows purpose ID variants for external tools.
+*/
+USTRUCT(meta = (DisplayName = "Widgets Purpose Namespace"))
+struct FPrefabEditorWidgetsPurposeScopeInfo : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	FName PurposeNamespace;
+};

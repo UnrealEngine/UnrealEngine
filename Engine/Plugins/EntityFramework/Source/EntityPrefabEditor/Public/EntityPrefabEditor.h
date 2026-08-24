@@ -8,12 +8,18 @@
 class FBaseAssetToolkit;
 class FEntityPrefabToolkit;
 
-UCLASS(Transient)
+UCLASS(MinimalAPI, Transient)
 class UEntityPrefabEditor : public UAssetEditor
 {
 	GENERATED_BODY()
 public:
-	void SetObjectToEdit(UObject* InObject);
+	void ENTITYPREFABEDITOR_API SetObjectToEdit(UObject* InObject);
+
+	/**
+	 * Selects a namespace variant for the purpose of this editor's widgets in TEDS.
+	 * Must be called before Initialize().
+	 */
+	void ENTITYPREFABEDITOR_API SetWidgetPurposeNamespace(const FName& InNamespace);
 
 #if WITH_AUTOMATION_WORKER
 	/** Returns the toolkit managing this prefab editor. Valid after the editor has been opened. */
@@ -27,5 +33,7 @@ protected:
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UObject> ObjectToEdit;
+
+	FName WidgetsPurposeNamespace = NAME_None;
 };
 

@@ -5,6 +5,7 @@
 #include "DataStorage/Features.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "PrefabEditorViewportCapabilityColumns.h"
+#include "PrefabEditorViewportLocalCapabilityColumns.h"
 
 FEntityPrefabViewportLayoutEntity::FEntityPrefabViewportLayoutEntity(TSharedRef<SWidget> InViewportWidget,
 	UE::Editor::DataStorage::RowHandle InWidgetRow)

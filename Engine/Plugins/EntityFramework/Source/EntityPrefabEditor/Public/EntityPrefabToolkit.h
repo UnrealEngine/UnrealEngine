@@ -53,7 +53,7 @@ namespace EntityPrefabToolkitLocals
 class FEntityPrefabToolkit : public FBaseAssetToolkit, public FSelfRegisteringEditorUndoClient, public FTickableEditorObject, public FGCObject
 {
 public:
-	UE_API explicit FEntityPrefabToolkit(UAssetEditor* InOwningAssetEditor);
+	UE_API explicit FEntityPrefabToolkit(UAssetEditor* InOwningAssetEditor, const FName& InWidgetsPurposeNamespace = NAME_None);
 	UE_API ~FEntityPrefabToolkit();
 
 	enum class ESelectionType

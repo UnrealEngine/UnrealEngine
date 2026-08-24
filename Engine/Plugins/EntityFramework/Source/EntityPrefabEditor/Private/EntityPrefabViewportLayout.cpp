@@ -3,6 +3,7 @@
 #include "EntityPrefabViewportLayout.h"
 
 #include "DataStorage/Features.h"
+#include "DataStorage/Scope/EditorDataScope.h"
 #include "EditorViewportTabContent.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
@@ -11,6 +12,7 @@
 #include "SEntityPrefabViewport.h"
 #include "PrefabEditorViewportCapabilityColumns.h"
 #include "PrefabEditorViewportContextColumns.h"
+#include "PrefabEditorViewportPrivateColumns.h"
 #include "PrefabEditorViewportPurpose.h"
 
 FEntityPrefabViewportLayout::FEntityPrefabViewportLayout()
@@ -38,9 +40,17 @@ TSharedRef<SWidget> FEntityPrefabViewportLayout::FactoryViewport(FName InTypeNam
 				return false;
 			};
 
-		StorageUi->CreateWidgetConstructors(
-			StorageUi->FindPurpose(UE::EntityPrefabEditor::GetViewportPurposeID()),
-			FMetaDataView(), TakeFirstConstructor);
+		const RowHandle EditingScopeRow = Scope::GetCurrentScope();
+		const FPrefabEditorWidgetsPurposeScopeInfo* WidgetsPurposeNamespace = Storage->GetScopeData<FPrefabEditorWidgetsPurposeScopeInfo>(EditingScopeRow);
+		check(WidgetsPurposeNamespace);
+		RowHandle PurposeRow = StorageUi->FindPurpose(UE::EntityPrefabEditor::GetViewportPurposeID(WidgetsPurposeNamespace->PurposeNamespace));
+		if (!Storage->IsRowAvailable(PurposeRow))
+		{
+			PurposeRow = StorageUi->FindPurpose(UE::EntityPrefabEditor::GetViewportPurposeID());
+		}
+		check(PurposeRow);
+
+		StorageUi->CreateWidgetConstructors(PurposeRow, FMetaDataView(), TakeFirstConstructor);
 
 		if (ViewportWidgetConstructor)
 		{

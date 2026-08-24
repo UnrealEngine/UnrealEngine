@@ -16,9 +16,14 @@ void UEntityPrefabEditor::SetObjectToEdit(UObject* InObject)
 	ObjectToEdit = InObject;
 }
 
+void UEntityPrefabEditor::SetWidgetPurposeNamespace(const FName& InNamespace)
+{
+	WidgetsPurposeNamespace = InNamespace;
+}
+
 TSharedPtr<FBaseAssetToolkit> UEntityPrefabEditor::CreateToolkit()
 {
-	return MakeShared<FEntityPrefabToolkit>(this);
+	return MakeShared<FEntityPrefabToolkit>(this, WidgetsPurposeNamespace);
 }
 
 #if WITH_AUTOMATION_WORKER

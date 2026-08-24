@@ -17,8 +17,10 @@
 #include "EntityPrefabViewportLayoutEntity.h"
 #include "EntityPrefabViewportTabContent.h"
 #include "PrefabEditorViewportPrivateColumns.h"
+#include "PrefabEditorViewportPurpose.h"
 #include "PrefabEditorViewportCapabilityColumns.h"
 #include "PrefabEditorViewportContextColumns.h"
+#include "PrefabEditorViewportLocalCapabilityColumns.h"
 #include "Viewports.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "SEntityPrefabViewport.h"
@@ -411,7 +413,7 @@ namespace EntityPrefabToolkitLocals
 //----------------------------------------------------------------------//
 // FEntityPrefabToolkit
 //----------------------------------------------------------------------//
-FEntityPrefabToolkit::FEntityPrefabToolkit(UAssetEditor* InOwningAssetEditor)
+FEntityPrefabToolkit::FEntityPrefabToolkit(UAssetEditor* InOwningAssetEditor, const FName& InWidgetsPurposeNamespace)
 	: FBaseAssetToolkit(InOwningAssetEditor)
 	, SelectionSetName(FString::Printf(TEXT("EntityPrefabEditor%p"), this))
 {
@@ -434,6 +436,10 @@ FEntityPrefabToolkit::FEntityPrefabToolkit(UAssetEditor* InOwningAssetEditor)
 		using namespace UE::Editor::DataStorage::Scope;
 		PrefabEditorScopeRow = DataStorage->AddScopeRow(TEXT("Prefab Editor"));
 		DataStorage->SetParentScope(PrefabEditorScopeRow, GetCurrentScope());
+
+		FPrefabEditorWidgetsPurposeScopeInfo ScopeInfo;
+		ScopeInfo.PurposeNamespace = InWidgetsPurposeNamespace == NAME_None ? UE::EntityPrefabEditor::ViewportPurposeNamespace : InWidgetsPurposeNamespace;
+		DataStorage->SetScopeData<FPrefabEditorWidgetsPurposeScopeInfo>(PrefabEditorScopeRow, MoveTemp(ScopeInfo));
 	}
 
 	// Setup our default layout
