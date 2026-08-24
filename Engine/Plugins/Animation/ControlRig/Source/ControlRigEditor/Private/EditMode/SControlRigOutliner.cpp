@@ -44,6 +44,7 @@
 #include "Overrides/SOverrideStatusWidget.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Engine/Texture2D.h"
+#include "Misc/StringBuilder.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigOutliner"
 
@@ -232,10 +233,38 @@ FRigModuleInstance* FMultiRigData::GetModuleInstance() const
 /// FMultiRigTreeElement
 ///////////////////////////////////////////////////////////
 
+namespace UE::ControlRigEditor::Private
+{
+	/** Guards the path name walk against a malformed parent chain */
+	static constexpr int32 MaxElementPathDepth = 64;
+
+	static FString MakeElementPathToken(const FMultiRigData& InData)
+	{
+		switch (InData.Type)
+		{
+		case FMultiRigData::EMultiRigDataType_Element:
+		{
+			const FRigElementKey Key = InData.GetElementKey();
+			return FString::Printf(TEXT("E%d:%s"), static_cast<int32>(Key.Type), *Key.Name.ToString());
+		}
+		case FMultiRigData::EMultiRigDataType_Module:
+			return FString::Printf(TEXT("M:%s"), *InData.GetItemName().ToString());
+		case FMultiRigData::EMultiRigDataType_Component:
+			return FString::Printf(TEXT("C:%s"), *InData.GetItemName().ToString());
+		case FMultiRigData::EMultiRigDataType_Actor:
+			return FString::Printf(TEXT("A:%s"), *InData.GetItemName().ToString());
+		default:
+			// Control Rigs are named after their owning track, which outlives the rig instance
+			return FString::Printf(TEXT("R:%s"), *InData.GetName().ToString());
+		}
+	}
+}
+
 FMultiRigTreeElement::FMultiRigTreeElement(const FMultiRigData& InData, TWeakPtr<SMultiRigHierarchyTreeView> InTreeView, ERigTreeFilterResult InFilterResult)
 {
 	Data = InData;
 	FilterResult = InFilterResult;
+	PathToken = UE::ControlRigEditor::Private::MakeElementPathToken(InData);
 
 	if (InTreeView.IsValid() && Data.IsValid())
 	{
@@ -1213,6 +1242,30 @@ void SMultiRigHierarchyTreeView::ScrollToElement(const FMultiRigData& InElement)
 	}
 }
 
+FString SMultiRigHierarchyTreeView::GetElementPathName(const TSharedPtr<FMultiRigTreeElement>& InElement) const
+{
+	TArray<FString, TInlineAllocator<8>> Tokens;
+
+	TSharedPtr<FMultiRigTreeElement> Current = InElement;
+	while (Current.IsValid() && Tokens.Num() < UE::ControlRigEditor::Private::MaxElementPathDepth)
+	{
+		Tokens.Add(Current->PathToken);
+		Current = GetParentElement(Current);
+	}
+
+	TStringBuilder<256> PathBuilder;
+	for (int32 TokenIndex = Tokens.Num() - 1; TokenIndex >= 0; --TokenIndex)
+	{
+		PathBuilder.Append(Tokens[TokenIndex]);
+		if (TokenIndex > 0)
+		{
+			PathBuilder.AppendChar(TEXT('|'));
+		}
+	}
+
+	return PathBuilder.ToString();
+}
+
 void SMultiRigHierarchyTreeView::RequestTreeViewRefresh()
 {
 	if (bRefreshPending)
@@ -1250,10 +1303,10 @@ void SMultiRigHierarchyTreeView::RefreshTreeView()
 	bRefreshPending = false;
 	
 	// store expansion state
-	TMap<FMultiRigData, bool> ExpansionState;
-	for (TPair<FMultiRigData, TSharedPtr<FMultiRigTreeElement>> Pair : ElementMap)
+	TMap<FString, bool> ExpansionState;
+	for (const TPair<FMultiRigData, TSharedPtr<FMultiRigTreeElement>>& Pair : ElementMap)
 	{
-		ExpansionState.FindOrAdd(Pair.Key) = IsItemExpanded(Pair.Value);
+		ExpansionState.FindOrAdd(GetElementPathName(Pair.Value)) = IsItemExpanded(Pair.Value);
 	}
 
 	// internally save expansion states before rebuilding the tree, so the states can be restored later
@@ -1314,13 +1367,25 @@ void SMultiRigHierarchyTreeView::RefreshTreeView()
 
 	auto GetAscestorName = [Sequencer](UObject* Object, FString& InOutName)
 	{
-		if (Sequencer && Object)
+		if (!Sequencer || !Object)
 		{
-			FGuid Id = Sequencer->FindCachedObjectId(*Object, Sequencer->GetFocusedTemplateID());
-			if (UMovieScene* MovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene())
-			{
-				InOutName = MovieScene->GetObjectDisplayName(Id).ToString();
-			}
+			return;
+		}
+
+		UMovieSceneSequence* Sequence = Sequencer->GetFocusedMovieSceneSequence();
+		UMovieScene* MovieScene = Sequence ? Sequence->GetMovieScene() : nullptr;
+		if (!MovieScene)
+		{
+			return;
+		}
+
+		// The binding cache is invalidated around saving and re-evaluating, in which case there is no display name to
+		// be had. Keep the object's own name rather than blanking it out, so the element keeps a consistent identity.
+		const FGuid Id = Sequencer->FindCachedObjectId(*Object, Sequencer->GetFocusedTemplateID());
+		const FString DisplayName = MovieScene->GetObjectDisplayName(Id).ToString();
+		if (!DisplayName.IsEmpty())
+		{
+			InOutName = DisplayName;
 		}
 	};
 	
@@ -1482,7 +1547,7 @@ void SMultiRigHierarchyTreeView::RefreshTreeView()
 	{
 		for (const TPair<FMultiRigData, TSharedPtr<FMultiRigTreeElement>>& Element : ElementMap)
 		{
-			if (!ExpansionState.Contains(Element.Key))
+			if (!ExpansionState.Contains(GetElementPathName(Element.Value)))
 			{
 				SetItemExpansion(Element.Value, true);
 			}
