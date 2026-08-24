@@ -15,6 +15,7 @@
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 #include "ToolMenuSection.h"
+#include "IClassTypeActions.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_BlueprintGeneratedClass)
 
@@ -147,6 +148,12 @@ namespace MenuExtension_BlueprintGeneratedClass
 							UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteNewDerivedBlueprint, GeneratedClassAsset);
 							UIAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateStatic(&CanExecuteNewDerivedBlueprint, GeneratedClassAsset);
 							InSection.AddMenuEntry("BlueprintGeneratedClass_NewDerivedBlueprint", Label, ToolTip, Icon, UIAction);
+						}
+
+						// A class whose root has registered class type actions can customize this menu further
+						if (const TSharedPtr<IClassTypeActions> ClassTypeActions = BPGC_AssetDefinition ? BPGC_AssetDefinition->GetClassTypeActions(*SelectedBPGCPtr).Pin() : nullptr)
+						{
+							ClassTypeActions->CustomizeAssetContextMenu(InSection, *SelectedBPGCPtr);
 						}
 					}
 				}

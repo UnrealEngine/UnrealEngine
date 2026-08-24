@@ -8,6 +8,7 @@
 #include "ContentBrowserMenuContexts.h"
 #include "ContentBrowserModule.h"
 #include "IAssetTools.h"
+#include "IClassTypeActions.h"
 #include "ToolMenus.h"
 #include "Factories/BlueprintFactory.h"
 #include "Kismet2/KismetEditorUtilities.h"
@@ -342,6 +343,13 @@ namespace MenuExtension_Blueprint
 							DeriveNewBlueprint.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteNewDerivedBlueprint, SelectedBlueprintPtr);
 							DeriveNewBlueprint.CanExecuteAction = FToolMenuCanExecuteAction::CreateStatic(&CanExecuteNewDerivedBlueprint, SelectedBlueprintPtr);
 							InSection.AddMenuEntry("CreateChildBlueprintClass", Label, ToolTip, Icon, DeriveNewBlueprint);
+
+							// A class whose root has registered class type actions can customize this menu further
+							const UAssetDefinition_Blueprint* BlueprintAssetDefinition = Cast<UAssetDefinition_Blueprint>(UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(SelectedBlueprintPtr->GetClass()));
+							if (const TSharedPtr<IClassTypeActions> ClassTypeActions = BlueprintAssetDefinition ? BlueprintAssetDefinition->GetClassTypeActions(*SelectedBlueprintPtr).Pin() : nullptr)
+							{
+								ClassTypeActions->CustomizeAssetContextMenu(InSection, *SelectedBlueprintPtr);
+							}
 						}
 
 						TArray<FAssetData> SelectedBlueprints = Context->GetSelectedAssetsOfType(UBlueprint::StaticClass(), EIncludeSubclasses::No);

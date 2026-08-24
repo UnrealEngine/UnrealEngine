@@ -8,9 +8,11 @@
 #include "DataStorage/Features.h"
 #include "DataStorage/MapKey.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "EntityClassTypeActions.h"
 #include "EntityPrefabThumbnailRenderer.h"
 #include "Entity.h"
 #include "EntityPrefab.h"
+#include "IAssetTools.h"
 #include "ISettingsModule.h"
 #include "EntityPrefabEditorSettings.h"
 #include "IVerseAccessSpecifierProvider.h"
@@ -48,6 +50,8 @@ private:
 	void OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& Event);
 
 	bool bThumbnailRendererRegistered;
+
+	TSharedPtr<class IClassTypeActions> EntityClassTypeActions;
 
 	FDelegateHandle OnInMemoryAssetCreatedHandle;
 	FDelegateHandle OnAssetRenamedHandle;
@@ -136,6 +140,11 @@ void FEntityPrefabEditorModule::StartupModule()
 
 	OnObjectPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(
 		this, &FEntityPrefabEditorModule::OnObjectPropertyChanged);
+
+	// Lets any BPGC rooted at the native entity class route through UAssetDefinition_BlueprintGeneratedClass's GetClassTypeActions 
+	// delegation, injecting entity/prefab specific logic without modifying default BPGCs
+	EntityClassTypeActions = MakeShared<FEntityClassTypeActions>();
+	IAssetTools::Get().RegisterClassTypeActions(EntityClassTypeActions.ToSharedRef());
 }
 
 void FEntityPrefabEditorModule::ShutdownModule()
@@ -143,6 +152,12 @@ void FEntityPrefabEditorModule::ShutdownModule()
 	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
 	{
 		SettingsModule->UnregisterSettings("Editor", "Plugins", "Entity Prefab Editor");
+	}
+
+	if (EntityClassTypeActions && FModuleManager::Get().IsModuleLoaded("AssetTools"))
+	{
+		IAssetTools::Get().UnregisterClassTypeActions(EntityClassTypeActions.ToSharedRef());
+		EntityClassTypeActions.Reset();
 	}
 
 	UnregisterThumbnailRenderer();

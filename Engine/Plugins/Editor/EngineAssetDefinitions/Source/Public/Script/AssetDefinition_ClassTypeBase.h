@@ -29,4 +29,6 @@ public:
 	{
 		return TWeakPtr<IClassTypeActions>();
 	}
+
+	ENGINEASSETDEFINITIONS_API virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override;
 };

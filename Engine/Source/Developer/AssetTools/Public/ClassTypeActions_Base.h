@@ -17,5 +17,14 @@ public:
 	{
 		return nullptr;
 	}
-	// End IAssetTypeActions implementation
+
+	virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override
+	{
+		return EAssetCommandResult::Unhandled;
+	}
+
+	virtual void CustomizeAssetContextMenu(FToolMenuSection& Section, const FAssetData& AssetData) const override
+	{
+	}
+	// End IClassTypeActions implementation
 };

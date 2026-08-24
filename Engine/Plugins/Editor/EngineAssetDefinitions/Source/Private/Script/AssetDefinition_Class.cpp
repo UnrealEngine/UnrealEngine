@@ -4,6 +4,7 @@
 #include "Framework/Docking/TabManager.h"
 #include "HAL/FileManager.h"
 #include "IAssetTools.h"
+#include "IClassTypeActions.h"
 #include "Misc/Paths.h"
 #include "SourceCodeNavigation.h"
 #include "ContentBrowserMenuContexts.h"
@@ -144,6 +145,12 @@ namespace MenuExtension_Class
 											.ParentWindow(FGlobalTabmanager::Get()->GetRootWindow()));
 									});
 								InSection.AddMenuEntry("NewDerivedBlueprintClass", Label, ToolTip, Icon, UIAction);
+							}
+
+							// A class whose native root has registered class type actions gets a say in customizing this menu further.
+							if (const TSharedPtr<IClassTypeActions> ClassTypeActions = IAssetTools::Get().GetClassTypeActionsForClass(BaseClass).Pin())
+							{
+								ClassTypeActions->CustomizeAssetContextMenu(InSection, CBContext->SelectedAssets[0]);
 							}
 						}
 					}

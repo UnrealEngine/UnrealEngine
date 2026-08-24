@@ -2,8 +2,11 @@
 
 #pragma once
 
+#include "AssetDefinition.h"
 #include "CoreMinimal.h"
 #include "Widgets/SWidget.h"
+
+struct FToolMenuSection;
 
 /** ClassTypeActions provide actions and other information about asset types that host classes */
 class IClassTypeActions : public TSharedFromThis<IClassTypeActions>
@@ -17,4 +20,10 @@ public:
 
 	/** Optionally returns a custom widget to overlay on top of this assets' thumbnail */
 	virtual TSharedPtr<class SWidget> GetThumbnailOverlay(const struct FAssetData& AssetData) const = 0;
+
+	/** Optionally opens the asset itself instead of the host asset definition's default behavior. Return Unhandled to leave the host's behavior in place. */
+	virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const = 0;
+
+	/** Optionally customizes the asset context menu built for classes derived from this type. Add, remove, or modify entries the host asset definition already added. */
+	virtual void CustomizeAssetContextMenu(FToolMenuSection& Section, const FAssetData& AssetData) const = 0;
 };
