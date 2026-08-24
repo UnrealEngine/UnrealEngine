@@ -3441,6 +3441,34 @@ void FRuntimeTypeStruct::InitializeValueFrom(void* DestData, const void* SourceD
 		Struct->InitializeStruct(DestData);
 		Struct->CopyScriptStruct(DestData, SourceData);
 	}
+	else if (SourceType.Kind == FRuntimeType::EKind::Tuple)
+	{
+		// A tuple type reached through UE reflection is a generated tuple UScriptStruct (this type),
+		// while a tuple value wrapped in an FVerseValue carries FRuntimeTypeTuple
+		// (TRuntimeTypeTraits<verse::tuple>). Convert element-wise, pairing struct fields with tuple
+		// elements by index; each pair converts through the field type's own InitializeValueFrom.
+		const UVerseStruct* VerseStruct = Cast<UVerseStruct>(Struct);
+		ULANG_ASSERT(VerseStruct && VerseStruct->IsTuple());
+
+		const FRuntimeTypeTuple& SourceTypeTuple = static_cast<const FRuntimeTypeTuple&>(SourceType);
+		ULANG_ASSERT(Fields.Num() == SourceTypeTuple.NumElements());
+
+		FStructBuilder SourceStructBuilder;
+		const uint8* SourceElementsData = static_cast<const uint8*>(SourceData);
+		uint8* DestFieldsData = static_cast<uint8*>(DestData);
+		for (int32 ElementIndex = 0; ElementIndex < Fields.Num(); ++ElementIndex)
+		{
+			const FRuntimeType& SourceElementType = SourceTypeTuple[ElementIndex];
+			const int32 SourceElementOffset = SourceStructBuilder.AddMember(
+				CoerceSizeToInt32(SourceElementType.GetNumBytes()),
+				SourceElementType.GetMinAlignment());
+			const FField& Field = Fields[ElementIndex];
+			Field.Type.InitializeValueFrom(
+				DestFieldsData + Field.Offset,
+				SourceElementsData + SourceElementOffset,
+				SourceElementType);
+		}
+	}
 	else
 	{
 		check(SourceType.Kind == FRuntimeType::EKind::Dynamic);

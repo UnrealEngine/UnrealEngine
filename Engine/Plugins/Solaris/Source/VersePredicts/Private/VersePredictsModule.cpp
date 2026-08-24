@@ -2791,9 +2791,9 @@ void FVersePredictsFunction::Invoke(const FVerseValue& Argument)
 		}
 		else
 		{
-			UE::Verse::FRuntimeType& ArgType = UE::Verse::GetRuntimeTypeFromProperty(ArgProperty);
-			ArgType.DestroyValue(ArgDest);
-			ArgType.InitializeValueFrom(
+			UE::Verse::FRuntimeType& ExpectedArgType = UE::Verse::GetRuntimeTypeFromProperty(ArgProperty);
+			ExpectedArgType.DestroyValue(ArgDest);
+			ExpectedArgType.InitializeValueFrom(
 				ArgDest, &Argument.GetDynamicallyTypedValue(), UE::Verse::FRuntimeTypeDynamic::Get());
 		}
 	}
