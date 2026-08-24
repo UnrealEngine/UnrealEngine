@@ -77,9 +77,6 @@ private:
 	/** StaticClass is not safe on shutdown, so we cache the name, and use this to unregister on shut down */
 	TArray<FName> ClassesToUnregisterOnShutdown;
 	TArray<FName> PropertiesToUnregisterOnShutdown;
-	
-	/** Param to hold Filter Result to pass to Filter*/
-	bool bFilterAssetBySkeleton;
 
 	/** Handles for all registered workflows */
 	TArray<int32> WorkflowHandles;

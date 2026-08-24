@@ -126,9 +126,6 @@ private:
 	static void UnregisterMakeSectionInterfaceCallback(const UClass* SectionClass);
 
 public:
-	// Filter state for Bake To Control Rig (passed by ref to shared helpers; public for layer model access)
-	bool bFilterAssetBySkeleton = true;
-
 	static TMap<const UClass*, FOnMakeSectionInterfaceDelegate> MakeSectionInterfaceCallbacks;
 	TUniquePtr<FMixerLinkedAnimTrackProvider> MixerLinkedAnimProvider;
 };

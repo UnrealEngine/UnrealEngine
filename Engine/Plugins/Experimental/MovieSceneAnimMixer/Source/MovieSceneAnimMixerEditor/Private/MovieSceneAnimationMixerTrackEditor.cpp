@@ -1424,7 +1424,7 @@ void FAnimationMixerTrackEditor::BuildTrackContextMenu(FMenuBuilder& MenuBuilder
 		LayerFilter.bSkipRootMotionConversion = false;
 		UE::Sequencer::AnimMixerBake::BuildBakeMenuSection(
 			MenuBuilder, SequencerPtr, MixerTrack, SkelMeshComp, Skeleton,
-			ObjectBinding, BoundObject, bFilterAssetBySkeleton,
+			ObjectBinding, BoundObject,
 			LayerFilter, // empty filter = whole track
 			// ChildTrackFactory: create bake track as a child track at the end of the mixer
 			[WeakMixerTrack = TWeakObjectPtr<UMovieSceneAnimationMixerTrack>(MixerTrack), ObjectBinding]

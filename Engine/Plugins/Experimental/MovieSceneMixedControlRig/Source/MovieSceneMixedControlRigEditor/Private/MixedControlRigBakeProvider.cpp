@@ -12,7 +12,7 @@ void FMixedControlRigBakeProvider::BuildBakeToControlRigMenuSection(
 	FMenuBuilder& MenuBuilder,
 	const FAnimMixerBakeMenuParams& Params)
 {
-	if (!Params.Skeleton || !Params.bFilterAssetBySkeleton)
+	if (!Params.Skeleton)
 	{
 		return;
 	}
@@ -80,7 +80,6 @@ void FMixedControlRigBakeProvider::BuildBakeToControlRigMenuSection(
 	UE::ControlRig::BuildBakeToControlRigMenu(
 		MenuBuilder,
 		Params.Skeleton,
-		*Params.bFilterAssetBySkeleton,
 		PopulateDelegate,
 		Params.Sequencer,
 		Params.ObjectBinding,

@@ -57,7 +57,6 @@ MOVIESCENEANIMMIXEREDITOR_API void BuildBakeMenuSection(
 	USkeleton* Skeleton,
 	FGuid ObjectBinding,
 	UObject* BoundObject,
-	bool& bFilterAssetBySkeleton,
 	const UE::MovieScene::AnimMixerBakeEvaluation::FBakeFilter& Filter,
 	TFunction<UMovieSceneTrack*(UMovieScene*, TSubclassOf<UMovieSceneTrack>)> ChildTrackFactory,
 	TFunction<void(UMovieSceneTrack*, UObject*, bool)> OnComplete,

@@ -14,6 +14,7 @@
 #include "SControlRigAssetReferencePicker.h"
 #include "BakeToControlRigSettings.h"
 #include "Exporters/AnimSeqExportOption.h"
+#include "Settings/ControlRigSettings.h"
 
 #include "Animation/AnimSequence.h"
 #include "Animation/Skeleton.h"
@@ -344,7 +345,6 @@ FBakeToControlRigResult HandleBakeToControlRig(
 void BuildBakeToControlRigMenu(
 	FMenuBuilder& MenuBuilder,
 	USkeleton* Skeleton,
-	bool& bFilterAssetBySkeleton,
 	const FPopulateAnimSequenceDelegate& PopulateDelegate,
 	const TSharedPtr<ISequencer>& Sequencer,
 	FGuid ObjectBinding,
@@ -371,14 +371,14 @@ void BuildBakeToControlRigMenu(
 		SubmenuLabel,
 		LOCTEXT("BakeToControlRigTooltip", "Bake to an invertible Control Rig that matches this skeleton"),
 		FNewMenuDelegate::CreateLambda(
-			[&bFilterAssetBySkeleton, Skeleton, PopulateDelegate, Sequencer, ObjectBinding, BoundActor, SkelMeshComp, TrackFactory, OnComplete]
+			[Skeleton, PopulateDelegate, Sequencer, ObjectBinding, BoundActor, SkelMeshComp, TrackFactory, OnComplete]
 			(FMenuBuilder& SubMenuBuilder)
 			{
 				// Build the filter and picker up front so the "Filter Asset By Skeleton" toggle below
 				// can update the shared filter and refresh the picker in place. Otherwise the picker
 				// keeps showing the asset set captured when the submenu was first opened.
 				const TSharedPtr<FControlRigClassFilter> ClassFilter = MakeShareable(
-					new FControlRigClassFilter(bFilterAssetBySkeleton, false, true, Skeleton));
+					new FControlRigClassFilter(UControlRigEditorSettings::Get()->bFilterAssetBySkeleton, false, true, Skeleton));
 				TArray<FControlRigAssetSoftReference> ExtraAssets = { UFKControlRig::StaticClass() };
 
 				const TSharedRef<SControlRigAssetReferencePicker> AssetPicker =
@@ -414,14 +414,15 @@ void BuildBakeToControlRigMenu(
 					LOCTEXT("FilterAssetBySkeletonTooltip", "Filters Control Rig assets to match current skeleton"),
 					FSlateIcon(),
 					FUIAction(
-						FExecuteAction::CreateLambda([&bFilterAssetBySkeleton, ClassFilter, AssetPicker]()
+						FExecuteAction::CreateLambda([ClassFilter, AssetPicker]()
 							{
-								bFilterAssetBySkeleton = !bFilterAssetBySkeleton;
-								ClassFilter->SetFilterAssetBySkeleton(bFilterAssetBySkeleton);
+								UControlRigEditorSettings* Settings = UControlRigEditorSettings::Get();
+								Settings->SetFilterAssetBySkeleton(!Settings->bFilterAssetBySkeleton);
+								ClassFilter->SetFilterAssetBySkeleton(Settings->bFilterAssetBySkeleton);
 								AssetPicker->RefreshAssetList();
 							}),
 						FCanExecuteAction(),
-						FIsActionChecked::CreateLambda([&bFilterAssetBySkeleton]() { return bFilterAssetBySkeleton; })),
+						FIsActionChecked::CreateLambda([]() { return UControlRigEditorSettings::Get()->bFilterAssetBySkeleton; })),
 					NAME_None,
 					EUserInterfaceActionType::ToggleButton);
 

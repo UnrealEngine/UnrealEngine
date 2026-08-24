@@ -504,9 +504,6 @@ private:
 	/** Whether or not this rig will be used as an layered control rig */
 	bool bIsLayeredControlRig;
 
-	/** Whether or not we should check Skeleton when filtering*/
-	bool bFilterAssetBySkeleton;
-
 	/** Whether or not we should check for Animatable Controls when filtering*/
 	bool bFilterAssetByAnimatableControls;
 
