@@ -207,7 +207,7 @@ Chaos::FImplicitObjectPtr FLevelSet::CopyGeometry() const
 
 Chaos::FImplicitObjectPtr FLevelSet::CopyGeometryWithScale(const FVec3& Scale) const
 {
-	FLevelSet* Copy = new FLevelSet();
+	FLevelSetPtr Copy(new FLevelSet());
 	Copy->MGrid = MGrid;
 	Copy->MPhi.Copy(MPhi);
 	Copy->MNormals.Copy(MNormals);
