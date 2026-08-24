@@ -1480,6 +1480,16 @@ void UTakeRecorderActorSource::TickRecording(const FQualifiedFrameTime& CurrentS
 			UE_LOGF(LogTakesCore, Log, "Detected removed component %ls on Actor %ls, stopping recording of component's properties now.", *RemovedComponent->GetReadableName(), *Target->GetName());
 			// sequencer-todo: notify the spawn track that no more data is needed for this without actually removing the object from the template/cdo
 		}
+
+		// Remove this component from the duplicate map so that if it gets re-added later (with the same name) it will not get duplicated again.
+		for (auto It = DuplicateComponentMap.CreateIterator(); It; ++It)
+		{
+			if (It.Value() == RemovedComponent)
+			{
+				It.RemoveCurrent();
+				break;
+			}
+		}
 	}
 
 	// Process any attachment changes, and start recording any new attach parents.
@@ -1700,6 +1710,7 @@ TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PostRecording(ULevelSeque
 	}
 	CachedObjectTemplate = nullptr;
 	CachedComponentList.Empty();
+	DuplicateComponentMap.Empty();
 
 	if (bIsTemporarySource)
 	{
@@ -2029,7 +2040,7 @@ bool UTakeRecorderActorSource::EnsureObjectTemplateHasComponent(UActorComponent*
 	TInlineComponentArray<UActorComponent*> AllChildren;
 	DestinationActor->GetComponents(AllChildren);
 
-	bool bFoundComponent = false;
+	UActorComponent* FoundComponent = nullptr;
 	for (UActorComponent* Child : AllChildren)
 	{
 		if (Child == nullptr)
@@ -2041,16 +2052,21 @@ bool UTakeRecorderActorSource::EnsureObjectTemplateHasComponent(UActorComponent*
 
 		if (NewComponentRelativePath == ChildRelativePath)
 		{
-			bFoundComponent = true;
+			FoundComponent = Child;
 			break;
 		}
 	}
 
 	// If we found the component with the same relative path on either the CDO (for Possessables) or the Object Template (for Spawnables) then
 	// there's nothing we need to do.
-	if (bFoundComponent)
+	if (FoundComponent)
 	{
-		return false;
+		// Test for a false positive name match. This could occur if multiple components of the same type are duplicated onto the Object Template.
+		// A previous duplicate could have the same name as the component that is now being added, even though it has not been duplicated yet.
+		if (!DuplicateComponentMap.Contains(FoundComponent))
+		{
+			return false;
+		}
 	}
 
 	// Possessables (and sequencer actors on the possessable path) can't have objects dynamically
@@ -2121,6 +2137,9 @@ bool UTakeRecorderActorSource::EnsureObjectTemplateHasComponent(UActorComponent*
 	// Update our Object Template with a reference to our component
 	UE_LOGF(LogTakesCore, Log, "Duplicating Component '%ls' to '%ls' and adding to Spawnable Object Template.", *InComponent->GetPathName(), *OutComponent->GetPathName());
 	CachedObjectTemplate->AddInstanceComponent(OutComponent);
+
+	// Save the duplicate component mapping to detect false positive name matches in subsequently added components.
+	DuplicateComponentMap.Add(OutComponent, InComponent);
 
 	return true;
 }

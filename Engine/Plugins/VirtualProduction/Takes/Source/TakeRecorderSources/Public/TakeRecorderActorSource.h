@@ -450,6 +450,14 @@ private:
 	* Can be null (if recording to a possessable) or when we are not recording. 
 	*/
 	TWeakObjectPtr<AActor> CachedObjectTemplate;
+
+	/**
+	* Mapping of components that have been duplicated onto the Object Template to the original component they were duplicated from.
+	* Useful when determining whether a component has already been duplicated onto the Object Template, because checking for the
+	* the existence of a duplicate solely by name may lead to false positives if object names are recycled.
+	*/
+	TMap<TWeakObjectPtr<UActorComponent>, TWeakObjectPtr<UActorComponent>> DuplicateComponentMap;
+
 	/**
 	* A set of components that we're currently recording. We compare the components from one frame to the next to see if any
 	* components have been added or removed so we can appropriately update their Spawn tracked. Empty unless a recording is
