@@ -100,6 +100,7 @@
 #include "BakeToControlRigSettings.h"
 #include "BakeToControlRigHelper.h"
 #include "LoadAnimToControlRigSettings.h"
+#include "Settings/ControlRigSettings.h"
 #include "UnrealEdGlobals.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Toolkits/IToolkitHost.h"
@@ -334,7 +335,6 @@ FControlRigParameterTrackEditor::FControlRigParameterTrackEditor(TSharedRef<ISeq
 	, bIsDoingSelection(false)
 	, bSkipNextSelectionFromTimer(false)
 	, bIsLayeredControlRig(false)
-	, bFilterAssetBySkeleton(true)
 	, bFilterAssetByAnimatableControls(false)
 	, ControlUndoBracket(0)
 	, ControlChangedDuringUndoBracket(0)
@@ -913,7 +913,7 @@ void FControlRigParameterTrackEditor::BuildObjectBindingContextMenu(FMenuBuilder
 			MenuBuilder.BeginSection("Control Rig", LOCTEXT("ControlRig", "Control Rig"));
 			{
 				UE::ControlRig::BuildBakeToControlRigMenu(
-					MenuBuilder, Skeleton, bFilterAssetBySkeleton,
+					MenuBuilder, Skeleton,
 					// PopulateDelegate: export from skel mesh via sequencer evaluation
 					UE::ControlRig::FPopulateAnimSequenceDelegate::CreateLambda(
 						[SequencerForBake](UAnimSequence* AnimSeq, UAnimSeqExportOption* ExportOpts, USkeletalMeshComponent* Mesh) -> bool
@@ -1055,7 +1055,7 @@ void FControlRigParameterTrackEditor::BakeToControlRigSubMenu(FMenuBuilder& Menu
 {
 	if (Skeleton)
 	{
-		const TSharedPtr<FControlRigClassFilter> ClassFilter = MakeShareable(new FControlRigClassFilter(bFilterAssetBySkeleton, false, true, Skeleton));		
+		const TSharedPtr<FControlRigClassFilter> ClassFilter = MakeShareable(new FControlRigClassFilter(UControlRigEditorSettings::Get()->bFilterAssetBySkeleton, false, true, Skeleton));
 		TArray<FControlRigAssetSoftReference> ExtraAssets = {UFKControlRig::StaticClass()};
 
 		MenuBuilder.AddWidget(SNew(SControlRigAssetReferencePicker)
@@ -2171,13 +2171,14 @@ bool FControlRigParameterTrackEditor::IsToggleIsAdditiveControlRig()
 
 void FControlRigParameterTrackEditor::ToggleFilterAssetBySkeleton()
 {
-	bFilterAssetBySkeleton = bFilterAssetBySkeleton ? false : true;
+	UControlRigEditorSettings* Settings = UControlRigEditorSettings::Get();
+	Settings->SetFilterAssetBySkeleton(!Settings->bFilterAssetBySkeleton);
 	RefreshControlRigPickerDelegate.ExecuteIfBound(true);
 }
 
 bool FControlRigParameterTrackEditor::IsToggleFilterAssetBySkeleton()
 {
-	return bFilterAssetBySkeleton;
+	return UControlRigEditorSettings::Get()->bFilterAssetBySkeleton;
 }
 
 void FControlRigParameterTrackEditor::ToggleFilterAssetByAnimatableControls()
@@ -2440,7 +2441,7 @@ bool FControlRigParameterTrackEditor::IsControlRigAllowed(const FAssetData& Asse
 			}
 		}
 	}
-	if (bFilterAssetBySkeleton)
+	if (UControlRigEditorSettings::Get()->bFilterAssetBySkeleton)
 	{
 		FString SkeletonName;
 		if (Skeleton)

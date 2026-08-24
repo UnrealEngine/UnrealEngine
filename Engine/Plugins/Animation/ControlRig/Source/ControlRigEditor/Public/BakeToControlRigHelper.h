@@ -72,7 +72,6 @@ UE_API FBakeToControlRigResult InitControlRigFromAnimSequence(
  * runs automatically: options dialog, PopulateDelegate to fill the anim sequence,
  * TrackFactory to create/place the track, InitControlRigFromAnimSequence, then OnComplete.
  *
- * @param bFilterAssetBySkeleton  Mutable reference — caller owns the bool (persists across menu opens).
  * @param PopulateDelegate        Fills the temp anim sequence (caller-specific).
  * @param TrackFactory            Creates and returns the CR track (standalone AddTrack or mixer AddChildTrack).
  * @param OnComplete              Called after successful bake for caller-specific post-processing
@@ -81,7 +80,6 @@ UE_API FBakeToControlRigResult InitControlRigFromAnimSequence(
 UE_API void BuildBakeToControlRigMenu(
 	FMenuBuilder& MenuBuilder,
 	USkeleton* Skeleton,
-	bool& bFilterAssetBySkeleton,
 	const FPopulateAnimSequenceDelegate& PopulateDelegate,
 	const TSharedPtr<ISequencer>& Sequencer,
 	FGuid ObjectBinding,

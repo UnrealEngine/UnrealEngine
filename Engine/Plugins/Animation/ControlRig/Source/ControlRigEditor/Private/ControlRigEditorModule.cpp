@@ -314,8 +314,6 @@ void FControlRigEditorModule::StartupModule()
 	UThumbnailManager::Get().RegisterCustomRenderer(UControlRigRuntimeAsset::StaticClass(), UControlRigThumbnailRenderer::StaticClass());
 	//UThumbnailManager::Get().RegisterCustomRenderer(UControlRigPoseAsset::StaticClass(), UControlRigPoseThumbnailRenderer::StaticClass());
 
-	bFilterAssetBySkeleton = true;
-
 	URigVMUserWorkflowRegistry* WorkflowRegistry = URigVMUserWorkflowRegistry::Get();
 
 	// register the workflow provider for ANY node
@@ -1215,15 +1213,16 @@ TSharedRef< SWidget > FControlRigEditorModule::GenerateAnimationMenu(TWeakPtr<IA
 			);
 
 			FUIAction ToggleFilterAssetBySkeleton(
-				FExecuteAction::CreateLambda([this]()
+				FExecuteAction::CreateLambda([]()
 					{
-						bFilterAssetBySkeleton = bFilterAssetBySkeleton ? false : true;
+						UControlRigEditorSettings* Settings = UControlRigEditorSettings::Get();
+						Settings->SetFilterAssetBySkeleton(!Settings->bFilterAssetBySkeleton);
 					}
 				),
 				FCanExecuteAction(),
-						FIsActionChecked::CreateLambda([this]()
+						FIsActionChecked::CreateLambda([]()
 							{
-								return bFilterAssetBySkeleton;
+								return UControlRigEditorSettings::Get()->bFilterAssetBySkeleton;
 							}
 						)
 						);
@@ -1251,7 +1250,7 @@ TSharedRef< SWidget > FControlRigEditorModule::GenerateAnimationMenu(TWeakPtr<IA
 								Options.bShowUnloadedBlueprints = true;
 								Options.NameTypeToDisplay = EClassViewerNameTypeToDisplay::DisplayName;
 
-								TSharedPtr<FControlRigClassFilter> ClassFilter = MakeShareable(new FControlRigClassFilter(bFilterAssetBySkeleton, false, true, Skeleton));
+								TSharedPtr<FControlRigClassFilter> ClassFilter = MakeShareable(new FControlRigClassFilter(UControlRigEditorSettings::Get()->bFilterAssetBySkeleton, false, true, Skeleton));
 								Options.ClassFilters.Add(ClassFilter.ToSharedRef());
 								Options.bShowNoneOption = false;
 

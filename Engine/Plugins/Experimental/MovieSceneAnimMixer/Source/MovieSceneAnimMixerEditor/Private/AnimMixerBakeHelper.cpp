@@ -353,7 +353,6 @@ void BuildBakeMenuSection(
 	USkeleton* Skeleton,
 	FGuid ObjectBinding,
 	UObject* BoundObject,
-	bool& bFilterAssetBySkeleton,
 	const UE::MovieScene::AnimMixerBakeEvaluation::FBakeFilter& Filter,
 	TFunction<UMovieSceneTrack*(UMovieScene*, TSubclassOf<UMovieSceneTrack>)> ChildTrackFactory,
 	TFunction<void(UMovieSceneTrack*, UObject*, bool)> OnComplete,
@@ -480,7 +479,6 @@ void BuildBakeMenuSection(
 			BakeParams.Skeleton = Skeleton;
 			BakeParams.ObjectBinding = ObjectBinding;
 			BakeParams.BoundObject = BoundObject;
-			BakeParams.bFilterAssetBySkeleton = &bFilterAssetBySkeleton;
 			BakeParams.EntryLabelVerb = ResolvedVerb;
 			BakeParams.PopulateAnimSequence.BindLambda(
 				[SequencerShared, WeakMixerTrack, Filter](UAnimSequence* AnimSeq, UAnimSeqExportOption* Opts, USkeletalMeshComponent* Mesh) -> bool

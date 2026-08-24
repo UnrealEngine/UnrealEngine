@@ -37,9 +37,6 @@ struct FAnimMixerBakeMenuParams
 	/** The bound actor/object */
 	UObject* BoundObject = nullptr;
 
-	/** Mutable filter-by-skeleton toggle state (caller-owned, persists across menu opens) */
-	bool* bFilterAssetBySkeleton = nullptr;
-
 	/**
 	 * Verb used in the "{Verb} to Control Rig" submenu label.
 	 * Examples: "Bake", "Bake Layer", "Bake Selected Layers".
@@ -89,6 +86,8 @@ public:
 	/**
 	 * Build the "Bake To Control Rig" submenu section into the provided MenuBuilder.
 	 * This includes the "Filter Asset By Skeleton" toggle and the rig picker submenu.
+	 * The toggle state is owned by the provider, not by the caller, so that it can be shared
+	 * with the provider's other asset pickers and persisted across editor sessions.
 	 *
 	 * The provider is responsible for the entire bake flow:
 	 *   1. Building the menu UI (rig picker, filter toggle)

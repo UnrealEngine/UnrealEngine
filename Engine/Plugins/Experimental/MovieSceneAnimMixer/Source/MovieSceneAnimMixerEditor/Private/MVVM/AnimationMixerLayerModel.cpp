@@ -44,7 +44,6 @@
 #include "Engine/SkeletalMesh.h"
 #include "Editor.h"
 #include "EditorModeManager.h"
-#include "MovieSceneAnimationMixerTrackEditor.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/Selection/SequencerOutlinerSelection.h"
 #include "TrackEditors/CommonAnimationTrackEditor.h"
@@ -1202,19 +1201,6 @@ void FAnimationMixerLayerModel::BuildContextMenu(FMenuBuilder& MenuBuilder)
 				const int32 ClickedRow = GetRowIndex();
 				TSharedPtr<ISequencer> SequencerShared = Sequencer;
 
-				// Resolve the track editor's bFilterAssetBySkeleton toggle. The track editor exists
-				// whenever we have a valid layer model, so no fallback is needed. The static_cast
-				// is guarded by SupportsType() so third-party editors that don't handle mixer tracks
-				// can't be misinterpreted as FAnimationMixerTrackEditor.
-				TSharedPtr<ISequencerTrackEditor> MixerTrackEditor = Sequencer->GetTrackEditor(MixerTrack);
-				FAnimationMixerTrackEditor* TypedEditor = nullptr;
-				if (MixerTrackEditor && MixerTrackEditor->SupportsType(UMovieSceneAnimationMixerTrack::StaticClass()))
-				{
-					TypedEditor = static_cast<FAnimationMixerTrackEditor*>(MixerTrackEditor.Get());
-				}
-				if (!TypedEditor) { return; }
-				bool& FilterBySkeletonRef = TypedEditor->bFilterAssetBySkeleton;
-
 				// Enumerate selected mixer-layer models from the outliner selection.
 				// Defensive: UE does not guarantee the right-clicked row is pre-selected,
 				// so we only treat a selection as "valid multi-select" when `this` is in it.
@@ -1261,7 +1247,7 @@ void FAnimationMixerLayerModel::BuildContextMenu(FMenuBuilder& MenuBuilder)
 					MenuBuilder.BeginSection("AnimMixerLayerBake_Single", LOCTEXT("BakeLayerSection", "Bake Layer"));
 					UE::Sequencer::AnimMixerBake::BuildBakeMenuSection(
 						MenuBuilder, SequencerShared, MixerTrack, SkelMeshComp, Skeleton,
-						ObjectBinding, BoundObject, FilterBySkeletonRef, LayerFilter,
+						ObjectBinding, BoundObject, LayerFilter,
 						[WeakMixerTrack = TWeakObjectPtr<UMovieSceneAnimationMixerTrack>(MixerTrack), ObjectBinding, ClickedRow]
 						(UMovieScene*, TSubclassOf<UMovieSceneTrack> TrackClass) -> UMovieSceneTrack*
 						{
@@ -1331,7 +1317,7 @@ void FAnimationMixerLayerModel::BuildContextMenu(FMenuBuilder& MenuBuilder)
 					MenuBuilder.BeginSection("AnimMixerLayerBake_Selected", SectionLabel);
 					UE::Sequencer::AnimMixerBake::BuildBakeMenuSection(
 						MenuBuilder, SequencerShared, MixerTrack, SkelMeshComp, Skeleton,
-						ObjectBinding, BoundObject, FilterBySkeletonRef, GroupFilter,
+						ObjectBinding, BoundObject, GroupFilter,
 						[WeakMixerTrack = TWeakObjectPtr<UMovieSceneAnimationMixerTrack>(MixerTrack), ObjectBinding, MaxRow]
 						(UMovieScene*, TSubclassOf<UMovieSceneTrack> TrackClass) -> UMovieSceneTrack*
 						{
