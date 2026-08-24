@@ -1990,6 +1990,13 @@ void UShallowWaterRiverComponent::MigrateBakedNormalTextureEncoding()
 		return;
 	}
 
+	// Drain the build the load already queued for the legacy encoding before touching Source, rather than relying on
+	// the gate inside ApplyBakedNormalTextureSettings below: FTextureSource::Init re-hashes the source GUID, so
+	// replacing the source mid-build leaves the in-flight compile's PostCompilation recomputing a DDC key that no
+	// longer matches its own, which re-registers the texture from inside PostCompilation and fails any test treating
+	// a log error as a failure. Racy - it only reproduces when the build is still queued when this runs.
+	FTextureCompilingManager::Get().FinishCompilation({ BakedWaterSurfaceNormalTexture });
+
 	FImage SourceImage;
 	if (!BakedWaterSurfaceNormalTexture->Source.IsValid() || !BakedWaterSurfaceNormalTexture->Source.GetMipImage(SourceImage, 0))
 	{
@@ -2016,6 +2023,10 @@ void UShallowWaterRiverComponent::MigrateBakedNormalTextureEncoding()
 		Out.A = 1.f;
 	}
 
+	// Paired with the settings edit below, which re-opens the gate and closes both with a single PostEditChange:
+	// Source.Init queues no build of its own, so the transcoded source and TC_Normalmap land in one rebuild.
+	BakedWaterSurfaceNormalTexture->Modify();
+	BakedWaterSurfaceNormalTexture->PreEditChange(nullptr);
 	BakedWaterSurfaceNormalTexture->Source.Init(LinearImage.SizeX, LinearImage.SizeY, 1, 1, TSF_RGBA16F, reinterpret_cast<const uint8*>(Encoded.GetData()));
 	ApplyBakedNormalTextureSettings(BakedWaterSurfaceNormalTexture);
 
