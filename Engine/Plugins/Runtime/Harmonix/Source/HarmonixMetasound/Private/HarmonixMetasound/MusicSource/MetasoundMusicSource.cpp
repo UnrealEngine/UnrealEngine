@@ -552,22 +552,15 @@ bool UMetasoundMusicSource::AttemptToConnect(UAudioComponent* InAudioComponent)
 			MidiSongPosAnalyzerAddress));
 	}
 
-	GeneratorAttachedCallbackHandle = CurrentGeneratorHandle->OnGeneratorHandleAttached.AddLambda([this]()
-	{
-		OnGeneratorAttached();
-	});
-	GeneratorDetachedCallbackHandle = CurrentGeneratorHandle->OnGeneratorHandleDetached.AddLambda([this]()
-	{
-		OnGeneratorDetached();
-	});
-	GeneratorIOUpdatedCallbackHandle = CurrentGeneratorHandle->OnIOUpdatedWithChanges.AddLambda([this](const TArray<Metasound::FVertexInterfaceChange>& Changes)
-	{
-		OnGeneratorIOUpdatedWithChanges(Changes);
-	});
+	GeneratorAttachedCallbackHandle = CurrentGeneratorHandle->OnGeneratorHandleAttached.AddUObject(
+		this, &UMetasoundMusicSource::OnGeneratorAttached);
+	GeneratorDetachedCallbackHandle = CurrentGeneratorHandle->OnGeneratorHandleDetached.AddUObject(
+		this, &UMetasoundMusicSource::OnGeneratorDetached);
+	GeneratorIOUpdatedCallbackHandle = CurrentGeneratorHandle->OnIOUpdatedWithChanges.AddUObject(
+		this, &UMetasoundMusicSource::OnGeneratorIOUpdatedWithChanges);
 
-	UMetasoundGeneratorHandle::FOnSetGraph::FDelegate OnSetGraph;
-	OnSetGraph.BindLambda([this]() { OnGraphSet(); });
-	GraphChangedCallbackHandle = CurrentGeneratorHandle->AddGraphSetCallback(MoveTemp(OnSetGraph));
+	GraphChangedCallbackHandle = CurrentGeneratorHandle->AddGraphSetCallback(
+		UMetasoundGeneratorHandle::FOnSetGraph::FDelegate::CreateUObject(this, &UMetasoundMusicSource::OnGraphSet));
 
 	return true;
 }
