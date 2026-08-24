@@ -8,6 +8,7 @@
 #include "RelativeBodyVolumeHelpers.h"
 #include "RelativeConstraintSolver.h"
 #include "RelativePinHelpers.h"
+#include "Components/SkeletalMeshComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RelativePelvicMotionOp)
 
@@ -146,8 +147,6 @@ void FIKRetargetRelativePelvicMotionOp::Run(
 	// Reset Frame bone constraints
 	FrameBoneConstraints.Reset();
 	
-	UpdateFloorData();
-	
 	// Initialize per-frame node data
 	SetupNodeFrameData(GraphData, InProcessor, InSourceGlobalPose, TargetPoseOverlay);
 	// Initialize (if reset) cross-frame node delta data
@@ -283,6 +282,9 @@ void FIKRetargetRelativePelvicMotionOp::AnimGraphPreUpdateMainThread(USkeletalMe
 	{
 		return;
 	}
+	
+	const FTransform CompTfm = SourceMeshComponent.GetComponentTransform();
+	UpdateFloorData(CompTfm);
 	
 	bValidBakeData = FRelativeBodyAttribDataLoader::LoadAttribData(BakeGraphData, BakeFrameData, 0, SourceMeshComponent);
 	
@@ -837,11 +839,18 @@ void FIKRetargetRelativePelvicMotionOp::GetFloorData(FQuat& OutFloorOrient, FVec
 	OutFloorOffset = FloorOffsetComp;
 }
 
-void FIKRetargetRelativePelvicMotionOp::UpdateFloorData()
+void FIKRetargetRelativePelvicMotionOp::UpdateFloorData(const FTransform& WorldTfm)
 {
-	// TODO: move this update to animgraph if we need to get comp-world tfm
-	FloorOrientComp = Settings.GroundOrientation;
-	FloorOffsetComp = Settings.GroundOffset;
+	if (Settings.GroundPlaneSpace == EGroundPlaneSpace::WorldSpace)
+	{
+		FloorOrientComp = WorldTfm.InverseTransformRotation(Settings.GroundOrientation);
+		FloorOffsetComp = WorldTfm.InverseTransformPosition(Settings.GroundOffset);
+	}
+	else
+	{
+		FloorOrientComp = Settings.GroundOrientation;
+		FloorOffsetComp = Settings.GroundOffset;
+	}
 }
 
 

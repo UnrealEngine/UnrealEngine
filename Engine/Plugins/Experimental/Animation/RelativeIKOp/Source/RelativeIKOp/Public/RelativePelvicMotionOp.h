@@ -53,11 +53,15 @@ struct FIKRetargetRelativePelvicMotionOpSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Settings", meta=(ReinitializeOnEdit))
 	TArray<FPinBoneSettings> CheckPropBones;
 	
-	// Generalized ground plane direction (in component-space)
+	// Ground plane space (world or component)
+	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = "Ground Plane")
+	EGroundPlaneSpace GroundPlaneSpace = EGroundPlaneSpace::WorldSpace;
+	
+	// Generalized ground plane direction
 	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = "Ground Plane")
 	FQuat GroundOrientation = FQuat::Identity;
 	
-	// Generalized ground plane offset from origin (in component-space)
+	// Generalized ground plane offset from origin
 	UPROPERTY(Transient, EditAnywhere, BlueprintReadWrite, Category = "Ground Plane")
 	FVector GroundOffset = FVector::ZeroVector;
 
@@ -228,7 +232,7 @@ private:
     void VerifyFloorNode(const FRelativeBodyGraphData& GraphData);
     // Get generalized floor data
     void GetFloorData(FQuat& FloorOrient, FVector& OutFloorOffset) const;
-    void UpdateFloorData();
+    void UpdateFloorData(const FTransform& WorldTfm);
 	
 	// Apply Source/Target bone mapping
 	FName ApplyBodyMap(FName BodyName) const;
