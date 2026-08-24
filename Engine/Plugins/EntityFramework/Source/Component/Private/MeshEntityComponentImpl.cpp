@@ -147,18 +147,6 @@ void FMeshEntityComponentImpl::RegisterRenderProxyUpdate()
 	{
 		UpdateRenderProxySignal = ExecutionSubSystem->GetEndFrame()->RegisterSyncNode(FName("RenderProxyUpdate"), true);
 		RenderProxyUpdate = ExecutionSubSystem->GetEndFrame()->RegisterFunction([this](float DeltaTime) { UpdateRenderProxy(DeltaTime); }, FUpdateDependencies{ {}, {UpdateRenderProxySignal}, {} });
-
-		// Gate the transform update on the transform-changed connector through a signal propagation
-		// dependency (no graph merge), anchored to the EndFrame window so a signal raised at any
-		// earlier point of the frame is consumed this frame.
-		verse::entity* OwningEntity = GetEntity();
-		verse::transform_component* TransformComponent = OwningEntity ? OwningEntity->GetComponentByType<verse::transform_component>() : nullptr;
-		if (TransformComponent)
-		{
-			FUpdateDependencies TransformUpdateDeps;
-			TransformUpdateDeps.SignaledBy.Add(TransformComponent->GetTransformChangedConnector());
-			RenderProxyTransformUpdate = ExecutionSubSystem->GetEndFrame()->RegisterFunction([this](float DeltaTime) { UpdateRenderProxyTransform(DeltaTime); }, TransformUpdateDeps);
-		}
 	}
 }
 
@@ -204,10 +192,6 @@ void FMeshEntityComponentImpl::EndSimulation()
 void FMeshEntityComponentImpl::UnregisterRenderProxyUpdate()
 {
 	FExecutionManager::Get().Unregister(RenderProxyUpdate);
-	if (RenderProxyTransformUpdate.IsConnected())
-	{
-		FExecutionManager::Get().Unregister(RenderProxyTransformUpdate);
-	}
 	FExecutionManager::Get().Unregister(UpdateRenderProxySignal);
 }
 
@@ -499,14 +483,10 @@ void FMeshEntityComponentImpl::RecreateRenderState()
 
 void FMeshEntityComponentImpl::UpdateMeshTransform(float DeltaTime)
 {
-	// Nothing to do as we are now connected directly to the transform changed connector
+	bRenderTransformDirty = true;
+	SignalRenderProxyUpdate();
 }
 
-void FMeshEntityComponentImpl::UpdateRenderProxyTransform(float DeltaTime)
-{
-	bRenderTransformDirty = true;
-	UpdateRenderProxy(DeltaTime);
-}
 #if WITH_EDITOR
 
 void FMeshEntityComponentImpl::SetRenderAsSelected(bool bInSelected)

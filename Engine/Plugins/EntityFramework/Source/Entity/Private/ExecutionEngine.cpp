@@ -19,9 +19,15 @@ void FWorldExecutionPhase::ExecuteTick(float DeltaTime, ELevelTick TickType, ENa
 
 void FWorldExecutionPhase::ExecuteDelegate(float DeltaTime)
 {
-	if (ExecutionPhase)
+	// This defensive setup will be removed once we decide what to do with Worlds being manually ticked outside of BeginFrame/EndFrame. 
+	FExecutionManager& ExecutionManager = FExecutionManager::Get();
+	if (ExecutionManager.CanBeContinued(ContinuationConnector))
 	{
-		ExecutionPhase->Continue(DeltaTime);
+		ExecutionManager.Continue(ContinuationConnector, DeltaTime);
+	}
+	else
+	{
+		checkf(ExecutionManager.ContinuationIsEmpty(ContinuationConnector), TEXT("Expecting an execution phase empty of updates. Execution phase can't be continued due to the ExecutionGraph being in an invalid state, and also can't be skipped over since it's not empty of updates to run."));
 	}
 }
 
@@ -33,47 +39,6 @@ FString FWorldExecutionPhase::DiagnosticMessage()
 FName FWorldExecutionPhase::DiagnosticContext(bool bDetailed)
 {
 	return FName(*PhaseName);
-}
-
-void FWorldExecutionPhase::Initialize(ULevel* Level, ETickingGroup InTickGroup, const FString& InPhaseName, FExecutionPhase* ChainAfterPhase, const FString& ExecutionPhaseName /*= FString()*/)
-{
-	TickGroup = InTickGroup;
-	PhaseName = InPhaseName;
-	RegisterTickFunction(Level);
-	SetTickFunctionEnable(true);
-
-	const FName GraphPhaseName(ExecutionPhaseName.IsEmpty() ? PhaseName : ExecutionPhaseName);
-	if (ChainAfterPhase)
-	{
-		FExecutionPhaseDependencies Deps;
-		Deps.RunAfterPhases.Add(ChainAfterPhase);
-		ExecutionPhase = FContinuableExecutionPhase::Create(GraphPhaseName, Deps, false);
-	}
-	else
-	{
-		// The chain head owns its graph's entry: it must be stand alone so worlds ticked outside of
-		// (or multiple times per) BeginFrame/EndFrame can re-enter the completed graph from the top
-		ExecutionPhase = FStandAloneExecutionPhase::Create(GraphPhaseName, false);
-	}
-}
-
-void FWorldExecutionPhase::InitializeStandAlone(const FString& InPhaseName)
-{
-	PhaseName = InPhaseName;
-	ExecutionPhase = FStandAloneExecutionPhase::Create(FName(PhaseName), false);
-}
-
-void FWorldExecutionPhase::Deinitialize(FExecutionManager* Manager)
-{
-	if (IsTickFunctionRegistered())
-	{
-		UnRegisterTickFunction();
-	}
-
-	if (ExecutionPhase)
-	{
-		FExecutionPhase::Destroy(ExecutionPhase, Manager);
-	}
 }
 
 UWorldExecutionSubsystem::~UWorldExecutionSubsystem()
@@ -93,39 +58,48 @@ void UWorldExecutionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 	ExecutionSystem = UExecutionSubsystem::Get();
 
+	PrePhysics.ExecutionPhase = FExecutionPhase::Create(FName("PrePhysics"), FExecutionPhaseDependencies(), false);
+	StartPhysics.ExecutionPhase = FExecutionPhase::Create(FName("StartPhysics"), FExecutionPhaseDependencies(), false);
+	DuringPhysics.ExecutionPhase = FExecutionPhase::Create(FName("DuringPhysics"), FExecutionPhaseDependencies(), false);
+	EndPhysics.ExecutionPhase = FExecutionPhase::Create(FName("EndPhysics"), FExecutionPhaseDependencies(), false);
+	PostPhysics.ExecutionPhase = FExecutionPhase::Create(FName("PostPhysics"), FExecutionPhaseDependencies(), false);
+	EndFrame.ExecutionPhase = FExecutionPhase::Create(FName("EndFrame"), FExecutionPhaseDependencies(), false);
+
+	const FString WorldName = *GetWorld()->GetName();
+	PrePhysics.ContinuationConnector = UExecutionSubsystem::Get()->GetManager().RegisterContinuation(FName(FString::Printf(TEXT("PrePhysics_%s"), *WorldName)), FUpdateDependencies{ {PrePhysics.ExecutionPhase->GetBegin()} });
+	StartPhysics.ContinuationConnector = UExecutionSubsystem::Get()->GetManager().RegisterContinuation(FName(FString::Printf(TEXT("PreToStartPhysics_%s"), *WorldName)), FUpdateDependencies{ {StartPhysics.ExecutionPhase->GetBegin()}, {PrePhysics.ExecutionPhase->GetEnd()}});
+	DuringPhysics.ContinuationConnector = UExecutionSubsystem::Get()->GetManager().RegisterContinuation(FName(FString::Printf(TEXT("StartToDuringPhysics%s"), *WorldName)), FUpdateDependencies{ {DuringPhysics.ExecutionPhase->GetBegin()}, {StartPhysics.ExecutionPhase->GetEnd()} });
+	EndPhysics.ContinuationConnector = UExecutionSubsystem::Get()->GetManager().RegisterContinuation(FName(FString::Printf(TEXT("DuringToEndPhysics%s"), *WorldName)), FUpdateDependencies{ {EndPhysics.ExecutionPhase->GetBegin()}, {DuringPhysics.ExecutionPhase->GetEnd()} });
+	PostPhysics.ContinuationConnector = UExecutionSubsystem::Get()->GetManager().RegisterContinuation(FName(FString::Printf(TEXT("EndToPostPhysics%s"), *WorldName)), FUpdateDependencies{ {PostPhysics.ExecutionPhase->GetBegin()}, {EndPhysics.ExecutionPhase->GetEnd()} });
+	EndFrame.ContinuationConnector = UExecutionSubsystem::Get()->GetManager().RegisterContinuation(FName(FString::Printf(TEXT("EndFrame%s"), *WorldName)), FUpdateDependencies{ {EndFrame.ExecutionPhase->GetBegin()}, {} });
+
 	TNotNull<const UWorld*> World = &GetWorldRef();
-	const FString WorldName = World->GetName();
-	ULevel* Level = World->PersistentLevel;
-
-	// The world phases are continuable: their entry node is the continuation the ticks/delegates resume.
-	// The PrePhysics tick runs the Gameplay window, created under its own graph phase name.
-	PrePhysics.Initialize(Level, TG_PrePhysics, TEXT("PrePhysicsPhase_") + WorldName, nullptr, TEXT("PrePhysicsGameplayPhase_") + WorldName);
-
-	// Window at the end of the PrePhysics tick, after the stand-alone TransformComputation graph ran:
-	// consumers of the finalized transforms (e.g. the rigid body push) run here, right before the
-	// physics simulation
-	FExecutionPhaseDependencies TransformUpdatedDeps;
-	TransformUpdatedDeps.RunAfterPhases.Add(PrePhysics.ExecutionPhase);
-	PrePhysicsTransformUpdated = FExecutionPhase::Create(FName(TEXT("PrePhysicsTransformUpdatedPhase_") + WorldName), TransformUpdatedDeps, false);
-
-	StartPhysics.Initialize(Level, TG_StartPhysics, TEXT("StartPhysicsPhase_") + WorldName, PrePhysicsTransformUpdated);
-	DuringPhysics.Initialize(Level, TG_DuringPhysics, TEXT("DuringPhysicsPhase_") + WorldName, StartPhysics.ExecutionPhase);
-	EndPhysics.Initialize(Level, TG_EndPhysics, TEXT("EndPhysicsPhase_") + WorldName, DuringPhysics.ExecutionPhase);
-	PostPhysics.Initialize(Level, TG_PostPhysics, TEXT("PostPhysicsPhase_") + WorldName, EndPhysics.ExecutionPhase);
-	// The EndFrame update can be triggered at any time in the frame (e.g. worlds ticked outside of BeginFrame/EndFrame), its stand alone graph can be entered at any time
-	EndFrame.InitializeStandAlone(TEXT("EndFrame") + WorldName);
-
-	// Stand alone graph (own graph, only signal dependencies may cross) computing the transform
-	// hierarchy. Scheduled twice a frame: between the Gameplay and TransformUpdated windows (so the
-	// TransformUpdated consumers read the finalized transforms right before the sim), and at the entry
-	// of the EndFrame window (late anim signals propagate before render consumption).
-	TransformComputation = FStandAloneExecutionPhase::Create(FName(TEXT("TransformComputationPhase_") + WorldName), false);
-	TransformComputation->ScheduleBetween(*PrePhysics.ExecutionPhase, *PrePhysicsTransformUpdated);
-	TransformComputation->ScheduleAtEntryOf(*EndFrame.ExecutionPhase);
+	PrePhysics.TickGroup = TG_PrePhysics;
+	PrePhysics.PhaseName = TEXT("PrePhysicsPhase");
+	PrePhysics.RegisterTickFunction(World->PersistentLevel);
+	PrePhysics.SetTickFunctionEnable(true);
+	StartPhysics.TickGroup = TG_StartPhysics;
+	StartPhysics.PhaseName = TEXT("StartPhysicsPhase");
+	StartPhysics.RegisterTickFunction(World->PersistentLevel);
+	StartPhysics.SetTickFunctionEnable(true);
+	DuringPhysics.TickGroup = TG_DuringPhysics;
+	DuringPhysics.PhaseName = TEXT("DuringPhysicsPhase");
+	DuringPhysics.RegisterTickFunction(World->PersistentLevel);
+	DuringPhysics.SetTickFunctionEnable(true);
+	EndPhysics.TickGroup = TG_EndPhysics;
+	EndPhysics.PhaseName = TEXT("EndPhysicsPhase");
+	EndPhysics.RegisterTickFunction(World->PersistentLevel);
+	EndPhysics.SetTickFunctionEnable(true);
+	PostPhysics.TickGroup = TG_PostPhysics;
+	PostPhysics.PhaseName = TEXT("PostPhysicsPhase");
+	PostPhysics.RegisterTickFunction(World->PersistentLevel);
+	PostPhysics.SetTickFunctionEnable(true);
 
 	// @todo-ec: This is a system wide delegate but we register it 'per-world', update this once
-	// we settle on whether the world ticks are integrated in the same graph or not
+	// we settle on whether the world ticks are integrated in the same graph or not 
 	// Currently this uses OnWorldTickEnd which runs on both the client and the server
+	EndFrame.PhaseName = TEXT("EndFrame");
+
 	// Editor builds can update shaders very late in the frame so we need to run the EndFrame check after that in all situations
 	// But dedicated servers never call OnWorldPreSendAllEndOfFrameUpdates and need to use OnWorldTickEnd
 	if (World->GetNetMode() == NM_DedicatedServer)
@@ -155,6 +129,12 @@ void UWorldExecutionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void UWorldExecutionSubsystem::Deinitialize()
 {
+	PrePhysics.UnRegisterTickFunction();
+	StartPhysics.UnRegisterTickFunction();
+	DuringPhysics.UnRegisterTickFunction();
+	EndPhysics.UnRegisterTickFunction();
+	PostPhysics.UnRegisterTickFunction();
+
 	// Try removing from both as the net mode may not be correct at this point
 	if (!FWorldDelegates::OnWorldTickEnd.Remove(EndFrame.DelegateHandle))
 	{
@@ -162,16 +142,20 @@ void UWorldExecutionSubsystem::Deinitialize()
 	}
 
 	FExecutionManager* Manager = &ExecutionSystem->GetManager();
+	
+	FExecutionPhase::Destroy(PrePhysics.ExecutionPhase, Manager);
+	FExecutionPhase::Destroy(StartPhysics.ExecutionPhase, Manager);
+	FExecutionPhase::Destroy(DuringPhysics.ExecutionPhase, Manager);
+	FExecutionPhase::Destroy(EndPhysics.ExecutionPhase, Manager);
+	FExecutionPhase::Destroy(PostPhysics.ExecutionPhase, Manager);
+	FExecutionPhase::Destroy(EndFrame.ExecutionPhase, Manager);
 
-	// TransformComputation first: its links (registered into the other graphs) are unregistered with it
-	FExecutionPhase::Destroy(TransformComputation, Manager);
-	PrePhysics.Deinitialize(Manager);
-	FExecutionPhase::Destroy(PrePhysicsTransformUpdated, Manager);
-	StartPhysics.Deinitialize(Manager);
-	DuringPhysics.Deinitialize(Manager);
-	EndPhysics.Deinitialize(Manager);
-	PostPhysics.Deinitialize(Manager);
-	EndFrame.Deinitialize(Manager);
+	Manager->Unregister(PrePhysics.ContinuationConnector);
+	Manager->Unregister(StartPhysics.ContinuationConnector);
+	Manager->Unregister(DuringPhysics.ContinuationConnector);
+	Manager->Unregister(EndPhysics.ContinuationConnector);
+	Manager->Unregister(PostPhysics.ContinuationConnector);
+	Manager->Unregister(EndFrame.ContinuationConnector);
 
 	ExecutionSystem = nullptr;
 	TickEvents->DeInit();
