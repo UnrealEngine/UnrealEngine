@@ -786,7 +786,7 @@ void FRigVMNewEditor::AddFindWidget(FToolBarBuilder& ToolbarBuilder)
 		TAttribute<FSlateIcon>::CreateLambda(
 			[]() -> FSlateIcon
 			{
-				const FSlateIcon GlobalFindResultsIcon(FAppStyle::GetAppStyleSetName(), "BlueprintEditor.RigVMFindInBlueprints.MenuIcon");
+				const FSlateIcon GlobalFindResultsIcon(FAppStyle::GetAppStyleSetName(), "BlueprintEditor.FindInBlueprints.MenuIcon");
 				return GlobalFindResultsIcon;
 			}
 		),
