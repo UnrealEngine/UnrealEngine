@@ -44,6 +44,10 @@ struct FMetaSoundMappingFunctionNodeConfiguration : public FMetaSoundFrontendNod
 
 	TSharedPtr<const Metasound::IOperatorData> GetOperatorData() const override;
 
-private: 
+#if WITH_DEV_AUTOMATION_TESTS
+	virtual TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> CreateTestConfigurations(const FMetasoundFrontendClass& InNodeClass) const override;
+#endif // WITH_DEV_AUTOMATION_TESTS
+
+private:
 	TSharedPtr<Metasound::Experimental::FMappingFunctionNodeOperatorData> OperatorData;
 };

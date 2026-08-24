@@ -33,6 +33,10 @@ struct FMetaSoundExperimentalExampleNodeConfiguration : public FMetaSoundFronten
 
 	/* Pass data down to the operator. */
 	virtual TSharedPtr<const Metasound::IOperatorData> GetOperatorData() const override;
+
+#if WITH_DEV_AUTOMATION_TESTS
+	virtual TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> CreateTestConfigurations(const FMetasoundFrontendClass& InNodeClass) const override;
+#endif // WITH_DEV_AUTOMATION_TESTS
 };
 
 namespace Metasound::Experimental
@@ -63,6 +67,10 @@ struct FMetaSoundWidgetExampleNodeConfiguration : public FMetaSoundFrontendNodeC
 
 	TSharedPtr<const Metasound::IOperatorData> GetOperatorData() const override;
 
-private: 
+#if WITH_DEV_AUTOMATION_TESTS
+	virtual TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> CreateTestConfigurations(const FMetasoundFrontendClass& InNodeClass) const override;
+#endif // WITH_DEV_AUTOMATION_TESTS
+
+private:
 	mutable TSharedPtr<Metasound::Experimental::FWidgetExampleOperatorData> OperatorData;
 };

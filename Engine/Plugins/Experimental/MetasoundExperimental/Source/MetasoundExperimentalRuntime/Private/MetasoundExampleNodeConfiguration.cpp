@@ -3,6 +3,7 @@
 #include "MetasoundExampleNodeConfiguration.h" 
 
 #include "Internationalization/Text.h"
+#include "Math/NumericLimits.h"
 #include "Math/UnrealMathUtility.h"
 
 #include "MetasoundDataFactory.h"
@@ -291,7 +292,12 @@ namespace Metasound::Experimental
 		{
 			*FloatOut = OperatorData->MyFloat;
 		}
-		
+
+		void Reset(const IOperator::FResetParams& InParams)
+		{
+			*FloatOut = 0.0f;
+		}
+
 		static const FVertexInterface& GetVertexInterface()
 		{
 			using namespace ExampleNodeConfigurationPrivate;
@@ -368,6 +374,24 @@ TSharedPtr<const Metasound::IOperatorData> FMetaSoundExperimentalExampleNodeConf
 	return MakeShared<Metasound::Experimental::FExampleOperatorData>(String);
 }
 
+#if WITH_DEV_AUTOMATION_TESTS
+TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> FMetaSoundExperimentalExampleNodeConfiguration::CreateTestConfigurations(const FMetasoundFrontendClass& InNodeClass) const
+{
+	// This configuration reshapes the interface via NumInputs/NumOutputs; exercise a few counts.
+	TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> Configurations;
+	const TPair<uint32, uint32> InputOutputCounts[] = { {1, 1}, {1, 3}, {3, 1} };
+	for (const TPair<uint32, uint32>& Counts : InputOutputCounts)
+	{
+		TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration = TInstancedStruct<FMetaSoundFrontendNodeConfiguration>::Make<FMetaSoundExperimentalExampleNodeConfiguration>();
+		FMetaSoundExperimentalExampleNodeConfiguration& Value = Configuration.GetMutable<FMetaSoundExperimentalExampleNodeConfiguration>();
+		Value.NumInputs = Counts.Key;
+		Value.NumOutputs = Counts.Value;
+		Configurations.Add(MoveTemp(Configuration));
+	}
+	return Configurations;
+}
+#endif // WITH_DEV_AUTOMATION_TESTS
+
 FMetaSoundWidgetExampleNodeConfiguration::FMetaSoundWidgetExampleNodeConfiguration()
 	: MyFloat(0.5f)
 	, OperatorData(MakeShared<Metasound::Experimental::FWidgetExampleOperatorData>(MyFloat))
@@ -379,4 +403,20 @@ TSharedPtr<const Metasound::IOperatorData> FMetaSoundWidgetExampleNodeConfigurat
 	OperatorData->MyFloat = MyFloat;
 	return OperatorData;
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> FMetaSoundWidgetExampleNodeConfiguration::CreateTestConfigurations(const FMetasoundFrontendClass& InNodeClass) const
+{
+	// Exercise a middle value and both extremes so the automated node tests build the operator with
+	// real configuration data instead of failing to create it (the operator requires operator data).
+	TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> Configurations;
+	for (const float Value : { 0.0f, TNumericLimits<float>::Lowest(), TNumericLimits<float>::Max() })
+	{
+		TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration = TInstancedStruct<FMetaSoundFrontendNodeConfiguration>::Make<FMetaSoundWidgetExampleNodeConfiguration>();
+		Configuration.GetMutable<FMetaSoundWidgetExampleNodeConfiguration>().MyFloat = Value;
+		Configurations.Add(MoveTemp(Configuration));
+	}
+	return Configurations;
+}
+#endif // WITH_DEV_AUTOMATION_TESTS
 #undef LOCTEXT_NAMESPACE // MetasoundExperimentalRuntime

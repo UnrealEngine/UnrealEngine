@@ -349,21 +349,18 @@ namespace Metasound::Frontend
 			return VertexInterface;
 		}
 
-		FVertexInterface CreateFlatVertexInterface(const FBuildContext& InContext, const FMetasoundFrontendNode& InNode, const FMetasoundFrontendClassInterface& InClassInterface)
+		// Structural vertex interface (names, data types, access types) for a resolved class
+		// interface. Literal defaults and the environment interface are overlaid by the callers.
+		// Structural inverse of FMetasoundFrontendClassInterface::GenerateClassInterface.
+		FVertexInterface CreateVertexInterfaceFromClassInterface(const FMetasoundFrontendClassInterface& InClassInterface)
 		{
-			check(InClassInterface.Inputs.Num() == InNode.Interface.Inputs.Num());
-			check(InClassInterface.Outputs.Num() == InNode.Interface.Outputs.Num());
-
-			// Build inputs
 			TArray<FInputDataVertex> InputVertices;
 			InputVertices.Reserve(InClassInterface.Inputs.Num());
 			for (const FMetasoundFrontendClassInput& ClassInput : InClassInterface.Inputs)
 			{
-				const FMetasoundFrontendLiteral* FrontendLiteral = FindLiteralForInputVertex(InContext, ClassInput.Name, InNode, ClassInput);
-				InputVertices.Add(MakeInputVertex(InContext, ClassInput.Name, ClassInput.TypeName, ClassInput.AccessType, FrontendLiteral));
+				InputVertices.Add(FInputDataVertex{ClassInput.Name, ClassInput.TypeName, FDataVertexMetadata{}, FrontendVertexAccessTypeToCoreVertexAccessType(ClassInput.AccessType)});
 			}
 
-			// Build outputs
 			TArray<FOutputDataVertex> OutputVertices;
 			OutputVertices.Reserve(InClassInterface.Outputs.Num());
 			for (const FMetasoundFrontendClassOutput& ClassOutput : InClassInterface.Outputs)
@@ -371,13 +368,26 @@ namespace Metasound::Frontend
 				OutputVertices.Add(FOutputDataVertex{ClassOutput.Name, ClassOutput.TypeName, FDataVertexMetadata{}, FrontendVertexAccessTypeToCoreVertexAccessType(ClassOutput.AccessType)});
 			}
 
-			// Build environment
-			FEnvironmentVertexInterface EnvironmentInterface = CreateEnvironmentVertexInterface(InNode.Interface);
-
 			return FVertexInterface(
 				FInputVertexInterface{MoveTemp(InputVertices), TArray<VertexPrivate::FSubInterfaceLayout>()},
 				FOutputVertexInterface{MoveTemp(OutputVertices), TArray<VertexPrivate::FSubInterfaceLayout>()},
-				MoveTemp(EnvironmentInterface));
+				FEnvironmentVertexInterface{});
+		}
+
+		FVertexInterface CreateFlatVertexInterface(const FBuildContext& InContext, const FMetasoundFrontendNode& InNode, const FMetasoundFrontendClassInterface& InClassInterface)
+		{
+			check(InClassInterface.Inputs.Num() == InNode.Interface.Inputs.Num());
+			check(InClassInterface.Outputs.Num() == InNode.Interface.Outputs.Num());
+
+			FVertexInterface VertexInterface = CreateVertexInterfaceFromClassInterface(InClassInterface);
+
+			// Environment comes from the frontend node.
+			VertexInterface.GetEnvironmentInterface() = CreateEnvironmentVertexInterface(InNode.Interface);
+
+			// Apply per-vertex input default literals (per-node override, else class default).
+			OverlayLiteralDefaults(VertexInterface, InContext, InNode, InClassInterface);
+
+			return VertexInterface;
 		}
 
 		FVertexInterface CreateVertexInterface(const FBuildContext& InContext, const FMetasoundFrontendNode& InNode, const FMetasoundFrontendClass& InClass, const FMetasoundFrontendClassInterface& InClassInterface, const FMetasoundFrontendClassInput* InOwningGraphClassInput, const FMetasoundFrontendClassOutput* InOwningGraphClassOutput)
@@ -1140,5 +1150,55 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		return CreateGraph(InGraph, InSubgraphs, InDependencies, InProxyDataCache, FTopLevelAssetPath(InDebugAssetName), InGraphId, InPageOrder);
 	}
+
+#if WITH_DEV_AUTOMATION_TESTS
+	namespace NodeTest
+	{
+		TUniquePtr<INode> CreateConfiguredNode(const FNodeClassRegistryKey& InRegistryKey, const TInstancedStruct<FMetaSoundFrontendNodeConfiguration>& InConfiguration, FName InNodeName, const FGuid& InNodeID)
+		{
+			const FMetaSoundFrontendNodeConfiguration* Configuration = InConfiguration.GetPtr();
+			INodeClassRegistry* NodeRegistry = INodeClassRegistry::Get();
+			if (!ensure(Configuration) || !ensure(NodeRegistry))
+			{
+				return {};
+			}
+
+			FMetasoundFrontendClass FrontendClass;
+			if (!NodeRegistry->FindFrontendClassFromRegistered(InRegistryKey, FrontendClass))
+			{
+				UE_LOGF(LogMetaSound, Error, "Failed to find registered class with registry key %ls", *InRegistryKey.ToString());
+				return {};
+			}
+
+			// Same split as GraphBuilderPrivate::CreateVertexInterface: a class interface with
+			// sub-interfaces or variants is built from the FClassInterface so the vertex interface
+			// keeps its sub-interface layout, everything else is flattened from the configuration's
+			// interface override.
+			FVertexInterface VertexInterface;
+			FClassInterface ClassInterface;
+			const FMetaSoundDynamicInterfaceNodeConfiguration* DynamicConfiguration = InConfiguration.GetPtr<FMetaSoundDynamicInterfaceNodeConfiguration>();
+			if (DynamicConfiguration
+				&& NodeRegistry->FindClassInterface(InRegistryKey, ClassInterface)
+				&& (ClassInterface.ContainsSubInterfaces() || ClassInterface.ContainsVariants()))
+			{
+				VertexInterface = ClassInterface.CreateVertexInterface(DynamicConfiguration->SubInterfaceCounts, DynamicConfiguration->VariantSelections);
+			}
+			else
+			{
+				const TInstancedStruct<FMetasoundFrontendClassInterface> InterfaceOverride = Configuration->OverrideDefaultInterface(FrontendClass);
+				if (const FMetasoundFrontendClassInterface* InterfaceOverridePtr = InterfaceOverride.GetPtr())
+				{
+					VertexInterface = GraphBuilderPrivate::CreateVertexInterfaceFromClassInterface(*InterfaceOverridePtr);
+				}
+				else
+				{
+					NodeRegistry->FindDefaultVertexInterface(InRegistryKey, VertexInterface);
+				}
+			}
+
+			return NodeRegistry->CreateNode(InRegistryKey, FNodeData{InNodeName, InNodeID, MoveTemp(VertexInterface), Configuration->GetOperatorData()});
+		}
+	}
+#endif // WITH_DEV_AUTOMATION_TESTS
 }
 

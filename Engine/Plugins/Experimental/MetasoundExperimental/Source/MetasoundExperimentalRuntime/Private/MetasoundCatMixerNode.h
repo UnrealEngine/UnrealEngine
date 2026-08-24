@@ -21,7 +21,7 @@ struct FMetaSoundCatMixingNodeConfiguration : public FMetaSoundFrontendNodeConfi
 	UPROPERTY(EditAnywhere, Category = General, DisplayName = "Format")
 	EMetasoundChannelAgnosticNodeFormatChooser FormatChoosingMethod = EMetasoundChannelAgnosticNodeFormatChooser::Source; 
 
-	UPROPERTY(EditAnywhere, Category = General, meta = (GetOptions="MetasoundCatCastingOptionsHelper.GetCastingOptions", EditCondition = "FormatChoosingMethod == EMetasoundChannelAgnosticNodeFormatChooser::Custom", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = General, meta = (GetOptions="MetasoundCatCastingOptionsHelper.GetCastingOptions_NoAbstract", EditCondition = "FormatChoosingMethod == EMetasoundChannelAgnosticNodeFormatChooser::Custom", EditConditionHides))
 	FName CustomMixFormat = Metasound::FDiscreteChannelAgnosticType::GetDefaultCatFormat();
 
 	UPROPERTY(EditAnywhere, Category = General, meta = (ClampMin=1, ClampMax=100))
@@ -29,4 +29,8 @@ struct FMetaSoundCatMixingNodeConfiguration : public FMetaSoundFrontendNodeConfi
 	
 	virtual TInstancedStruct<FMetasoundFrontendClassInterface> OverrideDefaultInterface(const FMetasoundFrontendClass& InNodeClass) const override;
 	virtual TSharedPtr<const Metasound::IOperatorData> GetOperatorData() const override;
+
+#if WITH_DEV_AUTOMATION_TESTS
+	virtual TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> CreateTestConfigurations(const FMetasoundFrontendClass& InNodeClass) const override;
+#endif // WITH_DEV_AUTOMATION_TESTS
 };

@@ -42,6 +42,12 @@ struct FMetaSoundDynamicInterfaceNodeConfiguration : public FMetaSoundFrontendNo
 
 	UE_EXPERIMENTAL_OVERRIDE(5.6, "Node operator data is still under development")
 	UE_API virtual TSharedPtr<const Metasound::IOperatorData> GetOperatorData() const override;
+
+#if WITH_DEV_AUTOMATION_TESTS
+	/** A bounded set of configurations covering the class interface's variant types and
+	 * sub-interface instance-count boundaries. */
+	UE_API virtual TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> CreateTestConfigurations(const FMetasoundFrontendClass& InNodeClass) const override;
+#endif // WITH_DEV_AUTOMATION_TESTS
 };
 
 #undef UE_API

@@ -55,6 +55,129 @@ bool FMetasoundAutomatedNodeTest_ValidOutputs::RunTest(const FString& InRegistry
 		return false;
 	}
 
+	// Output-validity checks across an operator's lifecycle for a single concrete node
+	// instantiation. Run once for a node with a single default instantiation, or once per
+	// declared node configuration. OperatorSettings and SourceEnvironment are static locals;
+	// usable without capture.
+	auto RunValidOutputsChecks = [this, &RegistryKey, &InRegistryKeyString](const INode& InNode)
+	{
+		// Populate inputs to node.
+		FInputVertexInterface InputInterface = InNode.GetVertexInterface().GetInputInterface();
+		FInputVertexInterfaceData InputVertexData(InputInterface);
+		CreateDefaultsAndVariables(OperatorSettings, InputVertexData);
+
+		FInputVertexDataTestController InputTester(OperatorSettings, InputInterface, InputVertexData);
+
+		// Create operator
+		FBuildOperatorParams BuildParams
+		{
+			InNode,
+			OperatorSettings,
+			InputVertexData,
+			SourceEnvironment
+		};
+
+		IOperator::FResetParams ResetParams
+		{
+			OperatorSettings,
+			SourceEnvironment
+		};
+
+		// Convenience function for testing entire lifecycle of an individual operator
+		// with a variety of inputs.
+		auto RunTestIteration = [&]()
+		{
+			// Create the operator from the node factory
+			FBuildResults BuildResults;
+			TUniquePtr<IOperator> Operator = InNode.GetDefaultOperatorFactory()->CreateOperator(BuildParams, BuildResults);
+
+			if (!Operator.IsValid())
+			{
+				AddError(FString::Printf(TEXT("Failed to create operator from node %s - %s."), *InRegistryKeyString, *GetPrettyName(RegistryKey)));
+				return;
+			}
+
+			// Store a copy of the input values data values so the inputs
+			// can be reset to this value later during the test.
+			FInterfaceState InitialInputState = InputTester.GetInterfaceState();
+
+			// Bind to inputs and output data of operator.
+			FVertexInterface VertexInterface = InNode.GetVertexInterface();
+			FVertexInterfaceData VertexInterfaceData{VertexInterface};
+			Operator->BindInputs(VertexInterfaceData.GetInputs());
+			Operator->BindOutputs(VertexInterfaceData.GetOutputs());
+
+			// Create output tester which will analyzer outputs of operator.
+			FOutputVertexDataTestController OutputTester{VertexInterface.GetOutputInterface(), VertexInterfaceData.GetOutputs()};
+			// Convenience method for printing errors if the OutputTester finds an error.
+			auto CheckOutputValuesAreValid = [&]()
+			{
+				if (!OutputTester.AreAllAnalyzableOutputsValid())
+				{
+					AddError(FString::Printf(TEXT("Invalid output value encountered from node %s - %s."), *InRegistryKeyString, *GetPrettyName(RegistryKey)));
+				}
+			};
+			// Initial values should all be valid.
+			CheckOutputValuesAreValid();
+
+			// Capture current state of outputs so they can be referenced at a later time.
+			// The captured values are held within the OutputTester.
+			OutputTester.CaptureCurrentOutputValues();
+
+			IOperator::FExecuteFunction OpExecFunc = Operator->GetExecuteFunction();
+			IOperator::FResetFunction OpResetFunc = Operator->GetResetFunction();
+			// Test execute function with input variations
+			if (OpExecFunc)
+			{
+				OpExecFunc(Operator.Get());
+				CheckOutputValuesAreValid();
+
+				if (InputTester.GetNumMutableInputs() > 0)
+				{
+					InputTester.SetMutableInputsToDefault();
+					OpExecFunc(Operator.Get());
+					CheckOutputValuesAreValid();
+
+					InputTester.SetMutableInputsToMin();
+					OpExecFunc(Operator.Get());
+					CheckOutputValuesAreValid();
+
+					InputTester.SetMutableInputsToMax();
+					OpExecFunc(Operator.Get());
+					CheckOutputValuesAreValid();
+
+					InputTester.SetMutableInputsToRandom();
+					OpExecFunc(Operator.Get());
+					CheckOutputValuesAreValid();
+				}
+			}
+
+			// Return inputs to initial state.
+			InputTester.SetMutableInputsToState(InitialInputState);
+
+			if (OpResetFunc)
+			{
+				OpResetFunc(Operator.Get(), ResetParams);
+				CheckOutputValuesAreValid();
+			}
+		};
+
+		// Test entire operator lifecycle with different starting conditions if
+		// any of the inputs are mutable
+		InputTester.SetMutableInputsToDefault();
+		RunTestIteration();
+
+		if (InputTester.GetNumMutableInputs() > 0)
+		{
+			InputTester.SetMutableInputsToMin();
+			RunTestIteration();
+			InputTester.SetMutableInputsToMax();
+			RunTestIteration();
+			InputTester.SetMutableInputsToRandom();
+			RunTestIteration();
+		}
+	};
+
 	TUniquePtr<INode> Node = CreateNodeFromRegistry(RegistryKey);
 	if (!Node.IsValid())
 	{
@@ -62,126 +185,10 @@ bool FMetasoundAutomatedNodeTest_ValidOutputs::RunTest(const FString& InRegistry
 		return false;
 	}
 
-	// Populate inputs to node. 
-	FInputVertexInterface InputInterface = Node->GetVertexInterface().GetInputInterface();
-	FInputVertexInterfaceData InputVertexData(InputInterface);
-	CreateDefaultsAndVariables(OperatorSettings, InputVertexData);
-
-	FInputVertexDataTestController InputTester(OperatorSettings, InputInterface, InputVertexData);
-
-	// Create operator 
-	FBuildOperatorParams BuildParams
-	{
-		*Node,
-		OperatorSettings,
-		InputVertexData,
-		SourceEnvironment
-	};
-
-	IOperator::FResetParams ResetParams
-	{
-		OperatorSettings,
-		SourceEnvironment
-	};
-
-	// Convenience function for testing entire lifecycle of an individual operator 
-	// with a variety of inputs.
-	auto RunTestIteration = [&]()
-	{
-		// Create the operator from the node factory
-		FBuildResults BuildResults;
-		TUniquePtr<IOperator> Operator = Node->GetDefaultOperatorFactory()->CreateOperator(BuildParams, BuildResults);
-
-		if (!Operator.IsValid())
-		{
-			AddError(FString::Printf(TEXT("Failed to create operator from node %s - %s."), *InRegistryKeyString, *GetPrettyName(RegistryKey)));
-			return;
-		}
-
-		// Store a copy of the input values data values so the inputs
-		// can be reset to this value later during the test.
-		FInterfaceState InitialInputState = InputTester.GetInterfaceState();
-
-		// Bind to inputs and output data of operator.
-		FVertexInterface VertexInterface = Node->GetVertexInterface();
-		FVertexInterfaceData VertexInterfaceData{VertexInterface};
-		Operator->BindInputs(VertexInterfaceData.GetInputs());
-		Operator->BindOutputs(VertexInterfaceData.GetOutputs());
-
-		// Create output tester which will analyzer outputs of operator.
-		FOutputVertexDataTestController OutputTester{VertexInterface.GetOutputInterface(), VertexInterfaceData.GetOutputs()};
-		// Convenience method for printing errors if the OutputTester finds an error.
-		auto CheckOutputValuesAreValid = [&]()
-		{
-			if (!OutputTester.AreAllAnalyzableOutputsValid())
-			{
-				AddError(FString::Printf(TEXT("Invalid output value encountered from node %s - %s."), *InRegistryKeyString, *GetPrettyName(RegistryKey)));
-			}
-		};
-		// Initial values should all be valid.
-		CheckOutputValuesAreValid();
-		
-		// Capture current state of outputs so they can be referenced at a later time.
-		// The captured values are held within the OutputTester.
-		OutputTester.CaptureCurrentOutputValues();
-
-		IOperator::FExecuteFunction OpExecFunc = Operator->GetExecuteFunction();
-		IOperator::FResetFunction OpResetFunc = Operator->GetResetFunction();
-		// Test execute function with input variations
-		if (OpExecFunc)
-		{
-			OpExecFunc(Operator.Get());
-			CheckOutputValuesAreValid();
-
-			if (InputTester.GetNumMutableInputs() > 0)
-			{
-				InputTester.SetMutableInputsToDefault();
-				OpExecFunc(Operator.Get());
-				CheckOutputValuesAreValid();
-
-				InputTester.SetMutableInputsToMin();
-				OpExecFunc(Operator.Get());
-				CheckOutputValuesAreValid();
-
-				InputTester.SetMutableInputsToMax();
-				OpExecFunc(Operator.Get());
-				CheckOutputValuesAreValid();
-
-				InputTester.SetMutableInputsToRandom();
-				OpExecFunc(Operator.Get());
-				CheckOutputValuesAreValid();
-			}
-		}
-
-		// Return inputs to initial state. 
-		InputTester.SetMutableInputsToState(InitialInputState);
-
-		if (OpResetFunc)
-		{
-			OpResetFunc(Operator.Get(), ResetParams);
-			CheckOutputValuesAreValid();
-		}
-	};
-
-	// Test entire operator lifecycle with different starting conditions if
-	// any of the inputs are mutable
-	InputTester.SetMutableInputsToDefault();
-	RunTestIteration();
-
-	if (InputTester.GetNumMutableInputs() > 0)
-	{
-		InputTester.SetMutableInputsToMin();
-		RunTestIteration();
-		InputTester.SetMutableInputsToMax();
-		RunTestIteration();
-		InputTester.SetMutableInputsToRandom();
-		RunTestIteration();
-	}
-
+	RunConfiguredNodeChecks(*this, RegistryKey, *Node, RunValidOutputsChecks);
 	return true;
 }
 
 #endif // WITH_EDITORONLY_DATA
 
 #endif //WITH_DEV_AUTOMATION_TESTS
-

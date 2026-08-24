@@ -8,6 +8,7 @@
 #include "DSP/SampleRateConverter.h"
 #include "MetasoundChannelAgnosticType.h"
 #include "MetasoundExecutableOperator.h"
+#include "MetasoundNodeConfigurationTestOptions.h"
 #include "MetasoundNodeRegistrationMacro.h"
 #include "MetasoundTrigger.h"
 #include "MetasoundVertex.h"
@@ -989,5 +990,15 @@ TSharedPtr<const Metasound::IOperatorData> FMetaSoundGranulatorNodeConfiguration
 	OperatorData->GranularEnvelope = GranularEnvelope;
 	return OperatorData;
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> FMetaSoundGranulatorNodeConfiguration::CreateTestConfigurations(const FMetasoundFrontendClass& InNodeClass) const
+{
+	// OutputAudioTypeName reshapes the output interface, and every output format the editor offers
+	// should produce a buildable node.
+	return Metasound::Experimental::Test::CreateChooserOptionConfigurations<FMetaSoundGranulatorNodeConfiguration>(
+		GET_MEMBER_NAME_CHECKED(FMetaSoundGranulatorNodeConfiguration, OutputAudioTypeName));
+}
+#endif // WITH_DEV_AUTOMATION_TESTS
 
 #undef LOCTEXT_NAMESPACE // 

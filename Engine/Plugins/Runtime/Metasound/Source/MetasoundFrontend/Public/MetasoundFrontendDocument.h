@@ -655,6 +655,15 @@ struct FMetaSoundFrontendNodeConfiguration
 	/** Provide any data needed by IOperators instantiated from this node. */
 	UE_EXPERIMENTAL(5.6, "Node operator data is still under development")
 	UE_API virtual TSharedPtr<const Metasound::IOperatorData> GetOperatorData() const;
+
+#if WITH_DEV_AUTOMATION_TESTS
+	/** Build the configurations to exercise in the automated per-node tests. Each entry is a
+	 * fully-populated configuration the node deems worth testing (an enum's values, an int's
+	 * extremes, a format's valid FNames, ...). The test harness builds and tests the node once per
+	 * entry. Default: empty, meaning the node is tested once with its default (unconfigured)
+	 * instantiation. */
+	UE_API virtual TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> CreateTestConfigurations(const FMetasoundFrontendClass& InNodeClass) const;
+#endif // WITH_DEV_AUTOMATION_TESTS
 };
 
 

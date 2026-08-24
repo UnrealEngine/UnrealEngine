@@ -14,6 +14,8 @@
 #include "MetasoundAudioBuffer.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendDocument.h"
+#include "MetasoundFrontendGraphBuilder.h"
+#include "MetasoundFrontendNodeClassRegistry.h"
 #include "MetasoundFrontendRegistries.h"
 #include "MetasoundFrontendSearchEngine.h"
 #include "MetasoundLog.h"
@@ -828,6 +830,57 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			// Test commands are node registry keys
 			OutTestCommands.Add(NodeClass.ToRegistryKey().ToString());
 		}
+	}
+
+	void RunConfiguredNodeChecks(FAutomationTestBase& InTest, const Frontend::FNodeRegistryKey& InRegistryKey, const INode& InNode, TFunctionRef<void(const INode&)> InRunChecks)
+	{
+		using namespace Frontend;
+
+		INodeClassRegistry* NodeRegistry = INodeClassRegistry::Get();
+		check(nullptr != NodeRegistry);
+
+		// A node class with a node configuration has no single default instantiation to speak for
+		// it: the configuration is what decides the interface (sub-interface counts, variant types,
+		// reshapes) and the operator data. Ask it which configurations are worth testing and
+		// exercise the node once per configuration. Everything else is tested as built.
+		const TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration = NodeRegistry->CreateFrontendNodeConfiguration(InRegistryKey);
+		FMetasoundFrontendClass FrontendClass;
+		if (const FMetaSoundFrontendNodeConfiguration* ConfigurationPtr = Configuration.GetPtr();
+			ConfigurationPtr && NodeRegistry->FindFrontendClassFromRegistered(InRegistryKey, FrontendClass))
+		{
+			const TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> TestConfigurations = ConfigurationPtr->CreateTestConfigurations(FrontendClass);
+			if (!TestConfigurations.IsEmpty())
+			{
+				InTest.AddInfo(FString::Printf(TEXT("%s: exercising %d node configuration(s)."), *GetPrettyName(InRegistryKey), TestConfigurations.Num()));
+				for (const TInstancedStruct<FMetaSoundFrontendNodeConfiguration>& TestConfiguration : TestConfigurations)
+				{
+					if (!TestConfiguration.IsValid())
+					{
+						continue;
+					}
+
+					// The checks below report against the node, which is the same node for every
+					// configuration. Name the configuration first so a failure can be pinned to one.
+					// Test events are only flushed when the test completes, so log it as well: a
+					// configuration that takes the process down is the one worth naming.
+					FString ConfigurationText;
+					TestConfiguration.GetScriptStruct()->ExportText(ConfigurationText, TestConfiguration.GetMemory(), nullptr, nullptr, PPF_None, nullptr);
+					InTest.AddInfo(FString::Printf(TEXT("%s: configuration %s"), *GetPrettyName(InRegistryKey), *ConfigurationText));
+					UE_LOGF(LogMetaSound, Verbose, "%ls: configuration %ls", *GetPrettyName(InRegistryKey), *ConfigurationText);
+
+					TUniquePtr<INode> ConfiguredNode = NodeTest::CreateConfiguredNode(InRegistryKey, TestConfiguration, TestNodeName, TestNodeID);
+					if (!ConfiguredNode.IsValid())
+					{
+						InTest.AddError(FString::Printf(TEXT("Failed to create node %s with configuration %s."), *GetPrettyName(InRegistryKey), *ConfigurationText));
+						continue;
+					}
+					InRunChecks(*ConfiguredNode);
+				}
+				return;
+			}
+		}
+
+		InRunChecks(InNode);
 	}
 
 	void GetAllRegisteredNativeNodes(TArray<FString>& OutBeautifiedNames, TArray <FString>& OutTestCommands, bool bInIncludeDeprecatedNodes)

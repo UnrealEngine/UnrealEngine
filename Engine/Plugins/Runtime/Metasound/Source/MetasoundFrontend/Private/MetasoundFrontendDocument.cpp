@@ -683,6 +683,14 @@ TSharedPtr<const Metasound::IOperatorData> FMetaSoundFrontendNodeConfiguration::
 	return {};
 }
 
+#if WITH_DEV_AUTOMATION_TESTS
+TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> FMetaSoundFrontendNodeConfiguration::CreateTestConfigurations(const FMetasoundFrontendClass& InNodeClass) const
+{
+	// By default there is nothing to enumerate; the node is tested once with its default interface.
+	return {};
+}
+#endif // WITH_DEV_AUTOMATION_TESTS
+
 FMetasoundFrontendNode::FMetasoundFrontendNode(const FMetasoundFrontendClass& InClass)
 : FMetasoundFrontendNode(InClass, TInstancedStruct<FMetaSoundFrontendNodeConfiguration>())
 {

@@ -119,7 +119,12 @@ namespace Metasound::Experimental
 			
 			*OutputValue = OutputValMapped;
 		}
-		
+
+		void Reset(const IOperator::FResetParams& InParams)
+		{
+			*OutputValue = 0.0f;
+		}
+
 		static FNodeClassMetadata GetNodeInfo()
 		{
 			using namespace MappingFunctionNodePrivate;
@@ -179,5 +184,21 @@ TSharedPtr<const Metasound::IOperatorData> FMetaSoundMappingFunctionNodeConfigur
 	OperatorData->bWrapInputs = bWrapInputs;
 	return OperatorData;
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> FMetaSoundMappingFunctionNodeConfiguration::CreateTestConfigurations(const FMetasoundFrontendClass& InNodeClass) const
+{
+	// The interface is fixed; the operator requires operator data (built bare it fails to create).
+	// Exercise both input-wrap modes.
+	TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> Configurations;
+	for (const bool bWrap : { false, true })
+	{
+		TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Configuration = TInstancedStruct<FMetaSoundFrontendNodeConfiguration>::Make<FMetaSoundMappingFunctionNodeConfiguration>();
+		Configuration.GetMutable<FMetaSoundMappingFunctionNodeConfiguration>().bWrapInputs = bWrap;
+		Configurations.Add(MoveTemp(Configuration));
+	}
+	return Configurations;
+}
+#endif // WITH_DEV_AUTOMATION_TESTS
 
 #undef LOCTEXT_NAMESPACE // MetasoundMappingFunctionNodeRuntime

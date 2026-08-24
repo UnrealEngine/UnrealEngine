@@ -6,6 +6,7 @@
 #include "MetasoundChannelAgnosticType.h"
 #include "MetasoundExecutableOperator.h"
 #include "MetasoundFacade.h"
+#include "MetasoundNodeConfigurationTestOptions.h"
 #include "MetasoundNodeRegistrationMacro.h"
 #include "MetasoundVertex.h"
 #include "DSP/MultiMono.h"
@@ -59,6 +60,11 @@ namespace Metasound
 		using namespace Frontend;
 		const FLiteral Literal(InDerivedType.ToString());
 		TOptional<FAnyDataReference> Ref = IDataTypeRegistry::Get().CreateDataReference(InDerivedType, EDataReferenceAccessType::Write, Literal, InOpSettings);
+		if (!Ref.IsSet())
+		{
+			UE_LOGF(LogMetaSound, Error, "No channel agnostic data type registered for %ls; falling back to the default format.", *InDerivedType.ToString());
+			return TDataWriteReferenceFactory<FChannelAgnosticType>::CreateExplicitArgs(InOpSettings, FChannelAgnosticType::GetCatDefaultCatFormat());
+		}
 		return Ref->GetAs<TDataWriteReference<FChannelAgnosticType>>();
 	}
 
@@ -118,7 +124,7 @@ namespace Metasound
 		TDataReadReference<FChannelAgnosticType> InputCat = InputData.GetOrCreateDefaultDataReadReference<FChannelAgnosticType>(
 			METASOUND_GET_PARAM_NAME(InputFromCat), InParams.OperatorSettings);
 
-		// Make sure the cast is to something sane, otherwise use the inputs type... 
+		// Make sure the cast is to something sane, otherwise use the inputs type...
 		const FName CastToNameSane = ConcreteToType ? ConcreteToType->GetName() : InputCat->GetTypeName();
 
 		return MakeUnique<FCatCastingOperator>(
@@ -286,5 +292,15 @@ TSharedPtr<const Metasound::IOperatorData> FMetaSoundCatCastingNodeConfiguration
 		static_cast<Audio::EChannelMapMonoUpmixMethod>(MixMethod)
 		);
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> FMetaSoundCatCastingNodeConfiguration::CreateTestConfigurations(const FMetasoundFrontendClass& InNodeClass) const
+{
+	// ToType reshapes the output interface, and every cast target the editor offers should produce a
+	// buildable node.
+	return Metasound::Experimental::Test::CreateChooserOptionConfigurations<FMetaSoundCatCastingNodeConfiguration>(
+		GET_MEMBER_NAME_CHECKED(FMetaSoundCatCastingNodeConfiguration, ToType));
+}
+#endif // WITH_DEV_AUTOMATION_TESTS
 
 #undef LOCTEXT_NAMESPACE // 

@@ -12,8 +12,12 @@
 #include "MetasoundOperatorSettings.h"
 #include "MetasoundVertex.h"
 #include "MetasoundVertexData.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
+
+class FAutomationTestBase;
+struct FMetaSoundFrontendNodeConfiguration;
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -137,6 +141,12 @@ namespace Metasound::EngineTest
 
 	// Create a node from a node registry key
 	TUniquePtr<INode> CreateNodeFromRegistry(const Frontend::FNodeRegistryKey& InNodeRegistryKey);
+
+	// Run InRunChecks against each concrete instantiation of InNode: once for a node with a single
+	// default instantiation, or once per configuration declared by the node class's configuration
+	// (CreateTestConfigurations). Reports a per-configuration setup failure through InTest. Shared
+	// dispatch for the per-node Bind/Reset/ValidOutputs automation tests.
+	void RunConfiguredNodeChecks(FAutomationTestBase& InTest, const Frontend::FNodeRegistryKey& InRegistryKey, const INode& InNode, TFunctionRef<void(const INode&)> InRunChecks);
 
 	// Return an array of all currently registered MetaSound nodes. 
 	void GetAllRegisteredNodes(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutNodeRegistryKeys, bool bInIncludeDeprecatedNodes);

@@ -9,6 +9,7 @@
 #include "MetasoundChannelAgnosticType.h"
 #include "MetasoundExecutableOperator.h"
 #include "MetasoundFacade.h"
+#include "MetasoundNodeConfigurationTestOptions.h"
 #include "MetasoundNodeRegistrationMacro.h"
 #include "MetasoundPrimitives.h"
 #include "MetasoundStandardNodesCategories.h"
@@ -160,14 +161,21 @@ namespace Metasound
 			}
 			for  (FChannelAgnosticTypeReadRef& Input : Inputs)
 			{
-				Transcoders.Emplace(
+				Audio::ChannelAgnosticTranscoder::FTranscoder Transcoder =
 					Audio::FTranscoderResolver::Resolve(
 						Input->GetType(),
 				{
 							.ToType = Outputs->GetType(),
 							.TranscodeMethod = Audio::EChannelTranscodeMethod::MixUpOrDown,
 							.MixMethod = Audio::EChannelMapMonoUpmixMethod::EqualPower
-						}));
+						});
+
+				// Not every pair of formats has a transcoder (composite has none at all). Execute
+				// skips the ones that don't, rather than calling an unbound TFunction.
+				UE_CLOGF(!Transcoder, LogMetaSound, Warning, "No transcoder from %ls to %ls; that input will not be mixed.",
+					*Input->GetType().GetName().ToString(), *Outputs->GetType().GetName().ToString());
+
+				Transcoders.Emplace(MoveTemp(Transcoder));
 			}
 		}
 		virtual ~FCatMixerOperator() override = default;
@@ -284,7 +292,12 @@ namespace Metasound
 			const int32 NumFrames = Settings.GetNumFramesPerBlock();
 			for (int32 i = 0; i < Inputs.Num(); i++)
 			{
-				const FChannelAgnosticTypeReadRef& Input = Inputs[i]; 
+				if (!Transcoders[i])
+				{
+					continue;
+				}
+
+				const FChannelAgnosticTypeReadRef& Input = Inputs[i];
 				const float PrevGainValue = PrevGains[i];
 				const float GainValue = *Gains[i];
 				{
@@ -354,6 +367,31 @@ TSharedPtr<const Metasound::IOperatorData> FMetaSoundCatMixingNodeConfiguration:
 	using namespace Metasound::CatMixerPrivate;
 	return MakeShared<FCatMixerOperatorData>(CustomMixFormat, NumInputs, FormatChoosingMethod);
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> FMetaSoundCatMixingNodeConfiguration::CreateTestConfigurations(const FMetasoundFrontendClass& InNodeClass) const
+{
+	// Two independent axes: NumInputs reshapes the interface (In N / Gain N pairs), and every format
+	// the Custom dropdown offers should mix. Cover the formats at a real mix width and the widths at
+	// the default format rather than crossing them. Custom pins the format so operator creation does
+	// not depend on the source environment.
+	FMetaSoundCatMixingNodeConfiguration Seed;
+	Seed.FormatChoosingMethod = EMetasoundChannelAgnosticNodeFormatChooser::Custom;
+	Seed.NumInputs = 2;
+
+	TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> Configurations =
+		Metasound::Experimental::Test::CreateChooserOptionConfigurations(GET_MEMBER_NAME_CHECKED(FMetaSoundCatMixingNodeConfiguration, CustomMixFormat), Seed);
+
+	for (const int32 NumInputsToTest : { 1, 3 })
+	{
+		FMetaSoundCatMixingNodeConfiguration& Value = Configurations.Add_GetRef(TInstancedStruct<FMetaSoundFrontendNodeConfiguration>::Make<FMetaSoundCatMixingNodeConfiguration>(Seed))
+			.GetMutable<FMetaSoundCatMixingNodeConfiguration>();
+		Value.NumInputs = NumInputsToTest;
+	}
+
+	return Configurations;
+}
+#endif // WITH_DEV_AUTOMATION_TESTS
 
 
 #undef LOCTEXT_NAMESPACE // "MetasoundStandardNodes_CatMixerNode"

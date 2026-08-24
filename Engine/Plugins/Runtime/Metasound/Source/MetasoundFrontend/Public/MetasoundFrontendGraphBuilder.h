@@ -9,6 +9,7 @@
 #include "Containers/UnrealString.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentIdGenerator.h"
+#include "MetasoundFrontendRegistryKey.h"
 #include "MetasoundGraph.h"
 #include "MetasoundNodeConstructorParams.h"
 #include "MetasoundNodeInterface.h"
@@ -142,6 +143,21 @@ namespace Metasound::Frontend
 			const FGuid InGraphId = Frontend::CreateLocallyUniqueId(),
 			TArrayView<const FGuid> InPageOrder = { });
 	};
+
+#if WITH_DEV_AUTOMATION_TESTS
+	/** Node creation for the automated per-node tests only.
+	 *
+	 * This is NOT a general purpose way to build a node. It creates one standalone node from a
+	 * registry key and a configuration, and deliberately skips almost everything FGraphBuilder does
+	 * for a real node: no page resolution, no UObject proxy generation, no input default literals,
+	 * no environment vertices and no owning graph. Anything relying on those will not behave the
+	 * way it does at runtime. Use FGraphBuilder::CreateNode outside of tests.
+	 */
+	namespace NodeTest
+	{
+		UE_API TUniquePtr<INode> CreateConfiguredNode(const FNodeClassRegistryKey& InRegistryKey, const TInstancedStruct<FMetaSoundFrontendNodeConfiguration>& InConfiguration, FName InNodeName, const FGuid& InNodeID);
+	}
+#endif // WITH_DEV_AUTOMATION_TESTS
 }
 
 #undef UE_API

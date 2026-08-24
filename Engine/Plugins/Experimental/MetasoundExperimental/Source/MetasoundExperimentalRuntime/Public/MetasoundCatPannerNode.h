@@ -48,6 +48,10 @@ struct FMetaSoundCatPannerNodeConfiguration : public FMetaSoundFrontendNodeConfi
 
 	/* Pass data down to the operator. */
 	virtual TSharedPtr<const Metasound::IOperatorData> GetOperatorData() const override;
+
+#if WITH_DEV_AUTOMATION_TESTS
+	virtual TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> CreateTestConfigurations(const FMetasoundFrontendClass& InNodeClass) const override;
+#endif // WITH_DEV_AUTOMATION_TESTS
 };
 
 

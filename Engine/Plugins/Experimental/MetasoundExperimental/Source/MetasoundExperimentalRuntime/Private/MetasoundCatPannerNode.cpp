@@ -7,6 +7,7 @@
 #include "MetasoundChannelAgnosticType.h"
 #include "MetasoundExecutableOperator.h"
 #include "MetasoundFacade.h"
+#include "MetasoundNodeConfigurationTestOptions.h"
 #include "MetasoundNodeRegistrationMacro.h"
 #include "MetasoundVertex.h"
 #include "DSP/Vbap.h"
@@ -336,5 +337,15 @@ TSharedPtr<const Metasound::IOperatorData> FMetaSoundCatPannerNodeConfiguration:
 {
 	return MakeShared<Metasound::CatPannerPrivate::FCatPannerOperatorData>(PanToType, PanningMethod);
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+TArray<TInstancedStruct<FMetaSoundFrontendNodeConfiguration>> FMetaSoundCatPannerNodeConfiguration::CreateTestConfigurations(const FMetasoundFrontendClass& InNodeClass) const
+{
+	// PanToType reshapes the output interface, and every format the editor offers to pan to should
+	// have a panner behind it.
+	return Metasound::Experimental::Test::CreateChooserOptionConfigurations<FMetaSoundCatPannerNodeConfiguration>(
+		GET_MEMBER_NAME_CHECKED(FMetaSoundCatPannerNodeConfiguration, PanToType));
+}
+#endif // WITH_DEV_AUTOMATION_TESTS
 
 #undef LOCTEXT_NAMESPACE // 
