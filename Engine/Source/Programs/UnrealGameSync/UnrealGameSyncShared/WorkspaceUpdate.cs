@@ -1126,8 +1126,22 @@ namespace UnrealGameSync
 												// (see UgsTelemetry.SendEvent), so this is purely for that, not for the printed total.
 												using (TelemetryStopwatch crossBranchStopwatch = new TelemetryStopwatch("Workspace_Sync_CrossBranchCache", project.TelemetryProjectIdentifier))
 												{
-													await crossBranchSession.ResolveCandidatesAsync(perforce, project, crossBranchCandidates, locallyResolvedRelativePaths, logger, ReportCrossBranchProgress, crossBranchNumThreads, cancellationToken);
-													crossBranchStopwatch.Stop("Success");
+													try
+													{
+														await crossBranchSession.ResolveCandidatesAsync(perforce, project, crossBranchCandidates, locallyResolvedRelativePaths, logger, ReportCrossBranchProgress, crossBranchNumThreads, cancellationToken);
+														crossBranchStopwatch.Stop("Success");
+													}
+													catch (PerforceException ex)
+													{
+														// Defense in depth on top of CrossBranchSyncSession's own internal per-batch
+														// handling: a hard connection failure (confirmed in production via a WSAENOBUFS
+														// TCP failure) must never abort the whole sync for a feature that's explicitly
+														// an optional optimization. Whatever wasn't resolved into
+														// locallyResolvedRelativePaths before the failure simply falls through to the
+														// normal transfer below, same as any other cache miss.
+														crossBranchStopwatch.Stop("Failed");
+														logger.LogWarning(ex, "Cross-branch cache resolution failed with a Perforce error; falling back to a normal sync for any files not already reused.");
+													}
 												}
 												foreach (string relativePath in locallyResolvedRelativePaths)
 												{

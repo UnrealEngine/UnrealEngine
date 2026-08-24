@@ -261,6 +261,16 @@ namespace UnrealGameSync
 				{
 					logger.LogWarning("Cross-branch cache backfill: timed out scanning {Chunk} after {Minutes} minutes; skipping it for now (already-recorded files are unaffected).", chunkSpec, BackfillChunkTimeout.TotalMinutes);
 				}
+				catch (PerforceException ex)
+				{
+					// A hard connection/protocol failure (e.g. the server or a proxy refusing/dropping
+					// the TCP connection, or the local OS running out of socket resources) throws this
+					// immediately rather than hanging, so the timeout above never triggers and never
+					// catches it. Confirmed in production: a WSAENOBUFS TCP failure from this exact call
+					// propagated uncaught and aborted an entire sync. This is still the same best-effort
+					// feature that must never fail the whole backfill over one chunk.
+					logger.LogWarning(ex, "Cross-branch cache backfill: Perforce error scanning {Chunk}; skipping it for now (already-recorded files are unaffected).", chunkSpec);
+				}
 
 				cache.Save();
 				onProgress?.Invoke(count);
@@ -293,7 +303,13 @@ namespace UnrealGameSync
 		{
 			List<string> chunks = new List<string> { $"{clientRootPath}/*" };
 
-			async Task<PerforceResponseList<DirsRecord>> TryGetDirsWithTimeoutAsync(string spec)
+			// Null means "the command never completed at all" (timeout or a hard PerforceException) --
+			// deliberately distinct from a non-null PerforceResponseList<DirsRecord> with zero entries,
+			// which is how a genuinely empty (no matching directories) result is represented, and for
+			// which .Succeeded is (correctly) vacuously true via this.All(...). Returning an empty list
+			// to mean "failed" would have made a hard connection failure indistinguishable from a
+			// legitimate empty result -- the !response.Succeeded fallback below would never trigger.
+			async Task<PerforceResponseList<DirsRecord>?> TryGetDirsWithTimeoutAsync(string spec)
 			{
 				// Same reasoning as every timeout elsewhere in this class: the sync connection runs
 				// with EnableHangMonitor = false, so a stalled connection here would otherwise hang
@@ -308,28 +324,35 @@ namespace UnrealGameSync
 				catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
 				{
 					logger.LogWarning("Cross-branch cache backfill: listing directories under {Spec} timed out after {Minutes} minutes.", spec, BackfillChunkTimeout.TotalMinutes);
-					return new PerforceResponseList<DirsRecord>();
+					return null;
+				}
+				catch (PerforceException ex)
+				{
+					// See the same catch in BackfillAsync's fstat loop: a hard connection failure
+					// throws immediately rather than hanging, so it isn't caught by the timeout above.
+					logger.LogWarning(ex, "Cross-branch cache backfill: Perforce error listing directories under {Spec}.", spec);
+					return null;
 				}
 			}
 
-			PerforceResponseList<DirsRecord> topDirsResponse = await TryGetDirsWithTimeoutAsync($"{clientRootPath}/*");
-			if (!topDirsResponse.Succeeded)
+			PerforceResponseList<DirsRecord>? topDirsResponse = await TryGetDirsWithTimeoutAsync($"{clientRootPath}/*");
+			if (topDirsResponse == null || !topDirsResponse.Succeeded)
 			{
 				// Can't enumerate top-level directories at all (e.g. a dropped connection, or the
 				// timeout above) -- fall back to one chunk covering the whole workspace rather than
 				// throwing and aborting the backfill outright; BackfillAsync's own per-chunk timeout
 				// still protects this from hanging if the connection is still bad.
-				logger.LogWarning("Cross-branch cache backfill: couldn't list top-level directories under {Root} ({Error}); scanning the whole workspace as one chunk instead.", clientRootPath, topDirsResponse.FirstError);
+				logger.LogWarning("Cross-branch cache backfill: couldn't list top-level directories under {Root} ({Error}); scanning the whole workspace as one chunk instead.", clientRootPath, topDirsResponse?.FirstError);
 				chunks.Add($"{clientRootPath}/...");
 				return chunks;
 			}
 
 			foreach (DirsRecord topDir in topDirsResponse.Data)
 			{
-				PerforceResponseList<DirsRecord> subDirsResponse = await TryGetDirsWithTimeoutAsync($"{topDir.Dir}/*");
-				if (!subDirsResponse.Succeeded)
+				PerforceResponseList<DirsRecord>? subDirsResponse = await TryGetDirsWithTimeoutAsync($"{topDir.Dir}/*");
+				if (subDirsResponse == null || !subDirsResponse.Succeeded)
 				{
-					logger.LogWarning("Cross-branch cache backfill: couldn't list subdirectories under {Dir} ({Error}); scanning it as a single chunk instead.", topDir.Dir, subDirsResponse.FirstError);
+					logger.LogWarning("Cross-branch cache backfill: couldn't list subdirectories under {Dir} ({Error}); scanning it as a single chunk instead.", topDir.Dir, subDirsResponse?.FirstError);
 					chunks.Add($"{topDir.Dir}/...");
 					continue;
 				}
@@ -626,6 +649,20 @@ namespace UnrealGameSync
 				// same as any other cache miss.
 				timedOut = true;
 				logger.LogWarning("Cross-branch cache lookup timed out after {Minutes} minutes for a batch of {Count} files; falling back to syncing them from Perforce normally.", BatchTimeout.TotalMinutes, batch.Count);
+			}
+			catch (PerforceException ex)
+			{
+				// A hard connection/protocol failure (e.g. a dropped TCP connection, or the OS running
+				// out of socket resources -- confirmed in production via a WSAENOBUFS failure from this
+				// exact fstat/files call) throws immediately rather than hanging, so it isn't caught by
+				// the timeout above. Left uncaught, this previously faulted the worker task and, via
+				// Task.WhenAll in ResolveCandidatesAsync, aborted the entire sync -- for a feature whose
+				// whole point is to be a best-effort optimization that's never required for a sync to
+				// succeed. Treat it the same as a timeout: this batch's candidates fall through to the
+				// normal sync path, and the worker's own circuit breaker (see RunWorkerAsync) can still
+				// abandon a connection that keeps failing this way.
+				timedOut = true;
+				logger.LogWarning(ex, "Cross-branch cache: Perforce error resolving a batch of {Count} files; falling back to syncing them from Perforce normally.", batch.Count);
 			}
 
 			// Flagged synced (have-table only, via FlagBatchSyncedAsync below) as soon as this batch
@@ -942,6 +979,14 @@ namespace UnrealGameSync
 				// Same self-healing fallback documented on this method: a failure here just leaves the
 				// have-table stale until this workspace's next sync notices and resolves it again.
 				logger.LogWarning("Flagging locally-reused files as synced timed out after {Minutes} minutes for a batch of {Count} files; their have-table entries will stay stale until the next sync.", BatchTimeout.TotalMinutes, resolvedInBatch.Count);
+			}
+			catch (PerforceException ex)
+			{
+				// Same reasoning as every other PerforceException catch in this class: a hard
+				// connection failure throws immediately rather than hanging, so it isn't caught by the
+				// timeout above, and must not be allowed to propagate and fail the whole sync over a
+				// have-table update that's allowed to simply be retried on the next sync.
+				logger.LogWarning(ex, "Failed to flag locally-reused files as synced in Perforce for a batch of {Count} files; their have-table entries will stay stale until the next sync.", resolvedInBatch.Count);
 			}
 		}
 
