@@ -32,6 +32,9 @@ namespace Audio
 		// Process InSamples and place filtered audio in OutSamples
 		SIGNALPROCESSING_API void ProcessAudio(const FAlignedFloatBuffer& InSamples, FAlignedFloatBuffer& OutSamples);
 
+		// As above, but the caller sizes OutSamples: it must already be at least InSamples.Num() long.
+		SIGNALPROCESSING_API void ProcessAudio(TArrayView<const float> InSamples, TArrayView<float> OutSamples);
+
 	protected:
 		float CutoffFrequency;
 

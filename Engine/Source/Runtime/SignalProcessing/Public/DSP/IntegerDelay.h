@@ -54,6 +54,10 @@ namespace Audio
 		// InNum must be less than or equal to InMaxNumDelaySamples.
 		SIGNALPROCESSING_API void PeekDelayLine(int32 InNum, Audio::FAlignedFloatBuffer& OutSamples);
 
+		// As above, filling as much of OutSamples as the delay line currently holds. Returns how many
+		// samples that was, which is decided by the delay line rather than by the caller.
+		SIGNALPROCESSING_API int32 PeekDelayLine(TArrayView<float> OutSamples);
+
 	private:
 		// Process a block of audio. InNum is always less than or equal to NumInternalBufferSamples.
 		void ProcessAudioBlock(const float* InSamples, const int32 InNum, float* OutSamples);

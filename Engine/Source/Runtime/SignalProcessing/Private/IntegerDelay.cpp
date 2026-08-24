@@ -115,18 +115,25 @@ namespace Audio
 
 	void FIntegerDelay::PeekDelayLine(int32 InNum, Audio::FAlignedFloatBuffer& OutSamples)
 	{
+		OutSamples.Reset(InNum);
+		OutSamples.AddUninitialized(InNum);
+
+		OutSamples.SetNum(PeekDelayLine(TArrayView<float>(OutSamples)));
+	}
+
+	int32 FIntegerDelay::PeekDelayLine(TArrayView<float> OutSamples)
+	{
 		int32 NumToInspect = FMath::Min(DelayLine->GetNumAvailable(), NumDelaySamples);
-		NumToInspect = FMath::Min(InNum, NumToInspect);
+		NumToInspect = FMath::Min(OutSamples.Num(), NumToInspect);
 
 		const float* DelaySamples = DelayLine->InspectSamples(NumToInspect);
 		if (nullptr == DelaySamples)
 		{
-			OutSamples.Reset(0);
-			return;
+			return 0;
 		}
 
-		OutSamples.Reset(NumToInspect);
-		OutSamples.AddUninitialized(NumToInspect);
 		FMemory::Memcpy(OutSamples.GetData(), DelaySamples, NumToInspect * sizeof(float));
+
+		return NumToInspect;
 	}
 }

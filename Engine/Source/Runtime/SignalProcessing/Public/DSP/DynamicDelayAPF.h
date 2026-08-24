@@ -35,6 +35,9 @@ namespace Audio
 		// InDelays denotes the per-sample delay of the allpass. It must have an equal number of elements as InSamples
 		SIGNALPROCESSING_API void ProcessAudio(const FAlignedFloatBuffer& InSamples, const FAlignedFloatBuffer& InDelays, FAlignedFloatBuffer& OutSamples);
 
+		// As above, but the caller sizes OutSamples: it must already be at least InSamples.Num() long.
+		SIGNALPROCESSING_API void ProcessAudio(TArrayView<const float> InSamples, TArrayView<const float> InDelays, TArrayView<float> OutSamples);
+
 		// Zeros the internal delay line.
 		SIGNALPROCESSING_API void Reset();
 
@@ -43,7 +46,7 @@ namespace Audio
 	protected:
 
 		// Process one block of audio.
-		SIGNALPROCESSING_API void ProcessAudioBlock(const float* InSamples, const FAlignedFloatBuffer& InFractionalDelays, const int32 InNum, float* OutSamples);
+		SIGNALPROCESSING_API void ProcessAudioBlock(const float* InSamples, TArrayView<const float> InFractionalDelays, const int32 InNum, float* OutSamples);
 
 	private:
 		// Feedback/Feedforward gain coefficient

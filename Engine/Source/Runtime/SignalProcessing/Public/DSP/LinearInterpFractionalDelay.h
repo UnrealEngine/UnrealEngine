@@ -21,6 +21,9 @@ namespace Audio
 		// InDelay must be equal length to InSamples. 
 		SIGNALPROCESSING_API void ProcessAudio(const FAlignedFloatBuffer& InSamples, const FAlignedFloatBuffer& InDelays, FAlignedFloatBuffer& OutSamples);
 
+		// As above, but the caller sizes OutSamples: it must already be at least InSamples.Num() long.
+		SIGNALPROCESSING_API void ProcessAudio(TArrayView<const float> InSamples, TArrayView<const float> InDelays, TArrayView<float> OutSamples);
+
 		// Set all values in internal delay line to zero. 
 		SIGNALPROCESSING_API void Reset();
 

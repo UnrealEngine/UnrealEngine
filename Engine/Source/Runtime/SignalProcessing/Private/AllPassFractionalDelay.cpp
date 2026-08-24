@@ -62,12 +62,18 @@ namespace Audio
 
 	void FAllPassFractionalDelay::ProcessAudio(const FAlignedFloatBuffer& InSamples, const FAlignedFloatBuffer& InDelays, FAlignedFloatBuffer& OutSamples)
 	{
+		// Prepare output buffer
+		OutSamples.Reset(InSamples.Num());
+		OutSamples.AddUninitialized(InSamples.Num());
+
+		ProcessAudio(TArrayView<const float>(InSamples), TArrayView<const float>(InDelays), TArrayView<float>(OutSamples));
+	}
+
+	void FAllPassFractionalDelay::ProcessAudio(TArrayView<const float> InSamples, TArrayView<const float> InDelays, TArrayView<float> OutSamples)
+	{
 		const int32 InNum = InSamples.Num();
 		checkf(InNum == InDelays.Num(), TEXT("Input buffers must be equal length."));
-
-		// Prepare output buffer
-		OutSamples.Reset(InNum);
-		OutSamples.AddUninitialized(InNum);
+		checkf(OutSamples.Num() >= InNum, TEXT("Output buffer must be at least as long as the input."));
 
 		float* OutSampleData = OutSamples.GetData();
 		const float* InSampleData = InSamples.GetData();

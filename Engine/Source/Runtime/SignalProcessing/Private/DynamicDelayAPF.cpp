@@ -51,11 +51,17 @@ namespace Audio
 
 	void FDynamicDelayAPF::ProcessAudio(const FAlignedFloatBuffer& InSamples, const FAlignedFloatBuffer& InSampleDelays, FAlignedFloatBuffer& OutSamples)
 	{
+		OutSamples.Reset(InSamples.Num());
+		OutSamples.AddUninitialized(InSamples.Num());
+
+		ProcessAudio(TArrayView<const float>(InSamples), TArrayView<const float>(InSampleDelays), TArrayView<float>(OutSamples));
+	}
+
+	void FDynamicDelayAPF::ProcessAudio(TArrayView<const float> InSamples, TArrayView<const float> InSampleDelays, TArrayView<float> OutSamples)
+	{
 		const int32 InNum = InSamples.Num();
 		checkf(InNum == InSampleDelays.Num(), TEXT("InSamples [%d], InSampleDelays [%d] length mismatch"), InNum, InSampleDelays.Num());
-
-		OutSamples.Reset(InNum);
-		OutSamples.AddUninitialized(InNum);
+		checkf(OutSamples.Num() >= InNum, TEXT("OutSamples [%d] must be at least InSamples [%d] long"), OutSamples.Num(), InNum);
 
 		if (InNum != InSampleDelays.Num())
 		{
@@ -91,7 +97,7 @@ namespace Audio
 		}
 	}
 
-	void FDynamicDelayAPF::ProcessAudioBlock(const float* InSamples, const FAlignedFloatBuffer& InFractionalDelays, const int32 InNum, float* OutSamples)
+	void FDynamicDelayAPF::ProcessAudioBlock(const float* InSamples, TArrayView<const float> InFractionalDelays, const int32 InNum, float* OutSamples)
 	{
 		// Make a copy of the delay line w[n - d_int]
 		WorkBufferA.Reset(InNum);
@@ -100,7 +106,10 @@ namespace Audio
 
 		// Apply fractional delay
 		// w[n - d]
-		FractionalDelayLine->ProcessAudio(WorkBufferA, InFractionalDelays, WorkBufferB);
+		// The view overload does not size its output, so WorkBufferB is sized here instead.
+		WorkBufferB.Reset(InNum);
+		WorkBufferB.AddUninitialized(InNum);
+		FractionalDelayLine->ProcessAudio(TArrayView<const float>(WorkBufferA), InFractionalDelays, TArrayView<float>(WorkBufferB));
 
 		DelayLineInput.Reset(InNum);
 		DelayLineInput.AddUninitialized(InNum);

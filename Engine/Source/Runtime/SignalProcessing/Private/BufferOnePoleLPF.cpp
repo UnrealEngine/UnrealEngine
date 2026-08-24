@@ -46,13 +46,26 @@ namespace Audio
 
 	void FBufferOnePoleLPF::ProcessAudio(const Audio::FAlignedFloatBuffer& InSamples, Audio::FAlignedFloatBuffer& OutSamples)
 	{
+		// Prepare output samples
+		OutSamples.Reset(InSamples.Num());
+		OutSamples.AddUninitialized(InSamples.Num());
+
+		ProcessAudio(TArrayView<const float>(InSamples), TArrayView<float>(OutSamples));
+	}
+
+	void FBufferOnePoleLPF::ProcessAudio(TArrayView<const float> InSamples, TArrayView<float> OutSamples)
+	{
 		int32 Index;
 		const int32 InNum = InSamples.Num();
+		checkf(OutSamples.Num() >= InNum, TEXT("Output buffer must be at least as long as the input."));
+
+		// Below indexes element 0 unconditionally and reads back InNum - 1 at the end.
+		if (InNum < 1)
+		{
+			return;
+		}
+
 		const float* InSampleData = InSamples.GetData();
-		
-		// Prepare output samples
-		OutSamples.Reset(InNum);
-		OutSamples.AddUninitialized(InNum);
 		float* OutSampleData = OutSamples.GetData();
 
 		// Filter audio
