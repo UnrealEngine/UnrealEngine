@@ -236,6 +236,7 @@ private:
 	virtual void UpdatePluginOverriddenDependencies(const TSharedRef<IPlugin>& Plugin) override;
 	virtual FString GetPluginPublishedVerseFilesDir(const TSharedRef<IPlugin>& Plugin) const override;
 	virtual FOnGetPluginPublishedVerseFilesDir& OnGetPluginPublishedVerseFilesDir() override;
+	virtual const FString& GetCurrentSessionId() override;
 	//~ End ISolarisModule interface
 
 	friend USolarisGameFeatureObserver;
@@ -350,6 +351,7 @@ private:
 	void OnPluginUnmounted(IPlugin& Plugin);
 	void OnPostEngineInit();
 	AUTORTFM_DISABLE void OnAllModuleLoadingPhasesComplete();
+	AUTORTFM_DISABLE void OnGameSessionIDChanged(const FString& SessionId);
 
 #if WITH_EDITOR
 		void ModifyCook(UE::Cook::ICookInfo&, TArray<UE::Cook::FPackageCookRule>&);
@@ -424,6 +426,8 @@ private:
 	TSet<FString> MountingGameFeaturePlugins;
 
 	USolarisGameFeatureObserver* GFPObserver = nullptr;
+
+	FString CurrentGameSessionId;
 
 	bool bAllModuleLoadingPhasesComplete = false;
 	bool bShouldGatherCookedVersePackagesForHotReload = false;

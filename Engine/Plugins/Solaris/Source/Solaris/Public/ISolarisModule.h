@@ -462,6 +462,8 @@ public:
 
 	// Delegate to specify the base directory where published Verse files are stored for the given plugin
 	virtual FOnGetPluginPublishedVerseFilesDir& OnGetPluginPublishedVerseFilesDir() = 0;
+	
+	virtual const FString& GetCurrentSessionId() = 0;
 
 #if WITH_VERSE_COMPILER
 	AUTORTFM_DISABLE virtual void RegisterAssetReflectionOverride(Verse::AssetReflection::IOverride* Override) = 0;

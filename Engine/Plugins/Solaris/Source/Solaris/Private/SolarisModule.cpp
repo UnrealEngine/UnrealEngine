@@ -470,6 +470,10 @@ void FSolarisModule::StartupModule()
 	IVerseNativeModule& NativeModule = IVerseNativeModule::Get();
 
 	FCoreDelegates::OnAllModuleLoadingPhasesComplete.AddRaw(this, &FSolarisModule::OnAllModuleLoadingPhasesComplete);
+	
+	// NOTE: (yiliang.siew) This is so that we can capture the session ID broadcast either by UE or other games for servers
+	// when we want to associate server logs to Verse runtime events.
+	FCoreDelegates::GameSessionIDChanged.AddRaw(this, &FSolarisModule::OnGameSessionIDChanged);
 
 	// NOTE: (yiliang.siew) This is assuming that `VerseNative` will be unloaded _after_ Solaris on shutdown.
 	// Or that no Verse runtime error will happen when `VerseNative` is already unloaded.
@@ -566,6 +570,7 @@ void FSolarisModule::ShutdownModule()
 	}
 
 	FCoreDelegates::OnAllModuleLoadingPhasesComplete.RemoveAll(this);
+	FCoreDelegates::GameSessionIDChanged.RemoveAll(this);
 
 	FVerseRuntimeErrorDelegates::OnVerseRuntimeError.Remove(VerseRuntimeErrorDelegateHandle);
 	FVerseRuntimeWarningDelegates::OnVerseRuntimeWarning.Remove(VerseRuntimeWarningDelegateHandle);
@@ -1172,7 +1177,7 @@ bool FSolarisModule::ReportVerseRuntimeErrorToCrashReporter(
 	// internal developers as to what happened to trigger the runtime error, even though we're not exposing this to end-users.
 	FString AbsoluteLogFilename = FPlatformOutputDevices::GetAbsoluteLogFilename();
 	AbsoluteLogFilename = FileManager.ConvertToAbsolutePathForExternalAppForWrite(*AbsoluteLogFilename);
-	const bool bEngineLogExists = FileManager.FileExists(*AbsoluteLogFilename);
+	const bool bShouldIncludeEngineLog = Verse::CVarIncludeServerLogWithVerseRuntimeEvents->GetBool() && FileManager.FileExists(*AbsoluteLogFilename);
 
 	// NOTE: (yiliang.siew) Refer to `GenericPlatformCrashContext.cpp` for the names of these fields and why they're being used.
 	// We're not relying on the `NCached` stuff for this because the machinery for `ReportEvent` is more suited to capturing
@@ -1204,7 +1209,9 @@ bool FSolarisModule::ReportVerseRuntimeErrorToCrashReporter(
 		FGenericCrashContext::AddCrashProperty(ReportAsXmlString, FGenericCrashContext::IsPerforceBuildTag, FEngineBuildSettings::IsPerforceBuild());
 		FGenericCrashContext::AddCrashProperty(ReportAsXmlString, FGenericCrashContext::IsWithDebugInfoTag, FApp::GetIsWithDebugInfo());
 		FGenericCrashContext::AddCrashProperty(ReportAsXmlString, FGenericCrashContext::IsSourceDistributionTag, FEngineBuildSettings::IsSourceDistribution());
-		if (bEngineLogExists)
+		FGenericCrashContext::AddCrashProperty(ReportAsXmlString, FGenericCrashContext::GameSessionIdTag, CurrentGameSessionId);
+
+		if (bShouldIncludeEngineLog)
 		{
 			FGenericCrashContext::AddCrashProperty(ReportAsXmlString, FGenericCrashContext::LogFilePathTag, AbsoluteLogFilename);
 		}
@@ -1262,6 +1269,7 @@ bool FSolarisModule::ReportVerseRuntimeErrorToCrashReporter(
 			FGenericCrashContext::EndSection(ReportAsXmlString, *Pair.Key);
 		}
 	}
+	
 	FGenericCrashContext::EndSection(ReportAsXmlString, TEXT("GameData"));
 
 	FGenericCrashContext::AddFooter(ReportAsXmlString);
@@ -1290,7 +1298,7 @@ bool FSolarisModule::ReportVerseRuntimeErrorToCrashReporter(
 		UE_LOGF(LogSolaris, Warning, "Unable to retrieve crash config file.");
 	}
 
-	if (bEngineLogExists)
+	if (bShouldIncludeEngineLog)
 	{
 		const FString AbsoluteLogCleanFilename = FPaths::GetCleanFilename(AbsoluteLogFilename);
 		const FString AbsoluteLogDstAbsolute = FPaths::Combine(*LogStorageTempFolder, *AbsoluteLogCleanFilename);
@@ -1311,10 +1319,6 @@ bool FSolarisModule::ReportVerseRuntimeErrorToCrashReporter(
 		{
 			UE_LOGF(LogSolaris, Warning, "Failed to copy log file: %ls to: %ls.", *AbsoluteLogFilename, *AbsoluteLogDstAbsolute);
 		}
-	}
-	else
-	{
-		UE_LOGF(LogSolaris, Warning, "The log file: %ls does not exist. It will be omitted from the report submitted to CrashReporter.", *AbsoluteLogFilename);
 	}
 
 	if (ReportVerseRuntimeErrors == ISolarisModule::EReportVerseRuntimeErrors::GenerateCrashReportOnly)
@@ -1648,6 +1652,11 @@ void FSolarisModule::OnAllModuleLoadingPhasesComplete()
 	// We also need to call this here, because potentially Asset Registry gathering operations _might_ have completed
 	// before all modules were loaded, and thus skipped from execution; we still want them to execute.
 	TryHandlingDeferredPlugins();
+}
+
+void FSolarisModule::OnGameSessionIDChanged(const FString& SessionId)
+{
+	CurrentGameSessionId = SessionId;
 }
 
 #if WITH_EDITOR
@@ -3454,6 +3463,11 @@ FString FSolarisModule::GetPluginPublishedVerseFilesDir(const TSharedRef<IPlugin
 FOnGetPluginPublishedVerseFilesDir& FSolarisModule::OnGetPluginPublishedVerseFilesDir()
 {
 	return GetPluginPublishedVerseFilesDirDelegate;
+}
+
+const FString& FSolarisModule::GetCurrentSessionId()
+{
+	return CurrentGameSessionId;
 }
 
 void FSolarisModule::DeferPluginToHandleWhenGatheringCompletes(const TSharedRef<IPlugin>& Plugin)

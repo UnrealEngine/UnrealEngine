@@ -171,3 +171,9 @@ TAutoConsoleVariable<bool> Verse::CVarAlwaysReflectModulesAsPublicHack(
 	TEXT("If true, all modules in the asset manifest generated will be reflected as `<public>` for internal projects. Use only for internal development purposes.")
 );
 
+TAutoConsoleVariable<bool> Verse::CVarIncludeServerLogWithVerseRuntimeEvents(
+	TEXT("Verse.IncludeServerLogWithVerseRuntimeEvents"),
+	false,
+	TEXT("If true, server logs will be attached to Verse runtime errors/warnings when sent to CrashReporter.")
+);
+

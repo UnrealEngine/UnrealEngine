@@ -467,6 +467,7 @@ public:
 	CORE_API static const TCHAR* const IsPerforceBuildTag;
 	CORE_API static const TCHAR* const IsWithDebugInfoTag;
 	CORE_API static const TCHAR* const IsSourceDistributionTag;
+	CORE_API static const TCHAR* const GameSessionIdTag;
 
 	static constexpr inline int32 CrashGUIDLength = 128;
 
