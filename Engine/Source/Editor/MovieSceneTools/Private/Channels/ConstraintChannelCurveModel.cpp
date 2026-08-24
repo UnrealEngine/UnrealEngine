@@ -14,6 +14,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformCrt.h"
 #include "Internationalization/Internationalization.h"
+#include "ISequencer.h"
 #include "MVVM/Views/STrackAreaView.h"
 #include "Math/Color.h"
 #include "Math/NumericLimits.h"
@@ -31,6 +32,7 @@
 #include "Templates/UnrealTemplate.h"
 #include "UObject/WeakObjectPtr.h"
 #include "Sections/MovieSceneConstrainedSection.h"
+#include "Sections/MovieSceneKeyExemptionsSection.h"
 
 class FCurveEditor;
 class UObject;
@@ -160,6 +162,25 @@ bool FConstraintChannelCurveModel::Evaluate(double Time, double& OutValue) const
 	return false;
 }
 
+bool FConstraintChannelCurveModel::DrivesOtherKeysOnMove() const
+{
+	const FMovieSceneConstraintChannel* Channel = GetChannel();
+	const UMovieSceneSection* Section = WeakSection.Get();
+	if (!Channel || !Section)
+	{
+		return false;
+	}
+
+	// The owning section decides which of its channels are switch channels; a constraint's active channel is one.
+	const IMovieSceneKeyExemptionsSection* ExemptionSection = Cast<IMovieSceneKeyExemptionsSection>(Section);
+	if (!ExemptionSection)
+	{
+		return false;
+	}
+
+	return ExemptionSection->IsSwitchChannel(Channel);
+}
+
 void FConstraintChannelCurveModel::RemoveKeys(TArrayView<const FKeyHandle> InKeys, double InCurrentTime)
 {
 	FMovieSceneConstraintChannel* Channel = GetChannel();
@@ -268,6 +289,16 @@ void FConstraintChannelCurveModel::SetKeyPositions(TArrayView<const FKeyHandle> 
 				KeyIndex = ChannelData.MoveKey(KeyIndex, NewTime, bRemoveDuplicates);
 				Section->ExpandToFrame(NewTime);
 			}
+		}
+
+		// Refresh views (incl. Simple View) like FChannelCurveModel. Loop-safe: the MoveKey calls above already
+		// claimed this section for the switch move (Route A), so the tracker suppresses Route B in this same stack.
+		// Fired synchronously on purpose: FChannelCurveModel skips this under IsInChangeScope() to avoid a re-entrant
+		// Modify(), but no OnChannelChangedWithTime subscriber Modifies here, so Simple View can refresh in this stack.
+		if (const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin())
+		{
+			const TArray<FFrameNumber> Frames;
+			Sequencer->OnChannelChangedWithTime().Broadcast(Frames, ChannelHandle.GetMetaData(), Section);
 		}
 	}
 }

@@ -54,6 +54,9 @@ public:
 	//~ Begin FToolableTimelineBaseTool
 	virtual bool IsDragging() const;
 	virtual bool HasHoverHit() const;
+	// Defer mid-drag rebuilds: a switch-key drag over an existing key makes the tracker recompensate and broadcast
+	// a data change whose rebuild would strand this tool's weak-pointer drag cache and abort the drag.
+	virtual bool ShouldDeferChannelRecacheWhileDragging() const override { return true; }
 	//~ End FToolableTimelineBaseTool
 
 	//~ Begin ISequencerInputHandler

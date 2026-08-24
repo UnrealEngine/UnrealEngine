@@ -42,6 +42,10 @@ public:
 	virtual int32 GetNumKeys() const override;
 	virtual void GetNeighboringKeys(const FKeyHandle InKeyHandle, TOptional<FKeyHandle>& OutPreviousKeyHandle, TOptional<FKeyHandle>& OutNextKeyHandle) const override {}
 	virtual bool Evaluate(double ProspectiveTime, double& OutValue) const override;
+
+	// The space switch channel itself: moving one of its keys relocates its boundary companions. Always a driver.
+	virtual bool DrivesOtherKeysOnMove() const override { return true; }
+
 	virtual void AddKeys(TArrayView<const FKeyPosition> InKeyPositions, TArrayView<const FKeyAttributes> InAttributes, TArrayView<TOptional<FKeyHandle>>* OutKeyHandles) override;
 	virtual void RemoveKeys(TArrayView<const FKeyHandle> InKeys, double InCurrentTime) override;
 

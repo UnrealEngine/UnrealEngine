@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TrackEditors/TransformTrackEditor.h"
+#include "Sequencer/SequencerSwitchBoundaryTracker.h"
+#include "Constraints/ConstraintSwitchBoundaryInterface.h"
 #include "GameFramework/Actor.h"
 #include "Framework/Commands/Commands.h"
 #include "Animation/AnimSequence.h"
@@ -117,6 +119,10 @@ F3DTransformTrackEditor::F3DTransformTrackEditor( TSharedRef<ISequencer> InSeque
 		AddTransformProperty(RotationProperty, EMovieSceneTransformChannel::Rotation);
 		AddTransformProperty(Scale3DProperty, EMovieSceneTransformChannel::Scale);
 	}
+	// Owns constraint switch-boundary knowledge + edit detection (component handles route through the shared adapter).
+	BoundaryTracker = MakeShared<FSequencerSwitchBoundaryTracker>(TWeakPtr<ISequencer>(InSequencer));
+	BoundaryTracker->AddInterface(MakeShared<FConstraintSwitchBoundaryInterface>());
+
 	F3DTransformTrackEditor::CurrentEditor = this;
 
 }
@@ -141,12 +147,68 @@ F3DTransformTrackEditor::~F3DTransformTrackEditor()
 		}
 	}
 }
+void F3DTransformTrackEditor::OnInitialize()
+{
+	FKeyframeTrackEditor<UMovieScene3DTransformTrack>::OnInitialize();
+
+	TSharedPtr<ISequencer> Sequencer = GetSequencer();
+	if (!Sequencer)
+	{
+		return;
+	}
+
+	// In-transaction post-edit signal so the tracker can repair constraint boundaries on component sections (mirrors Control Rig).
+	OnChannelChangedHandle = Sequencer->OnChannelChangedWithTime().AddRaw(this, &F3DTransformTrackEditor::OnChannelChanged);
+
+	UMovieSceneSequence* OwnerSequence = Sequencer->GetFocusedMovieSceneSequence();
+	if (UMovieScene* MovieScene = OwnerSequence ? OwnerSequence->GetMovieScene() : nullptr)
+	{
+		OnMovieSceneChannelChangedHandle = MovieScene->OnChannelChangedWithTime().AddRaw(this, &F3DTransformTrackEditor::OnChannelChanged);
+	}
+}
+
+void F3DTransformTrackEditor::OnChannelChanged(const TArray<FFrameNumber>& Frames, const FMovieSceneChannelMetaData* MetaData, UMovieSceneSection* InSection)
+{
+	// During Undo/Redo this interferes with the applied key data; skip (mirrors the Control Rig editor).
+	if (GIsTransacting)
+	{
+		return;
+	}
+
+	// Defer boundary repair: this broadcast is inside a scoped-change finalize where sync compensation isn't undoable.
+	if (BoundaryTracker && InSection)
+	{
+		BoundaryTracker->EnqueueSectionForCompensation(InSection);
+	}
+}
+
 //for 5.2 we will move this over to the header
 static TSet<TWeakObjectPtr<UMovieScene3DTransformSection>> SectionsToClear;
 
 void F3DTransformTrackEditor::OnRelease()
 {
 	ClearOutConstraintDelegates();
+	if (BoundaryTracker)
+	{
+		BoundaryTracker->UntrackAll();
+	}
+	if (TSharedPtr<ISequencer> Sequencer = GetSequencer())
+	{
+		if (OnChannelChangedHandle.IsValid())
+		{
+			Sequencer->OnChannelChangedWithTime().Remove(OnChannelChangedHandle);
+			OnChannelChangedHandle.Reset();
+		}
+		if (OnMovieSceneChannelChangedHandle.IsValid())
+		{
+			UMovieSceneSequence* OwnerSequence = Sequencer->GetFocusedMovieSceneSequence();
+			if (UMovieScene* MovieScene = OwnerSequence ? OwnerSequence->GetMovieScene() : nullptr)
+			{
+				MovieScene->OnChannelChangedWithTime().Remove(OnMovieSceneChannelChangedHandle);
+			}
+			OnMovieSceneChannelChangedHandle.Reset();
+		}
+	}
 	FCoreUObjectDelegates::OnPreObjectPropertyChanged.RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
 
@@ -1790,6 +1852,21 @@ void F3DTransformTrackEditor::PostUndo(bool bSuccess)
 			}
 		}
 	}
+
+	if (BoundaryTracker)
+	{
+		BoundaryTracker->RebindAndResnapshot();
+	}
+}
+
+void F3DTransformTrackEditor::Tick(float DeltaTime)
+{
+	FKeyframeTrackEditor<UMovieScene3DTransformTrack>::Tick(DeltaTime);
+
+	if (BoundaryTracker)
+	{
+		BoundaryTracker->Tick();
+	}
 }
 
 void F3DTransformTrackEditor::HandleOnConstraintAdded(IMovieSceneConstrainedSection* InSection, FMovieSceneConstraintChannel* InConstraintChannel)
@@ -1859,76 +1936,31 @@ void F3DTransformTrackEditor::HandleOnConstraintAdded(IMovieSceneConstrainedSect
 	{
 		UTickableTransformConstraint::GetOnConstraintChanged().AddRaw(this, &F3DTransformTrackEditor::HandleConstraintPropertyChanged);
 	}
-}
 
-static UTickableTransformConstraint* GetTickableTransformConstraint(IMovieSceneConstrainedSection* InSection, const FMovieSceneConstraintChannel* InConstraintChannel)
-{
-	UTickableTransformConstraint* Constraint = nullptr;
-	// get constraint channel
-	TArray<FConstraintAndActiveChannel>& ConstraintChannels = InSection->GetConstraintsChannels();
-	const int32 Index = ConstraintChannels.IndexOfByPredicate([InConstraintChannel](const FConstraintAndActiveChannel& InChannel)
-		{
-			return &(InChannel.ActiveChannel) == InConstraintChannel;
-		});
-
-	if (Index != INDEX_NONE)
+	// Begin/refresh boundary tracking for this section.
+	if (BoundaryTracker)
 	{
-		Constraint = Cast<UTickableTransformConstraint>(ConstraintChannels[Index].GetConstraint().Get());
+		BoundaryTracker->TrackSection(Section);
 	}
-	return Constraint;
 }
 
 void F3DTransformTrackEditor::HandleConstraintKeyDeleted(IMovieSceneConstrainedSection* InSection, const FMovieSceneConstraintChannel* InConstraintChannel,
 	const TArray<FKeyAddOrDeleteEventItem>& InDeletedItems) const
 {
-	if (FMovieSceneConstraintChannelHelper::bDoNotCompensate)
+	// Route through the tracker (single source of truth for boundary reactions).
+	if (BoundaryTracker)
 	{
-		return;
-	}
-	
-	if (!InConstraintChannel)
-	{
-		return;
-	}
-	UTickableTransformConstraint* Constraint = GetTickableTransformConstraint(InSection, InConstraintChannel);
-	if (!Constraint)
-	{
-		return;
-	}
-
-    if(UTickableTransformConstraint* Constrain = GetTickableTransformConstraint(InSection,InConstraintChannel))
-	{
-		for (const FKeyAddOrDeleteEventItem& EventItem : InDeletedItems)
-		{
-			UMovieSceneSection* Section = Cast<UMovieSceneSection>(InSection);
-			FMovieSceneConstraintChannelHelper::HandleConstraintKeyDeleted(
-				Constraint, InConstraintChannel,
-				GetSequencer(), Section,
-				EventItem.Frame);
-			
-		}
+		BoundaryTracker->DispatchSwitchKeyDeleted(Cast<UMovieSceneSection>(InSection), InConstraintChannel, InDeletedItems);
 	}
 }
 
 void F3DTransformTrackEditor::HandleConstraintKeyMoved(IMovieSceneConstrainedSection* InSection, const FMovieSceneConstraintChannel* InConstraintChannel,
 	const TArray<FKeyMoveEventItem>& InMovedItems)
 {
-	if (!InConstraintChannel)
+	// Route through the tracker (single source of truth); the constraint adapter replicates the prior behavior.
+	if (BoundaryTracker)
 	{
-		return;
-	}
-	UTickableTransformConstraint* Constraint = GetTickableTransformConstraint(InSection, InConstraintChannel);
-	if (!Constraint)
-	{
-		return;
-	}
-	UMovieSceneSection* Section = Cast<UMovieSceneSection>(InSection);
-
-	for (const FKeyMoveEventItem& MoveEventItem : InMovedItems)
-	{
-		FMovieSceneConstraintChannelHelper::HandleConstraintKeyMoved(
-			Constraint, InConstraintChannel, Section,
-			MoveEventItem.Frame, MoveEventItem.NewFrame);
+		BoundaryTracker->DispatchSwitchKeyMoved(Cast<UMovieSceneSection>(InSection), InConstraintChannel, InMovedItems);
 	}
 }
 

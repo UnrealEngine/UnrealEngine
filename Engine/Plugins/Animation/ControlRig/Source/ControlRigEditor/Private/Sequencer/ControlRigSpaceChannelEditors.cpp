@@ -715,6 +715,68 @@ void  FControlRigSpaceChannelHelpers::SequencerSpaceChannelKeyDeleted(UControlRi
 	}
 }
 
+void FControlRigSpaceChannelHelpers::RecompensateFramesIntoSpace(
+	UControlRig* ControlRig, ISequencer* Sequencer, FName ControlName, UMovieSceneControlRigParameterSection* Section,
+	const TArray<FFrameNumber>& Frames, const FMovieSceneControlRigSpaceBaseKey& CaptureSpace, const FMovieSceneControlRigSpaceBaseKey& TargetSpace)
+{
+	if (bDoNotCompensate == true || IsInGameThread() == false || !ControlRig || !Sequencer || !Section || Frames.Num() == 0)
+	{
+		return;
+	}
+	TGuardValue<bool> CompensateGuard(bDoNotCompensate, true);
+
+	URigHierarchy* RigHierarchy = ControlRig->GetHierarchy();
+	FRigElementKey ControlKey;
+	ControlKey.Name = ControlName;
+	ControlKey.Type = ERigElementType::Control;
+
+	FRigControlModifiedContext Context;
+	Context.SetKey = EControlRigSetKey::Always;
+	const FFrameRate TickResolution = Sequencer->GetFocusedTickResolution();
+	const FMovieSceneSequenceTransform RootToLocalTransform = Sequencer->GetFocusedMovieSceneSequenceTransform();
+	const FMovieSceneInverseSequenceTransform LocalToRootTransform = RootToLocalTransform.Inverse();
+
+	auto SwitchToSpace = [ControlRig, RigHierarchy, &ControlKey](const FMovieSceneControlRigSpaceBaseKey& Space)
+	{
+		switch (Space.SpaceType)
+		{
+		case EMovieSceneControlRigSpaceType::Parent:
+			ControlRig->SwitchToParent(ControlKey, RigHierarchy->GetDefaultParent(ControlKey), false, true);
+			break;
+		case EMovieSceneControlRigSpaceType::World:
+			ControlRig->SwitchToParent(ControlKey, RigHierarchy->GetWorldSpaceReferenceKey(), false, true);
+			break;
+		case EMovieSceneControlRigSpaceType::ControlRig:
+			ControlRig->SwitchToParent(ControlKey, Space.ControlRigElement, false, true);
+			break;
+		}
+	};
+
+	for (const FFrameNumber& Frame : Frames)
+	{
+		// Evaluate the sequencer at this frame so the control's local value is driven from the section keys.
+		FFrameTime GlobalTime(Frame);
+		GlobalTime = LocalToRootTransform.TryTransformTime(GlobalTime).Get(GlobalTime);
+		FMovieSceneContext SceneContext = FMovieSceneContext(FMovieSceneEvaluationRange(GlobalTime, TickResolution), Sequencer->GetPlaybackStatus()).SetHasJumped(true);
+		Sequencer->GetEvaluationTemplate().EvaluateSynchronousBlocking(SceneContext);
+
+		// Reconstruct the key's pre-move world pose: interpret its unchanged local value in the pre-move space.
+		SwitchToSpace(CaptureSpace);
+		ControlRig->Evaluate_AnyThread();
+		const FTransform WorldTransform = RigHierarchy->GetGlobalTransform(ControlKey);
+
+		// Re-key that world pose in the now-active space, only where a key already exists (don't densify).
+		SwitchToSpace(TargetSpace);
+		ControlRig->Evaluate_AnyThread();
+		Context.LocalTime = TickResolution.AsSeconds(FFrameTime(Frame));
+		Context.KeyMask = (uint32)GetCurrentTransformKeysAtThisTime(ControlRig, ControlKey.Name, Section, Frame);
+		if (FRigControlElement* ControlElement = ControlRig->FindControl(ControlKey.Name))
+		{
+			UE::AIE::FSetTransformHelpers::SetControlGlobalTransform(WorldTransform, ControlRig, ControlElement, Context);
+		}
+	}
+}
+
 void FControlRigSpaceChannelHelpers::DeleteTransformKeysAtThisTime(UControlRig* ControlRig, UMovieSceneControlRigParameterSection* Section, FName ControlName, FFrameNumber Time)
 {
 	if (Section && ControlRig)

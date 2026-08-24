@@ -16,6 +16,8 @@ class FCurveModel;
 struct FCurveModelID;
 struct FKeyHandle;
 
+namespace UE::CurveEditor { struct FKeyMoveEntry; }
+
 enum class EMultiScaleAnchorFlags : uint8
 {
 	None = 0x00,
@@ -137,6 +139,9 @@ private:
 	 * Called at end of drag.
 	 */
 	void ApplyLastKeyPositions();
+
+	/** Build the co-moving key set for this drag so a SetKeyPositions write drops any companion a co-moving switch key already relocates. */
+	TArray<UE::CurveEditor::FKeyMoveEntry> BuildMoveEntries() const;
 
 private:
 	/** Weak pointer back to the owning curve editor. */

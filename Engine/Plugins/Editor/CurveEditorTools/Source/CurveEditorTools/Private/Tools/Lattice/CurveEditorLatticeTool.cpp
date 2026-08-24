@@ -17,6 +17,7 @@
 #include "Misc/LatticeUtils.h"
 #include "Misc/Mirror/MirrorUtils.h"
 #include "Misc/VectorMathUtils.h"
+#include "Modification/Utils/ScopedKeyMoveContext.h"
 #include "SCurveEditorPanel.h"
 #include "SCurveEditorView.h"
 #include "Templates/UnrealTemplate.h"
@@ -701,6 +702,37 @@ TOptional<FDragOpData> FCurveEditorLatticeTool::CreateDragDrop_Cell(
 		);
 }
 
+TArray<UE::CurveEditor::FKeyMoveEntry> FCurveEditorLatticeTool::BuildMoveEntries() const
+{
+	TArray<UE::CurveEditor::FKeyMoveEntry> Entries;
+	if (!LatticeDeformerState.IsSet())
+	{
+		return Entries;
+	}
+
+	Entries.Reserve(LatticeDeformerState->PerCurveData.Num());
+	for (const TPair<FCurveModelID, FPerCurveLatticeData>& Pair : LatticeDeformerState->PerCurveData)
+	{
+		const FPerCurveDeformer2D& Deformer = Pair.Value.CurveDeformer;
+
+		TArray<FKeyHandle> Handles;
+		Handles.Reserve(Deformer.NumKeys());
+
+		// The lattice deforms a fixed set of keys per curve; gather them all so a driver curve's co-moving keys are known to the filter.
+		const int32 NumCells = Deformer.NumCells();
+		for (int32 CellIndex = 0; CellIndex < NumCells; ++CellIndex)
+		{
+			for (const FLatticePointMetaData& MetaData : Deformer.GetCellMetaData(CellIndex))
+			{
+				Handles.Add(MetaData.KeyHandle);
+			}
+		}
+
+		UE::CurveEditor::AppendMoveEntry(Entries, Pair.Key, MoveTemp(Handles));
+	}
+	return Entries;
+}
+
 void FCurveEditorLatticeTool::HandleDragPoints(
 	FMovePointsSignature InMovePointsCallback,
 	TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPoints,
@@ -719,6 +751,9 @@ void FCurveEditorLatticeTool::HandleDragPoints(
 		UndoObject->Modify();
 	}
 	
+	// Publish the co-moving key set so a boundary companion a co-moving switch key already relocates is dropped from the writes below.
+	const UE::CurveEditor::FScopedKeyMoveContext Move(WeakCurveEditor, BuildMoveEntries());
+
 	for (TPair<FCurveModelID, FPerCurveLatticeData>& Pair : LatticeDeformerState->PerCurveData)
 	{
 		FCurveModel* CurveModel = CurveEditorPin->FindCurve(Pair.Key);
@@ -746,6 +781,9 @@ void FCurveEditorLatticeTool::HandleMoveEdgeToOpposite(int32 InEdgeIndex)
 		return;
 	}
 	
+	// See HandleDragPoints: drop driven boundary companions from the collapse writes too so the tracker's relocation isn't fought.
+	const UE::CurveEditor::FScopedKeyMoveContext Move(WeakCurveEditor, BuildMoveEntries());
+
 	// Move the per-curve deformers.
 	for (TPair<FCurveModelID, FPerCurveLatticeData>& Pair : LatticeDeformerState->PerCurveData)
 	{

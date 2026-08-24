@@ -58,6 +58,8 @@ class FCurveEditor;
 class ISequencerEditTool;
 class FSequencerKeyCollection;
 class FObjectBindingTagCache;
+enum class EMovieSceneKeyExemptionOperation : uint8;
+enum class EFindKeyDirection;
 class ISequencerDecorationEditor;
 class ISequencerTrackEditor;
 class ISequencerEditorObjectBinding;
@@ -545,6 +547,22 @@ public:
 	FReply SetPlaybackStart();
 	FReply JumpToPreviousKey();
 	FReply JumpToNextKey();
+
+private:
+
+	/**
+	 * Whether the playhead should refuse to stop on the key(s) at InTime during InOperation. True only if a key
+	 * sits at InTime and every section that authored one exempts it, so a shared non-exempt key still stops.
+	 */
+	bool IsJumpTargetExempt(FFrameNumber InTime, EMovieSceneKeyExemptionOperation InOperation) const;
+
+	/**
+	 * Wraps FSequencerKeyCollection::GetNextKey, skipping candidates IsJumpTargetExempt reports for InOperation.
+	 * Returns unset when only exempt keys remain; cannot spin (stops on no-key, no-progress, or a full loop).
+	 */
+	TOptional<FFrameNumber> GetNextKeyExcludingExemptions(FFrameNumber InFromFrame, EFindKeyDirection InDirection, const TRange<FFrameNumber>& InRange, bool bAllowLoop, EMovieSceneKeyExemptionOperation InOperation) const;
+
+public:
 
 	bool CanAddTransformKeysForSelectedObjects(const EMovieSceneTransformChannel InChannel = EMovieSceneTransformChannel::All) const;
 	bool CanDeleteTransformKeysForSelectedObjects(const EMovieSceneTransformChannel InChannel = EMovieSceneTransformChannel::All) const;

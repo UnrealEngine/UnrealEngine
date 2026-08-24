@@ -633,18 +633,47 @@ void SetTangentsAtThisTime(int32 ChannelIndex,
 		return;
 	}
 		
+	// Boundary keys with auto/smart-auto/linear curve type; recomputed by AutoSetTangents() after the loop, not written explicitly.
+	TArray<ChannelType*, TInlineAllocator<16>> ChannelsToAutoSet;
+
 	for (int32 Index = 0; Index < NumChannels; ++Index, ++ChannelIndex)
 	{
 		TMovieSceneChannelData<ChannelValueType> ChannelInterface = Channels[ChannelIndex]->GetData();
 		TArrayView<ChannelValueType> Values = ChannelInterface.GetValues();
 		const int32 KeyIndex = ChannelInterface.FindKey(Time);
-		if (KeyIndex != INDEX_NONE)
+		if (KeyIndex == INDEX_NONE || !Values.IsValidIndex(KeyIndex))
 		{
-			ChannelValueType& Value = Values[KeyIndex];
+			continue;
+		}
+
+		// Inherit the predecessor's curve type only when AutoSetTangents() can recompute it at 1-tick T/T-1 spacing (cubic
+		// auto/smart-auto, or linear); otherwise keep the legacy sampled tangent with a forced break so no handle goes stale.
+		const bool bHasPreviousKey = Values.IsValidIndex(KeyIndex - 1);
+		const ERichCurveTangentMode PrevTangentMode = bHasPreviousKey ? Values[KeyIndex - 1].TangentMode.GetValue() : RCTM_Break;
+		const ERichCurveInterpMode  PrevInterpMode  = bHasPreviousKey ? Values[KeyIndex - 1].InterpMode.GetValue()  : RCIM_Cubic;
+		const bool bInheritType = bHasPreviousKey
+			&& (PrevTangentMode == RCTM_Auto
+				|| PrevTangentMode == RCTM_SmartAuto
+				|| PrevInterpMode == RCIM_Linear);
+
+		ChannelValueType& Value = Values[KeyIndex];
+		if (bInheritType)
+		{
+			Value.TangentMode = PrevTangentMode;
+			Value.InterpMode  = PrevInterpMode;
+			ChannelsToAutoSet.AddUnique(Channels[ChannelIndex]);
+		}
+		else
+		{
 			Value.Tangent.ArriveTangent = InTangents[Index].ArriveTangent;
 			Value.Tangent.LeaveTangent = InTangents[Index].LeaveTangent;
 			Value.TangentMode = RCTM_Break;
 		}
+	}
+
+	for (ChannelType* Channel : ChannelsToAutoSet)
+	{
+		Channel->AutoSetTangents();
 	}
 }
 

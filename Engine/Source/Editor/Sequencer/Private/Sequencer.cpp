@@ -175,6 +175,8 @@
 #include "EntitySystem/MovieSceneSharedPlaybackState.h"
 #include "Systems/MovieSceneMotionVectorSimulationSystem.h"
 #include "IKeyArea.h"
+#include "Channels/MovieSceneChannel.h"
+#include "Sections/MovieSceneKeyExemptionsSection.h"
 #include "Editor/TransBuffer.h"
 #include "Filters/SequencerFilterBar.h"
 #include "Sidebar/SidebarDrawerConfig.h"
@@ -5532,6 +5534,80 @@ FReply FSequencer::SetPlaybackStart()
 	return FReply::Handled();
 }
 
+bool FSequencer::IsJumpTargetExempt(FFrameNumber InTime, EMovieSceneKeyExemptionOperation InOperation) const
+{
+	if (!SelectedKeyCollection.IsValid())
+	{
+		return false;
+	}
+
+	// GetNextKey yields only a grouped frame, so walk the collection's key areas back to their channels and
+	// owning sections to learn which section authored a key here and whether that section exempts it.
+	const TRange<FFrameNumber> FrameRange(InTime);
+
+	bool bFoundKeyAtTime = false;
+	for (const TTuple<TSharedRef<IKeyArea>, FGuid>& KeyAreaPair : SelectedKeyCollection->GetSignature().GetKeyAreas())
+	{
+		const TSharedRef<IKeyArea>& KeyArea = KeyAreaPair.Key;
+
+		FMovieSceneChannel* Channel = KeyArea->ResolveChannel();
+		UMovieSceneSection* Section = KeyArea->GetOwningSection();
+		if (!Channel || !Section)
+		{
+			continue;
+		}
+
+		TArray<FFrameNumber> KeyTimes;
+		Channel->GetKeys(FrameRange, &KeyTimes, nullptr);
+		if (KeyTimes.Num() == 0)
+		{
+			continue;
+		}
+
+		bFoundKeyAtTime = true;
+
+		// One non-exempt key at this frame is enough to stop the playhead, even if other channels keyed here
+		// are exempt - so bail the moment a real key is found.
+		const IMovieSceneKeyExemptionsSection* ExemptionSection = Cast<IMovieSceneKeyExemptionsSection>(Section);
+		if (!ExemptionSection || !ExemptionSection->ShouldPrevent(InOperation, Channel, InTime))
+		{
+			return false;
+		}
+	}
+
+	return bFoundKeyAtTime;
+}
+
+TOptional<FFrameNumber> FSequencer::GetNextKeyExcludingExemptions(FFrameNumber InFromFrame, EFindKeyDirection InDirection, const TRange<FFrameNumber>& InRange, bool bAllowLoop, EMovieSceneKeyExemptionOperation InOperation) const
+{
+	if (!SelectedKeyCollection.IsValid())
+	{
+		return TOptional<FFrameNumber>();
+	}
+
+	TOptional<FFrameNumber> Candidate = SelectedKeyCollection->GetNextKey(InFromFrame, InDirection, InRange, EFindKeyType::FKT_All, bAllowLoop);
+	if (!Candidate.IsSet())
+	{
+		return Candidate;
+	}
+
+	// Remember the first candidate so a fully-exempt selection that wraps with bAllowLoop cannot spin forever.
+	const FFrameNumber FirstCandidate = Candidate.GetValue();
+	while (IsJumpTargetExempt(Candidate.GetValue(), InOperation))
+	{
+		const TOptional<FFrameNumber> NextCandidate = SelectedKeyCollection->GetNextKey(Candidate.GetValue(), InDirection, InRange, EFindKeyType::FKT_All, bAllowLoop);
+
+		// Terminate when the step yields no key, makes no progress, or has looped back to where it began.
+		if (!NextCandidate.IsSet() || NextCandidate.GetValue() == Candidate.GetValue() || NextCandidate.GetValue() == FirstCandidate)
+		{
+			return TOptional<FFrameNumber>();
+		}
+		Candidate = NextCandidate;
+	}
+
+	return Candidate;
+}
+
 FReply FSequencer::JumpToPreviousKey()
 {
 	if (ViewModel->GetSelection()->Outliner.Num())
@@ -5548,7 +5624,7 @@ FReply FSequencer::JumpToPreviousKey()
 		TRange<FFrameNumber> Range = GetTimeBounds();
 		FFrameNumber FrameNumber = GetLocalTime().Time.FloorToFrame();
 		const bool bAllowLoop = GetLoopMode() != SLM_NoLoop;
-		TOptional<FFrameNumber> NewTime = SelectedKeyCollection->GetNextKey(FrameNumber, EFindKeyDirection::Backwards, Range, EFindKeyType::FKT_All, bAllowLoop);
+		TOptional<FFrameNumber> NewTime = GetNextKeyExcludingExemptions(FrameNumber, EFindKeyDirection::Backwards, Range, bAllowLoop, EMovieSceneKeyExemptionOperation::JumpToPrevious);
 		if (NewTime.IsSet())
 		{
 			SetPlaybackStatus(EMovieScenePlayerStatus::Stepping);
@@ -5579,7 +5655,7 @@ FReply FSequencer::JumpToNextKey()
 		TRange<FFrameNumber> Range = GetTimeBounds();
 		FFrameNumber FrameNumber = GetLocalTime().Time.FloorToFrame();
 		const bool bAllowLoop = GetLoopMode() != SLM_NoLoop;
-		TOptional<FFrameNumber> NewTime = SelectedKeyCollection->GetNextKey(FrameNumber, EFindKeyDirection::Forwards, Range, EFindKeyType::FKT_All, bAllowLoop);
+		TOptional<FFrameNumber> NewTime = GetNextKeyExcludingExemptions(FrameNumber, EFindKeyDirection::Forwards, Range, bAllowLoop, EMovieSceneKeyExemptionOperation::JumpToNext);
 		if (NewTime.IsSet())
 		{
 			SetPlaybackStatus(EMovieScenePlayerStatus::Stepping);

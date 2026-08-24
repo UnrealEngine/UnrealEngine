@@ -15,6 +15,7 @@
 #include "Fonts/FontMeasure.h"
 #include "SCurveEditorView.h"
 #include "Modification/Utils/ScopedCurveChange.h"
+#include "Modification/Utils/ScopedKeyMoveContext.h"
 #include "Styling/CoreStyle.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CurveEditorRetimeTool)
@@ -525,6 +526,23 @@ void FCurveEditorRetimeTool::OnDrag(const FVector2D& InStartPosition, const FVec
 	}
 }
 
+TArray<UE::CurveEditor::FKeyMoveEntry> FCurveEditorRetimeTool::BuildMoveEntries() const
+{
+	TArray<UE::CurveEditor::FKeyMoveEntry> Entries;
+	if (!MouseDownOp.IsSet() || !MouseDownOp->PreDragCurveData.IsSet())
+	{
+		return Entries;
+	}
+
+	const TArray<Retime::FPreDragChannelData>& CurveChannels = MouseDownOp->PreDragCurveData->CurveChannels;
+	Entries.Reserve(CurveChannels.Num());
+	for (const Retime::FPreDragChannelData& ChannelData : CurveChannels)
+	{
+		UE::CurveEditor::AppendMoveEntry(Entries, ChannelData.CurveID, ChannelData.Handles);
+	}
+	return Entries;
+}
+
 void FCurveEditorRetimeTool::OnDrag_RetimeKeysAndAnchors(const double DragDeltaFromStartPx)
 {
 	OnDrag_MoveAnchors(DragDeltaFromStartPx);
@@ -538,6 +556,9 @@ void FCurveEditorRetimeTool::OnDrag_RetimeKeysAndAnchors(const double DragDeltaF
 			RecomputeLastDraggedFrameNumbersFromDrag(*CurveEditor, ChannelIndex, DragDeltaFromStartPx); 
 		});
 
+		// Publish the co-moving key set so a boundary companion a co-moving switch key already relocates in this retime is dropped here.
+		const UE::CurveEditor::FScopedKeyMoveContext Move(WeakCurveEditor, BuildMoveEntries());
+
 		// Need to loop through it again because SetKeyPositions is only safe to call on the game thread.
 		for (Retime::FPreDragChannelData& ChannelData : MouseDownOp->PreDragCurveData->CurveChannels)
 		{
@@ -550,7 +571,7 @@ void FCurveEditorRetimeTool::OnDrag_RetimeKeysAndAnchors(const double DragDeltaF
 			// Profiled 2nd October, 2025, 5.7. See CL 46467607 description.
 			const TArrayView<const FKeyHandle> Keys = ChannelData.Handles;
 			const TArrayView<const FKeyPosition> Positions = ChannelData.LastDraggedFrameNumbers;
-			Curve->SetKeyPositions(Keys, Positions, EPropertyChangeType::Interactive);	
+			Curve->SetKeyPositions(Keys, Positions, EPropertyChangeType::Interactive);
 		}
 	}
 	
@@ -682,6 +703,9 @@ void FCurveEditorRetimeTool::OnDragEnd()
 	{
 		return;
 	}
+	// Publish the co-moving key set so a boundary companion a co-moving switch key already relocates in this retime is dropped here.
+	const UE::CurveEditor::FScopedKeyMoveContext Move(WeakCurveEditor, BuildMoveEntries());
+
 	// For each curve we're affecting.
 	for (FPreDragChannelData& ChannelData : MouseDownOp->PreDragCurveData->CurveChannels)
 	{
@@ -690,10 +714,10 @@ void FCurveEditorRetimeTool::OnDragEnd()
 		{
 			continue;
 		}
-		
+
 		const TArrayView<const FKeyHandle> Keys = ChannelData.Handles;
 		const TArrayView<const FKeyPosition> Positions = ChannelData.LastDraggedFrameNumbers;
-		Curve->SetKeyPositions(Keys, Positions, EPropertyChangeType::ValueSet);	
+		Curve->SetKeyPositions(Keys, Positions, EPropertyChangeType::ValueSet);
 	}
 	
 	if (MouseDownOp->CurrentDragMode == EDragMode::MoveAnchorMode)

@@ -1105,6 +1105,18 @@ bool UMovieScene3DTransformSection::ShowCurveForChannel(const void *ChannelPtr) 
 	return true;
 }
 
+bool UMovieScene3DTransformSection::ShouldPrevent(EMovieSceneKeyExemptionOperation InOperation, const FMovieSceneChannel* InChannel, FFrameNumber InTime) const
+{
+	// Every exemption operation (snap and key navigation) wants the same constraint-boundary companion excluded,
+	// so detection does not yet branch on InOperation.
+	return FMovieSceneConstrainedSectionHelper::IsConstraintBoundaryCompanionKey(*this, InChannel, InTime);
+}
+
+bool UMovieScene3DTransformSection::IsSwitchChannel(const FMovieSceneChannel* InChannel) const
+{
+	return FMovieSceneConstrainedSectionHelper::IsConstraintSwitchChannel(*this, InChannel);
+}
+
 void UMovieScene3DTransformSection::SetBlendType(EMovieSceneBlendType InBlendType)
 {
 	Super::SetBlendType(InBlendType);

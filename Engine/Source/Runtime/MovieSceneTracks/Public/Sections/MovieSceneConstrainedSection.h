@@ -119,3 +119,22 @@ protected:
 	bool bDoNotRemoveChannel = false;
 
 };
+
+/**
+ * Stateless helpers for reasoning about constraint switch-boundary structure on constrained sections.
+ */
+struct FMovieSceneConstrainedSectionHelper
+{
+	/**
+	 * Whether a key on InChannel at InTime is a constraint switch-boundary companion (one tick before a constraint
+	 * activation boundary, on a compensated child transform channel). False for any non-matching or non-constrained section.
+	 */
+	static MOVIESCENETRACKS_API bool IsConstraintBoundaryCompanionKey(const UMovieSceneSection& InSection, const FMovieSceneChannel* InChannel, FFrameNumber InTime);
+
+	/**
+	 * Whether InChannel is one of this section's constraint active-state (switch) channels - the curve whose keys
+	 * flip which constraint is active (the switch curve itself, not a companion transform channel). False for any
+	 * non-matching or non-constrained section.
+	 */
+	static MOVIESCENETRACKS_API bool IsConstraintSwitchChannel(const UMovieSceneSection& InSection, const FMovieSceneChannel* InChannel);
+};
