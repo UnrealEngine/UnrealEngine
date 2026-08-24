@@ -5,6 +5,7 @@
 #include "SubobjectInstancingTest.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Misc/ScopeExit.h"
+#include "Serialization/UnversionedPropertySerializationInternal.h"
 #include "Tests/TestHarnessAdapter.h"
 #include "UObject/Package.h"
 #include "UObject/PropertyOptional.h"
@@ -3289,6 +3290,11 @@ namespace SubobjectInstancingTest::Private
 
 	void RunSubobjectInstancingTests_ImportExport(UClass* InstancingTestClass)
 	{
+		if (!CanUseUnversionedPropertySerialization(nullptr))
+		{
+			return;
+		}
+
 		const FName PropertyName = FSubobjectInstancingTestUtils::GetNonNativeEditTimeInnerObjectPropertyName();
 		FProperty* FoundProperty = InstancingTestClass->FindPropertyByName(PropertyName);
 		if (!FoundProperty)
