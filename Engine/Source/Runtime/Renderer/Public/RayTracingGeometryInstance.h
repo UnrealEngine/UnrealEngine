@@ -48,8 +48,6 @@ struct FRayTracingGeometryInstance
 	uint32 DefaultUserData = 0;
 	TArrayView<const uint32> UserData;
 
-	// Whether local bounds scale and center translation should be applied to the instance transform.
-	bool bApplyLocalBoundsTransform : 1 = false;
 	// Whether to increment UserData for each instance of this geometry (only applied when using DefaultUserData)
 	bool bIncrementUserDataPerInstance : 1 = false;
 

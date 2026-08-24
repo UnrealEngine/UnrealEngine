@@ -297,7 +297,7 @@ void WriteInstanceDescriptor(
 	InstanceDesc.InstanceId = UserData;
 	InstanceDesc.InstanceMaskAndFlags = SceneInstance.Mask | ((uint32)InstanceFlags << 8);
 	InstanceDesc.InstanceContributionToHitGroupIndex = SceneInstance.InstanceContributionToHitGroupIndex;
-	InstanceDesc.SceneInstanceIndexAndApplyLocalBoundsTransform = (SceneInstance.bApplyLocalBoundsTransform ? 0x80000000 : 0) | SceneInstanceIndex;
+	InstanceDesc.SceneInstanceIndex = SceneInstanceIndex;
 
 	ensureMsgf(InstanceDesc.InstanceId <= 0xFFFFFF, TEXT("InstanceId must fit in 24 bits."));
 	ensureMsgf(InstanceDesc.InstanceContributionToHitGroupIndex <= 0xFFFFFF, TEXT("InstanceContributionToHitGroupIndex must fit in 24 bits."));

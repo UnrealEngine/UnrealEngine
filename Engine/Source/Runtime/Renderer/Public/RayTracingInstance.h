@@ -54,9 +54,6 @@ struct FRayTracingInstance
 		}
 	}
 
-	/** Whether local bounds scale and center translation should be applied to the instance transform. */
-	bool bApplyLocalBoundsTransform = false;
-
 	/** Whether the instance is thin geometry (e.g., Hair strands)*/
 	bool bThinGeometry = false;
 
@@ -121,16 +118,6 @@ struct FRayTracingInstance
 			return InstanceTransformsView;
 		}
 	}
-
-	//disable deprecation warnings for default constructors
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FRayTracingInstance() = default;
-	FRayTracingInstance(const FRayTracingInstance&) = default;
-	FRayTracingInstance& operator=(const FRayTracingInstance&) = default;
-	FRayTracingInstance(FRayTracingInstance&&) = default;
-	FRayTracingInstance& operator=(FRayTracingInstance&&) = default;
-	~FRayTracingInstance() = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 struct FStaticRayTracingInstancesLOD

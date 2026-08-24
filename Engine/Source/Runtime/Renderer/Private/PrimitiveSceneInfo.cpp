@@ -1095,7 +1095,6 @@ void FPrimitiveSceneInfo::SetupCachedRayTracingInstance(FPrimitiveSceneInfo* Sce
 	OutCachedRayTracingInstance.DefaultUserData = SceneInfo->GetInstanceSceneDataOffset();
 	OutCachedRayTracingInstance.bIncrementUserDataPerInstance = true;
 
-	OutCachedRayTracingInstance.bApplyLocalBoundsTransform = RayTracingInstance.bApplyLocalBoundsTransform;
 	OutCachedRayTracingInstance.LightingChannelMask = SceneProxy->GetLightingChannelMask();
 
 	OutCachedRayTracingInstance.Flags = ERayTracingInstanceFlags::None;

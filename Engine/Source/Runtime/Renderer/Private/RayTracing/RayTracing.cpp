@@ -1117,7 +1117,6 @@ namespace RayTracing
 					checkf(RayTracingInstance.GeometryRHI, TEXT("Ray tracing instance must have a valid geometry."));
 					RayTracingInstance.DefaultUserData = InstanceSceneDataOffset;
 					RayTracingInstance.bIncrementUserDataPerInstance = true;
-					RayTracingInstance.bApplyLocalBoundsTransform = Instance.bApplyLocalBoundsTransform;
 					RayTracingInstance.LightingChannelMask = PrimitiveRayTracingData.LightingChannelMask;
 					RayTracingInstance.Mask = SceneInfo->DynamicRayTracingInstanceCachedData.Mask;
 					if (SceneInfo->DynamicRayTracingInstanceCachedData.bForceOpaque)

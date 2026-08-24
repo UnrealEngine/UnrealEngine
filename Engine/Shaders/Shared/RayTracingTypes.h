@@ -24,7 +24,7 @@ struct FRayTracingInstanceDescriptor
 	uint InstanceId;
 	uint InstanceMaskAndFlags;
 	uint InstanceContributionToHitGroupIndex;
-	uint SceneInstanceIndexAndApplyLocalBoundsTransform;
+	uint SceneInstanceIndex;
 };
 
 struct FRTLightingData
