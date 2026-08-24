@@ -904,6 +904,34 @@ bool FAndroidMisc::GetIsAlternativeBillingOnlyAvailable()
 #endif
 }
 
+bool FAndroidMisc::GetIsBillingChoiceAvailable()
+{
+#if USE_ANDROID_JNI
+	extern bool AndroidThunkJava_IapGetIsBillingChoiceAvailable();
+	return AndroidThunkJava_IapGetIsBillingChoiceAvailable();
+#else
+	return false;
+#endif
+}
+
+void FAndroidMisc::SetBillingProgram(EAndroidBillingProgram BillingProgram)
+{
+#if USE_ANDROID_JNI
+	extern void AndroidThunkJava_IapSetBillingProgram(int32 BillingProgramMode);
+	AndroidThunkJava_IapSetBillingProgram((int32)BillingProgram);
+#endif
+}
+
+EAndroidBillingProgram FAndroidMisc::GetBillingProgram()
+{
+#if USE_ANDROID_JNI
+	extern int32 AndroidThunkJava_IapGetBillingProgramMode();
+	return (EAndroidBillingProgram)AndroidThunkJava_IapGetBillingProgramMode();
+#else
+	return EAndroidBillingProgram::GpbOnly;
+#endif
+}
+
 void FAndroidMisc::RequestStoreReview()
 {
 #if USE_ANDROID_JNI

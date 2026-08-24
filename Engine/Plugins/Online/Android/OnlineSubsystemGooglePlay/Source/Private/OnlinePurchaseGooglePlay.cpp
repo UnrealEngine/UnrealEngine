@@ -6,6 +6,8 @@
 #include "OnlineError.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Algo/AllOf.h"
+#include "Internationalization/Culture.h"
+#include "Internationalization/Internationalization.h"
 
 #define LOCTEXT_NAMESPACE "OnlineSubsystemGooglePlay"
 
@@ -213,6 +215,8 @@ void FOnlinePurchaseGooglePlay::Init()
 	bool EnableAlternativeBillingOnly = false;
 	GConfig->GetBool(TEXT("OnlineSubsystemGooglePlay.Store"), TEXT("EnableAlternativeBillingOnly"), EnableAlternativeBillingOnly, GEngineIni);
 
+	// This only selects the boot time billing program. Games enrolled in the billing choice program switch
+	// to it later, once the store country is known, by calling FAndroidMisc::SetBillingProgram
 	extern void AndroidThunkCpp_Iap_SetupIapService(const FString&, bool);
 	AndroidThunkCpp_Iap_SetupIapService(GooglePlayLicenseKey, EnableAlternativeBillingOnly);
 }
@@ -471,6 +475,226 @@ void FOnlinePurchaseGooglePlay::OnAlternativeBillingOnlyInformationDialogComplet
 	}
 }
 
+EAndroidBillingProgram FOnlinePurchaseGooglePlay::GetActiveBillingProgram() const
+{
+	extern int32 AndroidThunkJava_IapGetBillingProgramMode();
+	return (EAndroidBillingProgram)AndroidThunkJava_IapGetBillingProgramMode();
+}
+
+void FOnlinePurchaseGooglePlay::ShowAlternativeBillingInformationDialog(const FString& ExternalPurchaseToken, const FOnShowAlternativeBillingInformationDialogComplete& Delegate)
+{
+	UE_LOG_ONLINE_PURCHASE(Verbose, TEXT("FOnlinePurchaseGooglePlay::ShowAlternativeBillingInformationDialog with token"));
+
+	// Only the billing choice program ties the informational dialog to a transaction. Every other program
+	// uses the token less entry point, which keeps the alternative billing only flow byte for byte identical
+	if (GetActiveBillingProgram() != EAndroidBillingProgram::BillingChoice)
+	{
+		ShowAlternativeBillingInformationDialog(Delegate);
+		return;
+	}
+
+	if (!bRequestedAlternativeBillingOnlyInformationDialog)
+	{
+		bRequestedAlternativeBillingOnlyInformationDialog = true;
+		AlternativeBillingOnlyInformationDialogComplete = Delegate;
+
+		extern bool AndroidThunkJava_IapShowBillingProgramInformationDialog(const FString&);
+		if (!AndroidThunkJava_IapShowBillingProgramInformationDialog(ExternalPurchaseToken))
+		{
+			// The dialog is mandatory before a billing choice purchase, so failing to start it fails the purchase.
+			// Warning to match the identical "failed to start" path in RequestExternalPurchaseToken below
+			UE_LOG_ONLINE_PURCHASE(Warning, TEXT("FOnlinePurchaseGooglePlay::ShowAlternativeBillingInformationDialog failed to start dialog"));
+
+			Subsystem->ExecuteNextTick([this]() {
+				FOnlineError Result(EOnlineErrorResult::RequestFailure);
+				AlternativeBillingOnlyInformationDialogComplete.ExecuteIfBound(Result);
+				AlternativeBillingOnlyInformationDialogComplete.Unbind();
+				bRequestedAlternativeBillingOnlyInformationDialog = false;
+			});
+		}
+	}
+	else
+	{
+		UE_LOG_ONLINE_PURCHASE(Verbose, TEXT("FOnlinePurchaseGooglePlay::ShowAlternativeBillingInformationDialog already in progress."));
+
+		Subsystem->ExecuteNextTick([Delegate = Delegate]() mutable {
+			FOnlineError Result(false);
+			Delegate.ExecuteIfBound(Result);
+		});
+	}
+}
+
+void FOnlinePurchaseGooglePlay::RequestExternalPurchaseToken(const FOnRequestExternalPurchaseTokenComplete& Delegate) const
+{
+	UE_LOG_ONLINE_PURCHASE(Verbose, TEXT("FOnlinePurchaseGooglePlay::RequestExternalPurchaseToken"));
+
+	// Google Play Billing only builds have no token to mint. Report failure so callers do not attach an empty one
+	if (GetActiveBillingProgram() == EAndroidBillingProgram::GpbOnly)
+	{
+		// Not a routine early out: UFortMcpContext::IsExternalTransactionReportingEnabled already returns false for
+		// GpbOnly, so no caller should ever get here. Reaching it means the active program changed underneath an
+		// in flight purchase, which is worth seeing in a default log
+		UE_LOG_ONLINE_PURCHASE(Warning, TEXT("FOnlinePurchaseGooglePlay::RequestExternalPurchaseToken no billing program active"));
+
+		Subsystem->ExecuteNextTick([Delegate = Delegate]() mutable {
+			Delegate.ExecuteIfBound(false, FString());
+		});
+		return;
+	}
+
+	if (bRequestedExternalPurchaseToken)
+	{
+		UE_LOG_ONLINE_PURCHASE(Warning, TEXT("FOnlinePurchaseGooglePlay::RequestExternalPurchaseToken already in progress."));
+
+		Subsystem->ExecuteNextTick([Delegate = Delegate]() mutable {
+			Delegate.ExecuteIfBound(false, FString());
+		});
+		return;
+	}
+
+	bRequestedExternalPurchaseToken = true;
+	ExternalPurchaseTokenComplete = Delegate;
+
+	extern bool AndroidThunkJava_IapRequestExternalTransactionToken();
+	if (!AndroidThunkJava_IapRequestExternalTransactionToken())
+	{
+		UE_LOG_ONLINE_PURCHASE(Warning, TEXT("FOnlinePurchaseGooglePlay::RequestExternalPurchaseToken failed to start request"));
+
+		Subsystem->ExecuteNextTick([this]() {
+			ExternalPurchaseTokenComplete.ExecuteIfBound(false, FString());
+			ExternalPurchaseTokenComplete.Unbind();
+			bRequestedExternalPurchaseToken = false;
+		});
+	}
+}
+
+void FOnlinePurchaseGooglePlay::OnExternalTransactionTokenComplete(EGooglePlayBillingResponseCode InResponseCode, const FString& InExternalTransactionToken)
+{
+	// Do not log the token itself, it identifies the transaction to Google
+	UE_LOG_ONLINE_PURCHASE(Log, TEXT("FOnlinePurchaseGooglePlay::OnExternalTransactionTokenComplete %s. Token is %s"), LexToString(InResponseCode), InExternalTransactionToken.IsEmpty() ? TEXT("empty") : TEXT("set"));
+
+	if (!bRequestedExternalPurchaseToken)
+	{
+		UE_LOG_ONLINE_PURCHASE(Warning, TEXT("FOnlinePurchaseGooglePlay::OnExternalTransactionTokenComplete unexpected call %s"), LexToString(InResponseCode));
+		return;
+	}
+
+	const bool bSuccess = (InResponseCode == EGooglePlayBillingResponseCode::Ok) && !InExternalTransactionToken.IsEmpty();
+
+	ExternalPurchaseTokenComplete.ExecuteIfBound(bSuccess, InExternalTransactionToken);
+	ExternalPurchaseTokenComplete.Unbind();
+	bRequestedExternalPurchaseToken = false;
+}
+
+bool FOnlinePurchaseGooglePlay::IsBillingChoiceScreenRequired() const
+{
+	extern bool AndroidThunkJava_IapGetIsBillingChoiceAvailable();
+	return (GetActiveBillingProgram() == EAndroidBillingProgram::BillingChoice) && AndroidThunkJava_IapGetIsBillingChoiceAvailable();
+}
+
+void FOnlinePurchaseGooglePlay::RequestBillingChoiceInfo(const FOnRequestBillingChoiceInfoComplete& Delegate)
+{
+	UE_LOG_ONLINE_PURCHASE(Verbose, TEXT("FOnlinePurchaseGooglePlay::RequestBillingChoiceInfo"));
+
+	if (GetActiveBillingProgram() != EAndroidBillingProgram::BillingChoice || bRequestedBillingChoiceInfo)
+	{
+		UE_LOG_ONLINE_PURCHASE(Verbose, TEXT("FOnlinePurchaseGooglePlay::RequestBillingChoiceInfo not available or already in progress."));
+
+		Subsystem->ExecuteNextTick([Delegate = Delegate]() mutable {
+			Delegate.ExecuteIfBound(false, FString(), FString());
+		});
+		return;
+	}
+
+	bRequestedBillingChoiceInfo = true;
+	BillingChoiceInfoComplete = Delegate;
+
+	// Play localizes the loyalty copy server-side from the locale we pass, and defaults to the *device*
+	// locale when we pass none. The choice screen is drawn by us in the game's own language, so the
+	// language is the right input here, not the locale: GetCurrentLocale drives number/date formatting
+	// and can legitimately differ from the language the player is reading. FCulture::GetName is already
+	// a BCP 47 tag ("de-DE", "zh-Hans"), which is what Locale.forLanguageTag expects on the Java side.
+	const FString LanguageTag = FInternationalization::Get().GetCurrentLanguage()->GetName();
+
+	extern bool AndroidThunkJava_IapRequestBillingChoiceInfo(const FString&);
+	if (!AndroidThunkJava_IapRequestBillingChoiceInfo(LanguageTag))
+	{
+		UE_LOG_ONLINE_PURCHASE(Warning, TEXT("FOnlinePurchaseGooglePlay::RequestBillingChoiceInfo failed to start request"));
+
+		Subsystem->ExecuteNextTick([this]() {
+			BillingChoiceInfoComplete.ExecuteIfBound(false, FString(), FString());
+			BillingChoiceInfoComplete.Unbind();
+			bRequestedBillingChoiceInfo = false;
+		});
+	}
+}
+
+void FOnlinePurchaseGooglePlay::OnBillingChoiceInfoComplete(EGooglePlayBillingResponseCode InResponseCode, const FString& InIconStripUrl, const FString& InLoyaltyInfo)
+{
+	UE_LOG_ONLINE_PURCHASE(Log, TEXT("FOnlinePurchaseGooglePlay::OnBillingChoiceInfoComplete %s"), LexToString(InResponseCode));
+
+	if (!bRequestedBillingChoiceInfo)
+	{
+		UE_LOG_ONLINE_PURCHASE(Warning, TEXT("FOnlinePurchaseGooglePlay::OnBillingChoiceInfoComplete unexpected call %s"), LexToString(InResponseCode));
+		return;
+	}
+
+	// The icon strip is mandatory for a compliant choice screen, the loyalty text is not
+	const bool bSuccess = (InResponseCode == EGooglePlayBillingResponseCode::Ok) && !InIconStripUrl.IsEmpty();
+
+	BillingChoiceInfoComplete.ExecuteIfBound(bSuccess, InIconStripUrl, InLoyaltyInfo);
+	BillingChoiceInfoComplete.Unbind();
+	bRequestedBillingChoiceInfo = false;
+}
+
+void FOnlinePurchaseGooglePlay::OnBillingProgramModeChanged(EAndroidBillingProgram InBillingProgram, bool bInIsIapSetup)
+{
+	UE_LOG_ONLINE_PURCHASE(Log, TEXT("FOnlinePurchaseGooglePlay::OnBillingProgramModeChanged %d. IapSetup %d"), (int32)InBillingProgram, bInIsIapSetup ? 1 : 0);
+
+	// Reconnecting the billing client abandons any request that was in flight against the old one.
+	// Fail those requests now instead of leaving their callers waiting on a callback that will never arrive
+	if (bRequestedExternalPurchaseToken)
+	{
+		ExternalPurchaseTokenComplete.ExecuteIfBound(false, FString());
+		ExternalPurchaseTokenComplete.Unbind();
+		bRequestedExternalPurchaseToken = false;
+	}
+
+	if (bRequestedBillingChoiceInfo)
+	{
+		BillingChoiceInfoComplete.ExecuteIfBound(false, FString(), FString());
+		BillingChoiceInfoComplete.Unbind();
+		bRequestedBillingChoiceInfo = false;
+	}
+
+	// The same applies to the two requests that predate the billing program work. Neither is specific to a
+	// program, but both are served by the BillingClient that has just been thrown away, so their callbacks are
+	// gone too - and because each is guarded by its own "already in progress" check, a stuck flag does not just
+	// lose this request, it fails every later one for the rest of the process
+	if (bQueryingReceipts)
+	{
+		FOnlineError Result(false);
+		QueryReceiptsComplete.ExecuteIfBound(Result);
+		QueryReceiptsComplete.Unbind();
+		bQueryingReceipts = false;
+	}
+
+	if (bRequestedAlternativeBillingOnlyInformationDialog)
+	{
+		FOnlineError Result(EOnlineErrorResult::RequestFailure);
+		AlternativeBillingOnlyInformationDialogComplete.ExecuteIfBound(Result);
+		AlternativeBillingOnlyInformationDialogComplete.Unbind();
+		bRequestedAlternativeBillingOnlyInformationDialog = false;
+	}
+
+	// InProgressTransaction is deliberately left alone. Google Play owns the purchase once launchBillingFlow has
+	// been accepted, so a rebuild does not cancel it - completing it as failed here would report a failure for a
+	// purchase that may still be charged, and the receipt would then arrive with no transaction to match it
+	// against. The existing "Previous purchase finished without notification" reset in Checkout stays the
+	// recovery path. Reachability is also low: the only rebuild is the one time switch during
+	// InitAvailableStores, long before the store UI can start a checkout
+}
+
 void FOnlinePurchaseGooglePlay::OnTransactionCompleteResponse(EGooglePlayBillingResponseCode InResponseCode, const FGoogleTransactionData& InTransactionData)
 {
 	UE_LOG_ONLINE_PURCHASE(Log, TEXT("FOnlinePurchaseGooglePlay::OnTransactionCompleteResponse %s. Transaction: %s"), LexToString(InResponseCode), *InTransactionData.ToDebugString());
@@ -690,6 +914,58 @@ void JNICALL UE::Jni::FGooglePlayStoreHelper::NativeAlternativeBillingOnlyInform
 		{
 			TSharedPtr<FOnlinePurchaseGooglePlay> PurchaseInt = StaticCastSharedPtr<FOnlinePurchaseGooglePlay>(OnlineSubGP->GetPurchaseInterface());
 			PurchaseInt->OnAlternativeBillingOnlyInformationDialogComplete(EGPResponse);
+		});
+	}
+}
+
+void JNICALL UE::Jni::FGooglePlayStoreHelper::NativeExternalTransactionTokenComplete(JNIEnv* jenv, jobject /*Thiz*/, jint JavaResponseCode, jstring JavaExternalTransactionToken)
+{
+	EGooglePlayBillingResponseCode EGPResponse = (EGooglePlayBillingResponseCode)JavaResponseCode;
+	FString ExternalTransactionToken = FJavaHelper::FStringFromParam(jenv, JavaExternalTransactionToken);
+
+	UE_LOG_ONLINE_PURCHASE(Verbose, TEXT("NativeExternalTransactionTokenComplete received response code: %s\n"), LexToString(EGPResponse));
+
+	if (auto OnlineSubGP = static_cast<FOnlineSubsystemGooglePlay* const>(IOnlineSubsystem::Get(GOOGLEPLAY_SUBSYSTEM)))
+	{
+		OnlineSubGP->ExecuteNextTick([OnlineSubGP, EGPResponse, ExternalTransactionToken = MoveTemp(ExternalTransactionToken)]()
+		{
+			TSharedPtr<FOnlinePurchaseGooglePlay> PurchaseInt = StaticCastSharedPtr<FOnlinePurchaseGooglePlay>(OnlineSubGP->GetPurchaseInterface());
+			PurchaseInt->OnExternalTransactionTokenComplete(EGPResponse, ExternalTransactionToken);
+		});
+	}
+}
+
+void JNICALL UE::Jni::FGooglePlayStoreHelper::NativeBillingChoiceInfoComplete(JNIEnv* jenv, jobject /*Thiz*/, jint JavaResponseCode, jstring JavaImageUrl, jstring JavaLoyaltyInfo)
+{
+	EGooglePlayBillingResponseCode EGPResponse = (EGooglePlayBillingResponseCode)JavaResponseCode;
+	FString IconStripUrl = FJavaHelper::FStringFromParam(jenv, JavaImageUrl);
+	FString LoyaltyInfo = FJavaHelper::FStringFromParam(jenv, JavaLoyaltyInfo);
+
+	UE_LOG_ONLINE_PURCHASE(Verbose, TEXT("NativeBillingChoiceInfoComplete received response code: %s. IconStripUrl: %s\n"), LexToString(EGPResponse), *IconStripUrl);
+
+	if (auto OnlineSubGP = static_cast<FOnlineSubsystemGooglePlay* const>(IOnlineSubsystem::Get(GOOGLEPLAY_SUBSYSTEM)))
+	{
+		OnlineSubGP->ExecuteNextTick([OnlineSubGP, EGPResponse, IconStripUrl = MoveTemp(IconStripUrl), LoyaltyInfo = MoveTemp(LoyaltyInfo)]()
+		{
+			TSharedPtr<FOnlinePurchaseGooglePlay> PurchaseInt = StaticCastSharedPtr<FOnlinePurchaseGooglePlay>(OnlineSubGP->GetPurchaseInterface());
+			PurchaseInt->OnBillingChoiceInfoComplete(EGPResponse, IconStripUrl, LoyaltyInfo);
+		});
+	}
+}
+
+void JNICALL UE::Jni::FGooglePlayStoreHelper::NativeBillingProgramModeChanged(JNIEnv* jenv, jobject /*Thiz*/, jint JavaBillingProgramMode, jboolean JavaIsIapSetup)
+{
+	EAndroidBillingProgram BillingProgram = (EAndroidBillingProgram)JavaBillingProgramMode;
+	bool bIsIapSetup = (JavaIsIapSetup == JNI_TRUE);
+
+	UE_LOG_ONLINE_PURCHASE(Verbose, TEXT("NativeBillingProgramModeChanged received billing program: %d. IapSetup: %d\n"), (int32)BillingProgram, bIsIapSetup ? 1 : 0);
+
+	if (auto OnlineSubGP = static_cast<FOnlineSubsystemGooglePlay* const>(IOnlineSubsystem::Get(GOOGLEPLAY_SUBSYSTEM)))
+	{
+		OnlineSubGP->ExecuteNextTick([OnlineSubGP, BillingProgram, bIsIapSetup]()
+		{
+			TSharedPtr<FOnlinePurchaseGooglePlay> PurchaseInt = StaticCastSharedPtr<FOnlinePurchaseGooglePlay>(OnlineSubGP->GetPurchaseInterface());
+			PurchaseInt->OnBillingProgramModeChanged(BillingProgram, bIsIapSetup);
 		});
 	}
 }

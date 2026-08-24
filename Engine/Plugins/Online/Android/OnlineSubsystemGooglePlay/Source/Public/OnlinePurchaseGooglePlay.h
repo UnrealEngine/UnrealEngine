@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Android/AndroidPlatformMisc.h"
 #include "Interfaces/OnlinePurchaseInterface.h"
 #include "Misc/Optional.h"
 #include "Serialization/JsonSerializerMacros.h"
@@ -99,7 +100,10 @@ public:
 	virtual void QueryReceipts(const FUniqueNetId& UserId, bool bRestoreReceipts, const FOnQueryReceiptsComplete& Delegate) override;
 	virtual void GetReceipts(const FUniqueNetId& UserId, TArray<FPurchaseReceipt>& OutReceipts) const override;
 	virtual void FinalizeReceiptValidationInfo(const FUniqueNetId& UserId, FString& InReceiptValidationInfo, const FOnFinalizeReceiptValidationInfoComplete& Delegate) override;
-	
+	virtual void RequestExternalPurchaseToken(const FOnRequestExternalPurchaseTokenComplete& Delegate) const override;
+	virtual bool IsBillingChoiceScreenRequired() const override;
+	virtual void RequestBillingChoiceInfo(const FOnRequestBillingChoiceInfoComplete& Delegate) override;
+
 	// FOnlinePurchaseGooglePlay
 
 	/**
@@ -120,8 +124,24 @@ public:
 	/** Show the required Google Play system alternative billing informational dialog */
 	virtual void ShowAlternativeBillingInformationDialog(const FOnShowAlternativeBillingInformationDialogComplete& Delegate) override;
 
+	/**
+	 * Show the required Google Play system informational dialog for the active billing program.
+	 * The billing choice program requires the dialog to be tied to the token minted for the transaction,
+	 * the alternative billing only program ignores it
+	 */
+	virtual void ShowAlternativeBillingInformationDialog(const FString& ExternalPurchaseToken, const FOnShowAlternativeBillingInformationDialogComplete& Delegate) override;
+
 	/** Handle response from showing the Google Play alternative billing only information dialog **/
 	void OnAlternativeBillingOnlyInformationDialogComplete(EGooglePlayBillingResponseCode InResponseCode);
+
+	/** Handle Java side external transaction token request completed notification */
+	void OnExternalTransactionTokenComplete(EGooglePlayBillingResponseCode InResponseCode, const FString& InExternalTransactionToken);
+
+	/** Handle Java side billing choice info request completed notification */
+	void OnBillingChoiceInfoComplete(EGooglePlayBillingResponseCode InResponseCode, const FString& InIconStripUrl, const FString& InLoyaltyInfo);
+
+	/** Handle Java side billing program change notification. Fired on every billing client connection attempt */
+	void OnBillingProgramModeChanged(EAndroidBillingProgram InBillingProgram, bool bInIsIapSetup);
 
 	/** Handle Java side transaction completed notification */
 	void OnTransactionCompleteResponse(EGooglePlayBillingResponseCode InResponseCode, const FGoogleTransactionData& InTransactionData);
@@ -163,6 +183,28 @@ private:
 
 	/** Delegate to call when the system dialog is finished */
 	FOnShowAlternativeBillingInformationDialogComplete AlternativeBillingOnlyInformationDialogComplete;
+
+	/**
+	 * Is an external purchase token request already in flight.
+	 * Mutable because IOnlinePurchase::RequestExternalPurchaseToken is const
+	 */
+	mutable bool bRequestedExternalPurchaseToken = false;
+
+	/** Delegate to call when the external purchase token request is finished */
+	mutable FOnRequestExternalPurchaseTokenComplete ExternalPurchaseTokenComplete;
+
+	/** Is a billing choice info request already in flight */
+	bool bRequestedBillingChoiceInfo = false;
+
+	/** Delegate to call when the billing choice info request is finished */
+	FOnRequestBillingChoiceInfoComplete BillingChoiceInfoComplete;
+
+	/**
+	 * Billing program the Java side billing client is currently enrolled in. Read from Java on every call
+	 * rather than cached, because enrollment is driven from game code and the Java side is the only
+	 * place that knows whether a program switch has already been applied
+	 */
+	EAndroidBillingProgram GetActiveBillingProgram() const;
 
 	/** Keeps track of pending user transactions */
 	TSharedPtr<FOnlinePurchaseInProgressTransaction> InProgressTransaction;

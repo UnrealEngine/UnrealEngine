@@ -256,6 +256,12 @@ void FJavaWrapper::FindGooglePlayBillingMethods(JNIEnv* Env)
 	AndroidThunkJava_IapGetBillingCountryCode = FindMethod(Env, GoogleServicesClassID, "AndroidThunkJava_IapGetBillingCountryCode", "()Ljava/lang/String;", bIsStoreOptional);
 	AndroidThunkJava_IapGetIsAlternativeBillingOnlyAvailable = FindMethod(Env, GoogleServicesClassID, "AndroidThunkJava_IapGetIsAlternativeBillingOnlyAvailable", "()Z", bIsStoreOptional);
 	AndroidThunkJava_IapShowAlternativeBillingOnlyInformationDialog = FindMethod(Env, GoogleServicesClassID, "AndroidThunkJava_IapShowAlternativeBillingOnlyInformationDialog", "()Z", bIsStoreOptional);
+	AndroidThunkJava_IapSetBillingProgram = FindMethod(Env, GoogleServicesClassID, "AndroidThunkJava_IapSetBillingProgram", "(I)V", bIsStoreOptional);
+	AndroidThunkJava_IapGetBillingProgramMode = FindMethod(Env, GoogleServicesClassID, "AndroidThunkJava_IapGetBillingProgramMode", "()I", bIsStoreOptional);
+	AndroidThunkJava_IapGetIsBillingChoiceAvailable = FindMethod(Env, GoogleServicesClassID, "AndroidThunkJava_IapGetIsBillingChoiceAvailable", "()Z", bIsStoreOptional);
+	AndroidThunkJava_IapRequestExternalTransactionToken = FindMethod(Env, GoogleServicesClassID, "AndroidThunkJava_IapRequestExternalTransactionToken", "()Z", bIsStoreOptional);
+	AndroidThunkJava_IapRequestBillingChoiceInfo = FindMethod(Env, GoogleServicesClassID, "AndroidThunkJava_IapRequestBillingChoiceInfo", "(Ljava/lang/String;)Z", bIsStoreOptional);
+	AndroidThunkJava_IapShowBillingProgramInformationDialog = FindMethod(Env, GoogleServicesClassID, "AndroidThunkJava_IapShowBillingProgramInformationDialog", "(Ljava/lang/String;)Z", bIsStoreOptional);
 	AndroidThunkJava_IapRequestStoreReview = FindMethod(Env, GoogleServicesClassID, "AndroidThunkJava_IapRequestStoreReview", "()V", bIsStoreOptional);
 }
 
@@ -607,6 +613,12 @@ jmethodID FJavaWrapper::AndroidThunkJava_IapConsumePurchase;
 jmethodID FJavaWrapper::AndroidThunkJava_IapGetBillingCountryCode;
 jmethodID FJavaWrapper::AndroidThunkJava_IapGetIsAlternativeBillingOnlyAvailable;
 jmethodID FJavaWrapper::AndroidThunkJava_IapShowAlternativeBillingOnlyInformationDialog;
+jmethodID FJavaWrapper::AndroidThunkJava_IapSetBillingProgram;
+jmethodID FJavaWrapper::AndroidThunkJava_IapGetBillingProgramMode;
+jmethodID FJavaWrapper::AndroidThunkJava_IapGetIsBillingChoiceAvailable;
+jmethodID FJavaWrapper::AndroidThunkJava_IapRequestExternalTransactionToken;
+jmethodID FJavaWrapper::AndroidThunkJava_IapRequestBillingChoiceInfo;
+jmethodID FJavaWrapper::AndroidThunkJava_IapShowBillingProgramInformationDialog;
 jmethodID FJavaWrapper::AndroidThunkJava_IapRequestStoreReview;
 
 jmethodID FJavaWrapper::AndroidThunkJava_UseSurfaceViewWorkaround;
@@ -1919,6 +1931,83 @@ bool AndroidThunkJava_IapShowAlternativeBillingOnlyInformationDialog()
 		CHECK_JNI_METHOD(FJavaWrapper::AndroidThunkJava_IapShowAlternativeBillingOnlyInformationDialog)
 
 		Result = FJavaWrapper::CallBooleanMethod(Env, FJavaWrapper::GameActivityThis, FJavaWrapper::AndroidThunkJava_IapShowAlternativeBillingOnlyInformationDialog);
+	}
+
+	return Result;
+}
+
+void AndroidThunkJava_IapSetBillingProgram(int32 BillingProgramMode)
+{
+	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
+	{
+		CHECK_JNI_METHOD(FJavaWrapper::AndroidThunkJava_IapSetBillingProgram)
+
+		FJavaWrapper::CallVoidMethod(Env, FJavaWrapper::GameActivityThis, FJavaWrapper::AndroidThunkJava_IapSetBillingProgram, (jint)BillingProgramMode);
+	}
+}
+
+int32 AndroidThunkJava_IapGetBillingProgramMode()
+{
+	int32 Result = 0;
+	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
+	{
+		CHECK_JNI_METHOD(FJavaWrapper::AndroidThunkJava_IapGetBillingProgramMode)
+
+		Result = FJavaWrapper::CallIntMethod(Env, FJavaWrapper::GameActivityThis, FJavaWrapper::AndroidThunkJava_IapGetBillingProgramMode);
+	}
+
+	return Result;
+}
+
+bool AndroidThunkJava_IapGetIsBillingChoiceAvailable()
+{
+	bool Result = false;
+	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
+	{
+		CHECK_JNI_METHOD(FJavaWrapper::AndroidThunkJava_IapGetIsBillingChoiceAvailable)
+
+		Result = FJavaWrapper::CallBooleanMethod(Env, FJavaWrapper::GameActivityThis, FJavaWrapper::AndroidThunkJava_IapGetIsBillingChoiceAvailable);
+	}
+
+	return Result;
+}
+
+bool AndroidThunkJava_IapRequestExternalTransactionToken()
+{
+	bool Result = false;
+	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
+	{
+		CHECK_JNI_METHOD(FJavaWrapper::AndroidThunkJava_IapRequestExternalTransactionToken)
+
+		Result = FJavaWrapper::CallBooleanMethod(Env, FJavaWrapper::GameActivityThis, FJavaWrapper::AndroidThunkJava_IapRequestExternalTransactionToken);
+	}
+
+	return Result;
+}
+
+bool AndroidThunkJava_IapRequestBillingChoiceInfo(const FString& LanguageTag)
+{
+	bool Result = false;
+	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
+	{
+		CHECK_JNI_METHOD(FJavaWrapper::AndroidThunkJava_IapRequestBillingChoiceInfo)
+
+		auto JavaLanguageTag = FJavaHelper::ToJavaString(Env, LanguageTag);
+		Result = FJavaWrapper::CallBooleanMethod(Env, FJavaWrapper::GameActivityThis, FJavaWrapper::AndroidThunkJava_IapRequestBillingChoiceInfo, *JavaLanguageTag);
+	}
+
+	return Result;
+}
+
+bool AndroidThunkJava_IapShowBillingProgramInformationDialog(const FString& ExternalTransactionToken)
+{
+	bool Result = false;
+	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
+	{
+		CHECK_JNI_METHOD(FJavaWrapper::AndroidThunkJava_IapShowBillingProgramInformationDialog)
+
+		auto JavaToken = FJavaHelper::ToJavaString(Env, ExternalTransactionToken);
+		Result = FJavaWrapper::CallBooleanMethod(Env, FJavaWrapper::GameActivityThis, FJavaWrapper::AndroidThunkJava_IapShowBillingProgramInformationDialog, *JavaToken);
 	}
 
 	return Result;

@@ -36,6 +36,21 @@ enum class EAndroidAudioFocusChange
 };
 
 /**
+ * Which Google Play billing program the store client is currently enrolled in.
+ * The values must stay in sync with the BILLING_PROGRAM_MODE_* constants in
+ * Engine/Build/Android/Java/src/com/epicgames/unreal/StoreHelper.java
+ */
+enum class EAndroidBillingProgram : uint8
+{
+	/** Google Play Billing only, no alternative billing of any kind */
+	GpbOnly = 0,
+	/** Alternative billing only, developer reports transactions back to Google (US) */
+	AltBillingReporting = 1,
+	/** Billing choice program, user picks between Google Play Billing and developer billing (EEA/UK) */
+	BillingChoice = 2
+};
+
+/**
  * Android implementation of the misc OS functions
  */
 struct FAndroidMisc : public FGenericPlatformMisc
@@ -74,6 +89,10 @@ struct FAndroidMisc : public FGenericPlatformMisc
 
 	static CORE_API FString GetBillingConfigCountryCode();
 	static CORE_API bool GetIsAlternativeBillingOnlyAvailable();
+	static CORE_API bool GetIsBillingChoiceAvailable();
+	/** Enrolls the store client in the given billing program. Reconnects the billing client if the program actually changes */
+	static CORE_API void SetBillingProgram(EAndroidBillingProgram BillingProgram);
+	static CORE_API EAndroidBillingProgram GetBillingProgram();
 	static CORE_API void RequestStoreReview();
 
 public:

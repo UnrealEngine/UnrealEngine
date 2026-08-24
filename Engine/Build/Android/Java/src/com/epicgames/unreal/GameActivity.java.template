@@ -6699,6 +6699,77 @@ Trace.endSection();
 		return false;
 	}
 
+	public void AndroidThunkJava_IapSetBillingProgram(int BillingProgramMode)
+	{
+		Log.debug("[JAVA] - AndroidThunkJava_IapSetBillingProgram " + BillingProgramMode);
+		if (IapStoreHelper != null)
+		{
+			IapStoreHelper.SetBillingProgram(BillingProgramMode);
+			return;
+		}
+
+		Log.debug("[JAVA] - Store Helper is invalid");
+	}
+
+	public int AndroidThunkJava_IapGetBillingProgramMode()
+	{
+		if (IapStoreHelper != null)
+		{
+			return IapStoreHelper.GetBillingProgramMode();
+		}
+
+		Log.debug("[JAVA] - Store Helper is invalid");
+		return StoreHelper.BILLING_PROGRAM_MODE_GPB_ONLY;
+	}
+
+	public boolean AndroidThunkJava_IapGetIsBillingChoiceAvailable()
+	{
+		Log.debug("[JAVA] - AndroidThunkJava_IapGetIsBillingChoiceAvailable");
+		if (IapStoreHelper != null)
+		{
+			return IapStoreHelper.GetIsBillingChoiceAvailable();
+		}
+
+		Log.debug("[JAVA] - Store Helper is invalid");
+		return false;
+	}
+
+	public boolean AndroidThunkJava_IapRequestExternalTransactionToken()
+	{
+		Log.debug("[JAVA] - AndroidThunkJava_IapRequestExternalTransactionToken");
+		if (IapStoreHelper != null)
+		{
+			return IapStoreHelper.RequestExternalTransactionToken();
+		}
+
+		Log.debug("[JAVA] - Store Helper is invalid");
+		return false;
+	}
+
+	public boolean AndroidThunkJava_IapRequestBillingChoiceInfo(String LanguageTag)
+	{
+		Log.debug("[JAVA] - AndroidThunkJava_IapRequestBillingChoiceInfo");
+		if (IapStoreHelper != null)
+		{
+			return IapStoreHelper.RequestBillingChoiceInfo(LanguageTag);
+		}
+
+		Log.debug("[JAVA] - Store Helper is invalid");
+		return false;
+	}
+
+	public boolean AndroidThunkJava_IapShowBillingProgramInformationDialog(String ExternalTransactionToken)
+	{
+		Log.debug("[JAVA] - AndroidThunkJava_IapShowBillingProgramInformationDialog");
+		if (IapStoreHelper != null)
+		{
+			return IapStoreHelper.ShowBillingProgramInformationDialog(ExternalTransactionToken);
+		}
+
+		Log.debug("[JAVA] - Store Helper is invalid");
+		return false;
+	}
+
 	@Override
 	protected void onActivityResult(int requestCode, int resultCode, Intent data)
 	{

@@ -5,8 +5,9 @@
 #include "Interfaces/OnlineEntitlementsInterface.h"
 #include "Interfaces/OnlineStoreInterfaceV2.h"
 #include "Serialization/JsonSerializerMacros.h"
-
-struct FOnlineError;
+// Was a forward declaration until a default implementation below needed to construct one. Cheap to
+// include: OnlineError.h pulls in nothing but Internationalization, which this header already has
+#include "OnlineError.h"
 
 #define PURCHASE_REDEMPTION_CODE_USED "errors.com.epicgames.coderedemption.code_used"
 #define PURCHASE_REDEMPTION_CODE_NOT_FOUND "errors.com.epicgames.coderedemption.code_not_found"
@@ -257,6 +258,13 @@ typedef FOnUnexpectedPurchaseReceipt::FDelegate FOnUnexpectedPurchaseReceiptDele
 */
 DECLARE_DELEGATE_TwoParams(FOnRequestExternalPurchaseTokenComplete, bool /*bWasSuccessful*/, FString /*Output*/);
 
+/**
+* If the underlying store runs a billing choice program, delegate which is executed when the
+* store supplied assets required to render the choice screen have been retrieved.
+* The payload must never be cached, it is only valid for the screen currently being rendered.
+*/
+DECLARE_DELEGATE_ThreeParams(FOnRequestBillingChoiceInfoComplete, bool /*bWasSuccessful*/, FString /*IconStripUrl*/, FString /*LoyaltyInfo*/);
+
 
 /**
  * IOnlinePurchase - Interface for IAP (In App Purchases) services
@@ -358,20 +366,50 @@ public:
 	virtual void FinalizeReceiptValidationInfo(const FUniqueNetId& UserId, FString& InReceiptValidationInfo, const FOnFinalizeReceiptValidationInfoComplete& Delegate) = 0;
 
 	/**
-	 * If the underlying IAP service requires an informational dialog to be shown, show it and trigger 
+	 * If the underlying IAP service requires an informational dialog to be shown, show it and trigger
 	 * the delegate on completion with the status
+	 *
+	 * The default reports success without showing anything, because a store that does not override this
+	 * has no dialog to show and the caller should go on to the purchase. It has to report something: the
+	 * delegate is how the purchase resumes, so an empty body would strand the checkout that is waiting on it
+	 *
 	 * @param Delegate completion callback (guaranteed to be called)
 	 */
-	virtual void ShowAlternativeBillingInformationDialog(const FOnShowAlternativeBillingInformationDialogComplete& Delegate) {}
+	virtual void ShowAlternativeBillingInformationDialog(const FOnShowAlternativeBillingInformationDialogComplete& Delegate) { Delegate.ExecuteIfBound(FOnlineError(true)); }
 
-	
+	/**
+	 * Variant of ShowAlternativeBillingInformationDialog for stores whose informational dialog has to be
+	 * associated with the transaction it is being shown for. Stores that do not need the association
+	 * fall back to the token-less version, which is also where the completion guarantee comes from
+	 *
+	 * @param ExternalPurchaseToken token previously obtained from RequestExternalPurchaseToken
+	 * @param Delegate completion callback (guaranteed to be called)
+	 */
+	virtual void ShowAlternativeBillingInformationDialog(const FString& ExternalPurchaseToken, const FOnShowAlternativeBillingInformationDialogComplete& Delegate) { ShowAlternativeBillingInformationDialog(Delegate); }
+
+
 	/**
 	* If the underlying IAP service supports external purchase tokens, request external purchase token
 	*
 	* @param Delegate completion callback
 	*/
 	virtual void RequestExternalPurchaseToken(const FOnRequestExternalPurchaseTokenComplete& Delegate) const { Delegate.ExecuteIfBound(false, ""); }
-	
+
+	/**
+	* Whether the underlying IAP service currently requires the developer rendered billing choice screen.
+	* When true the choice screen has to show the store supplied assets provided by RequestBillingChoiceInfo.
+	*/
+	virtual bool IsBillingChoiceScreenRequired() const { return false; }
+
+	/**
+	* If the underlying IAP service runs a billing choice program, request the store supplied assets
+	* needed to render the choice screen. The result must be requested every time the screen is rendered
+	* and must never be cached
+	*
+	* @param Delegate completion callback
+	*/
+	virtual void RequestBillingChoiceInfo(const FOnRequestBillingChoiceInfoComplete& Delegate) { Delegate.ExecuteIfBound(false, FString(), FString()); }
+
 	/**
 	 * Delegate fired when the local system tells us of a new completed purchase we may not have initiated in-game.
 	 * Use this to know about new pending receipts in instances the local client did not start a purchase,

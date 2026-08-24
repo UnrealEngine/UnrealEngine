@@ -20,6 +20,9 @@ namespace UE::Jni
 		static void JNICALL NativeConsumeComplete(JNIEnv* env, jobject thiz, jint JavaResponseCode, jstring JavaPurchaseToken);
 		static void JNICALL NativeAcknowledgeComplete(JNIEnv* env, jobject thiz, jint JavaResponseCode, jstring JavaPurchaseToken);
 		static void JNICALL NativeAlternativeBillingOnlyInformationDialogComplete(JNIEnv* env, jobject thiz, jint JavaResponseCode);
+		static void JNICALL NativeExternalTransactionTokenComplete(JNIEnv* env, jobject thiz, jint JavaResponseCode, jstring JavaExternalTransactionToken);
+		static void JNICALL NativeBillingChoiceInfoComplete(JNIEnv* env, jobject thiz, jint JavaResponseCode, jstring JavaImageUrl, jstring JavaLoyaltyInfo);
+		static void JNICALL NativeBillingProgramModeChanged(JNIEnv* env, jobject thiz, jint JavaBillingProgramMode, jboolean JavaIsIapSetup);
 
 		static constexpr FNativeMethod NativeMethods[]
 		{
@@ -28,7 +31,10 @@ namespace UE::Jni
 			UE_JNI_NATIVE_METHOD(NativePurchaseComplete),
 			UE_JNI_NATIVE_METHOD(NativeConsumeComplete),
 			UE_JNI_NATIVE_METHOD(NativeAcknowledgeComplete),
-			UE_JNI_NATIVE_METHOD(NativeAlternativeBillingOnlyInformationDialogComplete)
+			UE_JNI_NATIVE_METHOD(NativeAlternativeBillingOnlyInformationDialogComplete),
+			UE_JNI_NATIVE_METHOD(NativeExternalTransactionTokenComplete),
+			UE_JNI_NATIVE_METHOD(NativeBillingChoiceInfoComplete),
+			UE_JNI_NATIVE_METHOD(NativeBillingProgramModeChanged)
 		};
 	};
 	

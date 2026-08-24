@@ -17,8 +17,22 @@ import com.android.billingclient.api.AcknowledgePurchaseParams;
 import com.android.billingclient.api.AcknowledgePurchaseResponseListener;
 import com.android.billingclient.api.AlternativeBillingOnlyAvailabilityListener;
 import com.android.billingclient.api.AlternativeBillingOnlyInformationDialogListener;
+import com.android.billingclient.api.AlternativeBillingOnlyReportingDetails;
+import com.android.billingclient.api.AlternativeBillingOnlyReportingDetailsListener;
+import com.android.billingclient.api.BillingChoiceInfo;
+import com.android.billingclient.api.BillingChoiceInfoResponseListener;
+import com.android.billingclient.api.BillingProgramAvailabilityDetails;
+import com.android.billingclient.api.BillingProgramAvailabilityDetails.BillingChoiceAvailabilityDetails;
+import com.android.billingclient.api.BillingProgramAvailabilityListener;
+import com.android.billingclient.api.BillingProgramInformationDialogListener;
+import com.android.billingclient.api.BillingProgramInformationDialogParams;
+import com.android.billingclient.api.BillingProgramReportingDetails;
+import com.android.billingclient.api.BillingProgramReportingDetailsListener;
+import com.android.billingclient.api.BillingProgramReportingDetailsParams;
 import com.android.billingclient.api.ConsumeParams;
 import com.android.billingclient.api.ConsumeResponseListener;
+import com.android.billingclient.api.EnableBillingProgramParams;
+import com.android.billingclient.api.GetBillingChoiceInfoParams;
 import com.android.billingclient.api.GetBillingConfigParams;
 import com.android.billingclient.api.PendingPurchasesParams;
 import com.android.billingclient.api.ProductDetails;
@@ -40,6 +54,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -56,20 +71,39 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 	// long and opaque; the prefix is sufficient to correlate query and purchase log lines.
 	private static final int OFFER_TOKEN_LOG_PREVIEW_LEN = 8;
 
-	// Our IAB helper interface provided by google.
-	private final BillingClient Client;
-	
+	// BILLING_PROGRAM_MODE_* are inherited from StoreHelper rather than redeclared here - a second copy
+	// would hide the interface's and would have to be kept in step with both it and the C++ enum.
+
+	// Every field below is volatile because it is written on one thread and read on another with no lock
+	// in between. Billing library callbacks do not come back on a predictable thread (see the comment on
+	// onProductDetailsResponse), the client rebuild in SetBillingProgram runs on the Activity UI thread, and
+	// the getters at the bottom of this section are called synchronously from the UE game thread over JNI.
+	// None of these types can tear, so the hazard is purely stale reads: without volatile the JIT is free to
+	// keep a value in a register and never observe the callback's write at all, which would strand the
+	// getters on their initial values for the lifetime of the process.
+
+	// Our IAB helper interface provided by google. Replaced wholesale when the billing program mode
+	// changes, because the program is a BillingClient construction-time decision.
+	private volatile BillingClient Client;
+
 	// The IAP Billing config.
-	private BillingConfig ClientBillingConfig;
+	private volatile BillingConfig ClientBillingConfig;
 
 	// Flag that determines whether the store is ready to use.
-	private boolean bIsIapSetup = false;
+	private volatile boolean bIsIapSetup = false;
+
+	// Billing program the current Client was constructed with.
+	private volatile int BillingProgramMode = BILLING_PROGRAM_MODE_GPB_ONLY;
 
 	// Flag of if alternative billing only was set up
-	private boolean bIsAlternativeBillingOnlyActive = false;
+	private volatile boolean bIsAlternativeBillingOnlyActive = false;
 
 	// Cached result of isAlternativeBillingOnlyAvailableAsync
-	private boolean bIsAlternativeBillingOnlyAvailable = false;
+	private volatile boolean bIsAlternativeBillingOnlyAvailable = false;
+
+	// Cached result of isBillingProgramAvailableAsync for BILLING_CHOICE. Only meaningful when
+	// BillingProgramMode == BILLING_PROGRAM_MODE_BILLING_CHOICE.
+	private volatile boolean bIsBillingChoiceAvailable = false;
 
 	// Output device for log messages.
 	private final Logger Log;
@@ -84,6 +118,28 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 
 		MainActivity = InGameActivity;
 
+		// Boot-time mode preserves legacy behaviour exactly: EnableAlternativeBillingOnly in
+		// [OnlineSubsystemGooglePlay.Store] selects the US alternative-billing reporting program.
+		// Regions that need the Billing Choice program are switched over later via SetBillingProgram,
+		// once the hotfixable region list and the device billing country are both known.
+		CreateAndConnectBillingClient(InEnableAlternativeBillingOnly
+			? BILLING_PROGRAM_MODE_ALT_BILLING_REPORTING
+			: BILLING_PROGRAM_MODE_GPB_ONLY);
+	}
+
+	/**
+	 * Build a BillingClient for the requested billing program and start its connection.
+	 * The program has to be chosen at construction time, so switching programs means a whole new client.
+	 */
+	private void CreateAndConnectBillingClient(final int InBillingProgramMode)
+	{
+		BillingProgramMode = InBillingProgramMode;
+		bIsAlternativeBillingOnlyActive = (InBillingProgramMode == BILLING_PROGRAM_MODE_ALT_BILLING_REPORTING);
+		bIsAlternativeBillingOnlyAvailable = false;
+		bIsBillingChoiceAvailable = false;
+
+		Log.debug("[GooglePlayStoreHelper] - CreateAndConnectBillingClient mode " + InBillingProgramMode);
+
 		PendingPurchasesParams PendingPurchases = PendingPurchasesParams.newBuilder()
 			.enableOneTimeProducts()
 			.build();
@@ -92,30 +148,64 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 			.setListener(this)
 			.enablePendingPurchases(PendingPurchases)
 			.enableAutoServiceReconnection();
-		
-		if (InEnableAlternativeBillingOnly)
+
+		if (InBillingProgramMode == BILLING_PROGRAM_MODE_ALT_BILLING_REPORTING)
 		{
-			bIsAlternativeBillingOnlyActive = true;
 			BillingClientBuilder.enableAlternativeBillingOnly();
 		}
-		
-		Client = BillingClientBuilder
+		else if (InBillingProgramMode == BILLING_PROGRAM_MODE_BILLING_CHOICE)
+		{
+			// Scenario 1B: developer-rendered choice screen with in-app developer billing, so no
+			// DeveloperProvidedBillingListener is registered - Google never drives our purchase flow.
+			BillingClientBuilder.enableBillingProgram(EnableBillingProgramParams.newBuilder()
+				.setBillingProgram(BillingClient.BillingProgram.BILLING_CHOICE)
+				.build());
+		}
+
+		// Captured by the listener below so every callback can tell whether it belongs to the client that is
+		// still live. Without that check a callback from a superseded client - a late onBillingSetupFinished
+		// from an auto reconnect, or an onBillingServiceDisconnected raised by endConnection - would write
+		// this generation's state: clearing bIsIapSetup on a healthy client and disabling purchases for the
+		// rest of the session, or setting it on a client that has not connected yet. Callbacks also have to
+		// go through NewClient rather than the Client field for the same reason
+		final BillingClient NewClient = BillingClientBuilder
 			.build();
 
-		Client.startConnection(new BillingClientStateListener() {
+		Client = NewClient;
+
+		NewClient.startConnection(new BillingClientStateListener() {
 			@Override
 			public void onBillingSetupFinished(@NonNull BillingResult billingResult)
 			{
+				if (NewClient != Client)
+				{
+					Log.debug("[GooglePlayStoreHelper] - onBillingSetupFinished from a superseded BillingClient, ignoring");
+					return;
+				}
+
 				if (billingResult.getResponseCode() == BillingClient.BillingResponseCode.OK)
 				{
 					bIsIapSetup = true;
 					Log.debug("[GooglePlayStoreHelper] - In-app billing supported for " + MainActivity.getPackageName());
 
-					Client.getBillingConfigAsync(GetBillingConfigParams.newBuilder().build(), new BillingConfigResponseListener()
+					// The three requests issued from here need the same superseded-client guard the connection
+					// listener has, and for longer: they are still in flight when SetBillingProgram tears this
+					// client down, and CreateAndConnectBillingClient has already reset the fields they write for
+					// the incoming mode. Without the guard a late reply from this client writes its answer over
+					// the new client's freshly cleared state, and nothing ever corrects it - the new client only
+					// issues the query for its own program, so the other flag keeps the dead client's value for
+					// the rest of the process
+					NewClient.getBillingConfigAsync(GetBillingConfigParams.newBuilder().build(), new BillingConfigResponseListener()
 					{
 						@Override
 						public void onBillingConfigResponse(BillingResult billingResult, BillingConfig billingConfig)
 						{
+							if (NewClient != Client)
+							{
+								Log.debug("[GooglePlayStoreHelper] - onBillingConfigResponse from a superseded BillingClient, ignoring");
+								return;
+							}
+
 							if (billingResult.getResponseCode() == BillingClient.BillingResponseCode.OK && billingConfig != null)
 							{
 								Log.debug("[GooglePlayStoreHelper] - Billing Config is now valid");
@@ -124,15 +214,49 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 						}
 					});
 
-					if (bIsAlternativeBillingOnlyActive)
+					// InBillingProgramMode rather than the fields: they describe whichever client is current,
+					// and this callback has already established that that is us
+					if (InBillingProgramMode == BILLING_PROGRAM_MODE_ALT_BILLING_REPORTING)
 					{
-						Client.isAlternativeBillingOnlyAvailableAsync(new AlternativeBillingOnlyAvailabilityListener() {
+						NewClient.isAlternativeBillingOnlyAvailableAsync(new AlternativeBillingOnlyAvailabilityListener() {
 							@Override
 							public void onAlternativeBillingOnlyAvailabilityResponse(
-								BillingResult billingResult) 
+								BillingResult billingResult)
 								{
+									if (NewClient != Client)
+									{
+										Log.debug("[GooglePlayStoreHelper] - onAlternativeBillingOnlyAvailabilityResponse from a superseded BillingClient, ignoring");
+										return;
+									}
+
 									bIsAlternativeBillingOnlyAvailable = billingResult.getResponseCode() == BillingClient.BillingResponseCode.OK;
 									Log.debug("[GooglePlayStoreHelper] - bIsAlternativeBillingOnlyAvailable: " + bIsAlternativeBillingOnlyAvailable + " error " + TranslateBillingResult(billingResult));
+								}
+						});
+					}
+					else if (InBillingProgramMode == BILLING_PROGRAM_MODE_BILLING_CHOICE)
+					{
+						NewClient.isBillingProgramAvailableAsync(BillingClient.BillingProgram.BILLING_CHOICE, new BillingProgramAvailabilityListener() {
+							@Override
+							public void onBillingProgramAvailabilityResponse(
+								BillingResult billingResult, @Nullable BillingProgramAvailabilityDetails billingProgramAvailabilityDetails)
+								{
+									if (NewClient != Client)
+									{
+										Log.debug("[GooglePlayStoreHelper] - onBillingProgramAvailabilityResponse from a superseded BillingClient, ignoring");
+										return;
+									}
+
+									// We only support the developer-rendered choice screen. If Google says this
+									// user gets a Play-rendered screen instead, treat Billing Choice as unavailable
+									// so the caller falls back rather than rendering a non-compliant screen.
+									bIsBillingChoiceAvailable =
+										billingResult.getResponseCode() == BillingClient.BillingResponseCode.OK
+										&& billingProgramAvailabilityDetails != null
+										&& billingProgramAvailabilityDetails.getBillingChoiceAvailabilityDetails() != null
+										&& billingProgramAvailabilityDetails.getBillingChoiceAvailabilityDetails().getChoiceScreenType()
+											== BillingChoiceAvailabilityDetails.ChoiceScreenType.DEVELOPER_RENDERED;
+									Log.debug("[GooglePlayStoreHelper] - bIsBillingChoiceAvailable: " + bIsBillingChoiceAvailable + " error " + TranslateBillingResult(billingResult));
 								}
 						});
 					}
@@ -141,17 +265,93 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 				{
 					Log.debug("[GooglePlayStoreHelper] - In-app billing NOT supported for " + MainActivity.getPackageName() + " error " + TranslateBillingResult(billingResult));
 				}
+
+				// Deliberately fired here rather than from the callbacks above, and it means only "this client
+				// is now the live one". The three requests just issued are still in flight, so at this point
+				// GetBillingCountryCode can still return "" and both availability flags can still be false.
+				// Native side uses this to abandon requests left over from the previous client, nothing more;
+				// anything that needs the config or the availability flags has to tolerate not having them yet
+				NativeBillingProgramModeChanged(InBillingProgramMode, bIsIapSetup);
 			}
 
 			@Override
 			public void onBillingServiceDisconnected() {
+				if (NewClient != Client)
+				{
+					// endConnection on a client we have already replaced can land here. Clearing bIsIapSetup
+					// would disable purchases on the healthy client that took its place
+					Log.debug("[GooglePlayStoreHelper] - onBillingServiceDisconnected from a superseded BillingClient, ignoring");
+					return;
+				}
+
 				// Try to restart the connection on the next request to
 				// Google Play by calling the startConnection() method.
 				bIsIapSetup = false;
 			}
 		});
 	}
-	
+
+	/**
+	 * Switch to a different billing program, rebuilding the BillingClient if the program actually changed.
+	 * Called once the device billing country has been matched against the hotfixable region lists, so the
+	 * common case (mode already correct, e.g. US on alternative billing) costs nothing.
+	 */
+	@Override
+	public void SetBillingProgram(final int InBillingProgramMode)
+	{
+		if (InBillingProgramMode == BillingProgramMode)
+		{
+			// No NativeBillingProgramModeChanged here on purpose. The native handler exists only to abandon
+			// requests stranded by a client rebuild, and no rebuild happens on this path, so notifying would
+			// cancel a healthy in flight request instead. This path is not rare either - the caller re-runs on
+			// every hotfix pass, so an EEA/UK player already in billing choice would lose the token request
+			// for a checkout in progress
+			Log.debug("[GooglePlayStoreHelper] - SetBillingProgram: already in mode " + InBillingProgramMode + ", no rebuild needed");
+			return;
+		}
+
+		Log.debug("[GooglePlayStoreHelper] - SetBillingProgram: " + BillingProgramMode + " -> " + InBillingProgramMode + ", rebuilding BillingClient");
+
+		MainActivity.runOnUiThread(new Runnable()
+		{
+			@Override
+			public void run()
+			{
+				// Re-checked here and not only above, because the check above runs on the JNI caller thread
+				// while the write happens on this one. Two callers asking for the same mode before either
+				// runnable ran would both have seen the stale value and both queued a rebuild, and the second
+				// would tear down the healthy client the first just built - firing another
+				// NativeBillingProgramModeChanged, which is exactly what cancels an in flight token request
+				if (InBillingProgramMode == BillingProgramMode)
+				{
+					Log.debug("[GooglePlayStoreHelper] - SetBillingProgram: mode " + InBillingProgramMode + " already applied by an earlier request, skipping rebuild");
+					return;
+				}
+
+				bIsIapSetup = false;
+				if (Client != null)
+				{
+					Client.endConnection();
+				}
+				CreateAndConnectBillingClient(InBillingProgramMode);
+			}
+		});
+	}
+
+	@Override
+	public int GetBillingProgramMode()
+	{
+		return BillingProgramMode;
+	}
+
+	@Override
+	public boolean GetIsBillingChoiceAvailable()
+	{
+		Log.debug("[GooglePlayStoreHelper] - GetIsBillingChoiceAvailable");
+
+		return bIsBillingChoiceAvailable;
+	}
+
 	@Override
 	public String GetBillingCountryCode()
 	{
@@ -197,6 +397,191 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 
 		Log.debug("[GooglePlayStoreHelper] - showAlternativeBillingOnlyInformationDialog return " + TranslateBillingResult(billingResult));
 		return billingResult.getResponseCode() == BillingClient.BillingResponseCode.OK;
+	}
+
+	/**
+	 * Describes what a reporting details response actually carried, for logging. Worth distinguishing because a
+	 * BillingResult of OK with no usable token still fails checkout downstream, and the response code on its own
+	 * cannot tell those apart. Deliberately never includes the token itself - external transaction tokens are
+	 * live credentials and must not reach logcat.
+	 */
+	private static String DescribeExternalTransactionToken(boolean bHasReportingDetails, String Token)
+	{
+		if (!bHasReportingDetails)
+		{
+			return "no reportingDetails";
+		}
+		if (Token == null)
+		{
+			return "null token";
+		}
+		if (Token.isEmpty())
+		{
+			return "empty token";
+		}
+		return "token present";
+	}
+
+	/**
+	 * Mint a fresh external transaction token for the active billing program and hand it back through
+	 * NativeExternalTransactionTokenComplete. Tokens are per-transaction and must never be cached or
+	 * reused - Epic's backend reports each one to Google within 24h of the transaction.
+	 */
+	@Override
+	public boolean RequestExternalTransactionToken()
+	{
+		Log.debug("[GooglePlayStoreHelper] - RequestExternalTransactionToken mode " + BillingProgramMode);
+
+		if (BillingProgramMode == BILLING_PROGRAM_MODE_ALT_BILLING_REPORTING)
+		{
+			Client.createAlternativeBillingOnlyReportingDetailsAsync(new AlternativeBillingOnlyReportingDetailsListener()
+			{
+				@Override
+				public void onAlternativeBillingOnlyTokenResponse(
+					BillingResult billingResult, @Nullable AlternativeBillingOnlyReportingDetails reportingDetails)
+					{
+						String Token = (reportingDetails != null) ? reportingDetails.getExternalTransactionToken() : "";
+						Log.debug("[GooglePlayStoreHelper] - onAlternativeBillingOnlyTokenResponse " + TranslateBillingResult(billingResult)
+							+ ", " + DescribeExternalTransactionToken(reportingDetails != null, Token));
+						NativeExternalTransactionTokenComplete(billingResult.getResponseCode(), Token != null ? Token : "");
+					}
+			});
+			return true;
+		}
+
+		if (BillingProgramMode == BILLING_PROGRAM_MODE_BILLING_CHOICE)
+		{
+			BillingProgramReportingDetailsParams Params = BillingProgramReportingDetailsParams.newBuilder()
+				.setBillingProgram(BillingClient.BillingProgram.BILLING_CHOICE)
+				.setDeveloperBillingType(BillingProgramReportingDetailsParams.DeveloperBillingType.IN_APP)
+				.build();
+
+			Client.createBillingProgramReportingDetailsAsync(Params, new BillingProgramReportingDetailsListener()
+			{
+				@Override
+				public void onCreateBillingProgramReportingDetailsResponse(
+					BillingResult billingResult, @Nullable BillingProgramReportingDetails reportingDetails)
+					{
+						String Token = (reportingDetails != null) ? reportingDetails.getExternalTransactionToken() : "";
+						Log.debug("[GooglePlayStoreHelper] - onCreateBillingProgramReportingDetailsResponse " + TranslateBillingResult(billingResult)
+							+ ", " + DescribeExternalTransactionToken(reportingDetails != null, Token));
+						NativeExternalTransactionTokenComplete(billingResult.getResponseCode(), Token != null ? Token : "");
+					}
+			});
+			return true;
+		}
+
+		Log.debug("[GooglePlayStoreHelper] - RequestExternalTransactionToken called with no billing program active");
+		return false;
+	}
+
+	/**
+	 * Fetch the Play Billing Choice icon strip and loyalty (Play Points) copy that the developer-rendered
+	 * choice screen is required to display. Google requires this be fetched fresh for every render, so the
+	 * result is handed straight back through NativeBillingChoiceInfoComplete and never cached here.
+	 *
+	 * LanguageTag is an IETF BCP 47 tag ("de-DE", "ja") naming the language the game is *displaying*, which
+	 * is not necessarily the device language. Play localizes the loyalty copy server-side; left unset it
+	 * falls back to the device/Play locale, which would put a German loyalty line in a Japanese screen. An
+	 * empty tag means "no opinion" and keeps that device fallback.
+	 */
+	@Override
+	public boolean RequestBillingChoiceInfo(String LanguageTag)
+	{
+		Log.debug("[GooglePlayStoreHelper] - RequestBillingChoiceInfo languageTag=" + LanguageTag);
+
+		if (BillingProgramMode != BILLING_PROGRAM_MODE_BILLING_CHOICE)
+		{
+			Log.debug("[GooglePlayStoreHelper] - RequestBillingChoiceInfo called while Billing Choice is not the active program");
+			return false;
+		}
+
+		GetBillingChoiceInfoParams.Builder ParamsBuilder = GetBillingChoiceInfoParams.newBuilder()
+			.setBillingProgram(BillingClient.BillingProgram.BILLING_CHOICE)
+			.setPlayBillingChoiceImageLayout(GetBillingChoiceInfoParams.ImageLayout.RECTANGULAR_FOUR_BY_ONE);
+
+		if (LanguageTag != null && !LanguageTag.isEmpty())
+		{
+			// forLanguageTag never throws - an unparseable tag comes back as the undefined locale, whose
+			// tag is "und". Sending that would be worse than sending nothing, so drop it and let Play
+			// use its own device fallback.
+			Locale UserLocale = Locale.forLanguageTag(LanguageTag);
+			if (!UserLocale.toLanguageTag().equals("und"))
+			{
+				ParamsBuilder.setUserLocale(UserLocale);
+			}
+			else
+			{
+				Log.debug("[GooglePlayStoreHelper] - RequestBillingChoiceInfo ignoring unparseable languageTag=" + LanguageTag);
+			}
+		}
+
+		GetBillingChoiceInfoParams Params = ParamsBuilder.build();
+
+		Client.getBillingChoiceInfoAsync(Params, new BillingChoiceInfoResponseListener()
+		{
+			@Override
+			public void onBillingChoiceInfoResponse(
+				BillingResult billingResult, @Nullable BillingChoiceInfo billingChoiceInfo)
+				{
+					String ImageUrl = "";
+					String LoyaltyInfo = "";
+					if (billingChoiceInfo != null)
+					{
+						ImageUrl = billingChoiceInfo.getPlayBillingChoiceImageUrl();
+						LoyaltyInfo = billingChoiceInfo.getPlayBillingLoyaltyInfo();
+					}
+					Log.debug("[GooglePlayStoreHelper] - onBillingChoiceInfoResponse " + TranslateBillingResult(billingResult));
+					NativeBillingChoiceInfoComplete(billingResult.getResponseCode(),
+						ImageUrl != null ? ImageUrl : "",
+						LoyaltyInfo != null ? LoyaltyInfo : "");
+				}
+		});
+		return true;
+	}
+
+	/**
+	 * Show the Google-rendered information dialog that must precede an out-of-app purchase under the
+	 * Billing Choice program. The Billing Choice equivalent of ShowAlternativeBillingOnlyInformationDialog,
+	 * except it needs the freshly minted transaction token and reports its outcome only via the listener.
+	 */
+	@Override
+	public boolean ShowBillingProgramInformationDialog(String ExternalTransactionToken)
+	{
+		Log.debug("[GooglePlayStoreHelper] - ShowBillingProgramInformationDialog");
+
+		if (BillingProgramMode != BILLING_PROGRAM_MODE_BILLING_CHOICE)
+		{
+			return false;
+		}
+
+		final BillingProgramInformationDialogParams Params = BillingProgramInformationDialogParams.newBuilder()
+			.setBillingProgram(BillingClient.BillingProgram.BILLING_CHOICE)
+			.setExternalTransactionToken(ExternalTransactionToken)
+			.build();
+
+		// showBillingProgramInformationDialog is a UI operation, so make sure we are on the Activity thread.
+		MainActivity.runOnUiThread(new Runnable()
+		{
+			@Override
+			public void run()
+			{
+				// Returns void, unlike showAlternativeBillingOnlyInformationDialog and
+				// showExternalOfferInformationDialog, which both hand back a BillingResult for the
+				// failed-to-open case. There is no synchronous result to check here: the listener is the only
+				// channel, and it is what reports a dialog that never opened
+				Client.showBillingProgramInformationDialog(MainActivity, Params, new BillingProgramInformationDialogListener()
+				{
+					@Override
+					public void onBillingProgramInformationDialogResponse(BillingResult billingResult)
+					{
+						Log.debug("[GooglePlayStoreHelper] - onBillingProgramInformationDialogResponse " + TranslateBillingResult(billingResult));
+						NativeAlternativeBillingOnlyInformationDialogComplete(billingResult.getResponseCode());
+					}
+				});
+			}
+		});
+		return true;
 	}
 
 	///////////////////////////////////////////////////////
@@ -1144,4 +1529,7 @@ public class GooglePlayStoreHelper implements StoreHelper, PurchasesUpdatedListe
 	public native void NativeConsumeComplete(int ResponseCode, String PurchaseToken);
 	public native void NativeAcknowledgeComplete(int ResponseCode, String PurchaseToken);
 	public native void NativeAlternativeBillingOnlyInformationDialogComplete(int ResponseCode);
+	public native void NativeExternalTransactionTokenComplete(int ResponseCode, String ExternalTransactionToken);
+	public native void NativeBillingChoiceInfoComplete(int ResponseCode, String ImageUrl, String LoyaltyInfo);
+	public native void NativeBillingProgramModeChanged(int BillingProgramMode, boolean bIsIapSetup);
 }
