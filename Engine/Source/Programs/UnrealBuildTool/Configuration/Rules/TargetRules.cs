@@ -3643,7 +3643,11 @@ namespace UnrealBuildTool
 		/// </summary>
 		protected void SetDefaultsForCookedEditor(bool bIsCookedCooker, bool bIsForExternalUse)
 		{
-			LinkType = TargetLinkType.Monolithic;
+			// Currently monolithic editor builds are broken on mac due to apple imposed mach o binary file size
+			// restrictions (binary in app bundle needs to be <= 2GB, see https://developer.apple.com/forums/thread/676684)
+			// and merge modules are not yet supported. Thus, this remains as the only path forward despite the increase
+			// it leads to in startup time.
+			LinkType = Platform == UnrealTargetPlatform.Mac ? TargetLinkType.Modular : TargetLinkType.Monolithic;
 			BuildEnvironment = TargetBuildEnvironment.Unique;
 
 			if (!bIsCookedCooker)
@@ -3662,6 +3666,7 @@ namespace UnrealBuildTool
 				bWithServerCode = false;
 				bBuildTargetDeveloperTools = false;
 				GlobalDefinitions.Add("AUTOSDKS_ENABLED=0");
+				GlobalDefinitions.Add("UE_WITH_TURNKEY_SUPPORT=0");
 			}
 
 			// this will allow shader compiling to work based on whether or not the shaders directory is present
