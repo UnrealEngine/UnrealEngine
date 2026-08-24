@@ -164,8 +164,6 @@ void FIKRetargetRelativeIKOp::Run(
 
 	// Reset Frame bone constraints
 	FrameBoneConstraints.Reset();
-	
-	UpdateFloorData();
 
 	// Initialize per-frame node data
 	SetupNodeFrameData(GraphData, InProcessor, InSourceGlobalPose, TargetPoseOverlay);
@@ -366,6 +364,9 @@ void FIKRetargetRelativeIKOp::AnimGraphPreUpdateMainThread(
 	{
 		return;
 	}
+	
+	const FTransform CompTfm = SourceMeshComponent.GetComponentTransform();
+	UpdateFloorData(CompTfm);
 	
 	bValidBakeData = FRelativeBodyAttribDataLoader::LoadAttribData(BakeGraphData, BakeFrameData, 0, SourceMeshComponent);
 	
@@ -1617,11 +1618,18 @@ void FIKRetargetRelativeIKOp::GetFloorData(FQuat& OutFloorOrient, FVector& OutFl
 	OutFloorOffset = FloorOffsetComp;
 }
 
-void FIKRetargetRelativeIKOp::UpdateFloorData()
+void FIKRetargetRelativeIKOp::UpdateFloorData(const FTransform& WorldTfm)
 {
-	// TODO: move this update to animgraph if we need to get comp-world tfm
-	FloorOrientComp = Settings.GroundOrientation;
-	FloorOffsetComp = Settings.GroundOffset;
+	if (Settings.GroundPlaneSpace == EGroundPlaneSpace::WorldSpace)
+	{
+		FloorOrientComp = WorldTfm.InverseTransformRotation(Settings.GroundOrientation);
+		FloorOffsetComp = WorldTfm.InverseTransformPosition(Settings.GroundOffset);
+	}
+	else
+	{
+		FloorOrientComp = Settings.GroundOrientation;
+		FloorOffsetComp = Settings.GroundOffset;
+	}
 }
 
 void FIKRetargetRelativeIKOp::LoadAttribsFromNotifyCache()

@@ -7,6 +7,14 @@
 
 #include "RelativeEffectorTypes.generated.h"
 
+// Enum for ground plane space notation
+UENUM(BlueprintType)
+enum class EGroundPlaneSpace : uint8
+{
+	ComponentSpace,
+	WorldSpace,
+};
+
 // A bone + runtime weight used for both movable effectors and fixed tracking volumes
 USTRUCT(BlueprintType)
 struct FRelativeNodeSettingEntry
