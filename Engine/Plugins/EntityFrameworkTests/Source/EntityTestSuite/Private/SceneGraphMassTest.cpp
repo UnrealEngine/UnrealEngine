@@ -4,6 +4,8 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Assets/AssetTypes.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Entity.h"
 #include "EntityMassHelper.h"
@@ -19,9 +21,12 @@
 #include "Mass/EntityView.h"
 #include "MassSignalSubsystem.h"
 #include "Mesh/MassEngineMeshFragments.h"
+#include "MeshEntityComponent.h"
 #include "Misc/ScopeExit.h"
 #include "Physics/MassEnginePhysicsFragments.h"
+#include "SceneGraphMassCVarNames.h"
 #include "SceneGraphMassTestTypes.h"
+#include "SceneTypes.h"
 #include "SimulationEntity.h"
 #include "SimulationEntitySubsystem.h"
 #include "Tests/AutomationCommon.h"
@@ -38,11 +43,15 @@
 // The PendingDestroy scenario covers the teardown gating: element removals no-op between MarkMassEntityPendingDestroy and DestroyMassEntity.
 // LateComponentAddBuildsEntity covers the reentrance gating: a contribution made while adding components to an in-scene entity must still build the Mass entity.
 // The BatchCreation scenarios cover the grouped builds collected by FScopedEntityCreationBatch, with RollbackRestoresPerEntityBuilds covering the SceneGraph.Mass.BatchEntityCreation rollback.
+// The CustomPrimitiveData scenarios cover the bridge from the mesh_component store to FMassCustomPrimitiveDataFragment on a live entity, and the ISM opt-out a non-empty store drives.
 namespace SceneGraphMassTests
 {
 
 // Tests that create a UWorld must not be smoke tests: smoke tests can execute during engine pre-init, before UWorld::CreateWorld is safe to call.
 constexpr EAutomationTestFlags WorldTestFlags = EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter;
+
+/** Prebuilt engine asset, resolving to a real UStaticMesh so a mesh_component picks the static mesh implementation. */
+static const TCHAR* MeshAssetPath = TEXT("/Engine/BasicShapes/Cube.Cube");
 
 /** Scoped override of a boolean console variable, restored on destruction. */
 struct FScopedBoolCVar
@@ -163,6 +172,45 @@ struct FSceneGraphMassTestFixture
 			return nullptr;
 		}
 		return Child;
+	}
+
+	/**
+	 * Creates a detached child carrying a transform component and a mesh_component bound to the engine cube.
+	 * A detached entity is uninitialized, so its components only initialize when the caller adds it to the scene:
+	 * everything staged on the component until then is visible to the implementation, which is the window the
+	 * custom primitive data flow depends on.
+	 * Returns nullptr, after reporting, when the child, the component, or the mesh asset could not be set up.
+	 */
+	verse::mesh_component* CreateDetachedMeshChild(FAutomationTestBase& Test, verse::entity*& OutChild)
+	{
+		OutChild = RootEntity->CreateEntityNative<verse::entity>();
+		if (!OutChild || !OutChild->RemoveFromParentNative())
+		{
+			Test.AddError(TEXT("Failed to create a detached child entity"));
+			return nullptr;
+		}
+
+		// The mesh implementation creates a transform component when the entity has none; add it up front, as the runtime flow does.
+		OutChild->GetOrCreateComponentByType<verse::transform_component>();
+
+		verse::mesh_component* MeshComponent = OutChild->GetOrCreateComponentByType<verse::mesh_component>();
+		if (!MeshComponent)
+		{
+			Test.AddError(TEXT("Failed to add a mesh component to the detached child"));
+			return nullptr;
+		}
+
+		verse::mesh* MeshAsset = NewObject<verse::mesh>(MeshComponent, NAME_None, RF_Transient);
+		MeshAsset->SetAssetPath(MeshAssetPath);
+		MeshComponent->Mesh.Init(MeshAsset, MeshComponent);
+
+		// The implementation factory is keyed on the asset class: only an asset resolving to a UStaticMesh selects one.
+		if (!Cast<UStaticMesh>(MeshComponent->GetUEAsset()))
+		{
+			Test.AddError(FString::Printf(TEXT("Failed to resolve '%s' as a static mesh"), MeshAssetPath));
+			return nullptr;
+		}
+		return MeshComponent;
 	}
 
 	// Mass representation for SceneGraph entities is target-dependent; force it on for the test duration.
@@ -1935,6 +1983,149 @@ bool FSceneGraphMassBatchCreationMultiWorldTest::RunTest(const FString& Paramete
 
 	UTEST_TRUE(TEXT("The first world's child built at the outermost scope close"), UE::SceneGraphAPI::Mass::GetEntityView(ChildA).IsValid());
 	UTEST_TRUE(TEXT("The second world's child built at the outermost scope close"), UE::SceneGraphAPI::Mass::GetEntityView(ChildB).IsValid());
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// The custom primitive data store lives on mesh_component and reaches the entity as FMassCustomPrimitiveDataFragment
+// on the flush, not on the scene add: staging alone leaves the entity without the fragment.
+// A re-flush overwrites the delivered value, which is what the per-player flow does on every invalidation.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassCustomPrimitiveDataFlushTest, TEST_NAME_ROOT ".CustomPrimitiveData.FlushDeliversFragment", WorldTestFlags)
+bool FSceneGraphMassCustomPrimitiveDataFlushTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	// The implementation factory is picked when the component initializes, so both overrides must be in place before the mesh child is created.
+	const FScopedBoolCVar EnableMassRendering{UE::SceneGraphConfig::MassRenderingEnabledCVarName, true};
+	const FScopedBoolCVar EnableCustomPrimitiveData{UE::SceneGraphConfig::MassCustomPrimitiveDataEnabledCVarName, true};
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	verse::entity* Child = nullptr;
+	verse::mesh_component* MeshComponent = Fixture.CreateDetachedMeshChild(*this, Child);
+	if (!MeshComponent)
+	{
+		return false;
+	}
+
+	FCustomPrimitiveData* Store = MeshComponent->GetCustomPrimitiveDataForWrite();
+	UTEST_NOT_NULL(TEXT("The mesh component exposes a custom primitive data store"), Store);
+	const TArray<float> AuthoredData = {0.25f, 0.5f, 0.75f, 1.0f};
+	Store->Data = AuthoredData;
+
+	UTEST_TRUE(TEXT("Adding the mesh child outside Mass processing succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+
+	const FMassEntityView StagedView = UE::SceneGraphAPI::Mass::GetEntityView(Child);
+	UTEST_TRUE(TEXT("The mesh child's Mass entity is built"), StagedView.IsValid());
+	UTEST_NULL(TEXT("Staging delivers nothing on its own: the fragment lands on the flush"), StagedView.GetFragmentDataPtr<FMassCustomPrimitiveDataFragment>());
+
+	MeshComponent->FlushCustomPrimitiveDataToScene();
+
+	// The delivery adds a fragment, which moves the entity to another archetype, so the pre-flush view no longer describes it.
+	const FMassEntityView FlushedView = UE::SceneGraphAPI::Mass::GetEntityView(Child);
+	UTEST_TRUE(TEXT("The flushed entity is still valid"), FlushedView.IsValid());
+	const FMassCustomPrimitiveDataFragment* Fragment = FlushedView.GetFragmentDataPtr<FMassCustomPrimitiveDataFragment>();
+	UTEST_NOT_NULL(TEXT("The flush delivers the custom primitive data fragment"), Fragment);
+	UTEST_EQUAL(TEXT("The delivered fragment carries every authored slot"), Fragment->Data.Data.Num(), AuthoredData.Num());
+	for (int32 SlotIndex = 0; SlotIndex < AuthoredData.Num() && SlotIndex < Fragment->Data.Data.Num(); ++SlotIndex)
+	{
+		UTEST_EQUAL(FString::Printf(TEXT("The delivered fragment carries the authored value in slot %d"), SlotIndex), Fragment->Data.Data[SlotIndex], AuthoredData[SlotIndex]);
+	}
+
+	constexpr float ReflushedValue = 0.125f;
+	Store->Data[0] = ReflushedValue;
+	MeshComponent->FlushCustomPrimitiveDataToScene();
+
+	const FMassCustomPrimitiveDataFragment* ReflushedFragment = UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassCustomPrimitiveDataFragment>();
+	UTEST_NOT_NULL(TEXT("The re-flushed fragment is still present"), ReflushedFragment);
+	UTEST_EQUAL(TEXT("The re-flushed fragment keeps every slot"), ReflushedFragment->Data.Data.Num(), AuthoredData.Num());
+	UTEST_EQUAL(TEXT("The re-flush overwrites the delivered value"), ReflushedFragment->Data.Data[0], ReflushedValue);
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// An ISM group shares one primitive, so it cannot carry per-entity custom primitive data: a mesh whose store is
+// non-empty when it enters the scene must not become an ISM candidate, while its plain sibling still does.
+// The decision reads the store, not the component type, so staging the data directly stands in for the sibling
+// component that reserves the slots in the runtime flow.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassCustomPrimitiveDataIsmOptOutTest, TEST_NAME_ROOT ".CustomPrimitiveData.StagedStoreOptsOutOfISM", WorldTestFlags)
+bool FSceneGraphMassCustomPrimitiveDataIsmOptOutTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	const FScopedBoolCVar EnableMassRendering{UE::SceneGraphConfig::MassRenderingEnabledCVarName, true};
+	const FScopedBoolCVar EnableAutoISM{UE::SceneGraphConfig::MassAutoISMRenderingEnabledCVarName, true};
+	const FScopedBoolCVar EnableCustomPrimitiveData{UE::SceneGraphConfig::MassCustomPrimitiveDataEnabledCVarName, true};
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	verse::entity* PlainChild = nullptr;
+	verse::mesh_component* PlainMesh = Fixture.CreateDetachedMeshChild(*this, PlainChild);
+	verse::entity* CustomDataChild = nullptr;
+	verse::mesh_component* CustomDataMesh = Fixture.CreateDetachedMeshChild(*this, CustomDataChild);
+	if (!PlainMesh || !CustomDataMesh)
+	{
+		return false;
+	}
+
+	// Zeroed slots, as the reserving component stages them: the opt-out is driven by the store being non-empty, not by its values.
+	FCustomPrimitiveData* Store = CustomDataMesh->GetCustomPrimitiveDataForWrite();
+	UTEST_NOT_NULL(TEXT("The mesh component exposes a custom primitive data store"), Store);
+	Store->Data.SetNumZeroed(4);
+
+	UTEST_TRUE(TEXT("Adding both mesh children outside Mass processing succeeds"), Fixture.RootEntity->AddEntitiesNative({ PlainChild, CustomDataChild }));
+
+	const FMassEntityView PlainView = UE::SceneGraphAPI::Mass::GetEntityView(PlainChild);
+	UTEST_TRUE(TEXT("The plain mesh child's Mass entity is built"), PlainView.IsValid());
+	UTEST_TRUE(TEXT("A mesh with an empty store stays an ISM candidate"), PlainView.HasTag<FMassRenderISMCandidateTag>());
+
+	const FMassEntityView CustomDataView = UE::SceneGraphAPI::Mass::GetEntityView(CustomDataChild);
+	UTEST_TRUE(TEXT("The custom data mesh child's Mass entity is built"), CustomDataView.IsValid());
+	UTEST_FALSE(TEXT("A mesh staging custom primitive data opts out of ISM batching"), CustomDataView.HasTag<FMassRenderISMCandidateTag>());
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// The kill switch takes out both halves of the bridge: nothing is delivered on the flush, and with no delivery
+// possible the mesh keeps its ISM batching.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassCustomPrimitiveDataKillSwitchTest, TEST_NAME_ROOT ".CustomPrimitiveData.KillSwitchSkipsDelivery", WorldTestFlags)
+bool FSceneGraphMassCustomPrimitiveDataKillSwitchTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	const FScopedBoolCVar EnableMassRendering{UE::SceneGraphConfig::MassRenderingEnabledCVarName, true};
+	const FScopedBoolCVar EnableAutoISM{UE::SceneGraphConfig::MassAutoISMRenderingEnabledCVarName, true};
+	const FScopedBoolCVar DisableCustomPrimitiveData{UE::SceneGraphConfig::MassCustomPrimitiveDataEnabledCVarName, false};
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	verse::entity* Child = nullptr;
+	verse::mesh_component* MeshComponent = Fixture.CreateDetachedMeshChild(*this, Child);
+	if (!MeshComponent)
+	{
+		return false;
+	}
+
+	FCustomPrimitiveData* Store = MeshComponent->GetCustomPrimitiveDataForWrite();
+	UTEST_NOT_NULL(TEXT("The mesh component exposes a custom primitive data store"), Store);
+	Store->Data = {0.25f, 0.5f, 0.75f, 1.0f};
+
+	UTEST_TRUE(TEXT("Adding the mesh child outside Mass processing succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+	MeshComponent->FlushCustomPrimitiveDataToScene();
+
+	const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Child);
+	UTEST_TRUE(TEXT("The mesh child's Mass entity is built"), View.IsValid());
+	UTEST_NULL(TEXT("The kill switch suppresses the fragment delivery"), View.GetFragmentDataPtr<FMassCustomPrimitiveDataFragment>());
+	UTEST_TRUE(TEXT("The kill switch keeps the mesh in ISM batching"), View.HasTag<FMassRenderISMCandidateTag>());
 	return true;
 }
 

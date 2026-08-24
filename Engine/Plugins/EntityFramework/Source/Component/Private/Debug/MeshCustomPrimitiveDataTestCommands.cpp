@@ -10,13 +10,16 @@
 
 #if !UE_BUILD_SHIPPING
 
+#include "Algo/AnyOf.h"
 #include "Assets/AssetTypes.h"
+#include "Debug/MeshCustomPrimitiveDataTestGrid.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Entity.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialParameters.h"
 #if WITH_EDITOR
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
@@ -58,10 +61,13 @@ static FCustomPrimitiveDataTestGrid GTestGrid;
 // The engine ships no custom-primitive-data-reading material asset, so the cooked-build default comes from the project's config.
 static FString GTestGridMaterialPath;
 static FAutoConsoleVariableRef CVarTestGridMaterialPath(
-	TEXT("SceneGraph.Mass.CustomPrimitiveData.TestGridMaterialPath"),
+	UE::SceneGraphConfig::MassCustomPrimitiveDataTestGridMaterialPathCVarName,
 	GTestGridMaterialPath,
 	TEXT("Project-configured default material for the CPD test grid when the command gets no material path argument.")
 );
+
+/** Custom primitive data slot the grid writes its color into, and the slot its material must bind. */
+static constexpr int32 ColorPrimitiveDataIndex = 0;
 
 static constexpr int32 MinEntitiesPerRow = 1;
 static constexpr int32 MaxEntitiesPerRow = 64;
@@ -69,9 +75,38 @@ static constexpr float MinStepSeconds = 0.1f;
 static constexpr float MaxStepSeconds = 30.0f;
 static constexpr double GridDistanceFromViewer = 800.0;
 
+bool ValidateTestGridMaterialContract(const UMaterialInterface& Material, FString& OutFailureReason)
+{
+	TArray<FString, TInlineAllocator<3>> Failures;
+
+	TMap<FMaterialParameterInfo, FMaterialParameterMetadata> VectorParameters;
+	Material.GetAllParametersOfType(EMaterialParameterType::Vector, VectorParameters);
+	const bool bReadsColorSlot = Algo::AnyOf(VectorParameters, [](const TPair<FMaterialParameterInfo, FMaterialParameterMetadata>& Parameter)
+		{
+			return Parameter.Value.PrimitiveDataIndex == ColorPrimitiveDataIndex;
+		});
+	if (!bReadsColorSlot)
+	{
+		Failures.Add(FString::Printf(TEXT("no vector parameter is bound to custom primitive data slot %d"), ColorPrimitiveDataIndex));
+	}
+
+	// The grid renders the engine cube, which is Nanite, and its ISM row draws through instanced static meshes.
+	if (!Material.GetUsageByFlag(MATUSAGE_Nanite))
+	{
+		Failures.Add(TEXT("the Nanite usage flag is not set"));
+	}
+	if (!Material.GetUsageByFlag(MATUSAGE_InstancedStaticMeshes))
+	{
+		Failures.Add(TEXT("the instanced static mesh usage flag is not set"));
+	}
+
+	OutFailureReason = FString::Join(Failures, TEXT("; "));
+	return Failures.IsEmpty();
+}
+
 #if WITH_EDITOR
 // A transient material whose base color reads custom primitive data slots 0-3, compiled through the editor-only material pipeline.
-static UMaterial* BuildCustomPrimitiveDataDebugMaterial()
+UMaterial* BuildCustomPrimitiveDataDebugMaterial()
 {
 	UMaterial* Material = NewObject<UMaterial>(
 		GetTransientPackage(),
@@ -82,7 +117,7 @@ static UMaterial* BuildCustomPrimitiveDataDebugMaterial()
 	ColorParameter->ParameterName = TEXT("CustomPrimitiveDataColor");
 	ColorParameter->DefaultValue = FLinearColor(0.25f, 0.25f, 0.25f, 1.0f);
 	ColorParameter->bUseCustomPrimitiveData = true;
-	ColorParameter->PrimitiveDataIndex = 0;
+	ColorParameter->PrimitiveDataIndex = ColorPrimitiveDataIndex;
 
 	UMaterialEditorOnlyData* EditorOnly = Material->GetEditorOnlyData();
 	EditorOnly->ExpressionCollection.Expressions.Add(ColorParameter);
@@ -235,6 +270,13 @@ static int32 SpawnTestGrid(UWorld* World, const int32 CountPerRow, const bool bU
 	if (!GridMaterial)
 	{
 		return 0;
+	}
+
+	// Not fatal: the grid still exercises the whole spawn/write/flush path, it just cannot show the result.
+	FString MaterialContractFailure;
+	if (!ValidateTestGridMaterialContract(*GridMaterial, MaterialContractFailure))
+	{
+		OutputDevice.Logf(ELogVerbosity::Warning, TEXT("Grid material '%s' cannot show the color steps: %s."), *GridMaterial->GetPathName(), *MaterialContractFailure);
 	}
 
 	verse::simulation_entity* RootEntity = ASimulationEntity::GetRootSimulationEntity(World);

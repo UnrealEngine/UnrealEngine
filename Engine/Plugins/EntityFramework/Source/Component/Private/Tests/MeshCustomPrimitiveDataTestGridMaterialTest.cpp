@@ -1,0 +1,87 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Debug/MeshCustomPrimitiveDataTestGrid.h"
+#include "HAL/IConsoleManager.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInterface.h"
+#include "SceneGraphMassCVarNames.h"
+#include "UObject/UObjectGlobals.h"
+
+#define TEST_NAME_ROOT "System.Engine.EntityFramework.Component.CustomPrimitiveDataTestGrid"
+
+/**
+ * Drift guard for the material the custom primitive data test grid renders with.
+ *
+ * The grid only proves that authored custom primitive data reaches the draw when its material reads the slot the
+ * grid writes. Editor builds author that material in code; cooked builds load the project asset named by
+ * SceneGraph.Mass.CustomPrimitiveData.TestGridMaterialPath. Both are held to ValidateTestGridMaterialContract here,
+ * since either can drift on its own.
+ */
+namespace MeshCustomPrimitiveDataTestGridTests
+{
+
+static bool TestMaterialMeetsContract(FAutomationTestBase& Test, const UMaterialInterface& Material)
+{
+	FString FailureReason;
+	if (UE::SceneGraphDebug::ValidateTestGridMaterialContract(Material, FailureReason))
+	{
+		return true;
+	}
+
+	Test.AddError(FString::Printf(TEXT("Grid material '%s' cannot show the grid's colors: %s"), *Material.GetPathName(), *FailureReason));
+	return false;
+}
+
+} // namespace MeshCustomPrimitiveDataTestGridTests
+
+#if WITH_EDITOR
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshCustomPrimitiveDataTestGridAuthoredMaterialTest, TEST_NAME_ROOT ".AuthoredMaterialMeetsContract", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMeshCustomPrimitiveDataTestGridAuthoredMaterialTest::RunTest(const FString& Parameters)
+{
+	using namespace MeshCustomPrimitiveDataTestGridTests;
+
+	UMaterial* AuthoredMaterial = UE::SceneGraphDebug::BuildCustomPrimitiveDataDebugMaterial();
+	UTEST_NOT_NULL(TEXT("The editor authors a debug material"), AuthoredMaterial);
+
+	TestMaterialMeetsContract(*this, *AuthoredMaterial);
+	return true;
+}
+
+#endif // WITH_EDITOR
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshCustomPrimitiveDataTestGridConfiguredMaterialTest, TEST_NAME_ROOT ".ConfiguredMaterialMeetsContract", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FMeshCustomPrimitiveDataTestGridConfiguredMaterialTest::RunTest(const FString& Parameters)
+{
+	using namespace MeshCustomPrimitiveDataTestGridTests;
+
+	// The engine cannot name a project asset, so this half only has something to check where a project configured one.
+	const IConsoleVariable* MaterialPathVariable = IConsoleManager::Get().FindConsoleVariable(UE::SceneGraphConfig::MassCustomPrimitiveDataTestGridMaterialPathCVarName);
+	UTEST_NOT_NULL(TEXT("The test grid material path console variable exists"), MaterialPathVariable);
+	const FString MaterialPath = MaterialPathVariable->GetString();
+	if (MaterialPath.IsEmpty())
+	{
+		AddInfo(FString::Printf(TEXT("%s is not set: this project configures no grid material, nothing to validate"),
+			UE::SceneGraphConfig::MassCustomPrimitiveDataTestGridMaterialPathCVarName));
+		return true;
+	}
+
+	UMaterialInterface* ConfiguredMaterial = LoadObject<UMaterialInterface>(nullptr, *MaterialPath);
+	if (!TestNotNull(*FString::Printf(TEXT("The configured grid material '%s' loads (a cooked build needs it in the cook)"), *MaterialPath), ConfiguredMaterial))
+	{
+		return false;
+	}
+
+	TestMaterialMeetsContract(*this, *ConfiguredMaterial);
+	return true;
+}
+
+#undef TEST_NAME_ROOT
+
+#endif // WITH_DEV_AUTOMATION_TESTS

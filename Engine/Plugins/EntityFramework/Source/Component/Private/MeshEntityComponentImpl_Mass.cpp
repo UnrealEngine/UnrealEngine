@@ -26,7 +26,7 @@ namespace UE::SceneGraphConfig
 
 	static bool bMassCustomPrimitiveDataEnabled = true;
 	static FAutoConsoleVariableRef CVarMassCustomPrimitiveDataEnabled(
-		TEXT("SceneGraph.Mass.CustomPrimitiveData.Enabled"), bMassCustomPrimitiveDataEnabled,
+		MassCustomPrimitiveDataEnabledCVarName, bMassCustomPrimitiveDataEnabled,
 		TEXT("Kill switch for the Mass mesh impl custom primitive data support. When false the impl exposes no custom primitive data store and flushes nothing.")
 	);
 } // UE::SceneGraphConfig
