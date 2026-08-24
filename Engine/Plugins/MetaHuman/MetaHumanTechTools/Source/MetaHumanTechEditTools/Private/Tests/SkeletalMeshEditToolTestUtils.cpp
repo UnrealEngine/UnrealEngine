@@ -1,0 +1,969 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "SkeletalMeshEditToolTestUtils.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "MetaHumanCommonDataUtils.h"
+#include "MetaHumanMeshMerge.h"
+#include "MetaHumanRigEvaluatedState.h"
+#include "MetaHumanSkeletalMeshEditToolConfig.h"
+
+#include "DNA.h"
+#include "DNAReader.h"
+#include "DNAUtils.h"
+#include "SkelMeshDNAUtils.h"
+#include "Engine/SkeletalMesh.h"
+#include "Rendering/SkeletalMeshModel.h"
+#include "Rendering/SkeletalMeshLODModel.h"
+#include "MeshDescription.h"
+#include "SkeletalMeshAttributes.h"
+#include "UObject/Package.h"
+#include "HAL/FileManager.h"
+#include "Interfaces/IPluginManager.h"
+#include "Misc/Crc.h"
+#include "Misc/Paths.h"
+
+namespace UE::MetaHuman::SkelMeshToolTest
+{
+	namespace Private
+	{
+		static const TCHAR* FaceModelSubPath = TEXT("Face/IdentityTemplate");
+		static const TCHAR* BodyModelSubPath = TEXT("Body/IdentityTemplate");
+		static const TCHAR* LegacyBodiesSubPath = TEXT("Optional/Body/FixedCompatibility");
+
+		static bool AllPathsExist(const UMetaHumanSkeletalMeshEditTool::FIdentityModelInitParams& InParams)
+		{
+			IFileManager& FileManager = IFileManager::Get();
+
+			const bool bDirectoriesExist =
+				FileManager.DirectoryExists(*InParams.FaceModelPath) &&
+				FileManager.DirectoryExists(*InParams.BodyModelPath) &&
+				FileManager.DirectoryExists(*InParams.LegacyBodiesPath);
+
+			const bool bFilesExist =
+				FileManager.FileExists(*InParams.CombinedBodyDnaPath) &&
+				FileManager.FileExists(*InParams.FaceArchetypeDnaPath) &&
+				FileManager.FileExists(*InParams.BodyArchetypeDnaPath);
+
+			return bDirectoriesExist && bFilesExist;
+		}
+	}
+
+	// Temporary work around for loading model data for testing MHC SKM editing
+	// TODO: add testing for other models
+	FString GetMetaHumanCharacterContentDir()
+	{
+		if (const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("MetaHumanCharacter")))
+		{
+			return FPaths::ConvertRelativePathToFull(Plugin->GetContentDir());
+		}
+		return FString();
+	}
+
+	bool ResolveIdentityModelInitParams(UMetaHumanSkeletalMeshEditTool::FIdentityModelInitParams& OutParams)
+	{
+		const FString ContentDir = GetMetaHumanCharacterContentDir();
+		if (ContentDir.IsEmpty())
+		{
+			return false;
+		}
+
+		UMetaHumanSkeletalMeshEditTool::FIdentityModelInitParams Params;
+		Params.FaceModelPath = ContentDir / Private::FaceModelSubPath;
+		Params.BodyModelPath = ContentDir / Private::BodyModelSubPath;
+		Params.LegacyBodiesPath = ContentDir / Private::LegacyBodiesSubPath;
+		Params.CombinedBodyDnaPath = FMetaHumanCommonDataUtils::GetBodyDNAFilesystemPath();
+		Params.FaceArchetypeDnaPath = FMetaHumanCommonDataUtils::GetArchetypeDNAPath(EMetaHumanImportDNAType::Face);
+		Params.BodyArchetypeDnaPath = FMetaHumanCommonDataUtils::GetArchetypeDNAPath(EMetaHumanImportDNAType::Body);
+		Params.HeadOrientation = EMetaHumanCharacterOrientation::Y_UP;
+
+		if (!Private::AllPathsExist(Params))
+		{
+			return false;
+		}
+
+		OutParams = MoveTemp(Params);
+		return true;
+	}
+
+	const UMetaHumanSkeletalMeshEditTool::FIdentityModels* GetSharedIdentityModels()
+	{
+		// Built at most once per process: identity-model initialization is expensive, and the models are
+		// immutable as far as the tests are concerned.
+		static bool bBuildAttempted = false;
+		static TSharedPtr<UMetaHumanSkeletalMeshEditTool::FIdentityModels> SharedModels;
+
+		if (!bBuildAttempted)
+		{
+			bBuildAttempted = true;
+
+			UMetaHumanSkeletalMeshEditTool::FIdentityModelInitParams Params;
+			if (ResolveIdentityModelInitParams(Params))
+			{
+				UMetaHumanSkeletalMeshEditTool::FIdentityModels Models = UMetaHumanSkeletalMeshEditTool::CreateIdentityModels(Params);
+
+				// The archetype readers are part of the contract, not an optional extra. The DNA, fit, and
+				// measurement rows all take one as an input. Publishing models without them would turn those
+				// rows into silent no-op passes while the data gate still said the data was present.
+				const bool bModelsUsable =
+					Models.Face.IsValid() &&
+					Models.Body.IsValid() &&
+					Models.FaceArchetypeDna.IsValid() &&
+					Models.BodyArchetypeDna.IsValid() &&
+					Models.CombinedArchetypeDna.IsValid();
+
+				if (bModelsUsable)
+				{
+					SharedModels = MakeShared<UMetaHumanSkeletalMeshEditTool::FIdentityModels>(MoveTemp(Models));
+				}
+			}
+		}
+
+		return SharedModels.Get();
+	}
+
+	TSharedPtr<FMetaHumanCharacterIdentity::FState> MakeArchetypeFaceState()
+	{
+		if (const UMetaHumanSkeletalMeshEditTool::FIdentityModels* Models = GetSharedIdentityModels())
+		{
+			return Models->Face->CreateState();
+		}
+		return nullptr;
+	}
+
+	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> MakeArchetypeBodyState()
+	{
+		if (const UMetaHumanSkeletalMeshEditTool::FIdentityModels* Models = GetSharedIdentityModels())
+		{
+			return Models->Body->CreateState();
+		}
+		return nullptr;
+	}
+
+	TSharedPtr<FMetaHumanCharacterIdentity::FState> RequireArchetypeFaceState(FAutomationTestBase& InTest)
+	{
+		TSharedPtr<FMetaHumanCharacterIdentity::FState> State = MakeArchetypeFaceState();
+		if (!State.IsValid())
+		{
+			InTest.AddError(TEXT("Failed to create the archetype face state"));
+		}
+		return State;
+	}
+
+	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> RequireArchetypeBodyState(FAutomationTestBase& InTest)
+	{
+		TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> State = MakeArchetypeBodyState();
+		if (!State.IsValid())
+		{
+			InTest.AddError(TEXT("Failed to create the archetype body state"));
+		}
+		return State;
+	}
+
+	void SkipRow(FAutomationTestBase& InTest, const FString& InReason)
+	{
+		InTest.AddInfo(FString::Printf(TEXT("SKIPPED: %s."), *InReason));
+	}
+
+	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> MakeReshapedBodyState(const FMetaHumanCharacterBodyIdentity::FState& InBaseState)
+	{
+		TSharedRef<FMetaHumanCharacterBodyIdentity::FState> Reshaped = MakeShared<FMetaHumanCharacterBodyIdentity::FState>(InBaseState);
+
+		TArray<FMetaHumanCharacterBodyConstraint> Constraints = Reshaped->GetBodyConstraints(/*bScaleMeasurementRangesWithHeight*/ false);
+		if (Constraints.IsEmpty())
+		{
+			return nullptr;
+		}
+
+		// Driving the first constraint to the top of its permitted range is the largest change available
+		// through the measurement API. This keeps the difference well clear of solver noise.
+		Constraints[0].bIsActive = true;
+		Constraints[0].TargetMeasurement = Constraints[0].MaxMeasurement;
+		Reshaped->EvaluateBodyConstraints(Constraints);
+
+		return Reshaped;
+	}
+
+	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> RequireDistinctPreset(FAutomationTestBase& InTest, const FMetaHumanCharacterBodyIdentity::FState& InBaseState)
+	{
+		TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> Preset = MakeReshapedBodyState(InBaseState);
+		if (!Preset.IsValid())
+		{
+			SkipRow(InTest, TEXT("the body model exposes no constraints, so a distinct preset cannot be built"));
+			return nullptr;
+		}
+
+		// Assert the premise here so every consumer does not have to. A preset the operation under test
+		// cannot distinguish from the base makes that test vacuous.
+		float PresetDelta = 0.0f;
+		const bool bPresetDiffers = VerticesDiffer(InBaseState.GetVerticesAndVertexNormals().Vertices, Preset->GetVerticesAndVertexNormals().Vertices, 0.0f, PresetDelta);
+		InTest.TestTrue(FString::Printf(TEXT("The preset differs from the base state (max %f cm)"), PresetDelta), bPresetDiffers);
+		if (!bPresetDiffers)
+		{
+			return nullptr;
+		}
+
+		return Preset;
+	}
+
+	bool MakeArchetypeEditState(UMetaHumanSkeletalMeshEditTool::FEditState& OutState)
+	{
+		TSharedPtr<FMetaHumanCharacterIdentity::FState> FaceState = MakeArchetypeFaceState();
+		TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyState = MakeArchetypeBodyState();
+		if (!FaceState.IsValid() || !BodyState.IsValid())
+		{
+			return false;
+		}
+
+		// Built into a local and published only on success, so a caller that ignores the return value
+		// cannot pick up a half-filled state. This is the same contract the tier under test must honor.
+		UMetaHumanSkeletalMeshEditTool::FEditState State;
+		State.FaceStateData = SerializeFaceState(*FaceState);
+		State.BodyStateData = SerializeBodyState(*BodyState);
+		if (State.FaceStateData.GetSize() == 0 || State.BodyStateData.GetSize() == 0)
+		{
+			return false;
+		}
+
+		// Hydration re-applies the evaluation settings, the texture index, and the head scale on top of
+		// the deserialized state. Mirroring the archetype's own values is what makes hydrating this
+		// state an identity transform.
+		const FMetaHumanCharacterIdentity::FSettings Settings = FaceState->GetSettings();
+		State.FaceEvaluationSettings.GlobalDelta = Settings.GlobalVertexDeltaScale();
+		State.FaceEvaluationSettings.HighFrequencyDelta = Settings.GlobalHighFrequencyScale();
+		State.FaceEvaluationSettings.HeadScale = FaceState->GetFaceScale();
+		State.FaceTextureIndex = FaceState->GetHighFrequencyVariant();
+
+		OutState = MoveTemp(State);
+		return true;
+	}
+
+	FSharedBuffer SerializeFaceState(const FMetaHumanCharacterIdentity::FState& InState)
+	{
+		FSharedBuffer Buffer;
+		InState.Serialize(Buffer);
+		return Buffer;
+	}
+
+	FSharedBuffer SerializeBodyState(const FMetaHumanCharacterBodyIdentity::FState& InState)
+	{
+		FSharedBuffer Buffer;
+		if (!InState.Serialize(Buffer))
+		{
+			return FSharedBuffer();
+		}
+		return Buffer;
+	}
+
+	bool AreBuffersEqual(const FSharedBuffer& InLhs, const FSharedBuffer& InRhs)
+	{
+		// An empty buffer means serialization failed: FMetaHumanCharacterIdentity::FState::Serialize
+		// returns void, so an empty result is the only failure signal there is. Reporting two empty
+		// buffers as equal would make every "unchanged" assertion in the suite pass whenever
+		// serialization stopped working.
+		if (InLhs.GetSize() == 0 || InRhs.GetSize() == 0)
+		{
+			return false;
+		}
+		if (InLhs.GetSize() != InRhs.GetSize())
+		{
+			return false;
+		}
+		return FMemory::Memcmp(InLhs.GetData(), InRhs.GetData(), InLhs.GetSize()) == 0;
+	}
+
+	bool BuffersDiffer(const FSharedBuffer& InLhs, const FSharedBuffer& InRhs)
+	{
+		if (InLhs.GetSize() == 0 || InRhs.GetSize() == 0)
+		{
+			// A buffer that could not be produced is not evidence that the state changed.
+			return false;
+		}
+		return !AreBuffersEqual(InLhs, InRhs);
+	}
+
+	FString DescribeBuffer(const FSharedBuffer& InBuffer)
+	{
+		const uint32 Checksum = InBuffer.GetSize() > 0
+			? FCrc::MemCrc32(InBuffer.GetData(), static_cast<int32>(InBuffer.GetSize()))
+			: 0;
+		return FString::Printf(TEXT("%d bytes, crc 0x%08x"), static_cast<int32>(InBuffer.GetSize()), Checksum);
+	}
+
+	// Returns the enumerator name for an import error code. EImportErrorCode is a plain enum, so
+	// reflection is unavailable. Only TestImportErrorCode needs this.
+	static FString DescribeImportErrorCode(UMetaHumanSkeletalMeshEditTool::EImportErrorCode InCode)
+	{
+		switch (InCode)
+		{
+		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::FittingError:                            return TEXT("FittingError");
+		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::InvalidInputData:                        return TEXT("InvalidInputData");
+		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::InvalidInputBones:                       return TEXT("InvalidInputBones");
+		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::InvalidHeadMesh:                         return TEXT("InvalidHeadMesh");
+		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::InvalidLeftEyeMesh:                      return TEXT("InvalidLeftEyeMesh");
+		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::InvalidRightEyeMesh:                     return TEXT("InvalidRightEyeMesh");
+		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::InvalidTeethMesh:                        return TEXT("InvalidTeethMesh");
+		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::NoHeadMeshPresent:                       return TEXT("NoHeadMeshPresent");
+		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::NoEyeMeshesPresent:                      return TEXT("NoEyeMeshesPresent");
+		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::NoTeethMeshPresent:                      return TEXT("NoTeethMeshPresent");
+		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::IdentityNotConformed:                    return TEXT("IdentityNotConformed");
+		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::GeneralError:                            return TEXT("GeneralError");
+		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::CombinedBodyCannotBeImportedAsWholeRig:  return TEXT("CombinedBodyCannotBeImportedAsWholeRig");
+		case UMetaHumanSkeletalMeshEditTool::EImportErrorCode::Success:                                 return TEXT("Success");
+		default:                                                                                    break;
+		}
+
+		// A new enumerator should show up in the failure message instead of falling through silently.
+		return FString::Printf(TEXT("Unknown(%d)"), (int32)InCode);
+	}
+
+	void TestImportErrorCode(FAutomationTestBase& InTest, const FString& InWhat, UMetaHumanSkeletalMeshEditTool::EImportErrorCode InActual, UMetaHumanSkeletalMeshEditTool::EImportErrorCode InExpected)
+	{
+		InTest.TestTrue(FString::Printf(TEXT("%s (expected %s, got %s)"), *InWhat, *DescribeImportErrorCode(InExpected), *DescribeImportErrorCode(InActual)),
+			InActual == InExpected);
+	}
+
+	bool CompareVertices(TConstArrayView<FVector3f> InLhs, TConstArrayView<FVector3f> InRhs, float InTolerance, float& OutMaxDelta)
+	{
+		if (InLhs.Num() != InRhs.Num())
+		{
+			// Reporting zero here would let a caller that tests OutMaxDelta against its own tolerance read
+			// a mis-sized array as a perfect match. That is how a self-fit that lost vertices used to pass.
+			OutMaxDelta = TNumericLimits<float>::Max();
+			return false;
+		}
+
+		if (InLhs.IsEmpty())
+		{
+			// Two empty arrays are a double read failure, not sameness (same reasoning as AreBuffersEqual
+			// and RefPosesMatch): an observation channel that returned nothing must never satisfy an
+			// "unchanged" assertion.
+			OutMaxDelta = TNumericLimits<float>::Max();
+			return false;
+		}
+
+		OutMaxDelta = 0.0f;
+		for (int32 VertexIndex = 0; VertexIndex < InLhs.Num(); ++VertexIndex)
+		{
+			const FVector3f Delta = InLhs[VertexIndex] - InRhs[VertexIndex];
+			OutMaxDelta = FMath::Max(OutMaxDelta, Delta.GetAbsMax());
+		}
+
+		return OutMaxDelta <= InTolerance;
+	}
+
+	bool CompareVertices(TConstArrayView<FVector3f> InLhs, TConstArrayView<FVector3f> InRhs, float InTolerance)
+	{
+		float UnusedMaxDelta = 0.0f;
+		return CompareVertices(InLhs, InRhs, InTolerance, UnusedMaxDelta);
+	}
+
+	bool VerticesDiffer(TConstArrayView<FVector3f> InLhs, TConstArrayView<FVector3f> InRhs, float InTolerance, float& OutMaxDelta)
+	{
+		if (InLhs.Num() != InRhs.Num())
+		{
+			// A length mismatch is not evidence that an edit landed, so it must not satisfy a "this changed"
+			// assertion. Both this and CompareVertices report false, so either phrasing fails on it.
+			OutMaxDelta = TNumericLimits<float>::Max();
+			return false;
+		}
+
+		OutMaxDelta = 0.0f;
+		for (int32 VertexIndex = 0; VertexIndex < InLhs.Num(); ++VertexIndex)
+		{
+			const FVector3f Delta = InLhs[VertexIndex] - InRhs[VertexIndex];
+			OutMaxDelta = FMath::Max(OutMaxDelta, Delta.GetAbsMax());
+		}
+
+		return OutMaxDelta > InTolerance;
+	}
+
+	bool VerticesDiffer(TConstArrayView<FVector3f> InLhs, TConstArrayView<FVector3f> InRhs, float InTolerance)
+	{
+		float UnusedMaxDelta = 0.0f;
+		return VerticesDiffer(InLhs, InRhs, InTolerance, UnusedMaxDelta);
+	}
+
+	TArray<FVector3f> ReadDnaLod0Vertices(const TSharedPtr<IDNAReader>& InReader)
+	{
+		TArray<FVector3f> Vertices;
+		if (!InReader.IsValid())
+		{
+			return Vertices;
+		}
+
+		constexpr int32 Lod0 = 0;
+		TArrayView<const float> PositionXs = InReader->GetVertexPositionXs(Lod0);
+		TArrayView<const float> PositionYs = InReader->GetVertexPositionYs(Lod0);
+		TArrayView<const float> PositionZs = InReader->GetVertexPositionZs(Lod0);
+
+		const int32 VertexCount = FMath::Min3(PositionXs.Num(), PositionYs.Num(), PositionZs.Num());
+		Vertices.Reserve(VertexCount);
+		for (int32 VertexIndex = 0; VertexIndex < VertexCount; ++VertexIndex)
+		{
+			Vertices.Add(FVector3f(PositionXs[VertexIndex], PositionYs[VertexIndex], PositionZs[VertexIndex]));
+		}
+
+		return Vertices;
+	}
+
+	TConstArrayView<FVector> GetCardinalAxes()
+	{
+		static const FVector Axes[] =
+		{
+			FVector(1.0, 0.0, 0.0), FVector(-1.0, 0.0, 0.0),
+			FVector(0.0, 1.0, 0.0), FVector(0.0, -1.0, 0.0),
+			FVector(0.0, 0.0, 1.0), FVector(0.0, 0.0, -1.0)
+		};
+		return Axes;
+	}
+
+	TArray<FVector3f> HarvestFacePartVertices(const FMetaHumanCharacterIdentity::FState& InState, const TArray<FVector3f>& InEvaluated, int32 InDnaMeshIndex, int32 InCount)
+	{
+		TArray<FVector3f> PartVertices;
+		PartVertices.Reserve(InCount);
+		for (int32 VertexIndex = 0; VertexIndex < InCount; ++VertexIndex)
+		{
+			PartVertices.Add(InState.GetVertex(InEvaluated, InDnaMeshIndex, VertexIndex));
+		}
+		return PartVertices;
+	}
+
+	TArray<FVector3f> HarvestBodyPartVertices(const FMetaHumanCharacterBodyIdentity::FState& InState, const TArray<FVector3f>& InEvaluated, int32 InDnaMeshIndex, int32 InCount)
+	{
+		TArray<FVector3f> PartVertices;
+		PartVertices.Reserve(InCount);
+		for (int32 VertexIndex = 0; VertexIndex < InCount; ++VertexIndex)
+		{
+			PartVertices.Add(InState.GetVertex(InEvaluated, InDnaMeshIndex, VertexIndex));
+		}
+		return PartVertices;
+	}
+
+	const TMap<EHeadFitToTargetMeshes, int32>& GetHeadPartDnaMeshIndices()
+	{
+		static const TMap<EHeadFitToTargetMeshes, int32> PartMeshIndices =
+		{
+			{ EHeadFitToTargetMeshes::Head, 0 },
+			{ EHeadFitToTargetMeshes::Teeth, 1 },
+			{ EHeadFitToTargetMeshes::LeftEye, 3 },
+			{ EHeadFitToTargetMeshes::RightEye, 4 }
+		};
+		return PartMeshIndices;
+	}
+
+	bool ResolveCreationParams(UMetaHumanSkeletalMeshEditTool::FCreationParams& OutParams)
+	{
+		const UMetaHumanSkeletalMeshEditTool::FIdentityModels* Models = GetSharedIdentityModels();
+		if (!Models)
+		{
+			return false;
+		}
+
+		// Meshes are built from the archetype DNA, not loaded prebuilt, against the skeletons the MetaHumanCoreTech data utils resolve.
+		UMetaHumanSkeletalMeshEditTool::FCreationParams Params;
+		Params.OuterForGeneratedAssets = GetTransientPackage();
+		Params.bCreateMeshFromDNA = true;
+		Params.bBuildArchetypeMeshesFromDna = true;
+		Params.bBodyMeshDrivenByState = true;
+		Params.FaceSkeleton = FSoftObjectPath(FString(FMetaHumanCommonDataUtils::GetCharacterPluginFaceSkeletonPath()));
+		Params.BodySkeleton = FSoftObjectPath(FString(FMetaHumanCommonDataUtils::GetCharacterPluginBodySkeletonPath()));
+		Params.IdentityModels = MakeShared<UMetaHumanSkeletalMeshEditTool::FIdentityModels>(*Models);
+
+		// The interchange import asserts deep inside its pipeline when the skeleton is absent, so the
+		// gate must prove that both skeletons load before any row is allowed to build a mesh.
+		if (!Params.FaceSkeleton.TryLoad() || !Params.BodySkeleton.TryLoad())
+		{
+			return false;
+		}
+
+		OutParams = MoveTemp(Params);
+		return true;
+	}
+
+	const FPristineMeshes* GetSharedPristineMeshes()
+	{
+		// Built at most once per process: each mesh goes through the DNA interchange import, which
+		// takes seconds.
+		static bool bBuildAttempted = false;
+		static FPristineMeshes Pristine;
+
+		if (!bBuildAttempted)
+		{
+			bBuildAttempted = true;
+
+			const UMetaHumanSkeletalMeshEditTool::FIdentityModels* Models = GetSharedIdentityModels();
+			UMetaHumanSkeletalMeshEditTool::FCreationParams Params;
+			if (Models && ResolveCreationParams(Params))
+			{
+				USkeletalMesh* FaceMesh = UMetaHumanSkeletalMeshEditTool::CreateFaceMeshFromDna(Params.FaceSkeleton, GetTransientPackage(), Models->FaceArchetypeDna);
+				USkeletalMesh* BodyMesh = UMetaHumanSkeletalMeshEditTool::CreateBodyMeshFromDna(Params.BodySkeleton, GetTransientPackage(), Models->BodyArchetypeDna);
+
+				// Validate every property the E-suite relies on before publishing. A mesh without DNA user
+				// data or a buildable neutral-mesh map would make half the suite skip while this gate still
+				// reported the fixture as available.
+				auto IsMeshUsable = [](USkeletalMesh* InMesh) -> bool
+				{
+					if (!InMesh)
+					{
+						return false;
+					}
+					const FSkeletalMeshModel* Model = InMesh->GetImportedModel();
+					if (!Model || Model->LODModels.IsEmpty())
+					{
+						return false;
+					}
+					if (!USkelMeshDNAUtils::GetDNAReader(InMesh).IsValid())
+					{
+						return false;
+					}
+					const TSharedPtr<FDNAToSkelMeshMap> ProbeMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(InMesh));
+					return ProbeMap.IsValid();
+				};
+
+				if (IsMeshUsable(FaceMesh) && IsMeshUsable(BodyMesh))
+				{
+					Pristine.FaceMesh.Reset(FaceMesh);
+					Pristine.BodyMesh.Reset(BodyMesh);
+				}
+			}
+		}
+
+		return (Pristine.FaceMesh.IsValid() && Pristine.BodyMesh.IsValid()) ? &Pristine : nullptr;
+	}
+
+	FWorkingMeshFixture MakeWorkingMeshes(bool bInFace, bool bInBody)
+	{
+		FWorkingMeshFixture Fixture;
+
+		const FPristineMeshes* Pristine = GetSharedPristineMeshes();
+		if (!Pristine)
+		{
+			return Fixture;
+		}
+
+		// Fixture isolation. This is load-bearing; do not drop it.
+		//
+		// DuplicateObject copies the DNA user data's shared pointer. A duplicated mesh would therefore
+		// share one reader object with the cached pristine mesh, and with the shared FIdentityModels
+		// archetype the pristine mesh was built from. Every row that writes DNA (ReproduceBodyMesh with
+		// bInUpdateDnaState=true, UpdateBodyMeshFromDnaInPlace/ForBuild) would then leak into every
+		// later row. Both caches are process-wide singletons, so the leak would also reach every later
+		// run in the same editor. We observed exactly that: E3.2, which runs before E7, left the
+		// archetype holding its own reshaped DNA. E7.1/E7.4 then saw a mesh whose DNA already matched
+		// the deterministic reshape they were about to apply (a 0.0 cm "difference"), and E3.2 failed
+		// against itself on a second run.
+		//
+		// So each duplicate gets its own reader, read fresh from disk and attached with the Copy policy.
+		// A failed isolation is not survivable. The half is left unpublished rather than handed to a row
+		// on shared DNA, because shared DNA silently reintroduces the contamination this exists to prevent.
+		UMetaHumanSkeletalMeshEditTool::FIdentityModelInitParams DnaPaths;
+		const bool bResolvedDnaPaths = ResolveIdentityModelInitParams(DnaPaths);
+
+		auto IsolateMeshDna = [bResolvedDnaPaths](USkeletalMesh* InMesh, const FString& InArchetypeDnaPath) -> bool
+		{
+			if (!bResolvedDnaPaths || InArchetypeDnaPath.IsEmpty())
+			{
+				return false;
+			}
+
+			TSharedPtr<IDNAReader> PrivateReader = ReadDNAFromFile(InArchetypeDnaPath, EDNADataLayer::All);
+			if (!PrivateReader.IsValid())
+			{
+				return false;
+			}
+
+			USkelMeshDNAUtils::SetDNAReader(InMesh, PrivateReader, EDNACopyPolicy::Copy);
+			return true;
+		};
+
+		// Populated into locals and published per half only when the whole half built, so a failed map
+		// build cannot hand a row a mesh without its matching map. The DNA is isolated before the map
+		// is built, so the map is derived from the mesh's own private DNA.
+		if (bInFace)
+		{
+			if (USkeletalMesh* FaceMesh = DuplicateObject(Pristine->FaceMesh.Get(), GetTransientPackage()))
+			{
+				if (IsolateMeshDna(FaceMesh, DnaPaths.FaceArchetypeDnaPath))
+				{
+					if (TSharedPtr<FDNAToSkelMeshMap> FaceMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(FaceMesh)))
+					{
+						Fixture.FaceMesh.Reset(FaceMesh);
+						Fixture.FaceDnaMap = FaceMap;
+					}
+				}
+			}
+		}
+
+		if (bInBody)
+		{
+			if (USkeletalMesh* BodyMesh = DuplicateObject(Pristine->BodyMesh.Get(), GetTransientPackage()))
+			{
+				if (IsolateMeshDna(BodyMesh, DnaPaths.BodyArchetypeDnaPath))
+				{
+					if (TSharedPtr<FDNAToSkelMeshMap> BodyMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(BodyMesh)))
+					{
+						Fixture.BodyMesh.Reset(BodyMesh);
+						Fixture.BodyDnaMap = BodyMap;
+					}
+				}
+			}
+		}
+
+		return Fixture;
+	}
+
+	// ------------------------------------------------------------------------
+	// Shared test identity configs. Initialize() consumes a UMetaHumanSkeletalMeshEditToolConfig, so
+	// the Initialize-path rows need one without any authored config content. Both configs are built
+	// from the same resolved MetaHuman content the other fixtures use, once per process, validated
+	// before publishing, and rooted for the process lifetime.
+	// ------------------------------------------------------------------------
+
+	// Wraps one loose .dna file in a transient UDNA. Returns null when the file cannot be read; the
+	// caller must root the result (a config's soft pointers do not keep transient objects alive).
+	static UDNA* MakeTransientDna(const FString& InDnaPath)
+	{
+		UDNA* Dna = NewObject<UDNA>(GetTransientPackage());
+		if (!Dna->Init(InDnaPath, FDNAConfig()))
+		{
+			return nullptr;
+		}
+		return Dna;
+	}
+
+	// Fills the face-identity fields shared by both test configs. The transient DNA objects come back
+	// through the out-parameters so the caller can root them. Returns false when either DNA fails to build.
+	static bool FillTestConfigFaceFields(
+		TNotNull<UMetaHumanSkeletalMeshEditToolConfig*> InConfig,
+		const UMetaHumanSkeletalMeshEditTool::FIdentityModelInitParams& InModelParams,
+		USkeletalMesh* InFaceArchetypeMesh,
+		UDNA*& OutFaceArchetypeDna,
+		UDNA*& OutCombinedBodyDna)
+	{
+		OutFaceArchetypeDna = MakeTransientDna(InModelParams.FaceArchetypeDnaPath);
+		OutCombinedBodyDna = MakeTransientDna(InModelParams.CombinedBodyDnaPath);
+		if (!OutFaceArchetypeDna || !OutCombinedBodyDna)
+		{
+			return false;
+		}
+
+		// The resolved model paths are absolute and ResolveDirectory passes absolute paths through
+		// unchanged, so no plugin-relative resolution happens for a transient config.
+		InConfig->FaceIdentityModelDir.Path = InModelParams.FaceModelPath;
+		InConfig->FaceArchetypeDna = OutFaceArchetypeDna;
+		InConfig->CombinedBodyDna = OutCombinedBodyDna;
+		InConfig->HeadOrientation = InModelParams.HeadOrientation == EMetaHumanCharacterOrientation::Z_UP
+			? EMetaHumanIdentityHeadOrientation::Z_UP
+			: EMetaHumanIdentityHeadOrientation::Y_UP;
+		InConfig->FaceArchetypeMesh = InFaceArchetypeMesh;
+		return true;
+	}
+
+	const UMetaHumanSkeletalMeshEditToolConfig* GetSharedTestIdentityConfig()
+	{
+		// Built at most once per process: the config builds and caches its own solver models, which takes
+		// seconds (the same policy as GetSharedIdentityModels).
+		static bool bBuildAttempted = false;
+		static TStrongObjectPtr<UMetaHumanSkeletalMeshEditToolConfig> SharedConfig;
+
+		// The config references its DNA and meshes through soft pointers, which do not keep transient
+		// objects alive - so every transient input is rooted here alongside the config.
+		static TStrongObjectPtr<UDNA> FaceArchetypeDna;
+		static TStrongObjectPtr<UDNA> CombinedBodyDna;
+		static TStrongObjectPtr<UDNA> BodyArchetypeDna;
+		static FWorkingMeshFixture ArchetypeMeshes;
+
+		if (!bBuildAttempted)
+		{
+			bBuildAttempted = true;
+
+			UMetaHumanSkeletalMeshEditTool::FIdentityModelInitParams ModelParams;
+			if (!ResolveIdentityModelInitParams(ModelParams))
+			{
+				return nullptr;
+			}
+
+			// Isolated duplicates rather than the pristine meshes themselves: Initialize duplicates the
+			// config's archetype meshes per tool WITHOUT re-isolating their DNA, so pointing the config at
+			// the shared pristine cache would share one DNA reader between that cache and every initialized
+			// tool - the exact contamination MakeWorkingMeshes exists to prevent.
+			FWorkingMeshFixture Meshes = MakeWorkingMeshes(/*bInFace*/ true, /*bInBody*/ true);
+			if (!Meshes.HasFace() || !Meshes.HasBody())
+			{
+				return nullptr;
+			}
+
+			UMetaHumanSkeletalMeshEditToolConfig* Config = NewObject<UMetaHumanSkeletalMeshEditToolConfig>(GetTransientPackage());
+
+			UDNA* FaceDna = nullptr;
+			UDNA* CombinedDna = nullptr;
+			if (!FillTestConfigFaceFields(Config, ModelParams, Meshes.FaceMesh.Get(), FaceDna, CombinedDna))
+			{
+				return nullptr;
+			}
+
+			UDNA* BodyDna = MakeTransientDna(ModelParams.BodyArchetypeDnaPath);
+			if (!BodyDna)
+			{
+				return nullptr;
+			}
+
+			Config->BodyMode = EMetaHumanIdentityBodyMode::ParametricModel;
+			Config->BodyIdentityModelDir.Path = ModelParams.BodyModelPath;
+			Config->LegacyBodiesDir.Path = ModelParams.LegacyBodiesPath;
+			Config->BodyArchetypeDna = BodyDna;
+			Config->BodyArchetypeMesh = Meshes.BodyMesh.Get();
+
+			// Validate before publishing (the shared-fixture policy): prove the config can build its solver
+			// models, so a broken input surfaces here rather than as an opaque Initialize failure in every row.
+			const TSharedPtr<UMetaHumanSkeletalMeshEditTool::FIdentityModels> Models = Config->GetOrBuildIdentityModels();
+			if (!Models.IsValid() || !Models->Face.IsValid() || !Models->Body.IsValid())
+			{
+				return nullptr;
+			}
+
+			FaceArchetypeDna.Reset(FaceDna);
+			CombinedBodyDna.Reset(CombinedDna);
+			BodyArchetypeDna.Reset(BodyDna);
+			ArchetypeMeshes = MoveTemp(Meshes);
+			SharedConfig.Reset(Config);
+		}
+
+		return SharedConfig.Get();
+	}
+
+	const UMetaHumanSkeletalMeshEditToolConfig* GetSharedFixedBodyTestIdentityConfig()
+	{
+		// Built at most once per process, for the same reasons as GetSharedTestIdentityConfig above.
+		static bool bBuildAttempted = false;
+		static TStrongObjectPtr<UMetaHumanSkeletalMeshEditToolConfig> SharedConfig;
+		static TStrongObjectPtr<UDNA> FaceArchetypeDna;
+		static TStrongObjectPtr<UDNA> CombinedBodyDna;
+		static TStrongObjectPtr<USkeletalMesh> CombinedBodyMesh;
+		static FWorkingMeshFixture ArchetypeMeshes;
+
+		if (!bBuildAttempted)
+		{
+			bBuildAttempted = true;
+
+			UMetaHumanSkeletalMeshEditTool::FIdentityModelInitParams ModelParams;
+			if (!ResolveIdentityModelInitParams(ModelParams))
+			{
+				return nullptr;
+			}
+
+			// Isolated duplicates for the same reason as the parametric config above.
+			FWorkingMeshFixture Meshes = MakeWorkingMeshes(/*bInFace*/ true, /*bInBody*/ true);
+			if (!Meshes.HasFace() || !Meshes.HasBody())
+			{
+				return nullptr;
+			}
+
+			// The same transient combined body+head mesh the MeshOps neck-adapt fixture builds: LOD0Only
+			// pairing only needs body LOD0 + face LOD1, which the archetype meshes have. Initialize's
+			// fixed-body branch hard-requires the entry's CombinedMesh (plus a loadable CombinedBodyDna).
+			USkeletalMesh* CombinedMesh = FMetaHumanCharacterMeshMerge::MergeHeadAndBody_CreateTransient(
+				Meshes.FaceMesh.Get(), Meshes.BodyMesh.Get(), GetTransientPackage(), ELodUpdateOption::LOD0Only);
+			if (!CombinedMesh)
+			{
+				return nullptr;
+			}
+
+			UMetaHumanSkeletalMeshEditToolConfig* Config = NewObject<UMetaHumanSkeletalMeshEditToolConfig>(GetTransientPackage());
+
+			UDNA* FaceDna = nullptr;
+			UDNA* CombinedDna = nullptr;
+			if (!FillTestConfigFaceFields(Config, ModelParams, Meshes.FaceMesh.Get(), FaceDna, CombinedDna))
+			{
+				return nullptr;
+			}
+
+			Config->BodyMode = EMetaHumanIdentityBodyMode::FixedMeshSet;
+
+			FMetaHumanIdentityBodyMesh BodyEntry;
+			BodyEntry.Name = TEXT("TestFixedBody");
+			BodyEntry.DisplayName = INVTEXT("Test Fixed Body");
+			BodyEntry.Mesh = Meshes.BodyMesh.Get();
+			BodyEntry.CombinedMesh = CombinedMesh;
+			Config->BodyMeshSet.Add(MoveTemp(BodyEntry));
+			Config->DefaultBodyMesh = TEXT("TestFixedBody");
+
+			// Validate before publishing. In fixed mode a valid result deliberately carries no Body solver,
+			// so only the face solver is required here.
+			const TSharedPtr<UMetaHumanSkeletalMeshEditTool::FIdentityModels> Models = Config->GetOrBuildIdentityModels();
+			if (!Models.IsValid() || !Models->Face.IsValid())
+			{
+				return nullptr;
+			}
+
+			FaceArchetypeDna.Reset(FaceDna);
+			CombinedBodyDna.Reset(CombinedDna);
+			CombinedBodyMesh.Reset(CombinedMesh);
+			ArchetypeMeshes = MoveTemp(Meshes);
+			SharedConfig.Reset(Config);
+		}
+
+		return SharedConfig.Get();
+	}
+
+	TArray<FVector3f> ReadLodModelVertices(USkeletalMesh* InMesh, int32 InLodIndex)
+	{
+		TArray<FVector3f> Vertices;
+		if (!InMesh)
+		{
+			return Vertices;
+		}
+
+		const FSkeletalMeshModel* Model = InMesh->GetImportedModel();
+		if (!Model || !Model->LODModels.IsValidIndex(InLodIndex))
+		{
+			return Vertices;
+		}
+
+		const FSkeletalMeshLODModel& LODModel = Model->LODModels[InLodIndex];
+		for (const FSkelMeshSection& Section : LODModel.Sections)
+		{
+			Vertices.Reserve(Vertices.Num() + Section.SoftVertices.Num());
+			for (const FSoftSkinVertex& Vertex : Section.SoftVertices)
+			{
+				Vertices.Add(Vertex.Position);
+			}
+		}
+
+		return Vertices;
+	}
+
+	TArray<FVector3f> ReadMeshDescriptionVertices(USkeletalMesh* InMesh, int32 InLodIndex)
+	{
+		TArray<FVector3f> Vertices;
+		if (!InMesh || !InMesh->HasMeshDescription(InLodIndex))
+		{
+			return Vertices;
+		}
+
+		const FMeshDescription* Description = InMesh->GetMeshDescription(InLodIndex);
+		if (!Description)
+		{
+			return Vertices;
+		}
+
+		FSkeletalMeshConstAttributes Attributes(*Description);
+		TVertexAttributesConstRef<FVector3f> Positions = Attributes.GetVertexPositions();
+		Vertices.Reserve(Positions.GetNumElements());
+		for (const FVertexID VertexID : Description->Vertices().GetElementIDs())
+		{
+			Vertices.Add(Positions[VertexID]);
+		}
+		return Vertices;
+	}
+
+	TArray<FTransform> SnapshotRefPose(const USkeletalMesh* InMesh)
+	{
+		if (!InMesh)
+		{
+			return {};
+		}
+		return InMesh->GetRefSkeleton().GetRawRefBonePose();
+	}
+
+	bool RefPosesMatch(const TArray<FTransform>& InLhs, const TArray<FTransform>& InRhs, float InTolerance)
+	{
+		// A bone-count mismatch is never a match. Two empty poses are a double read failure, not
+		// sameness (same reasoning as AreBuffersEqual).
+		if (InLhs.Num() != InRhs.Num() || InLhs.IsEmpty())
+		{
+			return false;
+		}
+
+		for (int32 BoneIndex = 0; BoneIndex < InLhs.Num(); ++BoneIndex)
+		{
+			if (!InLhs[BoneIndex].Equals(InRhs[BoneIndex], InTolerance))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	TArray<FVector3f> ReadMeshDnaVertices(USkeletalMesh* InMesh)
+	{
+		if (!InMesh)
+		{
+			return {};
+		}
+		return ReadDnaLod0Vertices(USkelMeshDNAUtils::GetDNAReader(InMesh));
+	}
+
+	FDelegateRecorder::~FDelegateRecorder()
+	{
+		if (UMetaHumanSkeletalMeshEditTool* Tool = ObservedTool.Get())
+		{
+			StopObserving(Tool);
+		}
+	}
+
+	void FDelegateRecorder::Observe(TNotNull<UMetaHumanSkeletalMeshEditTool*> InTool)
+	{
+		// Re-observing must not orphan the previous bindings: their lambdas capture this recorder's
+		// address, and an overwritten handle can never be unbound again. A tool that has already been
+		// destroyed took its delegate lists (and these bindings) with it, so only a live one is unbound.
+		if (UMetaHumanSkeletalMeshEditTool* PreviousTool = ObservedTool.Get())
+		{
+			StopObserving(PreviousTool);
+		}
+
+		ObservedTool = InTool;
+		FaceStateHandle = InTool->OnFaceStateChanged.AddLambda([this]()
+		{
+			Events.Add(EEvent::FaceStateChanged);
+		});
+		BodyStateHandle = InTool->OnBodyStateChanged.AddLambda([this]()
+		{
+			Events.Add(EEvent::BodyStateChanged);
+		});
+		FaceMeshHandle = InTool->OnFaceMeshUpdated.AddLambda([this](bool /*bNeedsUpdateComponent*/)
+		{
+			Events.Add(EEvent::FaceMeshUpdated);
+		});
+		BodyMeshHandle = InTool->OnBodyMeshUpdated.AddLambda([this](bool /*bNeedsUpdateComponent*/)
+		{
+			Events.Add(EEvent::BodyMeshUpdated);
+		});
+		CommittedHandle = InTool->OnCommitted.AddLambda([this]()
+		{
+			Events.Add(EEvent::Committed);
+		});
+	}
+
+	void FDelegateRecorder::StopObserving(TNotNull<UMetaHumanSkeletalMeshEditTool*> InTool)
+	{
+		InTool->OnFaceStateChanged.Remove(FaceStateHandle);
+		InTool->OnBodyStateChanged.Remove(BodyStateHandle);
+		InTool->OnFaceMeshUpdated.Remove(FaceMeshHandle);
+		InTool->OnBodyMeshUpdated.Remove(BodyMeshHandle);
+		InTool->OnCommitted.Remove(CommittedHandle);
+		FaceStateHandle.Reset();
+		BodyStateHandle.Reset();
+		FaceMeshHandle.Reset();
+		BodyMeshHandle.Reset();
+		CommittedHandle.Reset();
+		ObservedTool.Reset();
+	}
+
+	int32 FDelegateRecorder::CountOf(EEvent InEvent) const
+	{
+		int32 Count = 0;
+		for (EEvent Event : Events)
+		{
+			if (Event == InEvent)
+			{
+				++Count;
+			}
+		}
+		return Count;
+	}
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS
