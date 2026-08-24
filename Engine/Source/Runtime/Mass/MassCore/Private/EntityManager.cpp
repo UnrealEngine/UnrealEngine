@@ -21,6 +21,7 @@
 #include "Mass/ProcessingContext.h"
 #include "Mass/ObserverNotificationTypes.h"
 #include "MassProcessingThreadMark.h"
+#include "UObject/StrongObjectPtr.h"
 #include <atomic>
 
 #define CHECK_SYNC_API() testableCheckf(IsProcessing() == false, "Synchronous API function %hs called during mass processing. Use asynchronous API instead.", __FUNCTION__)
@@ -2580,30 +2581,64 @@ FMassExecutionContext FMassEntityManager::CreateExecutionContext(const float Del
 	return MoveTemp(ExecutionContext);
 }
 
+bool FMassEntityManager::IsManagerOwnedBuffer(const TSharedPtr<FMassCommandBuffer>& InCommandBuffer) const
+{
+	// note: if called with InCommandBuffer == nullptr before manager's initialization
+	// the function will return `true`
+	return Algo::Find(DeferredCommandBuffers, InCommandBuffer) != nullptr;
+}
+
 void FMassEntityManager::FlushCommands(const TSharedPtr<FMassCommandBuffer>& InCommandBuffer)
 {
-	if (!ensureMsgf(IsInGameThread(), TEXT("Calling %hs is supported only on the Game Tread"), __FUNCTION__))
+	// a manager-owned buffer can legitimately be passed in (execution contexts alias Defer(), see CreateExecutionContext)
+	if (!testableEnsureMsgf(IsInGameThread(), "Calling %hs is supported only on the Game Thread", __FUNCTION__))
 	{
+		// appending to Defer() off the game thread can overlap a flush's unsynchronized buffer swap, so the commands
+		// cannot be preserved; the manager refuses ownership and drops them here deterministically rather than at a later destruction
+		if (InCommandBuffer && IsManagerOwnedBuffer(InCommandBuffer) == false)
+		{
+			// logged unconditionally: cancelled commands leave no trace of their own
+			// TryPin rather than GetOwner(): a plain weak-ptr resolve on this non-game thread would race GC, and
+			// the pin keeps the owner alive across the log call. If we end up with a null we get a regular log anyway
+			bool bOwnerPinned = false;
+			const TStrongObjectPtr<UObject> PinnedOwner = Owner.TryPin(bOwnerPinned);
+			UE_MASS_DEBUG_LOGF(PinnedOwner.Get(), LogMass, Warning
+				, "%hs called off the game thread; cancelling the caller's commands.", __FUNCTION__);
+			InCommandBuffer->CancelCommands();
+		}
 		return;
 	}
 
-	if (!ensureMsgf(IsProcessing() == false, TEXT("Calling %hs is not supported while Mass Processing is active. Call FMassEntityManager::AppendCommands instead."), __FUNCTION__))
-	{
-		return;
-	}
-
+	// checked ahead of the processing state on purpose: appending needs Defer(), and DeferredCommandBuffers is
+	// only populated by Initialize, so a manager outside the initialized state can neither hold the commands nor
+	// ever flush them
 	if (UNLIKELY(InitializationState != EInitializationState::Initialized))
 	{
 		UE_MASS_DEBUG_CLOGF(InitializationState == EInitializationState::Uninitialized, GetOwner(), LogMass, Warning
 			, "FlushCommands called before Initialize call, which means this FMassEntityManager instance is not ready to process commands and will cancel them.");
 		UE_MASS_DEBUG_CLOGF(InitializationState == EInitializationState::Deinitialized, GetOwner(), LogMass, Log
 			, "FlushCommands called after Deinitialize call, which means this FMassEntityManager instance is going away, can't process commands and will cancel them.");
-		InCommandBuffer->CancelCommands();
+		// manager-owned buffers are cancelled here too: no flush is left to carry their commands (~FMassEntityManager
+		// skips Deinitialize once deinitialized), so exempting them would only defer the loss to ~FMassCommandBuffer's
+		// pending-commands ensure
+		if (InCommandBuffer)
+		{
+			InCommandBuffer->CancelCommands();
+		}
 		return;
 	}
 
-	if (InCommandBuffer && InCommandBuffer->HasPendingCommands()
-		&& (Algo::Find(DeferredCommandBuffers, InCommandBuffer) == nullptr))
+	if (!testableEnsureMsgf(IsProcessing() == false
+		, "Calling %hs is not supported while Mass Processing is active. Call FMassEntityManager::AppendCommands instead; the commands have been preserved for the next flush.", __FUNCTION__))
+	{
+		if (InCommandBuffer && InCommandBuffer->HasPendingCommands() && IsManagerOwnedBuffer(InCommandBuffer) == false)
+		{
+			AppendCommands(InCommandBuffer);
+		}
+		return;
+	}
+
+	if (InCommandBuffer && InCommandBuffer->HasPendingCommands() && IsManagerOwnedBuffer(InCommandBuffer) == false)
 	{
 		AppendCommands(InCommandBuffer);
 	}
@@ -2614,11 +2649,11 @@ void FMassEntityManager::FlushCommands()
 {
 	constexpr int32 MaxIterations = 5;
 
-	if (!ensureMsgf(IsInGameThread(), TEXT("Calling %hs is supported only on the Game Tread"), __FUNCTION__))
+	if (!testableEnsureMsgf(IsInGameThread(), "Calling %hs is supported only on the Game Thread", __FUNCTION__))
 	{
 		return;
 	}
-	if (!ensureMsgf(IsProcessing() == false, TEXT("Calling %hs is not supported while Mass Processing is active. Call FMassEntityManager::AppendCommands instead."), __FUNCTION__))
+	if (!testableEnsureMsgf(IsProcessing() == false, "Calling %hs is not supported while Mass Processing is active. Call FMassEntityManager::AppendCommands instead.", __FUNCTION__))
 	{
 		return;
 	}
@@ -2661,9 +2696,16 @@ void FMassEntityManager::FlushCommands()
 
 void FMassEntityManager::AppendCommands(const TSharedPtr<FMassCommandBuffer>& InOutCommandBuffer)
 {
-	if (!ensureMsgf(Algo::Find(DeferredCommandBuffers, InOutCommandBuffer) == nullptr
-		, TEXT("We don't expect AppendCommands to be called with EntityManager's command buffer as the input parameter")))
+	// Defer() indexes DeferredCommandBuffers, whose slots only Initialize fills in
+	if (UNLIKELY(!ensureMsgf(InitializationState == EInitializationState::Initialized
+		, TEXT("AppendCommands is only supported on an initialized FMassEntityManager"))))
 	{
+		return;
+	}
+
+	if (IsManagerOwnedBuffer(InOutCommandBuffer))
+	{
+		ensureMsgf(false, TEXT("We don't expect AppendCommands to be called with EntityManager's command buffer as the input parameter"));
 		return;
 	}
 	LLM_SCOPE_BYNAME(TEXT("Mass/EntityManager"));

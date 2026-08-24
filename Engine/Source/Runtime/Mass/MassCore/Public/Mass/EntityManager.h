@@ -1039,6 +1039,20 @@ public:
 	}
 
 	/**
+	 * Ownership of InCommandBuffer's commands is resolved on every exit path, including the failure ones, and the
+	 * paths are tested in this order:
+	 * - called off the game thread: the manager deterministically refuses ownership and cancels the caller's
+	 *   commands, since appending them off-thread could race the flush's unsynchronized buffer swap.
+	 *   The cancel destroys the pending commands - and whatever their payloads capture - on the calling thread.
+	 * - called on an uninitialized or deinitialized manager: the commands are cancelled. This outranks the
+	 *   during-processing case below, which needs a deferred buffer that only Initialize provides.
+	 * - called while Mass processing is active: ownership transfers, the commands get appended and run at the
+	 *   next flush.
+	 * Manager-owned buffers (execution contexts alias Defer(), see CreateExecutionContext) are exempt from the
+	 * off-thread cancellation and the during-processing appending above: their commands are the manager's already
+	 * and get flushed by the normal path. On an uninitialized or deinitialized manager no such path remains, so
+	 * they are cancelled like any other buffer.
+	 * The caller must not be sharing the buffer with concurrent writers at the time of the call.
 	 * @param InCommandBuffer if not set then the default command buffer will be flushed. If set and there's already
 	 *		a command buffer being flushed (be it the main one or a previously requested one) then this command buffer
 	 *		will be queued itself.
@@ -1055,6 +1069,9 @@ public:
 	UE_API void AppendCommands(const TSharedPtr<FMassCommandBuffer>& InOutCommandBuffer);
 
 private:
+	/** Whether InCommandBuffer is one of this manager's DeferredCommandBuffers. */
+	bool IsManagerOwnedBuffer(const TSharedPtr<FMassCommandBuffer>& InCommandBuffer) const;
+
 	template<typename T, typename... TArgs>
 	const FSharedStruct& GetOrCreateSharedFragmentByHash(const uint32 Hash, TArgs&&... InArgs)
 	{
@@ -1775,6 +1792,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * the flush.
 	 * The whole CL aims to support non-mass code trying to push commands while the flushing is going on (as triggered
 	 * by MassObservers reacting to the commands being flushed currently).
+	 * The slots are assigned in Initialize (OnPostFork only fills null ones) and never reassigned afterwards;
+	 * FlushCommands' off-thread ownership check reads the array unsynchronized under that invariant.
 	 */
 	static constexpr int32 NumCommandBuffers = 2;
 	TStaticArray<TSharedPtr<FMassCommandBuffer>, NumCommandBuffers> DeferredCommandBuffers;
