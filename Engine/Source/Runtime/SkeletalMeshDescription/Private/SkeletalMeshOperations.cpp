@@ -1295,11 +1295,16 @@ void FSkeletalMeshOperations::FixVertexInstanceStructure(FMeshDescription& Sourc
 	TArray<TPair<int32, int32>> SourceToTargetVertexInstanceIDs;
 	SourceToTargetVertexInstanceIDs.Reserve(SourceMeshDescription.Triangles().Num() * 3);
 
+	TArray<FVertexInstanceID> SourceVertexInstanceIDs;
+	TArray<FIntVector3> Triangulation;
+	
 	for (FPolygonID PolygonID : SourceMeshDescription.Polygons().GetElementIDs())
 	{
 		FPolygonGroupID PolygonGroupID = SourceMeshDescription.GetPolygonPolygonGroup(PolygonID);
 
-		TArray<FVertexInstanceID> SourceVertexInstanceIDs = SourceMeshDescription.GetPolygonVertexInstances(PolygonID);
+		SourceVertexInstanceIDs.Reset();
+		Triangulation.Reset();
+		SourceMeshDescription.GetPolygonTriangulationAndVertexInstances(PolygonID, SourceVertexInstanceIDs, Triangulation);
 			
 		TArray<FVertexInstanceID> TargetVertexInstanceIDs;
 		TargetVertexInstanceIDs.SetNum(SourceVertexInstanceIDs.Num());
@@ -1320,7 +1325,7 @@ void FSkeletalMeshOperations::FixVertexInstanceStructure(FMeshDescription& Sourc
 			SourceToTargetVertexInstanceIDs.Add(TPair<int32, int32>(SourceVertexInstanceID, TargetVertexInstanceID)); //to be used for MorphTargetNormals copying
 		}
 
-		FPolygonID TargetPolygonId = TargetMeshDescription.CreatePolygon(PolygonGroupID, TargetVertexInstanceIDs);
+		FPolygonID TargetPolygonId = TargetMeshDescription.CreatePolygonFromTriangles(PolygonGroupID, TargetVertexInstanceIDs, Triangulation);
 
 		if (Target.PolygonObjectNames.IsValid())
 		{

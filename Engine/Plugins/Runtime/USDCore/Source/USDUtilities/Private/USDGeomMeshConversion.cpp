@@ -896,7 +896,7 @@ namespace UE::UsdGeomMeshConversion::Private
 		// MeshDescription.Polygons()
 		for (FPolygonID PolygonID : MeshDescription.Polygons().GetElementIDs())
 		{
-			TArray<FVertexInstanceID> PolygonVertexInstances = MeshDescription.GetPolygonVertexInstances(PolygonID);
+			TArray<FVertexInstanceID> PolygonVertexInstances = MeshDescription.GetPolygonPerimeterVertexInstances(PolygonID);
 			FaceVertexCounts.push_back(static_cast<int>(PolygonVertexInstances.Num()));
 
 			for (const FVertexInstanceID& VertexInstanceID : PolygonVertexInstances)

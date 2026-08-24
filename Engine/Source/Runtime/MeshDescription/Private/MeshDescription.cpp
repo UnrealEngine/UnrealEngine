@@ -1133,6 +1133,26 @@ void FMeshDescription::CreatePolygonFromTriangles_Internal(
 	SetPolygonTriangles_Internal(PolygonID, PolygonGroupID, VertexInstanceIDs, Triangulation, OutTriangleIDs, OutEdgeIDs);
 }
 
+namespace 
+{
+	struct FWingedEdge
+	{
+		FVertexID VertexA;
+		FVertexID VertexB;
+		
+		bool operator==(const FWingedEdge& InOther) const
+		{
+			return (VertexA == InOther.VertexA && VertexB == InOther.VertexB) ||
+				   (VertexB == InOther.VertexA && VertexA == InOther.VertexB);
+		}
+	};
+
+	uint32 GetTypeHash(const FWingedEdge& InEdge)
+	{
+		return ::GetTypeHash(InEdge.VertexA.GetValue()) ^ ::GetTypeHash(InEdge.VertexB.GetValue());
+	}
+}
+
 
 void FMeshDescription::SetPolygonTriangles_Internal(
 	const FPolygonID PolygonID, 
@@ -1156,24 +1176,44 @@ void FMeshDescription::SetPolygonTriangles_Internal(
 	// We should have at least one triangle's worth.
 	check(VertexInstanceIDs.Num() >= 3);
 
-	// The number of triangles should be equal to VertexInstanceIDs.Num() - 2.
-	// E.g. a quad is 2 triangles, a pentagon should be composed of 3 triangles, etc.
-	check(Triangulation.Num() == (VertexInstanceIDs.Num() - 2));
+	// Sort out which edges are interior and which ones are perimeter edges.
+	TSet<FWingedEdge, DefaultKeyFuncs<FWingedEdge>, TInlineSetAllocator<8>> PerimeterEdges;
+	TSet<FWingedEdge, DefaultKeyFuncs<FWingedEdge>, TInlineSetAllocator<8>> InternalEdges;
+	
+	for (const FIntVector3& Triangle: Triangulation)
+	{
+		for (int32 Corner = 0; Corner < 3; Corner++)
+		{
+			const int32 NextCorner = Corner == 2 ? 0 : Corner + 1;
+			FWingedEdge Edge{ VertexInstanceVertices[VertexInstanceIDs[Triangle[Corner]]],  VertexInstanceVertices[VertexInstanceIDs[Triangle[NextCorner]]]};
+			
+			if (PerimeterEdges.Contains(Edge))
+			{
+				checkf(!InternalEdges.Contains(Edge), TEXT("Internal edge already added. Triangulation is broken."));
+				PerimeterEdges.Remove(Edge);
+				InternalEdges.Add(Edge);
+			}
+			else
+			{
+				PerimeterEdges.Add(Edge);
+			}
+		}
+	}
+	
+	// Check that the polygon has the correct Euler number.
+#if DO_CHECK
+	const int32 EulerNumber = VertexInstanceIDs.Num() - (InternalEdges.Num() + PerimeterEdges.Num()) + Triangulation.Num();
+	check(EulerNumber == 1);
+#endif
 	
 	// Make sure all the perimeter edges exist.
-	const int32 NumVertices = VertexInstanceIDs.Num();
-	for (int32 Index = 0; Index < NumVertices; ++Index)
+	for (const FWingedEdge& Edge: PerimeterEdges)
 	{
-		const FVertexInstanceID ThisVertexInstanceID = VertexInstanceIDs[Index];
-		const FVertexInstanceID NextVertexInstanceID = VertexInstanceIDs[(Index + 1 == NumVertices) ? 0 : Index + 1];
-		const FVertexID ThisVertexID = VertexInstanceVertices[ThisVertexInstanceID];
-		const FVertexID NextVertexID = VertexInstanceVertices[NextVertexInstanceID];
-
 		// Create any missing perimeter edges here (not internal edges; they will be created when the polygon triangles are created)
-		FEdgeID EdgeID = GetVertexPairEdge(ThisVertexID, NextVertexID);
+		FEdgeID EdgeID = GetVertexPairEdge(Edge.VertexA, Edge.VertexB);
 		if (EdgeID == INDEX_NONE)
 		{
-			EdgeID = CreateEdge(ThisVertexID, NextVertexID);
+			EdgeID = CreateEdge(Edge.VertexA, Edge.VertexB);
 			if (OutEdgeIDs)
 			{
 				OutEdgeIDs->Add(EdgeID);
@@ -1566,7 +1606,7 @@ void FMeshDescription::SetPolygonVertexInstance(const FPolygonID PolygonID, cons
 	}
 	else
 	{
-		TArray<FVertexInstanceID, TInlineAllocator<8>> PolygonVertexInstances = GetPolygonVertexInstances<TInlineAllocator<8>>(PolygonID);
+		TArray<FVertexInstanceID, TInlineAllocator<8>> PolygonVertexInstances = GetPolygonPerimeterVertexInstances<TInlineAllocator<8>>(PolygonID);
 		check(PerimeterIndex < PolygonVertexInstances.Num());
 		FVertexInstanceID OldVertexInstanceID = PolygonVertexInstances[PerimeterIndex];
 		check(VertexInstanceVertices[OldVertexInstanceID] == VertexInstanceVertices[VertexInstanceID]);
@@ -1641,52 +1681,70 @@ FVector FMeshDescription::ComputePolygonNormal(TArrayView<const FVertexInstanceI
 }
 
 
-void FMeshDescription::FindPolygonPerimeter(const FPolygonID PolygonID, TArrayView<FEdgeID> Edges) const
+void FMeshDescription::FindPolygonPerimeter_Internal(
+	TArrayView<const FTriangleID> Triangles, 
+	TFunctionRef<void(const FTriangleID, const FEdgeID, const int32 /* TriangleCorner */)> AppendEdgeResultFunc
+	) const
 {
-	TArrayView<const FTriangleID> PolygonTris = PolygonToTriangles.Find<FTriangleID>(PolygonID);
-	check(Edges.Num() == PolygonTris.Num() + 2);
+	// Determine the perimeter for arbitrary n-gon, by walking all triangles in a polygon, figuring out which edges are only used one (perimeter),
+	// then order the resulting boundary edges so that they form a loop, vertex to vertex. 
 
 	// Optimization for simple triangle
-	if (PolygonTris.Num() == 1)
+	if (Triangles.Num() == 1)
 	{
 		for (int I = 0; I < 3; I++)
 		{
-			Edges[I] = TriangleEdges[PolygonTris[0]][I];
+			AppendEdgeResultFunc(Triangles[0], TriangleEdges[Triangles[0]][I], I);
 		}
 		return;
 	}
 
-	// Determine perimeter for arbitrary n-gon.
-	// @todo: This process can undoubtedly be optimized
-
 	// Build a set of all the perimeter edges
-	TArray<FEdgeID, TInlineAllocator<8>> PerimeterEdges;
-	TArray<int32, TInlineAllocator<8>> TriIndices;
+	TMap<FEdgeID, TPair<FTriangleID, int32>, TInlineSetAllocator<8>> PerimeterInfo;
+	TSet<FEdgeID, DefaultKeyFuncs<FEdgeID>, TInlineSetAllocator<8>> InternalEdges;
 
-	for (int32 TriIndex = 0; TriIndex < PolygonTris.Num(); TriIndex++)
+	for (int32 TriIndex = 0; TriIndex < Triangles.Num(); TriIndex++)
 	{
-		FTriangleID PolygonTri = PolygonTris[TriIndex];
+		FTriangleID PolygonTri = Triangles[TriIndex];
 
 		TArrayView<const FEdgeID> TriEdges = TriangleEdges[PolygonTri];
-		for (FEdgeID EdgeID : TriEdges)
+		for (int32 EdgeIndex = 0; EdgeIndex < 3; EdgeIndex++)
 		{
-			int32 EdgeIndex = PerimeterEdges.Find(EdgeID);
-			if (EdgeIndex != INDEX_NONE)
+			const FEdgeID EdgeID = TriEdges[EdgeIndex];
+			if (PerimeterInfo.Contains(EdgeID))
 			{
-				// If adding an edge which already exists, it must be an internal edge, so remove it again.
-				PerimeterEdges.RemoveAtSwap(EdgeIndex, EAllowShrinking::No);
-				TriIndices.RemoveAtSwap(EdgeIndex, EAllowShrinking::No);
+				// If adding an edge which already exists, it must be an internal edge, so remove from the perimeter list.
+				PerimeterInfo.Remove(EdgeID);
+				InternalEdges.Add(EdgeID);
 			}
 			else
 			{
-				PerimeterEdges.Add(EdgeID);
-				TriIndices.Add(TriIndex);
+				PerimeterInfo.Add(EdgeID, MakeTuple(PolygonTri, EdgeIndex));
 			}
 		}
 	}
-	check(PerimeterEdges.Num() == PolygonTris.Num() + 2);
-	check(PerimeterEdges.Num() == TriIndices.Num());
+	
+	// For a valid polygon, each perimeter edge must be used only once, and each internal edge exactly twice.
+	// This combined value then must match the total edge count for all the triangles.
+	check((2 * InternalEdges.Num()) + PerimeterInfo.Num() == 3 * Triangles.Num());
 
+	TArray<FEdgeID, TInlineAllocator<8>> PerimeterEdges;
+	PerimeterEdges.Reserve(PerimeterInfo.Num());
+	for (int32 TriIndex = 0; TriIndex < Triangles.Num(); TriIndex++)
+	{
+		FTriangleID PolygonTri = Triangles[TriIndex];
+
+		TArrayView<const FEdgeID> TriEdges = TriangleEdges[PolygonTri];
+		for (int32 EdgeIndex = 0; EdgeIndex < 3; EdgeIndex++)
+		{
+			const FEdgeID TriangleEdgeID = TriEdges[EdgeIndex];
+			if (PerimeterInfo.Contains(TriangleEdgeID))
+			{
+				PerimeterEdges.Add(TriangleEdgeID);
+			}
+		}
+	}
+	
 	// Reorder edges to be adjacent by ensuring there's a mutual vertex in consecutive edges
 	for (int32 EdgeIndex = 0; EdgeIndex < PerimeterEdges.Num() - 2; EdgeIndex++)
 	{
@@ -1700,7 +1758,6 @@ void FMeshDescription::FindPolygonPerimeter(const FPolygonID PolygonID, TArrayVi
 				if (NextEdgeIndex > EdgeIndex + 1)
 				{
 					Swap(PerimeterEdges[EdgeIndex + 1], PerimeterEdges[NextEdgeIndex]);
-					Swap(TriIndices[EdgeIndex + 1], TriIndices[NextEdgeIndex]);
 				}
 				break;
 			}
@@ -1710,12 +1767,12 @@ void FMeshDescription::FindPolygonPerimeter(const FPolygonID PolygonID, TArrayVi
 		  EdgeVertices[PerimeterEdges.Last()][1] == EdgeVertices[PerimeterEdges[0]][0] || EdgeVertices[PerimeterEdges.Last()][1] == EdgeVertices[PerimeterEdges[0]][1]);
 
 	// Swap the winding order if incorrect
-	FEdgeID FirstEdge = PerimeterEdges[0];
 	FEdgeID SecondEdge = PerimeterEdges[1];
 
 	// Get the triangle which the first edge lies in
-	FTriangleID FirstTriangle = PolygonTris[TriIndices[0]];
-	int32 TriEdgeIndex = TriangleEdges[FirstTriangle].Find(FirstEdge);
+	const TPair<FTriangleID, int32>& FirstEdgeInfo = PerimeterInfo.FindChecked(PerimeterEdges[0]);
+	FTriangleID FirstTriangle = FirstEdgeInfo.Key;
+	int32 TriEdgeIndex = FirstEdgeInfo.Value;
 
 	// Get the end vertex of the edge as used in that triangle
 	FVertexID SecondVertex = TriangleVertices[FirstTriangle][(TriEdgeIndex + 1) % 3];
@@ -1726,20 +1783,34 @@ void FMeshDescription::FindPolygonPerimeter(const FPolygonID PolygonID, TArrayVi
 		for (int32 I = 0; I < PerimeterEdges.Num() / 2; I++)
 		{
 			Swap(PerimeterEdges[I], PerimeterEdges[PerimeterEdges.Num() - 1 - I]);
-			Swap(TriIndices[I], TriIndices[PerimeterEdges.Num() - 1 - I]);
 		}
 	}
 
-	for (int I = 0; I < PerimeterEdges.Num(); I++)
+	for (const FEdgeID EdgeID: PerimeterEdges)
 	{
-		Edges[I] = PerimeterEdges[I];
+		const TPair<FTriangleID, int32>& EdgeInfo = PerimeterInfo.FindChecked(EdgeID);
+		AppendEdgeResultFunc(EdgeInfo.Key, EdgeID, EdgeInfo.Value);
 	}
+}
+
+void FMeshDescription::FindPolygonPerimeter(const FPolygonID PolygonID, TArrayView<FEdgeID> Edges) const
+{
+	int32 EdgeIndex = 0;
+	auto EdgeAdder = [&Edges, &EdgeIndex](const FTriangleID, const FEdgeID EdgeID, const int32 /* CornerIndex */) -> void
+		{
+			if (ensure(EdgeIndex < Edges.Num()))
+			{
+				Edges[EdgeIndex++] = EdgeID;
+			}
+		};
+	FindPolygonPerimeter_Internal(PolygonToTriangles.Find<FTriangleID>(PolygonID), EdgeAdder);
 }
 
 
 void FMeshDescription::FindPolygonPerimeter(TArrayView<const FTriangleID> Triangles, TArrayView<TTuple<int32, int32>> Result) const
 {
 	// This constructs the perimeter indices for a polygon in the correct winding order from its constituent triangles
+	// If the polygon has Steiner points, this will fail catastrophically.
 	check(Result.Num() == Triangles.Num() + 2);
 
 	// Optimization for simple triangle
@@ -1752,84 +1823,16 @@ void FMeshDescription::FindPolygonPerimeter(TArrayView<const FTriangleID> Triang
 		return;
 	}
 
-	// Determine perimeter for arbitrary n-gon.
-	// @todo: This process can undoubtedly be optimized
-
-	// Build a set of all the perimeter edges
-	TArray<FEdgeID, TInlineAllocator<8>> PerimeterEdges;
-	TArray<TTuple<int32, int32>, TInlineAllocator<8>> Indices;
-
-	for (int32 TriIndex = 0; TriIndex < Triangles.Num(); TriIndex++)
-	{
-		FTriangleID PolygonTri = Triangles[TriIndex];
-
-		TArrayView<const FEdgeID> TriEdges = TriangleEdges[PolygonTri];
-		for (int32 EdgeIndex = 0; EdgeIndex < 3; EdgeIndex++)
+	int32 EdgeIndex = 0;
+	auto EdgeAdder = [&Result, &Triangles, &EdgeIndex](const FTriangleID InTriangleID, const FEdgeID /*InEdgeID*/, const int32 InTriangleCorner) -> void
 		{
-			FEdgeID EdgeID = TriEdges[EdgeIndex];
-			int32 PerimeterIndex = PerimeterEdges.Find(EdgeID);
-			if (PerimeterIndex != INDEX_NONE)
+			if (ensure(EdgeIndex < Result.Num()))
 			{
-				// If adding an edge which already exists, it must be an internal edge, so remove it again.
-				PerimeterEdges.RemoveAtSwap(PerimeterIndex, EAllowShrinking::No);
-				Indices.RemoveAtSwap(PerimeterIndex, EAllowShrinking::No);
+				Result[EdgeIndex++] = MakeTuple(Triangles.IndexOfByKey(InTriangleID), InTriangleCorner);
 			}
-			else
-			{
-				PerimeterEdges.Add(EdgeID);
-				Indices.Add(MakeTuple(TriIndex, EdgeIndex));
-			}
-		}
-	}
-	check(PerimeterEdges.Num() == Triangles.Num() + 2);
-	check(PerimeterEdges.Num() == Indices.Num());
-
-	// Reorder edges to be adjacent by ensuring there's a mutual vertex in consecutive edges
-	for (int32 EdgeIndex = 0; EdgeIndex < PerimeterEdges.Num() - 2; EdgeIndex++)
-	{
-		TArrayView<const FVertexID> EdgeVertexIDs = EdgeVertices[PerimeterEdges[EdgeIndex]];
-		for (int32 NextEdgeIndex = EdgeIndex + 1; NextEdgeIndex < PerimeterEdges.Num(); NextEdgeIndex++)
-		{
-			TArrayView<const FVertexID> NextEdgeVertexIDs = EdgeVertices[PerimeterEdges[NextEdgeIndex]];
-			if (EdgeVertexIDs[0] == NextEdgeVertexIDs[0] || EdgeVertexIDs[0] == NextEdgeVertexIDs[1] ||
-				EdgeVertexIDs[1] == NextEdgeVertexIDs[0] || EdgeVertexIDs[1] == NextEdgeVertexIDs[1])
-			{
-				if (NextEdgeIndex > EdgeIndex + 1)
-				{
-					Swap(PerimeterEdges[EdgeIndex + 1], PerimeterEdges[NextEdgeIndex]);
-					Swap(Indices[EdgeIndex + 1], Indices[NextEdgeIndex]);
-				}
-				break;
-			}
-		}
-	}
-	check(EdgeVertices[PerimeterEdges.Last()][0] == EdgeVertices[PerimeterEdges[0]][0] || EdgeVertices[PerimeterEdges.Last()][0] == EdgeVertices[PerimeterEdges[0]][1] ||
-		  EdgeVertices[PerimeterEdges.Last()][1] == EdgeVertices[PerimeterEdges[0]][0] || EdgeVertices[PerimeterEdges.Last()][1] == EdgeVertices[PerimeterEdges[0]][1]);
-
-	// Swap the winding order if incorrect
-	FEdgeID FirstEdge = PerimeterEdges[0];
-	FEdgeID SecondEdge = PerimeterEdges[1];
-
-	// Get the triangle which the first edge lies in
-	FTriangleID FirstTriangle = Triangles[Indices[0].Get<0>()];
-	int32 TriEdgeIndex = TriangleEdges[FirstTriangle].Find(FirstEdge);
-
-	// Get the end vertex of the edge as used in that triangle
-	FVertexID SecondVertex = TriangleVertices[FirstTriangle][(TriEdgeIndex + 1) % 3];
-
-	// If the second edge doesn't contain that end vertex, we need to reverse the order of the edges we just constructed
-	if (EdgeVertices[SecondEdge][0] != SecondVertex && EdgeVertices[SecondEdge][1] != SecondVertex)
-	{
-		for (int32 I = 0; I < Indices.Num() / 2; I++)
-		{
-			Swap(Indices[I], Indices[PerimeterEdges.Num() - 1 - I]);
-		}
-	}
-
-	for (int I = 0; I < Indices.Num(); I++)
-	{
-		Result[I] = Indices[I];
-	}
+		};
+	
+	FindPolygonPerimeter_Internal(Triangles, EdgeAdder);
 }
 
 
@@ -1847,7 +1850,7 @@ void FMeshDescription::ComputePolygonTriangulation(const FPolygonID PolygonID)
 	}
 
 	// Get the current perimeter vertex instances
-	TArray<FVertexInstanceID, TInlineAllocator<8>> PolygonVertexInstanceIDs = GetPolygonVertexInstances<TInlineAllocator<8>>(PolygonID);
+	TArray<FVertexInstanceID, TInlineAllocator<8>> PolygonVertexInstanceIDs = GetPolygonPerimeterVertexInstances<TInlineAllocator<8>>(PolygonID);
 	
 	// Remove existing triangles
 	RemovePolygonTriangles(PolygonID);
@@ -2212,13 +2215,13 @@ void FMeshDescription::PolygonizeMesh(const FName InTrianglePolygonAssociationAt
 			}
 		}
 		
-		// Create the polygon from the gathered triangles and associate the correct polygon group to it.   
+		// Create the polygon from the gathered triangles and associate the correct polygon group to it.
 		const FPolygonID PolygonID = PolygonElements->Get().Add();
 		const FPolygonGroupID PolygonGroupID = TrianglePolygonGroups[TriangleID.GetValue()];
 
 		PolygonPolygonGroups[PolygonID.GetValue()] = PolygonGroupID;
 		PolygonGroupToPolygons.AddReferenceToKey(PolygonGroupID.GetValue(), PolygonID.GetValue());
-		
+	
 		for (FTriangleID PolygonTriangleID: PolygonTriangles)
 		{
 			// Make sure we didn't fail on this invariant.
@@ -2245,7 +2248,7 @@ void FMeshDescription::SetNumUVChannels(const int32 NumUVChannels)
 
 float FMeshDescription::GetPolygonCornerAngleForVertex(const FPolygonID PolygonID, const FVertexID VertexID) const
 {
-	TArray<FVertexInstanceID> PolygonVertexInstanceIDs = GetPolygonVertexInstances(PolygonID);
+	TArray<FVertexInstanceID> PolygonVertexInstanceIDs = GetPolygonPerimeterVertexInstances(PolygonID);
 
 	// Lambda function which returns the inner angle at a given index on a polygon contour
 	auto GetContourAngle = [this](const TArray<FVertexInstanceID>& VertexInstanceIDs, const int32 ContourIndex)
@@ -2354,8 +2357,8 @@ void FMeshDescription::ReverseTriangleFacing(const FTriangleID TriangleID)
 
 void FMeshDescription::ReversePolygonFacing(const FPolygonID PolygonID)
 {
-	// Build a reverse perimeter
-	TArray<FVertexInstanceID> Contour = GetPolygonVertexInstances(PolygonID);
+	// Build a reverse perimeter. This discards any interior points.
+	TArray<FVertexInstanceID> Contour = GetPolygonPerimeterVertexInstances(PolygonID);
 	for (int32 i = 0; i < Contour.Num() / 2; ++i)
 	{
 		Swap(Contour[i], Contour[Contour.Num() - i - 1]);
@@ -2832,5 +2835,3 @@ void FMeshDescriptionBulkData::UseHashAsGuid()
 }
 
 #endif // #if WITH_EDITORONLY_DATA
-
-

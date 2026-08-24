@@ -825,7 +825,7 @@ void UMeshDescriptionBase::GetPolygonVertexInstances(FPolygonID PolygonID, TArra
 		return;
 	}
 
-	OutVertexInstanceIDs = GetMeshDescription().GetPolygonVertexInstances(PolygonID);
+	GetMeshDescription().GetPolygonPerimeterVertexInstances(PolygonID, OutVertexInstanceIDs);
 }
 
 int32 UMeshDescriptionBase::GetNumPolygonVertices(FPolygonID PolygonID) const
@@ -836,7 +836,7 @@ int32 UMeshDescriptionBase::GetNumPolygonVertices(FPolygonID PolygonID) const
 		return 0;
 	}
 
-	return GetMeshDescription().GetNumPolygonVertices(PolygonID);
+	return GetMeshDescription().GetNumPolygonPerimeterVertices(PolygonID);
 }
 
 void UMeshDescriptionBase::GetPolygonVertices(FPolygonID PolygonID, TArray<FVertexID>& OutVertexIDs) const
@@ -847,7 +847,7 @@ void UMeshDescriptionBase::GetPolygonVertices(FPolygonID PolygonID, TArray<FVert
 		return;
 	}
 
-	GetMeshDescription().GetPolygonVertices(PolygonID, OutVertexIDs);
+	GetMeshDescription().GetPolygonPerimeterVertices(PolygonID, OutVertexIDs);
 }
 
 void UMeshDescriptionBase::GetPolygonPerimeterEdges(FPolygonID PolygonID, TArray<FEdgeID>& OutEdgeIDs) const

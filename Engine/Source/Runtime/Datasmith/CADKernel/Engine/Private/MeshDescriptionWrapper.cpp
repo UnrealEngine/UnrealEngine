@@ -107,7 +107,7 @@ namespace UE::CADKernel::MeshUtilities
 
 		for (const FPolygonID PolygonID : Mesh.Polygons().GetElementIDs())
 		{
-			Mesh.GetPolygonVertexInstances(PolygonID, VertexInstancesIDs);
+			Mesh.GetPolygonPerimeterVertexInstances(PolygonID, VertexInstancesIDs);
 
 			NewVertices[0] = VertexMapping[Mesh.GetVertexInstanceVertex(VertexInstancesIDs[2])];
 			NewVertices[1] = VertexMapping[Mesh.GetVertexInstanceVertex(VertexInstancesIDs[1])];

@@ -1278,9 +1278,9 @@ void UUVGenerationFlattenMapping::GenerateUVs(FMeshDescription& InMesh, int32 UV
 				// Update new vertex instance with flattened uvs
 				UVChannels.Set( NewInstanceID, UVChannel, FVector2f(Face.Uvs[Corner]) );
 
-				// Update contour of associated polygon with new vertex instance
+				// Update contour of associated polygon with new vertex instance. This replaces any existing triangulation.
 				const FPolygonID PolygonID( Face.PolygonID );
-				TArray<FVertexInstanceID, TInlineAllocator<8>> PolygonVerts = InMesh.GetPolygonVertexInstances<TInlineAllocator<8>>( PolygonID );
+				TArray<FVertexInstanceID, TInlineAllocator<8>> PolygonVerts = InMesh.GetPolygonPerimeterVertexInstances<TInlineAllocator<8>>( PolygonID );
 				const int32 FoundIndex = PolygonVerts.Find( OriginalID );
 				check(FoundIndex != INDEX_NONE);
 				PolygonVerts[FoundIndex] = NewInstanceID;
