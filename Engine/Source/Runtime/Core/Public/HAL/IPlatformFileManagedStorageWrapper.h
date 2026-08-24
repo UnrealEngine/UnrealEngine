@@ -330,6 +330,7 @@ public:
 	const FManagedStorageFileLockRegistry& GetLockRegistry() const { return FileLockRegistry; }
 
 	void UpdateCSVValues() const;
+	void UpdateCSVMetadata() const;
 
 private:
 	EPersistentStorageManagerFileSizeFlags TryUpdateQuota(const int64 OldFileSize, const int64 NewFileSize, EPersistentStorageManagerFileSizeFlags Flags)
@@ -396,8 +397,6 @@ private:
 	FManagedStorageFileLockRegistry FileLockRegistry;
 
 #if CSV_PROFILER_STATS
-	FName CsvStatQuota;
-	FName CsvStatOptionalQuota;
 	FName CsvStatUsedQuota;
 #endif // CSV_PROFILER_STATS
 };
@@ -435,6 +434,7 @@ public:
 private:
 	void CheckPhysicalSpace() const;
 	void UpdateCSVValues() const;
+	void UpdateCSVMetadata() const;
 
 public:
 	void Initialize()

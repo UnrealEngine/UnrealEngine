@@ -230,33 +230,33 @@ FPersistentStorageCategory::FPersistentStorageCategory(FString InCategoryName, T
 	, StorageQuota(InQuota)
 	, OptionalStorageQuota(InOptionalQuota)
 #if CSV_PROFILER_STATS
-	, CsvStatQuota(*FString::Printf(TEXT("QuotaMB_%s"), *CategoryName))
-	, CsvStatOptionalQuota(*FString::Printf(TEXT("OptionalQuotaMB_%s"), *CategoryName))
 	, CsvStatUsedQuota(*FString::Printf(TEXT("UsedMB_%s"), *CategoryName))
 #endif
 {
 	ensure(OptionalStorageQuota < StorageQuota || StorageQuota <= 0); // optional storage quota should be a subset of the total storage quota
 }
 
-void FPersistentStorageCategory::UpdateCSVValues() const
-{
 #if CSV_PROFILER_STATS
-	auto BytesToCsvMiB = [](int64 NumBytes) -> double
+auto BytesToCsvMiB = [](int64 NumBytes) -> double
 	{
 		// Negative values are the "unlimited" quota sentinel and pass through unscaled
 		return NumBytes < 0 ? double(NumBytes) : double(NumBytes) / (1024.0 * 1024.0);
 	};
+#endif
 
-	FCsvProfiler::RecordCustomStat(
-		CsvStatQuota, CSV_CATEGORY_INDEX(ManagedStorage),
-		BytesToCsvMiB(GetCategoryQuota()), ECsvCustomStatOp::Set);
-	FCsvProfiler::RecordCustomStat(
-		CsvStatOptionalQuota, CSV_CATEGORY_INDEX(ManagedStorage),
-		BytesToCsvMiB(GetCategoryOptionalQuota()), ECsvCustomStatOp::Set);
+void FPersistentStorageCategory::UpdateCSVValues() const
+{
+#if CSV_PROFILER_STATS
 	FCsvProfiler::RecordCustomStat(
 		CsvStatUsedQuota, CSV_CATEGORY_INDEX(ManagedStorage),
 		BytesToCsvMiB(GetUsedSize()), ECsvCustomStatOp::Set);
 #endif
+}
+
+void FPersistentStorageCategory::UpdateCSVMetadata() const
+{
+	CSV_METADATA(*FString::Printf(TEXT("QuotaMB_%s"), *CategoryName), *FString::Printf(TEXT("%f"), BytesToCsvMiB(GetCategoryQuota())));
+	CSV_METADATA(*FString::Printf(TEXT("OptionalQuotaMB_%s"), *CategoryName), *FString::Printf(TEXT("%f"), BytesToCsvMiB(GetCategoryOptionalQuota())));
 }
 
 namespace UE::PersistentStorageManager::CVars
@@ -323,6 +323,7 @@ FPersistentStorageManager::FPersistentStorageManager()
 
 #if CSV_PROFILER_STATS
 	FCsvProfiler::Get()->OnCSVProfileEndFrame().AddRaw(this, &FPersistentStorageManager::UpdateCSVValues);
+	FCsvProfiler::Get()->OnCSVProfileEndRequested().AddRaw(this, &FPersistentStorageManager::UpdateCSVMetadata);
 #endif
 }
 
@@ -330,6 +331,7 @@ FPersistentStorageManager::~FPersistentStorageManager()
 {
 #if CSV_PROFILER_STATS
 	FCsvProfiler::Get()->OnCSVProfileEndFrame().RemoveAll(this);
+	FCsvProfiler::Get()->OnCSVProfileEndRequested().RemoveAll(this);
 #endif
 }
 
@@ -371,6 +373,16 @@ void FPersistentStorageManager::UpdateCSVValues() const
 	for (const FPersistentStorageCategory& Category : Categories.GetCategories())
 	{
 		Category.UpdateCSVValues();
+	}
+#endif
+}
+
+void FPersistentStorageManager::UpdateCSVMetadata() const
+{
+#if CSV_PROFILER_STATS
+	for (const FPersistentStorageCategory& Category : Categories.GetCategories())
+	{
+		Category.UpdateCSVMetadata();
 	}
 #endif
 }
