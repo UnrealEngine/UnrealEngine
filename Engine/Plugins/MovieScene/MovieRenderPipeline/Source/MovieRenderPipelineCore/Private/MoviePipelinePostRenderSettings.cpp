@@ -20,7 +20,7 @@ FMovieGraphPostRenderImageSequencePlayOptions::FMovieGraphPostRenderImageSequenc
 }
 
 FMovieGraphPostRenderSettings::FMovieGraphPostRenderSettings()
-	: OutputTypePriorityOrder({TEXT("EXR"), TEXT("PNG"), TEXT("JPEG"), TEXT("MP4"), TEXT("BMP"), TEXT("MOV"), TEXT("MXF")})
+	: OutputTypePriorityOrder({TEXT("EXR"), TEXT("PNG"), TEXT("JPEG"), TEXT("MP4"), TEXT("BMP"), TEXT("MOV"), TEXT("MXF"), TEXT("PSD")})
 	, OutputTypePlayback(EMovieGraphOutputTypePlayback::UsePriorityOrder)
 	, DirectoryOpenBehavior(EMovieGraphDirectoryOpenBehavior::OpenDirectoryForAllJobs)
 {

@@ -30,6 +30,8 @@ class UMovieRenderGraphEditorSettings : public UDeveloperSettings
 public:
 	UE_API UMovieRenderGraphEditorSettings();
 
+	UE_API virtual void PostInitProperties() override;
+
 	UE_API virtual FName GetCategoryName() const override;
 
 #if WITH_EDITOR
@@ -78,6 +80,11 @@ public:
 	/** Whether the Rendering category is shown for Quick Render Basic configuration. */
 	UPROPERTY(Config)
 	bool bShowQuickRenderBasicConfigRendering = false;
+
+private:
+	/** Tracks whether PSD support has been added to editor preferences saved before the format was introduced. */
+	UPROPERTY(Config)
+	bool bHasMigratedPSDOutputTypePriority = false;
 };
 
 #undef UE_API

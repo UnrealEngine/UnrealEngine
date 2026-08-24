@@ -192,6 +192,10 @@ struct FMovieGraphPostRenderSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output", DisplayName = "Image Sequences")
 	FMovieGraphPostRenderImageSequencePlayOptions PostRenderImageSequencePlayOptions;
 
+	/** These options are used to determine how to play rendered PSD images. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output", DisplayName = "PSD Images")
+	FMovieGraphPostRenderImageSequencePlayOptions PostRenderPSDImagePlayOptions;
+
 	/** These options are used to determine how to play Apple ProRes movies. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Play Render Output", DisplayName = "Apple ProRes Movies")
 	FMovieGraphPostRenderVideoPlayOptions PostRenderAppleProResPlayOptions;

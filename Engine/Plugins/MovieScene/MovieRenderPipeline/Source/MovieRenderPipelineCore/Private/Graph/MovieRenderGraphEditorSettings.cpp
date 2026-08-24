@@ -22,6 +22,26 @@ UMovieRenderGraphEditorSettings::UMovieRenderGraphEditorSettings()
 	AddDefaultVisibleOutputTypes(VisibleQuickRenderBasicConfigOutputTypes);
 }
 
+void UMovieRenderGraphEditorSettings::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	if (!bHasMigratedPSDOutputTypePriority)
+	{
+		const bool bHasPSDOutputType = PostRenderSettings.OutputTypePriorityOrder.ContainsByPredicate([](const FString& Extension)
+		{
+			return Extension.Equals(TEXT("PSD"), ESearchCase::IgnoreCase);
+		});
+
+		if (!bHasPSDOutputType)
+		{
+			PostRenderSettings.OutputTypePriorityOrder.Add(TEXT("PSD"));
+		}
+
+		bHasMigratedPSDOutputTypePriority = true;
+	}
+}
+
 FName UMovieRenderGraphEditorSettings::GetCategoryName() const
 {
 	return FName(TEXT("Plugins"));
@@ -33,6 +53,10 @@ void UMovieRenderGraphEditorSettings::PostEditChangeChainProperty(FPropertyChang
 	static FProperty* ImageSequenceOptions =
 		FMovieGraphPostRenderSettings::StaticStruct()->FindPropertyByName(
 			GET_MEMBER_NAME_STRING_CHECKED(FMovieGraphPostRenderSettings, PostRenderImageSequencePlayOptions));
+
+	static FProperty* PSDImageOptions =
+		FMovieGraphPostRenderSettings::StaticStruct()->FindPropertyByName(
+			GET_MEMBER_NAME_STRING_CHECKED(FMovieGraphPostRenderSettings, PostRenderPSDImagePlayOptions));
 
 	static FProperty* ProResOptions =
 		FMovieGraphPostRenderSettings::StaticStruct()->FindPropertyByName(
@@ -63,13 +87,16 @@ void UMovieRenderGraphEditorSettings::PostEditChangeChainProperty(FPropertyChang
 	// If the Playback Method changes, update some other properties to reflect the most likely use case of this playback method.
 	if ((PropertyChangedEvent.Property != nullptr) && (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FMovieGraphPostRenderVideoPlayOptions, PlaybackMethod)))
 	{
-		if (PropertyChangedEvent.PropertyChain.Contains(ImageSequenceOptions))
+		if (PropertyChangedEvent.PropertyChain.Contains(ImageSequenceOptions) || PropertyChangedEvent.PropertyChain.Contains(PSDImageOptions))
 		{
-			UpdatePlayOptions(&PostRenderSettings.PostRenderImageSequencePlayOptions);
+			FMovieGraphPostRenderImageSequencePlayOptions& ImagePlayOptions = PropertyChangedEvent.PropertyChain.Contains(PSDImageOptions)
+				? PostRenderSettings.PostRenderPSDImagePlayOptions
+				: PostRenderSettings.PostRenderImageSequencePlayOptions;
+			UpdatePlayOptions(&ImagePlayOptions);
 
 			// Image sequences additionally have a Playback Range option that needs to be updated
-			const EMovieGraphPlaybackMethod PlaybackMethod = PostRenderSettings.PostRenderImageSequencePlayOptions.PlaybackMethod;
-			PostRenderSettings.PostRenderImageSequencePlayOptions.PlaybackRange = (PlaybackMethod == EMovieGraphPlaybackMethod::CustomViewer)
+			const EMovieGraphPlaybackMethod PlaybackMethod = ImagePlayOptions.PlaybackMethod;
+			ImagePlayOptions.PlaybackRange = (PlaybackMethod == EMovieGraphPlaybackMethod::CustomViewer)
 				? EMovieGraphImageSequencePlaybackRange::FullRange
 				: EMovieGraphImageSequencePlaybackRange::FirstFrameOnly;
 		}
