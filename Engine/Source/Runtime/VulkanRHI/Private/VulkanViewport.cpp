@@ -9,6 +9,7 @@
 #include "VulkanPendingState.h"
 #include "VulkanContext.h"
 #include "VulkanBarriers.h"
+#include "VulkanRenderpass.h"
 #include "GlobalShader.h"
 #include "HAL/PlatformAtomics.h"
 #include "Engine/RendererSettings.h"
@@ -150,10 +151,9 @@ FVulkanViewport::~FVulkanViewport()
 		{
 			FBackbufferImageData& Data = BackBufferData[Index];
 
-			// FIXME: race condition on TransitionAndLayoutManager, could this be called from RT while RHIT is active?
 			if (Data.Texture.IsValid())
 			{
-				Device.NotifyDeletedImage(Data.Texture->Image, true);
+				Device.GetRenderPassManager().NotifyDeletedImage(Data.Texture->Image, Data.Texture->GetDesc().Flags);
 			}
 		}
 		BackBufferData.Empty();
@@ -577,7 +577,7 @@ void FVulkanViewport::DestroySwapchain(FVulkanSwapChainRecreateInfo* RecreateInf
 			FBackbufferImageData& Data = BackBufferData[Index];
 			if (Data.Texture.IsValid())
 			{
-				Device.NotifyDeletedImage(Data.Texture->Image, true);
+				Device.GetRenderPassManager().NotifyDeletedImage(Data.Texture->Image, Data.Texture->GetDesc().Flags);
 				Data.Texture = nullptr;
 			}
 			Data.TextureView = nullptr;

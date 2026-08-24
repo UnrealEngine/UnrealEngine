@@ -1636,17 +1636,6 @@ const VkComponentMapping& FVulkanDevice::GetFormatComponentMapping(EPixelFormat 
 	return PixelFormatComponentMapping[UEFormat];
 }
 
-void FVulkanDevice::NotifyDeletedImage(VkImage Image, bool bRenderTarget)
-{
-	if (bRenderTarget)
-	{
-		// Contexts first, as it may clear the current framebuffer
-		GetImmediateContext().NotifyDeletedRenderTarget(Image);
-		// Delete framebuffers using this image
-		GetRenderPassManager().NotifyDeletedRenderTarget(Image);
-	}
-}
-
 void FVulkanDevice::NotifyDeletedGfxPipeline(class FVulkanGraphicsPipelineState* Pipeline)
 {
 	//#todo-rco: Loop through all contexts!

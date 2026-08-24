@@ -531,8 +531,6 @@ public:
 		return *ImmediateContext;
 	}
 
-	void NotifyDeletedImage(VkImage Image, bool bRenderTarget);
-
 #if VULKAN_ENABLE_DRAW_MARKERS
 	inline PFN_vkCmdInsertDebugUtilsLabelEXT GetCmdInsertDebugLabel() const
 	{

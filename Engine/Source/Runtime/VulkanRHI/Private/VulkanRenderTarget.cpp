@@ -679,6 +679,7 @@ void FVulkanCommandListContext::RHIEndRenderPass()
 
 		check(CurrentRenderPass);
 		CurrentRenderPass = nullptr;
+		CurrentFramebuffer = nullptr;
 	}
 }
 

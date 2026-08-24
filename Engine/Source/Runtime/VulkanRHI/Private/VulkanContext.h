@@ -360,8 +360,6 @@ public:
 		return PendingComputeState;
 	}
 
-	void NotifyDeletedRenderTarget(VkImage Image);
-
 	inline FVulkanRenderPass* GetCurrentRenderPass()
 	{
 		return CurrentRenderPass;

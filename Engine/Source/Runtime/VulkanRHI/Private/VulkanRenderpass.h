@@ -963,7 +963,7 @@ public:
 	FRWLock RenderPassesLock;
 	FRWLock FramebuffersLock;
 
-	void NotifyDeletedRenderTarget(VkImage Image);
+	void NotifyDeletedImage(VkImage Image, ETextureCreateFlags UEFlags);
 
 private:
 

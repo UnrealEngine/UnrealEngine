@@ -17,7 +17,7 @@ public:
 		return NumColorAttachments;
 	}
 
-	void Destroy(FVulkanDevice& Device);
+	void Destroy(FVulkanDevice& Device, bool bImmediate);
 
 	VkFramebuffer GetHandle()
 	{
@@ -35,14 +35,7 @@ public:
 	// Copy from the Depth render target partial view
 	FVulkanView const* PartialDepthTextureView = nullptr;
 
-	bool ContainsRenderTarget(FRHITexture* Texture) const
-	{
-		ensure(Texture);
-		FVulkanTexture* VulkanTexture = ResourceCast(Texture);
-		return ContainsRenderTarget(VulkanTexture->Image);
-	}
-
-	bool ContainsRenderTarget(VkImage Image) const
+	bool ContainsImage(VkImage Image) const
 	{
 		ensure(Image != VK_NULL_HANDLE);
 		for (uint32 Index = 0; Index < NumColorAttachments; ++Index)
@@ -51,9 +44,15 @@ public:
 			{
 				return true;
 			}
+			if (ColorResolveTargetImages[Index] == Image)
+			{
+				return true;
+			}
 		}
 
-		return (DepthStencilRenderTargetImage == Image);
+		return ((DepthStencilRenderTargetImage == Image) ||
+			(DepthStencilResolveRenderTargetImage == Image) ||
+			(FragmentDensityImage == Image));
 	}
 
 	VkRect2D GetRenderArea() const

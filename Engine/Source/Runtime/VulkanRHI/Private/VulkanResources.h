@@ -703,7 +703,6 @@ public:
 		VkFormat* OutViewFormat = nullptr,
 		bool bForceLinearTexture = false);
 
-	void DestroySurface();
 	void InvalidateMappedMemory();
 	void* GetMappedPointer();
 		

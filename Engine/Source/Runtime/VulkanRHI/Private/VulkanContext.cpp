@@ -303,15 +303,6 @@ FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDevice& InDevice, FV
 	StaticUniformBuffers.AddZeroed(FUniformBufferStaticSlotRegistry::Get().GetSlotCount());
 }
 
-void FVulkanCommandListContext::NotifyDeletedRenderTarget(VkImage Image)
-{
-	if (CurrentFramebuffer && CurrentFramebuffer->ContainsRenderTarget(Image))
-	{
-		CurrentFramebuffer = nullptr;
-	}
-}
-
-
 void FVulkanCommandListContext::ReleasePendingState()
 {
 	delete PendingGfxState;

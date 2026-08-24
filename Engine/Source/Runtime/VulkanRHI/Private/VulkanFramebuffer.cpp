@@ -249,12 +249,17 @@ FVulkanTextureViewDesc FVulkanFramebuffer::GetDefaultRenderTargetViewDesc(const 
 	return ViewDesc;
 }
 
-void FVulkanFramebuffer::Destroy(FVulkanDevice& Device)
+void FVulkanFramebuffer::Destroy(FVulkanDevice& Device, bool bImmediate)
 {
-	FVulkanDeferredDeletionQueue& Queue = Device.GetDeferredDeletionQueue();
+	if (bImmediate)
+	{
+		VulkanRHI::vkDestroyFramebuffer(Device.GetHandle(), Framebuffer, VULKAN_CPU_ALLOCATOR);
+	}
+	else
+	{
+		Device.GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Framebuffer, Framebuffer);
+	}
 
-	// will be deleted in reverse order
-	Queue.EnqueueResource(FVulkanDeferredDeletionQueue::EType::Framebuffer, Framebuffer);
 	Framebuffer = VK_NULL_HANDLE;
 
 	DEC_DWORD_STAT(STAT_VulkanNumFrameBuffers);

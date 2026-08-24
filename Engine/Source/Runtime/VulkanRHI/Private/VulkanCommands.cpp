@@ -823,8 +823,8 @@ void FVulkanCommandListContext::RHIClearMRT(bool bClearColor, int32 NumClearColo
 	FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();
 	//FRCLog::Printf(TEXT("RHIClearMRT"));
 
-	const uint32 NumColorAttachments = CurrentFramebuffer->GetNumColorAttachments();
-	check(!bClearColor || (uint32)NumClearColors <= NumColorAttachments);
+	const uint32 MaxColorAttachments = CurrentFramebuffer ? CurrentFramebuffer->GetNumColorAttachments() : MaxSimultaneousRenderTargets;
+	check(!bClearColor || (uint32)NumClearColors <= MaxColorAttachments);
 	InternalClearMRT(CommandBuffer, bClearColor, bClearColor ? NumClearColors : 0, ClearColorArray, bClearDepth, Depth, bClearStencil, Stencil);
 }
 

@@ -8,6 +8,7 @@
 #include "VulkanMemory.h"
 #include "VulkanContext.h"
 #include "VulkanPendingState.h"
+#include "VulkanRenderpass.h"
 #include "Containers/ResourceArray.h"
 #include "VulkanLLM.h"
 #include "VulkanBarriers.h"
@@ -716,7 +717,7 @@ void FVulkanTexture::InternalMoveSurface(FVulkanDevice& InDevice, FVulkanCommand
 
 	{
 		check(Image != VK_NULL_HANDLE);
-		InDevice.NotifyDeletedImage(Image, bRenderTarget);
+		InDevice.GetRenderPassManager().NotifyDeletedImage(Image, UEFlags);
 		InDevice.GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Image, Image);
 
 		if (GVulkanLogDefrag)
@@ -727,63 +728,6 @@ void FVulkanTexture::InternalMoveSurface(FVulkanDevice& InDevice, FVulkanCommand
 
 	Image = MovedImage;
 }
-
-void FVulkanTexture::DestroySurface()
-{
-	const bool bIsLocalOwner = (ImageOwnerType == EImageOwnerType::LocalOwner);
-	const bool bHasExternalOwner = (ImageOwnerType == EImageOwnerType::ExternalOwner);
-
-	if (CpuReadbackBuffer)
-	{
-		Device->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Buffer, CpuReadbackBuffer->Buffer);
-		Device->GetMemoryManager().FreeVulkanAllocation(Allocation);
-		delete CpuReadbackBuffer;
-
-	}
-	else if (bIsLocalOwner || bHasExternalOwner)
-	{
-		const bool bRenderTarget = EnumHasAnyFlags(GetDesc().Flags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable | TexCreate_ResolveTargetable);
-		Device->NotifyDeletedImage(Image, bRenderTarget);
-
-		if (bIsLocalOwner)
-		{
-			// If we don't own the allocation, it's transient memory not included in stats
-			if (Allocation.HasAllocation())
-			{
-				VulkanTextureDestroyed(GetDesc(), Allocation.Size);
-			}
-
-			if (Image != VK_NULL_HANDLE)
-			{
-				Device->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Image, Image);
-
-				if (ReservedResourceData)
-				{
-					check(!Allocation.HasAllocation());
-					CommitReservedResource(0);
-					VulkanTextureDestroyed(GetDesc(), MemoryRequirements.size);
-				}
-				else
-				{
-					Device->GetMemoryManager().FreeVulkanAllocation(Allocation);
-				}
-
-				Image = VK_NULL_HANDLE;
-			}
-		}
-		else
-		{
-			Image = VK_NULL_HANDLE;
-			if (ExternalImageDeleteCallbackInfo.Function)
-			{
-				ExternalImageDeleteCallbackInfo.Function(ExternalImageDeleteCallbackInfo.UserData);
-			}
-		}
-
-		ImageOwnerType = EImageOwnerType::None;
-	}
-}
-
 
 void FVulkanTexture::InvalidateMappedMemory()
 {
@@ -2409,22 +2353,80 @@ FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateD
 FVulkanTexture::~FVulkanTexture()
 {
 	VULKAN_TRACK_OBJECT_DELETE(FVulkanTexture, this);
-	if (ImageOwnerType != EImageOwnerType::Aliased)
+
+	// Aliasing textures don't own any of their resources
+	if (ImageOwnerType == EImageOwnerType::Aliased)
 	{
-		if (PartialView != DefaultView)
+		return;
+	}
+
+	const bool bIsLocalOwner = (ImageOwnerType == EImageOwnerType::LocalOwner);
+	const bool bHasExternalOwner = (ImageOwnerType == EImageOwnerType::ExternalOwner);
+
+	if (PartialView != DefaultView)
+	{
+		delete PartialView;
+		PartialView = nullptr;
+	}
+
+	delete DefaultView;
+	DefaultView = nullptr;
+
+	for (auto& Pair : InternalViews)
+	{
+		delete Pair.Value;
+	}
+	InternalViews.Reset();
+
+	if (CpuReadbackBuffer)
+	{
+		Device->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Buffer, CpuReadbackBuffer->Buffer);
+		Device->GetMemoryManager().FreeVulkanAllocation(Allocation);
+		delete CpuReadbackBuffer;
+		CpuReadbackBuffer = nullptr;
+		return;
+	}
+
+	if (bIsLocalOwner || bHasExternalOwner)
+	{
+		Device->GetRenderPassManager().NotifyDeletedImage(Image, GetDesc().Flags);
+
+		if (bIsLocalOwner)
 		{
-			delete PartialView;
+			// If we don't own the allocation, it's transient memory not included in stats
+			if (Allocation.HasAllocation())
+			{
+				VulkanTextureDestroyed(GetDesc(), Allocation.Size);
+			}
+
+			if (Image != VK_NULL_HANDLE)
+			{
+				Device->GetDeferredDeletionQueue().EnqueueResource(FVulkanDeferredDeletionQueue::EType::Image, Image);
+
+				if (ReservedResourceData)
+				{
+					check(!Allocation.HasAllocation());
+					CommitReservedResource(0);
+					VulkanTextureDestroyed(GetDesc(), MemoryRequirements.size);
+				}
+				else
+				{
+					Device->GetMemoryManager().FreeVulkanAllocation(Allocation);
+				}
+
+				Image = VK_NULL_HANDLE;
+			}
+		}
+		else
+		{
+			Image = VK_NULL_HANDLE;
+			if (ExternalImageDeleteCallbackInfo.Function)
+			{
+				ExternalImageDeleteCallbackInfo.Function(ExternalImageDeleteCallbackInfo.UserData);
+			}
 		}
 
-		delete DefaultView;
-
-		for (auto& Pair : InternalViews)
-		{
-			delete Pair.Value;
-		}
-		InternalViews.Reset();
-		
-		DestroySurface();
+		ImageOwnerType = EImageOwnerType::None;
 	}
 }
 
@@ -2441,12 +2443,6 @@ void FVulkanTexture::AliasTextureResources(FTextureRHIRef& SrcTextureRHI)
 void FVulkanTexture::UpdateLinkedViews(const FVulkanContextArray& Contexts)
 {
 	UpdateViews(Contexts, ImageUsageFlags);
-
-	const bool bRenderTarget = EnumHasAnyFlags(GetDesc().Flags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable | TexCreate_ResolveTargetable);
-	if (bRenderTarget)
-	{
-		Device->NotifyDeletedImage(Image, true);
-	}
 
 	for (TPair<uint32, FVulkanView*>& Pair : InternalViews)
 	{

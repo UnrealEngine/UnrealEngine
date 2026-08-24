@@ -34,12 +34,13 @@ FVulkanRenderPassManager::~FVulkanRenderPassManager()
 		delete Pair.Value;
 	}
 
+	constexpr bool bImmediate = false;
 	for (auto& Pair : Framebuffers)
 	{
 		FFramebufferList* List = Pair.Value;
 		for (int32 Index = List->Framebuffer.Num() - 1; Index >= 0; --Index)
 		{
-			List->Framebuffer[Index]->Destroy(Device);
+			List->Framebuffer[Index]->Destroy(Device, bImmediate);
 			delete List->Framebuffer[Index];
 		}
 		delete List;
@@ -219,19 +220,44 @@ void FVulkanRenderPassManager::EndRenderPass(FVulkanCommandListContext& Context)
 	VulkanRHI::DebugHeavyWeightBarrier(CommandBuffer.GetHandle(), 1);
 }
 
-void FVulkanRenderPassManager::NotifyDeletedRenderTarget(VkImage Image)
+void FVulkanRenderPassManager::NotifyDeletedImage(VkImage Image, ETextureCreateFlags UEFlags)
 {
+	if (Image == VK_NULL_HANDLE)
+	{
+		return;
+	}
+
+	// Only process for images that can make it into a framebuffer
+	const bool bFramebufferTarget = EnumHasAnyFlags(UEFlags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable | TexCreate_ResolveTargetable | TexCreate_DepthStencilResolveTarget | TexCreate_Foveation);
+	if (!bFramebufferTarget)
+	{
+		return;
+	}
+
+	// Framebuffers aren't used in dynamic rendering
+	if (Device.GetOptionalExtensions().HasKHRDynamicRendering)
+	{
+		check(Framebuffers.IsEmpty());
+		return;
+	}
+
+	FRWScopeLock ScopedWriteLock(FramebuffersLock, SLT_Write);
 	for (auto It = Framebuffers.CreateIterator(); It; ++It)
 	{
 		FFramebufferList* List = It->Value;
 		for (int32 Index = List->Framebuffer.Num() - 1; Index >= 0; --Index)
 		{
 			FVulkanFramebuffer* Framebuffer = List->Framebuffer[Index];
-			if (Framebuffer->ContainsRenderTarget(Image))
+			if (Framebuffer->ContainsImage(Image))
 			{
 				List->Framebuffer.RemoveAtSwap(Index, EAllowShrinking::No);
-				Framebuffer->Destroy(Device);
-				delete Framebuffer;
+
+				Device.GetDeferredDeletionQueue().EnqueueFunc([Framebuffer](FVulkanDevice& InDevice)
+				{
+					constexpr bool bImmediate = true;
+					Framebuffer->Destroy(InDevice, bImmediate);
+					delete Framebuffer;
+				});
 			}
 		}
 
