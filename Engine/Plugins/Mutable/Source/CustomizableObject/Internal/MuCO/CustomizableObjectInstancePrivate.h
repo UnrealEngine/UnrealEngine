@@ -196,7 +196,7 @@ public:
 #endif
 	
 	UE_API FCustomizableInstanceComponentData* GetComponentData(const FName& ComponentName);
-	UE_API FCustomizableInstanceComponentData& GetComponentData(UE::Mutable::Private::FComponentId ComponentId);
+	UE_API FCustomizableInstanceComponentData* GetComponentData(UE::Mutable::Private::FComponentId ComponentId);
 	
 	UE_API void InvalidateGeneratedData();
 	

@@ -3344,7 +3344,7 @@ FMutableParameterData::FMutableParameterData(const FMutableParamUIMetadata& InPa
 
 uint32 GetTypeHash(const FTextureCache::FId& Key)
 {
-	return HashCombine(GetTypeHash(Key.Resource), Key.SkippedMips, Key.bIsBake);
+	return HashCombine(GetTypeHash(Key.Resource), Key.bNeverStreamMips, Key.bIsBake);
 }
 
 

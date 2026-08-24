@@ -2300,7 +2300,7 @@ namespace impl
 				if (OperationData->bUseCaches)
 				{
 					FTextureCache& TextureCache = StrongObject->GetPrivate()->TextureCache;
-					const FTextureCache::FId TextureCacheKey = FTextureCache::FId(Image->ImageID, OperationData->MipsToSkip, OperationData->bBake);
+					const FTextureCache::FId TextureCacheKey = FTextureCache::FId(Image->ImageID, OperationData->bNeverStreamMips, OperationData->bBake);
 
 					if (const TStrongObjectPtr<const UTexture> CachedTexture = TextureCache.Get(TextureCacheKey))
 					{
@@ -2322,7 +2322,7 @@ namespace impl
 				const int32 FullLODCount = FMath::CeilLogTwo(MaxSize) + 1;
 				const int32 MinMipsInImage = FMath::Min(FullLODCount, UTexture::GetStaticMinTextureResidentMipCount());
 				const int32 MaxMipsToSkip = FullLODCount - MinMipsInImage;
-				int32 MipsToSkip = FMath::Min(MaxMipsToSkip, OperationData->MipsToSkip);
+				int32 MipsToSkip = OperationData->bNeverStreamMips ? 0 : MaxMipsToSkip;
 
 				if (Image->bIsNonProgressive || !FMath::IsPowerOfTwo(Image->FullImageSizeX) || !FMath::IsPowerOfTwo(Image->FullImageSizeY))
 				{
@@ -2713,8 +2713,6 @@ namespace impl
 		Operation->bNeverStreamMips = true;
 #endif
 	
-		Operation->MipsToSkip = !Operation->bNeverStreamMips ? 255 : 0; // // 0 means generate all mips. 255 means skip all possible mips until only UTexture::GetStaticMinTextureResidentMipCount() are left
-		
 		Operation->bUseCaches = Operation->bKeepOwnershipOfGeneratedResources && !Operation->bBake && !FLogBenchmarkUtil::IsBenchmarkingReportingEnabled() && CVarEnableCaches.GetValueOnGameThread();
 		Operation->bUseSkeletalMeshCache = Operation->bUseCaches && Object->bEnableMeshCache && !Operation->bLiveUpdateMode && CVarEnableMeshCache.GetValueOnGameThread();
 		Operation->bUseResueTextureCache = Operation->bUseCaches && Operation->bNeverStreamMips && CVarEnableMutableReuseInstanceTextures.GetValueOnGameThread();
@@ -2791,7 +2789,6 @@ namespace impl
 
 			// Ensure that in the case of running with the live update enabled we have mesh and mip streaming disabled
 			check(!Operation->bLiveUpdateMode || Operation->bNeverStreamMips);
-			check(!Operation->bLiveUpdateMode || Operation->MipsToSkip == 0);
 			check(!Operation->bLiveUpdateMode || !Operation->bStreamMeshLODs);
 			
 			Operation->LiveInstance = MutableSystem->NewInstance(

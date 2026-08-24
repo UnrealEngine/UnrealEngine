@@ -161,7 +161,8 @@ public:
 	{
 		UE::Mutable::Private::FImageId Resource;
 
-		int32 SkippedMips = 0;
+		/** Part of the key because it changes which mips the texture is generated with, and that is not part of the FImageId. */
+		bool bNeverStreamMips = false;
 
 		bool bIsBake = false;
 		

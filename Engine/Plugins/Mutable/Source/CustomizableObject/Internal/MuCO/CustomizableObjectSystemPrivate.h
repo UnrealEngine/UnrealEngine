@@ -332,9 +332,6 @@ public:
 	
 	int64 UpdateEndRealPeakBytes = 0;
 	
-	/** This option comes from the operation request. It is used to reduce the number of mipmaps that mutable must generate for images.  */
-	int32 MipsToSkip = 0;
-	
 	EUpdateResult UpdateResult = EUpdateResult::Success;
 	
 	/** This option comes from the operation request */
