@@ -31,7 +31,7 @@ namespace Jupiter.Implementation
 
 		public async Task<BlobId[]?> ResolveAsync(NamespaceId ns, ContentId contentId, bool mustBeContentId = false, CancellationToken cancellationToken = default)
 		{
-			using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.cid_resolve");
+			using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.cid_resolve");
 			// if cid is not found, we should check if the cid resolves to a blob
 			DataStorePartitionValue? value = await _cidTable.FindAsync(GetKeyspace(ns), CalculatePrefix(contentId), DataStoreCidRecord.GetPartitionKey(contentId), consistentRead:true, cancellationToken: cancellationToken);
 			DataStoreCidRecord? record = null;
@@ -81,7 +81,7 @@ namespace Jupiter.Implementation
 
 		public async Task PutAsync(NamespaceId ns, ContentId contentId, BlobId[] blobIdentifiers, ulong compressedSize, ulong rawSize, CancellationToken cancellationToken = default)
 		{
-			using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.cid_put");
+			using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.cid_put");
 			if (blobIdentifiers.Length != 1)
 			{
 				throw new NotImplementedException("Chunked blob identifiers not currently supported");
@@ -93,7 +93,7 @@ namespace Jupiter.Implementation
 
 		public async IAsyncEnumerable<ContentIdMapping> GetContentIdMappingsAsync(NamespaceId ns, ContentId contentId, [EnumeratorCancellation] CancellationToken cancellationToken = default)
 		{
-			using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.cid_list");
+			using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.cid_list");
 			DataStorePartitionValue? value = await _cidTable.FindAsync(GetKeyspace(ns), CalculatePrefix(contentId), DataStoreCidRecord.GetPartitionKey(contentId), consistentRead: true, cancellationToken: cancellationToken);
 
 			if (value == null)

@@ -67,7 +67,7 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 
 	private readonly ConcurrentDictionary<string, IDataStoreTableLog> _instances = new ConcurrentDictionary<string, IDataStoreTableLog>();
 
-	public DataStoreTableLogService(IServiceProvider provider, IDataStoreObjectStore objectStore, ICloudEventSource cloudEventSource, IOptionsMonitor<DataStoreSettings> settings, IOptionsMonitor<UnrealCloudDDCSettings> globalSettings, ILogger<DataStoreTableLogService> logger, Tracer tracer, Meter meter) : base("DataStoreTableLogService", TimeSpan.FromMinutes(5), new DataStoreTableLogServicePollingState(), logger)
+	public DataStoreTableLogService(IServiceProvider provider, IDataStoreObjectStore objectStore, ICloudEventSource cloudEventSource, IOptionsMonitor<DataStoreSettings> settings, IOptionsMonitor<UnrealCloudDDCSettings> globalSettings, ILogger<DataStoreTableLogService> logger, Tracer tracer) : base("DataStoreTableLogService", TimeSpan.FromMinutes(5), new DataStoreTableLogServicePollingState(), logger)
 	{
 		_provider = provider;
 		_objectStore = objectStore;
@@ -77,18 +77,18 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 		_logger = logger;
 		_tracer = tracer;
 
-		_startupReconcileDuration = meter.CreateHistogram<double>(
+		_startupReconcileDuration = DataStoreTelemetry.Meter.CreateHistogram<double>(
 			"datastore.startup.reconcile.duration",
 			unit: "ms",
 			description: "Wall time of the data store startup reconcile. No traffic is served until it completes, so it has to fit inside the kubernetes startup probe budget.");
-		_reconcileDuration = meter.CreateHistogram<double>(
+		_reconcileDuration = DataStoreTelemetry.Meter.CreateHistogram<double>(
 			"datastore.reconcile.duration",
 			unit: "ms",
 			description: "Wall time spent reconciling one table type, including any speculative hydration it triggered.");
-		_hydratedPrefixes = meter.CreateCounter<long>(
+		_hydratedPrefixes = DataStoreTelemetry.Meter.CreateCounter<long>(
 			"datastore.reconcile.hydrated_prefixes",
 			description: "Prefixes successfully hydrated by the reconcile rather than lazily on first access.");
-		_failedHydrations = meter.CreateCounter<long>(
+		_failedHydrations = DataStoreTelemetry.Meter.CreateCounter<long>(
 			"datastore.reconcile.hydration_failures",
 			description: "Prefixes the reconcile failed to hydrate. Those fall back to hydrating on first access, so a startup with these did not actually remove the stall.");
 
@@ -202,7 +202,7 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 			}
 
 			{
-				using TelemetrySpan span = _tracer.BuildDataStoreSpan("datastore.reconcileRemotePrefixes").SetAttribute("operation.name", "datastore.reconcileRemotePrefixes").SetAttribute("tableType", type.ToString());
+				using DataStoreOperation span = _tracer.BeginDataStoreOperation("datastore.reconcileRemotePrefixes").SetAttribute("operation.name", "datastore.reconcileRemotePrefixes").SetAttribute("tableType", type.ToString());
 				ConcurrentBag<Task<bool>> pendingHydrationTasks = new ConcurrentBag<Task<bool>>();
 				await Parallel.ForEachAsync(_objectStore.EnumeratePrefixesAsync(type, token), new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = _settings.CurrentValue.MaxParallelReconcileTasks }, async (entry, innertoken) =>
 				{
@@ -242,7 +242,7 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 			}
 
 			{
-				using TelemetrySpan span = _tracer.BuildDataStoreSpan("datastore.reconcileLocalPrefixes").SetAttribute("operation.name", "datastore.reconcileLocalPrefixes").SetAttribute("tableType", type.ToString());
+				using DataStoreOperation span = _tracer.BeginDataStoreOperation("datastore.reconcileLocalPrefixes").SetAttribute("operation.name", "datastore.reconcileLocalPrefixes").SetAttribute("tableType", type.ToString());
 				// verify consistency on any prefix that only exists locally
 				ConcurrentBag<Task<bool>> pendingHydrationTasks = new ConcurrentBag<Task<bool>>();
 				await Parallel.ForEachAsync(FilesystemDataStoreTableLog.EnumeratePrefixes(_settings, type, token), new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = _settings.CurrentValue.MaxParallelReconcileTasks },
@@ -358,7 +358,7 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 
 		WarnOnUnsafeDehydrationThresholds();
 		
-		using TelemetrySpan _ = _tracer.BuildDataStoreSpan("datastore.startup").SetAttribute("operation.name", "datastore.startup");
+		using DataStoreOperation _ = _tracer.BeginDataStoreOperation("datastore.startup").SetAttribute("operation.name", "datastore.startup");
 
 		_logger.LogInformation("Starting data store reconcile with object store");
 

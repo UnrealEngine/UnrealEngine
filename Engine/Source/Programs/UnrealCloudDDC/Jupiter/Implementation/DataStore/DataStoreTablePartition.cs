@@ -307,9 +307,8 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		_compactPartitions = compactPartitions;
 		_store = CreateRecordStore();
 
-		Meter meter = provider.GetRequiredService<Meter>();
 		LazyInitializer.EnsureInitialized(ref s_partitionSizeCounter, () =>
-			meter.CreateUpDownCounter<long>(
+			DataStoreTelemetry.Meter.CreateUpDownCounter<long>(
 				"datastore.partition.size",
 				unit: "Byte",
 				description: "Current total byte size of all values held in a DataStore partition."));
@@ -317,22 +316,22 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		// Only duration and entry count go to the meter, and deliberately without the prefix - a tag per prefix would be
 		// thousands of series per table. The per load log line carries the prefix and the rest of the detail.
 		LazyInitializer.EnsureInitialized(ref s_partitionLoadDuration, () =>
-			meter.CreateHistogram<double>(
+			DataStoreTelemetry.Meter.CreateHistogram<double>(
 				"datastore.partition.load.duration",
 				unit: "ms",
 				description: "Wall time spent reading a DataStore partition's log into memory."));
 		LazyInitializer.EnsureInitialized(ref s_partitionLoadEntries, () =>
-			meter.CreateHistogram<long>(
+			DataStoreTelemetry.Meter.CreateHistogram<long>(
 				"datastore.partition.load.entries",
 				description: "Log entries replayed to load a DataStore partition into memory."));
 		// A partition quietly serving an incomplete view of its log is what this counter exists to make alertable
 		LazyInitializer.EnsureInitialized(ref s_partitionSegmentsSkipped, () =>
-			meter.CreateCounter<long>(
+			DataStoreTelemetry.Meter.CreateCounter<long>(
 				"datastore.partition.load.segments_skipped",
 				description: "Log segments that could not be read and were skipped while loading a DataStore partition, leaving it missing records."));
 		// The count of reqiests that has needed to wait on hydration.
 		LazyInitializer.EnsureInitialized(ref s_partitionHydrationWaits, () =>
-			meter.CreateCounter<long>(
+			DataStoreTelemetry.Meter.CreateCounter<long>(
 				"datastore.partition.hydration.waits",
 				description: "Requests that had to wait for a DataStore partition to be hydrated before they could be served."));
 
@@ -373,7 +372,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 	private async Task RunHydrationAsync()
 	{
-		using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.hydrate")
+		using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.hydrate")
 			.SetAttribute("type", _type.ToString())
 			.SetAttribute("keyspace", _keyspaceId.ToString())
 			.SetAttribute("prefix", _prefix);
@@ -543,7 +542,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	/// </summary>
 	private async Task RebuildPartitionAsync(CancellationToken token)
 	{
-		using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.rebuild")
+		using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.rebuild")
 			.SetAttribute("type", _type.ToString())
 			.SetAttribute("keyspace", _keyspaceId.ToString())
 			.SetAttribute("prefix", _prefix);
@@ -709,7 +708,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		// latest writes live only in the in-memory store and the open segment file, which GetEntriesAsync cannot
 		// re-read, so clearing the store without flushing would lose those writes until the next periodic flush. Flushing here
 		// keeps dehydration lossless regardless of caller.
-		using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.dehydrate");
+		using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.dehydrate");
 		await _tableLog.FlushAsync();
 
 		// a write may have started during the flush - if so, leave the partition resident and try again next pass
@@ -859,7 +858,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	public async Task InsertAsync(DataStorePartitionKey key, TObjectType record, bool isFinalized, CancellationToken cancellationToken)
 	{
 		using OperationScope op = BeginOperation();
-		using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.insert_record");
+		using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.insert_record");
 		await EnsureHydrationAsync(cancellationToken);
 
 		cancellationToken.ThrowIfCancellationRequested();
@@ -908,7 +907,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 			if (writeToLog)
 			{
-				using TelemetrySpan _ = _tracer.BuildDataStoreSpan("datastore.update_log");
+				using DataStoreOperation _ = _tracer.BeginDataStoreOperation("datastore.update_log");
 				await _tableLog.InsertAsync(key, payload, cancellationToken: cancellationToken);
 
 				if (_onObjectWritten != null)
@@ -952,7 +951,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 
 		if (writeToLog)
 		{
-			using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.update_log");
+			using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.update_log");
 			Task? onObjectWrittenTask = null;
 			if (_onObjectWritten != null)
 			{
@@ -1088,7 +1087,7 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 	public async Task DeleteAsync(DataStorePartitionKey key, CancellationToken cancellationToken)
 	{
 		using OperationScope op = BeginOperation();
-		using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.delete_record");
+		using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.delete_record");
 		await EnsureHydrationAsync(cancellationToken);
 
 		// insert the delete record into the log

@@ -29,7 +29,7 @@ public class DataStoreReferencesStore : IReferencesStore
 
 	public async Task<RefRecord> GetAsync(NamespaceId ns, BucketId bucket, RefId key, IReferencesStore.FieldFlags fieldFlags, IReferencesStore.OperationFlags opFlags, CancellationToken cancellationToken = default)
 	{
-		using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.ref_get");
+		using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.ref_get");
 		//bool consistentRead = opFlags.HasFlag(IReferencesStore.OperationFlags.BypassCache);
 		// we always do consistent reads due make sure a ddc client can find its values in a different pod immediate
 		// if we used something like sticky sessions instead we could avoid this and just make sure the same client hit the same pod
@@ -49,7 +49,7 @@ public class DataStoreReferencesStore : IReferencesStore
 
 	public async Task PutAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobHash, byte[] blob, bool isFinalized, bool allowOverwrite = false, CancellationToken cancellationToken = default)
 	{
-		using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.ref_put");
+		using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.ref_put");
 		NamespacePolicy policy = _namespacePolicyResolver.GetPoliciesForNs(ns);
 		bool allowOverwrites = policy.AllowOverwritesOfRefs || allowOverwrite;
 
@@ -73,7 +73,7 @@ public class DataStoreReferencesStore : IReferencesStore
 
 	public async Task FinalizeAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobIdentifier, CancellationToken cancellationToken = default)
 	{
-		using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.ref_finalize");
+		using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.ref_finalize");
 		KeyspaceId keyspace = GetKeyspace(ns);
 		DataStorePartitionValue? value = await _refTable.FindAsync(keyspace, bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key), consistentRead: true, cancellationToken: cancellationToken);
 		if (value == null)
@@ -141,7 +141,7 @@ public class DataStoreReferencesStore : IReferencesStore
 
 	public async Task<bool> DeleteAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken = default)
 	{
-		using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.ref_delete");
+		using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.ref_delete");
 		await _refTable.DeleteAsync(GetKeyspace(ns), bucket.ToString(), DataStoreRefRecord.GetPartitionKey(key), cancellationToken);
 
 		return true;
@@ -149,14 +149,14 @@ public class DataStoreReferencesStore : IReferencesStore
 
 	public async Task<long> DropNamespaceAsync(NamespaceId ns, CancellationToken cancellationToken = default)
 	{
-		using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.ref_drop_namespace");
+		using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.ref_drop_namespace");
 		return await _refTable.DropKeyspaceAsync(GetKeyspace(ns), cancellationToken);
 	}
 
-	public Task<long> DeleteBucketAsync(NamespaceId ns, BucketId bucket, CancellationToken cancellationToken = default)
+	public async Task<long> DeleteBucketAsync(NamespaceId ns, BucketId bucket, CancellationToken cancellationToken = default)
 	{
-		using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.ref_drop_bucket");
-		return _refTable.DropPrefixAsync(GetKeyspace(ns), bucket.ToString(), cancellationToken);
+		using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.ref_drop_bucket");
+		return await _refTable.DropPrefixAsync(GetKeyspace(ns), bucket.ToString(), cancellationToken);
 	}
 
 	public Task UpdateTTL(NamespaceId ns, BucketId bucket, RefId refId, uint ttl, CancellationToken cancellationToken = default)

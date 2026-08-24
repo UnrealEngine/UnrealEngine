@@ -2,6 +2,8 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -68,15 +70,107 @@ public interface IDataStoreObjectStore
 	Task DeleteFilesAsync(KeyspaceId keyspace, string remotePath, CancellationToken cancellationToken);
 }
 
+/// <summary>
+/// Names and the meter shared by all DataStore telemetry.
+/// </summary>
+public static class DataStoreTelemetry
+{
+	/// <summary>
+	/// Shared by the meter, the trace source, and the service.name on DataStore spans - BaseStartup keys both
+	/// subscriptions off this name.
+	/// </summary>
+	public const string Name = "DataStore";
+
+	/// <summary>
+	/// Tag carrying the operation the measurement belongs to, e.g. "datastore.ref_get".
+	/// </summary>
+	public const string OperationTagName = "datastore.operation";
+
+	/// <summary>
+	/// Every datastore.* instrument is created from this meter, which BaseStartup subscribes unconditionally - so the
+	/// metrics are always exported, unlike the trace source of the same name that OTEL_TRACE_DATASTORE_REQUESTS gates
+	/// because per operation spans are far too expensive to leave on at our volume. Keeping every instrument on the one
+	/// meter is what makes that guarantee checkable in a single place, rather than something each call site can get
+	/// wrong by reaching for the injected Meter instead.
+	/// </summary>
+	public static Meter Meter { get; } = new Meter(Name);
+}
+
 public static class DataStoreTraceExtensions
 {
-	private static readonly Tracer s_dataStoreTracer = TracerProvider.Default.GetTracer(DataStoreServiceName);
+	private static readonly Tracer s_dataStoreTracer = TracerProvider.Default.GetTracer(DataStoreTelemetry.Name);
 
-	private const string DataStoreServiceName = "DataStore";
+	/// <summary>
+	/// Duration of every DataStore operation. Throughput comes from this same metric through the count aggregator, a
+	/// distribution already carries it, so there is deliberately no separate counter to pay for.
+	/// </summary>
+	private static readonly Histogram<double> s_operationDuration = DataStoreTelemetry.Meter.CreateHistogram<double>(
+		"datastore.operation.duration",
+		unit: "ms",
+		description: "Wall time of a single DataStore operation.");
 
+	/// <summary>
+	/// Opens a scope covering one DataStore operation. The duration metric is always recorded; the span it wraps is only
+	/// a real span when the DataStore trace source is subscribed, and a no-op one otherwise.
+	/// </summary>
 	[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Useful to create from the tracer in case we want to use that context")]
-	public static TelemetrySpan BuildDataStoreSpan(this Tracer tracer, string spanName)
+	public static DataStoreOperation BeginDataStoreOperation(this Tracer tracer, string operationName)
 	{
-		return s_dataStoreTracer.StartActiveSpan(spanName, parentContext: Tracer.CurrentSpan.Context).SetAttribute("type", "db").SetAttribute("operation.name", spanName).SetAttribute("service.name", DataStoreServiceName);
+		TelemetrySpan span = s_dataStoreTracer.StartActiveSpan(operationName, parentContext: Tracer.CurrentSpan.Context).SetAttribute("type", "db").SetAttribute("operation.name", operationName).SetAttribute("service.name", DataStoreTelemetry.Name);
+		return new DataStoreOperation(span, operationName, Stopwatch.GetTimestamp());
+	}
+
+	internal static void RecordOperation(string operationName, double elapsedMs)
+	{
+		s_operationDuration.Record(elapsedMs, new KeyValuePair<string, object?>(DataStoreTelemetry.OperationTagName, operationName));
+	}
+}
+
+/// <summary>
+/// Scope covering a single DataStore operation, timing it for <c>datastore.operation.duration</c> and carrying the
+/// matching span. Only the operation name is used as a metric tag - keyspace and prefix stay span and log only, a tag
+/// per prefix would be thousands of series per table.
+/// </summary>
+public readonly struct DataStoreOperation : IDisposable
+{
+	private readonly TelemetrySpan _span;
+	private readonly string _operationName;
+	private readonly long _startTimestamp;
+
+	internal DataStoreOperation(TelemetrySpan span, string operationName, long startTimestamp)
+	{
+		_span = span;
+		_operationName = operationName;
+		_startTimestamp = startTimestamp;
+	}
+
+	public DataStoreOperation SetAttribute(string key, string value)
+	{
+		_span.SetAttribute(key, value);
+		return this;
+	}
+
+	public DataStoreOperation SetAttribute(string key, long value)
+	{
+		_span.SetAttribute(key, value);
+		return this;
+	}
+
+	public DataStoreOperation SetAttribute(string key, bool value)
+	{
+		_span.SetAttribute(key, value);
+		return this;
+	}
+
+	public DataStoreOperation SetAttribute(string key, double value)
+	{
+		_span.SetAttribute(key, value);
+		return this;
+	}
+
+	public void Dispose()
+	{
+		DataStoreTraceExtensions.RecordOperation(_operationName, Stopwatch.GetElapsedTime(_startTimestamp).TotalMilliseconds);
+		_span.Dispose();
 	}
 }

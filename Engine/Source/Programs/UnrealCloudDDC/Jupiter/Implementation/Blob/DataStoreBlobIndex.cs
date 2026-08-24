@@ -29,7 +29,7 @@ namespace Jupiter.Implementation.Blob
 		}
 		public async Task AddBlobToIndexAsync(NamespaceId ns, BlobId id, ulong rawSize, string? region = null, CancellationToken cancellationToken = default)
 		{
-			using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.blob_add");
+			using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.blob_add");
 			await _blobTable.InsertAsync(GetKeyspace(ns), CalculatePrefix(id), DataStoreBlobRecord.GetPartitionKey(id), new DataStoreBlobRecord(ContentId.FromBlobIdentifier(id), rawSize, rawSize), true, cancellationToken);
 		}
 
@@ -55,13 +55,13 @@ namespace Jupiter.Implementation.Blob
 
 		public async Task RemoveBlobFromAllRegionsAsync(NamespaceId ns, BlobId id, CancellationToken cancellationToken = default)
 		{
-			using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.blob_delete");
+			using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.blob_delete");
 			await _blobTable.DeleteAsync(GetKeyspace(ns), CalculatePrefix(id), DataStoreBlobRecord.GetPartitionKey(id), cancellationToken);
 		}
 
 		public async Task<bool> BlobExistsInRegionAsync(NamespaceId ns, BlobId id, string? region = null, CancellationToken cancellationToken = default)
 		{
-			using TelemetrySpan scope = _tracer.BuildDataStoreSpan("datastore.blob_exists");
+			using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.blob_exists");
 			DataStorePartitionValue? value = await _blobTable.FindAsync(GetKeyspace(ns), CalculatePrefix(id), DataStoreBlobRecord.GetPartitionKey(id), consistentRead: true, cancellationToken: cancellationToken);
 			return value != null;
 		}

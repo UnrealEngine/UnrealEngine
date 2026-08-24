@@ -385,15 +385,14 @@ namespace Jupiter
 			{
 				builder
 					.AddMeter("UnrealCloudDDC")
+					// Always exported. OTEL_TRACE_DATASTORE_REQUESTS gates the per operation spans only, since those are
+					// far too expensive to leave on at our volume - but the store still has to be monitorable without them.
+					.AddMeter("DataStore")
 					.AddOtlpExporter()
 					.AddAspNetCoreInstrumentation()
 					.AddHttpClientInstrumentation()
 					.AddRuntimeInstrumentation();
 
-				if (traceDataStoreRequests)
-				{
-					builder.AddMeter("DataStore");
-				}
 				if (traceScyllaRequests)
 				{
 					builder.AddMeter("ScyllaDB");
