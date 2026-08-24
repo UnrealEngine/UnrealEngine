@@ -467,6 +467,9 @@ public:
 	/**
 	* Get complete 4x4 matrix to apply to the sample's pixels to yield RGB data in the sample's gamut
 	 *
+	 * Builds a limited-range YUV-to-RGB transform. Full-range samples must override this function:
+	 * GetFullRange() alone does not change the transform.
+	 *
 	 * @return Conversion Matrix
 	*/
 	virtual FMatrix44f GetSampleToRGBMatrix() const
@@ -486,7 +489,7 @@ public:
 		Pre.M[0][3] = -Off.X;
 		Pre.M[1][3] = -Off.Y;
 		Pre.M[2][3] = -Off.Z;
-		return FMatrix44f(MediaShaders::YuvToRgbRec709Scaled * Pre);	// assumes sRGB & video range
+		return FMatrix44f(GetYUVToRGBMatrix() * Pre);
 	}
 
 	/*

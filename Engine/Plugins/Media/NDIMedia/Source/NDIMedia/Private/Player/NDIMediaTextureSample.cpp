@@ -2,7 +2,7 @@
 
 #include "NDIMediaTextureSample.h"
 
-#include "ColorManagement/TransferFunctions.h"
+#include "ColorManagement/ColorSpace.h"
 #include "IMediaTextureSample.h"
 #include "MediaShaders.h"
 #include "NDIMediaAPI.h"
@@ -10,34 +10,13 @@
 
 namespace UE::NDIMediaTextureSample::Private
 {
-	// BT.2100 P216/PA16 store 10-bit narrow range codes in the high 10 bits of a 16-bit
-	// word (i.e. code << 6). When loaded as 16-bit unorm the effective YCbCr spans are:
-	//   Luma:   [64<<6, 940<<6] -> [4096, 60160] in 16-bit, narrow span = 56064
-	//   Chroma: [64<<6, 960<<6] -> [4096, 61440] in 16-bit, max deviation = 28672 each side
-	// The exact scales to remap narrow range to full range in this packing:
-	constexpr float LumaScaleNarrow16Bit   = 65535.0f / 56064.0f;         // = 1.16895...
-	constexpr float ChromaScaleNarrow16Bit = 65535.0f / (2 * 28672.0f);   // = 1.14277...
-
-	// Build the narrow-range scaled YUV-to-RGB matrix from a full-range (unscaled) basis.
-	FMatrix MakeYuvToRgbNarrow16BitMatrix(const FMatrix& InUnscaled)
-	{
-		FMatrix Scaled = InUnscaled;
-		for (int32 Row = 0; Row < 3; ++Row)
-		{
-			Scaled.M[Row][0] *= LumaScaleNarrow16Bit;
-			Scaled.M[Row][1] *= ChromaScaleNarrow16Bit;
-			Scaled.M[Row][2] *= ChromaScaleNarrow16Bit;
-		}
-		return Scaled;
-	}
-
-	// Returns a cached YUV-to-RGB matrix tailored to 10-bit-narrow-range codes packed as
-	// 16-bit unorm (P216/PA16). Paired with MediaShaders::YUVOffset16bits, this yields
-	// mathematically exact conversion for BT.2100 HDR input.
 	const FMatrix& GetYuvToRgbNarrow16Bit(bool bRec2020)
 	{
-		static const FMatrix Rec709Matrix  = MakeYuvToRgbNarrow16BitMatrix(MediaShaders::YuvToRgbRec709Unscaled);
-		static const FMatrix Rec2020Matrix = MakeYuvToRgbNarrow16BitMatrix(MediaShaders::YuvToRgbRec2020Unscaled);
+		// P216/PA16 store 10-bit codes in the high bits of a 16-bit word.
+		constexpr double CodeStep = 64.0 / 65535.0;
+
+		static const FMatrix Rec709Matrix = MediaShaders::MakeNarrowRange10BitYuvToRgb(MediaShaders::YuvToRgbRec709Unscaled, CodeStep);
+		static const FMatrix Rec2020Matrix = MediaShaders::MakeNarrowRange10BitYuvToRgb(MediaShaders::YuvToRgbRec2020Unscaled, CodeStep);
 		return bRec2020 ? Rec2020Matrix : Rec709Matrix;
 	}
 
@@ -183,11 +162,6 @@ bool FNDIMediaTextureSample::Initialize(const NDIlib_video_frame_v2_t& InVideoFr
 
 FMatrix44f FNDIMediaTextureSample::GetSampleToRGBMatrix() const
 {
-	if (CustomConversionMode == ECustomConversionMode::None)
-	{
-		return Super::GetSampleToRGBMatrix();
-	}
-
 	// P216/PA16 carry 10-bit narrow range codes packed into the high 10 bits of 16-bit
 	// samples (BT.2100 "10-bit<<6" convention). Pair a packing-exact narrow-range matrix
 	// with YUVOffset16bits so BT.2408 reference white decodes to scene-linear 1.0
@@ -201,20 +175,7 @@ FMatrix44f FNDIMediaTextureSample::GetSampleToRGBMatrix() const
 			MediaShaders::YUVOffset16bits);
 	}
 
-	// UYVA8: the base class already produces the correct matrix for SDR encodings, so
-	// defer to it to keep a single source of truth for that path. For HDR encodings the
-	// base class does not account for BT.2020 primaries, so build the 8-bit scaled matrix
-	// here paired with the 8-bit offset.
-	const UE::Color::EEncoding CurrentEncoding = GetEncodingType();
-	if (CurrentEncoding == UE::Color::EEncoding::sRGB || CurrentEncoding == UE::Color::EEncoding::Linear)
-	{
-		return Super::GetSampleToRGBMatrix();
-	}
-
-	const bool bRec2020 = GetSourceColorSpace().Equals(UE::Color::FColorSpace::GetRec2020());
-	return UE::NDIMediaTextureSample::Private::BuildSampleToRGB(
-		bRec2020 ? MediaShaders::YuvToRgbRec2020Scaled : MediaShaders::YuvToRgbRec709Scaled,
-		MediaShaders::YUVOffset8bits);
+	return Super::GetSampleToRGBMatrix();
 }
 
 IMediaTextureSampleConverter* FNDIMediaTextureSample::GetMediaTextureSampleConverter()

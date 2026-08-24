@@ -38,6 +38,7 @@ namespace UE::RivermaxMedia
 		//~ Begin IMediaTextureSample interface
 		virtual bool IsCacheable() const override;
 		virtual const FMatrix& GetYUVToRGBMatrix() const override;
+		virtual FMatrix44f GetSampleToRGBMatrix() const override;
 
 	#if WITH_ENGINE
 		virtual IMediaTextureSampleConverter* GetMediaTextureSampleConverter() override;
@@ -177,4 +178,3 @@ namespace UE::RivermaxMedia
 
 	class FRivermaxMediaTextureSamplePool : public TMediaObjectPool<FRivermaxMediaTextureSample> { };
 }
-
