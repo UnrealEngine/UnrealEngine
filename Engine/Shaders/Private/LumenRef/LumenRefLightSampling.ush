@@ -105,6 +105,35 @@ struct FLightSampler
 
 float2 RayHitRayBias;
 float2 GBufferRayBias;
+float LightEndBias;
+
+FDeferredLightingSplit LumenRefGetSplitLighting(
+	float3 TranslatedWorldPosition,
+	float3 CameraVector,
+	FGBufferData GBufferData,
+	FDeferredLightData LightData)
+{
+	float AmbientOcclusion = 1.0;
+	float4 LightAttenuation = 1.0;
+	float Dither = 0.5;
+	uint2 ScreenCoord = 0;
+	float SurfaceShadow = 1.0;
+
+	FDeferredLightingSplit SplitLighting = GetDynamicLightingSplit(
+		TranslatedWorldPosition, CameraVector, GBufferData, AmbientOcclusion,
+		LightData, LightAttenuation, Dither, ScreenCoord,
+		SurfaceShadow);
+
+	if (LightData.IESAtlasIndex >= 0)
+	{
+		float LightProfileScale = ComputeLightProfileMultiplier(TranslatedWorldPosition, LightData.TranslatedWorldPosition, -LightData.Direction, LightData.Tangent, LightData.IESAtlasIndex);
+		SplitLighting.DiffuseLighting.xyz *= LightProfileScale;
+		SplitLighting.SpecularLighting.xyz *= LightProfileScale;
+		SplitLighting.LightingLuminance *= LightProfileScale;
+	}
+
+	return SplitLighting;
+}
 
 float3 SampleDirectLighting(
 	RaytracingAccelerationStructure TLAS,
@@ -137,22 +166,7 @@ float3 SampleDirectLighting(
 		uint LightType = 0;
 		FDeferredLightData LightData = GetRayTracingDeferredLightData(LightIndex, /*bIndirectLighting*/ !bGBufferRay, LightType);
 
-		float AmbientOcclusion = 1.0;
-		float4 LightAttenuation = 1.0;
-		float Dither = 0.5;
-		uint2 ScreenCoord = 0;
-		float SurfaceShadow = 1.0;
-	
-		FDeferredLightingSplit SplitLighting = GetDynamicLightingSplit(
-			TranslatedWorldPosition,
-			CameraVector,
-			GBufferData,
-			AmbientOcclusion,
-			LightData,
-			LightAttenuation,
-			Dither,
-			ScreenCoord,
-			SurfaceShadow);
+		FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, GBufferData, LightData);
 
 		float SampleWeight = SplitLighting.LightingLuminance;
 
@@ -216,7 +230,7 @@ float3 SampleDirectLighting(
 		Ray.Origin = TranslatedWorldPosition;
 		Ray.Direction = LightSampleTraceDirection;
 		Ray.TMin = 0.0;
-		Ray.TMax = LightSampleTraceDistance;
+		Ray.TMax = max(LightSampleTraceDistance - LightEndBias, 0.0);
 
 		ApplyRayBias(Ray, GeometryWorldNormal, bGBufferRay ? GBufferRayBias : RayHitRayBias);
 
@@ -243,16 +257,7 @@ float3 SampleDirectLighting(
 
 		if (!TraceResult.bHit)
 		{
-			float AmbientOcclusion = 1.0;
-			float4 LightAttenuation = 1.0;
-			float Dither = 0.5;
-			uint2 ScreenCoord = 0;
-			float SurfaceShadow = 1.0;
-
-			FDeferredLightingSplit SplitLighting = GetDynamicLightingSplit(
-				TranslatedWorldPosition, CameraVector, GBufferData, AmbientOcclusion,
-				LightData, LightAttenuation, Dither, ScreenCoord,
-				SurfaceShadow);
+			FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, GBufferData, LightData);
 
 			DirectLighting += (SplitLighting.DiffuseLighting.xyz + SplitLighting.SpecularLighting.xyz) * (LightSampler.WeightSum / LightSampler.LightWeight);
 		}
