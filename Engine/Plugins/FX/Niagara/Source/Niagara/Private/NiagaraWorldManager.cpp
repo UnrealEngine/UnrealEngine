@@ -1192,6 +1192,12 @@ void FNiagaraWorldManager::WaitForAsyncWork()
 
 void FNiagaraWorldManager::OnWorldInit(UWorld* World, const UWorld::InitializationValues IVS)
 {
+	// This fixes a crash with Exit Request -> Load Map -> GC -> UnloadMap
+	if (IsEngineExitRequested())
+	{
+		return;
+	}
+
 	if(IVS.bCreateFXSystem || !NiagaraRollbackCVars::WorldManagerRespectsWorldCreateFXSystem)
 	{
 		FNiagaraWorldManager*& NewManager = WorldManagers.FindOrAdd(World);
