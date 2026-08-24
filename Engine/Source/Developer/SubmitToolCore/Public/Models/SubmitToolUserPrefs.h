@@ -73,6 +73,9 @@ struct FSubmitToolUserPrefs
 	UPROPERTY()
 	bool bUseMonospaceDescriptionFont = false;
 
+	UPROPERTY()
+	bool bAutoSortValidatorsByStatus = true;
+
 	virtual ~FSubmitToolUserPrefs();
 
 	static FSubmitToolUserPrefs* Get()

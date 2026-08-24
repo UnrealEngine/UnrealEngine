@@ -11,6 +11,7 @@
 #include "Misc/FileHelper.h"
 
 #include "Widgets/Layout/SExpandableArea.h"
+#include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -214,8 +215,11 @@ TSharedRef<SWidget> SValidatorsWidget::BuildValidatorsView(bool bListPreSubmitOp
 		Validators.FindOrAdd(DisplayName).Add(Validator);
 	}
 	
-	SortSectionByState(ActiveSection);
-	SortSectionByState(InactiveSection);
+	if (FSubmitToolUserPrefs::Get()->bAutoSortValidatorsByStatus)
+	{
+		SortSectionByState(ActiveSection);
+		SortSectionByState(InactiveSection);
+	}
 
 	AddValidatorSectionToWidget(VBox, ActiveSection, bListPreSubmitOperations);
 	AddValidatorSectionToWidget(VBox, InactiveSection, bListPreSubmitOperations);
@@ -288,8 +292,55 @@ void SValidatorsWidget::AddValidatorSectionToWidget(TSharedRef<SVerticalBox> InV
 		.AllowAnimatedTransition(true)
 		.HeaderContent()
 		[
-			SNew(STextBlock)
-				.Text_Lambda([DisplayName = InDisplayName] {return FText::FromName(DisplayName); })
+			SNew(SHorizontalBox)
+			+SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			.AutoWidth()			
+			[
+				SNew(STextBlock)
+					.Text_Lambda([DisplayName = InDisplayName] {return FText::FromName(DisplayName); })
+			]
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.f)
+			[
+				SNew(SSpacer)
+			]
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			.MaxWidth(700)
+			.Padding(0, 1)
+			.AutoWidth()
+			[
+				SNew(SHorizontalBox)
+				.Visibility_Lambda([this, InDisplayName] { return InDisplayName.IsEqual(ActiveSection) ? EVisibility::All : EVisibility::Collapsed; })
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(SCheckBox)
+					.IsChecked_Lambda([this]() { return FSubmitToolUserPrefs::Get()->bAutoSortValidatorsByStatus ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+					.OnCheckStateChanged_Lambda([this](ECheckBoxState InNewState) { FSubmitToolUserPrefs::Get()->bAutoSortValidatorsByStatus = !FSubmitToolUserPrefs::Get()->bAutoSortValidatorsByStatus; SortByColumn = FName();  RefreshSortedSections(); })
+					.IsFocusable(false)
+				]
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
+					.IsFocusable(false)	
+					.OnClicked_Lambda([this]() { FSubmitToolUserPrefs::Get()->bAutoSortValidatorsByStatus = !FSubmitToolUserPrefs::Get()->bAutoSortValidatorsByStatus; SortByColumn = FName(); RefreshSortedSections(); return FReply::Handled(); })
+					[
+						SNew(STextBlock)
+						.Justification(ETextJustify::Left)
+						.Font(FAppStyle::Get().GetFontStyle("SmallFont"))
+						.MinDesiredWidth(60)
+						.Text(FText::FromString(TEXT("Auto-Sort")))
+					]
+				]
+			]
 		]
 		.BodyContent()
 		[
@@ -319,7 +370,7 @@ void SValidatorsWidget::SortSectionByState(const FName& InSection)
 void SValidatorsWidget::RefreshSortedSections()
 {
 	// An explicit column sort is the user's choice, so only the ordering is skipped here.
-	const bool bSortByState = SortByColumn.IsNone();
+	const bool bSortByState = FSubmitToolUserPrefs::Get()->bAutoSortValidatorsByStatus && SortByColumn.IsNone();
 
 	for (TPair<FName, TArray<TWeakPtr<const FValidatorBase>>>& Section : Validators)
 	{
