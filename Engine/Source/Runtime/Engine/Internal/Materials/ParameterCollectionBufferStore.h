@@ -68,7 +68,7 @@ private:
 	TMap<FGuid, FEntry> Entries;
 	mutable FRWLock EntriesLock;
 
-	/** Release an entry's buffer, then its layout, on the RHI thread (the buffer holds a raw pointer to the layout). */
+	/** Release an entry's buffer and layout, on the RHI thread. */
 	static void FreeEntry(FEntry&& Entry);
 };
 
