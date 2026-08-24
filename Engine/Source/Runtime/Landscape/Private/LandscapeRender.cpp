@@ -4121,29 +4121,23 @@ public:
 			FName("TBasePassVSFSelfShadowedTranslucencyPolicy"),
 			FName("TBasePassPSFSelfShadowedTranslucencyPolicy"),
 
-			FName("TShadowDepthVSVertexShadowDepth_PerspectiveCorrect"),
-			FName("TShadowDepthVSVertexShadowDepth_OutputDepth"),
-			FName("TShadowDepthVSVertexShadowDepth_OnePassPointLight"),
-			FName("TShadowDepthVSVertexShadowDepth_VirtualShadowMap"),
+			FName("TShadowDepthVSPerspectiveCorrect"),
+			FName("TShadowDepthVSOutputDepth"),
+			FName("TShadowDepthVSOnePassPointLight"),
+			FName("TShadowDepthVSVirtualShadowMap"),
+			FName("TShadowDepthVSCombined"),
 
-			FName("TShadowDepthVSVertexShadowDepth_PerspectiveCorrectPositionOnly"),
-			FName("TShadowDepthVSVertexShadowDepth_OutputDepthPositionOnly"),
-			FName("TShadowDepthVSVertexShadowDepth_OnePassPointLightPositionOnly"),
-			FName("TShadowDepthVSVertexShadowDepth_VirtualShadowMapPositionOnly"),
+			FName("TShadowDepthVSPositionOnlyPerspectiveCorrect"),
+			FName("TShadowDepthVSPositionOnlyOutputDepth"),
+			FName("TShadowDepthVSPositionOnlyOnePassPointLight"),
+			FName("TShadowDepthVSPositionOnlyVirtualShadowMap"),
+			FName("TShadowDepthVSPositionOnlyCombined"),
 
-			FName("TShadowDepthPSPixelShadowDepth_VirtualShadowMap"),
-			FName("TShadowDepthPSPixelShadowDepth_PerspectiveCorrect"),
-			FName("TShadowDepthPSPixelShadowDepth_OnePassPointLight"),
-			FName("TShadowDepthPSPixelShadowDepth_NonPerspectiveCorrect"),
-
-			FName("TShadowDepthVSForGSVertexShadowDepth_OnePassPointLight"),
-			FName("TShadowDepthVSForGSVertexShadowDepth_OnePassPointLightPositionOnly"),
-			FName("TShadowDepthVSVertexShadowDepth_VSLayer"),
-			FName("TShadowDepthVSVertexShadowDepth_VSLayerPositionOnly"),
-			FName("TShadowDepthVSVertexShadowDepth_VSLayerGS"),
-			FName("TShadowDepthVSVertexShadowDepth_VSLayerGSPositionOnly"),
-
-			FName("FOnePassPointShadowDepthGS"),
+			FName("TShadowDepthPSPerspectiveCorrect"),
+			FName("TShadowDepthPSOutputDepth"),
+			FName("TShadowDepthPSOnePassPointLight"),
+			FName("TShadowDepthPSVirtualShadowMap"),
+			FName("TShadowDepthPSCombined"),
 
 			FName("TTranslucencyShadowDepthVS<TranslucencyShadowDepth_Standard>"),
 			FName("TTranslucencyShadowDepthPS<TranslucencyShadowDepth_Standard>"),
@@ -4635,7 +4629,7 @@ bool FLandscapeComponentSceneProxy::ShouldInvalidateShadows(const FSceneView& In
 #if !UE_BUILD_SHIPPING
 	if (bShouldInvalidateShadow)
 	{
-		UE_LOGF(LogLandscape, Verbose, "Shadow invalidation occured: View: %d, %ls, LODValue: %f, LastShadowInvalidationLODValue: %f, \n"
+		UE_LOGF(LogLandscape, Verbose, "Shadow invalidation occurred: View: %d, %ls, LODValue: %f, LastShadowInvalidationLODValue: %f, \n"
 			"MipToMipMaxDelta(%d<->%d): %f (unscaled: %f), OtherMipToMipMaxDelta(%d<->%d): %f (unscaled: %f)\n"
 			"AttenuatedMaxDelta: %f, (MaxDelta: %f, MaxDeltaLODAttenuationFactor: %f, InvalidationLimitLOD: %f)",
 			InView.GetViewKey(), *DebugName.ToString(), InLODValue, InLastShadowInvalidationLODValue,
