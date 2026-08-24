@@ -255,8 +255,8 @@ void FPersistentStorageCategory::UpdateCSVValues() const
 
 void FPersistentStorageCategory::UpdateCSVMetadata() const
 {
-	CSV_METADATA(*FString::Printf(TEXT("QuotaMB_%s"), *CategoryName), *FString::Printf(TEXT("%f"), BytesToCsvMiB(GetCategoryQuota())));
-	CSV_METADATA(*FString::Printf(TEXT("OptionalQuotaMB_%s"), *CategoryName), *FString::Printf(TEXT("%f"), BytesToCsvMiB(GetCategoryOptionalQuota())));
+	CSV_METADATA(*FString::Printf(TEXT("ManagedStorage_QuotaMB_%s"), *CategoryName), *FString::Printf(TEXT("%.2f"), BytesToCsvMiB(GetCategoryQuota())));
+	CSV_METADATA(*FString::Printf(TEXT("ManagedStorage_OptionalQuotaMB_%s"), *CategoryName), *FString::Printf(TEXT("%.2f"), BytesToCsvMiB(GetCategoryOptionalQuota())));
 }
 
 namespace UE::PersistentStorageManager::CVars
