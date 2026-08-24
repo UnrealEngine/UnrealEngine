@@ -602,7 +602,6 @@ struct FMaterialClosestHitPayload : FMinimalPayload
 	uint PrimitiveLightingChannelMask;
 	float3 IndirectIrradiance;
 	uint ShadingModelID;
-	float3 RayDirection;
 	bool bIsThinSurface;
 
 	// Quite some code assume FRayHitInfo has a WorldPos
@@ -626,7 +625,6 @@ struct FMaterialClosestHitPayload : FMinimalPayload
 
 	FRayCone GetRayCone()					{ return RayCone; }
 	void SetRayCone(FRayCone In)			{ RayCone = In; }
-	float3 GetRayDirection()				{ return RayDirection; }
 };
 
 struct FPackedMaterialClosestHitPayload : FMinimalPayload
@@ -636,7 +634,7 @@ struct FPackedMaterialClosestHitPayload : FMinimalPayload
 	// RAY_TRACING_PAYLOAD_INPUT | MIP Bias   | BlendMode | LightChannelMask | Free  | Opacity
 	 
 	// float FMinimalPayload::HitT                       // 4  bytes
-	uint PackedRayCone;                                  // 4  bytes (fp16 width, fp16 spread) aliased with RayDirection for MS lighting payload
+	uint PackedRayCone;                                  // 4  bytes (fp16 width, fp16 spread)
 	uint Flags;											 // 4  bytes (see layout above)
 	uint TransmittancePreCoverage;						 // 4  bytes
 	uint Radiance;										 // 4  bytes
@@ -702,16 +700,6 @@ struct FPackedMaterialClosestHitPayload : FMinimalPayload
 		TransmittancePreCoverage = PackRGB111110(ShadowVisibility);
 	}
 
-	uint GetLightIndex()
-	{
-		return SceneInstanceIndex;
-	}
-
-	void SetLightIndex(uint LightIndex)
-	{
-		SceneInstanceIndex = LightIndex;
-	}
-
 	bool IsValid()							{ return any(SubstrateData.PackedTopLayerData != 0); }
 	uint  GetShadingModelID()				{ return IsValid() ? SHADINGMODELID_SUBSTRATE : SHADINGMODELID_UNLIT; }
 	uint  GetFlags()						{ return (Flags & 0xFF); }
@@ -729,9 +717,6 @@ struct FPackedMaterialClosestHitPayload : FMinimalPayload
 	void SetIsThinSurface(bool In)					{ Flags  = (Flags & 0xFFBFFFFF) | ((In & 0x1)<<22u); }
 	void SetOpacity(float In)						{ Flags  = (Flags & 0x00FFFFFF) | (PackR8(In) << 24u); }
 	void SetTransmittancePreCoverage(float3 In)		{ TransmittancePreCoverage  = PackR11G11B10F(In); }
-
-	void SetRayDirection(float3 In)			{ PackedRayCone = PackNormalToUInt32(In); }
-	float3 GetRayDirection()				{ return UnpackNormalFromUInt32(PackedRayCone); }
 
 	// Member function for (IsLumenPayload() == 1)
 	void SetSceneInstanceIndex(uint In)		{ SceneInstanceIndex = In; }
@@ -786,7 +771,6 @@ FMaterialClosestHitPayload UnpackRayTracingPayload(FPackedMaterialClosestHitPayl
 	Out.IndirectIrradiance = In.GetIndirectIrradiance();
 	Out.SubstrateData = In.SubstrateData;
 	Out.TranslatedWorldPos = Ray.Origin + Out.HitT * Ray.Direction;
-	Out.RayDirection = In.GetRayDirection();
 	Out.Opacity = In.GetOpacity();
 	Out.TransmittancePreCoverage = In.GetTransmittancePreCoverage();
 	Out.bIsThinSurface = In.IsThinSurface();
@@ -840,8 +824,6 @@ struct FMaterialClosestHitPayload : FMinimalPayload
 	void SetRayCone(FRayCone NewRayCone) { RayCone = NewRayCone; }
 
 	bool HasAnisotropy() { return abs(Anisotropy) >= 0.001f; }
-
-	float3 GetRayDirection() { return IndirectIrradiance; /* Alias IndirectIrradiance/RayDirection */  } 
 };
 
 struct FPackedMaterialClosestHitPayload : FMinimalPayload
@@ -927,10 +909,6 @@ struct FPackedMaterialClosestHitPayload : FMinimalPayload
 		Result.z = f16tof32(PackedIndirectIrradiance[1]);
 		return Result;
 	}
-	
-	// Alias IndirectIrradiance for storing ray direction
-	void SetRayDirection(float3 In) { PackedRayCone = PackNormalToUInt32(In); }
-	float3 GetRayDirection()		{ return UnpackNormalFromUInt32(PackedRayCone); }
 
 	float3 GetWorldNormal()
 	{
@@ -978,17 +956,6 @@ struct FPackedMaterialClosestHitPayload : FMinimalPayload
 	void SetShadowVisibility(float3 ShadowVisibility)
 	{
 		SetIndirectIrradiance(ShadowVisibility);
-	}
-
-	uint GetLightIndex()
-	{
-		return PackedIndirectIrradiance[1] >> 16;
-	}
-
-	void SetLightIndex(uint LightIndex)
-	{
-		// NOTE: this assumes a maximum of 64k lights
-		PackedIndirectIrradiance[1] = (LightIndex << 16) | (PackedIndirectIrradiance[1] & 0xFFFFu);
 	}
 
 	float GetOpacity()       { return f16tof32(BaseColorAndOpacity[1] >> 16); }
