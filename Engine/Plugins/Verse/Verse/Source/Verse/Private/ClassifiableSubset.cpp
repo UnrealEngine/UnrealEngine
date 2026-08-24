@@ -1,22 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ClassifiableSubset.h"
-
 #include "VerseDiagnostic.h"
 #include "VerseType.h"
 #include "VerseValue.h"
-
-#include "Verse.classifiable_subset.gen.ipp"
-#include "Verse.classifiable_subset_key.gen.ipp"
-#include "Verse.classifiable_subset_var.gen.ipp"
-
-namespace verse
-{
-	CLASSIFIABLE_SUBSET_IMPL()
-	CLASSIFIABLE_SUBSET_KEY_IMPL()
-	CLASSIFIABLE_SUBSET_VAR_IMPL()
-
-} // namespace verse
 
 namespace verse
 {

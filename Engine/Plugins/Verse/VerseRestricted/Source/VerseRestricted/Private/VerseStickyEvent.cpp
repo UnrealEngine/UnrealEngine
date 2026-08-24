@@ -33,7 +33,7 @@ void verse::sticky_event::ClearSignal()
 }
 
 //-------------------------------------------------------------------------------------------------
-FVerseResult verse::sticky_event::Await(TVerseCall<FVerseValue> Call)
+FVerseResult verse::sticky_event::AwaitImpl(TVerseCall<FVerseValue> Call)
 {
 	// Return immediately if event is already raised
 	if (bSignaled)
@@ -41,7 +41,7 @@ FVerseResult verse::sticky_event::Await(TVerseCall<FVerseValue> Call)
 		return Call.Return(FExecutionContext::GetActiveContext(), SignalArg);
 	}
 
-	return Super::Await(Call);
+	return Super::AwaitImpl(Call);
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -3,7 +3,7 @@
 #include "Mass/EntityEasingModifierFragment.h"
 #include "EntityEasingModifier.h"
 #include "EntityEasingWindow.h"
-#include "Verse.Verse.gen.h"
+#include "Verse.h"
 
 const FLazyName FEntityEasingModifierFragment::EaseInEvent("EaseInEvent");
 const FLazyName FEntityEasingModifierFragment::PostEaseInEvent("PostEaseInEvent");

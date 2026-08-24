@@ -2,20 +2,31 @@
 
 #pragma once
 
-#include "Verse.Easing.cubic_bezier_capture_internal.gen.h"
+#include "VerseEasing.generated.h"
 
 namespace verse
 {
 
+UCLASS(MinimalAPI, Verse = (name = "cubic_bezier_capture_internal", module = "Verse/Easing"))
 class cubic_bezier_capture_internal : public UObject
 {
-	CUBIC_BEZIER_CAPTURE_INTERNAL_DEF()
+	GENERATED_BODY()
 
 public:
+	UPROPERTY()
 	TVal<double> X1;
+
+	UPROPERTY()
 	TVal<double> Y1;
+
+	UPROPERTY()
 	TVal<double> X2;
+
+	UPROPERTY()
 	TVal<double> Y2;
+
+	UFUNCTION(Verse = (native_callable))
+	double Evaluate(double Value);
 };
 
 }
