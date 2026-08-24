@@ -23,7 +23,7 @@ public:
 	/** Opens the loose property fixup tool, focused on ClassPath if the tab is not already open. No-op unless the tool is enabled. */
 	void OpenLoosePropertyFixupTool(const TOptional<FTopLevelAssetPath>& ClassPath);
 
-	/** Opens the placeholder fixup tool. No-op unless the tool is enabled. */
+	/** Opens the placeholder fixup tool. No-op unless the tool is enabled and there is one or more placeholders. */
 	void OpenPlaceholderFixupTool();
 
 	void NotifyPlaceholderAdded();
@@ -44,4 +44,7 @@ private:
 
 	bool bOpenTabIfAnyPlaceholdersOnNextUpdate = false;
 	bool bCloseTabIfNoPlaceholdersOnNextUpdate = false;
+
+	/** Updated by OnDataStorageUpdateCompleted whenever placeholder rows are added or removed. */
+	uint32 CachedPlaceholderCount = 0;
 };

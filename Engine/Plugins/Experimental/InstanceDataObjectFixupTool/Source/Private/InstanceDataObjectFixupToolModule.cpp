@@ -114,6 +114,10 @@ void FInstanceDataObjectFixupToolModule::RegisterPlaceholderTabSpawner()
 
 				NewTab->SetContent(SNew(SPlaceholderFixupTool, NewTab, Args.GetOwnerWindow()));
 				return NewTab;
+			}),
+		FCanSpawnTab::CreateLambda([this](const FSpawnTabArgs& Args)
+			{
+				return CachedPlaceholderCount > 0;
 			}))
 		.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory())
 		.SetDisplayName(LOCTEXT("PlaceholderFixupTabTitle", "Data Recovery"))
@@ -174,7 +178,7 @@ void FInstanceDataObjectFixupToolModule::OpenLoosePropertyFixupTool(const TOptio
 
 void FInstanceDataObjectFixupToolModule::OpenPlaceholderFixupTool()
 {
-	if (!IsPlaceholderFixupToolEnabled())
+	if (!IsPlaceholderFixupToolEnabled() || CachedPlaceholderCount == 0)
 	{
 		return;
 	}
@@ -225,13 +229,13 @@ void FInstanceDataObjectFixupToolModule::OnDataStorageUpdateCompleted()
 		{
 			if (const UInstanceDataObjectFixupDataStorageFactory* Factory = Storage->FindFactory<UInstanceDataObjectFixupDataStorageFactory>())
 			{
-				const uint32 PlaceholderCount = Storage->RunQuery(Factory->GetPlaceholderCountQueryHandle()).Count;
+				CachedPlaceholderCount = Storage->RunQuery(Factory->GetPlaceholderCountQueryHandle()).Count;
 
-				if (bOpenTabIfAnyPlaceholders && PlaceholderCount > 0)
+				if (bOpenTabIfAnyPlaceholders && CachedPlaceholderCount > 0)
 				{
 					FGlobalTabmanager::Get()->TryInvokeTab(FTabId(InstanceDataObjectFixupToolModuleLocals::PlaceholderFixupTabName));
 				}
-				else if (bCloseTabIfNoPlaceholders && PlaceholderCount == 0)
+				else if (bCloseTabIfNoPlaceholders && CachedPlaceholderCount == 0)
 				{
 					if (const TSharedPtr<SDockTab> PlaceholderFixupTab = FGlobalTabmanager::Get()->FindExistingLiveTab(FTabId(InstanceDataObjectFixupToolModuleLocals::PlaceholderFixupTabName)))
 					{
