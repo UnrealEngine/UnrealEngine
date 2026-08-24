@@ -1419,12 +1419,15 @@ void FStreamingManager::ApplyFixups( const FFixupChunk& FixupChunk, const FResou
 	}
 
 	// Reconsider other pages
-	for (uint32 i = 0; i < FixupChunk.Header.NumReconsiderPages; i++)
+	if (bAllowReconsider)
 	{
-		const uint32 ReconsiderPageIndex = ResidentVirtualPages[VirtualPageRangeStart + FixupChunk.GetReconsiderPageIndex(i)].ResidentPageIndex;
-		if (ReconsiderPageIndex != INVALID_RESIDENT_PAGE_INDEX)
+		for (uint32 i = 0; i < FixupChunk.Header.NumReconsiderPages; i++)
 		{
-			ApplyFixups(*ResidentPageFixupChunks[ReconsiderPageIndex], Resources, NoWriteGPUPages, NumStreamingPages, PageToExclude, VirtualPageRangeStart, bUninstall, false, false, bRayTracing);
+			const uint32 ReconsiderPageIndex = ResidentVirtualPages[VirtualPageRangeStart + FixupChunk.GetReconsiderPageIndex(i)].ResidentPageIndex;
+			if (ReconsiderPageIndex != INVALID_RESIDENT_PAGE_INDEX)
+			{
+				ApplyFixups(*ResidentPageFixupChunks[ReconsiderPageIndex], Resources, NoWriteGPUPages, NumStreamingPages, PageToExclude, VirtualPageRangeStart, bUninstall, false, false, bRayTracing);
+			}
 		}
 	}
 }
