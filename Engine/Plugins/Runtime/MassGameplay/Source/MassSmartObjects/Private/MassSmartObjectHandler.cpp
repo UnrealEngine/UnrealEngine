@@ -44,6 +44,10 @@ namespace UE::Mass::SmartObject
 
 	void OnSlotInvalidated(const FSmartObjectClaimHandle& ClaimHandle, const ESmartObjectSlotState State, FPayload Payload)
 	{
+		// Fragment writes, Defer()'s buffer-index read and the check-then-flush below are all game-thread-only.
+		// An off-thread broadcast would silently race a concurrent flush rather than fail here.
+		checkf(IsInGameThread(), TEXT("SmartObject slot invalidation must be broadcast on the game thread."));
+
 		USmartObjectSubsystem* SmartObjectSubsystem = Payload.SmartObjectSubsystem.Get();
 		FMassEntityManager* EntityManager = Payload.EntityManager.Get();
 		UMassSignalSubsystem* SignalSubsystem = Payload.SignalSubsystem.Get();
