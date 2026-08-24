@@ -333,7 +333,8 @@ namespace Audio
 			TEXT("Cat:Composite"),
 			BaseCat,
 			TEXT("Composite Format"),
-			false));
+			false,
+			true));
 	}
 	
 	void UnregisterCatBaseClassesWithChannelRegistry(IChannelTypeRegistry& Registry)

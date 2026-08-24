@@ -159,7 +159,7 @@ namespace Metasound
 		using Super = FCompositeChannelTypeFamily;
 
 		FMetasoundCompositeChannelTypeFamily(const FCatCompositeDataSchema& InSchema, Audio::IChannelTypeRegistry& InRegistry)
-			: Super(InSchema.Name,InRegistry.FindChannel(InSchema.BaseType), *InSchema.FriendlyName.ToString(), InSchema.bIsParentsDefault)
+			: Super(InSchema.Name,InRegistry.FindChannel(InSchema.BaseType), *InSchema.FriendlyName.ToString(), InSchema.bIsParentsDefault, InSchema.bIsAbstract)
 		{
 			UE_LOGF(LogMetaSound, Verbose, "Composite: Unique=%ls\tParent=%ls\tFriendlyName=%ls\tDefault=%ls\tAbstract=%ls",
 				*InSchema.Name.ToString(),
