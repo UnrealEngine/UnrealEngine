@@ -41,12 +41,20 @@ public class libpas : ModuleRules
 			PublicAdditionalLibraries.Add(Path.Combine(libpasDirectory, ArchName, libpasConfigName, "libpas.lib"));
 
 			// libpas will always be statically linked on Windows.
-			PublicDefinitions.Add("LIBPAS_API=");
+			PublicDefinitions.Add("PAS_API=");
+		}
+		else if (Target.bUseAutoRTFMCompiler)
+		{
+			// PAS_API applies to variables too - which our AutoRTFM attributes don't work on. Instead of modifying every variable
+			// in PAS to use a new `PAS_VAPI` or something like that we instead just pragma ignore the warnings for PAS.
+			PublicDefinitions.Add("PAS_API=_Pragma(\"clang diagnostic push\") _Pragma(\"clang diagnostic ignored \\\"-Wignored-attributes\\\"\") LIBPAS_API _Pragma(\"clang diagnostic pop\")");
+		}
+		else
+		{
+			PublicDefinitions.Add("PAS_API=LIBPAS_API");
 		}
 
-		// libpas has its own PAS_API define instead of LIBPAS_API.
-		PublicDefinitions.Add("PAS_API=LIBPAS_API");
-		PublicDefinitions.Add("PAS_BAPI=LIBPAS_API");
+		PublicDefinitions.Add("PAS_BAPI=PAS_API");
 
 		// Let libpas know it's being built as part of UE.
 		PublicDefinitions.Add("PAS_UE=1");
@@ -55,5 +63,6 @@ public class libpas : ModuleRules
 		PublicSystemIncludePaths.Add(Path.Combine(libpasDirectory, "src", "libpas", "ue_include"));
 
 		bDisableAutoRTFMInstrumentation = true;
+		bInjectAutoRTFMAttributeDisables = true;
 	}
 }

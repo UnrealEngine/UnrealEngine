@@ -165,6 +165,7 @@ void FContextImpl::ValidateContextHasEmptyStack()
 
 FContextImpl* FContextImpl::ClaimOrAllocateContext(EContextHeapRole HeapRole)
 {
+	AutoRTFM::UnreachableIfClosed();
 	using namespace UE;
 	FContextImpl* Result;
 	Result = CurrentThreadContext.Get();
@@ -559,6 +560,7 @@ void FContextImpl::HardHandshake(TFunctionRef<void(FHardHandshakeContext)> Hands
 
 void FContextImpl::StopAllocators()
 {
+	AutoRTFM::UnreachableIfClosed();
 	V_DIE_UNLESS(StateMutex.IsLocked());
 	if (IsLive())
 	{
@@ -580,6 +582,7 @@ void FContextImpl::StopAllocators()
 
 V_NO_SANITIZE_ADDRESS void FContextImpl::MarkConservativeStack()
 {
+	AutoRTFM::UnreachableIfClosed();
 	// The thread that this context belongs to might not be the thread that calls this function. But no
 	// matter whether that's the case or not, it must be the case that the thread is not in a conservative
 	// stack. Only threads that have access may enter/exit the conservative stack. This function may only

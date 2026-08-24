@@ -124,7 +124,7 @@ struct VTask : VValueObject
 	bool Completed() const { return !!Result; }
 
 	// Cancel this task from the context of CurrentTask. If CurrentTask is null, this is fire-and-forget.
-	AUTORTFM_DISABLE FOpResult Cancel(FRunningContext Context, VTask* CurrentTask);
+	AUTORTFM_DISABLE COREUOBJECT_API FOpResult Cancel(FRunningContext Context, VTask* CurrentTask);
 
 	COREUOBJECT_API static FOpResult ActiveImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
 	COREUOBJECT_API static FOpResult CompletedImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);

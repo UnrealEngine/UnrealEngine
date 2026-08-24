@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM.h"
 #include "HAL/Platform.h"
 #include "verse_heap_object_set_ue.h"
 #include "verse_heap_ue.h"
@@ -17,6 +18,7 @@ class FHeapIterationSet final
 public:
 	static FHeapIterationSet* Create()
 	{
+		AutoRTFM::UnreachableIfClosed();
 		return reinterpret_cast<FHeapIterationSet*>(verse_heap_object_set_create());
 	}
 
@@ -27,16 +29,19 @@ public:
 
 	void Add(FSubspace* Subspace)
 	{
+		AutoRTFM::UnreachableIfClosed();
 		verse_heap_add_to_set(reinterpret_cast<pas_heap*>(Subspace), reinterpret_cast<verse_heap_object_set*>(this));
 	}
 
 	void StartIterateBeforeHandshake()
 	{
+		AutoRTFM::UnreachableIfClosed();
 		verse_heap_object_set_start_iterate_before_handshake(reinterpret_cast<verse_heap_object_set*>(this));
 	}
 
 	size_t StartIterateAfterHandshake()
 	{
+		AutoRTFM::UnreachableIfClosed();
 		return verse_heap_object_set_start_iterate_after_handshake(
 			reinterpret_cast<verse_heap_object_set*>(this));
 	}
@@ -47,6 +52,7 @@ public:
 		void (*Callback)(void* Object, void* Arg),
 		void* Arg)
 	{
+		AutoRTFM::UnreachableIfClosed();
 		// FIXME: It would be super awesome if this could call verse_heap_object_set_iterate_range_inline.
 		verse_heap_object_set_iterate_range(
 			reinterpret_cast<verse_heap_object_set*>(this), Begin, End, Filter, Callback, Arg);
@@ -54,6 +60,7 @@ public:
 
 	void EndIterate()
 	{
+		AutoRTFM::UnreachableIfClosed();
 		verse_heap_object_set_end_iterate(reinterpret_cast<verse_heap_object_set*>(this));
 	}
 

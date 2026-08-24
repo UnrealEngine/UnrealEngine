@@ -16,11 +16,11 @@
 /**
  * The malloc from Phil's Awesome System (libpas).
  */
-class FMallocLibpas final
+class AUTORTFM_DISABLE FMallocLibpas final
 	: public FMalloc
 {
 public:
-	FMallocLibpas();
+	AUTORTFM_ENABLE FMallocLibpas();
 	virtual void* Malloc(SIZE_T Size, uint32 Alignment) override;
 	virtual void* TryMalloc(SIZE_T Size, uint32 Alignment) override;
 	virtual void* Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment) override;

@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM.h"
 #include "HAL/Platform.h"
 #include "verse_heap_page_header_ue.h"
 #include "verse_heap_ue.h"
@@ -15,16 +16,19 @@ struct FHeapPageHeader final
 {
 	static FHeapPageHeader* Get(const void* Ptr)
 	{
+		AutoRTFM::UnreachableIfClosed();
 		return reinterpret_cast<FHeapPageHeader*>(verse_heap_get_page_header(reinterpret_cast<uintptr_t>(Ptr)));
 	}
 
 	void** LockClientData()
 	{
+		AutoRTFM::UnreachableIfClosed();
 		return verse_heap_page_header_lock_client_data(reinterpret_cast<verse_heap_page_header*>(this));
 	}
 
 	void UnlockClientData()
 	{
+		AutoRTFM::UnreachableIfClosed();
 		verse_heap_page_header_unlock_client_data(reinterpret_cast<verse_heap_page_header*>(this));
 	}
 };

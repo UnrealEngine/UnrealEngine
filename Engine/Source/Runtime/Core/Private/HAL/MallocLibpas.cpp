@@ -4,6 +4,8 @@
 
 #if LIBPASMALLOC_ENABLED
 
+#include "AutoRTFM.h"
+
 #include "HAL/PlatformProcess.h"
 #include "HAL/UnrealMemory.h"
 #include "Math/UnrealMathUtility.h"
@@ -13,6 +15,8 @@
 
 FMallocLibpas::FMallocLibpas()
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	if (!FPlatformProcess::SupportsMultithreading())
 	{
 		pas_scavenger_suspend();
