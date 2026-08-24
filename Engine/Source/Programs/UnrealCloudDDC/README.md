@@ -42,6 +42,15 @@ Unreal Cloud DDC can signficantly help teams speed up their cook processes in th
 The source of Unreal Cloud DDC is covered by the regular Unreal Engine source license.
 We do provide container images at https://github.com/orgs/EpicGames/packages/container/package/unreal-cloud-ddc - these containers are provided under MIT.
 
+# Choosing a version
+For most teams we recommend **not** building UnrealCloudDDC from source at all. Instead, use the prebuilt container image we publish to the Epic Games github organization at `https://github.com/orgs/EpicGames/packages/container/package/unreal-cloud-ddc`. These images are produced from Main, are the same artifacts we run in production at Epic, and receive ongoing maintenance including third-party dependency updates and security fixes. Using them saves you the effort of building and maintaining your own image and ensures you pick up fixes as they land.
+
+If you do need to build from source, we recommend building from the latest mainline (Main) version rather than from a release stream (e.g. 5.8). UnrealCloudDDC is operated as a continuously developed service rather than a versioned product. Fixes (including updates to third-party dependencies and the published container image) land on Main first, and that is the version we run in production. Release branches are stabilized for the engine release as a whole and do not receive the same ongoing maintenance, so over time they accumulate dependency versions with known vulnerabilities that have already been addressed on Main.
+
+Because UnrealCloudDDC stores data in generic, abstracted backends (database and blob storage) and is deployed independently of the engine itself, you generally do not need to keep it pinned to the engine release your projects are built against. A team shipping on 5.7 can, and should, run the Main version of UnrealCloudDDC (ideally via the published container image).
+
+If your security or operational requirements prevent you from tracking Main directly, at a minimum rebuild the container image regularly so dependency updates are picked up, and monitor the published images for security advisories.
+
 # Directories 
 
 * Jupiter - Most of the UnrealCloudDDC functionality.
