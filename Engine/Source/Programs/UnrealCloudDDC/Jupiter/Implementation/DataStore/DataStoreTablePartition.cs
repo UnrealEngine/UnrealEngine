@@ -78,17 +78,16 @@ public readonly struct DataStorePartitionValue : IEquatable<DataStorePartitionVa
 	private readonly byte[] _sortKey;
 	private readonly SortedList<byte[], byte[]>? _rows;
 
-	public DataStorePartitionValue(byte[] bytes, bool isFinalized, byte[]? sortKey = null)
+	public DataStorePartitionValue(byte[] bytes, bool isFinalized, byte[]? sortKey = null) : this(bytes, isFinalized, DateTime.UtcNow, sortKey)
+	{
+	}
+
+	public DataStorePartitionValue(byte[] bytes, bool isFinalized, DateTime lastLogWriteTimeUtc, byte[]? sortKey = null)
 	{
 		_value = bytes;
 		_sortKey = sortKey ?? Array.Empty<byte>();
 		_rows = null;
 		IsFinalized = isFinalized;
-		LastLogWriteTimeUtc = DateTime.UtcNow;
-	}
-
-	public DataStorePartitionValue(byte[] bytes, bool isFinalized, DateTime lastLogWriteTimeUtc, byte[]? sortKey = null) : this(bytes, isFinalized, sortKey)
-	{
 		LastLogWriteTimeUtc = lastLogWriteTimeUtc;
 	}
 

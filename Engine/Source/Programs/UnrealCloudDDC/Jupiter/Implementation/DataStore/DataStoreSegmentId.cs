@@ -221,16 +221,9 @@ public readonly struct DataStoreSegmentId(uint a, uint b, uint c, uint d) : IEqu
 
 	public DateTimeOffset AsTimeOffset()
 	{
-		byte[] b = new byte[8];
-		Span<byte> span = b;
-
-		BinaryPrimitives.WriteUInt32BigEndian(span[0..4], _a);
-		BinaryPrimitives.WriteUInt32BigEndian(span[4..8], _b);
-
 		const long Offset = 1_609_459_200; // Seconds from 1970 -> 2021
-		long fullTime = (long)BinaryPrimitives.ReadUInt64BigEndian(span);
-		fullTime += Offset;
-		return DateTimeOffset.FromUnixTimeSeconds(fullTime).ToUniversalTime();
+		long fullTime = (long)(((ulong)_a << 32) | _b) + Offset;
+		return DateTimeOffset.FromUnixTimeSeconds(fullTime);
 	}
 }
 
