@@ -50,6 +50,19 @@ private:
 		ICoreProvider& Storage,
 		const FPathData& PathData,
 		FPathHandle Handle);
+	// Returns the live row already interned under VersePath, or InvalidRowHandle when there is
+	// none. A mapping that outlived its row is dropped, so the caller may always intern a
+	// replacement after an InvalidRowHandle result.
+	RowHandle ResolveInternedRow(
+		ICoreProvider& Storage,
+		const FString& VersePath) const;
+	// Brings a row another writer interned first (an ancestor stub, or a prefab row from
+	// CreateVersePathClassRow) up to the authoritative VPR data. Last writer wins.
+	void PromoteRow(
+		ICoreProvider& Storage,
+		RowHandle Row,
+		const FPathData& PathData,
+		FPathHandle Handle);
 	void PopulateRowColumns(
 		ICoreProvider& Storage,
 		RowHandle Row,

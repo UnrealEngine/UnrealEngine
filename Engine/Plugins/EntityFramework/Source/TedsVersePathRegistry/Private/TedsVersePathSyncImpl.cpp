@@ -39,6 +39,48 @@ namespace
 	{
 		return UE::Editor::DataStorage::NormalizeVersePathForLookup(Path);
 	}
+
+	// Applies the var/abstract/EpicInternal flag tags and the kind tag identifying the row
+	void ApplyKindAndFlagTags(
+		UE::Editor::DataStorage::ICoreProvider& Storage,
+		UE::Editor::DataStorage::RowHandle Row,
+		const UE::VersePathRegistry::FPathData& PathData,
+		bool bSwapKindTag)
+	{
+		using EPathKind = UE::VersePathRegistry::EPathKind;
+
+		TArray<const UScriptStruct*, TInlineAllocator<4>> ToAdd;
+		TArray<const UScriptStruct*, TInlineAllocator<4>> ToRemove;
+
+		if (bSwapKindTag)
+		{
+			const UScriptStruct* KindTag = nullptr;
+			switch (PathData.Kind)
+			{
+			case EPathKind::Module: KindTag = FVersePathKindModuleTag::StaticStruct(); break;
+			case EPathKind::Class: KindTag = FVersePathKindClassTag::StaticStruct(); break;
+			case EPathKind::Interface: KindTag = FVersePathKindInterfaceTag::StaticStruct(); break;
+			case EPathKind::Function: KindTag = FVersePathKindFunctionTag::StaticStruct(); break;
+			case EPathKind::Data: KindTag = FVersePathKindFieldTag::StaticStruct(); break;
+			case EPathKind::Alias: KindTag = FVersePathKindAliasTag::StaticStruct(); break;
+			default: break;
+			}
+
+			if (KindTag)
+			{
+				ToAdd.Add(KindTag);
+
+				ToRemove.Add(FVersePathKindDomainTag::StaticStruct());
+				ToRemove.Add(FVersePathKindUndeterminedTag::StaticStruct());
+			}
+		}
+
+		(PathData.IsVar() ? ToAdd : ToRemove).Add(FVersePathIsVarTag::StaticStruct());
+		(PathData.IsAbstract() ? ToAdd : ToRemove).Add(FVersePathIsAbstractTag::StaticStruct());
+		(PathData.IsEpicInternalScope() ? ToAdd : ToRemove).Add(FVersePathEpicInternalTag::StaticStruct());
+
+		Storage.AddRemoveColumns(Row, ToAdd, ToRemove);
+	}
 } // namespace
 
 UTedsVersePathRegistryFactory::FWriterImpl::FWriterImpl(const FInit& Init)
@@ -78,6 +120,54 @@ UE::Editor::DataStorage::TableHandle UTedsVersePathRegistryFactory::FWriterImpl:
 	}
 }
 
+UE::Editor::DataStorage::RowHandle UTedsVersePathRegistryFactory::FWriterImpl::ResolveInternedRow(
+	ICoreProvider& Storage,
+	const FString& VersePath) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	const RowHandle Row = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(VersePath));
+	if (Row == InvalidRowHandle)
+	{
+		return InvalidRowHandle;
+	}
+	if (Storage.IsRowAvailable(Row))
+	{
+		return Row;
+	}
+
+	// The mapping outlived its row
+	Storage.RemoveRowMapping(VersePathMappingDomain, FMapKeyView(VersePath));
+	return InvalidRowHandle;
+}
+
+void UTedsVersePathRegistryFactory::FWriterImpl::PromoteRow(
+	ICoreProvider& Storage,
+	RowHandle Row,
+	const FPathData& PathData,
+	FPathHandle Handle)
+{
+	// The row was interned by a previous writer, for example, from EnsureStubRow
+	const bool bNeedsReadAccess =
+		PathData.Kind == EPathKind::Module
+		|| PathData.Kind == EPathKind::Class
+		|| PathData.Kind == EPathKind::Interface
+		|| PathData.Kind == EPathKind::Function
+		|| PathData.Kind == EPathKind::Data;
+	if (bNeedsReadAccess && !Storage.HasColumns<FVersePathReadAccessColumn>(Row))
+	{
+		Storage.AddColumn<FVersePathReadAccessColumn>(Row);
+	}
+	if ((PathData.Kind == EPathKind::Class || PathData.Kind == EPathKind::Interface)
+		&& !Storage.HasColumns<FVersePathConstructorAccessColumn>(Row))
+	{
+		Storage.AddColumn<FVersePathConstructorAccessColumn>(Row);
+	}
+
+	PopulateRowColumns(Storage, Row, PathData, Handle);
+	ApplyKindAndFlagTags(Storage, Row, PathData, /*bSwapKindTag*/ true);
+}
+
 UE::Editor::DataStorage::RowHandle UTedsVersePathRegistryFactory::FWriterImpl::CreateOrGetRow(
 	ICoreProvider& Storage,
 	const FPathData& PathData,
@@ -86,63 +176,28 @@ UE::Editor::DataStorage::RowHandle UTedsVersePathRegistryFactory::FWriterImpl::C
 	using namespace UE::Editor::DataStorage;
 
 	const FString VersePath(PathData.Path.ToString());
-	RowHandle Row = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(VersePath));
-	if (Row == InvalidRowHandle)
+	RowHandle Row = ResolveInternedRow(Storage, VersePath);
+	if (Row != InvalidRowHandle)
 	{
-		Row = Storage.AddRow(TableForKind(PathData.Kind));
-		if (GTedsVprLogPathInterning != 0)
-		{
-			UE_LOGF(LogTedsVersePathSync, Log,
-				"Intern[CreateOrGetRow]: path='%ls' raw='%s' len=%d kind=%d",
-				*VersePath, *PathData.Path.ToString(), VersePath.Len(), static_cast<int32>(PathData.Kind));
-		}
-		Storage.MapRow(VersePathMappingDomain, FMapKey(VersePath), Row);
+		// The path was already interned. The policy is to allow last writer to win, effectively "updating" or "overriding" the row's data.
+		// In practice though, it will usually be a promotion from a stub row (ie. a verse path that was seen before the declaration) into
+		// a row that was seen by the compiler or as part of the VPR's deserialization of path data.
+		PromoteRow(Storage, Row, PathData, Handle);
+		return Row;
 	}
-	else
+
+	Row = Storage.AddRow(TableForKind(PathData.Kind));
+	if (GTedsVprLogPathInterning != 0)
 	{
-		// Stub promotion: the row may have been created earlier by EnsureStubRow in
-		// VersePathDomainTable (which lacks FVersePathConstructorAccessColumn). If the
-		// authoritative kind is Class or Interface, ensure the column is present before
-		// PopulateRowColumns tries to write into it.
-		if (PathData.Kind == EPathKind::Class || PathData.Kind == EPathKind::Interface)
-		{
-			if (!Storage.GetColumn<FVersePathConstructorAccessColumn>(Row))
-			{
-				Storage.AddColumn<FVersePathConstructorAccessColumn>(Row);
-			}
-		}
+		UE_LOGF(LogTedsVersePathSync, Log,
+			"Intern[CreateOrGetRow]: path='%ls' raw='%s' len=%d kind=%d",
+			*VersePath, *PathData.Path.ToString(), VersePath.Len(), static_cast<int32>(PathData.Kind));
 	}
+	Storage.MapRow(VersePathMappingDomain, FMapKey(VersePath), Row);
 
 	PopulateRowColumns(Storage, Row, PathData, Handle);
-
-	// Var/abstract flag tags. Kind tags come from the table schema for fresh rows; for
-	// stubs being promoted (originally Domain-typed in VersePathDomainTable) we also add
-	// the new kind tag and strip the stale Domain tag so HasColumns queries see the
-	// authoritative kind.
-	TArray<const UScriptStruct*, TInlineAllocator<4>> ToAdd;
-	TArray<const UScriptStruct*, TInlineAllocator<4>> ToRemove;
-	// Authoritative VPR data never carries Domain kind; if this row was a domain stub,
-	// strip the tag now.
-	ToRemove.Add(FVersePathKindDomainTag::StaticStruct());
-	ToRemove.Add(FVersePathKindUndeterminedTag::StaticStruct());
-	switch (PathData.Kind)
-	{
-	case EPathKind::Module: ToAdd.Add(FVersePathKindModuleTag::StaticStruct());
-		break;
-	case EPathKind::Class: ToAdd.Add(FVersePathKindClassTag::StaticStruct());
-		break;
-	case EPathKind::Interface: ToAdd.Add(FVersePathKindInterfaceTag::StaticStruct());
-		break;
-	case EPathKind::Alias: ToAdd.Add(FVersePathKindAliasTag::StaticStruct());
-		break;
-	case EPathKind::Data: ToAdd.Add(FVersePathKindFieldTag::StaticStruct());
-		break;
-	default: break;
-	}
-	(PathData.IsVar() ? ToAdd : ToRemove).Add(FVersePathIsVarTag::StaticStruct());
-	(PathData.IsAbstract() ? ToAdd : ToRemove).Add(FVersePathIsAbstractTag::StaticStruct());
-	(PathData.IsEpicInternalScope() ? ToAdd : ToRemove).Add(FVersePathEpicInternalTag::StaticStruct());
-	Storage.AddRemoveColumns(Row, ToAdd, ToRemove);
+	// The kind tag came from the table schema, so only the flag tags are left to apply.
+	ApplyKindAndFlagTags(Storage, Row, PathData, /*bSwapKindTag*/ false);
 
 	return Row;
 }
@@ -357,10 +412,20 @@ void UTedsVersePathRegistryFactory::FWriterImpl::PerformInitialSync(ICoreProvide
 				}
 			}
 
+			const FString NormalizedPath(PathData.Path.ToString());
+
+			if (const RowHandle ExistingRow = ResolveInternedRow(Storage, NormalizedPath);
+				ExistingRow != InvalidRowHandle)
+			{
+				PromoteRow(Storage, ExistingRow, PathData, Handle);
+				InitialRows.Emplace(ExistingRow, PathData);
+				return;
+			}
+
 			// Kind tag is provided by the per-kind table's schema; AddRow stamps it.
 			const TableHandle TargetTable = TableForKind(PathData.Kind);
 			const RowHandle Row = Storage.AddRow(TargetTable);
-			const FString NormalizedPath(PathData.Path.ToString());
+			
 			if (GTedsVprLogPathInterning != 0)
 			{
 				UE_LOGF(LogTedsVersePathSync, Log,
