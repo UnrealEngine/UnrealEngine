@@ -73,8 +73,12 @@ struct FPakFile::FIndexSettings
 
 		// Settings not used at runtime can be read from ini
 #if !UE_BUILD_SHIPPING
-		GConfig->GetBool(TEXT("Pak"), TEXT("WritePathHashIndex"), bWritePathHashIndex, GEngineIni);
-		GConfig->GetBool(TEXT("Pak"), TEXT("WriteFullDirectoryIndex"), bWriteFullDirectoryIndex, GEngineIni);
+		// GConfig does not exist yet when boot-time pak mounting constructs these settings
+		if (GConfig)
+		{
+			GConfig->GetBool(TEXT("Pak"), TEXT("WritePathHashIndex"), bWritePathHashIndex, GEngineIni);
+			GConfig->GetBool(TEXT("Pak"), TEXT("WriteFullDirectoryIndex"), bWriteFullDirectoryIndex, GEngineIni);
+		}
 #endif
 
 #if IS_PROGRAM || WITH_EDITOR
@@ -1830,7 +1834,7 @@ void FPakFile::PruneDirectoryIndexInternal(FDirectoryIndex* InOutDirectoryIndex,
 				{
 					if (!InPrunedDirectoryTreeIndex)
 					{
-						InOutDirectoryIndex->Remove(DirectoryName);
+						InOutDirectoryTreeIndex->Remove(DirectoryName);
 					}
 				}
 			}
