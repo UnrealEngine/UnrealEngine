@@ -124,7 +124,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::EntityBuilder::Abort", "[Mass][En
 	{
 		FEntityBuilder Builder(EntityManager.ToSharedRef());
 		Builder.Add<FTestFragment_Int>();
-		FMassEntityHandle ReservedEntityHandle = Builder.GetEntityHandle();
+		FMassEntityHandle ReservedEntityHandle = Builder.GetOrReserveEntityHandle();
 		{
 			const bool bValid = EntityManager->IsEntityValid(ReservedEntityHandle);
 			INFO("Before committing the entity handle is reserved");
@@ -144,7 +144,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::EntityBuilder::Abort", "[Mass][En
 	{
 		FEntityBuilder Builder(EntityManager.ToSharedRef());
 		Builder.Add<FTestFragment_Int>();
-		AbandonedEntityHandle = Builder.GetEntityHandle();
+		AbandonedEntityHandle = Builder.GetOrReserveEntityHandle();
 	}
 	{
 		const bool bValid = EntityManager->IsEntityValid(AbandonedEntityHandle);
@@ -186,7 +186,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::EntityBuilder::OneLiner", "[Mass]
 		EntityManager->MakeEntityBuilder().Add<FTestFragment_Int>();
 
 		// similarly here, even reserving the entity won't result in building that entity without manual `Commit` call.
-		FMassEntityHandle ReservedEntity = EntityManager->MakeEntityBuilder().Add<FTestFragment_Int>().GetEntityHandle();
+		FMassEntityHandle ReservedEntity = EntityManager->MakeEntityBuilder().Add<FTestFragment_Int>().GetOrReserveEntityHandle();
 	}
 #if WITH_MASSENTITY_DEBUG
 	INFO("The number of entities created after not committing builders");
@@ -214,19 +214,19 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::EntityBuilder::Copy", "[Mass][Ent
 	BuilderB.Commit();
 	BuilderC.Commit();
 
-	FTestFragment_Int* FragmentA = EntityManager->GetFragmentDataPtr<FTestFragment_Int>(BuilderA.GetEntityHandle());
+	FTestFragment_Int* FragmentA = EntityManager->GetFragmentDataPtr<FTestFragment_Int>(BuilderA.GetOrReserveEntityHandle());
 	INFO("The original entity has the expected fragment");
 	REQUIRE(FragmentA != nullptr);
 	INFO("The value of the original entity's fragment matches expectations");
 	CHECK(FragmentA->Value == ValueA);
 
-	FTestFragment_Int* FragmentB = EntityManager->GetFragmentDataPtr<FTestFragment_Int>(BuilderB.GetEntityHandle());
+	FTestFragment_Int* FragmentB = EntityManager->GetFragmentDataPtr<FTestFragment_Int>(BuilderB.GetOrReserveEntityHandle());
 	INFO("The copied entity has the expected fragment");
 	REQUIRE(FragmentB != nullptr);
 	INFO("The value of the copied entity's fragment matches expectations");
 	CHECK(FragmentB->Value == ValueB);
 
-	FTestFragment_Int* FragmentC = EntityManager->GetFragmentDataPtr<FTestFragment_Int>(BuilderC.GetEntityHandle());
+	FTestFragment_Int* FragmentC = EntityManager->GetFragmentDataPtr<FTestFragment_Int>(BuilderC.GetOrReserveEntityHandle());
 	INFO("The other copied entity has the expected fragment");
 	REQUIRE(FragmentC != nullptr);
 	INFO("The value of the other copied entity's fragment matches expectations");
@@ -243,9 +243,9 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::EntityBuilder::Override", "[Mass]
 
 	FEntityBuilder BuilderC = BuilderB;
 
-	FMassEntityHandle EntityA = BuilderA.GetEntityHandle();
-	FMassEntityHandle EntityB = BuilderB.GetEntityHandle();
-	FMassEntityHandle EntityC = BuilderC.GetEntityHandle();
+	FMassEntityHandle EntityA = BuilderA.GetOrReserveEntityHandle();
+	FMassEntityHandle EntityB = BuilderB.GetOrReserveEntityHandle();
+	FMassEntityHandle EntityC = BuilderC.GetOrReserveEntityHandle();
 
 	INFO("Entities reserved by different builders, A|B");
 	CHECK_FALSE(EntityA == EntityB);
@@ -256,14 +256,14 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::EntityBuilder::Override", "[Mass]
 
 	// the following operation is expected to stomp the settings of the target builder, but not the entity
 	BuilderB = BuilderA;
-	FMassEntityHandle EntityB2 = BuilderB.GetEntityHandle();
+	FMassEntityHandle EntityB2 = BuilderB.GetOrReserveEntityHandle();
 	INFO("The uncommitted (i.e. reserved) entity handle does not change with builder's config override");
 	CHECK(EntityB == EntityB2);
 
 	// overriding a committed builder results in creation of a new handle.
 	BuilderC.Commit();
 	BuilderC = BuilderA;
-	FMassEntityHandle EntityC2 = BuilderC.GetEntityHandle();
+	FMassEntityHandle EntityC2 = BuilderC.GetOrReserveEntityHandle();
 	INFO("The committed entity handle differs from the new one");
 	CHECK(EntityC != EntityC2);
 }
@@ -274,13 +274,13 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::EntityBuilder::PassOver", "[Mass]
 		FEntityBuilder BuilderA(*EntityManager.Get());
 		BuilderA.Add<FTestFragment_Int>();
 		// forces handle reservation
-		FMassEntityHandle EntityA = BuilderA.GetEntityHandle();
+		FMassEntityHandle EntityA = BuilderA.GetOrReserveEntityHandle();
 
 		FMassEntityHandle EntityB;
 		{
 			FEntityBuilder BuilderB(*EntityManager.Get());
 			BuilderB.Add<FTestFragment_Float>();
-			EntityB = BuilderB.GetEntityHandle();
+			EntityB = BuilderB.GetOrReserveEntityHandle();
 			BuilderA = MoveTemp(BuilderB);
 		}
 
@@ -302,7 +302,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::EntityBuilder::PassOver", "[Mass]
 		{
 			FEntityBuilder BuilderB(*EntityManager.Get());
 			BuilderB.Add<FTestFragment_Float>();
-			EntityB = BuilderB.GetEntityHandle();
+			EntityB = BuilderB.GetOrReserveEntityHandle();
 			BuilderA = MoveTemp(BuilderB);
 		}
 
@@ -319,7 +319,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::EntityBuilder::PassOver", "[Mass]
 		FEntityBuilder BuilderA(*EntityManager.Get());
 		BuilderA.Add<FTestFragment_Int>();
 		// forces handle reservation
-		FMassEntityHandle EntityA = BuilderA.GetEntityHandle();
+		FMassEntityHandle EntityA = BuilderA.GetOrReserveEntityHandle();
 
 		FMassEntityHandle EntityB;
 		{
@@ -374,7 +374,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::EntityBuilder::PassOver", "[Mass]
 			BuilderA.Commit();
 		}
 
-		FMassEntityHandle EntityA2 = BuilderA.GetEntityHandle();
+		FMassEntityHandle EntityA2 = BuilderA.GetOrReserveEntityHandle();
 		INFO("The entity handle is the same as the builder's that has been moved");
 		CHECK(EntityA2 == EntityB);
 	}
@@ -470,7 +470,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::EntityBuilder::SyncBuildingAsyncS
 	SyncBuilder.SetForceDeferredCommit(false)
 		.Add<FTestFragment_Int>();
 
-	const FMassEntityHandle ReservedHandle = SyncBuilder.GetEntityHandle();
+	const FMassEntityHandle ReservedHandle = SyncBuilder.GetOrReserveEntityHandle();
 
 	int32 ProcessedEntitiesCount = 0;
 	UMassLLTProcessorBase* Processor = NewTestProcessor<UMassLLTProcessorBase>(EntityManager);
@@ -487,7 +487,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::EntityBuilder::SyncBuildingAsyncS
 	INFO("Number of fully-formed entities expected");
 	CHECK(ProcessedEntitiesCount == 1);
 	INFO("The entity handle before and after async commit");
-	CHECK(ReservedHandle == SyncBuilder.GetEntityHandle());
+	CHECK(ReservedHandle == SyncBuilder.GetOrReserveEntityHandle());
 	INFO("The Builder is in `Committed` state");
 	CHECK(SyncBuilder.IsCommitted());
 	// since the commands are not flushed yet, due to ProcessingContext's values, we expect the entity to not be created yet
@@ -504,7 +504,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::EntityBuilder::SyncBuildingAsyncS
 	}
 
 	INFO("Run 2: The entity handle before and after async commit");
-	CHECK(ReservedHandle == SyncBuilder.GetEntityHandle());
+	CHECK(ReservedHandle == SyncBuilder.GetOrReserveEntityHandle());
 	INFO("Run 2: The Builder is in `Committed` state");
 	CHECK(SyncBuilder.IsCommitted());
 	// since the commands are not flushed yet, due to ProcessingContext's values, we expect the entity to not be created yet
