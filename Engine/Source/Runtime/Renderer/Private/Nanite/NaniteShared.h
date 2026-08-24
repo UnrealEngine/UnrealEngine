@@ -603,7 +603,9 @@ public:
 		OutEnvironment.SetDefine(TEXT("NANITE_USE_ASSEMBLY_TRANSFORMS"), bNeedsAssemblyTransforms ? 1 : 0);
 
 		const bool bBindless =	UseNaniteBindlessRasterization(Parameters.Platform) &&
-								(FShaderPlatformConfig::GetEnableNaniteBindlessPixelProgrammable(Parameters.Platform) || !IsPixelProgrammable(Parameters.MaterialParameters));
+								!Parameters.MaterialParameters.bIsTessellationEnabled &&	// Currently unsafe because material indices can be divergent during PatchRasterize setup
+								!IsPixelProgrammable(Parameters.MaterialParameters);		// Currently unsafe because material indices can be divergent during HW pixel shading
+								//(FShaderPlatformConfig::GetEnableNaniteBindlessPixelProgrammable(Parameters.Platform) || !IsPixelProgrammable(Parameters.MaterialParameters));
 		
 		OutEnvironment.SetDefine(TEXT("SUPPORTS_BINDLESS_UNIFORM_BUFFER"), bBindless);
 	}
