@@ -25,6 +25,8 @@
 #include "IO/IoContainerHeader.h"
 #include "IO/IoChunkId.h"
 #include "IO/IoChunkEncoding.h"
+#include "IO/IoDispatcherConfig.h"
+#include "IO/PlatformIoDispatcher.h"
 #include "Logging/StructuredLog.h"
 #include "IO/OnDemandError.h"
 #include "Misc/DateTime.h"
@@ -192,6 +194,19 @@ namespace CVars
 	{
 		static const bool Value = CVar_ChunkCreationTimeTrackingEnabled.GetValueOnAnyThread();
 		return Value;
+	}
+
+	static TAutoConsoleVariable<bool> CVar_PlatformIoEnabled(
+		TEXT("iax.PlatformIoEnabled"),
+		false,
+		TEXT("When enabled, use the platform I/O dispatcher for reading data from disk."),
+		ECVF_SaveForNextBoot
+	);
+
+	static bool IsPlatformIoEnabled()
+	{
+		static const bool Value = CVar_PlatformIoEnabled.GetValueOnAnyThread();
+		return IsPlatformIoDispatcherEnabled() && Value;
 	}
 }
 
@@ -1111,8 +1126,9 @@ struct FCasBlockState
 	uint32 HandleCount = 0;
 	int64 LastAccessUtcTicks = 0;
 	int64 CreationUtcTicks = 0;
-	TVariant<FWeakAsyncFileHandle, FWeakMappedFileHandle> WeakHandle; // TODO: Possibly make two flavors of FCasBlockState to avoid TVariant overhead
+	TVariant<FWeakAsyncFileHandle, FWeakMappedFileHandle, FIoFileHandle> WeakHandle; // TODO: Possibly make two flavors of FCasBlockState to avoid TVariant overhead
 	TOptional<FSharedEventRef> PendingDefragEvent;	// Currently only used for MMap CAS
+	bool bCloseAfterRead = false;
 };
 
 struct FCas
@@ -1142,7 +1158,8 @@ struct FCas
 	void						Unlock() const		{ Mutex.Unlock(); }
 
 	FResult						Configure(const FOnDemandInstallCasConfig& Config);
-	FResult						Initialize(FStringView Directory, bool bDeleteExisting = false);
+	FResult						Open(FStringView Directory, bool bDeleteExisting = false);
+	void						Close();
 	FCasLocation				FindChunk(const FCasAddr& ChunkAddr, const UE::FDeferLock* SkipLock = nullptr) const;
 	FCasLocation				FindChunk(const FCasAddr& ChunkAddr, FCasMetadata& OutChunkMetadata, const UE::FDeferLock* SkipLock = nullptr) const;
 	FCasBlockId					CreateBlock(int64 UtcTicks);
@@ -1153,6 +1170,9 @@ struct FCas
 	TResult<FSharedFileHandle>	OpenRead(FCasBlockId BlockId, bool bAllowReadFromMMapCas = false);
 	TResult<FSharedAsyncFileHandle>	OpenAsyncRead(FCasBlockId BlockId);
 	TResult<FSharedMappedFileHandle> OpenMapped(FCasBlockId BlockId, int64 MaxSize, TOptional<FSharedEventRef>* OutBlockDeletedEvent = nullptr, const UE::FDeferLock* SkipLock = nullptr);
+	TResult<FIoFileHandle>		BeginRead(FCasBlockId BlockId, bool bAllowWrite, bool bAllowReadFromMMapCas = false);
+	void						EndRead(FCasBlockId BlockId);
+	void						EndWrite(FCasBlockId BlockId);
 	void						OnFileHandleDeleted(FCasBlockId BlockId);
 	bool						SetPendingDefrag(FCasBlockId BlockId, const UE::FDeferLock* SkipLock = nullptr);
 	void						ResetAllPendingDefrag(const UE::FDeferLock* SkipLock = nullptr);
@@ -1205,6 +1225,8 @@ struct FCas
 	int64						GetChunkCreationTimeTicksPerUnit() const { return ChunkCreationTimeTicksPerUnit; }
 
 private:
+	FResult						CloseBlockFileHandle(FCasBlockId BlockId, FCasBlockState& BlockState);
+
 	FString					RootDirectory;
 public: // TODO: FIXME: encapsulate these members
 	FLookup					Lookup;
@@ -1658,11 +1680,19 @@ FResult FCas::Configure(const FOnDemandInstallCasConfig& Config)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-FResult FCas::Initialize(FStringView Directory, bool bDeleteExisting)
+FResult FCas::Open(FStringView Directory, bool bDeleteExisting)
 {
 	using namespace UE::IoStore::OnDemand;
 
 	RootDirectory = Directory;
+
+	for (TPair<FCasBlockId, FCasBlockState>& Kv : BlockIds)
+	{
+		if (FResult Result = CloseBlockFileHandle(Kv.Key, Kv.Value); Result.HasError())
+		{
+			return Result;
+		}
+	}
 
 	Lookup.Empty();
 	BlockIds.Empty();
@@ -1693,6 +1723,19 @@ FResult FCas::Initialize(FStringView Directory, bool bDeleteExisting)
 
 	return MakeValue();
 };
+
+void FCas::Close()
+{
+	UE::TUniqueLock Lock(Mutex);
+	for (TPair<FCasBlockId, FCasBlockState>& Kv : BlockIds)
+	{
+		if (FResult Result = CloseBlockFileHandle(Kv.Key, Kv.Value); Result.HasError())
+		{
+			UE_LOGFMT(LogIoStoreOnDemand, Error, "Failed to close block file handle while closing the CAS, reason: '{Error}'",
+				Result.GetError());
+		}
+	}
+}
 
 FCasLocation FCas::FindChunk(const FCasAddr& ChunkAddr, const UE::FDeferLock* SkipLock) const
 {
@@ -1769,7 +1812,7 @@ FResult FCas::DeleteBlock(FCasBlockId BlockId, TFunctionRef<void(const FCasAddr&
 	using namespace UE::IoStore::OnDemand;
 
 	IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
-	const FString	Filename = GetBlockFilename(BlockId);
+	const FString Filename = GetBlockFilename(BlockId);
 
 	UE::TDynamicUniqueLock Lock(Mutex, UE::FDeferLock());
 
@@ -1815,6 +1858,14 @@ FResult FCas::DeleteBlock(FCasBlockId BlockId, TFunctionRef<void(const FCasAddr&
 		{
 			// Leave mutex locked until it goes out of scope
 			break;
+		}
+	}
+
+	if (BlockState != nullptr)
+	{
+		if (FResult Result = CloseBlockFileHandle(BlockId, *BlockState); Result.HasError())
+		{
+			return Result;
 		}
 	}
 
@@ -2028,7 +2079,7 @@ TResult<FSharedMappedFileHandle> FCas::OpenMapped(FCasBlockId BlockId, int64 Max
 		}
 	}
 
-	const FString			Filename = GetBlockFilename(BlockId);
+	const FString Filename = GetBlockFilename(BlockId);
 
 	IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
 	FOpenMappedResult HandleResult(Ipf.OpenMappedEx2(*Filename, 
@@ -2061,6 +2112,109 @@ TResult<FSharedMappedFileHandle> FCas::OpenMapped(FCasBlockId BlockId, int64 Max
 		CasType, ECasErrorCode::OpenMappedFailed, EIoErrorCode::FileOpenFailed,
 		FString::Printf(TEXT("Failed to open mapped CAS block '%s'"), *Filename),
 		HandleResult.StealError());
+}
+
+TResult<FIoFileHandle> FCas::BeginRead(FCasBlockId BlockId, bool bAllowWrite, bool bAllowReadFromMMapCas)
+{
+	using namespace UE::IoStore::OnDemand;
+
+	const FString Filename = GetBlockFilename(BlockId);
+
+	if (!bAllowReadFromMMapCas && CasType == EOnDemandInstallCasType::MMap)
+	{
+		return MakeCasError<FIoFileHandle>(
+			CasType, ECasErrorCode::ReadBlockFailed, EIoErrorCode::InvalidCode,
+			FString::Printf(TEXT("MMap CAS Cannot open CAS block '%s' for reading"), *Filename));
+	}
+
+	UE::TUniqueLock Lock(Mutex);
+
+	FCasBlockState* BlockState = BlockIds.Find(BlockId);
+	if (BlockState == nullptr)
+	{
+		return MakeCasError<FIoFileHandle>(
+			CasType, ECasErrorCode::ReadBlockFailed, EIoErrorCode::NotFound,
+			FString::Printf(TEXT("Could not find block state for '%s'"), *Filename));
+	}
+
+	if (FIoFileHandle* Handle = BlockState->WeakHandle.TryGet<FIoFileHandle>(); Handle != nullptr && Handle->IsValid())
+	{
+		BlockState->HandleCount++;
+		return MakeValue(*Handle);
+	}
+
+	// NOTE: The parameters are mainly used to determine whether hardware compression is possible or not.
+	// The content can have any number compression formats so let's just assume Oodle and that
+	// the content can be signed and encrypted for now.
+	static const FName DefaultCompressionFormat = "Oodle";
+	FIoOpenFileReadParams Params;
+	Params.CompressionMethods = TConstArrayView<FName>(&DefaultCompressionFormat, 1);
+	Params.Flags = EIoOpenFileReadFlags::Signed | EIoOpenFileReadFlags::Encrypted;
+	if (bAllowWrite)
+	{
+		Params.Flags |= EIoOpenFileReadFlags::AllowWrite;
+	}
+
+	TIoStatusOr<FIoFileHandle> Status = FPlatformIoDispatcher::Get().OpenFileRead(*Filename, Params);
+	if (Status.IsOk() == false)
+	{
+		return MakeCasError<FIoFileHandle>(
+			CasType, ECasErrorCode::ReadBlockFailed, EIoErrorCode::FileOpenFailed,
+			FString::Printf(TEXT("Failed to open CAS block '%s'"), *Filename));
+	}
+
+	BlockState->WeakHandle.Set<FIoFileHandle>(Status.ConsumeValueOrDie());
+	BlockState->HandleCount++;
+
+	return MakeValue(BlockState->WeakHandle.Get<FIoFileHandle>());
+}
+
+void FCas::EndRead(FCasBlockId BlockId)
+{
+	UE::TUniqueLock Lock(Mutex);
+
+	FCasBlockState& BlockState	= BlockIds.FindChecked(BlockId);
+	const int32 Count			= --BlockState.HandleCount;
+
+	check(Count >= 0);
+	if (Count == 0)
+	{
+		if (BlockState.bCloseAfterRead)
+		{
+			BlockState.bCloseAfterRead = false;
+			if (FResult Result = CloseBlockFileHandle(BlockId, BlockState); Result.HasError())
+			{
+				UE_LOGFMT(LogIoStoreOnDemand, Error, "Failed to close block file handle after read, reason: '{Error}'",
+					Result.GetError());
+			}
+		}
+		BlockReadsDoneEvent->Trigger();
+	}
+}
+
+void FCas::EndWrite(FCasBlockId BlockId)
+{
+	if (CVars::IsPlatformIoEnabled() == false)
+	{
+		return;
+	}
+
+	// Reopen the cache block as readonly when the cache block is full
+	UE::TUniqueLock Lock(Mutex);
+
+	FCasBlockState& BlockState = BlockIds.FindChecked(BlockId);
+	if (BlockState.HandleCount == 0)
+	{
+		if (FResult Result = CloseBlockFileHandle(BlockId, BlockState); Result.HasError())
+		{
+			UE_LOGFMT(LogIoStoreOnDemand, Error, "Failed to close block file handle after write, reason: '{Error}'",
+				Result.GetError());
+		}
+	}
+	else
+	{
+		BlockState.bCloseAfterRead = true;
+	}
 }
 
 void FCas::OnFileHandleDeleted(FCasBlockId BlockId)
@@ -2552,6 +2706,29 @@ int64 FCas::GetMinimumTimestamp()
 	return MinTime.GetTicks();
 }
 
+FResult FCas::CloseBlockFileHandle(FCasBlockId BlockId, FCasBlockState& BlockState)
+{
+	using namespace UE::IoStore::OnDemand;
+
+	FIoFileHandle* Handle = BlockState.WeakHandle.TryGet<FIoFileHandle>();
+	if (Handle == nullptr || Handle->IsValid() == false)
+	{
+		return MakeValue();
+	}
+
+	if (FIoStatus Status = FPlatformIoDispatcher::Get().CloseFile(*Handle); Status.IsOk() == false)
+	{
+		const FString Filename = GetBlockFilename(BlockId);
+		return MakeCasError<void>(
+			CasType,
+			ECasErrorCode::CloseBlockFailed, Status.GetErrorCode(),
+			FString::Printf(TEXT("Failed to close cache block '%s'"), *Filename));
+	}
+
+	BlockState.WeakHandle.Set<FIoFileHandle>(FIoFileHandle());
+	return MakeValue();
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 static void JournalLastAccess(FCasJournal::FTransaction& Transaction, const FCas::FLastAccess& LastAccess)
 {
@@ -2681,7 +2858,6 @@ class FOnDemandInstallCache final
 			uint64 RequestedRawSize)
 				: DispatcherRequest(Request)
 				, ChunkInfo(MoveTemp(Info))
-				, EncodedChunk(Range.GetLength())
 				, RawSize(RequestedRawSize)
 				, ChunkRange(Range)
 		{
@@ -2698,6 +2874,16 @@ class FOnDemandInstallCache final
 				using namespace UE::Tasks;
 				CompleteReadRequestTrigger.~FTaskEvent();
 			}
+		}
+
+		FMutableMemoryView AllocBuffer(uint64 Size)
+		{
+			if (Buffer.GetSize() != Size)
+			{
+				Buffer = FIoBuffer(Size);
+			}
+
+			return Buffer.GetMutableView();
 		}
 
 		static FChunkRequest* Get(FIoRequestImpl& Request)
@@ -2744,11 +2930,13 @@ private:
 public:
 		FSharedAsyncFileHandle			SharedFileHandle;
 		TUniquePtr<IAsyncReadRequest>	FileReadRequest;
+		FIoFileReadRequest				IoFileReadRequest;
 		FIoRequestImpl*					DispatcherRequest = nullptr;
 		FOnDemandChunkInfo				ChunkInfo;
-		FIoBuffer						EncodedChunk;
+		FIoBuffer						Buffer;
 		uint64							RawSize = 0;
 		FIoOffsetAndLength				ChunkRange;
+		FCasBlockId						BlockId;
 		EOnDemandInstallCasType			CasType = EOnDemandInstallCasType::None;
 private:
 		bool							bMadeCompleteEvent = false;
@@ -2932,6 +3120,7 @@ private:
 	FResult										EagerDefragInternal(EOnDemandInstallCasType CasType, TConstArrayView<FEagerDefragChunkList> ChunkHahses);
 	FResult										PutChunkInternal(EOnDemandInstallCasType CasType, FIoBuffer&& Chunk, const FCasAddr& ChunkAddr, int64 ChunkCreationTime);
 	UE::IoStore::OnDemand::FInstallCacheErrorState MakeInstallCacheErrorState(FCacheState& CacheState, uint64 TotalCachedBytes = 0, uint64 RequestedBytes = 0, uint32 LineNo = __builtin_LINE());
+	void										HandleSignatureError(FCacheState& CacheState, FIoRequestImpl& DispatcherRequest, uint32 BlockId);
 
 	FOnDemandIoStore&			IoStore;
 	IDiskCacheGovernor&			Governor;
@@ -3025,7 +3214,7 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 			return;
 		}
 
-		InitResult = CacheState.Cas.Initialize(CasDirectory);
+		InitResult = CacheState.Cas.Open(CasDirectory);
 		if (InitResult.HasError())
 		{
 			UE_LOGFMT(LogIoStoreOnDemand, Fatal, "Failed to initialize install cache CAS {CasType}, error: {Error}", LexToString(CasConfig.Type), InitResult.GetError());
@@ -3169,7 +3358,7 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 						// Make sure that there are no existing blocks when starting from an empty cache
 						FString CasRootDir = CacheState.Cas.GetRootDirectory();
 						const bool bDeleteExisting = true;
-						InitResult = CacheState.Cas.Initialize(CasRootDir, bDeleteExisting);
+						InitResult = CacheState.Cas.Open(CasRootDir, bDeleteExisting);
 						if (InitResult.HasError())
 						{
 							break;
@@ -3198,7 +3387,7 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 
 	if (InitResult.HasValue())
 	{
-		UE_LOGF(LogIoStoreOnDemand, Log, "Install cache Ok!");
+		UE_LOGF(LogIoStoreOnDemand, Log, "Install cache Ok! (Mode='%s')", CVars::IsPlatformIoEnabled() ? "Platform I/O Dispatcher" : "Async I/O");
 		RegisterConsoleCommands();
 		for (FCacheState& CacheState : CacheStates)
 		{
@@ -3246,6 +3435,7 @@ void FOnDemandInstallCache::Shutdown()
 			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to update CAS journal '%ls' with block timestamp(s), error '%ls'",
 				*JournalFile, *LexToString(Result.GetError()));
 		}
+		CacheState.Cas.Close();
 	}
 
 #if UE_IAD_DEBUG_CONSOLE_CMDS
@@ -3283,9 +3473,15 @@ FIoRequestImpl* FOnDemandInstallCache::GetCompletedIoRequests()
 		CompletedRequests = FIoRequestList();
 	}
 
-	for (FIoRequestImpl& Completed : LocalCompleted)
+	for (FIoRequestImpl& DispatcherRequest : LocalCompleted)
 	{
-		TUniquePtr<FChunkRequest> Detached = FChunkRequest::Detach(Completed);
+		TUniquePtr<FChunkRequest> ChunkRequest = FChunkRequest::Detach(DispatcherRequest);
+
+		if (ChunkRequest.IsValid() && ChunkRequest->IoFileReadRequest.IsValid())
+		{
+			FPlatformIoDispatcher::Get().DeleteRequest(ChunkRequest->IoFileReadRequest);
+			check(DispatcherRequest.GetBuffer().GetSize() > 0 || (DispatcherRequest.IsFailed() || DispatcherRequest.IsCancelled()));
+		}
 	}
 
 	return LocalCompleted.GetHead();
@@ -3300,11 +3496,22 @@ void FOnDemandInstallCache::CancelIoRequest(FIoRequestImpl* Request)
 		{
 			ChunkRequest->FileReadRequest->Cancel();
 		}
+		else if (ChunkRequest->IoFileReadRequest.IsValid())
+		{
+			FPlatformIoDispatcher::Get().CancelRequest(ChunkRequest->IoFileReadRequest);
+		}
 	}
 }
 
 void FOnDemandInstallCache::UpdatePriorityForIoRequest(FIoRequestImpl* Request)
 {
+	if (FChunkRequest* ChunkRequest = FChunkRequest::Get(*Request))
+	{
+		if (ChunkRequest->IoFileReadRequest.IsValid())
+		{
+			FPlatformIoDispatcher::Get().UpdatePriority(ChunkRequest->IoFileReadRequest, Request->Priority);
+		}
+	}
 }
 
 bool FOnDemandInstallCache::DoesChunkExist(const FIoChunkId& ChunkId) const
@@ -3636,9 +3843,9 @@ bool FOnDemandInstallCache::ResolveFromCas(FCacheState& CacheState, FIoRequestIm
 				return true;
 			}
 
-			FMemoryView BytesToRead = PendingChunk->GetView().Mid(ChunkRequest.ChunkRange.GetOffset(), ChunkRequest.EncodedChunk.GetSize());
-			check(BytesToRead.GetSize() == ChunkRequest.EncodedChunk.GetSize());
-			FMemory::Memcpy(ChunkRequest.EncodedChunk.GetData(), BytesToRead.GetData(), ChunkRequest.EncodedChunk.GetSize());
+			FMutableMemoryView Dst = ChunkRequest.AllocBuffer(ChunkRequest.ChunkRange.GetLength());
+			FMemoryView Src = PendingChunk->GetView().Mid(ChunkRequest.ChunkRange.GetOffset(), Dst.GetSize());
+			Dst.CopyFrom(Src);
 
 			SharedLock.Unlock();
 
@@ -3704,7 +3911,8 @@ bool FOnDemandInstallCache::ResolveFromCas(FCacheState& CacheState, FIoRequestIm
 				}
 				else if (FileHandle->Seek(CasBlockOffset))
 				{
-					const bool bOk = FileHandle->Read(ChunkRequest.EncodedChunk.GetData(), ChunkRequest.EncodedChunk.GetSize());
+					FMutableMemoryView Dst = ChunkRequest.AllocBuffer(ChunkRequest.ChunkRange.GetLength());
+					const bool bOk = FileHandle->Read(reinterpret_cast<uint8*>(Dst.GetData()), Dst.GetSize());
 					if (bOk)
 					{
 						Status = EIoErrorCode::Ok;
@@ -3712,7 +3920,7 @@ bool FOnDemandInstallCache::ResolveFromCas(FCacheState& CacheState, FIoRequestIm
 					else
 					{
 						UE_LOGF(LogIoStoreOnDemand, Error, "Failed to read %" UINT64_FMT " bytes at offset %" INT64_FMT " in CAS block '%ls' in CAS %ls",
-							ChunkRequest.EncodedChunk.GetSize(), CasBlockOffset, *Filename, LexToString(CacheState.Cas.GetType()));
+							Dst.GetSize(), CasBlockOffset, *Filename, LexToString(CacheState.Cas.GetType()));
 					}
 				}
 				else
@@ -3737,6 +3945,142 @@ bool FOnDemandInstallCache::ResolveFromCas(FCacheState& CacheState, FIoRequestIm
 	}
 #endif // UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
 
+	if (CVars::IsPlatformIoEnabled())
+	{
+		const bool bAllowWrite					= CasLoc.BlockId == CacheState.CurrentBlock;
+		TResult<FIoFileHandle> FileOpenResult	= CacheState.Cas.BeginRead(CasLoc.BlockId, bAllowWrite);
+
+		if (FileOpenResult.HasError())
+		{
+			const FString Filename = CacheState.Cas.GetBlockFilename(CasLoc.BlockId);
+			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to open CAS block '%ls' in CAS %ls for async reading, reason '%ls'",
+				*Filename, LexToString(CacheState.Cas.GetType()), *FileOpenResult.GetError().GetErrorMessage(true).ToString());
+			CompleteRequest(Request, EIoErrorCode::FileOpenFailed);
+			return true;
+		}
+
+		ChunkRequest.BlockId = CasLoc.BlockId;
+
+		if (Request->Options.GetTargetVa() != nullptr)
+		{
+			// Create the buffer using the preallocated memory
+			Request->CreateBuffer(ChunkRequest.RawSize);
+		}
+		else
+		{
+			// Create an empty buffer and let the platform I/O dispatcher allocate the memory
+			Request->SetResult(FIoBuffer());
+		}
+
+		const FOnDemandChunkInfo& ChunkInfo			= ChunkRequest.ChunkInfo;
+		const TConstArrayView<uint32>& BlockSizes	= ChunkInfo.Blocks();
+		const TConstArrayView<uint32>& BlockHashes	= ChunkInfo.BlockHashes();
+
+		FIoScatterGatherRequestParams ScatterGather(FileOpenResult.GetValue(), Request->GetBuffer(), ChunkRequest.RawSize, Request, Request->Priority);
+
+		const uint32 BlockCount				= ChunkInfo.Blocks().Num();
+		const uint32 BlockSize				= ChunkInfo.BlockSize();
+		const uint64 RawOffset				= Request->Options.GetOffset();
+		const uint64 RawSize				= ChunkRequest.RawSize;
+		const uint64 LastRawBlockSize		= ChunkInfo.RawSize() - uint64(BlockSize) * (BlockCount - 1);
+		const uint32 FirstBlockIndex		= uint32(RawOffset / BlockSize);
+		const uint32 LastBlockIndex			= uint32((RawOffset + RawSize - 1) / BlockSize);
+		uint64 RequestStartOffsetInBlock	= RawOffset - (FirstBlockIndex * BlockSize);
+		uint64 RequestRemainingBytes		= RawSize;
+		uint64 DstOffset					= 0;
+		uint64 BlockFileOffset				= CasLoc.BlockOffset + ChunkRequest.ChunkRange.GetOffset();
+
+		for (uint32 BlockIndex = FirstBlockIndex; BlockIndex <= LastBlockIndex; ++BlockIndex)
+		{
+			const uint32 BlockKey				= IntCastChecked<uint32>(BlockFileOffset);
+			const uint32 BlockCompressedSize	= BlockSizes[BlockIndex];
+			const uint32 BlockUncompressedSize	= BlockIndex == BlockCount - 1 ? IntCastChecked<uint32>(LastRawBlockSize) : BlockSize;
+			const uint32 BlockFileSize			= Align(BlockCompressedSize, FAES::AESBlockSize);
+			const uint64 ScatterOffset			= RequestStartOffsetInBlock;
+			const uint64 ScatterSize			= FMath::Min<uint64>(BlockUncompressedSize - RequestStartOffsetInBlock, RequestRemainingBytes);
+			FMemoryView BlockHash				= MakeMemoryView(&BlockHashes[BlockIndex], sizeof(FIoBlockHash));
+			FMemoryView EncryptionKeyView		= ChunkInfo.IsEncrypted() ? ChunkInfo.EncryptionKey() : FMemoryView();
+			const FName CompressionFormat		= BlockCompressedSize < BlockUncompressedSize ? ChunkInfo.CompressionFormat() : NAME_None;
+
+			ScatterGather.Scatter(
+				BlockFileOffset, 
+				BlockKey,
+				BlockCompressedSize,
+				BlockUncompressedSize,
+				ScatterOffset,
+				ScatterSize,
+				DstOffset,
+				CompressionFormat,
+				EncryptionKeyView,
+				BlockHash,
+				FIoBlockCipherParams(),
+				EIoSignatureHashFunction::IoHash);
+
+			BlockFileOffset				+= BlockFileSize;
+			RequestRemainingBytes		-= ScatterSize; 
+			DstOffset					+= ScatterSize;
+			RequestStartOffsetInBlock	= 0;
+		}
+
+		check(RequestRemainingBytes == 0);
+		check(DstOffset == ChunkRequest.RawSize);
+
+		ChunkRequest.IoFileReadRequest = FPlatformIoDispatcher::Get().ReadScatterGather(
+			MoveTemp(ScatterGather),
+			[this, &CacheState](FIoFileReadResult&& Result)
+			{
+				FIoRequestImpl* DispatcherRequest	= reinterpret_cast<FIoRequestImpl*>(Result.UserData);
+				FChunkRequest& ChunkRequest			= FChunkRequest::GetRef(*DispatcherRequest);
+
+				CacheState.Cas.EndRead(ChunkRequest.BlockId);
+				FOnDemandInstallCacheStats::OnReadCompleted(ChunkRequest.CasType, Result.ErrorCode, ChunkRequest.ChunkRange.GetLength());
+
+				if (Result.ErrorCode == EIoErrorCode::Ok || DispatcherRequest->IsCancelled())
+				{
+					if (const uint64 StartTimeCycles = DispatcherRequest->GetStartTime(); StartTimeCycles > 0 && !DispatcherRequest->IsCancelled())
+					{
+						const uint64 DurationMs = (uint64)FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - StartTimeCycles);
+						FOnDemandIoBackendStats::Get()->OnCompleteRequest(EHttpRequestType::Installed, DurationMs);
+					}
+
+					TRACE_IOSTORE_BACKEND_REQUEST_COMPLETED(
+						DispatcherRequest, DispatcherRequest->IsCancelled() || !DispatcherRequest->HasBuffer()
+							? 0
+							: DispatcherRequest->GetBuffer().GetSize());
+				}
+				else
+				{
+					TRACE_IOSTORE_BACKEND_REQUEST_FAILED(DispatcherRequest);
+					DispatcherRequest->SetLastBackendError(Result.ErrorCode);
+					if (Result.ErrorCode == EIoErrorCode::SignatureError)
+					{
+						HandleSignatureError(CacheState, *DispatcherRequest, Result.FailedBlockId);
+					}
+				}
+				{
+					UE::TUniqueLock Lock(Mutex);
+					CompletedRequests.AddTail(DispatcherRequest);
+				}
+				BackendContext->WakeUpDispatcherThreadDelegate.Execute();
+			});
+
+		if (ChunkRequest.IoFileReadRequest.IsValid() == false)
+		{
+			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to issue I/O request, ChunkId='%ls'", *LexToString(Request->ChunkId));
+
+			Request->SetFailed();
+			CacheState.Cas.EndRead(ChunkRequest.BlockId);
+			FOnDemandInstallCacheStats::OnReadCompleted(ChunkRequest.CasType, EIoErrorCode::ReadError, 0);
+			TRACE_IOSTORE_BACKEND_REQUEST_FAILED(Request);
+			{
+				UE::TUniqueLock Lock(Mutex);
+				CompletedRequests.AddTail(Request);
+			}
+			BackendContext->WakeUpDispatcherThreadDelegate.Execute();
+		}
+
+		return true;
+	}
 
 	TResult<FSharedAsyncFileHandle> FileOpenResult = CacheState.Cas.OpenAsyncRead(CasLoc.BlockId);
 	if (FileOpenResult.HasError())
@@ -3762,12 +4106,13 @@ bool FOnDemandInstallCache::ResolveFromCas(FCacheState& CacheState, FIoRequestIm
 		CompleteReadTrigger);
 	};
 
+	FMutableMemoryView Dst = ChunkRequest.AllocBuffer(ChunkRequest.ChunkRange.GetLength());
 	TUniquePtr<IAsyncReadRequest> ReadRequest(ChunkRequest.SharedFileHandle->ReadRequest(
 		CasLoc.BlockOffset + ChunkRequest.ChunkRange.GetOffset(),
 		ChunkRequest.ChunkRange.GetLength(),
 		EAsyncIOPriorityAndFlags::AIOP_BelowNormal,
 		&Callback,
-		ChunkRequest.EncodedChunk.GetData()));
+		reinterpret_cast<uint8*>(Dst.GetData())));
 
 	if (ReadRequest.IsValid())
 	{
@@ -4842,7 +5187,7 @@ FResult FOnDemandInstallCache::Reset()
 	for (FCacheState& CacheState : CacheStates)
 	{
 		FString CasRootDir = CacheState.Cas.GetRootDirectory();
-		if (FResult Result = CacheState.Cas.Initialize(CasRootDir); Result.HasError())
+		if (FResult Result = CacheState.Cas.Open(CasRootDir); Result.HasError())
 		{
 			return Result;
 		}
@@ -6073,6 +6418,8 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 
 		if (ChunkIdx < Chunks.Chunks.Num())
 		{
+			// Mark the cache block as readonly
+			CacheState.Cas.EndWrite(CurrentBlockId);
 			CurrentBlockId = FCasBlockId::Invalid;
 		}
 	}
@@ -6132,7 +6479,7 @@ void FOnDemandInstallCache::CompleteRequest(FIoRequestImpl* Request, EIoErrorCod
 	{
 		FChunkRequest& ChunkRequest = FChunkRequest::GetRef(*Request);
 		const FOnDemandChunkInfo& ChunkInfo = ChunkRequest.ChunkInfo;
-		FIoBuffer EncodedChunk = MoveTemp(ChunkRequest.EncodedChunk);
+		FIoBuffer EncodedChunk = MoveTemp(ChunkRequest.Buffer);
 		EncodedSize = EncodedChunk.GetSize();
 
 		if (EncodedChunk.GetSize() > 0)
@@ -6221,6 +6568,15 @@ UE::IoStore::OnDemand::FInstallCacheErrorState FOnDemandInstallCache::MakeInstal
 	OutState.LineNo					= LineNo;
 
 	return OutState;
+}
+
+void FOnDemandInstallCache::HandleSignatureError(FCacheState& CacheState, FIoRequestImpl& DispatcherRequest, uint32 BlockId)
+{
+	FChunkRequest& ChunkRequest = FChunkRequest::GetRef(DispatcherRequest);
+	const FString Filename		= CacheState.Cas.GetBlockFilename(ChunkRequest.BlockId);
+
+	UE_LOGF(LogIoStoreOnDemand, Error, "Install cached signature error, CacheBlock='%ls', Offset=%u, ChunkId='%ls'",
+		*Filename, BlockId, *LexToString(ChunkRequest.ChunkInfo.Id()));
 }
 
 ///////////////////////////////////////////////////////////////////////////////

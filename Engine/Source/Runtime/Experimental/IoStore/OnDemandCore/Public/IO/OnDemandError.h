@@ -41,6 +41,7 @@ enum class ECasErrorCode : uint32
 	LoadSnapshotFailed,
 	SaveSnapshotFailed,
 	OpenMappedFailed,
+	CloseBlockFailed
 };
 
 inline const TCHAR* ToString(ECasErrorCode Code)
@@ -73,6 +74,8 @@ inline const TCHAR* ToString(ECasErrorCode Code)
 			return TEXT("SaveSnapshotFailed");
 		case ECasErrorCode::OpenMappedFailed:
 			return TEXT("OpenMappedFailed");
+		case ECasErrorCode::CloseBlockFailed:
+			return TEXT("CloseBlockFailed");
 		default:
 			return TEXT("<InvalidErrorCode>");
 	};
