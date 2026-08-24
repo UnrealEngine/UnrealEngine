@@ -254,26 +254,26 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 		{
 			FLayerView& LayerView = Layer.Views[ViewIndex];
 
-			uint32 NumNativeInstances = LayerView.InstanceBufferBuilder.GetMaxNumInstances();
+			uint32 NumTLASInstances = LayerView.InstanceBufferBuilder.GetMaxNumInstances();
 
 			if (bCompactInstanceBuffer && !GRHIGlobals.RayTracing.SupportsBuildTopLevelAccelerationStructureIndirect)
 			{
-				NumNativeInstances = FMath::Max<uint32>(CVarRayTracingSceneCompactInstancesMin.GetValueOnRenderThread(), LayerView.NumActiveInstances + CVarRayTracingSceneCompactInstancesMargin.GetValueOnRenderThread());
-				NumNativeInstances = FMath::Min<uint32>(NumNativeInstances, LayerView.InstanceBufferBuilder.GetMaxNumInstances());
+				NumTLASInstances = FMath::Max<uint32>(CVarRayTracingSceneCompactInstancesMin.GetValueOnRenderThread(), LayerView.NumActiveInstances + CVarRayTracingSceneCompactInstancesMargin.GetValueOnRenderThread());
+				NumTLASInstances = FMath::Min<uint32>(NumTLASInstances, LayerView.InstanceBufferBuilder.GetMaxNumInstances());
 			}
 
-			LayerView.MaxNumInstances = NumNativeInstances;
+			LayerView.MaxNumInstances = NumTLASInstances;
 
-			const uint32 NumNativeInstancesAligned = FMath::DivideAndRoundUp(FMath::Max(NumNativeInstances, 1U), AllocationGranularity) * AllocationGranularity;
+			const uint32 NumTLASInstancesAligned = FMath::DivideAndRoundUp(FMath::Max(NumTLASInstances, 1U), AllocationGranularity) * AllocationGranularity;
 
 			// Allocate RHI object if current one is too small or significantly larger than what we need.
 			if(LayerView.RayTracingSceneRHI == nullptr
-				|| NumNativeInstancesAligned > LayerView.RayTracingSceneRHI->GetInitializer().MaxNumInstances
-				|| NumNativeInstancesAligned < LayerView.RayTracingSceneRHI->GetInitializer().MaxNumInstances / 2)
+				|| NumTLASInstancesAligned > LayerView.RayTracingSceneRHI->GetInitializer().MaxNumInstances
+				|| NumTLASInstancesAligned < LayerView.RayTracingSceneRHI->GetInitializer().MaxNumInstances / 2)
 			{
 				FRayTracingSceneInitializer Initializer;
 				Initializer.DebugName = Layer.Name; // TODO: also include ViewIndex in the name
-				Initializer.MaxNumInstances = NumNativeInstancesAligned;
+				Initializer.MaxNumInstances = NumTLASInstancesAligned;
 				Initializer.BuildFlags = BuildFlags;
 				LayerView.RayTracingSceneRHI = RHICreateRayTracingScene(MoveTemp(Initializer));
 			}
@@ -309,7 +309,7 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 				FRDGBufferDesc InstanceBufferDesc;
 				InstanceBufferDesc.Usage = EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::ShaderResource | EBufferUsageFlags::StructuredBuffer;
 				InstanceBufferDesc.BytesPerElement = GRHIRayTracingInstanceDescriptorSize;
-				InstanceBufferDesc.NumElements = NumNativeInstancesAligned;
+				InstanceBufferDesc.NumElements = NumTLASInstancesAligned;
 
 				LayerView.InstanceBuffer = GraphBuilder.CreateBuffer(InstanceBufferDesc, TEXT("FRayTracingScene::InstanceBuffer"));
 
@@ -325,7 +325,7 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 				FRDGBufferDesc HitGroupContributionsDesc;
 				HitGroupContributionsDesc.Usage = EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::ShaderResource | EBufferUsageFlags::StructuredBuffer;
 				HitGroupContributionsDesc.BytesPerElement = 4;
-				HitGroupContributionsDesc.NumElements = NumNativeInstancesAligned;
+				HitGroupContributionsDesc.NumElements = NumTLASInstancesAligned;
 				
 				LayerView.HitGroupContributionsBuffer = GraphBuilder.CreateBuffer(HitGroupContributionsDesc, TEXT("FRayTracingScene::HitGroupContributionsBuffer"));
 
@@ -342,7 +342,7 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 					FRDGBufferDesc InstanceHitCountBufferDesc;
 					InstanceHitCountBufferDesc.Usage = EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::ShaderResource | EBufferUsageFlags::StructuredBuffer;
 					InstanceHitCountBufferDesc.BytesPerElement = sizeof(uint32);
-					InstanceHitCountBufferDesc.NumElements = NumNativeInstancesAligned;
+					InstanceHitCountBufferDesc.NumElements = NumTLASInstancesAligned;
 
 					LayerView.InstanceHitCountBuffer = GraphBuilder.CreateBuffer(InstanceHitCountBufferDesc, TEXT("FRayTracingScene::InstanceHitCount"));
 					LayerView.InstanceHitCountBufferUAV = GraphBuilder.CreateUAV(LayerView.InstanceHitCountBuffer, ERDGUnorderedAccessViewFlags::SkipBarrier);
@@ -369,7 +369,7 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 				FRDGBufferDesc InstanceExtraDataBufferDesc;
 				InstanceExtraDataBufferDesc.Usage = EBufferUsageFlags::UnorderedAccess | EBufferUsageFlags::ShaderResource | EBufferUsageFlags::StructuredBuffer;
 				InstanceExtraDataBufferDesc.BytesPerElement = sizeof(FRayTracingInstanceExtraData);
-				InstanceExtraDataBufferDesc.NumElements = FMath::Max(NumNativeInstances, 1u);
+				InstanceExtraDataBufferDesc.NumElements = FMath::Max(NumTLASInstances, 1u);
 
 				LayerView.InstanceExtraDataBuffer = GraphBuilder.CreateBuffer(InstanceExtraDataBufferDesc, TEXT("FRayTracingScene::InstanceExtraDataBuffer"));
 				InstanceExtraDataBufferUAV = GraphBuilder.CreateUAV(LayerView.InstanceExtraDataBuffer);
@@ -377,7 +377,7 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 				AddClearUAVPass(GraphBuilder, InstanceExtraDataBufferUAV, 0xFFFFFFFF, ComputePassFlags);
 			}
 
-			if (NumNativeInstances > 0)
+			if (NumTLASInstances > 0)
 			{
 	#if STATS
 				const bool bStatsEnabled = true;
@@ -396,7 +396,7 @@ void FRayTracingScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& Sc
 				BuildParams.InstancesUAV = GraphBuilder.CreateUAV(LayerView.InstanceBuffer);
 				BuildParams.HitGroupContributionsUAV = GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer ? GraphBuilder.CreateUAV(LayerView.HitGroupContributionsBuffer) : nullptr;
 				BuildParams.InstanceExtraDataUAV = InstanceExtraDataBufferUAV;
-				BuildParams.MaxNumInstances = NumNativeInstances;
+				BuildParams.MaxNumInstances = NumTLASInstances;
 				BuildParams.NaniteBLASDataSRV = Nanite::GRayTracingManager.GetBLASDataSRV(GraphBuilder);
 				BuildParams.bCompactOutput = bCompactInstanceBuffer;
 				BuildParams.OutputStatsUAV = (bCompactInstanceBuffer || bStatsEnabled) ? InstanceStatsBufferUAV : nullptr;
@@ -835,7 +835,7 @@ void FRayTracingScene::FinishStats(FRDGBuilder& GraphBuilder, ERDGPassFlags Comp
 		}
 	}
 
-	uint32 TotalNumNativeInstances = 0;
+	uint32 TotalNumTLASInstances = 0;
 	uint32 TotalNumActiveInstances = 0;
 
 	const uint8 NumLayers = uint8(ERayTracingSceneLayer::NUM);
@@ -866,11 +866,11 @@ void FRayTracingScene::FinishStats(FRDGBuilder& GraphBuilder, ERDGPassFlags Comp
 
 					FLayerView& LayerView = Layer.Views[ViewIndex];
 
-					const uint32 LayerViewNumNativeInstances = LayerView.InstanceBufferBuilder.GetMaxNumInstances();
+					const uint32 LayerViewNumTLASInstances = LayerView.InstanceBufferBuilder.GetMaxNumInstances();
 
-					LayerView.NumActiveInstances = FMath::Min(ReadbackBufferPtr[LayerIndex * ReadbackData.MaxNumViews + ViewIndex], LayerViewNumNativeInstances);
+					LayerView.NumActiveInstances = FMath::Min(ReadbackBufferPtr[LayerIndex * ReadbackData.MaxNumViews + ViewIndex], LayerViewNumTLASInstances);
 
-					TotalNumNativeInstances += LayerViewNumNativeInstances;
+					TotalNumTLASInstances += LayerViewNumTLASInstances;
 					TotalNumActiveInstances += LayerView.NumActiveInstances;
 				}
 			}
@@ -883,7 +883,7 @@ void FRayTracingScene::FinishStats(FRDGBuilder& GraphBuilder, ERDGPassFlags Comp
 		}
 	}
 
-	SET_DWORD_STAT(STAT_RayTracingTotalInstances, TotalNumNativeInstances);
+	SET_DWORD_STAT(STAT_RayTracingTotalInstances, TotalNumTLASInstances);
 	SET_DWORD_STAT(STAT_RayTracingActiveInstances, TotalNumActiveInstances);
 
 	// copy stats to readback buffer
@@ -951,10 +951,10 @@ FRDGBufferUAVRef FRayTracingScene::GetInstanceHitCountBufferUAV(ERayTracingScene
 	return bTracingFeedbackEnabled ? Layers[uint8(InLayer)].Views[InViewHandle].InstanceHitCountBufferUAV : nullptr;
 }
 
-uint32 FRayTracingScene::GetNumNativeInstances(ERayTracingSceneLayer InLayer, FViewHandle InViewHandle) const
+uint32 FRayTracingScene::GetNumTLASInstances(ERayTracingSceneLayer InLayer, FViewHandle InViewHandle) const
 {
 	const FLayerView& LayerView = Layers[uint8(InLayer)].Views[InViewHandle];
-	checkf(bInitializationDataBuilt, TEXT("Must call BuildInitializationData() or Update() before using GetNumNativeInstances()."));
+	checkf(bInitializationDataBuilt, TEXT("Must call BuildInitializationData() or Update() before using GetNumTLASInstances()."));
 	return LayerView.InstanceBufferBuilder.GetMaxNumInstances();
 }
 
