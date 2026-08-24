@@ -358,6 +358,12 @@ namespace UE::AVCodecCore::AV1
 			return Ref;
 		}
 
+		/** ref_frame_idx is indexed by reference frame name minus LAST_FRAME, section 7.8. */
+		constexpr uint32 RefSlot(uint32 RefFrameName)
+		{
+			return RefFrameName - LAST_FRAME;
+		}
+
 		/**
 		 * Section 7.8 set_frame_refs(). A frame using short signalling codes only its last and golden slots and
 		 * leaves the decoder to derive the other five from the order hints held against each slot.
@@ -378,8 +384,8 @@ namespace UE::AVCodecCore::AV1
 				RefFrameIdx[Index] = INDEX_NONE;
 			}
 
-			RefFrameIdx[LAST_FRAME - LAST_FRAME] = static_cast<int32>(LastFrameIdx);
-			RefFrameIdx[GOLDEN_FRAME - LAST_FRAME] = static_cast<int32>(GoldFrameIdx);
+			RefFrameIdx[RefSlot(LAST_FRAME)] = static_cast<int32>(LastFrameIdx);
+			RefFrameIdx[RefSlot(GOLDEN_FRAME)] = static_cast<int32>(GoldFrameIdx);
 
 			bool bUsedFrame[NUM_REF_FRAMES] = {};
 			bUsedFrame[LastFrameIdx] = true;
@@ -397,21 +403,21 @@ namespace UE::AVCodecCore::AV1
 			int32 Ref = FindLatestBackward(ShiftedOrderHints, bUsedFrame, CurFrameHint);
 			if (Ref != INDEX_NONE)
 			{
-				RefFrameIdx[ALTREF_FRAME - LAST_FRAME] = Ref;
+				RefFrameIdx[RefSlot(ALTREF_FRAME)] = Ref;
 				bUsedFrame[Ref] = true;
 			}
 
 			Ref = FindEarliestBackward(ShiftedOrderHints, bUsedFrame, CurFrameHint);
 			if (Ref != INDEX_NONE)
 			{
-				RefFrameIdx[BWDREF_FRAME - LAST_FRAME] = Ref;
+				RefFrameIdx[RefSlot(BWDREF_FRAME)] = Ref;
 				bUsedFrame[Ref] = true;
 			}
 
 			Ref = FindEarliestBackward(ShiftedOrderHints, bUsedFrame, CurFrameHint);
 			if (Ref != INDEX_NONE)
 			{
-				RefFrameIdx[ALTREF2_FRAME - LAST_FRAME] = Ref;
+				RefFrameIdx[RefSlot(ALTREF2_FRAME)] = Ref;
 				bUsedFrame[Ref] = true;
 			}
 
@@ -420,12 +426,12 @@ namespace UE::AVCodecCore::AV1
 			for (uint32 Index = 0; Index < UE_ARRAY_COUNT(RefFrameList); ++Index)
 			{
 				const uint32 RefFrame = RefFrameList[Index];
-				if (RefFrameIdx[RefFrame - LAST_FRAME] == INDEX_NONE)
+				if (RefFrameIdx[RefSlot(RefFrame)] == INDEX_NONE)
 				{
 					Ref = FindLatestForward(ShiftedOrderHints, bUsedFrame, CurFrameHint);
 					if (Ref != INDEX_NONE)
 					{
-						RefFrameIdx[RefFrame - LAST_FRAME] = Ref;
+						RefFrameIdx[RefSlot(RefFrame)] = Ref;
 						bUsedFrame[Ref] = true;
 					}
 				}
