@@ -148,8 +148,9 @@ void FMeshEntityComponentImpl::RegisterRenderProxyUpdate()
 		UpdateRenderProxySignal = ExecutionSubSystem->GetEndFrame()->RegisterSyncNode(FName("RenderProxyUpdate"), true);
 		RenderProxyUpdate = ExecutionSubSystem->GetEndFrame()->RegisterFunction([this](float DeltaTime) { UpdateRenderProxy(DeltaTime); }, FUpdateDependencies{ {}, {UpdateRenderProxySignal}, {} });
 
-		// Gate the transform update on the transform-changed connector through a signal propagation dependency (no graph merge),
-		// anchored to the EndFrame window so a signal raised at any earlier point of the frame is consumed this frame.
+		// Gate the transform update on the transform-changed connector through a signal propagation
+		// dependency (no graph merge), anchored to the EndFrame window so a signal raised at any
+		// earlier point of the frame is consumed this frame.
 		verse::entity* OwningEntity = GetEntity();
 		verse::transform_component* TransformComponent = OwningEntity ? OwningEntity->GetComponentByType<verse::transform_component>() : nullptr;
 		if (TransformComponent)
@@ -322,9 +323,7 @@ void FMeshEntityComponentImpl::UpdateRenderProxy(float DeltaTime)
 		check(!bRenderStateDirty);
 		check(!bRenderTransformDirty);
 	}
-	// Push only while the proxy exists (FScene::UpdatePrimitiveTransform adds proxy-less primitives from scratch);
-	// a transform changed while the proxy is pending stays dirty and is applied when CreateRenderState rebuilds the scene desc.
-	else if (IsRenderStateCreated())
+	else
 	{
 		// Piecewise renderstate updates
 		if (bRenderTransformDirty)
@@ -500,21 +499,14 @@ void FMeshEntityComponentImpl::RecreateRenderState()
 
 void FMeshEntityComponentImpl::UpdateMeshTransform(float DeltaTime)
 {
-	// Transform consumption is handled by UpdateRenderProxyTransform, connected directly to the transform-changed connector.
+	// Nothing to do as we are now connected directly to the transform changed connector
 }
 
 void FMeshEntityComponentImpl::UpdateRenderProxyTransform(float DeltaTime)
 {
-	// The transform-changed connector is live even while the impl is not added to the world (e.g. asset-less); mirrors the gate in SignalRenderProxyUpdate.
-	if (!IsAddedToWorld())
-	{
-		return;
-	}
-
 	bRenderTransformDirty = true;
 	UpdateRenderProxy(DeltaTime);
 }
-
 #if WITH_EDITOR
 
 void FMeshEntityComponentImpl::SetRenderAsSelected(bool bInSelected)

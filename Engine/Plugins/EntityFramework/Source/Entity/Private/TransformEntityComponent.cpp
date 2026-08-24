@@ -633,8 +633,9 @@ void transform_component::ReevaluateOriginAndUpdateTransform(EOriginChangedTrans
 				GlobalTransformDeps.Signaling.Add(TransformChangedConnector);
 			}
 
-			// Gather the propagation into the world's stand-alone TransformComputation graph so it runs at explicit points
-			// (between the Gameplay and TransformUpdated windows, and at EndFrame); without a world it stays floating and runs with the signaled graphs.
+			// Gather the propagation into the world's stand-alone TransformComputation graph so it runs at explicit
+			// points (between the Gameplay and TransformUpdated windows, and at EndFrame); without a world it
+			// stays floating and runs with the signaled graphs as before
 			const UWorld* World = GetWorld();
 			if (UWorldExecutionSubsystem* ExecutionSubsystem = World ? World->GetSubsystem<UWorldExecutionSubsystem>() : nullptr)
 			{

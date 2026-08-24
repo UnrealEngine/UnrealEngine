@@ -51,8 +51,8 @@ void FWorldExecutionPhase::Initialize(ULevel* Level, ETickingGroup InTickGroup, 
 	}
 	else
 	{
-		// The chain head owns the graph entry and must be stand alone:
-		// worlds ticked outside of (or multiple times per) BeginFrame/EndFrame re-enter the completed graph from the top.
+		// The chain head owns its graph's entry: it must be stand alone so worlds ticked outside of
+		// (or multiple times per) BeginFrame/EndFrame can re-enter the completed graph from the top
 		ExecutionPhase = FStandAloneExecutionPhase::Create(GraphPhaseName, false);
 	}
 }
@@ -102,7 +102,8 @@ void UWorldExecutionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	PrePhysics.Initialize(Level, TG_PrePhysics, TEXT("PrePhysicsPhase_") + WorldName, nullptr, TEXT("PrePhysicsGameplayPhase_") + WorldName);
 
 	// Window at the end of the PrePhysics tick, after the stand-alone TransformComputation graph ran:
-	// consumers of the finalized transforms (e.g. the rigid body push) run here, right before the physics simulation.
+	// consumers of the finalized transforms (e.g. the rigid body push) run here, right before the
+	// physics simulation
 	FExecutionPhaseDependencies TransformUpdatedDeps;
 	TransformUpdatedDeps.RunAfterPhases.Add(PrePhysics.ExecutionPhase);
 	PrePhysicsTransformUpdated = FExecutionPhase::Create(FName(TEXT("PrePhysicsTransformUpdatedPhase_") + WorldName), TransformUpdatedDeps, false);
@@ -111,12 +112,13 @@ void UWorldExecutionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	DuringPhysics.Initialize(Level, TG_DuringPhysics, TEXT("DuringPhysicsPhase_") + WorldName, StartPhysics.ExecutionPhase);
 	EndPhysics.Initialize(Level, TG_EndPhysics, TEXT("EndPhysicsPhase_") + WorldName, DuringPhysics.ExecutionPhase);
 	PostPhysics.Initialize(Level, TG_PostPhysics, TEXT("PostPhysicsPhase_") + WorldName, EndPhysics.ExecutionPhase);
-	// The EndFrame update can be triggered at any time in the frame (e.g. worlds ticked outside of BeginFrame/EndFrame): its stand alone graph can be entered at any time.
+	// The EndFrame update can be triggered at any time in the frame (e.g. worlds ticked outside of BeginFrame/EndFrame), its stand alone graph can be entered at any time
 	EndFrame.InitializeStandAlone(TEXT("EndFrame") + WorldName);
 
-	// Stand-alone graph computing the transform hierarchy; only signal dependencies may cross into it.
-	// Scheduled twice a frame: between the Gameplay and TransformUpdated windows (consumers read the finalized transforms right before the sim),
-	// and at the entry of the EndFrame window (late anim signals propagate before render consumption).
+	// Stand alone graph (own graph, only signal dependencies may cross) computing the transform
+	// hierarchy. Scheduled twice a frame: between the Gameplay and TransformUpdated windows (so the
+	// TransformUpdated consumers read the finalized transforms right before the sim), and at the entry
+	// of the EndFrame window (late anim signals propagate before render consumption).
 	TransformComputation = FStandAloneExecutionPhase::Create(FName(TEXT("TransformComputationPhase_") + WorldName), false);
 	TransformComputation->ScheduleBetween(*PrePhysics.ExecutionPhase, *PrePhysicsTransformUpdated);
 	TransformComputation->ScheduleAtEntryOf(*EndFrame.ExecutionPhase);
@@ -161,7 +163,7 @@ void UWorldExecutionSubsystem::Deinitialize()
 
 	FExecutionManager* Manager = &ExecutionSystem->GetManager();
 
-	// TransformComputation first: its links (registered into the other graphs) are unregistered with it.
+	// TransformComputation first: its links (registered into the other graphs) are unregistered with it
 	FExecutionPhase::Destroy(TransformComputation, Manager);
 	PrePhysics.Deinitialize(Manager);
 	FExecutionPhase::Destroy(PrePhysicsTransformUpdated, Manager);
