@@ -33,6 +33,7 @@
 #include "Prefabs/EntityPrefabEditorMode.h"
 #include "SceneGraphEditorUtil.h"
 #include "SceneGraphUtil.h"
+#include "TransformElements.h"
 #include "TransformEntityComponent.h"
 #include "UnrealEdGlobals.h" //GUnrealEd
 #include "EditorModeManager.h"
@@ -995,7 +996,12 @@ bool UEntityElementWorldInterface::SetWorldTransform(const FTypedElementHandle& 
 
 	if (verse::transform_component* TransformComponent = Entity->GetComponentByType<verse::transform_component>())
 	{
-		UE::SceneGraphAPI::SetGlobalTransformOnComponent(TransformComponent, InTransform);
+		// Only override the elements of the transform that actually changed
+		const ETransformElements ChangedElements = GetChangedTransformElements(TransformComponent->GetGlobalFTransform(), InTransform);
+		if (ChangedElements != ETransformElements::None)
+		{
+			UE::SceneGraphAPI::SetGlobalTransformOnComponent(TransformComponent, InTransform, ChangedElements);
+		}
 		return true;
 	}
 
@@ -1048,7 +1054,12 @@ bool UEntityElementWorldInterface::SetRelativeTransform(const FTypedElementHandl
 		ResultTransform = ResultTransform * OwnerTransform;
 	}
 
-	UE::SceneGraphAPI::SetGlobalTransformOnComponent(TransformComponent, ResultTransform);
+	// Only override the elements of the transform that actually changed
+	const ETransformElements ChangedElements = GetChangedTransformElements(TransformComponent->GetGlobalFTransform(), ResultTransform);
+	if (ChangedElements != ETransformElements::None)
+	{
+		UE::SceneGraphAPI::SetGlobalTransformOnComponent(TransformComponent, ResultTransform, ChangedElements);
+	}
 	return true;
 }
 
