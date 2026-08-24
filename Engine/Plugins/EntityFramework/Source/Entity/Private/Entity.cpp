@@ -575,6 +575,56 @@ namespace UE::Entity::Private
 		return bIsDerived;
 	}
 
+	// 0 = Allow silently, 1 = Allow but warn, 2 = Reject and error.
+	enum class EComponentReparentingBehavior
+	{
+		Ignore = 0,
+		Warn,
+		Error
+	};
+
+	static TAutoConsoleVariable<int32> CVarComponentReparentingBehavior(
+		TEXT("Entity.ComponentReparentingBehavior"),
+		1,
+		TEXT("Controls what happens when a component is added to an entity while it is already owned by a different	one.\n")
+			TEXT("  0: allow, no logging\n")
+			TEXT("  1: allow, log a warning (default)\n")
+			TEXT("  2: reject and log an error"),
+			ECVF_Default);
+
+	static EComponentReparentingBehavior GetComponentReparentingBehavior()
+	{
+		return static_cast<EComponentReparentingBehavior>(FMath::Clamp(CVarComponentReparentingBehavior.GetValueOnAnyThread(),
+			static_cast<int32>(EComponentReparentingBehavior::Ignore),
+			static_cast<int32>(EComponentReparentingBehavior::Error)));
+	}
+
+	// helper function to identify if an AddComponent call would result in the component being reparented.
+	// i.e. specifically moving from a valid entity to another valid entity
+	static bool WouldReparentComponent(const verse::component* InComponent, const verse::entity* InCurrentEntity, const verse::entity* InTargetEntity)
+	{
+		if (InCurrentEntity == nullptr || InCurrentEntity == InTargetEntity)
+		{
+			return false;
+		}
+
+		// in some cases, like duplicating an object, the Component::Entity might be stale. We
+		// want to allow parenting in that case
+		if (InComponent->GetOuter() == InTargetEntity)
+		{
+			return false;
+		}
+
+		// during deserialization a placeholder Entity, outered to the Component can be created
+		// and we want to allow parenting in that case
+		if (InCurrentEntity->IsIn(InComponent))
+		{
+			return false;
+		}
+
+		return true;
+	}
+
 } // UE::Entity::Private
 
 namespace verse {
@@ -3063,9 +3113,29 @@ bool entity::AddComponentsNative(TArrayView<const TNotNull<component*>> NewCompo
 		{
 			// Check if the component is in a state to be added
 			UE_LOGF(LogEntity, Error, "The component(%ls) is not in a state to be added to the entity(%ls)", *NewComponent->GetName(), *GetName());
+			continue;
 		}
+
+		if (entity* ExistingEntity = NewComponent->GetEntity(); UE::Entity::Private::WouldReparentComponent(NewComponent, ExistingEntity, this))
+		{
+			UE::Entity::Private::EComponentReparentingBehavior ReportBehavior = UE::Entity::Private::GetComponentReparentingBehavior();
+
+			if (ReportBehavior == UE::Entity::Private::EComponentReparentingBehavior::Error)
+			{
+				UE_LOGF(LogEntity, Error, "The component(%ls) belongs to entity(%ls) and cannot be moved to entity(%ls). Components cannot be reparented.",
+					*NewComponent->GetName(), *GetNameSafe(ExistingEntity), *GetName());
+				continue;
+			}
+
+			if (ReportBehavior == UE::Entity::Private::EComponentReparentingBehavior::Warn)
+			{
+				UE_LOGF(LogEntity, Warning, "The component(%ls) belongs to entity(%ls) and should not be moved to entity(%ls). Please update the calling code.",
+					*NewComponent->GetName(), *GetNameSafe(ExistingEntity), *GetName());
+			}
+		}
+
 		// For now, we only support one component per type or derived type
-		else if (HasComponentOfType(NewComponent->GetComponentKeyType()))
+		if (HasComponentOfType(NewComponent->GetComponentKeyType()))
 		{
 			UE_LOGF(LogEntity, Warning, "A component of type(%ls) already exist on this entity(%ls)", *NewComponent->GetClass()->GetName(), *GetName());
 		}

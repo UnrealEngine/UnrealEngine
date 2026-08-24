@@ -1166,6 +1166,91 @@ namespace FEntityTest
 				FEntityAutomationAccess::NotifyRemovingFromScene(Entity, World);
 				FEntityAutomationAccess::NotifyUninitialize(Entity, World);
 			});
+
+			It("AllowsReAddToSameEntityAfterRemoveFromEntity", [this]()
+			{
+				verse::component* Component = NewObject<verse::test_component>(Entity);
+				Entity->AddComponentsNative({ Component });
+				Component->RemoveFromEntity();
+
+				ENTITY_TEST_TRUE(TEXT("Component should be re-add-able to the same entity"),
+					Entity->AddComponentsNative({ Component }));
+			});
+
+			It("ParentDuplicatedObject", [this]()
+			{
+				verse::component* Component = NewObject<verse::test_component>(Entity);
+				Entity->AddComponentsNative({Component});
+
+				verse::component* DuplicatedComponent = DuplicateObject(Entity->GetComponentByType<verse::test_component>(), Entity2);
+
+				ENTITY_TEST_TRUE(TEXT("Duplicated component should be added to entity"), Entity2->AddComponentsNative({DuplicatedComponent}));
+				ENTITY_TEST_EQUAL(TEXT("Duplicated component should have parent as second entity"), DuplicatedComponent->GetEntity(), Entity2);
+				ENTITY_TEST_FALSE(TEXT("Original entity should not own the duplicated component"), Entity->ContainsComponent(DuplicatedComponent));
+			});
+
+			// the following AddComponents tests should be gated by Entity.ComponentReparentingBehavior skip the tests
+			// unless we are treating it as an error.
+			auto ShouldSkipTest = [this](FAutomationTestBase* CurrentTest) -> bool
+			{
+				const TConsoleVariableData<int32>* CVarComponentReparentingBehavior =
+					IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("Entity.ComponentReparentingBehavior"));
+				const int32 ReparentingBehavior = CVarComponentReparentingBehavior
+					? CVarComponentReparentingBehavior->GetValueOnAnyThread()
+					: INDEX_NONE;
+
+				// if we're dealing with ignoring/warning (< EComponentReparentingBehavior::Error) skip the test and generate a warning
+				if (ReparentingBehavior < 2)
+				{
+					FString SkipTestInfoMessage = FString::Printf(TEXT("%s test skipped because of Entity.ComponentReparentingBehavior value (%d)"), *CurrentTest->GetTestFullName(), ReparentingBehavior);
+					CurrentTest->AddInfo(*SkipTestInfoMessage);
+					
+					return true;
+				}
+
+				return false;
+			};
+
+			It("RejectsReparentToAnotherEntity", [this, ShouldSkipTest]()
+			{
+				if (ShouldSkipTest(this))
+				{
+					return;
+				}
+
+				AddExpectedMessagePlain(TEXT("cannot be moved to entity"), ELogVerbosity::Error);
+
+				verse::component* Component = NewObject<verse::test_component>(Entity);
+				ENTITY_TEST_TRUE(TEXT("Component should be added to its first entity"),
+					Entity->AddComponentsNative({Component}));
+
+				ENTITY_TEST_FALSE(TEXT("Component should not be add-able to a second entity"),
+					Entity2->AddComponentsNative({Component}));
+				ENTITY_TEST_EQUAL(TEXT("Component should still report its original entity"),
+					Component->GetEntity(), Entity);
+				ENTITY_TEST_TRUE(TEXT("Original entity should still own the component"),
+					Entity->ContainsComponent(Component));
+				ENTITY_TEST_FALSE(TEXT("Second entity should not own the component"),
+					Entity2->ContainsComponent(Component));
+			});
+
+			It("RejectsReparentAfterRemoveFromEntity", [this, ShouldSkipTest]()
+			{
+				if (ShouldSkipTest(this))
+				{
+					return;
+				}
+				AddExpectedMessagePlain(TEXT("cannot be moved to entity"), ELogVerbosity::Error);
+
+				verse::component* Component = NewObject<verse::test_component>(Entity);
+				ENTITY_TEST_TRUE(TEXT("Component should be added to its first entity"),
+					Entity->AddComponentsNative({ Component }));
+				Component->RemoveFromEntity();
+				ENTITY_TEST_FALSE(TEXT("Removed component should not be in an entity"), Component->IsInEntity());
+
+				ENTITY_TEST_FALSE(TEXT("Removed component should not be add-able to a different entity"),
+					Entity2->AddComponentsNative({Component}));
+			});
 		});
 
 		Describe("RemoveComponents", [this]()

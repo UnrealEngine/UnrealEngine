@@ -321,7 +321,7 @@ void component::InitializeEntityPropertyInternal(TNotNull<entity*> InEntity)
 		{
 			CurrentEntity->Rename(nullptr, GetTransientPackage());
 		}
-		else
+		else if (GetOuter() != InEntity)
 		{
 			UE_LOGF(LogEntity, Warning, "Entity owner should already point to the correct parent at this point. Changing from %ls(0x%p) to %ls(0x%p).", *GetNameSafe(CurrentEntity), (entity*)CurrentEntity, *GetNameSafe(InEntity), static_cast<entity*>(InEntity));
 		}
