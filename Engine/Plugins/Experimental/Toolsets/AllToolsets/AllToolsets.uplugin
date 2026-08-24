@@ -27,6 +27,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "CommonUIToolset",
+			"Enabled": true
+		},
+		{
 			"Name": "ConfigSettingsToolset",
 			"Enabled": true
 		},

@@ -27,6 +27,9 @@ static FAutoConsoleVariableRef CVarWarnDesiredFocusNotImplemented(
 //////////////////////////////////////////////////////////////////////////
 
 UCommonActivatableWidget::FActivatableWidgetRebuildEvent UCommonActivatableWidget::OnRebuilding;
+#if WITH_EDITOR
+UCommonActivatableWidget::FOnActivationChangedGlobal UCommonActivatableWidget::OnAnyActivationChanged;
+#endif
 
 void UCommonActivatableWidget::NativeConstruct()
 {
@@ -137,6 +140,9 @@ void UCommonActivatableWidget::InternalProcessActivation()
 	UE_LOGF(LogCommonUI, Verbose, "[%ls] -> Activated", *GetName());
 
 	bIsActive = true;
+#if WITH_EDITOR
+	OnAnyActivationChanged.Broadcast(*this, true);
+#endif
 	NativeOnActivated();
 }
 
@@ -172,6 +178,9 @@ void UCommonActivatableWidget::InternalProcessDeactivation()
 	UE_LOGF(LogCommonUI, Verbose, "[%ls] -> Deactivated", *GetName());
 
 	bIsActive = false;
+#if WITH_EDITOR
+	OnAnyActivationChanged.Broadcast(*this, false);
+#endif
 	NativeOnDeactivated();
 }
 

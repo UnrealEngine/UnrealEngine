@@ -31,6 +31,10 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CommonUIActionRouterBase)
 
+#if WITH_EDITOR
+UCommonUIActionRouterBase::FOnFocusRedirectedGlobal UCommonUIActionRouterBase::OnAnyFocusRedirected;
+#endif
+
 //////////////////////////////////////////////////////////////////////////
 
 bool bAlwaysShowCursor = false;
@@ -1251,7 +1255,7 @@ FGameplayTagContainer UCommonUIActionRouterBase::GetGameplayTagsForInputMode(con
 	return Tags;
 }
 
-void UCommonUIActionRouterBase::DebugDumpActionDomainRootNodes(int32 UserIndex, int32 ControllerId, bool bIncludeActions, bool bIncludeChildren, bool bIncludeInactive) const
+FString UCommonUIActionRouterBase::BuildActionDomainRootNodesDebugString(bool bIncludeActions, bool bIncludeChildren, bool bIncludeInactive) const
 {
 	FString ActionDomainsOutputStr;
 	ActionDomainsOutputStr.Append(TEXT("******** Start Debugging ActionDomainRootNodes ********\n"));
@@ -1270,7 +1274,40 @@ void UCommonUIActionRouterBase::DebugDumpActionDomainRootNodes(int32 UserIndex, 
 		}
 	}
 	ActionDomainsOutputStr.Append(TEXT("\n******** End Debugging ActionDomainRootNodes ********\n"));
-	UE_LOGF(LogUIActionRouter, Display, "Dumping ActionDomainRootNodes for LocalPlayer [User %d, ControllerId %d]:\n%ls\n", UserIndex, ControllerId, *ActionDomainsOutputStr);
+	return ActionDomainsOutputStr;
+}
+
+FString UCommonUIActionRouterBase::BuildActivatableTreeDebugString(bool bIncludeActions, bool bIncludeChildren, bool bIncludeInactive, bool bIncludeActionDomains) const
+{
+	FString TreeOutputStr;
+
+	if (ActiveRootNode)
+	{
+		TreeOutputStr.Append(TEXT("** Active Root **"));
+		ActiveRootNode->DebugDump(TreeOutputStr, bIncludeActions, bIncludeChildren, bIncludeInactive);
+		TreeOutputStr.Append(TEXT("\n*****************\n"));
+	}
+
+	for (const FActivatableTreeRootRef& RootNode : RootNodes)
+	{
+		if (RootNode != ActiveRootNode)
+		{
+			RootNode->DebugDump(TreeOutputStr, bIncludeActions, bIncludeChildren, bIncludeInactive);
+		}
+	}
+
+	if (bIncludeActions)
+	{
+		PersistentActions->DumpActionBindings(TreeOutputStr);
+	}
+
+	if (bIncludeActionDomains)
+	{
+		TreeOutputStr.Append(TEXT("\n"));
+		TreeOutputStr.Append(BuildActionDomainRootNodesDebugString(bIncludeActions, bIncludeChildren, bIncludeInactive));
+	}
+
+	return TreeOutputStr;
 }
 
 void UCommonUIActionRouterBase::ProcessRebuiltWidgets()
@@ -2285,31 +2322,13 @@ public:
 			ULocalPlayer* LocalPlayer = LocalPlayers[CurrIdx];
 			if (UCommonUIActionRouterBase* ActionRouter = LocalPlayer->GetSubsystem<UCommonUIActionRouterBase>())
 			{
-				FString TreeOutputStr;
-				
-				if (ActionRouter->ActiveRootNode)
-				{
-					TreeOutputStr.Append(TEXT("** Active Root **"));
-					ActionRouter->ActiveRootNode->DebugDump(TreeOutputStr, bIncludeActions, bIncludeChildren, bIncludeInactive);
-					TreeOutputStr.Append(TEXT("\n*****************\n"));
-				}
-				
-				for (const FActivatableTreeRootRef& RootNode : ActionRouter->RootNodes)
-				{
-					if (RootNode != ActionRouter->ActiveRootNode)
-					{
-						RootNode->DebugDump(TreeOutputStr, bIncludeActions, bIncludeChildren, bIncludeInactive);
-					}
-				}
-
-				if (bIncludeActions)
-				{
-					ActionRouter->PersistentActions->DumpActionBindings(TreeOutputStr);
-				}
+				// Action domains stay out of this string so they keep their own log line below.
+				const FString TreeOutputStr = ActionRouter->BuildActivatableTreeDebugString(bIncludeActions, bIncludeChildren, bIncludeInactive, /*bIncludeActionDomains=*/false);
 
 				UE_LOGF(LogUIActionRouter, Display, "Dumping ActivatableWidgetTree for LocalPlayer [User %d, ControllerId %d]:\n\n%ls\n\n", CurrIdx, LocalPlayer->GetControllerId(), *TreeOutputStr);
-				
-				ActionRouter->DebugDumpActionDomainRootNodes(CurrIdx, LocalPlayer->GetControllerId(), bIncludeActions, bIncludeChildren, bIncludeInactive);
+
+				const FString ActionDomainsOutputStr = ActionRouter->BuildActionDomainRootNodesDebugString(bIncludeActions, bIncludeChildren, bIncludeInactive);
+				UE_LOGF(LogUIActionRouter, Display, "Dumping ActionDomainRootNodes for LocalPlayer [User %d, ControllerId %d]:\n%ls\n", CurrIdx, LocalPlayer->GetControllerId(), *ActionDomainsOutputStr);
 			}
 		}
 	}

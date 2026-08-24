@@ -29,6 +29,7 @@ class UCommonUserWidget;
 class UCommonActivatableWidget;
 class UCommonInputSubsystem;
 class UInputComponent;
+class ULocalPlayer;
 class UPlayerInput;
 class FCommonAnalogCursor;
 class IInputProcessor;
@@ -55,6 +56,68 @@ enum class ERouteUIInputResult : uint8
 	BlockGameInput,
 	Unhandled
 };
+
+#if WITH_EDITORONLY_DATA
+/** Which of CommonUI's focus-placement mechanisms ran, in the order they are attempted. */
+enum class ECommonUIFocusRedirectReason : uint8
+{
+	/** Focus was restored to what the activatable had focused before it last lost focus. */
+	AutoRestore,
+	/** The activatable named the target through GetDesiredFocusTarget. */
+	DesiredFocusTarget,
+	/** No target was named, so focus fell back to the activatable itself. */
+	LeafmostWidgetFallback,
+	/** No target was named and the activatable is not focusable, so focus fell back to the viewport. */
+	GameViewportFallback,
+	/**
+	 * The activatable named no target but had already focused something inside itself, so CommonUI
+	 * left focus alone. Reported despite moving nothing because it is indistinguishable from the
+	 * router never running, and it is the state a panel lands in when it focuses during Activate
+	 * instead of through GetDesiredFocusTarget.
+	 */
+	SelfSetFocusAccepted
+};
+
+/**
+ * A focus decision CommonUI made on an activatable's behalf, rather than one the player or a widget
+ * made for itself.
+ *
+ * Reported because the decision is invisible from the outside: focus simply appears somewhere the
+ * game never asked for, and without the previous target there is no way to tell an unwanted redirect
+ * from an unwanted focus loss that preceded it. SelfSetFocusAccepted moves nothing and reports the
+ * same target on both sides - it exists so "CommonUI ran and chose to leave focus alone" is
+ * distinguishable from "CommonUI never ran", which otherwise look identical.
+ */
+struct FCommonUIFocusRedirect
+{
+	int32 LocalPlayerIndex = INDEX_NONE;
+
+	/**
+	 * The local player the redirect happened for.
+	 *
+	 * Carried alongside the index because the index only identifies a player within its own game
+	 * instance, and PIE runs each client as its own instance - so every client's first player
+	 * reports index 0. A listener spanning clients can tell them apart by this pointer and cannot by
+	 * the index alone.
+	 */
+	TWeakObjectPtr<const ULocalPlayer> LocalPlayer;
+
+	ECommonUIFocusRedirectReason Reason = ECommonUIFocusRedirectReason::DesiredFocusTarget;
+
+	// Slate widget that held focus immediately before the redirect; empty when nothing was focused. */
+	FString PreviousFocusName;
+
+	// Slate widget focus was moved to. Empty when the redirect was attempted but did not take. */
+	FString NewFocusName;
+
+	// UMG name of the new target, empty when it has no UWidget.
+	FString NewFocusUMGName;
+
+	FString LeafmostWidgetName;
+
+	FString LeafmostWidgetClass;
+};
+#endif // WITH_EDITORONLY_DATA
 
 /**
  * The nucleus of the CommonUI input routing system. 
@@ -189,6 +252,26 @@ public:
 	UE_API TArray<FDebugActionDomainRootInfo> GetActionDomainRootNodesDebugInfo() const;
 #endif // !UE_BUILD_SHIPPING
 
+	// Builds the activatable tree as a text dump and returns it.
+	UE_API FString BuildActivatableTreeDebugString(bool bIncludeActions, bool bIncludeChildren, bool bIncludeInactive, bool bIncludeActionDomains = true) const;
+
+	UE_API FString BuildActionDomainRootNodesDebugString(bool bIncludeActions, bool bIncludeChildren, bool bIncludeInactive) const;
+
+#if WITH_EDITOR
+	/**
+	 * Global (all-players) hook broadcast whenever CommonUI moves focus on an activatable's behalf.
+	 *
+	 * Static because a debug tool wants every player's redirects without having to discover each
+	 * router as its player joins. Broadcast after the focus call so the reported new target is what
+	 * was actually focused rather than what was requested.
+	 *
+	 * Editor-only: its only consumers are editor tools, and reporting a redirect costs several widget
+	 * debug names on the activation path, which a shipping client should never pay.
+	 */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnFocusRedirectedGlobal, const FCommonUIFocusRedirect& /*Redirect*/);
+	static UE_API FOnFocusRedirectedGlobal OnAnyFocusRedirected;
+#endif // WITH_EDITOR
+
 
 protected:
 	UE_API virtual TSharedRef<FCommonAnalogCursor> MakeAnalogCursor() const;
@@ -252,8 +335,6 @@ private:
 	UE_API bool ProcessInputOnActionDomains(ECommonInputMode ActiveInputMode, FKey Key, EInputEvent InputEvent, int32 UserIndex) const;
 	UE_API EProcessHoldActionResult ProcessHoldInputOnActionDomains(ECommonInputMode ActiveInputMode, FKey Key, EInputEvent InputEvent, int32 UserIndex) const;
 	UE_API FGameplayTagContainer GetGameplayTagsForInputMode(const ECommonInputMode Mode) const;
-	
-	void DebugDumpActionDomainRootNodes(int32 UserIndex, int32 ControllerId, bool bIncludeActions, bool bIncludeChildren, bool bIncludeInactive) const;
 
 	struct FPendingWidgetRegistration
 	{
