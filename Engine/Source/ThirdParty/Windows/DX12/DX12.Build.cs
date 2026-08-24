@@ -11,7 +11,6 @@ public class DX12 : ModuleRules
 
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{
-			PublicDependencyModuleNames.Add("DirectX");
 			PublicDependencyModuleNames.Add("AgilitySDK");
 
 			PublicSystemLibraries.AddRange(new string[]

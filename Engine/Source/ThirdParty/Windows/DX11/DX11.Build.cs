@@ -10,8 +10,6 @@ public class DX11 : ModuleRules
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
-			PublicDependencyModuleNames.Add("DirectX");
-
 			PublicSystemLibraries.AddRange(new string[]
 			{
 				"dxgi.lib",

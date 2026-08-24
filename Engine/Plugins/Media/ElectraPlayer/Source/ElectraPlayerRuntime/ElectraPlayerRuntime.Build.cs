@@ -54,8 +54,6 @@ namespace UnrealBuildTool.Rules
 			//
 			if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 			{
-				PublicDependencyModuleNames.Add("DirectX");
-
 				PrivateDefinitions.Add("_CRT_SECURE_NO_WARNINGS=1");
 
 				PrivateDependencyModuleNames.AddAll("D3D11RHI", "D3D12RHI");

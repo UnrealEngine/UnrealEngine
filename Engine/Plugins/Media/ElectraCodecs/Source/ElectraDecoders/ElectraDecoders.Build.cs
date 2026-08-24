@@ -54,8 +54,6 @@ namespace UnrealBuildTool.Rules
 			{
 				PrivateDependencyModuleNames.Add("SignalProcessing");
 
-				PublicDependencyModuleNames.Add("DirectX");
-
 				PrivateDependencyModuleNames.AddAll("D3D11RHI", "D3D12RHI");
 				AddEngineThirdPartyPrivateStaticDependencies(Target, "DX11", "DX12");
 

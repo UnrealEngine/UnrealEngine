@@ -945,6 +945,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Directory containing ThirdParty DirectX dlls
 		/// </summary>
+		[Obsolete("Use Path.Combine(Target.UEThirdPartyBinariesDirectory, \"Windows\", \"DirectX\", Target.Architecture.WindowsLibDir) instead")]
 		public string DirectXDllDir => Path.Combine(Unreal.EngineDirectory.FullName, "Binaries", "ThirdParty", "Windows", "DirectX", Target.Architecture.WindowsLibDir) + "/";
 
 		/// <summary>

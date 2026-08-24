@@ -27,7 +27,7 @@ public class ShaderBuildWorker : ModuleRules
 
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
-			RuntimeDependencies.Add(Path.Combine(Target.WindowsPlatform.DirectXDllDir, "d3dcompiler_47.dll"));
+			RuntimeDependencies.Add(Path.Combine(Target.UEThirdPartyBinariesDirectory, "Windows", "DirectX", Target.Architecture.WindowsLibDir, "d3dcompiler_47.dll"));
 		}
 	}
 }

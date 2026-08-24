@@ -39,8 +39,6 @@ namespace UnrealBuildTool.Rules
 
 			if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 			{
-				PublicDependencyModuleNames.Add("DirectX");
-
 				PrivateDependencyModuleNames.AddAll("D3D11RHI", "D3D12RHI");
 				AddEngineThirdPartyPrivateStaticDependencies(Target, "DX11", "DX12");
 

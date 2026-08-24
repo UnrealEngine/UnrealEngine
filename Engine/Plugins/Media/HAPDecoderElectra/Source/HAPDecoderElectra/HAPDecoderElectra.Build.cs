@@ -28,7 +28,6 @@ namespace UnrealBuildTool.Rules
 
 				if (Target.Platform == UnrealTargetPlatform.Win64)
 				{
-					PublicDependencyModuleNames.Add("DirectX");
 					AddEngineThirdPartyPrivateStaticDependencies(Target, "DX12");
 				}
 			}

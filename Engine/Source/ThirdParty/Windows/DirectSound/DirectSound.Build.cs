@@ -9,8 +9,6 @@ public class DirectSound : ModuleRules
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
-			PublicDependencyModuleNames.Add("DirectX");
-
 			PublicSystemLibraries.AddRange(
 				new string[] {
 					"dxguid.lib",

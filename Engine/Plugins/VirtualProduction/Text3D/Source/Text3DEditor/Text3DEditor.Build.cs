@@ -29,8 +29,6 @@ public class Text3DEditor : ModuleRules
 
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{
-			PrivateDependencyModuleNames.Add("DirectX");
-
 			PublicSystemLibraries.Add("dwrite.lib");
 		}
 

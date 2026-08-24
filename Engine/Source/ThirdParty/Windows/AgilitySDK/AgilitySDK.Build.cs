@@ -46,8 +46,6 @@ public class AgilitySDK : ModuleRules
 			string AgilitySDKVersion = GetAgilitySDKVersion();
 			string AgilitySDKDir = Path.Combine(ModuleDirectory, AgilitySDKVersion);
 
-			PublicDependencyModuleNames.Add("DirectX");
-
 			// D3D12Core runtime
 			PublicDefinitions.Add("D3D12_CORE_ENABLED=1");
 

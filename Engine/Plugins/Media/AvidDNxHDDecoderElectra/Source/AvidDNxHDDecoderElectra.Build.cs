@@ -28,7 +28,6 @@ namespace UnrealBuildTool.Rules
 					}
 				);
 
-				PublicDependencyModuleNames.Add("DirectX");
 				AddEngineThirdPartyPrivateStaticDependencies(Target, "DX12");
 			}
 		}

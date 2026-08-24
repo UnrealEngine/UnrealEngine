@@ -28,7 +28,6 @@ namespace UnrealBuildTool.Rules
 					"ProResLib",
 					});
 
-				PublicDependencyModuleNames.Add("DirectX");
 				AddEngineThirdPartyPrivateStaticDependencies(Target, "DX12");
 			}
 			else if (Target.Platform == UnrealTargetPlatform.Mac)
