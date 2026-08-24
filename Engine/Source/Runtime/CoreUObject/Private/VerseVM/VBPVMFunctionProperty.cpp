@@ -9,6 +9,18 @@
 #include "UObject/UnrealType.h"
 #include "UObject/UnrealTypePrivate.h"
 
+#if WITH_VERSE_VM
+#include "VerseVM/Inline/VVMShapeInline.h"
+#include "VerseVM/Inline/VVMVerseClassInline.h"
+#include "VerseVM/VVMFunction.h"
+#include "VerseVM/VVMGlobalProgram.h"
+#include "VerseVM/VVMNames.h"
+#include "VerseVM/VVMPackage.h"
+#include "VerseVM/VVMShape.h"
+#include "VerseVM/VVMVerseClass.h"
+#include "VerseVM/VVMVerseModuleClass.h"
+#endif
+
 const TCHAR* FVerseFunctionProperty::ImportValueFromText(FVerseFunctionRef& Function, const UFunction* SignatureFunction, const TCHAR* Buffer, UObject* Parent, FOutputDevice* ErrorText)
 {
 	while (FChar::IsWhitespace(*Buffer))
@@ -302,3 +314,67 @@ void FVerseFunctionProperty::EmitReferenceInfo(UE::GC::FSchemaBuilder& Schema, i
 	check(ArrayDim == 1);
 	Schema.Add(UE::GC::DeclareMember(DebugPath, BaseOffset + GetOffset_ForGC() + offsetof(FVerseFunctionRef, SelfObject), UE::GC::EMemberType::Reference));
 }
+
+#if WITH_VERSE_VM
+
+Verse::VValue FVerseFunctionProperty::ResolveFunction(Verse::FAllocationContext Context, const void* Container) const
+{
+	using namespace Verse;
+
+	const FVerseFunctionRef* Value = ContainerPtrToValuePtr<FVerseFunctionRef>(Container);
+	UObject* SelfObject = Value->GetUObject();
+	const FName FunctionName = Value->GetFunctionName();
+	if (SelfObject == nullptr && FunctionName.IsNone())
+	{
+		// BPVM wrote an empty pair for a field with no initializer. That has its own representation
+		// on this side, distinct from the failures below.
+		return VValue(VFunction::NewWithoutProcedure(Context));
+	}
+	if (SelfObject == nullptr || FunctionName.IsNone())
+	{
+		// Only half the pair names anything; BPVM would never have written this.
+		return VValue();
+	}
+
+	const FUtf8String DecoratedName(Names::UEFuncToVerseName(FunctionName));
+
+	// BPVM's self is the receiver for a method, and the enclosing module for a module-scoped function.
+	// VerseVM stores methods on the class shape and module-scoped functions in the package, so the self
+	// decides which to search: a module's class is emitted as a UVerseModuleClass.
+	if (Cast<UVerseModuleClass>(SelfObject->GetClass()) != nullptr)
+	{
+		if (VPackage* Package = GlobalProgram->LookupPackage(Context, SelfObject->GetOutermost()))
+		{
+			// Package definitions are keyed by a name decorated twice: once with the scope the function
+			// is defined in, and once with the scope of its base definition. The mangled name carries a
+			// single scope, which stands for both.
+			const FUtf8StringView QualifiedName(DecoratedName);
+			const TUtf8StringBuilder<Names::DefaultNameLength> Key =
+				Names::GetDecoratedName(Names::GetScopePath(QualifiedName), QualifiedName);
+			if (VFunction* Function = Package->LookupDefinition<VFunction>(Key.ToView()))
+			{
+				// A module-scoped function stores False for its self, so it needs no receiver.
+				return VValue(*Function);
+			}
+		}
+	}
+	else
+	{
+		// If we can't find a shape for this class, something is very wrong; dying is an acceptable outcome.
+		VShape& Shape = UVerseClass::GetShapeForLoadField(Context, SelfObject->GetClass());
+		VUniqueString& DecoratedNameString = VUniqueString::New(Context, DecoratedName);
+		if (const VShape::VEntry* ShapeField = Shape.GetField(DecoratedNameString))
+		{
+			VValue FieldValue = UVerseClass::PeekField(Context, SelfObject, ShapeField, VValue(SelfObject));
+			V_DIE_UNLESS(FieldValue);
+			if (FieldValue.IsCellOfType<VFunction>())
+			{
+				return FieldValue;
+			}
+		}
+	}
+
+	return VValue();
+}
+
+#endif // WITH_VERSE_VM

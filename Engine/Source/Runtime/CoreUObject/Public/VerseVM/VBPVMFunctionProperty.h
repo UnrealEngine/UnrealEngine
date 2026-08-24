@@ -6,6 +6,10 @@
 #include "UObject/UnrealType.h"
 #include "VerseVM/VBPVMFunctionRef.h"
 
+#if WITH_VERSE_VM
+#include "VerseVM/VVMValue.h"
+#endif
+
 // Forward declaration, for the friend declaration on the property below.
 namespace UE::Verse
 {
@@ -69,6 +73,17 @@ public:
 	COREUOBJECT_API virtual void AppendSchemaHash(FBlake3& Builder, bool bSkipEditorOnly) const override;
 #endif
 	// End of FProperty interface
+
+#if WITH_VERSE_VM
+	/**
+	 * Returns the VFunction this property's pair names, for a field VerseVM is reading back from
+	 * data BPVM saved.
+	 *
+	 * An empty pair, which is what BPVM wrote for a field with no initializer, comes back as a
+	 * VFunction with no procedure. An uninitialized VValue means the pair could not be resolved.
+	 */
+	AUTORTFM_OPEN COREUOBJECT_API Verse::VValue ResolveFunction(Verse::FAllocationContext Context, const void* Container) const;
+#endif
 
 private:
 	friend struct UE::Verse::FRuntimeTypeFunction;

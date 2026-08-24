@@ -2,6 +2,7 @@
 
 #include "UObject/VerseValueProperty.h"
 #include "AutoRTFM.h"
+#include "Misc/ScopeExit.h"
 #include "UObject/GarbageCollectionSchema.h"
 #include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/ObjectInstancingGraph.h"
@@ -26,6 +27,7 @@
 #include "VerseVM/VVMWriteBarrier.h"
 #if WITH_EDITORONLY_DATA
 #include "VerseVM/VBPVMDynamicProperty.h"
+#include "VerseVM/VBPVMFunctionProperty.h"
 #endif
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
@@ -326,6 +328,11 @@ Verse::VValue FVRestValueProperty::ConvertToVValueLegacy(Verse::FAllocationConte
 		return LegacyValue->ToVValue(Context);
 	}
 
+	if (FVerseFunctionProperty* FunctionProperty = CastField<FVerseFunctionProperty>(Property))
+	{
+		return FunctionProperty->ResolveFunction(Context, Container);
+	}
+
 	// Convert type values.  `subtype` with class or interface upper bound and
 	// `subtype` variants use `FVerseClassProperty`, while all other type values
 	// use nullable `FObjectProperty`.  Note `FVerseClassProperty` inherits
@@ -347,6 +354,12 @@ bool FVRestValueProperty::ConvertFromVValueLegacy(Verse::FAllocationContext Cont
 	if (FVerseDynamicProperty* DynamicProperty = CastField<FVerseDynamicProperty>(Property))
 	{
 		// Leave dynamic values default-initialized. Their deserialization code ignores the old value.
+		return true;
+	}
+
+	if (FVerseFunctionProperty* FunctionProperty = CastField<FVerseFunctionProperty>(Property))
+	{
+		// Leave the pair empty. SerializeItem rewrites both of its members.
 		return true;
 	}
 
@@ -413,6 +426,10 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 	}
 
 	void* DeserializedData = AllocateAndInitializeLegacyValue(Context);
+	ON_SCOPE_EXIT
+	{
+		LegacyProperty->DestroyAndFreeValue(DeserializedData);
+	};
 
 	// Convert the default value back to a legacy value in the destination buffer.
 	// This is required for things like structs that delta serialize against the default.
@@ -462,10 +479,6 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 
 	// Convert legacy to VValue
 	Verse::VValue Result = Verse::VNativeRef::Peek(Context, DeserializedData, LegacyProperty);
-
-	// Clean up
-	LegacyProperty->DestroyAndFreeValue(DeserializedData);
-
 	if (!Result)
 	{
 		UE_LOGF(LogProperty, Warning, "Invalid value for %ls", *GetFullName());

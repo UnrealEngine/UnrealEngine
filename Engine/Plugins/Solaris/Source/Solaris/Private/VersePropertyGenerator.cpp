@@ -1575,7 +1575,7 @@ struct AUTORTFM_DISABLE FFunctionTraits
 
 	bool Validate(FName Name, const FProperty* ExistingProperty, bool bIsNative, const Data<const uLang::CTypeBase>& Data)
 	{
-		//TODO Implement validation
+		// TODO: compare SignatureFunction's parameters against Data's; this only checks the class.
 		return ValidatePropertyType<FVerseFunctionProperty>(ExistingProperty) != nullptr;
 	}
 #endif
@@ -1583,14 +1583,16 @@ struct AUTORTFM_DISABLE FFunctionTraits
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	FProperty* GenerateProperty(FName Name, EPropertyFlags PropertyFlags, FFieldVariant Outer, const Data<VType>& Data)
 	{
-		//TBD
+		// VerseVM keeps a function value in the VFunction itself, so a VRestValue is the whole
+		// representation; there is no signature UFunction to build because VFunctionType does not
+		// carry one. Unlike BPVM above, nothing here needs reflecting into UE.
 		return CreateProperty<FVRestValueProperty>(Outer, Name, PropertyFlags);
 	}
 
 	template <typename InputType>
 	bool Validate(FName Name, const FProperty* ExistingProperty, bool bIsNative, const Data<InputType>& Data)
 	{
-		//TODO Implement validation
+		// The class is all there is to check: VFunctionType carries no signature to compare.
 		return ValidatePropertyType<FVRestValueProperty>(ExistingProperty) != nullptr;
 	}
 #endif
@@ -1695,7 +1697,7 @@ AUTORTFM_DISABLE ReturnType SwitchType(const ArgsType& InArgs)
 	case uLang::ETypeKind::Variable:
 	case uLang::ETypeKind::Concrete:
 	case uLang::ETypeKind::Castable:
-		check(false);
+		checkf(false, TEXT("Cannot convert type kind %hs to an FProperty"), TypeKindAsCString(GetTypeKind(InArgs.Type)));
 		break;
 	}
 
@@ -1769,7 +1771,7 @@ bool FPropertyGenerator::ValidateProperty(const FName& Name, VType* Type, const 
 	using namespace Private::VersePropertyTypeTraits;
 	ULANG_ASSERT(Type);
 
-	// For all rest values, set the type
+	// For all VRestValues, set the type
 	FVRestValueProperty* RestValueProperty = CastField<FVRestValueProperty>(const_cast<FProperty*>(ExistingProperty));
 	if (RestValueProperty != nullptr)
 	{
@@ -1849,9 +1851,12 @@ bool FPropertyGenerator::ValidateLegacyProperty(const FVRestValueProperty* Prope
 		Type = &PointerType->ValueType.Follow().StaticCast<VType>();
 	}
 
-	// TODO(SOL-8030): Legacy properties for function types
 	FName UEVerseName = Property->GetFName();
-	if (Type == VAnyType::Singleton.Get() || Type == VComparableType::Singleton.Get() || Type == VPersistableType::Singleton.Get())
+	if (Type == VFunctionType::Singleton.Get())
+	{
+		return Private::ValidatePropertyType<FVerseFunctionProperty>(LegacyProperty) != nullptr;
+	}
+	else if (Type == VAnyType::Singleton.Get() || Type == VComparableType::Singleton.Get() || Type == VPersistableType::Singleton.Get())
 	{
 		return Private::ValidatePropertyType<FVerseDynamicProperty>(LegacyProperty) != nullptr;
 	}
@@ -1877,9 +1882,12 @@ FProperty* FPropertyGenerator::GenerateLegacyProperty(FVRestValueProperty* Prope
 		Type = &PointerType->ValueType.Follow().StaticCast<VType>();
 	}
 
-	// TODO(SOL-8030): Legacy properties for function types
 	FName UEVerseName = Property->GetFName();
-	if (Type == VAnyType::Singleton.Get() || Type == VComparableType::Singleton.Get() || Type == VPersistableType::Singleton.Get())
+	if (Type == VFunctionType::Singleton.Get())
+	{
+		return Private::CreateProperty<FVerseFunctionProperty>(Property, UEVerseName, CPF_None);
+	}
+	else if (Type == VAnyType::Singleton.Get() || Type == VComparableType::Singleton.Get() || Type == VPersistableType::Singleton.Get())
 	{
 		return Private::CreateProperty<FVerseDynamicProperty>(Property, UEVerseName, CPF_None);
 	}
