@@ -3,7 +3,6 @@
 #pragma once
 
 #include "RHIDescriptorAllocator.h"
-#include "Containers/List.h"
 #include "Containers/Queue.h"
 #include "D3D12RHI.h"
 #include "D3D12RHICommon.h"
@@ -254,11 +253,12 @@ struct FD3D12OfflineHeapEntry
 	FD3D12OfflineHeapEntry(FD3D12DescriptorHeap* InHeap, const D3D12_CPU_DESCRIPTOR_HANDLE& InHeapBase, size_t InSize)
 		: Heap(InHeap)
 	{
-		FreeList.AddTail({ InHeapBase.ptr, InHeapBase.ptr + InSize });
+		FreeList.Add({ InHeapBase.ptr, InHeapBase.ptr + InSize });
 	}
 
 	TRefCountPtr<FD3D12DescriptorHeap> Heap;
-	TDoubleLinkedList<FD3D12OfflineHeapFreeRange> FreeList;
+
+	TArray<FD3D12OfflineHeapFreeRange> FreeList;
 };
 
 struct FD3D12OfflineDescriptor : public D3D12_CPU_DESCRIPTOR_HANDLE
@@ -297,7 +297,10 @@ private:
 	void AllocateHeap();
 
 	TArray<FD3D12OfflineHeapEntry> Heaps;
-	TDoubleLinkedList<uint32> FreeHeaps;
+
+	// Indices of heaps with at least one free slot. Selection order doesn't matter, so this is used as a
+	// LIFO stack to keep add/remove O(1) and reuse the array's storage instead of allocating list nodes.
+	TArray<uint32> FreeHeaps;
 
 	ERHIDescriptorHeapType HeapType;
 	uint32 NumDescriptorsPerHeap{};

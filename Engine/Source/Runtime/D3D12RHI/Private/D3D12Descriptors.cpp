@@ -368,7 +368,7 @@ void FD3D12OfflineDescriptorManager::AllocateHeap()
 	const uint32 NewHeapIndex = Heaps.Num();
 
 	Heaps.Emplace(Heap, HeapBase, NumDescriptorsPerHeap * DescriptorSize);
-	FreeHeaps.AddTail(NewHeapIndex);
+	FreeHeaps.Add(NewHeapIndex);
 }
 
 FD3D12OfflineDescriptor FD3D12OfflineDescriptorManager::AllocateHeapSlot()
@@ -383,22 +383,22 @@ FD3D12OfflineDescriptor FD3D12OfflineDescriptorManager::AllocateHeapSlot()
 
 	check(FreeHeaps.Num() != 0);
 
-	auto Head = FreeHeaps.GetHead();
-	Result.HeapIndex = Head->GetValue();
+	Result.HeapIndex = FreeHeaps.Last();
 
 	FD3D12OfflineHeapEntry& HeapEntry = Heaps[Result.HeapIndex];
 	check(0 != HeapEntry.FreeList.Num());
-	FD3D12OfflineHeapFreeRange& Range = HeapEntry.FreeList.GetHead()->GetValue();
+
+	FD3D12OfflineHeapFreeRange& Range = HeapEntry.FreeList.Last();
 
 	Result.ptr = Range.Start;
 	Range.Start += DescriptorSize;
 
 	if (Range.Start == Range.End)
 	{
-		HeapEntry.FreeList.RemoveNode(HeapEntry.FreeList.GetHead());
+		HeapEntry.FreeList.Pop(EAllowShrinking::No);
 		if (HeapEntry.FreeList.Num() == 0)
 		{
-			FreeHeaps.RemoveNode(Head);
+			FreeHeaps.Pop(EAllowShrinking::No);
 		}
 	}
 
@@ -413,11 +413,9 @@ void FD3D12OfflineDescriptorManager::FreeHeapSlot(FD3D12OfflineDescriptor& Descr
 	const FD3D12OfflineHeapFreeRange NewRange{ Descriptor.ptr, Descriptor.ptr + DescriptorSize };
 
 	bool bFound = false;
-	for (auto Node = HeapEntry.FreeList.GetHead();
-		Node != nullptr && !bFound;
-		Node = Node->GetNextNode())
+	for (int32 RangeIndex = 0; RangeIndex < HeapEntry.FreeList.Num() && !bFound; ++RangeIndex)
 	{
-		FD3D12OfflineHeapFreeRange& Range = Node->GetValue();
+		FD3D12OfflineHeapFreeRange& Range = HeapEntry.FreeList[RangeIndex];
 		check(Range.Start < Range.End);
 		if (Range.Start == Descriptor.ptr + DescriptorSize)
 		{
@@ -434,7 +432,7 @@ void FD3D12OfflineDescriptorManager::FreeHeapSlot(FD3D12OfflineDescriptor& Descr
 			check(Range.End < Descriptor.ptr || Range.Start > Descriptor.ptr);
 			if (Range.Start > Descriptor.ptr)
 			{
-				HeapEntry.FreeList.InsertNode(NewRange, Node);
+				HeapEntry.FreeList.Insert(NewRange, RangeIndex);
 				bFound = true;
 			}
 		}
@@ -444,9 +442,9 @@ void FD3D12OfflineDescriptorManager::FreeHeapSlot(FD3D12OfflineDescriptor& Descr
 	{
 		if (HeapEntry.FreeList.Num() == 0)
 		{
-			FreeHeaps.AddTail(Descriptor.HeapIndex);
+			FreeHeaps.Add(Descriptor.HeapIndex);
 		}
-		HeapEntry.FreeList.AddTail(NewRange);
+		HeapEntry.FreeList.Add(NewRange);
 	}
 
 	Descriptor = {};
