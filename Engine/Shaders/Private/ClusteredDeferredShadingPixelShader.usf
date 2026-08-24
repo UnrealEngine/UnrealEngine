@@ -474,7 +474,7 @@ void ClusteredShadingPixelShader(
 	FScreenSpaceData ScreenSpaceData = (FScreenSpaceData)0;
 	{
 		ScreenSpaceData.AmbientOcclusion = 1;
-		ScreenSpaceData.GBuffer = HairSampleToGBufferData(Sample, HairStrands.HairDualScatteringRoughnessOverride);
+		ScreenSpaceData.GBuffer = HairSampleToGBufferData(Sample);
 	}
 
 	const float Dither = InterleavedGradientNoise(SvPosition.xy, View.StateFrameIndexMod8);

@@ -27,7 +27,6 @@ FHairTransmittanceData ComputeDualScatteringTerms(
 	const FHairTransmittanceMask TransmittanceMask,
 	const FHairAverageScattering AverageScattering,
 	float Roughness,
-	const float Backlit,
 	const float3 V,
 	const float3 L,
 	const float3 T,
@@ -130,20 +129,15 @@ FHairTransmittanceData GetHairTransmittance(
 	SamplerState HairLUTSampler,
 	const uint HairComponents)
 {
-	// Hack: Override the actual roughness, with a different value to achieve a specific look
-	const float Roughness = GBuffer.CustomData.x > 0 ? GBuffer.CustomData.x : GBuffer.Roughness;
-	const float Backlit = GBuffer.CustomData.z;
-
 	// Compute the transmittance based on precompute Hair transmittance LUT
 	const float3 T = GBuffer.WorldNormal;
 	const float SinLightAngle = dot(L, T);
-	const FHairAverageScattering AverageScattering = SampleHairLUT(HairLUTTexture, HairLUTSampler, GBuffer.BaseColor, Roughness, SinLightAngle);
+	const FHairAverageScattering AverageScattering = SampleHairLUT(HairLUTTexture, HairLUTSampler, GBuffer.BaseColor, GBuffer.Roughness, SinLightAngle);
 
 	FHairTransmittanceData Out = ComputeDualScatteringTerms(
 		TransmittanceMask,
 		AverageScattering,
-		Roughness,
-		Backlit,
+		GBuffer.Roughness,
 		V,
 		L,
 		T,
@@ -176,7 +170,6 @@ FHairTransmittanceData EvaluateDualScattering(inout float3 BaseColor, float3 Wor
 		InitHairTransmittanceMask(),
 		AverageScattering,
 		Roughness,
-		1, // Backlit / GBuffer.CustomData.z;
 		V,
 		L,
 		WorldNormal,

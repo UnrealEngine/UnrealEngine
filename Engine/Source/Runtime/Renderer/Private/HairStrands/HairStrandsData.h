@@ -31,7 +31,6 @@ struct FMeshBatchAndRelevance;
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FHairStrandsViewUniformParameters, )	
 	SHADER_PARAMETER(FIntPoint, HairTileCountXY)										// Tile count in X/Y
 	SHADER_PARAMETER(uint32, MaxSamplePerPixelCount)									// Max number of sample per pixel
-	SHADER_PARAMETER(float, HairDualScatteringRoughnessOverride)						// Override the roughness used for dual scattering (for hack/test purpose only)
 	SHADER_PARAMETER(FIntPoint, HairSampleViewportResolution)							// Maximum viewport resolution of the sample space
 	SHADER_PARAMETER(uint32, bHairTileValid)											// True if tile data are valid
 	SHADER_PARAMETER(FVector4f, HairOnlyDepthHZBParameters)								// HZB parameters

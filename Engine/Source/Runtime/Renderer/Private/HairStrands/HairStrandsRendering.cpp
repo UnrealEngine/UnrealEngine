@@ -29,7 +29,6 @@ static TRDGUniformBufferRef<FHairStrandsViewUniformParameters> InternalCreateHai
 	FHairStrandsVisibilityData* In)
 {
 	FHairStrandsViewUniformParameters* Parameters = GraphBuilder.AllocParameters<FHairStrandsViewUniformParameters>();
-	Parameters->HairDualScatteringRoughnessOverride = GetHairDualScatteringRoughnessOverride();
 	if (In && In->CoverageTexture)
 	{
 		Parameters->HairCoverageTexture = In->CoverageTexture;

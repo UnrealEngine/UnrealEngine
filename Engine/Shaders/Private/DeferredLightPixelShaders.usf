@@ -539,7 +539,7 @@ void DeferredLightPixelMain(
 	const float SceneDepth = ConvertFromDeviceZ(Sample.Depth);
 	FScreenSpaceData HairScreenSpaceData = (FScreenSpaceData)0;
 	HairScreenSpaceData.AmbientOcclusion = 1;
-	HairScreenSpaceData.GBuffer = HairSampleToGBufferData(Sample, HairStrands.HairDualScatteringRoughnessOverride);
+	HairScreenSpaceData.GBuffer = HairSampleToGBufferData(Sample);
 
 	const float3 TranslatedWorldPosition = mul(float4(GetScreenPositionForProjectionType(ScreenPosition, HairScreenSpaceData.GBuffer.Depth), HairScreenSpaceData.GBuffer.Depth, 1), View.ScreenToTranslatedWorld).xyz;
 	const float3 CameraVector = GetCameraVectorFromTranslatedWorldPosition(TranslatedWorldPosition);

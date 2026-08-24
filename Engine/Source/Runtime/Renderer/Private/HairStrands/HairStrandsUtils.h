@@ -45,8 +45,6 @@ struct FHairComponent
 FHairComponent GetHairComponents();
 uint32 ToBitfield(const FHairComponent& Component);
 
-float GetHairDualScatteringRoughnessOverride();
-
 float SampleCountToSubPixelSize(uint32 SamplePerPixelCount);
 
 FIntRect ComputeVisibleHairStrandsMacroGroupsRect(const FViewInfo& View, const FIntRect& ViewRect, const FHairStrandsMacroGroupDatas& Datas);

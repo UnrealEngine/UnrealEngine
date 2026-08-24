@@ -41,20 +41,12 @@ static FAutoConsoleVariableRef CVarHairVisibilityRectOptimEnable(TEXT("r.HairStr
 static int32 GHairStrandsComposeAfterTranslucency = 1;
 static FAutoConsoleVariableRef CVarHairStrandsComposeAfterTranslucency(TEXT("r.HairStrands.ComposeAfterTranslucency"), GHairStrandsComposeAfterTranslucency, TEXT("0: Compose hair before translucent objects. 1: Compose hair after translucent objects, but before separate translucent objects. 2: Compose hair after all/seperate translucent objects, 3: Compose hair after translucent objects but before translucent render after DOF (which allows depth testing against hair depth)"));
 
-static float GHairDualScatteringRoughnessOverride = 0;
-static FAutoConsoleVariableRef CVarHairDualScatteringRoughnessOverride(TEXT("r.HairStrands.DualScatteringRoughness"), GHairDualScatteringRoughnessOverride, TEXT("Override all roughness for the dual scattering evaluation. 0 means no override. Default:0"));
-
 static float GHairStrandsDeepShadowMaxAngle = 90.f;
 static FAutoConsoleVariableRef CVarHairStrandsDeepShadowMaxAngle(TEXT("r.HairStrands.DeepShadow.MaxFrustumAngle"), GHairStrandsDeepShadowMaxAngle, TEXT("Max deep shadow frustum angle to avoid strong deformation. Default:90"));
 
 float GetDeepShadowMaxFovAngle()
 {
 	return FMath::Clamp(GHairStrandsDeepShadowMaxAngle, 10.f, 170.f);
-}
-
-float GetHairDualScatteringRoughnessOverride()
-{
-	return GHairDualScatteringRoughnessOverride;
 }
 
 EHairStrandsCompositionType GetHairStrandsComposition()

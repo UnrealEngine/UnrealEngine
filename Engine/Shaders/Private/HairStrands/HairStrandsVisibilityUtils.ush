@@ -3,7 +3,7 @@
 #pragma once
 
 // Convert a FHairSample into a FGufferData
-FGBufferData HairSampleToGBufferData(in FHairSample In, in float InDualScatteringRoughnessOverride=0)
+FGBufferData HairSampleToGBufferData(in FHairSample In)
 {
 	FGBufferData Out = (FGBufferData)0;
 	Out.ShadingModelID = SHADINGMODELID_HAIR;
@@ -14,7 +14,7 @@ FGBufferData HairSampleToGBufferData(in FHairSample In, in float InDualScatterin
 	Out.Metallic = 0; // Scattering;
 	Out.Depth = ConvertFromDeviceZ(In.Depth);
 	Out.GBufferAO = 1;
-	Out.CustomData = float4(InDualScatteringRoughnessOverride, 0, In.Backlit, 0);
+	Out.CustomData = float4(0, 0, In.Backlit, 0);
 	Out.IndirectIrradiance = 1000000;
 	Out.DiffuseColor = In.BaseColor;
 	Out.SpecularColor = DielectricSpecularToF0(In.Specular);

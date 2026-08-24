@@ -894,7 +894,7 @@ void MainPS(
 	const float2 ScreenPosition = (UV - View.ScreenPositionScaleBias.wz) / View.ScreenPositionScaleBias.xy;
 
 	const FHairSample Sample = UnpackHairSample(HairStrands.HairSampleData[LocalOffset]);
-	const FGBufferData GBuffer = HairSampleToGBufferData(Sample, HairStrands.HairDualScatteringRoughnessOverride);
+	const FGBufferData GBuffer = HairSampleToGBufferData(Sample);
 
 #if PERMUTATION_DEBUG
 	const bool bDebugEnabled = all(int2(PixelCoord) == GetCursorPos());
