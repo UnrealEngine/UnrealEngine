@@ -20,6 +20,7 @@
 #include "EditorValidatorBase.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/Level.h"
+#include "HAL/PlatformMemory.h"
 #include "IAssetTools.h"
 #include "IDirectoryWatcher.h"
 #include "ISourceControlModule.h"
@@ -35,6 +36,7 @@
 #include "PackageTools.h"
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "TelemetryRouter.h"
+#include "UObject/GarbageCollection.h"
 #include "UObject/ICookInfo.h"
 #include "UObject/TopLevelAssetPath.h"
 
@@ -71,6 +73,27 @@ namespace UE::DataValidation
 		MaxAssetBatchPreloads,
 		TEXT("Number of asset batches to preload at a time"));
 
+	static int32 PurgeEveryNAssets = 0;
+	static FAutoConsoleVariableRef CVarPurgeEveryNAssets(
+		TEXT("EditorValidator.PurgeEveryNAssets"),
+		PurgeEveryNAssets,
+		TEXT("Run a full CollectGarbage(RF_NoFlags) once this many assets have been validated since the last purge. 0 disables.\n")
+		TEXT("Intended for commandlets validating very large asset sets, where nothing else triggers garbage collection.\n")
+		TEXT("Enabling this (or EditorValidator.PurgeMemoryThresholdMB) disables asset preloading for the run."));
+
+	static int32 PurgeMemoryThresholdMB = 0;
+	static FAutoConsoleVariableRef CVarPurgeMemoryThresholdMB(
+		TEXT("EditorValidator.PurgeMemoryThresholdMB"),
+		PurgeMemoryThresholdMB,
+		TEXT("Run a full CollectGarbage(RF_NoFlags) once 'process used' physical memory exceeds this many MiB. 0 disables.\n")
+		TEXT("Usually the more useful of the two purge triggers; pair it with a large EditorValidator.PurgeEveryNAssets as a floor.\n")
+		TEXT("Enabling this (or EditorValidator.PurgeEveryNAssets) disables asset preloading for the run."));
+
+	static bool IsPurgeEnabled()
+	{
+		return PurgeEveryNAssets > 0 || PurgeMemoryThresholdMB > 0;
+	}
+
 	void LogLoadingAsset(const FAssetData& AssetData, bool bUnloadAssetsLoadedForValidation)
 	{
 		UE_LOGFMT(LogContentValidation, Log, "Loading asset {Asset} for validation. After the validation we will {Action}unload it",
@@ -92,8 +115,19 @@ namespace UE::DataValidation
 			: OnAssetsLoaded(InOnAssetsLoaded)
 			, Results(InResults)
 			, BatchSize(FMath::Max(1, AssetValidationBatchSize))
-			, bPreloadAssets(bEnablePreloadingAssets && !InSettings.bCaptureAssetLoadLogs)
+			, bPurgeEnabled(IsPurgeEnabled())
+			// Preloading and purging are mutually exclusive: a purge would collect packages that
+			// StartNextPreloadBatch has already fetched but the loop has not reached yet, forcing them to be
+			// reloaded synchronously. Purging wins, since it is what keeps a large run inside its memory budget.
+			, bPreloadAssets(bEnablePreloadingAssets && !InSettings.bCaptureAssetLoadLogs && !bPurgeEnabled)
 		{
+			if (bPurgeEnabled && bEnablePreloadingAssets && !InSettings.bCaptureAssetLoadLogs)
+			{
+				UE_LOGFMT(LogContentValidation, Display,
+					"Asset preloading disabled for this run because periodic garbage purging is enabled (EditorValidator.PurgeEveryNAssets={PurgeEveryNAssets}, EditorValidator.PurgeMemoryThresholdMB={PurgeMemoryThresholdMB})",
+					("PurgeEveryNAssets", PurgeEveryNAssets), ("PurgeMemoryThresholdMB", PurgeMemoryThresholdMB));
+			}
+
 			Assets.Reserve(FMath::Clamp(InAllAssets.Num(), 0, InSettings.MaxAssetsToValidate));
 			for (const FAssetData& Data : InAllAssets)
 			{
@@ -250,25 +284,118 @@ namespace UE::DataValidation
 			}
 		}
 
+		/** Outcome of testing the purge triggers for the asset that was just consumed. */
+		struct FPurgeDecision
+		{
+			/** Used physical memory in MiB at the point the triggers were tested, or 0 if it wasn't needed. */
+			uint64 UsedMB = 0;
+			bool bPurgeDue = false;
+			bool bTriggeredByMemory = false;
+		};
+
+		/**
+		 * Test whether a purge is due. Called once per asset, before any unloading, so that OnAssetConsumed can
+		 * order the unload and the collection correctly (see PurgeGarbage).
+		 *
+		 * Testing every asset rather than only at batch boundaries is safe because enabling purging forces
+		 * bPreloadAssets off, so there is never a preloaded-but-unvalidated batch in flight to throw away.
+		 */
+		FPurgeDecision EvaluatePurgeTriggers() const
+		{
+			FPurgeDecision Decision;
+			if (!bPurgeEnabled)
+			{
+				return Decision;
+			}
+
+			const bool bByCount = PurgeEveryNAssets > 0 && AssetsSincePurge >= PurgeEveryNAssets;
+			// Runs after every asset, so only ask the OS for memory stats when a trigger actually needs them
+			Decision.UsedMB = (bByCount || PurgeMemoryThresholdMB > 0) ? (FPlatformMemory::GetStats().UsedPhysical >> 20) : 0;
+			Decision.bTriggeredByMemory = PurgeMemoryThresholdMB > 0 && Decision.UsedMB >= static_cast<uint64>(PurgeMemoryThresholdMB);
+			Decision.bPurgeDue = bByCount || Decision.bTriggeredByMemory;
+			return Decision;
+		}
+
+		/**
+		 * Collect everything the validation loop is no longer using.
+		 *
+		 * Nothing else frees memory during a long validation run: a commandlet never ticks the editor loop, so
+		 * neither the engine's periodic GC nor UEngine::ForceGarbageCollection (which only sets a flag consumed by
+		 * that tick) ever runs. Without this, a whole-project run grows monotonically until it is killed.
+		 *
+		 * Two contracts on callers:
+		 *  - Only call between iterations of the validation loop, which is why this is reached from
+		 *    OnAssetConsumed: the loop's UObject* for the asset it just validated is dead by then, and everything
+		 *    it carries across iterations is either an FAssetData, a TWeakObjectPtr, rooted (the changelists), or
+		 *    a UPROPERTY (the validator instances).
+		 *  - Drain PackagesToUnload via UnloadTrackedPackages first. CollectGarbage would otherwise destroy those
+		 *    packages behind UPackageTools::UnloadPackages' back, skipping CleanupWorld, ClearEditorReferences,
+		 *    ResetLoaders, UnloadPrimaryAsset and the unload delegates, and silently making
+		 *    FValidateAssetsSettings::bUnloadAssetsLoadedForValidation a no-op whenever purging is enabled.
+		 */
+		void PurgeGarbage(const FPurgeDecision& Decision)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(UE::DataValidation::PurgeGarbage);
+
+			// Async compilation and in-flight loads hold references to what we are about to collect.
+			FAssetCompilingManager::Get().FinishAllCompilation();
+			FlushAsyncLoading();
+
+			// RF_NoFlags rather than GARBAGE_COLLECTION_KEEPFLAGS: in an editor commandlet KEEPFLAGS is
+			// RF_Standalone, which reclaims nothing here because every package pulled in as a dependency of a
+			// validated asset keeps its own RF_Standalone. This matches what the cook and resave commandlets do.
+			CollectGarbage(RF_NoFlags);
+
+			// Decision.UsedMB was sampled before the caller's UnloadTrackedPackages, so this delta covers the
+			// whole reclaim step (unload plus collect) rather than the CollectGarbage call alone.
+			const uint64 UsedMBAfter = FPlatformMemory::GetStats().UsedPhysical >> 20;
+			UE_LOGFMT(LogContentValidation, Display,
+				"Purged garbage after {NumAssets} assets ({Trigger}): used physical {UsedMBBefore} -> {UsedMBAfter} MiB",
+				("NumAssets", AssetsSincePurge),
+				("Trigger", Decision.bTriggeredByMemory ? TEXT("memory threshold") : TEXT("asset count")),
+				("UsedMBBefore", Decision.UsedMB),
+				("UsedMBAfter", UsedMBAfter));
+
+			AssetsSincePurge = 0;
+		}
+
 		void OnAssetConsumed()
 		{
-			if (++AssetsConsumedInBatch < BatchSize)
+			++AssetsSincePurge;
+
+			// Tested before anything else: whether a purge is due decides whether PackagesToUnload has to be
+			// drained ahead of the next batch boundary, and the memory reading should reflect the state that
+			// tripped the trigger.
+			const FPurgeDecision PurgeDecision = EvaluatePurgeTriggers();
+			const bool bBatchBoundary = ++AssetsConsumedInBatch >= BatchSize;
+
+			if (bBatchBoundary)
 			{
-				return;
+				if (bPreloadAssets)
+				{
+					++CurrentBatch;
+					bWaitedForCurrentBatch = false;
+
+					// Start the next batch in line
+					StartNextPreloadBatch();
+					EnsureCurrentBatchReady();
+				}
+
+				AssetsConsumedInBatch = 0;
 			}
 
-			if (bPreloadAssets)
+			// Unload at every batch boundary as before, and additionally ahead of any purge so that the packages
+			// we loaded for validation reach UPackageTools::UnloadPackages before the collector does.
+			// @see PurgeGarbage for what skipping this would lose.
+			if (bBatchBoundary || PurgeDecision.bPurgeDue)
 			{
-				++CurrentBatch;
-				bWaitedForCurrentBatch = false;
-
-				// Start the next batch in line
-				StartNextPreloadBatch();
-				EnsureCurrentBatchReady();
+				UnloadTrackedPackages();
 			}
 
-			UnloadTrackedPackages();
-			AssetsConsumedInBatch = 0;
+			if (PurgeDecision.bPurgeDue)
+			{
+				PurgeGarbage(PurgeDecision);
+			}
 		}
 
 		TFunction<void()> OnAssetsLoaded;
@@ -281,6 +408,8 @@ namespace UE::DataValidation
 		int32 PrefetchIdx = 0;
 		int32 CurrentBatch = 0;
 		int32 AssetsConsumedInBatch = 0;
+		int32 AssetsSincePurge = 0;
+		bool bPurgeEnabled = false;
 		bool bPreloadAssets;
 		bool bBeginCalled = false;
 		bool bWaitedForCurrentBatch = false;
