@@ -114,7 +114,7 @@ private:
 	void UpdateTree();
 
 	void FinishAggregation();
-	void ApplyAggregation(TraceServices::ITable<TraceServices::FTimingProfilerAggregatedStats>* AggregatedStatsTable);
+	void ApplyAggregation(const TraceServices::ITable<TraceServices::FTimingProfilerAggregatedStats>* AggregatedStatsTable);
 
 	/** Called when the session has changed. */
 	void InsightsManager_OnSessionChanged();
@@ -308,6 +308,14 @@ private:
 	FText Mode_GetText(ETimerAggregationMode InAggregationMode) const;
 	FText Mode_GetSelectedTooltipText() const;
 	FText Mode_GetTooltipText(ETimerAggregationMode InAggregationMode) const;
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+	// Status Bar
+
+	EStatusBarState StatusBar_GetState() const;
+	FText StatusBar_GetText() const;
+	FText StatusBar_GetTooltipText() const;
+	EVisibility StatusBar_GetVisibility() const;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Sorting

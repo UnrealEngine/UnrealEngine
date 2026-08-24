@@ -9,6 +9,7 @@
 #include "HAL/Platform.h"
 #include "HAL/PlatformMath.h"
 #include "Misc/Optional.h"
+#include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 
 // TraceServices
@@ -105,7 +106,8 @@ struct FTimingProfilerButterflyNode
 	TArray<FTimingProfilerButterflyNode*> Children;
 };
 
-struct FCreateAggregationParams
+// The params of an aggregation that an ITimingProfilerAggregation can keep a copy of.
+struct FAggregationParams
 {
 	// whether to sort the created aggregation
 	enum class ESortBy
@@ -127,9 +129,6 @@ struct FCreateAggregationParams
 	// The end timestamp in seconds.
 	double IntervalEnd = 0.0;
 
-	// A function to filter (by GPU Queue Id) the GPU queues to aggregate.
-	TFunction<bool(uint32)> GpuQueueFilter;
-
 	// A boolean value to specify if aggregation should include the old GPU timeline.
 	bool bIncludeOldGpu1 = false;
 
@@ -138,12 +137,6 @@ struct FCreateAggregationParams
 
 	// A boolean value to specify if aggregation should include the Verse Sampling timeline.
 	bool bIncludeVerseSampling = false;
-
-	// A function to filter (by Thread Id) the CPU threads to aggregate.
-	TFunction<bool(uint32)> CpuThreadFilter;
-
-	// A list of additional custom timelines to aggregate.
-	TArray<const ITimingProfilerTimeline*> CustomTimelines;
 
 	// Whether to sort the table by a field.
 	ESortBy SortBy = ESortBy::DontSort;
@@ -156,20 +149,31 @@ struct FCreateAggregationParams
 
 	// The type of frame to use for frame stats aggregation. ETraceFrameType::TraceFrameType_Count means no frame aggregation.
 	ETraceFrameType FrameType = ETraceFrameType::TraceFrameType_Count;
+};
+
+// The params of an aggregation that an ITimingProfilerAggregation should not keep a copy of after aggregation is complete.
+struct FCreateAggregationParams : public FAggregationParams
+{
+	// A function to filter (by GPU Queue Id) the GPU queues to aggregate.
+	TFunction<bool(uint32)> GpuQueueFilter;
+
+	// A function to filter (by Thread Id) the CPU threads to aggregate.
+	TFunction<bool(uint32)> CpuThreadFilter;
+
+	// A list of additional custom timelines to aggregate.
+	TArray<const ITimingProfilerTimeline*> CustomTimelines;
 
 	TSharedPtr<TraceServices::FCancellationToken> CancellationToken;
 };
 
-struct FCreateButterflyParams
+// The params of a butterfly aggregation that an ITimingProfilerButterfly can keep a copy of.
+struct FButterflyParams
 {
 	// The start timestamp in seconds.
 	double IntervalStart = 0.0;
 
 	// The end timestamp in seconds.
 	double IntervalEnd = 0.0;
-
-	// A function to filter the GPU queues to aggregate.
-	TFunction<bool(uint32)> GpuQueueFilter;
 
 	// A boolean value to specify if aggregation should include the old GPU timeline.
 	bool bIncludeOldGpu1 = false;
@@ -180,14 +184,38 @@ struct FCreateButterflyParams
 	// A boolean value to specify if aggregation should include the Verse Sampling timeline.
 	bool bIncludeVerseSampling = false;
 
+	// The type of frame to use for frame stats aggregation. ETraceFrameType::TraceFrameType_Count means no frame aggregation.
+	ETraceFrameType FrameType = ETraceFrameType::TraceFrameType_Count;
+};
+
+// The params of a butterfly aggregation that an ITimingProfilerButterfly should not keep a copy of after aggregation is complete.
+struct FCreateButterflyParams : public FButterflyParams
+{
+	// A function to filter the GPU queues to aggregate.
+	TFunction<bool(uint32)> GpuQueueFilter;
+
 	// A function to filter the CPU threads to aggregate.
 	TFunction<bool(uint32)> CpuThreadFilter;
 
 	// A list of additional custom timelines to aggregate.
 	TArray<const ITimingProfilerTimeline*> CustomTimelines;
+};
 
-	// The type of frame to use for frame stats aggregation. ETraceFrameType::TraceFrameType_Count means no frame aggregation.
-	ETraceFrameType FrameType = ETraceFrameType::TraceFrameType_Count;
+class ITimingProfilerAggregation
+{
+public:
+	virtual ~ITimingProfilerAggregation() = default;
+
+	// The params the stats were aggregated with.
+	virtual const FAggregationParams& GetParams() const = 0;
+
+	// The table of aggregated stats, with a row per timer.
+	virtual const ITable<FTimingProfilerAggregatedStats>& GetTable() const = 0;
+
+	// The number of frames of GetParams().FrameType intersecting the aggregated interval that the
+	// stats were aggregated over.
+	// Unset means the stats were not aggregated per frame (instance mode).
+	virtual TOptional<uint32> GetFrameCount() const = 0;
 };
 
 class ITimingProfilerButterfly
@@ -197,10 +225,12 @@ public:
 	virtual const FTimingProfilerButterflyNode& GenerateCallersTree(uint32 TimerId) = 0;
 	virtual const FTimingProfilerButterflyNode& GenerateCalleesTree(uint32 TimerId) = 0;
 
-	// The number of frames the butterfly was aggregated over.
-	// Unset means the butterfly was not aggregated per frame (instance mode), in which case
-	// per-frame averages do not apply. When set, per-frame averages should be computed as
-	// Total / GetFrameCount() (the value can be 0 if the interval contained no frames).
+	// The params the butterfly was aggregated with.
+	virtual const FButterflyParams& GetParams() const { static const FButterflyParams DefaultParams; return DefaultParams; }
+
+	// The number of frames of GetParams().FrameType intersecting the aggregated interval that the
+	// butterfly was aggregated over.
+	// Unset means the butterfly was not aggregated per frame (instance mode).
 	virtual TOptional<uint32> GetFrameCount() const { return TOptional<uint32>(); }
 };
 
@@ -375,11 +405,19 @@ public:
 	// Aggregation
 
 	/**
-	 * Creates a table of aggregated stats.
+	 * Creates a table of aggregated stats. The caller takes ownership of the returned table.
 	 *
 	 * @param Params	The params for the aggregation.
 	 */
+	UE_DEPRECATED(6.0, "Use CreateTimerAggregation instead.")
 	virtual ITable<FTimingProfilerAggregatedStats>* CreateAggregation(const FCreateAggregationParams& Params) const { return nullptr; }
+
+	/**
+	 * Creates an aggregation of timer stats.
+	 *
+	 * @param Params	The params for the aggregation.
+	 */
+	virtual TUniquePtr<ITimingProfilerAggregation> CreateTimerAggregation(const FCreateAggregationParams& Params) const { return nullptr; }
 
 	/**
 	 * Creates a butterfly aggregation.

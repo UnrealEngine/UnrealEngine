@@ -114,6 +114,15 @@ void FStatsAggregator::Cancel()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void FStatsAggregator::Reset()
+{
+	Cancel();
+	SetTimeInterval(0.0, 0.0);
+	OnReset();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void FStatsAggregator::Tick(TSharedPtr<const TraceServices::IAnalysisSession> InSession,
 							const double InCurrentTime,
 							const float InDeltaTime,
@@ -129,6 +138,7 @@ void FStatsAggregator::Tick(TSharedPtr<const TraceServices::IAnalysisSession> In
 			FinishedStopwatch.Start();
 
 			bIsFinished = true;
+			OnFinishAggregation();
 			OnFinishedCallback();
 			bIsFinished = false;
 
@@ -175,6 +185,8 @@ void FStatsAggregator::Tick(TSharedPtr<const TraceServices::IAnalysisSession> In
 			CancellationToken->Reset();
 
 			UE_LOGF(LogTimingProfiler, Log, "[%ls] Start async aggregation (op %d)...", *LogName, OperationCount);
+
+			OnStartAggregation(InSession);
 
 			IStatsAggregationWorker* Worker = CreateWorker(InSession);
 			check(Worker);

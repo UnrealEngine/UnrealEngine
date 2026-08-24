@@ -9,7 +9,7 @@
 
 // TraceInsights
 #include "Insights/TimingProfiler/ViewModels/StatsAggregator.h"
-#include "Insights/TimingProfiler/ViewModels/TimerAggregator.h" // for ETimerAggregationMode
+#include "Insights/TimingProfiler/ViewModels/TimerAggregator.h"
 
 namespace TraceServices
 {
@@ -20,23 +20,18 @@ namespace TraceServices
 namespace UE::Insights::TimingProfiler
 {
 
-class FTimerButterflyAggregator : public FStatsAggregator
+class FTimerButterflyAggregator : public FFrameStatsAggregator
 {
 public:
-	FTimerButterflyAggregator() : FStatsAggregator(TEXT("Butterfly")) {}
+	FTimerButterflyAggregator() : FFrameStatsAggregator(TEXT("Butterfly")) {}
 	virtual ~FTimerButterflyAggregator() = default;
 
 	TraceServices::ITimingProfilerButterfly* GetResultButterfly() const;
 	void ResetResults();
 
-	ETimerAggregationMode GetAggregationMode() const { return AggregationMode; }
-	void SetAggregationMode(ETimerAggregationMode InAggregationMode) { AggregationMode = InAggregationMode; }
-
 protected:
 	virtual IStatsAggregationWorker* CreateWorker(TSharedPtr<const TraceServices::IAnalysisSession> InSession) override;
-
-private:
-	ETimerAggregationMode AggregationMode = ETimerAggregationMode::Instance;
+	virtual void OnFinishAggregation() override;
 };
 
 } // namespace UE::Insights::TimingProfiler

@@ -66,21 +66,6 @@ public:
 	TraceServices::ITimingProfilerButterfly* GetResultButterfly() const { return ResultButterfly.Get(); }
 	void ResetResults() { ResultButterfly.Reset(); }
 
-	ETraceFrameType GetFrameType() const
-	{
-		switch (AggregationMode)
-		{
-		case ETimerAggregationMode::Instance:
-			return ETraceFrameType::TraceFrameType_Count;
-		case ETimerAggregationMode::GameFrame:
-			return ETraceFrameType::TraceFrameType_Game;
-		case ETimerAggregationMode::RenderingFrame:
-			return ETraceFrameType::TraceFrameType_Rendering;
-		default:
-			return ETraceFrameType::TraceFrameType_Count;
-		}
-	}
-
 private:
 	TSharedPtr<const TraceServices::IAnalysisSession> Session;
 	double StartTime;
@@ -110,6 +95,8 @@ void FTimerButterflyAggregationWorker::DoWork(TSharedPtr<TraceServices::FCancell
 		return;
 	}
 
+	const ETraceFrameType FrameType = FAggregatorUtils::ToTraceFrameType(AggregationMode);
+
 	double SessionDuration = 0.0;
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
@@ -126,7 +113,7 @@ void FTimerButterflyAggregationWorker::DoWork(TSharedPtr<TraceServices::FCancell
 		Params.bIncludeOldGpu2 = bIncludeOldGpu2;
 		Params.bIncludeVerseSampling = bIncludeVerseSampling;
 		Params.CpuThreadFilter = [this](uint32 ThreadId) { return CpuThreads.Contains(ThreadId); };
-		Params.FrameType = GetFrameType();
+		Params.FrameType = FrameType;
 
 		bool bHasCpuSamplingTimelines = false;
 		if (CpuSamplingThreads.Num() > 0)
@@ -164,6 +151,7 @@ void FTimerButterflyAggregationWorker::DoWork(TSharedPtr<TraceServices::FCancell
 		TraceServices::FCreateButterflyParams Params;
 		Params.IntervalStart = 0.0;
 		Params.IntervalEnd = -1.0;
+		Params.FrameType = FrameType;
 
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 		ResultButterfly.Reset(TimingProfilerProvider->CreateButterfly(Params));
@@ -228,6 +216,17 @@ void FTimerButterflyAggregator::ResetResults()
 	check(Worker != nullptr);
 
 	Worker->ResetResults();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTimerButterflyAggregator::OnFinishAggregation()
+{
+	FTimerButterflyAggregationWorker* Worker = (FTimerButterflyAggregationWorker*)GetWorker();
+	check(Worker != nullptr);
+
+	const TraceServices::ITimingProfilerButterfly* Butterfly = Worker->GetResultButterfly();
+	SetAggregatedFrameCount(Butterfly ? Butterfly->GetFrameCount() : TOptional<uint32>());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

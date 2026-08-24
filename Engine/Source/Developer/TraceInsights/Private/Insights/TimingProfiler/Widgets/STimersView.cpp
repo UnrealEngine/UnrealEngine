@@ -561,13 +561,10 @@ void STimersView::Construct(const FArguments& InArgs)
 			[
 				SNew(STextBlock)
 				.Margin(FMargin(4.0f, 1.0f, 4.0f, 1.0f))
-				.Text(LOCTEXT("EmptyAggregationNote", "Please select a time range to update the aggregated statistics!"))
+				.Text(this, &STimersView::StatusBar_GetText)
+				.ToolTipText(this, &STimersView::StatusBar_GetTooltipText)
 				.ColorAndOpacity(FLinearColor(1.0f, 0.75f, 0.5f, 1.0f))
-				.Visibility_Lambda([this]()
-				{
-					return Aggregator->IsEmptyTimeInterval() && !Aggregator->IsRunning() ?
-						EVisibility::Visible : EVisibility::Collapsed;
-				})
+				.Visibility(this, &STimersView::StatusBar_GetVisibility)
 			]
 		]
 	];
@@ -2291,17 +2288,7 @@ FText STimersView::Mode_GetSelectedText() const
 
 FText STimersView::Mode_GetText(ETimerAggregationMode InAggregationMode) const
 {
-	switch (InAggregationMode)
-	{
-	case ETimerAggregationMode::Instance:
-		return LOCTEXT("InstanceMode", "Instance");
-	case ETimerAggregationMode::GameFrame:
-		return LOCTEXT("GameFrameMode", "Game Frame");
-	case ETimerAggregationMode::RenderingFrame:
-		return LOCTEXT("RenderingFrameMode", "Rendering Frame");
-	}
-
-	return FText();
+	return FAggregatorUtils::ToText(InAggregationMode);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2326,6 +2313,40 @@ FText STimersView::Mode_GetTooltipText(ETimerAggregationMode InAggregationMode) 
 	}
 
 	return FText();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// Status Bar
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+EStatusBarState STimersView::StatusBar_GetState() const
+{
+	// Without a time range there is nothing to aggregate.
+	return FAggregatorUtils::GetStatusBarState(*Aggregator, Aggregator->IsEmptyTimeInterval());
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText STimersView::StatusBar_GetText() const
+{
+	// The mode the aggregator is configured with, so that a note is never reported for another one.
+	return FAggregatorUtils::GetStatusBarText(StatusBar_GetState(), Aggregator->GetAggregationMode(),
+		LOCTEXT("EmptyAggregationNote", "Please select a time range to update the aggregated statistics!"));
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText STimersView::StatusBar_GetTooltipText() const
+{
+	return FAggregatorUtils::GetStatusBarTooltipText(StatusBar_GetState(), Aggregator->GetAggregationMode());
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+EVisibility STimersView::StatusBar_GetVisibility() const
+{
+	return FAggregatorUtils::ShouldShowStatusBar(StatusBar_GetState(), Aggregator->IsRunning()) ?
+		EVisibility::Visible : EVisibility::Collapsed;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2799,8 +2820,7 @@ void STimersView::ContextMenu_ResetColumns_Execute()
 
 void STimersView::Reset()
 {
-	Aggregator->Cancel();
-	Aggregator->SetTimeInterval(0.0, 0.0);
+	Aggregator->Reset();
 
 	RebuildTree(true);
 }
@@ -3003,8 +3023,7 @@ void STimersView::RebuildTree(bool bResync)
 
 void STimersView::ResetStats()
 {
-	Aggregator->Cancel();
-	Aggregator->SetTimeInterval(0.0, 0.0);
+	Aggregator->Reset();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -3055,7 +3074,7 @@ void STimersView::FinishAggregation()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void STimersView::ApplyAggregation(TraceServices::ITable<TraceServices::FTimingProfilerAggregatedStats>* AggregatedStatsTable)
+void STimersView::ApplyAggregation(const TraceServices::ITable<TraceServices::FTimingProfilerAggregatedStats>* AggregatedStatsTable)
 {
 	if (AggregatedStatsTable)
 	{

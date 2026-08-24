@@ -967,7 +967,7 @@ int32 FTimingExporter::ExportTimerStatisticsAsText(const FString& Filename, FExp
 		return -1;
 	}
 
-	TraceServices::ITable<TraceServices::FTimingProfilerAggregatedStats>* StatsTable;
+	TUniquePtr<TraceServices::ITimingProfilerAggregation> Aggregation;
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
 
@@ -983,13 +983,19 @@ int32 FTimingExporter::ExportTimerStatisticsAsText(const FString& Filename, FExp
 		CreateAggregationParams.TableEntryLimit = Params.MaxExportedEvents;
 
 		//@Todo: this does not yet handle the -column and -timers parameters.
-		StatsTable = TimingProfilerProvider->CreateAggregation(CreateAggregationParams);
+		Aggregation = TimingProfilerProvider->CreateTimerAggregation(CreateAggregationParams);
+	}
+
+	if (!Aggregation.IsValid())
+	{
+		Error(ErrorTitle, TEXT("Unable to create the timer aggregation."));
+		return -1;
 	}
 
 	FStopwatch Stopwatch;
 	Stopwatch.Start();
 
-	bool bSuccess = TraceServices::Table2Csv(*StatsTable, *Filename);
+	bool bSuccess = TraceServices::Table2Csv(Aggregation->GetTable(), *Filename);
 
 	if (!bSuccess)
 	{

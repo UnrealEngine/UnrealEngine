@@ -12,6 +12,7 @@ namespace TraceServices
 
 class FAnalysisSessionLock;
 class FStringStore;
+class FTimingProfilerAggregation;
 
 struct FGpuQueueData
 {
@@ -76,7 +77,10 @@ public:
 
 	// Aggregation
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual ITable<FTimingProfilerAggregatedStats>* CreateAggregation(const FCreateAggregationParams& Params) const override;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	virtual TUniquePtr<ITimingProfilerAggregation> CreateTimerAggregation(const FCreateAggregationParams& Params) const override;
 	virtual ITimingProfilerButterfly* CreateButterfly(const FCreateButterflyParams& Params) const override;
 
 	// Misc
@@ -144,7 +148,8 @@ public:
 
 private:
 	FTimingProfilerTimer& AddTimerInternal(ETimingProfilerTimerType TimerType, FStringView Name, const TCHAR* File, uint32 Line);
-	ITable<FTimingProfilerAggregatedStats>* CreateAggregationInternal(TArray<const ITimingProfilerTimeline*>& IncludedTimelines, const FCreateAggregationParams& Params) const;
+	void GetIncludedTimelines(const FCreateAggregationParams& Params, TArray<const ITimingProfilerTimeline*>& OutIncludedTimelines) const;
+	TUniquePtr<FTimingProfilerAggregation> CreateAggregationInternal(TArray<const ITimingProfilerTimeline*>& IncludedTimelines, const FCreateAggregationParams& Params) const;
 	ITimingProfilerButterfly* CreateButterflyInternal(TArray<const ITimingProfilerTimeline*>& IncludedTimelines, const FCreateButterflyParams& Params) const;
 
 	struct FMetadata

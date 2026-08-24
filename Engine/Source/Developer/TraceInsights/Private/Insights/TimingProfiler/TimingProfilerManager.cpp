@@ -398,6 +398,8 @@ void FTimingProfilerManager::OnSessionChanged()
 		AvailabilityCheck.Disable();
 	}
 
+	TimerButterflyAggregator->Reset();
+
 	TSharedPtr<STimingProfilerWindow> Wnd = GetProfilerWindow();
 	if (Wnd)
 	{
@@ -664,8 +666,7 @@ void FTimingProfilerManager::OnThreadFilterChanged()
 
 void FTimingProfilerManager::ResetCallersAndCallees()
 {
-	TimerButterflyAggregator->Cancel();
-	TimerButterflyAggregator->SetTimeInterval(0.0, 0.0);
+	TimerButterflyAggregator->Reset();
 
 	TSharedPtr<STimingProfilerWindow> Wnd = GetProfilerWindow();
 	if (Wnd)

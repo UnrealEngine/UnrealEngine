@@ -66,6 +66,9 @@ public:
 		IntervalEndTime = InEndTime;
 	}
 
+	// Cancels the aggregation in progress, if any, and discards the results of the previous one.
+	void Reset();
+
 	void Tick(TSharedPtr<const TraceServices::IAnalysisSession> InSession, const double InCurrentTime, const float InDeltaTime, TFunctionRef<void()> OnFinishedCallback);
 
 	//////////////////////////////////////////////////
@@ -87,6 +90,12 @@ public:
 
 protected:
 	virtual IStatsAggregationWorker* CreateWorker(TSharedPtr<const TraceServices::IAnalysisSession> InSession) = 0;
+
+	virtual void OnStartAggregation(TSharedPtr<const TraceServices::IAnalysisSession> InSession) {}
+
+	virtual void OnFinishAggregation() {}
+
+	virtual void OnReset() {}
 
 	// Returns true only when it is called from OnFinishedCallback.
 	bool IsFinished() const { return bIsFinished; }

@@ -2,11 +2,10 @@
 
 #include "TimerAggregator.h"
 
-#include "ProfilingDebugging/MiscTrace.h" // for ETraceFrameType
-
 // TraceServices
 #include "Common/ProviderLock.h"
 #include "TraceServices/Model/AnalysisSession.h"
+#include "TraceServices/Model/Frames.h"
 #include "TraceServices/Model/StackSamples.h"
 
 // TraceInsights
@@ -14,6 +13,8 @@
 #include "Insights/TimingProfiler/ViewModels/ThreadTimingSharedState.h"
 #include "Insights/TimingProfiler/Widgets/STimingProfilerWindow.h"
 #include "Insights/Widgets/STimingView.h"
+
+#define LOCTEXT_NAMESPACE "UE::Insights::TimingProfiler::TimerAggregator"
 
 namespace UE::Insights::TimingProfiler
 {
@@ -53,7 +54,6 @@ public:
 		, CpuThreads(InParams.CpuThreads)
 		, CpuSamplingThreads(InParams.CpuSamplingThreads)
 		, AggregationMode(InParams.AggregationMode)
-		, ResultTable()
 	{
 	}
 
@@ -63,29 +63,19 @@ public:
 
 	virtual void DoWork(TSharedPtr<TraceServices::FCancellationToken> CancellationToken) override;
 
-	TraceServices::ITable<TraceServices::FTimingProfilerAggregatedStats>* GetResultTable() const
+	const TraceServices::ITable<TraceServices::FTimingProfilerAggregatedStats>* GetResultTable() const
 	{
-		return ResultTable.Get();
+		return ResultAggregation.IsValid() ? &ResultAggregation->GetTable() : nullptr;
 	}
 
 	void ResetResults()
 	{
-		ResultTable.Reset();
+		ResultAggregation.Reset();
 	}
 
-	ETraceFrameType GetFrameType() const
+	TOptional<uint32> GetAggregatedFrameCount() const
 	{
-		switch (AggregationMode)
-		{
-		case ETimerAggregationMode::Instance:
-			return ETraceFrameType::TraceFrameType_Count;
-		case ETimerAggregationMode::GameFrame:
-			return ETraceFrameType::TraceFrameType_Game;
-		case ETimerAggregationMode::RenderingFrame:
-			return ETraceFrameType::TraceFrameType_Rendering;
-		default:
-			return ETraceFrameType::TraceFrameType_Count;
-		}
+		return AggregatedFrameCount;
 	}
 
 private:
@@ -99,7 +89,8 @@ private:
 	TSet<uint32> CpuThreads; // [Thread Id]
 	TSet<uint32> CpuSamplingThreads; // [System Thread Id]
 	ETimerAggregationMode AggregationMode;
-	TUniquePtr<TraceServices::ITable<TraceServices::FTimingProfilerAggregatedStats>> ResultTable;
+	TOptional<uint32> AggregatedFrameCount; // only set when aggregating per frame
+	TUniquePtr<TraceServices::ITimingProfilerAggregation> ResultAggregation;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -125,7 +116,7 @@ void FTimerAggregationWorker::DoWork(TSharedPtr<TraceServices::FCancellationToke
 	Params.bIncludeOldGpu2 = bIncludeOldGpu2;
 	Params.bIncludeVerseSampling = bIncludeVerseSampling;
 	Params.CpuThreadFilter = [this](uint32 ThreadId) { return CpuThreads.Contains(ThreadId); };
-	Params.FrameType = GetFrameType();
+	Params.FrameType = FAggregatorUtils::ToTraceFrameType(AggregationMode);
 	Params.CancellationToken = CancellationToken;
 
 	bool bHasCpuSamplingTimelines = false;
@@ -148,15 +139,66 @@ void FTimerAggregationWorker::DoWork(TSharedPtr<TraceServices::FCancellationToke
 			if (bHasCpuSamplingTimelines)
 			{
 				TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-				ResultTable.Reset(TimingProfilerProvider->CreateAggregation(Params));
+				ResultAggregation = TimingProfilerProvider->CreateTimerAggregation(Params);
 			}
 		}
 	}
 	if (!bHasCpuSamplingTimelines)
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
-		ResultTable.Reset(TimingProfilerProvider->CreateAggregation(Params));
+		ResultAggregation = TimingProfilerProvider->CreateTimerAggregation(Params);
 	}
+
+	// An unset frame count means the stats were not aggregated per frame.
+	if (ResultAggregation.IsValid())
+	{
+		AggregatedFrameCount = ResultAggregation->GetFrameCount();
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// FFrameStatsAggregator
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FFrameStatsAggregator::SetAggregationMode(ETimerAggregationMode InAggregationMode)
+{
+	if (InAggregationMode == AggregationMode)
+	{
+		return;
+	}
+
+	AggregationMode = InAggregationMode;
+
+	// The frame counts were read for the previous mode, so they say nothing about the new one.
+	TotalAvailableFrameCount.Reset();
+	AggregatedFrameCount.Reset();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FFrameStatsAggregator::OnStartAggregation(TSharedPtr<const TraceServices::IAnalysisSession> InSession)
+{
+	// The results of the previous aggregation no longer describe what is about to be displayed.
+	AggregatedFrameCount.Reset();
+
+	// The total number of frames does not depend on the aggregated interval, so it is read here, once per aggregation.
+	TotalAvailableFrameCount.Reset();
+	const ETraceFrameType FrameType = FAggregatorUtils::ToTraceFrameType(AggregationMode);
+	if (InSession.IsValid() && FrameType != ETraceFrameType::TraceFrameType_Count)
+	{
+		TraceServices::FAnalysisSessionReadScope SessionReadScope(*InSession.Get());
+
+		const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(*InSession.Get());
+		TotalAvailableFrameCount = FrameProvider.GetFrameCount(FrameType);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FFrameStatsAggregator::OnReset()
+{
+	TotalAvailableFrameCount.Reset();
+	AggregatedFrameCount.Reset();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -195,7 +237,7 @@ IStatsAggregationWorker* FTimerAggregator::CreateWorker(TSharedPtr<const TraceSe
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TraceServices::ITable<TraceServices::FTimingProfilerAggregatedStats>* FTimerAggregator::GetResultTable() const
+const TraceServices::ITable<TraceServices::FTimingProfilerAggregatedStats>* FTimerAggregator::GetResultTable() const
 {
 	// It can only be called from OnFinishedCallback.
 	check(IsFinished());
@@ -221,4 +263,147 @@ void FTimerAggregator::ResetResults()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void FTimerAggregator::OnFinishAggregation()
+{
+	FTimerAggregationWorker* Worker = (FTimerAggregationWorker*)GetWorker();
+	check(Worker != nullptr);
+
+	// The worker is destroyed as soon as the aggregation is reaped, so the count is copied out here.
+	SetAggregatedFrameCount(Worker->GetAggregatedFrameCount());
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// FAggregatorUtils
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText FAggregatorUtils::ToText(const ETimerAggregationMode InAggregationMode)
+{
+	static_assert(static_cast<int32>(ETimerAggregationMode::Count) == 3, "Not all cases are handled in switch below!?");
+	switch (InAggregationMode)
+	{
+		case ETimerAggregationMode::Instance:		return LOCTEXT("InstanceMode", "Instance");
+		case ETimerAggregationMode::GameFrame:		return LOCTEXT("GameFrameMode", "Game Frame");
+		case ETimerAggregationMode::RenderingFrame:	return LOCTEXT("RenderingFrameMode", "Rendering Frame");
+		default:									return FText();
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+ETraceFrameType FAggregatorUtils::ToTraceFrameType(const ETimerAggregationMode InAggregationMode)
+{
+	static_assert(static_cast<int32>(ETimerAggregationMode::Count) == 3, "Not all cases are handled in switch below!?");
+	switch (InAggregationMode)
+	{
+		case ETimerAggregationMode::GameFrame:		return ETraceFrameType::TraceFrameType_Game;
+		case ETimerAggregationMode::RenderingFrame:	return ETraceFrameType::TraceFrameType_Rendering;
+		default:									return ETraceFrameType::TraceFrameType_Count;
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+EStatusBarState FAggregatorUtils::GetStatusBarState(const FFrameStatsAggregator& InAggregator, const bool bHasNoValidInput)
+{
+	// A trace with no frames at all is reported first, as it explains the empty stats whatever is selected.
+	if (InAggregator.HasNoAvailableFrames())
+	{
+		return EStatusBarState::NoFramesInTrace;
+	}
+
+	if (bHasNoValidInput)
+	{
+		return EStatusBarState::NoSelection;
+	}
+
+	if (InAggregator.HasNoAggregatedFrames())
+	{
+		return EStatusBarState::NoFramesInSelection;
+	}
+
+	return EStatusBarState::None;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText FAggregatorUtils::GetStatusBarText(const EStatusBarState InStatusBarState, const ETimerAggregationMode InAggregationMode, const FText& InNoSelectionText)
+{
+	static_assert(static_cast<int32>(ETimerAggregationMode::Count) == 3, "Not all cases are handled in switch below!?");
+	switch (InStatusBarState)
+	{
+		case EStatusBarState::NoFramesInTrace:
+			switch (InAggregationMode)
+			{
+				case ETimerAggregationMode::GameFrame:		return LOCTEXT("NoGameFramesNote", "This trace has no game frames!");
+				case ETimerAggregationMode::RenderingFrame:	return LOCTEXT("NoRenderingFramesNote", "This trace has no rendering frames!");
+				default:									return FText::GetEmpty();
+			}
+
+		case EStatusBarState::NoSelection:
+			return InNoSelectionText;
+
+		case EStatusBarState::NoFramesInSelection:
+			switch (InAggregationMode)
+			{
+				case ETimerAggregationMode::GameFrame:		return LOCTEXT("NoGameFramesInSelectionNote", "The selected time range has no game frames!");
+				case ETimerAggregationMode::RenderingFrame:	return LOCTEXT("NoRenderingFramesInSelectionNote", "The selected time range has no rendering frames!");
+				default:									return FText::GetEmpty();
+			}
+
+		default:
+			return FText::GetEmpty();
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText FAggregatorUtils::GetStatusBarTooltipText(const EStatusBarState InStatusBarState, const ETimerAggregationMode InAggregationMode)
+{
+	static_assert(static_cast<int32>(ETimerAggregationMode::Count) == 3, "Not all cases are handled in switch below!?");
+	switch (InStatusBarState)
+	{
+		case EStatusBarState::NoFramesInTrace:
+			switch (InAggregationMode)
+			{
+				case ETimerAggregationMode::GameFrame:
+					return LOCTEXT("NoGameFramesTooltip", "The aggregated statistics are empty because this trace contains no game frames.\n\nChange the Mode to \"Instance\" to aggregate per event instance instead, or capture a new trace with the \"frame\" trace channel enabled.");
+				case ETimerAggregationMode::RenderingFrame:
+					return LOCTEXT("NoRenderingFramesTooltip", "The aggregated statistics are empty because this trace contains no rendering frames.\n\nChange the Mode to \"Instance\" to aggregate per event instance instead, or capture a new trace with the \"frame\" trace channel enabled.");
+				default:
+					return FText::GetEmpty();
+			}
+
+		case EStatusBarState::NoFramesInSelection:
+			switch (InAggregationMode)
+			{
+				case ETimerAggregationMode::GameFrame:
+					return LOCTEXT("NoGameFramesInSelectionTooltip", "The aggregated statistics are empty because the selected time range contains no game frames, even though this trace has some.\n\nSelect a time range that covers at least one frame, or change the Mode to \"Instance\" to aggregate per event instance instead.");
+				case ETimerAggregationMode::RenderingFrame:
+					return LOCTEXT("NoRenderingFramesInSelectionTooltip", "The aggregated statistics are empty because the selected time range contains no rendering frames, even though this trace has some.\n\nSelect a time range that covers at least one frame, or change the Mode to \"Instance\" to aggregate per event instance instead.");
+				default:
+					return FText::GetEmpty();
+			}
+
+		default:
+			return FText::GetEmpty();
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FAggregatorUtils::ShouldShowStatusBar(const EStatusBarState InStatusBarState, const bool bIsAggregationRunning)
+{
+	// The trace having no frames does not depend on the aggregation in progress, so it is reported right away.
+	if (InStatusBarState == EStatusBarState::NoFramesInTrace)
+	{
+		return true;
+	}
+
+	return InStatusBarState != EStatusBarState::None && !bIsAggregationRunning;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 } // namespace UE::Insights::TimingProfiler
+
+#undef LOCTEXT_NAMESPACE

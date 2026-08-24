@@ -890,11 +890,74 @@ void FTimingProfilerProvider::EnumerateTimelines(TFunctionRef<void(const Timelin
 	}
 }
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// FTimingProfilerAggregation
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FTimingProfilerAggregation
+	: public ITimingProfilerAggregation
+{
+public:
+	FTimingProfilerAggregation(const FAggregationParams& InParams, ITable<FTimingProfilerAggregatedStats>* InTable)
+		: Params(InParams)
+		, Table(InTable)
+	{
+		check(Table.IsValid());
+	}
+
+	virtual ~FTimingProfilerAggregation() = default;
+
+	virtual const FAggregationParams& GetParams() const override { return Params; }
+
+	// Only valid until ReleaseTable() gives the table away.
+	virtual const ITable<FTimingProfilerAggregatedStats>& GetTable() const override
+	{
+		check(Table.IsValid());
+		return *Table;
+	}
+
+	virtual TOptional<uint32> GetFrameCount() const override { return FrameCount; }
+
+	void SetFrameCount(uint32 InFrameCount) { FrameCount = InFrameCount; }
+
+	// Gives up ownership of the table, for the CreateAggregation API that returns only the table.
+	ITable<FTimingProfilerAggregatedStats>* ReleaseTable() { return Table.Release(); }
+
+private:
+	FAggregationParams Params;
+	TUniquePtr<ITable<FTimingProfilerAggregatedStats>> Table;
+	TOptional<uint32> FrameCount;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregation(const FCreateAggregationParams& Params) const
 {
 	Session.ReadAccessCheck();
 
 	TArray<const ITimingProfilerTimeline*> IncludedTimelines;
+	GetIncludedTimelines(Params, IncludedTimelines);
+
+	return CreateAggregationInternal(IncludedTimelines, Params)->ReleaseTable();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TUniquePtr<ITimingProfilerAggregation> FTimingProfilerProvider::CreateTimerAggregation(const FCreateAggregationParams& Params) const
+{
+	Session.ReadAccessCheck();
+
+	TArray<const ITimingProfilerTimeline*> IncludedTimelines;
+	GetIncludedTimelines(Params, IncludedTimelines);
+
+	return CreateAggregationInternal(IncludedTimelines, Params);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTimingProfilerProvider::GetIncludedTimelines(const FCreateAggregationParams& Params, TArray<const ITimingProfilerTimeline*>& OutIncludedTimelines) const
+{
+	Session.ReadAccessCheck();
 
 	//////////////////////////////////////////////////
 	// GPU
@@ -905,17 +968,17 @@ ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregati
 		{
 			if (Params.GpuQueueFilter(GpuQueue.Id))
 			{
-				IncludedTimelines.Add(&Timelines[GpuQueue.TimelineIndex].Get());
+				OutIncludedTimelines.Add(&Timelines[GpuQueue.TimelineIndex].Get());
 			}
 		}
 	}
 	if (Params.bIncludeOldGpu1)
 	{
-		IncludedTimelines.Add(&Timelines[GpuTimelineIndex].Get());
+		OutIncludedTimelines.Add(&Timelines[GpuTimelineIndex].Get());
 	}
 	if (Params.bIncludeOldGpu2)
 	{
-		IncludedTimelines.Add(&Timelines[Gpu2TimelineIndex].Get());
+		OutIncludedTimelines.Add(&Timelines[Gpu2TimelineIndex].Get());
 	}
 
 	//////////////////////////////////////////////////
@@ -923,7 +986,7 @@ ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregati
 
 	if (Params.bIncludeVerseSampling)
 	{
-		IncludedTimelines.Add(&Timelines[VerseTimelineIndex].Get());
+		OutIncludedTimelines.Add(&Timelines[VerseTimelineIndex].Get());
 	}
 
 	//////////////////////////////////////////////////
@@ -935,7 +998,7 @@ ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregati
 		{
 			if (Params.CpuThreadFilter(KV.Key))
 			{
-				IncludedTimelines.Add(&Timelines[KV.Value].Get());
+				OutIncludedTimelines.Add(&Timelines[KV.Value].Get());
 			}
 		}
 	}
@@ -945,17 +1008,20 @@ ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregati
 
 	for (const ITimingProfilerTimeline* Timeline : Params.CustomTimelines)
 	{
-		IncludedTimelines.Add(Timeline);
+		OutIncludedTimelines.Add(Timeline);
 	}
 
 	//////////////////////////////////////////////////
-
-	return CreateAggregationInternal(IncludedTimelines, Params);
 }
 
-ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregationInternal(TArray<const ITimingProfilerTimeline*>& IncludedTimelines, const FCreateAggregationParams& Params) const
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TUniquePtr<FTimingProfilerAggregation> FTimingProfilerProvider::CreateAggregationInternal(TArray<const ITimingProfilerTimeline*>& IncludedTimelines, const FCreateAggregationParams& Params) const
 {
 	Session.ReadAccessCheck();
+
+	TTable<FTimingProfilerAggregatedStats>* Table = new TTable<FTimingProfilerAggregatedStats>(AggregatedStatsTableLayout);
+	TUniquePtr<FTimingProfilerAggregation> Result = MakeUnique<FTimingProfilerAggregation>(Params, Table);
 
 	auto BucketMappingFunc = [this](const TimelineInternal::EventType& Event) -> const FTimingProfilerTimer*
 	{
@@ -994,13 +1060,13 @@ ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregati
 			Frames[Frames.Num() - 1].EndTime = FMath::Min(Session.GetDurationSeconds(), Frames[Frames.Num() - 1].EndTime);
 			FTimelineStatistics::CreateFrameStatsAggregation(IncludedTimelines, BucketMappingFunc, Frames, Params.CancellationToken, Aggregation, RatioOfThreadsToUse);
 		}
-	}
 
-	TTable<FTimingProfilerAggregatedStats>* Table = new TTable<FTimingProfilerAggregatedStats>(AggregatedStatsTableLayout);
+		Result->SetFrameCount(static_cast<uint32>(Frames.Num()));
+	}
 
 	if (Params.CancellationToken.IsValid() && Params.CancellationToken->ShouldCancel())
 	{
-		return Table;
+		return Result;
 	}
 
 	if (Params.SortBy == FCreateAggregationParams::ESortBy::TotalInclusiveTime)
@@ -1046,7 +1112,7 @@ ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregati
 			}
 		}
 	}
-	return Table;
+	return Result;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1062,6 +1128,8 @@ public:
 	virtual const FTimingProfilerButterflyNode& GenerateCallersTree(uint32 TimerId) override;
 	virtual const FTimingProfilerButterflyNode& GenerateCalleesTree(uint32 TimerId) override;
 
+	virtual const FButterflyParams& GetParams() const override { return Params; }
+
 	virtual TOptional<uint32> GetFrameCount() const override { return FrameCount; }
 
 private:
@@ -1073,6 +1141,9 @@ private:
 	TArray<TArray<FTimingProfilerButterflyNode*>> TimerCallstacksMap;
 	TMap<uint32, FTimingProfilerButterflyNode*> CachedCallerTrees;
 	TMap<uint32, FTimingProfilerButterflyNode*> CachedCalleeTrees;
+
+	// The params the butterfly was aggregated with.
+	FButterflyParams Params;
 
 	// The number of frames the butterfly was aggregated over. Unset means instance mode (not per-frame).
 	TOptional<uint32> FrameCount;
@@ -1278,6 +1349,7 @@ ITimingProfilerButterfly* FTimingProfilerProvider::CreateButterflyInternal(TArra
 	Session.ReadAccessCheck();
 
 	FTimingProfilerButterfly* Butterfly = new FTimingProfilerButterfly();
+	Butterfly->Params = Params;
 	Butterfly->TimerCallstacksMap.AddDefaulted(Timers.Num());
 
 	FTimingProfilerCallstackKey CurrentCallstackKey;

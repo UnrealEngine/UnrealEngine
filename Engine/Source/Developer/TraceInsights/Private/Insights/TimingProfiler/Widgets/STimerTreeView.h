@@ -17,7 +17,7 @@
 #include "TraceServices/Model/TimingProfiler.h"
 
 // TraceInsights
-#include "Insights/TimingProfiler/ViewModels/TimerAggregator.h" // for ETimerAggregationMode
+#include "Insights/TimingProfiler/ViewModels/TimerAggregator.h"
 #include "Insights/TimingProfiler/ViewModels/TimerGroupingAndSorting.h"
 #include "Insights/TimingProfiler/ViewModels/TimerNode.h"
 
@@ -38,8 +38,9 @@ namespace UE::Insights::TimingProfiler
 {
 
 enum class ESelectEventType : uint32;
-class SFrameTrack;
+class FTimerButterflyAggregator;
 class FTimingGraphTrack;
+class SFrameTrack;
 class STimingProfilerWindow;
 class STimingView;
 
@@ -288,6 +289,20 @@ private:
 	TSharedPtr<STimingView> GetTimingView() const;
 
 	FTimerNodePtr GetTimerNodeRec(uint32 TimerId, const FTimerNodePtr TimerNode) const;
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+	// Status Bar
+
+	/** @return the aggregator computing the displayed tree, invalid if the profiler manager is not available. */
+	TSharedPtr<FTimerButterflyAggregator> GetButterflyAggregator() const;
+
+	/** @return true if there is no time range selected, or no timer selected, to compute the tree from. */
+	bool HasNoValidSelection() const;
+
+	EStatusBarState StatusBar_GetState() const;
+	FText StatusBar_GetText() const;
+	FText StatusBar_GetTooltipText() const;
+	EVisibility StatusBar_GetVisibility() const;
 
 private:
 	/** Table view model. */

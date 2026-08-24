@@ -238,23 +238,10 @@ void STimerTreeView::Construct(const FArguments& InArgs, const FText& InViewName
 			[
 				SNew(STextBlock)
 				.Margin(FMargin(4.0f, 1.0f, 4.0f, 1.0f))
-				.Text(LOCTEXT("SelectionWarning", "Please select a time range and a timer!"))
+				.Text(this, &STimerTreeView::StatusBar_GetText)
+				.ToolTipText(this, &STimerTreeView::StatusBar_GetTooltipText)
 				.ColorAndOpacity(FLinearColor(1.0f, 0.75f, 0.5f, 1.0f))
-				.Visibility_Lambda([]()
-				{
-					TSharedPtr<FTimingProfilerManager> TimingProfilerManager = FTimingProfilerManager::Get();
-					if (!TimingProfilerManager.IsValid())
-					{
-						return EVisibility::Collapsed;
-					}
-					TSharedRef<FTimerButterflyAggregator> Aggregator = TimingProfilerManager->GetTimerButterflyAggregator();
-					if (Aggregator->IsRunning())
-					{
-						return EVisibility::Collapsed;
-					}
-					return !TimingProfilerManager->IsValidTimeSelection() || !TimingProfilerManager->IsValidSelectedTimer() ?
-						EVisibility::Visible : EVisibility::Collapsed;
-				})
+				.Visibility(this, &STimerTreeView::StatusBar_GetVisibility)
 			]
 		]
 	];
@@ -1693,6 +1680,82 @@ void STimerTreeView::ContextMenu_ResetColumns_Execute()
 
 	SetSortModeForColumn(GetDefaultColumnBeingSorted(), GetDefaultColumnSortMode());
 	TreeView_Refresh();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// Status Bar
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedPtr<FTimerButterflyAggregator> STimerTreeView::GetButterflyAggregator() const
+{
+	TSharedPtr<FTimingProfilerManager> TimingProfilerManager = FTimingProfilerManager::Get();
+	return TimingProfilerManager.IsValid() ? TimingProfilerManager->GetTimerButterflyAggregator().ToSharedPtr() : nullptr;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool STimerTreeView::HasNoValidSelection() const
+{
+	TSharedPtr<FTimingProfilerManager> TimingProfilerManager = FTimingProfilerManager::Get();
+	return !TimingProfilerManager.IsValid() ||
+		!TimingProfilerManager->IsValidTimeSelection() ||
+		!TimingProfilerManager->IsValidSelectedTimer();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+EStatusBarState STimerTreeView::StatusBar_GetState() const
+{
+	TSharedPtr<FTimerButterflyAggregator> Aggregator = GetButterflyAggregator();
+	if (!Aggregator.IsValid())
+	{
+		return EStatusBarState::None;
+	}
+
+	// Without both a time range and a timer there is nothing to compute the tree from.
+	return FAggregatorUtils::GetStatusBarState(*Aggregator, HasNoValidSelection());
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText STimerTreeView::StatusBar_GetText() const
+{
+	TSharedPtr<FTimerButterflyAggregator> Aggregator = GetButterflyAggregator();
+	if (!Aggregator.IsValid())
+	{
+		return FText::GetEmpty();
+	}
+
+	// The mode the aggregator is configured with, so that a note is never reported for another one.
+	return FAggregatorUtils::GetStatusBarText(StatusBar_GetState(), Aggregator->GetAggregationMode(),
+		LOCTEXT("SelectionWarning", "Please select a time range and a timer!"));
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText STimerTreeView::StatusBar_GetTooltipText() const
+{
+	TSharedPtr<FTimerButterflyAggregator> Aggregator = GetButterflyAggregator();
+	if (!Aggregator.IsValid())
+	{
+		return FText::GetEmpty();
+	}
+
+	return FAggregatorUtils::GetStatusBarTooltipText(StatusBar_GetState(), Aggregator->GetAggregationMode());
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+EVisibility STimerTreeView::StatusBar_GetVisibility() const
+{
+	TSharedPtr<FTimerButterflyAggregator> Aggregator = GetButterflyAggregator();
+	if (!Aggregator.IsValid())
+	{
+		return EVisibility::Collapsed;
+	}
+
+	return FAggregatorUtils::ShouldShowStatusBar(StatusBar_GetState(), Aggregator->IsRunning()) ?
+		EVisibility::Visible : EVisibility::Collapsed;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
