@@ -5,6 +5,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "UObject/Package.h"
+#include "UObject/LinkerInstancingContext.h"
 
 IEntityInitializer::IEntityInitializer(const FParams& InParams)
 	: Params(InParams)
@@ -30,7 +31,16 @@ void IEntityInitializer::UpdateServerVisibility()
 	check(Params.World);
 	check(Params.World->GetNetMode() == NM_Client);	
 
-	FString CellPackageName = Params.InitializeCell->PackageName.ToString();
+	FName CellPackageFName = Params.InitializeCell->PackageName;
+
+#if !WITH_EDITOR
+	if (const FLinkerInstancingContext* InstancingContext = Params.InitializeCell->StreamingContext->GetInstancingContext())
+	{
+		CellPackageFName = InstancingContext->RemapPackage(Params.InitializeCell->PackageName);
+	}
+#endif // !WITH_EDITOR
+
+	FString CellPackageName = CellPackageFName.ToString();
 
 #if WITH_EDITOR
 	if (Params.PIEInstanceID != INDEX_NONE)
