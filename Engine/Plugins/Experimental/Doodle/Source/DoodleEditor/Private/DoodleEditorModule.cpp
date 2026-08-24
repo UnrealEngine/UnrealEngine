@@ -6,6 +6,7 @@
 #include "DoodleEditorToolboxNames.h"
 #include "Editor.h"
 #include "EditorState/EditorStateSubsystem.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "LevelEditor/DoodleLevelEditorState.h"
 #include "LevelEditor/DoodleWorldBookmarkColumn.h"
@@ -155,7 +156,12 @@ void FEditorModule::UnregisterDebugCanvasTab()
 
 void FEditorModule::OpenDebugCanvasTab()
 {
-	FGlobalTabmanager::Get()->TryInvokeTab(FTabId(Private::DebugCanvasTabId));
+	if (const TSharedPtr<SDockTab> Tab = FGlobalTabmanager::Get()->TryInvokeTab(FTabId(Private::DebugCanvasTabId)))
+	{
+		// Manually set keyboard focus. Otherwise, the user has to click on the canvas for keyboard shortcuts to work
+		FSlateApplication& SlateApplication = FSlateApplication::Get();
+		SlateApplication.SetUserFocus(SlateApplication.GetUserIndexForKeyboard(), Tab->GetContent(), EFocusCause::SetDirectly);
+	}
 }
 
 void FEditorModule::RegisterEditorStateTypes()

@@ -7,6 +7,7 @@
 #include "DoodleView.h"
 #include "EditorViewportClient.h"
 #include "Engine/EngineTypes.h"
+#include "Framework/Application/SlateApplication.h"
 #include "SEditorViewport.h"
 #include "Settings/LevelEditorViewportSettings.h"
 #include "ToolMenus.h"
@@ -217,6 +218,10 @@ TSharedRef<SEditorCanvas> FEditorViewportIntegration::OpenCanvas(TSharedRef<SEdi
 
 	constexpr int32 ZOrder = INDEX_NONE;
 	InEditorViewport->AddOverlayWidget(Canvas, ZOrder);
+
+	// Manually set keyboard focus. Otherwise, the user has to click on the canvas for keyboard shortcuts to work
+	FSlateApplication& SlateApplication = FSlateApplication::Get();
+	SlateApplication.SetUserFocus(SlateApplication.GetUserIndexForKeyboard(), Canvas, EFocusCause::SetDirectly);
 
 	return Canvas;
 }
