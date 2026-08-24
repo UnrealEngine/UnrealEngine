@@ -252,7 +252,7 @@ void FPackageGraph::Build(
 	FPackageGraph& Graph)
 {
 	using namespace UE::IoStore::Serialization;
-	using namespace UE::IoStore::Serialization::V1;
+	using namespace UE::IoStore::Serialization::V2;
 
 	UE_LOGF(LogIoStoreOnDemand, Display, "Building package graph...");
 
