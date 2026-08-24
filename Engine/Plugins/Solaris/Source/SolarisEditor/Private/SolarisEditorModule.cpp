@@ -3669,14 +3669,14 @@ bool FSolarisEditorModule::CheckVSCodePrerequisitesAndPrompt(FString& OutVSCodeI
 		bool bLoreExtensionInstalled = false;
 		{
 			// (re-)install Lore extension
-			FString LoreExtensionVsixPath = FPaths::Combine(Info.VSCodeInstallerDir, TEXT("URC.vsix"));
+			FString LoreExtensionVsixPath = FPaths::Combine(Info.VSCodeInstallerDir, TEXT("Lore.vsix"));
 			int32 ReturnCode = -1;
 			FString StdOut, StdErr;
 			bLoreExtensionInstalled = FPlatformProcess::ExecProcess(*OutVSCodeInstalledPath, *FString::Format(TEXT("--force --install-extension \"{0}\""), { LoreExtensionVsixPath }), &ReturnCode, &StdOut, &StdErr);
 
 			if (!bLoreExtensionInstalled)
 			{
-				UE_LOGF(LogSolarisEditor, Warning, "ExecProcess returns %d for URC.vsix install", ReturnCode);
+				UE_LOGF(LogSolarisEditor, Warning, "ExecProcess returns %d for Lore.vsix install", ReturnCode);
 				UE_LOGF(LogSolarisEditor, Warning, "  StdOut: %ls", *StdOut);
 				UE_LOGF(LogSolarisEditor, Warning, "  StdErr: %ls", *StdErr);
 			}
