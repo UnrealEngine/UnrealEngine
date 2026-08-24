@@ -202,6 +202,15 @@ PARTY_API const TCHAR* LexToString(ESocialPartyInviteFailureReason Type);
 // Gives a smidge more meaning to the intended use for the string. These should just be UniqueId's (and are), but not reliably allocated as shared ptrs, so they cannot be replicated via FUniqueNetIdRepl.
 using FSessionId = FString;
 
+struct FPartyPlatformSessionCreateInfo
+{
+	bool bShouldAdvertise = false;
+	bool bAllowJoinViaPresence = false;
+	bool bUsesPresence = false;
+	int32 NumPublicConnections = 0;
+	int32 NumPrivateConnections = 0;
+};
+
 USTRUCT()
 struct FPartyPlatformSessionInfo
 {

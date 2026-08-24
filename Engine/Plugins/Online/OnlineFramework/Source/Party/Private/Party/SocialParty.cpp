@@ -2024,6 +2024,11 @@ void USocialParty::JoinSessionCompleteAnalytics(const FSessionId& SessionId, con
 	// Work is to be done in the override
 }
 
+void USocialParty::ReportPlatformSessionCreateHealth(bool bWasSuccessful, bool bWillRetry, double DurationSeconds, const FPartyPlatformSessionCreateInfo& CreateInfo)
+{
+	// Work is to be done in the override
+}
+
 void USocialParty::RequestJoinInProgress(const UPartyMember& TargetMember, const FOnRequestJoinInProgressComplete& CompletionDelegate)
 {
 	// Refuse immediately if the target is one of the requesting local players -- joining yourself is not meaningful.

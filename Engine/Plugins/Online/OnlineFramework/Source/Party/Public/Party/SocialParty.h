@@ -267,6 +267,9 @@ public:
 
 	UE_API bool IsInitialized() const;
 
+	
+	UE_API virtual void ReportPlatformSessionCreateHealth(bool bWasSuccessful, bool bWillRetry, double DurationSeconds, const FPartyPlatformSessionCreateInfo& CreateInfo);
+
 protected:
 	UE_API void InitializeParty(const TSharedRef<const FOnlineParty>& InOssParty);
 	UE_API void TryFinishInitialization();

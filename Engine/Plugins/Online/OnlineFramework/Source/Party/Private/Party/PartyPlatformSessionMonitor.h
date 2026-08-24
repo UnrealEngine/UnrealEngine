@@ -135,6 +135,9 @@ private:
 	/** Did we miss a session update while we were creating? */
 	bool bMissedSessionUpdateDuringCreate = false;
 
+	FPartyPlatformSessionCreateInfo PendingCreateInfo;
+	double PendingCreateStartTime = 0.0;
+
 	static const FName Step_FindSession;
 	static const FName Step_JoinSession;
 	static const FName Step_CreateSession;

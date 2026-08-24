@@ -561,6 +561,13 @@ void FPartyPlatformSessionMonitor::CreateSession(const FUniqueNetIdRepl& LocalUs
 	if (ensure(LocalUserPlatformId.IsValid()) && ensure(ConfigurePlatformSessionSettings(SessionSettings)))
 	{
 		SessionInitTracker.BeginStep(Step_CreateSession);
+
+		PendingCreateInfo.bShouldAdvertise = SessionSettings.bShouldAdvertise;
+		PendingCreateInfo.bAllowJoinViaPresence = SessionSettings.bAllowJoinViaPresence;
+		PendingCreateInfo.bUsesPresence = SessionSettings.bUsesPresence;
+		PendingCreateInfo.NumPublicConnections = SessionSettings.NumPublicConnections;
+		PendingCreateInfo.NumPrivateConnections = SessionSettings.NumPrivateConnections;
+		PendingCreateStartTime = FPlatformTime::Seconds();
 		
 		const IOnlineSessionPtr& SessionInterface = SessionManager->GetSessionInterface();
 		SessionInterface->AddOnCreateSessionCompleteDelegate_Handle(FOnCreateSessionCompleteDelegate::CreateSP(this, &FPartyPlatformSessionMonitor::HandleCreateSessionComplete));
@@ -982,6 +989,16 @@ void FPartyPlatformSessionMonitor::HandleCreateSessionComplete(FName SessionName
 
 	const IOnlineSessionPtr& SessionInterface = SessionManager->GetSessionInterface();
 	SessionInterface->ClearOnCreateSessionCompleteDelegates(this);
+
+	if (SessionName == NAME_PartySession && MonitoredParty.IsValid())
+	{
+		const bool bWillRetry = !bWasSuccessful
+			&& ShutdownState != EMonitorShutdownState::Requested
+			&& AllowCreateSessionFailure == 0
+			&& !RetryTickerHandle.IsValid();
+		const double DurationSeconds = PendingCreateStartTime > 0.0 ? FMath::Max(0.0, FPlatformTime::Seconds() - PendingCreateStartTime) : 0.0;
+		MonitoredParty->ReportPlatformSessionCreateHealth(bWasSuccessful, bWillRetry, DurationSeconds, PendingCreateInfo);
+	}
 
 	if (bWasSuccessful)
 	{
