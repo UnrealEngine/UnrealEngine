@@ -2,12 +2,14 @@
 
 #include "MeshPartitionPreviewVisualizers.h"
 
+#include "Algo/AnyOf.h"
 #include "Components/PrimitiveComponent.h"
 #include "Editor.h"
 #include "EditorModeManager.h"
 #include "EditorViewportClient.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/IConsoleManager.h"
 #include "LevelEditor.h"
 #include "LevelEditorContextMenu.h"
 #include "MeshPartition.h"
@@ -24,6 +26,11 @@
 
 namespace UE::MeshPartition
 {
+static TAutoConsoleVariable<bool> CVarPreviewForwardSelectionToBaseSections(TEXT("MegaMesh.Preview.ForwardSelectionToBaseSections"),
+	false,
+	TEXT("If enabled, clicking a Mesh Partition preview section in the viewport forwards the selection to the closest base section actor. ")
+	TEXT("Disabled by default, in which case those clicks fall through to regular editor selection handling. "));
+
 namespace MegaMeshPreviewVisualizersLocals
 {
 	void PerformSelection(UTypedElementSelectionSet& SelectionSet, const TArray<AActor*>& Actors,
@@ -240,9 +247,20 @@ namespace MegaMeshPreviewVisualizersLocals
 		
 		FToolMenuSection& BaseSectionMenuSection = Menu->AddSection(NAME_None, BaseSectionName);
 
+		// Only list the base sections whose bounds contain the clicked location, the same way we filter the modifiers above.
 		for (const TWeakObjectPtr<MeshPartition::UModifierComponent>& BaseMesh : BaseMeshes)
 		{
 			if (!BaseMesh.IsValid())
+			{
+				continue;
+			}
+
+			const bool bContainsHit = Algo::AnyOf(BaseMesh->ComputeBounds(), [&HitLocation](const FBox& Box)
+			{
+				return Box.IsInside(HitLocation);
+			});
+
+			if (!bContainsHit)
 			{
 				continue;
 			}
@@ -375,6 +393,13 @@ namespace MegaMeshPreviewVisualizersLocals
 				PreviewSectionComponent,
 				*ElementSelectionSet, 
 				*MeshPartition, BaseMeshes, HitLocation, bAddModifier, bToggleModifier);
+		}
+
+		if (!CVarPreviewForwardSelectionToBaseSections.GetValueOnGameThread())
+		{
+			// Forwarding of the preview section hit proxy selection to the base sections is disabled:
+			//  let the regular editor click/selection handling deal with this click.
+			return false;
 		}
 
 		// See what base section is closest to the hit location. Currently we just pick the base section
