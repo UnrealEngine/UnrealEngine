@@ -14,6 +14,7 @@
 #include "ISourceControlProvider.h"
 #include "ISourceControlModule.h"
 #include "Engine/Blueprint.h"
+#include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/StaticMesh.h"
 #include "UnrealClient.h"
 #include "Engine/TextureCube.h"
@@ -175,33 +176,37 @@ FThumbnailRenderingInfo* UThumbnailManager::GetRenderingInfo(UObject* Object)
 			// This is an asset with a thumbnail renderer, but it can't visualized (i.e it is something like a blueprint that doesn't contain any visible primitive components)
 			RenderInfo = nullptr;
 		}
+		else if (RenderInfo == &NotSupported)
+		{
+			// Normalize the NotSupported return since callers don't differentiate behavior based on an existing RenderInfoMap NotSupported hit and a fresh cache miss
+			RenderInfo = nullptr;
+		}
 
 		return RenderInfo;
 	};
 
 	FThumbnailRenderingInfo* RenderInfo = FindThumbnailRendererForClass(Object, Object->GetClass());
 
-	// For blueprints that the UBlueprint subclass renderer didn't want to deal with, ask the class itself
+	// For blueprints and BPCGs that the UBlueprint subclass renderer didn't want to deal with, ask the class itself
 	if (RenderInfo == nullptr)
 	{
-		if (UBlueprint* Blueprint = Cast<UBlueprint>(Object))
+		if (UBlueprintGeneratedClass* BPGC = Cast<UBlueprintGeneratedClass>(Object))
+		{
+			RenderInfo = FindThumbnailRendererForClass(BPGC, BPGC);
+		}
+		else if (UBlueprint* Blueprint = Cast<UBlueprint>(Object))
 		{
 			if (Blueprint->GeneratedClass != nullptr)
 			{
 				UObject* ClassCDO = Blueprint->GeneratedClass->GetDefaultObject(false);
 				RenderInfo = FindThumbnailRendererForClass(ClassCDO, Blueprint->GeneratedClass);
-				if (RenderInfo != nullptr)
-				{
-					RenderInfo->bUseClassDefaultObject = true;
-				}
 			}
 		}
-	}
 
-	// Check to see if this object is the "not supported" type or not
-	if (RenderInfo == &NotSupported)
-	{
-		RenderInfo = nullptr;
+		if (RenderInfo != nullptr)
+		{
+			RenderInfo->bUseClassDefaultObject = true;
+		}
 	}
 	
 	return RenderInfo;
