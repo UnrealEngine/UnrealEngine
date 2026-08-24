@@ -489,6 +489,21 @@ public:
 		return (MaterialBitFlags & NANITE_MATERIAL_PIXEL_PROGRAMMABLE_FLAGS);
 	}
 
+	static bool IsAlwaysVertexProgrammable(const FMaterialShaderParameters& MaterialParameters)
+	{
+		// First person interpolation is always applied.
+		// Note WPO and displacement support being gated at runtime for distance fade out, so they can't be assumed to always be on.
+		if (MaterialParameters.bHasFirstPersonInterpolation)
+		{
+			return true;
+		}
+
+		// A material with programmable vertex UVs is vertex programmable whenever it is pixel programmable.
+		const bool bUsesVertexInterpolator = MaterialParameters.bLayoutParamsFromCompOutput && MaterialParameters.bHasVertexInterpolator;
+		const bool bHasProgrammableVertexUVs = bUsesVertexInterpolator || MaterialParameters.NumCustomizedUVs > 0;
+		return bHasProgrammableVertexUVs && IsPixelProgrammable(MaterialParameters);
+	}
+
 	static bool ShouldCompileProgrammablePermutation(
 		const FMaterialShaderParameters& MaterialParameters,
 		bool bPermutationVertexProgrammable,
@@ -498,6 +513,12 @@ public:
 		if (MaterialParameters.bIsDefaultMaterial)
 		{
 			return true;
+		}
+
+		// Skip the non vertex programmable variant when the runtime can never select it.
+		if (!bPermutationVertexProgrammable && IsAlwaysVertexProgrammable(MaterialParameters))
+		{
+			return false;
 		}
 
 		// Custom materials should compile only the specific combination that is actually used

@@ -6264,6 +6264,8 @@ void FMaterialShaderParameters::InitializeShaderLayoutParamsFromMaterial(const F
 	const bool bVFTypeSupportsNullPixelShader = !InMaterial->IsUsedWithInstancedStaticMeshes();
 	bWritesEveryPixel = InMaterial->WritesEveryPixel(/*bShadowPass*/false, bVFTypeSupportsNullPixelShader, false);
 	bWritesEveryPixelShadowPass = InMaterial->WritesEveryPixel(/*bShadowPass*/true, bVFTypeSupportsNullPixelShader, false);
+
+	bLayoutParamsFromCompOutput = false;
 }
 
 void FMaterialShaderParameters::InitializeShaderLayoutParamsFromCompOutput(const FMaterial* InMaterial, const FMaterialCompilationOutput& InCompilationOutput)
@@ -6285,6 +6287,8 @@ void FMaterialShaderParameters::InitializeShaderLayoutParamsFromCompOutput(const
 
 	bWritesEveryPixel = InMaterial->WritesEveryPixel(/*bShadowPass*/false, bVFTypeSupportsNullPixelShader, bOpacityMaskIsOpaque);
 	bWritesEveryPixelShadowPass = InMaterial->WritesEveryPixel(/*bShadowPass*/true, bVFTypeSupportsNullPixelShader, bOpacityMaskIsOpaque);
+
+	bLayoutParamsFromCompOutput = true;
 }
 
 FCompilationShaderParameters::FCompilationShaderParameters(const FMaterial* InMaterial, const FMaterialCompilationOutput& InCompilationOutput)

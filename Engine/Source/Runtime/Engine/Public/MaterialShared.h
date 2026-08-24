@@ -1243,6 +1243,7 @@ struct FMaterialShaderParametersBase
 			uint16 bIsUsedWithInstancedSkinnedMesh : 1;
 			uint16 bIsUsedWithNaniteAssemblies : 1;
 			uint16 bIsUsedWithGridSampleGrass : 1;
+			uint16 bLayoutParamsFromCompOutput : 1;
 		};
 	};
 	EBlendMode BlendMode;
