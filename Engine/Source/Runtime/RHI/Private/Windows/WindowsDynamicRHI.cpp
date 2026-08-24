@@ -127,16 +127,9 @@ static TAutoConsoleVariable<bool> CVarIgnorePerformanceModeCheck(
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<bool> CVarForcePreferredRHISupport(
-	TEXT("r.ForcePreferredRHISupport"),
-	false,
-	TEXT("Whether to force PreferredRHI support even if disabled in config"),
-	ECVF_ReadOnly
-);
-
 static bool IsPreferredRHIAllowed()
 {
-	bool bAllowPreferredRHI = GIsEditor || CVarForcePreferredRHISupport.GetValueOnGameThread();
+	bool bAllowPreferredRHI = GIsEditor;
 	if (!bAllowPreferredRHI)
 	{
 		bAllowPreferredRHI = true;
