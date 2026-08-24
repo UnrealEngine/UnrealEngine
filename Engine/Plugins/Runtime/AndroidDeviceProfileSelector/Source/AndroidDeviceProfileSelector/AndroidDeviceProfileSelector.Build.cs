@@ -38,8 +38,15 @@ public class AndroidDeviceProfileSelector : ModuleRules
 		{
 			if (!Target.GlobalDefinitions.Contains("WITH_ANDROID_DEVICE_DETECTION=0"))
 			{
-				PrivateDefinitions.Add("WITH_ANDROID_DEVICE_DETECTION=1");
-				PrivateDependencyModuleNames.Add("AndroidDeviceDetection");
+				if (IsPlatformAvailable(UnrealTargetPlatform.Android, bIgnoreSDKCheck: true))
+				{
+					PrivateDefinitions.Add("WITH_ANDROID_DEVICE_DETECTION=1");
+					PrivateDependencyModuleNames.Add("AndroidDeviceDetection");
+				}
+				else
+				{
+					PrivateDefinitions.Add("WITH_ANDROID_DEVICE_DETECTION=0");
+				}
 			}
 
 			PrivateDependencyModuleNames.Add("PIEPreviewDeviceSpecification");
