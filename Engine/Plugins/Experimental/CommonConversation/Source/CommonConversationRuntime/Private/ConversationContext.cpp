@@ -54,6 +54,16 @@ FConversationContext FConversationContext::CreateReturnScopeContext(const FConve
 	return Context;
 }
 
+#if USE_CONVERSATION_DEBUGGER
+FConversationContext FConversationContext::CreateDebugTraversalContext(const FConversationNodeHandle& TraversedNode) const
+{
+	FConversationContext Context = *this;
+	Context.DebugTraversedNodes.Add(TraversedNode);
+
+	return Context;
+}
+#endif
+
 UWorld* FConversationContext::GetWorld() const
 {
 	if (IsServerContext())

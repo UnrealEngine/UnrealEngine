@@ -46,12 +46,24 @@ void UConversationLinkNode::GatherChoices(FConversationBranchPointBuilder& Branc
 		}
 	}
 
-	TArray<FGuid> PotentialStartingPoints = Context.GetConversationRegistry().GetOutputLinkGUIDs(RemoteEntryTag);
-	
-	if (PotentialStartingPoints.Num() > 0)
+	const TArray<FConversationEntryPointExpansion> EntryPointExpansions = Context.GetConversationRegistry().GetEntryPointExpansions(RemoteEntryTag);
+
+	for (const FConversationEntryPointExpansion& Expansion : EntryPointExpansions)
 	{
-		TArray<FGuid> LegalStartingPoints = Context.GetActiveConversation()->DetermineBranches(PotentialStartingPoints, EConversationRequirementResult::FailedButVisible);
+		if (Expansion.DestinationGUIDs.Num() == 0)
+		{
+			continue;
+		}
+
+		TArray<FGuid> LegalStartingPoints = Context.GetActiveConversation()->DetermineBranches(Expansion.DestinationGUIDs, EConversationRequirementResult::FailedButVisible);
+
 		FConversationContext ReturnScopeContext = Context.CreateReturnScopeContext(GetNodeGuid());
+
+#if USE_CONVERSATION_DEBUGGER
+		ReturnScopeContext = ReturnScopeContext.CreateDebugTraversalContext(GetNodeGuid());
+		ReturnScopeContext = ReturnScopeContext.CreateDebugTraversalContext(Expansion.EntryPointGUID);
+#endif
+
 		UConversationTaskNode::GenerateChoicesForDestinations(BranchBuilder, ReturnScopeContext, LegalStartingPoints);
 	}
 #endif

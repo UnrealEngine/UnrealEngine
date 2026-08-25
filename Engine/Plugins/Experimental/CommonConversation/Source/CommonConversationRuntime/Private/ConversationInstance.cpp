@@ -135,7 +135,18 @@ void UConversationInstance::ServerStartConversation(const FGameplayTag& EntryPoi
 			
 			FConversationBranchPoint StartingPoint;
 			StartingPoint.ClientChoice.ChoiceReference = FConversationChoiceReference(LegalStartingPoints[StartingIndex]);
-			
+
+#if USE_CONVERSATION_DEBUGGER
+			for (const FConversationEntryPointExpansion& Expansion : ConversationRegistry->GetEntryPointExpansions(Graph, EntryPoint, EntryPointIdentifier))
+			{
+				if (Expansion.DestinationGUIDs.Contains(LegalStartingPoints[StartingIndex]))
+				{
+					StartingPoint.DebugTraversedNodes.Add(FConversationNodeHandle(Expansion.EntryPointGUID));
+					break;
+				}
+			}
+#endif
+
 			StartingBranchPoint = StartingPoint;
 			CurrentBranchPoint = StartingPoint;
 			
@@ -716,9 +727,9 @@ void UConversationInstance::RecordVisitedNode()
 		return;
 	}
 	
-	for (const FConversationNodeHandle& ScopeHandle : CurrentBranchPoint.ReturnScopeStack)
+	for (const FConversationNodeHandle& TraversedHandle : CurrentBranchPoint.DebugTraversedNodes)
 	{
-		VisitedNodeGuids.Add(ScopeHandle.NodeGUID);
+		VisitedNodeGuids.Add(TraversedHandle.NodeGUID);
 	}
 
 	const FGuid NodeGuid = GetCurrentNodeHandle().NodeGUID;

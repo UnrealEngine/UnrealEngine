@@ -173,6 +173,10 @@ public:
 	UE_API FConversationContext CreateChildContext(const UConversationTaskNode* NewTaskBeingConsidered) const;
 	UE_API FConversationContext CreateReturnScopeContext(const FConversationNodeHandle& NewReturnScope) const;
 
+#if USE_CONVERSATION_DEBUGGER
+	UE_API FConversationContext CreateDebugTraversalContext(const FConversationNodeHandle& TraversedNode) const;
+#endif
+
 	UE_API UWorld* GetWorld() const;
 
 	UE_API FConversationNodeHandle GetCurrentNodeHandle() const;
@@ -185,6 +189,10 @@ public:
 	const UConversationTaskNode* GetTaskBeingConsidered() const { return TaskBeingConsidered; }
 
 	const TArray<FConversationNodeHandle>& GetReturnScopeStack() const { return ReturnScopeStack; }
+
+#if USE_CONVERSATION_DEBUGGER
+	const TArray<FConversationNodeHandle>& GetDebugTraversedNodes() const { return DebugTraversedNodes; }
+#endif
 
 	UE_API const FConversationParticipantEntry* GetParticipant(const FGameplayTag& ParticipantTag) const;
 
@@ -228,6 +236,10 @@ private:
 
 	UPROPERTY()
 	TArray<FConversationNodeHandle> ReturnScopeStack;
+
+#if USE_CONVERSATION_DEBUGGER
+	TArray<FConversationNodeHandle> DebugTraversedNodes;
+#endif
 
 	UPROPERTY()
 	bool bServer_PRIVATE = false;

@@ -111,7 +111,7 @@ public:
 #if USE_CONVERSATION_DEBUGGER
 	const TSet<FGuid>& GetVisitedNodeGuids() const { return VisitedNodeGuids; }
 
-	const TArray<FConversationNodeHandle>& GetCurrentReturnScopeStack() const { return CurrentBranchPoint.ReturnScopeStack; }
+	const TArray<FConversationNodeHandle>& GetCurrentDebugTraversedNodes() const { return CurrentBranchPoint.DebugTraversedNodes; }
 
 	const TMap<TWeakObjectPtr<const UConversationNode>, EConversationRequirementResult>& GetRequirementResults() const { return RequirementResults; }
 

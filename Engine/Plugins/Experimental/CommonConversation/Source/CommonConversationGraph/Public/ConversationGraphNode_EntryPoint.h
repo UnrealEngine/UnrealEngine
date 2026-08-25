@@ -15,6 +15,8 @@ class UConversationGraphNode_EntryPoint : public UConversationGraphNode
 
 	UE_API virtual void AllocateDefaultPins() override;
 	UE_API virtual FName GetNameIcon() const override;
+
+	virtual bool CanPlaceBreakpoints() const override { return true; }
 };
 
 #undef UE_API

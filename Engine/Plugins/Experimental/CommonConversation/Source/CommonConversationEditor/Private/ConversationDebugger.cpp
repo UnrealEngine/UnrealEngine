@@ -181,9 +181,9 @@ void FConversationDebugger::OnConversationProcessingNode(UConversationInstance* 
 				}
 			};
 
-		for (const FConversationNodeHandle& ScopeHandle : ConversationInstance->GetCurrentReturnScopeStack())
+		for (const FConversationNodeHandle& TraversedHandle : ConversationInstance->GetCurrentDebugTraversedNodes())
 		{
-			CheckNodeBreakpointed(ScopeHandle.NodeGUID);
+			CheckNodeBreakpointed(TraversedHandle.NodeGUID);
 		}
 		CheckNodeBreakpointed(ConversationInstance->GetCurrentNodeHandle().NodeGUID);
 	}

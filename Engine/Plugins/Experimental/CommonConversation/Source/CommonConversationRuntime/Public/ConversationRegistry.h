@@ -64,6 +64,13 @@ private:
 };
 
 
+struct FConversationEntryPointExpansion
+{
+	FGuid EntryPointGUID;
+	TArray<FGuid> DestinationGUIDs;
+};
+
+
 DECLARE_MULTICAST_DELEGATE(FAvailableConversationsChangedEvent);
 
 /**
@@ -93,6 +100,9 @@ public:
 	UE_API TArray<FGuid> GetOutputLinkGUIDs(const TArray<FGuid>& SourceGUIDs) const;
 	UE_API TArray<FGuid> GetOutputLinkGUIDs(const UConversationDatabase* Graph, const FGameplayTag& EntryPoint, const FString& EntryIdentifier) const;
 	UE_API TArray<FGuid> GetOutputLinkGUIDs(const UConversationDatabase* Graph, const FGuid& SourceGUID) const;
+
+	UE_API TArray<FConversationEntryPointExpansion> GetEntryPointExpansions(const FGameplayTag& EntryPoint) const;
+	UE_API TArray<FConversationEntryPointExpansion> GetEntryPointExpansions(const UConversationDatabase* Graph, const FGameplayTag& EntryPoint, const FString& EntryIdentifier) const;
 
 	UE_API TSharedPtr<FConversationsHandle> LoadConversationsFor(const FGameplayTag& ConversationEntryTag) const;
 	UE_API TSharedPtr<FConversationsHandle> LoadConversationsFor(const TArray<FGameplayTag>& ConversationEntryTags) const;

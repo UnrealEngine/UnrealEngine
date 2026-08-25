@@ -398,6 +398,10 @@ public:
 	UPROPERTY()
 	TArray<FConversationNodeHandle> ReturnScopeStack;
 
+#if USE_CONVERSATION_DEBUGGER
+	TArray<FConversationNodeHandle> DebugTraversedNodes;
+#endif
+
 	UPROPERTY()
 	FClientConversationOptionEntry ClientChoice;
 };

@@ -186,7 +186,11 @@ void FConversationBranchPointBuilder::AddChoice(const FConversationContext& InCo
 		BranchPoint.ClientChoice.ChoiceReference.NodeReference = InContext.GetTaskBeingConsidered()->GetNodeGuid();
 	}
 	BranchPoint.ReturnScopeStack = InContext.GetReturnScopeStack();
-	
+
+#if USE_CONVERSATION_DEBUGGER
+	BranchPoint.DebugTraversedNodes = InContext.GetDebugTraversedNodes();
+#endif
+
 	BranchPoints.Add(MoveTemp(BranchPoint));
 }
 

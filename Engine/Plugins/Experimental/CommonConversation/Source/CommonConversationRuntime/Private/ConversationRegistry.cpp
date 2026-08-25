@@ -311,6 +311,42 @@ TArray<FGuid> UConversationRegistry::GetOutputLinkGUIDs(const UConversationDatab
 	return Result;
 }
 
+TArray<FConversationEntryPointExpansion> UConversationRegistry::GetEntryPointExpansions(const FGameplayTag& EntryPoint) const
+{
+	TArray<FConversationEntryPointExpansion> Result;
+
+	for (const FGuid& EntryPointGUID : GetEntryPointGUIDs(EntryPoint))
+	{
+		Result.Add({ EntryPointGUID, GetOutputLinkGUIDs(EntryPointGUID) });
+	}
+
+	return Result;
+}
+
+TArray<FConversationEntryPointExpansion> UConversationRegistry::GetEntryPointExpansions(const UConversationDatabase* Graph, const FGameplayTag& EntryPoint, const FString& EntryIdentifier) const
+{
+	if (Graph == nullptr)
+	{
+		return GetEntryPointExpansions(EntryPoint);
+	}
+
+	TArray<FConversationEntryPointExpansion> Result;
+
+	for (const FConversationEntryList& Tag : Graph->EntryTags)
+	{
+		if (Tag.EntryTag == EntryPoint && Tag.EntryIdentifier == EntryIdentifier)
+		{
+			for (const FGuid& EntryPointGUID : Tag.DestinationList)
+			{
+				Result.Add({ EntryPointGUID, GetOutputLinkGUIDs(Graph, EntryPointGUID) });
+			}
+			break;
+		}
+	}
+
+	return Result;
+}
+
 TArray<FGuid> UConversationRegistry::GetOutputLinkGUIDs(const UConversationDatabase* Graph, const FGuid& SourceGUID) const
 {
 	if (Graph == nullptr)
