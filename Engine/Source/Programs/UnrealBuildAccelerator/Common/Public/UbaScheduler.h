@@ -380,13 +380,17 @@ namespace uba
 // remote - Decides if this process can execute remotely. Optional. Defaults to true
 // detour - Decides if this process can be detoured. Optional. Defaults to true.
 // dep - Dependencies. An array of indices to other processes
+// knowninputsfile - At the top level, a file containing absolute input paths every helper should prefetch.
+//                   On a process, a file containing that process's known input paths. One path per line. Optional.
 
+knowninputsfile: E:\dev\fn\Engine\Intermediate\Build\CommonKnownInputs.txt
 processes:
   - id: 0
     app: C:\Program Files\Microsoft Visual Studio\2022\Professional\VC\Tools\MSVC\14.38.33130\bin\Hostx64\x64\cl.exe
     arg: @"..\Intermediate\Build\Win64\x64\UnrealPak\Development\Core\SharedPCH.Core.Cpp20.h.obj.rsp"
     dir: E:\dev\fn\Engine\Source
     desc: SharedPCH.Core.Cpp20.cpp
+    knowninputsfile: E:\dev\fn\Engine\Intermediate\Build\KnownInputs.txt
     weight: 1.25
     remote: false
 

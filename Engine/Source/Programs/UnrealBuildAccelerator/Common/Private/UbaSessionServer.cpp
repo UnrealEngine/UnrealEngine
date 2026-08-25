@@ -140,7 +140,6 @@ namespace uba
 
 		ProcessHandle m_racingProcess;
 
-		struct KnownInput { StringKey file; CasKey key; u32 mappingAlignment = 0; bool allowProxy = true; };
 		KnownInput* m_knownInputs = nullptr;
 		u32 m_knownInputsCount = 0;
 		Event m_knownInputsDone;
@@ -339,6 +338,10 @@ namespace uba
 
 	SessionServer::~SessionServer()
 	{
+		if (m_commonKnownInputsDone.IsCreated())
+			if (!m_commonKnownInputsDone.IsSet(50*1000))
+				m_logger.Error(TC("Timed out waiting for common known inputs to finish"));
+
 		if (m_ownsTrace)
 			m_trace.StopThread();
 
@@ -477,6 +480,75 @@ namespace uba
 		return racingProcess;
 	}
 
+	void SessionServer::SetCommonKnownInputs(Vector<TString>&& knownInputs)
+	{
+		SCOPED_FUTEX(m_commonKnownInputsLock, lock);
+		if (m_commonKnownInputsStarted)
+		{
+			UBA_ASSERT(false);
+			return;
+		}
+		m_commonKnownInputs = std::move(knownInputs);
+	}
+
+	void SessionServer::StartCommonKnownInputs()
+	{
+		SCOPED_FUTEX(m_commonKnownInputsLock, lock);
+		if (m_commonKnownInputsStarted || m_commonKnownInputs.empty())
+			return;
+		m_commonKnownInputsStarted = true;
+		m_commonKnownInputsDone.Create(EventResetType_Manual);
+		u32 inputCount = u32(m_commonKnownInputs.size());
+		m_commonKnownInputEntries.reserve(inputCount);
+		m_commonKnownInputsLeft = inputCount;
+		lock.Leave();
+
+		for (u32 index = 0; index != inputCount; ++index)
+			m_server.AddWork([this, index](const WorkContext&)
+			{
+				auto doneGuard = MakeGuard([this]()
+					{
+						if (m_commonKnownInputsLeft.fetch_sub(1) == 1)
+							m_commonKnownInputsDone.Set();
+					});
+
+				const TString& fileName = m_commonKnownInputs[index];
+				if (!IsAbsolutePath(fileName.c_str()))
+				{
+					m_logger.Warning(TC("Common known input must be an absolute path: %s"), fileName.c_str());
+					return;
+				}
+
+				StringKey fileNameKey = CaseInsensitiveFs ? ToStringKeyLower(fileName) : ToStringKey(fileName);
+				CasKey casKey;
+				if (!StoreCasFile(casKey, fileNameKey, fileName.c_str()) || casKey == CasKeyZero)
+					return;
+
+				KnownInput entry;
+				entry.file = fileNameKey;
+				entry.key = casKey;
+				entry.mappingAlignment = GetMemoryMapAlignment(fileName, true);
+				entry.allowProxy = true;
+
+				if (m_nameToHashInitialized)
+				{
+					SCOPED_FUTEX(m_nameToHashLookupLock, nameLock);
+					CasKey& lookupCasKey = m_nameToHashLookup[fileNameKey];
+					if (lookupCasKey != casKey)
+					{
+						lookupCasKey = casKey;
+						BinaryWriter writer(m_nameToHashTableMem.memory, m_nameToHashTableMem.writtenSize, NameToHashMemSize);
+						m_nameToHashTableMem.AllocateNoLock(sizeof(StringKey) + sizeof(CasKey), 1, TC("NameToHashTable"));
+						writer.WriteStringKey(fileNameKey);
+						writer.WriteCasKey(casKey);
+					}
+				}
+
+				SCOPED_WRITE_LOCK(m_commonKnownInputEntriesLock, entriesLock);
+				m_commonKnownInputEntries.push_back(entry);
+			}, 1, TC("CommonKnownInputs"), ColorWork, WorkPriority_Normal);
+	}
+
 	ProcessHandle SessionServer::RunProcessRemote(const ProcessStartInfo& startInfo, float weight, const void* knownInputs, u32 knownInputsCount, bool canCrossArchitecture, bool canCrossPlatform, CrossCapabilities crossCapabilities)
 	{
 		//TrackWorkScope tws(m_trace, AsView(TC("RunProcessRemote")), ColorWork);
@@ -535,7 +607,7 @@ namespace uba
 			m_server.AddWork([this, h, knownInputsCopy, knownInputsCount, rules](const WorkContext& context)
 				{
 					auto remoteProcess = (RemoteProcess*)h.m_process;
-					auto keys = remoteProcess->m_knownInputs = new RemoteProcess::KnownInput[knownInputsCount];
+					auto keys = remoteProcess->m_knownInputs = new KnownInput[knownInputsCount];
 
 					struct Container
 					{
@@ -1296,6 +1368,7 @@ namespace uba
 
 		if (!InitializeNameToHashTable())
 			return false;
+		StartCommonKnownInputs();
 
 		writer.WriteCasKey(m_detoursBinaryKey[clientOsIndex][0]);
 		if (isClientArm)
@@ -2025,20 +2098,54 @@ namespace uba
 	{
 		u32 sessionId = reader.ReadU32();
 		u32 sessionIndex = sessionId - 1;
+		u32 weight32 = reader.ReadU32();
+		float availableWeight = *(float*)&weight32;
 
 		SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, sessionsLock);
 		if (sessionIndex >= m_clientSessions.size())
 			return m_logger.Error(TC("Got ProcessAvailable message from connection using bad sessionid (%u/%llu)"), sessionIndex, m_clientSessions.size());
 		ClientSession& session = *m_clientSessions[sessionIndex];
+		sessionsLock.Leave();
+
+		u16* commonKnownInputCountPtr = (u16*)writer.AllocWrite(sizeof(u16));
+		u16 commonKnownInputCount = 0;
+		{
+			SCOPED_READ_LOCK(m_commonKnownInputEntriesLock, entriesLock);
+			while (session.commonKnownInputIndex != m_commonKnownInputEntries.size())
+			{
+				const KnownInput& entry = m_commonKnownInputEntries[session.commonKnownInputIndex++];
+				if (!session.sentKeys.insert(entry.key).second)
+					continue;
+
+				writer.WriteStringKey(entry.file);
+				writer.WriteCasKey(entry.key);
+				writer.WriteU32(entry.mappingAlignment);
+				writer.WriteBool(entry.allowProxy);
+				++commonKnownInputCount;
+
+				if (writer.GetCapacityLeft() < 5000 || commonKnownInputCount == u16(~0))
+				{
+					*commonKnownInputCountPtr = commonKnownInputCount;
+					return true;
+				}
+			}
+
+			bool commonKnownInputsBuilding = m_commonKnownInputsDone.IsCreated() && !m_commonKnownInputsDone.IsSet(0);
+			if (commonKnownInputsBuilding)
+			{
+				*commonKnownInputCountPtr = commonKnownInputCount;
+				return true;
+			}
+		}
+		*commonKnownInputCountPtr = commonKnownInputCount;
+
+		sessionsLock.Enter();
 		auto processesLostRace = std::move(session.processesLostRace);
 		sessionsLock.Leave();
 
 		ProcessorArchitecture clientArch = session.isArm ? ProcessorArchitecture::Arm64 : ProcessorArchitecture::X64;
 		bool isClientCrossPlatform = HostOperatingSystem != session.os;
 		bool isClientCrossArchitecture = IsHostArm != session.isArm;
-
-		u32 weight32 = reader.ReadU32();
-		float availableWeight = *(float*)&weight32;
 
 		writer.Write7BitEncoded(processesLostRace.size());
 		for (auto& lostProcess : processesLostRace)
@@ -2140,7 +2247,6 @@ namespace uba
 				#endif
 			}
 
-			ProcessAdded(*process, sessionId);
 			writer.WriteU32(process->m_processId);
 			startInfo.Write(writer, applicationOverride);
 
@@ -2158,6 +2264,8 @@ namespace uba
 			}
 			else
 				writer.Write7BitEncoded(0);
+
+			ProcessAdded(*process, sessionId);
 
 			if (process->m_knownInputsDone.IsCreated())
 				processesWithKnownInputsToSend.push_back(process);
@@ -2217,7 +2325,7 @@ namespace uba
 
 
 		// Collect known inputs
-		Vector<RemoteProcess::KnownInput*> knownInputsToSend;
+		Vector<KnownInput*> knownInputsToSend;
 		for (auto process : processesWithKnownInputsToSend)
 			if (process->m_knownInputsDone.IsSet(50*1000))
 				for (auto kiIt = process->m_knownInputs, kiEnd = kiIt + process->m_knownInputsCount; kiIt!=kiEnd; ++kiIt)
@@ -2225,17 +2333,17 @@ namespace uba
 						knownInputsToSend.push_back(kiIt);
 
 		// Send caskeys of known inputs so client can start retrieving them straight away
-		u32 kiCapacity = u32(writer.GetCapacityLeft() - sizeof(u32)) / sizeof(RemoteProcess::KnownInput);
+		u32 kiCapacity = u32(writer.GetCapacityLeft() - sizeof(u32)) / sizeof(KnownInput);
 		u32 toSendCount = Min(kiCapacity, u32(knownInputsToSend.size()));
 		writer.WriteU32(toSendCount);
-		for (auto kv : knownInputsToSend)
+		for (auto entry : knownInputsToSend)
 		{
 			if (!toSendCount--)
 				break;
-			writer.WriteStringKey(kv->file);
-			writer.WriteCasKey(kv->key);
-			writer.WriteU32(kv->mappingAlignment);
-			writer.WriteBool(kv->allowProxy);
+			writer.WriteStringKey(entry->file);
+			writer.WriteCasKey(entry->key);
+			writer.WriteU32(entry->mappingAlignment);
+			writer.WriteBool(entry->allowProxy);
 		}
 		return true;
 	}

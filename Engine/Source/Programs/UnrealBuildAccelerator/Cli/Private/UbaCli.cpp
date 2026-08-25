@@ -1849,22 +1849,18 @@ namespace uba
 			info.forceRemote = isRemote;
 			info.forceNative = commandType == CommandType_Native;
 			info.maxLocalProcessors = maxProcessCount;
-			info.maxRacingPercent = 50u;
-			//info.memWatchdog = true;
+			info.maxRacingPercent = 90u;
+			info.memWatchdog = useScheduler;
 			//info.memTracingLevel = 1;
 			info.cacheClients = cacheClients;
 			info.cacheClientCount = cacheClient ? 1 : 0;
 			info.writeToCache = populateCache;
-			info.writeTrackedInputs = true;
+			//info.writeTrackedInputs = true;
 			StructuredLogWriter* structuredLog = nullptr;
 			auto structuredLogGuard = MakeGuard([&]() { delete structuredLog; });
 			Scheduler scheduler(info);
 
 			//agentCount = 2;
-
-			if (!createCoordinator(&scheduler))
-				return false;
-			auto coordinatorGuard = MakeGuard([&]() { destroyCoordinator(); });
 
 			if (StringView(app).EndsWith(TCV(".yaml")))
 			{
@@ -1885,6 +1881,12 @@ namespace uba
 				pinfo.rootsHandle = rootsHandle;
 				scheduler.EnqueueProcess({pinfo});
 			}
+
+			// Parse and enqueue the YAML before requesting helpers so global known inputs
+			// are registered before the first helper connects.
+			if (!createCoordinator(&scheduler))
+				return false;
+			auto coordinatorGuard = MakeGuard([&]() { destroyCoordinator(); });
 
 			u32 queued, activeLocal, activeRemote, outFinished;
 			scheduler.GetStats(queued, activeLocal, activeRemote, outFinished);

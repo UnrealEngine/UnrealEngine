@@ -582,6 +582,36 @@ namespace uba
 		#endif
 	}
 
+	UBA_TEST(Session, CommonKnownInputs)
+	{
+		return SetupServerSession(logger, testRootDir, true, true, {}, [&](LoggerWithWriter& logger, const StringView& workingDir, SessionServer& sessionServer)
+			{
+				StringBuffer<> input1;
+				StringBuffer<> input2;
+				CHECK_TRUE(CreateTestFile(input1, logger, workingDir, TCV("CommonInput1.txt"), TCV("One")));
+				CHECK_TRUE(CreateTestFile(input2, logger, workingDir, TCV("CommonInput2.txt"), TCV("Two")));
+
+				Vector<TString> commonKnownInputs;
+				commonKnownInputs.push_back(input1.ToString());
+				commonKnownInputs.push_back(input2.ToString());
+				sessionServer.SetCommonKnownInputs(std::move(commonKnownInputs));
+
+				return SetupClientSession(logger, testRootDir, true, true, sessionServer.GetServer(), 1357, [&](LoggerWithWriter&, SessionClient&)
+					{
+						ProcessStartInfo processInfo;
+						processInfo.application = GetSystemApplication();
+						processInfo.arguments = GetSystemArguments();
+						processInfo.workingDir = workingDir.data;
+
+						ProcessHandle process = sessionServer.RunProcessRemote(processInfo);
+						CHECK_TRUE(process.IsValid());
+						CHECK_TRUE(process.WaitForExit(GetTimeoutTime()));
+						CHECK_TRUE(process.GetExitCode() == 0);
+						return true;
+					});
+			});
+	}
+
 	UBA_TEST_IF(Session, MultipleDetouredProcesses, !IsMac)
 	{
 		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t extraData)

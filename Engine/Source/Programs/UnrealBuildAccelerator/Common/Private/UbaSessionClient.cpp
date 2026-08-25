@@ -1764,8 +1764,9 @@ namespace uba
 	};
 
 
-	bool SessionClient::SendProcessAvailable(Vector<InternalProcessStartInfo>& outStartInfos, Vector<u32>& outCancelled, float availableWeight)
+	bool SessionClient::SendProcessAvailable(Vector<InternalProcessStartInfo>& outStartInfos, Vector<u32>& outCancelled, float availableWeight, bool& outKnownInputsOnly)
 	{
+		outKnownInputsOnly = false;
 		StackBinaryReader<SendMaxSize> reader;
 
 		{
@@ -1781,6 +1782,39 @@ namespace uba
 					m_logger.Error(TC("Failed to send ProcessAvailable message"));
 				return false;
 			}
+		}
+
+		auto readKnownInputs = [this, &reader](u64 knownInputsCount)
+			{
+				while (knownInputsCount--)
+				{
+					StringKey knownFile = reader.ReadStringKey();
+					CasKey knownInputKey = reader.ReadCasKey();
+					u32 mappingAlignment = reader.ReadU32();
+					bool allowProxy = reader.ReadBool();
+
+					if (!m_useStorage) // If storage is not used these will just be downloaded and forgotten since there is no tracking
+						continue;
+
+					bool storeUncompressed = !m_allowMemoryMaps || mappingAlignment == 0;
+					if (storeUncompressed)
+						knownInputKey = AsCompressed(knownInputKey, false);
+
+					m_client.AddWork([knownInputKey, knownFile, allowProxy, this](const WorkContext&)
+						{
+							TrackWorkScope tws(m_client, StringBuffer<>().Appendf(TC("KnownInput")), ColorWork);
+							Storage::RetrieveResult result;
+							bool res = m_storage.RetrieveCasFile(result, knownInputKey, knownFile, TC("KnownInput"), nullptr, false, 1, allowProxy);
+							(void)res;
+						}, 1, TC("KnownInput"));
+				}
+			};
+
+		readKnownInputs(reader.ReadU16());
+		if (!reader.GetLeft())
+		{
+			outKnownInputsOnly = true;
+			return true;
 		}
 
 		u64 processesLostRaceCount = reader.Read7BitEncoded();
@@ -1813,31 +1847,7 @@ namespace uba
 		u32 neededDirectoryTableSize = reader.ReadU32();
 		u32 neededHashTableSize = reader.ReadU32();
 
-		if (u32 knownInputsCount = reader.ReadU32())
-		{
-			while (knownInputsCount--)
-			{
-				StringKey knownFile = reader.ReadStringKey();
-				CasKey knownInputKey = reader.ReadCasKey();
-				u32 mappingAlignment = reader.ReadU32();
-				bool allowProxy = reader.ReadBool();
-
-				if (!m_useStorage) // If storage is not used these will just be downloaded and forgotten since there is no tracking
-					continue;
-
-				bool storeUncompressed = !m_allowMemoryMaps || mappingAlignment == 0;
-				if (storeUncompressed)
-					knownInputKey = AsCompressed(knownInputKey, false);
-
-				m_client.AddWork([knownInputKey, knownFile, allowProxy, this](const WorkContext&)
-					{
-						TrackWorkScope tws(m_client, StringBuffer<>().Appendf(TC("KnownInput")), ColorWork);
-						Storage::RetrieveResult result;
-						bool res = m_storage.RetrieveCasFile(result, knownInputKey, knownFile, TC("KnownInput"), nullptr, false, 1, allowProxy);
-						(void)res;
-					}, 1, TC("KnownInput"));
-			}
-		}
+		readKnownInputs(reader.ReadU32());
 
 		if (!outStartInfos.empty())
 			if (neededDirectoryTableSize > GetDirectoryTableSize(nullptr).main)
@@ -2361,7 +2371,8 @@ namespace uba
 				startInfos.clear();
 				cancelledProcesses.clear();
 
-				if (!SendProcessAvailable(startInfos, cancelledProcesses, availableWeight))
+				bool knownInputsOnly;
+				if (!SendProcessAvailable(startInfos, cancelledProcesses, availableWeight, knownInputsOnly))
 				{
 					m_loop = false;
 					break;
@@ -2394,7 +2405,7 @@ namespace uba
 				if (startInfos.empty())
 				{
 					canSpawn = false;
-					waitTimeoutMs = 200;
+					waitTimeoutMs = knownInputsOnly ? 0 : 200;
 				}
 
 				for (InternalProcessStartInfo& startInfo : startInfos)

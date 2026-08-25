@@ -3031,6 +3031,8 @@ namespace uba
 		TString arg;
 		TString dir;
 		TString desc;
+		TString knownInputsFile;
+		TString commonKnownInputsFile;
 		bool allowDetour = true;
 		bool allowRemote = true;
 		float weight = 1.0f;
@@ -3038,11 +3040,48 @@ namespace uba
 		u32 memoryGroup = 0;
 		Vector<u32> deps;
 		RootsHandle rootsHandle = 0;
+		TString cachedKnownInputsFile;
+		Vector<tchar> cachedKnownInputs;
+		Vector<TString> tempKnownInputs;
+		u32 cachedKnownInputsCount = 0;
 
 		ProcessStartInfo si;
 
 		auto enqueueProcess = [&]()
 			{
+				if (!knownInputsFile.empty() && knownInputsFile != cachedKnownInputsFile)
+				{
+					cachedKnownInputs.clear();
+					cachedKnownInputsCount = 0;
+					tempKnownInputs.clear();
+					u64 totalSize = 0;
+					if (!ReadLines(logger, knownInputsFile.c_str(), [&](const TString& knownInput)
+						{
+							u64 newTotalSize = totalSize + knownInput.size() + 1;
+							if ((newTotalSize + 1) * sizeof(tchar) > 64*1024)
+								return true;
+							tempKnownInputs.push_back(knownInput);
+							totalSize = newTotalSize;
+							return true;
+						}))
+						return false;
+
+					if (totalSize)
+					{
+						cachedKnownInputs.resize(totalSize + 1);
+						cachedKnownInputs[totalSize] = 0;
+						cachedKnownInputsCount = u32(tempKnownInputs.size());
+
+						u64 writePos = 0;
+						for (auto& file : tempKnownInputs)
+						{
+							memcpy(cachedKnownInputs.data() + writePos, file.c_str(), (file.size() + 1) * sizeof(tchar));
+							writePos += file.size() + 1;
+						}
+					}
+					cachedKnownInputsFile = knownInputsFile;
+				}
+
 				si.application = app.c_str();
 				si.arguments = arg.c_str();
 				si.workingDir = dir.c_str();
@@ -3068,6 +3107,12 @@ namespace uba
 				info.weight = weight;
 				info.cacheBucketId = cacheBucket;
 				info.memoryGroupId = memoryGroup;
+				if (!knownInputsFile.empty() && cachedKnownInputsCount)
+				{
+					info.knownInputs = cachedKnownInputs.data();
+					info.knownInputsBytes = u32(cachedKnownInputs.size() * sizeof(tchar));
+					info.knownInputsCount = cachedKnownInputsCount;
+				}
 				if (enqueued)
 					enqueued(info);
 				EnqueueProcess(info);
@@ -3075,6 +3120,7 @@ namespace uba
 				arg.clear();
 				dir.clear();
 				desc.clear();
+				knownInputsFile.clear();
 				deps.clear();
 				allowDetour = true;
 				allowRemote = true;
@@ -3082,6 +3128,7 @@ namespace uba
 				cacheBucket = 0;
 				memoryGroup = 0;
 				rootsHandle = 0;
+				return true;
 			};
 
 		enum InsideArray
@@ -3135,6 +3182,11 @@ namespace uba
 						#endif
 						return true;
 					}
+					if (key.Equals(TCV("knowninputsfile")))
+					{
+						commonKnownInputsFile = valueStart;
+						return true;
+					}
 					if (key.Equals(TCV("cacheroots")))
 					{
 						insideArray = InsideArray_CacheRoots;
@@ -3162,7 +3214,8 @@ namespace uba
 					{
 						keyStart += 2;
 						if (!app.empty())
-							enqueueProcess();
+							if (!enqueueProcess())
+								return false;
 					}
 
 					if (key.Equals(TCV("app")))
@@ -3173,6 +3226,8 @@ namespace uba
 						dir = valueStart;
 					else if (key.Equals(TCV("desc")))
 						desc = valueStart;
+					else if (key.Equals(TCV("knowninputsfile")))
+						knownInputsFile = valueStart;
 					else if (key.Equals(TCV("detour")))
 						allowDetour = !Equals(valueStart, TC("false"));
 					else if (key.Equals(TCV("remote")))
@@ -3245,8 +3300,21 @@ namespace uba
 		if (!ReadLines(logger, yamlFilename, readLine))
 			return false;
 
+		if (!commonKnownInputsFile.empty())
+		{
+			Vector<TString> commonKnownInputs;
+			if (!ReadLines(logger, commonKnownInputsFile.c_str(), [&](const TString& knownInput)
+				{
+					commonKnownInputs.push_back(knownInput);
+					return true;
+				}))
+				return false;
+			m_session.SetCommonKnownInputs(std::move(commonKnownInputs));
+		}
+
 		if (!app.empty())
-			enqueueProcess();
+			if (!enqueueProcess())
+				return false;
 
 		return true;
 	}

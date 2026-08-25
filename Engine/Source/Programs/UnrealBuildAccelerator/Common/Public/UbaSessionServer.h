@@ -30,6 +30,9 @@ namespace uba
 		// to it, and is enforced again when a helper asks for work: one whose kind is not in the set is refused the process outright.
 		ProcessHandle RunProcessRemote(const ProcessStartInfo& startInfo, float weight = 1.0f, const void* knownInputs = nullptr, u32 knownInputsCount = 0, bool canCrossArchitecture = false, bool canCrossPlatform = false, CrossCapabilities crossCapabilities = 0);
 
+		// Sets inputs that every connected helper should prefetch. Must be called before helpers connect.
+		void SetCommonKnownInputs(Vector<TString>&& knownInputs);
+
 		// Will kick off a local process with the same startInfo as the one provided to start the process with id matching raceAgainstRemoteProcessId
 		// This can be useful if there are free local cores and we know local machine is faster or network connection to remote is slow
 		using ProcessToRaceCallback = Function<bool(ProcessHandle&, ProcessStartInfo&)>;
@@ -115,6 +118,7 @@ namespace uba
 		u64 GetCrossArchitectureMappingsGeneration() const { return m_crossArchitectureMappingsGeneration; }
 
 	protected:
+		struct KnownInput { StringKey file; CasKey key; u32 mappingAlignment = 0; bool allowProxy = true; };
 		struct ClientSession;
 
 		void OnDisconnected(const Guid& clientUid, u32 clientId);
@@ -123,6 +127,7 @@ namespace uba
 		#undef UBA_SESSION_MESSAGE
 
 		bool StoreCasFile(CasKey& out, const StringKey& fileNameKey, const tchar* fileName);
+		void StartCommonKnownInputs();
 		bool WriteDirectoryTable(ClientSession& session, BinaryReader& reader, BinaryWriter& writer);
 		bool WriteNameToHashTable(BinaryReader& reader, BinaryWriter& writer, u32 requestedSize);
 
@@ -202,6 +207,7 @@ namespace uba
 			Vector<u32> processesLostRace;
 			Futex dirTablePosLock;
 			u32 dirTablePos = 0;
+			u32 commonKnownInputIndex = 0;
 			u32 clientId = ~0u;
 			u32 processSlotCount = 1;
 			u32 usedSlotCount = 0;
@@ -221,6 +227,14 @@ namespace uba
 			bool remoteExecutionEnabled = true;
 		};
 		Vector<ClientSession*> m_clientSessions;
+
+		Futex m_commonKnownInputsLock;
+		Vector<TString> m_commonKnownInputs;
+		ReaderWriterLock m_commonKnownInputEntriesLock;
+		Vector<KnownInput> m_commonKnownInputEntries;
+		Atomic<u32> m_commonKnownInputsLeft = 0;
+		Event m_commonKnownInputsDone;
+		bool m_commonKnownInputsStarted = false;
 
 		struct CustomCasKey
 		{
