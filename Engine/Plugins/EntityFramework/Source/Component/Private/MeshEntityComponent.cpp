@@ -676,6 +676,9 @@ namespace verse {
 			StaticMeshComponent->Impl->AddReferencedObjects(Collector);
 		}
 		Collector.AddReferencedObject(StaticMeshComponent->RigidBodyImpl, StaticMeshComponent);
+
+		// A material set on a slot with no generated Verse field is reachable only through this cache.
+		Collector.AddReferencedObjects(StaticMeshComponent->Materials, StaticMeshComponent);
 	}
 
 	void mesh_component::BeginDestroy()
