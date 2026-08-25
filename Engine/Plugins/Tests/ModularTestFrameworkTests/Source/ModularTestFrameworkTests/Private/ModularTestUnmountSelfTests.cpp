@@ -5,6 +5,7 @@
 #include "Interfaces/IPluginManager.h"
 #include "Misc/PackageName.h"
 #include "ModularTestConfig.h"
+#include "ModularTestRegistry.h"
 #include "ModularTestRunner.h"
 #include "Modules/ModuleManager.h"
 #include "MTFPluginMount.h"
@@ -281,6 +282,145 @@ void USelfTest_UnmountPlanContract_Spec::Define()
 
 			TEST_REQUIRE_EQUAL_INT(TEXT("Only P2 remains"), Plan.RemainingUnion.Num(), 1);
 			TEST_ASSERT_TRUE(TEXT("Remaining is P2"), Plan.RemainingUnion.Contains(FModularTestUnresolvedPluginRef(TEXT("P2"))));
+		});
+	});
+
+	Describe(TEXT("Registry companion removal"), [this]()
+	{
+		// The registry is a process-wide singleton, so these seed unmistakably fake names and unwind them before returning.
+		const FString ParentOne = TEXT("MTF_SelfTest_RemovalParentOne");
+		const FString ParentTwo = TEXT("MTF_SelfTest_RemovalParentTwo");
+		const FString CompanionZero = TEXT("MTF_SelfTest_RemovalCompanionZero");
+		const FString CompanionOne = TEXT("MTF_SelfTest_RemovalCompanionOne");
+		const FString CompanionTwo = TEXT("MTF_SelfTest_RemovalCompanionTwo");
+		const FString CompanionThree = TEXT("MTF_SelfTest_RemovalCompanionThree");
+
+		It(TEXT("removes only the named companion's registrations"), [this, ParentOne, ParentTwo, CompanionOne, CompanionTwo]()
+		{
+			// Two classes under the same (parent, companion) pair: removal must take both, not just the first match.
+			FModularTestRegistry& Registry = FModularTestRegistry::Get();
+			Registry.AddDiscoveredTest(ParentOne, CompanionOne, UModularTest::StaticClass());
+			Registry.AddDiscoveredTest(ParentOne, CompanionOne, UModularSpec::StaticClass());
+			Registry.AddDiscoveredTest(ParentOne, CompanionTwo, UModularTest::StaticClass());
+			Registry.AddDiscoveredTest(ParentTwo, CompanionOne, UModularTest::StaticClass());
+
+			Registry.RemoveCompanion(CompanionOne);
+
+			const FModularTestRegistration* ParentOneRegistration = Registry.FindRegistration(ParentOne);
+			const bool bParentOneSurvives = ParentOneRegistration != nullptr;
+			const int32 ParentOneEntryCount = bParentOneSurvives ? ParentOneRegistration->TestClasses.Num() : 0;
+			const FString SurvivingCompanion = ParentOneEntryCount > 0 ? ParentOneRegistration->TestClasses[0].TestCompanion : FString();
+			const bool bParentTwoPruned = Registry.FindRegistration(ParentTwo) == nullptr;
+
+			int32 RemovedCompanionEntriesLeft = 0;
+			if (bParentOneSurvives)
+			{
+				for (const FRegisteredTestClass& Entry : ParentOneRegistration->TestClasses)
+				{
+					if (Entry.TestCompanion == CompanionOne)
+					{
+						++RemovedCompanionEntriesLeft;
+					}
+				}
+			}
+
+			Registry.RemoveCompanion(CompanionTwo);
+
+			TEST_REQUIRE_TRUE(TEXT("Parent one survives"), bParentOneSurvives);
+			TEST_ASSERT_EQUAL_INT(TEXT("Both classes under the removed companion are gone"), RemovedCompanionEntriesLeft, 0);
+			TEST_REQUIRE_EQUAL_INT(TEXT("Parent one keeps exactly one entry"), ParentOneEntryCount, 1);
+			TEST_ASSERT_EQUAL_STRING(TEXT("Survivor is the untouched companion"), SurvivingCompanion, CompanionTwo);
+			TEST_ASSERT_TRUE(TEXT("Parent two pruned along with its only companion"), bParentTwoPruned);
+		});
+
+		It(TEXT("drops the parent entry when its last companion is removed"), [this, ParentOne, CompanionOne]()
+		{
+			FModularTestRegistry& Registry = FModularTestRegistry::Get();
+			Registry.AddDiscoveredTest(ParentOne, CompanionOne, UModularTest::StaticClass());
+			TEST_REQUIRE_TRUE(TEXT("Parent registered"), Registry.GetAllRegistrations().Contains(ParentOne));
+
+			Registry.RemoveCompanion(CompanionOne);
+
+			TEST_ASSERT_FALSE(TEXT("Parent key removed, not left empty"), Registry.GetAllRegistrations().Contains(ParentOne));
+		});
+
+		It(TEXT("prunes companion-dependency edges on both sides"), [this, CompanionZero, CompanionOne, CompanionTwo, CompanionThree]()
+		{
+			FModularTestRegistry& Registry = FModularTestRegistry::Get();
+			TMap<FString, TSet<FString>>& Dependencies = Registry.GetMutableCompanionDependencies();
+			Dependencies.FindOrAdd(CompanionOne).Add(CompanionZero);
+			Dependencies.FindOrAdd(CompanionTwo).Add(CompanionOne);
+			Dependencies.FindOrAdd(CompanionTwo).Add(CompanionThree);
+			Dependencies.FindOrAdd(CompanionThree).Add(CompanionOne);
+
+			Registry.RemoveCompanion(CompanionOne);
+
+			const bool bRemovedKeyPresent = Dependencies.Contains(CompanionOne);
+			const bool bEmptiedEdgePresent = Dependencies.Contains(CompanionThree);
+			const TSet<FString>* CompanionTwoPrereqs = Dependencies.Find(CompanionTwo);
+			const bool bCompanionTwoEdgeSurvives = CompanionTwoPrereqs != nullptr;
+			const int32 CompanionTwoPrereqCount = bCompanionTwoEdgeSurvives ? CompanionTwoPrereqs->Num() : 0;
+			const bool bSurvivorIsUnrelated = bCompanionTwoEdgeSurvives && CompanionTwoPrereqs->Contains(CompanionThree);
+
+			Dependencies.Remove(CompanionTwo);
+
+			TEST_ASSERT_FALSE(TEXT("Removed companion's own key is gone"), bRemovedKeyPresent);
+			TEST_ASSERT_FALSE(TEXT("Edge emptied by the removal is gone too"), bEmptiedEdgePresent);
+			TEST_REQUIRE_TRUE(TEXT("Still-populated edge survives"), bCompanionTwoEdgeSurvives);
+			TEST_REQUIRE_EQUAL_INT(TEXT("One prerequisite left"), CompanionTwoPrereqCount, 1);
+			TEST_ASSERT_TRUE(TEXT("Survivor is the unrelated prerequisite"), bSurvivorIsUnrelated);
+		});
+
+		It(TEXT("leaves plugin dependencies untouched"), [this, ParentOne, CompanionOne]()
+		{
+			FModularTestRegistry& Registry = FModularTestRegistry::Get();
+			TMap<FString, TSet<FString>>& PluginDependencies = Registry.GetMutablePluginDependencies();
+			PluginDependencies.FindOrAdd(ParentOne).Add(CompanionOne);
+
+			Registry.RemoveCompanion(CompanionOne);
+
+			const TSet<FString>* ParentOnePrereqs = PluginDependencies.Find(ParentOne);
+			const bool bParentOneEdgeSurvives = ParentOnePrereqs != nullptr;
+			const bool bValueSetIntact = bParentOneEdgeSurvives && ParentOnePrereqs->Contains(CompanionOne);
+
+			PluginDependencies.Remove(ParentOne);
+
+			TEST_REQUIRE_TRUE(TEXT("Parent-keyed edge survives"), bParentOneEdgeSurvives);
+			TEST_ASSERT_TRUE(TEXT("Its value set is left alone"), bValueSetIntact);
+		});
+
+		It(TEXT("is a no-op for a companion that was never registered"), [this, ParentOne, CompanionOne]()
+		{
+			FModularTestRegistry& Registry = FModularTestRegistry::Get();
+			Registry.AddDiscoveredTest(ParentOne, CompanionOne, UModularTest::StaticClass());
+			const int32 RegistrationCountBefore = Registry.GetAllRegistrations().Num();
+
+			Registry.RemoveCompanion(TEXT("MTF_SelfTest_RemovalCompanionNeverRegistered"));
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Registration count unchanged"), Registry.GetAllRegistrations().Num(), RegistrationCountBefore);
+			const FModularTestRegistration* ParentOneRegistration = Registry.FindRegistration(ParentOne);
+			TEST_REQUIRE_TRUE(TEXT("Seeded parent still present"), ParentOneRegistration != nullptr);
+			TEST_ASSERT_EQUAL_INT(TEXT("Its entry survives"), ParentOneRegistration->TestClasses.Num(), 1);
+
+			Registry.RemoveCompanion(CompanionOne);
+			Registry.RemoveCompanion(CompanionOne);
+			TEST_ASSERT_TRUE(TEXT("Repeating the removal stays a no-op"), Registry.FindRegistration(ParentOne) == nullptr);
+		});
+
+		It(TEXT("leaves Python file fingerprints intact"), [this, CompanionOne]()
+		{
+			FModularTestRegistry& Registry = FModularTestRegistry::Get();
+			const FString ProbeFile = TEXT("MTF_SelfTest_RemovalProbe.py");
+			FPythonFileFingerprint Fingerprint;
+			Fingerprint.Size = 1234;
+			Fingerprint.ContentHash = 5678;
+			Registry.RecordPythonFile(ProbeFile, Fingerprint);
+
+			Registry.RemoveCompanion(CompanionOne);
+
+			TEST_ASSERT_FALSE(TEXT("Fingerprint still recorded after the removal"), Registry.HasPythonFileChanged(ProbeFile, Fingerprint));
+
+			Registry.ForgetPythonFile(ProbeFile);
 		});
 	});
 #endif

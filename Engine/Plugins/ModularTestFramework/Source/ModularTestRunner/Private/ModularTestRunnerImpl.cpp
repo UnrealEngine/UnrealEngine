@@ -1313,6 +1313,11 @@ void FModularTestRunner::UnmountPlugins(TArray<FModularTestUnresolvedPluginRef> 
 							}
 						}
 					}
+					else
+					{
+						// A companion-config discovery that early-outs on an empty config set never reaches the registry Clear(), so drop the unmounted companion's entries here.
+						FModularTestRegistry::Get().RemoveCompanion(UnloadResult.UnloadedNameOrError.GetValue());
+					}
 				}
 
 				RetainedHandles.Reset();

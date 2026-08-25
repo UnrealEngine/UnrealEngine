@@ -50,6 +50,7 @@ public:
 	MODULARTESTRUNNER_API const TMap<FString, FModularTestRegistration>& GetAllRegistrations() const;
 	MODULARTESTRUNNER_API const FModularTestRegistration* FindRegistration(const FString& PluginName) const;
 	MODULARTESTRUNNER_API void Clear();
+	MODULARTESTRUNNER_API void RemoveCompanion(const FString& TestCompanionName);
 
 	MODULARTESTRUNNER_API bool HasPythonFileChanged(const FString& PyFile, const FPythonFileFingerprint& Current) const;
 	MODULARTESTRUNNER_API void RecordPythonFile(const FString& PyFile, const FPythonFileFingerprint& Current);

@@ -61,6 +61,39 @@ void FModularTestRegistry::Clear()
 	CompanionDependencies.Empty();
 }
 
+void FModularTestRegistry::RemoveCompanion(const FString& TestCompanionName)
+{
+	check(IsInGameThread());
+
+	for (TMap<FString, FModularTestRegistration>::TIterator ParentIt(Registrations); ParentIt; ++ParentIt)
+	{
+		FModularTestRegistration& Registration = ParentIt.Value();
+		Registration.TestClasses.RemoveAll([&TestCompanionName](const FRegisteredTestClass& Entry)
+		{
+			return Entry.TestCompanion == TestCompanionName;
+		});
+
+		// An empty registration would still be walked when buckets are built, so drop the parent too.
+		if (Registration.TestClasses.IsEmpty())
+		{
+			ParentIt.RemoveCurrent();
+		}
+	}
+
+	CompanionDependencies.Remove(TestCompanionName);
+
+	for (TMap<FString, TSet<FString>>::TIterator DependencyIt(CompanionDependencies); DependencyIt; ++DependencyIt)
+	{
+		TSet<FString>& Prerequisites = DependencyIt.Value();
+		Prerequisites.Remove(TestCompanionName);
+
+		if (Prerequisites.IsEmpty())
+		{
+			DependencyIt.RemoveCurrent();
+		}
+	}
+}
+
 bool FModularTestRegistry::HasPythonFileChanged(const FString& PyFile, const FPythonFileFingerprint& Current) const
 {
 	const FPythonFileFingerprint* Prior = PythonFileFingerprints.Find(PyFile);
