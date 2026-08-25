@@ -823,53 +823,6 @@ struct FMallocBinned::Private
 
 	static FORCEINLINE void OSFree(FMallocBinned& Allocator, void* Ptr, SIZE_T Size)
 	{
-#ifdef CACHE_FREED_OS_ALLOCS
-#ifdef USE_FINE_GRAIN_LOCKS
-		UE::TUniqueLock MainLock(Allocator.AccessGuard);
-#endif
-		if (Size > MAX_CACHED_OS_FREES_BYTE_LIMIT / 4)
-		{
-			#if USE_OS_SMALL_BLOCK_GRAB_MEMORY_FROM_OS
-				if (IsSmallBlockGrabAllocation(ptr))
-				{
-					FreeSmallBlockGrab(ptr, Allocator, Size);
-				}
-				else
-			#endif //USE_OS_SMALL_BLOCK_GRAB_MEMORY_FROM_OS
-			{
-				FPlatformMemory::BinnedFreeToOS(Ptr, Size);
-			}
-			return;
-		}
-
-		while (Allocator.FreedPageBlocksNum && (Allocator.FreedPageBlocksNum >= MAX_CACHED_OS_FREES || Allocator.CachedTotal + Size > MAX_CACHED_OS_FREES_BYTE_LIMIT)) 
-		{
-			//Remove the oldest one
-			void* FreePtr = Allocator.FreedPageBlocks[0].Ptr;
-			SIZE_T FreeSize = Allocator.FreedPageBlocks[0].ByteSize;
-			Allocator.CachedTotal -= FreeSize;
-			Allocator.FreedPageBlocksNum--;
-			if (Allocator.FreedPageBlocksNum)
-			{
-				FMemory::Memmove(&Allocator.FreedPageBlocks[0], &Allocator.FreedPageBlocks[1], sizeof(FFreePageBlock) * Allocator.FreedPageBlocksNum);
-			}
-			
-			#if USE_OS_SMALL_BLOCK_GRAB_MEMORY_FROM_OS
-				if (IsSmallBlockGrabAllocation(FreePtr))
-				{
-					FreeSmallBlockGrab(FreePtr, Allocator, Size);
-				}
-				else
-			#endif //USE_OS_SMALL_BLOCK_GRAB_MEMORY_FROM_OS
-			{
-				FPlatformMemory::BinnedFreeToOS(FreePtr, FreeSize);
-			}
-		}
-		Allocator.FreedPageBlocks[Allocator.FreedPageBlocksNum].Ptr      = Ptr;
-		Allocator.FreedPageBlocks[Allocator.FreedPageBlocksNum].ByteSize = Size;
-		Allocator.CachedTotal += Size;
-		++Allocator.FreedPageBlocksNum;
-#else
 		#if USE_OS_SMALL_BLOCK_GRAB_MEMORY_FROM_OS
 			if (Private::IsSmallBlockGrabAllocation(Ptr))
 			{
@@ -880,7 +833,6 @@ struct FMallocBinned::Private
 		{
 			FPlatformMemory::BinnedFreeToOS(Ptr, Size);
 		}
-#endif
 	}
 
 	static FORCEINLINE void SmallOSFree(FMallocBinned& Allocator, void* Ptr, SIZE_T Size)
@@ -896,65 +848,9 @@ struct FMallocBinned::Private
 	
 	static FORCEINLINE void* OSAlloc(FMallocBinned& Allocator, SIZE_T NewSize, SIZE_T& OutActualSize)
 	{
-#ifdef CACHE_FREED_OS_ALLOCS
-		{
-#ifdef USE_FINE_GRAIN_LOCKS
-			// We want to hold the lock a little as possible so release it
-			// before the big call to the OS
-			UE::TUniqueLock MainLock(Allocator.AccessGuard);
-#endif
-			for (uint32 i=0; i < Allocator.FreedPageBlocksNum; ++i)
-			{
-				// look for exact matches first, these are aligned to the page size, so it should be quite common to hit these on small pages sizes
-				if (Allocator.FreedPageBlocks[i].ByteSize == NewSize)
-				{
-					void* Ret = Allocator.FreedPageBlocks[i].Ptr;
-					UE_CLOGF(!Ret, LogMemory, Fatal, "OS memory allocation cache has been corrupted!");
-					OutActualSize = Allocator.FreedPageBlocks[i].ByteSize;
-					Allocator.CachedTotal -= Allocator.FreedPageBlocks[i].ByteSize;
-					if (i < Allocator.FreedPageBlocksNum - 1)
-					{
-						FMemory::Memmove(&Allocator.FreedPageBlocks[i], &Allocator.FreedPageBlocks[i + 1], sizeof(FFreePageBlock) * (Allocator.FreedPageBlocksNum - i - 1));
-					}
-					Allocator.FreedPageBlocksNum--;
-					return Ret;
-				}
-			};
-			// Note the code below was similar to code removed by Arciel in his MallocBinned2 update and its removal fixes a memory leak
-/*			for (uint32 i=0; i < Allocator.FreedPageBlocksNum; ++i)
-			{
-				// is it possible (and worth i.e. <25% overhead) to use this block
-				if (Allocator.FreedPageBlocks[i].ByteSize >= NewSize && Allocator.FreedPageBlocks[i].ByteSize * 3 <= NewSize * 4)
-				{
-					void* Ret = Allocator.FreedPageBlocks[i].Ptr;
-					UE_CLOGF(!Ret, LogMemory, Fatal, "OS memory allocation cache has been corrupted!");
-					OutActualSize = Allocator.FreedPageBlocks[i].ByteSize;
-					Allocator.CachedTotal -= Allocator.FreedPageBlocks[i].ByteSize;
-					if (i < Allocator.FreedPageBlocksNum - 1)
-					{
-						FMemory::Memmove(&Allocator.FreedPageBlocks[i], &Allocator.FreedPageBlocks[i + 1], sizeof(FFreePageBlock) * (Allocator.FreedPageBlocksNum - i - 1));
-					}
-					Allocator.FreedPageBlocksNum--;
-					return Ret;
-				}
-			};*/
-		}
-		OutActualSize = NewSize;
-        LLM_PLATFORM_SCOPE(ELLMTag::SmallBinnedAllocation);
-		void* Ptr = FPlatformMemory::BinnedAllocFromOS(NewSize);
-		if (!Ptr)
-		{
-			//Are we holding on to much mem? Release it all.
-			FlushAllocCache(Allocator);
-            LLM_PLATFORM_SCOPE(ELLMTag::SmallBinnedAllocation);
-			Ptr = FPlatformMemory::BinnedAllocFromOS(NewSize);
-		}
-		return Ptr;
-#else
 		(void)OutActualSize;
         LLM_PLATFORM_SCOPE(ELLMTag::FMalloc);
 		return FPlatformMemory::BinnedAllocFromOS(NewSize);
-#endif
 	}
 
 	static FORCEINLINE void* SmallOSAlloc(FMallocBinned& Allocator, SIZE_T NewSize, SIZE_T& OutActualSize)
@@ -976,24 +872,6 @@ struct FMallocBinned::Private
 #endif
 	}
 	
-#ifdef CACHE_FREED_OS_ALLOCS
-	static void FlushAllocCache(FMallocBinned& Allocator)
-	{
-#ifdef USE_FINE_GRAIN_LOCKS
-		UE::TUniqueLock MainLock(Allocator.AccessGuard);
-#endif
-		for (int i = 0, n = Allocator.FreedPageBlocksNum; i<n; ++i) 
-		{
-			//Remove allocs
-			FPlatformMemory::BinnedFreeToOS(Allocator.FreedPageBlocks[i].Ptr, Allocator.FreedPageBlocks[i].ByteSize);
-			Allocator.FreedPageBlocks[i].Ptr = nullptr;
-			Allocator.FreedPageBlocks[i].ByteSize = 0;
-		}
-		Allocator.FreedPageBlocksNum = 0;
-		Allocator.CachedTotal        = 0;
-	}
-#endif
-
 	static void UpdateSlackStat(FMallocBinned& Allocator)
 	{
 	#if	STATS
@@ -1129,10 +1007,6 @@ FMallocBinned::FMallocBinned(uint32 InPageSize, uint64 AddressLimit)
 	,	HashBuckets(nullptr)
 	,	HashBucketFreeList(nullptr)
 	,	PageSize		(InPageSize)
-#ifdef CACHE_FREED_OS_ALLOCS
-	,	FreedPageBlocksNum(0)
-	,	CachedTotal(0)
-#endif
 #if STATS
 	,	OsCurrent		( 0 )
 	,	OsPeak			( 0 )

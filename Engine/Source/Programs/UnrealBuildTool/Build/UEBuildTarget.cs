@@ -7069,15 +7069,6 @@ namespace UnrealBuildTool
 				GlobalCompileEnvironment.Definitions.Add("ALLOW_PROFILEGPU_IN_SHIPPING=0");
 			}
 
-			if (Rules.bUseCacheFreedOSAllocs)
-			{
-				GlobalCompileEnvironment.Definitions.Add("USE_CACHE_FREED_OS_ALLOCS=1");
-			}
-			else
-			{
-				GlobalCompileEnvironment.Definitions.Add("USE_CACHE_FREED_OS_ALLOCS=0");
-			}
-
 			if (Rules.bUseChecksInShipping)
 			{
 				GlobalCompileEnvironment.Definitions.Add("USE_CHECKS_IN_SHIPPING=1");

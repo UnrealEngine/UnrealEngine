@@ -224,5 +224,11 @@ namespace UnrealBuildTool
 		/// </summary>
 		[Obsolete("Deprecated in UE6.0 - behaviour is controlled by bPrintToolchainTimingInfo")]
 		public bool bParseTimingInfoForTracing { get; set; }
+
+		/// <summary>
+		/// Whether to utilize cache freed OS allocs with MallocBinned
+		/// </summary>
+		[Obsolete("Deprecated in UE6.0 - No longer use.")]
+		public bool bUseCacheFreedOSAllocs { get; set; } = true;
 	}
 }

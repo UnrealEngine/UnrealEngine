@@ -1308,13 +1308,6 @@ namespace UnrealBuildTool
 		public bool bCompileCustomSQLitePlatform { get; set; } = true;
 
 		/// <summary>
-		/// Whether to utilize cache freed OS allocs with MallocBinned
-		/// </summary>
-		[RequiresUniqueBuildEnvironment]
-		[ConfigFile(ConfigHierarchyType.Engine, "/Script/BuildSettings.BuildSettings", "bUseCacheFreedOSAllocs")]
-		public bool bUseCacheFreedOSAllocs { get; set; } = true;
-
-		/// <summary>
 		/// Enabled for all builds that include the engine project.  Disabled only when building standalone apps that only link with Core.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]

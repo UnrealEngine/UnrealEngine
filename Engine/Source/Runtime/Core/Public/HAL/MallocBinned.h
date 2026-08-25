@@ -19,9 +19,6 @@ struct FGenericMemoryStats;
 
 //#define USE_LOCKFREE_DELETE
 #define USE_INTERNAL_LOCKS
-#if USE_CACHE_FREED_OS_ALLOCS
-//#define CACHE_FREED_OS_ALLOCS
-#endif
 
 #ifndef USE_OS_SMALL_BLOCK_ALLOC
 #define USE_OS_SMALL_BLOCK_ALLOC PLATFORM_IOS
@@ -38,11 +35,6 @@ struct FGenericMemoryStats;
 #if defined USE_LOCKFREE_DELETE
 #	define USE_INTERNAL_LOCKS
 #	define USE_COARSE_GRAIN_LOCKS
-#endif
-
-#if defined CACHE_FREED_OS_ALLOCS
-	#define MAX_CACHED_OS_FREES (64)
-	#define MAX_CACHED_OS_FREES_BYTE_LIMIT (64*1024*1024)
 #endif
 
 #if defined USE_INTERNAL_LOCKS && !defined USE_COARSE_GRAIN_LOCKS
@@ -127,21 +119,6 @@ private:
 	struct FPoolInfo;
 	struct FPoolTable;
 	struct PoolHashBucket;
-
-#ifdef CACHE_FREED_OS_ALLOCS
-	/**  */
-	struct FFreePageBlock
-	{
-		void*				Ptr;
-		SIZE_T				ByteSize;
-
-		FFreePageBlock() 
-		{
-			Ptr = nullptr;
-			ByteSize = 0;
-		}
-	};
-#endif
 
 	/** Pool table. */
 	struct FPoolTable
@@ -238,12 +215,6 @@ private:
 	PoolHashBucket* HashBucketFreeList;
 	
 	uint32		PageSize;
-	
-#ifdef CACHE_FREED_OS_ALLOCS
-	FFreePageBlock	FreedPageBlocks[MAX_CACHED_OS_FREES];
-	uint32			FreedPageBlocksNum;
-	uint32			CachedTotal;
-#endif
 
 #if STATS
 	BINNED_STAT		OsCurrent;
