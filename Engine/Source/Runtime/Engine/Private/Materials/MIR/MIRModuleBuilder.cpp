@@ -176,6 +176,7 @@ struct MIR::Internal::FModuleBuilder
 		// Setup the emitter and initialize it
 		Emitter.ModuleBuilder = this;
 		Emitter.bIsPreviewMaterial = Params.bIsPreviewMaterial;
+		Emitter.bValidationMode = Params.bValidationMode;
 		Emitter.Profile = Params.Profile;
 		Emitter.MaterialInterface = Params.MaterialInterface;
 		Emitter.BaseMaterial = Params.MaterialInterface->GetBaseMaterial();

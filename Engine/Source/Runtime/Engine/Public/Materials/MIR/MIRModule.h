@@ -49,6 +49,10 @@ public:
 		// Total number of user vertex-interpolator scalars used by the material.
 		int32 NumUsedVertexInterpolatorScalars{};
 
+		// Estimated number of texture samplers consumed per shader stage.
+		int32 EstimatedTextureSamplesVS{};
+		int32 EstimatedTextureSamplesPS{};
+
 		// Dynamic particle parameter indices used by this material.
 		uint32 DynamicParticleParameterMask{};
 	};
@@ -207,6 +211,9 @@ public:
 
 	// Provides mutable access to the translated material statistics.
 	FStatistics& GetStatistics() { return Statistics; }
+
+	// Adds to the per-stage sampler estimate.
+	void AddEstimatedTextureSamples(MIR::EStage Stage, int32 Count);
 
 	// Get virtual texture kind for the given stack index.
 	MIR::ETypeKind GetVTStackTypeKind(int32 VTStackIndex) const { return VTStackTypeKinds[VTStackIndex]; }

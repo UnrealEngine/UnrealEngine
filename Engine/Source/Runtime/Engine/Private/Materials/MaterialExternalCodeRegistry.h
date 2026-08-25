@@ -164,6 +164,10 @@ public:
 	UPROPERTY(Config)
 	EMaterialAttributePrecision Precision = EMaterialAttributePrecision::Default;
 
+	/** Number of texture samplers this external code consumes each time it is evaluated. */
+	UPROPERTY(Config)
+	int32 EstimatedTextureSamples = 0;
+
 	/** Number of arguments expected by this declaration, derived from the highest $N placeholder in Definition. */
 	int32 NumArguments = 0;
 

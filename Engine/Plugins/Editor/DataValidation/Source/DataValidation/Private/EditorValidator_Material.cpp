@@ -166,7 +166,11 @@ EDataValidationResult UEditorValidator_Material::ValidateLoadedAsset_Implementat
 		{
 			const uint32 MaxSamplers = FDataDrivenShaderPlatformInfo::GetMaxSamplers(ValidationPlatform.ShaderPlatform);
 
-			const bool bTooManyEstimatedSamplers = Result.EstimatedNumTextureSamplesVS > MaxSamplers || Result.EstimatedNumTextureSamplesPS > MaxSamplers;
+			// The bias covers samplers the estimate cannot see.
+			const uint32 BiasedVS = (uint32)Result.EstimatedNumTextureSamplesVS + Result.SamplerEstimateBias;
+			const uint32 BiasedPS = (uint32)Result.EstimatedNumTextureSamplesPS + Result.SamplerEstimateBias;
+
+			const bool bTooManyEstimatedSamplers = BiasedVS > MaxSamplers || BiasedPS > MaxSamplers;
 
 			if (bAllowCompilingShaders && bTooManyEstimatedSamplers)
 			{
@@ -176,19 +180,19 @@ EDataValidationResult UEditorValidator_Material::ValidateLoadedAsset_Implementat
 			{
 				// We want to show these to users only as warnings. Because they are based on estimated numbers and can generate false positive errors.
 
-				if (Result.EstimatedNumTextureSamplesVS > MaxSamplers)
+				if (BiasedVS > MaxSamplers)
 				{
 					AssetWarning(InAsset, FText::Format(
-						LOCTEXT("MaterialValidator_EstimatedVSOverPlatformLimit", "Estimated amount of VS samplers ({0}) is larger than supported on shader platform ({1}), shader will likely not compile for a shader platform '{2}'."),
-						Result.EstimatedNumTextureSamplesVS, MaxSamplers, FText::FromName(ValidationPlatform.ShaderPlatformName)
+						LOCTEXT("MaterialValidator_EstimatedVSWithBiasOverPlatformLimit", "Estimated amount of VS samplers ({0}) plus sampler estimate bias ({1}) is larger than supported on shader platform ({2}), shader will likely not compile for a shader platform '{3}'."),
+						Result.EstimatedNumTextureSamplesVS, Result.SamplerEstimateBias, MaxSamplers, FText::FromName(ValidationPlatform.ShaderPlatformName)
 					));
 				}
 
-				if (Result.EstimatedNumTextureSamplesPS > MaxSamplers)
+				if (BiasedPS > MaxSamplers)
 				{
 					AssetWarning(InAsset, FText::Format(
-						LOCTEXT("MaterialValidator_EstimatedPSOverPlatformLimit", "Estimated amount of PS samplers ({0}) is larger than supported on shader platform ({1}), shader will likely not compile for a shader platform '{2}'."),
-						Result.EstimatedNumTextureSamplesPS, MaxSamplers, FText::FromName(ValidationPlatform.ShaderPlatformName)
+						LOCTEXT("MaterialValidator_EstimatedPSWithBiasOverPlatformLimit", "Estimated amount of PS samplers ({0}) plus sampler estimate bias ({1}) is larger than supported on shader platform ({2}), shader will likely not compile for a shader platform '{3}'."),
+						Result.EstimatedNumTextureSamplesPS, Result.SamplerEstimateBias, MaxSamplers, FText::FromName(ValidationPlatform.ShaderPlatformName)
 					));
 				}
 			}

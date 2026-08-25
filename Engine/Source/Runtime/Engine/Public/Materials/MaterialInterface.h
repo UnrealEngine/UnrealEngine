@@ -286,6 +286,9 @@ struct FMaterialAnalysisResult
 
 	/** Estimated amount of PS samplers used */
 	uint16 EstimatedNumTextureSamplesPS = 0;
+
+	/** Amount to add to EstimatedNumTextureSamples before comparing against the platform sampler limit. */
+	uint16 SamplerEstimateBias = 0;
 };
 
 struct FTextureSamplingInfo
@@ -1493,12 +1496,12 @@ public:
 	/** Return insight on what (e.g. texture coordinates, vertex data, etc) is used in the shader graph compiled by a callback */
 	ENGINE_API void AnalyzeMaterialCompilationInCallback(TFunctionRef<void (FMaterialCompiler*)> InCompilationCallback, FMaterialAnalysisResult& OutResult);
 
-	/** Return insight on errors or warnings generated during translation */
+#if WITH_EDITOR
+	/** Return insight on errors or warnings generated during translation. */
 	UE_DEPRECATED(5.7, "Please use AnalyzeMaterialTranslationOutput with ValidationMode argument")
 	ENGINE_API void AnalyzeMaterialTranslationOutput(FMaterialResource* MaterialResource, EShaderPlatform ShaderPlatform, FMaterialAnalysisResult& OutResult);
 	ENGINE_API void AnalyzeMaterialTranslationOutput(FMaterialResource* MaterialResource, EShaderPlatform ShaderPlatform, bool ValidationMode, FMaterialAnalysisResult& OutResult);
 
-#if WITH_EDITOR
 	/** Checks to see if the given property references the texture */
 	ENGINE_API bool IsTextureReferencedByProperty(EMaterialProperty InProperty, const UTexture* InTexture);
 #endif // WITH_EDITOR

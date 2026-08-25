@@ -1397,6 +1397,8 @@ struct MIR::Internal::FModuleAnalyzer
 			.Extern_Internal = Extern,
 		};
 		Extern->AnalyzeInStage(Context, Stage);
+
+		Module->AddEstimatedTextureSamples(Stage, Extern->GetInfo().EstimatedTextureSamples);
 	}
 
 	void PartialDerivative_AnalyzeInStage(MIR::FPartialDerivative* PartialDerivative, MIR::EStage Stage)
@@ -1494,6 +1496,8 @@ struct MIR::Internal::FModuleAnalyzer
 
 	void TextureRead_AnalyzeInStage(MIR::FTextureRead* TextureRead, MIR::EStage Stage)
 	{
+		Module->AddEstimatedTextureSamples(Stage, 1);
+
 		// Only virtual texture reads need per-stage analysis: they bind their physical texture parameter and
 		// claim a layer on the VT stack acquired by their page table read operand.
 		if (!TextureRead->VTPageTable)
@@ -2332,6 +2336,29 @@ struct MIR::Internal::FModuleAnalyzer
 		CompilationOutput.NumUsedUVScalars = NumInterpolatedTexCoords * Params.NumVertexInterpolatorSlotsPerPage;
 
 		CompilationOutput.NumUsedCustomInterpolatorScalars = Module->Statistics.NumUsedVertexInterpolatorScalars;
+
+		// Decal response DBuffer samples, one per enabled response channel.
+		if (UMaterial const* ResponseMaterial = Params.MaterialInterface->GetMaterial())
+		{
+			int32 NumDecalResponseChannels = 0;
+			switch ((EMaterialDecalResponse)ResponseMaterial->GetMaterialDecalResponse())
+			{
+				case MDR_None:			NumDecalResponseChannels = 0; break;
+				case MDR_Color:			NumDecalResponseChannels = 1; break;
+				case MDR_Normal:		NumDecalResponseChannels = 1; break;
+				case MDR_Roughness:		NumDecalResponseChannels = 1; break;
+				case MDR_ColorNormal:		NumDecalResponseChannels = 2; break;
+				case MDR_ColorRoughness:	NumDecalResponseChannels = 2; break;
+				case MDR_NormalRoughness:	NumDecalResponseChannels = 2; break;
+				case MDR_ColorNormalRoughness:	NumDecalResponseChannels = 3; break;
+				case MDR_MAX:			break;
+			}
+			Module->AddEstimatedTextureSamples(MIR::Stage_Pixel, NumDecalResponseChannels);
+		}
+
+		// EstimatedNumTextureSamplesVS/PS are uint16 so clamp for pathological case.
+		CompilationOutput.EstimatedNumTextureSamplesVS = (uint16)FMath::Clamp(Module->Statistics.EstimatedTextureSamplesVS, 0, (int32)MAX_uint16);
+		CompilationOutput.EstimatedNumTextureSamplesPS = (uint16)FMath::Clamp(Module->Statistics.EstimatedTextureSamplesPS, 0, (int32)MAX_uint16);
 
 		// NumVirtualTextureFeedbackRequests / EstimatedNumVirtualTextureLookups
 		int32 NumVirtualTextureFeedbackRequests = 0;

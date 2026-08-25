@@ -37,6 +37,7 @@ struct FBuildModuleParams
 	EMaterialTranslatorProfile Profile = EMaterialTranslatorProfile::Compatibility;
 	bool bIsPreviewMaterial = false;
 	bool bDefaultParametersHalf = false;
+	bool bValidationMode = false;
 
 	// Custom output expressions to build into the module.
 	TArray<UMaterialExpressionCustomOutput*> CustomOutputExpressions;

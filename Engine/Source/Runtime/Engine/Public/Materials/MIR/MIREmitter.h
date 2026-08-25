@@ -1053,6 +1053,9 @@ public:
 	// expression Build() implementations should reproduce the legacy translator's behavior for maximum compatibility.
 	bool IsCompatibilityProfile() const { return Profile == EMaterialTranslatorProfile::Compatibility; }
 
+	// Whether this translation is a validation pass that should type check all quality branches.
+	bool IsValidating() const { return bValidationMode; }
+
 	// Returns the source material interface.
 	const UMaterialInterface* GetMaterialInterface() const { return MaterialInterface; }
 	const UMaterial* GetBaseMaterial() const { return BaseMaterial; }
@@ -1091,6 +1094,9 @@ private:
 
 	// Whether the FMaterial being translated is a preview material
 	bool bIsPreviewMaterial = false;
+
+	// Whether this translation is a validation pass.
+	bool bValidationMode = false;
 
 	// The behavioral profile the translator follows for this material.
 	EMaterialTranslatorProfile Profile = EMaterialTranslatorProfile::Compatibility;

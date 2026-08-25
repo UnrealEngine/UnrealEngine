@@ -35,6 +35,7 @@ void FMaterialExternalCodeDeclaration::UpdateHash(FXxHash64Builder& Hasher) cons
 	Hasher.Update(*Definition, Definition.NumBytesWithoutNull());
 	Hasher.Update(&Derivative, sizeof(Derivative));
 	Hasher.Update(&ShaderFrequency, sizeof(ShaderFrequency));
+	Hasher.Update(&EstimatedTextureSamples, sizeof(EstimatedTextureSamples));
 
 	for (const TEnumAsByte<EMaterialDomain>& InDomain : Domains)
 	{

@@ -76,6 +76,7 @@ MIR::FExternInfo FExternFromMaterialDecl::GetInfo() const
 		Info.DifferentialType = Info.Type;
 		// Use ForceInline because the ReturnType does not describe these declarations precisely enough to assume that we can declare a local of the type.
 		Info.Flags            = Declaration->bIsInlined ? MIR::EExternFlags::ForceInline : MIR::EExternFlags::None;
+		Info.EstimatedTextureSamples = Declaration->EstimatedTextureSamples;
 
 		switch (Declaration->Derivative)
 		{
@@ -211,6 +212,7 @@ MIR::FExternInfo FExternFromInlineDecl::GetInfo() const
 			.Type 			  = Decl->Type,
 			.DifferentialType = Decl->DifferentialType,
 			.Flags 			  = Flags,
+			.EstimatedTextureSamples = Decl->EstimatedTextureSamples,
 		};
 }
 
@@ -301,9 +303,10 @@ MIR::FExternInfo FExternSimpleHLSL::GetInfo() const
 {
 	return
 	{
-		.Name 			= TEXT("ExternSimpleHLSL"),
-		.Type 			= ToType(Type),
-		.Flags 			= MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials,
+		.Name = TEXT("ExternSimpleHLSL"),
+		.Type = ToType(Type),
+		.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials,
+		.EstimatedTextureSamples = EstimatedTextureSamples,
 	};
 }
 
@@ -321,6 +324,7 @@ void FExternSimpleHLSL::CopyTo(FExternSimpleHLSL& Other) const
 {
 	Other.CodeHLSL = CodeHLSL;
 	Other.Type = Type;
+	Other.EstimatedTextureSamples = EstimatedTextureSamples;
 }
 
 //------------------------------------------------------------------------

@@ -87,7 +87,7 @@ static FAutoConsoleVariableSink CNewMaterialTranslatorSink(FConsoleCommandDelega
 // Bump this GUID when changing anything that affects what we serialize into MIR DDC entries
 //
 // When MIR is no longer experimental, promote this to FDevSystemGuids::MaterialIRTranslationDDCVersion for branch-overridable versioning.
-static FGuid const GMaterialIRTranslationDDCVersion(0xCA6531C4, 0x56874751, 0x88807206, 0x353BFD8E);
+static FGuid const GMaterialIRTranslationDDCVersion(0x1D7C4A08, 0x5F93B2E6, 0xA40D8175, 0x6C2E72BE);
 
 static TAutoConsoleVariable<bool> CVarMaterialIREnableDumpIRGraph(
 	TEXT("r.Material.Translator.EnableDumpIRGraph"),
@@ -174,6 +174,7 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 		.Profile = MaterialInterface->GetTranslatorProfile(),
 		.bIsPreviewMaterial = Params.Material->IsPreview(),
 		.bDefaultParametersHalf = MaterialInterface->GetMaterial() != nullptr && MaterialInterface->GetMaterial()->FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Half_WithShaderParameters,
+		.bValidationMode = Params.bValidationMode,
 		.CustomOutputExpressions = MoveTemp(CustomOutputExpressions),
 		.MetadataBuilder = &MetadataBuilder,
 		.SubstrateTranslatorData = &SubstrateTranslatorData,
@@ -300,14 +301,19 @@ static bool TranslateMaterialToHLSL_Legacy(const FTranslateMaterialParams& Param
 {
 	const FMaterialShaderMapId& ShaderMapId = *Params.ShaderMapId;
 	FUtf8String DDCKeyString = GetMaterialShaderMapKeyString(ShaderMapId, FConservativeShaderParameters(Params.Material), Params.Material->GetShaderPlatform(), false);
+	// The DDC key does not encode validation mode and validation mode translation forces DDC off.
+	const bool bDisableDDC = Params.bForceDisableTranslationDDC || Params.bValidationMode;
+
 	FHLSLMaterialTranslator Translator(Params.Material, OutCompilationOutput, *Params.StaticParameters, Params.Material->GetShaderPlatform(), Params.Material->GetQualityLevel(), ShaderMapId.FeatureLevel, Params.TargetPlatform, &ShaderMapId.SubstrateCompilationConfig, DDCKeyString);
-	EHLSLMaterialTranslatorResult Result = Translator.Translate(false);
+	Translator.EnableValidationMode(Params.bValidationMode);
+	EHLSLMaterialTranslatorResult Result = Translator.Translate(bDisableDDC);
 
 	if (Result == EHLSLMaterialTranslatorResult::RetryWithoutDDC)
 	{
 		OutCompilationOutput = {};
 		Translator.~FHLSLMaterialTranslator();
 		new (&Translator) FHLSLMaterialTranslator(Params.Material, OutCompilationOutput, *Params.StaticParameters, Params.Material->GetShaderPlatform(), Params.Material->GetQualityLevel(), ShaderMapId.FeatureLevel, Params.TargetPlatform, &ShaderMapId.SubstrateCompilationConfig, DDCKeyString);
+		Translator.EnableValidationMode(Params.bValidationMode);
 		Result = Translator.Translate(true);
 	}
 
@@ -347,9 +353,9 @@ static bool TranslateMaterialToHLSL_MIR(FTranslateMaterialParams const& Params, 
 	STAT(double TranslationOnlyTime = 0.0);
 	STAT(double DDCRequestSerializeTime = 0.0);
 
-	// DDC is disabled for preview and transient materials, same policy as the legacy translator (HLSLMaterialTranslator.cpp:1200-1208).
+	// DDC is disabled for preview and transient materials, same policy as the legacy translator (HLSLMaterialTranslator.cpp:1200-1208). Also disabled by force disable, commandline, and validation mode.
 	static bool const bNoMaterialTranslationDDC = FParse::Param(FCommandLine::Get(), TEXT("nomaterialtranslationddc"));
-	bool const bDisableDDC = bNoMaterialTranslationDDC || Material->IsPreview() || !Material->IsPersistent();
+	bool const bDisableDDC = bNoMaterialTranslationDDC || Params.bForceDisableTranslationDDC || Params.bValidationMode || Material->IsPreview() || !Material->IsPersistent();
 
 	// Diagnostic translation logging, gated by the same flag as the legacy translator (HLSLMaterialTranslator.cpp:1188).
 	static bool const bVerbose = FParse::Param(FCommandLine::Get(), TEXT("verbosematerialtranslation"));

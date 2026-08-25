@@ -5478,6 +5478,19 @@ void UMaterialInterface::AnalyzeMaterialCompilationInCallback(TFunctionRef<void 
 #endif
 }
 
+#if WITH_EDITOR
+static TAutoConsoleVariable<int32> CVarMIRSamplerEstimateBias(
+	TEXT("r.Material.Translator.MIRSamplerEstimateBias"),
+	0,
+	TEXT("Added to the estimated texture sample count before it is compared against the platform sampler limit."),
+	ECVF_Default);
+
+// Applied at comparison time only, never baked into the stored estimate.
+static uint16 GetMIRSamplerEstimateBias()
+{
+	return (uint16)FMath::Clamp(CVarMIRSamplerEstimateBias.GetValueOnAnyThread(), 0, (int32)MAX_uint16);
+}
+
 void UMaterialInterface::AnalyzeMaterialTranslationOutput(FMaterialResource* MaterialResource, EShaderPlatform ShaderPlatform, FMaterialAnalysisResult& OutResult)
 {
 	UMaterialInterface::AnalyzeMaterialTranslationOutput(MaterialResource, ShaderPlatform, false, OutResult);
@@ -5485,23 +5498,58 @@ void UMaterialInterface::AnalyzeMaterialTranslationOutput(FMaterialResource* Mat
 
 void UMaterialInterface::AnalyzeMaterialTranslationOutput(FMaterialResource* MaterialResource, EShaderPlatform ShaderPlatform, bool ValidationMode, FMaterialAnalysisResult& OutResult)
 {
-#if WITH_EDITORONLY_DATA
+	// The dispatch derives the platform from the resource, so a caller requesting a different one would silently analyze something else.
+	// We could remove the ShaderPlatform parameter if we don't mind deprecating the API.
+	if (!ensureMsgf(MaterialResource->GetShaderPlatform() == ShaderPlatform,
+		TEXT("AnalyzeMaterialTranslationOutput called with a shader platform that does not match the resource.")))
+	{
+		// Leave an error string so consumers reading GetCompileErrors report the misuse rather than a bare translation failure.
+		MaterialResource->SetCompileErrors({ TEXT("AnalyzeMaterialTranslationOutput called with a shader platform that does not match the resource.") });
+		OutResult = {};
+		return;
+	}
+
 	FStaticParameterSet StaticParamSet;
 	MaterialResource->GetStaticParameterSet(StaticParamSet);
 
+	FMaterialShaderMapId ShaderMapId;
+	MaterialResource->BuildShaderMapId(ShaderMapId, nullptr);
+
 	FMaterialCompilationOutput TempOutput;
-	FHLSLMaterialTranslator MaterialTranslator(MaterialResource, TempOutput, StaticParamSet, ShaderPlatform, MaterialResource->GetQualityLevel(), MaterialResource->GetFeatureLevel());
-	MaterialTranslator.EnableValidationMode(ValidationMode);
+	TRefCountPtr<FSharedShaderCompilerEnvironment> MaterialEnvironment;
 
-	const EHLSLMaterialTranslatorResult TranslationResult = MaterialTranslator.Translate(true);
+	// The legacy translator writes FMaterial::CompileErrors directly, the MIR path fills this array.
+	TArray<FString> CompileErrors;
 
-	OutResult.bTranslationSuccess = TranslationResult == EHLSLMaterialTranslatorResult::Success;
+	FTranslateMaterialParams Params;
+	Params.Material = MaterialResource;
+	Params.TargetPlatform = nullptr;
+	Params.FeatureLevel = ShaderMapId.FeatureLevel;
+	Params.QualityLevel = MaterialResource->GetQualityLevel();
+	Params.StaticParameters = &StaticParamSet;
+	Params.ShaderMapId = &ShaderMapId;
+	Params.OutCompileErrors = &CompileErrors;
+	Params.bValidationMode = ValidationMode;
+	Params.bForceDisableTranslationDDC = true;
+
+	OutResult.bTranslationSuccess = TranslateMaterialToHLSL(Params, TempOutput, MaterialEnvironment);
 	OutResult.EstimatedNumTextureSamplesVS = TempOutput.EstimatedNumTextureSamplesVS;
 	OutResult.EstimatedNumTextureSamplesPS = TempOutput.EstimatedNumTextureSamplesPS;
-#else
-	OutResult = {};
-#endif
+
+	// This condition mirrors the dispatch inside TranslateMaterialToHLSL exactly, including the
+	// restrictive mode override, so it agrees with the translator that actually ran.
+	const bool bUsedNewTranslator = ShaderMapId.bUsingNewHLSLGenerator && !bEnableRestrictiveMaterialMode;
+	if (bUsedNewTranslator)
+	{
+		OutResult.SamplerEstimateBias = GetMIRSamplerEstimateBias();
+		MaterialResource->SetCompileErrors(CompileErrors);
+	}
+	else
+	{
+		OutResult.SamplerEstimateBias = 0;
+	}
 }
+#endif // WITH_EDITOR
 
 #if WITH_EDITOR
 bool UMaterialInterface::IsTextureReferencedByProperty(EMaterialProperty InProperty, const UTexture* InTexture)
@@ -7605,6 +7653,8 @@ public:
 		FMaterialShaderMapId ShaderMapId;
 		BuildShaderMapId(ShaderMapId, nullptr);
 
+		// This path stays deliberately MIR-only rather than routing through the shared dispatch in
+		// TranslateMaterialToHLSL: it gates no content and only estimates a shader layout.
 		// TODO: Handle DDC Key creation once new translator supports it
 		if (ShaderMapId.bUsingNewHLSLGenerator && !bEnableRestrictiveMaterialMode)
 		{

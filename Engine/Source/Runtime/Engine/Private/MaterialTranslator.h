@@ -47,8 +47,15 @@ struct FTranslateMaterialParams
 	FMaterialInsights* TargetInsights = nullptr;
 
 	// Optional; if non-null, populated with error strings and offending expressions on failure.
+	// Honoured by the MIR path only. The legacy translator writes errors to FMaterial directly.
 	TArray<FString>* OutCompileErrors = nullptr;
 	TArray<TObjectPtr<UMaterialExpression>>* OutErrorExpressions = nullptr;
+
+	// Broadens translation to type check branches that the target configuration would not select.
+	bool bValidationMode = false;
+
+	// Forces the translation DDC off for this call.
+	bool bForceDisableTranslationDDC = false;
 };
 
 // Builds the MIR module for the given material. Returns true on success.

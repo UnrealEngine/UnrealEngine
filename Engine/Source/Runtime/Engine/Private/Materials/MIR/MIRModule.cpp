@@ -159,6 +159,22 @@ bool FModule::IsMaterialPropertyUsed(EMaterialProperty InProperty) const
 	return PropertyValues[InProperty] && !PropertyValues[InProperty]->EqualsConstant(FMaterialAttributeDefinitionMap::GetDefaultValue(InProperty));
 }
 
+void FModule::AddEstimatedTextureSamples(MIR::EStage Stage, int32 Count)
+{
+	if (Count <= 0)
+	{
+		return;
+	}
+	if (Stage == MIR::Stage_Vertex)
+	{
+		Statistics.EstimatedTextureSamplesVS += Count;
+	}
+	else if (Stage == MIR::Stage_Pixel)
+	{
+		Statistics.EstimatedTextureSamplesPS += Count;
+	}
+}
+
 
 } // namespace MIR
 

@@ -1138,6 +1138,18 @@ void UMaterialExpressionQualitySwitch::Build(MIR::FEmitter& Em)
 		MaterialToMIR::CheckInputIsConnected(Em, Default, TEXT("Default"));
 	}
 
+	// Validation pass: build every connected quality input so its subgraph is type checked, then discard the results.
+	if (Em.IsValidating())
+	{
+		for (int32 QualityIndex = 0; QualityIndex < (int32)UE_ARRAY_COUNT(Inputs); ++QualityIndex)
+		{
+			if (Inputs[QualityIndex].IsConnected())
+			{
+				Em.TryInput(&Inputs[QualityIndex]);
+			}
+		}
+	}
+
 	EMaterialQualityLevel::Type QualityLevelToCompile = Em.GetQualityLevel();
 	if (QualityLevelToCompile != EMaterialQualityLevel::Num)
 	{
@@ -1880,6 +1892,8 @@ struct FScreenTextureExtern
 			// If no expression is emitted we force inline to avoid assigning an empty string to a local.
 			// Otherwise we just set the inline hint and allow the lowering to control inlining.
 			.Flags = EmitsHLSLExpression() ? MIR::EExternFlags::Inline : MIR::EExternFlags::ForceInline,
+			// Every kind resolves to a screen texture fetch except ForceNeeds, which only turns defines on.
+			.EstimatedTextureSamples = Kind == EScreenTexture::SceneTextureForceNeeds ? 0 : 1,
 		};
 	}
 
@@ -3486,6 +3500,7 @@ static FValueRef EmitSparseVolumeTextureReadExtern(MIR::FEmitter& Em, FValueRef 
 				.Name  = TEXTVIEW("SVTPageTableSample"),
 				.Type  = MIR::FType::MakeFloatVector(3),
 				.Flags = MIR::EExternFlags::ZeroDifferentials,
+				.EstimatedTextureSamples = 1, // The page table read.
 			};
 		}
 
@@ -3535,6 +3550,7 @@ static FValueRef EmitSparseVolumeTextureReadExtern(MIR::FEmitter& Em, FValueRef 
 				.Name  = TEXTVIEW("SVTPhysicalSample"),
 				.Type  = MIR::FType::MakeFloatVector(4),
 				.Flags = MIR::EExternFlags::ZeroDifferentials,
+				.EstimatedTextureSamples = 1, // The physical tile data read.
 			};
 		}
 
@@ -6388,8 +6404,11 @@ void UMaterialExpressionNoise::Build(MIR::FEmitter& Em)
 	FValueRef TilingValue = Em.ConstantBool(bTiling);
 	FValueRef RepeatSizeValue = Em.ConstantFloat(RepeatSize);
 
+	const bool bTextureNoise = (NoiseFunction == NOISEFUNCTION_SimplexTex || NoiseFunction == NOISEFUNCTION_GradientTex || NoiseFunction == NOISEFUNCTION_GradientTex3D);
+	const int32 EstimatedTextureSamples = bTextureNoise ? 1 : 0;
+
 	Em.Output(0, Em.Extern<MIR::FExternSimpleHLSL>(
-		{ MIR::EExternSimpleType::Float1, TEXT("MaterialExpressionNoise($0,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)") },
+		{ MIR::EExternSimpleType::Float1, TEXT("MaterialExpressionNoise($0,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)"), EstimatedTextureSamples },
 		PositionInput,
 		ScaleValue,
 		QualityValue,
@@ -6954,7 +6973,8 @@ void UMaterialExpressionPathTracingBufferTexture::Build(MIR::FEmitter& Em)
 				{
 					.Name = TEXT("PathTracingBufferTexture"),
 					.Type  = MIR::FType::MakeFloatVector(4),
-					.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials, 
+					.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials,
+					.EstimatedTextureSamples = 1, // The buffer lookup.
 				};
 		}
 
@@ -7183,7 +7203,7 @@ void UMaterialExpressionSobol::Build(MIR::FEmitter& Em)
 	FValueRef CellValue   = Em.CastToFloat(Em.InputDefaultFloat2(&Cell, { 0.f, 0.f }), 2);   // float2
 	FValueRef IndexValue  = Em.InputDefaultInt(&Index, ConstIndex);                          // int
 	FValueRef SeedValue   = Em.CastToFloat(Em.InputDefaultFloat2(&Seed, { (float)ConstSeed.X, (float)ConstSeed.Y }), 2); // float2
-	FValueRef SobolBits   = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Int2, TEXT("SobolIndex(SobolPixel(uint2($0)), uint($1))") }, CellValue, IndexValue);
+	FValueRef SobolBits   = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Int2, TEXT("SobolIndex(SobolPixel(uint2($0)), uint($1))"), /*EstimatedTextureSamples=*/2 }, CellValue, IndexValue);
 	FValueRef SeedUint    = Em.CastToInt(Em.Multiply(SeedValue,Em.ConstantFloat(65536.0f)), 2);
 	FValueRef MaskedBits  = Em.BitwiseAnd(Em.BitwiseXor(SobolBits, SeedUint), Em.ConstantInt(0xffff));
 	FValueRef Normalized  = Em.Divide(Em.CastToFloat(MaskedBits, 2), Em.ConstantFloat(65536.0f));
@@ -7285,7 +7305,7 @@ void UMaterialExpressionTemporalSobol::Build(MIR::FEmitter& Em)
     FValueRef FrameIndex  = Em.Add(FrameMod8, Em.Multiply(IndexValue, Em.ConstantInt(8)));
 
     // SobolIndex(SobolPixel(uint2(Parameters.SvPosition.xy)), FrameIndexU)
-	FValueRef Sobol = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Int2, TEXT("SobolIndex(SobolPixel(uint2(Parameters.SvPosition.xy)), uint($0))") }, FrameIndex);
+	FValueRef Sobol = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Int2, TEXT("SobolIndex(SobolPixel(uint2(Parameters.SvPosition.xy)), uint($0))"), /*EstimatedTextureSamples=*/2 }, FrameIndex);
 
 	// uint2(SeedValue * 0x10000) & 0xffff)
 	FValueRef Scale      = Em.ConstantFloat(65536.0f); // 0x1000
@@ -7347,9 +7367,6 @@ void UMaterialExpressionNeuralNetworkOutput::Build(MIR::FEmitter& Em)
 
 	BufferIndex = Em.CastToFloat(BufferIndex, 4);
 
-	// @massimo.tristano another note on this. do we need this in the new translator?
-	// AddEstimatedTextureSample();
-
 	struct FNeuralNetworkOutputExtern
 	{
 		const TCHAR* Code;
@@ -7360,6 +7377,7 @@ void UMaterialExpressionNeuralNetworkOutput::Build(MIR::FEmitter& Em)
 				.Name = TEXT("NeuralNetworkOutputExtern"),
 				.Type = MIR::FType::MakeFloatVector(4),
 				.Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials,
+				.EstimatedTextureSamples = 1,
 			};
 		}
 
