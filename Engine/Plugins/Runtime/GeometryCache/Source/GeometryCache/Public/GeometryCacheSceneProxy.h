@@ -278,7 +278,7 @@ public:
 	bool bResourcesInitialized;
 
 #if RHI_RAYTRACING
-	bool bInitializedRayTracing = false;
+	bool bRayTracingGeometryDirty = true;
 	FRayTracingGeometry RayTracingGeometry;
 #endif
 };
@@ -342,7 +342,8 @@ private:
 	UE_API void FrameUpdate(FRHICommandListBase& RHICmdList) const;
 
 #if RHI_RAYTRACING
-	UE_API void InitRayTracing(FRHICommandListBase& RHICmdList);
+	/** Goes through the update manager so RDG orders the BLAS build against the scene build; building directly on the command list races an async-compute TLAS. */
+	UE_API void UpdateRayTracingGeometry(FRayTracingInstanceCollector& Collector, int32 ViewIndex, FGeomCacheTrackProxy& TrackProxy);
 #endif
 
 	UE_API void CreateMeshBatch(

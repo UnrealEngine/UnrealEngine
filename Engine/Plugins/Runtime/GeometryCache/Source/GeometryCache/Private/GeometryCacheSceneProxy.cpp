@@ -181,19 +181,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		SceneProxy->FrameUpdate(RHICmdList);
 	});
 
-	if (IsRayTracingEnabled())
-	{
 #if RHI_RAYTRACING
-		{
-			RayTracingDebugName = Component->GetFName();
-			ENQUEUE_RENDER_COMMAND(FGeometryCacheInitRayTracingGeometry)(
-			[SceneProxy](FRHICommandListImmediate& RHICmdList)
-			{
-				SceneProxy->InitRayTracing(RHICmdList);
-			});
-		}
+	RayTracingDebugName = Component->GetFName();
 #endif
-	}
 }
 
 FGeometryCacheSceneProxy::~FGeometryCacheSceneProxy()
@@ -540,8 +530,142 @@ void FGeometryCacheSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstance
 
 				Collector.AddRayTracingInstance(ViewIndex, RayTracingInstance);
 			}
+
+			// Geometry is shared by all views, so update once.
+			UpdateRayTracingGeometry(Collector, FirstActiveViewIndex, *TrackProxy);
 		}
 	}
+}
+
+void FGeometryCacheSceneProxy::UpdateRayTracingGeometry(FRayTracingInstanceCollector& Collector, int32 ViewIndex, FGeomCacheTrackProxy& TrackProxy)
+{
+	// Registers with GRayTracingGeometryManager and satisfies the IsInitialized() check in
+	// AddDynamicGeometryToUpdate. Deliberately before the initializer has segments, so InitRHI creates
+	// nothing and skips the manager build request, which runs outside RDG.
+	if (!TrackProxy.RayTracingGeometry.IsInitialized())
+	{
+		FRayTracingGeometryInitializer Initializer;
+		Initializer.DebugName = RayTracingDebugName;
+		Initializer.GeometryType = RTGT_Triangles;
+		Initializer.bFastBuild = false;
+		Initializer.bAllowCompaction = false;
+		Initializer.TotalPrimitiveCount = 0;
+
+		TrackProxy.RayTracingGeometry.SetInitializer(MoveTemp(Initializer));
+		TrackProxy.RayTracingGeometry.InitResource(Collector.GetRHICommandList());
+	}
+
+	// Early out if TrackProxy is valid.
+	if (!TrackProxy.bRayTracingGeometryDirty
+		&& TrackProxy.RayTracingGeometry.IsValid()
+		&& !TrackProxy.RayTracingGeometry.IsEvicted())
+	{
+		return;
+	}
+
+	const int32 PositionBufferIndex = TrackProxy.CurrentPositionBufferIndex != -1 ? TrackProxy.CurrentPositionBufferIndex % 2 : 0;
+	FGeomCacheVertexBuffer& PositionBuffer = TrackProxy.PositionBuffers[PositionBufferIndex];
+	const FGeometryCacheMeshData* MeshData = TrackProxy.bNextFrameMeshDataSelected ? TrackProxy.NextFrameMeshData : TrackProxy.MeshData;
+	const uint32 IndexBufferNumTriangles = TrackProxy.IndexBuffer.NumValidIndices / 3;
+
+	const FRayTracingGeometryInitializer& RayTracingGeometryInitializer = TrackProxy.RayTracingGeometry.GetInitializer();
+
+	// Anything that changes BLAS size or layout needs a new geometry object; the rest can be rebuilt in place.
+	bool bRequireRecreate = false;
+	bRequireRecreate = bRequireRecreate || RayTracingGeometryInitializer.IndexBuffer != TrackProxy.IndexBuffer.IndexBufferRHI;
+	bRequireRecreate = bRequireRecreate || RayTracingGeometryInitializer.Segments.Num() != MeshData->BatchesInfo.Num();
+
+	if (!bRequireRecreate)
+	{
+		for (int32 SegmentIndex = 0; SegmentIndex < MeshData->BatchesInfo.Num(); ++SegmentIndex)
+		{
+			const FRayTracingGeometrySegment& Segment = RayTracingGeometryInitializer.Segments[SegmentIndex];
+
+			const uint32 MaxSegmentVertices = PositionBuffer.GetSizeInBytes() / Segment.VertexBufferStride; // conservative estimate
+			bRequireRecreate = bRequireRecreate || Segment.MaxVertices != MaxSegmentVertices;
+		}
+	}
+
+	uint32 TotalPrimitiveCount = 0;
+	uint32 MaxVertices = 0;
+	TArray<FRayTracingGeometrySegment> Segments;
+	Segments.Reserve(MeshData->BatchesInfo.Num());
+
+	for (const FGeometryCacheMeshBatchInfo& BatchInfo : MeshData->BatchesInfo)
+	{
+		FRayTracingGeometrySegment Segment;
+		Segment.FirstPrimitive = BatchInfo.StartIndex / 3;
+		Segment.NumPrimitives = BatchInfo.NumTriangles;
+
+		// Ensure that a geometry segment does not access the index buffer out of bounds
+		if (!ensureMsgf(Segment.FirstPrimitive + Segment.NumPrimitives <= IndexBufferNumTriangles,
+			TEXT("Ray tracing geometry index buffer is smaller than what's required by FGeometryCacheMeshBatchInfo. ")
+			TEXT("Segment.FirstPrimitive=%d Segment.NumPrimitives=%d RequiredIndexBufferTriangles=%d IndexBufferNumTriangles=%d"),
+			Segment.FirstPrimitive, Segment.NumPrimitives, Segment.FirstPrimitive + Segment.NumPrimitives, IndexBufferNumTriangles))
+		{
+			Segment.NumPrimitives = IndexBufferNumTriangles - FMath::Min<uint32>(Segment.FirstPrimitive, IndexBufferNumTriangles);
+		}
+
+		Segment.VertexBuffer = PositionBuffer.VertexBufferRHI;
+		Segment.MaxVertices = PositionBuffer.GetSizeInBytes() / Segment.VertexBufferStride; // conservative estimate
+
+		// Uniform across segments (same buffer, same stride). The manager compares NumVertices against it.
+		MaxVertices = Segment.MaxVertices;
+
+		TotalPrimitiveCount += Segment.NumPrimitives;
+		Segments.Add(Segment);
+	}
+
+	// IsValid() asserts a non-zero primitive count, and empty tracks never get an index buffer.
+	if (TotalPrimitiveCount == 0 || TrackProxy.IndexBuffer.IndexBufferRHI == nullptr)
+	{
+		return;
+	}
+
+	bRequireRecreate = bRequireRecreate || RayTracingGeometryInitializer.TotalPrimitiveCount != TotalPrimitiveCount;
+
+	if (bRequireRecreate)
+	{
+		FRayTracingGeometryInitializer NewRayTracingGeometryInitializer = RayTracingGeometryInitializer;
+		NewRayTracingGeometryInitializer.IndexBuffer = TrackProxy.IndexBuffer.IndexBufferRHI;
+		NewRayTracingGeometryInitializer.IndexBufferStride = TrackProxy.IndexBuffer.IndexBufferRHI->GetStride();
+		NewRayTracingGeometryInitializer.TotalPrimitiveCount = TotalPrimitiveCount;
+		NewRayTracingGeometryInitializer.Segments = MoveTemp(Segments);
+
+		// Creating RHI resources here is safe even when the gather runs as a task: parallel gathering is
+		// gated on GSupportsParallelRenderingTasksWithSeparateRHIThread.
+		TrackProxy.RayTracingGeometry.SetInitializer(MoveTemp(NewRayTracingGeometryInitializer));
+		TrackProxy.RayTracingGeometry.CreateRayTracingGeometry(Collector.GetRHICommandList(), ERTAccelerationStructureBuildPriority::Skip);
+	}
+	else if (TrackProxy.RayTracingGeometry.IsValid() && !TrackProxy.RayTracingGeometry.IsEvicted())
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		// TODO: Shouldn't directly modify FRayTracingGeometry initializer
+		TrackProxy.RayTracingGeometry.Initializer.Segments = MoveTemp(Segments);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+	else
+	{
+		return;
+	}
+
+	// Positions can change arbitrarily between frames, so a refit would leave a poor quality BLAS. This also
+	// keeps the request off the manager's update budget, which may skip it and leave a stale BLAS.
+	TrackProxy.RayTracingGeometry.SetRequiresBuild(true);
+
+	FRayTracingDynamicGeometryUpdateParams UpdateParams;
+	UpdateParams.Geometry = &TrackProxy.RayTracingGeometry;
+
+	// Empty MeshBatchesView and null Buffer select the manager's build-only path: no deformer dispatch, no
+	// shared vertex buffer, segments used as set above. Positions are CPU-produced in FrameUpdate.
+	// NumTriangles/NumVertices must match the initializer or the manager resizes the geometry down to one
+	// segment, which is invalid for a multi-segment Alembic cache.
+	UpdateParams.NumTriangles = TotalPrimitiveCount;
+	UpdateParams.NumVertices = MaxVertices;
+	UpdateParams.VertexBufferSize = PositionBuffer.GetSizeInBytes();
+
+	Collector.AddRayTracingGeometryUpdate(ViewIndex, MoveTemp(UpdateParams));
+	TrackProxy.bRayTracingGeometryDirty = false;
 }
 #endif
 
@@ -607,113 +731,16 @@ void FGeometryCacheSceneProxy::UpdateAnimation(FRHICommandListBase& RHICmdList, 
 	// Always update in render thread regardless of visibility, ray tracing or not
 	FrameUpdate(RHICmdList);
 
-	if (IsRayTracingEnabled())
-	{
 #if RHI_RAYTRACING
-		for (FGeomCacheTrackProxy* Section : Tracks)
+	// Outside the cvar check: toggling it back on must not leave stale BLASes.
+	for (FGeomCacheTrackProxy* TrackProxy : Tracks)
+	{
+		if (TrackProxy != nullptr)
 		{
-			if (Section != nullptr)
-			{
-				const FVisibilitySample& VisibilitySample = Section->GetVisibilitySample(Time, bLooping);
-				if (!VisibilitySample.bVisibilityState)
-				{
-					continue;
-				}
-
-				if (!Section->bInitializedRayTracing)
-				{
-					InitRayTracing(RHICmdList);
-				}
-			
-				const int PositionBufferIndex = Section->CurrentPositionBufferIndex != -1 ? Section->CurrentPositionBufferIndex % 2 : 0;
-				const FGeometryCacheMeshData* MeshData = Section->bNextFrameMeshDataSelected ? Section->NextFrameMeshData : Section->MeshData;
-				const uint32 IndexBufferNumTriangles = Section->IndexBuffer.NumValidIndices / 3;
-
-				const FRayTracingGeometryInitializer& RayTracingGeometryInitializer = Section->RayTracingGeometry.GetInitializer();
-				// Check if a full RaytracingGeometry object needs to be recreated. 
-				// Recreate when:
-				// - index buffer changes (grew in size)
-				// - total primitive count changes
-				// - segment count or vertex count changed (change BLAS size)
-				bool bRequireRecreate = false;
-				bRequireRecreate = bRequireRecreate || RayTracingGeometryInitializer.IndexBuffer != Section->IndexBuffer.IndexBufferRHI;
-				bRequireRecreate = bRequireRecreate || RayTracingGeometryInitializer.Segments.Num() != MeshData->BatchesInfo.Num();
-
-				// Validate the max vertex count on all segments 
-				if (!bRequireRecreate)
-				{
-					for (int32 SegmentIndex = 0; SegmentIndex < MeshData->BatchesInfo.Num(); ++SegmentIndex)
-					{
-						const FGeometryCacheMeshBatchInfo& BatchInfo = MeshData->BatchesInfo[SegmentIndex];
-						const FRayTracingGeometrySegment& Segment = RayTracingGeometryInitializer.Segments[SegmentIndex];
-
-						int32 MaxSegmentVertices = Section->PositionBuffers[PositionBufferIndex].GetSizeInBytes() / Segment.VertexBufferStride; // conservative estimate
-						bRequireRecreate = bRequireRecreate || Segment.MaxVertices != MaxSegmentVertices;
-					}
-				}
-
-				uint32 TotalPrimitiveCount = 0;
-				TArray<FRayTracingGeometrySegment> Segments;
-				Segments.Reserve(MeshData->BatchesInfo.Num());
-
-				for (const FGeometryCacheMeshBatchInfo& BatchInfo : MeshData->BatchesInfo)
-				{
-					FRayTracingGeometrySegment Segment;
-					Segment.FirstPrimitive = BatchInfo.StartIndex / 3;
-					Segment.NumPrimitives = BatchInfo.NumTriangles;
-
-					// Ensure that a geometry segment does not access the index buffer out of bounds
-					if (!ensureMsgf(Segment.FirstPrimitive + Segment.NumPrimitives <= IndexBufferNumTriangles,
-						TEXT("Ray tracing geometry index buffer is smaller than what's required by FGeometryCacheMeshBatchInfo. ")
-						TEXT("Segment.FirstPrimitive=%d Segment.NumPrimitives=%d RequiredIndexBufferTriangles=%d IndexBufferNumTriangles=%d"),
-						Segment.FirstPrimitive, Segment.NumPrimitives, Segment.FirstPrimitive+Segment.NumPrimitives, IndexBufferNumTriangles))
-					{
-						Segment.NumPrimitives = IndexBufferNumTriangles - FMath::Min<uint32>(Segment.FirstPrimitive, IndexBufferNumTriangles);
-					}
-
-					Segment.VertexBuffer = Section->PositionBuffers[PositionBufferIndex].VertexBufferRHI;
-					Segment.MaxVertices = Section->PositionBuffers[PositionBufferIndex].GetSizeInBytes() / Segment.VertexBufferStride; // conservative estimate
-
-					Segments.Add(Segment);
-					TotalPrimitiveCount += Segment.NumPrimitives;
-				}
-
-				bRequireRecreate = bRequireRecreate || RayTracingGeometryInitializer.TotalPrimitiveCount != TotalPrimitiveCount;
-
-				if (bRequireRecreate)
-				{
-					Section->RayTracingGeometry.ReleaseRHI();
-
-					{
-						FRayTracingGeometryInitializer NewRayTracingGeometryInitializer = RayTracingGeometryInitializer;
-						NewRayTracingGeometryInitializer.IndexBuffer = Section->IndexBuffer.IndexBufferRHI;
-						NewRayTracingGeometryInitializer.IndexBufferStride = Section->IndexBuffer.IndexBufferRHI->GetStride();
-						NewRayTracingGeometryInitializer.TotalPrimitiveCount = TotalPrimitiveCount;
-						NewRayTracingGeometryInitializer.Segments = MoveTemp(Segments);
-
-						Section->RayTracingGeometry.SetInitializer(MoveTemp(NewRayTracingGeometryInitializer));
-					}
-
-					Section->RayTracingGeometry.InitRHI(RHICmdList);
-				}
-				else if(Section->RayTracingGeometry.IsValid() && !Section->RayTracingGeometry.IsEvicted())
-				{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-					// TODO: Shouldn't directly modify FRayTracingGeometry initializer
-					Section->RayTracingGeometry.Initializer.Segments = MoveTemp(Segments);
-
-					// Request full build on same geometry because data might have changed to much for update call?
-					FRayTracingGeometryBuildParams BuildParams;
-					BuildParams.Geometry = Section->RayTracingGeometry.GetRHI();
-					BuildParams.BuildMode = EAccelerationStructureBuildMode::Build;
-					BuildParams.Segments = Section->RayTracingGeometry.Initializer.Segments;
-					FRHIComputeCommandList::Get(RHICmdList).BuildAccelerationStructures(MakeArrayView(&BuildParams, 1));
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-				}
-			}
+			TrackProxy->bRayTracingGeometryDirty = true;
 		}
-#endif
 	}
+#endif
 }
 
 void FGeometryCacheSceneProxy::FrameUpdate(FRHICommandListBase& RHICmdList) const
@@ -1394,59 +1421,6 @@ void FGeometryCacheSceneProxy::FrameUpdate(FRHICommandListBase& RHICmdList) cons
 		}
 	}
 }
-
-#if RHI_RAYTRACING
-void FGeometryCacheSceneProxy::InitRayTracing(FRHICommandListBase& RHICmdList)
-{
-	for (FGeomCacheTrackProxy* Section : Tracks)
-	{
-		if (Section != nullptr)
-		{
-			const FVisibilitySample& VisibilitySample = Section->GetVisibilitySample(Time, bLooping);
-			if (!VisibilitySample.bVisibilityState)
-			{
-				continue;
-			}
-
-			FRayTracingGeometryInitializer Initializer;
-			Initializer.DebugName = RayTracingDebugName;
-			const int PositionBufferIndex = Section->CurrentPositionBufferIndex != -1 ? Section->CurrentPositionBufferIndex % 2 : 0;
-			Initializer.TotalPrimitiveCount = 0;
-			Initializer.GeometryType = RTGT_Triangles;
-			Initializer.bFastBuild = false;
-			Initializer.bAllowCompaction = false;
-
-			TArray<FRayTracingGeometrySegment> Segments;
-			const FGeometryCacheMeshData* MeshData = Section->bNextFrameMeshDataSelected ? Section->NextFrameMeshData : Section->MeshData;
-			for (const FGeometryCacheMeshBatchInfo& BatchInfo : MeshData->BatchesInfo)
-			{
-				FRayTracingGeometrySegment Segment;
-				Segment.FirstPrimitive = BatchInfo.StartIndex / 3;
-				Segment.NumPrimitives = BatchInfo.NumTriangles;
-				Segment.VertexBuffer = Section->PositionBuffers[PositionBufferIndex].VertexBufferRHI;
-				Segment.MaxVertices = Section->PositionBuffers[PositionBufferIndex].GetSizeInBytes() / Segment.VertexBufferStride; // conservative estimate
-				Segments.Add(Segment);
-				Initializer.TotalPrimitiveCount += BatchInfo.NumTriangles;
-			}
-
-			Initializer.Segments = Segments;
-
-			// The geometry is not considered valid for initialization unless it has any triangles
-			if (Initializer.TotalPrimitiveCount > 0)
-			{
-				Initializer.IndexBuffer = Section->IndexBuffer.IndexBufferRHI;
-				Initializer.IndexBufferStride = Section->IndexBuffer.IndexBufferRHI->GetStride();
-			}
-
-			Section->RayTracingGeometry.SetInitializer(Initializer);
-			Section->RayTracingGeometry.InitResource(RHICmdList);
-			
-			Section->bInitializedRayTracing = true;
-		}
-	}
-
-}
-#endif
 
 void FGeometryCacheSceneProxy::UpdateSectionWorldMatrix(const int32 SectionIndex, const FMatrix& WorldMatrix)
 {
