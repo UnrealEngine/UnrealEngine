@@ -642,7 +642,17 @@ void UHairCardGeneratorPluginSettings::UpdateParentInfo()
 
 void UHairCardGeneratorPluginSettings::UpdateHairWidths()
 {
-	int const NumPhysGroups = GroomAsset->GetHairDescriptionGroups().HairGroups.Num();
+	bool bValidGroups = GroomAsset->AreGroupsValid();
+	HairWidths.Reset();
+	RootScales.Reset();
+	TipScales.Reset();
+	
+	if (!bValidGroups)
+	{
+		return;
+	}
+	
+	int const NumPhysGroups = GroomAsset->GetHairGroupsRendering().Num();
 
 	HairWidths.Init(-1.0, NumPhysGroups);
 	RootScales.Init(1.0, NumPhysGroups);

@@ -539,8 +539,15 @@ bool FHairCardGeneratorUtils::BuildCardsAssets(UGroomAsset* NewGroomAsset, FHair
 		}
 	}
 	
+	if (!NewGroomAsset->AreGroupsValid())
+	{
+		UE_LOGF(LogHairCardGenerator, Error, "No valid hair rendering groups, unable to generate.");
+		HairCardGeneratorEditor_Impl::CreateFinishNotification(false, LOCTEXT("HairCardGen.NoValidRenderingGroups", "No valid hair rendering groups, unable to generate."));
+		return false;
+	}
+	
 	// Use num groups and out group id to determine mesh name
-	const int32 NumPhysGroups = NewGroomAsset->GetHairDescriptionGroups().HairGroups.Num();
+	const int32 NumPhysGroups = NewGroomAsset->GetHairGroupsRendering().Num();
 
 	// Generate static mesh from cards and add to destination package
 	if ( GenerationSettings->CheckGenerationFlags(GenFlags, EHairCardGenerationPipeline::GenerateMesh) )
