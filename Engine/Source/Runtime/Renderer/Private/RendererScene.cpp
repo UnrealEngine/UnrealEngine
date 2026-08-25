@@ -5568,6 +5568,9 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			float EndCullDistance = CullDistance.Payload.Value.Y;
 		
 			SceneProxy->SetInstanceCullDistance_RenderThread(StartCullDistance, EndCullDistance);
+
+			PrimitiveData.GPUSceneDirty.MarkDirty(CullDistance.SceneInfo->GetPersistentIndex());
+			PrimitivesNeedingUniformBufferUpdate[CullDistance.SceneInfo->PackedIndex] = true;
 		}
 	}
 
