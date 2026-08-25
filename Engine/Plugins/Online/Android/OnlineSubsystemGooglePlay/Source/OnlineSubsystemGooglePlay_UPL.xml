@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--OnlineSubsystemGooglePlay plugin additions-->
-<root xmlns:android="http://schemas.android.com/apk/res/android">	
+<root xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
 	<init>
 		<log text="Subsystem Google Play SDK Android init"/>
 		<setBoolFromProperty result="bEnableGooglePlaySupport" ini="Engine" section="/Script/AndroidRuntimeSettings.AndroidRuntimeSettings" property="bEnableGooglePlaySupport" default="false"/>
+		<setBoolFromProperty result="bAutoInitGooglePlayGamesAtStartup" ini="Engine" section="/Script/AndroidRuntimeSettings.AndroidRuntimeSettings" property="bAutoInitGooglePlayGamesAtStartup" default="true"/>
 		<setBoolFromProperty result="bSupportsInAppPurchasing" ini="Engine" section="OnlineSubsystemGooglePlay.Store" property="bSupportsInAppPurchasing" default="false"/>
 		<setIntFromProperty result="RequestCodeForPlayGamesActivities" ini="Engine" section="/Script/AndroidRuntimeSettings.AndroidRuntimeSettings" property="RequestCodeForPlayGamesActivities" default="80002"/>
 		<dumpvars/>
@@ -69,12 +70,35 @@
 	<gameApplicationOnCreateAdditions>
 		<if condition="bEnableGooglePlaySupport">
 			<true>
-				<insert>
+				<!-- Gated so a title can defer Play Games init (and the v2 SDK's auto sign-in) off the boot path. -->
+				<if condition="bAutoInitGooglePlayGamesAtStartup">
+					<true>
+						<insert>
 		GooglePlayGamesWrapper.Initialize(getApplicationContext());
-				</insert>
+						</insert>
+					</true>
+				</if>
 			</true>
 		</if>
 	</gameApplicationOnCreateAdditions>
+
+	<androidManifestUpdates>
+		<if condition="bEnableGooglePlaySupport">
+			<true>
+				<!-- The Play Games v2 AAR's PlayGamesInitProvider runs at process boot (ContentProvider.onCreate,
+				     before Application.onCreate) and calls PlayGamesSdk.initialize(), which arms the SDK's automatic
+				     sign-in banner. A title deferring init off the boot path must strip this provider too, or the
+				     banner still shows despite the onCreate opt-out above; on-demand Login re-initializes explicitly. -->
+				<if condition="bAutoInitGooglePlayGamesAtStartup">
+					<false>
+						<addElements tag="application">
+							<provider android:name="com.google.android.gms.games.provider.PlayGamesInitProvider" tools:node="remove"/>
+						</addElements>
+					</false>
+				</if>
+			</true>
+		</if>
+	</androidManifestUpdates>
 
 	<gameActivityAndroidThunkJavaIapBeginPurchase>
 		<if condition="bEnableGooglePlaySupport">

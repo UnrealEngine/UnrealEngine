@@ -14,6 +14,7 @@ THIRD_PARTY_INCLUDES_END
 class FOnlineAsyncTaskGooglePlayLogin;
 class FOnlineAsyncTaskGooglePlayFlushLeaderboards;
 class FOnlineAsyncTaskGooglePlayQueryAchievements;
+class FOnlineAsyncTaskGooglePlayQueryEvents;
 class FOnlineAsyncTaskGooglePlayReadLeaderboard;
 class FOnlineAsyncTaskGooglePlayWriteAchievements;
 
@@ -35,6 +36,14 @@ public:
 	bool WriteAchievements(FOnlineAsyncTaskGooglePlayWriteAchievements* Task, const TArray<FGooglePlayAchievementWriteData>& WriteAchievementsData);
 	bool ShowAchievementsUI();
 	bool ShowLeaderboardUI(const FString& LeaderboardName);
+	// Play Games events are fire-and-forget counters, so no async task/callback is needed.
+	bool IncrementEvent(const FString& EventId, int32 IncrementAmount);
+	// Reads back the local player's event counters via EventsClient.load; results marshaled through the async task.
+	bool QueryEvents(FOnlineAsyncTaskGooglePlayQueryEvents* Task);
+	// Game Stats: buffer an event with typed properties (fire-and-forget). Types are the tags in OnlineGameStatsInterfaceGooglePlay.
+	bool RecordGameStatsEvent(const FString& EventName, const TArray<FString>& Keys, const TArray<int32>& Types, const TArray<FString>& Values);
+	// Game Stats: flush buffered events to Play Games (fire-and-forget).
+	bool RequestGameStatsUpload();
 
 private:
 	jclass PlayGamesWrapperClass = nullptr;
@@ -45,4 +54,8 @@ private:
 	jmethodID WriteAchievementsId = nullptr;
 	jmethodID ShowAchievementsUIId = nullptr;
 	jmethodID ShowLeaderboardUIId = nullptr;
+	jmethodID IncrementEventId = nullptr;
+	jmethodID QueryEventsId = nullptr;
+	jmethodID RecordGameStatsEventId = nullptr;
+	jmethodID RequestGameStatsUploadId = nullptr;
 };

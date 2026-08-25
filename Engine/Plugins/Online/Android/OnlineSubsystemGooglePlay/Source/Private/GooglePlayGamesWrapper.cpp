@@ -11,7 +11,9 @@
 #include "OnlineAsyncTaskGooglePlayLogin.h"
 #include "OnlineAsyncTaskGooglePlayReadLeaderboard.h"
 #include "OnlineAsyncTaskGooglePlayQueryAchievements.h"
+#include "OnlineAsyncTaskGooglePlayQueryEvents.h"
 #include "OnlineAsyncTaskGooglePlayWriteAchievements.h"
+#include "OnlineEventGooglePlayCommon.h"
 #include "OnlineJniGooglePlayGamesWrapper.h"
 
 FGooglePlayGamesWrapper::~FGooglePlayGamesWrapper()
@@ -48,6 +50,18 @@ void FGooglePlayGamesWrapper::Init()
 
 			ShowLeaderboardUIId = FJavaWrapper::FindStaticMethod(Env, PlayGamesWrapperClass, "ShowLeaderboardUI", "(Landroid/app/Activity;Ljava/lang/String;)V", false);
 			UE_CLOG_ONLINE(ShowLeaderboardUIId == nullptr, Error, TEXT("Could not find \"ShowLeaderboardUI\" Java method to interface with Java side"));
+
+			IncrementEventId = FJavaWrapper::FindStaticMethod(Env, PlayGamesWrapperClass, "IncrementEvent", "(Landroid/app/Activity;Ljava/lang/String;I)V", false);
+			UE_CLOG_ONLINE(IncrementEventId == nullptr, Error, TEXT("Could not find \"IncrementEvent\" Java method to interface with Java side"));
+
+			QueryEventsId = FJavaWrapper::FindStaticMethod(Env, PlayGamesWrapperClass, "QueryEvents", "(JLandroid/app/Activity;)V", false);
+			UE_CLOG_ONLINE(QueryEventsId == nullptr, Error, TEXT("Could not find \"QueryEvents\" Java method to interface with Java side"));
+
+			RecordGameStatsEventId = FJavaWrapper::FindStaticMethod(Env, PlayGamesWrapperClass, "RecordGameStatsEvent", "(Landroid/app/Activity;Ljava/lang/String;[Ljava/lang/String;[I[Ljava/lang/String;)V", false);
+			UE_CLOG_ONLINE(RecordGameStatsEventId == nullptr, Error, TEXT("Could not find \"RecordGameStatsEvent\" Java method to interface with Java side"));
+
+			RequestGameStatsUploadId = FJavaWrapper::FindStaticMethod(Env, PlayGamesWrapperClass, "RequestGameStatsUpload", "(Landroid/app/Activity;)V", false);
+			UE_CLOG_ONLINE(RequestGameStatsUploadId == nullptr, Error, TEXT("Could not find \"RequestGameStatsUpload\" Java method to interface with Java side"));
 		}
 	}
 	else
@@ -66,6 +80,10 @@ void FGooglePlayGamesWrapper::Reset()
 	WriteAchievementsId = nullptr;
 	ShowAchievementsUIId = nullptr;
 	ShowLeaderboardUIId = nullptr;
+	IncrementEventId = nullptr;
+	QueryEventsId = nullptr;
+	RecordGameStatsEventId = nullptr;
+	RequestGameStatsUploadId = nullptr;
 }
 
 bool FGooglePlayGamesWrapper::Login(FOnlineAsyncTaskGooglePlayLogin* Task, const FString& InAuthCodeClientId, bool InForceRefreshToken)
@@ -78,7 +96,10 @@ bool FGooglePlayGamesWrapper::Login(FOnlineAsyncTaskGooglePlayLogin* Task, const
 			jboolean ForceRefreshToken = InForceRefreshToken ? JNI_TRUE : JNI_FALSE;
 
 			FJavaWrapper::CallStaticVoidMethod(Env, PlayGamesWrapperClass, LoginMethodId, reinterpret_cast<jlong>(Task), AndroidJavaEnv::GetGameActivityThis(), *AuthCodeClientId, ForceRefreshToken);
-			return true;
+			// A synchronous throw from the Java side (e.g. Play Games SDK init/client creation) would otherwise stay
+			// pending on this thread and abort an unrelated later JNI call. Clear it here and report dispatch failure so
+			// the async task completes as failed rather than hanging waiting for a native callback that will never fire.
+			return !AndroidJavaEnv::CheckJavaException();
 		}
 	}
 	UE_LOG_ONLINE(Error, TEXT("Could not invoke Login Java method"));
@@ -94,7 +115,7 @@ bool FGooglePlayGamesWrapper::RequestLeaderboardScore(FOnlineAsyncTaskGooglePlay
 			FScopedJavaObject<jstring> LeaderboardId = FJavaHelper::ToJavaString(Env, InLeaderboardId);
 
 			FJavaWrapper::CallStaticVoidMethod(Env, PlayGamesWrapperClass, RequestLeaderboardScoreId, reinterpret_cast<jlong>(Task), AndroidJavaEnv::GetGameActivityThis(), *LeaderboardId);
-			return true;
+			return !AndroidJavaEnv::CheckJavaException();
 		}
 	}
 	UE_LOG_ONLINE(Error, TEXT("Could not invoke RequestLeaderboardScore Java method"));
@@ -125,7 +146,7 @@ bool FGooglePlayGamesWrapper::FlushLeaderboardsScores(FOnlineAsyncTaskGooglePlay
 			FScopedJavaObject<jobjectArray> LeaderboardIdsArray = FJavaHelper::ToJavaStringArray(Env, LeaderboardIds);
 
 			FJavaWrapper::CallStaticVoidMethod(Env, PlayGamesWrapperClass, SubmitLeaderboardsScoresId, reinterpret_cast<jlong>(Task), AndroidJavaEnv::GetGameActivityThis(), *LeaderboardIdsArray, *UpdatedScores);
-			return true;
+			return !AndroidJavaEnv::CheckJavaException();
 		}
 	}
 	UE_LOG_ONLINE(Error, TEXT("Could not invoke SubmitLeaderboardsScores Java method"));
@@ -141,7 +162,7 @@ bool FGooglePlayGamesWrapper::ShowLeaderboardUI(const FString& InLeaderboardId)
 			FScopedJavaObject<jstring> LeaderboardId = FJavaHelper::ToJavaString(Env, InLeaderboardId);
 
 			FJavaWrapper::CallStaticVoidMethod(Env, PlayGamesWrapperClass, ShowLeaderboardUIId, AndroidJavaEnv::GetGameActivityThis(), *LeaderboardId);
-			return true;
+			return !AndroidJavaEnv::CheckJavaException();
 		}
 	}
 	UE_LOG_ONLINE(Error, TEXT("Could not invoke ShowLeaderboardUI Java method"));
@@ -155,7 +176,7 @@ bool FGooglePlayGamesWrapper::QueryAchievements(FOnlineAsyncTaskGooglePlayQueryA
 		if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
 		{
 			FJavaWrapper::CallStaticVoidMethod(Env, PlayGamesWrapperClass, QueryAchievementsId, reinterpret_cast<jlong>(Task), AndroidJavaEnv::GetGameActivityThis());
-			return true;
+			return !AndroidJavaEnv::CheckJavaException();
 		}
 	}
 	UE_LOG_ONLINE(Error, TEXT("Could not invoke QueryAchievements Java method"));
@@ -195,7 +216,7 @@ bool FGooglePlayGamesWrapper::WriteAchievements(FOnlineAsyncTaskGooglePlayWriteA
 			Env->ReleaseIntArrayElements(*Actions, ActionsData, JNI_ABORT);
 			Env->ReleaseIntArrayElements(*Steps, StepsData, JNI_ABORT);
 
-			return true;
+			return !AndroidJavaEnv::CheckJavaException();
 		}
 	}
 	UE_LOG_ONLINE(Error, TEXT("Could not invoke WriteAchievements Java method"));
@@ -209,10 +230,75 @@ bool FGooglePlayGamesWrapper::ShowAchievementsUI()
 		if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
 		{
 			FJavaWrapper::CallStaticVoidMethod(Env, PlayGamesWrapperClass, ShowAchievementsUIId, AndroidJavaEnv::GetGameActivityThis());
-			return true;
+			return !AndroidJavaEnv::CheckJavaException();
 		}
 	}
 	UE_LOG_ONLINE(Error, TEXT("Could not invoke ShowAchievementsUI Java method"));
+	return false;
+}
+
+bool FGooglePlayGamesWrapper::IncrementEvent(const FString& EventId, int32 IncrementAmount)
+{
+	if (PlayGamesWrapperClass != nullptr && IncrementEventId != nullptr)
+	{
+		if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
+		{
+			auto jEventId = FJavaHelper::ToJavaString(Env, EventId);
+			FJavaWrapper::CallStaticVoidMethod(Env, PlayGamesWrapperClass, IncrementEventId, AndroidJavaEnv::GetGameActivityThis(), *jEventId, IncrementAmount);
+			return !AndroidJavaEnv::CheckJavaException();
+		}
+	}
+	UE_LOG_ONLINE(Error, TEXT("Could not invoke IncrementEvent Java method"));
+	return false;
+}
+
+bool FGooglePlayGamesWrapper::QueryEvents(FOnlineAsyncTaskGooglePlayQueryEvents* Task)
+{
+	if (PlayGamesWrapperClass != nullptr && QueryEventsId != nullptr)
+	{
+		if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
+		{
+			FJavaWrapper::CallStaticVoidMethod(Env, PlayGamesWrapperClass, QueryEventsId, reinterpret_cast<jlong>(Task), AndroidJavaEnv::GetGameActivityThis());
+			return !AndroidJavaEnv::CheckJavaException();
+		}
+	}
+	UE_LOG_ONLINE(Error, TEXT("Could not invoke QueryEvents Java method"));
+	return false;
+}
+
+bool FGooglePlayGamesWrapper::RecordGameStatsEvent(const FString& EventName, const TArray<FString>& Keys, const TArray<int32>& Types, const TArray<FString>& Values)
+{
+	if (PlayGamesWrapperClass != nullptr && RecordGameStatsEventId != nullptr)
+	{
+		if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
+		{
+			check(Keys.Num() == Types.Num() && Keys.Num() == Values.Num());
+
+			auto jEventName = FJavaHelper::ToJavaString(Env, EventName);
+			auto jKeys = UE::Jni::Env.Marshal(Keys);
+			auto jValues = UE::Jni::Env.Marshal(Values);
+			auto jTypes = NewScopedJavaObject(Env, Env->NewIntArray(Types.Num()));
+			Env->SetIntArrayRegion(*jTypes, 0, Types.Num(), reinterpret_cast<const jint*>(Types.GetData()));
+
+			FJavaWrapper::CallStaticVoidMethod(Env, PlayGamesWrapperClass, RecordGameStatsEventId, AndroidJavaEnv::GetGameActivityThis(), *jEventName, static_cast<jobjectArray>(*jKeys), *jTypes, static_cast<jobjectArray>(*jValues));
+			return !AndroidJavaEnv::CheckJavaException();
+		}
+	}
+	UE_LOG_ONLINE(Error, TEXT("Could not invoke RecordGameStatsEvent Java method"));
+	return false;
+}
+
+bool FGooglePlayGamesWrapper::RequestGameStatsUpload()
+{
+	if (PlayGamesWrapperClass != nullptr && RequestGameStatsUploadId != nullptr)
+	{
+		if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
+		{
+			FJavaWrapper::CallStaticVoidMethod(Env, PlayGamesWrapperClass, RequestGameStatsUploadId, AndroidJavaEnv::GetGameActivityThis());
+			return !AndroidJavaEnv::CheckJavaException();
+		}
+	}
+	UE_LOG_ONLINE(Error, TEXT("Could not invoke RequestGameStatsUpload Java method"));
 	return false;
 }
 
@@ -363,6 +449,62 @@ void JNICALL UE::Jni::FGooglePlayGamesWrapper::nativeQueryAchievementsFailed(JNI
 	FOnlineAsyncTaskGooglePlayQueryAchievements* Task = reinterpret_cast<FOnlineAsyncTaskGooglePlayQueryAchievements*>(TaskPtr);
 
 	UE_LOG_ONLINE(Verbose, TEXT("nativeQueryAchievementsFailed"));
+
+	Task->bWasSuccessful = false;
+	Task->bIsComplete = true;
+}
+
+void JNICALL UE::Jni::FGooglePlayGamesWrapper::nativeQueryEventsSuccess(JNIEnv* jEnv, jclass /*Clazz*/, jlong TaskPtr, Java::Lang::TArray<jstring>* InEventIds, Java::Lang::TArray<jstring>* InNames, Java::Lang::TArray<jstring>* InDescriptions, Java::Lang::TArray<jlong>* InValues, Java::Lang::TArray<jstring>* InFormattedValues, Java::Lang::TArray<jboolean>* InIsVisible)
+{
+	FOnlineAsyncTaskGooglePlayQueryEvents* Task = reinterpret_cast<FOnlineAsyncTaskGooglePlayQueryEvents*>(TaskPtr);
+
+	UE_LOG_ONLINE(Verbose, TEXT("nativeQueryEventsSuccess"));
+
+	jsize EventIdsCount = jEnv->GetArrayLength(InEventIds);
+	jsize NamesCount = jEnv->GetArrayLength(InNames);
+	jsize DescriptionsCount = jEnv->GetArrayLength(InDescriptions);
+	jsize ValuesCount = jEnv->GetArrayLength(InValues);
+	jsize FormattedValuesCount = jEnv->GetArrayLength(InFormattedValues);
+	jsize IsVisibleCount = jEnv->GetArrayLength(InIsVisible);
+
+	ensure( (EventIdsCount == NamesCount) &&
+			(EventIdsCount == DescriptionsCount) &&
+			(EventIdsCount == ValuesCount) &&
+			(EventIdsCount == FormattedValuesCount) &&
+			(EventIdsCount == IsVisibleCount) );
+
+	jlong* Values = jEnv->GetLongArrayElements(InValues, NULL);
+	jboolean* IsVisible = jEnv->GetBooleanArrayElements(InIsVisible, NULL);
+
+	TArray<FOnlineEventGooglePlay> EventData;
+	EventData.Reserve(EventIdsCount);
+
+	for (jsize Idx = 0; Idx < EventIdsCount; Idx++)
+	{
+		FOnlineEventGooglePlay Event;
+		Event.EventId = FJavaHelper::FStringFromLocalRef(jEnv, (jstring)jEnv->GetObjectArrayElement(InEventIds, Idx));
+		Event.Name = FJavaHelper::FStringFromLocalRef(jEnv, (jstring)jEnv->GetObjectArrayElement(InNames, Idx));
+		Event.Description = FJavaHelper::FStringFromLocalRef(jEnv, (jstring)jEnv->GetObjectArrayElement(InDescriptions, Idx));
+		Event.Value = (uint64)Values[Idx];
+		Event.FormattedValue = FJavaHelper::FStringFromLocalRef(jEnv, (jstring)jEnv->GetObjectArrayElement(InFormattedValues, Idx));
+		Event.bVisible = IsVisible[Idx] != JNI_FALSE;
+		EventData.Add(MoveTemp(Event));
+	}
+
+	jEnv->ReleaseLongArrayElements(InValues, Values, JNI_ABORT);
+	jEnv->ReleaseBooleanArrayElements(InIsVisible, IsVisible, JNI_ABORT);
+
+	Task->SetEventsData(MoveTemp(EventData));
+
+	Task->bWasSuccessful = true;
+	Task->bIsComplete = true;
+}
+
+void JNICALL UE::Jni::FGooglePlayGamesWrapper::nativeQueryEventsFailed(JNIEnv* jEnv, jclass /*Clazz*/, jlong TaskPtr)
+{
+	FOnlineAsyncTaskGooglePlayQueryEvents* Task = reinterpret_cast<FOnlineAsyncTaskGooglePlayQueryEvents*>(TaskPtr);
+
+	UE_LOG_ONLINE(Verbose, TEXT("nativeQueryEventsFailed"));
 
 	Task->bWasSuccessful = false;
 	Task->bIsComplete = true;

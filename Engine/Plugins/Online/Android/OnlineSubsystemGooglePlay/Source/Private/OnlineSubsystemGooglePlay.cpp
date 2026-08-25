@@ -9,6 +9,8 @@
 #include "OnlineAchievementsInterfaceGooglePlay.h"
 #include "OnlineLeaderboardInterfaceGooglePlay.h"
 #include "OnlineExternalUIInterfaceGooglePlay.h"
+#include "OnlineEventsInterfaceGooglePlay.h"
+#include "OnlineGameStatsInterfaceGooglePlay.h"
 #include "OnlinePurchaseGooglePlay.h"
 #include "OnlineStoreGooglePlay.h"
 #include "OnlineAsyncTaskManagerGooglePlay.h"
@@ -104,6 +106,11 @@ IOnlineAchievementsPtr FOnlineSubsystemGooglePlay::GetAchievementsInterface() co
 	return AchievementsInterface;
 }
 
+IOnlineEventsPtr FOnlineSubsystemGooglePlay::GetEventsInterface() const
+{
+	return EventsInterface;
+}
+
 bool FOnlineSubsystemGooglePlay::Init() 
 {
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("FOnlineSubsystemGooglePlay::Init"));
@@ -117,6 +124,8 @@ bool FOnlineSubsystemGooglePlay::Init()
 	LeaderboardsInterface = MakeShareable(new FOnlineLeaderboardsGooglePlay(this));
 	AchievementsInterface = MakeShareable(new FOnlineAchievementsGooglePlay(this));
 	ExternalUIInterface = MakeShareable(new FOnlineExternalUIGooglePlay(this));
+	EventsInterface = MakeShareable(new FOnlineEventsGooglePlay(this));
+	GameStatsInterface = MakeShareable(new FOnlineGameStatsGooglePlay(this));
 
 	if (IsInAppPurchasingEnabled())
 	{
@@ -162,6 +171,8 @@ bool FOnlineSubsystemGooglePlay::Shutdown()
 	// Destruct the interfaces
 	DESTRUCT_INTERFACE(StoreV2Interface);
 	DESTRUCT_INTERFACE(PurchaseInterface);
+	DESTRUCT_INTERFACE(GameStatsInterface);
+	DESTRUCT_INTERFACE(EventsInterface);
 	DESTRUCT_INTERFACE(ExternalUIInterface);
 	DESTRUCT_INTERFACE(AchievementsInterface);
 	DESTRUCT_INTERFACE(LeaderboardsInterface);

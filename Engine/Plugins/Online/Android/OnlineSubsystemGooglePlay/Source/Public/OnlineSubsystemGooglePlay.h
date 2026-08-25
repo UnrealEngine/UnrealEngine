@@ -20,6 +20,8 @@ typedef TSharedPtr<class FOnlinePurchaseGooglePlay, ESPMode::ThreadSafe> FOnline
 typedef TSharedPtr<class FOnlineLeaderboardsGooglePlay, ESPMode::ThreadSafe> FOnlineLeaderboardsGooglePlayPtr;
 typedef TSharedPtr<class FOnlineAchievementsGooglePlay, ESPMode::ThreadSafe> FOnlineAchievementsGooglePlayPtr;
 typedef TSharedPtr<class FOnlineExternalUIGooglePlay, ESPMode::ThreadSafe> FOnlineExternalUIGooglePlayPtr;
+typedef TSharedPtr<class FOnlineEventsGooglePlay, ESPMode::ThreadSafe> FOnlineEventsGooglePlayPtr;
+typedef TSharedPtr<class FOnlineGameStatsGooglePlay, ESPMode::ThreadSafe> FOnlineGameStatsGooglePlayPtr;
 
 class FRunnableThread;
 
@@ -49,7 +51,7 @@ public:
 	virtual IOnlineEntitlementsPtr GetEntitlementsInterface() const override;
 	virtual IOnlineStoreV2Ptr GetStoreV2Interface() const override;
 	virtual IOnlinePurchasePtr GetPurchaseInterface() const override;
-	virtual IOnlineEventsPtr GetEventsInterface() const override { return nullptr; }
+	virtual IOnlineEventsPtr GetEventsInterface() const override;
 	virtual IOnlineMessagePtr GetMessageInterface() const override { return nullptr; }
 	virtual IOnlineSharingPtr GetSharingInterface() const override { return nullptr; }
 	virtual IOnlineUserPtr GetUserInterface() const override { return nullptr; }
@@ -102,6 +104,12 @@ PACKAGE_SCOPE:
 	/** Returns the Google Play-specific version of Achievements, useful to avoid unnecessary casting */
 	FOnlineAchievementsGooglePlayPtr GetAchievementsGooglePlay() const { return AchievementsInterface; }
 
+	/** Returns the Google Play-specific version of Events, useful to avoid unnecessary casting and to reach QueryEvents */
+	FOnlineEventsGooglePlayPtr GetEventsGooglePlay() const { return EventsInterface; }
+
+	/** Returns the Google Play Game Stats interface (RecordEvent/RequestUpload). Not a standard OSS interface. */
+	FOnlineGameStatsGooglePlayPtr GetGameStatsGooglePlay() const { return GameStatsInterface; }
+
 	/**
 	 * Is IAP available for use
 	 * @return true if IAP should be available, false otherwise
@@ -135,6 +143,12 @@ private:
 
 	/** Interface to the external UI services */
 	FOnlineExternalUIGooglePlayPtr ExternalUIInterface;
+
+	/** Interface to the online events system */
+	FOnlineEventsGooglePlayPtr EventsInterface;
+
+	/** Interface to the Play Games Game Stats system */
+	FOnlineGameStatsGooglePlayPtr GameStatsInterface;
 };
 
 typedef TSharedPtr<FOnlineSubsystemGooglePlay, ESPMode::ThreadSafe> FOnlineSubsystemGooglePlayPtr;

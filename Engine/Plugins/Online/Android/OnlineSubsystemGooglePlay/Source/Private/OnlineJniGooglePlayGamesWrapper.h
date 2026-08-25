@@ -21,6 +21,8 @@ namespace UE::Jni
 		static void JNICALL nativeFlushLeaderboardsCompleted(JNIEnv* env, jclass clazz, jlong TaskPtr, jboolean InSuccess);
 		static void JNICALL nativeQueryAchievementsSuccess(JNIEnv* env, jclass clazz, jlong TaskPtr, Java::Lang::TArray<jstring>* InAchievementIds, Java::Lang::TArray<jint>* InTypes, Java::Lang::TArray<jint>* InSteps, Java::Lang::TArray<jint>* InTotalSteps, Java::Lang::TArray<jstring>* InTitles, Java::Lang::TArray<jstring>* InDescriptions, Java::Lang::TArray<jboolean>* InIsHidden, Java::Lang::TArray<jlong>* InLastUpdatedTimestamps);
 		static void JNICALL nativeQueryAchievementsFailed(JNIEnv* env, jclass clazz, jlong TaskPtr);
+		static void JNICALL nativeQueryEventsSuccess(JNIEnv* env, jclass clazz, jlong TaskPtr, Java::Lang::TArray<jstring>* InEventIds, Java::Lang::TArray<jstring>* InNames, Java::Lang::TArray<jstring>* InDescriptions, Java::Lang::TArray<jlong>* InValues, Java::Lang::TArray<jstring>* InFormattedValues, Java::Lang::TArray<jboolean>* InIsVisible);
+		static void JNICALL nativeQueryEventsFailed(JNIEnv* env, jclass clazz, jlong TaskPtr);
 		static void JNICALL nativeWriteAchievementsCompleted(JNIEnv* env, jclass clazz, jlong TaskPtr, Java::Lang::TArray<jstring>* InSucceeded);
 		
 		static constexpr FNativeMethod NativeMethods[]
@@ -32,6 +34,8 @@ namespace UE::Jni
 			UE_JNI_NATIVE_METHOD(nativeFlushLeaderboardsCompleted),
 			UE_JNI_NATIVE_METHOD(nativeQueryAchievementsSuccess),
 			UE_JNI_NATIVE_METHOD(nativeQueryAchievementsFailed),
+			UE_JNI_NATIVE_METHOD(nativeQueryEventsSuccess),
+			UE_JNI_NATIVE_METHOD(nativeQueryEventsFailed),
 			UE_JNI_NATIVE_METHOD(nativeWriteAchievementsCompleted)
 		};	
 	};
