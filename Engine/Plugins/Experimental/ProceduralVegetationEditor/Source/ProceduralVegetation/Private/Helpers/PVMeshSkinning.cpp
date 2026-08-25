@@ -1183,8 +1183,8 @@ namespace PV::MeshSkinning
 								}
 							}
 
-							UE_LOG(LogProceduralVegetation, Warning,
-								TEXT("  PV Skinning offender: vert %d | moved %.1f (%.1fx scale) | influences %d, live %d, live weight %.2f | best bud %d, along %.1f, bind scale %.2f, cur scale %.2f, tangent dot %.3f"),
+							UE_LOGF(LogProceduralVegetation, Warning,
+								"  PV Skinning offender: vert %d | moved %.1f (%.1fx scale) | influences %d, live %d, live weight %.2f | best bud %d, along %.1f, bind scale %.2f, cur scale %.2f, tangent dot %.3f",
 								VertexIndex, Displacement, RelDisplacement, NumInfluences, NumLive, LiveWeight,
 								Buds[BestInfluenceIndex], BestAlong, BindScale, BestCurrentFrame.Scale, TangentDot);
 						}
@@ -1201,8 +1201,8 @@ namespace PV::MeshSkinning
 				NumFramedPoints += Frame.bValid ? 1 : 0;
 			}
 
-			UE_LOG(LogProceduralVegetation, Warning,
-				TEXT("PV Skinning: %d verts | no-influence %d (empty-binding %d, bud-missing %d, frame-invalid %d) | weight-collapsed %d | drifted %d | max drift %.1f (bud %d) | max displacement %.1f | survivors %d, displaced>%.0fx scale %d, max survivor displacement %.1fx scale | skeleton points %d, framed %d, bind frames %d"),
+			UE_LOGF(LogProceduralVegetation, Warning,
+				"PV Skinning: %d verts | no-influence %d (empty-binding %d, bud-missing %d, frame-invalid %d) | weight-collapsed %d | drifted %d | max drift %.1f (bud %d) | max displacement %.1f | survivors %d, displaced>%.0fx scale %d, max survivor displacement %.1fx scale | skeleton points %d, framed %d, bind frames %d",
 				NumVertices, DiagNumNoInfluence, DiagNumEmptyBinding, DiagNumBudMissing, DiagNumFrameInvalid,
 				DiagNumCollapsed, DiagNumDrifted, DiagMaxDrift, DiagWorstDriftBudNumber, DiagMaxDisplacement,
 				DiagNumSurvivors, static_cast<double>(LargeDisplacementScaleFactor), DiagNumSurvivorsDisplaced, DiagMaxDisplacementLive,
