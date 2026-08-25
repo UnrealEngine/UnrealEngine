@@ -12,6 +12,7 @@
 #include "ContentStreaming.h"
 #include "EngineModule.h"
 #include "Engine/Canvas.h"
+#include "Engine/Engine.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
@@ -35,6 +36,7 @@
 #include "RHIGPUReadback.h"
 #include "SceneInterface.h"
 #include "SceneManagement.h"
+#include "SceneViewExtension.h"
 #include "TextureResource.h"
 #include "Widgets/SWindow.h"
 
@@ -282,6 +284,9 @@ static TSharedPtr<FRHIGPUTextureReadback> RenderSceneToTexture(FSceneInterface* 
 	);
 	ViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(ViewFamily, 1.0f));
 
+	FSceneViewExtensionContext ViewExtensionContext(InScene);
+	ViewFamily.ViewExtensions = GEngine->ViewExtensions->GatherActiveExtensions(ViewExtensionContext);
+
 	static const FMatrix ViewPlanesMatrix = FMatrix(
 		FPlane(0, 0, 1, 0),
 		FPlane(1, 0, 0, 0),
@@ -304,6 +309,13 @@ static TSharedPtr<FRHIGPUTextureReadback> RenderSceneToTexture(FSceneInterface* 
 	FSceneView* NewView = new FSceneView(ViewInitOptions);
 	NewView->CurrentBufferVisualizationMode = CaptureConfig.VisualizationMode;
 	ViewFamily.Views.Add(NewView);
+
+	// View extensions should have a chance at changing ViewFamily and View (while it's still mutable, since ViewFamily.Views contains const FSceneView pointers) before rendering :
+	for (const FSceneViewExtensionRef& Extension : ViewFamily.ViewExtensions)
+	{
+		Extension->SetupViewFamily(ViewFamily);
+		Extension->SetupView(ViewFamily, *NewView);
+	}
 
 	FCanvas Canvas(RenderTargetResource, NULL, CaptureTime, InScene->GetShaderPlatform());
 
