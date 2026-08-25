@@ -10,6 +10,7 @@
 #include "MeshPartitionBuildPerfStats.h"
 #include "MeshPartitionChannelCollection.h"
 #include "MeshPartitionChannel.h"
+#include "MeshPartitionHashUtils.h"
 #include "OrientedBoxTypes.h"
 
 namespace UE::MeshPartition
@@ -73,6 +74,12 @@ struct FBuilderSettings
 	{
 		float TargetEdgeLength;
 		int32 MinVertexCount;
+
+		friend inline void AppendHash(FBlake3& Hasher, const FSimplifierOptions& InOptions)
+		{
+			AppendHashPODType(Hasher, InOptions.TargetEdgeLength);
+			AppendHashPODType(Hasher, InOptions.MinVertexCount);
+		}
 	};
 
 	/** Optional settings to run a simplifier pass on the result of the processing pipeline. */

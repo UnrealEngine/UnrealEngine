@@ -12,6 +12,7 @@
 
 ////////////////////////////////////////////////////////////////////////////
 
+class FBlake3;
 class UTexture;
 enum EPixelFormat : uint8;
 
@@ -42,6 +43,8 @@ struct FVEUVLayoutOptions
 	FIntVector VoxelCount = FIntVector(4, 4, 1);
 	// Ignore VEUV result validation failures and always accept the output; useful for debugging failure cases.
 	bool bAcceptOutputOnFailure = false;
+
+	UE_API friend void AppendHash(FBlake3& Hasher, const FVEUVLayoutOptions& InOptions);
 };
 
 // Options specific to the PlaneProject UV layout method
@@ -51,6 +54,8 @@ struct FPlaneProjectionLayoutOptions
 	EPlaneProjectionNormalSource NormalSource = EPlaneProjectionNormalSource::FixedPlane;
 	// Plane normal used when NormalSource is FixedPlane. Need not be unit length; normalized at use.
 	FVector FixedNormal = FVector(0.0, 0.0, 1.0);
+
+	UE_API friend void AppendHash(FBlake3& Hasher, const FPlaneProjectionLayoutOptions& InOptions);
 };
 
 struct FChannelCollectionUVLayoutOptions
@@ -67,6 +72,8 @@ struct FChannelCollectionUVLayoutOptions
 	UE_EXPERIMENTAL(5.8, "VEUV layout options are experimental; the parameter set may change without deprecation as the algorithm evolves.")
 	FVEUVLayoutOptions VEUV;
 	FPlaneProjectionLayoutOptions PlaneProjection;
+
+	UE_API friend void AppendHash(FBlake3& Hasher, const FChannelCollectionUVLayoutOptions& InOptions);
 };
 
 struct FSectionDomainMapping

@@ -4,6 +4,7 @@
 
 #include "GameFramework/Actor.h"
 #include "MeshPartitionEditorModule.h"
+#include "MeshPartitionHashUtils.h"
 #include "MeshPartitionModifierComponent.h"
 #include "MeshPartitionModifierUtils.h"
 #include "MeshPartitionDefinition.h"
@@ -941,34 +942,23 @@ FBlake3Hash FModifierGroup::ComputeGroupBuildHash() const
 
 	FBlake3 Hasher;
 
-	auto UpdateHashPODType = []<typename Type UE_REQUIRES(TIsPODType<Type>::Value)> (FBlake3& Hasher, const Type& InData)
-	{
-		Hasher.Update(reinterpret_cast<const uint8*>(&InData), sizeof(Type));
-	};
-
-	auto UpdateHashFString = [](FBlake3& Hasher, const FString& InStr)
-	{
-		FStringView Name(InStr);
-		Hasher.Update(Name.GetData(), Name.Len() * sizeof(TCHAR));
-	};
-
 	for (FModifierIndex Modifier : AllModifierIndices())
 	{
 		ensure(ModifierCacheKeys[Modifier].IsValid());
 		
 		// Include the modifier content hash. This represents the state of all the properties of a modifier which contribute to its
 		// effects when applied to a base mesh.
-		UpdateHashPODType(Hasher, ModifierCacheKeys[Modifier]);
+		AppendHashPODType(Hasher, ModifierCacheKeys[Modifier]);
 
 		// Include the modifier path in the group hash. This is to ensure that even if the content hash of the modifier (the modifier cache key)
 		// changes, the group will not match. Groups point to specific modifiers, while modifier cache keys represent only the content state of
 		// a given modifier. Two modifiers may share identical content states (eg. if they have the identical base mesh) and yet should be treated
 		// as distinct.
-		UpdateHashFString(Hasher, GetModifierDesc(Modifier).ModifierPath.ToString());
+		AppendHash(Hasher, GetModifierDesc(Modifier).ModifierPath.ToString());
 		// Include the class path of a modifier in case the same modifier path suddenly changes to point to a different type. This can happen
 		// when recompiling blueprints, changing the class of something in the editor, redirectors, etc. Most of this should be captured by the
 		// content hash but to be sure we include to class path.
-		UpdateHashFString(Hasher, GetModifierDesc(Modifier).ClassPath.ToString());
+		AppendHash(Hasher, GetModifierDesc(Modifier).ClassPath.ToString());
 	}
 
 	return Hasher.Finalize();

@@ -7,6 +7,7 @@
 #include "MeshPartitionModifierDescriptors.h"
 #include "MeshPartition.h"
 #include "MeshPartitionDefinition.h"
+#include "MeshPartitionHashUtils.h"
 
 class UWorld;
 class UWorldPartition;
@@ -33,18 +34,9 @@ struct FSectionDescriptor
 	FGuid Hash() const
 	{
 		FBlake3 Hasher;
-		auto UpdateHashPODType = []<typename Type> (FBlake3& Hasher, const Type& InData)
-		{
-			Hasher.Update(reinterpret_cast<const uint8*>(&InData), sizeof(Type));
-		};
-		
-		UpdateHashPODType(Hasher, Bounds.IsValid);
-		if (Bounds.IsValid)
-		{
-			UpdateHashPODType(Hasher, Bounds.Min);
-			UpdateHashPODType(Hasher, Bounds.Max);
-		}
-		
+
+		AppendHash(Hasher, Bounds);
+
 		return FGuid::NewGuidFromHash(Hasher.Finalize());
 	}
 };

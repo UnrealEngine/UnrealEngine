@@ -4,6 +4,7 @@
 
 #include "BoxTypes.h"
 #include "MeshPartitionEditorComponent.h"
+#include "MeshPartitionHashUtils.h"
 #include "MeshPartitionModifierComponent.h"
 #include "MeshPartitionModifierDescriptors.h"
 #include "MeshPartitionModifierTaskGraph.h"
@@ -480,57 +481,47 @@ namespace UE::MeshPartition::BuildHelpers
 	{
 		FBlake3 Hasher;
 
-		auto UpdateHashPODType = []<typename Type> (FBlake3& Hasher, const Type& InData)
-		{
-			Hasher.Update(reinterpret_cast<const uint8*>(&InData), sizeof(Type));
-		};
-
-		auto UpdateHashFString = [](FBlake3& Hasher, const FString& InStr)
-		{
-			FStringView Name(InStr);
-			Hasher.Update(Name.GetData(), Name.Len() * sizeof(TCHAR));
-		};
-
 		static FGuid VersionKey(TEXT("545f0a8c-154d-47fd-ad0f-983307ae063a"));
-		UpdateHashPODType(Hasher, VersionKey);
+		AppendHashPODType(Hasher, VersionKey);
 
 		// Hash the current mesh data type version into the key to ensure swapping mesh types hits different DDC entries.
-		UpdateHashPODType(Hasher, MeshPartition::FMeshData::GetVersionKey());
+		AppendHashPODType(Hasher, MeshPartition::FMeshData::GetVersionKey());
 
-		UpdateHashPODType(Hasher, InSettings.Transform);
+		AppendHashPODType(Hasher, InSettings.Transform);
 		for (const Geometry::FOrientedBox3d& FilterBox : InSettings.FilterBounds)
 		{
-			UpdateHashPODType(Hasher, FilterBox);
+			AppendHashPODType(Hasher, FilterBox);
 		}
-		UpdateHashPODType(Hasher, InSettings.FilterBoundsMode);
+		AppendHashPODType(Hasher, InSettings.FilterBoundsMode);
 
 		if (InSettings.SimplifierOptions.IsSet())
 		{
-			UpdateHashPODType(Hasher, InSettings.SimplifierOptions.GetValue());
+			AppendHash(Hasher, InSettings.SimplifierOptions.GetValue());
 		}
 
 		if (InSettings.TexcoordGenerationOptions.IsSet())
 		{
 			const FChannelCollectionUVLayoutOptions& TexcoordOptions = InSettings.TexcoordGenerationOptions.GetValue();
-			UpdateHashPODType(Hasher, TexcoordOptions);
+			AppendHash(Hasher, TexcoordOptions);
 
 			// Hash the VEUV algorithm-version GUID when this build uses VolumeEncoded so that algo/config changes invalidate cached outputs
 			if (TexcoordOptions.UVLayoutMethod == EChannelCollectionUVLayoutMethod::VolumeEncoded)
 			{
-				UpdateHashPODType(Hasher, FVEUVConfig::AlgorithmVersionGuid);
+				AppendHashPODType(Hasher, FVEUVConfig::AlgorithmVersionGuid);
 			}
 		}
+
 		if (InSettings.ChannelRenderSettings)
 		{
-			UpdateHashPODType(Hasher, InSettings.ChannelRenderSettings->TexelSize);
+			AppendHashPODType(Hasher, InSettings.ChannelRenderSettings->TexelSize);
 			for (FName ChannelName : InSettings.ChannelRenderSettings->ChannelMap.GetChannels())
 			{
-				UpdateHashFString(Hasher, ChannelName.ToString());
+				AppendHash(Hasher, ChannelName.ToString());
 			}
 		}
 	
-		UpdateHashPODType(Hasher, InSettings.bRecomputeTangents);
-		UpdateHashPODType(Hasher, InSettings.bRecomputeNormals);
+		AppendHashPODType(Hasher, InSettings.bRecomputeTangents);
+		AppendHashPODType(Hasher, InSettings.bRecomputeNormals);
 	
 		FBlake3Hash GroupHash = InGroup.ComputeGroupBuildHash();
 		Hasher.Update(GroupHash.GetBytes(), sizeof(FBlake3Hash::ByteArray));

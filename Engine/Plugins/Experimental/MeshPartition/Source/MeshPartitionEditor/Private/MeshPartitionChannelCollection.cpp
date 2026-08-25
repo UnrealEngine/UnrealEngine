@@ -3,10 +3,12 @@
 #include "MeshPartitionChannelCollection.h"
 
 #include "MeshPartition.h"
+#include "MeshPartitionHashUtils.h"
 #include "MeshPartitionRenderingUtils.h"
 
 #include "Tasks/Task.h"
 #include "Async/ParallelFor.h"
+#include "Hash/Blake3.h"
 
 #include "MaterialCache/MaterialCache.h"
 #include "MeshPartitionChannelRasterizationShaders.h"
@@ -134,6 +136,32 @@ static TOptional<EChannelCollectionUVLayoutMethod> GetUVLayoutMethodCVarOverride
 		return static_cast<EChannelCollectionUVLayoutMethod>(UVMethodCVar);
 	}
 	return {};
+}
+
+void AppendHash(FBlake3& Hasher, const FVEUVLayoutOptions& InOptions)
+{
+	AppendHashPODType(Hasher, InOptions.SamplesPerSquareMeter);
+	AppendHashPODType(Hasher, InOptions.VoxelCount);
+	AppendHashPODType(Hasher, InOptions.bAcceptOutputOnFailure);
+}
+
+void AppendHash(FBlake3& Hasher, const FPlaneProjectionLayoutOptions& InOptions)
+{
+	AppendHashPODType(Hasher, InOptions.NormalSource);
+	AppendHashPODType(Hasher, InOptions.FixedNormal);
+}
+
+void AppendHash(FBlake3& Hasher, const FChannelCollectionUVLayoutOptions& InOptions)
+{
+	AppendHashPODType(Hasher, InOptions.TexelSize);
+	AppendHashPODType(Hasher, InOptions.MaxTextureResolution);
+	AppendHashPODType(Hasher, InOptions.GutterTexelCount);
+	AppendHashPODType(Hasher, InOptions.UVLayoutMethod);
+	AppendHashPODType(Hasher, InOptions.UVQuality);
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	AppendHash(Hasher, InOptions.VEUV);
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+	AppendHash(Hasher, InOptions.PlaneProjection);
 }
 
 FChannelCollectionUVLayoutOptions FChannelCollectionUVLayoutOptions::GetDefaults()
