@@ -1558,3 +1558,23 @@ assert:
     Obj := test_native_defers_impl{}
     Obj.SpawnTask()
     CoroUtils.Tick(1)
+
+RetryForIteration(Event:event())<suspends>:void =
+    A := for (I := 1..2):
+        Event.Await()
+        I
+    A = array{1, 2} or Err()
+
+assert:
+    Event := event(){}
+    Task := spawn{RetryForIteration(Event)}
+
+    # Resume the for loop body, let it add an array element, then abort the transaction.
+    if:
+        CoroUtils.SignalTransacts(Event, ())
+        false?
+
+    # Resume the for loop body again from the same place and let it finish.
+    Event.Signal()
+    Event.Signal()
+    Task.Completed[]
