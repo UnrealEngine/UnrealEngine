@@ -158,6 +158,19 @@ namespace Jupiter.Implementation
 			return new BlobId(blobIdentifier.ToByteArray());
 		}
 
+		/// <summary>Parses a blob id, reporting failure rather than throwing.</summary>
+		public static bool TryParse(string identifier, out BlobId? blobId)
+		{
+			if (!IsWellFormed(identifier))
+			{
+				blobId = null;
+				return false;
+			}
+
+			blobId = new BlobId(identifier);
+			return true;
+		}
+
 		public IoHash AsIoHash()
 		{
 			return new IoHash(HashData);
@@ -213,6 +226,12 @@ namespace Jupiter.Implementation
 			if (str == null)
 			{
 				throw new InvalidDataException("Unable to parse blob identifier");
+			}
+
+			if (!ContentHash.IsWellFormed(str))
+			{
+				// a JsonException is reported as a bad request, where the constructor's ArgumentException is a fault
+				throw new JsonException($"'{str}' is not a valid blob identifier");
 			}
 
 			return new BlobId(str);

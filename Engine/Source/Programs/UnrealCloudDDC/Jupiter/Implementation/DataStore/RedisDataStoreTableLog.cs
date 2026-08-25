@@ -72,7 +72,7 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDisposable
 		IDatabase db = _redisConnection.GetDatabase();
 
 		_currentSegmentId ??= await AllocateSegmentIdAsync();
-		HashEntry[] entries = [new HashEntry(key.Bytes, data)];
+		HashEntry[] entries = [new HashEntry(key.ToByteArray(), data)];
 
 		await QueryRedisWithRetriesAsync(async () =>
 		{

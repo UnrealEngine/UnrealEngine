@@ -859,7 +859,18 @@ namespace Jupiter.Controllers
 				{
 					if (!StringValues.IsNullOrEmpty(headers))
 					{
-						headerHash = new BlobId(headers.ToString());
+						// The header is client supplied, so a malformed one is a bad request rather than a fault. It
+						// used to be accepted and then simply fail to match the payload's hash further down, which
+						// reported the wrong problem.
+						if (!BlobId.TryParse(headers.ToString(), out BlobId? parsedHeaderHash))
+						{
+							return BadRequest(new ProblemDetails
+							{
+								Title = $"Header {CommonHeaders.HashHeaderName} was not a valid content hash"
+							});
+						}
+
+						headerHash = parsedHeaderHash!;
 					}
 					else
 					{

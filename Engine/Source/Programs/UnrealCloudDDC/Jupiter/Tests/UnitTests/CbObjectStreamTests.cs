@@ -27,7 +27,7 @@ namespace Jupiter.Tests.Unit
 			int countOfObjectsFound = 0;
 			await foreach ((DataStorePartitionKey key, byte[] b) in streamReader.GetObjectBuffersAsync(CancellationToken.None))
 			{
-				Assert.AreNotEqual(IoHash.Zero, new IoHash(key.Bytes));
+				Assert.AreNotEqual(IoHash.Zero, new IoHash(key.ToByteArray()));
 				Assert.AreNotEqual(0, b.Length);
 
 				countOfObjectsFound++;
@@ -47,7 +47,7 @@ namespace Jupiter.Tests.Unit
 			int countOfObjectsFound = 0;
 			await foreach ((DataStorePartitionKey key, byte[] b) in streamReader.GetObjectBuffersAsync(CancellationToken.None))
 			{
-				Assert.AreNotEqual(IoHash.Zero, new IoHash(key.Bytes));
+				Assert.AreNotEqual(IoHash.Zero, new IoHash(key.ToByteArray()));
 				Assert.AreNotEqual(0, b.Length);
 
 				countOfObjectsFound++;
@@ -67,7 +67,7 @@ namespace Jupiter.Tests.Unit
 			int countOfObjectsFound = 0;
 			await foreach ((DataStorePartitionKey key, byte[] b) in streamReader.GetObjectBuffersAsync(CancellationToken.None))
 			{
-				Assert.AreNotEqual(IoHash.Zero, new IoHash(key.Bytes));
+				Assert.AreNotEqual(IoHash.Zero, new IoHash(key.ToByteArray()));
 				Assert.AreNotEqual(0, b.Length);
 
 				countOfObjectsFound++;
@@ -119,7 +119,7 @@ namespace Jupiter.Tests.Unit
 
 			for (int i = 0; i < expected.Count; i++)
 			{
-				CollectionAssert.AreEqual(expected[i].Key.Bytes, actual[i].Key.Bytes, $"key {i} differs at batch size {entryBatchSize}");
+				CollectionAssert.AreEqual(expected[i].Key.ToByteArray(), actual[i].Key.ToByteArray(), $"key {i} differs at batch size {entryBatchSize}");
 				CollectionAssert.AreEqual(expected[i].Payload, actual[i].Payload, $"payload {i} differs at batch size {entryBatchSize}");
 			}
 		}

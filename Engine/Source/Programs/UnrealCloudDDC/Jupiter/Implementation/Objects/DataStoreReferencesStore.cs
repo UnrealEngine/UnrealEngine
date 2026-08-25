@@ -107,7 +107,7 @@ public class DataStoreReferencesStore : IReferencesStore
 				BucketId bucket = new BucketId(prefix);
 				await foreach ((DataStorePartitionKey key, DataStorePartitionValue _) in _refTable.EnumerateRecordsAsync(GetKeyspace(ns), prefix, cancellationToken))
 				{
-					yield return (ns, bucket, new RefId(key.Bytes), DateTime.MinValue);
+					yield return (ns, bucket, new RefId(key.ToByteArray()), DateTime.MinValue);
 				}
 			}
 		}
@@ -123,7 +123,7 @@ public class DataStoreReferencesStore : IReferencesStore
 				BucketId bucket = new BucketId(prefix);
 				await foreach((DataStorePartitionKey key, DataStorePartitionValue _) in _refTable.EnumerateRecordsAsync(keyspace, prefix, cancellationToken))
 				{
-					yield return (ns, bucket, new RefId(key.Bytes));
+					yield return (ns, bucket, new RefId(key.ToByteArray()));
 				}
 			}
 		}

@@ -166,7 +166,13 @@ namespace Jupiter.Implementation
 			await foreach ((string path, DateTime time) in backend.ListAsync(cancellationToken))
 			{
 				string name = path.Substring(path.LastIndexOf('/') + 1);
-				yield return (new BlobId(name), time);
+				if (!BlobId.TryParse(name, out BlobId? blobId))
+				{
+					// ignore malformed hashes
+					continue;
+				}
+
+				yield return (blobId!, time);
 			}
 		}
 

@@ -653,8 +653,7 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 		/// <summary>Binary search over the sorted key buffer; returns the index of the key or -1 if absent.</summary>
 		public int IndexOf(DataStorePartitionKey key)
 		{
-			ReadOnlySpan<byte> target = key.Bytes;
-			if (_count == 0 || target.Length != _keyLength)
+			if (_count == 0)
 			{
 				return -1;
 			}
@@ -665,7 +664,8 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 			while (lo <= hi)
 			{
 				int mid = (int)(((uint)lo + (uint)hi) >> 1);
-				int cmp = keys.Slice(mid * _keyLength, _keyLength).SequenceCompareTo(target);
+				// negated because the key is on the right of this comparison, not the left
+				int cmp = -key.CompareTo(keys.Slice(mid * _keyLength, _keyLength));
 				if (cmp == 0)
 				{
 					return mid;
@@ -702,7 +702,7 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 			}
 
 			int baseCount = baseSnapshot._count;
-			int keyLength = baseCount > 0 ? baseSnapshot._keyLength : delta[0].Key.Bytes.Length;
+			int keyLength = DataStorePartitionKey.Length;
 
 			ulong[] prefixes = ArrayPool<ulong>.Shared.Rent(deltaCount);
 			int[] order = ArrayPool<int>.Shared.Rent(deltaCount);
@@ -712,12 +712,7 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 			{
 				for (int i = 0; i < deltaCount; i++)
 				{
-					byte[] key = delta[i].Key.Bytes;
-					if (key.Length != keyLength)
-					{
-						throw new InvalidOperationException("Compact partition store requires every key to share a fixed length.");
-					}
-					prefixes[i] = KeyPrefix(key);
+					prefixes[i] = delta[i].Key.Prefix;
 					order[i] = i;
 				}
 
@@ -732,7 +727,8 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 				while (b < baseCount && d < deltaCount)
 				{
 					int deltaIndex = order[d];
-					int cmp = baseSnapshot._keys.AsSpan(b * keyLength, keyLength).SequenceCompareTo(delta[deltaIndex].Key.Bytes);
+					// negated because the base key is on the left of this comparison
+					int cmp = -delta[deltaIndex].Key.CompareTo(baseSnapshot._keys.AsSpan(b * keyLength, keyLength));
 					if (cmp < 0)
 					{
 						plan[planCount++] = b;
@@ -797,7 +793,7 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 					{
 						KeyValuePair<DataStorePartitionKey, DeltaEntry> pair = delta[~source];
 						byte[] payload = pair.Value.Payload!;
-						Buffer.BlockCopy(pair.Key.Bytes, 0, keys, outIndex * keyLength, keyLength);
+						pair.Key.CopyTo(keys.AsSpan(outIndex * keyLength, keyLength));
 						WritePayload(payloads, chunkShift, payloadOffset, payload);
 						payloadOffset += payload.Length;
 						offsets[outIndex + 1] = payloadOffset;
@@ -903,7 +899,7 @@ internal sealed class CompactPartitionStore : IPartitionRecordStore
 				_delta = delta;
 			}
 
-			public int Compare(int x, int y) => _delta[x].Key.Bytes.AsSpan().SequenceCompareTo(_delta[y].Key.Bytes);
+			public int Compare(int x, int y) => _delta[x].Key.CompareTo(_delta[y].Key);
 		}
 	}
 }

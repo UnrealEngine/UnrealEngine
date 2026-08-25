@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -14,24 +15,61 @@ using OpenTelemetry.Trace;
 
 namespace Jupiter.DataStore;
 
-public readonly struct DataStorePartitionKey : IEquatable<DataStorePartitionKey>
+/// <summary>
+/// A partition key: the twenty bytes of a content hash, held inline rather than behind a <c>byte[]</c>, so that
+/// comparing or hashing one costs no pointer chase and building one costs no allocation.
+///
+/// Stored big endian, so comparing the words in order is the same as comparing the bytes in order.
+/// </summary>
+public readonly struct DataStorePartitionKey : IEquatable<DataStorePartitionKey>, IComparable<DataStorePartitionKey>
 {
-	private static readonly ByteArrayComparer s_comparer = new ByteArrayComparer();
-	public byte[] Bytes { get; }
+	/// <summary>Bytes in a key. Every key is a content hash, which is this length.</summary>
+	public const int Length = 20;
 
-	public DataStorePartitionKey(byte[] key)
+	private readonly ulong _a;
+	private readonly ulong _b;
+	private readonly uint _c;
+
+	public DataStorePartitionKey(ReadOnlySpan<byte> key)
 	{
-		Bytes = key;
+		if (key.Length != Length)
+		{
+			throw new ArgumentException($"A partition key is {Length} bytes, got {key.Length}", nameof(key));
+		}
+
+		_a = BinaryPrimitives.ReadUInt64BigEndian(key);
+		_b = BinaryPrimitives.ReadUInt64BigEndian(key[sizeof(ulong)..]);
+		_c = BinaryPrimitives.ReadUInt32BigEndian(key[(sizeof(ulong) * 2)..]);
 	}
 
-	public DataStorePartitionKey(ReadOnlyMemory<byte> mem)
+	public DataStorePartitionKey(byte[] key) : this(new ReadOnlySpan<byte>(key))
 	{
-		Bytes = mem.ToArray();
 	}
+
+	public DataStorePartitionKey(ReadOnlyMemory<byte> mem) : this(mem.Span)
+	{
+	}
+
+	public void CopyTo(Span<byte> destination)
+	{
+		BinaryPrimitives.WriteUInt64BigEndian(destination, _a);
+		BinaryPrimitives.WriteUInt64BigEndian(destination[sizeof(ulong)..], _b);
+		BinaryPrimitives.WriteUInt32BigEndian(destination[(sizeof(ulong) * 2)..], _c);
+	}
+
+	public byte[] ToByteArray()
+	{
+		byte[] bytes = new byte[Length];
+		CopyTo(bytes);
+		return bytes;
+	}
+
+	/// <summary>The leading eight bytes as a big endian ulong, which orders the same way the whole key does.</summary>
+	public ulong Prefix => _a;
 
 	public bool Equals(DataStorePartitionKey other)
 	{
-		return s_comparer.Equals(Bytes, other.Bytes);
+		return _a == other._a && _b == other._b && _c == other._c;
 	}
 
 	public override bool Equals(object? obj)
@@ -39,14 +77,48 @@ public readonly struct DataStorePartitionKey : IEquatable<DataStorePartitionKey>
 		return obj is DataStorePartitionKey other && Equals(other);
 	}
 
+	/// <summary>Keys are content hashes, so the words need no mixing, only folding down to 32 bits.</summary>
 	public override int GetHashCode()
 	{
-		return s_comparer.GetHashCode(Bytes);
+		return unchecked((int)(_a ^ (_a >> 32) ^ _b ^ (_b >> 32) ^ _c));
+	}
+
+	public int CompareTo(DataStorePartitionKey other)
+	{
+		if (_a != other._a)
+		{
+			return _a < other._a ? -1 : 1;
+		}
+
+		if (_b != other._b)
+		{
+			return _b < other._b ? -1 : 1;
+		}
+
+		return _c.CompareTo(other._c);
+	}
+
+	/// <summary>Orders this key against raw key bytes, in the same unsigned byte order.</summary>
+	public int CompareTo(ReadOnlySpan<byte> other)
+	{
+		ulong a = BinaryPrimitives.ReadUInt64BigEndian(other);
+		if (_a != a)
+		{
+			return _a < a ? -1 : 1;
+		}
+
+		ulong b = BinaryPrimitives.ReadUInt64BigEndian(other[sizeof(ulong)..]);
+		if (_b != b)
+		{
+			return _b < b ? -1 : 1;
+		}
+
+		return _c.CompareTo(BinaryPrimitives.ReadUInt32BigEndian(other[(sizeof(ulong) * 2)..]));
 	}
 
 	public override string ToString()
 	{
-		return StringUtils.FormatAsHexString(Bytes);
+		return StringUtils.FormatAsHexString(ToByteArray());
 	}
 
 	public static bool operator ==(DataStorePartitionKey left, DataStorePartitionKey right)
@@ -58,6 +130,14 @@ public readonly struct DataStorePartitionKey : IEquatable<DataStorePartitionKey>
 	{
 		return !(left == right);
 	}
+
+	public static bool operator <(DataStorePartitionKey left, DataStorePartitionKey right) => left.CompareTo(right) < 0;
+
+	public static bool operator >(DataStorePartitionKey left, DataStorePartitionKey right) => left.CompareTo(right) > 0;
+
+	public static bool operator <=(DataStorePartitionKey left, DataStorePartitionKey right) => left.CompareTo(right) <= 0;
+
+	public static bool operator >=(DataStorePartitionKey left, DataStorePartitionKey right) => left.CompareTo(right) >= 0;
 }
 
 public readonly struct DataStorePartitionValue : IEquatable<DataStorePartitionValue>

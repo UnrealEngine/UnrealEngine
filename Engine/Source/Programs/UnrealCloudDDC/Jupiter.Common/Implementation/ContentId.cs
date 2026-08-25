@@ -128,6 +128,12 @@ namespace Jupiter.Implementation
 				throw new InvalidDataException("Unable to parse content id");
 			}
 
+			if (!ContentHash.IsWellFormed(str))
+			{
+				// a JsonException is reported as a bad request, where the constructor's ArgumentException is a fault
+				throw new JsonException($"'{str}' is not a valid content id");
+			}
+
 			return new ContentId(str);
 		}
 

@@ -180,7 +180,13 @@ namespace Jupiter.Implementation
 		{
 			await foreach ((string path, DateTime time) in GetBackend(ns).ListAsync(cancellationToken))
 			{
-				yield return (new BlobId(path), time);
+				if (!BlobId.TryParse(path, out BlobId? blobId))
+				{
+					// ignore malformed hashes
+					continue;
+				}
+
+				yield return (blobId!, time);
 			}
 		}
 

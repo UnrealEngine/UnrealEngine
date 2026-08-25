@@ -556,11 +556,9 @@ internal class FilesystemTableWriter : IDisposable
 	private static void WriteObjectEntry(Stream s, DataStorePartitionKey key, byte[] data)
 	{
 		using BinaryWriter bw = new BinaryWriter(s, Encoding.ASCII, leaveOpen: true);
-		if (key.Bytes.Length != 20)
-		{
-			throw new Exception("Keys are assumed to be 20 bytes");
-		}
-		bw.Write(key.Bytes);
+		Span<byte> keyBytes = stackalloc byte[DataStorePartitionKey.Length];
+		key.CopyTo(keyBytes);
+		bw.Write(keyBytes);
 		bw.Write(data.Length);
 		bw.Write(data);
 	}

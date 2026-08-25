@@ -272,7 +272,13 @@ namespace Jupiter.Implementation
 					continue;
 				}
 				string identifierString = path.Substring(path.LastIndexOf("/", StringComparison.Ordinal) + 1);
-				yield return (new BlobId(identifierString), time);
+				if (!BlobId.TryParse(identifierString, out BlobId? blobId))
+				{
+					// ignore malformed hashes
+					continue;
+				}
+
+				yield return (blobId!, time);
 			}
 		}
 

@@ -688,7 +688,7 @@ namespace Jupiter.Tests.Unit
 			{
 				bool rf = reference.TryGetValue(key, out DataStorePartitionValue rv);
 				bool cf = compact.TryGetValue(key, out DataStorePartitionValue cv);
-				Assert.AreEqual(rf, cf, $"presence diverged for {Convert.ToHexString(key.Bytes)}");
+				Assert.AreEqual(rf, cf, $"presence diverged for {Convert.ToHexString(key.ToByteArray())}");
 				if (rf && cf)
 				{
 					CollectionAssert.AreEqual(rv.GetFirstRow(), cv.GetFirstRow(), "payload diverged");
@@ -705,7 +705,7 @@ namespace Jupiter.Tests.Unit
 			Dictionary<string, Tuple<byte[], bool, long>> set = new Dictionary<string, Tuple<byte[], bool, long>>();
 			foreach ((DataStorePartitionKey key, DataStorePartitionValue value) in store.Enumerate())
 			{
-				set[Convert.ToHexString(key.Bytes)] = Tuple.Create(value.GetFirstRow(), value.IsFinalized, value.LastLogWriteTimeUtc.Ticks);
+				set[Convert.ToHexString(key.ToByteArray())] = Tuple.Create(value.GetFirstRow(), value.IsFinalized, value.LastLogWriteTimeUtc.Ticks);
 			}
 			return set;
 		}

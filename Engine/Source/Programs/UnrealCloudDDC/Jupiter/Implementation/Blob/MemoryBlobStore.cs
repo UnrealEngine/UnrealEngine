@@ -133,7 +133,13 @@ namespace Jupiter.Implementation
 			IStorageBackend backend = GetBackend(ns);
 			await foreach ((string path, DateTime time) in backend.ListAsync(cancellationToken))
 			{
-				yield return (new BlobId(path), time);
+				if (!BlobId.TryParse(path, out BlobId? blobId))
+				{
+					// ignore malformed hashes
+					continue;
+				}
+
+				yield return (blobId!, time);
 			}
 		}
 

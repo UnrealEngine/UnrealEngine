@@ -24,11 +24,12 @@ namespace Jupiter.Implementation
 		public byte[] HashData => Identifier;
 		public ContentHash(byte[] identifier)
 		{
-			Identifier = identifier;
-			/*if (identifier.Length != HashLength)
+			if (identifier.Length != HashLength)
 			{
-				throw new ArgumentException("Supplied identifier was not 20 bytes, this is not a valid identifier", nameof(identifier));
-			}*/
+				throw new ArgumentException($"Supplied identifier was {identifier.Length} bytes, not {HashLength}, so it is not a valid identifier", nameof(identifier));
+			}
+
+			Identifier = identifier;
 		}
 
 		[JsonConstructor]
@@ -40,11 +41,35 @@ namespace Jupiter.Implementation
 			}
 
 			byte[] byteIdentifier = StringUtils.ToHashFromHexString(identifier);
-			Identifier = byteIdentifier;
-			/*if (byteIdentifier.Length != HashLength)
+			if (byteIdentifier.Length != HashLength)
 			{
-				throw new ArgumentException("Supplied identifier was not 20 bytes, this is not a valid identifier", nameof(identifier));
-			}*/
+				throw new ArgumentException($"Supplied identifier \"{identifier}\" decoded to {byteIdentifier.Length} bytes, not {HashLength}, so it is not a valid identifier", nameof(identifier));
+			}
+
+			Identifier = byteIdentifier;
+		}
+
+		/// <summary>
+		/// True when <paramref name="identifier"/> is a hex encoding of exactly <see cref="HashLength"/> bytes, for
+		/// callers that want to test one rather than take an exception for it.
+		/// </summary>
+		public static bool IsWellFormed(string? identifier)
+		{
+			if (identifier == null || identifier.Length != HashLength * 2)
+			{
+				return false;
+			}
+
+			foreach (char c in identifier)
+			{
+				bool isHex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+				if (!isHex)
+				{
+					return false;
+				}
+			}
+
+			return true;
 		}
 
 		public override int GetHashCode()
@@ -92,6 +117,13 @@ namespace Jupiter.Implementation
 			return Equals((ContentHash)obj);
 		}
 
+		/// <summary>
+		/// Formats the hash as hex.
+		///
+		/// KNOWN ISSUE: this produces UPPERCASE hex, where hashes are conventionally lowercase. Not changed because
+		/// these strings identify objects in the backing stores, so recasing them would stop stored data being found,
+		/// and how much data that would affect cannot currently be scoped. Compare case-insensitively until it can.
+		/// </summary>
 		public override string ToString()
 		{
 			return StringUtils.FormatAsHexString(Identifier);
@@ -129,6 +161,12 @@ namespace Jupiter.Implementation
 			if (str == null)
 			{
 				throw new InvalidDataException("Unable to parse content hash");
+			}
+
+			if (!ContentHash.IsWellFormed(str))
+			{
+				// a JsonException is reported as a bad request, where the constructor's ArgumentException is a fault
+				throw new JsonException($"'{str}' is not a valid content hash");
 			}
 
 			return new ContentHash(str);
