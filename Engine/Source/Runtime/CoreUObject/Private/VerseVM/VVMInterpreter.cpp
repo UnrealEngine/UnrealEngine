@@ -3462,9 +3462,13 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 		else if (VNativeRef* NativeRef = ObjectOperand.DynamicCast<VNativeRef>())
 		{
-			FOpResult Result = NativeRef->LoadField(Context, FieldName);
-			OP_RESULT_HELPER(Result);
-			DEF(Op.Dest, Result.Value);
+			VValue FieldValue = NativeRef->LoadField(Context, FieldName);
+			if (UNLIKELY(FieldValue.IsUninitialized()))
+			{
+				RAISE_RUNTIME_ERROR_CODE(Context, ERuntimeDiagnostic::ErrRuntime_InvalidRef);
+				return {FOpResult::Error};
+			}
+			DEF(Op.Dest, FieldValue);
 			return {FOpResult::Return};
 		}
 		else if (VObject* Object = ObjectOperand.DynamicCast<VObject>())
@@ -4114,9 +4118,13 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 		if (VNativeRef* NativeRef = ObjectOperand.DynamicCast<VNativeRef>())
 		{
-			FOpResult Result = NativeRef->LoadField(Context, FieldName);
-			OP_RESULT_HELPER(Result);
-			return Result.Value.StaticCast<VNativeRef>().Set(Context, Value);
+			VValue FieldValue = NativeRef->LoadField(Context, FieldName);
+			if (UNLIKELY(FieldValue.IsUninitialized()))
+			{
+				RAISE_RUNTIME_ERROR_CODE(Context, ERuntimeDiagnostic::ErrRuntime_InvalidRef);
+				return {FOpResult::Error};
+			}
+			return FieldValue.StaticCast<VNativeRef>().Set(Context, Value);
 		}
 		V_DIE("Unsupported operand to a `SetField` operation!");
 	}

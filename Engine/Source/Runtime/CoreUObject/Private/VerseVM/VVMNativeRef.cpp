@@ -64,7 +64,6 @@ TPair<void*, FProperty*> VNativeRef::GetData(FAllocationContext Context)
 		{
 			if (Epoch != Context.GetWriteEpoch())
 			{
-				Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_InvalidRef, FText::FromString("Potentially-invalidated native ref"));
 				return {nullptr, nullptr};
 			}
 
@@ -87,14 +86,25 @@ TPair<void*, FProperty*> VNativeRef::GetData(FAllocationContext Context)
 			}
 		}
 	}
+
 	VERSE_UNREACHABLE();
+}
+
+TPair<void*, FProperty*> VNativeRef::GetDataOrRaiseRuntimeError(FAllocationContext Context)
+{
+	TPair<void*, FProperty*> PropertyPair = GetData(Context);
+	if (UNLIKELY(PropertyPair.Key == nullptr))
+	{
+		Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_InvalidRef, FText::FromString("Potentially-invalidated native ref"));
+	}
+	return PropertyPair;
 }
 
 FOpResult VNativeRef::Call(FAllocationContext Context, VValue Argument, bool bSet)
 {
 	void* Container;
 	FProperty* Property;
-	Tie(Container, Property) = VNativeRef::GetData(Context);
+	Tie(Container, Property) = VNativeRef::GetDataOrRaiseRuntimeError(Context);
 	if (Container == nullptr)
 	{
 		return {FOpResult::Error};
@@ -171,14 +181,14 @@ FOpResult VNativeRef::Call(FAllocationContext Context, VValue Argument, bool bSe
 	}
 }
 
-FOpResult VNativeRef::LoadField(FAllocationContext Context, VUniqueString& FieldName)
+VValue VNativeRef::LoadField(FAllocationContext Context, VUniqueString& FieldName)
 {
 	void* Container;
 	FProperty* Property;
 	Tie(Container, Property) = GetData(Context);
 	if (Container == nullptr)
 	{
-		return {FOpResult::Error};
+		return VValue();
 	}
 
 	if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))
@@ -198,11 +208,12 @@ FOpResult VNativeRef::LoadField(FAllocationContext Context, VUniqueString& Field
 		switch (Field->Type)
 		{
 			case EFieldType::FProperty:
-				V_RETURN(VNativeRef::New(Context, this, Field->UProperty));
+				return VNativeRef::New(Context, this, Field->UProperty);
+
 			case EFieldType::FVerseProperty:
 			{
 				void* Data = Property->ContainerPtrToValuePtr<void>(Container);
-				V_RETURN(Field->UProperty->ContainerPtrToValuePtr<VRestValue>(Data)->Get(Context));
+				return Field->UProperty->ContainerPtrToValuePtr<VRestValue>(Data)->Get(Context);
 			}
 		}
 	}
@@ -213,7 +224,7 @@ FOpResult VNativeRef::Get(FAllocationContext Context)
 {
 	void* Container;
 	FProperty* Property;
-	Tie(Container, Property) = GetData(Context);
+	Tie(Container, Property) = GetDataOrRaiseRuntimeError(Context);
 	if (Container == nullptr)
 	{
 		return {FOpResult::Error};
@@ -225,7 +236,7 @@ FOpResult VNativeRef::GetLength(FAllocationContext Context)
 {
 	void* Container;
 	FProperty* Property;
-	Tie(Container, Property) = GetData(Context);
+	Tie(Container, Property) = GetDataOrRaiseRuntimeError(Context);
 	if (Container == nullptr)
 	{
 		return {FOpResult::Error};
@@ -507,7 +518,7 @@ FOpResult VNativeRef::Set(FAllocationContext Context, VValue Value)
 {
 	void* Container;
 	FProperty* Property;
-	Tie(Container, Property) = GetData(Context);
+	Tie(Container, Property) = GetDataOrRaiseRuntimeError(Context);
 	if (Container == nullptr)
 	{
 		return {FOpResult::Error};
@@ -520,7 +531,7 @@ FOpResult VNativeRef::SetNonTransactionally(FAllocationContext Context, VValue V
 {
 	void* Container;
 	FProperty* Property;
-	Tie(Container, Property) = GetData(Context);
+	Tie(Container, Property) = GetDataOrRaiseRuntimeError(Context);
 	if (Container == nullptr)
 	{
 		return {FOpResult::Error};

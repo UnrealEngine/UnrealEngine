@@ -17,39 +17,51 @@ struct AUTORTFM_DISABLE VNativeRef : VCell
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	enum class EType : uint8
-	{
-		FProperty,
-		Index,
-	};
-
 	// The source this ref was projected from. Either a UObject, a VNativeStruct, or another VNativeRef.
 	TWriteBarrier<VValue> Base;
 
 	// The time this ref was projected from Base. A ref may have been invalidated if Base.Epoch < Context.GetWriteEpoch().
 	uint64 Epoch;
 
+	// The associated property or element index within Base; Type says which member is live.
 	union
 	{
 		FProperty* UProperty;
 		int32 Index;
 	};
 
+	// Indicates which member of the above union is active--and correspondingly, what this native reference points to.
+	enum class EType : uint8
+	{
+		FProperty,
+		Index,
+	};
 	EType Type;
 
-	TPair<void*, FProperty*> GetData(FAllocationContext Context);
-
+	/**
+	 * Subscripts the native container this ref points at, returning FOpResult::Return with a VNativeRef for the element rather than its value.
+	 * Argument is an index for an array or verse string, and a key for a map.
+	 * Returns FOpResult::Fail for an out-of-range index, or for a key absent from the map.
+	 * When bSet is true, a missing key is inserted instead of failing, which invalidates existing refs to that map's elements.
+	 * If an error occurs while accessing the native container, generates a runtime error and then returns FOpResult::Error.
+	 * Asserts if the property is not an FArrayProperty, FVerseStringProperty, or FMapProperty; callers must guarantee the ref points to a container.
+	 */
 	FOpResult Call(FAllocationContext Context, VValue Argument, bool bSet);
-	FOpResult LoadField(FAllocationContext Context, VUniqueString& FieldName);
+
+	/**
+	 * Returns a freshly-allocated, VValue-based copy of the struct's field data.
+	 * If an error occurs while accessing the native struct, returns an uninitialized VValue.
+	 * Asserts if the property is not an FStructProperty; callers must guarantee the ref points to a struct containing a FieldName.
+	 */
+	VValue LoadField(FAllocationContext Context, VUniqueString& FieldName);
 
 	COREUOBJECT_API FOpResult Get(FAllocationContext Context);
 
 	/**
 	 * Returns FOpResult::Return with an int VValue holding the container length.
 	 * Reads Num() directly from the native FScriptArrayHelper/FScriptMapHelper — no copy.
-	 * Returns FOpResult::Error if the underlying container is null.
-	 * Asserts if the property is not an FArrayProperty or FMapProperty; callers must
-	 * guarantee the ref points to a container.
+	 * If an error occurs while accessing the native field, generates a runtime error and then returns FOpResult::Error.
+	 * Asserts if the property is not an FArrayProperty or FMapProperty; callers must guarantee the ref points to a container.
 	 */
 	COREUOBJECT_API FOpResult GetLength(FAllocationContext Context);
 
@@ -60,7 +72,7 @@ struct AUTORTFM_DISABLE VNativeRef : VCell
 	COREUOBJECT_API static FOpResult Get(FAllocationContext Context, const void* Container, FProperty* Property);
 
 	/**
-	 * Returns a freshly-allocated, VValue-based copy of the property data in the result's Value.
+	 * Returns a freshly-allocated, VValue-based copy of the property data.
 	 * If an error occurs while accessing the native field, returns an uninitialized VValue.
 	 */
 	COREUOBJECT_API static VValue Peek(FAllocationContext Context, const void* Container, FProperty* Property);
@@ -72,7 +84,7 @@ struct AUTORTFM_DISABLE VNativeRef : VCell
 	COREUOBJECT_API static FOpResult GetStruct(FAllocationContext Context, const void* Data, UScriptStruct* Struct);
 
 	/**
-	 * Returns FOpResult::Return on success, with a freshly-allocated, VValue-based copy of the struct in the result's Value.
+	 * Returns FOpResult::Return on success, with a freshly-allocated, VValue-based copy of the struct.
 	 * If an error occurs while accessing the native field, returns an uninitialized VValue.
 	 */
 	COREUOBJECT_API static VValue PeekStruct(FAllocationContext Context, const void* Data, UScriptStruct* Struct);
@@ -107,6 +119,18 @@ struct AUTORTFM_DISABLE VNativeRef : VCell
 	COREUOBJECT_API FOpResult FreezeImpl(FAllocationContext Context, VTask* Task);
 
 private:
+	/**
+	 * Returns a container-and-FProperty pair associated with this native reference.
+	 * Returns {nullptr, nullptr} if an indexed ref may have been invalidated since it was created.
+	 */
+	TPair<void*, FProperty*> GetData(FAllocationContext Context);
+
+	/**
+	 * Like GetData, but generates a runtime error when an invalidated native ref is accessed.
+	 * TODO(SOL-9925): remove this method.
+	 */
+	TPair<void*, FProperty*> GetDataOrRaiseRuntimeError(FAllocationContext Context);
+
 	VNativeRef(FAllocationContext Context, VValue InBase, FProperty* InProperty)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 		, Base(Context, InBase)
