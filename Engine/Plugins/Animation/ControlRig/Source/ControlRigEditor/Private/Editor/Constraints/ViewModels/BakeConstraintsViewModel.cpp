@@ -145,15 +145,21 @@ void FBakeConstraintsViewModel::Bake()
 
 	FConstraintBaker::BakeMultiple(World, Constraints, Sequencer, KeySettings);
 
-	// The constraints' effect is now in the keys, so keeping them would apply it a second time.
 	if (bDeleteConstraints)
 	{
 		BakeDetail::RemoveConstraints(*World, Constraints);
 	}
+}
 
-	// Persist these settings so they are restored the next time a bake is performed (including across sessions).
+void FBakeConstraintsViewModel::SaveSettingsToConfig() const
+{
+	if (!Settings.IsValid())
+	{
+		return;
+	}
+
 	UControlRigEditModeSettings* EditModeSettings = UControlRigEditModeSettings::Get();
-	EditModeSettings->LastUIStates.ConstraintsEditionState.BakeSettings = BakeSettings;
+	EditModeSettings->LastUIStates.ConstraintsEditionState.BakeSettings = *Settings->Get();
 	EditModeSettings->SaveConfig();
 }
 

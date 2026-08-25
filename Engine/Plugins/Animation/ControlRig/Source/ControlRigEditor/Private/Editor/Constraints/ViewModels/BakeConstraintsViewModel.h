@@ -42,6 +42,9 @@ public:
 	/** Bakes every constraint in the list using the current settings, removing them afterwards if the settings say so. */
 	void Bake();
 
+	/** Writes the settings out to the edit mode settings, so the next bake - and the next session - starts from them. */
+	void SaveSettingsToConfig() const;
+
 	/** Points the settings' frame range at the focused sequence, so a custom range starts out on the sequence's own range. */
 	void ResetRangeToSequencePlaybackRange();
 

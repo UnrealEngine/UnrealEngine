@@ -63,6 +63,14 @@ TSharedRef<SWidget> CreateBakeSettingsView(const TSharedRef<FBakeConstraintsView
 
 	DetailsView->SetStructureData(InViewModel->GetBakeSettings());
 
+	// The menu has no confirm step and the user may close it without ever baking, so edits are persisted as they are made.
+	FBakeConstraintsViewModel* const ViewModel = &InViewModel.Get();
+	DetailsView->GetOnFinishedChangingPropertiesDelegate().Add(
+		FOnFinishedChangingProperties::FDelegate::CreateSPLambda(InViewModel, [ViewModel](const FPropertyChangedEvent&)
+		{
+			ViewModel->SaveSettingsToConfig();
+		}));
+
 	// Give the menu a consistent width; a details view left to its own devices reports a narrow width on the first frame.
 	return SNew(SBox).WidthOverride(480.f)[ DetailsView->GetWidget().ToSharedRef() ];
 }
