@@ -231,10 +231,31 @@ public:
 	// for the request.
 	COREUOBJECT_API static FCollectionCycleRequest RequestFreshCollectionCycle();
 
-	static uint64 GetCompletedCycleVersion()
+	// A mutually consistent snapshot of the GC's trigger state and cycle versions. Invariants:
+	// - RequestedCycleVersion >= CompletedCycleVersion.
+	// - IsGCQuiesced() iff LiveBytesTriggerThreshold != SIZE_MAX.
+	// - CompletedCycleVersion > 0 && IsGCQuiesced() implies
+	//   LiveBytesAtLastQuiescence < LiveBytesTriggerThreshold.
+	// Observing a cycle as completed also gives the caller a happens-before edge with all of that
+	// cycle's effects (weak references cleared, destructors run, memory reclaimed).
+	struct FSnapshot
 	{
-		return CompletedCycleVersion;
-	}
+		// The live bytes the GC last quiesced with, paired with the trigger threshold that was
+		// published from them. While collecting, the threshold is SIZE_MAX and this pair is the
+		// previous quiescence's.
+		size_t LiveBytesAtLastQuiescence;
+		size_t LiveBytesTriggerThreshold;
+
+		uint64 RequestedCycleVersion;
+		uint64 CompletedCycleVersion;
+
+		// Quiesced means idle with no pending collection request.
+		bool IsGCQuiesced() const
+		{
+			return RequestedCycleVersion == CompletedCycleVersion;
+		}
+	};
+	COREUOBJECT_API static FSnapshot GetSnapshot();
 
 	// Request that the collector allow external control. This will crash if the GC is already externally
 	// controlled.
@@ -376,7 +397,9 @@ private:
 	static UE::FMutex WeakKeyMapsMutex;
 	static TNeverDestroyed<TArray<FHeapPageHeader*>> WeakKeyMapsByHeader;
 
-	// Controls all of the fields below.
+	// Controls all of the fields below. Invariant: the lock must never be held while blocking on
+	// other threads (any wait done under it releases it), so any thread may safely take it for
+	// short reads or updates without risking a deadlock with the GC.
 	COREUOBJECT_API static UE::FMutex Mutex;
 	COREUOBJECT_API static UE::FConditionVariable ConditionVariable;
 
@@ -399,6 +422,10 @@ private:
 	COREUOBJECT_API static EWeakBarrierState WeakBarrierState;
 
 	static size_t LiveCellBytesAtStart;
+
+	// The live bytes the GC last quiesced with; always written together with the finite trigger
+	// threshold computed from it.
+	static size_t LiveBytesAtLastQuiescence;
 
 	static std::atomic<size_t> MarkedNativeBytes;
 	COREUOBJECT_API static std::atomic<size_t> LiveNativeBytes;

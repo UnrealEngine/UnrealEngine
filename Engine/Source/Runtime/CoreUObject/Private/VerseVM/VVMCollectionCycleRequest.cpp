@@ -12,6 +12,10 @@ namespace Verse
 
 bool FCollectionCycleRequest::IsDone() const
 {
+	using namespace UE;
+	// Taking the lock gives a true result a happens-before edge with all of the completed cycle's
+	// effects, which callers rely on when they assert on heap state right after polling.
+	TUniqueLock Lock(FHeap::Mutex);
 	return FHeap::CompletedCycleVersion >= RequestedCycleVersion;
 }
 

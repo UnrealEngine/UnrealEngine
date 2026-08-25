@@ -70,6 +70,7 @@ uint64 FHeap::CompletedCycleVersion;
 FHeap::EState FHeap::State;
 EWeakBarrierState FHeap::WeakBarrierState = EWeakBarrierState::Inactive;
 size_t FHeap::LiveCellBytesAtStart;
+size_t FHeap::LiveBytesAtLastQuiescence;
 std::atomic<size_t> FHeap::LiveNativeBytes;
 std::atomic<size_t> FHeap::MarkedNativeBytes;
 TNeverDestroyed<FMarkStack> FHeap::MarkStack;
@@ -407,6 +408,9 @@ void FHeap::BeginCollection(FIOContext Context)
 		TargetContext.StopAllocators();
 	});
 
+	// Safe to read unlocked: the handshake above stopped all allocators, making accounting up to
+	// that point visible to this thread, and anything allocated from here on is black and won't be
+	// swept this cycle, so this cycle's swept bytes can never exceed this starting value.
 	LiveCellBytesAtStart = verse_heap_live_bytes;
 	MarkedNativeBytes = 0;
 
@@ -806,6 +810,7 @@ void FHeap::EndCollection(FIOContext Context)
 		}
 		else
 		{
+			LiveBytesAtLastQuiescence = LiveBytes;
 			verse_heap_live_bytes_trigger_threshold = NewTrigger;
 			UE_LOGF(
 				LogVerseGC, Verbose,
@@ -841,6 +846,10 @@ void FHeap::CheckCycleTriggerInvariants()
 		// If we're not currently collecting, then we better have a trigger set so we collect if we use more
 		// memory.
 		V_DIE_UNLESS(verse_heap_live_bytes_trigger_threshold < SIZE_MAX);
+		// The GC only quiesces when the live bytes it observed are below the trigger it publishes, and the
+		// pair is written together, so a quiesced GC must always satisfy that decision. Before the first
+		// cycle completes, the trigger is just the configured minimum and no pair has been recorded.
+		V_DIE_UNLESS(CompletedCycleVersion == 0 || LiveBytesAtLastQuiescence < verse_heap_live_bytes_trigger_threshold);
 	}
 }
 
@@ -868,6 +877,18 @@ FCollectionCycleRequest FHeap::RequestCollectionCycle(uint64 DesiredRequestCompl
 	CheckCycleTriggerInvariants();
 	UE_LOGF(LogVerseGC, Verbose, "Requested cycle %llu", RequestedCycleVersion);
 	return FCollectionCycleRequest(RequestedCycleVersion);
+}
+
+FHeap::FSnapshot FHeap::GetSnapshot()
+{
+	UE::TUniqueLock Lock(Mutex);
+	CheckCycleTriggerInvariants();
+	FSnapshot Snapshot;
+	Snapshot.LiveBytesAtLastQuiescence = LiveBytesAtLastQuiescence;
+	Snapshot.LiveBytesTriggerThreshold = verse_heap_live_bytes_trigger_threshold;
+	Snapshot.RequestedCycleVersion = RequestedCycleVersion;
+	Snapshot.CompletedCycleVersion = CompletedCycleVersion;
+	return Snapshot;
 }
 
 void FHeap::LiveBytesTriggerCallback()
