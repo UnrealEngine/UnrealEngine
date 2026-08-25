@@ -39,6 +39,7 @@ namespace UnrealToolbox
 
 		void OnHordeStateChanged()
 		{
+			_interactiveLoginAttempted = false;
 			OnStateChanged?.Invoke();
 		}
 

@@ -41,7 +41,8 @@ namespace UnrealToolbox
 				_generalSettings = serviceProvider.GetService<JsonConfig<GeneralSettings>>();
 				_logger = serviceProvider.GetService<ILogger<ToolsView>>();
 				ILogger<ToolsWindowViewModel> viewModelLogger = serviceProvider.GetRequiredService<ILogger<ToolsWindowViewModel>>();
-				_viewModel = new ToolsWindowViewModel(_catalog, toolExtensionManager, toolExtensionCatalog, telemetry, telemetryEventBuilder, settings, viewModelLogger, ShowManagedToolInstallDialogAsync);
+				IHordeClientProvider? hordeClientProvider = serviceProvider.GetService<IHordeClientProvider>();
+				_viewModel = new ToolsWindowViewModel(_catalog, toolExtensionManager, toolExtensionCatalog, telemetry, telemetryEventBuilder, settings, viewModelLogger, ShowManagedToolInstallDialogAsync, hordeClientProvider);
 				DataContext = _viewModel;
 			}
 

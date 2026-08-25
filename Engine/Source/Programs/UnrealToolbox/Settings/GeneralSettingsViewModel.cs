@@ -376,6 +376,7 @@ namespace UnrealToolbox
 
 		public void CheckForToolUpdates()
 		{
+			_hordeClientProvider.ResetIfSessionExpired();
 			_toolCatalog?.RequestUpdate();
 		}
 
@@ -437,6 +438,14 @@ namespace UnrealToolbox
 
 		public void OpenServer()
 			=> OpenBrowser(ServerUrl);
+
+		public void RefreshConnection()
+		{
+			if (!_hordeClientProvider.ResetIfSessionExpired())
+			{
+				StartRefresh();
+			}
+		}
 
 		public void StartRefresh()
 		{

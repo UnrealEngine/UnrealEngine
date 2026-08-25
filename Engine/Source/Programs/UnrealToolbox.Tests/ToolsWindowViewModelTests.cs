@@ -1284,6 +1284,43 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
+		public void ManualRefreshResetsExpiredHordeSessionBeforeUpdatingToolCatalog()
+		{
+			FakeCatalog catalog = new FakeCatalog();
+			HordeToolMarketplaceTests.FakeHordeClientProvider provider = new HordeToolMarketplaceTests.FakeHordeClientProvider(
+				new HordeToolMarketplaceTests.FakeHordeClient(false),
+				new HordeToolMarketplaceTests.FakeHordeClient(true));
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(
+				catalog,
+				new CountingToolExtensionManager(),
+				null,
+				hordeClientProvider: provider);
+
+			viewModel.Refresh();
+
+			Assert.Equal(1, provider.ResetCount);
+			Assert.Equal(1, catalog.RequestUpdateCount);
+		}
+
+		[AvaloniaFact]
+		public void ManualRefreshPreservesAuthenticatedHordeSession()
+		{
+			FakeCatalog catalog = new FakeCatalog();
+			HordeToolMarketplaceTests.FakeHordeClientProvider provider = new HordeToolMarketplaceTests.FakeHordeClientProvider(
+				new HordeToolMarketplaceTests.FakeHordeClient(true));
+			using ToolsWindowViewModel viewModel = new ToolsWindowViewModel(
+				catalog,
+				new CountingToolExtensionManager(),
+				null,
+				hordeClientProvider: provider);
+
+			viewModel.Refresh();
+
+			Assert.Equal(0, provider.ResetCount);
+			Assert.Equal(1, catalog.RequestUpdateCount);
+		}
+
+		[AvaloniaFact]
 		public void ManualToolExtensionRefreshWithoutExtensionCatalogDoesNotLeaveProgressActive()
 		{
 			FakeCatalog catalog = new FakeCatalog(new FakeCatalogItem

@@ -26,7 +26,7 @@ namespace UnrealToolbox.Tests
 {
 	public class HordeToolMarketplaceTests
 	{
-		sealed class FakeToolCollection : IToolCollection
+		internal sealed class FakeToolCollection : IToolCollection
 		{
 			public int GetAllCalls { get; private set; }
 			public IReadOnlyList<ITool> Tools { get; set; } = Array.Empty<ITool>();
@@ -116,7 +116,7 @@ namespace UnrealToolbox.Tests
 			}
 		}
 
-		sealed class FakeHordeClient : IHordeClient
+		internal sealed class FakeHordeClient : IHordeClient
 		{
 			readonly Queue<bool> _loginResults;
 			bool _hasValidAccessToken;
@@ -167,15 +167,12 @@ namespace UnrealToolbox.Tests
 			public void Dispose() { }
 		}
 
-		sealed class FakeHordeClientProvider : IHordeClientProvider
+		internal sealed class FakeHordeClientProvider : IHordeClientProvider
 		{
-			readonly IHordeClient _client;
+			readonly Queue<IHordeClient> _replacementClients;
+			IHordeClient _client;
 
-			public event Action? OnStateChanged
-			{
-				add { }
-				remove { }
-			}
+			public event Action? OnStateChanged;
 
 			public event Action? OnAccessTokenStateChanged
 			{
@@ -183,8 +180,24 @@ namespace UnrealToolbox.Tests
 				remove { }
 			}
 
-			public FakeHordeClientProvider(IHordeClient client) => _client = client;
-			public void Reset() => throw new NotImplementedException();
+			public int ResetCount { get; private set; }
+
+			public FakeHordeClientProvider(IHordeClient client, params IHordeClient[] replacementClients)
+			{
+				_client = client;
+				_replacementClients = new Queue<IHordeClient>(replacementClients);
+			}
+
+			public void Reset()
+			{
+				ResetCount++;
+				if (_replacementClients.Count > 0)
+				{
+					_client = _replacementClients.Dequeue();
+				}
+				OnStateChanged?.Invoke();
+			}
+
 			public IHordeClientRef GetClientRef() => new FakeHordeClientRef(_client);
 		}
 
@@ -285,6 +298,36 @@ namespace UnrealToolbox.Tests
 			Assert.Equal(new[] { false, true, false }, client.LoginInteractiveValues);
 			Assert.Equal(0, client.ToolCollection.GetAllCalls);
 			Assert.False(marketplace.LastRefreshWasAuthoritative);
+		}
+
+		[Fact]
+		public async Task ExplicitExpiredSessionResetAllowsAnotherInteractiveCatalogLogin()
+		{
+			FakeHordeClient expiredClient = new FakeHordeClient(false, false, false);
+			FakeHordeClient replacementClient = new FakeHordeClient(false, false, true);
+			FakeHordeClientProvider provider = new FakeHordeClientProvider(expiredClient, replacementClient);
+			HordeToolMarketplace marketplace = new HordeToolMarketplace(provider, NullLogger<HordeToolMarketplace>.Instance);
+
+			await Assert.ThrowsAsync<InvalidCredentialException>(() => marketplace.GetToolsAsync(CancellationToken.None));
+			Assert.Equal(new[] { false, true }, expiredClient.LoginInteractiveValues);
+
+			Assert.True(provider.ResetIfSessionExpired());
+			IReadOnlyList<MarketplaceTool> tools = await marketplace.GetToolsAsync(CancellationToken.None);
+
+			Assert.Empty(tools);
+			Assert.Equal(1, provider.ResetCount);
+			Assert.Equal(new[] { false, true }, replacementClient.LoginInteractiveValues);
+			Assert.Equal(1, replacementClient.ToolCollection.GetAllCalls);
+			Assert.True(marketplace.LastRefreshWasAuthoritative);
+		}
+
+		[Fact]
+		public void ExpiredSessionResetPreservesAnAuthenticatedClient()
+		{
+			FakeHordeClientProvider provider = new FakeHordeClientProvider(new FakeHordeClient(true));
+
+			Assert.False(provider.ResetIfSessionExpired());
+			Assert.Equal(0, provider.ResetCount);
 		}
 	}
 }

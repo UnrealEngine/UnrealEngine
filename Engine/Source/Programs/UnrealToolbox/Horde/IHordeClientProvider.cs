@@ -40,4 +40,21 @@ namespace UnrealToolbox
 		/// </summary>
 		IHordeClientRef? GetClientRef();
 	}
+
+	static class HordeClientProviderExtensions
+	{
+		public static bool ResetIfSessionExpired(this IHordeClientProvider provider)
+		{
+			using (IHordeClientRef? clientRef = provider.GetClientRef())
+			{
+				if (clientRef == null || clientRef.Client.HasValidAccessToken())
+				{
+					return false;
+				}
+			}
+
+			provider.Reset();
+			return true;
+		}
+	}
 }

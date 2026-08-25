@@ -421,6 +421,53 @@ namespace UnrealToolbox.Tests
 			Assert.Null(viewModel.ManagedToolsRootError);
 		}
 
+		[AvaloniaFact]
+		public void ManualHordeRefreshResetsExpiredSessionWithoutChangingServerSettings()
+		{
+			FileReference configFile = new FileReference(Path.Combine(_tempRoot, "GeneralSettings.json"));
+			JsonConfig<GeneralSettings> config = new JsonConfig<GeneralSettings>(configFile);
+			HordeToolMarketplaceTests.FakeHordeClientProvider provider = new HordeToolMarketplaceTests.FakeHordeClientProvider(
+				new HordeToolMarketplaceTests.FakeHordeClient(false),
+				new HordeToolMarketplaceTests.FakeHordeClient(true));
+			using ServiceProvider services = CreateServices(config, provider);
+			using GeneralSettingsViewModel viewModel = new GeneralSettingsViewModel(new SettingsContext(null!, services));
+
+			viewModel.RefreshConnection();
+
+			Assert.Equal(1, provider.ResetCount);
+		}
+
+		[AvaloniaFact]
+		public void ManualToolUpdateCheckResetsExpiredHordeSession()
+		{
+			FileReference configFile = new FileReference(Path.Combine(_tempRoot, "GeneralSettings.json"));
+			JsonConfig<GeneralSettings> config = new JsonConfig<GeneralSettings>(configFile);
+			HordeToolMarketplaceTests.FakeHordeClientProvider provider = new HordeToolMarketplaceTests.FakeHordeClientProvider(
+				new HordeToolMarketplaceTests.FakeHordeClient(false),
+				new HordeToolMarketplaceTests.FakeHordeClient(true));
+			using ServiceProvider services = CreateServices(config, provider);
+			using GeneralSettingsViewModel viewModel = new GeneralSettingsViewModel(new SettingsContext(null!, services));
+
+			viewModel.CheckForToolUpdates();
+
+			Assert.Equal(1, provider.ResetCount);
+		}
+
+		[AvaloniaFact]
+		public void ManualHordeRefreshDoesNotResetAuthenticatedSession()
+		{
+			FileReference configFile = new FileReference(Path.Combine(_tempRoot, "GeneralSettings.json"));
+			JsonConfig<GeneralSettings> config = new JsonConfig<GeneralSettings>(configFile);
+			HordeToolMarketplaceTests.FakeHordeClientProvider provider = new HordeToolMarketplaceTests.FakeHordeClientProvider(
+				new HordeToolMarketplaceTests.FakeHordeClient(true));
+			using ServiceProvider services = CreateServices(config, provider);
+			using GeneralSettingsViewModel viewModel = new GeneralSettingsViewModel(new SettingsContext(null!, services));
+
+			viewModel.RefreshConnection();
+
+			Assert.Equal(0, provider.ResetCount);
+		}
+
 		string CreateDirectory(string name)
 		{
 			string path = Path.Combine(_tempRoot, name);
@@ -428,10 +475,10 @@ namespace UnrealToolbox.Tests
 			return path;
 		}
 
-		static ServiceProvider CreateServices(JsonConfig<GeneralSettings> config)
+		static ServiceProvider CreateServices(JsonConfig<GeneralSettings> config, IHordeClientProvider? hordeClientProvider = null)
 		{
 			return new ServiceCollection()
-				.AddSingleton<IHordeClientProvider, NullHordeClientProvider>()
+				.AddSingleton<IHordeClientProvider>(hordeClientProvider ?? new NullHordeClientProvider())
 				.AddSingleton(config)
 				.BuildServiceProvider();
 		}
