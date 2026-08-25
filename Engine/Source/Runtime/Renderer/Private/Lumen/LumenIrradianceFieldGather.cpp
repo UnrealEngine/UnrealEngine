@@ -287,15 +287,24 @@ public:
 		return DoesPlatformSupportLumenGI(Parameters.Platform);
 	}
 
-	static int32 GetGroupSize()
+	static FIntPoint GetGroupSize(EShaderPlatform ShaderPlatform)
 	{
-		return 8;
+		switch (FDataDrivenShaderPlatformInfo::GetThreadGroupSizeMode(ShaderPlatform))
+		{
+		case 1:
+			return FIntPoint(16, 8);
+		case 0:
+		default:
+			return FIntPoint(8, 8);
+		}
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
+		const FIntPoint GroupSize = GetGroupSize(Parameters.Platform);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_X"), GroupSize.X);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE_Y"), GroupSize.Y);
 	}
 };
 
@@ -387,7 +396,7 @@ static void IrradianceFieldMarkUsedProbes(
 	PermutationVector.Set<FMarkProbesUsedByGBufferCS::FInterpolateDownsampleFactor>(UpsampleParameters.DownsampleFactor);
 	auto ComputeShader = View.ShaderMap->GetShader<FMarkProbesUsedByGBufferCS>(PermutationVector);
 
-	const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(FIntPoint::DivideAndRoundUp(UpsampleParameters.IntegrateViewSize, MarkDownsampleFactor), FMarkProbesUsedByGBufferCS::GetGroupSize());
+	const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(FIntPoint::DivideAndRoundUp(UpsampleParameters.IntegrateViewSize, MarkDownsampleFactor), FMarkProbesUsedByGBufferCS::GetGroupSize(View.GetShaderPlatform()));
 
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,

@@ -28,7 +28,7 @@ uint2 IntegrateViewSize;
 
 uint MarkProbesDownsampleFactor;
 
-[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+[numthreads(THREADGROUP_SIZE_X, THREADGROUP_SIZE_Y, 1)]
 void MarkProbesUsedByGBufferCS(
 	uint2 DispatchThreadId : SV_DispatchThreadID)
 {
