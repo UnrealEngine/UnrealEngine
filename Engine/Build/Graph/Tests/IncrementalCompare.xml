@@ -203,7 +203,7 @@
 			<Log Message="$(NewLine)========== IncrementalCompare.xml: Diff CDOs =========="/>
 			<Command Name="DiffCDOFolders" Arguments="-UnrealProjectPath=$(ProjectFile) -FirstRunFolderName=test_001 -SecondRunFolderName=test_002"/>
 		</Node>
-		<Node Name="$(StoreFullCookNodeName)" Requires="$(DiffCDOsNodeName)">
+		<Node Name="$(StoreFullCookNodeName)" Requires="$(FullCookNodeName)">
 			<!-- Copy all cook artifacts to the compare_incremental dir. Copy rather than move so they remain
 			     behind for the next instance of this job to use in an incremental cook. -->
 			<Log Message="$(NewLine)========== IncrementalCompare.xml: Copy =========="/>
@@ -224,6 +224,6 @@
 		</Node>
 	</Agent>
 
-	<Aggregate Name="IncrementalCompare" Requires="$(DiffCooksNodeName)"/>
+	<Aggregate Name="IncrementalCompare" Requires="$(DiffCooksNodeName);$(DiffCDOsNodeName)"/>
 
 </BuildGraph>
