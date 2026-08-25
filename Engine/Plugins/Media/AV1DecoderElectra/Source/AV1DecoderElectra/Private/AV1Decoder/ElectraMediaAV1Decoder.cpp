@@ -15,7 +15,8 @@
 #include "ElectraDecodersUtils.h"
 #include "Utils/AOMedia/ElectraBitstreamProcessor_AV1.h"
 #include "Containers/Queue.h"
-#include <Stats/Stats.h>
+#include "Stats/Stats.h"
+#include "HAL/IConsoleManager.h"
 
 #ifndef WITH_LIBDAV1D_AV1_DECODER
 #define WITH_LIBDAV1D_AV1_DECODER 0
@@ -27,6 +28,28 @@
 
 /*********************************************************************************************************************/
 
+#if WITH_LIBDAV1D_AV1_DECODER
+
+#ifndef ELECTRA_DECODERS_LIBDAVID_NUM_THREADS
+#define ELECTRA_DECODERS_LIBDAVID_NUM_THREADS 0
+#endif
+#ifndef ELECTRA_DECODERS_LIBDAVID_MAX_FRAME_DELAY
+#define ELECTRA_DECODERS_LIBDAVID_MAX_FRAME_DELAY 0
+#endif
+
+static int32 CfgDav1d_n_threads = ELECTRA_DECODERS_LIBDAVID_NUM_THREADS;
+static int32 CfgDav1d_max_frame_delay = ELECTRA_DECODERS_LIBDAVID_MAX_FRAME_DELAY;
+
+FAutoConsoleVariableRef CVarElectraDecoderDav1dCfgNThreads(
+	TEXT("ElectraDecoders.libdav1d.n_threads"),
+	CfgDav1d_n_threads,
+	TEXT("'n_threads' config value"));
+
+FAutoConsoleVariableRef CVarElectraDecoderDav1dCfgMaxFrameDelay(
+	TEXT("ElectraDecoders.libdav1d.max_frame_delay"),
+	CfgDav1d_max_frame_delay,
+	TEXT("'max_frame_delay' config value"));
+#endif
 
 /*********************************************************************************************************************/
 
@@ -619,6 +642,8 @@ bool FVideoDecoderAV1Electra::InternalDecoderCreate(const FInputAccessUnit& InIn
 	FMemory::Memzero(Decoder.Settings);
 	Decoder.Handle = nullptr;
 	dav1d_default_settings(&Decoder.Settings);
+	Decoder.Settings.n_threads = CfgDav1d_n_threads;
+	Decoder.Settings.max_frame_delay = CfgDav1d_max_frame_delay;
 	int32 Result = dav1d_open(&Decoder.Handle, &Decoder.Settings);
 	if (Result)
 	{
