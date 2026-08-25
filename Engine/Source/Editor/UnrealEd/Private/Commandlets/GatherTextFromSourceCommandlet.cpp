@@ -16,6 +16,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopedSlowTask.h"
+#include "Misc/ScopeExit.h"
 #include "ProfilingDebugging/ScopedTimers.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GatherTextFromSourceCommandlet)
@@ -292,13 +293,29 @@ int32 UGatherTextFromSourceCommandlet::Main( const FString& Params )
 	FScopedSlowTask SlowTask(1 + (bRunPrepassNow ? 2 : 0), NSLOCTEXT("GatherTextCommandlet", "GatherFromSource", "Gathering from Source..."));
 	SlowTask.MakeDialogDelayed(0.5f, /*bShowCancelButton*/true);
 
+#if UE_IS_COOKED_EDITOR
+	ON_SCOPE_EXIT
+	{
+		// A cooked editor won't run the global pre-pass below, so clear the cache on exit so that we'll re-run if for the next project parsed (if any)
+		PrepassResults.Reset();
+		RanPrepassOnce = false;
+	};
+#endif	// UE_IS_COOKED_EDITOR
+
 	// Prepass for nested macros
 	if (bRunPrepassNow)
 	{
 		double StartTime = FPlatformTime::Seconds();
 
-		// We parse all files, since we do not have an include graph to know which are needed for main pass
 		TArray<FString> SearchDirectoryPathsPrepass;
+		TArray<FString> IncludePathFiltersPrepass;
+		TArray<FString> ExcludePathFiltersPrepass;
+#if UE_IS_COOKED_EDITOR
+		// A cooked editor doesn't have the entire source available to parse, but still pre-pass any paths were were asked to search to collect any local macros
+		// TODO: If this becomes an issue then the cooker will have to export a serialized version of PrepassResults for us to load here
+		SearchDirectoryPathsPrepass = SearchDirectoryPaths;
+#else	// UE_IS_COOKED_EDITOR
+		// We parse all files, since we do not have an include graph to know which are needed for main pass
 		SearchDirectoryPathsPrepass.Add(TEXT("%LOCENGINEROOT%Source"));
 		SearchDirectoryPathsPrepass.Add(TEXT("%LOCENGINEROOT%Plugins"));
 		if (FApp::HasProjectName())
@@ -310,7 +327,7 @@ int32 UGatherTextFromSourceCommandlet::Main( const FString& Params )
 		{
 			ResolveLocalizationPath(Path);
 		}
-		TArray<FString> ExcludePathFiltersPrepass;
+		
 		ExcludePathFiltersPrepass.Add(TEXT("%LOCENGINEROOT%Source/ThirdParty/*"));
 		for (FString& Path : ExcludePathFiltersPrepass)
 		{
@@ -321,8 +338,8 @@ int32 UGatherTextFromSourceCommandlet::Main( const FString& Params )
 		SlowTask.Visibility = ESlowTaskVisibility::Important;
 		SlowTask.EnterProgressFrame(0.0f, NSLOCTEXT("GatherTextCommandlet", "GatherFromSourcePrepassFind", "Preparing to Parse Nested Macros..."));
 		SlowTask.ForceRefresh();
+#endif	// UE_IS_COOKED_EDITOR
 
-		TArray<FString> IncludePathFiltersPrepass;
 		TArray<FString> FilesToProcessPrepass;
 		TArray<FString> FileNameFiltersPrepass = { TEXT("*.cpp"), TEXT("*.h"), TEXT(".inl") };
 		GetFilesToProcess(SearchDirectoryPathsPrepass, FileNameFiltersPrepass, IncludePathFiltersPrepass, ExcludePathFiltersPrepass, FilesToProcessPrepass, false);
