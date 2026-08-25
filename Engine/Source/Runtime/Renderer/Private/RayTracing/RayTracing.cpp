@@ -230,21 +230,19 @@ static void RefreshRayTracingInstancesSinkFunction()
 		bool bRequireUpdateCachedRayTracingState = false;
 		ERayTracingProxyType NewActiveRayTracingProxyTypes = ERayTracingProxyType::None;
 		auto CheckValue = [&bRequireUpdateCachedRayTracingState, &NewActiveRayTracingProxyTypes](int32& CachedValue, int32 NewValue, ERayTracingProxyType ProxyType)
-		{
-			if (NewValue == 0 && CachedValue > 0)
 			{
-				bRequireUpdateCachedRayTracingState = true;
-			}
-			else if (NewValue == 1)
-			{
-				EnumAddFlags(NewActiveRayTracingProxyTypes, ProxyType);
-				if (CachedValue == 0)
+				if ((CachedValue > 0) != (NewValue > 0))
 				{
 					bRequireUpdateCachedRayTracingState = true;
 				}
-			}
-			CachedValue = NewValue;
-		};
+
+				if (NewValue == 1)
+				{
+					EnumAddFlags(NewActiveRayTracingProxyTypes, ProxyType);
+				}
+
+				CachedValue = NewValue;
+			};
 
 		CheckValue(CachedRayTracingStaticMeshes, RayTracingStaticMeshes, ERayTracingProxyType::StaticMesh);
 		CheckValue(CachedRayTracingISM, RayTracingISM, ERayTracingProxyType::InstancedStaticMesh);
@@ -258,7 +256,7 @@ static void RefreshRayTracingInstancesSinkFunction()
 			[bRequireUpdateCachedRayTracingState, NewActiveRayTracingProxyTypes](FRHICommandListImmediate&)
 			{
 				GActiveRayTracingProxyTypes = NewActiveRayTracingProxyTypes;
-				bUpdateCachedRayTracingState = bRequireUpdateCachedRayTracingState;
+				bUpdateCachedRayTracingState |= bRequireUpdateCachedRayTracingState;
 			}
 		);
 	}
