@@ -20,9 +20,12 @@ struct FChaosClothAssetReferenceBoneSelection
 	FName Name = "";
 };
 
-/** Explicitly set the cloth Reference Bone (used when calculating SimulationVelocityScale). This will automatically computed as the bone closest to the root with weights if no valid Reference Bone is explicitly set.
-* Reference bones are shared by all LODs. Only the bones set for LOD0 will be used.
-*/
+/**
+ * Explicitly set the cloth Reference Bone (used when calculating SimulationVelocityScale).
+ * This will be automatically computed as the bone closest to the root with weights if no valid Reference Bone is explicitly set.
+ * Reference bones are shared by all LODs.
+ * Only the bones set for LOD0 will be used.
+ */
 USTRUCT(Meta = (DataflowCloth))
 struct FChaosClothAssetReferenceBoneNode : public FDataflowNode
 {
@@ -42,10 +45,11 @@ private:
 	FManagedArrayCollection Collection;
 
 	/** Select the cloth reference bone. This will automatically computed as the bone closest to the root with weights if no valid Reference Bone is explicitly set. */
-	UPROPERTY(EditAnywhere, Category = "Simulation Reference Bone Selection")
+	UPROPERTY(EditAnywhere, Category = "Simulation Reference Bone")
 	FChaosClothAssetReferenceBoneSelection ReferenceBone;
 
-	UPROPERTY(EditAnywhere, Transient, Category = "Simulation Reference Bone Selection", Meta = (DisplayName = "Calculate Default"))
+	/** Automatically set the bone closest to the root with weights as the Reference Bone. */
+	UPROPERTY(EditAnywhere, Transient, Category = "Simulation Reference Bone", Meta = (DisplayName = "Calculate Default"))
 	FDataflowFunctionProperty CalculateDefaultReferenceBone;
 };
 

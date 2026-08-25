@@ -30,9 +30,39 @@ void FChaosClothAssetReferenceBoneNode::Evaluate(UE::Dataflow::FContext& Context
 		const TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>(MoveTemp(InCollection));
 		// Always check for a valid cloth collection/facade/sim mesh to avoid processing non cloth collections or pure render mesh cloth assets
 		FCollectionClothFacade ClothFacade(ClothCollection);
-		if (ClothFacade.IsValid() && ClothFacade.HasValidData())
+
+		// Check that the specified bone is valid
+		if (ClothFacade.IsValid())
 		{
-			ClothFacade.SetReferenceBoneName(ReferenceBone.Name);
+			if (ClothFacade.HasValidData())
+			{
+				if (!ReferenceBone.Name.IsNone())
+				{
+					// Validate the chosen bone name
+					const FSoftObjectPath& SkeletalMeshPathName = ClothFacade.GetSkeletalMeshSoftObjectPathName();
+					if (const USkeletalMesh* const SkeletalMesh = Cast<USkeletalMesh>(SkeletalMeshPathName.ResolveObject()))  // ResolveObject avoids a synchronous load so evaluation stays thread-safe
+					{
+						const FReferenceSkeleton& RefSkeleton = SkeletalMesh->GetRefSkeleton();
+						if (RefSkeleton.FindRawBoneIndex(ReferenceBone.Name) == INDEX_NONE)
+						{
+							Context.Warning(FText::Format(
+								LOCTEXT("InvalidReferenceBoneName",
+									"The bone [{0}] could not be verified in the input Cloth Collection skeleton. "
+									"If the reference bone assigned to the Cloth Collection doesn't exist, the simulation falls back to the default reference bone."),
+								FText::FromName(ReferenceBone.Name)), this, Out);
+						}
+					}
+				}
+				ClothFacade.SetReferenceBoneName(ReferenceBone.Name);  // Keep setting a non-existent reference bone in case the skeleton is added afterwards
+			}
+			else if (!ReferenceBone.Name.IsNone())
+			{
+				Context.Warning(FText::Format(
+					LOCTEXT("InvalidClothCollection",
+						"The bone [{0}] could not be verified because the input Cloth Collection has no valid simulation data. "
+						"If the reference bone assigned to the Cloth Collection doesn't exist, the simulation falls back to the default reference bone."),
+					FText::FromName(ReferenceBone.Name)), this, Out);
+			}
 		}
 		SetValue(Context, MoveTemp(*ClothCollection), &Collection);
 	}
