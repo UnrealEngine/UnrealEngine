@@ -413,7 +413,7 @@ void SolBuildNotifications::LogDiagnosticMessage(const FSolDiagnostic& Diagnosti
 
 	if (!USolEditorSanitizationSettings::IsPathValid(Diagnostic.Location.FilePath) && USolEditorSanitizationSettings::GetHideInvalidHyperlinks())
 	{
-		UE_LOGF(VerseBuild, Log, "File path did not pass sanitization check.");
+		UE_LOGF(VerseBuild, Warning, "File path did not pass sanitization check. No build diagnostics will be emitted for it.");
 		return;
 	}
 
