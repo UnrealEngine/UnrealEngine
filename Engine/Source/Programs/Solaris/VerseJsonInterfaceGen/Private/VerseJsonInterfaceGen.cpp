@@ -1065,9 +1065,6 @@ private:
 		case uLang::ETypeKind::Comparable:
 			Writer.Uint(GetID(NormalType.AsChecked<uLang::CComparableType>(), false));
 			break;
-		case uLang::ETypeKind::Object:
-			Writer.Uint(GetID(NormalType.AsChecked<uLang::CObjectType>(), false));
-			break;
 		case uLang::ETypeKind::Persistable:
 			Writer.Uint(GetID(NormalType.AsChecked<uLang::CPersistableType>(), false));
 			break;
@@ -1206,9 +1203,6 @@ private:
 			break;
 		case uLang::ETypeKind::Comparable:
 			WriteGlobalType(NormalType.AsChecked<uLang::CComparableType>());
-			break;
-		case uLang::ETypeKind::Object:
-			WriteGlobalType(NormalType.AsChecked<uLang::CObjectType>());
 			break;
 		case uLang::ETypeKind::Persistable:
 			WriteGlobalType(NormalType.AsChecked<uLang::CPersistableType>());

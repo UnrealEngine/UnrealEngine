@@ -2727,7 +2727,6 @@ bool FNativeInterfaceWriter::WriteCppTypeStr(const uLang::CTypeBase* Type, ECppT
 				break;
 			}
 
-		case ETypeKind::Object:
 		case ETypeKind::Persistable:
 		case ETypeKind::Path:
 		case ETypeKind::Module:
@@ -3063,7 +3062,6 @@ bool FNativeInterfaceWriter::WriteParamMarshallingMacroStart(const uLang::CTypeB
 			return bSuccess;
 		}
 
-	case ETypeKind::Object:
 	case ETypeKind::Persistable:
 	case ETypeKind::Unknown:
 	case ETypeKind::Path:

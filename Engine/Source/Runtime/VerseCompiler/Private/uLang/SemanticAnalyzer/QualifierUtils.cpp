@@ -301,20 +301,7 @@ static SQualifierResult QualifierOf(bool bUseLocal, const CExpressionBase* Expr,
         const CTypeType* TypeType = IdentifierTypeAlias->_TypeAlias.GetTypeType();
         const CTypeBase* PositiveType = TypeType->PositiveType();
         if (PositiveType == TypeType->NegativeType()) {
-            if (PositiveType->GetNormalType().GetKind() == Cases<
-                ETypeKind::False,
-                ETypeKind::True,
-                ETypeKind::Void,
-                ETypeKind::Any,
-                ETypeKind::Comparable,
-                ETypeKind::Object,
-                ETypeKind::Logic,
-                ETypeKind::Rational,
-                ETypeKind::Char8,
-                ETypeKind::Char32,
-                ETypeKind::Path,
-                ETypeKind::Range,
-                ETypeKind::Persistable>)
+            if (PositiveType->GetNormalType().GetKind() == Cases<ETypeKind::False, ETypeKind::True, ETypeKind::Void, ETypeKind::Any, ETypeKind::Comparable, ETypeKind::Logic, ETypeKind::Rational, ETypeKind::Char8, ETypeKind::Char32, ETypeKind::Path, ETypeKind::Range, ETypeKind::Persistable>)
             {
                 return true;
             }

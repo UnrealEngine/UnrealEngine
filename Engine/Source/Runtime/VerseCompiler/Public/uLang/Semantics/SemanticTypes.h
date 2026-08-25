@@ -86,8 +86,7 @@ class CConcreteType;
     v(Persistable, CPersistableType) \
     v(Castable, CCastableType) \
     v(Concrete, CConcreteType) \
-    v(Union, CUnion) \
-    v(Object, CObjectType) /* Set of values with UObject* representation.  Only exists after IR generation. */
+    v(Union, CUnion)
 
 enum class ETypeKind : uint8_t
 {
@@ -304,7 +303,6 @@ public:
         else if (Kind == ETypeKind::Void)           { return "void";        }
         else if (Kind == ETypeKind::Any)            { return "any";         }
         else if (Kind == ETypeKind::Comparable)     { return "comparable";  }
-        else if (Kind == ETypeKind::Object)         { return "object";      }
         else if (Kind == ETypeKind::Logic)          { return "logic";       }
         else if (Kind == ETypeKind::Rational)       { return "rational";    }
         else if (Kind == ETypeKind::Char8)          { return "char";        }
@@ -319,7 +317,6 @@ public:
     virtual EComparability GetComparability() const override
     {
         if (Kind == ETypeKind::Comparable
-            || Kind == ETypeKind::Object
             || Kind == ETypeKind::Logic
             || Kind == ETypeKind::True
             || Kind == ETypeKind::Rational
@@ -346,7 +343,6 @@ public:
             ETypeKind::Logic,
             ETypeKind::Char8,
             ETypeKind::Char32,
-            ETypeKind::Object,
             ETypeKind::Persistable>;
     }
 
@@ -388,7 +384,6 @@ using CTrueType = CGlobalType<ETypeKind::True>;
 using CVoidType = CGlobalType<ETypeKind::Void>;
 using CAnyType = CGlobalType<ETypeKind::Any>;
 using CComparableType = CGlobalType<ETypeKind::Comparable>;
-using CObjectType = CGlobalType<ETypeKind::Object>;
 using CLogicType = CGlobalType<ETypeKind::Logic>;
 using CRationalType = CGlobalType<ETypeKind::Rational>;
 using CChar8Type = CGlobalType<ETypeKind::Char8>;

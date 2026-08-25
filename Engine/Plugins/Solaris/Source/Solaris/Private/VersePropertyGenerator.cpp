@@ -881,32 +881,6 @@ struct AUTORTFM_DISABLE FVerseTypeTraits
 using FTypeTraits = FVerseTypeTraits;
 #endif
 
-struct AUTORTFM_DISABLE FObjectTraits
-{
-	UE_VERSE_TYPE_PROPERTY_TRAITS_NO_DATA(uLang::ETypeKind::Object);
-
-	FProperty* GenerateProperty(FName Name, EPropertyFlags PropertyFlags, FFieldVariant Outer, const Data&)
-	{
-		FObjectProperty* ObjectProperty = CreateObjectProperty(Outer, Name, PropertyFlags, Generator.bIsInstanced);
-		ObjectProperty->SetPropertyClass(UObject::StaticClass());
-		return ObjectProperty;
-	}
-
-	bool Validate(FName, const FProperty* ExistingProperty, bool, const Data&)
-	{
-		const FObjectProperty* ObjectProperty = ValidatePropertyType<FObjectProperty>(ExistingProperty);
-		if (!ObjectProperty)
-		{
-			return false;
-		}
-		if (!ValidateFieldType(ExistingProperty, ObjectProperty->PropertyClass, UObject::StaticClass(), TEXT("PropertyClass")))
-		{
-			return false;
-		}
-		return true;
-	}
-};
-
 struct AUTORTFM_DISABLE FClassTraits
 {
 	UE_VERSE_TYPE_PROPERTY_TRAITS(uLang::ETypeKind::Class);
@@ -1695,7 +1669,6 @@ AUTORTFM_DISABLE ReturnType SwitchType(const ArgsType& InArgs)
 	UE_SWITCH_TYPE_EXECUTE(Void);
 	UE_SWITCH_TYPE_EXECUTE(Any);
 	UE_SWITCH_TYPE_EXECUTE(Comparable);
-	UE_SWITCH_TYPE_EXECUTE(Object);
 	UE_SWITCH_TYPE_EXECUTE(Persistable);
 	UE_SWITCH_TYPE_EXECUTE(Logic);
 	UE_SWITCH_TYPE_EXECUTE(Int);

@@ -912,8 +912,6 @@ FCodeGenerator::EDestinationRequirement FCodeGenerator::DestinationRequirementFo
 		return DestinationRequirementForType(NormalType.AsChecked<COptionType>().GetValueType());
 	case ETypeKind::Named:
 		return DestinationRequirementForType(NormalType.AsChecked<CNamedType>().GetValueType());
-	case ETypeKind::Object:
-		return EDestinationRequirement::Uninitialized;
 	case ETypeKind::Class:
 	{
 		const CClass& Class = NormalType.AsChecked<CClass>();
@@ -2195,8 +2193,6 @@ EExprToken GetLetExprToken(const uLang::CTypeBase& Type)
 		return GetLetExprToken(NormalType.AsChecked<uLang::CCastableType>().SuperType());
 	case uLang::ETypeKind::Concrete:
 		return GetLetExprToken(NormalType.AsChecked<uLang::CConcreteType>().SuperType());
-	case uLang::ETypeKind::Object:
-		return EX_LetObj;
 	case uLang::ETypeKind::Class:
 		// Use EX_LetObj for objects and EX_Let for structs.
 		return NormalType.AsChecked<uLang::CClass>().IsStruct()
@@ -7204,9 +7200,6 @@ void FCodeGenerator::EmitRuntimeType(const uLang::CTypeBase* Type, const uLang::
 		break;
 	case uLang::ETypeKind::Rational:
 		EmitMakeRuntimeTypePrefix(GET_FUNCTION_NAME_CHECKED(UVerseDynamicallyTypedValueLibrary, MakeRuntimeTypeRational));
-		break;
-	case uLang::ETypeKind::Object:
-		EmitMakeRuntimeTypePrefix(GET_FUNCTION_NAME_CHECKED(UVerseDynamicallyTypedValueLibrary, MakeRuntimeTypeObject));
 		break;
 	case uLang::ETypeKind::Class:
 	{

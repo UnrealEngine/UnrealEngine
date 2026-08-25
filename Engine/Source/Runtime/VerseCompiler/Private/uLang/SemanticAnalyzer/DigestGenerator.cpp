@@ -1426,7 +1426,6 @@ private:
         case ETypeKind::Module:
         case ETypeKind::Reference:
         case ETypeKind::Named:
-        case ETypeKind::Object:
         case ETypeKind::Persistable:
         case ETypeKind::Castable:
         case ETypeKind::Concrete:
