@@ -24,6 +24,14 @@ namespace UnrealBuildTool.Rules
 					"MetalRHI",
 					"AvfMedia"
 				});
+			
+			if (Target.bBuildEditor)
+			{
+				PrivateDependencyModuleNames.AddRange(new string[] {
+					"UnrealEd", 
+					"CoreUObject"
+				});
+			}
 
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "MetalCPP");
 			
