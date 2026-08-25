@@ -7,26 +7,27 @@
 
 #if WITH_EDITOR
 
-#include "Materials/MIR/MIRModule.h"
-#include "Materials/MIR/MIRModuleGeneration.h"
-#include "Materials/MIR/MIRMetadataBuilder.h"
-#include "Materials/MIR/MIRUserData.h"
-#include "Materials/MIR/MIRDebug.h"
-#include "Materials/SubstrateTranslatorCommon.h"
-#include "Materials/MIRToHLSLTranslator.h"
-#include "MaterialSourceTemplate.h"
-#include "Materials/MaterialInsights.h"
-#include "Materials/MaterialInterface.h"
-#include "Materials/HLSLMaterialTranslator.h"
-#include "MaterialShader.h"
-#include "MaterialShaderType.h"
-#include "ShaderCompiler.h"
+#include "CoreGlobals.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
+#include "MaterialShader.h"
+#include "MaterialShaderType.h"
+#include "MaterialSourceTemplate.h"
+#include "Materials/HLSLMaterialTranslator.h"
+#include "Materials/MaterialInsights.h"
+#include "Materials/MaterialInterface.h"
+#include "Materials/MIRToHLSLTranslator.h"
+#include "Materials/MIR/MIRDebug.h"
+#include "Materials/MIR/MIRMetadataBuilder.h"
+#include "Materials/MIR/MIRModule.h"
+#include "Materials/MIR/MIRModuleGeneration.h"
+#include "Materials/MIR/MIRUserData.h"
+#include "Materials/SubstrateTranslatorCommon.h"
+#include "Misc/ScopeExit.h"
 #include "Serialization/BufferArchive.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/ShaderKeyGenerator.h"
-#include "Misc/ScopeExit.h"
+#include "ShaderCompiler.h"
 
 #endif
 
@@ -47,6 +48,14 @@ static TAutoConsoleVariable<int32> CVarNewMaterialTranslatorUI(
 	TEXT("Controls visibility of the new material translator authoring UI.\n")
 	TEXT(" 0: Hide the opt-in toggle and palette nodes (default)\n")
 	TEXT(" 1: Show so a material can opt in to the new translator"),
+	ECVF_Default);
+
+static TAutoConsoleVariable<int32> CVarValidateLegacyTranslatorCompatibility(
+	TEXT("r.Material.Translator.EnableLegacyValidation"),
+	0,
+	TEXT("When enabled, the editor translates a material with the legacy translator before the new one,\n")
+	TEXT("and fails the translation with legacy's own errors if legacy rejects it.\n")
+	TEXT("Cook and target-platform translations always skip the extra pass."),
 	ECVF_Default);
 
 bool UE::MaterialInterface::Private::ShouldUseNewTranslator(bool bOverridden, bool bIsEnabled)
@@ -250,6 +259,77 @@ static TAutoConsoleVariable<float> CVarMaterialTranslationTimeDisplayThreshold(
 	1.0f,
 	TEXT("Time in seconds at or above which a material translation is logged at Display verbosity. Faster translations are logged at Verbose verbosity instead. Translations that failed or were served from the DDC are not logged."));
 
+// Whether translation should be preceded by a legacy compatibility pass. 
+static bool ShouldRunLegacyCompatibilityValidation(FTranslateMaterialParams const& Params)
+{
+	if (CVarValidateLegacyTranslatorCompatibility.GetValueOnAnyThread() == 0)
+	{
+		return false;
+	}
+
+	// The purpose is only as an authoring time guard. Don't validate during cook.
+	if (Params.TargetPlatform != nullptr || IsRunningCookCommandlet())
+	{
+		return false;
+	}
+
+	// Node thumbnails translate one expression at a time and would multiply the pass per node.
+	if (Params.PreviewExpression != nullptr)
+	{
+		return false;
+	}
+
+	// The stats panel retranslates a graph the editing resource already validated.
+	if (Params.Material->IsUsedForMaterialStats())
+	{
+		return false;
+	}
+
+	// A non-default usage is a derived operation (bake, lightmass export, custom output query) on an already-authored material.
+	return Params.ShaderMapId->Usage == EMaterialShaderMapUsage::Default;
+}
+
+// Translates with the legacy translator purely to discover whether it accepts this material.
+// Returns true when legacy succeeded.
+// Note on errors: the legacy translator does not honour Params.OutCompileErrors. It writes
+// FMaterial::CompileErrors and FMaterial::ErrorExpressions directly and clears both at the start of
+// Translate. So there is nothing to copy here on failure, the errors are already on the material, and
+// nothing to clean up on success, because TranslateMaterialToMIR clears the same arrays before writing
+// its own. Whichever translator ran last owns the material's error list.
+static bool RunLegacyCompatibilityValidation(FTranslateMaterialParams const& Params)
+{
+	// Copy the id with the flag cleared, so the legacy DDC key matches the key a real legacy translation
+	// of this resource would produce and the pass can hit entries already populated by legacy mode runs.
+	FMaterialShaderMapId LegacyShaderMapId = *Params.ShaderMapId;
+	LegacyShaderMapId.bUsingNewHLSLGenerator = false;
+
+	// TargetInsights is nulled so the pass cannot clobber the MIR insights payload the material editor reads.
+	FTranslateMaterialParams LegacyParams = Params;
+	LegacyParams.ShaderMapId = &LegacyShaderMapId;
+	LegacyParams.TargetInsights = nullptr;
+
+	FMaterialCompilationOutput DiscardedOutput;
+	TRefCountPtr<FSharedShaderCompilerEnvironment> DiscardedEnvironment;
+	bool bDiscardedCacheHit = false;
+
+	double const ValidationStartTime = FPlatformTime::Seconds();
+	bool const bLegacyAccepted = TranslateMaterialToHLSL_Legacy(LegacyParams, DiscardedOutput, DiscardedEnvironment, bDiscardedCacheHit);
+	double const ValidationTime = FPlatformTime::Seconds() - ValidationStartTime;
+
+	// The sampler estimates are verbose logged to help when calibrating r.Material.Translator.MIRSamplerEstimateBias.
+	UE_LOGF(LogMaterial, Verbose, "Material '%ls' legacy compatibility validation took %.3f seconds (accepted=%d, cacheHit=%d, estimatedSamplersVS=%u, estimatedSamplersPS=%u).",
+		*Params.Material->GetMaterialInterface()->GetFullName(), ValidationTime, bLegacyAccepted ? 1 : 0, bDiscardedCacheHit ? 1 : 0,
+		DiscardedOutput.EstimatedNumTextureSamplesVS, DiscardedOutput.EstimatedNumTextureSamplesPS);
+
+	if (!bLegacyAccepted)
+	{
+		UE_LOGF(LogMaterial, Display, "Material '%ls' was rejected by the legacy translator, so its legacy errors are reported and the new translator is not run, because r.Material.Translator.EnableLegacyValidation is enabled.",
+			*Params.Material->GetMaterialInterface()->GetFullName());
+	}
+
+	return bLegacyAccepted;
+}
+
 bool TranslateMaterialToHLSL(const FTranslateMaterialParams& Params, FMaterialCompilationOutput& OutCompilationOutput, TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment)
 {
 	const bool bUseNew = Params.ShaderMapId->bUsingNewHLSLGenerator && !bEnableRestrictiveMaterialMode;
@@ -264,6 +344,15 @@ bool TranslateMaterialToHLSL(const FTranslateMaterialParams& Params, FMaterialCo
 	else if (bVerbose && !bUseNew && CvarMode == 2)
 	{
 		UE_LOGF(LogMaterial, Display, "Overriding default material translator to use legacy for '%ls'.", *Params.Material->GetMaterialInterface()->GetFullName());
+	}
+
+	// Legacy compatibility gate. Runs above the MIR DDC lookup deliberately.
+	if (bUseNew && ShouldRunLegacyCompatibilityValidation(Params))
+	{
+		if (!RunLegacyCompatibilityValidation(Params))
+		{
+			return false;
+		}
 	}
 
 	// Time the whole call so both translator paths are covered by a single measurement, including any setup cost
