@@ -36,6 +36,12 @@ struct FEmptyVariantState
 	{
 		return Ar;
 	}
+
+	/** Always returns true. */
+	[[nodiscard]] bool UEOpEquals(const FEmptyVariantState&) const
+	{
+		return true;
+	}
 };
 
 /**

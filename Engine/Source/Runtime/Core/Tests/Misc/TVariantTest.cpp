@@ -375,11 +375,12 @@ static_assert( TModels_V<CEqualityComparable, TVariant<TVariant<int, float>, FSt
 static_assert(!TModels_V<CEqualityComparable, TVariant<FVariantTestNotComparable>>);
 static_assert(!TModels_V<CEqualityComparable, TVariant<int, FVariantTestNotComparable>>);
 static_assert(!TModels_V<CEqualityComparable, TVariant<TVariant<FVariantTestNotComparable>, int>>);
+static_assert( TModels_V<CEqualityComparable, TVariant<FEmptyVariantState>>);
 
 TEST_CASE_NAMED(FTVariantEqualityTest, "System::Core::Misc::TVariant::Equality", "[ApplicationContextMask][EngineFilter]")
 {
 	// TVariants holding the same type compare their values
-	using FVariant = TVariant<int, float, FString>;
+	using FVariant = TVariant<FEmptyVariantState, int, float, FString>;
 
 	// Equal values held by distinct variants
 	{
@@ -425,6 +426,13 @@ TEST_CASE_NAMED(FTVariantEqualityTest, "System::Core::Misc::TVariant::Equality",
 		CHECK(Var == Var);
 	}
 
+	// Equality for FEmptyVariantState
+	{
+		FVariant One{ TInPlaceType<FEmptyVariantState>() };
+		FVariant Two{ TInPlaceType<FEmptyVariantState>() };
+
+		CHECK(One == Two);
+	}
 }
 
 TEST_CASE_NAMED(FTVariantEqualityConstTest, "System::Core::Misc::TVariant::EqualityConst", "[ApplicationContextMask][EngineFilter]")
