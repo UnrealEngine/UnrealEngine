@@ -1,0 +1,24 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "DoodleSlateSceneDrawParams.h"
+
+namespace UE::Doodle
+{
+
+bool FSlateSceneDrawParams::Equals(const FSlateSceneDrawParams& InOther) const
+{
+	constexpr float Tolerance = UE_KINDA_SMALL_NUMBER;
+
+	return CanvasRect == InOther.CanvasRect
+		&& ClippingRect == InOther.ClippingRect
+		&& Viewport.Equals(InOther.Viewport, Tolerance)
+		&& FMath::IsNearlyEqual(DPIScale, InOther.DPIScale, Tolerance)
+		&& FMath::IsNearlyEqual(GeometryScale, InOther.GeometryScale, Tolerance)
+		&& GeometryOffset.Equals(InOther.GeometryOffset, Tolerance)
+		&& SelectionOutlineColor.Equals(InOther.SelectionOutlineColor, Tolerance)
+		&& SelectionOutlineThickness == InOther.SelectionOutlineThickness
+		&& bDrawSelectionOutline == InOther.bDrawSelectionOutline
+		&& SizeMode == InOther.SizeMode;
+}
+
+} // UE::Doodle
