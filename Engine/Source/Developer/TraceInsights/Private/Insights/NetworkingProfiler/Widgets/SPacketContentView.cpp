@@ -867,7 +867,6 @@ void SPacketContentView::Tick(const FGeometry& AllottedGeometry, const double In
 	{
 		bIsStateDirty = false;
 		UpdateState(FontScale);
-		AdjustForSplitContent();
 	}
 
 	Tooltip.Update();
@@ -887,6 +886,8 @@ void SPacketContentView::ResetPacket()
 	PacketIndex = 0;
 	PacketSequence = 0;
 	PacketBitSize = 0;
+	ViewExtentBits = 0;
+	ExpandedCommitGroups.Reset();
 
 	FAxisViewportDouble& ViewportX = Viewport.GetHorizontalAxisViewport();
 	ViewportX.SetMinMaxValueInterval(0.0, 0.0);
@@ -911,6 +912,10 @@ void SPacketContentView::SetPacket(uint32 InGameInstanceIndex, uint32 InConnecti
 	PacketIndex = InPacketIndex;
 	PacketSequence = GetPacketSequence(InPacketIndex);
 	PacketBitSize = InPacketBitSize;
+	ViewExtentBits = InPacketBitSize;
+
+	// Group keys are only stable within a packet
+	ExpandedCommitGroups.Reset();
 
 	FAxisViewportDouble& ViewportX = Viewport.GetHorizontalAxisViewport();
 	ViewportX.SetMinMaxValueInterval(0.0, static_cast<double>(InPacketBitSize));
@@ -1047,39 +1052,72 @@ void SPacketContentView::UpdateState(float FontScale)
 			const TraceServices::INetProfilerProvider* NetProfilerProvider = TraceServices::ReadNetProfilerProvider(*Session.Get());
 			if (NetProfilerProvider)
 			{
-				// Count all events in packet, including split data
+				struct FResolvedEvent
+				{
+					TraceServices::FNetProfilerContentEvent Event;
+					const TCHAR* Name = nullptr;
+					uint64 NetId = 0;
+				};
+				TArray<FResolvedEvent> ResolvedEvents;
 				const uint32 StartPos = 0U;
 				const uint32 EndPos = ~0U;
-				uint32 EndNetIdMatchPos = ~0U;
-				uint32 EndEventTypeMatchPos = ~0U;
-				uint32 HighestEndPos = 0;
 
-				NetProfilerProvider->EnumeratePacketContentEventsByPosition(ConnectionIndex, ConnectionMode, PacketIndex, StartPos, EndPos, [this, &Builder, &FilteredDrawStateBuilder, NetProfilerProvider, &EndNetIdMatchPos, &EndEventTypeMatchPos, &HighestEndPos](const TraceServices::FNetProfilerContentEvent& Event)
+				// Pass 1: collect all events in packet, including split data.
+				NetProfilerProvider->EnumeratePacketContentEventsByPosition(ConnectionIndex, ConnectionMode, PacketIndex, StartPos, EndPos, [this, NetProfilerProvider, &ResolvedEvents](const TraceServices::FNetProfilerContentEvent& Event)
 				{
-					const TCHAR* Name = nullptr;
-
-					if (Event.EndPos > HighestEndPos)
-					{
-						HighestEndPos = Event.EndPos;
-					}
+					FResolvedEvent& ResolvedEvent = ResolvedEvents.Emplace_GetRef();
+					ResolvedEvent.Event = Event;
 
 					uint32 NameIndex = Event.NameIndex;
-					uint64 NetId = 0;
 					if (Event.ObjectInstanceIndex != 0)
 					{
-						NetProfilerProvider->ReadObject(GameInstanceIndex, Event.ObjectInstanceIndex, [&NetId, &NameIndex](const TraceServices::FNetProfilerObjectInstance& ObjectInstance)
+						NetProfilerProvider->ReadObject(GameInstanceIndex, Event.ObjectInstanceIndex, [&ResolvedEvent, &NameIndex](const TraceServices::FNetProfilerObjectInstance& ObjectInstance)
 						{
 							NameIndex = ObjectInstance.NameIndex;
-							NetId = ObjectInstance.NetObjectId;
+							ResolvedEvent.NetId = ObjectInstance.NetObjectId;
 						});
 					}
 
-					NetProfilerProvider->ReadName(NameIndex, [&Name](const TraceServices::FNetProfilerName& NetProfilerName)
+					NetProfilerProvider->ReadName(NameIndex, [&ResolvedEvent](const TraceServices::FNetProfilerName& NetProfilerName)
 					{
-						Name = NetProfilerName.Name;
+						ResolvedEvent.Name = NetProfilerName.Name;
 					});
+				});
 
-					Builder.AddEvent(Event, Name, NetId);
+				// Pass 2: emit events.
+				// On received packets, oversized injected commits are appended after the real packet content instead of overlapping it in place.
+				const bool bAppendInjected = (ConnectionMode == TraceServices::ENetProfilerConnectionMode::Incoming);
+
+				uint32 EndNetIdMatchPos = ~0U;
+				uint32 EndEventTypeMatchPos = ~0U;
+				uint32 MaxDrawnEndPos = 0U;
+				TArray<uint64> LastDrawnEndPosPerLevel;
+
+				// Structural bookkeeping (filter ranges, parent extents) stays in original packet coordinates; PosShift/LevelBase are applied only to the drawn copy.
+				auto EmitEvent = [this, &Builder, &FilteredDrawStateBuilder, &EndNetIdMatchPos, &EndEventTypeMatchPos, &MaxDrawnEndPos, &LastDrawnEndPosPerLevel](const FResolvedEvent& ResolvedEvent, const FCommitGroupDrawInfo* CommitGroup, int64 PosShift, int32 LevelBase)
+				{
+					const TraceServices::FNetProfilerContentEvent& Event = ResolvedEvent.Event;
+
+					// Track drawn extents so commit groups can be measured against their parent event
+					const int32 EventLevel = static_cast<int32>(Event.Level);
+					if (LastDrawnEndPosPerLevel.Num() <= EventLevel)
+					{
+						LastDrawnEndPosPerLevel.SetNumZeroed(EventLevel + 1);
+					}
+					LastDrawnEndPosPerLevel[EventLevel] = Event.EndPos;
+
+					// Relocate position and rebase level for events drawn in the appended region
+					FResolvedEvent Drawn = ResolvedEvent;
+					Drawn.Event.StartPos = static_cast<uint64>(static_cast<int64>(Event.StartPos) + PosShift);
+					Drawn.Event.EndPos = static_cast<uint64>(static_cast<int64>(Event.EndPos) + PosShift);
+					Drawn.Event.Level = static_cast<uint64>(FMath::Max(0, static_cast<int32>(Event.Level) - LevelBase));
+
+					if (Drawn.Event.EndPos > MaxDrawnEndPos)
+					{
+						MaxDrawnEndPos = static_cast<uint32>(Drawn.Event.EndPos);
+					}
+
+					Builder.AddEvent(Drawn.Event, Drawn.Name, Drawn.NetId, CommitGroup);
 
 					// Include events and sub-events matching event type
 					if (bFilterByEventType)
@@ -1101,7 +1139,7 @@ void SPacketContentView::UpdateState(float FontScale)
 						{
 							EndNetIdMatchPos = ~0U;
 						}
-						if (EndNetIdMatchPos == ~0U && (Event.ObjectInstanceIndex != 0 && FilterNetId == NetId))
+						if (EndNetIdMatchPos == ~0U && (Event.ObjectInstanceIndex != 0 && FilterNetId == ResolvedEvent.NetId))
 						{
 							EndNetIdMatchPos = Event.EndPos;
 						}
@@ -1109,16 +1147,248 @@ void SPacketContentView::UpdateState(float FontScale)
 
 					if ((!bFilterByNetId || EndNetIdMatchPos != ~0U) && (!bFilterByEventType || EndEventTypeMatchPos != ~0U))
 					{
-						FilteredDrawStateBuilder.AddEvent(Event, Name, NetId);
+						FilteredDrawStateBuilder.AddEvent(Drawn.Event, Drawn.Name, Drawn.NetId, CommitGroup);
 					}
-				});
+				};
 
-				FAxisViewportDouble& ViewportX = Viewport.GetHorizontalAxisViewport();
-				if (HighestEndPos > ViewportX.GetMaxValue())
+				// A commit group consists of a summary event plus the contiguous run of deeper injected events following it.
+				auto ProcessEvents = [this, &ResolvedEvents, &EmitEvent, &LastDrawnEndPosPerLevel](auto&& Self, int32 StartIndex, int32 EndIndex) -> void
 				{
-					PacketBitSize = HighestEndPos;
-					ViewportX.SetMinMaxValueInterval(0.0, static_cast<double>(PacketBitSize));
-					ViewportX.CenterOnValueInterval(0.0, static_cast<double>(PacketBitSize));
+					int32 Index = StartIndex;
+					while (Index < EndIndex)
+					{
+						const FResolvedEvent& ResolvedEvent = ResolvedEvents[Index];
+						const TraceServices::FNetProfilerContentEvent& Event = ResolvedEvent.Event;
+
+						if (!Event.bIsCommitSummary)
+						{
+							EmitEvent(ResolvedEvent, nullptr, 0, 0);
+							++Index;
+							continue;
+						}
+
+						const uint64 GroupDepth = Event.CommitInjectDepth;
+						int32 BodyEndIndex = Index + 1;
+						uint64 BodyMinStartPos = MAX_uint64;
+						uint64 BodyMaxEndPos = 0;
+						while (BodyEndIndex < EndIndex && ResolvedEvents[BodyEndIndex].Event.CommitInjectDepth > GroupDepth)
+						{
+							BodyMinStartPos = FMath::Min<uint64>(BodyMinStartPos, ResolvedEvents[BodyEndIndex].Event.StartPos);
+							BodyMaxEndPos = FMath::Max<uint64>(BodyMaxEndPos, ResolvedEvents[BodyEndIndex].Event.EndPos);
+							++BodyEndIndex;
+						}
+
+						// Parent-first DFS order guarantees the last drawn event one level up is the enclosing event.
+						// The reference extent cannot be used here, on the send side it spans the full committed payload.
+						const int32 SummaryLevel = static_cast<int32>(Event.Level);
+						const uint64 ParentEndPos = (SummaryLevel > 0 && LastDrawnEndPosPerLevel.IsValidIndex(SummaryLevel - 1)) ? LastDrawnEndPosPerLevel[SummaryLevel - 1] : static_cast<uint64>(PacketBitSize);
+
+						if (BodyMaxEndPos <= ParentEndPos)
+						{
+							// The body fits within the parent event, always drawn expanded without the summary
+							Self(Self, Index + 1, BodyEndIndex);
+						}
+						else
+						{
+							// The event index is a stable, unique id within the packet, StartPos/Level/Depth can collide
+							FCommitGroupDrawInfo CommitGroup;
+							CommitGroup.Key = static_cast<uint64>(Index);
+							CommitGroup.BodyBitSize = static_cast<uint32>(BodyMaxEndPos - BodyMinStartPos);
+
+							if (!ExpandedCommitGroups.Contains(CommitGroup.Key))
+							{
+								// The bar is clamped to the parent extent so the collapsed group does not overspan
+								FResolvedEvent ClampedEvent = ResolvedEvent;
+								ClampedEvent.Event.EndPos = FMath::Max<uint64>(Event.StartPos + 1, FMath::Min<uint64>(Event.EndPos, ParentEndPos));
+
+								CommitGroup.bCollapsed = true;
+								EmitEvent(ClampedEvent, &CommitGroup, 0, 0);
+							}
+							else if (BodyEndIndex > Index + 1 && !ResolvedEvents[Index + 1].Event.bIsCommitSummary)
+							{
+								// The first body event carries the collapse events
+								CommitGroup.bCollapsed = false;
+								EmitEvent(ResolvedEvents[Index + 1], &CommitGroup, 0, 0);
+								Self(Self, Index + 2, BodyEndIndex);
+							}
+							else
+							{
+								Self(Self, Index + 1, BodyEndIndex);
+							}
+						}
+						Index = BodyEndIndex;
+					}
+				};
+
+				if (bAppendInjected)
+				{
+					// Phase A: emit real content and inline-fitting groups; defer oversized groups for relocation. A fitting group's whole subtree fits its parent, so oversized groups only appear at the top level.
+					TArray<int32> PendingAppendGroups;
+					auto ProcessInline = [this, &ResolvedEvents, &EmitEvent, &LastDrawnEndPosPerLevel, &PendingAppendGroups](auto&& Self, int32 StartIndex, int32 EndIndex) -> void
+					{
+						int32 Index = StartIndex;
+						while (Index < EndIndex)
+						{
+							const FResolvedEvent& ResolvedEvent = ResolvedEvents[Index];
+							const TraceServices::FNetProfilerContentEvent& Event = ResolvedEvent.Event;
+
+							if (!Event.bIsCommitSummary)
+							{
+								EmitEvent(ResolvedEvent, nullptr, 0, 0);
+								++Index;
+								continue;
+							}
+
+							const uint64 GroupDepth = Event.CommitInjectDepth;
+							int32 BodyEndIndex = Index + 1;
+							uint64 BodyMaxEndPos = 0;
+							while (BodyEndIndex < EndIndex && ResolvedEvents[BodyEndIndex].Event.CommitInjectDepth > GroupDepth)
+							{
+								BodyMaxEndPos = FMath::Max<uint64>(BodyMaxEndPos, ResolvedEvents[BodyEndIndex].Event.EndPos);
+								++BodyEndIndex;
+							}
+
+							const int32 SummaryLevel = static_cast<int32>(Event.Level);
+							const uint64 ParentEndPos = (SummaryLevel > 0 && LastDrawnEndPosPerLevel.IsValidIndex(SummaryLevel - 1)) ? LastDrawnEndPosPerLevel[SummaryLevel - 1] : static_cast<uint64>(PacketBitSize);
+
+							if (BodyMaxEndPos <= ParentEndPos)
+							{
+								// The body fits within the parent event, drawn inline without the summary
+								Self(Self, Index + 1, BodyEndIndex);
+							}
+							else if (BodyEndIndex > Index + 1)
+							{
+								// Oversized: defer for relocation to the appended region (laid out in Phase B)
+								PendingAppendGroups.Add(Index);
+							}
+							Index = BodyEndIndex;
+						}
+					};
+					ProcessInline(ProcessInline, 0, ResolvedEvents.Num());
+
+					// Phase B: lay out each deferred group as a recursive tree in the appended region.
+					auto LayoutGroup = [this, &ResolvedEvents, &EmitEvent, &EndNetIdMatchPos, &EndEventTypeMatchPos](auto&& Self, int32 SummaryIndex, int64 BitCursor, int32 HeaderLane) -> int64
+					{
+						const FResolvedEvent& Summary = ResolvedEvents[SummaryIndex];
+						const uint64 GroupDepth = Summary.Event.CommitInjectDepth;
+
+						int32 BodyEndIndex = SummaryIndex + 1;
+						uint64 BodyMinStartPos = MAX_uint64;
+						uint64 BodyMaxEndPos = 0;
+						while (BodyEndIndex < ResolvedEvents.Num() && ResolvedEvents[BodyEndIndex].Event.CommitInjectDepth > GroupDepth)
+						{
+							BodyMinStartPos = FMath::Min<uint64>(BodyMinStartPos, ResolvedEvents[BodyEndIndex].Event.StartPos);
+							BodyMaxEndPos = FMath::Max<uint64>(BodyMaxEndPos, ResolvedEvents[BodyEndIndex].Event.EndPos);
+							++BodyEndIndex;
+						}
+
+						const uint32 BodyBitSize = (BodyMaxEndPos > BodyMinStartPos) ? static_cast<uint32>(BodyMaxEndPos - BodyMinStartPos) : 0;
+
+						// The event index is a stable, unique id within the packet, StartPos/Level/Depth can collide
+						const uint64 Key = static_cast<uint64>(SummaryIndex);
+
+						FCommitGroupDrawInfo CommitGroup;
+						CommitGroup.Key = Key;
+						CommitGroup.BodyBitSize = BodyBitSize;
+
+						// Scope filter matching to each group so a match does not leak across the append boundary
+						EndNetIdMatchPos = ~0U;
+						EndEventTypeMatchPos = ~0U;
+
+						// The header stands in for the group at HeaderLane, spanning the region it consumes
+						auto EmitHeader = [&Summary, &EmitEvent](int64 Start, int64 End, int32 Lane, const FCommitGroupDrawInfo* Group)
+						{
+							FResolvedEvent Header = Summary;
+							Header.Event.StartPos = static_cast<uint64>(Start);
+							Header.Event.EndPos = static_cast<uint64>(FMath::Max(Start + 1, End));
+							Header.Event.Level = static_cast<uint64>(Lane);
+							EmitEvent(Header, Group, 0, 0);
+						};
+
+						if (!ExpandedCommitGroups.Contains(Key))
+						{
+							const int64 Width = FMath::Max<int64>(1, BodyBitSize);
+							CommitGroup.bCollapsed = true;
+							EmitHeader(BitCursor, BitCursor + Width, HeaderLane, &CommitGroup);
+							return Width;
+						}
+
+						// Expanded: direct content keeps its relative layout, nested groups are appended after it
+						const int32 BodyLane = HeaderLane + 1;
+						uint64 DirectMinStart = MAX_uint64;
+						uint64 DirectMaxEnd = 0;
+						uint64 DirectMinLevel = MAX_uint64;
+						for (int32 Index = SummaryIndex + 1; Index < BodyEndIndex; ++Index)
+						{
+							const TraceServices::FNetProfilerContentEvent& Event = ResolvedEvents[Index].Event;
+							if (Event.CommitInjectDepth == GroupDepth + 1 && !Event.bIsCommitSummary)
+							{
+								DirectMinStart = FMath::Min<uint64>(DirectMinStart, Event.StartPos);
+								DirectMaxEnd = FMath::Max<uint64>(DirectMaxEnd, Event.EndPos);
+								DirectMinLevel = FMath::Min<uint64>(DirectMinLevel, Event.Level);
+							}
+						}
+						const bool bHasDirect = (DirectMaxEnd > DirectMinStart);
+						const int64 DirectWidth = bHasDirect ? static_cast<int64>(DirectMaxEnd - DirectMinStart) : 0;
+						const int64 DirectPosShift = bHasDirect ? (BitCursor - static_cast<int64>(DirectMinStart)) : 0;
+						const int32 DirectLevelBase = bHasDirect ? (static_cast<int32>(DirectMinLevel) - BodyLane) : 0;
+
+						// Pass 2a: emit direct content in position order so per-lane X stays increasing
+						for (int32 Index = SummaryIndex + 1; Index < BodyEndIndex; ++Index)
+						{
+							if (ResolvedEvents[Index].Event.CommitInjectDepth == GroupDepth + 1 && !ResolvedEvents[Index].Event.bIsCommitSummary)
+							{
+								EmitEvent(ResolvedEvents[Index], nullptr, DirectPosShift, DirectLevelBase);
+							}
+						}
+
+						// Pass 2b: append nested groups after the direct content, each its own collapsible subtree
+						int64 NestedCursor = BitCursor + DirectWidth;
+						int32 Index = SummaryIndex + 1;
+						while (Index < BodyEndIndex)
+						{
+							const TraceServices::FNetProfilerContentEvent& Event = ResolvedEvents[Index].Event;
+							if (Event.CommitInjectDepth == GroupDepth + 1 && Event.bIsCommitSummary)
+							{
+								NestedCursor += Self(Self, Index, NestedCursor, BodyLane);
+
+								// Skip the nested body just laid out
+								int32 NestedEndIndex = Index + 1;
+								while (NestedEndIndex < BodyEndIndex && ResolvedEvents[NestedEndIndex].Event.CommitInjectDepth > Event.CommitInjectDepth)
+								{
+									++NestedEndIndex;
+								}
+								Index = NestedEndIndex;
+							}
+							else
+							{
+								++Index;
+							}
+						}
+
+						const int64 TotalWidth = FMath::Max<int64>(1, NestedCursor - BitCursor);
+						CommitGroup.bCollapsed = false;
+						EmitHeader(BitCursor, BitCursor + TotalWidth, HeaderLane, &CommitGroup);
+						return TotalWidth;
+					};
+
+					int64 AppendCursor = PacketBitSize;
+					for (int32 SummaryIndex : PendingAppendGroups)
+					{
+						AppendCursor += LayoutGroup(LayoutGroup, SummaryIndex, AppendCursor, 0);
+					}
+				}
+				else
+				{
+					ProcessEvents(ProcessEvents, 0, ResolvedEvents.Num());
+				}
+
+				// Extent follows the drawn events so collapsed groups do not stretch the axis
+				ViewExtentBits = FMath::Max(PacketBitSize, static_cast<int64>(MaxDrawnEndPos));
+				FAxisViewportDouble& ViewportX = Viewport.GetHorizontalAxisViewport();
+				if (static_cast<double>(ViewExtentBits) != ViewportX.GetMaxValue())
+				{
+					ViewportX.SetMinMaxValueInterval(0.0, static_cast<double>(ViewExtentBits));
 					UpdateHorizontalScrollBar();
 				}
 			}
@@ -1205,6 +1475,15 @@ void SPacketContentView::UpdateHoveredEvent()
 
 		Tooltip.AddNameValueTextLine(TEXT("Level:"), FText::AsNumber(Event.Level).ToString());
 
+		if (Event.CommitGroupRole == ECommitGroupRole::CollapsedSummary)
+		{
+			Tooltip.AddNameValueTextLine(TEXT("Committed data:"), FString::Format(TEXT("{0} bits (click to expand)"), { FText::AsNumber(Event.CommitBodyBitSize).ToString() }));
+		}
+		else if (Event.CommitGroupRole == ECommitGroupRole::ExpandedRoot)
+		{
+			Tooltip.AddNameValueTextLine(TEXT("Committed data:"), FString::Format(TEXT("{0} bits (click [-] to collapse)"), { FText::AsNumber(Event.CommitBodyBitSize).ToString() }));
+		}
+
 		Tooltip.UpdateLayout();
 
 		Tooltip.SetDesiredOpacity(1.0f);
@@ -1268,6 +1547,17 @@ FNetworkPacketEventRef SPacketContentView::GetEventAtMousePosition(float X, floa
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+float SPacketContentView::GetCollapseGlyphZoneWidth() const
+{
+	// Match the "[-] " prefix drawn 2px inside the event box, in the event font
+	const TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+	const FSlateFontInfo EventFont = FAppStyle::Get().GetFontStyle("SmallFont");
+	const float FontScale = ThisGeometry.Scale;
+	return 2.0f + FontMeasureService->Measure(TEXT("[-] "), EventFont, FontScale).X / FontScale;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 int32 SPacketContentView::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
 	const bool bEnabled = ShouldBeEnabled(bParentEnabled);
@@ -1295,6 +1585,20 @@ int32 SPacketContentView::OnPaint(const FPaintArgs& Args, const FGeometry& Allot
 		{
 			// Draw the events contained by the network packet using the cached draw state.
 			Helper.Draw(*DrawState);
+		}
+
+		// Separate the real packet content from the appended injected commit region
+		if (ConnectionMode == TraceServices::ENetProfilerConnectionMode::Incoming && ViewExtentBits > PacketBitSize)
+		{
+			const FAxisViewportDouble& ViewportX = Viewport.GetHorizontalAxisViewport();
+			const float DividerX = ViewportX.GetRoundedOffsetForValue(static_cast<double>(PacketBitSize));
+			if (DividerX >= 0.0f && DividerX <= ViewWidth)
+			{
+				const FSlateBrush* WhiteBrush = FAppStyle::Get().GetBrush("WhiteBrush");
+				const float DividerY = Viewport.GetTopEventPosY();
+				DrawContext.DrawBox(DividerX, DividerY, 1.0f, ViewHeight - DividerY, WhiteBrush, FLinearColor(1.0f, 1.0f, 1.0f, 0.35f));
+				DrawContext.LayerId++;
+			}
 		}
 
 		if (!FNetworkPacketEventRef::AreEquals(SelectedEvent, HoveredEvent))
@@ -1477,9 +1781,43 @@ FReply SPacketContentView::OnMouseButtonUp(const FGeometry& MyGeometry, const FP
 			}
 			else if (bIsValidForMouseClick)
 			{
-				// Select the hovered timing event (if any).
 				UpdateHoveredEvent();
-				SelectHoveredEvent();
+
+				bool bToggledCommitGroup = false;
+				if (HoveredEvent.IsValid())
+				{
+					const FNetworkPacketEvent& Event = HoveredEvent.Event;
+					if (Event.CommitGroupRole == ECommitGroupRole::CollapsedSummary)
+					{
+						ExpandedCommitGroups.Add(Event.CommitGroupKey);
+						bToggledCommitGroup = true;
+					}
+					else if (Event.CommitGroupRole == ECommitGroupRole::ExpandedRoot)
+					{
+						// Only the [-] zone at the left edge collapses, so the root stays selectable
+						const FAxisViewportDouble& ViewportX = Viewport.GetHorizontalAxisViewport();
+						const float EventX1 = FMath::Max(-2.0f, ViewportX.GetRoundedOffsetForValue(static_cast<double>(Event.BitOffset)));
+						if (MousePositionOnButtonUp.X <= EventX1 + GetCollapseGlyphZoneWidth())
+						{
+							ExpandedCommitGroups.Remove(Event.CommitGroupKey);
+							bToggledCommitGroup = true;
+						}
+					}
+				}
+
+				if (bToggledCommitGroup)
+				{
+					// The clicked event no longer exists after the rebuild
+					SelectedEvent.Reset();
+					HoveredEvent.Reset();
+					Tooltip.SetDesiredOpacity(0.0f);
+					bIsStateDirty = true;
+				}
+				else
+				{
+					// Select the hovered timing event (if any).
+					SelectHoveredEvent();
+				}
 			}
 
 			// Release mouse as we no longer drag.
@@ -1606,6 +1944,13 @@ FReply SPacketContentView::OnMouseButtonDoubleClick(const FGeometry& MyGeometry,
 {
 	// Select the hovered timing event (if any).
 	UpdateHoveredEvent();
+
+	// Single click already toggles commit groups, filter toggling on top of that is too twitchy
+	if (HoveredEvent.IsValid() && HoveredEvent.Event.CommitGroupRole != ECommitGroupRole::None)
+	{
+		return FReply::Handled();
+	}
+
 	SelectHoveredEvent();
 
 	if (SelectedEvent.IsValid())
@@ -1792,25 +2137,6 @@ void SPacketContentView::BringEventIntoView(const FNetworkPacketEventRef& EventR
 		const float X1 = ViewportX.GetPosForValue(static_cast<double>(EventRef.Event.BitOffset));
 		const float X2 = ViewportX.GetPosForValue(static_cast<double>(EventRef.Event.BitOffset + SelectedEvent.Event.BitSize));
 		BringIntoView(X1, X2);
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void SPacketContentView::AdjustForSplitContent()
-{
-	if (FilteredDrawState->Events.Num() > 0)
-	{
-		FAxisViewportDouble& ViewportX = Viewport.GetHorizontalAxisViewport();
-		const FNetworkPacketEvent& LastEvent = FilteredDrawState->Events.Last();
-		const uint32 LastBit = LastEvent.BitOffset + LastEvent.BitSize;
-		if (LastBit > PacketBitSize)
-		{
-			PacketBitSize = LastBit;
-			ViewportX.SetMinMaxValueInterval(0.0, static_cast<double>(PacketBitSize));
-			ViewportX.CenterOnValueInterval(0.0, static_cast<double>(PacketBitSize));
-			UpdateHorizontalScrollBar();
-		}
 	}
 }
 

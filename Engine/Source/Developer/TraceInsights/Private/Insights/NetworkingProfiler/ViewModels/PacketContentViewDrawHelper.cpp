@@ -41,7 +41,7 @@ FPacketContentViewDrawStateBuilder::FPacketContentViewDrawStateBuilder(FPacketCo
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FPacketContentViewDrawStateBuilder::AddEvent(const TraceServices::FNetProfilerContentEvent& Event, const TCHAR* EventName, uint64 NetId)
+void FPacketContentViewDrawStateBuilder::AddEvent(const TraceServices::FNetProfilerContentEvent& Event, const TCHAR* EventName, uint64 NetId, const FCommitGroupDrawInfo* CommitGroup)
 {
 	DrawState.Events.AddUninitialized();
 	FNetworkPacketEvent& PacketEvent = DrawState.Events.Last();
@@ -51,6 +51,9 @@ void FPacketContentViewDrawStateBuilder::AddEvent(const TraceServices::FNetProfi
 	PacketEvent.BitOffset = Event.StartPos;
 	PacketEvent.BitSize = static_cast<uint32>(Event.EndPos - Event.StartPos);
 	PacketEvent.Level = Event.Level;
+	PacketEvent.CommitGroupKey = CommitGroup ? CommitGroup->Key : 0;
+	PacketEvent.CommitBodyBitSize = CommitGroup ? CommitGroup->BodyBitSize : 0;
+	PacketEvent.CommitGroupRole = CommitGroup ? (CommitGroup->bCollapsed ? ECommitGroupRole::CollapsedSummary : ECommitGroupRole::ExpandedRoot) : ECommitGroupRole::None;
 
 	const FAxisViewportDouble& ViewportX = Viewport.GetHorizontalAxisViewport();
 
@@ -190,6 +193,10 @@ void FPacketContentViewDrawStateBuilder::AddEvent(const TraceServices::FNetProfi
 	{
 		TStringBuilder<512> Builder;
 
+		if (CommitGroup)
+		{
+			Builder.Append(CommitGroup->bCollapsed ? TEXT("[+] ") : TEXT("[-] "));
+		}
 		Builder.Appendf(TEXT("%s"), EventName ? EventName : TEXT("?"));
 		const float MinWidth = static_cast<float>(Builder.Len()) * 2.0f + 48.0f;
 		if (EventW > MinWidth)
@@ -257,6 +264,12 @@ void FPacketContentViewDrawStateBuilder::AddEvent(const TraceServices::FNetProfi
 			else
 			{
 				Builder.Appendf(TEXT("%u bits)"), EventSize);
+			}
+
+			// Only note the hidden size when the collapsed bar is smaller than the body it stands in for
+			if (CommitGroup && CommitGroup->bCollapsed && CommitGroup->BodyBitSize > EventSize)
+			{
+				Builder.Appendf(TEXT(" (expands to %u bits)"), CommitGroup->BodyBitSize);
 			}
 		}
 

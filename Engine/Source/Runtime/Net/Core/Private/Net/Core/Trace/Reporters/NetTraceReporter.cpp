@@ -124,6 +124,13 @@ UE_TRACE_EVENT_BEGIN(NetTrace, PacketContentEvent, NoSync)
 	UE_TRACE_EVENT_FIELD(uint8[], Data)
 UE_TRACE_EVENT_END()
 
+// Committed packet content events, referenced by CommitReference events.
+UE_TRACE_EVENT_BEGIN(NetTrace, PacketContentCommitEvent, NoSync)
+	UE_TRACE_EVENT_FIELD(uint64, CommitId)
+	UE_TRACE_EVENT_FIELD(uint8, GameInstanceId)
+	UE_TRACE_EVENT_FIELD(uint8[], Data)
+UE_TRACE_EVENT_END()
+
 //$TODO: Drop the timestamp when we can get them for free on the analysis side
 UE_TRACE_EVENT_BEGIN(NetTrace, PacketEvent)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
@@ -217,33 +224,27 @@ void FNetTraceReporter::ReportPacket(const FNetTracePacketInfo& PacketInfo, uint
 		<< PacketEvent.PacketType((uint8)PacketInfo.PacketType);
 }
 
-void FNetTraceReporter::ReportPacketContent(FNetTracePacketContentEvent* Events, uint32 EventCount, const FNetTracePacketInfo& PacketInfo)
+// Encodes packet content events and flushes them in chunks through the provided callback, shared by packet and commit reporting
+template <typename FlushBufferFunc>
+static void EncodePacketContentEvents(const FNetTracePacketContentEvent* Events, uint32 EventCount, FlushBufferFunc&& FlushBuffer)
 {
 	// $IRIS: $TODO: Get Max attachmentsize when that is available from trace system
 	const uint32 BufferSize = 3096u;
-	const uint32 MaxEncodedEventSize = 20u;
+	// Worst case EventType + Level + three max size varints.
+	const uint32 MaxEncodedEventSize = 32u;
 	const uint32 FlushBufferThreshold = BufferSize - MaxEncodedEventSize;
 
 	uint8 Buffer[BufferSize];
 	uint8* BufferPtr = Buffer;
-	
-	uint64 LastOffset = 0u;
 
-	auto FlushPacketContentBuffer = [](const FNetTracePacketInfo& InPacketInfo, const uint8* InBuffer, uint32 Count)
-	{
-		UE_TRACE_LOG(NetTrace, PacketContentEvent, NetChannel)
-			<< PacketContentEvent.ConnectionId(InPacketInfo.ConnectionId)
-			<< PacketContentEvent.GameInstanceId((uint8)InPacketInfo.GameInstanceId)
-			<< PacketContentEvent.PacketType((uint8)InPacketInfo.PacketType)
-			<< PacketContentEvent.Data(InBuffer, Count);
-	};
+	uint64 LastOffset = 0u;
 
 	for (const FNetTracePacketContentEvent& CurrentEvent : MakeArrayView(Events, EventCount))
 	{
 		// Flush
 		if ((BufferPtr - Buffer) > FlushBufferThreshold)
 		{
-			FlushPacketContentBuffer(PacketInfo, Buffer, (uint32)(BufferPtr - Buffer));
+			FlushBuffer(Buffer, (uint32)(BufferPtr - Buffer));
 			BufferPtr = Buffer;
 			LastOffset = 0;
 		}
@@ -322,14 +323,54 @@ void FNetTraceReporter::ReportPacketContent(FNetTracePacketContentEvent* Events,
 				}
 			}
 			break;
+			case ENetTracePacketContentEventType::CommitReference:
+			{
+				// NestingLevel
+				*(BufferPtr++) = CurrentEvent.NestingLevel;
+
+				FTraceUtils::Encode7bit(CurrentEvent.CommitId, BufferPtr);
+
+				// Encode event data, all offsets are delta compressed against previous begin marker
+				const uint64 StartPos = CurrentEvent.StartPos;
+
+				// Start
+				FTraceUtils::Encode7bit(StartPos - LastOffset, BufferPtr);
+				LastOffset = StartPos;
+
+				// End
+				FTraceUtils::Encode7bit(CurrentEvent.EndPos - StartPos, BufferPtr);
+			}
+			break;
 		}
 	}
 
 	if (BufferPtr > Buffer)
 	{
-		FlushPacketContentBuffer(PacketInfo, Buffer, (uint32)(BufferPtr - Buffer));
-		BufferPtr = Buffer;
+		FlushBuffer(Buffer, (uint32)(BufferPtr - Buffer));
 	}
+}
+
+void FNetTraceReporter::ReportPacketContent(FNetTracePacketContentEvent* Events, uint32 EventCount, const FNetTracePacketInfo& PacketInfo)
+{
+	EncodePacketContentEvents(Events, EventCount, [&PacketInfo](const uint8* InBuffer, uint32 Count)
+	{
+		UE_TRACE_LOG(NetTrace, PacketContentEvent, NetChannel)
+			<< PacketContentEvent.ConnectionId(PacketInfo.ConnectionId)
+			<< PacketContentEvent.GameInstanceId((uint8)PacketInfo.GameInstanceId)
+			<< PacketContentEvent.PacketType((uint8)PacketInfo.PacketType)
+			<< PacketContentEvent.Data(InBuffer, Count);
+	});
+}
+
+void FNetTraceReporter::ReportPacketContentCommit(const FNetTracePacketContentEvent* Events, uint32 EventCount, uint64 CommitId, uint32 GameInstanceId)
+{
+	EncodePacketContentEvents(Events, EventCount, [CommitId, GameInstanceId](const uint8* InBuffer, uint32 Count)
+	{
+		UE_TRACE_LOG(NetTrace, PacketContentCommitEvent, NetChannel)
+			<< PacketContentCommitEvent.CommitId(CommitId)
+			<< PacketContentCommitEvent.GameInstanceId((uint8)GameInstanceId)
+			<< PacketContentCommitEvent.Data(InBuffer, Count);
+	});
 }
 
 void FNetTraceReporter::ReportConnectionCreated(uint32 GameInstanceId, uint32 ConnectionId)

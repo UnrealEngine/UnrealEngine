@@ -32,6 +32,7 @@ struct FNetTraceInternal
 		ENetTraceVersion_BunchChannelInfo = 3,
 		ENetTraceVersion_FixedBunchSizeEncoding = 4,
 		ENetTraceVersion_DebugNameIndexIs32Bits = 5,
+		ENetTraceVersion_PacketContentCommit = 6,
 	};
 
 	struct FConnection
@@ -88,16 +89,20 @@ struct FNetTraceInternal
 	// Get next NameId used to track what we already have traced
 	AUTORTFM_OPEN static UE::Net::FNetDebugNameId GetNextNameId();
 
+	// Get next CommitId used to track what we already have traced
+	AUTORTFM_OPEN static uint64 GetNextNetTraceCommitId();
+
 	AUTORTFM_OPEN static uint32 GetCurrentTraceId();
 
 	static TUniquePtr<FNetTraceInternal::FThreadBuffer>& GetThreadBufferUniquePtr();
 	static inline FThreadBuffer& GetThreadBuffer();
 
-	static constexpr ENetTraceVersion NetTraceVersion = ENetTraceVersion::ENetTraceVersion_DebugNameIndexIs32Bits;
+	static constexpr ENetTraceVersion NetTraceVersion = ENetTraceVersion::ENetTraceVersion_PacketContentCommit;
 };
 
 static std::atomic<uint32> CurrentTraceId(0);
 static std::atomic<UE::Net::FNetDebugNameId> NextNameId(1);
+static std::atomic<uint64> NextNetTraceCommitId(1);
 static FDelegateHandle OnTraceConnectedHandle;
 static FDelegateHandle OnTraceStoppedHandle;
 static FTransactionallySafeCriticalSection NewObjectsCS;
@@ -160,6 +165,11 @@ FNetTraceInternal::FThreadBuffer& FNetTraceInternal::GetThreadBuffer()
 UE::Net::FNetDebugNameId FNetTraceInternal::GetNextNameId()
 {
 	return NextNameId++;
+}
+
+uint64 FNetTraceInternal::GetNextNetTraceCommitId()
+{
+	return NextNetTraceCommitId++;
 }
 
 uint32 FNetTraceInternal::GetCurrentTraceId()
@@ -620,6 +630,67 @@ void FNetTrace::TraceCollectedEvents(FNetTraceCollector& Collector, uint32 GameI
 	FNetTraceInternal::Reporter::ReportPacketContent(Collector.Events.GetData(), Collector.EventCount, PacketInfo);
 
 	Collector.Reset();
+}
+
+FNetTraceCommitId FNetTrace::CommitTraceCollector(FNetTraceCollector* Collector, uint32 GameInstanceId)
+{
+	if (!Collector)
+	{
+		return FNetTraceCommitId();
+	}
+
+	// Same contract as FoldTraceCollector, no committed bunches or pending events. Nested CommitReference events are allowed.
+	check(Collector->BunchEventCount == 0 && Collector->CurrentNestingLevel == 0);
+
+	if (!GNetTraceRuntimeVerbosity || Collector->EventCount == 0)
+	{
+		Collector->Reset();
+		return FNetTraceCommitId();
+	}
+
+	// Trace referenced objects so ObjectExists events precede the committed data
+	FNetTraceInternal::FGameInstance& GameInstance = GameInstanceContainer.FindOrAdd(GameInstanceId);
+	FNetTraceInternal::FThreadBuffer& LocalThreadBuffer = FNetTraceInternal::GetThreadBuffer();
+	FNetTraceInternal::FObjectTraceCounter& ObjectTraceData = LocalThreadBuffer.GameInstanceToObjectTraceCounterMap.FindOrAdd(GameInstanceId);
+	for (uint64 NetObjectId : Collector->ReferencedObjectIds)
+	{
+		TraceExistingObject(GameInstance, GameInstance.Objects, ObjectTraceData.ObjectsTraced, NetObjectId);
+	}
+
+	FNetTraceCommitId CommitId;
+	CommitId.Value = FNetTraceInternal::GetNextNetTraceCommitId();
+
+	FNetTraceInternal::Reporter::ReportPacketContentCommit(Collector->Events.GetData(), Collector->EventCount, CommitId.Value, GameInstanceId);
+
+	Collector->Reset();
+
+	return CommitId;
+}
+
+void FNetTrace::TraceCommitIdReference(FNetTraceCollector* DstCollector, FNetTraceCommitId CommitId, uint32 StreamPos, uint32 CommitBitCount)
+{
+	if (!DstCollector || !CommitId.IsValid())
+	{
+		return;
+	}
+
+	const uint32 EventIndex = DstCollector->EventCount;
+	if (EventIndex + 1U >= (uint32)DstCollector->Events.Num())
+	{
+		DstCollector->Events.SetNumUninitialized(EventIndex + 1U, EAllowShrinking::No);
+	}
+
+	// Written directly since Begin/EndPacketContentEvent would roll back zero-size references
+	FNetTracePacketContentEvent& Event = DstCollector->Events.GetData()[EventIndex];
+	const uint32 Pos = StreamPos + DstCollector->OffsetStack[DstCollector->OffsetStackLevel];
+
+	Event.CommitId = CommitId.Value;
+	Event.StartPos = Pos;
+	Event.EndPos = Pos + CommitBitCount;
+	Event.EventType = (uint8)ENetTracePacketContentEventType::CommitReference;
+	Event.NestingLevel = DstCollector->CurrentNestingLevel;
+
+	++DstCollector->EventCount;
 }
 
 void FNetTrace::TracePacketDropped(uint32 GameInstanceId, uint32 ConnectionId, uint32 PacketSequenceNumber, ENetTracePacketType PacketType)

@@ -5,6 +5,7 @@
 #include "Iris/Serialization/NetBitStreamReader.h"
 #include "Iris/Serialization/NetBitStreamWriter.h"
 #include "Iris/Serialization/NetSerializationContext.h"
+#include "Net/Core/Trace/NetTrace.h"
 
 #ifndef UE_MAKEFOURCC
 #define UE_MAKEFOURCC(ch0, ch1, ch2, ch3) ((uint32)(uint8)(ch0) | ((uint32)(uint8)(ch1) << 8U) | ((uint32)(uint8)(ch2) << 16U) | ((uint32)(uint8)(ch3) << 24U))
@@ -22,6 +23,7 @@ FMockNetBlob::FMockNetBlob(const FNetBlobCreationInfo& CreationInfo)
 void FMockNetBlob::SerializeWithObject(FNetSerializationContext& Context, FNetRefHandle RefHandle) const
 {
 	FNetBitStreamWriter* Writer = Context.GetBitStreamWriter();
+	UE_NET_TRACE_SCOPE(MockNetBlob, *Writer, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
 
 	Writer->WriteBits(UE_MAKEFOURCC('O', 'B', 'J', ' '), 32U);
 	Writer->WriteBits(BlobBitCount, 32U);
@@ -32,7 +34,8 @@ void FMockNetBlob::SerializeWithObject(FNetSerializationContext& Context, FNetRe
 void FMockNetBlob::DeserializeWithObject(FNetSerializationContext& Context, FNetRefHandle RefHandle)
 {
 	FNetBitStreamReader* Reader = Context.GetBitStreamReader();
-	
+	UE_NET_TRACE_SCOPE(MockNetBlob, *Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
+
 	const uint32 Header = Reader->ReadBits(32U);
 	if (Header != UE_MAKEFOURCC('O', 'B', 'J', ' '))
 	{
@@ -54,6 +57,7 @@ void FMockNetBlob::DeserializeWithObject(FNetSerializationContext& Context, FNet
 void FMockNetBlob::Serialize(FNetSerializationContext& Context) const
 {
 	FNetBitStreamWriter* Writer = Context.GetBitStreamWriter();
+	UE_NET_TRACE_SCOPE(MockNetBlob, *Writer, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
 	Writer->WriteBits(UE_MAKEFOURCC('L', 'O', 'N', 'E'), 32U);
 	Writer->WriteBits(BlobBitCount, 32U);
 	Writer->Seek(Writer->GetPosBits() + BlobBitCount);
@@ -63,7 +67,8 @@ void FMockNetBlob::Serialize(FNetSerializationContext& Context) const
 void FMockNetBlob::Deserialize(FNetSerializationContext& Context)
 {
 	FNetBitStreamReader* Reader = Context.GetBitStreamReader();
-	
+	UE_NET_TRACE_SCOPE(MockNetBlob, *Reader, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
+
 	const uint32 Header = Reader->ReadBits(32U);
 	if (Header != UE_MAKEFOURCC('L', 'O', 'N', 'E'))
 	{

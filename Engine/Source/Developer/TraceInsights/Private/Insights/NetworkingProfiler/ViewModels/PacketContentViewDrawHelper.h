@@ -21,6 +21,14 @@ class FPacketContentViewport;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+// Role of an event within a collapsible group of injected committed events
+enum class ECommitGroupRole : uint8
+{
+	None,
+	CollapsedSummary,
+	ExpandedRoot,
+};
+
 struct FNetworkPacketEvent
 {
 	uint32 EventTypeIndex;
@@ -29,6 +37,9 @@ struct FNetworkPacketEvent
 	uint32 BitOffset;
 	uint32 BitSize;
 	uint32 Level;
+	uint64 CommitGroupKey;
+	uint32 CommitBodyBitSize;
+	ECommitGroupRole CommitGroupRole;
 
 	FNetworkPacketEvent()
 		: EventTypeIndex(0)
@@ -37,6 +48,9 @@ struct FNetworkPacketEvent
 		, BitOffset(0)
 		, BitSize(0)
 		, Level(0)
+		, CommitGroupKey(0)
+		, CommitBodyBitSize(0)
+		, CommitGroupRole(ECommitGroupRole::None)
 	{}
 
 	FNetworkPacketEvent(uint32 InEventTypeIndex, uint32 InObjectInstanceIndex, uint64 InNetId, uint32 InBitOffset, uint32 InBitSize, uint32 InLevel)
@@ -46,6 +60,9 @@ struct FNetworkPacketEvent
 		, BitOffset(InBitOffset)
 		, BitSize(InBitSize)
 		, Level(InLevel)
+		, CommitGroupKey(0)
+		, CommitBodyBitSize(0)
+		, CommitGroupRole(ECommitGroupRole::None)
 	{}
 
 	FNetworkPacketEvent(const FNetworkPacketEvent& Other)
@@ -55,6 +72,9 @@ struct FNetworkPacketEvent
 		, BitOffset(Other.BitOffset)
 		, BitSize(Other.BitSize)
 		, Level(Other.Level)
+		, CommitGroupKey(Other.CommitGroupKey)
+		, CommitBodyBitSize(Other.CommitBodyBitSize)
+		, CommitGroupRole(Other.CommitGroupRole)
 	{
 	}
 
@@ -66,6 +86,9 @@ struct FNetworkPacketEvent
 		BitOffset = Other.BitOffset;
 		BitSize = Other.BitSize;
 		Level = Other.Level;
+		CommitGroupKey = Other.CommitGroupKey;
+		CommitBodyBitSize = Other.CommitBodyBitSize;
+		CommitGroupRole = Other.CommitGroupRole;
 		return *this;
 	}
 
@@ -76,13 +99,26 @@ struct FNetworkPacketEvent
 			&& NetId == Other.NetId
 			&& BitOffset == Other.BitOffset
 			&& BitSize == Other.BitSize
-			&& Level == Other.Level;
+			&& Level == Other.Level
+			&& CommitGroupKey == Other.CommitGroupKey
+			&& CommitBodyBitSize == Other.CommitBodyBitSize
+			&& CommitGroupRole == Other.CommitGroupRole;
 	}
 
 	static bool AreEquals(const FNetworkPacketEvent& A, const FNetworkPacketEvent& B)
 	{
 		return A.Equals(B);
 	}
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+// Draw info for an event that toggles a collapsible group of injected committed events
+struct FCommitGroupDrawInfo
+{
+	uint64 Key = 0;
+	uint32 BodyBitSize = 0;
+	bool bCollapsed = false;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -170,7 +206,7 @@ public:
 	FPacketContentViewDrawStateBuilder(const FPacketContentViewDrawStateBuilder&) = delete;
 	FPacketContentViewDrawStateBuilder& operator=(const FPacketContentViewDrawStateBuilder&) = delete;
 
-	void AddEvent(const TraceServices::FNetProfilerContentEvent& Event, const TCHAR* Name, uint64 NetId);
+	void AddEvent(const TraceServices::FNetProfilerContentEvent& Event, const TCHAR* Name, uint64 NetId, const FCommitGroupDrawInfo* CommitGroup = nullptr);
 	void Flush();
 
 	int32 GetMaxDepth() const { return MaxDepth; }

@@ -75,6 +75,12 @@
 /** Append events from SrcCollector to Collector */
 #define UE_NET_TRACE_EVENTS(DstCollector, SrcCollector, Stream) UE_NET_TRACE_INTERNAL_EVENTS(DstCollector, SrcCollector, Stream)
 
+/** Commit collected events to the trace stream and reset the collector, returns a FNetTraceCommitId used to reference the events later */
+#define UE_NET_TRACE_COMMIT_COLLECTOR(Collector, GameInstanceId) UE_NET_TRACE_INTERNAL_COMMIT_COLLECTOR(Collector, GameInstanceId)
+
+/** Trace a commit id reference to previously committed events at the stream's current position, CommitBitCount is the bit size of the committed events */
+#define UE_NET_TRACE_COMMIT_ID_REFERENCE(Collector, CommitId, Stream, CommitBitCount, Verbosity) UE_NET_TRACE_INTERNAL_COMMIT_ID_REFERENCE(Collector, CommitId, Stream, CommitBitCount, Verbosity)
+
 /** Mark the end of a bunch */
 #define UE_NET_TRACE_END_BUNCH(Collector, Bunch, ...) UE_NET_TRACE_INTERNAL_END_BUNCH(Collector, Bunch, __VA_ARGS__)				
 
@@ -152,6 +158,8 @@
 #define UE_NET_TRACE_DISCARD_BUNCH(...)
 #define UE_NET_TRACE_POP_SEND_BUNCH(...)
 #define UE_NET_TRACE_EVENTS(...)
+#define UE_NET_TRACE_COMMIT_COLLECTOR(...) FNetTraceCommitId()
+#define UE_NET_TRACE_COMMIT_ID_REFERENCE(...)
 #define UE_NET_TRACE_END_BUNCH(...)
 #define UE_NET_TRACE_BUNCH_SCOPE(...)
 #define UE_NET_TRACE_OFFSET_SCOPE(...)

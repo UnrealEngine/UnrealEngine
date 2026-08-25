@@ -134,7 +134,9 @@ struct FNetProfilerContentEvent
 	uint64 StartPos : 24;					// Inclusive start position in the packet
 	uint64 EndPos : 24;						// Exclusive end position in the packet; BitSize = EndPos - StartPos
 	uint64 Level : 8;						// Level
-	uint64 Padding : 8;						// Padding
+	uint64 bIsCommitSummary : 1;			// Reference-extent summary for injected committed events, the group body follows
+	uint64 CommitInjectDepth : 4;			// 0 = regular packet event, N > 0 = injected from a commit at nesting depth N
+	uint64 Padding : 3;						// Padding
 
 	FNetProfilerBunchInfo BunchInfo;
 

@@ -23,6 +23,15 @@ namespace UE::Net::Private
 }
 
 
+/** Identifies packet content events committed to the trace stream via UE_NET_TRACE_COMMIT_COLLECTOR, unique per trace session. Default constructed id is invalid. */
+struct FNetTraceCommitId
+{
+	uint64 Value = 0;
+
+	bool IsValid() const { return Value != 0; }
+	explicit operator bool() const { return IsValid(); }
+};
+
 #if UE_NET_TRACE_ENABLED
 
 #include "Containers/Array.h"
@@ -61,6 +70,7 @@ enum class ENetTracePacketContentEventType : uint8
 	NameId = 1,
 	BunchEvent = 2,
 	BunchHeaderEvent = 3,
+	CommitReference = 4,
 };
 
 enum class ENetTracePacketType : uint8
@@ -116,6 +126,7 @@ struct FNetTracePacketContentEvent
 		UE::Net::FNetDebugNameId DebugNameId;
 		uint64 ObjectId;
 		FNetTraceBunchInfo BunchInfo;
+		uint64 CommitId;
 	};
 	struct
 	{
@@ -232,6 +243,12 @@ struct FNetTrace
 	
 	/** Folds bunch into DstCollector, if the src and dst are the same bunch it is assumed that a bunch already is open and that it will be closed */
 	NETCORE_API static void FoldBunchCollector(FNetTraceCollector* DstCollector, const FNetTraceCollector* SrcCollector);
+
+	/** Commits collected events returns a commit id and resets the collector. Returns an invalid id if tracing is disabled or the collector is null/empty. */
+	NETCORE_API static FNetTraceCommitId CommitTraceCollector(FNetTraceCollector* Collector, uint32 GameInstanceId);
+
+	/** Traces a commit id reference to the events associated with previously committed TraceCollector, CommitBitCount is the bit size of the committed events. No-op if DstCollector is null or CommitId is invalid. */
+	NETCORE_API static void TraceCommitIdReference(FNetTraceCollector* DstCollector, FNetTraceCommitId CommitId, uint32 StreamPos, uint32 CommitBitCount);
 
 	/** Events will be offset by the provided offset, useful when doing partial reads using separate bitstreams, Does not support nesting */
 	NETCORE_API static void PushStreamOffset(FNetTraceCollector* Collector, uint32 Offset);
@@ -392,6 +409,7 @@ public:
 
 	inline FNetTracePacketContentEvent& EditEvent(uint32 Index) { return Events[Index]; }
 	inline FNetTracePacketContentEvent& EditEventNoCheck(uint32 Index) { return Events.GetData()[Index]; }
+	inline uint32 GetEventCount() const { return EventCount; }
 	inline void AddReferencedObjectId(uint64 ObjectId) { ReferencedObjectIds.Add(ObjectId); }
 	inline bool CanBeginPacketContentEvent() const { return CurrentNestingLevel < (MaxNestingLevel - 1); }
 	
@@ -676,6 +694,8 @@ void FNetTraceCollector::Reset()
 #define UE_NET_TRACE_INTERNAL_DISCARD_BUNCH(Collector) UE_NET_TRACE_DO_IF(Collector, FNetTrace::DiscardBunch(*Collector))
 #define UE_NET_TRACE_INTERNAL_POP_SEND_BUNCH(Collector) UE_NET_TRACE_DO_IF(Collector, FNetTrace::PopSendBunch(*Collector))
 #define UE_NET_TRACE_INTERNAL_EVENTS(Collector, SrcCollector, Stream) UE_NET_TRACE_DO_IF(Collector, FNetTrace::FoldTraceCollector(Collector, SrcCollector, GetBitStreamPositionForNetTrace(Stream)))
+#define UE_NET_TRACE_INTERNAL_COMMIT_COLLECTOR(Collector, GameInstanceId) ((Collector) ? FNetTrace::CommitTraceCollector(Collector, GameInstanceId) : FNetTraceCommitId())
+#define UE_NET_TRACE_INTERNAL_COMMIT_ID_REFERENCE(Collector, CommitId, Stream, CommitBitCount, Verbosity) UE_NET_TRACE_DO_IF((CommitId).IsValid(), FNetTrace::TraceCommitIdReference(FNetTrace::GetCollectorAtVerbosity(Collector, Verbosity), CommitId, GetBitStreamPositionForNetTrace(Stream), CommitBitCount))
 #define UE_NET_TRACE_INTERNAL_END_BUNCH(Collector, Bunch, ...) UE_NET_TRACE_DO_IF(Collector, FNetTrace::TraceBunch(*Collector, MakeBunchInfo(Bunch), __VA_ARGS__))
 #define UE_NET_TRACE_INTERNAL_BUNCH_SCOPE(Collector, Bunch, ...) FNetTraceBunchScope<decltype(Bunch)> UE_JOIN(NetTraceBunchScope, __LINE__)(Bunch, __VA_ARGS__, Collector)
 

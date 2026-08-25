@@ -45,6 +45,7 @@ private:
 		RouteId_ConnectionStateUpdatedEvent,
 		RouteId_InstanceUpdatedEvent,
 		RouteId_NetTypeStatsEvent,
+		RouteId_PacketContentCommitEvent,
 	};
 
 	// This must be kept in sync with Event types in NetTrace.h
@@ -54,7 +55,14 @@ private:
 		NameId = 1,
 		BunchEvent = 2,
 		BunchHeaderEvent = 3,
+		CommitReference = 4,
 	};
+
+	// Bounds recursion when expanding nested commits
+	enum : uint32 { MaxCommitInjectDepth = 8 };
+
+	// Depth 0 marks a record the runtime also counted, a wrap would corrupt bunch event ranges and group detection
+	static_assert(MaxCommitInjectDepth < (1U << 4), "MaxCommitInjectDepth must fit the 4 bit CommitInjectDepth field in FNetProfilerContentEvent");
 
 	IAnalysisSession& Session;
 	FNetProfilerProvider& NetProfilerProvider;
@@ -65,6 +73,7 @@ private:
 	// Default names
 	FNetProfilerNameIndexType BunchHeaderNameIndex;
 	FNetProfilerNameIndexType PendingNameIndex;
+	FNetProfilerNameIndexType MissingCommitDataNameIndex;
 
 	// Shared for trace
 	TMap<FNetProfilerNameIndexType, FNetProfilerNameIndexType> TracedNameIdToNetProfilerNameIdMap;
@@ -110,12 +119,32 @@ private:
 		FNetProfilerNameIndexType NameIndex;
 	};
 
+	// Raw decoded event committed under a commit id, resolved lazily at injection time. For CommitReference events NameOrObjectId holds the nested commit id.
+	struct FCommittedContentEvent
+	{
+		uint64 NameOrObjectId;
+		uint32 StartPos;
+		uint32 EndPos;
+		uint8 Level;
+		EContentEventType EventType;
+	};
+
+	struct FCommittedEvents
+	{
+		TArray<FCommittedContentEvent> Events;
+		uint32 BitCount = 0;
+
+		// Set when a part failed to decode, the whole commit is then treated as missing
+		bool bMalformed = false;
+	};
+
 	// Map from instance id to index in the persistent instance array
 	struct FNetTraceGameInstanceState
 	{
 		TMap<uint32, TSharedRef<FNetTraceConnectionState>> ActiveConnections;
 		TMap<uint64, FNetTraceActiveObjectState> ActiveObjects;
 		TMap<int32, FNetProfilerNameIndexType> ChannelNames;
+		TMap<uint64, FCommittedEvents> CommittedEvents;
 
 		// StatsCounters reported during the current frame
 		TArray<FNetProfilerStats> FrameStatsCounters;
@@ -143,6 +172,7 @@ private:
 
 	void HandlePacketEvent(const FOnEventContext& Context, const FEventData& EventData);
 	void HandlePacketContentEvent(const FOnEventContext& Context, const FEventData& EventData);
+	void HandlePacketContentCommitEvent(const FOnEventContext& Context, const FEventData& EventData);
 	void HandlePacketDroppedEvent(const FOnEventContext& Context, const FEventData& EventData);
 	void HandleConnectionStateUpdatedEvent(const FOnEventContext& Context, const FEventData& EventData);
 	void HandleConnectionCreatedEvent(const FOnEventContext& Context, const FEventData& EventData);
@@ -159,6 +189,13 @@ private:
 
 	void AddEvent(TPagedArray<FNetProfilerContentEvent>& Events, const FNetProfilerContentEvent& Event, uint32 Offset, uint32 LevelOffset);
 	void AddEvent(TPagedArray<FNetProfilerContentEvent>& Events, uint32 StartPos, uint32 EndPos, uint32 Level, FNetProfilerNameIndexType NameIndex, FNetProfilerBunchInfo Info);
+
+	// Resolves an Object/NameId event and appends it to the packet scratch events
+	void ResolveAndAddContentEvent(FNetTraceGameInstanceState& GameInstanceState, TArray<FNetProfilerContentEvent>& Events, EContentEventType EventType, uint64 NameOrObjectId, uint64 StartPos, uint64 EndPos, uint32 Level, uint32 CommitInjectDepth);
+
+	/** Emits a reference-extent summary event followed by the events committed under CommitId, recursing into nested CommitReference records.
+		Missing, malformed or empty commits and excessive depth emit a single MissingCommittedData placeholder instead. */
+	void InjectReferencedEvents(FNetTraceGameInstanceState& GameInstanceState, uint64 CommitId, uint64 RefStartPos, uint64 RefBitCount, uint32 Level, uint32 Depth, TArray<FNetProfilerContentEvent>& Events);
 
 private:
 

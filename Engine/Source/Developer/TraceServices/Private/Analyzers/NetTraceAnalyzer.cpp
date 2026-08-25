@@ -22,7 +22,34 @@ enum ENetTraceAnalyzerVersion
 	ENetTraceAnalyzerVersion_BunchChannelInfo = 3,
 	ENetTraceAnalyzerVersion_FixedBunchSizeEncoding = 4,
 	ENetTraceAnalyzerVersion_DebugNameIndexIs32Bits = 5,
+	ENetTraceAnalyzerVersion_PacketContentCommit = 6,
 };
+
+// Positions are stored in the 24 bit StartPos/EndPos fields of FNetProfilerContentEvent
+static constexpr uint64 MaxContentEventBitPos = (1ULL << 24) - 1ULL;
+
+// Walks back over the scratch events counting only the records the runtime also counted, an injected stream expands to many
+static int32 FindFirstBunchEventIndex(const TArray<FNetProfilerContentEvent>& Events, uint32 RuntimeEventCount)
+{
+	int32 EventIndex = Events.Num();
+	uint32 RemainingCount = RuntimeEventCount;
+
+	while (RemainingCount > 0U && EventIndex > 0)
+	{
+		--EventIndex;
+		if (Events[EventIndex].CommitInjectDepth == 0U)
+		{
+			--RemainingCount;
+		}
+	}
+
+	if (RemainingCount > 0U)
+	{
+		UE_LOGF(LogNetTrace, Warning, "BunchHeaderEvent reported %u events but only %u were decoded", RuntimeEventCount, RuntimeEventCount - RemainingCount);
+	}
+
+	return EventIndex;
+}
 
 
 FNetTraceAnalyzer::FNetTraceAnalyzer(IAnalysisSession& InSession, FNetProfilerProvider& InNetProfilerProvider)
@@ -57,12 +84,14 @@ void FNetTraceAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	Builder.RouteEvent(RouteId_ConnectionStateUpdatedEvent, "NetTrace", "ConnectionStateUpdatedEvent");
 	Builder.RouteEvent(RouteId_InstanceUpdatedEvent, "NetTrace", "InstanceUpdatedEvent");
 	Builder.RouteEvent(RouteId_NetTypeStatsEvent, "NetTrace", "NetTypeStatsEvent");
+	Builder.RouteEvent(RouteId_PacketContentCommitEvent, "NetTrace", "PacketContentCommitEvent");
 
 	// Default names
 	{
 		FAnalysisSessionEditScope _(Session);
 		BunchHeaderNameIndex = NetProfilerProvider.AddNetProfilerName(TEXT("BunchHeader"));
 		PendingNameIndex = NetProfilerProvider.AddNetProfilerName(TEXT("Pending"));
+		MissingCommitDataNameIndex = NetProfilerProvider.AddNetProfilerName(TEXT("MissingCommittedData"));
 	}
 }
 
@@ -224,6 +253,12 @@ bool FNetTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCont
 			HandleNetTypeStatsEvent(Context, EventData);
 		}
 		break;
+
+		case RouteId_PacketContentCommitEvent:
+		{
+			HandlePacketContentCommitEvent(Context, EventData);
+		}
+		break;
 	}
 
 	return true;
@@ -267,8 +302,6 @@ void FNetTraceAnalyzer::HandlePacketContentEvent(const FOnEventContext& Context,
 			case EContentEventType::Object:
 			case EContentEventType::NameId:
 			{
-				FNetProfilerContentEvent& Event = Events.Emplace_GetRef();
-
 				const uint8 DecodedNestingLevel = *BufferPtr++;
 
 				const uint64 DecodedNameOrObjectId = FTraceAnalyzerUtils::Decode7bit(BufferPtr);
@@ -276,57 +309,26 @@ void FNetTraceAnalyzer::HandlePacketContentEvent(const FOnEventContext& Context,
 				LastOffset = DecodedEventStartPos;
 				const uint64 DecodedEventEndPos = FTraceAnalyzerUtils::Decode7bit(BufferPtr) + DecodedEventStartPos;
 
-				// Fill in event data
-				Event.StartPos = DecodedEventStartPos + CurrentBunchOffset;
-				Event.EndPos = DecodedEventEndPos + CurrentBunchOffset;
-				Event.Level = DecodedNestingLevel;
+				ResolveAndAddContentEvent(*GameInstanceState, Events, DecodedEventType, DecodedNameOrObjectId, DecodedEventStartPos + CurrentBunchOffset, DecodedEventEndPos + CurrentBunchOffset, DecodedNestingLevel, 0U);
+			}
+			break;
 
-				Event.ObjectInstanceIndex = 0;
-				Event.NameIndex = 0;
-				Event.BunchInfo.Value = 0;
+			case EContentEventType::CommitReference:
+			{
+				const uint8 DecodedNestingLevel = *BufferPtr++;
 
-				checkSlow(Event.EndPos > Event.StartPos);
+				const uint64 DecodedCommitId = FTraceAnalyzerUtils::Decode7bit(BufferPtr);
+				const uint64 DecodedEventStartPos = FTraceAnalyzerUtils::Decode7bit(BufferPtr) + LastOffset;
+				LastOffset = DecodedEventStartPos;
+				const uint64 DecodedRefBitCount = FTraceAnalyzerUtils::Decode7bit(BufferPtr);
 
-				if (DecodedEventType == EContentEventType::Object)
-				{
-					// Object index, need to lookup name indirectly
-					if (const FNetTraceActiveObjectState* ActiveObjectState = GameInstanceState->ActiveObjects.Find(DecodedNameOrObjectId))
-					{
-						Event.NameIndex = ActiveObjectState->NameIndex;
-						Event.ObjectInstanceIndex = ActiveObjectState->ObjectIndex;
-					}
-					else if (DecodedNameOrObjectId != 0)
-					{
-						// Sometime we report data for objects that are still pending creation, which we will update as soon as we have more data.
-						FNetProfilerObjectInstance& ObjectInstance = NetProfilerProvider.CreateObject(GameInstanceState->GameInstanceIndex);
+				// The expanded stream is anchored at the reference, the view relocates groups that overflow their parent event
+				const uint64 RefStartPos = DecodedEventStartPos + CurrentBunchOffset;
 
-						// Fill in the object data we currently have
-						ObjectInstance.LifeTime.Begin = GetLastTimestamp();
-						ObjectInstance.NameIndex = PendingNameIndex;
-						ObjectInstance.NetObjectId = DecodedNameOrObjectId;
-						ObjectInstance.TypeId = 0;
+				const int32 NumEventsBeforeInject = Events.Num();
+				InjectReferencedEvents(*GameInstanceState, DecodedCommitId, RefStartPos, DecodedRefBitCount, DecodedNestingLevel, 0U, Events);
 
-						// Add to active objects
-						GameInstanceState->ActiveObjects.Add(DecodedNameOrObjectId, { ObjectInstance.ObjectIndex, ObjectInstance.NameIndex });
-
-						Event.NameIndex = ObjectInstance.NameIndex;
-						Event.ObjectInstanceIndex = ObjectInstance.ObjectIndex;
-					}
-				}
-				else if (DecodedEventType == EContentEventType::NameId)
-				{
-					if (const FNetProfilerNameIndexType* NetProfilerNameIndex = TracedNameIdToNetProfilerNameIdMap.Find(IntCastChecked<FNetProfilerNameIndexType>(DecodedNameOrObjectId)))
-					{
-						Event.NameIndex = *NetProfilerNameIndex;
-					}
-					else
-					{
-						UE_LOGF(LogNetTrace, Warning, "PacketContentEvent GameInstanceId: %u, ConnectionId: %u %ls, Missing NameIndex: %llu", (uint32)GameInstanceId, (uint32)ConnectionId, ConnectionMode ? TEXT("Incoming") : TEXT("Outgoing"), DecodedNameOrObjectId);
-					}
-				}
-
-				// EventTypeIndex does not match NameIndex as we might see the same name on different levels
-				Event.EventTypeIndex = GetTracedEventTypeIndex(Event.NameIndex, static_cast<uint8>(Event.Level));
+				UE_LOGF(LogNetTrace, Verbose, "CommitReference CommitId: %llu appended %d events at %llu", DecodedCommitId, Events.Num() - NumEventsBeforeInject, RefStartPos);
 			}
 			break;
 
@@ -370,8 +372,9 @@ void FNetTraceAnalyzer::HandlePacketContentEvent(const FOnEventContext& Context,
 
 				FBunchInfo& BunchInfo = BunchInfos.Last();
 
-				BunchInfo.EventCount = DecodedEventCount;
-				BunchInfo.FirstBunchEventIndex = Events.Num() - DecodedEventCount;
+				// The runtime count covers its own records only, injected commits expand to more scratch events
+				BunchInfo.FirstBunchEventIndex = FindFirstBunchEventIndex(Events, DecodedEventCount);
+				BunchInfo.EventCount = static_cast<uint32>(Events.Num() - BunchInfo.FirstBunchEventIndex);
 
 				// A bunch with header bits set is an actual bunch
 				if (DecodedHeaderBits)
@@ -412,10 +415,223 @@ void FNetTraceAnalyzer::HandlePacketContentEvent(const FOnEventContext& Context,
 				}
 			}
 			break;
+
+			default:
+			{
+				// Unknown record types cannot be skipped as the size is unknown, bail out
+				UE_LOGF(LogNetTrace, Warning, "PacketContentEvent GameInstanceId: %u, ConnectionId: %u, unknown event type %u", (uint32)GameInstanceId, (uint32)ConnectionId, (uint32)DecodedEventType);
+				return;
+			}
 		};
 
 	}
-	check(BufferPtr == BufferEnd);
+
+	// A record decoded past the buffer end means the event data is malformed, report instead of asserting
+	if (BufferPtr != BufferEnd)
+	{
+		UE_LOGF(LogNetTrace, Warning, "PacketContentEvent GameInstanceId: %u, ConnectionId: %u, malformed event data (%" INT64_FMT " byte overrun)", (uint32)GameInstanceId, (uint32)ConnectionId, int64(BufferPtr - BufferEnd));
+	}
+}
+
+void FNetTraceAnalyzer::HandlePacketContentCommitEvent(const FOnEventContext& Context, const FEventData& EventData)
+{
+	const uint64 CommitId = EventData.GetValue<uint64>("CommitId");
+	const uint8 GameInstanceId = EventData.GetValue<uint8>("GameInstanceId");
+
+	TSharedRef<FNetTraceGameInstanceState> GameInstanceState = GetOrCreateActiveGameInstanceState(GameInstanceId);
+
+	// FindOrAdd as large commits are split over multiple parts sharing the same id
+	FCommittedEvents& Committed = GameInstanceState->CommittedEvents.FindOrAdd(CommitId);
+
+	// An earlier part failed to decode, the remaining parts cannot be trusted either
+	if (Committed.bMalformed)
+	{
+		return;
+	}
+
+	TArrayView<const uint8> DataView = FTraceAnalyzerUtils::LegacyAttachmentArray("Data", Context);
+	const uint8* BufferPtr = DataView.GetData();
+	const uint8* BufferEnd = BufferPtr + DataView.Num();
+	uint64 LastOffset = 0;
+
+	while (BufferPtr < BufferEnd)
+	{
+		const EContentEventType DecodedEventType = EContentEventType(*BufferPtr++);
+		switch (DecodedEventType)
+		{
+			// Object, NameId and CommitReference records share the same wire layout
+			case EContentEventType::Object:
+			case EContentEventType::NameId:
+			case EContentEventType::CommitReference:
+			{
+				const uint8 DecodedNestingLevel = *BufferPtr++;
+
+				const uint64 DecodedNameOrObjectId = FTraceAnalyzerUtils::Decode7bit(BufferPtr);
+				const uint64 DecodedEventStartPos = FTraceAnalyzerUtils::Decode7bit(BufferPtr) + LastOffset;
+				LastOffset = DecodedEventStartPos;
+				const uint64 DecodedEventEndPos = FTraceAnalyzerUtils::Decode7bit(BufferPtr) + DecodedEventStartPos;
+
+				// Positions from a desynced stream cannot be represented, report instead of asserting
+				if (DecodedEventStartPos > MaxContentEventBitPos || DecodedEventEndPos > MaxContentEventBitPos)
+				{
+					UE_LOGF(LogNetTrace, Warning, "PacketContentCommitEvent CommitId: %llu, event position out of range (%llu - %llu)", CommitId, DecodedEventStartPos, DecodedEventEndPos);
+					Committed.bMalformed = true;
+					return;
+				}
+
+				FCommittedContentEvent& Event = Committed.Events.Emplace_GetRef();
+				Event.NameOrObjectId = DecodedNameOrObjectId;
+				Event.StartPos = static_cast<uint32>(DecodedEventStartPos);
+				Event.EndPos = static_cast<uint32>(DecodedEventEndPos);
+				Event.Level = DecodedNestingLevel;
+				Event.EventType = DecodedEventType;
+
+				Committed.BitCount = FMath::Max(Committed.BitCount, Event.EndPos);
+			}
+			break;
+
+			default:
+			{
+				// Commit blobs cannot contain bunch records, bail out on malformed data
+				UE_LOGF(LogNetTrace, Warning, "PacketContentCommitEvent CommitId: %llu contains unexpected event type %u", CommitId, (uint32)DecodedEventType);
+				Committed.bMalformed = true;
+				return;
+			}
+		}
+	}
+
+	// A record decoded past the buffer end means the event data is malformed, report instead of asserting
+	if (BufferPtr != BufferEnd)
+	{
+		UE_LOGF(LogNetTrace, Warning, "PacketContentCommitEvent CommitId: %llu, malformed event data (%" INT64_FMT " byte overrun)", CommitId, int64(BufferPtr - BufferEnd));
+		Committed.bMalformed = true;
+		return;
+	}
+
+	UE_LOGF(LogNetTrace, Verbose, "PacketContentCommitEvent CommitId: %llu GameInstanceId: %u Events: %d BitCount: %u", CommitId, (uint32)GameInstanceId, Committed.Events.Num(), Committed.BitCount);
+}
+
+void FNetTraceAnalyzer::ResolveAndAddContentEvent(FNetTraceGameInstanceState& GameInstanceState, TArray<FNetProfilerContentEvent>& Events, EContentEventType EventType, uint64 NameOrObjectId, uint64 StartPos, uint64 EndPos, uint32 Level, uint32 CommitInjectDepth)
+{
+	FNetProfilerContentEvent& Event = Events.Emplace_GetRef();
+
+	Event.StartPos = StartPos;
+	Event.EndPos = EndPos;
+	Event.Level = Level;
+	Event.bIsCommitSummary = 0;
+	Event.CommitInjectDepth = CommitInjectDepth;
+
+	Event.ObjectInstanceIndex = 0;
+	Event.NameIndex = 0;
+	Event.BunchInfo.Value = 0;
+
+	checkSlow(Event.EndPos > Event.StartPos);
+
+	if (EventType == EContentEventType::Object)
+	{
+		// Object index, need to lookup name indirectly
+		if (const FNetTraceActiveObjectState* ActiveObjectState = GameInstanceState.ActiveObjects.Find(NameOrObjectId))
+		{
+			Event.NameIndex = ActiveObjectState->NameIndex;
+			Event.ObjectInstanceIndex = ActiveObjectState->ObjectIndex;
+		}
+		else if (NameOrObjectId != 0)
+		{
+			// Sometime we report data for objects that are still pending creation, which we will update as soon as we have more data.
+			FNetProfilerObjectInstance& ObjectInstance = NetProfilerProvider.CreateObject(GameInstanceState.GameInstanceIndex);
+
+			// Fill in the object data we currently have
+			ObjectInstance.LifeTime.Begin = GetLastTimestamp();
+			ObjectInstance.NameIndex = PendingNameIndex;
+			ObjectInstance.NetObjectId = NameOrObjectId;
+			ObjectInstance.TypeId = 0;
+
+			// Add to active objects
+			GameInstanceState.ActiveObjects.Add(NameOrObjectId, { ObjectInstance.ObjectIndex, ObjectInstance.NameIndex });
+
+			Event.NameIndex = ObjectInstance.NameIndex;
+			Event.ObjectInstanceIndex = ObjectInstance.ObjectIndex;
+		}
+	}
+	else if (EventType == EContentEventType::NameId)
+	{
+		if (const FNetProfilerNameIndexType* NetProfilerNameIndex = TracedNameIdToNetProfilerNameIdMap.Find(IntCastChecked<FNetProfilerNameIndexType>(NameOrObjectId)))
+		{
+			Event.NameIndex = *NetProfilerNameIndex;
+		}
+		else
+		{
+			UE_LOGF(LogNetTrace, Warning, "PacketContentEvent Missing NameIndex: %llu", NameOrObjectId);
+		}
+	}
+
+	// EventTypeIndex does not match NameIndex as we might see the same name on different levels
+	Event.EventTypeIndex = GetTracedEventTypeIndex(Event.NameIndex, static_cast<uint8>(Event.Level));
+}
+
+void FNetTraceAnalyzer::InjectReferencedEvents(FNetTraceGameInstanceState& GameInstanceState, uint64 CommitId, uint64 RefStartPos, uint64 RefBitCount, uint32 Level, uint32 Depth, TArray<FNetProfilerContentEvent>& Events)
+{
+	const uint64 SummaryEndPos = RefStartPos + FMath::Max<uint64>(RefBitCount, 1U);
+
+	const FCommittedEvents* Committed = GameInstanceState.CommittedEvents.Find(CommitId);
+	if (!Committed || Committed->bMalformed || Committed->Events.IsEmpty() || Depth >= MaxCommitInjectDepth)
+	{
+		// Unknown commit data or malformed nesting, emit a placeholder covering the referenced extent
+		FNetProfilerContentEvent& Event = Events.Emplace_GetRef();
+		Event.StartPos = RefStartPos;
+		Event.EndPos = SummaryEndPos;
+		Event.Level = Level;
+		Event.bIsCommitSummary = 0;
+		Event.CommitInjectDepth = Depth;
+		Event.ObjectInstanceIndex = 0;
+		Event.NameIndex = MissingCommitDataNameIndex;
+		Event.BunchInfo.Value = 0;
+		Event.EventTypeIndex = GetTracedEventTypeIndex(Event.NameIndex, static_cast<uint8>(Event.Level));
+		return;
+	}
+
+	// Summary event named after the stream root, carrying the truthful reference extent so the UI can collapse the group
+	{
+		const FCommittedContentEvent* RootEvent = &Committed->Events[0];
+
+		// A commit rooted in a nested reference resolves its name through the referenced commit
+		for (uint32 ChaseDepth = Depth; RootEvent && RootEvent->EventType == EContentEventType::CommitReference && ChaseDepth < MaxCommitInjectDepth; ++ChaseDepth)
+		{
+			const FCommittedEvents* NestedCommit = GameInstanceState.CommittedEvents.Find(RootEvent->NameOrObjectId);
+			RootEvent = (NestedCommit && !NestedCommit->bMalformed && !NestedCommit->Events.IsEmpty()) ? &NestedCommit->Events[0] : nullptr;
+		}
+
+		if (RootEvent && RootEvent->EventType != EContentEventType::CommitReference)
+		{
+			ResolveAndAddContentEvent(GameInstanceState, Events, RootEvent->EventType, RootEvent->NameOrObjectId, RefStartPos, SummaryEndPos, Level, Depth);
+		}
+		else
+		{
+			FNetProfilerContentEvent& Event = Events.Emplace_GetRef();
+			Event.StartPos = RefStartPos;
+			Event.EndPos = SummaryEndPos;
+			Event.Level = Level;
+			Event.CommitInjectDepth = Depth;
+			Event.ObjectInstanceIndex = 0;
+			Event.NameIndex = MissingCommitDataNameIndex;
+			Event.BunchInfo.Value = 0;
+			Event.EventTypeIndex = GetTracedEventTypeIndex(Event.NameIndex, static_cast<uint8>(Event.Level));
+		}
+		Events.Last().bIsCommitSummary = 1;
+	}
+
+	for (const FCommittedContentEvent& CommittedEvent : Committed->Events)
+	{
+		if (CommittedEvent.EventType == EContentEventType::CommitReference)
+		{
+			// Nested commits are expanded at their recorded positions and levels
+			InjectReferencedEvents(GameInstanceState, CommittedEvent.NameOrObjectId, RefStartPos + CommittedEvent.StartPos, CommittedEvent.EndPos - CommittedEvent.StartPos, Level + CommittedEvent.Level, Depth + 1U, Events);
+		}
+		else
+		{
+			ResolveAndAddContentEvent(GameInstanceState, Events, CommittedEvent.EventType, CommittedEvent.NameOrObjectId, RefStartPos + CommittedEvent.StartPos, RefStartPos + CommittedEvent.EndPos, Level + CommittedEvent.Level, Depth + 1U);
+		}
+	}
 }
 
 void FNetTraceAnalyzer::AddEvent(TPagedArray<FNetProfilerContentEvent>& Events, const FNetProfilerContentEvent& InEvent, uint32 Offset, uint32 LevelOffset)
@@ -428,6 +644,8 @@ void FNetTraceAnalyzer::AddEvent(TPagedArray<FNetProfilerContentEvent>& Events, 
 	Event.StartPos = InEvent.StartPos + Offset;
 	Event.EndPos = InEvent.EndPos + Offset;
 	Event.Level = InEvent.Level + LevelOffset;
+	Event.bIsCommitSummary = InEvent.bIsCommitSummary;
+	Event.CommitInjectDepth = InEvent.CommitInjectDepth;
 	Event.BunchInfo = InEvent.BunchInfo;
 }
 
@@ -441,6 +659,8 @@ void FNetTraceAnalyzer::AddEvent(TPagedArray<FNetProfilerContentEvent>& Events, 
 	Event.StartPos = StartPos;
 	Event.EndPos = EndPos;
 	Event.Level = Level;
+	Event.bIsCommitSummary = 0;
+	Event.CommitInjectDepth = 0;
 	Event.BunchInfo = BunchInfo;
 }
 
@@ -1005,6 +1225,7 @@ void FNetTraceAnalyzer::DestroyActiveGameInstanceState(uint32 GameInstanceId)
 			GameInstance->Instance.LifeTime.End = GetLastTimestamp();
 			NetProfilerProvider.MarkGameInstancesDirty();
 		}
+		// Removing the instance state also retires the committed events it owns
 		ActiveGameInstances.Remove(GameInstanceId);
 	}
 }

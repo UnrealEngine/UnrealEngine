@@ -560,19 +560,15 @@ void FNetProfilerProvider::EnumeratePacketContentEventsByPosition(uint32 Connect
 	// The input [StartPos, EndPos) is an exclusive bit range.
 	// Also, the [StartPos, EndPos) for ContentEvents[EventIt] is an exclusive bit range.
 
-	uint32 EventIt = StartEventIndex;
-	// Skip all Events outside of the scope
-	while (EventIt <= EndEventIndex && ContentEvents[EventIt].EndPos <= StartPos)
+	// Enumerate all events in the packet to properly support events injected as they might be injected at the end.
+	for (uint32 EventIt = StartEventIndex; EventIt <= EndEventIndex; ++EventIt)
 	{
-		++EventIt;
-	}
-
-	// Execute callback for all found events
-	while (EventIt <= EndEventIndex && ContentEvents[EventIt].StartPos < EndPos)
-	{
-		Callback(ContentEvents[EventIt]);
-		EndPos = FMath::Max(EndPos, (uint32)ContentEvents[EventIt].EndPos);
-		++EventIt;
+		const FNetProfilerContentEvent& ContentEvent = ContentEvents[EventIt];
+		if (ContentEvent.EndPos > StartPos && ContentEvent.StartPos < EndPos)
+		{
+			Callback(ContentEvent);
+			EndPos = FMath::Max(EndPos, (uint32)ContentEvent.EndPos);
+		}
 	}
 }
 
@@ -637,6 +633,12 @@ ITable<FNetProfilerAggregatedStats>* FNetProfilerProvider::CreateAggregation(uin
 
 	auto GetStatsFunction = [&Helper, this](const FNetProfilerContentEvent& ContentEvent)
 	{
+		// Commit summaries share event type with the injected body root and would double-count it
+		if (ContentEvent.bIsCommitSummary)
+		{
+			return;
+		}
+
 		FNetProfilerAggregatedStats* StatsEntry = Helper.AggregatedStats.Find(ContentEvent.EventTypeIndex);
 		if (!StatsEntry)
 		{

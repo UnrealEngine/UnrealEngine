@@ -12,6 +12,7 @@ struct FNetTraceReporter
 
 	static void ReportInitEvent(uint32 NetTraceVersion);
 	static void ReportPacketContent(FNetTracePacketContentEvent* Events, uint32 EventCount, const FNetTracePacketInfo& PacketInfo);
+	static void ReportPacketContentCommit(const FNetTracePacketContentEvent* Events, uint32 EventCount, uint64 CommitId, uint32 GameInstanceId);
 	static void ReportPacketDropped(const FNetTracePacketInfo& PacketInfo);
 	static void ReportPacket(const FNetTracePacketInfo& PacketInfo, uint32 PacketBits);
 	static void ReportAnsiName(UE::Net::FNetDebugNameId NameId, uint32 NameSize, const char* Name);	

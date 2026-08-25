@@ -231,10 +231,11 @@ private:
 	void UpdateHoveredEvent();
 	FNetworkPacketEventRef GetEventAtMousePosition(float X, float Y);
 
+	/** Width in pixels of the clickable [-] zone at the left edge of an expanded commit group root. */
+	float GetCollapseGlyphZoneWidth() const;
+
 	void OnSelectedEventChanged();
 	void SelectHoveredEvent();
-
-	void AdjustForSplitContent();
 
 	TSharedRef<SWidget> CreateAggregationModeComboBox();
 	TSharedRef<SWidget> AggregationMode_OnGenerateWidget(TSharedPtr<FAggregationModeItem> InAggregationMode) const;
@@ -255,6 +256,10 @@ private:
 	uint32 PacketIndex;
 	uint32 PacketSequence;
 	int64 PacketBitSize; // total number of bits; [bit]
+	int64 ViewExtentBits = 0; // horizontal axis extent actually drawn; >= PacketBitSize
+
+	/** Oversized commit groups the user has expanded, keyed per packet. */
+	TSet<uint64> ExpandedCommitGroups;
 
 	bool bFilterByEventType;
 	uint32 FilterEventTypeIndex;

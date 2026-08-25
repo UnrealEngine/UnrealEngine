@@ -386,6 +386,12 @@ bool FNetworkingProfilerManager::Exec(const TCHAR* Cmd, FOutputDevice& Ar)
 					NodeStack.Reset();
 					NetProfilerProvider->EnumeratePacketContentEventsByIndex(ConnectionIndex, Mode, 0, MaxEventIndexEnd - 1, [&Nodes, &NodeMap, &NodeStack](const TraceServices::FNetProfilerContentEvent& Event)
 					{
+						// Commit summaries share event type with the injected body root and would double-count it
+						if (Event.bIsCommitSummary)
+						{
+							return;
+						}
+
 						const uint16 Level = static_cast<uint16>(Event.Level);
 
 						// DFS order guarantees the parent at Level-1 was pushed before this event.
