@@ -660,9 +660,9 @@ namespace HordeServer.Issues
 		// Lightweight projection of IssueSpanDocument used by FindSpanInfoAsync to summarize spans
 		// (per-stream status/workflows/labels) without loading the heavy suspects/fingerprint/first-success
 		// fields. Has NO [BsonRequired] members, so the partial projection ({StreamId, NodeName, IssueId,
-		// NextSuccess._id, LastFailure.{LogId, Annotations}}) deserializes cleanly — IssueSpanDocument and
-		// IssueStepDocument cannot be reused here because their [BsonRequired] fields would throw on a
-		// partial document.
+		// NextSuccess._id, LastFailure.{LogId, Annotations}, FirstFailure.{Commit, Change}, LastSuccess.{Commit, Change}})
+		// deserializes cleanly - IssueSpanDocument and IssueStepDocument cannot be reused here because their
+		// [BsonRequired] fields would throw on a partial document.
 		class IssueSpanInfoDocument : IIssueSpanInfo
 		{
 			public ObjectId Id { get; set; }
@@ -671,10 +671,14 @@ namespace HordeServer.Issues
 			public int IssueId { get; set; }
 			public NextSuccessProbe? NextSuccess { get; set; }
 			public LastFailureInfo? LastFailure { get; set; }
+			public StepCommitInfo? FirstFailure { get; set; }
+			public StepCommitInfo? LastSuccess { get; set; }
 
 			public bool HasNextSuccess => NextSuccess != null;
 			public LogId? LastFailureLogId => LastFailure?.LogId;
 			public IReadOnlyNodeAnnotations LastFailureAnnotations => LastFailure?.Annotations ?? NodeAnnotations.Empty;
+			public CommitIdWithOrder? FirstFailureCommitId => FirstFailure?.CommitId;
+			public CommitIdWithOrder? LastSuccessCommitId => LastSuccess?.CommitId;
 
 			// Only the step's _id is projected, purely to detect that NextSuccess exists (span is closed).
 			public class NextSuccessProbe
@@ -687,6 +691,20 @@ namespace HordeServer.Issues
 			{
 				public LogId? LogId { get; set; }
 				public NodeAnnotations? Annotations { get; set; }
+			}
+
+			// Partial projection for step commit info.
+			public class StepCommitInfo
+			{
+				[BsonElement("Commit")]
+				public string? CommitName { get; set; }
+
+				[BsonElement("Change")]
+				public int CommitOrder { get; set; }
+
+				[BsonIgnore]
+				public CommitIdWithOrder CommitId =>
+					(CommitName != null) ? new CommitIdWithOrder(CommitName, CommitOrder) : CommitIdWithOrder.FromPerforceChange(CommitOrder);
 			}
 		}
 
@@ -1956,7 +1974,11 @@ namespace HordeServer.Issues
 				.Include(x => x.IssueId)
 				.Include("NextSuccess._id")
 				.Include("LastFailure.LogId")
-				.Include("LastFailure.Annotations");
+				.Include("LastFailure.Annotations")
+				.Include("FirstFailure.Commit")
+				.Include("FirstFailure.Change")
+				.Include("LastSuccess.Commit")
+				.Include("LastSuccess.Change");
 			return await _issueSpans.Find(filter).Project<IssueSpanInfoDocument>(projection).ToListAsync(cancellationToken);
 		}
 

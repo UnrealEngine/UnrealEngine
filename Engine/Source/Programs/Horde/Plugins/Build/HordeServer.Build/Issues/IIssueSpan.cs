@@ -52,12 +52,12 @@ namespace HordeServer.Issues
 		public IIssueStep? LastSuccess { get; }
 
 		/// <summary>
-		/// Maximum changelist number that failed
+		/// Minimum changelist number that failed
 		/// </summary>
 		public IIssueStep FirstFailure { get; }
 
 		/// <summary>
-		/// Minimum changelist number that failed
+		/// Maximum changelist number that failed
 		/// </summary>
 		public IIssueStep LastFailure { get; }
 
@@ -90,10 +90,11 @@ namespace HordeServer.Issues
 	}
 
 	/// <summary>
-	/// Lightweight projection of an <see cref="IIssueSpan"/> exposing only the fields needed to summarize
-	/// an issue's per-stream status, workflows, and labels. Returned by a projected query that omits the
-	/// heavy span fields (suspects, fingerprint, first/last-success steps), so callers that only summarize
-	/// spans avoid transferring and deserializing data they never read.
+	/// Lightweight projection of an <see cref="IIssueSpan"/> exposing the fields needed to summarize
+	/// an issue's per-stream status, workflows, and labels. Returned by a projected query that omits
+	/// the heavy span fields (suspects, fingerprint, full first/last-success step objects), so callers
+	/// that only summarize spans avoid transferring and deserializing data they never read. Includes
+	/// scalar commit IDs (FirstFailureCommitId, LastSuccessCommitId) for changelist range derivation.
 	/// </summary>
 	public interface IIssueSpanInfo
 	{
@@ -126,6 +127,16 @@ namespace HordeServer.Issues
 		/// Annotations of the last failing step (empty if none)
 		/// </summary>
 		public IReadOnlyNodeAnnotations LastFailureAnnotations { get; }
+
+		/// <summary>
+		/// Commit ID of the first failure
+		/// </summary>
+		public CommitIdWithOrder? FirstFailureCommitId { get; }
+
+		/// <summary>
+		/// Commit ID of the last success
+		/// </summary>
+		public CommitIdWithOrder? LastSuccessCommitId { get; }
 	}
 
 	/// <summary>
