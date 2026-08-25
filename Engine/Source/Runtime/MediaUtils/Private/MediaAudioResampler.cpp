@@ -268,12 +268,15 @@ namespace MediaAudioResampler
 	bool Downmix(const float* Src, const uint32 SrcChannels, uint32 SrcFrames, float* Dest, const uint32 DestChannels)
 	{
 		// select down-mix matrix
-		if ((SrcChannels == 0) || (SrcChannels > 8) || (DestChannels == 0) || (DestChannels > 8))
+		if ((SrcChannels == 0) || (DestChannels == 0) || (DestChannels > 8))
 		{
 			return false;
 		}
 
-		const float* DownmixMatrix = DownmixMatrices[DestChannels - 1][SrcChannels - 1];
+		// Use the first 8 channels only in case the source has more than that. This may not sound
+		// correctly in the end, but it's better than failing.
+		const uint32 NumUsedSrcChannels = FMath::Min(SrcChannels, 8U);
+		const float* DownmixMatrix = DownmixMatrices[DestChannels - 1][NumUsedSrcChannels - 1];
 
 		if (DownmixMatrix == nullptr)
 		{
@@ -289,7 +292,7 @@ namespace MediaAudioResampler
 			{
 				*Dest = 0.0f;
 
-				for (uint32 SrcIndex = 0; SrcIndex < SrcChannels; ++Coeff, ++SrcIndex)
+				for (uint32 SrcIndex = 0; SrcIndex < NumUsedSrcChannels; ++Coeff, ++SrcIndex)
 				{
 					*Dest += Src[SrcIndex] * *Coeff;
 				}
@@ -407,7 +410,7 @@ uint32 FMediaAudioResampler::Generate(float* Output, FMediaTimeStamp& OutTime, c
 
 			if (FrameIndex == INDEX_NONE)
 			{
-				if (!ensure((uint32)(Input.Num()) >= OutputChannels))
+				if ((uint32)Input.Num() < OutputChannels)
 				{
 					ClearInput();
 					break;
@@ -421,7 +424,7 @@ uint32 FMediaAudioResampler::Generate(float* Output, FMediaTimeStamp& OutTime, c
 			}
 			else if (FrameIndex == InputFrames - 1)
 			{
-				if (!ensure(Input.Num() >= ((FrameIndex * OutputChannels) + OutputChannels)))
+				if (Input.Num() < ((FrameIndex * OutputChannels) + OutputChannels))
 				{
 					ClearInput();
 					break;
@@ -442,7 +445,7 @@ uint32 FMediaAudioResampler::Generate(float* Output, FMediaTimeStamp& OutTime, c
 			}
 			else
 			{
-				if (!ensure(Input.Num() >= ((FrameIndex * OutputChannels) + OutputChannels + OutputChannels)))
+				if (Input.Num() < ((FrameIndex * OutputChannels) + OutputChannels + OutputChannels))
 				{
 					ClearInput();
 					break;
