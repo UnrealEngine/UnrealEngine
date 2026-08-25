@@ -168,6 +168,57 @@ struct FSharedValues_CreateCombinedRemovalKeepsCanonicalOrder : FEntityTestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FSharedValues_CreateCombinedRemovalKeepsCanonicalOrder, "System.Mass.Coverage.SharedFragmentValues.CreateCombinedRemovalKeepsCanonicalOrder");
 
+struct FSharedValues_ResetLeavesSortedState : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		FMassArchetypeSharedFragmentValues SharedValues;
+		SharedValues.Add(FSharedStruct::Make<FTestSharedFragment_Int>(10));
+		SharedValues.Add(FConstSharedStruct::Make<FTestConstSharedFragment_Float>(3.14f));
+		SharedValues.Sort();
+
+		SharedValues.Reset();
+
+		AITEST_TRUE("An emptied value set is sorted", SharedValues.IsSorted());
+		// a reset set used to be flagged unsorted, so hashing it tripped CalculateHash's sortedness ensure; the value
+		// it produced was right anyway, since the bail-out and an empty fold both yield 0
+		AITEST_EQUAL("An emptied value set hashes as an empty one"
+			, GetTypeHash(SharedValues), GetTypeHash(FMassArchetypeSharedFragmentValues()));
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FSharedValues_ResetLeavesSortedState, "System.Mass.Coverage.SharedFragmentValues.ResetLeavesSortedState");
+
+struct FSharedValues_MutableSharedFragmentViews : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		const FSharedStruct SharedInt = FSharedStruct::Make<FTestSharedFragment_Int>(10);
+		FMassArchetypeSharedFragmentValues SharedValues;
+		SharedValues.Add(SharedInt);
+		SharedValues.Add(FSharedStruct::Make<FTestSharedFragment_Float>(1.f));
+		SharedValues.Sort();
+
+		const FStructView ByType = SharedValues.FindMutableSharedFragmentView(FTestSharedFragment_Int::StaticStruct());
+		AITEST_TRUE("A stored type is found", ByType.IsValid());
+		AITEST_TRUE("The view addresses the stored instance", ByType.GetMemory() == SharedInt.GetMemory());
+		ByType.Get<FTestSharedFragment_Int>().Value = 42;
+		AITEST_EQUAL("Writing through the view reaches the shared instance", SharedInt.Get<FTestSharedFragment_Int>().Value, 42);
+
+		AITEST_FALSE("A type that was never added is not found"
+			, SharedValues.FindMutableSharedFragmentView(FTestSharedFragment_Array::StaticStruct()).IsValid());
+
+		const int32 IntIndex = SharedValues.GetSharedFragments().IndexOfByPredicate(
+			FStructTypeEqualOperator(FTestSharedFragment_Int::StaticStruct()));
+		AITEST_TRUE("Index and type lookups address the same instance"
+			, SharedValues.GetMutableSharedFragmentView(IntIndex).GetMemory() == ByType.GetMemory());
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FSharedValues_MutableSharedFragmentViews, "System.Mass.Coverage.SharedFragmentValues.MutableSharedFragmentViews");
+
 } // UE::Mass::Test::Coverage
 
 UE_ENABLE_OPTIMIZATION_SHIP

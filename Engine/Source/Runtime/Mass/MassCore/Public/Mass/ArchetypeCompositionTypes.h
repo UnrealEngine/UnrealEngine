@@ -447,7 +447,7 @@ struct FMassArchetypeSharedFragmentValues
 			check(NewFragScriptStruct);
 
 			bool bEntryFound = false;
-			for (FDecayedSharedStruct& MyFragment : GetMutableFragmentsContainer<FDecayedSharedStruct>())
+			for (FDecayedSharedStruct& MyFragment : GetMutableFragmentsContainerInternal<FDecayedSharedStruct>())
 			{
 				if (MyFragment.GetScriptStruct() == NewFragScriptStruct)
 				{
@@ -507,6 +507,7 @@ struct FMassArchetypeSharedFragmentValues
 		return ConstSharedFragments;
 	}
 
+	UE_DEPRECATED(5.9, "Handing out the container lets callers reorder or grow it behind bSorted's back. Use GetMutableSharedFragmentView or FindMutableSharedFragmentView for element access, and Add/Remove/ReplaceSharedFragments to change the contents.")
 	inline TArray<FSharedStruct>& GetMutableSharedFragments()
 	{
 		return SharedFragments;
@@ -514,7 +515,34 @@ struct FMassArchetypeSharedFragmentValues
 
 	/** depending on TSharedStruct returns Shared or ConstShared fragment container */
 	template<typename TSharedStruct>
-	TArray<TSharedStruct>& GetMutableFragmentsContainer();
+	UE_DEPRECATED(5.9, "Handing out the container lets callers reorder or grow it behind bSorted's back. Use GetMutableSharedFragmentView or FindMutableSharedFragmentView for element access, and Add/Remove/ReplaceSharedFragments to change the contents.")
+	TArray<TSharedStruct>& GetMutableFragmentsContainer()
+	{
+		return GetMutableFragmentsContainerInternal<TSharedStruct>();
+	}
+
+	/**
+	 * Grants mutable access to the payload of a stored shared fragment, addressed the way a per-archetype requirement
+	 * index mapping addresses it.
+	 * @param Index position in the canonical sorted order. Will assert invalid values. @see Sort
+	 * @return a view of the fragment at valid Index; failed check otherwise.
+	 */
+	FStructView GetMutableSharedFragmentView(const int32 Index)
+	{
+		// not validating Index is deliberate, TArray::operator[] range-checks it
+		return FStructView(SharedFragments[Index]);
+	}
+
+	/**
+	 * Grants mutable access to the payload of the stored shared fragment of the given type.
+	 * @param StructType the shared fragment type to look for
+	 * @return a view of the stored fragment, or an invalid view if this value set stores no instance of StructType
+	 */
+	FStructView FindMutableSharedFragmentView(const UScriptStruct* StructType)
+	{
+		const int32 FragmentIndex = SharedFragments.IndexOfByPredicate(FStructTypeEqualOperator(StructType));
+		return FragmentIndex != INDEX_NONE ? FStructView(SharedFragments[FragmentIndex]) : FStructView();
+	}
 
 	inline const TArray<FSharedStruct>& GetSharedFragments() const
 	{
@@ -607,6 +635,14 @@ struct FMassArchetypeSharedFragmentValues
 	void Reset();
 
 protected:
+	/**
+	 * Depending on TSharedStruct returns the Shared or the ConstShared fragment container.
+	 * Kept out of the public surface: bSorted and HashCache describe these arrays, so only members that maintain them
+	 * are allowed to touch the containers directly.
+	 */
+	template<typename TSharedStruct>
+	TArray<TSharedStruct>& GetMutableFragmentsContainerInternal();
+
 	mutable uint32 HashCache = UINT32_MAX;
 	/**
 	 * We consider empty FMassArchetypeSharedFragmentValues a sorted container.Same goes for a container containing
@@ -812,20 +848,22 @@ inline void FMassArchetypeSharedFragmentValues::Reset()
 	UE::TUniqueLock ScopeLock{ HashLock };
 
 	HashCache = UINT32_MAX;
-	bSorted = false;
+	// an empty container is sorted, same rule DirtyHashCache applies and the same state a default-constructed
+	// instance starts in; leaving it false made CalculateHash's sortedness ensure fire on a reset value set
+	bSorted = true;
 	StoredElementsBitSet.Reset();
 	ConstSharedFragments.Reset();
 	SharedFragments.Reset();
 }
 
 template<>
-inline TArray<FSharedStruct>& FMassArchetypeSharedFragmentValues::GetMutableFragmentsContainer<FSharedStruct>()
+inline TArray<FSharedStruct>& FMassArchetypeSharedFragmentValues::GetMutableFragmentsContainerInternal<FSharedStruct>()
 {
 	return SharedFragments;
 }
 
 template<>
-inline TArray<FConstSharedStruct>& FMassArchetypeSharedFragmentValues::GetMutableFragmentsContainer<FConstSharedStruct>()
+inline TArray<FConstSharedStruct>& FMassArchetypeSharedFragmentValues::GetMutableFragmentsContainerInternal<FConstSharedStruct>()
 {
 	return ConstSharedFragments;
 }

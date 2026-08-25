@@ -1633,16 +1633,15 @@ void FMassArchetypeData::BindSharedFragmentRequirements(FMassExecutionContext& R
 			const int32 FragmentIndex = FragmentsMapping[i];
 
 			check(FragmentIndex != INDEX_NONE || Requirement.Requirement.IsOptional());
-			Requirement.FragmentView = FragmentIndex != INDEX_NONE ? FStructView(SharedFragmentValues.GetMutableSharedFragments()[FragmentIndex]) : FStructView();
+			Requirement.FragmentView = FragmentIndex != INDEX_NONE ? SharedFragmentValues.GetMutableSharedFragmentView(FragmentIndex) : FStructView();
 		}
 	}
 	else
 	{
 		for (FMassExecutionContext::FSharedFragmentView& Requirement : RunContext.GetMutableSharedRequirements())
 		{
-			FSharedStruct* SharedFragment = SharedFragmentValues.GetMutableSharedFragments().FindByPredicate(FStructTypeEqualOperator(Requirement.Requirement.StructType));
-			check(SharedFragment != nullptr || Requirement.Requirement.IsOptional());
-			Requirement.FragmentView = SharedFragment ? FStructView(*SharedFragment) : FStructView();
+			Requirement.FragmentView = SharedFragmentValues.FindMutableSharedFragmentView(Requirement.Requirement.StructType);
+			check(Requirement.FragmentView.IsValid() || Requirement.Requirement.IsOptional());
 		}
 	}
 }
