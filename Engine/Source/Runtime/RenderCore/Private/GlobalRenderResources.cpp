@@ -50,9 +50,8 @@ public:
 	// FResource interface.
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
-		// BGRA typed UAV is unsupported per D3D spec, use RGBA here.
 		const FRHITextureCreateDesc Desc =
-			FRHITextureCreateDesc::Create2D(GetTextureName(), 1, 1, PF_R8G8B8A8)
+			FRHITextureCreateDesc::Create2D(GetTextureName(), 1, 1, PF_B8G8R8A8)
 			.SetFlags(ETextureCreateFlags::ShaderResource)
 			.SetClassName(TEXT("FColoredTexture"))
 			.SetInitActionInitializer();
