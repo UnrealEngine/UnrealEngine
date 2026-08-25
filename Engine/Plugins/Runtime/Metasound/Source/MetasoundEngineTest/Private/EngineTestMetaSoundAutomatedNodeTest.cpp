@@ -12,6 +12,7 @@
 #include "Math/NumericLimits.h"
 #include "Misc/AutomationTest.h"
 #include "MetasoundAudioBuffer.h"
+#include "MetasoundChannelAgnosticType.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendGraphBuilder.h"
@@ -61,6 +62,10 @@ namespace Metasound::EngineTest
 		Environment.SetValue<bool>(SourceInterface::Environment::IsPreview, false);
 		Environment.SetValue<uint64>(SourceInterface::Environment::TransmitterID, 0);
 		Environment.SetValue<FString>(SourceInterface::Environment::GraphName, TEXT("ENGINE_TEST_REGISTERED_NODES"));
+
+		// A real source publishes the format it renders at. Nodes that read it treat its absence as a
+		// misconfigured graph rather than a default, so leaving it out makes them log errors here.
+		Environment.SetValue<FName>(SourceInterface::Environment::SourceFormatName, FChannelAgnosticType::GetCatDefaultCatFormat());
 
 		if (Audio::FMixerDevice* MixerDevice = GetAudioMixerDevice())
 		{
@@ -769,11 +774,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 
-	// Every registered data type auto-generates Input/Output/Literal conversion nodes. For an
-	// abstract polymorphic data type (e.g. the PolyTestBase test fixture) these nodes cannot
-	// instantiate an operator because the base type is abstract, so they can never pass the
-	// automated node sweep. Exclude them here; concrete derived types remain covered.
-	bool IsAbstractPolymorphicDataTypeNode(const Frontend::FMetaSoundClassInfo& InClassInfo)
+	// Every registered data type auto-generates Input/Output/Literal conversion nodes. Two kinds of
+	// those can never pass the sweep. On an abstract polymorphic data type (e.g. the PolyTestBase
+	// test fixture) none of them can instantiate an operator, because the base type is abstract.
+	// And polymorphic types get no literal node: direct creation of literal nodes was deprecated in
+	// 5.6 in favour of setting the value on the connected node, so the data-driven registry entries
+	// leave that factory unimplemented. Concrete derived types are otherwise covered.
+	bool ShouldSkipDataTypeNode(const Frontend::FMetaSoundClassInfo& InClassInfo)
 	{
 		using namespace Frontend;
 
@@ -789,9 +796,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// For data type conversion nodes the class name matches the data type name.
 		FDataTypeRegistryInfo DataTypeInfo;
-		if (IDataTypeRegistry::Get().GetDataTypeInfo(InClassInfo.ClassName.Name, DataTypeInfo))
+		if (IDataTypeRegistry::Get().GetDataTypeInfo(InClassInfo.ClassName.Name, DataTypeInfo) && DataTypeInfo.bIsPolymorphic)
 		{
-			return DataTypeInfo.bIsPolymorphic && DataTypeInfo.bIsAbstract;
+			return DataTypeInfo.bIsAbstract || (InClassInfo.ClassType == EMetasoundFrontendClassType::Literal);
 		}
 
 		return false;
@@ -818,10 +825,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				// Optionally skip deprecated classes.
 				continue;
 			}
-			else if (IsAbstractPolymorphicDataTypeNode(NodeClass))
+			else if (ShouldSkipDataTypeNode(NodeClass))
 			{
-				// Abstract polymorphic data types cannot create operators for their
-				// auto-generated conversion nodes.
+				// Auto-generated conversion nodes that cannot create an operator.
 				continue;
 			}
 
@@ -908,10 +914,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				// Optionally skip deprecated classes.
 				continue;
 			}
-			else if (IsAbstractPolymorphicDataTypeNode(NodeClass))
+			else if (ShouldSkipDataTypeNode(NodeClass))
 			{
-				// Abstract polymorphic data types cannot create operators for their
-				// auto-generated conversion nodes.
+				// Auto-generated conversion nodes that cannot create an operator.
 				continue;
 			}
 
