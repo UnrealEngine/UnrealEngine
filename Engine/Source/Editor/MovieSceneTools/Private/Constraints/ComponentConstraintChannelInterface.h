@@ -40,6 +40,9 @@ protected:
 	virtual void UnregisterTrack(UMovieSceneTrack* InTrack, UWorld* InWorld) override;
 	
 private:
+		/** Resolves the section without adding anything to the sequence, so that querying a handle can't author the sequence. */
+		static UMovieScene3DTransformSection* FindComponentSection(const UTransformableComponentHandle* InHandle, const TSharedPtr<ISequencer>& InSequencer, const bool bInConstraint);
+
 		static UMovieScene3DTransformSection* FindOrAddComponentSection(const UTransformableComponentHandle* InHandle, const TSharedPtr<ISequencer>& InSequencer, const bool bInConstraint);
 	
 		void RecomposeTransforms(

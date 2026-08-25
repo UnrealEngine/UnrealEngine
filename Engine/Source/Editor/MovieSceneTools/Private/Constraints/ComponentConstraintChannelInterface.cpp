@@ -26,7 +26,7 @@ UMovieSceneSection* FComponentConstraintChannelInterface::GetHandleSection(const
 
 	const UTransformableComponentHandle* ComponentHandle = static_cast<const UTransformableComponentHandle*>(InHandle);
 	static constexpr bool bConstraintSection = false;
-	return FindOrAddComponentSection(ComponentHandle, InSequencer, bConstraintSection);
+	return FindComponentSection(ComponentHandle, InSequencer, bConstraintSection);
 }
 
 UMovieSceneSection* FComponentConstraintChannelInterface::GetHandleConstraintSection(const UTransformableHandle* InHandle, const TSharedPtr<ISequencer>& InSequencer)
@@ -38,7 +38,7 @@ UMovieSceneSection* FComponentConstraintChannelInterface::GetHandleConstraintSec
 
 	const UTransformableComponentHandle* ComponentHandle = static_cast<const UTransformableComponentHandle*>(InHandle);
 	static constexpr bool bConstraintSection = true;
-	return FindOrAddComponentSection(ComponentHandle, InSequencer, bConstraintSection);
+	return FindComponentSection(ComponentHandle, InSequencer, bConstraintSection);
 }
 
 UWorld* FComponentConstraintChannelInterface::GetHandleWorld(UTransformableHandle* InHandle)
@@ -419,20 +419,30 @@ static UMovieScene3DTransformSection* CreateSection(UMovieScene* MovieScene, con
 	return TransformSection;
 }
 
-static UMovieScene3DTransformSection* FindComponentSection(const UMovieScene* MovieScene, const FGuid& Guid)
+/** @return Guid's existing transform section, or null when the track or its sections haven't been created. */
+static UMovieScene3DTransformSection* FindSection(const UMovieScene* MovieScene, const FGuid& Guid, const bool bIsConstraint)
 {
-	UMovieScene3DTransformTrack* TransformTrack = MovieScene->FindTrack<UMovieScene3DTransformTrack>(Guid);
+	const UMovieScene3DTransformTrack* TransformTrack = MovieScene->FindTrack<UMovieScene3DTransformTrack>(Guid);
 	if (!TransformTrack)
 	{
 		return nullptr;
 	}
-	
+
+	// Constraint channels live on the track's first section, whereas transform keys belong on the section being keyed.
+	if (!bIsConstraint)
+	{
+		if (UMovieScene3DTransformSection* SectionToKey = Cast<UMovieScene3DTransformSection>(TransformTrack->GetSectionToKey()))
+		{
+			return SectionToKey;
+		}
+	}
+
 	const TArray<UMovieSceneSection*>& AllSections = TransformTrack->GetAllSections();
 	if (AllSections.IsEmpty())
 	{
 		return nullptr;
 	}
-	
+
 	return Cast<UMovieScene3DTransformSection>(AllSections[0]);
 }
 
@@ -447,17 +457,38 @@ static UMovieScene3DTransformSection* ResolveSection(
 		return MovieSceneToolHelpers::GetTransformSection(InSequencer.Get(), Guid, DefaultTransform);
 	}
 	
-	if (UMovieScene3DTransformSection* Section = FindComponentSection(MovieScene, Guid))
+	return FindSection(MovieScene, Guid, bIsConstraint);
+}
+}
+
+UMovieScene3DTransformSection* FComponentConstraintChannelInterface::FindComponentSection(
+	const UTransformableComponentHandle* InHandle, const TSharedPtr<ISequencer>& InSequencer, const bool bInConstraint)
+{
+	using namespace UE::MovieSceneTools::ComponentConstraintDetail;
+
+	const UMovieSceneSequence* MovieSceneSequence = InSequencer ? InSequencer->GetFocusedMovieSceneSequence() : nullptr;
+	const UMovieScene* MovieScene = MovieSceneSequence ? MovieSceneSequence->GetMovieScene() : nullptr;
+	const bool bIsHandleValid = IsValid(InHandle) && InHandle->IsValid();
+	AActor* Actor = bIsHandleValid ? InHandle->Component->GetOwner() : nullptr;
+	if (!MovieScene || !Actor)
 	{
-		return Section;
+		return nullptr;
 	}
 
-	return nullptr;
-}
+	// Resolving must not create the handle: callers query this to inspect the sequence, where creating a binding would
+	// bring back an object binding the user has just deleted.
+	constexpr bool bCreateHandleIfMissing = false;
+	const FGuid Guid = InSequencer->GetHandleToObject(Actor, bCreateHandleIfMissing);
+	if (!Guid.IsValid())
+	{
+		return nullptr;
+	}
+
+	return FindSection(MovieScene, Guid, bInConstraint);
 }
 
 UMovieScene3DTransformSection* FComponentConstraintChannelInterface::FindOrAddComponentSection(
-	const UTransformableComponentHandle* InHandle, const TSharedPtr<ISequencer>& InSequencer, const bool bIsConstraint)
+	const UTransformableComponentHandle* InHandle, const TSharedPtr<ISequencer>& InSequencer, const bool bInConstraint)
 {
 	using namespace UE::MovieSceneTools::ComponentConstraintDetail;
 	
@@ -473,7 +504,7 @@ UMovieScene3DTransformSection* FComponentConstraintChannelInterface::FindOrAddCo
 	// First try to find the section without creating a handle in Sequencer because it can invalidate the cache...
 	const FGuid GuidWithoutCreation = InSequencer->GetHandleToObject(Actor, false);
 	UMovieScene3DTransformSection* ResolvedSection = GuidWithoutCreation.IsValid() 
-		? ResolveSection(InHandle, InSequencer, MovieScene, GuidWithoutCreation, bIsConstraint) 
+		? ResolveSection(InHandle, InSequencer, MovieScene, GuidWithoutCreation, bInConstraint) 
 		: nullptr;
 	if (ResolvedSection)
 	{
@@ -487,7 +518,7 @@ UMovieScene3DTransformSection* FComponentConstraintChannelInterface::FindOrAddCo
 		return nullptr;
 	}
 	
-	UMovieScene3DTransformSection* SectionWithHandleCreation = ResolveSection(InHandle, InSequencer, MovieScene, GuidWithCreation, bIsConstraint);
+	UMovieScene3DTransformSection* SectionWithHandleCreation = ResolveSection(InHandle, InSequencer, MovieScene, GuidWithCreation, bInConstraint);
 	if (SectionWithHandleCreation)
 	{
 		return SectionWithHandleCreation;
