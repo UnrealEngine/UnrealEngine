@@ -1,0 +1,310 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "DataProviders/AudioToolkitSamplesDataProvider.h"
+
+#include "HAL/UnrealMemory.h"
+#include "Interfaces/IAudioDataReceiver.h"
+#include "Interfaces/IAudioSampleSource.h"
+#include "Math/UnrealMathUtility.h"
+
+namespace UE::Audio::WidgetToolkit
+{
+	namespace AudioToolkitSamplesDataProviderPrivate
+	{
+		constexpr float MaxWindowMs = 10000.0f;
+	}
+
+	FAudioToolkitSamplesDataProvider::FAudioToolkitSamplesDataProvider(const TSharedRef<IAudioSampleSource>& InSource, const float InTimeWindowMs)
+		: TAudioDataRangeProviderBase<FAudioToolkitFixedSampledSequenceView>(FAudioToolkitViewRange{ -InTimeWindowMs, 0.0 }) // The domain is milliseconds relative to now: [-window, 0].
+		, Source(InSource)
+	{
+	}
+
+	FAudioToolkitSamplesDataProvider::~FAudioToolkitSamplesDataProvider()
+	{
+		Stop();
+	}
+
+	void FAudioToolkitSamplesDataProvider::Start()
+	{
+		if (!TickerHandle.IsValid())
+		{
+			TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FAudioToolkitSamplesDataProvider::Tick), 0.0f);
+		}
+	}
+
+	void FAudioToolkitSamplesDataProvider::Stop()
+	{
+		if (TickerHandle.IsValid())
+		{
+			FTSTicker::RemoveTicker(TickerHandle);
+			TickerHandle.Reset();
+		}
+
+		// Drop retained samples so a later Start() does not splice stale pre-Stop audio onto freshly captured audio.
+		ClearWindow();
+		BroadcastEmptyView();
+		ClearAllInboxes();
+	}
+
+	bool FAudioToolkitSamplesDataProvider::Tick(float InDeltaTime)
+	{
+		if (EnsureBuffersInitialized())
+		{
+			ReadLatestSampleDataFromSource();
+			GenerateAndDeliverView();
+		}
+
+		return true;
+	}
+
+	bool FAudioToolkitSamplesDataProvider::EnsureBuffersInitialized()
+	{
+		const int32 LatestNumChannels = Source->GetNumChannels();
+		const int32 LatestSampleRate  = Source->GetSampleRate();
+
+		if (bBuffersInitialized)
+		{
+			if (LatestNumChannels == NumChannels && LatestSampleRate == SampleRate)
+			{
+				return true;
+			}
+
+			// The source's format has changed at runtime - clear the window and rebuild from silence in the new format.
+			ClearWindow();
+			BroadcastEmptyView();
+
+			bBuffersInitialized = false;
+		}
+
+		NumChannels = LatestNumChannels;
+		SampleRate  = LatestSampleRate;
+
+		if (NumChannels <= 0 || SampleRate <= 0)
+		{
+			return false;
+		}
+
+		WindowSizeSamples = ComputeWindowSizeSamples(GetRequiredViewRange().Length());
+
+		// Allocate the window once at the full size.
+		// NumValidWindowSamples tracks how much of it is meaningful while it fills.
+		WindowBuffer.SetNumUninitialized(WindowSizeSamples);
+		NumValidWindowSamples = 0;
+
+		// Latch the current format into the view; a later change rebuilds the buffer through this same path.
+		CurrentFullView.NumDimensions = static_cast<uint32>(NumChannels);
+		CurrentFullView.SampleRate    = static_cast<uint32>(SampleRate);
+
+		bBuffersInitialized = true;
+
+		// Any inbox created before the format was known is unsized until now.
+		SizeAllInboxes();
+
+		return true;
+	}
+
+	void FAudioToolkitSamplesDataProvider::SizeInbox(TAudioDataChannel<FAudioToolkitFixedSampledSequenceView>& InInbox, const FAudioToolkitViewRange& InRange)
+	{
+		// Nothing to size before the format is known; SizeAllInboxes re-runs this when it arrives.
+		if (!bBuffersInitialized)
+		{
+			return;
+		}
+
+		// An empty range is the plain receiver's full-window sentinel.
+		const FAudioToolkitViewRange ResolvedRange = InRange.Length() <= 0.0 ? GetRequiredViewRange() : InRange;
+
+		// Each count is rounded once here and the inbox slices by exactly these values, so sizing and reader can never disagree.
+		const int32 WindowSamples = ComputeWindowSizeSamples(ResolvedRange.Length());
+		const int32 EndOffsetSamples = FMath::Max(0, FMath::RoundToInt32(-ResolvedRange.Max * 0.001 * SampleRate)) * NumChannels;
+
+		InInbox.SetWindow(WindowSamples, EndOffsetSamples, static_cast<uint32>(NumChannels), static_cast<uint32>(SampleRate));
+	}
+
+	void FAudioToolkitSamplesDataProvider::SizeAllInboxes()
+	{
+		ForEachLiveReceiver([this](IAudioDataReceiver<FAudioToolkitFixedSampledSequenceView>& InReceiver, const TAudioDataRangeReceiverEntry<FAudioToolkitFixedSampledSequenceView>& InEntry)
+		{
+			if (InEntry.IsDeferredReceiver())
+			{
+				SizeInbox(*InEntry.Inbox, InEntry.DeliveredRange);
+			}
+		});
+	}
+
+	void FAudioToolkitSamplesDataProvider::ApplyRequiredViewRange(const FAudioToolkitViewRange& InRequiredRange)
+	{
+		// Before the format is known there is nothing to size; EnsureBuffersInitialized will pick up the required window when it runs.
+		if (!bBuffersInitialized || SampleRate <= 0)
+		{
+			return;
+		}
+
+		const int32 NewWindowSizeSamples = ComputeWindowSizeSamples(InRequiredRange.Length());
+		if (NewWindowSizeSamples == WindowSizeSamples)
+		{
+			return;
+		}
+
+		// Drop the borrowed view here and on every receiver before the buffer address changes, then rebuild from silence.
+		ClearWindow();
+		BroadcastEmptyView();
+
+		WindowSizeSamples = NewWindowSizeSamples;
+		WindowBuffer.SetNumUninitialized(WindowSizeSamples);
+	}
+
+	int32 FAudioToolkitSamplesDataProvider::ComputeWindowSizeSamples(const double InWindowMs) const
+	{
+		const double WindowSeconds = FMath::Clamp(InWindowMs, 0.0, static_cast<double>(AudioToolkitSamplesDataProviderPrivate::MaxWindowMs)) * 0.001;
+
+		return FMath::Max(NumChannels, FMath::RoundToInt32(WindowSeconds * SampleRate) * NumChannels);
+	}
+
+	void FAudioToolkitSamplesDataProvider::ReadLatestSampleDataFromSource()
+	{
+		// Reset first so an early-out below cannot leave a stale count feeding last tick's samples to the inboxes again.
+		NumNewWindowSamples = 0;
+
+		const int32 NumPopped = Source->PopAudio(ScratchBuffer);
+
+		if (NumPopped <= 0)
+		{
+			return;
+		}
+
+		if (!ensureMsgf(NumPopped <= ScratchBuffer.Num(), TEXT("IAudioSampleSource::PopAudio returned %d samples, which is larger than the size of the filled ScratchBuffer %d."), NumPopped, ScratchBuffer.Num()))
+		{
+			return;
+		}
+
+		// The rolling window keeps channels aligned only if every pop is a whole number of interleaved frames.
+		ensureMsgf(NumPopped % NumChannels == 0, TEXT("IAudioSampleSource returned %d samples, not a multiple of %d channels; channel alignment will drift."), NumPopped, NumChannels);
+
+		// Drop any trailing partial frame so a misbehaving source cannot permanently misalign the window.
+		const int32 NumWholeFrameSamples = NumPopped - (NumPopped % NumChannels);
+
+		if (NumWholeFrameSamples <= 0)
+		{
+			return;
+		}
+
+		// If a single pop exceeds the window size, keep just its newest tail so the delivered window is the latest audio.
+		const float* ScratchData = ScratchBuffer.GetData();
+		int32 ScratchCount = NumWholeFrameSamples;
+
+		if (ScratchCount > WindowSizeSamples)
+		{
+			ScratchData  += ScratchCount - WindowSizeSamples;
+			ScratchCount  = WindowSizeSamples;
+		}
+
+		const int32 KeepCount = FMath::Min(NumValidWindowSamples, WindowSizeSamples - ScratchCount);
+		const int32 DropCount = NumValidWindowSamples - KeepCount;
+
+		if (DropCount > 0)
+		{
+			// Move last-updates newest samples to the front - these are now the older samples (WindowBuffer ordered oldest -> newest)
+			FMemory::Memmove(WindowBuffer.GetData(), WindowBuffer.GetData() + DropCount, KeepCount * sizeof(float));
+		}
+
+		// Copy the latest samples to the end of the buffer
+		FMemory::Memcpy(WindowBuffer.GetData() + KeepCount, ScratchData, ScratchCount * sizeof(float));
+
+		NumValidWindowSamples = KeepCount + ScratchCount;
+		NumNewWindowSamples = ScratchCount;
+	}
+
+	void FAudioToolkitSamplesDataProvider::GenerateAndDeliverView()
+	{
+		if (!bBuffersInitialized || NumValidWindowSamples <= 0)
+		{
+			return;
+		}
+
+		CurrentFullView.SampleData = MakeArrayView(WindowBuffer.GetData(), NumValidWindowSamples);
+
+		// Deliver each receiver its own range of the current capture. Deferred inboxes get only this tick's fresh
+		// samples and assemble their own rolling window on the receiver's thread.
+		ForEachLiveReceiver([this](IAudioDataReceiver<FAudioToolkitFixedSampledSequenceView>& InReceiver, const TAudioDataRangeReceiverEntry<FAudioToolkitFixedSampledSequenceView>& InEntry)
+		{
+			DeliverToReceiver(InReceiver, InEntry, InEntry.IsDeferredReceiver() ? MakeNewSamplesView() : MakeWindowView(InEntry.DeliveredRange));
+		});
+	}
+
+	FAudioToolkitFixedSampledSequenceView FAudioToolkitSamplesDataProvider::MakeNewSamplesView() const
+	{
+		FAudioToolkitFixedSampledSequenceView NewSamplesView;
+		NewSamplesView.NumDimensions = CurrentFullView.NumDimensions;
+		NewSamplesView.SampleRate = CurrentFullView.SampleRate;
+
+		// Clamped against the live view: a mid-delivery drain can rebuild the window, and this slice must not outlive it.
+		const int32 NumNewSamples = FMath::Min(NumNewWindowSamples, CurrentFullView.SampleData.Num());
+		if (NumNewSamples > 0)
+		{
+			NewSamplesView.SampleData = CurrentFullView.SampleData.Slice(CurrentFullView.SampleData.Num() - NumNewSamples, NumNewSamples);
+		}
+
+		return NewSamplesView;
+	}
+
+	FAudioToolkitFixedSampledSequenceView FAudioToolkitSamplesDataProvider::MakeWindowView(const FAudioToolkitViewRange& InRange) const
+	{
+		const int32 NumChannelsLocal = FMath::Max(1, static_cast<int32>(CurrentFullView.NumDimensions));
+		const int32 NumValidFrames = CurrentFullView.SampleData.Num() / NumChannelsLocal;
+
+		// An empty range is the plain receiver's full window; nothing captured yet leaves nothing to slice.
+		if (InRange.Length() <= 0.0 || NumValidFrames <= 0 || SampleRate <= 0)
+		{
+			return CurrentFullView;
+		}
+
+		// The domain is milliseconds relative to now, so the range maps to frame offsets back from the newest frame.
+		const int32 EndOffsetFrames = FMath::Max(0, FMath::RoundToInt32(-InRange.Max * 0.001 * SampleRate));
+		const int32 RequestedFrames = FMath::Max(1, FMath::RoundToInt32(InRange.Length() * 0.001 * SampleRate));
+
+		// WindowBuffer runs oldest -> newest, so offsets from now count back from the tail of the valid region.
+		const int32 EndFrame = FMath::Clamp(NumValidFrames - EndOffsetFrames, 0, NumValidFrames);
+		const int32 StartFrame = FMath::Max(0, EndFrame - RequestedFrames);
+
+		// Less captured than asked for: hand back everything there is.
+		if (StartFrame <= 0 && EndFrame >= NumValidFrames)
+		{
+			return CurrentFullView;
+		}
+
+		FAudioToolkitFixedSampledSequenceView WindowView;
+		WindowView.NumDimensions = CurrentFullView.NumDimensions;
+		WindowView.SampleRate = CurrentFullView.SampleRate;
+
+		// A range entirely older than anything captured resolves empty; deliver the format with no samples.
+		if (EndFrame > StartFrame)
+		{
+			WindowView.SampleData = CurrentFullView.SampleData.Slice(StartFrame * NumChannelsLocal, (EndFrame - StartFrame) * NumChannelsLocal);
+		}
+
+		return WindowView;
+	}
+
+	void FAudioToolkitSamplesDataProvider::ClearWindow()
+	{
+		NumValidWindowSamples = 0;
+		NumNewWindowSamples = 0;
+
+		// Drop the borrowed view so GetLatestData() reports empty after Stop() rather than the stale pre-Stop window.
+		CurrentFullView.SampleData = TArrayView<const float>();
+	}
+
+	void FAudioToolkitSamplesDataProvider::BroadcastEmptyView()
+	{
+		// Only inline receivers hold a view into WindowBuffer.
+		ForEachLiveReceiver([](IAudioDataReceiver<FAudioToolkitFixedSampledSequenceView>& InReceiver, const TAudioDataRangeReceiverEntry<FAudioToolkitFixedSampledSequenceView>& InEntry)
+		{
+			if (!InEntry.IsDeferredReceiver())
+			{
+				InReceiver.SetData(FAudioToolkitFixedSampledSequenceView());
+			}
+		});
+	}
+}
