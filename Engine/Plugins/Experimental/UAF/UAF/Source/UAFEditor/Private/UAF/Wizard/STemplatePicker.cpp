@@ -8,6 +8,7 @@
 #include "DetailsViewArgs.h"
 #include "Engine/Blueprint.h"
 #include "Misc/MessageDialog.h"
+#include "Misc/URLRequestFilter.h"
 #include "PropertyEditorModule.h"
 #include "SPrimaryButton.h"
 #include "Styling/StyleColors.h"
@@ -232,7 +233,12 @@ namespace UE::UAF::Editor
 								{
 									if (SelectedTemplate.IsValid() && !SelectedTemplate->Template->DocumentationUrl.IsEmpty())
 									{
-										FPlatformProcess::LaunchURL(*SelectedTemplate->Template->DocumentationUrl, nullptr, nullptr);
+										UE::Core::FURLRequestFilter::FRequestMap AllowedDomains;
+										AllowedDomains.Add(TEXT("https"), TArray<FString>{ "dev.epicgames.com" });
+										
+										UE::Core::FURLRequestFilter Filter(AllowedDomains);
+
+										FPlatformProcess::LaunchURLFiltered(*SelectedTemplate->Template->DocumentationUrl, nullptr, nullptr, Filter);
 									}
 									return FReply::Handled();
 								})
