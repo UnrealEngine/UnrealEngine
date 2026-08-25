@@ -26,25 +26,25 @@ namespace UE::UAF
 		FTypedSetSchema() = delete;
 
 		// Returns the named set this typed set is part of
-		[[nodiscard]] UE_API const FNamedSetSchema& GetNamedSet() const;
+		[[nodiscard]] const FNamedSetSchema& GetNamedSet() const;
 
 		// Returns the schema that owns this typed set
 		[[nodiscard]] UE_API TNonNullPtr<const UUAFAttributeSchema> GetAttributeSchema() const;
 
 		// Returns the type of attributes held in this set, O(1)
-		[[nodiscard]] UE_API UScriptStruct* GetType() const;
+		[[nodiscard]] UScriptStruct* GetType() const;
 
 		// Returns the LOD of this set, O(1)
 		[[nodiscard]] UE_API int32 GetLOD() const;
 
 		// Returns the number of attributes in this set, O(1)
-		[[nodiscard]] UE_API int32 Num() const;
+		[[nodiscard]] int32 Num() const;
 
 		// Returns the number of distinct LODs in this set, O(1)
 		[[nodiscard]] UE_API int32 NumLODs() const;
 
 		// Returns whether or not this set is empty, O(1)
-		[[nodiscard]] UE_API bool IsEmpty() const;
+		[[nodiscard]] bool IsEmpty() const;
 
 		// Returns the typed set of the same type at the specified LOD, O(1)
 		// Returns null if the LOD specified is invalid
@@ -72,23 +72,23 @@ namespace UE::UAF
 
 		// Retrieve an attribute set index using an attribute binding index, O(1)
 		// Returns an invalid index if the attribute isn't found within the set
-		[[nodiscard]] UE_API FAttributeSetIndex GetIndex(FAttributeBindingIndex BindingIndex) const;
+		[[nodiscard]] FAttributeSetIndex GetIndex(FAttributeBindingIndex BindingIndex) const;
 
 		// Retrieve an attribute binding index using an attribute set index, O(1)
 		// Returns an invalid index if the attribute set index is invalid
-		[[nodiscard]] UE_API FAttributeBindingIndex GetBindingIndex(FAttributeSetIndex AttributeIndex) const;
+		[[nodiscard]] FAttributeBindingIndex GetBindingIndex(FAttributeSetIndex AttributeIndex) const;
 
 		// Retrieves the parent attribute index of the specified attribute, O(1)
 		// Returns an invalid index if the child attribute index is invalid or the parent isn't within this set
-		[[nodiscard]] UE_API FAttributeSetIndex GetParentIndex(FAttributeSetIndex AttributeIndex) const;
+		[[nodiscard]] FAttributeSetIndex GetParentIndex(FAttributeSetIndex AttributeIndex) const;
 
 		// Retrieve the name of the specified attribute, O(1)
 		// Returns None if the attribute set index is invalid
-		[[nodiscard]] UE_API FName GetName(FAttributeSetIndex AttributeIndex) const;
+		[[nodiscard]] FName GetName(FAttributeSetIndex AttributeIndex) const;
 
 		// Retrieves the set key of the specified attribute, O(1)
 		// Returns an invalid set key if the attribute set index is invalid
-		[[nodiscard]] UE_API FAttributeSetKey GetKey(FAttributeSetIndex AttributeIndex) const;
+		[[nodiscard]] FAttributeSetKey GetKey(FAttributeSetIndex AttributeIndex) const;
 
 		// Returns whether or not the attribute set index is valid, O(1)
 		[[nodiscard]] bool IsValidIndex(FAttributeSetIndex AttributeIndex) const;
@@ -133,6 +133,90 @@ namespace UE::UAF
 
 	//////////////////////////////////////////////////////////////////////////
 	// Inline Implementation
+
+	inline const FNamedSetSchema& FTypedSetSchema::GetNamedSet() const
+	{
+		return NamedSet;
+	}
+
+	inline UScriptStruct* FTypedSetSchema::GetType() const
+	{
+		return Type;
+	}
+
+	inline int32 FTypedSetSchema::Num() const
+	{
+		return AttributeKeys.Num();
+	}
+
+	inline bool FTypedSetSchema::IsEmpty() const
+	{
+		return AttributeKeys.IsEmpty();
+	}
+
+	inline FAttributeSetIndex FTypedSetSchema::GetIndex(FAttributeBindingIndex BindingIndex) const
+	{
+		if (!BindingIndexToSetIndexMap.IsValidIndex(BindingIndex.GetInt()))
+		{
+			// Invalid attribute binding index
+			return FAttributeSetIndex();
+		}
+
+		const uint16 AttributeIndex = BindingIndexToSetIndexMap[BindingIndex.GetInt()];
+		if (AttributeIndex == uint16(INDEX_NONE) || AttributeIndex >= AttributeKeys.Num())
+		{
+			// Invalid attribute index
+			return FAttributeSetIndex();
+		}
+
+		return FAttributeSetIndex(AttributeIndex);
+	}
+
+	inline FAttributeBindingIndex FTypedSetSchema::GetBindingIndex(FAttributeSetIndex AttributeIndex) const
+	{
+		if (!IsValidIndex(AttributeIndex))
+		{
+			// Invalid attribute set index
+			return FAttributeBindingIndex();
+		}
+
+		const uint16 BindingIndex = BindingIndices[AttributeIndex.GetInt()];
+		return FAttributeBindingIndex(BindingIndex != uint16(INDEX_NONE) ? BindingIndex : INDEX_NONE);
+	}
+
+	inline FAttributeSetIndex FTypedSetSchema::GetParentIndex(FAttributeSetIndex AttributeIndex) const
+	{
+		if (!IsValidIndex(AttributeIndex))
+		{
+			// Invalid attribute set index
+			return FAttributeSetIndex();
+		}
+
+		const uint16 ParentIndex = ParentAttributeIndices[AttributeIndex.GetInt()];
+		return FAttributeSetIndex(ParentIndex != uint16(INDEX_NONE) ? ParentIndex : INDEX_NONE);
+	}
+
+	inline FName FTypedSetSchema::GetName(FAttributeSetIndex AttributeIndex) const
+	{
+		if (!IsValidIndex(AttributeIndex))
+		{
+			// Invalid attribute set index
+			return NAME_None;
+		}
+
+		return AttributeNames[AttributeIndex.GetInt()];
+	}
+
+	inline FAttributeSetKey FTypedSetSchema::GetKey(FAttributeSetIndex AttributeIndex) const
+	{
+		if (!IsValidIndex(AttributeIndex))
+		{
+			// Invalid attribute set index
+			return FAttributeSetKey();
+		}
+
+		return AttributeKeys[AttributeIndex.GetInt()];
+	}
 
 	inline bool FTypedSetSchema::IsValidIndex(FAttributeSetIndex AttributeIndex) const
 	{

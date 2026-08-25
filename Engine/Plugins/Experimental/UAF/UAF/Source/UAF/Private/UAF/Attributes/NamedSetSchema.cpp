@@ -15,29 +15,9 @@ namespace UE::UAF
 	{
 	}
 
-	TNonNullPtr<const UUAFAttributeSchema> FNamedSetSchema::GetAttributeSchema() const
-	{
-		return Owner;
-	}
-
-	FName FNamedSetSchema::GetName() const
-	{
-		return Name;
-	}
-
-	int32 FNamedSetSchema::GetLOD() const
-	{
-		return LOD;
-	}
-
 	int32 FNamedSetSchema::NumTypedSets() const
 	{
 		return Owner->AttributeTypeTable.Num();
-	}
-
-	int32 FNamedSetSchema::NumLODs() const
-	{
-		return SetNumLODs;
 	}
 
 	bool FNamedSetSchema::IsEmpty() const
@@ -57,18 +37,6 @@ namespace UE::UAF
 		}
 
 		return &TypedSets[TypeIndex * SetNumLODs];
-	}
-
-	const FNamedSetSchema* FNamedSetSchema::AtLOD(int32 InLOD) const
-	{
-		if (InLOD < 0 || InLOD >= SetNumLODs)
-		{
-			// Invalid LOD requested
-			return nullptr;
-		}
-
-		const FNamedSetSchema* FirstLOD = this - LOD;
-		return FirstLOD + InLOD;
 	}
 
 	const FPoseValueBundle& FNamedSetSchema::GetDefaultAttributeValues() const

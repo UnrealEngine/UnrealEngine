@@ -124,19 +124,9 @@ namespace UE::UAF
 		return Align(StreamBytes, StreamAlignment);
 	}
 
-	const FNamedSetSchema& FTypedSetSchema::GetNamedSet() const
-	{
-		return NamedSet;
-	}
-
 	TNonNullPtr<const UUAFAttributeSchema> FTypedSetSchema::GetAttributeSchema() const
 	{
 		return NamedSet.GetAttributeSchema();
-	}
-
-	UScriptStruct* FTypedSetSchema::GetType() const
-	{
-		return Type;
 	}
 
 	int32 FTypedSetSchema::GetLOD() const
@@ -144,19 +134,9 @@ namespace UE::UAF
 		return NamedSet.GetLOD();
 	}
 
-	int32 FTypedSetSchema::Num() const
-	{
-		return AttributeKeys.Num();
-	}
-
 	int32 FTypedSetSchema::NumLODs() const
 	{
 		return NamedSet.SetNumLODs;
-	}
-
-	bool FTypedSetSchema::IsEmpty() const
-	{
-		return AttributeKeys.IsEmpty();
 	}
 
 	const FTypedSetSchema* FTypedSetSchema::AtLOD(int32 LOD) const
@@ -251,69 +231,5 @@ namespace UE::UAF
 	{
 		// TODO: Store an array view of the attribute names directly within each typed set
 		return GetAttributeSchema()->FindBindingIndex(AttributeName, Type);
-	}
-
-	FAttributeSetIndex FTypedSetSchema::GetIndex(FAttributeBindingIndex BindingIndex) const
-	{
-		if (!BindingIndexToSetIndexMap.IsValidIndex(BindingIndex.GetInt()))
-		{
-			// Invalid attribute binding index
-			return FAttributeSetIndex();
-		}
-
-		const uint16 AttributeIndex = BindingIndexToSetIndexMap[BindingIndex.GetInt()];
-		if (AttributeIndex == uint16(INDEX_NONE) || AttributeIndex >= AttributeKeys.Num())
-		{
-			// Invalid attribute index
-			return FAttributeSetIndex();
-		}
-
-		return FAttributeSetIndex(AttributeIndex);
-	}
-
-	FAttributeBindingIndex FTypedSetSchema::GetBindingIndex(FAttributeSetIndex AttributeIndex) const
-	{
-		if (AttributeIndex.GetInt() < 0 || AttributeIndex.GetInt() >= AttributeKeys.Num())
-		{
-			// Invalid attribute set index
-			return FAttributeBindingIndex();
-		}
-
-		const uint16 BindingIndex = BindingIndices[AttributeIndex.GetInt()];
-		return FAttributeBindingIndex(BindingIndex != uint16(INDEX_NONE) ? BindingIndex : INDEX_NONE);
-	}
-
-	FAttributeSetIndex FTypedSetSchema::GetParentIndex(FAttributeSetIndex AttributeIndex) const
-	{
-		if (AttributeIndex.GetInt() < 0 || AttributeIndex.GetInt() >= AttributeKeys.Num())
-		{
-			// Invalid attribute set index
-			return FAttributeSetIndex();
-		}
-
-		const uint16 ParentIndex = ParentAttributeIndices[AttributeIndex.GetInt()];
-		return FAttributeSetIndex(ParentIndex != uint16(INDEX_NONE) ? ParentIndex : INDEX_NONE);
-	}
-
-	FName FTypedSetSchema::GetName(FAttributeSetIndex AttributeIndex) const
-	{
-		if (AttributeIndex.GetInt() < 0 || AttributeIndex.GetInt() >= AttributeKeys.Num())
-		{
-			// Invalid attribute set index
-			return NAME_None;
-		}
-
-		return AttributeNames[AttributeIndex.GetInt()];
-	}
-
-	FAttributeSetKey FTypedSetSchema::GetKey(FAttributeSetIndex AttributeIndex) const
-	{
-		if (AttributeIndex.GetInt() < 0 || AttributeIndex.GetInt() >= AttributeKeys.Num())
-		{
-			// Invalid attribute set index
-			return FAttributeSetKey();
-		}
-
-		return AttributeKeys[AttributeIndex.GetInt()];
 	}
 }
