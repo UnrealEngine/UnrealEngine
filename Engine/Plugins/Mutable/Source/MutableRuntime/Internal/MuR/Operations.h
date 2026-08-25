@@ -1632,6 +1632,10 @@ namespace UE::Mutable::Private
     	{
     		ADDRESS SkeletalMesh;
     		ADDRESS PostProcessAnimClass;
+    		PASSTHROUGH_ID PhysicsAssetId;
+    		PASSTHROUGH_ID ShadowPhysicsAssetId;
+    		float DefaultUVChannelDensity = 0.f;
+    		bool bEnablePerPolyCollision = false;
     		CONSTANT_NAME Name;
     		int32 NumLODs = 0;
     		int32 FirstLODAvailable = 0;

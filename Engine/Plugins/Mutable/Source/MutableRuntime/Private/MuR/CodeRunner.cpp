@@ -7862,6 +7862,10 @@ namespace UE::Mutable::Private
 								NewSkeletalMesh->bAllowCPUAccess = Program.ConstantBoolLists[Args.bAllowCPUAccess];
 								NewSkeletalMesh->Name = Program.ConstantNames[Args.Name];
 								NewSkeletalMesh->PostProcessAnimClass = LoadAnimClass(FCacheAddress(Args.PostProcessAnimClass, Item));
+								NewSkeletalMesh->PhysicsAsset = FindPassthrough<UPhysicsAsset>(Args.PhysicsAssetId);
+								NewSkeletalMesh->ShadowPhysicsAsset = FindPassthrough<UPhysicsAsset>(Args.ShadowPhysicsAssetId);
+								NewSkeletalMesh->bEnablePerPolyCollision = Args.bEnablePerPolyCollision;
+								NewSkeletalMesh->DefaultUVChannelDensity = Args.DefaultUVChannelDensity;
 
 								MUTABLE_CPUPROFILER_SCOPE(SKO_CONVERT_MeshMerge);
 

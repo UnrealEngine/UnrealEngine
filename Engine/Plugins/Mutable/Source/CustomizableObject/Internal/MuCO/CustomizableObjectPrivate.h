@@ -323,23 +323,6 @@ struct FMutableRefSocket
 
 
 USTRUCT()
-struct FMutableRefSkeletalMeshSettings
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	bool bEnablePerPolyCollision = false;
-
-	UPROPERTY()
-	float DefaultUVChannelDensity = 0.f;
-
-#if WITH_EDITORONLY_DATA
-	friend FArchive& operator<<(FArchive& Ar, FMutableRefSkeletalMeshSettings& Data);
-#endif
-};
-
-
-USTRUCT()
 struct FMutableRefSkeletalMeshData
 {
 	GENERATED_BODY()
@@ -364,21 +347,9 @@ struct FMutableRefSkeletalMeshData
 	UPROPERTY()
 	FBoxSphereBounds Bounds = FBoxSphereBounds(ForceInitToZero);
 
-	// Settings
-	UPROPERTY()
-	FMutableRefSkeletalMeshSettings Settings;
-
 	// Skeleton
 	UPROPERTY()
 	TObjectPtr<USkeleton> Skeleton;
-
-	// PhysicsAsset
-	UPROPERTY()
-	TObjectPtr<UPhysicsAsset> PhysicsAsset;
-
-	// Shadow PhysicsAsset
-	UPROPERTY()
-	TObjectPtr<UPhysicsAsset> ShadowPhysicsAsset;
 
 #if WITH_EDITORONLY_DATA
 	friend FArchive& operator<<(FArchive& Ar, FMutableRefSkeletalMeshData& Data);
@@ -1367,6 +1338,8 @@ enum class ECustomizableObjectVersions : int32
 	IsParameerNullNode,
 
 	PartialRelevantParameterList,
+	
+	ReferenceSkeletalMeshPhysicsAssetsMoved,
 
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion

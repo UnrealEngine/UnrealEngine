@@ -2,8 +2,9 @@
 
 #pragma once
 
-#include "MuCOE/Nodes/CustomizableObjectNodeMeshInterface.h"
-#include "MuCOE/Nodes/SCustomizableObjectNode.h"
+#include "MuCOE/Nodes/CustomizableObjectNode.h"
+
+#include "PhysicsEngine/PhysicsAsset.h"
 
 #include "CONodeSkeletalMeshObjectMake.generated.h"
 
@@ -42,7 +43,23 @@ public:
 	
 	UPROPERTY(EditAnywhere, Category = SkeletalMesh)
 	FMutableLODSettings LODSettings;
-	
+
+	/** Physics Asset assigned to the generated Skeletal Mesh. */
+	UPROPERTY(EditAnywhere, Category = SkeletalMesh)
+	TSoftObjectPtr<UPhysicsAsset> PhysicsAsset;
+
+	/** Shadow Physics Asset assigned to the generated Skeletal Mesh. */
+	UPROPERTY(EditAnywhere, Category = SkeletalMesh)
+	TSoftObjectPtr<UPhysicsAsset> ShadowPhysicsAsset;
+
+	/** Enable per poly collision on the generated Skeletal Mesh. */
+	UPROPERTY(EditAnywhere, Category = SkeletalMesh)
+	bool bEnablePerPolyCollision = false;
+
+	/** UV density assigned to all the Material Slots of the generated Skeletal Mesh. If zero, a default of 150 is used. */
+	UPROPERTY(EditAnywhere, Category = SkeletalMesh, DisplayName = "Default UV Channel Density", meta = (ClampMin = 0))
+	float DefaultUVChannelDensity = 0.f;
+
 	/** Name to use by the generated skeletal mesh object. */
 	UPROPERTY()
 	FEdGraphPinReference MeshNamePin;

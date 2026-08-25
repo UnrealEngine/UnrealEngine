@@ -289,7 +289,9 @@ struct FCustomizableObjectCustomVersion
 		AnimClassPinCategory,
 
 		SkeletalMeshObjectMakeAddPostProcessAnimBPPin,
-		
+
+		MoveSkeletalMeshSettingsToSkeletalMeshObjectMakeNode,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

@@ -7,6 +7,7 @@
 #include "PassthroughObject.h"
 #include "Operations.h"
 
+class UPhysicsAsset;
 class USkeletalMesh;
 
 
@@ -28,6 +29,10 @@ namespace UE::Mutable::Private
 
 			New->PassthroughObject = PassthroughObject;
 			New->PostProcessAnimClass = PostProcessAnimClass;
+			New->PhysicsAsset = PhysicsAsset;
+			New->ShadowPhysicsAsset = ShadowPhysicsAsset;
+			New->bEnablePerPolyCollision = bEnablePerPolyCollision;
+			New->DefaultUVChannelDensity = DefaultUVChannelDensity;
 
 			// Shallow copy, LODs and Materials are not necesarily owned by the FSkeletalMesh.
 			New->LODs = LODs;	
@@ -55,6 +60,14 @@ namespace UE::Mutable::Private
     	TPassthroughObjectPtr<USkeletalMesh> PassthroughObject;
 
 		TManagedPtr<const FAnimClass> PostProcessAnimClass;
+
+		TPassthroughObjectPtr<UPhysicsAsset> PhysicsAsset;
+
+		TPassthroughObjectPtr<UPhysicsAsset> ShadowPhysicsAsset;
+
+		bool bEnablePerPolyCollision = false;
+
+		float DefaultUVChannelDensity = 0.f;
 
 		TArray<TManagedPtr<const FLOD>> LODs;
 		

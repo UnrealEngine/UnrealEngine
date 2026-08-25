@@ -36,6 +36,10 @@ namespace UE::Mutable::Private
 			const ASTOpSkeletalMeshObjectConvert* Other = static_cast<const ASTOpSkeletalMeshObjectConvert*>(&OtherUntyped);
 			return SkeletalMesh == Other->SkeletalMesh &&
 				PostProcessAnimClass == Other->PostProcessAnimClass &&
+				PhysicsAssetId == Other->PhysicsAssetId &&
+				ShadowPhysicsAssetId == Other->ShadowPhysicsAssetId &&
+				bEnablePerPolyCollision == Other->bEnablePerPolyCollision &&
+				DefaultUVChannelDensity == Other->DefaultUVChannelDensity &&
 				Name == Other->Name &&
 				NumLODs == Other->NumLODs &&
 				FirstLODAvailable == Other->FirstLODAvailable &&
@@ -54,6 +58,10 @@ namespace UE::Mutable::Private
 		
 		Result = HashCombineFast(Result, GetTypeHash(SkeletalMesh));
 		Result = HashCombineFast(Result, GetTypeHash(PostProcessAnimClass));
+		Result = HashCombineFast(Result, GetTypeHash(PhysicsAssetId));
+		Result = HashCombineFast(Result, GetTypeHash(ShadowPhysicsAssetId));
+		Result = HashCombineFast(Result, GetTypeHash(bEnablePerPolyCollision));
+		Result = HashCombineFast(Result, GetTypeHash(DefaultUVChannelDensity));
 		Result = HashCombineFast(Result, GetTypeHash(Name));
 		Result = HashCombineFast(Result, GetTypeHash(NumLODs));
 		Result = HashCombineFast(Result, GetTypeHash(FirstLODAvailable));
@@ -72,6 +80,10 @@ namespace UE::Mutable::Private
 		
 		New->SkeletalMesh = MapChild(SkeletalMesh.child());
 		New->PostProcessAnimClass = MapChild(PostProcessAnimClass.child());
+		New->PhysicsAssetId = PhysicsAssetId;
+		New->ShadowPhysicsAssetId = ShadowPhysicsAssetId;
+		New->bEnablePerPolyCollision = bEnablePerPolyCollision;
+		New->DefaultUVChannelDensity = DefaultUVChannelDensity;
 		New->Name = Name;
 		New->NumLODs = NumLODs;
 		New->FirstLODAvailable = FirstLODAvailable;
@@ -110,6 +122,11 @@ namespace UE::Mutable::Private
 		{
 			Args.PostProcessAnimClass = PostProcessAnimClass->LinkedAddress;
 		}
+
+		Args.PhysicsAssetId = PhysicsAssetId;
+		Args.ShadowPhysicsAssetId = ShadowPhysicsAssetId;
+		Args.bEnablePerPolyCollision = bEnablePerPolyCollision;
+		Args.DefaultUVChannelDensity = DefaultUVChannelDensity;
 
 		Args.Name = Program.AddConstant(Name);
 		Args.NumLODs = NumLODs;

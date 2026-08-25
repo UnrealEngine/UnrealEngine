@@ -22,6 +22,7 @@
 #include "MuT/NodeSkeletalMeshObjectSwitch.h"
 #include "MuT/NodeSkeletalMeshObjectConditional.h"
 #include "GenerateMutableSourceMacro.h"
+#include "PhysicsEngine/PhysicsAsset.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
@@ -145,6 +146,21 @@ namespace UE::Mutable::Private
 		{
 			Result->PostProcessAnimClass = GenerateMutableSourceAnimClass(ConnectedPin, GenerationContext);
 		}
+
+		constexpr bool bDuplicatePhysicsAsset = false;
+
+		if (UPhysicsAsset* PhysicsAsset = LoadObject(Node.PhysicsAsset))
+		{
+			Result->PhysicsAssetId = GenerationContext.CompilationContext->PassthroughObjectFactory.Add(*PhysicsAsset, bDuplicatePhysicsAsset);
+		}
+
+		if (UPhysicsAsset* ShadowPhysicsAsset = LoadObject(Node.ShadowPhysicsAsset))
+		{
+			Result->ShadowPhysicsAssetId = GenerationContext.CompilationContext->PassthroughObjectFactory.Add(*ShadowPhysicsAsset, bDuplicatePhysicsAsset);
+		}
+
+		Result->bEnablePerPolyCollision = Node.bEnablePerPolyCollision;
+		Result->DefaultUVChannelDensity = Node.DefaultUVChannelDensity;
 
 		return Result;
 	}

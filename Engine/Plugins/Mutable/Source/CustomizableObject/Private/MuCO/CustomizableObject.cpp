@@ -3364,24 +3364,13 @@ FArchive& operator<<(FArchive& Ar, FMutableRefSocket& Data)
 }
 
 
-FArchive& operator<<(FArchive& Ar, FMutableRefSkeletalMeshSettings& Data)
-{
-	Ar << Data.bEnablePerPolyCollision;
-	Ar << Data.DefaultUVChannelDensity;
-
-	return Ar;
-}
-
-
 FArchive& operator<<(FArchive& Ar, FMutableRefSkeletalMeshData& Data)
 {
 	Ar << Data.Sockets;
 	Ar << Data.Bounds;
-	Ar << Data.Settings;
 	Ar << Data.SkeletalMesh;
 	Ar << Data.SkeletalMeshLODSettings;
 	Ar << Data.Skeleton;
-	Ar << Data.ShadowPhysicsAsset;
 
 	return Ar;
 }

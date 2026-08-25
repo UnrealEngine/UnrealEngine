@@ -2,9 +2,11 @@
 
 #include "MuCOE/Nodes/CONodeSkeletalMeshObjectMake.h"
 
+#include "CONodeComponentSkeletalMesh.h"
 #include "CONodeSkeletalMeshMake_V2.h"
 #include "CustomizableObjectNodeComponent.h"
 #include "CustomizableObjectNodeStaticString.h"
+#include "Engine/SkeletalMesh.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
 
@@ -126,6 +128,78 @@ void UCONodeSkeletalMeshObjectMake::BackwardsCompatibleFixup(int32 CustomizableO
 	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::SkeletalMeshObjectMakeAddPostProcessAnimBPPin)
 	{
 		PostProcessAnimBPPin = CustomCreatePin(EEdGraphPinDirection::EGPD_Input, UEdGraphSchema_CustomizableObject::PC_AnimClass, PostProcessAnimBPPinName, LOCTEXT("PostProcessAnimBP", "Post Process Anim Blueprint"));
+	}
+
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::MoveSkeletalMeshSettingsToSkeletalMeshObjectMakeNode)
+	{
+		TSet<const UEdGraphPin*> VisitedPins;
+
+		/** Find the Reference Skeletal Mesh of the Skeletal Mesh Component node the given passthrough Skeletal Mesh
+		  * output pin ends up feeding. Any node in between (switch, variation, conditional, ...) simply forwards the
+		  * Skeletal Mesh, so the search continues through all of its output pins of the same category.
+		  *
+		  * Macro instances are not traversed, so component nodes outside the macro graph are not found. */
+		TFunction<USkeletalMesh*(const UEdGraphPin&)> FindComponentReferenceSkeletalMesh = [&](const UEdGraphPin& Pin) -> USkeletalMesh*
+		{
+			for (const UEdGraphPin* LinkedPin : FollowOutputPinArray(Pin))
+			{
+				bool bAlreadyVisited = false;
+				VisitedPins.Add(LinkedPin, &bAlreadyVisited);
+				if (bAlreadyVisited)
+				{
+					continue;
+				}
+
+				const UEdGraphNode* LinkedNode = LinkedPin->GetOwningNode();
+				check(LinkedNode);
+
+				if (const UCONodeComponentSkeletalMesh* ComponentNode = Cast<UCONodeComponentSkeletalMesh>(LinkedNode))
+				{
+					if (ComponentNode->ReferenceSkeletalMesh)
+					{
+						return ComponentNode->ReferenceSkeletalMesh;
+					}
+
+					continue;
+				}
+
+				for (const UEdGraphPin* NodePin : LinkedNode->Pins)
+				{
+					if (NodePin->Direction == EGPD_Output &&
+						NodePin->PinType.PinCategory == LinkedPin->PinType.PinCategory)
+					{
+						if (USkeletalMesh* ReferenceSkeletalMesh = FindComponentReferenceSkeletalMesh(*NodePin))
+						{
+							return ReferenceSkeletalMesh;
+						}
+					}
+				}
+			}
+
+			return nullptr;
+		};
+
+		const UEdGraphPin* OutputPin = PassthroughSkeletalMeshPin.Get();
+		check(OutputPin);
+
+		if (const USkeletalMesh* ReferenceSkeletalMesh = FindComponentReferenceSkeletalMesh(*OutputPin))
+		{
+			PhysicsAsset = ReferenceSkeletalMesh->GetPhysicsAsset();
+			ShadowPhysicsAsset = ReferenceSkeletalMesh->GetShadowPhysicsAsset();
+			bEnablePerPolyCollision = ReferenceSkeletalMesh->GetEnablePerPolyCollision();
+
+			DefaultUVChannelDensity = 0.f;
+			for (const FSkeletalMaterial& Material : ReferenceSkeletalMesh->GetMaterials())
+			{
+				if (Material.UVChannelData.bInitialized)
+				{
+					for (int32 UVIndex = 0; UVIndex < TEXSTREAM_MAX_NUM_UVCHANNELS; ++UVIndex)
+					{
+						DefaultUVChannelDensity = FMath::Max(DefaultUVChannelDensity, Material.UVChannelData.LocalUVDensities[UVIndex]);
+					}
+				}
+			}
+		}
 	}
 }
 

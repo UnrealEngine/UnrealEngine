@@ -4,6 +4,7 @@
 
 #include "NodeSkeletalMeshObject.h"
 
+#include "MuR/PassthroughObject.h"
 #include "MuR/Ptr.h"
 #include "MuT/NodeAnimClass.h"
 #include "MuT/NodeSkeletalMesh.h"
@@ -22,6 +23,12 @@ namespace UE::Mutable::Private
 		Ptr<NodeSkeletalMesh> SkeletalMesh;
 
 		Ptr<NodeAnimClass> PostProcessAnimClass;
+
+		PASSTHROUGH_ID PhysicsAssetId = PASSTHROUGH_ID_INVALID;
+		PASSTHROUGH_ID ShadowPhysicsAssetId = PASSTHROUGH_ID_INVALID;
+
+		bool bEnablePerPolyCollision = false;
+		float DefaultUVChannelDensity = 0.f;
 
 		FName Name;
 		int32 NumLODs = 0;

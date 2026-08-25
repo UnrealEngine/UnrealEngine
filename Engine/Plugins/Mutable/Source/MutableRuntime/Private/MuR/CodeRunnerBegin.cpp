@@ -1031,6 +1031,9 @@ namespace UE::Mutable::Private
 					PushOp(FScheduledOpInline(Args.SkeletalMesh, Item));
 					PushOp(FScheduledOpInline(Args.PostProcessAnimClass, Item));
 
+					PassthroughObjectLoader->Add<UPhysicsAsset>(Args.PhysicsAssetId);
+					PassthroughObjectLoader->Add<UPhysicsAsset>(Args.ShadowPhysicsAssetId);
+
 					StoreNone(Item);
 					break;
 				}

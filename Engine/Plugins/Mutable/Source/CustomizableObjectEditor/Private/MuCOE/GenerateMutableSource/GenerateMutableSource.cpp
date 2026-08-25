@@ -1334,38 +1334,11 @@ void PopulateReferenceSkeletalMeshesData(FMutableGraphGenerationContext& Generat
 		// TODO: Generate Bounds?
 		// Gather Bounds
 		Data.Bounds = RefSkeletalMesh->GetBounds();
-		
-		// Additional Settings
-		Data.Settings.bEnablePerPolyCollision = RefSkeletalMesh->GetEnablePerPolyCollision();
-
-		const TArray<FSkeletalMaterial>& Materials = RefSkeletalMesh->GetMaterials();
-		for (const FSkeletalMaterial& Material : Materials)
-		{
-			if (Material.UVChannelData.bInitialized)
-			{
-				for (int32 UVIndex = 0; UVIndex < TEXSTREAM_MAX_NUM_UVCHANNELS; ++UVIndex)
-				{
-					Data.Settings.DefaultUVChannelDensity = FMath::Max(Data.Settings.DefaultUVChannelDensity, Material.UVChannelData.LocalUVDensities[UVIndex]);
-				}
-			}
-		}
 
 		// Skeleton
 		if(USkeleton* Skeleton = RefSkeletalMesh->GetSkeleton())
 		{
 			Data.Skeleton = Skeleton;
-		}
-		
-		// Physics Asset
-		if (UPhysicsAsset* PhysicsAsset = RefSkeletalMesh->GetPhysicsAsset())
-		{
-			Data.PhysicsAsset = PhysicsAsset;
-		}
-
-		// Shadow Physics Asset
-		if (UPhysicsAsset* PhysicsAsset = RefSkeletalMesh->GetShadowPhysicsAsset())
-		{
-			Data.ShadowPhysicsAsset = PhysicsAsset;
 		}
 	}
 }

@@ -21,6 +21,12 @@ namespace UE::Mutable::Private
 
 		ASTChild PostProcessAnimClass;
 
+		PASSTHROUGH_ID PhysicsAssetId = PASSTHROUGH_ID_INVALID;
+		PASSTHROUGH_ID ShadowPhysicsAssetId = PASSTHROUGH_ID_INVALID;
+
+		bool bEnablePerPolyCollision = false;
+		float DefaultUVChannelDensity = 0.f;
+
 		FName Name;
 		uint8 NumLODs = 0;
 		uint8 FirstLODAvailable = 0;

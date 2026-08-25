@@ -1658,7 +1658,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		{
 			constexpr bool bDisallowCollisionBetweenAssets = true;
 			UPhysicsAsset* PhysicsAssetResult = GetOrBuildMainPhysicsAsset(
-				Context, RefSkeletalMeshData.PhysicsAsset, MutablePhysics.Get(), bDisallowCollisionBetweenAssets, ComponentIndex);
+				Context, Component->SkeletalMesh->PhysicsAsset.Get(), MutablePhysics.Get(), bDisallowCollisionBetweenAssets, ComponentIndex);
 
 			SkeletalMesh->SetPhysicsAsset(PhysicsAssetResult);
 
@@ -2701,8 +2701,8 @@ void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USke
 		nullptr;
 	SkeletalMesh->SetPostProcessAnimBlueprint(PostProcessAnimBP);
 
-	SkeletalMesh->SetShadowPhysicsAsset(RefSkeletalMeshData.ShadowPhysicsAsset.Get());
-	
+	SkeletalMesh->SetShadowPhysicsAsset(Component->SkeletalMesh->ShadowPhysicsAsset.Get());
+
 	const bool bEnableRayTracingFix = EnableRayTracingFix == 2 || (EnableRayTracingFix == 1 && !SkeletalMesh->NeverStream);
 	if (bEnableRayTracingFix)
 	{
@@ -2712,8 +2712,8 @@ void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USke
 	SkeletalMesh->SetHasVertexColors(false);
 
 	// Set the default Physics Assets
-	SkeletalMesh->SetPhysicsAsset(RefSkeletalMeshData.PhysicsAsset.Get());
-	SkeletalMesh->SetEnablePerPolyCollision(RefSkeletalMeshData.Settings.bEnablePerPolyCollision);
+	SkeletalMesh->SetPhysicsAsset(Component->SkeletalMesh->PhysicsAsset.Get());
+	SkeletalMesh->SetEnablePerPolyCollision(Component->SkeletalMesh->bEnablePerPolyCollision);
 	
 	// Asset User Data
 	{
@@ -4195,12 +4195,6 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 			}
 
 			// Pass-through components will not have a reference mesh.
-			const FMutableRefSkeletalMeshData* RefSkeletalMeshData = nullptr;
-			if (ModelResources.ReferenceSkeletalMeshesData.IsValidIndex(Component->Id))
-			{
-				RefSkeletalMeshData = &ModelResources.ReferenceSkeletalMeshesData[Component->Id];
-			}
-
 			for (int32 SurfaceIndex = 0; SurfaceIndex < LOD->SurfaceCount; ++SurfaceIndex)
 			{
 				const TSharedRef<const FInstanceUpdateData::FSurface>& Surface = Context->InstanceUpdateData.Surfaces[LOD->FirstSurface + SurfaceIndex];
@@ -4231,9 +4225,9 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 				MaterialSlot.ImportedMaterialSlotName = FName(FString::Printf(TEXT("%s%i"), *MaterialSlot.MaterialSlotName.ToString(), MaterialSlotIndex));
 #endif
 
-				if (RefSkeletalMeshData)
+				if (bIsTransientMesh)
 				{
-					SetMeshUVChannelDensity(MaterialSlot.UVChannelData, RefSkeletalMeshData->Settings.DefaultUVChannelDensity);
+					SetMeshUVChannelDensity(MaterialSlot.UVChannelData, Component->SkeletalMesh->DefaultUVChannelDensity);
 				}
 
 				if (!bUseOverrideMaterialsOnly)

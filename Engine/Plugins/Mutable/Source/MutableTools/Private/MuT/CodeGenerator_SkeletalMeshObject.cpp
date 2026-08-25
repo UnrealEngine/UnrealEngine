@@ -145,6 +145,11 @@ namespace UE::Mutable::Private
     		Op->PostProcessAnimClass = AnimClassResult.AnimClassOp;
     	}
 
+    	Op->PhysicsAssetId = Node->PhysicsAssetId;
+    	Op->ShadowPhysicsAssetId = Node->ShadowPhysicsAssetId;
+    	Op->bEnablePerPolyCollision = Node->bEnablePerPolyCollision;
+    	Op->DefaultUVChannelDensity = Node->DefaultUVChannelDensity;
+
     	Op->Name = Node->Name;
     	Op->NumLODs = Node->NumLODs;
     	Op->FirstLODAvailable = Node->FirstLODAvailable;
