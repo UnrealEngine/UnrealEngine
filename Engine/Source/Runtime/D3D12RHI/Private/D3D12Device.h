@@ -19,7 +19,6 @@ D3D12Device.h: D3D12 Device Interfaces
 
 #include "Containers/LruCache.h"
 #include "Containers/SpscQueue.h"
-#include "Containers/MpscQueue.h"
 
 class FD3D12Device;
 class FD3D12DynamicRHI;
@@ -97,7 +96,8 @@ public:
 	// A single D3D fence to manage completion of work on this queue
 	FD3D12Fence Fence;
 
-	TMpscQueue<FD3D12Payload*> PendingSubmission;
+	// PendingSubmission is produced and consumed by a single thread at a time (normally RHISubmissionThread)
+	TSpscQueue<FD3D12Payload*> PendingSubmission;
 	TSpscQueue<FD3D12Payload*> PendingInterrupt;
 
 	FD3D12Payload*          PayloadToSubmit  = nullptr;
