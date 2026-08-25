@@ -321,7 +321,7 @@ FOnDemandIoStore::~FOnDemandIoStore()
 
 FIoStatus FOnDemandIoStore::Initialize()
 {
-	LLM_SCOPE_BYNAME("FileSystem/OnDemandIoStore");
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
 
 #if !UE_BUILD_SHIPPING
 	// forward I/O lifecycle to the dev extension (non-shipping only)
@@ -586,8 +586,6 @@ FIoStatus FOnDemandIoStore::InitializePostHotfix()
 
 FOnDemandRegisterHostGroupResult FOnDemandIoStore::RegisterHostGroup(FOnDemandRegisterHostGroupArgs&& Args)
 {
-	LLM_SCOPE_BYNAME("FileSystem/OnDemandIoStore");
-
 	using namespace UE::Core;
 
 	auto SanitizeHostNames = [bUseSecureHttp = Args.bUseSecureHttp](TArrayView<FString> HostNames) -> TArray<FAnsiString>
@@ -665,7 +663,7 @@ FOnDemandInstallRequest FOnDemandIoStore::Install(
 	FOnDemandInstallCompleted&& OnCompleted,
 	FOnDemandInstallProgressed&& OnProgress)
 {
-	LLM_SCOPE_BYNAME("FileSystem/OnDemandIoStore");
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
 
 	// Installer is null before OnPostFork on forking servers, or if the cache failed init
 	if (!Installer.IsValid())
@@ -686,7 +684,7 @@ FOnDemandInstallRequest FOnDemandIoStore::Install(
 
 void FOnDemandIoStore::Purge(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted)
 {
-	LLM_SCOPE_BYNAME("FileSystem/OnDemandIoStore");
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
 	if (!Installer.IsValid())
 	{
 		UE_LOGF(LogIoStoreOnDemand, Warning, "FOnDemandIoStore::Purge called before Installer was initialized; ignoring.");
@@ -703,7 +701,7 @@ void FOnDemandIoStore::Purge(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&
 
 void FOnDemandIoStore::Defrag(FOnDemandDefragArgs&& Args, FOnDemandDefragCompleted&& OnCompleted)
 {
-	LLM_SCOPE_BYNAME("FileSystem/OnDemandIoStore");
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
 	if (!Installer.IsValid())
 	{
 		UE_LOGF(LogIoStoreOnDemand, Warning, "FOnDemandIoStore::Defrag called before Installer was initialized; ignoring.");
@@ -720,7 +718,7 @@ void FOnDemandIoStore::Defrag(FOnDemandDefragArgs&& Args, FOnDemandDefragComplet
 
 void FOnDemandIoStore::Verify(FOnDemandVerifyCacheCompleted&& OnCompleted)
 {
-	LLM_SCOPE_BYNAME("FileSystem/OnDemandIoStore");
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
 	if (!Installer.IsValid())
 	{
 		UE_LOGF(LogIoStoreOnDemand, Warning, "FOnDemandIoStore::Verify called before Installer was initialized; ignoring.");
@@ -737,7 +735,7 @@ void FOnDemandIoStore::Verify(FOnDemandVerifyCacheCompleted&& OnCompleted)
 
 FIoStatus FOnDemandIoStore::Unmount(FStringView MountId)
 {
-	LLM_SCOPE_BYNAME("FileSystem/OnDemandIoStore");
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
 	UE_LOGF(LogIoStoreOnDemand, Log, "Unmounting '%ls'", *WriteToString<256>(MountId));
 
 	bool bPendingMount = false;
@@ -1206,7 +1204,7 @@ void FOnDemandIoStore::TryEnterTickLoop()
 
 void FOnDemandIoStore::TickLoop()
 {
-	LLM_SCOPE_BYNAME("FileSystem/OnDemandIoStore");
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
 	ON_SCOPE_EXIT { UE_LOGF(LogIoStoreOnDemand, Verbose, "Exiting I/O store tick loop"); };
 
 	UE_LOGF(LogIoStoreOnDemand, Verbose, "Entering I/O store tick loop");
@@ -1527,7 +1525,7 @@ FIoStatus FOnDemandIoStore::CreateContainersFromToc(
 	check(!MountArgs.FilePath.IsEmpty());
 
 	const static FName AssetClassName("OnDemandIoStore");
-	LLM_SCOPE_BYNAME("FileSystem/OnDemandIoStore");
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
 	LLM_TAGSET_SCOPE(FName(MountArgs.MountId), ELLMTagSet::Assets);
 	LLM_TAGSET_SCOPE(AssetClassName, ELLMTagSet::AssetClasses);
 	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName(MountArgs.MountId), AssetClassName, FName(MountArgs.FilePath));
@@ -1683,7 +1681,7 @@ TArray<FSharedOnDemandContainer> FOnDemandIoStore::GetMountedContainers(EOnDeman
 
 void FOnDemandIoStore::FlushLastAccess(FOnDemandFlushLastAccessArgs&& Args, FOnDemandFlushLastAccessCompleted&& OnCompleted)
 {
-	LLM_SCOPE_BYNAME("FileSystem/OnDemandIoStore");
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
 	if (!Installer.IsValid())
 	{
 		UE_LOGF(LogIoStoreOnDemand, Warning, "FOnDemandIoStore::FlushLastAccess called before Installer was initialized; ignoring.");
@@ -1844,7 +1842,7 @@ FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
 
 void FOnDemandIoStore::ReleaseContent(FOnDemandInternalContentHandle& ContentHandle)
 {
-	LLM_SCOPE_BYNAME("FileSystem/OnDemandIoStore");
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
 	UE_LOGF(LogIoStoreOnDemand, Verbose, "Releasing content handle, %ls", *LexToString(ContentHandle));
 
 #if !UE_BUILD_SHIPPING

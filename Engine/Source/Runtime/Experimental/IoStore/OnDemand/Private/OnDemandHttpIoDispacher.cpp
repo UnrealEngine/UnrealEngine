@@ -9,7 +9,6 @@
 #include "CVarUtilities.h"
 #include "DownlinkBandwidthManager.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
-#include "HAL/LowLevelMemTracker.h"
 #include "HAL/Platform.h"
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
@@ -1798,8 +1797,6 @@ FHttpDispatcher::FHttpDispatcher(TUniquePtr<IIasCache>&& InCache)
 	{
 		OnJournalMagicChangedHandle = CVar_IasHttpCacheJournalMagic->OnChangedDelegate().AddLambda([this](IConsoleVariable* Cvar)
 			{
-				LLM_SCOPE_BYNAME("FileSystem/OnDemandIoStore");
-
 				Cache->UpdateMagicValue(GIasHttpCacheJournalMagic);
 			});
 	}
@@ -1883,8 +1880,6 @@ bool FHttpDispatcher::Init()
 {
 	OnRecreateHttpClientHandle = OnRecreateHttpClient.AddLambda([this]()
 		{
-			LLM_SCOPE_BYNAME("FileSystem/OnDemandIoStore");
-
 			bRecreateHttpClient = true;
 			WakeUp->Trigger();
 		});
@@ -1915,8 +1910,6 @@ void FHttpDispatcher::SubscribeToBandwidthManager()
 	CVar_DLBWBandwidthOverride->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda(
 		[this](IConsoleVariable* ConsoleVariable)
 		{
-			LLM_SCOPE_BYNAME("FileSystem/OnDemandIoStore");
-
 			FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
 
 			int32 NewMin;
@@ -1932,8 +1925,6 @@ void FHttpDispatcher::SubscribeToBandwidthManager()
 	BandwidthManagerServiceHandle = DBManager.RegisterMonitoredService(TEXT("HttpDispatcher"), BandwidthConfig, bStartActive,
 		[&bSubscriptionLogSpamControl, &DBManager, KilobitToKibibyte](int32 AllottedBandwidthKbps)
 		{
-			LLM_SCOPE_BYNAME("FileSystem/OnDemandIoStore");
-
 			const int32 RateLimitKiBPerSecond = static_cast<int32>((float)AllottedBandwidthKbps * KilobitToKibibyte);
 			// Use the minimum value in KiB so that 1 KiB minimum is respected rather than 1 Kilobit being rounded down to 0 Kibibytes
 			int32 RateCorrectedAgainstMinimum = FMath::Max(GIaxMinimumBandwidthInKiBPerSecond, RateLimitKiBPerSecond);
@@ -1996,8 +1987,6 @@ void FHttpDispatcher::SubscribeToBandwidthManager()
 
 uint32 FHttpDispatcher::Run()
 {
-	LLM_SCOPE_BYNAME("FileSystem/OnDemandIoStore");
-
 	check(HttpClient.IsValid());
 
 	PerformInitialConnectionCheck();

@@ -20,6 +20,8 @@
 #include "OnDemandHttpIoDispatcher.h"
 #include "Templates/Requires.h"
 
+LLM_DEFINE_TAG(Ias);
+
 #if IAS_WITH_STATISTICS
 
 #define UE_ENABLE_ANALYTICS_RECORDING 0

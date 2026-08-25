@@ -9,7 +9,7 @@
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "HAL/FileManager.h"
-#include "HAL/LowLevelMemTracker.h"
+#include "HAL/LowLevelMemTracker.h" 
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/Runnable.h"
@@ -1960,7 +1960,7 @@ void FServiceThread::StartThread()
 ////////////////////////////////////////////////////////////////////////////////
 uint32 FServiceThread::Run()
 {
-	LLM_SCOPE_BYNAME("FileSystem/OnDemandIoStore");
+	LLM_SCOPE_BYTAG(Ias);
 
 	int64 CycleFreq	= int64(1.0 / FPlatformTime::GetSecondsPerCycle64());
 
@@ -2362,6 +2362,8 @@ bool FJournaledCache::Initialize(const TCHAR* RootDir, const FIasCacheConfig& Co
 ////////////////////////////////////////////////////////////////////////////////
 void FJournaledCache::Abandon()
 {
+	LLM_SCOPE_BYTAG(Ias);
+
 	Cache->Drop();
 	delete this;
 }
@@ -2488,6 +2490,8 @@ uint64 FJournaledCache::ReduceKey(const FIoHash& Key)
 ////////////////////////////////////////////////////////////////////////////////
 TUniquePtr<IIasCache> MakeIasCache(const TCHAR* RootPath, const FIasCacheConfig& Config, IDiskCacheGovernor& Governor)
 {
+	LLM_SCOPE_BYTAG(Ias);
+
 	FJournaledCache* Cache = new FJournaledCache(Governor);
 	if (Cache->Initialize(RootPath, Config))
 	{

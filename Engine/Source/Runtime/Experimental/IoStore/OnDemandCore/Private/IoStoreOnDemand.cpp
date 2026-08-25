@@ -6,7 +6,6 @@
 #include "Features/IModularFeatures.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
-#include "HAL/LowLevelMemTracker.h"
 #include "IO/IoStatus.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
@@ -246,8 +245,6 @@ static void PrintCacheUsage(const TArray<FString>& InArgs)
 ////////////////////////////////////////////////////////////////////////////////
 static void MountUrl(const TArray<FString>& Args)
 {
-	LLM_SCOPE_BYNAME("FileSystem/OnDemandIoStore");
-
 	UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore();
 	if (IoStore == nullptr)
 	{
@@ -290,8 +287,6 @@ static void MountUrl(const TArray<FString>& Args)
 ////////////////////////////////////////////////////////////////////////////////
 static void MountFile(const TArray<FString>& Args)
 {
-	LLM_SCOPE_BYNAME("FileSystem/OnDemandIoStore");
-
 	UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore();
 	if (IoStore == nullptr)
 	{
@@ -551,8 +546,6 @@ IMPLEMENT_MODULE(UE::IoStore::FIoStoreOnDemandCoreModule, IoStoreOnDemandCore);
 ////////////////////////////////////////////////////////////////////////////////
 void FIoStoreOnDemandCoreModule::HandleModularFeatureRegistered(const FName& Type, IModularFeature* ModularFeature)
 {
-	LLM_SCOPE_BYNAME("FileSystem/OnDemandIoStore");
-
 	if (Type != IOnDemandIoStoreFactory::FeatureName || GOnDemandIoStore != nullptr)
 	{
 		return;
@@ -600,8 +593,6 @@ void FIoStoreOnDemandCoreModule::HandleModularFeatureRegistered(const FName& Typ
 
 void FIoStoreOnDemandCoreModule::StartupModule()
 {
-	LLM_SCOPE_BYNAME("FileSystem/OnDemandIoStore");
-
 	IModularFeatures& Features = IModularFeatures::Get();
 	if (Features.GetModularFeatureImplementationCount(IOnDemandIoStoreFactory::FeatureName) > 0)
 	{

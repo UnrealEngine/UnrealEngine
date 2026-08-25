@@ -11,7 +11,6 @@
 #include "Containers/RingBuffer.h"
 #include "Containers/MpscQueue.h"
 #include "Experimental/UnifiedError/CoreErrorTypes.h"
-#include "HAL/LowLevelMemTracker.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/Runnable.h"
@@ -602,8 +601,6 @@ private:
 
 	virtual uint32 Run() override
 	{
-		LLM_SCOPE_BYNAME("FileSystem/OnDemandIoStore");
-
 		while (!bStop.load(std::memory_order_relaxed))
 		{
 			UpdateThreadPriorityIfNeeded();
@@ -1975,7 +1972,7 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 		}
 
 		{
-			LLM_SCOPE_BYNAME("FileSystem/OnDemandIoStore/ContentHandles");
+			LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore/ContentHandles"));
 			FSharedOnDemandResolvedChunkEntries& HandleResolvedChunks = InstallRequest.Args.ContentHandle.Handle->ResolvedChunkEntries;
 			if (HandleResolvedChunks.IsValid() == false)
 			{
