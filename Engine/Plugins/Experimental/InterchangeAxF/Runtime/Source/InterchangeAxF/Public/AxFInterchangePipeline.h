@@ -99,7 +99,7 @@ private:
 	TObjectPtr<USpecularProfile> SpecularProfile;
 
 	// Generic texture pipeline to be used to create the necessary texture assets the materials use
-	UPROPERTY()
+	UPROPERTY(Instanced)
 	TObjectPtr<UInterchangeGenericTexturePipeline> TexturePipeline;
 };
 
