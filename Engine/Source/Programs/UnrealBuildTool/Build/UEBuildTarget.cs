@@ -7105,15 +7105,6 @@ namespace UnrealBuildTool
 				GlobalCompileEnvironment.Definitions.Add("USE_UTF8_TCHARS=0");
 			}
 
-			if (Rules.bUseEstimatedUtcNow)
-			{
-				GlobalCompileEnvironment.Definitions.Add("USE_ESTIMATED_UTCNOW=1");
-			}
-			else
-			{
-				GlobalCompileEnvironment.Definitions.Add("USE_ESTIMATED_UTCNOW=0");
-			}
-
 			if (Rules.bUseExecCommandsInShipping)
 			{
 				GlobalCompileEnvironment.Definitions.Add("UE_ALLOW_EXEC_COMMANDS_IN_SHIPPING=1");
