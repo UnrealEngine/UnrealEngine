@@ -1,4 +1,5 @@
 {
+	"icon": "ushell.ico",
 	"runCommand": {
 		"workspaceTool": true,
 		"name": "$(DisplayName)",
