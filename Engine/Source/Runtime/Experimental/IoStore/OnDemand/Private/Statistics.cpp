@@ -9,7 +9,6 @@
 #include "Containers/StringView.h"
 #include "Experimental/UnifiedError/CoreErrorTypes.h"
 #include "HAL/IConsoleManager.h"
-#include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformTime.h"
 #include "IO/IoStatus.h"
 #include "IO/IoStoreOnDemand.h"
@@ -1892,27 +1891,6 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines, const FIaxStatLi
 			}
 		}
 	}
-
-	// OnDemand LLM usage (only shown when LLM tracking is active)
-#if ENABLE_LOW_LEVEL_MEM_TRACKER
-	if (FLowLevelMemTracker::IsEnabled())
-	{
-		FLowLevelMemTracker& Tracker = FLowLevelMemTracker::Get();
-		const int64 MainBytes = Tracker.GetTagAmountForTracker(
-			ELLMTracker::Default, FName(TEXT("FileSystem/OnDemandIoStore")), ELLMTagSet::None, UE::LLM::ESizeParams::ReportCurrent);
-		const int64 ContentHandlesBytes = Tracker.GetTagAmountForTracker(
-			ELLMTracker::Default, FName(TEXT("FileSystem/OnDemandIoStore/ContentHandles")), ELLMTagSet::None, UE::LLM::ESizeParams::ReportCurrent);
-
-		// Format to a fixed number of decimal places first, then pad that string into a fixed column
-		// width, so the line doesn't jitter as the value grows or shrinks.
-		const FString TotalText = FString::Printf(TEXT("%.2f"), (double)(MainBytes + ContentHandlesBytes) / (1024.0 * 1024.0));
-
-		TStringBuilder<64> Builder;
-		Builder.Appendf(TEXT("LLM: %8ls MiB"), *TotalText);
-
-		AddInfo(FString(Builder.ToView()));
-	}
-#endif // ENABLE_LOW_LEVEL_MEM_TRACKER
 
 	return true;
 #else
