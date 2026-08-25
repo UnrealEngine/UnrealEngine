@@ -585,6 +585,27 @@ class FLogSuppressionImplementation: public FLogSuppressionInterface, private FS
 		bInitialized = true;
 	}
 
+	virtual const FLogCategoryBase* FindCategory(const FName& Name) const
+	{
+		if (const FLogCategoryBase* Category = ReverseAssociations.FindRef(Name))
+		{
+			return Category;
+		}
+
+		if (!bInitialized)
+		{
+			for (const FLogCategoryBase* Category : PendingAssociations)
+			{
+				if (Category->GetCategoryName() == Name)
+				{
+					return Category;
+				}
+			}
+		}
+
+		return nullptr;
+	}
+
 	/** Console commands, see embeded usage statement **/
 	virtual bool Exec_Runtime( UWorld* Inworld, const TCHAR* Cmd, FOutputDevice& Ar )
 	{
