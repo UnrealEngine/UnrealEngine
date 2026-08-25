@@ -131,7 +131,8 @@ void(ISubqueryContext&, const RowHandle*, [const]Column*...)
 ```
 
 The leading `ISubqueryContext&` and `RowHandle` are both optional. The callback's column set
-must be a subset of what the subquery declared.
+must be a subset of what the subquery declared. Columns are matched by type, not by position,
+so they may appear in any order and need not start from the query's first selected column.
 
 ### ISubqueryContext is narrower
 

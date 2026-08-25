@@ -64,6 +64,17 @@ struct FTestColumnInt final : public FEditorDataStorageColumn
 	int TestInt = 0;
 };
 
+// Deliberately identical in layout to FTestColumnInt so tests can detect a column binding
+// fetching the wrong column as a deterministic wrong value rather than reading garbage.
+USTRUCT(meta = (DisplayName = "ColumnInt2"))
+struct FTestColumnInt2 final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 TestInt = 0;
+};
+
 USTRUCT(meta = (DisplayName = "ColumnString"))
 struct FTestColumnString final : public FEditorDataStorageColumn
 {

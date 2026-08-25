@@ -431,17 +431,36 @@ namespace UE::Editor::DataStorage::Queries
 
 			FFunctionColumnInfo(const FQueryDescription& Description, SourceContext& Context)
 			{
+				char* ColumnAddresses[sizeof...(ColumnTypes)];
 				if constexpr (ValidateColumns)
 				{
 					if (!(CheckValidity<BaseColumnType<ColumnTypes>>(Description) && ...))
 					{
 						return;
 					}
-				}
 
-				char* ColumnAddresses[sizeof...(ColumnTypes)];
-				Context.GetColumnsUnguarded(sizeof...(ColumnTypes), ColumnAddresses, 
-					Description.SelectionTypes.GetData(), Description.SelectionAccessTypes.GetData());
+					// Late-bound callbacks are authored separately from the query, so their parameter order is
+					// unrelated to the order the query selected its columns in. The column types are known from
+					// the callback's signature, so fetch by type instead of assuming the parameters line up with
+					// the front of the selection.
+					const TWeakObjectPtr<const UScriptStruct> RequestedTypes[sizeof...(ColumnTypes)] =
+					{
+						GetColumnType<ColumnTypes>()...
+					};
+					static constexpr EQueryAccessType RequestedAccessTypes[sizeof...(ColumnTypes)] =
+					{
+						(std::is_const_v<BaseColumnType<ColumnTypes>>
+							? EQueryAccessType::ReadOnly
+							: EQueryAccessType::ReadWrite)...
+					};
+					Context.GetColumnsUnguarded(sizeof...(ColumnTypes), ColumnAddresses,
+						RequestedTypes, RequestedAccessTypes);
+				}
+				else
+				{
+					Context.GetColumnsUnguarded(sizeof...(ColumnTypes), ColumnAddresses,
+						Description.SelectionTypes.GetData(), Description.SelectionAccessTypes.GetData());
+				}
 				std::apply([ColumnAddresses](auto&&... Column)
 					{
 						int Index = 0;
