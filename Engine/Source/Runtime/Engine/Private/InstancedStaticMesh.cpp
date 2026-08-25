@@ -121,7 +121,10 @@ static TAutoConsoleVariable<int32> CVarCullAllInVertexShader(
 static TAutoConsoleVariable<int32> CVarRayTracingRenderInstances(
 	TEXT("r.RayTracing.Geometry.InstancedStaticMeshes"),
 	1,
-	TEXT("Include static mesh instances in ray tracing effects (default = 1 (Instances enabled in ray tracing))"));
+	TEXT("Defines if instanced static meshes are added to the ray tracing scene.\n")
+	TEXT(" 0: raytracing cached MDCs for ISMs are not created.\n")
+	TEXT(" 1: raytracing cached MDCs for ISMs are created and instances are added to the RayTracing scene (default).\n")
+	TEXT(" 2: ISMs are runtime culled from the RayTracing scene, but keeps the cached state for fast toggling."));
 
 static TAutoConsoleVariable<int32> CVarRayTracingInstancedStaticMeshesMinLOD(
 	TEXT("r.RayTracing.Geometry.InstancedStaticMeshes.MinLOD"),

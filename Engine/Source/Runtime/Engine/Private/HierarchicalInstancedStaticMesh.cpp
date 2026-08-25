@@ -150,7 +150,7 @@ static TAutoConsoleVariable<int32> CVarRayTracingHISM(
 	TEXT("Defines if HierarchicalInstancedStaticMesh are added to the ray tracing scene.\n")
 	TEXT(" 0: raytracing cached MDCs for HISMs are not created.\n")
 	TEXT(" 1: raytracing cached MDCs for HISMs are created and instances are added to the RayTracing scene (default).\n")
-	TEXT(" 2: HISMss are runtime culled from the RayTracing scene, but keeps the cached state for fast toggling."));
+	TEXT(" 2: HISMs are runtime culled from the RayTracing scene, but keeps the cached state for fast toggling."));
 #endif
 
 DECLARE_CYCLE_STAT(TEXT("Traversal Time"),STAT_FoliageTraversalTime,STATGROUP_Foliage);

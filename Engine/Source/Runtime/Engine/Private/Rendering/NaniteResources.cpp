@@ -159,7 +159,8 @@ static TAutoConsoleVariable<int32> CVarRayTracingNaniteProxyMeshes(
 	TEXT("Defines if Nanite proxy meshes are added to the ray tracing scene.\n")
 	TEXT(" 0: raytracing cached MDCs for Nanite proxy meshes are not created.\n")
 	TEXT(" 1: raytracing cached MDCs for Nanite proxy meshes are created and instances are added to the RayTracing scene (default).\n")
-	TEXT(" 2: Nanite proxy meshes are runtime culled from the RayTracing scene, but keeps the cached state for fast toggling."));
+	TEXT(" 2: Nanite proxy meshes are runtime culled from the RayTracing scene, but keeps the cached state for fast toggling."),
+	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarRayTracingNaniteProxyMeshesLODBias(
 	TEXT("r.RayTracing.Geometry.NaniteProxies.LODBias"),
@@ -2151,10 +2152,20 @@ void FSceneProxy::GetDynamicRayTracingInstances_Internal(FRayTracingInstanceColl
 
 ERayTracingPrimitiveFlags FSceneProxy::GetRayTracingPrimitiveFlags()
 {
+	if (CVarRayTracingNaniteProxyMeshes.GetValueOnRenderThread() == 0)
+	{
+		return ERayTracingPrimitiveFlags::Exclude;
+	}
+
 	if (bDynamicRayTracingGeometry)
 	{
 		// Skip Nanite implementation and use base implementation instead
 		return Super::GetRayTracingPrimitiveFlags();
+	}
+
+	if (!HasRayTracingRepresentation())
+	{
+		return ERayTracingPrimitiveFlags::Exclude;
 	}
 
 	if (!(IsVisibleInRayTracing() && ShouldRenderInMainPass() && (IsDrawnInGame() || AffectsIndirectLightingWhileHidden()|| CastsHiddenShadow())) && !IsRayTracingFarField())
@@ -2162,14 +2173,16 @@ ERayTracingPrimitiveFlags FSceneProxy::GetRayTracingPrimitiveFlags()
 		return ERayTracingPrimitiveFlags::Exclude;
 	}
 
-	if (CVarRayTracingNaniteProxyMeshes.GetValueOnRenderThread() == 0 || !HasRayTracingRepresentation())
+	static const auto RayTracingStaticMeshesCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.StaticMeshes"));
+
+	if (RayTracingStaticMeshesCVar && RayTracingStaticMeshesCVar->GetValueOnRenderThread() <= 0)
 	{
 		return ERayTracingPrimitiveFlags::Exclude;
 	}
 
-	static const auto RayTracingStaticMeshesCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.StaticMeshes"));
+	static const auto RayTracingISMCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.InstancedStaticMeshes"));
 
-	if (RayTracingStaticMeshesCVar && RayTracingStaticMeshesCVar->GetValueOnRenderThread() <= 0)
+	if (bIsInstancedStaticMesh && RayTracingISMCVar && RayTracingISMCVar->GetValueOnRenderThread() <= 0)
 	{
 		return ERayTracingPrimitiveFlags::Exclude;
 	}

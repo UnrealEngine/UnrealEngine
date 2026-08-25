@@ -522,8 +522,8 @@ public:
 		bool bIsVisibleInSceneCaptures : 1;
 		bool bIsVisibleInSceneCapturesOnly : 1;
 		uint8 LightingChannelMask : 3;
-		bool bUnused0 : 1;
-		ERayTracingProxyType ProxyGeometryType : 7;
+		uint8 UnusedBits : 8;
+		ERayTracingProxyType ProxyGeometryType;
 		RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
 	};
 	static_assert(sizeof(FPrimitiveRayTracingData) == 8, "Increasing the size of FPrimitiveRayTracingData will negatively affect performance of ray tracing instance gathering.");

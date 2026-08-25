@@ -272,18 +272,16 @@ ENUM_CLASS_FLAGS(ERayTracingPrimitiveFlags);
 
 enum class ERayTracingProxyType : uint8
 {
-	None								= 0,
-	StaticMesh							= 1 << 0,
-	HierarchicalInstancedStaticMesh		= 1 << 1,
-	LandscapeGrass						= 1 << 2,
-	NaniteProxy							= 1 << 3,
-	SkeletalMesh						= 1 << 4,
-	InstanceSkeletalMesh				= 1 << 5,
+	None                                = 0,
+	StaticMesh                          = 1 << 0,
+	InstancedStaticMesh                 = 1 << 1,
+	HierarchicalInstancedStaticMesh     = 1 << 2,
+	LandscapeGrass                      = 1 << 3,
+	NaniteProxy                         = 1 << 4,
+	SkeletalMesh                        = 1 << 5,
+	InstanceSkeletalMesh                = 1 << 6,
 
-	// Don't use as ERayTracingProxyType is bitpacked in 7 bits in FPrimitiveRayTracingData
-	//DO_NOT_USE						= 1 << 7,
-
-	All									= StaticMesh | HierarchicalInstancedStaticMesh | LandscapeGrass | NaniteProxy | SkeletalMesh | InstanceSkeletalMesh,
+	All = StaticMesh | InstancedStaticMesh | HierarchicalInstancedStaticMesh | LandscapeGrass | NaniteProxy | SkeletalMesh | InstanceSkeletalMesh,
 };
 ENUM_CLASS_FLAGS(ERayTracingProxyType);
 
@@ -1530,6 +1528,9 @@ protected:
 
 	/** Whether this proxy is a heterogeneous volume. */
 	uint8 bIsHeterogeneousVolume : 1;
+
+	/** Whether the primitive is an InstancedStaticMesh. */
+	uint8 bIsInstancedStaticMesh : 1;
 
 	/** Whether the primitive is a HierarchicalInstancedStaticMesh. */
 	uint8 bIsHierarchicalInstancedStaticMesh : 1;
