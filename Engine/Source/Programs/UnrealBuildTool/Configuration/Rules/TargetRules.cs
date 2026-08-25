@@ -3648,7 +3648,17 @@ namespace UnrealBuildTool
 			// and merge modules are not yet supported. Thus, this remains as the only path forward despite the increase
 			// it leads to in startup time.
 			LinkType = Platform == UnrealTargetPlatform.Mac ? TargetLinkType.Modular : TargetLinkType.Monolithic;
-			BuildEnvironment = TargetBuildEnvironment.Unique;
+
+			if (!bIsCookedCooker && bIsForExternalUse)
+			{
+				BuildEnvironment = TargetBuildEnvironment.Shared;
+				SharedEnvironmentBaseTargetName = "UnrealCookedEditor";
+				OptedInModulePlatforms = [Platform];
+			}
+			else
+			{
+				BuildEnvironment = TargetBuildEnvironment.Unique;
+			}
 
 			if (!bIsCookedCooker)
 			{
