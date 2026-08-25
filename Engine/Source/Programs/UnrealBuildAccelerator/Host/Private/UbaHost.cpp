@@ -566,6 +566,20 @@ extern "C"
 	{
 		server->SetRemoteProcessReturnedEvent([returned, userData](uba::Process& process) { returned(process, userData); });
 	}
+	void SessionServer_SetCommonKnownInputs(uba::SessionServer* server, const void* commonKnownInputs, uba::u32 commonKnownInputsCount)
+	{
+		using namespace uba;
+		Vector<TString> inputs;
+		inputs.reserve(commonKnownInputsCount);
+		const tchar* pos = (const tchar*)commonKnownInputs;
+		while (commonKnownInputsCount--)
+		{
+			StringView str = ToView(pos);
+			inputs.emplace_back(str.ToString());
+			pos += str.count + 1;
+		}
+		server->SetCommonKnownInputs(std::move(inputs));
+	}
 	bool SessionServer_RefreshDirectory(uba::SessionServer* server, const uba::tchar* directory)
 	{
 		return server->RefreshDirectory(directory);
