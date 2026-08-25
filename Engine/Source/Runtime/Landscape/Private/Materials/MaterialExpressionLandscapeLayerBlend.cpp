@@ -192,39 +192,47 @@ int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* C
 
 		if (WeightCode != INDEX_NONE)
 		{
-			if (Layer.BlendType == LB_AlphaBlend)
+			switch (Layer.BlendType)
+			{
+			case LB_AlphaBlend:
 			{
 				// alpha blend nodes are not weighted against others (i.e. don't include them in the weight sum)
 				WeightCodes[LayerIdx] = WeightCode;
 			}
-			else
+			break;
+			case LB_WeightBlend:
 			{
-				switch (Layer.BlendType)
+				// Store the weight plus accumulate the sum of all weights so far
+				WeightCodes[LayerIdx] = WeightCode;
+				WeightSumCode = Compiler->Add(WeightSumCode, WeightCode);
+			}
+			break;
+			case LB_HeightBlend:
+			{
+				int32 HeightCode = INDEX_NONE; 
+				if (Layer.HeightInput.Expression != nullptr) 
 				{
-				case LB_WeightBlend:
-				{
-					// Store the weight plus accumulate the sum of all weights so far
-					WeightCodes[LayerIdx] = WeightCode;
-					WeightSumCode = Compiler->Add(WeightSumCode, WeightCode);
+					HeightCode = Layer.HeightInput.Compile(Compiler);
 				}
-				break;
-				case LB_HeightBlend:
+				// Fallback to ConstHeightInput in case compilation failed or the Height expression is not connected at all
+				if (HeightCode == INDEX_NONE)
 				{
-					const int32 HeightCode = Layer.HeightInput.Expression ? Layer.HeightInput.Compile(Compiler) : Compiler->Constant(Layer.ConstHeightInput);
-					// In the legacy behavior, only the height-blended layers were being re-normalized (which is wrong)
-					bNeedsRenormalizeInLegacyBehavior = true;
+					HeightCode = Compiler->Constant(Layer.ConstHeightInput);
+				}
+				// In the legacy behavior, only the height-blended layers were being re-normalized (which is wrong)
+				bNeedsRenormalizeInLegacyBehavior = true;
 
-					// Modify weight with height
-					int32 ModifiedWeightCode = Compiler->Clamp(
-						Compiler->Add(Compiler->Lerp(Compiler->Constant(-1.f), Compiler->Constant(1.f), WeightCode), HeightCode),
-						Compiler->Constant(0.0001f), Compiler->Constant(1.f));
+				// Modify weight with height
+				int32 ModifiedWeightCode = Compiler->Clamp(
+					Compiler->Add(Compiler->Lerp(Compiler->Constant(-1.f), Compiler->Constant(1.f), WeightCode), HeightCode),
+					Compiler->Constant(0.0001f), Compiler->Constant(1.f));
 
-					// Store the final weight plus accumulate the sum of all weights so far
-					WeightCodes[LayerIdx] = ModifiedWeightCode;
-					WeightSumCode = Compiler->Add(WeightSumCode, ModifiedWeightCode);
-				}
-				break;
-				}
+				// Store the final weight plus accumulate the sum of all weights so far
+				WeightCodes[LayerIdx] = ModifiedWeightCode;
+				WeightSumCode = Compiler->Add(WeightSumCode, ModifiedWeightCode);
+			}
+			break;
+			default: checkNoEntry();
 			}
 			check(WeightCodes[LayerIdx] != INDEX_NONE);
 
