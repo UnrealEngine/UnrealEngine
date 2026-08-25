@@ -14,6 +14,9 @@ namespace PV::GroupNames
 	inline constexpr TCHAR PlantProfilesGroupStr[] = TEXT("PlantProfiles");
 	inline constexpr TCHAR BonesGroupStr[] = TEXT("Bones");
 	inline constexpr TCHAR VerticesGroupStr[] = TEXT("Vertices");
+	// One element per bind-time skeleton point. Written by PVMeshImport and read by the
+	// PVMeshBuilder deform path so imported geometry can be skinned to the edited skeleton.
+	inline constexpr TCHAR BindPoseGroupStr[] = TEXT("PVBindPose");
 
 	inline static const FName BranchGroup = FName(BranchGroupStr);
 	inline static const FName PointGroup = FName(PointGroupStr);
@@ -23,6 +26,7 @@ namespace PV::GroupNames
 	inline static const FName PlantProfilesGroup = FName(PlantProfilesGroupStr);
 	inline static const FName BonesGroup = FName(BonesGroupStr);
 	inline static const FName VerticesGroup = FName(VerticesGroupStr);
+	inline static const FName BindPoseGroup = FName(BindPoseGroupStr);
 
 	// Leaf instance groups (final-cycle spawn data written by FPVGrower::FillCollection)
 	inline constexpr TCHAR LeafProxyMetaGroupStr[] = TEXT("LeafProxyMeta");
@@ -194,6 +198,43 @@ namespace PV::AttributeNames
 	inline static const FName VertexBranchPointIds = FName(VertexBranchPointIdsStr);
 	inline static const FName BoneId = FName(BoneIdStr);
 
+	// MeshImport bind attributes (per-vertex, VerticesGroup) - weighted linear-blend-skin binding of
+	// imported geometry to the skeleton. Fixed max-influence arrays (one entry per influence).
+	inline constexpr TCHAR BindBudNumbersStr[]     = TEXT("PVBindBudNumbers");
+	inline constexpr TCHAR BindWeightsStr[]        = TEXT("PVBindWeights");
+	inline constexpr TCHAR BindAlongTangentStr[]   = TEXT("PVBindAlongTangent");
+	inline constexpr TCHAR BindRadialLocalStr[]    = TEXT("PVBindRadialLocal");
+	inline constexpr TCHAR BindRadialDistNormStr[] = TEXT("PVBindRadialDistNorm");
+
+	inline static const FName BindBudNumbers     = FName(BindBudNumbersStr);
+	inline static const FName BindWeights        = FName(BindWeightsStr);
+	inline static const FName BindAlongTangent   = FName(BindAlongTangentStr);
+	inline static const FName BindRadialLocal    = FName(BindRadialLocalStr);
+	inline static const FName BindRadialDistNorm = FName(BindRadialDistNormStr);
+
+	// MeshImport bind-pose snapshot attributes (BindPoseGroup) - the skeleton state captured at import.
+	inline constexpr TCHAR BindPoseBudNumberStr[]        = TEXT("PVBindPoseBudNumber");
+	inline constexpr TCHAR BindPosePositionStr[]         = TEXT("PVBindPosePosition");
+	inline constexpr TCHAR BindPoseScaleStr[]            = TEXT("PVBindPoseScale");
+	inline constexpr TCHAR BindPoseTangentStr[]          = TEXT("PVBindPoseTangent");
+	inline constexpr TCHAR BindPoseUpStr[]               = TEXT("PVBindPoseUp");
+	inline constexpr TCHAR BindPoseBinormalStr[]         = TEXT("PVBindPoseBinormal");
+	inline constexpr TCHAR BindPoseBranchIndexStr[]      = TEXT("PVBindPoseBranchIndex");
+	inline constexpr TCHAR BindPoseBranchPointIndexStr[] = TEXT("PVBindPoseBranchPointIndex");
+	// Provenance flag: 1 for bind-pose entries appended by a graft payload, 0 for host-imported entries. Lets the
+	// classifier treat a graft's appended tip points as imported-but-not-anchor, so runs it demotes are still synthesized.
+	inline constexpr TCHAR BindPoseIsGraftStr[]          = TEXT("PVBindPoseIsGraft");
+
+	inline static const FName BindPoseBudNumber        = FName(BindPoseBudNumberStr);
+	inline static const FName BindPosePosition         = FName(BindPosePositionStr);
+	inline static const FName BindPoseScale            = FName(BindPoseScaleStr);
+	inline static const FName BindPoseTangent          = FName(BindPoseTangentStr);
+	inline static const FName BindPoseUp               = FName(BindPoseUpStr);
+	inline static const FName BindPoseBinormal         = FName(BindPoseBinormalStr);
+	inline static const FName BindPoseBranchIndex      = FName(BindPoseBranchIndexStr);
+	inline static const FName BindPoseBranchPointIndex = FName(BindPoseBranchPointIndexStr);
+	inline static const FName BindPoseIsGraft          = FName(BindPoseIsGraftStr);
+
 	// Leaf Meta Attributes
 	inline constexpr TCHAR LeafMeshPathStr[] = TEXT("MeshPath");
 	inline static const FName LeafMeshPath = FName(LeafMeshPathStr);
@@ -201,5 +242,10 @@ namespace PV::AttributeNames
 	// Leaves Attributes (per-leaf transform; Position reuses PointPositionStr, Scale reuses PointScaleStr)
 	inline constexpr TCHAR LeafRotationStr[] = TEXT("Rotation");
 	inline static const FName LeafRotation = FName(LeafRotationStr);
+
+	// MeshBuilder part-provenance attribute (per-vertex, VerticesGroup) - EPVMeshPartType as uint8, written
+	// by FPVMeshBuilder and read by the Mesh Builder's part-filtered/debug-colored viewport render types.
+	inline constexpr TCHAR MeshPartTypeStr[] = TEXT("MeshPartType");
+	inline static const FName MeshPartType = FName(MeshPartTypeStr);
 }
 

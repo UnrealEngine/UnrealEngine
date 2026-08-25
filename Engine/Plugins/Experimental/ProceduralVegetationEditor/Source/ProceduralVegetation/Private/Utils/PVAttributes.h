@@ -767,6 +767,24 @@ PV_DEFINE_ATTRIBUTE(BoneId, int32, AttributeNames::BoneIdStr, GroupNames::BonesG
 PV_DEFINE_ATTRIBUTE(VerticesBranchIds, int32, AttributeNames::VertexBranchIdsStr, GroupNames::VerticesGroupStr);
 PV_DEFINE_ATTRIBUTE(VerticesBranchPointIds, int32, AttributeNames::VertexBranchPointIdsStr, GroupNames::VerticesGroupStr);
 
+// MeshImport per-vertex bind attributes (weighted linear blend skinning). One entry per influence.
+PV_DEFINE_ATTRIBUTE(BindBudNumbers, TArray<int32>, AttributeNames::BindBudNumbersStr, GroupNames::VerticesGroupStr);
+PV_DEFINE_ATTRIBUTE(BindWeights, TArray<float>, AttributeNames::BindWeightsStr, GroupNames::VerticesGroupStr);
+PV_DEFINE_ATTRIBUTE(BindAlongTangent, TArray<float>, AttributeNames::BindAlongTangentStr, GroupNames::VerticesGroupStr);
+PV_DEFINE_ATTRIBUTE(BindRadialLocal, TArray<FVector2f>, AttributeNames::BindRadialLocalStr, GroupNames::VerticesGroupStr);
+PV_DEFINE_ATTRIBUTE(BindRadialDistNorm, TArray<float>, AttributeNames::BindRadialDistNormStr, GroupNames::VerticesGroupStr);
+
+// MeshImport bind-pose snapshot attributes (one element per bind-time skeleton point).
+PV_DEFINE_ATTRIBUTE(BindPoseBudNumber, int32, AttributeNames::BindPoseBudNumberStr, GroupNames::BindPoseGroupStr);
+PV_DEFINE_ATTRIBUTE(BindPosePosition, FVector3f, AttributeNames::BindPosePositionStr, GroupNames::BindPoseGroupStr);
+PV_DEFINE_ATTRIBUTE(BindPoseScale, float, AttributeNames::BindPoseScaleStr, GroupNames::BindPoseGroupStr);
+PV_DEFINE_ATTRIBUTE(BindPoseTangent, FVector3f, AttributeNames::BindPoseTangentStr, GroupNames::BindPoseGroupStr);
+PV_DEFINE_ATTRIBUTE(BindPoseUp, FVector3f, AttributeNames::BindPoseUpStr, GroupNames::BindPoseGroupStr);
+PV_DEFINE_ATTRIBUTE(BindPoseBinormal, FVector3f, AttributeNames::BindPoseBinormalStr, GroupNames::BindPoseGroupStr);
+PV_DEFINE_ATTRIBUTE(BindPoseBranchIndex, int32, AttributeNames::BindPoseBranchIndexStr, GroupNames::BindPoseGroupStr);
+PV_DEFINE_ATTRIBUTE(BindPoseBranchPointIndex, int32, AttributeNames::BindPoseBranchPointIndexStr, GroupNames::BindPoseGroupStr);
+PV_DEFINE_ATTRIBUTE(BindPoseIsGraft, int32, AttributeNames::BindPoseIsGraftStr, GroupNames::BindPoseGroupStr);
+
 // Leaf Meta Attributes (one element per plant; carries the leaf static mesh soft-object path)
 PV_DEFINE_ATTRIBUTE(LeafMeshPath, FString, AttributeNames::LeafMeshPathStr, GroupNames::LeafProxyMetaGroupStr);
 

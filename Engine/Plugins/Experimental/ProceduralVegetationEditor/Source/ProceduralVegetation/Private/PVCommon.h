@@ -2,6 +2,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Data/Registry/PCGDataTypeIdentifier.h"
+
+namespace PV::Types
+{
+	// Composition input type for nodes operating on a plant SKELETON: a bare skeleton (Growth), a single
+	// imported LOD, or a bundled multi-LOD plant. Composition - not a type hierarchy - is what accepts all three.
+	FPCGDataTypeIdentifier SkeletonFamilyInput();
+}
 
 namespace PV::Pins
 {

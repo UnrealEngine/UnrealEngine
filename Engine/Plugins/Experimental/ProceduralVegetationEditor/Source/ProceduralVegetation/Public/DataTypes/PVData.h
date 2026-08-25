@@ -30,12 +30,25 @@ enum class EPVRenderType : uint16
 	GrafterGrid			= 1 << 9,
 	PlantProfile		= 1 << 10,
 	BoundingBoxOnly		= 1 << 11,
+	MeshImportedOnly	= 1 << 12,
+	MeshGeneratedOnly	= 1 << 13,
+	MeshBlendOnly		= 1 << 14,
+	MeshPartsDebugColor	= 1 << 15,
 
 	// Add new renter type above
 	Count
 };
 
 ENUM_CLASS_FLAGS(EPVRenderType)
+
+// Provenance of a Mesh Builder vertex/face, written by FPVMeshBuilder and read by the part-filtered/debug-colored
+// render types. Stored as a uint8 vertex attribute because it is editor visualization only, never gameplay data.
+enum class EPVMeshPartType : uint8
+{
+	Imported,
+	Blend,
+	Generated
+};
 
 UENUM()
 enum class EPVDebugType
@@ -228,13 +241,17 @@ public:
 	TSharedPtr<FManagedArrayCollection>& GetSharedCollection() { return Collection; }
 	const TSharedPtr<FManagedArrayCollection>& GetSharedCollection() const { return Collection; }
 
-	void AddManagedResource(const UObject* InResource) 
-	{ 
+	void AddManagedResource(const UObject* InResource)
+	{
 		if (InResource)
 		{
 			ManagedResources.AddUnique(InResource);
 		}
 	}
+
+	// Copies this data as the SAME concrete type, taking ownership of InCollection as the new primary collection and
+	// carrying forward auxiliary payloads (debug settings; subclasses may add e.g. the shared immutable mesh geometry).
+	virtual UPVData* CloneWithCollection(FPCGContext* Context, FManagedArrayCollection&& InCollection) const;
 
 #if WITH_EDITORONLY_DATA
 	void AddVisualizationCollection(FManagedArrayCollection InCollection, TArray<FPVVisualizationSettings> InVisualizationSettings = {});
