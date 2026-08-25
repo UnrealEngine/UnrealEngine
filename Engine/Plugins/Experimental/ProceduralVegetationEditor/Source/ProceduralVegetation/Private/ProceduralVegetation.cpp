@@ -21,14 +21,17 @@ void UProceduralVegetationGraph::PostLoad()
 
 void UProceduralVegetation::CreateGraph(const UProceduralVegetationGraph* InGraph /*= nullptr*/)
 {
+	// The graph is a subobject of this asset, but PV subgraph nodes in other assets hold a direct
+	// pointer to it through UPCGGraphInstance::Graph, so it has to be publicly referenceable or
+	// saving the referencing asset fails with "Illegal reference to private object".
 	if (InGraph)
 	{
 		Graph = DuplicateObject(InGraph, this);
-		Graph->SetFlags(RF_Transactional);
+		Graph->SetFlags(RF_Public | RF_Transactional);
 	}
 	else
 	{
-		Graph = NewObject<UProceduralVegetationGraph>(this, PV::DefaultGraphName, RF_Transactional);
+		Graph = NewObject<UProceduralVegetationGraph>(this, PV::DefaultGraphName, RF_Public | RF_Transactional);
 	}
 }
 
