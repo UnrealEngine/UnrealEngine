@@ -13,6 +13,6 @@ namespace UnrealToolbox
 	{
 		public AppTheme Theme { get; set; } = AppTheme.Dark;
 		public string? ManagedToolsRoot { get; set; }
-		public bool AlwaysUseGlobalManagedToolsRoot { get; set; }
+		public bool AlwaysUseGlobalManagedToolsRoot { get; set; } = true;
 	}
 }

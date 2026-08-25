@@ -40,6 +40,19 @@ namespace UnrealToolbox.Tests
 		}
 
 		[AvaloniaFact]
+		public async Task NewUserSettingsDefaultToAlwaysUsingGlobalManagedToolsFolder()
+		{
+			FileReference configFile = new FileReference(Path.Combine(_tempRoot, "GeneralSettings.json"));
+			JsonConfig<GeneralSettings> config = new JsonConfig<GeneralSettings>(configFile);
+			using ServiceProvider services = CreateServices(config);
+			using GeneralSettingsViewModel viewModel = new GeneralSettingsViewModel(new SettingsContext(null!, services));
+			await viewModel.ManagedToolsRootInitializationTask;
+
+			Assert.True(config.Current.AlwaysUseGlobalManagedToolsRoot);
+			Assert.True(viewModel.AlwaysUseGlobalManagedToolsRoot);
+		}
+
+		[AvaloniaFact]
 		public async Task ManagedToolsRootWriteFailureKeepsPublishedSettingAndDisplayedValue()
 		{
 			string firstRoot = CreateDirectory("first");
@@ -267,7 +280,7 @@ namespace UnrealToolbox.Tests
 			string secondRoot = CreateDirectory("second");
 			FileReference configFile = new FileReference(Path.Combine(_tempRoot, "GeneralSettings.json"));
 			JsonConfig<GeneralSettings> config = new JsonConfig<GeneralSettings>(configFile);
-			Assert.True(config.UpdateSettings(new GeneralSettings { ManagedToolsRoot = firstRoot }));
+			Assert.True(config.UpdateSettings(new GeneralSettings { ManagedToolsRoot = firstRoot, AlwaysUseGlobalManagedToolsRoot = false }));
 
 			using ServiceProvider services = CreateServices(config);
 			using GeneralSettingsViewModel viewModel = new GeneralSettingsViewModel(new SettingsContext(null!, services));

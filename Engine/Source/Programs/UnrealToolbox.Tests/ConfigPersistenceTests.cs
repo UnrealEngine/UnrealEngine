@@ -81,13 +81,36 @@ namespace UnrealToolbox.Tests
 		}
 
 		[Fact]
-		public void GeneralSettingsMissingFileDefaultsNewUsersToDarkTheme()
+		public void GeneralSettingsMissingFileDefaultsNewUsersToDarkThemeAndGlobalManagedToolsFolder()
 		{
 			FileReference file = FileReference.Combine(_tempRoot, "GeneralSettings.json");
 			JsonConfig<GeneralSettings> config = new JsonConfig<GeneralSettings>(file);
 
 			Assert.False(config.LoadSettings());
 			Assert.Equal(AppTheme.Dark, config.Current.Theme);
+			Assert.True(config.Current.AlwaysUseGlobalManagedToolsRoot);
+		}
+
+		[Fact]
+		public void GeneralSettingsLegacyFileDefaultsToGlobalManagedToolsFolder()
+		{
+			FileReference file = FileReference.Combine(_tempRoot, "GeneralSettings.json");
+			File.WriteAllText(file.FullName, """{"theme":"Dark"}""");
+			JsonConfig<GeneralSettings> config = new JsonConfig<GeneralSettings>(file);
+
+			Assert.True(config.LoadSettings());
+			Assert.True(config.Current.AlwaysUseGlobalManagedToolsRoot);
+		}
+
+		[Fact]
+		public void GeneralSettingsExplicitGlobalManagedToolsFolderOptOutIsPreserved()
+		{
+			FileReference file = FileReference.Combine(_tempRoot, "GeneralSettings.json");
+			File.WriteAllText(file.FullName, """{"alwaysUseGlobalManagedToolsRoot":false}""");
+			JsonConfig<GeneralSettings> config = new JsonConfig<GeneralSettings>(file);
+
+			Assert.True(config.LoadSettings());
+			Assert.False(config.Current.AlwaysUseGlobalManagedToolsRoot);
 		}
 
 		[Fact]
