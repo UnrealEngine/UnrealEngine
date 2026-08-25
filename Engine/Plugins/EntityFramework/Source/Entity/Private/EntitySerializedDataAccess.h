@@ -16,13 +16,13 @@ namespace UE::EntitySerializedDataAccess::Private
 	template<typename T>
 	FORCEINLINE T* CastAndValidate(UObject* ObjectPtr, bool bSkipValidCheck)
 	{
-		// This matches the old behavior where no validation of class or garbage flags happens with checks disabled
+		// This matches the old behavior where no validation of class happens with checks disabled
 		// This could be changed to be more consistent after fixing reinstancing issues
 #if DO_CHECK
 		if (!bSkipValidCheck)
 		{
 			checkf(ObjectPtr != nullptr, TEXT("Failed to cast nullptr"));
-			checkf(IsValid(ObjectPtr), TEXT("Failed to cast garbage object %s"), *GetFullNameSafe(ObjectPtr));
+			// This explicitly lets through RF_MirroredGarbage components as they are considered valid for Verse access
 			return CastChecked<T>(ObjectPtr); // This prints the full name if the class is wrong
 		}
 #endif
