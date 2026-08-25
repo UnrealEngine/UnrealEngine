@@ -125,6 +125,12 @@ public:
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
+	// Accept asset drops so the user can drag assets into the chat panel. CEF does not
+	// consume Slate-level drag-drop, so this widget sees the operation.
+	virtual FReply OnDragOver(
+		const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+
 
 	// High level conversation API.
 

@@ -519,6 +519,52 @@ namespace UE::AIAssistant
 			JSON_SERIALIZE("value", bValue);
 		END_JSON_SERIALIZER
 	};
+
+	// String result.
+	struct FWebApiStringResult : public FJsonSerializable
+	{
+		FString Value;
+
+		operator const FString&() const { return Value; }
+
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE("value", Value);
+		END_JSON_SERIALIZER
+	};
+
+	// Reference to an Unreal asset passed across the engine/web boundary (e.g. a
+	// dropped asset, or an asset link in a chat message).
+	struct FAssistantAssetRef : public FJsonSerializable
+	{
+		// Human-readable display name of the asset (e.g. "MyMaterial").
+		FString Name;
+		// Object path that identifies the asset (the FSoftObjectPath string, e.g.
+		// "/Game/Foo/Bar.Bar"); used to resolve and open it and to build unreal-asset: links.
+		FString Path;
+		// The asset's type, i.e. its class name (e.g. "Material"), so the UI can tell asset
+		// types apart. Named for the wire field rather than the engine concept because the
+		// frontend's AssetReference reads it as assetType.
+		FString AssetType;
+
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE("name", Name);
+			JSON_SERIALIZE("path", Path);
+			JSON_SERIALIZE("assetType", AssetType);
+		END_JSON_SERIALIZER
+	};
+
+	// Set of assets handed to the frontend when the user drops assets onto the
+	// chat panel.
+	struct FDragAndDropPayload : public FJsonSerializable
+	{
+		// The dropped assets, in the order the drag-drop operation supplied them.
+		// Dropped items that carry no asset data are omitted.
+		TArray<FAssistantAssetRef> Assets;
+
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE_ARRAY_SERIALIZABLE("assets", Assets, FAssistantAssetRef);
+		END_JSON_SERIALIZER
+	};
 }
 
 FORCEINLINE uint32 GetTypeHash(const UE::AIAssistant::FMessageId& Id)

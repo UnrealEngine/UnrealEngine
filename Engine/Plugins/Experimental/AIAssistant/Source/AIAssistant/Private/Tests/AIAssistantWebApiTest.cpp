@@ -537,6 +537,153 @@ void FAIAssistantWebApiTest::Define()
 			TestEqual(TEXT("UnregisterOnPendingFileDecision_CallCount"), CallCount, 1);
 		});
 	});
+
+	Describe(TEXT("ConsumeDragAndDropPayload"), [this]
+	{
+		// The expected JSON is spelled out rather than derived from Payload.ToJson(), so
+		// this pins the key names the frontend actually reads (AssetReference in
+		// interfaces/unreal_asset.ts). Comparing against the serializer under test would
+		// pass no matter what those keys were called.
+		It(TEXT("calls consumeDragAndDropPayload with the dropped assets"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			FDragAndDropPayload Payload;
+			FAssistantAssetRef& Asset = Payload.Assets.AddDefaulted_GetRef();
+			Asset.Name = TEXT("MyMaterial");
+			Asset.Path = TEXT("/Game/Materials/MyMaterial.MyMaterial");
+			Asset.AssetType = TEXT("Material");
+
+			WebApi->ConsumeDragAndDropPayload(Payload);
+			TestTrue(TEXT("Expected consumeDragAndDropPayload call"),
+				WebApi->TestExpectAsyncFunctionCall(
+					*this, nullptr, TEXT("consumeDragAndDropPayload"),
+					TEXT(R"json({"assets":[{"name":"MyMaterial",)json")
+					TEXT(R"json("path":"/Game/Materials/MyMaterial.MyMaterial",)json")
+					TEXT(R"json("assetType":"Material"}]})json")).IsValid());
+		});
+
+		It(TEXT("preserves the order of multiple dropped assets"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			FDragAndDropPayload Payload;
+			FAssistantAssetRef& First = Payload.Assets.AddDefaulted_GetRef();
+			First.Name = TEXT("A");
+			First.Path = TEXT("/Game/A.A");
+			First.AssetType = TEXT("Material");
+			FAssistantAssetRef& Second = Payload.Assets.AddDefaulted_GetRef();
+			Second.Name = TEXT("B");
+			Second.Path = TEXT("/Game/B.B");
+			Second.AssetType = TEXT("Texture2D");
+
+			WebApi->ConsumeDragAndDropPayload(Payload);
+			TestTrue(TEXT("Expected consumeDragAndDropPayload call"),
+				WebApi->TestExpectAsyncFunctionCall(
+					*this, nullptr, TEXT("consumeDragAndDropPayload"),
+					TEXT(R"json({"assets":[)json")
+					TEXT(R"json({"name":"A","path":"/Game/A.A","assetType":"Material"},)json")
+					TEXT(R"json({"name":"B","path":"/Game/B.B","assetType":"Texture2D"}]})json"))
+					.IsValid());
+		});
+	});
+
+	Describe(TEXT("RegisterOnAssetOpen"), [this]
+	{
+		It(TEXT("registers the callback without invoking it"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			int CallCount = 0;
+			auto Future = WebApi->RegisterOnAssetOpen(
+				[&CallCount](FString AssetPath)
+				{
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnAssetOpen"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false);
+			TestEqual(TEXT("RegisterOnAssetOpen_NoCalls"), CallCount, 0);
+		});
+
+		It(TEXT("delivers the asset path when the callback is invoked"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			FString ActualAssetPath;
+			int CallCount = 0;
+			auto Result = WebApi->RegisterOnAssetOpen(
+				[&ActualAssetPath, &CallCount](FString AssetPath)
+				{
+					ActualAssetPath = MoveTemp(AssetPath);
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnAssetOpen"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false))
+			{
+				return;
+			}
+
+			// The frontend wraps the path in an object so it parses as FWebApiStringResult.
+			WebApi->InvokeCallback(
+				HandlerId,
+				TEXT(R"js({"value":"/Game/Materials/MyMaterial.MyMaterial"})js"),
+				false);
+			TestEqual(
+				TEXT("RegisterOnAssetOpen_AssetPath"),
+				ActualAssetPath,
+				FString(TEXT("/Game/Materials/MyMaterial.MyMaterial")));
+			TestEqual(TEXT("RegisterOnAssetOpen_CallCount"), CallCount, 1);
+		});
+
+		It(TEXT("stops delivering after UnregisterOnAssetOpen"), [this]
+		{
+			FFakeWebApiContainer WebApi;
+			int CallCount = 0;
+			auto Result = WebApi->RegisterOnAssetOpen(
+				[&CallCount](FString AssetPath)
+				{
+					CallCount += 1;
+				});
+			const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
+			if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this,
+				nullptr,
+				TEXT("registerOnAssetOpen"),
+				*FWebApiAccessor::FormatFunctionCallback(*WebApi, *HandlerId),
+				TEXT(""),
+				false))
+			{
+				return;
+			}
+
+			auto& Registration = Result.Get().GetValue();
+			auto& CallbackHandle = Registration.Get<1>();
+
+			WebApi->InvokeCallback(
+				HandlerId, TEXT(R"js({"value":"/Game/A.A"})js"), false);
+
+			WebApi->UnregisterOnAssetOpen(Registration);
+			if (!WebApi->TestExpectAsyncFunctionCall(
+				*this, nullptr, TEXT("unregisterOnAssetOpen"),
+				*FString::Printf(TEXT("%s"), *CallbackHandle)).IsValid())
+			{
+				return;
+			}
+
+			WebApi->InvokeCallback(
+				HandlerId, TEXT(R"js({"value":"/Game/B.B"})js"), false);
+			TestEqual(TEXT("UnregisterOnAssetOpen_CallCount"), CallCount, 1);
+		});
+	});
+
 }
 
 

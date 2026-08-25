@@ -2,7 +2,11 @@
 
 #include "AIAssistantWebBrowser.h"
 
+#include "AssetRegistry/AssetData.h"
 #include "Async/UniqueLock.h"
+#include "ContentBrowserDataDragDropOp.h"
+#include "ContentBrowserItem.h"
+#include "DragAndDrop/AssetDragDropOp.h"
 #include "Editor.h"
 #include "WebBrowserModule.h"
 #include "IWebBrowserWindow.h"
@@ -199,7 +203,6 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 			WebBrowserOrWebConnectionSwitcherWidget.ToSharedRef()
 		];
 
-	
 #if !UE_AIA_SET_INITIAL_URL_VIA_WEB_BROWSER_SLATE_ARG
 	InitializeWebApplication();
 	LoadMainUrl();
@@ -335,6 +338,74 @@ FReply SAIAssistantWebBrowser::OnKeyDown(const FGeometry& MyGeometry, const FKey
 
 FReply SAIAssistantWebBrowser::OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
+	return FReply::Handled();
+}
+
+namespace
+{
+	// Collect FAssetData from a drag-drop event. Returns empty if the drop is not
+	// asset-bearing (we only accept Content Browser items and asset drag operations).
+	TArray<FAssetData> CollectDroppedAssets(const FDragDropEvent& DragDropEvent)
+	{
+		TArray<FAssetData> Assets;
+		if (TSharedPtr<FContentBrowserDataDragDropOp> ContentOp =
+			DragDropEvent.GetOperationAs<FContentBrowserDataDragDropOp>())
+		{
+			for (const FContentBrowserItem& Item : ContentOp->GetDraggedFiles())
+			{
+				FAssetData Data;
+				if (Item.Legacy_TryGetAssetData(Data))
+				{
+					Assets.Add(MoveTemp(Data));
+				}
+			}
+		}
+		else if (TSharedPtr<FAssetDragDropOp> AssetOp =
+			DragDropEvent.GetOperationAs<FAssetDragDropOp>())
+		{
+			Assets = AssetOp->GetAssets();
+		}
+		return Assets;
+	}
+}
+
+FReply SAIAssistantWebBrowser::OnDragOver(
+	const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	if (DragDropEvent.GetOperationAs<FContentBrowserDataDragDropOp>().IsValid() ||
+		DragDropEvent.GetOperationAs<FAssetDragDropOp>().IsValid())
+	{
+		return FReply::Handled();
+	}
+	return FReply::Unhandled();
+}
+
+FReply SAIAssistantWebBrowser::OnDrop(
+	const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+{
+	TArray<FAssetData> Assets = CollectDroppedAssets(DragDropEvent);
+	if (Assets.IsEmpty())
+	{
+		return FReply::Unhandled();
+	}
+	// Don't claim the drop unless the payload actually reached the frontend. The web
+	// application is absent while exiting, and DispatchAssetsDropped dispatches nothing until
+	// the page has loaded; reporting Handled in either case loses the assets with no trace.
+	bool bDispatched = false;
+	WithWebApplication(
+		[&Assets, &bDispatched](TSharedRef<UE::AIAssistant::FWebApplication> App)
+		{
+			bDispatched = App->DispatchAssetsDropped(Assets);
+		},
+		/*bCheckUsingWebApplicationIsCalled=*/false);
+	if (!bDispatched)
+	{
+		UE_LOGF(
+			LogAIAssistant, Warning,
+			"Discarded %d dropped asset(s): the assistant web application is not ready",
+			Assets.Num());
+		return FReply::Unhandled();
+	}
 	return FReply::Handled();
 }
 

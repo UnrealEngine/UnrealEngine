@@ -88,6 +88,9 @@ namespace UE::AIAssistant
 		// Called by the C++ backend after each tool call to report which files were modified.
 		void UpdatePendingFileList(const FUpdatePendingFileListOptions& Options);
 
+		// Send dropped assets to the frontend.
+		void ConsumeDragAndDropPayload(const FDragAndDropPayload& Payload);
+
 		using FOnPendingFileDecisionCallback = TFunction<void(FOnPendingFileDecisionOptions)>;
 
 		// Register a callback for when the user approves or rejects pending file changes.
@@ -97,6 +100,16 @@ namespace UE::AIAssistant
 		// Unregister pending file decision callback using the handle returned from
 		// RegisterOnPendingFileDecision.
 		void UnregisterOnPendingFileDecision(const FEventCallbackHandle& Registration);
+
+		using FOnAssetOpenCallback = TFunction<void(FString)>;
+
+		// Register a callback for when the user opens an asset link in the chat. The
+		// callback receives the asset's object path.
+		TFuture<TValueOrError<FEventCallbackHandle, FString>> RegisterOnAssetOpen(
+			FOnAssetOpenCallback OnAssetOpen);
+
+		// Unregister asset-open callback.
+		void UnregisterOnAssetOpen(const FEventCallbackHandle& Registration);
 
 	protected:
 		// Format a function call of a member with result handling.

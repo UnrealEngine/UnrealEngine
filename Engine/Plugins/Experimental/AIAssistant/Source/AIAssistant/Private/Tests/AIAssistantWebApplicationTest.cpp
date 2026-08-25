@@ -2889,6 +2889,102 @@ void FAIAssistantWebApplicationTestSandbox::Define()
 	});
 }
 
+BEGIN_DEFINE_SPEC(
+	FAIAssistantWebApplicationTestDispatchAssetsDropped,
+	"AIAssistant.Assistant.WebApplication.DispatchAssetsDropped",
+	AIAssistantTest::Flags)
+END_DEFINE_SPEC(FAIAssistantWebApplicationTestDispatchAssetsDropped)
+
+void FAIAssistantWebApplicationTestDispatchAssetsDropped::Define()
+{
+	// These assert the emitted JSON literally rather than round-tripping through
+	// FDragAndDropPayload, so they pin the FAssetData -> wire mapping the frontend's
+	// AssetReference (interfaces/unreal_asset.ts) reads.
+	It(TEXT("sends a dropped asset to the frontend as an asset reference"), [this]
+	{
+		FWebApplicationWithTracker WebApplicationWithTracker(*this);
+		if (!TestTrue(TEXT("Initialized"), WebApplicationWithTracker.EnsureInitialized()))
+		{
+			return;
+		}
+
+		const FAssetData Asset(
+			TEXT("/Game/Materials/MyMaterial"),
+			TEXT("/Game/Materials"),
+			TEXT("MyMaterial"),
+			FTopLevelAssetPath(TEXT("/Script/Engine"), TEXT("Material")));
+		WebApplicationWithTracker.WebApplication->DispatchAssetsDropped({ Asset });
+
+		auto WebApi = WebApplicationWithTracker.GetWebApi();
+		if (!TestTrue(TEXT("HasWebApi"), WebApi.IsValid()))
+		{
+			return;
+		}
+		(void)TestTrue(
+			TEXT("Expected consumeDragAndDropPayload call"),
+			WebApi->TestExpectAsyncFunctionCall(
+				*this, nullptr, TEXT("consumeDragAndDropPayload"),
+				TEXT(R"json({"assets":[{"name":"MyMaterial",)json")
+				TEXT(R"json("path":"/Game/Materials/MyMaterial.MyMaterial",)json")
+				TEXT(R"json("assetType":"Material"}]})json")).IsValid());
+	});
+
+	It(TEXT("sends every dropped asset in the order it was dropped"), [this]
+	{
+		FWebApplicationWithTracker WebApplicationWithTracker(*this);
+		if (!TestTrue(TEXT("Initialized"), WebApplicationWithTracker.EnsureInitialized()))
+		{
+			return;
+		}
+
+		const FAssetData First(
+			TEXT("/Game/A"), TEXT("/Game"), TEXT("A"),
+			FTopLevelAssetPath(TEXT("/Script/Engine"), TEXT("Material")));
+		const FAssetData Second(
+			TEXT("/Game/B"), TEXT("/Game"), TEXT("B"),
+			FTopLevelAssetPath(TEXT("/Script/Engine"), TEXT("Texture2D")));
+		WebApplicationWithTracker.WebApplication->DispatchAssetsDropped({ First, Second });
+
+		auto WebApi = WebApplicationWithTracker.GetWebApi();
+		if (!TestTrue(TEXT("HasWebApi"), WebApi.IsValid()))
+		{
+			return;
+		}
+		(void)TestTrue(
+			TEXT("Expected consumeDragAndDropPayload call"),
+			WebApi->TestExpectAsyncFunctionCall(
+				*this, nullptr, TEXT("consumeDragAndDropPayload"),
+				TEXT(R"json({"assets":[)json")
+				TEXT(R"json({"name":"A","path":"/Game/A.A","assetType":"Material"},)json")
+				TEXT(R"json({"name":"B","path":"/Game/B.B","assetType":"Texture2D"}]})json"))
+				.IsValid());
+	});
+
+	It(TEXT("sends an empty asset list rather than failing"), [this]
+	{
+		FWebApplicationWithTracker WebApplicationWithTracker(*this);
+		if (!TestTrue(TEXT("Initialized"), WebApplicationWithTracker.EnsureInitialized()))
+		{
+			return;
+		}
+
+		// SAIAssistantWebBrowser::OnDrop filters empty drops out before they reach here,
+		// but an empty payload must still be harmless rather than a crash.
+		WebApplicationWithTracker.WebApplication->DispatchAssetsDropped({});
+
+		auto WebApi = WebApplicationWithTracker.GetWebApi();
+		if (!TestTrue(TEXT("HasWebApi"), WebApi.IsValid()))
+		{
+			return;
+		}
+		(void)TestTrue(
+			TEXT("Expected consumeDragAndDropPayload call"),
+			WebApi->TestExpectAsyncFunctionCall(
+				*this, nullptr, TEXT("consumeDragAndDropPayload"),
+				TEXT(R"json({"assets":[]})json")).IsValid());
+	});
+}
+
 }
 
 #endif

@@ -177,6 +177,12 @@ try {
 			*WebApiObjectName, TEXT("updatePendingFileList"), Options);
 	}
 
+	void FWebApi::ConsumeDragAndDropPayload(const FDragAndDropPayload& Payload)
+	{
+		(void)ExecuteFunctionWithJsonArgument(
+			*WebApiObjectName, TEXT("consumeDragAndDropPayload"), Payload);
+	}
+
 	TFuture<TValueOrError<FWebApi::FEventCallbackHandle, FString>>
 		FWebApi::RegisterOnPendingFileDecision(
 		FOnPendingFileDecisionCallback OnPendingFileDecision)
@@ -193,6 +199,22 @@ try {
 	void FWebApi::UnregisterOnPendingFileDecision(const FEventCallbackHandle& Handle)
 	{
 		UnregisterEventCallback(TEXT("unregisterOnPendingFileDecision"), Handle);
+	}
+
+	TFuture<TValueOrError<FWebApi::FEventCallbackHandle, FString>>
+		FWebApi::RegisterOnAssetOpen(FOnAssetOpenCallback OnAssetOpen)
+	{
+		return RegisterEventCallback<FWebApiStringResult>(
+			TEXT("registerOnAssetOpen"),
+			[OnAssetOpen = MoveTemp(OnAssetOpen)](const FWebApiStringResult& AssetPath) {
+				OnAssetOpen(AssetPath);
+				return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
+			});
+	}
+
+	void FWebApi::UnregisterOnAssetOpen(const FEventCallbackHandle& Handle)
+	{
+		UnregisterEventCallback(TEXT("unregisterOnAssetOpen"), Handle);
 	}
 
 	void FWebApi::UnregisterEventCallback(

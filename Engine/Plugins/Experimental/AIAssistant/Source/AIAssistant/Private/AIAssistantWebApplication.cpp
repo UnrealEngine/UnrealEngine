@@ -2,14 +2,19 @@
 
 #include "AIAssistantWebApplication.h"
 
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Async/UniqueLock.h"
 #include "Editor.h"
+#include "EditorScriptingHelpers.h"
 #include "FileHelpers.h"
+#include "IContentBrowserSingleton.h"
 #include "Internationalization/Culture.h"
 #include "Misc/EngineVersion.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Types/SandboxedFileChangeInfo.h"
+#include "UObject/SoftObjectPath.h"
 
 #include "AIAssistantBackgroundableToolCall.h"
 #include "AIAssistantConfig.h"
@@ -741,6 +746,38 @@ namespace UE::AIAssistant
 		}
 	}
 
+	void FWebApplication::OnAssetOpen(const FString& AssetPath)
+	{
+		// Accepts the short package-path form agents commonly emit (/Game/Foo/Bar) as well as
+		// a full object path, and rejects roots the Content Browser can't show.
+		FString FailureReason;
+		const FString ObjectPath =
+			EditorScriptingHelpers::ConvertAnyPathToObjectPath(AssetPath, FailureReason);
+		if (ObjectPath.IsEmpty())
+		{
+			UE_LOGF(LogAIAssistant, Warning, "Can't reveal asset: %ls", *FailureReason);
+			return;
+		}
+
+		IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
+		if (!AssetRegistry)
+		{
+			UE_LOGF(
+				LogAIAssistant, Warning,
+				"Asset registry unavailable for path: %ls", *ObjectPath);
+			return;
+		}
+
+		const FAssetData Data = AssetRegistry->GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
+		if (!Data.IsValid())
+		{
+			UE_LOGF(LogAIAssistant, Warning, "Asset not found at path: %ls", *ObjectPath);
+			return;
+		}
+		// SyncBrowserToAssets works from FAssetData, so revealing does not load the asset.
+		IContentBrowserSingleton::Get().SyncBrowserToAssets({ Data });
+	}
+
 	void FWebApplication::OnStopGenerating(const FConversationId& ConversationId)
 	{
 		UE::TUniqueLock StateLock(StateMutex);
@@ -853,7 +890,8 @@ namespace UE::AIAssistant
 
 	void FWebApplication::RegisterForConversationUpdates()
 	{
-		if (OnConversationUpdateHandle.IsSet() && OnPendingFileDecisionHandle.IsSet())
+		if (OnConversationUpdateHandle.IsSet() && OnPendingFileDecisionHandle.IsSet()
+			&& OnAssetOpenHandle.IsSet())
 		{
 			return;
 		}
@@ -961,6 +999,36 @@ namespace UE::AIAssistant
 							This->OnPendingFileDecisionHandle.Emplace(HandleOrError.GetValue());
 						});
 				}
+
+				if (!This->OnAssetOpenHandle.IsSet())
+				{
+					WebApi.RegisterOnAssetOpen(
+						[WeakThis](FString AssetPath)
+						{
+							auto This = WeakThis.Pin();
+							if (!This) return;
+
+							This->OnAssetOpen(AssetPath);
+						}).Next([WeakThis](auto HandleOrError) {
+							auto This = WeakThis.Pin();
+							if (!This) return;
+
+							// Degrade gracefully if the frontend predates this callback: a failed
+							// registration (e.g. the eda function is missing) leaves asset-open
+							// disabled but keeps the assistant usable, rather than being a fatal
+							// load error.
+							if (HandleOrError.HasError())
+							{
+								UE_LOGF(
+									LogAIAssistant, Warning,
+									"registerOnAssetOpen unavailable; opening assets from chat "
+									"links is disabled: %ls",
+									*HandleOrError.GetError());
+								return;
+							}
+							This->OnAssetOpenHandle.Emplace(HandleOrError.GetValue());
+						});
+				}
 			});
 	}
 
@@ -1005,9 +1073,14 @@ namespace UE::AIAssistant
 			{
 				MaybeWebApi->UnregisterOnPendingFileDecision(*OnPendingFileDecisionHandle);
 			}
+			if (OnAssetOpenHandle.IsSet())
+			{
+				MaybeWebApi->UnregisterOnAssetOpen(*OnAssetOpenHandle);
+			}
 		}
 		OnConversationUpdateHandle.Reset();
 		OnPendingFileDecisionHandle.Reset();
+		OnAssetOpenHandle.Reset();
 	}
 
 	void FWebApplication::ResetPageState()
@@ -1071,6 +1144,25 @@ namespace UE::AIAssistant
 		auto& Schema = AgentEnvironment->Schema.Emplace();
 		Schema.ToolsetsRawJson = GetToolsetRegistry().GetToolsetJsonSchemas();
 		return AgentEnvironment;
+	}
+
+	bool FWebApplication::DispatchAssetsDropped(TArrayView<const FAssetData> Assets)
+	{
+		FDragAndDropPayload Payload;
+		Payload.Assets.Reserve(Assets.Num());
+		for (const FAssetData& Data : Assets)
+		{
+			FAssistantAssetRef Ref;
+			Ref.Name = Data.AssetName.ToString();
+			Ref.Path = Data.GetSoftObjectPath().ToString();
+			Ref.AssetType = Data.AssetClassPath.GetAssetName().ToString();
+			Payload.Assets.Add(MoveTemp(Ref));
+		}
+		return WithWebApi(
+			[Payload = MoveTemp(Payload)](FWebApi& WebApi)
+			{
+				WebApi.ConsumeDragAndDropPayload(Payload);
+			});
 	}
 
 } // namespace UE::AIAssistant

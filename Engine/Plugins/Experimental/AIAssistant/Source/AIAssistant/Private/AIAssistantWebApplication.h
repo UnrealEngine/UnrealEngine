@@ -31,6 +31,8 @@ namespace UE::FileSandboxCore
 	class ISandboxInstance;
 }
 
+struct FAssetData;
+
 namespace UE::AIAssistant
 {
 	// Assistant web application.
@@ -95,6 +97,10 @@ namespace UE::AIAssistant
 
 		// Add pending files modified by tool calls to the conversation.
 		void UpdatePendingFileList(FUpdatePendingFileListOptions&& Options);
+
+		// Send dropped assets to the frontend. Returns false without dispatching if the
+		// application isn't loaded.
+		bool DispatchAssetsDropped(TArrayView<const FAssetData> Assets);
 
 		// Should be called before navigation to a new webpage occurs.
 		void OnBeforeNavigation(const FString& Url, const FWebNavigationRequest& Request);
@@ -213,6 +219,9 @@ namespace UE::AIAssistant
 		// Handle pending file decision (accept/reject) from the user.
 		void OnPendingFileDecision(const FOnPendingFileDecisionOptions& Options);
 
+		// Handle an asset-open request from the frontend.
+		void OnAssetOpen(const FString& AssetPath);
+
 		// Handle stop generating notification from the frontend.
 		void OnStopGenerating(const FConversationId& ConversationId);
 
@@ -264,6 +273,8 @@ namespace UE::AIAssistant
 		TOptional<FWebApi::FEventCallbackHandle> OnConversationUpdateHandle;
 		// Handle for pending file decision registration.
 		TOptional<FWebApi::FEventCallbackHandle> OnPendingFileDecisionHandle;
+		// Handle for asset-open callback registration.
+		TOptional<FWebApi::FEventCallbackHandle> OnAssetOpenHandle;
 		// The set of message IDs that have been processed previously.
 		TSet<FMessageId> ProcessedMessageIds;
 		// Set of tool call IDs that have been processed.
