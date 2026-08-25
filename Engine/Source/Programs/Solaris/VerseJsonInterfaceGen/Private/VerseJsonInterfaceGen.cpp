@@ -449,6 +449,12 @@ private:
 			Effects &= ~uLang::EffectSets::NoRollback;
 		}
 		
+		const bool bHasDictates = Effects[uLang::EEffect::dictates];
+		if (bHasDictates)
+		{
+			Effects &= ~uLang::EffectSets::Dictates;
+		}
+
 		uLang::TOptional<uLang::TArray<const uLang::CClass*>> EffectClasses =
 			Program.ConvertEffectSetToEffectClasses(Effects, uLang::SEffectSet{});
 		ULANG_ASSERT(EffectClasses);
@@ -457,6 +463,10 @@ private:
 		for (const uLang::CClass* EffectClass : *EffectClasses)
 		{
 			Writer.String(*EffectClass->AsCode());
+		}
+		if (bHasDictates)
+		{
+			Writer.String("dictates");
 		}
 		if (bHasNoRollback)
 		{
