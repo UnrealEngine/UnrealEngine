@@ -55,6 +55,9 @@ public:
 	const FAES::FAESKey& GetEncryptionKey() const { return ContainerFile.EncryptionKey; }
 	TIoStatusOr<FIoContainerHeader> ReadContainerHeader(bool bReadSoftRefs) const;
 	void ReopenAllFileHandles();
+#if !UE_BUILD_SHIPPING
+	void GetChunkIds(TArray<FIoChunkId>& Out) const;
+#endif
 
 private:
 	const FIoOffsetAndLength* FindChunkInternal(const FIoChunkId& ChunkId) const;

@@ -13,6 +13,7 @@
 #include "IO/IoChunkEncoding.h"
 #include "IO/IoContainerHeader.h"
 #include "IO/IoContainerId.h"
+#include "IO/IoDebugCommands.h"
 #include "IO/IoDispatcher.h"
 #include "IO/IoDispatcherBackend.h"
 #include "IO/IoOffsetLength.h"
@@ -89,7 +90,10 @@ private:
 ////////////////////////////////////////////////////////////////////////////////
 struct FChunkLookup
 {
-	const FIoOffsetAndLength* Find(const FIoChunkId& ChunkId) const;
+	const FIoOffsetAndLength*	Find(const FIoChunkId& ChunkId) const;
+#if !UE_BUILD_SHIPPING
+	void						GetChunkIds(TArray<FIoChunkId>& Out);
+#endif
 
 	enum class EType : uint8
 	{
@@ -159,6 +163,25 @@ const FIoOffsetAndLength* FChunkLookup::Find(const FIoChunkId& ChunkId) const
 
 	return nullptr;
 };
+
+#if !UE_BUILD_SHIPPING
+void FChunkLookup::GetChunkIds(TArray<FIoChunkId>& Out)
+{
+	if (Type == EType::Default)
+	{
+		Out.Reserve(Out.Num() + DefaultMap.Num());
+		for (const TPair<FIoChunkId, FIoOffsetAndLength>& Kv : DefaultMap)
+		{
+			Out.Add(Kv.Key);
+		}
+	}
+	else
+	{
+		Out.Append(PerfectMap.ChunkIds);
+	}
+}
+#endif
+
 ////////////////////////////////////////////////////////////////////////////////
 struct FContainer;
 
@@ -615,6 +638,9 @@ public:
 	FRWLock&						GetLock() { return RwLock; }
 	FRWLock&						GetLock() const { return RwLock; }
 	void							Tick();
+#if !UE_BUILD_SHIPPING
+	void							GetChunkIds(TArray<FIoChunkId>& Out) const;
+#endif
 
 private:
 	TArray<FUniqueContainer>		MountedContainers;
@@ -757,6 +783,16 @@ void FFileIoStore::Tick()
 	ContainersToUnload.TryUnload();
 }
 
+#if !UE_BUILD_SHIPPING
+void FFileIoStore::GetChunkIds(TArray<FIoChunkId>& Out) const
+{
+	for (const FUniqueContainer& Container : MountedContainers)
+	{
+		Container->ChunkLookup.GetChunkIds(Out);
+	}
+}
+#endif
+
 ////////////////////////////////////////////////////////////////////////////////
 struct FResolvedRequest
 {
@@ -796,7 +832,7 @@ using FRequestAllocator = TSingleThreadedSlabAllocator<FResolvedRequest>;
 class FFileIoDispatcherBackend final
 	: public IFileIoDispatcherBackend
 {
-	using FSharedBackendContext = TSharedPtr<const FIoDispatcherBackendContext>;
+	using FSharedBackendContext				= TSharedPtr<const FIoDispatcherBackendContext>;
 public:
 											FFileIoDispatcherBackend();
 	virtual									~FFileIoDispatcherBackend();
@@ -836,10 +872,20 @@ private:
 ////////////////////////////////////////////////////////////////////////////////
 FFileIoDispatcherBackend::FFileIoDispatcherBackend()
 {
+#if !UE_BUILD_SHIPPING
+	IIoDebugCommands::Get().RegisterIoStore(GetName(), [this](TArray<FIoChunkId>& Out)
+	{
+		FReadScopeLock ReadScope(IoStore.GetLock());
+		IoStore.GetChunkIds(Out);
+	});
+#endif //!UE_BUILD_SHIPPING
 }
 
 FFileIoDispatcherBackend::~FFileIoDispatcherBackend()
 {
+#if !UE_BUILD_SHIPPING
+	IIoDebugCommands::Get().UnregisterIoStore(GetName());
+#endif //!UE_BUILD_SHIPPING
 }
 
 TIoStatusOr<FIoContainerHeader> FFileIoDispatcherBackend::Mount(

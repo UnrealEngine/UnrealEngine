@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IoDispatcherFileBackend.h"
 #include "Misc/AESCTR.h"
@@ -27,6 +27,7 @@
 #include "Modules/ModuleManager.h"
 #include "IO/IoElasticBlockCache.h"
 #include "IO/IoContainerHeader.h"
+#include "IO/IoDebugCommands.h"
 #include "IO/IoDispatcherConfig.h"
 #include "IO/IoDispatcherFilesystemStats.h"
 #include "Serialization/MemoryReader.h"
@@ -1091,6 +1092,24 @@ void FFileIoStoreReader::ReopenAllFileHandles()
 	}
 }
 
+#if !UE_BUILD_SHIPPING
+void FFileIoStoreReader::GetChunkIds(TArray<FIoChunkId>& Out) const
+{
+	if (bHasPerfectHashMap)
+	{
+		Out.Append(PerfectHashMap.TocChunkIds);
+	}
+	else
+	{
+		Out.Reserve(Out.Num() + TocImperfectHashMapFallback.Num());
+		for (const TPair<FIoChunkId, FIoOffsetAndLength>& Kv : TocImperfectHashMapFallback)
+		{
+			Out.Add(Kv.Key);
+		}
+	}
+}
+#endif
+
 FFileIoStoreResolvedRequest::FFileIoStoreResolvedRequest(
 	FIoRequestImpl& InDispatcherRequest,
 	FFileIoStoreContainerFile* InContainerFile,
@@ -1423,10 +1442,23 @@ FFileIoStore::FFileIoStore(TUniquePtr<IPlatformFileIoStore>&& InPlatformImpl)
 	, RequestTracker(RequestAllocator, RequestQueue)
 	, PlatformImpl(MoveTemp(InPlatformImpl))
 {
+#if !UE_BUILD_SHIPPING
+	IIoDebugCommands::Get().RegisterIoStore(GetName(), [this](TArray<FIoChunkId>& Out)
+	{
+		FReadScopeLock _(IoStoreReadersLock);
+		for (const TUniquePtr<FFileIoStoreReader>& Reader : IoStoreReaders)
+		{
+			Reader->GetChunkIds(Out);
+		}
+	});
+#endif //!UE_BUILD_SHIPPING
 }
 
 FFileIoStore::~FFileIoStore()
 {
+#if !UE_BUILD_SHIPPING
+	IIoDebugCommands::Get().UnregisterIoStore(GetName());
+#endif //!UE_BUILD_SHIPPING
 	StopThread();
 }
 
