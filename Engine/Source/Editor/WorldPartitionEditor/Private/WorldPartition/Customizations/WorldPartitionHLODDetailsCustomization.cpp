@@ -20,10 +20,12 @@
 #include "IContentBrowserSingleton.h"
 #include "Interfaces/IMainFrameModule.h"
 #include "IStructureDetailsView.h"
+#include "Materials/MaterialInterface.h"
 #include "MaterialShared.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/ScopedSlowTask.h"
 #include "PropertyHandle.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
@@ -148,6 +150,10 @@ FReply FWorldPartitionHLODDetailsCustomization::OnBuildHLODInternal(bool bForceB
 	TArray<UActorComponent*> ActorComponents;
 	Algo::ForEach(SelectedHLODActors, [&ActorComponents](AWorldPartitionHLOD* HLODActor) { ActorComponents.Append(HLODActor->GetComponents().Array()); });
 
+	// BuildHLOD() destroys these and GCs before returning; keep them alive until the render state and material contexts below are destroyed.
+	TArray<TStrongObjectPtr<UObject>> KeepAlive;
+	Algo::Transform(ActorComponents, KeepAlive, [](UActorComponent* ActorComponent) { return TStrongObjectPtr<UObject>(ActorComponent); });
+
 	// Recreate render states for all the components we're about to process
 	FGlobalComponentRecreateRenderStateContext RecreateRenderStateContext(ActorComponents);
 
@@ -167,6 +173,7 @@ FReply FWorldPartitionHLODDetailsCustomization::OnBuildHLODInternal(bool bForceB
 				if (UsedMaterial)
 				{
 					MaterialUpdateContext.AddMaterialInterface(UsedMaterial);
+					KeepAlive.Emplace(UsedMaterial);
 				}
 			}
 		}
