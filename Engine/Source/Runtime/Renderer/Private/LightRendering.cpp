@@ -37,6 +37,7 @@
 #include "Materials/MaterialRenderProxy.h"
 #include "RHIResourceUtils.h"
 #include "RectLightSceneProxy.h"
+#include "LocalLightSceneProxy.h"
 #include "Shadows/FirstPersonSelfShadow.h"
 #include "PixelShaderUtils.h"
 #include "SceneViewState.h"
@@ -206,6 +207,14 @@ static TAutoConsoleVariable<int32> CVarMegaLightsSimpleLightMode(
 	TEXT("1 - Simple lights marked as allowing MegaLights are handled. (default)\n")
 	TEXT("2 - All simple lights are handled."),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
+
+static int32 GLightClipPlanesVertexMorph = 1;
+static FAutoConsoleVariableRef CVarLightClipPlanesVertexMorph(
+	TEXT("r.LightClipPlanes.VertexMorph"),
+	GLightClipPlanesVertexMorph,
+	TEXT("Whether the light volume mesh is morphed to the clip box.\n")
+	TEXT("0 rasterizes the full volume and leaves clipping to the pixel shader mask."),
+	ECVF_RenderThreadSafe);
 
 #if ENABLE_DEBUG_DISCARD_PROP
 static float GDebugLightDiscardProp = 0.0f;
@@ -555,6 +564,9 @@ FDeferredLightVS::FParameters FDeferredLightVS::GetParameters(const FViewInfo& V
 	}
 	Out.Geometry = FStencilingGeometryShaderParameters::GetParameters(FVector4f(0, 0, 0, 0));
 	Out.FullScreenRect = GetFullScreenRectParameters(X, Y, SizeX, SizeY, U, V, SizeU, SizeV, TargetSize, TextureSize);
+	Out.LightClipAmountMax = FVector3f::ZeroVector;
+	Out.LightClipAmountMin = FVector3f::ZeroVector;
+	Out.LightRotationQuatXYZ = FVector3f::ZeroVector;
 	return Out;
 }
 
@@ -574,7 +586,24 @@ FDeferredLightVS::FParameters FDeferredLightVS::GetParameters(const FViewInfo& V
 		View.ViewRect.Size(),
 		View.GetSceneTexturesConfig().Extent);
 
+	Out.LightClipAmountMax = FVector3f::ZeroVector;
+	Out.LightClipAmountMin = FVector3f::ZeroVector;
+	Out.LightRotationQuatXYZ = FVector3f::ZeroVector;
+
 	return Out;
+}
+
+float GetLightClipMeshMorphScale()
+{
+	return GLightClipPlanesVertexMorph != 0 ? 1.0f : 0.0f;
+}
+
+bool IsCameraInsideLightGeometry(const FViewInfo& View, const FSphere& LightBounds)
+{
+	return ((FVector)View.ViewMatrices.GetViewOrigin() - LightBounds.Center).SizeSquared() < FMath::Square(LightBounds.W * 1.05f + View.NearClippingDistance * 2.0f)
+		// Always draw backfaces in ortho
+		//@todo - accurate ortho camera / light intersection
+		|| !View.IsPerspectiveProjection();
 }
 
 FDeferredLightVS::FParameters FDeferredLightVS::GetParameters(const FViewInfo& View, const FSphere& LightBounds, bool bBindViewUniform)
@@ -589,6 +618,9 @@ FDeferredLightVS::FParameters FDeferredLightVS::GetParameters(const FViewInfo& V
 	}
 	Out.Geometry = FStencilingGeometryShaderParameters::GetParameters((FVector4f)StencilingSpherePosAndScale); // LWC_TODO: Precision loss
 	Out.FullScreenRect = GetFullScreenRectParameters(0, 0, 0, 0, 0, 0, 0, 0, FIntPoint(1, 1), FIntPoint(1, 1));
+	Out.LightClipAmountMax = FVector3f::ZeroVector;
+	Out.LightClipAmountMin = FVector3f::ZeroVector;
+	Out.LightRotationQuatXYZ = FVector3f::ZeroVector;
 	return Out;
 }
 
@@ -601,6 +633,18 @@ FDeferredLightVS::FParameters FDeferredLightVS::GetParameters(const FViewInfo& V
 	}
 	Out.Geometry = FStencilingGeometryShaderParameters::GetParameters(View, LightSceneInfo);
 	Out.FullScreenRect = GetFullScreenRectParameters(0, 0, 0, 0, 0, 0, 0, 0, FIntPoint(1, 1), FIntPoint(1, 1));
+	FVector3f ClipAmountMax = FVector3f::ZeroVector;
+	FVector3f ClipAmountMin = FVector3f::ZeroVector;
+	FVector3f RotationQuatXYZ = FVector3f::ZeroVector;
+	if (LightSceneInfo->Proxy->IsLocalLight())
+	{
+		static_cast<const FLocalLightSceneProxy*>(LightSceneInfo->Proxy)->GetClipParameters(ClipAmountMax, ClipAmountMin, RotationQuatXYZ);
+	}
+	// Disable mesh morphing for camera-inside draws to preserve coverage.
+	const float MeshMorphScale = IsCameraInsideLightGeometry(View, LightSceneInfo->Proxy->GetBoundingSphere()) ? 0.0f : GetLightClipMeshMorphScale();
+	Out.LightClipAmountMax = ClipAmountMax * MeshMorphScale;
+	Out.LightClipAmountMin = ClipAmountMin * MeshMorphScale;
+	Out.LightRotationQuatXYZ = RotationQuatXYZ;
 	return Out;
 }
 
@@ -631,6 +675,44 @@ uint32 GetShadowedBits(const FSceneView& View, const FLightSceneInfo& LightScene
 	return ShadowedBits;
 }
 
+FLightClipBoxParameters GetLightClipBoxParameters(const FSceneView& View, const FLocalLightSceneProxy& Proxy)
+{
+	FLightClipBoxParameters Out;
+	Out.LightClipBoxRow0 = FVector4f::Zero();
+	Out.LightClipBoxRow1 = FVector4f::Zero();
+	Out.LightClipBoxRow2 = FVector4f::Zero();
+
+	FVector3f ClipAmountMax;
+	FVector3f ClipAmountMin;
+	FVector3f RotationQuatXYZ;
+	Proxy.GetClipParameters(ClipAmountMax, ClipAmountMin, RotationQuatXYZ);
+	if (ClipAmountMax.IsZero() && ClipAmountMin.IsZero())
+	{
+		return Out;
+	}
+
+	const FMatrix& LightToWorld = Proxy.GetLightToWorld();
+	// Add world positions in double precision before converting to float.
+	const FVector3f LightTranslatedWorldPosition = FVector3f(LightToWorld.GetOrigin() + View.ViewMatrices.GetPreViewTranslation());
+	const float Radius = Proxy.GetRadius();
+
+	FVector4f* Rows[3] = { &Out.LightClipBoxRow0, &Out.LightClipBoxRow1, &Out.LightClipBoxRow2 };
+	const EAxis::Type Axes[3] = { EAxis::X, EAxis::Y, EAxis::Z };
+	for (int32 AxisIndex = 0; AxisIndex < 3; ++AxisIndex)
+	{
+		const float MaxDistance = (1.0f - ClipAmountMax[AxisIndex]) * Radius;
+		const float MinDistance = (ClipAmountMin[AxisIndex] - 1.0f) * Radius;
+		const float Center = 0.5f * (MaxDistance + MinDistance);
+		const float Extent = FMath::Max(0.5f * (MaxDistance - MinDistance), UE_KINDA_SMALL_NUMBER);
+
+		// LightToWorld has no scale.
+		const FVector3f ScaledAxis = FVector3f(LightToWorld.GetUnitAxis(Axes[AxisIndex])) / Extent;
+		*Rows[AxisIndex] = FVector4f(ScaledAxis, -(FVector3f::DotProduct(ScaledAxis, LightTranslatedWorldPosition) + Center / Extent));
+	}
+
+	return Out;
+}
+
 FDeferredLightUniformStruct GetDeferredLightParameters(const FSceneView& View, const FLightSceneInfo& LightSceneInfo, bool bUseLightFunctionAtlas, uint32 LightFlags)
 {
 	FDeferredLightUniformStruct Out;
@@ -638,6 +720,16 @@ FDeferredLightUniformStruct GetDeferredLightParameters(const FSceneView& View, c
 	FLightRenderParameters LightParameters;
 	LightSceneInfo.Proxy->GetLightShaderParameters(LightParameters, LightFlags);
 	LightParameters.MakeShaderParameters(View.ViewMatrices, View.GetLastEyeAdaptationExposure(), Out.LightParameters);
+	if (LightSceneInfo.Proxy->IsLocalLight())
+	{
+		Out.ClipBox = GetLightClipBoxParameters(View, *static_cast<const FLocalLightSceneProxy*>(LightSceneInfo.Proxy));
+	}
+	else
+	{
+		Out.ClipBox.LightClipBoxRow0 = FVector4f::Zero();
+		Out.ClipBox.LightClipBoxRow1 = FVector4f::Zero();
+		Out.ClipBox.LightClipBoxRow2 = FVector4f::Zero();
+	}
 
 	const bool bIsRayTracedLight = ShouldRenderRayTracingShadowsForLight(*View.Family, *LightSceneInfo.Proxy);
 
@@ -745,6 +837,14 @@ FDeferredLightUniformStruct GetSimpleDeferredLightParameters(
 	Out.LightParameters.IESAtlasIndex = INDEX_NONE;
 	Out.LightParameters.LightFunctionAtlasLightIndex = 0;
 	Out.LightParameters.bAffectsTranslucentLighting = 0;
+	Out.LightParameters.ClipAmountMax = FVector3f::ZeroVector;
+	Out.LightParameters.ClipAmountMin = FVector3f::ZeroVector;
+	Out.LightParameters.RotationQuatXYZ = FVector3f::ZeroVector;
+
+	Out.ClipBox.LightClipBoxRow0 = FVector4f::Zero();
+	Out.ClipBox.LightClipBoxRow1 = FVector4f::Zero();
+	Out.ClipBox.LightClipBoxRow2 = FVector4f::Zero();
+
 	return Out;
 }
 FDeferredLightUniformStruct GetSimpleDeferredLightParameters(
@@ -2984,11 +3084,7 @@ static void InternalRenderLight(
 		FGraphicsPipelineStateInitializer GraphicsPSOInit;
 		RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
 
-		const bool bCameraInsideLightGeometry = ((FVector)View.ViewMatrices.GetViewOrigin() - LightBounds.Center).SizeSquared() < FMath::Square(LightBounds.W * 1.05f + View.NearClippingDistance * 2.0f)
-			//const bool bCameraInsideLightGeometry = LightProxy->AffectsBounds( FSphere( View.ViewMatrices.GetViewOrigin(), View.NearClippingDistance * 2.0f ) )
-				// Always draw backfaces in ortho
-				//@todo - accurate ortho camera / light intersection
-			|| !View.IsPerspectiveProjection();
+		const bool bCameraInsideLightGeometry = IsCameraInsideLightGeometry(View, LightBounds);
 
 		const uint32 StencilRef = SetupLightGraphicsPSOState(LightType == LightType_Directional, bCameraInsideLightGeometry, View.bReverseCulling, SubstrateTileMaterialType, GraphicsPSOInit, View.GetShaderPlatform());
 
@@ -3822,10 +3918,7 @@ static void InternalRenderSimpleLightsStandardDeferred(
 			// Set the device viewport for the view.
 			RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);
 
-			const bool bCameraInsideLightGeometry = ((FVector)View.ViewMatrices.GetViewOrigin() - LightBounds.Center).SizeSquared() < FMath::Square(LightBounds.W * 1.05f + View.NearClippingDistance * 2.0f)
-							// Always draw backfaces in ortho
-							//@todo - accurate ortho camera / light intersection
-							|| !View.IsPerspectiveProjection();
+			const bool bCameraInsideLightGeometry = IsCameraInsideLightGeometry(View, LightBounds);
 
 			const uint32 StencilRef = SetBoundingGeometryRasterizerAndDepthState(GraphicsPSOInit, View.bReverseCulling, bCameraInsideLightGeometry, TileType);
 			GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GetVertexDeclarationFVector4();

@@ -3,6 +3,7 @@
 // Mobile scalable local-light rendering: the medium/far instanced tiers (near is drawn by MobileDeferredShadingPass).
 
 #include "MobileLightRendering.h"
+#include "Algo/Partition.h"
 #include "ScenePrivate.h"
 #include "SceneView.h"
 #include "SceneManagement.h"
@@ -58,21 +59,21 @@ static float GMobileScalableLocalLightsNearDistance = 2000.0f;
 static FAutoConsoleVariableRef CVarMobileScalableLocalLightsNearDistance(
 	TEXT("r.Mobile.ScalableLocalLights.NearDistance"),
 	GMobileScalableLocalLightsNearDistance,
-	TEXT("Local lights whose center is within this distance (world units) of the camera always stay in the near tier. 0 disables."),
+	TEXT("Local lights whose center is within this distance (world units) of the camera always stay in the Near tier. 0 disables."),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
 static float GMobileScalableLocalLightsMediumScreenRadius = 0.15f;
 static FAutoConsoleVariableRef CVarMobileScalableLocalLightsMediumScreenRadius(
 	TEXT("r.Mobile.ScalableLocalLights.MediumScreenRadius"),
 	GMobileScalableLocalLightsMediumScreenRadius,
-	TEXT("A light whose projected screen radius (LOD screen-size metric, viewport fraction) is above this stays near regardless of distance."),
+	TEXT("A light whose projected screen radius (LOD screen-size metric, viewport fraction) is above this stays Near regardless of distance."),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
 static float GMobileScalableLocalLightsFarScreenRadius = 0.08f;
 static FAutoConsoleVariableRef CVarMobileScalableLocalLightsFarScreenRadius(
 	TEXT("r.Mobile.ScalableLocalLights.FarScreenRadius"),
 	GMobileScalableLocalLightsFarScreenRadius,
-	TEXT("A light whose projected screen radius (LOD screen-size metric, viewport fraction) drops below this, and which is past the far distance, is demoted to the far tier."),
+	TEXT("A light whose projected screen radius (LOD screen-size metric, viewport fraction) drops below this, is demoted to the Far tier."),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
 static float GMobileScalableLocalLightsFeatureFadeFraction = 0.25f;
@@ -87,7 +88,15 @@ static float GMobileScalableLocalLightsMinPerceptibleLuminance = 0.05f;
 static FAutoConsoleVariableRef CVarMobileScalableLocalLightsMinPerceptibleLuminance(
 	TEXT("r.Mobile.ScalableLocalLights.MinPerceptibleLuminance"),
 	GMobileScalableLocalLightsMinPerceptibleLuminance,
-	TEXT("Volume-tightening perceptible-luminance floor for instanced local lights (medium and far). 0 disables."),
+	TEXT("Volume-tightening perceptible-luminance floor for instanced local lights (Medium and Far). 0 disables."),
+	ECVF_RenderThreadSafe | ECVF_Scalability);
+
+
+static int32 GMobileScalableLocalLightsForceTier = -1;
+static FAutoConsoleVariableRef CVarMobileScalableLocalLightsForceTier(
+	TEXT("r.Mobile.ScalableLocalLights.ForceTier"),
+	GMobileScalableLocalLightsForceTier,
+	TEXT("Force a specfic tier for all lights."),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
 // Medium point tier: subdivided octahedron (frequency 3 -> 38 verts / 72 tris), tighter than a UV sphere for the tri count.
@@ -286,8 +295,7 @@ public:
 	FBufferRHIRef SpotConeIndexBuffer;
 	int32 SpotConeIndexCount = 0;
 
-	FVertexDeclarationRHIRef SphereVertexDeclaration; // point tiers: stream 0 sphere pos, stream 1 FMobileLocalLightInstanceData
-	FVertexDeclarationRHIRef ConeVertexDeclaration;   // spot tiers: stream 0 dummy, stream 1 FMobileLocalLightConeInstanceData
+	FVertexDeclarationRHIRef InstanceVertexDeclaration;
 
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
@@ -322,21 +330,9 @@ public:
 			Elements.Add(FVertexElement(1, 16, VET_Float4, 2, InstanceStride, true));
 			Elements.Add(FVertexElement(1, 32, VET_Float4, 3, InstanceStride, true));
 			Elements.Add(FVertexElement(1, 48, VET_Float4, 4, InstanceStride, true));
-			SphereVertexDeclaration = PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
-		}
-
-		{
-			const uint16 InstanceStride = sizeof(FMobileLocalLightConeInstanceData);
-			FVertexDeclarationElementList Elements;
-			Elements.Add(FVertexElement(0, 0, VET_Float4, 0, sizeof(FVector4f), false));
-			Elements.Add(FVertexElement(1, 0,  VET_Float4, 1, InstanceStride, true));
-			Elements.Add(FVertexElement(1, 16, VET_Float4, 2, InstanceStride, true));
-			Elements.Add(FVertexElement(1, 32, VET_Float4, 3, InstanceStride, true));
-			Elements.Add(FVertexElement(1, 48, VET_Float4, 4, InstanceStride, true));
 			Elements.Add(FVertexElement(1, 64, VET_Float4, 5, InstanceStride, true));
 			Elements.Add(FVertexElement(1, 80, VET_Float4, 6, InstanceStride, true));
-			Elements.Add(FVertexElement(1, 96, VET_Float4, 7, InstanceStride, true));
-			ConeVertexDeclaration = PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
+			InstanceVertexDeclaration = PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
 		}
 	}
 
@@ -346,8 +342,7 @@ public:
 		OctasphereIndexBuffer.SafeRelease();
 		SpotConeDummyVertexBuffer.SafeRelease();
 		SpotConeIndexBuffer.SafeRelease();
-		SphereVertexDeclaration.SafeRelease();
-		ConeVertexDeclaration.SafeRelease();
+		InstanceVertexDeclaration.SafeRelease();
 	}
 };
 
@@ -380,11 +375,13 @@ public:
 	SHADER_USE_PARAMETER_STRUCT(FMobileInstancedLocalLightVS, FGlobalShader);
 
 	class FRadialLightTypeDim : SHADER_PERMUTATION_RANGE_INT("RADIAL_LIGHT_TYPE", LIGHT_TYPE_POINT, LIGHT_TYPE_SPOT);
-	using FPermutationDomain = TShaderPermutationDomain<FRadialLightTypeDim>;
+	class FLightClipPlanesDim : SHADER_PERMUTATION_BOOL("USE_LIGHT_CLIP_PLANES");
+	using FPermutationDomain = TShaderPermutationDomain<FRadialLightTypeDim, FLightClipPlanesDim>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER(float, InstancedSphereRadiusScale)
+		SHADER_PARAMETER(float, ClipMeshMorphScale)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -415,7 +412,8 @@ public:
 
 	class FFarTier : SHADER_PERMUTATION_BOOL("INSTANCED_LIGHT_FAR");
 	class FRadialLightTypeDim : SHADER_PERMUTATION_RANGE_INT("RADIAL_LIGHT_TYPE", LIGHT_TYPE_POINT, LIGHT_TYPE_SPOT);
-	using FPermutationDomain = TShaderPermutationDomain<FFarTier, FRadialLightTypeDim>;
+	class FLightClipPlanesDim : SHADER_PERMUTATION_BOOL("USE_LIGHT_CLIP_PLANES");
+	using FPermutationDomain = TShaderPermutationDomain<FFarTier, FRadialLightTypeDim, FLightClipPlanesDim>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
@@ -574,6 +572,14 @@ FMobileLocalLightClassification ClassifyMobileLocalLight(const FViewInfo& View, 
 		return FMobileLocalLightClassification{};
 	}
 
+	if (GMobileScalableLocalLightsForceTier >= (int32)EMobileLocalLightTier::Near && 
+		GMobileScalableLocalLightsForceTier <= (int32)EMobileLocalLightTier::Far)
+	{
+		FMobileLocalLightClassification Result;
+		Result.Tier = (EMobileLocalLightTier)GMobileScalableLocalLightsForceTier;
+		return Result;
+	}
+
 	// Lighting-channel lights can't use the instanced path (it only lights the default channel), so they stay Near regardless of quality.
 	if (SortedLight.SortKey.Fields.bUsesLightingChannels)
 	{
@@ -636,6 +642,16 @@ FMobileLocalLightClassification ClassifyMobileSimpleLight(const FViewInfo& View,
 	return Result;
 }
 
+// Packs three [0, 2] values into an exactly representable 24-bit integer.
+static float PackLightClipAmount(const FVector3f& ClipAmount)
+{
+	const uint32 X = (uint32)FMath::RoundToInt(FMath::Clamp(ClipAmount.X, 0.0f, 2.0f) * (255.0f / 2.0f));
+	const uint32 Y = (uint32)FMath::RoundToInt(FMath::Clamp(ClipAmount.Y, 0.0f, 2.0f) * (255.0f / 2.0f));
+	const uint32 Z = (uint32)FMath::RoundToInt(FMath::Clamp(ClipAmount.Z, 0.0f, 2.0f) * (255.0f / 2.0f));
+	const uint32 Packed = X | (Y << 8) | (Z << 16);
+	return FMath::AsFloat(Packed);
+}
+
 static FMobileLocalLightInstanceData MakeLocalLightInstanceData(const FLightShaderParameters& Light, float VolumeRadiusScale, float FeatureFade)
 {
 	FMobileLocalLightInstanceData Out;
@@ -643,26 +659,8 @@ static FMobileLocalLightInstanceData MakeLocalLightInstanceData(const FLightShad
 	Out.Data1 = FVector4f(Light.Color, Light.FalloffExponent);
 	Out.Data2 = FVector4f(Light.Direction, Light.SpecularScale * FeatureFade);
 	Out.Data3 = FVector4f(Light.SpotAngles.X, Light.SpotAngles.Y, Light.DiffuseScale, VolumeRadiusScale);
-	return Out;
-}
-
-// Right-handed unit basis (X = spot forward) + apex in the transform rows 
-// No scale baked in, the VS builds the cone from the light radius + outer angle. GetDirection() is the true forward (Light.Direction is negated)
-static FMobileLocalLightConeInstanceData MakeSpotInstanceData(const FLightSceneInfo& LightSceneInfo, const FLightShaderParameters& Light, float VolumeScale, float FeatureFade)
-{
-	const FLightSceneProxy* Proxy = LightSceneInfo.Proxy;
-
-	const FVector3f Forward = FVector3f(Proxy->GetDirection()).GetSafeNormal();
-	const FVector3f UpRef = FMath::Abs(Forward.Z) < 0.99f ? FVector3f(0.0f, 0.0f, 1.0f) : FVector3f(1.0f, 0.0f, 0.0f);
-	const FVector3f AxisZ = FVector3f::CrossProduct(Forward, UpRef).GetSafeNormal();
-	const FVector3f AxisY = FVector3f::CrossProduct(AxisZ, Forward);
-	const FVector3f Apex = Light.TranslatedWorldPosition;
-
-	FMobileLocalLightConeInstanceData Out;
-	Out.Transform0 = FVector4f(Forward.X, AxisY.X, AxisZ.X, Apex.X);
-	Out.Transform1 = FVector4f(Forward.Y, AxisY.Y, AxisZ.Y, Apex.Y);
-	Out.Transform2 = FVector4f(Forward.Z, AxisY.Z, AxisZ.Z, Apex.Z);
-	Out.Light = MakeLocalLightInstanceData(Light, VolumeScale, FeatureFade);
+	Out.Data4 = FVector4f(Light.RotationQuatXYZ, 0.0f);
+	Out.Data5 = FVector4f(PackLightClipAmount(Light.ClipAmountMax), PackLightClipAmount(Light.ClipAmountMin), 0.0f, 0.0f);
 	return Out;
 }
 
@@ -725,16 +723,11 @@ void AddMobileLocalLightInstance(
 	}
 
 	FMobileInstancedLightBucketSet& Set = bCameraInside ? Buckets.Inside : Buckets.Outside;
-	if (LightSceneInfo.Proxy->GetLightType() == LightType_Spot)
-	{
-		TArray<FMobileLocalLightConeInstanceData, SceneRenderingAllocator>& Bucket = bFarTier ? Set.FarSpotCone : Set.MediumSpotCone;
-		Bucket.Add(MakeSpotInstanceData(LightSceneInfo, LightParameters, VolumeScale, FeatureFade));
-	}
-	else
-	{
-		TArray<FMobileLocalLightInstanceData, SceneRenderingAllocator>& Bucket = bFarTier ? Set.FarPoint : Set.MediumPoint;
-		Bucket.Add(MakeLocalLightInstanceData(LightParameters, VolumeScale, FeatureFade));
-	}
+	const bool bSpotLight = LightSceneInfo.Proxy->GetLightType() == LightType_Spot;
+	TArray<FMobileLocalLightInstanceData, SceneRenderingAllocator>& Bucket = bSpotLight
+		? (bFarTier ? Set.FarSpotCone : Set.MediumSpotCone)
+		: (bFarTier ? Set.FarPoint : Set.MediumPoint);
+	Bucket.Add(MakeLocalLightInstanceData(LightParameters, VolumeScale, FeatureFade));
 }
 
 void AddMobileSimpleLightInstance(
@@ -763,16 +756,18 @@ void AddMobileSimpleLightInstance(
 	Bucket.Add(MakeLocalLightInstanceData(LightParameters, VolumeScale, FeatureFade));
 }
 
-static void DrawInstancedSphereBucket(
+static void DrawInstancedLightBucket(
 	FRHICommandList& RHICmdList,
 	const FViewInfo& View,
 	const FGraphicsPipelineStateInitializer& BasePSOInit,
 	const TShaderRef<FMobileInstancedLocalLightVS>& VertexShader,
 	const TShaderRef<FMobileInstancedLocalLightPS>& PixelShader,
+	void (*DrawMesh)(FRHICommandList&, uint32),
 	FRHIBuffer* InstanceBuffer,
 	uint32 InstanceByteOffset,
 	int32 NumInstances,
-	float SphereRadiusScale)
+	float SphereRadiusScale,
+	float ClipMeshMorphScale)
 {
 	if (NumInstances == 0)
 	{
@@ -780,7 +775,7 @@ static void DrawInstancedSphereBucket(
 	}
 
 	FGraphicsPipelineStateInitializer GraphicsPSOInit = BasePSOInit;
-	GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GMobileLightRenderingResources.SphereVertexDeclaration;
+	GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GMobileLightRenderingResources.InstanceVertexDeclaration;
 	GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
 	GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
 	// Stencil ref = lit bit, default lighting channel contributes 0 (see RenderInstancedLocalLights).
@@ -789,6 +784,7 @@ static void DrawInstancedSphereBucket(
 	FMobileInstancedLocalLightVS::FParameters ParametersVS;
 	ParametersVS.View = View.ViewUniformBuffer;
 	ParametersVS.InstancedSphereRadiusScale = SphereRadiusScale;
+	ParametersVS.ClipMeshMorphScale = ClipMeshMorphScale;
 	SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), ParametersVS);
 
 	FMobileInstancedLocalLightPS::FParameters ParametersPS;
@@ -796,44 +792,7 @@ static void DrawInstancedSphereBucket(
 	SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), ParametersPS);
 
 	RHICmdList.SetStreamSource(1, InstanceBuffer, InstanceByteOffset);
-	DrawInstancedPointSphere(RHICmdList, NumInstances);
-}
-
-static void DrawInstancedConeBucket(
-	FRHICommandList& RHICmdList,
-	const FViewInfo& View,
-	const FGraphicsPipelineStateInitializer& BasePSOInit,
-	const TShaderRef<FMobileInstancedLocalLightVS>& VertexShader,
-	const TShaderRef<FMobileInstancedLocalLightPS>& PixelShader,
-	FRHIBuffer* InstanceBuffer,
-	uint32 InstanceByteOffset,
-	int32 NumInstances,
-	float SphereRadiusScale)
-{
-	if (NumInstances == 0)
-	{
-		return;
-	}
-
-	FGraphicsPipelineStateInitializer GraphicsPSOInit = BasePSOInit;
-	GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GMobileLightRenderingResources.ConeVertexDeclaration;
-	GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-	GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
-	// Stencil ref = lit bit, default lighting channel contributes 0 (see RenderInstancedLocalLights).
-	SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, GET_STENCIL_BIT_MASK(MOBILE_DEFAULTLIT, 1));
-
-	FMobileInstancedLocalLightVS::FParameters ParametersVS;
-	ParametersVS.View = View.ViewUniformBuffer;
-	ParametersVS.InstancedSphereRadiusScale = SphereRadiusScale;
-	SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), ParametersVS);
-
-	FMobileInstancedLocalLightPS::FParameters ParametersPS;
-	ParametersPS.View = View.ViewUniformBuffer;
-	SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), ParametersPS);
-
-	RHICmdList.SetStreamSource(1, InstanceBuffer, InstanceByteOffset);
-
-	DrawInstancedSpotCone(RHICmdList, NumInstances);
+	DrawMesh(RHICmdList, NumInstances);
 }
 
 // Byte offset of each bucket inside the concatenated per-view instance buffer (see BuildConcatenatedInstanceBuffer).
@@ -845,6 +804,19 @@ struct FMobileInstancedBucketOffsets
 	uint32 FarSpotCone = 0;
 };
 
+void FMobileInstancedLightBucketSet::PartitionClippedLights()
+{
+	auto IsUnclipped = [](const FMobileLocalLightInstanceData& Instance)
+	{
+		return Instance.Data5.X == 0.0f && Instance.Data5.Y == 0.0f;
+	};
+
+	NumUnclippedMediumPoint = Algo::Partition(MediumPoint.GetData(), MediumPoint.Num(), IsUnclipped);
+	NumUnclippedFarPoint = Algo::Partition(FarPoint.GetData(), FarPoint.Num(), IsUnclipped);
+	NumUnclippedMediumSpotCone = Algo::Partition(MediumSpotCone.GetData(), MediumSpotCone.Num(), IsUnclipped);
+	NumUnclippedFarSpotCone = Algo::Partition(FarSpotCone.GetData(), FarSpotCone.Num(), IsUnclipped);
+}
+
 static FBufferRHIRef BuildConcatenatedInstanceBuffer(
 	FRHICommandList& RHICmdList,
 	const FMobileInstancedLightBucketSet& Buckets,
@@ -854,7 +826,7 @@ static FBufferRHIRef BuildConcatenatedInstanceBuffer(
 	TArray<uint8, SceneRenderingAllocator> InstanceBytes;
 	InstanceBytes.Reserve(
 		(Buckets.MediumPoint.Num() + Buckets.FarPoint.Num()) * (int32)sizeof(FMobileLocalLightInstanceData) +
-		(Buckets.MediumSpotCone.Num() + Buckets.FarSpotCone.Num()) * (int32)sizeof(FMobileLocalLightConeInstanceData)
+		(Buckets.MediumSpotCone.Num() + Buckets.FarSpotCone.Num()) * (int32)sizeof(FMobileLocalLightInstanceData)
 	);
 
 	auto AppendBucket = [&InstanceBytes](const auto& Bucket) -> uint32
@@ -875,7 +847,7 @@ static FBufferRHIRef BuildConcatenatedInstanceBuffer(
 	return UE::RHIResourceUtils::CreateVertexBufferFromArray(RHICmdList, DebugName, EBufferUsageFlags::Volatile, MakeConstArrayView(InstanceBytes));
 }
 
-void RenderInstancedLocalLights(FRHICommandList& RHICmdList, const FViewInfo& View, const FMobileInstancedLightBuckets& Buckets)
+void RenderInstancedLocalLights(FRHICommandList& RHICmdList, const FViewInfo& View, FMobileInstancedLightBuckets& Buckets)
 {
 	if (Buckets.IsEmpty())
 	{
@@ -884,25 +856,25 @@ void RenderInstancedLocalLights(FRHICommandList& RHICmdList, const FViewInfo& Vi
 
 	SCOPED_DRAW_EVENT(RHICmdList, InstancedLocalLights);
 
-	FMobileInstancedLocalLightVS::FPermutationDomain SphereVSPerm;
-	SphereVSPerm.Set<FMobileInstancedLocalLightVS::FRadialLightTypeDim>(LIGHT_TYPE_POINT);
-	TShaderMapRef<FMobileInstancedLocalLightVS> SphereVertexShader(View.ShaderMap, SphereVSPerm);
+	Buckets.Outside.PartitionClippedLights();
+	Buckets.Inside.PartitionClippedLights();
 
-	FMobileInstancedLocalLightVS::FPermutationDomain ConeVSPerm;
-	ConeVSPerm.Set<FMobileInstancedLocalLightVS::FRadialLightTypeDim>(LIGHT_TYPE_SPOT);
-	TShaderMapRef<FMobileInstancedLocalLightVS> ConeVertexShader(View.ShaderMap, ConeVSPerm);
+	auto GetInstancedVS = [&View](bool bSpotLight, bool bClipPlanes)
+	{
+		FMobileInstancedLocalLightVS::FPermutationDomain Perm;
+		Perm.Set<FMobileInstancedLocalLightVS::FRadialLightTypeDim>(bSpotLight ? LIGHT_TYPE_SPOT : LIGHT_TYPE_POINT);
+		Perm.Set<FMobileInstancedLocalLightVS::FLightClipPlanesDim>(bClipPlanes);
+		return TShaderMapRef<FMobileInstancedLocalLightVS>(View.ShaderMap, Perm);
+	};
 
-	auto GetInstancedPS = [&View](bool bFarTier, bool bSpotLight)
+	auto GetInstancedPS = [&View](bool bFarTier, bool bSpotLight, bool bClipPlanes)
 	{
 		FMobileInstancedLocalLightPS::FPermutationDomain Perm;
 		Perm.Set<FMobileInstancedLocalLightPS::FFarTier>(bFarTier);
 		Perm.Set<FMobileInstancedLocalLightPS::FRadialLightTypeDim>(bSpotLight ? LIGHT_TYPE_SPOT : LIGHT_TYPE_POINT);
+		Perm.Set<FMobileInstancedLocalLightPS::FLightClipPlanesDim>(bClipPlanes);
 		return TShaderMapRef<FMobileInstancedLocalLightPS>(View.ShaderMap, Perm);
 	};
-	TShaderMapRef<FMobileInstancedLocalLightPS> MediumPointPixelShader = GetInstancedPS(false, false);
-	TShaderMapRef<FMobileInstancedLocalLightPS> FarPointPixelShader = GetInstancedPS(true, false);
-	TShaderMapRef<FMobileInstancedLocalLightPS> MediumSpotPixelShader = GetInstancedPS(false, true);
-	TShaderMapRef<FMobileInstancedLocalLightPS> FarSpotPixelShader = GetInstancedPS(true, true);
 
 	// Scalable local lights are always on the default lighting channel (ClassifyMobileLocalLight keeps channel-using lights Near)
 	constexpr uint32 LightingChannel = 0u;
@@ -920,16 +892,45 @@ void RenderInstancedLocalLights(FRHICommandList& RHICmdList, const FViewInfo& Vi
 
 	const float SphereRadiusScale = GetInstancedSphereRadiusScale();
 
+	// Draw each bucket as unclipped then clipped ranges.
+	auto DrawBucketRanges = [&RHICmdList, &View, &GetInstancedVS, &GetInstancedPS, SphereRadiusScale](
+		const FGraphicsPipelineStateInitializer& PSOInit,
+		bool bFarTier,
+		bool bSpotLight,
+		FRHIBuffer* InstanceBufferRHI,
+		uint32 BucketByteOffset,
+		int32 NumInstances,
+		int32 NumUnclipped,
+		float ClipMeshMorphScale)
+	{
+		void (*DrawMesh)(FRHICommandList&, uint32) = bSpotLight ? &DrawInstancedSpotCone : &DrawInstancedPointSphere;
+
+		if (NumUnclipped > 0)
+		{
+			DrawInstancedLightBucket(RHICmdList, View, PSOInit, GetInstancedVS(bSpotLight, false), GetInstancedPS(bFarTier, bSpotLight, false),
+				DrawMesh, InstanceBufferRHI, BucketByteOffset, NumUnclipped, SphereRadiusScale, ClipMeshMorphScale);
+		}
+
+		const int32 NumClipped = NumInstances - NumUnclipped;
+		if (NumClipped > 0)
+		{
+			const uint32 ClippedByteOffset = BucketByteOffset + (uint32)NumUnclipped * (uint32)sizeof(FMobileLocalLightInstanceData);
+			DrawInstancedLightBucket(RHICmdList, View, PSOInit, GetInstancedVS(bSpotLight, true), GetInstancedPS(bFarTier, bSpotLight, true),
+				DrawMesh, InstanceBufferRHI, ClippedByteOffset, NumClipped, SphereRadiusScale, ClipMeshMorphScale);
+		}
+	};
+
 	if (!Buckets.Outside.IsEmpty())
 	{
 		FMobileInstancedBucketOffsets Offsets;
 		FBufferRHIRef InstanceBuffer = BuildConcatenatedInstanceBuffer(RHICmdList, Buckets.Outside, TEXT("MobileLocalLightInstances"), Offsets);
 		FRHIBuffer* InstanceBufferRHI = InstanceBuffer.GetReference();
 
-		DrawInstancedSphereBucket(RHICmdList, View, BasePSOInit, SphereVertexShader, MediumPointPixelShader, InstanceBufferRHI, Offsets.MediumPoint, Buckets.Outside.MediumPoint.Num(), SphereRadiusScale);
-		DrawInstancedSphereBucket(RHICmdList, View, BasePSOInit, SphereVertexShader, FarPointPixelShader, InstanceBufferRHI, Offsets.FarPoint, Buckets.Outside.FarPoint.Num(), SphereRadiusScale);
-		DrawInstancedConeBucket(RHICmdList, View, BasePSOInit, ConeVertexShader, MediumSpotPixelShader, InstanceBufferRHI, Offsets.MediumSpotCone, Buckets.Outside.MediumSpotCone.Num(), SphereRadiusScale);
-		DrawInstancedConeBucket(RHICmdList, View, BasePSOInit, ConeVertexShader, FarSpotPixelShader, InstanceBufferRHI, Offsets.FarSpotCone, Buckets.Outside.FarSpotCone.Num(), SphereRadiusScale);
+		const float ClipMeshMorphScale = GetLightClipMeshMorphScale();
+		DrawBucketRanges(BasePSOInit, /*bFarTier*/ false, /*bSpotLight*/ false, InstanceBufferRHI, Offsets.MediumPoint, Buckets.Outside.MediumPoint.Num(), Buckets.Outside.NumUnclippedMediumPoint, ClipMeshMorphScale);
+		DrawBucketRanges(BasePSOInit, /*bFarTier*/ true, /*bSpotLight*/ false, InstanceBufferRHI, Offsets.FarPoint, Buckets.Outside.FarPoint.Num(), Buckets.Outside.NumUnclippedFarPoint, ClipMeshMorphScale);
+		DrawBucketRanges(BasePSOInit, /*bFarTier*/ false, /*bSpotLight*/ true, InstanceBufferRHI, Offsets.MediumSpotCone, Buckets.Outside.MediumSpotCone.Num(), Buckets.Outside.NumUnclippedMediumSpotCone, ClipMeshMorphScale);
+		DrawBucketRanges(BasePSOInit, /*bFarTier*/ true, /*bSpotLight*/ true, InstanceBufferRHI, Offsets.FarSpotCone, Buckets.Outside.FarSpotCone.Num(), Buckets.Outside.NumUnclippedFarSpotCone, ClipMeshMorphScale);
 	}
 
 	if (!Buckets.Inside.IsEmpty())
@@ -946,10 +947,12 @@ void RenderInstancedLocalLights(FRHICommandList& RHICmdList, const FViewInfo& Vi
 		FBufferRHIRef InstanceBuffer = BuildConcatenatedInstanceBuffer(RHICmdList, Buckets.Inside, TEXT("MobileLocalLightInstancesInside"), Offsets);
 		FRHIBuffer* InstanceBufferRHI = InstanceBuffer.GetReference();
 
-		DrawInstancedSphereBucket(RHICmdList, View, InsidePSOInit, SphereVertexShader, MediumPointPixelShader, InstanceBufferRHI, Offsets.MediumPoint, Buckets.Inside.MediumPoint.Num(), SphereRadiusScale);
-		DrawInstancedSphereBucket(RHICmdList, View, InsidePSOInit, SphereVertexShader, FarPointPixelShader, InstanceBufferRHI, Offsets.FarPoint, Buckets.Inside.FarPoint.Num(), SphereRadiusScale);
-		DrawInstancedConeBucket(RHICmdList, View, InsidePSOInit, ConeVertexShader, MediumSpotPixelShader, InstanceBufferRHI, Offsets.MediumSpotCone, Buckets.Inside.MediumSpotCone.Num(), SphereRadiusScale);
-		DrawInstancedConeBucket(RHICmdList, View, InsidePSOInit, ConeVertexShader, FarSpotPixelShader, InstanceBufferRHI, Offsets.FarSpotCone, Buckets.Inside.FarSpotCone.Num(), SphereRadiusScale);
+		// Backfaces with depth always: the clamped mesh loses coverage the mask cannot put back, so keep the whole volume
+		constexpr float ClipMeshMorphScale = 0.0f;
+		DrawBucketRanges(InsidePSOInit, /*bFarTier*/ false, /*bSpotLight*/ false, InstanceBufferRHI, Offsets.MediumPoint, Buckets.Inside.MediumPoint.Num(), Buckets.Inside.NumUnclippedMediumPoint, ClipMeshMorphScale);
+		DrawBucketRanges(InsidePSOInit, /*bFarTier*/ true, /*bSpotLight*/ false, InstanceBufferRHI, Offsets.FarPoint, Buckets.Inside.FarPoint.Num(), Buckets.Inside.NumUnclippedFarPoint, ClipMeshMorphScale);
+		DrawBucketRanges(InsidePSOInit, /*bFarTier*/ false, /*bSpotLight*/ true, InstanceBufferRHI, Offsets.MediumSpotCone, Buckets.Inside.MediumSpotCone.Num(), Buckets.Inside.NumUnclippedMediumSpotCone, ClipMeshMorphScale);
+		DrawBucketRanges(InsidePSOInit, /*bFarTier*/ true, /*bSpotLight*/ true, InstanceBufferRHI, Offsets.FarSpotCone, Buckets.Inside.FarSpotCone.Num(), Buckets.Inside.NumUnclippedFarSpotCone, ClipMeshMorphScale);
 	}
 }
 
@@ -1029,10 +1032,12 @@ void VisualizeMobileLightShapes(
 
 		FMobileInstancedLocalLightVS::FPermutationDomain SphereVSPerm;
 		SphereVSPerm.Set<FMobileInstancedLocalLightVS::FRadialLightTypeDim>(LIGHT_TYPE_POINT);
+		SphereVSPerm.Set<FMobileInstancedLocalLightVS::FLightClipPlanesDim>(true);
 		TShaderMapRef<FMobileInstancedLocalLightVS> SphereVertexShader(View.ShaderMap, SphereVSPerm);
 
 		FMobileInstancedLocalLightVS::FPermutationDomain ConeVSPerm;
 		ConeVSPerm.Set<FMobileInstancedLocalLightVS::FRadialLightTypeDim>(LIGHT_TYPE_SPOT);
+		ConeVSPerm.Set<FMobileInstancedLocalLightVS::FLightClipPlanesDim>(true);
 		TShaderMapRef<FMobileInstancedLocalLightVS> ConeVertexShader(View.ShaderMap, ConeVSPerm);
 
 		FMobileVisualizeLightTierPS::FPermutationDomain PSPerm;
@@ -1055,6 +1060,7 @@ void VisualizeMobileLightShapes(
 			FMobileInstancedLocalLightVS::FParameters ParametersVS;
 			ParametersVS.View = View.ViewUniformBuffer;
 			ParametersVS.InstancedSphereRadiusScale = SphereRadiusScale;
+			ParametersVS.ClipMeshMorphScale = GetLightClipMeshMorphScale();
 			SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), ParametersVS);
 
 			FMobileVisualizeLightTierPS::FParameters ParametersPS;
@@ -1067,13 +1073,12 @@ void VisualizeMobileLightShapes(
 		};
 
 		const float SphereRadiusScale = GetInstancedSphereRadiusScale();
-		FRHIVertexDeclaration* SphereDecl = GMobileLightRenderingResources.SphereVertexDeclaration;
-		FRHIVertexDeclaration* ConeDecl = GMobileLightRenderingResources.ConeVertexDeclaration;
+		FRHIVertexDeclaration* InstanceDecl = GMobileLightRenderingResources.InstanceVertexDeclaration;
 
-		DrawVizBucket(SphereDecl, SphereVertexShader, &DrawInstancedPointSphere, Offsets.MediumPoint, Buckets.Outside.MediumPoint.Num(), SphereRadiusScale, GMobileLightTierColorMedium);
-		DrawVizBucket(SphereDecl, SphereVertexShader, &DrawInstancedPointSphere, Offsets.FarPoint, Buckets.Outside.FarPoint.Num(), SphereRadiusScale, GMobileLightTierColorFar);
-		DrawVizBucket(ConeDecl, ConeVertexShader, &DrawInstancedSpotCone, Offsets.MediumSpotCone, Buckets.Outside.MediumSpotCone.Num(), SphereRadiusScale, GMobileLightTierColorMedium);
-		DrawVizBucket(ConeDecl, ConeVertexShader, &DrawInstancedSpotCone, Offsets.FarSpotCone, Buckets.Outside.FarSpotCone.Num(), SphereRadiusScale, GMobileLightTierColorFar);
+		DrawVizBucket(InstanceDecl, SphereVertexShader, &DrawInstancedPointSphere, Offsets.MediumPoint, Buckets.Outside.MediumPoint.Num(), SphereRadiusScale, GMobileLightTierColorMedium);
+		DrawVizBucket(InstanceDecl, SphereVertexShader, &DrawInstancedPointSphere, Offsets.FarPoint, Buckets.Outside.FarPoint.Num(), SphereRadiusScale, GMobileLightTierColorFar);
+		DrawVizBucket(InstanceDecl, ConeVertexShader, &DrawInstancedSpotCone, Offsets.MediumSpotCone, Buckets.Outside.MediumSpotCone.Num(), SphereRadiusScale, GMobileLightTierColorMedium);
+		DrawVizBucket(InstanceDecl, ConeVertexShader, &DrawInstancedSpotCone, Offsets.FarSpotCone, Buckets.Outside.FarSpotCone.Num(), SphereRadiusScale, GMobileLightTierColorFar);
 	}
 }
 
@@ -1092,20 +1097,18 @@ void MobileInstancedLocalLightGlobalPSOCollector(const FSceneTexturesConfig& Sce
 	// Precache PSOs are never required to be present.
 	const bool bRequired = false;
 
-	auto GetInstancedVS = [&](bool bCone) -> FRHIVertexShader*
+	auto GetInstancedVS = [&](bool bCone, bool bClipPlanes) -> FRHIVertexShader*
 	{
 		FMobileInstancedLocalLightVS::FPermutationDomain Perm;
 		Perm.Set<FMobileInstancedLocalLightVS::FRadialLightTypeDim>(bCone ? LIGHT_TYPE_SPOT : LIGHT_TYPE_POINT);
+		Perm.Set<FMobileInstancedLocalLightVS::FLightClipPlanesDim>(bClipPlanes);
 		TShaderMapRef<FMobileInstancedLocalLightVS> VertexShader(GlobalShaderMap, Perm);
 		return VertexShader.GetVertexShader(bRequired);
 	};
 
-	FRHIVertexShader* SphereVS = GetInstancedVS(false);
-	FRHIVertexShader* ConeVS = GetInstancedVS(true);
-	FRHIVertexDeclaration* SphereDecl = GMobileLightRenderingResources.SphereVertexDeclaration;
-	FRHIVertexDeclaration* ConeDecl = GMobileLightRenderingResources.ConeVertexDeclaration;
+	FRHIVertexDeclaration* InstanceDecl = GMobileLightRenderingResources.InstanceVertexDeclaration;
 
-	auto AddPSOInitializer = [&](FRHIVertexShader* RHIVertexShader, FRHIVertexDeclaration* VertexDeclaration, bool bFarTier, bool bSpotLight, bool bReverseCulling, bool bCameraInside)
+	auto AddPSOInitializer = [&](FRHIVertexShader* RHIVertexShader, FRHIVertexDeclaration* VertexDeclaration, bool bFarTier, bool bSpotLight, bool bReverseCulling, bool bCameraInside, bool bClipPlanes)
 	{
 		if (RHIVertexShader == nullptr || VertexDeclaration == nullptr)
 		{
@@ -1115,6 +1118,7 @@ void MobileInstancedLocalLightGlobalPSOCollector(const FSceneTexturesConfig& Sce
 		FMobileInstancedLocalLightPS::FPermutationDomain PermutationVectorPS;
 		PermutationVectorPS.Set<FMobileInstancedLocalLightPS::FFarTier>(bFarTier);
 		PermutationVectorPS.Set<FMobileInstancedLocalLightPS::FRadialLightTypeDim>(bSpotLight ? LIGHT_TYPE_SPOT : LIGHT_TYPE_POINT);
+		PermutationVectorPS.Set<FMobileInstancedLocalLightPS::FLightClipPlanesDim>(bClipPlanes);
 		TShaderMapRef<FMobileInstancedLocalLightPS> PixelShader(GlobalShaderMap, PermutationVectorPS);
 
 		FRHIPixelShader* RHIPixelShader = PixelShader.GetPixelShader(bRequired);
@@ -1182,17 +1186,25 @@ void MobileInstancedLocalLightGlobalPSOCollector(const FSceneTexturesConfig& Sce
 		PSOInitializers.Add(MoveTemp(PSOPrecacheData));
 	};
 
-	// Sphere VS + point PS, cone VS + spot PS, x medium/far, x both cull modes (reverse culling in mirrored views), x camera outside/inside.
-	for (int32 CameraInside = 0; CameraInside < 2; ++CameraInside)
+	// Sphere VS + point PS, cone VS + spot PS, x medium/far, x both cull modes (reverse culling in mirrored views),
+	// x camera outside/inside, x clipping planes (a per-light opt-in, so both runs of every bucket must be covered).
+	for (int32 ClipPlanes = 0; ClipPlanes < 2; ++ClipPlanes)
 	{
-		const bool bCameraInside = (CameraInside != 0);
-		for (int32 ReverseCulling = 0; ReverseCulling < 2; ++ReverseCulling)
+		const bool bClipPlanes = (ClipPlanes != 0);
+		FRHIVertexShader* SphereVS = GetInstancedVS(/*bCone*/ false, bClipPlanes);
+		FRHIVertexShader* ConeVS = GetInstancedVS(/*bCone*/ true, bClipPlanes);
+
+		for (int32 CameraInside = 0; CameraInside < 2; ++CameraInside)
 		{
-			const bool bReverseCulling = (ReverseCulling != 0);
-			AddPSOInitializer(SphereVS, SphereDecl, /*bFarTier*/ false, /*bSpotLight*/ false, bReverseCulling, bCameraInside);
-			AddPSOInitializer(SphereVS, SphereDecl, /*bFarTier*/ true, /*bSpotLight*/ false, bReverseCulling, bCameraInside);
-			AddPSOInitializer(ConeVS, ConeDecl, /*bFarTier*/ false, /*bSpotLight*/ true, bReverseCulling, bCameraInside);
-			AddPSOInitializer(ConeVS, ConeDecl, /*bFarTier*/ true, /*bSpotLight*/ true, bReverseCulling, bCameraInside);
+			const bool bCameraInside = (CameraInside != 0);
+			for (int32 ReverseCulling = 0; ReverseCulling < 2; ++ReverseCulling)
+			{
+				const bool bReverseCulling = (ReverseCulling != 0);
+				AddPSOInitializer(SphereVS, InstanceDecl, /*bFarTier*/ false, /*bSpotLight*/ false, bReverseCulling, bCameraInside, bClipPlanes);
+				AddPSOInitializer(SphereVS, InstanceDecl, /*bFarTier*/ true, /*bSpotLight*/ false, bReverseCulling, bCameraInside, bClipPlanes);
+				AddPSOInitializer(ConeVS, InstanceDecl, /*bFarTier*/ false, /*bSpotLight*/ true, bReverseCulling, bCameraInside, bClipPlanes);
+				AddPSOInitializer(ConeVS, InstanceDecl, /*bFarTier*/ true, /*bSpotLight*/ true, bReverseCulling, bCameraInside, bClipPlanes);
+			}
 		}
 	}
 }

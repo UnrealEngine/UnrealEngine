@@ -858,3 +858,75 @@ bool IsLightVisible(FLocalLightData InLight, float3 TranslatedWorldPosition)
 {
 	return IsLightVisible(InLight.Internal, TranslatedWorldPosition);
 }
+
+float3x3 MakeLightLocalToWorldRotation(float3 RotationQuatXYZ)
+{
+	const float X = RotationQuatXYZ.x;
+	const float Y = RotationQuatXYZ.y;
+	const float Z = RotationQuatXYZ.z;
+	const float W = sqrt(saturate(1.0f - dot(RotationQuatXYZ, RotationQuatXYZ)));
+	const float XX = X * X;
+	const float YY = Y * Y;
+	const float ZZ = Z * Z;
+	const float XY = X * Y;
+	const float XZ = X * Z;
+	const float YZ = Y * Z;
+	const float WX = W * X;
+	const float WY = W * Y;
+	const float WZ = W * Z;
+
+	return float3x3(
+		1.0f - 2.0f * (YY + ZZ), 2.0f * (XY + WZ), 2.0f * (XZ - WY),
+		2.0f * (XY - WZ), 1.0f - 2.0f * (XX + ZZ), 2.0f * (YZ + WX),
+		2.0f * (XZ + WY), 2.0f * (YZ - WX), 1.0f - 2.0f * (XX + YY));
+}
+
+float3 RotateLightLocalToWorld(float3 RotationQuatXYZ, float3 LocalPosition)
+{
+	const float W = sqrt(saturate(1.0f - dot(RotationQuatXYZ, RotationQuatXYZ)));
+	const float3 T = 2.0f * cross(RotationQuatXYZ, LocalPosition);
+	return LocalPosition + W * T + cross(RotationQuatXYZ, T);
+}
+
+float3 GetLightClipDistanceMax(float3 ClipAmountMax, float Radius)
+{
+	return (1.0f - ClipAmountMax) * Radius;
+}
+
+float3 GetLightClipDistanceMin(float3 ClipAmountMin, float Radius)
+{
+	return (ClipAmountMin - 1.0f) * Radius;
+}
+
+float3 ClampToLightClipBox(float3 ClipDistanceMin, float3 ClipDistanceMax, float3 LocalPosition)
+{
+	return clamp(LocalPosition, ClipDistanceMin, ClipDistanceMax);
+}
+
+// Scale the cone axis instead of flattening its wider slices.
+float GetLightClipConeAxialFraction(float ClipDistance, float ConeAxialLength)
+{
+	return ConeAxialLength > 0.0f ? saturate(ClipDistance / ConeAxialLength) : 1.0f;
+}
+
+// Builds one row of the translated-world to normalized clip-box transform.
+float4 MakeLightClipBoxRow(float3 Axis, float3 LightTranslatedWorldPosition, float ClipDistanceMin, float ClipDistanceMax)
+{
+	const float Center = 0.5f * (ClipDistanceMax + ClipDistanceMin);
+	const float Extent = max(0.5f * (ClipDistanceMax - ClipDistanceMin), 0.0001f);
+	const float3 ScaledAxis = Axis / Extent;
+	return float4(ScaledAxis, -(dot(ScaledAxis, LightTranslatedWorldPosition) + Center / Extent));
+}
+
+float3 GetLightClipBoxPosition(float4 Row0, float4 Row1, float4 Row2, float3 TranslatedWorldPosition)
+{
+	const float4 Position = float4(TranslatedWorldPosition, 1.0f);
+	return float3(dot(Position, Row0), dot(Position, Row1), dot(Position, Row2));
+}
+
+// Test all six box faces with three dot products.
+half GetLightClipMask(float4 Row0, float4 Row1, float4 Row2, float3 TranslatedWorldPosition)
+{
+	const float3 BoxPosition = GetLightClipBoxPosition(Row0, Row1, Row2, TranslatedWorldPosition);
+	return all(abs(BoxPosition) <= 1.0f) ? 1.0 : 0.0;
+}

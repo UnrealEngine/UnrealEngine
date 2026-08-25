@@ -22,6 +22,10 @@ public:
 	/** One over the light's radius. */
 	float InvRadius;
 
+	/** Clip box in light local space, as a fraction of the radius. -1 to 1 keeps the whole volume. */
+	FVector3f ClipMin;
+	FVector3f ClipMax;
+
 	/** Initialization constructors. */
 	FLocalLightSceneProxy(const ULocalLightComponent* Component);
 	ENGINE_API FLocalLightSceneProxy(const FLocalLightSceneProxyDesc& LightDesc);
@@ -38,6 +42,7 @@ public:
 	ENGINE_API virtual float GetEffectiveScreenRadius(const FViewMatrices& ShadowViewMatrices, const FIntPoint& CameraViewRectSize) const override;
 	ENGINE_API virtual bool GetPerObjectProjectedShadowInitializer(const FBoxSphereBounds& SubjectBounds, class FPerObjectProjectedShadowInitializer& OutInitializer) const override;
 	ENGINE_API virtual bool IsLocalLight() const override;
+	ENGINE_API void GetClipParameters(FVector3f& OutClipAmountMax, FVector3f& OutClipAmountMin, FVector3f& OutRotationQuatXYZ) const;
 	//~End FLightSceneProxy Interface
 
 	/**
@@ -49,6 +54,9 @@ public:
 
 	/** Updates the light scene info's radius from the component. */
 	ENGINE_API void UpdateRadius(float ComponentRadius);
+
+	/** Updates the clip box from the component. Clamps to [-1, 1] and keeps Min at or below Max. */
+	ENGINE_API void UpdateClipRanges(const FVector3f& ComponentClipMin, const FVector3f& ComponentClipMax);
 
 	virtual FVector GetPerObjectProjectedShadowProjectionPoint(const FBoxSphereBounds& SubjectBounds) const;
 

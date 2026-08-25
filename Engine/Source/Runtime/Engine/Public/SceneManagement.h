@@ -1151,11 +1151,20 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLightShaderParameters, ENGINE_API)
 	// IES texture slice index
 	SHADER_PARAMETER(float, IESAtlasIndex)
 
+	// Light clipping range, all-zero disables clipping
+	SHADER_PARAMETER(FVector3f, ClipAmountMax)
+
 	// Index of the light function in the atlas
 	SHADER_PARAMETER(uint32, LightFunctionAtlasLightIndex)
 
+	// Light clipping range, all-zero disables clipping
+	SHADER_PARAMETER(FVector3f, ClipAmountMin)
+	
 	// Wether the light affect translucent material or not
 	SHADER_PARAMETER(uint32, bAffectsTranslucentLighting)
+	
+	// Light rotation
+	SHADER_PARAMETER(FVector3f, RotationQuatXYZ)
 
 END_SHADER_PARAMETER_STRUCT()
 
@@ -1240,6 +1249,12 @@ struct FLightRenderParameters
 	uint32 bAffectsTranslucentLighting;
 
 	float InverseExposureBlend;
+
+	// Light clipping range, all-zero disables clipping
+	FVector3f ClipAmountMax = FVector3f::ZeroVector;
+	FVector3f ClipAmountMin = FVector3f::ZeroVector;
+	// Light rotation
+	FVector3f RotationQuatXYZ = FVector3f::ZeroVector;
 
 	// Return Invalid rect light atlas MIP level
 	static float GetRectLightAtlasInvalidMIPLevel() { return 32.f;  }

@@ -341,6 +341,13 @@ FDeferredLightData InitDeferredLightFromLightParameters(FLightShaderParameters I
 	return Out;
 }
 
+#if USE_LIGHT_CLIP_PLANES
+// FLightClipBoxParameters: translated-world to normalized clip-box transform rows
+float4 LightClipBoxRow0;
+float4 LightClipBoxRow1;
+float4 LightClipBoxRow2;
+#endif
+
 void MobileRadialLightPS(
 	float4 InScreenPosition : TEXCOORD0,
 #if MOBILE_MULTI_VIEW
@@ -376,6 +383,10 @@ void MobileRadialLightPS(
 			
 	FLightAccumulator DirectLighting = (FLightAccumulator)0;
 	FDeferredLightData LightData = InitDeferredLightFromLightParameters(GetRootLightShaderParameters(), RADIAL_LIGHT_TYPE);
+
+#if USE_LIGHT_CLIP_PLANES
+	LightData.Color *= GetLightClipMask(LightClipBoxRow0, LightClipBoxRow1, LightClipBoxRow2, TranslatedWorldPosition);
+#endif
 
 	// Affect the light color by any other shadow/transmittance before the lighting is evaluated
 	half Attenuation = ComputeLightProfileMultiplier(TranslatedWorldPosition, LightData.TranslatedWorldPosition, -LightData.Direction, LightData.Tangent, LightData.IESAtlasIndex);
@@ -447,6 +458,15 @@ void MobileRadialLightPS(
 }
 
 float InstancedSphereRadiusScale;
+// Zero disables mesh morphing but keeps pixel clipping.
+float ClipMeshMorphScale;
+
+// Matches PackLightClipAmount().
+float3 UnpackLightClipAmount(float Packed)
+{
+	const uint Bits = asuint(Packed);
+	return float3(Bits & 0xFF, (Bits >> 8) & 0xFF, (Bits >> 16) & 0xFF) * (2.0f / 255.0f);
+}
 
 #ifndef INSTANCED_CONE_NUM_SIDES
 #define INSTANCED_CONE_NUM_SIDES 8
@@ -456,7 +476,7 @@ float InstancedSphereRadiusScale;
 #define INSTANCED_CONE_NUM_SLICES 3
 #endif
 
-float3 GenerateSpotConeVertex(uint VertexId, float SphereRadius, float CosOuter)
+float3 GenerateSpotConeVertex(uint VertexId, float SphereRadius, float CosOuter, float ClipDistanceMaxX)
 {
 	const int   NumSides  = INSTANCED_CONE_NUM_SIDES;
 	const int   NumSlices = INSTANCED_CONE_NUM_SLICES;
@@ -466,6 +486,8 @@ float3 GenerateSpotConeVertex(uint VertexId, float SphereRadius, float CosOuter)
 	const float ZRadius   = SphereRadius * CosT;                  // axial distance to the cone/sphere junction
 	const float JunctionR = SphereRadius * SinT;                  // junction ring radius
 	const uint  CapStart  = NumSides * NumSlices;
+	// Scale the cone to keep the cut radius correct. Clip the minimum X in the pixel shader.
+	const float AxialFraction = GetLightClipConeAxialFraction(ClipDistanceMaxX, ZRadius);
 
 	uint Local = (VertexId < CapStart) ? VertexId : VertexId - CapStart;
 	uint Slice = Local / NumSides;
@@ -477,15 +499,15 @@ float3 GenerateSpotConeVertex(uint VertexId, float SphereRadius, float CosOuter)
 	float x, r;
 	if (VertexId < CapStart)
 	{
-		// Straight cone: linear from apex (t=0) to the junction ring (t=1).
-		float t = (float)Slice / (float)(NumSlices - 1);
+		// Straight cone: linear from apex (t=0) to the truncated end (t=1).
+		float t = AxialFraction * (float)Slice / (float)(NumSlices - 1);
 		x = ZRadius * t;
 		r = JunctionR * InvCosPerSide * t;
 	}
 	else
 	{
-		// Spherical cap: ring radius from 0 (pole, on axis at SphereRadius) out to the junction
-		float ur = JunctionR * (float)Slice / (float)(NumSlices - 1);
+		// Shrink the cap to meet the truncated cone.
+		float ur = JunctionR * AxialFraction * (float)Slice / (float)(NumSlices - 1);
 		r = ur * InvCosPerSide;
 		x = sqrt(max(0.0f, SphereRadius * SphereRadius - ur * ur));
 	}
@@ -493,42 +515,58 @@ float3 GenerateSpotConeVertex(uint VertexId, float SphereRadius, float CosOuter)
 }
 
 void MobileInstancedLocalLightVS(
-	in float3 InPosition : ATTRIBUTE0,		
-	in uint InVertexId : SV_VertexID,		
-#if RADIAL_LIGHT_TYPE == LIGHT_TYPE_SPOT
-	in float4 InTransform0 : ATTRIBUTE1,	// row 0 (world X): xyz unit orientation basis, w apex translation
-	in float4 InTransform1 : ATTRIBUTE2,	// row 1 (world Y)
-	in float4 InTransform2 : ATTRIBUTE3,	// row 2 (world Z)
-	in float4 InLight0 : ATTRIBUTE4,		// xyz TranslatedWorldPosition, w InvRadius
-	in float4 InLight1 : ATTRIBUTE5,		// xyz Color, w FalloffExponent
-	in float4 InLight2 : ATTRIBUTE6,		// xyz Direction, w SpecularScale
-	in float4 InLight3 : ATTRIBUTE7,		// xy SpotAngles, z DiffuseScale, w VolumeRadiusScale
-#else
+	in float3 InPosition : ATTRIBUTE0,		// unit sphere position, unused by the cone
+	in uint InVertexId : SV_VertexID,
 	in float4 InLight0 : ATTRIBUTE1,		// xyz TranslatedWorldPosition, w InvRadius
 	in float4 InLight1 : ATTRIBUTE2,		// xyz Color, w FalloffExponent
 	in float4 InLight2 : ATTRIBUTE3,		// xyz Direction, w SpecularScale
 	in float4 InLight3 : ATTRIBUTE4,		// xy SpotAngles, z DiffuseScale, w VolumeRadiusScale
+	in float4 InLight4 : ATTRIBUTE5,		// xyz light rotation quaternion XYZ
+#if USE_LIGHT_CLIP_PLANES
+	in float4 InLight5 : ATTRIBUTE6,		// x packed max side clip amounts, y packed min side clip amounts
 #endif
 	out float4 OutScreenPosition : TEXCOORD0,
 	nointerpolation out float4 OutLight0 : TEXCOORD1,
 	nointerpolation out float4 OutLight1 : TEXCOORD2,
 	nointerpolation out float4 OutLight2 : TEXCOORD3,
 	nointerpolation out float4 OutLight3 : TEXCOORD4,
+#if USE_LIGHT_CLIP_PLANES
+	nointerpolation out float4 OutClipBoxRow0 : TEXCOORD5,
+	nointerpolation out float4 OutClipBoxRow1 : TEXCOORD6,
+	nointerpolation out float4 OutClipBoxRow2 : TEXCOORD7,
+#endif
 	out float4 OutPosition : SV_POSITION
 	)
 {
-	float3 TranslatedWorldPosition;
-#if RADIAL_LIGHT_TYPE == LIGHT_TYPE_SPOT
-	// InstancedSphereRadiusScale conservatively extends the cap (matching the point sphere) so the volume boundary,
-	// and thus the tightening cutoff, lands at the same dim contribution as the point tier rather than at MinLum.
-	const float Radius = (1.0f / InLight0.w) * InstancedSphereRadiusScale * InLight3.w;
-	float3 LocalPos = GenerateSpotConeVertex(InVertexId, Radius, InLight3.x);
-	TranslatedWorldPosition.x = dot(InTransform0.xyz, LocalPos) + InTransform0.w;
-	TranslatedWorldPosition.y = dot(InTransform1.xyz, LocalPos) + InTransform1.w;
-	TranslatedWorldPosition.z = dot(InTransform2.xyz, LocalPos) + InTransform2.w;
+	const float LightRadius = rcp(InLight0.w);
+	const float Radius = LightRadius * InstancedSphereRadiusScale * InLight3.w;
+
+#if USE_LIGHT_CLIP_PLANES
+	// Use the attenuation radius so mesh tightening does not change the clip range.
+	const float3 ClipAmountMax = UnpackLightClipAmount(InLight5.x);
+	const float3 ClipAmountMin = UnpackLightClipAmount(InLight5.y);
+	const float3 ClipDistanceMax = GetLightClipDistanceMax(ClipAmountMax, LightRadius);
+	const float3 ClipDistanceMin = GetLightClipDistanceMin(ClipAmountMin, LightRadius);
+	const float3 MeshClipDistanceMax = GetLightClipDistanceMax(ClipAmountMax * ClipMeshMorphScale, LightRadius);
+	const float3 MeshClipDistanceMin = GetLightClipDistanceMin(ClipAmountMin * ClipMeshMorphScale, LightRadius);
 #else
-	const float Radius = (1.0f / InLight0.w) * InstancedSphereRadiusScale * InLight3.w;
-	TranslatedWorldPosition = InPosition * Radius + InLight0.xyz;
+	// Keep the mesh unchanged.
+	const float3 MeshClipDistanceMax = Radius;
+	const float3 MeshClipDistanceMin = -Radius;
+#endif
+
+#if RADIAL_LIGHT_TYPE == LIGHT_TYPE_SPOT
+	// Keep the apex to preserve conservative raster coverage.
+	const float3 ConeMeshClipDistanceMin = float3(-Radius, MeshClipDistanceMin.yz);
+	const float3 LocalPos = ClampToLightClipBox(ConeMeshClipDistanceMin, MeshClipDistanceMax, GenerateSpotConeVertex(InVertexId, Radius, InLight3.x, MeshClipDistanceMax.x));
+#else
+	const float3 LocalPos = ClampToLightClipBox(MeshClipDistanceMin, MeshClipDistanceMax, InPosition * Radius);
+#endif
+#if USE_LIGHT_CLIP_PLANES
+	const float3x3 LightLocalToWorldRotation = MakeLightLocalToWorldRotation(InLight4.xyz);
+	const float3 TranslatedWorldPosition = mul(LocalPos, LightLocalToWorldRotation) + InLight0.xyz;
+#else
+	const float3 TranslatedWorldPosition = RotateLightLocalToWorld(InLight4.xyz, LocalPos) + InLight0.xyz;
 #endif
 
 	OutScreenPosition = OutPosition = mul(float4(TranslatedWorldPosition, 1), View.TranslatedWorldToClip);
@@ -536,6 +574,11 @@ void MobileInstancedLocalLightVS(
 	OutLight1 = InLight1;
 	OutLight2 = InLight2;
 	OutLight3 = InLight3;
+#if USE_LIGHT_CLIP_PLANES
+	OutClipBoxRow0 = MakeLightClipBoxRow(LightLocalToWorldRotation[0], InLight0.xyz, ClipDistanceMin.x, ClipDistanceMax.x);
+	OutClipBoxRow1 = MakeLightClipBoxRow(LightLocalToWorldRotation[1], InLight0.xyz, ClipDistanceMin.y, ClipDistanceMax.y);
+	OutClipBoxRow2 = MakeLightClipBoxRow(LightLocalToWorldRotation[2], InLight0.xyz, ClipDistanceMin.z, ClipDistanceMax.z);
+#endif
 }
 
 #ifndef INSTANCED_LIGHT_FAR
@@ -568,6 +611,11 @@ void MobileInstancedLocalLightPS(
 	nointerpolation float4 InLight1 : TEXCOORD2,
 	nointerpolation float4 InLight2 : TEXCOORD3,
 	nointerpolation float4 InLight3 : TEXCOORD4,
+#if USE_LIGHT_CLIP_PLANES
+	nointerpolation float4 InClipBoxRow0 : TEXCOORD5,
+	nointerpolation float4 InClipBoxRow1 : TEXCOORD6,
+	nointerpolation float4 InClipBoxRow2 : TEXCOORD7,
+#endif
 #if MOBILE_MULTI_VIEW
 	in nointerpolation uint ViewId : SV_ViewID,
 #endif
@@ -595,6 +643,10 @@ void MobileInstancedLocalLightPS(
 	half3 CameraVector = normalize(TranslatedWorldPosition);
 
 	FDeferredLightData LightData = InitInstancedLightData(InLight0, InLight1, InLight2, InLight3);
+
+#if USE_LIGHT_CLIP_PLANES
+	LightData.Color *= GetLightClipMask(InClipBoxRow0, InClipBoxRow1, InClipBoxRow2, TranslatedWorldPosition);
+#endif
 
 	float3 ToLight = LightData.TranslatedWorldPosition - TranslatedWorldPosition;
 	float DistanceSqr = dot(ToLight, ToLight);
@@ -652,6 +704,9 @@ void MobileVisualizeLightTierPS(
 	nointerpolation float4 InLight1 : TEXCOORD2,
 	nointerpolation float4 InLight2 : TEXCOORD3,
 	nointerpolation float4 InLight3 : TEXCOORD4,
+	nointerpolation float4 InClipBoxRow0 : TEXCOORD5,
+	nointerpolation float4 InClipBoxRow1 : TEXCOORD6,
+	nointerpolation float4 InClipBoxRow2 : TEXCOORD7,
 #endif
 #if MOBILE_MULTI_VIEW
 	in nointerpolation uint ViewId : SV_ViewID,

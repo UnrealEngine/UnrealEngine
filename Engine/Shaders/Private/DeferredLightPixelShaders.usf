@@ -236,6 +236,16 @@ float4 SubstrateReadPrecomputedShadowFactors(FSubstratePixelHeader SubstratePixe
 #endif // SUBSTRATE_ENABLED
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+void ApplyLightClipMask(inout float3 LightColor, float3 TranslatedWorldPosition)
+{
+#if LIGHT_SOURCE_SHAPE > 0
+	BRANCH
+		if (any(DeferredLightUniforms.ClipAmountMax) || any(DeferredLightUniforms.ClipAmountMin))
+		{
+			LightColor *= GetLightClipMask(DeferredLightUniforms.LightClipBoxRow0, DeferredLightUniforms.LightClipBoxRow1, DeferredLightUniforms.LightClipBoxRow2, TranslatedWorldPosition);
+		}
+#endif
+}
 
 // Affect the light color by any other shadow/transmittance before the lighting is evaluated
 // in order to get a correct alpha channel containing important information for SSS.
@@ -245,6 +255,8 @@ void UpdateLightDataColor(inout float3 LightDataColor, float2 InScreenPos, float
 	const float3 AttenuationRGB = Attenuation * GetAtmosphereAndCloudAttenuation(GetStableTranslatedLargeWorldPosition(InScreenPos, InDeviceZ), InScreenUV);
 
 	LightDataColor *= AttenuationRGB;
+
+	ApplyLightClipMask(LightDataColor, InTranslatedWorldPosition);
 }
 
 void UpdateLightDataColor(inout float3 LightDataColor, FInputParams InputParams, float3 InTranslatedWorldPosition)

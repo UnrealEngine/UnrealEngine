@@ -47,6 +47,7 @@ void FSpotLightSceneProxy::GetLightShaderParameters(FLightRenderParameters& Ligh
 	LightParameters.LightFunctionAtlasLightIndex = GetLightFunctionAtlasLightIndex();
 	LightParameters.bAffectsTranslucentLighting = AffectsTranslucentLighting() ? 1 : 0;
 	LightParameters.InverseExposureBlend = InverseExposureBlend;
+	GetClipParameters(LightParameters.ClipAmountMax, LightParameters.ClipAmountMin, LightParameters.RotationQuatXYZ);
 
 	if (IESAtlasId != uint32(INDEX_NONE))
 	{

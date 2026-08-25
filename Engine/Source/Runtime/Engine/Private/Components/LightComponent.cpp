@@ -399,6 +399,9 @@ void FLightRenderParameters::MakeShaderParameters(const FViewMatrices& ViewMatri
 	OutShaderParameters.IESAtlasIndex = IESAtlasIndex;
 	OutShaderParameters.LightFunctionAtlasLightIndex = LightFunctionAtlasLightIndex;
 	OutShaderParameters.bAffectsTranslucentLighting = bAffectsTranslucentLighting;
+	OutShaderParameters.ClipAmountMax = ClipAmountMax;
+	OutShaderParameters.ClipAmountMin = ClipAmountMin;
+	OutShaderParameters.RotationQuatXYZ = RotationQuatXYZ;
 }
 
 // match logic in InverseExposureLerp(...)
@@ -845,6 +848,9 @@ void ULightComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 		PropertyName != GET_MEMBER_NAME_STRING_CHECKED(UPointLightComponent, SoftSourceRadius) &&
 		PropertyName != GET_MEMBER_NAME_STRING_CHECKED(UPointLightComponent, SourceLength) &&
 		PropertyName != GET_MEMBER_NAME_STRING_CHECKED(UPointLightComponent, InverseExposureBlend) &&
+		PropertyName != GET_MEMBER_NAME_STRING_CHECKED(UPointLightComponent, ClipRangeX) &&
+		PropertyName != GET_MEMBER_NAME_STRING_CHECKED(UPointLightComponent, ClipRangeY) &&
+		PropertyName != GET_MEMBER_NAME_STRING_CHECKED(UPointLightComponent, ClipRangeZ) &&
 		// Directional light properties that shouldn't unbuild lighting
 		PropertyName != GET_MEMBER_NAME_STRING_CHECKED(UDirectionalLightComponent, DynamicShadowDistanceMovableLight) &&
 		PropertyName != GET_MEMBER_NAME_STRING_CHECKED(UDirectionalLightComponent, DynamicShadowDistanceStationaryLight) &&

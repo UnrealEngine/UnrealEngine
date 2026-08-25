@@ -234,10 +234,12 @@ public:
 	class FIESProfileDim					: SHADER_PERMUTATION_BOOL("USE_IES_PROFILE");
 	class FSupportRadialLightShadowDim		: SHADER_PERMUTATION_BOOL("SUPPORT_RADIAL_LIGHT_SHADOW");
 	class FCapsuleLightDim					: SHADER_PERMUTATION_BOOL("MOBILE_SHADING_PATH_SUPPORT_CAPSULE_LIGHT");
-	using FPermutationDomain = TShaderPermutationDomain<FEnableShadingModelSupport, FRadialLightTypeDim, FIESProfileDim, FSupportRadialLightShadowDim, FCapsuleLightDim>;
+	class FLightClipPlanesDim				: SHADER_PERMUTATION_BOOL("USE_LIGHT_CLIP_PLANES");
+	using FPermutationDomain = TShaderPermutationDomain<FEnableShadingModelSupport, FRadialLightTypeDim, FIESProfileDim, FSupportRadialLightShadowDim, FCapsuleLightDim, FLightClipPlanesDim>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FLightShaderParameters, Light)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLightClipBoxParameters, ClipBox)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMobileMovableLocalLightShadowParameters, MobileMovableLocalLightShadow)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMobileDeferredCommonParameters, MobileDeferredCommonParameters)
 	END_SHADER_PARAMETER_STRUCT()
@@ -898,13 +900,7 @@ static void SetLocalLightRasterizerAndDepthState(FGraphicsPipelineStateInitializ
 
 static void SetLocalLightRasterizerAndDepthState(FGraphicsPipelineStateInitializer& GraphicsPSOInit, const FViewInfo& View, const FSphere& LightBounds, uint32 LightingChannel)
 {
-	const bool bCameraInsideLightGeometry =
-		((FVector)View.ViewMatrices.GetViewOrigin() - LightBounds.Center).SizeSquared() < FMath::Square(LightBounds.W * 1.05f + View.NearClippingDistance * 2.0f)
-			// Always draw backfaces in ortho
-			//@todo - accurate ortho camera / light intersection
-			|| !View.IsPerspectiveProjection();
-
-	SetLocalLightRasterizerAndDepthState(GraphicsPSOInit, View.bReverseCulling, bCameraInsideLightGeometry, LightingChannel);
+	SetLocalLightRasterizerAndDepthState(GraphicsPSOInit, View.bReverseCulling, IsCameraInsideLightGeometry(View, LightBounds), LightingChannel);
 }
 
 // Cached draw data for a single (local light, lighting channel)
@@ -971,6 +967,7 @@ static void CollectLocalLightDrawCommands(
 	bShouldCastLocalLightShadow |= LightSceneInfo.IsAValidShadowPointLight(View, VisibleLightInfos, View.GetShaderPlatform());
 
 	PassParameters.Light = GetDeferredLightParameters(View, LightSceneInfo).LightParameters;
+	PassParameters.ClipBox = GetLightClipBoxParameters(View, *static_cast<const FLocalLightSceneProxy*>(LightSceneInfo.Proxy));
 	// The simplified tiers shade every light as punctual, so shrink the area shape towards that as the light approaches them
 	PassParameters.Light.SourceRadius *= FeatureFade;
 	PassParameters.Light.SoftSourceRadius *= FeatureFade;
@@ -1004,6 +1001,7 @@ static void CollectLocalLightDrawCommands(
 		PermutationVector.Set<FMobileRadialLightFunctionPS::FIESProfileDim>(bUseIESTexture);
 		PermutationVector.Set<FMobileRadialLightFunctionPS::FSupportRadialLightShadowDim>(bShouldCastLocalLightShadow);
 		PermutationVector.Set<FMobileRadialLightFunctionPS::FCapsuleLightDim>(bCapsuleLight);
+		PermutationVector.Set<FMobileRadialLightFunctionPS::FLightClipPlanesDim>(!PassParameters.Light.ClipAmountMax.IsZero() || !PassParameters.Light.ClipAmountMin.IsZero());
 
 		FCachedLightMaterial LightMaterial;
 		GetLightMaterial(DefaultLightMaterial, LightFunctionMaterialProxy, PermutationVector.ToDimensionValueId(), LightMaterial, PixelShader[PassIndex]);
@@ -1441,7 +1439,7 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersLocal(
 	}
 
 	auto AddPSOInitializer =
-		[&](int32 PassIndex, uint8 LightType, bool bUseIESTexture, bool bCameraInsideLightGeometry, bool bCapsuleLight)
+		[&](int32 PassIndex, uint8 LightType, bool bUseIESTexture, bool bCameraInsideLightGeometry, bool bCapsuleLight, bool bClipPlanes)
 		{
 			const bool bEnableShadingModelSupport = (PassIndex > 0);
 			const bool bShouldCastShadow = false;
@@ -1454,6 +1452,7 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersLocal(
 			PermutationVector.Set<FMobileRadialLightFunctionPS::FIESProfileDim>(bUseIESTexture);
 			PermutationVector.Set<FMobileRadialLightFunctionPS::FSupportRadialLightShadowDim>(bShouldCastShadow);
 			PermutationVector.Set<FMobileRadialLightFunctionPS::FCapsuleLightDim>(bCapsuleLight);
+			PermutationVector.Set<FMobileRadialLightFunctionPS::FLightClipPlanesDim>(bClipPlanes);
 			FMaterialShaderTypes ShaderTypesToGet;
 			ShaderTypesToGet.AddShaderType<FMobileRadialLightFunctionPS>(PermutationVector.ToDimensionValueId());
 
@@ -1554,25 +1553,30 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersLocal(
 
 	bool bAllowCapsuleLights = (CVarMobileAllowCapsuleLights.GetValueOnAnyThread() != 0);
 
-	// int32 PassIndex, uint8 LightType, bool bUseIESTexture, bool bCameraInsideLightGeometry
-	AddPSOInitializer(0, LIGHT_TYPE_POINT, false, false, false);
-	AddPSOInitializer(1, LIGHT_TYPE_POINT, false, false, false);
-	AddPSOInitializer(0, LIGHT_TYPE_POINT, true, false, false);
-	AddPSOInitializer(1, LIGHT_TYPE_POINT, true, false, false);
-	AddPSOInitializer(0, LIGHT_TYPE_POINT, true, true, false);
-	AddPSOInitializer(1, LIGHT_TYPE_POINT, true, true, false);
-	AddPSOInitializer(0, LIGHT_TYPE_SPOT, false, false, false);
-	AddPSOInitializer(1, LIGHT_TYPE_SPOT, false, false, false);
-
-	if (bAllowCapsuleLights)
+	for (int32 ClipPlanes = 0; ClipPlanes < 2; ++ClipPlanes)
 	{
-		AddPSOInitializer(0, LIGHT_TYPE_POINT, false, false, true);
-		AddPSOInitializer(1, LIGHT_TYPE_POINT, false, false, true);
-		AddPSOInitializer(0, LIGHT_TYPE_POINT, false, true, true);
-		AddPSOInitializer(1, LIGHT_TYPE_POINT, false, true, true);
-		
-		AddPSOInitializer(0, LIGHT_TYPE_SPOT, false, false, true);
-		AddPSOInitializer(1, LIGHT_TYPE_SPOT, false, false, true);
+		const bool bClipPlanes = (ClipPlanes != 0);
+
+		// int32 PassIndex, uint8 LightType, bool bUseIESTexture, bool bCameraInsideLightGeometry, bool bCapsuleLight, bool bClipPlanes
+		AddPSOInitializer(0, LIGHT_TYPE_POINT, false, false, false, bClipPlanes);
+		AddPSOInitializer(1, LIGHT_TYPE_POINT, false, false, false, bClipPlanes);
+		AddPSOInitializer(0, LIGHT_TYPE_POINT, true, false, false, bClipPlanes);
+		AddPSOInitializer(1, LIGHT_TYPE_POINT, true, false, false, bClipPlanes);
+		AddPSOInitializer(0, LIGHT_TYPE_POINT, true, true, false, bClipPlanes);
+		AddPSOInitializer(1, LIGHT_TYPE_POINT, true, true, false, bClipPlanes);
+		AddPSOInitializer(0, LIGHT_TYPE_SPOT, false, false, false, bClipPlanes);
+		AddPSOInitializer(1, LIGHT_TYPE_SPOT, false, false, false, bClipPlanes);
+
+		if (bAllowCapsuleLights)
+		{
+			AddPSOInitializer(0, LIGHT_TYPE_POINT, false, false, true, bClipPlanes);
+			AddPSOInitializer(1, LIGHT_TYPE_POINT, false, false, true, bClipPlanes);
+			AddPSOInitializer(0, LIGHT_TYPE_POINT, false, true, true, bClipPlanes);
+			AddPSOInitializer(1, LIGHT_TYPE_POINT, false, true, true, bClipPlanes);
+
+			AddPSOInitializer(0, LIGHT_TYPE_SPOT, false, false, true, bClipPlanes);
+			AddPSOInitializer(1, LIGHT_TYPE_SPOT, false, false, true, bClipPlanes);
+		}
 	}
 }
 

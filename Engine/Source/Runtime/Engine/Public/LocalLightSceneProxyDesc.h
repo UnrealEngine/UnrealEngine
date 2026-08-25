@@ -26,4 +26,8 @@ struct FLocalLightSceneProxyDesc : public FLightSceneProxyDesc
 
 	/** Bounds the light's visible influence. */
 	float AttenuationRadius = 0.0f;
+
+	/** Clip box in light local space, as a fraction of the attenuation radius. -1 to 1 keeps the whole volume. */
+	FVector3f ClipMin = FVector3f(-1.0f, -1.0f, -1.0f);
+	FVector3f ClipMax = FVector3f(1.0f, 1.0f, 1.0f);
 };

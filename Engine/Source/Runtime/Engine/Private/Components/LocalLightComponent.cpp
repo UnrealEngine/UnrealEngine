@@ -15,6 +15,9 @@ ULocalLightComponent::ULocalLightComponent(const FObjectInitializer& ObjectIniti
 	Radius_DEPRECATED = 1024.0f;
 	AttenuationRadius = 1000;
 	InverseExposureBlend = 0;
+	ClipRangeX = FFloatInterval(-1.0f, 1.0f);
+	ClipRangeY = FFloatInterval(-1.0f, 1.0f);
+	ClipRangeZ = FFloatInterval(-1.0f, 1.0f);
 	LightRenderingQuality = ELightRenderingQuality::High;
 	ShadowMaxDrawDistance = 0.0f;
 }
@@ -27,6 +30,42 @@ void ULocalLightComponent::SetAttenuationRadius(float NewRadius)
 	{
 		AttenuationRadius = NewRadius;
 		PushRadiusToRenderThread();
+	}
+}
+
+static FFloatInterval SanitizeLightClipRange(const FFloatInterval& Range)
+{
+	FFloatInterval Out;
+	const float SafeMax = FMath::IsFinite(Range.Max) ? Range.Max : 1.0f;
+	const float SafeMin = FMath::IsFinite(Range.Min) ? Range.Min : -1.0f;
+	Out.Max = FMath::Clamp(SafeMax, -1.0f, 1.0f);
+	Out.Min = FMath::Clamp(SafeMin, -1.0f, Out.Max);
+	return Out;
+}
+
+void ULocalLightComponent::SetClipRanges(FFloatInterval NewRangeX, FFloatInterval NewRangeY, FFloatInterval NewRangeZ)
+{
+	const FFloatInterval ClampedX = SanitizeLightClipRange(NewRangeX);
+	const FFloatInterval ClampedY = SanitizeLightClipRange(NewRangeY);
+	const FFloatInterval ClampedZ = SanitizeLightClipRange(NewRangeZ);
+
+	const bool bChanged =
+		ClampedX.Min != ClipRangeX.Min || ClampedX.Max != ClipRangeX.Max ||
+		ClampedY.Min != ClipRangeY.Min || ClampedY.Max != ClipRangeY.Max ||
+		ClampedZ.Min != ClipRangeZ.Min || ClampedZ.Max != ClipRangeZ.Max;
+
+	if (AreDynamicDataChangesAllowed() && bChanged)
+	{
+		ClipRangeX = ClampedX;
+		ClipRangeY = ClampedY;
+		ClipRangeZ = ClampedZ;
+
+		UpdateProxy(
+			[ClipMin = FVector3f(ClampedX.Min, ClampedY.Min, ClampedZ.Min),
+			 ClipMax = FVector3f(ClampedX.Max, ClampedY.Max, ClampedZ.Max)](FLightSceneProxy* Proxy)
+			{
+				static_cast<FLocalLightSceneProxy*>(Proxy)->UpdateClipRanges(ClipMin, ClipMax);
+			});
 	}
 }
 
@@ -142,6 +181,9 @@ void ULocalLightComponent::PostEditChangeProperty(FPropertyChangedEvent& Propert
 	}
 	LightmassSettings.IndirectLightingSaturation = FMath::Max(LightmassSettings.IndirectLightingSaturation, 0.0f);
 	LightmassSettings.ShadowExponent = FMath::Clamp(LightmassSettings.ShadowExponent, .5f, 8.0f);
+	ClipRangeX = SanitizeLightClipRange(ClipRangeX);
+	ClipRangeY = SanitizeLightClipRange(ClipRangeY);
+	ClipRangeZ = SanitizeLightClipRange(ClipRangeZ);
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
@@ -255,6 +297,8 @@ void ULocalLightComponent::BuildSceneProxyDesc(const ULocalLightComponent& InLig
 	OutProxyDesc.MaxDistanceFadeRange = InLightComponent.MaxDistanceFadeRange;
 	OutProxyDesc.InverseExposureBlend = InLightComponent.InverseExposureBlend;
 	OutProxyDesc.AttenuationRadius = InLightComponent.AttenuationRadius;
+	OutProxyDesc.ClipMin = FVector3f(InLightComponent.ClipRangeX.Min, InLightComponent.ClipRangeY.Min, InLightComponent.ClipRangeZ.Min);
+	OutProxyDesc.ClipMax = FVector3f(InLightComponent.ClipRangeX.Max, InLightComponent.ClipRangeY.Max, InLightComponent.ClipRangeZ.Max);
 	OutProxyDesc.LightRenderingQuality = InLightComponent.LightRenderingQuality;
 	OutProxyDesc.ShadowMaxDrawDistance = InLightComponent.ShadowMaxDrawDistance;
 }

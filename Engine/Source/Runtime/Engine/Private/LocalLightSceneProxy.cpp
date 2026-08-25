@@ -8,6 +8,7 @@
 #include "LocalLightSceneProxyDesc.h"
 #include "Components/LocalLightComponent.h"
 #include "Math/InverseRotationMatrix.h"
+#include "Math/Quat.h"
 #include "SceneManagement.h"
 #include "SceneView.h"
 
@@ -25,6 +26,7 @@ FLocalLightSceneProxy::FLocalLightSceneProxy(const FLocalLightSceneProxyDesc& Li
 	, InverseExposureBlend(LightDesc.InverseExposureBlend)
 {
 	UpdateRadius(LightDesc.AttenuationRadius);
+	UpdateClipRanges(LightDesc.ClipMin, LightDesc.ClipMax);
 }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -161,6 +163,26 @@ void FLocalLightSceneProxy::UpdateRadius(float ComponentRadius)
 
 	// Min to avoid div by 0 (NaN in InvRadius)
 	InvRadius = 1.0f / FMath::Max(0.00001f, ComponentRadius);
+}
+
+void FLocalLightSceneProxy::UpdateClipRanges(const FVector3f& ComponentClipMin, const FVector3f& ComponentClipMax)
+{
+	const FVector3f Lo(-1.0f, -1.0f, -1.0f);
+	const FVector3f Hi(1.0f, 1.0f, 1.0f);
+
+	ClipMax = ComponentClipMax.BoundToBox(Lo, Hi);
+	ClipMin = ComponentClipMin.BoundToBox(Lo, ClipMax);
+}
+
+void FLocalLightSceneProxy::GetClipParameters(FVector3f& OutClipAmountMax, FVector3f& OutClipAmountMin, FVector3f& OutRotationQuatXYZ) const
+{
+	OutClipAmountMax = FVector3f(1.0f, 1.0f, 1.0f) - ClipMax;
+	OutClipAmountMin = ClipMin + FVector3f(1.0f, 1.0f, 1.0f);
+
+	// Store XYZ and reconstruct a non-negative W in the shader.
+	FQuat4f Rotation = FMatrix44f(GetLightToWorld()).ToQuat();
+	Rotation.Normalize();
+	OutRotationQuatXYZ = FVector3f(Rotation.X, Rotation.Y, Rotation.Z) * (Rotation.W < 0.0f ? -1.0f : 1.0f);
 }
 
 bool FLocalLightSceneProxy::IsLocalLight() const

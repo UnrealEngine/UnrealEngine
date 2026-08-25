@@ -70,6 +70,7 @@ void FRectLightSceneProxy::GetLightShaderParameters(FLightRenderParameters& Ligh
 	LightParameters.InverseExposureBlend = InverseExposureBlend;
 	LightParameters.LightFunctionAtlasLightIndex = GetLightFunctionAtlasLightIndex();
 	LightParameters.bAffectsTranslucentLighting = AffectsTranslucentLighting() ? 1 : 0;
+	GetClipParameters(LightParameters.ClipAmountMax, LightParameters.ClipAmountMin, LightParameters.RotationQuatXYZ);
 
 	if (IESAtlasId != ~0)
 	{

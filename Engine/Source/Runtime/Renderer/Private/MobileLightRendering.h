@@ -25,23 +25,25 @@ struct FMobileLocalLightInstanceData
 	FVector4f Data1; // xyz Color, w FalloffExponent
 	FVector4f Data2; // xyz Direction, w SpecularScale
 	FVector4f Data3; // xy SpotAngles, z DiffuseScale, w VolumeRadiusScale
-};
-
-// Spot instances: transform rows are a UNIT orientation basis + apex. VS generates the cone from the light radius + outer angle and places it with this basis
-struct FMobileLocalLightConeInstanceData
-{
-	FVector4f Transform0; // row 0 (world X): xyz basis, w apex
-	FVector4f Transform1; // row 1 (world Y)
-	FVector4f Transform2; // row 2 (world Z)
-	FMobileLocalLightInstanceData Light;
+	FVector4f Data4; // xyz light rotation quaternion without W
+	FVector4f Data5; // xy packed max and min clip amounts
 };
 
 struct FMobileInstancedLightBucketSet
 {
 	TArray<FMobileLocalLightInstanceData, SceneRenderingAllocator> MediumPoint;
 	TArray<FMobileLocalLightInstanceData, SceneRenderingAllocator> FarPoint;
-	TArray<FMobileLocalLightConeInstanceData, SceneRenderingAllocator> MediumSpotCone;
-	TArray<FMobileLocalLightConeInstanceData, SceneRenderingAllocator> FarSpotCone;
+	TArray<FMobileLocalLightInstanceData, SceneRenderingAllocator> MediumSpotCone;
+	TArray<FMobileLocalLightInstanceData, SceneRenderingAllocator> FarSpotCone;
+
+	// Number of unclipped instances at the start of each partitioned bucket.
+	int32 NumUnclippedMediumPoint = 0;
+	int32 NumUnclippedFarPoint = 0;
+	int32 NumUnclippedMediumSpotCone = 0;
+	int32 NumUnclippedFarSpotCone = 0;
+
+	/** Reorders every bucket so the lights that do not clip come first, and records how many that is. */
+	void PartitionClippedLights();
 
 	bool IsEmpty() const
 	{
@@ -97,7 +99,7 @@ void AddMobileSimpleLightInstance(
 	float ViewPreExposure,
 	FMobileInstancedLightBuckets& Buckets);
 
-void RenderInstancedLocalLights(FRHICommandList& RHICmdList, const FViewInfo& View, const FMobileInstancedLightBuckets& Buckets);
+void RenderInstancedLocalLights(FRHICommandList& RHICmdList, const FViewInfo& View, FMobileInstancedLightBuckets& Buckets);
 
 void VisualizeMobileLightShapes(
 	FRHICommandList& RHICmdList,

@@ -45,6 +45,27 @@ class ULocalLightComponent : public ULightComponent
 	UPROPERTY(interp, BlueprintReadOnly, Category=Light, meta=(UIMin = "8.0", UIMax = "16384.0", SliderExponent = "5.0", ShouldShowInViewport = true))
 	float AttenuationRadius;
 
+	/** 
+	 * Limits direct lighting along the light's local X (Forward) axis.
+	 * The range is a fraction of the attenuation radius from -1 to 1.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Clipping, meta=(DisplayName="Clip Forward (X)", UIMin = "-1.0", UIMax = "1.0", ClampMin = "-1.0", ClampMax = "1.0"))
+	FFloatInterval ClipRangeX;
+
+	/**
+	 * Limits direct lighting along the light's local Y (Right) axis.
+	 * The range is a fraction of the attenuation radius from -1 to 1.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Clipping, meta=(DisplayName="Clip Right (Y)", UIMin = "-1.0", UIMax = "1.0", ClampMin = "-1.0", ClampMax = "1.0"))
+	FFloatInterval ClipRangeY;
+
+	/**
+	* Limits direct lighting along the light's local Z (Up) axis.
+	* The range is a fraction of the attenuation radius from -1 to 1.
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Clipping, meta=(DisplayName="Clip Up (Z)", UIMin = "-1.0", UIMax = "1.0", ClampMin = "-1.0", ClampMax = "1.0"))
+	FFloatInterval ClipRangeZ;
+
 	/**
 	 * Rendering quality for this light.
 	 * High uses the full shading path with all features.
@@ -70,6 +91,10 @@ class ULocalLightComponent : public ULightComponent
 
 	UFUNCTION(BlueprintCallable, Category="Rendering|Lighting")
 	ENGINE_API void SetAttenuationRadius(float NewRadius);
+
+	/** Sets the local clip range for each axis. */
+	UFUNCTION(BlueprintCallable, Category="Rendering|Lighting")
+	ENGINE_API void SetClipRanges(FFloatInterval NewRangeX, FFloatInterval NewRangeY, FFloatInterval NewRangeZ);
 
 	/** Set the per-light rendering quality. */
 	UFUNCTION(BlueprintCallable, Category="Performance")

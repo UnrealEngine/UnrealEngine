@@ -19,6 +19,20 @@
 #include "Containers/DynamicRHIResourceArray.h"
 #include "LightSceneInfo.h"
 
+class FLocalLightSceneProxy;
+
+BEGIN_SHADER_PARAMETER_STRUCT(FLightClipBoxParameters, )
+	SHADER_PARAMETER(FVector4f, LightClipBoxRow0)
+	SHADER_PARAMETER(FVector4f, LightClipBoxRow1)
+	SHADER_PARAMETER(FVector4f, LightClipBoxRow2)
+END_SHADER_PARAMETER_STRUCT()
+
+extern FLightClipBoxParameters GetLightClipBoxParameters(const FSceneView& View, const FLocalLightSceneProxy& Proxy);
+
+extern float GetLightClipMeshMorphScale();
+
+extern bool IsCameraInsideLightGeometry(const FViewInfo& View, const FSphere& LightBounds);
+
 /** Uniform buffer for rendering deferred lights. */
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FDeferredLightUniformStruct,)
 	SHADER_PARAMETER(FVector4f,ShadowMapChannelMask)
@@ -30,6 +44,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FDeferredLightUniformStruct,)
 	SHADER_PARAMETER(uint32,ShadowedBits)
 	SHADER_PARAMETER(uint32,LightingChannelMask)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FLightShaderParameters, LightParameters)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FLightClipBoxParameters, ClipBox)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 extern uint32 GetShadowQuality();
@@ -308,6 +323,9 @@ class FDeferredLightVS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDrawFullScreenRectangleParameters, FullScreenRect)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FStencilingGeometryShaderParameters::FParameters, Geometry)
+		SHADER_PARAMETER(FVector3f, LightClipAmountMax)
+		SHADER_PARAMETER(FVector3f, LightClipAmountMin)
+		SHADER_PARAMETER(FVector3f, LightRotationQuatXYZ)
 	END_SHADER_PARAMETER_STRUCT()
 
 public:
