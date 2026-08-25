@@ -187,22 +187,39 @@ static FAutoConsoleCommand CreateDummyFileInPersistentStorageCommand(
 ECVF_Default);
 #endif // !UE_BUILD_SHIPPING
 
-bool ManagedStorageInternal::IsUnderDirectory(const FString& Path, const FString& Directory)
+namespace ManagedStorageInternal
 {
-	// ConvertRelativePathToFull() should have been called on any path being passed to this function, but on many platforms BaseDir is TEXT("")
-	// 	   which makes all paths stay relative to it anyway so its possible we may have relative paths at this point.
-	//check(!FPaths::IsRelative(Path));
-	//check(!FPaths::IsRelative(Directory));
-
-	int32 DirectoryLen = Directory.Len();
-	if (Directory.EndsWith(TEXT("/")))
+	bool IsUnderDirectory(const FString& Path, const FString& Directory)
 	{
-		DirectoryLen -= 1;
+		// ConvertRelativePathToFull() should have been called on any path being passed to this function, but on many platforms BaseDir is TEXT("")
+		// 	   which makes all paths stay relative to it anyway so its possible we may have relative paths at this point.
+		//check(!FPaths::IsRelative(Path));
+		//check(!FPaths::IsRelative(Directory));
+
+		int32 DirectoryLen = Directory.Len();
+		if (Directory.EndsWith(TEXT("/")))
+		{
+			DirectoryLen -= 1;
+		}
+
+		int Compare = FCString::Strnicmp(*Path, *Directory, DirectoryLen);
+
+		return Compare == 0 && (Path.Len() == Directory.Len() || Path[DirectoryLen] == TEXT('/'));
 	}
 
-	int Compare = FCString::Strnicmp(*Path, *Directory, DirectoryLen);
+	// TODO: Ideally, this would just forward the path through if it was already well formed, but FPaths::IsRelative 
+	// isn't sufficient to skip calling ConvertToAbsolutePathForExternalAppForWrite because some platforms do other transformations.
+	// Also there is no forwarding version of ConvertToAbsolutePathForExternalAppForWrite. We either need to implement
+	// IsAbsolutePathForExternalAppForWrite() or make an overload of ConvertToAbsolutePathForExternalAppForWrite() that forwards.
+	// FString MakeAbsPath(FString&& Path)
 
-	return Compare == 0 && (Path.Len() == Directory.Len() || Path[DirectoryLen] == TEXT('/'));
+	FString MakeAbsPath(const TCHAR* Path)
+	{
+		FString AbsPath = IPlatformFile::GetPlatformPhysical().ConvertToAbsolutePathForExternalAppForWrite(Path);
+
+		// ConvertRelativePathToFull will do additional normalization that platform conversion may not
+		return FPaths::ConvertRelativePathToFull(MoveTemp(AbsPath));
+	}
 }
 
 void FManagedStorageScopeFileLock::Unlock()
@@ -233,7 +250,7 @@ FPersistentStorageCategory::FPersistentStorageCategory(FString InCategoryName, T
 	, CsvStatUsedQuota(*FString::Printf(TEXT("UsedMB_%s"), *CategoryName))
 #endif
 {
-	ensure(OptionalStorageQuota < StorageQuota || StorageQuota <= 0); // optional storage quota should be a subset of the total storage quota
+	ensureAlways(OptionalStorageQuota < StorageQuota || StorageQuota <= 0); // optional storage quota should be a subset of the total storage quota
 }
 
 #if CSV_PROFILER_STATS
@@ -337,7 +354,7 @@ FPersistentStorageManager::~FPersistentStorageManager()
 
 void FPersistentStorageManager::CheckPhysicalSpace() const
 {
-	FString PersistentDownloadDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectPersistentDownloadDir());
+	FString PersistentDownloadDir = ManagedStorageInternal::MakeAbsPath(FPaths::ProjectPersistentDownloadDir());
 
 	uint64 CategoryTotal = 0;
 	for (const FPersistentStorageCategory& Category : Categories.GetCategories())
@@ -395,8 +412,8 @@ FPersistentStorageManager::FCategoryInfo FPersistentStorageManager::InitCategori
 	int32 DefaultCategory = -1;
 
 	TMap<FString, FString> CustomDirectoryReplace;
-	CustomDirectoryReplace.Add(TEXT("[persistent]"), FPaths::ConvertRelativePathToFull(FPaths::ProjectPersistentDownloadDir()));
-	CustomDirectoryReplace.Add(TEXT("[saved]"), FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()));
+	CustomDirectoryReplace.Add(TEXT("[persistent]"), ManagedStorageInternal::MakeAbsPath(FPaths::ProjectPersistentDownloadDir()));
+	CustomDirectoryReplace.Add(TEXT("[saved]"), ManagedStorageInternal::MakeAbsPath(FPaths::ProjectSavedDir()));
 
 	for (TPair<FString, FString>& Pair : CustomDirectoryReplace)
 	{
@@ -553,8 +570,8 @@ FPersistentStorageManager::FCategoryInfo FPersistentStorageManager::InitCategori
 				}
 				else
 				{
-					// ConvertRelativePathToFull also normalizes
-					DirectoryName = FPaths::ConvertRelativePathToFull(FPaths::ProjectPersistentDownloadDir() / DirectoryName);
+					// also normalizes
+					DirectoryName = ManagedStorageInternal::MakeAbsPath(FPaths::ProjectPersistentDownloadDir() / DirectoryName);
 				}
 
 				Directories.Add(MoveTemp(DirectoryName));
@@ -590,7 +607,7 @@ FPersistentStorageManager::FCategoryInfo FPersistentStorageManager::InitCategori
 
 void FPersistentStorageManager::FRootDirInfo::Init(TArrayView<const FPersistentStorageCategory> InCategories)
 {
-	FString PersistentDownloadDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectPersistentDownloadDir());
+	FString PersistentDownloadDir = ManagedStorageInternal::MakeAbsPath(FPaths::ProjectPersistentDownloadDir());
 
 	for (const FPersistentStorageCategory& Category : InCategories)
 	{
@@ -603,7 +620,12 @@ void FPersistentStorageManager::FRootDirInfo::Init(TArrayView<const FPersistentS
 		}
 	}
 
+	// Must be last, see FRootDirInfo::GetPersistentDownloadDir
 	RootDirectories.Add(MoveTemp(PersistentDownloadDir));
+
+	SavedDir = ManagedStorageInternal::MakeAbsPath(FPaths::ProjectSavedDir());
+
+	bAllowSavedDirPathsInDefaultCategory = ManagedStorageInternal::IsUnderDirectory(GetPersistentDownloadDir(), GetSavedDir());
 }
 
 FPersistentStorageManager::FCategoryInfo::FCategoryInfo(TArray<FPersistentStorageCategory>&& InCategories, int32 InDefaultCategory) 

@@ -48,6 +48,13 @@ namespace ManagedStorageInternal
 	// Also is *always* case insensitive since we are concerned with filtering and 
 	// not whether a directory actually exists.
 	CORE_API bool IsUnderDirectory(const FString& InPath, const FString& InDirectory);
+
+	// CORE_API FString MakeAbsPath(FString&& Path);
+	CORE_API FString MakeAbsPath(const TCHAR* Path);
+	inline FString MakeAbsPath(const FString& Path)
+	{
+		return MakeAbsPath(*Path);
+	}
 }
 
 struct FPersistentManagedFile
@@ -455,7 +462,7 @@ public:
 				FInitStorageVisitor() : IPlatformFile::FDirectoryVisitor(EDirectoryVisitorFlags::ThreadSafe) // Go wide with parallel file scan
 				{}
 
-				virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory)
+				virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory) override
 				{
 					if (FilenameOrDirectory && !bIsDirectory)
 					{
@@ -488,10 +495,10 @@ public:
 
 			FInitStorageVisitor Visitor;
 
-			for (const FString& RootDir : FPersistentStorageManager::Get().GetRootDirectories())
+			FPersistentStorageManager& Man = FPersistentStorageManager::Get();
+			for (const FString& RootDir : Man.GetRootDirectories())
 			{
-				UE_LOGF(LogPlatformFileManagedStorage, Display, "Scan directory %ls", *RootDir);
-
+				UE_LOGF(LogPlatformFileManagedStorage, Display, "Scanning directory %ls", *RootDir);
 				IPlatformFile::GetPlatformPhysical().IterateDirectoryRecursively(*RootDir, Visitor);
 			}
 
@@ -501,25 +508,31 @@ public:
 		bInitialized = true;
 	}
 
+	FPersistentManagedFile TryManageFile(const TCHAR* Filename)
+	{
+		FPersistentManagedFile OutFile;
+		OutFile.FullFilename = ManagedStorageInternal::MakeAbsPath(Filename);
+
+		TryManageFileInternal(OutFile);
+
+		return OutFile;
+	}
+
 	FPersistentManagedFile TryManageFile(const FString& Filename)
 	{
-		FPersistentManagedFile OutFile;
-		OutFile.FullFilename = FPaths::ConvertRelativePathToFull(Filename);
-
-		TryManageFileInternal(OutFile);
-
-		return OutFile;
+		return TryManageFile(*Filename);
 	}
 
-	FPersistentManagedFile TryManageFile(FString&& Filename)
+	// TODO: See comments on ManagedStorageInternal::MakeAbsPath
+	/*FPersistentManagedFile TryManageFile(FString&& Filename)
 	{
 		FPersistentManagedFile OutFile;
-		OutFile.FullFilename = FPaths::ConvertRelativePathToFull(MoveTemp(Filename));
+		OutFile.FullFilename = ManagedStorageInternal::MakeAbsPath(MoveTemp(Filename));
 
 		TryManageFileInternal(OutFile);
 
 		return OutFile;
-	}
+	}*/
 
 	bool TryManageFile(FPersistentManagedFile& InOutFile)
 	{
@@ -547,8 +560,19 @@ private:
 			++CategoryIndex;
 		}
 
-		bool bIsUnderRootDir = !!Algo::FindByPredicate(RootDirectories.GetRootDirectories(), [&OutFile](const FString& RootDir) { return ManagedStorageInternal::IsUnderDirectory(OutFile.FullFilename, RootDir); });
-		if (bIsUnderRootDir)
+		// Only need to check GetPersistentDownloadDir since any other roots would convered by a category.
+		// This handles the case that the saved dir may be mapped inside the persistent download dir.
+		// We don't generally want to manage FPaths::SavedDir. Currently managing logs could lead to a crash.
+		const bool bIsUnderDefault = 
+			ManagedStorageInternal::IsUnderDirectory(OutFile.FullFilename, RootDirectories.GetPersistentDownloadDir()) 
+			&&
+			(
+				AllowSavedDirPathsInDefaultCategory() 
+				|| 
+				!ManagedStorageInternal::IsUnderDirectory(OutFile.FullFilename, RootDirectories.GetSavedDir())
+			);
+
+		if (bIsUnderDefault)
 		{
 			OutFile.Category = Categories.GetDefaultCategoryIndex();
 		}
@@ -598,7 +622,7 @@ public:
 	/// <returns>returns if function succeeds</returns>
 	bool GetPersistentStorageUsage(FString Path, int64& UsedSpace, int64 &RemainingSpace, int64& Quota, int64* OptionalQuota = nullptr)
 	{
-		FString FullPath = FPaths::ConvertRelativePathToFull(MoveTemp(Path));
+		FString FullPath = ManagedStorageInternal::MakeAbsPath(MoveTemp(Path));
 
 		for (const FPersistentStorageCategory& Category : Categories.GetCategories())
 		{
@@ -715,6 +739,9 @@ public:
 	}
 
 	TArrayView<const FString> GetRootDirectories() const { return RootDirectories.GetRootDirectories(); }
+	const FString& GetPersistentDownloadDir() const { return RootDirectories.GetPersistentDownloadDir(); }
+	const FString& GetSavedDir() const { return RootDirectories.GetSavedDir(); }
+	bool AllowSavedDirPathsInDefaultCategory() const { return RootDirectories.AllowSavedDirPathsInDefaultCategory(); }
 
 	// Wrapper for Category Array to prevent resizing after init
 	struct FCategoryInfo
@@ -748,10 +775,15 @@ private:
 	{
 	private:
 		TArray<FString> RootDirectories;
+		FString SavedDir;
+		bool bAllowSavedDirPathsInDefaultCategory = false;
 
 	public:
 		void Init(TArrayView<const FPersistentStorageCategory> Categories);
 		TArrayView<const FString> GetRootDirectories() const { return MakeArrayView(RootDirectories); }
+		const FString& GetPersistentDownloadDir() const { return RootDirectories.Last(); }
+		const FString& GetSavedDir() const { return SavedDir; }
+		bool AllowSavedDirPathsInDefaultCategory() const { return bAllowSavedDirPathsInDefaultCategory; }
 	};
 	FRootDirInfo RootDirectories;
 
@@ -1167,7 +1199,7 @@ public:
 				}
 
 				FPersistentManagedFile ManagedFile;
-				ManagedFile.FullFilename = FPaths::ConvertRelativePathToFull(Filename);
+				ManagedFile.FullFilename = ManagedStorageInternal::MakeAbsPath(Filename);
 				return new FManagedStorageFileWriteHandle(InnerHandle, MoveTemp(ManagedFile));
 			}
 
@@ -1225,7 +1257,7 @@ public:
 				}
 
 				FPersistentManagedFile ManagedFile;
-				ManagedFile.FullFilename = FPaths::ConvertRelativePathToFull(Filename);
+				ManagedFile.FullFilename = ManagedStorageInternal::MakeAbsPath(Filename);
 				IFileHandle* ManagedHandle = new FManagedStorageFileWriteHandle(Result.GetValue().Release(), MoveTemp(ManagedFile));
 				Result = MakeValue(ManagedHandle);
 				return Result;
@@ -1292,7 +1324,7 @@ public:
 			// We need to consider other threads adding the directory while we are trying to remove it.
 			const FPersistentStorageManager::FCategoryInfo& CategoryInfo = Manager.GetCategories();
 
-			FString FullDirectory = FPaths::ConvertRelativePathToFull(Directory);
+			FString FullDirectory = ManagedStorageInternal::MakeAbsPath(Directory);
 
 			TArray<FScopeLock> LockRegistryLocks;
 			TArray<FPersistentManagedFile> Files;
