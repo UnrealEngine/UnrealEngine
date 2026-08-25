@@ -6,7 +6,7 @@ public class VersePersonaMetadata : ModuleRules
 {
 	public VersePersonaMetadata(ReadOnlyTargetRules Target) : base(Target)
 	{
-		SetupVerse("/UnrealEngine.com/Conversations", VerseScope.PublicAPI);
+		SetupVerse("/UnrealEngine.com/Conversations", VerseScope.PublicAPI, VerseVNI.Disabled);
 
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
