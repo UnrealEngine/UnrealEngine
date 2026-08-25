@@ -6,6 +6,8 @@
 
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 
+#include "Algo/BinarySearch.h"
+#include "Algo/Sort.h"
 #include "Async/SharedLock.h"
 #include "Async/UniqueLock.h"
 #include "HAL/FileManager.h"
@@ -32,6 +34,12 @@
 #include "Templates/Atomic.h"
 #include "Trace/Trace.h"
 #include "Trace/Trace.inl"
+
+#if UE_ENABLE_ARRAY_SLACK_TRACKING
+#include "HAL/PlatformStackWalk.h"
+#include "Serialization/MemoryWriter.h"
+#include "Templates/Greater.h"
+#endif
 
 #if UE_ENABLE_ARRAY_SLACK_TRACKING
 
