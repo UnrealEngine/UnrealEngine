@@ -14,7 +14,7 @@
 #include "ProceduralVegetationEditorModule.h"
 #include "ProceduralVegetationLink.h"
 #include "PVAssetHelpers.h"
-#include "PVMeshBuffer.h"
+#include "Helpers/PVMeshBuffer.h"
 #include "PVExportHelper.h"
 #include "PVNaniteAssemblyBuilder.h"
 #include "PVWindSettings.h"

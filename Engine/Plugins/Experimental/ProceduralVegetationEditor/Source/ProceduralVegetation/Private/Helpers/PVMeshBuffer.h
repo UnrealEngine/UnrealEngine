@@ -6,6 +6,7 @@
 #include "BoneWeights.h"
 #include "IndexTypes.h"
 
+#include "Containers/ArrayView.h"
 #include "Containers/StaticArray.h"
 
 #include "UObject/SoftObjectPath.h"
@@ -27,6 +28,7 @@ namespace PV::Export
 	using TBoneNameType = TCHAR;
 	constexpr int32 BoneNameLen = 14;
 	constexpr int32 MaxNumUVChannels = 3;
+	constexpr int32 MaxNumBoneInfluences = 8;
 
 	// Change to PLATFORM_CACHE_LINE_SIZE if performance gain is considerable.
 	// This would eliminate cross thread cache invalidations. But would also waste memory space as bytes would be padded to make structs multiple of 64
@@ -38,10 +40,10 @@ namespace PV::Export
 		FVector3d Position;
 
 		// Count of the Weights Array
-		int32 NumWeights;
+		int32 NumWeights = 0;
 
-		// Bone Weights for the vertex. Max of 8
-		TStaticArray<UE::AnimationCore::FBoneWeight, 8> Weights;
+		// Bone Weights for the vertex. Max of MaxNumBoneInfluences
+		TStaticArray<UE::AnimationCore::FBoneWeight, MaxNumBoneInfluences> Weights;
 	};
 
 	struct alignas(StructAlignment) FPVMeshVertexInstance
@@ -90,6 +92,18 @@ namespace PV::Export
 
 		// Force Empty the Mesh before copying
 		bool bForceEmpty = false;
+	};
+
+	// Options for CopyToDynamicMesh. The fields it adds are only consumed by that function.
+	struct FCopyToDynamicMeshOptions : FCopyToMeshOptions
+	{
+		// Per-vertex int32 attributes to attach to the output mesh, keyed by attribute name. The views are only
+		// read and must outlive the call, and each must hold exactly one entry per buffer vertex. Vertices
+		// duplicated to resolve non-manifold topology inherit the value of the vertex they were split from.
+		TMap<FName, TConstArrayView<int32>> VertexIntAttributes;
+
+		// Copy the tangent and bitangent overlays alongside the normals
+		bool bCopyTangents = true;
 	};
 
 	enum class EBoneParentCopyBehavior
@@ -168,7 +182,9 @@ namespace PV::Export
 		}
 	};
 
-	class FPVMeshBuffer
+	// Exported: the editor module's exporter reaches this header via PrivateIncludePaths, which
+	// resolves the include but not the cross-module link.
+	class PROCEDURALVEGETATION_API FPVMeshBuffer
 	{
 	public:
 		FPVMeshBuffer() = default;
@@ -178,10 +194,22 @@ namespace PV::Export
 		FPVMeshBuffer& operator=(FPVMeshBuffer&&) = default;
 		~FPVMeshBuffer() = default;
 
+#if WITH_EDITOR
 		void CopyToStaticMesh(TObjectPtr<UStaticMesh> InStaticMesh, int32 LODIndex = 0);
 		void CopyToSkeletalMesh(TObjectPtr<USkeletalMesh> InSkeletalMesh, int32 LODIndex = 0);
+#endif
 
-		void CopyToMeshDescription(FMeshDescription* InMeshDescription, const FCopyToMeshOptions Options = {});
+		void CopyToMeshDescription(FMeshDescription* InMeshDescription, const FCopyToMeshOptions& Options = {});
+
+		/**
+		 * Replace OutMesh with the contents of this buffer. Never appends.
+		 * FDynamicMesh3 is topologically stricter than the buffer: non-manifold edges are resolved by duplicating
+		 * the edge's vertices, so triangle count is preserved but vertex indices shift. Degenerate triangles are
+		 * dropped. Vertex colours are not carried over.
+		 * @param OutMesh Destination mesh, always cleared. Must already be empty unless Options.bForceEmpty is set.
+		 * @param Options Copy policy, including per-vertex int32 attributes attached once conversion completes.
+		 */
+		void CopyToDynamicMesh(UE::Geometry::FDynamicMesh3& OutMesh, const FCopyToDynamicMeshOptions& Options = {}) const;
 
 		void AppendFromMeshDescription(
 			FMeshDescription* const InMeshDescription,
@@ -193,6 +221,17 @@ namespace PV::Export
 		);
 		void AppendFromGeometryCollection(
 			const FGeometryCollection& InCollection,
+			const FAppendFromMeshOptions& Options
+		);
+
+		/**
+		 * Append a dynamic mesh to this buffer. Overlay elements become vertex instances and UV entries.
+		 * Per-vertex int32 attributes attached by CopyToDynamicMesh are not read back.
+		 * @param InMesh Source mesh. Its material ID attribute indexes Options.GetMaterials().
+		 * @param Options Append policy. The per-source arrays must hold exactly one entry.
+		 */
+		void AppendFromDynamicMesh(
+			const UE::Geometry::FDynamicMesh3& InMesh,
 			const FAppendFromMeshOptions& Options
 		);
 
@@ -208,10 +247,10 @@ namespace PV::Export
 			const int32 NumBones = 0
 		);
 
-		const TArray<FPVMeshVertex>& GetVertices();
-		const TArray<FPVMeshVertexInstance>& GetVertexInstances();
-		const TArray<FPVMeshTriangle>& GetTriangles();
-		const TArray<FPVMeshBone>& GetBones();
+		const TArray<FPVMeshVertex>& GetVertices() const;
+		const TArray<FPVMeshVertexInstance>& GetVertexInstances() const;
+		const TArray<FPVMeshTriangle>& GetTriangles() const;
+		const TArray<FPVMeshBone>& GetBones() const;
 
 		int32 NumVertices() const;
 		int32 NumTriangles() const;
@@ -219,12 +258,18 @@ namespace PV::Export
 		int32 NumBones() const;
 		int32 NumMaterials() const;
 
+		bool HasBones() const;
+
 		const TArray<FSoftObjectPath>& GetUniqueMaterials() const;
+
+		// Unions by path across appends, so the returned index is buffer-global and generally differs from the
+		// per-source material index the caller passed in through FAppendFromMeshOptions::SetMaterials.
 		int32 AddUniqueMaterial(const FSoftObjectPath& Material);
 
-		int32 GetNumUVChannels();
+		int32 GetNumUVChannels() const;
 		void SetNumUVChannels(const int32 InNumUVChannels);
 		TArray<FVector2d>& GetUVs(int32 Index = 0);
+		const TArray<FVector2d>& GetUVs(int32 Index = 0) const;
 
 		void SetVertexPosition(const int32 Index, const FVector3d& Position);
 		void SetVertexBoneWeights(const int32 Index, const TArrayView<const UE::AnimationCore::FBoneWeight> InWeights);

@@ -8,29 +8,32 @@ namespace UnrealBuildTool.Rules
 		{
 			PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
+			// Every module listed here is included from a Public header, so consumers of this module resolve them transitively.
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
-					"DynamicWind"
+					"Chaos",
+					"Core",
+					"CoreUObject",
+					"DynamicWind",
+					"Engine",
+					"GeometryCore",
+					"PCG",
+					"RenderCore"
 				});
 
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
-					"Chaos",
 					"ChaosCore",
-					"Core",
-					"CoreUObject",
-					"Engine",
-					"GeometryCore",
 					"GeometryFramework",
 					"Json",
 					"JsonUtilities",
+					"MeshConversion",
 					"MeshDescription",
 					"MeshConversionEngineTypes",
 					"ModelingComponents",
-					"PCG",
-					"RenderCore",
+					"SkeletalMeshDescription",
 					"StaticMeshDescription",
 					"RHI",
 					"Projects",
