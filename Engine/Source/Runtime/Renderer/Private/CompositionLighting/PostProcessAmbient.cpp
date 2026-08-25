@@ -7,28 +7,37 @@
 
 void SetupAmbientCubemapParameters(const FFinalPostProcessSettings::FCubemapEntry& Entry, FAmbientCubemapParameters* OutParameters)
 {
-	// floats to render the cubemap
+	// Fetch the cubemap texture if valid.
+	const FTexture* AmbientCubemapTexture = nullptr;
+	if (Entry.AmbientCubemap)
 	{
-		float MipCount = 0;
-
-		if(Entry.AmbientCubemap)
+		if (const FTextureResource* Resource = Entry.AmbientCubemap->GetResource())
 		{
-			int32 CubemapWidth = Entry.AmbientCubemap->GetSurfaceWidth();
-			MipCount = FMath::Log2(static_cast<float>(CubemapWidth)) + 1.0f;
+			if (Resource->TextureRHI.IsValid() && Resource->SamplerStateRHI.IsValid())
+			{
+				AmbientCubemapTexture = Resource;
+			}
 		}
-
-		OutParameters->AmbientCubemapColor = Entry.AmbientCubemapTintMulScaleValue;
-
-		OutParameters->AmbientCubemapMipAdjust.X =  1.0f - GDiffuseConvolveMipLevel / MipCount;
-		OutParameters->AmbientCubemapMipAdjust.Y = (MipCount - 1.0f) * OutParameters->AmbientCubemapMipAdjust.X;
-		OutParameters->AmbientCubemapMipAdjust.Z = MipCount - GDiffuseConvolveMipLevel;
-		OutParameters->AmbientCubemapMipAdjust.W = MipCount;
 	}
 
-	// cubemap texture
+	// Otherwise fallback to a default black texture.
+	if (!AmbientCubemapTexture)
 	{
-		FTexture* AmbientCubemapTexture = Entry.AmbientCubemap && Entry.AmbientCubemap->GetResource() ? Entry.AmbientCubemap->GetResource() : (FTexture*)GBlackTextureCube;
-		OutParameters->AmbientCubemap = AmbientCubemapTexture->TextureRHI;
-		OutParameters->AmbientCubemapSampler = AmbientCubemapTexture->SamplerStateRHI;
+		AmbientCubemapTexture = GBlackTextureCube;
 	}
+
+	// Compute mip count.
+	int32 CubemapWidth = AmbientCubemapTexture->GetSizeX();
+	float MipCount = FMath::Log2(static_cast<float>(CubemapWidth)) + 1.0f;
+
+	// Set all the valid parameters
+	OutParameters->AmbientCubemapColor = Entry.AmbientCubemapTintMulScaleValue;
+
+	OutParameters->AmbientCubemapMipAdjust.X = 1.0f - GDiffuseConvolveMipLevel / MipCount;
+	OutParameters->AmbientCubemapMipAdjust.Y = (MipCount - 1.0f) * OutParameters->AmbientCubemapMipAdjust.X;
+	OutParameters->AmbientCubemapMipAdjust.Z = MipCount - GDiffuseConvolveMipLevel;
+	OutParameters->AmbientCubemapMipAdjust.W = MipCount;
+
+	OutParameters->AmbientCubemap = AmbientCubemapTexture->TextureRHI;
+	OutParameters->AmbientCubemapSampler = AmbientCubemapTexture->SamplerStateRHI;
 }
