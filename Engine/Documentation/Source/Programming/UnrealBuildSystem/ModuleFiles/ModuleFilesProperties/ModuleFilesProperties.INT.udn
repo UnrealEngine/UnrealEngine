@@ -50,6 +50,8 @@ $ bAllowUETypesInNamespaces (Boolean): If true, this module can contain UE types
 
 $ bMinimizeGeneratedIncludes (Boolean): If true, minimizes the amount of header files included in .generated.h files, which may require more headers from CoreUObject to be explicitly included.
 
+$ bForcePreserveMetaDataInShippingEditor (Boolean): Force-keep Comment/ToolTip metadata in shipping-editor builds
+
 $ PublicIncludePathModuleNames (List&lt;String&gt;): List of modules names (no path needed) with header files that our module's public headers needs access to, but we don't need to "import" or link against.
 
 $ PublicDependencyModuleNames (List&lt;String&gt;): List of public dependency module names (no path needed) (automatically does the private/public include). These are modules that are required by our public source files.
