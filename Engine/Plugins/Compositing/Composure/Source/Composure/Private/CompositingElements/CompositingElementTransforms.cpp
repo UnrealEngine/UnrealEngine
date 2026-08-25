@@ -244,15 +244,8 @@ namespace MultiPassChromaKeyer_Impl
 
 UMultiPassChromaKeyer::UMultiPassChromaKeyer()
 {
-#if WITH_EDITOR
-	// These legacy Composure chroma-key materials live in editor-only plugin content and are not cooked
-	// for game/console targets, so on a cooked build this FObjectFinder always fails - logging a
-	// "CDO Constructor (MultiPassChromaKeyer): Failed to find ..." error and issuing a wasted synchronous
-	// package flush during early engine boot. These compositing elements are only functional in-editor
-	// (with no material the ApplyTransform below is a no-op), so only resolve the material in editor builds.
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> GKeyerMaterial(TEXT("/Composure/Materials/ChromaKeying/M_SinglePassChromaKeyer"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> GKeyerMaterial(TEXT("/ComposureShared/Materials/ChromaKeying/M_SinglePassChromaKeyer"));
 	KeyerMaterial.Material = Cast<UMaterialInterface>(GKeyerMaterial.Object);
-#endif
 
 	KeyerMaterial.RequiredMaterialParams.Add(MultiPassChromaKeyer_Impl::ColorPlateKeyName, TEXT("LinearColorPlate"));
 	KeyerMaterial.RequiredMaterialParams.Add(MultiPassChromaKeyer_Impl::KeyColorKeyName, TEXT("KeyColor"));
@@ -320,13 +313,8 @@ UMultiPassDespill::UMultiPassDespill()
 {
 	LLM_SCOPE_BYTAG(Composure_MultiPassDespill);
 
-#if WITH_EDITOR
-	// See UMultiPassChromaKeyer above: this Composure despill material is editor-only plugin content,
-	// not cooked for game/console, so the lookup always fails on cooked builds (CDO error + wasted boot
-	// package flush). Only resolve it in editor builds; ApplyTransform no-ops with no material.
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> GKeyerMaterial(TEXT("/Composure/Materials/ChromaKeying/M_SinglePassDespill"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> GKeyerMaterial(TEXT("/ComposureShared/Materials/ChromaKeying/M_SinglePassDespill"));
 	KeyerMaterial.Material = Cast<UMaterialInterface>(GKeyerMaterial.Object);
-#endif
 
 	KeyerMaterial.RequiredMaterialParams.Add(MultiPassDespill_Impl::ColorPlateKeyName, TEXT("LinearColorPlate"));
 	KeyerMaterial.RequiredMaterialParams.Add(MultiPassDespill_Impl::KeyColorKeyName, TEXT("KeyColor"));
