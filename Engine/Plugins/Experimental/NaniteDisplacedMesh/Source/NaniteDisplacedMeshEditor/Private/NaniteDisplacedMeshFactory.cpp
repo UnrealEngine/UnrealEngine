@@ -380,6 +380,15 @@ FGuid GetAggregatedId(const FNaniteDisplacedMeshParams& DisplacedMeshParams)
 					IdBuilder << DisplacementMap.UVChannel;
 					IdBuilder << DisplacementMap.MaskUVChannel;
 				}
+				if (DisplacementMap.UVScale != FVector2f(1.0f, 1.0f))
+				{
+					// Serializing a custom string so the optional UV transform can be
+					// differentiated from potential future values serialized past this point.
+					FString CustomUVTransformIdentifier = TEXT("CustomUVTransform");
+					IdBuilder << CustomUVTransformIdentifier;
+					IdBuilder << DisplacementMap.UVScale.X;
+					IdBuilder << DisplacementMap.UVScale.Y;
+				}
 			}
 		}
 	}
