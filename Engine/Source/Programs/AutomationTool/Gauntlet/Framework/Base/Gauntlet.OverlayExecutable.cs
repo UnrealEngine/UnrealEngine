@@ -64,8 +64,10 @@ namespace Gauntlet
 				throw new AutomationException("Overlay Error: Could not find base executable {0}.", BaseExecutable);
 			}
 
-			// Start by checking if this executable is a custom module
 			string ModuleName = ProjectName;
+
+			// Start by checking if this executable is a custom module
+			bool bIsCustomModule = false;
 			string ExecutableModule = Path.GetFileNameWithoutExtension(BaseExecutable);
 
 			// Extract the base module name
@@ -76,13 +78,15 @@ namespace Gauntlet
 			if (UnrealHelpers.CustomModules.ContainsKey(BaseModuleName))
 			{
 				ModuleName = BaseModuleName;
+				bIsCustomModule = true;
 			}
 
 			// Ex. /UnrealGame/Binaries/Win64/UnrealClient.exe
 			string PlatformBinariesDirectory = Path.Combine(ProjectFile.Directory.FullName, "Binaries", Platform.ToString());
 			string ExecutableExtension = string.IsNullOrEmpty(ExtensionOverride) ? Path.GetExtension(BaseExecutable) : ExtensionOverride;
 
-			string ExecutableName = UnrealHelpers.GetExecutableName(ModuleName, Platform, Configuration, Role, Flavor, string.Empty);
+			// Custom modules already have their flavour defined and associated to their module name.
+			string ExecutableName = UnrealHelpers.GetExecutableName(ModuleName, Platform, Configuration, Role, bIsCustomModule ? "" : Flavor, string.Empty);
 			string PreflightExecutableName = ExecutableName + "-Preflight";
 
 			string LocalExecutable = Path.Combine(PlatformBinariesDirectory, ExecutableName + ExecutableExtension);
