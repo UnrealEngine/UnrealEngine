@@ -41,15 +41,15 @@ BEGIN_DEFINE_SPEC(FMetaHumanSkeletalMeshEditToolSpec,
 	static constexpr float ChangedTolerance = 1.0e-3f;
 	static constexpr float RestoredTolerance = 1.0e-4f;
 
-	/** The attach payload for a working mesh fixture, shared by the fixture build and the re-attach rows. */
-	static FMetaHumanSkelMeshToolMeshTargets MakeMeshTargets(const UE::MetaHuman::SkelMeshToolTest::FWorkingMeshFixture& InMeshes)
+	/** Creates a shared target set for a working mesh fixture. */
+	static TStrongObjectPtr<UMetaHumanSkelMeshTargetSet> MakeTargetSet(const UE::MetaHuman::SkelMeshToolTest::FWorkingMeshFixture& InMeshes)
 	{
-		FMetaHumanSkelMeshToolMeshTargets Targets;
-		Targets.FaceMesh = InMeshes.FaceMesh.Get();
-		Targets.BodyMesh = InMeshes.BodyMesh.Get();
-		Targets.FaceDnaMap = InMeshes.FaceDnaMap;
-		Targets.BodyDnaMap = InMeshes.BodyDnaMap;
-		return Targets;
+		TStrongObjectPtr<UMetaHumanSkelMeshTargetSet> TargetSet(NewObject<UMetaHumanSkelMeshTargetSet>(GetTransientPackage()));
+		TargetSet->FaceMesh = InMeshes.FaceMesh.Get();
+		TargetSet->BodyMesh = InMeshes.BodyMesh.Get();
+		TargetSet->FaceDnaMap = InMeshes.FaceDnaMap;
+		TargetSet->BodyDnaMap = InMeshes.BodyDnaMap;
+		return TargetSet;
 	}
 
 	/**
@@ -59,12 +59,22 @@ BEGIN_DEFINE_SPEC(FMetaHumanSkeletalMeshEditToolSpec,
 	struct FToolFixture
 	{
 		TStrongObjectPtr<UMetaHumanSkeletalMeshEditTool> Tool;
+		TStrongObjectPtr<UMetaHumanSkelMeshTargetSet> TargetSet;
 		UE::MetaHuman::SkelMeshToolTest::FWorkingMeshFixture Meshes;
 
-		bool IsUsable() const { return Tool.IsValid() && Meshes.HasFace() && Meshes.HasBody(); }
+		bool IsUsable() const { return Tool.IsValid() && TargetSet.IsValid() && Meshes.HasFace() && Meshes.HasBody(); }
+
+		void ClearTargets()
+		{
+			TargetSet->FaceMesh = nullptr;
+			TargetSet->BodyMesh = nullptr;
+			TargetSet->FaceDnaMap.Reset();
+			TargetSet->BodyDnaMap.Reset();
+		}
 
 		void Release()
 		{
+			TargetSet.Reset();
 			Meshes.Release();
 			Tool.Reset();
 		}
@@ -100,12 +110,13 @@ BEGIN_DEFINE_SPEC(FMetaHumanSkeletalMeshEditToolSpec,
 		// (bBodyMeshDrivenByState has no public getter; this comment carries that half).
 		if (!Fixture.Tool->HasBodyModel())
 		{
-			AddError(TEXT("PREMISE: a NewObject tool no longer defaults to having a body model; the SetMeshTargets-based fixture rows need updating"));
+			AddError(TEXT("PREMISE: a NewObject tool no longer defaults to having a body model; the target-set fixture rows need updating"));
 			Fixture.Release();
 			return Fixture;
 		}
 
-		Fixture.Tool->SetMeshTargets(MakeMeshTargets(Fixture.Meshes));
+		Fixture.TargetSet = MakeTargetSet(Fixture.Meshes);
+		Fixture.Tool->SetTargetSet(Fixture.TargetSet.Get());
 
 		// Apply the face state before the body state: the body apply currently runs face-from-body,
 		// which needs a valid face state in place.
@@ -127,14 +138,16 @@ BEGIN_DEFINE_SPEC(FMetaHumanSkeletalMeshEditToolSpec,
 	struct FInitializedToolFixture
 	{
 		TStrongObjectPtr<UMetaHumanSkeletalMeshEditTool> Tool;
+		TStrongObjectPtr<UMetaHumanSkelMeshTargetSet> TargetSet;
 		TStrongObjectPtr<USkeletalMesh> FaceMesh;
 		TStrongObjectPtr<USkeletalMesh> BodyMesh;
 		UMetaHumanSkeletalMeshEditTool::FEditState Seed;
 
-		bool IsUsable() const { return Tool.IsValid() && FaceMesh.IsValid() && BodyMesh.IsValid(); }
+		bool IsUsable() const { return Tool.IsValid() && TargetSet.IsValid() && FaceMesh.IsValid() && BodyMesh.IsValid(); }
 
 		void Release()
 		{
+			TargetSet.Reset();
 			FaceMesh.Reset();
 			BodyMesh.Reset();
 			Tool.Reset();
@@ -169,19 +182,24 @@ BEGIN_DEFINE_SPEC(FMetaHumanSkeletalMeshEditToolSpec,
 
 		Fixture.Tool = TStrongObjectPtr<UMetaHumanSkeletalMeshEditTool>(NewObject<UMetaHumanSkeletalMeshEditTool>(GetTransientPackage()));
 
-		UMetaHumanSkeletalMeshEditTool::FInitParams InitParams{ Config };
+		Fixture.TargetSet = TStrongObjectPtr<UMetaHumanSkelMeshTargetSet>(NewObject<UMetaHumanSkelMeshTargetSet>(GetTransientPackage()));
+		UMetaHumanSkeletalMeshEditTool::FInitParams InitParams{
+			.Config = Config,
+			.TargetSet = Fixture.TargetSet.Get(),
+		};
 		InitParams.InitialState = Fixture.Seed;
 
-		const FMetaHumanSkelMeshToolMeshTargets CreatedMeshes = Fixture.Tool->Initialize(InitParams);
-		if (!CreatedMeshes.FaceMesh || !CreatedMeshes.BodyMesh)
+		const bool bInitialized = Fixture.Tool->Initialize(InitParams);
+		UMetaHumanSkelMeshTargetSet* CreatedMeshes = Fixture.Tool->GetMeshTargets();
+		if (!bInitialized || !CreatedMeshes || !CreatedMeshes->FaceMesh || !CreatedMeshes->BodyMesh)
 		{
 			AddError(TEXT("Initialize failed to create the working meshes"));
 			Fixture.Release();
 			return Fixture;
 		}
 
-		Fixture.FaceMesh = TStrongObjectPtr<USkeletalMesh>(CreatedMeshes.FaceMesh);
-		Fixture.BodyMesh = TStrongObjectPtr<USkeletalMesh>(CreatedMeshes.BodyMesh);
+		Fixture.FaceMesh = TStrongObjectPtr<USkeletalMesh>(CreatedMeshes->FaceMesh);
+		Fixture.BodyMesh = TStrongObjectPtr<USkeletalMesh>(CreatedMeshes->BodyMesh);
 		return Fixture;
 	}
 
@@ -443,7 +461,7 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 				Fixture.Tool->Commit();
 				TestEventSequence(TEXT("Commit after Initialize is a no-op"), Recorder, {});
 
-				// Auto-attach: a drag must write the returned face mesh without any SetMeshTargets call.
+				// Auto-attach: a drag must write the returned face mesh without any target-set update.
 				const TArray<FVector3f> BaselineLod0 = SkelMeshToolTest::ReadLodModelVertices(Fixture.FaceMesh.Get(), 0);
 				if (BaselineLod0.IsEmpty())
 				{
@@ -571,7 +589,7 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 				const TArray<FVector3f> BodyLod0 = SkelMeshToolTest::ReadLodModelVertices(Fixture.Meshes.BodyMesh.Get(), 0);
 
 				// Detach (empty targets = detach by contract).
-				Fixture.Tool->SetMeshTargets(FMetaHumanSkelMeshToolMeshTargets());
+				Fixture.ClearTargets();
 
 				FRecorder Recorder;
 				Recorder.Observe(Fixture.Tool.Get());
@@ -615,10 +633,11 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 					return;
 				}
 
-				// Drop the face mesh only. The weak target inside the tool goes stale after GC while the
-				// DNA map stays attached.
+				// Drop the face mesh only. The target set holds it strongly, so clear that reference too or
+				// nothing is collectable. The DNA map stays attached, leaving the mismatched pair this row covers.
 				TWeakObjectPtr<USkeletalMesh> WeakFaceMesh = Fixture.Meshes.FaceMesh.Get();
 				Fixture.Meshes.FaceMesh.Reset();
+				Fixture.TargetSet->FaceMesh = nullptr;
 				CollectGarbage(RF_NoFlags);
 				if (WeakFaceMesh.IsValid())
 				{
@@ -657,7 +676,7 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 				const TArray<FVector3f> FaceLod0 = SkelMeshToolTest::ReadLodModelVertices(Fixture.Meshes.FaceMesh.Get(), 0);
 
 				// Detach, edit, re-attach, edit again.
-				Fixture.Tool->SetMeshTargets(FMetaHumanSkelMeshToolMeshTargets());
+				Fixture.ClearTargets();
 				if (!DriveFaceGizmoEdit(Fixture.Tool.Get()))
 				{
 					return;
@@ -668,7 +687,8 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 					return;
 				}
 
-				Fixture.Tool->SetMeshTargets(MakeMeshTargets(Fixture.Meshes));
+				Fixture.TargetSet = MakeTargetSet(Fixture.Meshes);
+		Fixture.Tool->SetTargetSet(Fixture.TargetSet.Get());
 
 				if (!DriveFaceGizmoEdit(Fixture.Tool.Get()))
 				{
@@ -691,7 +711,7 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 					return;
 				}
 
-				Fixture.Tool->SetMeshTargets(FMetaHumanSkelMeshToolMeshTargets());
+				Fixture.ClearTargets();
 
 				FRecorder Recorder;
 				Recorder.Observe(Fixture.Tool.Get());
@@ -2033,7 +2053,7 @@ void FMetaHumanSkeletalMeshEditToolSpec::Define()
 					return;
 				}
 
-				Fixture.Tool->SetMeshTargets(FMetaHumanSkelMeshToolMeshTargets());
+				Fixture.ClearTargets();
 
 				FRecorder Recorder;
 				Recorder.Observe(Fixture.Tool.Get());

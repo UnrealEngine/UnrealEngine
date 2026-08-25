@@ -65,6 +65,9 @@ public:
 	/** Activates the Move tool. */
 	TSharedPtr<FUICommandInfo> BeginMoveTool;
 
+	/** Activates the Body Type tool. */
+	TSharedPtr<FUICommandInfo> BeginBodyTypeTool;
+
 protected:
 
 	TCharacterEditToolsEditorCommands(const FName InContextName, const FText& InContextDesc, const FName InContextParent, const FName InStyleSetName)
@@ -90,6 +93,8 @@ protected:
 		REGISTER_CHARACTER_TOOL_COMMAND(BeginSculptTool, "Sculpt", "Sculpt the shape of the character's head.", "Sculpt", ToggleButton);
 
 		REGISTER_CHARACTER_TOOL_COMMAND(BeginMoveTool, "Move", "Move and transform regions of the character's head.", "Move", ToggleButton);
+
+		REGISTER_CHARACTER_TOOL_COMMAND(BeginBodyTypeTool, "Body Type", "Select the character body type.", "BodyType", ToggleButton);
 	}
 };
 

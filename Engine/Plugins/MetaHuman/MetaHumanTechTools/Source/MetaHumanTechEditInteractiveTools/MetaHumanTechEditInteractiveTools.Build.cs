@@ -27,6 +27,10 @@ public class MetaHumanTechEditInteractiveTools : ModuleRules
 			"InputCore",
 			"UnrealEd",
 			"PropertyEditor",
+			"AssetRegistry",
+			"ContentBrowser",
+			"Slate",
+			"SlateCore",
 		});
 	}
 }
