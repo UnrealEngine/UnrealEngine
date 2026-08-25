@@ -6979,10 +6979,6 @@ namespace UnrealBuildTool
 				GlobalCompileEnvironment.Definitions.Add("UE_TRACE_FORCE_ENABLED=0");
 			}
 
-			// TODO - Sooner or later these should be removed.  bUseVerse has already been removed
-			GlobalCompileEnvironment.Definitions.Add("WITH_VERSE=1");
-			GlobalCompileEnvironment.Definitions.Add("UE_USE_VERSE_PATHS=1");
-
 			if (Rules.bUseVerseBPVM)
 			{
 				GlobalCompileEnvironment.Definitions.Add("WITH_VERSE_BPVM=1");
