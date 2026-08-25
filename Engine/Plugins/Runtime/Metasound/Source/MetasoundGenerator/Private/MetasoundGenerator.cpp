@@ -220,6 +220,14 @@ FAutoConsoleVariableRef CVarMetaSoundEnableExperimentalAutoCachingForAllOperator
 	TEXT("Default: false"),
 	ECVF_Default);
 
+static bool bMetaSoundReleaseGraphDataOnSetGraph = true;
+FAutoConsoleVariableRef CVarMetaSoundReleaseGraphDataOnSetGraph(
+	TEXT("au.MetaSound.ReleaseGraphDataOnSetGraph"),
+	bMetaSoundReleaseGraphDataOnSetGraph,
+	TEXT("SetGraph destroys the consumed FMetasoundGeneratorData immediately instead of leaving it live\n")
+	TEXT("Default: true (set false to restore the previous behavior)"),
+	ECVF_Default);
+
 #if ENABLE_METASOUNDGENERATOR_INVALID_SAMPLE_VALUE_LOGGING
 
 FAutoConsoleVariableRef CVarMetaSoundEnableGeneratorNonFiniteLogging(
@@ -540,6 +548,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		for (const auto& Binding : VertexInterfaceData.GetOutputs())
 		{
 			VertexInterfaceChangesSinceLastBroadcast.Add({ Binding.GetVertex().VertexName, EMetasoundFrontendClassType::Output, EVertexInterfaceChangeType::Added });
+		}
+
+		// Destroy the consumed graph data now, on this thread, while this generator owns
+		// the installed operator. 
+		if (bMetaSoundReleaseGraphDataOnSetGraph)
+		{
+			InData.Reset();
 		}
 
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
