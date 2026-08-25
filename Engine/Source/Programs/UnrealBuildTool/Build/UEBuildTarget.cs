@@ -6905,17 +6905,8 @@ namespace UnrealBuildTool
 
 			// Target contains Low Level Tests
 			GlobalCompileEnvironment.Definitions.Add(String.Format("WITH_LOW_LEVEL_TESTS={0}", Rules.WithLowLevelTests ? "1" : "0"));
-			// Target derived from TestTargetRules containing Low Level Tests, i.e. an explicit tests target
-			GlobalCompileEnvironment.Definitions.Add(String.Format("EXPLICIT_TESTS_TARGET={0}", Rules.ExplicitTestsTarget ? "1" : "0"));
-			// Target wrapped under a TestTargetRules instance, containing Low Level Tests, i.e. an implicit tests target
-			GlobalCompileEnvironment.Definitions.Add(String.Format("IMPLICIT_TESTS_TARGET={0}", Rules.ImplicitTestsTarget ? "1" : "0"));
 			// Target contains Low Level Tests or Functional Tests
 			GlobalCompileEnvironment.Definitions.Add(String.Format("WITH_TESTS={0}", Rules.WithLowLevelTests || bCompileDevTests || bCompilePerfTests ? "1" : "0"));
-			// Links in the profiling runtime used by LowLevelTestsRunner's coverage listeners.
-			GlobalCompileEnvironment.Definitions.Add(String.Format("UE_WITH_CODE_COVERAGE={0}", Rules.bCodeCoverage ? "1" : "0"));
-			// Per-test coverage attribution only works in method-only builds (see EventListener.cpp) - full-coverage
-			// lcov function names are demangled and can't hash-join back to NameRefs.
-			GlobalCompileEnvironment.Definitions.Add(String.Format("UE_WITH_CODE_COVERAGE_METHOD_ONLY={0}", Rules.bCodeCoverage && Rules.bCodeCoverageMethodOnly ? "1" : "0"));
 
 			GlobalCompileEnvironment.Definitions.Add("UNICODE");
 			GlobalCompileEnvironment.Definitions.Add("_UNICODE");
