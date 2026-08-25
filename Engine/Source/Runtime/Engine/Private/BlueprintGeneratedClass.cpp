@@ -592,14 +592,12 @@ void UBlueprintGeneratedClass::GetAssetRegistryTags(FAssetRegistryTagsContext Co
 
 #if WITH_EDITOR
 	/*
-	 * Can't use GetExtendedAssetRegistryTagsForSave here because:
-	 *	- UBlueprint is an asset in editor builds only.
-	 *	- UBlueprintGeneratedClass is an asset in cooked builds only.
-	 *	- Extended tags are not present in cooked builds.
-	 *
-	 * See UBlueprint::GetExtendedAssetRegistryTagsForSave.
+	 * We only need these tags when executing a User-Save in IDE (IsSaving() && !IsCooking()).
+	 * Note that we add these tags both from UBlueprint and UBlueprintGeneratedClass; we might not have UBlueprint
+	 * when running in cooked editor, and we might not call UBlueprintGeneratedClass's version when it is stale.
+	 * See the duplicated code in UBlueprint::GetAssetRegistryTags.
 	 */
-	if (UE::IsSavingPackage() && !IsRunningCookCommandlet())
+	if (Context.IsSaving() && !Context.IsCooking())
 	{
 		if (AActor* BlueprintCDO = Cast<AActor>(GetDefaultObject(false)))
 		{

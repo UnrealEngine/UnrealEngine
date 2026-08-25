@@ -501,14 +501,18 @@ void UActorDescContainer::UpdateInternalActorDescsFromLevel(UWorld* InWorld)
 	// is limited to LevelInstances inside partitioned levels at the moment.
 	check(InWorld && InWorld->PersistentLevel);
 
-	// Gather the level's current internal actors, based on the criteria of the ActorsMetaData asset registry tag this container gathers
-	// internal actors from (see UWorld::GetExtendedAssetRegistryTagsForSave), narrowed to internal actors with !GetExternalPackage():
-	// the tag writer only runs on levels not using external actors, but individual actors can still carry an external package (e.g. mid-conversion).
+	// Gather the level's current internal actors. To decide which actors are internal actors, we use a modified
+	// version of the criteria used by the ActorsMetaData tag. See that criteria in the block
+	// if (Context.IsSaving() && Context.IsFullUpdate()) in UWorld::GetAssetRegistryTags.
+	// We modify the criteria to narrow it: we keep only actors with !GetExternalPackage(). It might seem like this
+	// narrowing is unnecessary, because the tag writer only runs on levels not using external actors, but it is
+	// necessary because individual actors can still carry an external package (e.g. mid-conversion).
 	TMap<FGuid, AActor*> InternalActors;
 	for (AActor* Actor : InWorld->PersistentLevel->Actors)
 	{
-		// SupportsExternalPackaging might seem out of place here, but its used in UWorld::GetExtendedAssetRegistryTagsForSave. It filters out actors that are transient,
-		// garbage, child actors and actors that are owned by another subsystem like foliage. The same condition is used when creating internal descs.
+		// SupportsExternalPackaging might seem out of place here, but it matches the Actor filtering done in
+		// UWorld::GetAssetRegistryTags. It filters out actors that are transient, garbage, child actors and actors
+		// that are owned by another subsystem like foliage. The same condition is used when creating internal descs.
 		if (IsValid(Actor) && Actor->SupportsExternalPackaging() && !Actor->GetExternalPackage())
 		{
 			// Mirror Initialize's duplicated guid handling: first actor wins, others are reported

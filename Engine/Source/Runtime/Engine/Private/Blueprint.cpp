@@ -1159,12 +1159,11 @@ void UBlueprint::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 		}
 
 		/*
-		 * Restricting these tags to IsSaving because:
-		 *	- UBlueprint is an asset in editor builds only.
-		 *	- UBlueprintGeneratedClass is an asset in cooked builds only.
-		 *	- Extended tags are only present in editor builds.
-		 *
-		 * See UBlueprintGeneratedClass::GetAssetRegistryTags.
+		 * We only need these tags when executing a User-Save in IDE (IsSaving() && !IsCooking()).
+		 * We don't need to ignore based on IsCooking, because Blueprints are not saved when cooking.
+		 * Note that we add these tags both from UBlueprint and UBlueprintGeneratedClass; we might not have UBlueprint
+		 * when running in cooked editor, and we might not call UBlueprintGeneratedClass's version when it is stale.
+		 * See the duplicated code in UBlueprintGeneratedClass::GetAssetRegistryTags.
 		 */
 		AActor* BlueprintCDOAsActor = Cast<AActor>(BlueprintCDO);
 		if (BlueprintCDOAsActor)

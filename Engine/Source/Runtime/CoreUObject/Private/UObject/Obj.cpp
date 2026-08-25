@@ -209,10 +209,6 @@ static UPackage*			GObjTransientPkg								= NULL;
 		}
 	};
 	static FUObjectAnnotationSparse<FPropagatedEditChangeAnnotation, true> PropagatedEditChangeAnnotation;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	UObject::FAssetRegistryTag::FOnGetObjectAssetRegistryTags UObject::FAssetRegistryTag::OnGetExtraObjectTags;
-	UObject::FAssetRegistryTag::FOnGetExtendedAssetRegistryTagsForSave UObject::FAssetRegistryTag::OnGetExtendedAssetRegistryTagsForSave;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 	UObject::FAssetRegistryTag::FOnGetObjectAssetRegistryTagsWithContext UObject::FAssetRegistryTag::OnGetExtraObjectTagsWithContext;
 	UObject::FOnGetPreviewPlatform UObject::OnGetPreviewPlatform;
 #endif // WITH_EDITOR
@@ -2504,21 +2500,14 @@ void UObject::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 	FAssetRegistryTag::OnGetExtraObjectTagsWithContext.Broadcast(Context);
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	auto AddLegacyTags = [&Context](auto&& Callback)
+	if (Context.IsSaving() && Context.IsFullUpdate())
 	{
 		TArray<FAssetRegistryTag> LegacyTags;
-		Callback(LegacyTags);
+		GetExtendedAssetRegistryTagsForSave(Context.GetTargetPlatform(), LegacyTags);
 		for (FAssetRegistryTag& Tag : LegacyTags)
 		{
 			Context.AddTag(MoveTemp(Tag));
 		}
-	};
-	AddLegacyTags([this](TArray<FAssetRegistryTag>& Tags)
-		{ FAssetRegistryTag::OnGetExtraObjectTags.Broadcast(this, Tags); });
-	if (Context.IsFullUpdate())
-	{
-		AddLegacyTags([this, &Context](TArray<FAssetRegistryTag>& Tags)
-			{ GetExtendedAssetRegistryTagsForSave(Context.GetTargetPlatform(), Tags); });
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 
@@ -2546,19 +2535,6 @@ void UObject::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 void UObject::GetAdditionalAssetDataObjectsForCook(FArchiveCookContext& CookContext,
 	TArray<UObject*>& OutObjects) const
 {
-}
-
-void UObject::GetExtendedAssetRegistryTagsForSave(const ITargetPlatform* TargetPlatform, TArray<FAssetRegistryTag>& OutTags) const
-{
-	// DEPRECATION Note: This function will not return the data from classes that have been converted to use the new
-	// FAssetRegistryTagsContext API. We could make it do so, but it would require extra effort because this function is
-	// supposed to return only the expensive tags, and not the common tags that are also returned when called with
-	// EAssetRegistryTagsCaller::AssetRegistryLoad. Because this function was designed only to be called from SavePackage,
-	// and we have removed SavePackage's dependence on it, we decided not to make that extra effort. Any licensee calling
-	// this function should instead call GetAssetRegistryTags with EAssetRegistryTagsCaller::SavePackage.
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	FAssetRegistryTag::OnGetExtendedAssetRegistryTagsForSave.Broadcast(this, TargetPlatform, OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 }
 #endif // WITH_EDITOR
 

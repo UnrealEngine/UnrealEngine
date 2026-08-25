@@ -10431,6 +10431,29 @@ void UWorld::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 		}
 	}
 
+	if (Context.IsSaving() && Context.IsFullUpdate())
+	{
+		if (PersistentLevel && !PersistentLevel->IsUsingExternalActors())
+		{
+			TArray<FString> ActorsMetaData;
+			for (AActor* Actor : PersistentLevel->Actors)
+			{
+				if (IsValid(Actor) && Actor->SupportsExternalPackaging())
+				{
+					FWorldPartitionActorDescUtils::FActorDescInitParams ActorDescInitParams(Actor);
+					ActorsMetaData.Add(ActorDescInitParams.ToString());
+				}
+			}
+
+			if (ActorsMetaData.Num())
+			{
+				static FName NAME_ActorsMetaData("ActorsMetaData");
+				const FString ActorsMetaDataStr = FString::Join(ActorsMetaData, TEXT(";"));
+				Context.AddTag(FAssetRegistryTag(NAME_ActorsMetaData, ActorsMetaDataStr, FAssetRegistryTag::TT_Hidden));
+			}
+		}
+	}
+
 	FWorldDelegates::GetAssetTagsWithContext.Broadcast(this, Context);
 }
 
@@ -10439,31 +10462,6 @@ void UWorld::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>&
 	Super::GetAssetRegistryTagMetadata(OutMetadata);
 
 	OutMetadata.Add("DateModified").SetDisplayName(LOCTEXT("DateModifiedLabel", "Date Modified"));
-}
-
-void UWorld::GetExtendedAssetRegistryTagsForSave(const ITargetPlatform* TargetPlatform, TArray<FAssetRegistryTag>& OutTags) const
-{
-	Super::GetExtendedAssetRegistryTagsForSave(TargetPlatform, OutTags);
-
-	if (!PersistentLevel->IsUsingExternalActors())
-	{
-		TArray<FString> ActorsMetaData;
-		for (AActor* Actor : PersistentLevel->Actors)
-		{
-			if (IsValid(Actor) && Actor->SupportsExternalPackaging())
-			{
-				FWorldPartitionActorDescUtils::FActorDescInitParams ActorDescInitParams(Actor);
-				ActorsMetaData.Add(ActorDescInitParams.ToString());
-			}
-		}
-
-		if (ActorsMetaData.Num())
-		{
-			static FName NAME_ActorsMetaData("ActorsMetaData");
-			const FString ActorsMetaDataStr = FString::Join(ActorsMetaData, TEXT(";"));
-			OutTags.Add(UObject::FAssetRegistryTag(NAME_ActorsMetaData, ActorsMetaDataStr, UObject::FAssetRegistryTag::TT_Hidden));
-		}
-	}
 }
 
 void UWorld::ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistryTagsContext& Context) const

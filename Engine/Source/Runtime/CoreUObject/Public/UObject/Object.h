@@ -873,13 +873,6 @@ public:
 		  **/
 		DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnGetObjectAssetRegistryTagsWithContext, FAssetRegistryTagsContext);
 		COREUOBJECT_API static FOnGetObjectAssetRegistryTagsWithContext OnGetExtraObjectTagsWithContext;
-
-		DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FOnGetObjectAssetRegistryTags, const UObject* /*Object*/, TArray<FAssetRegistryTag>& /*InOutTags*/);
-		UE_DEPRECATED(5.4, "Subscribe to OnGetExtraObjectTagsWithContext instead")
-		COREUOBJECT_API static FOnGetObjectAssetRegistryTags OnGetExtraObjectTags;
-		DECLARE_TS_MULTICAST_DELEGATE_ThreeParams(FOnGetExtendedAssetRegistryTagsForSave, const UObject* /*Object*/, const ITargetPlatform* TargetPlatform, TArray<FAssetRegistryTag>& /*InOutTags*/);
-		UE_DEPRECATED(5.4, "Subscribe to OnGetExtraObjectTagsWithContext instead, and early exit if !Context.IsSaving")
-		COREUOBJECT_API static FOnGetExtendedAssetRegistryTagsForSave OnGetExtendedAssetRegistryTagsForSave;
 #endif // WITH_EDITOR
 	};
 
@@ -898,13 +891,10 @@ public:
 	 */
 	COREUOBJECT_API virtual void GetAdditionalAssetDataObjectsForCook(FArchiveCookContext& CookContext,
 		TArray<UObject*>& OutObjects) const;
-	/**
-	 * Temporary interim solution to gather asset registry data at save time only.  Can depend on the target platform being saved for.
-	 *
-	 * @param	TargetPlatform	The platform that this object is being saved for.
-	 * @param	OutTags			A list of key-value pairs associated with this object and their types
-	 */
-	COREUOBJECT_API virtual void GetExtendedAssetRegistryTagsForSave(const ITargetPlatform* TargetPlatform, TArray<FAssetRegistryTag>& OutTags) const;
+	UE_DEPRECATED(6.0, "Override GetAssetRegistryTags and check Context.IsSaving() or Context.IsFullUpdate() instead")
+	virtual void GetExtendedAssetRegistryTagsForSave(const ITargetPlatform* TargetPlatform, TArray<FAssetRegistryTag>& OutTags) const
+	{
+	}
 #endif // WITH_EDITOR
 
 	COREUOBJECT_API void GetAssetRegistryTags(FAssetData& Out) const;

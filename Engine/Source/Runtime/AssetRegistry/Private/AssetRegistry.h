@@ -330,10 +330,7 @@ private:
 
 
 #if WITH_EDITOR
-	/**
-	 * Callback for FObject::FAssetRegistryTag::OnGetExtraObjectTags
-	 * If bAddMetaDataTagsToOnGetExtraObjectTags is true, this function will add missing FMetaData tags to cooked assets
-	 */
+	/** Callback from GetAssetRegistryTags on every object. Adds missing FMetaData tags to cooked assets. */
 	void OnGetExtraObjectTags(FAssetRegistryTagsContext Context);
 
 	/**
@@ -396,9 +393,6 @@ private:
 #endif
 
 #if WITH_EDITORONLY_DATA
-	/** If true, the asset registry will inject missing tags from FMetaData for cooked assets only in GetAssetRegistryTags */
-	bool bAddMetaDataTagsToOnGetExtraObjectTags = true;
-
 	/** If true, the AssetRegistry updates its on-disk information for an Asset whenever that Asset loads. */
 	bool bUpdateDiskCacheAfterLoad = true;
 #endif

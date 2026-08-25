@@ -956,10 +956,7 @@ void UAssetRegistryImpl::InitializeEvents(UE::AssetRegistry::Impl::FInitializeCo
 		FCoreUObjectDelegates::OnAssetLoaded.AddUObject(this, &UAssetRegistryImpl::OnAssetLoaded);
 	}
 
-	if (bAddMetaDataTagsToOnGetExtraObjectTags)
-	{
-		UObject::FAssetRegistryTag::OnGetExtraObjectTagsWithContext.AddUObject(this, &UAssetRegistryImpl::OnGetExtraObjectTags);
-	}
+	UObject::FAssetRegistryTag::OnGetExtraObjectTagsWithContext.AddUObject(this, &UAssetRegistryImpl::OnGetExtraObjectTags);
 	if (Context.bNeedsSearchAllAssetsAtStartSynchronous)
 	{
 		FCoreDelegates::OnFEngineLoopInitComplete.AddUObject(this, &UAssetRegistryImpl::OnFEngineLoopInitCompleteSearchAllAssets);
@@ -1831,10 +1828,7 @@ void UAssetRegistryImpl::FinishDestroy()
 			FCoreUObjectDelegates::OnAssetLoaded.RemoveAll(this);
 		}
 
-		if (bAddMetaDataTagsToOnGetExtraObjectTags)
-		{
-			UObject::FAssetRegistryTag::OnGetExtraObjectTagsWithContext.RemoveAll(this);
-		}
+		UObject::FAssetRegistryTag::OnGetExtraObjectTagsWithContext.RemoveAll(this);
 		FCoreDelegates::OnFEngineLoopInitComplete.RemoveAll(this);
 
 		UE::AssetDependencyGatherer::Private::FRegisteredAssetDependencyGatherer::OnAssetDependencyGathererRegistered.RemoveAll(this);
@@ -9692,26 +9686,22 @@ void UAssetRegistryImpl::GetInheritanceContextWithRequiredLock(UE::AssetRegistry
 #if WITH_EDITOR
 void UAssetRegistryImpl::OnGetExtraObjectTags(FAssetRegistryTagsContext Context)
 {
-	if (bAddMetaDataTagsToOnGetExtraObjectTags)
+	// Adding metadata tags from disk is only necessary for cooked assets; uncooked assets still have the metadata and add them elsewhere
+	// in UObject::GetAssetRegistryTags. Adding the tags from disk into uncooked assets would make the tags impossible to remove when
+	// the uncooked assets are resaved.
+	if (Context.GetObject()->GetPackage()->HasAnyPackageFlags(PKG_Cooked))
 	{
-		// Adding metadata tags from disk is only necessary for cooked assets; uncooked assets still have the metadata and add them elsewhere
-		// in UObject::GetAssetRegistryTags. Adding the tags from disk into uncooked assets would make the tags impossible to remove when
-		// the uncooked assets are resaved.
-		if (Context.GetObject()->GetPackage()->HasAnyPackageFlags(PKG_Cooked))
+		// It is critical that bIncludeOnlyOnDiskAssets=true otherwise this will cause an infinite loop
+		const FAssetData AssetData = GetAssetByObjectPath(FSoftObjectPath::ConstructFromObject(Context.GetObject()), /*bIncludeOnlyOnDiskAssets=*/true);
+		TSet<FName>& MetaDataTags = UObject::GetMetaDataTagsForAssetRegistry();
+		for (const FName MetaDataTag : MetaDataTags)
 		{
-			// It is critical that bIncludeOnlyOnDiskAssets=true otherwise this will cause an infinite loop
-			const FAssetData AssetData = GetAssetByObjectPath(FSoftObjectPath::ConstructFromObject(Context.GetObject()), /*bIncludeOnlyOnDiskAssets=*/true);
-			TSet<FName>& MetaDataTags = UObject::GetMetaDataTagsForAssetRegistry();
-			for (const FName MetaDataTag : MetaDataTags)
+			if (!Context.ContainsTag(MetaDataTag))
 			{
-				auto OutTagsContainsTagPredicate = [MetaDataTag](const UObject::FAssetRegistryTag& Tag) { return Tag.Name == MetaDataTag; };
-				if (!Context.ContainsTag(MetaDataTag))
+				FAssetTagValueRef TagValue = AssetData.TagsAndValues.FindTag(MetaDataTag);
+				if (TagValue.IsSet())
 				{
-					FAssetTagValueRef TagValue = AssetData.TagsAndValues.FindTag(MetaDataTag);
-					if (TagValue.IsSet())
-					{
-						Context.AddTag(UObject::FAssetRegistryTag(MetaDataTag, TagValue.AsString(), UObject::FAssetRegistryTag::TT_Alphabetical));
-					}
+					Context.AddTag(UObject::FAssetRegistryTag(MetaDataTag, TagValue.AsString(), UObject::FAssetRegistryTag::TT_Alphabetical));
 				}
 			}
 		}
