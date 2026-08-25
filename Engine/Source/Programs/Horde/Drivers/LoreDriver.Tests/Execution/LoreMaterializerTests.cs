@@ -569,7 +569,7 @@ namespace LoreDriver.Tests.Execution
 		}
 
 		[TestMethod]
-		public async Task IsValidLoreRepositoryAsync_CliUnavailable_FallsBackToMetadataDir()
+		public async Task IsValidLoreRepositoryAsync_CliUnavailable_FallsBackToMetadataDirAsync()
 		{
 			// The CLI probe is the authority; when the CLI cannot run at all, validity falls back
 			// to the metadata directory check rather than condemning the workspace to a re-clone.
