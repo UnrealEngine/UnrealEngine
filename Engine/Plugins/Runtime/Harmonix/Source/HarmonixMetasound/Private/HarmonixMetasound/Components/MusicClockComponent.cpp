@@ -2,10 +2,13 @@
 #include "Components/AudioComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "Harmonix.h"
 #include "HarmonixMetasound/Components/MetasoundMusicClockDriver.h"
 #include "HarmonixMetasound/Components/MusicClockComponent.h"
 #include "HarmonixMetasound/Components/MusicTimer.h"
 #include "HarmonixMetasound/Components/WallClockMusicClockDriver.h"
+#include "HarmonixMetasound/MusicClock/MusicClock.h"
+#include "HarmonixMetasound/MusicSource/MetasoundMusicSource.h"
 #include "HarmonixMetasound/Subsystems/MidiClockUpdateSubsystem.h"
 #include "HarmonixMidi/MusicTimeSpan.h"
 #include "Templates/SharedPointer.h"
@@ -13,6 +16,50 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MusicClockComponent)
 
 DEFINE_LOG_CATEGORY(LogMusicClock)
+
+namespace MusicClockComponent
+{
+	bool bUseNewMusicClock = false;
+
+	FAutoConsoleVariableRef CVarUseNewMusicClock(
+		TEXT("hmx.MusicClock.UseNewMusicClock"),
+		bUseNewMusicClock,
+		TEXT("Drive UMusicClockComponent with the IMusicSource/UMusicClock backend instead of the legacy clock drivers. Read once per component when it connects."),
+		ECVF_Default);
+
+	/** The timebases that get their own clock. RawAudioRenderTime shares the AudioRenderTime clock. */
+	constexpr ECalibratedMusicTimebase ClockedTimebases[] =
+	{
+		ECalibratedMusicTimebase::AudioRenderTime,
+		ECalibratedMusicTimebase::ExperiencedTime,
+		ECalibratedMusicTimebase::VideoRenderTime
+	};
+
+	/** How far a timebase sits from the audio renderer, in ms. Negative is behind it. */
+	float LatencyFromAudioRenderMs(ECalibratedMusicTimebase Timebase)
+	{
+		switch (Timebase)
+		{
+		case ECalibratedMusicTimebase::ExperiencedTime:
+			return -FHarmonixModule::GetMeasuredUserExperienceAndReactionToAudioRenderOffsetMs();
+		case ECalibratedMusicTimebase::VideoRenderTime:
+			return -FHarmonixModule::GetMeasuredVideoToAudioRenderOffsetMs();
+		default:
+			return 0.0f;
+		}
+	}
+
+	/**
+	 * The offset a clock needs to view a stream that is already in SourceTimebase as TargetTimebase.
+	 *
+	 * Reproduces both legacy drivers: a source in AudioRenderTime yields 0 / -UserExp / -Video, and a
+	 * source in ExperiencedTime yields +UserExp / 0 / UserExp-Video.
+	 */
+	float CalibrationOffsetMs(ECalibratedMusicTimebase TargetTimebase, ECalibratedMusicTimebase SourceTimebase)
+	{
+		return LatencyFromAudioRenderMs(TargetTimebase) - LatencyFromAudioRenderMs(SourceTimebase);
+	}
+}
 
 UMusicClockComponent::UMusicClockComponent()
 {
@@ -119,6 +166,12 @@ bool UMusicClockComponent::ConnectToMetasoundOnAudioComponent(UAudioComponent* I
 {
 	DriveMethod = EMusicClockDriveMethod::MetaSound;
 	MetasoundsAudioComponent = InAudioComponent;
+
+	if (ConnectToMusicSource())
+	{
+		return true;
+	}
+
 	return ConnectToMetasound();
 }
 
@@ -132,6 +185,12 @@ void UMusicClockComponent::ConnectToWallClockForMidi(UMidiFile* InTempoMap, floa
 	DriveMethod = EMusicClockDriveMethod::WallClock;
 	TempoMap = InTempoMap;
 	StartPositionSeconds = InStartPositionSeconds;
+
+	if (ConnectToMusicSource())
+	{
+		return;
+	}
+
 	ConnectToWallClock();
 }
 
@@ -139,6 +198,12 @@ void UMusicClockComponent::ConnectToCustomClockWithSettings(TInstancedStruct<FMu
 {
 	DriveMethod = EMusicClockDriveMethod::Custom;
 	MusicClockSettings = InMusicClockSettings;
+
+	if (ConnectToMusicSource())
+	{
+		return;
+	}
+
 	ConnectToCustomClock();
 }
 
@@ -163,6 +228,27 @@ void UMusicClockComponent::SetDefaultTimeSignatureDenom(int Denom)
 
 void UMusicClockComponent::UpdateClock()
 {
+	if (bUsingMusicSourceBackend)
+	{
+		// Two passes, mirroring the update subsystem: every clock reaches its final position for the
+		// frame before any of them broadcasts, so a handler never sees a half-updated set.
+		for (TObjectPtr<UMusicClock>& Clock : Clocks)
+		{
+			if (Clock)
+			{
+				Clock->UpdateForGameFrame();
+			}
+		}
+		for (TObjectPtr<UMusicClock>& Clock : Clocks)
+		{
+			if (Clock)
+			{
+				Clock->BroadcastEventsForGameFrame();
+			}
+		}
+		return;
+	}
+
 	if (ClockDriver)
 	{
 		ClockDriver->UpdateClockForGameFrame();
@@ -175,8 +261,13 @@ void UMusicClockComponent::UpdateClock()
 	}
 }
 
-void UMusicClockComponent::CreateClockDriver()
+void UMusicClockComponent::CreateBackend()
 {
+	if (ConnectToMusicSource())
+	{
+		return;
+	}
+
 	if (DriveMethod == EMusicClockDriveMethod::WallClock)
 	{
 		ConnectToWallClock();
@@ -197,6 +288,184 @@ void UMusicClockComponent::CreateClockDriver()
 	}
 }
 
+TInstancedStruct<FMusicClockSettingsBase> UMusicClockComponent::MakeEffectiveClockSettings() const
+{
+	if (DriveMethod == EMusicClockDriveMethod::Custom)
+	{
+		return MusicClockSettings;
+	}
+
+	if (DriveMethod == EMusicClockDriveMethod::MetaSound)
+	{
+		TInstancedStruct<FMusicClockSettingsBase> Result = TInstancedStruct<FMusicClockSettingsBase>::Make<FMetasoundMusicClockSettings>();
+		FMetasoundMusicClockSettings& Settings = Result.GetMutable<FMetasoundMusicClockSettings>();
+		Settings.DefaultTempo = DefaultTempo;
+		Settings.DefaultTimeSigNumerator = DefaultTimeSignatureNum;
+		Settings.DefaultTimeSigDenominator = DefaultTimeSignatureDenom;
+		Settings.MetasoundOutputName = MetasoundOutputName;
+		Settings.AudioComponent = MetasoundsAudioComponent;
+		return Result;
+	}
+
+	TInstancedStruct<FMusicClockSettingsBase> Result = TInstancedStruct<FMusicClockSettingsBase>::Make<FWallClockMusicClockSettings>();
+	FWallClockMusicClockSettings& Settings = Result.GetMutable<FWallClockMusicClockSettings>();
+	Settings.DefaultTempo = DefaultTempo;
+	Settings.DefaultTimeSigNumerator = DefaultTimeSignatureNum;
+	Settings.DefaultTimeSigDenominator = DefaultTimeSignatureDenom;
+	Settings.TempoMap = TempoMap;
+	Settings.StartPositionSecs = StartPositionSeconds;
+	return Result;
+}
+
+bool UMusicClockComponent::ConnectToMusicSource()
+{
+	DisconnectFromMusicSource();
+	bUsingMusicSourceBackend = false;
+
+	if (!MusicClockComponent::bUseNewMusicClock)
+	{
+		return false;
+	}
+
+	const TInstancedStruct<FMusicClockSettingsBase> EffectiveSettings = MakeEffectiveClockSettings();
+	const FMusicClockSettingsBase* Settings = EffectiveSettings.GetPtr<FMusicClockSettingsBase>();
+	if (!Settings)
+	{
+		return false;
+	}
+
+	// Settings types that have not implemented CreateSource return nothing, which drops this
+	// component back to the legacy driver rather than leaving it without a backend.
+	MusicSource = Settings->CreateSource(this);
+	if (!MusicSource)
+	{
+		return false;
+	}
+
+	DisconnectFromClockDriver();
+
+	// The clocks are not registered with the update subsystem. The component drives them from
+	// UpdateClock so everything a caller can observe through the component lands in the same phase
+	// of the frame it did on the legacy driver.
+	Clocks.SetNum((int32)ECalibratedMusicTimebase::Count);
+	for (ECalibratedMusicTimebase Timebase : MusicClockComponent::ClockedTimebases)
+	{
+		UMusicClock* Clock = NewObject<UMusicClock>(this);
+		Clock->SetSource(MusicSource);
+		// Offsets are measured from the timebase the source's stream is already in, so they have to
+		// be taken against what the source actually emits.
+		Clock->SetOffsetMs(MusicClockComponent::CalibrationOffsetMs(Timebase, Settings->SourceStreamTimebase));
+		Clocks[(int32)Timebase] = Clock;
+	}
+
+	bUsingMusicSourceBackend = true;
+	BindMusicSourceEvents();
+	return true;
+}
+
+void UMusicClockComponent::BindMusicSourceEvents()
+{
+	// Connect/disconnect is a Metasound concept: there is no generator to attach for a wall clock or
+	// an anim montage, so this is the one place the component knows a concrete source type.
+	if (UMetasoundMusicSource* MetasoundSource = Cast<UMetasoundMusicSource>(MusicSource.GetObject()))
+	{
+		MetasoundSource->OnConnected.AddWeakLambda(this, [this]() { MusicClockConnectedEvent.Broadcast(); });
+		MetasoundSource->OnDisconnected.AddWeakLambda(this, [this]() { MusicClockDisconnectedEvent.Broadcast(); });
+	}
+
+	if (UMusicClock* EventClock = GetMusicClock(TimebaseForBarAndBeatEvents))
+	{
+		EventClock->BeatEvent.AddDynamic(this, &UMusicClockComponent::HandleClockBeat);
+		EventClock->BarEvent.AddDynamic(this, &UMusicClockComponent::HandleClockBar);
+		EventClock->SectionEvent.AddDynamic(this, &UMusicClockComponent::HandleClockSection);
+	}
+
+	if (UMusicClock* Clock = GetMusicClock(ECalibratedMusicTimebase::AudioRenderTime))
+	{
+		Clock->MusicTimeDiscontinuityEvent.AddDynamic(this, &UMusicClockComponent::HandleAudioRenderDiscontinuity);
+	}
+	if (UMusicClock* Clock = GetMusicClock(ECalibratedMusicTimebase::ExperiencedTime))
+	{
+		Clock->MusicTimeDiscontinuityEvent.AddDynamic(this, &UMusicClockComponent::HandleExperiencedDiscontinuity);
+	}
+	if (UMusicClock* Clock = GetMusicClock(ECalibratedMusicTimebase::VideoRenderTime))
+	{
+		Clock->MusicTimeDiscontinuityEvent.AddDynamic(this, &UMusicClockComponent::HandleVideoRenderDiscontinuity);
+	}
+
+	// PlayStateEvent is deliberately not forwarded. The component broadcasts it from its own
+	// transport calls, and binding the clock's would double up.
+}
+
+void UMusicClockComponent::HandleClockBeat(int BeatNumber, int BeatInBar)
+{
+	BeatEvent.Broadcast(BeatNumber, BeatInBar);
+}
+
+void UMusicClockComponent::HandleClockBar(int BarNumber)
+{
+	BarEvent.Broadcast(BarNumber);
+}
+
+void UMusicClockComponent::HandleClockSection(const FString& SectionName, float SectionStartMs, float SectionLengthMs)
+{
+	SectionEvent.Broadcast(SectionName, SectionStartMs, SectionLengthMs);
+}
+
+void UMusicClockComponent::HandleAudioRenderDiscontinuity(EMusicTimeDiscontinuityType Type, const FMidiSongPos& PreviousPos, const FMidiSongPos& NewPos)
+{
+	AudioRenderMusicTimeDiscontinuityEvent.Broadcast(Type, PreviousPos, NewPos);
+}
+
+void UMusicClockComponent::HandleExperiencedDiscontinuity(EMusicTimeDiscontinuityType Type, const FMidiSongPos& PreviousPos, const FMidiSongPos& NewPos)
+{
+	PlayerExperienceMusicTimeDiscontinuityEvent.Broadcast(Type, PreviousPos, NewPos);
+}
+
+void UMusicClockComponent::HandleVideoRenderDiscontinuity(EMusicTimeDiscontinuityType Type, const FMidiSongPos& PreviousPos, const FMidiSongPos& NewPos)
+{
+	VideoRenderMusicTimeDiscontinuityEvent.Broadcast(Type, PreviousPos, NewPos);
+}
+
+void UMusicClockComponent::DisconnectFromMusicSource()
+{
+	for (TObjectPtr<UMusicClock>& Clock : Clocks)
+	{
+		if (Clock)
+		{
+			Clock->BeatEvent.RemoveAll(this);
+			Clock->BarEvent.RemoveAll(this);
+			Clock->SectionEvent.RemoveAll(this);
+			Clock->MusicTimeDiscontinuityEvent.RemoveAll(this);
+		}
+	}
+	Clocks.Reset();
+
+	if (UObject* SourceObject = MusicSource.GetObject())
+	{
+		if (UMetasoundMusicSource* MetasoundSource = Cast<UMetasoundMusicSource>(SourceObject))
+		{
+			MetasoundSource->OnConnected.RemoveAll(this);
+			MetasoundSource->OnDisconnected.RemoveAll(this);
+		}
+		UMidiClockUpdateSubsystem::StopTrackingMusicSource(SourceObject);
+	}
+	MusicSource = TScriptInterface<IMusicSource>();
+}
+
+UMusicClock* UMusicClockComponent::GetMusicClock(ECalibratedMusicTimebase Timebase) const
+{
+	// Nothing observes the raw stream through a clock, so deltas and discontinuities asked for on the
+	// raw timebase come from the audio render clock. Positions do not: see GetCurrentSongPosInternal.
+	if (Timebase == ECalibratedMusicTimebase::RawAudioRenderTime)
+	{
+		Timebase = ECalibratedMusicTimebase::AudioRenderTime;
+	}
+
+	const int32 Index = (int32)Timebase;
+	return Clocks.IsValidIndex(Index) ? Clocks[Index].Get() : nullptr;
+}
+
 bool UMusicClockComponent::ConnectToMetasound()
 {
 	check(DriveMethod == EMusicClockDriveMethod::MetaSound);
@@ -205,6 +474,7 @@ bool UMusicClockComponent::ConnectToMetasound()
 		return false;
 	}
 	DisconnectFromClockDriver();
+	DisconnectFromMusicSource();
 	FMetasoundMusicClockSettings MetasoundClockSettings;
 	MetasoundClockSettings.AudioComponent = MetasoundsAudioComponent;
 	MetasoundClockSettings.MetasoundOutputName = MetasoundOutputName;
@@ -231,6 +501,7 @@ void UMusicClockComponent::ConnectToWallClock()
 	// we don't 'check' that the driver mode is wall clock here because if the driver mode is metasound and we can't 
 	// connect for some reason we will fall back to this clock driver!
 	DisconnectFromClockDriver();
+	DisconnectFromMusicSource();
 	FWallClockMusicClockSettings WallClockSettings;
 	WallClockSettings.TempoMap = TempoMap;
 	WallClockSettings.StartPositionSecs = StartPositionSeconds;
@@ -248,6 +519,7 @@ void UMusicClockComponent::ConnectToCustomClock()
 {
 	check(DriveMethod == EMusicClockDriveMethod::Custom);
 	DisconnectFromClockDriver();
+	DisconnectFromMusicSource();
 	const FMusicClockSettingsBase* Settings = MusicClockSettings.GetPtr<FMusicClockSettingsBase>();
 	if (!Settings)
 	{
@@ -280,7 +552,16 @@ void UMusicClockComponent::DisconnectFromClockDriver()
 FMidiSongPos UMusicClockComponent::CalculateSongPosWithOffset(float MsOffset, ECalibratedMusicTimebase Timebase) const
 {
 	FMidiSongPos Result;
-	if (ClockDriver)
+	if (bUsingMusicSourceBackend)
+	{
+		const FMidiSongPos& SongPos = GetCurrentSongPosInternal(Timebase);
+		if (SongPos.IsValid())
+		{
+			Result.SetByTime((SongPos.SecondsIncludingCountIn * 1000.0f) + MsOffset, GetSongMaps());
+			return Result;
+		}
+	}
+	else if (ClockDriver)
 	{
 		if (ClockDriver->CalculateSongPosWithOffset(MsOffset, Timebase, Result))
 		{
@@ -296,6 +577,12 @@ FMidiSongPos UMusicClockComponent::CalculateSongPosWithOffset(float MsOffset, EC
 const FMidiSongPos& UMusicClockComponent::GetRawUnsmoothedAudioRenderPos() const
 {
 	static const FMidiSongPos PosZero;
+
+	if (bUsingMusicSourceBackend)
+	{
+		return GetCurrentSongPosInternal(ECalibratedMusicTimebase::RawAudioRenderTime);
+	}
+
 	return ClockDriver ? ClockDriver->GetCurrentRawAudioRenderSongPos() : PosZero;
 }
 
@@ -312,7 +599,12 @@ void UMusicClockComponent::Activate(bool bReset)
 
 	if (bReset && GetState() != EMusicClockState::Stopped)
 	{
-		if (ClockDriver)
+		if (bUsingMusicSourceBackend)
+		{
+			MusicSource->Stop();
+			DisconnectFromMusicSource();
+		}
+		else if (ClockDriver)
 		{
 			ClockDriver->Stop();
 			DisconnectFromClockDriver();
@@ -332,9 +624,22 @@ void UMusicClockComponent::Activate(bool bReset)
 		MetasoundsAudioComponent = GetOwner()->FindComponentByClass<UAudioComponent>();
 	}
 
-	if (!ClockDriver)
+	if (!ClockDriver && !MusicSource)
 	{
-		CreateClockDriver();
+		CreateBackend();
+	}
+
+	if (bUsingMusicSourceBackend)
+	{
+		if (ensure(MusicSource))
+		{
+			MusicSource->Start();
+			LastBroadcastBeat = -1;
+			LastBroadcastBar = -1;
+			UMidiClockUpdateSubsystem::TrackMusicClockComponent(this);
+			PlayStateEvent.Broadcast(EMusicClockState::Running);
+		}
+		return;
 	}
 
 	if (ensure(ClockDriver))
@@ -362,7 +667,14 @@ void UMusicClockComponent::Deactivate()
 		return;
 	}
 
-	if (ClockDriver)
+	if (bUsingMusicSourceBackend)
+	{
+		if (MusicSource)
+		{
+			MusicSource->Stop();
+		}
+	}
+	else if (ClockDriver)
 	{
 		ClockDriver->Stop();
 	}
@@ -370,6 +682,7 @@ void UMusicClockComponent::Deactivate()
 	LastBroadcastBar  = -1;
 	UMidiClockUpdateSubsystem::StopTrackingMusicClockComponent(this);
 	DisconnectFromClockDriver();
+	DisconnectFromMusicSource();
 	PlayStateEvent.Broadcast(EMusicClockState::Stopped);
 }
 
@@ -383,6 +696,7 @@ void UMusicClockComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 	UMidiClockUpdateSubsystem::StopTrackingMusicClockComponent(this);
 	DisconnectFromClockDriver();
+	DisconnectFromMusicSource();
 }
 
 void UMusicClockComponent::BeginDestroy()
@@ -390,6 +704,7 @@ void UMusicClockComponent::BeginDestroy()
 	Super::BeginDestroy();
 	UMidiClockUpdateSubsystem::StopTrackingMusicClockComponent(this);
 	DisconnectFromClockDriver();
+	DisconnectFromMusicSource();
 }
 
 void UMusicClockComponent::SetTempoMapForWallClock(UMidiFile* InTempoMap)
@@ -405,23 +720,47 @@ void UMusicClockComponent::SetTempoMapForWallClock(UMidiFile* InTempoMap)
 void UMusicClockComponent::SetRunPastMusicEnd(bool bRunPastMusicEnd)
 {
 	RunPastMusicEnd = bRunPastMusicEnd;
-	if (TSharedPtr<FMetasoundMusicClockDriver> MetasoundClockDriver = StaticCastSharedPtr<FMetasoundMusicClockDriver>(ClockDriver))
+
+	if (bUsingMusicSourceBackend)
 	{
-		MetasoundClockDriver->RunPastMusicEnd = bRunPastMusicEnd;
+		// Deprecated on this backend. The stored value is still reported by GetRunPastMusicEnd so
+		// readers keep working, but nothing acts on it: a source that outlives its content should be
+		// its own IMusicSource rather than a flag on the one that does not.
+		UE_CLOGF(bRunPastMusicEnd, LogMusicClock, Warning,
+			"RunPastMusicEnd has no effect on the music source backend; component '%ls' will stop at the end of its music.",
+			*GetNameSafe(this));
+		return;
+	}
+
+	if (DriveMethod == EMusicClockDriveMethod::MetaSound)
+	{
+		if (TSharedPtr<FMetasoundMusicClockDriver> MetasoundClockDriver = StaticCastSharedPtr<FMetasoundMusicClockDriver>(ClockDriver))
+		{
+			MetasoundClockDriver->RunPastMusicEnd = bRunPastMusicEnd;
+		}
 	}
 }
 
 bool UMusicClockComponent::GetRunPastMusicEnd() const
 {
-	if (TSharedPtr<FMetasoundMusicClockDriver> MetasoundClockDriver = StaticCastSharedPtr<FMetasoundMusicClockDriver>(ClockDriver))
+	if (!bUsingMusicSourceBackend && DriveMethod == EMusicClockDriveMethod::MetaSound)
 	{
-		return MetasoundClockDriver->RunPastMusicEnd;
+		if (TSharedPtr<FMetasoundMusicClockDriver> MetasoundClockDriver = StaticCastSharedPtr<FMetasoundMusicClockDriver>(ClockDriver))
+		{
+			return MetasoundClockDriver->RunPastMusicEnd;
+		}
 	}
 	return RunPastMusicEnd;
 }
 
 float UMusicClockComponent::GetCurrentTempo() const
 {
+	if (bUsingMusicSourceBackend)
+	{
+		const UMusicClock* Clock = GetMusicClock(ECalibratedMusicTimebase::AudioRenderTime);
+		return Clock ? Clock->GetCurrentTempo() : 0.0f;
+	}
+
 	if (ClockDriver)
 	{
 		return ClockDriver->Tempo;
@@ -431,6 +770,12 @@ float UMusicClockComponent::GetCurrentTempo() const
 
 float UMusicClockComponent::GetCurrentBeatsPerMinute() const
 {
+	if (bUsingMusicSourceBackend)
+	{
+		const UMusicClock* Clock = GetMusicClock(ECalibratedMusicTimebase::AudioRenderTime);
+		return Clock ? Clock->GetCurrentBeatsPerMinute() : 0.0f;
+	}
+
 	if (ClockDriver)
 	{
 		return ClockDriver->GetBeatsPerMinute();
@@ -442,6 +787,16 @@ void UMusicClockComponent::GetCurrentTimeSignature(int& OutNumerator, int& OutDe
 {
 	OutNumerator = 0;
 	OutDenominator = 0;
+
+	if (bUsingMusicSourceBackend)
+	{
+		if (const UMusicClock* Clock = GetMusicClock(ECalibratedMusicTimebase::AudioRenderTime))
+		{
+			Clock->GetCurrentTimeSignature(OutNumerator, OutDenominator);
+		}
+		return;
+	}
+
 	if (ClockDriver)
 	{
 		OutNumerator = ClockDriver->TimeSignatureNum;
@@ -451,11 +806,20 @@ void UMusicClockComponent::GetCurrentTimeSignature(int& OutNumerator, int& OutDe
 
 FTimeSignature UMusicClockComponent::GetCurrentTimeSignatureStruct() const
 {
-	return ClockDriver ? FTimeSignature(ClockDriver->TimeSignatureNum, ClockDriver->TimeSignatureDenom) : FTimeSignature(0, 0);
+	int Numerator = 0;
+	int Denominator = 0;
+	GetCurrentTimeSignature(Numerator, Denominator);
+	return FTimeSignature(Numerator, Denominator);
 }
 
 float UMusicClockComponent::GetCurrentBarsPerSecond() const
 {
+	if (bUsingMusicSourceBackend)
+	{
+		const UMusicClock* Clock = GetMusicClock(ECalibratedMusicTimebase::AudioRenderTime);
+		return Clock ? Clock->GetCurrentBarsPerSecond() : 0.0f;
+	}
+
 	if (ClockDriver)
 	{
 		return ClockDriver->CurrentBarsPerSecond;
@@ -465,15 +829,18 @@ float UMusicClockComponent::GetCurrentBarsPerSecond() const
 
 float UMusicClockComponent::GetCurrentSecondsPerBar() const
 {
-	if (ClockDriver)
-	{
-		return (ClockDriver->CurrentBarsPerSecond != 0) ? (1.0f / ClockDriver->CurrentBarsPerSecond) : 0;
-	}
-	return 0;
+	const float BarsPerSecond = GetCurrentBarsPerSecond();
+	return (BarsPerSecond != 0) ? (1.0f / BarsPerSecond) : 0;
 }
 
 float UMusicClockComponent::GetCurrentBeatsPerSecond() const
 {
+	if (bUsingMusicSourceBackend)
+	{
+		const UMusicClock* Clock = GetMusicClock(ECalibratedMusicTimebase::AudioRenderTime);
+		return Clock ? Clock->GetCurrentBeatsPerSecond() : 0.0f;
+	}
+
 	if (ClockDriver)
 	{
 		return ClockDriver->CurrentBeatsPerSecond;
@@ -483,15 +850,18 @@ float UMusicClockComponent::GetCurrentBeatsPerSecond() const
 
 float UMusicClockComponent::GetCurrentSecondsPerBeat() const
 {
-	if (ClockDriver)
-	{
-		return (ClockDriver->CurrentBeatsPerSecond != 0) ? (1.0f / ClockDriver->CurrentBeatsPerSecond) : 0;
-	}
-	return 0;
+	const float BeatsPerSecond = GetCurrentBeatsPerSecond();
+	return (BeatsPerSecond != 0) ? (1.0f / BeatsPerSecond) : 0;
 }
 
 float UMusicClockComponent::GetCurrentClockAdvanceRate() const
 {
+	if (bUsingMusicSourceBackend)
+	{
+		const UMusicClock* Clock = GetMusicClock(ECalibratedMusicTimebase::AudioRenderTime);
+		return Clock ? Clock->GetCurrentClockAdvanceRate() : 0.0f;
+	}
+
 	if (ClockDriver)
 	{
 		return ClockDriver->CurrentClockAdvanceRate;
@@ -510,7 +880,15 @@ void UMusicClockComponent::Pause()
 	{
 		return;
 	}
-	ClockDriver->Pause();
+
+	if (bUsingMusicSourceBackend)
+	{
+		MusicSource->Pause();
+	}
+	else
+	{
+		ClockDriver->Pause();
+	}
 	PlayStateEvent.Broadcast(EMusicClockState::Paused);
 }
 
@@ -520,7 +898,15 @@ void UMusicClockComponent::Continue()
 	{
 		return;
 	}
-	ClockDriver->Continue();
+
+	if (bUsingMusicSourceBackend)
+	{
+		MusicSource->Continue();
+	}
+	else
+	{
+		ClockDriver->Continue();
+	}
 	PlayStateEvent.Broadcast(EMusicClockState::Running);
 }
 
@@ -531,6 +917,14 @@ void UMusicClockComponent::Stop()
 
 EMusicClockState UMusicClockComponent::GetState() const
 {
+	if (bUsingMusicSourceBackend)
+	{
+		// Note this reports Stopped, not Running, while a MetaSound source is still attaching its
+		// generator: UMusicClock derives state from the source, which reports Preparing until then.
+		const UMusicClock* Clock = GetMusicClock(ECalibratedMusicTimebase::AudioRenderTime);
+		return Clock ? Clock->GetState() : EMusicClockState::Stopped;
+	}
+
 	if (!ClockDriver)
 	{
 		return EMusicClockState::Stopped;
@@ -633,11 +1027,23 @@ float UMusicClockComponent::GetDistanceToClosestBar(ECalibratedMusicTimebase Tim
 
 float UMusicClockComponent::GetDeltaBar(ECalibratedMusicTimebase Timebase) const
 {
+	if (bUsingMusicSourceBackend)
+	{
+		const UMusicClock* Clock = GetMusicClock(Timebase);
+		return Clock ? Clock->GetDeltaBar() : 0.0f;
+	}
+
 	return ClockDriver ? ClockDriver->GetDeltaBarF(Timebase) : 0.0f;
 }
 
 float UMusicClockComponent::GetDeltaBeat(ECalibratedMusicTimebase Timebase) const
 {
+	if (bUsingMusicSourceBackend)
+	{
+		const UMusicClock* Clock = GetMusicClock(Timebase);
+		return Clock ? Clock->GetDeltaBeat() : 0.0f;
+	}
+
 	return ClockDriver ? ClockDriver->GetDeltaBeatF(Timebase) : 0.0f;
 }
 
@@ -745,6 +1151,12 @@ float UMusicClockComponent::GetSongRemainingMs(ECalibratedMusicTimebase Timebase
 
 bool UMusicClockComponent::SeekedThisFrame(ECalibratedMusicTimebase Timebase) const
 {
+	if (bUsingMusicSourceBackend)
+	{
+		const UMusicClock* Clock = GetMusicClock(Timebase);
+		return Clock ? Clock->SeekedThisFrame() : false;
+	}
+
 	if (ClockDriver)
 	{
 		return ClockDriver->SeekedThisFrame(Timebase);
@@ -754,6 +1166,12 @@ bool UMusicClockComponent::SeekedThisFrame(ECalibratedMusicTimebase Timebase) co
 
 bool UMusicClockComponent::LoopedThisFrame(ECalibratedMusicTimebase Timebase) const
 {
+	if (bUsingMusicSourceBackend)
+	{
+		const UMusicClock* Clock = GetMusicClock(Timebase);
+		return Clock ? Clock->LoopedThisFrame() : false;
+	}
+
 	if (ClockDriver)
 	{
 		return ClockDriver->LoopedThisFrame(Timebase);
@@ -763,6 +1181,11 @@ bool UMusicClockComponent::LoopedThisFrame(ECalibratedMusicTimebase Timebase) co
 
 TOptional<FVector> UMusicClockComponent::TryGetAudioSourceLocation() const
 {
+	if (bUsingMusicSourceBackend)
+	{
+		return MusicSource ? MusicSource->TryGetAudioSourceLocation() : TOptional<FVector>();
+	}
+
 	if (ClockDriver)
 	{
 		return ClockDriver->TryGetAudioSourceLocation();
@@ -772,7 +1195,15 @@ TOptional<FVector> UMusicClockComponent::TryGetAudioSourceLocation() const
 
 const ISongMapEvaluator& UMusicClockComponent::GetSongMaps() const
 {
-	const ISongMapEvaluator* SongMaps = ClockDriver ? ClockDriver->GetCurrentSongMapEvaluator() : nullptr;
+	const ISongMapEvaluator* SongMaps = nullptr;
+	if (bUsingMusicSourceBackend)
+	{
+		SongMaps = MusicSource ? MusicSource->GetCurrentSongMapEvaluator() : nullptr;
+	}
+	else if (ClockDriver)
+	{
+		SongMaps = ClockDriver->GetCurrentSongMapEvaluator();
+	}
 	return SongMaps ? *SongMaps : DefaultMaps;
 }
 
@@ -782,6 +1213,10 @@ FString UMusicClockComponent::GetDisplayName() const
 	if (!DisplayName.IsEmpty())
 	{
 		return DisplayName;
+	}
+	if (bUsingMusicSourceBackend && MusicSource)
+	{
+		return MusicSource->GetDisplayName();
 	}
 	if (ClockDriver)
 	{
@@ -798,6 +1233,14 @@ void UMusicClockComponent::SetDisplayName(FString Name)
 
 FMusicTimerHandle UMusicClockComponent::BP_AddTimer(const FMusicTimeInterval& TimeInterval, TOptional<FMusicTimestamp> StartTime, ECalibratedMusicTimebase Timebase, bool bLooping, FOnMusicalTimerExecute TimerDelegate)
 {
+	if (bUsingMusicSourceBackend)
+	{
+		// The clock owns the timer, so the timebase picks the clock instead of riding inside the
+		// timer. It also quantizes an unset start time itself.
+		UMusicClock* Clock = GetMusicClock(Timebase);
+		return Clock ? Clock->BP_AddTimer(TimeInterval, StartTime, bLooping, TimerDelegate) : FMusicTimerHandle();
+	}
+
 	if (!StartTime.IsSet())
 	{
 		StartTime = Quantize(GetCurrentTimestamp(Timebase), TimeInterval.Interval, EMidiFileQuantizeDirection::Down);
@@ -808,6 +1251,12 @@ FMusicTimerHandle UMusicClockComponent::BP_AddTimer(const FMusicTimeInterval& Ti
 
 FMusicTimerHandle UMusicClockComponent::AddTimerNative(const FMusicTimeInterval& TimeInterval, TOptional<FMusicTimestamp> StartTime, ECalibratedMusicTimebase Timebase, bool bLooping, FSimpleDelegate TimerDelegate)
 {
+	if (bUsingMusicSourceBackend)
+	{
+		UMusicClock* Clock = GetMusicClock(Timebase);
+		return Clock ? Clock->AddTimer(TimeInterval, StartTime, bLooping, TimerDelegate) : FMusicTimerHandle();
+	}
+
 	if (!StartTime.IsSet())
 	{
 		StartTime = Quantize(GetCurrentTimestamp(Timebase), TimeInterval.Interval, EMidiFileQuantizeDirection::Down);
@@ -818,11 +1267,37 @@ FMusicTimerHandle UMusicClockComponent::AddTimerNative(const FMusicTimeInterval&
 
 void UMusicClockComponent::RemoveTimer(const FMusicTimerHandle& Handle)
 {
+	if (bUsingMusicSourceBackend)
+	{
+		// A handle does not say which clock owns it, but UMusicClock::NextTimerId is a static atomic,
+		// so handles are unique across clocks and asking all of them is safe.
+		for (TObjectPtr<UMusicClock>& Clock : Clocks)
+		{
+			if (Clock)
+			{
+				Clock->RemoveTimer(Handle);
+			}
+		}
+		return;
+	}
+
 	MusicTimerManager->RemoveTimer(Handle);
 }
 
 void UMusicClockComponent::PauseTimer(const FMusicTimerHandle& Handle, bool bPause)
 {
+	if (bUsingMusicSourceBackend)
+	{
+		for (TObjectPtr<UMusicClock>& Clock : Clocks)
+		{
+			if (Clock)
+			{
+				Clock->PauseTimer(Handle, bPause);
+			}
+		}
+		return;
+	}
+
 	MusicTimerManager->PauseTimer(Handle, bPause);
 }
 
@@ -935,11 +1410,11 @@ const FMusicTimeDiscontinuityEvent* UMusicClockComponent::GetMusicTimeDiscontinu
 
 void UMusicClockComponent::BroadcastSeekLoopDetections(ECalibratedMusicTimebase Timebase) const
 {
-	if (!ClockDriver)
+	if (!HasValidClockDriver())
 	{
 		return;
 	}
-	
+
 	if (!SeekedThisFrame(Timebase) && !LoopedThisFrame(Timebase))
 	{
 		return;
@@ -971,45 +1446,65 @@ void UMusicClockComponent::MakeDefaultSongMap()
 
 const FMidiSongPos& UMusicClockComponent::GetCurrentSongPosInternal(ECalibratedMusicTimebase Timebase) const
 {
+	static const FMidiSongPos PosZero;
+
+	if (bUsingMusicSourceBackend)
+	{
+		// No clock observes the raw stream: it is the source's own unconditioned position, with no
+		// calibration offset to apply.
+		if (Timebase == ECalibratedMusicTimebase::RawAudioRenderTime)
+		{
+			return MusicSource ? MusicSource->GetCurrentRawSongPos() : PosZero;
+		}
+
+		const UMusicClock* Clock = GetMusicClock(Timebase);
+		return Clock ? Clock->GetCurrentSongPos() : PosZero;
+	}
+
 	if (ClockDriver)
 	{
 		return ClockDriver->GetCurrentSongPos(Timebase);
 	}
-	static const FMidiSongPos PosZero;
 	return PosZero;
 }
 
 const FMidiSongPos& UMusicClockComponent::GetPreviousSongPosInternal(ECalibratedMusicTimebase Timebase) const
 {
+	static const FMidiSongPos PosZero;
+
+	if (bUsingMusicSourceBackend)
+	{
+		const UMusicClock* Clock = GetMusicClock(Timebase);
+		return Clock ? Clock->GetPreviousSongPos() : PosZero;
+	}
+
 	if (ClockDriver)
 	{
 		return ClockDriver->GetPreviousSongPos(Timebase);
 	}
-
-	static const FMidiSongPos PosZero;
 	return PosZero;
 }
 
 float UMusicClockComponent::GetPositionSeconds() const
 {
-	if (!ClockDriver)
+	if (!HasValidClockDriver())
 	{
 		return 0.0f;
 	}
 
-	const FMidiSongPos& SongPos = ClockDriver->GetCurrentSongPos(ECalibratedMusicTimebase::VideoRenderTime);
+	const FMidiSongPos& SongPos = GetCurrentSongPosInternal(ECalibratedMusicTimebase::VideoRenderTime);
 	return SongPos.SecondsIncludingCountIn;
 }
 
 FMusicalTime UMusicClockComponent::GetPositionMusicalTime() const
 {
 	FMusicalTime Result;
-	if (!ClockDriver)
+	if (!HasValidClockDriver())
 	{
 		return Result;
 	}
-	
-	const FMidiSongPos& SongPos = ClockDriver->GetCurrentSongPos(ECalibratedMusicTimebase::VideoRenderTime);
+
+	const FMidiSongPos& SongPos = GetCurrentSongPosInternal(ECalibratedMusicTimebase::VideoRenderTime);
 	if (SongPos.TimeSigDenominator < 1)
 	{
 		return Result;

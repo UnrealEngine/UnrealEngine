@@ -6,6 +6,7 @@
 #include "Harmonix/MusicalTimebase.h"
 #include "HarmonixMetasound/Components/MusicTimerManager.h"
 #include "HarmonixMetasound/MusicClock/MusicClockState.h"
+#include "HarmonixMetasound/MusicSource/MusicSource.h"
 #include "HarmonixMidi/MidiSongPos.h"
 #include "HarmonixMidi/SongMaps.h"
 #include "MusicEnvironmentClockSource.h"
@@ -23,6 +24,7 @@ struct FMusicalTimeSpan;
 class UAudioComponent;
 class FMusicClockDriverBase;
 class FMusicTimer;
+class UMusicClock;
 
 UENUM(BlueprintType)
 enum class EMusicClockDriveMethod : uint8
@@ -551,12 +553,30 @@ public:
 	virtual bool CanAuditionInEditor() const override { return false; }
 	// ^^^ END IMusicEnvironmentClockSource Implementation ^^^
 	
-	bool HasValidClockDriver() const { return ClockDriver.IsValid(); }
+	bool HasValidClockDriver() const { return bUsingMusicSourceBackend ? (MusicSource.GetObject() != nullptr) : ClockDriver.IsValid(); }
 
 private:
 	friend class  UMidiClockUpdateSubsystem;
 
 	TSharedPtr<FMusicClockDriverBase> ClockDriver;
+
+	/**
+	 * Which backend this component is running. Latched from hmx.MusicClock.UseNewMusicClock
+	 * when the backend is created, never re-read, so a mid-session flip cannot leave the component
+	 * reading a backend that was not updated this frame.
+	 */
+	bool bUsingMusicSourceBackend = false;
+
+	/** The music source driving this component. Only set on the music source backend. */
+	UPROPERTY(Transient)
+	TScriptInterface<IMusicSource> MusicSource;
+
+	/**
+	 * One read-only clock per calibrated timebase, each observing MusicSource with the calibration
+	 * offset for its timebase. Only populated on the music source backend.
+	 */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMusicClock>> Clocks;
 
 	FSongMaps DefaultMaps;
 	
@@ -573,7 +593,7 @@ private:
 
 	static TNotNull<UMusicClockComponent*> CreateMusicClockShared(UObject* WorldContextObject, bool bPersistAcrossLevelTransition);
 	
-	UE_API void CreateClockDriver();
+	UE_API void CreateBackend();
 	UE_API void BroadcastSongPosChanges(ECalibratedMusicTimebase Timebase);
 	UE_API void BroadcastSeekLoopDetections(ECalibratedMusicTimebase Timebase) const;
 	UE_API const FMusicTimeDiscontinuityEvent* GetMusicTimeDiscontinuityEventInternal(ECalibratedMusicTimebase Timebase) const;
@@ -582,7 +602,57 @@ private:
 	UE_API void ConnectToWallClock();
 	UE_API void ConnectToCustomClock();
 	UE_API void DisconnectFromClockDriver();
-	
+
+	/**
+	 * The settings describing how this component is configured, whether they came from
+	 * MusicClockSettings or from the drive-method-specific properties. The one place the inline
+	 * MetaSound and wall clock properties are translated into a settings struct.
+	 */
+	UE_API TInstancedStruct<FMusicClockSettingsBase> MakeEffectiveClockSettings() const;
+
+	/**
+	 * Build MusicSource plus one clock per calibrated timebase from the settings the component is
+	 * configured with. Replaces the clock driver when running the music source backend.
+	 */
+	UE_API bool ConnectToMusicSource();
+
+	/** Tear down MusicSource and its clocks. Safe to call when nothing is connected. */
+	UE_API void DisconnectFromMusicSource();
+
+	/**
+	 * The clock observing the requested timebase, or null when not running the music source backend.
+	 * RawAudioRenderTime resolves to the AudioRenderTime clock, since the raw stream is read straight
+	 * off the source rather than through a clock.
+	 * Private while the legacy backend exists, since it has no answer to give on that path.
+	 */
+	UE_API UMusicClock* GetMusicClock(ECalibratedMusicTimebase Timebase) const;
+
+	// ---- Music source backend event forwarding ----
+	// The clocks' delegates are dynamic, so forwarding needs UFUNCTION handlers. Bar/beat/section
+	// come from one clock (TimebaseForBarAndBeatEvents); discontinuities need one handler per
+	// timebase, because the delegate signature carries no clock identity.
+
+	UFUNCTION()
+	UE_API void HandleClockBeat(int BeatNumber, int BeatInBar);
+
+	UFUNCTION()
+	UE_API void HandleClockBar(int BarNumber);
+
+	UFUNCTION()
+	UE_API void HandleClockSection(const FString& SectionName, float SectionStartMs, float SectionLengthMs);
+
+	UFUNCTION()
+	UE_API void HandleAudioRenderDiscontinuity(EMusicTimeDiscontinuityType Type, const FMidiSongPos& PreviousPos, const FMidiSongPos& NewPos);
+
+	UFUNCTION()
+	UE_API void HandleExperiencedDiscontinuity(EMusicTimeDiscontinuityType Type, const FMidiSongPos& PreviousPos, const FMidiSongPos& NewPos);
+
+	UFUNCTION()
+	UE_API void HandleVideoRenderDiscontinuity(EMusicTimeDiscontinuityType Type, const FMidiSongPos& PreviousPos, const FMidiSongPos& NewPos);
+
+	/** Forward the source's and clocks' delegates onto this component's equivalents. */
+	UE_API void BindMusicSourceEvents();
+
 	UE_API void UpdateClock();
 	UE_API const FMidiSongPos& GetCurrentSongPosInternal(ECalibratedMusicTimebase Timebase) const;
 	UE_API const FMidiSongPos& GetPreviousSongPosInternal(ECalibratedMusicTimebase Timebase) const;
