@@ -1019,7 +1019,7 @@ void FMetalViewport::EnqueuePresent(FMetalCommandBuffer* CommandBuffer,
 {
 	// Shared completion handler: signal/release the frame semaphore, release the committed
 	// drawables, and (Mac) resume window rendering.
-	CommandBuffer->AddCompletedHandler([CommittedDrawables, FrameSemaphore
+	CommandBuffer->AddCompletedHandler([CommittedDrawables, LocalDrawable, FrameSemaphore
 #if PLATFORM_MAC
 									   , ViewToResumeRendering
 #endif
