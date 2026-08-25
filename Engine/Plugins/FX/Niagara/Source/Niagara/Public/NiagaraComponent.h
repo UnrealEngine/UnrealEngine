@@ -314,9 +314,9 @@ public:
 	bool GetForceSolo() const { return bForceSolo; }
 
 private:
-	NIAGARA_API bool RequiresSoloMode() const;
-	NIAGARA_API void UpdateInstanceSoloMode();
-
+	bool RequiresSoloMode() const;
+	void UpdateInstanceSoloMode();
+	void UpdateSoloTickGroup();
 
 	const FNiagaraReadinessSettings& GetReadinessSettings() const;
 	ENiagaraEmitterImportance GetHighestEmitterImportance() const;

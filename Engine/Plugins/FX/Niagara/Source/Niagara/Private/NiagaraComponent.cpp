@@ -1577,9 +1577,7 @@ void UNiagaraComponent::ActivateInternal(bool bReset /* = false */, bool bIsScal
 		}
 		else if (SystemInstanceController->IsSolo())
 		{
-			const ETickingGroup SoloTickGroup = SystemInstanceController->CalculateTickGroup();
-			PrimaryComponentTick.TickGroup = FMath::Max(TG_PrePhysics, SoloTickGroup);
-			PrimaryComponentTick.EndTickGroup = TG_LastDemotable;
+			UpdateSoloTickGroup();
 
 			// Solo instances require the component tick to be enabled
 			ScopedComponentTickEnabled.bTickEnabled = true;
@@ -2800,6 +2798,7 @@ void UNiagaraComponent::SetTickBehavior(ENiagaraTickBehavior NewTickBehavior)
 	if (SystemInstanceController.IsValid())
 	{
 		SystemInstanceController->SetTickBehavior(TickBehavior);
+		UpdateSoloTickGroup();
 	}
 }
 
@@ -4858,11 +4857,21 @@ void UNiagaraComponent::UpdateInstanceSoloMode()
 	if (SystemInstanceController)
 	{
 		SystemInstanceController->SetForceSolo(bRequireSoloMode);
+		UpdateSoloTickGroup();
 	}
 
 	if (IsActive())
 	{
 		SetComponentTickEnabled(bRequireSoloMode);
+	}
+}
+
+void UNiagaraComponent::UpdateSoloTickGroup()
+{
+	if (SystemInstanceController.IsValid() && SystemInstanceController->IsSolo())
+	{
+		PrimaryComponentTick.TickGroup = FMath::Max(TG_PrePhysics, SystemInstanceController->CalculateTickGroup());
+		PrimaryComponentTick.EndTickGroup = TG_LastDemotable;
 	}
 }
 
