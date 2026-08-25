@@ -1030,10 +1030,15 @@ void FMetalViewport::EnqueuePresent(FMetalCommandBuffer* CommandBuffer,
 
 		for(CommittedDrawable CommittedDrawableInstance : CommittedDrawables)
 		{
-			if(CommittedDrawableInstance.Texture && CommittedDrawableInstance.Drawable)
+			if(CommittedDrawableInstance.Drawable)
 			{
 				CommittedDrawableInstance.Drawable->release();
 			}
+		}
+
+		if (LocalDrawable != nullptr)
+		{
+			LocalDrawable->release();
 		}
 
 #if PLATFORM_MAC
@@ -1107,6 +1112,8 @@ void FMetalViewport::PresentDrawLayers(FMetalCommandBuffer* CommandBuffer)
 #endif
 	
 #if WITH_MULTI_VIEW_SLATE_WINDOW_SUPPORT
+	CA::MetalDrawable* LocalDrawable = nullptr; // no single LocalDrawable in multiview; the Mac paths use CommittedDrawables
+
 	for(TPair<int32, DrawLayer> &DrawLayer : DrawLayers)
 	{
 		CommittedDrawables.Add(GetCommittedDrawableToPresent(DrawLayer.Key, CommandBuffer, 
@@ -1121,6 +1128,19 @@ void FMetalViewport::PresentDrawLayers(FMetalCommandBuffer* CommandBuffer)
 	
 	if(!bLayersToDraw)
 	{
+		for(CommittedDrawable CommittedDrawableInstance : CommittedDrawables)
+		{
+			if(CommittedDrawableInstance.Drawable)
+			{
+				CommittedDrawableInstance.Drawable->release();
+			}
+		}
+
+		if (LocalDrawable != nullptr)
+		{
+			LocalDrawable->release();
+		}
+
 		return;
 	}
 
@@ -1129,11 +1149,7 @@ void FMetalViewport::PresentDrawLayers(FMetalCommandBuffer* CommandBuffer)
 
 #if PLATFORM_MAC
 	EnqueuePresent(CommandBuffer, CommittedDrawables,
-#if WITH_MULTI_VIEW_SLATE_WINDOW_SUPPORT
-				   nullptr,            // no single LocalDrawable in multiview; the Mac paths use CommittedDrawables
-#else
 				   LocalDrawable,
-#endif
 				   FrameSemaphore, 0.0 /* Mac has no present pacing */, TheView);
 
 #else // PLATFORM_MAC
