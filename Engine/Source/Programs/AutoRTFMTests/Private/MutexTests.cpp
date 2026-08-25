@@ -41,6 +41,10 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 	// True if the mutex supports TryLock() within a transaction
 	constexpr bool bSupportsTryLockInTransaction = true;
 
+	// Some mutex implementations do not currently support Lock() from an open region of a transaction
+	// that already holds the lock.
+	constexpr bool bSupportsLockFromOpenRegionWhileHeld = !std::is_same_v<MutexType, UE::FTransactionallySafeMutex>;
+
 	// Some mutex implementations do not currently support the IsLocked() method
 	constexpr bool bSupportsIsLocked = UE::Private::CAllowsIsLocked<MutexType>;
 
@@ -1240,6 +1244,53 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 
 	if constexpr (bIsRecursive)
 	{
+		SECTION("Transact(Open(Lock(Lock())))")
+		{
+			MutexType Mutex;
+			AutoRTFM::Testing::Commit([&]
+			{
+				AutoRTFM::Open([&]
+				{
+					UE::TScopeLock LockA(Mutex);
+					RequireLocked(Mutex);
+					{
+						UE::TScopeLock LockB(Mutex);
+						RequireLocked(Mutex);
+					}
+					RequireLocked(Mutex);
+				});
+			});
+			RequireNotLocked(Mutex);
+		}
+	}
+
+	REQUIRE(NumLocksUsed == GetNumTransactionallySafeMutexPoolsUsed());
+
+	if constexpr (bSupportsLockFromOpenRegionWhileHeld)
+	{
+		SECTION("Transact(Lock(Open(Lock())))")
+		{
+			// FSharedMutex is not recursive, so if the open Lock() could reach the underlying lock, this would hang.
+			MutexType Mutex;
+			AutoRTFM::Testing::Commit([&]
+			{
+				UE::TScopeLock ClosedLock(Mutex);
+				RequireLocked(Mutex);
+				AutoRTFM::Open([&]
+				{
+					UE::TScopeLock OpenLock(Mutex);
+					RequireLocked(Mutex);
+				});
+				RequireLocked(Mutex);
+			});
+			RequireNotLocked(Mutex);
+		}
+	}
+
+	REQUIRE(NumLocksUsed == GetNumTransactionallySafeMutexPoolsUsed());
+
+	if constexpr (bIsRecursive)
+	{
 		SECTION("Lock(Lock())")
 		{
 			MutexType Mutex;
@@ -1858,6 +1909,26 @@ TEMPLATE_TEST_CASE("MutexTests.UnbalancedLockingIsDiagnosed", "",
 				Mutex.Lock();
 				AutoRTFM::AbortTransaction();
 			});
+		}
+		REQUIRE(EnsureScope.GetCount() == 0);
+	}
+
+	SECTION("Open Lock Outlives An Abort")
+	{
+		// A lock taken in an open region is not released by an abort, so the caller still owes the
+		// Unlock() afterwards. That pairing is balanced and must stay silent.
+		{
+			MutexType Mutex;
+			AutoRTFM::Testing::Abort([&]
+			{
+				AutoRTFM::Open([&]
+				{
+					Mutex.Lock();
+				});
+				AutoRTFM::AbortTransaction();
+			});
+
+			Mutex.Unlock();
 		}
 		REQUIRE(EnsureScope.GetCount() == 0);
 	}

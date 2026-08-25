@@ -63,8 +63,8 @@ concept CAllowsIsLockShared = requires(MutexType& M)
 //   - During unlocking we do nothing: those handlers release the lock when the nest ends.
 //   - Registering the handlers once per nest, rather than once per Lock()/Unlock() call, is what
 //     makes repeatedly locking and unlocking the same mutex inside a transaction cheap.
-//   - In an open region, or inside an on-commit / on-abort handler, we lock and unlock immediately
-//     (tracked by `DirectLockDepth`). An abort does not release these, so the caller owns the unlock.
+//   - In an open region, or inside an on-commit / on-abort handler, we lock and unlock immediately.
+//     An abort does not release these; the caller is responsible for the unlock.
 //
 // Thus with this approach we will hold this lock for the *entirety* of the transactional nest should
 // we take the lock during the transaction, thus preventing non-transactional code from seeing any
@@ -355,15 +355,13 @@ private:
 		// FState is sized to fit TransactionallySafeMutexPool::PooledObjectSize; a byte over and every
 		// mutex silently allocates from the heap instead.
 		LockType Mutex;
-		// Depth of immediate locks taken while running in an open region / commit / abort handler.
-		uint32 DirectLockDepth = 0;
 		// Closed Lock() calls in the current transaction nest not yet matched by an Unlock(), used
 		// only to diagnose unbalanced locking. Written in the closed so that an abort will restore
 		// its original state.
 		uint32 TransactionalLockDepth = 0;
 		// Tracks the number of FState owners. A state is owned by its mutex and by the handler
 		// captures registered for a transaction nest, so single digits is the working range.
-		uint32 RefCount = 1;
+		uint8 RefCount = 1;
 		// True if the underlying lock has been taken for the duration of a transaction nest.
 		bool bTransactionallyLocked = false;
 
@@ -373,7 +371,6 @@ private:
 		{
 			checkSlow(RefCount == 0);
 			ensure(!bTransactionallyLocked);
-			ensure(0 == DirectLockDepth);
 			if (TransactionalLockDepth > 0)
 			{
 				ReportUnbalancedLockAtDestruction();
@@ -385,11 +382,6 @@ private:
 		AUTORTFM_OPEN void MutexLock()
 		{
 			Mutex.Lock();
-		}
-
-		AUTORTFM_OPEN bool MutexTryLock()
-		{
-			return Mutex.TryLock();
 		}
 
 		AUTORTFM_OPEN void MutexUnlock()
@@ -444,23 +436,21 @@ private:
 				TEXT("transaction and never unlocked."), TransactionalLockDepth);
 		}
 
-		// Immediate, depth-tracked lock used when running in an open region of a transaction, or
-		// inside a commit/abort handler. Only touches the underlying lock when it is not already held
-		// (by a transaction nest via `bTransactionallyLocked`, or by an outer direct lock).
+		// Immediate lock used when running in an open region of a transaction, or inside a commit /
+		// abort handler. While a transaction nest holds the underlying lock there is nothing to take:
+		// the nest keeps it until it ends, and the matching UnlockDirect() skips it too. Otherwise
+		// this is an ordinary lock, so recursion depth is the underlying lock's to count and to bound.
 		AUTORTFM_OPEN void LockDirect()
 		{
-			if (DirectLockDepth == 0 && !bTransactionallyLocked)
+			if (!bTransactionallyLocked)
 			{
 				Mutex.Lock();
 			}
-			DirectLockDepth += 1;
 		}
 
 		AUTORTFM_OPEN void UnlockDirect()
 		{
-			check(DirectLockDepth > 0);
-			DirectLockDepth -= 1;
-			if (DirectLockDepth == 0 && !bTransactionallyLocked)
+			if (!bTransactionallyLocked)
 			{
 				Mutex.Unlock();
 			}
@@ -468,13 +458,7 @@ private:
 
 		AUTORTFM_OPEN bool TryLockDirect()
 		{
-			bool bAcquiredLock = false;
-			if (DirectLockDepth == 0 && !bTransactionallyLocked)
-			{
-				bAcquiredLock = Mutex.TryLock();
-				DirectLockDepth += bAcquiredLock;
-			}
-			return bAcquiredLock;
+			return !bTransactionallyLocked && Mutex.TryLock();
 		}
 
 		AUTORTFM_ENABLE void Acquire()
