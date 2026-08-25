@@ -29,4 +29,8 @@ public:
 	//~ Begin UPCGData interface
 	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPVDataTypeInfoGrowth)
 	//~ End UPCGData interface
+	
+	//~ Begin UPCGData interface
+	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
+	//~ End UPCGData interface
 };

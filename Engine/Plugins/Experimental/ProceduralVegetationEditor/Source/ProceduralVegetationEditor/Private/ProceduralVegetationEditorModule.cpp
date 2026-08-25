@@ -28,6 +28,8 @@
 #include "DataTypes/PVFoliageInfo.h"
 #include "DataTypes/PVGrowthData.h"
 #include "DataTypes/PVMeshData.h"
+#include "DataTypes/PVImportedMeshData.h"
+#include "DataTypes/PVImportedMeshLODData.h"
 #include "Params/PVExportParams.h"
 #include "Params/PVImportStaticMeshParams.h"
 #include "Nodes/PVTrunkTextureSetupSettings.h"
@@ -225,6 +227,9 @@ void FProceduralVegetationEditorModule::RegisterPinColorAndIcons()
 
 	TypeRegistry.RegisterPinColorFunction(FPVDataTypeInfoGrowth::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPVEditorSettings>()->GrowthDataPinColor; });
 	TypeRegistry.RegisterPinColorFunction(FPVDataTypeInfoMesh::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPVEditorSettings>()->MeshDataPinColor; });
+	// Imported-mesh pins carry retained geometry; color them like Mesh data so the graph reads consistently.
+	TypeRegistry.RegisterPinColorFunction(FPVDataTypeInfoImportedMesh::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPVEditorSettings>()->MeshDataPinColor; });
+	TypeRegistry.RegisterPinColorFunction(FPVDataTypeInfoImportedMeshLOD::AsId(), [](const FPCGDataTypeIdentifier&) { return GetDefault<UPVEditorSettings>()->MeshDataPinColor; });
 }
 
 void FProceduralVegetationEditorModule::UnregisterPinColorAndIcons()
@@ -233,6 +238,8 @@ void FProceduralVegetationEditorModule::UnregisterPinColorAndIcons()
 
 	TypeRegistry.UnregisterPinColorFunction(FPVDataTypeInfoGrowth::AsId());
 	TypeRegistry.UnregisterPinColorFunction(FPVDataTypeInfoMesh::AsId());
+	TypeRegistry.UnregisterPinColorFunction(FPVDataTypeInfoImportedMesh::AsId());
+	TypeRegistry.UnregisterPinColorFunction(FPVDataTypeInfoImportedMeshLOD::AsId());
 }
 
 TSharedRef<FExtender> FProceduralVegetationEditorModule::OnExtendLevelEditorActorSelectionMenu(const TSharedRef<FUICommandList> InCommandList, TArray<AActor*> InSelectedActors)

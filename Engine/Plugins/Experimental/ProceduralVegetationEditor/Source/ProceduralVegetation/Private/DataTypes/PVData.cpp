@@ -61,17 +61,24 @@ const UPCGBasePointData* UPVData::ToBasePointData(FPCGContext* Context, const FB
 
 UPCGSpatialData* UPVData::CopyInternal(FPCGContext* Context) const
 {
-	UPVData* NewProceduralVegetationData = FPCGContext::NewObject_AnyThread<UPVData>(Context);
-
 	FManagedArrayCollection NewCollection;
 	Collection->CopyTo(&NewCollection);
-	
-	NewProceduralVegetationData->Initialize(MoveTemp(NewCollection));
+
+	// Delegate to CloneWithCollection so the concrete type and all auxiliary payloads are preserved in one place.
+	return CloneWithCollection(Context, MoveTemp(NewCollection));
+}
+
+UPVData* UPVData::CloneWithCollection(FPCGContext* Context, FManagedArrayCollection&& InCollection) const
+{
+	// Construct the most-derived class of `this` so subtypes that add no payload need no override.
+	UPVData* NewProceduralVegetationData = FPCGContext::NewObject_AnyThread<UPVData>(Context, GetTransientPackage(), GetClass());
+
+	NewProceduralVegetationData->Initialize(MoveTemp(InCollection));
 
 #if WITH_EDITOR
 	NewProceduralVegetationData->DebugSettings = DebugSettings;
 #endif
-	
+
 	return NewProceduralVegetationData;
 }
 
