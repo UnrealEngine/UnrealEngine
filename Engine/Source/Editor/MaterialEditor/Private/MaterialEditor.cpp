@@ -1057,6 +1057,16 @@ FMaterialEditor::~FMaterialEditor()
 {
 	bDestructing = true;
 
+	// Unsubscribe from referenced parameter collections' change delegates.
+	for (const TPair<TWeakObjectPtr<UMaterialParameterCollection>, FReferencedParameterCollection>& Pair : ReferencedParameterCollections)
+	{
+		if (UMaterialParameterCollection* Collection = Pair.Key.Get())
+		{
+			Collection->OnCollectionChanged().Remove(Pair.Value.ChangedHandle);
+		}
+	}
+	ReferencedParameterCollections.Empty();
+
 	if(Material != nullptr)
 	{
 		Material->SetMarkTextureAsEditorStreamingPool(false);
@@ -7834,7 +7844,10 @@ void FMaterialEditor::RefreshExpressionPreviews(bool bForceRefreshAll /*= false*
 	const FScopedBusyCursor BusyCursor;
 
 	Material->UpdateCachedExpressionData();
-	
+
+	// UpdateCachedExpressionData above refreshes the set of referenced material parameter collections.
+	UpdateParameterCollectionSubscriptions();
+
 	// @todo-massimo.tristano
 	// We have a bug causing nulls to end up in the expressions array, but we are not yet aware of
 	// a repro to track down what actually causes it. This temporary code not only sanitizes any
@@ -7883,6 +7896,71 @@ void FMaterialEditor::RefreshExpressionPreviews(bool bForceRefreshAll /*= false*
 				ExpressionPreviewsBeingCompiled.Add(Preview);
 			}
 		}
+	}
+}
+
+void FMaterialEditor::UpdateParameterCollectionSubscriptions()
+{
+	// Gather the parameter collections the material currently references (kept up to date by
+	// UpdateCachedExpressionData, called by our callers).
+	TSet<UMaterialParameterCollection*> ReferencedCollections;
+	if (Material)
+	{
+		for (const FMaterialParameterCollectionInfo& Info : Material->GetCachedExpressionData().ParameterCollectionInfos)
+		{
+			if (UMaterialParameterCollection* Collection = Info.ParameterCollection)
+			{
+				ReferencedCollections.Add(Collection);
+			}
+		}
+	}
+
+	// Drop subscriptions to collections no longer referenced (or that have been garbage collected).
+	for (auto It = ReferencedParameterCollections.CreateIterator(); It; ++It)
+	{
+		UMaterialParameterCollection* Collection = It.Key().Get();
+		if (!Collection || !ReferencedCollections.Contains(Collection))
+		{
+			if (Collection)
+			{
+				Collection->OnCollectionChanged().Remove(It.Value().ChangedHandle);
+			}
+			It.RemoveCurrent();
+		}
+	}
+
+	// Subscribe to newly-referenced collections, recording their current StateId as the baseline for change detection.
+	for (UMaterialParameterCollection* Collection : ReferencedCollections)
+	{
+		if (!ReferencedParameterCollections.Contains(Collection))
+		{
+			FReferencedParameterCollection& Subscription = ReferencedParameterCollections.Add(Collection);
+			Subscription.ChangedHandle = Collection->OnCollectionChanged().AddRaw(this, &FMaterialEditor::OnReferencedParameterCollectionChanged);
+			Subscription.LastStateId = Collection->StateId;
+		}
+	}
+}
+
+void FMaterialEditor::OnReferencedParameterCollectionChanged()
+{
+	// Detect a structural (layout) change by comparing each referenced collection's StateId against the one we last saw.
+	bool bStateIdChanged = false;
+	
+	for (auto ReferencedCollectionIt = ReferencedParameterCollections.CreateIterator(); ReferencedCollectionIt; ++ReferencedCollectionIt)
+	{
+		if (UMaterialParameterCollection* Collection = ReferencedCollectionIt.Key().Get())
+		{
+			if (ReferencedCollectionIt.Value().LastStateId != Collection->StateId)
+			{
+				ReferencedCollectionIt.Value().LastStateId = Collection->StateId;
+				bStateIdChanged = true;
+			}
+		}
+	}
+
+	if (bStateIdChanged)
+	{
+		ForceRefreshExpressionPreviews();
 	}
 }
 

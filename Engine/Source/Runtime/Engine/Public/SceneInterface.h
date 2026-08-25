@@ -699,6 +699,9 @@ public:
 		return nullptr;
 	}
 
+	/** Store of shared uniform buffers for material parameter collections instanced in this scene. */
+	virtual class FMaterialParameterCollectionBufferStore* GetParameterCollectionBufferStore() const { return nullptr; }
+
 	/**
 	 * Gets the compute work scheduler objects associated with the scene.
 	 */

@@ -1,16 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ParameterCollection.h"
+#include "Materials/ParameterCollectionBufferStore.h"
 #include "UObject/UObjectIterator.h"
 #include "RenderingThread.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
+#include "SceneInterface.h"
 #include "MaterialShared.h"
 #include "MaterialCachedData.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Misc/App.h"
+#include "Misc/ScopeLock.h"
+#include "Misc/ScopeRWLock.h"
 #include "RenderGraphBuilder.h"
 #include "Templates/Tuple.h"
 
@@ -30,7 +34,160 @@ FAutoConsoleVariableRef CVarMaterialParameterCollectionMaxVectorStorage(
 	ECVF_RenderThreadSafe
 );
 
-TMultiMap<FGuid, FMaterialParameterCollectionInstanceResource*> GDefaultMaterialParameterCollectionInstances;
+// The store used when rendering a collection with no FScene (holds each collection's default resource buffer).
+FMaterialParameterCollectionBufferStore GDefaultParameterCollectionBufferStore;
+
+void FMaterialParameterCollectionBufferStore::FreeEntry(FEntry&& Entry)
+{
+	check(IsInRenderingThread());
+
+	FRHICommandListImmediate::Get().EnqueueLambda(
+		[UniformBuffer = MoveTemp(Entry.UniformBuffer), Layout = MoveTemp(Entry.Layout)](FRHICommandListImmediate&) mutable
+		{
+			UniformBuffer.SafeRelease();
+			Layout.SafeRelease();
+		});
+}
+
+FRHIUniformBuffer* FMaterialParameterCollectionBufferStore::UpdateBuffer(const FGuid& Id, const TArray<FVector4f>& Data, bool bCreating, const FName& CollectionName)
+{
+	check(IsInRenderingThread());
+
+	if (Id == FGuid() || Data.Num() == 0)
+	{
+		return nullptr;
+	}
+
+	FWriteScopeLock Lock(EntriesLock);
+
+	const uint32 NewSize = Data.GetTypeSize() * Data.Num();
+	FEntry& Entry = Entries.FindOrAdd(Id);
+	Entry.CollectionName = CollectionName;
+
+	const bool bValid = IsValidRef(Entry.UniformBuffer) && Entry.Layout.IsValid() && Entry.Layout->ConstantBufferSize == NewSize;
+
+	if (!bValid)
+	{
+		// First resource for this StateId, or a layout change.  Create the shared uniform buffer.
+		FRHIUniformBufferLayoutInitializer UniformBufferLayoutInitializer(TEXT("MaterialParameterCollection"));
+		UniformBufferLayoutInitializer.ConstantBufferSize = NewSize;
+		UniformBufferLayoutInitializer.ComputeHash();
+
+		Entry.Layout = RHICreateUniformBufferLayout(UniformBufferLayoutInitializer);
+		Entry.UniformBuffer = RHICreateUniformBuffer(Data.GetData(), Entry.Layout, UniformBuffer_MultiFrame);
+	}
+	else if (!bCreating)
+	{
+		// Value change update in place so the buffer identity is preserved and cached raw bindings stay valid.
+		FRHICommandListImmediate::Get().UpdateUniformBuffer(Entry.UniformBuffer, Data.GetData());
+	}
+	// else: a second collection with the same StateId has been created, and the uniform buffer already exists.
+	// This "do nothing" case only occurs for redundant loads of the collection from additional packages that
+	// reference it, and are assumed to be invariant.  Editor changes that affect the layout recreate the render
+	// resource with a new Guid, and so don't reach this code path.
+
+	return Entry.UniformBuffer;
+}
+
+FRHIUniformBuffer* FMaterialParameterCollectionBufferStore::FindBuffer(const FGuid& Id) const
+{
+	check(IsInParallelRenderingThread());
+	FReadScopeLock Lock(EntriesLock);
+	const FEntry* Entry = Entries.Find(Id);
+	return Entry ? Entry->UniformBuffer.GetReference() : nullptr;
+}
+
+void FMaterialParameterCollectionBufferStore::AddRef(const FGuid& Id)
+{
+	check(IsInRenderingThread());
+	FWriteScopeLock Lock(EntriesLock);
+	Entries.FindOrAdd(Id).RefCount++;
+}
+
+void FMaterialParameterCollectionBufferStore::Release(const FGuid& Id)
+{
+	check(IsInRenderingThread());
+	FWriteScopeLock Lock(EntriesLock);
+
+	FEntry* Entry = Entries.Find(Id);
+	if (!Entry)
+	{
+		return;
+	}
+
+	if (--Entry->RefCount <= 0)
+	{
+		FreeEntry(MoveTemp(*Entry));
+		Entries.Remove(Id);
+	}
+}
+
+void FMaterialParameterCollectionBufferStore::RetainOnly(const TSet<FGuid>& KeepIds)
+{
+	check(IsInRenderingThread());
+	FWriteScopeLock Lock(EntriesLock);
+
+	for (auto It = Entries.CreateIterator(); It; ++It)
+	{
+		if (!KeepIds.Contains(It.Key()))
+		{
+			FreeEntry(MoveTemp(It.Value()));
+			It.RemoveCurrent();
+		}
+	}
+}
+
+int32 FMaterialParameterCollectionBufferStore::Num() const
+{
+	FReadScopeLock Lock(EntriesLock);
+	return Entries.Num();
+}
+
+FString FMaterialParameterCollectionBufferStore::GetRegisteredCollectionsDebugString() const
+{
+	FReadScopeLock Lock(EntriesLock);
+	FString Result;
+	for (const TPair<FGuid, FEntry>& Pair : Entries)
+	{
+		Result += FString::Printf(TEXT("\n  %s: %s (UB=0x%p, Refs=%d)"),
+			*Pair.Key.ToString(),
+			*Pair.Value.CollectionName.ToString(),
+			Pair.Value.UniformBuffer.GetReference(),
+			Pair.Value.RefCount);
+	}
+	return Result;
+}
+
+#if WITH_EDITOR
+FRHIUniformBuffer* GetFallbackParameterCollectionBuffer()
+{
+	check(IsInParallelRenderingThread());
+
+	// One shared, persistent, zero-filled buffer sized to the maximum allowed collection storage, so that binding it
+	// in place of a missing collection buffer keeps any shader's indexed reads in bounds (see header). Both the buffer
+	// and its layout are kept alive for the process (the buffer holds a raw pointer to the layout).
+	static FCriticalSection FallbackLock;
+	static FUniformBufferRHIRef FallbackBuffer;
+	static FUniformBufferLayoutRHIRef FallbackLayout;
+
+	FScopeLock Lock(&FallbackLock);
+	if (!IsValidRef(FallbackBuffer))
+	{
+		const uint32 Size = (uint32)GMaterialParameterCollectionMaxVectorStorage * sizeof(FVector4f);
+
+		FRHIUniformBufferLayoutInitializer LayoutInitializer(TEXT("MaterialParameterCollectionFallback"));
+		LayoutInitializer.ConstantBufferSize = Size;
+		LayoutInitializer.ComputeHash();
+		FallbackLayout = RHICreateUniformBufferLayout(LayoutInitializer);
+
+		TArray<uint8> ZeroData;
+		ZeroData.SetNumZeroed(Size);
+		FallbackBuffer = RHICreateUniformBuffer(ZeroData.GetData(), FallbackLayout, UniformBuffer_MultiFrame);
+	}
+
+	return FallbackBuffer;
+}
+#endif
 
 UMaterialParameterCollection::UMaterialParameterCollection(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -45,6 +202,7 @@ void UMaterialParameterCollection::PostInitProperties()
 
 	if (LIKELY(!HasAnyFlags(RF_ClassDefaultObject) && FApp::CanEverRender()))
 	{
+		// Default resources are scene-less.  Pass nullptr for the scene.
 		DefaultResource = new FMaterialParameterCollectionInstanceResource();
 	}
 }
@@ -95,29 +253,6 @@ void UMaterialParameterCollection::SetupWorldParameterCollectionInstances()
 			CurrentWorld->AddParameterCollectionInstance(this, true);
 		}
 	}
-}
-
-void UMaterialParameterCollection::BeginDestroy()
-{
-	if (DefaultResource)
-	{
-		ReleasedByRT = false;
-
-		FMaterialParameterCollectionInstanceResource* Resource = DefaultResource;
-		FGuid Id = StateId;
-		FThreadSafeBool* Released = &ReleasedByRT;
-		ENQUEUE_RENDER_COMMAND(RemoveDefaultResourceCommand)(
-			[Resource, Id, Released](FRHICommandListImmediate& RHICmdList)
-			{
-				// Async RDG tasks can call FMaterialShader::SetParameters which touch material parameter collections.
-				FRDGBuilder::WaitForAsyncExecuteTask();
-				GDefaultMaterialParameterCollectionInstances.RemoveSingle(Id, Resource);
-				*Released = true;
-			}
-		);
-	}
-
-	Super::BeginDestroy();
 }
 
 bool UMaterialParameterCollection::IsReadyForFinishDestroy()
@@ -919,28 +1054,17 @@ void UMaterialParameterCollection::GetParameterData(TArray<FVector4f>& Parameter
 	}
 }
 
-void UMaterialParameterCollection::UpdateDefaultResource(bool bRecreateUniformBuffer)
+void UMaterialParameterCollection::UpdateDefaultResource(bool bCreating)
 {
 	if (UNLIKELY(!FApp::CanEverRender()))
 	{
 		return;
 	}
 
-	// Propagate the new values to the rendering thread
+	// Propagate the new values to the rendering thread.  Nullptr passed for Scene, indicating this is the global default resource.
 	TArray<FVector4f> ParameterData;
 	GetDefaultParameterData(ParameterData);
-	DefaultResource->GameThread_UpdateContents(StateId, ParameterData, GetFName(), bRecreateUniformBuffer);
-
-	FGuid Id = StateId;
-	FMaterialParameterCollectionInstanceResource* Resource = DefaultResource;
-	ENQUEUE_RENDER_COMMAND(UpdateDefaultResourceCommand)(
-		[Id, Resource](FRHICommandListImmediate& RHICmdList)
-		{
-			// Async RDG tasks can call FMaterialShader::SetParameters which touch material parameter collections.
-			FRDGBuilder::WaitForAsyncExecuteTask();
-			GDefaultMaterialParameterCollectionInstances.Add(Id, Resource);
-		}
-	);
+	DefaultResource->GameThread_UpdateContents(nullptr, StateId, ParameterData, GetFName(), bCreating);
 }
 
 UMaterialParameterCollectionInstance::UMaterialParameterCollectionInstance(const FObjectInitializer& ObjectInitializer)
@@ -1078,7 +1202,7 @@ bool UMaterialParameterCollectionInstance::GetVectorParameterValue(const FCollec
 	return true;
 }
 
-void UMaterialParameterCollectionInstance::UpdateRenderState(bool bRecreateUniformBuffer)
+void UMaterialParameterCollectionInstance::UpdateRenderState(bool bCreating)
 {
 	// Don't need material parameters on the server
 	if (!World.IsValid() || World->GetNetMode() == NM_DedicatedServer)
@@ -1089,33 +1213,31 @@ void UMaterialParameterCollectionInstance::UpdateRenderState(bool bRecreateUnifo
 	bNeedsRenderStateUpdate = true;
 	World->SetMaterialParameterCollectionInstanceNeedsUpdate();
 
-	if (!GDeferUpdateRenderStates || bRecreateUniformBuffer)
+	if (!GDeferUpdateRenderStates || bCreating)
 	{
-		DeferredUpdateRenderState(bRecreateUniformBuffer);
+		DeferredUpdateRenderState(bCreating);
 	}
 }
 
-void UMaterialParameterCollectionInstance::DeferredUpdateRenderState(bool bRecreateUniformBuffer)
+void UMaterialParameterCollectionInstance::DeferredUpdateRenderState(bool bCreating)
 {
-	checkf(bNeedsRenderStateUpdate || !bRecreateUniformBuffer, TEXT("DeferredUpdateRenderState was told to recreate the uniform buffer, but there's nothing to update"));
-
-	if (bNeedsRenderStateUpdate && World.IsValid() && Resource)
+	if (bNeedsRenderStateUpdate && World.IsValid() && World->Scene && Resource)
 	{
-		// Propagate the new values to the rendering thread
+		// Propagate the new values to the rendering thread.  The collection's name is preferred for debug display, as the
+		// instance name is runtime generated per World, and thus not human readable.
 		TArray<FVector4f> ParameterData;
 		GetParameterData(ParameterData);
-		Resource->GameThread_UpdateContents(Collection.IsValid() ? Collection->StateId : FGuid(), ParameterData, GetFName(), bRecreateUniformBuffer);
-	}
+		Resource->GameThread_UpdateContents(World->Scene, Collection.IsValid() ? Collection->StateId : FGuid(), ParameterData, Collection.IsValid() ? Collection->GetFName() : GetFName(), bCreating);
 
-	bNeedsRenderStateUpdate = false;
+		bNeedsRenderStateUpdate = false;
+	}
 }
 
 void UMaterialParameterCollectionInstance::ForceReturnToDefaultValues()
 {
 	ScalarParameterValues.Empty();
 	VectorParameterValues.Empty();
-	bool bNeedsUniformBuffer = !(Resource && Resource->GetUniformBuffer() && Resource->GetUniformBuffer()->IsValid());
-	UpdateRenderState(bNeedsUniformBuffer);
+	UpdateRenderState(false);
 }
 
 void UMaterialParameterCollectionInstance::GetParameterData(TArray<FVector4f>& ParameterData) const
@@ -1138,25 +1260,35 @@ void UMaterialParameterCollectionInstance::FinishDestroy()
 	Super::FinishDestroy();
 }
 
-void FMaterialParameterCollectionInstanceResource::GameThread_UpdateContents(const FGuid& InGuid, const TArray<FVector4f>& Data, const FName& InOwnerName, bool bRecreateUniformBuffer)
+void FMaterialParameterCollectionInstanceResource::GameThread_UpdateContents(FSceneInterface* Scene, const FGuid& InGuid, const TArray<FVector4f>& Data, const FName& InOwnerName, bool bCreating)
 {
 	if (UNLIKELY(!FApp::CanEverRender()))
 	{
 		return;
 	}
 
+	// Capturing Scene by raw pointer is safe: updates are only issued while the owning world/scene is
+	// live, so this command is enqueued before the scene's own release command (render commands are FIFO).
 	FMaterialParameterCollectionInstanceResource* Resource = this;
 	ENQUEUE_RENDER_COMMAND(UpdateCollectionCommand)(
-		[InGuid, Data, InOwnerName, Resource, bRecreateUniformBuffer](FRHICommandListImmediate& RHICmdList)
+		[Scene, InGuid, Data, InOwnerName, Resource, bCreating](FRHICommandListImmediate& RHICmdList)
 		{
-			if (bRecreateUniformBuffer)
+			if (bCreating)
 			{
 				// Async RDG tasks can call FMaterialShader::SetParameters which touch material parameter collections.
+				// TODO:  The uniform buffer store now has a lock, making it technically thread safe, do we still need this wait?
+				//        Erring on the side of leaving it in for now, as it's relatively harmless.
 				FRDGBuilder::WaitForAsyncExecuteTask();
 			}
-			Resource->UpdateContents(InGuid, Data, InOwnerName, bRecreateUniformBuffer);
+			Resource->UpdateContents(Scene, InGuid, Data, InOwnerName, bCreating);
 		}
 	);
+}
+
+void FMaterialParameterCollectionInstanceResource::GameThread_UpdateContents(const FGuid& InId, const TArray<FVector4f>& Data, const FName& InOwnerName, bool bCreating)
+{
+	// Deprecated code path -- passes nullptr for Scene, which means it will only show defaults, and ignore world specific overrides.
+	GameThread_UpdateContents(nullptr, InId, Data, InOwnerName, bCreating);
 }
 
 void FMaterialParameterCollectionInstanceResource::GameThread_Destroy()
@@ -1167,11 +1299,16 @@ void FMaterialParameterCollectionInstanceResource::GameThread_Destroy()
 		{
 			// Async RDG tasks can call FMaterialShader::SetParameters which touch material parameter collections.
 			FRDGBuilder::WaitForAsyncExecuteTask();
-			Resource->UniformBuffer.SafeRelease();
 
-			// FRHIUniformBuffer instances take raw pointers to the layout struct.
-			// Delete the resource instance (and its layout) on the RHI thread to avoid deleting the layout
-			// whilst the RHI is using it, and also avoid having to completely flush the RHI thread.
+			// Drop this resource's reference to the global default store, if it held one (AttachedSharedId is
+			// only set for scene-less resources).  Per-scene stores are managed by FScene::UpdateParameterCollections.
+			if (Resource->AttachedSharedId.IsValid())
+			{
+				GDefaultParameterCollectionBufferStore.Release(Resource->AttachedSharedId);
+				Resource->AttachedSharedId = FGuid();
+			}
+
+			// Delete the resource instance on the RHI thread (avoids flushing the RHI thread).
 			RHICmdList.EnqueueLambda([Resource](FRHICommandListImmediate&)
 			{
 				delete Resource;
@@ -1184,34 +1321,41 @@ FMaterialParameterCollectionInstanceResource::FMaterialParameterCollectionInstan
 
 FMaterialParameterCollectionInstanceResource::~FMaterialParameterCollectionInstanceResource()
 {
-	check(!UniformBuffer.IsValid());
+	// Buffers are owned by the stores now, not by the resource, so there is nothing to release here.
+	// A scene-less resource must have already dropped its default-store reference in GameThread_Destroy.
+	check(!AttachedSharedId.IsValid());
 }
 
-void FMaterialParameterCollectionInstanceResource::UpdateContents(const FGuid& InId, const TArray<FVector4f>& Data, const FName& InOwnerName, bool bRecreateUniformBuffer)
+void FMaterialParameterCollectionInstanceResource::UpdateContents(FSceneInterface* Scene, const FGuid& InId, const TArray<FVector4f>& Data, const FName& InOwnerName, bool bCreating)
 {
+	check(IsInRenderingThread());
+
 	Id = InId;
 	OwnerName = InOwnerName;
 
-	if (InId != FGuid() && Data.Num() > 0)
+	// Instances write into their FScene's per-world store (so per-world values stay independent);
+	// scene-less resources (a collection's DefaultResource) write into the global default store.
+	FMaterialParameterCollectionBufferStore* Store = Scene ? Scene->GetParameterCollectionBufferStore() : &GDefaultParameterCollectionBufferStore;
+	const bool bUsingDefaultStore = (Store == &GDefaultParameterCollectionBufferStore);
+
+	// Drop any global-default-store reference we held for a stale StateId, or if we're no longer using
+	// the default store.  Per-scene stores are reconcile managed in FScene::UpdateParameterCollections,
+	// so we never ref-count / detach those.
+	if (AttachedSharedId.IsValid() && (!bUsingDefaultStore || AttachedSharedId != InId))
 	{
-		const uint32 NewSize = Data.GetTypeSize() * Data.Num();
-		check(UniformBufferLayout == nullptr || UniformBufferLayout->Resources.Num() == 0);
+		GDefaultParameterCollectionBufferStore.Release(AttachedSharedId);
+		AttachedSharedId = FGuid();
+	}
 
-		if (!bRecreateUniformBuffer && IsValidRef(UniformBuffer))
+	if (Store && InId != FGuid() && Data.Num() > 0)
+	{
+		Store->UpdateBuffer(InId, Data, bCreating, OwnerName);
+
+		// The global default store is reference counted.  Add a reference on first attach.
+		if (bUsingDefaultStore && AttachedSharedId != InId)
 		{
-			check(NewSize == UniformBufferLayout->ConstantBufferSize);
-			check(UniformBuffer->GetLayoutPtr() == UniformBufferLayout);
-			FRHICommandListImmediate::Get().UpdateUniformBuffer(UniformBuffer, Data.GetData());
-		}
-		else
-		{
-			FRHIUniformBufferLayoutInitializer UniformBufferLayoutInitializer(TEXT("MaterialParameterCollectionInstanceResource"));
-			UniformBufferLayoutInitializer.ConstantBufferSize = NewSize;
-			UniformBufferLayoutInitializer.ComputeHash();
-
-			UniformBufferLayout = RHICreateUniformBufferLayout(UniformBufferLayoutInitializer);
-
-			UniformBuffer = RHICreateUniformBuffer(Data.GetData(), UniformBufferLayout, UniformBuffer_MultiFrame);
+			Store->AddRef(InId);
+			AttachedSharedId = InId;
 		}
 	}
 }

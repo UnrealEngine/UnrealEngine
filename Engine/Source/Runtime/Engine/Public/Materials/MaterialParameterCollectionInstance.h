@@ -73,9 +73,14 @@ class UMaterialParameterCollectionInstance : public UObject
 		return VectorParameterUpdatedDelegate;
 	}
 
-	ENGINE_API void UpdateRenderState(bool bRecreateUniformBuffer);
+	/**
+	 * The "bCreating" flag informs the engine that the render state update is happening on construction, rather than
+	 * updating a pre-existing object.  The purpose is to detect if this is a second copy of the parameter collection
+	 * loaded from another package, and skip an unnecessary redundant update of the underlying shared uniform buffer.
+	 */
+	ENGINE_API void UpdateRenderState(bool bCreating);
 
-	ENGINE_API void DeferredUpdateRenderState(bool bRecreateUniformBuffer);
+	ENGINE_API void DeferredUpdateRenderState(bool bCreating);
 
 	ENGINE_API void ForceReturnToDefaultValues();
 
