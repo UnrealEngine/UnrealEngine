@@ -157,7 +157,7 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDisposable
 				// we wait a while to make sure any write that needed to happen has happened
 				await Task.Delay(TimeSpan.FromMilliseconds(100));
 
-				using TelemetrySpan scope = _tracer.StartActiveSpan("datastore.flush_segment").SetAttribute("operation.name", "datastore.flush_segment").SetAttribute("resource.name", oldSegmentId.ToString()).
+				using DataStoreOperation scope = _tracer.BeginDataStoreOperation("datastore.flush_segment").SetAttribute("resource.name", oldSegmentId.ToString()).
 					SetAttribute("keyspace", Keyspace.ToString()).SetAttribute("type", Type.ToString()).SetAttribute("prefix", Prefix);
 
 				_logger.LogDebug("Attempting to move segment {SegmentId} from Redis to Object Store for Keyspace {Type} {Keyspace} {Prefix}", oldSegmentId, Type, Keyspace, Prefix);
