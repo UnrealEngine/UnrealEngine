@@ -47,6 +47,7 @@ namespace UE::MovieScene
 
 	private:
 		void OnLevelViewportClientListChanged();
+		void OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool bCleanupResources);
 
 	private:
 		TMap<FInstanceHandle, TSharedRef<FCameraShakePreviewer>> Previewers;
