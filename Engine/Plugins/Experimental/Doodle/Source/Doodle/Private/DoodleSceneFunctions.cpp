@@ -246,28 +246,13 @@ void TransformScenePoints(FDoodleScene& OutTarget, const FDoodleScene& InSource,
 			}
 		};
 
-	// Lines
-	TransformPoints(OutTarget.Lines.GetStartsMutable(), InSource.Lines.GetStarts());
-	TransformPoints(OutTarget.Lines.GetEndsMutable(), InSource.Lines.GetEnds());
-
-	// Free Lines
+	TransformPoints(OutTarget.Lines.GetAllPointsMutable(), InSource.Lines.GetAllPoints());
 	TransformPoints(OutTarget.FreeLines.GetAllPointsMutable(), InSource.FreeLines.GetAllPoints());
-
-	// Lassos
 	TransformPoints(OutTarget.Lassos.GetAllPointsMutable(), InSource.Lassos.GetAllPoints());
-
-	// Ellipses
 	TransformPoints(OutTarget.Ellipses.GetCentersMutable(), InSource.Ellipses.GetCenters());
-
-	// Rectangles
 	TransformPoints(OutTarget.Rectangles.GetPointsMutable(), InSource.Rectangles.GetPoints());
-
-	// Triangles
 	TransformPoints(OutTarget.Triangles.GetAllPointsMutable(), InSource.Triangles.GetAllPoints());
-
-	// Arrows
-	TransformPoints(OutTarget.Arrows.GetStartsMutable(), InSource.Arrows.GetStarts());
-	TransformPoints(OutTarget.Arrows.GetEndsMutable(), InSource.Arrows.GetEnds());
+	TransformPoints(OutTarget.Arrows.GetAllPointsMutable(), InSource.Arrows.GetAllPoints());
 }
 
 void TransformSceneVectors(FDoodleScene& OutTarget, const FDoodleScene& InSource, TFunctionRef<void(FVector2f&, FVector2f)> InTransform)

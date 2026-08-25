@@ -3,7 +3,7 @@
 #include "Geometry/DoodleGeoArrow.h"
 #include "Geometry/DoodleGeo.h"
 #include "Math/UnrealMathUtility.h"
-#include "Misc/Zip.h"
+#include "Misc/EnumerateRange.h"
 #include "Primitives/DoodleArrow.h"
 
 namespace UE::Doodle
@@ -12,8 +12,7 @@ namespace UE::Doodle
 uint32 HashGeometry(const FDoodleArrows& InArrows, int32 InArrowIndex)
 {
 	uint32 Hash = HashBrushStyle(InArrows.GetBrushStyles(), InArrowIndex);
-	Hash = HashCombineFast(Hash, GetTypeHash(InArrows.GetStarts()[InArrowIndex]));
-	Hash = HashCombineFast(Hash, GetTypeHash(InArrows.GetEnds()[InArrowIndex]));
+	Hash = HashCombineFast(Hash, HashPoints(InArrows.GetPoints(InArrowIndex)));
 	Hash = HashCombineFast(Hash, GetTypeHash(static_cast<uint8>(InArrows.GetProperties()[InArrowIndex])));
 	return Hash;
 }
@@ -22,15 +21,29 @@ FGeometrySize GetGeometrySize(const FDoodleArrows& InArrows, const FGeometryOpti
 {
 	FGeometrySize Size;
 
-	for (const auto& [Start, End, Properties, BrushSize] : UE::Zip(InArrows.GetStarts(), InArrows.GetEnds(), InArrows.GetProperties(), InArrows.GetBrushSizes()))
+	const TConstArrayView<EDoodleArrowProperties> AllProperties = InArrows.GetProperties();
+
+	for (TConstEnumerateRef<float> BrushSize : EnumerateRange(InArrows.GetBrushSizes()))
 	{
-		// BuildGeometry earlies out when end and start are the same or no brush size
-		if (BrushSize <= 0.f || Start.Equals(End))
+		// BuildGeometry earlies out for brush sizes of zero or less
+		if (*BrushSize <= 0.f)
 		{
 			continue;
 		}
 
-		const bool bBidirectional = EnumHasAnyFlags(Properties, EDoodleArrowProperties::Bidirectional);
+		const TConstArrayView<FVector2f> Points = InArrows.GetPoints(BrushSize.GetIndex());
+		if (Points.Num() != 2)
+		{
+			continue;
+		}
+
+		// BuildGeometry earlies out when end and start are the same
+		if (Points[0].Equals(Points[1]))
+		{
+			continue;
+		}
+
+		const bool bBidirectional = EnumHasAnyFlags(AllProperties[BrushSize.GetIndex()], EDoodleArrowProperties::Bidirectional);
 		const int32 ArrowHeadCount = bBidirectional ? 2 : 1;
 
 		// Quad for the body
@@ -44,7 +57,7 @@ FGeometrySize GetGeometrySize(const FDoodleArrows& InArrows, const FGeometryOpti
 		// A round cap is added to the tail (tail only exists for unidirectional arrows)
 		if (!bBidirectional)
 		{
-			const FGeometrySize CapGeometrySize = GetRoundCapGeometrySize(BrushSize * 0.5f);
+			const FGeometrySize CapGeometrySize = GetRoundCapGeometrySize(*BrushSize * 0.5f);
 			Size.VertexCount   += CapGeometrySize.VertexCount;
 			Size.TriangleCount += CapGeometrySize.TriangleCount;
 		}
@@ -55,11 +68,18 @@ FGeometrySize GetGeometrySize(const FDoodleArrows& InArrows, const FGeometryOpti
 
 void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleArrows& InArrows, int32 InArrowIndex, const FGeometryOptions& InOptions)
 {
-	const FVector2f Start = InArrows.GetStarts()[InArrowIndex];
-	const FVector2f End   = InArrows.GetEnds()[InArrowIndex];
+	const TConstArrayView<FVector2f> Points = InArrows.GetPoints(InArrowIndex);
 	const float BrushSize = InArrows.GetBrushSizes()[InArrowIndex];
 
-	if (BrushSize <= 0.f || Start.Equals(End))
+	if (BrushSize <= 0.f || Points.Num() != 2)
+	{
+		return;
+	}
+
+	const FVector2f Start = Points[0];
+	const FVector2f End   = Points[1];
+
+	if (Start.Equals(End))
 	{
 		return;
 	}

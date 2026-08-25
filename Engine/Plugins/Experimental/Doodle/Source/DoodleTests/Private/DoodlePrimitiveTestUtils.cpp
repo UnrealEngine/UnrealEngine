@@ -517,8 +517,7 @@ bool TestArrayCounts(TNotNull<FAutomationTestBase*> InTest, const FDoodleSceneTr
 bool TestArrayCounts(TNotNull<FAutomationTestBase*> InTest, const FDoodleLines& In, int32 InExpectedNum)
 {
 	bool bResult = true;
-	bResult &= InTest->TestEqual(TEXT("Line starts match expected num"), In.GetStarts().Num(), InExpectedNum);
-	bResult &= InTest->TestEqual(TEXT("Line ends match expected num"), In.GetEnds().Num(), InExpectedNum);
+	bResult &= InTest->TestEqual(TEXT("Line point groups of 2 match expected num"), In.GetAllPoints().Num(), InExpectedNum * 2);
 	bResult &= TestArrayCounts(InTest, In.GetDescs(), InExpectedNum);
 	bResult &= TestArrayCounts(InTest, In.GetBrushStyles(), InExpectedNum);
 	bResult &= TestArrayCounts(InTest, In.GetSceneTransforms(), InExpectedNum);
@@ -584,8 +583,7 @@ bool TestArrayCounts(TNotNull<FAutomationTestBase*> InTest, const FDoodleTriangl
 bool TestArrayCounts(TNotNull<FAutomationTestBase*> InTest, const FDoodleArrows& In, int32 InExpectedNum)
 {
 	bool bResult = true;
-	bResult &= InTest->TestEqual(TEXT("Arrow starts match expected num"), In.GetStarts().Num(), InExpectedNum);
-	bResult &= InTest->TestEqual(TEXT("Arrow ends match expected num"), In.GetEnds().Num(), InExpectedNum);
+	bResult &= InTest->TestEqual(TEXT("Arrow point groups of 2 match expected num"), In.GetAllPoints().Num(), InExpectedNum * 2);
 	bResult &= InTest->TestEqual(TEXT("Arrow properties match expected num"), In.GetProperties().Num(), InExpectedNum);
 	bResult &= TestArrayCounts(InTest, In.GetDescs(), InExpectedNum);
 	bResult &= TestArrayCounts(InTest, In.GetBrushStyles(), InExpectedNum);
@@ -636,8 +634,14 @@ bool TestCompareWithKey(TNotNull<FAutomationTestBase*> InTest, const FDoodleLine
 		const int32 Key = InGetKey(Index);
 		const FLine Line = MakeLine(Key);
 
-		bResult &= InTest->TestEqual(*FString::Printf(TEXT("Line start at %d matches with key"), Index), In.GetStarts()[Index], Line.Start);
-		bResult &= InTest->TestEqual(*FString::Printf(TEXT("Line end at %d matches with key"), Index), In.GetEnds()[Index], Line.End);
+		const TConstArrayView<FVector2f> Points = In.GetPoints(Index);
+		bResult &= InTest->TestEqual(*FString::Printf(TEXT("Line point count at %d matches with key"), Index), Points.Num(), 2);
+
+		if (Points.Num() == 2)
+		{
+			bResult &= InTest->TestEqual(*FString::Printf(TEXT("Line start at %d matches with key"), Index), Points[0], Line.Start);
+			bResult &= InTest->TestEqual(*FString::Printf(TEXT("Line end at %d matches with key"), Index), Points[1], Line.End);
+		}
 
 		bResult &= TestKeys(InTest, In.GetDescs(), Index, Key, InOriginalIds);
 		bResult &= TestKeys(InTest, In.GetBrushStyles(), Index, Key);
@@ -784,8 +788,14 @@ bool TestCompareWithKey(TNotNull<FAutomationTestBase*> InTest, const FDoodleArro
 		const int32 Key = InGetKey(Index);
 		const FArrow Arrow = MakeArrow(Key);
 
-		bResult &= InTest->TestEqual(*FString::Printf(TEXT("Arrow start at %d matches with key"), Index), In.GetStarts()[Index], Arrow.Start);
-		bResult &= InTest->TestEqual(*FString::Printf(TEXT("Arrow end at %d matches with key"), Index), In.GetEnds()[Index], Arrow.End);
+		const TConstArrayView<FVector2f> Points = In.GetPoints(Index);
+		bResult &= InTest->TestEqual(*FString::Printf(TEXT("Arrow point count at %d matches with key"), Index), Points.Num(), 2);
+
+		if (Points.Num() == 2)
+		{
+			bResult &= InTest->TestEqual(*FString::Printf(TEXT("Arrow start at %d matches with key"), Index), Points[0], Arrow.Start);
+			bResult &= InTest->TestEqual(*FString::Printf(TEXT("Arrow end at %d matches with key"), Index), Points[1], Arrow.End);
+		}
 		bResult &= InTest->TestTrue(*FString::Printf(TEXT("Arrow properties at %d matches with key"), Index), In.GetProperties()[Index] == Arrow.Properties);
 
 		bResult &= TestKeys(InTest, In.GetDescs(), Index, Key, InOriginalIds);

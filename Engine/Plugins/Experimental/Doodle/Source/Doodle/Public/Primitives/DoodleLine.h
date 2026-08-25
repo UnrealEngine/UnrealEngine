@@ -7,9 +7,12 @@
 #include "DoodlePrimitive.h"
 #include "DoodleSceneTransform.h"
 #include "Math/Vector2D.h"
+#include "UObject/StructOpsTypeTraits.h"
 #include "DoodleLine.generated.h"
 
 #define UE_API DOODLE_API
+
+class FArchive;
 
 namespace UE::Doodle
 {
@@ -35,7 +38,9 @@ struct FLine
 
 /**
  * Struct of arrays of straight line data.
- * Each array (including the arrays in FDoodleBrushStyles, FDoodlePrimitiveDescs and FDoodleSceneTransforms) have the same number of elements, where a straight line is composed by an entry at a given index of each array.
+ * Each array (including the arrays in FDoodleBrushStyles, FDoodlePrimitiveDescs and FDoodleSceneTransforms) except 'Points' have the same number of elements,
+ * where a straight line is composed by an entry at a given index of each array.
+ * 'Points' will contain all the points of all lines (group of 2 points).
  */
 USTRUCT()
 struct FDoodleLines
@@ -52,40 +57,34 @@ struct FDoodleLines
 	UE_API void Append(FDoodleLines&& InOther);
 	UE_API void Remove(TConstArrayView<int32> InIndices);
 
+	/** Rebuilds 'Points' from the separate start and end arrays it replaced, for lines saved before the two were merged */
+	UE_API void PostSerialize(const FArchive& Ar);
+
 	int32 Num() const
 	{
-		return Starts.Num();
+		return Descs.Num();
 	}
 
-	TConstArrayView<FVector2f> GetStarts() const
+	TConstArrayView<FVector2f> GetAllPoints() const
 	{
-		return Starts;
+		return Points;
 	}
-	TArrayView<FVector2f> GetStartsMutable()
+	TArrayView<FVector2f> GetAllPointsMutable()
 	{
-		return Starts;
-	}
-
-	TConstArrayView<FVector2f> GetEnds() const
-	{
-		return Ends;
-	}
-	TArrayView<FVector2f> GetEndsMutable()
-	{
-		return Ends;
+		return Points;
 	}
 
-protected:
+	/** Returns a view over the 2 points that compose the line at the given index, or an empty view (with ensure) if out of range */
+	UE_API TConstArrayView<FVector2f> GetPoints(int32 InIndex) const;
+	UE_API TArrayView<FVector2f> GetPointsMutable(int32 InIndex);
+
+private:
 	bool EnsureValidNum() const;
 	void Empty();
 
-	/** Start points of the lines in local view box space */
+	/** Points in local view box space. For a Line N, the points that compose it are Points[2*N] (start) and Points[2*N+1] (end) */
 	UPROPERTY()
-	TArray<FVector2f> Starts;
-
-	/** End points of the lines in local view box space */
-	UPROPERTY()
-	TArray<FVector2f> Ends;
+	TArray<FVector2f> Points;
 
 	/** Brush styles (size, color, etc.) of the lines */
 	UPROPERTY()
@@ -99,11 +98,28 @@ protected:
 	UPROPERTY()
 	FDoodleSceneTransforms SceneTransforms;
 
+	/** Start points of the lines, folded into 'Points' by PostSerialize */
+	UPROPERTY()
+	TArray<FVector2f> Starts_DEPRECATED;
+
+	/** End points of the lines, folded into 'Points' by PostSerialize */
+	UPROPERTY()
+	TArray<FVector2f> Ends_DEPRECATED;
+
 	friend TBrushStylesProvider<FDoodleLines>;
 	friend TPrimitiveDescsProvider<FDoodleLines>;
 	friend TSceneTransformsProvider<FDoodleLines>;
 };
 
 } // UE::Doodle
+
+template<>
+struct TStructOpsTypeTraits<UE::Doodle::FDoodleLines> : public TStructOpsTypeTraitsBase2<UE::Doodle::FDoodleLines>
+{
+	enum
+	{
+		WithPostSerialize = true,
+	};
+};
 
 #undef UE_API

@@ -2,7 +2,7 @@
 
 #include "Geometry/DoodleGeoLine.h"
 #include "Geometry/DoodleGeo.h"
-#include "Misc/Zip.h"
+#include "Misc/EnumerateRange.h"
 #include "Primitives/DoodleLine.h"
 
 namespace UE::Doodle
@@ -11,8 +11,7 @@ namespace UE::Doodle
 uint32 HashGeometry(const FDoodleLines& InLines, int32 InLineIndex)
 {
 	uint32 Hash = HashBrushStyle(InLines.GetBrushStyles(), InLineIndex);
-	Hash = HashCombineFast(Hash, GetTypeHash(InLines.GetStarts()[InLineIndex]));
-	Hash = HashCombineFast(Hash, GetTypeHash(InLines.GetEnds()[InLineIndex]));
+	Hash = HashCombineFast(Hash, HashPoints(InLines.GetPoints(InLineIndex)));
 	return Hash;
 }
 
@@ -20,10 +19,22 @@ FGeometrySize GetGeometrySize(const FDoodleLines& InLines, const FGeometryOption
 {
 	FGeometrySize Size;
 
-	for (const auto& [Start, End, BrushSize] : UE::Zip(InLines.GetStarts(), InLines.GetEnds(), InLines.GetBrushSizes()))
+	for (TConstEnumerateRef<float> BrushSize : EnumerateRange(InLines.GetBrushSizes()))
 	{
+		// BuildGeometry earlies out for brush sizes of zero or less
+		if (*BrushSize <= 0.f)
+		{
+			continue;
+		}
+
+		const TConstArrayView<FVector2f> Points = InLines.GetPoints(BrushSize.GetIndex());
+		if (Points.Num() != 2)
+		{
+			continue;
+		}
+
 		// BuildGeometry earlies out when end and start are the same
-		if (BrushSize <= 0.f || Start.Equals(End))
+		if (Points[0].Equals(Points[1]))
 		{
 			continue;
 		}
@@ -31,7 +42,7 @@ FGeometrySize GetGeometrySize(const FDoodleLines& InLines, const FGeometryOption
 		Size.VertexCount   += 4; // 4 vertices for the body quad
 		Size.TriangleCount += 2; // 2 triangles for the body quad
 
-		const FGeometrySize CapGeometrySize = GetRoundCapGeometrySize(BrushSize * 0.5f);
+		const FGeometrySize CapGeometrySize = GetRoundCapGeometrySize(*BrushSize * 0.5f);
 		Size.VertexCount   += CapGeometrySize.VertexCount * 2;
 		Size.TriangleCount += CapGeometrySize.TriangleCount * 2;
 	}
@@ -41,11 +52,18 @@ FGeometrySize GetGeometrySize(const FDoodleLines& InLines, const FGeometryOption
 
 void BuildGeometry(const FGeometryBuilder& InBuilder, const FDoodleLines& InLines, int32 InLineIndex, const FGeometryOptions& InOptions)
 {
-	const FVector2f Start = InLines.GetStarts()[InLineIndex];
-	const FVector2f End   = InLines.GetEnds()[InLineIndex];
+	const TConstArrayView<FVector2f> Points = InLines.GetPoints(InLineIndex);
 	const float BrushSize = InLines.GetBrushSizes()[InLineIndex];
 
-	if (BrushSize <= 0.f || Start.Equals(End))
+	if (BrushSize <= 0.f || Points.Num() != 2)
+	{
+		return;
+	}
+
+	const FVector2f Start = Points[0];
+	const FVector2f End   = Points[1];
+
+	if (Start.Equals(End))
 	{
 		return;
 	}

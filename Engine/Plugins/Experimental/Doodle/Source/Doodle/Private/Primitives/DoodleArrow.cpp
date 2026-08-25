@@ -2,9 +2,22 @@
 
 #include "Primitives/DoodleArrow.h"
 #include "Algo/IsSorted.h"
+#include "DoodleUtils.h"
+#include "Math/UnrealMathUtility.h"
+#include "Serialization/Archive.h"
 
 namespace UE::Doodle
 {
+
+TConstArrayView<FVector2f> FDoodleArrows::GetPoints(int32 InIndex) const
+{
+	return GetGroupedViewSafe(TConstArrayView<FVector2f>(Points), 2, InIndex);
+}
+
+TArrayView<FVector2f> FDoodleArrows::GetPointsMutable(int32 InIndex)
+{
+	return GetGroupedViewSafe(TArrayView<FVector2f>(Points), 2, InIndex);
+}
 
 void FDoodleArrows::AddArrow(FArrow InArrow)
 {
@@ -18,8 +31,7 @@ void FDoodleArrows::AddArrows(TConstArrayView<FArrow> InArrows)
 	const int32 CurrentNum = Num();
 	const int32 ReserveNum = CurrentNum + InArrows.Num();
 
-	Starts.Reserve(ReserveNum);
-	Ends.Reserve(ReserveNum);
+	Points.Reserve(Points.Num() + InArrows.Num() * 2);
 	Properties.Reserve(ReserveNum);
 	ReserveStyles(ReserveNum);
 	ReserveDescs(ReserveNum);
@@ -27,8 +39,9 @@ void FDoodleArrows::AddArrows(TConstArrayView<FArrow> InArrows)
 
 	for (const FArrow& Arrow : InArrows)
 	{
-		Starts.Add(Arrow.Start);
-		Ends.Add(Arrow.End);
+		Points.Add(Arrow.Start);
+		Points.Add(Arrow.End);
+
 		Properties.Add(Arrow.Properties);
 		AddStyle(Arrow.BrushStyle);
 		AddDesc(Arrow.Desc);
@@ -46,8 +59,7 @@ void FDoodleArrows::Append(FDoodleArrows&& InOther)
 	EnsureValidNum();
 	InOther.EnsureValidNum();
 
-	Starts.Append(MoveTemp(InOther.Starts));
-	Ends.Append(MoveTemp(InOther.Ends));
+	Points.Append(MoveTemp(InOther.Points));
 	Properties.Append(MoveTemp(InOther.Properties));
 	AppendStyles(MoveTemp(InOther.BrushStyles));
 	AppendDescs(MoveTemp(InOther.Descs));
@@ -65,22 +77,28 @@ void FDoodleArrows::Remove(TConstArrayView<int32> InIndices)
 
 	for (int32 Index : ReverseIterate(InIndices))
 	{
-		if (!Starts.IsValidIndex(Index))
+		const int32 ArrowNum = Num();
+		if (Index < 0 || Index >= ArrowNum)
 		{
 			continue;
 		}
 
-		Starts.RemoveAtSwap(Index, AllowShrinking);
-		Ends.RemoveAtSwap(Index, AllowShrinking);
-		Properties.RemoveAtSwap(Index, AllowShrinking);
+		const int32 ArrowStart = Index * 2;
+		const int32 LastArrowStart = (ArrowNum - 1) * 2;
+		if (ArrowStart != LastArrowStart)
+		{
+			Swap(Points[ArrowStart + 0], Points[LastArrowStart + 0]);
+			Swap(Points[ArrowStart + 1], Points[LastArrowStart + 1]);
+		}
+		Points.RemoveAt(LastArrowStart, 2, AllowShrinking);
 
+		Properties.RemoveAtSwap(Index, AllowShrinking);
 		RemoveStyleSwap(Index, AllowShrinking);
 		RemoveDescSwap(Index, AllowShrinking);
 		RemoveSceneTransformSwap(Index, AllowShrinking);
 	}
 
-	Starts.Shrink();
-	Ends.Shrink();
+	Points.Shrink();
 	Properties.Shrink();
 
 	ShrinkStyles();
@@ -88,19 +106,44 @@ void FDoodleArrows::Remove(TConstArrayView<int32> InIndices)
 	ShrinkSceneTransforms();
 }
 
+void FDoodleArrows::PostSerialize(const FArchive& Ar)
+{
+	if (!Ar.IsLoading())
+	{
+		return;
+	}
+
+	if (Starts_DEPRECATED.IsEmpty() && Ends_DEPRECATED.IsEmpty())
+	{
+		return;
+	}
+
+	const int32 ArrowNum = FMath::Min(Starts_DEPRECATED.Num(), Ends_DEPRECATED.Num());
+
+	Points.Reset(ArrowNum * 2);
+	for (int32 Index = 0; Index < ArrowNum; ++Index)
+	{
+		Points.Add(Starts_DEPRECATED[Index]);
+		Points.Add(Ends_DEPRECATED[Index]);
+	}
+
+	Starts_DEPRECATED.Empty();
+	Ends_DEPRECATED.Empty();
+
+	EnsureValidNum();
+}
+
 bool FDoodleArrows::EnsureValidNum() const
 {
-	return ensureMsgf(Starts.Num() == Ends.Num()
-		&& Starts.Num() == Properties.Num()
-		&& Starts.Num() == BrushStyles.Num()
-		&& Starts.Num() == Descs.Num()
-		&& Starts.Num() == SceneTransforms.Num(), TEXT("Unexpected array number mismatch!"));
+	return ensureMsgf(Points.Num() == Descs.Num() * 2
+		&& Descs.Num() == Properties.Num()
+		&& Descs.Num() == BrushStyles.Num()
+		&& Descs.Num() == SceneTransforms.Num(), TEXT("Unexpected array number mismatch!"));
 }
 
 void FDoodleArrows::Empty()
 {
-	Starts.Empty();
-	Ends.Empty();
+	Points.Empty();
 	Properties.Empty();
 	EmptyStyles();
 	EmptyDescs();

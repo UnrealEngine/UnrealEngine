@@ -88,12 +88,13 @@ bool FDoodleArrowsAppendTest::RunTest(const FString& InParameters)
 
 	for (int32 Index = 0; Index < Arrows.Num(); ++Index)
 	{
-		const int32 Key = ToKey(Arrows.GetStarts()[Index]);
+		const TConstArrayView<FVector2f> Points = Arrows.GetPoints(Index);
+		const int32 Key = ToKey(Points[0]);
 		const FArrow Arrow = MakeArrow(Key);
 
 		bResult &= TestEqual(*FString::Printf(TEXT("Appended arrow at %d keeps insertion order"), Index), Key, Index);
-		bResult &= TestEqual(*FString::Printf(TEXT("Start at %d matches key %d"), Index, Key), Arrows.GetStarts()[Index], Arrow.Start);
-		bResult &= TestEqual(*FString::Printf(TEXT("End at %d matches key %d"), Index, Key), Arrows.GetEnds()[Index], Arrow.End);
+		bResult &= TestEqual(*FString::Printf(TEXT("Start at %d matches key %d"), Index, Key), Points[0], Arrow.Start);
+		bResult &= TestEqual(*FString::Printf(TEXT("End at %d matches key %d"), Index, Key), Points[1], Arrow.End);
 		bResult &= TestEqual(*FString::Printf(TEXT("Properties at %d match key %d"), Index, Key), Arrows.GetProperties()[Index], Arrow.Properties);
 		bResult &= TestEqual(*FString::Printf(TEXT("BrushSize at %d matches key %d"), Index, Key), Arrows.GetBrushSizes()[Index], FromKey<float>(Key));
 		bResult &= TestEqual(*FString::Printf(TEXT("DrawOrder at %d matches key %d"), Index, Key), Arrows.GetDrawOrders()[Index], FromKey<uint32>(Key));

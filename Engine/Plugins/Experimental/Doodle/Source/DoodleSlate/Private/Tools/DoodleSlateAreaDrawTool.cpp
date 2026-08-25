@@ -185,7 +185,7 @@ void FSlateAreaDrawTool::OnUpdate(const FSlateToolContext& InContext)
 	case ESlateAreaDrawToolType::Line:
 		if (FMath::IsWithin(Index, 0, InContext.SceneRef.Lines.Num()))
 		{
-			FVector2f& EndPoint = InContext.SceneRef.Lines.GetEndsMutable()[Index];
+			FVector2f& EndPoint = InContext.SceneRef.Lines.GetPointsMutable(Index)[1];
 
 			if (!EndPoint.Equals(UpdatePoint))
 			{
@@ -198,7 +198,7 @@ void FSlateAreaDrawTool::OnUpdate(const FSlateToolContext& InContext)
 	case ESlateAreaDrawToolType::Arrow:
 		if (FMath::IsWithin(Index, 0, InContext.SceneRef.Arrows.Num()))
 		{
-			FVector2f& EndPoint = InContext.SceneRef.Arrows.GetEndsMutable()[Index];
+			FVector2f& EndPoint = InContext.SceneRef.Arrows.GetPointsMutable(Index)[1];
 
 			if (!EndPoint.Equals(UpdatePoint))
 			{

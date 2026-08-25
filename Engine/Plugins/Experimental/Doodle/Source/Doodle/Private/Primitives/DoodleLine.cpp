@@ -2,9 +2,22 @@
 
 #include "Primitives/DoodleLine.h"
 #include "Algo/IsSorted.h"
+#include "DoodleUtils.h"
+#include "Math/UnrealMathUtility.h"
+#include "Serialization/Archive.h"
 
 namespace UE::Doodle
 {
+
+TConstArrayView<FVector2f> FDoodleLines::GetPoints(int32 InIndex) const
+{
+	return GetGroupedViewSafe(TConstArrayView<FVector2f>(Points), 2, InIndex);
+}
+
+TArrayView<FVector2f> FDoodleLines::GetPointsMutable(int32 InIndex)
+{
+	return GetGroupedViewSafe(TArrayView<FVector2f>(Points), 2, InIndex);
+}
 
 void FDoodleLines::AddLine(FLine InLine)
 {
@@ -18,16 +31,16 @@ void FDoodleLines::AddLines(TConstArrayView<FLine> InLines)
 	const int32 CurrentNum = Num();
 	const int32 ReserveNum = CurrentNum + InLines.Num();
 
-	Starts.Reserve(ReserveNum);
-	Ends.Reserve(ReserveNum);
+	Points.Reserve(Points.Num() + InLines.Num() * 2);
 	ReserveStyles(ReserveNum);
 	ReserveDescs(ReserveNum);
 	ReserveSceneTransforms(ReserveNum);
 
 	for (const FLine& Line : InLines)
 	{
-		Starts.Add(Line.Start);
-		Ends.Add(Line.End);
+		Points.Add(Line.Start);
+		Points.Add(Line.End);
+
 		AddStyle(Line.BrushStyle);
 		AddDesc(Line.Desc);
 		AddSceneTransform(Line.SceneTransform);
@@ -44,8 +57,7 @@ void FDoodleLines::Append(FDoodleLines&& InOther)
 	EnsureValidNum();
 	InOther.EnsureValidNum();
 
-	Starts.Append(MoveTemp(InOther.Starts));
-	Ends.Append(MoveTemp(InOther.Ends));
+	Points.Append(MoveTemp(InOther.Points));
 	AppendStyles(MoveTemp(InOther.BrushStyles));
 	AppendDescs(MoveTemp(InOther.Descs));
 	AppendSceneTransforms(MoveTemp(InOther.SceneTransforms));
@@ -62,37 +74,69 @@ void FDoodleLines::Remove(TConstArrayView<int32> InIndices)
 
 	for (int32 Index : ReverseIterate(InIndices))
 	{
-		if (!Starts.IsValidIndex(Index))
+		const int32 LineNum = Num();
+		if (Index < 0 || Index >= LineNum)
 		{
 			continue;
 		}
 
-		Starts.RemoveAtSwap(Index, AllowShrinking);
-		Ends.RemoveAtSwap(Index, AllowShrinking);
+		const int32 LineStart = Index * 2;
+		const int32 LastLineStart = (LineNum - 1) * 2;
+		if (LineStart != LastLineStart)
+		{
+			Swap(Points[LineStart + 0], Points[LastLineStart + 0]);
+			Swap(Points[LineStart + 1], Points[LastLineStart + 1]);
+		}
+		Points.RemoveAt(LastLineStart, 2, AllowShrinking);
+
 		RemoveStyleSwap(Index, AllowShrinking);
 		RemoveDescSwap(Index, AllowShrinking);
 		RemoveSceneTransformSwap(Index, AllowShrinking);
 	}
 
-	Starts.Shrink();
-	Ends.Shrink();
+	Points.Shrink();
 	ShrinkStyles();
 	ShrinkDescs();
 	ShrinkSceneTransforms();
 }
 
+void FDoodleLines::PostSerialize(const FArchive& Ar)
+{
+	if (!Ar.IsLoading())
+	{
+		return;
+	}
+
+	if (Starts_DEPRECATED.IsEmpty() && Ends_DEPRECATED.IsEmpty())
+	{
+		return;
+	}
+
+	const int32 LineNum = FMath::Min(Starts_DEPRECATED.Num(), Ends_DEPRECATED.Num());
+
+	Points.Reset(LineNum * 2);
+	for (int32 Index = 0; Index < LineNum; ++Index)
+	{
+		Points.Add(Starts_DEPRECATED[Index]);
+		Points.Add(Ends_DEPRECATED[Index]);
+	}
+
+	Starts_DEPRECATED.Empty();
+	Ends_DEPRECATED.Empty();
+
+	EnsureValidNum();
+}
+
 bool FDoodleLines::EnsureValidNum() const
 {
-	return ensureMsgf(Starts.Num() == Ends.Num()
-		&& Starts.Num() == BrushStyles.Num()
-		&& Starts.Num() == Descs.Num()
-		&& Starts.Num() == SceneTransforms.Num(), TEXT("Unexpected array number mismatch!"));
+	return ensureMsgf(Points.Num() == Descs.Num() * 2
+		&& Descs.Num() == BrushStyles.Num()
+		&& Descs.Num() == SceneTransforms.Num(), TEXT("Unexpected array number mismatch!"));
 }
 
 void FDoodleLines::Empty()
 {
-	Starts.Empty();
-	Ends.Empty();
+	Points.Empty();
 	EmptyStyles();
 	EmptyDescs();
 	EmptySceneTransforms();

@@ -7,9 +7,12 @@
 #include "DoodlePrimitive.h"
 #include "DoodleSceneTransform.h"
 #include "Math/Vector2D.h"
+#include "UObject/StructOpsTypeTraits.h"
 #include "DoodleArrow.generated.h"
 
 #define UE_API DOODLE_API
+
+class FArchive;
 
 namespace UE::Doodle
 {
@@ -46,7 +49,9 @@ struct FArrow
 
 /**
  * Struct of arrays of arrow data.
- * Each array (including the arrays in FDoodleBrushStyles, FDoodlePrimitiveDescs and FDoodleSceneTransforms) have the same number of elements, where an arrow is composed by an entry at a given index of each array.
+ * Each array (including the arrays in FDoodleBrushStyles, FDoodlePrimitiveDescs and FDoodleSceneTransforms) except 'Points' have the same number of elements,
+ * where an arrow is composed by an entry at a given index of each array.
+ * 'Points' will contain all the points of all arrows (group of 2 points).
  */
 USTRUCT()
 struct FDoodleArrows
@@ -62,29 +67,25 @@ struct FDoodleArrows
 	UE_API void AddArrows(TConstArrayView<FArrow> InArrows);
 	UE_API void Append(FDoodleArrows&& InOther);
 	UE_API void Remove(TConstArrayView<int32> InIndices);
+	UE_API void PostSerialize(const FArchive& Ar);
 
 	int32 Num() const
 	{
-		return Starts.Num();
+		return Descs.Num();
 	}
 
-	TConstArrayView<FVector2f> GetStarts() const
+	TConstArrayView<FVector2f> GetAllPoints() const
 	{
-		return Starts;
+		return Points;
 	}
-	TArrayView<FVector2f> GetStartsMutable()
+	TArrayView<FVector2f> GetAllPointsMutable()
 	{
-		return Starts;
+		return Points;
 	}
 
-	TConstArrayView<FVector2f> GetEnds() const
-	{
-		return Ends;
-	}
-	TArrayView<FVector2f> GetEndsMutable()
-	{
-		return Ends;
-	}
+	/** Returns a view over the 2 points that compose the arrow at the given index, or an empty view (with ensure) if out of range */
+	UE_API TConstArrayView<FVector2f> GetPoints(int32 InIndex) const;
+	UE_API TArrayView<FVector2f> GetPointsMutable(int32 InIndex);
 
 	TConstArrayView<EDoodleArrowProperties> GetProperties() const
 	{
@@ -99,13 +100,9 @@ private:
 	bool EnsureValidNum() const;
 	void Empty();
 
-	/** Start points of the arrows in local view box space */
+	/** Points in local view box space. For an Arrow N, the points that compose it are Points[2*N] (start) and Points[2*N+1] (end) */
 	UPROPERTY()
-	TArray<FVector2f> Starts;
-
-	/** End points of the arrows in local view box space */
-	UPROPERTY()
-	TArray<FVector2f> Ends;
+	TArray<FVector2f> Points;
 
 	/** Properties of the arrows */
 	UPROPERTY()
@@ -123,11 +120,28 @@ private:
 	UPROPERTY()
 	FDoodleSceneTransforms SceneTransforms;
 
+	/** Start points of the arrows, folded into 'Points' by PostSerialize */
+	UPROPERTY()
+	TArray<FVector2f> Starts_DEPRECATED;
+
+	/** End points of the arrows, folded into 'Points' by PostSerialize */
+	UPROPERTY()
+	TArray<FVector2f> Ends_DEPRECATED;
+
 	friend TBrushStylesProvider<FDoodleArrows>;
 	friend TPrimitiveDescsProvider<FDoodleArrows>;
 	friend TSceneTransformsProvider<FDoodleArrows>;
 };
 
 } // UE::Doodle
+
+template<>
+struct TStructOpsTypeTraits<UE::Doodle::FDoodleArrows> : public TStructOpsTypeTraitsBase2<UE::Doodle::FDoodleArrows>
+{
+	enum
+	{
+		WithPostSerialize = true,
+	};
+};
 
 #undef UE_API

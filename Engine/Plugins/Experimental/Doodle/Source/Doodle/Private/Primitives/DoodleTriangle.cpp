@@ -2,36 +2,19 @@
 
 #include "Primitives/DoodleTriangle.h"
 #include "Algo/IsSorted.h"
+#include "DoodleUtils.h"
 
 namespace UE::Doodle
 {
-namespace Private
-{
-namespace
-{
-
-template<typename T>
-TArrayView<T> GetTrianglePointsSafe(int32 InTriangleIndex, int32 InTriangleNum, TArrayView<T> InPoints)
-{
-	const int32 Start = InTriangleIndex * 3;
-	if (ensure(FMath::IsWithin(InTriangleIndex, 0, InTriangleNum) && Start + 3 <= InPoints.Num()))
-	{
-		return InPoints.Slice(Start, 3);
-	}
-	return {};
-}
-
-} // Anonymous namespace
-} // Private
 
 TConstArrayView<FVector2f> FDoodleTriangles::GetPoints(int32 InIndex) const
 {
-	return Private::GetTrianglePointsSafe(InIndex, Num(), TConstArrayView<FVector2f>(Points));
+	return GetGroupedViewSafe(TConstArrayView<FVector2f>(Points), 3, InIndex);
 }
 
 TArrayView<FVector2f> FDoodleTriangles::GetPointsMutable(int32 InIndex)
 {
-	return Private::GetTrianglePointsSafe(InIndex, Num(), TArrayView<FVector2f>(Points));
+	return GetGroupedViewSafe(TArrayView<FVector2f>(Points), 3, InIndex);
 }
 
 void FDoodleTriangles::AddTriangle(FTriangle InTriangle)

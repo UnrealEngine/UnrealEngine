@@ -86,9 +86,10 @@ bool FDoodleLinesAppendTest::RunTest(const FString& InParameters)
 
 	for (int32 Index = 0; Index < Lines.Num(); ++Index)
 	{
-		const int32 Key = ToKey(Lines.GetStarts()[Index]);
+		const TConstArrayView<FVector2f> Points = Lines.GetPoints(Index);
+		const int32 Key = ToKey(Points[0]);
 		bResult &= TestEqual(*FString::Printf(TEXT("Appended line at %d keeps insertion order"), Index), Key, Index);
-		bResult &= TestEqual(*FString::Printf(TEXT("End at %d matches key %d"), Index, Key), Lines.GetEnds()[Index], FromKey<FVector2f>(Key));
+		bResult &= TestEqual(*FString::Printf(TEXT("End at %d matches key %d"), Index, Key), Points[1], FromKey<FVector2f>(Key));
 		bResult &= TestEqual(*FString::Printf(TEXT("BrushSize at %d matches key %d"), Index, Key), Lines.GetBrushSizes()[Index], FromKey<float>(Key));
 		bResult &= TestEqual(*FString::Printf(TEXT("DrawOrder at %d matches key %d"), Index, Key), Lines.GetDrawOrders()[Index], FromKey<uint32>(Key));
 	}
