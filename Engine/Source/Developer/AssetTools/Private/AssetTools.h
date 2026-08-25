@@ -139,6 +139,7 @@ public:
 	virtual void UnregisterOnAssetPreRenameDelegate(FName OwnerName) override { AssetRenameManager->UnregisterOnAssetPreRenameDelegate(OwnerName); }
 	virtual FAssetPostRenameEvent& OnAssetPostRename() override { return AssetRenameManager->OnAssetPostRenameEvent(); }
 	virtual void ExpandDirectories(const TArray<FString>& Files, const FString& DestinationPath, TArray<TPair<FString, FString>>& FilesAndDestinations) const override;
+	virtual void ExpandDirectoriesForImports(const TArray<FString>& Files, const FString& DestinationPath, TArray<TPair<FString, FString>>& FilesAndDestinations) const override;
 	virtual bool AdvancedCopyPackages(const FAdvancedCopyParams& CopyParams, const TArray<TMap<FString, FString>>& PackagesAndDestinations) const override;
 	virtual bool AdvancedCopyPackages(const TMap<FString, FString>& SourceAndDestPackages, const bool bForceAutosave, const bool bCopyOverAllDestinationOverlaps, FDuplicatedObjects* OutDuplicatedObjects, EMessageSeverity::Type NotificationSeverityFilter) const override;
 	virtual UE::AssetTools::FOnAdvancedCopyPackagesPreSaveObjects& GetOnAdvancedCopyPackagesPreSaveObjects() override;
@@ -268,6 +269,9 @@ private:
 
 	/** Records what assets users are creating */
 	static void OnNewCreateRecord(UClass* AssetType, bool bDuplicated);
+
+	/** Internal method that performs recursive expansion of Directories for Import */
+	void ExpandDirectoriesForImportsInternal(const TArray<FString>& Files, const FString& DestinationPath, TOptional<TArray<const UFactory*>>& DirectoryFactories, TArray<TPair<FString, FString>>& FilesAndDestinations) const;
 
 	/** Internal method that performs the actual asset importing */
 	TArray<UObject*> ImportAssetsInternal(const TArray<FString>& Files, const FString& RootDestinationPath, TArray<TPair<FString, FString>> *FilesAndDestinationsPtr, const FAssetImportParams& ImportParams) const;

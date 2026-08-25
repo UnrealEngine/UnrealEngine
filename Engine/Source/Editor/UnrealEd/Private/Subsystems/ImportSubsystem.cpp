@@ -31,7 +31,7 @@ public:
 		FAssetToolsModule& AssetToolsModule = FModuleManager::Get().LoadModuleChecked<FAssetToolsModule>("AssetTools");
 
 		TArray<TPair<FString, FString>> FilesAndDestinations;
-		AssetToolsModule.Get().ExpandDirectories(Files, RootDestinationPath, FilesAndDestinations);
+		AssetToolsModule.Get().ExpandDirectoriesForImports(Files, RootDestinationPath, FilesAndDestinations);
 
 		TArray<int32> ReImportIndexes;
 		for (int32 FileIdx = 0; FileIdx < FilesAndDestinations.Num(); ++FileIdx)

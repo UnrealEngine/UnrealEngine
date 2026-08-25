@@ -716,6 +716,9 @@ public:
 	/** Expands any folders found in the files list, and returns a flattened list of destination paths and files.  Mirrors directory structure. */
 	virtual void ExpandDirectories(const TArray<FString>& Files, const FString& DestinationPath, TArray<TPair<FString, FString>>& FilesAndDestinations) const = 0;
 
+	/** Same as ExpandDirectories, but it doesn't expand folders that can be imported directly by a factory and instead adds them to FilesAndDestinations */
+	virtual void ExpandDirectoriesForImports(const TArray<FString>& Files, const FString& DestinationPath, TArray<TPair<FString, FString>>& FilesAndDestinations) const = 0;
+
 	/** Copies files after the final set of maps of sources and destinations was confirmed */
 	virtual bool AdvancedCopyPackages(const FAdvancedCopyParams& CopyParams, const TArray<TMap<FString, FString>>& PackagesAndDestinations) const = 0;
 

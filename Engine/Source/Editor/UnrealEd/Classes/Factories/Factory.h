@@ -58,11 +58,29 @@ public:
 	}
 
 	/**
+	 * @return true if the factory can import directories
+	 */
+	virtual bool CanImportDirectory() const
+	{
+		return bImportDirectory;
+	}
+
+	/**
 	 * Whether the specified file can be imported by this factory.
 	 *
 	 * @return true if the file is supported, false otherwise.
 	 */
 	UNREALED_API virtual bool FactoryCanImport(const FString& Filename);
+
+	/**
+	 * Whether the specified directory can be imported by this factory.
+	 *
+	 * @return true if the directory is supported, false otherwise.
+	 */
+	virtual bool FactoryCanImportDirectory(const FString& Directory) const
+	{
+		return false;
+	}
 
 	/**
 	 * Whether the factory is checking for SlowTask::ShouldCancel()
@@ -101,6 +119,24 @@ public:
 	 * @return The new object.
 	 */
 	UNREALED_API virtual UObject* FactoryCreateFile(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, const FString& Filename, const TCHAR* Parms, FFeedbackContext* Warn, bool& bOutOperationCanceled);
+
+	/**
+	 * Create a new object by importing it from a directory.
+	 *
+	 * @param InClass
+	 * @param InParent
+	 * @param InName
+	 * @param Flags
+	 * @param Directory
+	 * @param Parms
+	 * @param Warn
+	 * @param bOutOperationCanceled Will indicate whether the user canceled the import.
+	 * @return The new object.
+	 */
+	virtual UObject* FactoryCreateDirectory(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, const FString& Directory, const TCHAR* Parms, FFeedbackContext* Warn, bool& bOutOperationCanceled)
+	{
+		return nullptr;
+	}
 
 	/**
 	 * Create a new object by class.
@@ -335,6 +371,9 @@ protected:
 	/** The default value to return from CanCreateNew() */
 	UPROPERTY(BlueprintReadWrite, Category=Misc)
 	uint32 bCreateNew : 1;
+
+	/** The default value to return from CanImportDirectory() */
+	uint32 bImportDirectory : 1 = false;
 
 protected:
 

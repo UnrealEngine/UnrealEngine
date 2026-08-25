@@ -3247,6 +3247,83 @@ void UAssetToolsImpl::ExpandDirectories(const TArray<FString>& Files, const FStr
 		}
 	}
 }
+
+void UAssetToolsImpl::ExpandDirectoriesForImportsInternal(const TArray<FString>& Files, const FString& DestinationPath, TOptional<TArray<const UFactory*>>& DirectoryFactories, TArray<TPair<FString, FString>>& FilesAndDestinations) const
+{
+	for (const FString& Filename : Files)
+	{
+		if (FPaths::DirectoryExists(*Filename))
+		{
+			// Lazily initialize DirectoryFactories
+			if (!DirectoryFactories.IsSet())
+			{
+				TArray<const UFactory*> Factories;
+				for (TObjectIterator<UClass> ClassIt; ClassIt; ++ClassIt)
+				{
+					if (!(*ClassIt)->IsChildOf(UFactory::StaticClass()) || ((*ClassIt)->HasAnyClassFlags(CLASS_Abstract)) || (*ClassIt)->IsChildOf(USceneImportFactory::StaticClass()))
+					{
+						continue;
+					}
+
+					const UFactory* Factory = Cast<UFactory>((*ClassIt)->GetDefaultObject());
+
+					if (!Factory->bEditorImport || !Factory->CanImportDirectory())
+					{
+						continue;
+					}
+					Factories.Add(Factory);
+				}
+				DirectoryFactories = MoveTemp(Factories);
+			}
+			check(DirectoryFactories.IsSet());
+			bool bCanDirectoryBeImported = false;
+			for (const UFactory* Factory : DirectoryFactories.GetValue())
+			{
+				if (Factory->FactoryCanImportDirectory(Filename))
+				{
+					bCanDirectoryBeImported = true;
+					break;
+				}
+			}
+			// If there is a factory that can import this directory add it to FilesAndDestinations otherwise recursing into it.
+			if (bCanDirectoryBeImported)
+			{
+				FilesAndDestinations.Emplace(Filename, DestinationPath);
+			}
+			else
+			{
+				FString FolderName = FPaths::GetCleanFilename(Filename);
+
+				// Get all files & folders in the folder.
+				FString SearchPath = Filename / FString(TEXT("*"));
+				TArray<FString> SubFiles;
+				IFileManager::Get().FindFiles(SubFiles, *SearchPath, true, true);
+
+				// FindFiles just returns file and directory names, so we need to tack on the root path to get the full path.
+				TArray<FString> FullPathItems;
+				for (FString& SubFile : SubFiles)
+				{
+					FullPathItems.Add(Filename / SubFile);
+				}
+
+				// Expand any sub directories found.
+				FString NewSubDestination = DestinationPath / FolderName;
+				ExpandDirectoriesForImportsInternal(FullPathItems, NewSubDestination, DirectoryFactories, FilesAndDestinations);
+			}
+		}
+		else
+		{
+			FilesAndDestinations.Emplace(Filename, DestinationPath);
+		}
+	}
+}
+
+void UAssetToolsImpl::ExpandDirectoriesForImports(const TArray<FString>& Files, const FString& DestinationPath, TArray<TPair<FString, FString>>& FilesAndDestinations) const
+{
+	TOptional<TArray<const UFactory*>> DirectoryFactories{};
+	ExpandDirectoriesForImportsInternal(Files, DestinationPath, DirectoryFactories, FilesAndDestinations);
+}
+
 TArray<UObject*> UAssetToolsImpl::ImportAssets(const TArray<FString>& Files, const FString& DestinationPath, UFactory* ChosenFactory, bool bSyncToBrowser /* = true */, TArray<TPair<FString, FString>>* FilesAndDestinations /* = nullptr */, bool bAllowAsyncImport /* = false */, bool bSceneImport /*= false*/) const
 {
 	const bool bForceOverrideExisting = false;
@@ -3718,29 +3795,48 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 		return UInterchangeManager::IsInterchangeImportEnabled() && (SpecifiedFactory == nullptr);
 	}();
 
-	TArray<TPair<FString, FString>> FilesAndDestinations;
-	if (FilesAndDestinationsPtr == nullptr)
+	struct FImportItem
 	{
-		ExpandDirectories(ValidFiles, RootDestinationPath, FilesAndDestinations);
-	}
-	else
+		FString SourcePath;
+		FString DestinationPath;
+		bool bIsDirectory;
+	};
+	TArray<FImportItem> Imports;
 	{
-		FilesAndDestinations = (*FilesAndDestinationsPtr);
+		TArray<TPair<FString, FString>> FilesAndDestinations;
+		if (FilesAndDestinationsPtr == nullptr)
+		{
+			ExpandDirectoriesForImports(ValidFiles, RootDestinationPath, FilesAndDestinations);
+		}
+		else
+		{
+			FilesAndDestinations = (*FilesAndDestinationsPtr);
+		}
+		Imports.Reserve(FilesAndDestinations.Num());
+		for (TPair<FString, FString> FileDest : FilesAndDestinations)
+		{
+			FImportItem Item = {
+				.SourcePath = FileDest.Key,
+				.DestinationPath = FileDest.Value,
+				.bIsDirectory = FPaths::DirectoryExists(FileDest.Key)
+			};
+			Imports.Add(MoveTemp(Item));
+		}
 	}
 
 	{
 		FString UnallowedFilesString;
 		// Check for non allowed extensions
-		FilesAndDestinations.RemoveAll([&UnallowedFilesString, this](const TPair<FString, FString>& InValue)
+		Imports.RemoveAll([&UnallowedFilesString, this](const FImportItem& InValue)
 			{
-				FStringView Extension = FPathViews::GetExtension(InValue.Key);
+				FStringView Extension = FPathViews::GetExtension(InValue.SourcePath);
 				if (!IsImportExtensionAllowed(Extension))
 				{
 					if (!UnallowedFilesString.IsEmpty())
 					{
 						UnallowedFilesString += TEXT("\n");
 					}
-					UnallowedFilesString += InValue.Key;
+					UnallowedFilesString += InValue.SourcePath;
 
 					return true;
 				}
@@ -3781,12 +3877,12 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 			TArray<FString> FactoryExtensions;
 			Factory->GetSupportedFileExtensions(FactoryExtensions);
 
-			for(const TPair<FString, FString>& FileDest : FilesAndDestinations)
+			for(const FImportItem& ImportItem : Imports)
 			{
-				const FString FileExtension = FPaths::GetExtension(FileDest.Key);
+				const FString FileExtension = FPaths::GetExtension(ImportItem.SourcePath);
 
 				// Case insensitive string compare with supported formats of this factory
-				if(FactoryExtensions.Contains(FileExtension))
+				if(ImportItem.bIsDirectory ? Factory->FactoryCanImportDirectory(ImportItem.SourcePath) : FactoryExtensions.Contains(FileExtension))
 				{
 					TArray<UFactory*>& ExistingFactories = ExtensionToFactoriesMap.FindOrAdd(FileExtension);
 
@@ -3827,9 +3923,10 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 		for(auto FileIt = ValidFiles.CreateConstIterator(); FileIt; ++FileIt)
 		{
 			const FString FileExtension = FPaths::GetExtension(*FileIt);
+			const bool bIsDirectory = FPaths::DirectoryExists(*FileIt);
 
 			// Case insensitive string compare with supported formats of this factory
-			if(!FactoryExtensions.Contains(FileExtension))
+			if (bIsDirectory ? !SpecifiedFactory->FactoryCanImportDirectory(*FileIt) : !FactoryExtensions.Contains(FileExtension))
 			{
 				continue;
 			}
@@ -3886,12 +3983,17 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 	bool bOnlyInterchangeImport = bUseInterchangeFramework;
 	if(bUseInterchangeFramework)
 	{
-		for (int32 FileIdx = 0; FileIdx < FilesAndDestinations.Num(); ++FileIdx)
+		for (const FImportItem& ImportItem : Imports)
 		{
+			if (ImportItem.bIsDirectory)
+			{
+				bOnlyInterchangeImport = false;
+				break;
+			}
 			// Filename will need to get sanitized before we create an asset out of them as they
 			// can be created out of sources that contain spaces and other invalid characters. Filename cannot be sanitized
 			// until other checks are done that rely on looking at the actual source file so sanitation is delayed.
-			const FString& Filename = FilesAndDestinations[FileIdx].Key;
+			const FString& Filename = ImportItem.SourcePath;
 			{
 				UE::Interchange::FScopedSourceData ScopedSourceData(Filename);
 
@@ -3941,19 +4043,20 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 		std::atomic<int32> ImportCount;
 	};
 
-	TSharedPtr<FInterchangeImportStatus, ESPMode::ThreadSafe> ImportStatus = MakeShared<FInterchangeImportStatus>(FilesAndDestinations.Num());
+	TSharedPtr<FInterchangeImportStatus, ESPMode::ThreadSafe> ImportStatus = MakeShared<FInterchangeImportStatus>(Imports.Num());
 
 	// Now iterate over the input files and use the same factory object for each file with the same extension
-	for(int32 FileIdx = 0; FileIdx < FilesAndDestinations.Num() && !bImportWasCancelled; ++FileIdx)
+	for(int32 FileIdx = 0; FileIdx < Imports.Num() && !bImportWasCancelled; ++FileIdx)
 	{
 		// Filename and DestinationPath will need to get santized before we create an asset out of them as they
 		// can be created out of sources that contain spaces and other invalid characters. Filename cannot be sanitized
 		// until other checks are done that rely on looking at the actual source file so sanitation is delayed.
-		const FString& Filename = FilesAndDestinations[FileIdx].Key;
+		const FString& Filename = Imports[FileIdx].SourcePath;
+		const bool bIsDirectory = Imports[FileIdx].bIsDirectory;
 
 		FString DestinationPath;
 		FString ErrorMsg;
-		if (!FPackageName::TryConvertFilenameToLongPackageName(ObjectTools::SanitizeObjectPath(FilesAndDestinations[FileIdx].Value), DestinationPath, &ErrorMsg))
+		if (!FPackageName::TryConvertFilenameToLongPackageName(ObjectTools::SanitizeObjectPath(Imports[FileIdx].DestinationPath), DestinationPath, &ErrorMsg))
 		{
 			const FText Message = FText::Format(LOCTEXT("CannotConvertDestinationPath", "Can't import the file '{0}' because the destination path '{1}' cannot be converted to a package path."), FText::FromString(Filename), FText::FromString(DestinationPath));
 			if (!bAutomatedImport)
@@ -3982,7 +4085,7 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 			continue;
 		}
 
-		if (bUseInterchangeFramework)
+		if (bUseInterchangeFramework && !bIsDirectory)
 		{
 			UE::Interchange::FScopedSourceData ScopedSourceData(Filename);
 
@@ -4154,7 +4257,7 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 		SlowTask.EnterProgressFrame(1, FText::Format(LOCTEXT("Import_ImportingFile", "Importing \"{0}\"..."), FText::FromString(FPaths::GetBaseFilename(Filename))));
 
 		// Assume that for automated import, the user knows exactly what factory to use if it exists
-		if(bAutomatedImport && SpecifiedFactory && SpecifiedFactory->FactoryCanImport(Filename))
+		if(bAutomatedImport && SpecifiedFactory && (bIsDirectory ? SpecifiedFactory->FactoryCanImportDirectory(Filename) : SpecifiedFactory->FactoryCanImport(Filename)))
 		{
 			Factory = SpecifiedFactory;
 		}
@@ -4172,7 +4275,7 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 				for(auto FactoryIt = Factories.CreateConstIterator(); FactoryIt; ++FactoryIt)
 				{
 					UFactory* TestFactory = *FactoryIt;
-					if(TestFactory->FactoryCanImport(Filename))
+					if(bIsDirectory ? TestFactory->FactoryCanImportDirectory(Filename) : TestFactory->FactoryCanImport(Filename))
 					{
 						if ( Factory != nullptr )
 						{
@@ -4225,7 +4328,7 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 
 		if(Factory != nullptr)
 		{
-			if (FilesAndDestinations.Num() == 1)
+			if (Imports.Num() == 1)
 			{
 				SlowTask.MakeDialog(Factory->CanImportBeCanceled());
 			}

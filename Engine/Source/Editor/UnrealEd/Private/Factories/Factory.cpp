@@ -227,15 +227,19 @@ UObject* UFactory::ImportObject(UClass* InClass, UObject* InOuter, FName InName,
 	}
 	else if (!Filename.IsEmpty())
 	{
-		if (FileSize == INDEX_NONE)
+		if (FileSize != INDEX_NONE)
 		{
-			UE_LOGF(LogFactory, Error, "Can't find file '%ls' for import", *Filename);
+			UE_LOGF(LogFactory, Log, "FactoryCreateFile: %ls with %ls (%i %i %ls)", *InClass->GetName(), *GetClass()->GetName(), bCreateNew, bText, *Filename);
+			Result = FactoryCreateFile(InClass, InOuter, InName, InFlags, *Filename, Parms, GWarn, OutCanceled);
+		}
+		else if (FPaths::DirectoryExists(Filename))
+		{
+			UE_LOGF(LogFactory, Log, "FactoryCreateDirectory: %ls with %ls (%i %i %ls)", *InClass->GetName(), *GetClass()->GetName(), bCreateNew, bText, *Filename);
+			Result = FactoryCreateDirectory(InClass, InOuter, InName, InFlags, *Filename, Parms, GWarn, OutCanceled);
 		}
 		else
 		{
-			UE_LOGF(LogFactory, Log, "FactoryCreateFile: %ls with %ls (%i %i %ls)", *InClass->GetName(), *GetClass()->GetName(), bCreateNew, bText, *Filename);
-
-			Result = FactoryCreateFile(InClass, InOuter, InName, InFlags, *Filename, Parms, GWarn, OutCanceled);
+			UE_LOGF(LogFactory, Error, "Can't find '%ls' for import", *Filename);
 		}
 	}
 
