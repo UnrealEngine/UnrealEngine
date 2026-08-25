@@ -9,7 +9,10 @@
 #include "AutoRTFM.h"
 #include "Async/Fundamental/Scheduler.h"
 #include "Async/Fundamental/Task.h"
+#include "Async/ManualResetEvent.h"
+#include "Async/Mutex.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Async/UniqueLock.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "CoreGlobals.h"
@@ -26,6 +29,7 @@
 #include "Misc/EnumClassFlags.h"
 #include "Misc/Fork.h"
 #include "Misc/MemStack.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/Timespan.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/TagTrace.h"
@@ -56,7 +60,7 @@ enum class EParallelForFlags
 	Unbalanced = 2,
 
 	// if running on the rendering thread, make sure the ProcessThread is called when idle
-	PumpRenderingThread = 4,
+	PumpRenderingThread UE_DEPRECATED(6.0, "PumpRenderingThread is deprecated and does nothing. Remove this flag from any remaining call sites.") = 4,
 
 	// tasks should run on background priority threads
 	BackgroundPriority = 8,
@@ -203,6 +207,9 @@ namespace ParallelForImpl
 		{
 			LowLevelTasks::FTask Task;
 			std::atomic<TaskTrace::FId> TraceId = TaskTrace::InvalidId;
+		#if UE_TASK_TIMING_ENABLE
+			UE::Tasks::Timing::FNodeRef TimingNode;
+		#endif
 		};
 
 		//shared data between tasks
@@ -213,18 +220,22 @@ namespace ParallelForImpl
 		{
 			using UE::FInheritedContextBase::RestoreInheritedContext;
 
-			FParallelForData(const TCHAR* InDebugName, int32 InNum, int32 InBatchSize, int32 InNumBatches, int32 InNumWorkers, const TArrayView<ContextType>& InContexts, const BodyType& InBody, FEventRef& InFinishedSignal, LowLevelTasks::ETaskPriority InPriority)
+			FParallelForData(const TCHAR* InDebugName, int32 InNum, int32 InBatchSize, int32 InNumBatches, int32 InNumWorkers, const TArrayView<ContextType>& InContexts, const BodyType& InBody, LowLevelTasks::ETaskPriority InPriority)
 				: DebugName(InDebugName)
+				, OutstandingWork(InNumBatches)
 				, Num(InNum)
 				, BatchSize(InBatchSize)
 				, NumBatches(InNumBatches)
 				, Contexts(InContexts)
 				, Body(InBody)
-				, FinishedSignal(InFinishedSignal)
 				, Priority(InPriority)
 			{
-				IncompleteBatches.store(NumBatches, std::memory_order_relaxed);
 				Tasks.AddDefaulted(InNumWorkers);
+
+			#if UE_TASK_TIMING_ENABLE
+				// Sized for the common case of one node per worker.
+				EndedTimingNodes.Reserve(InNumWorkers);
+			#endif
 
 				CaptureInheritedContext();
 			}
@@ -247,18 +258,111 @@ namespace ParallelForImpl
 			}
 
 			const TCHAR* DebugName;
-			std::atomic_int BatchItem  { 0 };
-			std::atomic_int IncompleteBatches { 0 };
+			std::atomic_int BatchItem       { 0 };
+			std::atomic_int OutstandingWork { 0 };
 			std::atomic_int LaunchedWorkers { 0 };
-			int32 Num;
-			int32 BatchSize;
-			int32 NumBatches;
+			const int32 Num;
+			const int32 BatchSize;
+			const int32 NumBatches;
 			const TArrayView<ContextType>& Contexts;
 			const BodyType& Body;
-			FEventRef& FinishedSignal;
+			UE::FManualResetEvent FinishedSignal;
 			LowLevelTasks::ETaskPriority Priority;
 
 			TArray<FTracedTask, TConcurrentLinearArrayAllocator<FTaskGraphBlockAllocationTag>> Tasks;
+
+		#if UE_TASK_TIMING_ENABLE
+			UE::FMutex TimingNodesMutex;
+			TArray<UE::Tasks::Timing::FNodeRef> EndedTimingNodes;
+			bool bTimingNodesSealed = false;
+		#endif
+
+			bool ReleaseWork()
+			{
+				//
+				// Memory ordering is very important here as it is what's making sure memory manipulated
+				// by the parallelfor is properly published before exiting so that it's safe to be read
+				// without other synchronization mechanism.
+				//
+				// The OutstandingWork counter can hit zero multiple times. This happens if a worker is
+				// launched, but all work is complete before the worker runs. This is harmless because
+				// the first time the counter reaches zero, the FinishedSignal is notified, and remains
+				// so. Notifying a second time does nothing.
+				//
+				if (OutstandingWork.fetch_sub(1, std::memory_order_acq_rel) == 1)
+				{
+					FinishedSignal.Notify();
+
+					// All work is done.
+					return true;
+				}
+
+				return false;
+			}
+
+		#if UE_TASK_TIMING_ENABLE
+			void WorkerStarted()
+			{
+				// Prevent completion of the ParallelFor until the worker has ended its timing node.
+				OutstandingWork.fetch_add(1, std::memory_order_relaxed);
+			}
+
+			void WorkerEnded(UE::Tasks::Timing::FNodeRef&& TimingNode)
+			{
+				if (TimingNode)
+				{
+					// Publish the final timing node for this worker back to the parent.
+					// If the array is already sealed, this worker did not contribute to the ParallelFor, so the node can be discarded.
+					UE::TUniqueLock Lock(TimingNodesMutex);
+					if (!bTimingNodesSealed)
+					{
+						EndedTimingNodes.Add(MoveTemp(TimingNode));
+					}
+				}
+
+				// Now release the work refcount we took in WorkerStarted().
+				ReleaseWork();
+			}
+		#endif
+
+			void WaitForWorkers()
+			{
+			#if UE_TASK_TIMING_ENABLE
+				const bool bWasInTask = UE::Tasks::Timing::WaitForTaskBegin();
+			#endif
+
+				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(ParallelFor.Wait);
+
+					if (GParallelForDisableOversubscription)
+					{
+						LowLevelTasks::Private::FOversubscriptionAllowedScope Scope(false);
+						FinishedSignal.Wait();
+					}
+					else
+					{
+						// This can spawn new threads to handle tasks
+						FinishedSignal.Wait();
+					}
+				}
+
+				check(BatchItem.load(std::memory_order_relaxed) * BatchSize >= Num);
+
+			#if UE_TASK_TIMING_ENABLE
+				if (bWasInTask)
+				{
+					// Seal the timing node array and gather the resulting nodes.
+					TArray<UE::Tasks::Timing::FNodeRef> EndedNodes;
+					{
+						UE::TUniqueLock Lock(TimingNodesMutex);
+						bTimingNodesSealed = true;
+						EndedNodes = MoveTemp(EndedTimingNodes);
+					}
+
+					UE::Tasks::Timing::WaitForTaskEnd(EndedNodes);
+				}
+			#endif
+			}
 		};
 		using FDataHandle = TRefCountPtr<FParallelForData>;
 
@@ -266,46 +370,69 @@ namespace ParallelForImpl
 		class FParallelExecutor
 		{
 			mutable FDataHandle Data;
-			int32 WorkerIndex;
+			const int32 WorkerIndex;
+			const bool bParentThread;
 			mutable bool bReschedule = false;
 
 		public:
-			inline FParallelExecutor(FDataHandle&& InData, int32 InWorkerIndex)
-				: Data(MoveTemp(InData))
-				, WorkerIndex(InWorkerIndex)
-			{
-			}
-
 			FParallelExecutor(const FParallelExecutor&) = delete;
 			FParallelExecutor(FParallelExecutor&& Other) = default;
 
+			FParallelExecutor(FDataHandle&& InData, int32 InWorkerIndex, bool bInParentThread)
+				: Data(MoveTemp(InData))
+				, WorkerIndex(InWorkerIndex)
+				, bParentThread(bInParentThread)
+			{}
+
 			~FParallelExecutor()
 			{
-				if (Data.IsValid() && bReschedule)
+				if (bReschedule && Data.IsValid())
 				{
-					FParallelExecutor::LaunchTask(MoveTemp(Data), WorkerIndex);
+					LaunchTask(MoveTemp(Data), WorkerIndex);
 				}
 			}
 
-			inline const FDataHandle& GetData() const
+			void WaitForWorkers()
 			{
-				return Data;
+				if (Data.IsValid())
+				{
+					Data->WaitForWorkers();
+				}
 			}
 
-			inline bool operator()(const bool bIsMaster = false) const noexcept
+			void operator()() const noexcept
 			{
+			#if UE_TASK_TIMING_ENABLE
+				UE::Tasks::Timing::FNodeRef LocalTimingNode;
+
+				if (!bParentThread)
+				{
+					LocalTimingNode = MoveTemp(Data->Tasks[WorkerIndex].TimingNode);
+					Data->WorkerStarted();
+					UE::Tasks::Timing::StartTask(LocalTimingNode);
+				}
+				ON_SCOPE_EXIT
+				{
+					if (!bParentThread)
+					{
+						UE::Tasks::Timing::EndTask(LocalTimingNode);
+						Data->WorkerEnded(MoveTemp(LocalTimingNode));
+					}
+				};
+			#endif
+
 				UE::FInheritedContextScope InheritedContextScope = Data->RestoreInheritedContext();
 				FMemMark Mark(FMemStack::Get());
 
 				TaskTrace::FId TraceId = TaskTrace::InvalidId;
-				if (!bIsMaster)
+				if (!bParentThread)
 				{
 					TraceId = Data->Tasks[WorkerIndex].TraceId;
 					TaskTrace::Started(TraceId);
 				}
 				ON_SCOPE_EXIT
 				{
-					if (!bIsMaster)
+					if (!bParentThread)
 					{
 						TaskTrace::Completed(TraceId);
 					}
@@ -314,8 +441,8 @@ namespace ParallelForImpl
 				const int32 NumBatches = Data->NumBatches;
 
 				// We're going to consume one ourself, so we need at least 2 left to consider launching a new worker
-				// We also do not launch a worker from the master as we already launched one before doing prework.
-				if (bIsMaster == false && Data->BatchItem.load(std::memory_order_relaxed) + 2 <= NumBatches)
+				// We also do not launch a worker from the parent thread as we already launched one before doing prework.
+				if (bParentThread == false && Data->BatchItem.load(std::memory_order_relaxed) + 2 <= NumBatches)
 				{
 					LaunchAnotherWorkerIfNeeded(Data);
 				}
@@ -325,7 +452,7 @@ namespace ParallelForImpl
 				auto Now = [] { return FTimespan::FromSeconds(FPlatformTime::Seconds()); };
 				FTimespan Start = FTimespan::MinValue();
 				FTimespan YieldingThreshold;
-				const bool bIsBackgroundPriority = !bIsMaster && (Data->Priority >= LowLevelTasks::ETaskPriority::BackgroundNormal);
+				const bool bIsBackgroundPriority = !bParentThread && (Data->Priority >= LowLevelTasks::ETaskPriority::BackgroundNormal);
 
 				if (bIsBackgroundPriority)
 				{
@@ -338,63 +465,52 @@ namespace ParallelForImpl
 				const TArrayView<ContextType>& Contexts = Data->Contexts;
 				const BodyType& Body = Data->Body;
 
-				const bool bSaveLastBlockForMaster = (Num > NumBatches);
+				const bool bSaveLastBlockForParent = (Num > NumBatches);
 				for(;;)
 				{
 					int32 BatchIndex = Data->BatchItem.fetch_add(1, std::memory_order_relaxed);
 					
-					// Save the last block for the master to avoid an event
-					if (bSaveLastBlockForMaster && BatchIndex >= NumBatches - 1)
+					// Save the last block for the parent to avoid an event
+					if (bSaveLastBlockForParent && BatchIndex >= NumBatches - 1)
 					{
-						if (!bIsMaster)
+						if (!bParentThread)
 						{
-							return false;
+							return;
 						}
 						BatchIndex = (NumBatches - 1);
 					}
 
-					int32 StartIndex = BatchIndex * BatchSize;
-					int32 EndIndex = FMath::Min<int32>(StartIndex + BatchSize, Num);
+					const int32 StartIndex = BatchIndex * BatchSize;
+					const int32 EndIndex = FMath::Min<int32>(StartIndex + BatchSize, Num);
 					for (int32 Index = StartIndex; Index < EndIndex; Index++)
 					{
 						CallBody(Body, Contexts, WorkerIndex, Index);
 					}
 
-					// We need to decrement IncompleteBatches when processing a Batch because we need to know if we are the last one
-					// so that if the main thread is the last one we can avoid an FEvent call.
-
-					// Memory ordering is also very important here as it is what's making sure memory manipulated
-					// by the parallelfor is properly published before exiting so that it's safe to be read
-					// without other synchronization mechanism.
-					if (StartIndex < Num && Data->IncompleteBatches.fetch_sub(1, std::memory_order_acq_rel) == 1)
+					if (StartIndex < Num && Data->ReleaseWork())
 					{
-						if (!bIsMaster)
-						{
-							Data->FinishedSignal->Trigger();
-						}
-
-						return true;
+						return;
 					}
 					else if (EndIndex >= Num)
 					{
-						return false;
+						return;
 					}
-					else if (!bIsBackgroundPriority)
-					{
-						continue;
-					}
-
-					auto PassedTime = [Start, &Now]() { return Now() - Start; };
-					if (PassedTime() > YieldingThreshold)
+					else if (bIsBackgroundPriority && (Now() - Start) > YieldingThreshold)
 					{
 						// Abort and reschedule to give higher priority tasks a chance to run
 						bReschedule = true;
-						return false;
+
+					#if UE_TASK_TIMING_ENABLE
+						// Create the successor node while this worker's node is still on the TaskStack,
+						// so the reschedule is a proper continuation in the DAG.
+						UE::Tasks::Timing::LaunchTask(Data->Tasks[WorkerIndex].TimingNode);
+					#endif
+						return;
 					}
 				}
 			}
 
-			static void LaunchTask(FDataHandle&& InData, int32 InWorkerIndex, bool bWakeUpWorker = true)
+			static void LaunchTask(FDataHandle InData, int32 InWorkerIndex, bool bWakeUpWorker = true)
 			{
 				FTracedTask& TracedTask = InData->Tasks[InWorkerIndex];
 
@@ -409,7 +525,14 @@ namespace ParallelForImpl
 				TracedTask.TraceId = TaskTrace::GenerateTaskId();
 				TaskTrace::Launched(TracedTask.TraceId, DebugName, false, ENamedThreads::AnyThread, 0);
 
-				TracedTask.Task.Init(DebugName, Priority, FParallelExecutor(MoveTemp(InData), InWorkerIndex));
+			#if UE_TASK_TIMING_ENABLE
+				if (!TracedTask.TimingNode)
+				{
+					UE::Tasks::Timing::LaunchTask(TracedTask.TimingNode);
+				}
+			#endif
+
+				TracedTask.Task.Init(DebugName, Priority, FParallelExecutor(MoveTemp(InData), InWorkerIndex, /*bParentThread*/ false));
 				verify(LowLevelTasks::TryLaunch(TracedTask.Task, LowLevelTasks::EQueuePreference::GlobalQueuePreference, bWakeUpWorker));
 			}
 
@@ -418,14 +541,13 @@ namespace ParallelForImpl
 				const int32 WorkerIndex = InData->GetNextWorkerIndexToLaunch();
 				if (WorkerIndex != -1)
 				{
-					LaunchTask(FDataHandle(InData), WorkerIndex);
+					LaunchTask(InData, WorkerIndex);
 				}
 			}
 		};
 
 		//launch all the worker tasks
-		FEventRef FinishedSignal { EEventMode::ManualReset };
-		FDataHandle Data = new FParallelForData(DebugName, Num, BatchSize, NumBatches, NumWorkers, Contexts, Body, FinishedSignal, Priority);
+		FDataHandle Data = new FParallelForData(DebugName, Num, BatchSize, NumBatches, NumWorkers, Contexts, Body, Priority);
 
 		// Launch the first worker before we start doing prework
 		FParallelExecutor::LaunchAnotherWorkerIfNeeded(Data);
@@ -434,40 +556,10 @@ namespace ParallelForImpl
 		CurrentThreadWorkToDoBeforeHelping();
 
 		// help with the parallel-for to prevent deadlocks
-		FParallelExecutor LocalExecutor(MoveTemp(Data), NumWorkers);
-		const bool bFinishedLast = LocalExecutor(true);
+		FParallelExecutor LocalExecutor(MoveTemp(Data), NumWorkers, /*bParentThread*/ true);
+		LocalExecutor();
 
-		if (!bFinishedLast)
-		{
-			const bool bPumpRenderingThread  = (Flags & EParallelForFlags::PumpRenderingThread) != EParallelForFlags::None;
-			if (bPumpRenderingThread && IsInActualRenderingThread())
-			{
-				// FinishedSignal waits here if some other thread finishes the last item
-				// Data must live on until all of the tasks are cleared which might be long after this function exits
-				while (!FinishedSignal->Wait(1))
-				{
-					FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GetRenderThread_Local());
-				}
-			}
-			else
-			{
-				// FinishedSignal waits here if some other thread finishes the last item
-				// Data must live on until all of the tasks are cleared which might be long after this function exits
-				TRACE_CPUPROFILER_EVENT_SCOPE(ParallelFor.Wait);
-
-				if (GParallelForDisableOversubscription)
-				{
-					LowLevelTasks::Private::FOversubscriptionAllowedScope Scope(false);
-					FinishedSignal->Wait();
-				}
-				else
-				{
-					// This can spawn new threads to handle tasks
-					FinishedSignal->Wait();
-				}
-			}
-		}
-		checkSlow(LocalExecutor.GetData()->BatchItem.load(std::memory_order_relaxed) * LocalExecutor.GetData()->BatchSize >= LocalExecutor.GetData()->Num);
+		LocalExecutor.WaitForWorkers();
 	}
 }
 
@@ -478,11 +570,16 @@ namespace ParallelForImpl
 	*	@param bForceSingleThread; Mostly used for testing, if true, run single threaded instead.
 	*	Notes: Please add stats around to calls to parallel for and within your lambda as appropriate. Do not clog the task graph with long running tasks or tasks that block.
 **/
-inline void ParallelFor(int32 Num, TFunctionRef<void(int32)> Body, bool bForceSingleThread, bool bPumpRenderingThread=false)
+inline void ParallelFor(int32 Num, TFunctionRef<void(int32)> Body, bool bForceSingleThread)
 {
 	ParallelForImpl::ParallelForInternal(TEXT("ParallelFor Task"), Num, 1, Body, [](){},
-		(bForceSingleThread ? EParallelForFlags::ForceSingleThread : EParallelForFlags::None) | 
-		(bPumpRenderingThread ? EParallelForFlags::PumpRenderingThread : EParallelForFlags::None), TArrayView<TYPE_OF_NULLPTR>());
+		(bForceSingleThread ? EParallelForFlags::ForceSingleThread : EParallelForFlags::None), TArrayView<TYPE_OF_NULLPTR>());
+}
+
+UE_DEPRECATED(6.0, "The ParallelFor bPumpRenderingThread optional boolean argument is deprecated and does nothing. Please remove any remaining uses of this argument.")
+inline void ParallelFor(int32 Num, TFunctionRef<void(int32)> Body, bool bForceSingleThread, bool /*bPumpRenderingThread*/)
+{
+	ParallelFor(Num, Body, bForceSingleThread);
 }
 
 /**
@@ -553,11 +650,16 @@ inline void ParallelFor(const TCHAR* DebugName, int32 Num, int32 MinBatchSize, T
 	*	@param bForceSingleThread; Mostly used for testing, if true, run single threaded instead.
 	*	Notes: Please add stats around to calls to parallel for and within your lambda as appropriate. Do not clog the task graph with long running tasks or tasks that block.
 **/
-inline void ParallelForWithPreWork(int32 Num, TFunctionRef<void(int32)> Body, TFunctionRef<void()> CurrentThreadWorkToDoBeforeHelping, bool bForceSingleThread, bool bPumpRenderingThread = false)
+inline void ParallelForWithPreWork(int32 Num, TFunctionRef<void(int32)> Body, TFunctionRef<void()> CurrentThreadWorkToDoBeforeHelping, bool bForceSingleThread)
 {
 	ParallelForImpl::ParallelForInternal(TEXT("ParallelFor Task"), Num, 1, Body, CurrentThreadWorkToDoBeforeHelping,
-		(bForceSingleThread ? EParallelForFlags::ForceSingleThread : EParallelForFlags::None) |
-		(bPumpRenderingThread ? EParallelForFlags::PumpRenderingThread : EParallelForFlags::None), TArrayView<TYPE_OF_NULLPTR>());
+		(bForceSingleThread ? EParallelForFlags::ForceSingleThread : EParallelForFlags::None), TArrayView<TYPE_OF_NULLPTR>());
+}
+
+UE_DEPRECATED(6.0, "The ParallelForWithPreWork bPumpRenderingThread optional boolean argument is deprecated and does nothing. Please remove any remaining uses of this argument.")
+inline void ParallelForWithPreWork(int32 Num, TFunctionRef<void(int32)> Body, TFunctionRef<void()> CurrentThreadWorkToDoBeforeHelping, bool bForceSingleThread, bool /*bPumpRenderingThread*/)
+{
+	ParallelForWithPreWork(Num, Body, CurrentThreadWorkToDoBeforeHelping, bForceSingleThread);
 }
 
 /** 
