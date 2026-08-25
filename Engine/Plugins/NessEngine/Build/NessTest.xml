@@ -1,0 +1,118 @@
+<?xml version='1.0' ?>
+<BuildGraph xmlns="http://www.epicgames.com/BuildGraph" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.epicgames.com/BuildGraph ../../../Build/Graph/Schema.xsd" >
+
+	<!-- Ness test suite. For each requested project the editor is compiled once with the NessEngine plugin
+	     force enabled, and every enabled test family then runs against that editor.
+	     Run standalone:
+	     RunUAT.bat BuildGraph -Script=Engine/Plugins/NessEngine/Build/NessTest.xml -Target="Ness Tests"
+
+	     To add a test family: declare a With<Family> option, add a <Do If="$(With<Family>)"> block inside the
+	     per project agent that requires $(CompileNodeName), append its node names to $(ProjectNessNodes) and to
+	     a $(Ness<Family>Nodes) accumulator, then give the family its own <Aggregate> next to the ones below so
+	     it can be scheduled in isolation. -->
+
+	<!-- Shared options -->
+	<Option Name="CompileCategory" DefaultValue="Editors" Description="Category string for the compile labels"/>
+	<Option Name="RunCategory" DefaultValue="Test" Description="Category string for the run labels"/>
+	<Option Name="AdditionalEditorCompileArgs" DefaultValue="" Description="Additional compile arguments for the editor"/>
+	<Option Name="NessPlugins" DefaultValue="NessEngine" Description="Plugins to force enable at both build and run time"/>
+
+	<!-- Semicolon separated list of root relative .uproject paths. Append [EditorTarget] to an entry when the
+	     project's editor target is not named <ProjectName>Editor. -->
+	<Option Name="Projects" DefaultValue="Sandbox/vkFrameworkTestbed/VersePrototypes/VersePrototypes.uproject" Restrict=".+" Description="The projects to test"/>
+
+	<!-- Roundtrip family options -->
+	<Option Name="WithNessLinkerRoundtrip" Restrict="true|false" DefaultValue="true" Description="Run the NessLinkerRoundtrip commandlet, which saves through the linker into a sandbox then reloads and diffs"/>
+	<Option Name="WithNessMemoryRoundtrip" Restrict="true|false" DefaultValue="false" Description="Run the NessMemoryRoundtrip commandlet, which saves and loads in memory without touching disk"/>
+
+	<Option Name="NessAssets" DefaultValue="maps" Description="Asset set to test: maps, all, test, file:&lt;path&gt;, or a comma separated object path list"/>
+	<!-- Free form escape hatch, kept as a separate option so that submitting an empty override in the Horde UI
+	     cannot blank out NessAssets. -->
+	<Option Name="NessAssetsOverride" DefaultValue="" Description="When non empty, overrides NessAssets"/>
+	<Option Name="NessSkipAssets" DefaultValue="" Description="Comma separated package names to exclude"/>
+	<Option Name="NessAdditionalCommandletArgs" DefaultValue="" Description="Extra arguments appended to every Ness commandlet, for example -ups -strictsave -yaml"/>
+
+	<Property Name="NessAssetSet" Value="$(NessAssets)"/>
+	<Property Name="NessAssetSet" Value="$(NessAssetsOverride)" If="'$(NessAssetsOverride)' != ''"/>
+
+	<Error Message="No projects specified" If="'$(Projects)' == '' or '$(Projects)' == 'false'"/>
+	<Error Message="No asset set specified: set NessAssets or NessAssetsOverride" If="'$(NessAssetSet)' == ''"/>
+	<Error Message="No test family is enabled, so there is nothing to run" If="!$(WithNessLinkerRoundtrip) and !$(WithNessMemoryRoundtrip)"/>
+
+	<Property Name="EditorPlatform" Value="Win64"/>
+
+	<!-- NessEngine is not EnabledByDefault, so it has to be force enabled twice: UBT takes -EnablePlugin= with a
+	     '+' separated list to pull the module into the target, and FPluginManager takes -EnablePlugins= with a
+	     ',' separated list to load it at startup. Both spellings are required; neither implies the other. -->
+	<Property Name="NessBuildPluginArgs" Value="-EnablePlugin=$(NessPlugins)"/>
+	<Property Name="NessRunPluginArgs" Value="-EnablePlugins=$(NessPlugins)"/>
+
+	<!-- RunCommandlet already supplies -abslog -stdout -CrashForUAT -unattended -NoLogTimes. -->
+	<Property Name="NessCommandletArgs" Value="$(NessRunPluginArgs) -assets=$(NessAssetSet)"/>
+	<Property Name="NessCommandletArgs" Value="$(NessCommandletArgs) -skipassets=$(NessSkipAssets)" If="'$(NessSkipAssets)' != ''"/>
+	<Property Name="NessCommandletArgs" Value="$(NessCommandletArgs) $(NessAdditionalCommandletArgs)" If="'$(NessAdditionalCommandletArgs)' != ''"/>
+
+	<!-- Per family accumulators, so each family can be scheduled on its own, plus the suite wide list. -->
+	<Property Name="NessRoundtripNodes" Value=""/>
+	<Property Name="AllNessTestNodes" Value=""/>
+
+	<ForEach Name="ProjectSpec" Values="$(Projects)">
+
+		<!-- Peel off an explicit [EditorTarget] override, then derive the project name from the .uproject path. -->
+		<Property Name="ProjectFile" Value="$(ProjectSpec)"/>
+		<Property Name="EditorTarget" Value=""/>
+		<Regex Pattern="(.*)\[(.*)\]" Capture="ProjectFile;EditorTarget" Input="$(ProjectSpec)" Optional="true"/>
+
+		<Property Name="ProjectName" Value=""/>
+		<Regex Pattern="([^/]+)\.uproject$" Capture="ProjectName" Input="$(ProjectFile)"/>
+		<Property Name="EditorTarget" Value="$(ProjectName)Editor" If="'$(EditorTarget)' == ''"/>
+
+		<Agent Name="Ness Test $(ProjectName) $(EditorPlatform)" Type="$(EditorPlatform)">
+
+			<!-- Shared by every test family for this project. -->
+			<Property Name="CompileNodeName" Value="Compile $(EditorTarget) $(EditorPlatform)"/>
+			<Node Name="$(CompileNodeName)">
+				<Compile Target="ShaderCompileWorker" Platform="$(EditorPlatform)" Configuration="Development"/>
+				<Compile Target="$(EditorTarget)" Platform="$(EditorPlatform)" Project="$(RootDir)/$(ProjectFile)" Configuration="Development" Arguments="$(NessBuildPluginArgs) $(AdditionalEditorCompileArgs)"/>
+			</Node>
+			<Label Category="$(CompileCategory)" Name="Ness Compile $(ProjectName) $(EditorPlatform)" Requires="$(CompileNodeName)"/>
+
+			<Property Name="ProjectNessNodes" Value=""/>
+
+			<!-- Roundtrip family -->
+			<Property Name="ProjectRoundtripNodes" Value=""/>
+
+			<Do If="$(WithNessLinkerRoundtrip)">
+				<Property Name="LinkerNodeName" Value="Ness Linker Roundtrip $(ProjectName)"/>
+				<Node Name="$(LinkerNodeName)" Requires="$(CompileNodeName)">
+					<Commandlet Name="NessLinkerRoundtrip" Project="$(RootDir)/$(ProjectFile)" Arguments="$(NessCommandletArgs)"/>
+				</Node>
+				<Property Name="ProjectRoundtripNodes" Value="$(ProjectRoundtripNodes);$(LinkerNodeName)"/>
+			</Do>
+
+			<Do If="$(WithNessMemoryRoundtrip)">
+				<Property Name="MemoryNodeName" Value="Ness Memory Roundtrip $(ProjectName)"/>
+				<!-- Ordered after the linker node rather than parallel to it: both commandlets write markup into
+				     the same <Project>/Saved/Ness directory. -->
+				<Node Name="$(MemoryNodeName)" Requires="$(CompileNodeName)" After="$(ProjectRoundtripNodes)">
+					<Commandlet Name="NessMemoryRoundtrip" Project="$(RootDir)/$(ProjectFile)" Arguments="$(NessCommandletArgs)"/>
+				</Node>
+				<Property Name="ProjectRoundtripNodes" Value="$(ProjectRoundtripNodes);$(MemoryNodeName)"/>
+			</Do>
+
+			<Property Name="NessRoundtripNodes" Value="$(NessRoundtripNodes);$(ProjectRoundtripNodes)"/>
+			<Property Name="ProjectNessNodes" Value="$(ProjectNessNodes);$(ProjectRoundtripNodes)"/>
+
+			<Label Category="$(RunCategory)" Name="Ness Test $(ProjectName) $(EditorPlatform)" Requires="$(ProjectNessNodes)"/>
+			<Property Name="AllNessTestNodes" Value="$(AllNessTestNodes);$(ProjectNessNodes)"/>
+		</Agent>
+
+	</ForEach> <!-- Projects -->
+
+	<!-- Per family aggregate, so the roundtrip tests can be scheduled without the rest of the suite. -->
+	<Aggregate Name="Ness Roundtrip Tests" Requires="$(NessRoundtripNodes)"/>
+
+	<!-- Whole suite. -->
+	<Aggregate Name="Ness Tests" Requires="$(AllNessTestNodes)"/>
+
+</BuildGraph>
