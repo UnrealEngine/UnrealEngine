@@ -281,15 +281,24 @@ public:
          */
         void ResizeAllocation(int32_t PreviousNumElements, int32_t NumElements, size_t NumBytesPerElement)
         {
-            // Avoid calling FMemory::Realloc( nullptr, 0 ) as ANSI C mandates returning a valid pointer which is not what we want.
-            if (_Data || NumElements)
+            // This class assumes that zero elements results in a null _Data pointer.
+            // The C standard lets realloc(Ptr, 0) return a unique non-null pointer
+            // instead of null, so we have to handle this case specially.
+            if (NumElements == 0)
             {
-                //ULANG_ASSERTF(((uint64_t)NumElements*(uint64_t)ElementTypeInfo.GetSize() < (uint64_t)INT_MAX));
-                size_t NumBytes = NumElements * NumBytesPerElement;
-                _Data = _Data
-                    ? (SScriptContainerElement*)GetMutableRawAllocator().Reallocate( _Data, NumBytes )
-                    : (SScriptContainerElement*)GetMutableRawAllocator().Allocate( NumBytes );
+                if (_Data)
+                {
+                    GetMutableRawAllocator().Deallocate(_Data);
+                    _Data = nullptr;
+                }
+                return;
             }
+
+            //ULANG_ASSERTF(((uint64_t)NumElements*(uint64_t)ElementTypeInfo.GetSize() < (uint64_t)INT_MAX));
+            size_t NumBytes = NumElements * NumBytesPerElement;
+            _Data = _Data
+                ? (SScriptContainerElement*)GetMutableRawAllocator().Reallocate( _Data, NumBytes )
+                : (SScriptContainerElement*)GetMutableRawAllocator().Allocate( NumBytes );
         }
 
         /**
