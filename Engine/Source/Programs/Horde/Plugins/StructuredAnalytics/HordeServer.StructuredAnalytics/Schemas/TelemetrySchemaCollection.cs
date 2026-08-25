@@ -238,6 +238,14 @@ namespace HordeServer.Analytics.Schemas
 				clrTypeName,
 				isNestedSchema);
 
+			// Check for pending updates for the event before creating a new pending document.
+			PendingSchemaUpdateDocument? existing = await _pendingUpdates.Find(x => x.EventName == normalizedEventName).FirstOrDefaultAsync(cancellationToken);
+			if (existing != null)
+			{
+				document.Id = existing.Id;
+				_logger.LogWarning("Pending update needs evaluation: {EventName} was superseded by a new detection before being approved or rejected", normalizedEventName);
+			}
+
 			// Use ReplaceOne with upsert to supersede any existing pending update
 			ReplaceOptions options = new ReplaceOptions { IsUpsert = true };
 
