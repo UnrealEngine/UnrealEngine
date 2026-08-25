@@ -71,19 +71,19 @@ namespace UE::UAF
 		FNamedSetSchema() = delete;
 
 		// Returns the schema that owns this named set
-		[[nodiscard]] UE_API TNonNullPtr<const UUAFAttributeSchema> GetAttributeSchema() const;
+		[[nodiscard]] TNonNullPtr<const UUAFAttributeSchema> GetAttributeSchema() const;
 
 		// Returns the name of this set, O(1)
-		[[nodiscard]] UE_API FName GetName() const;
+		[[nodiscard]] FName GetName() const;
 
 		// Returns the LOD of this set, O(1)
-		[[nodiscard]] UE_API int32 GetLOD() const;
+		[[nodiscard]] int32 GetLOD() const;
 
 		// Returns the number of typed sets within this set, O(1)
 		[[nodiscard]] UE_API int32 NumTypedSets() const;
 
 		// Returns the number of distinct LODs in this set, O(1)
-		[[nodiscard]] UE_API int32 NumLODs() const;
+		[[nodiscard]] int32 NumLODs() const;
 
 		// Returns whether or not this set has any typed sets, O(1)
 		// A named set holds one typed set per attribute type in the schema
@@ -100,7 +100,7 @@ namespace UE::UAF
 
 		// Returns this named set at the specified LOD, O(1)
 		// Returns null if the LOD specified is invalid
-		[[nodiscard]] UE_API const FNamedSetSchema* AtLOD(int32 LOD) const;
+		[[nodiscard]] const FNamedSetSchema* AtLOD(int32 LOD) const;
 
 		// Returns an iterator over all typed sets contained within
 		[[nodiscard]] UE_FORCEINLINE_HINT FTypedSetIterator CreateTypedSetIterator() const { return FTypedSetIterator(*this); }
@@ -146,10 +146,42 @@ namespace UE::UAF
 	//////////////////////////////////////////////////////////////////////////
 	// Implementation
 
+	inline TNonNullPtr<const UUAFAttributeSchema> FNamedSetSchema::GetAttributeSchema() const
+	{
+		return Owner;
+	}
+
+	inline FName FNamedSetSchema::GetName() const
+	{
+		return Name;
+	}
+
+	inline int32 FNamedSetSchema::GetLOD() const
+	{
+		return LOD;
+	}
+
+	inline int32 FNamedSetSchema::NumLODs() const
+	{
+		return SetNumLODs;
+	}
+
 	template <class AttributeType>
 	inline const FTypedSetSchema* FNamedSetSchema::FindTypedSet() const
 	{
 		return FindTypedSet(AttributeType::StaticStruct());
+	}
+
+	inline const FNamedSetSchema* FNamedSetSchema::AtLOD(int32 InLOD) const
+	{
+		if (InLOD < 0 || InLOD >= SetNumLODs)
+		{
+			// Invalid LOD requested
+			return nullptr;
+		}
+
+		const FNamedSetSchema* FirstLOD = this - LOD;
+		return FirstLOD + InLOD;
 	}
 }
 
