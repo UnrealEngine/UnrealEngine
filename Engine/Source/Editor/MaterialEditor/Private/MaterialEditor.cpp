@@ -3205,7 +3205,20 @@ void FMaterialEditor::UpdateMaterialInfoLog()
 
 			if(FailingExpression.Num() && ensure(FailingExpression.Num() == CompileErrors.Num()) && FailingExpression[ErrorIndex])
 			{
-				Line->SetMessageLink(FUObjectToken::Create(FailingExpression[ErrorIndex]));
+				const FOnMessageTokenActivated OnTokenActivated = FOnMessageTokenActivated::CreateLambda(
+					[](const TSharedRef<IMessageToken>& Token)
+					{
+						const TSharedRef<FUObjectToken> UObjectToken = StaticCastSharedRef<FUObjectToken>(Token);
+						if (const UObject* Object = UObjectToken->GetObject().Get())
+						{
+							FMaterialEditorUtilities::BringFocusAttentionOnObject(Object);
+						}
+					});
+
+				// Whole row double click
+				TSharedRef<FUObjectToken> Expresionlink = FUObjectToken::Create(FailingExpression[ErrorIndex]);
+				Expresionlink->OnMessageTokenActivated(OnTokenActivated);
+				Line->SetMessageLink(Expresionlink);
 
 				const FString& CompilerError = CompileErrors[ErrorIndex];
 				int32 NodeNameEndPos = INDEX_NONE;
@@ -3219,7 +3232,10 @@ void FMaterialEditor::UpdateMaterialInfoLog()
 					const FString NodeName = CompilerError.Left(NodeNameEndPos + 1);
 					const FString ErrorBody = CompilerError.RightChop(NodeNameEndPos + 2);
 
-					Line->AddToken(FUObjectToken::Create(FailingExpression[ErrorIndex], FText::FromString(NodeName)));
+					// Failing node name hyperlink
+					TSharedRef<FUObjectToken> FailingExpresionHyperlink = FUObjectToken::Create(FailingExpression[ErrorIndex], FText::FromString(NodeName));
+					FailingExpresionHyperlink->OnMessageTokenActivated(OnTokenActivated);
+					Line->AddToken(FailingExpresionHyperlink);
 					Line->AddToken(FTextToken::Create(FText::FromString(ErrorBody)));
 				}
 			}
