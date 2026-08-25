@@ -29,6 +29,7 @@
 
 #include "UObject/EditorObjectVersion.h"
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 
 //DEFINE_STAT(STAT_TextFormat);
@@ -890,6 +891,37 @@ FString FText::GetInvariantTimeZone()
 	return TEXT("Etc/Unknown");
 }
 
+namespace
+{
+	// FText history (de)serialization is mutually recursive: FTextHistory_NamedFormat and its
+	// OrderedFormat/ArgumentFormat/Transform siblings re-enter FText::SerializeText once per nesting
+	// level (their nested format text and every text-typed argument), with no depth bound of their own.
+	// The byte-size limits elsewhere do not constrain nesting depth, so bound it here. The ceiling is set
+	// far above any legitimate authored nesting depth.
+	//
+	// Read-only (configured before startup) rather than runtime-writable: the ceiling tracks authored
+	// content, which is fixed at cook time, so there is no live-tuning need. The guard runs for every
+	// archive read in every process, so a writable knob would only add risk on an always-on path.
+	constexpr int32 GDefaultMaxTextSerializationRecursionDepth = 128;
+	int32 GMaxTextSerializationRecursionDepth = GDefaultMaxTextSerializationRecursionDepth;
+	FAutoConsoleVariableRef CVarMaxTextSerializationRecursionDepth(
+		TEXT("Localization.MaxSerializationRecursionDepth"),
+		GMaxTextSerializationRecursionDepth,
+		TEXT("Maximum nesting depth accepted when reading an FText history from an archive. A read that "
+			"nests deeper than this is abandoned as a load error. Set well above any authored nesting. "
+			"Read-only; configure in an ini file read before startup."),
+		ECVF_ReadOnly);
+	thread_local int32 GTextSerializationRecursionDepth = 0;
+
+	struct FTextSerializationRecursionScope
+	{
+		FTextSerializationRecursionScope()	{ ++GTextSerializationRecursionDepth; }
+		~FTextSerializationRecursionScope()	{ --GTextSerializationRecursionDepth; }
+
+		int32 GetDepth() const { return GTextSerializationRecursionDepth; }
+	};
+}
+
 void FText::SerializeText(FArchive& Ar, FText& Value)
 {
 	SerializeText(FStructuredArchiveFromArchive(Ar).GetSlot(), Value);
@@ -899,6 +931,20 @@ void FText::SerializeText(FStructuredArchive::FSlot Slot, FText& Value)
 {
 	FArchive& UnderlyingArchive = Slot.GetUnderlyingArchive();
 	FStructuredArchive::FRecord Record = Slot.EnterRecord();
+
+	// Bound the mutual recursion through the FText history types at this single shared choke point
+	// (both SerializeText overloads and every FTextHistory_*::Serialize funnel through here). The
+	// scope is entered after EnterRecord so the slot is never left dangling; past the ceiling the
+	// archive is flagged and the read abandoned, leaving Value empty instead of recursing further.
+	// A non-positive configured ceiling falls back to the compiled default: the guard fires at depth 1,
+	// so a zero or negative value would otherwise reject the first (non-nested) read and fail all loads.
+	FTextSerializationRecursionScope RecursionScope;
+	const int32 MaxRecursionDepth = (GMaxTextSerializationRecursionDepth > 0) ? GMaxTextSerializationRecursionDepth : GDefaultMaxTextSerializationRecursionDepth;
+	if (RecursionScope.GetDepth() > MaxRecursionDepth)
+	{
+		UnderlyingArchive.SetError();
+		return;
+	}
 
 	UnderlyingArchive.UsingCustomVersion(FEditorObjectVersion::GUID);
 
