@@ -611,7 +611,7 @@ void FVerseMarketplace::operator()(const uLang::CSemanticProgram& Program, uLang
 	using namespace uLang;
 	using namespace Verse;
 
-	const CClass* EntitlementDefinition = Program.FindDefinitionByVersePath<CClass>("/Fortnite.com/Marketplace/entitlement");
+	const CClass* EntitlementDefinition = Program.FindDefinitionByVersePath<CClass>("/UnrealEngine.com/Marketplace/entitlement");
 	if (!EntitlementDefinition)
 	{
 		return;
