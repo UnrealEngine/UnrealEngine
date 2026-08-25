@@ -237,6 +237,10 @@
 			"keepDays": 14
 		},
 		{
+			"type": "installed-build",
+			"keepDays": 14
+		},
+		{
 			"type": "ugs-pcb",
 			"keepCount": 5
 		}
