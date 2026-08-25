@@ -533,6 +533,11 @@ void UMaterialInstanceDynamic::CopyInterpParameters(UMaterialInstance* Source)
 		{
 			SetFontParameterValue(it.ParameterInfo.Name, it.FontValue, it.FontPage);
 		}
+
+		for (auto& it : Source->TextureCollectionParameterValues)
+		{
+			SetTextureCollectionParameterValue(it.ParameterInfo.Name, it.ParameterValue);
+		}
 	}
 }
 
@@ -548,6 +553,7 @@ void UMaterialInstanceDynamic::CopyParameterOverrides(UMaterialInstance* Materia
 		ScalarParameterValues = MaterialInstance->ScalarParameterValues;
 		TextureParameterValues = MaterialInstance->TextureParameterValues;
 		FontParameterValues = MaterialInstance->FontParameterValues;
+		TextureCollectionParameterValues = MaterialInstance->TextureCollectionParameterValues;
 	}
 
 #if WITH_EDITOR
