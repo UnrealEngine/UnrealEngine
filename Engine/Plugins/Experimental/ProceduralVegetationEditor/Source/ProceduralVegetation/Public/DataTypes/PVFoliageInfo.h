@@ -54,6 +54,9 @@ struct FPVFoliageInfo
 {
 	GENERATED_BODY()
 
+	UPROPERTY(EditAnywhere, Category = "Info", meta=(Tooltip="Name for this entry, also used as the label of its input pin on the node.\n\nFilled in automatically, and can be renamed to something more descriptive."))
+	FName Name;
+
 	UPROPERTY(EditAnywhere, Category = "Info", meta=(Tooltip="When enabled, this entry acts as a placement mask only — no mesh is spawned. Use to reserve slots driven by distribution conditions."))
 	bool bUseAsMask = false;
 	
