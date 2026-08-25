@@ -514,6 +514,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 					AppendRigVmStructInfoMethods(builder, scriptStruct);
 
+					builder.Append("\ttypedef ").Append(scriptStruct.SourceName).Append(" ThisClass; \\\r\n");
 					if (scriptStruct.SuperScriptStruct != null)
 					{
 						builder.Append("\ttypedef ").Append(scriptStruct.SuperScriptStruct.SourceName).Append(" Super; \\\r\n");
