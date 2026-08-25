@@ -816,6 +816,15 @@ public:
 	void Define() override;
 };
 
+// Pins the batched content-discovery contracts at the pure computation layer: one query per wave, one partition per companion.
+UCLASS()
+class USelfTest_DiscoveryBatch_Spec : public UModularSpec
+{
+	GENERATED_BODY()
+public:
+	void Define() override;
+};
+
 // Inherits the default GetSupportedContexts (UE::MTF::All), so it is runnable in any process.
 UCLASS()
 class USelfTest_AllContextSuite : public UModularTestSuite

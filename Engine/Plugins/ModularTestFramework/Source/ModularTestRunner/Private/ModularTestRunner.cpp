@@ -162,6 +162,15 @@ void FModularTestRunner::RunDeferredDiscovery(const TMultiMap<FString, FString>&
 	TArray<UClass*> AllTestClasses;
 	GetDerivedClasses(UModularTest::StaticClass(), AllTestClasses, true);
 
+	TArray<FString> UniqueCompanionNames;
+	for (const TPair<FString, FString>& Pair : PluginToTestCompanion)
+	{
+		UniqueCompanionNames.AddUnique(Pair.Value);
+	}
+
+	FModularTestContentDiscoveryBatch ContentBatch;
+	FModularTestDiscovery::BuildContentDiscoveryBatch(UniqueCompanionNames, ContentBatch);
+
 	TArray<IModularTestDiscoveryProvider*> Providers = GetDiscoveryProviders();
 
 	for (const TPair<FString, FString>& Pair : PluginToTestCompanion)
@@ -170,7 +179,7 @@ void FModularTestRunner::RunDeferredDiscovery(const TMultiMap<FString, FString>&
 		const FString& TestCompanionName = Pair.Value;
 
 		FModularTestDiscovery::DiscoverCppTests(TestCompanionName, PluginUnderTest, AllTestClasses);
-		FModularTestDiscovery::DiscoverBlueprintTests(TestCompanionName, PluginUnderTest);
+		FModularTestDiscovery::DiscoverBlueprintTests(TestCompanionName, PluginUnderTest, ContentBatch);
 		FModularTestDiscovery::DiscoverPythonTests(TestCompanionName, PluginUnderTest);
 
 		for (IModularTestDiscoveryProvider* Provider : Providers)

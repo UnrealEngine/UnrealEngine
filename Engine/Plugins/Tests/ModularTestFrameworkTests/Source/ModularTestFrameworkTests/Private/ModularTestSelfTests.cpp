@@ -4347,3 +4347,124 @@ void UMTFInitReadiness_DisconnectResetRecycle::RunTest_Implementation(UModularTe
 	TEST_ASSERT_TRUE(TEXT("a completed reset dispatches the deferred Configure"), WireSendLogContains(Pool, TEXT("Configure"), ClientAddr));
 #endif
 }
+
+void USelfTest_DiscoveryBatch_Spec::Define()
+{
+#if WITH_MODULAR_TEST_RUNNER
+	Describe(TEXT("Content path partitioning"), [this]()
+	{
+		auto MakeDerivedPaths = []()
+		{
+			TSet<FTopLevelAssetPath> DerivedPaths;
+			DerivedPaths.Add(FTopLevelAssetPath(TEXT("/CompanionA/Tests/BP_One.BP_One_C")));
+			DerivedPaths.Add(FTopLevelAssetPath(TEXT("/CompanionA/Deep/Nested/BP_Two.BP_Two_C")));
+			DerivedPaths.Add(FTopLevelAssetPath(TEXT("/CompanionB/BP_Three.BP_Three_C")));
+			DerivedPaths.Add(FTopLevelAssetPath(TEXT("/CompanionB.BP_Root_C")));
+			DerivedPaths.Add(FTopLevelAssetPath(TEXT("/Script/SomeTestModule.USomeNativeTest")));
+			DerivedPaths.Add(FTopLevelAssetPath(TEXT("/CompanionAExtra/BP_Decoy.BP_Decoy_C")));
+
+			return DerivedPaths;
+		};
+
+		It(TEXT("gives each companion only the classes under its own content root"), [this, MakeDerivedPaths]()
+		{
+			const TSet<FTopLevelAssetPath> DerivedPaths = MakeDerivedPaths();
+
+			TArray<FTopLevelAssetPath> MatchesA;
+			FModularTestDiscovery::FilterClassPathsForContentPath(DerivedPaths, TEXTVIEW("/CompanionA"), MatchesA);
+
+			TArray<FTopLevelAssetPath> MatchesB;
+			FModularTestDiscovery::FilterClassPathsForContentPath(DerivedPaths, TEXTVIEW("/CompanionB"), MatchesB);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("CompanionA keeps both of its classes"), MatchesA.Num(), 2);
+			TEST_ASSERT_TRUE(TEXT("CompanionA nested class matched"), MatchesA.Contains(FTopLevelAssetPath(TEXT("/CompanionA/Deep/Nested/BP_Two.BP_Two_C"))));
+			TEST_ASSERT_EQUAL_INT(TEXT("CompanionB keeps its subpath class and its root-package class"), MatchesB.Num(), 2);
+			TEST_ASSERT_TRUE(TEXT("CompanionB root-package class matched"), MatchesB.Contains(FTopLevelAssetPath(TEXT("/CompanionB.BP_Root_C"))));
+		});
+
+		It(TEXT("skips script packages"), [this, MakeDerivedPaths]()
+		{
+			const TSet<FTopLevelAssetPath> DerivedPaths = MakeDerivedPaths();
+
+			TArray<FTopLevelAssetPath> Matches;
+			FModularTestDiscovery::FilterClassPathsForContentPath(DerivedPaths, TEXTVIEW("/Script"), Matches);
+
+			TEST_ASSERT_TRUE(TEXT("No native class leaked through the content filter"), Matches.IsEmpty());
+		});
+
+		It(TEXT("rejects a longer companion name that shares a prefix"), [this, MakeDerivedPaths]()
+		{
+			const TSet<FTopLevelAssetPath> DerivedPaths = MakeDerivedPaths();
+
+			TArray<FTopLevelAssetPath> Matches;
+			FModularTestDiscovery::FilterClassPathsForContentPath(DerivedPaths, TEXTVIEW("/CompanionA"), Matches);
+
+			TEST_ASSERT_FALSE(TEXT("CompanionAExtra decoy excluded from CompanionA"), Matches.Contains(FTopLevelAssetPath(TEXT("/CompanionAExtra/BP_Decoy.BP_Decoy_C"))));
+		});
+	});
+
+	Describe(TEXT("Derived class query reuse"), [this]()
+	{
+		It(TEXT("queries once for a whole wave of companions at an unchanged class version"), [this]()
+		{
+			FModularTestContentDiscoveryBatch Batch;
+			int32 InvocationCount = 0;
+
+			auto CountingQuery = [&InvocationCount](TSet<FTopLevelAssetPath>& OutPaths)
+			{
+				++InvocationCount;
+				OutPaths.Add(FTopLevelAssetPath(TEXT("/CompanionA/BP_One.BP_One_C")));
+			};
+
+			FModularTestDiscovery::RefreshDerivedClassQueryIfStale(Batch, 7, CountingQuery);
+			FModularTestDiscovery::RefreshDerivedClassQueryIfStale(Batch, 7, CountingQuery);
+			FModularTestDiscovery::RefreshDerivedClassQueryIfStale(Batch, 7, CountingQuery);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Three companions cost one query"), InvocationCount, 1);
+			TEST_ASSERT_EQUAL_INT(TEXT("Batch holds the queried class"), Batch.DerivedClassPaths.Num(), 1);
+		});
+
+		It(TEXT("re-queries when a class registration bumps the version mid-wave"), [this]()
+		{
+			FModularTestContentDiscoveryBatch Batch;
+			int32 InvocationCount = 0;
+
+			auto FirstQuery = [&InvocationCount](TSet<FTopLevelAssetPath>& OutPaths)
+			{
+				++InvocationCount;
+				OutPaths.Add(FTopLevelAssetPath(TEXT("/CompanionA/BP_Before.BP_Before_C")));
+			};
+
+			auto SecondQuery = [&InvocationCount](TSet<FTopLevelAssetPath>& OutPaths)
+			{
+				++InvocationCount;
+				OutPaths.Add(FTopLevelAssetPath(TEXT("/CompanionA/BP_After.BP_After_C")));
+			};
+
+			FModularTestDiscovery::RefreshDerivedClassQueryIfStale(Batch, 7, FirstQuery);
+			FModularTestDiscovery::RefreshDerivedClassQueryIfStale(Batch, 8, SecondQuery);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Version bump forced a second query"), InvocationCount, 2);
+			TEST_ASSERT_EQUAL_INT(TEXT("Re-query replaced the previous result"), Batch.DerivedClassPaths.Num(), 1);
+			TEST_ASSERT_TRUE(TEXT("Newly registered class visible"), Batch.DerivedClassPaths.Contains(FTopLevelAssetPath(TEXT("/CompanionA/BP_After.BP_After_C"))));
+		});
+
+		It(TEXT("treats a zero class version as a real version once queried"), [this]()
+		{
+			FModularTestContentDiscoveryBatch Batch;
+			int32 InvocationCount = 0;
+
+			auto CountingQuery = [&InvocationCount](TSet<FTopLevelAssetPath>& OutPaths)
+			{
+				++InvocationCount;
+				OutPaths.Add(FTopLevelAssetPath(TEXT("/CompanionA/BP_One.BP_One_C")));
+			};
+
+			FModularTestDiscovery::RefreshDerivedClassQueryIfStale(Batch, 0, CountingQuery);
+			FModularTestDiscovery::RefreshDerivedClassQueryIfStale(Batch, 0, CountingQuery);
+
+			TEST_ASSERT_EQUAL_INT(TEXT("Second call at version zero reused the batch"), InvocationCount, 1);
+		});
+	});
+#endif // WITH_MODULAR_TEST_RUNNER
+}

@@ -19,6 +19,7 @@
 #include "Misc/FileHelper.h"
 #include "Serialization/JsonSerializer.h"
 #include "UObject/Package.h"
+#include "UObject/UObjectHash.h"
 #if WITH_EDITOR
 #include "IPythonScriptPlugin.h"
 #include "IPythonAdditionalPaths.h"
@@ -54,6 +55,22 @@ bool IsValidTestClass(UClass* Class)
 	}
 #endif
 	return true;
+}
+
+static FString MakeCompanionContentPath(const FString& TestCompanionPluginName)
+{
+	return FString::Printf(TEXT("/%s"), *TestCompanionPluginName);
+}
+
+// The asset registry sees BP-generated classes the UObject hash does not, in both cooked and uncooked builds.
+static void QueryModularTestDerivedClasses(TSet<FTopLevelAssetPath>& OutDerivedClassNames)
+{
+	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+
+	AssetRegistry.GetDerivedClassNames(
+		{ UModularTest::StaticClass()->GetClassPathName() },
+		TSet<FTopLevelAssetPath>(),
+		OutDerivedClassNames);
 }
 
 #if WITH_EDITOR
@@ -307,29 +324,23 @@ void FModularTestDiscovery::DiscoverCppTests(const FString& TestCompanionPluginN
 	}
 }
 
-void FModularTestDiscovery::DiscoverBlueprintTests(const FString& TestCompanionPluginName, const FString& PluginUnderTestName)
+void FModularTestDiscovery::RefreshDerivedClassQueryIfStale(FModularTestContentDiscoveryBatch& InOutBatch, uint64 CurrentClassesVersion, TFunctionRef<void(TSet<FTopLevelAssetPath>&)> QueryDerivedClasses)
 {
-	TSharedPtr<IPlugin> CompanionPlugin = IPluginManager::Get().FindPlugin(TestCompanionPluginName);
-	if (!CompanionPlugin.IsValid() || !CompanionPlugin->CanContainContent())
+	if (InOutBatch.bHasQueriedDerivedClasses && InOutBatch.ClassesVersionAtQuery == CurrentClassesVersion)
 	{
 		return;
 	}
 
-	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+	InOutBatch.DerivedClassPaths.Reset();
+	QueryDerivedClasses(InOutBatch.DerivedClassPaths);
 
-	const FString ContentPath = FString::Printf(TEXT("/%s"), *TestCompanionPluginName);
+	InOutBatch.ClassesVersionAtQuery = CurrentClassesVersion;
+	InOutBatch.bHasQueriedDerivedClasses = true;
+}
 
-	AssetRegistry.ScanPathsSynchronous({ ContentPath });
-
-	// Get all class names derived from UModularTest (includes BP-generated classes).
-	// Works for both cooked and uncooked builds.
-	TSet<FTopLevelAssetPath> DerivedClassNames;
-	AssetRegistry.GetDerivedClassNames(
-		{ UModularTest::StaticClass()->GetClassPathName() },
-		TSet<FTopLevelAssetPath>(),
-		DerivedClassNames);
-
-	for (const FTopLevelAssetPath& ClassPath : DerivedClassNames)
+void FModularTestDiscovery::FilterClassPathsForContentPath(const TSet<FTopLevelAssetPath>& AllDerived, FStringView ContentPath, TArray<FTopLevelAssetPath>& OutMatches)
+{
+	for (const FTopLevelAssetPath& ClassPath : AllDerived)
 	{
 		FNameBuilder PackageNameBuilder;
 		ClassPath.GetPackageName().ToString(PackageNameBuilder);
@@ -344,6 +355,69 @@ void FModularTestDiscovery::DiscoverBlueprintTests(const FString& TestCompanionP
 			continue;
 		}
 
+		// StartsWith alone lets /GameTests match a /Game companion; a mount root ends at a separator or at the end of the name.
+		if (PackageName.Len() > ContentPath.Len() && PackageName[ContentPath.Len()] != TEXT('/'))
+		{
+			continue;
+		}
+
+		OutMatches.Add(ClassPath);
+	}
+}
+
+void FModularTestDiscovery::BuildContentDiscoveryBatch(const TArray<FString>& TestCompanionPluginNames, FModularTestContentDiscoveryBatch& OutBatch)
+{
+	TArray<FString> PathsToScan;
+	PathsToScan.Reserve(TestCompanionPluginNames.Num());
+
+	for (const FString& TestCompanionPluginName : TestCompanionPluginNames)
+	{
+		TSharedPtr<IPlugin> CompanionPlugin = IPluginManager::Get().FindPlugin(TestCompanionPluginName);
+		if (!CompanionPlugin.IsValid() || !CompanionPlugin->CanContainContent())
+		{
+			continue;
+		}
+
+		const FString ContentPath = ModularTestDiscovery::Private::MakeCompanionContentPath(TestCompanionPluginName);
+		if (OutBatch.ScannedContentPaths.Contains(ContentPath))
+		{
+			continue;
+		}
+
+		OutBatch.ScannedContentPaths.Add(ContentPath);
+		PathsToScan.Add(ContentPath);
+	}
+
+	if (PathsToScan.IsEmpty())
+	{
+		return;
+	}
+
+	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+	AssetRegistry.ScanPathsSynchronous(PathsToScan);
+
+	RefreshDerivedClassQueryIfStale(OutBatch, GetRegisteredClassesVersionNumber(), ModularTestDiscovery::Private::QueryModularTestDerivedClasses);
+}
+
+void FModularTestDiscovery::DiscoverBlueprintTests(const FString& TestCompanionPluginName, const FString& PluginUnderTestName, FModularTestContentDiscoveryBatch& InOutBatch)
+{
+	TSharedPtr<IPlugin> CompanionPlugin = IPluginManager::Get().FindPlugin(TestCompanionPluginName);
+	if (!CompanionPlugin.IsValid() || !CompanionPlugin->CanContainContent())
+	{
+		return;
+	}
+
+	const FString ContentPath = ModularTestDiscovery::Private::MakeCompanionContentPath(TestCompanionPluginName);
+
+	ensureMsgf(InOutBatch.ScannedContentPaths.Contains(ContentPath), TEXT("Batch must have scanned '%s' before discovery; an unscanned companion silently discovers zero tests."), *ContentPath);
+
+	RefreshDerivedClassQueryIfStale(InOutBatch, GetRegisteredClassesVersionNumber(), ModularTestDiscovery::Private::QueryModularTestDerivedClasses);
+
+	TArray<FTopLevelAssetPath> MatchingClassPaths;
+	FilterClassPathsForContentPath(InOutBatch.DerivedClassPaths, ContentPath, MatchingClassPaths);
+
+	for (const FTopLevelAssetPath& ClassPath : MatchingClassPaths)
+	{
 		UClass* TestClass = FindObject<UClass>(ClassPath);
 		if (!TestClass)
 		{
