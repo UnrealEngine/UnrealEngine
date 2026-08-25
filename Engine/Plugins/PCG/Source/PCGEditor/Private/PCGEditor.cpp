@@ -90,6 +90,7 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/ITransaction.h"
 #include "Misc/MessageDialog.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "Overlay/SDraggableBoxOverlay.h"
 #include "Preferences/UnrealEdOptions.h"
@@ -2104,13 +2105,29 @@ void FPCGEditor::OnCollapseNodesInSubgraph(bool bCollapseToEmbeddedSubgraph)
 	{
 		FScopedTransaction Transaction(LOCTEXT("PCGCollapseInSubgraphMessage", "[PCG] Collapse into Subgraph"));
 
+		UPCGGraph* RootGraph = nullptr;
+
 		if (bCollapseToEmbeddedSubgraph)
 		{
-			UPCGGraph* RootGraph = PCGGraph;
+			RootGraph = PCGGraph;
 			if (PCGGraph->IsEmbeddedSubgraph())
 			{
 				RootGraph = PCGGraph->GetEmbeddedParentGraph();
 			}
+
+			RootGraph->DisableNotificationsForEditor();
+		}
+
+		ON_SCOPE_EXIT
+		{
+			if (RootGraph)
+			{
+				RootGraph->EnableNotificationsForEditor();
+			}
+		};
+
+		if (bCollapseToEmbeddedSubgraph)
+		{
 			NewPCGGraph = RootGraph->AddNewEmbeddedSubgraph();
 		}
 
