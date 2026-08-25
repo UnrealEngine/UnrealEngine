@@ -52,7 +52,9 @@ FMassArchetypeSharedFragmentValues FMassArchetypeSharedFragmentValues::CreateCom
 	}
 
 	// remove everything that's in ConstSharedFragments or SharedFragments that's not in NewSharedElementComposition
-	auto RemovePredicate = [&NewSharedElementComposition](const FConstSharedStruct& SharedStruct)
+	// generic over the wrapper type: a const FConstSharedStruct& parameter would make every FSharedStruct
+	// visited convert to a temporary, costing a refcount increment and decrement per element
+	auto RemovePredicate = [&NewSharedElementComposition](const auto& SharedStruct)
 		{
 			return SharedStruct.GetScriptStruct() == nullptr
 				|| NewSharedElementComposition.Contains(SharedStruct.GetScriptStruct()) == false;
@@ -279,8 +281,9 @@ int32 FMassArchetypeSharedFragmentValues::Remove(const FMassElementBitSet& Eleme
 
 	if (RemovedCount)
 	{
-		ConstSharedFragments.RemoveAllSwap([](const FConstSharedStruct& SharedStruct) { return !SharedStruct.IsValid(); });
-		SharedFragments.RemoveAllSwap([](const FConstSharedStruct& SharedStruct) { return !SharedStruct.IsValid(); });
+		auto RemoveInvalidPredicate = [](const auto& SharedStruct) { return !SharedStruct.IsValid(); };
+		ConstSharedFragments.RemoveAllSwap(RemoveInvalidPredicate);
+		SharedFragments.RemoveAllSwap(RemoveInvalidPredicate);
 
 		StoredElementsBitSet -= CommonFragments;
 		DirtyHashCache();
