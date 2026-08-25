@@ -282,11 +282,6 @@ bool NormalizePackageNames( TArray<FString> PackageNames, TArray<FString>& Packa
 	return true;
 }
 
-bool SavePackageHelper(UPackage* Package, FString Filename, EObjectFlags KeepObjectFlags, FOutputDevice* ErrorDevice, FLinkerNull* LinkerToConformAgainst, ESaveFlags SaveFlags)
-{
-	return SavePackageHelper(Package, Filename, KeepObjectFlags, ErrorDevice, SaveFlags);
-}
-
 bool SavePackageHelper(UPackage* Package, FString Filename, EObjectFlags KeepObjectFlags, FOutputDevice* ErrorDevice, ESaveFlags SaveFlags)
 {
 	FSavePackageArgs SaveArgs;

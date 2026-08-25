@@ -73,9 +73,6 @@ bool UNREALED_API NormalizePackageNames( TArray<FString> PackageNames, TArray<FS
  */
 bool UNREALED_API SavePackageHelper(UPackage* Package, FString Filename,  EObjectFlags KeepObjectFlags = RF_Standalone,
 	FOutputDevice* ErrorDevice=GWarn, ESaveFlags SaveFlags = SAVE_None);
-UE_DEPRECATED(5.0, "LinkerToConformAgainst is no longer implemented; call function overload that does not take LinkerToConformAgainst.")
-bool UNREALED_API SavePackageHelper(UPackage* Package, FString Filename, EObjectFlags KeepObjectFlags,
-	FOutputDevice* ErrorDevice, FLinkerNull* LinkerToConformAgainst, ESaveFlags SaveFlags = SAVE_None);
 
 
 /**

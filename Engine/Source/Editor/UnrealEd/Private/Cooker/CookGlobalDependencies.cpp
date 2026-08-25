@@ -44,13 +44,6 @@ namespace UE::Cook
 		}
 
 		{
-			bool bValue = false;
-			GConfig->GetBool(TEXT("Core.System"), TEXT("CanSkipEditorReferencedPackagesWhenCooking"), bValue, GEngineIni);
-			Hasher.Update(&bValue, sizeof(bValue));
-			UE_LOGF(LogCook, Display, "\t[Engine]:Core.System.CanSkipEditorReferencedPackagesWhenCooking = %ls", bValue ? TEXT("True") : TEXT("False"));
-		}
-
-		{
 			bool bCanUseUnversionedPropertySerialization = CanUseUnversionedPropertySerialization(Platform);
 			Hasher.Update(&bCanUseUnversionedPropertySerialization, sizeof(bCanUseUnversionedPropertySerialization));
 			UE_LOGF(LogCook, Display, "\tCanUseUnversionedPropertySerialization = %ls", bCanUseUnversionedPropertySerialization ? TEXT("True") : TEXT("False"));

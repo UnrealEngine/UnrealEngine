@@ -22,7 +22,6 @@
 #include "Misc/WorldCompositionUtility.h"
 #include "Serialization/CustomVersion.h"
 #include "Tasks/Task.h"
-#include "Templates/PimplPtr.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
@@ -49,10 +48,6 @@
 class Error;
 class FArchive;
 class FLinkerLoad;
-// This is a dummy type which is not implemented anywhere. It's only
-// used to flag a deprecated Conform argument to package save functions.
-class FLinkerNull;
-class FLinkerSave;
 class FObjectPostSaveContext;
 class FObjectPreSaveContext;
 class FOutputDevice;
@@ -84,12 +79,10 @@ enum class ESavePackageResult
 	Canceled,
 	/** [When cooking] Package was not saved because it contained editor-only data */
 	ContainsEditorOnlyData,
-	ReferencedOnlyByEditorOnlyData UE_DEPRECATED(5.6, "The cooker now uses SkipOnlyEditorOnly to detect ReferencedOnlyByEditorOnlyData instead of detecting it during SavePackage"),
 	/** [When cooking] Package was not saved because it contains assets that were converted into native code */
 	ReplaceCompletely,
 	/** [When cooking] Package was saved, but we should generate a stub so that other converted packages can interface with it*/
 	GenerateStub,
-	DifferentContent	UE_DEPRECATED(5.0, "Diffing is now done using FDiffPackageWriter."),
 	/** [When cooking] The file requested (when cooking on the fly) did not exist on disk */
 	MissingFile,
 	/** Result from ISavePackageValidator that indicates an error. */
@@ -177,9 +170,6 @@ struct FSavePackageResultStruct
 	/** Serialized package flags */
 	uint32 SerializedPackageFlags;
 
-	UE_DEPRECATED(5.6, "Returning the LinkerSave for comparison is no longer used. Contact Epic if you need this functionality.")
-	TPimplPtr<FLinkerSave> LinkerSave;
-
 	TArray<FAssetData> SavedAssets;
 
 	TArray<FName> ImportPackages;
@@ -187,8 +177,6 @@ struct FSavePackageResultStruct
 	TArray<FName> UntrackedSoftPackageReferences;
 
 #if WITH_EDITOR
-	UE_DEPRECATED(5.6, "Use BuildResultDependencies instead..")
-	TArray<UE::Cook::FCookDependency> CookDependencies;
 	UE::Cook::FBuildResultDependenciesMap BuildResultDependencies;
 
 	UE_DEPRECATED(6.0, "Use AllImports instead, Imports is now always unpopulated.")
@@ -214,9 +202,6 @@ struct FSavePackageResultStruct
 	COREUOBJECT_API FSavePackageResultStruct(ESavePackageResult InResult, int64 InTotalFileSize);
 	COREUOBJECT_API FSavePackageResultStruct(ESavePackageResult InResult, int64 InTotalFileSize,
 		uint32 InSerializedPackageFlags);
-	UE_DEPRECATED(5.6, "Returning the LinkerSave for comparison is no longer used. Contact Epic if you need this functionality.")
-	COREUOBJECT_API FSavePackageResultStruct(ESavePackageResult InResult, int64 InTotalFileSize,
-		uint32 InSerializedPackageFlags, TPimplPtr<FLinkerSave> Linker);
 	COREUOBJECT_API FSavePackageResultStruct(FSavePackageResultStruct&& Other);
 	COREUOBJECT_API FSavePackageResultStruct& operator=(FSavePackageResultStruct&& Other);
 	COREUOBJECT_API ~FSavePackageResultStruct();
@@ -447,7 +432,7 @@ private:
 	FMetaData MetaData;
 
 	// Deprecated UMetaData member when loading older packages
-	UE_DEPRECATED(5.6, "UMetaData was replaced by FMetaData, this member is only used for migrating t he existing data, do not use.")
+	UE_DEPRECATED(5.6, "UMetaData was replaced by FMetaData, this member is only used for migrating the existing data, do not use.")
 	UDEPRECATED_MetaData* DeprecatedMetaData = nullptr;
 #endif // WITH_METADATA
 

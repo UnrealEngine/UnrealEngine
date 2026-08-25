@@ -11,6 +11,7 @@
 #include "UObject/CookEnums.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectSaveOverride.h"
+#include "UObject/SoftObjectPath.h"
 #if WITH_EDITOR
 #include "Cooker/BuildResultDependenciesMap.h"
 #include "Cooker/CookDependency.h"
@@ -20,7 +21,6 @@ class FPackagePath;
 class IPackageWriter;
 class ITargetPlatform;
 class UPackage;
-struct FSoftObjectPath;
 namespace UE::Cook { class ICookInfo; }
 #if WITH_EDITOR
 namespace UE::Cook { class IDeterminismHelper; }
@@ -68,10 +68,10 @@ enum class EObjectSaveContextPhase : uint8
 /** Data used to provide information about the save parameters during PreSave/PostSave. */
 struct FObjectSaveContextData
 {
-	COREUOBJECT_API FObjectSaveContextData();
-	COREUOBJECT_API ~FObjectSaveContextData();
-	COREUOBJECT_API FObjectSaveContextData(const FObjectSaveContextData& Other);
-	COREUOBJECT_API FObjectSaveContextData(FObjectSaveContextData&& Other);
+	FObjectSaveContextData() = default;
+	~FObjectSaveContextData() = default;
+	FObjectSaveContextData(const FObjectSaveContextData& Other) = default;
+	FObjectSaveContextData(FObjectSaveContextData&& Other) = default;
 
 	/** Standard constructor; calculates derived fields from the given externally-specified fields. */
 	COREUOBJECT_API FObjectSaveContextData(UPackage* Package, const ITargetPlatform* InTargetPlatform, const TCHAR* InTargetFilename, uint32 InSaveFlags);
@@ -160,8 +160,6 @@ struct FObjectSaveContextData
 
 	// Collection variables that are written but not read during the PreSave/PostSave functions
 #if WITH_EDITOR
-	UE_DEPRECATED(5.6, "Use BuildResultDependencies instead.")
-	TArray<UE::Cook::FCookDependency> CookDependencies;
 	/** Output variable for BuildResult names and their dependencies, reported by AddBuildDependency functions. */
 	UE::Cook::FBuildResultDependenciesMap BuildResultDependencies;
 	/** Output variable for runtime dependencies reported by AddRuntimeDependency functions. */

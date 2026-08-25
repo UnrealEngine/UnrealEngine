@@ -72,12 +72,6 @@ private:
 	UPackage* SavedPackage = nullptr;
 };
 
-struct FCanSkipEditorReferencedPackagesWhenCooking
-{
-	FCanSkipEditorReferencedPackagesWhenCooking();
-};
-
-
 /** Represents an output file from the package when saving */
 struct FSavePackageOutputFile
 {

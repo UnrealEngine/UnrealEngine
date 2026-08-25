@@ -913,13 +913,6 @@ FAddResaveOnDemandPackage OnAddResaveOnDemandPackage;
 
 } // end namespace UE::SavePackageUtilities
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FObjectSaveContextData::FObjectSaveContextData() = default;
-FObjectSaveContextData::~FObjectSaveContextData() = default;
-FObjectSaveContextData::FObjectSaveContextData(const FObjectSaveContextData& Other) = default;
-FObjectSaveContextData::FObjectSaveContextData(FObjectSaveContextData&& Other) = default;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 FObjectSaveContextData::FObjectSaveContextData(UPackage* Package, const ITargetPlatform* InTargetPlatform, const TCHAR* InTargetFilename, uint32 InSaveFlags)
 {
 	Set(Package, InTargetPlatform, InTargetFilename, InSaveFlags);
@@ -1562,26 +1555,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	if (SavedPackage)
 	{
 		SavedPackage->ClearPackageFlags(PKG_IsSaving);
-	}
-}
-
-FCanSkipEditorReferencedPackagesWhenCooking::FCanSkipEditorReferencedPackagesWhenCooking()
-{
-	//UE_DEPRECATED(5.5, TEXT("No longer used; skiponlyeditoronly is used instead and tracks editoronly references via savepackage results."))
-	static bool bWarned = false;
-	if (!bWarned)
-	{
-		bWarned = true;
-		bool bResult = true;
-
-		UE::ConfigAccessTracking::FIgnoreScope IgnoreScope;
-
-		GConfig->GetBool(TEXT("Core.System"), TEXT("CanSkipEditorReferencedPackagesWhenCooking"), bResult, GEngineIni);
-		if (bResult)
-		{
-			UE_LOGF(LogSavePackage, Warning,
-				"Engine.ini:[Core.System]:CanSkipEditorReferencedPackagesWhenCooking is deprecated; it is replaced by Editor.ini:[CookSettings]:SkipOnlyEditorOnly. Remove this setting from your inis.");
-		}
 	}
 }
 

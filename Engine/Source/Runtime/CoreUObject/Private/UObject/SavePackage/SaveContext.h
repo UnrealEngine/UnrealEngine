@@ -1354,9 +1354,6 @@ private:
 	// Mutated package state
 	uint32 InitialPackageFlags;
 
-	// Config classes shared with the old Save
-	FCanSkipEditorReferencedPackagesWhenCooking SkipEditorRefCookingSetting;
-
 	// Harvested custom versions
 	FCustomVersionContainer CustomVersions;
 
