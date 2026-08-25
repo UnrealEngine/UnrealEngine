@@ -1,5 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
@@ -53,29 +55,47 @@ namespace Jupiter
 				return false;
 			}
 
-			if (a.Length != b.Length)
-			{
-				return false;
-			}
-
-			for (int i = 0; i < a.Length; i++)
-			{
-				if (a[i] != b[i])
-				{
-					return false;
-				}
-			}
-			return true;
+			// SequenceEqual already reports differing lengths as unequal, and it compares a vector at a time rather
+			// than a byte at a time. This runs once per replayed log entry during a hydration and once per write in
+			// the identical-bytes suppression check, so the byte-at-a-time loop it replaces was not cheap.
+			return a.AsSpan().SequenceEqual(b);
 		}
+
+		/// <summary>
+		/// FNV-1a over eight bytes at a time, tail byte-wise.
+		///
+		/// Replaces a rotate-xor that consumed one byte per iteration with a serial dependency between iterations, so a
+		/// 20-byte key cost twenty dependent operations to hash - paid on every dictionary probe, of which a single
+		/// large partition hydration performs about fifteen million.
+		///
+		/// Deliberately length generic rather than assuming the 20 bytes a content hash holds: <see cref="ContentHash"/>
+		/// does not enforce its length, and callers do hash short arrays, so reading fixed-size words without checking
+		/// what is left would read out of bounds.
+		/// </summary>
 		public override int GetHashCode(byte[] a)
 		{
-			uint b = 0;
-			foreach (byte t in a)
+			// The previous implementation dereferenced the array immediately, so a null argument kept throwing rather
+			// than silently hashing as if it were empty - which would collide with a genuinely empty array.
+			ArgumentNullException.ThrowIfNull(a);
+
+			const ulong Prime = 0x100000001b3UL;
+			ulong hash = 0xcbf29ce484222325UL;
+
+			ReadOnlySpan<byte> bytes = a;
+			int i = 0;
+			while (i + sizeof(ulong) <= bytes.Length)
 			{
-				b = ((b << 23) | (b >> 9)) ^ t;
+				hash = (hash ^ BinaryPrimitives.ReadUInt64LittleEndian(bytes[i..])) * Prime;
+				i += sizeof(ulong);
 			}
 
-			return unchecked((int)b);
+			while (i < bytes.Length)
+			{
+				hash = (hash ^ bytes[i]) * Prime;
+				i++;
+			}
+
+			return unchecked((int)(hash ^ (hash >> 32)));
 		}
 
 		public int Compare(byte[]? x, byte[]? y)
