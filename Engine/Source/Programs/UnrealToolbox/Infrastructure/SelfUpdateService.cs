@@ -257,6 +257,11 @@ namespace UnrealToolbox
 		readonly ILogger _logger;
 		readonly IToolboxTelemetry _telemetry;
 		readonly ToolboxTelemetryEventBuilder _telemetryEventBuilder;
+		readonly SemaphoreSlim _updateStateLock = new SemaphoreSlim(1, 1);
+		readonly object _restartOperationLock = new object();
+		readonly List<Task<bool>> _restartOperations = new List<Task<bool>>();
+		bool _restartPrepared;
+		bool _disposing;
 
 		public event Action? OnUpdateReady;
 
@@ -282,7 +287,103 @@ namespace UnrealToolbox
 
 		public async ValueTask DisposeAsync()
 		{
+			Task<bool>[] restartOperations;
+			lock (_restartOperationLock)
+			{
+				_disposing = true;
+				restartOperations = _restartOperations.ToArray();
+			}
+
 			await _backgroundTask.DisposeAsync();
+			try
+			{
+				await Task.WhenAll(restartOperations);
+			}
+			catch (OperationCanceledException)
+			{
+				_logger.LogDebug("Self-update restart preparation was canceled during shutdown");
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Self-update restart preparation failed during shutdown");
+			}
+			_updateStateLock.Dispose();
+		}
+
+		public void RecordRestartRequested()
+		{
+			SelfUpdateState? selfUpdate = Program.Update;
+			if (selfUpdate == null || !selfUpdate.IsUpdatePending())
+			{
+				return;
+			}
+
+			RecordRestartRequested(_telemetry, _telemetryEventBuilder, _logger, selfUpdate.CurrentVersionString, selfUpdate.UpdateDir);
+		}
+
+		public Task<bool> PrepareRestartAsync(CancellationToken cancellationToken)
+		{
+			return PrepareRestartAsync(() => Program.Update?.IsUpdatePending() == true, RecordRestartRequested, cancellationToken);
+		}
+
+		internal Task<bool> PrepareRestartAsync(Func<bool> isUpdatePending, Action recordRestartRequested, CancellationToken cancellationToken)
+		{
+			lock (_restartOperationLock)
+			{
+				if (_disposing)
+				{
+					return Task.FromResult(false);
+				}
+
+				Task<bool> restartOperation = PrepareRestartCoreAsync(isUpdatePending, recordRestartRequested, cancellationToken);
+				_restartOperations.Add(restartOperation);
+				return restartOperation;
+			}
+		}
+
+		async Task<bool> PrepareRestartCoreAsync(Func<bool> isUpdatePending, Action recordRestartRequested, CancellationToken cancellationToken)
+		{
+			await _updateStateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+			try
+			{
+				if (_restartPrepared || !isUpdatePending())
+				{
+					return false;
+				}
+
+				_restartPrepared = true;
+				recordRestartRequested();
+				return true;
+			}
+			finally
+			{
+				_updateStateLock.Release();
+			}
+		}
+
+		internal async Task<bool> RunStagingOperationAsync(Func<CancellationToken, Task> stageUpdate, CancellationToken cancellationToken)
+		{
+			await _updateStateLock.WaitAsync(cancellationToken);
+			try
+			{
+				if (_restartPrepared)
+				{
+					return false;
+				}
+
+				await stageUpdate(cancellationToken);
+				return true;
+			}
+			finally
+			{
+				_updateStateLock.Release();
+			}
+		}
+
+		internal static void RecordRestartRequested(IToolboxTelemetry telemetry, ToolboxTelemetryEventBuilder telemetryEventBuilder, ILogger logger, string? fromVersion, DirectoryReference updateDirectory)
+		{
+			string? updateVersion = SelfUpdateState.ReadVersion(updateDirectory);
+			RecordSelfUpdateStage(telemetry, telemetryEventBuilder, logger, ToolboxTelemetrySelfUpdateStage.Relaunch, true, fromVersion, updateVersion, durationMs: 0, ToolboxTelemetryErrorKind.None);
 		}
 
 		async Task CheckForUpdatesAsync(CancellationToken cancellationToken)
@@ -351,6 +452,11 @@ namespace UnrealToolbox
 			_logger.LogInformation("Latest deployment is {Id} ({Version})", deployment.Id, deployment.Version);
 			RecordSelfUpdateStage(ToolboxTelemetrySelfUpdateStage.Check, true, fromVersion, deployment.Version, GetElapsedMilliseconds(checkStartTimestamp), ToolboxTelemetryErrorKind.None);
 
+			await RunStagingOperationAsync(token => StageDeploymentAsync(selfUpdate, deployment, fromVersion, token), cancellationToken);
+		}
+
+		async Task StageDeploymentAsync(SelfUpdateState selfUpdate, IToolDeployment deployment, string? fromVersion, CancellationToken cancellationToken)
+		{
 			string updateVersion = deployment.Id.ToString();
 			if (!String.Equals(updateVersion, selfUpdate.LatestVersion, StringComparison.OrdinalIgnoreCase) 
 				&& !String.Equals(updateVersion, selfUpdate.UpdateVersion, StringComparison.OrdinalIgnoreCase)
@@ -386,9 +492,7 @@ namespace UnrealToolbox
 
 			if (selfUpdate.IsUpdatePending())
 			{
-				_logger.LogInformation("Triggering update to {UpdateVersion}", selfUpdate.UpdateVersion);
-				RecordSelfUpdateStage(ToolboxTelemetrySelfUpdateStage.Relaunch, true, fromVersion, deployment.Version, durationMs: 0, ToolboxTelemetryErrorKind.None);
-				await _telemetry.FlushAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
+				_logger.LogInformation("Update {UpdateVersion} is ready to install", selfUpdate.UpdateVersion);
 				OnUpdateReady?.Invoke();
 			}
 		}

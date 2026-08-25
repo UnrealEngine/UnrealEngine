@@ -47,7 +47,8 @@ namespace UnrealToolbox
 		WindowIcon? _busyIcon;
 		WindowIcon? _pausedIcon;
 		WindowIcon? _errorIcon;
-		DispatcherTimer? _retryUpdateTimer;
+		readonly HashSet<string> _promptedUpdateVersions = new HashSet<string>(StringComparer.Ordinal);
+		readonly HashSet<string> _promptingUpdateVersions = new HashSet<string>(StringComparer.Ordinal);
 
 		SettingsWindow? _settingsWindow;
 
@@ -277,15 +278,15 @@ namespace UnrealToolbox
 			toolCatalog.Start();
 			ObserveStartupCompletion(toolCatalog);
 
+			ToolboxNotificationManager notificationManager = _serviceProvider.GetRequiredService<ToolboxNotificationManager>();
+			notificationManager.Start();
+
 			SelfUpdateService? selfUpdateService = _serviceProvider.GetService<SelfUpdateService>();
 			if (selfUpdateService != null)
 			{
 				selfUpdateService.OnUpdateReady += UpdateReady;
 				selfUpdateService.Start();
 			}
-
-			ToolboxNotificationManager notificationManager = _serviceProvider.GetRequiredService<ToolboxNotificationManager>();
-			notificationManager.Start();
 
 			_settingsThreadStop = new ManualResetEvent(false);
 			_settingsThread = new Thread(WaitForEvents);
@@ -573,28 +574,91 @@ namespace UnrealToolbox
 
 		void UpdateReadyMainThread()
 		{
-			if (AllWindowsClosed())
+			SelfUpdateState? selfUpdate = Program.Update;
+			string? updateDeploymentId = selfUpdate?.UpdateVersion;
+			if (!TryBeginUpdatePrompt(updateDeploymentId, _promptedUpdateVersions, _promptingUpdateVersions))
 			{
-				_logger.LogInformation("Shutting down to install update");
-				((IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!).Shutdown();
+				return;
 			}
-			else if (_retryUpdateTimer == null)
+
+			UpdateMenu();
+			string updateVersion = GetAppVersion(selfUpdate!.UpdateDir.FullName, null);
+			ToolboxNotificationManager notificationManager = _serviceProvider.GetRequiredService<ToolboxNotificationManager>();
+			_ = ShowUpdatePromptAsync(updateDeploymentId!, updateVersion, notificationManager);
+		}
+
+		async Task ShowUpdatePromptAsync(string updateDeploymentId, string updateVersion, ToolboxNotificationManager notificationManager)
+		{
+			bool notificationShown = false;
+			try
 			{
-				_logger.LogInformation("Scheduling update when settings window closes");
-				_retryUpdateTimer = new DispatcherTimer(TimeSpan.FromSeconds(30.0), DispatcherPriority.Default, (_, _) => UpdateReadyMainThread());
+				notificationShown = await notificationManager.ShowUpdateReadyNotificationAsync(updateVersion, RequestUpdateRestart);
+			}
+			catch (OperationCanceledException)
+			{
+				_logger.LogDebug("Self-update notification was canceled during shutdown");
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Unable to show self-update notification for {UpdateVersion}", updateVersion);
+			}
+			finally
+			{
+				CompleteUpdatePrompt(updateDeploymentId, notificationShown, _promptedUpdateVersions, _promptingUpdateVersions);
 			}
 		}
 
-		bool AllWindowsClosed()
+		internal static bool TryBeginUpdatePrompt(string? updateVersion, ISet<string> promptedUpdateVersions, ISet<string> promptingUpdateVersions)
 		{
-			IClassicDesktopStyleApplicationLifetime? lifetime = ApplicationLifetime as IClassicDesktopStyleApplicationLifetime;
-			if (lifetime != null && lifetime.Windows.Count == 0)
+			return !String.IsNullOrEmpty(updateVersion)
+				&& !promptedUpdateVersions.Contains(updateVersion)
+				&& promptingUpdateVersions.Add(updateVersion);
+		}
+
+		internal static void CompleteUpdatePrompt(string updateVersion, bool notificationShown, ISet<string> promptedUpdateVersions, ISet<string> promptingUpdateVersions)
+		{
+			promptingUpdateVersions.Remove(updateVersion);
+			if (notificationShown)
 			{
-				return true;
+				promptedUpdateVersions.Add(updateVersion);
 			}
-			else
+		}
+
+		void RequestUpdateRestart()
+		{
+			if (!Dispatcher.UIThread.CheckAccess())
 			{
-				return false;
+				Dispatcher.UIThread.Post(RequestUpdateRestart);
+				return;
+			}
+			SelfUpdateService? selfUpdateService = _serviceProvider.GetService<SelfUpdateService>();
+			if (selfUpdateService == null)
+			{
+				return;
+			}
+
+			_ = RequestUpdateRestartAsync(selfUpdateService);
+		}
+
+		async Task RequestUpdateRestartAsync(SelfUpdateService selfUpdateService)
+		{
+			try
+			{
+				if (!await selfUpdateService.PrepareRestartAsync(CancellationToken.None) || !Program.RequestUpdateRestart())
+				{
+					return;
+				}
+
+				_logger.LogInformation("Restarting to install update {UpdateVersion}", Program.Update?.UpdateVersion);
+				CloseMainThread();
+			}
+			catch (OperationCanceledException)
+			{
+				_logger.LogDebug("Self-update restart was canceled during shutdown");
+			}
+			catch (Exception ex)
+			{
+				_logger.LogError(ex, "Unable to restart Unreal Toolbox for a pending update");
 			}
 		}
 
@@ -632,7 +696,20 @@ namespace UnrealToolbox
 			}
 
 			contextMenu.Items.Add(settingsMenuItem);
+			AddUpdateMenuItem(contextMenu, Program.Update?.UpdateVersion, (_, _) => RequestUpdateRestart());
 			contextMenu.Items.Add(exitMenuItem);
+		}
+
+		internal static void AddUpdateMenuItem(NativeMenu menu, string? updateVersion, EventHandler restartRequested)
+		{
+			if (String.IsNullOrEmpty(updateVersion))
+			{
+				return;
+			}
+
+			NativeMenuItem updateMenuItem = new NativeMenuItem("Update and Restart");
+			updateMenuItem.Click += restartRequested;
+			menu.Items.Add(updateMenuItem);
 		}
 
 		private void RefreshPlugins(bool refreshToolExtensions = true)

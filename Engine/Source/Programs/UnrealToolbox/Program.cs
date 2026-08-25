@@ -25,6 +25,7 @@ namespace UnrealToolbox
 
 		static DirectoryReference? s_dataDir;
 		static DirectoryReference? s_dataDirOverride;
+		static int s_updateRestartRequested;
 
 		public static DirectoryReference DataDir => s_dataDir ??= s_dataDirOverride ?? GetDataDir();
 
@@ -55,7 +56,7 @@ namespace UnrealToolbox
 				}
 
 				int result = RealMain(args);
-				if (Update == null || !Update.IsUpdatePending())
+				if (!ShouldRestartForUpdate(Update?.IsUpdatePending() ?? false, ConsumeUpdateRestartRequest()))
 				{
 					return result;
 				}
@@ -64,7 +65,22 @@ namespace UnrealToolbox
 
 		internal static bool ShouldCreateSelfUpdateState(string[] args, bool isWindows)
 		{
-			return isWindows && !args.Any(x => x.Equals("-NoUpdate", StringComparison.OrdinalIgnoreCase));
+			return isWindows && !args.Any(x => x.Equals("-NoUpdate", StringComparison.OrdinalIgnoreCase) || x.Equals("-Close", StringComparison.OrdinalIgnoreCase));
+		}
+
+		internal static bool ShouldRestartForUpdate(bool updatePending, bool restartRequested)
+		{
+			return updatePending && restartRequested;
+		}
+
+		internal static bool RequestUpdateRestart()
+		{
+			return Interlocked.Exchange(ref s_updateRestartRequested, 1) == 0;
+		}
+
+		internal static bool ConsumeUpdateRestartRequest()
+		{
+			return Interlocked.Exchange(ref s_updateRestartRequested, 0) != 0;
 		}
 
 		static int RealMain(string[] args)

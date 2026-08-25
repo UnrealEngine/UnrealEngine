@@ -48,7 +48,14 @@ namespace UnrealToolbox
 	/// </summary>
 	class ToolboxNotificationManager : IAsyncDisposable
 	{
+		internal const string UpdateRestartActionId = "toolbox-update-restart";
+		internal const string UpdateLaterActionId = "toolbox-update-later";
+
 		private INotificationManager? _platformManager;
+		readonly object _updateNotificationLock = new object();
+		readonly Dictionary<Notification, Action> _updateRestartRequests = new Dictionary<Notification, Action>(ReferenceEqualityComparer.Instance);
+		readonly List<Task<bool>> _updateNotificationOperations = new List<Task<bool>>();
+		bool _disposing;
 
 		readonly ILogger<ToolboxNotificationManager> _logger;
 		private static readonly object s_lock = new object();
@@ -123,10 +130,16 @@ namespace UnrealToolbox
 			WindowsApplicationContext? context = Activator.CreateInstance(type: typeof(WindowsApplicationContext), bindingAttr: BindingFlags.Instance | BindingFlags.NonPublic, binder: null, args: new object[] { "Unreal Toolbox", "Unreal Toolbox" }, culture: null) as WindowsApplicationContext;
 			SetCurrentProcessExplicitAppUserModelID("Unreal Toolbox");
 
-			_platformManager = new WindowsNotificationManager(context);
+			INotificationManager platformManager = new WindowsNotificationManager(context);
 
 			// initialize and ensure with result
-			_platformManager.Initialize().GetAwaiter().GetResult();
+			platformManager.Initialize().GetAwaiter().GetResult();
+			platformManager.NotificationActivated += OnNotificationActivated;
+			platformManager.NotificationDismissed += OnNotificationDismissed;
+			lock (_updateNotificationLock)
+			{
+				_platformManager = platformManager;
+			}
 
 			_backgroundTask.Start();
 			return true;
@@ -134,8 +147,125 @@ namespace UnrealToolbox
 
 		public async ValueTask DisposeAsync()
 		{
-			_platformManager?.Dispose();
+			Task<bool>[] updateNotificationOperations;
+			lock (_updateNotificationLock)
+			{
+				_disposing = true;
+				updateNotificationOperations = _updateNotificationOperations.ToArray();
+			}
+
 			await _backgroundTask.DisposeAsync();
+			await Task.WhenAll(updateNotificationOperations);
+
+			INotificationManager? platformManager;
+			lock (_updateNotificationLock)
+			{
+				_updateRestartRequests.Clear();
+				platformManager = _platformManager;
+				_platformManager = null;
+			}
+			if (platformManager != null)
+			{
+				platformManager.NotificationActivated -= OnNotificationActivated;
+				platformManager.NotificationDismissed -= OnNotificationDismissed;
+				platformManager.Dispose();
+			}
+		}
+
+		public Task<bool> ShowUpdateReadyNotificationAsync(string updateVersion, Action restartRequested)
+		{
+			lock (_updateNotificationLock)
+			{
+				INotificationManager? platformManager = _platformManager;
+				if (platformManager == null || _disposing)
+				{
+					return Task.FromResult(false);
+				}
+
+				return ShowUpdateReadyNotificationAsync(updateVersion, restartRequested, platformManager.ShowNotification);
+			}
+		}
+
+		internal Task<bool> ShowUpdateReadyNotificationAsync(string updateVersion, Action restartRequested, Func<Notification, DateTimeOffset?, Task> showNotification)
+		{
+			lock (_updateNotificationLock)
+			{
+				if (_disposing)
+				{
+					return Task.FromResult(false);
+				}
+
+				Task<bool> notificationOperation = ShowUpdateReadyNotificationCoreAsync(updateVersion, restartRequested, showNotification);
+				_updateNotificationOperations.Add(notificationOperation);
+				return notificationOperation;
+			}
+		}
+
+		async Task<bool> ShowUpdateReadyNotificationCoreAsync(string updateVersion, Action restartRequested, Func<Notification, DateTimeOffset?, Task> showNotification)
+		{
+			Notification notification = new Notification
+			{
+				Title = "Unreal Toolbox update available",
+				Body = $"Version {updateVersion} is ready to install."
+			};
+			notification.Buttons.Add(("Update and Restart", UpdateRestartActionId));
+			notification.Buttons.Add(("Later", UpdateLaterActionId));
+			lock (_updateNotificationLock)
+			{
+				_updateRestartRequests[notification] = restartRequested;
+			}
+
+			try
+			{
+				await showNotification(notification, DateTimeOffset.Now + TimeSpan.FromSeconds(30));
+				return true;
+			}
+			catch (Exception ex)
+			{
+				lock (_updateNotificationLock)
+				{
+					_updateRestartRequests.Remove(notification);
+				}
+				_logger.LogWarning(ex, "Unable to display the self-update notification for {UpdateVersion}", updateVersion);
+				return false;
+			}
+		}
+
+		void OnNotificationActivated(object? sender, NotificationActivatedEventArgs args)
+		{
+			HandleUpdateNotificationActivation(args.Notification, args.ActionId);
+		}
+
+		void OnNotificationDismissed(object? sender, NotificationDismissedEventArgs args)
+		{
+			HandleUpdateNotificationDismissal(args.Notification);
+		}
+
+		internal void HandleUpdateNotificationActivation(Notification notification, string actionId)
+		{
+			if (!String.Equals(actionId, UpdateRestartActionId, StringComparison.Ordinal))
+			{
+				if (String.Equals(actionId, UpdateLaterActionId, StringComparison.Ordinal))
+				{
+					HandleUpdateNotificationDismissal(notification);
+				}
+				return;
+			}
+
+			Action? restartRequested;
+			lock (_updateNotificationLock)
+			{
+				_updateRestartRequests.Remove(notification, out restartRequested);
+			}
+			restartRequested?.Invoke();
+		}
+
+		internal void HandleUpdateNotificationDismissal(Notification notification)
+		{
+			lock (_updateNotificationLock)
+			{
+				_updateRestartRequests.Remove(notification);
+			}
 		}
 
 		/// <summary>
