@@ -5,10 +5,6 @@
 #include "CoreTypes.h"
 #include "Containers/Array.h"
 
-#if defined(_MSC_VER)
-#include <intrin.h>
-#endif
-
 namespace Electra
 {
 
@@ -22,65 +18,77 @@ public:
 		SetData(InData, InDataSize, StartBytePosition, StartBitPosition);
 	}
 
-	FBitstreamReader(const FBitstreamReader& rhs)
-	{
-		Data = rhs.Data;
-		DataSize = rhs.DataSize;
-		BytePosition = rhs.BytePosition;
-		BitPosition = rhs.BitPosition;
-	}
-
-	FBitstreamReader& operator = (const FBitstreamReader& rhs)
-	{
-		Data = rhs.Data;
-		DataSize = rhs.DataSize;
-		BytePosition = rhs.BytePosition;
-		BitPosition = rhs.BitPosition;
-		return *this;
-	}
-
 	void SetData(const void* InData, uint64 InDataSize, uint64 StartBytePosition = 0, uint32 StartBitPosition = 0)
 	{
-		check(InData && InDataSize);
+		check(InData && InDataSize && StartBitPosition < 8);
+		bRanOver = false;
 		Data = (const uint8*)InData;
 		DataSize = InDataSize;
-		BytePosition = StartBytePosition;
-		BitPosition = StartBitPosition;
+		BitPosition = StartBitPosition & 7;
+		// In case the read position exceeds the given size set the positions to the end.
+		if ((BytePosition = StartBytePosition) >= DataSize)
+		{
+			BytePosition = DataSize;
+			BitPosition = 0;
+		}
 	}
 
+	// Aligned to the start of the next byte if necessary.
+	void AlignToByte()
+	{
+		if ((BitPosition & 7) != 0)
+		{
+			BitPosition = 0;
+			++BytePosition;
+		}
+	}
+
+	// Returns whether or not the reader is currently aligned to a byte.
 	bool IsByteAligned() const
 	{
 		return (BitPosition & 7) == 0;
 	}
 
+	// Returns whether or not the previous reading of bits exceeded the length of the bitstream.
+	bool RanOver() const
+	{
+		return bRanOver;
+	}
+
+	// Returns the byte aligned (rounded down) pointer to the remaining data.
 	const void* GetRemainingData() const
 	{
-		return Data + BytePosition;
+		return Data ? Data + BytePosition : nullptr;
 	}
 
+	// Returns the number of bytes left in the bitstream, including the currently active byte when the position is not byte aligned.
 	uint64 GetRemainingByteLength() const
 	{
-		return DataSize - BytePosition;
+		return DataSize > BytePosition ? DataSize - BytePosition : 0;
 	}
 
+	// Returns the current byte position (the start of the byte where bits are read from).
 	uint32 GetBytePosition() const
 	{
 		return BytePosition;
 	}
 
+	// Returns the current bit position (0-7) in the active byte.
 	uint32 GetBitPosition() const
 	{
 		return BitPosition;
 	}
 
+	// Returns the number of remaining bits.
 	uint64 GetRemainingBits() const
 	{
-		return GetRemainingByteLength() * 8 - BitPosition;
+		const uint64 rb = GetRemainingByteLength();
+		return rb ? rb * 8 - BitPosition : 0;
 	}
 
+	// Copies bytes from the current byte position, which must be byte aligned. Returns false and copies nothing if not aligned. Advances the read position.
 	bool GetAlignedBytes(uint8* To, uint64 nBytes)
 	{
-		check(IsByteAligned());
 		if (IsByteAligned() && GetRemainingByteLength() >= nBytes)
 		{
 			FMemory::Memcpy(To, GetRemainingData(), nBytes);
@@ -90,24 +98,35 @@ public:
 		return false;
 	}
 
+	// Skips over the given number of bytes. Bit position does not change unless the skip exceeds the remaining data length.
 	void SkipBytes(uint64 nBytes)
 	{
 		BytePosition += nBytes;
 		if (BytePosition > DataSize)
 		{
 			BytePosition = DataSize;
+			BitPosition = 0;
+			bRanOver = true;
+		}
+		else if (BytePosition == DataSize && !IsByteAligned())
+		{
+			BitPosition = 0;
+			bRanOver = true;
 		}
 	}
 
+	// Skips over the given number of bits.
 	void SkipBits(uint64 nBits)
 	{
 		SkipBytes(nBits >> 3);
 		GetBits(nBits & 7);
 	}
 
+	// Returns the next n bits (at most 32) and advances the position. Returns 0 when there are insufficient bits.
 	uint32 GetBits(uint64 nBits)
 	{
-		if (nBits == 0)
+		checkf(nBits <= 32, TEXT("This function can return at most 32 bits!"));
+		if (nBits == 0 || nBits > 32 || RanOver())
 		{
 			return 0;
 		}
@@ -115,6 +134,7 @@ public:
 		{
 			BytePosition = DataSize;
 			BitPosition = 0;
+			bRanOver = true;
 			return 0;
 		}
 		else
@@ -127,10 +147,11 @@ public:
 		}
 	}
 
-	uint32 PeekBits(uint64 nBits)
+	// Returns the next n bits (at most 32) without advancing the position. Returns 0 when there are insufficient bits.
+	uint32 PeekBits(uint64 nBits) const
 	{
 		checkf(nBits <= 32, TEXT("This function can return at most 32 bits!"));
-		if (nBits == 0)
+		if (nBits == 0 || nBits > 32 || RanOver())
 		{
 			return 0;
 		}
@@ -144,34 +165,26 @@ public:
 			uint32 bitPos = BitPosition & 7;
 
 			uint32 w;
-			uint64 rl = GetRemainingByteLength();
+			const uint64 rl = GetRemainingByteLength();
 			if (rl >= 4)
 			{
-#if defined(_MSC_VER)
-				w = _byteswap_ulong(*(const uint32*)(Data + bytePos));
-#else
-				w = __builtin_bswap32(*(const uint32*)(Data + bytePos));
-#endif
+				w = ((uint32)Data[bytePos + 0] << 24) | ((uint32)Data[bytePos + 1] << 16) | ((uint32)Data[bytePos + 2] << 8) | (uint32)Data[bytePos + 3];
+			}
+			else if (rl == 3)
+			{
+				w = ((uint32)Data[bytePos + 0] << 24) | ((uint32)Data[bytePos + 1] << 16) | ((uint32)Data[bytePos + 2] << 8);
+			}
+			else if (rl == 2)
+			{
+				w = ((uint32)Data[bytePos + 0] << 24) | ((uint32)Data[bytePos + 1] << 16);
+			}
+			else if (rl == 1)
+			{
+				w = ((uint32)Data[bytePos + 0] << 24);
 			}
 			else
 			{
-				if (rl == 3)
-				{
-					w = ((uint32)Data[bytePos + 0] << 24) | ((uint32)Data[bytePos + 1] << 16) | ((uint32)Data[bytePos + 2] << 8);
-				}
-				else if (rl == 2)
-				{
-					w = ((uint32)Data[bytePos + 0] << 24) | ((uint32)Data[bytePos + 1] << 16);
-				}
-				else if (rl == 1)
-				{
-					w = ((uint32)Data[bytePos + 0] << 24);
-				}
-				else
-				{
-					w = 0;
-				}
-
+				w = 0;
 			}
 
 			if (bitPos == 0)
@@ -198,25 +211,36 @@ public:
 		}
 	}
 
+	// Returns the next n bits (at most 64) and advances the position. Returns 0 when there are insufficient bits.
 	uint64 GetBits64(uint64 nBits)
 	{
-		if (nBits <= 32)
+		checkf(nBits <= 64, TEXT("This function can return at most 64 bits!"));
+		if (nBits == 0 || nBits > 64 || RanOver())
+		{
+			return 0;
+		}
+		else if (nBits <= 32)
 		{
 			return GetBits(nBits);
 		}
 		else
 		{
 			uint32 upper = GetBits(nBits - 32);
-			uint32 lower = GetBits(32);
-			return (uint64(upper) << 32ULL) | uint64(lower);
+			if (!bRanOver)
+			{
+				uint32 lower = GetBits(32);
+				return !bRanOver ? ((uint64(upper) << 32ULL) | uint64(lower)) : 0;
+			}
 		}
+		return 0;
 	}
 
 protected:
-	const uint8*	Data = nullptr;
-	uint64			DataSize = 0;
-	uint64			BytePosition = 0;
-	uint32			BitPosition = 0;
+	const uint8* Data = nullptr;
+	uint64 DataSize = 0;
+	uint64 BytePosition = 0;
+	uint32 BitPosition = 0;
+	bool bRanOver = false;
 };
 
 
@@ -335,6 +359,7 @@ public:
 		OutArray = MoveTemp(Buffer);
 		BytePosition = 0;
 		BitPosition = 0;
+		Buffer.SetNumZeroed(256);
 	}
 private:
 	void PutBit(uint32 InBit)
@@ -345,7 +370,7 @@ private:
 		if (++BitPosition == 8)
 		{
 			BitPosition = 0;
-			if (++BytePosition > (uint32)Buffer.Num())
+			if (++BytePosition >= (uint32)Buffer.Num())
 			{
 				Buffer.SetNumZeroed(Buffer.Num() + 256);
 			}
