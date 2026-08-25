@@ -101,6 +101,64 @@ namespace Jupiter.Tests.Unit
 		}
 
 		[TestMethod]
+		public void StartupOperationKeepsBeingReportedWhenNothingElseHappens()
+		{
+			// The whole point of the gauge: a histogram has nothing to say about an operation that ran once at boot, so
+			// its series is erased on ingest. The gauge re-reports on every collection, including collections where no
+			// operation ran at all, which is what keeps the value alive.
+			using GaugeProbe probe = new GaugeProbe();
+
+			using (s_tracer.BeginDataStoreOperation("datastore.startup"))
+			{
+			}
+
+			probe.Collect();
+			double first = probe.ValueFor("datastore.startup");
+			Assert.IsTrue(first >= 0.0, "startup should be observable straight after the operation");
+
+			// no further operations - a histogram would report nothing here
+			probe.Collect();
+			Assert.AreEqual(first, probe.ValueFor("datastore.startup"), "the gauge must keep reporting the same value");
+		}
+
+		[TestMethod]
+		public async Task StartupGaugeKeepsTheSlowestNotTheLatestAsync()
+		{
+			// A pod hydrates many partitions at boot; the slowest is the one that held up serving, so a later, faster
+			// hydration must not overwrite it.
+			using GaugeProbe probe = new GaugeProbe();
+
+			using (s_tracer.BeginDataStoreOperation("datastore.hydrate"))
+			{
+				await Task.Delay(60);
+			}
+			probe.Collect();
+			double slow = probe.ValueFor("datastore.hydrate");
+			Assert.IsTrue(slow >= 30.0, $"expected the slow hydration to be recorded, got {slow}ms");
+
+			using (s_tracer.BeginDataStoreOperation("datastore.hydrate"))
+			{
+			}
+			probe.Collect();
+			Assert.AreEqual(slow, probe.ValueFor("datastore.hydrate"), "a faster hydration must not lower the high water mark");
+		}
+
+		[TestMethod]
+		public void RecurringOperationsAreNotPutOnTheStartupGauge()
+		{
+			// The gauge exists only for operations a histogram cannot carry. Adding the high volume ones would be a
+			// permanent extra series each for no benefit, since their histogram series report fine.
+			using GaugeProbe probe = new GaugeProbe();
+
+			using (s_tracer.BeginDataStoreOperation("datastore.ref_get"))
+			{
+			}
+
+			probe.Collect();
+			Assert.IsFalse(probe.Observed.ContainsKey("datastore.ref_get"), "ref_get is recurring and must stay histogram only");
+		}
+
+		[TestMethod]
 		public void MeterIsExportedByAProviderConfiguredTheWayBaseStartupDoes()
 		{
 			// Everything under datastore.* is created from DataStoreTelemetry.Meter, and BaseStartup subscribes it by
@@ -123,6 +181,52 @@ namespace Jupiter.Tests.Unit
 			reader.Collect();
 
 			CollectionAssert.Contains(exporter.MetricNames, MetricName);
+		}
+
+		/// <summary>Drives the startup duration observable gauge on demand and keeps what it reported.</summary>
+		private sealed class GaugeProbe : IDisposable
+		{
+			private const string GaugeName = "datastore.startup.duration";
+
+			private readonly MeterListener _listener;
+
+			public Dictionary<string, double> Observed { get; } = new Dictionary<string, double>();
+
+			public GaugeProbe()
+			{
+				_listener = new MeterListener
+				{
+					InstrumentPublished = (instrument, listener) =>
+					{
+						if (instrument.Meter.Name == MeterName && instrument.Name == GaugeName)
+						{
+							listener.EnableMeasurementEvents(instrument);
+						}
+					}
+				};
+				_listener.SetMeasurementEventCallback<double>((instrument, measurement, tags, state) =>
+				{
+					foreach (KeyValuePair<string, object?> tag in tags)
+					{
+						if (tag.Key == DataStoreTelemetry.OperationTagName && tag.Value is string operation)
+						{
+							Observed[operation] = measurement;
+						}
+					}
+				});
+				_listener.Start();
+			}
+
+			/// <summary>Forces the gauge's callback to run, as an export would.</summary>
+			public void Collect()
+			{
+				Observed.Clear();
+				_listener.RecordObservableInstruments();
+			}
+
+			public double ValueFor(string operation) => Observed.TryGetValue(operation, out double v) ? v : -1.0;
+
+			public void Dispose() => _listener.Dispose();
 		}
 
 		/// <summary>Captures the name of every metric a MeterProvider exports.</summary>
