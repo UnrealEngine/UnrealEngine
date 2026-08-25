@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Verse.h"
 #include "ClassifiableSubset.h"
 #include "ILocalizableMessageModule.h"
 #include "Internationalization/Internationalization.h"
@@ -16,9 +15,6 @@
 #include "VerseType.h"
 #include "VerseVM/VVMFloat.h"
 #include "VerseVM/VVMFloatPrinting.h"
-#include "Localization/VerseMessage.h"
-#include "Localization/VerseLocalizationProcessor.h"
-#include "Localization/VerseLocalizableMessage.h"
 
 #if WITH_VERSE_VM
 #include "VerseVM/Inline/VVMContextImplInline.h"
@@ -32,6 +28,23 @@
 #include "VerseVM/VVMVerseFunction.h"
 #endif
 
+#include "Verse.Verse.gen.h"
+
+#include "Verse.Verse.gen.ipp"
+#include "Verse.accessor.gen.ipp"
+#include "Verse.cancelable.gen.ipp"
+#include "Verse.subscribable.gen.ipp"
+#include "Verse.signalable.gen.ipp"
+#include "Verse.disposable.gen.ipp"
+#include "Verse.enableable.gen.ipp"
+#include "Verse.invalidatable.gen.ipp"
+#include "Verse.listenable.gen.ipp"
+#include "Verse.result.gen.ipp"
+#include "Verse.showable.gen.ipp"
+#include "Localization/VerseLocalizableMessage.h"
+#include "Localization/VerseLocalizationProcessor.h"
+#include "Localization/VerseMessage.h"
+
 #if WITH_VERSE_COMPILER
 #include "ISolarisModule.h"
 #endif
@@ -40,8 +53,6 @@ namespace verse
 {
 	namespace Verse
 	{
-		TNonNullPtr<verse::message> MakeMessageInternal(verse::string const& Key, verse::string const& DefaultText, TMap<verse::string, TNonNullPtr<verse::localizable_value>> const& Substitutions);
-		
 		EVerseFalse Err(verse::string const& Message)
 		{
 			RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrorRequested, TEXT("User Message: '%s'"), *VerseStringToFString(Message));

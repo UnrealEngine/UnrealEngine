@@ -3,12 +3,13 @@
 #pragma once
 
 #include "Cancelable.h"
-#include "Listenable.h"
-#include "Signalable.h"
-#include "Subscribable.h"
 #include "VersePredicts.h"
 #include "VerseVM/VVMContentScope.h"
-#include "VerseEvent.generated.h"
+
+#include "Verse.event.gen.h"
+#include "Verse.event_base_intrnl.gen.h"
+#include "Verse.event_subscription.gen.h"
+#include "Verse.subscribable_event_intrnl.gen.h"
 
 #define UE_API VERSE_API
 
@@ -30,23 +31,19 @@ private:
 	int32 NextId = 0;
 };
 
-UCLASS(MinimalAPI, Verse = (name = "event_subscription", module = "Verse"))
-class event_subscription : public UObject VINTERFACES(verse::Icancelable)
+class event_subscription : public UObject
 {
-	GENERATED_BODY()
+	EVENT_SUBSCRIPTION_BODY()
 
 public:
-
-	UFUNCTION(Verse = (verse_callable, override))
+	// Verse API
 	UE_API void Cancel();
 
 	UE_API bool IsValid() const;
 
 private:
-	UPROPERTY()
-	verse::TPtr<TOptional<TNonNullPtr<verse::event_base_intrnl>>> InternalEvent;
-
 	int64 InternalID = INVALID_EVENT_SUBSCRIPTION_HANDLE;
+	TPtr<TOptional<TNonNullPtr<event_base_intrnl>>> InternalEvent;
 	FDelegateHandle CleanupHandle;
 	FVersePredictsID PredictsFuncID;
 
@@ -56,34 +53,25 @@ private:
 };
 
 // Name mangled to avoid collision with creator code despite epic_internal SOL-7898
-UCLASS(MinimalAPI, Verse = (name = "event_base_intrnl", module = "Verse"))
 class event_base_intrnl : public UObject
 {
-	GENERATED_BODY()
+	EVENT_BASE_INTRNL_BODY();
 
 public:
 	virtual void Unsubscribe(TNonNullPtr<event_subscription> Subscription) { check(false); }
 };
 
+
 DECLARE_DELEGATE_OneParam(FEventListenersChanged, const class event&);
 
-UCLASS(MinimalAPI, Verse = (name = "event", module = "Verse"))
-class event : public event_base_intrnl VINTERFACES(verse::Isignalable) // Also implements non-native verse interface awaitable
+class event : public event_base_intrnl
 {
-	GENERATED_BODY()
-
-protected:
-	UFUNCTION(Verse = (verse_callable, no_rollback, name = "Await"))
-	UE_API virtual FVerseResult AwaitImpl(TVerseCall<FVerseValue> Call);
+	EVENT_BODY();
 
 public:
-	FVerseResult Await(TVerseCall<FVerseValue> Call)
-	{
-		return AwaitImpl(Call);
-	}
-
-	UFUNCTION(Verse = (verse_callable, override, no_rollback))
-	UE_API virtual void Signal(FVerseValue const& Val);
+	// Verse API
+	UE_API virtual FVerseResult Await(TVerseCall<FVerseValue> Call) ;
+	UE_API virtual void Signal(FVerseValue const& Arguments);
 
 	UE_API virtual void Unsubscribe(TNonNullPtr<event_subscription> Subscription) override;
 	UE_API virtual void BeginDestroy() override;
@@ -134,24 +122,21 @@ private:
 };
 
 // Name mangled to avoid collision with creator code despite epic_internal SOL-7898
-UCLASS(MinimalAPI, Verse = (name = "subscribable_event_intrnl", module = "Verse"))
-class subscribable_event_intrnl : public event VINTERFACES(verse::Ilistenable)
+class subscribable_event_intrnl : public event
 {
-	GENERATED_BODY()
+	SUBSCRIBABLE_EVENT_INTRNL_BODY();
 
 public:
-	UFUNCTION(Verse = (verse_callable, override))
-	UE_API virtual TInterfaceInstance<verse::cancelable> Subscribe(TVerseFunction<void(FVerseValue const&)> Callback); // const;
-
-	UFUNCTION(Verse = (verse_callable, override, no_rollback))
-	virtual void Signal(FVerseValue const& Val) override
+	// Verse API
+	virtual void Signal(const FVerseValue& Arguments) override
 	{
 		// nb: this function exists because subscribable_event_intrnl (in Verse) overrides Signal to add
 		//     the <predicts> effect. since Signal is a <native> function, it requires an
 		//     "implementation" here. (event.Signal's native implementation handles <predicts>, but its
 		//     Verse declaration does not have the <predicts> effect.)
-		event::Signal(Val);
+		event::Signal(Arguments);
 	}
+	UE_API virtual TInterfaceInstance<cancelable> Subscribe(TVerseFunction<void(FVerseValue const&)> Callback);
 };
 }
 

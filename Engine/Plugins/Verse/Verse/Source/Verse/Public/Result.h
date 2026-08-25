@@ -2,56 +2,32 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-#include "UObject/Interface.h"
 #include "VerseInteropUtils.h"
-#include "Result.generated.h"
+
+// IWYU pragma: begin_exports
+#include "Verse.result.gen.h"
+#include "Verse.success_result.gen.h"
+#include "Verse.error_result.gen.h"
+// IWYU pragma: end_exports
 
 #define UE_API VERSE_API
 
 namespace verse
 {
-
-UINTERFACE(Verse = (name = "result", module = "Verse"))
-class Uresult : public UInterface
+class success_result : public UObject
 {
-	GENERATED_BODY()
-};
-
-class Iresult : public IInterface
-{
-	GENERATED_BODY()
-
-public:
-	UFUNCTION(Verse = (native_callable, decides))
-	UE_API virtual TOptional<FVerseValue> GetSuccess();
-
-	UFUNCTION(Verse = (native_callable, decides))
-	UE_API virtual TOptional<FVerseValue> GetError();
-};
-
-UCLASS(MinimalAPI, Verse = (name = "success_result", module = "Verse"))
-class success_result : public UObject VINTERFACES(verse::Iresult)
-{
-	GENERATED_BODY()
-
+	SUCCESS_RESULT_BODY()
 private:
-	UPROPERTY()
-	TVal<FVerseValue> Success{ FVerseValue::EConstruct::UninitializedValue };
-
+	TVal<FVerseValue> Success{FVerseValue::EConstruct::UninitializedValue};
 public:
 	UE_API static TNonNullPtr<success_result> New(FVerseValue Success);
 };
 
-UCLASS(MinimalAPI, Verse = (name = "error_result", module = "Verse"))
-class error_result : public UObject VINTERFACES(verse::Iresult)
+class error_result : public UObject
 {
-	GENERATED_BODY()
-
-public:
-	UPROPERTY()
-	TVal<FVerseValue> Error{ FVerseValue::EConstruct::UninitializedValue };
-
+	ERROR_RESULT_BODY()
+private:
+	TVal<FVerseValue> Error{FVerseValue::EConstruct::UninitializedValue};
 public:
 	UE_API static TNonNullPtr<error_result> New(FVerseValue Error);
 };

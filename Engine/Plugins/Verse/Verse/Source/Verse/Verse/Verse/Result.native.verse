@@ -4,7 +4,6 @@ using { /Verse.org/Native }
 
 @doc("Implemented by classes that provide a result for an operation, which can fail or be successful")
 @available{MinUploadedAtFNVersion := 3800} # Guarding against name collision in already published projects.
-@cpp_name("verse::result")
 result<public><native>(success_type:type, error_type:type) := interface<internal><computes>:
     @doc("Returns the success data of the specified type.")
     GetSuccess<public><native_callable>()<computes><decides>:success_type
@@ -12,7 +11,6 @@ result<public><native>(success_type:type, error_type:type) := interface<internal
     GetError<public><native_callable>()<computes><decides>:error_type
 
 @doc("Result class that holds the success data.")
-@cpp_name("verse::success_result")
 success_result<native><internal>(success_type:type) := class<computes>(result(success_type, false)):
     Success<native>:success_type
 
@@ -23,7 +21,6 @@ success_result<native><internal>(success_type:type) := class<computes>(result(su
         Err("unreachable")
 
 @doc("Result class that holds the failure data.")
-@cpp_name("verse::error_result")
 error_result<native><internal>(error_type:type) := class<computes>(result(false, error_type)):
     Error<native>:error_type
 

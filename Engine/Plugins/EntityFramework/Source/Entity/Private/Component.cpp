@@ -33,7 +33,7 @@
 #include "VerseFields/VerseFieldsAPI.h"
 #endif
 
-#include "Verse.h"
+#include "Verse.Verse.gen.h"
 
 #include "SceneGraph.base_component.gen.ipp"
 #include "SceneGraph.component.gen.ipp"

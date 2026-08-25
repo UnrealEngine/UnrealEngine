@@ -6,7 +6,8 @@
 #include "StructUtils/InstancedStruct.h"
 #include "Templates/Function.h"
 #include "Templates/NonNullPointer.h"
-#include "VerseLocalizableValue.h"
+
+#include "Verse.localizable_value.gen.h"
 
 class FText;
 class FName;

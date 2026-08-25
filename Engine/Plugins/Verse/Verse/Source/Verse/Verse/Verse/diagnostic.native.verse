@@ -3,7 +3,6 @@
 using { /Verse.org/Native }
 
 @doc("An opaque diagnostic message that only shows up in diagnostic logs. The format of the diagnostic may change at any time without warning and may not be inspected by Verse code.")
-@cpp_name("verse::diagnostic")
 diagnostic<public><native> := class<epic_internal><computes>(diagnosable):
      String<native><epic_internal>:string
      GetDiagnostic<override>()<reads>:diagnostic=Self
@@ -24,6 +23,5 @@ operator'+'<public>(Lhs:string, Rhs:diagnostic)<computes>:diagnostic=
 ToDiagnostic<public><native>(Value:any)<predicts><reads>:diagnostic
 
 @doc("Provides a hook for class-specific ToDiagnostic behavior; ToDiagnostic will call this interface when provided a class that implements it.")
-@cpp_name("verse::diagnosable")
 diagnosable<epic_internal><native> := interface<computes>:
      GetDiagnostic<epic_internal><native_callable>()<reads>:diagnostic

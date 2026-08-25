@@ -17,7 +17,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeDescEx.h"
 #include "UAF/AnimNodes/UAFSequencePlayerNode.h"
 #include "Traits/SequencePlayerTraitData.h"
-#include "Verse.h"
+#include "Verse.Verse.gen.h"
 #include "Mass/EntitySkeletonModifierTaskQueueFragment.h"
 #include "ModifierStack/EntitySkeletonModifierStackImpl.h"
 #include "UAF/UAFAssetFactory.h"
