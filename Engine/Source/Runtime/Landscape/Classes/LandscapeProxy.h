@@ -1409,7 +1409,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Ensure the Update the Materials on the Nanite Static Meshes from the source ULandscapeComponent */
 	void UpdateNaniteMaterials();
-	
+
+	/** Ensure MATUSAGE_Nanite is set on the materials the Nanite representation of this proxy renders with. Does nothing if Nanite is disabled on this proxy. */
+	void UpdateNaniteMaterialUsage();
+
 	/** Update the material instances for all the landscape components */
 	LANDSCAPE_API void UpdateAllComponentMaterialInstances(bool bInInvalidateCombinationMaterials = false);
 	LANDSCAPE_API void UpdateAllComponentMaterialInstances(FMaterialUpdateContext& InOutMaterialContext, TArray<class FComponentRecreateRenderStateContext>& InOutRecreateRenderStateContext, bool bInInvalidateCombinationMaterials = false);

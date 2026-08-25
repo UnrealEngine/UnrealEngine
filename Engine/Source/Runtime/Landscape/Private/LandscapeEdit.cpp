@@ -842,6 +842,34 @@ void ALandscapeProxy::UpdateNaniteMaterials()
 	}
 }
 
+void ALandscapeProxy::UpdateNaniteMaterialUsage()
+{
+	if (!GIsEditor || HasAnyFlags(RF_ClassDefaultObject) || !IsNaniteEnabled())
+	{
+		return;
+	}
+
+	for (ULandscapeComponent* Component : LandscapeComponents)
+	{
+		if (Component == nullptr)
+		{
+			continue;
+		}
+
+		// Mirror what GetCombinationMaterial picks : the hole material when the component has holes and one is set, the LOD 0 material otherwise.
+		// Only LOD 0 is relevant here, since that's the only material the Nanite mesh is built with :
+		const bool bComponentHasHoles = Component->ComponentHasVisibilityPainted();
+		UMaterialInterface* const ComponentLandscapeMaterial = Component->GetLandscapeMaterial(0);
+		UMaterialInterface* const ComponentHoleMaterial = bComponentHasHoles ? Component->GetLandscapeHoleMaterial() : nullptr;
+		UMaterialInterface* const MaterialToUse = bComponentHasHoles && ComponentHoleMaterial ? ComponentHoleMaterial : ComponentLandscapeMaterial;
+
+		if (MaterialToUse)
+		{
+			MaterialToUse->CheckMaterialUsage(MATUSAGE_Nanite);
+		}
+	}
+}
+
 void ALandscapeProxy::UpdateAllComponentMaterialInstances(bool bInInvalidateCombinationMaterials)
 {
 	if (bInInvalidateCombinationMaterials)
