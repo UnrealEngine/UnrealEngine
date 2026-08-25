@@ -77,6 +77,8 @@ struct FPFStep
 	FString Error;
 	UPROPERTY()
 	FString RetryByUser;
+	UPROPERTY()
+	FString Name;
 
 
 	bool operator==(const FPFStep& other) const = default;
@@ -117,6 +119,8 @@ struct FPreflightData
 	FDateTime UpdateTime;
 	UPROPERTY()
 	TArray<FPFBatch> Batches;
+	UPROPERTY()
+	FString State;
 
 	FPreflightResultData CachedResults;
 
@@ -126,6 +130,7 @@ struct FPreflightData
 
 		TMap<EPreflightState, int32> StateCounts;
 		TMap<EPreflightOutcome, int32> OutcomeCounts;
+		int32 NumWorkSteps = 0;
 		for (const FPFBatch& Batch : Batches)
 		{
 			for (const FPFStep& Step : Batch.Steps)
@@ -134,6 +139,11 @@ struct FPreflightData
 				{
 					// This step has been retried. Ignore it.
 					continue;
+				}
+
+				if (Step.Name != TEXT("Setup Build"))
+				{
+					NumWorkSteps++;
 				}
 
 				StateCounts.FindOrAdd(ParsePreflightEnum<EPreflightState>(Step.State), 0)++;
@@ -147,10 +157,11 @@ struct FPreflightData
 		}
 
 		// Build the results.
-		const bool bHaveAllStepsFinished = (StateCounts.Contains(EPreflightState::Completed) || StateCounts.Contains(EPreflightState::Skipped)) 
-										&& !StateCounts.Contains(EPreflightState::Running) 
-										&& !StateCounts.Contains(EPreflightState::Ready);
-		CachedResults.State = bHaveAllStepsFinished ? EPreflightState::Completed : EPreflightState::Running;
+		const bool bAnyStepsFinished = StateCounts.Contains(EPreflightState::Completed) || StateCounts.Contains(EPreflightState::Skipped);
+		const bool bNoUnfinishedSteps = !StateCounts.Contains(EPreflightState::Running) && !StateCounts.Contains(EPreflightState::Ready);
+		// Check overall job state completion in case the Setup Build step is the only step
+		const bool bJobComplete = State.IsEmpty() ? bAnyStepsFinished : State == TEXT("Complete");
+		CachedResults.State = (bJobComplete && bNoUnfinishedSteps) ? EPreflightState::Completed : EPreflightState::Running;
 		CachedResults.Outcome = EPreflightOutcome::Unspecified;
 
 		if (CachedResults.State == EPreflightState::Completed)
@@ -168,6 +179,13 @@ struct FPreflightData
 			testOutcome(EPreflightOutcome::Warnings);
 			testOutcome(EPreflightOutcome::Failure);
 			testOutcome(EPreflightOutcome::Unspecified);
+
+			if (NumWorkSteps == 0)
+			{
+				// A job that never ran anything beyond graph setup (e.g. aborted during setup) validated nothing.
+				CachedResults.Outcome = EPreflightOutcome::Failure;
+				CachedResults.Errors.Add(TEXT("Preflight completed without running any compile or validation steps, it was likely aborted during setup. Run a new preflight."));
+			}
 		}
 	}
 
