@@ -9,8 +9,11 @@
 #include "HAL/IConsoleManager.h"
 #include "SlateFontRenderer.h"
 #include "PreprocessedFontGeometry.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Stats/StatsMisc.h"
+
+UE_TRACE_CHANNEL_EXTERN(SlateFontAtlasChannel);
 
 // This option will log the time it took to generate SDF for each glyph
 //#define SLATE_LOG_SDF_GENERATOR_TIME 1
@@ -357,6 +360,11 @@ static int32 GetNumSdfChannels(FSlateSdfGenerator::ESdfType InSdfType)
 
 FSlateSdfGenerator::ERequestResponse FSdfGeneratorTask::Prepare(const FSlateSdfGenerator::FRequestDescriptor& InDescriptor, FSlateSdfGenerator::FRequestOutputInfo& OutOutputInfo)
 {
+	// Runs on the requesting thread, not the worker - this is the part of SDF generation that is
+	// on the critical path, so it is timed separately from the off-thread decomposition.
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("FontSdfGlyphPrepare", SlateFontAtlasChannel);
+	CSV_SCOPED_TIMING_STAT(Slate, FontSdfGlyphPrepare);
+
 	#if WITH_FREETYPE
 	TSharedPtr<FFreeTypeFace> FontFace = InDescriptor.FontFace.Pin();
 	if (FontFace && FontFace->IsFaceLoading())
@@ -406,6 +414,8 @@ void FSdfGeneratorTask::DoWork()
 	#ifdef SLATE_LOG_SDF_GENERATOR_TIME
 	SCOPE_LOG_TIME("FSdfGeneratorTask", NULL);
 	#endif
+	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR("FontSdfGlyphGeneration", SlateFontAtlasChannel);
+	CSV_SCOPED_TIMING_STAT(Slate, FontSdfGlyphGeneration);
 	DoOutlineDecomposition();
 }
 

@@ -2,8 +2,12 @@
 
 #include "SlateRHIFontTexture.h"
 #include "Rendering/SlateRenderer.h"
+#include "HAL/PlatformMisc.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 #include "RenderingThread.h"
 #include "RenderUtils.h"
+
+CSV_DECLARE_CATEGORY_MODULE_EXTERN(SLATECORE_API, Slate);
 
 FSlateFontTextureRHIResource::FSlateFontTextureRHIResource(uint32 InWidth, uint32 InHeight, ESlateFontAtlasContentType InContentType)
 	: Width(InWidth)
@@ -139,6 +143,9 @@ void FSlateFontAtlasRHI::ConditionalUpdateTexture()
 	{
 		if (IsInRenderingThread())
 		{
+			SCOPED_NAMED_EVENT(Slate_FontAtlas_TextureUpload, FColor::Red);
+			CSV_SCOPED_TIMING_STAT(Slate, FontAtlasTextureUpload);
+
 			FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 			FontTexture->InitResource(RHICmdList);
 
@@ -158,6 +165,10 @@ void FSlateFontAtlasRHI::ConditionalUpdateTexture()
 			ENQUEUE_RENDER_COMMAND(SlateUpdateFontAtlasTextureCommand)(
 				[Atlas](FRHICommandListImmediate& RHICmdList)
 				{
+					// Nested inside the command's own scope, so it isolates the copy from task dispatch.
+					SCOPED_NAMED_EVENT(Slate_FontAtlas_TextureUpload, FColor::Red);
+					CSV_SCOPED_TIMING_STAT(Slate, FontAtlasTextureUpload);
+
 					uint32 DestStride;
 					uint8* TempData = (uint8*)RHICmdList.LockTexture2D( Atlas->FontTexture->GetTypedResource(), 0, RLM_WriteOnly, /*out*/ DestStride, false );
 					// check( DestStride == Atlas.BytesPerPixel * Atlas.AtlasWidth ); // Temporarily disabling check

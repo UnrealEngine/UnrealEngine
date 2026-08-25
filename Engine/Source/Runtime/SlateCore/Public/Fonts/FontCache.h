@@ -1070,6 +1070,40 @@ private:
 
 private:
 
+#if !UE_BUILD_SHIPPING
+	/**
+	 * Emit this frame's atlas page, slot and glyph lookup counters to Insights and the CSV profiler.
+	 * Aggregates over atlas pages only, so the cost is independent of the number of resident glyphs.
+	 */
+	void UpdateAtlasDiagnostics();
+
+	/**
+	 * Per-frame counts of how glyph atlas retrievals resolved, for both the bitmap and the SDF path.
+	 *
+	 * Each font cache instance is only ever touched by its owning thread, so these need no
+	 * synchronization; only the game thread instance publishes them in UpdateAtlasDiagnostics.
+	 */
+	struct FGlyphRetrievalStats
+	{
+		/** Hits on the weak pointer cached on the shaped glyph */
+		int32 GlyphHits = 0;
+		/** Hits on the cache-wide glyph map, after the cached pointer missed */
+		int32 MapHits = 0;
+		/** Misses on both tiers, requiring a new entry */
+		int32 Misses = 0;
+
+		void Reset()
+		{
+			GlyphHits = 0;
+			MapHits = 0;
+			Misses = 0;
+		}
+	};
+
+	FGlyphRetrievalStats BitmapGlyphRetrievalStats;
+	FGlyphRetrievalStats SdfGlyphRetrievalStats;
+#endif
+
 	/** FreeType library instance (owned by this font cache) */
 	TUniquePtr<FFreeTypeLibrary> FTLibrary;
 

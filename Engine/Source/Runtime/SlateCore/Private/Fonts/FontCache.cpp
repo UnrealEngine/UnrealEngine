@@ -1,8 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Fonts/FontCache.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
+#include "Debugging/SlateDebugging.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformMisc.h"
+#include "ProfilingDebugging/CountersTrace.h"
+#include "ProfilingDebugging/CsvProfiler.h"
+#include "ProfilingDebugging/MiscTrace.h"
 #include "Algo/Find.h"
 #include "Application/SlateApplicationBase.h"
 #include "Internationalization/TextChar.h"
@@ -26,6 +32,26 @@ DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Num Font Atlases"), STAT_SlateNumFontAtlase
 DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Num Font Non-Atlased Textures"), STAT_SlateNumFontNonAtlasedTextures, STATGROUP_SlateMemory);
 DECLARE_MEMORY_STAT(TEXT("Shaped Glyph Sequence Memory"), STAT_SlateShapedGlyphSequenceMemory, STATGROUP_SlateMemory);
 DEFINE_STAT(STAT_SlateFontMeasureCacheMemory);
+
+DECLARE_CYCLE_STAT(TEXT("Font Cache Update"), STAT_SlateFontCacheUpdate, STATGROUP_Slate);
+DECLARE_CYCLE_STAT(TEXT("Font Cache Conditional Flush"), STAT_SlateFontCacheConditionalFlush, STATGROUP_Slate);
+DECLARE_CYCLE_STAT(TEXT("Font Cache Add New Shaped Entry"), STAT_SlateFontCacheAddNewShapedEntry, STATGROUP_Slate);
+
+CSV_DECLARE_CATEGORY_MODULE_EXTERN(SLATECORE_API, Slate);
+
+TRACE_DECLARE_INT_COUNTER(SlateFontAtlasPages, TEXT("Slate/Font/AtlasPages"));
+TRACE_DECLARE_INT_COUNTER(SlateFontAtlasPagesGrayscale, TEXT("Slate/Font/AtlasPagesGrayscale"));
+TRACE_DECLARE_INT_COUNTER(SlateFontAtlasPagesColor, TEXT("Slate/Font/AtlasPagesColor"));
+TRACE_DECLARE_INT_COUNTER(SlateFontAtlasPagesMsdf, TEXT("Slate/Font/AtlasPagesMsdf"));
+TRACE_DECLARE_INT_COUNTER(SlateFontNonAtlasedTextures, TEXT("Slate/Font/NonAtlasedTextures"));
+TRACE_DECLARE_INT_COUNTER(SlateFontAtlasAllocatedSlots, TEXT("Slate/Font/AtlasAllocatedSlots"));
+TRACE_DECLARE_INT_COUNTER(SlateFontResidentGlyphs, TEXT("Slate/Font/ResidentGlyphs"));
+TRACE_DECLARE_INT_COUNTER(SlateFontBitmapGlyphHits, TEXT("Slate/Font/BitmapGlyphHits"));
+TRACE_DECLARE_INT_COUNTER(SlateFontBitmapMapHits, TEXT("Slate/Font/BitmapMapHits"));
+TRACE_DECLARE_INT_COUNTER(SlateFontBitmapMisses, TEXT("Slate/Font/BitmapMisses"));
+TRACE_DECLARE_INT_COUNTER(SlateFontSdfGlyphHits, TEXT("Slate/Font/SdfGlyphHits"));
+TRACE_DECLARE_INT_COUNTER(SlateFontSdfMapHits, TEXT("Slate/Font/SdfMapHits"));
+TRACE_DECLARE_INT_COUNTER(SlateFontSdfMisses, TEXT("Slate/Font/SdfMisses"));
 
 static FAtlasFlushParams FontAtlasFlushParams;
 FAutoConsoleVariableRef CVarMaxAtlasPagesBeforeFlush(
@@ -1080,7 +1106,14 @@ bool FSlateFontCache::AddNewEntry(const FShapedGlyphEntry& InShapedGlyph, const 
 {
 	// Render the glyph
 	FCharacterRenderData RenderData;
-	const bool bDidRender = FontRenderer->GetRenderData(InShapedGlyph, InOutlineSettings, RenderData);
+	bool bDidRender = false;
+	{
+		// Kept a sibling of FontAtlasGlyphInsertion so rasterization and insertion can be compared directly
+		// rather than by subtracting nested scopes. Bitmap path only - SDF generation is off-thread.
+		SCOPED_NAMED_EVENT(Slate_FontRasterizeGlyph, FColor::Orange);
+		CSV_SCOPED_TIMING_STAT(Slate, FontRasterizeGlyph);
+		bDidRender = FontRenderer->GetRenderData(InShapedGlyph, InOutlineSettings, RenderData);
+	}
 
 	uint8 PaddingOffset = 0;
 	OutAtlasData.Valid = bDidRender && AddNewEntry(RenderData, OutAtlasData.TextureIndex, OutAtlasData.StartU, OutAtlasData.StartV, OutAtlasData.USize, OutAtlasData.VSize, PaddingOffset);
@@ -1100,6 +1133,9 @@ bool FSlateFontCache::AddNewEntry(const FShapedGlyphEntry& InShapedGlyph, const 
 
 bool FSlateFontCache::AddNewEntry( const FCharacterRenderData InRenderData, uint8& OutTextureIndex, uint16& OutGlyphX, uint16& OutGlyphY, uint16& OutGlyphWidth, uint16& OutGlyphHeight, uint8& OutPaddingOffset )
 {
+	SCOPED_NAMED_EVENT(Slate_FontAtlas_GlyphInsertion, FColor::Orange);
+	CSV_SCOPED_TIMING_STAT(Slate, FontAtlasGlyphInsertion);
+
 	// Will this entry fit within any atlas texture?
 	const FIntPoint FontAtlasSize = FontAtlasFactory->GetAtlasSize(InRenderData.ContentType);
 	if (InRenderData.SizeX > FontAtlasSize.X || InRenderData.SizeY > FontAtlasSize.Y)
@@ -1207,6 +1243,14 @@ bool FSlateFontCache::AddNewEntry( const FCharacterRenderData InRenderData, uint
 
 	INC_DWORD_STAT_BY(STAT_SlateNumFontAtlases, 1);
 
+#if !UE_BUILD_SHIPPING && SLATE_CSV_TRACKER
+	// Custom CSV stats do not have thread-specific columns, so only the game thread reports them.
+	if (IsInGameThread())
+	{
+		FCsvProfiler::RecordCustomStat("FontAtlas/PagesCreated", CSV_CATEGORY_INDEX(Slate), 1, ECsvCustomStatOp::Accumulate);
+	}
+#endif
+
 	// Add the character to the texture
 	const FAtlasedTextureSlot* NewSlot = FontAtlas->AddCharacter(InRenderData);
 	if( NewSlot )
@@ -1279,6 +1323,9 @@ FShapedGlyphFontAtlasData FSlateFontCache::GetShapedGlyphFontAtlasData( const FS
 		TSharedPtr<FShapedGlyphFontAtlasData> CachedAtlasDataPin = InShapedGlyph.CachedAtlasData[CachedTypeIndex][CachedAtlasDataThreadIndex].Pin();
 		if (CachedAtlasDataPin.IsValid())
 		{
+#if !UE_BUILD_SHIPPING
+			++BitmapGlyphRetrievalStats.GlyphHits;
+#endif
 			return *CachedAtlasDataPin;
 		}
 	}
@@ -1291,12 +1338,20 @@ FShapedGlyphFontAtlasData FSlateFontCache::GetShapedGlyphFontAtlasData( const FS
 	const TSharedRef<FShapedGlyphFontAtlasData>* FoundAtlasData = ShapedGlyphToAtlasData.Find(GlyphKey);
 	if (FoundAtlasData)
 	{
+#if !UE_BUILD_SHIPPING
+		++BitmapGlyphRetrievalStats.MapHits;
+#endif
 		InShapedGlyph.CachedAtlasData[CachedTypeIndex][CachedAtlasDataThreadIndex] = *FoundAtlasData;
 		return **FoundAtlasData;
 	}
 
 	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_SlateFontCacheAddNewShapedEntry)
+		SCOPE_CYCLE_COUNTER(STAT_SlateFontCacheAddNewShapedEntry);
+		CSV_SCOPED_TIMING_STAT(Slate, FontCacheAddNewShapedEntry);
+
+#if !UE_BUILD_SHIPPING
+		++BitmapGlyphRetrievalStats.Misses;
+#endif
 
 		// Not cached at all... create a new entry
 		TSharedRef<FShapedGlyphFontAtlasData> NewAtlasData = MakeShareable(new FShapedGlyphFontAtlasData());
@@ -1406,6 +1461,9 @@ FSdfGlyphFontAtlasData FSlateFontCache::GetSdfGlyphFontAtlasData(const FShapedGl
 			// Does the cached glyph have the minimum required outer and inner spread?
 			if (CachedAtlasDataPin->EmOuterSpread >= EmOuterSpread && CachedAtlasDataPin->EmInnerSpread >= EmInnerSpread)
 			{
+#if !UE_BUILD_SHIPPING
+				++SdfGlyphRetrievalStats.GlyphHits;
+#endif
 				if (CachedAtlasDataPin->bPendingRespawn)
 				{
 					CachedAtlasDataPin->bPendingRespawn = !TryRespawn(*CachedAtlasDataPin);
@@ -1448,6 +1506,9 @@ FSdfGlyphFontAtlasData FSlateFontCache::GetSdfGlyphFontAtlasData(const FShapedGl
 		const TSharedRef<FSdfGlyphFontAtlasData>* FoundAtlasData = SdfGlyphToAtlasData.Find(GlyphKey);
 		if (FoundAtlasData && (*FoundAtlasData)->EmOuterSpread >= EmOuterSpread && (*FoundAtlasData)->EmInnerSpread >= EmInnerSpread)
 		{
+#if !UE_BUILD_SHIPPING
+			++SdfGlyphRetrievalStats.MapHits;
+#endif
 			if ((*FoundAtlasData)->bPendingRespawn)
 			{
 				(*FoundAtlasData)->bPendingRespawn = !TryRespawn(**FoundAtlasData);
@@ -1456,7 +1517,12 @@ FSdfGlyphFontAtlasData FSlateFontCache::GetSdfGlyphFontAtlasData(const FShapedGl
 		}
 	}
 
-	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FSlateFontCache::GetSdfGlyphFontAtlasData_AddEntry");
+	SCOPED_NAMED_EVENT_TEXT("FSlateFontCache::GetSdfGlyphFontAtlasData_GlyphInsertion", FColor::Orange);
+	CSV_SCOPED_TIMING_STAT(Slate, FontCacheSdfGlyphInsertion);
+
+#if !UE_BUILD_SHIPPING
+	++SdfGlyphRetrievalStats.Misses;
+#endif
 
 	// Not cached at all... create a new entry
 	FSlateSdfGenerator::FRequestDescriptor SdfRequestDescriptor = { 
@@ -1679,6 +1745,8 @@ void FSlateFontCache::RequestFlushCache(const FString& FlushReason)
 {
 	if (!bFlushRequested)
 	{
+		TRACE_BOOKMARK(TEXT("Slate::FontCacheFlushRequested (%s)"), *FlushReason);
+
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		UE_LOGF(LogSlate, Log, "FontCache flush requested. Reason: %ls", *FlushReason);
 #else
@@ -1846,6 +1914,9 @@ void FSlateFontCache::ConditionalDumpFontCacheStats() const
 
 bool FSlateFontCache::ConditionalFlushCache()
 {
+	SCOPE_CYCLE_COUNTER(STAT_SlateFontCacheConditionalFlush);
+	CSV_SCOPED_TIMING_STAT(Slate, FontCacheConditionalFlush);
+
 	bool bFlushed = false;
 	if (bFlushRequested
 #if !UE_BUILD_SHIPPING
@@ -1874,6 +1945,9 @@ bool FSlateFontCache::ConditionalFlushCache()
 
 void FSlateFontCache::UpdateCache()
 {
+	SCOPE_CYCLE_COUNTER(STAT_SlateFontCacheUpdate);
+	CSV_SCOPED_TIMING_STAT(Slate, FontCacheUpdate);
+
 	const bool bSdfEnabled = IsSlateSdfTextFeatureEnabled();
 
 	if (bSdfEnabled)
@@ -1940,10 +2014,85 @@ void FSlateFontCache::UpdateCache()
 
 	CompositeFontCache->Update();
 
+#if !UE_BUILD_SHIPPING
+	UpdateAtlasDiagnostics();
+#endif
+
 #if (!UE_BUILD_SHIPPING && WITH_FREETYPE)
 	ConditionalDumpFontCacheStats();
 #endif
 }
+
+#if !UE_BUILD_SHIPPING
+void FSlateFontCache::UpdateAtlasDiagnostics()
+{
+	// The stats count since the last frame, so they have to be cleared on every cache that
+	// accumulated them - including the render cache, which returns below without publishing.
+	ON_SCOPE_EXIT
+	{
+		BitmapGlyphRetrievalStats.Reset();
+		SdfGlyphRetrievalStats.Reset();
+	};
+
+#if COUNTERSTRACE_ENABLED || SLATE_CSV_TRACKER
+	// Custom CSV stats do not have thread-specific columns, so only the game thread reports them.
+	if (!IsInGameThread())
+	{
+		return;
+	}
+
+	int32 NumAllocatedSlots = 0;
+
+	auto AccumulateAllocatedSlots = [this, &NumAllocatedSlots](const TArray<uint8>& FontAtlasIndices)
+	{
+		for (const uint8 FontAtlasIndex : FontAtlasIndices)
+		{
+			const FSlateFontAtlas& FontAtlas = static_cast<const FSlateFontAtlas&>(AllFontTextures[FontAtlasIndex].Get());
+			NumAllocatedSlots += FontAtlas.GetNumAllocatedSlots();
+		}
+	};
+
+	AccumulateAllocatedSlots(GrayscaleFontAtlasIndices);
+	AccumulateAllocatedSlots(ColorFontAtlasIndices);
+	AccumulateAllocatedSlots(MsdfFontAtlasIndices);
+
+	const int32 NumPages = GrayscaleFontAtlasIndices.Num() + ColorFontAtlasIndices.Num() + MsdfFontAtlasIndices.Num();
+
+	// Both maps own atlas slots, so a sum is what reconciles against AtlasAllocatedSlots.
+	const int32 NumResidentGlyphs = ShapedGlyphToAtlasData.Num() + SdfGlyphToAtlasData.Num();
+
+	TRACE_COUNTER_SET(SlateFontAtlasPages, NumPages);
+	TRACE_COUNTER_SET(SlateFontAtlasPagesGrayscale, GrayscaleFontAtlasIndices.Num());
+	TRACE_COUNTER_SET(SlateFontAtlasPagesColor, ColorFontAtlasIndices.Num());
+	TRACE_COUNTER_SET(SlateFontAtlasPagesMsdf, MsdfFontAtlasIndices.Num());
+	TRACE_COUNTER_SET(SlateFontNonAtlasedTextures, NonAtlasedTextureIndices.Num());
+	TRACE_COUNTER_SET(SlateFontAtlasAllocatedSlots, NumAllocatedSlots);
+	TRACE_COUNTER_SET(SlateFontResidentGlyphs, NumResidentGlyphs);
+	TRACE_COUNTER_SET(SlateFontBitmapGlyphHits, BitmapGlyphRetrievalStats.GlyphHits);
+	TRACE_COUNTER_SET(SlateFontBitmapMapHits, BitmapGlyphRetrievalStats.MapHits);
+	TRACE_COUNTER_SET(SlateFontBitmapMisses, BitmapGlyphRetrievalStats.Misses);
+	TRACE_COUNTER_SET(SlateFontSdfGlyphHits, SdfGlyphRetrievalStats.GlyphHits);
+	TRACE_COUNTER_SET(SlateFontSdfMapHits, SdfGlyphRetrievalStats.MapHits);
+	TRACE_COUNTER_SET(SlateFontSdfMisses, SdfGlyphRetrievalStats.Misses);
+
+#if SLATE_CSV_TRACKER
+	FCsvProfiler::RecordCustomStat("FontAtlas/Pages", CSV_CATEGORY_INDEX(Slate), NumPages, ECsvCustomStatOp::Set);
+	FCsvProfiler::RecordCustomStat("FontAtlas/PagesGrayscale", CSV_CATEGORY_INDEX(Slate), GrayscaleFontAtlasIndices.Num(), ECsvCustomStatOp::Set);
+	FCsvProfiler::RecordCustomStat("FontAtlas/PagesColor", CSV_CATEGORY_INDEX(Slate), ColorFontAtlasIndices.Num(), ECsvCustomStatOp::Set);
+	FCsvProfiler::RecordCustomStat("FontAtlas/PagesMsdf", CSV_CATEGORY_INDEX(Slate), MsdfFontAtlasIndices.Num(), ECsvCustomStatOp::Set);
+	FCsvProfiler::RecordCustomStat("FontAtlas/NonAtlasedTextures", CSV_CATEGORY_INDEX(Slate), NonAtlasedTextureIndices.Num(), ECsvCustomStatOp::Set);
+	FCsvProfiler::RecordCustomStat("FontAtlas/AllocatedSlots", CSV_CATEGORY_INDEX(Slate), NumAllocatedSlots, ECsvCustomStatOp::Set);
+	FCsvProfiler::RecordCustomStat("FontCache/ResidentGlyphs", CSV_CATEGORY_INDEX(Slate), NumResidentGlyphs, ECsvCustomStatOp::Set);
+	FCsvProfiler::RecordCustomStat("FontCache/BitmapGlyphHits", CSV_CATEGORY_INDEX(Slate), BitmapGlyphRetrievalStats.GlyphHits, ECsvCustomStatOp::Set);
+	FCsvProfiler::RecordCustomStat("FontCache/BitmapMapHits", CSV_CATEGORY_INDEX(Slate), BitmapGlyphRetrievalStats.MapHits, ECsvCustomStatOp::Set);
+	FCsvProfiler::RecordCustomStat("FontCache/BitmapMisses", CSV_CATEGORY_INDEX(Slate), BitmapGlyphRetrievalStats.Misses, ECsvCustomStatOp::Set);
+	FCsvProfiler::RecordCustomStat("FontCache/SdfGlyphHits", CSV_CATEGORY_INDEX(Slate), SdfGlyphRetrievalStats.GlyphHits, ECsvCustomStatOp::Set);
+	FCsvProfiler::RecordCustomStat("FontCache/SdfMapHits", CSV_CATEGORY_INDEX(Slate), SdfGlyphRetrievalStats.MapHits, ECsvCustomStatOp::Set);
+	FCsvProfiler::RecordCustomStat("FontCache/SdfMisses", CSV_CATEGORY_INDEX(Slate), SdfGlyphRetrievalStats.Misses, ECsvCustomStatOp::Set);
+#endif // SLATE_CSV_TRACKER
+#endif // COUNTERSTRACE_ENABLED || SLATE_CSV_TRACKER
+}
+#endif
 
 void FSlateFontCache::ReleaseResources()
 {
@@ -1960,6 +2109,8 @@ bool FSlateFontCache::FlushCache()
 	if ( IsInGameThread() )
 	{
 		SCOPED_NAMED_EVENT(Slate_FlushFontCache, FColor::Red);
+		CSV_SCOPED_TIMING_STAT(Slate, FontCacheFlush);
+		TRACE_BOOKMARK(TEXT("Slate::FontCacheFlushed"));
 
 		FlushData();
 		ReleaseResources();

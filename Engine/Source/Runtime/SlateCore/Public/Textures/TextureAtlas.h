@@ -118,6 +118,9 @@ public:
 	/**
 	 * Adds a texture to the atlas
 	 *
+	 * Note: FSlateFontAtlas::AddCharacter duplicates this body so the font path can be timed on its own.
+	 * Keep the two in sync.
+	 *
 	 * @param TextureWidth	Width of the texture
 	 * @param TextureHeight	Height of the texture
 	 * @param Data			Raw texture data
@@ -132,6 +135,9 @@ public:
 	/** Marks the texture as dirty and needing its rendering resources updated */
 	SLATECORE_API void MarkTextureDirty();
 	
+	/** @return the number of allocated slots */
+	SLATECORE_API int32 GetNumAllocatedSlots() const;
+
 	/**
 	 * Updates the texture used for rendering if needed
 	 */
@@ -234,6 +240,8 @@ protected:
 	uint32 BytesPerPixel;
 	/** Padding style */
 	ESlateTextureAtlasPaddingStyle PaddingStyle;
+	/** Number of allocated slots */
+	int32 NumAllocatedSlots;
 
 	/** True if this texture needs to have its rendering resources updated */
 	bool bNeedsUpdate;

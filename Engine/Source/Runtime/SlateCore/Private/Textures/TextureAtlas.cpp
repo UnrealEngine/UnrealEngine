@@ -80,6 +80,7 @@ FSlateTextureAtlas::FSlateTextureAtlas( uint32 InWidth, uint32 InHeight, uint32 
 	, AtlasHeight( InHeight )
 	, BytesPerPixel( InBytesPerPixel )
 	, PaddingStyle( InPaddingStyle )
+	, NumAllocatedSlots( 0 )
 	, bNeedsUpdate( false )
 	, bUpdatesAfterInitialization(bInUpdatesAfterInitialization)
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -119,6 +120,7 @@ void FSlateTextureAtlas::EmptyAtlasData()
 		delete &CurSlot;
 	}
 	AtlasUsedSlots = nullptr;
+	NumAllocatedSlots = 0;
 
 	STAT(SIZE_T MemoryBefore = AtlasData.GetAllocatedSize());
 
@@ -388,12 +390,20 @@ const FAtlasedTextureSlot* FSlateTextureAtlas::FindSlotForTexture(uint32 InWidth
 				CurSlot.Height = PaddedHeight;
 				CurSlot.Unlink();
 				CurSlot.LinkHead(AtlasUsedSlots);
+
+				++NumAllocatedSlots;
+
 				return &CurSlot;
 			}
 		}
 	}
 
 	return nullptr;
+}
+
+int32 FSlateTextureAtlas::GetNumAllocatedSlots() const
+{
+	return NumAllocatedSlots;
 }
 
 int32 FSlateTextureAtlas::GetFreeSlotSearchIndex(uint32 InWidth, uint32 InHeight)
