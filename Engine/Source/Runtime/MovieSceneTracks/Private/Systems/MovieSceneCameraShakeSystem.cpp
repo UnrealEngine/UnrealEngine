@@ -9,6 +9,7 @@
 #include "EntitySystem/MovieSceneEntityManager.h"
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
 #include "EntitySystem/MovieScenePreAnimatedStateSystem.h"
+#include "Engine/World.h"
 #include "Evaluation/MovieSceneCameraShakePreviewer.h"
 #include "Evaluation/PreAnimatedState/MovieScenePreAnimatedObjectStorage.h"
 #include "Evaluation/PreAnimatedState/MovieScenePreAnimatedStateStorage.h"
@@ -176,10 +177,13 @@ TSharedPtr<FCameraShakePreviewerLinkerExtension> FCameraShakePreviewerLinkerExte
 FCameraShakePreviewerLinkerExtension::FCameraShakePreviewerLinkerExtension(UMovieSceneEntitySystemLinker* Linker)
 	: TSharedEntitySystemLinkerExtension(Linker)
 {
+	FWorldDelegates::OnWorldCleanup.AddRaw(this, &FCameraShakePreviewerLinkerExtension::OnWorldCleanup);
 }
 
 FCameraShakePreviewerLinkerExtension::~FCameraShakePreviewerLinkerExtension()
 {
+	FWorldDelegates::OnWorldCleanup.RemoveAll(this);
+
 	if (IMovieSceneTracksEditorBridge* Bridge = GetMovieSceneTracksEditorBridge())
 	{
 		Bridge->RemoveLevelViewportClientListChanged(ViewportListChangedHandle);
@@ -283,6 +287,30 @@ bool FCameraShakePreviewerLinkerExtension::HasAnyShake() const
 		}
 	}
 	return false;
+}
+
+void FCameraShakePreviewerLinkerExtension::OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool bCleanupResources)
+{
+	for (TMap<FInstanceHandle, TSharedRef<FCameraShakePreviewer>>::TIterator It(Previewers); It; ++It)
+	{
+		TSharedRef<FCameraShakePreviewer> Previewer = It.Value();
+		UWorld* PreviewerWorld = Previewer->GetWorld();
+		if (PreviewerWorld == nullptr || PreviewerWorld == InWorld)
+		{
+			Previewer->RemoveAllCameraShakes();
+			Previewer->UnRegisterViewModifiers();
+			It.RemoveCurrent();
+		}
+	}
+
+	if (Previewers.IsEmpty() && ViewportListChangedHandle.IsValid())
+	{
+		if (IMovieSceneTracksEditorBridge* Bridge = GetMovieSceneTracksEditorBridge())
+		{
+			Bridge->RemoveLevelViewportClientListChanged(ViewportListChangedHandle);
+		}
+		ViewportListChangedHandle.Reset();
+	}
 }
 
 void FCameraShakePreviewerLinkerExtension::OnLevelViewportClientListChanged()

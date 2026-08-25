@@ -21,6 +21,8 @@ FCameraShakePreviewer::FCameraShakePreviewer(UWorld* InWorld)
 {
 	// Handle camera shakes being recompiled.
 	FCoreUObjectDelegates::OnObjectsReplaced.AddRaw(this, &FCameraShakePreviewer::OnObjectsReplaced);
+
+	FWorldDelegates::OnWorldCleanup.AddRaw(this, &FCameraShakePreviewer::OnWorldCleanup);
 }
 
 FCameraShakePreviewer::~FCameraShakePreviewer()
@@ -30,18 +32,25 @@ FCameraShakePreviewer::~FCameraShakePreviewer()
 		UnRegisterViewModifiers();
 	}
 
+	FWorldDelegates::OnWorldCleanup.RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
 }
 
 UCameraShakeBase* FCameraShakePreviewer::AddCameraShake(const FCameraShakePreviewerAddParams& Params)
 {
+	UWorld* ShakeWorld = World.Get();
+	if (ShakeWorld == nullptr)
+	{
+		return nullptr;
+	}
+
 	FCameraShakeBaseStartParams StartParams;
 	StartParams.Scale = Params.Scale;
 	StartParams.PlaySpace = Params.PlaySpace;
 	StartParams.UserPlaySpaceRot = Params.UserPlaySpaceRot;
 	StartParams.DurationOverride = Params.DurationOverride;
 
-	UCameraShakeBase* NewShake = NewObject<UCameraShakeBase>(World, Params.ShakeClass);
+	UCameraShakeBase* NewShake = NewObject<UCameraShakeBase>(ShakeWorld, Params.ShakeClass);
 	NewShake->StartShake(StartParams);
 
 	ActiveShakes.Add({ StartParams, NewShake, Params.SourceComponent, Params.GlobalStartTime });
@@ -244,6 +253,12 @@ void FCameraShakePreviewer::RegisterViewModifiers(FViewportFilter ViewportFilter
 		return;
 	}
 
+	UWorld* PreviewWorld = World.Get();
+	if (PreviewWorld == nullptr)
+	{
+		return;
+	}
+
 	// Register our view modifier on all appropriate viewports, and remember which viewports we did that on.
 	// We will later make sure to unregister on the same list, except for any viewport that somehow disappeared since,
 	// which we will be notified about with the OnLevelViewportClientListChanged event.
@@ -253,7 +268,7 @@ void FCameraShakePreviewer::RegisterViewModifiers(FViewportFilter ViewportFilter
 	{
 		if (LevelVC &&
 				Bridge->HasValidViewMode(LevelVC) &&
-				Bridge->GetViewportWorld(LevelVC) == World &&
+				Bridge->GetViewportWorld(LevelVC) == PreviewWorld &&
 				ViewportFilter(LevelVC))
 		{
 			RegisterViewModifier(LevelVC, bIgnoreDuplicateRegistration);
@@ -360,6 +375,19 @@ void FCameraShakePreviewer::OnLevelViewportClientListChanged()
 			Bridge->UnregisterViewModifier(RemovedViewportClient, this);
 		}
 	}
+}
+
+void FCameraShakePreviewer::OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool bCleanupResources)
+{
+	if (InWorld != World.Get())
+	{
+		return;
+	}
+
+	RemoveAllCameraShakes();
+	UnRegisterViewModifiers();
+
+	World.Reset();
 }
 
 void FCameraShakePreviewer::AddReferencedObjects(FReferenceCollector& Collector)

@@ -9,8 +9,10 @@
 #include "CoreMinimal.h"
 #include "Evaluation/MovieSceneTracksEditorBridge.h"
 #include "UObject/GCObject.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 class UCameraShakeSourceComponent;
+class UWorld;
 struct FActiveCameraShakeInfo;
 
 struct FCameraShakePreviewerAddParams
@@ -42,7 +44,7 @@ public:
 	MOVIESCENETRACKS_API FCameraShakePreviewer(UWorld* InWorld);
 	MOVIESCENETRACKS_API ~FCameraShakePreviewer();
 
-	UWorld* GetWorld() const { return World; }
+	UWorld* GetWorld() const { return World.Get(); }
 
 	MOVIESCENETRACKS_API void ModifyView(UE::MovieScene::FMovieSceneEditorViewModifierParams& Params);
 
@@ -74,11 +76,12 @@ private:
 private:
 	MOVIESCENETRACKS_API void OnModifyView(UE::MovieScene::FMovieSceneEditorViewModifierParams& Params);
 	MOVIESCENETRACKS_API void OnLevelViewportClientListChanged();
+	MOVIESCENETRACKS_API void OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bool bCleanupResources);
 
 	MOVIESCENETRACKS_API void ResetModifiers();
 
 private:
-	UWorld* World;
+	TWeakObjectPtr<UWorld> World;
 
 	TArray<UE::MovieScene::FMovieSceneEditorViewportHandle> RegisteredViewportClients;
 
