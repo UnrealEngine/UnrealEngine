@@ -55,6 +55,14 @@ namespace UE::AIE::TimePosing
 
 		EVisibility GetVisibilityFromExtension() const;
 
+		/**
+		 * True while the Sequencer "Scrub Time" hotkey (default B) is held. Queried from the engine's
+		 * global, focus-independent input state - this leaf widget never receives key events itself.
+		 * When held we keep the overlay HitTestInvisible so the click falls through to the time slider
+		 * and scrubs, instead of grabbing an anchor (mirrors the curve editor's scrub suppression).
+		 */
+		bool IsScrubTimeKeyHeld() const;
+
 		TWeakPtr<ISequencer> WeakSequencer;
 
 		/** Shared paint + mouse + drag-threshold dispatcher; same one the curve editor adapter uses. */

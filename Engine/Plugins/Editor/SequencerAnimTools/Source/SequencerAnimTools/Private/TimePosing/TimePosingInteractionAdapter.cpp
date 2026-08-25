@@ -62,6 +62,13 @@ namespace UE::AIE::TimePosing
 			return FReply::Unhandled();
 		}
 
+		// While scrubbing, never begin an anchor interaction - return before stashing MouseDownOp so no
+		// drag can start from a leftover op, and let the click fall through to time scrubbing.
+		if (bScrubbing)
+		{
+			return FReply::Unhandled();
+		}
+
 		const FVector2D LocalPos = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
 
 		const TOptional<EAnchor> Hit = InTool->HitTest(
@@ -73,10 +80,6 @@ namespace UE::AIE::TimePosing
 
 		MouseDownOp.Emplace(LocalPos, InMouseEvent.GetEffectingButton(), *Hit);
 
-		if (bScrubbing)
-		{
-			return FReply::Unhandled();
-		}
 		return FReply::Handled().PreventThrottling();
 	}
 

@@ -9,6 +9,8 @@
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "Math/Range.h"
 #include "Misc/FrameRate.h"
+#include "Misc/InputState.h"       // UE::CurveEditor::InputState (CurveEditor module, Public)
+#include "SequencerCommands.h"     // FSequencerCommands          (Sequencer module, Public)
 #include "TimePosing/Sequencer/TimePosingSequencerExtension.h"
 #include "TimePosing/TimePosingTool.h"
 
@@ -18,6 +20,10 @@ namespace UE::AIE::TimePosing
 	{
 		WeakSequencer = InArgs._WeakSequencer;
 		SetVisibility(TAttribute<EVisibility>::CreateSP(this, &STimePosingSequencerOverlay::GetVisibilityFromExtension));
+		// Anchors/falloff are positioned by frame, so any anchor outside the current view range maps to a
+		// pixel X beyond our geometry. Clip to our bounds (the section area) so those don't bleed across
+		// the rest of the SSequencer window (the outliner column, etc.).
+		SetClipping(EWidgetClipping::ClipToBounds);
 	}
 
 	FTimePosingSequencerExtension* STimePosingSequencerOverlay::ResolveExtension() const
@@ -56,6 +62,11 @@ namespace UE::AIE::TimePosing
 		// stays draggable. Currently-dragging is handled by mouse capture - once OnMouseButtonDown
 		// fires and captures, Slate routes subsequent events to us regardless of visibility.
 		return bCursorIsNearAnchor ? EVisibility::Visible : EVisibility::HitTestInvisible;
+	}
+
+	bool STimePosingSequencerOverlay::IsScrubTimeKeyHeld() const
+	{
+		return UE::CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport);
 	}
 
 	TFunction<double(FFrameNumber)> STimePosingSequencerOverlay::MakeFrameToLocalPixelX(const FGeometry& InGeometry) const
@@ -116,6 +127,15 @@ namespace UE::AIE::TimePosing
 			return;
 		}
 
+		// While the Scrub Time hotkey is held, stay HitTestInvisible so the click falls through to the
+		// time slider and scrubs instead of grabbing an anchor. This is the primary suppression path;
+		// OnMouseButtonDown also guards the one-tick race via the adapter's scrubbing flag.
+		if (IsScrubTimeKeyHeld())
+		{
+			bCursorIsNearAnchor = false;
+			return;
+		}
+
 		const FVector2D CursorScreenPos = FSlateApplication::Get().GetCursorPos();
 		const FVector2D CursorLocalPos = AllottedGeometry.AbsoluteToLocal(CursorScreenPos);
 		const FVector2D LocalSize = AllottedGeometry.GetLocalSize();
@@ -166,6 +186,12 @@ namespace UE::AIE::TimePosing
 
 	FReply STimePosingSequencerOverlay::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 	{
+		// Mirror of FCurveEditorTimePosingToolExtension::OnKeyDown: while the Scrub Time hotkey is held,
+		// don't grab an anchor. Tick normally keeps us HitTestInvisible while scrubbing so the click
+		// never reaches us; this is the backup for the one-tick race where the key goes down in the
+		// same frame as the click - the adapter drops the grab when scrubbing is set.
+		InteractionAdapter.SetScrubbing(IsScrubTimeKeyHeld());
+
 		TFunction<double(FFrameNumber)> FrameToPixel = MakeFrameToLocalPixelX(MyGeometry);
 		return InteractionAdapter.OnMouseButtonDown(*this, MyGeometry, MouseEvent, FrameToPixel, ResolveTool());
 	}
