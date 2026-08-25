@@ -66,13 +66,13 @@ namespace UnrealToolbox
 
 			if (!hordeClientRef.Client.HasValidAccessToken())
 			{
-				await hordeClientRef.Client.LoginAsync(false, cancellationToken);
+				await hordeClientRef.Client.GetAccessTokenAsync(false, cancellationToken);
 			}
 
 			if (!hordeClientRef.Client.HasValidAccessToken() && !_interactiveLoginAttempted)
 			{
 				_interactiveLoginAttempted = true;
-				await hordeClientRef.Client.LoginAsync(true, cancellationToken);
+				await hordeClientRef.Client.GetAccessTokenAsync(true, cancellationToken);
 			}
 
 			if (!hordeClientRef.Client.HasValidAccessToken())

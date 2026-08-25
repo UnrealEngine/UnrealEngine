@@ -470,7 +470,8 @@ namespace UnrealToolbox
 			IHordeClient client = hordeClientRef.Client;
 			try
 			{
-				bool result = await client.LoginAsync(true, cancellationToken);
+				string? accessToken = await client.GetAccessTokenAsync(true, cancellationToken);
+				bool result = accessToken != null || client.HasValidAccessToken();
 				if (!result)
 				{
 					ToolboxNotificationManager.PostNotification($"Connection Error: {client.ServerUrl.ToString()}", "Login Failed");

@@ -143,14 +143,16 @@ namespace UnrealToolbox.Tests
 			}
 
 			public Task<bool> LoginAsync(bool interactive, CancellationToken cancellationToken)
+				=> throw new InvalidOperationException("LoginAsync resets active authentication attempts.");
+
+			public Task<string?> GetAccessTokenAsync(bool interactive, CancellationToken cancellationToken = default)
 			{
 				LoginInteractiveValues.Add(interactive);
 				_hasValidAccessToken = _loginResults.Dequeue();
-				return Task.FromResult(_hasValidAccessToken);
+				return Task.FromResult<string?>(_hasValidAccessToken ? "access-token" : null);
 			}
 
 			public bool HasValidAccessToken() => _hasValidAccessToken;
-			public Task<string?> GetAccessTokenAsync(bool interactive, CancellationToken cancellationToken = default) => throw new NotImplementedException();
 			public Task<TClient> CreateGrpcClientAsync<TClient>(CancellationToken cancellationToken = default) where TClient : ClientBase<TClient> => throw new NotImplementedException();
 			public HordeHttpClient CreateHttpClient() => throw new NotImplementedException();
 			public IStorageNamespace GetStorageNamespace(string relativePath, string? accessToken = null) => throw new NotImplementedException();
