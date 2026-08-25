@@ -27,9 +27,7 @@ namespace UnrealToolbox
 		public ToolsView(IServiceProvider serviceProvider)
 		{
 			InitializeComponent();
-			object? refreshIconContent = _refreshIcon.Content;
 			ConfigureRestrictedIcons();
-			_refreshIcon.Content = refreshIconContent;
 
 			if (serviceProvider != null)
 			{

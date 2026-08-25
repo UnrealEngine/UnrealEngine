@@ -25,6 +25,7 @@ using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Tools;
 using FluentAvalonia.Styling;
+using FluentAvalonia.UI.Controls;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -195,9 +196,16 @@ namespace UnrealToolbox.Tests
 				Assert.Equal("Search tools and extensions", AutomationProperties.GetName(searchControl));
 				Assert.Equal(VerticalAlignment.Center, searchControl.VerticalContentAlignment);
 				Assert.NotNull(searchIcon.Content);
-				Viewbox refreshIconViewbox = Assert.IsType<Viewbox>(refreshIcon.Content);
-				Canvas refreshIconCanvas = Assert.IsType<Canvas>(refreshIconViewbox.Child);
-				Assert.IsType<Avalonia.Controls.Shapes.Path>(Assert.Single(refreshIconCanvas.Children));
+				if (searchIcon.Content is PathIcon)
+				{
+					Assert.IsType<PathIcon>(hostIcon.Content);
+					Assert.IsType<PathIcon>(refreshIcon.Content);
+				}
+				else
+				{
+					Assert.Equal(FASymbol.Repair, Assert.IsType<FASymbolIcon>(hostIcon.Content).Symbol);
+					Assert.Equal(FASymbol.Sync, Assert.IsType<FASymbolIcon>(refreshIcon.Content).Symbol);
+				}
 				Assert.Equal("Clear search", AutomationProperties.GetName(clearSearch));
 				Color toolbarColor = Color.Parse("#242428");
 				Assert.Equal(toolbarColor, Assert.IsAssignableFrom<ISolidColorBrush>(searchControl.Background).Color);
