@@ -163,6 +163,24 @@ namespace MediaShaders
 		return Result;
 	}
 
+	FMatrix MakeFullRange10BitYuvToRgb(const FMatrix& InUnscaled, double CodeStep)
+	{
+		constexpr double CodeCount = 1023.0;
+
+		checkf(CodeStep > 0.0, TEXT("CodeStep must be positive, got %f."), CodeStep);
+
+		const double Scale = 1.0 / (CodeCount * CodeStep);
+		FMatrix Result = InUnscaled;
+		for (int32 Row = 0; Row < 3; ++Row)
+		{
+			Result.M[Row][0] *= Scale;
+			Result.M[Row][1] *= Scale;
+			Result.M[Row][2] *= Scale;
+		}
+
+		return Result;
+	}
+
 	/** Setup YUV Offset in matrix */
 	FMatrix CombineColorTransformAndOffset(const FMatrix& InMatrix, const FVector& InYUVOffset)
 	{
