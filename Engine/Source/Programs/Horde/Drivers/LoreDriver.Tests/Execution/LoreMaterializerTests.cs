@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using HordeCommon.Rpc.Messages;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using JobDriver.Execution;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpenTelemetry.Trace;
 using LoreDriver.Execution;
@@ -427,8 +428,9 @@ namespace LoreDriver.Tests.Execution
 
 				string expectedHash = LoreMaterializer.ComputeViewHash(viewEntries);
 
-				// Act - trigger a state save via ConformAsync (doesn't need Lore binary)
-				await materializer.ConformAsync(false, CancellationToken.None);
+				// Act - conform syncs to the branch head; without a repository configured the sync
+				// fails, but only after the state (including ViewHash) has been persisted
+				await Assert.ThrowsExactlyAsync<WorkspaceMaterializationException>(() => materializer.ConformAsync(false, CancellationToken.None));
 
 				// Assert - load state and verify ViewHash was persisted
 				LoreMaterializer.State? state = await materializer.LoadStateForTestAsync(CancellationToken.None);
@@ -461,8 +463,9 @@ namespace LoreDriver.Tests.Execution
 				LoreMaterializerOptions options = new LoreMaterializerOptions(tempDir, workspace);
 				using LoreMaterializer materializer = new LoreMaterializer(options, s_tracer, s_logger);
 
-				// Act
-				await materializer.ConformAsync(false, CancellationToken.None);
+				// Act - conform syncs to the branch head; without a repository configured the sync
+				// fails, but only after the state (including ViewHash) has been persisted
+				await Assert.ThrowsExactlyAsync<WorkspaceMaterializationException>(() => materializer.ConformAsync(false, CancellationToken.None));
 
 				// Assert
 				LoreMaterializer.State? state = await materializer.LoadStateForTestAsync(CancellationToken.None);
@@ -480,9 +483,128 @@ namespace LoreDriver.Tests.Execution
 
 		#endregion
 
+		#region GetCliRevision Tests
+
+		[TestMethod]
+		public void GetCliRevision_LatestChangeNumber_ReturnsBranchHead()
+		{
+			Assert.AreEqual("main@HEAD", LoreMaterializer.GetCliRevision(IWorkspaceMaterializer.LatestChangeNumber, null, null));
+			Assert.AreEqual("release@HEAD", LoreMaterializer.GetCliRevision(IWorkspaceMaterializer.LatestChangeNumber, null, "release"));
+		}
+
+		[TestMethod]
+		public void GetCliRevision_LatestChangeNumber_IgnoresRevisionHash()
+		{
+			// A conform syncs the branch head even when the workspace message carries a stale revision
+			Assert.AreEqual("main@HEAD", LoreMaterializer.GetCliRevision(IWorkspaceMaterializer.LatestChangeNumber, "451126", null));
+		}
+
+		[TestMethod]
+		public void GetCliRevision_HashRevision_PassedRaw()
+		{
+			string hash = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2";
+			Assert.AreEqual(hash, LoreMaterializer.GetCliRevision(123, hash, null));
+			// The branch does not qualify a hash - a hash may live on any branch
+			Assert.AreEqual(hash, LoreMaterializer.GetCliRevision(123, hash, "release"));
+		}
+
+		[TestMethod]
+		public void GetCliRevision_NumericRevision_QualifiedByBranch()
+		{
+			// Revision numbers are per-branch, so the CLI needs the branch to resolve them
+			Assert.AreEqual("main@451126", LoreMaterializer.GetCliRevision(451126, "451126", null));
+			Assert.AreEqual("release@451126", LoreMaterializer.GetCliRevision(451126, "451126", "release"));
+		}
+
+		[TestMethod]
+		public void GetCliRevision_EmptyHashWithChangeNumber_UsesChangeNumber()
+		{
+			Assert.AreEqual("main@12345", LoreMaterializer.GetCliRevision(12345, null, null));
+			Assert.AreEqual("release@12345", LoreMaterializer.GetCliRevision(12345, String.Empty, "release"));
+		}
+
+		[TestMethod]
+		public void GetCliRevision_NoUsableRevision_Throws()
+		{
+			Assert.ThrowsExactly<WorkspaceMaterializationException>(() => LoreMaterializer.GetCliRevision(0, null, null));
+			Assert.ThrowsExactly<WorkspaceMaterializationException>(() => LoreMaterializer.GetCliRevision(-1, String.Empty, "main"));
+		}
+
+		#endregion
+
+		#region Workspace Validity Tests
+
+		[TestMethod]
+		public void HasKnownMetadataDir_RecognizesEitherCliGeneration()
+		{
+			// The CLI's metadata directory renamed across generations (".urc", then ".lore" since
+			// 0.8.x). Recognizing only one makes every conform and job sync silently degrade to a
+			// full clean clone - the workspace looks invalid and gets wiped.
+			string tempDir = Path.Combine(Path.GetTempPath(), "lore-materializer-test-" + Guid.NewGuid().ToString("N"));
+			try
+			{
+				using LoreMaterializer materializer = CreateMaterializer(tempDir, "marker-test");
+				string syncDir = materializer.SyncDir.FullName;
+
+				// No metadata dir: not a repository
+				Directory.CreateDirectory(syncDir);
+				Assert.IsFalse(materializer.HasKnownMetadataDir(), "Empty workspace should not be a valid repository");
+
+				// ".lore" (CLI 0.8.x and later): valid
+				Directory.CreateDirectory(Path.Combine(syncDir, ".lore"));
+				Assert.IsTrue(materializer.HasKnownMetadataDir(), "Workspace with .lore should be a valid repository");
+
+				// ".urc" alone (older CLI generations): still valid
+				Directory.Delete(Path.Combine(syncDir, ".lore"));
+				Directory.CreateDirectory(Path.Combine(syncDir, ".urc"));
+				Assert.IsTrue(materializer.HasKnownMetadataDir(), "Workspace with .urc should be a valid repository");
+			}
+			finally
+			{
+				if (Directory.Exists(tempDir))
+				{
+					Directory.Delete(tempDir, true);
+				}
+			}
+		}
+
+		[TestMethod]
+		public async Task IsValidLoreRepositoryAsync_CliUnavailable_FallsBackToMetadataDir()
+		{
+			// The CLI probe is the authority; when the CLI cannot run at all, validity falls back
+			// to the metadata directory check rather than condemning the workspace to a re-clone.
+			string tempDir = Path.Combine(Path.GetTempPath(), "lore-materializer-test-" + Guid.NewGuid().ToString("N"));
+			try
+			{
+				string missingCli = Path.Combine(tempDir, "no-such-lore");
+				using LoreMaterializer materializer = CreateMaterializer(tempDir, "probe-test", missingCli);
+				string syncDir = materializer.SyncDir.FullName;
+
+				// No workspace directory at all: invalid without running anything
+				Assert.IsFalse(await materializer.IsValidLoreRepositoryAsync(CancellationToken.None), "Missing workspace should not be a valid repository");
+
+				// CLI unavailable, no metadata dir: invalid
+				Directory.CreateDirectory(syncDir);
+				Assert.IsFalse(await materializer.IsValidLoreRepositoryAsync(CancellationToken.None), "Empty workspace should not be a valid repository");
+
+				// CLI unavailable, metadata dir present: fallback accepts it
+				Directory.CreateDirectory(Path.Combine(syncDir, ".lore"));
+				Assert.IsTrue(await materializer.IsValidLoreRepositoryAsync(CancellationToken.None), "Fallback should accept a workspace with a metadata dir");
+			}
+			finally
+			{
+				if (Directory.Exists(tempDir))
+				{
+					Directory.Delete(tempDir, true);
+				}
+			}
+		}
+
+		#endregion
+
 		#region Helper Methods
 
-		private static LoreMaterializer CreateMaterializer(string dirPath = "/test/workspace", string identifier = "test-workspace")
+		private static LoreMaterializer CreateMaterializer(string dirPath = "/test/workspace", string identifier = "test-workspace", string? loreExecutablePath = null)
 		{
 			RpcAgentWorkspace workspace = new RpcAgentWorkspace
 			{
@@ -490,7 +612,7 @@ namespace LoreDriver.Tests.Execution
 				Stream = "/Test/Main"
 			};
 
-			LoreMaterializerOptions options = new LoreMaterializerOptions(dirPath, workspace);
+			LoreMaterializerOptions options = new LoreMaterializerOptions(dirPath, workspace, loreExecutablePath: loreExecutablePath);
 			return new LoreMaterializer(options, s_tracer, s_logger);
 		}
 

@@ -1154,10 +1154,11 @@ namespace HordeServer.VersionControl.Lore
 			/// <inheritdoc/>
 			public async ValueTask<CommitIdWithOrder> GetOrderedAsync(CommitId commitId, CancellationToken cancellationToken = default)
 			{
-				// If already a CommitIdWithOrder with a valid Order, return it
+				// If already a CommitIdWithOrder with a valid Order, return it as-is (the name may be
+				// a hash that must survive - see below)
 				if (commitId is CommitIdWithOrder ordered && ordered.Order > 0)
 				{
-					return CommitIdWithOrder.FromPerforceChange(ordered.Order);
+					return ordered;
 				}
 
 				// If numeric, convert directly
@@ -1166,9 +1167,13 @@ namespace HordeServer.VersionControl.Lore
 					return CommitIdWithOrder.FromPerforceChange(ToChangeNumber(number));
 				}
 
-				// If hash, look up the commit to get its numeric Number
+				// Hash-named commit: keep the hash as the name so downstream consumers (the RevisionHash
+				// forwarded to the agent workspace) can sync the exact commit. Revision numbers are
+				// per-branch, so the number alone would resolve against the stream's default branch and
+				// point a feature-branch commit at the wrong revision. The per-branch number still
+				// provides the order.
 				ICommit commit = await GetAsync(commitId, cancellationToken);
-				return commit.Id;
+				return new CommitIdWithOrder(commitId.Name, commit.Id.Order);
 			}
 
 			/// <summary>

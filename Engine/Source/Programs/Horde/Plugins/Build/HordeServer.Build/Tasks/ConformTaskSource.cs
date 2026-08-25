@@ -36,6 +36,7 @@ namespace HordeServer.Tasks
 		readonly SingletonDocument<ConformList> _conformList;
 		readonly PerforceLoadBalancer _perforceLoadBalancer;
 		readonly ILogCollection _logCollection;
+		readonly IEnumerable<IWorkspaceMessageEnricher> _workspaceEnrichers;
 		readonly ILogger _logger;
 		readonly IOptionsMonitor<BuildServerConfig> _settings;
 		readonly IOptionsMonitor<BuildConfig> _buildConfig;
@@ -44,13 +45,14 @@ namespace HordeServer.Tasks
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public ConformTaskSource(IMongoService mongoService, IAgentCollection agentCollection, PoolService poolService, ILogCollection logCollection, PerforceLoadBalancer perforceLoadBalancer, IClock clock, IOptionsMonitor<BuildServerConfig> settings, IOptionsMonitor<BuildConfig> buildConfig, ILogger<ConformTaskSource> logger)
+		public ConformTaskSource(IMongoService mongoService, IAgentCollection agentCollection, PoolService poolService, ILogCollection logCollection, PerforceLoadBalancer perforceLoadBalancer, IEnumerable<IWorkspaceMessageEnricher> workspaceEnrichers, IClock clock, IOptionsMonitor<BuildServerConfig> settings, IOptionsMonitor<BuildConfig> buildConfig, ILogger<ConformTaskSource> logger)
 		{
 			_agentCollection = agentCollection;
 			_poolService = poolService;
 			_conformList = new SingletonDocument<ConformList>(mongoService);
 			_perforceLoadBalancer = perforceLoadBalancer;
 			_logCollection = logCollection;
+			_workspaceEnrichers = workspaceEnrichers;
 			_settings = settings;
 			_buildConfig = buildConfig;
 			_logger = logger;
@@ -166,6 +168,7 @@ namespace HordeServer.Tasks
 				ConformTask task = new ConformTask();
 				if (await GetWorkspacesAsync(agent, task.Workspaces, cancellationToken))
 				{
+					task.DriverName = GetConformDriverName(task.Workspaces);
 					LeaseId leaseId = new LeaseId(BinaryIdUtils.CreateNew());
 					if (await AllocateConformLeaseAsync(agent.Id, task.Workspaces, leaseId, cancellationToken))
 					{
@@ -215,9 +218,54 @@ namespace HordeServer.Tasks
 				{
 					return false;
 				}
+
+				// Let plugins overlay VCS-specific credentials; conform has no job, so the job-time
+				// enricher path never runs for these workspaces. Enrichers may only set fields the
+				// AgentWorkspaceInfo reconstruction ignores (see IWorkspaceMessageEnricher).
+				RpcAgentWorkspace workspaceMessage = workspaces[^1];
+				foreach (IWorkspaceMessageEnricher enricher in _workspaceEnrichers)
+				{
+					try
+					{
+						await enricher.EnrichConformWorkspaceAsync(workspaceMessage, agent, cancellationToken);
+					}
+					catch (Exception ex)
+					{
+						_logger.LogError(ex, "Workspace enricher {Enricher} threw while enriching conform workspace {Identifier} for agent {AgentId}", enricher.GetType().Name, workspaceMessage.Identifier, agent.Id);
+					}
+				}
 			}
 
 			return true;
+		}
+
+		/// <summary>
+		/// Names the driver a conform lease over the given workspaces must run with, or an empty
+		/// string for the default JobDriver. The first non-default answer wins; conflicting answers
+		/// are logged (a single conform process can only run one driver).
+		/// </summary>
+		string GetConformDriverName(IEnumerable<RpcAgentWorkspace> workspaces)
+		{
+			string driverName = String.Empty;
+			foreach (RpcAgentWorkspace workspace in workspaces)
+			{
+				foreach (IWorkspaceMessageEnricher enricher in _workspaceEnrichers)
+				{
+					string? name = enricher.GetConformDriverName(workspace);
+					if (!String.IsNullOrEmpty(name))
+					{
+						if (driverName.Length == 0)
+						{
+							driverName = name;
+						}
+						else if (!String.Equals(driverName, name, StringComparison.OrdinalIgnoreCase))
+						{
+							_logger.LogWarning("Conflicting conform drivers {DriverA} and {DriverB} for workspace {Identifier}; using the first", driverName, name, workspace.Identifier);
+						}
+					}
+				}
+			}
+			return driverName;
 		}
 
 		/// <inheritdoc/>
@@ -245,6 +293,9 @@ namespace HordeServer.Tasks
 					return false;
 				}
 
+				// Non-Perforce workspaces (e.g. Lore) still count against the Perforce cluster's
+				// conform budget here: enrichment rewrites ServerAndPort but BaseServerAndPort keeps
+				// pointing at the cluster server the load balancer picked. Conservative, accepted.
 				HashSet<string> servers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 				foreach (RpcAgentWorkspace workspace in workspaces)
 				{

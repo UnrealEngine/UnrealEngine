@@ -167,8 +167,10 @@ namespace HordeServer.Jobs
 
 			RpcGetJobResponse response = new RpcGetJobResponse();
 			response.StreamId = job.StreamId.ToString();
-			response.Change = job.CommitId.TryGetPerforceChange() ?? 0;
-			response.CodeChange = job.CodeCommitId?.TryGetPerforceChange() ?? 0;
+			// Hash-named commits (non-Perforce VCS) fall back to the order, which for Lore is the
+			// per-branch revision number. A zero here would fail the job (executors reject it).
+			response.Change = job.CommitId.GetPerforceChangeOrOrder();
+			response.CodeChange = job.CodeCommitId?.GetPerforceChangeOrOrder() ?? 0;
 			response.PreflightChange = job.PreflightCommitId?.TryGetPerforceChange() ?? 0;
 			response.CommitId = job.CommitId.ToString();
 			if (job.PreflightCommitId != null)
@@ -240,8 +242,11 @@ namespace HordeServer.Jobs
 			response.StreamId = streamConfig.Id.ToString();
 			response.StreamName = streamConfig.Name;
 			response.EnginePath = streamConfig.EnginePath;
-			response.Change = job.CommitId.TryGetPerforceChange() ?? 0;
-			response.CodeChange = job.CodeCommitId?.TryGetPerforceChange() ?? 0;
+			// Hash-named commits (non-Perforce VCS) fall back to the order, which for Lore is the
+			// per-branch revision number. A zero here would fail the job (executors reject it).
+			// PreflightChange keeps the numeric-only behavior: a hash preflight rides RevisionHash.
+			response.Change = job.CommitId.GetPerforceChangeOrOrder();
+			response.CodeChange = job.CodeCommitId?.GetPerforceChangeOrOrder() ?? 0;
 			response.PreflightChange = job.PreflightCommitId?.TryGetPerforceChange() ?? 0;
 			response.CommitId = job.CommitId.ToString();
 			if (job.PreflightCommitId != null)

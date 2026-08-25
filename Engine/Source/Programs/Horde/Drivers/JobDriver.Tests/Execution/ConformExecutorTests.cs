@@ -19,6 +19,26 @@ using SyncOptions = JobDriver.Execution.SyncOptions;
 namespace JobDriver.Tests.Execution;
 
 [TestClass]
+public class ConformDispatchTest
+{
+	[TestMethod]
+	public void IsManagedWorkspace_ClassifiesByMaterializerName()
+	{
+		// No materializer named (or the explicit ManagedWorkspace name) -> ManagedWorkspace path
+		Assert.IsTrue(ConformExecutor.IsManagedWorkspace(""));
+		Assert.IsTrue(ConformExecutor.IsManagedWorkspace("useHaveTable=false"));
+		Assert.IsTrue(ConformExecutor.IsManagedWorkspace("name=managedWorkspace"));
+		Assert.IsTrue(ConformExecutor.IsManagedWorkspace("name=ManagedWorkspace&numParallelSyncThreads=4"));
+
+		// Any other named materializer resolves through the factory list
+		Assert.IsFalse(ConformExecutor.IsManagedWorkspace("name=perforce"));
+		Assert.IsFalse(ConformExecutor.IsManagedWorkspace("name=Perforce&syncThreads=8"));
+		Assert.IsFalse(ConformExecutor.IsManagedWorkspace("name=Lore&branch=main"));
+		Assert.IsFalse(ConformExecutor.IsManagedWorkspace("?name=Lore&branch=main&repository=Foo"));
+	}
+}
+
+[TestClass]
 public class ConformTest : BasePerforceFixtureTest
 {
 	private static Tracer NoOpTracer { get; } = TracerProvider.Default.GetTracer("NoOp");

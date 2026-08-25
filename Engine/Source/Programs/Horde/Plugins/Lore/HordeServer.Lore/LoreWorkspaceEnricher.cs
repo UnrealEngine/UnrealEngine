@@ -36,8 +36,16 @@ namespace HordeServer.VersionControl.Lore
 		}
 
 		/// <inheritdoc/>
-		public async Task EnrichAsync(RpcAgentWorkspace workspace, AgentWorkspaceInfo workspaceInfo, IAgent agent, IJob job, CancellationToken cancellationToken)
+		public async Task EnrichAsync(RpcAgentWorkspace workspace, AgentWorkspaceInfo workspaceInfo, IAgent agent, IJob job, bool forAutoSdk, CancellationToken cancellationToken)
 		{
+			// The AutoSDK workspace inherits the main workspace's Method (so the driver routes it to a
+			// compatible materializer family) but always materializes from Perforce. Overwriting its
+			// server/ticket with Lore credentials would break the AutoSDK sync.
+			if (forAutoSdk)
+			{
+				return;
+			}
+
 			// Only enrich Lore workspaces
 			if (!_loreWorkspaceService.IsLoreWorkspace(workspace))
 			{
@@ -79,6 +87,29 @@ namespace HordeServer.VersionControl.Lore
 			_loreWorkspaceService.PopulateLoreCredentials(workspace, revisionIdentifier);
 		}
 
+		/// <inheritdoc/>
+		public Task EnrichConformWorkspaceAsync(RpcAgentWorkspace workspace, IAgent agent, CancellationToken cancellationToken)
+		{
+			if (_loreWorkspaceService.IsLoreWorkspace(workspace))
+			{
+				// Credentials only - ServerAndPort and Ticket are ignored by the AgentWorkspaceInfo
+				// reconstruction, so the conform loop still converges. RevisionHash stays empty: a
+				// conform syncs the branch head, and the branch rides the Method query string from
+				// the workspace config. Never touch Method here (see IWorkspaceMessageEnricher).
+				_logger.LogDebug("Enriching Lore conform workspace {Identifier} for agent {AgentId}", workspace.Identifier, agent.Id);
+				_loreWorkspaceService.PopulateLoreCredentials(workspace);
+			}
+			return Task.CompletedTask;
+		}
+
+		/// <inheritdoc/>
+		public string? GetConformDriverName(RpcAgentWorkspace workspace)
+		{
+			// The default JobDriver has no Lore materializer factory; conform leases covering a Lore
+			// workspace must run the LoreDriver, which registers JobDriver's factories plus Lore's.
+			return _loreWorkspaceService.IsLoreWorkspace(workspace) ? "LoreDriver" : null;
+		}
+
 		/// <summary>
 		/// Resolves the branch for a preflight commit and updates the workspace Method query string.
 		/// </summary>
@@ -112,12 +143,10 @@ namespace HordeServer.VersionControl.Lore
 				}
 				else
 				{
-					// TODO: This is expected to fail when commit is not HEAD of any branch.
-					// When we add "accept branch name in UI", this warning should become an error for hash-only inputs.
-					_logger.LogWarning(
-						"Could not resolve branch for preflight commit {CommitHash}. " +
-						"This may fail at sync time if the commit is not on the configured branch. " +
-						"Consider specifying the branch directly in the dashboard.",
+					// Expected when the commit is not the HEAD of any branch. Best-effort metadata:
+					// the driver syncs the raw hash, which works regardless of branch.
+					_logger.LogInformation(
+						"Could not resolve branch for preflight commit {CommitHash} (not the HEAD of any branch); the agent syncs the hash directly",
 						commitHash.Substring(0, Math.Min(12, commitHash.Length)));
 				}
 			}

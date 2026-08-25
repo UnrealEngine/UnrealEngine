@@ -2,6 +2,7 @@
 
 using System.Collections.Specialized;
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -30,6 +31,13 @@ namespace LoreDriver.Execution;
 /// <param name="Repository">Lore repository name (e.g., "MyRepo"). Passed via Method query string from the server.</param>
 /// <param name="Branch">Lore branch name to sync from (e.g., "main"). If not specified, derived from stream name.</param>
 /// <param name="DirectFileIo">Use direct file I/O instead of memory mapping. Fixes macOS signed executable issues with sparse files on APFS. Defaults to true on macOS.</param>
+/// <param name="MaxConnections">Cap on parallel connections during transfers (CLI --max-connections). Null leaves the CLI default. The Lore counterpart of the Perforce syncThreads knob.</param>
+/// <param name="FileCountLimit">Cap on files open in parallel (CLI --file-count-limit). Null leaves the CLI default.</param>
+/// <param name="FileSizeLimit">Cap on total bytes open in parallel (CLI --file-size-limit). Null leaves the CLI default.</param>
+/// <param name="CompressLimit">Cap on parallel compress operations (CLI --compress-limit). Null leaves the CLI default.</param>
+/// <param name="UseSharedStore">Back clones with the machine-wide shared immutable store instead of a per-workspace store (CLI --use-shared-store). Content then survives workspace wipes, so the clone fallback stops costing a full re-download.</param>
+/// <param name="SharedStorePath">Shared store location override (CLI --shared-store-path). Null uses the system default. Only meaningful with <paramref name="UseSharedStore"/>.</param>
+/// <param name="CacheFragments">Cache fragment payloads fetched from remote in the local store (CLI --cache), trading disk for faster re-syncs.</param>
 public record LoreMaterializerOptions(
 	string DirPath,
 	RpcAgentWorkspace AgentWorkspace,
@@ -40,9 +48,16 @@ public record LoreMaterializerOptions(
 	string? LoreExecutablePath = null,
 	string? Repository = null,
 	string? Branch = null,
-	bool DirectFileIo = false)
+	bool DirectFileIo = false,
+	int? MaxConnections = null,
+	int? FileCountLimit = null,
+	long? FileSizeLimit = null,
+	int? CompressLimit = null,
+	bool UseSharedStore = false,
+	string? SharedStorePath = null,
+	bool CacheFragments = false)
 {
-	/// <inheritdoc cref="LoreMaterializerOptions(String, RpcAgentWorkspace, String, IReadOnlyDictionary{String, String}, Int32, Int32, String, String, String, Boolean)"/>
+	/// <inheritdoc cref="LoreMaterializerOptions(String, RpcAgentWorkspace, String, IReadOnlyDictionary{String, String}, Int32, Int32, String, String, String, Boolean, Nullable{Int32}, Nullable{Int32}, Nullable{Int64}, Nullable{Int32}, Boolean, String, Boolean)"/>
 	public LoreMaterializerOptions(string dirPath, RpcAgentWorkspace agentWorkspace, string? hostName = null, IReadOnlyDictionary<string, string>? envVars = null, int? maxFileConcurrency = null, int? maxFileScanConcurrency = null, string? loreExecutablePath = null, string? repository = null, string? branch = null, bool? directFileIo = null)
 		: this(
 			  dirPath,
@@ -100,6 +115,42 @@ public record LoreMaterializerOptions(
 	}
 
 	/// <summary>
+	/// Global CLI options appended to every materializing lore invocation (clone, sync, reset).
+	/// Always includes --non-interactive and --no-pager: a prompt or a pager on an agent hangs
+	/// the lease until the timeout kills it. The parallelism caps and --cache are appended only
+	/// when configured, leaving the CLI defaults otherwise.
+	/// </summary>
+	public string GetGlobalCliArguments()
+	{
+		List<string> args = new List<string> { "--non-interactive", "--no-pager" };
+		if (MaxConnections is int maxConnections)
+		{
+			args.Add("--max-connections");
+			args.Add(maxConnections.ToString(CultureInfo.InvariantCulture));
+		}
+		if (FileCountLimit is int fileCountLimit)
+		{
+			args.Add("--file-count-limit");
+			args.Add(fileCountLimit.ToString(CultureInfo.InvariantCulture));
+		}
+		if (FileSizeLimit is long fileSizeLimit)
+		{
+			args.Add("--file-size-limit");
+			args.Add(fileSizeLimit.ToString(CultureInfo.InvariantCulture));
+		}
+		if (CompressLimit is int compressLimit)
+		{
+			args.Add("--compress-limit");
+			args.Add(compressLimit.ToString(CultureInfo.InvariantCulture));
+		}
+		if (CacheFragments)
+		{
+			args.Add("--cache");
+		}
+		return String.Join(" ", args);
+	}
+
+	/// <summary>
 	/// Gets the runtime platform directory name (e.g., "win-x64", "linux-x64", "osx-arm64")
 	/// </summary>
 	private static string GetRuntimePlatformDirectory()
@@ -141,32 +192,77 @@ public record LoreMaterializerOptions(
 	/// - repository: Lore repository name (e.g., "MyRepo")
 	/// - branch: Lore branch name to sync from (e.g., "main")
 	/// - directIo: Use direct file I/O instead of memory mapping (true/false). Defaults to true on macOS.
+	/// - maxConnections, fileCountLimit, fileSizeLimit, compressLimit: transfer parallelism caps,
+	///   forwarded as the matching lore global flags. Unset leaves the CLI defaults. These are the
+	///   Lore counterparts of the Perforce syncThreads/syncBatch/syncBatchSize knobs.
+	/// - useSharedStore (true/false), sharedStorePath: back clones with the machine-wide shared
+	///   immutable store, so content survives workspace wipes.
+	/// - cache (true/false): cache fragment payloads fetched from remote in the local store,
+	///   trading disk for faster re-syncs.
 	/// </summary>
 	/// <param name="dirPath">Base directory for this workspace</param>
 	/// <param name="agentWorkspace">Workspace options</param>
 	public static LoreMaterializerOptions FromMethodString(string dirPath, RpcAgentWorkspace agentWorkspace)
 	{
-		string? repository = null;
-		string? branch = null;
-		bool? directFileIo = null;
-
-		if (!String.IsNullOrEmpty(agentWorkspace.Method))
+		if (String.IsNullOrEmpty(agentWorkspace.Method))
 		{
-			NameValueCollection queryParams = HttpUtility.ParseQueryString(agentWorkspace.Method);
-			repository = queryParams["repository"];
-			branch = queryParams["branch"];
-
-			// Parse directIo option - defaults to true on macOS to fix signed executable issues
-			string? directIoStr = queryParams["directIo"];
-			if (!String.IsNullOrEmpty(directIoStr))
-			{
-				directFileIo = directIoStr.Equals("true", StringComparison.OrdinalIgnoreCase) ||
-				               directIoStr.Equals("1", StringComparison.Ordinal);
-			}
+			return new LoreMaterializerOptions(dirPath, agentWorkspace);
 		}
 
-		return new LoreMaterializerOptions(dirPath, agentWorkspace, repository: repository, branch: branch, directFileIo: directFileIo);
+		NameValueCollection queryParams = HttpUtility.ParseQueryString(agentWorkspace.Method);
+
+		// directIo defaults to true on macOS to fix signed executable issues
+		bool? directFileIo = null;
+		string? directIoStr = queryParams["directIo"];
+		if (!String.IsNullOrEmpty(directIoStr))
+		{
+			directFileIo = ParseBoolValue(directIoStr);
+		}
+
+		LoreMaterializerOptions options = new LoreMaterializerOptions(dirPath, agentWorkspace, repository: queryParams["repository"], branch: queryParams["branch"], directFileIo: directFileIo);
+
+		// Transfer parallelism caps
+		if (Int32.TryParse(queryParams["maxConnections"], out int maxConnections))
+		{
+			options = options with { MaxConnections = maxConnections };
+		}
+		if (Int32.TryParse(queryParams["fileCountLimit"], out int fileCountLimit))
+		{
+			options = options with { FileCountLimit = fileCountLimit };
+		}
+		if (Int64.TryParse(queryParams["fileSizeLimit"], out long fileSizeLimit))
+		{
+			options = options with { FileSizeLimit = fileSizeLimit };
+		}
+		if (Int32.TryParse(queryParams["compressLimit"], out int compressLimit))
+		{
+			options = options with { CompressLimit = compressLimit };
+		}
+
+		// Shared immutable store
+		string? useSharedStoreStr = queryParams["useSharedStore"];
+		if (!String.IsNullOrEmpty(useSharedStoreStr))
+		{
+			options = options with { UseSharedStore = ParseBoolValue(useSharedStoreStr) };
+		}
+		string? sharedStorePath = queryParams["sharedStorePath"];
+		if (!String.IsNullOrEmpty(sharedStorePath))
+		{
+			options = options with { SharedStorePath = sharedStorePath };
+		}
+
+		// Local caching of remotely fetched fragment payloads
+		string? cacheStr = queryParams["cache"];
+		if (!String.IsNullOrEmpty(cacheStr))
+		{
+			options = options with { CacheFragments = ParseBoolValue(cacheStr) };
+		}
+
+		return options;
 	}
+
+	static bool ParseBoolValue(string value)
+		=> value.Equals("true", StringComparison.OrdinalIgnoreCase) || value.Equals("1", StringComparison.Ordinal);
 }
 
 /// <summary>
@@ -286,6 +382,11 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 				shelveChangeNum);
 		}
 
+		// Resolve the CLI revision up front so an unusable revision fails before any state is touched
+		string cliRevision = GetCliRevision(changeNum, _options.AgentWorkspace.RevisionHash, _options.Branch);
+		_logger.LogInformation("Revision: {RevisionHash} (change: {ChangeNum}, CLI format: {CliRevision})",
+			_options.AgentWorkspace.RevisionHash, changeNum, cliRevision);
+
 		// Write view file before sync
 		await WriteViewFileAsync(cancellationToken);
 
@@ -308,13 +409,12 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 
 		await SaveStateAsync(TransactionStatus.Dirty, changeNum, shelveChangeNum, [], cancellationToken);
 
-		// Step 2: Check if workspace already has a valid Lore repository
-		// Legacy: Rust CLI creates ".urc" directory
-		// If so, use incremental sync instead of full clone
-		bool hasExistingRepo = IsValidLoreRepository();
+		// Step 2: Check if workspace already has a valid Lore repository (the CLI is the
+		// authority). If so, use incremental sync instead of full clone
+		bool hasExistingRepo = await IsValidLoreRepositoryAsync(cancellationToken);
 
 		// Step 2a: If the previous sync didn't complete cleanly, don't trust the workspace.
-		// A partial clone/sync may have left a .urc directory but the files are incomplete.
+		// A partial clone/sync may have left a metadata directory but the files are incomplete.
 		if (hasExistingRepo && previousState?.Status == TransactionStatus.Dirty)
 		{
 			_logger.LogInformation("Previous sync did not complete cleanly (state is Dirty). Forcing clean clone.");
@@ -361,7 +461,7 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 		{
 			// Use incremental sync - only downloads changed files
 			_logger.LogInformation("Using incremental sync for existing Lore workspace");
-			await SyncToRevisionAsync(cancellationToken);
+			await SyncToRevisionAsync(cliRevision, cancellationToken);
 		}
 		else
 		{
@@ -378,7 +478,7 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 			Directory.CreateDirectory(_workspaceDir.FullName);
 
 			// Clone with view and specific revision
-			await CloneWithRevisionAsync(cancellationToken);
+			await CloneWithRevisionAsync(cliRevision, cancellationToken);
 		}
 
 		// Step 3: macOS workaround - Lore binary needs proper signing (see class remarks)
@@ -426,12 +526,38 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 	/// <summary>
 	/// Checks if the workspace directory contains a valid Lore repository
 	/// </summary>
-	// Legacy: Rust CLI creates ".urc" directory
-	private bool IsValidLoreRepository()
+	internal async Task<bool> IsValidLoreRepositoryAsync(CancellationToken cancellationToken)
 	{
-		// Legacy: Rust CLI creates ".urc" directory
-		string urcDir = Path.Combine(_workspaceDir.FullName, ".urc");
-		return Directory.Exists(urcDir);
+		if (!Directory.Exists(_workspaceDir.FullName))
+		{
+			return false;
+		}
+
+		// The binary is the authority on whether this is a workspace it can sync. Its metadata
+		// layout has renamed across generations (".urc", then ".lore" since 0.8.x), and testing
+		// for a directory name couples the driver to one generation - a mismatch silently
+		// degrades every sync to a full clean clone. The probe is a local state read; a workspace
+		// it rejects gets the clone path, which is also what a failed sync would fall back to.
+		try
+		{
+			int exitCode = await ExecuteLoreAsync("status --revision-only", _workspaceDir.FullName, cancellationToken);
+			return exitCode == 0;
+		}
+		catch (Exception ex) when (ex is not OperationCanceledException)
+		{
+			_logger.LogWarning(ex, "Failed to run the Lore CLI to probe workspace validity at {Path}; falling back to the metadata directory check", _workspaceDir.FullName);
+			return HasKnownMetadataDir();
+		}
+	}
+
+	/// <summary>
+	/// Fallback validity check for when the Lore CLI cannot run at all: the CLI's metadata
+	/// directory, ".lore" since 0.8.x, ".urc" from older binaries.
+	/// </summary>
+	internal bool HasKnownMetadataDir()
+	{
+		return Directory.Exists(Path.Combine(_workspaceDir.FullName, ".lore"))
+			|| Directory.Exists(Path.Combine(_workspaceDir.FullName, ".urc"));
 	}
 
 	/// <summary>
@@ -493,6 +619,9 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 	{
 		string executable = _options.GetLoreExecutable();
 
+		// Every invocation carries the global options (interactivity guards, parallelism caps)
+		arguments = $"{arguments} {_options.GetGlobalCliArguments()}";
+
 		// Redact sensitive arguments (API keys) before logging
 		_logger.LogInformation("Executing: {Executable} {Arguments}", executable, RedactArguments(arguments));
 
@@ -546,7 +675,17 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 
 		await process.WaitForExitAsync(cancellationToken);
 
-		_logger.LogInformation("Lore exited with code {ExitCode}", process.ExitCode);
+		// Exit code 2 is the CLI's argument-parse failure: the driver passed a flag this lore
+		// binary does not have. That is a driver/CLI version mismatch (a Horde bug), not an
+		// operational failure, and must not hide behind a fallback path.
+		if (process.ExitCode == 2)
+		{
+			_logger.LogError("Lore rejected the command line (exit code 2) - driver/CLI flag mismatch: {Executable} {Arguments}", executable, RedactArguments(arguments));
+		}
+		else
+		{
+			_logger.LogInformation("Lore exited with code {ExitCode}", process.ExitCode);
+		}
 		return process.ExitCode;
 	}
 
@@ -651,18 +790,20 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 		Dictionary<string, string> envVars = ManagedProcess.GetCurrentEnvVars();
 		envVars["LORE_API_KEY"] = apiKey;
 
+		// --non-interactive guards the lease: an interactive prompt would hang until the
+		// lease timeout kills the driver.
 		string shellArgs;
 		string executable = _options.GetLoreExecutable();
 		if (OperatingSystem.IsWindows())
 		{
-			shellArgs = $"\"{executable}\" login --debug {normalizedUrl} --token-type api-key --token %LORE_API_KEY% --no-browser";
+			shellArgs = $"\"{executable}\" login --debug {normalizedUrl} --token-type api-key --token %LORE_API_KEY% --no-browser --non-interactive";
 		}
 		else
 		{
 			// Entire command must be in one pair of single quotes so ManagedProcess
 			// (which converts ' to " on Unix) passes it as a single arg to sh -c.
 			// The shell then expands $LORE_API_KEY from the environment.
-			shellArgs = $"'{executable} login --debug {normalizedUrl} --token-type api-key --token $LORE_API_KEY --no-browser'";
+			shellArgs = $"'{executable} login --debug {normalizedUrl} --token-type api-key --token $LORE_API_KEY --no-browser --non-interactive'";
 		}
 
 		string shell;
@@ -680,7 +821,7 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 
 		string arguments = $"{shellFlag} {shellArgs}";
 
-		_logger.LogInformation("Executing: {Shell} {ShellFlag} {Executable} login --debug {Url} --token-type api-key --token [REDACTED] --no-browser", shell, shellFlag, executable, normalizedUrl);
+		_logger.LogInformation("Executing: {Shell} {ShellFlag} {Executable} login --debug {Url} --token-type api-key --token [REDACTED] --no-browser --non-interactive", shell, shellFlag, executable, normalizedUrl);
 
 		using ManagedProcessGroup processGroup = new ManagedProcessGroup();
 		using ManagedProcess process = new ManagedProcess(
@@ -752,34 +893,41 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 	}
 
 	/// <summary>
-	/// Formats a revision identifier for the Lore CLI.
-	/// Numeric revisions use branch@number format (e.g., "main@451126") so Lore knows
-	/// which branch to resolve the number against.
-	/// Hash revisions are passed as-is (e.g., "abc123def456").
+	/// Selects the revision argument for the Lore CLI. The shipped CLI resolves
+	/// "branch@N" (revision numbers are per-branch), "branch@HEAD" (branch head) and raw
+	/// hash signatures, which may live on any branch - syncing to one fetches it and moves
+	/// the workspace branch accordingly.
 	/// </summary>
-	private string FormatRevisionForCli(string revision)
+	/// <param name="changeNum">Change number passed to <see cref="SyncAsync"/>; may be
+	/// <see cref="IWorkspaceMaterializer.LatestChangeNumber"/> to sync the branch head (conform)</param>
+	/// <param name="revisionHash">Revision from the workspace message: a hash, a numeric revision number, or empty</param>
+	/// <param name="branch">Branch to resolve numeric revisions and HEAD against; null falls back to "main"</param>
+	internal static string GetCliRevision(int changeNum, string? revisionHash, string? branch)
 	{
-		if (UInt64.TryParse(revision, out _))
+		string branchName = String.IsNullOrEmpty(branch) ? "main" : branch;
+		if (changeNum == IWorkspaceMaterializer.LatestChangeNumber)
 		{
-			string branch = _options.Branch ?? "main";
-			return $"{branch}@{revision}";
+			return $"{branchName}@HEAD";
 		}
-		return revision;
+		if (!String.IsNullOrEmpty(revisionHash))
+		{
+			if (UInt64.TryParse(revisionHash, out _))
+			{
+				return $"{branchName}@{revisionHash}";
+			}
+			return revisionHash;
+		}
+		if (changeNum > 0)
+		{
+			return $"{branchName}@{changeNum}";
+		}
+		throw new WorkspaceMaterializationException("RevisionHash is required for Lore workspaces");
 	}
 
-	private async Task CloneWithRevisionAsync(CancellationToken cancellationToken)
+	private async Task CloneWithRevisionAsync(string cliRevision, CancellationToken cancellationToken)
 	{
-		string? revisionHash = _options.AgentWorkspace.RevisionHash;
-		if (String.IsNullOrEmpty(revisionHash))
-		{
-			throw new WorkspaceMaterializationException("RevisionHash is required for Lore workspaces");
-		}
-
-		string cliRevision = FormatRevisionForCli(revisionHash);
-		_logger.LogInformation("Revision: {RevisionHash} (CLI format: {CliRevision})", revisionHash, cliRevision);
-
 		using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(LoreMaterializer)}.{nameof(CloneWithRevisionAsync)}");
-		using ILoggerProgress status = _logger.BeginProgressScope($"Cloning at revision {revisionHash}...");
+		using ILoggerProgress status = _logger.BeginProgressScope($"Cloning at revision {cliRevision}...");
 		Stopwatch timer = Stopwatch.StartNew();
 
 		// Build repository URL from server + repository name
@@ -817,6 +965,19 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 			args.Add("--direct-file-io");
 		}
 
+		// Back the clone with the machine-wide shared immutable store: content survives
+		// workspace wipes and is shared across workspaces, so the clone fallback stops
+		// costing a full re-download.
+		if (_options.UseSharedStore)
+		{
+			args.Add("--use-shared-store");
+			if (!String.IsNullOrEmpty(_options.SharedStorePath))
+			{
+				args.Add("--shared-store-path");
+				args.Add(_options.SharedStorePath);
+			}
+		}
+
 		string arguments = String.Join(" ", args);
 
 		// No recovery attempted on failure - workspace may be in inconsistent state after cleanup
@@ -833,29 +994,19 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 	/// Syncs an existing Lore workspace to a specific revision using incremental sync.
 	/// This is more efficient than clone as it only downloads changed files.
 	/// </summary>
-	private async Task SyncToRevisionAsync(CancellationToken cancellationToken)
+	private async Task SyncToRevisionAsync(string cliRevision, CancellationToken cancellationToken)
 	{
-		string? revisionHash = _options.AgentWorkspace.RevisionHash;
-		if (String.IsNullOrEmpty(revisionHash))
-		{
-			throw new WorkspaceMaterializationException("RevisionHash is required for Lore workspaces");
-		}
-
-		string cliRevision = FormatRevisionForCli(revisionHash);
-		_logger.LogInformation("Revision: {RevisionHash} (CLI format: {CliRevision})", revisionHash, cliRevision);
-
 		using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(LoreMaterializer)}.{nameof(SyncToRevisionAsync)}");
-		using ILoggerProgress status = _logger.BeginProgressScope($"Syncing to revision {revisionHash}...");
+		using ILoggerProgress status = _logger.BeginProgressScope($"Syncing to revision {cliRevision}...");
 		Stopwatch timer = Stopwatch.StartNew();
 
-		// Build sync command with detach, force, and reset flags
-		// --detach allows syncing to any commit hash regardless of current branch
-		// --force skips conflict verification
-		// --reset ensures local modifications are discarded to match the target revision
+		// Build the sync command:
+		// - a hash revision may live on any branch; sync fetches it and moves the workspace branch
+		// - --force skips conflict verification
+		// - --reset discards local modifications to match the target revision
 		List<string> args = new List<string>
 		{
 			"sync",
-			"--detach",
 			cliRevision,
 			"--force",
 			"--reset"
@@ -875,7 +1026,7 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 			cleanStatus.Progress = $"({cleanTimer.Elapsed.TotalSeconds:0.0}s)";
 
 			Directory.CreateDirectory(_workspaceDir.FullName);
-			await CloneWithRevisionAsync(cancellationToken);
+			await CloneWithRevisionAsync(cliRevision, cancellationToken);
 		}
 
 		status.Progress = $"({timer.Elapsed.TotalSeconds:0.0}s)";
@@ -988,8 +1139,8 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 
 		_logger.LogInformation("LoreMaterializer.FinalizeAsync");
 
-		// Since we use clean clone on every sync, there's no persistent state to revert.
-		// Just clear the dirty files list if any are tracked.
+		// Local modifications are discarded by the next sync (--reset), so there is no
+		// persistent state to revert. Just clear the dirty files list if any are tracked.
 		State? state = await LoadStateAsync(cancellationToken);
 		if (state is { DirtyFiles.Count: > 0 })
 		{
@@ -1011,33 +1162,38 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 
 		_logger.LogInformation("LoreMaterializer.ConformAsync: RemoveUntracked={RemoveUntracked}", removeUntrackedFiles);
 
-		// For Lore, conforming resets local modifications while preserving the .urc metadata
-		// so incremental sync can still work on the next sync.
-		if (Directory.Exists(_workspaceDir.FullName) && IsValidLoreRepository())
+		if (Directory.Exists(_workspaceDir.FullName))
 		{
-			_logger.LogInformation("Resetting Lore workspace at {Path} for conform", _workspaceDir.FullName);
-
-			// Use lore reset to revert local changes while preserving repository metadata
-			// --purge removes untracked files
-			string arguments = removeUntrackedFiles ? "reset --purge" : "reset";
-			int exitCode = await ExecuteLoreAsync(arguments, _workspaceDir.FullName, cancellationToken);
-
-			if (exitCode != 0)
+			if (await IsValidLoreRepositoryAsync(cancellationToken))
 			{
-				// If reset fails, fall back to cleaning the workspace entirely
-				_logger.LogWarning("Lore reset failed with exit code {ExitCode}, cleaning workspace", exitCode);
+				// Modified files are discarded by the sync below (--reset). Untracked files are
+				// not, so a full conform purges them first, preserving the CLI's metadata to keep
+				// the sync incremental. "lore reset" requires a path argument; "." covers the
+				// workspace since the process runs from the workspace root.
+				if (removeUntrackedFiles)
+				{
+					_logger.LogInformation("Removing untracked files from Lore workspace at {Path} for conform", _workspaceDir.FullName);
+					int exitCode = await ExecuteLoreAsync("reset . --purge", _workspaceDir.FullName, cancellationToken);
+					if (exitCode != 0)
+					{
+						// Best effort, matching PerforceMaterializer's clean: if the CLI is genuinely
+						// broken the sync below fails too, and its clone fallback rebuilds the workspace
+						_logger.LogWarning("Lore reset --purge failed with exit code {ExitCode}; continuing with sync", exitCode);
+					}
+				}
+			}
+			else
+			{
+				// Not a valid Lore workspace, clean it; the sync below clones from scratch
+				_logger.LogInformation("Cleaning invalid workspace at {Path} for conform", _workspaceDir.FullName);
 				ForceDeleteWorkspace();
 			}
 		}
-		else if (Directory.Exists(_workspaceDir.FullName))
-		{
-			// Not a valid Lore workspace, clean it
-			_logger.LogInformation("Cleaning invalid workspace at {Path} for conform", _workspaceDir.FullName);
-			ForceDeleteWorkspace();
-		}
 
-		// Mark state as dirty to ensure sync validates the workspace
-		await SaveStateAsync(TransactionStatus.Dirty, -1, 0, [], cancellationToken);
+		// Sync to the branch head, matching PerforceMaterializer.ConformAsync. SyncAsync owns the
+		// state transitions and finishes Clean, so the next job sync stays incremental rather than
+		// being forced into a clean clone by a dirty conform state.
+		await SyncAsync(IWorkspaceMaterializer.LatestChangeNumber, 0, new SyncOptions { RemoveUntracked = removeUntrackedFiles }, cancellationToken);
 	}
 
 	private async Task CleanAsync(CancellationToken cancellationToken)
@@ -1049,11 +1205,12 @@ public sealed class LoreMaterializer : IWorkspaceMaterializer
 		await SaveStateAsync(TransactionStatus.Dirty, cancellationToken);
 
 		// Use lore reset --purge to remove untracked files while preserving repository metadata
-		// This enables incremental sync on the next run
-		if (Directory.Exists(_workspaceDir.FullName) && IsValidLoreRepository())
+		// This enables incremental sync on the next run. "lore reset" requires a path argument;
+		// "." covers the workspace since the process runs from the workspace root.
+		if (await IsValidLoreRepositoryAsync(cancellationToken))
 		{
 			_logger.LogInformation("Removing untracked files from Lore workspace using reset --purge");
-			int exitCode = await ExecuteLoreAsync("reset --purge", _workspaceDir.FullName, cancellationToken);
+			int exitCode = await ExecuteLoreAsync("reset . --purge", _workspaceDir.FullName, cancellationToken);
 
 			if (exitCode != 0)
 			{

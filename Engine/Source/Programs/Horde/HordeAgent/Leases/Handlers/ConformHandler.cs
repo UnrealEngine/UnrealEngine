@@ -37,7 +37,10 @@ namespace HordeAgent.Leases.Handlers
 			arguments.Add($"-LeaseId={leaseId}");
 			arguments.Add($"-WorkingDir={session.WorkingDir}");
 
-			FileReference driverAssembly = FileReference.Combine(new DirectoryReference(AppContext.BaseDirectory), "JobDriver", "JobDriver.dll");
+			// The server names a driver when any workspace needs a materializer the default JobDriver
+			// does not register (e.g. LoreDriver for Lore workspaces). Empty means the default.
+			string driverName = String.IsNullOrEmpty(conformTask.DriverName) ? "JobDriver" : conformTask.DriverName;
+			FileReference driverAssembly = FileReference.Combine(new DirectoryReference(AppContext.BaseDirectory), driverName, $"{driverName}.dll");
 
 			Dictionary<string, string> environment = ManagedProcess.GetCurrentEnvVars();
 			environment[HordeEnvKeys.JobDriverTaskArg] = $"-Task={Convert.ToBase64String(conformTask.ToByteArray())}";

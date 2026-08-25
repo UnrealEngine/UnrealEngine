@@ -375,5 +375,113 @@ namespace LoreDriver.Tests.Execution
 		}
 
 		#endregion
+
+		#region Transfer and Store Knob Tests
+
+		[TestMethod]
+		public void FromMethodString_ParsesTransferParallelismKnobs()
+		{
+			// Arrange
+			RpcAgentWorkspace workspace = new RpcAgentWorkspace
+			{
+				Method = "name=Lore&maxConnections=8&fileCountLimit=16&fileSizeLimit=1073741824&compressLimit=4"
+			};
+
+			// Act
+			LoreMaterializerOptions options = LoreMaterializerOptions.FromMethodString("/test", workspace);
+
+			// Assert
+			Assert.AreEqual(8, options.MaxConnections);
+			Assert.AreEqual(16, options.FileCountLimit);
+			Assert.AreEqual(1073741824L, options.FileSizeLimit);
+			Assert.AreEqual(4, options.CompressLimit);
+		}
+
+		[TestMethod]
+		public void FromMethodString_KnobsDefaultToNull_WhenNotProvided()
+		{
+			// Arrange - unset knobs must leave the CLI defaults in play
+			RpcAgentWorkspace workspace = new RpcAgentWorkspace
+			{
+				Method = "name=Lore&branch=main"
+			};
+
+			// Act
+			LoreMaterializerOptions options = LoreMaterializerOptions.FromMethodString("/test", workspace);
+
+			// Assert
+			Assert.IsNull(options.MaxConnections);
+			Assert.IsNull(options.FileCountLimit);
+			Assert.IsNull(options.FileSizeLimit);
+			Assert.IsNull(options.CompressLimit);
+			Assert.IsFalse(options.UseSharedStore);
+			Assert.IsNull(options.SharedStorePath);
+			Assert.IsFalse(options.CacheFragments);
+		}
+
+		[TestMethod]
+		public void FromMethodString_ParsesSharedStoreKnobs()
+		{
+			// Arrange
+			RpcAgentWorkspace workspace = new RpcAgentWorkspace
+			{
+				Method = "name=Lore&useSharedStore=true&sharedStorePath=%2Fstore%2Flore"
+			};
+
+			// Act
+			LoreMaterializerOptions options = LoreMaterializerOptions.FromMethodString("/test", workspace);
+
+			// Assert
+			Assert.IsTrue(options.UseSharedStore);
+			Assert.AreEqual("/store/lore", options.SharedStorePath);
+		}
+
+		[TestMethod]
+		public void FromMethodString_ParsesCacheKnob()
+		{
+			// Arrange
+			RpcAgentWorkspace workspace = new RpcAgentWorkspace
+			{
+				Method = "name=Lore&cache=1"
+			};
+
+			// Act
+			LoreMaterializerOptions options = LoreMaterializerOptions.FromMethodString("/test", workspace);
+
+			// Assert
+			Assert.IsTrue(options.CacheFragments);
+		}
+
+		#endregion
+
+		#region GetGlobalCliArguments Tests
+
+		[TestMethod]
+		public void GetGlobalCliArguments_AlwaysGuardsInteractivity()
+		{
+			// Arrange - no knobs configured
+			LoreMaterializerOptions options = new LoreMaterializerOptions("/test", new RpcAgentWorkspace());
+
+			// Act & Assert - prompts and pagers hang a lease; nothing else is appended
+			Assert.AreEqual("--non-interactive --no-pager", options.GetGlobalCliArguments());
+		}
+
+		[TestMethod]
+		public void GetGlobalCliArguments_AppendsConfiguredKnobs()
+		{
+			// Arrange
+			RpcAgentWorkspace workspace = new RpcAgentWorkspace
+			{
+				Method = "name=Lore&maxConnections=8&fileCountLimit=16&fileSizeLimit=1073741824&compressLimit=4&cache=true"
+			};
+			LoreMaterializerOptions options = LoreMaterializerOptions.FromMethodString("/test", workspace);
+
+			// Act & Assert
+			Assert.AreEqual(
+				"--non-interactive --no-pager --max-connections 8 --file-count-limit 16 --file-size-limit 1073741824 --compress-limit 4 --cache",
+				options.GetGlobalCliArguments());
+		}
+
+		#endregion
 	}
 }

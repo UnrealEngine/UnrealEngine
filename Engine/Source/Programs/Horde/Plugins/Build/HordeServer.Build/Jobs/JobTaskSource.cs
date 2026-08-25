@@ -1478,9 +1478,9 @@ namespace HordeServer.Jobs
 				{
 					if (task.AutoSdkWorkspace != null && autoSdkWorkspace != null)
 					{
-						await enricher.EnrichAsync(task.AutoSdkWorkspace, autoSdkWorkspace, agent, job, cancellationToken);
+						await enricher.EnrichAsync(task.AutoSdkWorkspace, autoSdkWorkspace, agent, job, forAutoSdk: true, cancellationToken);
 					}
-					await enricher.EnrichAsync(task.Workspace, workspace, agent, job, cancellationToken);
+					await enricher.EnrichAsync(task.Workspace, workspace, agent, job, forAutoSdk: false, cancellationToken);
 				}
 				catch (Exception ex)
 				{

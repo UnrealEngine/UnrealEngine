@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Collections.Specialized;
 using System.Diagnostics.CodeAnalysis;
+using System.Web;
 using EpicGames.Horde.Agents.Pools;
 using EpicGames.Horde.Streams;
 using HordeCommon.Rpc.Messages;
@@ -202,13 +204,44 @@ namespace HordeServer.VersionControl.Perforce
 					workspaceConfig.Stream ?? streamConfig.Name,
 					workspaceConfig.View,
 					workspaceConfig.Incremental ?? false,
-					workspaceConfig.Method,
+					ApplyStreamVcsParams(workspaceConfig.Method, streamConfig),
 					workspaceConfig.MinScratchSpace,
 					workspaceConfig.ConformDiskFreeSpace);
 				
 				autoSdkConfig = GetAutoSdkConfig(workspaceConfig, streamConfig);
 
 				return true;
+			}
+
+			// Carry the stream's repository and default branch in the config-derived Method rather
+			// than enriching messages at send time: job tasks, conform tasks, and the conform
+			// set-equality comparison in UpdateAgentWorkspaces all derive from this helper, so the
+			// conform loop stays convergent. Keys spelled out in the configured method win. Only a
+			// non-empty method is touched - an empty method names no materializer, so the parameters
+			// would serve nothing.
+			static string? ApplyStreamVcsParams(string? method, StreamConfig streamConfig)
+			{
+				if (String.IsNullOrEmpty(method) || (String.IsNullOrEmpty(streamConfig.RepositoryName) && String.IsNullOrEmpty(streamConfig.DefaultBranchName)))
+				{
+					return method;
+				}
+
+				NameValueCollection nameValues = HttpUtility.ParseQueryString(method);
+				bool modified = false;
+				if (!String.IsNullOrEmpty(streamConfig.RepositoryName) && nameValues["repository"] == null)
+				{
+					nameValues["repository"] = streamConfig.RepositoryName;
+					modified = true;
+				}
+				if (!String.IsNullOrEmpty(streamConfig.DefaultBranchName) && nameValues["branch"] == null)
+				{
+					nameValues["branch"] = streamConfig.DefaultBranchName;
+					modified = true;
+				}
+
+				// Return the original string when nothing was appended, so existing workspace
+				// definitions do not churn (a Method change triggers a conform).
+				return modified ? nameValues.ToString() : method;
 			}
 
 			static AutoSdkConfig? GetAutoSdkConfig(WorkspaceConfig workspaceConfig, StreamConfig streamConfig)

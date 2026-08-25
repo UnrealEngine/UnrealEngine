@@ -16,17 +16,6 @@ using OpenTelemetry.Trace;
 namespace LoreDriver.Execution;
 
 /// <summary>
-/// Settings for the Lore executor
-/// </summary>
-public class LoreExecutorSettings
-{
-	/// <summary>
-	/// Whether to run conform jobs
-	/// </summary>
-	public bool RunConform { get; set; } = true;
-}
-
-/// <summary>
 /// Executor which syncs workspaces from Lore using materializers
 /// </summary>
 class LoreExecutor : JobExecutor
@@ -183,88 +172,6 @@ class LoreExecutor : JobExecutor
 		}
 
 		await _workspace.FinalizeAsync(cancellationToken);
-	}
-
-	/// <summary>
-	/// Conform Lore workspaces using materializers
-	/// </summary>
-	public static async Task ConformAsync(
-		IEnumerable<IWorkspaceMaterializerFactory> factories,
-		DirectoryReference rootDir,
-		IList<RpcAgentWorkspace> workspaces,
-		bool removeUntrackedFiles,
-		List<DirectoryReference> ignoreDirs,
-		Tracer tracer,
-		ILogger logger,
-		CancellationToken cancellationToken)
-	{
-		using TelemetrySpan span = tracer.StartActiveSpan($"{nameof(LoreExecutor)}.{nameof(ConformAsync)}");
-		span.SetAttribute("horde.lore.workspaces", String.Join(',', workspaces.Select(x => x.Identifier)));
-		span.SetAttribute("horde.lore.remove_untracked", removeUntrackedFiles);
-
-		WorkspaceMaterializerFactory factory = new(factories);
-		List<IWorkspaceMaterializer> materializers = [];
-
-		// Set up all the materializers
-		logger.LogInformation("Workspaces to conform:");
-		foreach (RpcAgentWorkspace workspace in workspaces)
-		{
-			logger.LogInformation("  Identifier={Id}, Stream={Stream}, Incremental={Inc}, Method={Method}",
-				workspace.Identifier, workspace.Stream, workspace.Incremental, workspace.Method);
-
-			// Default to Lore materializer
-			string materializerName = LoreMaterializer.TypeName;
-			if (!String.IsNullOrEmpty(workspace.Method))
-			{
-				string? name = HttpUtility.ParseQueryString(workspace.Method)["name"];
-				if (name != null)
-				{
-					materializerName = name;
-				}
-			}
-
-			materializers.Add(await factory.CreateMaterializerOrThrowAsync(materializerName, workspace, rootDir, false, cancellationToken));
-		}
-
-		// Delete all the directories that aren't a workspace root
-		if (DirectoryReference.Exists(rootDir))
-		{
-			// Delete all files in the root
-			foreach (FileInfo file in rootDir.ToDirectoryInfo().EnumerateFiles())
-			{
-				FileUtils.ForceDeleteFile(file, usePosixFallback: true, logger);
-			}
-
-			// Build a set of directories to protect
-			HashSet<DirectoryReference> protectDirs = [];
-			protectDirs.Add(DirectoryReference.Combine(rootDir, "Leases"));
-			if (!removeUntrackedFiles)
-			{
-				protectDirs.Add(DirectoryReference.Combine(rootDir, "Temp"));
-				protectDirs.Add(DirectoryReference.Combine(rootDir, "Saved"));
-			}
-			protectDirs.UnionWith(materializers.Select(x => x.BaseDir));
-			protectDirs.UnionWith(ignoreDirs);
-
-			foreach (DirectoryReference dir in DirectoryReference.EnumerateDirectories(rootDir))
-			{
-				if (protectDirs.Contains(dir))
-				{
-					logger.LogInformation("Keeping directory {KeepDir}", dir);
-				}
-				else
-				{
-					logger.LogInformation("Deleting directory {DeleteDir}", dir);
-					FileUtils.ForceDeleteDirectory(dir, usePosixFallback: true, logger);
-				}
-			}
-		}
-
-		// Conform each materializer
-		foreach (IWorkspaceMaterializer materializer in materializers)
-		{
-			await materializer.ConformAsync(removeUntrackedFiles, cancellationToken);
-		}
 	}
 }
 
