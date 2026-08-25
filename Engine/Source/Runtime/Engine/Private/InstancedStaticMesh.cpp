@@ -67,6 +67,8 @@
 
 #include "InstancedStaticMesh/ISMInstanceUpdateChangeSet.h"
 
+#include "Rendering/RayTracingWPO.h"
+
 #if WITH_EDITOR
 #include "Rendering/StaticLightingSystemInterface.h"
 #include "WorldPartition/HLOD/HLODHashBuilder.h"
@@ -162,37 +164,6 @@ static TAutoConsoleVariable<float> CVarRayTracingInstancesCullAngle(
 	TEXT("Solid angle to test instance bounds against for culling (default 2 degrees)\n")
 	TEXT("  -1 => use distance based culling")
 );
-
-static TAutoConsoleVariable<int32> CVarRayTracingInstancesEvaluateWPO(
-	TEXT("r.RayTracing.Geometry.InstancedStaticMeshes.EvaluateWPO"),
-	0,
-	TEXT("Whether to evaluate WPO on instanced static meshes\n")
-	TEXT("  0 - off (default)")
-	TEXT("  1 - on for all with WPO")
-	TEXT(" -1 - on only for meshes with evaluate WPO enabled")
-);
-
-FAutoConsoleVariableSink CVarRayTracingInstancesEvaluateWPOSink(FConsoleCommandDelegate::CreateLambda([]()
-	{
-		static int32 CachedValue = CVarRayTracingInstancesEvaluateWPO.GetValueOnGameThread();
-
-		int32 Value = CVarRayTracingInstancesEvaluateWPO.GetValueOnGameThread();
-
-		if (CachedValue != Value)
-		{
-			CachedValue = Value;
-
-			// NV-JIRA UE-668: Do this as a task on the game thread to break up a possible
-			// reentry call to USkeletalMeshComponent::PostAnimEvaluation if BP toggles this CVar
-			UE::Tasks::Launch(UE_SOURCE_LOCATION, []()
-				{
-					// Easiest way to update all static scene proxies is to recreate them
-					FlushRenderingCommands();
-					FGlobalComponentReregisterContext ReregisterContext;
-
-				}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
-		}
-	}));
 
 static TAutoConsoleVariable<float> CVarRayTracingInstancesSimulationClusterRadius(
 	TEXT("r.RayTracing.Geometry.InstancedStaticMeshes.SimulationClusterRadius"),
@@ -1221,21 +1192,23 @@ void FInstancedStaticMeshSceneProxy::SetupProxy(const FInstancedStaticMeshSceneP
 #if RHI_RAYTRACING
 	if (bSupportRayTracing)
 	{
-		const bool bWantsRayTracingWPO = bEvaluateWorldPositionOffset && bAnySegmentUsesWorldPositionOffset && InProxyDesc.bEvaluateWorldPositionOffsetInRayTracing;
+		FRayTracingWPOInputs WPOInputs;
+		WPOInputs.bInstanced = true;
+		WPOInputs.bMaterialsUseWorldPositionOffset = bAnySegmentUsesWorldPositionOffset;
+		WPOInputs.bEvaluateWorldPositionOffset = bEvaluateWorldPositionOffset;
+		WPOInputs.bEvaluateWorldPositionOffsetInRayTracing = InProxyDesc.bEvaluateWorldPositionOffsetInRayTracing;
 
-		if (bWantsRayTracingWPO)
-		{
-			// Need to use these temporary variables since compiler doesn't accept 'bitfield bool' as bool&
-			bool bHasRayTracingRepresentationTmp;
-			bool bDynamicRayTracingGeometryTmp;
-			GetRayTracingWPOConfig(bHasRayTracingRepresentationTmp, bDynamicRayTracingGeometryTmp);
+		// TODO: Update FInstancedStaticMeshSceneProxy to make it compatible with GPU Scene when using WPO materials.
+		WPOInputs.bSupportsPerInstanceDynamicGeometry = !GetInstanceSceneDataBuffers()->IsInstanceDataGPUOnly();
 
-			bHasRayTracingRepresentation = bHasRayTracingRepresentationTmp;
-			bDynamicRayTracingGeometry = bDynamicRayTracingGeometryTmp;
-		}
-		else
+		const FRayTracingWPOConfig WPOConfig = ResolveRayTracingWPOConfig(WPOInputs);
+
+		bHasRayTracingRepresentation = WPOConfig.bHasRayTracingRepresentation;
+		bDynamicRayTracingGeometry = WPOConfig.bDynamicRayTracingGeometry;
+
+		if (WPOConfig.bPerInstanceDynamicGeometryRefused)
 		{
-			bHasRayTracingRepresentation = true;
+			UE_LOGF(LogStaticMesh, Warning, "Dynamic ray tracing geometry not currently supported for GPU instanced static meshes (%ls). Falling back to static ray tracing geometry.", *StaticMesh->GetPathName());
 		}
 	}
 
@@ -1528,16 +1501,23 @@ void FInstancedStaticMeshSceneProxy::SetEvaluateWorldPositionOffsetInRayTracing(
 		return;
 	}
 
-	bool bPrevDynamicRayTracingGeometry = bDynamicRayTracingGeometry;
+	FRayTracingWPOInputs WPOInputs;
+	WPOInputs.bInstanced = true;
+	WPOInputs.bMaterialsUseWorldPositionOffset = bAnySegmentUsesWorldPositionOffset;
+	WPOInputs.bEvaluateWorldPositionOffset = bEvaluateWorldPositionOffset;
+	WPOInputs.bEvaluateWorldPositionOffsetInRayTracing = bEvaluate;
+	WPOInputs.bSupportsPerInstanceDynamicGeometry = !GetInstanceSceneDataBuffers()->IsInstanceDataGPUOnly();
 
-	FStaticMeshSceneProxy::SetEvaluateWorldPositionOffsetInRayTracing(RHICmdList, bEvaluate);
+	const FRayTracingWPOConfig WPOConfig = ResolveRayTracingWPOConfig(WPOInputs);
 
-	if (bPrevDynamicRayTracingGeometry && !bDynamicRayTracingGeometry)
+	// Released before the cached ray tracing state is refreshed,
+	// so the scene never re-caches this primitive while the per-instance geometries it is dropping are still alive.
+	if (bDynamicRayTracingGeometry && !WPOConfig.bDynamicRayTracingGeometry)
 	{
 		ReleaseRayTracingDynamicInstances();
 	}
 
-	GetScene().UpdateCachedRayTracingState(this);
+	ApplyRayTracingWPOConfig(RHICmdList, WPOConfig);
 #endif // RHI_RAYTRACING
 }
 
@@ -2015,26 +1995,6 @@ void FInstancedStaticMeshSceneProxy::ReleaseRayTracingDynamicInstances()
 	}
 
 	RayTracingDynamicInstanceData.Empty();
-}
-
-void FInstancedStaticMeshSceneProxy::GetRayTracingWPOConfig(bool& bOutHasRayTracingRepresentation, bool& bOutDynamicRayTracingGeometry) const
-{
-	FStaticMeshSceneProxy::GetRayTracingWPOConfig(bOutHasRayTracingRepresentation, bOutDynamicRayTracingGeometry);
-
-	const int32 WPOEvalMode = CVarRayTracingInstancesEvaluateWPO.GetValueOnAnyThread();
-
-	bOutDynamicRayTracingGeometry = WPOEvalMode < 0 ? bOutDynamicRayTracingGeometry : WPOEvalMode != 0;
-	bOutDynamicRayTracingGeometry &= bAnySegmentUsesWorldPositionOffset;
-
-	const FInstanceSceneDataBuffers* InstanceSceneDataBuffers = GetInstanceSceneDataBuffers();
-
-	if (InstanceSceneDataBuffers->IsInstanceDataGPUOnly())
-	{
-		UE_LOGF(LogStaticMesh, Warning, "Dynamic ray tracing geometry not currently supported for GPU instanced static meshes (%ls). Falling back to static ray tracing geometry.", *StaticMesh->GetPathName());
-
-		// TODO: Update FInstancedStaticMeshSceneProxy to make it compatible with GPU Scene when using WPO materials.
-		bOutDynamicRayTracingGeometry = false;
-	}
 }
 
 #endif // RHI_RAYTRACING

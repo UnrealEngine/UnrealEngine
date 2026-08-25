@@ -33,6 +33,7 @@ class FStaticMeshSectionArray;
 struct FStaticMeshSceneProxyDesc;
 struct FInstancedStaticMeshSceneProxyDesc;
 struct FSkinnedMeshSceneProxyDesc;
+struct FRayTracingWPOInputs;
 
 namespace Nanite
 {
@@ -588,6 +589,10 @@ protected:
 	ENGINE_API virtual void CreateRenderThreadResources(FRHICommandListBase& RHICmdList) override;
 	
 	ENGINE_API virtual void OnEvaluateWorldPositionOffsetChanged_RenderThread() override;
+
+#if RHI_RAYTRACING
+	FRayTracingWPOInputs GetRayTracingWPOInputs(bool bEvaluateWorldPositionOffsetInRayTracing) const;
+#endif
 
 	class FMeshInfo : public FLightCacheInterface
 	{

@@ -37,6 +37,7 @@
 #include "UnrealEngine.h"
 #include "PrimitiveSceneInfo.h"
 #include "NaniteSceneProxy.h"
+#include "Rendering/RayTracingWPO.h"
 #include "RenderCore.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "EngineModule.h"
@@ -158,37 +159,6 @@ static TAutoConsoleVariable<int32> CVarRayTracingStaticMeshes(
 	TEXT(" 1: raytracing cached MDCs for static mesh are created and instances are added to the RayTracing scene (default).\n")
 	TEXT(" 2: static meshes are runtime culled from the RayTracing scene, but keeps the cached state for fast toggling."));
 
-static TAutoConsoleVariable<int32> CVarRayTracingStaticMeshesWPO(
-	TEXT("r.RayTracing.Geometry.StaticMeshes.WPO"),
-	1,
-	TEXT("World position offset evaluation for static meshes with EvaluateWPO enabled in ray tracing effects.\n")
-	TEXT(" 0: static meshes with world position offset hidden in ray tracing.\n")
-	TEXT(" 1: static meshes with world position offset visible in ray tracing, WPO evaluation enabled (default).\n")
-	TEXT(" 2: static meshes with world position offset visible in ray tracing, WPO evaluation disabled.")
-);
-
-FAutoConsoleVariableSink CVarRayTracingStaticMeshesWPOSink(FConsoleCommandDelegate::CreateLambda([]()
-{
-	static int32 CachedRayTracingStaticMeshesWPO = CVarRayTracingStaticMeshesWPO.GetValueOnGameThread();
-
-	int32 RayTracingStaticMeshesWPO = CVarRayTracingStaticMeshesWPO.GetValueOnGameThread();
-
-	if (CachedRayTracingStaticMeshesWPO != RayTracingStaticMeshesWPO)
-	{
-		CachedRayTracingStaticMeshesWPO = RayTracingStaticMeshesWPO;
-
-		// NV-JIRA UE-668: Do this as a task on the game thread to break up a possible
-		// reentry call to USkeletalMeshComponent::PostAnimEvaluation if BP toggles this CVar
-		UE::Tasks::Launch(UE_SOURCE_LOCATION, []()
-		{
-			// Easiest way to update all static scene proxies is to recreate them
-			FlushRenderingCommands();
-			FGlobalComponentReregisterContext ReregisterContext;
-
-		}, UE::Tasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
-	}
-}));
-
 static TAutoConsoleVariable<int32> CVarRayTracingStaticMeshesWPOCulling(
 	TEXT("r.RayTracing.Geometry.StaticMeshes.WPO.Culling"),
 	1,
@@ -199,12 +169,6 @@ static TAutoConsoleVariable<float> CVarRayTracingStaticMeshesWPOCullingRadius(
 	12000.0f, // 120 m
 	TEXT("Do not evaluate world position offset for static meshes outside of this radius in ray tracing effects (default = 12000 (120m))"));
 
-
-void GetStaticMeshRayTracingWPOConfig(bool& bOutHasRayTracingRepresentation, bool& bOutDynamicRayTracingGeometry)
-{
-	bOutHasRayTracingRepresentation = CVarRayTracingStaticMeshesWPO.GetValueOnAnyThread() != 0;
-	bOutDynamicRayTracingGeometry = CVarRayTracingStaticMeshesWPO.GetValueOnAnyThread() == 1;
-}
 
 bool ShouldStaticMeshEvaluateWPOInRayTracing(FVector ViewCenter, const FBoxSphereBounds& Bounds)
 {
@@ -390,22 +354,15 @@ FStaticMeshSceneProxy::FStaticMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 
 	if (bSupportRayTracing)
 	{
-		const bool bWantsRayTracingWPO = bEvaluateWorldPositionOffset && MaterialRelevance.bUsesWorldPositionOffset && InProxyDesc.bEvaluateWorldPositionOffsetInRayTracing;
+		FRayTracingWPOInputs WPOInputs;
+		WPOInputs.bMaterialsUseWorldPositionOffset = MaterialRelevance.bUsesWorldPositionOffset;
+		WPOInputs.bEvaluateWorldPositionOffset = bEvaluateWorldPositionOffset;
+		WPOInputs.bEvaluateWorldPositionOffsetInRayTracing = InProxyDesc.bEvaluateWorldPositionOffsetInRayTracing;
 
-		if (bWantsRayTracingWPO)
-		{
-			// Need to use these temporary variables since compiler doesn't accept 'bitfield bool' as bool&
-			bool bHasRayTracingRepresentationTmp;
-			bool bDynamicRayTracingGeometryTmp;
-			GetRayTracingWPOConfig(bHasRayTracingRepresentationTmp, bDynamicRayTracingGeometryTmp);
+		const FRayTracingWPOConfig WPOConfig = ResolveRayTracingWPOConfig(WPOInputs);
 
-			bHasRayTracingRepresentation = bHasRayTracingRepresentationTmp;
-			bDynamicRayTracingGeometry = bDynamicRayTracingGeometryTmp;
-		}
-		else
-		{
-			bHasRayTracingRepresentation = true;
-		}
+		bHasRayTracingRepresentation = WPOConfig.bHasRayTracingRepresentation;
+		bDynamicRayTracingGeometry = WPOConfig.bDynamicRayTracingGeometry;
 
 		// when ray tracing proxy uses rendering LODs we can use the FLODInfo for ray tracing
 		// otherwise initialize RayTracingLODInfos to be used in GetRayTracingMeshElement(...)
@@ -513,37 +470,12 @@ void FStaticMeshSceneProxy::SetEvaluateWorldPositionOffsetInRayTracing(FRHIComma
 		return;
 	}
 
-	const bool bWantsRayTracingWPO = bEvaluateWorldPositionOffset && MaterialRelevance.bUsesWorldPositionOffset && bEvaluate;
+	FRayTracingWPOInputs WPOInputs;
+	WPOInputs.bMaterialsUseWorldPositionOffset = MaterialRelevance.bUsesWorldPositionOffset;
+	WPOInputs.bEvaluateWorldPositionOffset = bEvaluateWorldPositionOffset;
+	WPOInputs.bEvaluateWorldPositionOffsetInRayTracing = bEvaluate;
 
-	bool bNewDynamicRayTracingGeometry;
-	if (bWantsRayTracingWPO)
-	{
-		// Need to use these temporary variables since compiler doesn't accept 'bitfield bool' as bool&
-		bool bHasRayTracingRepresentationTmp;
-		bool bDynamicRayTracingGeometryTmp;
-		GetRayTracingWPOConfig(bHasRayTracingRepresentationTmp, bDynamicRayTracingGeometryTmp);
-
-		bHasRayTracingRepresentation = bHasRayTracingRepresentationTmp;
-		bNewDynamicRayTracingGeometry = bDynamicRayTracingGeometryTmp;
-	}
-	else
-	{
-		bHasRayTracingRepresentation = true;
-		bNewDynamicRayTracingGeometry = false;
-	}
-
-	if (!bDynamicRayTracingGeometry && bNewDynamicRayTracingGeometry)
-	{
-		bDynamicRayTracingGeometry = bNewDynamicRayTracingGeometry;
-		CreateDynamicRayTracingGeometries(RHICmdList);
-	}
-	else if (bDynamicRayTracingGeometry && !bNewDynamicRayTracingGeometry)
-	{
-		ReleaseDynamicRayTracingGeometries();
-		bDynamicRayTracingGeometry = bNewDynamicRayTracingGeometry;
-	}
-
-	GetScene().UpdateCachedRayTracingState(this);
+	ApplyRayTracingWPOConfig(RHICmdList, ResolveRayTracingWPOConfig(WPOInputs));
 #endif
 }
 
@@ -925,9 +857,22 @@ bool FStaticMeshSceneProxy::GetRayTracingMeshElement(int32 LODIndex, int32 Batch
 
 #if RHI_RAYTRACING
 
-void FStaticMeshSceneProxy::GetRayTracingWPOConfig(bool& bOutHasRayTracingRepresentation, bool& bOutDynamicRayTracingGeometry) const
+void FStaticMeshSceneProxy::ApplyRayTracingWPOConfig(FRHICommandListBase& RHICmdList, const FRayTracingWPOConfig& WPOConfig)
 {
-	GetStaticMeshRayTracingWPOConfig(bOutHasRayTracingRepresentation, bOutDynamicRayTracingGeometry);
+	bHasRayTracingRepresentation = WPOConfig.bHasRayTracingRepresentation;
+
+	if (!bDynamicRayTracingGeometry && WPOConfig.bDynamicRayTracingGeometry)
+	{
+		bDynamicRayTracingGeometry = true;
+		CreateDynamicRayTracingGeometries(RHICmdList);
+	}
+	else if (bDynamicRayTracingGeometry && !WPOConfig.bDynamicRayTracingGeometry)
+	{
+		ReleaseDynamicRayTracingGeometries();
+		bDynamicRayTracingGeometry = false;
+	}
+
+	GetScene().UpdateCachedRayTracingState(this);
 }
 
 bool FStaticMeshSceneProxy::ShouldEvaluateWPOInRayTracing(FVector ViewCenter) const

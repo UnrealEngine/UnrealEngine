@@ -22,10 +22,10 @@ using FStaticMeshVertexFactoriesArray = TArray<FStaticMeshVertexFactories>;
 struct FStaticMeshSceneProxyDesc;
 class FTextureResource;
 enum class EPSOPrecachePriority : uint8;
+struct FRayTracingWPOConfig;
 
 ENGINE_API EPSOPrecachePriority GetStaticMeshComponentBoostPSOPrecachePriority();
 
-void GetStaticMeshRayTracingWPOConfig(bool& bOutHasRayTracingRepresentation, bool& bOutDynamicRayTracingGeometry);
 bool ShouldStaticMeshEvaluateWPOInRayTracing(FVector ViewCenter, const FBoxSphereBounds& Bounds);
 
 /**
@@ -293,8 +293,9 @@ protected:
 	TArray<TObjectPtr<UMaterialInterface>> MaterialSlotsOverlayMaterial;
 
 #if RHI_RAYTRACING
-	ENGINE_API virtual void GetRayTracingWPOConfig(bool& bOutHasRayTracingRepresentation, bool& bOutDynamicRayTracingGeometry) const;
 	ENGINE_API virtual bool ShouldEvaluateWPOInRayTracing(FVector ViewCenter) const;
+
+	ENGINE_API void ApplyRayTracingWPOConfig(FRHICommandListBase& RHICmdList, const FRayTracingWPOConfig& WPOConfig);
 
 	ENGINE_API void CreateDynamicRayTracingGeometries(FRHICommandListBase& RHICmdList);
 	ENGINE_API void ReleaseDynamicRayTracingGeometries();
