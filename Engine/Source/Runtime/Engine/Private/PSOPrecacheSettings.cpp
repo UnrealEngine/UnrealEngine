@@ -315,6 +315,11 @@ TStrongObjectPtr<UMaterial> UPSOPrecacheSettingsManager::FallbackMaterial;
 void UPSOPrecacheSettingsManager::SetupFallbackMaterial()
 {
 #if UE_WITH_PSO_PRECACHING
+	if (!PipelineStateCache::IsPSOPrecachingEnabled())
+	{
+		return;
+	}
+
 	UMaterial* Material = UMaterial::GetDefaultMaterial(MD_Surface);
 
 	const URendererSettings* RendererSettings = GetDefault<URendererSettings>();
