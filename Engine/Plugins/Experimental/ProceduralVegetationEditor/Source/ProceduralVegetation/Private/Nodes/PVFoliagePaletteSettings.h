@@ -34,7 +34,10 @@ public:
 	virtual void ApplyDeprecation(UPCGNode* InOutNode) override;
 	virtual void ApplyDeprecationBeforeUpdatePins(UPCGNode* InOutNode, TArray<TObjectPtr<UPCGPin>>& InInputPins, TArray<TObjectPtr<UPCGPin>>& InOutputPins) override;
 #endif
- 
+
+	// Entry pins are optional overrides of the authored mesh, so a palette with nothing wired still has to run.
+	virtual bool CanCullTaskIfUnwired() const override { return false; }
+
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	virtual FPCGDataTypeIdentifier GetOutputPinTypeIdentifier() const override;
@@ -57,6 +60,17 @@ public:
 	TArray<struct FPVFoliageInfo> FoliageInfos;
 
 private:
+	/**
+	 * Returns InBaseName, or InBaseName with an FName suffix if another entry already holds it or PCG reserves it.
+	 *
+	 * Entry names are pin labels, and UpdatePins drops the later of two pins sharing a label, so a collision
+	 * costs an entry its pin for nothing more visible than a log warning.
+	 */
+	FName MakeUniqueEntryName(FName InBaseName, int32 InIndexToIgnore) const;
+
+	// Resolves every entry's name against the others. A no-op for names that are already unique and free.
+	void MakeEntryNamesUnique();
+
 	TArray<FPinConnectionInfo> PinConnectionsToUpdate;
 };
  
