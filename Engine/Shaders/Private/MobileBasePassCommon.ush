@@ -25,9 +25,12 @@
 	#define MATERIAL_COMPUTE_FOG_PER_PIXEL 0
 #endif
 
+// Per-pixel translucent fog hangs the GPU on Adreno (both GL ES3.1 and Vulkan ES3.1). Fallback to vertex fog
+#define MOBILE_ALLOW_TRANSLUCENT_PIXEL_FOG !(COMPILER_GLSL_ES3_1 || VULKAN_PROFILE)
+
 // Translucent (non-sky) materials that opt into per-pixel fogging via the material's ComputeFogPerPixel setting.
 // These evaluate fog in the pixel shader (see MobileBasePassPixelShader) instead of interpolating it from the vertex shader.
-#define MOBILE_USE_TRANSLUCENT_PIXEL_FOG	(MATERIAL_ENABLE_TRANSLUCENCY_FOGGING && MATERIALBLENDING_ANY_TRANSLUCENT && MATERIAL_COMPUTE_FOG_PER_PIXEL && !MATERIAL_IS_SKY)
+#define MOBILE_USE_TRANSLUCENT_PIXEL_FOG (MOBILE_ALLOW_TRANSLUCENT_PIXEL_FOG && MATERIAL_ENABLE_TRANSLUCENCY_FOGGING && MATERIALBLENDING_ANY_TRANSLUCENT && MATERIAL_COMPUTE_FOG_PER_PIXEL && !MATERIAL_IS_SKY)
 
 // Use vertex fogging for translucency and opaque if project does not use per-pixel fog
 // And always use vertex fogging on sky for perf
