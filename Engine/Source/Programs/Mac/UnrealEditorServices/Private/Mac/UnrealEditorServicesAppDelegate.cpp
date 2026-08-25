@@ -3,6 +3,12 @@
 #include "UnrealEditorServicesAppDelegate.h"
 #include "DesktopPlatformModule.h"
 
+// Everything inside POSIX sh single quotes is literal, so only the quote character itself needs handling.
+static NSString* EscapeShellArgument(NSString* Argument)
+{
+	return [NSString stringWithFormat:@"'%@'", [Argument stringByReplacingOccurrencesOfString:@"'" withString:@"'\\''"]];
+}
+
 @implementation FUnrealEditorServicesAppDelegate
 
 - (void)applicationDidFinishLaunching:(NSNotification *)Notification
@@ -327,7 +333,7 @@
 					{
 						NSString* FullFolderPath = [[ScriptPath stringByDeletingLastPathComponent] stringByResolvingSymlinksInPath];
 						NSString* FullScriptPath = [ScriptPath stringByResolvingSymlinksInPath];
-						NSString* Command = [NSString stringWithFormat:@"cd \"%@\" \n sh \"%@\" -project=\"%@\" -game\n logout\n", FullFolderPath, FullScriptPath, [FileURL path]];
+						NSString* Command = [NSString stringWithFormat:@"cd %@ \n sh %@ -project=%@ -game\n logout\n", EscapeShellArgument(FullFolderPath), EscapeShellArgument(FullScriptPath), EscapeShellArgument([FileURL path])];
 
 						const char* UTF8Script = [Command UTF8String];
 
@@ -341,7 +347,8 @@
 												kAutoGenerateReturnID,
 												kAnyTransactionID,
 												&Event, NULL,
-												"'----':utf8(@)", [Command length],
+												// utf8(@) takes a byte count, which exceeds the NSString length for non-ASCII paths.
+												"'----':utf8(@)", strlen(UTF8Script),
 												UTF8Script);
 						if (Status == noErr)
 						{
