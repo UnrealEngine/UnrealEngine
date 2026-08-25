@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Set.h"
 #include "GameFramework/Info.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "PropertyInterface/VerseParameterizedPropertyInterface.h"
@@ -48,6 +49,12 @@ public:
 	void RegisterPropertyInterface(FPropertyInterfaceKey Key, verse::parameterized_property_interface* PropertyInterface);
 	void UnregisterPropertyInterface(FPropertyInterfaceKey Key);
 
+	/**
+	 * True if the property interface entry registered under Key is reachable by walking the child graph down
+	 * from an entry held by a direct reference. The reachable set is rebuilt at most once per frame.
+	 */
+	bool IsPropertyInterfaceEntryReachable(FPropertyInterfaceKey Key);
+
 	void OnPreLevelRemovedFromWorld();
 
 	virtual void BeginPlay() override;
@@ -65,8 +72,14 @@ private:
 
 	virtual void Destroyed() override;
 
+	void RebuildReachablePropertyInterfaces();
+
 	TMap<FPropertyInterfaceKey, TWeakObjectPtr<verse::parameterized_property_interface>> KeyParamMap;
 	TMap<TObjectKey<verse::material>, int32> ReplicatedMaterialRefs;
+
+	TSet<FPropertyInterfaceKey> ReachablePropertyInterfaces;
+	/** Frame ReachablePropertyInterfaces was built on, offset by one so that zero always reads as stale. */
+	uint64 ReachablePropertyInterfacesFrame = 0;
 };
 
 UCLASS(MinimalAPI)

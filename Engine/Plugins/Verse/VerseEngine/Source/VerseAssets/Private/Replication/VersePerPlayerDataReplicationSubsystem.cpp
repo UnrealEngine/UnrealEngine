@@ -6,6 +6,7 @@
 #include "Assets/AssetTypes.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "PropertyInterface/VerseParameterizedPropertyInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VersePerPlayerDataReplicationSubsystem)
@@ -164,6 +165,8 @@ void AVersePerPlayerDataReplication::OnPreLevelRemovedFromWorld()
 		}
 	}
 	KeyParamMap.Empty();
+	ReachablePropertyInterfaces.Reset();
+	ReachablePropertyInterfacesFrame = 0;
 }
 
 void AVersePerPlayerDataReplication::OnNetUpdateFrequencyChanged(IConsoleVariable* Var)
@@ -194,11 +197,68 @@ void AVersePerPlayerDataReplication::RegisterPropertyInterface(FPropertyInterfac
 	check(KeyParamMap.Find(Key) == nullptr);
 
 	KeyParamMap.Add(Key, PropertyInterface);
+	ReachablePropertyInterfacesFrame = 0;
 }
 
 void AVersePerPlayerDataReplication::UnregisterPropertyInterface(FPropertyInterfaceKey Key)
 {
 	KeyParamMap.Remove(Key);
+	ReachablePropertyInterfacesFrame = 0;
+}
+
+bool AVersePerPlayerDataReplication::IsPropertyInterfaceEntryReachable(FPropertyInterfaceKey Key)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(AVersePerPlayerDataReplication::IsPropertyInterfaceEntryReachable);
+
+	// A cache miss here is what actually pays for RebuildReachablePropertyInterfaces below.
+	if (ReachablePropertyInterfacesFrame != GFrameCounter + 1)
+	{
+		RebuildReachablePropertyInterfaces();
+		ReachablePropertyInterfacesFrame = GFrameCounter + 1;
+	}
+
+	return ReachablePropertyInterfaces.Contains(Key);
+}
+
+void AVersePerPlayerDataReplication::RebuildReachablePropertyInterfaces()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(AVersePerPlayerDataReplication::RebuildReachablePropertyInterfaces);
+
+	ReachablePropertyInterfaces.Reset();
+	ReachablePropertyInterfaces.Reserve(KeyParamMap.Num());
+
+	TArray<FPropertyInterfaceKey> Pending;
+	Pending.Reserve(KeyParamMap.Num());
+
+	for (const TPair<FPropertyInterfaceKey, TWeakObjectPtr<verse::parameterized_property_interface>>& Pair : KeyParamMap)
+	{
+		const verse::parameterized_property_interface* PropertyInterface = Pair.Value.Get();
+		if (PropertyInterface != nullptr && PropertyInterface->AuthorityHasDirectReference(Pair.Key))
+		{
+			Pending.Add(Pair.Key);
+		}
+	}
+
+	while (!Pending.IsEmpty())
+	{
+		const FPropertyInterfaceKey Key = Pending.Pop(EAllowShrinking::No);
+
+		// The visited set spans the whole walk rather than a single path, so cycles terminate and the answer does not depend on which node the walk happened to reach first.
+		bool bIsAlreadyReachable = false;
+		ReachablePropertyInterfaces.Add(Key, &bIsAlreadyReachable);
+		if (bIsAlreadyReachable)
+		{
+			continue;
+		}
+
+		if (verse::parameterized_property_interface* PropertyInterface = KeyParamMap.FindRef(Key).Get())
+		{
+			PropertyInterface->AuthorityForEachChildKey(Key, [&Pending](FPropertyInterfaceKey ChildKey)
+			{
+				Pending.Add(ChildKey);
+			});
+		}
+	}
 }
 
 void AVersePerPlayerDataReplication::ServerPropertyInterfaceValueChangedBool_Implementation(FPropertyInterfaceKey Key, const FName& FieldId, bool NewValue)

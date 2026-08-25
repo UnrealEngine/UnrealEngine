@@ -372,6 +372,19 @@ public:
 
 	VERSEASSETS_API void CleanUpClientEntries();
 
+	/** True if the entry replicating under InKey is held by at least one direct reference, i.e. it is a root of the replicated view model graph. */
+	bool AuthorityHasDirectReference(FPropertyInterfaceKey InKey) const;
+
+	/**
+	 * Invokes Predicate with the entry key of every child property interface the entry replicating under InKey
+	 * currently points at. Also re-issues AuthorityAddInheritedReference across each edge it walks, using
+	 * InKey's own currently-held reference handles: the incremental inherited-reference bookkeeping on a child
+	 * can erode away a pair that a live edge still needs, and this is the one place that has both
+	 * the still-valid handle and the live edge at hand to restore it. A no-op when the pair is already intact.
+	 * Not const: healing an eroded pair can create a client entry for a child that had none.
+	 */
+	void AuthorityForEachChildKey(FPropertyInterfaceKey InKey, TFunctionRef<void(FPropertyInterfaceKey)> Predicate);
+
 private:
 	void AuthorityAddInheritedReference(APlayerController* Client, FObjectKey Referencer, FDirectReferenceHandle ReferenceHandle, TSet<parameterized_property_interface*> RecursiveCallers);
 	void AuthorityRemoveInheritedReference(FPropertyInterfaceKey InKey, FObjectKey Referencer, FDirectReferenceHandle ReferenceHandle, TSet<parameterized_property_interface*> RecursiveCallers);
@@ -381,13 +394,28 @@ private:
 	void OnPropertyInterfaceJustReplicated();
 	
 	void CreateChild(FClientEntry& ClientEntry, parameterized_property_interface* Child, const FProperty* Property);
-	void CreateArrayElement(FClientEntry& ClientEntry, parameterized_property_interface* Child, const FObjectProperty* ArrayElementProperty, void* ElementSourceAddress, const FName& ArrayPropertyName);
+	void CreateArrayElement(FClientEntry& ClientEntry, parameterized_property_interface* Child, const FObjectProperty* ArrayElementProperty, void* ElementSourceAddress, const FName& ArrayPropertyName, int32 SourceArrayIndex);
+
+	/**
+	 * Points the replicated copy of Property at Child's replication copy and refreshes ChildEntry.Key.
+	 * Returns false and writes nothing when Child has no replication copy for this client yet, which happens
+	 * whenever ClientEntry holds no reference handles at the time the property is set.
+	 */
+	bool SetChildReplicatedPointer(FClientEntry& ClientEntry, FChildPropertyInterface& ChildEntry, parameterized_property_interface* Child, const FProperty* Property);
+	bool SetArrayElementReplicatedPointer(FClientEntry& ClientEntry, FChildPropertyInterface& ChildEntry, parameterized_property_interface* Child, const FObjectProperty* ArrayElementProperty, void* ElementSourceAddress);
+
+	/** The replica Property currently points at on ClientEntry's replication copy, or null when unset or not an object property. */
+	UObject* GetChildReplicatedPointer(const FClientEntry& ClientEntry, const FProperty* Property) const;
+
+	/** Writes the replicated child pointers that SetChildReplicatedPointer had to leave alone, now that ClientEntry is referenced again. */
+	void RepairChildReplicatedPointers(FClientEntry& ClientEntry);
 
 	void OnMessageReplicated(FName PropertyName, int32 ArrayIndex, const FLocalizableMessage& Message);
 	void OnTwoWayPropertyReplicated(UPropertyInterfaceValueBase* PropertyInterfaceValueBase);
 
 	void RegisterCleanUpTimer();
-	void CleanUpUnreferencedClientEntries();
+	/** Returns true if any entry was kept alive as unreferenced-but-still-reachable, meaning the caller should reschedule to re-check it. */
+	bool CleanUpUnreferencedClientEntries();
 
 	FClientEntry& AddClientEntry(APlayerController* Client, TFunctionRef<void(FClientEntry&)> EntryInitializer);
 
@@ -414,6 +442,8 @@ private:
 	{
 		FPropertyInterfaceKey Key;
 		TWeakObjectPtr<parameterized_property_interface> PropertyInterface;
+		/** Element this child was written to for array properties, INDEX_NONE otherwise. Array entries are not densely packed because null elements are skipped, so position in the owning array cannot be used. */
+		int32 SourceArrayIndex = INDEX_NONE;
 	};
 
 	struct FDirectReferenceHandle
