@@ -84,6 +84,54 @@ private:
 	TArray<FFuzzyPath> FuzzyPaths;
 };
 
+/** Performs path matching against an ordered list of include and exclude filters, where the last matching filter decides the result */
+class FOrderedPathMatcher
+{
+public:
+	enum class EPathMatch : uint8
+	{
+		Included,
+		Excluded,
+		NoMatch,
+	};
+
+	enum class EPathFilterType : uint8
+	{
+		Include,
+		Exclude,
+	};
+
+	/**
+	 * The algorithm used to test path matches for a path filter. Defaults to FString::MatchesWildcard
+	 */
+	enum class EPathTestPolicy : uint8
+	{
+		/** Performs the path test with FString::MatchesWildcard. This is the default algorithm to use for filters that can't be optimized with FString::StartsWith. */
+		MatchesWildcard,
+		/** Uses FString::StartsWith to perform the path test against this filter. This is an optimization for filters that only contain a single wildcard and the * wildcard only exists at the end of the filter. */
+		StartsWith,
+	};
+
+	static UNREALED_API EPathTestPolicy CalculatePolicyForPath(const FString& InPath);
+
+	/** One authored filter rule. Later entries take precedence over earlier ones. */
+	struct FPathFilter
+	{
+		UNREALED_API FPathFilter(FString InPattern, const EPathFilterType InFilterType);
+
+		FString Pattern;
+		EPathFilterType FilterType;
+		EPathTestPolicy TestPolicy;
+	};
+
+	UNREALED_API explicit FOrderedPathMatcher(TArray<FPathFilter> InPathFilters);
+
+	[[nodiscard]] UNREALED_API EPathMatch TestPath(const FString& InPathToTest) const;
+
+private:
+	TArray<FPathFilter> PathFilters;
+};
+
 /**
  * Additional options and hooks that can be specified when running the GatherText commandlet embedded within another process
  * @see UGatherTextCommandlet::Execute

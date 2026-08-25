@@ -19,12 +19,12 @@ namespace UE::GatherText::Tests
 	 */
 	static const FString& GetTestRoot()
 	{
-		static const FString TestRoot = FPaths::ConvertRelativePathToFull(TEXT("FuzzyPathMatcherTest"));
+		static const FString TestRoot = FPaths::ConvertRelativePathToFull(TEXT("PathMatcherTest"));
 		return TestRoot;
 	}
 
 	/** One path and the verdict the matcher is required to return for it. */
-	struct FPathMatchExpectation
+	struct FFuzzyPathMatchExpectation
 	{
 		FString PathToTest;
 		FFuzzyPathMatcher::EPathMatch ExpectedMatch;
@@ -44,11 +44,47 @@ namespace UE::GatherText::Tests
 		}
 	}
 
-	static void CheckExpectations(const FFuzzyPathMatcher& Matcher, const TConstArrayView<FPathMatchExpectation> Expectations)
+	static void CheckExpectations(const FFuzzyPathMatcher& Matcher, const TConstArrayView<FFuzzyPathMatchExpectation> Expectations)
 	{
-		for (const FPathMatchExpectation& Expectation : Expectations)
+		for (const FFuzzyPathMatchExpectation& Expectation : Expectations)
 		{
 			const FFuzzyPathMatcher::EPathMatch ActualMatch = Matcher.TestPath(Expectation.PathToTest);
+			CHECK_MESSAGE(
+				FString::Printf(TEXT("%s: expected %s but got %s for '%s'"),
+					Expectation.CaseDescription,
+					LexToString(Expectation.ExpectedMatch),
+					LexToString(ActualMatch),
+					*Expectation.PathToTest),
+				ActualMatch == Expectation.ExpectedMatch);
+		}
+	}
+
+	/** One path and the verdict the matcher is required to return for it. */
+	struct FOrderedPathMatchExpectation
+	{
+		FString PathToTest;
+		FOrderedPathMatcher::EPathMatch ExpectedMatch;
+		const TCHAR* CaseDescription;
+	};
+
+	static const TCHAR* LexToString(const FOrderedPathMatcher::EPathMatch Match)
+	{
+		switch (Match)
+		{
+		case FOrderedPathMatcher::EPathMatch::Included:
+			return TEXT("Included");
+		case FOrderedPathMatcher::EPathMatch::Excluded:
+			return TEXT("Excluded");
+		default:
+			return TEXT("NoMatch");
+		}
+	}
+
+	static void CheckExpectations(const FOrderedPathMatcher& Matcher, const TConstArrayView<FOrderedPathMatchExpectation> Expectations)
+	{
+		for (const FOrderedPathMatchExpectation& Expectation : Expectations)
+		{
+			const FOrderedPathMatcher::EPathMatch ActualMatch = Matcher.TestPath(Expectation.PathToTest);
 			CHECK_MESSAGE(
 				FString::Printf(TEXT("%s: expected %s but got %s for '%s'"),
 					Expectation.CaseDescription,
@@ -78,7 +114,7 @@ TEST_CASE_NAMED(FFuzzyPathMatcherContentExclusionsTest, "System::Editor::Localiz
 
 	const FFuzzyPathMatcher Matcher(IncludeFilters, ExcludeFilters);
 
-	const TArray<FPathMatchExpectation> Expectations =
+	const TArray<FFuzzyPathMatchExpectation> Expectations =
 	{
 		{ TestRoot / TEXT("Content/UI/Menu.uasset"),                     FFuzzyPathMatcher::EPathMatch::Included, TEXT("Asset inside the included folder") },
 		{ TestRoot / TEXT("Content/UI/Frontend/Widgets/Button.uasset"),  FFuzzyPathMatcher::EPathMatch::Included, TEXT("Deeply nested asset inside the included folder") },
@@ -109,7 +145,7 @@ TEST_CASE_NAMED(FFuzzyPathMatcherMultipleContentRootsTest, "System::Editor::Loca
 
 	const FFuzzyPathMatcher Matcher(IncludeFilters, ExcludeFilters);
 
-	const TArray<FPathMatchExpectation> Expectations =
+	const TArray<FFuzzyPathMatchExpectation> Expectations =
 	{
 		{ TestRoot / TEXT("Content/Menu.uasset"),                       FFuzzyPathMatcher::EPathMatch::Included, TEXT("Asset under the first include") },
 		{ TestRoot / TEXT("Plugins/UILibrary/Content/Button.uasset"),   FFuzzyPathMatcher::EPathMatch::Included, TEXT("Asset under the second include") },
@@ -138,7 +174,7 @@ TEST_CASE_NAMED(FFuzzyPathMatcherCarveOutThenReincludeTest, "System::Editor::Loc
 
 	const FFuzzyPathMatcher Matcher(IncludeFilters, ExcludeFilters);
 
-	const TArray<FPathMatchExpectation> Expectations =
+	const TArray<FFuzzyPathMatchExpectation> Expectations =
 	{
 		{ TestRoot / TEXT("Content/Ambient.uasset"),                       FFuzzyPathMatcher::EPathMatch::Included, TEXT("Ordinary asset under the broad include") },
 		{ TestRoot / TEXT("Content/Restricted/Secret.uasset"),             FFuzzyPathMatcher::EPathMatch::Excluded, TEXT("Asset inside the carved out folder") },
@@ -162,7 +198,7 @@ TEST_CASE_NAMED(FFuzzyPathMatcherWildcardSpansFoldersTest, "System::Editor::Loca
 
 	const FFuzzyPathMatcher Matcher(IncludeFilters, ExcludeFilters);
 
-	const TArray<FPathMatchExpectation> Expectations =
+	const TArray<FFuzzyPathMatchExpectation> Expectations =
 	{
 		{ TestRoot / TEXT("Plugins/FX/Niagara/Source/NiagaraEditor/Private/EdGraphSchema_Niagara.cpp"), FFuzzyPathMatcher::EPathMatch::Excluded, TEXT("A single wildcard spans several folders to reach a nested editor module") },
 		{ TestRoot / TEXT("Plugins/FX/Niagara/Source/NiagaraCore/Private/Foo.cpp"),                     FFuzzyPathMatcher::EPathMatch::NoMatch,  TEXT("Sibling module that does not carry the matched substring") }
@@ -186,7 +222,7 @@ TEST_CASE_NAMED(FFuzzyPathMatcherWildcardCharactersTest, "System::Editor::Locali
 
 	const FFuzzyPathMatcher Matcher(IncludeFilters, ExcludeFilters);
 
-	const TArray<FPathMatchExpectation> Expectations =
+	const TArray<FFuzzyPathMatchExpectation> Expectations =
 	{
 		{ TestRoot / TEXT("Content/File1.uasset"),      FFuzzyPathMatcher::EPathMatch::Included, TEXT("'?' standing in for a single character") },
 		{ TestRoot / TEXT("Content/File.uasset"),       FFuzzyPathMatcher::EPathMatch::Included, TEXT("'?' is also allowed to stand in for nothing at all") },
@@ -209,7 +245,7 @@ TEST_CASE_NAMED(FFuzzyPathMatcherEmptyConfigurationTest, "System::Editor::Locali
 	{
 		const FFuzzyPathMatcher EmptyMatcher(NoFilters, NoFilters);
 
-		const TArray<FPathMatchExpectation> Expectations =
+		const TArray<FFuzzyPathMatchExpectation> Expectations =
 		{
 			{ TestRoot / TEXT("Content/Menu.uasset"), FFuzzyPathMatcher::EPathMatch::NoMatch, TEXT("Nothing is gathered when nothing is configured") }
 		};
@@ -222,7 +258,7 @@ TEST_CASE_NAMED(FFuzzyPathMatcherEmptyConfigurationTest, "System::Editor::Locali
 		const TArray<FString> IncludeFilters = { TestRoot / TEXT("Content/*") };
 		const FFuzzyPathMatcher IncludeOnlyMatcher(IncludeFilters, NoFilters);
 
-		const TArray<FPathMatchExpectation> Expectations =
+		const TArray<FFuzzyPathMatchExpectation> Expectations =
 		{
 			{ TestRoot / TEXT("Content/Menu.uasset"),    FFuzzyPathMatcher::EPathMatch::Included, TEXT("Asset covered by the only include") },
 			{ TestRoot / TEXT("Elsewhere/Menu.uasset"),  FFuzzyPathMatcher::EPathMatch::NoMatch,  TEXT("Unmatched asset reports NoMatch rather than Excluded") }
@@ -236,7 +272,7 @@ TEST_CASE_NAMED(FFuzzyPathMatcherEmptyConfigurationTest, "System::Editor::Locali
 		const TArray<FString> ExcludeFilters = { TestRoot / TEXT("Content/Skip/*") };
 		const FFuzzyPathMatcher ExcludeOnlyMatcher(NoFilters, ExcludeFilters);
 
-		const TArray<FPathMatchExpectation> Expectations =
+		const TArray<FFuzzyPathMatchExpectation> Expectations =
 		{
 			{ TestRoot / TEXT("Content/Skip/Menu.uasset"),  FFuzzyPathMatcher::EPathMatch::Excluded, TEXT("Asset covered by the only exclude") },
 			{ TestRoot / TEXT("Content/Keep/Menu.uasset"),  FFuzzyPathMatcher::EPathMatch::NoMatch,  TEXT("Asset outside the only exclude is still not gathered") },
@@ -259,7 +295,7 @@ TEST_CASE_NAMED(FFuzzyPathMatcherAbsolutePathRequirementTest, "System::Editor::L
 		const TArray<FString> AbsoluteIncludeFilters = { TestRoot / TEXT("Content/*") };
 		const FFuzzyPathMatcher AbsoluteFilterMatcher(AbsoluteIncludeFilters, NoFilters);
 
-		const TArray<FPathMatchExpectation> Expectations =
+		const TArray<FFuzzyPathMatchExpectation> Expectations =
 		{
 			{ TestRoot / TEXT("Content/Menu.uasset"),  FFuzzyPathMatcher::EPathMatch::Included, TEXT("Absolute path matches the resolved filter") },
 			{ TEXT("Content/Menu.uasset"),             FFuzzyPathMatcher::EPathMatch::NoMatch,  TEXT("Relative path is never resolved, so it cannot match an absolute filter") }
@@ -270,17 +306,37 @@ TEST_CASE_NAMED(FFuzzyPathMatcherAbsolutePathRequirementTest, "System::Editor::L
 
 	SECTION("Relative filters resolve against the working directory")
 	{
-		const TArray<FString> RelativeIncludeFilters = { TEXT("FuzzyPathMatcherTest/Content/*") };
+		const TArray<FString> RelativeIncludeFilters = { TEXT("PathMatcherTest/Content/*") };
 		const FFuzzyPathMatcher RelativeFilterMatcher(RelativeIncludeFilters, NoFilters);
 
-		const TArray<FPathMatchExpectation> Expectations =
+		const TArray<FFuzzyPathMatchExpectation> Expectations =
 		{
 			{ TestRoot / TEXT("Content/Menu.uasset"),               FFuzzyPathMatcher::EPathMatch::Included, TEXT("Relative filter resolves to the same root the probe was built from") },
-			{ TEXT("FuzzyPathMatcherTest/Content/Menu.uasset"),     FFuzzyPathMatcher::EPathMatch::NoMatch,  TEXT("Identical relative text does not match once the filter has been resolved") }
+			{ TEXT("PathMatcherTest/Content/Menu.uasset"),     FFuzzyPathMatcher::EPathMatch::NoMatch,  TEXT("Identical relative text does not match once the filter has been resolved") }
 		};
 
 		CheckExpectations(RelativeFilterMatcher, Expectations);
 	}
+}
+
+TEST_CASE_NAMED(FFuzzyPathMatcherBareWildcardMatchesEverythingTest, "System::Editor::Localization::FuzzyPathMatcher::BareWildcardMatchesEverything", "[Editor][Localization][FuzzyPathMatcher]")
+{
+	using namespace UE::GatherText::Tests;
+
+	const FString& TestRoot = GetTestRoot();
+
+	const TArray<FString> IncludeFilters = { TEXT("*") };
+	const TArray<FString> ExcludeFilters;
+
+	const FFuzzyPathMatcher Matcher(IncludeFilters, ExcludeFilters);
+
+	const TArray<FFuzzyPathMatchExpectation> Expectations =
+	{
+		{ TestRoot / TEXT("Content/Menu.uasset"),         FFuzzyPathMatcher::EPathMatch::Included, TEXT("A bare wildcard filter matches every path") },
+		{ TestRoot / TEXT("Source/Runtime/Core/Foo.cpp"), FFuzzyPathMatcher::EPathMatch::Included, TEXT("A bare wildcard filter still matches without indexing past the chopped pattern") }
+	};
+
+	CheckExpectations(Matcher, Expectations);
 }
 
 // The tests below pin behaviour that is known to be wrong. The matcher merges includes and
@@ -305,7 +361,7 @@ TEST_CASE_NAMED(FFuzzyPathMatcherNestedIncludeDefeatsParentExclusionTest, "Syste
 
 	const FFuzzyPathMatcher Matcher(IncludeFilters, ExcludeFilters);
 
-	const TArray<FPathMatchExpectation> Expectations =
+	const TArray<FFuzzyPathMatchExpectation> Expectations =
 	{
 		{ TestRoot / TEXT("Plugins/GameFeatures/MyFolder/MyPlugin/Widget.uasset"),     FFuzzyPathMatcher::EPathMatch::Included, TEXT("Nested include defeats the exclusion covering its parent folder") },
 		{ TestRoot / TEXT("Plugins/GameFeatures/MyFolder/OtherPlugin/Widget.uasset"),  FFuzzyPathMatcher::EPathMatch::Excluded, TEXT("Sibling with no nested include is excluded as the author intended") }
@@ -331,7 +387,7 @@ TEST_CASE_NAMED(FFuzzyPathMatcherWildcardCountDefeatsSpecificityTest, "System::E
 
 	const FFuzzyPathMatcher Matcher(IncludeFilters, ExcludeFilters);
 
-	const TArray<FPathMatchExpectation> Expectations =
+	const TArray<FFuzzyPathMatchExpectation> Expectations =
 	{
 		{ TestRoot / TEXT("Plugins/FX/Niagara/Source/NiagaraEditor/Private/Foo.cpp"),  FFuzzyPathMatcher::EPathMatch::Included, TEXT("Deeper exclusion loses because each extra wildcard outweighs any depth difference") },
 		{ TestRoot / TEXT("Content/Foo.cpp"),                                          FFuzzyPathMatcher::EPathMatch::NoMatch,  TEXT("Path outside both filters") }
@@ -353,7 +409,7 @@ TEST_CASE_NAMED(FFuzzyPathMatcherExactPathBeatsSubtreeFilterTest, "System::Edito
 
 		const FFuzzyPathMatcher Matcher(IncludeFilters, ExcludeFilters);
 
-		const TArray<FPathMatchExpectation> Expectations =
+		const TArray<FFuzzyPathMatchExpectation> Expectations =
 		{
 			{ TestRoot / TEXT("Content/Special/Deep/Exact.uasset"),  FFuzzyPathMatcher::EPathMatch::Included, TEXT("One hardcoded file path punches through a whole-subtree exclusion") },
 			{ TestRoot / TEXT("Content/Other.uasset"),               FFuzzyPathMatcher::EPathMatch::Excluded, TEXT("Everything else in the subtree is still excluded") }
@@ -369,7 +425,7 @@ TEST_CASE_NAMED(FFuzzyPathMatcherExactPathBeatsSubtreeFilterTest, "System::Edito
 
 		const FFuzzyPathMatcher Matcher(IncludeFilters, ExcludeFilters);
 
-		const TArray<FPathMatchExpectation> Expectations =
+		const TArray<FFuzzyPathMatchExpectation> Expectations =
 		{
 			{ TestRoot / TEXT("Content/Special/Deep/Exact.uasset"),  FFuzzyPathMatcher::EPathMatch::Excluded, TEXT("Mirror case: the wildcard-free filter wins whichever kind it is") },
 			{ TestRoot / TEXT("Content/Other.uasset"),               FFuzzyPathMatcher::EPathMatch::Included, TEXT("Rest of the subtree is unaffected") }
@@ -404,13 +460,13 @@ TEST_CASE_NAMED(FFuzzyPathMatcherAuthoringOrderIsIgnoredTest, "System::Editor::L
 	const FFuzzyPathMatcher MatcherAsWritten(IncludeFiltersAsWritten, ExcludeFilters);
 	const FFuzzyPathMatcher MatcherReversed(IncludeFiltersReversed, ExcludeFilters);
 
-	const TArray<FPathMatchExpectation> ExpectationsAsWritten =
+	const TArray<FFuzzyPathMatchExpectation> ExpectationsAsWritten =
 	{
 		{ TestRoot / TEXT("Content/Outer.uasset"),               FFuzzyPathMatcher::EPathMatch::Included, TEXT("As written: outer content is included") },
 		{ TestRoot / TEXT("Content/Middle/Blocked.uasset"),      FFuzzyPathMatcher::EPathMatch::Excluded, TEXT("As written: middle folder is excluded") },
 		{ TestRoot / TEXT("Content/Middle/Inner/Kept.uasset"),   FFuzzyPathMatcher::EPathMatch::Included, TEXT("As written: inner folder is re-included") }
 	};
-	const TArray<FPathMatchExpectation> ExpectationsReversed =
+	const TArray<FFuzzyPathMatchExpectation> ExpectationsReversed =
 	{
 		{ TestRoot / TEXT("Content/Outer.uasset"),               FFuzzyPathMatcher::EPathMatch::Included, TEXT("Reversed: same verdict, so the written order carried no meaning") },
 		{ TestRoot / TEXT("Content/Middle/Blocked.uasset"),      FFuzzyPathMatcher::EPathMatch::Excluded, TEXT("Reversed: same verdict, so the written order carried no meaning") },
@@ -432,12 +488,436 @@ TEST_CASE_NAMED(FFuzzyPathMatcherIdenticalPatternsFavourExclusionTest, "System::
 
 	const FFuzzyPathMatcher Matcher(IncludeFilters, ExcludeFilters);
 
-	const TArray<FPathMatchExpectation> Expectations =
+	// The two-array constructor admits no authoring order, so this scenario has only one input to test.
+	const TArray<FFuzzyPathMatchExpectation> Expectations =
 	{
-		{ TestRoot / TEXT("Content/Menu.uasset"), FFuzzyPathMatcher::EPathMatch::Excluded, TEXT("Include and exclusion written identically resolve in favour of the exclusion") }
+		{ TestRoot / TEXT("Content/Menu.uasset"), FFuzzyPathMatcher::EPathMatch::Excluded, TEXT("Identical patterns resolve to the exclusion") }
 	};
 
 	CheckExpectations(Matcher, Expectations);
+}
+
+TEST_CASE_NAMED(FOrderedPathMatcherContentExclusionsTest, "System::Editor::Localization::OrderedPathMatcher::ContentExclusions", "[Editor][Localization][OrderedPathMatcher]")
+{
+	using namespace UE::GatherText::Tests;
+
+	const FString& TestRoot = GetTestRoot();
+
+	const TArray<FOrderedPathMatcher::FPathFilter> PathFilters =
+	{
+		{ TestRoot / TEXT("Content/*"), FOrderedPathMatcher::EPathFilterType::Include },
+		{ TestRoot / TEXT("Content/Developers/*"), FOrderedPathMatcher::EPathFilterType::Exclude },
+		{ TestRoot / TEXT("Content/L10N/*"), FOrderedPathMatcher::EPathFilterType::Exclude }
+	};
+
+	const FOrderedPathMatcher Matcher(PathFilters);
+
+	const TArray<FOrderedPathMatchExpectation> Expectations =
+	{
+		{ TestRoot / TEXT("Content/UI/Menu.uasset"),                     FOrderedPathMatcher::EPathMatch::Included, TEXT("Asset inside the included folder") },
+		{ TestRoot / TEXT("Content/UI/Frontend/Widgets/Button.uasset"),  FOrderedPathMatcher::EPathMatch::Included, TEXT("Deeply nested asset inside the included folder") },
+		{ TestRoot / TEXT("Content/Root.uasset"),                        FOrderedPathMatcher::EPathMatch::Included, TEXT("Asset directly at the root of the included folder") },
+		{ TestRoot / TEXT("Content/Developers/Alice/Scratch.uasset"),    FOrderedPathMatcher::EPathMatch::Excluded, TEXT("Asset inside the first excluded folder") },
+		{ TestRoot / TEXT("Content/L10N/fr/Menu.uasset"),                FOrderedPathMatcher::EPathMatch::Excluded, TEXT("Asset inside the second excluded folder") },
+		{ TestRoot / TEXT("Content/UI/Developers/Note.uasset"),          FOrderedPathMatcher::EPathMatch::Included, TEXT("Folder name matching an exclusion but at a different depth, so the anchored pattern misses it") },
+		{ TestRoot / TEXT("ContentExtra/Menu.uasset"),                   FOrderedPathMatcher::EPathMatch::NoMatch,  TEXT("Sibling folder sharing a name prefix with the included folder") },
+		{ TestRoot / TEXT("Source/Runtime/Core/Foo.cpp"),                FOrderedPathMatcher::EPathMatch::NoMatch,  TEXT("Path outside every filter") },
+		{ TestRoot / TEXT("content/ui/menu.uasset"),                     FOrderedPathMatcher::EPathMatch::Included, TEXT("Matching ignores case on every platform") }
+	};
+
+	CheckExpectations(Matcher, Expectations);
+}
+
+TEST_CASE_NAMED(FOrderedPathMatcherMultipleContentRootsTest, "System::Editor::Localization::OrderedPathMatcher::MultipleContentRoots", "[Editor][Localization][OrderedPathMatcher]")
+{
+	using namespace UE::GatherText::Tests;
+
+	const FString& TestRoot = GetTestRoot();
+
+	const TArray<FOrderedPathMatcher::FPathFilter> PathFilters =
+	{
+		{ TestRoot / TEXT("Content/*"), FOrderedPathMatcher::EPathFilterType::Include },
+		{ TestRoot / TEXT("Plugins/UILibrary/Content/*"), FOrderedPathMatcher::EPathFilterType::Include }
+	};
+
+	const FOrderedPathMatcher Matcher(PathFilters);
+
+	const TArray<FOrderedPathMatchExpectation> Expectations =
+	{
+		{ TestRoot / TEXT("Content/Menu.uasset"),                       FOrderedPathMatcher::EPathMatch::Included, TEXT("Asset under the first include") },
+		{ TestRoot / TEXT("Plugins/UILibrary/Content/Button.uasset"),   FOrderedPathMatcher::EPathMatch::Included, TEXT("Asset under the second include") },
+		{ TestRoot / TEXT("Plugins/Other/Content/Button.uasset"),       FOrderedPathMatcher::EPathMatch::NoMatch,  TEXT("Asset in a plugin that was never included") },
+		{ TestRoot / TEXT("Plugins/Readme.md"),                         FOrderedPathMatcher::EPathMatch::NoMatch,  TEXT("File at the plugins root, above either include") }
+	};
+
+	CheckExpectations(Matcher, Expectations);
+}
+
+TEST_CASE_NAMED(FOrderedPathMatcherCarveOutThenReincludeTest, "System::Editor::Localization::OrderedPathMatcher::CarveOutThenReinclude", "[Editor][Localization][OrderedPathMatcher]")
+{
+	using namespace UE::GatherText::Tests;
+
+	const FString& TestRoot = GetTestRoot();
+
+	const TArray<FOrderedPathMatcher::FPathFilter> PathFilters =
+	{
+		{ TestRoot / TEXT("Content/*"), FOrderedPathMatcher::EPathFilterType::Include },
+		{ TestRoot / TEXT("Content/Restricted/*"), FOrderedPathMatcher::EPathFilterType::Exclude },
+		{ TestRoot / TEXT("Content/Restricted/Public/*"), FOrderedPathMatcher::EPathFilterType::Include }
+	};
+
+	const FOrderedPathMatcher Matcher(PathFilters);
+
+	const TArray<FOrderedPathMatchExpectation> Expectations =
+	{
+		{ TestRoot / TEXT("Content/Ambient.uasset"),                       FOrderedPathMatcher::EPathMatch::Included, TEXT("Ordinary asset under the broad include") },
+		{ TestRoot / TEXT("Content/Restricted/Secret.uasset"),             FOrderedPathMatcher::EPathMatch::Excluded, TEXT("Asset inside the carved out folder") },
+		{ TestRoot / TEXT("Content/Restricted/Public/Approved.uasset"),    FOrderedPathMatcher::EPathMatch::Included, TEXT("Asset inside the folder carved back in beneath the exclusion") }
+	};
+
+	CheckExpectations(Matcher, Expectations);
+}
+
+TEST_CASE_NAMED(FOrderedPathMatcherWildcardSpansFoldersTest, "System::Editor::Localization::OrderedPathMatcher::WildcardSpansFolders", "[Editor][Localization][OrderedPathMatcher]")
+{
+	using namespace UE::GatherText::Tests;
+
+	const FString& TestRoot = GetTestRoot();
+
+	const TArray<FOrderedPathMatcher::FPathFilter> PathFilters =
+	{
+		{ TestRoot / TEXT("Plugins/*Editor*/*"), FOrderedPathMatcher::EPathFilterType::Exclude }
+	};
+
+	const FOrderedPathMatcher Matcher(PathFilters);
+
+	const TArray<FOrderedPathMatchExpectation> Expectations =
+	{
+		{ TestRoot / TEXT("Plugins/FX/Niagara/Source/NiagaraEditor/Private/EdGraphSchema_Niagara.cpp"), FOrderedPathMatcher::EPathMatch::Excluded, TEXT("A single wildcard spans several folders to reach a nested editor module") },
+		{ TestRoot / TEXT("Plugins/FX/Niagara/Source/NiagaraCore/Private/Foo.cpp"),                     FOrderedPathMatcher::EPathMatch::NoMatch,  TEXT("Sibling module that does not carry the matched substring") }
+	};
+
+	CheckExpectations(Matcher, Expectations);
+}
+
+TEST_CASE_NAMED(FOrderedPathMatcherWildcardCharactersTest, "System::Editor::Localization::OrderedPathMatcher::WildcardCharacters", "[Editor][Localization][OrderedPathMatcher]")
+{
+	using namespace UE::GatherText::Tests;
+
+	const FString& TestRoot = GetTestRoot();
+
+	const TArray<FOrderedPathMatcher::FPathFilter> PathFilters =
+	{
+		{ TestRoot / TEXT("Content/File?.uasset"), FOrderedPathMatcher::EPathFilterType::Include },
+		{ TestRoot / TEXT("Content/Exact.uasset"), FOrderedPathMatcher::EPathFilterType::Include }
+	};
+
+	const FOrderedPathMatcher Matcher(PathFilters);
+
+	const TArray<FOrderedPathMatchExpectation> Expectations =
+	{
+		{ TestRoot / TEXT("Content/File1.uasset"),      FOrderedPathMatcher::EPathMatch::Included, TEXT("'?' standing in for a single character") },
+		{ TestRoot / TEXT("Content/File.uasset"),       FOrderedPathMatcher::EPathMatch::Included, TEXT("'?' is also allowed to stand in for nothing at all") },
+		{ TestRoot / TEXT("Content/File12.uasset"),     FOrderedPathMatcher::EPathMatch::NoMatch,  TEXT("'?' never covers more than one character") },
+		{ TestRoot / TEXT("Content/Exact.uasset"),      FOrderedPathMatcher::EPathMatch::Included, TEXT("Filter without a wildcard matches the identical path") },
+		{ TestRoot / TEXT("Content/Exact.uasset.bak"),  FOrderedPathMatcher::EPathMatch::NoMatch,  TEXT("Filter without a wildcard is an exact match, not a prefix") }
+	};
+
+	CheckExpectations(Matcher, Expectations);
+}
+
+TEST_CASE_NAMED(FOrderedPathMatcherEmptyConfigurationTest, "System::Editor::Localization::OrderedPathMatcher::EmptyConfiguration", "[Editor][Localization][OrderedPathMatcher]")
+{
+	using namespace UE::GatherText::Tests;
+
+	const FString& TestRoot = GetTestRoot();
+
+	SECTION("No filters at all")
+	{
+		const TArray<FOrderedPathMatcher::FPathFilter> NoFilters;
+		const FOrderedPathMatcher EmptyMatcher(NoFilters);
+
+		const TArray<FOrderedPathMatchExpectation> Expectations =
+		{
+			{ TestRoot / TEXT("Content/Menu.uasset"), FOrderedPathMatcher::EPathMatch::NoMatch, TEXT("Nothing is gathered when nothing is configured") }
+		};
+
+		CheckExpectations(EmptyMatcher, Expectations);
+	}
+
+	SECTION("Includes only")
+	{
+		const TArray<FOrderedPathMatcher::FPathFilter> PathFilters =
+		{
+			{ TestRoot / TEXT("Content/*"), FOrderedPathMatcher::EPathFilterType::Include }
+		};
+		const FOrderedPathMatcher IncludeOnlyMatcher(PathFilters);
+
+		const TArray<FOrderedPathMatchExpectation> Expectations =
+		{
+			{ TestRoot / TEXT("Content/Menu.uasset"),    FOrderedPathMatcher::EPathMatch::Included, TEXT("Asset covered by the only include") },
+			{ TestRoot / TEXT("Elsewhere/Menu.uasset"),  FOrderedPathMatcher::EPathMatch::NoMatch,  TEXT("Unmatched asset reports NoMatch rather than Excluded") }
+		};
+
+		CheckExpectations(IncludeOnlyMatcher, Expectations);
+	}
+
+	SECTION("Excludes only")
+	{
+		const TArray<FOrderedPathMatcher::FPathFilter> PathFilters =
+		{
+			{ TestRoot / TEXT("Content/Skip/*"), FOrderedPathMatcher::EPathFilterType::Exclude }
+		};
+		const FOrderedPathMatcher ExcludeOnlyMatcher(PathFilters);
+
+		const TArray<FOrderedPathMatchExpectation> Expectations =
+		{
+			{ TestRoot / TEXT("Content/Skip/Menu.uasset"),  FOrderedPathMatcher::EPathMatch::Excluded, TEXT("Asset covered by the only exclude") },
+			{ TestRoot / TEXT("Content/Keep/Menu.uasset"),  FOrderedPathMatcher::EPathMatch::NoMatch,  TEXT("Asset outside the only exclude is still not gathered") },
+			{ TEXT(""),                                     FOrderedPathMatcher::EPathMatch::NoMatch,  TEXT("Empty path is handled without matching anything") }
+		};
+
+		CheckExpectations(ExcludeOnlyMatcher, Expectations);
+	}
+}
+
+TEST_CASE_NAMED(FOrderedPathMatcherAbsolutePathRequirementTest, "System::Editor::Localization::OrderedPathMatcher::AbsolutePathRequirement", "[Editor][Localization][OrderedPathMatcher]")
+{
+	using namespace UE::GatherText::Tests;
+
+	const FString& TestRoot = GetTestRoot();
+
+	SECTION("Tested paths are compared verbatim")
+	{
+		const TArray<FOrderedPathMatcher::FPathFilter> PathFilters =
+		{
+			{ TestRoot / TEXT("Content/*"), FOrderedPathMatcher::EPathFilterType::Include }
+		};
+		const FOrderedPathMatcher AbsoluteFilterMatcher(PathFilters);
+
+		const TArray<FOrderedPathMatchExpectation> Expectations =
+		{
+			{ TestRoot / TEXT("Content/Menu.uasset"),  FOrderedPathMatcher::EPathMatch::Included, TEXT("Absolute path matches the resolved filter") },
+			{ TEXT("Content/Menu.uasset"),             FOrderedPathMatcher::EPathMatch::NoMatch,  TEXT("Relative path is never resolved, so it cannot match an absolute filter") }
+		};
+
+		CheckExpectations(AbsoluteFilterMatcher, Expectations);
+	}
+
+	SECTION("Relative filters resolve against the working directory")
+	{
+		const TArray<FOrderedPathMatcher::FPathFilter> PathFilters =
+		{
+			{ TEXT("PathMatcherTest/Content/*"), FOrderedPathMatcher::EPathFilterType::Include }
+		};
+		const FOrderedPathMatcher RelativeFilterMatcher(PathFilters);
+
+		const TArray<FOrderedPathMatchExpectation> Expectations =
+		{
+			{ TestRoot / TEXT("Content/Menu.uasset"),               FOrderedPathMatcher::EPathMatch::Included, TEXT("Relative filter resolves to the same root the probe was built from") },
+			{ TEXT("PathMatcherTest/Content/Menu.uasset"),     FOrderedPathMatcher::EPathMatch::NoMatch,  TEXT("Identical relative text does not match once the filter has been resolved") }
+		};
+
+		CheckExpectations(RelativeFilterMatcher, Expectations);
+	}
+}
+
+TEST_CASE_NAMED(FOrderedPathMatcherBareWildcardMatchesEverythingTest, "System::Editor::Localization::OrderedPathMatcher::BareWildcardMatchesEverything", "[Editor][Localization][OrderedPathMatcher]")
+{
+	using namespace UE::GatherText::Tests;
+
+	const FString& TestRoot = GetTestRoot();
+
+	const TArray<FOrderedPathMatcher::FPathFilter> PathFilters =
+	{
+		{ TEXT("*"), FOrderedPathMatcher::EPathFilterType::Include }
+	};
+
+	const FOrderedPathMatcher Matcher(PathFilters);
+
+	const TArray<FOrderedPathMatchExpectation> Expectations =
+	{
+		{ TestRoot / TEXT("Content/Menu.uasset"),         FOrderedPathMatcher::EPathMatch::Included, TEXT("A bare wildcard filter matches every path") },
+		{ TestRoot / TEXT("Source/Runtime/Core/Foo.cpp"), FOrderedPathMatcher::EPathMatch::Included, TEXT("A bare wildcard filter still matches without indexing past the chopped pattern") }
+	};
+
+	CheckExpectations(Matcher, Expectations);
+}
+
+// The tests below assert intended behaviour. FOrderedPathMatcher resolves precedence by authored
+// order rather than by wildcard count and depth, so each verdict below is the corrected one.
+
+TEST_CASE_NAMED(FOrderedPathMatcherNestedIncludeDefeatsParentExclusionTest, "System::Editor::Localization::OrderedPathMatcher::NestedIncludeDefeatsParentExclusion", "[Editor][Localization][OrderedPathMatcher]")
+{
+	using namespace UE::GatherText::Tests;
+
+	const FString& TestRoot = GetTestRoot();
+
+	const TArray<FOrderedPathMatcher::FPathFilter> PathFilters =
+	{
+		{ TestRoot / TEXT("Plugins/GameFeatures/MyFolder/MyPlugin/*"), FOrderedPathMatcher::EPathFilterType::Include },
+		{ TestRoot / TEXT("Plugins/GameFeatures/MyFolder/*"), FOrderedPathMatcher::EPathFilterType::Exclude }
+	};
+
+	const FOrderedPathMatcher Matcher(PathFilters);
+
+	const TArray<FOrderedPathMatchExpectation> Expectations =
+	{
+		{ TestRoot / TEXT("Plugins/GameFeatures/MyFolder/MyPlugin/Widget.uasset"),     FOrderedPathMatcher::EPathMatch::Excluded, TEXT("Exclusion authored after the nested include wins, closing the leak") },
+		{ TestRoot / TEXT("Plugins/GameFeatures/MyFolder/OtherPlugin/Widget.uasset"),  FOrderedPathMatcher::EPathMatch::Excluded, TEXT("Sibling with no nested include is excluded as the author intended") }
+	};
+
+	CheckExpectations(Matcher, Expectations);
+}
+
+TEST_CASE_NAMED(FOrderedPathMatcherWildcardCountDefeatsSpecificityTest, "System::Editor::Localization::OrderedPathMatcher::WildcardCountDefeatsSpecificity", "[Editor][Localization][OrderedPathMatcher]")
+{
+	using namespace UE::GatherText::Tests;
+
+	const FString& TestRoot = GetTestRoot();
+
+	const TArray<FOrderedPathMatcher::FPathFilter> PathFilters =
+	{
+		{ TestRoot / TEXT("Plugins/*"), FOrderedPathMatcher::EPathFilterType::Include },
+		{ TestRoot / TEXT("Plugins/*Editor*/*"), FOrderedPathMatcher::EPathFilterType::Exclude }
+	};
+
+	const FOrderedPathMatcher Matcher(PathFilters);
+
+	const TArray<FOrderedPathMatchExpectation> Expectations =
+	{
+		{ TestRoot / TEXT("Plugins/FX/Niagara/Source/NiagaraEditor/Private/Foo.cpp"),  FOrderedPathMatcher::EPathMatch::Excluded, TEXT("Exclusion authored after the broad include wins regardless of wildcard count") },
+		{ TestRoot / TEXT("Content/Foo.cpp"),                                          FOrderedPathMatcher::EPathMatch::NoMatch,  TEXT("Path outside both filters") }
+	};
+
+	CheckExpectations(Matcher, Expectations);
+}
+
+TEST_CASE_NAMED(FOrderedPathMatcherExactPathBeatsSubtreeFilterTest, "System::Editor::Localization::OrderedPathMatcher::ExactPathBeatsSubtreeFilter", "[Editor][Localization][OrderedPathMatcher]")
+{
+	using namespace UE::GatherText::Tests;
+
+	const FString& TestRoot = GetTestRoot();
+
+	SECTION("Wildcard-free include defeats a subtree exclusion")
+	{
+		const TArray<FOrderedPathMatcher::FPathFilter> PathFilters =
+		{
+			{ TestRoot / TEXT("Content/*"), FOrderedPathMatcher::EPathFilterType::Exclude },
+			{ TestRoot / TEXT("Content/Special/Deep/Exact.uasset"), FOrderedPathMatcher::EPathFilterType::Include }
+		};
+
+		const FOrderedPathMatcher Matcher(PathFilters);
+
+		const TArray<FOrderedPathMatchExpectation> Expectations =
+		{
+			{ TestRoot / TEXT("Content/Special/Deep/Exact.uasset"),  FOrderedPathMatcher::EPathMatch::Included, TEXT("Include authored last punches through the earlier subtree exclusion") },
+			{ TestRoot / TEXT("Content/Other.uasset"),               FOrderedPathMatcher::EPathMatch::Excluded, TEXT("Everything else in the subtree is still excluded") }
+		};
+
+		CheckExpectations(Matcher, Expectations);
+	}
+
+	SECTION("Wildcard-free exclusion defeats a subtree include")
+	{
+		const TArray<FOrderedPathMatcher::FPathFilter> PathFilters =
+		{
+			{ TestRoot / TEXT("Content/*"), FOrderedPathMatcher::EPathFilterType::Include },
+			{ TestRoot / TEXT("Content/Special/Deep/Exact.uasset"), FOrderedPathMatcher::EPathFilterType::Exclude }
+		};
+
+		const FOrderedPathMatcher Matcher(PathFilters);
+
+		const TArray<FOrderedPathMatchExpectation> Expectations =
+		{
+			{ TestRoot / TEXT("Content/Special/Deep/Exact.uasset"),  FOrderedPathMatcher::EPathMatch::Excluded, TEXT("Mirror case: whichever filter is authored last wins") },
+			{ TestRoot / TEXT("Content/Other.uasset"),               FOrderedPathMatcher::EPathMatch::Included, TEXT("Rest of the subtree is unaffected") }
+		};
+
+		CheckExpectations(Matcher, Expectations);
+	}
+}
+
+TEST_CASE_NAMED(FOrderedPathMatcherAuthoringOrderDecidesVerdictTest, "System::Editor::Localization::OrderedPathMatcher::AuthoringOrderDecidesVerdict", "[Editor][Localization][OrderedPathMatcher]")
+{
+	using namespace UE::GatherText::Tests;
+
+	const FString& TestRoot = GetTestRoot();
+
+	const TArray<FOrderedPathMatcher::FPathFilter> PathFiltersAsWritten =
+	{
+		{ TestRoot / TEXT("Content/*"), FOrderedPathMatcher::EPathFilterType::Include },
+		{ TestRoot / TEXT("Content/Middle/*"), FOrderedPathMatcher::EPathFilterType::Exclude },
+		{ TestRoot / TEXT("Content/Middle/Inner/*"), FOrderedPathMatcher::EPathFilterType::Include }
+	};
+	const TArray<FOrderedPathMatcher::FPathFilter> PathFiltersReversed =
+	{
+		{ TestRoot / TEXT("Content/*"), FOrderedPathMatcher::EPathFilterType::Include },
+		{ TestRoot / TEXT("Content/Middle/Inner/*"), FOrderedPathMatcher::EPathFilterType::Include },
+		{ TestRoot / TEXT("Content/Middle/*"), FOrderedPathMatcher::EPathFilterType::Exclude }
+	};
+
+	const FOrderedPathMatcher MatcherAsWritten(PathFiltersAsWritten);
+	const FOrderedPathMatcher MatcherReversed(PathFiltersReversed);
+
+	const TArray<FOrderedPathMatchExpectation> ExpectationsAsWritten =
+	{
+		{ TestRoot / TEXT("Content/Outer.uasset"),               FOrderedPathMatcher::EPathMatch::Included, TEXT("As written: outer content is included") },
+		{ TestRoot / TEXT("Content/Middle/Blocked.uasset"),      FOrderedPathMatcher::EPathMatch::Excluded, TEXT("As written: middle folder is excluded") },
+		{ TestRoot / TEXT("Content/Middle/Inner/Kept.uasset"),   FOrderedPathMatcher::EPathMatch::Included, TEXT("As written: the reinclude is authored last, so it wins") }
+	};
+	const TArray<FOrderedPathMatchExpectation> ExpectationsReversed =
+	{
+		{ TestRoot / TEXT("Content/Outer.uasset"),               FOrderedPathMatcher::EPathMatch::Included, TEXT("Reversed: outer content is unaffected") },
+		{ TestRoot / TEXT("Content/Middle/Blocked.uasset"),      FOrderedPathMatcher::EPathMatch::Excluded, TEXT("Reversed: middle folder is still excluded") },
+		{ TestRoot / TEXT("Content/Middle/Inner/Kept.uasset"),   FOrderedPathMatcher::EPathMatch::Excluded, TEXT("Reversed: the exclusion is now authored last, so the verdict flips") }
+	};
+
+	CheckExpectations(MatcherAsWritten, ExpectationsAsWritten);
+	CheckExpectations(MatcherReversed, ExpectationsReversed);
+}
+
+TEST_CASE_NAMED(FOrderedPathMatcherLastAuthoredEntryWinsTest, "System::Editor::Localization::OrderedPathMatcher::LastAuthoredEntryWins", "[Editor][Localization][OrderedPathMatcher]")
+{
+	using namespace UE::GatherText::Tests;
+
+	const FString& TestRoot = GetTestRoot();
+
+	SECTION("Exclusion authored last")
+	{
+		const TArray<FOrderedPathMatcher::FPathFilter> PathFilters =
+		{
+			{ TestRoot / TEXT("Content/*"), FOrderedPathMatcher::EPathFilterType::Include },
+			{ TestRoot / TEXT("Content/*"), FOrderedPathMatcher::EPathFilterType::Exclude }
+		};
+
+		const FOrderedPathMatcher Matcher(PathFilters);
+
+		const TArray<FOrderedPathMatchExpectation> Expectations =
+		{
+			{ TestRoot / TEXT("Content/Menu.uasset"), FOrderedPathMatcher::EPathMatch::Excluded, TEXT("Identical patterns: whichever is authored last wins") }
+		};
+
+		CheckExpectations(Matcher, Expectations);
+	}
+
+	SECTION("Include authored last")
+	{
+		const TArray<FOrderedPathMatcher::FPathFilter> PathFilters =
+		{
+			{ TestRoot / TEXT("Content/*"), FOrderedPathMatcher::EPathFilterType::Exclude },
+			{ TestRoot / TEXT("Content/*"), FOrderedPathMatcher::EPathFilterType::Include }
+		};
+
+		const FOrderedPathMatcher Matcher(PathFilters);
+
+		const TArray<FOrderedPathMatchExpectation> Expectations =
+		{
+			{ TestRoot / TEXT("Content/Menu.uasset"), FOrderedPathMatcher::EPathMatch::Included, TEXT("Mirror case: whichever is authored last wins") }
+		};
+
+		CheckExpectations(Matcher, Expectations);
+	}
 }
 
 #endif // WITH_TESTS

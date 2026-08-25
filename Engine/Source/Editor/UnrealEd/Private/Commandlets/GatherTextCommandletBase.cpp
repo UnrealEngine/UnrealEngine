@@ -331,3 +331,62 @@ FFuzzyPathMatcher::EPathTestPolicy FFuzzyPathMatcher::CalculatePolicyForPath(con
 		? EPathTestPolicy::StartsWith
 		: EPathTestPolicy::MatchesWildcard;
 }
+
+FOrderedPathMatcher::FPathFilter::FPathFilter(FString InPattern, const EPathFilterType InFilterType)
+	: Pattern(MoveTemp(InPattern))
+	, FilterType(InFilterType)
+	, TestPolicy(FOrderedPathMatcher::CalculatePolicyForPath(Pattern))
+{
+	checkf(!Pattern.IsEmpty(), TEXT("FOrderedPathMatcher::FPathFilter given an empty pattern"));
+}
+
+FOrderedPathMatcher::FOrderedPathMatcher(TArray<FPathFilter> InPathFilters)
+	: PathFilters(MoveTemp(InPathFilters))
+{
+	for (FPathFilter& PathFilter : PathFilters)
+	{
+		PathFilter.Pattern = FPaths::ConvertRelativePathToFull(PathFilter.Pattern);
+		PathFilter.TestPolicy = FOrderedPathMatcher::CalculatePolicyForPath(PathFilter.Pattern);
+
+		if (PathFilter.TestPolicy == EPathTestPolicy::StartsWith)
+		{
+			PathFilter.Pattern.LeftChopInline(1);
+		}
+	}
+}
+
+FOrderedPathMatcher::EPathMatch FOrderedPathMatcher::TestPath(const FString& InPathToTest) const
+{
+	for (int32 FilterIndex = PathFilters.Num() - 1; FilterIndex >= 0; --FilterIndex)
+	{
+		const FPathFilter& PathFilter = PathFilters[FilterIndex];
+
+		if (PathFilter.TestPolicy == EPathTestPolicy::StartsWith)
+		{
+			if (InPathToTest.StartsWith(PathFilter.Pattern))
+			{
+				return (PathFilter.FilterType == EPathFilterType::Include) ? EPathMatch::Included : EPathMatch::Excluded;
+			}
+		}
+		else if (PathFilter.TestPolicy == EPathTestPolicy::MatchesWildcard)
+		{
+			if (InPathToTest.MatchesWildcard(PathFilter.Pattern))
+			{
+				return (PathFilter.FilterType == EPathFilterType::Include) ? EPathMatch::Included : EPathMatch::Excluded;
+			}
+		}
+	}
+
+	return EPathMatch::NoMatch;
+}
+
+FOrderedPathMatcher::EPathTestPolicy FOrderedPathMatcher::CalculatePolicyForPath(const FString& InPath)
+{
+	int32 FirstAsteriskIndex = INDEX_NONE;
+	InPath.FindChar(TEXT('*'), FirstAsteriskIndex);
+
+	bool bHasSingleWildcardAtEnd = FirstAsteriskIndex == InPath.Len() - 1;
+	return bHasSingleWildcardAtEnd
+		? EPathTestPolicy::StartsWith
+		: EPathTestPolicy::MatchesWildcard;
+}
