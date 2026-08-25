@@ -6,7 +6,7 @@ public class VerseJSON : ModuleRules
 {
 	public VerseJSON(ReadOnlyTargetRules Target) : base(Target)
 	{
-		SetupVerse("/UnrealEngine.com/JSON", VerseScope.PublicAPI);
+		SetupVerse("/UnrealEngine.com/JSON", VerseScope.PublicAPI, VerseVNI.Disabled);
 
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 

@@ -1,6 +1,7 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 using { /Verse.org/Native }
 
+@cpp_name("verse::value")
 value<public><native> := class:
     @doc("Retrieve an object value or fail if value is not a json object")
     AsObject<public><native>()<decides><transacts>:[string]value

@@ -1,18 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "JSON/VerseJSON.h"
-
-#include "JSON.value.gen.ipp"
-#include "VerseJSON.gen.ipp"
-
 #include "rapidjson/reader.h"
 
 #include <limits>
 
 namespace verse
 {
-
-VALUE_IMPL();
 
 TOptional<value::FObjectType> value::AsObject() const
 {

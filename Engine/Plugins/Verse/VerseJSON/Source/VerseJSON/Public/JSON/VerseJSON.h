@@ -2,31 +2,46 @@
 
 #pragma once
 
-#include "VerseJSON.gen.h"
-#include "JSON.value.gen.h"
-
 #include "Misc/TVariant.h"
+#include "VerseString.h"
+#include "VerseValue.h"
+#include "VerseVM/VVMVerseEnum.h"
+#include "VerseJSON.generated.h"
 
 namespace verse
 {
 
 struct FNullTag {};
 
+UCLASS(Verse = (name = "value"))
 class value : public UObject
 {
-	VALUE_DEF();
+	GENERATED_BODY()
 
 public:
 	using FObjectType = TMap<string, TNonNullPtr<value>>;
 	using FArrayType = TArray<TNonNullPtr<value>>;
 
 	// Verse API
-	TOptional<FObjectType> AsObject() const;
-	TOptional<FArrayType> AsArray() const;
+	UFUNCTION(Verse = (verse_callable, decides))
+	TOptional<TMap<verse::string, TNonNullPtr<verse::value>>> AsObject() const;
+
+	UFUNCTION(Verse = (verse_callable, decides))
+	TOptional<TArray<TNonNullPtr<verse::value>>> AsArray() const;
+
+	UFUNCTION(Verse = (verse_callable, decides))
 	TOptional<int64> AsInt() const;
+
+	UFUNCTION(Verse = (verse_callable, decides))
 	TOptional<double> AsFloat() const;
-	TOptional<string> AsString() const;
+
+	UFUNCTION(Verse = (verse_callable, decides))
+	TOptional<verse::string> AsString() const;
+
+	//UFUNCTION(Verse = (verse_callable, decides)) - not currently exposed in verse
 	TOptional<bool> AsBool() const;
+
+	UFUNCTION(Verse = (verse_callable, decides))
 	TOptional<EVerseTrue> AsNull() const;
 
 	// Parse a JSON string into values
