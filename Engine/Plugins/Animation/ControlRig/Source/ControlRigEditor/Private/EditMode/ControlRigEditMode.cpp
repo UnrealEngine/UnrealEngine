@@ -1033,11 +1033,14 @@ void FControlRigEditMode::Render(const FSceneView* View, FViewport* Viewport, FP
 			{
 				const bool bBoolSetHitProxies = PDI && PDI->IsHitTesting() && bHasFKRig;
 				TSet<FName> ActiveControlName;
+				// FK controls have no shape actor, so the HiddenControls set (populated by selection-set
+				// Isolate/Show/Hide) is filtered here rather than in UpdateControlShape.
+				const TSet<FString>* HiddenControlNames = bHasFKRig ? ControlRigEditMode::Shapes::GetHiddenControlNames(ControlRig) : nullptr;
 				if (bHasFKRig)
 				{
 					ActiveControlName = GetActiveControlsFromSequencer(ControlRig);
 				}
-				Hierarchy->ForEach<FRigTransformElement>([PDI, Hierarchy, ComponentTransform, ControlRig, bHasFKRig, bBoolSetHitProxies, ActiveControlName](FRigTransformElement* TransformElement) -> bool
+				Hierarchy->ForEach<FRigTransformElement>([PDI, Hierarchy, ComponentTransform, ControlRig, bHasFKRig, bBoolSetHitProxies, ActiveControlName, HiddenControlNames](FRigTransformElement* TransformElement) -> bool
 					{
 						if(const FRigControlElement* ControlElement = Cast<FRigControlElement>(TransformElement))
 						{
@@ -1078,6 +1081,10 @@ void FControlRigEditMode::Render(const FSceneView* View, FViewport* Viewport, FP
 									{
 										continue;
 									}
+									if (HiddenControlNames && HiddenControlNames->Contains(ControlName.ToString()))
+									{
+										continue;
+									}
 									if (ControlRig->IsControlSelected(ControlName))
 									{
 										Color = FLinearColor::Yellow;
@@ -1105,6 +1112,10 @@ void FControlRigEditMode::Render(const FSceneView* View, FViewport* Viewport, FP
 						{
 							FName ControlName = UFKControlRig::GetControlName(TransformElement->GetFName(), TransformElement->GetType());
 							if (ActiveControlName.Num() > 0 && ActiveControlName.Contains(ControlName) == false)
+							{
+								return true;
+							}
+							if (HiddenControlNames && HiddenControlNames->Contains(ControlName.ToString()))
 							{
 								return true;
 							}

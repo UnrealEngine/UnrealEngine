@@ -54,6 +54,15 @@ void ShowControlRigControls(UControlRig* InControlRig, const TSet<FString>& InNa
 	}
 }
 
+const TSet<FString>* GetHiddenControlNames(UControlRig* InControlRig)
+{
+	if (const FControls* Found = HiddenControls.Find(InControlRig))
+	{
+		return &Found->ControlNames;
+	}
+	return nullptr;
+}
+
 bool IsSupportedControlType(const ERigControlType& ControlType)
 {
 	switch (ControlType)
