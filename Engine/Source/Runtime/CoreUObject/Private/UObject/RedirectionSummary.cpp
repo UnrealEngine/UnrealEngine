@@ -208,7 +208,7 @@ void FRedirectionSummary::GetHashAffectingPackages(const TConstArrayView<FName>&
 		FBlake3 Hasher;
 		for (const TPair<FCoreRedirect, bool>& Pair : PrefixedRedirects)
 		{
-			FCoreRedirectObjectName ObjectName(PackageName.ToString());
+			FCoreRedirectObjectName ObjectName(NAME_None, NAME_None, PackageName);
 
 			const FCoreRedirect& Redirect = Pair.Key;
 			bool bMatch = Redirect.Matches(ObjectName);
