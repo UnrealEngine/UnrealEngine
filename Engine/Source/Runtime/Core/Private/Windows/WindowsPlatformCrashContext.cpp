@@ -314,6 +314,14 @@ namespace UE::Core::Private
 		TEXT("If true, force the crash report dialog to not be displayed in the event of a crash."),
 		ECVF_Default);
 
+#if UE_BUILD_SHIPPING
+	static TAutoConsoleVariable<bool> CVarHideCrashReportDialogDuringExit(
+		TEXT("WindowsPlatformCrashContext.HideCrashReportDialogDuringExit"),
+		true,
+		TEXT("If true, hide the crash report dialog in the event of a crash when engine is already exiting."),
+		ECVF_Default);
+#endif
+
 	static TAutoConsoleVariable<bool> CVarScreenshotOnGPUCrash(
 		TEXT("WindowsPlatformCrashContext.ScreenshotOnGPUCrash"),
 		false,
@@ -1856,6 +1864,17 @@ private:
 			FCString::Strncpy(GErrorExceptionDescription, ErrorMessageLocal, UE_ARRAY_COUNT(GErrorExceptionDescription));
 		}
 
+		EErrorReportUI ReportUIMode = EErrorReportUI::ShowDialog;
+#if UE_BUILD_SHIPPING
+		if (UE::Core::Private::CVarHideCrashReportDialogDuringExit.GetValueOnAnyThread())
+		{
+			if (GExitPurge || (IsEngineExitRequested() && !GIsRunning))
+			{
+				ReportUIMode = EErrorReportUI::ReportInUnattendedMode;
+			}
+		}
+#endif
+
 // Workaround for non-Editor build. When remote debugging was enabled (CRC generating the minidump + callstack) in games, several crashes
 // were emitted with no call stack and zero-sized minidump. Until this issue is resolved, games bypass the remote debugging and fallback to
 // in-process callstack/minidump generation, then spawn a new instance of CRC to send that crash. The CRC spanwed at startup will keep running in
@@ -1877,7 +1896,7 @@ private:
 				&SharedContext,
 				CrashMonitorWritePipe,
 				CrashMonitorReadPipe,
-				EErrorReportUI::ShowDialog
+				ReportUIMode
 			);
 		}
 		else
@@ -1897,7 +1916,7 @@ private:
 			// First launch the crash reporter client.
 			if (GUseCrashReportClient)
 			{
-				ReportCrashUsingCrashReportClient(CrashContext, ExceptionInfo, EErrorReportUI::ShowDialog);
+				ReportCrashUsingCrashReportClient(CrashContext, ExceptionInfo, ReportUIMode);
 			}
 			else
 			{
