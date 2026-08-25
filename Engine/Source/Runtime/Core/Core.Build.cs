@@ -344,6 +344,8 @@ public class Core : ModuleRules
 
 		PrivateDefinitions.Add("UE_DEFINE_LEGACY_MATH_CONSTANT_MACRO_NAMES=0");
 
+		PrivateDefinitions.Add($"WITH_LOGGING_TO_MEMORY={(Target.bLoggingToMemoryEnabled ? 1 : 0)}");
+
 		PrivateDependencyModuleNames.Add("AutoRTFM");
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
