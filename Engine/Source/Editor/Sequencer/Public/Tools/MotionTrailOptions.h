@@ -68,6 +68,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		, MarkColor(0.25f, 1.0f, 0.15f)
 		, CurrentFrameMarkColor(0.4f, 0.9f, 0.1f)
 		, MarkSize(5.0)
+		, CurrentFrameMarkSize(5.0)
+		, CurrentFrameMarkWidth(1.0)
 		, MaxNumberPinned(10)
 		, bLockMarksToFrames_DEPRECATED(true)
 		, SecondsPerMark_DEPRECATED(0.1)
@@ -162,6 +164,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** The size of the marks */
 	UPROPERTY(EditAnywhere, Config, Category = Marks, Meta = (ClampMin = "0.0"))
 	double MarkSize;
+
+	/** The size of the mark at the current frame */
+	UPROPERTY(EditAnywhere, Config, Category = Marks, Meta = (ClampMin = "0.0"))
+	double CurrentFrameMarkSize;
+
+	/** Width multiplier for the mark at the current frame, so it can be drawn thicker than the other marks */
+	UPROPERTY(EditAnywhere, Config, Category = Marks, Meta = (ClampMin = "0.0"))
+	double CurrentFrameMarkWidth;
 
 	/** Max number of pinned trails*/
 	UPROPERTY(EditAnywhere, Config, Category = AdvancedDisplay)
