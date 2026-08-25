@@ -169,7 +169,7 @@ typedef struct LppSynchronizedAgent
 	LppDisableModulesFunctionANSI* DisableModulesANSI;
 	LppDisableModulesFunction* DisableModules;
 
-	// Returns true when agent is ready to handle schedule reload
+	// Returns true when the Broker is ready to handle a scheduled reload.
 	LppIsReadyFunction* IsReady;
 
 	// Returns whether Live++ wants to hot-reload modified files.
@@ -258,7 +258,7 @@ LPP_API void LppInternalCheckVersion(LppAgentModule lppModule)
 // Creates a default agent, either loading the project preferences from a file, or passing them along.
 LPP_API LppDefaultAgent LppInternalCreateDefaultAgentANSI(const LppLocalPreferences* const localPreferences, const char* const absoluteOrRelativePathWithoutTrailingSlash, const char* const absoluteOrRelativePathToProjectPreferences, const LppProjectPreferences* const projectPreferences)
 {
-	LppDefaultAgent agent = LPP_DEFAULT_INIT(LPP_INVALID_MODULE);
+	LppDefaultAgent agent = LPP_DEFAULT_INIT(0);
 	LppAgentModule lppModule = LppInternalLoadAgentLibraryANSI(absoluteOrRelativePathWithoutTrailingSlash);
 	if (lppModule == LPP_INVALID_MODULE)
 	{
@@ -270,9 +270,11 @@ LPP_API LppDefaultAgent LppInternalCreateDefaultAgentANSI(const LppLocalPreferen
 	// the module is valid, store it in the agent
 	agent.internalModuleDoNotUse = lppModule;
 
-	typedef void LppStartupFunction(LppDefaultAgent*, const LppLocalPreferences* const, const char* const, const LppProjectPreferences* const);
-	LppStartupFunction* startup = LPP_REINTERPRET_CAST(LppStartupFunction*)(LppPlatformGetFunctionAddress(lppModule, "LppStartupDefaultAgentANSI"));
-	startup(&agent, localPreferences, absoluteOrRelativePathToProjectPreferences, projectPreferences);
+	{
+		typedef void LppStartupFunction(LppDefaultAgent*, const LppLocalPreferences* const, const char* const, const LppProjectPreferences* const);
+		LppStartupFunction* startup = LPP_REINTERPRET_CAST(LppStartupFunction*)(LppPlatformGetFunctionAddress(lppModule, "LppStartupDefaultAgentANSI"));
+		startup(&agent, localPreferences, absoluteOrRelativePathToProjectPreferences, projectPreferences);
+	}
 
 	return agent;
 }
@@ -280,7 +282,7 @@ LPP_API LppDefaultAgent LppInternalCreateDefaultAgentANSI(const LppLocalPreferen
 // Creates a default agent, either loading the project preferences from a file, or passing them along.
 LPP_API LppDefaultAgent LppInternalCreateDefaultAgent(const LppLocalPreferences* const localPreferences, const wchar_t* const absoluteOrRelativePathWithoutTrailingSlash, const wchar_t* const absoluteOrRelativePathToProjectPreferences, const LppProjectPreferences* const projectPreferences)
 {
-	LppDefaultAgent agent = LPP_DEFAULT_INIT(LPP_INVALID_MODULE);
+	LppDefaultAgent agent = LPP_DEFAULT_INIT(0);
 	LppAgentModule lppModule = LppInternalLoadAgentLibrary(absoluteOrRelativePathWithoutTrailingSlash);
 	if (lppModule == LPP_INVALID_MODULE)
 	{
@@ -291,10 +293,11 @@ LPP_API LppDefaultAgent LppInternalCreateDefaultAgent(const LppLocalPreferences*
 
 	// the module is valid, store it in the agent
 	agent.internalModuleDoNotUse = lppModule;
-
-	typedef void LppStartupFunction(LppDefaultAgent*, const LppLocalPreferences* const, const wchar_t* const, const LppProjectPreferences* const);
-	LppStartupFunction* startup = LPP_REINTERPRET_CAST(LppStartupFunction*)(LppPlatformGetFunctionAddress(lppModule, "LppStartupDefaultAgent"));
-	startup(&agent, localPreferences, absoluteOrRelativePathToProjectPreferences, projectPreferences);
+	{
+		typedef void LppStartupFunction(LppDefaultAgent*, const LppLocalPreferences* const, const wchar_t* const, const LppProjectPreferences* const);
+		LppStartupFunction* startup = LPP_REINTERPRET_CAST(LppStartupFunction*)(LppPlatformGetFunctionAddress(lppModule, "LppStartupDefaultAgent"));
+		startup(&agent, localPreferences, absoluteOrRelativePathToProjectPreferences, projectPreferences);
+	}
 
 	return agent;
 }
@@ -302,7 +305,7 @@ LPP_API LppDefaultAgent LppInternalCreateDefaultAgent(const LppLocalPreferences*
 // Creates a synchronized agent, either loading the project preferences from a file, or passing them along.
 LPP_API LppSynchronizedAgent LppInternalCreateSynchronizedAgentANSI(const LppLocalPreferences* const localPreferences, const char* const absoluteOrRelativePathWithoutTrailingSlash, const char* const absoluteOrRelativePathToProjectPreferences, const LppProjectPreferences* const projectPreferences)
 {
-	LppSynchronizedAgent agent = LPP_DEFAULT_INIT(LPP_INVALID_MODULE);
+	LppSynchronizedAgent agent = LPP_DEFAULT_INIT(0);
 	LppAgentModule lppModule = LppInternalLoadAgentLibraryANSI(absoluteOrRelativePathWithoutTrailingSlash);
 	if (lppModule == LPP_INVALID_MODULE)
 	{
@@ -313,10 +316,11 @@ LPP_API LppSynchronizedAgent LppInternalCreateSynchronizedAgentANSI(const LppLoc
 
 	// the module is valid, store it in the agent
 	agent.internalModuleDoNotUse = lppModule;
-
-	typedef void LppStartupFunction(LppSynchronizedAgent*, const LppLocalPreferences* const, const char* const, const LppProjectPreferences* const);
-	LppStartupFunction* startup = LPP_REINTERPRET_CAST(LppStartupFunction*)(LppPlatformGetFunctionAddress(lppModule, "LppStartupSynchronizedAgentANSI"));
-	startup(&agent, localPreferences, absoluteOrRelativePathToProjectPreferences, projectPreferences);
+	{
+		typedef void LppStartupFunction(LppSynchronizedAgent*, const LppLocalPreferences* const, const char* const, const LppProjectPreferences* const);
+		LppStartupFunction* startup = LPP_REINTERPRET_CAST(LppStartupFunction*)(LppPlatformGetFunctionAddress(lppModule, "LppStartupSynchronizedAgentANSI"));
+		startup(&agent, localPreferences, absoluteOrRelativePathToProjectPreferences, projectPreferences);
+	}
 
 	return agent;
 }
@@ -324,7 +328,7 @@ LPP_API LppSynchronizedAgent LppInternalCreateSynchronizedAgentANSI(const LppLoc
 // Creates a synchronized agent, either loading the project preferences from a file, or passing them along.
 LPP_API LppSynchronizedAgent LppInternalCreateSynchronizedAgent(const LppLocalPreferences* const localPreferences, const wchar_t* const absoluteOrRelativePathWithoutTrailingSlash, const wchar_t* const absoluteOrRelativePathToProjectPreferences, const LppProjectPreferences* const projectPreferences)
 {
-	LppSynchronizedAgent agent = LPP_DEFAULT_INIT(LPP_INVALID_MODULE);
+	LppSynchronizedAgent agent = LPP_DEFAULT_INIT(0);
 	LppAgentModule lppModule = LppInternalLoadAgentLibrary(absoluteOrRelativePathWithoutTrailingSlash);
 	if (lppModule == LPP_INVALID_MODULE)
 	{
@@ -335,17 +339,18 @@ LPP_API LppSynchronizedAgent LppInternalCreateSynchronizedAgent(const LppLocalPr
 
 	// the module is valid, store it in the agent
 	agent.internalModuleDoNotUse = lppModule;
-	agent.internalReferingModuleDoNotUse = 0;
 
-	#if defined(__UNREAL__)
-	MEMORY_BASIC_INFORMATION mbi;
-	VirtualQuery((void*)LppInternalCreateDefaultAgentANSI, &mbi, sizeof(mbi));
-	agent.internalReferingModuleDoNotUse = (LppAgentModule)mbi.AllocationBase;
-	#endif
+#if defined(__UNREAL__)
+	MEMORY_BASIC_INFORMATION moduleInformation;
+	VirtualQuery((void*)LppInternalCreateDefaultAgentANSI, &moduleInformation, sizeof(moduleInformation));
+	agent.internalReferingModuleDoNotUse = (LppAgentModule)moduleInformation.AllocationBase;
+#endif
 
-	typedef void LppStartupFunction(LppSynchronizedAgent*, const LppLocalPreferences* const, const wchar_t* const, const LppProjectPreferences* const);
-	LppStartupFunction* startup = LPP_REINTERPRET_CAST(LppStartupFunction*)(LppPlatformGetFunctionAddress(lppModule, "LppStartupSynchronizedAgent"));
-	startup(&agent, localPreferences, absoluteOrRelativePathToProjectPreferences, projectPreferences);
+	{
+		typedef void LppStartupFunction(LppSynchronizedAgent*, const LppLocalPreferences* const, const wchar_t* const, const LppProjectPreferences* const);
+		LppStartupFunction* startup = LPP_REINTERPRET_CAST(LppStartupFunction*)(LppPlatformGetFunctionAddress(lppModule, "LppStartupSynchronizedAgent"));
+		startup(&agent, localPreferences, absoluteOrRelativePathToProjectPreferences, projectPreferences);
+	}
 
 	return agent;
 }

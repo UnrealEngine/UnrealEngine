@@ -5,6 +5,7 @@
 #include "LiveCodingModule2.h"
 #include "LiveCodingLog.h"
 #include "BuildSettings.h"
+#include "HAL/FileManager.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
@@ -15,9 +16,57 @@
 
 IMPLEMENT_MODULE(FLiveCodingModule, LiveCoding)
 
+extern "C" __declspec(dllexport) void LppEpicUnrealEngineMarker()
+{
+}
+
 #define LOCTEXT_NAMESPACE "LiveCodingModule"
 
 LLM_DEFINE_TAG(LiveCoding);
+
+static FString FindVfsLocalPath(const TCHAR* VfsEntries, const TCHAR* VirtualPath)
+{
+	TArray<FString> Entries;
+	FString(VfsEntries).ParseIntoArray(Entries, TEXT(";"), true);
+	for (int32 Index = 0; Index + 1 < Entries.Num(); Index += 2)
+	{
+		if (Entries[Index].Equals(VirtualPath, ESearchCase::IgnoreCase))
+		{
+			return Entries[Index + 1];
+		}
+	}
+
+	return FString();
+}
+
+static FString BuildRadLinkerCommandLine(const TCHAR* VfsEntries)
+{
+	FString CommandLine;
+	const FString MsvcRoot = FindVfsLocalPath(VfsEntries, TEXT("Z:\\UEVFS\\MSVC"));
+	const FString WinSdkRoot = FindVfsLocalPath(VfsEntries, TEXT("Z:\\UEVFS\\WinSDK"));
+
+	const FString MsvcLibraryPath = MsvcRoot / TEXT("lib/x64");
+	if (IFileManager::Get().DirectoryExists(*MsvcLibraryPath))
+	{
+		CommandLine += FString::Printf(TEXT("/LIBPATH:\"%s\" "), *MsvcLibraryPath);
+	}
+
+	TArray<FString> WinSdkVersions;
+	IFileManager::Get().FindFiles(WinSdkVersions, *(WinSdkRoot / TEXT("Lib/*")), false, true);
+	WinSdkVersions.Sort([](const FString& Left, const FString& Right) { return Left > Right; });
+	for (const FString& Version : WinSdkVersions)
+	{
+		const FString UmLibraryPath = WinSdkRoot / TEXT("Lib") / Version / TEXT("um/x64");
+		const FString UcrtLibraryPath = WinSdkRoot / TEXT("Lib") / Version / TEXT("ucrt/x64");
+		if (IFileManager::Get().DirectoryExists(*UmLibraryPath) && IFileManager::Get().DirectoryExists(*UcrtLibraryPath))
+		{
+			CommandLine += FString::Printf(TEXT("/LIBPATH:\"%s\" /LIBPATH:\"%s\" "), *UmLibraryPath, *UcrtLibraryPath);
+			break;
+		}
+	}
+
+	return CommandLine;
+}
 
 void PrecompileHook(lpp::LppPrecompileHookId, const wchar_t* const recompiledModulePath, unsigned int filesToCompileCount) { UE_LOGF(LogLiveCoding, Display, "Compiling..."); }
 LPP_PRECOMPILE_HOOK(PrecompileHook);
@@ -245,11 +294,27 @@ void FLiveCodingModule::ShowConsole()
 
 void FLiveCodingModule::Compile()
 {
+	Compile(ELiveCodingCompileFlags::None, nullptr);
 }
 
 bool FLiveCodingModule::Compile(ELiveCodingCompileFlags CompileFlags, ELiveCodingCompileResult* Result)
 {
-	return false;
+	const uint32 BrokerPid = StartBroker();
+	if (BrokerPid == 0)
+	{
+		if (Result)
+		{
+			*Result = ELiveCodingCompileResult::NotStarted;
+		}
+		return false;
+	}
+
+	OnHotKeyPressed(BrokerPid);
+	if (Result)
+	{
+		*Result = ELiveCodingCompileResult::InProgress;
+	}
+	return true;
 }
 
 bool FLiveCodingModule::IsCompiling() const
@@ -310,6 +375,12 @@ bool FLiveCodingModule::CreateAgent()
 
 	FString LivePlusPlusPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Binaries/") / FPlatformProcess::GetBinariesSubdirectory() / TEXT("LivePlusPlus"));
 	const TCHAR* VfsPaths = BuildSettings::GetVfsPathsWide();
+	FString VfsPathsWithExtras(VfsPaths);
+	const FString SuperLuminalPath(TEXT("C:/Program Files/Superluminal/Performance/API"));
+	if (FPaths::DirectoryExists(SuperLuminalPath))
+	{
+		VfsPathsWithExtras += FString::Printf(TEXT("Z:\\UEVFS\\SuperLuminal;%s;"), *SuperLuminalPath);
+	}
 
 	UE_LOGF(LogLiveCoding, Display, "Creating LiveCoding Agent.");
 
@@ -322,8 +393,24 @@ bool FLiveCodingModule::CreateAgent()
 	ProjectPreferences.compiler.removeSourceDependencies = true;
 	ProjectPreferences.compiler.captureEnvironment = false; // We have no vcvarsXx in our toolchain dir
 	ProjectPreferences.linker.captureEnvironment = false; // We have no vcvarsXx in our toolchain dir
+
+	// Unreal Windows targets use RAD Linker. Unlike link.exe, RAD Linker's PDB does not contain
+	// the synthetic "* Linker *" module from which Live++ normally recovers the linker path.
+	// Supply the same linker explicitly so both the main module and generated patches use it.
+	FString RadLinkerPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Binaries/Win64/RadDebugger/x64/radlink.exe"));
+	FString RadLinkerWorkingDirectory = FPaths::ConvertRelativePathToFull(FPaths::RootDir());
+	FString RadLinkerCommandLine = BuildRadLinkerCommandLine(VfsPaths);
+	FTCHARToUTF8 RadLinkerCommandLineUtf8(*RadLinkerCommandLine);
+	if (FPaths::FileExists(RadLinkerPath))
+	{
+		ProjectPreferences.linker.overrideLocation = *RadLinkerPath;
+		ProjectPreferences.linker.workingDirectory = *RadLinkerWorkingDirectory;
+		ProjectPreferences.linker.commandLineOptions = RadLinkerCommandLineUtf8.Get();
+		ProjectPreferences.linker.isOverridden = true;
+		ProjectPreferences.linker.useOverrideAsFallback = false;
+	}
 	ProjectPreferences.exceptionHandler.isEnabled = false;
-	ProjectPreferences.vfs.entries = VfsPaths;
+	ProjectPreferences.vfs.entries = *VfsPathsWithExtras;
 
 	Agent = new LppSynchronizedAgent(LppCreateSynchronizedAgentWithPreferences(&LocalPreferences, *LivePlusPlusPath, &ProjectPreferences));
 

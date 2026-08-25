@@ -1,2 +1,2 @@
-Live++ for Windows C++, 2.9.2
-Released on June 2, 2025
+Live++ for Windows C++, 2.11.4.Epic
+Released on August 11, 2026
