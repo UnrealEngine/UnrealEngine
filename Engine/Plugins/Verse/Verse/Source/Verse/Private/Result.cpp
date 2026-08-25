@@ -4,9 +4,6 @@
 #include "VerseVM/VVMContentScope.h"
 #include "VerseValue.h"
 
-#include "Verse.success_result.gen.ipp"
-#include "Verse.error_result.gen.ipp"
-
 namespace verse
 {
 TNonNullPtr<success_result> success_result::New(FVerseValue Success)

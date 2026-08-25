@@ -1,8 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Localization/VerseMessage.h"
-#include "Verse.message.gen.ipp"
-#include "Verse.locale.gen.ipp"
 
 #include "Serialization/PropertyLocalizationDataGathering.h"
 #include "VerseVM/VVMNames.h"

@@ -1,10 +1,10 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Mass/EntityTimerFragment.h"
 
 #include "IEntityTimerInterface.h"
 #include "Mass/ExecutionContext.h"
-#include "Verse.Verse.gen.h"
+#include "Verse.h"
 #include "Mass/EntityTimerProcessor.h"
 
 
