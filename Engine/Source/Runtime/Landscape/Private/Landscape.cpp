@@ -458,6 +458,10 @@ FGraphEventRef ALandscapeProxy::UpdateNaniteRepresentationAsync(const ITargetPla
 
 	if (IsNaniteEnabled() && !HasAnyFlags(RF_ClassDefaultObject) && LandscapeComponents.Num() > 0)
 	{
+		// The materials this proxy is about to be rendered with by Nanite need MATUSAGE_Nanite. Do this before building anything, so that the flag is
+		//  already there when the Nanite mesh's material audit runs :
+		UpdateNaniteMaterialUsage();
+
 		int32 NumNewNaniteComponents = NumNaniteRequiredComponents();
 		if (NumNewNaniteComponents != NaniteComponents.Num())
 		{
@@ -3320,6 +3324,13 @@ void ALandscapeProxy::PostRegisterAllComponents()
 					InLayerInfoObject->OnLayerInfoChanged().AddUObject(this, &ALandscapeProxy::OnLayerInfoObjectDataChanged);
 				});
 		}
+	}
+
+	if (!IsPendingKillPending())
+	{
+		// UpdateNaniteRepresentationAsync isn't reached when the Nanite mesh is already up to date, so the flag needs to be fixed up here as well, both for
+		//  content authored while the flag was landing on the per-component material instances and to make sure it's set well before cooking :
+		UpdateNaniteMaterialUsage();
 	}
 #endif // WITH_EDITOR
 }
