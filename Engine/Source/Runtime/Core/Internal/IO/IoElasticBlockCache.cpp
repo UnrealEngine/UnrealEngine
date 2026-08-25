@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IO/IoElasticBlockCache.h"
 
@@ -13,6 +13,7 @@
 #include "Math/UnrealMathUtility.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/StringBuilder.h"
 #include "Templates/AlignmentTemplates.h"
 #include "Templates/TypeHash.h"
 
@@ -74,6 +75,7 @@ static FAutoConsoleVariableRef CVarElasticIoCacheForceMiss(
 	TEXT("Report every lookup as a miss, so the cache costs what it costs but delivers no IO benefit."),
 	ECVF_Default);
 
+#if !UE_BUILD_SHIPPING
 static FAutoConsoleCommand GDumpElasticIoCacheStats(
 	TEXT("ElasticIoCache.DumpStats"),
 	TEXT("Dumps elastic IO block cache statistics to the log."),
@@ -81,6 +83,15 @@ static FAutoConsoleCommand GDumpElasticIoCacheStats(
 		{
 			FIoElasticBlockCache::Get().DumpStats();
 		}));
+
+static FAutoConsoleCommand GDumpElasticIoCacheAllSlotsInfo(
+	TEXT("ElasticIoCache.DumpAllSlotsInfo"),
+	TEXT("Dumps the age of every slot in the elastic IO block cache to the log, one line of CSV per page."),
+	FConsoleCommandDelegate::CreateLambda([]()
+		{
+			FIoElasticBlockCache::Get().DumpAllSlotsInfo();
+		}));
+#endif // !UE_BUILD_SHIPPING
 
 std::atomic<uint64> FIoElasticBlockCache::CommittedBytes = 0;
 
@@ -465,6 +476,7 @@ uint64 FIoElasticBlockCache::ReclaimPages(uint64 BytesNeeded)
 	return ReleasedBytes;
 }
 
+#if !UE_BUILD_SHIPPING
 void FIoElasticBlockCache::DumpStats()
 {
 	// Snapshotted rather than logged in place, because logging allocates and CacheMutex must not be held across
@@ -510,6 +522,67 @@ void FIoElasticBlockCache::DumpStats()
 	UE_LOGF(LogMemory, Display, "  %llu shrinks to the %dMB free memory threshold, releasing %llu pages.",
 		LocalCounters.ThresholdShrinks, GElasticIoCacheFreeMemShrinkThresholdMB, LocalCounters.ThresholdShrinkPages);
 }
+#endif // !UE_BUILD_SHIPPING
+
+#if !UE_BUILD_SHIPPING
+void FIoElasticBlockCache::DumpAllSlotsInfo()
+{
+	// ConfigMutex pins the shape of the arrays, so the snapshot only has to be sized once, and unlike CacheMutex
+	// it is safe to allocate and log while holding it.
+	UE::TUniqueLock ConfigLock(ConfigMutex);
+
+	if (!IsValid())
+	{
+		UE_LOGF(LogMemory, Display, "Elastic IO block cache is disabled (ElasticIoCache.MaxSizeMB=%d).", GElasticIoCacheMaxSizeMB);
+		return;
+	}
+
+	const int32 NumPages = Pages.Num();
+	const int32 NumSlots = Slots.Num();
+	const int32 LocalSlotsPerPage = int32(SlotsPerPage);
+
+	TArray<FPage> PageSnapshot;
+	TArray<uint64> SlotTouchCounters;
+	PageSnapshot.SetNum(NumPages);
+	SlotTouchCounters.SetNum(NumSlots);
+
+	uint64 LocalTouchCounter = 0;
+	{
+		// Copied out rather than walked in place, because formatting and logging allocate and CacheMutex must not
+		// be held across an allocation. See the note in Build().
+		UE::TUniqueLock Lock(CacheMutex);
+
+		LocalTouchCounter = TouchCounter;
+		FMemory::Memcpy(PageSnapshot.GetData(), Pages.GetData(), sizeof(FPage) * NumPages);
+
+		for (int32 SlotIndex = 0; SlotIndex < NumSlots; ++SlotIndex)
+		{
+			const FSlot& Slot = Slots[SlotIndex];
+			SlotTouchCounters[SlotIndex] = Slot.bInUse ? Slot.LastTouchCounter : 0;
+		}
+	}
+
+	UE_LOGF(LogMemory, Display, "Elastic IO block cache slot ages: %d pages of %d slots, TouchCounter=%llu. A slot age of 0 means unused.",
+		NumPages, LocalSlotsPerPage, LocalTouchCounter);
+	UE_LOGF(LogMemory, Display, "Page,Committed,UsedSlots,TouchSum,SlotAges");
+
+	TStringBuilder<1024> Line;
+	for (int32 PageIndex = 0; PageIndex < NumPages; ++PageIndex)
+	{
+		const FPage& Page = PageSnapshot[PageIndex];
+
+		Line.Reset();
+		Line.Appendf(TEXT("%d,%d,%u,%llu"), PageIndex, Page.Base != nullptr ? 1 : 0, Page.NumUsedSlots, Page.TouchSum);
+
+		const int32 FirstSlotIndex = PageIndex * LocalSlotsPerPage;
+		for (int32 SlotIndex = FirstSlotIndex; SlotIndex < FirstSlotIndex + LocalSlotsPerPage; ++SlotIndex)
+		{
+			Line.Appendf(TEXT(",%llu"), SlotTouchCounters[SlotIndex]);
+		}
+		UE_LOGF(LogMemory, Display, "%ls", Line.ToString());
+	}
+}
+#endif // !UE_BUILD_SHIPPING
 
 int32 FIoElasticBlockCache::TryCommitOnePage()
 {
@@ -571,15 +644,14 @@ void FIoElasticBlockCache::DecommitPage(int32 PageIndex)
 	FPlatformMemory::DecommitMemoryUntracked(Page.Base, PageSize);
 
 	Page.Base = nullptr;
-	Page.LastTouchCounter = 0;
+	Page.TouchSum = 0;
 	--NumCommittedPages;
 	++Counters.PageDecommits;
 }
 
 int32 FIoElasticBlockCache::FindEvictionCandidatePage() const
 {
-	// Slots within a page age independently, so score each page by its most recently used slot - its minimum
-	// age - and take the page whose freshest slot is the stalest.
+	// Score each page by its TouchSum. This scales with the combined age of its component slots
 	int32 CandidatePageIndex = INDEX_NONE;
 	uint64 CandidateScore = MAX_uint64;
 
@@ -591,9 +663,9 @@ int32 FIoElasticBlockCache::FindEvictionCandidatePage() const
 			continue;
 		}
 
-		if (Page.LastTouchCounter < CandidateScore)
+		if (Page.TouchSum < CandidateScore)
 		{
-			CandidateScore = Page.LastTouchCounter;
+			CandidateScore = Page.TouchSum;
 			CandidatePageIndex = PageIndex;
 		}
 	}
@@ -697,7 +769,7 @@ void FIoElasticBlockCache::BindSlot(int32 SlotIndex, uint64 BlockKey)
 	++NumUsedSlots;
 
 	Slot.LastTouchCounter = ++TouchCounter;
-	Page.LastTouchCounter = Slot.LastTouchCounter;
+	Page.TouchSum += Slot.LastTouchCounter;
 
 	PushMostRecentlyUsed(SlotIndex);
 }
@@ -717,7 +789,9 @@ void FIoElasticBlockCache::ReleaseSlot(int32 SlotIndex)
 
 	UnlinkFromUseOrder(SlotIndex);
 
-	--Pages[SlotIndex / int32(SlotsPerPage)].NumUsedSlots;
+	FPage& Page = Pages[SlotIndex / int32(SlotsPerPage)];
+	Page.TouchSum -= Slot.LastTouchCounter;
+	--Page.NumUsedSlots;
 	--NumUsedSlots;
 
 	Slot.BlockKey = 0;
@@ -730,8 +804,12 @@ void FIoElasticBlockCache::TouchSlot(int32 SlotIndex)
 {
 	UnlinkFromUseOrder(SlotIndex);
 
-	Slots[SlotIndex].LastTouchCounter = ++TouchCounter;
-	Pages[SlotIndex / int32(SlotsPerPage)].LastTouchCounter = Slots[SlotIndex].LastTouchCounter;
+	FSlot& Slot = Slots[SlotIndex];
+	FPage& Page = Pages[SlotIndex / int32(SlotsPerPage)];
+
+	const uint64 PreviousTouchCounter = Slot.LastTouchCounter;
+	Slot.LastTouchCounter = ++TouchCounter;
+	Page.TouchSum += Slot.LastTouchCounter - PreviousTouchCounter;
 
 	PushMostRecentlyUsed(SlotIndex);
 }

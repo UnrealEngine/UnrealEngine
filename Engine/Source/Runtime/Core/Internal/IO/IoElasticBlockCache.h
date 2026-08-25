@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -96,24 +96,27 @@ public:
 		return CommittedBytes.load(std::memory_order_relaxed);
 	}
 
+#if !UE_BUILD_SHIPPING
 	CORE_API void DumpStats();
+	CORE_API void DumpAllSlotsInfo();
+#endif
 
 private:
 	struct FSlot
 	{
 		uint64 BlockKey = 0;			// zero when the slot holds no data
-		bool bInUse = false;
-		uint64 LastTouchCounter = 0;	// TouchCounter as of the last use, which is the LRU key and scores the owning page for eviction
+		uint64 LastTouchCounter = 0;	// TouchCounter as of the last use, which is the LRU key and feeds the owning page's eviction score
 		int32 HashNext = INDEX_NONE;
 		int32 MoreRecentlyUsed = INDEX_NONE;
 		int32 LessRecentlyUsed = INDEX_NONE;
+		bool bInUse = false;
 	};
 
 	struct FPage
 	{
 		uint8* Base = nullptr;			// null while the page is not committed
+		uint64 TouchSum = 0;			// sum of this page's slots' LastTouchCounter, which is what scores it for eviction
 		uint32 NumUsedSlots = 0;
-		uint64 LastTouchCounter = 0;	// highest LastTouchCounter of this page's slots, which is what scores it for eviction
 	};
 
 	/** Reserves address space and sizes the metadata. The cache must be shut down first. */
