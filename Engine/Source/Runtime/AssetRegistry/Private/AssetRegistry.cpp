@@ -8930,18 +8930,20 @@ void UAssetRegistryImpl::ProcessLoadedAssetsToUpdateCache(UE::AssetRegistry::Imp
 	constexpr int32 BatchSize = 16;
 	TArray<const UObject*> BatchObjects;
 	TArray<FAssetData, TInlineAllocator<BatchSize>> BatchAssetDatas;
+	// Weak pointers: FAssetData construction below runs arbitrary code that can invalidate objects.
+	TArray<TWeakObjectPtr<const UObject>> DeferredNotReadyAssets;
 
 	{
 		LLM_SCOPE(ELLMTag::AssetRegistry);
 		UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(InterfaceLock);
-		GuardedData.GetProcessLoadedAssetsBatch(LoadedAssetsToProcess, BatchObjects, BatchSize, bUpdateDiskCacheAfterLoad);
-		if (BatchObjects.Num() == 0)
+		// Refreshes ClassGeneratorNames if out of date due to module load; the batch filter below reads it
+		GuardedData.CollectCodeGeneratorClasses();
+		GuardedData.GetProcessLoadedAssetsBatch(LoadedAssetsToProcess, BatchObjects, DeferredNotReadyAssets,
+			BatchSize, bUpdateDiskCacheAfterLoad);
+		if (BatchObjects.Num() == 0 && DeferredNotReadyAssets.Num() == 0)
 		{
 			return;
 		}
-
-		// Refreshes ClassGeneratorNames if out of date due to module load
-		GuardedData.CollectCodeGeneratorClasses();
 	}
 
 	while (BatchObjects.Num() > 0)
@@ -8977,15 +8979,22 @@ void UAssetRegistryImpl::ProcessLoadedAssetsToUpdateCache(UE::AssetRegistry::Imp
 		{
 			break;
 		}
-		GuardedData.GetProcessLoadedAssetsBatch(LoadedAssetsToProcess, BatchObjects, BatchSize, bUpdateDiskCacheAfterLoad);
+		GuardedData.GetProcessLoadedAssetsBatch(LoadedAssetsToProcess, BatchObjects, DeferredNotReadyAssets,
+			BatchSize, bUpdateDiskCacheAfterLoad);
+	}
+
+	// Must not re-enter this tick's queue: an unsliced drain loop would never terminate.
+	for (const TWeakObjectPtr<const UObject>& NotReadyAsset : DeferredNotReadyAssets)
+	{
+		LoadedAssetsToProcess.Enqueue(NotReadyAsset);
 	}
 }
 
 namespace UE::AssetRegistry
 {
 
-void FAssetRegistryImpl::GetProcessLoadedAssetsBatch(TQueue<TWeakObjectPtr<const UObject>, EQueueMode::Mpsc>& LoadedAssetsToProcess, TArray<const UObject*>& OutLoadedAssets, uint32 BatchSize,
-	bool bUpdateDiskCacheAfterLoad)
+void FAssetRegistryImpl::GetProcessLoadedAssetsBatch(TQueue<TWeakObjectPtr<const UObject>, EQueueMode::Mpsc>& LoadedAssetsToProcess, TArray<const UObject*>& OutLoadedAssets,
+	TArray<TWeakObjectPtr<const UObject>>& OutDeferredNotReady, uint32 BatchSize, bool bUpdateDiskCacheAfterLoad)
 {
 	if (!GlobalGatherer.IsValid() || !bUpdateDiskCacheAfterLoad)
 	{
@@ -9028,6 +9037,60 @@ void FAssetRegistryImpl::GetProcessLoadedAssetsBatch(TQueue<TWeakObjectPtr<const
 			{
 				continue;
 			}
+		}
+
+		// An asset-generated class can be enqueued while its CDO is transiently absent, e.g. a package
+		// partially loaded to break a recursive load cycle, with postload deferred until its blueprint
+		// compiles. Gathering asset-registry tags in that state asserts in GetPrimaryAssetId for the
+		// class, and for the generator asset it silently produces a cache entry with every CDO-derived
+		// tag missing. Defer both until the CDO exists.
+		// Superseded generated classes never reach this (their IsAsset() is already false at drain);
+		// the liveness test below matters for classes with permissive IsAsset overrides (e.g. Verse).
+		const UClass* GeneratedClass = Cast<UClass>(LoadedAsset);
+		if (!GeneratedClass && ClassGeneratorNames.Contains(LoadedAsset->GetClass()->GetClassPathName()))
+		{
+			FObjectPropertyBase* GeneratedClassProperty = FindFProperty<FObjectPropertyBase>(LoadedAsset->GetClass(), TEXT("GeneratedClass"));
+			GeneratedClass = GeneratedClassProperty ?
+				Cast<UClass>(GeneratedClassProperty->GetObjectPropertyValue_InContainer(LoadedAsset)) : nullptr;
+		}
+		if (GeneratedClass && !GeneratedClass->GetDefaultObject(false /* bCreateIfNeeded */)
+			&& !GeneratedClass->HasAnyFlags(RF_ClassDefaultObject))
+		{
+			FObjectKey RetryKey(LoadedAsset);
+			if ((!IsValid(GeneratedClass) || GeneratedClass->HasAnyClassFlags(CLASS_NewerVersionExists))
+				&& LoadedAsset == GeneratedClass)
+			{
+				// The class itself is dead; its replacement is enqueued by its own load. A live generator
+				// asset whose class pointer is transiently dead mid-recompile defers below instead -
+				// nothing would re-enqueue it.
+				LoadedAssetsDeferRetryCounts.Remove(RetryKey);
+				continue;
+			}
+			constexpr int32 MaxDeferRetries = 128;
+			int32& RetryCount = LoadedAssetsDeferRetryCounts.FindOrAdd(RetryKey);
+			if (RetryCount < MaxDeferRetries)
+			{
+				++RetryCount;
+				if (RetryCount == 1)
+				{
+					UE_LOGF(LogAssetRegistry, Log, "Deferring cache update for loaded asset %ls: its generated class has no CDO yet.",
+						*LoadedAsset->GetPathName());
+				}
+				OutDeferredNotReady.Add(AssetToProcess);
+			}
+			else if (RetryCount == MaxDeferRetries)
+			{
+				// Saturate instead of removing so a duplicate queue entry cannot restart the cycle.
+				// The entry is cleaned by the processed/dropped paths if the asset ever recovers.
+				++RetryCount;
+				UE_LOGF(LogAssetRegistry, Warning, "Loaded asset %ls still has no CDO after %d deferrals; skipping its cache update.",
+					*LoadedAsset->GetPathName(), MaxDeferRetries);
+			}
+			continue;
+		}
+		if (!LoadedAssetsDeferRetryCounts.IsEmpty())
+		{
+			LoadedAssetsDeferRetryCounts.Remove(FObjectKey(LoadedAsset));
 		}
 
 		OutLoadedAssets.Add(LoadedAsset);

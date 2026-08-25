@@ -21,6 +21,7 @@
 #include "PackageDependencyData.h"
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
+#include "UObject/ObjectKey.h"
 
 #include <atomic>
 
@@ -325,7 +326,8 @@ public:
 #if WITH_EDITOR
 	void AssetsSaved(UE::AssetRegistry::Impl::FEventContext& EventContext, TArray<FAssetData>&& Assets);
 	void GetProcessLoadedAssetsBatch(TQueue<TWeakObjectPtr<const UObject>, EQueueMode::Mpsc>& LoadedAssetsToProcess,
-		TArray<const UObject*>& OutLoadedAssets, uint32 BatchSize, bool bUpdateDiskCacheAfterLoad);
+		TArray<const UObject*>& OutLoadedAssets, TArray<TWeakObjectPtr<const UObject>>& OutDeferredNotReady,
+		uint32 BatchSize, bool bUpdateDiskCacheAfterLoad);
 	void PushProcessLoadedAssetsBatch(Impl::FEventContext& EventContext,
 		TQueue<TWeakObjectPtr<const UObject>, EQueueMode::Mpsc>& LoadedAssetsToProcess,
 		TArrayView<FAssetData> LoadedAssetDatas, TArrayView<const UObject*> UnprocessedFromBatch);
@@ -701,6 +703,11 @@ private:
 
 	/** List of all class names derived from Blueprint (including Blueprint itself) */
 	TSet<FTopLevelAssetPath> ClassGeneratorNames;
+
+	/** Per-asset count of loaded-asset cache updates deferred because the generated class had no CDO yet.
+	 *  Entries are removed when the asset is processed, dropped, or gives up; dead-object keys are
+	 *  harmless leftovers and stay bounded by the number of pathological assets. */
+	TMap<FObjectKey, int32> LoadedAssetsDeferRetryCounts;
 
 	struct FAssetRegistryPackageRedirect
 	{
