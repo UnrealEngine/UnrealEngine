@@ -10,6 +10,8 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryState.h"
+#include "Serialization/CompactBinary.h"
+#include "Serialization/PackageStore.h"
 #include "Async/ParallelFor.h"
 #include "CookedPackageStore.h"
 #include "CookMetadata.h"
@@ -108,7 +110,60 @@ static bool LoadAllChunksInfoCsv(const FString& CsvPath, const FString& CookDir,
 	return true;
 }
 
-static int32 UpdateAllChunksInfoCsv(const FString& CsvPath, const FString& CookDir, const TMap<FName, TArray<int32>>& PackageChunks)
+// Package -> class ("meta.cook.package.class") read from the oplog (the same oplog the chunk assignment came from)
+// and cached.
+static const TMap<FName, FString>& GetOplogPackageClassMap(const FString& ProjectId, const FString& OplogId)
+{
+	static const TMap<FName, FString> ClassMap = [ProjectId, OplogId]() -> TMap<FName, FString>
+	{
+		TMap<FName, FString> Result;
+
+		UE::FZenStoreHttpClient ZenStoreClient;
+		ZenStoreClient.InitializeReadOnly(ProjectId, OplogId);
+		if (!ZenStoreClient.IsConnected())
+		{
+			UE_LOGF(LogUnrealChunkAssigner, Warning,
+				"AllChunksInfo.csv: could not connect to Zen (%ls.%ls) to read package classes; added rows will use class 'unknown'.",
+				*ProjectId, *OplogId);
+			return Result;
+		}
+
+		// Do NOT trim by referenced set: the embedded packages we look up are exactly the ones with no referencers,
+		// which a trimmed oplog would drop.
+		TIoStatusOr<FCbObject> OplogStatus = ZenStoreClient.GetOplog(/*bTrimByReferencedset*/ false).Get();
+		if (!OplogStatus.IsOk())
+		{
+			UE_LOGF(LogUnrealChunkAssigner, Warning,
+				"AllChunksInfo.csv: could not read oplog %ls.%ls to source package classes; added rows will use class 'unknown'.",
+				*ProjectId, *OplogId);
+			return Result;
+		}
+
+		FCbObject OplogObject = OplogStatus.ConsumeValueOrDie();
+		for (FCbFieldView EntryField : OplogObject["entries"].AsArrayView())
+		{
+			FCbObjectView EntryObj = EntryField.AsObjectView();
+			const FPackageStoreEntryResource PackageEntry = FPackageStoreEntryResource::FromCbObject(EntryObj["packagestoreentry"].AsObjectView());
+			const FName PackageName = PackageEntry.PackageName;
+			if (PackageName.IsNone())
+			{
+				continue;
+			}
+
+			// meta -> cook -> package -> class; any missing level yields an empty view (package left as "unknown").
+			const FUtf8StringView ClassView = EntryObj["meta"].AsObjectView()["cook"].AsObjectView()["package"].AsObjectView()["class"].AsString();
+			if (!ClassView.IsEmpty())
+			{
+				Result.Add(PackageName, FString(ClassView));
+			}
+		}
+		return Result;
+	}();
+
+	return ClassMap;
+}
+
+static int32 UpdateAllChunksInfoCsv(const FString& CsvPath, const FString& CookDir, const FString& ProjectId, const FString& OplogId, const TMap<FName, int64>& PackageSizes, const TMap<FName, TArray<int32>>& PackageChunks)
 {
 	TArray<FString> Lines;
 	if (!LoadAllChunksInfoCsv(CsvPath, CookDir, Lines))
@@ -131,6 +186,9 @@ static int32 UpdateAllChunksInfoCsv(const FString& CsvPath, const FString& CookD
 	int32 RewrittenRows = 0;
 	int32 SurplusRows = 0;
 
+	// Every package that already has a row, so packages assigned a chunk but absent from the CSV can be added below.
+	TSet<FName> PackagesInCsv;
+
 	// Line 0 is the header; leave it untouched.
 	for (int32 LineIndex = 1; LineIndex < Lines.Num(); ++LineIndex)
 	{
@@ -148,6 +206,7 @@ static int32 UpdateAllChunksInfoCsv(const FString& CsvPath, const FString& CookD
 		}
 
 		const FName PackageName(*Cols[1]);
+		PackagesInCsv.Add(PackageName);
 		const TArray<int32>* NewChunks = PackageChunks.Find(PackageName);
 		if (!NewChunks || NewChunks->Num() == 0)
 		{
@@ -193,6 +252,66 @@ static int32 UpdateAllChunksInfoCsv(const FString& CsvPath, const FString& CookD
 		++RewrittenRows;
 	}
 
+	// Add a row for every package assigned a chunk that has no row yet.
+	int32 AddedRows = 0;
+	{
+		TArray<FName> MissingPackages;
+		MissingPackages.Reserve(PackageChunks.Num());
+		for (const TPair<FName, TArray<int32>>& Entry : PackageChunks)
+		{
+			if (Entry.Value.Num() > 0 && !PackagesInCsv.Contains(Entry.Key))
+			{
+				MissingPackages.Add(Entry.Key);
+			}
+		}
+
+		if (MissingPackages.Num() > 0)
+		{
+			const TMap<FName, FString>& PackageClasses = GetOplogPackageClassMap(ProjectId, OplogId);
+
+			for (const FName& Package : MissingPackages)
+			{
+				const TArray<int32>* NewChunks = PackageChunks.Find(Package);
+				if (!NewChunks || NewChunks->Num() == 0)
+				{
+					continue;
+				}
+
+				const int64* SizePtr = PackageSizes.Find(Package);
+				const int64 FileSize = SizePtr ? *SizePtr : 0;
+				const FString* ClassPtr = PackageClasses.Find(Package);
+				const FString ClassPath = ClassPtr ? *ClassPtr : FString(TEXT("unknown"));
+
+				for (const int32 NewChunkId : *NewChunks)
+				{
+					FString OtherChunks;
+					if (NewChunks->Num() == 1)
+					{
+						OtherChunks = TEXT("None");
+					}
+					else
+					{
+						for (const int32 ChunkId : *NewChunks)
+						{
+							if (ChunkId != NewChunkId)
+							{
+								if (!OtherChunks.IsEmpty())
+								{
+									OtherChunks += TEXT(" ");
+								}
+								OtherChunks += FString::FromInt(ChunkId);
+							}
+						}
+					}
+
+					Lines.Add(FString::Printf(TEXT("%d,%s,%s,Hard,%lld,%s"),
+						NewChunkId, *Package.ToString(), *ClassPath, FileSize, *OtherChunks));
+					++AddedRows;
+				}
+			}
+		}
+	}
+
 	FString Combined;
 	{
 		int32 Length = 1;
@@ -229,12 +348,12 @@ static int32 UpdateAllChunksInfoCsv(const FString& CsvPath, const FString& CookD
 	if (SurplusRows > 0)
 	{
 		UE_LOGF(LogUnrealChunkAssigner, Display,
-			"Updated AllChunksInfo.csv: rewrote %d row(s); left %d surplus row(s) unchanged (package now in fewer chunks): %ls",
-			RewrittenRows, SurplusRows, *CsvPath);
+			"Updated AllChunksInfo.csv: rewrote %d row(s), added %d row(s); left %d surplus row(s) unchanged (package now in fewer chunks): %ls",
+			RewrittenRows, AddedRows, SurplusRows, *CsvPath);
 	}
 	else
 	{
-		UE_LOGF(LogUnrealChunkAssigner, Display, "Updated AllChunksInfo.csv: rewrote %d row(s): %ls", RewrittenRows, *CsvPath);
+		UE_LOGF(LogUnrealChunkAssigner, Display, "Updated AllChunksInfo.csv: rewrote %d row(s), added %d row(s): %ls", RewrittenRows, AddedRows, *CsvPath);
 	}
 	return 0;
 }
@@ -460,12 +579,28 @@ int32 UChunkAssignerCommandlet::Main(const FString& CmdLineParams)
 		return 1;
 	}
 
-	TMap<FString, TArray<FName>> ChunkPackages = AssignmentStatus.ConsumeValueOrDie().ToChunkPackageMap();
+	const UE::IoStore::Private::FChunkAssignment Assignment = AssignmentStatus.ConsumeValueOrDie();
+	TMap<FString, TArray<FName>> ChunkPackages = Assignment.ToChunkPackageMap();
 	if (ChunkPackages.IsEmpty())
 	{
 		UE_LOGF(LogUnrealChunkAssigner, Error,
 			"No chunk assignments found in oplog %ls.%ls", *ProjectId, *OplogId);
 		return 0;
+	}
+
+	// Per-package disk size straight from the chunk assignment (i.e. from the oplog). Used to fill AllChunksInfo.csv
+	// rows for embedded packages that have no row from the base cook.
+	TMap<FName, int64> PackageSizes;
+	for (const UE::IoStore::Private::FContainerChunk& Container : Assignment.Containers)
+	{
+		for (const UE::IoStore::Private::FContainerChunkFile& File : Container.Files)
+		{
+			if (!File.PackageName.IsEmpty())
+			{
+				int64& Size = PackageSizes.FindOrAdd(FName(*File.PackageName));
+				Size = FMath::Max(Size, static_cast<int64>(File.Size));
+			}
+		}
 	}
 
 	// Named pak chunks support
@@ -518,7 +653,7 @@ int32 UChunkAssignerCommandlet::Main(const FString& CmdLineParams)
 		// AllChunksInfo.csv sits next to the development asset registry. Update it from disk or the Zen
 		// store (see LoadAllChunksInfoCsv) when present; it is optional, so a miss is silently skipped.
 		const FString AllChunksInfoFile = FPaths::Combine(FPaths::GetPath(DevAssetRegistryFile), TEXT("AllChunksInfo.csv"));
-		if (int32 Ret = UpdateAllChunksInfoCsv(AllChunksInfoFile, CookDir, PackageChunks))
+		if (int32 Ret = UpdateAllChunksInfoCsv(AllChunksInfoFile, CookDir, ProjectId, OplogId, PackageSizes, PackageChunks))
 		{
 			return Ret;
 		}
