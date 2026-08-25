@@ -110,7 +110,7 @@ void AddLightSample(inout FLightSampler LightSampler, float SampleWeight, uint F
 			LightSampler.PackedSamples[LightSampleIndex] = PackCandidateLightSample(LightSample);
 		}
 
-		LightSampler.LightIndexRandom[LightSampleIndex] = clamp(LightSampler.LightIndexRandom[LightSampleIndex], 0, 0.9999f);
+		LightSampler.LightIndexRandom[LightSampleIndex] = clamp(LightSampler.LightIndexRandom[LightSampleIndex], 0, FLOAT_ONE_MINUS_EPS);
 	}
 }
 
