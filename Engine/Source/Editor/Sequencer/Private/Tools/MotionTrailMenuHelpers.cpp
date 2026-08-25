@@ -651,6 +651,16 @@ void CreateAdvancedSubMenu(UToolMenu* InSubMenu, UMotionTrailToolOptions* Settin
 		TrailSettings.AddEntry(CreateProperty<double>(Settings, DoubleProperty, Label));
 	}
 	{
+		const FName DoubleProperty("CurrentFrameMarkSize");
+		const FName Label("Current Mark Size");
+		TrailSettings.AddEntry(CreateProperty<double>(Settings, DoubleProperty, Label));
+	}
+	{
+		const FName DoubleProperty("CurrentFrameMarkWidth");
+		const FName Label("Current Mark Width");
+		TrailSettings.AddEntry(CreateProperty<double>(Settings, DoubleProperty, Label));
+	}
+	{
 		const FName DoubleProperty("TrailThickness");
 		const FName Label("Trail Thickness");
 		TrailSettings.AddEntry(CreateProperty<double>(Settings, DoubleProperty, Label));

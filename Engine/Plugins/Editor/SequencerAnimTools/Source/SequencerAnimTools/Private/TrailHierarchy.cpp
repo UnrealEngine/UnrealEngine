@@ -155,6 +155,8 @@ void FTrailHierarchyRenderer::DrawHUD(const FSceneView* View, FCanvas* Canvas)
 					const FLinearColor Color = UMotionTrailToolOptions::GetTrailOptions()->MarkColor;
 					const FLinearColor CurrentFrameMarkColor = UMotionTrailToolOptions::GetTrailOptions()->CurrentFrameMarkColor;
 					const double MarkSize = UMotionTrailToolOptions::GetTrailOptions()->MarkSize;
+					const double CurrentFrameMarkSize = UMotionTrailToolOptions::GetTrailOptions()->CurrentFrameMarkSize;
+					const double CurrentFrameMarkWidth = UMotionTrailToolOptions::GetTrailOptions()->CurrentFrameMarkWidth;
 					//the playhead can sit between marks, so snap it onto the same grid the marks were generated on.
 					//CalculateIndex clamps, so an out of range playhead would otherwise snap onto the first or last mark.
 					const FFrameTimeByIndex& FrameTimes = CurrentFramesInfo->CurrentFrameTimes;
@@ -164,10 +166,16 @@ void FTrailHierarchyRenderer::DrawHUD(const FSceneView* View, FCanvas* Canvas)
 					{
 						const bool bIsCurrentFrameMark = bCurrentFrameInRange && MarkFrames[Idx] == CurrentFrame;
 
-						const FVector2D StartPoint = Marks[Idx] - MarkNormals[Idx] * MarkSize;
-						const FVector2D EndPoint = Marks[Idx] + MarkNormals[Idx] * MarkSize;
+						//the current frame mark can use its own size and a thicker width so it stands out from the rest.
+						const double ThisMarkSize = bIsCurrentFrameMark ? CurrentFrameMarkSize : MarkSize;
+						const FVector2D StartPoint = Marks[Idx] - MarkNormals[Idx] * ThisMarkSize;
+						const FVector2D EndPoint = Marks[Idx] + MarkNormals[Idx] * ThisMarkSize;
 						FCanvasLineItem LineItem = FCanvasLineItem(StartPoint, EndPoint);
 						LineItem.SetColor(bIsCurrentFrameMark ? CurrentFrameMarkColor : Color);
+						if (bIsCurrentFrameMark)
+						{
+							LineItem.LineThickness = static_cast<float>(CurrentFrameMarkWidth);
+						}
 						Canvas->DrawItem(LineItem);
 					}
 				}
