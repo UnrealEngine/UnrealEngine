@@ -52,7 +52,7 @@ void FOverrideOutputDevice::Serialize(const TCHAR* V, ELogVerbosity::Type Verbos
 void FOverrideOutputDevice::SerializeRecord(const UE::FLogRecord& Record)
 {
 #if !NO_LOGGING
-	if (ShouldFilterMessage(Record.GetVerbosity(), Record.GetCategory()))
+	if (ShouldFilterMessage(Record.GetVerbosity(), Record.GetCategoryName()))
 	{
 		UE::FLogRecord LocalRecord = Record;
 		LocalRecord.SetVerbosity(ELogVerbosity::Log);

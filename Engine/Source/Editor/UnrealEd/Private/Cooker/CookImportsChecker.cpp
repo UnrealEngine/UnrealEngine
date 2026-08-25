@@ -986,7 +986,7 @@ void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* 
 					COTFS.GetInstigatorChain(PackageName), PackageName.ToString());
 
 				UE::FLogRecord Record;
-				Record.SetCategory(LogCook.GetCategoryName());
+				Record.SetCategoryName(LogCook.GetCategoryName());
 				Record.SetVerbosity(Verbosity);
 				Record.SetTime(UE::FLogTime::Now());
 				Record.SetFormat(ImportData.bHard ? HardReferenceFormat : SoftReferenceFormat);
@@ -1043,7 +1043,7 @@ void FEDLCookChecker::Verify(UCookOnTheFlyServer& COTFS, const ITargetPlatform* 
 						{
 							NeedsCookReportedClasses.Add(ClassPath);
 							UE::FLogRecord Record;
-							Record.SetCategory(LogCook.GetCategoryName());
+							Record.SetCategoryName(LogCook.GetCategoryName());
 							Record.SetVerbosity(MissingSoftContentSeverity);
 							Record.SetTime(UE::FLogTime::Now());
 							Record.SetFormat(

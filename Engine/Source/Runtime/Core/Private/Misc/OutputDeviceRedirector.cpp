@@ -679,7 +679,7 @@ bool FOutputDeviceRedirectorState::EnableBacklog(bool bEnable)
 					// Emplace can allocate memory during platform log output. Bypass UMR to avoid potential recursive deadlock.
 					LLM_UMR_SCOPED_SUPPRESS_REPORT();
 					LLM_UMR_SCOPED_SUPPRESS_TRACKING();
-					State.BacklogLines.Emplace(*Text, Record.GetCategory(), Record.GetVerbosity(), FPlatformTime::Seconds() - GStartTime);
+					State.BacklogLines.Emplace(*Text, Record.GetCategoryName(), Record.GetVerbosity(), FPlatformTime::Seconds() - GStartTime);
 				}
 			};
 			FlushBufferedItemsTo(FVisitor{*this, IsPanicThread(ThreadId)});
@@ -692,7 +692,7 @@ void FOutputDeviceRedirectorState::AddToBacklog(const FLogRecord& Record)
 {
 	TStringBuilder<512> Text;
 	Record.FormatMessageTo(Text);
-	AddToBacklog(*Text, Record.GetVerbosity(), Record.GetCategory(), FPlatformTime::Seconds() - GStartTime);
+	AddToBacklog(*Text, Record.GetVerbosity(), Record.GetCategoryName(), FPlatformTime::Seconds() - GStartTime);
 }
 
 void FOutputDeviceRedirectorState::AddToBacklog(

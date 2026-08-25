@@ -34,7 +34,7 @@ struct FFilterFeedback : public FFeedbackContext
 	{
 		TStringBuilder<256> Message;
 		Record.FormatMessageTo(Message);
-		if (!Handler(*Message, Record.GetVerbosity(), Record.GetCategory()))
+		if (!Handler(*Message, Record.GetVerbosity(), Record.GetCategoryName()))
 		{
 			OldFeedback->SerializeRecord(Record);
 		}

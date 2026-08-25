@@ -6170,7 +6170,7 @@ void UE::Core::Private::RecordAssetLog(
 	Record.SetFields(Writer.Save().AsObject());
 	Record.SetFile(File);
 	Record.SetLine(Line);
-	Record.SetCategory(CategoryName);
+	Record.SetCategoryName(CategoryName);
 	Record.SetVerbosity(Verbosity);
 	Record.SetTime(FLogTime::Now());
 	DispatchDynamicLogRecord(Record);

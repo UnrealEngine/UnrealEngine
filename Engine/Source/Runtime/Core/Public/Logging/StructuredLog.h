@@ -202,9 +202,13 @@ private:
 class FLogRecord
 {
 public:
+	/** The optional category for the log record. Null when the category is only known by name. */
+	const FLogCategoryBase* GetCategory() const { return Category; }
+	void SetCategory(const FLogCategoryBase* InCategory) { Category = InCategory; }
+
 	/** The optional name of the category for the log record. None when omitted. */
-	const FName& GetCategory() const { return Category; }
-	void SetCategory(const FName& InCategory) { Category = InCategory; }
+	const FName& GetCategoryName() const { return CategoryName; }
+	void SetCategoryName(const FName& InCategoryName) { CategoryName = InCategoryName; }
 
 	/** The verbosity level of the log record. Must be a valid level with no flags or special values. */
 	ELogVerbosity::Type GetVerbosity() const { return Verbosity; }
@@ -277,10 +281,11 @@ private:
 	const UTF8CHAR* Format = nullptr;
 	const ANSICHAR* File = nullptr;
 	int32 Line = 0;
-	FName Category;
+	FName CategoryName;
 	ELogVerbosity::Type Verbosity = ELogVerbosity::Log;
 	FLogTime Time;
 	FCbObject Fields;
+	const FLogCategoryBase* Category = nullptr;
 	const FLogTemplate* Template = nullptr;
 	const TCHAR* TextNamespace = nullptr;
 	const TCHAR* TextKey = nullptr;

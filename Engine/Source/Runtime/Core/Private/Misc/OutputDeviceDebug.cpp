@@ -86,7 +86,7 @@ void FOutputDeviceDebug::SerializeRecord(const UE::FLogRecord& Record)
 		TCbWriter<1024>& Writer = WriterMemory.Get<TCbWriter<1024>>();
 		Writer.BeginObject();
 		Writer.AddDateTime(ANSITEXTVIEW("Time"), Record.GetTime().GetUtcTime());
-		Writer.AddString(ANSITEXTVIEW("Category"), WriteToUtf8String<64>(Record.GetCategory()));
+		Writer.AddString(ANSITEXTVIEW("Category"), WriteToUtf8String<64>(Record.GetCategoryName()));
 		Writer.AddString(ANSITEXTVIEW("Verbosity"), ToString(Record.GetVerbosity()));
 		Writer.AddString(ANSITEXTVIEW("Message"), Message);
 		if (const UTF8CHAR* Format = Record.GetFormat())
@@ -121,7 +121,7 @@ void FOutputDeviceDebug::SerializeRecord(const UE::FLogRecord& Record)
 	else
 	{
 		TStringBuilder<512> Line;
-		FOutputDeviceHelper::AppendFormatLogLine(Line, Record.GetVerbosity(), Record.GetCategory(), nullptr, GPrintLogTimes);
+		FOutputDeviceHelper::AppendFormatLogLine(Line, Record.GetVerbosity(), Record.GetCategoryName(), nullptr, GPrintLogTimes);
 		Record.FormatMessageTo(Line);
 		Line.Append(LINE_TERMINATOR);
 		FPlatformMisc::LowLevelOutputDebugString(*Line);

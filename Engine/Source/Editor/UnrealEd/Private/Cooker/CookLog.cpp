@@ -327,7 +327,7 @@ void FLogHandler::Marshal(FReplicatedLogData& OutData, const FLogRecord& LogReco
 	Writer.BeginObject();
 	Writer << "S";
 	Writer.BeginArray();
-	Writer << LogRecord.GetCategory();
+	Writer << LogRecord.GetCategoryName();
 	Writer << static_cast<uint8>(LogRecord.GetVerbosity());
 	Writer << LogRecord.GetTime().GetUtcTime();
 	Writer << LogRecord.GetFormat();
@@ -386,7 +386,7 @@ bool FLogHandler::UnMarshal(FCbFieldView Field, FLogRecord& OutLogRecord,
 	FName Category;
 	if (LoadFromCompactBinary(*It++, Category))
 	{
-		OutLogRecord.SetCategory(Category);
+		OutLogRecord.SetCategoryName(Category);
 	}
 	else
 	{

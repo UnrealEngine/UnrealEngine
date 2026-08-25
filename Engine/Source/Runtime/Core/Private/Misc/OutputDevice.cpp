@@ -125,7 +125,7 @@ void FOutputDevice::SerializeRecord(const UE::FLogRecord& Record)
 {
 	TStringBuilder<512> Text;
 	Record.FormatMessageTo(Text);
-	Serialize(*Text, Record.GetVerbosity(), Record.GetCategory());
+	Serialize(*Text, Record.GetVerbosity(), Record.GetCategoryName());
 }
 
 /** Critical errors. */

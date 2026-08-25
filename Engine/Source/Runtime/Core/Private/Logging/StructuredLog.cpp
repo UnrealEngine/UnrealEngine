@@ -1474,7 +1474,8 @@ inline static FLogRecord CreateLogRecord(const FLogCategoryBase& Category, const
 	Record.SetFields(SerializeLogFields(*Template.Get(), Fields, FieldCount));
 	Record.SetFile(Log.File);
 	Record.SetLine(Log.Line);
-	Record.SetCategory(Category.GetCategoryName());
+	Record.SetCategory(&Category);
+	Record.SetCategoryName(Category.GetCategoryName());
 	Record.SetVerbosity(Log.Verbosity);
 	Record.SetTime(FLogTime::Now());
 	return Record;
@@ -1675,7 +1676,8 @@ static void BasicLogV(TStaticBasicLogRecordParam<FormatCharType> Log, const FLog
 	Record.SetFields(MoveTemp(Fields));
 	Record.SetFile(Log.File);
 	Record.SetLine(Log.Line);
-	Record.SetCategory(Category.GetCategoryName());
+	Record.SetCategory(&Category);
+	Record.SetCategoryName(Category.GetCategoryName());
 	Record.SetVerbosity(Verbosity);
 	Record.SetTime(FLogTime::Now());
 
@@ -1798,7 +1800,7 @@ void LogDebugMessageLine(const ANSICHAR* File, int32 Line, const FName& InLogNam
 	Record.SetFields(MoveTemp(Fields));
 	Record.SetFile(File);
 	Record.SetLine(Line);
-	Record.SetCategory(InLogName);
+	Record.SetCategoryName(InLogName);
 	Record.SetVerbosity(Verbosity);
 	Record.SetTime(FLogTime::Now());
 

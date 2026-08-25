@@ -131,7 +131,7 @@ FORCENOINLINE static void AddFormat(FCbWriter& Writer, const TCHAR* Message, boo
 FORCENOINLINE static void AddMessage(FCbWriter& Writer, const UE::FLogRecord& Record, bool bShowCategory, bool bShowVerbosity)
 {
 	TUtf8StringBuilder<512> Message;
-	AddMessagePrefix(Message, Record.GetCategory(), Record.GetVerbosity(), bShowCategory, bShowVerbosity);
+	AddMessagePrefix(Message, Record.GetCategoryName(), Record.GetVerbosity(), bShowCategory, bShowVerbosity);
 	Record.FormatMessageTo(Message);
 	Writer.AddString(ANSITEXTVIEW("message"), Message);
 }
@@ -249,7 +249,7 @@ FORCENOINLINE void FOutputDeviceStdOutput::SerializeRecordAsText(const UE::FLogR
 {
 	TStringBuilder<512> V;
 	Record.FormatMessageTo(V);
-	Serialize(*V, Record.GetVerbosity(), Record.GetCategory(), -1.0);
+	Serialize(*V, Record.GetVerbosity(), Record.GetCategoryName(), -1.0);
 }
 
 FORCENOINLINE void FOutputDeviceStdOutput::SerializeAsJson(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category, double Time)
@@ -286,7 +286,7 @@ FORCENOINLINE void FOutputDeviceStdOutput::SerializeRecordAsJson(const UE::FLogR
 	using namespace UE;
 	using namespace UE::Logging::Private;
 
-	const bool bShowCategory = GPrintLogCategory && !Record.GetCategory().IsNone();
+	const bool bShowCategory = GPrintLogCategory && !Record.GetCategoryName().IsNone();
 	const bool bShowVerbosity = GPrintLogVerbosity && (Record.GetVerbosity() & ELogVerbosity::VerbosityMask) != ELogVerbosity::Log;
 
 	TCbWriter<1024> Writer;
@@ -304,7 +304,7 @@ FORCENOINLINE void FOutputDeviceStdOutput::SerializeRecordAsJson(const UE::FLogR
 		AddFormatPrefix(Format, bShowCategory, bShowVerbosity);
 
 		Writer.BeginObject(ANSITEXTVIEW("properties"));
-		AddMessageFields(Writer, Record.GetCategory(), Record.GetVerbosity(), bShowCategory, bShowVerbosity);
+		AddMessageFields(Writer, Record.GetCategoryName(), Record.GetVerbosity(), bShowCategory, bShowVerbosity);
 		if (const TCHAR* TextNamespace = Record.GetTextNamespace())
 		{
 			Writer.AddString(ANSITEXTVIEW("_ns"), TextNamespace);

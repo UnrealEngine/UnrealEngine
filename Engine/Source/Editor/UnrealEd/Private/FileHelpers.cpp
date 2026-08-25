@@ -166,7 +166,7 @@ public:
 		{
 			TStringBuilder<512> Text;
 			Record.FormatMessageTo(Text);
-			Serialize(*Text, Record.GetVerbosity(), Record.GetCategory());
+			Serialize(*Text, Record.GetVerbosity(), Record.GetCategoryName());
 		}
 		else
 		{

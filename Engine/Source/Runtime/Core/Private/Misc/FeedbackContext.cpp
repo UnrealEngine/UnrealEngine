@@ -132,7 +132,7 @@ void FFeedbackContext::FormatRecordLine(FStringBuilderBase& Out, const UE::FLogR
 	{
 		Out.Append(Context->GetContext()).Append(TEXTVIEW(" : "));
 	}
-	FOutputDeviceHelper::AppendFormatLogLine(Out, Verbosity, Record.GetCategory());
+	FOutputDeviceHelper::AppendFormatLogLine(Out, Verbosity, Record.GetCategoryName());
 	Record.FormatMessageTo(Out);
 }
 
