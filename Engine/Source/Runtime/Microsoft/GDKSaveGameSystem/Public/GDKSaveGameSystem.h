@@ -5,6 +5,7 @@
 #include "SaveGameSystem.h"
 #if WITH_GRDK
 #include "GDKHandle.h"
+#include "GDKTaskQueueHelpers.h"
 
 #include "Microsoft/AllowMicrosoftPlatformTypes.h"
 THIRD_PARTY_INCLUDES_START
@@ -88,6 +89,9 @@ private:
 
 	// cache the save providers for each user
 	TMap<FGDKUserHandle, XGameSaveProviderHandle> PerUserSaveProviders;
+
+	// lets WaitForAsyncTask cancel a stalled provider init when running unattended (non-shipping only)
+	FGDKAsyncTaskMonitor ProviderInitTaskMonitor;
 };
 
 #undef UE_API

@@ -9,9 +9,11 @@
 #include "Async/Async.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/DateTime.h"
+#include "Misc/App.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "HAL/PlatformTime.h"
 #include "HAL/ThreadHeartBeat.h"
 
 #include "Microsoft/AllowMicrosoftPlatformTypes.h"
@@ -36,6 +38,16 @@ static FAutoConsoleVariableRef CVarGDKSaveGameSyncOnDemand(
 	TEXT("Sync saves on demand. Only necessary for games with a lot of very large containers. See the GDK documentation for details."),
 	ECVF_Default
 );
+
+#if !UE_BUILD_SHIPPING
+static float GGDKSaveGameUnattendedInitTimeoutSeconds = 30.0f;
+static FAutoConsoleVariableRef CVarGDKSaveGameUnattendedInitTimeoutSeconds(
+	TEXT("GDK.SaveGame.UnattendedInitTimeoutSeconds"),
+	GGDKSaveGameUnattendedInitTimeoutSeconds,
+	TEXT("Unattended-only: how long to wait for provider init before cancelling it, to avoid hanging when no one can resolve stale-save UI. 0 disables."),
+	ECVF_Default
+);
+#endif
 
 
 
@@ -115,6 +127,7 @@ UE::Tasks::FTask FGDKSaveGameSystem::InitSaveGameProviderAsync(FPlatformUserId P
 				// add a nested task to initialize the provider. this may display on-screen UI items
 				// our task will not complete until the nested task has completed.
 				AddNested( LaunchGDKTask( UE_SOURCE_LOCATION,
+					ProviderInitTaskMonitor,
 					[this, User, PrimaryServiceConfigId](XAsyncBlock* Block)
 					{
 						bool bSyncOnDemand = (GGDKSaveGameSyncOnDemand != 0);
@@ -127,7 +140,7 @@ UE::Tasks::FTask FGDKSaveGameSystem::InitSaveGameProviderAsync(FPlatformUserId P
 					},
 					[this, User](XAsyncBlock* Block)
 					{
-						XGameSaveProviderHandle NewProvider;
+						XGameSaveProviderHandle NewProvider = nullptr;
 						HRESULT hResult = XGameSaveInitializeProviderResult(Block, &NewProvider);
 						ProcessErrorCode(hResult, TEXT("InitializeProvider"));
 
@@ -601,9 +614,24 @@ void FGDKSaveGameSystem::WaitForAsyncTask(UE::Tasks::FTask AsyncSaveTask)
 		FSlowHeartBeatScope SuspendHeartBeat;
 		FDisableHitchDetectorScope SuspendGameThreadHitch;
 
+#if !UE_BUILD_SHIPPING
+		// Provider init may display an interactive UI user prompt that blocks automated testing when we're unattended
+		bool bAllowCancelTimeout = FApp::IsUnattended() && GGDKSaveGameUnattendedInitTimeoutSeconds > 0.0f;
+		const double CancelDeadline = FPlatformTime::Seconds() + GGDKSaveGameUnattendedInitTimeoutSeconds;
+#endif
+
 		while (!AsyncSaveTask.IsCompleted())
 		{
 			FPlatformMisc::PumpMessagesOutsideMainLoop();
+
+#if !UE_BUILD_SHIPPING
+			if (bAllowCancelTimeout && FPlatformTime::Seconds() > CancelDeadline && ProviderInitTaskMonitor.IsValid())
+			{
+				bAllowCancelTimeout = false;
+				UE_LOGF(LogGDKSaveGame, Warning, "Save game task stalled for %.0fs unattended - attempting to cancel pending provider init", GGDKSaveGameUnattendedInitTimeoutSeconds);
+				ProviderInitTaskMonitor.TryCancel(/*bWait=*/false);
+			}
+#endif
 		}
 	}
 	else
