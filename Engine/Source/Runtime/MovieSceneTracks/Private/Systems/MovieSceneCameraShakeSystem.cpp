@@ -21,7 +21,8 @@
 #include "UObject/Package.h"
 
 #if WITH_EDITOR
-#include "Evaluation/MovieSceneTracksEditorBridge.h"
+#include "Editor.h"
+#include "LevelEditorViewport.h"
 #endif  // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneCameraShakeSystem)
@@ -184,12 +185,11 @@ FCameraShakePreviewerLinkerExtension::~FCameraShakePreviewerLinkerExtension()
 {
 	FWorldDelegates::OnWorldCleanup.RemoveAll(this);
 
-	if (IMovieSceneTracksEditorBridge* Bridge = GetMovieSceneTracksEditorBridge())
+	if (GEditor != nullptr)
 	{
-		Bridge->RemoveLevelViewportClientListChanged(ViewportListChangedHandle);
-		ViewportListChangedHandle.Reset();
+		GEditor->OnLevelViewportClientListChanged().RemoveAll(this);
 	}
-
+	
 	for (TPair<FInstanceHandle, TSharedRef<FCameraShakePreviewer>>& Pair : Previewers)
 	{
 		TSharedRef<FCameraShakePreviewer> Previewer = Pair.Value;
@@ -214,20 +214,10 @@ TSharedRef<FCameraShakePreviewer> FCameraShakePreviewerLinkerExtension::GetPrevi
 		return *Previewer;
 	}
 
-	if (Previewers.IsEmpty())
+	if (Previewers.IsEmpty() && GEditor != nullptr)
 	{
-		if (IMovieSceneTracksEditorBridge* Bridge = GetMovieSceneTracksEditorBridge())
-		{
-			// This is our first previewer... let's start listening to viewports changing.
-			TWeakPtr<FCameraShakePreviewerLinkerExtension> WeakThis = SharedThis(this);
-			ViewportListChangedHandle = Bridge->AddLevelViewportClientListChanged([WeakThis]()
-				{
-					if (TSharedPtr<FCameraShakePreviewerLinkerExtension> PinnedThis = WeakThis.Pin())
-					{
-						PinnedThis->OnLevelViewportClientListChanged();
-					}
-				});
-		}
+		// This is our first previewer... let's start listening to viewports changing.
+		GEditor->OnLevelViewportClientListChanged().AddSP(this, &FCameraShakePreviewerLinkerExtension::OnLevelViewportClientListChanged);
 	}
 
 	UMovieSceneEntitySystemLinker* Linker = WeakLinker.Get();
@@ -237,10 +227,9 @@ TSharedRef<FCameraShakePreviewer> FCameraShakePreviewerLinkerExtension::GetPrevi
 	UWorld* ContextWorld = PlaybackContext ? PlaybackContext->GetWorld() : nullptr;
 
 	TSharedRef<FCameraShakePreviewer> NewPreviewer = MakeShared<FCameraShakePreviewer>(ContextWorld);
-	NewPreviewer->RegisterViewModifiers([ContextWorld](FMovieSceneEditorViewportHandle LevelVC) -> bool
+	NewPreviewer->RegisterViewModifiers([ContextWorld](FLevelEditorViewportClient* LevelVC) -> bool
 				{
-					IMovieSceneTracksEditorBridge* Bridge = GetMovieSceneTracksEditorBridge();
-					return Bridge && Bridge->AllowsCinematicControl(LevelVC) && Bridge->GetViewportWorld(LevelVC) == ContextWorld;
+					return LevelVC->AllowsCinematicControl() && LevelVC->GetWorld() == ContextWorld;
 				},
 				// Pass false to help the Mac compiler along.
 				false);
@@ -302,15 +291,6 @@ void FCameraShakePreviewerLinkerExtension::OnWorldCleanup(UWorld* InWorld, bool 
 			It.RemoveCurrent();
 		}
 	}
-
-	if (Previewers.IsEmpty() && ViewportListChangedHandle.IsValid())
-	{
-		if (IMovieSceneTracksEditorBridge* Bridge = GetMovieSceneTracksEditorBridge())
-		{
-			Bridge->RemoveLevelViewportClientListChanged(ViewportListChangedHandle);
-		}
-		ViewportListChangedHandle.Reset();
-	}
 }
 
 void FCameraShakePreviewerLinkerExtension::OnLevelViewportClientListChanged()
@@ -327,10 +307,9 @@ void FCameraShakePreviewerLinkerExtension::OnLevelViewportClientListChanged()
 
 		TSharedRef<FCameraShakePreviewer> Previewer(Pair.Value);
 		Previewer->RegisterViewModifiers(
-				[ContextWorld](FMovieSceneEditorViewportHandle LevelVC)
+				[ContextWorld](FLevelEditorViewportClient* LevelVC)
 				{
-					IMovieSceneTracksEditorBridge* Bridge = GetMovieSceneTracksEditorBridge();
-					return Bridge && Bridge->AllowsCinematicControl(LevelVC) && Bridge->GetViewportWorld(LevelVC) == ContextWorld;
+					return LevelVC->AllowsCinematicControl() && LevelVC->GetWorld() == ContextWorld;
 				},
 				// Ignore duplicate registrations.
 				true);
@@ -374,7 +353,7 @@ void UMovieSceneCameraShakeInstantiatorSystem::OnLink()
 	PreAnimatedCameraSourceShakeStorage = Linker->PreAnimatedState.GetOrCreateStorage<FPreAnimatedCameraSourceShakeStateStorage>();
 
 #if WITH_EDITOR
-	if (GetMovieSceneTracksEditorBridge() != nullptr)
+	if (GEditor != nullptr)
 	{
 		// We only need the previewer extension if there's an actual editor.
 		PreviewerExtension = FCameraShakePreviewerLinkerExtension::GetOrCreateExtension(Linker);
