@@ -533,21 +533,32 @@ namespace UE::Mass
 	class FProcessorWorker : public IMassDeferredCommandBufferProvider
 	{
 	public:
+		UE_DEPRECATED_FORGAME(5.9, "Will be removed from the public API after 5.9. FProcessorWorker instances are created and driven by FProcessingQueue.")
 		FProcessorWorker(FProcessingQueue& InQueue, const FMassExecutionContext& InExecutionContext, bool bInInlineExecution = false);
 		~FProcessorWorker();
 
+		UE_DEPRECATED_FORGAME(5.9, "Will be removed from the public API after 5.9.")
 		void AssignProcessor(FQueuedProcessor* QueuedProcessor);
 
+		UE_DEPRECATED_FORGAME(5.9, "Will be removed from the public API after 5.9.")
 		void QueueChunk(FMassChunkProcessingQueueParams&& Params);
+		UE_DEPRECATED_FORGAME(5.9, "Unused and will be removed after 5.9.")
 		const FQueryInfo& GetCurrentQueryInfo() const
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			return RunningProcessor->GetCurrentQueryInfo();
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
+		UE_DEPRECATED_FORGAME(5.9, "Will be removed from the public API after 5.9.")
 		void ExecuteProcessor();
+		UE_DEPRECATED_FORGAME(5.9, "Will be removed from the public API after 5.9.")
 		void WaitForQueryResources();
+		UE_DEPRECATED_FORGAME(5.9, "Will be removed from the public API after 5.9.")
 		void ProcessChunks();
+		UE_DEPRECATED_FORGAME(5.9, "Will be removed from the public API after 5.9.")
 		void Cleanup();
+		UE_DEPRECATED_FORGAME(5.9, "Will be removed from the public API after 5.9.")
 		void ChunkDone(FQueuedChunk* InChunk);
 		virtual TSharedPtr<FMassCommandBuffer> GetOrCreateDeferredCommandBuffer() override;
 
@@ -556,17 +567,26 @@ namespace UE::Mass
 		 * touching the chunk queue, contention tracker, or ChunksRemaining counter. Replaces
 		 * the QueueChunk callback path entirely when mass.ForceInlineProcessorExecution is set.
 		 */
+		UE_DEPRECATED_FORGAME(5.9, "Will be removed from the public API after 5.9.")
 		void ExecuteChunkInline(FMassChunkProcessingQueueParams&& Params);
 
+		UE_DEPRECATED_FORGAME(5.9, "Will be removed from the public API after 5.9.")
 		FProcessingQueue& OwningQueue;
+		UE_DEPRECATED_FORGAME(5.9, "Will be removed from the public API after 5.9.")
 		const FMassExecutionContext& GlobalExecutionContext;
+		UE_DEPRECATED_FORGAME(5.9, "Will be removed from the public API after 5.9.")
 		bool bInlineExecution = false;
+		UE_DEPRECATED_FORGAME(5.9, "Will be removed from the public API after 5.9.")
 		FQueuedProcessor* RunningProcessor = nullptr;
+		UE_DEPRECATED_FORGAME(5.9, "Will be removed from the public API after 5.9.")
 		std::atomic<int32> ChunksRemaining{ 0 };
+		UE_DEPRECATED_FORGAME(5.9, "Will be removed from the public API after 5.9. Use GetOrCreateDeferredCommandBuffer() instead.")
 		TSharedPtr<FMassCommandBuffer> CommandBuffer;
+		UE_DEPRECATED_FORGAME(5.9, "Will be removed from the public API after 5.9.")
 		int32 GlobalChunkContentionIndex = INDEX_NONE;
 
 #if WITH_MASSENTITY_DEBUG
+		UE_DEPRECATED_FORGAME(5.9, "Will be removed from the public API after 5.9.")
 		FMassExecutionContext* DebugCurrentExecutionContext = nullptr;
 #endif
 	};
@@ -576,27 +596,43 @@ namespace UE::Mass
 	{
 	public:
 
-		FChunkWorker(FProcessingQueue& InQueue, FQueuedChunk* InChunk, bool UseChunkCommandBuffer = false);
+		UE_DEPRECATED_FORGAME(5.9, "Will be removed from the public API after 5.9. FChunkWorker instances are created and driven by FProcessingQueue.")
+		FChunkWorker(FProcessingQueue& InQueue, FQueuedChunk* InChunk, bool bInUseContextCommandBuffer = false);
 		~FChunkWorker();
+		UE_DEPRECATED_FORGAME(5.9, "Will be removed from the public API after 5.9.")
 		void ExecuteChunk(bool bInlineExecution);
+		UE_DEPRECATED_FORGAME(5.9, "Will be removed from the public API after 5.9.")
 		void Cleanup();
+		UE_DEPRECATED_FORGAME(5.9, "Unused and will be removed after 5.9.")
 		void AssignChunk(FQueuedChunk* InChunk)
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			Chunk = InChunk;
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
-		TSharedPtr<FMassCommandBuffer>& GetOrCreateCommandBuffer();
 		virtual TSharedPtr<FMassCommandBuffer> GetOrCreateDeferredCommandBuffer() override
 		{
 			// rebinds the owning thread, unlike the other implementations, so one buffer serves every chunk
 			// this worker runs
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			return GetOrCreateCommandBuffer();
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
+		UE_DEPRECATED_FORGAME(5.9, "Will be removed from the public API after 5.9. Use GetOrCreateDeferredCommandBuffer() instead.")
+		TSharedPtr<FMassCommandBuffer>& GetOrCreateCommandBuffer();
 
+		UE_DEPRECATED_FORGAME(5.9, "Will be removed from the public API after 5.9.")
 		FProcessingQueue& OwningQueue;
+		UE_DEPRECATED_FORGAME(5.9, "Will be removed from the public API after 5.9.")
 		FQueuedChunk* Chunk = nullptr;
+		UE_DEPRECATED_FORGAME(5.9, "Will be removed from the public API after 5.9.")
 		bool bUseContextCommandBuffer = false;
-		/** Each worker owns a command buffer that is reused for all the chunks it processes */
-		/** The buffer is created in the thread this worker uses, and registered with the queue to be merged/flushed */
+
+		/**
+		 * Acquired lazily on the first Defer from this worker's chunk;
+		 * handed back to the queue for merge/flush in Cleanup(), which the destructor invokes.
+		 */
+		UE_DEPRECATED_FORGAME(5.9, "Will be removed from the public API after 5.9. Use GetOrCreateDeferredCommandBuffer() instead.")
 		TSharedPtr<FMassCommandBuffer> CommandBuffer;
 	};
 } // namespace UE::Mass
