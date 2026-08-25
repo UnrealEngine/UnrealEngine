@@ -1232,26 +1232,26 @@ void FVulkanDescriptorSetCache::FCachedPool::CalcPoolSizesRatio(float PoolSizesR
 	}
 }
 
-bool FVulkanPendingGfxState::SetGfxPipeline(FVulkanGraphicsPipelineState* InGfxPipeline, bool bForceReset)
+bool FVulkanPendingGfxState::SetGfxPipeline(FVulkanGraphicsPipelineState* InGraphicsPipelineState, bool bForceReset)
 {
 	bool bChanged = bForceReset;
 
-	if (InGfxPipeline != CurrentPipeline)
+	if (InGraphicsPipelineState != CurrentPipeline)
 	{
-		CurrentPipeline = InGfxPipeline;
-		FVulkanGraphicsPipelineDescriptorState** Found = PipelineStates.Find(InGfxPipeline);
+		CurrentPipeline = InGraphicsPipelineState;
+		FVulkanGraphicsPipelineDescriptorState** Found = PipelineStates.Find(InGraphicsPipelineState);
 		if (Found)
 		{
 			CurrentState = *Found;
-			check(CurrentState->GfxPipeline == InGfxPipeline);
+			check(CurrentState->GraphicsPipelineState == InGraphicsPipelineState);
 		}
 		else
 		{
-			CurrentState = new FVulkanGraphicsPipelineDescriptorState(Device, InGfxPipeline);
+			CurrentState = new FVulkanGraphicsPipelineDescriptorState(Device, InGraphicsPipelineState);
 			PipelineStates.Add(CurrentPipeline, CurrentState);
 		}
 
-		PrimitiveType = InGfxPipeline->PrimitiveType;
+		PrimitiveType = InGraphicsPipelineState->PrimitiveType;
 		bChanged = true;
 	}
 

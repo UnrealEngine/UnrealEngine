@@ -33,20 +33,20 @@ public:
 		CurrentState = nullptr;
 	}
 
-	void SetComputePipeline(FVulkanComputePipelineState* InComputePipeline)
+	void SetComputePipeline(FVulkanComputePipelineState* InComputePipelineState)
 	{
-		if (InComputePipeline != CurrentPipeline)
+		if (InComputePipelineState != CurrentPipeline)
 		{
-			CurrentPipeline = InComputePipeline;
-			FVulkanComputePipelineDescriptorState** Found = PipelineStates.Find(InComputePipeline);
+			CurrentPipeline = InComputePipelineState;
+			FVulkanComputePipelineDescriptorState** Found = PipelineStates.Find(InComputePipelineState);
 			if (Found)
 			{
 				CurrentState = *Found;
-				check(CurrentState->ComputePipeline == InComputePipeline);
+				check(CurrentState->ComputePipelineState == InComputePipelineState);
 			}
 			else
 			{
-				CurrentState = new FVulkanComputePipelineDescriptorState(Device, InComputePipeline);
+				CurrentState = new FVulkanComputePipelineDescriptorState(Device, InComputePipelineState);
 				PipelineStates.Add(CurrentPipeline, CurrentState);
 			}
 
@@ -220,7 +220,7 @@ public:
 
 	void PrepareForDraw(FVulkanCommandListContext& Context);
 
-	bool SetGfxPipeline(FVulkanGraphicsPipelineState* InGfxPipeline, bool bForceReset);
+	bool SetGfxPipeline(FVulkanGraphicsPipelineState* InGraphicsPipelineState, bool bForceReset);
 
 	void UpdateDynamicStates(FVulkanCommandBuffer& CommandBuffer);
 

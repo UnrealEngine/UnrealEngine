@@ -270,11 +270,8 @@ struct FVulkanPackedUniformBufferState
 class FVulkanComputePipelineDescriptorState : public FVulkanCommonPipelineDescriptorState
 {
 public:
-	FVulkanComputePipelineDescriptorState(FVulkanDevice& InDevice, FVulkanComputePipelineState* InComputePipeline);
-	virtual ~FVulkanComputePipelineDescriptorState()
-	{
-		ComputePipeline->Release();
-	}
+	FVulkanComputePipelineDescriptorState(FVulkanDevice& InDevice, FVulkanComputePipelineState* InComputePipelineState);
+	virtual ~FVulkanComputePipelineDescriptorState() = default;
 
 	void Reset()
 	{
@@ -307,7 +304,7 @@ public:
 
 	void BindDescriptorSets(VkCommandBuffer CmdBuffer)
 	{
-		Bind(CmdBuffer, ComputePipeline->GetLayout().GetPipelineLayout(), VK_PIPELINE_BIND_POINT_COMPUTE);
+		Bind(CmdBuffer, ComputePipelineState->GetLayout().GetPipelineLayout(), VK_PIPELINE_BIND_POINT_COMPUTE);
 	}
 
 	TArray<uint32> GetExcludedResources(uint32 SetIndex) const override final;
@@ -315,7 +312,7 @@ public:
 protected:
 	FVulkanPackedUniformBufferState PackedUniformBufferState;
 
-	FVulkanComputePipelineState* ComputePipeline;
+	TRefCountPtr<FVulkanComputePipelineState> ComputePipelineState;
 
 	template<bool bUseDynamicGlobalUBs>
 	bool InternalUpdateDescriptorSets(FVulkanCommandListContext& Context);
@@ -327,11 +324,8 @@ protected:
 class FVulkanGraphicsPipelineDescriptorState : public FVulkanCommonPipelineDescriptorState
 {
 public:
-	FVulkanGraphicsPipelineDescriptorState(FVulkanDevice& InDevice, FVulkanGraphicsPipelineState* InGfxPipeline);
-	virtual ~FVulkanGraphicsPipelineDescriptorState()
-	{
-		GfxPipeline->Release();
-	}
+	FVulkanGraphicsPipelineDescriptorState(FVulkanDevice& InDevice, FVulkanGraphicsPipelineState* InGraphicsPipelineState);
+	virtual ~FVulkanGraphicsPipelineDescriptorState() = default;
 
 	FVulkanPackedUniformBufferState& GetUniformBuffers(uint8 Stage)
 	{
@@ -362,7 +356,7 @@ public:
 
 	inline void BindDescriptorSets(VkCommandBuffer CmdBuffer)
 	{
-		Bind(CmdBuffer, GfxPipeline->GetLayout().GetPipelineLayout(), VK_PIPELINE_BIND_POINT_GRAPHICS);
+		Bind(CmdBuffer, GraphicsPipelineState->GetLayout().GetPipelineLayout(), VK_PIPELINE_BIND_POINT_GRAPHICS);
 	}
 
 	void Reset()
@@ -381,7 +375,7 @@ public:
 protected:
 	TStaticArray<FVulkanPackedUniformBufferState, ShaderStage::NumGraphicsStages> PackedUniformBufferStates;
 
-	FVulkanGraphicsPipelineState* GfxPipeline;
+	TRefCountPtr<FVulkanGraphicsPipelineState> GraphicsPipelineState;
 
 	template<bool bUseDynamicGlobalUBs>
 	bool InternalUpdateDescriptorSets(FVulkanCommandListContext& Context);
