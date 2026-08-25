@@ -1,12 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Iris/ReplicationSystem/NetBlob/PartialNetBlob.h"
+#include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/Serialization/NetBitStreamReader.h"
 #include "Iris/Serialization/NetBitStreamWriter.h"
 #include "Iris/Serialization/NetBitStreamUtil.h"
 #include "Iris/Serialization/NetExportContext.h"
 #include "Iris/Serialization/InternalNetSerializationContext.h"
 #include "Iris/Serialization/NetSerializationContext.h"
+#include "Misc/ScopeExit.h"
 #include "Net/Core/Trace/NetTrace.h"
 
 namespace UE::Net::Private
@@ -141,6 +143,8 @@ void FPartialNetBlob::InternalSerializeBlob(FNetSerializationContext& Context) c
 	UE_NET_TRACE_SCOPE(Payload, *Writer, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
 
 	WritePackedUint16(Writer, PayloadBitCount);
+	// The first part emits a commit id reference to the trace events covering the full split payload, no-op for other parts
+	UE_NET_TRACE_COMMIT_ID_REFERENCE(Context.GetTraceCollector(), TraceCommitId, *Writer, TraceCommitBitCount, ENetTraceVerbosity::Trace);
 	Writer->WriteBitStream(Payload.GetData(), 0U, PayloadBitCount);
 }
 
@@ -174,6 +178,10 @@ bool FPartialNetBlob::SplitNetBlob(FNetSerializationContext& Context, const FNet
 	constexpr uint32 InitialPayloadBitCountAttempt = 128U*1024U*8U;
 	uint32 CurrentPayloadBitCount = FPlatformMath::Min(MaxTotalBitCount, InitialPayloadBitCountAttempt);
 
+	// Trace the payload content into a scratch collector so the first part can reference it once committed.
+	FNetTraceCollector* TraceCollector = UE_NET_TRACE_CREATE_COLLECTOR(ENetTraceVerbosity::Verbose);
+	ON_SCOPE_EXIT { UE_NET_TRACE_DESTROY_COLLECTOR(TraceCollector); };
+
 	// Trial and error. We don't want to allocate a ton of memory to begin with as we're not likely to need much.
 	bool bSuccess = false;
 	do
@@ -184,6 +192,7 @@ bool FPartialNetBlob::SplitNetBlob(FNetSerializationContext& Context, const FNet
 		Writer.InitBytes(Payload.GetData(), static_cast<uint32>(Payload.Num())*4U);
 
 		FNetSerializationContext SubContext = Context.MakeSubContext(&Writer);
+		SubContext.SetTraceCollector(TraceCollector);
 		Private::FNetExportRollbackScope ExportRollBack(SubContext);
 
 		if (SplitParams.bSerializeWithObject)
@@ -213,6 +222,14 @@ bool FPartialNetBlob::SplitNetBlob(FNetSerializationContext& Context, const FNet
 				return false;
 			}
 
+#if UE_NET_TRACE_ENABLED
+			// The retry re-serializes everything, drop events from the failed attempt
+			if (TraceCollector)
+			{
+				TraceCollector->Reset();
+			}
+#endif
+
 			CurrentPayloadBitCount = NewPayloadBitCount;
 			continue;
 		}
@@ -232,6 +249,7 @@ bool FPartialNetBlob::SplitNetBlob(FNetSerializationContext& Context, const FNet
 		PayloadSplitParams.Payload = Payload.GetData();
 		PayloadSplitParams.PayloadBitCount = CurrentPayloadBitCount;
 		PayloadSplitParams.PartBitCount = MaxPartBitCount;
+		PayloadSplitParams.TraceCommitId = UE_NET_TRACE_COMMIT_COLLECTOR(TraceCollector, Context.GetGameInstanceIdForNetTrace());
 		if (Private::FNetExportContext* ExportContext = Context.GetExportContext())
 		{			
 			PayloadSplitParams.ObjectReferencesPendingExport = MakeConstArrayView<>(ExportContext->GetBatchExports().ReferencesPendingExportInCurrentBatch);
@@ -260,6 +278,7 @@ bool FPartialNetBlob::SplitNetBlob(const FNetBlobCreationInfo& CreationInfo, con
 	PayloadSplitParams.Payload = Blob->GetRawData().GetData();
 	PayloadSplitParams.PayloadBitCount = Blob->GetRawDataBitCount();
 	PayloadSplitParams.PartBitCount = SplitParams.MaxPartBitCount & ~31U;
+	PayloadSplitParams.TraceCommitId = SplitParams.TraceCommitId;
 
 	SplitPayload(PayloadSplitParams, OutPartialBlobs);
 	return true;
@@ -294,6 +313,12 @@ void FPartialNetBlob::SplitPayload(const FPartialNetBlob::FPayloadSplitParams& S
 		PartialBlob->PartCount = static_cast<uint16>(PartialBlobCount);
 		PartialBlob->SequenceFlags = (bIsFirstPart ? ESequenceFlags::IsFirstPart : ESequenceFlags::None);
 		PartialBlob->SequenceNumber = SequenceNumber++;
+		if (bIsFirstPart)
+		{
+			// The commit covers the whole payload being split, not just this part
+			PartialBlob->TraceCommitId = SplitParams.TraceCommitId;
+			PartialBlob->TraceCommitBitCount = SplitParams.PayloadBitCount;
+		}
 		if (bIsFirstPart && (EnumHasAnyFlags(SplitParams.OriginalCreationInfo.Flags, ENetBlobFlags::HasExports) || !SplitParams.ObjectReferencesPendingExport.IsEmpty() || !SplitParams.NetTokensPendingExport.IsEmpty()))
 		{
 			PartialBlob->OriginalBlob = SplitParams.OriginalBlob;

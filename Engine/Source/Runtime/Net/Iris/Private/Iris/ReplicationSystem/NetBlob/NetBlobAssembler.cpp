@@ -3,9 +3,13 @@
 #include "Iris/ReplicationSystem/NetBlob/NetBlobHandler.h"
 #include "Iris/ReplicationSystem/NetBlob/RawDataNetBlob.h"
 #include "Iris/ReplicationSystem/NetBlob/SequentialPartialNetBlobHandler.h"
+#include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/Serialization/NetBitStreamReader.h"
+#include "Iris/Serialization/InternalNetSerializationContext.h"
 #include "Iris/Serialization/NetSerializationContext.h"
 #include "Iris/Core/IrisLog.h"
+#include "Misc/ScopeExit.h"
+#include "Net/Core/Trace/NetTrace.h"
 
 namespace UE::Net
 {
@@ -182,11 +186,21 @@ TRefCountPtr<FNetBlob> FNetBlobAssembler::Assemble(FNetSerializationContext& Con
 	}
 	else
 	{
+		const uint32 AssembledBitCount = BitWriter.GetPosBits();
+
 		FNetBitStreamReader BitReader;
-		BitReader.InitBits(Payload.GetData(), BitWriter.GetPosBits());
+		BitReader.InitBits(Payload.GetData(), AssembledBitCount);
 
 		FNetSerializationContext ReadContext = Context.MakeSubContext(&BitReader);
-		ReadContext.SetTraceCollector(nullptr);
+		// Trace the assembled content into a scratch collector, committed and referenced from the packet collector below
+#if UE_NET_TRACE_ENABLED
+		FNetTraceCollector* TraceCollector = UE_NET_TRACE_CREATE_COLLECTOR(ENetTraceVerbosity::Verbose);
+		if (Context.GetTraceCollector())
+		{
+			ReadContext.SetTraceCollector(TraceCollector);
+		}
+		ON_SCOPE_EXIT { UE_NET_TRACE_DESTROY_COLLECTOR(TraceCollector); };
+#endif
 
 		if (RefHandle.IsValid())
 		{
@@ -218,6 +232,15 @@ TRefCountPtr<FNetBlob> FNetBlobAssembler::Assemble(FNetSerializationContext& Con
 			Context.SetError(GNetError_BitStreamError);
 			return nullptr;
 		}
+
+#if UE_NET_TRACE_ENABLED
+		// Commit the assembled-content events and emit a commit id reference at the current packet stream position
+		if (Context.GetTraceCollector())
+		{
+			const FNetTraceCommitId CommitId = FNetTrace::CommitTraceCollector(ReadContext.GetTraceCollector(), Context.GetGameInstanceIdForNetTrace());
+			UE_NET_TRACE_COMMIT_ID_REFERENCE(Context.GetTraceCollector(), CommitId, *Context.GetBitStreamReader(), AssembledBitCount, ENetTraceVerbosity::Verbose);
+		}
+#endif
 	}
 
 	return NetBlob;

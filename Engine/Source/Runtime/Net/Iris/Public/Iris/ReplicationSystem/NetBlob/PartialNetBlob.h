@@ -5,6 +5,7 @@
 #include "Iris/ReplicationSystem/NetBlob/RawDataNetBlob.h"
 #include "Iris/Core/NetObjectReference.h"
 #include "Net/Core/Trace/NetDebugName.h"
+#include "Net/Core/Trace/NetTrace.h"
 
 namespace UE::Net
 {
@@ -19,6 +20,8 @@ public:
 		FNetObjectReference NetObjectReference;
 		FNetDebugName DebugName;
 		bool bSerializeWithObject;
+		// Caller-provided commit id for pre-committed trace events covering the payload
+		FNetTraceCommitId TraceCommitId;
 	};
 
 	// Split a NetBlob into multiple PartialNetBlobs. The blob will be split even if the original one didn't need it.
@@ -51,6 +54,10 @@ public:
 
 	void SetDebugName(const FNetDebugName& InDebugName) { DebugName = InDebugName; }
 
+	// Only valid on the first part on the sending side.
+	FNetTraceCommitId GetTraceCommitId() const { return TraceCommitId; }
+	uint32 GetTraceCommitBitCount() const { return TraceCommitBitCount; }
+
 private:
 
 	virtual TArrayView<const FNetObjectReference> GetNetObjectReferenceExports() const override final;
@@ -80,6 +87,8 @@ private:
 		const uint32* Payload;
 		uint32 PayloadBitCount;
 		uint32 PartBitCount;
+		// The committed trace events covering PayloadBitCount
+		FNetTraceCommitId TraceCommitId;
 	};
 	static void SplitPayload(const FPayloadSplitParams& SplitParams, TArray<TRefCountPtr<FNetBlob>>& OutPartialBlobs);
 
@@ -98,6 +107,10 @@ private:
 	TArray<FNetToken, TInlineAllocator<4>> NetTokenExportsArray;
 
 	FNetDebugName DebugName;
+
+	// Reference to committed trace events covering the full split payload, only set on the first part.
+	FNetTraceCommitId TraceCommitId;
+	uint32 TraceCommitBitCount = 0;
 };
 
 }

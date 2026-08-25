@@ -101,7 +101,7 @@ bool UPartialNetObjectAttachmentHandler::PreSerializeAndSplitNetBlob(uint32 Conn
 	}
 }
 
-bool UPartialNetObjectAttachmentHandler::SplitRawDataNetBlob(const TRefCountPtr<UE::Net::FRawDataNetBlob>& Blob, TArray<TRefCountPtr<FNetBlob>>& OutPartialBlobs, const UE::Net::FNetDebugName* InDebugName) const
+bool UPartialNetObjectAttachmentHandler::SplitRawDataNetBlob(const TRefCountPtr<UE::Net::FRawDataNetBlob>& Blob, TArray<TRefCountPtr<FNetBlob>>& OutPartialBlobs, const UE::Net::FNetDebugName* InDebugName, FNetTraceCommitId TraceCommitId) const
 {
 	using namespace UE::Net;
 
@@ -118,6 +118,7 @@ bool UPartialNetObjectAttachmentHandler::SplitRawDataNetBlob(const TRefCountPtr<
 		SplitParams.MaxPartBitCount = ThisConfig->GetMaxPartBitCount();
 		SplitParams.MaxPartCount = ThisConfig->GetMaxPartCount();
 		SplitParams.bSerializeWithObject = false;
+		SplitParams.TraceCommitId = TraceCommitId;
 		if (InDebugName != nullptr)
 		{
 			SplitParams.DebugName = *InDebugName;

@@ -351,9 +351,6 @@ private:
 	IConsoleVariable const* DelayAttachmentsWithUnresolvedReferences;
 	uint32 NumHandlesPendingResolveLastUpdate = 0U;
 
-
-	uint32 DebugTraceOffset = 0U;
-
 	// Features that can aid in tracking down bitstream errors etc.
 	EReplicationDataStreamDebugFeatures StreamDebugFeatures = EReplicationDataStreamDebugFeatures::None;
 

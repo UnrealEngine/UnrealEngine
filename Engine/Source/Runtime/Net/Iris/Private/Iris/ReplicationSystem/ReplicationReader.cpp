@@ -2729,13 +2729,11 @@ void FReplicationReader::ProcessHugeObjectAttachment(FNetSerializationContext& C
 #if UE_NET_TRACE_ENABLED
 		UE_NET_TRACE_EXIT_NAMED_SCOPE(HugeObjectTraceScope);
 
-		// Append huge object state at end of stream.
+		// Commit huge object content events and emit a commit id reference at the current packet stream position
 		if (FNetTraceCollector* TraceCollector = Context.GetTraceCollector())
 		{
-			FNetBitStreamReader& Reader = *Context.GetBitStreamReader();
-			// Inject after all other trace events
-			FNetTrace::FoldTraceCollector(TraceCollector, HugeObjectTraceCollector, GetBitStreamPositionForNetTrace(Reader) + DebugTraceOffset);
-			DebugTraceOffset += NetObjectBlob.GetRawDataBitCount();
+			const FNetTraceCommitId CommitId = FNetTrace::CommitTraceCollector(HugeObjectTraceCollector, Parameters.ReplicationSystem->GetId());
+			UE_NET_TRACE_COMMIT_ID_REFERENCE(TraceCollector, CommitId, *Context.GetBitStreamReader(), NetObjectBlob.GetRawDataBitCount(), ENetTraceVerbosity::Trace);
 		}
 #endif
 	};
@@ -3352,9 +3350,8 @@ void FReplicationReader::Read(FNetSerializationContext& Context)
 		return;
 	}
 
-	// Reset 
+	// Reset
 	ObjectsReadFromHugeObjects.Reset();
-	DebugTraceOffset = 0U;
 
 	// Stats
 	UE_NET_TRACE_PACKET_STATSCOUNTER(Parameters.ReplicationSystem->GetId(), Parameters.ConnectionId, ReplicationReader.ReadObjectBatchCount, ReceivedObjectBatchCountToRead, ENetTraceVerbosity::Trace);

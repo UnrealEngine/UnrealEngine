@@ -123,9 +123,6 @@ public:
 
 	// Current number of received payload bytes ready to dispatch
 	uint64 CurrentUndispatchedPayloadBytes = 0U;
-
-	// Offset used when folding multiple exports payload processed after reading the same pacekt
-	uint32 MultiExportsPayLoadOffset = 0U;
 };
 
 } // End of namespace(s)

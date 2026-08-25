@@ -64,7 +64,7 @@ void FChunkedDataReader::FDataChunk::Deserialize(UE::Net::FNetSerializationConte
 	// So the actual payload size of the first part depends on if there are multiple parts or not.
 	const uint32 PartPayloadByteCount = (bIsFirstChunk && (PartCount > 1U)) ? FChunkedDataStreamParameters::ChunkSize : PartByteCount;
 	PartPayload.SetNum(PartPayloadByteCount);
-	ReadBytes(Reader, PartPayload.GetData(), PartPayloadByteCount);			
+	ReadBytes(Reader, PartPayload.GetData(), PartPayloadByteCount);
 }
 
 FChunkedDataReader::FChunkedDataReader(const UDataStream::FInitParameters& InParams)
@@ -116,20 +116,16 @@ bool FChunkedDataReader::ProcessExportPayload(FNetSerializationContext& Context,
 
 	UE_NET_TRACE_NAMED_SCOPE(ExportsTraceScope, ExportsPayload, ExportsReader, ExportsTraceCollector, ENetTraceVerbosity::Trace);
 
-ON_SCOPE_EXIT
+	ON_SCOPE_EXIT
 	{
 #if UE_NET_TRACE_ENABLED
 		UE_NET_TRACE_EXIT_NAMED_SCOPE(ExportsTraceScope);
 
-		// Append huge object state at end of stream.
-		if (FNetTraceCollector* TraceCollector = Context.GetTraceCollector())
+		// Commit exports content events and emit a commit id reference at the current packet stream position
+		if (Context.GetTraceCollector() && Context.GetBitStreamReader())
 		{
-			FNetBitStreamReader& Reader = *Context.GetBitStreamReader();
-			// Inject after all other trace events
-			const uint32 LevelOffset = 3U;
-			FNetTrace::FoldTraceCollector(TraceCollector, ExportsTraceCollector, GetBitStreamPositionForNetTrace(Reader) + MultiExportsPayLoadOffset, LevelOffset);
-
-			MultiExportsPayLoadOffset += ExportsReader.GetPosBits();;
+			const FNetTraceCommitId CommitId = FNetTrace::CommitTraceCollector(ExportsTraceCollector, InitParams.ReplicationSystemId);
+			UE_NET_TRACE_COMMIT_ID_REFERENCE(Context.GetTraceCollector(), CommitId, *Context.GetBitStreamReader(), ExportsReader.GetPosBits(), ENetTraceVerbosity::Trace);
 		}
 #endif
 	};
@@ -171,8 +167,6 @@ ON_SCOPE_EXIT
 
 void FChunkedDataReader::AssemblePayloadsPendingAssembly(UE::Net::FNetSerializationContext& Context)
 {
-	// Reset ExportsPayLoadOffset
-	MultiExportsPayLoadOffset = 0U;
 	while (!DataChunksPendingAssembly.IsEmpty())
 	{
 		const FDataChunk& CurrentChunk = DataChunksPendingAssembly.First();

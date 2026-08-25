@@ -10,6 +10,7 @@
 #include "Iris/Serialization/IrisPackageMapExportUtil.h"
 #include "Iris/Serialization/NetExportContext.h"
 #include "Net/Core/NetToken/NetTokenExportContext.h"
+#include "Net/Core/Trace/NetTrace.h"
 
 namespace UE::Net::Private
 {
@@ -29,14 +30,9 @@ public:
 		TArray<uint8, TAlignedHeapAllocator<>> ExportsPayload;
 		FNetExportContext::FBatchExports BatchExports;
 
-		~FReferencesForExport()
-		{
-			if (TraceCollector)
-			{
-				UE_NET_TRACE_DESTROY_COLLECTOR(TraceCollector);
-			}
-		}
-		FNetTraceCollector* TraceCollector = nullptr;
+		// Reference to committed trace events for the exports payload
+		FNetTraceCommitId TraceCommitId;
+		uint32 TraceCommitBitCount = 0;
 	};
 	
 	// Enqueued payload to send

@@ -109,5 +109,14 @@ const UE::Net::FNetTokenStoreState* FNetSerializationContext::GetRemoteNetTokenS
 	return InternalContext ? InternalContext->ResolveContext.RemoteNetTokenStoreState : nullptr;
 }
 
+uint32 FNetSerializationContext::GetGameInstanceIdForNetTrace() const
+{
+	if (InternalContext == nullptr)
+	{
+		return 0U;
+	}
+
+	return InternalContext->ReplicationSystem ? InternalContext->ReplicationSystem->GetId() : 0U;
+}
 
 }

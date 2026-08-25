@@ -47,13 +47,11 @@ void FChunkedDataWriter::FDataChunk::Serialize(UE::Net::FNetSerializationContext
 	// Write actual payload
 	UE_NET_TRACE_SCOPE(Payload, *Writer, Context.GetTraceCollector(), ENetTraceVerbosity::Verbose);
 #if UE_NET_TRACE_ENABLED
-		if (bIsFirstChunk && bIsExportChunk)
-		{
-			if (FNetTraceCollector* Collector = SrcEntry->References->TraceCollector)
-			{
-				FNetTrace::FoldTraceCollector(Context.GetTraceCollector(), Collector, GetBitStreamPositionForNetTrace(*Writer));
-			}
-		}
+	if (bIsFirstChunk && bIsExportChunk)
+	{
+		// The commit id is intentionally kept, resends of the first chunk reference the same commit again
+		UE_NET_TRACE_COMMIT_ID_REFERENCE(Context.GetTraceCollector(), SrcEntry->References->TraceCommitId, *Writer, SrcEntry->References->TraceCommitBitCount, ENetTraceVerbosity::Verbose);
+	}
 #endif // UE_NET_TRACE_ENABLED
 
 	const uint8* PayloadData = bIsExportChunk ? SrcEntry->References->ExportsPayload.GetData() : SrcEntry->Payload->GetData();
@@ -143,44 +141,51 @@ FChunkedDataWriter::FReferencesForExport* FChunkedDataWriter::CreateExportPayloa
 			FNetExports::FExportScope ExportScope = InitParams.NetExports->MakeExportScope(Context, Result->BatchExports);
 
 #if UE_NET_TRACE_ENABLED
-			FNetTraceCollector* LocalTraceCollector = UE_NET_TRACE_CREATE_COLLECTOR(ENetTraceVerbosity::Trace);
-			Context.SetTraceCollector(LocalTraceCollector);
+			FNetTraceCollector LocalTraceCollectorOnStack;
+			Context.SetTraceCollector(FNetTrace::GetCollectorAtVerbosity(&LocalTraceCollectorOnStack, ENetTraceVerbosity::Verbose));
 #endif
 
 			const uint32 ExportHeaderPos = ExportsWriter.GetPosBits();
 
-			UE_NET_TRACE_SCOPE(ExportPayload, ExportsWriter, Context.GetTraceCollector(), ENetTraceVerbosity::Verbose);
-
-			// Header
-			ExportsWriter.WriteBits(0, FChunkedDataStreamParameters::NumBitsForExportOffset);
-
-			// Append potential exports
-			ObjectReferenceCache->AddPendingExports(Context, MakeArrayView(QuantizedExports.ObjectReferenceStorage.GetData(), QuantizedExports.ObjectReferenceStorage.Num()));
-
-			// Serialize the reference data
-			FIrisPackageMapExportsUtil::Serialize(Context, QuantizedExports);
-
-			const uint32 WrittenBitsInBatch = (ExportsWriter.GetPosBits() - ExportHeaderPos) - FChunkedDataStreamParameters::NumBitsForExportOffset;
-
-			// Serialize exports if there are any
-			const FObjectReferenceCache::EWriteExportsResult WriteExportResult = ObjectReferenceCache->WritePendingExports(Context, 0);
-			if (WriteExportResult == FObjectReferenceCache::EWriteExportsResult::BitStreamOverflow)
+			// Scoped so the ExportPayload trace scope is closed before the collector is committed
 			{
-				return nullptr;
+				UE_NET_TRACE_SCOPE(ExportPayload, ExportsWriter, Context.GetTraceCollector(), ENetTraceVerbosity::Verbose);
+
+				// Header
+				ExportsWriter.WriteBits(0, FChunkedDataStreamParameters::NumBitsForExportOffset);
+
+				// Append potential exports
+				ObjectReferenceCache->AddPendingExports(Context, MakeArrayView(QuantizedExports.ObjectReferenceStorage.GetData(), QuantizedExports.ObjectReferenceStorage.Num()));
+
+				// Serialize the reference data
+				FIrisPackageMapExportsUtil::Serialize(Context, QuantizedExports);
+
+				const uint32 WrittenBitsInBatch = (ExportsWriter.GetPosBits() - ExportHeaderPos) - FChunkedDataStreamParameters::NumBitsForExportOffset;
+
+				// Serialize exports if there are any
+				const FObjectReferenceCache::EWriteExportsResult WriteExportResult = ObjectReferenceCache->WritePendingExports(Context, 0);
+				if (WriteExportResult == FObjectReferenceCache::EWriteExportsResult::BitStreamOverflow)
+				{
+					return nullptr;
+				}
+				else if (WriteExportResult == FObjectReferenceCache::EWriteExportsResult::WroteExports)
+				{
+					// Go back and update header that we have exports to read.
+					FNetBitStreamWriteScope SizeScope(ExportsWriter, ExportHeaderPos);
+					ExportsWriter.WriteBits(WrittenBitsInBatch, FChunkedDataStreamParameters::NumBitsForExportOffset);
+				}
+				ExportsWriter.CommitWrites();
 			}
-			else if (WriteExportResult == FObjectReferenceCache::EWriteExportsResult::WroteExports)
-			{
-				// Go back and update header that we have exports to read.
-				FNetBitStreamWriteScope SizeScope(ExportsWriter, ExportHeaderPos);
-				ExportsWriter.WriteBits(WrittenBitsInBatch, FChunkedDataStreamParameters::NumBitsForExportOffset);
-			}
-			ExportsWriter.CommitWrites();
 
 			ExportsPayloadBytes = ExportsWriter.GetPosBytes();
 
 #if UE_NET_TRACE_ENABLED
-			Result->TraceCollector = LocalTraceCollector;
-			LocalTraceCollector = nullptr;
+			// Commit collected trace events, referenced when the first export chunk is serialized
+			if (Context.GetTraceCollector())
+			{
+				Result->TraceCommitId = FNetTrace::CommitTraceCollector(Context.GetTraceCollector(), InitParams.ReplicationSystemId);
+				Result->TraceCommitBitCount = ExportsWriter.GetPosBits();
+			}
 #endif
 		}
 

@@ -3413,10 +3413,13 @@ FReplicationWriter::EWriteStatus FReplicationWriter::PrepareAndSendHugeObjectPay
 
 	check(StorageWordsWritten <= (uint32)HugeObjectPayload.Num());
 
+	// Commit collected trace events for the payload, the first partial blob carries the reference
+	const FNetTraceCommitId TraceCommitId = UE_NET_TRACE_COMMIT_COLLECTOR(InHugeObjectSendQueue.TraceCollector, Parameters.ReplicationSystem->GetId());
+
 	TArrayView<HugeObjectStorageType> PayloadView(HugeObjectPayload.GetData(), StorageWordsWritten);
 	TRefCountPtr<FNetObjectBlob> NetObjectBlob = NetObjectBlobHandler->CreateNetObjectBlob(PayloadView, PayLoadBitCount);
 	TArray<TRefCountPtr<FNetBlob>> PartialNetBlobs;
-	const bool bSplitSuccess = PartialNetObjectAttachmentHandler->SplitRawDataNetBlob(TRefCountPtr<FRawDataNetBlob>(NetObjectBlob.GetReference()), PartialNetBlobs, InHugeObjectSendQueue.DebugName);
+	const bool bSplitSuccess = PartialNetObjectAttachmentHandler->SplitRawDataNetBlob(TRefCountPtr<FRawDataNetBlob>(NetObjectBlob.GetReference()), PartialNetBlobs, InHugeObjectSendQueue.DebugName, TraceCommitId);
 	if (!bSplitSuccess)
 	{
 		UE_LOGF(LogIris, Error, "Unable to split huge object %ls payload. Connection %u will be disconnected.", *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), Context.GetLocalConnectionId());
@@ -4503,22 +4506,6 @@ UDataStream::EWriteResult FReplicationWriter::Write(FNetSerializationContext& Co
 
 #if UE_NET_VALIDATE_REPLICATION_RECORD
 		check(s_ValidateReplicationRecord(&ReplicationRecord, NetRefHandleManager->GetMaxActiveObjectCount() + 1U, false));
-#endif
-
-#if UE_NET_TRACE_ENABLED
-		if (FNetTraceCollector* Collector = HugeObjectSendQueue.TraceCollector)
-		{
-			FNetTrace::FoldTraceCollector(Context.GetTraceCollector(), Collector, GetBitStreamPositionForNetTrace(Writer));
-			Collector->Reset();
-		}
-		if (WriteContext.WriteMode == EDataStreamWriteMode::DebugData)
-		{
-			if (FNetTraceCollector* Collector = DebugObjectSendQueue.TraceCollector)
-			{
-				FNetTrace::FoldTraceCollector(Context.GetTraceCollector(), Collector, GetBitStreamPositionForNetTrace(Writer));
-				Collector->Reset();
-			}
-		}
 #endif
 
 		++WriteContext.NumWrittenPacketsInThisBatch;

@@ -119,6 +119,8 @@ public:
 	void SetPacketId(int32 InPacketId) { PacketId = InPacketId; }
 	int32 GetPacketId() const { return PacketId; }
 
+	uint32 GetGameInstanceIdForNetTrace() const;
+
 private:
 	IRISCORE_API bool IsBitStreamOverflown() const;
 	IRISCORE_API void SetBitStreamOverflow();
