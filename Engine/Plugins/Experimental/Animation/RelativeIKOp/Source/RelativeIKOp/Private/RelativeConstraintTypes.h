@@ -256,7 +256,10 @@ struct FNodeTargetDeltaData
 	
 	// Previous frame source rotation for pair velocity computations
 	FQuat PrevSourceRotation = FQuat::Identity;
-	
+
+	// Previous frame target location for delta/velocity plant matching
+	FVector PrevTargetLocation = FVector::ZeroVector;
+
 	// Integrated delta over position (for maintaining global deltas and damping)
 	FVector AccumDeltaPos = FVector::ZeroVector;
 	

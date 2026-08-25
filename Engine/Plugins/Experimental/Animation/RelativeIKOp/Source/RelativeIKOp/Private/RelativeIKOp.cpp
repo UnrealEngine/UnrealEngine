@@ -302,7 +302,14 @@ void FIKRetargetRelativeIKOp::Run(
 		// Apply pushout (stores in pose overlay)
 		IntersectPushOut(GraphData, TargetPoseOverlay, InProcessor);
 	}
-	
+
+	if (!FMath::IsNearlyZero(Settings.FootPlantingBlend))
+	{
+		// Rescale floor-tangential net delta magnitude toward source's (reduces "swimming" while floor-planted).
+		// Internally skips mutating the pose overlay when Settings.bDryRun (delta bookkeeping still updates).
+		ApplyFootPlanting(TargetPoseOverlay, GraphData, Velocity, FloorOrient);
+	}
+
 	// Update ik goals from pose overlay data (pure copy)
 	if (!Settings.bDryRun || !Settings.bDebugDraw)
 	{
@@ -1002,6 +1009,10 @@ void FIKRetargetRelativeIKOp::SetupNodeDeltaData(const FRelativeBodyGraphData& G
 			const FTransform SourceTfm = (SourcePose.IsValidIndex(SourceIdx)) ? SourcePose[SourceIdx] : FTransform::Identity;
 			NodeDeltaData[NodeIdx].PrevSourceLocation = SourceTfm.GetLocation();
 			NodeDeltaData[NodeIdx].PrevSourceRotation = SourceTfm.GetRotation();
+
+			int32 TargetSkelIdx = NodeFrameData[NodeIdx].TargetSkelIndex;
+			NodeDeltaData[NodeIdx].PrevTargetLocation = (TargetPoseOverlay.GetBasePose().IsValidIndex(TargetSkelIdx)) ? TargetPoseOverlay[TargetSkelIdx].GetLocation() : FVector::ZeroVector;
+
 			NodeDeltaData[NodeIdx].AccumDeltaPos = FVector::ZeroVector;
 			NodeDeltaData[NodeIdx].AccumDeltaScale = 0.0;
 		}
@@ -1386,6 +1397,86 @@ void FIKRetargetRelativeIKOp::IntersectPushOut(const FRelativeBodyGraphData& Gra
 				FTransform& OutPose = OutPoseOverlay.OverlayTransform(TargetSkelIdx);
 				OutPose.SetLocation(OutPose.GetLocation() + IntersectDelta);
 			}
+		}
+	}
+}
+
+void FIKRetargetRelativeIKOp::ApplyFootPlanting(FPoseOverlay& OutPoseOverlay, const FRelativeBodyGraphData& GraphData, const TArray<FVector>& SourceVelocity, const FQuat& FloorOrient)
+{
+	const FVector FloorNormal = FloorOrient.RotateVector(FVector::UpVector);
+	const int32 NumTargets = NodeTargetContainer.NumTargets();
+
+	const FName FloorBoneName = FName("Floor");
+	for (int32 TargetIdx = 0; TargetIdx < NumTargets; ++TargetIdx)
+	{
+		const int32 TargetNodeIdx = NodeTargetContainer.GetNodeIndex(TargetIdx);
+		const int32 TargetSkelIdx = NodeFrameData[TargetNodeIdx].TargetSkelIndex;
+		if (!OutPoseOverlay.GetBasePose().IsValidIndex(TargetSkelIdx))
+		{
+			continue;
+		}
+
+		FTransform& UpdateTfm = OutPoseOverlay.OverlayTransform(TargetSkelIdx);
+		const FVector CurrentLoc = UpdateTfm.GetLocation();
+		
+		double FloorWeight = 0.0;
+		double MaxOtherWeight = 0.0;
+		TConstArrayView<int32> EffectIndices = NodeTargetContainer.GetEffectIndices(TargetIdx);
+		for (int32 EdgeNodeIdx : EffectIndices)
+		{
+			const int32 EdgeNodeBIdx = 2*(EdgeNodeIdx / 2) + 1;
+			const int32 NodeBIdx = GraphData.EdgeNodes[EdgeNodeBIdx].NodeIndex;
+			const double EdgeWeight = FrameBoneConstraints[EdgeNodeBIdx].Weight;
+			const bool bFloorEdge = (GraphData.Nodes[NodeBIdx].BoneName == FloorBoneName);
+			if (bFloorEdge)
+			{
+				FloorWeight = FMath::Max(FloorWeight, EdgeWeight);
+			}
+			else
+			{
+				MaxOtherWeight = FMath::Max(MaxOtherWeight, EdgeWeight);
+			}
+		}
+		
+		if (FMath::IsNearlyZero(FloorWeight))
+		{
+			NodeDeltaData[TargetNodeIdx].PrevTargetLocation = CurrentLoc;
+			continue;
+		}
+
+		const FVector PrevLoc = NodeDeltaData[TargetNodeIdx].PrevTargetLocation;
+		const FVector FrameDelta = CurrentLoc - PrevLoc;
+
+		const FVector NormalDelta = FrameDelta.ProjectOnToNormal(FloorNormal);
+		const FVector InPlaneDelta = FrameDelta - NormalDelta;
+		const double DeltaLen = InPlaneDelta.Size();
+
+		// Direction is undefined at (near) zero magnitude - nothing to rescale
+		if (FMath::IsNearlyZero(DeltaLen))
+		{
+			NodeDeltaData[TargetNodeIdx].PrevTargetLocation = CurrentLoc;
+			continue;
+		}
+
+		const FVector SourceDelta = SourceVelocity.IsValidIndex(TargetNodeIdx) ? SourceVelocity[TargetNodeIdx] : FVector::ZeroVector;
+		const FVector SourceNormDelta = SourceDelta.ProjectOnToNormal(FloorNormal);
+		const FVector SourcePlaneDelta = SourceDelta - SourceNormDelta;
+		const double SourceDeltaLen = SourcePlaneDelta.Size();
+
+		const double RelativeWeight = FloorWeight / FMath::Max(FloorWeight, MaxOtherWeight);
+		const double PlaneAlpha = FMath::Clamp(FloorWeight * RelativeWeight * Settings.FootPlantingBlend, 0.0, Settings.FootPlantingMaxWeightAlpha);
+
+		const double DesiredTangentLen = FMath::Lerp(DeltaLen, SourceDeltaLen, PlaneAlpha);
+		const double LimitFrameDelta = FMath::Clamp(DesiredTangentLen - DeltaLen, -Settings.FootPlantingMaxCorrection, Settings.FootPlantingMaxCorrection);
+		const double RescaleFactor = (DeltaLen + LimitFrameDelta) / DeltaLen;
+
+		// Note this doesn't seem to work all that well, but at least tries to target same planar delta length as source
+		const FVector UpdateLoc = PrevLoc + NormalDelta + InPlaneDelta * RescaleFactor;
+		
+		NodeDeltaData[TargetNodeIdx].PrevTargetLocation = UpdateLoc;
+		if (!Settings.bDryRun)
+		{
+			UpdateTfm.SetLocation(UpdateLoc);
 		}
 	}
 }

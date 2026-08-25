@@ -277,6 +277,18 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	// Blend from relative ik pin bone to source location
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features", meta=(ClampMin = "0", ClampMax = "1"))
 	double BlendPinsToSource = 0.0;
+
+	// Blend factor for foot planting correction (0 = off, 1 = full correction) - for verifying the feature in debug
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features", meta=(ClampMin = "0", ClampMax = "1"))
+	double FootPlantingBlend = 1.0;
+
+	// Max alpha toward matching source tangential velocity, even at floor weight = 1 (keeps a hard-lock-free wiggle margin)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features", meta=(ClampMin = "0", ClampMax = "1"))
+	double FootPlantingMaxWeightAlpha = 0.9;
+
+	// Max per-frame correction magnitude applied to the floor-tangential delta
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features", meta=(ClampMin = "0"))
+	double FootPlantingMaxCorrection = 20.0;
 };
 
 // TODO: Eval this approach for whether it's worth the boilerplate
@@ -387,6 +399,10 @@ private:
 
 	// Apply single/multibody pushout (pose overlay in/out)
 	void IntersectPushOut(const FRelativeBodyGraphData& GraphData, FPoseOverlay& OutPoseOverlay, FIKRetargetProcessor& Processor);
+
+	// WIP first attempt at (post-solve) foot/node planting
+	// TODO: Experiment w/ constraint-based (velocity?) approaches as that's more likely to be what we want long-term
+	void ApplyFootPlanting(FPoseOverlay& OutPoseOverlay, const FRelativeBodyGraphData& GraphData, const TArray<FVector>& SourceVelocity, const FQuat& FloorOrient);
 
 	// Compute blended goal or attach bone locations for all solve targets
 	void LoadTargetLocations(TArray<FVector>& OutTargetLocs, const TArray<FIKRigGoal>& IKGoals);
