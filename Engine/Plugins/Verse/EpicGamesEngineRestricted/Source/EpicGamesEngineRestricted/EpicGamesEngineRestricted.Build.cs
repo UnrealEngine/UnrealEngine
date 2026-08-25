@@ -6,7 +6,7 @@ public class EpicGamesEngineRestricted : ModuleRules
 {	public EpicGamesEngineRestricted(ReadOnlyTargetRules Target) : base(Target)
 	{
 		ShortName = "EGERes";
-		SetupVerse("/Verse.org/Temporary", VerseScope.InternalAPI);
+		SetupVerse("/Verse.org/Temporary", VerseScope.InternalAPI, VerseVNI.Disabled);
 
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 	
