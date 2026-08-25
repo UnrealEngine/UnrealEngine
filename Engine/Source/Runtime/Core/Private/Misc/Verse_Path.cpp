@@ -864,13 +864,17 @@ public:
 		FSetElementId Id = Map.FindIdByHash(Hash, String);
 		if (!Id.IsValidId())
 		{
-			Map.EmplaceByHash(Hash, String, 0);
+			FStringDataRecord& Record = AllocateRecord();
+			Record.StringStorage = String;
+			Record.RefCount = 0;
+
+			Map.EmplaceByHash(Hash, Record.StringStorage, &Record);
 			Id = Map.FindIdByHash(Hash, String);
 			check(Id.IsValidId());
 		}
-		auto& [OwnedString, RefCount] = Map.Get(Id);
-		IncrChecked(RefCount);
-		return OwnedString;
+		FStringDataRecord* Record = Map.Get(Id).Value;
+		IncrChecked(Record->RefCount);
+		return Record->StringStorage;
 	}
 
 	void Release(FUtf8StringView String)
@@ -878,15 +882,37 @@ public:
 		const auto Hash = FKeyFuncs::GetKeyHash(String);
 		if (FSetElementId Id = Map.FindIdByHash(Hash, String); Id.IsValidId())
 		{
-			if (auto& [K, RefCount] = Map.Get(Id); --RefCount == 0)
+			if (FStringDataRecord* Record = Map.Get(Id).Value; --Record->RefCount == 0)
 			{
 				Map.Remove(Id);
+				Record->StringStorage.Empty();
+				FreeList.Push(Record);
 			}
 		}
 	}
 
 private:
-	struct FKeyFuncs : TDefaultMapKeyFuncs<FUtf8String, uint32, false>
+	struct FStringDataRecord
+	{
+		FUtf8String StringStorage;
+		uint32 RefCount = 0;
+	};
+
+	FStringDataRecord& AllocateRecord()
+	{
+		if (FreeList.IsEmpty())
+		{
+			return StringData.Emplace_GetRef();
+		}
+		else
+		{
+			FStringDataRecord* Record = FreeList.Last();
+			FreeList.Pop();
+			return *Record;
+		}
+	}
+
+	struct FKeyFuncs : TDefaultMapKeyFuncs<FUtf8StringView, FStringDataRecord*, false>
 	{
 		[[nodiscard]] static bool Matches(FUtf8StringView A, FUtf8StringView B)
 		{
@@ -898,7 +924,10 @@ private:
 			return UE::HashStringFNV1a32(Key);
 		}
 	};
-	TMap<FUtf8String, uint32, FDefaultSetAllocator, FKeyFuncs> Map;
+	TMap<FUtf8StringView, FStringDataRecord*, FDefaultSetAllocator, FKeyFuncs> Map;
+
+	TPagedArray<FStringDataRecord> StringData;
+	TPagedArray<FStringDataRecord*> FreeList;
 };
 } // anonymous namespace
 
