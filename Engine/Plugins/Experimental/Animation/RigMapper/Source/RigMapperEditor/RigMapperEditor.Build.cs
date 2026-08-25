@@ -13,7 +13,12 @@ public class RigMapperEditor : ModuleRules
 				"UnrealEd",
 				"GraphEditor",
 				"Engine",
-				"RigMapper"
+				"RigMapper",
+				// PUBLIC, not private: Public/CrossRig/RigMapperPreviewScene.h includes AdvancedPreviewScene.h and
+				// derives FRigMapperPreviewScene from FAdvancedPreviewScene. A private dependency's include paths
+				// are not re-exported, so leaving this private breaks any module that depends on RigMapperEditor
+				// the moment it pulls in that header - the same trap RigVMDeveloper sets with UnrealEd.
+				"AdvancedPreviewScene"
 			});
 
 		PrivateDependencyModuleNames.AddRange(
@@ -37,7 +42,11 @@ public class RigMapperEditor : ModuleRules
 				"ContentBrowser",
 				"MessageLog",
 				"InputCore",
-				"Sequencer"
+				"Sequencer",
+				"AssetRegistry",
+				"PropertyEditor",
+				"WorkspaceMenuStructure",
+				"EditorViewport"
 			});
 	}
 }

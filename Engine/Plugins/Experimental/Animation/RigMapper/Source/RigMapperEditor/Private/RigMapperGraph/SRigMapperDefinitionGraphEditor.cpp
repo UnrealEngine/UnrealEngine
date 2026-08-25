@@ -143,6 +143,19 @@ void SRigMapperDefinitionGraphEditor::RefreshGraphNode(URigMapperDefinitionEdito
 	}
 }
 
+TSet<UObject*> SRigMapperDefinitionGraphEditor::GetSelectedNodes() const
+{
+	if (!GraphEditor.IsValid())
+	{
+		return TSet<UObject*>();
+	}
+
+	// FGraphPanelSelectionSet is already a TSet<UObject*>; returned by value because the caller usually
+	// filters it, and because handing out a reference into the graph editor's live selection invites use
+	// after the panel rebuilds it.
+	return GraphEditor->GetSelectedNodes();
+}
+
 void SRigMapperDefinitionGraphEditor::CaptureKeyboard()
 {
 #if WITH_EDITOR

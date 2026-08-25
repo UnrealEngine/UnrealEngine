@@ -1,0 +1,78 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Widgets/SCompoundWidget.h"
+
+class FRigMapperPreviewScene;
+class FRigMapperPreviewViewModel;
+class SRigMapperPreviewViewport;
+struct FAssetData;
+
+/**
+ * SRigMapperPreviewPanel
+ *
+ * Contents of the definition editor's Preview tab: rig/animation pickers and transport controls above a
+ * viewport, with a status line below.
+ *
+ * Owns no state beyond widget handles - every control reads and writes FRigMapperPreviewViewModel, so
+ * the panel can be closed and reopened without losing the preview setup.
+ *
+ * Co-owns the view model with the toolkit: an SDockTab can keep this panel alive past the toolkit's
+ * OnClose, so the toolkit cannot rely on its own Reset() to destroy the view model.
+ */
+class SRigMapperPreviewPanel : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SRigMapperPreviewPanel)
+	{
+	}
+	SLATE_END_ARGS()
+
+	void Construct(
+		const FArguments& InArgs,
+		const TSharedRef<FRigMapperPreviewViewModel>& InViewModel,
+		const TSharedRef<FRigMapperPreviewScene>& InPreviewScene);
+
+private:
+	TSharedRef<SWidget> BuildAssetPickerRow();
+	TSharedRef<SWidget> BuildTransportRow();
+	TSharedRef<SWidget> BuildIsolateRow();
+
+	FString GetSourceMeshPath() const;
+	FString GetTargetMeshPath() const;
+	FString GetSourceAnimationPath() const;
+
+	void OnSourceMeshChanged(const FAssetData& InAssetData);
+	void OnTargetMeshChanged(const FAssetData& InAssetData);
+	void OnSourceAnimationChanged(const FAssetData& InAssetData);
+
+	FReply OnPlayPauseClicked();
+	FText GetPlayPauseText() const;
+
+	/** @return True when an animation is set and isolate is off, since isolate pauses and overrides the source. */
+	bool CanUsePlayback() const;
+	FText GetPlaybackDisabledReason() const;
+
+	ECheckBoxState GetIsolateCheckState() const;
+	void OnIsolateCheckStateChanged(ECheckBoxState InState);
+
+	float GetInjectionValue() const;
+	void OnInjectionValueChanged(float InValue);
+
+	/** @return True while isolate is on; gates the injection value slider. */
+	bool IsInjectionEnabled() const;
+
+	FReply OnRefreshClicked();
+
+	float GetNormalizedPlaybackPosition() const;
+	void OnPlaybackSliderMoved(float InNormalizedPosition);
+
+	/** @return Setup problems followed by mapping stats; neither is allowed to hide the other. */
+	FText GetStatusText() const;
+
+	/** Strong - see the co-ownership note in the class comment. */
+	TSharedPtr<FRigMapperPreviewViewModel> ViewModel;
+	TSharedPtr<SRigMapperPreviewViewport> Viewport;
+};

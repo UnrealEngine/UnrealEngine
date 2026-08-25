@@ -30,11 +30,23 @@ public:
 	FOnFocusNodeRequested OnFocusNodeRequested;
 
 	/**
-	 * Applies graph nodes state to definition, discarding the previous state.
+	 * Applies graph nodes state to the definition this graph was initialized with, discarding its
+	 * previous state.
 	 * Intended to call only on save and close so it does not call Modify() in order not to dirty the state of Definition again.
 	 * If needed elsewhere, in order to preserve the undo stack, call Modify outside this method.
 	 */
 	UE_API void ApplyToDefinition();
+
+	/**
+	 * Applies graph nodes state to an arbitrary target definition, discarding its previous state.
+	 *
+	 * Added for the cross-rig live preview (see FRigMapperPreviewViewModel::RefreshFromGraph): while the
+	 * asset editor is open, the graph is ahead of whatever was last saved to WeakDefinition's asset, and
+	 * the preview must never write into that live asset outside of an explicit save. Passing a
+	 * transient scratch definition here compiles the CURRENT, possibly-unsaved graph state without
+	 * touching the saved one. The no-arg overload above is exactly this call targeting WeakDefinition.
+	 */
+	UE_API void ApplyToDefinition(URigMapperDefinition* InTargetDefinition);
 	UE_API void RebuildGraph();
 	void RequestRefreshLayout(bool bInRefreshLayout) { bRefreshLayout = bInRefreshLayout; }
 	bool NeedsRefreshLayout() const { return bRefreshLayout; }

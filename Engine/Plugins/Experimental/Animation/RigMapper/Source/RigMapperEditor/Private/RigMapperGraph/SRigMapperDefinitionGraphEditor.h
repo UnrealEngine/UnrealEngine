@@ -47,6 +47,12 @@ public:
 		return GraphObj;
 	}
 
+	/**
+	 * The nodes currently selected in the graph, read live from the underlying SGraphEditor.
+	 * Returns an empty set if the graph editor is gone.
+	 */
+	UE_API TSet<UObject*> GetSelectedNodes() const;
+
 private:
 	UE_API void ZoomToFitNodes(const TArray<URigMapperDefinitionEditorGraphNode*>& SelectedNodes) const;
 	static UE_API void GetAllLinkedNodes(const URigMapperDefinitionEditorGraphNode* BaseNode, TArray<URigMapperDefinitionEditorGraphNode*>& LinkedNodes, bool bDescend);

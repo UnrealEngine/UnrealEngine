@@ -14,6 +14,9 @@ enum class ERigMapperFeatureType : uint8;
 class URigMapperDefinitionEditorGraphNode;
 class SRigMapperDefinitionStructureView;
 class SRigMapperDefinitionGraphEditor;
+class FRigMapperPreviewScene;
+class FRigMapperPreviewViewModel;
+class SRigMapperPreviewPanel;
 
 /**
  * The toolkit for the URigMapperDefinition asset editor
@@ -44,6 +47,11 @@ public:
 		return GraphEditor;
 	}
 
+	/**
+	 * Open the live Preview tab, or bring it to front if it is already open.
+	 */
+	UE_API void InvokePreviewTab();
+
 	class FDetailsViewCustomization : public IDetailCustomization
 	{
 	public:
@@ -64,6 +72,7 @@ private:
 	UE_API TSharedRef<SDockTab> SpawnGraphTab(const FSpawnTabArgs& SpawnTabArgs);
 	UE_API TSharedRef<SDockTab> SpawnDetailsTab(const FSpawnTabArgs& SpawnTabArgs);
 	UE_API TSharedRef<SDockTab> SpawnStructureTab(const FSpawnTabArgs& SpawnTabArgs);
+	UE_API TSharedRef<SDockTab> SpawnPreviewTab(const FSpawnTabArgs& SpawnTabArgs);
 
 	UE_API bool HandleIsPropertyVisible(const FPropertyAndParent& PropertyAndParent);
 	UE_API void HandleNodePropertyChanged(const FPropertyChangedEvent& PropertyChangedEvent);
@@ -72,10 +81,19 @@ private:
 	
 	UE_API void HandleStructureSelectionChanged(ESelectInfo::Type SelectInfo, TArray<FString> SelectedInputs, TArray<FString> SelectedFeatures, TArray<FString> SelectedOutputs, TArray<FString> SelectedNullOutputs);
 
+	// Converts a graph selection set into the preview's injection nodes. Comment nodes carry no feature
+	// type and are dropped - selecting one alongside real nodes is normal, not an error.
+	static TArray<struct FRigMapperInjectionNode> MakeInjectionNodes(const TSet<UObject*>& InNodes);
+
+	// Bound to the preview view model so enabling isolate can read the CURRENT graph selection, rather
+	// than only whatever the last selection-change event happened to push.
+	TArray<struct FRigMapperInjectionNode> HandleRequestGraphSelection() const;
+
 private:
 	static UE_API const FName DefinitionEditorGraphTabId;
 	static UE_API const FName DefinitionEditorStructureTabId;
 	static UE_API const FName DefinitionEditorDetailsTabId;
+	static UE_API const FName DefinitionEditorPreviewTabId;
 
 	static UE_API const TMap<FName, ERigMapperFeatureType> PropertyNameToNodeTypeMapping;
 	
@@ -86,6 +104,13 @@ private:
 	TSharedPtr<SRigMapperDefinitionStructureView> StructureView;
 	TSharedPtr<SDockTab> GraphTab;
 	TWeakObjectPtr<URigMapperDefinitionEditorGraphNode> SelectedGraphNode;
+
+	// The cross-rig live preview. Constructed alongside the graph in Initialize() so the Preview
+	// tab can be spawned independently of tab-open order, and torn down explicitly in OnClose() rather
+	// than left to destructor order against the scene's global tickable-object registration.
+	TSharedPtr<FRigMapperPreviewScene> PreviewScene;
+	TSharedPtr<FRigMapperPreviewViewModel> PreviewViewModel;
+	TSharedPtr<SRigMapperPreviewPanel> PreviewPanel;
 
 };
 

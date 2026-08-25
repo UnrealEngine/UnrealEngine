@@ -35,27 +35,31 @@ void URigMapperDefinitionEditorGraph::Initialize(URigMapperDefinition* InDefinit
 
 void URigMapperDefinitionEditorGraph::ApplyToDefinition()
 {
-	if (!WeakDefinition.IsValid())
+	ApplyToDefinition(WeakDefinition.Get());
+}
+
+void URigMapperDefinitionEditorGraph::ApplyToDefinition(URigMapperDefinition* InTargetDefinition)
+{
+	if (!InTargetDefinition)
 	{
 		return;
 	}
-	URigMapperDefinition* Definition = WeakDefinition.Get();
 
 	// Clear existing Definition data
-	Definition->Inputs.Empty();
-	Definition->Features.Multiply.Empty();
-	Definition->Features.WeightedSums.Empty();
-	Definition->Features.SDKs.Empty();
-	Definition->Features.MathOps.Empty();
-	Definition->Outputs.Empty();
-	Definition->NullOutputs.Empty();
+	InTargetDefinition->Inputs.Empty();
+	InTargetDefinition->Features.Multiply.Empty();
+	InTargetDefinition->Features.WeightedSums.Empty();
+	InTargetDefinition->Features.SDKs.Empty();
+	InTargetDefinition->Features.MathOps.Empty();
+	InTargetDefinition->Outputs.Empty();
+	InTargetDefinition->NullOutputs.Empty();
 
 	// Create definition features from graph nodes
 	for (UEdGraphNode* Node : Nodes)
 	{
 		if (URigMapperDefinitionEditorGraphNode* RigMapperNode = Cast<URigMapperDefinitionEditorGraphNode>(Node))
 		{
-			RigMapperNode->ApplyToDefinition(Definition);
+			RigMapperNode->ApplyToDefinition(InTargetDefinition);
 		}
 	}
 }

@@ -31,7 +31,7 @@ public:
 	static void RegisterRigMapperDefinitionToolbarEntries();
 	static void RegisterRigMapperLinkedDefinitionsContextMenuEntries();
 	static void RegisterRigMapperLinkedDefinitionsToolbarEntries();
-	
+
 private:
 	void RegisterSlateStyle();
 	static bool GetUserPickedPath(FString& OutPath, bool bImport = true);
@@ -40,6 +40,7 @@ private:
 	static void ValidateDefinition(const FToolMenuContext& ToolMenuContext, bool bFromAssetEditor);
 	static void BakeDefinitions(const FToolMenuContext& ToolMenuContext, bool bFromAssetEditor);
 	static void ValidateLinkedDefinitions(const FToolMenuContext& ToolMenuContext, bool bFromAssetEditor);
+	static void OpenPreviewTab(const FToolMenuContext& ToolMenuContext, bool bFromAssetEditor);
 	static void PopulateInputNodesFromMesh(const FToolMenuContext& ToolMenuContext, bool bFromAssetEditor);
 	static void PopulateOutputNodesFromMesh(const FToolMenuContext& ToolMenuContext, bool bFromAssetEditor);
 	static TArray<URigMapperDefinition*> GetDefinitionsFromContext(const FToolMenuContext& ToolMenuContext, bool bFromAssetEditor);

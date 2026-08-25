@@ -10,12 +10,18 @@
 #include "RigMapperGraph/SRigMapperValidationBanner.h"
 #include "RigMapperEditorModule.h"
 
+#include "CrossRig/RigMapperInjectionResolver.h"
+#include "CrossRig/RigMapperPreviewScene.h"
+#include "CrossRig/RigMapperPreviewViewModel.h"
+#include "CrossRig/SRigMapperPreviewPanel.h"
+
 #include "DetailsViewObjectFilter.h"
 #include "PropertyEditorModule.h"
 #include "Modules/ModuleManager.h"
 #include "RigMapperGraph/SRigMapperDefinitionStructureView.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Text/STextBlock.h"
 #include "Logging/MessageLog.h"
 
 #define LOCTEXT_NAMESPACE "RigMapperDefinitionEditorToolkit"
@@ -23,6 +29,7 @@
 const FName FRigMapperDefinitionEditorToolkit::DefinitionEditorGraphTabId("RigMapperEditor_DefinitionGraphView");
 const FName FRigMapperDefinitionEditorToolkit::DefinitionEditorStructureTabId("RigMapperEditor_DefinitionStructureView");
 const FName FRigMapperDefinitionEditorToolkit::DefinitionEditorDetailsTabId("RigMapperEditor_DefinitionDetailsView");
+const FName FRigMapperDefinitionEditorToolkit::DefinitionEditorPreviewTabId("RigMapperEditor_DefinitionPreview");
 
 const TMap<FName, ERigMapperFeatureType> FRigMapperDefinitionEditorToolkit::PropertyNameToNodeTypeMapping = {
 	{ GET_MEMBER_NAME_CHECKED(URigMapperDefinition, Inputs), ERigMapperFeatureType::Input },
@@ -37,7 +44,10 @@ const TMap<FName, ERigMapperFeatureType> FRigMapperDefinitionEditorToolkit::Prop
 
 void FRigMapperDefinitionEditorToolkit::Initialize(URigMapperDefinition* InDefinition, EToolkitMode::Type InMode, TSharedPtr<IToolkitHost> InToolkitHost)
 {
+	// Must be assigned before InitAssetEditor below, which synchronously spawns tabs whose spawners all
+	// begin with check(Definition).
 	Definition = InDefinition;
+
 	if (Definition)
 	{
 		URigMapperDefinitionEditorGraph* Graph = Cast<URigMapperDefinitionEditorGraph>(Definition->EditorGraph);
@@ -56,12 +66,39 @@ void FRigMapperDefinitionEditorToolkit::Initialize(URigMapperDefinition* InDefin
 			Graph->RebuildNodeMaps();
 		}
 	}
-	
+
+	/**
+	 * The live preview stands up its own preview world, so it is only built when the definition has a
+	 * graph to compile from. Note the tab itself defaults to closed (see the layout below) but the scene
+	 * is created regardless: FAdvancedPreviewScene ticks itself globally rather than off a viewport, so
+	 * a preview that is set up and then hidden keeps evaluating and is correct the moment it is shown.
+	 */
+	if (Definition)
+	{
+		PreviewScene = MakeShared<FRigMapperPreviewScene>(
+			FPreviewScene::ConstructionValues()
+			.AllowAudioPlayback(false)
+			.ShouldSimulatePhysics(false)
+			// Nothing in this scene is undoable, and marking it transactional would put preview-only
+			// component changes onto the same undo stack as the user's graph edits.
+			.SetTransactional(false));
+
+		PreviewViewModel = MakeShared<FRigMapperPreviewViewModel>();
+		PreviewViewModel->Initialize(PreviewScene.ToSharedRef());
+		PreviewScene->SetViewModel(PreviewViewModel);
+
+		// Lets the view model query the selection when isolate turns on, rather than only being told about
+		// changes. BindRaw, so OnClose must unbind it - the panel co-owns the view model and can outlive us.
+		PreviewViewModel->OnRequestGraphSelection.BindRaw(this, &FRigMapperDefinitionEditorToolkit::HandleRequestGraphSelection);
+
+		PreviewViewModel->SetGraph(Cast<URigMapperDefinitionEditorGraph>(Definition->EditorGraph));
+	}
+
 	// todo
 	// GEditor->GetEditorSubsystem<UImportSubsystem>()->OnAssetPostImport.AddSP(this, &FSimpleAssetEditor::HandleAssetPostImport);
 	// FCoreUObjectDelegates::OnObjectsReplaced.AddSP(this, &FSimpleAssetEditor::OnObjectsReplaced);
 	
-	const TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("Standalone_RigMapperDefinitionEditor_Layout_v1")
+	const TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("Standalone_RigMapperDefinitionEditor_Layout_v2")
 	->AddArea
 	(
 		FTabManager::NewPrimaryArea()->SetOrientation(Orient_Vertical)
@@ -76,10 +113,25 @@ void FRigMapperDefinitionEditorToolkit::Initialize(URigMapperDefinition* InDefin
 			)
 			->Split
 			(
-				FTabManager::NewStack() 
-				->SetHideTabWell(true)
-				->AddTab(DefinitionEditorGraphTabId, ETabState::OpenedTab)
+				// Preview lives under the graph rather than beside the details panel: it is a viewport,
+				// and the 20% side column is too narrow for one to be readable.
+				FTabManager::NewSplitter()->SetOrientation(Orient_Vertical)
 				->SetSizeCoefficient(0.6f)
+				->Split
+				(
+					FTabManager::NewStack() 
+					->SetHideTabWell(true)
+					->AddTab(DefinitionEditorGraphTabId, ETabState::OpenedTab)
+					->SetSizeCoefficient(0.65f)
+				)
+				->Split
+				(
+					// Closed by default: opening a definition should not put a live preview world on
+					// screen unasked. Window > Preview brings it up.
+					FTabManager::NewStack()
+					->AddTab(DefinitionEditorPreviewTabId, ETabState::ClosedTab)
+					->SetSizeCoefficient(0.35f)
+				)
 			)
 			->Split
 			(
@@ -105,7 +157,6 @@ void FRigMapperDefinitionEditorToolkit::Initialize(URigMapperDefinition* InDefin
 
 void FRigMapperDefinitionEditorToolkit::OnClose()
 {
-
 	if (Definition)
 	{
 		// Sync graph state back to Definition before closing
@@ -148,6 +199,25 @@ void FRigMapperDefinitionEditorToolkit::OnClose()
 	{
 		DetailsView->OnFinishedChangingProperties().Clear();
 	}
+
+	// Torn down in this order: the view model deregisters its components from the scene's world, so it
+	// must go first. The scene is globally tickable and could otherwise tick into a half-destroyed view
+	// model before this toolkit is destroyed.
+	if (PreviewScene.IsValid())
+	{
+		PreviewScene->SetViewModel(TWeakPtr<FRigMapperPreviewViewModel>());
+	}
+
+	// Unbind before dropping our reference: the panel co-owns the view model, so Reset() may not destroy
+	// it, and a surviving view model would call back into a destroyed toolkit.
+	if (PreviewViewModel.IsValid())
+	{
+		PreviewViewModel->OnRequestGraphSelection.Unbind();
+	}
+
+	PreviewPanel.Reset();
+	PreviewViewModel.Reset();
+	PreviewScene.Reset();
 }
 
 void FRigMapperDefinitionEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
@@ -170,6 +240,11 @@ void FRigMapperDefinitionEditorToolkit::RegisterTabSpawners(const TSharedRef<FTa
 		.SetDisplayName(LOCTEXT("RigMapperDefinitionEditorDetailsViewName", "Details"))
 		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"));
+
+	InTabManager->RegisterTabSpawner(DefinitionEditorPreviewTabId, FOnSpawnTab::CreateSP(this, &FRigMapperDefinitionEditorToolkit::SpawnPreviewTab))
+		.SetDisplayName(LOCTEXT("RigMapperDefinitionEditorPreviewName", "Preview"))
+		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Viewports"));
 }
 
 void FRigMapperDefinitionEditorToolkit::UnregisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
@@ -177,6 +252,7 @@ void FRigMapperDefinitionEditorToolkit::UnregisterTabSpawners(const TSharedRef<F
 	InTabManager->UnregisterTabSpawner(DefinitionEditorGraphTabId);
 	InTabManager->UnregisterTabSpawner(DefinitionEditorStructureTabId);
 	InTabManager->UnregisterTabSpawner(DefinitionEditorDetailsTabId);
+	InTabManager->UnregisterTabSpawner(DefinitionEditorPreviewTabId);
 }
 
 FName FRigMapperDefinitionEditorToolkit::GetToolkitFName() const
@@ -251,12 +327,18 @@ TSharedRef<SDockTab> FRigMapperDefinitionEditorToolkit::SpawnGraphTab(const FSpa
 	return GraphTab.ToSharedRef();
 }
 
-
 void FRigMapperDefinitionEditorToolkit::HandleGraphStructureUpdated()
 {
 	if (StructureView)
 	{
 		StructureView->RebuildTree();
+	}
+
+	// A structural change means the compiled mapping is stale; recompile so the preview shows the graph
+	// the user is actually looking at rather than the one from before the edit.
+	if (PreviewViewModel.IsValid())
+	{
+		PreviewViewModel->RefreshFromGraph();
 	}
 }
 
@@ -321,6 +403,67 @@ TSharedRef<SDockTab> FRigMapperDefinitionEditorToolkit::SpawnStructureTab(const 
 }
 
 
+TSharedRef<SDockTab> FRigMapperDefinitionEditorToolkit::SpawnPreviewTab(const FSpawnTabArgs& SpawnTabArgs)
+{
+	TSharedRef<SDockTab> DockTab = SNew(SDockTab)
+	.TabColorScale(GetTabColorScale())
+	.Label(LOCTEXT("RigMapperDefinitionEditorToolkitPreviewTab", "Preview"));
+
+	if (PreviewScene.IsValid() && PreviewViewModel.IsValid())
+	{
+		DockTab->SetContent(SAssignNew(PreviewPanel, SRigMapperPreviewPanel, PreviewViewModel.ToSharedRef(), PreviewScene.ToSharedRef()));
+	}
+	else
+	{
+		// Reachable only for a definition with no editor graph, which Initialize() otherwise always
+		// creates. Say so rather than presenting an empty viewport that looks broken.
+		DockTab->SetContent(
+			SNew(STextBlock)
+			.Text(LOCTEXT("PreviewUnavailable", "Live preview is unavailable for this definition."))
+			.AutoWrapText(true));
+	}
+
+	return DockTab;
+}
+
+TArray<FRigMapperInjectionNode> FRigMapperDefinitionEditorToolkit::MakeInjectionNodes(const TSet<UObject*>& InNodes)
+{
+	TArray<FRigMapperInjectionNode> InjectionNodes;
+	InjectionNodes.Reserve(InNodes.Num());
+
+	for (const UObject* ObjectNode : InNodes)
+	{
+		// Comment nodes are not URigMapperDefinitionEditorGraphNode and carry no feature type, so they fall
+		// out here rather than being reported as a problem - having one in the selection is unremarkable.
+		if (const URigMapperDefinitionEditorGraphNode* Node = Cast<URigMapperDefinitionEditorGraphNode>(ObjectNode))
+		{
+			InjectionNodes.Emplace(Node->NodeName, Node->GetNodeType());
+		}
+	}
+
+	return InjectionNodes;
+}
+
+TArray<FRigMapperInjectionNode> FRigMapperDefinitionEditorToolkit::HandleRequestGraphSelection() const
+{
+	if (!GraphEditor.IsValid())
+	{
+		return TArray<FRigMapperInjectionNode>();
+	}
+
+	return MakeInjectionNodes(GraphEditor->GetSelectedNodes());
+}
+
+void FRigMapperDefinitionEditorToolkit::InvokePreviewTab()
+{
+	if (const TSharedPtr<FTabManager> Manager = GetTabManager())
+	{
+		// TryInvokeTab both opens a closed tab and focuses an already-open one, which is exactly the
+		// behaviour wanted from a toolbar button that may be pressed either way.
+		Manager->TryInvokeTab(FTabId(DefinitionEditorPreviewTabId));
+	}
+}
+
 bool FRigMapperDefinitionEditorToolkit::HandleIsPropertyVisible(const FPropertyAndParent& PropertyAndParent)
 {
 	const int32 ArrayIndex = PropertyAndParent.ArrayIndex;
@@ -346,6 +489,14 @@ bool FRigMapperDefinitionEditorToolkit::HandleIsPropertyVisible(const FPropertyA
 
 void FRigMapperDefinitionEditorToolkit::HandleGraphSelectionChanged(const TSet<UObject*>& Nodes)
 {
+	// Forwarded unconditionally, ahead of the StructureView/DetailsView guard below: the preview's isolate
+	// mode has nothing to do with either of those widgets and must keep working even if this toolkit is
+	// ever used without them.
+	if (PreviewViewModel.IsValid())
+	{
+		PreviewViewModel->SetInjectionSelection(MakeInjectionNodes(Nodes));
+	}
+
 	if (!StructureView || !DetailsView)
 	{
 		return;
@@ -397,7 +548,15 @@ void FRigMapperDefinitionEditorToolkit::HandleStructureSelectionChanged(ESelectI
 	if (GraphEditor && SelectInfo != ESelectInfo::Direct)
 	{
 		GraphEditor->SelectNodes(SelectedInputs, SelectedFeatures, SelectedOutputs, SelectedNullOutputs);
-	};
+
+		// Pushed by hand: SelectNodes holds bSelectingNodes for its duration, so the graph's own selection
+		// event is swallowed and HandleGraphSelectionChanged never runs. Reads the selection back off the
+		// graph so each injection node's feature type comes from the real node rather than being inferred.
+		if (PreviewViewModel.IsValid())
+		{
+			PreviewViewModel->SetInjectionSelection(HandleRequestGraphSelection());
+		}
+	}
 }
 
 void FRigMapperDefinitionEditorToolkit::HandleNodePropertyChanged(
@@ -412,6 +571,13 @@ void FRigMapperDefinitionEditorToolkit::HandleNodePropertyChanged(
 		{
 			StructureView->RebuildTree();
 		}
+	}
+
+	// Retuning a weight or an SDK key changes no structure but changes every value the preview produces,
+	// so this needs its own refresh - HandleGraphStructureUpdated does not fire for property edits.
+	if (PreviewViewModel.IsValid())
+	{
+		PreviewViewModel->RefreshFromGraph();
 	}
 }
 
@@ -433,6 +599,11 @@ void FRigMapperDefinitionEditorToolkit::PostUndo(bool bSuccess)
 		if (StructureView) 
 		{ 
 			StructureView->RebuildTree(); 
+		}
+
+		if (PreviewViewModel.IsValid())
+		{
+			PreviewViewModel->RefreshFromGraph();
 		}
 	}
 }

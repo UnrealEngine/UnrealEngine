@@ -28,22 +28,55 @@
 #include "RigMapperGraph/SRigMapperDefinitionGraphEditor.h"
 #include "RigMapperGraph/SRigMapperValidationBanner.h"
 #include "RigMapperDefinitionEditorToolkit.h"
+
+namespace UE::RigMapper::Editor::Private
+{
+	/**
+	 * Resolves the open definition editor for an asset.
+	 *
+	 * @param InAssetEditorSubsystem Subsystem to query.
+	 * @param InDefinition           Asset whose editor to find.
+	 * @return The definition toolkit, or null if no editor is open or a different editor type owns the
+	 *         asset. IAssetEditorInstance offers no RTTI, so GetEditorName() is checked before casting.
+	 */
+	static FRigMapperDefinitionEditorToolkit* FindDefinitionToolkit(UAssetEditorSubsystem* InAssetEditorSubsystem, URigMapperDefinition* InDefinition)
+	{
+		if (!InAssetEditorSubsystem || !InDefinition)
+		{
+			return nullptr;
+		}
+
+		// bFocusIfOpen=false: callers are inspecting an already-open editor, not raising its window.
+		IAssetEditorInstance* EditorInstance = InAssetEditorSubsystem->FindEditorForAsset(InDefinition, false);
+		if (!EditorInstance || EditorInstance->GetEditorName() != FName("RigMapperDefinitionEditor"))
+		{
+			return nullptr;
+		}
+
+		return static_cast<FRigMapperDefinitionEditorToolkit*>(EditorInstance);
+	}
+}
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
 #include "ScopedTransaction.h"
-#include "IContentBrowserSingleton.h"
-#include "ContentBrowserModule.h"
 #include "Engine/SkeletalMesh.h"
-#include "Animation/AnimCurveMetadata.h"
-#include "ControlRig.h"
-#include "ControlRigBlueprintLegacy.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
-#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/Docking/SDockTab.h"
+#include "Styling/AppStyle.h"
+#include "WorkspaceMenuStructureModule.h"
+#include "WorkspaceMenuStructure.h"
+
+#include "IContentBrowserSingleton.h"
+#include "ContentBrowserModule.h"
+#include "Animation/AnimCurveMetadata.h"
+#include "ControlRig.h"
+#include "ControlRigBlueprintLegacy.h"
+#include "Widgets/Input/SCheckBox.h"
 
 const FName FRigMapperEditorModule::AppIdentifier("RigMapperEditorApp");
 
@@ -180,6 +213,13 @@ void FRigMapperEditorModule::RegisterRigMapperDefinitionToolbarEntries()
 		LOCTEXT("RigMapperDefinitionToolbar_Validate_Tooltip", "Check if the definition has any noticable issue"),
 		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Validate"),
 		FToolMenuExecuteAction::CreateStatic(&FRigMapperEditorModule::ValidateDefinition, true)
+	);
+	Section.AddMenuEntry(
+		"RigMapperDefinition_OpenPreview",
+		LOCTEXT("RigMapperDefinitionToolbar_Preview_Label", "Preview"),
+		LOCTEXT("RigMapperDefinitionToolbar_Preview_Tooltip", "Open the live cross-rig Preview viewport for this definition"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Viewports"),
+		FToolMenuExecuteAction::CreateStatic(&FRigMapperEditorModule::OpenPreviewTab, true)
 	);
 	Section.AddMenuEntry(
 		"RigMapperDefinition_PopulateInputsFromMesh",
@@ -416,8 +456,7 @@ void FRigMapperEditorModule::ValidateDefinition(const FToolMenuContext& ToolMenu
 
 		// Update the validation banner
 		UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-		IAssetEditorInstance* EditorInstance = AssetEditorSubsystem->FindEditorForAsset(Definition, false);
-		FRigMapperDefinitionEditorToolkit* Toolkit = static_cast<FRigMapperDefinitionEditorToolkit*>(EditorInstance);
+		FRigMapperDefinitionEditorToolkit* Toolkit = UE::RigMapper::Editor::Private::FindDefinitionToolkit(AssetEditorSubsystem, Definition);
 		if (Toolkit)
 		{
 			if (TSharedPtr<SRigMapperDefinitionGraphEditor> GraphEditor = Toolkit->GetGraphEditorWidget())
@@ -606,7 +645,7 @@ static void OpenImportCurvesDialogue(TArray<FName>& OutCurveNames)
 	AssetPickerConfig.Filter.bRecursiveClasses = false;
 	AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
 
-	// Just store the selection — don't close the window
+	// Just store the selection and don't close the window
 	AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateLambda(
 		[&SelectedMesh](const FAssetData& AssetData)
 		{
@@ -801,6 +840,35 @@ void FRigMapperEditorModule::PopulateOutputNodesFromMesh(const FToolMenuContext&
 					LastInputPos = Graph->GetNextNodeSlotPositionFromNode(NewNode);
 				}
 			}
+		}
+	}
+}
+
+void FRigMapperEditorModule::OpenPreviewTab(const FToolMenuContext& ToolMenuContext, bool bFromAssetEditor)
+{
+	/**
+	 * The Preview tab is ETabState::ClosedTab by default - opening a definition should not stand up a live
+	 * preview world unasked - so without a visible affordance the feature is effectively undiscoverable
+	 * outside the Window menu.
+	 *
+	 * Routes through FindEditorForAsset rather than the menu context's own Toolkit pointer purely for
+	 * consistency with ValidateDefinition above, which already resolves the toolkit this way.
+	 */
+	const TArray<URigMapperDefinition*> Definitions = GetDefinitionsFromContext(ToolMenuContext, bFromAssetEditor);
+
+	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+	if (!AssetEditorSubsystem)
+	{
+		return;
+	}
+
+	for (URigMapperDefinition* Definition : Definitions)
+	{
+		// bFocusIfOpen=false: the point of this action is to focus the PREVIEW tab, and raising the whole
+		// editor window first would fight that.
+		if (FRigMapperDefinitionEditorToolkit* Toolkit = UE::RigMapper::Editor::Private::FindDefinitionToolkit(AssetEditorSubsystem, Definition))
+		{
+			Toolkit->InvokePreviewTab();
 		}
 	}
 }
