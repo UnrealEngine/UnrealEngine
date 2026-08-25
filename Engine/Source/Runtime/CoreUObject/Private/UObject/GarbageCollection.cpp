@@ -4520,6 +4520,10 @@ public:
 			// Swapping flags would inverse reachability results from the initial (normal) pass but what we want
 			// is to reset reachability state of all objects to 'MaybeUnreachable'
 			ResetReachabilityFlags(GatherOptions);
+
+			// The rerun is a new reachability pass: advance the counter so shared structs visited by the
+			// initial pass are revisited rather than deduplicated away (see AdvanceReachabilityPassCounter).
+			FGCFlags::AdvanceReachabilityPassCounter();
 		}
 
 		// Not counting the disregard for GC set to preserve legacy behavior

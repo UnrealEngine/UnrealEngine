@@ -29,7 +29,7 @@ class FGCFlags
 	/** Current EInternalObjectFlags value representing a maybe unreachable object */
 	static EInternalObjectFlags MaybeUnreachableObjectFlag;
 
-	/** Monotonically incrementing counter, advanced each GC pass by SwapReachableAndMaybeUnreachable. */
+	/** Monotonically incrementing counter, advanced each GC pass by AdvanceReachabilityPassCounter. */
 	static uint32 ReachabilityPassCounter;
 
 public:
@@ -122,12 +122,24 @@ public:
 		// as we set the ReachableObject flag on all newly created objects
 		GUObjectArray.LockInternalArray();
 		Swap(ReachableObjectFlag, MaybeUnreachableObjectFlag);
+		AdvanceReachabilityPassCounter();
+		GUObjectArray.UnlockInternalArray();
+	}
+
+	/**
+	 * Marks the start of a new reachability analysis pass. Must be called by every pass, including ones
+	 * that reset reachability flags instead of swapping them (garbage reference tracking reruns), otherwise
+	 * FStructSharedMemory::MarkReachableForGCPass rejects shared structs the previous pass already visited
+	 * and references held only by shared structs are dropped from the pass results.
+	 * Not synchronized: call only from the GC thread, before reference collection for the pass begins.
+	 */
+	FORCEINLINE static void AdvanceReachabilityPassCounter()
+	{
 		++ReachabilityPassCounter;
 		if (ReachabilityPassCounter == 0)
 		{
 			ReachabilityPassCounter = 1; // skip 0 sentinel
 		}
-		GUObjectArray.UnlockInternalArray();
 	}
 
 	FORCEINLINE static EInternalObjectFlags GetReachableFlagValue_ForGC()

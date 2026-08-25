@@ -1,9 +1,24 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AITestsCommon.h"
+#include "HAL/IConsoleManager.h"
+#include "Logging/LogVerbosity.h"
+#include "Misc/AutomationTest.h"
 #include "StructUtils/SharedStruct.h"
 #include "StructUtilsTestTypes.h"
 #include "UObject/GarbageCollection.h"
+#include "UObject/ReachabilityAnalysis.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectBaseUtility.h"
+#include "UObject/WeakObjectPtrTemplates.h"
+
+namespace UE::GC::Private
+{
+	// Exported from GarbageCollection.cpp but declared only in the private ReachabilityAnalysisState.h;
+	// redeclared here (same pattern as FortEngine.cpp) to check that the garbage-reference-tracking
+	// rerun actually executed.
+	COREUOBJECT_API FStats GetGarbageCollectionStats();
+}
 
 #define LOCTEXT_NAMESPACE "StructUtilsTests"
 
@@ -572,6 +587,67 @@ namespace FStructSharedStructTest
 
 	IMPLEMENT_AI_INSTANT_TEST(FTest_SharedStructGarbageCollection, "System.StructUtils.SharedStruct.GarbageCollection");
 	IMPLEMENT_AI_INSTANT_TEST(FTest_ConstSharedStructGarbageCollection, "System.StructUtils.SharedStruct.Const.GarbageCollection");
+
+	// If the garbage-reference-tracking rerun (gc.GarbageReferenceTrackingEnabled > 0 and a garbage
+	// reference found by the initial pass) reset reachability flags without advancing
+	// FGCFlags::ReachabilityPassCounter, FStructSharedMemory::MarkReachableForGCPass would reject
+	// shared structs the initial pass already visited: the rerun's reachability results are what the
+	// purge consumes, so any reference dropped there would destroy a still-referenced object.
+	struct FTest_SharedStructGarbageRefRerun : FAITestBase
+	{
+		virtual bool InstantTest() override
+		{
+			IConsoleVariable* GarbageTrackingCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("gc.GarbageReferenceTrackingEnabled"));
+			AITEST_NOT_NULL("gc.GarbageReferenceTrackingEnabled console variable", GarbageTrackingCVar);
+			const int32 SavedGarbageTracking = GarbageTrackingCVar->GetInt();
+			GarbageTrackingCVar->SetWithCurrentPriority(2);
+
+			// Garbage elimination nulls references to garbage objects instead of reporting them, which makes
+			// the rerun unreachable; pin it off so the test behaves the same under the engine-default config
+			// (elimination enabled) as under this project's config.
+			const bool bSavedGarbageElimination = UObjectBaseUtility::IsGarbageEliminationEnabled();
+			UObjectBaseUtility::ForceSetGarbageEliminationEnabledForTest(false);
+
+			UTestObjectWithSharedStructs* SharedStructHolder = NewObject<UTestObjectWithSharedStructs>();
+			TStrongObjectPtr<UObject> RootedHolder(SharedStructHolder);
+			SharedStructHolder->SharedStruct.InitializeAs<FTestStructGCOuter>();
+			TWeakObjectPtr<UObject> WeakVictim(NewObject<UBagTestObject1>(GetTransientPackage()));
+			SharedStructHolder->SharedStruct.Get<FTestStructGCOuter>().ObjA = WeakVictim.Get();
+
+			// A rooted reference to a garbage object makes the initial reachability pass request the
+			// rerun. FInstancedStruct memory is per-instance, so the rerun revisits this reference
+			// regardless of the shared-struct dedup.
+			UTestObjectWithInstanceStruct* GarbageRefHolder = NewObject<UTestObjectWithInstanceStruct>();
+			TStrongObjectPtr<UObject> RootedGarbageRefHolder(GarbageRefHolder);
+			GarbageRefHolder->Value.InitializeAs<FTestStructGCInner>();
+			GarbageRefHolder->Value.GetMutable<FTestStructGCInner>().ObjC = NewObject<UBagTestObject2>(GetTransientPackage());
+			GarbageRefHolder->Value.GetMutable<FTestStructGCInner>().ObjC->MarkAsGarbage();
+
+			// 0 = "one or more occurrences": the exact count is not deterministic because other
+			// reachable garbage in the session is dumped too once elimination is pinned off.
+			constexpr int32 OneOrMoreOccurrences = 0;
+			GetTestRunner().AddExpectedMessagePlain(TEXT("Reachable garbage object:"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, OneOrMoreOccurrences);
+			GetTestRunner().AddExpectedMessagePlain(TEXT("Referenced by:"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, OneOrMoreOccurrences);
+
+			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+
+			const bool bVictimSurvived = WeakVictim.IsValid();
+			// GarbageTrackingTime is reset at the start of each collection and only written by the rerun.
+			const bool bRerunExecuted = UE::GC::Private::GetGarbageCollectionStats().GarbageTrackingTime > 0.0;
+
+			// Clear the shared struct before asserting: after a wrong purge ObjA is dangling and a
+			// later GC pass in this session would fatal with "Invalid object in GC".
+			SharedStructHolder->SharedStruct.Reset();
+			UObjectBaseUtility::ForceSetGarbageEliminationEnabledForTest(bSavedGarbageElimination);
+			GarbageTrackingCVar->SetWithCurrentPriority(SavedGarbageTracking);
+
+			AITEST_TRUE("GC entered the garbage-reference-tracking rerun (otherwise this test passes vacuously)", bRerunExecuted);
+			AITEST_TRUE("Object referenced only through a shared struct survives a GC that reran reachability analysis to track garbage references", bVictimSurvived);
+			return true;
+		}
+	};
+
+	IMPLEMENT_AI_INSTANT_TEST(FTest_SharedStructGarbageRefRerun, "System.StructUtils.SharedStruct.GarbageRefRerun");
 }
 
 
