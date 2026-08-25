@@ -4,10 +4,12 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using DesktopNotifications;
+using EpicGames.Core;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -86,6 +88,103 @@ namespace UnrealToolbox.Tests
 
 			Assert.False(App.TryBeginUpdatePrompt("1.2.4", promptedUpdateVersions, promptingUpdateVersions));
 			Assert.False(App.TryBeginUpdatePrompt("1.2.3", promptedUpdateVersions, promptingUpdateVersions));
+		}
+
+		[Fact]
+		public async Task StagedUpdateNotificationRestartFlowsThroughPreparationAndLaunchDecision()
+		{
+			DirectoryInfo updateRoot = Directory.CreateTempSubdirectory("UnrealToolbox-SelfUpdate-");
+			Program.ConsumeUpdateRestartRequest();
+			try
+			{
+				SelfUpdateState updateState = new SelfUpdateState(new DirectoryReference(updateRoot.FullName), Array.Empty<string>());
+				Directory.CreateDirectory(updateState.UpdateDir.FullName);
+				File.WriteAllText(Path.Combine(updateState.UpdateDir.FullName, "Version.json"), """{"version":"1.2.4"}""");
+				updateState.UpdateVersion = "deployment-1.2.4";
+
+				NullToolboxTelemetry telemetry = new NullToolboxTelemetry("test-session");
+				await using SelfUpdateService updateService = new SelfUpdateService(
+					new NullHordeClientProvider(),
+					new SelfUpdateDeploySettings(),
+					NullLogger<SelfUpdateService>.Instance,
+					telemetry,
+					new ToolboxTelemetryEventBuilder(telemetry.SessionId, "1.2.3", "internal"));
+				await using ToolboxNotificationManager notificationManager = new ToolboxNotificationManager(NullLogger<ToolboxNotificationManager>.Instance);
+				Notification? updateNotification = null;
+				Task<bool>? restartPreparation = null;
+
+				Assert.True(await notificationManager.ShowUpdateReadyNotificationAsync(
+					App.GetAppVersion(updateState.UpdateDir.FullName, null),
+					() => restartPreparation = updateService.PrepareRestartAsync(updateState.IsUpdatePending, () => Program.RequestUpdateRestart(), CancellationToken.None),
+					(notification, _) =>
+					{
+						updateNotification = notification;
+						return Task.CompletedTask;
+					}));
+				Assert.NotNull(updateNotification);
+				Assert.Equal("Version 1.2.4 is ready to install.", updateNotification.Body);
+				Assert.False(Program.ConsumeUpdateRestartRequest());
+
+				notificationManager.HandleUpdateNotificationActivation(updateNotification, ToolboxNotificationManager.UpdateRestartActionId);
+
+				Assert.NotNull(restartPreparation);
+				Assert.True(await restartPreparation);
+				Assert.True(Program.ShouldRestartForUpdate(updateState.IsUpdatePending(), Program.ConsumeUpdateRestartRequest()));
+				Assert.False(Program.ShouldRestartForUpdate(updateState.IsUpdatePending(), Program.ConsumeUpdateRestartRequest()));
+			}
+			finally
+			{
+				Program.ConsumeUpdateRestartRequest();
+				updateRoot.Delete(recursive: true);
+			}
+		}
+
+		[Theory]
+		[InlineData(true)]
+		[InlineData(false)]
+		public async Task DeferringStagedUpdatePreservesItAcrossTheNextLaunch(bool chooseLater)
+		{
+			DirectoryInfo updateRoot = Directory.CreateTempSubdirectory("UnrealToolbox-SelfUpdate-");
+			Program.ConsumeUpdateRestartRequest();
+			try
+			{
+				SelfUpdateState updateState = new SelfUpdateState(new DirectoryReference(updateRoot.FullName), Array.Empty<string>());
+				Directory.CreateDirectory(updateState.UpdateDir.FullName);
+				File.WriteAllText(Path.Combine(updateState.UpdateDir.FullName, "Version.json"), """{"version":"1.2.4"}""");
+				updateState.UpdateVersion = "deployment-1.2.4";
+				await using ToolboxNotificationManager notificationManager = new ToolboxNotificationManager(NullLogger<ToolboxNotificationManager>.Instance);
+				Notification? updateNotification = null;
+
+				Assert.True(await notificationManager.ShowUpdateReadyNotificationAsync(
+					App.GetAppVersion(updateState.UpdateDir.FullName, null),
+					() => Program.RequestUpdateRestart(),
+					(notification, _) =>
+					{
+						updateNotification = notification;
+						return Task.CompletedTask;
+					}));
+				Assert.NotNull(updateNotification);
+
+				if (chooseLater)
+				{
+					notificationManager.HandleUpdateNotificationActivation(updateNotification, ToolboxNotificationManager.UpdateLaterActionId);
+				}
+				else
+				{
+					notificationManager.HandleUpdateNotificationDismissal(updateNotification);
+				}
+
+				Assert.False(Program.ShouldRestartForUpdate(updateState.IsUpdatePending(), Program.ConsumeUpdateRestartRequest()));
+				SelfUpdateState nextLaunchState = new SelfUpdateState(new DirectoryReference(updateRoot.FullName), Array.Empty<string>());
+				Assert.True(nextLaunchState.IsUpdatePending());
+				Assert.Equal("deployment-1.2.4", nextLaunchState.UpdateVersion);
+				Assert.Equal("1.2.4", App.GetAppVersion(nextLaunchState.UpdateDir.FullName, null));
+			}
+			finally
+			{
+				Program.ConsumeUpdateRestartRequest();
+				updateRoot.Delete(recursive: true);
+			}
 		}
 
 		[Fact]
