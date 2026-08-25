@@ -2135,6 +2135,13 @@ public:
 
 		struct
 		{
+			/**
+			 * Called at the end of the light update, once all the light add/remove/update parallel commands have been processed but before any async task reading light scene proxy data has been launched (GPU-Scene's light data setup task in particular).
+			 * This is the last point at which the render thread can safely mutate scene light for this frame, e.g. this is used to update some lights according to the current SkyAtmosphere.
+			 * We need to use a lambda to capture the local ViewShowFlags on creation.
+			 */
+			TFunction<void()> SkyAtmosphereOnRenderBegin;
+
 			TFunction<void(const UE::Tasks::FTask&)> PostStaticMeshUpdate;
 
 		} Callbacks;
@@ -2781,7 +2788,7 @@ private:
 	/**
 	 * Process all scene updates for lights.
 	 */
-	void UpdateLights(FRDGBuilder& GraphBuilder, FSceneExtensionsUpdaters& SceneExtensionsUpdaters);
+	void UpdateLights(FRDGBuilder& GraphBuilder, FSceneExtensionsUpdaters& SceneExtensionsUpdaters, const FUpdateParameters& Parameters);
 
 private:
 	template <typename UpdatePayloadType>
