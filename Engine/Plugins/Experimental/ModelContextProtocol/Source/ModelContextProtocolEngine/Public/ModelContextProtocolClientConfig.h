@@ -17,11 +17,30 @@ enum class EModelContextProtocolClient : uint8
 	/** Gemini CLI: `.gemini/settings.json` in project root */
 	Gemini,
 	/** Codex CLI: `.codex/config.toml` in project root (TOML, write-once) */
-	Codex
+	Codex,
+	Count UMETA(Hidden)
 };
 
-namespace UE::ModelContextProtocol
+namespace UE::ModelContextProtocol::ClientConfiguration
 {
+	/**
+	 * Returns the directory client configuration files are written to.
+	 *
+	 * @param BaseDirectory The root directory for config files. Defaults to FPaths::RootDir() in source builds or FPaths::ProjectDir() in installed builds if empty.
+	 */
+	MODELCONTEXTPROTOCOLENGINE_API FString GetRootDirectory(const FString& BaseDirectory = FString());
+
+	/** Returns the configuration file path for Client, relative to the configuration root directory, or an empty string if Client is unknown. */
+	MODELCONTEXTPROTOCOLENGINE_API FString GetRelativePath(EModelContextProtocolClient Client);
+
+	/**
+	 * Returns the configuration file path Write would use for Client, or an empty string if Client is unknown.
+	 *
+	 * @param Client The target AI client.
+	 * @param BaseDirectory The root directory for config files. Defaults to FPaths::RootDir() in source builds or FPaths::ProjectDir() in installed builds if empty.
+	 */
+	MODELCONTEXTPROTOCOLENGINE_API FString GetFilePath(EModelContextProtocolClient Client, const FString& BaseDirectory = FString());
+
 	/**
 	 * Generates an MCP client configuration file.
 	 *
@@ -35,7 +54,7 @@ namespace UE::ModelContextProtocol
 	 * @return true if the file was written successfully.
 	 * @see EModelContextProtocolClient
 	 */
-	MODELCONTEXTPROTOCOLENGINE_API bool WriteClientConfiguration(EModelContextProtocolClient Client, uint32 Port, const FString& UrlPath, const FString& BaseDirectory = FString());
+	MODELCONTEXTPROTOCOLENGINE_API bool Write(EModelContextProtocolClient Client, uint32 Port, const FString& UrlPath, const FString& BaseDirectory = FString());
 
 	/**
 	 * Generates MCP client configuration files for all supported clients.
@@ -45,5 +64,5 @@ namespace UE::ModelContextProtocol
 	 * @param BaseDirectory The root directory for config files. Defaults to FPaths::RootDir() in source builds or FPaths::ProjectDir() in installed builds if empty.
 	 * @return Number of files successfully written.
 	 */
-	MODELCONTEXTPROTOCOLENGINE_API int32 WriteAllClientConfigurations(uint32 Port, const FString& UrlPath, const FString& BaseDirectory = FString());
+	MODELCONTEXTPROTOCOLENGINE_API int32 WriteAll(uint32 Port, const FString& UrlPath, const FString& BaseDirectory = FString());
 }

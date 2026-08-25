@@ -43,11 +43,29 @@ void FModelContextProtocolClientConfigTests::Define()
 		IFileManager::Get().DeleteDirectory(*TestDirectory, false, true);
 	});
 
-	Describe("WriteClientConfiguration", [this]()
+	Describe("Client configuration paths", [this]()
+	{
+		It("should return every client path", [this]()
+		{
+			TestEqual("Should return the explicit root directory", UE::ModelContextProtocol::ClientConfiguration::GetRootDirectory(TestDirectory), TestDirectory);
+			TestEqual("Should return the Claude Code path", UE::ModelContextProtocol::ClientConfiguration::GetRelativePath(EModelContextProtocolClient::ClaudeCode), FString(TEXT(".mcp.json")));
+			TestEqual("Should return the Codex path", UE::ModelContextProtocol::ClientConfiguration::GetRelativePath(EModelContextProtocolClient::Codex), FString(TEXT(".codex/config.toml")));
+			TestEqual("Should return the Cursor path", UE::ModelContextProtocol::ClientConfiguration::GetRelativePath(EModelContextProtocolClient::Cursor), FString(TEXT(".cursor/mcp.json")));
+			TestEqual("Should return the Gemini path", UE::ModelContextProtocol::ClientConfiguration::GetRelativePath(EModelContextProtocolClient::Gemini), FString(TEXT(".gemini/settings.json")));
+			TestEqual("Should return the VS Code path", UE::ModelContextProtocol::ClientConfiguration::GetRelativePath(EModelContextProtocolClient::VSCode), FString(TEXT(".vscode/mcp.json")));
+		});
+
+		It("should combine the root and client path", [this]()
+		{
+			TestEqual("Should return the full client path", UE::ModelContextProtocol::ClientConfiguration::GetFilePath(EModelContextProtocolClient::Codex, TestDirectory), FPaths::Combine(TestDirectory, TEXT(".codex/config.toml")));
+		});
+	});
+
+	Describe("Write", [this]()
 	{
 		It("should write ClaudeCode .mcp.json with correct format", [this]()
 		{
-			TestTrue("Should write successfully", UE::ModelContextProtocol::WriteClientConfiguration(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
+			TestTrue("Should write successfully", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
 
 			const FString FilePath = FPaths::Combine(TestDirectory, TEXT(".mcp.json"));
 			TSharedPtr<FJsonObject> Root = ReadJsonFile(FilePath);
@@ -68,7 +86,7 @@ void FModelContextProtocolClientConfigTests::Define()
 
 		It("should write Cursor .cursor/mcp.json with correct format", [this]()
 		{
-			TestTrue("Should write successfully", UE::ModelContextProtocol::WriteClientConfiguration(EModelContextProtocolClient::Cursor, 9000, TEXT("/mcp"), TestDirectory));
+			TestTrue("Should write successfully", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::Cursor, 9000, TEXT("/mcp"), TestDirectory));
 
 			const FString FilePath = FPaths::Combine(TestDirectory, TEXT(".cursor/mcp.json"));
 			TSharedPtr<FJsonObject> Root = ReadJsonFile(FilePath);
@@ -88,7 +106,7 @@ void FModelContextProtocolClientConfigTests::Define()
 
 		It("should write VSCode .vscode/mcp.json with servers root key", [this]()
 		{
-			TestTrue("Should write successfully", UE::ModelContextProtocol::WriteClientConfiguration(EModelContextProtocolClient::VSCode, 8000, TEXT("/mcp"), TestDirectory));
+			TestTrue("Should write successfully", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::VSCode, 8000, TEXT("/mcp"), TestDirectory));
 
 			const FString FilePath = FPaths::Combine(TestDirectory, TEXT(".vscode/mcp.json"));
 			TSharedPtr<FJsonObject> Root = ReadJsonFile(FilePath);
@@ -101,7 +119,7 @@ void FModelContextProtocolClientConfigTests::Define()
 
 		It("should write Gemini .gemini/settings.json with httpUrl field", [this]()
 		{
-			TestTrue("Should write successfully", UE::ModelContextProtocol::WriteClientConfiguration(EModelContextProtocolClient::Gemini, 8000, TEXT("/mcp"), TestDirectory));
+			TestTrue("Should write successfully", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::Gemini, 8000, TEXT("/mcp"), TestDirectory));
 
 			const FString FilePath = FPaths::Combine(TestDirectory, TEXT(".gemini/settings.json"));
 			TSharedPtr<FJsonObject> Root = ReadJsonFile(FilePath);
@@ -121,7 +139,7 @@ void FModelContextProtocolClientConfigTests::Define()
 
 		It("should write Codex .codex/config.toml with correct format", [this]()
 		{
-			TestTrue("Should write successfully", UE::ModelContextProtocol::WriteClientConfiguration(EModelContextProtocolClient::Codex, 8000, TEXT("/mcp"), TestDirectory));
+			TestTrue("Should write successfully", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::Codex, 8000, TEXT("/mcp"), TestDirectory));
 
 			const FString FilePath = FPaths::Combine(TestDirectory, TEXT(".codex/config.toml"));
 			FString Content;
@@ -134,11 +152,11 @@ void FModelContextProtocolClientConfigTests::Define()
 		It("should refuse to overwrite existing Codex config", [this]()
 		{
 			// Write once
-			UE::ModelContextProtocol::WriteClientConfiguration(EModelContextProtocolClient::Codex, 8000, TEXT("/mcp"), TestDirectory);
+			UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::Codex, 8000, TEXT("/mcp"), TestDirectory);
 
 			// Attempt overwrite
 			AddExpectedError(TEXT("already exists"), EAutomationExpectedErrorFlags::Contains);
-			TestFalse("Should refuse to overwrite", UE::ModelContextProtocol::WriteClientConfiguration(EModelContextProtocolClient::Codex, 9000, TEXT("/mcp"), TestDirectory));
+			TestFalse("Should refuse to overwrite", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::Codex, 9000, TEXT("/mcp"), TestDirectory));
 		});
 
 		It("should preserve existing entries when updating JSON config", [this]()
@@ -159,7 +177,7 @@ void FModelContextProtocolClientConfigTests::Define()
 			FFileHelper::SaveStringToFile(OutputString, *FilePath);
 
 			// Now write the MCP config
-			TestTrue("Should write successfully", UE::ModelContextProtocol::WriteClientConfiguration(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
+			TestTrue("Should write successfully", UE::ModelContextProtocol::ClientConfiguration::Write(EModelContextProtocolClient::ClaudeCode, 8000, TEXT("/mcp"), TestDirectory));
 
 			TSharedPtr<FJsonObject> UpdatedRoot = ReadJsonFile(FilePath);
 			if (!TestTrue("Should parse updated JSON", UpdatedRoot.IsValid())) { return; }

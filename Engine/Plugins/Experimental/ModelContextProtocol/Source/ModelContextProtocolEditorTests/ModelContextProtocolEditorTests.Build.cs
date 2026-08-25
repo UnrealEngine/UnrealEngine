@@ -36,7 +36,8 @@ public class ModelContextProtocolEditorTests : ModuleRules
 				"ModelContextProtocol",
 				"ModelContextProtocolEngine",
 				"ModelContextProtocolEditor",
-				"ModelContextProtocolTests"
+				"ModelContextProtocolTests",
+				"PropertyEditor"
 			});
 
 		if (Target.bBuildEditor)

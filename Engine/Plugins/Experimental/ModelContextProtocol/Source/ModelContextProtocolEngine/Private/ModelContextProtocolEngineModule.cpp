@@ -53,7 +53,7 @@ namespace UE::ModelContextProtocol::Private
 
 			if (Args[0].Equals(TEXT("All"), ESearchCase::IgnoreCase))
 			{
-				const int32 Count = WriteAllClientConfigurations(Port, UrlPath);
+				const int32 Count = ClientConfiguration::WriteAll(Port, UrlPath);
 				UE_LOGF(LogModelContextProtocol, Display, "Generated %d MCP client configuration file(s)", Count);
 			}
 			else
@@ -64,7 +64,7 @@ namespace UE::ModelContextProtocol::Private
 					UE_LOGF(LogModelContextProtocol, Warning, "Unknown client \"%ls\". Supported: ClaudeCode, Cursor, VSCode, Gemini, Codex, All", *Args[0]);
 					return;
 				}
-				WriteClientConfiguration(Client.GetValue(), Port, UrlPath);
+				ClientConfiguration::Write(Client.GetValue(), Port, UrlPath);
 			}
 		}),
 		ECVF_Cheat);

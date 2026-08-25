@@ -41,7 +41,8 @@ public class ModelContextProtocolEditor : ModuleRules
 				"BlueprintGraph",
 				"DeveloperSettings",
 				"JsonUtilitiesEditor",
-				"SourceControl"
+				"SourceControl",
+				"PropertyEditor"
 			});
 	}
 }

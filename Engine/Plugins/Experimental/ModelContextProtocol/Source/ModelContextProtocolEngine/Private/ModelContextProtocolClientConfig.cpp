@@ -146,45 +146,60 @@ namespace UE::ModelContextProtocol::Private
 	}
 }
 
-bool UE::ModelContextProtocol::WriteClientConfiguration(EModelContextProtocolClient Client, uint32 Port, const FString& UrlPath, const FString& BaseDirectory)
+namespace UE::ModelContextProtocol::ClientConfiguration
 {
-	const Private::FClientConfigDescriptor Descriptor = Private::GetClientConfigDescriptor(Client);
-	if (Descriptor.RelativeFilePath.IsEmpty())
+	FString GetRootDirectory(const FString& BaseDirectory)
 	{
-		UE_LOGF(LogModelContextProtocol, Warning, "Unknown MCP client type");
-		return false;
+		return BaseDirectory.IsEmpty()
+			? (FApp::IsEngineInstalled() ? FPaths::ProjectDir() : FPaths::RootDir())
+			: BaseDirectory;
 	}
 
-	const FString ServerUrl = UE::ModelContextProtocol::FormatServerUrl(Port, UrlPath);
-	// In source builds, FPaths::RootDir() returns the workspace root (the directory containing Engine/),
-	// which is where AI coding clients expect config files.
-	// In installed/launcher builds, RootDir() points to the engine installation, so fall back to ProjectDir().
-	const FString RootDirectory = BaseDirectory.IsEmpty()
-		? (FApp::IsEngineInstalled() ? FPaths::ProjectDir() : FPaths::RootDir())
-		: BaseDirectory;
-	const FString FilePath = FPaths::Combine(RootDirectory, Descriptor.RelativeFilePath);
-
-	if (Descriptor.bIsToml)
+	FString GetRelativePath(EModelContextProtocolClient Client)
 	{
-		return Private::WriteTomlClientConfiguration(FilePath, ServerUrl);
+		return Private::GetClientConfigDescriptor(Client).RelativeFilePath;
 	}
-	else
+
+	FString GetFilePath(EModelContextProtocolClient Client, const FString& BaseDirectory)
 	{
-		return Private::WriteJsonClientConfiguration(FilePath, Descriptor, ServerUrl);
+		const FString RelativePath = GetRelativePath(Client);
+		return RelativePath.IsEmpty() ? FString() : FPaths::Combine(GetRootDirectory(BaseDirectory), RelativePath);
 	}
-}
 
-int32 UE::ModelContextProtocol::WriteAllClientConfigurations(uint32 Port, const FString& UrlPath, const FString& BaseDirectory)
-{
-	int32 SuccessCount = 0;
-
-	for (uint8 Index = 0; Index <= static_cast<uint8>(EModelContextProtocolClient::Codex); ++Index)
+	bool Write(EModelContextProtocolClient Client, uint32 Port, const FString& UrlPath, const FString& BaseDirectory)
 	{
-		if (WriteClientConfiguration(static_cast<EModelContextProtocolClient>(Index), Port, UrlPath, BaseDirectory))
+		const Private::FClientConfigDescriptor Descriptor = Private::GetClientConfigDescriptor(Client);
+		if (Descriptor.RelativeFilePath.IsEmpty())
 		{
-			++SuccessCount;
+			UE_LOGF(LogModelContextProtocol, Warning, "Unknown MCP client type");
+			return false;
+		}
+
+		const FString ServerUrl = UE::ModelContextProtocol::FormatServerUrl(Port, UrlPath);
+		const FString FilePath = GetFilePath(Client, BaseDirectory);
+
+		if (Descriptor.bIsToml)
+		{
+			return Private::WriteTomlClientConfiguration(FilePath, ServerUrl);
+		}
+		else
+		{
+			return Private::WriteJsonClientConfiguration(FilePath, Descriptor, ServerUrl);
 		}
 	}
 
-	return SuccessCount;
+	int32 WriteAll(uint32 Port, const FString& UrlPath, const FString& BaseDirectory)
+	{
+		int32 SuccessCount = 0;
+
+		for (uint8 Index = 0; Index < static_cast<uint8>(EModelContextProtocolClient::Count); ++Index)
+		{
+			if (Write(static_cast<EModelContextProtocolClient>(Index), Port, UrlPath, BaseDirectory))
+			{
+				++SuccessCount;
+			}
+		}
+
+		return SuccessCount;
+	}
 }

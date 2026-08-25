@@ -15,6 +15,19 @@ namespace UE::ModelContextProtocol
 	MODELCONTEXTPROTOCOL_API const TArray<FString>& GetAdditionalAllowedOrigins();
 }
 
+#if WITH_EDITORONLY_DATA
+UENUM()
+enum class EModelContextProtocolClientSelection : uint8
+{
+	All UMETA(DisplayName="All"),
+	ClaudeCode UMETA(DisplayName="Claude Code"),
+	Codex UMETA(DisplayName="Codex"),
+	Cursor UMETA(DisplayName="Cursor"),
+	Gemini UMETA(DisplayName="Gemini"),
+	VSCode UMETA(DisplayName="VS Code / Copilot")
+};
+#endif
+
 UCLASS(MinimalAPI, config=EditorPerProjectUserSettings, meta=(DisplayName="Model Context Protocol"))
 class UModelContextProtocolSettings : public UDeveloperSettings
 {
@@ -23,7 +36,7 @@ public:
 	UModelContextProtocolSettings();
 
 	/** The URL base path to serve from e.g: "/mcp" -> http://localhost/mcp */
-	UPROPERTY(Config, EditAnywhere, Category="Server")
+	UPROPERTY(Config, EditAnywhere, Category="MCP Server")
 	FString ServerUrlPath = UE::ModelContextProtocol::DefaultServerUrlPath;
 
 	/** If InOutPath fails FHttpPath::IsValidPath, replaces it with UE::ModelContextProtocol::DefaultServerUrlPath and logs a warning. Exposed so the editor-side guard and direct tests can share the same logic. */
@@ -41,23 +54,28 @@ public:
 	//~ End UObject Interface
 
 	/** The port number to serve from e.g: 8000 -> http://localhost:8000/mcp */
-	UPROPERTY(Config, EditAnywhere, Category="Server")
+	UPROPERTY(Config, EditAnywhere, Category="MCP Server")
 	uint32 ServerPortNumber = UE::ModelContextProtocol::DefaultServerPort;
 
 	/** If true, the HTTP server route will be automatically registered and HTTP listeners started during module startup. */
-	UPROPERTY(Config, EditAnywhere, Category="Server")
+	UPROPERTY(Config, EditAnywhere, Category="MCP Server")
 	bool bAutoStartServer = false;
 
 	/** Origins accepted in addition to localhost, 127.0.0.1 and [::1], each a bare scheme://host[:port] such as "http://192.168.1.10:3000". The Origin allow-list is what stops a web page reaching this server through DNS rebinding, so every entry here widens that surface. Only loopback origins are verified end to end: a browser applies its own private-network rules on top of CORS when a page from a less private address space reaches this server, and satisfying those is not implemented. */
-	UPROPERTY(Config, EditAnywhere, Category="Server")
+	UPROPERTY(Config, EditAnywhere, Category="MCP Server")
 	TArray<FString> AdditionalAllowedOrigins;
 
 	/** If true, tools/list returns only list_toolsets, describe_toolset, and call_tool. The LLM discovers toolset tools on demand and dispatches them through call_tool without ever registering them as native MCP tools. If false, every toolset tool is registered natively at startup. */
-	UPROPERTY(Config, EditAnywhere, Category="Tools")
+	UPROPERTY(Config, EditAnywhere, Category="MCP Server|Tools")
 	bool bEnableToolSearch = UE::ModelContextProtocol::DefaultToolSearchEnabled;
 
 	/** If true, every image and audio block transmitted through the plugin is written to the ModelContextProtocol subdirectory of the project Saved directory as it is base64-encoded into the protocol payload. Clients that consume media as inline content, such as routing images to vision input, do not otherwise persist it, so this is the only way to retrieve the transmitted media from disk. */
-	UPROPERTY(Config, EditAnywhere, Category="Media")
+	UPROPERTY(Config, EditAnywhere, Category="MCP Server|Media")
 	bool bDumpMediaToDisk = false;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(EditAnywhere, Transient, Category="MCP Client")
+	EModelContextProtocolClientSelection ClientSelection = EModelContextProtocolClientSelection::ClaudeCode;
+#endif
 };
 
