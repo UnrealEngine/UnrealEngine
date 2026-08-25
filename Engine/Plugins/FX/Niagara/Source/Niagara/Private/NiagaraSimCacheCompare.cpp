@@ -265,7 +265,7 @@ bool FNiagaraSimCacheCompare::Compare(const UNiagaraSimCache& LhsCache, const UN
 
 		if (!FMath::IsNearlyEqual(LhsFrame.SimulationAge, RhsFrame.SimulationAge, UE_KINDA_SMALL_NUMBER))
 		{
-			AddError(OutDifferences, FString::Printf(TEXT("Simulation age different - frame %d"), FrameIndex));
+			AddError(OutDifferences, FString::Printf(TEXT("Simulation age different - frame %d, Expected: %f, Actual: %f"), FrameIndex, LhsFrame.SimulationAge, RhsFrame.SimulationAge));
 			bEqual = false;
 		}
 
