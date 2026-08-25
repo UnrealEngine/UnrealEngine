@@ -232,6 +232,7 @@ public:
 	void CopyFromTextureToBuffer(MTL::Texture* Texture, uint32 SourceSlice, uint32 SourceLevel, MTL::Origin SourceOrigin, MTL::Size SourceSize, FMetalBufferPtr DestBuffer, uint32 DestOffset, uint32 DestBytesPerRow, uint32 DestBytesPerImage, MTL::BlitOption Options);
 	void CopyFromBufferToTexture(FMetalBufferPtr SourceBuffer, uint32 SourceOffset, uint32 SourceBytesPerRow, uint32 SourceBytesPerImage, MTL::Size SourceSize, MTL::Texture* DestTexture, uint32 DestSlice, uint32 DestLevel, MTL::Origin DestOrigin, MTL::BlitOption Options);
 	void CopyFromTextureToTexture(MTL::Texture* SourceTexture, uint32 SourceSlice, uint32 SourceLevel, MTL::Origin SourceOrigin, MTL::Size SourceSize, MTL::Texture* DestTexture, uint32 DestSlice, uint32 DestLevel, MTL::Origin DestOrigin);
+	void CopyFromTextureToTexture(MTL::Texture* SourceTexture, MTL::Texture* DestTexture);
 	void CopyFromBufferToBuffer(FMetalBufferPtr SourceBuffer, NS::UInteger SourceOffset, FMetalBufferPtr DestBuffer, NS::UInteger DestOffset, NS::UInteger Size);
 
 #if METAL_RHI_RAYTRACING

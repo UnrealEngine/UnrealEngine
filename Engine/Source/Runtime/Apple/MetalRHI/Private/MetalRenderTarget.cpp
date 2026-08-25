@@ -96,6 +96,8 @@ void ReadSurfaceDataInternal(FMetalDevice* Device, FRHITexture* TextureRHI, FInt
 		return;
 	}
 
+	FMetalSurface::FScopedTextureAccess AccessGuard(*Surface);
+
 	if (GMetalUseTexGetBytes && Surface->GetDesc().Format != PF_DepthStencil && Surface->GetDesc().Format != PF_ShadowDepth)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_MetalTexturePageOffTime);
@@ -346,7 +348,9 @@ void FMetalDynamicRHI::RHIReadSurfaceFloatData(FRHITexture* TextureRHI, FIntRect
         UE_LOGF(LogRHI, Error, "Trying to read from an uninitialised texture.");
         return;
     }
-    
+
+	FMetalSurface::FScopedTextureAccess AccessGuard(*Surface);
+
 	// verify the input image format (but don't crash)
 	if (Surface->GetDesc().Format != PF_FloatRGBA)
 	{
@@ -426,13 +430,15 @@ void FMetalDynamicRHI::RHIRead3DSurfaceFloatData(FRHITexture* TextureRHI,FIntRec
 		UE_LOGF(LogRHI, Error, "Trying to read from an uninitialised texture.");
 		return;
 	}
-	
+
+	FMetalSurface::FScopedTextureAccess AccessGuard(*Surface);
+
 	// verify the input image format (but don't crash)
 	if (Surface->GetDesc().Format != PF_FloatRGBA)
 	{
 		UE_LOGF(LogRHI, Log, "Trying to read non-FloatRGBA surface.");
 	}
-	
+
 	// allocate output space
 	const uint32 SizeX = InRect.Width();
 	const uint32 SizeY = InRect.Height();

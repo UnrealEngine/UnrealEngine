@@ -435,6 +435,8 @@ FMetalDevice::~FMetalDevice()
 
 void FMetalDevice::PostInit()
 {
+	Heap.Init(GetCommandQueue(EMetalQueueType::Direct));
+
 #if METAL_RHI_RAYTRACING
 	InitializeRayTracing();
 #endif
@@ -448,7 +450,6 @@ void FMetalDevice::PostInit()
 	{
 		TimestampPool = new FMetal4TimestampPool(*this);
 	}
-	Heap.Init(GetCommandQueue(EMetalQueueType::Direct));
 }
 
 void FMetalDevice::EnumerateFeatureSupport()
@@ -629,7 +630,7 @@ FMetalBufferPtr FMetalDevice::CreatePooledBuffer(FMetalPooledBufferArgs const& A
 								MTL::ResourceHazardTrackingModeTracked;
 	}
 	
-    FMetalBufferPtr Buffer = Heap.CreateBuffer(Args.Size, RequestedBufferOffsetAlignment, Args.Flags, FMetalCommandQueueBase::GetCompatibleResourceOptions((MTL::ResourceOptions)(CpuResourceOption | HazardTrackingMode | ((NS::UInteger)Args.Storage << MTL::ResourceStorageModeShift))));
+    FMetalBufferPtr Buffer = Heap.CreateBuffer(Args.Size, RequestedBufferOffsetAlignment, Args.Flags, FMetalCommandQueueBase::GetCompatibleResourceOptions((MTL::ResourceOptions)(CpuResourceOption | HazardTrackingMode | ((NS::UInteger)Args.Storage << MTL::ResourceStorageModeShift))), false, Args.Owner);
 	
     check(Buffer);
 

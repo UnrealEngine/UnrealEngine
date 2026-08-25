@@ -1255,8 +1255,8 @@ public:
 		}
 
 		FMetalCommandQueueBase& CommandQueue = Device.GetCommandQueue(EMetalQueueType::Direct);
-		CommandQueue.MakeResourceResident(VisibleFunctionTable);
-		CommandQueue.MakeResourceResident(IntersectionFunctionTable);
+		CommandQueue.AddResidencyDeferred(VisibleFunctionTable);
+		CommandQueue.AddResidencyDeferred(IntersectionFunctionTable);
 
 		check(PipelineStateObject);
 
@@ -1299,12 +1299,12 @@ public:
 				FMetalCommandQueueBase& CommandQueue = InDevice->GetCommandQueue(EMetalQueueType::Direct);
 				if (VisibleTable)
 				{
-					CommandQueue.RemoveResourceResidency(VisibleTable);
+					CommandQueue.RemoveResidencyDeferred(VisibleTable);
 					VisibleTable->release();
 				}
 				if (IntersectionTable)
 				{
-					CommandQueue.RemoveResourceResidency(IntersectionTable);
+					CommandQueue.RemoveResidencyDeferred(IntersectionTable);
 					IntersectionTable->release();
 				}
 			});
@@ -1680,7 +1680,13 @@ void TMetalRHICommandContext<TEnc>::WriteCompactedAccelerationStructureSize(MTLA
 		Encoder.BeginAccelerationStructureCommandEncoding();
 	}
 
-	Encoder.WriteCompactedAccelerationStructureSize(AccelerationStructure.get(), CompactedStructureSizeBuffer->GetMTLBuffer(), Offset);
+	// GetMTLBuffer() is the shared parent, so the sub-allocation offset has to be added here - the
+	// encoders take a raw MTL::Buffer and cannot know it, while the CPU readback goes through
+	// Contents() which does apply it. Without this the GPU writes over a neighbouring allocation and
+	// the size is never observed.
+	Encoder.WriteCompactedAccelerationStructureSize(AccelerationStructure.get(),
+		CompactedStructureSizeBuffer->GetMTLBuffer(),
+		CompactedStructureSizeBuffer->GetOffset() + Offset);
 }
 
 template<typename TEnc>

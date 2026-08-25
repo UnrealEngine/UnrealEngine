@@ -73,7 +73,6 @@ void FMetalCommandAllocatorPool::ReleaseAllocator(MTL4::CommandAllocator* Alloca
 	}
 
 	FScopeLock Lock(&PoolLock);
-
 	FreeAllocators.Add(Allocator);
 }
 
@@ -309,6 +308,11 @@ FMetal4CommandQueue::~FMetal4CommandQueue()
 		CommandQueue = nullptr;
 	}
 	
+	{
+		FScopeLock PendingLock(&ResidencyPendingLock);
+		PendingResidencyChanges.Reset();
+	}
+
 	if (ResidencySet)
 	{
 		FScopeLock Lock(&ResidencySetLock);
@@ -389,6 +393,8 @@ void FMetal4CommandQueue::CommitCommandBuffer(FMetalCommandBuffer* CommandBuffer
 	CommitOptions->addFeedbackHandler(FeedbackHandler);
 
 	MTLCmdBuffer->endCommandBuffer();
+
+	FlushResidencyChanges();
 
 	CommandQueue->commit(&MTLCmdBuffer, 1, CommitOptions.get());
 
@@ -477,6 +483,8 @@ void FMetal4CommandQueue::CommitCommandBufferBatch(TConstArrayView<FMetalCommand
 		};
 	CommitOptions->addFeedbackHandler(FeedbackHandler);
 
+	FlushResidencyChanges();
+
 	CommandQueue->commit(RawCBs.GetData(), RawCBs.Num(), CommitOptions.get());
 
 	// Present per CB after commit.
@@ -524,32 +532,57 @@ void FMetal4CommandQueue::ReleaseAllocator(MTL4::CommandAllocator* Allocator)
 	}
 }
 
-void FMetal4CommandQueue::MakeResourceResidentImpl(MTL::Allocation* Resource)
+void FMetal4CommandQueue::AddResidencyDeferredImpl(MTL::Allocation* Resource)
 {
+	FScopeLock PendingLock(&ResidencyPendingLock);
+	PendingResidencyChanges.Add({ NS::RetainPtr(Resource), true });
+}
+
+void FMetal4CommandQueue::RemoveResidencyDeferredImpl(MTL::Allocation* Resource)
+{
+	FScopeLock PendingLock(&ResidencyPendingLock);
+	PendingResidencyChanges.Add({ NS::RetainPtr(Resource), false });
+}
+
+void FMetal4CommandQueue::FlushResidencyChanges()
+{
+	TArray<FPendingResidencyChange> Changes;
+	{
+		FScopeLock PendingLock(&ResidencyPendingLock);
+		if (PendingResidencyChanges.IsEmpty())
+		{
+			return;
+		}
+		Changes = MoveTemp(PendingResidencyChanges);
+	}
+
 	FScopeLock Lock(&ResidencySetLock);
-	ResidencySet->addAllocation(Resource);
+	for (const FPendingResidencyChange& Change : Changes)
+	{
+		if (Change.bAdd)
+		{
+			ResidencySet->addAllocation(Change.Resource.get());
+		}
+		else
+		{
+			ResidencySet->removeAllocation(Change.Resource.get());
+		}
+	}
 	ResidencySet->commit();
 }
 
-void FMetal4CommandQueue::RemoveResourceResidencyImpl(MTL::Allocation* Resource)
-{
-	FScopeLock Lock(&ResidencySetLock);
-	ResidencySet->removeAllocation(Resource);
-	ResidencySet->commit();
-}
-
-void FMetalCommandQueueBase::MakeResourceResident(MTL::Allocation* Resource)
+void FMetalCommandQueueBase::AddResidencyDeferred(MTL::Allocation* Resource)
 {
 	if (bIsMetal4)
 	{
-		static_cast<FMetal4CommandQueue*>(this)->MakeResourceResidentImpl(Resource);
+		static_cast<FMetal4CommandQueue*>(this)->AddResidencyDeferredImpl(Resource);
 	}
 }
 
-void FMetalCommandQueueBase::RemoveResourceResidency(MTL::Allocation* Resource)
+void FMetalCommandQueueBase::RemoveResidencyDeferred(MTL::Allocation* Resource)
 {
 	if (bIsMetal4)
 	{
-		static_cast<FMetal4CommandQueue*>(this)->RemoveResourceResidencyImpl(Resource);
+		static_cast<FMetal4CommandQueue*>(this)->RemoveResidencyDeferredImpl(Resource);
 	}
 }

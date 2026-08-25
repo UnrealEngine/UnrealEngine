@@ -455,10 +455,11 @@ void FRHIMemoryPool::TryClear(FRHIContextArray const& Contexts, FRHIPoolAllocato
 				if (TargetPool->TryAllocate(SizeToAllocate, AllocationAlignment, SupportedResourceTypes, TempTargetAllocation))
 				{
 					// RHI specific handling of the actual defrag request
-					InAllocator->HandleDefragRequest(Contexts, BlockToMove, TempTargetAllocation);
-
-					// Increment the working copy size
-					CopySize += BlockToMove->GetSize();
+					if (InAllocator->HandleDefragRequest(Contexts, BlockToMove, TempTargetAllocation))
+					{
+						// Only charge the copy budget for moves that actually happened.
+						CopySize += BlockToMove->GetSize();
+					}
 
 					break;
 				}

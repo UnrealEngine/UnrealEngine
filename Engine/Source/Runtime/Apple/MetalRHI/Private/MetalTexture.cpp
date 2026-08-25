@@ -9,6 +9,7 @@
 #include "MetalDynamicRHI.h"
 #include "MetalProfiler.h" // for STAT_MetalTexturePageOffTime
 #include "MetalCommandBuffer.h"
+#include "MetalPoolAllocator.h"
 #include "RenderUtils.h"
 #include "Containers/ResourceArray.h"
 #include "Misc/ScopeRWLock.h"
@@ -585,6 +586,7 @@ FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc 
 	, Device			(MetalDevice)
 	, FormatKey         (CreateDesc.FormatKey)
 	, Viewport          (nullptr)
+	, TextureDescriptor (CreateDesc.Desc)
 	, TotalTextureSize  (0)
 {
 	check(CreateDesc.Extent.X > 0 && CreateDesc.Extent.Y > 0 && CreateDesc.NumMips > 0);
@@ -666,6 +668,16 @@ FMetalSurface::FMetalSurface(FMetalDevice& MetalDevice, FMetalTextureCreateDesc 
 		}
 		
 		METAL_FATAL_ASSERT(Texture, "Failed to create texture, desc %ls", *NSStringToFString(CreateDesc.Desc->description()));
+
+		if (PoolAllocator != nullptr)
+		{
+			// Must match what Texture was actually created from - the fixups above only touch this copy.
+			TextureDescriptor = NewCreateDesc.Desc;
+		}
+		else
+		{
+			TextureDescriptor.reset();
+		}
 
 #if RHI_USE_RESOURCE_DEBUG_NAME
 		Texture->setLabel(DebugName);
@@ -866,6 +878,15 @@ FMetalSurface::~FMetalSurface()
 		FMetalDynamicRHI::Get().DeferredDelete(BackingBuffer);	
 	}
 	
+	if (PoolAllocator != nullptr)
+	{
+		// Every block this surface owns must be disowned, not just Texture - a still-owned
+		// block dangling to a deleted surface is a defrag use-after-free.
+		if (MSAATexture)        { PoolAllocator->ClearAllocationOwner(MSAATexture.get()); }
+		if (MSAAResolveTexture) { PoolAllocator->ClearAllocationOwner(MSAAResolveTexture.get()); }
+		if (Texture)            { PoolAllocator->ClearAllocationOwner(Texture.get()); }
+	}
+
 	if (MSAATexture)
 	{
 		if (Texture != MSAATexture)
@@ -873,7 +894,7 @@ FMetalSurface::~FMetalSurface()
 			SafeRelease(MSAATexture);
 		}
 	}
-	
+
 	//do the same as above.  only do a [release] if it's the same as texture.
 	if (MSAAResolveTexture)
 	{
@@ -882,7 +903,7 @@ FMetalSurface::~FMetalSurface()
 			SafeRelease(MSAAResolveTexture);
 		}
 	}
-	
+
 	if (!(GetDesc().Flags & TexCreate_Presentable) && Texture)
 	{
 		SafeRelease(Texture);
@@ -911,6 +932,68 @@ FMetalSurface::~FMetalSurface()
 		}
 	}
 #endif
+}
+
+bool FMetalSurface::OnAllocationMoved(const FRHIPoolMoveRequest& Request)
+{
+	// PoolAllocator is only set for pool-allocated textures, so drawable-backed, viewport-owned and FMetalExternalSurface textures exit here
+	if (!Texture || PoolAllocator == nullptr)
+	{
+		return false;
+	}
+
+	// MSAA and resolve textures are separate allocations; moving only the primary would leave the surface internally inconsistent. BackingBuffer is a second allocation for atomics and is redundant with bindless.
+	if (MSAATexture || MSAAResolveTexture || BackingBuffer)
+	{
+		return false;
+	}
+
+	// Can't relocate while a Lock()/Unlock() pair is outstanding
+	if (HasOutstandingLock())
+	{
+		return false;
+	}
+
+	MTL_SCOPED_AUTORELEASE_POOL;
+
+	FRHIPoolAllocationData& NewData = *Request.NewData;
+
+	MTL::Heap* Heap = PoolAllocator->GetHeapForBlock(NewData);
+	if (Heap == nullptr)
+	{
+		return false;
+	}
+
+	if (!TextureDescriptor)
+	{
+		return false;
+	}
+
+	MTLTexturePtr NewTexture = NS::TransferPtr(Heap->newTexture(TextureDescriptor.get(), NewData.GetOffset()));
+	if (!NewTexture)
+	{
+		return false;
+	}
+
+	PoolAllocator->RekeyLiveAllocation(Texture.get(), NewTexture.get());
+	Texture = NewTexture;
+
+	FMetalContextArray MetalContexts(Request.Contexts);
+	FMetalRHICommandContext* Context = MetalContexts[ERHIPipeline::Graphics];
+
+	UpdateLinkedViews(Context);
+
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+	if (BindlessHandle.IsValid() && IsMetalBindlessEnabled())
+	{
+		FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
+		check(BindlessDescriptorManager);
+
+		BindlessDescriptorManager->UpdateDescriptor(Context, BindlessHandle, Texture.get(), EMetalDescriptorUpdateType::GPU);
+	}
+#endif
+
+	return true;
 }
 
 void FMetalSurface::SafeRelease(MTLTexturePtr InTexture)
@@ -1053,6 +1136,8 @@ void FMetalSurface::UpdateSurfaceAndDestroySourceBuffer(FMetalRHICommandContext*
 
 FRHILockTextureResult FMetalSurface::Lock(const FRHILockTextureArgs& Arguments, bool bSingleLayer)
 {
+	++OutstandingLockCount;
+
 	const uint32 ResourceIndex = UE::RHICore::GetLockArrayIndex(GetDesc(), Arguments);
 
 	FRHILockTextureResult Result;
@@ -1184,6 +1269,8 @@ FRHILockTextureResult FMetalSurface::Lock(const FRHILockTextureArgs& Arguments, 
 void FMetalSurface::Unlock(const FRHILockTextureArgs& Arguments)
 {
 	check(IsInRenderingThread());
+	check(OutstandingLockCount > 0);
+	--OutstandingLockCount;
 
 	FRHILockTracker::FTextureLockParams Params = GRHILockTracker.Unlock(Arguments);
 	FMetalBufferPtr* SourceData = reinterpret_cast<FMetalBufferPtr*>(Params.Data);
@@ -2103,8 +2190,12 @@ void FMetalDynamicRHI::RHIUpdateTextureReference(FRHICommandListBase& RHICmdList
 			if(DestHandle.IsValid())
 			{
 				FMetalSurface* NewSurface = GetMetalSurfaceFromRHITexture(NewTexture);
-				
+
 				MetalTextureRefSRV->SurfaceOverride = NewSurface;
+
+				// See FMetalShaderResourceView::RelinkToSurfaceOverride: without this, a later FMetalSurface::OnAllocationMoved on NewSurface would never find this view.
+				MetalTextureRefSRV->RelinkToSurfaceOverride();
+
 				FMetalRHICommandContext& Context = FMetalRHICommandContext::Get(ExecutingCmdList);
 				MetalTextureRefSRV->UpdateView(&Context, false);
 			}

@@ -10,6 +10,7 @@
 #include "BoundShaderStateCache.h"
 #include "MetalShaderResources.h"
 #include "MetalSubmission.h"
+#include "RHIPoolAllocator.h"
 #include "ShaderCodeArchive.h"
 #include "Templates/TypeHash.h"
 
@@ -94,6 +95,8 @@ public:
 	}
 	
 	MTL::Buffer* GetMTLBuffer() {return Buffer;};
+
+	IMetalBufferAllocator* GetAllocator() const { return Allocator; }
     
     void MarkDeleted()
     {
@@ -215,13 +218,20 @@ inline uint32 GetTypeHash(const MTLTexturePtr& TexturePtr)
 }
 
 // Metal RHI texture resource
-class METALRHI_API FMetalSurface : public FRHITexture, public FMetalViewableResource
+class METALRHI_API FMetalSurface : public FRHITexture, public FMetalViewableResource, public FRHIPoolResource
 {
 public:
-	/** 
+	/**
 	 * Constructor that will create Texture and Color/DepthBuffers as needed
 	 */
 	FMetalSurface(FMetalDevice& Device, FMetalTextureCreateDesc const& CreateDesc, MTL::Heap* InPlacementHeap = nullptr, uint64 InPlacementOffset = 0);
+
+	/**
+	Relocate this surface's pooled backing to Request.NewData's pool and offset: recreate the
+	MTL::Texture there, then refresh every linked view (which also repoints their bindless
+	descriptors). The data copy is scheduled by the caller, not here.
+	*/
+	bool OnAllocationMoved(const FRHIPoolMoveRequest& Request);
 
 	/**
 	 * Destructor
@@ -332,7 +342,30 @@ public:
 	
 	// For back-buffers, the owning viewport.
 	class FMetalViewport* Viewport;
-	
+
+	// Set only when Texture came from a pool.
+	class FMetalPoolAllocator* PoolAllocator = nullptr;
+
+	// Retained so a relocated texture can be recreated exactly.
+	MTLTextureDescriptorPtr TextureDescriptor;
+
+	// True while a Lock()/Unlock() pair is outstanding on any mip/slice.
+	bool HasOutstandingLock() const { return OutstandingLockCount > 0; }
+
+	// Blocks relocation for the scope, for CPU-visible reads of Texture that don't go through
+	// Lock()/Unlock() (e.g. a blit-based readback holding a raw MTL::Texture* across a GPU flush).
+	struct FScopedTextureAccess
+	{
+		explicit FScopedTextureAccess(FMetalSurface& InSurface) : Surface(InSurface) { ++Surface.OutstandingLockCount; }
+		~FScopedTextureAccess() { check(Surface.OutstandingLockCount > 0); --Surface.OutstandingLockCount; }
+
+		FScopedTextureAccess(const FScopedTextureAccess&) = delete;
+		FScopedTextureAccess& operator=(const FScopedTextureAccess&) = delete;
+
+	private:
+		FMetalSurface& Surface;
+	};
+
 private:
 	/** Safely releases the texture when not in use
 	 * @param MTLTexturePtr Texture from surface to be released
@@ -342,7 +375,10 @@ private:
 	FCriticalSection DrawableMutex;
 	
 protected:
-	
+
+	// Non-zero while a Lock()/Unlock() pair is outstanding on any mip/slice.
+	int32 OutstandingLockCount = 0;
+
 	// how much memory is allocated for this texture
 	uint64 TotalTextureSize;
 	
@@ -374,9 +410,15 @@ public:
 	uint32 Len = 0;
 };
 
-class FMetalRHIBuffer final : public FRHIBuffer, public FMetalViewableResource
+class FMetalRHIBuffer final : public FRHIBuffer, public FMetalViewableResource, public FRHIPoolResource
 {
 public:
+	/**
+	Relocate this buffer's pooled backing to Request.NewData's pool and offset: recreate the
+	MTL::Buffer there, then refresh every linked view (which also repoints their bindless
+	descriptors).
+	*/
+	bool OnAllocationMoved(const FRHIPoolMoveRequest& Request);
 	FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& MetalDevice, const FRHIBufferCreateDesc& CreateDesc, FResourceArrayUploadInterface* InResourceArray);
 	FMetalRHIBuffer(FRHICommandListBase& RHICmdList, FMetalDevice& MetalDevice, const FRHIBufferCreateDesc& CreateDesc, MTL::Heap* InPlacementHeap, uint64 InPlacementOffset);
 
@@ -613,6 +655,15 @@ public:
     }
 	
 	FMetalSurface* SurfaceOverride;
+
+	void RelinkToSurfaceOverride()
+	{
+		Unlink();
+		if (SurfaceOverride)
+		{
+			LinkHead(SurfaceOverride->LinkedViews);
+		}
+	}
 #endif // PLATFORM_SUPPORTS_BINDLESS_RENDERING
 };
 

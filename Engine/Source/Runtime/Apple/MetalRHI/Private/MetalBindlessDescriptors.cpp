@@ -295,6 +295,21 @@ void FMetalBindlessDescriptorManager::UpdateDescriptor(FRHICommandListBase& RHIC
 	UpdateDescriptor(RHICmdList, DescriptorHandle, Descriptor, UpdateType);
 }
 
+void FMetalBindlessDescriptorManager::UpdateDescriptor(FMetalRHICommandContext* Context, FRHIDescriptorHandle DescriptorHandle, MTL::Texture* Texture, EMetalDescriptorUpdateType UpdateType)
+{
+	IRDescriptorTableEntry Descriptor = CreateDescriptor(Texture);
+
+	if (Context && UpdateType != EMetalDescriptorUpdateType::Immediate)
+	{
+		check(GIsRHIInitialized);
+		Context->EnqueueDescriptorUpdate(DescriptorHandle, Descriptor);
+	}
+	else
+	{
+		StandardResources.UpdateDescriptorImmediately(DescriptorHandle, Descriptor);
+	}
+}
+
 void FMetalBindlessDescriptorManager::UpdateDescriptor(FMetalRHICommandContext* Context, FRHIDescriptorHandle DescriptorHandle, FMetalResourceViewBase* Resource, EMetalDescriptorUpdateType UpdateType)
 {
 	IRDescriptorTableEntry Descriptor = CreateDescriptor(Resource);

@@ -20,6 +20,7 @@
 #include "MetalRHICommandContextT.h"
 #include "MetalRHIPrivate.h"
 #include "MetalCommandBuffer.h"
+#include "MetalPoolAllocator.h"
 #include "MetalTransientResourceAllocator.h"
 #include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
@@ -1201,6 +1202,16 @@ void FMetalDynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICmd
 #endif // METAL_RHI_RAYTRACING
 	});
 
+	if (MetalUsePoolAllocator())
+	{
+		RHICmdList.EnqueueLambdaMultiPipe(ERHIPipeline::Graphics, FRHICommandListBase::EThreadFence::Enabled, TEXT("Metal PoolDefrag"),
+			[this](FRHIContextArray const& Contexts)
+		{
+			MTL_SCOPED_AUTORELEASE_POOL;
+			MetalTickPoolAllocatorDefrag(Device->GetResourceHeap().GetPoolAllocators(), Contexts);
+		});
+	}
+
 	FDynamicRHI::RHIEndFrame_RenderThread(RHICmdList);
 }
 
@@ -1219,6 +1230,13 @@ void FMetalDynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 			TransientHeapCache->GarbageCollect();
 		}
 	}
+
+#if STATS
+	if (MetalUsePoolAllocator())
+	{
+		MetalUpdatePoolAllocatorStats(Device->GetResourceHeap().GetPoolAllocators());
+	}
+#endif
 
 	// Close the previous frame's timing and start a new one
 	auto Lambda = [this, OldTiming = MoveTemp(CurrentTimingPerQueue)]()

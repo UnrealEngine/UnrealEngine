@@ -102,9 +102,7 @@ void FMetalSuballocatedUniformBuffer::Update(FRHICommandListBase& RHICmdList, co
 // pushes the data in Contents into that GPU backing store
 // The amount of data read from Contents is given by the Layout
 void FMetalSuballocatedUniformBuffer::PushToGPUBacking(const void* Contents)
-{    
-	FMetalTempAllocator* Allocator = Device.GetUniformAllocator();
-	
+{
 	if(BackingBuffer)
 	{
 		FMetalDynamicRHI::Get().DeferredDelete(BackingBuffer);
@@ -116,7 +114,7 @@ void FMetalSuballocatedUniformBuffer::PushToGPUBacking(const void* Contents)
 	
 	if(!BackingBuffer)
 	{
-		UE_LOGF(LogMetal, Fatal, "BackingBuffer returned from MetalTempAllocator::Allocate is nullptr");
+		UE_LOGF(LogMetal, Fatal, "BackingBuffer returned from FMetalDevice::CreatePooledBuffer is nullptr");
 	}
 	
 	uint8* ConstantSpace = reinterpret_cast<uint8*>(BackingBuffer->Contents());

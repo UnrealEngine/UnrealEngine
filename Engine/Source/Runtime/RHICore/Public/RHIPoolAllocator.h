@@ -3,6 +3,7 @@
 
 #include "Containers/Array.h"
 #include "HAL/CriticalSection.h"
+#include "Misc/EnumClassFlags.h"
 #include "RHIFwd.h"
 #include "RHIPipeline.h"
 
@@ -30,6 +31,7 @@ enum class ERHIPoolResourceTypes
 	NonRTDSTextures = 0x4,
 	All				= Buffers | RTDSTextures | NonRTDSTextures,
 };
+ENUM_CLASS_FLAGS(ERHIPoolResourceTypes);
 
 /**
 @brief How a pool provides backing memory for its allocations
@@ -110,6 +112,12 @@ public:
 	void SetOwner(FRHIPoolResource* InOwner) { check(Owner == nullptr); Owner = InOwner; }
 	FRHIPoolResource* GetOwner() const { return Owner; }
 
+	// Reassign the owner when one resource hands its live backing to another and is then destroyed.
+	void TransferOwner(FRHIPoolResource* InOwner) { check(Owner != nullptr && InOwner != nullptr); Owner = InOwner; }
+
+	// Disown the allocation while it is still live. Needed where the block outlives its owner.
+	void ClearOwner() { Owner = nullptr; }
+
 	// Unlock can be public - no lock required
 	bool IsLocked() const { return (Locked == 1); }
 	void Unlock() { check(Locked == 1); Locked = 0; }
@@ -155,6 +163,19 @@ private:
 	FRHIPoolAllocationData* AliasAllocation;		// Linked list of aliases
 
 	FRHIPoolResource* Owner;
+};
+
+
+/**
+@brief Parameters for relocating a pooled allocation 
+**/
+struct FRHIPoolMoveRequest
+{
+	// Contexts for both pipes; the data copy must be ordered against both before the old memory unlocks.
+	FRHIContextArray const& Contexts;
+
+	// Destination block, already locked. Unlock happens via frame fence in the backend.
+	FRHIPoolAllocationData* NewData;
 };
 
 

@@ -9,6 +9,7 @@
 #include "MetalRHIPrivate.h"
 #include "MetalResources.h"
 #include "Containers/LockFreeList.h"
+#include "RHIPoolAllocator.h"
 #include "ResourcePool.h"
 
 class FMetalCommandQueueBase;
@@ -34,12 +35,18 @@ struct FMetalPooledBufferArgs
 	EBufferUsageFlags Flags;
 	MTL::StorageMode Storage;
 	MTL::CPUCacheMode CpuCacheMode;
+
+	// The FRHIPoolResource that will own this allocation
+	FRHIPoolResource* Owner = nullptr;
 };
 
 class IMetalBufferAllocator
 {
 public:
 	virtual void ReleaseBuffer(FMetalBuffer* Buffer) = 0;
+
+	// Only for FMetalPoolAllocator
+	virtual class FMetalPoolAllocator* AsPoolAllocator() { return nullptr; }
 };
 
 class FMetalSubBufferHeap : public IMetalBufferAllocator
@@ -150,6 +157,8 @@ struct FMetalRingBufferRef
 
 class FMetalResourceHeap;
 class FMetalCommandBuffer;
+class FMetalPoolAllocator;
+enum class EMetalMemoryClass : uint8;
 
 class FMetalSubBufferRing : public IMetalBufferAllocator
 {
@@ -432,8 +441,10 @@ public:
 	~FMetalResourceHeap();
 	
 	void Init(FMetalCommandQueueBase& Queue);
-	
-	FMetalBufferPtr CreateBuffer(uint32 Size, uint32 Alignment, EBufferUsageFlags Flags, MTL::ResourceOptions Options, bool bForceUnique = false);
+
+	const TArray<TUniquePtr<FMetalPoolAllocator>>& GetPoolAllocators() const { return PoolAllocators; }
+
+	FMetalBufferPtr CreateBuffer(uint32 Size, uint32 Alignment, EBufferUsageFlags Flags, MTL::ResourceOptions Options, bool bForceUnique = false, FRHIPoolResource* InOwner = nullptr);
 	MTLTexturePtr CreateTexture(MTL::TextureDescriptor* Desc, FMetalSurface* Surface);
 	
 	virtual void ReleaseBuffer(FMetalBuffer* Buffer) override;
@@ -452,7 +463,36 @@ private:
 	TextureHeapSize TextureSizeToIndex(uint32 Size);
 	
 	MTLHeapPtr GetTextureHeap(MTL::TextureDescriptor* Desc, MTL::SizeAndAlign Size);
-	
+
+	FMetalPoolAllocator* FindPoolAllocator(EMetalMemoryClass InClass, ERHIPoolResourceTypes InType,
+											ERHIResourceAllocationStrategy InStrategy, uint32 InAlignment,
+											bool bInAccelerationStructures = false) const;
+
+	bool ReleaseTextureToPool(MTL::Texture* Texture);
+
+	FMetalBufferPtr CreateStandaloneBuffer(uint32 Size, MTL::ResourceOptions Options);
+	MTLTexturePtr CreateStandaloneTexture(MTL::TextureDescriptor* Desc);
+
+	bool ReleaseStandaloneBuffer(MTL::Buffer* InBuffer);
+	bool ReleaseStandaloneTexture(MTL::Texture* InTexture);
+
+#if METAL_RHI_RAYTRACING
+	MTLAccelerationStructurePtr CreateStandaloneAccelerationStructure(uint32 Size);
+	bool ReleaseStandaloneAccelerationStructure(MTL::AccelerationStructure* InAccelerationStructure);
+#endif
+
+	// Keyed on the native handle, guarded by InUseResourcesCS.
+	TSet<const void*> StandaloneResources;
+
+	bool bInitialized = false;
+
+	// Set once in Init. Selects between the pool/standalone pair and the legacy allocators.
+	bool bPoolingEnabled = false;
+
+#if METAL_RHI_RAYTRACING
+	bool ReleasePooledAccelerationStructure(MTL::AccelerationStructure* InAccelerationStructure);
+#endif
+
 private:
 	static uint32 MagazineSizes[NumMagazineSizes];
 	static uint32 HeapSizes[NumHeapSizes];
@@ -463,7 +503,9 @@ private:
 	FMetalDevice& 			Device;
 	FCriticalSection 		Mutex;
 	FMetalCommandQueueBase* Queue;
-	
+
+	TArray<TUniquePtr<FMetalPoolAllocator>> PoolAllocators;
+
 	/** Small allocations (<= 4KB) are made from magazine allocators that use sub-ranges of a buffer */
     TArray<FMetalSubBufferMagazine*> SmallBuffers[NumUsageTypes][NumAllocTypes][NumMagazineSizes];
 

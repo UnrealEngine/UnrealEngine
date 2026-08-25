@@ -1493,6 +1493,18 @@ void FMetal4CommandEncoder::CopyFromTextureToTexture(MTL::Texture* SourceTexture
 	EmitBlitWorkBarriers();
 }
 
+void FMetal4CommandEncoder::CopyFromTextureToTexture(MTL::Texture* SourceTexture, MTL::Texture* DestTexture)
+{
+	METAL_TRACE_COPY_TEXTURE_TO_TEXTURE(CommandBuffer, (uint64)(uintptr_t)SourceTexture, 0, 0, (uint64)(uintptr_t)DestTexture, 0, 0, SourceTexture->width(), SourceTexture->height(), SourceTexture->depth());
+	EnsureComputeEncoderForBlit();
+
+	FlushBarriers();
+
+	ComputeCommandEncoder->copyFromTexture(SourceTexture, DestTexture);
+
+	EmitBlitWorkBarriers();
+}
+
 void FMetal4CommandEncoder::CopyFromBufferToBuffer(FMetalBufferPtr SourceBuffer, NS::UInteger SourceOffset, FMetalBufferPtr DestBuffer, NS::UInteger DestOffset, NS::UInteger Size)
 {
 	METAL_TRACE_COPY_BUFFER_TO_BUFFER(CommandBuffer, SourceBuffer ? (uint64)(uintptr_t)SourceBuffer->GetMTLBuffer() : 0, SourceOffset, DestBuffer ? (uint64)(uintptr_t)DestBuffer->GetMTLBuffer() : 0, DestOffset, Size);

@@ -10,6 +10,7 @@
 #include "MetalCommandBuffer.h"
 #include "MetalCommandQueue.h"
 #include "MetalDynamicRHI.h"
+#include "MetalPoolAllocator.h"
 #include "Containers/ResourceArray.h"
 #include "RenderUtils.h"
 #include "MetalLLM.h"
@@ -303,6 +304,10 @@ void FMetalRHIBuffer::AllocateBuffer()
 #if METAL_POOL_BUFFER_BACKING
 	{
 		FMetalPooledBufferArgs ArgsCPU(&Device, AllocSize, GetDesc().Usage, Mode);
+
+		// Claim the allocation so defrag can relocate it through OnAllocationMoved.
+		ArgsCPU.Owner = this;
+
 		Buffer = Device.CreatePooledBuffer(ArgsCPU);
 	}
 #else
@@ -362,10 +367,86 @@ void FMetalRHIBuffer::ReleaseBuffer()
 		}
 
 		METAL_INC_DWORD_STAT_BY(MemFreed, CurrentBuffer->GetLength(), GetUsage());
+
+		// Disown the pooled block before handing the buffer to deferred deletion.
+		if (IMetalBufferAllocator* BufferAllocator = CurrentBuffer->GetAllocator())
+		{
+			if (FMetalPoolAllocator* PoolAllocator = BufferAllocator->AsPoolAllocator())
+			{
+				PoolAllocator->ClearAllocationOwner(CurrentBuffer.Get());
+			}
+		}
+
 		FMetalDynamicRHI::Get().DeferredDelete(CurrentBuffer);
 		CurrentBuffer.Reset();
 	}
 } 
+
+bool FMetalRHIBuffer::OnAllocationMoved(const FRHIPoolMoveRequest& Request)
+{
+	const bool bInvalidBuffer = !CurrentBuffer;
+
+	// Placement-heap buffers belong to a transient heap, not a pool.
+	const bool bHasPlacementHeap = PlacementHeap != nullptr;
+
+	if (bInvalidBuffer || bHasPlacementHeap)
+	{
+		return false;
+	}
+
+	IMetalBufferAllocator* BufferAllocator = CurrentBuffer->GetAllocator();
+	FMetalPoolAllocator* Allocator = BufferAllocator ? BufferAllocator->AsPoolAllocator() : nullptr;
+	if (Allocator == nullptr)
+	{
+		return false;	// legacy heap, magazine, ring or temp allocator
+	}
+
+	// Can't transfer if lock is inflight or transfer is in progress.
+	if (CurrentLockMode != RLM_Num || TransferBuffer.IsValid())
+	{
+		return false;
+	}
+
+#if METAL_RHI_RAYTRACING
+	// TODO: Carl - AS currently not supported
+	if (IsAccelerationStructure())
+	{
+		return false;
+	}
+#endif
+
+	MTL_SCOPED_AUTORELEASE_POOL;
+
+	FRHIPoolAllocationData& NewData = *Request.NewData;
+	const uint32 AllocSize = CurrentBuffer->GetLength();
+	const uint32 NewOffset = NewData.GetOffset();
+
+	FMetalBufferPtr NewBuffer;
+	if (Allocator->GetConfig().Strategy == ERHIResourceAllocationStrategy::PlacedResource)
+	{
+		MTL::Heap* Heap = Allocator->GetHeapForBlock(NewData);
+		const MTL::ResourceOptions Options = MetalResourceOptionsForClass(Allocator->GetConfig().MemoryClass, Device.IsMetal4Device());
+		NewBuffer = FMetalBufferPtr(new FMetalBuffer(Heap->newBuffer(AllocSize, Options, NewOffset), NS::Range(0, AllocSize), Allocator));
+	}
+	else
+	{
+		NewBuffer = FMetalBufferPtr(new FMetalBuffer(Allocator->GetBackingBufferForBlock(NewData), NS::Range(NewOffset, AllocSize), Allocator));
+	}
+
+	if (!NewBuffer || !NewBuffer->GetMTLBuffer())
+	{
+		return false;
+	}
+
+	Allocator->RekeyLiveAllocation(CurrentBuffer.Get(), NewBuffer.Get());
+	CurrentBuffer = NewBuffer;
+
+	// Repoints every linked SRV/UAV and their bindless descriptors
+	FMetalContextArray MetalContexts(Request.Contexts);
+	UpdateLinkedViews(MetalContexts[ERHIPipeline::Graphics]);
+
+	return true;
+}
 
 void FMetalRHIBuffer::AllocTransferBuffer(bool bOnRHIThread, uint32 InSize, EResourceLockMode LockMode)
 {
@@ -591,6 +672,15 @@ void FMetalRHIBuffer::TakeOwnership(FMetalRHIBuffer& Other)
     Size = Other.Size;
     Mode = Other.Mode;
     
+	// If pool allocated we need to change owner
+	if (CurrentBuffer && CurrentBuffer->GetAllocator())
+	{
+		if (FMetalPoolAllocator* Allocator = CurrentBuffer->GetAllocator()->AsPoolAllocator())
+		{
+			Allocator->TransferAllocationOwner(CurrentBuffer.Get(), this);
+		}
+	}
+
 	Other.CurrentBuffer.Reset();
     Other.TransferBuffer = nullptr;
     Other.CurrentLockMode = RLM_Num;

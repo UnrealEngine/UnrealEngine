@@ -682,6 +682,14 @@ void TMetalRHICommandContext<TEnc>::CopyFromTextureToTexture(MTL::Texture* Textu
 }
 
 template<typename TEnc>
+void TMetalRHICommandContext<TEnc>::CopyFromTextureToTexture(MTL::Texture* Texture, MTL::Texture* toTexture)
+{
+	BeginBlitEncoder();
+	Encoder.CopyFromTextureToTexture(Texture, toTexture);
+	EndBlitEncoder();
+}
+
+template<typename TEnc>
 void TMetalRHICommandContext<TEnc>::CopyFromBufferToBuffer(FMetalBufferPtr SourceBuffer, NS::UInteger SourceOffset, FMetalBufferPtr DestinationBuffer, NS::UInteger DestinationOffset, NS::UInteger Size)
 {
 	BeginBlitEncoder();
@@ -979,6 +987,7 @@ FMetalContextArray::FMetalContextArray(FRHIContextArray const& Contexts)
 	template void TMetalRHICommandContext<TEnc>::CopyFromTextureToBuffer(MTL::Texture*, uint32, uint32, MTL::Origin, MTL::Size, FMetalBufferPtr, uint32, uint32, uint32, MTL::BlitOption); \
 	template void TMetalRHICommandContext<TEnc>::CopyFromBufferToTexture(FMetalBufferPtr, uint32, uint32, uint32, MTL::Size, MTL::Texture*, uint32, uint32, MTL::Origin, MTL::BlitOption); \
 	template void TMetalRHICommandContext<TEnc>::CopyFromTextureToTexture(MTL::Texture*, uint32, uint32, MTL::Origin, MTL::Size, MTL::Texture*, uint32, uint32, MTL::Origin); \
+	template void TMetalRHICommandContext<TEnc>::CopyFromTextureToTexture(MTL::Texture*, MTL::Texture*); \
 	template void TMetalRHICommandContext<TEnc>::CopyFromBufferToBuffer(FMetalBufferPtr, NS::UInteger, FMetalBufferPtr, NS::UInteger, NS::UInteger); \
 	template void TMetalRHICommandContext<TEnc>::EmitProducerBarrier(MTL::Stages, MTL::Stages, bool); \
 	template void TMetalRHICommandContext<TEnc>::EmitConsumerBarrier(MTL::Stages, MTL::Stages, bool); \

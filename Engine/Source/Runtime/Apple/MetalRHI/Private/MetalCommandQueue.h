@@ -108,16 +108,13 @@ public:
 	}
 
 	/*
-	 * Makes a resource resident, in Metal4 this uses MTL::ResidencySet.
+	 * Adds/removes a resource from the Metal4 MTL::ResidencySet (no-op on Metal 3). The commit is
+	 * batched to the next queue submit rather than issued synchronously.
 	 * Non-virtual: branches on bIsMetal4 to the Metal-4 impl (no-op on Metal 3).
 	 */
-	void MakeResourceResident(MTL::Allocation* Resource);
+	void AddResidencyDeferred(MTL::Allocation* Resource);
+	void RemoveResidencyDeferred(MTL::Allocation* Resource);
 
-	/*
-	 * Removes a resource from ResidencySet (no-op on Metal 3).
-	 */
-	void RemoveResourceResidency(MTL::Allocation* Resource);
-	
 	virtual void WaitForDrawable(CA::MetalDrawable* Drawable) {};
 
 #pragma mark - Public Command Queue Accessors -
@@ -270,23 +267,41 @@ public:
 	/*
 	 * Metal-4 residency-set update. Reached via FMetalCommandQueueBase's non-virtual forwarder.
 	 */
-	void MakeResourceResidentImpl(MTL::Allocation* Resource);
-	void RemoveResourceResidencyImpl(MTL::Allocation* Resource);
-	
+	void AddResidencyDeferredImpl(MTL::Allocation* Resource);
+	void RemoveResidencyDeferredImpl(MTL::Allocation* Resource);
+
+	/*
+	 * Applies every queued change in order and issues one commit.
+	 */
+	void FlushResidencyChanges();
+
 	virtual void WaitForDrawable(CA::MetalDrawable* Drawable) override final;
 
 	MTL4::CommandQueue* GetMTLCommandQueue()
 	{
 		return CommandQueue;
 	}
-	
+
 private:
+	struct FPendingResidencyChange
+	{
+		NS::SharedPtr<MTL::Allocation> Resource;
+		bool bAdd = false;
+	};
+
 	FMetalCommandAllocatorPool AllocatorPool;
 	MTL4::CommandQueue* CommandQueue;
-	
+
 	// Residency sets are not inherently thread safe
 	FCriticalSection ResidencySetLock;
-	
+
+	// Separate from ResidencySetLock so the batched commit does not block resource-creating thread.
+	FCriticalSection ResidencyPendingLock;
+
+	// Ordered, never split into add/remove sets: a freed heap's address can be reused by a later
+	// newHeap, so only strict program order reproduces the intended final state.
+	TArray<FPendingResidencyChange> PendingResidencyChanges;
+
 	// Currently a single global residency set
 	MTLResidencySetPtr ResidencySet;
 };

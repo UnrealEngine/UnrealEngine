@@ -31,7 +31,7 @@ FMetalTransientHeap::FMetalTransientHeap(const FInitializer& Initializer, FMetal
 
 	METAL_FATAL_ASSERT(Heap, "Failed to create a %llu byte transient heap.", Initializer.Size);
 
-	Device.GetCommandQueue(EMetalQueueType::Direct).MakeResourceResident(Heap.get());
+	Device.GetCommandQueue(EMetalQueueType::Direct).AddResidencyDeferred(Heap.get());
 
 #if STATS || ENABLE_LOW_LEVEL_MEM_TRACKER
 	MetalLLM::LogAllocHeap(Heap.get());
@@ -47,14 +47,14 @@ FMetalTransientHeap::~FMetalTransientHeap()
 
 	if (!GIsMetalInitialized)
 	{
-		Device.GetCommandQueue(EMetalQueueType::Direct).RemoveResourceResidency(Heap.get());
+		Device.GetCommandQueue(EMetalQueueType::Direct).RemoveResidencyDeferred(Heap.get());
 		return;
 	}
 
 	FMetalDynamicRHI::Get().DeferredDelete([InDevice = &Device, HeapPtr = Heap]()
 	{
 		FMetalCommandQueueBase& CommandQueue = InDevice->GetCommandQueue(EMetalQueueType::Direct);
-		CommandQueue.RemoveResourceResidency(HeapPtr.get());
+		CommandQueue.RemoveResidencyDeferred(HeapPtr.get());
 	});
 }
 
