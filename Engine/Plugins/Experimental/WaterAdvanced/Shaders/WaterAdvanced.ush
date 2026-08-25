@@ -170,6 +170,28 @@ float ComputeMipLevel(float2 uv, float2 sz)
 	return 0.5f * log2(max(MaxLengthSquared, 1e-8));
 }
 
+// Texture dimensions and mip count.
+//
+// The four-argument GetDimensions overload also returns NumberOfLevels, which lowers to
+// textureQueryLevels - an instruction the GLSL ES profile does not have, so querying it
+// fails the whole shader compile there. COMPILER_GLSL_ES3_1 is set only for the
+// GLSL_ES3_1_ANDROID format (see ShaderFormatOpenGL.cpp), so every other backend - Vulkan
+// and Metal on mobile included - keeps the exact queried count.
+//
+// The ES fallback derives the count and so assumes a full mip chain down to 1x1. It reads
+// the dimensions of the resource actually bound, so it follows per-platform LOD bias and
+// streaming residency on its own; it is only wrong for a texture whose chain is truncated
+// (mips disabled, or a max-size cap).
+void GetTextureDimsAndMipCount(Texture2D<float4> Tex, out float2 OutDims, out float OutNumMipLevels)
+{
+#if COMPILER_GLSL_ES3_1
+	Tex.GetDimensions(OutDims.x, OutDims.y);
+	OutNumMipLevels = floor(log2(max(OutDims.x, OutDims.y))) + 1;
+#else
+	Tex.GetDimensions(0, OutDims.x, OutDims.y, OutNumMipLevels);
+#endif
+}
+
 // Per-phase mip levels for the bracketed advection paths.
 //
 // Mips are derived from the *original* (un-bracketed) velocity so they stay
@@ -183,19 +205,21 @@ float ComputeMipLevel(float2 uv, float2 sz)
 float3 ComputeBracketedAdvectionMips(float2 UV, float2 Velocity, float3 PhaseTimes,
 	float AdvectedTextureScale, float TheMipBias, Texture2D<float4> Tex)
 {
-	float2 TexDims;
-	float Levels;
-	Tex.GetDimensions(0, TexDims.x, TexDims.y, Levels);
-
 	float3 MipLevels = TheMipBias;
 
 #if !VERTEXSHADER
+	// Only the pixel path needs the dimensions or the mip count, so the query stays inside
+	// the guard and the vertex shader does none of this work.
+	float2 TexDims;
+	float NumMipLevels;
+	GetTextureDimsAndMipCount(Tex, TexDims, NumMipLevels);
+
 	const float2 uv0 = AdvectUVSimple(Velocity, UV, PhaseTimes.x, float2(0, 0)) * AdvectedTextureScale;
 	const float2 uv1 = AdvectUVSimple(Velocity, UV, PhaseTimes.y, float2(0, 0)) * AdvectedTextureScale;
 	const float2 uv2 = AdvectUVSimple(Velocity, UV, PhaseTimes.z, float2(0, 0)) * AdvectedTextureScale;
 
 	MipLevels = float3(ComputeMipLevel(uv0, TexDims), ComputeMipLevel(uv1, TexDims), ComputeMipLevel(uv2, TexDims));
-	MipLevels = clamp(MipLevels + TheMipBias, 0, Levels - 1);
+	MipLevels = clamp(MipLevels + TheMipBias, 0, NumMipLevels - 1);
 #endif
 
 	return MipLevels;
