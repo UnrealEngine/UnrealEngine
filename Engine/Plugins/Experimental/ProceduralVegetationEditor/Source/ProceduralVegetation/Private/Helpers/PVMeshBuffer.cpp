@@ -3,30 +3,44 @@
 #include "PVMeshBuffer.h"
 
 #include "MeshDescriptionBuilder.h"
-#include "ScopedTransaction.h"
+#include "ProceduralVegetationModule.h"
 #include "SkeletalMeshAttributes.h"
-
-#include "Animation/Skeleton.h"
+#include "ToDynamicMesh.h"
+#include "VectorUtil.h"
 
 #include "Async/ParallelFor.h"
 
+#include "DynamicMesh/DynamicBoneAttribute.h"
 #include "DynamicMesh/DynamicMesh3.h"
-
-#include "Engine/SkeletalMesh.h"
-#include "Engine/StaticMesh.h"
+#include "DynamicMesh/DynamicMeshAttributeSet.h"
+#include "DynamicMesh/DynamicVertexSkinWeightsAttribute.h"
 
 #include "GeometryCollection/GeometryCollection.h"
 #include "GeometryCollection/GeometryCollectionAlgo.h"
 
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+
+#include "Utils/PVDynamicMeshVertexAttribute.h"
+
+#if WITH_EDITOR
+#include "Animation/Skeleton.h"
+
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkinWeightProfile.h"
-
-#define LOCTEXT_NAMESPACE "PVDynamicMesh"
+#endif
 
 namespace PV::Export
 {
 	namespace
 	{
+		// Iterations a worker must be given for the task overhead to pay for itself. Writing one int32 per
+		// iteration is bound by memory bandwidth rather than compute, so it needs a much larger batch.
+		constexpr int32 MinParallelBatchSize = 4096;
+		constexpr int32 MinParallelFillBatchSize = 32768;
+
 		// A valid binormal sign is always +/-1, but MeshDescription defaults the attribute to 0.0f and several
 		// importers never author it. Leaking a 0 produces a zero bitangent at build time, which invalidates the
 		// tangents of every other source merged into this buffer.
@@ -92,12 +106,243 @@ namespace PV::Export
 				return EffectiveRoot;
 			}
 		}
+
+		// Bone transforms are stored world-space; bone poses are parent-relative.
+		FTransform GetParentRelativeBoneTransform(const TArray<FPVMeshBone>& Bones, const FPVMeshBone& Bone)
+		{
+			const FTransform ParentWorld = Bone.BoneParent == INDEX_NONE ? FTransform::Identity : Bones[Bone.BoneParent].BoneTransform;
+			return Bone.BoneTransform.GetRelativeTransform(ParentWorld);
+		}
+
+		// Presents FPVMeshBuffer through the source-mesh interface UE::Geometry::TToDynamicMesh expects. All ID
+		// types are dense buffer indices: vertices, triangles, vertex instances (normals/tangents) and UV entries.
+		class FPVMeshBufferSourceAdapter
+		{
+		public:
+			using VertIDType = int32;
+			using TriIDType = int32;
+			using WedgeIDType = int32;
+			using UVIDType = int32;
+			using NormalIDType = int32;
+			using ColorIDType = int32;
+
+			FPVMeshBufferSourceAdapter(const FPVMeshBuffer& InBuffer, const bool bInCopyBones)
+				: Buffer(InBuffer)
+				, bCopyBones(bInCopyBones && InBuffer.HasBones() && InBuffer.NumBones() > 0)
+			{
+				FillIdentity(VertexIDs, Buffer.NumVertices());
+				FillIdentity(TriangleIDs, Buffer.NumTriangles());
+				FillIdentity(VertexInstanceIDs, Buffer.NumVertexInstances());
+				for (int32 ChannelIndex = 0; ChannelIndex < Buffer.GetNumUVChannels(); ++ChannelIndex)
+				{
+					FillIdentity(UVIDs[ChannelIndex], Buffer.GetUVs(ChannelIndex).Num());
+				}
+			}
+
+			int32 NumVerts() const { return VertexIDs.Num(); }
+			int32 NumTris() const { return TriangleIDs.Num(); }
+			int32 NumUVLayers() const { return Buffer.GetNumUVChannels(); }
+
+			const TArray<VertIDType>& GetVertIDs() const { return VertexIDs; }
+			FVector3d GetPosition(const VertIDType VertexID) const { return Buffer.GetVertices()[VertexID].Position; }
+
+			const TArray<TriIDType>& GetTriIDs() const { return TriangleIDs; }
+
+			bool GetTri(const TriIDType TriangleID, VertIDType& VertexID0, VertIDType& VertexID1, VertIDType& VertexID2) const
+			{
+				const UE::Geometry::FIndex3i& Indices = Buffer.GetTriangles()[TriangleID].Indices;
+				VertexID0 = Indices.A;
+				VertexID1 = Indices.B;
+				VertexID2 = Indices.C;
+				return true;
+			}
+
+			bool HasNormals() const { return true; }
+			bool HasTangents() const { return true; }
+			bool HasBiTangents() const { return true; }
+			bool HasColors() const { return false; }
+
+			void GetWedgeIDs(const TriIDType& TriangleID, WedgeIDType& WedgeID0, WedgeIDType& WedgeID1, WedgeIDType& WedgeID2) const
+			{
+				WedgeID0 = 3 * TriangleID;
+				WedgeID1 = WedgeID0 + 1;
+				WedgeID2 = WedgeID0 + 2;
+			}
+
+			FVector2f GetWedgeUV(const int32 LayerID, const WedgeIDType WedgeID) const
+			{
+				const int32 UVID = Buffer.GetTriangles()[WedgeID / 3].UVIndices[LayerID][WedgeID % 3];
+				return UVID == IndexConstants::InvalidID ? FVector2f::ZeroVector : GetUV(LayerID, UVID);
+			}
+
+			// Only reached for corners the shared-attribute pass rejected, i.e. those with no vertex instance.
+			FVector3f GetWedgeNormal(const WedgeIDType WedgeID) const
+			{
+				const int32 InstanceID = GetWedgeVertexInstance(WedgeID);
+				return InstanceID == IndexConstants::InvalidID ? FVector3f::ZAxisVector : GetNormal(InstanceID);
+			}
+
+			FVector3f GetWedgeTangent(const WedgeIDType WedgeID) const
+			{
+				const int32 InstanceID = GetWedgeVertexInstance(WedgeID);
+				return InstanceID == IndexConstants::InvalidID ? FVector3f::XAxisVector : GetTangent(InstanceID);
+			}
+
+			FVector3f GetWedgeBiTangent(const WedgeIDType WedgeID) const
+			{
+				const int32 InstanceID = GetWedgeVertexInstance(WedgeID);
+				return InstanceID == IndexConstants::InvalidID ? FVector3f::YAxisVector : GetBiTangent(InstanceID);
+			}
+
+			FVector4f GetWedgeColor(const WedgeIDType WedgeID) const { return FVector4f::One(); }
+
+			const TArray<UVIDType>& GetUVIDs(const int32 LayerID) const { return UVIDs[LayerID]; }
+
+			FVector2f GetUV(const int32 LayerID, const UVIDType UVID) const
+			{
+				return FVector2f(Buffer.GetUVs(LayerID)[UVID]);
+			}
+
+			bool GetUVTri(const int32 LayerID, const TriIDType& TriangleID, UVIDType& UVID0, UVIDType& UVID1, UVIDType& UVID2) const
+			{
+				const UE::Geometry::FIndex3i& Indices = Buffer.GetTriangles()[TriangleID].UVIndices[LayerID];
+				UVID0 = Indices.A;
+				UVID1 = Indices.B;
+				UVID2 = Indices.C;
+				return !Indices.Contains(IndexConstants::InvalidID);
+			}
+
+			const TArray<NormalIDType>& GetNormalIDs() const { return VertexInstanceIDs; }
+			const TArray<NormalIDType>& GetTangentIDs() const { return VertexInstanceIDs; }
+			const TArray<NormalIDType>& GetBiTangentIDs() const { return VertexInstanceIDs; }
+
+			FVector3f GetNormal(const NormalIDType InstanceID) const
+			{
+				return FVector3f(Buffer.GetVertexInstances()[InstanceID].Normal);
+			}
+
+			FVector3f GetTangent(const NormalIDType InstanceID) const
+			{
+				return FVector3f(GetTangentVector(InstanceID));
+			}
+
+			FVector3f GetBiTangent(const NormalIDType InstanceID) const
+			{
+				const FPVMeshVertexInstance& Instance = Buffer.GetVertexInstances()[InstanceID];
+				return FVector3f(UE::Geometry::VectorUtil::Bitangent(Instance.Normal, GetTangentVector(InstanceID), Instance.Tangent.W));
+			}
+
+			bool GetNormalTri(const TriIDType& TriangleID, NormalIDType& ID0, NormalIDType& ID1, NormalIDType& ID2) const
+			{
+				const UE::Geometry::FIndex3i& Indices = Buffer.GetTriangles()[TriangleID].VertexInstanceIndices;
+				ID0 = Indices.A;
+				ID1 = Indices.B;
+				ID2 = Indices.C;
+				return !Indices.Contains(IndexConstants::InvalidID);
+			}
+
+			bool GetTangentTri(const TriIDType& TriangleID, NormalIDType& ID0, NormalIDType& ID1, NormalIDType& ID2) const
+			{
+				return GetNormalTri(TriangleID, ID0, ID1, ID2);
+			}
+
+			bool GetBiTangentTri(const TriIDType& TriangleID, NormalIDType& ID0, NormalIDType& ID1, NormalIDType& ID2) const
+			{
+				return GetNormalTri(TriangleID, ID0, ID1, ID2);
+			}
+
+			// The buffer has no colour slot, so HasColors() is false and none of these are reached.
+			const TArray<ColorIDType>& GetColorIDs() const { return EmptyIDs; }
+			FVector4f GetColor(const ColorIDType ID) const { checkNoEntry(); return FVector4f::One(); }
+
+			bool GetColorTri(const TriIDType& TriangleID, ColorIDType& ID0, ColorIDType& ID1, ColorIDType& ID2) const
+			{
+				ID0 = ID1 = ID2 = IndexConstants::InvalidID;
+				return false;
+			}
+
+			int32 NumWeightMapLayers() const { return 0; }
+			float GetVertexWeight(const int32 WeightMapIndex, const int32 VertexID) const { checkNoEntry(); return 0.0f; }
+			FName GetWeightMapName(const int32 WeightMapIndex) const { checkNoEntry(); return NAME_None; }
+
+			int32 NumSkinWeightAttributes() const { return bCopyBones ? 1 : 0; }
+
+			UE::AnimationCore::FBoneWeights GetVertexSkinWeight(const int32 SkinWeightAttributeIndex, const VertIDType VertexID) const
+			{
+				const FPVMeshVertex& Vertex = Buffer.GetVertices()[VertexID];
+
+				// Normalisation is off so the quantised weights survive the round trip untouched.
+				UE::AnimationCore::FBoneWeightsSettings Settings;
+				Settings.SetNormalizeType(UE::AnimationCore::EBoneWeightNormalizeType::None);
+				Settings.SetMaxWeightCount(MaxNumBoneInfluences);
+				return UE::AnimationCore::FBoneWeights::Create(
+					TArrayView<const UE::AnimationCore::FBoneWeight>(
+						Vertex.Weights.GetData(),
+						FMath::Clamp(Vertex.NumWeights, 0, MaxNumBoneInfluences)
+					),
+					Settings
+				);
+			}
+
+			FName GetSkinWeightAttributeName(const int32 SkinWeightAttributeIndex) const
+			{
+				return FSkeletalMeshAttributes::DefaultSkinWeightProfileName;
+			}
+
+			int32 GetNumBones() const { return bCopyBones ? Buffer.NumBones() : 0; }
+			FName GetBoneName(const int32 BoneIndex) const { return Buffer.GetBones()[BoneIndex].BoneName; }
+			int32 GetBoneParentIndex(const int32 BoneIndex) const { return Buffer.GetBones()[BoneIndex].BoneParent; }
+			FTransform GetBonePose(const int32 BoneIndex) const
+			{
+				return GetParentRelativeBoneTransform(Buffer.GetBones(), Buffer.GetBones()[BoneIndex]);
+			}
+
+			FVector4f GetBoneColor(const int32 BoneIndex) const { return FVector4f::One(); }
+
+			int32 GetMaterialIndex(const TriIDType TriangleID) const { return Buffer.GetTriangles()[TriangleID].MaterialID; }
+
+		private:
+			static void FillIdentity(TArray<int32>& OutIDs, const int32 Count)
+			{
+				OutIDs.SetNumUninitialized(Count);
+
+				int32* const IDs = OutIDs.GetData();
+				ParallelForTemplate(
+					TEXT("FPVMeshBufferSourceAdapter::FillIdentity"),
+					Count,
+					MinParallelFillBatchSize,
+					[IDs](const int32 Index)
+						{
+							IDs[Index] = Index;
+						}
+				);
+			}
+
+			int32 GetWedgeVertexInstance(const WedgeIDType WedgeID) const
+			{
+				return Buffer.GetTriangles()[WedgeID / 3].VertexInstanceIndices[WedgeID % 3];
+			}
+
+			FVector3d GetTangentVector(const NormalIDType InstanceID) const
+			{
+				const FVector4d& Tangent = Buffer.GetVertexInstances()[InstanceID].Tangent;
+				return FVector3d(Tangent.X, Tangent.Y, Tangent.Z);
+			}
+
+			const FPVMeshBuffer& Buffer;
+			const bool bCopyBones;
+
+			TArray<int32> VertexIDs;
+			TArray<int32> TriangleIDs;
+			TArray<int32> VertexInstanceIDs;
+			TArray<int32> UVIDs[MaxNumUVChannels];
+			TArray<int32> EmptyIDs;
+		};
 	}
 
+#if WITH_EDITOR
 	void FPVMeshBuffer::CopyToStaticMesh(const TObjectPtr<UStaticMesh> InStaticMesh, const int32 LODIndex)
 	{
-		FScopedTransaction Transaction(LOCTEXT("UpdateStaticMesh", "Update Static Mesh"));
-
 		FlushRenderingCommands();
 
 		InStaticMesh->SetFlags(RF_Transactional);
@@ -126,26 +371,25 @@ namespace PV::Export
 
 	void FPVMeshBuffer::CopyToSkeletalMesh(const TObjectPtr<USkeletalMesh> InSkeletalMesh, const int32 LODIndex)
 	{
-		FScopedTransaction Transaction(LOCTEXT("UpdateSkeletalMesh", "Update Skeletal Mesh"));
-
 		FlushRenderingCommands();
 
 		InSkeletalMesh->SetFlags(RF_Transactional);
 		InSkeletalMesh->Modify();
 
-		FReferenceSkeleton RefSkeleton;
-		if (bHasBones)
 		{
-			FReferenceSkeletonModifier Modifier(RefSkeleton, InSkeletalMesh->GetSkeleton());
-			for (const FPVMeshBone& Bone : Bones)
+			FReferenceSkeleton RefSkeleton;
+			if (bHasBones)
 			{
-				const FTransform ParentWorld = Bone.BoneParent == INDEX_NONE ? FTransform::Identity : Bones[Bone.BoneParent].BoneTransform;
-				Modifier.Add(FMeshBoneInfo(Bone.BoneName, Bone.BoneName.ToString(), Bone.BoneParent),
-					Bone.BoneTransform.GetRelativeTransform(ParentWorld));
+				FReferenceSkeletonModifier Modifier(RefSkeleton, InSkeletalMesh->GetSkeleton());
+				for (const FPVMeshBone& Bone : Bones)
+				{
+					Modifier.Add(FMeshBoneInfo(Bone.BoneName, Bone.BoneName.ToString(), Bone.BoneParent),
+						GetParentRelativeBoneTransform(Bones, Bone));
+				}
 			}
+			InSkeletalMesh->SetRefSkeleton(RefSkeleton);
+			InSkeletalMesh->CalculateInvRefMatrices();
 		}
-		InSkeletalMesh->SetRefSkeleton(RefSkeleton);
-		InSkeletalMesh->CalculateInvRefMatrices();
 
 		if (InSkeletalMesh->GetNumSourceModels() == 0)
 		{
@@ -186,8 +430,9 @@ namespace PV::Export
 
 		InSkeletalMesh->InvalidateDeriveDataCacheGUID();
 	}
+#endif // WITH_EDITOR
 
-	void FPVMeshBuffer::CopyToMeshDescription(FMeshDescription* InMeshDescription, const FCopyToMeshOptions Options)
+	void FPVMeshBuffer::CopyToMeshDescription(FMeshDescription* InMeshDescription, const FCopyToMeshOptions& Options)
 	{
 		if (Options.bForceEmpty)
 		{
@@ -285,10 +530,7 @@ namespace PV::Export
 				const FBoneID BoneID = SkeletalAttributes.CreateBone();
 				BoneNames.Set(BoneID, FName(Bone.BoneName));
 				BoneParentIndices.Set(BoneID, Bone.BoneParent == INDEX_NONE ? INDEX_NONE : BonesStart + Bone.BoneParent);
-
-				// Bone transforms are stored world-space; bone poses are parent-relative.
-				const FTransform ParentWorld = Bone.BoneParent == INDEX_NONE ? FTransform::Identity : Bones[Bone.BoneParent].BoneTransform;
-				BonePoses.Set(BoneID, Bone.BoneTransform.GetRelativeTransform(ParentWorld));
+				BonePoses.Set(BoneID, GetParentRelativeBoneTransform(Bones, Bone));
 			}
 
 			FSkinWeightsVertexAttributesRef VertexSkinWeights = SkeletalAttributes.GetVertexSkinWeights();
@@ -296,7 +538,7 @@ namespace PV::Export
 			{
 				const FPVMeshVertex& Vertex = Vertices[VertexIndex];
 
-				TStaticArray<UE::AnimationCore::FBoneWeight, 8> Weights = Vertex.Weights;
+				TStaticArray<UE::AnimationCore::FBoneWeight, MaxNumBoneInfluences> Weights = Vertex.Weights;
 				for (int32 WeightIndex = 0; WeightIndex < Vertex.NumWeights; ++WeightIndex)
 				{
 					UE::AnimationCore::FBoneWeight& Weight = Weights[WeightIndex];
@@ -311,6 +553,68 @@ namespace PV::Export
 		}
 
 		Builder.ResumeMeshDescriptionIndexing();
+	}
+
+	void FPVMeshBuffer::CopyToDynamicMesh(UE::Geometry::FDynamicMesh3& OutMesh, const FCopyToDynamicMeshOptions& Options) const
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FPVMeshBuffer::CopyToDynamicMesh);
+
+		checkf(
+			Options.bForceEmpty || (OutMesh.VertexCount() == 0 && OutMesh.TriangleCount() == 0),
+			TEXT("CopyToDynamicMesh replaces the target mesh; set bForceEmpty to acknowledge discarding its contents.")
+		);
+
+		for (const TPair<FName, TConstArrayView<int32>>& VertexAttribute : Options.VertexIntAttributes)
+		{
+			checkf(
+				VertexAttribute.Value.Num() == Vertices.Num(),
+				TEXT("Vertex attribute '%s' holds %d values but the buffer has %d vertices."),
+				*VertexAttribute.Key.ToString(),
+				VertexAttribute.Value.Num(),
+				Vertices.Num()
+			);
+		}
+
+		const FPVMeshBufferSourceAdapter SourceAdapter(*this, Options.bCopyBones);
+		auto GetTriangleMaterialID = [&SourceAdapter](const int32& TriangleID)
+			{
+				return SourceAdapter.GetMaterialIndex(TriangleID);
+			};
+
+		// Named local, not a temporary: the attribute pass below reads ToSrcVertIDMap.
+		UE::Geometry::TToDynamicMesh<FPVMeshBufferSourceAdapter> Converter;
+		Converter.Convert(OutMesh, SourceAdapter, GetTriangleMaterialID, GetTriangleMaterialID, Options.bCopyTangents);
+
+		// Convert() clears the mesh and discards its attributes, so nothing may be attached before this point.
+		for (const TPair<FName, TConstArrayView<int32>>& VertexAttribute : Options.VertexIntAttributes)
+		{
+			const PV::TDynamicMeshVertexAttributeDefinition<int32> Definition(VertexAttribute.Key);
+			PV::TDynamicMeshVertexAttributeExt<int32>& Target = Definition.GetOrAttachAttribute(OutMesh);
+
+			const TConstArrayView<int32> SourceValues = VertexAttribute.Value;
+			const TArray<int32>& ToSourceVertex = Converter.ToSrcVertIDMap;
+			ParallelForTemplate(
+				TEXT("FPVMeshBuffer::CopyToDynamicMesh::VertexAttributes"),
+				OutMesh.MaxVertexID(),
+				MinParallelBatchSize,
+				[&OutMesh, &Target, SourceValues, &ToSourceVertex](const int32 VertexID)
+					{
+						if (OutMesh.IsVertex(VertexID))
+						{
+							Target.SetValue(VertexID, SourceValues[ToSourceVertex[VertexID]]);
+						}
+					}
+			);
+		}
+
+		if (OutMesh.VertexCount() != Vertices.Num() || OutMesh.TriangleCount() != Triangles.Num())
+		{
+			// FDynamicMesh3 cannot hold non-manifold edges, duplicate triangles or degenerates.
+			UE_LOGF(LogProceduralVegetation, Warning,
+				"CopyToDynamicMesh altered the topology: %d/%d vertices and %d/%d triangles. Non-manifold vertices were "
+				"duplicated and duplicate or degenerate triangles dropped.",
+				OutMesh.VertexCount(), Vertices.Num(), OutMesh.TriangleCount(), Triangles.Num());
+		}
 	}
 
 	void FPVMeshBuffer::AppendFromMeshDescription(
@@ -502,7 +806,7 @@ namespace PV::Export
 					{
 						FPVMeshVertex& Vertex = Vertices[VertexIDToIndex[VertexID]];
 						const FVertexBoneWeightsConst BoneWeights = SkinWeights.Get(VertexID);
-						Vertex.NumWeights = FMath::Min(BoneWeights.Num(), 8);
+						Vertex.NumWeights = FMath::Min(BoneWeights.Num(), MaxNumBoneInfluences);
 						for (int32 Index = 0; Index < Vertex.NumWeights; ++Index)
 						{
 							UE::AnimationCore::FBoneWeight Weight = BoneWeights[Index];
@@ -517,10 +821,7 @@ namespace PV::Export
 				FPVMeshBone& Bone = Bones[BoneOffset];
 				Bone.BoneName = *(Options.BoneNamePrefix + FString::Printf(TEXT("_%d"), BoneOffset));
 				Bone.BoneParent = ResolveRootParent(Options, RootSnapshot, Bones, SearchLimit, Transform.GetLocation(), BoneParentsEntry);
-				const FTransform ParentWorld = Bone.BoneParent == INDEX_NONE
-					? Transform
-					: Bones[Bone.BoneParent].BoneTransform;
-				Bone.BoneTransform = ParentWorld;
+				Bone.BoneTransform = Transform;
 				VertexParentBoneIndex = BoneOffset;
 			}
 			else
@@ -807,7 +1108,7 @@ namespace PV::Export
 								{
 									FPVMeshVertex& Vertex = Vertices[VertexIDToIndex[VertexID]];
 									const FVertexBoneWeightsConst BoneWeights = SkinWeights.Get(VertexID);
-									Vertex.NumWeights = FMath::Min(BoneWeights.Num(), 8);
+									Vertex.NumWeights = FMath::Min(BoneWeights.Num(), MaxNumBoneInfluences);
 									for (int32 Index = 0; Index < Vertex.NumWeights; ++Index)
 									{
 										UE::AnimationCore::FBoneWeight Weight = BoneWeights[Index];
@@ -822,10 +1123,7 @@ namespace PV::Export
 							FPVMeshBone& Bone = Bones[BoneOffset];
 							Bone.BoneName = *(Options.BoneNamePrefix + FString::Printf(TEXT("_%d"), BoneOffset));
 							Bone.BoneParent = ResolveRootParent(Options, RootSnapshot, Bones, InitialBoneCount, Transform.GetLocation(), MeshIndex);
-							const FTransform ParentWorld = Bone.BoneParent == INDEX_NONE
-								? Transform
-								: Bones[Bone.BoneParent].BoneTransform;
-							Bone.BoneTransform = ParentWorld;
+							Bone.BoneTransform = Transform;
 							VertexParentBoneIndex = BoneOffset;
 						}
 						else
@@ -1039,6 +1337,325 @@ namespace PV::Export
 		}
 	}
 
+	void FPVMeshBuffer::AppendFromDynamicMesh(const UE::Geometry::FDynamicMesh3& InMesh, const FAppendFromMeshOptions& Options)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FPVMeshBuffer::AppendFromDynamicMesh);
+
+		check(Options.InstanceMaterials.Num() == 1);
+
+		const FTransform Transform = Options.GetTransform();
+		const FQuat Rotation = Transform.GetRotation();
+		const FVector InverseScale = FTransform::GetSafeScaleReciprocal(Transform.GetScale3D());
+
+		// A mirroring transform reverses triangle orientation and swaps the handedness of the tangent frame.
+		const bool bIsMirrored = Transform.GetDeterminant() < 0.0;
+		const float BinormalSignScale = bIsMirrored ? -1.0f : 1.0f;
+		const int32 CornerOrder[3] = {0, bIsMirrored ? 2 : 1, bIsMirrored ? 1 : 2};
+
+		const UE::Geometry::FDynamicMeshAttributeSet* const Attributes = InMesh.HasAttributes() ? InMesh.Attributes() : nullptr;
+		const UE::Geometry::FDynamicMeshNormalOverlay* const NormalOverlay = Attributes ? Attributes->PrimaryNormals() : nullptr;
+		const UE::Geometry::FDynamicMeshNormalOverlay* const TangentOverlay = Attributes ? Attributes->PrimaryTangents() : nullptr;
+		const UE::Geometry::FDynamicMeshNormalOverlay* const BiTangentOverlay = Attributes ? Attributes->PrimaryBiTangents() : nullptr;
+
+		const int32 SourceUVChannels = Attributes ? FMath::Min(Attributes->NumUVLayers(), MaxNumUVChannels) : 0;
+		NumUVChannels = FMath::Max(SourceUVChannels, NumUVChannels);
+
+		const int32 VertexOffset = Vertices.Num();
+		Vertices.SetNum(VertexOffset + InMesh.VertexCount());
+
+		TArray<int32> VertexIDToIndex;
+		VertexIDToIndex.SetNumUninitialized(InMesh.MaxVertexID());
+		if (InMesh.IsCompactV())
+		{
+			// Dense vertex IDs, so the running counter collapses to VertexOffset + VertexID.
+			ParallelForTemplate(
+				TEXT("FPVMeshBuffer::AppendFromDynamicMesh::Vertices"),
+				InMesh.VertexCount(),
+				MinParallelBatchSize,
+				[this, &InMesh, &VertexIDToIndex, &Transform, VertexOffset](const int32 VertexID)
+					{
+						FPVMeshVertex& Vertex = Vertices[VertexOffset + VertexID];
+						Vertex.Position = Transform.TransformPosition(InMesh.GetVertex(VertexID));
+						Vertex.NumWeights = 0;
+						VertexIDToIndex[VertexID] = VertexOffset + VertexID;
+					}
+			);
+		}
+		else
+		{
+			int32 VertexIdx = VertexOffset;
+			for (const int32 VertexID : InMesh.VertexIndicesItr())
+			{
+				FPVMeshVertex& Vertex = Vertices[VertexIdx];
+				Vertex.Position = Transform.TransformPosition(InMesh.GetVertex(VertexID));
+				Vertex.NumWeights = 0;
+				VertexIDToIndex[VertexID] = VertexIdx++;
+			}
+		}
+
+		TArray<int32> UVElementToIndex[MaxNumUVChannels];
+		for (int32 ChannelIndex = 0; ChannelIndex < SourceUVChannels; ++ChannelIndex)
+		{
+			const UE::Geometry::FDynamicMeshUVOverlay* const UVOverlay = Attributes->GetUVLayer(ChannelIndex);
+
+			TArray<int32>& IDMap = UVElementToIndex[ChannelIndex];
+			IDMap.SetNumUninitialized(UVOverlay->MaxElementID());
+			TArray<FVector2d>& UVChannel = UVs[ChannelIndex];
+			const int32 UVOffset = UVChannel.Num();
+			UVChannel.SetNum(UVOffset + UVOverlay->ElementCount());
+
+			if (UVOverlay->IsCompact())
+			{
+				ParallelForTemplate(
+					TEXT("FPVMeshBuffer::AppendFromDynamicMesh::UVs"),
+					UVOverlay->ElementCount(),
+					MinParallelBatchSize,
+					[&IDMap, &UVChannel, UVOverlay, UVOffset](const int32 ElementID)
+						{
+							IDMap[ElementID] = UVOffset + ElementID;
+							UVChannel[UVOffset + ElementID] = FVector2d(UVOverlay->GetElement(ElementID));
+						}
+				);
+			}
+			else
+			{
+				int32 UVIdx = UVOffset;
+				for (const int32 ElementID : UVOverlay->ElementIndicesItr())
+				{
+					IDMap[ElementID] = UVIdx;
+					UVChannel[UVIdx++] = FVector2d(UVOverlay->GetElement(ElementID));
+				}
+			}
+		}
+
+		const TArray<FSoftObjectPath>& InstanceMaterials = Options.GetMaterials();
+		const UE::Geometry::FDynamicMeshMaterialAttribute* const MaterialIDs =
+			Attributes && Attributes->HasMaterialID() ? Attributes->GetMaterialID() : nullptr;
+		TArray<int32> SourceMaterialToGlobalID;
+		SourceMaterialToGlobalID.SetNumUninitialized(InstanceMaterials.Num());
+		for (int32 SourceMaterialID = 0; SourceMaterialID < InstanceMaterials.Num(); ++SourceMaterialID)
+		{
+			SourceMaterialToGlobalID[SourceMaterialID] = AddUniqueMaterial(InstanceMaterials[SourceMaterialID]);
+		}
+
+		// A triangle corner is identified by its normal element, falling back to its parent vertex where the normal
+		// overlay leaves the triangle unset. Both key a flat table holding the first (tangent, bitangent, instance)
+		// triple seen, so the common case needs no hashing; a second tangent frame on the same key spills to the map.
+		const int32 NormalElementCapacity = NormalOverlay ? NormalOverlay->MaxElementID() : 0;
+		TArray<UE::Geometry::FIndex3i> CornerToInstance;
+		CornerToInstance.Init(UE::Geometry::FIndex3i::Invalid(), NormalElementCapacity + InMesh.MaxVertexID());
+		TMap<UE::Geometry::FIndex3i, int32> SplitFrameToInstance;
+
+		const int32 VertexInstanceOffset = VertexInstances.Num();
+		VertexInstances.Reserve(VertexInstanceOffset + FMath::Max(NormalOverlay ? NormalOverlay->ElementCount() : 0, InMesh.VertexCount()));
+
+		const auto AddVertexInstance = [this, &VertexIDToIndex, NormalOverlay, TangentOverlay, BiTangentOverlay,
+				&Rotation, &InverseScale, &Transform, BinormalSignScale]
+			(const int32 SourceVertexID, const int32 NormalID, const int32 TangentID, const int32 BiTangentID)
+			{
+				const FVector3f SourceNormal = NormalID != IndexConstants::InvalidID
+					? NormalOverlay->GetElement(NormalID)
+					: FVector3f::ZAxisVector;
+				const FVector3f SourceTangent = TangentID != IndexConstants::InvalidID
+					? TangentOverlay->GetElement(TangentID)
+					: FVector3f::XAxisVector;
+
+				// Recovered in the source frame, matching how CopyToDynamicMesh derived the bitangent from it.
+				const double SourceSign = BiTangentID != IndexConstants::InvalidID
+					? UE::Geometry::VectorUtil::BitangentSign(
+						FVector3d(SourceNormal),
+						FVector3d(SourceTangent),
+						FVector3d(BiTangentOverlay->GetElement(BiTangentID))
+					)
+					: 1.0;
+
+				const int32 InstanceIndex = VertexInstances.AddUninitialized();
+				FPVMeshVertexInstance& Instance = VertexInstances[InstanceIndex];
+				Instance.ParentVertex = VertexIDToIndex[SourceVertexID];
+				Instance.Normal = TransformNormal(Rotation, InverseScale, SourceNormal);
+				Instance.Tangent = Transform.TransformVector(FVector3d(SourceTangent)).GetSafeNormal();
+				Instance.Tangent.W = SanitizeBinormalSign(SourceSign) * BinormalSignScale;
+				return InstanceIndex;
+			};
+
+		const int32 TriangleOffset = Triangles.Num();
+		Triangles.SetNum(TriangleOffset + InMesh.TriangleCount());
+
+		int32 TriangleIdx = TriangleOffset;
+		for (const int32 TriangleID : InMesh.TriangleIndicesItr())
+		{
+			const UE::Geometry::FIndex3i SourceVertices = InMesh.GetTriangle(TriangleID);
+			const UE::Geometry::FIndex3i NormalTri = NormalOverlay && NormalOverlay->IsSetTriangle(TriangleID)
+				? NormalOverlay->GetTriangle(TriangleID)
+				: UE::Geometry::FIndex3i::Invalid();
+			const UE::Geometry::FIndex3i TangentTri = TangentOverlay && TangentOverlay->IsSetTriangle(TriangleID)
+				? TangentOverlay->GetTriangle(TriangleID)
+				: UE::Geometry::FIndex3i::Invalid();
+			const UE::Geometry::FIndex3i BiTangentTri = BiTangentOverlay && BiTangentOverlay->IsSetTriangle(TriangleID)
+				? BiTangentOverlay->GetTriangle(TriangleID)
+				: UE::Geometry::FIndex3i::Invalid();
+
+			FPVMeshTriangle& Triangle = Triangles[TriangleIdx++];
+			for (int32 Slot = 0; Slot < 3; ++Slot)
+			{
+				const int32 Corner = CornerOrder[Slot];
+				const int32 SourceVertexID = SourceVertices[Corner];
+				const int32 NormalID = NormalTri[Corner];
+				const int32 TangentID = TangentTri[Corner];
+				const int32 BiTangentID = BiTangentTri[Corner];
+
+				const int32 CornerKey = NormalID != IndexConstants::InvalidID ? NormalID : NormalElementCapacity + SourceVertexID;
+				UE::Geometry::FIndex3i& Cached = CornerToInstance[CornerKey];
+				if (Cached.C == IndexConstants::InvalidID)
+				{
+					Cached = UE::Geometry::FIndex3i(TangentID, BiTangentID, AddVertexInstance(SourceVertexID, NormalID, TangentID, BiTangentID));
+					Triangle.VertexInstanceIndices[Slot] = Cached.C;
+				}
+				else if (Cached.A == TangentID && Cached.B == BiTangentID)
+				{
+					Triangle.VertexInstanceIndices[Slot] = Cached.C;
+				}
+				else
+				{
+					const UE::Geometry::FIndex3i SplitKey(CornerKey, TangentID, BiTangentID);
+					if (const int32* const Found = SplitFrameToInstance.Find(SplitKey))
+					{
+						Triangle.VertexInstanceIndices[Slot] = *Found;
+					}
+					else
+					{
+						Triangle.VertexInstanceIndices[Slot] = AddVertexInstance(SourceVertexID, NormalID, TangentID, BiTangentID);
+						SplitFrameToInstance.Add(SplitKey, Triangle.VertexInstanceIndices[Slot]);
+					}
+				}
+
+				Triangle.Indices[Slot] = VertexIDToIndex[SourceVertexID];
+			}
+
+			const int32 RawMaterialID = MaterialIDs ? MaterialIDs->GetValue(TriangleID) : 0;
+			const int32 SourceMaterialID = RawMaterialID == INDEX_NONE ? 0 : RawMaterialID;
+			check(SourceMaterialToGlobalID.IsValidIndex(SourceMaterialID));
+			Triangle.MaterialID = SourceMaterialToGlobalID[SourceMaterialID];
+
+			for (int32 ChannelIndex = 0; ChannelIndex < SourceUVChannels; ++ChannelIndex)
+			{
+				const UE::Geometry::FDynamicMeshUVOverlay* const UVOverlay = Attributes->GetUVLayer(ChannelIndex);
+				if (!UVOverlay->IsSetTriangle(TriangleID))
+				{
+					Triangle.UVIndices[ChannelIndex] = UE::Geometry::FIndex3i::Invalid();
+					continue;
+				}
+
+				const UE::Geometry::FIndex3i UVTri = UVOverlay->GetTriangle(TriangleID);
+				for (int32 Slot = 0; Slot < 3; ++Slot)
+				{
+					Triangle.UVIndices[ChannelIndex][Slot] = UVElementToIndex[ChannelIndex][UVTri[CornerOrder[Slot]]];
+				}
+			}
+			for (int32 ChannelIndex = SourceUVChannels; ChannelIndex < MaxNumUVChannels; ++ChannelIndex)
+			{
+				Triangle.UVIndices[ChannelIndex] = UE::Geometry::FIndex3i::Invalid();
+			}
+		}
+
+		if (bHasBones)
+		{
+			const bool bSourceHasBones = Attributes && Attributes->HasBones() && Attributes->GetNumBones() > 0;
+			const int32 SourceBoneCount = bSourceHasBones ? Attributes->GetNumBones() : 0;
+			const int32 BoneOffset = Bones.Num();
+			const int32 SearchLimit = BoneOffset;
+			const int32 RootSnapshot = GetRootBoneIndex();
+			constexpr int32 BoneParentsEntry = 0;
+
+			const int32 NumBonesToAdd = GetNumBonesToAdd(bSourceHasBones, SourceBoneCount, Options);
+			if (NumBonesToAdd > 0)
+			{
+				Bones.SetNum(BoneOffset + NumBonesToAdd);
+			}
+
+			int32 VertexParentBoneIndex = INDEX_NONE;
+			if (Options.bCopyBones && bSourceHasBones)
+			{
+				const UE::Geometry::FDynamicMeshBoneNameAttribute* const BoneNames = Attributes->GetBoneNames();
+				const UE::Geometry::FDynamicMeshBoneParentIndexAttribute* const BoneParentIndices = Attributes->GetBoneParentIndices();
+				const UE::Geometry::FDynamicMeshBonePoseAttribute* const BonePoses = Attributes->GetBonePoses();
+
+				int32 EffectiveRoot = RootSnapshot;
+				for (int32 LocalIndex = 0; LocalIndex < SourceBoneCount; ++LocalIndex)
+				{
+					const int32 DstIndex = BoneOffset + LocalIndex;
+					FPVMeshBone& Bone = Bones[DstIndex];
+					Bone.BoneName = *(Options.BoneNamePrefix + BoneNames->GetValue(LocalIndex).ToString());
+
+					const int32 SourceParent = BoneParentIndices->GetValue(LocalIndex);
+					const FTransform ParentWorld = SourceParent == INDEX_NONE ? Transform : Bones[BoneOffset + SourceParent].BoneTransform;
+					Bone.BoneTransform = BonePoses->GetValue(LocalIndex) * ParentWorld;
+
+					if (SourceParent == INDEX_NONE)
+					{
+						Bone.BoneParent = ResolveRootParent(
+							Options,
+							EffectiveRoot,
+							Bones,
+							SearchLimit,
+							Bone.BoneTransform.GetLocation(),
+							BoneParentsEntry
+						);
+					}
+					else
+					{
+						Bone.BoneParent = BoneOffset + SourceParent;
+					}
+
+					if (Bone.BoneParent == INDEX_NONE && EffectiveRoot == INDEX_NONE)
+					{
+						EffectiveRoot = DstIndex;
+					}
+				}
+
+				if (const UE::Geometry::FDynamicMeshVertexSkinWeightsAttribute* const SkinWeights =
+					Attributes->GetSkinWeightsAttribute(FSkeletalMeshAttributes::DefaultSkinWeightProfileName))
+				{
+					for (const int32 VertexID : InMesh.VertexIndicesItr())
+					{
+						FPVMeshVertex& Vertex = Vertices[VertexIDToIndex[VertexID]];
+						UE::AnimationCore::FBoneWeights BoneWeights;
+						SkinWeights->GetValue(VertexID, BoneWeights);
+						Vertex.NumWeights = FMath::Min(BoneWeights.Num(), MaxNumBoneInfluences);
+						for (int32 Index = 0; Index < Vertex.NumWeights; ++Index)
+						{
+							UE::AnimationCore::FBoneWeight Weight = BoneWeights[Index];
+							Weight.SetBoneIndex(BoneOffset + Weight.GetBoneIndex());
+							Vertex.Weights[Index] = Weight;
+						}
+					}
+				}
+			}
+			else if (Options.bCreateDefaultBoneHierarchy)
+			{
+				FPVMeshBone& Bone = Bones[BoneOffset];
+				Bone.BoneName = *(Options.BoneNamePrefix + FString::Printf(TEXT("_%d"), BoneOffset));
+				Bone.BoneParent = ResolveRootParent(Options, RootSnapshot, Bones, SearchLimit, Transform.GetLocation(), BoneParentsEntry);
+				Bone.BoneTransform = Transform;
+				VertexParentBoneIndex = BoneOffset;
+			}
+			else
+			{
+				VertexParentBoneIndex = ResolveRootParent(Options, RootSnapshot, Bones, SearchLimit, Transform.GetLocation(), BoneParentsEntry);
+			}
+
+			if (!(Options.bCopyBones && bSourceHasBones) && VertexParentBoneIndex != INDEX_NONE)
+			{
+				for (const int32 VertexID : InMesh.VertexIndicesItr())
+				{
+					FPVMeshVertex& Vertex = Vertices[VertexIDToIndex[VertexID]];
+					Vertex.NumWeights = 1;
+					Vertex.Weights[0] = UE::AnimationCore::FBoneWeight(static_cast<FBoneIndexType>(VertexParentBoneIndex), 1.0f);
+				}
+			}
+		}
+	}
+
 	void FPVMeshBuffer::SetNumVertices(const int32 NumVertices)
 	{
 		Vertices.SetNum(NumVertices);
@@ -1085,22 +1702,22 @@ namespace PV::Export
 		}
 	}
 
-	const TArray<FPVMeshVertex>& FPVMeshBuffer::GetVertices()
+	const TArray<FPVMeshVertex>& FPVMeshBuffer::GetVertices() const
 	{
 		return Vertices;
 	}
 
-	const TArray<FPVMeshVertexInstance>& FPVMeshBuffer::GetVertexInstances()
+	const TArray<FPVMeshVertexInstance>& FPVMeshBuffer::GetVertexInstances() const
 	{
 		return VertexInstances;
 	}
 
-	const TArray<FPVMeshTriangle>& FPVMeshBuffer::GetTriangles()
+	const TArray<FPVMeshTriangle>& FPVMeshBuffer::GetTriangles() const
 	{
 		return Triangles;
 	}
 
-	const TArray<FPVMeshBone>& FPVMeshBuffer::GetBones()
+	const TArray<FPVMeshBone>& FPVMeshBuffer::GetBones() const
 	{
 		return Bones;
 	}
@@ -1130,6 +1747,11 @@ namespace PV::Export
 		return UniqueMaterials.Num();
 	}
 
+	bool FPVMeshBuffer::HasBones() const
+	{
+		return bHasBones;
+	}
+
 	const TArray<FSoftObjectPath>& FPVMeshBuffer::GetUniqueMaterials() const
 	{
 		return UniqueMaterials;
@@ -1140,7 +1762,7 @@ namespace PV::Export
 		return UniqueMaterials.AddUnique(Material);
 	}
 
-	int32 FPVMeshBuffer::GetNumUVChannels()
+	int32 FPVMeshBuffer::GetNumUVChannels() const
 	{
 		return NumUVChannels;
 	}
@@ -1156,6 +1778,12 @@ namespace PV::Export
 		return UVs[Index];
 	}
 
+	const TArray<FVector2d>& FPVMeshBuffer::GetUVs(int32 Index) const
+	{
+		check(Index >=0 && Index < NumUVChannels);
+		return UVs[Index];
+	}
+
 	void FPVMeshBuffer::SetVertexPosition(const int32 Index, const FVector3d& Position)
 	{
 		Vertices[Index].Position = Position;
@@ -1164,7 +1792,7 @@ namespace PV::Export
 	void FPVMeshBuffer::SetVertexBoneWeights(const int32 Index, const TArrayView<const UE::AnimationCore::FBoneWeight> InWeights)
 	{
 		FPVMeshVertex& Vertex = Vertices[Index];
-		Vertex.NumWeights = FMath::Min(InWeights.Num(), 8);
+		Vertex.NumWeights = FMath::Min(InWeights.Num(), MaxNumBoneInfluences);
 		for (int32 i = 0; i < Vertex.NumWeights; ++i)
 		{
 			Vertex.Weights[i] = CopyTemp(InWeights[i]);
@@ -1269,4 +1897,3 @@ namespace PV::Export
 		return RootBoneIndex;
 	}
 }
-#undef LOCTEXT_NAMESPACE
