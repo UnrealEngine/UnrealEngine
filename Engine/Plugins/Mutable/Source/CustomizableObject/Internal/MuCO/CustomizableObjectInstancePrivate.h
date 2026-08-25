@@ -81,7 +81,7 @@ struct FCustomizableInstanceComponentData
 	TArray<FString> MeshPartPaths;
 #endif
 	
-	UE::Mutable::Private::FSkeletalMeshId LastSkeletalMeshId;
+	UE::Mutable::Private::FSkeletalMeshGeometryId LastSkeletalMeshGeometryId;
 
 	UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FAnimClass> AnimClass;
 	

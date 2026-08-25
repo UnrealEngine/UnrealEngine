@@ -842,6 +842,9 @@ namespace UE::Mutable::Private
         				{
         					FSkeletalMeshId SkeletalMeshId = FSystem::GetSkeletalMeshId(LiveInstance->SkeletalMeshIdRegistry, Model, Parameters, Args.value);
         					Instance->SetSkeletalMeshId(0, SkeletalMeshId);
+
+        					FSkeletalMeshGeometryId SkeletalMeshGeometryId = FSystem::GetSkeletalMeshGeometryId(LiveInstance->SkeletalMeshGeometryIdRegistry, Model, Parameters, Args.value);
+        					Instance->SetSkeletalMeshGeometryId(0, SkeletalMeshGeometryId);
         				}
 						
         				StoreInstance( Item, Instance);

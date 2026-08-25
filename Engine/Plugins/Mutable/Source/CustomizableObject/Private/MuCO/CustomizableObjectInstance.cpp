@@ -1544,8 +1544,8 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		FCustomizableInstanceComponentData& ComponentData = *GetComponentData(Component->Id);
 		const FName ComponentName = ComponentData.ComponentName;
 
-		Context->MeshChangedPerInstanceComponent[ComponentIndex] = Component->SkeletalMeshId != ComponentData.LastSkeletalMeshId;
-		ComponentData.LastSkeletalMeshId = Component->SkeletalMeshId;
+		Context->MeshChangedPerInstanceComponent[ComponentIndex] = Component->SkeletalMeshGeometryId != ComponentData.LastSkeletalMeshGeometryId;
+		ComponentData.LastSkeletalMeshGeometryId = Component->SkeletalMeshGeometryId;
 
 		// Store the Anim Class so it can be applied later in UpdateSkeletalMesh (where InstanceUpdateData may be empty).
 		ComponentData.AnimClass = Component->AnimClass;
@@ -1572,7 +1572,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 
 		if (Context->bUseSkeletalMeshCache)
 		{
-			TStrongObjectPtr<UCustomizableObjectSkeletalMesh> SkeletalMesh = CustomizableObject->GetPrivate()->SkeletalMeshCache.Get(Component->SkeletalMeshId);
+			TStrongObjectPtr<UCustomizableObjectSkeletalMesh> SkeletalMesh = CustomizableObject->GetPrivate()->SkeletalMeshCache.Get(Component->SkeletalMeshGeometryId);
 			if (SkeletalMesh)
 			{
 				SkeletalMeshes.Add(ComponentName, SkeletalMesh.Get());
@@ -1617,7 +1617,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 #if WITH_EDITOR
 			else
 			{
-				const uint32 SkeletalMeshHash = UE::Mutable::Private::GetTypeHashPersistent(Component->SkeletalMeshId);
+				const uint32 SkeletalMeshHash = UE::Mutable::Private::GetTypeHashPersistent(Component->SkeletalMeshGeometryId);
 				SkeletalMeshName = FString::Printf(TEXT("%s_h%lu"), *Component->SkeletalMesh->Name.ToString(), SkeletalMeshHash);
 			}
 #endif
@@ -1704,7 +1704,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		
 		if (Context->bUseSkeletalMeshCache)
 		{
-			CustomizableObject->GetPrivate()->SkeletalMeshCache.Add(Component->SkeletalMeshId, CastChecked<UCustomizableObjectSkeletalMesh>(SkeletalMesh));
+			CustomizableObject->GetPrivate()->SkeletalMeshCache.Add(Component->SkeletalMeshGeometryId, CastChecked<UCustomizableObjectSkeletalMesh>(SkeletalMesh));
 		}
 
 		if (UCustomizableObjectSkeletalMesh* StreamableMesh = Cast<UCustomizableObjectSkeletalMesh>(SkeletalMesh))

@@ -41,7 +41,7 @@ void UCustomizableObjectSkeletalMesh::InitMutableStreamingData(const TSharedRef<
 
 	const TSharedRef<FInstanceUpdateData::FComponent>& Component = InOperationData->InstanceUpdateData.Components[ComponentIndex];
 	
-	MeshContext->SkeletalMeshId = InOperationData->InstanceUpdateData.Components[ComponentIndex]->SkeletalMeshId;
+	MeshContext->SkeletalMeshGeometryId = InOperationData->InstanceUpdateData.Components[ComponentIndex]->SkeletalMeshGeometryId;
 	MeshContext->SurfaceIDs.SetNum(LODCount);
 
 	const FName ComponentName = InOperationData->ComponentNames[Component->Id];

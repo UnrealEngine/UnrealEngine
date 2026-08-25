@@ -202,6 +202,7 @@ namespace UE::Mutable::Private
 		TSharedPtr<FImageIdRegistry> ImageIdRegistry;
 		TSharedPtr<FMaterialIdRegistry> MaterialIdRegistry;
 		TSharedPtr<FSkeletalMeshIdRegistry> SkeletalMeshIdRegistry;
+		TSharedPtr<FSkeletalMeshGeometryIdRegistry> SkeletalMeshGeometryIdRegistry;
 		TSharedPtr<FAnimClassIdRegistry> AnimClassIdRegistry;
 		
 		TSharedPtr<FExternalResourceProvider> ExternalResourceProvider;
@@ -348,6 +349,7 @@ namespace UE::Mutable::Private
 			const TSharedPtr<UE::Mutable::Private::FImageIdRegistry>& InImageIdRegistry,
 			const TSharedPtr<UE::Mutable::Private::FMaterialIdRegistry>& InMaterialIdRegistry,
 			const TSharedPtr<UE::Mutable::Private::FSkeletalMeshIdRegistry>& InSkeletalMeshIdRegistry,
+			const TSharedPtr<UE::Mutable::Private::FSkeletalMeshGeometryIdRegistry>& InSkeletalMeshGeometryIdRegistry,
         	const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider,
         	const TSharedPtr<FPassthroughObjectLoader>& PassthroughObjectLoader,
         	const FImageOperator::FImagePixelFormatFunc& PixelFormatOverride,
@@ -391,7 +393,7 @@ namespace UE::Mutable::Private
 		//! the image will still contain a minimum number of mips specified at model compile time.
 		UE_API UE::Tasks::TTask<FGetImageResult> GetImage(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId, int32 MipsToSkip = 0);
 
-		UE_API UE::Tasks::TTask<FGetSkeletalMeshResult> GetSkeletalMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FSkeletalMeshId& SkeletalMeshId, uint16 ExecutionOptions);
+		UE_API UE::Tasks::TTask<FGetSkeletalMeshResult> GetSkeletalMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FSkeletalMeshGeometryId& SkeletalMeshGeometryId, uint16 ExecutionOptions);
 
 		UE_API UE::Tasks::TTask<FGetAnimClassResult> GetAnimClass(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FAnimClassId& AnimClassId);
 
@@ -422,7 +424,11 @@ namespace UE::Mutable::Private
 
 		UE_API static FMaterialId GetMaterialId(const TSharedPtr<FMaterialIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
 
+		/** Includes the parameters that only affect the materials of the mesh. */
 		UE_API static FSkeletalMeshId GetSkeletalMeshId(const TSharedPtr<FSkeletalMeshIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
+
+		/** Excludes the parameters that only affect the materials of the mesh. */
+		UE_API static FSkeletalMeshGeometryId GetSkeletalMeshGeometryId(const TSharedPtr<FSkeletalMeshGeometryIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
 
 		UE_API static FAnimClassId GetAnimClassId(const TSharedPtr<FAnimClassIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt);
 

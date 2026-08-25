@@ -53,6 +53,12 @@ namespace UE::Mutable::Private
 	}
 
 
+	FSkeletalMeshGeometryId FInstance::GetSkeletalMeshGeometryId(int32 ComponentIndex) const
+	{
+    	return Components[ComponentIndex].SkeletalMeshGeometryId;
+	}
+
+
 	FAnimClassId FInstance::GetAnimClassId(int32 ComponentIndex) const
 	{
     	return Components[ComponentIndex].AnimClassId;
@@ -122,6 +128,17 @@ namespace UE::Mutable::Private
     	}
 
     	Components[ComponentIndex].SkeletalMeshId = SkeletalMeshId;
+    }
+
+
+	void FInstance::SetSkeletalMeshGeometryId(int32 ComponentIndex, const FSkeletalMeshGeometryId& SkeletalMeshGeometryId)
+    {
+    	while (ComponentIndex >= Components.Num())
+    	{
+    		AddComponent();
+    	}
+
+    	Components[ComponentIndex].SkeletalMeshGeometryId = SkeletalMeshGeometryId;
     }
 
 

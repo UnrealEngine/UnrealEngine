@@ -139,14 +139,14 @@ struct FMutableModelParameterProperties
 class FSkeletalMeshCache
 {
 public:
-	TStrongObjectPtr<UCustomizableObjectSkeletalMesh> Get(const UE::Mutable::Private::FSkeletalMeshId& Key);
+	TStrongObjectPtr<UCustomizableObjectSkeletalMesh> Get(const UE::Mutable::Private::FSkeletalMeshGeometryId& Key);
 
-	void Add(const UE::Mutable::Private::FSkeletalMeshId& Key, UCustomizableObjectSkeletalMesh* Value);
+	void Add(const UE::Mutable::Private::FSkeletalMeshGeometryId& Key, UCustomizableObjectSkeletalMesh* Value);
 
 	void Clear();
 
 private:
-	TMap<UE::Mutable::Private::FSkeletalMeshId, TWeakObjectPtr<UCustomizableObjectSkeletalMesh>> GeneratedSkeletalMeshes;
+	TMap<UE::Mutable::Private::FSkeletalMeshGeometryId, TWeakObjectPtr<UCustomizableObjectSkeletalMesh>> GeneratedSkeletalMeshes;
 
 	
 	UE::FMutex Lock;
@@ -1366,6 +1366,8 @@ enum class ECustomizableObjectVersions : int32
 
 	IsParameerNullNode,
 
+	PartialRelevantParameterList,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };
@@ -1564,6 +1566,8 @@ public:
 	TSharedRef<UE::Mutable::Private::FMaterialIdRegistry> MaterialIdRegistry = MakeShared<UE::Mutable::Private::FMaterialIdRegistry>();
 
 	TSharedRef<UE::Mutable::Private::FSkeletalMeshIdRegistry> SkeletalMeshIdRegistry = MakeShared<UE::Mutable::Private::FSkeletalMeshIdRegistry>();
+
+	TSharedRef<UE::Mutable::Private::FSkeletalMeshGeometryIdRegistry> SkeletalMeshGeometryIdRegistry = MakeShared<UE::Mutable::Private::FSkeletalMeshGeometryIdRegistry>();
 
 	TSharedPtr<UE::Mutable::Private::FModel> SerializedModel;
 	

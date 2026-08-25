@@ -1820,7 +1820,7 @@ void UCustomizableObjectPrivate::ApplyStateForcedValuesToParameters(FCustomizabl
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 
-TStrongObjectPtr<UCustomizableObjectSkeletalMesh> FSkeletalMeshCache::Get(const UE::Mutable::Private::FSkeletalMeshId& Key)
+TStrongObjectPtr<UCustomizableObjectSkeletalMesh> FSkeletalMeshCache::Get(const UE::Mutable::Private::FSkeletalMeshGeometryId& Key)
 {
 	UE::TScopeLock<UE::FMutex> LockGuard(Lock);
 
@@ -1835,7 +1835,7 @@ TStrongObjectPtr<UCustomizableObjectSkeletalMesh> FSkeletalMeshCache::Get(const 
 }
 
 
-void FSkeletalMeshCache::Add(const UE::Mutable::Private::FSkeletalMeshId& Key, UCustomizableObjectSkeletalMesh* Value)
+void FSkeletalMeshCache::Add(const UE::Mutable::Private::FSkeletalMeshGeometryId& Key, UCustomizableObjectSkeletalMesh* Value)
 {
 	if (!Value)
 	{

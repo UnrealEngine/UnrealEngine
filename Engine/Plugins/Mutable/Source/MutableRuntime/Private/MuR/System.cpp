@@ -147,6 +147,7 @@ namespace UE::Mutable::Private
 		const TSharedPtr<UE::Mutable::Private::FImageIdRegistry>& InImageIdRegistry,
 		const TSharedPtr<UE::Mutable::Private::FMaterialIdRegistry>& InMaterialIdRegistry,
 		const TSharedPtr<UE::Mutable::Private::FSkeletalMeshIdRegistry>& InSkeletalMeshIdRegistry,
+		const TSharedPtr<UE::Mutable::Private::FSkeletalMeshGeometryIdRegistry>& InSkeletalMeshGeometryIdRegistry,
     	const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider,
     	const TSharedPtr<FPassthroughObjectLoader>& PassthroughObjectLoader,
     	const FImageOperator::FImagePixelFormatFunc& PixelFormatOverride,
@@ -165,6 +166,7 @@ namespace UE::Mutable::Private
     	InstanceData->ImageIdRegistry = InImageIdRegistry;
     	InstanceData->MaterialIdRegistry = InMaterialIdRegistry;
     	InstanceData->SkeletalMeshIdRegistry = InSkeletalMeshIdRegistry;
+    	InstanceData->SkeletalMeshGeometryIdRegistry = InSkeletalMeshGeometryIdRegistry;
     	InstanceData->AnimClassIdRegistry = MakeShared<FAnimClassIdRegistry>();
     	InstanceData->PixelFormatOverride = PixelFormatOverride;
     	InstanceData->UpdateLogger = LiveInstanceLogger;
@@ -172,6 +174,7 @@ namespace UE::Mutable::Private
 		check(InstanceData->ImageIdRegistry.IsValid())
 		check(InstanceData->MaterialIdRegistry.IsValid())
 		check(InstanceData->SkeletalMeshIdRegistry.IsValid())
+		check(InstanceData->SkeletalMeshGeometryIdRegistry.IsValid())
 
 		InstanceData->UpdateLogger->LogUpdateMessage(TEXT("Creating Mutable instance"), ELogVerbosity::Verbose);
     	
@@ -206,6 +209,7 @@ namespace UE::Mutable::Private
     	InstanceData->ImageIdRegistry = MakeShared<FImageIdRegistry>();
     	InstanceData->MaterialIdRegistry = MakeShared<FMaterialIdRegistry>();
     	InstanceData->SkeletalMeshIdRegistry = MakeShared<FSkeletalMeshIdRegistry>();
+    	InstanceData->SkeletalMeshGeometryIdRegistry = MakeShared<FSkeletalMeshGeometryIdRegistry>();
     	InstanceData->AnimClassIdRegistry = MakeShared<FAnimClassIdRegistry>();
     	InstanceData->UpdateLogger = MakeShared<FLiveInstanceLogger>();
 
@@ -535,12 +539,12 @@ namespace UE::Mutable::Private
 	}	
 	
 	
-	UE::Tasks::TTask<FGetSkeletalMeshResult> FSystem::GetSkeletalMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FSkeletalMeshId& SkeletalMeshId, const uint16 ExecutionOptions)
+	UE::Tasks::TTask<FGetSkeletalMeshResult> FSystem::GetSkeletalMesh(UE::Tasks::FTask Prerequisite, const TSharedRef<FLiveInstance>& LiveInstance, const FSkeletalMeshGeometryId& SkeletalMeshGeometryId, const uint16 ExecutionOptions)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(SystemGetSkeletalMesh);
 		
-		if (!SkeletalMeshId)
+		if (!SkeletalMeshGeometryId)
 		{
 			return UE::Tasks::Launch(TEXT("FSystem::GetSkeletalMeshInvalid"),
 			[]() -> FGetSkeletalMeshResult
@@ -555,7 +559,7 @@ namespace UE::Mutable::Private
 			UE::Tasks::EExtendedTaskPriority::Inline);
 		}
 
-		FOperation::ADDRESS RootAddress = SkeletalMeshId.GetKey()->Address;
+		FOperation::ADDRESS RootAddress = SkeletalMeshGeometryId.GetKey()->Address;
 		
 		UE::Mutable::Private::EOpType OpType = LiveInstance->Model->GetProgram().GetOpType(RootAddress);
 		if (GetOpDataType(OpType) != EDataType::SkeletalMesh)
@@ -1680,6 +1684,21 @@ namespace UE::Mutable::Private
     	NewKey.Address = RootAt;
 
     	const int32* Result = Model.GetProgram().RelevantParameterList.Find(RootAt);
+    	const int32 ParamListIndex = Result ? *Result : INDEX_NONE;
+    	GetResourceKey(Model, Params, ParamListIndex, NewKey.ParameterValuesBlob);
+
+    	return Registry->Add(NewKey, {});
+	}
+
+
+	FSkeletalMeshGeometryId FSystem::GetSkeletalMeshGeometryId(const TSharedPtr<FSkeletalMeshGeometryIdRegistry>& Registry, const FModel& Model, const FParameters& Params, FOperation::ADDRESS RootAt)
+	{
+		check(Registry)
+
+    	FGeneratedSkeletalMeshGeometryKey NewKey;
+    	NewKey.Address = RootAt;
+
+    	const int32* Result = Model.GetProgram().PartialRelevantParameterList.Find(RootAt);
     	const int32 ParamListIndex = Result ? *Result : INDEX_NONE;
     	GetResourceKey(Model, Params, ParamListIndex, NewKey.ParameterValuesBlob);
 

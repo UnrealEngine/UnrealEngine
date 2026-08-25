@@ -132,6 +132,7 @@ namespace UE::Mutable::Private
 		Arch << Ranges;
 		Arch << ParameterLists;
 		Arch << RelevantParameterList;
+		Arch << PartialRelevantParameterList;
 		Arch << ConstantMaterials;
 		Arch << ConstantNames;
 		Arch << ConstantSockets;
@@ -166,6 +167,7 @@ namespace UE::Mutable::Private
 		Arch >> Ranges;
 		Arch >> ParameterLists;
 		Arch >> RelevantParameterList;
+		Arch >> PartialRelevantParameterList;
 		Arch >> ConstantMaterials;
 		Arch >> ConstantNames;
 		Arch >> ConstantSockets;
@@ -501,6 +503,33 @@ namespace UE::Mutable::Private
     FOperation::ADDRESS FProgram::AddConstant(const TArray<bool>& BoolList)
     {
 		return (FOperation::ADDRESS)ConstantBoolLists.AddUnique(BoolList);
+    }
+
+    FOperation::ADDRESS FProgram::AddParameterList(const TSet<FString>& ParameterNames)
+    {
+		TArray<uint16> Params;
+		for (const FString& ParameterName : ParameterNames)
+		{
+			for (int32 Index = 0; Index < Parameters.Num(); ++Index)
+			{
+				const FParameterDesc& ParameterDesc = Parameters[Index];
+				if (ParameterDesc.Name == ParameterName)
+				{
+					Params.Add(static_cast<uint16>(Index));
+					break;
+				}
+			}
+		}
+
+		Params.Sort();
+
+		const int32 It = ParameterLists.Find(Params);
+		if (It != INDEX_NONE)
+		{
+			return It;
+		}
+
+		return ParameterLists.Add(Params);
     }
 #endif // WITH_EDITOR
 	

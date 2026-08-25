@@ -301,6 +301,9 @@ namespace UE::Mutable::Private
 
     	/** Given an instruction, parameters that are in the subtree. */
 	   	TMap<FOperation::ADDRESS, int32> RelevantParameterList;
+
+    	/** Given an instruction, parameters that are in the subtree. Not exhaustive. */
+	   	TMap<FOperation::ADDRESS, int32> PartialRelevantParameterList;
     	
 		/** Constant Material Data */
 		TArray<TManagedPtr<const FMaterial>> ConstantMaterials;
@@ -387,6 +390,8 @@ namespace UE::Mutable::Private
     	UE_API FOperation::ADDRESS AddConstant(const TArray<float>& FloatList);
 
     	UE_API FOperation::ADDRESS AddConstant(const TArray<bool>& BoolList);
+
+    	UE_API FOperation::ADDRESS AddParameterList(const TSet<FString>& ParameterNames);
 
 #endif //WITH_EDITOR
     	

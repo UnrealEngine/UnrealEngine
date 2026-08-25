@@ -41,6 +41,8 @@ namespace UE::Mutable::Private
 
 		FSkeletalMeshId SkeletalMeshId;
 
+		FSkeletalMeshGeometryId SkeletalMeshGeometryId;
+
 		FAnimClassId AnimClassId;
 	};
 	
@@ -76,6 +78,8 @@ namespace UE::Mutable::Private
 		
 		UE_API FSkeletalMeshId GetSkeletalMeshId(int32 ComponentIndex) const;
 
+		UE_API FSkeletalMeshGeometryId GetSkeletalMeshGeometryId(int32 ComponentIndex) const;
+
 		UE_API FAnimClassId GetAnimClassId(int32 ComponentIndex) const;
 
 		//! Get the index of the overlay material.
@@ -100,6 +104,8 @@ namespace UE::Mutable::Private
 		int32 AddComponent();
 
 		void SetSkeletalMeshId(int32 ComponentIndex, const FSkeletalMeshId& SkeletalMeshId);
+
+		void SetSkeletalMeshGeometryId(int32 ComponentIndex, const FSkeletalMeshGeometryId& SkeletalMeshGeometryId);
 
 		void SetAnimClassId(int32 ComponentIndex, const FAnimClassId& AnimClassId);
 

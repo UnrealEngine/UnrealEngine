@@ -2028,10 +2028,11 @@ namespace impl
 			Component->Id = MutableComponentId;
 			
 			Component->SkeletalMeshId = Instance->GetSkeletalMeshId(ComponentIndex);
+			Component->SkeletalMeshGeometryId = Instance->GetSkeletalMeshGeometryId(ComponentIndex);
 
 			if (OperationData->bUseSkeletalMeshCache)
 			{
-				TStrongObjectPtr<UCustomizableObjectSkeletalMesh> SkeletalMesh = OperationData->Object->GetPrivate()->SkeletalMeshCache.Get(Component->SkeletalMeshId);
+				TStrongObjectPtr<UCustomizableObjectSkeletalMesh> SkeletalMesh = OperationData->Object->GetPrivate()->SkeletalMeshCache.Get(Component->SkeletalMeshGeometryId);
 				if (SkeletalMesh)
 				{
 					OperationData->Objects.Emplace(SkeletalMesh);
@@ -2039,7 +2040,7 @@ namespace impl
 			}
 			
 			const uint16 ExecutionOptions = UE::Mutable::Private::SkeletalMeshObjectOptionsPack(true, OperationData->bStreamMeshLODs, MAX_uint8);
-			UE::Tasks::TTask<UE::Mutable::Private::FGetSkeletalMeshResult> GetSkeletalMeshTask = OperationData->MutableSystem->GetSkeletalMesh(LastTask, OperationData->LiveInstance.ToSharedRef(), Component->SkeletalMeshId, ExecutionOptions);
+			UE::Tasks::TTask<UE::Mutable::Private::FGetSkeletalMeshResult> GetSkeletalMeshTask = OperationData->MutableSystem->GetSkeletalMesh(LastTask, OperationData->LiveInstance.ToSharedRef(), Component->SkeletalMeshGeometryId, ExecutionOptions);
 			UE::Tasks::AddNested(GetSkeletalMeshTask);
 			LastTask = GetSkeletalMeshTask;
 			
@@ -2796,6 +2797,7 @@ namespace impl
 				ObjectPrivate->ImageIdRegistry,
 				ObjectPrivate->MaterialIdRegistry,
 				ObjectPrivate->SkeletalMeshIdRegistry,
+				ObjectPrivate->SkeletalMeshGeometryIdRegistry,
 				Operation->ExternalResourceProvider,
 				Operation->PassthroughObjectLoader,
 				Operation->PixelFormatOverride,

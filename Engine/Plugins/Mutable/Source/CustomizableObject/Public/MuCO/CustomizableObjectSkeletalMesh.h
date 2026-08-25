@@ -32,7 +32,7 @@ struct FMutableMeshContext
 	TSharedPtr<UE::Mutable::Private::FSystem> System;
 	TSharedRef<UE::Mutable::Private::FLiveInstance> LiveInstance;
 
-	UE::Mutable::Private::FSkeletalMeshId SkeletalMeshId;
+	UE::Mutable::Private::FSkeletalMeshGeometryId SkeletalMeshGeometryId;
 
 	/** IDs per LOD */
 	TArray<TArray<uint32>> SurfaceIDs;
@@ -76,7 +76,7 @@ class UCustomizableObjectSkeletalMesh : public USkeletalMesh
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UObject>> ReferencedObjects;
 
-	UE::Mutable::Private::FSkeletalMeshId SkeletalMeshId;
+	UE::Mutable::Private::FSkeletalMeshGeometryId SkeletalMeshGeometryId;
 };
 
 #undef UE_API

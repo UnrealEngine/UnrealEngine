@@ -77,6 +77,29 @@ namespace UE::Mutable::Private
 	MUTABLERUNTIME_API uint32 GetTypeHashPersistent(const FSkeletalMeshId& Id);
 
 
+	// SkeletalMesh geometry
+	struct FGeneratedSkeletalMeshGeometryKey
+	{
+		FOperation::ADDRESS Address = 0;
+
+		TMemoryTrackedArray<uint8> ParameterValuesBlob;
+
+		bool operator==(const FGeneratedSkeletalMeshGeometryKey&) const = default;
+	};
+
+	struct FGeneratedSkeletalMeshGeometryData
+	{
+	};
+
+	MUTABLERUNTIME_API uint32 GetTypeHash(const FGeneratedSkeletalMeshGeometryKey& Key);
+
+	typedef TRegistry<FGeneratedSkeletalMeshGeometryKey, FGeneratedSkeletalMeshGeometryData>::FHandle FSkeletalMeshGeometryId;
+
+	typedef TRegistry<FGeneratedSkeletalMeshGeometryKey, FGeneratedSkeletalMeshGeometryData> FSkeletalMeshGeometryIdRegistry;
+
+	MUTABLERUNTIME_API uint32 GetTypeHashPersistent(const FSkeletalMeshGeometryId& Id);
+
+
 	// AnimClass
 	struct FGeneratedAnimClassKey
 	{
