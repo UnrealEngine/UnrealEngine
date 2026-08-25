@@ -6,10 +6,9 @@
 	     Run standalone:
 	     RunUAT.bat BuildGraph -Script=Engine/Plugins/NessEngine/Build/NessTest.xml -Target="Ness Tests"
 
-	     To add a test family: declare a With<Family> option, add a <Do If="$(With<Family>)"> block inside the
-	     per project agent that requires $(CompileNodeName), append its node names to $(ProjectNessNodes) and to
-	     a $(Ness<Family>Nodes) accumulator, then give the family its own <Aggregate> next to the ones below so
-	     it can be scheduled in isolation. -->
+	     To add a test family: declare a With<Family> option, add a <Do If="$(With<Family>)"> block in the test
+	     agent that requires $(CompileNodeName), append its nodes to $(ProjectNessNodes) and to a
+	     $(Ness<Family>Nodes) accumulator, then give the family its own <Aggregate>. -->
 
 	<!-- Shared options -->
 	<Option Name="CompileCategory" DefaultValue="Editors" Description="Category string for the compile labels"/>
@@ -17,8 +16,19 @@
 	<Option Name="AdditionalEditorCompileArgs" DefaultValue="" Description="Additional compile arguments for the editor"/>
 	<Option Name="NessPlugins" DefaultValue="NessEngine" Description="Plugins to force enable at both build and run time"/>
 
-	<!-- Semicolon separated list of root relative .uproject paths. Append [EditorTarget] to an entry when the
-	     project's editor target is not named <ProjectName>Editor. -->
+	<!-- Agent types are a ';' separated fallback chain: the first entry the stream declares wins, and the
+	     trailing Win64 keeps the graph runnable in streams that declare none of them.
+
+	     Compile and test need different workspaces. A compile workspace has every project's source but strips
+	     .uasset and .umap, so it can build any editor target with nothing to test against. A content workspace
+	     carries assets, but which projects it carries varies per stream, so TestAgentType is only a default. -->
+	<Option Name="CompileAgentType" DefaultValue="Win64Compile;Win64" Description="Agent type used to compile the editor"/>
+	<Option Name="TestAgentType" DefaultValue="Win-Fortnite;Win64" Description="Default agent type used to run the commandlets, which must have the project's content synced. Overridable per project entry"/>
+
+	<!-- ';' separated root relative .uproject paths. An entry may append [EditorTarget,TestAgentType] to
+	     override either for itself; both halves are optional, so Lyra.uproject[LyraEditor], Lyra.uproject[,Win64]
+	     and Lyra.uproject[LyraEditor,Win64] are all valid. The agent type is a single type rather than a ';'
+	     chain because ';' separates the entries, and the field separator is ',' so the value survives a shell. -->
 	<Option Name="Projects" DefaultValue="Sandbox/vkFrameworkTestbed/VersePrototypes/VersePrototypes.uproject" Restrict=".+" Description="The projects to test"/>
 
 	<!-- Roundtrip family options -->
@@ -26,8 +36,7 @@
 	<Option Name="WithNessMemoryRoundtrip" Restrict="true|false" DefaultValue="false" Description="Run the NessMemoryRoundtrip commandlet, which saves and loads in memory without touching disk"/>
 
 	<Option Name="NessAssets" DefaultValue="maps" Description="Asset set to test: maps, all, test, file:&lt;path&gt;, or a comma separated object path list"/>
-	<!-- Free form escape hatch, kept as a separate option so that submitting an empty override in the Horde UI
-	     cannot blank out NessAssets. -->
+	<!-- A separate option so that submitting an empty override in the Horde UI cannot blank out NessAssets. -->
 	<Option Name="NessAssetsOverride" DefaultValue="" Description="When non empty, overrides NessAssets"/>
 	<Option Name="NessSkipAssets" DefaultValue="" Description="Comma separated package names to exclude"/>
 	<Option Name="NessAdditionalCommandletArgs" DefaultValue="" Description="Extra arguments appended to every Ness commandlet, for example -ups -strictsave -yaml"/>
@@ -41,9 +50,9 @@
 
 	<Property Name="EditorPlatform" Value="Win64"/>
 
-	<!-- NessEngine is not EnabledByDefault, so it has to be force enabled twice: UBT takes -EnablePlugin= with a
-	     '+' separated list to pull the module into the target, and FPluginManager takes -EnablePlugins= with a
-	     ',' separated list to load it at startup. Both spellings are required; neither implies the other. -->
+	<!-- NessEngine is not EnabledByDefault, so it has to be force enabled twice: UBT's -EnablePlugin= ('+'
+	     separated) pulls the module into the target, FPluginManager's -EnablePlugins= (',' separated) loads it
+	     at startup. Neither spelling implies the other. -->
 	<Property Name="NessBuildPluginArgs" Value="-EnablePlugin=$(NessPlugins)"/>
 	<Property Name="NessRunPluginArgs" Value="-EnablePlugins=$(NessPlugins)"/>
 
@@ -58,29 +67,41 @@
 
 	<ForEach Name="ProjectSpec" Values="$(Projects)">
 
-		<!-- Peel off an explicit [EditorTarget] override, then derive the project name from the .uproject path. -->
+		<!-- Peel off the bracketed overrides, then split on ','. An entry with no ',' is all editor target, which
+		     is what the original [EditorTarget] spelling means, so both forms keep working. -->
 		<Property Name="ProjectFile" Value="$(ProjectSpec)"/>
-		<Property Name="EditorTarget" Value=""/>
-		<Regex Pattern="(.*)\[(.*)\]" Capture="ProjectFile;EditorTarget" Input="$(ProjectSpec)" Optional="true"/>
+		<Property Name="ProjectOptions" Value=""/>
+		<Regex Pattern="(.*)\[(.*)\]" Capture="ProjectFile;ProjectOptions" Input="$(ProjectSpec)" Optional="true"/>
+
+		<Property Name="EditorTarget" Value="$(ProjectOptions)"/>
+		<Property Name="ProjectTestAgentType" Value=""/>
+		<Regex Pattern="([^,]*),(.*)" Capture="EditorTarget;ProjectTestAgentType" Input="$(ProjectOptions)" Optional="true"/>
 
 		<Property Name="ProjectName" Value=""/>
 		<Regex Pattern="([^/]+)\.uproject$" Capture="ProjectName" Input="$(ProjectFile)"/>
 		<Property Name="EditorTarget" Value="$(ProjectName)Editor" If="'$(EditorTarget)' == ''"/>
+		<Property Name="ProjectTestAgentType" Value="$(TestAgentType)" If="'$(ProjectTestAgentType)' == ''"/>
 
-		<Agent Name="Ness Test $(ProjectName) $(EditorPlatform)" Type="$(EditorPlatform)">
+		<!-- Out here so both agents can see these, and so the accumulators survive the test agent's scope: a
+		     <Property> assignment updates the outermost scope already holding the name, and one naming a property
+		     no enclosing scope has seen is discarded on exit. -->
+		<Property Name="CompileNodeName" Value="Compile $(EditorTarget) $(EditorPlatform)"/>
+		<Property Name="ProjectNessNodes" Value=""/>
+		<Property Name="ProjectRoundtripNodes" Value=""/>
 
-			<!-- Shared by every test family for this project. -->
-			<Property Name="CompileNodeName" Value="Compile $(EditorTarget) $(EditorPlatform)"/>
+		<!-- Split from the test agent because a compile workspace has the source but not the content. Build
+		     products reach the test agent through temp storage, on the Requires below. -->
+		<Agent Name="Ness Compile $(ProjectName) $(EditorPlatform)" Type="$(CompileAgentType)">
 			<Node Name="$(CompileNodeName)">
 				<Compile Target="ShaderCompileWorker" Platform="$(EditorPlatform)" Configuration="Development"/>
 				<Compile Target="$(EditorTarget)" Platform="$(EditorPlatform)" Project="$(RootDir)/$(ProjectFile)" Configuration="Development" Arguments="$(NessBuildPluginArgs) $(AdditionalEditorCompileArgs)"/>
 			</Node>
 			<Label Category="$(CompileCategory)" Name="Ness Compile $(ProjectName) $(EditorPlatform)" Requires="$(CompileNodeName)"/>
+		</Agent>
 
-			<Property Name="ProjectNessNodes" Value=""/>
+		<Agent Name="Ness Test $(ProjectName) $(EditorPlatform)" Type="$(ProjectTestAgentType)">
 
 			<!-- Roundtrip family -->
-			<Property Name="ProjectRoundtripNodes" Value=""/>
 
 			<Do If="$(WithNessLinkerRoundtrip)">
 				<Property Name="LinkerNodeName" Value="Ness Linker Roundtrip $(ProjectName)"/>
@@ -92,8 +113,8 @@
 
 			<Do If="$(WithNessMemoryRoundtrip)">
 				<Property Name="MemoryNodeName" Value="Ness Memory Roundtrip $(ProjectName)"/>
-				<!-- Ordered after the linker node rather than parallel to it: both commandlets write markup into
-				     the same <Project>/Saved/Ness directory. -->
+				<!-- Ordered after the linker node rather than parallel to it: both commandlets write markup into the
+				     same <Project>/Saved/Ness directory. -->
 				<Node Name="$(MemoryNodeName)" Requires="$(CompileNodeName)" After="$(ProjectRoundtripNodes)">
 					<Commandlet Name="NessMemoryRoundtrip" Project="$(RootDir)/$(ProjectFile)" Arguments="$(NessCommandletArgs)"/>
 				</Node>
@@ -102,10 +123,10 @@
 
 			<Property Name="NessRoundtripNodes" Value="$(NessRoundtripNodes);$(ProjectRoundtripNodes)"/>
 			<Property Name="ProjectNessNodes" Value="$(ProjectNessNodes);$(ProjectRoundtripNodes)"/>
-
-			<Label Category="$(RunCategory)" Name="Ness Test $(ProjectName) $(EditorPlatform)" Requires="$(ProjectNessNodes)"/>
-			<Property Name="AllNessTestNodes" Value="$(AllNessTestNodes);$(ProjectNessNodes)"/>
 		</Agent>
+
+		<Label Category="$(RunCategory)" Name="Ness Test $(ProjectName) $(EditorPlatform)" Requires="$(ProjectNessNodes)"/>
+		<Property Name="AllNessTestNodes" Value="$(AllNessTestNodes);$(ProjectNessNodes)"/>
 
 	</ForEach> <!-- Projects -->
 
