@@ -43,6 +43,9 @@
 #include "MessageLogModule.h"
 #endif
 
+// Matches the core state-trace lines in AutomationTest.cpp; parsed for crash attribution, so emitted unconditionally.
+DEFINE_LOG_CATEGORY_STATIC(LogAutomationTestStateTrace, Log, All);
+
 #define LOCTEXT_NAMESPACE "ModularTestExecutor"
 
 namespace
@@ -956,6 +959,7 @@ void FModularTestExecutor::ExecuteTest(const FString& FullTestPath, FOnExecutorT
 	const EAutomationTestFlags ShimFlags = UE::MTF::MakeFullFlags(Test->GetRequiredContext());
 	Test->Shim = MakeUnique<FMTFAutomationShim>(FullTestPath, ShimFlags);
 
+	UE_LOGF(LogAutomationTestStateTrace, Log, "Test is about to start. Name={%ls}", *FullTestPath);
 	FAutomationTestFramework::Get().OnTestStartEvent.Broadcast(Test->Shim.Get());
 	bStartBroadcast = true;
 
@@ -1694,6 +1698,7 @@ void FModularTestExecutor::EmitEndAndReport(FAutomationTestExecutionInfo&& Info)
 		ErrorCapture->SetCurrentTest(nullptr);
 		Test->Shim->FinalizeForReporting(Info);
 		FAutomationTestFramework::Get().OnTestEndEvent.Broadcast(Test->Shim.Get());
+		UE_LOGF(LogAutomationTestStateTrace, Log, "Test has stopped execution. Name={%ls}", *Test->Shim->GetTestName());
 		bStartBroadcast = false;
 	}
 	FireAndReset(MoveTemp(Info));
@@ -1713,6 +1718,7 @@ void FModularTestExecutor::EmitCancelledEnd()
 		const double Duration = FPlatformTime::Seconds() - TestStartTime;
 		Test->Shim->FinalizeForReporting(false, Duration);
 		FAutomationTestFramework::Get().OnTestEndEvent.Broadcast(Test->Shim.Get());
+		UE_LOGF(LogAutomationTestStateTrace, Log, "Test has stopped execution. Name={%ls}", *Test->Shim->GetTestName());
 	}
 	bStartBroadcast = false;
 }
