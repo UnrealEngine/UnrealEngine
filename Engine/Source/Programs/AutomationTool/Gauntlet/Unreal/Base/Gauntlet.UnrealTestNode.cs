@@ -277,6 +277,12 @@ namespace Gauntlet
 		public string ArtifactPath { get; private set; }
 
 		/// <summary>
+		/// Platform capture for this run, created when the command line asks for one and the client platform
+		/// supports it. Null otherwise, which is the case for the overwhelming majority of runs.
+		/// </summary>
+		private IPlatformCaptureHandler CaptureHandler;
+
+		/// <summary>
 		/// Describes the post-test results for a role.
 		/// </summary>
 		public class UnrealRoleResult
@@ -775,6 +781,10 @@ namespace Gauntlet
 
 			List<UnrealSessionRole> SessionRoles = new List<UnrealSessionRole>();
 
+			// Tracks whether we have already looked for a platform capture handler for the client role below.
+			// Resolution happens at most once, so a request for an unsupported platform only warns once.
+			bool bCaptureHandlerResolved = false;
+
 			// Go through each type of role that was required and create a session role
 			foreach (var TypesToRoles in Config.RequiredRoles)
 			{
@@ -855,6 +865,34 @@ namespace Gauntlet
 					SessionRole.AdditionalArtifactDirectories = TestRole.AdditionalArtifactDirectories;
 					SessionRole.PreConfigureDevice = TestRole.PreConfigureDevice;
 					SessionRole.ConfigureDevice = TestRole.ConfigureDevice;
+
+					// A platform capture runs on the client's device for the duration of the test. Any test can ask
+					// for one, so it is wired here rather than in each test that wants it. The handler itself owns
+					// which command line asks for it and which platforms it supports.
+					if (TypesToRoles.Key == UnrealTargetRole.Client)
+					{
+						if (!bCaptureHandlerResolved)
+						{
+							bCaptureHandlerResolved = true;
+							CaptureHandler = PlatformCaptureHandlers.FindRequested(Context.TestParams.AllArguments, SessionPlatform);
+
+							if (CaptureHandler != null)
+							{
+								ConfigureDeviceHandler RoleConfigureDevice = TestRole.ConfigureDevice;
+								SessionRole.ConfigureDevice = Device =>
+								{
+									RoleConfigureDevice?.Invoke(Device);
+									CaptureHandler.ConfigureDevice(Device);
+								};
+							}
+						}
+						else if (CaptureHandler != null)
+						{
+							// A capture tracks a single device, so a test with more than one client can only capture the first.
+							Log.Warning("{Handler} capture only covers the first client role, so {Role} will not be captured.", CaptureHandler.DisplayName, SessionRole);
+						}
+					}
+
 					SessionRole.MapOverride = TestRole.MapOverride;
 					SessionRole.CompressScreenshots = TestRole.CompressScreenshots;
 					SessionRole.CreateGifFromScreenshots = TestRole.CreateGifFromScreenshots;
@@ -878,6 +916,54 @@ namespace Gauntlet
 			}
 
 			return true;
+		}
+
+		/// <summary>
+		/// Copies the platform capture's results into the UAT log folder so Horde picks them up as job artifacts.
+		/// This mirrors how UnrealSession.SaveRoleArtifacts publishes each role's ClientOutput.log/ServerOutput.log:
+		/// paths are kept relative to LogDir so that several tests in one Gauntlet session do not overwrite each other.
+		/// </summary>
+		private void CopyCaptureResultsToHorde()
+		{
+			string SourceDirectory = CaptureHandler?.OutputDirectory;
+			if (string.IsNullOrEmpty(SourceDirectory) || !Directory.Exists(SourceDirectory))
+			{
+				return;
+			}
+
+			if (!CommandUtils.IsBuildMachine || !Horde.IsHordeJob)
+			{
+				Log.Info("{Handler} capture results are available locally at {Path}", CaptureHandler.DisplayName, SourceDirectory);
+				return;
+			}
+
+			try
+			{
+				string RelativePath = Path.GetRelativePath(Path.GetFullPath(Context.Options.LogDir), Path.GetFullPath(SourceDirectory));
+				if (Path.IsPathRooted(RelativePath) || RelativePath.StartsWith("..", StringComparison.Ordinal))
+				{
+					// The results landed outside LogDir, so fall back to a fixed folder rather than escaping the log folder.
+					RelativePath = "Capture";
+				}
+
+				string DestinationDirectory = Path.GetFullPath(Path.Combine(CommandUtils.CmdEnv.LogFolder, RelativePath));
+				Directory.CreateDirectory(DestinationDirectory);
+
+				foreach (string SourceFile in Directory.EnumerateFiles(SourceDirectory, "*", SearchOption.AllDirectories))
+				{
+					string FileRelativePath = Path.GetRelativePath(SourceDirectory, SourceFile);
+					string DestinationFile = Path.Combine(DestinationDirectory, FileRelativePath);
+					Directory.CreateDirectory(Path.GetDirectoryName(DestinationFile));
+					File.Copy(SourceFile, DestinationFile, true);
+				}
+
+				Log.Info("Copied {Handler} capture results to {Path} for Horde", CaptureHandler.DisplayName, DestinationDirectory);
+			}
+			catch (Exception Ex)
+			{
+				// The results are already saved with the test's artifacts, so failing to publish them is not fatal.
+				Log.Warning("Failed to copy {Handler} capture results to the Horde log folder: {Exception}", CaptureHandler.DisplayName, Ex);
+			}
 		}
 
 		/// <summary>
@@ -1147,6 +1233,11 @@ namespace Gauntlet
 				ParamDesc = "Time in seconds for test to run before it is timed out",
 				DefaultValue = "Test-defined"
 			});
+			// Any platform capture handlers present in this workspace describe their own parameters
+			foreach (IPlatformCaptureHandler Handler in PlatformCaptureHandlers.FindAll())
+			{
+				SupportedParameters.AddRange(Handler.GetSupportedParameters());
+			}
 		}
 
 		/// <summary>
@@ -1298,6 +1389,10 @@ namespace Gauntlet
 		{
 			Reporter.Instance.UpdateReferences(Phases, SetUnrealTestResult, this);
 
+			// Return the device to its default behavior. Must happen before UnrealApp is disposed below,
+			// as that releases the device reservation.
+			CaptureHandler?.Cleanup(CurrentPass + 1 == NumPasses);
+
 			if (TestInstance != null)
 			{
 				TestInstance.Dispose();
@@ -1431,6 +1526,14 @@ namespace Gauntlet
 				// run create dir again just in case the already made dir was cleaned up by another buildfarm job or something similar.
 				Directory.CreateDirectory(ArtifactPath);
 				Utils.SystemHelpers.MarkDirectoryForCleanup(ArtifactPath);
+
+				// Pull the capture off the device now that the app has exited but the device is still reserved.
+				// This runs before SaveRoleArtifacts so the role's own artifacts are merged in on top of it.
+				if (CaptureHandler != null)
+				{
+					CaptureHandler.GatherResults(ArtifactPath);
+					CopyCaptureResultsToHorde();
+				}
 
 				SessionArtifacts = SaveRoleArtifacts(ArtifactPath);
 
@@ -3193,6 +3296,14 @@ namespace Gauntlet
 			if (bInterruptFound)
 			{
 				return (ExitCode == 0 && WasCancelled) ? TestResult.Cancelled : TestResult.OperationalException;
+			}
+
+			// A failed capture is only worth reporting when nothing more diagnostic went wrong, so it is checked
+			// after the role results rather than before them.
+			if (ExitCode == 0 && CaptureHandler != null && CaptureHandler.Failed)
+			{
+				Log.Info("Failing test because the {Handler} capture did not complete. See above log for details.", CaptureHandler.DisplayName);
+				return TestResult.Failed;
 			}
 
 			return ExitCode == 0 ? TestResult.Passed : TestResult.Failed;
