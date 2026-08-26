@@ -3977,9 +3977,10 @@ void FRDGBuilder::CreatePassBarriers()
 				InfoRHI.Resource = Buffer->ResourceRHI;
 				InfoRHI.Type = FRHITransitionInfo::EType::Buffer;
 
-				if (InfoRDG.Buffer.CommitSize > 0)
+				const uint64 CommitSize = InfoRDG.GetBufferCommitSize();
+				if (CommitSize > 0)
 				{
-					InfoRHI.CommitInfo.Emplace(InfoRDG.Buffer.CommitSize);
+					InfoRHI.CommitInfo.Emplace(CommitSize);
 				}
 			}
 		}
@@ -4409,11 +4410,11 @@ void FRDGBuilder::AddTextureTransition(FRDGTexture* Texture, FRDGTextureSubresou
 				EResourceTransitionFlags Flags = SubresourceStateAfter->Flags;
 
 				FRDGTransitionInfo Info;
-				Info.AccessBefore            = (uint64)SubresourceStateBefore->Access;
-				Info.AccessAfter             = (uint64)SubresourceStateAfter->Access;
-				Info.ResourceHandle          = (uint64)Texture->Handle.GetIndex();
-				Info.ResourceType            = (uint64)ERDGViewableResourceType::Texture;
-				Info.ResourceTransitionFlags = (uint64)Flags;
+				Info.AccessBefore            = (uint32)SubresourceStateBefore->Access;
+				Info.AccessAfter             = (uint32)SubresourceStateAfter->Access;
+				Info.ResourceHandle          = Texture->Handle.GetIndex();
+				Info.ResourceType            = (uint32)ERDGViewableResourceType::Texture;
+				Info.ResourceTransitionFlags = (uint32)Flags;
 				Info.Texture.ArraySlice      = Subresource.ArraySlice;
 				Info.Texture.MipIndex        = Subresource.MipIndex;
 				Info.Texture.PlaneSlice      = Subresource.PlaneSlice;
@@ -4439,12 +4440,12 @@ void FRDGBuilder::AddBufferTransition(FRDGBufferRef Buffer, FRDGSubresourceState
 		if (FRDGSubresourceState::IsTransitionRequired(*StateBefore, *StateAfter))
 		{
 			FRDGTransitionInfo Info;
-			Info.AccessBefore            = (uint64)StateBefore->Access;
-			Info.AccessAfter             = (uint64)StateAfter->Access;
-			Info.ResourceHandle          = (uint64)Buffer->Handle.GetIndex();
-			Info.ResourceType            = (uint64)ERDGViewableResourceType::Buffer;
-			Info.ResourceTransitionFlags = (uint64)StateAfter->Flags;
-			Info.Buffer.CommitSize       = GetReservedCommitSize(StateAfter->ReservedCommitHandle);
+			Info.AccessBefore            = (uint32)StateBefore->Access;
+			Info.AccessAfter             = (uint32)StateAfter->Access;
+			Info.ResourceHandle          = Buffer->Handle.GetIndex();
+			Info.ResourceType            = (uint32)ERDGViewableResourceType::Buffer;
+			Info.ResourceTransitionFlags = (uint32)StateAfter->Flags;
+			Info.SetBufferCommitSize(GetReservedCommitSize(StateAfter->ReservedCommitHandle));
 
 			AddTransition(Buffer, *StateBefore, *StateAfter, Info);
 		}

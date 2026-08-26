@@ -59,11 +59,12 @@ struct FRDGTransitionInfo
 {
 	static_assert((int32)ERHIAccess::Last <= (1 << 20) && (int32)ERDGViewableResourceType::MAX <= 3 && (int32)EResourceTransitionFlags::Last <= (1 << 2), "FRDGTransitionInfo packing is no longer correct.");
 
-	uint64 AccessBefore            : 21; // 21
-	uint64 AccessAfter             : 21; // 42
-	uint64 ResourceHandle          : 16; // 58
-	uint64 ResourceType            : 3;  // 61
-	uint64 ResourceTransitionFlags : 3;  // 64
+	uint32 AccessBefore            : 21; // 21
+	uint32 ResourceType            : 3;  // 24
+	uint32 AccessAfter             : 21; // 21
+	uint32 ResourceTransitionFlags : 3;  // 24
+	uint32 ResourceHandle;
+	static_assert(sizeof(ResourceHandle) == sizeof(FRDGTextureHandle::IndexType) && sizeof(ResourceHandle) == sizeof(FRDGBufferHandle::IndexType), "ResourceHandle must be the full width of a TRDGHandle index.");
 
 	union
 	{
@@ -77,10 +78,22 @@ struct FRDGTransitionInfo
 
 		struct
 		{
-			uint64 CommitSize;
+			uint32 CommitSizeLo;
+			uint32 CommitSizeHi;
 
 		} Buffer;
 	};
+
+	uint64 GetBufferCommitSize() const
+	{
+		return (uint64(Buffer.CommitSizeHi) << 32) | Buffer.CommitSizeLo;
+	}
+
+	void SetBufferCommitSize(uint64 CommitSize)
+	{
+		Buffer.CommitSizeLo = uint32(CommitSize);
+		Buffer.CommitSizeHi = uint32(CommitSize >> 32);
+	}
 };
 
 struct FRDGBarrierBatchEndId
