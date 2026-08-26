@@ -80,6 +80,20 @@ struct FLayoutSaveRestore
 	static SLATE_API bool DuplicateConfig(const FString& SourceConfigFileName, const FString& TargetConfigFileName);
 
 	/**
+	 * Removes all the persisted layout state associated with a config file, so that the next load falls back to the code
+	 * provided default layouts.
+	 *
+	 * The whole layout section is emptied and the json side-car is deleted. The ini file itself is also removed if the layout
+	 * section was the only section in it.
+	 * Only pass a config file owned by the caller, such as a standalone program's own layout ini, and never a shared one such as GEditorLayoutIni.
+	 *
+	 * @param InConfigFileName file whose persisted layouts should be discarded.
+	 * @return False if any persisted state could not be removed, in which case the previous layouts are restored the next time
+	 * the config file is loaded.
+	 */
+	static SLATE_API bool ClearConfig(const FString& InConfigFileName);
+
+	/**
 	 * It checks whether a file is a valid layout config file.
 	 * @param InConfigFileName file to be read.
 	 * @param bAllowFallback Whether a config should be considered valid if EditorLayoutsSectionName is missing but DefaultEditorLayoutsSectionName is found

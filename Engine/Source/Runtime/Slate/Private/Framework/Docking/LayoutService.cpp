@@ -469,6 +469,25 @@ void FLayoutSaveRestore::MigrateConfig( const FString& OldConfigFileName, const 
 	}
 }
 
+bool FLayoutSaveRestore::ClearConfig(const FString& InConfigFileName)
+{
+	GConfig->EmptySection(GetEditorLayoutsSectionName(), InConfigFileName);
+	if (FCString::Strcmp(GetEditorLayoutsSectionName(), DefaultEditorLayoutsSectionName) != 0)
+	{
+		// The file may still be using the fallback section name.
+		GConfig->EmptySection(DefaultEditorLayoutsSectionName, InConfigFileName);
+	}
+
+	// Remove the JSON side-car.
+	const FString JsonFileName = GetLayoutJsonFileName(InConfigFileName);
+	const bool bRequireExists = false;
+	const bool bEvenIfReadOnly = true;
+	const bool bQuiet = false;
+	IFileManager::Get().Delete(*JsonFileName, bRequireExists, bEvenIfReadOnly, bQuiet);
+
+	const bool bAllowFallback = true;
+	return !IsValidConfig(InConfigFileName, bAllowFallback);
+}
 
 bool FLayoutSaveRestore::IsValidConfig(const FString& InConfigFileName, bool bAllowFallback)
 {
