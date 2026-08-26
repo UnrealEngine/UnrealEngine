@@ -345,8 +345,8 @@ void FBatchLoader::IdentifyMetaTypes(FMetaIndicesArray& OutEnumIndices, FMetaInd
 {
 	static FTypenameId MetaId = GUE.Names.MakeTypename("Meta");
 	TSet<FStructSchemaId> VisitedSchemas;
-	TMap<FBindId, bool> IsStructMetaCache;
-	TMap<FBindId, bool> IsEnumMetaCache;
+	TMap<FBindId, bool> IsMetaStruct;
+	TMap<FBindId, bool> IsMetaEnum;
 	for (int32 ObjectIndex = 0, NumObjects = Objects.Num(); ObjectIndex < NumObjects; ++ObjectIndex)
 	{
 		const FStructView& StructView = Objects[ObjectIndex];
@@ -364,11 +364,11 @@ void FBatchLoader::IdentifyMetaTypes(FMetaIndicesArray& OutEnumIndices, FMetaInd
 			continue;
 		}
 
-		if (IsChildOf(GUE.Structs.Struct, StructView.Schema, Batch.LoadStructIds, IsStructMetaCache))
+		if (IsChildOf(GUE.Structs.Struct, StructView.Schema, Batch.LoadStructIds, IsMetaStruct))
 		{
 			OutStructIndices.Add(ObjectIndex);
 		}
-		else if (IsChildOf(GUE.Structs.Enum, StructView.Schema, Batch.LoadStructIds, IsEnumMetaCache))
+		else if (IsChildOf(GUE.Structs.Enum, StructView.Schema, Batch.LoadStructIds, IsMetaEnum))
 		{
 			OutEnumIndices.Add(ObjectIndex);
 		}
@@ -381,7 +381,7 @@ void FBatchLoader::BindMetaTypes(TConstArrayView<int32> EnumIndices, TConstArray
 	{
 		const FStructView& StructView = Objects[ObjectIndex];
 		const FBindId BindId(Batch.LoadStructIds[StructView.Schema.Id.Idx]);
-		BindEnumMeta(BindId, StructView.Schema, Batch.LoadStructIds);
+		BindMetaEnum(BindId, StructView.Schema, Batch.LoadStructIds);
 		++NumMetaBound;
 	}
 
@@ -389,7 +389,7 @@ void FBatchLoader::BindMetaTypes(TConstArrayView<int32> EnumIndices, TConstArray
 	{
 		const FStructView& StructView = Objects[ObjectIndex];
 		const FBindId BindId(Batch.LoadStructIds[StructView.Schema.Id.Idx]);
-		BindStructMeta(BindId, StructView.Schema, Batch.LoadStructIds);
+		BindMetaStruct(BindId, StructView.Schema, Batch.LoadStructIds);
 		++NumMetaBound;
 	}
 }
@@ -439,11 +439,11 @@ bool FBatchLoader::Load(UObject* Dst, int32 ObjectIndex)
 
 	if (UStruct* Struct = Cast<UStruct>(Dst))
 	{
-		LoadStructMeta(Struct, ObjectIndex);
+		LoadMetaStruct(Struct, ObjectIndex);
 	}
 	else if (UEnum* Enum = Cast<UEnum>(Dst))
 	{
-		LoadEnumMeta(Enum, ObjectIndex);
+		LoadMetaEnum(Enum, ObjectIndex);
 	}
 	else
 	{
@@ -481,7 +481,7 @@ void FBatchLoader::LoadObject(UObject* Dst, int32 ObjectIndex)
 	}
 }
 
-void FBatchLoader::LoadEnumMeta(UEnum* Enum, int32 ObjectIndex)
+void FBatchLoader::LoadMetaEnum(UEnum* Enum, int32 ObjectIndex)
 {
 	LoadObject(Enum, GetStructView(ObjectIndex));
 
@@ -496,7 +496,7 @@ void FBatchLoader::LoadEnumMeta(UEnum* Enum, int32 ObjectIndex)
 	UE_LOGFMT(LogNessUObject, Verbose, "{Action} dynamic enum {EnumId}", bRedeclaring ? "Re-declaring" : "Declaring", GUE.Debug.Print(EnumId));
 }
 
-void FBatchLoader::LoadStructMeta(UStruct* Struct, int32 ObjectIndex)
+void FBatchLoader::LoadMetaStruct(UStruct* Struct, int32 ObjectIndex)
 {
 	LoadObject(Struct, GetStructView(ObjectIndex));
 
@@ -509,7 +509,7 @@ void FBatchLoader::LoadStructMeta(UStruct* Struct, int32 ObjectIndex)
 	{
 		DropStruct(BindId, Struct);
 	}
-	BindStructOnly(BindId, Struct);
+	BindStructSchema(BindId, Struct);
 	BindStructDefaultInstance(Struct);
 
 	UE_LOGFMT(LogNessUObject, Verbose, " {Action} loaded dynamic struct {BindId}", bRebind ? "Re-binding" : "Binding", GUE.Debug.Print(BindId));

@@ -268,8 +268,8 @@ private:
 	void BindMetaTypes(TConstArrayView<int32> EnumIndices, TConstArrayView<int32> StructIndices);
 	void LoadAndBindPropertyBags(FByteReader& It);
 	void LoadObject(UObject* Dst, int32 ObjectIndex);
-	void LoadEnumMeta(UEnum* Enum, int32 ObjectIndex);
-	void LoadStructMeta(UStruct* Struct, int32 ObjectIndex);
+	void LoadMetaEnum(UEnum* Enum, int32 ObjectIndex);
+	void LoadMetaStruct(UStruct* Struct, int32 ObjectIndex);
 	void LoadObject(UObject* Dst, FStructView StructView);
 	void LoadDefaultInstance(UStruct* Struct, int32 ObjectIndex);
 	void RestoreObjectOverrides(UObject* Object, int32 ObjectIndex, FOverriddenPropertySet& Overrides);

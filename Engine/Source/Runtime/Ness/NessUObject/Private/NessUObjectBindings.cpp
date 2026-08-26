@@ -4967,7 +4967,7 @@ static const UStruct* GetSuperToBind(const UStruct* Struct)
 	return nullptr;
 }
 
-bool BindStructOnly(FBindId Id, const UStruct* Struct, FReverseDependencies* ReverseDependencies)
+static bool BindStructSchema(FBindId Id, const UStruct* Struct, FReverseDependencies* ReverseDependencies)
 {
 #if DO_CHECK
 	checkf(Struct->DebugIsPropertyChainReady() || Struct->GetPackage() == GetTransientPackage(),
@@ -5009,16 +5009,16 @@ bool BindStructOnly(FBindId Id, const UStruct* Struct, FReverseDependencies* Rev
 	GUE.Metadatas.BindMetadata(Id, Binder.GetMembersFlags());
 	GUE.DynamicIds.AddStruct(Struct, Id);
 
-	BindStructMeta(GUE.Names.IndexBindId(IndexMetaType(Struct)), Struct);
+	BindMetaStruct(GUE.Names.IndexBindId(IndexMetaType(Struct)), Struct);
 
 	GUE.StructSupport->ClassifyBoundStruct(Id, Struct, Binder.GetDirectStructDependencies(), ReverseDependencies);
 
 	return true;
 }
 
-bool BindStructOnly(FBindId Id, const UStruct* Struct)
+bool BindStructSchema(FBindId Id, const UStruct* Struct)
 {
-	return BindStructOnly(Id, Struct, nullptr);
+	return BindStructSchema(Id, Struct, nullptr);
 }
 
 void BindStructDefaults(FBindId Id, const UStruct* Struct)
@@ -5032,7 +5032,7 @@ void BindStructDefaults(FBindId Id, const UStruct* Struct)
 
 void BindStruct(FBindId Id, const UStruct* Struct)
 {
-	if (BindStructOnly(Id, Struct))
+	if (BindStructSchema(Id, Struct))
 	{
 		BindStructDefaults(Id, Struct);
 	}
@@ -5265,7 +5265,7 @@ void FNessBindingCapture::OnNewEnums(TConstArrayView<UEnum*> NewEnums)
 	for (UEnum* Enum : NewEnums)
 	{
 		DeclareEnum(GUE.Names.IndexEnum(IndexType(Enum)), Enum);
-		BindEnumMeta(GUE.Names.IndexBindId(IndexMetaType(Enum)), Enum);
+		BindMetaEnum(GUE.Names.IndexBindId(IndexMetaType(Enum)), Enum);
 	}
 }
 
@@ -5282,7 +5282,7 @@ void FNessBindingCapture::OnNewStructs(TConstArrayView<UStruct*> NewStructs)
 			
 		FType Type = IndexType(Struct);
 		FBindId BindId = GUE.Names.IndexBindId(Type);
-		if (BindStructOnly(BindId, Struct, &ReverseDependencies))
+		if (BindStructSchema(BindId, Struct, &ReverseDependencies))
 		{
 			PendingDefaultBinds.Add(Struct);
 		}

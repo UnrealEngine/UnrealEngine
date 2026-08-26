@@ -1572,7 +1572,7 @@ void BindStructDefaultInstance(const UStruct* Struct)
 	}
 }
 
-void BindStructMeta(FBindId Id, const UStruct* Struct)
+void BindMetaStruct(FBindId Id, const UStruct* Struct)
 {
 	if (GUE.Customs.FindStruct(Id))
 	{
@@ -1586,7 +1586,7 @@ void BindStructMeta(FBindId Id, const UStruct* Struct)
 	}
 }
 
-void BindStructMeta(FBindId Id, FStructSchemaHandle Struct, TConstArrayView<FStructId> RuntimeIds)
+void BindMetaStruct(FBindId Id, FStructSchemaHandle Struct, TConstArrayView<FStructId> RuntimeIds)
 {
 	if (GUE.Customs.FindStruct(Id))
 	{
@@ -1596,7 +1596,7 @@ void BindStructMeta(FBindId Id, FStructSchemaHandle Struct, TConstArrayView<FStr
 	Binder.DeclareAndBind(Struct, RuntimeIds);
 }
 
-void BindEnumMeta(FBindId Id, const UEnum* Enum)
+void BindMetaEnum(FBindId Id, const UEnum* Enum)
 {
 	if (GUE.Customs.FindStruct(Id))
 	{
@@ -1610,7 +1610,7 @@ void BindEnumMeta(FBindId Id, const UEnum* Enum)
 	}
 }
 
-void BindEnumMeta(FBindId Id, FStructSchemaHandle Enum, TConstArrayView<FStructId> RuntimeIds)
+void BindMetaEnum(FBindId Id, FStructSchemaHandle Enum, TConstArrayView<FStructId> RuntimeIds)
 {
 	if (GUE.Customs.FindStruct(Id))
 	{
