@@ -99,7 +99,12 @@ namespace MP4Utilities
 		Buf.AddUninitialized(InNumBytes);
 		if (ReadBytes(Buf.GetData(), InNumBytes))
 		{
-			FUTF8ToTCHAR cnv((const ANSICHAR*)Buf.GetData(), InNumBytes);
+			// Check that this is not accidentally a Pascal string with the length (as a byte) as the first value.
+			if (Buf.Num() && Buf.Num() <= 256 && Buf[0] == static_cast<uint8>(Buf.Num()-1))
+			{
+				Buf.RemoveAt(0);
+			}
+			FUTF8ToTCHAR cnv((const ANSICHAR*)Buf.GetData(), Buf.Num());
 			OutString = FString::ConstructFromPtrSize(cnv.Get(), cnv.Length());
 			return true;
 		}
@@ -157,7 +162,7 @@ namespace MP4Utilities
 		if (TempBuf.Num())
 		{
 			// Check that this is not accidentally a Pascal string with the length (as a byte) as the first value.
-			if (TempBuf.Num() < 256 && TempBuf[0] == TempBuf.Num())
+			if (TempBuf.Num() <= 256 && TempBuf[0] == static_cast<uint8>(TempBuf.Num()-1))
 			{
 				TempBuf.RemoveAt(0);
 			}
