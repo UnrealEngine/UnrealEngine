@@ -15,11 +15,61 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfaceCamera)
 
 #if WITH_EDITORONLY_DATA
+#include "Editor.h"
 #include "EditorViewportClient.h"
 #include "LevelEditorViewport.h"
+#include "Math/TranslationMatrix.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "NiagaraDataInterfaceCamera"
+
+#if WITH_EDITORONLY_DATA
+namespace NiagaraDataInterfaceCameraPrivate
+{
+	/** Finds the editor viewport displaying the given world, so that asset preview worlds report their own camera rather than the level editor's. */
+	FEditorViewportClient* FindViewportClientForWorld(const UWorld* World)
+	{
+		if (World == nullptr || GEditor == nullptr)
+		{
+			return nullptr;
+		}
+
+		if (GCurrentLevelEditingViewportClient && GCurrentLevelEditingViewportClient->GetWorld() == World)
+		{
+			return GCurrentLevelEditingViewportClient;
+		}
+
+		FEditorViewportClient* HiddenClient = nullptr;
+		for (FEditorViewportClient* ViewportClient : GEditor->GetAllViewportClients())
+		{
+			if (ViewportClient == nullptr || !ViewportClient->IsPerspective() || ViewportClient->GetWorld() != World)
+			{
+				continue;
+			}
+
+			if (ViewportClient->IsVisible())
+			{
+				return ViewportClient;
+			}
+
+			if (HiddenClient == nullptr)
+			{
+				HiddenClient = ViewportClient;
+			}
+		}
+		return HiddenClient;
+	}
+
+	/** Mirrors how CalcSceneView builds the view matrix, so orbit-mode viewports report the rendered camera rather than the stale stored transform. */
+	void GetViewportCameraTransform(const FEditorViewportClient& ViewportClient, FVector& OutLocation, FRotator& OutRotation)
+	{
+		const FMatrix WorldToView = FTranslationMatrix(-ViewportClient.GetViewLocation()) * ViewportClient.CalcViewRotationMatrix(ViewportClient.GetViewRotation());
+		const FMatrix ViewToWorld = WorldToView.Inverse();
+		OutLocation = ViewToWorld.GetOrigin();
+		OutRotation = ViewToWorld.Rotator();
+	}
+}
+#endif
 
 struct FNiagaraCameraDIFunctionVersion
 {
@@ -185,16 +235,19 @@ bool UNiagaraDataInterfaceCamera::PerInstanceTick(void* PerInstanceData, FNiagar
 		}
 	}
 #if WITH_EDITORONLY_DATA
-	if (GCurrentLevelEditingViewportClient)
+	if (const FEditorViewportClient* ViewportClient = NiagaraDataInterfaceCameraPrivate::FindViewportClientForWorld(World))
 	{
-		const FViewportCameraTransform& ViewTransform = GCurrentLevelEditingViewportClient->GetViewTransform();
-		PIData->CameraLocation = LWCConverter.ConvertWorldToSimulationPosition(ViewTransform.GetLocation());
-		PIData->CameraRotation = ViewTransform.GetRotation();
-		PIData->CameraFOV = GCurrentLevelEditingViewportClient->ViewFOV;
+		FVector ViewLocation;
+		FRotator ViewRotation;
+		NiagaraDataInterfaceCameraPrivate::GetViewportCameraTransform(*ViewportClient, ViewLocation, ViewRotation);
+
+		PIData->CameraLocation = LWCConverter.ConvertWorldToSimulationPosition(ViewLocation);
+		PIData->CameraRotation = ViewRotation;
+		PIData->CameraFOV = ViewportClient->ViewFOV;
 		PIData->NearClipPlane = GNearClippingPlane;
-		if (GCurrentLevelEditingViewportClient->Viewport)
+		if (ViewportClient->Viewport)
 		{
-			const FIntPoint Size = GCurrentLevelEditingViewportClient->Viewport->GetSizeXY();
+			const FIntPoint Size = ViewportClient->Viewport->GetSizeXY();
 			PIData->ViewportSizeX = static_cast<float>(Size.X);
 			PIData->ViewportSizeY = static_cast<float>(Size.Y);
 		}
