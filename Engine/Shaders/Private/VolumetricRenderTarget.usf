@@ -1119,11 +1119,11 @@ void ComposeVolumetricRTOverScenePS(
 #if PERMUTATION_MINMAXDEPTH_AVAILABLE == 0
 	// ==> This path is when compute shader is disable and so no minmax depth texture is available. It is also used by VRT.Mode=1 for upsampling based on front depth only.
 		
-	// Check that cloud medium sample are in front of the surface we are upsampling over water to make sure we will have valid sample.
-	// This is especially needed when upsampling cloud over water surface where depth is not matching the depth for which clouds have been traced for.
+	// Check that cloud medium sample are in front of the surface we are upsampling over scene depth to make sure we will have valid sample.
+	// This is especially needed when upsampling cloud over surface where depth is not matching the depth for which clouds have been traced for.
 	// If samples are behind, we assume clouds should not be visible (it will be a harsh transition for now)
-	const bool bAllCloudSamplesInFrontOfWater = all(float4(VolumeFrontDepth0.x, VolumeFrontDepth1.x, VolumeFrontDepth2.x, VolumeFrontDepth3.x) < PixelDistanceFromViewKm);
-	const bool bAnyCloudSamplesInFrontOfWater = any(float4(VolumeFrontDepth0.x, VolumeFrontDepth1.x, VolumeFrontDepth2.x, VolumeFrontDepth3.x) < PixelDistanceFromViewKm);
+	const bool bAllCloudSamplesInFrontOfSceneDepth = all(float4(VolumeFrontDepth0.x, VolumeFrontDepth1.x, VolumeFrontDepth2.x, VolumeFrontDepth3.x) < PixelDistanceFromViewKm);
+	const bool bAnyCloudSamplesInFrontOfSceneDepth = any(float4(VolumeFrontDepth0.x, VolumeFrontDepth1.x, VolumeFrontDepth2.x, VolumeFrontDepth3.x) < PixelDistanceFromViewKm);
 
 	// clamp to the maximum of the read depth to avoid no depth matching
 	PixelDistanceFromViewKm = min(PixelDistanceFromViewKm, max(max(VolumeFrontDepth0.y, VolumeFrontDepth1.y), max(VolumeFrontDepth2.y, VolumeFrontDepth3.y)));
@@ -1136,7 +1136,10 @@ void ComposeVolumetricRTOverScenePS(
 	float ValidSampleCount = 0;
 	float4 DataAcc = 0;
 	const float WeightMultiplier = 1000.0f;
-	const float ThresholdToBilinear = PixelDistanceFromViewKm * 0.1;
+	const float DepthToThresholdFactor = 0.4f;	// This is an empirical factor adapting the selection of bilinear or bilateral upsampler.
+												// It was 0.1 before but tangent view pixel depth difference on the virtual planet were too large cause the cloud to run the bilateral upsampler to make the cloud look blocky (large depth difference => strong texel selection away from bilinear filtering).
+	const float ThresholdToBilinear = PixelDistanceFromViewKm * DepthToThresholdFactor;
+
 	if (MaxDepth4Diff > ThresholdToBilinear)
 	{
 		float4 VolumeRGBT0 = SafeLoadVolumetricTexture(VolumeCoord0);
@@ -1188,7 +1191,7 @@ void ComposeVolumetricRTOverScenePS(
 			}
 		}
 
-		if (!bIsWaterPixel || (bIsWaterPixel && ValidSampleCount == 0 && bAnyCloudSamplesInFrontOfWater))
+		if (!bIsWaterPixel || (bIsWaterPixel && ValidSampleCount == 0 && bAnyCloudSamplesInFrontOfSceneDepth))
 		{
 			// Depth discontinuities edges
 			float4 weights = 1.0f / (Depth4Diff * WeightMultiplier + 1.0f);
