@@ -235,7 +235,7 @@ namespace Jupiter.Common.Implementation
 			// tracks the number of bytes currently buffered in memory across all live MemoryBufferedPayload instances
 			_memoryBufferedBytes = meter?.CreateUpDownCounter<long>(
 				"jupiter.payload.memory_buffer.bytes",
-				unit: "Byte",
+				unit: "By",
 				description: "Total bytes currently held in in-memory buffered payloads");
 
 			Directory.CreateDirectory(options.CurrentValue.FilesystemTempPayloadRoot);

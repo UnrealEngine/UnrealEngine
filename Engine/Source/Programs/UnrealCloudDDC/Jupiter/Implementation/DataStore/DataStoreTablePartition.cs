@@ -387,7 +387,9 @@ internal class DataStoreTablePartition<TObjectType> : IDisposable where TObjectT
 		LazyInitializer.EnsureInitialized(ref s_partitionSizeCounter, () =>
 			DataStoreTelemetry.Meter.CreateUpDownCounter<long>(
 				"datastore.partition.size",
-				unit: "Byte",
+				// "By" is the UCUM code for bytes, which is what OpenTelemetry expects here - "Byte" is not a
+				// unit any consumer recognises
+				unit: "By",
 				description: "Current total byte size of all values held in a DataStore partition."));
 
 		// Only duration and entry count go to the meter, and deliberately without the prefix - a tag per prefix would be

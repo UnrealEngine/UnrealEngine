@@ -116,7 +116,7 @@ namespace Jupiter.Tests.Unit
 		{
 			using MemoryBufferCounterProbe probe = new MemoryBufferCounterProbe();
 			using Meter meter = new Meter(MeterName);
-			UpDownCounter<long> counter = meter.CreateUpDownCounter<long>(MetricName, "Byte");
+			UpDownCounter<long> counter = meter.CreateUpDownCounter<long>(MetricName, "By");
 
 			byte[] bytes = MakeBytes(8);
 
