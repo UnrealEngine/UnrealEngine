@@ -105,9 +105,7 @@ namespace ModularTestRunnerUICore::Private
 				continue;
 			}
 
-			const bool bCheckableLeaf = Item->GetType() == FTestItemBase::EItemType::Test && Item->IsValid() && (Item->IsRunByDefault() || Item->IsChecked());
-
-			if (bCheckableLeaf && (!PassesFilter || PassesFilter(Item)))
+			if (Item->IsCheckableLeaf() && (!PassesFilter || PassesFilter(Item)))
 			{
 				const ECheckBoxState ItemState = Item->IsChecked() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 

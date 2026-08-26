@@ -392,6 +392,12 @@ bool FTestCaseItem::IsValid() const
 	return UE::MTF::IsTestApplicable(Context, SuiteContext, UE::MTF::GetCurrentProcessContexts());
 }
 
+bool FTestCaseItem::IsCheckableLeaf() const
+{
+	// An unarmed opt-out or inapplicable leaf is invisible to the check cascade, so it must not hold an ancestor row at partial.
+	return IsValid() && (bRunByDefault || bChecked);
+}
+
 ECheckBoxState FTestCaseItem::GetCheckState()
 {
 	return bChecked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
@@ -419,6 +425,11 @@ FName FTestCaseItem::GetPathKey() const
 
 void FTestCaseItem::CountCheckedRecursive(int32& OutChecked, int32& OutUnchecked) const
 {
+	if (!IsCheckableLeaf())
+	{
+		return;
+	}
+
 	if (bChecked)
 	{
 		++OutChecked;

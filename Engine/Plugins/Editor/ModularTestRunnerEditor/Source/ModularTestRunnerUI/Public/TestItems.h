@@ -64,6 +64,7 @@ public:
 	MODULARTESTRUNNERUI_API static uint64 GetCheckStateRevision();
 
 	virtual bool IsRunByDefault() const { return true; }
+	virtual bool IsCheckableLeaf() const { return false; }
 
 	MODULARTESTRUNNERUI_API virtual const TArray<FString>& GetTagTokens() const;
 
@@ -184,6 +185,7 @@ public:
 	MODULARTESTRUNNERUI_API virtual void SetStatus(EAutomationState NewStatus) override;
 	MODULARTESTRUNNERUI_API virtual ECheckBoxState GetCheckState() override;
 	virtual bool IsRunByDefault() const override { return bRunByDefault; }
+	MODULARTESTRUNNERUI_API virtual bool IsCheckableLeaf() const override;
 	MODULARTESTRUNNERUI_API virtual bool IsValid() const override;
 	MODULARTESTRUNNERUI_API virtual void ClearResults() override;
 	MODULARTESTRUNNERUI_API virtual void Accept(ITestItemVisitor& Visitor) override;

@@ -1688,6 +1688,36 @@ void UModularTestRunnerUIWidgetSpec::Define()
 			TEST_ASSERT_TRUE(TEXT("One click on the parent row checks its opt-out child"), OptOutLeaf->IsChecked());
 			TEST_ASSERT_TRUE(TEXT("One click on the parent row draws the parent checked"), FModularTestRunnerWindowTestAccessor::GetCheckState(*Runner, Suite) == ECheckBoxState::Checked);
 		});
+
+		It(TEXT("Widget_OneClickUnchecksMixedOptOutParent"), [this]()
+		{
+			TEST_REQUIRE_TRUE(TEXT("FSlateApplication is initialized before hosting the runner window"), FSlateApplication::IsInitialized());
+
+			const TSharedRef<FModularTestViewModel> ViewModel = MakeShared<FModularTestViewModel>();
+			const TSharedPtr<FSuiteItem> Suite = AttachFixtureSuite(ViewModel);
+			TEST_REQUIRE_TRUE(TEXT("The fixture viewmodel exposes a registry root to host the tree under"), Suite.IsValid());
+
+			// An unarmed opt-out sibling must not pin the parent at partial: partial always re-arms, so the row would have no uncheck path.
+			const TSharedPtr<FTestCaseItem> DefaultLeaf = MakeTestLeaf(GetDefault<UModularTestRunnerUISmokeTest>());
+			const TSharedPtr<FTestCaseItem> OptOutLeaf = MakeTestLeaf(GetDefault<UModularTestRunnerUIOptOutTest>());
+			Suite->AddChild(DefaultLeaf);
+			Suite->AddChild(OptOutLeaf);
+
+			const TSharedRef<SModularTestRunnerWindow> Runner = SNew(SModularTestRunnerWindow).InjectedViewModel(ViewModel);
+			FRunnerWindowHost Host(Runner);
+
+			FModularTestRunnerWindowTestAccessor::OnFilterTextChanged(*Runner, FText::GetEmpty());
+
+			TEST_REQUIRE_TRUE(TEXT("The run-by-default leaf starts checked"), DefaultLeaf->IsChecked());
+			TEST_REQUIRE_FALSE(TEXT("The opt-out leaf starts unchecked"), OptOutLeaf->IsChecked());
+			TEST_ASSERT_TRUE(TEXT("A fully armed default set draws the parent checked over its unarmed opt-out child"), FModularTestRunnerWindowTestAccessor::GetCheckState(*Runner, Suite) == ECheckBoxState::Checked);
+
+			FModularTestRunnerWindowTestAccessor::OnCheckStateChanged(*Runner, ECheckBoxState::Unchecked, Suite);
+
+			TEST_ASSERT_FALSE(TEXT("One click on the parent row unchecks the run-by-default leaf"), DefaultLeaf->IsChecked());
+			TEST_ASSERT_FALSE(TEXT("One click on the parent row leaves the opt-out leaf unchecked"), OptOutLeaf->IsChecked());
+			TEST_ASSERT_TRUE(TEXT("The parent row draws unchecked after the clearing click"), FModularTestRunnerWindowTestAccessor::GetCheckState(*Runner, Suite) == ECheckBoxState::Unchecked);
+		});
 	});
 
 	Describe(TEXT("AllItemsCheckbox"), [this]()
