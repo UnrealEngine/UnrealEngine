@@ -52,6 +52,9 @@ private:
 	/** Callback to generate ListBoxRows */
 	TSharedRef<ITableRow> OnGenerateRowForList(FChangelistTreeItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
+	/** Builds the list view context menu */
+	TSharedPtr<SWidget> OnCreateContextMenu();
+
 	/**
 	 * Returns the current column sort mode (ascending or descending) if the ColumnId parameter matches the current
 	 * column to be sorted by, otherwise returns EColumnSortMode_None.
@@ -102,8 +105,6 @@ private:
 
 	/** Currently selected sorting mode */
 	EColumnSortMode::Type SortMode = EColumnSortMode::Ascending;
-
-	bool bShowingContentVersePath = false;
 
 	/** The close button widget. */
 	TSharedPtr<SButton> CloseButton;

@@ -220,9 +220,6 @@ private:
 	/** Whether a diff against the depot may be performed from within the submit dialog */
 	bool bAllowDiffAgainstDepot;
 
-	/** Whether the content verse path should be shown or not */
-	bool bShowingContentVersePath;
-
 	/** Specify which column to sort with */
 	FName SortByColumn;
 

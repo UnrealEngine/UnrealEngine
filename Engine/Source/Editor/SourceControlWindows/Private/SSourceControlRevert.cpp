@@ -1,9 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
-#include "AssetToolsModule.h"
 #include "Misc/MessageDialog.h"
-#include "IAssetTools.h"
 #include "ISourceControlOperation.h"
 #include "RevisionControlStyle/RevisionControlStyle.h"
 #include "SourceControlOperations.h"
@@ -68,13 +66,11 @@ class SSourceControlRevertRow : public CommonTableRowType
 {
 public:
 	SLATE_BEGIN_ARGS(SSourceControlRevertRow)
-		: _ShowingContentVersePath(false)
 		{
 		}
 
 		SLATE_ARGUMENT(FChangelistTreeItemPtr, TreeItemToVisualize)
 		SLATE_ARGUMENT(bool, IsModified)
-		SLATE_ARGUMENT(bool, ShowingContentVersePath)
 	SLATE_END_ARGS()
 
 public:
@@ -84,8 +80,7 @@ public:
 
 		CommonTableRowType::Construct(
 			typename CommonTableRowType::FArguments()
-			.TreeItemToVisualize(InArgs._TreeItemToVisualize)
-			.PathFlags(InArgs._ShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default),
+			.TreeItemToVisualize(InArgs._TreeItemToVisualize),
 			InOwner);
 	}
 
@@ -163,8 +158,6 @@ public:
 	{
 		ParentFrame = InArgs._ParentWindow.Get();
 
-		bShowingContentVersePath = FAssetToolsModule::GetModule().Get().ShowingContentVersePath();
-
 		InitializeListViewItemSource(InArgs._PackagesToRevert.Get());
 		SortListViewItemSource();
 
@@ -240,7 +233,7 @@ public:
 						.OnSort(this, &SSourceControlRevertWidget::OnColumnSortModeChanged)
 
 						+SHeaderRow::Column(SourceControlFileViewColumn::Path::Id())
-						.DefaultLabel(LOCTEXT("File", "File"))
+						.DefaultLabel(SourceControlFileViewColumn::Path::GetDisplayText())
 						.DefaultTooltip(SourceControlFileViewColumn::Path::GetToolTipText())
 						.FillWidth(7.0f)
 						.SortMode(this, &SSourceControlRevertWidget::GetColumnSortMode, SourceControlFileViewColumn::Path::Id())
@@ -254,7 +247,8 @@ public:
 						.OnSort(this, &SSourceControlRevertWidget::OnColumnSortModeChanged)
 					)
 					.ListItemsSource(&ListViewItemSource)
-					.SelectionMode(ESelectionMode::None)
+					.SelectionMode(ESelectionMode::Multi)
+					.OnContextMenuOpening(this, &SSourceControlRevertWidget::OnCreateContextMenu)
 					.OnGenerateRow(this, &SSourceControlRevertWidget::OnGenerateRowForList)
 				]
 
@@ -389,18 +383,21 @@ private:
 			return SNew(SSourceControlRevertRow<SFileTableRow>, OwnerTable)
 				.IsEnabled(this, &SSourceControlRevertWidget::OnGetItemsEnabled)
 				.TreeItemToVisualize(ListItemPtr)
-				.IsModified(State->bIsModified)
-				.ShowingContentVersePath(bShowingContentVersePath);
+				.IsModified(State->bIsModified);
 		case IChangelistTreeItem::OfflineFile:
 			return SNew(SSourceControlRevertRow<SOfflineFileTableRow>, OwnerTable)
 				.IsEnabled(this, &SSourceControlRevertWidget::OnGetItemsEnabled)
 				.TreeItemToVisualize(ListItemPtr)
-				.IsModified(State->bIsModified)
-				.ShowingContentVersePath(bShowingContentVersePath);
+				.IsModified(State->bIsModified);
 		default:
 			checkNoEntry();
 			return SNew(STableRow<TSharedPtr<FChangelistTreeItemPtr>>, OwnerTable);
 		}
+	}
+
+	TSharedPtr<SWidget> OnCreateContextMenu()
+	{
+		return SSourceControlCommon::MakeCopyPathsContextMenu("SourceControl.RevertDialogContextMenu", RevertListView->GetSelectedItems());
 	}
 
 	/** Called when the settings of the dialog are to be accepted*/
@@ -562,8 +559,7 @@ private:
 
 	void SortListViewItemSource()
 	{
-		TFunction<bool(const IFileViewTreeItem&, const IFileViewTreeItem&)> SortPredicate = SourceControlFileViewColumn::GetSortPredicate(
-			SortMode, SortByColumn, bShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default);
+		TFunction<bool(const IFileViewTreeItem&, const IFileViewTreeItem&)> SortPredicate = SourceControlFileViewColumn::GetSortPredicate(SortMode, SortByColumn);
 		if (SortPredicate)
 		{
 			Algo::SortBy(
@@ -596,8 +592,6 @@ private:
 	TArray<FChangelistTreeItemPtr> ListViewItemSource;
 
 	TMap<FChangelistTreeItemPtr, TSharedRef<FRevertTableRowState>> ListViewItemState;
-
-	bool bShowingContentVersePath = false;
 
 	/** Flag set by the user to only revert non modified files */
 	bool bRevertUnchangedFilesOnly = false;

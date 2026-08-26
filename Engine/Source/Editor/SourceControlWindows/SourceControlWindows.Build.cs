@@ -9,6 +9,7 @@ public class SourceControlWindows : ModuleRules
 	{
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+				"ApplicationCore",
 				"Core", 
 				"CoreUObject", 
                 "InputCore",

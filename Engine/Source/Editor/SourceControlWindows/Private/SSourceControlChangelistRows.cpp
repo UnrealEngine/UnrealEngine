@@ -108,7 +108,7 @@ FText SourceControlFileViewColumn::Discard::GetToolTipText() { return LOCTEXT("D
 
 namespace SourceControlFileViewColumn
 {
-	TFunction<int32(const IFileViewTreeItem&, const IFileViewTreeItem&)> GetColumnComparer(FName ColumnId, EPathFlags PathFlags)
+	TFunction<int32(const IFileViewTreeItem&, const IFileViewTreeItem&)> GetColumnComparer(FName ColumnId)
 	{
 		if (ColumnId == SourceControlFileViewColumn::CheckBox::Id())
 		{
@@ -147,26 +147,6 @@ namespace SourceControlFileViewColumn
 		}
 		else if (ColumnId == SourceControlFileViewColumn::Path::Id())
 		{
-			if (PathFlags == EPathFlags::ShowingVersePath)
-			{
-				return [](const IFileViewTreeItem& Lhs, const IFileViewTreeItem& Rhs)
-				{
-					if (Lhs.GetVersePath().IsValid() && Rhs.GetVersePath().IsValid())
-					{
-						return Lhs.GetVersePath().Compare(Rhs.GetVersePath());
-					}
-					else if (Lhs.GetVersePath().IsValid())
-					{
-						return Lhs.GetVersePath().ToString().Compare(Rhs.GetPath());
-					}
-					else if (Rhs.GetVersePath().IsValid())
-					{
-						return Lhs.GetPath().Compare(Rhs.GetVersePath().ToString());
-					}
-					return Lhs.GetPath().Compare(Rhs.GetPath());
-				};
-			}
-
 			return [](const IFileViewTreeItem& Lhs, const IFileViewTreeItem& Rhs)
 			{
 				return Lhs.GetPath().Compare(Rhs.GetPath());
@@ -205,7 +185,7 @@ namespace SourceControlFileViewColumn
 		};
 	}
 
-	TFunction<bool(const IFileViewTreeItem&, const IFileViewTreeItem&)> GetSortPredicate(EColumnSortMode::Type SortMode, FName ColumnId, EPathFlags PathFlags)
+	TFunction<bool(const IFileViewTreeItem&, const IFileViewTreeItem&)> GetSortPredicate(EColumnSortMode::Type SortMode, FName ColumnId)
 	{
 		int32 Sign;
 		if (SortMode == EColumnSortMode::Ascending)
@@ -224,16 +204,16 @@ namespace SourceControlFileViewColumn
 		TArray<TFunction<int32(const IFileViewTreeItem&, const IFileViewTreeItem&)>> ColumnComparers;
 		ColumnComparers.Reserve(3);
 
-		ColumnComparers.Add(GetColumnComparer(ColumnId, PathFlags));
+		ColumnComparers.Add(GetColumnComparer(ColumnId));
 
 		if (ColumnId != Path::Id())
 		{
 			// Use name and path as tie breakers.
 			if (ColumnId != Name::Id())
 			{
-				ColumnComparers.Add(GetColumnComparer(Name::Id(), PathFlags));
+				ColumnComparers.Add(GetColumnComparer(Name::Id()));
 			}
-			ColumnComparers.Add(GetColumnComparer(Path::Id(), PathFlags));
+			ColumnComparers.Add(GetColumnComparer(Path::Id()));
 		}
 
 		return [Sign, ColumnComparers = MoveTemp(ColumnComparers)](const IFileViewTreeItem& Lhs, const IFileViewTreeItem& Rhs)
@@ -541,8 +521,6 @@ void SFileTableRow::Construct(const FArguments& InArgs, const TSharedRef<STableV
 
 	HighlightText = InArgs._HighlightText;
 
-	PathFlags = InArgs._PathFlags;
-
 	FSuperRowType::FArguments Args = FSuperRowType::FArguments()
 		.OnDragDetected(InArgs._OnDragDetected)
 		.ShowSelection(true);
@@ -641,17 +619,10 @@ TSharedRef<SWidget> SFileTableRow::GenerateWidgetForColumn(const FName& ColumnId
 	}
 }
 
-void SFileTableRow::PopulateSearchString(const FFileTreeItem& Item, SourceControlFileViewColumn::EPathFlags PathFlags, TArray<FString>& OutStrings)
+void SFileTableRow::PopulateSearchString(const FFileTreeItem& Item, TArray<FString>& OutStrings)
 {
 	OutStrings.Emplace(Item.GetAssetName().ToString()); // Name
-	if (EnumHasAnyFlags(PathFlags, SourceControlFileViewColumn::EPathFlags::ShowingVersePath) && Item.GetVersePath().IsValid())
-	{
-		OutStrings.Emplace(Item.GetAssetVersePath().ToString());
-	}
-	else
-	{
-		OutStrings.Emplace(Item.GetAssetPath().ToString()); // Path
-	}
+	OutStrings.Emplace(Item.GetAssetPath().ToString()); // Path
 	OutStrings.Emplace(Item.GetAssetType().ToString()); // Type
 	OutStrings.Emplace(Item.GetLastModifiedTimestamp().ToString());
 	OutStrings.Emplace(Item.GetCheckedOutByUser().ToString());
@@ -679,10 +650,6 @@ FText SFileTableRow::GetFilename() const
 
 FText SFileTableRow::GetDisplayPath() const
 {
-	if (EnumHasAnyFlags(PathFlags.Get(SourceControlFileViewColumn::EPathFlags::Default), SourceControlFileViewColumn::EPathFlags::ShowingVersePath) && TreeItem->GetVersePath().IsValid())
-	{
-		return TreeItem->GetAssetVersePath();
-	}
 	return TreeItem->GetAssetPath();
 }
 
@@ -769,7 +736,6 @@ void SOfflineFileTableRow::Construct(const FArguments& InArgs, const TSharedRef<
 {
 	TreeItem = static_cast<FOfflineFileTreeItem*>(InArgs._TreeItemToVisualize.Get());
 	HighlightText = InArgs._HighlightText;
-	PathFlags = InArgs._PathFlags;
 
 	FSuperRowType::FArguments Args = FSuperRowType::FArguments()
 		.OnDragDetected(InArgs._OnDragDetected)
@@ -955,17 +921,10 @@ TSharedRef<SWidget> SOfflineFileTableRow::GenerateWidgetForColumn(const FName& C
 	}
 }
 
-void SOfflineFileTableRow::PopulateSearchString(const FOfflineFileTreeItem& Item, SourceControlFileViewColumn::EPathFlags PathFlags, TArray<FString>& OutStrings)
+void SOfflineFileTableRow::PopulateSearchString(const FOfflineFileTreeItem& Item, TArray<FString>& OutStrings)
 {
 	OutStrings.Emplace(Item.GetDisplayName().ToString()); // Name
-	if (EnumHasAnyFlags(PathFlags, SourceControlFileViewColumn::EPathFlags::ShowingVersePath) && Item.GetVersePath().IsValid())
-	{
-		OutStrings.Emplace(Item.GetDisplayVersePath().ToString());
-	}
-	else
-	{
-		OutStrings.Emplace(Item.GetDisplayPath().ToString()); // Path
-	}
+	OutStrings.Emplace(Item.GetDisplayPath().ToString()); // Path
 	OutStrings.Emplace(Item.GetDisplayType().ToString()); // Type
 	OutStrings.Emplace(Item.GetLastModifiedTimestamp().ToString());
 }
@@ -992,10 +951,6 @@ FText SOfflineFileTableRow::GetFilename() const
 
 FText SOfflineFileTableRow::GetDisplayPath() const
 {
-	if (EnumHasAnyFlags(PathFlags.Get(SourceControlFileViewColumn::EPathFlags::Default), SourceControlFileViewColumn::EPathFlags::ShowingVersePath) && TreeItem->GetVersePath().IsValid())
-	{
-		return TreeItem->GetDisplayVersePath();
-	}
 	return TreeItem->GetDisplayPath();
 }
 

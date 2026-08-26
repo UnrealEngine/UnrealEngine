@@ -6,8 +6,6 @@
 #include "Algo/Find.h"
 #include "Algo/Replace.h"
 #include "AssetRegistry/AssetData.h"
-#include "ActorFolder.h"
-#include "ActorFolderDesc.h"
 #include "AssetDefinitionRegistry.h"
 #include "AssetToolsModule.h"
 #include "Styling/AppStyle.h"
@@ -17,6 +15,8 @@
 #include "SourceControlAssetDataCache.h"
 #include "SourceControlHelpers.h"
 #include "SSourceControlFileDialog.h"
+#include "ToolMenus.h"
+#include "HAL/PlatformApplicationMisc.h"
 
 #include "Widgets/SOverlay.h"
 #include "Widgets/Images/SImage.h"
@@ -25,8 +25,8 @@
 #include "Framework/Docking/TabManager.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Logging/MessageLog.h"
-#include "Misc/PathViews.h"
 #include "Misc/PackageName.h"
+#include "Misc/PathViews.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Modules/ModuleManager.h"
 #include "Editor.h"
@@ -77,48 +77,6 @@ void IChangelistTreeItem::RemoveAllChildren()
 
 namespace SSourceControlCommonPrivate
 {
-static FString RetrieveAssetName(const FAssetData& InAssetData)
-{
-	static const FName NAME_ActorLabel(TEXT("ActorLabel"));
-
-	if (InAssetData.FindTag(NAME_ActorLabel))
-	{
-		FString ResultAssetName;
-		InAssetData.GetTagValue(NAME_ActorLabel, ResultAssetName);
-		return ResultAssetName;
-	}
-	else if (InAssetData.FindTag(FPrimaryAssetId::PrimaryAssetDisplayNameTag))
-	{
-		FString ResultAssetName;
-		InAssetData.GetTagValue(FPrimaryAssetId::PrimaryAssetDisplayNameTag, ResultAssetName);
-		return ResultAssetName;
-	}
-	else if (InAssetData.AssetClassPath == UActorFolder::StaticClass()->GetClassPathName())
-	{
-		FString ActorFolderPath = UActorFolder::GetAssetRegistryInfoFromPackage(InAssetData.PackageName).GetDisplayName();
-		if (!ActorFolderPath.IsEmpty())
-		{
-			return ActorFolderPath;
-		}
-	}
-
-	return InAssetData.AssetName.ToString();
-}
-
-static FString RetrieveAssetPath(const FAssetData& InAssetData)
-{
-	int32 LastDot = -1;
-	FString Path = InAssetData.GetObjectPathString();
-
-	// Strip asset name from object path
-	if (Path.FindLastChar('.', LastDot))
-	{
-		Path.LeftInline(LastDot);
-	}
-
-	return Path;
-}
-
 static FString RetrieveAssetTypeName(const FAssetData& InAssetData)
 {
 	if (UAssetDefinitionRegistry* AssetDefinitionRegistry = UAssetDefinitionRegistry::Get())
@@ -154,34 +112,46 @@ static const FAssetData* GetUserFacingAsset(const TArray<FAssetData>* Assets, in
 	}
 }
 
-static bool RefreshAssetVersePathInternal(const TArray<FAssetData>* Assets, UE::Core::FVersePath& InOutAssetVersePath)
+static UE::Core::FVersePath GetAssetVersePathInternal(const TArray<FAssetData>* Assets)
 {
-	UE::Core::FVersePath TempAssetVersePath;
+	int32 NumUserFacingAsset = 0;
+	const FAssetData* AssetData = GetUserFacingAsset(Assets, NumUserFacingAsset);
 
+	// A row standing in for several assets has no single Verse path
+	if (AssetData == nullptr || NumUserFacingAsset != 1)
 	{
-		int32 NumUserFacingAsset = 0;
-		const FAssetData* AssetData = GetUserFacingAsset(Assets, NumUserFacingAsset);
-		if (AssetData != nullptr && NumUserFacingAsset == 1)
-		{
-			TempAssetVersePath = AssetData->GetVersePath();
-		}
+		return {};
 	}
 
-	if (TempAssetVersePath != InOutAssetVersePath)
-	{
-		InOutAssetVersePath = MoveTemp(TempAssetVersePath);
-		return true;
-	}
-
-	return false;
+	return AssetData->GetVersePath();
 }
 
-static void RefreshAssetInformationInternal(const TArray<FAssetData>* Assets, const FString& InFilename, FString& OutAssetName, FString& OutAssetPath, UE::Core::FVersePath& OutAssetVersePath, FString& OutAssetType, FString& OutAssetTypeName, FColor& OutAssetTypeColor)
+static bool RefreshAssetPathInternal(const TArray<FAssetData>* Assets, FString& InOutAssetPath)
+{
+	int32 NumUserFacingAsset = 0;
+	const FAssetData* AssetData = GetUserFacingAsset(Assets, NumUserFacingAsset);
+
+	// Without asset data the path is the filename which the item keeps for its lifetime
+	if (AssetData == nullptr)
+	{
+		return false;
+	}
+
+	FString TempAssetPath = FAssetToolsModule::GetModule().Get().GetUserFacingOuterLongPackageName(*AssetData);
+	if (TempAssetPath == InOutAssetPath)
+	{
+		return false;
+	}
+
+	InOutAssetPath = MoveTemp(TempAssetPath);
+	return true;
+}
+
+static void RefreshAssetInformationInternal(const TArray<FAssetData>* Assets, const FString& InFilename, FString& OutAssetName, FString& OutAssetPath, FString& OutAssetType, FString& OutAssetTypeName, FColor& OutAssetTypeColor)
 {
 	// Initialize display-related members
 	FString TempAssetName = SSourceControlCommon::GetDefaultAssetName().ToString();
 	FString TempAssetPath;
-	UE::Core::FVersePath TempAssetVersePath;
 	FString TempAssetType = SSourceControlCommon::GetDefaultAssetType().ToString();
 	FString TempAssetTypeName = SSourceControlCommon::GetDefaultAssetType().ToString();
 	FColor TempAssetColor = FColor(		// Copied from ContentBrowserCLR.cpp
@@ -201,8 +171,8 @@ static void RefreshAssetInformationInternal(const TArray<FAssetData>* Assets, co
 	{
 		FAssetToolsModule& AssetToolsModule = FAssetToolsModule::GetModule();
 
-		TempAssetName = RetrieveAssetName(*AssetData);
-		TempAssetPath = RetrieveAssetPath(*AssetData);
+		TempAssetName = AssetToolsModule.Get().GetUserFacingName(*AssetData).ToString();
+		TempAssetPath = AssetToolsModule.Get().GetUserFacingOuterLongPackageName(*AssetData);
 		TempAssetTypeName = RetrieveAssetTypeName(*AssetData);
 		TempAssetColor = FColor::White;
 
@@ -214,18 +184,13 @@ static void RefreshAssetInformationInternal(const TArray<FAssetData>* Assets, co
 			{
 				if (AssetData != &OtherAssetData)
 				{
-					TempAssetName += TEXT(";") + RetrieveAssetName(OtherAssetData);
+					TempAssetName += TEXT(";") + AssetToolsModule.Get().GetUserFacingName(OtherAssetData).ToString();
 				}
 			}
 		}
 		else
 		{
 			TempAssetType = AssetData->AssetClassPath.ToString();
-
-			if (AssetToolsModule.Get().GetOnShowingContentVersePath().IsBound())
-			{
-				TempAssetVersePath = AssetData->GetVersePath();
-			}
 
 			const TSharedPtr<IAssetTypeActions> AssetTypeActions = AssetToolsModule.Get().GetAssetTypeActionsForClass(AssetData->GetClass()).Pin();
 
@@ -264,7 +229,6 @@ static void RefreshAssetInformationInternal(const TArray<FAssetData>* Assets, co
 	// Finally, assign the temp variables to the member variables
 	OutAssetName = MoveTemp(TempAssetName);
 	OutAssetPath = MoveTemp(TempAssetPath);
-	OutAssetVersePath = MoveTemp(TempAssetVersePath);
 	OutAssetType = MoveTemp(TempAssetType);
 	OutAssetTypeName = MoveTemp(TempAssetTypeName);
 	OutAssetTypeColor = TempAssetColor;
@@ -356,17 +320,28 @@ FText FFileTreeItem::GetFileName() const
 void FFileTreeItem::RefreshAssetInformation()
 {
 	// Initialize display-related members
-	SSourceControlCommonPrivate::RefreshAssetInformationInternal(Assets.Get(), FileState->GetFilename(), AssetNameStr, AssetPathStr, AssetVersePathStruct, AssetTypeStr, AssetTypeNameStr, AssetTypeColor);
+	SSourceControlCommonPrivate::RefreshAssetInformationInternal(Assets.Get(), FileState->GetFilename(), AssetNameStr, AssetPathStr, AssetTypeStr, AssetTypeNameStr, AssetTypeColor);
 	AssetName = FText::FromString(AssetNameStr);
 	AssetPath = FText::FromString(AssetPathStr);
-	AssetVersePath = FText::FromString(AssetVersePathStruct.ToString());
 	AssetType = FText::FromString(AssetTypeStr);
 	AssetTypeName = FText::FromString(AssetTypeNameStr);
 }
 
-bool FFileTreeItem::RefreshVersePath()
+UE::Core::FVersePath FFileTreeItem::GetVersePath() const
 {
-	return SSourceControlCommonPrivate::RefreshAssetVersePathInternal(Assets.Get(), AssetVersePathStruct);
+	return SSourceControlCommonPrivate::GetAssetVersePathInternal(Assets.Get());
+}
+
+bool FFileTreeItem::RefreshAssetPath()
+{
+	if (!SSourceControlCommonPrivate::RefreshAssetPathInternal(Assets.Get(), AssetPathStr))
+	{
+		return false;
+	}
+
+	AssetPath = FText::FromString(AssetPathStr);
+
+	return true;
 }
 
 FText FFileTreeItem::GetAssetName() const
@@ -420,17 +395,28 @@ FOfflineFileTreeItem::FOfflineFileTreeItem(const FString& InFilename)
 
 void FOfflineFileTreeItem::RefreshAssetInformation()
 {
-	SSourceControlCommonPrivate::RefreshAssetInformationInternal(&Assets, FilenameStr, AssetNameStr, AssetPathStr, AssetVersePathStruct, AssetTypeStr, AssetTypeNameStr, AssetTypeColor);
+	SSourceControlCommonPrivate::RefreshAssetInformationInternal(&Assets, FilenameStr, AssetNameStr, AssetPathStr, AssetTypeStr, AssetTypeNameStr, AssetTypeColor);
 	AssetName = FText::FromString(AssetNameStr);
 	AssetPath = FText::FromString(AssetPathStr);
-	AssetVersePath = FText::FromString(AssetVersePathStruct.ToString());
 	AssetType = FText::FromString(AssetTypeStr);
 	AssetTypeName = FText::FromString(AssetTypeNameStr);
 }
 
-bool FOfflineFileTreeItem::RefreshVersePath()
+UE::Core::FVersePath FOfflineFileTreeItem::GetVersePath() const
 {
-	return SSourceControlCommonPrivate::RefreshAssetVersePathInternal(&Assets, AssetVersePathStruct);
+	return SSourceControlCommonPrivate::GetAssetVersePathInternal(&Assets);
+}
+
+bool FOfflineFileTreeItem::RefreshAssetPath()
+{
+	if (!SSourceControlCommonPrivate::RefreshAssetPathInternal(&Assets, AssetPathStr))
+	{
+		return false;
+	}
+
+	AssetPath = FText::FromString(AssetPathStr);
+
+	return true;
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -650,6 +636,121 @@ bool OpenConflictDialog(const TArray<FSourceControlStateRef>& InFilesConflicts)
 	GEditor->EditorAddModalWindow(Window.ToSharedRef());
 
 	return SourceControlFileDialog->IsProceedButtonPressed();
+}
+
+void AddCopyPathsMenuSection(UToolMenu& InMenu, const TArray<TSharedPtr<IChangelistTreeItem>>& InSelectedItems)
+{
+	const bool bShowingContentVersePath = FAssetToolsModule::GetModule().Get().ShowingContentVersePath();
+
+	TArray<FString> FilePaths;
+	TArray<FString> PackagePaths;
+	TArray<FString> VersePaths;
+
+	FilePaths.Reserve(InSelectedItems.Num());
+	PackagePaths.Reserve(InSelectedItems.Num());
+	VersePaths.Reserve(InSelectedItems.Num());
+
+	for (const TSharedPtr<IChangelistTreeItem>& Item : InSelectedItems)
+	{
+		if (!Item.IsValid())
+		{
+			continue;
+		}
+
+		const IChangelistTreeItem::TreeItemType ItemType = Item->GetTreeItemType();
+		if (ItemType != IChangelistTreeItem::File && ItemType != IChangelistTreeItem::ShelvedFile && ItemType != IChangelistTreeItem::OfflineFile)
+		{
+			continue;
+		}
+
+		const IFileViewTreeItem& FileItem = static_cast<const IFileViewTreeItem&>(*Item);
+
+		const FString& Pathname = FileItem.GetFullPathname();
+		if (!Pathname.IsEmpty())
+		{
+			FPaths::MakePlatformFilename(FilePaths.Add_GetRef(Pathname));
+
+			FString PackagePath;
+			if (FPackageName::TryConvertFilenameToLongPackageName(Pathname, PackagePath))
+			{
+				PackagePaths.Add(MoveTemp(PackagePath));
+			}
+		}
+
+		if (bShowingContentVersePath)
+		{
+			UE::Core::FVersePath VersePath = FileItem.GetVersePath();
+			if (VersePath.IsValid())
+			{
+				VersePaths.Add(MoveTemp(VersePath).ToString());
+			}
+		}
+	}
+
+	if (FilePaths.IsEmpty() && PackagePaths.IsEmpty() && VersePaths.IsEmpty())
+	{
+		return;
+	}
+
+	FToolMenuSection& Section = InMenu.AddSection("CopyPaths");
+
+	if (!FilePaths.IsEmpty())
+	{
+		Section.AddMenuEntry(
+			"CopyFilePath",
+			LOCTEXT("CopyFilePathToClipboard", "Copy File Path"),
+			LOCTEXT("CopyFilePathToClipboardTooltip", "Copies the file path on disk to the clipboard."),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy"),
+			FUIAction(FExecuteAction::CreateLambda([FilePaths = MoveTemp(FilePaths)]()
+			{
+				FPlatformApplicationMisc::ClipboardCopy(*FString::Join(FilePaths, LINE_TERMINATOR));
+			})));
+	}
+
+	if (!PackagePaths.IsEmpty())
+	{
+		Section.AddMenuEntry(
+			"CopyPackagePath",
+			LOCTEXT("CopyPackagePathToClipboard", "Copy Package Path"),
+			LOCTEXT("CopyPackagePathToClipboardTooltip", "Copies the package path to the clipboard."),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy"),
+			FUIAction(FExecuteAction::CreateLambda([PackagePaths = MoveTemp(PackagePaths)]()
+			{
+				FPlatformApplicationMisc::ClipboardCopy(*FString::Join(PackagePaths, LINE_TERMINATOR));
+			})));
+	}
+
+	if (!VersePaths.IsEmpty())
+	{
+		Section.AddMenuEntry(
+			"CopyVersePath",
+			LOCTEXT("CopyVersePathToClipboard", "Copy Verse Path"),
+			LOCTEXT("CopyVersePathToClipboardTooltip", "Copies the Verse path to the clipboard."),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy"),
+			FUIAction(FExecuteAction::CreateLambda([VersePaths = MoveTemp(VersePaths)]()
+			{
+				FPlatformApplicationMisc::ClipboardCopy(*FString::Join(VersePaths, LINE_TERMINATOR));
+			})));
+	}
+}
+
+TSharedPtr<SWidget> MakeCopyPathsContextMenu(FName MenuName, const TArray<TSharedPtr<IChangelistTreeItem>>& InSelectedItems)
+{
+	UToolMenus* ToolMenus = UToolMenus::Get();
+	if (!ToolMenus->IsMenuRegistered(MenuName))
+	{
+		ToolMenus->RegisterMenu(MenuName);
+	}
+
+	UToolMenu* Menu = ToolMenus->GenerateMenu(MenuName, FToolMenuContext());
+	AddCopyPathsMenuSection(*Menu, InSelectedItems);
+
+	if (Menu->Sections.IsEmpty())
+	{
+		return nullptr;
+	}
+
+	return ToolMenus->GenerateWidget(Menu);
 }
 
 

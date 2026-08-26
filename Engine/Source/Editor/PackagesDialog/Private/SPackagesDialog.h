@@ -153,10 +153,12 @@ private:
 class FPackageItem : public TSharedFromThis<FPackageItem>
 {
 public:
-	FPackageItem(UPackage* InPackage, FString&& InAssetDisplayName, FString&& InFileName, UE::Core::FVersePath&& InVersePath, FString&& InOwnerName, ECheckBoxState InState, bool InDisabled, FString&& InIconName, FString&& InIconToolTip)
+	FPackageItem(UPackage* InPackage, FString&& InAssetDisplayName, FText&& InAssetToolTip, FString&& InFileName, FString&& InPackageDisplayName, UE::Core::FVersePath&& InVersePath, FString&& InOwnerName, ECheckBoxState InState, bool InDisabled, FString&& InIconName, FString&& InIconToolTip)
 		: Package(InPackage)
 		, AssetDisplayName(MoveTemp(InAssetDisplayName))
+		, AssetToolTip(MoveTemp(InAssetToolTip))
 		, PackageName(FPackageName::ObjectPathToPackageName(InPackage->GetName()))
+		, PackageDisplayName(MoveTemp(InPackageDisplayName))
 		, FileName(MoveTemp(InFileName))
 		, VersePath(MoveTemp(InVersePath))
 		, OwnerName(MoveTemp(InOwnerName))
@@ -270,11 +272,25 @@ public:
 	const FString& GetAssetDisplayName() const { return AssetDisplayName; }
 
 	/**
+	 * Gets the tooltip of the primary asset item
+	 *
+	 * @return the tooltip of the asset item
+	 */
+	const FText& GetAssetToolTip() const { return AssetToolTip; }
+
+	/**
 	 * Gets the name of the package item
 	 *
 	 * @return the name of the package item
 	 */
 	const FString& GetPackageName() const { return PackageName; }
+
+	/**
+	 * Gets the text shown in the package column
+	 *
+	 * @return the text to show in the package column
+	 */
+	const FString& GetPackageDisplayName() const { return PackageDisplayName; }
 
 	/**
 	 * Gets the name of the file item
@@ -384,9 +400,11 @@ public:
 private:
 	UPackage* Package; 						// The package associated with this entry
 	FString AssetDisplayName;				// Name of the asset to display
-	FString PackageName;					// Name of the package to display
+	FText AssetToolTip;						// ToolTip to display for the asset
+	FString PackageName;					// Long package name used by Copy Package Path
+	FString PackageDisplayName;				// Text shown in the Path column
 	FString FileName;						// Name of the file
-	UE::Core::FVersePath VersePath;			// Verse path to display
+	UE::Core::FVersePath VersePath;			// Verse path used by Copy Verse Path
 	FString OwnerName;						// Name of the owner of the file
 	ECheckBoxState State;					// The state of the checkbox
 	bool Disabled; 							// if the entry is disabled

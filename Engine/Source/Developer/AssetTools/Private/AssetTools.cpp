@@ -1404,9 +1404,7 @@ namespace UE::AssetTools::Private
 		// Try slower descriptor parsing last
 		if (TUniquePtr<FWorldPartitionActorDesc> ActorDesc = FWorldPartitionActorDescUtils::GetActorDescriptorFromAssetData(AssetData))
 		{
-			return !ActorDesc->GetActorLabel().IsNone()
-				? ActorDesc->GetActorLabel().ToString()
-				: ActorDesc->GetDisplayClassName().ToString();
+			return ActorDesc->GetActorLabelOrName().ToString();
 		}
 
 		return AssetData.AssetName.ToString();

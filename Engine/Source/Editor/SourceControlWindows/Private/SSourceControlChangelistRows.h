@@ -4,7 +4,6 @@
 
 #include "CoreMinimal.h"
 
-#include "Misc/EnumClassFlags.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STreeView.h"
@@ -100,18 +99,9 @@ namespace SourceControlFileViewColumn
 		FText GetToolTipText();
 	}
 
-	enum class EPathFlags
-	{
-		Default = 0,
+	TFunction<int32(const IFileViewTreeItem&, const IFileViewTreeItem&)> GetColumnComparer(FName ColumnId);
 
-		ShowingPackageName = 1 << 0,
-		ShowingVersePath = 1 << 1,
-	};
-	ENUM_CLASS_FLAGS(EPathFlags)
-
-	TFunction<int32(const IFileViewTreeItem&, const IFileViewTreeItem&)> GetColumnComparer(FName ColumnId, EPathFlags PathFlags);
-
-	TFunction<bool(const IFileViewTreeItem&, const IFileViewTreeItem&)> GetSortPredicate(EColumnSortMode::Type, FName ColumnId, EPathFlags PathFlags);
+	TFunction<bool(const IFileViewTreeItem&, const IFileViewTreeItem&)> GetSortPredicate(EColumnSortMode::Type, FName ColumnId);
 }
 
 
@@ -215,12 +205,10 @@ public:
 	SLATE_BEGIN_ARGS(SFileTableRow)
 		: _TreeItemToVisualize(nullptr)
 		, _HighlightText()
-		, _PathFlags(SourceControlFileViewColumn::EPathFlags::Default)
 	{
 	}
 		SLATE_ARGUMENT(FChangelistTreeItemPtr, TreeItemToVisualize)
 		SLATE_ATTRIBUTE(FText, HighlightText)
-		SLATE_ATTRIBUTE(SourceControlFileViewColumn::EPathFlags, PathFlags)
 		SLATE_EVENT(FOnDragDetected, OnDragDetected)
 	SLATE_END_ARGS()
 
@@ -245,7 +233,7 @@ public:
 	FText GetLastModifiedTimestamp() const;
 	FText GetCheckedOutByUser() const;
 
-	static void PopulateSearchString(const FFileTreeItem& Item, SourceControlFileViewColumn::EPathFlags PathFlags, TArray<FString>& OutStrings);
+	static void PopulateSearchString(const FFileTreeItem& Item, TArray<FString>& OutStrings);
 
 protected:
 	//~ Begin STableRow Interface.
@@ -259,8 +247,6 @@ private:
 
 	/** The text to highlight*/
 	TAttribute<FText> HighlightText;
-
-	TAttribute<SourceControlFileViewColumn::EPathFlags> PathFlags;
 };
 
 
@@ -296,12 +282,10 @@ public:
 	SLATE_BEGIN_ARGS(SOfflineFileTableRow)
 		: _TreeItemToVisualize()
 		, _HighlightText()
-		, _PathFlags(SourceControlFileViewColumn::EPathFlags::Default)
 	{
 	}
 		SLATE_ARGUMENT(FChangelistTreeItemPtr, TreeItemToVisualize)
 		SLATE_ATTRIBUTE(FText, HighlightText)
-		SLATE_ATTRIBUTE(SourceControlFileViewColumn::EPathFlags, PathFlags)
 		SLATE_EVENT(FOnDragDetected, OnDragDetected)
 	SLATE_END_ARGS()
 
@@ -325,7 +309,7 @@ public:
 	FSlateColor GetDisplayColor() const;
 	FText GetLastModifiedTimestamp() const;
 
-	static void PopulateSearchString(const FOfflineFileTreeItem& Item, SourceControlFileViewColumn::EPathFlags PathFlags, TArray<FString>& OutStrings);
+	static void PopulateSearchString(const FOfflineFileTreeItem& Item, TArray<FString>& OutStrings);
 
 protected:
 	//~ Begin STableRow Interface.
@@ -339,6 +323,4 @@ private:
 
 	/** The text to highlight*/
 	TAttribute<FText> HighlightText;
-
-	TAttribute<SourceControlFileViewColumn::EPathFlags> PathFlags;
 };

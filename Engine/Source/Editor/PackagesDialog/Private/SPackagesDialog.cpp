@@ -296,7 +296,7 @@ void SPackagesDialog::Construct(const FArguments& InArgs)
 
 	HeaderRowWidget->AddColumn(
 		SHeaderRow::Column( SPackagesDialogDefs::ColumnID_PackageLabel )
-		.DefaultLabel( LOCTEXT("FileColumnLabel", "File" ) )
+		.DefaultLabel( LOCTEXT("PathColumnLabel", "Path" ) )
 		.SortMode( this, &SPackagesDialog::GetColumnSortMode, SPackagesDialogDefs::ColumnID_PackageLabel )
 		.OnSort( this, &SPackagesDialog::OnColumnSortModeChanged )
 		.FillWidth( 7.0f )
@@ -654,6 +654,7 @@ TSharedRef<SWidget> SPackagesDialog::GenerateWidgetForItemAndColumn( TSharedPtr<
 			[
 				SNew(STextBlock)
 				.Text(FText::FromString(AssetDisplayName))
+				.ToolTipText(Item->GetAssetToolTip())
 				.IsEnabled(!Item->IsDisabled())
 			];
 	}
@@ -673,18 +674,13 @@ TSharedRef<SWidget> SPackagesDialog::GenerateWidgetForItemAndColumn( TSharedPtr<
 	}
 	else if (ColumnID == SPackagesDialogDefs::ColumnID_PackageLabel)
 	{
-		const FString& PackageName = Item->GetPackageName();
-		const FString& FileName = Item->GetFileName();
-		const UE::Core::FVersePath& VersePath = Item->GetVersePath();
-
-		// Prefer the Verse path if valid.  It will be invalid if we are not showing Verse paths.
 		ItemContentWidget = SNew(SHorizontalBox)
 			+SHorizontalBox::Slot()
 			.Padding(RowPadding)
 			[
 				SNew(STextBlock)
-				.Text(FText::FromString(VersePath.IsValid() ? VersePath.ToString() : PackageName))
-				.ToolTipText(FText::FromString(FileName))
+				.Text(FText::AsCultureInvariant(Item->GetPackageDisplayName()))
+				.ToolTipText(FText::AsCultureInvariant(Item->GetFileName()))
 				.IsEnabled(!Item->IsDisabled())
 			];
 	}
@@ -743,7 +739,7 @@ TSharedPtr<SWidget> SPackagesDialog::MakePackageListContextMenu() const
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("SCCCopyFilePathToClipboard", "Copy File Path"),
 				LOCTEXT("SCCCopyFilePathToClipboardTooltip", "Copies the file path on disk to the clipboard."),
-				FSlateIcon(),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy"),
 				FUIAction(
 					FExecuteAction::CreateLambda( [SelectedItems] ()
 					{
@@ -770,7 +766,7 @@ TSharedPtr<SWidget> SPackagesDialog::MakePackageListContextMenu() const
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("SCCCopyPackagePathToClipboard", "Copy Package Path"),
 				LOCTEXT("SCCCopyPackagePathToClipboardTooltip", "Copies the package path to the clipboard."),
-				FSlateIcon(),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy"),
 				FUIAction(
 					FExecuteAction::CreateLambda( [SelectedItems] ()
 					{
@@ -794,7 +790,7 @@ TSharedPtr<SWidget> SPackagesDialog::MakePackageListContextMenu() const
 				MenuBuilder.AddMenuEntry(
 					LOCTEXT("SCCCopyVersePathToClipboard", "Copy Verse Path"),
 					LOCTEXT("SCCCopyVersePathToClipboardTooltip", "Copies the Verse path to the clipboard."),
-					FSlateIcon(),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy"),
 					FUIAction(
 						FExecuteAction::CreateLambda([SelectedItems]()
 						{
@@ -1018,25 +1014,9 @@ void SPackagesDialog::SortTree()
 		return A->GetAssetDisplayName().Compare(B->GetAssetDisplayName());
 	};
 
-	// Prefer the Verse path if valid.  It will be invalid if we are not showing Verse paths.
 	auto ComparePackageColumn = [](const TSharedPtr<FPackageItem>& A, const TSharedPtr<FPackageItem>& B)
 	{
-		if (A->GetVersePath().IsValid() && B->GetVersePath().IsValid())
-		{
-			return A->GetVersePath().Compare(B->GetVersePath());
-		}
-		else if (A->GetVersePath().IsValid())
-		{
-			return A->GetVersePath().ToString().Compare(B->GetPackageName());
-		}
-		else if (B->GetVersePath().IsValid())
-		{
-			return A->GetPackageName().Compare(B->GetVersePath().ToString());
-		}
-		else
-		{
-			return A->GetPackageName().Compare(B->GetPackageName());
-		}
+		return A->GetPackageDisplayName().Compare(B->GetPackageDisplayName());
 	};
 
 	if (SortByColumn == SPackagesDialogDefs::ColumnID_AssetLabel)

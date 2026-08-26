@@ -773,18 +773,42 @@ void SSourceControlChangelistsWidget::Tick(const FGeometry& AllottedGeometry, co
 		if (bShowingContentVersePath != bNewShowingContentVersePath)
 		{
 			bShowingContentVersePath = bNewShowingContentVersePath;
-			bSortFileView = true;
+			bShouldRefreshAssetPaths = true;
 		}
 	}
 
-	if (bShouldRefreshVersePaths && bShowingContentVersePath)
+	if (bShouldRefreshAssetPaths)
 	{
-		bShouldRefreshVersePaths = false;
+		bShouldRefreshAssetPaths = false;
 
-		for (const TSharedPtr<IChangelistTreeItem>& Item : FileListNodes)
+		auto RefreshItemPath = [this, &bSortFileView](IFileViewTreeItem& FileViewItem)
 		{
-			// Resort of any of the Verse paths change.
-			bSortFileView |= static_cast<IFileViewTreeItem*>(Item.Get())->RefreshVersePath();
+			// Only the file view is sorted so a path in a changelist that isn't listed can't affect the order
+			if (FileViewItem.RefreshAssetPath() && FileViewItem.DisplayedUpdateNum == UpdateRequestNum)
+			{
+				bSortFileView = true;
+			}
+		};
+
+		// An item stores one derived path so every cached item needs a new one
+		auto RefreshCachedPaths = [&RefreshItemPath](TMap<TSharedPtr<void>, TSharedPtr<IChangelistTreeItem>>& Cache)
+		{
+			for (TTuple<TSharedPtr<void>, TSharedPtr<IChangelistTreeItem>>& Entry : Cache)
+			{
+				const IChangelistTreeItem::TreeItemType ItemType = Entry.Value->GetTreeItemType();
+				if (ItemType == IChangelistTreeItem::File || ItemType == IChangelistTreeItem::ShelvedFile)
+				{
+					RefreshItemPath(*static_cast<IFileViewTreeItem*>(Entry.Value.Get()));
+				}
+			}
+		};
+
+		RefreshCachedPaths(SourceControlItemCache);
+		RefreshCachedPaths(UncontrolledChangelistItemCache);
+
+		for (TTuple<FString, TSharedPtr<IFileViewTreeItem>>& Entry : OfflineFileItemCache)
+		{
+			RefreshItemPath(*Entry.Value);
 		}
 	}
 
@@ -3467,6 +3491,8 @@ TSharedPtr<SWidget> SSourceControlChangelistsWidget::OnOpenContextMenu()
 				FCanExecuteAction::CreateSP(this, &SSourceControlChangelistsWidget::CanSaveAssetsInChangelist)));
 	}
 
+	SSourceControlCommon::AddCopyPathsMenuSection(*Menu, GetActiveFileListView().GetSelectedItems());
+
 	return ToolMenus->GenerateWidget(Menu);
 }
 
@@ -3719,7 +3745,6 @@ TSharedRef<ITableRow> SSourceControlChangelistsWidget::OnGenerateRow(TSharedPtr<
 		return SNew(SFileTableRow, OwnerTable)
 			.TreeItemToVisualize(InTreeItem)
 			.HighlightText_Lambda([this]() { return FileSearchBox->GetText(); })
-			.PathFlags_Lambda([this]() { return bShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default; })
 			.OnDragDetected(this, &SSourceControlChangelistsWidget::OnFilesDragged);
 
 	case IChangelistTreeItem::OfflineFile:
@@ -3727,7 +3752,6 @@ TSharedRef<ITableRow> SSourceControlChangelistsWidget::OnGenerateRow(TSharedPtr<
 		return SNew(SOfflineFileTableRow, OwnerTable)
 			.TreeItemToVisualize(InTreeItem)
 			.HighlightText_Lambda([this]() { return FileSearchBox->GetText(); })
-			.PathFlags_Lambda([this]() { return bShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default; })
 			.OnDragDetected(this, &SSourceControlChangelistsWidget::OnUnsavedAssetsDragged);
 
 	case IChangelistTreeItem::ShelvedChangelist:
@@ -3739,8 +3763,7 @@ TSharedRef<ITableRow> SSourceControlChangelistsWidget::OnGenerateRow(TSharedPtr<
 		bUpdateMonitoredFileStatusList = true;
 		return SNew(SFileTableRow, OwnerTable)
 			.TreeItemToVisualize(InTreeItem)
-			.HighlightText_Lambda([this]() { return FileSearchBox->GetText(); })
-			.PathFlags_Lambda([this]() { return bShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default; });
+			.HighlightText_Lambda([this]() { return FileSearchBox->GetText(); });
 
 	case IChangelistTreeItem::UnsavedAssets:
 		return SNew(SUnsavedAssetsTableRow, OwnerTable);
@@ -3972,14 +3995,11 @@ void SSourceControlChangelistsWidget::SortFileView()
 		return; // No column selected for sorting or nothing to sort.
 	}
 
-	const SourceControlFileViewColumn::EPathFlags PathFlags =
-		bShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default;
-
-	TFunction<int32(const IFileViewTreeItem&, const IFileViewTreeItem&)> PrimaryCompare = SourceControlFileViewColumn::GetColumnComparer(PrimarySortedColumn, PathFlags);
+	TFunction<int32(const IFileViewTreeItem&, const IFileViewTreeItem&)> PrimaryCompare = SourceControlFileViewColumn::GetColumnComparer(PrimarySortedColumn);
 	TFunction<int32(const IFileViewTreeItem&, const IFileViewTreeItem&)> SecondaryCompare;
 	if (!SecondarySortedColumn.IsNone())
 	{
-		SecondaryCompare = SourceControlFileViewColumn::GetColumnComparer(SecondarySortedColumn, PathFlags);
+		SecondaryCompare = SourceControlFileViewColumn::GetColumnComparer(SecondarySortedColumn);
 	}
 
 	if (PrimarySortMode == EColumnSortMode::Ascending)
@@ -4069,17 +4089,11 @@ void SSourceControlChangelistsWidget::PopulateItemSearchStrings(const IChangelis
 
 	case IChangelistTreeItem::File:
 	case IChangelistTreeItem::ShelvedFile:
-		SFileTableRow::PopulateSearchString(
-			static_cast<const FFileTreeItem&>(Item),
-			bShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default,
-			OutStrings);
+		SFileTableRow::PopulateSearchString(static_cast<const FFileTreeItem&>(Item), OutStrings);
 		break;
 
 	case IChangelistTreeItem::OfflineFile:
-		SOfflineFileTableRow::PopulateSearchString(
-			static_cast<const FOfflineFileTreeItem&>(Item),
-			bShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default,
-			OutStrings);
+		SOfflineFileTableRow::PopulateSearchString(static_cast<const FOfflineFileTreeItem&>(Item), OutStrings);
 		break;
 
 	default:
@@ -4099,8 +4113,8 @@ void SSourceControlChangelistsWidget::OnPackageSaved(const FString& PackageFilen
 
 void SSourceControlChangelistsWidget::OnPluginEdited(IPlugin& InPlugin)
 {
-	// The plugin's Verse path may have changed.  Recompute all Verse paths.
-	bShouldRefreshVersePaths = true;
+	// The plugin's Verse path may have changed. Recompute all paths.
+	bShouldRefreshAssetPaths = true;
 }
 
 SListView<FChangelistTreeItemPtr>& SSourceControlChangelistsWidget::GetActiveFileListView() const

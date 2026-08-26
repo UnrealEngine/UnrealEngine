@@ -212,6 +212,8 @@ void FPackagesDialogModule::AddPackageItem(UPackage* InPackage, ECheckBoxState I
 	bool InDisabled/*=false*/, FString InIconName/*=TEXT("SavePackages.SCC_DlgNoIcon")*/, FString InIconToolTip/*=TEXT("")*/)
 {
 	FString AssetDisplayName;
+	FText AssetToolTip;
+	FString PackageDisplayName;
 	UE::Core::FVersePath VersePath;
 	FString OwnerName;
 
@@ -227,8 +229,10 @@ void FPackagesDialogModule::AddPackageItem(UPackage* InPackage, ECheckBoxState I
 		}
 		else
 		{
-			AssetDisplayName = FoundAsset->GetName();
+			AssetDisplayName = AssetToolsModule.Get().GetUserFacingName(*FoundAsset).ToString();
 		}
+
+		AssetToolTip = AssetToolsModule.Get().GetUserFacingToolTip(*FoundAsset);
 
 		if (AssetToolsModule.Get().ShowingContentVersePath())
 		{
@@ -236,6 +240,11 @@ void FPackagesDialogModule::AddPackageItem(UPackage* InPackage, ECheckBoxState I
 		}
 
 		OwnerName = FoundAsset->GetOutermostObject()->GetName();
+		PackageDisplayName = AssetToolsModule.Get().GetUserFacingOuterLongPackageName(*FoundAsset);
+	}
+	else
+	{
+		PackageDisplayName = AssetToolsModule.Get().GetUserFacingLongPackageName(*InPackage);
 	}
 
 	// Last resort, display the package name
@@ -250,7 +259,7 @@ void FPackagesDialogModule::AddPackageItem(UPackage* InPackage, ECheckBoxState I
 	// Ensure that the filename is formatted in a way that the current platform natively understands. 
 	FPaths::MakePlatformFilename(FileName);
 	
-	PackagesDialogWidget.Get()->Add(MakeShareable(new FPackageItem(InPackage, MoveTemp(AssetDisplayName), MoveTemp(FileName), MoveTemp(VersePath), MoveTemp(OwnerName), InChecked, InDisabled, MoveTemp(InIconName), MoveTemp(InIconToolTip))));
+	PackagesDialogWidget.Get()->Add(MakeShareable(new FPackageItem(InPackage, MoveTemp(AssetDisplayName), MoveTemp(AssetToolTip), MoveTemp(FileName), MoveTemp(PackageDisplayName), MoveTemp(VersePath), MoveTemp(OwnerName), InChecked, InDisabled, MoveTemp(InIconName), MoveTemp(InIconToolTip))));
 }
 
 /**

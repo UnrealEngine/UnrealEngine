@@ -165,8 +165,6 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 	}
 	bAllowSubmit = InArgs._AllowSubmit.Get();
 	bAllowDiffAgainstDepot = InArgs._AllowDiffAgainstDepot.Get();
-	// This widget is only used in a modal window, so bShowingContentVersePath shouldn't change.
-	bShowingContentVersePath = FAssetToolsModule::GetModule().Get().ShowingContentVersePath();
 
 	const bool bDescriptionIsReadOnly = !InArgs._AllowDescriptionChange.Get();
 	const bool bAllowUncheckFiles = InArgs._AllowUncheckFiles.Get();
@@ -248,7 +246,7 @@ void SSourceControlSubmitWidget::Construct(const FArguments& InArgs)
 
 	HeaderRowWidget->AddColumn(
 		SHeaderRow::Column(SourceControlFileViewColumn::Path::Id())
-		.DefaultLabel(LOCTEXT("FileColumnLabel", "File"))
+		.DefaultLabel(SourceControlFileViewColumn::Path::GetDisplayText())
 		.DefaultTooltip(SourceControlFileViewColumn::Path::GetToolTipText())
 		.SortMode(this, &SSourceControlSubmitWidget::GetColumnSortMode, SourceControlFileViewColumn::Path::Id())
 		.OnSort(this, &SSourceControlSubmitWidget::OnColumnSortModeChanged)
@@ -636,6 +634,8 @@ TSharedPtr<SWidget> SSourceControlSubmitWidget::OnCreateContextMenu()
 		);
 	}
 
+	SSourceControlCommon::AddCopyPathsMenuSection(*Menu, SelectedItems);
+
 	return ToolMenus->GenerateWidget(Menu);
 }
 
@@ -974,8 +974,7 @@ bool SSourceControlSubmitWidget::CanCheckOut() const
 TSharedRef<ITableRow> SSourceControlSubmitWidget::OnGenerateRowForList(FChangelistTreeItemPtr SubmitItem, const TSharedRef<STableViewBase>& OwnerTable)
 {
 	return SNew(SFileTableRow, OwnerTable)
-		.TreeItemToVisualize(SubmitItem)
-		.PathFlags(bShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default);
+		.TreeItemToVisualize(SubmitItem);
 }
 
 
@@ -1017,8 +1016,7 @@ void SSourceControlSubmitWidget::RequestSort()
 
 void SSourceControlSubmitWidget::SortTree()
 {
-	TFunction<bool(const IFileViewTreeItem&, const IFileViewTreeItem&)> SortPredicate = SourceControlFileViewColumn::GetSortPredicate(
-		SortMode, SortByColumn, bShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default);
+	TFunction<bool(const IFileViewTreeItem&, const IFileViewTreeItem&)> SortPredicate = SourceControlFileViewColumn::GetSortPredicate(SortMode, SortByColumn);
 	if (SortPredicate)
 	{
 		Algo::SortBy(

@@ -13,6 +13,7 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Templates/Function.h"
 
+class UToolMenu;
 struct FAssetData;
 
 /**
@@ -104,11 +105,11 @@ struct IFileViewTreeItem : public IChangelistTreeItem
 	/** The values displayed in the 'Name' column. */
 	virtual const FString& GetName() const = 0;
 
-	/** The values displayed in the 'Path' column when not displaying package names or Verse paths. */
+	/** The values displayed in the 'Path' column. Can be a Verse path, package path, or file path. */
 	virtual const FString& GetPath() const = 0;
 
-	/** The values displayed in the 'Path' column when displaying Verse paths. */
-	virtual const UE::Core::FVersePath& GetVersePath() const = 0;
+	/** The item's Verse path if it has one. */
+	virtual UE::Core::FVersePath GetVersePath() const = 0;
 
 	/** The values displayed in the 'Type' column. */
 	virtual const FString& GetType() const = 0;
@@ -131,7 +132,7 @@ struct IFileViewTreeItem : public IChangelistTreeItem
 	/** The values displayed in the 'Last Modified' column as text. */
 	FText GetLastModifiedTimestamp() const { return LastModifiedTimestampText; }
 
-	virtual bool RefreshVersePath() = 0;
+	virtual bool RefreshAssetPath() = 0;
 
 public:
 	/** Keep the icon sorting priority as it was the last time the item was displayed. Used to detect if the priority changed between two refreshes of the UI. */
@@ -240,13 +241,13 @@ struct FFileTreeItem : public IFileViewTreeItem
 	virtual int32 GetIconSortingPriority() const override;
 	virtual const FString& GetName() const override { return AssetNameStr; }
 	virtual const FString& GetPath() const override { return AssetPathStr; }
-	virtual const UE::Core::FVersePath& GetVersePath() const override { return AssetVersePathStruct; }
+	virtual UE::Core::FVersePath GetVersePath() const override;
 	virtual const FString& GetType() const override { return AssetTypeStr; }
 	virtual const FString& GetTypeName() const override { return AssetTypeNameStr; }
 	virtual const FString& GetFullPathname() const override { return FileState->GetFilename(); }
 	virtual const FString& GetCheckedOutBy() const override;
 
-	virtual bool RefreshVersePath() override;
+	virtual bool RefreshAssetPath() override;
 
 	/** Updates informations based on AssetData */
 	void RefreshAssetInformation();
@@ -259,9 +260,6 @@ struct FFileTreeItem : public IFileViewTreeItem
 
 	/** Returns the asset path of the item */
 	FText GetAssetPath() const { return AssetPath; }
-
-	/** Returns the asset Verse path of the item */
-	FText GetAssetVersePath() const { return AssetVersePath; }
 
 	/** Returns the asset type of the item */
 	FText GetAssetType() const { return AssetType; }
@@ -317,10 +315,6 @@ private:
 	FText AssetPath;
 	FString AssetPathStr;
 
-	/** Cached Verse path to display */
-	FText AssetVersePath;
-	UE::Core::FVersePath AssetVersePathStruct;
-
 	/** Cached asset type to display */
 	FText AssetType;
 	FString AssetTypeStr;
@@ -370,16 +364,15 @@ public:
 	virtual int32 GetIconSortingPriority() const override { return 0; }
 	virtual const FString& GetName() const override { return AssetNameStr; }
 	virtual const FString& GetPath() const override { return AssetPathStr; }
-	virtual const UE::Core::FVersePath& GetVersePath() const override { return AssetVersePathStruct; }
+	virtual UE::Core::FVersePath GetVersePath() const override;
 	virtual const FString& GetType() const override { return AssetTypeStr; }
 	virtual const FString& GetFullPathname() const override { return FilenameStr; }
 
-	virtual bool RefreshVersePath() override;
+	virtual bool RefreshAssetPath() override;
 
 	const FText& GetDisplayFilename() const { return Filename; }
 	const FText& GetDisplayName() const { return AssetName; }
 	const FText& GetDisplayPath() const { return AssetPath; }
-	const FText& GetDisplayVersePath() const { return AssetVersePath; }
 	const FText& GetDisplayType() const { return AssetType; }
 	const FColor& GetDisplayColor() const { return AssetTypeColor; }
 
@@ -392,8 +385,6 @@ private:
 	FString AssetNameStr;
 	FText AssetPath;
 	FString AssetPathStr;
-	FText AssetVersePath;
-	UE::Core::FVersePath AssetVersePathStruct;
 	FText AssetType;
 	FString AssetTypeStr;
 	FText AssetTypeName;
@@ -433,6 +424,12 @@ namespace SSourceControlCommon
 	TOptional<FNotificationInfo> ConstructSourceControlOperationNotification(const FText& Message);
 
 	bool OpenConflictDialog(const TArray<FSourceControlStateRef>& InFilesConflicts);
+
+	/** Adds a menu section with entries copying the selected file view items' file paths, package paths, and Verse paths to the clipboard when appropriate. */
+	void AddCopyPathsMenuSection(UToolMenu& InMenu, const TArray<TSharedPtr<IChangelistTreeItem>>& InSelectedItems);
+
+	/** Builds a context menu holding the copy paths section. */
+	TSharedPtr<SWidget> MakeCopyPathsContextMenu(FName MenuName, const TArray<TSharedPtr<IChangelistTreeItem>>& InSelectedItems);
 }
 
 

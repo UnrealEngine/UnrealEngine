@@ -2,7 +2,6 @@
 
 #include "SSourceControlCheckedOutDialog.h"
 #include "SSourceControlChangelistRows.h"
-#include "AssetToolsModule.h"
 #include "Brushes/SlateDynamicImageBrush.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/SWindow.h"
@@ -15,13 +14,10 @@
 #include "HAL/PlatformFileManager.h"
 #include "Framework/Application/SlateApplication.h"
 #include "SPrimaryButton.h"
-#include "IAssetTools.h"
 #include "ISourceControlModule.h"
 #include "SourceControlAssetDataCache.h"
 #include "Algo/Find.h"
 #include "Algo/Count.h"
-#include "ActorFolder.h"
-#include "ActorFolderDesc.h"
 #include "AssetDefinitionRegistry.h"
 
 #define LOCTEXT_NAMESPACE "SSourceControlConflict"
@@ -31,8 +27,6 @@ void SSourceControlCheckedOutDialog::Construct(const FArguments& InArgs)
 	ParentFrame = InArgs._ParentWindow;
 	SortByColumn = SourceControlFileViewColumn::Name::Id();
 	SortMode = EColumnSortMode::Ascending;
-	bShowingContentVersePath = FAssetToolsModule::GetModule().Get().ShowingContentVersePath();
-
 	ListViewItems.Reserve(InArgs._Items.Num());
 	for (const auto & Item : InArgs._Items)
 	{
@@ -73,7 +67,7 @@ void SSourceControlCheckedOutDialog::Construct(const FArguments& InArgs)
 
 		HeaderRowWidget->AddColumn(
 			SHeaderRow::Column(SourceControlFileViewColumn::Path::Id())
-			.DefaultLabel(LOCTEXT("FileColumnLabel", "File"))
+			.DefaultLabel(SourceControlFileViewColumn::Path::GetDisplayText())
 			.DefaultTooltip(SourceControlFileViewColumn::Path::GetToolTipText())
 			.SortMode(this, &SSourceControlCheckedOutDialog::GetColumnSortMode, SourceControlFileViewColumn::Path::Id())
 			.OnSort(this, &SSourceControlCheckedOutDialog::OnColumnSortModeChanged)
@@ -207,6 +201,7 @@ void SSourceControlCheckedOutDialog::Construct(const FArguments& InArgs)
 				SAssignNew(ListView, SListView<FChangelistTreeItemPtr>)
 				.ListItemsSource(&ListViewItems)
 				.OnGenerateRow(this, &SSourceControlCheckedOutDialog::OnGenerateRowForList)
+				.OnContextMenuOpening(this, &SSourceControlCheckedOutDialog::OnCreateContextMenu)
 				.HeaderRow(HeaderRowWidget)
 				.SelectionMode(ESelectionMode::Single)
 			]
@@ -229,10 +224,14 @@ TSharedRef<ITableRow> SSourceControlCheckedOutDialog::OnGenerateRowForList(FChan
 {
 	TSharedRef<ITableRow> Row =
 		SNew(SFileTableRow, OwnerTable)
-		.TreeItemToVisualize(InItem)
-		.PathFlags(bShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default);
+		.TreeItemToVisualize(InItem);
 
 	return Row;
+}
+
+TSharedPtr<SWidget> SSourceControlCheckedOutDialog::OnCreateContextMenu()
+{
+	return SSourceControlCommon::MakeCopyPathsContextMenu("SourceControl.CheckedOutDialogContextMenu", ListView->GetSelectedItems());
 }
 
 EColumnSortMode::Type SSourceControlCheckedOutDialog::GetColumnSortMode(const FName ColumnId) const
@@ -262,8 +261,7 @@ void SSourceControlCheckedOutDialog::RequestSort()
 
 void SSourceControlCheckedOutDialog::SortTree()
 {
-	TFunction<bool(const IFileViewTreeItem&, const IFileViewTreeItem&)> SortPredicate = SourceControlFileViewColumn::GetSortPredicate(
-		SortMode, SortByColumn, bShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default);
+	TFunction<bool(const IFileViewTreeItem&, const IFileViewTreeItem&)> SortPredicate = SourceControlFileViewColumn::GetSortPredicate(SortMode, SortByColumn);
 	if (SortPredicate)
 	{
 		Algo::SortBy(

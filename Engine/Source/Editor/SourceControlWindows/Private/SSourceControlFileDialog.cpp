@@ -2,9 +2,7 @@
 
 #include "SSourceControlFileDialog.h"
 
-#include "AssetToolsModule.h"
 #include "Framework/Application/SlateApplication.h"
-#include "IAssetTools.h"
 #include "RevisionControlStyle/RevisionControlStyle.h"
 #include "SSourceControlChangelistRows.h"
 #include "Styling/AppStyle.h"
@@ -20,8 +18,6 @@
 void SSourceControlFileDialog::Construct(const FArguments& InArgs)
 {
 	SortByColumn = SourceControlFileViewColumn::Name::Id();
-
-	bShowingContentVersePath = FAssetToolsModule::GetModule().Get().ShowingContentVersePath();
 
 	Reset();
 	SetMessage(InArgs._Message);
@@ -201,8 +197,7 @@ EVisibility SSourceControlFileDialog::GetIconColumnContentVisibility() const
 
 void SSourceControlFileDialog::SortFiles()
 {
-	TFunction<bool(const IFileViewTreeItem&, const IFileViewTreeItem&)> SortPredicate = SourceControlFileViewColumn::GetSortPredicate(
-		SortMode, SortByColumn, bShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default);
+	TFunction<bool(const IFileViewTreeItem&, const IFileViewTreeItem&)> SortPredicate = SourceControlFileViewColumn::GetSortPredicate(SortMode, SortByColumn);
 	if (SortPredicate)
 	{
 		Algo::SortBy(
@@ -218,8 +213,7 @@ void SSourceControlFileDialog::SortFiles()
 TSharedRef<ITableRow> SSourceControlFileDialog::OnGenerateRow(TSharedPtr<IChangelistTreeItem> InItem, const TSharedRef<STableViewBase>& OwnerTable)
 {
 	return	SNew(SFileTableRow, OwnerTable)
-			.TreeItemToVisualize(InItem)
-			.PathFlags(bShowingContentVersePath ? SourceControlFileViewColumn::EPathFlags::ShowingVersePath : SourceControlFileViewColumn::EPathFlags::Default);
+			.TreeItemToVisualize(InItem);
 }
 
 void SSourceControlFileDialog::Reset()

@@ -133,8 +133,6 @@ private:
 	/** The warning to display */
 	FText Warning;
 
-	bool bShowingContentVersePath = false;
-
 	/** Set to true if the user clicked on the primary button */
 	bool bIsProceedButtonPressed = false;
 };

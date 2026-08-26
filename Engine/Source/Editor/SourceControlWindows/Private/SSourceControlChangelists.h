@@ -246,7 +246,7 @@ private:
 	int64 UpdateRequestNum = 0;
 	bool bInitialRefreshDone = false;
 	bool bShouldRefresh = false;
-	bool bShouldRefreshVersePaths = false;
+	bool bShouldRefreshAssetPaths = false;
 	bool bShowingContentVersePath = false;
 	bool bSourceControlAvailable = false;
 	bool bUpdateMonitoredFileStatusList = false;
