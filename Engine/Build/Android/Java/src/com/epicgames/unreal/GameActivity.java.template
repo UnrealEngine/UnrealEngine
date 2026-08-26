@@ -2541,6 +2541,18 @@ Trace.endSection();
 		SystemInfo_Log("Memory: " + totalMemory + " MB");
 		variables.put("memory", Integer.toString(totalMemory));
 
+		boolean bIsLowRamDevice = activityManager.isLowRamDevice();
+		SystemInfo_Log("LowRamDevice: " + bIsLowRamDevice);
+		variables.put("SRC_LowRamDevice", bIsLowRamDevice ? "true" : "false");
+
+		String roConfigLowRam = getProp("ro.config.low_ram");
+		if (roConfigLowRam.isEmpty())
+		{
+			roConfigLowRam = "false";
+		}
+		SystemInfo_Log("ro.config.low_ram: " + roConfigLowRam);
+		variables.put("ro.config.low_ram", roConfigLowRam);
+
 		//variables.put("Profile", "Android");
 		variables.put("versionCode", Integer.toString(VersionCode));
 		variables.put("versionName", VersionName);
