@@ -7,6 +7,7 @@
 #include "Items/NavigationToolBinding.h"
 #include "Items/NavigationToolComponent.h"
 #include "Items/NavigationToolMarker.h"
+#include "Items/NavigationToolMarkRange.h"
 #include "Items/NavigationToolSequence.h"
 #include "Items/NavigationToolTrack.h"
 #include "LevelSequence.h"
@@ -215,12 +216,13 @@ FNavigationToolBuiltInFilterParams FNavigationToolBuiltInFilterParams::CreateBin
 FNavigationToolBuiltInFilterParams FNavigationToolBuiltInFilterParams::CreateMarkerFilter()
 {
 	return FNavigationToolBuiltInFilterParams(TEXT("Marker")
-		, { UE::SequenceNavigator::FNavigationToolMarker::ID }
+		, { UE::SequenceNavigator::FNavigationToolMarker::ID
+			, UE::SequenceNavigator::FNavigationToolMarkRange::ID }
 		, { }
 		, ENavigationToolFilterMode::MatchesType
 		, nullptr
-		, LOCTEXT("MarkerFilterDisplayName", "Marker")
-		, LOCTEXT("MarkerFilterTooltip", "Marker")
+		, LOCTEXT("MarkerFilterDisplayName", "Marks and Mark Ranges")
+		, LOCTEXT("MarkerFilterTooltip", "Show marks and mark ranges")
 		, FNavigationToolFilterCommands::Get().ToggleFilter_Marker);
 }
 

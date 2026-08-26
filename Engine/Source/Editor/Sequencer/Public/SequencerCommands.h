@@ -10,9 +10,11 @@
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealNames.h"
 
+#define UE_API SEQUENCER_API
+
 class FUICommandInfo;
 
-UE_DECLARE_TCOMMANDS(class FSequencerCommands, SEQUENCER_API)
+UE_DECLARE_TCOMMANDS(class FSequencerCommands, UE_API)
 
 class FSequencerCommands : public TCommands<FSequencerCommands>
 {
@@ -210,16 +212,16 @@ public:
 	/** Select all sections that fall into the selection range*/
 	TSharedPtr< FUICommandInfo > SelectSectionsInSelectionRange;
 
-	/** Select all markers that fall into the selection range*/
+	/** Select all marks and mark ranges that fall into the selection range*/
 	TSharedPtr< FUICommandInfo > SelectMarkersInSelectionRange;
 
-	/** Select all keys, sections and markers that fall into the selection range*/
+	/** Select all keys, sections, marks and mark ranges that fall into the selection range*/
 	TSharedPtr< FUICommandInfo > SelectAllInSelectionRange;
 
-	/** Select all keys, sections and markers forward from the current time */
+	/** Select all keys, sections, marks and mark ranges forward from the current time */
 	TSharedPtr< FUICommandInfo > SelectForward;
 
-	/** Select all keys, sections and markers backward from the current time */
+	/** Select all keys, sections, marks and mark ranges backward from the current time */
 	TSharedPtr< FUICommandInfo > SelectBackward;
 
 	/** Select none */
@@ -310,10 +312,40 @@ public:
 	TSharedPtr< FUICommandInfo > SetKeyAll;
 
 	/** Toggle showing marked frames */
-	TSharedPtr< FUICommandInfo> ToggleShowMarkedFrames;
+	TSharedPtr< FUICommandInfo > ToggleShowMarkedFrames;
 
-	/** Toggle on/off a Mark at the current time **/
-	TSharedPtr< FUICommandInfo> ToggleMarkAtPlayPosition;
+	/** Sets or clears a mark at the current play position. Also clears a mark range starting at the play position. */
+	TSharedPtr< FUICommandInfo > ToggleMarkAtPlayPosition;
+
+	/** Sets or clears a marked frame range at the current play position */
+	TSharedPtr< FUICommandInfo > ToggleMarkRangeAtPlayPosition;
+
+	/** Create a mark range that spans the selected keys, sections, marks, mark ranges, and tracks, or a mark when the selection is a single frame */
+	TSharedPtr< FUICommandInfo > AddMarkedFrameFromSelection;
+
+	/** Frame the Sequencer view range to the selected mark range's start and end frames */
+	TSharedPtr< FUICommandInfo > SetViewRangeFromMarkRange;
+
+	/** Set the active selection range to the selected mark range's start and end frames */
+	TSharedPtr< FUICommandInfo > SetSelectionRangeFromMarkRange;
+
+	/** Select keys on visible filtered tracks that fall within the selected mark range */
+	TSharedPtr< FUICommandInfo > SelectAllKeysInMarkRange;
+
+	/** Cycle mark display between Hidden, Stack, Compact, and Layer */
+	TSharedPtr< FUICommandInfo > CycleMarkedFrameDisplayMode;
+
+	/** Hide all marks and mark ranges and the mark timeline area */
+	TSharedPtr< FUICommandInfo > SetMarkedFrameDisplayMode_Hidden;
+
+	/** Draw marks and mark ranges over each other without adding rows */
+	TSharedPtr< FUICommandInfo > SetMarkedFrameDisplayMode_Stack;
+
+	/** Use available rows and place non-overlapping mark ranges on the same row */
+	TSharedPtr< FUICommandInfo > SetMarkedFrameDisplayMode_Compact;
+
+	/** Draw each mark range on its own row */
+	TSharedPtr< FUICommandInfo > SetMarkedFrameDisplayMode_Layer;
 
 	/** Step to next mark */
 	TSharedPtr< FUICommandInfo > StepToNextMark;
@@ -321,7 +353,7 @@ public:
 	/** Step to previous mark */
 	TSharedPtr< FUICommandInfo > StepToPreviousMark;
 
-	/** Toggle locking marks */
+	/** Prevent editing all marked frames in this sequence */
 	TSharedPtr< FUICommandInfo > ToggleMarksLocked;
 
 	/** Toggle show marked frames globally */
@@ -387,7 +419,7 @@ public:
 	/** Toggles whether or not snap to section bounds while scrubbing. */
 	TSharedPtr< FUICommandInfo > ToggleSnapPlayTimeToSections;
 
-	/** Toggles whether or not snap to markers while scrubbing. */
+	/** Toggles whether or not snap to marks and mark ranges while scrubbing */
 	TSharedPtr< FUICommandInfo > ToggleSnapPlayTimeToMarkers;
 
 	/** Toggles whether or not the play time should snap to the pressed key. */
@@ -558,5 +590,7 @@ public:
 	/**
 	 * Initialize commands
 	 */
-	SEQUENCER_API virtual void RegisterCommands() override;
+	UE_API virtual void RegisterCommands() override;
 };
+
+#undef UE_API

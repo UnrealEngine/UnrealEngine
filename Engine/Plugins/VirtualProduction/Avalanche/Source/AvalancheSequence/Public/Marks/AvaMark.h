@@ -74,7 +74,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Marks", meta = (EditCondition = "Role==EAvaMarkRole::Jump", EditConditionHides))
 	EAvaMarkSearchDirection SearchDirection = EAvaMarkSearchDirection::All;
 
-	/** The Frames where the Marked Frames with the same Label are at */
+	/** The Frames where the Marks with the same Label are at */
 	UPROPERTY(Transient)
 	TArray<int32> Frames;
 };

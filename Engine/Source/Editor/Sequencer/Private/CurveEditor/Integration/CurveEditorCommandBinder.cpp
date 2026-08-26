@@ -3,15 +3,19 @@
 #include "CurveEditorCommandBinder.h"
 
 #include "CurveEditor.h"
+#include "CurveEditorSettings.h"
 #include "Filters/SequencerTrackFilterCommands.h"
 #include "Filters/Linking/FilterAreaManager.h"
 #include "Filters/Linking/Mode/LinkedFilterViewModel.h"
 #include "ISequencer.h"
+#include "MarkedFrameDisplayMode.h"
+#include "Menus/SequencerMarkedFrameContextMenu.h"
 #include "Sequencer.h"
 #include "SequencerCommands.h"
 
 namespace UE::Sequencer
 {
+
 FCurveCommandBinder::FCurveCommandBinder(
 	const TSharedRef<FSequencer>& InSequencer,
 	const TSharedRef<FCurveEditor>& InCurveEditor,
@@ -62,6 +66,13 @@ void FCurveCommandBinder::InitSequencerCommandBindings()
 	CurveEditorSharedBindings->MapAction(Commands.StepToNextMark, *SequencerCommandBindings->GetActionForCommand(Commands.StepToNextMark));
 	CurveEditorSharedBindings->MapAction(Commands.StepToPreviousMark, *SequencerCommandBindings->GetActionForCommand(Commands.StepToPreviousMark));
 	CurveEditorSharedBindings->MapAction(Commands.ToggleMarkAtPlayPosition, *SequencerCommandBindings->GetActionForCommand(Commands.ToggleMarkAtPlayPosition));
+	CurveEditorSharedBindings->MapAction(Commands.ToggleMarkRangeAtPlayPosition, *SequencerCommandBindings->GetActionForCommand(Commands.ToggleMarkRangeAtPlayPosition));
+	CurveEditorSharedBindings->MapAction(Commands.SetViewRangeFromMarkRange, *SequencerCommandBindings->GetActionForCommand(Commands.SetViewRangeFromMarkRange));
+	CurveEditorSharedBindings->MapAction(Commands.SetSelectionRangeFromMarkRange, *SequencerCommandBindings->GetActionForCommand(Commands.SetSelectionRangeFromMarkRange));
+	CurveEditorSharedBindings->MapAction(Commands.SelectAllKeysInMarkRange, *SequencerCommandBindings->GetActionForCommand(Commands.SelectAllKeysInMarkRange));
+
+	MarkedFrameContextMenu::FSequencerMarkedFrameContextMenu::MapMarkedFrameDisplayModeCommands(*CurveEditorSharedBindings
+		, [] { return GetMutableDefault<UCurveEditorSettings>(); });
 	CurveEditorSharedBindings->MapAction(Commands.SetStartPlaybackRange, *SequencerCommandBindings->GetActionForCommand(Commands.SetStartPlaybackRange));
 	CurveEditorSharedBindings->MapAction(Commands.SetEndPlaybackRange, *SequencerCommandBindings->GetActionForCommand(Commands.SetEndPlaybackRange));
 	CurveEditorSharedBindings->MapAction(Commands.SetSelectionRangeStart, *SequencerCommandBindings->GetActionForCommand(Commands.SetSelectionRangeStart));

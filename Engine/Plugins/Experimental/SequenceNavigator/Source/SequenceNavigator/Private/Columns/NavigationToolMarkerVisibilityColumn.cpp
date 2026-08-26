@@ -19,7 +19,7 @@ UE_SEQUENCER_DEFINE_CASTABLE(FNavigationToolMarkerVisibilityColumn)
 
 FText FNavigationToolMarkerVisibilityColumn::GetColumnDisplayNameText() const
 {
-	return LOCTEXT("NavigationToolMarkerVisibilityColumn", "Marker Visibility");
+	return LOCTEXT("NavigationToolMarkerVisibilityColumn", "Mark and Mark Range Visibility");
 }
 
 const FSlateBrush* FNavigationToolMarkerVisibilityColumn::GetIconBrush() const

@@ -2,12 +2,16 @@
 
 #include "NavigationToolItemContextMenu.h"
 #include "Framework/Commands/GenericCommands.h"
+#include "ISequencer.h"
+#include "Items/NavigationToolMarker.h"
+#include "Menus/SequencerMarkedFrameContextMenu.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 #include "Menus/NavigationToolItemMenuContext.h"
 #include "NavigationTool.h"
 #include "NavigationToolCommands.h"
 #include "NavigationToolView.h"
+#include "Utils/NavigationToolMiscUtils.h"
 
 #define LOCTEXT_NAMESPACE "NavigationToolItemContextMenu"
 
@@ -51,14 +55,9 @@ void FNavigationToolItemContextMenu::PopulateMenu(UToolMenu* const InMenu)
 
 	UToolMenu& MenuRef = *InMenu;
 
-	UNavigationToolItemMenuContext* const ItemsContext = MenuRef.FindContext<UNavigationToolItemMenuContext>();
-	if (!ItemsContext)
-	{
-		return;
-	}
-
 	CreateToolSection(MenuRef);
 	CreateGenericSection(MenuRef);
+	CreateMarkedFrameSection(MenuRef);
 
 	/*FToolMenuSection* ContextActionsSection = MenuRef.FindSection(TEXT("ContextActions"));
 	if (!ContextActionsSection)
@@ -121,6 +120,61 @@ void FNavigationToolItemContextMenu::CreateToolSection(UToolMenu& InMenu)
 
 	FToolMenuEntry& FocusInContentBrowserEntry = ToolSection.AddMenuEntry(ToolCommands.FocusInContentBrowser);
 	FocusInContentBrowserEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("ContentBrowser.TabIcon"));
+}
+
+void FNavigationToolItemContextMenu::CreateMarkedFrameSection(UToolMenu& InMenu)
+{
+	using namespace MarkedFrameContextMenu;
+
+	UNavigationToolItemMenuContext* const ItemsContext = InMenu.FindContext<UNavigationToolItemMenuContext>();
+	if (!ItemsContext)
+	{
+		return;
+	}
+
+	const TConstArrayView<FNavigationToolViewModelWeakPtr> Items = ItemsContext->GetItems();
+	if (Items.Num() != 1)
+	{
+		return;
+	}
+
+	const FNavigationToolViewModelPtr Item = Items[0].ImplicitPin();
+	const TSharedPtr<FViewModel> ItemModel = Item.AsModel();
+	if (!ItemModel.IsValid())
+	{
+		return;
+	}
+
+	const FNavigationToolMarker* const MarkerItem = ItemModel->CastThis<FNavigationToolMarker>();
+	if (!MarkerItem)
+	{
+		return;
+	}
+
+	const TSharedPtr<INavigationTool> Tool = ItemsContext->GetTool();
+	const TSharedPtr<ISequencer> Sequencer = Tool.IsValid() ? Tool->GetSequencer() : nullptr;
+	UMovieSceneSequence* const Sequence = MarkerItem->GetParentSequence();
+	if (!Tool.IsValid() || !Sequencer.IsValid() || !Sequence)
+	{
+		return;
+	}
+
+	// The marked frame menu section resolves the index against the focused sequence, so the
+	// marker's own sequence must be focused for the actions to target the right marked frame.
+	// Skip focusing when it already is (avoids ResetToNewRootSequence on a plain right-click),
+	// and skip the section entirely if focusing didn't take effect (FocusSequence fails silently).
+	if (Sequencer->GetFocusedMovieSceneSequence() != Sequence)
+	{
+		FocusSequence(*Tool, *Sequence);
+
+		if (Sequencer->GetFocusedMovieSceneSequence() != Sequence)
+		{
+			return;
+		}
+	}
+
+	// The display mode is a sequencer timeline setting, so the navigation tool must not offer the Display Mode section
+	FSequencerMarkedFrameContextMenu::AddMarkedFrameContextSection(&InMenu, Sequencer, MarkerItem->GetMarkedFrameIndex(), /*bInIncludeDisplayModeSection=*/false);
 }
 
 } // namespace UE::SequenceNavigator

@@ -19,6 +19,12 @@ class FSlateFontMeasure;
 class FSequencer;
 class IPropertyTypeCustomization;
 class USequencerSettings;
+enum class EMarkedFrameDisplayMode : uint8;
+
+namespace UE::Sequencer
+{
+	class FScopedMarkedFrameLayout;
+}
 
 /**
  * A time slider controller for sequencer
@@ -50,6 +56,9 @@ public:
 	virtual FReply OnMouseButtonDoubleClick(SWidget& OwnerWidget, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override;
 	virtual FReply OnMouseMove(SWidget& OwnerWidget, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override;
 	virtual FReply OnMouseWheel(SWidget& OwnerWidget, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override;
+	virtual void OnMouseLeave(SWidget& OwnerWidget, const FPointerEvent& InPointerEvent) override;
+	virtual FReply OnTimeSliderMouseButtonDown(SWidget& OwnerWidget, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override;
+	virtual FReply OnTimeSliderMouseButtonDoubleClick(SWidget& OwnerWidget, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override;
 	virtual FReply OnTimeSliderMouseMove(SWidget& OwnerWidget, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override;
 	virtual FCursorReply OnCursorQuery( const SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& CursorEvent ) const override;
 	virtual double ComputeHeight() const override;
@@ -245,10 +254,27 @@ public:
 
 protected:
 
+	FReply OnMouseButtonDownImpl(SWidget& WidgetOwner
+		, const FGeometry& InGeometry
+		, const FPointerEvent& InPointerEvent
+		, const bool bInFromTimeSlider);
+
+	FReply OnMouseButtonDoubleClickImpl(SWidget& WidgetOwner
+		, const FGeometry& InGeometry
+		, const FPointerEvent& InPointerEvent
+		, const bool bInFromTimeSlider
+		, const bool bInTryMarkEditDialog = true);
+
+	/** Open the edit dialog for the mark or mark range under the cursor. Returns whether one was hit. */
+	bool TryOpenMarkedFrameEditDialog(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent, const bool bInFromTimeSlider);
+
 	virtual FReply OnMouseMoveImpl(SWidget& WidgetOwner
 		, const FGeometry& InGeometry
 		, const FPointerEvent& InPointerEvent
 		, const bool bInFromTimeSlider);
+
+	/** Recompute which mark or mark range the cursor hovers in the time slider band */
+	void UpdateMarkedFrameHover(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent);
 
 	virtual FReply OnMouseButtonUp_ContextMenu(SWidget& WidgetOwner, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent);
 	virtual FReply OnMouseButtonUp_MouseDragType(SWidget& WidgetOwner
@@ -265,8 +291,17 @@ protected:
 	virtual FReply OnMouseMove_RightMouseDown(const FGeometry& InGeometry
 		, const FPointerEvent& InPointerEvent, const USequencerSettings& InSequencerSettings);
 
-	virtual void HandleDragMark_NoDragType(const int32 InMarkIndex);
+	virtual void HandleDragMark_NoDragType(const int32 InMarkIndex, const bool bInForDragStart);
+	void CaptureDragMarkedFrameStartFrames();
 	virtual void HandleDragMark(const FFrameNumber& InLastDiffFrame);
+	virtual void HandleDragMarkRangeEdge(const int32 InMarkIndex, const FFrameNumber& InFrameNumber, const bool bInDragStart);
+
+	/** Select the keys and sections inside a mark range so a Shift body drag moves them with the mark.
+	 * Sections already selected but not fully contained in the range are deselected so they do not move. */
+	void SelectMarkRangeContents(const int32 InMarkIndex);
+
+	/** Select every mark that starts on the same frame as the specified mark, so an Alt drag moves them together */
+	void SelectMarksAtSameStartFrame(const int32 InMarkIndex);
 
 	void ResetMouseDown(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent);
 
@@ -373,7 +408,13 @@ protected:
 		FSlateWindowElementList& OutDrawElements,
 		int32 LayerId,
 		const ESlateDrawEffect& InDrawEffects,
-		bool bInDrawLabels) const;
+		const bool bInDrawLabels,
+		const bool bInDrawMarkRangeFill = true,
+		const bool bInOffsetRowsForSimpleView = false,
+		const bool bInShortenVerticalLines = true,
+		const TArray<FMovieSceneMarkedFrame>* InMarkedFrames = nullptr,
+		const TArray<FMovieSceneMarkedFrame>* InGlobalMarkedFrames = nullptr,
+		const UE::Sequencer::FScopedMarkedFrameLayout* InPrebuiltLayout = nullptr) const;
 
 	/**
 	 * Draw any scaling anchors.
@@ -394,14 +435,132 @@ protected:
 
 public:
 
+	/** The vertical breakdown of a timeline into the marked frame mark range band and the base (tick/key) area below it */
+	struct FMarkedFrameBandGeometry
+	{
+		/**
+		 * Single source of truth for the marked frame band vs base-timeline vertical layout. Both timeline
+		 * views derive their draw geometries here rather than recomputing the offsets inline.
+		 * @param InMinBaseTimelineHeight Minimum base-timeline height for a band to be shown (major-tick height in the main
+		 *        Sequencer, 0 in the SimpleView timeline)
+		 */
+		static FMarkedFrameBandGeometry Compute(const FGeometry& InGeometry
+			, const float InLayerHeight, const float InMinBaseTimelineHeight);
+
+		/** True when a mark range band is actually shown (layer height > 0 and enough room for the base timeline) */
+		bool bUseBand = false;
+		/** Height of the base tick/key timeline below the band */
+		float BaseTimelineHeight = 0.f;
+		/** Base tick/key timeline area (below the band) */
+		FGeometry BaseGeometry;
+		/** Full widget area (the band plus the base timeline always fill the widget) - used for full-height overlays */
+		FGeometry ContentGeometry;
+		/** Mark range rows strip only */
+		FGeometry RowsGeometry;
+	};
+
+	/** Marked frame arrays fetched once per input event and shared by that event's chain of hit tests,
+	 * so the chain pays for one fetch per array instead of one per test. Fetches nothing when marks are
+	 * hidden or absent. The row layout built from these arrays is cached here for the same reason. */
+	struct FMarkedFrameHitTestContext
+	{
+		FMarkedFrameHitTestContext(const FSequencerTimeSliderController& InController);
+		~FMarkedFrameHitTestContext();
+
+		/**
+		 * Layout for these marks, built on first request and shared by every hit test run against this
+		 * context. Row packing is O(n^2) in mark count, so an input event pays it once, not once per test.
+		 * The two row-packing variants are cached separately. Every test in one event resolves the display
+		 * mode from the same controller and passes the same layer height, so those are not part of the key.
+		 */
+		const UE::Sequencer::FScopedMarkedFrameLayout& GetLayout(const EMarkedFrameDisplayMode InDisplayMode
+			, const float InLayerHeight
+			, const bool bInBuildRows) const;
+
+		TArray<FMovieSceneMarkedFrame> MarkedFrames;
+		TArray<FMovieSceneMarkedFrame> GlobalMarkedFrames;
+
+	private:
+		/** Declared after the mark arrays so the layouts are destroyed before the arrays they point into */
+		mutable TUniquePtr<UE::Sequencer::FScopedMarkedFrameLayout> RowLayout;
+		mutable TUniquePtr<UE::Sequencer::FScopedMarkedFrameLayout> BandLayout;
+	};
+
+	virtual EMarkedFrameDisplayMode GetMarkedFrameDisplayMode() const;
+	virtual void SetMarkedFrameDisplayMode(const EMarkedFrameDisplayMode InDisplayMode);
+
+	/** @return Additional height required by marked frame range rows in the Sequencer timeline header */
+	float GetMarkedFrameHeaderHeight() const;
+
 	/**
-	 * Hit test marks
+	 * Hit test marks. When InHitPixelY is provided, each mark only hits from the row/lane it is
+	 * drawn on (matching DrawMarkedFrames) downward - never from rows above. Without InHitPixelY the
+	 * hit test is horizontal-only.
 	 *
-	 * @return The mark index hit
+	 * @return Whether a mark was hit. The hit mark's index is written to OutMarkIndex.
 	 */
-	bool HitTestMark(const FGeometry& AllottedGeometry, const FScrubRangeToScreen& RangeToScreen, float HitPixel, bool bTestLabelBox, int32* OutMarkIndex = nullptr, FFrameNumber* OutMarkFrameNumber = nullptr) const;
+	bool HitTestMark(const FGeometry& InGeometry
+		, const FScrubRangeToScreen& InRangeToScreen
+		, const float InHitPixel
+		, const bool bInTestLabelBox
+		, const FMarkedFrameHitTestContext& InContext
+		, int32* OutMarkIndex = nullptr
+		, FFrameNumber* OutMarkFrameNumber = nullptr
+		, const TOptional<float> InHitPixelY = TOptional<float>()) const;
+
+	/**
+	 * Hit test marked frame ranges in the tick/label area
+	 *
+	 * @return Whether a marked frame range was hit
+	 */
+	bool HitTestMarkedFrameRange(const FGeometry& InGeometry
+		, const FScrubRangeToScreen& InRangeToScreen
+		, const FVector2D& InLocalMousePosition
+		, const FMarkedFrameHitTestContext& InContext
+		, int32* OutMarkIndex = nullptr) const;
+
+	/**
+	 * Hit test the start or end edge of marked frame ranges in the tick/label area. When InHitPixelY is
+	 * provided, each edge only hits from the row its range is drawn on downward - never from rows above.
+	 * Without InHitPixelY the hit test is horizontal-only, for the track area where the edge lines draw
+	 * full-height.
+	 *
+	 * @return Whether a marked frame range edge was hit
+	 */
+	bool HitTestMarkedFrameRangeEdge(const FGeometry& InGeometry
+		, const FScrubRangeToScreen& InRangeToScreen
+		, const float InHitPixel
+		, const bool bInHitStartEdge
+		, const FMarkedFrameHitTestContext& InContext
+		, int32* OutMarkIndex = nullptr
+		, const bool bInIncludeTimelineArea = false
+		, const TOptional<float> InHitPixelY = TOptional<float>()) const;
+
+	/**
+	 * Hit test both edges of marked frame ranges, end edge before start edge, so both timelines grab
+	 * the same edge when a mark range is narrower than the edge tolerance
+	 *
+	 * @return Whether either edge was hit. Which edge is written to bOutIsStartEdge when provided.
+	 */
+	bool HitTestMarkedFrameRangeEitherEdge(const FGeometry& InGeometry
+		, const FScrubRangeToScreen& InRangeToScreen
+		, const float InHitPixel
+		, const FMarkedFrameHitTestContext& InContext
+		, int32* OutMarkIndex = nullptr
+		, bool* bOutIsStartEdge = nullptr
+		, const bool bInIncludeTimelineArea = false
+		, const TOptional<float> InHitPixelY = TOptional<float>()) const;
 
 protected:
+
+	/**
+	 * Shared guards and state fetch for the marked frame range hit tests. Returns false when nothing
+	 * can be hit (no sequencer or settings, marks hidden, no marks, or a zero-size geometry).
+	 */
+	bool SetupMarkedFrameRangeHitTest(const FGeometry& InGeometry
+		, const FMarkedFrameHitTestContext& InContext
+		, TSharedPtr<FSequencer>& OutSequencer
+		, EMarkedFrameDisplayMode& OutDisplayMode) const;
 
 	/**
 	 * Get marked frame label box size
@@ -429,11 +588,25 @@ public:
 	 */
 	virtual FScrubberMetrics GetScrubPixelMetrics(const FQualifiedFrameTime& ScrubTime, const FScrubRangeToScreen& RangeToScreen, float DilationPixels = 0.f) const;
 
+	/** Clear the mark selection, keeping the mark an open edit dialog is editing selected. A no-op when
+	 * only that mark is selected, so plain scrub clicks don't flash the selection or rebuild the sidebar. */
 	void ClearMarkSelection();
-	TOptional<FFrameNumber> GetMarkFrameNumber(const int32 InMarkIndex) const;
 	void AddMarkAtFrame(const FFrameNumber InFrameNumber);
+
+	/** Move the mark at the given index so its start lands on the given frame, translating the whole
+	 * mark rigidly. A mark range keeps its length and a single-frame mark stays a single-frame mark. */
+	void MoveMarkToFrame(const int32 InMarkIndex, const FFrameNumber InFrameNumber);
+
+	/** MoveMarkToFrame against an already-fetched marks array, so drag loops run the marks attribute getter once per update */
+	void MoveMarkToFrame(const TArray<FMovieSceneMarkedFrame>& InMarkedFrames, const int32 InMarkIndex, const FFrameNumber InFrameNumber);
+
+	UE_DEPRECATED(6.0, "SetMarkAtFrame is deprecated. Use MoveMarkToFrame instead.")
 	void SetMarkAtFrame(const int32 InMarkIndex, const FFrameNumber InFrameNumber);
+
+	UE_DEPRECATED(6.0, "DeleteSelectedMarks is deprecated and no longer used. Delete marked frames directly on the UMovieScene instead.")
 	void DeleteSelectedMarks();
+
+	UE_DEPRECATED(6.0, "DeleteAllMarks is deprecated, no longer used, and deletes only single-frame marks, not mark ranges. Delete marked frames directly on the UMovieScene instead.")
 	void DeleteAllMarks();
 
 protected:
@@ -444,6 +617,43 @@ protected:
 	FScrubberMetrics GetHitTestScrubPixelMetrics(const FScrubRangeToScreen& RangeToScreen) const;
 
 	void ResetMouseInput();
+
+	/** Major tick height from the sequence clock, or the default when it supplies none */
+	float GetMajorTickHeight() const;
+
+	/** Height the tick marks and their frame number labels occupy at the bottom of the base timeline */
+	float GetTickStripHeight() const;
+
+	/** @return Additional height required by the reserved marked frame band rows */
+	float GetMarkedFrameLayerHeight() const;
+
+	/** As above, from a count already fetched via GetMarkedFrameBandRowCount, to avoid rebuilding the row layout */
+	float GetMarkedFrameLayerHeight(const int32 InRowCount) const;
+
+	/** True when the marked frame band reserves a row for single marks. A timeline with a base strip tall
+	 * enough to host that row draws it over its tick strip instead, so the row adds no height there. */
+	virtual bool ReservesSingleMarkRow() const;
+
+	/** Row layout and counts for the marked frame band. Layout holds the row layout built for the
+	 * counts, for reuse in DrawMarkedFrames. Null when the guards exit before building one. */
+	struct FMarkedFrameBandLayout
+	{
+		int32 LayerCount = 0;
+
+		int32 TotalRowCount = 0;
+
+		TUniquePtr<UE::Sequencer::FScopedMarkedFrameLayout> Layout;
+	};
+
+	/** Computes both counts above in one pass, keeping their shared guard chain and row layout in one place */
+	FMarkedFrameBandLayout GetMarkedFrameBandLayout() const;
+
+	/** Number of marked frame rows the band reserves height for */
+	int32 GetMarkedFrameBandRowCount() const;
+
+	/** As above, from a band layout or row layout already built, to avoid rebuilding it */
+	int32 GetMarkedFrameBandRowCount(const FMarkedFrameBandLayout& InBandLayout) const;
+	int32 GetMarkedFrameBandRowCount(const UE::Sequencer::FScopedMarkedFrameLayout& InLayout) const;
 
 	/** Pointer back to the sequencer object */
 	TWeakPtr<FSequencer> WeakSequencer;
@@ -464,7 +674,7 @@ protected:
 	FSlateFontInfo SmallBoldLayoutFont;
 	
 	/** Total mouse delta during dragging **/
-	float DistanceDragged;
+	float DistanceDragged = 0.0f;
 
 	/** Drag operations for this time controller */
 	enum EDragType
@@ -476,15 +686,17 @@ protected:
 		DRAG_PLAYBACK_END,
 		DRAG_SELECTION_START,
 		DRAG_SELECTION_END,
-		DRAG_MARK
+		DRAG_MARK,
+		DRAG_MARK_START,
+		DRAG_MARK_END
 	};
-	EDragType MouseDragType;
+	EDragType MouseDragType = DRAG_NONE;
 	
 	/** If mouse down was in time scrubbing region, only allow setting time when mouse is pressed down in the region */
-	bool bMouseDownInRegion;
+	bool bMouseDownInRegion = false;
 
 	/** If we are currently panning the panel */
-	bool bPanning;
+	bool bPanning = false;
 
 	/** Mouse down position */
 	TOptional<FVector2D> MouseDownPosition;
@@ -505,10 +717,35 @@ protected:
 	TArray<TRange<double>> ViewRangeStack;
 
 	/** Index of mark being hovered */
-	int32 HoverMarkIndex;
+	int32 HoverMarkIndex = INDEX_NONE;
+
+	/** Index of marked frame range body being hovered */
+	int32 HoverMarkedFrameRangeIndex = INDEX_NONE;
+
+	/** Hover indices captured at mouse-down. Mouse moves wipe the live hover state, so the
+	 * click handling in OnMouseButtonUp_MouseDragType resolves its target from these. */
+	int32 MouseDownHoverMarkIndex = INDEX_NONE;
+	int32 MouseDownHoverMarkedFrameRangeIndex = INDEX_NONE;
+
+	/** Index of the marked frame being dragged - a whole mark/range move or an edge resize */
+	int32 DragMarkedFrameIndex = INDEX_NONE;
+
+	/** Bounds the active edge drag last wrote, captured at drag start. Each edge drag update compares
+	 * these against the mark at DragMarkedFrameIndex to detect the marks changing under a held drag. */
+	TRange<FFrameNumber> DragMarkedFrameBounds = TRange<FFrameNumber>::Empty();
+
+	/** Start frames this move drag last wrote per selected mark, compared each update to detect the
+	 * marks changing under a held drag */
+	TMap<int32, FFrameNumber> DragMarkedFrameStartFrames;
+
+	/** True while a mark range body drag carries the range's contents. The full view sets it when a
+	 * Shift drag crosses its threshold, and HandleDragMark then moves the selected sections and keys
+	 * with the mark. The toolable view sets it at a range body press and reads Shift on the first drag
+	 * update, where the contents are selected and the drag operation rebuilt around them. */
+	bool bDragMarkMovesRangeContents = false;
 
 	/** When > 0, we should not show context menus */
-	int32 ContextMenuSuppression;
+	int32 ContextMenuSuppression = 0;
 
 	/** If not evaluating, we draw the time box to be yellow and not default */
 	bool bIsEvaluating = true;

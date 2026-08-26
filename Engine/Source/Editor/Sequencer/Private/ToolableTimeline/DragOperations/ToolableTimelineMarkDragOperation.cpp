@@ -5,6 +5,7 @@
 #include "MovieSceneSequence.h"
 #include "MVVM/Selection/Selection.h"
 #include "Sequencer.h"
+#include "SequencerMarkedFrameHelper.h"
 #include "ToolableTimeline/MouseInputData.h"
 
 namespace UE::Sequencer::ToolableTimeline
@@ -33,6 +34,19 @@ void FToolableTimelineMarkDragOperation::UpdateDrag(const FMouseInputData& InMou
 	FToolableTimelineDragOperation::UpdateDrag(InMouseInput);
 
 	const TSharedRef<FToolableTimeSliderController> TimeSliderController = InMouseInput.Timeline->GetTimeSliderController();
+	const TArray<FMovieSceneMarkedFrame>& MarkedFrames = TimeSliderController->GetTimeSliderArgs().MarkedFrames.Get();
+
+	// The marks can change while the button is held (Delete key, remote edits), and the cached indices
+	// would then write onto the wrong marks. Stop the mark writes for the rest of the drag, matching the
+	// full view's stale-bounds guard in HandleDragMarkRangeEdge. The empty check keeps the delta frozen
+	// on later updates so carried keys and sections stop with the marks instead of tracking the mouse.
+	if (CurrentTimes.IsEmpty() || !AreCachedMarksCurrent(MarkedFrames))
+	{
+		InitialTimes.Empty();
+		CurrentTimes.Empty();
+		return;
+	}
+
 	const FFrameRate TickResolution = TimeSliderController->GetTickResolution();
 	const FFrameRate DisplayRate = TimeSliderController->GetDisplayRate();
 	const bool bSnapEnabled = TimeSliderController->IsSnapEnabled();
@@ -42,7 +56,7 @@ void FToolableTimelineMarkDragOperation::UpdateDrag(const FMouseInputData& InMou
 
 	for (const TPair<int32, FFrameNumber>& Pair : CurrentTimes)
 	{
-		TimeSliderController->SetMarkAtFrame(Pair.Key, Pair.Value);
+		TimeSliderController->MoveMarkToFrame(MarkedFrames, Pair.Key, Pair.Value);
 	}
 }
 
@@ -69,25 +83,77 @@ void FToolableTimelineMarkDragOperation::ApplyDelta(const TSharedRef<FToolableTi
 	const FFrameRate DisplayRate = TimeSliderController->GetDisplayRate();
 	const bool bSnapEnabled = TimeSliderController->IsSnapEnabled();
 
+	const TArray<FMovieSceneMarkedFrame>& MarkedFrames = TimeSliderController->GetTimeSliderArgs().MarkedFrames.Get();
+
+	// Stop writing when the marks changed under the drag (see UpdateDrag)
+	if (!AreCachedMarksCurrent(MarkedFrames))
+	{
+		InitialTimes.Empty();
+		CurrentTimes.Empty();
+		return;
+	}
+
 	for (const TPair<int32, FFrameNumber>& Pair : InitialTimes)
 	{
 		const FFrameTime NewTickTime = SnapTime(FFrameTime(Pair.Value) + TotalDraggedMarkDelta
 			, TickResolution, DisplayRate, bSnapEnabled);
 		const FFrameNumber NewMarkTime = NewTickTime.FrameNumber;
 		CurrentTimes.FindOrAdd(Pair.Key) = NewMarkTime;
-		TimeSliderController->SetMarkAtFrame(Pair.Key, NewMarkTime);
+		TimeSliderController->MoveMarkToFrame(MarkedFrames, Pair.Key, NewMarkTime);
 	}
 }
 
-void FToolableTimelineMarkDragOperation::SortMarkedFrames(const TSharedRef<FToolableTimeline>& InTimeline)
+void FToolableTimelineMarkDragOperation::RestoreInitialMarkTimes(const TSharedRef<FToolableTimeline>& InTimeline)
 {
-	const TSharedPtr<FSequencer> Sequencer = InTimeline->GetSequencer();
-	const UMovieSceneSequence* const FocusedMovieSequence = Sequencer.IsValid() ? Sequencer->GetFocusedMovieSceneSequence() : nullptr;
-	UMovieScene* const FocusedMovieScene = FocusedMovieSequence ? FocusedMovieSequence->GetMovieScene() : nullptr;
-	if (FocusedMovieScene)
+	TotalDraggedMarkDelta = FFrameTime(0);
+
+	const TSharedRef<FToolableTimeSliderController> TimeSliderController = InTimeline->GetTimeSliderController();
+	const TArray<FMovieSceneMarkedFrame>& MarkedFrames = TimeSliderController->GetTimeSliderArgs().MarkedFrames.Get();
+
+	// Stop writing when the marks changed under the drag (see UpdateDrag)
+	if (!AreCachedMarksCurrent(MarkedFrames))
 	{
-		FocusedMovieScene->SortMarkedFrames();
+		InitialTimes.Empty();
+		CurrentTimes.Empty();
+		return;
 	}
+
+	for (const TPair<int32, FFrameNumber>& Pair : InitialTimes)
+	{
+		CurrentTimes.FindOrAdd(Pair.Key) = Pair.Value;
+		TimeSliderController->MoveMarkToFrame(MarkedFrames, Pair.Key, Pair.Value);
+	}
+}
+
+bool FToolableTimelineMarkDragOperation::SortMarkedFrames(const TSharedRef<FToolableTimeline>& InTimeline)
+{
+	if (const TSharedPtr<FSequencer> Sequencer = InTimeline->GetSequencer())
+	{
+		// Sort through the remap helper so the index-based mark selection follows the new order
+		return Sequencer->SortMarkedFramesAndRemapSelection();
+	}
+	return false;
+}
+
+void FToolableTimelineMarkDragOperation::AddMarkToCache(const TArray<FMovieSceneMarkedFrame>& InMarkedFrames, const int32 InMarkIndex)
+{
+	const FFrameNumber StartFrame = InMarkedFrames[InMarkIndex].GetStartFrame();
+	InitialTimes.Add(InMarkIndex, StartFrame);
+	CurrentTimes.Add(InMarkIndex, StartFrame);
+}
+
+bool FToolableTimelineMarkDragOperation::AreCachedMarksCurrent(const TArray<FMovieSceneMarkedFrame>& InMarkedFrames) const
+{
+	for (const TPair<int32, FFrameNumber>& Pair : CurrentTimes)
+	{
+		if (!InMarkedFrames.IsValidIndex(Pair.Key)
+			|| InMarkedFrames[Pair.Key].GetStartFrame() != Pair.Value)
+		{
+			return false;
+		}
+	}
+
+	return true;
 }
 
 void FToolableTimelineMarkDragOperation::CacheMarks(const FMouseInputData& InMouseInput
@@ -95,6 +161,13 @@ void FToolableTimelineMarkDragOperation::CacheMarks(const FMouseInputData& InMou
 {
 	const TSharedPtr<FSequencer> Sequencer = InMouseInput.Timeline->GetSequencer();
 	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	// Cache nothing when marks cannot be edited, so the drag does not spam the marks-locked error from
+	// FSequencer::SetMarkedFrame on every mouse move. The full view pre-filters the same way.
+	if (!FSequencerMarkedFrameHelper::CanEditMarkedFrames(*Sequencer, /*bInShowError=*/false))
 	{
 		return;
 	}
@@ -124,8 +197,7 @@ void FToolableTimelineMarkDragOperation::CacheMarks(const FMouseInputData& InMou
 	{
 		if (MarkedFrames.IsValidIndex(MarkIndex))
 		{
-			InitialTimes.Add(MarkIndex, MarkedFrames[MarkIndex].FrameNumber);
-			CurrentTimes.Add(MarkIndex, MarkedFrames[MarkIndex].FrameNumber);
+			AddMarkToCache(MarkedFrames, MarkIndex);
 
 			bAddedAnySelected = true;
 		}
@@ -133,13 +205,21 @@ void FToolableTimelineMarkDragOperation::CacheMarks(const FMouseInputData& InMou
 
 	if (bInFallbackToHitMark && !bAddedAnySelected && MarkedFrames.IsValidIndex(InHitMarkIndex))
 	{
-		InitialTimes.Add(InHitMarkIndex, MarkedFrames[InHitMarkIndex].FrameNumber);
-		CurrentTimes.Add(InHitMarkIndex, MarkedFrames[InHitMarkIndex].FrameNumber);
+		AddMarkToCache(MarkedFrames, InHitMarkIndex);
 	}
 }
 
 void FToolableTimelineMarkDragOperation::CacheMarks(const FMouseInputData& InMouseInput, const TSet<int32>& InMarkedFrames)
 {
+	// Cache nothing when marks cannot be edited, so a key drag carrying selected marks does not spam
+	// the marks-locked error from FSequencer::SetMarkedFrame on every mouse move. The full view
+	// pre-filters the same way.
+	const TSharedPtr<FSequencer> Sequencer = InMouseInput.Timeline->GetSequencer();
+	if (!Sequencer.IsValid() || !FSequencerMarkedFrameHelper::CanEditMarkedFrames(*Sequencer, /*bInShowError=*/false))
+	{
+		return;
+	}
+
 	const TSharedRef<FToolableTimeSliderController> TimeSliderController = InMouseInput.Timeline->GetTimeSliderController();
 	const TArray<FMovieSceneMarkedFrame>& MarkedFrames = TimeSliderController->GetTimeSliderArgs().MarkedFrames.Get();
 
@@ -150,8 +230,7 @@ void FToolableTimelineMarkDragOperation::CacheMarks(const FMouseInputData& InMou
 	{
 		if (MarkedFrames.IsValidIndex(MarkIndex))
 		{
-			InitialTimes.Add(MarkIndex, MarkedFrames[MarkIndex].FrameNumber);
-			CurrentTimes.Add(MarkIndex, MarkedFrames[MarkIndex].FrameNumber);
+			AddMarkToCache(MarkedFrames, MarkIndex);
 		}
 	}
 }

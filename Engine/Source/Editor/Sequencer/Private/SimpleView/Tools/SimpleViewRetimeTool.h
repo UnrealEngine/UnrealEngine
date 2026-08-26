@@ -291,6 +291,10 @@ private:
 	/** Set only when activation occurred without a press-created MouseDownOp, such as double-click activation. */
 	bool bPendingInitialRangeDrag = false;
 
+	/** Set when activation seeded the anchors from a selected mark range. The activating double-click is
+	 * then consumed instead of adding a third anchor at the click position. */
+	bool bConsumeSeededActivationDoubleClick = false;
+
 	/** Hit targets for hovering and drag. */
 	TOptional<FResolvedDragTarget> HoverTarget;
 	TOptional<FResolvedDragTarget> PendingDragTarget;

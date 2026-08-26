@@ -6,6 +6,7 @@
 #include "CurveEditorZoomScaleConfig.h"
 #include "Filters/SequencerFilterBarConfig.h"
 #include "Filters/SequencerFilterAreaConfig.h"
+#include "MarkedFrameDisplayMode.h"
 #include "Misc/SequencerThumbnailCaptureSettings.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
@@ -408,6 +409,11 @@ public:
 	/** Set whether to show marked frames */
 	UE_API void SetShowMarkedFrames(bool bShowMarkedFrames);
 
+	/** @return How marked frames should be displayed on the timeline */
+	UE_API EMarkedFrameDisplayMode GetMarkedFrameDisplayMode() const;
+	/** Set how marked frames should be displayed on the timeline */
+	UE_API void SetMarkedFrameDisplayMode(const EMarkedFrameDisplayMode InDisplayMode);
+
 	/** @return true if showing scaling anchors */
 	UE_API bool GetShowScalingAnchors() const;
 	/** Set whether to show scaling anchors */
@@ -456,6 +462,19 @@ public:
 	UE_API FLinearColor GetMarkedFrameColor() const;
 	/** Set the default marked frame color */
 	UE_API void SetMarkedFrameColor(const FLinearColor& InColor);
+
+	/** @return The preset colors used when assigning default colors to new marked frames */
+	UE_API TArray<FLinearColor> GetMarkedFramePresetColors() const;
+	/** Set the preset colors used when assigning default colors to new marked frames */
+	UE_API void SetMarkedFramePresetColors(const TArray<FLinearColor>& InColors);
+
+	/** Default value for MarkedFrameRangeDefaultDuration, in display-rate frames */
+	static constexpr int32 DefaultMarkedFrameRangeDuration = 10;
+
+	/** @return The default length, in display-rate frames, for newly created marked frame ranges */
+	UE_API int32 GetMarkedFrameRangeDefaultDuration() const;
+	/** Set the default length, in display-rate frames, for newly created marked frame ranges (clamped to >= 1) */
+	UE_API void SetMarkedFrameRangeDefaultDuration(const int32 InDuration);
 
 	/** @return the section color tints */
 	UE_API TArray<FColor> GetSectionColorTints() const;
@@ -713,8 +732,8 @@ protected:
 	UPROPERTY( config, EditAnywhere, Category=Snapping, meta = (DisplayName = "Snap Playhead to Sections"))
 	bool bSnapPlayTimeToSections;
 
-	/** Enable or disable snapping the playhead to markers while scrubbing. */
-	UPROPERTY( config, EditAnywhere, Category=Snapping, meta = (DisplayName = "Snap Playhead to Markers"))
+	/** Enable or disable snapping the playhead to marks and mark ranges while scrubbing */
+	UPROPERTY( config, EditAnywhere, Category=Snapping, meta = (DisplayName = "Snap Playhead to Marks and Mark Ranges"))
 	bool bSnapPlayTimeToMarkers;
 
 	/** Enable or disable snapping the playhead to the pressed key. */
@@ -856,9 +875,15 @@ protected:
 	UPROPERTY(config, EditAnywhere, Category = Timeline)
 	bool bShowSequencerToolbar;
 
-	/** Enable or disable showing marked frames */
-	UPROPERTY(config, EditAnywhere, Category = Timeline)
+	/** Enable or disable showing marks and mark ranges */
+	UPROPERTY(config, EditAnywhere, Category = Timeline, meta = (DisplayName = "Show Marks and Mark Ranges"))
 	bool bShowMarkedFrames;
+
+	/** Controls how marks and mark ranges are displayed on the timeline, including the row layout for
+	 * overlapping mark ranges. Hiding them is done through the mark display mode commands, which store
+	 * the hidden state in bShowMarkedFrames rather than in this dropdown. */
+	UPROPERTY(config, EditAnywhere, Category = Timeline, meta = (DisplayName = "Mark Display Mode"))
+	EMarkedFrameDisplayMode MarkedFrameDisplayMode;
 
 	/** Enable or disable showing scaling anchors */
 	UPROPERTY(config, EditAnywhere, Category = Timeline)
@@ -892,9 +917,17 @@ protected:
 	UPROPERTY(config, EditAnywhere, Category = Timeline)
 	FLinearColor PlaybackRangeEndColor;
 
-	/** Default marked frame color */
-	UPROPERTY(config, EditAnywhere, Category = Timeline)
+	/** Default mark and mark range color */
+	UPROPERTY(config, EditAnywhere, Category = Timeline, meta = (DisplayName = "Mark and Mark Range Color"))
 	FLinearColor MarkedFrameColor;
+
+	/** Preset colors used when assigning default colors to new marks and mark ranges */
+	UPROPERTY(config, EditAnywhere, Category = Timeline, meta = (DisplayName = "Mark and Mark Range Preset Colors"))
+	TArray<FLinearColor> MarkedFramePresetColors;
+
+	/** Default length, in display-rate frames, for newly created mark ranges */
+	UPROPERTY(config, EditAnywhere, Category = Timeline, meta = (ClampMin = "1", UIMin = "1", DisplayName = "Mark Range Default Duration"))
+	int32 MarkedFrameRangeDefaultDuration;
 
 	/** Section color tints */
 	UPROPERTY(config, EditAnywhere, Category = General)

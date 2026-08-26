@@ -237,8 +237,11 @@ public:
 		/** Called when the user adds a marked frame */
 		SLATE_EVENT(FOnAddMarkedFrame, OnAddMarkedFrame)
 
-		/** Called when all marked frames should be deleted */
-		SLATE_EVENT( FSimpleDelegate, OnDeleteAllMarkedFrames)
+		/** Called when the user adds a marked frame range */
+		SLATE_EVENT(FOnAddMarkedFrameRange, OnAddMarkedFrameRange)
+
+		/** Called when all marked frames of a specific type should be deleted */
+		SLATE_EVENT(FOnDeleteMarkedFrames, OnDeleteMarkedFrames)
 
 		/** Whether marked frames are locked */
 		SLATE_ATTRIBUTE( bool, AreMarkedFramesLocked )
@@ -372,10 +375,12 @@ protected:
 	virtual FReply OnDragOver( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
 	virtual FReply OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
 	virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
+	virtual FReply OnKeyUp( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
 	virtual void OnFocusChanging( const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent ) override;
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual void OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
+	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
 
 private:
 
@@ -388,6 +393,7 @@ private:
 	TSharedRef<SWidget> ConstructToolBar();
 	TSharedRef<SWidget> ConstructSidebarContent();
 	TSharedRef<SWidget> ConstructFilterBarContent();
+	TSharedRef<SWidget> ConstructOutlinerContent(const TSharedRef<FSequencer>& InSequencer);
 	TSharedRef<SSplitter> ConstructOutlinerAndTrackArea(const FArguments& InArgs, const FTimeSliderArgs& InTimeSliderArgs);
 	TSharedRef<SWidget> ConstructMainTreeView(const TSharedRef<FSequencer>& InSequencer);
 	TSharedRef<SWidget> ConstructTransportPanel(const TSharedRef<ISequencer>& InSequencer);

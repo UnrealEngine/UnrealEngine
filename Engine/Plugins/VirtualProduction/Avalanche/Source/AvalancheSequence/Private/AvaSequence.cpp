@@ -321,15 +321,15 @@ void UAvaSequence::UpdateMarkList()
 	for (const FMovieSceneMarkedFrame& MarkedFrame : MarkedFrames)
 	{
 		const FAvaMark Mark(MarkedFrame);
-		const int32 Frame = MarkedFrame.FrameNumber.Value;
+		const int32 StartFrameValue = MarkedFrame.GetStartFrame().Value;
 
 		SeenMarks.Add(Mark);
-		SeenMarkLabels.FindOrAdd(Frame).Emplace(Mark.GetLabel());
+		SeenMarkLabels.FindOrAdd(StartFrameValue).Emplace(Mark.GetLabel());
 
 		// If the given Mark matches in Label, add its Frame
 		if (FAvaMark* const FoundMark = Marks.Find(Mark))
 		{
-			FoundMark->Frames.Add(Frame);
+			FoundMark->Frames.Add(StartFrameValue);
 		}
 		// else just add it to the NewMarks set.
 		// But not directly to the "Marks" since it might've been a change in Label, rather than a new entry.

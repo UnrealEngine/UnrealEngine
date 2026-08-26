@@ -511,12 +511,14 @@ void FSequencerSelectionDrawer::BuildOutlinerDetails(const TSharedRef<UE::Sequen
 
 void FSequencerSelectionDrawer::BuildMarkedFrameDetails(const TSharedRef<UE::Sequencer::FSequencerSelection>& InSelection, FMenuBuilder& MenuBuilder)
 {
+	using namespace UE::Sequencer;
+
 	if (InSelection->MarkedFrames.Num() == 0)
 	{
 		return;
 	}
 
-	MenuBuilder.BeginSection(TEXT("MarkedFrames"), LOCTEXT("MarkedFramesMenuSection", "Marked Frames"));
+	MenuBuilder.BeginSection(TEXT("MarkedFrames"), LOCTEXT("MarkedFramesMenuSection", "Marks and Mark Ranges"));
 
 	for (const int32 MarkIndex : InSelection->MarkedFrames)
 	{

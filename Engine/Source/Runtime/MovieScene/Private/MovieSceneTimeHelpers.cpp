@@ -7,7 +7,6 @@
 #include "Misc/FrameTime.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Sections/MovieSceneSubSection.h"
-#include "Sections/MovieSceneSubSection.h"
 #include "Tracks/MovieSceneSubTrack.h"
 #include "MovieScene.h"
 #include "MovieSceneSection.h"
@@ -198,7 +197,17 @@ void TimeHelpers::MigrateFrameTimes(const IRetimingInterface& Retimer, UMovieSce
 
 		for (FMovieSceneMarkedFrame& MarkedFrame : MarkedFrames)
 		{
-			MarkedFrame.FrameNumber = Retimer.RemapTime(MarkedFrame.FrameNumber);
+			FFrameNumber RetimedStartFrame = Retimer.RemapTime(MarkedFrame.GetStartFrame());
+			FFrameNumber RetimedEndFrame = Retimer.RemapTime(MarkedFrame.GetEndFrame());
+
+			// A reversing remap maps the half-open [Start, End) onto (NewEnd, NewStart], so shift both
+			// frames up one to restore half-open coverage before SetRangeNoCollapse reorders them
+			if (RetimedEndFrame < RetimedStartFrame)
+			{
+				RetimedStartFrame = RetimedStartFrame + 1;
+				RetimedEndFrame = RetimedEndFrame + 1;
+			}
+			MarkedFrame.SetRangeNoCollapse(RetimedStartFrame, RetimedEndFrame);
 
 			// Add it back in
 			MovieScene->AddMarkedFrame(MarkedFrame);

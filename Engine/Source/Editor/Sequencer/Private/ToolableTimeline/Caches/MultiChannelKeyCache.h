@@ -137,12 +137,13 @@ public:
 		for (int32 ChannelIndex = 0; ChannelIndex < ChannelCache.Num(); ChannelIndex++)
 		{
 			FChannelKeyRangeCache<TKeyCacheType>& Cache = ChannelCache[ChannelIndex];
-			if (!ensure(Cache.ChannelModel.IsValid()))
+			const TViewModelPtr<FChannelModel> ChannelModel = Cache.WeakChannelModel.Pin();
+			if (!ensure(ChannelModel.IsValid()))
 			{
 				continue;
 			}
 
-			if (!InFunction(Cache, Cache.ChannelModel))
+			if (!InFunction(Cache, ChannelModel))
 			{
 				break;
 			}
@@ -187,13 +188,14 @@ public:
 	}
 
 	void RecomputeForDrag(const TSharedRef<FToolableTimeline>& InTimeline
-		, const FFrameTime& InDeltaTickTime)
+		, const FFrameTime& InDeltaTickTime
+		, const bool bInSnapKeys = true)
 	{
 		const TSharedRef<FToolableTimeSliderController> TimeSliderController = InTimeline->GetTimeSliderController();
 		const FFrameRate TickResolution = TimeSliderController->GetTickResolution();
 		const FFrameRate DisplayRate = TimeSliderController->GetDisplayRate();
 
-		const bool bSnapEnabled = TimeSliderController->IsSnapEnabled();
+		const bool bSnapEnabled = bInSnapKeys && TimeSliderController->IsSnapEnabled();
 		const int32 ChannelCount = ChannelCache.Num();
 
 		// Resolve snap exemptions once on the game thread (they read live section data) so the parallel recompute

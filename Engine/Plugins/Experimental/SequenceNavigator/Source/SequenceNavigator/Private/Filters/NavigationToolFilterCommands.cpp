@@ -94,8 +94,8 @@ void FNavigationToolFilterCommands::RegisterCommands()
 		, FInputChord());
 
 	UI_COMMAND(ToggleFilter_Marker
-		, "Toggle Marker Filter"
-		, "Toggle the filter for Marker items"
+		, "Toggle Marks and Mark Ranges Filter"
+		, "Toggle the filter for marks and mark ranges"
 		, EUserInterfaceActionType::ToggleButton
 		, FInputChord());
 
@@ -107,7 +107,13 @@ void FNavigationToolFilterCommands::RegisterCommands()
 
 	UI_COMMAND(ToggleFilter_Marks
 		, "Toggle Marks Filter"
-		, "Toggle the filter for displaying items that contain marked frames"
+		, "Toggle the filter for displaying items that contain single-frame marks"
+		, EUserInterfaceActionType::ToggleButton
+		, FInputChord());
+
+	UI_COMMAND(ToggleFilter_MarkRanges
+		, "Toggle Mark Ranges Filter"
+		, "Toggle the filter for displaying items that contain mark ranges"
 		, EUserInterfaceActionType::ToggleButton
 		, FInputChord());
 

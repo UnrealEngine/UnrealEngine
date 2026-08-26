@@ -28,6 +28,7 @@ protected:
 
 	static void CreateGenericSection(UToolMenu& InMenu);
 	static void CreateToolSection(UToolMenu& InMenu);
+	static void CreateMarkedFrameSection(UToolMenu& InMenu);
 };
 
 } // namespace UE::SequenceNavigator

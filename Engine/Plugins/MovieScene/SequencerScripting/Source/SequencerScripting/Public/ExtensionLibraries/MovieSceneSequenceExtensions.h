@@ -544,25 +544,60 @@ public:
 public:
 
 	/*
-	 * Get the marked frames for this sequence
+	 * Get the marks and mark ranges for this sequence
 	 *
-	 * @return Return the user marked frames
+	 * @return Return the user marks and mark ranges
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DisplayName = "Get Marked Frames"))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DisplayName = "Get Marks and Mark Ranges"))
 	static UE_API TArray<FMovieSceneMarkedFrame> GetMarkedFramesFromSequence(UMovieSceneSequence* Sequence, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
+
+	/*
+	 * Get the start frame for a mark or mark range
+	 *
+	 * @param MarkedFrame The mark or mark range to query
+	 * @return The start frame for the mark or mark range
+	 */
+	UFUNCTION(BlueprintPure, Category = "Sequencer|Sequence", meta = (ScriptMethod = "GetStartFrame", DisplayName = "Get Start Frame"))
+	static UE_API FFrameNumber GetMarkedFrameStartFrame(const FMovieSceneMarkedFrame& MarkedFrame);
+
+	/*
+	 * Get the end frame for a mark or mark range. The end frame is an exclusive bound, so a mark range covers
+	 * [StartFrame, EndFrame). A single-frame mark returns its start frame.
+	 *
+	 * @param MarkedFrame The mark or mark range to query
+	 * @return The exclusive end frame for the mark or mark range
+	 */
+	UFUNCTION(BlueprintPure, Category = "Sequencer|Sequence", meta = (ScriptMethod = "GetEndFrame", DisplayName = "Get End Frame"))
+	static UE_API FFrameNumber GetMarkedFrameEndFrame(const FMovieSceneMarkedFrame& MarkedFrame);
+
+	/*
+	 * Check if a mark is a mark range or a single-frame mark
+	 *
+	 * @param MarkedFrame The mark or mark range to query
+	 * @return True if it represents a mark range, or false if it is a single-frame mark
+	 */
+	UFUNCTION(BlueprintPure, Category = "Sequencer|Sequence", meta = (ScriptMethod = "IsRange", DisplayName = "Is Range"))
+	static UE_API bool IsMarkedFrameRange(const FMovieSceneMarkedFrame& MarkedFrame);
 
 	UE_DEPRECATED(5.4, "GetMarkedFrames is deprecated. Please use GetMarkedFrames that takes a time unit and defaults to display rate instead")
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DeprecatedFunction, DeprecationMessage = "GetMarkedFrames is deprecated. Please use GetMarkedFrames that takes a time unit instead"))
 	static TArray<FMovieSceneMarkedFrame> GetMarkedFrames(UMovieSceneSequence* Sequence) { return GetMarkedFramesFromSequence(Sequence, EMovieSceneTimeUnit::TickResolution); }
 
 	/*
-	 * Add a given user marked frame.
-	 * A unique label will be generated if the marked frame label is empty
+	 * Add a given user mark or mark range from an already-filled struct, including its label, color,
+	 * and determinism fence settings. Determinism fences only take effect on single-frame marks, as
+	 * the compiler ignores the fence flag on mark ranges.
+	 * A unique label will be generated if the struct's label is empty.
+	 * The position comes from the struct's stored range, so this suits structs obtained from
+	 * GetMarkedFramesFromSequence or whose Range property was written directly, as Python's
+	 * set_editor_property allows. A struct that never carried a range is migrated, placing it at its
+	 * deprecated FrameNumber value, so a freshly constructed struct lands at frame 0. Use
+	 * AddMarkedFrameRangeToSequence to add a mark at a chosen position.
 	 *
-	 * @InMarkedFrame The given user marked frame to add
-	 * @return The index to the newly added marked frame
+	 * @param InMarkedFrame The given user mark or mark range to add
+	 * @return The index to the newly added mark or mark range
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DisplayName = "Add Marked Frame"))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DisplayName = "Add Mark or Mark Range from Struct"))
 	static UE_API int32 AddMarkedFrameToSequence(UMovieSceneSequence* Sequence, const FMovieSceneMarkedFrame& InMarkedFrame, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
 
 	UE_DEPRECATED(5.4, "AddMarkedFrame is deprecated. Please use AddMarkedFrame that takes a time unit and defaults to display rate instead")
@@ -570,52 +605,90 @@ public:
 	static int32 AddMarkedFrame(UMovieSceneSequence* Sequence, const FMovieSceneMarkedFrame& InMarkedFrame) { return AddMarkedFrameToSequence(Sequence, InMarkedFrame, EMovieSceneTimeUnit::TickResolution); }
 
 	/*
-	 * Sets the frame number for the given marked frame index. Does not maintain sort. Call SortMarkedFrames
+	 * Adds a mark or mark range at the given start and end frames with default settings (StartFrame == EndFrame
+	 * is a single-frame mark, and EndFrame > StartFrame is a mark range) and returns its index in the sorted
+	 * array of marks and mark ranges.
+	 * A unique label will be generated for the new mark or mark range.
 	 *
-	 * @InMarkIndex The given user marked frame index to edit
-	 * @InFrameNumber The frame number to set
+	 * @param StartFrame The start frame for the new mark or mark range
+	 * @param EndFrame The exclusive end frame for the new mark or mark range - the range covers [StartFrame, EndFrame)
+	 *                 (equal to StartFrame for a single-frame mark, and an EndFrame before StartFrame is swapped with it)
+	 * @param TimeUnit The time unit to use for the start and end frames
+	 * @return The sorted index of the newly added mark or mark range
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DisplayName = "Set Marked Frame"))
-	static UE_API void SetMarkedFrameInSequence(UMovieSceneSequence* Sequence, int32 InMarkIndex, FFrameNumber InFrameNumber, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
-
-	UE_DEPRECATED(5.4, "SetMarkedFrame is deprecated. Please use SetMarkedFrame that takes a time unit and defaults to display rate instead")
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DeprecatedFunction, DeprecationMessage = "SetMarkedFrame is deprecated. Please use SetMarkedFrame that takes a time unit instead"))
-	static void SetMarkedFrame(UMovieSceneSequence* Sequence, int32 InMarkIndex, FFrameNumber InFrameNumber) { SetMarkedFrameInSequence(Sequence, InMarkIndex, InFrameNumber, EMovieSceneTimeUnit::TickResolution); }
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DisplayName = "Add Mark or Mark Range from Frames"))
+	static UE_API int32 AddMarkedFrameRangeToSequence(UMovieSceneSequence* Sequence
+		, FFrameNumber StartFrame
+		, FFrameNumber EndFrame
+		, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
 
 	/*
-	 * Delete the user marked frame by index.
+	 * Sets the start and end frames for the given mark or mark range index (StartFrame == EndFrame is a single-frame mark,
+	 * and EndFrame > StartFrame is a mark range). Does not maintain sort - call SortMarkedFrames afterwards.
 	 *
-	 * @DeleteIndex The index to the user marked frame to delete
+	 * @param MarkIndex The given user mark or mark range index to edit
+	 * @param StartFrame The start frame to set
+	 * @param EndFrame The exclusive end frame to set - the range covers [StartFrame, EndFrame)
+	 *                 (equal to StartFrame for a single-frame mark, and an EndFrame before StartFrame is swapped with it)
+	 * @param TimeUnit The time unit to use for the start and end frames
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DisplayName = "Set Mark or Mark Range"))
+	static UE_API void SetMarkedFrameRange(UMovieSceneSequence* Sequence
+		, int32 MarkIndex
+		, FFrameNumber StartFrame
+		, FFrameNumber EndFrame
+		, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
+
+	UE_DEPRECATED(6.0, "SetMarkedFrameInSequence with a single frame number is deprecated. Please use SetMarkedFrameRange that takes a start frame and an end frame.")
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DeprecatedFunction, DeprecationMessage = "SetMarkedFrameInSequence with a single frame number is deprecated. Please use SetMarkedFrameRange that takes a start frame and an end frame."))
+	static UE_API void SetMarkedFrameInSequence(UMovieSceneSequence* Sequence
+		, int32 InMarkIndex
+		, FFrameNumber InFrameNumber
+		, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
+
+	UE_DEPRECATED(5.4, "SetMarkedFrame is deprecated. Please use SetMarkedFrameRange that takes start and end frames and a time unit.")
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DeprecatedFunction, DeprecationMessage = "SetMarkedFrame is deprecated. Please use SetMarkedFrameRange that takes start and end frames and a time unit."))
+	static void SetMarkedFrame(UMovieSceneSequence* Sequence, int32 InMarkIndex, FFrameNumber InFrameNumber)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		SetMarkedFrameInSequence(Sequence, InMarkIndex, InFrameNumber, EMovieSceneTimeUnit::TickResolution);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	/*
+	 * Delete the user mark or mark range by index
+	 *
+	 * @DeleteIndex The index to the user mark or mark range to delete
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DisplayName = "Delete Mark or Mark Range"))
 	static UE_API void DeleteMarkedFrame(UMovieSceneSequence* Sequence, int32 DeleteIndex);
 
 	/*
-	 * Delete all user marked frames
+	 * Delete all user marks and mark ranges
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DisplayName = "Delete All Marks and Mark Ranges"))
 	static UE_API void DeleteMarkedFrames(UMovieSceneSequence* Sequence);
 
 	/*
-	 * Sort the marked frames in chronological order
+	 * Sort the marks and mark ranges in chronological order
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DisplayName = "Sort Marks and Mark Ranges"))
 	static UE_API void SortMarkedFrames(UMovieSceneSequence* Sequence);
 
 	/*
-	 * Find the user marked frame by label
+	 * Find the user mark or mark range by label
 	 *
-	 * @InLabel The label to the user marked frame to find
+	 * @InLabel The label to the user mark or mark range to find
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DisplayName = "Find Mark or Mark Range By Label"))
 	static UE_API int32 FindMarkedFrameByLabel(UMovieSceneSequence* Sequence, const FString& InLabel);
 
 	/*
-	 * Find the user marked frame by frame number
+	 * Find the user mark or mark range whose start frame matches the given frame number
 	 *
-	 * @InFrameNumber The frame number of the user marked frame to find
+	 * @InFrameNumber The frame number to match against each mark's start frame
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DisplayName = "Find Marked Frame By Frame Number"))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DisplayName = "Find Mark or Mark Range By Frame Number"))
 	static UE_API int32 FindMarkedFrameByFrameNumberInSequence(UMovieSceneSequence* Sequence, FFrameNumber InFrameNumber, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
 
 	UE_DEPRECATED(5.4, "FindMarkedFrameByFrameNumber is deprecated. Please use FindMarkedFrameByFrameNumber that takes a time unit and defaults to display rate instead")
@@ -623,12 +696,20 @@ public:
 	static int32 FindMarkedFrameByFrameNumber(UMovieSceneSequence* Sequence, FFrameNumber InFrameNumber) { return FindMarkedFrameByFrameNumberInSequence(Sequence, InFrameNumber, EMovieSceneTimeUnit::TickResolution); }
 
 	/*
-	 * Find the next/previous user marked frame from the given frame number
+	 * Find the single-frame mark whose frame matches the given frame number. Mark ranges are ignored.
 	 *
-	 * @InFrameNumber The frame number to find the next/previous user marked frame from
+	 * @InFrameNumber The frame number to match against each single-frame mark
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DisplayName = "Find Single-Frame Mark By Frame Number"))
+	static UE_API int32 FindSingleMarkedFrame(UMovieSceneSequence* Sequence, FFrameNumber InFrameNumber, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
+
+	/*
+	 * Find the next/previous user mark or mark range from the given frame number, comparing start frames only
+	 *
+	 * @InFrameNumber The frame number to find the next/previous user mark or mark range from
 	 * @bForward Find forward from the given frame number.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DisplayName = "Find Next Marked Frame"))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DisplayName = "Find Next Mark or Mark Range"))
 	static UE_API int32 FindNextMarkedFrameInSequence(UMovieSceneSequence* Sequence, FFrameNumber InFrameNumber, bool bForward, EMovieSceneTimeUnit TimeUnit = EMovieSceneTimeUnit::DisplayRate);
 
 	UE_DEPRECATED(5.4, "FindNextMarkedFrame is deprecated. Please use FindNextMarkedFrame that takes a time unit instead")
@@ -668,19 +749,19 @@ public:
 	static UE_API bool IsPlaybackRangeLocked(UMovieSceneSequence* Sequence);
 
 	/*
-	 * Set marked frames locked
+	 * Set marks and mark ranges locked
 	 *
-	 * @bInLocked Whether the movie scene marked frames should be locked
+	 * @bInLocked Whether the movie scene marks and mark ranges should be locked
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DisplayName = "Set Marks and Mark Ranges Locked"))
 	static UE_API void SetMarkedFramesLocked(UMovieSceneSequence* Sequence, bool bInLocked);
 
 	/*
-	 * Are marked frames locked
+	 * Are marks and mark ranges locked
 	 *
-	 * @return Whether the movie scene marked frames are locked
+	 * @return Whether the movie scene marks and mark ranges are locked
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod, DisplayName = "Are Marks and Mark Ranges Locked"))
 	static UE_API bool AreMarkedFramesLocked(UMovieSceneSequence* Sequence);
 };
 

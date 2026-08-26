@@ -134,7 +134,7 @@ FReply SNavigationToolMarkerVisibility::HandleClick()
 	}
 
 	// Open an undo transaction
-	UndoTransaction = MakeUnique<FScopedTransaction>(LOCTEXT("SetNavigationToolMarkerVisibility", "Set Marker Visibility"));
+	UndoTransaction = MakeUnique<FScopedTransaction>(LOCTEXT("SetNavigationToolMarkerVisibility", "Set Mark or Mark Range Visibility"));
 
 	const bool bNewVisible = (GetMarkerVisibility() != EItemMarkerVisibility::Visible);
 

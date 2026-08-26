@@ -5,13 +5,10 @@
 #include "NavigationToolDefines.h"
 #include "Widgets/SCompoundWidget.h"
 
-class SMenuAnchor;
-
 namespace UE::SequenceNavigator
 {
 
 class IColorExtension;
-class INavigationTool;
 class INavigationToolView;
 class SNavigationToolTreeRow;
 
@@ -29,12 +26,9 @@ public:
 		, const TSharedRef<SNavigationToolTreeRow>& InRowWidget);
 
 	FLinearColor GetColorBlockColor() const;
-	void RemoveItemColor() const;
 
 	FSlateColor GetBorderColor() const;
 	FLinearColor GetStateColorAndOpacity() const;
-
-	FReply OnColorEntrySelected(const FColor& InColor) const;
 
 	virtual FReply OnDragDetected(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override;
 	virtual void OnDragEnter(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent) override;
@@ -44,15 +38,21 @@ protected:
 
 	void OpenColorPickerDialog();
 
+	void OnColorPickerCommitted(const FLinearColor InNewColor);
+	void OnColorPickerCancelled(const FLinearColor InNewColor, const FLinearColor InPreviousColor);
+
+	/** @return The item when it is still alive and editable, otherwise an unset pointer */
+	FNavigationToolViewModelPtr GetEditableItem() const;
+
+	/** Writes a color to the item's color extension, re-checking editability because color drag-and-drop
+	 * and the modeless picker both reach this outside the swatch's enabled state */
+	bool TrySetItemColor(const FColor& InColor) const;
+
 	FNavigationToolViewModelWeakPtr WeakItem;
 
 	TWeakPtr<INavigationToolView> WeakView;
 
 	TWeakPtr<SNavigationToolTreeRow> WeakRowWidget;
-
-	TWeakPtr<INavigationTool> WeakTool;
-
-	TSharedPtr<SMenuAnchor> ColorOptions;
 
 	mutable FColor ItemColor = FColor();
 

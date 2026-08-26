@@ -4,6 +4,9 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Misc/InputState.h"
+#include "MovieScene.h"
+#include "MovieSceneSequence.h"
+#include "MVVM/Selection/Selection.h"
 #include "Sequencer.h"
 #include "SequencerCommands.h"
 #include "SimpleView/SimpleViewCommands.h"
@@ -82,7 +85,7 @@ void FSimpleViewRetimeTool::UnbindCommands(const TSharedRef<FUICommandList>& InC
 	InCommandBindings->UnmapAction(SimpleViewEditorCommands.Tool_DeleteAnchor);
 }
 
-void FSimpleViewRetimeTool::NotifyToolActivated(const FMouseInputData&, const FFrameTime& InInputTickTime)
+void FSimpleViewRetimeTool::NotifyToolActivated(const FMouseInputData& InMouseInput, const FFrameTime& InInputTickTime)
 {
 	EnsureRetimeData();
 
@@ -95,10 +98,52 @@ void FSimpleViewRetimeTool::NotifyToolActivated(const FMouseInputData&, const FF
 	}
 
 	RetimeData->ResetAnchors();
-	RetimeData->AddAnchor(InInputTickTime);
-	RetimeData->AddAnchor(InInputTickTime);
 
-	bPendingInitialRangeDrag = true;
+	bool bFromSelectedMarkedFrameRange = false;
+
+	if (const TSharedPtr<FSequencer> Sequencer = GetTimelineChecked()->GetSequencer())
+	{
+		const UMovieSceneSequence* const FocusedSequence = Sequencer->GetFocusedMovieSceneSequence();
+		const UMovieScene* const MovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
+		if (MovieScene)
+		{
+			const TArray<FMovieSceneMarkedFrame>& MarkedFrames = MovieScene->GetMarkedFrames();
+
+			// The selected set is unordered, so seed from the earliest selected mark range (lowest index
+			// in the time-sorted array) rather than whichever range set iteration happens to visit first
+			int32 SeedMarkedFrameIndex = INDEX_NONE;
+
+			for (const int32 MarkedFrameIndex : Sequencer->GetSelection().MarkedFrames.GetSelected())
+			{
+				if (MarkedFrames.IsValidIndex(MarkedFrameIndex)
+					&& MarkedFrames[MarkedFrameIndex].IsRange()
+					&& (SeedMarkedFrameIndex == INDEX_NONE || MarkedFrameIndex < SeedMarkedFrameIndex))
+				{
+					SeedMarkedFrameIndex = MarkedFrameIndex;
+				}
+			}
+
+			if (SeedMarkedFrameIndex != INDEX_NONE)
+			{
+				const FMovieSceneMarkedFrame& SeedMarkedFrame = MarkedFrames[SeedMarkedFrameIndex];
+				RetimeData->AddAnchor(FSimpleViewTimelineAnchor(FFrameTime(SeedMarkedFrame.GetStartFrame())));
+				RetimeData->AddAnchor(FSimpleViewTimelineAnchor(FFrameTime(SeedMarkedFrame.GetEndFrame())));
+
+				UpdateSelectionFromToolRange();
+
+				bFromSelectedMarkedFrameRange = true;
+			}
+		}
+	}
+
+	if (!bFromSelectedMarkedFrameRange)
+	{
+		RetimeData->AddAnchor(InInputTickTime);
+		RetimeData->AddAnchor(InInputTickTime);
+	}
+
+	bPendingInitialRangeDrag = !bFromSelectedMarkedFrameRange;
+	bConsumeSeededActivationDoubleClick = bFromSelectedMarkedFrameRange;
 
 	StopDragIfPossible();
 }
@@ -342,6 +387,13 @@ FReply FSimpleViewRetimeTool::OnMouseButtonDoubleClick(SWidget& OwnerWidget
 			SyncLatticeState();
 			SetHoveringBasedOnDragging(MouseInput);
 
+			return FReply::Handled();
+		}
+
+		if (bConsumeSeededActivationDoubleClick)
+		{
+			bConsumeSeededActivationDoubleClick = false;
+			SetHoveringBasedOnDragging(MouseInput);
 			return FReply::Handled();
 		}
 
@@ -699,7 +751,14 @@ void FSimpleViewRetimeTool::OnDrag(const FMouseInputData& InMouseInput)
 		break;
 
 	case FSimpleViewRetimeDragOperation::EDragMode::LatticeMoveAnchors:
-		OnDrag_LatticeMoveAnchors(InMouseInput, bSnapEnabled);
+		if (AnchorCount == 2 && InMouseInput.PointerEvent.GetModifierKeys().IsShiftDown())
+		{
+			OnDrag_MoveAnchors(InMouseInput, /*bInAllAnchors=*/true);
+		}
+		else
+		{
+			OnDrag_LatticeMoveAnchors(InMouseInput, bSnapEnabled);
+		}
 		break;
 
 	case FSimpleViewRetimeDragOperation::EDragMode::LatticeScaleLeft:

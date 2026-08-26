@@ -45,6 +45,7 @@ public:
 	// Normal Filters
 	TSharedPtr<FUICommandInfo> ToggleFilter_Unbound;
 	TSharedPtr<FUICommandInfo> ToggleFilter_Marks;
+	TSharedPtr<FUICommandInfo> ToggleFilter_MarkRanges;
 	TSharedPtr<FUICommandInfo> ToggleFilter_Playhead;
 	TSharedPtr<FUICommandInfo> ToggleFilter_Dirty;
 };

@@ -41,8 +41,11 @@
 #include "Curves/RichCurve.h"
 #include "Sections/MovieScene3DTransformSection.h"
 #include "SequencerTimeChangeUndoRedoProxy.h"
+#include "SequencerWidgetsDelegates.h"
 #include "Capabilities/CameraCutViewTargetCacheCapability.h"
 #include "Filters/ISequencerTrackFilters.h"
+
+#define UE_API SEQUENCER_API
 
 class AActor;
 class ACameraActor;
@@ -139,8 +142,8 @@ class FSequencer final
 	friend class UE::Sequencer::ToolableTimeline::FToolableTimeline;
 
 public:
-	SEQUENCER_API static const FName SelectionDrawerId;
-	SEQUENCER_API static const FName SelectionDetailsTabId;
+	UE_API static const FName SelectionDrawerId;
+	UE_API static const FName SelectionDetailsTabId;
 
 	/** Constructor */
 	FSequencer();
@@ -202,7 +205,10 @@ public:
 	void ClearSelectionRange();
 
 	/** Select all that fall into the current selection range. */
-	void SelectInSelectionRange(bool bSelectKeys, bool bSelectSections, bool bSelectMarkers);
+	void SelectInSelectionRange(const bool bInSelectKeys, const bool bInSelectSections, const bool bInSelectMarkers);
+	/** Select all that fall into the given range, without touching the MovieScene's persisted selection range */
+	void SelectInSelectionRange(const TRange<FFrameNumber>& InRange
+		, const bool bInSelectKeys, const bool bInSelectSections, const bool bInSelectMarkers);
 	void SelectMarkersInRange(const TRange<FFrameNumber>& InRange);
 
 	/** Select all keys, sections and markers forward from the current time */
@@ -381,29 +387,65 @@ public:
 	/** Disables all global marked frames from all sub-sequences */
 	void ClearGlobalMarkedFrames();
 
+	/** The default duration (in tick-resolution frames, >= 1) for a newly created marked frame range, from the sequencer settings */
+	FFrameNumber GetDefaultMarkedFrameRangeDuration() const;
+
 protected:
 
-	/** Set/Clear a Mark at the current time */
+	/** Mark and mark range commands. Toggles at the play position, creation from the selection bounds,
+	 * and applying the selected mark range to the view and selection ranges. */
 	void ToggleMarkAtPlayPosition();
+	void ToggleMarkRangeAtPlayPosition();
+	bool CanAddMarkedFrameFromSelection() const;
+	void AddMarkedFrameFromSelection();
+	TOptional<TRange<FFrameNumber>> GetSelectionBoundsForMarkRange() const;
+	bool GetSelectedMarkRange(FMovieSceneMarkedFrame& OutMarkRange) const;
+	bool CanExecuteSelectedMarkRangeCommand(const bool bInRequiresWritable) const;
+	void SetViewRangeFromSelectedMarkRange();
+	void SetSelectionRangeFromSelectedMarkRange();
+	void SelectAllKeysInSelectedMarkRange();
 	void StepToNextMark();
 	void StepToPreviousMark();
 	bool AreMarkedFramesLocked() const;
 	void ToggleMarkedFramesLocked();
 
 	/**
-	 * @param InMarkIndex The marked frame index to set
-	 * @param InFrameNumber The FrameNumber in Ticks
+	 * @param InFrameNumber The frame number in ticks
 	 */
-	void SetMarkedFrame(int32 InMarkIndex, FFrameNumber InFrameNumber);
+	void AddMarkedFrame(const FFrameNumber InFrameNumber);
 
 	/**
-	 * @param	FrameNumber The FrameNumber in Ticks
+	 * @param InStartFrame The start frame number in ticks
+	 * @param InEndFrame The end frame number in ticks
 	 */
-	void AddMarkedFrame(FFrameNumber FrameNumber);
+	void AddMarkedFrameRange(const FFrameNumber InStartFrame, const FFrameNumber InEndFrame);
 
-	void DeleteAllMarkedFrames();
+	void AddMarkedFrameInternal(const FMovieSceneMarkedFrame& InMarkedFrame, const FText& InTransactionText);
+
+	void DeleteMarkedFramesByType(const EMarkedFrameType InMarkedFrameType);
 
 public:
+
+	/**
+	 * Write a marked frame's range without re-sorting, leaving the marked frame array unsorted so
+	 * batched writes keep their indices stable. Callers must follow up with
+	 * SortMarkedFramesAndRemapSelection once their writes are done.
+	 *
+	 * @param InMarkIndex The marked frame index to set
+	 * @param InStartFrame The start frame number in ticks
+	 * @param InEndFrame The end frame number in ticks
+	 */
+	void SetMarkedFrame(const int32 InMarkIndex, const FFrameNumber InStartFrame, const FFrameNumber InEndFrame);
+
+	/**
+	 * Re-sorts the focused movie scene's marked frames and remaps the marked frame selection to the
+	 * new indices. Returns true when the sort changed the order, so callers can limit structural
+	 * rebuild notifications to actual reorders.
+	 */
+	bool SortMarkedFramesAndRemapSelection();
+
+	/** Notify subscribers after a marked frame sort, with a structural rebuild only when the order changed */
+	void NotifyMarkedFramesSorted(const bool bInOrderChanged);
 
 	/**
 	 * Converts the specified possessable GUID to a spawnable
@@ -1104,7 +1146,10 @@ protected:
 	
 	/** Called when a user executes the delete command to delete sections or keys */
 	void DeleteSelectedItems();
-	
+
+	/** Delete the selected marked frames. DeleteSelectedItems dispatches here only when marks are the only selected items. */
+	void DeleteSelectedMarkedFrames();
+
 	/** Transport controls */
 	void TogglePlay();
 	void JumpToStart();
@@ -1272,9 +1317,6 @@ private:
 	void DestroySequencerWidget();
 
 public:
-
-	/** Helper function which returns how many frames (in tick resolution) one display rate frame represents. */
-	double GetDisplayRateDeltaFrameCount() const;
 
 	/** Retrieve the desired scrubber style for this instance. */
 	ESequencerScrubberStyle GetScrubStyle() const
@@ -1780,3 +1822,5 @@ private:
 	};
 	ETimeControllerState TimeControllerState;
 };
+
+#undef UE_API

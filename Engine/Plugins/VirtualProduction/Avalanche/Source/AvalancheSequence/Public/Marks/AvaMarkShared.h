@@ -17,7 +17,7 @@ enum class EAvaMarkRole : uint8
 	// Pause Point: Waits a set amount of time before resuming playback
 	Pause,
 
-	// Jump Point: Jumps to the nearest Marked Frame with the given Label, or continues playback if it doesn't exist
+	// Jump Point: Jumps to the nearest Mark with the given Label, or continues playback if it doesn't exist
 	Jump,
 
 	// Reverse Point: Reverses the Playback Direction

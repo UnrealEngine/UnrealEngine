@@ -23,6 +23,7 @@ UCurveEditorSettings::UCurveEditorSettings()
 	bScrubTimeStartFromCursor = true;
 	bCubicAddKeyPrefersUserTangent = false;
 	bMiddleMouseButtonAddsKey = true;
+	MarkedFrameDisplayMode = EMarkedFrameDisplayMode::CurveEditorDefault;
 
 	SelectionColor = FLinearColor::White;
 	ParentSpaceCustomColor = FLinearColor(.93f, .31f, .19f); //pastel orange
@@ -118,6 +119,20 @@ void UCurveEditorSettings::SetShowBars(bool InValue)
 	if (bShowBars != InValue)
 	{
 		bShowBars = InValue;
+		SaveConfig();
+	}
+}
+
+EMarkedFrameDisplayMode UCurveEditorSettings::GetMarkedFrameDisplayMode() const
+{
+	return MarkedFrameDisplayMode;
+}
+
+void UCurveEditorSettings::SetMarkedFrameDisplayMode(const EMarkedFrameDisplayMode InDisplayMode)
+{
+	if (MarkedFrameDisplayMode != InDisplayMode)
+	{
+		MarkedFrameDisplayMode = InDisplayMode;
 		SaveConfig();
 	}
 }

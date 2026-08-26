@@ -1,15 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SequencerMarkedFrameHelper.h"
-
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
-#include "Evaluation/MovieSceneSectionParameters.h"
 #include "Evaluation/MovieSceneSequenceHierarchy.h"
 #include "Evaluation/MovieSceneSequenceTransform.h"
 #include "Evaluation/MovieSceneTimeArray.h"
-#include "Evaluation/MovieSceneTimeTransform.h"
 #include "HAL/PlatformCrt.h"
 #include "ISequencer.h"
 #include "Math/Range.h"
@@ -22,28 +19,48 @@
 #include "MovieSceneFrameMigration.h"
 #include "MovieSceneSequence.h"
 #include "MovieSceneSequenceID.h"
-#include "MovieSceneTimeHelpers.h"
-#include "Sections/MovieSceneSubSection.h"
+#include "MVVM/Selection/Selection.h"
+#include "MVVM/ViewModels/SequencerEditorViewModel.h"
+#include "ScopedTransaction.h"
+#include "Sequencer.h"
+#include "SequencerUtilities.h"
 #include "Templates/Tuple.h"
 #include "Templates/UnrealTemplate.h"
 
-namespace UE
-{
-namespace MovieScene
+#define LOCTEXT_NAMESPACE "SequencerMarkedFrameHelper"
+
+namespace UE::SequencerPrivate
 {
 
-static void FindGlobalMarkedFrames(
-		const ISequencer& Sequencer, const FMovieSceneSequenceHierarchy* SequenceHierarchy,
-		FMovieSceneSequenceIDRef FocusedSequenceID, FMovieSceneSequenceIDRef SequenceID, 
-		TRange<FFrameNumber> GatherRange,
-		const FMovieSceneInverseSequenceTransform& SequenceToRootTransform,
-		const FMovieSceneTransformBreadcrumbs& StartBreadcrumbs,
-		const FMovieSceneTransformBreadcrumbs& EndBreadcrumbs,
-		TMovieSceneTimeArray<FMovieSceneMarkedFrame>& OutTimestampedGlobalMarkedFrames)
+/** Requantizes a transformed mark range to whole frames. Orders the two times, floors the start, ceils
+ * the end, and keeps the range at least one frame wide so a transform cannot collapse it. */
+static void SetRangeFromTransformedTimes(FMovieSceneMarkedFrame& InOutMarkedFrame
+	, const FFrameTime& InTimeA, const FFrameTime& InTimeB)
+{
+	const FFrameTime LowerTime = FMath::Min(InTimeA, InTimeB);
+	const FFrameTime UpperTime = FMath::Max(InTimeA, InTimeB);
+
+	const FFrameNumber StartFrame = LowerTime.FloorToFrame();
+	const FFrameNumber EndFrame = FMath::Max(UpperTime.CeilToFrame(), StartFrame + 1);
+
+	InOutMarkedFrame.SetRange(StartFrame, EndFrame);
+}
+
+/** Recursively gathers marked frames from a sequence and its sub-sequences into root-time entries */
+static void FindGlobalMarkedFrames(const ISequencer& InSequencer
+	, const FMovieSceneSequenceHierarchy* const InSequenceHierarchy
+	, FMovieSceneSequenceIDRef InFocusedSequenceID
+	, FMovieSceneSequenceIDRef InSequenceID
+	, const TRange<FFrameNumber>& InGatherRange
+	, const FMovieSceneInverseSequenceTransform& InSequenceToRootTransform
+	, const FMovieSceneTransformBreadcrumbs& InStartBreadcrumbs
+	, const FMovieSceneTransformBreadcrumbs& InEndBreadcrumbs
+	, const EMarkedFrameType InFilter
+	, TMovieSceneTimeArray<FMovieSceneMarkedFrame>& OutTimestampedGlobalMarkedFrames)
 {
 	// Find the current sequence in the hierarchy.
-	const FMovieSceneSubSequenceData* const SequenceSubData = SequenceHierarchy->FindSubData(SequenceID);
-	const UMovieSceneSequence* const Sequence = SequenceSubData ? SequenceSubData->GetSequence() : Sequencer.GetRootMovieSceneSequence();
+	const FMovieSceneSubSequenceData* const SequenceSubData = InSequenceHierarchy ? InSequenceHierarchy->FindSubData(InSequenceID) : nullptr;
+	const UMovieSceneSequence* const Sequence = SequenceSubData ? SequenceSubData->GetSequence() : InSequencer.GetRootMovieSceneSequence();
 	const UMovieScene* const MovieScene = Sequence ? Sequence->GetMovieScene() : nullptr;
 	if (UNLIKELY(!ensure(MovieScene)))
 	{
@@ -51,32 +68,63 @@ static void FindGlobalMarkedFrames(
 	}
 
 	// Get the marked frames of the current sequence if it's not the focused sequence.
-	if (SequenceID != FocusedSequenceID && MovieScene->GetGloballyShowMarkedFrames())
+	if (InSequenceID != InFocusedSequenceID && MovieScene->GetGloballyShowMarkedFrames())
 	{
 		const TArray<FMovieSceneMarkedFrame>& MarkedFrames = MovieScene->GetMarkedFrames();
 		for (const FMovieSceneMarkedFrame& MarkedFrame : MarkedFrames)
 		{
-			if (GatherRange.Contains(MarkedFrame.FrameNumber))
+			if (UE::Sequencer::FSequencerMarkedFrameHelper::DoesMarkedFrameMatchType(MarkedFrame, InFilter) && MarkedFrame.OverlapsRange(InGatherRange))
 			{
 				// Iterate all mappings in the root
-				auto VisitMarkedFrame = [&OutTimestampedGlobalMarkedFrames, &MarkedFrame](FFrameTime RootTime)
+				if (MarkedFrame.IsRange())
 				{
-					OutTimestampedGlobalMarkedFrames.Add(RootTime, MarkedFrame);
-					return true;
-				};
+					auto VisitMarkedFrameRange = [&OutTimestampedGlobalMarkedFrames, &MarkedFrame](const TRange<FFrameTime>& InRootRange)
+					{
+						if (!InRootRange.GetLowerBound().IsOpen() && !InRootRange.GetUpperBound().IsOpen())
+						{
+							const FFrameTime RootStartTime = InRootRange.GetLowerBoundValue();
+							const FFrameTime RootEndTime = InRootRange.GetUpperBoundValue();
 
-				SequenceToRootTransform.TransformTimeWithinRange(MarkedFrame.FrameNumber, VisitMarkedFrame, StartBreadcrumbs, EndBreadcrumbs);
+							const FFrameTime RootLowerTime = FMath::Min(RootStartTime, RootEndTime);
+
+							FMovieSceneMarkedFrame RootMarkedFrame = MarkedFrame;
+							SetRangeFromTransformedTimes(RootMarkedFrame, RootStartTime, RootEndTime);
+
+							OutTimestampedGlobalMarkedFrames.Add(RootLowerTime, RootMarkedFrame);
+						}
+						return true;
+					};
+
+					InSequenceToRootTransform.TransformFiniteRangeWithinRange(
+						TRange<FFrameTime>(FFrameTime(MarkedFrame.GetStartFrame()), FFrameTime(MarkedFrame.GetEndFrame())),
+						VisitMarkedFrameRange,
+						InStartBreadcrumbs,
+						InEndBreadcrumbs
+					);
+				}
+				else
+				{
+					auto VisitMarkedFrame = [&OutTimestampedGlobalMarkedFrames, &MarkedFrame](const FFrameTime InRootTime)
+					{
+						FMovieSceneMarkedFrame RootMarkedFrame = MarkedFrame;
+						RootMarkedFrame.SetRangeStartAndEnd(InRootTime.FrameNumber);
+						OutTimestampedGlobalMarkedFrames.Add(InRootTime, RootMarkedFrame);
+						return true;
+					};
+
+					InSequenceToRootTransform.TransformTimeWithinRange(MarkedFrame.GetStartFrame(), VisitMarkedFrame, InStartBreadcrumbs, InEndBreadcrumbs);
+				}
 			}
 		}
 	}
 
 	// Dive into the current sequence's sub-sequences.
-	const FMovieSceneSequenceHierarchyNode* const SequenceNode = SequenceHierarchy->FindNode(SequenceID);
+	const FMovieSceneSequenceHierarchyNode* const SequenceNode = InSequenceHierarchy ? InSequenceHierarchy->FindNode(InSequenceID) : nullptr;
 	if (ensure(SequenceNode))
 	{
 		for (const FMovieSceneSequenceID ChildID : SequenceNode->Children)
 		{
-			const FMovieSceneSubSequenceData* const ChildSubData = SequenceHierarchy->FindSubData(ChildID);
+			const FMovieSceneSubSequenceData* const ChildSubData = InSequenceHierarchy->FindSubData(ChildID);
 			if (UNLIKELY(!ensure(ChildSubData)))
 			{
 				continue;
@@ -91,28 +139,509 @@ static void FindGlobalMarkedFrames(
 
 			// Gather marked frames in this "window".
 			FindGlobalMarkedFrames(
-				Sequencer,
-				SequenceHierarchy,
-				FocusedSequenceID,
+				InSequencer,
+				InSequenceHierarchy,
+				InFocusedSequenceID,
 				ChildID,
 				ChildSubData->PlayRange.Value,
 				ChildSubData->RootToSequenceTransform.Inverse(),
 				ChildSubData->StartTimeBreadcrumbs,
 				ChildSubData->EndTimeBreadcrumbs,
+				InFilter,
 				OutTimestampedGlobalMarkedFrames
 			);
-
 		}
 	}
 }
 
-} // namespace MovieScene
-} // namespace UE
+} // namespace UE::SequencerPrivate
 
-void FSequencerMarkedFrameHelper::FindGlobalMarkedFrames(ISequencer& Sequencer, TArray<FMovieSceneMarkedFrame>& OutGlobalMarkedFrames)
+namespace UE::Sequencer
 {
-	// Get the focused sequence info. We want to gather all the marked frames that are in the subset of the sequence hierarchy
-	// that hangs below this focused sequence.
+
+void FMarkedFrameDragState::Capture(const FFrameNumber InFrame, const int32 InMarkedFrameIndex)
+{
+	Frame = InFrame;
+	MarkedFrameIndex = InMarkedFrameIndex;
+}
+
+bool FMarkedFrameDragState::IsUnchanged(const FFrameNumber InFrame, const int32 InMarkedFrameIndex) const
+{
+	return InFrame == Frame && InMarkedFrameIndex == MarkedFrameIndex;
+}
+
+bool FSequencerMarkedFrameHelper::CanEditMarkedFrames(const UMovieScene* const InMovieScene, const bool bInShowError)
+{
+	if (!InMovieScene)
+	{
+		return false;
+	}
+
+	if (InMovieScene->IsReadOnly())
+	{
+		if (bInShowError)
+		{
+			FSequencerUtilities::ShowReadOnlyError();
+		}
+		return false;
+	}
+
+	if (InMovieScene->AreMarkedFramesLocked())
+	{
+		if (bInShowError)
+		{
+			FSequencerUtilities::ShowMarkedFramesLockedError();
+		}
+		return false;
+	}
+
+	return true;
+}
+
+bool FSequencerMarkedFrameHelper::CanEditMarkedFrames(const ISequencer& InSequencer, const bool bInShowError)
+{
+	if (InSequencer.IsReadOnly())
+	{
+		return false;
+	}
+
+	const UMovieSceneSequence* const FocusedSequence = InSequencer.GetFocusedMovieSceneSequence();
+	const UMovieScene* const FocusedMovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
+	return CanEditMarkedFrames(FocusedMovieScene, bInShowError);
+}
+
+#if WITH_EDITORONLY_DATA
+
+FLinearColor FSequencerMarkedFrameHelper::FindUnusedMarkedFrameColor(const UMovieScene& InMovieScene, const TConstArrayView<FLinearColor> InPresetColors)
+{
+	TArray<FLinearColor> UsedColors;
+	for (const FMovieSceneMarkedFrame& MarkedFrame : InMovieScene.GetMarkedFrames())
+	{
+		if (MarkedFrame.bUseCustomColor)
+		{
+			UsedColors.Add(MarkedFrame.CustomColor);
+		}
+	}
+
+	for (const FLinearColor& PresetColor : InPresetColors)
+	{
+		if (!UsedColors.Contains(PresetColor))
+		{
+			return PresetColor;
+		}
+	}
+
+	// Every preset is taken, so generate distinct hues via the golden-ratio sequence until one is
+	// unused. A collision requires an exact float match, so this finds a free color within a few
+	// attempts. The loop is bounded for safety.
+	constexpr float GoldenRatioConjugate = 0.6180339887f;
+
+	const float Alpha = InPresetColors.IsEmpty() ? 0.4f : InPresetColors[0].A;
+
+	float Hue = FMath::Frac(UsedColors.Num() * GoldenRatioConjugate);
+	FLinearColor Candidate;
+
+	for (int32 Attempt = 0; Attempt < 256; ++Attempt)
+	{
+		Candidate = FLinearColor(Hue * 360.f, 0.65f, 0.95f).HSVToLinearRGB().CopyWithNewOpacity(Alpha);
+		if (!UsedColors.Contains(Candidate))
+		{
+			return Candidate;
+		}
+		Hue = FMath::Frac(Hue + GoldenRatioConjugate);
+	}
+
+	return Candidate;
+}
+
+#endif
+
+FSequencerNearestMarkedFrame FSequencerMarkedFrameHelper::FindNearestMarkedFrame(const UMovieScene& InMovieScene
+	, const TConstArrayView<FMovieSceneMarkedFrame>& InGlobalMarkedFrames, const FFrameNumber InCurrentTime, const bool bInForwards)
+{
+	FSequencerNearestMarkedFrame Result;
+
+	auto ConsiderEdge = [&Result, InCurrentTime, bInForwards](const FFrameNumber InEdgeTime, const int32 InMarkedFrameIndex)
+	{
+		if ((bInForwards && InEdgeTime <= InCurrentTime) || (!bInForwards && InEdgeTime >= InCurrentTime))
+		{
+			return;
+		}
+
+		if (!Result.Time.IsSet()
+			|| FMath::Abs(InEdgeTime - InCurrentTime) < FMath::Abs(Result.Time.GetValue() - InCurrentTime))
+		{
+			Result.Time = InEdgeTime;
+			Result.MarkedFrameIndex = InMarkedFrameIndex;
+		}
+	};
+
+	// Both edges of a mark range are stops, matching snapping and nearest-key behavior
+	auto ConsiderMarkedFrame = [&ConsiderEdge](const FMovieSceneMarkedFrame& InMarkedFrame, const int32 InMarkedFrameIndex)
+	{
+		ConsiderEdge(InMarkedFrame.GetStartFrame(), InMarkedFrameIndex);
+		if (InMarkedFrame.IsRange())
+		{
+			ConsiderEdge(InMarkedFrame.GetEndFrame(), InMarkedFrameIndex);
+		}
+	};
+
+	const TArray<FMovieSceneMarkedFrame>& MarkedFrames = InMovieScene.GetMarkedFrames();
+	for (int32 MarkedFrameIndex = 0; MarkedFrameIndex < MarkedFrames.Num(); ++MarkedFrameIndex)
+	{
+		ConsiderMarkedFrame(MarkedFrames[MarkedFrameIndex], MarkedFrameIndex);
+	}
+
+	for (const FMovieSceneMarkedFrame& GlobalMarkedFrame : InGlobalMarkedFrames)
+	{
+		// Global marked frames are not addressable by a focused-sequence index
+		ConsiderMarkedFrame(GlobalMarkedFrame, INDEX_NONE);
+	}
+
+	return Result;
+}
+
+void FSequencerMarkedFrameHelper::StepToMarkedFrame(FSequencer& InSequencer, const bool bInForwards)
+{
+	const UMovieSceneSequence* const FocusedMovieSequence = InSequencer.GetFocusedMovieSceneSequence();
+	UMovieScene* const FocusedMovieScene = FocusedMovieSequence ? FocusedMovieSequence->GetMovieScene() : nullptr;
+	if (!FocusedMovieScene)
+	{
+		return;
+	}
+
+	const FFrameTime CurrentFrameTime = InSequencer.GetLocalTime().Time;
+	const FFrameNumber CurrentTime = bInForwards ? CurrentFrameTime.RoundToFrame() : CurrentFrameTime.FloorToFrame();
+	const TArray<FMovieSceneMarkedFrame> GlobalMarkedFrames = InSequencer.GetGlobalMarkedFrames();
+	const FSequencerNearestMarkedFrame NearestMarkedFrame = FindNearestMarkedFrame(*FocusedMovieScene, GlobalMarkedFrames, CurrentTime, bInForwards);
+	if (!NearestMarkedFrame.Time.IsSet())
+	{
+		return;
+	}
+
+	InSequencer.SetLocalTimeDirectly(NearestMarkedFrame.Time.GetValue());
+
+	// A global mark has no focused-sequence index to select. Still clear the previous mark selection
+	// so a mark the playhead just stepped away from does not stay selected.
+	FSequencerSelection& Selection = InSequencer.GetSelection();
+	Selection.MarkedFrames.Empty();
+	if (NearestMarkedFrame.MarkedFrameIndex != INDEX_NONE)
+	{
+		Selection.MarkedFrames.Select(NearestMarkedFrame.MarkedFrameIndex);
+	}
+}
+
+int32 FSequencerMarkedFrameHelper::SortMarkedFramesAndRemapSelection(ISequencer& InSequencer, UMovieScene& InMovieScene, const int32 InMarkedFrameIndex)
+{
+	FMarkedFrameSelection* TimelineMarkSelection = nullptr;
+	TArray<int32> Indices;
+
+	// The mark selection indexes the focused scene's marks. Only remap it when that is the edited scene.
+	const TSharedPtr<FSequencerSelection> SequencerSelection = GetSequencerSelection(InSequencer, InMovieScene);
+	if (SequencerSelection.IsValid())
+	{
+		TimelineMarkSelection = &SequencerSelection->MarkedFrames;
+		Indices = TimelineMarkSelection->GetSelected().Array();
+	}
+
+	const TArray<int32> PreSortIndices = Indices;
+	const int32 EditedIndexPosition = InMarkedFrameIndex != INDEX_NONE ? Indices.Add(InMarkedFrameIndex) : INDEX_NONE;
+
+	InMovieScene.SortMarkedFramesAndRemapIndices(Indices);
+
+	if (TimelineMarkSelection)
+	{
+		bool bSelectionChanged = false;
+		for (int32 Index = 0; Index < PreSortIndices.Num(); ++Index)
+		{
+			if (Indices[Index] != PreSortIndices[Index])
+			{
+				bSelectionChanged = true;
+				break;
+			}
+		}
+
+		if (bSelectionChanged)
+		{
+			TimelineMarkSelection->Empty();
+			for (int32 Index = 0; Index < PreSortIndices.Num(); ++Index)
+			{
+				if (Indices[Index] != INDEX_NONE)
+				{
+					TimelineMarkSelection->Select(Indices[Index]);
+				}
+			}
+		}
+	}
+
+	return EditedIndexPosition != INDEX_NONE ? Indices[EditedIndexPosition] : INDEX_NONE;
+}
+
+TSharedPtr<FSequencerSelection> FSequencerMarkedFrameHelper::GetSequencerSelection(ISequencer& InSequencer, const UMovieScene& InMovieScene)
+{
+	// The mark selection indexes the focused scene's marks, so it only applies to that scene
+	const UMovieSceneSequence* const FocusedSequence = InSequencer.GetFocusedMovieSceneSequence();
+	if (!FocusedSequence || FocusedSequence->GetMovieScene() != &InMovieScene)
+	{
+		return nullptr;
+	}
+
+	const TSharedPtr<FSequencerEditorViewModel> ViewModel = InSequencer.GetViewModel();
+	return ViewModel.IsValid() ? ViewModel->GetSelection() : nullptr;
+}
+
+int32 FSequencerMarkedFrameHelper::AddMarkedFrame(ISequencer& InSequencer
+	, UMovieScene& InMovieScene, const FMovieSceneMarkedFrame& InMarkedFrame, const FText& InTransactionText)
+{
+	const FScopedTransaction Transaction(InTransactionText);
+	InMovieScene.Modify();
+
+	const int32 NewMarkedFrameIndex = InMovieScene.AddMarkedFrame(InMarkedFrame);
+
+	if (const TSharedPtr<FSequencerSelection> SequencerSelection = GetSequencerSelection(InSequencer, InMovieScene))
+	{
+		FMarkedFrameSelection& MarkedFrameSelection = SequencerSelection->MarkedFrames;
+		MarkedFrameSelection.Empty();
+		if (NewMarkedFrameIndex != INDEX_NONE)
+		{
+			MarkedFrameSelection.Select(NewMarkedFrameIndex);
+		}
+	}
+
+	InSequencer.NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+	return NewMarkedFrameIndex;
+}
+
+void FSequencerMarkedFrameHelper::EmptyMarkedFrameSelection(ISequencer& InSequencer, const UMovieScene& InMovieScene)
+{
+	if (const TSharedPtr<FSequencerSelection> SequencerSelection = GetSequencerSelection(InSequencer, InMovieScene))
+	{
+		SequencerSelection->MarkedFrames.Empty();
+	}
+}
+
+void FSequencerMarkedFrameHelper::DeleteMarkedFramesByIndices(ISequencer& InSequencer
+	, UMovieScene& InMovieScene, TArray<int32> InIndices, const FText& InTransactionText)
+{
+	if (InIndices.IsEmpty())
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(InTransactionText);
+	InMovieScene.Modify();
+
+	// Remap through a sort first. DeleteMarkedFrame re-sorts, invalidating indices captured against an unsorted array.
+	InMovieScene.SortMarkedFramesAndRemapIndices(InIndices);
+
+	// Delete the highest index first so that removing one does not shift the indices still to be removed
+	InIndices.Sort([](const int32 InA, const int32 InB)
+		{
+			return InA > InB;
+		});
+
+	// The selection can hold stale indices (it is not pruned when the array shrinks, e.g. on undo).
+	// DeleteMarkedFrame would silently skip them, but skipping knowingly here keeps that explicit.
+	const TArray<FMovieSceneMarkedFrame>& MarkedFrames = InMovieScene.GetMarkedFrames();
+	for (const int32 Index : InIndices)
+	{
+		if (MarkedFrames.IsValidIndex(Index))
+		{
+			InMovieScene.DeleteMarkedFrame(Index);
+		}
+	}
+
+	EmptyMarkedFrameSelection(InSequencer, InMovieScene);
+	InSequencer.NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+}
+
+bool FSequencerMarkedFrameHelper::DoesMarkedFrameMatchType(const FMovieSceneMarkedFrame& InMarkedFrame, const EMarkedFrameType InMarkedFrameType)
+{
+	return InMarkedFrameType == EMarkedFrameType::All
+		|| InMarkedFrame.IsRange() == (InMarkedFrameType == EMarkedFrameType::FrameRange);
+}
+
+static FText GetDeleteMarkedFramesTransactionText(const EMarkedFrameType InMarkedFrameType, const bool bInSelectedOnly)
+{
+	if (bInSelectedOnly)
+	{
+		return InMarkedFrameType == EMarkedFrameType::All
+			? LOCTEXT("DeleteSelectedMarkedFramesTransaction", "Delete Selected Marks and Mark Ranges")
+			: InMarkedFrameType == EMarkedFrameType::FrameRange
+				? LOCTEXT("DeleteSelectedMarkRangesTransaction", "Delete Selected Mark Ranges")
+				: LOCTEXT("DeleteSelectedMarksTransaction", "Delete Selected Marks");
+	}
+
+	return InMarkedFrameType == EMarkedFrameType::All
+		? LOCTEXT("DeleteAllMarkedFramesTransaction", "Delete All Marks and Mark Ranges")
+		: InMarkedFrameType == EMarkedFrameType::FrameRange
+			? LOCTEXT("DeleteAllMarkRangesTransaction", "Delete All Mark Ranges")
+			: LOCTEXT("DeleteAllMarksTransaction", "Delete All Marks");
+}
+
+void FSequencerMarkedFrameHelper::DeleteMarkedFramesByType(ISequencer& InSequencer
+	, UMovieScene& InMovieScene, const EMarkedFrameType InMarkedFrameType, const bool bInSelectedOnly)
+{
+	if (!CanEditMarkedFrames(&InMovieScene))
+	{
+		return;
+	}
+
+	const TArray<FMovieSceneMarkedFrame>& MarkedFrames = InMovieScene.GetMarkedFrames();
+
+	TArray<int32> Indices;
+	if (bInSelectedOnly)
+	{
+		const TSharedPtr<FSequencerSelection> SequencerSelection = GetSequencerSelection(InSequencer, InMovieScene);
+		if (!SequencerSelection.IsValid())
+		{
+			return;
+		}
+
+		bool bAnySelectedValid = false;
+		for (const int32 MarkedFrameIndex : SequencerSelection->MarkedFrames.GetSelected())
+		{
+			if (!MarkedFrames.IsValidIndex(MarkedFrameIndex))
+			{
+				continue;
+			}
+
+			bAnySelectedValid = true;
+			if (DoesMarkedFrameMatchType(MarkedFrames[MarkedFrameIndex], InMarkedFrameType))
+			{
+				Indices.Add(MarkedFrameIndex);
+			}
+		}
+
+		// The selection can hold stale indices (it is not pruned when the array shrinks, e.g. on undo).
+		// When nothing selected is valid anymore there is nothing to delete, but the dead selection
+		// still needs clearing.
+		if (!bAnySelectedValid)
+		{
+			SequencerSelection->MarkedFrames.Empty();
+			return;
+		}
+	}
+	else
+	{
+		for (int32 MarkedFrameIndex = 0; MarkedFrameIndex < MarkedFrames.Num(); ++MarkedFrameIndex)
+		{
+			if (DoesMarkedFrameMatchType(MarkedFrames[MarkedFrameIndex], InMarkedFrameType))
+			{
+				Indices.Add(MarkedFrameIndex);
+			}
+		}
+	}
+
+	DeleteMarkedFramesByIndices(InSequencer, InMovieScene, MoveTemp(Indices), GetDeleteMarkedFramesTransactionText(InMarkedFrameType, bInSelectedOnly));
+}
+
+FFrameNumber FSequencerMarkedFrameHelper::GetMinMarkRangeLength(const UMovieScene& InMovieScene)
+{
+	return GetMinMarkRangeLength(InMovieScene.GetDisplayRate(), InMovieScene.GetTickResolution());
+}
+
+FFrameNumber FSequencerMarkedFrameHelper::GetMinMarkRangeLength(const FFrameRate& InDisplayRate, const FFrameRate& InTickResolution)
+{
+	return FMath::Max(FFrameRate::TransformTime(FFrameTime(1), InDisplayRate, InTickResolution).CeilToFrame(), FFrameNumber(1));
+}
+
+double FSequencerMarkedFrameHelper::GetDisplayRateDeltaFrameCount(const ISequencer& InSequencer)
+{
+	return InSequencer.GetFocusedTickResolution().AsDecimal() * InSequencer.GetFocusedDisplayRate().AsInterval();
+}
+
+FFrameNumber FSequencerMarkedFrameHelper::GetOneDisplayFrameInTicks(const ISequencer& InSequencer)
+{
+	const int64 RoundedDisplayRateDeltaFrameCount = FMath::RoundToInt(GetDisplayRateDeltaFrameCount(InSequencer));
+	return FFrameNumber(FMath::Max(1, static_cast<int32>(RoundedDisplayRateDeltaFrameCount)));
+}
+
+void FSequencerMarkedFrameHelper::VisitSelectedMarkedFrameBounds(const FSequencerSelection& InSelection
+	, const UMovieScene& InMovieScene, const FFrameNumber InOneDisplayFrame
+	, const TFunctionRef<void(FFrameNumber, FFrameNumber)>& InVisit)
+{
+	const TArray<FMovieSceneMarkedFrame>& MarkedFrames = InMovieScene.GetMarkedFrames();
+	for (const int32 MarkIndex : InSelection.MarkedFrames)
+	{
+		if (!MarkedFrames.IsValidIndex(MarkIndex))
+		{
+			continue;
+		}
+
+		const FMovieSceneMarkedFrame& MarkedFrame = MarkedFrames[MarkIndex];
+		const FFrameNumber StartFrame = MarkedFrame.GetStartFrame();
+		const FFrameNumber EndFrame = MarkedFrame.GetEndFrame();
+		const FFrameNumber EffectiveEndFrame = (EndFrame > StartFrame) ? EndFrame : (StartFrame + InOneDisplayFrame);
+		InVisit(StartFrame, EffectiveEndFrame);
+	}
+}
+
+void FSequencerMarkedFrameHelper::ToggleMarkedFramesLocked(ISequencer& InSequencer)
+{
+	const UMovieSceneSequence* const FocusedMovieSequence = InSequencer.GetFocusedMovieSceneSequence();
+	if (!FocusedMovieSequence)
+	{
+		return;
+	}
+
+	UMovieScene* const FocusedMovieScene = FocusedMovieSequence->GetMovieScene();
+	if (!FocusedMovieScene)
+	{
+		return;
+	}
+
+	if (FocusedMovieScene->IsReadOnly())
+	{
+		FSequencerUtilities::ShowReadOnlyError();
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("ToggleMarkedFramesLocked", "Toggle marks and mark ranges lock"));
+
+	FocusedMovieScene->Modify();
+	FocusedMovieScene->SetMarkedFramesLocked(!FocusedMovieScene->AreMarkedFramesLocked());
+}
+
+void FSequencerMarkedFrameHelper::SetViewRangeFromMarkRange(ISequencer& InSequencer, const FMovieSceneMarkedFrame& InMarkRange)
+{
+	if (!InMarkRange.IsRange())
+	{
+		return;
+	}
+
+	const FFrameRate TickResolution = InSequencer.GetFocusedTickResolution();
+	const double RangeStart = InMarkRange.GetStartFrame() / TickResolution;
+	const double RangeEnd = InMarkRange.GetEndFrame() / TickResolution;
+	InSequencer.SetViewRange(TRange<double>(RangeStart, RangeEnd), EViewRangeInterpolation::Animated);
+}
+
+void FSequencerMarkedFrameHelper::SetSelectionRangeFromMarkRange(FSequencer& InSequencer, const FMovieSceneMarkedFrame& InMarkRange)
+{
+	if (!InMarkRange.IsRange())
+	{
+		return;
+	}
+
+	InSequencer.SetSelectionRange(TRange<FFrameNumber>(InMarkRange.GetStartFrame(), InMarkRange.GetEndFrame()));
+}
+
+void FSequencerMarkedFrameHelper::SelectAllKeysInMarkRange(FSequencer& InSequencer, const FMovieSceneMarkedFrame& InMarkRange)
+{
+	if (!InMarkRange.IsRange())
+	{
+		return;
+	}
+
+	const TRange<FFrameNumber> MarkRange(InMarkRange.GetStartFrame(), InMarkRange.GetEndFrame());
+	InSequencer.SelectInSelectionRange(MarkRange, /*bInSelectKeys=*/true, /*bInSelectSections=*/false, /*bInSelectMarkers=*/false);
+}
+
+void FSequencerMarkedFrameHelper::FindGlobalMarkedFrames(ISequencer& Sequencer
+	, TArray<FMovieSceneMarkedFrame>& OutGlobalMarkedFrames
+	, const EMarkedFrameType InFilter)
+{
+	// Gather globally visible marked frames across the entire hierarchy. The focused sequence is excluded because its marks are already local.
 	UMovieSceneSequence* FocusedMovieSequence = Sequencer.GetFocusedMovieSceneSequence();
 	const FMovieSceneSequenceID FocusedMovieSequenceID = Sequencer.GetFocusedTemplateID();
 
@@ -138,7 +667,7 @@ void FSequencerMarkedFrameHelper::FindGlobalMarkedFrames(ISequencer& Sequencer, 
 	TMovieSceneTimeArray<FMovieSceneMarkedFrame> TimestampedGlobalMarkedFrames;
 
 	// Grab the marked frames from the root sequence, and recursively across the whole hierarchy.
-	UE::MovieScene::FindGlobalMarkedFrames(
+	SequencerPrivate::FindGlobalMarkedFrames(
 		Sequencer,
 		SequenceHierarchy,
 		FocusedMovieSequenceID,
@@ -147,7 +676,9 @@ void FSequencerMarkedFrameHelper::FindGlobalMarkedFrames(ISequencer& Sequencer, 
 		FMovieSceneInverseSequenceTransform(),
 		FMovieSceneTransformBreadcrumbs(),
 		FMovieSceneTransformBreadcrumbs(),
-		TimestampedGlobalMarkedFrames);
+		InFilter,
+		TimestampedGlobalMarkedFrames
+	);
 
 	FMovieSceneSequenceTransform RootToFocusedTransform;
 	if (const FMovieSceneSubSequenceData* SubData = SequenceHierarchy->FindSubData(FocusedMovieSequenceID))
@@ -159,7 +690,21 @@ void FSequencerMarkedFrameHelper::FindGlobalMarkedFrames(ISequencer& Sequencer, 
 	for (const TMovieSceneTimeArrayEntry<FMovieSceneMarkedFrame>& Entry : TimestampedGlobalMarkedFrames.GetEntries())
 	{
 		FMovieSceneMarkedFrame MarkedFrame = Entry.Datum;
-		MarkedFrame.FrameNumber = RootToFocusedTransform.TransformTime(Entry.RootTime).FrameNumber;
+
+		if (MarkedFrame.IsRange())
+		{
+			const FFrameTime FocusedStartTime = RootToFocusedTransform.TransformTime(MarkedFrame.GetStartFrame());
+			const FFrameTime FocusedEndTime = RootToFocusedTransform.TransformTime(MarkedFrame.GetEndFrame());
+
+			UE::SequencerPrivate::SetRangeFromTransformedTimes(MarkedFrame, FocusedStartTime, FocusedEndTime);
+		}
+		else
+		{
+			const FFrameNumber FocusedFrame = RootToFocusedTransform.TransformTime(Entry.RootTime).FrameNumber;
+
+			MarkedFrame.SetRangeStartAndEnd(FocusedFrame);
+		}
+
 		OutGlobalMarkedFrames.Add(MarkedFrame);
 	}
 }
@@ -170,8 +715,7 @@ void FSequencerMarkedFrameHelper::ClearGlobalMarkedFrames(ISequencer& Sequencer)
 
 	ClearGlobalMarkedFrames(EvalTemplate.GetRootSequence());
 
-	const FMovieSceneSequenceHierarchy* SequenceHierarchy = EvalTemplate.GetHierarchy();
-	if (SequenceHierarchy)
+	if (const FMovieSceneSequenceHierarchy* const SequenceHierarchy = EvalTemplate.GetHierarchy())
 	{
 		for (const TTuple<FMovieSceneSequenceID, FMovieSceneSubSequenceData>& Pair : SequenceHierarchy->AllSubSequenceData())
 		{
@@ -180,14 +724,14 @@ void FSequencerMarkedFrameHelper::ClearGlobalMarkedFrames(ISequencer& Sequencer)
 	}
 }
 
-void FSequencerMarkedFrameHelper::ClearGlobalMarkedFrames(UMovieSceneSequence* Sequence)
+void FSequencerMarkedFrameHelper::ClearGlobalMarkedFrames(UMovieSceneSequence* const InSequence)
 {
-	if (Sequence)
+	if (UMovieScene* const MovieScene = InSequence ? InSequence->GetMovieScene() : nullptr)
 	{
-		if (UMovieScene* MovieScene = Sequence->GetMovieScene())
-		{
-			MovieScene->SetGloballyShowMarkedFrames(false);
-		}
+		MovieScene->SetGloballyShowMarkedFrames(false);
 	}
 }
 
+} // namespace UE::Sequencer
+
+#undef LOCTEXT_NAMESPACE

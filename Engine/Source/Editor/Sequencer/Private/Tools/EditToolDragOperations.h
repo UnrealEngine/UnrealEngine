@@ -216,8 +216,13 @@ protected:
 	TSet<FSequencerSelectedKey> Keys;
 	TArray<FSequencerSelectedKey> KeysAsArray;
 
-	/** Set of marked frames that are being moved. */
-	TSet<int32> MarkedFrames;
+	/** Dragged mark indices and the start frame this drag last wrote to each, compared each
+	 * update to detect the marks changing under a held drag */
+	TMap<int32, FFrameNumber> MarkedFrameStartFrames;
+
+	/** True once this drag has written to any mark, so a drag stopped by the stale guard still sorts
+	 * and remaps the marks it already moved */
+	bool bMovedAnyMarkedFrames = false;
 
 	/** What was the time of the mouse for the previous frame? Used to calculate a per-frame delta. */
 	FFrameTime MouseTimePrev;

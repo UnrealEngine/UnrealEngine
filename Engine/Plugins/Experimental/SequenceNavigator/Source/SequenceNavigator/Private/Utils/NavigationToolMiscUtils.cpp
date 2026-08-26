@@ -228,7 +228,7 @@ void FocusSequence(const INavigationTool& InTool
 
 	if (const TSharedPtr<ISequencer> Sequencer = InTool.GetSequencer())
 	{
-		Sequencer->SetGlobalTime(InMarkedFrame.FrameNumber);
+		Sequencer->SetGlobalTime(InMarkedFrame.GetStartFrame());
 	}
 }
 

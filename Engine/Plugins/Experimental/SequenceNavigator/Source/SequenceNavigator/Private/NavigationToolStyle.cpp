@@ -56,6 +56,7 @@ FNavigationToolStyle::FNavigationToolStyle()
 	Set("NonEditableTextBox", NonEditableTextBoxStyle);
 
 	Set("Item.Marker.Icon", new CORE_IMAGE_BRUSH_SVG("Sequencer/Marker_16", Icon16x16));
+	Set("Item.MarkerRange.Icon", new CORE_IMAGE_BRUSH_SVG("Starship/GenericCurveEditor/FramingTimeRange", Icon16x16));
 
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }

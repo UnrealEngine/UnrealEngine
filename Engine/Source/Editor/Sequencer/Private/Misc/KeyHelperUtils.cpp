@@ -11,10 +11,10 @@
 #include "MovieSceneTrack.h"
 #include "MVVM/Extensions/IOutlinerExtension.h"
 #include "MVVM/Extensions/ITrackExtension.h"
-#include "MVVM/ViewModels/SequenceModel.h"
 #include "ScopedTransaction.h"
 #include "Sequencer.h"
 #include "SequencerCommonHelpers.h"
+#include "SequencerMarkedFrameHelper.h"
 #include "SequencerSelectedKey.h"
 #include "Tracks/MovieScene3DTransformTrack.h"
 
@@ -378,7 +378,8 @@ bool TransformKeySelection(ISequencer& InSequencer
 		}
 
 		UMovieSceneSection* const Section = ChannelInfo.OwningSection;
-		if (Section->IsLocked() || Section->IsReadOnly())
+		// IsReadOnly also reports locked sections
+		if (Section->IsReadOnly())
 		{
 			continue;
 		}
@@ -490,9 +491,19 @@ bool TransformMarkedFrameSelection(FSequencer& InSequencer
 		return false;
 	}
 
-	UMovieSceneSequence* const FocusedMovieSequence = InSequencer.GetFocusedMovieSceneSequence();
-	UMovieScene* const FocusedMovieScene = FocusedMovieSequence ? FocusedMovieSequence->GetMovieScene() : nullptr;
-	if (!FocusedMovieScene || FocusedMovieScene->AreMarkedFramesLocked() || FocusedMovieScene->IsReadOnly())
+	const UMovieSceneSequence* const FocusedMovieSequence = InSequencer.GetFocusedMovieSceneSequence();
+	if (!FocusedMovieSequence)
+	{
+		return false;
+	}
+
+	UMovieScene* const FocusedMovieScene = FocusedMovieSequence->GetMovieScene();
+	if (!FocusedMovieScene)
+	{
+		return false;
+	}
+
+	if (!FSequencerMarkedFrameHelper::CanEditMarkedFrames(FocusedMovieScene, /*bInShowError=*/false))
 	{
 		return false;
 	}
@@ -500,6 +511,7 @@ bool TransformMarkedFrameSelection(FSequencer& InSequencer
 	const FFrameTime OriginTime = InSequencer.GetLocalTime().Time;
 	const bool bApplyScale = (InScale != 0.f);
 	const TArray<FMovieSceneMarkedFrame>& AllMarkedFrames = FocusedMovieScene->GetMarkedFrames();
+	const FFrameNumber MinRangeLength = FSequencerMarkedFrameHelper::GetMinMarkRangeLength(*FocusedMovieScene);
 
 	FocusedMovieScene->Modify();
 
@@ -512,19 +524,104 @@ bool TransformMarkedFrameSelection(FSequencer& InSequencer
 			continue;
 		}
 
-		const FFrameTime MarkTime = AllMarkedFrames[MarkIndex].FrameNumber;
-		const FFrameNumber NewMarkTime = bApplyScale
-			? (OriginTime + InDeltaTime + (MarkTime - OriginTime) * InScale).FloorToFrame()
-			: (MarkTime + InDeltaTime).FloorToFrame();
+		const FMovieSceneMarkedFrame& MarkedFrame = AllMarkedFrames[MarkIndex];
+		const FFrameTime MarkStartTime = MarkedFrame.GetStartFrame();
+		const FFrameTime MarkEndTime = MarkedFrame.GetEndFrame();
 
-		if (AllMarkedFrames[MarkIndex].FrameNumber != NewMarkTime)
+		FFrameNumber NewStartTime = bApplyScale
+			? (OriginTime + InDeltaTime + (MarkStartTime - OriginTime) * InScale).FloorToFrame()
+			: (MarkStartTime + InDeltaTime).FloorToFrame();
+		FFrameNumber NewEndTime = bApplyScale
+			? (OriginTime + InDeltaTime + (MarkEndTime - OriginTime) * InScale).FloorToFrame()
+			: (MarkEndTime + InDeltaTime).FloorToFrame();
+		if (NewEndTime < NewStartTime)
 		{
-			FocusedMovieScene->SetMarkedFrame(MarkIndex, NewMarkTime);
+			Swap(NewStartTime, NewEndTime);
+		}
+
+		// Scaling can collapse the range. Hold it at the shared minimum width the resize surfaces
+		// enforce, but never wider than it already was (a plain move must not widen a narrow range).
+		if (MarkedFrame.IsRange())
+		{
+			const FFrameNumber MarkWidth = MarkEndTime.FrameNumber - MarkStartTime.FrameNumber;
+			NewEndTime = FMath::Max(NewEndTime, NewStartTime + FMath::Min(MarkWidth, MinRangeLength));
+		}
+
+		if (MarkStartTime.FrameNumber != NewStartTime || MarkEndTime.FrameNumber != NewEndTime)
+		{
+			// The write fires the marked-frame-changed event for its subscribers
+			InSequencer.SetMarkedFrame(MarkIndex, NewStartTime, NewEndTime);
 			bAnythingChanged = true;
 		}
 	}
 
+	// The moves above deliberately do not sort so the indices in InMarkedFrames stay stable.
+	// Restore sort order and remap the selection now that they have all been consumed.
+	if (bAnythingChanged)
+	{
+		const bool bOrderChanged = InSequencer.SortMarkedFramesAndRemapSelection();
+		InSequencer.NotifyMarkedFramesSorted(bOrderChanged);
+	}
+
 	return bAnythingChanged;
+}
+
+bool ContainsImmovableSection(const FMovieSceneSectionGroup& InSectionGroup)
+{
+	for (const TWeakObjectPtr<UMovieSceneSection>& WeakSection : InSectionGroup)
+	{
+		const UMovieSceneSection* const Section = WeakSection.Get();
+		// IsReadOnly also reports locked sections
+		if (Section && Section->IsReadOnly())
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+TSet<UMovieSceneSection*> GetMovableSectionSet(const TSet<UMovieSceneSection*>& InSections)
+{
+	TSet<UMovieSceneSection*> MovableSections;
+	MovableSections.Reserve(InSections.Num());
+
+	for (UMovieSceneSection* const Section : InSections)
+	{
+		// A locked or read-only selected section cannot move, so skip it. Moving grouped partners
+		// while it stays put would break the alignment grouping exists to maintain.
+		if (!Section || Section->IsReadOnly())
+		{
+			continue;
+		}
+
+		if (const UMovieScene* const MovieScene = Section->GetTypedOuter<UMovieScene>())
+		{
+			if (const FMovieSceneSectionGroup* const SectionGroup = MovieScene->GetSectionGroup(*Section))
+			{
+				// A group moves as one. When any member cannot move, skip the whole group, including
+				// this selected section, so the group's alignment is preserved.
+				if (ContainsImmovableSection(*SectionGroup))
+				{
+					continue;
+				}
+
+				// ContainsImmovableSection already vetted the group members, so only the weak
+				// pointers still need resolving
+				for (const TWeakObjectPtr<UMovieSceneSection>& WeakGroupedSection : *SectionGroup)
+				{
+					if (UMovieSceneSection* const GroupedSection = WeakGroupedSection.Get())
+					{
+						MovableSections.Add(GroupedSection);
+					}
+				}
+			}
+		}
+
+		MovableSections.Add(Section);
+	}
+
+	return MovableSections;
 }
 
 bool TransformSectionSelection(ISequencer& InSequencer
@@ -538,32 +635,7 @@ bool TransformSectionSelection(ISequencer& InSequencer
 		return false;
 	}
 
-	TSet<UMovieSceneSection*> SectionsToTransform;
-	SectionsToTransform.Reserve(InSections.Num());
-
-	auto AddSection = [&SectionsToTransform](UMovieSceneSection* InSection)
-	{
-		if (InSection && !InSection->IsLocked() && !InSection->IsReadOnly())
-		{
-			SectionsToTransform.Add(InSection);
-		}
-	};
-
-	for (UMovieSceneSection* const Section : InSections)
-	{
-		AddSection(Section);
-
-		if (const UMovieScene* const MovieScene = Section ? Section->GetTypedOuter<UMovieScene>() : nullptr)
-		{
-			if (const FMovieSceneSectionGroup* const SectionGroup = MovieScene->GetSectionGroup(*Section))
-			{
-				for (const TWeakObjectPtr<UMovieSceneSection>& WeakGroupedSection : *SectionGroup)
-				{
-					AddSection(WeakGroupedSection.Get());
-				}
-			}
-		}
-	}
+	TSet<UMovieSceneSection*> SectionsToTransform = GetMovableSectionSet(InSections);
 
 	if (SectionsToTransform.IsEmpty())
 	{

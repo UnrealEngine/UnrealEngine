@@ -9,6 +9,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "IKeyArea.h"
 #include "ISequencer.h"
+#include "Menus/SequencerMarkedFrameContextMenu.h"
 #include "Misc/InputState.h"
 #include "Misc/QualifiedFrameTime.h"
 #include "MovieScene.h"
@@ -20,6 +21,7 @@
 #include "MVVM/Views/SOutlinerView.h"
 #include "MVVM/Views/STrackAreaView.h"
 #include "Rendering/DrawElements.h"
+#include "ScopedMarkedFrameLayout.h"
 #include "SequencerChannelTraits.h"
 #include "SequencerCommands.h"
 #include "SequencerContextMenus.h"
@@ -88,10 +90,16 @@ double FToolableTimeSliderController::ComputeHeight() const
 		}
 
 		const UToolableTimelineSettings& TimelineSettings = Timeline.GetTimelineSettings();
-		return FMath::Clamp<int32>(TimelineSettings.Settings.Height, MinHeight, MaxHeight);
+		return FMath::Clamp<int32>(TimelineSettings.Settings.Height, MinHeight, MaxHeight) + GetMarkedFrameLayerHeight(GetMarkedFrameBandRowCount());
 	}
 
 	return FSequencerTimeSliderController::ComputeHeight();
+}
+
+bool FToolableTimeSliderController::ReservesSingleMarkRow() const
+{
+	// Marks never draw over this timeline's tick labels, so the single-mark row gets its own reserved row
+	return true;
 }
 
 int32 FToolableTimeSliderController::OnPaintTimeSlider(const bool bInMirrorLabels
@@ -115,6 +123,7 @@ int32 FToolableTimeSliderController::OnPaintTimeSlider(const bool bInMirrorLabel
 	}
 
 	const TRange<double> ViewRange = GetViewRange();
+
 	const float LocalSequenceLength = ViewRange.GetUpperBoundValue() - ViewRange.GetLowerBoundValue();
 	if (LocalSequenceLength <= 0.f)
 	{
@@ -123,13 +132,35 @@ int32 FToolableTimeSliderController::OnPaintTimeSlider(const bool bInMirrorLabel
 
 	const UToolableTimelineSettings& TimelineSettings = Timeline.GetTimelineSettings();
 	const ESlateDrawEffect DrawEffects = bInParentEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
-	FMouseDrawInputData MouseDrawInput(Timeline.AsShared(), FPointerEvent()
-		, InGeometry, InCullingRect, OutDrawElements, LayerId, DrawEffects, bInMirrorLabels);
+	const bool bShowMarkedFrames = SequencerSettings->GetMarkedFrameDisplayMode() != EMarkedFrameDisplayMode::Hidden;
+	// The row count is already zero when marks are hidden, matching the ungated calls on the hit-test paths.
+	// Keep the row layout so the DrawMarkedFrames call below does not row-pack a second time.
+	const FMarkedFrameBandLayout BandLayout = GetMarkedFrameBandLayout();
+	const float MarkedFrameLayerHeight = GetMarkedFrameLayerHeight(GetMarkedFrameBandRowCount(BandLayout));
+	// The SimpleView timeline shows the band whenever there's any base-timeline room, so min base height is 0
+	const FMarkedFrameBandGeometry BandGeometry = FMarkedFrameBandGeometry::Compute(InGeometry, MarkedFrameLayerHeight, /*InMinBaseTimelineHeight=*/0.f);
+	const FScrubRangeToScreen MarkedFrameRangeToScreen(ViewRange, BandGeometry.ContentGeometry.Size);
+	const FScrubRangeToScreen MarkedFrameRowsRangeToScreen(ViewRange, BandGeometry.RowsGeometry.Size);
 
+	FMouseDrawInputData MouseDrawInput(Timeline.AsShared(), FPointerEvent()
+		, BandGeometry.BaseGeometry, InCullingRect, OutDrawElements, LayerId, DrawEffects, bInMirrorLabels);
+
+	const int32 BackgroundLayerId = MouseDrawInput.LayerId;
 	Drawing::DrawBackground(MouseDrawInput);
 
-	// draw tick marks
-	float MajorTickHeight = Drawing::CalculateTickSize(MouseDrawInput);
+	if (BandGeometry.bUseBand)
+	{
+		FSlateDrawElement::MakeBox(
+			MouseDrawInput.DrawElements,
+			BackgroundLayerId,
+			BandGeometry.RowsGeometry.ToPaintGeometry(),
+			FAppStyle::GetBrush(TEXT("WhiteBrush")),
+			MouseDrawInput.DrawEffects,
+			TimelineSettings.Settings.LabelBackgroundColor
+		);
+	}
+
+	const float MajorTickHeight = Drawing::CalculateTickSize(MouseDrawInput);
 
 	FDrawTickArgs DrawTickArgs;
 	DrawTickArgs.AllottedGeometry = MouseDrawInput.Geometry;
@@ -145,17 +176,17 @@ int32 FToolableTimeSliderController::OnPaintTimeSlider(const bool bInMirrorLabel
 
 	MouseDrawInput.LayerId = Drawing::DrawTicks(MouseDrawInput, DrawTickArgs);
 
-	// Draw playback and selection range
 	static const FName PlayRangeTopL = TEXT("Sequencer.Timeline.PlayRange_Top_L");
 	static const FName PlayRangeBottomL = TEXT("Sequencer.Timeline.PlayRange_Bottom_L");
 	static const FName PlayRangeTopR = TEXT("Sequencer.Timeline.PlayRange_Top_R");
 	static const FName PlayRangeBottomR = TEXT("Sequencer.Timeline.PlayRange_Bottom_R");
 
-	FPaintPlaybackRangeArgs PlaybackRangeArgs(
-		FAppStyle::GetBrush(PlayRangeTopL),
-		FAppStyle::GetBrush(PlayRangeTopR),
-		6.f
-	);
+	const FSlateBrush* const PlayRangeTopLBrush = FAppStyle::GetBrush(PlayRangeTopL);
+	const FSlateBrush* const PlayRangeTopRBrush = FAppStyle::GetBrush(PlayRangeTopR);
+	const FSlateBrush* const PlayRangeBottomLBrush = FAppStyle::GetBrush(PlayRangeBottomL);
+	const FSlateBrush* const PlayRangeBottomRBrush = FAppStyle::GetBrush(PlayRangeBottomR);
+
+	FPaintPlaybackRangeArgs PlaybackRangeArgs(PlayRangeTopLBrush, PlayRangeTopRBrush, 6.f);
 	PlaybackRangeArgs.SolidFillOpacity = 0.f;
 
 	MouseDrawInput.LayerId = DrawPlaybackRangeExcludedRegions(MouseDrawInput.Geometry,
@@ -166,7 +197,7 @@ int32 FToolableTimeSliderController::OnPaintTimeSlider(const bool bInMirrorLabel
 		PlaybackRangeArgs
 	);
 
-	MouseDrawInput.LayerId = DrawSubSequenceRangeExcludedRegions(InGeometry,
+	MouseDrawInput.LayerId = DrawSubSequenceRangeExcludedRegions(MouseDrawInput.Geometry,
 		InCullingRect,
 		MouseDrawInput.DrawElements,
 		MouseDrawInput.IncrementDrawLayer().LayerId,
@@ -180,88 +211,117 @@ int32 FToolableTimeSliderController::OnPaintTimeSlider(const bool bInMirrorLabel
 		KeyRendererInvalidationFlags
 	);
 
-	// Draw top indicator brushes
-	MouseDrawInput.LayerId = DrawPlaybackRangeMarkers(MouseDrawInput.Geometry,
-		InCullingRect,
-		MouseDrawInput.DrawElements,
-		MouseDrawInput.IncrementDrawLayer().LayerId,
-		MouseDrawInput.RangeToScreen,
-		PlaybackRangeArgs
-	);
-
-	MouseDrawInput.LayerId = DrawSubSequenceRangeMarkers(InGeometry,
-		InCullingRect,
-		MouseDrawInput.DrawElements,
-		MouseDrawInput.IncrementDrawLayer().LayerId,
-		MouseDrawInput.RangeToScreen,
-		PlaybackRangeArgs
-	);
-
-	MouseDrawInput.LayerId = DrawSubSequenceRangeHashMarks(InGeometry,
-		InCullingRect,
-		MouseDrawInput.DrawElements,
-		MouseDrawInput.IncrementDrawLayer().LayerId,
-		MouseDrawInput.RangeToScreen,
-		PlaybackRangeArgs
-	);
-
-	const float PrevSoliFillOpacity = PlaybackRangeArgs.SolidFillOpacity;
-	PlaybackRangeArgs.SolidFillOpacity = 0.05f;
-	MouseDrawInput.LayerId = DrawSelectionRange(InGeometry,
-		InCullingRect,
-		MouseDrawInput.DrawElements,
-		MouseDrawInput.IncrementDrawLayer().LayerId,
-		MouseDrawInput.RangeToScreen,
-		PlaybackRangeArgs
-	);
-
-	// Draw bottom indicator brushes
-	PlaybackRangeArgs.StartBrush = FAppStyle::GetBrush(PlayRangeBottomL);
-	PlaybackRangeArgs.EndBrush = FAppStyle::GetBrush(PlayRangeBottomR);
-	PlaybackRangeArgs.SolidFillOpacity = PrevSoliFillOpacity;
-	MouseDrawInput.LayerId = DrawPlaybackRangeMarkers(MouseDrawInput.Geometry,
-		InCullingRect,
-		MouseDrawInput.DrawElements,
-		MouseDrawInput.IncrementDrawLayer().LayerId,
-		MouseDrawInput.RangeToScreen,
-		PlaybackRangeArgs
-	);
-
-	MouseDrawInput.LayerId = DrawSubSequenceRangeMarkers(InGeometry,
-		InCullingRect,
-		MouseDrawInput.DrawElements,
-		MouseDrawInput.IncrementDrawLayer().LayerId,
-		MouseDrawInput.RangeToScreen,
-		PlaybackRangeArgs
-	);
-
-	MouseDrawInput.LayerId = DrawSubSequenceRangeHashMarks(InGeometry,
-		InCullingRect,
-		MouseDrawInput.DrawElements,
-		MouseDrawInput.IncrementDrawLayer().LayerId,
-		MouseDrawInput.RangeToScreen,
-		PlaybackRangeArgs
-	);
-
-	PlaybackRangeArgs.SolidFillOpacity = 0.05f;
-	MouseDrawInput.LayerId = DrawSelectionRange(InGeometry,
-		InCullingRect,
-		MouseDrawInput.DrawElements,
-		MouseDrawInput.IncrementDrawLayer().LayerId,
-		MouseDrawInput.RangeToScreen,
-		PlaybackRangeArgs
-	);
-
-	if (SequencerSettings->GetShowMarkedFrames())
+	if (bShowMarkedFrames)
 	{
-		MouseDrawInput.LayerId = DrawMarkedFrames(InGeometry,
-			MouseDrawInput.RangeToScreen,
+		MouseDrawInput.LayerId = DrawMarkedFrames(BandGeometry.ContentGeometry,
+			MarkedFrameRangeToScreen,
 			MouseDrawInput.DrawElements,
 			MouseDrawInput.IncrementDrawLayer().LayerId,
 			MouseDrawInput.DrawEffects,
-			/*bInDrawLabels=*/true
+			/*bInDrawLabels=*/true,
+			/*bInDrawMarkRangeFill=*/true,
+			/*bInOffsetRowsForSimpleView=*/true,
+			/*bInShortenVerticalLines=*/true,
+			/*InMarkedFrames=*/nullptr,
+			/*InGlobalMarkedFrames=*/nullptr,
+			BandLayout.Layout.Get()
 		);
 	}
+
+	PlaybackRangeArgs.StartBrush = PlayRangeBottomLBrush;
+	PlaybackRangeArgs.EndBrush = PlayRangeBottomRBrush;
+
+	if (BandGeometry.bUseBand)
+	{
+		MouseDrawInput.LayerId = DrawPlaybackRangeExcludedRegions(BandGeometry.RowsGeometry,
+			InCullingRect,
+			MouseDrawInput.DrawElements,
+			MouseDrawInput.IncrementDrawLayer().LayerId,
+			MarkedFrameRowsRangeToScreen,
+			PlaybackRangeArgs
+		);
+
+		MouseDrawInput.LayerId = DrawSubSequenceRangeExcludedRegions(BandGeometry.RowsGeometry,
+			InCullingRect,
+			MouseDrawInput.DrawElements,
+			MouseDrawInput.IncrementDrawLayer().LayerId,
+			MarkedFrameRowsRangeToScreen,
+			PlaybackRangeArgs
+		);
+	}
+
+	PlaybackRangeArgs.StartBrush = PlayRangeTopLBrush;
+	PlaybackRangeArgs.EndBrush = PlayRangeTopRBrush;
+	MouseDrawInput.LayerId = DrawPlaybackRangeMarkers(BandGeometry.ContentGeometry,
+		InCullingRect,
+		MouseDrawInput.DrawElements,
+		MouseDrawInput.IncrementDrawLayer().LayerId,
+		MarkedFrameRangeToScreen,
+		PlaybackRangeArgs
+	);
+
+	MouseDrawInput.LayerId = DrawSubSequenceRangeMarkers(BandGeometry.ContentGeometry,
+		InCullingRect,
+		MouseDrawInput.DrawElements,
+		MouseDrawInput.IncrementDrawLayer().LayerId,
+		MarkedFrameRangeToScreen,
+		PlaybackRangeArgs
+	);
+
+	MouseDrawInput.LayerId = DrawSubSequenceRangeHashMarks(BandGeometry.ContentGeometry,
+		InCullingRect,
+		MouseDrawInput.DrawElements,
+		MouseDrawInput.IncrementDrawLayer().LayerId,
+		MarkedFrameRangeToScreen,
+		PlaybackRangeArgs
+	);
+
+	PlaybackRangeArgs.SolidFillOpacity = 0.05f;
+	MouseDrawInput.LayerId = DrawSelectionRange(BandGeometry.ContentGeometry,
+		InCullingRect,
+		MouseDrawInput.DrawElements,
+		MouseDrawInput.IncrementDrawLayer().LayerId,
+		MarkedFrameRangeToScreen,
+		PlaybackRangeArgs
+	);
+
+	PlaybackRangeArgs.StartBrush = PlayRangeBottomLBrush;
+	PlaybackRangeArgs.EndBrush = PlayRangeBottomRBrush;
+	MouseDrawInput.LayerId = DrawPlaybackRangeMarkers(BandGeometry.ContentGeometry,
+		InCullingRect,
+		MouseDrawInput.DrawElements,
+		MouseDrawInput.IncrementDrawLayer().LayerId,
+		MarkedFrameRangeToScreen,
+		PlaybackRangeArgs
+	);
+
+	MouseDrawInput.LayerId = DrawSubSequenceRangeMarkers(BandGeometry.ContentGeometry,
+		InCullingRect,
+		MouseDrawInput.DrawElements,
+		MouseDrawInput.IncrementDrawLayer().LayerId,
+		MarkedFrameRangeToScreen,
+		PlaybackRangeArgs
+	);
+
+	MouseDrawInput.LayerId = DrawSubSequenceRangeHashMarks(BandGeometry.ContentGeometry,
+		InCullingRect,
+		MouseDrawInput.DrawElements,
+		MouseDrawInput.IncrementDrawLayer().LayerId,
+		MarkedFrameRangeToScreen,
+		PlaybackRangeArgs
+	);
+
+	// The selection range fill was already drawn in the first pass above (with the top bracket brushes). This
+	// second pass only adds the bottom bracket brushes, so leave the fill off here. Drawing it again would
+	// blend the translucent fill over itself and make the selection range darker than intended.
+	PlaybackRangeArgs.SolidFillOpacity = 0.f;
+	MouseDrawInput.LayerId = DrawSelectionRange(BandGeometry.ContentGeometry,
+		InCullingRect,
+		MouseDrawInput.DrawElements,
+		MouseDrawInput.IncrementDrawLayer().LayerId,
+		MarkedFrameRangeToScreen,
+		PlaybackRangeArgs
+	);
 
 	if (ActiveTool.IsValid())
 	{
@@ -302,6 +362,8 @@ int32 FToolableTimeSliderController::OnPaintViewArea(const FGeometry& InGeometry
 
 	const UToolableTimelineSettings& TimelineSettings = Timeline.GetTimelineSettings();
 	const ESlateDrawEffect DrawEffects = bInEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
+	const bool bShowMarkedFrames = SequencerSettings->GetMarkedFrameDisplayMode() != EMarkedFrameDisplayMode::Hidden;
+
 	FMouseDrawInputData MouseDrawInput(Timeline.AsShared(), FPointerEvent()
 		, InGeometry, InCullingRect, OutDrawElements, LayerId, DrawEffects);
 
@@ -354,7 +416,7 @@ int32 FToolableTimeSliderController::OnPaintViewArea(const FGeometry& InGeometry
 		Drawing::DrawTicks(MouseDrawInput, DrawTickArgs);
 	}
 
-	if (SequencerSettings->GetShowMarkedFrames())
+	if (bShowMarkedFrames)
 	{
 		MouseDrawInput.LayerId = DrawMarkedFrames(InGeometry,
 			MouseDrawInput.RangeToScreen,
@@ -396,10 +458,21 @@ FReply FToolableTimeSliderController::OnMouseButtonDown(SWidget& OwnerWidget
 	const bool bIsScrubTimeCommandPressed = bIsLeftOrMiddleMouse
 		&& CurveEditor::InputState::IsScrubTimeCommandPressed(FSequencerCommands::Get().ScrubTimeViewport);
 
+	// When a second button is pressed during a mark drag, ResetMouseDown ends the drag's "Set Mark" transaction,
+	// so finalize the contents drag first to land its final section notifications inside the transaction.
+	// Reset the operation or the release path would finalize it a second time.
+	if (KeyAndMarkDragOperation.IsValid())
+	{
+		KeyAndMarkDragOperation->FinalizeDrag(Timeline.AsShared());
+		KeyAndMarkDragOperation.Reset();
+	}
+
 	ResetMouseDown(InGeometry, InPointerEvent);
 	ResetPendingToolActivation();
 
 	HoverTarget.Reset();
+	// A second button pressed while holding the first must not inherit the toggle skip
+	bMarkSelectedOnMouseDown = false;
 	ActiveDragTarget = bIsScrubTimeCommandPressed
 		? TOptional<FResolvedDragTarget>()
 		: ResolveDragTarget(MouseInput, /*bInFromTimeSlider=*/true, /*bInUseMouseDownPosition=*/true);
@@ -540,6 +613,34 @@ FReply FToolableTimeSliderController::OnMouseButtonDown(SWidget& OwnerWidget
 	return OutReply;
 }
 
+FReply FToolableTimeSliderController::HandleMarkClickRelease(const FKey& InEffectingButton)
+{
+	// The marks can change while the button is held, so validate the index before using it
+	const TArray<FMovieSceneMarkedFrame>& MarkedFrames = TimeSliderArgs.MarkedFrames.Get();
+	const int32 MarkIndex = ActiveDragTarget->MarkIndex;
+	if (!bMarkSelectedOnMouseDown && MarkedFrames.IsValidIndex(MarkIndex))
+	{
+		FSequencerTimeSliderController::HandleDragMark_NoDragType(MarkIndex, /*bInForDragStart=*/false);
+	}
+
+	// Match the full view: teleport the playhead to the mark's start frame on Shift or when snapping
+	// the play time to pressed keys
+	const USequencerSettings* const SequencerSettings = Timeline.GetSequencerSettings();
+	const bool bSnapPlayTimeToPressedKey = SequencerSettings && SequencerSettings->GetSnapPlayTimeToPressedKey();
+	const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
+	const bool bSnapPlayTimeToMark = ModifierKeys.AreModifersDown(EModifierKey::Shift);
+	if ((bSnapPlayTimeToMark || bSnapPlayTimeToPressedKey) && MarkedFrames.IsValidIndex(MarkIndex))
+	{
+		const FFrameNumber MarkTime = MarkedFrames[MarkIndex].GetStartFrame();
+		const bool bEvaluate = InEffectingButton != EKeys::MiddleMouseButton;
+		CommitScrubPosition(FFrameTime(MarkTime), /*bIsScrubbing=*/false, bEvaluate);
+	}
+
+	EndAnyInProgressTransactionalDrag();
+	ResetInput();
+	return FReply::Handled().ReleaseMouseCapture();
+}
+
 FReply FToolableTimeSliderController::OnMouseButtonUp(SWidget& OwnerWidget
 	, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
 {
@@ -593,7 +694,9 @@ FReply FToolableTimeSliderController::OnMouseButtonUp(SWidget& OwnerWidget
 		|| MouseDragType == DRAG_PLAYBACK_END
 		|| MouseDragType == DRAG_SELECTION_START
 		|| MouseDragType == DRAG_SELECTION_END
-		|| MouseDragType == DRAG_MARK;
+		|| MouseDragType == DRAG_MARK
+		|| MouseDragType == DRAG_MARK_START
+		|| MouseDragType == DRAG_MARK_END;
 
 	// 3) Key click/selection handling
 	if (!bHasTransactionalDrag && HandleScrubReleaseKeySelection(MouseInput))
@@ -607,17 +710,7 @@ FReply FToolableTimeSliderController::OnMouseButtonUp(SWidget& OwnerWidget
 		&& ActiveDragTarget.IsSet()
 		&& ActiveDragTarget->IsMark())
 	{
-		FSequencerTimeSliderController::HandleDragMark_NoDragType(ActiveDragTarget->MarkIndex);
-
-		if (const TOptional<FFrameNumber> MarkTime = GetMarkFrameNumber(ActiveDragTarget->MarkIndex))
-		{
-			const bool bEvaluate = EffectingButton != EKeys::MiddleMouseButton;
-			CommitScrubPosition(FFrameTime(MarkTime.GetValue()), /*bIsScrubbing=*/false, bEvaluate);
-		}
-
-		EndAnyInProgressTransactionalDrag();
-		ResetInput();
-		return FReply::Handled().ReleaseMouseCapture();
+		return HandleMarkClickRelease(EffectingButton);
 	}
 
 	// 4) Base class fall through for state management and event broadcasting
@@ -629,18 +722,18 @@ FReply FToolableTimeSliderController::OnMouseButtonUp(SWidget& OwnerWidget
 			const bool bDidActuallyDrag = !FMath::IsNearlyZero(AccumulatedDelta.X) || !FMath::IsNearlyZero(AccumulatedDelta.Y);
 			if (!bDidActuallyDrag)
 			{
-				FSequencerTimeSliderController::HandleDragMark_NoDragType(ActiveDragTarget->MarkIndex);
-
-				if (const TOptional<FFrameNumber> MarkTime = GetMarkFrameNumber(ActiveDragTarget->MarkIndex))
-				{
-					const bool bEvaluate = EffectingButton != EKeys::MiddleMouseButton;
-					CommitScrubPosition(FFrameTime(MarkTime.GetValue()), /*bIsScrubbing=*/false, bEvaluate);
-				}
-
-				EndAnyInProgressTransactionalDrag();
-				ResetInput();
-				return FReply::Handled().ReleaseMouseCapture();
+				return HandleMarkClickRelease(EffectingButton);
 			}
+		}
+
+		// A zero-move release of a range edge press is a click. Match the full view, where an edge press
+		// defers to OnMouseMove and a no-move release selects or toggles the range, teleporting the
+		// playhead only on a plain click.
+		if ((MouseDragType == DRAG_MARK_START || MouseDragType == DRAG_MARK_END)
+			&& DistanceDragged == 0.f
+			&& ActiveDragTarget.IsSet() && ActiveDragTarget->IsRangeEdge())
+		{
+			return HandleMarkClickRelease(EffectingButton);
 		}
 
 		if (bHasTransactionalDrag)
@@ -663,7 +756,9 @@ FReply FToolableTimeSliderController::OnMouseButtonUp(SWidget& OwnerWidget
 
 	// If Slate has already moved mouse capture elsewhere, we can still receive the
 	// button-up after a transactional range/mark drag and must end the BeginDrag.
-	if (!bAnyMouseButtonUp && EffectingButton == EKeys::LeftMouseButton && bHasTransactionalDrag)
+	if (!bAnyMouseButtonUp
+		&& (EffectingButton == EKeys::LeftMouseButton || EffectingButton == EKeys::MiddleMouseButton)
+		&& bHasTransactionalDrag)
 	{
 		EndAnyInProgressTransactionalDrag();
 		ResetInput();
@@ -672,6 +767,21 @@ FReply FToolableTimeSliderController::OnMouseButtonUp(SWidget& OwnerWidget
 
 	ResetInput();
 	return OutReply;
+}
+
+FReply FToolableTimeSliderController::OnTimeSliderMouseButtonDown(SWidget& OwnerWidget
+	, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
+{
+	// The base override routes time slider presses into the full view's press logic. This timeline's
+	// presses must run this controller's own handler, as the interface default did before the override.
+	return OnMouseButtonDown(OwnerWidget, InGeometry, InPointerEvent);
+}
+
+FReply FToolableTimeSliderController::OnTimeSliderMouseButtonDoubleClick(SWidget& OwnerWidget
+	, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
+{
+	// Same routing as OnTimeSliderMouseButtonDown above
+	return OnMouseButtonDoubleClick(OwnerWidget, InGeometry, InPointerEvent);
 }
 
 FReply FToolableTimeSliderController::OnMouseMove(SWidget& OwnerWidget
@@ -723,6 +833,31 @@ FReply FToolableTimeSliderController::OnMouseMoveImpl(SWidget& OwnerWidget
 	}
 	else if ((bLeftMouseDown || bMiddleMouseDown) && KeyAndMarkDragOperation.IsValid())
 	{
+		if (bDragMarkMovesRangeContents && ActiveDragTarget.IsSet() && ActiveDragTarget->IsMark())
+		{
+			bDragMarkMovesRangeContents = false;
+
+			// Shift+dragging a range body also carries the range's contents, sampled at the first drag
+			// update to match where the full view samples it
+			if (InPointerEvent.IsShiftDown())
+			{
+				// The drag gathers keys from both the timeline's own key selection and the Sequencer
+				// selection. SelectMarkRangeContents below resets only the Sequencer selection, so clear
+				// the timeline's first or keys selected outside the range get swept into the move.
+				Timeline.GetKeySelection().ClearSelectedKeys();
+
+				SelectMarkRangeContents(ActiveDragTarget->MarkIndex);
+
+				// Rebuild the drag operation so it snapshots the moving set from the contents selected
+				// above. This also re-anchors the drag on this first move, matching the full view's
+				// drag threshold.
+				KeyAndMarkDragOperation = MakeUnique<FToolableTimelineKeyAndMarkDragOperation<FChannelKeyCache>>(MouseInput
+					, GetViewRange()
+					, ActiveDragTarget->MarkIndex
+					, /*bInIncludeSelectedSections=*/true);
+			}
+		}
+
 		KeyAndMarkDragOperation->UpdateMarkDragAndKeys(MouseInput);
 
 		LastMousePosition = InPointerEvent.GetScreenSpacePosition();
@@ -776,16 +911,49 @@ FReply FToolableTimeSliderController::OnMouseMoveImpl(SWidget& OwnerWidget
 		{
 			HoverTarget.Reset();
 			HoverMarkIndex = INDEX_NONE;
+			HoverMarkedFrameRangeIndex = INDEX_NONE;
 			Timeline.GetKeySelection().ClearHoveredKeys();
 		}
 		else
 		{
 			HoverTarget = ResolveDragTarget(MouseInput, bInFromTimeSlider, /*bInUseMouseDownPosition=*/false);
-			HoverMarkIndex = HoverTarget.IsSet() ? HoverTarget->MarkIndex : INDEX_NONE;
 
-			TSet<FSequencerSelectedKey> NewHoveredKeys;
-			GetKeysUnderMouse(MouseInput, InPointerEvent.GetScreenSpacePosition(), NewHoveredKeys);
-			Timeline.GetKeySelection().SetHoveredKeys(NewHoveredKeys);
+			// Restrict the marked frames hover highlight to where the element is actually drawn. Ranges only within
+			// the band's mark rows (not the tick/frame-number/key area below), and single-frame marks only on the
+			// band's bottom row, which in Stack mode is the single shared row. Edge/body dragging can still reach
+			// into the timeline area. That is resolved separately on mouse-down, so only the highlight is gated here.
+			const float MarkedFrameLayerHeight = GetMarkedFrameLayerHeight(GetMarkedFrameBandRowCount());
+			const float SingleLayerHeight = GetMarkedFrameLayerHeight(1);
+			const float MarkRowTopY = FMath::Max(0.f, MarkedFrameLayerHeight - SingleLayerHeight);
+			const float MarkRowBottomY = FMath::Max(MarkedFrameLayerHeight, SingleLayerHeight);
+			const float MarkRangeRowsBottomY = MarkedFrameLayerHeight;
+			const double CursorY = MouseInput.LocalPosition.Y;
+			const bool bCursorInBand = CursorY <= MarkRangeRowsBottomY;
+			const bool bCursorOnMarkRow = CursorY >= MarkRowTopY && CursorY <= MarkRowBottomY;
+
+			const bool bHoverMark = HoverTarget.IsSet() && HoverTarget->IsMark() && !HoverTarget->IsRange() && bCursorOnMarkRow;
+			const bool bHoverMarkRange = HoverTarget.IsSet() && HoverTarget->IsRange() && bCursorInBand;
+
+			HoverMarkIndex = bHoverMark ? HoverTarget->MarkIndex : INDEX_NONE;
+			HoverMarkedFrameRangeIndex = bHoverMarkRange ? HoverTarget->MarkIndex : INDEX_NONE;
+
+			// ResolveDragTarget's key query already produced the strict hovered-key set, except when the
+			// active tool pre-empted it before the query ran. Its X-pixel fallback keys are looser than
+			// the highlight wants, but that path only runs when the strict query found nothing.
+			if (HoverTarget->HitType == EResolvedMouseHit::Tool && HoverTarget->bToolHasPriorityHit)
+			{
+				TSet<FSequencerSelectedKey> NewHoveredKeys;
+				GetKeysUnderMouse(MouseInput, InPointerEvent.GetScreenSpacePosition(), NewHoveredKeys);
+				Timeline.GetKeySelection().SetHoveredKeys(NewHoveredKeys);
+			}
+			else if (HoverTarget->bHoveredKeysFromPixelFallback)
+			{
+				Timeline.GetKeySelection().ClearHoveredKeys(/*bInSync=*/false);
+			}
+			else
+			{
+				Timeline.GetKeySelection().SetHoveredKeys(HoverTarget->HoveredKeys);
+			}
 		}
 	}
 
@@ -824,13 +992,19 @@ FReply FToolableTimeSliderController::OnMouseButtonDoubleClick(SWidget& OwnerWid
 
 	const FMouseInputData MouseInput(Timeline.AsShared(), InGeometry, InPointerEvent);
 
-	if (const TSharedPtr<IToolableTimelineToolFactory> FactoryToActivate
-		= FindToolFactoryToActivate(MouseInput, /*bInIsDoubleClick=*/true))
+	// Handle mark double-click before tool activation, because falling through would activate the retime tool,
+	// which sets the selection range to the view range
+	if (TryOpenMarkedFrameEditDialog(InGeometry, InPointerEvent, /*bInFromTimeSlider=*/true))
+	{
+		return FReply::Handled();
+	}
+
+	if (const TSharedPtr<IToolableTimelineToolFactory> FactoryToActivate = FindToolFactoryToActivate(MouseInput, /*bInIsDoubleClick=*/true))
 	{
 		const TSharedRef<FToolableTimelineBaseTool> NewTool = FactoryToActivate->CreateTool(Timeline);
-		const FFrameTime InputTickTime = ComputeMouseFrameTime(MouseInput, /*bInCheckSnapping=*/true);
+		const FFrameTime MouseFrameTime = ComputeMouseFrameTime(MouseInput, /*bInCheckSnapping=*/true);
 
-		ActivateTool(NewTool, MouseInput, InputTickTime);
+		ActivateTool(NewTool, MouseInput, MouseFrameTime);
 
 		OutReply = ActiveTool->OnMouseButtonDoubleClick(OwnerWidget, InGeometry, InPointerEvent);
 
@@ -846,7 +1020,9 @@ FReply FToolableTimeSliderController::OnMouseButtonDoubleClick(SWidget& OwnerWid
 		DeactivateTool();
 	}
 
-	return FSequencerTimeSliderController::OnMouseButtonDoubleClick(OwnerWidget, InGeometry, InPointerEvent);
+	// This handler only receives time slider band events, so the base fall-through takes the band path.
+	// The mark edit dialog attempt already ran above, so the fall-through skips its hit test.
+	return OnMouseButtonDoubleClickImpl(OwnerWidget, InGeometry, InPointerEvent, /*bInFromTimeSlider=*/true, /*bInTryMarkEditDialog=*/false);
 }
 
 void FToolableTimeSliderController::OnMouseEnter(SWidget& OwnerWidget, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
@@ -865,6 +1041,7 @@ void FToolableTimeSliderController::OnMouseLeave(SWidget& OwnerWidget, const FPo
 {
 	HoverTarget.Reset();
 	HoverMarkIndex = INDEX_NONE;
+	HoverMarkedFrameRangeIndex = INDEX_NONE;
 
 	Timeline.GetKeySelection().ResetHoveredKeysAndSelectionPreview();
 
@@ -899,29 +1076,40 @@ FCursorReply FToolableTimeSliderController::OnCursorQuery(const SWidget& OwnerWi
 		}
 	}
 
+	// A range's edges resize with a plain drag and show the resize cursor. Any other mark hit moves
+	// whole and shows the move cursor, matching the base time slider. The move drag operation also
+	// shows it, because that drag only ever moves marks whole (with any keys riding along).
 	if (KeyAndMarkDragOperation.IsValid())
+	{
+		return FCursorReply::Cursor(EMouseCursor::CardinalCross);
+	}
+
+	if (MouseDragType == DRAG_MARK_START
+		|| MouseDragType == DRAG_MARK_END)
 	{
 		return FCursorReply::Cursor(EMouseCursor::ResizeLeftRight);
 	}
 
-	if (ActiveDragTarget.IsSet())
+	if (MouseDragType == DRAG_MARK)
 	{
-		if (ActiveDragTarget->IsMark()
-			|| ActiveDragTarget->IsPlaybackRange()
-			|| ActiveDragTarget->IsSelectionRange())
-		{
-			return FCursorReply::Cursor(EMouseCursor::ResizeLeftRight);
-		}
+		return FCursorReply::Cursor(EMouseCursor::CardinalCross);
 	}
 
-	if (HoverTarget.IsSet())
+	const FResolvedDragTarget* CursorTarget = nullptr;
+	if (ActiveDragTarget.IsSet() && ActiveDragTarget->IsResizeTarget())
 	{
-		if (HoverTarget->IsMark()
-			|| HoverTarget->IsPlaybackRange()
-			|| HoverTarget->IsSelectionRange())
-		{
-			return FCursorReply::Cursor(EMouseCursor::ResizeLeftRight);
-		}
+		CursorTarget = &ActiveDragTarget.GetValue();
+	}
+	else if (HoverTarget.IsSet() && HoverTarget->IsResizeTarget())
+	{
+		CursorTarget = &HoverTarget.GetValue();
+	}
+
+	if (CursorTarget)
+	{
+		// Selection and playback range bounds keep the resize cursor
+		const bool bWholeMarkMove = CursorTarget->IsMark() && !CursorTarget->IsRangeEdge();
+		return FCursorReply::Cursor(bWholeMarkMove ? EMouseCursor::CardinalCross : EMouseCursor::ResizeLeftRight);
 	}
 
 	return FCursorReply::Unhandled();
@@ -980,12 +1168,30 @@ void FToolableTimeSliderController::OnFocusLost(SWidget& OwnerWidget, const FFoc
 
 TSharedPtr<SWidget> FToolableTimeSliderController::OpenContextMenu(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
 {
+	using namespace UE::Sequencer::MarkedFrameContextMenu;
+
 	const FMouseInputData MouseInput(Timeline.AsShared(), InGeometry, InPointerEvent);
 
 	if (const TSharedPtr<FSequencer> Sequencer = Timeline.GetSequencer())
 	{
 		TSet<FSequencerSelectedKey> KeysUnderMouse;
 		GetKeysUnderMouse(MouseInput, InPointerEvent.GetScreenSpacePosition(), KeysUnderMouse);
+
+		// Keys are tested before marks, matching ResolveDragTarget's press priority, so a key
+		// rendered at a marked frame's pixel still gets its own context menu
+		if (KeysUnderMouse.IsEmpty())
+		{
+			FSequencerMarkedFrameContextMenu::FArgs MarkedFrameArgs;
+			MarkedFrameArgs.WeakSequencer = Sequencer;
+			MarkedFrameArgs.WeakTimeSliderController = AsShared();
+			MarkedFrameArgs.Geometry = InGeometry;
+			MarkedFrameArgs.PointerEvent = InPointerEvent;
+			MarkedFrameArgs.FrameNumber = ComputeMouseFrameTime(MouseInput, /*bInCheckSnapping=*/true).FrameNumber;
+			if (const TSharedPtr<SWidget> MarkedFrameMenu = FSequencerMarkedFrameContextMenu::GenerateMarkedFrameContextMenu(MarkedFrameArgs))
+			{
+				return MarkedFrameMenu;
+			}
+		}
 
 		FToolableTimelineKeySelection& KeySelection = Timeline.GetKeySelection();
 		const USequencerSettings* const SequencerSettings = Timeline.GetSequencerSettings();
@@ -1197,6 +1403,11 @@ FReply FToolableTimeSliderController::TryBeginScrub(const FMouseInputData& InMou
 		}
 	}
 
+	return BeginScrubAt(InMouseInput);
+}
+
+FReply FToolableTimeSliderController::BeginScrubAt(const FMouseInputData& InMouseInput)
+{
 	// If scrub begins on empty space, clear key selection immediately.
 	// If scrub begins over keys, keep selection so mouse-up can decide the key selection behavior.
 	if (Timeline.GetTimelineSettings().Settings.bClearSelectionOnScrub)
@@ -1235,28 +1446,76 @@ FReply FToolableTimeSliderController::TryBeginScrub(const FMouseInputData& InMou
 FReply FToolableTimeSliderController::TryBeginMarkDrag(const FMouseInputData& InMouseInput)
 {
 	const TSharedPtr<FSequencerSelection> SequencerSelection = GetSequencerSelection();
+	const TArray<FMovieSceneMarkedFrame>& MarkedFrames = TimeSliderArgs.MarkedFrames.Get();
 	if (!SequencerSelection.IsValid()
 		|| !ActiveDragTarget.IsSet()
-		|| !ActiveDragTarget->IsMark())
+		|| !ActiveDragTarget->IsMark()
+		|| !MarkedFrames.IsValidIndex(ActiveDragTarget->MarkIndex))
 	{
 		return FReply::Unhandled();
 	}
 
 	FMarkedFrameSelection& MarkedFrameSelection = SequencerSelection->MarkedFrames;
 
-	const bool bToggleSelection = InMouseInput.PointerEvent.IsControlDown()
-		|| InMouseInput.PointerEvent.IsShiftDown();
+	const bool bControlDown = InMouseInput.PointerEvent.IsControlDown();
+	const bool bShiftDown = InMouseInput.PointerEvent.IsShiftDown();
+
+	const bool bHitRangeMark = MarkedFrames[ActiveDragTarget->MarkIndex].IsRange();
+
+	const bool bToggleSelection = bControlDown || bShiftDown;
 	const bool bMarkAlreadySelected = MarkedFrameSelection.IsSelected(ActiveDragTarget->MarkIndex);
 	if (!bToggleSelection && !bMarkAlreadySelected)
 	{
-		MarkedFrameSelection.Empty();
+		// Match the full view. A plain grab of an unselected mark becomes the exclusive selection,
+		// so previously selected keys and sections do not ride along with the drag.
+		SequencerSelection->Empty(~ESelectionTypeFlags::Outliner);
+		Timeline.GetKeySelection().ClearSelectedKeys();
 		MarkedFrameSelection.Select(ActiveDragTarget->MarkIndex);
+		bMarkSelectedOnMouseDown = true;
+	}
+	else if (bToggleSelection && !bMarkAlreadySelected)
+	{
+		// Ctrl/Shift also selects the grabbed mark so the drag moves it too, matching the full view.
+		// This must happen at mouse down, because the drag operation below snapshots the moving set on construction.
+		MarkedFrameSelection.Select(ActiveDragTarget->MarkIndex);
+		bMarkSelectedOnMouseDown = true;
+	}
+
+	// Selecting the range's contents is deferred to the first drag update in OnMouseMoveImpl. Selecting
+	// here would rewrite the key and section selection for a Shift+click that never drags, which the
+	// full view avoids by selecting contents only after its drag threshold. Shift is read there too,
+	// so both views decide contents-carry from the same moment.
+	bDragMarkMovesRangeContents = ActiveDragTarget->bIsRangeBody && bHitRangeMark;
+
+	if (ActiveDragTarget->IsRangeEdge())
+	{
+		LastMousePosition = InMouseInput.PointerEvent.GetScreenSpacePosition();
+		MouseDragType = ActiveDragTarget->bIsRangeStartEdge ? DRAG_MARK_START : DRAG_MARK_END;
+		DragMarkedFrameIndex = ActiveDragTarget->MarkIndex;
+		const FMovieSceneMarkedFrame& HitMarkedFrame = MarkedFrames[ActiveDragTarget->MarkIndex];
+		DragMarkedFrameBounds = TRange<FFrameNumber>(HitMarkedFrame.GetStartFrame(), HitMarkedFrame.GetEndFrame());
+		TimeSliderArgs.OnMarkBeginDrag.ExecuteIfBound();
+
+		return FReply::Handled()
+			.CaptureMouse(InMouseInput.OwnerWidget)
+			.UseHighPrecisionMouseMovement(InMouseInput.OwnerWidget)
+			.PreventThrottling();
+	}
+
+	// Alt expands the drag to every mark sharing the start frame only for line and label grabs,
+	// matching the full view. A range-body grab moves just the grabbed range.
+	if (InMouseInput.PointerEvent.IsAltDown() && !bControlDown && !bShiftDown && !ActiveDragTarget->bIsRangeBody)
+	{
+		SelectMarksAtSameStartFrame(ActiveDragTarget->MarkIndex);
 	}
 
 	LastMousePosition = InMouseInput.PointerEvent.GetScreenSpacePosition();
 	MouseDragType = DRAG_MARK;
 	TimeSliderArgs.OnMarkBeginDrag.ExecuteIfBound();
-	KeyAndMarkDragOperation = MakeUnique<FToolableTimelineKeyAndMarkDragOperation<FChannelKeyCache>>(InMouseInput, GetViewRange(), ActiveDragTarget->MarkIndex);
+	KeyAndMarkDragOperation = MakeUnique<FToolableTimelineKeyAndMarkDragOperation<FChannelKeyCache>>(InMouseInput
+		, GetViewRange()
+		, ActiveDragTarget->MarkIndex
+		, /*bInIncludeSelectedSections=*/false);
 
 	return Utils::MakeDragCaptureReply(InMouseInput.OwnerWidget);
 }
@@ -1310,7 +1569,9 @@ void FToolableTimeSliderController::ResetInput()
 	ResetMouseInput();
 
 	MouseDragType = DRAG_NONE;
+	DragMarkedFrameIndex = INDEX_NONE;
 	DistanceDragged = 0.f;
+	bMarkSelectedOnMouseDown = false;
 
 	ScrubDragOperation.Reset();
 	KeyAndMarkDragOperation.Reset();
@@ -1328,26 +1589,19 @@ void FToolableTimeSliderController::ResetInput()
 
 void FToolableTimeSliderController::EndAnyInProgressTransactionalDrag()
 {
-	switch (MouseDragType)
+	// Finalize a range contents drag inside the "Set Mark" transaction before it is ended.
+	// This issues the final ValueSet OnSectionMoved and FixRowIndices that tracks (e.g. camera cuts)
+	// rely on for their end-of-drag cleanup. A net-zero drag can still have moved sections out and
+	// back, and FinalizeDrag does nothing when no section ever moved.
+	if (KeyAndMarkDragOperation.IsValid())
 	{
-	case DRAG_PLAYBACK_START:
-	case DRAG_PLAYBACK_END:
-		TimeSliderArgs.OnPlaybackRangeEndDrag.ExecuteIfBound();
-		break;
-
-	case DRAG_SELECTION_START:
-	case DRAG_SELECTION_END:
-		TimeSliderArgs.OnSelectionRangeEndDrag.ExecuteIfBound();
-		break;
-
-	case DRAG_MARK:
-		TimeSliderArgs.OnMarkEndDrag.ExecuteIfBound();
-		break;
-
-	default:
-		break;
+		KeyAndMarkDragOperation->FinalizeDrag(Timeline.AsShared());
 	}
 
+	FSequencerTimeSliderController::EndAnyInProgressTransactionalDrag();
+
+	// Unlike the base, always clear the drag state. The toolable callers fully reset input after
+	// this and must not treat an interrupted non-transactional drag as a click.
 	MouseDragType = DRAG_NONE;
 	bMouseDownInRegion = false;
 }
@@ -1406,7 +1660,7 @@ FToolableTimeSliderController::FResolvedDragTarget FToolableTimeSliderController
 	const float MousePixel = InMouseInput.Geometry.AbsoluteToLocal(ScreenPosition).X;
 	const bool bHitScrubber = GetHitTestScrubPixelMetrics(InMouseInput.RangeToScreen).HandleRangePx.Contains(MousePixel);
 
-	// 1) Active tool
+	// 1) Active Tool
 	if (ActiveTool.IsValid())
 	{
 		Result.bToolHasPriorityHit = ActiveTool->WantsPriorityOverControllerHit(InMouseInput);
@@ -1418,9 +1672,87 @@ FToolableTimeSliderController::FResolvedDragTarget FToolableTimeSliderController
 		}
 	}
 
-	const FFrameRate TickResolution = GetTickResolution();
-	const TRange<double> SelectionRange = TimeSliderArgs.SelectionRange.Get() / TickResolution;
+	// 2) Keys. Tested before the range handles and marks. Key hits are Y-gated to the base timeline
+	// (not the mark range band), and a key rendered at a range-handle pixel should be grabbable there.
+	GetKeysUnderMouse(InMouseInput, ScreenPosition, Result.HoveredKeys);
+	if (Result.HoveredKeys.Num() > 0)
+	{
+		Result.HitType = EResolvedMouseHit::Key;
+		return Result;
+	}
 
+	// 3) Marks. Deliberately tested BEFORE the selection/playback range handles. The range hit tests
+	// are X-only, and mark ranges commonly start/end exactly at the playback bounds (and the selection
+	// range can be set from a mark range), so testing ranges first would make those mark range edges
+	// and marks permanently un-draggable. Only the scrub handle keeps priority. The base time slider
+	// orders its drag resolution the same way.
+	if (!bHitScrubber && !TimeSliderArgs.AreMarkedFramesLocked.Get())
+	{
+		const float MarkedFrameLayerHeight = GetMarkedFrameLayerHeight(GetMarkedFrameBandRowCount());
+		const float MajorTickDrawSize = static_cast<float>(GetMajorTickDrawSize());
+		const float TickLabelAreaStartY = FMath::Max(0.f, InMouseInput.Geometry.GetLocalSize().Y - MajorTickDrawSize);
+
+		const FMarkedFrameHitTestContext MarkedFrameContext(*this);
+
+		const bool bCanHitMarkedFrameRangeEdges = bInFromTimeSlider
+			&& (InMouseInput.LocalPosition.Y <= MarkedFrameLayerHeight || InMouseInput.LocalPosition.Y >= TickLabelAreaStartY);
+		if (bCanHitMarkedFrameRangeEdges)
+		{
+			bool bIsStartEdge = false;
+			if (HitTestMarkedFrameRangeEitherEdge(InMouseInput.Geometry, InMouseInput.RangeToScreen, InMouseInput.LocalPosition.X, MarkedFrameContext, &Result.MarkIndex, &bIsStartEdge, /*bInIncludeTimelineArea=*/true, InMouseInput.LocalPosition.Y))
+			{
+				Result.HitType = EResolvedMouseHit::Mark;
+				Result.bIsRangeStartEdge = bIsStartEdge;
+				Result.bIsRangeEndEdge = !bIsStartEdge;
+				return Result;
+			}
+		}
+
+		// A single mark draws on top of a range body and wins the hover and the grab.
+		// Range hits (line or label) resolve as the body on hover so ranges still highlight.
+		// On mouse-down the body is only taken on a miss.
+		int32 HitTestMarkIndex = INDEX_NONE;
+		const bool bHitTestMarkHit = HitTestMark(InMouseInput.Geometry
+			, InMouseInput.RangeToScreen
+			, MousePixel
+			, bInFromTimeSlider
+			, MarkedFrameContext
+			, &HitTestMarkIndex
+			, nullptr
+			, bInFromTimeSlider ? TOptional<float>(InMouseInput.LocalPosition.Y) : TOptional<float>());
+
+		const TArray<FMovieSceneMarkedFrame>& MarkedFrames = MarkedFrameContext.MarkedFrames;
+		if (bHitTestMarkHit && MarkedFrames.IsValidIndex(HitTestMarkIndex)
+			&& (bUseMouseDownPosition || !MarkedFrames[HitTestMarkIndex].IsRange()))
+		{
+			Result.MarkIndex = HitTestMarkIndex;
+			Result.HitType = EResolvedMouseHit::Mark;
+			return Result;
+		}
+
+		if (bInFromTimeSlider
+			&& HitTestMarkedFrameRange(InMouseInput.Geometry, InMouseInput.RangeToScreen, InMouseInput.LocalPosition, MarkedFrameContext, &Result.MarkIndex))
+		{
+			Result.HitType = EResolvedMouseHit::Mark;
+			Result.bIsRangeBody = true;
+			return Result;
+		}
+
+		if (bHitTestMarkHit)
+		{
+			// A range's line or label with no body under the cursor. Carry the range flag so the
+			// hover gate treats the hit like the body it belongs to instead of a single-frame mark.
+			Result.MarkIndex = HitTestMarkIndex;
+			Result.HitType = EResolvedMouseHit::Mark;
+			Result.bIsRangeBody = MarkedFrames.IsValidIndex(HitTestMarkIndex) && MarkedFrames[HitTestMarkIndex].IsRange();
+			return Result;
+		}
+	}
+
+	const FFrameRate TickResolution = GetTickResolution();
+
+	// 4) Selection Range
+	const TRange<double> SelectionRange = TimeSliderArgs.SelectionRange.Get() / TickResolution;
 	if (!bHitScrubber && !SelectionRange.IsEmpty())
 	{
 		if (HitTestRangeEnd(InMouseInput.RangeToScreen, SelectionRange, MousePixel))
@@ -1436,8 +1768,8 @@ FToolableTimeSliderController::FResolvedDragTarget FToolableTimeSliderController
 		}
 	}
 
+	// 5) Playback Range
 	const TRange<double> PlaybackRange = TimeSliderArgs.PlaybackRange.Get() / TickResolution;
-
 	if (!bHitScrubber && !TimeSliderArgs.IsPlaybackRangeLocked.Get())
 	{
 		if (HitTestRangeEnd(InMouseInput.RangeToScreen, PlaybackRange, MousePixel))
@@ -1453,14 +1785,6 @@ FToolableTimeSliderController::FResolvedDragTarget FToolableTimeSliderController
 		}
 	}
 
-	if (!bHitScrubber
-		&& !TimeSliderArgs.AreMarkedFramesLocked.Get()
-		&& HitTestMark(InMouseInput.Geometry, InMouseInput.RangeToScreen, MousePixel, bInFromTimeSlider, &Result.MarkIndex))
-	{
-		Result.HitType = EResolvedMouseHit::Mark;
-		return Result;
-	}
-
 	if (ActiveTool.IsValid() && ActiveTool->HasHoverHit())
 	{
 		Result.HitType = EResolvedMouseHit::Tool;
@@ -1471,6 +1795,7 @@ FToolableTimeSliderController::FResolvedDragTarget FToolableTimeSliderController
 	if (Result.HoveredKeys.Num() > 0)
 	{
 		Result.HitType = EResolvedMouseHit::Key;
+		Result.bHoveredKeysFromPixelFallback = true;
 		return Result;
 	}
 
@@ -1521,7 +1846,13 @@ void FToolableTimeSliderController::GetKeysUnderMouse(const FMouseInputData& InM
 
 	const UToolableTimelineSettings& TimelineSettings = Timeline.GetTimelineSettings();
 	const FVector2D MousePixel = InMouseInput.Geometry.AbsoluteToLocal(InMousePosition);
-	const float LocalHeight = InMouseInput.Geometry.GetLocalSize().Y;
+
+	// Keys render in the base-timeline area below the marked frame band (the KeyRenderer draws into
+	// BaseGeometry). Use the same layout helper as the draw and map the cursor into that base area, so the key hover
+	// zone lines up with where keys are drawn instead of sitting up in the band.
+	const FMarkedFrameBandGeometry BandGeometry = FMarkedFrameBandGeometry::Compute(InMouseInput.Geometry, GetMarkedFrameLayerHeight(GetMarkedFrameBandRowCount()), /*InMinBaseTimelineHeight=*/0.f);
+	const float LocalHeight = BandGeometry.BaseGeometry.GetLocalSize().Y;
+	const float LocalMouseY = BandGeometry.BaseGeometry.AbsoluteToLocal(InMousePosition).Y;
 
 	float KeyTop = 0.f;
 	float KeyBottom = LocalHeight;
@@ -1598,7 +1929,7 @@ void FToolableTimeSliderController::GetKeysUnderMouse(const FMouseInputData& InM
 		}
 	}
 
-	if (MousePixel.Y >= KeyTop && MousePixel.Y <= KeyBottom)
+	if (LocalMouseY >= KeyTop && LocalMouseY <= KeyBottom)
 	{
 		GetKeysAtPixelX(InMouseInput, MousePixel.X, OutKeys);
 	}
