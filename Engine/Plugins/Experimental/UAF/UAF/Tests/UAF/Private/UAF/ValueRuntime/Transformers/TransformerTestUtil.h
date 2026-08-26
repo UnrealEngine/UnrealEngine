@@ -175,8 +175,8 @@ namespace UE::UAF::Tests
 			{
 				const uint8* FirstValuePtr = nullptr;
 				const uint8* SecondValuePtr = nullptr;
-				Map.GetValueWithGetter(FAttributeSetIndex(0), [&FirstValuePtr](UScriptStruct*, const uint8* ValuePtr) { FirstValuePtr = ValuePtr; });
-				Map.GetValueWithGetter(FAttributeSetIndex(1), [&SecondValuePtr](UScriptStruct*, const uint8* ValuePtr) { SecondValuePtr = ValuePtr; });
+				Map.GetValueWithGetter(FAttributeSetIndex(0), [&FirstValuePtr](const UScriptStruct*, const uint8* ValuePtr) { FirstValuePtr = ValuePtr; });
+				Map.GetValueWithGetter(FAttributeSetIndex(1), [&SecondValuePtr](const UScriptStruct*, const uint8* ValuePtr) { SecondValuePtr = ValuePtr; });
 
 				const int64 ObservedStride = SecondValuePtr - FirstValuePtr;
 				if (ObservedStride != sizeof(AttributeType))

@@ -34,7 +34,7 @@ namespace UE::UAF::Tests
 
 			auto AddAttr = [&](FName Name, FUAFTestAttribute& Value) -> bool
 			{
-				return AttrMap->AddWithSetter(Name, [&](UScriptStruct* ValueType, uint8* OutValuePtr)
+				return AttrMap->AddWithSetter(Name, [&](const UScriptStruct* ValueType, uint8* OutValuePtr)
 				{
 					CHECK_MESSAGE("Attribute map unexpected type", ValueType == FUAFTestAttribute::StaticStruct());
 					if (ValueType == FUAFTestAttribute::StaticStruct())

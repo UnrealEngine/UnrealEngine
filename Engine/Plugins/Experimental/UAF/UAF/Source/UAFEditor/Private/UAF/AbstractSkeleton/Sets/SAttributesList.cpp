@@ -4,6 +4,7 @@
 
 #include "AttributeDragDrop.h"
 #include "Commands.h"
+#include "Animation/AnimData/AttributeIdentifier.h"
 #include "Animation/BuiltInAttributeTypes.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -78,7 +79,7 @@ namespace UE::UAF::Editor
 							[
 								SNew(SImage)
 									.Image(FAppStyle::Get().GetBrush("Icons.FilledCircle"))
-									.ColorAndOpacity(Item->SetGuid.IsValid() ? FLinearColor(FColor(31, 228, 75)) : FLinearColor(FColor(239, 53, 53)))
+									.ColorAndOpacity(Item->Binding.SetGuid.IsValid() ? FLinearColor(FColor(31, 228, 75)) : FLinearColor(FColor(239, 53, 53)))
 							]
 					]
 					+ SHorizontalBox::Slot()
@@ -117,13 +118,13 @@ namespace UE::UAF::Editor
 						SAssignNew(EditableTextBlock, SInlineEditableTextBlock)
 						.Text_Lambda([this]()
 							{
-								return FText::FromName(Item->Attribute.GetName());
+								return FText::FromName(Item->Binding.AttributeName);
 							})
 						.OnVerifyTextChanged_Lambda([this](const FText& Label, FText& ErrorMessage)
 							{
 								FName NewAttributeName = FName(Label.ToString());
-							
-								if (NewAttributeName == Item->Attribute.GetName())
+
+								if (NewAttributeName == Item->Binding.AttributeName)
 								{
 									return true; // Name unchanged
 								}
@@ -145,24 +146,8 @@ namespace UE::UAF::Editor
 						.OnTextCommitted_Lambda([this](const FText& InText, ETextCommit::Type CommitInfo)
 							{
 								const FScopedTransaction Transaction(LOCTEXT("RenameSelection", "Rename Selection"));
-								
-								FName NewAttributeName = FName(InText.ToString());
 
-								// The double call to RemoveAttributeFromSet here is intentional.
-								// If the attribute is bound then the first removal unbinds it.
-								// The second removal will remove the unbound attribute.
-
-								// TODO: This API is poor and needs changing to be clearer.
-							
-								if (Item->SetGuid.IsValid())
-								{
-									SetBinding->RemoveAttributeFromSet(Item->Attribute);
-								}
-								SetBinding->RemoveAttributeFromSet(Item->Attribute);
-
-								FAnimationAttributeIdentifier NewIdentifier(NewAttributeName, INDEX_NONE, NAME_None, Item->Attribute.GetType());
-				
-								SetBinding->AddAttributeToSet(NewIdentifier, Item->SetGuid);
+								SetBinding->RenameAttribute(Item->Binding.AttributeName, FName(InText.ToString()));
 							})
 					];
 			}
@@ -178,7 +163,7 @@ namespace UE::UAF::Editor
 					.IncludeFlags(EIncludeValueMapTypesFlag::Bound)
 					.SelectedType_Lambda([this]()
 					{
-						return Item->Attribute.GetType();
+						return Item->Binding.GetAttributeType();
 					})
 					.OnTypeSelected_Lambda([this](const UScriptStruct* InNewAttributeType)
 					{
@@ -319,8 +304,8 @@ namespace UE::UAF::Editor
 				for (const FAbstractSkeleton_AttributeBinding& Binding : SetBinding->GetAttributeBindings())
 				{
 					FName SetName = SetCollection->FindSetName(Binding.SetGuid);
-				
-					FListItemPtr BindingItem = MakeShared<FListItem>(Binding.SetGuid, SetName, Binding.Attribute);
+
+					FListItemPtr BindingItem = MakeShared<FListItem>(SetName, Binding);
 					ListItems.Add(BindingItem);
 				}
 			}
@@ -348,10 +333,9 @@ namespace UE::UAF::Editor
 			FCanExecuteAction::CreateSP(this, &SSetsAttributesList::IsSelectionNonEmpty));
 	}
 
-	SSetsAttributesList::FListItem::FListItem(FUAFSetGuid InSetGuid, const FName InSetName, const FAnimationAttributeIdentifier& InAttribute)
-		: Attribute(InAttribute)
+	SSetsAttributesList::FListItem::FListItem(const FName InSetName, const FAbstractSkeleton_AttributeBinding& InBinding)
+		: Binding(InBinding)
 		, SetName(InSetName)
-		, SetGuid(InSetGuid)
 	{
 	}
 
@@ -378,9 +362,9 @@ namespace UE::UAF::Editor
 					if (DragDropOp.IsValid())
 					{
 						const FScopedTransaction Transaction(LOCTEXT("AddAttributeToSet", "Add Attribute to Set"));
-						
-						SetBinding->AddAttributeToSet(TargetTreeItem->Attribute, DragDropOp->Sets[0].SetGuid);
-					
+
+						SetBinding->SetAttributeSet(TargetTreeItem->Binding.AttributeName, DragDropOp->Sets[0].SetGuid);
+
 						return FReply::Handled();
 					}
 
@@ -390,14 +374,14 @@ namespace UE::UAF::Editor
 				{
 					if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
 					{
-						TArray<FAnimationAttributeIdentifier> SelectedAttributes;
+						TArray<FName> SelectedAttributes;
 						SelectedAttributes.Reserve(ListView->GetNumItemsSelected());
-					
+
 						for (const FListItemPtr& Selected : ListView->GetSelectedItems())
 						{
-							SelectedAttributes.Add(Selected->Attribute);
+							SelectedAttributes.Add(Selected->Binding.AttributeName);
 						}
-					
+
 						const TSharedRef<FSetBindingEditor_AttributesDragDropOp> DragDropOp = FSetBindingEditor_AttributesDragDropOp::New(MoveTemp(SelectedAttributes));
 						return FReply::Handled().BeginDragDrop(DragDropOp);
 					}
@@ -407,24 +391,8 @@ namespace UE::UAF::Editor
 			.OnAttributeTypeChanged_Lambda([this, Item](TNonNullPtr<const UScriptStruct> InNewAttributeType)
 				{
 					const FScopedTransaction Transaction(LOCTEXT("UpdateAttributeName", "Update Attribute Type"));
-						
-					// The double call to RemoveAttributeFromSet here is intentional.
-					// If the attribute is bound then the first removal unbinds it.
-					// The second removal will remove the unbound attribute.
 
-					// TODO: This API is poor and needs changing to be clearer.
-				
-					if (!Item->SetName.IsNone())
-					{
-						SetBinding->RemoveAttributeFromSet(Item->Attribute);
-					}
-					SetBinding->RemoveAttributeFromSet(Item->Attribute);
-
-					// TODO: Will be removing FAnimationAttributeIdentifier here in favour of just (AttributeName, AttributeType)
-					// So this const cast will go away
-					FAnimationAttributeIdentifier NewIdentifier(Item->Attribute.GetName(), INDEX_NONE, NAME_None, const_cast<UScriptStruct*>(InNewAttributeType.Get()));
-				
-					SetBinding->AddAttributeToSet(NewIdentifier, Item->SetGuid);
+					SetBinding->SetAttributeType(Item->Binding.AttributeName, InNewAttributeType);
 				});
 	}
 
@@ -454,7 +422,7 @@ namespace UE::UAF::Editor
 			NewAttributeName = FName(FString::Format(TEXT("NewAttribute{0}"), { Suffix }));
 		}
 	
-		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(NewAttributeName, INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), FUAFSetGuid());
+		SetBinding->AddAttributeToSet(NewAttributeName, FFloatAnimationAttribute::StaticStruct(), FUAFSetGuid());
 
 		AttributeNamePendingRenaming = NewAttributeName;
 		
@@ -496,7 +464,7 @@ namespace UE::UAF::Editor
 		{
 			if (!Selected->SetName.IsNone())
 			{
-				SetBinding->RemoveAttributeFromSet(Selected->Attribute);
+				SetBinding->RemoveAttributeFromSet(Selected->Binding.AttributeName);
 			}
 		}
 	}
@@ -524,11 +492,11 @@ namespace UE::UAF::Editor
 			{
 				// First the attribute is removed from the set it is bound to and placed in the 'None' set.
 				// Attributes in the 'None' set are all the unbound attributes that the user has added to the list of attributes.
-				ensure(SetBinding->RemoveAttributeFromSet(Item->Attribute));
+				ensure(SetBinding->RemoveAttributeFromSet(Item->Binding.AttributeName));
 			}
 
 			// Then removing attributes from the 'None' set actually removes them.
-			ensure(SetBinding->RemoveAttributeFromSet(Item->Attribute));
+			ensure(SetBinding->RemoveAttributeFromSet(Item->Binding.AttributeName));
 		}
 	}
 
@@ -554,8 +522,7 @@ namespace UE::UAF::Editor
 					{
 						const FScopedTransaction Transaction(LOCTEXT("AddCurvesToSet", "Add Curve To Set"));
 
-						FAnimationAttributeIdentifier CurveAttrId(InCurve, INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct());
-						SetBinding->AddAttributeToSet(CurveAttrId, FUAFSetGuid());
+						SetBinding->AddAttributeToSet(InCurve, FFloatAnimationAttribute::StaticStruct(), FUAFSetGuid());
 
 						FSlateApplication::Get().DismissAllMenus();
 					}));
@@ -582,7 +549,10 @@ namespace UE::UAF::Editor
 
 							for (const FAnimationAttributeIdentifier& Attribute : InSelectedAttributes)
 							{
-								SetBinding->AddAttributeToSet(Attribute, FUAFSetGuid());
+								if (const UScriptStruct* const AttributeType = Attribute.GetType())
+								{
+									SetBinding->AddAttributeToSet(Attribute.GetName(), AttributeType, FUAFSetGuid());
+								}
 							}
 
 							FSlateApplication::Get().DismissAllMenus();
@@ -615,7 +585,7 @@ namespace UE::UAF::Editor
 	{
 		for (const FListItemPtr& Item : ListView->GetItems())
 		{
-			if (Item->Attribute.GetName() == AttributeName)
+			if (Item->Binding.AttributeName == AttributeName)
 			{
 				return Item;
 			}

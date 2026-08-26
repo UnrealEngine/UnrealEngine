@@ -104,8 +104,8 @@ namespace UE::UAF::ControlRig::Tests
 			SetBinding->AddBoneToSet(UpperBodyBoneMissingFromHierarchy, UpperBodySetGuid);
 			SetBinding->AddBoneToSet(LowerBodyBone, LowerBodySetGuid);
 
-			SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(UpperBodyFloatAttribute, INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), UpperBodySetGuid);
-			SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(LowerBodyFloatAttribute, INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), LowerBodySetGuid);
+			SetBinding->AddAttributeToSet(UpperBodyFloatAttribute, FFloatAnimationAttribute::StaticStruct(), UpperBodySetGuid);
+			SetBinding->AddAttributeToSet(LowerBodyFloatAttribute, FFloatAnimationAttribute::StaticStruct(), LowerBodySetGuid);
 
 			Schema = TStrongObjectPtr<UUAFAttributeSchema>(MakeAttributeSchema(SetBinding, nullptr));
 			REQUIRE_MESSAGE("Attribute schema should be valid", Schema.IsValid());

@@ -22,10 +22,10 @@ namespace UE::UAF
 		struct FDefaultConstructArgs
 		{
 			const FTypedSetSchema& TypedSet;
-			UScriptStruct* ValueType = nullptr;
+			const UScriptStruct* ValueType = nullptr;
 			FReallocFun ReallocFun = nullptr;
 
-			FDefaultConstructArgs(const FTypedSetSchema& InTypedSet, UScriptStruct* InValueType, FReallocFun InReallocFun)
+			FDefaultConstructArgs(const FTypedSetSchema& InTypedSet, const UScriptStruct* InValueType, FReallocFun InReallocFun)
 				: TypedSet(InTypedSet)
 				, ValueType(InValueType)
 				, ReallocFun(InReallocFun)
@@ -45,10 +45,10 @@ namespace UE::UAF
 		[[nodiscard]] UE_API const FTypedSetSchema& GetTypedSet() const;
 
 		// Returns the attribute type we map to
-		[[nodiscard]] UE_API UScriptStruct* GetAttributeType() const;
+		[[nodiscard]] UE_API const UScriptStruct* GetAttributeType() const;
 
 		// Returns the mapped value type
-		[[nodiscard]] UE_API UScriptStruct* GetValueType() const;
+		[[nodiscard]] UE_API const UScriptStruct* GetValueType() const;
 
 		// Returns the mapping key represented by this map
 		[[nodiscard]] UE_API FAttributeMappingKey GetMappingKey() const;
@@ -71,11 +71,11 @@ namespace UE::UAF
 
 		// Sets a value at the specified index using a value setter function
 		// The value setter (and/or caller) is responsible for validating the value type
-		virtual void SetValueWithSetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter) = 0;
+		virtual void SetValueWithSetter(FAttributeSetIndex Index, const TFunctionRef<void(const UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter) = 0;
 
 		// Gets a value at the specified index using a value getter function
 		// The value getter (and/or caller) is responsible for validating the value type
-		virtual void GetValueWithGetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const = 0;
+		virtual void GetValueWithGetter(FAttributeSetIndex Index, const TFunctionRef<void(const UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const = 0;
 
 		// Sets a value at the specified index
 		// The called is responsible for validating the value type matches the one contained within this map
@@ -107,7 +107,7 @@ namespace UE::UAF
 		const FTypedSetSchema* TypedSet = nullptr;
 
 		// The type of values this map contains
-		UScriptStruct* ValueTypeStruct = nullptr;
+		const UScriptStruct* ValueTypeStruct = nullptr;
 
 		// The total allocated size of this map
 		int32 AllocatedSize = 0;
@@ -169,11 +169,11 @@ namespace UE::UAF
 
 		// Sets a value at the specified index using a value setter function
 		// The value setter (and/or caller) is responsible for validating the value type
-		virtual void SetValueWithSetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter) override;
+		virtual void SetValueWithSetter(FAttributeSetIndex Index, const TFunctionRef<void(const UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter) override;
 
 		// Gets a value at the specified index using a value getter function
 		// The value getter (and/or caller) is responsible for validating the value type
-		virtual void GetValueWithGetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const override;
+		virtual void GetValueWithGetter(FAttributeSetIndex Index, const TFunctionRef<void(const UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const override;
 
 	protected:
 		// Constructs a map
@@ -373,7 +373,7 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline void TBoundValueMap<InValueType>::SetValueWithSetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter)
+	inline void TBoundValueMap<InValueType>::SetValueWithSetter(FAttributeSetIndex Index, const TFunctionRef<void(const UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter)
 	{
 		checkf((Index.GetInt() >= 0) & (Index.GetInt() < NumValues), TEXT("Map index out of bounds: %lld into an map of size %lld"), (long long)Index.GetInt(), (long long)NumValues); // & for one branch
 		InValueType* ValuePtr = GetData() + Index.GetInt();
@@ -381,7 +381,7 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline void TBoundValueMap<InValueType>::GetValueWithGetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const
+	inline void TBoundValueMap<InValueType>::GetValueWithGetter(FAttributeSetIndex Index, const TFunctionRef<void(const UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const
 	{
 		checkf((Index.GetInt() >= 0) & (Index.GetInt() < NumValues), TEXT("Map index out of bounds: %lld into an map of size %lld"), (long long)Index.GetInt(), (long long)NumValues); // & for one branch
 		const InValueType* ValuePtr = GetData() + Index.GetInt();

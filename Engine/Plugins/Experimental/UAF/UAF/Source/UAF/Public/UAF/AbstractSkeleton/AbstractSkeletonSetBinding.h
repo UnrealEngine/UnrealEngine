@@ -7,7 +7,9 @@
 #include "Animation/AnimData/AttributeIdentifier.h"
 #include "Animation/BuiltInAttributeTypes.h"
 #include "Misc/TransactionallySafeRWLock.h"
+#include "Templates/NonNullPointer.h"
 #include "UObject/ObjectKey.h"
+#include "UObject/SoftObjectPath.h"
 
 #include "AbstractSkeletonSetBinding.generated.h"
 
@@ -38,12 +40,56 @@ struct FAbstractSkeleton_AttributeBinding
 {
 	GENERATED_BODY()
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FAbstractSkeleton_AttributeBinding() = default;
+	~FAbstractSkeleton_AttributeBinding() = default;
+	FAbstractSkeleton_AttributeBinding(const FAbstractSkeleton_AttributeBinding&) = default;
+	FAbstractSkeleton_AttributeBinding(FAbstractSkeleton_AttributeBinding&&) = default;
+	FAbstractSkeleton_AttributeBinding& operator=(const FAbstractSkeleton_AttributeBinding&) = default;
+	FAbstractSkeleton_AttributeBinding& operator=(FAbstractSkeleton_AttributeBinding&&) = default;
+
+	FAbstractSkeleton_AttributeBinding(const FName InAttributeName, const TNonNullPtr<const UScriptStruct> InAttributeType, const FUAFSetGuid& InSetGuid)
+		: SetGuid(InSetGuid)
+		, AttributeName(InAttributeName)
+		, AttributeTypePath(InAttributeType.Get())
+		, AttributeType(InAttributeType.Get())
+	{
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	[[nodiscard]] const UScriptStruct* GetAttributeType() const { return AttributeType; }
+
+	void SetAttributeType(TNonNullPtr<const UScriptStruct> InAttributeType);
+
+	void PostSerialize(const FArchive& Ar);
+
 	UPROPERTY()
 	FUAFSetGuid SetGuid;
 
-	// TODO: Don't use FAnimationAttributeIdentifier
 	UPROPERTY()
-	FAnimationAttributeIdentifier Attribute;
+	FName AttributeName;
+
+private:
+	UPROPERTY()
+	FSoftObjectPath AttributeTypePath;
+
+	UPROPERTY(Transient)
+	TObjectPtr<const UScriptStruct> AttributeType;
+
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(6.0, "Use AttributeName and GetAttributeType instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use AttributeName and GetAttributeType instead."))
+	FAnimationAttributeIdentifier Attribute_DEPRECATED;
+#endif // WITH_EDITORONLY_DATA
+};
+
+template<>
+struct TStructOpsTypeTraits<FAbstractSkeleton_AttributeBinding> : public TStructOpsTypeTraitsBase2<FAbstractSkeleton_AttributeBinding>
+{
+	enum
+	{
+		WithPostSerialize = true,
+	};
 };
 
 UCLASS(MinimalAPI, BlueprintType)
@@ -99,27 +145,38 @@ public:
 	// Adds all the default attributes that should always be present
 	UE_API void AddDefaultAttributes();
 
-	UE_API bool AddAttributeToSet(const FAnimationAttributeIdentifier Attribute, const FUAFSetGuid& SetGuid);
+	UE_API bool AddAttributeToSet(FName AttributeName, TNonNullPtr<const UScriptStruct> AttributeType, const FUAFSetGuid& SetGuid);
 
 	// Note this function does two different things depending on the type of attribute provided.
 	// If the attribute is bound then it is unbound from its set. This does not remove it from the
 	// set binding and instead just assigns it to the NANE_None set.
 	// If the attribute is unbound then it is completely removed from the set binding.
 	// TODO: This function needs to be changed to avoid confusion
-	UE_API bool RemoveAttributeFromSet(const FAnimationAttributeIdentifier Attribute);
+	UE_API bool RemoveAttributeFromSet(FName AttributeName);
 
 	// Unbinds all attributes bound to a set. Returns whether or not any attributes were removed.
 	UE_API bool RemoveAllFromSet(const FUAFSetGuid& SetGuid);
-	
+
+	// Moves an attribute that this binding already stores into another set.
+	// Pass an invalid set guid to unbind the attribute while keeping it stored.
+	UE_API bool SetAttributeSet(FName AttributeName, const FUAFSetGuid& SetGuid);
+
+	// Changes the type of an attribute that this binding already stores, keeping its set.
+	UE_API bool SetAttributeType(FName AttributeName, TNonNullPtr<const UScriptStruct> AttributeType);
+
+	// Renames an attribute that this binding already stores, keeping its set and its type.
+	// Fails if an attribute called NewAttributeName is already stored.
+	UE_API bool RenameAttribute(FName AttributeName, FName NewAttributeName);
+
 	// Returns if an attribute with the given name is currently stored in this set binding.
 	// Note that an attribute existing does not mean it is bound to a set.
-	[[nodiscard]] UE_API bool ContainsAttribute(const FName AttributeName) const;
-	
+	[[nodiscard]] UE_API bool ContainsAttribute(FName AttributeName) const;
+
 	// Returns true if the provided attribute is in ANY set
-	UE_API bool IsAttributeInSet(const FAnimationAttributeIdentifier Attribute) const;
+	UE_API bool IsAttributeInSet(FName AttributeName) const;
 
 	// Returns true if the provided attribute is in the provided set
-	UE_API bool IsAttributeInSet(const FAnimationAttributeIdentifier Attribute, const FUAFSetGuid& SetGuid) const;
+	UE_API bool IsAttributeInSet(FName AttributeName, const FUAFSetGuid& SetGuid) const;
 
 	UE_API const TConstArrayView<FAbstractSkeleton_AttributeBinding> GetAttributeBindings() const;
 
@@ -161,6 +218,8 @@ private:
 	// to remove any bindings that are bound to invalid sets
 	void FilterOrphanedBindings();
 #endif
+
+	[[nodiscard]] FAbstractSkeleton_AttributeBinding* FindAttributeBinding(FName AttributeName);
 
 	void ClearBindings();
 

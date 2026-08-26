@@ -33,9 +33,9 @@ namespace UE::UAF::Tests
 		FUAFSetGuid SetBGuid = SetCollection->FindSetGuid(TEXT("SetB"));
 		FUAFSetGuid SetCGuid = SetCollection->FindSetGuid(TEXT("SetC"));
 
-		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrA"), INDEX_NONE, NAME_None, FTransformAnimationAttribute::StaticStruct()), SetAGuid);
-		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrB"), INDEX_NONE, NAME_None, FTransformAnimationAttribute::StaticStruct()), SetBGuid);
-		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrC"), INDEX_NONE, NAME_None, FTransformAnimationAttribute::StaticStruct()), SetCGuid);
+		SetBinding->AddAttributeToSet(TEXT("AttrA"), FTransformAnimationAttribute::StaticStruct(), SetAGuid);
+		SetBinding->AddAttributeToSet(TEXT("AttrB"), FTransformAnimationAttribute::StaticStruct(), SetBGuid);
+		SetBinding->AddAttributeToSet(TEXT("AttrC"), FTransformAnimationAttribute::StaticStruct(), SetCGuid);
 
 		const UUAFAttributeSchema* Schema = SetBinding->GetOrAddAttributeSchema(nullptr);
 		const FNamedSetSchema& SetA = *Schema->FindNamedSet("SetA");

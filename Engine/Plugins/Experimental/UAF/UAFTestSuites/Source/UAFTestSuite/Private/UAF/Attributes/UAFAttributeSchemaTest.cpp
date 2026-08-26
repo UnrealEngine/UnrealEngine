@@ -285,12 +285,12 @@ namespace UE::UAF::Tests
 			Binding->AddBoneToSet(TEXT("Pelvis"), FullBodyGuid);
 			Binding->AddBoneToSet(TEXT("Spine_01"), FullBodyGuid);
 			Binding->AddBoneToSet(TEXT("Spine_02"), FullBodyGuid);
-			Binding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrFloat0"), INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), FullBodyGuid);
+			Binding->AddAttributeToSet(TEXT("AttrFloat0"), FFloatAnimationAttribute::StaticStruct(), FullBodyGuid);
 
 			Binding->AddBoneToSet(TEXT("Head"), UpperBodyGuid);
 			Binding->AddBoneToSet(TEXT("LeftArm"), UpperBodyGuid);
 			Binding->AddBoneToSet(TEXT("RightArm"), UpperBodyGuid);
-			Binding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrFloat1"), INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), UpperBodyGuid);
+			Binding->AddAttributeToSet(TEXT("AttrFloat1"), FFloatAnimationAttribute::StaticStruct(), UpperBodyGuid);
 
 			TArray<FName> FloatAttributeNames;
 			FloatAttributeNames.Add(TEXT("AttrFloat0"));
@@ -738,7 +738,6 @@ namespace UE::UAF::Tests
 						for (int32 FloatAttributeIndex = 0; FloatAttributeIndex < FloatAttributeNames.Num(); ++FloatAttributeIndex)
 						{
 							const FName AttributeName = FloatAttributeNames[FloatAttributeIndex];
-							FAnimationAttributeIdentifier Attribute(AttributeName, INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct());
 
 							const FAttributeSetKey Key = FloatSet->FindKey(AttributeName);
 							const FAttributeSetIndex Index = FloatSet->FindIndex(AttributeName);
@@ -748,7 +747,7 @@ namespace UE::UAF::Tests
 
 							FUAFSetGuid UpperBodySetGuid = SetCollection->FindSetGuid(UpperBodySet->GetName());
 							
-							if (Binding->IsAttributeInSet(Attribute, UpperBodySetGuid))
+							if (Binding->IsAttributeInSet(AttributeName, UpperBodySetGuid))
 							{
 								AddErrorIfFalse(Key.IsValid(), TEXT("FindKey returned an unexpected value"));
 								AddErrorIfFalse(Index.IsValid(), TEXT("FindIndex returned an unexpected value"));

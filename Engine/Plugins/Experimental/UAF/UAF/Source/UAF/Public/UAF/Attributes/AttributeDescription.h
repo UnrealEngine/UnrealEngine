@@ -16,14 +16,14 @@ namespace UE::UAF
 		FName ParentName;
 
 		// The attribute type
-		UScriptStruct* Type = nullptr;
+		const UScriptStruct* Type = nullptr;
 
 		// The LOD at which this attribute is active
 		int32 LOD = 0;
 
 		FAttributeDescription() = default;
 
-		FAttributeDescription(FName InName, FName InParentName, UScriptStruct* InType, int32 InLOD)
+		FAttributeDescription(FName InName, FName InParentName, const UScriptStruct* InType, int32 InLOD)
 			: Name(InName)
 			, ParentName(InParentName)
 			, Type(InType)

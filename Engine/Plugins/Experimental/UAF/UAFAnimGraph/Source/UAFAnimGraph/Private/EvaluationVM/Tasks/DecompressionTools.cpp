@@ -873,7 +873,7 @@ void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequen
 							FBoundValueMap* Map = OutCollection.GetBoundValueMaps().Find(FAttributeMappingKey::MakeFromTo(AttributeType));
 							checkf(Map != nullptr, TEXT("This attribute exists within our named set but isn't present in the output collection"));
 
-							Map->SetValueWithSetter(SetIndex, [&ExtractionContext, &BakedAttribute](UScriptStruct* ValueType, uint8* OutValuePtr)
+							Map->SetValueWithSetter(SetIndex, [&ExtractionContext, &BakedAttribute](const UScriptStruct* ValueType, uint8* OutValuePtr)
 								{
 									BakedAttribute.Value.EvaluateToPtr(ValueType, ExtractionContext.CurrentTime, OutValuePtr);
 								});
@@ -888,7 +888,7 @@ void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequen
 						// This attribute type is unknown within our binding, it is dynamic
 						FUnboundValueMap* AttributeMap = OutCollection.GetUnboundValueMaps().FindOrAdd(AttributeType);
 
-						AttributeMap->AddWithSetter(AttributeName, [&ExtractionContext, &BakedAttribute](UScriptStruct* ValueType, uint8* OutValuePtr)
+						AttributeMap->AddWithSetter(AttributeName, [&ExtractionContext, &BakedAttribute](const UScriptStruct* ValueType, uint8* OutValuePtr)
 							{
 								BakedAttribute.Value.EvaluateToPtr(ValueType, ExtractionContext.CurrentTime, OutValuePtr);
 							});
@@ -915,7 +915,7 @@ void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequen
 						FBoundValueMap* Map = OutCollection.FindSetMap(FAttributeMappingKey::MakeFromTo(AttributeType));
 						checkf(Map != nullptr, TEXT("This attribute exists within our named set but isn't present in the output collection"));
 
-						Map->SetValueWithSetter(SetIndex, [&ExtractionContext, &BakedAttribute](UScriptStruct* ValueType, uint8* OutValuePtr)
+						Map->SetValueWithSetter(SetIndex, [&ExtractionContext, &BakedAttribute](const UScriptStruct* ValueType, uint8* OutValuePtr)
 							{
 								BakedAttribute.Value.EvaluateToPtr(ValueType, ExtractionContext.CurrentTime, OutValuePtr);
 							});
@@ -930,7 +930,7 @@ void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequen
 					// This attribute type is unknown within our binding, it is dynamic
 					FUnboundValueMap* AttributeMap = OutCollection.FindOrAddMap(AttributeType);
 
-					AttributeMap->AddWithSetter(AttributeName, [&ExtractionContext, &BakedAttribute](UScriptStruct* ValueType, uint8* OutValuePtr)
+					AttributeMap->AddWithSetter(AttributeName, [&ExtractionContext, &BakedAttribute](const UScriptStruct* ValueType, uint8* OutValuePtr)
 						{
 							BakedAttribute.Value.EvaluateToPtr(ValueType, ExtractionContext.CurrentTime, OutValuePtr);
 						});

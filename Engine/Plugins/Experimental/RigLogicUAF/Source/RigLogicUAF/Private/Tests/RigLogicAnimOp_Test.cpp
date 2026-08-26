@@ -170,7 +170,7 @@ namespace UE::UAF::Tests
 		UScriptStruct* FloatType = FFloatAnimationAttribute::StaticStruct();
 		auto AddFloatAttr = [Binding, FloatType](const FName Name)
 		{
-			Binding->AddAttributeToSet(FAnimationAttributeIdentifier(Name, INDEX_NONE, NAME_None, FloatType), FUAFSetGuid());
+			Binding->AddAttributeToSet(Name, FloatType, FUAFSetGuid());
 		};
 
 		// Raw controls: DNA names use "<obj>.<attr>", FDNAIndexMapping rewrites them to

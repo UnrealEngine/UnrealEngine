@@ -27,12 +27,12 @@ namespace UE::UAF
 			// The transform type our bone transforms should use
 			EBoneTransformType TransformType = DEFAULT_BONE_TRANSFORM_TYPE;
 
-			FConstructArgs(const FTypedSetSchema& InTypedSet, UScriptStruct* InValueType, FReallocFun InReallocFun)
+			FConstructArgs(const FTypedSetSchema& InTypedSet, const UScriptStruct* InValueType, FReallocFun InReallocFun)
 				: FBoundValueMap::FDefaultConstructArgs(InTypedSet, InValueType, InReallocFun)
 			{
 			}
 
-			FConstructArgs(const FTypedSetSchema& InTypedSet, UScriptStruct* InValueType, FReallocFun InReallocFun, EBoneTransformType InTransformType)
+			FConstructArgs(const FTypedSetSchema& InTypedSet, const UScriptStruct* InValueType, FReallocFun InReallocFun, EBoneTransformType InTransformType)
 				: FBoundValueMap::FDefaultConstructArgs(InTypedSet, InValueType, InReallocFun)
 				, TransformType(InTransformType)
 			{
@@ -84,11 +84,11 @@ namespace UE::UAF
 
 		// Sets a value at the specified index using a value setter function
 		// The value setter (and/or caller) is responsible for validating the value type
-		virtual void SetValueWithSetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter) override;
+		virtual void SetValueWithSetter(FAttributeSetIndex Index, const TFunctionRef<void(const UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter) override;
 
 		// Gets a value at the specified index using a value getter function
 		// The value getter (and/or caller) is responsible for validating the value type
-		virtual void GetValueWithGetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const override;
+		virtual void GetValueWithGetter(FAttributeSetIndex Index, const TFunctionRef<void(const UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const override;
 
 	protected:
 		// We align our values to 16 bytes
@@ -294,7 +294,7 @@ namespace UE::UAF
 		return ValuesPtr;
 	}
 
-	inline void TBoundValueMap<FBoneTransformAnimationAttribute>::SetValueWithSetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter)
+	inline void TBoundValueMap<FBoneTransformAnimationAttribute>::SetValueWithSetter(FAttributeSetIndex Index, const TFunctionRef<void(const UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter)
 	{
 		checkf((Index.GetInt() >= 0) & (Index.GetInt() < NumValues), TEXT("Map index out of bounds: %lld into an map of size %lld"), (long long)Index.GetInt(), (long long)NumValues); // & for one branch
 
@@ -303,7 +303,7 @@ namespace UE::UAF
 		SetValue(Index, TempValue);
 	}
 
-	inline void TBoundValueMap<FBoneTransformAnimationAttribute>::GetValueWithGetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const
+	inline void TBoundValueMap<FBoneTransformAnimationAttribute>::GetValueWithGetter(FAttributeSetIndex Index, const TFunctionRef<void(const UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const
 	{
 		checkf((Index.GetInt() >= 0) & (Index.GetInt() < NumValues), TEXT("Map index out of bounds: %lld into an map of size %lld"), (long long)Index.GetInt(), (long long)NumValues); // & for one branch
 

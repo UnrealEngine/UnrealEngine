@@ -39,10 +39,10 @@ namespace UE::UAF
 		[[nodiscard]] const FAttributeMappingKey& GetKey() const;
 
 		// Returns the attribute type of the current map entry
-		[[nodiscard]] UScriptStruct* GetAttributeType() const;
+		[[nodiscard]] const UScriptStruct* GetAttributeType() const;
 
 		// Returns the value type of the current map entry
-		[[nodiscard]] UScriptStruct* GetValueType() const;
+		[[nodiscard]] const UScriptStruct* GetValueType() const;
 
 		// Returns the map from the current entry
 		[[nodiscard]] MapType GetMap() const;
@@ -356,13 +356,13 @@ namespace UE::UAF
 	}
 
 	template<class ContainerType>
-	inline UScriptStruct* TBoundMapCollectionIterator<ContainerType>::GetAttributeType() const
+	inline const UScriptStruct* TBoundMapCollectionIterator<ContainerType>::GetAttributeType() const
 	{
 		return EntryPtr->Key.GetAttributeType();
 	}
 
 	template<class ContainerType>
-	inline UScriptStruct* TBoundMapCollectionIterator<ContainerType>::GetValueType() const
+	inline const UScriptStruct* TBoundMapCollectionIterator<ContainerType>::GetValueType() const
 	{
 		return EntryPtr->Key.GetValueType();
 	}

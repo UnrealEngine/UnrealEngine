@@ -91,12 +91,12 @@ namespace UE::UAF::Tests
 			Binding->AddBoneToSet(TEXT("Pelvis"), FullBodySetGuid);
 			Binding->AddBoneToSet(TEXT("Spine_01"), FullBodySetGuid);
 			Binding->AddBoneToSet(TEXT("Spine_02"), FullBodySetGuid);
-			Binding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrFloat0"), INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), FullBodySetGuid);
+			Binding->AddAttributeToSet(TEXT("AttrFloat0"), FFloatAnimationAttribute::StaticStruct(), FullBodySetGuid);
 
 			Binding->AddBoneToSet(TEXT("Head"), UpperBodySetGuid);
 			Binding->AddBoneToSet(TEXT("LeftArm"), UpperBodySetGuid);
 			Binding->AddBoneToSet(TEXT("RightArm"), UpperBodySetGuid);
-			Binding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrFloat1"), INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), UpperBodySetGuid);
+			Binding->AddAttributeToSet(TEXT("AttrFloat1"), FFloatAnimationAttribute::StaticStruct(), UpperBodySetGuid);
 
 			Schema = TStrongObjectPtr<UUAFAttributeSchema>(MakeAttributeSchema(Binding, nullptr));
 			REQUIRE_MESSAGE("Attribute schema should be valid", Schema.IsValid());
@@ -940,12 +940,12 @@ PRAGMA_ENABLE_CAST_FUNCTION_TYPE_MISMATCH_WARNINGS
 			Binding->AddBoneToSet(TEXT("Pelvis"), FullBodySetGuid);
 			Binding->AddBoneToSet(TEXT("Spine_01"), FullBodySetGuid);
 			Binding->AddBoneToSet(TEXT("Spine_02"), FullBodySetGuid);
-			Binding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrFloat0"), INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), FullBodySetGuid);
+			Binding->AddAttributeToSet(TEXT("AttrFloat0"), FFloatAnimationAttribute::StaticStruct(), FullBodySetGuid);
 
 			Binding->AddBoneToSet(TEXT("Head"), UpperBodySetGuid);
 			Binding->AddBoneToSet(TEXT("LeftArm"), UpperBodySetGuid);
 			Binding->AddBoneToSet(TEXT("RightArm"), UpperBodySetGuid);
-			Binding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrFloat1"), INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), UpperBodySetGuid);
+			Binding->AddAttributeToSet(TEXT("AttrFloat1"), FFloatAnimationAttribute::StaticStruct(), UpperBodySetGuid);
 
 			Schema = TStrongObjectPtr<UUAFAttributeSchema>(MakeAttributeSchema(Binding, nullptr));
 			REQUIRE_MESSAGE("Attribute schema should be valid", Schema.IsValid());

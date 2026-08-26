@@ -8,7 +8,7 @@
 
 namespace UE::UAF
 {
-	FTypedSetSchema::FTypedSetSchema(FNamedSetSchema& InNamedSet, TNonNullPtr<UScriptStruct> InType, uint8* InStreams, TConstArrayView<FAttributeDescription> InSetAttributes, TConstArrayView<FName> InBindingAttributes)
+	FTypedSetSchema::FTypedSetSchema(FNamedSetSchema& InNamedSet, TNonNullPtr<const UScriptStruct> InType, uint8* InStreams, TConstArrayView<FAttributeDescription> InSetAttributes, TConstArrayView<FName> InBindingAttributes)
 		: Type(InType)
 		, NamedSet(InNamedSet)
 	{

@@ -133,7 +133,7 @@ namespace UE::UAF
 		DynamicOther.NumValues = NumValues;
 	}
 
-	bool FDynamicUnboundValueMap::AddWithSetter(FName Name, const TFunctionRef<void(UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter)
+	bool FDynamicUnboundValueMap::AddWithSetter(FName Name, const TFunctionRef<void(const UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter)
 	{
 		FName* Names = GetNames();
 
@@ -173,7 +173,7 @@ namespace UE::UAF
 		return true;
 	}
 
-	void FDynamicUnboundValueMap::GetValueWithGetter(int32 Index, const TFunctionRef<void(UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const
+	void FDynamicUnboundValueMap::GetValueWithGetter(int32 Index, const TFunctionRef<void(const UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const
 	{
 		checkf((Index >= 0) & (Index < NumValues), TEXT("Map index out of bounds: %lld into a map of size %lld"), (long long)Index, (long long)NumValues);
 		const uint8* ValuePtr = GetValues() + Index * ElementSize;
@@ -242,7 +242,7 @@ namespace UE::UAF
 		return true;
 	}
 
-	bool FDynamicUnboundValueMap::AppendWithSetter(FName Name, const TFunctionRef<void(UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter)
+	bool FDynamicUnboundValueMap::AppendWithSetter(FName Name, const TFunctionRef<void(const UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter)
 	{
 		FName* Names = GetNames();
 

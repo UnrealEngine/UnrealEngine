@@ -32,7 +32,7 @@ namespace UE::UAF
 		[[nodiscard]] UE_API TNonNullPtr<const UUAFAttributeSchema> GetAttributeSchema() const;
 
 		// Returns the type of attributes held in this set, O(1)
-		[[nodiscard]] UScriptStruct* GetType() const;
+		[[nodiscard]] const UScriptStruct* GetType() const;
 
 		// Returns the LOD of this set, O(1)
 		[[nodiscard]] UE_API int32 GetLOD() const;
@@ -94,7 +94,7 @@ namespace UE::UAF
 		[[nodiscard]] bool IsValidIndex(FAttributeSetIndex AttributeIndex) const;
 
 	private:
-		FTypedSetSchema(FNamedSetSchema& InNamedSet, TNonNullPtr<UScriptStruct> InType, uint8* InStreams, TConstArrayView<FAttributeDescription> InSetAttributes, TConstArrayView<FName> InBindingAttributes);
+		FTypedSetSchema(FNamedSetSchema& InNamedSet, TNonNullPtr<const UScriptStruct> InType, uint8* InStreams, TConstArrayView<FAttributeDescription> InSetAttributes, TConstArrayView<FName> InBindingAttributes);
 
 		// Our six attribute streams live back to back within the schema's blob.
 		// They are ordered by descending element alignment so no interior padding is needed.
@@ -105,7 +105,7 @@ namespace UE::UAF
 		[[nodiscard]] static size_t GetStreamBytes(int32 InNumAttributes, int32 InNumBindingAttributes);
 
 		// The type that attributes in this set have, never null
-		UScriptStruct* Type;
+		const UScriptStruct* Type;
 
 		// The named set that contains us, we reach the owning schema through it
 		FNamedSetSchema& NamedSet;
@@ -139,7 +139,7 @@ namespace UE::UAF
 		return NamedSet;
 	}
 
-	inline UScriptStruct* FTypedSetSchema::GetType() const
+	inline const UScriptStruct* FTypedSetSchema::GetType() const
 	{
 		return Type;
 	}

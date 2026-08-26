@@ -60,11 +60,11 @@ namespace UE::UAF
 		// Adds a new mapping, sets the value using the provided setter, O(logN)
 		// Returns whether or not we inserted (we can fail if a value with that name already exists)
 		// The value setter (and/or caller) is responsible for validating the value type
-		virtual bool AddWithSetter(FName Name, const TFunctionRef<void(UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter) = 0;
+		virtual bool AddWithSetter(FName Name, const TFunctionRef<void(const UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter) = 0;
 
 		// Gets a value at the specified index using a value getter function, O(1)
 		// The value getter (and/or caller) is responsible for validating the value type
-		virtual void GetValueWithGetter(int32 Index, const TFunctionRef<void(UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const = 0;
+		virtual void GetValueWithGetter(int32 Index, const TFunctionRef<void(const UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const = 0;
 
 		// Empties the map while preserving its reserved capacity
 		virtual void Reset() = 0;
@@ -164,11 +164,11 @@ namespace UE::UAF
 		// Adds a new mapping, sets the value using the provided setter, O(logN)
 		// Returns whether or not we inserted (we can fail if a value with that name already exists)
 		// The value setter (and/or caller) is responsible for validating the value type
-		virtual bool AddWithSetter(FName Name, const TFunctionRef<void(UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter) override;
+		virtual bool AddWithSetter(FName Name, const TFunctionRef<void(const UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter) override;
 
 		// Gets a value at the specified index using a value getter function, O(1)
 		// The value getter (and/or caller) is responsible for validating the value type
-		virtual void GetValueWithGetter(int32 Index, const TFunctionRef<void(UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const override;
+		virtual void GetValueWithGetter(int32 Index, const TFunctionRef<void(const UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const override;
 
 		// Adds a new mapping, O(logN)
 		// Returns whether or not we inserted (we can fail if a value with that name already exists)
@@ -409,7 +409,7 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline bool TUnboundValueMap<InValueType>::AddWithSetter(FName Name, const TFunctionRef<void(UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter)
+	inline bool TUnboundValueMap<InValueType>::AddWithSetter(FName Name, const TFunctionRef<void(const UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter)
 	{
 		FName* Names = GetNames();
 
@@ -442,7 +442,7 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline void TUnboundValueMap<InValueType>::GetValueWithGetter(int32 Index, const TFunctionRef<void(UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const
+	inline void TUnboundValueMap<InValueType>::GetValueWithGetter(int32 Index, const TFunctionRef<void(const UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const
 	{
 		checkf((Index >= 0) & (Index < NumValues), TEXT("Map index out of bounds: %lld into an map of size %lld"), (long long)Index, (long long)NumValues); // & for one branch
 		const InValueType* ValuePtr = GetValues() + Index;

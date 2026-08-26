@@ -40,7 +40,7 @@ namespace UE::UAF
 		{
 			FName Name;
 
-			TMap<UScriptStruct*, TArray<FAttributeDescription>> AttributesPerType;
+			TMap<const UScriptStruct*, TArray<FAttributeDescription>> AttributesPerType;
 		};
 
 		// A partition for each named set at our specific LOD
@@ -78,9 +78,9 @@ namespace UE::UAF
 			return Sets;
 		}
 
-		static TArray<UScriptStruct*> CollectAttributeTypes(const USkeleton* Skeleton, const FReferenceSkeleton& RefSkeleton, const TConstArrayView<FAbstractSkeleton_AttributeBinding>& AttributeBindings)
+		static TArray<const UScriptStruct*> CollectAttributeTypes(const USkeleton* Skeleton, const FReferenceSkeleton& RefSkeleton, const TConstArrayView<FAbstractSkeleton_AttributeBinding>& AttributeBindings)
 		{
-			TArray<UScriptStruct*> AttributeTypes;
+			TArray<const UScriptStruct*> AttributeTypes;
 
 			// If we have any bones, then we'll need the type for the everything set (and others)
 			if (RefSkeleton.GetNum() > 0)
@@ -96,8 +96,9 @@ namespace UE::UAF
 
 			for (const FAbstractSkeleton_AttributeBinding& AttributeBinding : AttributeBindings)
 			{
-				check(AttributeBinding.Attribute.GetType() != FBoneTransformAnimationAttribute::StaticStruct());
-				AttributeTypes.AddUnique(AttributeBinding.Attribute.GetType());
+				check(AttributeBinding.GetAttributeType() != nullptr);
+				check(AttributeBinding.GetAttributeType() != FBoneTransformAnimationAttribute::StaticStruct());
+				AttributeTypes.AddUnique(AttributeBinding.GetAttributeType());
 			}
 
 			return AttributeTypes;
@@ -143,7 +144,7 @@ namespace UE::UAF
 		}
 
 		// Returns a partition per LOD
-		static TArray<FLODPartition> PartitionAttributes(TNonNullPtr<const UAbstractSkeletonSetBinding> Binding, const USkeleton* Skeleton, const FReferenceSkeleton& RefSkeleton, const TArray<FUAFSet>& Sets, const TArray<UScriptStruct*>& AttributeTypes)
+		static TArray<FLODPartition> PartitionAttributes(TNonNullPtr<const UAbstractSkeletonSetBinding> Binding, const USkeleton* Skeleton, const FReferenceSkeleton& RefSkeleton, const TArray<FUAFSet>& Sets, const TArray<const UScriptStruct*>& AttributeTypes)
 		{
 			const UAbstractSkeletonSetCollection* SetCollection = Binding->GetSetCollection();
 
@@ -171,14 +172,14 @@ namespace UE::UAF
 					NamedSetPartition.Name = Set.SetName;
 					NamedSetPartition.AttributesPerType.Reserve(AttributeTypes.Num());
 
-					for (UScriptStruct* AttributeType : AttributeTypes)
+					for (const UScriptStruct* AttributeType : AttributeTypes)
 					{
 						NamedSetPartition.AttributesPerType.Add(AttributeType);
 					}
 				}
 			}
 
-			UScriptStruct* BoneTransformType = FBoneTransformAnimationAttribute::StaticStruct();
+			const UScriptStruct* BoneTransformType = FBoneTransformAnimationAttribute::StaticStruct();
 
 			for (const FAbstractSkeleton_BoneBinding& BoneBinding : BoneBindings)
 			{
@@ -210,9 +211,9 @@ namespace UE::UAF
 			for (const FAbstractSkeleton_AttributeBinding& AttributeBinding : AttributeBindings)
 			{
 				FAttributeDescription Attribute;
-				Attribute.Name = AttributeBinding.Attribute.GetName();
+				Attribute.Name = AttributeBinding.AttributeName;
 				Attribute.ParentName = NAME_None;
-				Attribute.Type = AttributeBinding.Attribute.GetType();
+				Attribute.Type = AttributeBinding.GetAttributeType();
 
 				// TODO: Hook up LODs
 				Attribute.LOD = 0;
@@ -248,7 +249,7 @@ namespace UE::UAF
 			// Add all skeleton curves to the everything set
 			if (Skeleton)
 			{
-				UScriptStruct* FloatType = FFloatAnimationAttribute::StaticStruct();
+				const UScriptStruct* FloatType = FFloatAnimationAttribute::StaticStruct();
 
 				Skeleton->ForEachCurveMetaData([&](FName CurveName, const FCurveMetaData&)
 				{
@@ -287,7 +288,7 @@ void UUAFAttributeSchema::Init(TNonNullPtr<const UAbstractSkeletonSetBinding> Bi
 
 	// Collect every set name and attribute type
 	const TArray<FUAFSet> Sets = CollectSets(Binding);
-	const TArray<UScriptStruct*> AttributeTypes = CollectAttributeTypes(Skeleton, SkeletonRefSkeleton, AttributeBindings);
+	const TArray<const UScriptStruct*> AttributeTypes = CollectAttributeTypes(Skeleton, SkeletonRefSkeleton, AttributeBindings);
 
 	const TArray<FLODPartition> LODPartitions = PartitionAttributes(Binding, Skeleton, SkeletonRefSkeleton, Sets, AttributeTypes);
 
@@ -295,15 +296,15 @@ void UUAFAttributeSchema::Init(TNonNullPtr<const UAbstractSkeletonSetBinding> Bi
 	const int32 NumNamedSets = Sets.Num();
 	const int32 NumAttributeTypes = AttributeTypes.Num();
 
-	UScriptStruct* const BoneTransformType = FBoneTransformAnimationAttribute::StaticStruct();
-	UScriptStruct* const FloatTransformType = FFloatAnimationAttribute::StaticStruct();
+	const UScriptStruct* const BoneTransformType = FBoneTransformAnimationAttribute::StaticStruct();
+	const UScriptStruct* const FloatTransformType = FFloatAnimationAttribute::StaticStruct();
 
 	const int32 BoneTransformTypeIndex = AttributeTypes.IndexOfByKey(BoneTransformType);
 	const bool bSchemaIncludesBoneTransformType = BoneTransformTypeIndex != INDEX_NONE;
 
 	// Count how many attributes exist for each attribute type
 	TArray<int32> NumUniqueAttributeNamesPerType;
-	using FAttributeTypeAndName = TTuple<UScriptStruct*, FName>;
+	using FAttributeTypeAndName = TTuple<const UScriptStruct*, FName>;
 	TSet<FAttributeTypeAndName, DefaultKeyFuncs<FAttributeTypeAndName>> UniqueAttributeNamesPerType; // Doesn't include bone transform type
 	{
 		NumUniqueAttributeNamesPerType.AddZeroed(NumAttributeTypes);
@@ -320,9 +321,9 @@ void UUAFAttributeSchema::Init(TNonNullPtr<const UAbstractSkeletonSetBinding> Bi
 
 		for (const FAbstractSkeleton_AttributeBinding& AttributeBinding : AttributeBindings)
 		{
-			check(AttributeBinding.Attribute.GetType() != BoneTransformType);
+			check(AttributeBinding.GetAttributeType() != BoneTransformType);
 
-			UniqueAttributeNamesPerType.Add(FAttributeTypeAndName(AttributeBinding.Attribute.GetType(), AttributeBinding.Attribute.GetName()));
+			UniqueAttributeNamesPerType.Add(FAttributeTypeAndName(AttributeBinding.GetAttributeType(), AttributeBinding.AttributeName));
 		}
 
 		for (const FAttributeTypeAndName& Item : UniqueAttributeNamesPerType)
@@ -403,7 +404,7 @@ void UUAFAttributeSchema::Init(TNonNullPtr<const UAbstractSkeletonSetBinding> Bi
 		// Region 0: Attribute Types
 		// Every type lookup scans this table, so it starts on a cache line and is placed first.
 		const size_t AttributeTypesOffset = Align(Offset, PLATFORM_CACHE_LINE_SIZE);
-		Offset = AttributeTypesOffset + NumAttributeTypes * sizeof(UScriptStruct*);
+		Offset = AttributeTypesOffset + NumAttributeTypes * sizeof(const UScriptStruct*);
 
 		// Region 1: Names of Named Sets
 		const size_t NamedSetNameToIndexOffset = Align(Offset, alignof(TTuple<FName, int32>));
@@ -459,7 +460,7 @@ void UUAFAttributeSchema::Init(TNonNullPtr<const UAbstractSkeletonSetBinding> Bi
 		// Point every region at the blob, in region order. Nothing is initialized yet, the fill below does that.
 
 		// Region 0: Attribute Types
-		AttributeTypeTable = TArrayView<UScriptStruct*>(reinterpret_cast<UScriptStruct**>(SchemaBlobBase + AttributeTypesOffset), NumAttributeTypes);
+		AttributeTypeTable = TArrayView<const UScriptStruct*>(reinterpret_cast<const UScriptStruct**>(SchemaBlobBase + AttributeTypesOffset), NumAttributeTypes);
 
 		// Region 1: Names of Named Sets
 		NamedSetNameToIndexMap = TArrayView<TTuple<FName, int32>>(reinterpret_cast<TTuple<FName, int32>*>(SchemaBlobBase + NamedSetNameToIndexOffset), NumNamedSets);
@@ -491,10 +492,10 @@ void UUAFAttributeSchema::Init(TNonNullPtr<const UAbstractSkeletonSetBinding> Bi
 
 	// Fill region 0: the attribute type table, plus the strong references that keep those types alive
 	{
-		ConstructItems<UScriptStruct*>(AttributeTypeTable.GetData(), AttributeTypes.GetData(), NumAttributeTypes);
+		ConstructItems<const UScriptStruct*>(const_cast<const UScriptStruct**>(AttributeTypeTable.GetData()), AttributeTypes.GetData(), NumAttributeTypes);
 
 		ReferencedAttributeTypes.Reserve(NumAttributeTypes);
-		for (UScriptStruct* AttributeType : AttributeTypeTable)
+		for (const UScriptStruct* AttributeType : AttributeTypeTable)
 		{
 			ReferencedAttributeTypes.Add(AttributeType);
 		}
@@ -580,7 +581,7 @@ void UUAFAttributeSchema::Init(TNonNullPtr<const UAbstractSkeletonSetBinding> Bi
 
 			for (int32 AttributeTypeIndex = 0; AttributeTypeIndex < NumAttributeTypes; ++AttributeTypeIndex)
 			{
-				UScriptStruct* AttributeType = AttributeTypes[AttributeTypeIndex];
+				const UScriptStruct* AttributeType = AttributeTypes[AttributeTypeIndex];
 
 				// Typed sets are sorted by named set, by type, then by LOD
 				const int32 TypedSetIndex = (NamedSetIndex * NumAttributeTypes * NumLODs) + (AttributeTypeIndex * NumLODs) + LODIndex;
@@ -793,7 +794,7 @@ bool UUAFAttributeSchema::IsEmpty() const
 	return NamedSetNameToIndexMap.IsEmpty();
 }
 
-int32 UUAFAttributeSchema::NumAttributes(UScriptStruct* AttributeType) const
+int32 UUAFAttributeSchema::NumAttributes(const UScriptStruct* AttributeType) const
 {
 	const int32 AttributeIndex = AttributeTypeTable.IndexOfByKey(AttributeType);
 	if (AttributeIndex == INDEX_NONE) [[unlikely]]
@@ -833,7 +834,7 @@ const UE::UAF::FNamedSetSchema* UUAFAttributeSchema::FindNamedSet(FName SetName)
 	return &NamedSets[NamedSetIndex * NumLODs()];
 }
 
-UE::UAF::FAttributeBindingIndex UUAFAttributeSchema::FindBindingIndex(FName AttributeName, UScriptStruct* AttributeType) const
+UE::UAF::FAttributeBindingIndex UUAFAttributeSchema::FindBindingIndex(FName AttributeName, const UScriptStruct* AttributeType) const
 {
 	using namespace UE::UAF;
 
@@ -897,14 +898,14 @@ namespace UE::UAF
 		// Every problem is reported rather than just the first.
 		static bool ValidateBinding(TNonNullPtr<const UAbstractSkeletonSetBinding> Binding)
 		{
-			UScriptStruct* const BoneTransformType = FBoneTransformAnimationAttribute::StaticStruct();
+			const UScriptStruct* const BoneTransformType = FBoneTransformAnimationAttribute::StaticStruct();
 
 			bool bIsValid = true;
 
 			for (const FAbstractSkeleton_AttributeBinding& AttributeBinding : Binding->GetAttributeBindings())
 			{
-				const FName AttributeName = AttributeBinding.Attribute.GetName();
-				UScriptStruct* const AttributeType = AttributeBinding.Attribute.GetType();
+				const FName AttributeName = AttributeBinding.AttributeName;
+				const UScriptStruct* const AttributeType = AttributeBinding.GetAttributeType();
 
 				check(AttributeType != BoneTransformType);
 

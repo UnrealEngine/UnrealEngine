@@ -24,58 +24,58 @@ namespace UE::UAF
 		constexpr FAttributeMappingKey() = default;
 
 		// Creates a mapping key from the specified type which maps onto itself
-		[[nodiscard]] explicit constexpr FAttributeMappingKey(UScriptStruct* AttributeAndValueType);
+		[[nodiscard]] explicit constexpr FAttributeMappingKey(const UScriptStruct* AttributeAndValueType);
 
 		// Creates a mapping key from the specified values
-		[[nodiscard]] constexpr FAttributeMappingKey(UScriptStruct* AttributeType, UScriptStruct* ValueType);
+		[[nodiscard]] constexpr FAttributeMappingKey(const UScriptStruct* AttributeType, const UScriptStruct* ValueType);
 
 		// Returns a new mapping key where we map from the specified attribute type to nothing
 		template<class AttributeType>
 		[[nodiscard]] static FAttributeMappingKey MakeFrom();
 
 		// Returns a new mapping key where we map from the specified attribute type to nothing
-		[[nodiscard]] static constexpr FAttributeMappingKey MakeFrom(UScriptStruct* AttributeType);
+		[[nodiscard]] static constexpr FAttributeMappingKey MakeFrom(const UScriptStruct* AttributeType);
 
 		// Returns a new mapping key where we map from nothing to the specified value type
 		template<class ValueType>
 		[[nodiscard]] static FAttributeMappingKey MakeTo();
 
 		// Returns a new mapping key where we map from nothing to the specified value type
-		[[nodiscard]] static constexpr FAttributeMappingKey MakeTo(UScriptStruct* ValueType);
+		[[nodiscard]] static constexpr FAttributeMappingKey MakeTo(const UScriptStruct* ValueType);
 
 		// Returns a new mapping key where we map onto itself
 		template<class AttributeAndValueType>
 		[[nodiscard]] static FAttributeMappingKey MakeFromTo();
 
 		// Returns a new mapping key where we map onto itself
-		[[nodiscard]] static constexpr FAttributeMappingKey MakeFromTo(UScriptStruct* AttributeAndValueType);
+		[[nodiscard]] static constexpr FAttributeMappingKey MakeFromTo(const UScriptStruct* AttributeAndValueType);
 
 		// Returns a new mapping key where we map from the specified attribute type to the specified value type
 		template<class FromAttributeType, class ToValueType>
 		[[nodiscard]] static FAttributeMappingKey MakeFromTo();
 
 		// Returns a new mapping key where we map from the specified attribute type to the specified value type
-		[[nodiscard]] static constexpr FAttributeMappingKey MakeFromTo(UScriptStruct* FromAttributeType, UScriptStruct* ToValueType);
+		[[nodiscard]] static constexpr FAttributeMappingKey MakeFromTo(const UScriptStruct* FromAttributeType, const UScriptStruct* ToValueType);
 
 		// Returns a new mapping key where we map from the specified attribute type
 		template<class FromAttributeType>
 		[[nodiscard]] FAttributeMappingKey From() const;
 
 		// Returns a new mapping key where we map from the specified attribute type
-		[[nodiscard]] constexpr FAttributeMappingKey From(UScriptStruct* FromAttributeType) const;
+		[[nodiscard]] constexpr FAttributeMappingKey From(const UScriptStruct* FromAttributeType) const;
 
 		// Returns a new mapping key where we map to the specified value type
 		template<class ToValueType>
 		[[nodiscard]] FAttributeMappingKey To() const;
 
 		// Returns a new mapping key where we map to the specified value type
-		[[nodiscard]] constexpr FAttributeMappingKey To(UScriptStruct* ToValueType) const;
+		[[nodiscard]] constexpr FAttributeMappingKey To(const UScriptStruct* ToValueType) const;
 
 		// Returns the attribute type that we map from
-		[[nodiscard]] constexpr UScriptStruct* GetAttributeType() const { return AttributeType; }
+		[[nodiscard]] constexpr const UScriptStruct* GetAttributeType() const { return AttributeType; }
 
 		// Returns the value type that we map to
-		[[nodiscard]] constexpr UScriptStruct* GetValueType() const { return ValueType; }
+		[[nodiscard]] constexpr const UScriptStruct* GetValueType() const { return ValueType; }
 
 		// LessThan operator for sorting and searching operations
 		[[nodiscard]] bool operator<(const FAttributeMappingKey& Other) const;
@@ -85,22 +85,22 @@ namespace UE::UAF
 
 	private:
 		// The attribute type of our typed set whose values we map to
-		UScriptStruct* AttributeType = nullptr;
+		const UScriptStruct* AttributeType = nullptr;
 
 		// The type of values we map onto our set
-		UScriptStruct* ValueType = nullptr;
+		const UScriptStruct* ValueType = nullptr;
 	};
 
 	//////////////////////////////////////////////////////////////////////////
 	// Implementation
 
-	constexpr FAttributeMappingKey::FAttributeMappingKey(UScriptStruct* AttributeAndValueType)
+	constexpr FAttributeMappingKey::FAttributeMappingKey(const UScriptStruct* AttributeAndValueType)
 		: AttributeType(AttributeAndValueType)
 		, ValueType(AttributeAndValueType)
 	{
 	}
 
-	constexpr FAttributeMappingKey::FAttributeMappingKey(UScriptStruct* InAttributeType, UScriptStruct* InValueType)
+	constexpr FAttributeMappingKey::FAttributeMappingKey(const UScriptStruct* InAttributeType, const UScriptStruct* InValueType)
 		: AttributeType(InAttributeType)
 		, ValueType(InValueType)
 	{
@@ -112,7 +112,7 @@ namespace UE::UAF
 		return FAttributeMappingKey(AttributeType::StaticStruct(), nullptr);
 	}
 
-	constexpr FAttributeMappingKey FAttributeMappingKey::MakeFrom(UScriptStruct* AttributeType)
+	constexpr FAttributeMappingKey FAttributeMappingKey::MakeFrom(const UScriptStruct* AttributeType)
 	{
 		return FAttributeMappingKey(AttributeType, nullptr);
 	}
@@ -123,7 +123,7 @@ namespace UE::UAF
 		return FAttributeMappingKey(nullptr, ValueType::StaticStruct());
 	}
 
-	constexpr FAttributeMappingKey FAttributeMappingKey::MakeTo(UScriptStruct* ValueType)
+	constexpr FAttributeMappingKey FAttributeMappingKey::MakeTo(const UScriptStruct* ValueType)
 	{
 		return FAttributeMappingKey(nullptr, ValueType);
 	}
@@ -134,7 +134,7 @@ namespace UE::UAF
 		return FAttributeMappingKey(AttributeAndValueType::StaticStruct(), AttributeAndValueType::StaticStruct());
 	}
 
-	constexpr FAttributeMappingKey FAttributeMappingKey::MakeFromTo(UScriptStruct* AttributeAndValueType)
+	constexpr FAttributeMappingKey FAttributeMappingKey::MakeFromTo(const UScriptStruct* AttributeAndValueType)
 	{
 		return FAttributeMappingKey(AttributeAndValueType, AttributeAndValueType);
 	}
@@ -145,7 +145,7 @@ namespace UE::UAF
 		return FAttributeMappingKey(FromAttributeType::StaticStruct(), ToValueType::StaticStruct());
 	}
 
-	constexpr FAttributeMappingKey FAttributeMappingKey::MakeFromTo(UScriptStruct* FromAttributeType, UScriptStruct* ToValueType)
+	constexpr FAttributeMappingKey FAttributeMappingKey::MakeFromTo(const UScriptStruct* FromAttributeType, const UScriptStruct* ToValueType)
 	{
 		return FAttributeMappingKey(FromAttributeType, ToValueType);
 	}
@@ -156,7 +156,7 @@ namespace UE::UAF
 		return FAttributeMappingKey(FromAttributeType::StaticStruct(), ValueType);
 	}
 
-	constexpr FAttributeMappingKey FAttributeMappingKey::From(UScriptStruct* FromAttributeType) const
+	constexpr FAttributeMappingKey FAttributeMappingKey::From(const UScriptStruct* FromAttributeType) const
 	{
 		return FAttributeMappingKey(FromAttributeType, ValueType);
 	}
@@ -167,7 +167,7 @@ namespace UE::UAF
 		return FAttributeMappingKey(AttributeType, ToValueType::StaticStruct());
 	}
 
-	constexpr FAttributeMappingKey FAttributeMappingKey::To(UScriptStruct* ToValueType) const
+	constexpr FAttributeMappingKey FAttributeMappingKey::To(const UScriptStruct* ToValueType) const
 	{
 		return FAttributeMappingKey(AttributeType, ToValueType);
 	}
