@@ -17,8 +17,8 @@ namespace UE::UAF
 		[[nodiscard]] virtual UE_API FBoundValueMap* Duplicate(FReallocFun InReallocFun) const override;
 		virtual UE_API void FillWithIdentity(bool bIsAdditive) override;
 		virtual UE_API void CopyTo(FBoundValueMap& Other) const override;
-		virtual void SetValueWithSetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter) override;
-        virtual void GetValueWithGetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const override;
+		virtual void SetValueWithSetter(FAttributeSetIndex Index, const TFunctionRef<void(const UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter) override;
+        virtual void GetValueWithGetter(FAttributeSetIndex Index, const TFunctionRef<void(const UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const override;
 		// End FBoundValueMap
 
 		static UE_API int32 CalculateAllocationSize(const FConstructArgs& Args);

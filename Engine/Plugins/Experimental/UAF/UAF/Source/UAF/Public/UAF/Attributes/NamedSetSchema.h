@@ -96,7 +96,7 @@ namespace UE::UAF
 
 		// Returns the typed set associated with the specified type, O(T)
 		// Returns null if the schema has no attributes of that type, the set returned can still be empty for this named set
-		[[nodiscard]] UE_API const FTypedSetSchema* FindTypedSet(UScriptStruct* Type) const;
+		[[nodiscard]] UE_API const FTypedSetSchema* FindTypedSet(const UScriptStruct* Type) const;
 
 		// Returns this named set at the specified LOD, O(1)
 		// Returns null if the LOD specified is invalid

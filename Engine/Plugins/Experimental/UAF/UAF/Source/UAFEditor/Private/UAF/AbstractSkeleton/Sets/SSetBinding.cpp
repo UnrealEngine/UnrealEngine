@@ -204,7 +204,7 @@ namespace UE::UAF::Editor
 				else if (Selected->GetType() == FTreeItem_Attribute::StaticGetType())
 				{
 					TSharedPtr<FTreeItem_Attribute> AttributeItem = StaticCastSharedPtr<FTreeItem_Attribute>(Selected);
-					SetBinding->RemoveAttributeFromSet(AttributeItem->Binding.Attribute);
+					SetBinding->RemoveAttributeFromSet(AttributeItem->Binding.AttributeName);
 				}
 			}
 
@@ -486,10 +486,9 @@ namespace UE::UAF::Editor
 						{
 							const FScopedTransaction Transaction(LOCTEXT("BindAttributeToSet", "Bind Attribute to Set"));
 							
-							for (const FAnimationAttributeIdentifier& Attribute : DragDropOp->Attributes)
+							for (const FName Attribute : DragDropOp->Attributes)
 							{
-								SetBindingWidget.SetBinding->RemoveAttributeFromSet(Attribute);
-								SetBindingWidget.SetBinding->AddAttributeToSet(Attribute, TargetSetTreeItem->Set.Guid);
+								SetBindingWidget.SetBinding->SetAttributeSet(Attribute, TargetSetTreeItem->Set.Guid);
 							}
 						}
 
@@ -635,13 +634,9 @@ namespace UE::UAF::Editor
 						{
 							const FScopedTransaction Transaction(LOCTEXT("AddAttributeToSet", "Add Attribute to Set"));
 
-							for (const FAnimationAttributeIdentifier& Item : DragDropOp->Attributes)
+							for (const FName Item : DragDropOp->Attributes)
 							{
-								if (SetBindingWidget.SetBinding->IsAttributeInSet(Item))
-								{
-									SetBindingWidget.SetBinding->RemoveAttributeFromSet(Item);
-								}
-								SetBindingWidget.SetBinding->AddAttributeToSet(Item, Binding.SetGuid);
+								SetBindingWidget.SetBinding->SetAttributeSet(Item, Binding.SetGuid);
 							}
 
 							return FReply::Handled();
@@ -759,13 +754,9 @@ namespace UE::UAF::Editor
 						{
 							const FScopedTransaction Transaction(LOCTEXT("AddAttributeToSet", "Add Attribute to Set"));
 
-							for (const FAnimationAttributeIdentifier& Item : DragDropOp->Attributes)
+							for (const FName Item : DragDropOp->Attributes)
 							{
-								if (SetBindingWidget.SetBinding->IsAttributeInSet(Item))
-								{
-									SetBindingWidget.SetBinding->RemoveAttributeFromSet(Item);
-								}
-								SetBindingWidget.SetBinding->AddAttributeToSet(Item, Binding.SetGuid);
+								SetBindingWidget.SetBinding->SetAttributeSet(Item, Binding.SetGuid);
 							}
 
 							return FReply::Handled();
@@ -790,7 +781,7 @@ namespace UE::UAF::Editor
 					.Padding(4.0f, 0.0f, 0.0f, 0.0f)
 					[
 						SNew(STextBlock)
-							.Text(FText::FromName(Binding.Attribute.GetName()))
+							.Text(FText::FromName(Binding.AttributeName))
 					]
 
 			];
@@ -831,7 +822,7 @@ namespace UE::UAF::Editor
 						TSharedPtr<FTreeItem_Attribute> AttributeA = StaticCastSharedPtr<FTreeItem_Attribute>(A);
 						TSharedPtr<FTreeItem_Attribute> AttributeB = StaticCastSharedPtr<FTreeItem_Attribute>(B);
 
-						return AttributeA->Binding.Attribute.GetName().Compare(AttributeB->Binding.Attribute.GetName()) < 0;
+						return AttributeA->Binding.AttributeName.Compare(AttributeB->Binding.AttributeName) < 0;
 					}
 				}
 

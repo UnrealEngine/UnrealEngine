@@ -69,12 +69,12 @@ namespace UE::UAF::Tests
 			Binding->AddBoneToSet(TEXT("Pelvis"), FullBodySetGuid);
 			Binding->AddBoneToSet(TEXT("Spine_01"), FullBodySetGuid);
 			Binding->AddBoneToSet(TEXT("Spine_02"), FullBodySetGuid);
-			Binding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("Attr0"), INDEX_NONE, NAME_None, FUAFTestAttribute::StaticStruct()), FullBodySetGuid);
+			Binding->AddAttributeToSet(TEXT("Attr0"), FUAFTestAttribute::StaticStruct(), FullBodySetGuid);
 
 			Binding->AddBoneToSet(TEXT("Head"), UpperBodySetGuid);
 			Binding->AddBoneToSet(TEXT("LeftArm"), UpperBodySetGuid);
 			Binding->AddBoneToSet(TEXT("RightArm"), UpperBodySetGuid);
-			Binding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("Attr1"), INDEX_NONE, NAME_None, FUAFTestAttribute::StaticStruct()), UpperBodySetGuid);
+			Binding->AddAttributeToSet(TEXT("Attr1"), FUAFTestAttribute::StaticStruct(), UpperBodySetGuid);
 
 			Schema = TStrongObjectPtr<UUAFAttributeSchema>(MakeAttributeSchema(Binding, nullptr));
 			REQUIRE_MESSAGE("Attribute schema should be valid", Schema.IsValid());
@@ -184,7 +184,7 @@ namespace UE::UAF::Tests
 
 					bool bSetterValueTypeMatches = false;
 					BoneToAttrMapFunctor->SetValueWithSetter(FAttributeSetIndex(1),
-						[ExpectedValue, &bSetterValueTypeMatches](UScriptStruct* ValueType, uint8* OutValuePtr)
+						[ExpectedValue, &bSetterValueTypeMatches](const UScriptStruct* ValueType, uint8* OutValuePtr)
 						{
 							bSetterValueTypeMatches = ValueType == FUAFTestAttribute::StaticStruct();
 							reinterpret_cast<FUAFTestAttribute*>(OutValuePtr)->Value = ExpectedValue;
@@ -196,7 +196,7 @@ namespace UE::UAF::Tests
 					bool bGetterValueTypeMatches = false;
 					int32 ReadBackValue = 0;
 					BoneToAttrMapFunctor->GetValueWithGetter(FAttributeSetIndex(1),
-						[&bGetterValueTypeMatches, &ReadBackValue](UScriptStruct* ValueType, const uint8* ValuePtr)
+						[&bGetterValueTypeMatches, &ReadBackValue](const UScriptStruct* ValueType, const uint8* ValuePtr)
 						{
 							bGetterValueTypeMatches = ValueType == FUAFTestAttribute::StaticStruct();
 							ReadBackValue = reinterpret_cast<const FUAFTestAttribute*>(ValuePtr)->Value;

@@ -14,6 +14,33 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AbstractSkeletonSetBinding)
 
+void FAbstractSkeleton_AttributeBinding::SetAttributeType(const TNonNullPtr<const UScriptStruct> InAttributeType)
+{
+	AttributeTypePath = InAttributeType.Get();
+	AttributeType = InAttributeType.Get();
+}
+
+void FAbstractSkeleton_AttributeBinding::PostSerialize(const FArchive& Ar)
+{
+	if (!Ar.IsLoading())
+	{
+		return;
+	}
+
+#if WITH_EDITORONLY_DATA
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (!Attribute_DEPRECATED.GetName().IsNone())
+	{
+		AttributeName = Attribute_DEPRECATED.GetName();
+		AttributeTypePath = Attribute_DEPRECATED.GetScriptStructPath();
+		Attribute_DEPRECATED = FAnimationAttributeIdentifier();
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
+
+	AttributeType = Cast<UScriptStruct>(AttributeTypePath.ResolveObject());
+}
+
 #if WITH_EDITOR
 
 void UAbstractSkeletonSetBinding::PostLoad()
@@ -213,13 +240,13 @@ void UAbstractSkeletonSetBinding::AddDefaultAttributes()
 {
 	if (!ContainsAttribute(UE::Anim::IAnimRootMotionProvider::AttributeName))
 	{
-		AddAttributeToSet(FAnimationAttributeIdentifier(UE::Anim::IAnimRootMotionProvider::AttributeName, INDEX_NONE, NAME_None, FTransformAnimationAttribute::StaticStruct()), FUAFSetGuid());
+		AddAttributeToSet(UE::Anim::IAnimRootMotionProvider::AttributeName, FTransformAnimationAttribute::StaticStruct(), FUAFSetGuid());
 	}
 }
 
-bool UAbstractSkeletonSetBinding::AddAttributeToSet(const FAnimationAttributeIdentifier Attribute, const FUAFSetGuid& SetGuid)
+bool UAbstractSkeletonSetBinding::AddAttributeToSet(const FName AttributeName, const TNonNullPtr<const UScriptStruct> AttributeType, const FUAFSetGuid& SetGuid)
 {
-	if (IsAttributeInSet(Attribute))
+	if (IsAttributeInSet(AttributeName))
 	{
 		return false; // Already exists in a named set
 	}
@@ -231,50 +258,32 @@ bool UAbstractSkeletonSetBinding::AddAttributeToSet(const FAnimationAttributeIde
 			return false; // Set does not exist
 		}
 
-		if (IsAttributeInSet(Attribute, FUAFSetGuid()))
+		if (IsAttributeInSet(AttributeName, FUAFSetGuid()))
 		{
 			// Our attribute existed in the everything set, update it
-			FAbstractSkeleton_AttributeBinding* UnboundAttribute = AttributeBindings.FindByPredicate([Attribute, SetGuid](const FAbstractSkeleton_AttributeBinding& Binding)
-			{
-				return Binding.Attribute == Attribute && !Binding.SetGuid.IsValid();
-			});
-
-			if (ensure(UnboundAttribute))
-			{
-				Modify();
-
-				UnboundAttribute->SetGuid = SetGuid;
-				OnBindingsChanged();
-				return true;
-			}
-			else
-			{
-				return false;
-			}
+			return SetAttributeSet(AttributeName, SetGuid);
 		}
 	}
 
-	if (IsAttributeInSet(Attribute, FUAFSetGuid()))
+	if (IsAttributeInSet(AttributeName, FUAFSetGuid()))
 	{
 		return false;	// Already exists in the everything set
 	}
 
 	Modify();
 
-	FAbstractSkeleton_AttributeBinding& Binding = AttributeBindings.AddDefaulted_GetRef();
-	Binding.Attribute = Attribute;
-	Binding.SetGuid = SetGuid;
+	AttributeBindings.Emplace(AttributeName, AttributeType, SetGuid);
 
 	OnBindingsChanged();
 
 	return true;
 }
 
-bool UAbstractSkeletonSetBinding::RemoveAttributeFromSet(const FAnimationAttributeIdentifier Attribute)
+bool UAbstractSkeletonSetBinding::RemoveAttributeFromSet(const FName AttributeName)
 {
-	const int32 BindingIndex = AttributeBindings.IndexOfByPredicate([&](const FAbstractSkeleton_AttributeBinding& Binding)
+	const int32 BindingIndex = AttributeBindings.IndexOfByPredicate([AttributeName](const FAbstractSkeleton_AttributeBinding& Binding)
 	{
-		return Binding.Attribute == Attribute;
+		return Binding.AttributeName == AttributeName;
 	});
 
 	if (BindingIndex == INDEX_NONE)
@@ -325,27 +334,114 @@ bool UAbstractSkeletonSetBinding::RemoveAllFromSet(const FUAFSetGuid& SetGuid)
 	return false;
 }
 
+bool UAbstractSkeletonSetBinding::SetAttributeSet(const FName AttributeName, const FUAFSetGuid& SetGuid)
+{
+	if (SetGuid.IsValid() && (!SetCollection || !SetCollection->HasSet(SetGuid)))
+	{
+		return false; // Set does not exist
+	}
+
+	FAbstractSkeleton_AttributeBinding* const Binding = FindAttributeBinding(AttributeName);
+
+	if (Binding == nullptr)
+	{
+		return false;
+	}
+
+	if (Binding->SetGuid == SetGuid)
+	{
+		return true; // Ignore calls to set identical data
+	}
+
+	Modify();
+
+	Binding->SetGuid = SetGuid;
+
+	OnBindingsChanged();
+
+	return true;
+}
+
+bool UAbstractSkeletonSetBinding::SetAttributeType(const FName AttributeName, const TNonNullPtr<const UScriptStruct> AttributeType)
+{
+	FAbstractSkeleton_AttributeBinding* const Binding = FindAttributeBinding(AttributeName);
+
+	if (Binding == nullptr)
+	{
+		return false;
+	}
+
+	if (Binding->GetAttributeType() == AttributeType.Get())
+	{
+		return true; // Ignore calls to set identical data
+	}
+
+	Modify();
+
+	Binding->SetAttributeType(AttributeType);
+
+	OnBindingsChanged();
+
+	return true;
+}
+
+bool UAbstractSkeletonSetBinding::RenameAttribute(const FName AttributeName, const FName NewAttributeName)
+{
+	if (AttributeName == NewAttributeName)
+	{
+		return true; // Ignore calls to set identical data
+	}
+
+	if (NewAttributeName.IsNone() || ContainsAttribute(NewAttributeName))
+	{
+		return false;
+	}
+
+	FAbstractSkeleton_AttributeBinding* const Binding = FindAttributeBinding(AttributeName);
+
+	if (Binding == nullptr)
+	{
+		return false;
+	}
+
+	Modify();
+
+	Binding->AttributeName = NewAttributeName;
+
+	OnBindingsChanged();
+
+	return true;
+}
+
+FAbstractSkeleton_AttributeBinding* UAbstractSkeletonSetBinding::FindAttributeBinding(const FName AttributeName)
+{
+	return AttributeBindings.FindByPredicate([AttributeName](const FAbstractSkeleton_AttributeBinding& Binding)
+	{
+		return Binding.AttributeName == AttributeName;
+	});
+}
+
 [[nodiscard]] bool UAbstractSkeletonSetBinding::ContainsAttribute(const FName AttributeName) const
 {
 	return AttributeBindings.ContainsByPredicate([AttributeName](const FAbstractSkeleton_AttributeBinding& Binding)
 	{
-		return Binding.Attribute.GetName() == AttributeName;
+		return Binding.AttributeName == AttributeName;
 	});
 }
 
-bool UAbstractSkeletonSetBinding::IsAttributeInSet(const FAnimationAttributeIdentifier Attribute) const
+bool UAbstractSkeletonSetBinding::IsAttributeInSet(const FName AttributeName) const
 {
-	return AttributeBindings.ContainsByPredicate([&](const FAbstractSkeleton_AttributeBinding& Binding)
+	return AttributeBindings.ContainsByPredicate([AttributeName](const FAbstractSkeleton_AttributeBinding& Binding)
 	{
-		return Binding.Attribute.GetName() == Attribute.GetName() && Binding.Attribute.GetBoneName() == Attribute.GetBoneName() && Binding.SetGuid.IsValid();
+		return Binding.AttributeName == AttributeName && Binding.SetGuid.IsValid();
 	});
 }
 
-bool UAbstractSkeletonSetBinding::IsAttributeInSet(const FAnimationAttributeIdentifier Attribute, const FUAFSetGuid& SetGuid) const
+bool UAbstractSkeletonSetBinding::IsAttributeInSet(const FName AttributeName, const FUAFSetGuid& SetGuid) const
 {
-	return AttributeBindings.ContainsByPredicate([&](const FAbstractSkeleton_AttributeBinding& Binding)
+	return AttributeBindings.ContainsByPredicate([AttributeName, &SetGuid](const FAbstractSkeleton_AttributeBinding& Binding)
 	{
-		return Binding.Attribute.GetName() == Attribute.GetName() && Binding.Attribute.GetBoneName() == Attribute.GetBoneName() && Binding.SetGuid == SetGuid;
+		return Binding.AttributeName == AttributeName && Binding.SetGuid == SetGuid;
 	});
 }
 

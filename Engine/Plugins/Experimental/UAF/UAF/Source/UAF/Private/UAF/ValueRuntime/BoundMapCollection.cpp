@@ -197,8 +197,8 @@ namespace UE::UAF
 
 	FBoundValueMap** FBoundMapCollection::AddImpl(const FBoundValueMap::FConstructArgs& Args, bool bConstructMap)
 	{
-		UScriptStruct* AttributeType = Args.TypedSet.GetType();
-		UScriptStruct* ValueType = Args.ValueType;
+		const UScriptStruct* AttributeType = Args.TypedSet.GetType();
+		const UScriptStruct* ValueType = Args.ValueType;
 
 		const FAttributeMappingKey Key(AttributeType, ValueType);
 

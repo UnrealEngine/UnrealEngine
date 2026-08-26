@@ -35,12 +35,12 @@ namespace UE::UAF
 		return *TypedSet;
 	}
 
-	UScriptStruct* FBoundValueMap::GetAttributeType() const
+	const UScriptStruct* FBoundValueMap::GetAttributeType() const
 	{
 		return TypedSet->GetType();
 	}
 
-	UScriptStruct* FBoundValueMap::GetValueType() const
+	const UScriptStruct* FBoundValueMap::GetValueType() const
 	{
 		return ValueTypeStruct;
 	}

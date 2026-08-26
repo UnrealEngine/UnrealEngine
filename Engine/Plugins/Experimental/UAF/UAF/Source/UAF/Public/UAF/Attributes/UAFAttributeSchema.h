@@ -108,7 +108,7 @@ public:
 
 	// Returns the number of attributes of the specified type, O(T)
 	// Note that some attributes might not be part of any named/typed sets
-	[[nodiscard]] UE_API int32 NumAttributes(UScriptStruct* AttributeType) const;
+	[[nodiscard]] UE_API int32 NumAttributes(const UScriptStruct* AttributeType) const;
 
 	// Returns the named set with the specified name, O(logN)
 	// Returns null if no set with that name is found
@@ -119,7 +119,7 @@ public:
 
 	// Returns the attribute binding index for the specified attribute, O(T + logN)
 	// Returns an invalid index if the attribute isn't found
-	[[nodiscard]] UE_API UE::UAF::FAttributeBindingIndex FindBindingIndex(FName AttributeName, UScriptStruct* AttributeType) const;
+	[[nodiscard]] UE_API UE::UAF::FAttributeBindingIndex FindBindingIndex(FName AttributeName, const UScriptStruct* AttributeType) const;
 
 	// Returns a collection of the default attribute values for the specified named set
 	// Returns null if no set with that name is found
@@ -160,7 +160,7 @@ private:
 	// This list is expected to be small so its not sorted and we traverse it in a linear scan.
 	// If it gets too large it should be sorted and searched with a binary search.
 	// A type's position here is its index into AttributeNamesByType and into each named set's typed sets.
-	TArrayView<UScriptStruct*> AttributeTypeTable;
+	TArrayView<const UScriptStruct*> AttributeTypeTable;
 
 	// Set name to its named set index, sorted by FNameFastLess.
 	// Note the index does not include LODs so the named set position in NamedSets is Index * NumLODs().
@@ -191,7 +191,7 @@ private:
 
 	// Any user-authored struct types can become collected so we must hold them.
 	UPROPERTY()
-	TArray<TObjectPtr<UScriptStruct>> ReferencedAttributeTypes;
+	TArray<TObjectPtr<const UScriptStruct>> ReferencedAttributeTypes;
 
 	// Default attribute values for each named set, indexed by named set index.
 	// Could be stored in the schema blob instead.

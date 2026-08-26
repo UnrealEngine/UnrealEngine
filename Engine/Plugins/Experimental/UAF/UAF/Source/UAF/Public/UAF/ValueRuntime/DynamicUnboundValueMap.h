@@ -27,11 +27,11 @@ namespace UE::UAF
 		// Adds a new mapping, sets the value using the provided setter, O(logN)
 		// Returns whether or not we inserted (we can fail if a value with that name already exists)
 		// The value setter (and/or caller) is responsible for validating the value type
-		virtual UE_API bool AddWithSetter(FName Name, const TFunctionRef<void(UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter) override;
+		virtual UE_API bool AddWithSetter(FName Name, const TFunctionRef<void(const UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter) override;
 
 		// Gets a value at the specified index using a value getter function, O(1)
 		// The value getter (and/or caller) is responsible for validating the value type
-		virtual UE_API void GetValueWithGetter(int32 Index, const TFunctionRef<void(UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const override;
+		virtual UE_API void GetValueWithGetter(int32 Index, const TFunctionRef<void(const UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const override;
 		
 		// Adds a new mapping using a struct view, O(logN)
 		// Returns whether or not we inserted (fails if name already exists)
@@ -40,7 +40,7 @@ namespace UE::UAF
 		// Adds a new mapping at the end of the map, must be sorted, O(1)
 		// Returns false if the name doesn't belong at the end
 		UE_API bool Append(FName Name, FConstStructView Value);
-		UE_API bool AppendWithSetter(FName Name, const TFunctionRef<void(UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter);
+		UE_API bool AppendWithSetter(FName Name, const TFunctionRef<void(const UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter);
 
 		// Removes a mapping, O(logN)
 		// Returns whether or not we removed the value (we can fail if the name isn't found)

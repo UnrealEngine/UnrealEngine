@@ -130,7 +130,7 @@ namespace UE::UAF
 			FBoundMapCollection& PerValueWeightMaps = OutPerValueWeights.GetBoundValueMaps();
 			for (auto It = BaseInput.GetBoundValueMaps().CreateConstIterator(); It; ++It)
 			{
-				UScriptStruct* AttributeType = It.GetAttributeType();
+				const UScriptStruct* AttributeType = It.GetAttributeType();
 				// Every attribute type maps to a float - the weight we want to apply per attribute
 				FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo(AttributeType, FloatAttributeType);
 				// Add the float attribute to our per value weight map

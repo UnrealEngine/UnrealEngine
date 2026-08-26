@@ -91,7 +91,7 @@ namespace UE::UAF::Tests
 
 		// Set A contains "BoundCurve" as a bound float attribute.
 		// "UnboundCurve" is intentionally not bound to any set.
-		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("BoundCurve"), INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), SetAGuid);
+		SetBinding->AddAttributeToSet(TEXT("BoundCurve"), FFloatAnimationAttribute::StaticStruct(), SetAGuid);
 
 		const UUAFAttributeSchema* Schema = SetBinding->GetOrAddAttributeSchema(nullptr);
 		const FNamedSetSchema& SetA = *Schema->FindNamedSet(TEXT("SetA"));
@@ -258,7 +258,7 @@ namespace UE::UAF::Tests
 		FUAFSetGuid SetAGuid = SetCollection->FindSetGuid(TEXT("SetA"));
 
 		// Bind a vector attribute named "BoundVec" to SetA. "UnboundVec" is left unbound.
-		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("BoundVec"), INDEX_NONE, NAME_None, FVectorAnimationAttribute::StaticStruct()), SetAGuid);
+		SetBinding->AddAttributeToSet(TEXT("BoundVec"), FVectorAnimationAttribute::StaticStruct(), SetAGuid);
 
 		const UUAFAttributeSchema* Schema = SetBinding->GetOrAddAttributeSchema(nullptr);
 		const FNamedSetSchema& SetA = *Schema->FindNamedSet(TEXT("SetA"));

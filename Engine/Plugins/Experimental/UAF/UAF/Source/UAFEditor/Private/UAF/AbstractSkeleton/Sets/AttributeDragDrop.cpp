@@ -8,10 +8,10 @@
 
 namespace UE::UAF::Editor
 {
-	TSharedRef<FSetBindingEditor_AttributesDragDropOp> FSetBindingEditor_AttributesDragDropOp::New(TArray<FAnimationAttributeIdentifier>&& InAttributes)
+	TSharedRef<FSetBindingEditor_AttributesDragDropOp> FSetBindingEditor_AttributesDragDropOp::New(TArray<FName>&& InAttributes)
 	{
 		TSharedRef<FSetBindingEditor_AttributesDragDropOp> Operation = MakeShared<FSetBindingEditor_AttributesDragDropOp>();
-		Operation->Attributes = InAttributes;
+		Operation->Attributes = MoveTemp(InAttributes);
 
 		Operation->Construct();
 
@@ -47,7 +47,7 @@ namespace UE::UAF::Editor
 							return HoveredLabel != NAME_None ? EVisibility::Collapsed : EVisibility::Visible;
 						})
 					.Text(Attributes.Num() == 1
-							? FText::FromName(Attributes[0].GetName())
+							? FText::FromName(Attributes[0])
 							: FText::Format(LOCTEXT("MultipleAttributesTooltip", "{0} attributes"), FText::AsNumber(Attributes.Num())))
 				]
 				+ SHorizontalBox::Slot()
@@ -76,7 +76,7 @@ namespace UE::UAF::Editor
 						{
 							return Attributes.Num() > 1
 								? FText::Format(LOCTEXT("BindAttributesToSetTooltip_MultipleBones", "Bind <RichTextBlock.Bold>{0} attributes</> to <RichTextBlock.Bold>{1}</>"), FText::AsNumber(Attributes.Num()), FText::FromName(HoveredLabel))
-								: FText::Format(LOCTEXT("BindAttributesToSetTooltip_SingleBone", "Bind <RichTextBlock.Bold>{0}</> to <RichTextBlock.Bold>{1}</>"), FText::FromName(Attributes[0].GetName()), FText::FromName(HoveredLabel));
+								: FText::Format(LOCTEXT("BindAttributesToSetTooltip_SingleBone", "Bind <RichTextBlock.Bold>{0}</> to <RichTextBlock.Bold>{1}</>"), FText::FromName(Attributes[0]), FText::FromName(HoveredLabel));
 						})
 				]
 			];

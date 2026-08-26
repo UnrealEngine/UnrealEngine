@@ -77,7 +77,7 @@ namespace UE::UAF::Tests
 		const UUAFAttributeSchema* SchemaBeforeEdit = Binding->GetOrAddAttributeSchema(nullptr);
 		UE_RETURN_ON_ERROR(SchemaBeforeEdit != nullptr, "Expected a schema before editing the bindings");
 
-		AddErrorIfFalse(Binding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("TestCurve"), INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), FUAFSetGuid()), TEXT("Failed to add an attribute to the binding"));
+		AddErrorIfFalse(Binding->AddAttributeToSet(TEXT("TestCurve"), FFloatAnimationAttribute::StaticStruct(), FUAFSetGuid()), TEXT("Failed to add an attribute to the binding"));
 		AddErrorIfFalse(Binding->GetOrAddAttributeSchema(nullptr) != SchemaBeforeEdit, TEXT("Editing the bindings should invalidate the cached schema"));
 
 		return true;

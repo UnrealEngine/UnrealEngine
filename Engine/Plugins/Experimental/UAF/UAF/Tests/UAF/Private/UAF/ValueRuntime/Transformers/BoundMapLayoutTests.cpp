@@ -97,16 +97,16 @@ namespace UE::UAF::Tests
 		SetBinding->AddBoneToSet(TEXT("Spine"), SetAGuid);
 
 		// Two attributes per type so the validator can observe the element stride and not just the allocation size
-		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("FloatA"), INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), SetAGuid);
-		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("FloatB"), INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), SetAGuid);
-		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("IntegerA"), INDEX_NONE, NAME_None, FIntegerAnimationAttribute::StaticStruct()), SetAGuid);
-		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("IntegerB"), INDEX_NONE, NAME_None, FIntegerAnimationAttribute::StaticStruct()), SetAGuid);
-		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("VectorA"), INDEX_NONE, NAME_None, FVectorAnimationAttribute::StaticStruct()), SetAGuid);
-		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("VectorB"), INDEX_NONE, NAME_None, FVectorAnimationAttribute::StaticStruct()), SetAGuid);
-		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("QuatA"), INDEX_NONE, NAME_None, FQuaternionAnimationAttribute::StaticStruct()), SetAGuid);
-		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("QuatB"), INDEX_NONE, NAME_None, FQuaternionAnimationAttribute::StaticStruct()), SetAGuid);
-		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("TransformA"), INDEX_NONE, NAME_None, FTransformAnimationAttribute::StaticStruct()), SetAGuid);
-		SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("TransformB"), INDEX_NONE, NAME_None, FTransformAnimationAttribute::StaticStruct()), SetAGuid);
+		SetBinding->AddAttributeToSet(TEXT("FloatA"), FFloatAnimationAttribute::StaticStruct(), SetAGuid);
+		SetBinding->AddAttributeToSet(TEXT("FloatB"), FFloatAnimationAttribute::StaticStruct(), SetAGuid);
+		SetBinding->AddAttributeToSet(TEXT("IntegerA"), FIntegerAnimationAttribute::StaticStruct(), SetAGuid);
+		SetBinding->AddAttributeToSet(TEXT("IntegerB"), FIntegerAnimationAttribute::StaticStruct(), SetAGuid);
+		SetBinding->AddAttributeToSet(TEXT("VectorA"), FVectorAnimationAttribute::StaticStruct(), SetAGuid);
+		SetBinding->AddAttributeToSet(TEXT("VectorB"), FVectorAnimationAttribute::StaticStruct(), SetAGuid);
+		SetBinding->AddAttributeToSet(TEXT("QuatA"), FQuaternionAnimationAttribute::StaticStruct(), SetAGuid);
+		SetBinding->AddAttributeToSet(TEXT("QuatB"), FQuaternionAnimationAttribute::StaticStruct(), SetAGuid);
+		SetBinding->AddAttributeToSet(TEXT("TransformA"), FTransformAnimationAttribute::StaticStruct(), SetAGuid);
+		SetBinding->AddAttributeToSet(TEXT("TransformB"), FTransformAnimationAttribute::StaticStruct(), SetAGuid);
 
 		const UUAFAttributeSchema* Schema = SetBinding->GetOrAddAttributeSchema(nullptr);
 		const FNamedSetSchema* SetA = Schema->FindNamedSet(TEXT("SetA"));

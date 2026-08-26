@@ -237,7 +237,7 @@ namespace UE::UAF
 					{
 						// This attribute is bound
 						BoundValues->SetValueWithSetter(SetIndex,
-							[&Values, AttributeIndex](UScriptStruct* ValueType, uint8* OutValuePtr)
+							[&Values, AttributeIndex](const UScriptStruct* ValueType, uint8* OutValuePtr)
 							{
 								ValueType->CopyScriptStruct(OutValuePtr, Values[AttributeIndex].template GetPtr<void>());
 							});
@@ -251,7 +251,7 @@ namespace UE::UAF
 						}
 
 						UnboundValues->AddWithSetter(AttributeName,
-							[&Values, AttributeIndex](UScriptStruct* ValueType, uint8* OutValuePtr)
+							[&Values, AttributeIndex](const UScriptStruct* ValueType, uint8* OutValuePtr)
 							{
 								ValueType->CopyScriptStruct(OutValuePtr, Values[AttributeIndex].template GetPtr<void>());
 							});
@@ -270,7 +270,7 @@ namespace UE::UAF
 					const FName& AttributeName = Keys[AttributeIndex].GetName();
 
 					UnboundValues->AddWithSetter(AttributeName,
-						[&Values, AttributeIndex](UScriptStruct* ValueType, uint8* OutValuePtr)
+						[&Values, AttributeIndex](const UScriptStruct* ValueType, uint8* OutValuePtr)
 						{
 							ValueType->CopyScriptStruct(OutValuePtr, Values[AttributeIndex].template GetPtr<void>());
 						});
@@ -324,7 +324,7 @@ namespace UE::UAF
 
 					uint8* AttributePtr = Output.FindOrAdd(ValueType, AttributeId);
 
-					Map->GetValueWithGetter(ValueIndex, [AttributePtr](UScriptStruct* ValueType_, const uint8* ValuePtr)
+					Map->GetValueWithGetter(ValueIndex, [AttributePtr](const UScriptStruct* ValueType_, const uint8* ValuePtr)
 						{
 							ValueType_->CopyScriptStruct(AttributePtr, ValuePtr);
 						});
@@ -358,7 +358,7 @@ namespace UE::UAF
 
 					uint8* AttributePtr = Output.FindOrAdd(ValueType, AttributeId);
 
-					Map->GetValueWithGetter(SetIndex, [AttributePtr](UScriptStruct* ValueType_, const uint8* ValuePtr)
+					Map->GetValueWithGetter(SetIndex, [AttributePtr](const UScriptStruct* ValueType_, const uint8* ValuePtr)
 						{
 							ValueType_->CopyScriptStruct(AttributePtr, ValuePtr);
 						});

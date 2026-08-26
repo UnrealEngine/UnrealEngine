@@ -4,7 +4,6 @@
 
 #include "CoreMinimal.h"
 #include "DragAndDrop/DecoratedDragDropOp.h"
-#include "Animation/AnimData/AttributeIdentifier.h"
 
 namespace UE::UAF::Editor
 {
@@ -13,7 +12,7 @@ namespace UE::UAF::Editor
 	public:
 		DRAG_DROP_OPERATOR_TYPE(FSetBindingEditor_AttributesDragDropOp, FDecoratedDragDropOp)
 
-		static TSharedRef<FSetBindingEditor_AttributesDragDropOp> New(TArray<FAnimationAttributeIdentifier>&& InAttributes);
+		static TSharedRef<FSetBindingEditor_AttributesDragDropOp> New(TArray<FName>&& InAttributes);
 
 		TSharedPtr<SWidget> GetDefaultDecorator() const override;
 
@@ -21,9 +20,9 @@ namespace UE::UAF::Editor
 		{
 			HoveredLabel = InLabel;
 		}
-		
-		TArray<FAnimationAttributeIdentifier> Attributes;
-		
+
+		TArray<FName> Attributes;
+
 	private:
 		FName HoveredLabel;
 	};

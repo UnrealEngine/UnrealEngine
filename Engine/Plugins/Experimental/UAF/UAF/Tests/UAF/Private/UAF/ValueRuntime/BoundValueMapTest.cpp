@@ -160,7 +160,7 @@ namespace UE::UAF::Tests
 		{
 			bool bSetterValueTypeMatches = false;
 			BoneToTransformMap.SetValueWithSetter(FAttributeSetIndex(2),
-				[&Value2, &bSetterValueTypeMatches](UScriptStruct* ValueType, uint8* OutValuePtr)
+				[&Value2, &bSetterValueTypeMatches](const UScriptStruct* ValueType, uint8* OutValuePtr)
 				{
 					bSetterValueTypeMatches = ValueType == FBoneTransformAnimationAttribute::StaticStruct();
 					*reinterpret_cast<FBoneTransformAnimationAttribute*>(OutValuePtr) = Value2;
@@ -172,7 +172,7 @@ namespace UE::UAF::Tests
 			bool bGetterValueTypeMatches = false;
 			FBoneTransformAnimationAttribute ReadBackTransform;
 			BoneToTransformMap.GetValueWithGetter(FAttributeSetIndex(2),
-				[&bGetterValueTypeMatches, &ReadBackTransform](UScriptStruct* ValueType, const uint8* ValuePtr)
+				[&bGetterValueTypeMatches, &ReadBackTransform](const UScriptStruct* ValueType, const uint8* ValuePtr)
 				{
 					bGetterValueTypeMatches = ValueType == FBoneTransformAnimationAttribute::StaticStruct();
 					ReadBackTransform = *reinterpret_cast<const FBoneTransformAnimationAttribute*>(ValuePtr);
@@ -245,12 +245,12 @@ namespace UE::UAF::Tests
 			Binding->AddBoneToSet(TEXT("Pelvis"), FullBodySetGuid);
 			Binding->AddBoneToSet(TEXT("Spine_01"), FullBodySetGuid);
 			Binding->AddBoneToSet(TEXT("Spine_02"), FullBodySetGuid);
-			Binding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrFloat0"), INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), FullBodySetGuid);
+			Binding->AddAttributeToSet(TEXT("AttrFloat0"), FFloatAnimationAttribute::StaticStruct(), FullBodySetGuid);
 
 			Binding->AddBoneToSet(TEXT("Head"), UpperBodySetGuid);
 			Binding->AddBoneToSet(TEXT("LeftArm"), UpperBodySetGuid);
 			Binding->AddBoneToSet(TEXT("RightArm"), UpperBodySetGuid);
-			Binding->AddAttributeToSet(FAnimationAttributeIdentifier(TEXT("AttrFloat1"), INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), UpperBodySetGuid);
+			Binding->AddAttributeToSet(TEXT("AttrFloat1"), FFloatAnimationAttribute::StaticStruct(), UpperBodySetGuid);
 
 			Schema = TStrongObjectPtr<UUAFAttributeSchema>(MakeAttributeSchema(Binding, nullptr));
 			REQUIRE_MESSAGE("Attribute schema should be valid", Schema.IsValid());
@@ -353,7 +353,7 @@ namespace UE::UAF::Tests
 
 					bool bSetterValueTypeMatches = false;
 					BoneToFloatMap.SetValueWithSetter(FAttributeSetIndex(1),
-						[ExpectedValue, &bSetterValueTypeMatches](UScriptStruct* ValueType, uint8* OutValuePtr)
+						[ExpectedValue, &bSetterValueTypeMatches](const UScriptStruct* ValueType, uint8* OutValuePtr)
 						{
 							bSetterValueTypeMatches = ValueType == FFloatAnimationAttribute::StaticStruct();
 							reinterpret_cast<FFloatAnimationAttribute*>(OutValuePtr)->Value = ExpectedValue;
@@ -365,7 +365,7 @@ namespace UE::UAF::Tests
 					bool bGetterValueTypeMatches = false;
 					float ReadBackValue = 0.0f;
 					BoneToFloatMap.GetValueWithGetter(FAttributeSetIndex(1),
-						[&bGetterValueTypeMatches, &ReadBackValue](UScriptStruct* ValueType, const uint8* ValuePtr)
+						[&bGetterValueTypeMatches, &ReadBackValue](const UScriptStruct* ValueType, const uint8* ValuePtr)
 						{
 							bGetterValueTypeMatches = ValueType == FFloatAnimationAttribute::StaticStruct();
 							ReadBackValue = reinterpret_cast<const FFloatAnimationAttribute*>(ValuePtr)->Value;
@@ -475,7 +475,7 @@ namespace UE::UAF::Tests
 
 					bool bSetterValueTypeMatches = false;
 					BoneToStringMap.SetValueWithSetter(FAttributeSetIndex(1),
-						[ExpectedValue, &bSetterValueTypeMatches](UScriptStruct* ValueType, uint8* OutValuePtr)
+						[ExpectedValue, &bSetterValueTypeMatches](const UScriptStruct* ValueType, uint8* OutValuePtr)
 						{
 							bSetterValueTypeMatches = ValueType == FStringAnimationAttribute::StaticStruct();
 							reinterpret_cast<FStringAnimationAttribute*>(OutValuePtr)->Value = ExpectedValue;
@@ -487,7 +487,7 @@ namespace UE::UAF::Tests
 					bool bGetterValueTypeMatches = false;
 					FString ReadBackValue;
 					BoneToStringMap.GetValueWithGetter(FAttributeSetIndex(1),
-						[&bGetterValueTypeMatches, &ReadBackValue](UScriptStruct* ValueType, const uint8* ValuePtr)
+						[&bGetterValueTypeMatches, &ReadBackValue](const UScriptStruct* ValueType, const uint8* ValuePtr)
 						{
 							bGetterValueTypeMatches = ValueType == FStringAnimationAttribute::StaticStruct();
 							ReadBackValue = reinterpret_cast<const FStringAnimationAttribute*>(ValuePtr)->Value;

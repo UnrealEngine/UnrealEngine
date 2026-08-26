@@ -2,9 +2,9 @@
 
 #pragma once
 
-#include "Animation/AnimData/AttributeIdentifier.h"
 #include "CoreMinimal.h"
 #include "EditorUndoClient.h"
+#include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetCollection.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/SListView.h"
@@ -30,11 +30,10 @@ namespace UE::UAF::Editor
 	private:
 		struct FListItem
 		{
-			FListItem(FUAFSetGuid InSetGuid, const FName InSetName, const FAnimationAttributeIdentifier& InAttribute);
+			FListItem(const FName InSetName, const FAbstractSkeleton_AttributeBinding& InBinding);
 
-			FAnimationAttributeIdentifier Attribute;
+			FAbstractSkeleton_AttributeBinding Binding;
 			FName SetName;
-			FUAFSetGuid SetGuid;
 		};
 
 		using FListItemPtr = TSharedPtr<FListItem>;

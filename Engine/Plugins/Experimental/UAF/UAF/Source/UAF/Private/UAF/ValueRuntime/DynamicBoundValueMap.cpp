@@ -70,14 +70,14 @@ namespace UE::UAF
 		}
 	}
 
-	void FDynamicBoundValueMap::SetValueWithSetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter)
+	void FDynamicBoundValueMap::SetValueWithSetter(FAttributeSetIndex Index, const TFunctionRef<void(const UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter)
 	{
 		checkf((Index.GetInt() >= 0) & (Index.GetInt() < NumValues), TEXT("Map index out of bounds: %lld into an map of size %lld"), (long long)Index.GetInt(), (long long)NumValues);
     	uint8* ValuePtr = ValuesPtr + Index.GetInt() * ValueTypeStruct->GetStructureSize();
     	ValueSetter(ValueTypeStruct, ValuePtr);
 	}
 	
-    void FDynamicBoundValueMap::GetValueWithGetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const
+    void FDynamicBoundValueMap::GetValueWithGetter(FAttributeSetIndex Index, const TFunctionRef<void(const UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const
     {
     	checkf((Index.GetInt() >= 0) & (Index.GetInt() < NumValues), TEXT("Map index out of bounds: %lld into an map of size %lld"), (long long)Index.GetInt(), (long long)NumValues);
         uint8* ValuePtr = ValuesPtr + Index.GetInt() * ValueTypeStruct->GetStructureSize();

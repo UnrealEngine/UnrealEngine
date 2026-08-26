@@ -25,7 +25,7 @@ namespace UE::UAF
 		return Owner->AttributeTypeTable.IsEmpty();
 	}
 
-	const FTypedSetSchema* FNamedSetSchema::FindTypedSet(UScriptStruct* Type) const
+	const FTypedSetSchema* FNamedSetSchema::FindTypedSet(const UScriptStruct* Type) const
 	{
 		// Linear scan instead of binary search on a sorted attribute type table.
 		// The attribute type table is typically tiny.
