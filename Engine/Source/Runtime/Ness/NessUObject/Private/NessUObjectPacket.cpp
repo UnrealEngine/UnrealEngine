@@ -274,7 +274,7 @@ FUObjectPacketBuilder::FSection::~FSection()
 	{
 		return;
 	}
-	
+
 	check(Index < uint32(Builder->Marks.Num()));
 
 	/* If need be we could record size here */
@@ -386,7 +386,7 @@ int32 FUObjectPacketTocBase::Read(FMemoryView Data)
 	static_assert(sizeof(FTocEntry::Magic) == sizeof(FMark::Magic));
 
 	Marks.Empty();
-	
+
 	if (Data.GetSize() < sizeof(FFooter))
 	{
 		return -1;
