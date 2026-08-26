@@ -2,7 +2,7 @@
 
 import { IContextualMenuProps, DirectionalHint, PrimaryButton, Modal, Stack, Text, DefaultButton, Checkbox } from "@fluentui/react";
 import backend from "horde/backend";
-import { ArtifactBrowserItem, ArtifactBrowserType, ArtifactSelection, CreateZipRequest, DownloadFormat, GetArtifactResponse } from "horde/backend/Api";
+import { ArtifactBrowserItem, ArtifactBrowserType, ArtifactSelection, CreateZipRequest, DownloadFormat, GetArtifactResponse, GetJobArtifactResponse } from "horde/backend/Api";
 import dashboard, { UserPlatform } from "horde/backend/Dashboard";
 import { copyToClipboard } from "horde/base/utilities/clipboard";
 import { formatBytes } from "horde/base/utilities/stringUtills";
@@ -11,7 +11,9 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 
-export const ArtifactButton: React.FC<{ jobId?: string, stepId?: string, artifact?: GetArtifactResponse, pathIn?: string, selection?: ArtifactSelection, openArtifactInfo?: () => void, disabled?: boolean, minWidth?: number }> = ({ jobId, stepId, artifact, pathIn, selection, openArtifactInfo, disabled, minWidth }) => {
+// GetJobArtifactResponse has no id where the job graph declared an artifact which was never uploaded, and
+// every action offered here addresses the artifact by id, so the button is inert without one
+export const ArtifactButton: React.FC<{ jobId?: string, stepId?: string, artifact?: GetArtifactResponse | GetJobArtifactResponse, pathIn?: string, selection?: ArtifactSelection, openArtifactInfo?: () => void, disabled?: boolean, minWidth?: number }> = ({ jobId, stepId, artifact, pathIn, selection, openArtifactInfo, disabled, minWidth }) => {
 
    const [state, setState] = useState<{ showZipDownloadWarning?: boolean }>({});
 
@@ -93,7 +95,7 @@ export const ArtifactButton: React.FC<{ jobId?: string, stepId?: string, artifac
 
    function downloadZip() {
 
-      if (!artifact) {
+      if (!artifact?.id) {
          return;
       }
 

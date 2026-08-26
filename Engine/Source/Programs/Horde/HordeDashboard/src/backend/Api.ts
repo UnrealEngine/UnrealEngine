@@ -1316,8 +1316,9 @@ export type GetReportResponse = {
 }
 
 export type GetJobArtifactResponse = {
-	/// Identifier for this artifact
-	id: string;
+	/// Identifier for this artifact, omitted where the job graph declared the artifact and the server
+	/// found no upload to match it to
+	id?: string;
 	/// Name of the artifact
 	name: string;
 	/// Artifact type

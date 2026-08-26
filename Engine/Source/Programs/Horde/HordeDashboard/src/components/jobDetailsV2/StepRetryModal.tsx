@@ -8,7 +8,7 @@ import { JobDetailsV2 } from './JobDetailsViewCommon';
 import { getHordeStyling } from '../../styles/Styles';
 import { errorDialogStore } from '../error/ErrorStore';
 import moment from 'moment';
-import dashboard from 'horde/backend/Dashboard';
+import { isArtifactRetentionElapsed } from '../artifacts/ArtifactRetention';
 
 export enum StepRetryType {
    RunAgain,
@@ -144,25 +144,16 @@ export const RetryStepsModal: React.FC<{ stepIds: string[]; jobDetails: JobDetai
 
    const stepNames: string[] = [];
    const disabledSteps = new Set<string>();
-   const stepOutputInfo = dashboard.getArtifactTypeInfo("step-output")
    stepIds.forEach((stepId, index) => {
       const stepName = jobDetails.getStepName(stepId, true) ?? `Unknown Step ${index}`;
       stepLookup.set(stepName, stepId);
       stepNames.push(stepName);
 
-      // Determine if temp storage for step is expired
+      // Disable the step if its temp storage is past the retention window for the step-output type
       const step = jobDetails.stepById(stepId)!;
-      let tempStorageExpired = false;
-      if (stepOutputInfo && stepOutputInfo.keepDays && step.startTime) {
-
-         const expireMs = stepOutputInfo.keepDays * 86400000;
-         if ((Date.now() - new Date(step.startTime).getTime()) > expireMs)
-         {
-            tempStorageExpired = true;
-            // Disable step if temp storage expired
-            disabledSteps.add(stepId);
-         }      
-      } 
+      if (isArtifactRetentionElapsed("step-output", step.startTime)) {
+         disabledSteps.add(stepId);
+      }
 
    });
 

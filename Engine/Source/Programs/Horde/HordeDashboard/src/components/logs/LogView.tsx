@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { Callout, DefaultButton, DetailsList, DetailsListLayoutMode, DetailsRow, DirectionalHint, Dropdown, FocusZone, FocusZoneDirection, FontIcon, IColumn, Icon, IconButton, IContextualMenuItem, IContextualMenuProps, IDetailsListProps, ITextField, List, mergeStyles, MessageBar, MessageBarType, Modal, PrimaryButton, ProgressIndicator, ScrollToMode, Selection, SelectionMode, SelectionZone, Separator, setMonth, Spinner, SpinnerSize, Stack, Text, TextField, TooltipHost } from '@fluentui/react';
+import { Callout, DefaultButton, DetailsList, DetailsListLayoutMode, DetailsRow, DirectionalHint, Dropdown, FocusZone, FocusZoneDirection, FontIcon, IColumn, Icon, IconButton, IContextualMenuProps, IDetailsListProps, ITextField, List, mergeStyles, MessageBar, MessageBarType, Modal, PrimaryButton, ProgressIndicator, ScrollToMode, Selection, SelectionMode, SelectionZone, Separator, setMonth, Spinner, SpinnerSize, Stack, Text, TextField, TooltipHost } from '@fluentui/react';
 import { observer } from 'mobx-react-lite';
 import moment from 'moment-timezone';
 import React, { useEffect, useId, useState } from 'react';
@@ -16,6 +16,7 @@ import { getHordeStyling } from '../../styles/Styles';
 import { getHordeTheme } from '../../styles/theme';
 import { AgentTelemetrySparkline } from "../agents/AgentTelemetrySparkline";
 import { JobArtifactsModal } from '../artifacts/ArtifactsModal';
+import { getStepArtifactMenuItems } from '../artifacts/ArtifactMenuItems';
 import { Breadcrumbs } from '../Breadcrumbs';
 import { ChangeContextMenu, ChangeContextMenuTarget } from '../ChangeButton';
 import { HistoryModal } from '../agents/HistoryModal';
@@ -874,18 +875,8 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
    const menuProps: IContextualMenuProps = { items: [] };
 
    if (logSourceIsJobLogSource) {
-      const stepArtifacts = (logSource as JobLogSource).artifactsV2;
-
-      const atypes = new Map<ArtifactContextType, number>();
-      const knownTypes = new Set<string>(["step-saved", "step-output", "step-trace"]);
-
-      stepArtifacts?.forEach(a => {
-         let c = atypes.get(a.type) ?? 0;
-         c++;
-         atypes.set(a.type, c);
-      });
-
-      const opsList: IContextualMenuItem[] = [];
+      const jobLogSource = logSource as JobLogSource;
+      const stepArtifacts = jobLogSource.artifactsV2;
 
       const navigateToArtifacts = (context: string) => {
          const search = new URLSearchParams(window.location.search);
@@ -894,50 +885,15 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
          navigate(url, { replace: true })
       }
 
-      opsList.push({
-         key: 'stepops_artifacts_step',
-         text: "Logs",
-         iconProps: { iconName: "Folder" },
-         disabled: !atypes.get("step-saved"),
-         onClick: () => {
-            navigateToArtifacts("step-saved");
-         }
-      });
-
-      opsList.push({
-         key: 'stepops_artifacts_output',
-         text: "Temp Storage",
-         iconProps: { iconName: "MenuOpen" },
-         disabled: !atypes.get("step-output"),
-         onClick: () => {
-            navigateToArtifacts("step-output");
-         }
-      });
-
-      opsList.push({
-         key: 'stepops_artifacts_trace',
-         text: "Traces",
-         iconProps: { iconName: "SearchTemplate" },
-         disabled: !atypes.get("step-trace"),
-         onClick: () => {
-            navigateToArtifacts("step-trace");
-         }
-      });
-
-      const custom = stepArtifacts?.filter(a => !knownTypes.has(a.type)).sort((a, b) => a.type.localeCompare(b.type));
-      custom?.forEach(c => {
-         opsList.push({
-            key: `stepops_artifacts_${c.type}`,
-            text: c.description ?? c.name,
-            iconProps: { iconName: "Clean" },
-            onClick: () => { navigateToArtifacts(c.type) }
-         });
-      })
-
+      const opsList = getStepArtifactMenuItems(stepArtifacts, !!jobLogSource.step?.finishTime, navigateToArtifacts);
 
       menuProps.items.push({
          key: 'jobstep_artifacts',
          text: `Artifacts`,
+         // the log source skips its artifact query entirely while the log is still active, so the
+         // greyed out entries would say the artifacts are gone before they have been uploaded, and
+         // a batch log has no step artifacts at all.  matches the job step operations bar.
+         disabled: !stepArtifacts?.length && !jobLogSource.step?.finishTime,
          subMenuProps: {
             items: opsList
          }
@@ -1175,6 +1131,7 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
             artifacts={(logSource as JobLogSource).artifactsV2}
             contextType={artifactContext} artifactPath={artifactPath}
             artifactId={artifactId}
+            stepFinished={!!jobDetails!.stepByLogId(logId)?.finishTime}
             onClose={() => { navigate(window.location.pathname, { replace: true }) }}
          />
       }

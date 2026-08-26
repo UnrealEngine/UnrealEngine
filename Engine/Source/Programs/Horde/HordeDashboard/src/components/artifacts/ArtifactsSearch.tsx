@@ -14,6 +14,8 @@ import { StreamChooser, streamIdAll } from "../projects/StreamChooser";
 import { JobArtifactsModal } from "./ArtifactsModal";
 import { useQuery } from "horde/base/utilities/hooks";
 import { ArtifactButton } from "./ArtifactButton";
+import { getArtifactRetentionText } from "./ArtifactRetention";
+import { getArtifactTypeSubject } from "./ArtifactTypes";
 
 type ArtifactSearchState = {
    streamId?: string;
@@ -505,6 +507,10 @@ export const FindArtifactsModal: React.FC<{ onClose: () => void }> = ({ onClose 
 
    const filterTypes = [...artifactTypes].filter(t => !!t.text?.trim());
 
+   // an empty result set for a type with a known retention window is most often just age, which is
+   // worth saying rather than leaving the user to guess at the search terms
+   const noResultsRetention = getArtifactRetentionText(searchState.typeKey);
+
    let typeText = "";
    let key = searchState.typeKey ?? "step-all"
    const option = artifactTypes.find(o => o.key === key);
@@ -605,7 +611,9 @@ export const FindArtifactsModal: React.FC<{ onClose: () => void }> = ({ onClose 
 
                            }
 
-                           setState({ ...state });
+                           // the previous search no longer describes the new type, and leaving the
+                           // no results message up reads as a result for the type just picked
+                           setState({ ...state, noResults: false });
 
 
                         }} />
@@ -640,7 +648,10 @@ export const FindArtifactsModal: React.FC<{ onClose: () => void }> = ({ onClose 
                   </Stack>
                   <Stack key={`artifact_list_${streamChooserId}`} styles={{ root: { paddingTop: 12 } }}>
                      {!state.noResults && <ArtifactsList state={searchState} artifacts={state.artifacts} sortBy={searchState.sort} />}
-                     {state.noResults && <Stack grow horizontalAlign="center"><Text variant="mediumPlus">No Results Found</Text></Stack>}
+                     {state.noResults && <Stack grow horizontalAlign="center" tokens={{ childrenGap: 8 }}>
+                        <Text variant="mediumPlus">No Results Found</Text>
+                        {!!noResultsRetention && <Text style={{ opacity: 0.6 }}>{`${getArtifactTypeSubject(searchState.typeKey)} are retained for ${noResultsRetention} and are cleaned up periodically, so older ones will not appear here.`}</Text>}
+                     </Stack>}
                   </Stack>
                </Stack>
             </Stack>

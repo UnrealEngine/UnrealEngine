@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { DetailsList, DetailsListLayoutMode, DirectionalHint, FontIcon, IColumn, IContextualMenuProps, IGroup, PrimaryButton, SelectionMode, Stack, Text } from '@fluentui/react';
+import { DetailsList, DetailsListLayoutMode, DirectionalHint, FontIcon, IColumn, IContextualMenuProps, IGroup, PrimaryButton, SelectionMode, Stack, Text, TooltipHost } from '@fluentui/react';
 import { observer } from 'mobx-react-lite';
 import React, { useEffect, useState } from 'react';
 import { GetJobArtifactResponse, JobStepState } from '../../backend/Api';
@@ -14,7 +14,15 @@ import { JobArtifactsModal } from '../artifacts/ArtifactsModal';
 
 import { useConst } from '@fluentui/react-hooks';
 import { ArtifactButton } from '../artifacts/ArtifactButton';
+import { getArtifactUnavailableText } from '../artifacts/ArtifactRetention';
 const sideRail: ISideRailLink = { text: "Artifacts", url: "rail_artifacts" };
+
+// An artifact held on an external storage backend cannot be browsed from here, only downloaded.  This
+// reads the artifact's own metadata rather than gathering ids, so it still answers for one the job graph
+// declared but which was never uploaded, and which therefore has no id to key a lookup on.
+const isExternalArtifact = (artifact: GetJobArtifactResponse): boolean => {
+   return !!artifact.metadata?.find(m => m.toLowerCase() === "backend=zen");
+}
 
 class JobArtifactsDataView extends JobDataView {
 
@@ -80,6 +88,9 @@ export const JobArtifactsPanel: React.FC<{ jobDetails: JobDetailsV2 }> = observe
 
    jobDetails.subscribe();
 
+   // subscribe, artifact retention info arrives with the dashboard config
+   if (dashboard.updated) { }
+
    useEffect(() => {
       return () => {
          artifactView.clear();
@@ -116,16 +127,9 @@ export const JobArtifactsPanel: React.FC<{ jobDetails: JobDetailsV2 }> = observe
    let grouped: GetJobArtifactResponse[] = [];
    const ungrouped: GetJobArtifactResponse[] = [];
 
-   const zenArtifacts = new Set<string>();
-
    artifacts.forEach(a => {
 
       let category = "";
-
-      if(a.metadata.find(m => m.toLowerCase() === "backend=zen"))
-      {
-         zenArtifacts.add(a.id);
-      }
 
       const m = a.metadata.find(m => m.toLowerCase().startsWith("dashboard-category"));
 
@@ -211,17 +215,33 @@ export const JobArtifactsPanel: React.FC<{ jobDetails: JobDetailsV2 }> = observe
 
       let stepFinished = !!step?.finishTime;
 
+      // the step produced no artifact of this type, though the job graph declared one, so it was
+      // either never uploaded or has since been cleaned up
+      const unavailable = stepFinished && !item.id;
+      const unavailableText = unavailable ? getArtifactUnavailableText(item.type, item.description ?? item.name) : undefined;
+
+      // the tooltip is rendered inside a list, so its id has to be unique on the page and has to be the
+      // same one on every render, otherwise the aria link to the glyph churns as the list re-renders
+      const unavailableTooltipId = `artifact_unavailable_${item.stepId}_${item.type}_${item.name}`.replace(/[^\w-]/g, "_");
+
       if (column.key === 'column_download') {
          return <Stack horizontalAlign="end" verticalAlign="center" verticalFill={true} style={{ paddingRight: 8 }}>
-            <Stack horizontal tokens={{ childrenGap: 18 }}>
-               {!zenArtifacts.has(item.id) && <PrimaryButton text="Browse"
+            <Stack horizontal verticalAlign="center" tokens={{ childrenGap: 18 }}>
+               {!!unavailableText && <TooltipHost
+                  content={unavailableText}
+                  id={unavailableTooltipId}
+                  directionalHint={DirectionalHint.leftCenter}
+                  styles={{ root: { display: "inline-flex", alignItems: "center" } }}>
+                  <FontIcon iconName="Info" style={{ fontSize: 13 }} />
+               </TooltipHost>}
+               {!isExternalArtifact(item) && <PrimaryButton text="Browse"
                   disabled={!stepFinished || !item.id}
                   style={{ fontFamily: "Horde Open Sans SemiBold" }}
                   onClick={() => {
                      setSelected(item)
                   }}
                />}
-               <ArtifactButton   
+               <ArtifactButton
                   disabled={!stepFinished || !item.id}
                   artifact={item}
                />
@@ -271,8 +291,8 @@ export const JobArtifactsPanel: React.FC<{ jobDetails: JobDetailsV2 }> = observe
          }
 
          return <Stack horizontal verticalAlign="center" verticalFill={true} >
-            {!!step && <FontIcon iconName="Square" style={{ color: color, paddingTop: 2, fontSize: 13, paddingRight: 8 }} />}
-            <Text style={{ color: modeColors.text, fontFamily: "Horde Open Sans SemiBold" }}>{item.description ?? item.name}</Text>
+            {!!step && <FontIcon iconName="Square" style={{ color: color, paddingTop: 2, fontSize: 13, paddingRight: 8, opacity: unavailable ? 0.6 : undefined }} />}
+            <Text style={{ color: modeColors.text, fontFamily: "Horde Open Sans SemiBold", opacity: unavailable ? 0.6 : undefined }}>{item.description ?? item.name}</Text>
          </Stack>
       }
 
@@ -281,7 +301,7 @@ export const JobArtifactsPanel: React.FC<{ jobDetails: JobDetailsV2 }> = observe
 
 
    return (<Stack id={sideRail.url} styles={{ root: { paddingTop: 18, paddingRight: 12 } }}>
-      {!!selected && <JobArtifactsModal jobId={jobData.id} stepId={selected.stepId} contextType={selected.type} artifactId={selected.id} onClose={() => setSelected(undefined)} />}
+      {!!selected && <JobArtifactsModal jobId={jobData.id} stepId={selected.stepId} contextType={selected.type} artifactId={selected.id} stepFinished={!!jobDetails.stepById(selected.stepId)?.finishTime} onClose={() => setSelected(undefined)} />}
       <Stack className={hordeClasses.raised} >
          <Stack tokens={{ childrenGap: 12 }} grow>
             <Stack horizontal>

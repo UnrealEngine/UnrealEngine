@@ -53,10 +53,18 @@ class StepDetailDataView extends JobDataView {
          try {
             const v = await backend.getJobArtifactsV2(undefined, [key]);
             artifacts = v.artifacts;
-            this.details.stepArtifacts.set(stepId, artifacts);
 
-            // need to notify things like the operations bar
-            this.details.externalUpdate();
+            // an empty result would cache like any other, so a step queried before it had uploaded
+            // anything would never be queried again and its artifacts would stay invisible for the
+            // rest of the session.  leave it uncached until it finishes, after which no more can
+            // arrive and an empty result is final
+            if (artifacts.length || this.details.stepById(stepId)?.finishTime) {
+
+               this.details.stepArtifacts.set(stepId, artifacts);
+
+               // need to notify things like the operations bar
+               this.details.externalUpdate();
+            }
          } catch (err) {
             console.error(err);
          } finally {

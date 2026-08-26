@@ -4,19 +4,28 @@ import React from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { errorDialogStore } from '../error/ErrorStore';
 import backend from '../../backend';
+import { isNotFoundError } from '../../backend/Fetch';
+import { getArtifactNotFoundText } from './ArtifactRetention';
 
-function setError(artifactId: string, message: string) {
+function setDialog(title: string, message: string) {
 
    console.error(message);
 
+   // the referring URL is the only clue to where a bad link came from
    message = `${message}\n\nReferring URL: ${encodeURI(window.location.href)}`
 
    errorDialogStore.set({
 
-      title: `Error Getting Artifact ${artifactId}`,
+      title: title,
       message: message
 
    }, true);
+
+}
+
+function setError(artifactId: string, message: string) {
+
+   setDialog(`Error Getting Artifact ${artifactId}`, message);
 
 }
 
@@ -30,7 +39,9 @@ export const ArtifactRedirector: React.FC = () => {
 
    const getData = async () => {
       try {
-         const data = await backend.getArtifactData(artifactId!);
+         // links here come from outside the dashboard and are often old, so an artifact cleaned up by
+         // retention is an expected outcome rather than an error, and is reported as such below
+         const data = await backend.getArtifactData(artifactId!, true);
          let key = data.keys.find(k => k.startsWith("job:") && k.indexOf("/step:") !== -1);
          let jobId = "";
          let stepId = "";
@@ -55,7 +66,11 @@ export const ArtifactRedirector: React.FC = () => {
          }
 
       } catch (reason) {
-         setError(artifactId!, "Error getting artifact data");
+         if (isNotFoundError(reason)) {
+            setDialog("Artifact Not Found", getArtifactNotFoundText(artifactId!));
+         } else {
+            setError(artifactId!, "Error getting artifact data");
+         }
       }
    }
 

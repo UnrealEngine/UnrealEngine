@@ -8,9 +8,12 @@ import { NavigateFunction, useNavigate } from "react-router-dom";
 import backend from "../../backend";
 import { ArtifactBrowserItem, ArtifactBrowserType, ArtifactContextType, CreateZipRequest, GetArtifactDirectoryEntryResponse, GetArtifactDirectoryResponse, GetArtifactFileEntryResponse, GetArtifactResponse } from "../../backend/Api";
 import dashboard, { StatusColor } from "../../backend/Dashboard";
+import { isNotFoundError } from "../../backend/Fetch";
 import { getHordeStyling } from "../../styles/Styles";
 import { formatBytes } from "horde/base/utilities/stringUtills";
 import { ArtifactButton } from "./ArtifactButton";
+import { artifactBrowseFailedText, artifactLoadFailedText, getArtifactPathGoneText, getArtifactPendingText, getArtifactUnavailableText } from "./ArtifactRetention";
+import { artifactNoContext, getArtifactTypeName } from "./ArtifactTypes";
 
 
 class ArtifactsHandler {
@@ -52,11 +55,16 @@ class ArtifactsHandler {
             const v = await backend.getJobArtifactsV2(undefined, [key]);
             artifacts = v.artifacts;
          } catch (err) {
-            console.error(err);
+            // a query which matches nothing still succeeds with an empty list, so a failure here is
+            // always a server or connection error and says nothing about the artifact
+            console.error(`Unable to query artifacts for job: ${this.jobId} step: ${this.stepId}`, err);
+            this.setLoadFailed();
+            return;
          }
 
          if (!artifacts) {
             console.error(`Missing artifacts for job: ${this.jobId} step: ${this.stepId}`);
+            this.setArtifactMissing();
             return;
          }
 
@@ -65,14 +73,21 @@ class ArtifactsHandler {
 
       if (!artifacts) {
          console.error(`Missing artifacts for job: ${this.jobId} step: ${this.stepId}`);
+         this.setArtifactMissing();
          return;
       }
 
       if (this.artifactId && !artifacts.find(a => a.id === this.artifactId)) {
          try {
-            const artifact = await backend.getArtifactData(this.artifactId);
+            // an artifact cleaned up by retention 404s here, which is handled below
+            const artifact = await backend.getArtifactData(this.artifactId, true);
             artifacts.push(artifact);
          } catch (err) {
+            if (!isNotFoundError(err)) {
+               console.error(`Unable to get artifact: ${this.artifactId}`, err);
+               this.setLoadFailed();
+               return;
+            }
             console.log(err);
          }
       }
@@ -81,7 +96,7 @@ class ArtifactsHandler {
 
       if (!this.context) {
          console.error("Artifact browser has no context");
-         this.updateReady();
+         this.setArtifactMissing();
          return;
       }
 
@@ -97,8 +112,7 @@ class ArtifactsHandler {
 
       if (!a) {
          console.error("Unable to find artifact for context", this.context, artifacts);
-         this.artifactMissing = true;
-         this.updateReady();
+         this.setArtifactMissing();
          return;
       }
 
@@ -107,28 +121,98 @@ class ArtifactsHandler {
       this.loading = true;
       this.updateReady();
 
-      if (!artifactPath) {
-         this.browse = await backend.getBrowseArtifacts(a.id);
-         if (this.browse.directories?.length === 1 && !this.browse.files?.length) {
-            let d = this.browse.directories[0] as GetArtifactDirectoryEntryResponse | undefined;
-            const path: string[] = [];
-            while (d) {
-               path.push(d.name);
-               d = d.directories?.length ? d.directories[0] : undefined;
+      // the artifact document can still be listed while its storage ref has already been swept, in
+      // which case browsing 404s and the artifact is treated as missing
+      try {
+         if (!artifactPath) {
+            this.browse = await backend.getBrowseArtifacts(a.id, undefined, true);
+            if (this.browse.directories?.length === 1 && !this.browse.files?.length) {
+               let d = this.browse.directories[0] as GetArtifactDirectoryEntryResponse | undefined;
+               const path: string[] = [];
+               while (d) {
+                  path.push(d.name);
+                  d = d.directories?.length ? d.directories[0] : undefined;
+               }
+               const dpath = path.join("/");
+               this.browse = await backend.getBrowseArtifacts(a.id, dpath, true);
+               this.path = dpath;
             }
-            const dpath = path.join("/");
-            this.browse = await backend.getBrowseArtifacts(a.id, dpath);
-            this.path = dpath;
+            this.loading = false;
+         } else {
+            try {
+               this.browse = await backend.getBrowseArtifacts(this.artifact.id, artifactPath, true);
+               this.path = artifactPath;
+            } catch (err) {
+               // only a 404 says the path is not there, anything else is a request failure which the
+               // outer catch reports as such rather than as an absence
+               if (!isNotFoundError(err)) {
+                  throw err;
+               }
+               // the artifact can be intact with only the requested path absent, which browsing its
+               // root proves, so try that before concluding the artifact itself has gone.  a 404 on
+               // the root reaches the outer catch, which reports the artifact as missing
+               console.error(`Unable to browse artifact path: ${a.id} ${artifactPath}`, err);
+               this.browse = await backend.getBrowseArtifacts(a.id, undefined, true);
+               this.path = undefined;
+               this.setPathMissing(artifactPath);
+            }
+            this.loading = false;
          }
-         this.loading = false;
-      } else {
-         this.browse = await backend.getBrowseArtifacts(this.artifact.id, artifactPath);
-         this.path = artifactPath;
-         this.loading = false;
+      } catch (err) {
+         // a 404 is the only evidence that the artifact is gone.  a server or connection error means it
+         // may well still be there, so reporting it as cleaned up would be a guess
+         if (!isNotFoundError(err)) {
+            console.error(`Unable to browse artifact: ${a.id}`, err);
+            this.setLoadFailed();
+            return;
+         }
+
+         console.error(`Artifact not found on server: ${a.id}`, err);
+         this.setArtifactMissing();
+         return;
       }
 
       this.updateReady();
 
+   }
+
+   @action
+   private setArtifactMissing() {
+      this.artifactMissing = true;
+      this.loading = false;
+      this.updated++;
+   }
+
+   @action
+   private setLoadFailed() {
+      this.loadFailed = true;
+      this.loading = false;
+      this.updated++;
+   }
+
+   @action
+   private setPathMissing(path: string) {
+      this.pathMissing = path;
+      this.updated++;
+   }
+
+   @action
+   clearPathMissing() {
+      this.pathMissing = undefined;
+      this.updated++;
+   }
+
+   @action
+   private setBrowseFailed(message: string) {
+      this.browseFailed = message;
+      this.loading = false;
+      this.updated++;
+   }
+
+   @action
+   clearBrowseFailed() {
+      this.browseFailed = undefined;
+      this.updated++;
    }
 
    hasContext(c: ArtifactContextType) {
@@ -137,17 +221,27 @@ class ArtifactsHandler {
 
    }
 
+   // Display names for the types a step uploads under live in ArtifactTypes, so that this title, the
+   // step artifacts menu and the retention wording cannot name the same type differently
    get contextName(): string {
-      switch (this.context) {
-         case "step-output":
-            return "Temp Storage";
-         case "step-saved":
-            return "Log";
-         case "step-trace":
-            return "Trace";
-         default:
-            return this.artifact?.description ?? this.artifact?.name ?? "Unknown";
+      return getArtifactTypeName(this.context) ?? this.artifact?.description ?? this.artifact?.name ?? "Unknown";
+   }
+
+   // A log line without an ArtifactType property is navigated to with the no context sentinel, so the
+   // context cannot be used to name the artifact or to look up its retention policy
+   get contextDisplayName(): string | undefined {
+
+      if (this.context === artifactNoContext) {
+         return this.artifact?.description ?? this.artifact?.name;
       }
+
+      const name = this.contextName;
+      return name === "Unknown" ? undefined : name;
+   }
+
+   /** The artifact type to look up a retention policy for, where one can be determined. */
+   get retentionType(): string | undefined {
+      return this.artifact?.type ?? (this.context === artifactNoContext ? undefined : this.context);
    }
 
    async browseTo(path: string, navigate: NavigateFunction, push = true) {
@@ -157,9 +251,28 @@ class ArtifactsHandler {
       }
 
       this.loading = true;
+      // the browser has moved off the path which was missing, so the notice no longer applies
+      this.pathMissing = undefined;
+      this.browseFailed = undefined;
       this.updateReady();
-      this.browse = await backend.getBrowseArtifacts(this.artifact.id, path);
 
+      let browse: GetArtifactDirectoryResponse;
+
+      // nothing below runs on a rejection, including the reset of loading, so an uncaught one leaves
+      // the modal on its spinner for good
+      try {
+         browse = await backend.getBrowseArtifacts(this.artifact.id, path, true);
+      } catch (err) {
+         // the listing on screen was fetched successfully and is still worth showing, so the browser
+         // stays on it rather than dropping the user out of the artifact over one failed request.  a
+         // 404 means this path has gone since it was listed, anything else says nothing about it and
+         // has already been reported by the fetch layer
+         console.error(`Unable to browse artifact path: ${this.artifact.id} ${path}`, err);
+         this.setBrowseFailed(isNotFoundError(err) ? getArtifactPathGoneText(path) : artifactBrowseFailedText);
+         return;
+      }
+
+      this.browse = browse;
       this.path = path;
 
       if (push) {
@@ -245,6 +358,9 @@ class ArtifactsHandler {
       this.loading = false;
       this.baseSearch = undefined;
       this.artifactMissing = undefined;
+      this.loadFailed = undefined;
+      this.pathMissing = undefined;
+      this.browseFailed = undefined;
       ArtifactsHandler.current = undefined;
    }
 
@@ -274,6 +390,15 @@ class ArtifactsHandler {
    baseSearch?: string;
 
    artifactMissing?: boolean;
+
+   /** Set when a request failed, as opposed to the server reporting the artifact as absent. */
+   loadFailed?: boolean;
+
+   /** The path a deep link asked for which is not in the artifact, the root is shown in its place. */
+   pathMissing?: string;
+
+   /** Notice for a browse which did not happen, the listing already on screen is left in place. */
+   browseFailed?: string;
 
    static current?: ArtifactsHandler;
 }
@@ -440,7 +565,7 @@ const DownloadButton: React.FC<{ handler: ArtifactsHandler, openArtifactInfo: ()
 
 let idcounter = 0;
 
-const JobDetailArtifactsInner: React.FC<{ jobId: string; stepId: string, artifacts?: GetArtifactResponse[], contextType: ArtifactContextType, artifactPath?: string, artifactId?: string }> = observer(({ jobId, stepId, artifacts, contextType, artifactPath, artifactId }) => {
+const JobDetailArtifactsInner: React.FC<{ jobId: string; stepId: string, artifacts?: GetArtifactResponse[], contextType: ArtifactContextType, artifactPath?: string, artifactId?: string, stepFinished?: boolean }> = observer(({ jobId, stepId, artifacts, contextType, artifactPath, artifactId, stepFinished }) => {
 
    // eslint-disable-next-line
    const handler = ArtifactsHandler.current ?? new ArtifactsHandler(jobId, stepId, contextType, artifactPath, artifacts, artifactId);
@@ -459,18 +584,31 @@ const JobDetailArtifactsInner: React.FC<{ jobId: string; stepId: string, artifac
 
    // subscribe
    if (handler.updated) { }
+   if (dashboard.updated) { }
 
-   if (handler.artifactMissing) {
-
-      let text = `${handler.contextName} artifact was not found on server.`;
-
-      if (handler.contextName === "Temp Storage") {
-         text += "  Temporary storage artifacts expire due to high volume.";
-      }
+   // a request which failed is an error, while an artifact the server does not have is expected and is
+   // reported as information
+   if (handler.loadFailed) {
 
       return <Stack>
          <Stack horizontal verticalAlign="center" verticalFill tokens={{ childrenGap: 12 }}>
             <FontIcon style={{ paddingTop: 1, fontSize: 17, color: dashboard.getStatusColors().get(StatusColor.Failure) }} iconName="Error" />
+            <Text variant="mediumPlus">{artifactLoadFailedText}</Text>
+         </Stack>
+      </Stack>;
+   }
+
+   if (handler.artifactMissing) {
+
+      // an artifact is registered when its upload starts, so one belonging to a running step can be
+      // listed and still browse as missing while it uploads.  retention cannot have taken it, and the
+      // step may not even have produced it yet, so only a finished step gets the retention wording.
+      // stepFinished is undefined where the caller has no step to ask, which keeps the old wording
+      const text = stepFinished === false ? getArtifactPendingText(handler.contextDisplayName) : getArtifactUnavailableText(handler.retentionType, handler.contextDisplayName);
+
+      return <Stack>
+         <Stack horizontal verticalAlign="center" verticalFill tokens={{ childrenGap: 12 }}>
+            <FontIcon style={{ paddingTop: 1, fontSize: 17 }} iconName="Info" />
             <Text variant="mediumPlus">{text}</Text>
          </Stack>
       </Stack>;
@@ -624,6 +762,11 @@ const JobDetailArtifactsInner: React.FC<{ jobId: string; stepId: string, artifac
 
    }
 
+   // The modal is a fixed size, so this is the space it has below the breadcrumbs.  The notices share
+   // it with the listing rather than adding to it, which keeps the modal the same height whether they
+   // are up or not, and lets a notice which wraps to several lines take the room it needs.
+   const listAreaHeight = 492 + 160;
+
    return <Stack key={`jobdetailartifacts_${idcounter++}`}>
       {viewArtifactInfo && <Callout
          styles={{ root: { padding: "32px 24px", maxWidth: 1300 } }}
@@ -665,40 +808,62 @@ const JobDetailArtifactsInner: React.FC<{ jobId: string; stepId: string, artifac
             <Stack grow />
             <DownloadButton handler={handler} openArtifactInfo={() => setViewArtifactInfo(true)} />
          </Stack >
-         {handler.loading && <Stack>
-            <Spinner styles={{ root: { opacity: 0, animation: "hordeFadeIn 1s ease-in-out 2s forwards" } }} size={SpinnerSize.large} />
-         </Stack>}
-         {!handler.loading && <Stack style={{ height: 492 + 160, position: "relative" }}>
-            <ScrollablePane style={{ height: 492 + 160 }}>
-               <SelectionZone selection={handler.selection!}>
-                  <DetailsList
-                     styles={{ root: { overflowX: "hidden" } }}
-                     className={styles.list}
-                     isHeaderVisible={false}
-                     compact={true}
-                     items={items}
-                     columns={columns}
-                     layoutMode={DetailsListLayoutMode.fixedColumns}
-                     selectionMode={SelectionMode.multiple}
-                     enableUpdateAnimations={false}
-                     selection={handler.selection}
-                     selectionPreservedOnEmptyClick={true}
-                     onShouldVirtualize={() => false}
-                     onItemInvoked={(item: ArtifactBrowserItem) => {
-                        if (item?.type !== ArtifactBrowserType.File) {
-                           return;
-                        }
-                        const href = getFileHRef(item);
-                        if (href) {
-                           window.open(href + "&inline=true", "_blank");
-                        }
-                     }}
-                     onRenderItemColumn={renderItem}
-                  />
-               </SelectionZone>
+         <Stack tokens={{ childrenGap: 12 }} style={{ height: listAreaHeight }}>
+            {!!handler.pathMissing && <Stack horizontal verticalAlign="center" tokens={{ childrenGap: 12 }} style={{ flexShrink: 0 }}>
+               <FontIcon style={{ paddingTop: 1, fontSize: 14 }} iconName="Info" />
+               <Text>{`This artifact does not contain "${handler.pathMissing}". The link may have been made for a different job or step, or that path may never have been uploaded. The artifact itself is still available, so the root of it is shown here instead.`}</Text>
+               <Stack grow />
+               <IconButton
+                  iconProps={{ iconName: 'Cancel', styles: { root: { fontSize: "14px" } } }}
+                  onClick={() => handler.clearPathMissing()}
+               />
+            </Stack>}
+            {!!handler.browseFailed && <Stack horizontal verticalAlign="center" tokens={{ childrenGap: 12 }} style={{ flexShrink: 0 }}>
+               <FontIcon style={{ paddingTop: 1, fontSize: 14 }} iconName="Info" />
+               <Text>{handler.browseFailed}</Text>
+               <Stack grow />
+               <IconButton
+                  iconProps={{ iconName: 'Cancel', styles: { root: { fontSize: "14px" } } }}
+                  onClick={() => handler.clearBrowseFailed()}
+               />
+            </Stack>}
+            {handler.loading && <Stack>
+               <Spinner styles={{ root: { opacity: 0, animation: "hordeFadeIn 1s ease-in-out 2s forwards" } }} size={SpinnerSize.large} />
+            </Stack>}
+            {/* the listing takes whatever the notices above it leave, ScrollablePane needs a height
+                rather than being free to size itself, so it is given all of its parent */}
+            {!handler.loading && <Stack grow style={{ position: "relative", minHeight: 0 }}>
+               <ScrollablePane style={{ height: "100%" }}>
+                  <SelectionZone selection={handler.selection!}>
+                     <DetailsList
+                        styles={{ root: { overflowX: "hidden" } }}
+                        className={styles.list}
+                        isHeaderVisible={false}
+                        compact={true}
+                        items={items}
+                        columns={columns}
+                        layoutMode={DetailsListLayoutMode.fixedColumns}
+                        selectionMode={SelectionMode.multiple}
+                        enableUpdateAnimations={false}
+                        selection={handler.selection}
+                        selectionPreservedOnEmptyClick={true}
+                        onShouldVirtualize={() => false}
+                        onItemInvoked={(item: ArtifactBrowserItem) => {
+                           if (item?.type !== ArtifactBrowserType.File) {
+                              return;
+                           }
+                           const href = getFileHRef(item);
+                           if (href) {
+                              window.open(href + "&inline=true", "_blank");
+                           }
+                        }}
+                        onRenderItemColumn={renderItem}
+                     />
+                  </SelectionZone>
 
-            </ScrollablePane>
-         </Stack>}
+               </ScrollablePane>
+            </Stack>}
+         </Stack>
       </Stack >
    </Stack>
 
@@ -706,7 +871,9 @@ const JobDetailArtifactsInner: React.FC<{ jobId: string; stepId: string, artifac
 
 
 
-export const JobArtifactsModal: React.FC<{ jobId: string; stepId: string, artifacts?: GetArtifactResponse[], contextType: ArtifactContextType, artifactPath?: string, artifactId?: string, onClose: () => void }> = ({ jobId, stepId, artifacts, contextType, artifactPath, artifactId, onClose }) => {
+/** stepFinished is left undefined by callers which have no step state to hand, and only false is taken
+ *  as evidence that a missing artifact is still pending rather than gone. */
+export const JobArtifactsModal: React.FC<{ jobId: string; stepId: string, artifacts?: GetArtifactResponse[], contextType: ArtifactContextType, artifactPath?: string, artifactId?: string, stepFinished?: boolean, onClose: () => void }> = ({ jobId, stepId, artifacts, contextType, artifactPath, artifactId, stepFinished, onClose }) => {
 
    const { hordeClasses } = getHordeStyling();
 
@@ -728,7 +895,7 @@ export const JobArtifactsModal: React.FC<{ jobId: string; stepId: string, artifa
                      </Stack>
                   </Stack>
                   <Stack styles={{ root: { paddingLeft: 4, paddingRight: 0, paddingTop: 8, paddingBottom: 4 } }}>
-                     <JobDetailArtifactsInner stepId={stepId} jobId={jobId} contextType={contextType} artifactPath={artifactPath} artifacts={artifacts} artifactId={artifactId} />
+                     <JobDetailArtifactsInner stepId={stepId} jobId={jobId} contextType={contextType} artifactPath={artifactPath} artifacts={artifacts} artifactId={artifactId} stepFinished={stepFinished} />
                   </Stack>
                </Stack>
             </Stack>

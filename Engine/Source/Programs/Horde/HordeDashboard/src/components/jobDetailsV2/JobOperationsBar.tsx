@@ -14,6 +14,8 @@ import { NewBuild } from '../NewBuild';
 import { NotificationDropdown } from '../NotificationDropdown';
 import { PauseStepModal } from '../StepPauseModal';
 import { JobArtifactsModal } from '../artifacts/ArtifactsModal';
+import { isArtifactRetentionElapsed } from '../artifacts/ArtifactRetention';
+import { getStepArtifactMenuItems } from '../artifacts/ArtifactMenuItems';
 import { BisectionCreateModal } from '../bisection/CreateModal';
 import { NewBuildV2 } from '../build/NewBuildV2';
 import { AbortJobModal } from './AbortJobModal';
@@ -297,65 +299,26 @@ const StepArtifactsOperations: React.FC<{ jobDetails: JobDetailsV2, stepId: stri
       return null;
    }
 
-   const atypes = new Map<ArtifactContextType, number>();
-   const knownTypes = new Set<string>(["step-saved", "step-output", "step-trace"]);
-
-   stepArtifacts?.forEach(a => {
-      let c = atypes.get(a.type) ?? 0;
-      c++;
-      atypes.set(a.type, c);
-   });
-
    let artifact = stepArtifacts?.find(a => a.id === artifactId);
    if (!artifactContext && artifact) {
       artifactContext = artifact.type;
    }
-   
-   const opsList: IContextualMenuItem[] = [];
 
    const baseUrl = window.location.pathname + window.location.search;
 
-
-   opsList.push({
-      key: 'stepops_artifacts_step',
-      text: "Logs",
-      iconProps: { iconName: "Folder" },
-      disabled: !atypes.get("step-saved"),
-      onClick: () => { navigate(`${baseUrl}&artifactContext=step-saved`, { replace: true }) }
+   const opsList = getStepArtifactMenuItems(stepArtifacts, !!step.finishTime, (type) => {
+      navigate(`${baseUrl}&artifactContext=${type}`, { replace: true })
    });
-
-   opsList.push({
-      key: 'stepops_artifacts_output',
-      text: "Temp Storage",
-      iconProps: { iconName: "MenuOpen" },
-      disabled: !atypes.get("step-output"),
-      onClick: () => { navigate(`${baseUrl}&artifactContext=step-output`, { replace: true }) }
-   });
-
-   opsList.push({
-      key: 'stepops_artifacts_trace',
-      text: "Traces",
-      iconProps: { iconName: "SearchTemplate" },
-      disabled: !atypes.get("step-trace"),
-      onClick: () => { navigate(`${baseUrl}&artifactContext=step-trace`, { replace: true }) }
-   });
-
-   const custom = stepArtifacts?.filter(a => !knownTypes.has(a.type)).sort((a, b) => a.type.localeCompare(b.type));
-   custom?.forEach(c => {
-      opsList.push({
-         key: `stepops_artifacts_${c.type}`,
-         text: c.description ?? c.name,
-         iconProps: { iconName: "Clean" },
-         onClick: () => { navigate(`${baseUrl}&artifactContext=${c.type}`, { replace: true }) }
-      });
-   })
 
    const opsItems: ICommandBarItemProps[] = [
       {
          key: 'stepops_artifacts',
          text: "Artifacts",
          iconProps: { iconName: "CloudDownload" },
-         disabled: !stepArtifacts?.length,
+         // a finished step with no artifacts at all is the case the greyed out entries most need to
+         // explain, so the menu stays openable once the step is done, and is only disabled while the
+         // step is still running and its artifacts may yet be uploaded
+         disabled: !stepArtifacts?.length && !step.finishTime,
          subMenuProps: {
             items: opsList
          }
@@ -363,7 +326,7 @@ const StepArtifactsOperations: React.FC<{ jobDetails: JobDetailsV2, stepId: stri
    ];
 
    return <Stack>
-      {!!artifactContext && <JobArtifactsModal stepId={step.id} jobId={jobDetails.jobId!} contextType={artifactContext} artifactPath={artifactPath} artifacts={stepArtifacts} onClose={() => { navigate(window.location.pathname + `?step=${stepId}`, { replace: true }) }} />}
+      {!!artifactContext && <JobArtifactsModal stepId={step.id} jobId={jobDetails.jobId!} contextType={artifactContext} artifactPath={artifactPath} artifacts={stepArtifacts} stepFinished={!!step.finishTime} onClose={() => { navigate(window.location.pathname + `?step=${stepId}`, { replace: true }) }} />}
       <Stack horizontal styles={{ root: { paddingLeft: 0 } }}>
          <Stack grow />
          <Stack horizontal>
@@ -402,17 +365,9 @@ const StepOperations: React.FC<{ jobDetails: JobDetailsV2, stepId: string }> = o
       return null;
    }
 
-   const stepOutputInfo = dashboard.getArtifactTypeInfo("step-output")
-
-   let tempStorageExpired = false;
-   if (stepOutputInfo && stepOutputInfo.keepDays && step.startTime) {
-
-      const expireMs = stepOutputInfo.keepDays * 86400000;
-      if ((Date.now() - new Date(step.startTime).getTime()) > expireMs)
-      {         
-         tempStorageExpired = true;
-      }      
-   }
+   // a retry reads its inputs from the temp storage of the steps it depends on, so it cannot succeed
+   // once that artifact type is past its retention window
+   const tempStorageExpired = isArtifactRetentionElapsed("step-output", step.startTime);
 
    const canRunDisabled = !step?.allowRetry || !!step.retriedByUserInfo || !!jobData.abortedByUserInfo || !jobDetails.template?.canRun || tempStorageExpired;
    const canTryFix = jobDetails.template?.allowPreflights && !!jobDetails.template?.canRun;

@@ -242,7 +242,8 @@ export class JobLogSource extends LogSource {
     change: string | number;
     step?: StepData;
     batch?: BatchData;
-    artifactsV2?: ArtifactData[];
+    // observable as it is populated once the step finishes, after the view has already rendered
+    @observable artifactsV2?: ArtifactData[];
     stream?: StreamData;
     
     get events(): EventData[] {
@@ -392,8 +393,12 @@ export class JobLogSource extends LogSource {
 
         await this.updateEvents();
         await this.updateIssues();
-        
+
         this.setActive(this.getLogActive());
+
+        // a step which was still running at init has no artifacts yet, so pick them up on the poll
+        // which sees it finish, otherwise the view keeps reporting them as unavailable until reload
+        await this.updateArtifacts();
     }
 
     private async updateEvents() {
@@ -424,8 +429,11 @@ export class JobLogSource extends LogSource {
     }
 
     private async updateArtifacts() {
+        // an empty list is a query which found nothing rather than a query which has been answered, so
+        // it is asked again on the next poll, in case the documents were committed just after the step
+        // was marked finished
         if (
-            !! this.artifactsV2 
+            !!this.artifactsV2?.length
             || !this.logId
             || !this.step
             || this.getLogActive()

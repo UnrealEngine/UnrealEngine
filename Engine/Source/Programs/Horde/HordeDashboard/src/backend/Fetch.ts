@@ -27,6 +27,31 @@ export type FetchResponse = {
     status: number;
 }
 
+/** Rejection value for a 404 on a request which opted into suppress404.  A suppressed 404 is an
+ *  expected absence which the caller handles, so it has to be told apart from a server or connection
+ *  failure, which every other rejection from here represents.  An Error carries the marker, as
+ *  rejections here have always been strings and callers which report one still coerce it. */
+export type NotFoundRejection = Error & {
+    hordeNotFound: true;
+    status: 404;
+    url: string;
+}
+
+/** Whether a rejection from a suppress404 request is the 404 itself, rather than a request failure.
+ *  Duck typed rather than instanceof, which is unreliable across module and bundle boundaries. */
+export const isNotFoundError = (reason: any): boolean => {
+    return (reason as NotFoundRejection)?.hordeNotFound === true;
+}
+
+const notFoundRejection = (url: string): NotFoundRejection => {
+
+    const notFound = new Error(`Received suppressed 404 on ${url}`) as NotFoundRejection;
+    notFound.hordeNotFound = true;
+    notFound.status = 404;
+    notFound.url = url;
+    return notFound;
+}
+
 function handleError(
     errorIn: ErrorInfo,
     force?: boolean,
@@ -137,7 +162,7 @@ export class Fetch {
 
                 if (response.status === 404) {
                     if (config?.suppress404) {
-                        reject(`Received suppressed 404 on ${url}`);
+                        reject(notFoundRejection(url));
                         return;
                     }
                 }
@@ -432,6 +457,13 @@ export class Fetch {
                     handleError(errorInfo);
 
                 }
+            }
+
+            // a suppressed 404 is an expected absence for the caller to handle, so it is rejected the
+            // same way here as on the get path, which never reaches this
+            if (response.status === 404 && config?.suppress404) {
+                reject(notFoundRejection(url));
+                return;
             }
 
             reject(message);

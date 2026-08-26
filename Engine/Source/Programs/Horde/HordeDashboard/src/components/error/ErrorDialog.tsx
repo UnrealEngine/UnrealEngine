@@ -88,7 +88,9 @@ export const ErrorDialog: React.FC = observer(() => {
          dialogContentProps={dialogContentProps}>
 
          <Stack tokens={{ childrenGap: 12 }}>
-            <Text styles={{ root: { whiteSpace: "pre", fontSize: fontSize, color: "#EC4C47" } }}>{message}</Text>
+            {/* pre-wrap keeps the explicit line breaks while letting a message longer than the fixed dialog
+                width wrap, rather than running off the right edge where the rest of it cannot be read */}
+            <Text styles={{ root: { whiteSpace: "pre-wrap", overflowWrap: "break-word", fontSize: fontSize, color: "#EC4C47" } }}>{message}</Text>
             {!!error.url && <Text variant="medium">{`URL: ${error.url}`}</Text>}
             <Stack>
                {anyHelp && <Stack tokens={{ childrenGap: 18 }} style={{ paddingTop: 12 }}>

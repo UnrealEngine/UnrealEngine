@@ -5,6 +5,7 @@ import Highlight from 'react-highlighter';
 import { IssueData, LogLine } from '../../backend/Api';
 import backend from '../../backend';
 import { NavigateFunction } from 'react-router-dom';
+import { artifactNoContext } from '../artifacts/ArtifactTypes';
 
 enum TagType {
    None,
@@ -251,7 +252,7 @@ const renderTags = (navigate: NavigateFunction, line: LogLine, lineNumber: numbe
             break;
 
          case TagType.ArtifactId:
-            const artifactType = properties.ArtifactType ?? "_none";
+            const artifactType = properties.ArtifactType ?? artifactNoContext;
             const search2 = new URLSearchParams(window.location.search);
             search2.set("artifactContext", encodeURIComponent(artifactType as string));
             if (properties.ArtifactId) {

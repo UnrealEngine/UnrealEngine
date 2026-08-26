@@ -561,20 +561,22 @@ export class Backend {
     }
 
 
-    getBrowseArtifacts(id: string, path?: string): Promise<GetArtifactDirectoryResponse> {
+    // suppress404 for artifacts which may have been cleaned up by retention, where a missing artifact
+    // is an expected result handled by the caller rather than an error to report
+    getBrowseArtifacts(id: string, path?: string, suppress404?: boolean): Promise<GetArtifactDirectoryResponse> {
 
         return new Promise<GetArtifactDirectoryResponse>((resolve, reject) => {
 
-            this._fetch.get(`/api/v2/artifacts/${id}/browse`, { params: { path: path } })
+            this._fetch.get(`/api/v2/artifacts/${id}/browse`, { params: { path: path }, suppress404: suppress404 })
                 .then(response => { resolve(response.data); })
                 .catch(reason => reject(reason));
         })
     }
 
-    getArtifactData(artifactId: string): Promise<GetArtifactResponse> {
+    getArtifactData(artifactId: string, suppress404?: boolean): Promise<GetArtifactResponse> {
         const url = `/api/v2/artifacts/${artifactId}`;
         return new Promise<GetArtifactResponse>((resolve, reject) => {
-            this._fetch.get(url).then((value) => {
+            this._fetch.get(url, { suppress404: suppress404 }).then((value) => {
                 resolve(value.data as GetArtifactResponse);
             }).catch(reason => {
                 reject(reason);
