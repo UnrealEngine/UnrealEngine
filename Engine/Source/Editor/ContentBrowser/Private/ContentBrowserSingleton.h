@@ -115,6 +115,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual bool IsFolderShowPrivateContentToggleable(const FStringView VirtualFolderPath) override;
 	virtual const TSharedPtr<FPathPermissionList>& GetShowPrivateContentPermissionList() override;
 	virtual const TSharedPtr<FPathPermissionList>& GetShowEpicInternalContentPermissionList() override;
+	virtual bool IsAssetAccessible(const FIsAssetAccessibleParams& Params) const override;
 	virtual void SetPrivateContentPermissionListDirty() override;
 	virtual void RegisterIsFolderShowPrivateContentToggleableDelegate(FIsFolderShowPrivateContentToggleableDelegate InIsFolderShowPrivateContentToggleableDelegate) override;
 	virtual void UnregisterIsFolderShowPrivateContentToggleableDelegate() override;

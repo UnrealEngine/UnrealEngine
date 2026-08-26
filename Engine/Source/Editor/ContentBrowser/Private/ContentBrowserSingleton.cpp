@@ -32,6 +32,7 @@
 #include "Framework/Docking/WorkspaceItem.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "HAL/IConsoleManager.h"
 #include "IAssetTools.h"
 #include "IContentBrowserDataModule.h"
 #include "IDocumentation.h"
@@ -1305,6 +1306,40 @@ const TSharedPtr<FPathPermissionList>& FContentBrowserSingleton::GetShowPrivateC
 const TSharedPtr<FPathPermissionList>& FContentBrowserSingleton::GetShowEpicInternalContentPermissionList()
 {
 	return ShowEpicInternalContentState.InvariantPaths;
+}
+
+bool FContentBrowserSingleton::IsAssetAccessible(const FIsAssetAccessibleParams& Params) const
+{
+	if (Params.AccessSpecifier == EAssetAccessSpecifier::Public)
+	{
+		return true;
+	}
+
+	const FName PackageName = Params.AssetPath.GetPackageName();
+	if (PackageName.IsNone())
+	{
+		return false;
+	}
+
+	FNameBuilder PackageNameBuilder(PackageName);
+
+	bool bPassesPrivate = false;
+	bool bPrivateHasFiltering = false;
+	if (const TSharedPtr<FPathPermissionList>& ShowPrivate = ShowPrivateContentState.InvariantPaths)
+	{
+		bPassesPrivate = ShowPrivate->PassesStartsWithFilter(PackageNameBuilder);
+		bPrivateHasFiltering = ShowPrivate->HasFiltering();
+	}
+
+	if (Params.AccessSpecifier == EAssetAccessSpecifier::EpicInternal)
+	{
+		const TSharedPtr<FPathPermissionList>& ShowEpicInternal = ShowEpicInternalContentState.InvariantPaths;
+		const bool bPassesEpicInternal = ShowEpicInternal.IsValid() && ShowEpicInternal->PassesStartsWithFilter(PackageNameBuilder);
+		return (bPrivateHasFiltering && bPassesPrivate) || bPassesEpicInternal;
+	}
+
+	ensure(Params.AccessSpecifier == EAssetAccessSpecifier::Private);
+	return bPassesPrivate;
 }
 
 void FContentBrowserSingleton::SetPrivateContentPermissionListDirty()

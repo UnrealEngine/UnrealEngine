@@ -1549,8 +1549,6 @@ void FAssetContextMenu::CacheCanExecuteVars()
 	const TSharedPtr<FPathPermissionList>& ShowEpicInternalContentPermissionList = ContentBrowserModule.Get().GetShowEpicInternalContentPermissionList();
 	bool bAnyPathPassesShowEpicInternal = !ShowEpicInternalContentPermissionList->HasFiltering();
 
-	const TSharedPtr<FPathPermissionList>& ShowPrivateContentPermissionList = ContentBrowserModule.Get().GetShowPrivateContentPermissionList();
-
 	auto CheckCanExecuteFindInExplorer = [](const FContentBrowserItem& SelectedItem) -> bool
 	{
 		FString ItemFilename;
@@ -1585,7 +1583,11 @@ void FAssetContextMenu::CacheCanExecuteVars()
 				if (CheckCanAssetBePublic(UE::AssetTools::FCanAssetBePublicParams(AssetData), &DisallowSetPublicReason))
 				{
 					bCanExecuteSetPublicAsset = true;
-					bCanExecuteSetEpicInternalAsset = bIsEpicInternalAssetFeatureEnabled && (ShowEpicInternalContentPermissionList->PassesStartsWithFilter(AssetPath) || ShowPrivateContentPermissionList->PassesStartsWithFilter(AssetPath));
+					// Only allow to set to EpicInternal when the asset would be accessible.
+					bCanExecuteSetEpicInternalAsset = bIsEpicInternalAssetFeatureEnabled && IContentBrowserSingleton::Get().IsAssetAccessible(
+						FIsAssetAccessibleParams(
+							FTopLevelAssetPath(AssetData.PackageName, AssetData.AssetName),
+							EAssetAccessSpecifier::EpicInternal));
 					bCanExecuteSetPrivateAsset = true;
 				}
 				else if (AssetData.GetAssetAccessSpecifier() != EAssetAccessSpecifier::Private)
@@ -1624,12 +1626,13 @@ void FAssetContextMenu::CacheCanExecuteVars()
 					// If any selected can be set to Epic internal
 					if (!bAnyPathPassesShowEpicInternal && bIsEpicInternalAssetFeatureEnabled)
 					{
-						if (CheckCanAssetBePublic(CanAssetBePublicParams, nullptr))
+						if (CheckCanAssetBePublic(CanAssetBePublicParams, nullptr) &&
+							IContentBrowserSingleton::Get().IsAssetAccessible(
+								FIsAssetAccessibleParams(
+									FTopLevelAssetPath(AssetData.PackageName, AssetData.AssetName),
+									EAssetAccessSpecifier::EpicInternal)))
 						{
-							if (ShowEpicInternalContentPermissionList->PassesStartsWithFilter(AssetPath) || (ShowPrivateContentPermissionList->HasFiltering() && ShowPrivateContentPermissionList->PassesStartsWithFilter(AssetPath)))
-							{
-								bAnyPathPassesShowEpicInternal = true;
-							}
+							bAnyPathPassesShowEpicInternal = true;
 						}
 					}
 

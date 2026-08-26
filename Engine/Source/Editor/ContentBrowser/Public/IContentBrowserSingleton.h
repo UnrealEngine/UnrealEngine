@@ -21,6 +21,8 @@
 #include "ContentBrowserItemPath.h"
 #include "Misc/NamePermissionList.h"
 #include "Filters/SBasicFilterBar.h"
+#include "UObject/Package.h"
+#include "UObject/TopLevelAssetPath.h"
 
 class FViewport;
 class FFrontendFilter;
@@ -603,6 +605,25 @@ struct FSaveAssetDialogConfig : public FSharedAssetDialogConfig
 };
 
 /**
+ * Parameters for IContentBrowserSingleton::IsAssetAccessible().
+ */
+struct FIsAssetAccessibleParams
+{
+	FIsAssetAccessibleParams(const FTopLevelAssetPath& InAssetPath, EAssetAccessSpecifier InAccessSpecifier)
+		: AssetPath(InAssetPath)
+		, AccessSpecifier(InAccessSpecifier)
+	{}
+
+	explicit FIsAssetAccessibleParams(const FAssetData& AssetData)
+		: AssetPath(FTopLevelAssetPath(AssetData.PackageName, AssetData.AssetName))
+		, AccessSpecifier(AssetData.GetAssetAccessSpecifier())
+	{}
+
+	FTopLevelAssetPath AssetPath;
+	EAssetAccessSpecifier AccessSpecifier;
+};
+
+/**
  * Content browser module singleton
  */
 class IContentBrowserSingleton
@@ -856,6 +877,11 @@ public:
 
 	/** Returns the Internal Content Permission List */
 	virtual const TSharedPtr<FPathPermissionList>& GetShowEpicInternalContentPermissionList() = 0;
+
+	/**
+	 * Returns whether an asset with the specified path and access specifier is accessible.
+	 */
+	virtual bool IsAssetAccessible(const FIsAssetAccessibleParams& Params) const = 0;
 
 	/** Declares the Private Content Permission List dirty */
 	virtual void SetPrivateContentPermissionListDirty() = 0;

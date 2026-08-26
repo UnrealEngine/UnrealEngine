@@ -2074,34 +2074,18 @@ void UContentBrowserAssetDataSource::EnumerateItemsMatchingFilter(const FContent
 
 		if (const FContentBrowserCompiledUnsupportedAssetDataFilter* UnsupportedAssetDataFilter = FilterList->FindFilter<FContentBrowserCompiledUnsupportedAssetDataFilter>())
 		{
-			const TSharedPtr<FPathPermissionList>& ShowPrivateContentPermissionList = IContentBrowserSingleton::Get().GetShowPrivateContentPermissionList();
-			const TSharedPtr<FPathPermissionList>& ShowEpicInternalContentPermissionList = IContentBrowserSingleton::Get().GetShowEpicInternalContentPermissionList();
-
 			// Using the show unsupported asset filter
-			AssetRegistry->EnumerateAssets(UnsupportedAssetDataFilter->InclusiveFilter, [this, &InSink, &AssetDataFilter, UnsupportedAssetDataFilter, &ShowPrivateContentPermissionList, &ShowEpicInternalContentPermissionList](const FAssetData& AssetData)
+			AssetRegistry->EnumerateAssets(UnsupportedAssetDataFilter->InclusiveFilter, [this, &InSink, &AssetDataFilter, UnsupportedAssetDataFilter](const FAssetData& AssetData)
 			{
 				if (ContentBrowserAssetData::IsPrimaryAsset(AssetData) && AssetData.GetOptionalOuterPathName().IsNone())
 				{
 					const bool bPassesExclusiveFilter = UnsupportedAssetDataFilter->ExclusiveFilter.IsEmpty() || !AssetRegistry->IsAssetIncludedByFilter(AssetData, UnsupportedAssetDataFilter->ExclusiveFilter);
 					if (bPassesExclusiveFilter)
 					{
-						// Exclude private assets that do not pass ShowPrivateContentPermissionList
-						if (AssetData.GetAssetAccessSpecifier() == EAssetAccessSpecifier::Private)
+						// Skip assets the user does not have access to.
+						if (!IContentBrowserSingleton::Get().IsAssetAccessible(FIsAssetAccessibleParams(AssetData)))
 						{
-							if (!ShowPrivateContentPermissionList->PassesStartsWithFilter(FNameBuilder(AssetData.PackageName)))
-							{
-								return true;
-							}
-						}
-
-						// Exclude Epic internal assets that do not pass ShowEpicInternalContentPermissionList or ShowPrivateContentPermissionList
-						if (AssetData.GetAssetAccessSpecifier() == EAssetAccessSpecifier::EpicInternal)
-						{
-							FNameBuilder PackageNameBuilder(AssetData.PackageName);
-							if (!(ShowEpicInternalContentPermissionList->PassesStartsWithFilter(PackageNameBuilder) || ShowPrivateContentPermissionList->PassesStartsWithFilter(PackageNameBuilder)))
-							{
-								return true;
-							}
+							return true;
 						}
 
 						// Should this asset be presented as unsupported
@@ -2703,22 +2687,10 @@ bool UContentBrowserAssetDataSource::ConvertItemForFilter(FContentBrowserItemDat
 				if (!(AssetRegistry->IsAssetIncludedByFilter(AssetData, UnsupportedAssetDataFilter->ConvertIfFailInclusiveFilter) && (UnsupportedAssetDataFilter->ConvertIfFailExclusiveFilter.IsEmpty() || AssetRegistry->IsAssetExcludedByFilter(AssetData, UnsupportedAssetDataFilter->ConvertIfFailExclusiveFilter))) // Do we fail the supported filter?
 					&& (AssetRegistry->IsAssetIncludedByFilter(AssetData, UnsupportedAssetDataFilter->ShowInclusiveFilter) && (UnsupportedAssetDataFilter->ShowExclusiveFilter.IsEmpty() || AssetRegistry->IsAssetExcludedByFilter(AssetData, UnsupportedAssetDataFilter->ShowExclusiveFilter)))) // Do we pass the show filter for the unsupported asset?
 				{
-					const EAssetAccessSpecifier AssetAccessSpecifier = AssetData.GetAssetAccessSpecifier();
-					if (AssetAccessSpecifier == EAssetAccessSpecifier::Private)
+					// Skip assets the user does not have access to.
+					if (!IContentBrowserSingleton::Get().IsAssetAccessible(FIsAssetAccessibleParams(AssetData)))
 					{
-						// Exclude private assets that do not pass ShowPrivateContentPermissionList
-						if (!IContentBrowserSingleton::Get().GetShowPrivateContentPermissionList()->PassesStartsWithFilter(FNameBuilder(AssetData.PackageName)))
-						{
-							return false;
-						}
-					}
-					else if (AssetAccessSpecifier == EAssetAccessSpecifier::EpicInternal)
-					{
-						// Exclude EpicInternal assets that do not pass ShowEpicInternalContentPermissionList
-						if (!IContentBrowserSingleton::Get().GetShowEpicInternalContentPermissionList()->PassesStartsWithFilter(FNameBuilder(AssetData.PackageName)))
-						{
-							return false;
-						}
+						return false;
 					}
 
 					Item = CreateUnsupportedAssetFileItem(AssetData);

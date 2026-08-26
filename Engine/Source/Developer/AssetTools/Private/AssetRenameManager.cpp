@@ -57,7 +57,10 @@
 #include "IAssetTools.h"
 #include "Internationalization/PackageLocalizationUtil.h"
 #include "IAssetTools.h"
+#include "ContentBrowserModule.h"
+#include "IContentBrowserSingleton.h"
 #include "ILocalizedAssetTools.h"
+#include "Misc/Optional.h"
 #include "SFileListReportDialog.h"
 
 #define LOCTEXT_NAMESPACE "AssetRenameManager"
@@ -140,14 +143,13 @@ struct FAssetRenameDataWithReferencers : public FAssetRenameData
 	TSet<FName> NotRenamedReferencingPackageNames;
 	TMap<FName, FName> RenamedReferencingPackageNames;
 	FText FailureReason;
+	TOptional<EAssetAccessSpecifier> TargetAccessSpecifier;
 	bool bCreateRedirector;
-	bool bMakePublic;
 	bool bRenameFailed;
 
 	FAssetRenameDataWithReferencers(const FAssetRenameData& InRenameData, bool bInCreateRedirector = false)
 		: FAssetRenameData(InRenameData)
 		, bCreateRedirector(bInCreateRedirector)
-		, bMakePublic(false)
 		, bRenameFailed(false)
 	{
 		AssetRenameManagerImpl::FillAssetRenameData(*this);
@@ -533,7 +535,7 @@ bool FAssetRenameManager::FixReferencesAndRename(const TArray<FAssetRenameData>&
 			DetectReadOnlyPackages(AssetsToRename, ReferencingPackagesToSave);
 
 
-			// Make public any private asset that will be referenced from another plugin after the rename.
+			// Expose any private asset that will be referenced from another plugin after the rename.
 			// If the asset cannot be made public or if moving it requires a referenced asset that's not being modified to become public,
 			// its rename will fail and other assets that have dependencies between them will also fail to be renamed.
 			SetupPublicAssets(AssetsToRename);
@@ -1395,6 +1397,7 @@ void FAssetRenameManager::SetupPublicAssets(TArray<FAssetRenameDataWithReference
 
 	TSet<FName> RenamedReferencedPackageNames;
 	bool bSomeAssetCannotBeMovedToAnotherPlugin = false;
+	FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
 
 	// Determine which moved asset need to become public
 	for (FAssetRenameDataWithReferencers& RenameData : AssetsToRename)
@@ -1539,7 +1542,7 @@ void FAssetRenameManager::SetupPublicAssets(TArray<FAssetRenameDataWithReference
 			}
 		}
 
-		// Check if the asset can be made public
+		// Check if the asset can be made Public or EpicInternal
 		if (!ReferencingAssetInDifferentMountPoint.IsNone())
 		{
 			const FTopLevelAssetPath ClassPath = Asset->GetClass()->GetClassPathName();
@@ -1549,7 +1552,8 @@ void FAssetRenameManager::SetupPublicAssets(TArray<FAssetRenameDataWithReference
 
 			if (AssetTools.CanAssetBePublic(CanNewAssetBePublicParams, &DisallowedSetPublicReason))
 			{
-				RenameData.bMakePublic = true;
+				RenameData.TargetAccessSpecifier = ContentBrowserModule.Get().IsAssetAccessible(FIsAssetAccessibleParams(NewTopLevelAssetPath, EAssetAccessSpecifier::EpicInternal)) ?
+					 EAssetAccessSpecifier::EpicInternal :  EAssetAccessSpecifier::Public;
 			}
 			else
 			{
@@ -1925,9 +1929,9 @@ void FAssetRenameManager::PerformAssetRename(TArray<FAssetRenameDataWithReferenc
 					PotentialPackagesToDelete.AddUnique(OldPackage);
 				}
 
-				if (UPackage* NewPackage = Asset->GetOutermost(); NewPackage != nullptr && RenameData.bMakePublic)
+				if (UPackage* NewPackage = Asset->GetOutermost(); NewPackage != nullptr && RenameData.TargetAccessSpecifier.IsSet())
 				{
-					NewPackage->SetAssetAccessSpecifier(EAssetAccessSpecifier::Public);
+					NewPackage->SetAssetAccessSpecifier(*RenameData.TargetAccessSpecifier);
 				}
 			}
 			else
