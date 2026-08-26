@@ -410,9 +410,13 @@ namespace
 				MaxPinY = FMath::Max(MaxPinY, (int64)FMath::Abs(Case.Nodes[NodeIndex].Position.Y));
 			}
 		}
-		const int64 BoundX = MaxPinX + 2 * (SumW + (int64)(NodeCount + 8) * LayeredLayout::ColumnStride) + 10000;
-		const int64 BoundY = MaxPinY + 2 * (SumH + (int64)(NodeCount + 8) * LayeredLayout::RowStride)
-			+ (int64)(Closures.Num() + 2) * 2 * LayeredLayout::BandGap + 10000;
+		// BEGIN DIV-bound-cast-order - each cast used to sit outside its addition, so the addition
+		// still happened in int32 and only the result widened. Harmless at these node counts, but
+		// static analysis (PVS-Studio V1028) reads it as a possible overflow and fails the build.
+		const int64 BoundX = MaxPinX + 2 * (SumW + ((int64)NodeCount + 8) * LayeredLayout::ColumnStride) + 10000;
+		const int64 BoundY = MaxPinY + 2 * (SumH + ((int64)NodeCount + 8) * LayeredLayout::RowStride)
+			+ ((int64)Closures.Num() + 2) * 2 * LayeredLayout::BandGap + 10000;
+		// END DIV-bound-cast-order
 		for (int32 NodeIndex = 0; NodeIndex < NodeCount; ++NodeIndex)
 		{
 			if (Case.Nodes[NodeIndex].bPinned)
