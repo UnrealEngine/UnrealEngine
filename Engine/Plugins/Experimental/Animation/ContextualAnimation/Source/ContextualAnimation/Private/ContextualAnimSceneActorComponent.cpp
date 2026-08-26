@@ -91,6 +91,12 @@ namespace ContextualAnimSceneActorComponentCVars
 		TEXT("a.ContextualAnim.PreloadReleaseDelaySeconds"), PreloadReleaseDelaySeconds,
 		TEXT("Grace period in seconds before preloaded animations are released after the last preload request is dropped. 0 = release immediately."),
 		ECVF_Default);
+
+	static float MaxWarpPointValidationDistance = 500.f;
+	static FAutoConsoleVariableRef CVarMaxWarpPointValidationDistance(
+		TEXT("a.ContextualAnim.MaxWarpPointValidationDistance"), MaxWarpPointValidationDistance,
+		TEXT("Distance a client-provided warp point may deviate from the server-recomputed one before the predicted start/transition is rejected. 0 = disable validation."),
+		ECVF_Default);
 }
 
 void FContextualAnimRepData::IncrementRepCounter()
@@ -432,6 +438,10 @@ void UContextualAnimSceneActorComponent::OnWaitForOtherActorsAnimLoadTimeout()
 
 void UContextualAnimSceneActorComponent::PlayAnimationAndUpdateWarpTargets(const FContextualAnimSceneBinding& Binding, float StartTime, bool bSyncPlaybackTime, bool bInApplyCatchUpPlayRate, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets)
 {
+	// Cache warp points and external warp targets so a rejected predicted transition can be reverted with them (see ClientRevertPredictedTransition).
+	ActiveWarpPoints = WarpPoints;
+	ActiveExternalWarpTargets = ExternalWarpTargets;
+
 	UAnimSequenceBase* Animation = nullptr;
 
 	if (Binding.IsAnimationLoaded() && !bAsyncAnimLoadPending)
@@ -1510,6 +1520,14 @@ bool UContextualAnimSceneActorComponent::StartContextualAnimScene(const FContext
 
 void UContextualAnimSceneActorComponent::ServerStartContextualAnimScene_Implementation(const FContextualAnimSceneBindings& InBindings)
 {
+	if (!ValidateClientBindingAnimations(InBindings, {}))
+	{
+		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ServerStartContextualAnimScene rejected: binding animations don't match the authoritative asset. Actor: %ls",
+			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+
+		return;
+	}
+
 	StartContextualAnimScene(InBindings, {});
 }
 
@@ -1518,11 +1536,9 @@ void UContextualAnimSceneActorComponent::ServerStartContextualAnimScene_WithPred
 	UE_LOGF(LogContextualAnim, Verbose, "%-21ls UContextualAnimSceneActorComponent::ServerStartContextualAnimScene_WithPrediction Actor: %ls Bindings Id: %d",
 		*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), InBindings.GetID());
 
-	// @TODO: Minimal validation for now. We should also validate warp points and external warp targets using the data from the scene asset
-
 	if (!InBindings.IsValid())
 	{
-		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ServerStartContextualAnimScene_WithPrediction. Invalid Bindings. Actor: %ls",
+		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ServerStartContextualAnimScene_WithPrediction rejected: Invalid Bindings. Actor: %ls",
 			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
 
 		ClientUndoPredictedContextualAnimScene();
@@ -1532,9 +1548,23 @@ void UContextualAnimSceneActorComponent::ServerStartContextualAnimScene_WithPred
 	const FContextualAnimSceneBinding* OwnerBinding = InBindings.FindBindingByActor(GetOwner());
 	if (!OwnerBinding)
 	{
-		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ServerStartContextualAnimScene_WithPrediction. Can't find Owner in Bindings. Actor: %ls",
+		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ServerStartContextualAnimScene_WithPrediction rejected: Can't find Owner in Bindings. Actor: %ls",
 			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
 
+		ClientUndoPredictedContextualAnimScene();
+		return;
+	}
+
+	// Reject if the client's binding animations don't match what the authoritative asset (+ override provider) produce.
+	if (!ValidateClientBindingAnimations(InBindings, OverrideProvider))
+	{
+		ClientUndoPredictedContextualAnimScene();
+		return;
+	}
+
+	// Reject if the client's warp points deviate too far from the server-recomputed ones.
+	if (!ValidateClientWarpPoints(InBindings, OwnerBinding->GetSectionIdx(), OwnerBinding->GetAnimSetIdx(), WarpPoints))
+	{
 		ClientUndoPredictedContextualAnimScene();
 		return;
 	}
@@ -1601,6 +1631,45 @@ void UContextualAnimSceneActorComponent::ClientUndoPredictedContextualAnimScene_
 	}
 }
 
+void UContextualAnimSceneActorComponent::ClientRevertPredictedTransition_Implementation(const FContextualAnimSceneBindings& InBindings, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets)
+{
+	UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ClientRevertPredictedTransition Server rejected predicted transition. Reverting the scene to the server's bindings. Actor: %ls",
+		*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+
+	const FContextualAnimSceneBinding* OwnerBinding = Bindings.FindBindingByActor(GetOwner());
+	const FContextualAnimSceneBinding* AuthBinding = InBindings.FindBindingByActor(GetOwner());
+	if (OwnerBinding == nullptr || AuthBinding == nullptr)
+	{
+		return;
+	}
+
+	// Apply the server's authoritative bindings to the whole scene (same as OnRep_TransitionData).
+	HandleTransitionEveryone(InBindings, WarpPoints, ExternalWarpTargets);
+}
+
+void UContextualAnimSceneActorComponent::ClientRevertPredictedSingleActorTransition_Implementation(const FContextualAnimSceneBindings& InBindings, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets)
+{
+	UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ClientRevertPredictedSingleActorTransition Server rejected predicted transition. Reverting the owner to the server's binding. Actor: %ls",
+		*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+
+	FContextualAnimSceneBinding* OwnerBinding = Bindings.FindBindingByActor(GetOwner());
+	const FContextualAnimSceneBinding* AuthBinding = InBindings.FindBindingByActor(GetOwner());
+	if (OwnerBinding == nullptr || AuthBinding == nullptr)
+	{
+		return;
+	}
+
+	// Apply the server's authoritative binding to the owner (same as OnRep_RepTransitionSingleActor).
+	*OwnerBinding = *AuthBinding;
+
+	RequestPlayAnimation(*OwnerBinding, 0.f, false, WarpPoints, ExternalWarpTargets);
+
+	const FContextualAnimTrack& AnimTrack = Bindings.GetAnimTrackFromBinding(*OwnerBinding);
+	UpdateMovementModeFromTrack(*OwnerBinding, AnimTrack);
+
+	OnTransitionSingleActor(*OwnerBinding, OwnerBinding->GetSectionIdx(), OwnerBinding->GetAnimSetIdx());
+}
+
 void UContextualAnimSceneActorComponent::ServerTransitionContextualAnimScene_WithPrediction_Implementation(FName SectionName, int32 AnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets)
 {
 	UE_LOGF(LogContextualAnim, Verbose, "%-21ls UContextualAnimSceneActorComponent::ServerTransitionContextualAnimScene_WithPrediction Actor: %ls SectionName: %ls AnimSetIdx: %d",
@@ -1610,6 +1679,9 @@ void UContextualAnimSceneActorComponent::ServerTransitionContextualAnimScene_Wit
 	{
 		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ServerTransitionContextualAnimScene_WithPrediction. Invalid Bindings. Actor: %ls",
 			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+
+		// Server has no valid scene. Undo the predicted transition by leaving the scene.
+		ClientUndoPredictedContextualAnimScene();
 		return;
 	}
 
@@ -1618,6 +1690,9 @@ void UContextualAnimSceneActorComponent::ServerTransitionContextualAnimScene_Wit
 	{
 		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ServerTransitionContextualAnimScene_WithPrediction. Can't find Owner in Bindings. Actor: %ls",
 			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+
+		// Owner isn't part of the server's scene. Undo the predicted transition by leaving the scene.
+		ClientUndoPredictedContextualAnimScene();
 		return;
 	}
 
@@ -1627,6 +1702,16 @@ void UContextualAnimSceneActorComponent::ServerTransitionContextualAnimScene_Wit
 	{
 		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ServerTransitionContextualAnimScene_WithPrediction. Invalid SectionName. Actor: %ls SectionName: %ls",
 			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), *SectionName.ToString());
+
+		// Scene + owner are valid but the requested transition is bad. Snap the client back to the server's current section.
+		ClientRevertPredictedTransition(Bindings, ActiveWarpPoints, ActiveExternalWarpTargets);
+		return;
+	}
+
+	// Reject if the client's warp points deviate too far from the server-recomputed ones for the new section.
+	if (!ValidateClientWarpPoints(Bindings, SectionIdx, AnimSetIdx, WarpPoints))
+	{
+		ClientRevertPredictedTransition(Bindings, ActiveWarpPoints, ActiveExternalWarpTargets);
 		return;
 	}
 
@@ -1663,6 +1748,9 @@ void UContextualAnimSceneActorComponent::ServerTransitionSingleActor_WithPredict
 	{
 		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ServerTransitionSingleActor_WithPrediction. Invalid Bindings. Actor: %ls",
 			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+
+		// Server has no valid scene for this client. Undo the predicted transition by leaving the scene.
+		ClientUndoPredictedContextualAnimScene();
 		return;
 	}
 
@@ -1671,6 +1759,9 @@ void UContextualAnimSceneActorComponent::ServerTransitionSingleActor_WithPredict
 	{
 		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ServerTransitionSingleActor_WithPrediction. Can't find Owner in Bindings. Actor: %ls",
 			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+
+		// Owner isn't part of the server's scene. Undo the predicted transition by leaving the scene.
+		ClientUndoPredictedContextualAnimScene();
 		return;
 	}
 
@@ -1680,6 +1771,16 @@ void UContextualAnimSceneActorComponent::ServerTransitionSingleActor_WithPredict
 	{
 		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ServerTransitionSingleActor_WithPrediction. Can't find valid AnimTrack. Actor: %ls",
 			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+
+		// Scene + owner are valid but the requested transition is bad. Snap the owner back to the server's current section.
+		ClientRevertPredictedSingleActorTransition(Bindings, ActiveWarpPoints, ActiveExternalWarpTargets);
+		return;
+	}
+
+	// Reject if the client's warp points deviate too far from the server-recomputed ones for the new section.
+	if (!ValidateClientWarpPoints(Bindings, SectionIdx, AnimSetIdx, WarpPoints))
+	{
+		ClientRevertPredictedSingleActorTransition(Bindings, ActiveWarpPoints, ActiveExternalWarpTargets);
 		return;
 	}
 
@@ -2140,6 +2241,8 @@ void UContextualAnimSceneActorComponent::LeaveScene()
 		AnimsPlayed.Reset();
 
 		PendingPlay.bSet = false;
+		ActiveWarpPoints.Reset();
+		ActiveExternalWarpTargets.Reset();
 		bAsyncAnimLoadPending = false;
 		++AnimLoadGeneration;
 		AnimLoadHandle.Reset();
@@ -2748,4 +2851,83 @@ float UContextualAnimSceneActorComponent::CalculatePredictionCatchUpPlayRate(flo
 		CatchUpRate, PingSeconds * 1000.f, RemainingAnimDuration, *GetNameSafe(GetOwner()));
 
 	return FMath::Clamp(CatchUpRate, 1.f, ContextualAnimSceneActorComponentCVars::MaxPredictionCatchUpPlayRate);
+}
+
+bool UContextualAnimSceneActorComponent::ValidateClientBindingAnimations(const FContextualAnimSceneBindings& InBindings, const TScriptInterface<IContextualAnimOverrideInterface>& OverrideProvider) const
+{
+	const UContextualAnimSceneAsset* Asset = InBindings.GetSceneAsset();
+	if (Asset == nullptr)
+	{
+		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ValidateClientBindingAnimations rejected: bindings have no scene asset. Actor: %ls",
+			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+		return false;
+	}
+
+	for (const FContextualAnimSceneBinding& Binding : InBindings)
+	{
+		const FName Role = InBindings.GetRoleFromBinding(Binding);
+		const FContextualAnimTrack* AnimTrack = Asset->GetAnimTrack(Binding.GetSectionIdx(), Binding.GetAnimSetIdx(), Role);
+		if (AnimTrack == nullptr)
+		{
+			UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ValidateClientBindingAnimations rejected: no anim track for Role '%ls' SectionIdx: %d AnimSetIdx: %d in the authoritative asset. Actor: %ls",
+				*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *Role.ToString(), Binding.GetSectionIdx(), Binding.GetAnimSetIdx(), *GetNameSafe(GetOwner()));
+			return false;
+		}
+
+		// Authoritative expected animation from the asset track, plus the override provider if any.
+		// The provider writes into a throwaway OverrideData, we never call SetOverrideData, so nothing is mutated.
+		FContextualAnimationOverrideData OverrideData(*AnimTrack);
+		TSoftObjectPtr<UAnimSequenceBase> Expected = OverrideData.GetEffectiveSoftAnimation();
+		if (OverrideProvider && OverrideProvider->GetCASAnimationDataOverride(Binding, InBindings, *AnimTrack, OverrideData))
+		{
+			Expected = OverrideData.GetEffectiveSoftAnimation();
+		}
+
+		if (Binding.GetSoftAnimation().ToSoftObjectPath() != Expected.ToSoftObjectPath())
+		{
+			UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ValidateClientBindingAnimations rejected: Role '%ls' animation '%ls' doesn't match the authoritative '%ls'. Actor: %ls",
+				*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *Role.ToString(),
+				*Binding.GetSoftAnimation().ToString(), *Expected.ToString(), *GetNameSafe(GetOwner()));
+			return false;
+		}
+	}
+
+	return true;
+}
+
+bool UContextualAnimSceneActorComponent::ValidateClientWarpPoints(const FContextualAnimSceneBindings& InBindings, int32 SectionIdx, int32 AnimSetIdx, const TArray<FContextualAnimWarpPoint>& ClientWarpPoints) const
+{
+	const float MaxDist = ContextualAnimSceneActorComponentCVars::MaxWarpPointValidationDistance;
+	if (MaxDist <= 0.f)
+	{
+		// Validation disabled.
+		return true;
+	}
+
+	// Recompute the authoritative warp points from the actors' server positions and the asset's definitions.
+	TArray<FContextualAnimWarpPoint> ServerWarpPoints;
+	CalculateWarpPointsForBindings(InBindings, SectionIdx, AnimSetIdx, ServerWarpPoints);
+
+	for (const FContextualAnimWarpPoint& ClientWarpPoint : ClientWarpPoints)
+	{
+		const FContextualAnimWarpPoint* ServerWarpPoint = ServerWarpPoints.FindByPredicate(
+			[&ClientWarpPoint](const FContextualAnimWarpPoint& Item) { return Item.Name == ClientWarpPoint.Name; });
+
+		if (ServerWarpPoint == nullptr)
+		{
+			UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ValidateClientWarpPoints rejected: client sent warp point '%ls' that the asset doesn't define for this section. Actor: %ls",
+				*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *ClientWarpPoint.Name.ToString(), *GetNameSafe(GetOwner()));
+			return false;
+		}
+
+		const float DeltaDist = FVector::Dist(ClientWarpPoint.Transform.GetLocation(), ServerWarpPoint->Transform.GetLocation());
+		if (DeltaDist > MaxDist)
+		{
+			UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ValidateClientWarpPoints rejected: warp point '%ls' deviates %.1f cm from the authoritative one (max %.1f cm). Actor: %ls",
+				*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *ClientWarpPoint.Name.ToString(), DeltaDist, MaxDist, *GetNameSafe(GetOwner()));
+			return false;
+		}
+	}
+
+	return true;
 }

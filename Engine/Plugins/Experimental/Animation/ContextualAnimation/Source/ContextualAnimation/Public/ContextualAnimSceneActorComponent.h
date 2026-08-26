@@ -421,6 +421,14 @@ protected:
 	UFUNCTION(Client, Reliable)
 	UE_API void ClientUndoPredictedContextualAnimScene();
 
+	/** Client RPC to revert a rejected predicted scene transition (all actors), snapping them back to the server's authoritative bindings. */
+	UFUNCTION(Client, Reliable)
+	UE_API void ClientRevertPredictedTransition(const FContextualAnimSceneBindings& InBindings, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
+
+	/** Client RPC to revert a rejected predicted single-actor transition, snapping the owner back to the server's authoritative binding. */
+	UFUNCTION(Client, Reliable)
+	UE_API void ClientRevertPredictedSingleActorTransition(const FContextualAnimSceneBindings& InBindings, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
+
 	/** Server RPC for predicted scene transition. The server resolves overrides via its stored OverrideProvider (received during scene start). */
 	UFUNCTION(Server, Reliable)
 	UE_API void ServerTransitionContextualAnimScene_WithPrediction(FName SectionName, int32 AnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
@@ -511,11 +519,24 @@ private:
 	/** Leaves the scene for all actors in the current bindings, not just the owner. Other participants leave first, then the owner. */
 	void LeaveSceneWithAllActors();
 
-	/** 
-	 * Calculates an adjusted play rate for the server to compensate for network latency during predicted scenes. 
-	 * Returns 1.0 if disabled or ping is unavailable. 
+	/**
+	 * Calculates an adjusted play rate for the server to compensate for network latency during predicted scenes.
+	 * Returns 1.0 if disabled or ping is unavailable.
 	 */
 	float CalculatePredictionCatchUpPlayRate(float RemainingAnimDuration) const;
+
+	/**
+	 * Server validation for client-provided bindings. 
+	 * Returns true only if every binding's animation matches what the (trusted) SceneAsset plus the given override provider authoritatively produce. 
+	 */
+	bool ValidateClientBindingAnimations(const FContextualAnimSceneBindings& InBindings, const TScriptInterface<IContextualAnimOverrideInterface>& OverrideProvider) const;
+
+	/**
+	 * Server validation for client-provided warp points. 
+	 * Returns true only if every warp point is one the (trusted) SceneAsset defines for the given section 
+	 * and is within a.ContextualAnim.MaxWarpPointValidationDistance of the value the server recomputes from the actors' authoritative positions.
+	 */
+	bool ValidateClientWarpPoints(const FContextualAnimSceneBindings& InBindings, int32 SectionIdx, int32 AnimSetIdx, const TArray<FContextualAnimWarpPoint>& ClientWarpPoints) const;
 
 	/** True when play rate catch up should be applied by the server. */
 	bool bApplyCatchUpPlayRate = false;
@@ -533,6 +554,12 @@ private:
 		TArray<FContextualAnimWarpTarget> ExternalWarpTargets;
 	};
 	FPendingAnimPlay PendingPlay;
+
+	/** External warp targets of the currently playing section. Cached so a rejected predicted transition can be reverted with them. */
+	TArray<FContextualAnimWarpTarget> ActiveExternalWarpTargets;
+
+	/** Warp points of the currently playing section. Cached so a rejected predicted transition can be reverted with them. */
+	TArray<FContextualAnimWarpPoint> ActiveWarpPoints;
 
 	/** Handle to prevent GC from collecting the async-loaded animation currently playing. Reassigned on every play. */
 	TSharedPtr<FStreamableHandle> AnimLoadHandle;
