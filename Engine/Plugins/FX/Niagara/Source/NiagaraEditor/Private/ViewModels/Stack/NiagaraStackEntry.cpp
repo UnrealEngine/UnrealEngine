@@ -1160,12 +1160,12 @@ TOptional<UNiagaraStackEntry::FDropRequestResponse> UNiagaraStackEntry::ChildReq
 
 bool UNiagaraStackEntry::GetIsRenamePending() const
 {
-	return SupportsRename() && GetStackEditorData().GetStackEntryIsRenamePending(StackEditorDataKey);
+	return SupportsRename() && IsFinalized() == false && GetStackEditorData().GetStackEntryIsRenamePending(StackEditorDataKey);
 }
 
 void UNiagaraStackEntry::SetIsRenamePending(bool bIsRenamePending)
 {
-	if (SupportsRename())
+	if (SupportsRename() && IsFinalized() == false)
 	{
 		GetStackEditorData().SetStackEntryIsRenamePending(StackEditorDataKey, bIsRenamePending);
 	}
