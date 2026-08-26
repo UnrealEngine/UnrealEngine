@@ -184,7 +184,7 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 			// If we can't advance or enough time has elapsed since the last pose jump then search
 			bool bSearch = true;
 			FSearchResult SearchResult;
-			if (MotionMatchingState.ElapsedPoseSearchTime < SearchThrottleTime)
+			if (!bShouldSearch || MotionMatchingState.ElapsedPoseSearchTime < SearchThrottleTime)
 			{
 				SearchResult.InitFrom(MotionMatchingState.SearchResult);
 				SearchContext.UpdateContinuingPoseSearchResult(SearchResult, SearchResult);
