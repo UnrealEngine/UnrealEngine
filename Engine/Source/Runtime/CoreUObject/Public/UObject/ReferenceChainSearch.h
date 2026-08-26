@@ -76,6 +76,10 @@ public:
 		Property = 1,
 		AddReferencedObjects = 2,
 		OuterChain = 3,
+		// A TStrongObjectPtr refcount reference. This is not a GC graph edge: the referencer is a C++
+		// code site (recorded as an FSourceLocation) rather than a UObject, so it is rendered from the
+		// reference info's ReferencerName instead of a referencer node.
+		StrongObjectPtr = 4,
 	};
 
 	/** Extended information about a reference */

@@ -7,6 +7,17 @@
 #include "Templates/UniquePtr.h"
 #include "UObject/StrongObjectPtrTemplatesFwd.h"
 
+// Tracks each TStrongObjectPtr with FSourceLocation to help determine source of leaks, not suitable for being enabled at all times
+#ifndef UE_WITH_STRONGOBJECTPTR_TRACKING
+	#define UE_WITH_STRONGOBJECTPTR_TRACKING 0
+#endif
+
+#if UE_WITH_STRONGOBJECTPTR_TRACKING
+#include "Containers/ContainersFwd.h"
+#include "Misc/Optional.h"
+#include "Misc/SourceLocation.h"
+#endif
+
 class UObject;
 
 namespace UEStrongObjectPtr_Private
@@ -16,7 +27,20 @@ namespace UEStrongObjectPtr_Private
 	};
 
 	COREUOBJECT_API void ReleaseUObject(const UObject*);
+
+#if UE_WITH_STRONGOBJECTPTR_TRACKING
+	COREUOBJECT_API void NotifyStrongReferenceAdded(const UObject* Object, const UE::FSourceLocation& Location);
+	COREUOBJECT_API void NotifyStrongReferenceRemoved(const UObject* Object, const UE::FSourceLocation& Location);
+#endif
 }
+
+#if UE_WITH_STRONGOBJECTPTR_TRACKING
+namespace UE::StrongObjectPtr
+{
+	/** Appends the recorded source locations of the strong references currently holding Object */
+	COREUOBJECT_API void GetReferencerSourceLocations(const UObject* Object, TArray<UE::FSourceLocation>& OutLocations);
+}
+#endif
 
 /**
  * Take a ref-count on a UObject to prevent it from being GC'd while this guard is in scope.
@@ -29,8 +53,14 @@ public:
 
 	[[nodiscard]] TStrongObjectPtr(TStrongObjectPtr&& InOther)
 		: Object(InOther.Object)
+#if UE_WITH_STRONGOBJECTPTR_TRACKING
+		, TrackedLocation(MoveTemp(InOther.TrackedLocation))
+#endif
 	{
 		InOther.Object = nullptr;
+#if UE_WITH_STRONGOBJECTPTR_TRACKING
+		InOther.TrackedLocation.Reset();
+#endif
 	}
 
 	TStrongObjectPtr& operator=(TStrongObjectPtr&& InOther)
@@ -40,6 +70,10 @@ public:
 			Reset();
 			Object = InOther.Object;
 			InOther.Object = nullptr;
+#if UE_WITH_STRONGOBJECTPTR_TRACKING
+			TrackedLocation = MoveTemp(InOther.TrackedLocation);
+			InOther.TrackedLocation.Reset();
+#endif
 		}
 		return *this;
 	}
@@ -54,11 +88,19 @@ public:
 		static_assert(TPointerIsConvertibleFromTo<ObjectType, const volatile UObject>::Value, "TStrongObjectPtr can only be constructed with UObject types");
 	}
 
+#if UE_WITH_STRONGOBJECTPTR_TRACKING
+	[[nodiscard]] inline explicit TStrongObjectPtr(ObjectType* InObject, UE::FSourceLocation Location = UE::FSourceLocation::Current())
+	{
+		static_assert(TPointerIsConvertibleFromTo<ObjectType, const volatile UObject>::Value, "TStrongObjectPtr can only be constructed with UObject types");
+		Reset(InObject, Location);
+	}
+#else
 	[[nodiscard]] inline explicit TStrongObjectPtr(ObjectType* InObject)
 	{
 		static_assert(TPointerIsConvertibleFromTo<ObjectType, const volatile UObject>::Value, "TStrongObjectPtr can only be constructed with UObject types");
 		Reset(InObject);
 	}
+#endif
 
 	[[nodiscard]] UE_FORCEINLINE_HINT TStrongObjectPtr(const TStrongObjectPtr& InOther)
 	{
@@ -123,6 +165,13 @@ public:
 	{
 		if (Object)
 		{
+#if UE_WITH_STRONGOBJECTPTR_TRACKING
+			if (TrackedLocation.IsSet())
+			{
+				UEStrongObjectPtr_Private::NotifyStrongReferenceRemoved(Object, TrackedLocation.GetValue());
+				TrackedLocation.Reset();
+			}
+#endif
 			// UObject type is forward declared, ReleaseRef() is not known.
 			// So move the implementation to the cpp file instead.
 			UEStrongObjectPtr_Private::ReleaseUObject(Object);
@@ -145,11 +194,18 @@ private:
 	{
 		ObjectType* DetachedObject = Get();
 		Object = nullptr;
+#if UE_WITH_STRONGOBJECTPTR_TRACKING
+		TrackedLocation.Reset();
+#endif
 		return DetachedObject;
 	}
 
 public:
-	inline void Reset(ObjectType* InNewObject)
+	inline void Reset(ObjectType* InNewObject
+#if UE_WITH_STRONGOBJECTPTR_TRACKING
+					, UE::FSourceLocation Location = UE::FSourceLocation::Current()
+#endif
+	)
 	{
 		if (InNewObject)
 		{
@@ -160,12 +216,23 @@ public:
 
 			if (Object)
 			{
+#if UE_WITH_STRONGOBJECTPTR_TRACKING
+				if (TrackedLocation.IsSet())
+				{
+					UEStrongObjectPtr_Private::NotifyStrongReferenceRemoved(Object, TrackedLocation.GetValue());
+					TrackedLocation.Reset();
+				}
+#endif
 				// UObject type is forward declared, ReleaseRef() is not known.
 				// So move the implementation to the cpp file instead.
 				UEStrongObjectPtr_Private::ReleaseUObject(Object);
 			}
 			InNewObject->AddRef();
 			Object = InNewObject;
+#if UE_WITH_STRONGOBJECTPTR_TRACKING
+			TrackedLocation.Emplace(Location);
+			UEStrongObjectPtr_Private::NotifyStrongReferenceAdded(InNewObject, Location);
+#endif
 		}
 		else
 		{
@@ -182,6 +249,10 @@ private:
 	// Store as UObject to allow forward declarations without having to fully resolve ObjectType before construction.
 	// This is required because the destructor calls Reset, which need to be fully resolved at declaration.
 	const UObject* Object{ nullptr };
+
+#if UE_WITH_STRONGOBJECTPTR_TRACKING
+	TOptional<UE::FSourceLocation> TrackedLocation;
+#endif
 
 	[[nodiscard]] friend UE_FORCEINLINE_HINT bool operator==(const TStrongObjectPtr& InLHS, const TStrongObjectPtr& InRHS)
 	{

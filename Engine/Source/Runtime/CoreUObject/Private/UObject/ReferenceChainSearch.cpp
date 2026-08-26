@@ -9,11 +9,14 @@
 #include "HAL/PlatformStackWalk.h"
 #include "HAL/ThreadHeartBeat.h"
 #include "Misc/FeedbackContext.h"
+#include "Misc/PackageName.h"
 #include "Templates/Greater.h"
 #include "Misc/StringOutputDevice.h"
 #include "UObject/FastReferenceCollector.h"
 #include "UObject/GCObject.h"
 #include "UObject/GarbageCollectionInternalFlags.h"
+#include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
 
@@ -1263,6 +1266,97 @@ namespace UE::ReferenceChainSearch
 			OutReferenceChains.Add(Chain);
 		}
 	}
+
+#if UE_WITH_STRONGOBJECTPTR_TRACKING
+	struct FStrongReferencerEntry
+	{
+		const UObject* Object;
+		UE::FSourceLocation Location;
+	};
+
+	void GatherStrongReferencers(const UObject* Object, TArray<FStrongReferencerEntry>& OutEntries)
+	{
+		if (!Object)
+		{
+			return;
+		}
+
+		TArray<UE::FSourceLocation> Locations;
+		UE::StrongObjectPtr::GetReferencerSourceLocations(Object, Locations);
+		for (const UE::FSourceLocation& Location : Locations)
+		{
+			OutEntries.Add({ Object, Location });
+		}
+	}
+
+	void GatherStrongReferencersForTarget(const UObject* Object, TArray<FStrongReferencerEntry>& OutEntries)
+	{
+		if (!Object)
+		{
+			return;
+		}
+
+		GatherStrongReferencers(Object, OutEntries);
+
+		// Most TStrongObjectPtr are to an asset, not its package, so check for the asset as well.
+		if (const UPackage* Package = Cast<UPackage>(Object))
+		{
+			const FName AssetName(*FPackageName::GetShortName(Package));
+			if (UObject* Asset = StaticFindObjectFast(UObject::StaticClass(), const_cast<UPackage*>(Package), AssetName))
+			{
+				GatherStrongReferencers(Asset, OutEntries);
+			}
+		}
+	}
+
+	FString MakeStrongReferencerLocationDescription(const UE::FSourceLocation& Location)
+	{
+		const ANSICHAR* FilePtr = Location.GetFileName();
+		const ANSICHAR* FuncPtr = Location.GetFunctionName();
+		return FString::Printf(TEXT("%hs(%u) [%hs]"),
+			FilePtr ? FilePtr : "?",
+			Location.GetLine(),
+			FuncPtr ? FuncPtr : "?");
+	}
+
+	// Represents any TStrongObjectPtr
+	FGCObjectInfo* GetStrongObjectPtrHolderInfo()
+	{
+		// HolderClass only supplies the type name via Holder->Class->Name; it is never itself a chain node.
+		static FGCObjectInfo* HolderClass = new FGCObjectInfo(FName(TEXT("TStrongObjectPtr")), /*InClass*/ nullptr);
+		static FGCObjectInfo* Holder = new FGCObjectInfo(FName(TEXT("<C++ strong reference>")), HolderClass);
+		return Holder;
+	}
+
+	void DumpStrongObjectPtrChain(
+		FGCObjectInfo* TargetInfo,
+		const FString& LocationDescription,
+		TFunctionRef<bool(FReferenceChainSearch::FCallbackParams& Params)> ReferenceCallback,
+		TMap<uint64, FString>& CallstackCache,
+		FOutputDevice& Out,
+		ELogVerbosity::Type InVerbosityForPrint)
+	{
+		using FGraphNode = FReferenceChainSearch::FGraphNode;
+		using FNodeReferenceInfo = FReferenceChainSearch::FNodeReferenceInfo;
+
+		FGraphNode TargetNode;
+		TargetNode.ObjectInfo = TargetInfo;
+
+		// The holder represents the C++ code site, not a UObject.
+		FGraphNode HolderNode;
+		HolderNode.ObjectInfo = GetStrongObjectPtrHolderInfo();
+
+		const FNodeReferenceInfo StrongReferenceInfo(&TargetNode, FReferenceChainSearch::EReferenceType::StrongObjectPtr, LocationDescription);
+
+		// Chains are ordered target-first, root-last, matching FReferenceChain's convention.
+		TArray<FGraphNode*> Nodes = { &TargetNode, &HolderNode };
+		TArray<const FNodeReferenceInfo*> ReferenceInfos = { nullptr, &StrongReferenceInfo };
+
+		FReferenceChainSearch::FReferenceChain Chain(&TargetNode, MoveTemp(Nodes), MoveTemp(ReferenceInfos));
+		FReferenceChainSearch::DumpChain(&Chain, ReferenceCallback, CallstackCache, Out, InVerbosityForPrint);
+	}
+#endif // UE_WITH_STRONGOBJECTPTR_TRACKING
+
 } // namespace UE::ReferenceChainSearch
 
 FString FReferenceChainSearch::GetObjectFlags(const FGCObjectInfo& InObject)
@@ -1412,10 +1506,20 @@ void FReferenceChainSearch::DumpChain(FReferenceChainSearch::FReferenceChain* Ch
 			Params.Indent = FMath::Min<int32>(TCStringSpcHelper<TCHAR>::MAX_SPACES, Chain->Num() - RootIndex);
 			Params.Out = &Out;
 
-			Out.Logf(InVerbosityForPrint, TEXT("%s%s %s"),
-				FCString::Spc(Params.Indent),
-				*GetObjectFlags(*ReferencerObject),
-				*ReferencerObject->GetFullName());
+			if (ReferenceInfo && ReferenceInfo->Type == EReferenceType::StrongObjectPtr)
+			{
+				// Synthetic C++ holder: identified by the recorded source location, not a UObject name.
+				Out.Logf(InVerbosityForPrint, TEXT("%sTStrongObjectPtr at %s"),
+					FCString::Spc(Params.Indent),
+					*ReferenceInfo->ReferencerName);
+			}
+			else
+			{
+				Out.Logf(InVerbosityForPrint, TEXT("%s%s %s"),
+					FCString::Spc(Params.Indent),
+					*GetObjectFlags(*ReferencerObject),
+					*ReferencerObject->GetFullName());
+			}
 
 			bPostCallbackContinue = ReferenceCallback(Params);
 		}
@@ -1522,6 +1626,14 @@ void FReferenceChainSearch::DumpChain(FReferenceChainSearch::FReferenceChain* Ch
 				Out.Logf(InVerbosityForPrint, TEXT("%s-> %s = %s %s"),
 					FCString::Spc(Params.Indent),
 					TEXT("Outer Chain"),
+					*GetObjectFlags(*Object),
+					*Object->GetFullName());
+			}
+			else if (ReferenceInfo && ReferenceInfo->Type == EReferenceType::StrongObjectPtr)
+			{
+				Out.Logf(InVerbosityForPrint, TEXT("%s-> %s = %s %s"),
+					FCString::Spc(Params.Indent),
+					TEXT("strong reference"),
 					*GetObjectFlags(*Object),
 					*Object->GetFullName());
 			}
@@ -1709,6 +1821,46 @@ int32 FReferenceChainSearch::PrintResults(TFunctionRef<bool(FCallbackParams& Par
 	int32 NumPrintedChains = 0;
 
 	TMap<uint64, FString> CallstackCache;
+
+#if UE_WITH_STRONGOBJECTPTR_TRACKING
+	{
+		TArray<UE::ReferenceChainSearch::FStrongReferencerEntry> StrongReferencers;
+		if (TargetObject)
+		{
+			UE::ReferenceChainSearch::GatherStrongReferencersForTarget(TargetObject, StrongReferencers);
+		}
+		else
+		{
+			for (FGCObjectInfo* ObjInfo : ObjectInfosToFindReferencesTo)
+			{
+				if (ObjInfo)
+				{
+					UE::ReferenceChainSearch::GatherStrongReferencersForTarget(ObjInfo->TryResolveObject(), StrongReferencers);
+				}
+			}
+		}
+
+		for (int32 ReferencerIndex = 0; ReferencerIndex < StrongReferencers.Num(); ++ReferencerIndex)
+		{
+			if (!bDumpAllChains && NumPrintedChains >= MaxChainsToPrint)
+			{
+#if !NO_LOGGING
+				GWarn->CategorizedLogf(LogReferenceChain.GetCategoryName(), InVerbosityForPrint,
+					TEXT("Held by %d more TStrongObjectPtr(s)."), StrongReferencers.Num() - ReferencerIndex);
+#endif
+				break;
+			}
+
+			const UE::ReferenceChainSearch::FStrongReferencerEntry& Entry = StrongReferencers[ReferencerIndex];
+			FGCObjectInfo* TargetInfo = FGCObjectInfo::FindOrAddInfoHelper(Entry.Object,
+				const_cast<TMap<const UObject*, FGCObjectInfo*>&>(ObjectToInfoMap));
+			UE::ReferenceChainSearch::DumpStrongObjectPtrChain(TargetInfo, UE::ReferenceChainSearch::MakeStrongReferencerLocationDescription(Entry.Location),
+				ReferenceCallback, CallstackCache, *GWarn, InVerbosityForPrint);
+			++NumPrintedChains;
+		}
+	}
+#endif // UE_WITH_STRONGOBJECTPTR_TRACKING
+
 	for (FReferenceChain* Chain : ReferenceChains)
 	{
 		if (TargetObject != nullptr && Chain->TargetNode->ObjectInfo->TryResolveObject() != TargetObject)
@@ -1788,6 +1940,39 @@ FString FReferenceChainSearch::GetRootPath(UObject* TargetObject /*= nullptr*/) 
 
 FString FReferenceChainSearch::GetRootPath(TFunctionRef<bool(FCallbackParams& Params)> ReferenceCallback, UObject* TargetObject /*= nullptr*/) const
 {
+#if UE_WITH_STRONGOBJECTPTR_TRACKING
+	{
+		TArray<UE::ReferenceChainSearch::FStrongReferencerEntry> StrongReferencers;
+		if (TargetObject)
+		{
+			UE::ReferenceChainSearch::GatherStrongReferencersForTarget(TargetObject, StrongReferencers);
+		}
+		else
+		{
+			for (FGCObjectInfo* ObjInfo : ObjectInfosToFindReferencesTo)
+			{
+				if (ObjInfo)
+				{
+					UE::ReferenceChainSearch::GatherStrongReferencersForTarget(ObjInfo->TryResolveObject(), StrongReferencers);
+				}
+			}
+		}
+
+		if (StrongReferencers.Num())
+		{
+			const UE::ReferenceChainSearch::FStrongReferencerEntry& Entry = StrongReferencers[0];
+			FStringOutputDevice OutString;
+			OutString.SetAutoEmitLineTerminator(true);
+			TMap<uint64, FString> CallstackCache;
+			FGCObjectInfo* TargetInfo = FGCObjectInfo::FindOrAddInfoHelper(Entry.Object,
+				const_cast<TMap<const UObject*, FGCObjectInfo*>&>(ObjectToInfoMap));
+			UE::ReferenceChainSearch::DumpStrongObjectPtrChain(TargetInfo, UE::ReferenceChainSearch::MakeStrongReferencerLocationDescription(Entry.Location),
+				ReferenceCallback, CallstackCache, OutString, VerbosityForPrint);
+			return MoveTemp(OutString);
+		}
+	}
+#endif // UE_WITH_STRONGOBJECTPTR_TRACKING
+
 	FReferenceChain* Chain = nullptr;
 	if (ReferenceChains.Num())
 	{

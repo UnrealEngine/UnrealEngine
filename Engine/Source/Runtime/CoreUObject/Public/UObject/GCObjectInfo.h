@@ -40,6 +40,17 @@ public:
 
 	}
 
+	/**
+	 * Constructs a synthetic info for a referencer that is not a live UObject (e.g. a C++ TStrongObjectPtrr).
+	 * Allows participate in a reference chain. TryResolveObject() will not resolve to a live object.
+	 * InClass supplies the type name reported by GetClassName()/GetFullName().
+	 */
+	FGCObjectInfo(FName InName, FGCObjectInfo* InClass)
+		: Name(InName)
+		, Class(InClass)
+	{
+	}
+
 private:
 
 	/** Name of the object */
