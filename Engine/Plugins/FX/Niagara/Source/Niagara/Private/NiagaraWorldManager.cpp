@@ -76,17 +76,6 @@ namespace NiagaraRollbackCVars
 		TEXT("When true, Niagara world managers will only be created for worlds with bCreateFXSystem==true in it's initialization options."),
 		ECVF_Default
 	);
-	
-	//Rollback gate for delaying NDC init. Avoids some cases where UWorlds are created but not "real" UWorlds. 
-	//They don't need FX and having NDC managers created that themselves reference the world can cause some GC issues.
-	//Scheduled for removal in UE-348786
-	bool DelayNDCManagerInitialiation = true;
-	static FAutoConsoleVariableRef CVarRollback_DelayNDCManagerInitialiation(
-		TEXT("fx.Niagara.Rollback.DelayNDCManagerInitialiation"),
-		DelayNDCManagerInitialiation,
-		TEXT("When true, Niagara will not initialize it's NDC managers until the first tick of the world manager or first NDC use."),
-		ECVF_Default
-	);
 }
 
 bool GNiagaraWorldManagerUseTickPasses = false;
@@ -319,7 +308,6 @@ FAutoConsoleCommandWithWorldAndArgs GCmdNiagaraScalabilityCullingMode(
 );
 
 FDelegateHandle FNiagaraWorldManager::OnWorldInitHandle;
-FDelegateHandle FNiagaraWorldManager::OnPostWorldInitHandle;
 FDelegateHandle FNiagaraWorldManager::OnWorldCleanupHandle;
 FDelegateHandle FNiagaraWorldManager::OnPostWorldCleanupHandle;
 FDelegateHandle FNiagaraWorldManager::OnPreWorldFinishDestroyHandle;
@@ -519,14 +507,6 @@ void FNiagaraWorldManager::Init(UWorld* InWorld)
 	FNiagaraComponentSettings::UpdateSettings();
 }
 
-void FNiagaraWorldManager::OnPostWorldInit()
-{
-	if(NiagaraRollbackCVars::DelayNDCManagerInitialiation == false)
-	{
-		DataChannelManager->Init();
-	}
-}
-
 FNiagaraWorldManager::~FNiagaraWorldManager()
 {
 	OnWorldCleanup(true, true);
@@ -548,7 +528,6 @@ FNiagaraWorldManager* FNiagaraWorldManager::Get(const UWorld* World)
 void FNiagaraWorldManager::OnStartup()
 {
 	OnWorldInitHandle = FWorldDelegates::OnPreWorldInitialization.AddStatic(&FNiagaraWorldManager::OnWorldInit);
-	OnPostWorldInitHandle = FWorldDelegates::OnPostWorldInitialization.AddStatic(&FNiagaraWorldManager::OnPostWorldInit);
 	OnWorldCleanupHandle = FWorldDelegates::OnWorldCleanup.AddStatic(&FNiagaraWorldManager::OnWorldCleanup);
 	OnPostWorldCleanupHandle = FWorldDelegates::OnPostWorldCleanup.AddStatic(&FNiagaraWorldManager::OnPostWorldCleanup);
 	OnPreWorldFinishDestroyHandle = FWorldDelegates::OnPreWorldFinishDestroy.AddStatic(&FNiagaraWorldManager::OnPreWorldFinishDestroy);
@@ -586,7 +565,6 @@ void FNiagaraWorldManager::OnStartup()
 void FNiagaraWorldManager::OnShutdown()
 {
 	FWorldDelegates::OnPreWorldInitialization.Remove(OnWorldInitHandle);
-	FWorldDelegates::OnPostWorldInitialization.Remove(OnPostWorldInitHandle);
 	FWorldDelegates::OnWorldCleanup.Remove(OnWorldCleanupHandle);
 	FWorldDelegates::OnPostWorldCleanup.Remove(OnPostWorldCleanupHandle);
 	FWorldDelegates::OnPreWorldFinishDestroy.Remove(OnPreWorldFinishDestroyHandle);
@@ -1206,19 +1184,6 @@ void FNiagaraWorldManager::OnWorldInit(UWorld* World, const UWorld::Initializati
 			NewManager = new FNiagaraWorldManager();
 		}
 		NewManager->Init(World);
-	}
-}
-
-void FNiagaraWorldManager::OnPostWorldInit(UWorld* World, const UWorld::InitializationValues IVS)
-{
-	FNiagaraWorldManager** Manager = WorldManagers.Find(World);
-	if (Manager)
-	{
-		FNiagaraWorldManager* WorldMan = *Manager;
-		if (ensure(WorldMan))
-		{
-			WorldMan->OnPostWorldInit();
-		}
 	}
 }
 
