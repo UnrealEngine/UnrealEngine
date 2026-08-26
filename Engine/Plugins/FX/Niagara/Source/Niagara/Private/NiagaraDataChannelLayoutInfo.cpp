@@ -5,12 +5,17 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataChannelLayoutInfo)
 
-void FNiagaraDataChannelGameDataLayout::Init(TConstArrayView<FNiagaraDataChannelVariable> Variables)
+void FNiagaraDataChannelGameDataLayout::Init(TConstArrayView<FNiagaraDataChannelVariable> Variables, const UNiagaraDataChannel* Owner)
 {
 	VariableIndices.Reset();
 	LwcConverters.Reset(Variables.Num());
 	for (const FNiagaraDataChannelVariable& Var : Variables)
 	{
+		if (Var.GetType().IsValid() == false)
+		{
+			UE_LOGF(LogNiagara, Warning, "Niagara Data Channel %ls has variable %ls with a type that failed to resolve. The owning module or plugin may have failed to load. This variable will be unusable.", *GetPathNameSafe(Owner), *Var.GetName().ToString());
+		}
+
 		//Sigh.
 		//We must convert from the variable stored var in the data channels definition as we currently cannot serialize/store actual LWC types in FNiagaraTypeDefinitions.
 		FNiagaraTypeDefinition LWCType = FNiagaraTypeHelper::GetLWCType(Var.GetType());
@@ -29,7 +34,7 @@ void FNiagaraDataChannelGameDataLayout::Init(TConstArrayView<FNiagaraDataChannel
 FNiagaraDataChannelLayoutInfo::FNiagaraDataChannelLayoutInfo(const UNiagaraDataChannel* DataChannel)
 {
 	check(DataChannel);
-	GameDataLayout.Init(DataChannel->GetVariables());
+	GameDataLayout.Init(DataChannel->GetVariables(), DataChannel);
 
 	bKeepPreviousFrameData = DataChannel->KeepPreviousFrameData();
 

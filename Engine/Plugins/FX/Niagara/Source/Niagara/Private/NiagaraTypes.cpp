@@ -693,7 +693,7 @@ UScriptStruct* FNiagaraTypeHelper::GetSWCStruct(UScriptStruct* LWCStruct)
 
 UScriptStruct* FNiagaraTypeHelper::GetLWCStruct(UScriptStruct* SWCStruct)
 {
-	if (SWCStruct->GetOutermost() != GetTransientPackage())
+	if (SWCStruct == nullptr || SWCStruct->GetOutermost() != GetTransientPackage())
 	{
 		return SWCStruct;
 	}

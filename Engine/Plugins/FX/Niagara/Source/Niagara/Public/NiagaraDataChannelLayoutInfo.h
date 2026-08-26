@@ -21,7 +21,7 @@ struct FNiagaraDataChannelGameDataLayout
 	UPROPERTY()
 	TArray<FNiagaraLwcStructConverter> LwcConverters;
 
-	void Init(TConstArrayView<FNiagaraDataChannelVariable> Variables);
+	void Init(TConstArrayView<FNiagaraDataChannelVariable> Variables, const UNiagaraDataChannel* Owner);
 };
 
 /** Data describing the layout of Niagara Data channel buffers that is used in multiple places and must live beyond it's owning Data Channel. */
