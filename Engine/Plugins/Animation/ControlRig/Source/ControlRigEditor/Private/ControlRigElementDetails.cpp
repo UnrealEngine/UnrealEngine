@@ -52,10 +52,17 @@ struct FRigElementTransformWidgetSettings
 	TSharedRef<UE::Math::TVector<float>> IsComponentRelative;
 	TSharedPtr<bool> IsScaleLocked;
 
+	/**
+	 * Returns the settings shared by every transform row of the same kind, so that view state such
+	 * as the scale lock outlives the widgets it is bound to.
+	 * InScope separates rows which are not identified by a control value type, such as the shape
+	 * transform, from the value rows they would otherwise share their state with.
+	 */
 	static FRigElementTransformWidgetSettings& FindOrAdd(
 		ERigControlValueType InValueType,
 		ERigTransformElementDetailsTransform::Type InTransformType,
-		const SAdvancedTransformInputBox<FEulerTransform>::FArguments& WidgetArgs)
+		const SAdvancedTransformInputBox<FEulerTransform>::FArguments& WidgetArgs,
+		const FName& InScope = NAME_None)
 	{
 		uint32 Hash = GetTypeHash(WidgetArgs._ConstructLocation);
 		Hash = HashCombine(Hash, GetTypeHash(WidgetArgs._ConstructRotation));
@@ -64,6 +71,7 @@ struct FRigElementTransformWidgetSettings
 		Hash = HashCombine(Hash, GetTypeHash(WidgetArgs._DisplayScaleLock));
 		Hash = HashCombine(Hash, GetTypeHash(InValueType));
 		Hash = HashCombine(Hash, GetTypeHash(InTransformType));
+		Hash = HashCombine(Hash, GetTypeHash(InScope));
 		return sSettings.FindOrAdd(Hash);
 	}
 
@@ -5243,6 +5251,16 @@ void FRigControlElementDetails::CustomizeShape(IDetailLayoutBuilder& DetailBuild
 		.DisplayRelativeWorld(false)
 		.Font(IDetailLayoutBuilder::GetDetailFont())
 		.PreventThrottling(true);
+
+	// Left unset, the scale lock defaults to a bool owned by these arguments, so it reverts to
+	// unlocked every time the details panel rebuilds - on selection change or on a value edit.
+	static const FName ShapeTransformScope("ShapeTransform");
+	const FRigElementTransformWidgetSettings& ShapeTransformSettings = FRigElementTransformWidgetSettings::FindOrAdd(
+		ERigControlValueType::Current,
+		ERigTransformElementDetailsTransform::Current,
+		TransformWidgetArgs,
+		ShapeTransformScope);
+	TransformWidgetArgs.IsScaleLocked(ShapeTransformSettings.IsScaleLocked);
 
 	TArray<FRigElementKey> Keys = GetElementKeys();
 	Keys = PerElementInfos[0].GetHierarchy()->SortKeys(Keys);
