@@ -349,7 +349,7 @@ void UAbilitySystemCheatManagerExtension::AbilityActivate(const FString& Partial
 			TArray<FScopedCanActivateAbilityLogGatherer::FLogEntry> CapturedLogs = LogGatherer.GetCapturedLogs();
 			for (const FScopedCanActivateAbilityLogGatherer::FLogEntry& LogEntry : CapturedLogs)
 			{
-				FMsg::LogV(__FILE__, __LINE__, LogConsoleResponse, LogEntry.Verbosity, *LogEntry.Text, {});
+				UE::Logging::DynamicLog(__FILE__, __LINE__, LogConsoleResponse, LogEntry.Verbosity, /*ProgramCounter*/ nullptr, "%ls", *LogEntry.Text);
 			}
 		}
 #endif
@@ -371,7 +371,7 @@ void UAbilitySystemCheatManagerExtension::AbilityActivate(const FString& Partial
 		TArray<FScopedCanActivateAbilityLogGatherer::FLogEntry> CapturedLogs = LogGatherer.GetCapturedLogs();
 		for (const FScopedCanActivateAbilityLogGatherer::FLogEntry& LogEntry : CapturedLogs)
 		{
-			FMsg::LogV(__FILE__, __LINE__, LogConsoleResponse, LogEntry.Verbosity, *LogEntry.Text, {});
+			UE::Logging::DynamicLog(__FILE__, __LINE__, LogConsoleResponse, LogEntry.Verbosity, /*ProgramCounter*/ nullptr, "%ls", *LogEntry.Text);
 		}
 	}
 #endif

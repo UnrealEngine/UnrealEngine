@@ -922,7 +922,7 @@ FTopLevelAssetPath FAssetData::TryConvertShortClassNameToPathName(FName InClassN
 #if !NO_LOGGING
 				if (FailureMessageVerbosity != ELogVerbosity::NoLogging)
 				{
-					FMsg::Logf(__FILE__, __LINE__, LogAssetData, FailureMessageVerbosity, TEXT("Failed to convert deprecated short class name \"%s\" to path name. Using \"%s\""), *InClassName.ToString(), *ClassPath.ToString());
+					UE::Logging::DynamicLog(__FILE__, __LINE__, LogAssetData, FailureMessageVerbosity, /*ProgramCounter*/ nullptr, "Failed to convert deprecated short class name \"%ls\" to path name. Using \"%ls\"", *InClassName.ToString(), *ClassPath.ToString());
 				}
 #endif
 			}

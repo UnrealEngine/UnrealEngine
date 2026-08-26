@@ -259,13 +259,13 @@ static void APIENTRY OpenGLDebugMessageCallbackARB(
 	{
 		if (!LogRHI.IsSuppressed(Verbosity))
 		{
-			FMsg::Logf(__FILE__, __LINE__, LogRHI, Verbosity,
-				TEXT("GL_DBG: [%s][%s][%s][%u] %s"),
+			UE::Logging::DynamicLog(__FILE__, __LINE__, LogRHI, Verbosity, /*ProgramCounter*/ nullptr,
+				"GL_DBG: [%ls][%ls][%ls][%u] %s",
 				SourceStr,
 				TypeStr,
 				SeverityStr,
 				Id,
-				ANSI_TO_TCHAR(Message)
+				Message
 				);
 		}
 
@@ -350,12 +350,12 @@ static void APIENTRY OpenGLDebugMessageCallbackAMD(
 	{
 		if (!LogRHI.IsSuppressed(Verbosity))
 		{
-			FMsg::Logf(__FILE__, __LINE__, LogRHI, Verbosity,
-				TEXT("[%s][%s][%u] %s"),
+			UE::Logging::DynamicLog(__FILE__, __LINE__, LogRHI, Verbosity, /*ProgramCounter*/ nullptr,
+				"[%ls][%ls][%u] %s",
 				CategoryStr,
 				SeverityStr,
 				Id,
-				ANSI_TO_TCHAR(Message)
+				Message
 				);
 		}
 	}

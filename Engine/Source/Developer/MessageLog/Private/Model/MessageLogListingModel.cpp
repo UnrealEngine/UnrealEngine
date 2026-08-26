@@ -65,7 +65,7 @@ void FMessageLogListingModel::AddMessageInternal( const TSharedRef<FTokenizedMes
 			SET_WARN_COLOR(LogColor);
 		}
 
-		FMsg::Logf(__FILE__, __LINE__, UE_FNAME_TO_LOG_CATEGORY_NAME(LogName), FMessageLog::GetLogVerbosity(NewMessage->GetSeverity()), TEXT("%s"), *NewMessage->ToText().ToString());
+		UE::Logging::DynamicLog(__FILE__, __LINE__, UE_FNAME_TO_LOG_CATEGORY_NAME(LogName), FMessageLog::GetLogVerbosity(NewMessage->GetSeverity()), /*ProgramCounter*/ nullptr, "%ls", *NewMessage->ToText().ToString());
 
 		CLEAR_WARN_COLOR();
 	}

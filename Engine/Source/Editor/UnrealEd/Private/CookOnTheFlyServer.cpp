@@ -1777,7 +1777,7 @@ void UCookOnTheFlyServer::SetSaveBusy(bool bInBusy, int32 NumAsyncWorkRetired)
 			MessageSeverity = CookerIdleWarningSeverity;
 		}
 #if !NO_LOGGING
-		FMsg::Logf(__FILE__, __LINE__, LogCook, MessageSeverity, TEXT("%s"), *Message);
+		UE::Logging::DynamicLog(__FILE__, __LINE__, LogCook, MessageSeverity, /*ProgramCounter*/ nullptr, "%ls", *Message);
 #endif
 
 		int DisplayCount = 0;
@@ -1896,8 +1896,8 @@ void UCookOnTheFlyServer::SetLoadBusy(bool bInLoadBusy)
 			const int DisplayMax = 10;
 			FLoadQueue& LoadQueue = PackageDatas->GetLoadQueue();
 #if !NO_LOGGING
-			FMsg::Logf(__FILE__, __LINE__, LogCook, CookerIdleWarningSeverity,
-				TEXT("Cooker has been blocked from loading the current packages for %.0f seconds. %d packages in the loadqueue."),
+			UE::Logging::DynamicLog(__FILE__, __LINE__, LogCook, CookerIdleWarningSeverity, /*ProgramCounter*/ nullptr,
+				"Cooker has been blocked from loading the current packages for %.0f seconds. %d packages in the loadqueue.",
 				(float)(CurrentTime - LoadBusyStartTimeSeconds), LoadQueue.Num());
 #endif
 			UE_LOGF(LogCook, Display, "%d packages in ReadyForLoads:", LoadQueue.ReadyForLoads.Num());
@@ -4978,9 +4978,9 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 #if !NO_LOGGING
 				if (!LogCook.IsSuppressed(UnexpectedLoadWarningSeverity))
 				{
-					FMsg::Logf(__FILE__, __LINE__, LogCook, UnexpectedLoadWarningSeverity,
-						TEXT("UnexpectedLoad: Package %s was loaded outside of any cook operation on a referencer package; we don't know why it was loaded. ")
-						TEXT("Adding it to the current cook, but it will possibly not be found in future incremental cooks."),
+					UE::Logging::DynamicLog(__FILE__, __LINE__, LogCook, UnexpectedLoadWarningSeverity, /*ProgramCounter*/ nullptr,
+						"UnexpectedLoad: Package %ls was loaded outside of any cook operation on a referencer package; we don't know why it was loaded. "
+						"Adding it to the current cook, but it will possibly not be found in future incremental cooks.",
 						*PackageNameStr);
 				}
 #endif
@@ -5045,10 +5045,10 @@ void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscovere
 #if !NO_LOGGING
 			if (!LogCook.IsSuppressed(UnexpectedLoadWarningSeverity))
 			{
-				FMsg::Logf(__FILE__, __LINE__, LogCook, UnexpectedLoadWarningSeverity,
-					TEXT("UnexpectedLoad: TargetPackage %s was unexpectededly loaded during the cook of SourcePackage %s; it was not declared as a hard dependency (aka Import) of the SourcePackage. ")
-					TEXT("We have to conservatively add this package to the cook, but it might not be needed at runtime. ")
-					TEXT("Declare the TargetPackage as an import during editor save of the SourcePackage, or mark up its load with FCookLoadScope to specify whether it is runtime or editoronly."),
+				UE::Logging::DynamicLog(__FILE__, __LINE__, LogCook, UnexpectedLoadWarningSeverity, /*ProgramCounter*/ nullptr,
+					"UnexpectedLoad: TargetPackage %ls was unexpectededly loaded during the cook of SourcePackage %ls; it was not declared as a hard dependency (aka Import) of the SourcePackage. "
+					"We have to conservatively add this package to the cook, but it might not be needed at runtime. "
+					"Declare the TargetPackage as an import during editor save of the SourcePackage, or mark up its load with FCookLoadScope to specify whether it is runtime or editoronly.",
 					*PackageNameStr, *DescriptionOfReferencer);
 			}
 #endif

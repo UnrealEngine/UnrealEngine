@@ -705,10 +705,11 @@ public:
 		}
 		if (bDisplayLog)
 		{
-			FMsg::Logf(__FILE__, __LINE__,
+			UE::Logging::DynamicLog(__FILE__, __LINE__,
 				UATHelper,
 				Verbosity,
-				TEXT("%s (%s): %s"), *TaskName.ToString(), *PlatformDisplayName.ToString(), *Message);
+				/*ProgramCounter*/ nullptr,
+				"%ls (%ls): %ls", *TaskName.ToString(), *PlatformDisplayName.ToString(), *Message);
 		}
 
 		// deal with non-structured packaging/cooking warnings and errors

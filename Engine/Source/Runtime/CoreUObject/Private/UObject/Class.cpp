@@ -4486,7 +4486,7 @@ int32 FStructUtils::AttemptToFindUninitializedScriptStructMembers()
 			}
 #if !NO_LOGGING
 			// LogClass: Error: SetProperty FStructSerializerSetTestStruct::StructSet is not initialized properly even though its struct probably has a custom default constructor. Module:Serialization
-			FMsg::Logf(__FILE__, __LINE__, LogClass, Verbosity, TEXT("%s %s%s::%s %s.%s"),
+			UE::Logging::DynamicLog(__FILE__, __LINE__, LogClass, Verbosity, /*ProgramCounter*/ nullptr, "%ls %ls%ls::%ls %ls.%ls",
 				*Property->GetClass()->GetName(),
 				ScriptStruct->GetPrefixCPP(),
 				*ScriptStruct->GetName(),
@@ -4655,7 +4655,7 @@ static void LogMetaDataShortTypeName(const T* Field, FName MetaDataKey, const FS
 		if (const UFunction* Func = Cast<UFunction>(Field))
 		{
 			UStruct* FuncOwner = CastChecked<UStruct>(Func->GetOuter());
-			FMsg::Logf(__FILE__, __LINE__, LogClass, Settings.LogVerbosity, TEXT("Function %s%s::%s defines MetaData key \"%s\" which contains short type name \"%s\". %s%s"),
+			UE::Logging::DynamicLog(__FILE__, __LINE__, LogClass, Settings.LogVerbosity, /*ProgramCounter*/ nullptr, "Function %ls%ls::%ls defines MetaData key \"%ls\" which contains short type name \"%ls\". %ls%ls",
 				FuncOwner->GetPrefixCPP(),
 				*FuncOwner->GetName(),
 				*Func->GetName(),
@@ -4666,7 +4666,7 @@ static void LogMetaDataShortTypeName(const T* Field, FName MetaDataKey, const FS
 		}
 		else
 		{
-			FMsg::Logf(__FILE__, __LINE__, LogClass, Settings.LogVerbosity, TEXT("%s %s%s defines MetaData key \"%s\" which contains short type name \"%s\". %s%s"),
+			UE::Logging::DynamicLog(__FILE__, __LINE__, LogClass, Settings.LogVerbosity, /*ProgramCounter*/ nullptr, "%ls %ls%ls defines MetaData key \"%ls\" which contains short type name \"%ls\". %ls%ls",
 				*Field->GetClass()->GetName(),
 				Field->template IsA<UStruct>() ? CastChecked<UStruct>(Field)->GetPrefixCPP() : TEXT(""),
 				*Field->GetName(),
@@ -4679,7 +4679,7 @@ static void LogMetaDataShortTypeName(const T* Field, FName MetaDataKey, const FS
 	else if constexpr (std::is_same_v<T, FProperty>)
 	{
 		UStruct* OwnerStruct = Field->GetOwnerStruct();
-		FMsg::Logf(__FILE__, __LINE__, LogClass, Settings.LogVerbosity, TEXT("Property %s %s%s::%s defines MetaData key \"%s\" which contains short type name \"%s\". %s%s"),
+		UE::Logging::DynamicLog(__FILE__, __LINE__, LogClass, Settings.LogVerbosity, /*ProgramCounter*/ nullptr, "Property %ls %ls%ls::%ls defines MetaData key \"%ls\" which contains short type name \"%ls\". %ls%ls",
 			*Field->GetClass()->GetName(),
 			OwnerStruct->GetPrefixCPP(),
 			*OwnerStruct->GetName(),

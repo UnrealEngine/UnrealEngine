@@ -360,8 +360,8 @@ void FLogHandler::UnMarshalAndLog(const FReplicatedLogData& LogData,
 			SerializedString = &TransformedString;
 		}
 
-		FMsg::Logf(__FILE__, __LINE__, UE_FNAME_TO_LOG_CATEGORY_NAME(UnStructuredLogData->Category), UnStructuredLogData->Verbosity,
-			TEXT("%s"), **SerializedString);
+		UE::Logging::DynamicLog(__FILE__, __LINE__, UE_FNAME_TO_LOG_CATEGORY_NAME(UnStructuredLogData->Category), UnStructuredLogData->Verbosity,
+			/*ProgramCounter*/ nullptr, "%ls", **SerializedString);
 	}
 	else if (const FCbObject* StructuredLogObject = LogData.LogDataVariant.TryGet<FCbObject>())
 	{

@@ -420,10 +420,10 @@ void FScriptExceptionHandler::LoggingExceptionHandler(ELogVerbosity::Type Verbos
 {
 #if !NO_LOGGING
 	// Call directly so we can pass verbosity through
-	FMsg::Logf(__FILE__, __LINE__, LogScript, Verbosity, TEXT("Script Msg: %s"), ExceptionMessage);
+	UE::Logging::DynamicLog(__FILE__, __LINE__, LogScript, Verbosity, /*ProgramCounter*/ nullptr, "Script Msg: %ls", ExceptionMessage);
 	if (*StackMessage)
 	{
-		FMsg::Logf(__FILE__, __LINE__, LogScript, Verbosity, TEXT("%s"), StackMessage);
+		UE::Logging::DynamicLog(__FILE__, __LINE__, LogScript, Verbosity, /*ProgramCounter*/ nullptr, "%ls", StackMessage);
 	}
 #endif
 }

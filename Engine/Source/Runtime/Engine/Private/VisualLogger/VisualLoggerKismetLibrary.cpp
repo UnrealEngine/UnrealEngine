@@ -7,14 +7,18 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VisualLoggerKismetLibrary)
 
 #define VLOG_BP_LIBRARY_ADD_TO_LOG(CategoryName, Format, ...) \
-	if (IsInGameThread())\
+	do\
 	{\
-		FMessageLog(CategoryName).Info(FText::FromString(FString::Printf((Format), __VA_ARGS__)));\
-	}\
-	else\
-	{\
-		FMsg::Logf(__FILE__, __LINE__, UE_FNAME_TO_LOG_CATEGORY_NAME(CategoryName), DefaultVerbosity, (Format), __VA_ARGS__);\
-	}
+		const FString VLogMessage = FString::Printf((Format), __VA_ARGS__);\
+		if (IsInGameThread())\
+		{\
+			FMessageLog(CategoryName).Info(FText::FromString(VLogMessage));\
+		}\
+		else\
+		{\
+			UE::Logging::DynamicLog(__FILE__, __LINE__, UE_FNAME_TO_LOG_CATEGORY_NAME(CategoryName), DefaultVerbosity, /*ProgramCounter*/ nullptr, "%ls", *VLogMessage);\
+		}\
+	} while (false)
 
 void UVisualLoggerKismetLibrary::RedirectVislog(UObject* SourceOwner, UObject* DestinationOwner)
 {

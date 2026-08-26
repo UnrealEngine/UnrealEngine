@@ -2042,7 +2042,7 @@ static bool PrintStaleReferenceChainsAndFindReferencingObjects(UObject* ObjectTo
 #if !NO_LOGGING
 	if (Verbosity != ELogVerbosity::NoLogging)
 	{
-		FMsg::Logf(__FILE__, __LINE__, LogLoad, Verbosity, TEXT("Printing reference chains leading to %s: "), *ObjectToFindReferencesTo->GetFullName());
+		UE::Logging::DynamicLog(__FILE__, __LINE__, LogLoad, Verbosity, /*ProgramCounter*/ nullptr, "Printing reference chains leading to %ls: ", *ObjectToFindReferencesTo->GetFullName());
 	}
 #endif
 	return RefChainSearch.PrintResults([&ObjectToFindReferencesTo, &OutGarbageObject, &OutReferencingObject](FReferenceChainSearch::FCallbackParams& Params)

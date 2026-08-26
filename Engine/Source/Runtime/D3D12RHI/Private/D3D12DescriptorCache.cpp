@@ -287,7 +287,7 @@ void FD3D12DescriptorCache::SetUAVTable(EShaderFrequency ShaderStage, const FD3D
 	Cache.Dirty(ShaderStage, OutsideCurrentTableRegisterMask);
 
 #ifdef VERBOSE_DESCRIPTOR_HEAP_DEBUG
-	FMsg::Logf(__FILE__, __LINE__, TEXT("DescriptorCache"), ELogVerbosity::Log, TEXT("SetUnorderedAccessViewTable [STAGE %d] to slots %d - %d"), (int32)ShaderStage, FirstSlotIndex, FirstSlotIndex + SlotsNeeded - 1);
+	UE::Logging::DynamicLog(__FILE__, __LINE__, TEXT("DescriptorCache"), ELogVerbosity::Log, /*ProgramCounter*/ nullptr, "SetUnorderedAccessViewTable [STAGE %d] to slots %d - %d", (int32)ShaderStage, FirstSlotIndex, FirstSlotIndex + SlotsNeeded - 1);
 #endif
 }
 
@@ -430,7 +430,7 @@ void FD3D12DescriptorCache::SetSamplerTable(EShaderFrequency ShaderStage, const 
 	Cache.Dirty(ShaderStage, OutsideCurrentTableRegisterMask);
 
 #ifdef VERBOSE_DESCRIPTOR_HEAP_DEBUG
-	FMsg::Logf(__FILE__, __LINE__, TEXT("DescriptorCache"), ELogVerbosity::Log, TEXT("SetSamplerTable [STAGE %d] to slots %d - %d"), (int32)ShaderStage, FirstSlotIndex, FirstSlotIndex + SlotsNeeded - 1);
+	UE::Logging::DynamicLog(__FILE__, __LINE__, TEXT("DescriptorCache"), ELogVerbosity::Log, /*ProgramCounter*/ nullptr, "SetSamplerTable [STAGE %d] to slots %d - %d", (int32)ShaderStage, FirstSlotIndex, FirstSlotIndex + SlotsNeeded - 1);
 #endif
 }
 
@@ -503,7 +503,7 @@ void FD3D12DescriptorCache::SetSRVTable(EShaderFrequency ShaderStage, const FD3D
 	Cache.Dirty(ShaderStage, OutsideCurrentTableRegisterMask);
 
 #ifdef VERBOSE_DESCRIPTOR_HEAP_DEBUG
-	FMsg::Logf(__FILE__, __LINE__, TEXT("DescriptorCache"), ELogVerbosity::Log, TEXT("SetShaderResourceViewTable [STAGE %d] to slots %d - %d"), (int32)ShaderStage, FirstSlotIndex, FirstSlotIndex + SlotsNeeded - 1);
+	UE::Logging::DynamicLog(__FILE__, __LINE__, TEXT("DescriptorCache"), ELogVerbosity::Log, /*ProgramCounter*/ nullptr, "SetShaderResourceViewTable [STAGE %d] to slots %d - %d", (int32)ShaderStage, FirstSlotIndex, FirstSlotIndex + SlotsNeeded - 1);
 #endif
 }
 
@@ -634,7 +634,7 @@ void FD3D12DescriptorCache::SetConstantBufferViews(EShaderFrequency ShaderStage,
 	}
 
 #ifdef VERBOSE_DESCRIPTOR_HEAP_DEBUG
-	FMsg::Logf(__FILE__, __LINE__, TEXT("DescriptorCache"), ELogVerbosity::Log, TEXT("SetConstantBufferViewTable [STAGE %d] to slots %d - %d"), (int32)ShaderStage, FirstSlotIndex, FirstSlotIndex + SlotsNeeded - 1);
+	UE::Logging::DynamicLog(__FILE__, __LINE__, TEXT("DescriptorCache"), ELogVerbosity::Log, /*ProgramCounter*/ nullptr, "SetConstantBufferViewTable [STAGE %d] to slots %d - %d", (int32)ShaderStage, FirstSlotIndex, FirstSlotIndex + SlotsNeeded - 1);
 #endif
 }
 
@@ -979,7 +979,7 @@ uint32 FD3D12OnlineHeap::ReserveSlots(uint32 NumSlotsRequested)
 	const ERHIDescriptorHeapType HeapType = Heap->GetType();
 
 #ifdef VERBOSE_DESCRIPTOR_HEAP_DEBUG
-	FMsg::Logf(__FILE__, __LINE__, TEXT("DescriptorCache"), ELogVerbosity::Log, TEXT("Requesting reservation [TYPE %s] with %d slots, required fence is %d"),
+	UE::Logging::DynamicLog(__FILE__, __LINE__, TEXT("DescriptorCache"), ELogVerbosity::Log, /*ProgramCounter*/ nullptr, "Requesting reservation [TYPE %ls] with %d slots, required fence is %d",
 		ToString(HeapType), NumSlotsRequested, RequiredFenceForCurrentCL);
 #endif
 

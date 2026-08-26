@@ -220,8 +220,8 @@ public:
 		}
 
 #if !NO_LOGGING
-		FMsg::Logf(__FILE__, __LINE__, LogXRCreative, Verbosity,
-			TEXT("IToolsContextTransactionsAPI::DisplayMessage: %s"), *Message.ToString());
+		UE::Logging::DynamicLog(__FILE__, __LINE__, LogXRCreative, Verbosity, /*ProgramCounter*/ nullptr,
+			"IToolsContextTransactionsAPI::DisplayMessage: %ls", *Message.ToString());
 #endif
 	}
 

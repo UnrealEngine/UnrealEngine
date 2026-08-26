@@ -1333,8 +1333,8 @@ void FMultiEndpointHttpClient::Log(const FMultiEndpointHttpClientResponse& Respo
 		Reason << TEXT(" Canceled");
 	}
 
-	FMsg::Logf(__FILE__, __LINE__, LogHttpIoDispatcher, Verbosity,
-		TEXT("http-%3u: %5dms %5" UINT64_FMT "KiB [%4s] %s (Attempt %u/%u)%s"),
+	UE::Logging::DynamicLog(__FILE__, __LINE__, LogHttpIoDispatcher, Verbosity, /*ProgramCounter*/ nullptr,
+		"http-%3u: %5dms %5" UINT64_FMT "KiB [%4ls] %ls (Attempt %u/%u)%ls",
 		Response.StatusCode,
 		DurationMs,
 		Size,

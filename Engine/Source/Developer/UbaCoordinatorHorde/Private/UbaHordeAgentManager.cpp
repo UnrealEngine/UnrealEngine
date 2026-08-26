@@ -747,15 +747,17 @@ void FUbaHordeAgentManager::Log(ELogVerbosity::Type Verbosity, const TCHAR* Fmt,
 	if (LogCallback)
 	{
 		TStringBuilder<256> Builder;
-		const TCHAR* FormattedCode = Builder.AppendV(Fmt, Args).GetData();
-		LogCallback(LogUserData, Verbosity, FormattedCode);
+		Builder.AppendV(Fmt, Args);
+		LogCallback(LogUserData, Verbosity, *Builder);
 	}
 	else
 	{
 		#if !NO_LOGGING
 		if (!LogUbaHorde.IsSuppressed(Verbosity))
 		{
-			FMsg::LogV(__FILE__, __LINE__, LogUbaHorde, Verbosity, Fmt, Args);
+			TStringBuilder<256> Builder;
+			Builder.AppendV(Fmt, Args);
+			UE::Logging::DynamicLog(__FILE__, __LINE__, LogUbaHorde, Verbosity, /*ProgramCounter*/ nullptr, "%ls", *Builder);
 		}
 		#endif
 	}

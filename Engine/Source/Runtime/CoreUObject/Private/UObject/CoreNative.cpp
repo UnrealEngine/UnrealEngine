@@ -39,7 +39,7 @@ public:
 	{
 #if UE_RAISE_RUNTIME_ERRORS && !NO_LOGGING
 		check((Verbosity == ELogVerbosity::Error) || (Verbosity == ELogVerbosity::Warning));
-		FMsg::Logf(FileName, LineNumber, LogScript, Verbosity, TEXT("%s(%d): Runtime %s: \"%s\""), ANSI_TO_TCHAR(FileName), LineNumber, (Verbosity == ELogVerbosity::Error) ? TEXT("Error") : TEXT("Warning"), *Message.ToString());
+		UE::Logging::DynamicLog(FileName, LineNumber, LogScript, Verbosity, /*ProgramCounter*/ nullptr, "%s(%d): Runtime %s: \"%ls\"", FileName, LineNumber, (Verbosity == ELogVerbosity::Error) ? "Error" : "Warning", *Message.ToString());
 #endif
 		FFrame::KismetExecutionMessage(*Message.ToString(), Verbosity);
 	}

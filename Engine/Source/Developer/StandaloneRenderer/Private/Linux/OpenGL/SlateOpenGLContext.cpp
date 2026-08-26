@@ -118,13 +118,13 @@ static void APIENTRY OpenGLDebugMessageCallbackARB(
 	{
 		if (!LogStandaloneRenderer.IsSuppressed(Verbosity))
 		{
-			FMsg::Logf(__FILE__, __LINE__, LogStandaloneRenderer, Verbosity,
-				TEXT("[%s][%s][%s][%u] %s"),
+			UE::Logging::DynamicLog(__FILE__, __LINE__, LogStandaloneRenderer, Verbosity, /*ProgramCounter*/ nullptr,
+				"[%ls][%ls][%ls][%u] %s",
 				SourceStr,
 				TypeStr,
 				SeverityStr,
 				Id,
-				ANSI_TO_TCHAR(Message)
+				Message
 				);
 		}
 
