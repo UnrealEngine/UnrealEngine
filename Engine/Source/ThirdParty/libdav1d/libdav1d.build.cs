@@ -9,12 +9,24 @@ public class LibDav1d : ModuleRules
     {
         get
         {
-            return (Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture != UnrealArch.Arm64)
+            return (Target.Platform == UnrealTargetPlatform.Win64)
+                || (Target.Platform == UnrealTargetPlatform.Mac)
                 || (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix) && Target.Architecture != UnrealArch.Arm64);
         }
     }
 
-	protected virtual string LibraryVersion { get { return "v1.5.1"; } }
+	protected virtual string LibraryVersion
+    {
+        get
+        {
+            if (Target.Platform == UnrealTargetPlatform.Win64 ||
+                Target.Platform == UnrealTargetPlatform.Mac)
+            {
+                return "v1.5.4";
+            }
+            return "v1.5.1";
+        }
+    }
 	protected virtual string RootDirectory { get { return Target.UEThirdPartySourceDirectory; } }
 
 	protected virtual string LibDav1dIncludePath { get { return Path.Combine(RootDirectory, "libdav1d", LibraryVersion, "include"); } }
@@ -27,13 +39,17 @@ public class LibDav1d : ModuleRules
         if (bHaveLibDav1d)
         {
 			PublicDefinitions.Add("WITH_LIBDAV1D_AV1_DECODER=1");
-            if (Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture != UnrealArch.Arm64)
+            if (Target.Platform == UnrealTargetPlatform.Win64)
 		    {
 			    string Config = "Release";
 			    string PlatformSubdir = Target.Architecture == UnrealArch.Arm64 ? "WinArm64" : "Win64";
-			    PublicAdditionalLibraries.Add(Path.Combine(LibDav1dLibraryPath, PlatformSubdir, Config, "libdav1d.a"));
+			    PublicAdditionalLibraries.Add(Path.Combine(LibDav1dLibraryPath, PlatformSubdir, Config, "dav1d.lib"));
 		    }
-            else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix) && Target.Architecture != UnrealArch.Arm64)
+			else if (Target.Platform == UnrealTargetPlatform.Mac)
+			{
+			    PublicAdditionalLibraries.Add(Path.Combine(LibDav1dLibraryPath, "Mac", "Release", "libdav1d.a"));
+		    }
+            else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 		    {
 			    string PlatformSubdir = Target.Architecture.LinuxName;
 			    PublicAdditionalLibraries.Add(Path.Combine(LibDav1dLibraryPath, "Linux", PlatformSubdir, "libdav1d.a"));
