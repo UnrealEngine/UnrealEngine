@@ -1640,14 +1640,15 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 			RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, InViews.Num() > 1 && !bDrawSceneViewsInOneNanitePass, "View%u", ViewIndex);
 			RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, InViews.Num() > 1 && bDrawSceneViewsInOneNanitePass, "View%u (together with %d more)", ViewIndex, InViews.Num() - 1);
 
-			FIntRect ViewRect = bDrawSceneViewsInOneNanitePass ? FIntRect(0, 0, FamilySize.X, FamilySize.Y) : GetHZBViewRect(View);
+			const FIntRect HZBViewRect = bDrawSceneViewsInOneNanitePass ? FIntRect(0, 0, FamilySize.X, FamilySize.Y) : GetHZBViewRect(View);
 			CullingConfig.SetViewFlags(View);
 
 			float LODScaleFactor = 1.0f;
 			if (View.PrimaryScreenPercentageMethod == EPrimaryScreenPercentageMethod::TemporalUpscale &&
 				CVarNaniteViewMeshLODBiasEnable.GetValueOnRenderThread() != 0)
 			{
-				float TemporalUpscaleFactor = ViewRect.Width() ? float(View.GetSecondaryViewRectSize().X) / float(ViewRect.Width()) : 1.0f;
+				const int32 PrimaryViewWidth = View.ViewRect.Width();
+				const float TemporalUpscaleFactor = PrimaryViewWidth > 0 ? float(View.GetSecondaryViewRectSize().X) / float(PrimaryViewWidth) : 1.0f;
 
 				LODScaleFactor = TemporalUpscaleFactor * FMath::Exp2(-CVarNaniteViewMeshLODBiasOffset.GetValueOnRenderThread());
 				LODScaleFactor = FMath::Min(LODScaleFactor, FMath::Exp2(-CVarNaniteViewMeshLODBiasMin.GetValueOnRenderThread()));
@@ -1778,7 +1779,7 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 					SharedContext,
 					RasterContext,
 					CullingConfig,
-					ViewRect,
+					HZBViewRect,
 					HZBToUse
 				);
 
