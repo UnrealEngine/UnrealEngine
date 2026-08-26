@@ -1287,7 +1287,9 @@ void compress_block(
 		1.0f
 	};
 
-	static const float errorval_overshoot = 1.0f / ctx.config.tune_mse_overshoot;
+	// Not static: this is config dependent, so caching it across contexts makes the encoded bytes depend on which
+	// image happened to compress a non-constant block first in the process.
+	const float errorval_overshoot = 1.0f / ctx.config.tune_mse_overshoot;
 
 	// If restricted encoding was requested, do an extra encode with the most
 	// likely candidate mode, and write it to restricted_pcb.

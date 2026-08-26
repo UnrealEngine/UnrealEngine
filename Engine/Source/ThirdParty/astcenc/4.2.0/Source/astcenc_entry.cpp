@@ -524,7 +524,9 @@ astcenc_error astcenc_config_init(
 		return ASTCENC_ERR_BAD_QUALITY;
 	}
 
-	static const std::array<astcenc_preset_config, 6>* preset_configs;
+	// Not static: const binds to the pointee, so a static here is rewritten on every call and two threads
+	// configuring different block sizes can read each other's preset table.
+	const std::array<astcenc_preset_config, 6>* preset_configs;
 	int texels_int = block_x * block_y * block_z;
 	if (texels_int < 25)
 	{
