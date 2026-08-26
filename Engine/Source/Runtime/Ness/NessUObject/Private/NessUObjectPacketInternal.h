@@ -38,7 +38,8 @@ public:
 private:
 	struct FMark
 	{
-		uint64		Offset;
+		uint64		Offset : 61;
+		uint64		PadSize : 3;
 		char		Magic[3];
 		uint8		SpanCount;
 	};
@@ -72,7 +73,9 @@ private:
 
 	struct FMark
 	{
-		uint64		Offset = ~0ull;
+		uint64		Offset : 56;
+		uint64		SpanCount : 5;
+		uint64		PadSize : 3;
 		FMagic		Magic;
 	};
 

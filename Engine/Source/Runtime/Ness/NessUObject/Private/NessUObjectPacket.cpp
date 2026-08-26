@@ -261,7 +261,7 @@ FUObjectPacket ReadUObjectPacket(FLinkerLoad& Linker, int64 Pos)
 struct FUObjectPacketTocBase::FTocEntry
 {
 	char	Magic[3];
-	uint8	SpanCount;
+	uint8	SpanCount_PadSize;
 	uint32	Offset;
 };
 
@@ -297,11 +297,14 @@ FUObjectPacketBuilder::FSection FUObjectPacketBuilder::Enter(FMagic Magic)
 {
 	check(Dest != nullptr);
 
+	uint32 PadSize = -int32(Dest->Num()) & 7;
+
 	WriteAlignmentPadding<uint64>(*Dest);
 	WriteInt(*Dest, Magic);
 
 	FMark Mark = {
 		.Offset = uint64(Dest->Num()),
+		.PadSize = PadSize,
 		.Magic = Magic,
 	};
 	Marks.Add(Mark);
@@ -334,8 +337,12 @@ void FUObjectPacketBuilder::Finish()
 		check((Offset & 0xffff'ffff'0000'0000ull) == 0);
 		check((Mark.Magic & (~0u << (FMagics::MagicSize * 8))) == 0);
 
+		uint32 SpanCount_PadSize;
+		SpanCount_PadSize = 1 << 5; // a placeholder should sections need to nest (not impl'd).
+		SpanCount_PadSize |= Mark.PadSize;
+
 		FUObjectPacketTocBase::FTocEntry Entry = {
-			.SpanCount = 1, // a placeholder should sections need to nest (not impl'd).
+			.SpanCount_PadSize = uint8(SpanCount_PadSize),
 			.Offset = uint32(Offset),
 		};
 		std::memcpy(Entry.Magic, &Mark.Magic, sizeof(Entry.Magic));
@@ -408,7 +415,8 @@ int32 FUObjectPacketTocBase::Read(FMemoryView Data)
 	{
 		FMark Mark = {
 			.Offset = (uint64(Entry.Offset) << 3) | sizeof(uint32),
-			.SpanCount = uint8(Entry.SpanCount),
+			.PadSize = uint8(Entry.SpanCount_PadSize & 7),
+			.SpanCount = uint8(Entry.SpanCount_PadSize >> 5),
 		};
 		std::memcpy(Mark.Magic, Entry.Magic, sizeof(Mark.Magic));
 		Marks.Add(Mark);
@@ -445,8 +453,12 @@ FUObjectPacketTocBase::FLocation FUObjectPacketTocBase::GetLocation(uint32 Index
 {
 	check(Index < Num());
 
-	uint64 Offset = Marks[Index].Offset;
-	uint64 Size = Marks[Index + 1].Offset - Offset;
+	const FMark* Mark = Marks.GetData() + Index;
+
+	uint64 Offset = Mark->Offset;
+
+	++Mark;
+	uint64 Size = Mark->Offset - Offset - sizeof(uint32) - Mark->PadSize;
 
 	return FLocation{ .Offset = Offset, .Size = int64(Size) };
 }
