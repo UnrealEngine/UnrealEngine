@@ -427,7 +427,8 @@ void FODSCThread::AddShaderPipelineRequest(
 
 		if (bShouldAddRequest)
 		{
-#if WITH_ODSC && IS_MONOLITHIC
+#if WITH_ODSC && IS_MONOLITHIC && !UE_SERVER
+			// Debug-only actor-path lookup; skipped on servers.
 			if (PrimitiveSceneInfo)
 			{
 				AActor* OwningActor = PrimitiveSceneInfo->GetComponentForDebugOnly() ? PrimitiveSceneInfo->GetComponentForDebugOnly()->GetOwner() : nullptr;

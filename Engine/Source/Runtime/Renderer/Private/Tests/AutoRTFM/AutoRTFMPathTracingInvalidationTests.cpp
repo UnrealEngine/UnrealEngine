@@ -34,7 +34,7 @@ bool FAutoRTFMPathTracingInvalidationTest::RunTest(const FString& Parameters)
 	}
 
 	// Create a minimal world, skipping UWorld's own scene creation: in a commandlet (or under the
-	// NullRHI) FRendererModule::AllocateScene() would hand us the FNULLSceneInterface stub, whose
+	// NullRHI) FRendererModule::AllocateScene() would hand us the FNullScene stub, whose
 	// InvalidatePathTracedOutput() override is an empty no-op. Instead we construct the real
 	// FScene ourselves, which we can do because this test compiles as part of the Renderer module.
 	UWorld* const World = NewObject<UWorld>();

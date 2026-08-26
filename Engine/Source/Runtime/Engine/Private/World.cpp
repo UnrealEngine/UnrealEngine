@@ -2497,7 +2497,7 @@ void UWorld::InitWorld(const InitializationValues IVS)
 		WorldComposition->Rescan();
 	}
 
-	// This condition has to match the path that leads to GetRendererModule().AllocateScene below as that clobbers the Scene pointer
+	// This condition has to match the path that leads to the scene allocation below as that clobbers the Scene pointer
 	// However, we must call this before starting to create subsystem uobjects and such.
 	if (IVS.bInitializeScenes && GShouldInitWorldReleaseScene)
 	{
@@ -2542,10 +2542,16 @@ void UWorld::InitWorld(const InitializationValues IVS)
 		// Save off the value used to create the scene, so this UWorld can recreate its scene later
 		bRequiresHitProxies = IVS.bRequiresHitProxies;
 		bAllowLumenPrimitiveTrackingInPreviewWorld = IVS.bAllowLumenPrimitiveTrackingInPreviewWorld;
+#if UE_SERVER
+		// AllocateScene has always handed dedicated servers a no-op scene; this is the same scene without the Renderer.
+		CreateNullScene(this, IVS.bCreateFXSystem);
+#else
 		GetRendererModule().AllocateScene(this, bRequiresHitProxies, IVS.bCreateFXSystem);
+#endif
 	}
 
 #if WITH_STATE_STREAM
+	static_assert(!UE_SERVER, "State streams require the Renderer module, which dedicated servers do not want to link.");
 	StateStreamManager = GetRendererModule().GetStateStreamManager();
 	LaneId = StateStreamManager->Game_CreateLane();
 	StateStreamManager->Game_SetLaneUserData(LaneId, Scene);
@@ -6356,9 +6362,14 @@ void UWorld::ReleaseScene()
 {
 	if (Scene)
 	{
+		// Null scenes delete themselves in Release and are never tracked by the Renderer module.
+		const bool bRendererScene = Scene->GetRenderScene() != nullptr;
 		Scene->Release();
-		IRendererModule& RendererModule = GetRendererModule();
-		RendererModule.RemoveScene(Scene);
+		if (bRendererScene)
+		{
+			IRendererModule& RendererModule = GetRendererModule();
+			RendererModule.RemoveScene(Scene);
+		}
 		Scene = nullptr;
 	}
 }
@@ -6399,7 +6410,9 @@ void UWorld::CleanupWorldInternal(bool bSessionEnded, bool bCleanupResources, bo
 
 	FWorldDelegates::OnWorldCleanup.Broadcast(this, bSessionEnded, bCleanupResources);
 
+#if !UE_SERVER
 	GetRendererModule().OnWorldCleanup(this, bSessionEnded, bCleanupResources, bWorldChanged);
+#endif
 
 	if (AISystem != nullptr)
 	{

@@ -915,8 +915,9 @@ void ScalabilityCVarsSinkCallback()
 	}
 
 	{
+		// r.StaticMeshLODDistanceScale may be missing if Renderer module isn't linked (dedicated servers strive for this)
 		static const auto StaticMeshLODDistanceScale = IConsoleManager::Get().FindConsoleVariable(TEXT("r.StaticMeshLODDistanceScale"));
-		LocalScalabilityCVars.StaticMeshLODDistanceScale = StaticMeshLODDistanceScale->GetFloat();
+		LocalScalabilityCVars.StaticMeshLODDistanceScale = StaticMeshLODDistanceScale ? StaticMeshLODDistanceScale->GetFloat() : 1.0f;
 	}
 
 	{
@@ -16373,9 +16374,9 @@ void UEngine::TrimMemory()
 		[](FRHICommandListImmediate& RHICmdList)
 		{
 			RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
-#if !WITH_EDITOR
+#if !WITH_EDITOR && !UE_SERVER
 			GetRendererModule().ReleaseVirtualTexturePendingResources();
-#endif	
+#endif
 			RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 		});
 	FlushRenderingCommands();

@@ -899,3 +899,6 @@ private:
 	// Abstract implementation, internal to the renderer 
 	const FScenePrimitiveDataEngine* ScenePrimitiveDataEngineImpl = nullptr;
 };
+
+/** Allocates the no-op scene used wherever there is nothing to render: dedicated servers, commandlets and null-RHI processes. */
+ENGINE_API FSceneInterface* CreateNullScene(UWorld* World, bool bCreateFXSystem);

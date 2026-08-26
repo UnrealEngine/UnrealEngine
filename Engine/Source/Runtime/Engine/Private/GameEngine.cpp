@@ -2070,7 +2070,10 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 			else
 			{
 				// Some tasks can only be done once we finish all scenes/viewports
+				// No viewports are rendered on a dedicated server
+#if !UE_SERVER
 				GetRendererModule().PostRenderAllViewports();
+#endif
 			}
 		}
 
@@ -2111,7 +2114,9 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 
 	if (bRenderingSuspended)
 	{
+#if !UE_SERVER
 		GetRendererModule().PerFrameCleanupIfSkipRenderer();
+#endif
 	}
 
 #if WITH_EDITOR
