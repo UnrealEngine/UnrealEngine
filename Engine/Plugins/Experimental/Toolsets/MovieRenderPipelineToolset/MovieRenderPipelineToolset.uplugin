@@ -1,0 +1,29 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "Movie Render Pipeline Toolset",
+	"Description": "Toolset for interacting with Movie Render Queue (MRQ) and Movie Render Graph (MRG), and editing their associated presets and graphs.",
+	"Category": "Other",
+	"EditorOnly": true,
+	"CanContainContent": true,
+	"IsExperimentalVersion": true,
+	"EnabledByDefault": false,
+	"Plugins": [
+		{
+			"Name": "ToolsetRegistry",
+			"Enabled": true
+		},
+		{
+			"Name": "MovieRenderPipeline",
+			"Enabled": true
+		}
+	],
+	"Modules": [
+		{
+			"Name": "MovieRenderPipelineToolset",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		}
+	]
+}
