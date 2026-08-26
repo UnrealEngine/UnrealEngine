@@ -85,7 +85,10 @@ TEST_CASE_NAMED(FPropertyPathNameTest, "CoreUObject::PropertyPathName", "[Core][
 		PathName.Push({TEXT("X"), IntType});
 
 		CHECK(PathName.GetSegmentCount() == 3);
-		CHECK(TEXTVIEW("TestArray[7] (ArrayProperty(StructProperty(TestType))) -> Position (StructProperty(IntVector)) -> X (IntProperty)").Equals(WriteToString<128>(PathName)));
+		CHECK(TEXTVIEW("TestArray[7] (ArrayProperty(StructProperty(TestType))) -> Position (StructProperty(IntVector)) -> X (IntProperty)")
+			// If an FName is created with a different case than the segments above we cannot compare identically, so only do so when FName case-sensitivity equivalence is guaranteed
+			.Equals(WriteToString<128>(PathName), WITH_CASE_PRESERVING_NAME ? ESearchCase::CaseSensitive : ESearchCase::IgnoreCase)
+		);
 	}
 
 	SECTION("SetType/SetIndex")
