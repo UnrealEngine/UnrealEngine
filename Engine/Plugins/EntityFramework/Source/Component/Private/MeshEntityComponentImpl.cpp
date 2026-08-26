@@ -318,7 +318,10 @@ void FMeshEntityComponentImpl::UpdateRenderProxy(float DeltaTime)
 			PrimitiveSceneDesc.RenderMatrix = Transform.ToMatrixWithScale();
 			PrimitiveSceneDesc.AttachmentRootPosition = Transform.GetLocation();
 
-			GetWorldChecked()->Scene->UpdatePrimitiveTransform(&PrimitiveSceneDesc);
+			if (FSceneInterface* Scene = GetWorldChecked()->Scene)
+			{
+				Scene->UpdatePrimitiveTransform(&PrimitiveSceneDesc);
+			}
 			bRenderTransformDirty = false;
 		}
 	}
@@ -359,7 +362,6 @@ void FMeshEntityComponentImpl::ResetSceneProxyDescUnsupportedProperties()
 void FMeshEntityComponentImpl::InitializeSceneProxyDescDynamicProperties()
 {
 	check(GetWorld());
-	check(GetScene());
 
 #if WITH_EDITOR
 	ResetSceneProxyDescUnsupportedProperties();
@@ -378,7 +380,7 @@ void FMeshEntityComponentImpl::InitializeSceneProxyDescDynamicProperties()
 #if WITH_EDITOR
 	SceneProxyDesc.PrimitiveComponentInterface = this;
 #endif
-	SceneProxyDesc.FeatureLevel = SceneProxyDesc.Scene->GetFeatureLevel();
+	SceneProxyDesc.FeatureLevel = SceneProxyDesc.Scene ? SceneProxyDesc.Scene->GetFeatureLevel() : ERHIFeatureLevel::Num;
 	SceneProxyDesc.bUsePSOPrecacheFallbackMaterial = UsePSOPrecacheFallbackMaterial();
 #if MESH_DRAW_COMMAND_STATS
 	SceneProxyDesc.MeshDrawCommandStatsCategory = GetMeshDrawCommandStatsCategory();
@@ -784,7 +786,10 @@ void FMeshEntityComponentImpl::DestroyRenderState()
 {
 	if (ProxyState == ProxyCreationState::Created)
 	{
-		GetWorldChecked()->Scene->RemovePrimitive(&PrimitiveSceneDesc);
+		if (FSceneInterface* Scene = GetWorldChecked()->Scene)
+		{
+			Scene->RemovePrimitive(&PrimitiveSceneDesc);
+		}
 
 		bRenderStateDirty = false;
 		bRenderTransformDirty = false;
@@ -813,11 +818,12 @@ void FMeshEntityComponentImpl::CreateRenderState(FRegisterComponentContext* Cont
 	FObjectCacheEventSink::NotifyRenderStateChanged_Concurrent(this);
 #endif
 
-	FSceneInterface* Scene = GetScene();
-	check(Scene);
-
 	BuildSceneDesc();
-	Scene->AddPrimitive(&PrimitiveSceneDesc);
+
+	if (FSceneInterface* Scene = GetScene())
+	{
+		Scene->AddPrimitive(&PrimitiveSceneDesc);
+	}
 
 	ProxyState = ProxyCreationState::Created;
 
