@@ -167,20 +167,13 @@ void FMediaRunnable::Destroy(FMediaRunnable* InMediaRunnable)
  * Creates and starts the thread with the current settings.
  *
  * @param Entry
- * @param bWaitRunning
  */
-void FMediaRunnable::Start(FMediaRunnable::FStartDelegate Entry, bool bWaitRunning)
+void FMediaRunnable::Start(FMediaRunnable::FStartDelegate Entry)
 {
 	// Remember entry function
 	EntryFunction = Entry;
 
 	StartInternal();
-
-	// Optionally wait for thread startup
-	if (bWaitRunning)
-	{
-		SignalRunning->Wait();
-	}
 }
 
 
@@ -222,7 +215,6 @@ void FMediaRunnable::StartInternal()
  */
 uint32 FMediaRunnable::Run()
 {
-	SignalRunning->Trigger();
 	EntryFunction.Execute();
 	return 0;
 }
@@ -263,7 +255,6 @@ FMediaRunnable::FMediaRunnable()
 	bIsStarted = false;
 
 	InitialCoreAffinity = FPlatformAffinity::GetNoAffinityMask();
-	SignalRunning = FPlatformProcess::GetSynchEventFromPool();
 }
 
 
@@ -275,7 +266,6 @@ FMediaRunnable::FMediaRunnable()
 FMediaRunnable::~FMediaRunnable()
 {
 	delete MediaThreadRunnable;
-	FPlatformProcess::ReturnSynchEventToPool(SignalRunning);
 }
 
 
@@ -326,7 +316,6 @@ FMediaThread::FMediaThread(const char* AnsiName)
 	, StackSize(0)
 	, CoreAffinity(0)
 	, bIsStarted(false)
-	, bWaitDoneOnDelete(false)
 {
 	ThreadSetName(AnsiName);
 }
@@ -339,7 +328,7 @@ FMediaThread::FMediaThread(const char* AnsiName)
  */
 FMediaThread::~FMediaThread()
 {
-	if (bWaitDoneOnDelete && bIsStarted)
+	if (bIsStarted)
 	{
 		SigDone.Wait();
 	}
@@ -411,34 +400,6 @@ void FMediaThread::ThreadSetName(const char* InAnsiThreadName)
 
 // ----------------------------------------------------------------------------
 /**
- * Sets a new thread name once the thread is running.
- *
- * @param pName
- */
-void FMediaThread::ThreadRename(const char* InAnsiThreadName)
-{
-	checkf(bIsStarted, TEXT("only while the thread is already running!"));
-	ThreadName = FString(InAnsiThreadName);
-	MediaRunnable->SetName(ThreadName);
-}
-
-
-
-// ----------------------------------------------------------------------------
-/**
- * Sets whether or not the destructor needs to wait for the thread to have finished. Defaults to false. Useful when using this as a member variable.
- *
- * @param bWait
- */
-void FMediaThread::ThreadWaitDoneOnDelete(bool bWait)
-{
-	bWaitDoneOnDelete = bWait;
-}
-
-
-
-// ----------------------------------------------------------------------------
-/**
  * Waits for the thread to have finished.
  */
 void FMediaThread::ThreadWaitDone(void)
@@ -460,7 +421,7 @@ void FMediaThread::ThreadStart(FMediaRunnable::FStartDelegate EntryFunction)
 	MediaRunnable = FMediaRunnable::Create(CoreAffinity, Priority, StackSize, ThreadName);
 	MediaRunnable->SetDoneSignal(&SigDone);
 	bIsStarted = true;
-	MediaRunnable->Start(EntryFunction, false);
+	MediaRunnable->Start(EntryFunction);
 }
 
 

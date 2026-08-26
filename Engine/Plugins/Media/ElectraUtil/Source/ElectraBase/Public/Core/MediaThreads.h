@@ -33,7 +33,7 @@ public:
 	{
 		// Set some standard values as defaults.
 		EThreadPriority Priority = TPri_Normal;
-		uint32 StackSize = 65536;;
+		uint32 StackSize = 65536;
 		int32 CoreAffinity = -1;
 	};
 
@@ -45,7 +45,7 @@ public:
 	static UE_API FMediaRunnable* Create(int32 CoreAffinityMask, EThreadPriority Priority, uint32 StackSize, const FString& InThreadName);
 	static UE_API void Destroy(FMediaRunnable* Thread);
 
-	UE_API void Start(FStartDelegate Entry, bool bWaitRunning = false);
+	UE_API void Start(FStartDelegate Entry);
 
 	UE_API void SetDoneSignal(FMediaEvent* DoneSignal);
 
@@ -88,7 +88,6 @@ private:
 	FStartDelegate EntryFunction;
 	FString ThreadName;
 	FRunnableThread* MediaThreadRunnable = nullptr;
-	FEvent* SignalRunning = nullptr;
 	FMediaEvent* DoneSignal = nullptr;
 	EThreadPriority ThreadPriority = TPri_Normal;
 	uint64 InitialCoreAffinity = 0;
@@ -114,13 +113,6 @@ private:
  *
  * To start the thread on some function of type void(*)(void) call ThreadStart() with
  * an appropriate delegate.
- *
- * IMPORTANT: If used as a member variable you have to ensure for your class to stay alive
- *            i.e. not be destroyed before the thread function has finished. Otherwise your
- *            function will most likely crash.
- *            Either wait for thread completion by calling ThreadWaitDone() *OR*
- *            have the destructor wait for the thread itself by calling ThreadWaitDoneOnDelete(true)
- *            at some point prior to destruction - preferably before starting the thread.
  */
 class FMediaThread : private TMediaNoncopyable<FMediaThread>
 {
@@ -142,12 +134,6 @@ public:
 	// Set a thread name other than the one given to the constructor before starting the thread.
 	UE_API void ThreadSetName(const char* InAnsiThreadName);
 
-	// Sets a new thread name once the thread is running.
-	UE_API void ThreadRename(const char* InAnsiThreadName);
-
-	// Sets whether or not the destructor needs to wait for the thread to have finished. Defaults to false. Useful when using this as a member variable.
-	UE_API void ThreadWaitDoneOnDelete(bool bWait);
-
 	// Waits for the thread to have finished.
 	UE_API void ThreadWaitDone();
 
@@ -165,7 +151,6 @@ private:
 	uint32 StackSize = 0;
 	int32 CoreAffinity = 0;
 	bool bIsStarted = false;;
-	bool bWaitDoneOnDelete = false;
 };
 
 #undef UE_API
