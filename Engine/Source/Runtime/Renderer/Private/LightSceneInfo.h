@@ -84,7 +84,7 @@ struct FSortedLightSceneInfo
 		struct
 		{
 			// Note: the order of these members controls the light sort order!
-			// Currently bHandledByMegaLights is the MSB and LightType is LSB
+			// Currently bStochasticLighting is the MSB and LightType is LSB
 			/** The type of light. */
 			uint32 LightType : LightType_NumBits;
 			/** Whether the light uses IES Profile */
@@ -102,10 +102,10 @@ struct FSortedLightSceneInfo
 			 * Super-set of lights supporting tiled, so the tiled lights will end up in the first part of this range.
 			 */
 			uint32 bClusteredDeferredNotSupported : 1;
-			/** Mega Lights must be sorted by GPU Scene Light Index - this field will only be set for MegaLights which don't rely on ordering of the other fields */
+			/** Stochastic lights must be sorted by GPU Scene Light Index - this field will only be set for stochastic lights which don't rely on ordering of the other fields */
 			uint32 LightSceneId : LIGHT_ID_NUM_BITS;
-			/** Whether the light should be handled by Mega Lights, these will be sorted to the end so they can be skipped */
-			uint32 bHandledByMegaLights : 1;
+			/** Whether the light should be handled by stochastic lighting (MegaLights or LumenRef), these will be sorted to the end so they can be skipped */
+			uint32 bStochasticLighting : 1;
 		} Fields;
 		/** Sort key bits packed into an integer. */
 		uint32 Packed;

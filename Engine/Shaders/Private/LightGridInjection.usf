@@ -50,7 +50,7 @@ uint LightGridCullMarginZ;
 float3 LightGridCullMarginZParams;
 uint LightGridCullMaxZ;
 
-uint MegaLightsSupportedStartIndex;
+uint StochasticLightingSupportedStartIndex;
 float MinSampleWeightEstimate;
 
 StructuredBuffer<float4> LightViewSpacePositionAndRadius;
@@ -266,7 +266,7 @@ bool OverlapsLight(uint LocalLightIndex, FCellBounds CellBounds, out bool bIsRec
 
 		bool bPassEstimatedWeightTest = true;
 
-		if (LocalLightIndex >= MegaLightsSupportedStartIndex)
+		if (LocalLightIndex >= StochasticLightingSupportedStartIndex)
 		{
 			const float4 LightWeightEstimate = LightViewSpaceWeightEstimate[LocalLightIndex];
 			const float LightPower = LightWeightEstimate.x;
@@ -463,7 +463,7 @@ void CullLights_SingleThread(uint GridIndex, FCellBounds CellBounds, uint Parent
 					LinkOffset = NextLink;
 
 					++NumVisibleLights;
-					if (LocalLightIndex >= MegaLightsSupportedStartIndex)
+					if (LocalLightIndex >= StochasticLightingSupportedStartIndex)
 					{
 						++NumVisibleMegaLights;
 					}
@@ -483,7 +483,7 @@ void CullLights_SingleThread(uint GridIndex, FCellBounds CellBounds, uint Parent
 					RWCulledLightDataGrid[GridIndex * MaxCulledLightsPerCell + NumVisibleLights] = PrimitiveIndex;
 
 					++NumVisibleLights;
-					if (LocalLightIndex >= MegaLightsSupportedStartIndex)
+					if (LocalLightIndex >= StochasticLightingSupportedStartIndex)
 					{
 						++NumVisibleMegaLights;
 					}
@@ -745,7 +745,7 @@ void CullLights_ThreadGroup(uint ThreadIndex, uint GridIndex, FCellBounds CellBo
 			if (AddToCell(CellWriter, LocalLightIndex, IndexInCell))
 			{
 				++NumVisibleLights;
-				if (LocalLightIndex >= MegaLightsSupportedStartIndex)
+				if (LocalLightIndex >= StochasticLightingSupportedStartIndex)
 				{
 					++NumVisibleMegaLights;
 				}
@@ -940,7 +940,7 @@ void LightGridInjectionCS(
 		}
 
 		const uint NumVisibleLights = min(NumLocalLights, MaxCulledLightsPerCell);
-		const uint NumVisibleMegaLights = max(NumVisibleLights - MegaLightsSupportedStartIndex, 0);
+		const uint NumVisibleMegaLights = max(NumVisibleLights - StochasticLightingSupportedStartIndex, 0);
 		RWNumCulledLightsGrid[GridIndex * NUM_CULLED_LIGHTS_GRID_STRIDE + 0] = PackCulledLightsGridHeader0(NumVisibleLights, NumVisibleMegaLights);
 		RWNumCulledLightsGrid[GridIndex * NUM_CULLED_LIGHTS_GRID_STRIDE + 1] = PackCulledLightsGridHeader1(GridIndex * MaxCulledLightsPerCell, true, true); // TODO
 		

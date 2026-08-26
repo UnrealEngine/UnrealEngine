@@ -17,9 +17,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenRefParameters, )
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
-	SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
-	SHADER_PARAMETER(uint32, LumenRefDirectLighting)
-	SHADER_PARAMETER(uint32, LumenRefIndirectLighting)
 	SHADER_PARAMETER(uint32, LumenRefScreenTraces)
 	SHADER_PARAMETER(uint32, LumenRefFrameIndex)
 	SHADER_PARAMETER(uint32, LumenRefMaxBounces)
@@ -83,7 +80,7 @@ public:
 namespace LumenRef
 {
 	bool ShouldCompileShaders(EShaderPlatform ShaderPlatform);
-	void ModifyCompilationEnvironment(FShaderCompilerEnvironment& OutEnvironment);
+	void ModifyCompilationEnvironment(EShaderPlatform Platform, FShaderCompilerEnvironment& OutEnvironment);
 	void SetRayTracingParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, FLumenRefRayTracingParameters& RayTracingParameters);
 	bool IsDebugEnabled();
 };

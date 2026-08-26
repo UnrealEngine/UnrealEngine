@@ -5,13 +5,14 @@
 #include "Containers/Array.h"
 #include "RenderGraphFwd.h"
 
+class FSceneViewFamily;
 class FViewInfo;
 class FRHIRayTracingShader;
 class FLumenRefViewContext;
 
 namespace LumenRefWorldCache
 {
-	bool IsEnabled(const FViewInfo& View);
+	bool IsEnabled(const FSceneViewFamily& ViewFamily);
 
 	void PrepareHardwareRayTracing(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
 	void PrepareHardwareRayTracingLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);

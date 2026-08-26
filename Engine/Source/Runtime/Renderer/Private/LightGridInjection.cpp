@@ -473,7 +473,7 @@ public:
 		SHADER_PARAMETER(uint32, MaxCulledLightsPerCell)
 		SHADER_PARAMETER(uint32, NumAvailableLinks)
 		SHADER_PARAMETER(uint32, LightGridPixelSizeShift)
-		SHADER_PARAMETER(uint32, MegaLightsSupportedStartIndex)
+		SHADER_PARAMETER(uint32, StochasticLightingSupportedStartIndex)
 		SHADER_PARAMETER(float, MinSampleWeightEstimate)
 
 		SHADER_PARAMETER(uint32, LightGridZSliceScale)
@@ -687,7 +687,7 @@ static void PackLightData(
 	const FSimpleLightPerViewEntry& SimpleLightPerViewData,
 	FLinearColor SimpleLightColor,
 	int32 PrevLocalLightIndex,
-	bool bHandledByMegaLights,
+	bool bStochasticLighting,
 	const float RayEndBias)
 {
 	// Put simple lights in all lighting channels
@@ -701,10 +701,10 @@ static void PackLightData(
 	uint32 LightSceneInfoExtraDataPacked = 0;
 	LightSceneInfoExtraDataPacked |= SimpleLightLightingChannelMask << LIGHT_EXTRA_DATA_BIT_OFFSET_LIGHTING_CHANNEL_MASK;
 	LightSceneInfoExtraDataPacked |= uint32(LightType_Point) << LIGHT_EXTRA_DATA_BIT_OFFSET_LIGHT_TYPE;
-	LightSceneInfoExtraDataPacked |= (bHandledByMegaLights && SimpleLight.bMegaLightsCastShadows ? 1u : 0u) << LIGHT_EXTRA_DATA_BIT_OFFSET_CAST_SHADOW;
+	LightSceneInfoExtraDataPacked |= (bStochasticLighting && SimpleLight.bMegaLightsCastShadows ? 1u : 0u) << LIGHT_EXTRA_DATA_BIT_OFFSET_CAST_SHADOW;
 	LightSceneInfoExtraDataPacked |= (SimpleLight.bAffectTranslucency ? 1u : 0u) << LIGHT_EXTRA_DATA_BIT_OFFSET_AFFECT_TRANSLUCENT_LIGHTING;
-	LightSceneInfoExtraDataPacked |= (bHandledByMegaLights ? 1u : 0u) << LIGHT_EXTRA_DATA_BIT_OFFSET_MEGA_LIGHT;
-	LightSceneInfoExtraDataPacked |= (bHandledByMegaLights ? 0u : 1u) << LIGHT_EXTRA_DATA_BIT_OFFSET_CLUSTERED_DEFERRED_SUPPORTED;
+	LightSceneInfoExtraDataPacked |= (bStochasticLighting ? 1u : 0u) << LIGHT_EXTRA_DATA_BIT_OFFSET_MEGA_LIGHT;
+	LightSceneInfoExtraDataPacked |= (bStochasticLighting ? 0u : 1u) << LIGHT_EXTRA_DATA_BIT_OFFSET_CLUSTERED_DEFERRED_SUPPORTED;
 
 	const float SourceRadius = 0;
 	const float SourceSoftRadius = 0;
@@ -842,7 +842,7 @@ FLightGrid LightGridInjection(
 	uint32 LightGridCullMaxZ,
 	uint32 NumLocalLights,
 	uint32 NumReflectionCaptures,
-	uint32 MegaLightsSupportedStartIndex,
+	uint32 StochasticLightingSupportedStartIndex,
 	bool bUse16BitBuffers,
 	bool bRefineRectLightBounds,
 	FRDGBufferSRVRef LightViewSpacePositionAndRadiusSRV,
@@ -978,7 +978,7 @@ FLightGrid LightGridInjection(
 	PassParameters->LightGridCullMarginZ = LightGridCullMarginZ;
 	PassParameters->LightGridCullMarginZParams = LightGridCullMarginZParams;
 	PassParameters->LightGridCullMaxZ = LightGridCullMaxZ;
-	PassParameters->MegaLightsSupportedStartIndex = MegaLightsSupportedStartIndex;
+	PassParameters->StochasticLightingSupportedStartIndex = StochasticLightingSupportedStartIndex;
 	PassParameters->MinSampleWeightEstimate = MegaLights::GetMinSampleWeightEstimate();
 	PassParameters->ViewCulledDataOffset = AssociatedPrimaryView ? MaxNumCells * GMaxCulledLightsPerCell : 0;
 	PassParameters->ViewGridCellOffset = AssociatedPrimaryView ? MaxNumCells : 0;
@@ -1220,8 +1220,8 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 
 		// Track the end markers for different types
 		int32 SimpleLightsEnd = 0;
-		int32 MegaLightsSupportedStart = 0;
-		int32 DirectionalMegaLightsSupportedStart = 0;
+		int32 StochasticLightingSupportedStart = 0;
+		int32 DirectionalStochasticLightingSupportedStart = 0;
 
 		bool bHasRectLights = false;
 		bool bHasTexturedLights = false;
@@ -1267,8 +1267,8 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 			float SelectedForwardDirectionalLightIntensitySq = 0.0f;
 			int32 SelectedForwardDirectionalLightPriority = -1;
 			const TArray<FSortedLightSceneInfo, SceneRenderingAllocator>& SortedLights = SortedLightSet.SortedLights;
-			MegaLightsSupportedStart = MAX_int32;
-			DirectionalMegaLightsSupportedStart = MAX_int32;
+			StochasticLightingSupportedStart = MAX_int32;
+			DirectionalStochasticLightingSupportedStart = MAX_int32;
 
 			TMap<FSimpleLightId, int32> NewSimpleLightIdToForwardLightIndex;
 			if (LightGridViewData)
@@ -1284,7 +1284,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 				// This is a simple light handled by MegaLights
 				if (!SortedLightInfo.SortKey.Fields.bIsNotSimpleLight)
 				{
-					check(SortedLightInfo.SortKey.Fields.bHandledByMegaLights && !SortedLightInfo.LightSceneInfo && SortedLightInfo.SimpleLightIndex >= 0);
+					check(SortedLightInfo.SortKey.Fields.bStochasticLighting && !SortedLightInfo.LightSceneInfo && SortedLightInfo.SimpleLightIndex >= 0);
 
 					if (SortedIndex == SortedLightSet.MegaLightsLightStart)
 					{
@@ -1307,9 +1307,9 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 						}
 					}
 
-					if (MegaLightsSupportedStart == MAX_int32)
+					if (StochasticLightingSupportedStart == MAX_int32)
 					{
-						MegaLightsSupportedStart = ViewSpacePosAndRadiusData.Num();
+						StochasticLightingSupportedStart = ViewSpacePosAndRadiusData.Num();
 					}
 
 					const int32 SimpleLightIndex = SortedLightInfo.SimpleLightIndex;
@@ -1329,7 +1329,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 					}
 
 					const FLinearColor SimpleLightColor = GetSimpleLightColor(View, SimpleLight);
-					PackLightData(LightData, View, SimpleLight, SimpleLightPerViewData, SimpleLightColor, PrevForwardLightIndex, true /*bHandledByMegaLights*/, GlobalRayEndBias);
+					PackLightData(LightData, View, SimpleLight, SimpleLightPerViewData, SimpleLightColor, PrevForwardLightIndex, true /*bStochasticLighting*/, GlobalRayEndBias);
 
 					const FVector4f ViewSpacePosAndRadius(FVector4f(View.ViewMatrices.GetWorldToView().TransformPosition(SimpleLightPerViewData.Position)), SimpleLight.Radius);
 					ViewSpacePosAndRadiusData.Add(ViewSpacePosAndRadius);
@@ -1391,7 +1391,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 					uint32 LightSceneInfoExtraDataPacked = LightSceneInfo->PackExtraData(
 						bAllowStaticLighting,
 						SortedLightInfo.SortKey.Fields.bLightFunction,
-						SortedLightInfo.SortKey.Fields.bHandledByMegaLights,
+						SortedLightInfo.SortKey.Fields.bStochasticLighting,
 						!SortedLightInfo.SortKey.Fields.bClusteredDeferredNotSupported);
 
 					const bool bDynamicShadows = ViewFamily.EngineShowFlags.DynamicShadows && VisibleLightInfos.IsValidIndex(LightSceneInfo->Id);
@@ -1437,9 +1437,9 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 						{
 							uint32 DirectionalLightIndex = DirectionalLightIndices.Add(IndexInBuffer);
 							
-							if (SortedLightInfo.SortKey.Fields.bHandledByMegaLights && DirectionalMegaLightsSupportedStart == MAX_int32)
+							if (SortedLightInfo.SortKey.Fields.bStochasticLighting && DirectionalStochasticLightingSupportedStart == MAX_int32)
 							{
-								DirectionalMegaLightsSupportedStart = DirectionalLightIndex;
+								DirectionalStochasticLightingSupportedStart = DirectionalLightIndex;
 							}
 						}
 
@@ -1493,9 +1493,9 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 					{
 						const int32 LocalLightIndex = ViewSpacePosAndRadiusData.Num();
 
-						if (SortedLightInfo.SortKey.Fields.bHandledByMegaLights && MegaLightsSupportedStart == MAX_int32)
+						if (SortedLightInfo.SortKey.Fields.bStochasticLighting && StochasticLightingSupportedStart == MAX_int32)
 						{
-							MegaLightsSupportedStart = LocalLightIndex;
+							StochasticLightingSupportedStart = LocalLightIndex;
 						}
 
 						const FSphere BoundingSphere = LightProxy->GetBoundingSphere();
@@ -1608,7 +1608,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 							ForwardLightUniformParameters->DirectionalLightVSM = INDEX_NONE;
 							ForwardLightUniformParameters->DirectionalLightLightFunctionAtlasLightIndex = LightParameters.LightFunctionAtlasLightIndex;
 							ForwardLightUniformParameters->DirectionalLightAffectsTranslucentLighting = LightParameters.bAffectsTranslucentLighting ? 1 : 0;
-							ForwardLightUniformParameters->DirectionalLightHandledByMegaLights = SortedLightInfo.SortKey.Fields.bHandledByMegaLights ? 1 : 0;
+							ForwardLightUniformParameters->DirectionalLightStochasticLighting = SortedLightInfo.SortKey.Fields.bStochasticLighting ? 1 : 0;
 
 							const FVector2D FadeParams = GetDirectionalLightDistanceFadeParameters(*LightSceneInfo, View.GetFeatureLevel(), LightSceneInfo->IsPrecomputedLightingValid(), View.MaxShadowCascades);
 
@@ -1755,7 +1755,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 					const FSimpleLightEntry& SimpleLight = SimpleLights.InstanceData[SimpleLightIndex];
 					const FSimpleLightPerViewEntry& SimpleLightPerViewData = SimpleLights.GetViewDependentData(SimpleLightIndex, ViewIndex, Views.Num());
 					const FLinearColor SimpleLightColor = GetSimpleLightColor(View, SimpleLight);
-					PackLightData(LightData, View, SimpleLight, SimpleLightPerViewData, SimpleLightColor, INDEX_NONE /*PrevLocalLightIndex*/, false /*bHandledByMegaLights*/, GlobalRayEndBias);
+					PackLightData(LightData, View, SimpleLight, SimpleLightPerViewData, SimpleLightColor, INDEX_NONE /*PrevLocalLightIndex*/, false /*bStochasticLighting*/, GlobalRayEndBias);
 					
 					FVector4f ViewSpacePosAndRadius(FVector4f(View.ViewMatrices.GetWorldToView().TransformPosition(SimpleLightPerViewData.Position)), SimpleLight.Radius);
 					ViewSpacePosAndRadiusData[SortedIndex] = ViewSpacePosAndRadius;
@@ -1781,7 +1781,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 		const int32 NumLightsFinal = ForwardLightData.Num();
 		const int32 NumVisibleLocalLights = ViewSpacePosAndRadiusData.Num();
 
-		MegaLightsSupportedStart = FMath::Min<int32>(MegaLightsSupportedStart, NumVisibleLocalLights);
+		StochasticLightingSupportedStart = FMath::Min<int32>(StochasticLightingSupportedStart, NumVisibleLocalLights);
 
 		// Some platforms index the StructuredBuffer in the shader based on the stride specified at buffer creation time, not from the stride specified in the shader.
 		// ForwardLightBuffer is a StructuredBuffer<float4> in the shader, so create the buffer with a stride of sizeof(float4)
@@ -1836,7 +1836,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 		ForwardLightUniformParameters->CulledGridSize = FIntVector(LightGridSizeXY.X, LightGridSizeXY.Y, GLightGridSizeZ);
 		ForwardLightUniformParameters->MaxCulledLightsPerCell = GLightLinkedListCulling ? NumVisibleLocalLights : GMaxCulledLightsPerCell;
 		ForwardLightUniformParameters->LightGridPixelSizeShift = FMath::FloorLog2(GLightGridPixelSize);
-		ForwardLightUniformParameters->DirectionalMegaLightsSupportedStartIndex = DirectionalMegaLightsSupportedStart;
+		ForwardLightUniformParameters->DirectionalStochasticLightingSupportedStartIndex = DirectionalStochasticLightingSupportedStart;
 		ForwardLightUniformParameters->DirectLightingShowFlag = (ViewFamily.EngineShowFlags.Lighting && ViewFamily.EngineShowFlags.DirectLighting) ? 1 : 0;
 
 		// Clamp far plane to something reasonable
@@ -1951,7 +1951,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 				LightGridCullMaxZ,
 				ForwardLightUniformParameters->NumLocalLights,
 				ForwardLightUniformParameters->NumReflectionCaptures,
-				MegaLightsSupportedStart,
+				StochasticLightingSupportedStart,
 				bLightGridUses16BitBuffers,
 				bHasRectLights && (GLightGridRefineRectLightBounds != 0),
 				LightViewSpacePositionAndRadiusSRV,
@@ -1993,7 +1993,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 			LightGridCullMaxZ,
 			ForwardLightUniformParameters->NumLocalLights,
 			ForwardLightUniformParameters->NumReflectionCaptures,
-			MegaLightsSupportedStart,
+			StochasticLightingSupportedStart,
 			bLightGridUses16BitBuffers,
 			bHasRectLights && (GLightGridRefineRectLightBounds != 0),
 			LightViewSpacePositionAndRadiusSRV,
@@ -2073,7 +2073,7 @@ FComputeLightGridOutput FSceneRenderer::PrepareForwardLightData(FRDGBuilder& Gra
 					// We can have simple lights past SimpleLightsEnd if they are handled by MegaLights
 					if (!SortedLightInfo.LightSceneInfo)
 					{
-						check(!SortedLightInfo.SortKey.Fields.bIsNotSimpleLight && SortedLightInfo.SortKey.Fields.bHandledByMegaLights);
+						check(!SortedLightInfo.SortKey.Fields.bIsNotSimpleLight && SortedLightInfo.SortKey.Fields.bStochasticLighting);
 						continue;
 					}
 

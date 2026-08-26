@@ -153,27 +153,7 @@ float3 SampleDirectLighting(inout FRandomSequence RandSequence, float3 Translate
 		FDeferredLightData LightData = GetRayTracingDeferredLightData(LightIndex, /*bIndirectLighting*/ true, LightType);
 
 		float3 DirectLighting = EvaluateLightIrradiance(LightData, WorldNormal, TranslatedWorldPosition);
-		float SampleWeight = Luminance(DirectLighting);
-
-		if (SampleWeight > 0.0)
-		{
-			float Tau = LightSampler.WeightSum / (LightSampler.WeightSum + SampleWeight);
-			LightSampler.WeightSum += SampleWeight;
-
-			if (LightSampler.LightIndexRandom < Tau)
-			{
-				LightSampler.LightIndexRandom /= Tau;
-			}
-			else
-			{
-				// Select this sample
-				LightSampler.LightIndex = LightIndex;
-				LightSampler.LightWeight = SampleWeight;
-				LightSampler.LightIndexRandom = (LightSampler.LightIndexRandom - Tau) / (1.0 - Tau);
-			}
-
-			LightSampler.LightIndexRandom = clamp(LightSampler.LightIndexRandom, 0, 0.9999);
-		}
+		AddLightSample(LightSampler, LightIndex, /*SampleWeight*/ Luminance(DirectLighting));
 	}
 
 	float3 DirectLighting = 0.0;

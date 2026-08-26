@@ -42,7 +42,7 @@ public:
 	FRDGTextureRef TranslucencyDirectional[TVC_MAX] = {};
 };
 
-enum class EMegaLightsMode
+enum class EStochasticLightingMode
 {
 	Disabled,
 	EnabledRT,
@@ -63,7 +63,7 @@ namespace MegaLights
 	bool IsSoftwareRayTracingSupported(const FSceneViewFamily& ViewFamily);
 	bool IsHardwareRayTracingSupported(const FSceneViewFamily& ViewFamily);
 
-	EMegaLightsMode GetMegaLightsMode(const FSceneViewFamily& ViewFamily, uint8 LightType, bool bLightAllowsMegaLights, TEnumAsByte<EMegaLightsShadowMethod::Type> ShadowMethod);
+	EStochasticLightingMode GetStochasticLightingMode(const FSceneViewFamily& ViewFamily, uint8 LightType, bool bLightAllowsMegaLights, TEnumAsByte<EMegaLightsShadowMethod::Type> ShadowMethod);
 	bool UseHardwareRayTracing(const FSceneViewFamily& ViewFamily);
 	bool UseInlineHardwareRayTracing(const FSceneViewFamily& ViewFamily);
 	bool ShouldCompileShaders(EShaderPlatform ShaderPlatform);

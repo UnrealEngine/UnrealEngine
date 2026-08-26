@@ -32,6 +32,7 @@
 #include "MobileBasePassRendering.h"
 #include "TranslucentLighting.h"
 #include "MegaLights/MegaLights.h"
+#include "LumenRef/LumenRef.h"
 #include "LightFunctionAtlas.h"
 #include "HeterogeneousVolumes/HeterogeneousVolumes.h"
 #include "Materials/MaterialRenderProxy.h"
@@ -855,17 +856,27 @@ FDeferredLightUniformStruct GetSimpleDeferredLightParameters(
 	return GetSimpleDeferredLightParameters(View, SimpleLight, SimpleLightPerViewData.Position);
 }
 
+static EStochasticLightingMode GetStochasticLightingMode(const FSceneViewFamily& ViewFamily, uint8 LightType, bool bLightAllowsMegaLights, TEnumAsByte<EMegaLightsShadowMethod::Type> ShadowMethod)
+{
+	if (LumenRef::IsEnabledForDirectLighting(ViewFamily))
+	{
+		return EStochasticLightingMode::EnabledRT;
+	}
+
+	return MegaLights::GetStochasticLightingMode(ViewFamily, LightType, bLightAllowsMegaLights, ShadowMethod);
+}
+
 ELightOcclusionType GetLightOcclusionType(const FLightSceneProxy& Proxy, const FSceneViewFamily& ViewFamily)
 {
 	bool bUseRaytracing = false;
 #if RHI_RAYTRACING
 	bUseRaytracing = ShouldRenderRayTracingShadowsForLight(ViewFamily, Proxy);
 #endif
-	EMegaLightsMode MegaLightsMode = MegaLights::GetMegaLightsMode(ViewFamily, Proxy.GetLightType(), Proxy.AllowMegaLights(), Proxy.GetMegaLightsShadowMethod());
+	EStochasticLightingMode StochasticLightingMode = GetStochasticLightingMode(ViewFamily, Proxy.GetLightType(), Proxy.AllowMegaLights(), Proxy.GetMegaLightsShadowMethod());
 
-	if (MegaLightsMode != EMegaLightsMode::Disabled)
+	if (StochasticLightingMode != EStochasticLightingMode::Disabled)
 	{
-		return MegaLightsMode == EMegaLightsMode::EnabledVSM ? ELightOcclusionType::MegaLightsVSM : ELightOcclusionType::MegaLights;
+		return StochasticLightingMode == EStochasticLightingMode::EnabledVSM ? ELightOcclusionType::MegaLightsVSM : ELightOcclusionType::MegaLights;
 	}
 
 	return bUseRaytracing ? ELightOcclusionType::Raytraced : ELightOcclusionType::Shadowmap;
@@ -877,11 +888,11 @@ ELightOcclusionType GetLightOcclusionType(const FLightSceneInfoCompact& LightInf
 #if RHI_RAYTRACING
 	bUseRaytracing = ShouldRenderRayTracingShadowsForLight(ViewFamily, LightInfo);
 #endif
-	EMegaLightsMode MegaLightsMode = MegaLights::GetMegaLightsMode(ViewFamily, LightInfo.LightType, LightInfo.bAllowMegaLights, LightInfo.MegaLightsShadowMethod);
+	EStochasticLightingMode StochasticLightingMode = GetStochasticLightingMode(ViewFamily, LightInfo.LightType, LightInfo.bAllowMegaLights, LightInfo.MegaLightsShadowMethod);
 
-	if (MegaLightsMode != EMegaLightsMode::Disabled)
+	if (StochasticLightingMode != EStochasticLightingMode::Disabled)
 	{
-		return MegaLightsMode == EMegaLightsMode::EnabledVSM ? ELightOcclusionType::MegaLightsVSM : ELightOcclusionType::MegaLights;
+		return StochasticLightingMode == EStochasticLightingMode::EnabledVSM ? ELightOcclusionType::MegaLightsVSM : ELightOcclusionType::MegaLights;
 	}
 
 	return bUseRaytracing ? ELightOcclusionType::Raytraced : ELightOcclusionType::Shadowmap;
@@ -1580,8 +1591,8 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 					// These are not simple lights.
 					SortedLightInfo->SortKey.Fields.bIsNotSimpleLight = 1;
 
-					// Lights handled by Mega Lights
-					const bool bHandledByMegaLights = MegaLights::GetMegaLightsMode(ViewFamily, LightSceneInfoCompact.LightType, LightSceneInfoCompact.bAllowMegaLights, LightSceneInfoCompact.MegaLightsShadowMethod) != EMegaLightsMode::Disabled;
+					// Lights handled by stochastic lighting (MegaLights or LumenRef)
+					const bool bStochasticLighting = GetStochasticLightingMode(ViewFamily, LightSceneInfoCompact.LightType, LightSceneInfoCompact.bAllowMegaLights, LightSceneInfoCompact.MegaLightsShadowMethod) != EStochasticLightingMode::Disabled;
 
 					const bool bCastsFirstPersonSelfShadow = LightCastsFirstPersonSelfShadow(*LightSceneInfo);
 
@@ -1597,7 +1608,7 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 						&& LightSceneInfoCompact.LightType != LightType_Directional
 						&& LightSceneInfo->Proxy->GetContactShadowLength() == 0
 						&& !bCastsFirstPersonSelfShadow
-						&& !bHandledByMegaLights;
+						&& !bStochasticLighting;
 
 					// Track feature available accross all lights
 					if (SortedLightInfo->SortKey.Fields.LightType == LightType_Rect)	{ OutSortedLights.bHasRectLights = true; }
@@ -1607,10 +1618,10 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 
 					SortedLightInfo->SortKey.Fields.bClusteredDeferredNotSupported = !bClusteredDeferredSupported;
 
-					if (bHandledByMegaLights)
+					if (bStochasticLighting)
 					{
 						SortedLightInfo->SortKey.Fields.LightSceneId = LightSceneInfo->Id.GetIndex() & LIGHT_ID_MASK;
-						SortedLightInfo->SortKey.Fields.bHandledByMegaLights = true;
+						SortedLightInfo->SortKey.Fields.bStochasticLighting = true;
 					}
 
 					break;
@@ -1634,7 +1645,7 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 
 		const int32 MegaLightsSimpleLightMode = CVarMegaLightsSimpleLightMode.GetValueOnRenderThread();
 		const bool bLightAllowsMegaLights = MegaLightsSimpleLightMode != 0 && (MegaLightsSimpleLightMode == 2 || SimpleLights.InstanceData[SimpleLightIndex].bAllowMegaLights);
-		const bool bHandledByMegaLights = MegaLights::GetMegaLightsMode(ViewFamily, LightType_Point, bLightAllowsMegaLights, EMegaLightsShadowMethod::Default) != EMegaLightsMode::Disabled;
+		const bool bStochasticLighting = GetStochasticLightingMode(ViewFamily, LightType_Point, bLightAllowsMegaLights, EMegaLightsShadowMethod::Default) != EStochasticLightingMode::Disabled;
 
 		FSortedLightSceneInfo* SortedLightInfo = new(SortedLights) FSortedLightSceneInfo(SimpleLightIndex);
 		SortedLightInfo->SortKey.Fields.LightType = LightType_Point;
@@ -1645,9 +1656,9 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 		// These are simple lights.
 		SortedLightInfo->SortKey.Fields.bIsNotSimpleLight = 0;
 
-		// Simple lights are ok to use with tiled and clustered deferred lighting unless they are handled by MegaLights
-		SortedLightInfo->SortKey.Fields.bClusteredDeferredNotSupported = bHandledByMegaLights;
-		SortedLightInfo->SortKey.Fields.bHandledByMegaLights = bHandledByMegaLights;
+		// Simple lights are ok to use with tiled and clustered deferred lighting unless they are handled by stochastic lighting
+		SortedLightInfo->SortKey.Fields.bClusteredDeferredNotSupported = bStochasticLighting;
+		SortedLightInfo->SortKey.Fields.bStochasticLighting = bStochasticLighting;
 	}
 
 	// Sort non-shadowed, non-light function lights first to avoid render target switches.
@@ -1679,19 +1690,19 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 		// Otherwise, those light are pushed in the non-shadowed non-lightfunction render path that still supports light function atlas sampling.
 		const bool bDrawLightFunction = SortedLightInfo.SortKey.Fields.bLightFunction && (!bUseLightFunctionAtlas || !SortedLightInfo.bIsCompatibleWithLightFunctionAtlas);
 
-		if (SortedLightInfo.SortKey.Fields.bHandledByMegaLights && OutSortedLights.MegaLightsLightStart == SortedLights.Num())
+		if (SortedLightInfo.SortKey.Fields.bStochasticLighting && OutSortedLights.MegaLightsLightStart == SortedLights.Num())
 		{
 			// Mark the first index that needs to be rendered
 			OutSortedLights.MegaLightsLightStart = LightIndex;
 		}
 
-		if (SortedLightInfo.SortKey.Fields.bHandledByMegaLights && SortedLightInfo.SortKey.Fields.bIsNotSimpleLight && OutSortedLights.MegaLightsSimpleLightsEnd == SortedLights.Num())
+		if (SortedLightInfo.SortKey.Fields.bStochasticLighting && SortedLightInfo.SortKey.Fields.bIsNotSimpleLight && OutSortedLights.MegaLightsSimpleLightsEnd == SortedLights.Num())
 		{
 			// Mark one past the last index of simple lights handled by MegaLights
 			OutSortedLights.MegaLightsSimpleLightsEnd = LightIndex;
 		}
 
-		if ((SortedLightInfo.SortKey.Fields.bIsNotSimpleLight || SortedLightInfo.SortKey.Fields.bHandledByMegaLights) && OutSortedLights.SimpleLightsEnd == SortedLights.Num())
+		if ((SortedLightInfo.SortKey.Fields.bIsNotSimpleLight || SortedLightInfo.SortKey.Fields.bStochasticLighting) && OutSortedLights.SimpleLightsEnd == SortedLights.Num())
 		{
 			// Mark the first index to not be simple
 			OutSortedLights.SimpleLightsEnd = LightIndex;
@@ -1705,7 +1716,7 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 
 		if ((bDrawShadows || bDrawLightFunction || bLightingChannels) 
 			&& SortedLightInfo.SortKey.Fields.bClusteredDeferredNotSupported
-			&& !SortedLightInfo.SortKey.Fields.bHandledByMegaLights
+			&& !SortedLightInfo.SortKey.Fields.bStochasticLighting
 			&& OutSortedLights.UnbatchedLightStart == SortedLights.Num())
 		{
 			OutSortedLights.UnbatchedLightStart = LightIndex;

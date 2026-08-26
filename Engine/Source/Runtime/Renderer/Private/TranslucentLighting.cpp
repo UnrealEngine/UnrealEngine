@@ -2853,7 +2853,7 @@ static void SplitSimpleLightsByView(TConstArrayView<FViewInfo> Views, const FSor
 		const FSortedLightSceneInfo& SortedLightInfo = SortedLights[SortedIndex];
 		const int32 SimpleLightsIndex = SortedLightInfo.SimpleLightIndex;
 
-		check(!SortedLightInfo.SortKey.Fields.bIsNotSimpleLight && !SortedLightInfo.SortKey.Fields.bHandledByMegaLights && !SortedLightInfo.LightSceneInfo);
+		check(!SortedLightInfo.SortKey.Fields.bIsNotSimpleLight && !SortedLightInfo.SortKey.Fields.bStochasticLighting && !SortedLightInfo.LightSceneInfo);
 
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 		{
@@ -2875,7 +2875,7 @@ static void SplitSimpleLightsByView(TConstArrayView<FViewInfo> Views, const FSor
 
 			if (!SortedLightInfo.SortKey.Fields.bIsNotSimpleLight)
 			{
-				check(SortedLightInfo.SortKey.Fields.bHandledByMegaLights && !SortedLightInfo.LightSceneInfo);
+				check(SortedLightInfo.SortKey.Fields.bStochasticLighting && !SortedLightInfo.LightSceneInfo);
 
 				for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 				{
@@ -3098,7 +3098,7 @@ void FDeferredShadingSceneRenderer::RenderTranslucencyLightingVolume(FRDGBuilder
 		{
 			const FSortedLightSceneInfo& SortedLightInfo = SortedLights[LightIndex];
 
-			if ((bMegaLightsTranslucencyVolume && SortedLightInfo.SortKey.Fields.bHandledByMegaLights)
+			if ((bMegaLightsTranslucencyVolume && SortedLightInfo.SortKey.Fields.bStochasticLighting)
 				// This is a simple light handled by MegaLights. If MegaLights is enabled for TLV, injection is handled later by
 				// InjectTranslucencyLightingVolumeMegaLights(). Otherwise, it will be injected above along with regular simple lights.
 				|| !SortedLightInfo.SortKey.Fields.bIsNotSimpleLight)

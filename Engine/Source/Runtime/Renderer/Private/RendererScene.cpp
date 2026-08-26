@@ -71,6 +71,7 @@
 #include "SpeedTreeWind.h"
 #include "Components/WindDirectionalSourceComponent.h"
 #include "Lumen/LumenSceneData.h"
+#include "LumenRef/LumenRef.h"
 #include "PlanarReflectionSceneProxy.h"
 #include "Engine/StaticMesh.h"
 #include "GPUSkinCache.h"
@@ -196,7 +197,7 @@ static TAutoConsoleVariable<int32> CVarVisibilityLocalLightPrimitiveInteraction(
 	TEXT("Whether to allow computing local primitive interactions. May greatly speedup render thread time if not needed.\n")
 	TEXT("0 - disabled\n")
 	TEXT("1 - enabled\n")
-	TEXT("2 - enabled if MegaLights is disabled"),
+	TEXT("2 - enabled if MegaLights/LumenRef is disabled"),
 	ECVF_RenderThreadSafe
 );
 
@@ -2949,7 +2950,8 @@ bool DoesPlatformNeedLocalLightPrimitiveInteraction(EShaderPlatform ShaderPlatfo
 		return false;
 	}
 
-	if (CVarVisibilityLocalLightPrimitiveInteraction.GetValueOnRenderThread() == 2 && MegaLights::IsEnabledInProject(ShaderPlatform))
+	if (CVarVisibilityLocalLightPrimitiveInteraction.GetValueOnRenderThread() == 2 
+		&& (MegaLights::IsEnabledInProject(ShaderPlatform) || LumenRef::IsEnabledInProject(ShaderPlatform)))
 	{
 		return false;
 	}

@@ -57,17 +57,17 @@ namespace LumenRef
 		return VisualizeMode == LUMEN_REF_VISUALIZE_OVERVIEW;
 	}
 
-	bool ShouldAddVisualizePass(const FViewInfo& View)
+	bool ShouldAddVisualizePass(const FSceneViewFamily& ViewFamily)
 	{
-		return LumenRef::IsEnabled(View) && 
-			GetVisualizeMode() > 0;
+		return LumenRef::IsEnabled(ViewFamily) && GetVisualizeMode() > 0;
 	}
 
-	bool ShouldAddVisualizePostProcessingPass(const FViewInfo& View, int32 ViewIndex, const TSharedPtr<FLumenRefFrameTemporaries>& FrameTemporaries)
+	bool ShouldAddVisualizePostProcessingPass(const FViewInfo& View, int32 ViewIndex, const TSharedPtr<FLumenRefFrameTemporaries>& FrameTemporaries, bool bOverview)
 	{
-		return ShouldAddVisualizePass(View) 
+		return ShouldAddVisualizePass(*View.Family)
 			&& FrameTemporaries.IsValid()
-			&& FrameTemporaries->ViewContexts[ViewIndex].WorldCacheHashTable;
+			&& FrameTemporaries->ViewContexts[ViewIndex].WorldCacheHashTable
+			&& IsOverviewVisualizeMode(GetVisualizeMode()) == bOverview;
 	}
 }
 
@@ -120,7 +120,7 @@ class FLumenRefVisualizeHardwareRayTracing : public FLumenHardwareRayTracingShad
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironment(Parameters, ShaderDispatchType, Lumen::ESurfaceCacheSampling::AlwaysResidentPagesWithoutFeedback, OutEnvironment);
-		LumenRef::ModifyCompilationEnvironment(OutEnvironment);
+		LumenRef::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
@@ -135,7 +135,7 @@ IMPLEMENT_GLOBAL_SHADER(FLumenRefVisualizeHardwareRayTracingRGS, "/Engine/Privat
 
 void LumenRefVisualize::PrepareHardwareRayTracing(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	if (LumenRef::IsEnabled(View) && LumenRef::ShouldAddVisualizePass(View))
+	if (LumenRef::IsEnabled(*View.Family) && LumenRef::ShouldAddVisualizePass(*View.Family))
 	{
 		FLumenRefVisualizeHardwareRayTracingRGS::FPermutationDomain PermutationVector;
 		PermutationVector = FLumenRefVisualizeHardwareRayTracingRGS::MakePermutationVector(PermutationVector, View);
@@ -254,7 +254,7 @@ FScreenPassTexture LumenRef::AddVisualizePass(
 
 	FScreenPassTexture Output = SceneColor;
 
-	if (LumenRef::IsEnabled(View))
+	if (LumenRef::IsEnabled(*View.Family))
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "LumenRefVisualize");
 

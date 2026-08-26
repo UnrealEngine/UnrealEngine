@@ -588,7 +588,7 @@ void FDeferredShadingSceneRenderer::CommitIndirectLightingState()
 
 		if (ViewFamily.EngineShowFlags.Lighting)
 		{
-			if (LumenRef::IsEnabledForIndirectLighting(View))
+			if (LumenRef::IsEnabledForIndirectLighting(ViewFamily))
 			{
 				DiffuseIndirectMethod = EDiffuseIndirectMethod::LumenRef;
 			}
@@ -637,7 +637,7 @@ void FDeferredShadingSceneRenderer::CommitIndirectLightingState()
 				}
 			}
 		
-			if (LumenRef::IsEnabledForIndirectLighting(View))
+			if (LumenRef::IsEnabledForIndirectLighting(ViewFamily))
 			{
 				ReflectionsMethod = EReflectionsMethod::LumenRef;
 			}
@@ -650,7 +650,7 @@ void FDeferredShadingSceneRenderer::CommitIndirectLightingState()
 				ReflectionsMethod = EReflectionsMethod::SSR;
 			}
 
-			if (!LumenRef::IsEnabledForIndirectLighting(View) && ShouldRenderLumenReflectionsWater(View))
+			if (!LumenRef::IsEnabledForIndirectLighting(ViewFamily) && ShouldRenderLumenReflectionsWater(View))
 			{
 				ReflectionsMethodWater = EReflectionsMethod::Lumen;
 			}
@@ -901,7 +901,7 @@ void FDeferredShadingSceneRenderer::DispatchAsyncLumenIndirectLightingWork(
 	const bool bAsyncComputeDiffuseIndirect = LumenDiffuseIndirect::UseAsyncCompute(ViewFamily, GetViewPipelineState(Views[0]).DiffuseIndirectMethod);
 	const bool bAsyncComputeReflections = LumenReflections::UseAsyncCompute(ViewFamily, GetViewPipelineState(Views[0]).DiffuseIndirectMethod, GetViewPipelineState(Views[0]).ReflectionsMethod);
 
-	if (LumenRef::IsEnabled(Views[0]))
+	if (LumenRef::IsEnabled(ViewFamily))
 	{
 		if (!LumenRef::UseAsyncCompute(ViewFamily))
 		{
@@ -1208,7 +1208,7 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 				View.ViewState->Lumen.SafeRelease();
 			}
 
-			if (!LumenRef::IsEnabled(View))
+			if (!LumenRef::IsEnabled(ViewFamily))
 			{
 				View.ViewState->LumenRef.SafeRelease();
 			}

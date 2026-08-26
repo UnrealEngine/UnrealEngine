@@ -103,6 +103,40 @@ struct FLightSampler
 	float WeightSum;
 };
 
+FLightSampler InitLightSampler(float Random)
+{
+	FLightSampler LightSampler;
+	LightSampler.LightIndex = LUMEN_REF_MAX_LIGHT_INDEX;
+	LightSampler.LightWeight = 0.0;
+	LightSampler.LightIndexRandom = Random;
+	LightSampler.WeightSum = 0.0;
+	return LightSampler;
+}
+
+// Weighted reservoir sampling
+void AddLightSample(inout FLightSampler LightSampler, uint LightIndex, float SampleWeight)
+{
+	if (SampleWeight > 0.0)
+	{
+		float Tau = LightSampler.WeightSum / (LightSampler.WeightSum + SampleWeight);
+		LightSampler.WeightSum += SampleWeight;
+
+		if (LightSampler.LightIndexRandom < Tau)
+		{
+			LightSampler.LightIndexRandom /= Tau;
+		}
+		else
+		{
+			// Select this sample
+			LightSampler.LightIndex = LightIndex;
+			LightSampler.LightWeight = SampleWeight;
+			LightSampler.LightIndexRandom = (LightSampler.LightIndexRandom - Tau) / (1.0 - Tau);
+		}
+
+		LightSampler.LightIndexRandom = clamp(LightSampler.LightIndexRandom, 0.0, FLOAT_ONE_MINUS_EPS);
+	}
+}
+
 float2 RayHitRayBias;
 float2 GBufferRayBias;
 float LightEndBias;
@@ -167,28 +201,7 @@ float3 SampleDirectLighting(
 		FDeferredLightData LightData = GetRayTracingDeferredLightData(LightIndex, /*bIndirectLighting*/ !bGBufferRay, LightType);
 
 		FDeferredLightingSplit SplitLighting = LumenRefGetSplitLighting(TranslatedWorldPosition, CameraVector, GBufferData, LightData);
-
-		float SampleWeight = SplitLighting.LightingLuminance;
-
-		if (SampleWeight > 0.0)
-		{
-			float Tau = LightSampler.WeightSum / (LightSampler.WeightSum + SampleWeight);
-			LightSampler.WeightSum += SampleWeight;
-
-			if (LightSampler.LightIndexRandom < Tau)
-			{
-				LightSampler.LightIndexRandom /= Tau;
-			}
-			else
-			{
-				// Select this sample
-				LightSampler.LightIndex = LightIndex;
-				LightSampler.LightWeight = SampleWeight;
-				LightSampler.LightIndexRandom = (LightSampler.LightIndexRandom - Tau) / (1.0 - Tau);
-			}
-
-			LightSampler.LightIndexRandom = clamp(LightSampler.LightIndexRandom, 0, 0.9999);
-		}
+		AddLightSample(LightSampler, LightIndex, SplitLighting.LightingLuminance);
 	}
 
 	float3 DirectLighting = 0.0;

@@ -305,7 +305,7 @@ void FLightFunctionAtlas::BeginSceneFrame(const FViewFamilyInfo& ViewFamily, TAr
 		bDeferredlightingRequestsLF	= GDeferredUsesLightFunctionAtlas > 0;
 		bMegaLightsRequestsLF		= MegaLights::IsUsingLightFunctions(ViewFamily);
 		bLumenRequestsLF 			= GLumenUsesLightFunctionAtlas > 0;// && IsLumenTranslucencyGIEnabled();// GLumenScene enabled ...;
-		bLumenRefRequestsLF			= LumenRef::IsEnabled(Views[0]);
+		bLumenRefRequestsLF			= LumenRef::IsEnabled(ViewFamily);
 
 		bLightFunctionAtlasEnabled = bLightFunctionAtlasEnabled && 
 			(bVolumetricFogRequestsLF || 

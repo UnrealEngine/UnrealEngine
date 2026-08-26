@@ -157,7 +157,7 @@ FDirectionalLightData GetDirectionalLightData()
 	Result.DirectionalLightDiffuseScale				= ForwardLightStruct.DirectionalLightDiffuseScale;
 	Result.LightFunctionAtlasLightIndex				= ForwardLightStruct.DirectionalLightLightFunctionAtlasLightIndex;
 	Result.bAffectsTranslucentLighting				= ForwardLightStruct.DirectionalLightAffectsTranslucentLighting;
-	Result.bHandledByMegaLights                     = ForwardLightStruct.DirectionalLightHandledByMegaLights;
+	Result.bStochasticLighting                      = ForwardLightStruct.DirectionalLightStochasticLighting;
 	return Result;
 }
 

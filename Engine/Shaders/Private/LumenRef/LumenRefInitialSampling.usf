@@ -3,7 +3,6 @@
 #include "/Engine/Shared/RayTracingTypes.h"
 #include "../Common.ush"
 #include "LumenRef.ush"
-#include "../BlueNoise.ush"
 #include "../IntersectionUtils.ush"
 #include "../SceneTextureParameters.ush"
 #include "../RayTracing/RayTracingCommon.ush"
@@ -44,8 +43,6 @@ RWTexture2D<uint> RWPathWorldCacheEntryIndex;
 
 uint LumenRefFrameIndex;
 uint LumenRefMaxBounces;
-uint LumenRefDirectLighting;
-uint LumenRefIndirectLighting;
 uint LumenRefScreenTraces;
 int DebugMode;
 
@@ -109,21 +106,6 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 			PathState.GBufferData = Material.GBufferData;
 			PathState.PathRoughness = Material.GBufferData.Roughness;
 
-/*
-			if (LumenRefDirectLighting != 0)
-			{
-				PathRadiance += SampleDirectLighting(
-					TLAS,
-					FarFieldTLAS,
-					/ *bGBufferRay* / true,
-					PathState.ViewDirection,
-					TranslatedWorldPosition,
-					Material.GBufferData.WorldNormal,
-					Material.GBufferData,
-					RandSequence);
-			}
-*/
-
 			// #LUMEN_REF_TODO: Luminance(PathThroughput) > 0.01 also end with a world cache lookup?
 			uint BounceIndex = 0;
 			while (BounceIndex < LumenRefMaxBounces && Luminance(PathThroughput) > 0.01)
@@ -173,7 +155,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 					bRayHit = bHit && !bUncertain;
 
 					#if DEBUG_MODE
-					if (DebugContext.bIsActive && DebugMode == DEBUG_MODE_OPAQUE)
+					if (DebugContext.bIsActive && DebugMode == DEBUG_MODE_INDIRECT_LIGHTING_OPAQUE)
 					{
 						float4 RayColor = float4(1, 0.5, 0.5, 1);
 						float3 RayEnd = Ray.Origin + Ray.Direction * ScreenRayT;
@@ -288,7 +270,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 				#if DEBUG_MODE
 				if (DebugContext.bIsActive)
 				{
-					if (DebugMode == DEBUG_MODE_OPAQUE)
+					if (DebugMode == DEBUG_MODE_INDIRECT_LIGHTING_OPAQUE)
 					{
 						float3 RayStart = Ray.Origin + Ray.Direction * Ray.TMin;
 						float3 RayEnd = Ray.Origin + Ray.Direction * RayHitT;

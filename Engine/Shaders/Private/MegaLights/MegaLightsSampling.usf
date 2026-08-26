@@ -443,7 +443,7 @@ void GenerateLightSamplesCS(
 				}
 
 				// sample directional lights
-				for (uint Index = ForwardLightStruct.DirectionalMegaLightsSupportedStartIndex; Index < ForwardLightStruct.NumDirectionalLights; ++Index)
+				for (uint Index = ForwardLightStruct.DirectionalStochasticLightingSupportedStartIndex; Index < ForwardLightStruct.NumDirectionalLights; ++Index)
 				{
 					SampleDirectionalLight(Index, ScreenCoord, TranslatedWorldPosition, Material, VisibleLightHash, bHasValidHistory, LightSampler, DebugContext);
 				}

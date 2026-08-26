@@ -8,6 +8,7 @@
 #include "VolumetricFogShared.h"
 #include "Shadows/ShadowSceneRenderer.h"
 #include "HairStrands/HairStrandsData.h"
+#include "LumenRef/LumenRef.h"
 #include "StochasticLighting/StochasticLighting.h"
 #include "Froxel/FroxelGridUtils.h"
 #include "FirstPersonSceneExtension.h"
@@ -546,7 +547,7 @@ namespace MegaLights
 
 	bool IsEnabled(const FSceneViewFamily& ViewFamily)
 	{
-		return IsRequested(ViewFamily) && HasRequiredTracingData(ViewFamily);
+		return IsRequested(ViewFamily) && HasRequiredTracingData(ViewFamily) && !LumenRef::IsEnabledForDirectLighting(ViewFamily);
 	}
 
 	bool IsEnabledInProject(EShaderPlatform ShaderPlatform)
@@ -643,7 +644,7 @@ namespace MegaLights
 		return CVarMegaLightLightingChannels.GetValueOnRenderThread() != 0;
 	}
 
-	EMegaLightsMode GetMegaLightsMode(const FSceneViewFamily& ViewFamily, uint8 LightType, bool bLightAllowsMegaLights, TEnumAsByte<EMegaLightsShadowMethod::Type> ShadowMethod)
+	EStochasticLightingMode GetStochasticLightingMode(const FSceneViewFamily& ViewFamily, uint8 LightType, bool bLightAllowsMegaLights, TEnumAsByte<EMegaLightsShadowMethod::Type> ShadowMethod)
 	{
 		if ((LightType != LightType_Directional || CVarMegaLightsDirectionalLights.GetValueOnRenderThread())
 			&& IsEnabled(ViewFamily) 
@@ -666,16 +667,16 @@ namespace MegaLights
 
 			if (bUseVSM)
 			{
-				return EMegaLightsMode::EnabledVSM;
+				return EStochasticLightingMode::EnabledVSM;
 			}
 			// Just check first view, assuming the ray tracing flag is the same for all views.  See comment in the ShouldRenderRayTracingEffect function that accepts a ViewFamily.
 			else if (ViewFamily.Views[0]->IsRayTracingAllowedForView())
 			{
-				return EMegaLightsMode::EnabledRT;
+				return EStochasticLightingMode::EnabledRT;
 			}
 		}
 
-		return EMegaLightsMode::Disabled;
+		return EStochasticLightingMode::Disabled;
 	}
 
 	bool ShouldCompileShadersForReferenceMode(EShaderPlatform InPlatform, bool bHasEditorOnlyData)
@@ -1696,7 +1697,7 @@ void FMegaLightsViewContext::SetupStageOne(
 		if (View.ForwardLightingResources.SelectedForwardDirectionalLightProxy
 			&& View.ForwardLightingResources.SelectedForwardDirectionalLightIndex >= 0
 			&& View.ForwardLightingResources.ForwardLightUniformParameters
-			&& View.ForwardLightingResources.ForwardLightUniformParameters->DirectionalLightHandledByMegaLights != 0)
+			&& View.ForwardLightingResources.ForwardLightUniformParameters->DirectionalLightStochasticLighting != 0)
 		{
 			const FLightSceneInfo* LightSceneInfo = View.ForwardLightingResources.SelectedForwardDirectionalLightProxy->GetLightSceneInfo();
 			MegaLightsParameters.bCloudShadowEnabled = SetupLightCloudTransmittanceParameters(GraphBuilder, Scene, View, LightSceneInfo, MegaLightsParameters.CloudShadow);

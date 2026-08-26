@@ -17,8 +17,8 @@ namespace LumenRefVisualize
 
 namespace LumenRef
 {
-	bool ShouldAddVisualizePass(const FViewInfo& View);
-	bool ShouldAddVisualizePostProcessingPass(const FViewInfo& View, int32 ViewIndex, const TSharedPtr<FLumenRefFrameTemporaries>& FrameTemporaries);
+	bool ShouldAddVisualizePass(const FSceneViewFamily& ViewFamily);
+	bool ShouldAddVisualizePostProcessingPass(const FViewInfo& View, int32 ViewIndex, const TSharedPtr<FLumenRefFrameTemporaries>& FrameTemporaries, bool bOverview);
 
 	FScreenPassTexture AddVisualizePass(
 		FRDGBuilder& GraphBuilder,

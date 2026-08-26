@@ -87,9 +87,9 @@ static TAutoConsoleVariable<int32> CVarLumenRefWorldCacheMaxEntries(
 
 namespace LumenRefWorldCache
 {
-	bool IsEnabled(const FViewInfo& View)
+	bool IsEnabled(const FSceneViewFamily& ViewFamily)
 	{
-		return LumenRef::IsEnabledForIndirectLighting(View) && CVarLumenRefWorldCache.GetValueOnRenderThread();
+		return LumenRef::IsEnabledForIndirectLighting(ViewFamily) && CVarLumenRefWorldCache.GetValueOnRenderThread();
 	}
 
 	bool IsFrozen()
@@ -213,7 +213,7 @@ class FLumenRefWorldCacheLighting : public FLumenHardwareRayTracingShaderBase
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironment(Parameters, ShaderDispatchType, Lumen::ESurfaceCacheSampling::AlwaysResidentPagesWithoutFeedback, OutEnvironment);
-		LumenRef::ModifyCompilationEnvironment(OutEnvironment);
+		LumenRef::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
@@ -281,7 +281,7 @@ class FLumenRefWorldCacheSampleMaterial : public FLumenHardwareRayTracingShaderB
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironment(Parameters, ShaderDispatchType, Lumen::ESurfaceCacheSampling::AlwaysResidentPagesWithoutFeedback, OutEnvironment);
-		LumenRef::ModifyCompilationEnvironment(OutEnvironment);
+		LumenRef::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
@@ -334,7 +334,7 @@ class FLumenRefWorldCacheVisualize : public FLumenHardwareRayTracingShaderBase
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType, FShaderCompilerEnvironment& OutEnvironment)
 	{
 		FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironment(Parameters, ShaderDispatchType, Lumen::ESurfaceCacheSampling::AlwaysResidentPagesWithoutFeedback, OutEnvironment);
-		LumenRef::ModifyCompilationEnvironment(OutEnvironment);
+		LumenRef::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 
 		// Enable ShaderPrint for debug drawing
 		OutEnvironment.SetDefine(TEXT("DEBUG_MODE"), 1);
@@ -352,7 +352,7 @@ IMPLEMENT_GLOBAL_SHADER(FLumenRefWorldCacheVisualizeRGS, "/Engine/Private/LumenR
 
 void LumenRefWorldCache::PrepareHardwareRayTracing(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	if (LumenRefWorldCache::IsEnabled(View))
+	if (LumenRefWorldCache::IsEnabled(*View.Family))
 	{
 		FLumenRefWorldCacheSampleMaterialRGS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FLumenRefWorldCacheSampleMaterialRGS::FDebugMode>(LumenRef::IsDebugEnabled());
@@ -366,7 +366,7 @@ void LumenRefWorldCache::PrepareHardwareRayTracing(const FViewInfo& View, TArray
 
 void LumenRefWorldCache::PrepareHardwareRayTracingLumenMaterial(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	if (LumenRefWorldCache::IsEnabled(View))
+	if (LumenRefWorldCache::IsEnabled(*View.Family))
 	{
 		{
 			FLumenRefWorldCacheLightingRGS::FPermutationDomain PermutationVector;
@@ -409,7 +409,7 @@ void LumenRefWorldCache::InitFrameTemporaries(
 	FRDGBufferRef WorldCacheLighting = nullptr;
 	FRDGBufferRef WorldCacheDebugData = nullptr;
 
-	if (LumenRefWorldCache::IsEnabled(View))
+	if (LumenRefWorldCache::IsEnabled(*View.Family))
 	{
 		MaxCacheEntries = FMath::Clamp(CVarLumenRefWorldCacheMaxEntries.GetValueOnRenderThread(), 1, 256 * 1024) * 1024;
 
@@ -557,7 +557,7 @@ void LumenRefWorldCache::Update(
 	FLumenRefViewContext& ViewContext,
 	ERDGPassFlags ComputePassFlags)
 {
-	if (!LumenRefWorldCache::IsEnabled(View))
+	if (!LumenRefWorldCache::IsEnabled(*View.Family))
 	{
 		return;
 	}
