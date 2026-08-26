@@ -796,6 +796,18 @@ void FEaseCurveTool::BindCommands()
 		, FCanExecuteAction()
 		, FIsActionChecked::CreateSP(this, &FEaseCurveTool::IsToolOperation, EEaseCurveToolOperation::In));
 
+	CommandList->MapAction(EaseCurveToolCommands.QuickEase
+		, FExecuteAction::CreateSP(this, &FEaseCurveTool::ApplyQuickEaseToSequencerKeySelections, EEaseCurveToolOperation::InOut)
+		, FCanExecuteAction::CreateSP(this, &FEaseCurveTool::CanApplyQuickEaseToSequencerKeySelections));
+
+	CommandList->MapAction(EaseCurveToolCommands.QuickEaseIn
+		, FExecuteAction::CreateSP(this, &FEaseCurveTool::ApplyQuickEaseToSequencerKeySelections, EEaseCurveToolOperation::In)
+		, FCanExecuteAction::CreateSP(this, &FEaseCurveTool::CanApplyQuickEaseToSequencerKeySelections));
+
+	CommandList->MapAction(EaseCurveToolCommands.QuickEaseOut
+		, FExecuteAction::CreateSP(this, &FEaseCurveTool::ApplyQuickEaseToSequencerKeySelections, EEaseCurveToolOperation::Out)
+		, FCanExecuteAction::CreateSP(this, &FEaseCurveTool::CanApplyQuickEaseToSequencerKeySelections));
+
 	CommandList->MapAction(EaseCurveToolCommands.ResetTangents
 		, FExecuteAction::CreateSP(this, &FEaseCurveTool::ResetEaseCurveTangents, EEaseCurveToolOperation::InOut));
 

@@ -136,7 +136,6 @@ TSharedRef<SWidget> FEaseCurveToolContextMenu::GenerateWidget()
 		Section.AddSeparator(NAME_None);
 
 		Section.AddMenuEntry(EaseCurveToolCommands.CopyTangents);
-
 		Section.AddMenuEntry(EaseCurveToolCommands.PasteTangents);
 
 		Section.AddSeparator(NAME_None);
@@ -184,35 +183,32 @@ TSharedRef<SWidget> FEaseCurveToolContextMenu::GenerateWidget()
 
 		/** @TODO: Only show these in single edit mode(?)
 		Section.AddMenuEntry(EaseCurveToolCommands.SetKeyInterpConstant);
-
 		Section.AddMenuEntry(EaseCurveToolCommands.SetKeyInterpLinear);
-
 		Section.AddMenuEntry(EaseCurveToolCommands.SetKeyInterpCubicAuto);
-
 		Section.AddMenuEntry(EaseCurveToolCommands.SetKeyInterpCubicSmartAuto);
-
 		Section.AddMenuEntry(EaseCurveToolCommands.SetKeyInterpCubicUser);
-
 		Section.AddMenuEntry(EaseCurveToolCommands.SetKeyInterpCubicBreak);
 
 		Section.AddSeparator(NAME_None);*/
 
+		Section.AddMenuEntry(EaseCurveToolCommands.SetOperationToEaseInOut);
+		Section.AddMenuEntry(EaseCurveToolCommands.SetOperationToEaseIn);
 		Section.AddMenuEntry(EaseCurveToolCommands.SetOperationToEaseOut);
 
-		Section.AddMenuEntry(EaseCurveToolCommands.SetOperationToEaseInOut);
+		Section.AddSeparator(NAME_None);
 
-		Section.AddMenuEntry(EaseCurveToolCommands.SetOperationToEaseIn);
+		Section.AddMenuEntry(EaseCurveToolCommands.QuickEase);
+		Section.AddMenuEntry(EaseCurveToolCommands.QuickEaseIn);
+		Section.AddMenuEntry(EaseCurveToolCommands.QuickEaseOut);
 
 		Section.AddSeparator(NAME_None);
 
 		Section.AddMenuEntry(EaseCurveToolCommands.ToggleGridSnap);
-
 		Section.AddMenuEntry(EaseCurveToolCommands.ZoomToFit);
 
 		Section.AddSeparator(NAME_None);
 
 		Section.AddMenuEntry(EaseCurveToolCommands.Refresh);
-
 		Section.AddMenuEntry(EaseCurveToolCommands.Apply);
 	}
 
