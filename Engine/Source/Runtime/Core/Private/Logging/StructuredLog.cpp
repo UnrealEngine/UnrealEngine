@@ -1811,6 +1811,14 @@ namespace UE
 
 void DispatchDynamicLogRecord(const FLogRecord& Record)
 {
+	const FLogCategoryBase* Category = Record.GetCategory();
+
+	if (const ELogVerbosity::Type Verbosity = ELogVerbosity::Type(Record.GetVerbosity() & ELogVerbosity::VerbosityMask);
+		Verbosity != ELogVerbosity::Fatal && Category && Category->IsSuppressed(Verbosity))
+	{
+		return;
+	}
+
 	Logging::Private::DispatchLogRecord(Record);
 }
 
