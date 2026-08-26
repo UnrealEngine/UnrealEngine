@@ -610,20 +610,30 @@ namespace UE::Tasks
 				// `AddSubsequent` provides required sync
 				checkf(PrevNumLocks + 1 < ExecutionFlag, TEXT("Max number of task prerequisites reached: %d"), ExecutionFlag);
 
+			#if UE_TASK_TIMING_ENABLE
+				//
+				// Always keep the prerequisite when the task timing system is enabled.
+				// 
+				// Task timing nodes are not final until a given task has finished executing. Even if we failed the call to AddSubsequent
+				// below (meaning the prerequisite is already complete), we haven't yet launched this task, so this->TimingNode is null,
+				// and there is nothing to add this prerequisite to.
+				//
+				Prerequisite.AddRef(); // keep it alive until this task's execution
+				Prerequisites.Push(&Prerequisite); // release memory order
+			#endif
+
 				if (!Prerequisite.AddSubsequent(*this)) // linearisation point, acq_rel semantic
 				{
-				#if UE_TASK_TIMING_ENABLE
-					// The prerequisite has already completed. Its timing node is final now, so gather it immediately.
-					Timing_AddPrerequisite(Prerequisite);
-				#endif
-
 					// failed to add the prerequisite (too late), correct the number
 					NumLocks.fetch_sub(1, std::memory_order_relaxed); // relaxed because the previous `AddSubsequent` call provides required sync
 					return false;
 				}
 
+			#if UE_TASK_TIMING_ENABLE == 0
 				Prerequisite.AddRef(); // keep it alive until this task's execution
 				Prerequisites.Push(&Prerequisite); // release memory order
+			#endif
+
 				return true;
 			}
 
@@ -698,6 +708,29 @@ protected:
 						continue;
 					}
 
+				#if UE_TASK_TIMING_ENABLE
+					if (!Prerequisite->AddSubsequent(*this)) // acq_rel memory order
+					{
+						++NumCompletedPrerequisites;
+					}
+
+					//
+					// Always keep the prerequisite when the task timing system is enabled.
+					// 
+					// Task timing nodes are not final until a given task has finished executing. Even if we failed the call to AddSubsequent
+					// below (meaning the prerequisite is already complete), we haven't yet launched this task, so this->TimingNode is null,
+					// and there is nothing to add this prerequisite to.
+					//
+					Prerequisite->AddRef(); // keep it alive until this task's execution
+					if (bLockPrerequisite)
+					{
+						Prerequisites.Lock();
+						bLockPrerequisite = false; // don't lock again
+						bUnlockPrerequisites = true;
+					}
+
+					Prerequisites.PushNoLock(Prerequisite); // relaxed memory order
+				#else
 					if (Prerequisite->AddSubsequent(*this)) // acq_rel memory order
 					{
 						Prerequisite->AddRef(); // keep it alive until this task's execution
@@ -712,13 +745,9 @@ protected:
 					}
 					else
 					{
-					#if UE_TASK_TIMING_ENABLE
-						// The prerequisite has already completed. Its timing node is final now, so gather it immediately.
-						Timing_AddPrerequisite(*Prerequisite);
-					#endif
-
 						++NumCompletedPrerequisites;
 					}
+				#endif
 				}
 
 				// This check is here to avoid the data dependency on PrevNumLocks.
@@ -922,14 +951,6 @@ public:
 			#endif
 
 				Timing::EndTask(TimingNode);
-			}
-
-			void Timing_AddPrerequisite(FTaskBase& Prerequisite)
-			{
-				if (TimingNode && Prerequisite.TimingNode)
-				{
-					TimingNode->AddPrerequisite(Prerequisite.TimingNode, Timing::EPrereqFlags::None);
-				}
 			}
 		#endif
 
@@ -1162,7 +1183,10 @@ public:
 					TASKGRAPH_VERBOSE_EVENT_SCOPE(FTaskBase::ReleasePrerequisite);
 
 				#if UE_TASK_TIMING_ENABLE
-					Timing_AddPrerequisite(*Prerequisite);
+					if (TimingNode && Prerequisite->TimingNode)
+					{
+						TimingNode->AddPrerequisite(Prerequisite->TimingNode, Timing::EPrereqFlags::None);
+					}
 				#endif
 
 					Prerequisite->Release();
