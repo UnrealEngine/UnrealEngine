@@ -458,6 +458,9 @@ void URigHierarchy::Load(FArchive& Ar)
 	}
 
 	// If a controller is found where the outer is this hierarchy, make sure it is configured correctly
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (!Ar.IsMigratingRemoteObjects())
+#endif
 	{
 		TArray<UObject*> ChildObjects;
 		GetObjectsWithOuter(this, ChildObjects, EGetObjectsFlags::None);
