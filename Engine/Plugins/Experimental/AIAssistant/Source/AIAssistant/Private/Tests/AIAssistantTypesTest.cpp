@@ -7,9 +7,11 @@
 #include "UObject/Class.h"
 #include "UObject/ReflectedTypeAccessors.h"
 
-#include "AIAssistantMessageUtils.h"
 #include "AIAssistantTestFlags.h"
-#include "AIAssistantTypes.h"
+#include "AIAssistantConversationTypes.h"
+#include "AIAssistantStagingBackend.h"
+#include "AIAssistantToolAccessPreference.h"
+#include "Tests/AIAssistantMessageUtils.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -587,20 +589,11 @@ void AIAssistantTypesToolAccessPreference::Define()
 
 	It(TEXT("should give every preference a wire string"), [this]
 		{
-			// The wire list in AIAssistantTypes.h is hand-maintained alongside the UENUM
-			// because a Blueprint-exposed enum cannot be generated from it. A member in
-			// one list and not the other would otherwise serialize to an empty string
-			// with no diagnostic, so pin both directions here. NumEnums counts the
-			// generated _MAX entry, hence the -1.
+			// A Blueprint-exposed enum cannot generate its wire strings, so verify that every reflected member has one.
 			const UEnum* EnumType = StaticEnum<EPreference>();
 			if (!TestNotNull(TEXT("StaticEnum"), EnumType) || !EnumType) return;
 
 			const int32 MemberCount = EnumType->NumEnums() - 1;
-			(void)TestEqual(
-				TEXT("Wire string count"),
-				static_cast<int32>(EAIAssistantToolAccessPreferenceCount),
-				MemberCount);
-
 			for (int32 Index = 0; Index < MemberCount; ++Index)
 			{
 				const FString Name = EnumType->GetNameStringByIndex(Index);

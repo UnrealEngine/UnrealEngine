@@ -113,9 +113,9 @@ void AIAssistantCurrentConfig::Define()
 					FEditorIniFile EditorIniFile(true);
 					EditorIniFile.With(
 						*this,
-						[this](const FString& EditorIniFilename) -> void {
+						[this](const FString& ConfigIniFilename) -> void {
 							FCurrentConfig::FConstructorArgs ConstructorArgs;
-							ConstructorArgs.EditorIniFilename = EditorIniFilename;
+							ConstructorArgs.ConfigIniFilename = ConfigIniFilename;
 							FCurrentConfig CurrentConfig(ConstructorArgs);
 							(void)TestTrue(
 								TEXT("Assistant is enabled"), CurrentConfig.IsEnabled());
@@ -127,9 +127,9 @@ void AIAssistantCurrentConfig::Define()
 					FEditorIniFile EditorIniFile(false);
 					EditorIniFile.With(
 						*this,
-						[this](const FString& EditorIniFilename) -> void {
+						[this](const FString& ConfigIniFilename) -> void {
 							FCurrentConfig::FConstructorArgs ConstructorArgs;
-							ConstructorArgs.EditorIniFilename = EditorIniFilename;
+							ConstructorArgs.ConfigIniFilename = ConfigIniFilename;
 							FCurrentConfig CurrentConfig(ConstructorArgs);
 							(void)TestFalse(
 								TEXT("Assistant is disable"), CurrentConfig.IsEnabled());

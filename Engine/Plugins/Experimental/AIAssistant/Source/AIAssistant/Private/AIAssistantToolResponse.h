@@ -2,18 +2,10 @@
 
 #pragma once
 
-#include "Containers/UnrealString.h"
-#include "Templates/ValueOrError.h"
-
-#include "AIAssistantWebApi.h"
+#include "AIAssistantMessages.h"
 
 namespace UE::AIAssistant
 {
-	// Create a tool response message content.
-	FAddMessageToConversationOptions CreateToolResponseMessage(
-		const FString& ToolName, const FString& ToolCallId,
-		const TValueOrError<FString, FString>& ToolResult);
-
 	/**
 	 * Answer a still-running tool call so the agent continues.
 	 *

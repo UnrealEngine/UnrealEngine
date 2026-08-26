@@ -2,6 +2,9 @@
 
 #include "AIAssistantWebApi.h"
 
+#include "AIAssistantEnum.h"
+#include "AIAssistantJsonVariantSerializer.h"
+
 #include "Async/Future.h"
 #include "Containers/UnrealString.h"
 #include "Misc/AssertionMacros.h"
@@ -14,6 +17,41 @@
 
 namespace UE::AIAssistant
 {
+	namespace
+	{
+		// String result returned by web callbacks.
+		struct FWebApiStringResult : public FJsonSerializable
+		{
+			FString Value;
+
+			operator const FString&() const { return Value; }
+
+			BEGIN_JSON_SERIALIZER
+				JSON_SERIALIZE("value", Value);
+			END_JSON_SERIALIZER
+		};
+	}
+
+	void FMessageContent::Serialize(FJsonSerializerBase& Serializer, bool bFlatObject)
+	{
+		if (!bFlatObject)
+		{
+			Serializer.StartObject();
+		}
+		UE_JSON_SERIALIZE_ENUM_VARIANT_BEGIN("contentType", ContentType, "content", Content);
+			UE_JSON_SERIALIZE_ENUM_VARIANT(EMessageContentType::Unknown, FUnknownMessageContent);
+			UE_JSON_SERIALIZE_ENUM_VARIANT(EMessageContentType::Text, FTextMessageContent);
+			UE_JSON_SERIALIZE_ENUM_VARIANT(EMessageContentType::ToolCall, FToolCallContent);
+			UE_JSON_SERIALIZE_ENUM_VARIANT(EMessageContentType::ToolResponse, FToolResponseContent);
+			UE_JSON_SERIALIZE_ENUM_VARIANT(EMessageContentType::Image, FImageMessageContent);
+		UE_JSON_SERIALIZE_ENUM_VARIANT_END();
+		JSON_SERIALIZE_WITHDEFAULT("visibleToUser", bVisibleToUser, true);
+		if (!bFlatObject)
+		{
+			Serializer.EndObject();
+		}
+	}
+
 	UE_ENUM_METADATA_DEFINE(EMessageRole, UE_AI_ASSISTANT_MESSAGE_ROLE_ENUM);
 	UE_ENUM_METADATA_DEFINE(EMessageContentType, UE_AI_ASSISTANT_MESSAGE_CONTENT_TYPE_ENUM);
 	UE_ENUM_METADATA_DEFINE(EPendingFileStatus, UE_AI_ASSISTANT_PENDING_FILE_STATUS_ENUM);
@@ -112,6 +150,13 @@ try {
 			*WebApiObjectName, TEXT("createConversation"), Options);
 	}
 
+	TFuture<TValueOrError<void, FString>> FWebApi::SelectConversation(
+		const FConversationId& ConversationId)
+	{
+		return ExecutionFunctionParseJson<void>(
+			*WebApiObjectName, TEXT("selectConversation"), ConversationId);
+	}
+
 	TFuture<TValueOrError<FConversation, FString>> FWebApi::GetConversation(
 		const TOptional<FConversationId>& ConversationId)
 	{
@@ -140,12 +185,14 @@ try {
 			*WebApiObjectName, TEXT("setAgentEnvironment"), AgentEnvironmentId);
 	}
 
+#if WITH_DEV_AUTOMATION_TESTS
 	void FWebApi::BypassSignInRequirement(bool bBypass)
 	{
 		(void)ExecuteFunction(
 			*WebApiObjectName, TEXT("bypassSignInRequirement"),
 			bBypass ? TEXT("true") : TEXT("false"));
 	}
+#endif
 
 	void FWebApi::UpdateGlobalLocale(const FString& LocaleString)
 	{

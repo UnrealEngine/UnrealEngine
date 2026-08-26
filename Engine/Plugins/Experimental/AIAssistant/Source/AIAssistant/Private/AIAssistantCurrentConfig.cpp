@@ -2,10 +2,10 @@
 
 #include "AIAssistantCurrentConfig.h"
 
+#include "AIAssistantConfig.h"
+
 #include "CoreGlobals.h"
 #include "Misc/ConfigCacheIni.h"
-
-#include "AIAssistantConfig.h"
 
 namespace UE::AIAssistant
 {
@@ -18,7 +18,7 @@ namespace UE::AIAssistant
 				OnPreExitDelegate.AddRaw(this, &FCurrentConfig::OnPreExitHandler)))
 	{
 		GConfig->GetBool(
-			TEXT("AIAssistant"), TEXT("bIsEnabled"), bIsEnabled, Args.EditorIniFilename);
+			TEXT("AIAssistant"), TEXT("bIsEnabled"), bIsEnabled, Args.ConfigIniFilename);
 	}
 
 	TSharedPtr<const FConfig> FCurrentConfig::Load()

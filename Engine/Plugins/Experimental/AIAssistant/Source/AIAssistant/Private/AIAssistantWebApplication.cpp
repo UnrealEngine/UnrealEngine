@@ -2,39 +2,51 @@
 
 #include "AIAssistantWebApplication.h"
 
-#include "AssetRegistry/AssetData.h"
-#include "AssetRegistry/IAssetRegistry.h"
 #include "Async/UniqueLock.h"
-#include "Editor.h"
-#include "EditorScriptingHelpers.h"
-#include "FileHelpers.h"
-#include "IContentBrowserSingleton.h"
+#include "Dom/JsonObject.h"
 #include "Internationalization/Culture.h"
 #include "Misc/EngineVersion.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
-#include "Types/SandboxedFileChangeInfo.h"
-#include "UObject/SoftObjectPath.h"
 
 #include "AIAssistantBackgroundableToolCall.h"
 #include "AIAssistantConfig.h"
 #include "AIAssistantConsole.h"
-#include "AIAssistantToolset.h"
+#include "AIAssistantAgentEnvironmentTypes.h"
+#include "AIAssistantConversationReadyExecutor.h"
+#include "AIAssistantLog.h"
+#include "AIAssistantWebApi.h"
+#include "AIAssistantWebJavaScriptDelegateBinder.h"
+#include "AIAssistantWebJavaScriptExecutor.h"
 #include "AIAssistantWebJavaScriptResultDelegate.h"
-#include "AIAssistantFileLockManager.h"
 #include "AIAssistantRunSequential.h"
-#include "AIAssistantAgentUndoStagingBackend.h"
-#include "AIAssistantSandboxManager.h"
-#include "AIAssistantSubsystem.h"
-#include "AIAssistantTextMessage.h"
+#include "AIAssistantMessages.h"
 #include "AIAssistantToolResponse.h"
-
-#include "ToolsetRegistry/SandboxLibrary.h"
-#include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 
 
 namespace UE::AIAssistant
 {
+	template<typename ValueType>
+	bool FWebApplication::HandleErrorResult(const FString& HandlerContext, const TValueOrError<ValueType, FString>& Result)
+	{
+		if (Result.HasError())
+		{
+			UE_LOGF(LogAIAssistant, Error, "JavaScript Execution Failed %ls: '%ls'", *HandlerContext, *Result.GetError());
+			ResetState(ELoadState::Error);
+			return true;
+		}
+		return false;
+	}
+
+	template<typename T>
+	void FWebApplication::WithWebApiOrFailPromise(const TSharedRef<TPromise<TValueOrError<T, FString>>>& Promise, TFunction<void(FWebApi&)>&& UsingWebApi)
+	{
+		if (!WithWebApi(MoveTemp(UsingWebApi)))
+		{
+			Promise->SetValue(MakeError(WebApplicationShutDownMessage));
+		}
+	}
+
 	const FString FWebApplication::WebApplicationShutDownMessage = TEXT("WebApplication Shut Down");
 	const FString FWebApplication::WebApplicationNotLoadedMessage =
 		TEXT("WebApplication is not loaded");
@@ -100,10 +112,23 @@ namespace UE::AIAssistant
 
 	}
 
+	FWebApplication::FWebApplication() :
+		FWebApplication([]() -> TSharedPtr<FWebApi> { return nullptr; })
+	{
+	}
+
 	FWebApplication::FWebApplication(
 		TFunction<TSharedPtr<FWebApi>()>&& WebApiFactory,
 		const FString& InDevOptionsRawJson) :
-		ConversationReadyExecutor(
+		FWebApplication(MoveTemp(WebApiFactory), InDevOptionsRawJson, FWebHostServices())
+	{
+	}
+
+	FWebApplication::FWebApplication(
+		TFunction<TSharedPtr<FWebApi>()>&& WebApiFactory,
+		const FString& InDevOptionsRawJson,
+		FWebHostServices InHostServices) :
+		ConversationReadyExecutor(MakeUnique<FConversationReadyExecutor>(
 			[this]() -> FExecuteWhenReady::EExecuteWhenReadyState
 			{
 				// Extend the conversation ready executor to query the current URL and block
@@ -113,12 +138,18 @@ namespace UE::AIAssistant
 					: IsLoaded()
 						? FExecuteWhenReady::EExecuteWhenReadyState::Execute
 						: FExecuteWhenReady::EExecuteWhenReadyState::Wait;
-			}),
+			})),
 		CreateWebApi(MoveTemp(WebApiFactory)),
 		DevOptionsRawJson(InDevOptionsRawJson),
 		ToolCallBlockingWindowSeconds(
-			ReadToolCallBlockingWindowSeconds(InDevOptionsRawJson))
+			ReadToolCallBlockingWindowSeconds(InDevOptionsRawJson)),
+		HostServices(MoveTemp(InHostServices))
 	{
+	}
+
+	TSharedPtr<FWebApplication> FWebApplication::Create(TFunction<TSharedPtr<FWebApi>()>&& WebApiFactory, const FString& DevOptionsRawJson, FWebHostServices HostServices)
+	{
+		return MakeShareable(new FWebApplication(MoveTemp(WebApiFactory), DevOptionsRawJson, MoveTemp(HostServices)));
 	}
 
 	FWebApplication::~FWebApplication()
@@ -151,7 +182,7 @@ namespace UE::AIAssistant
 			[this, &Options, &Promise](FWebApi& WebApi) -> void
 			{
 				UE_LOGF(LogAIAssistant, Display, "Create conversation...");
-				if (ConversationReadyExecutor.SetCreatingConversation(true))
+				if (ConversationReadyExecutor->SetCreatingConversation(true))
 				{
 					// Another creation is already in flight; skip the JS call.
 					Promise->SetValue(MakeError(FString(TEXT(
@@ -169,7 +200,7 @@ namespace UE::AIAssistant
 							UE_LOGF(
 								LogAIAssistant, Display, "Create conversation %s",
 								Result.HasError() ? "failed" : "succeeded");
-							This->ConversationReadyExecutor.SetCreatingConversation(false);
+							This->ConversationReadyExecutor->SetCreatingConversation(false);
 							(void)This->HandleErrorResult(TEXT("CreateConversation"), Result);
 						}
 						if (Result.HasError())
@@ -188,6 +219,37 @@ namespace UE::AIAssistant
 			Promise->SetValue(MakeError(FString(WebApplicationNotLoadedMessage)));
 		}
 		return Future;
+	}
+
+	TFuture<TValueOrError<void, FString>> FWebApplication::SelectConversation(
+		const FConversationId& ConversationId)
+	{
+		auto Promise = MakeShared<TPromise<TValueOrError<void, FString>>>();
+		ConversationReadyExecutor->ExecuteWhenReady(
+			[WeakThis = SharedThis(this).ToWeakPtr(), ConversationId, Promise](EExecuteWhenReadyResult Result)
+			{
+				if (Result == EExecuteWhenReadyResult::Cancel)
+				{
+					Promise->SetValue(MakeError(WebApplicationShutDownMessage));
+					return;
+				}
+				TSharedPtr<FWebApplication> This = WeakThis.Pin();
+				if (!This.IsValid())
+				{
+					Promise->SetValue(MakeError(WebApplicationShutDownMessage));
+					return;
+				}
+				This->WithWebApiOrFailPromise<void>(Promise,
+					[ConversationId, Promise](FWebApi& WebApi)
+					{
+						WebApi.SelectConversation(ConversationId).Next(
+							[Promise](TValueOrError<void, FString> Result)
+							{
+								Promise->SetValue(MoveTemp(Result));
+							});
+					});
+			});
+		return Promise->GetFuture();
 	}
 
 	TFuture<TValueOrError<FConversation, FString>> FWebApplication::GetConversation(
@@ -216,7 +278,7 @@ namespace UE::AIAssistant
 	{
 		UE_LOGF(LogAIAssistant, Verbose, "Add message to conversation, waiting...");
 		auto Promise = MakeShared<TPromise<TValueOrError<FConversationId, FString>>>();
-		ConversationReadyExecutor.ExecuteWhenReady(
+		ConversationReadyExecutor->ExecuteWhenReady(
 			[WeakThis = SharedThis(this).ToWeakPtr(),
 			 Options = MoveTemp(Options),
 			 Promise](EExecuteWhenReadyResult Result) -> void
@@ -309,7 +371,7 @@ namespace UE::AIAssistant
 				// Configure the assistant and execute any pending operations.
 				This->OnCultureChanged();
 				This->TryUpdateAgentEnvironment(This->bRequestedAgentEnvironmentIsUefn);
-				This->ConversationReadyExecutor.UpdateExecuteWhenReady();
+				This->ConversationReadyExecutor->UpdateExecuteWhenReady();
 
 				This->RegisterForConversationUpdates();
 			});
@@ -345,10 +407,10 @@ namespace UE::AIAssistant
 		bool bUefnModeChanged =
 			!bAgentEnvironmentIsUefn.IsSet() ||
 			bAgentEnvironmentIsUefn.GetValue() != bRequestedAgentEnvironmentIsUefn;
-		if (!bForce && !bUefnModeChanged && ConversationReadyExecutor.IsAgentEnvironmentConfigured()) return;
+		if (!bForce && !bUefnModeChanged && ConversationReadyExecutor->IsAgentEnvironmentConfigured()) return;
 
 		// Block responses until the backend has the updated agent environment
-		ConversationReadyExecutor.NotifyAgentEnvironmentReconfiguring();
+		ConversationReadyExecutor->NotifyAgentEnvironmentReconfiguring();
 
 		const uint32 AgentUpdateGeneration = ++AgentEnvironmentUpdateGeneration;
 
@@ -384,7 +446,7 @@ namespace UE::AIAssistant
 								// notify agent configured when all in-flight updates are completed
 								if (AgentUpdateGeneration == This->AgentEnvironmentUpdateGeneration)
 								{
-									This->ConversationReadyExecutor.NotifyAgentEnvironmentConfigured();
+									This->ConversationReadyExecutor->NotifyAgentEnvironmentConfigured();
 									This->LoadState = ELoadState::Complete;
 								}
 							}))
@@ -395,17 +457,19 @@ namespace UE::AIAssistant
 			}))
 		{
 			// revert the executor block if the web api is not available
-			ConversationReadyExecutor.NotifyAgentEnvironmentConfigured();
+			ConversationReadyExecutor->NotifyAgentEnvironmentConfigured();
 		}
 	}
 
 	UE::ToolsetRegistry::FToolsetRegistry& FWebApplication::GetToolsetRegistry()
 	{
-		check(GEditor);
-		UToolsetRegistrySubsystem* ToolsetRegistrySubsystem =
-			GEditor->GetEditorSubsystem<UToolsetRegistrySubsystem>();
-		check(ToolsetRegistrySubsystem);
-		return ToolsetRegistrySubsystem->ToolsetRegistry;
+		if (HostServices.ToolsetRegistry.IsValid())
+		{
+			return *HostServices.ToolsetRegistry;
+		}
+		UE::ToolsetRegistry::FToolsetRegistry* ToolsetRegistry = UE::ToolsetRegistry::FToolsetRegistry::Get();
+		check(ToolsetRegistry);
+		return *ToolsetRegistry;
 	}
 
 	TFuture<TValueOrError<void, FString>> FWebApplication::OnConversationUpdate(
@@ -689,17 +753,9 @@ namespace UE::AIAssistant
 			}
 			else
 			{
-				// Saved first: the backend attributes what is on disk, not what is
-				// still dirty.
-				const bool bSaved = FEditorFileUtils::SaveDirtyPackages(
-					/*bPromptUserToSave=*/false,
-					/*bSaveMapPackages=*/true,
-					/*bSaveContentPackages=*/true);
-				if (!bSaved)
+				if (HostServices.PrepareSuccessfulToolCompletion)
 				{
-					UE_LOGF(LogAIAssistant, Warning,
-						"SaveDirtyPackages returned false before staging attribution; "
-						"some changes may not be attributed to this tool call");
+					HostServices.PrepareSuccessfulToolCompletion();
 				}
 				Scope->Complete();
 			}
@@ -748,34 +804,10 @@ namespace UE::AIAssistant
 
 	void FWebApplication::OnAssetOpen(const FString& AssetPath)
 	{
-		// Accepts the short package-path form agents commonly emit (/Game/Foo/Bar) as well as
-		// a full object path, and rejects roots the Content Browser can't show.
-		FString FailureReason;
-		const FString ObjectPath =
-			EditorScriptingHelpers::ConvertAnyPathToObjectPath(AssetPath, FailureReason);
-		if (ObjectPath.IsEmpty())
+		if (HostServices.RevealAsset)
 		{
-			UE_LOGF(LogAIAssistant, Warning, "Can't reveal asset: %ls", *FailureReason);
-			return;
+			HostServices.RevealAsset(AssetPath);
 		}
-
-		IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
-		if (!AssetRegistry)
-		{
-			UE_LOGF(
-				LogAIAssistant, Warning,
-				"Asset registry unavailable for path: %ls", *ObjectPath);
-			return;
-		}
-
-		const FAssetData Data = AssetRegistry->GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
-		if (!Data.IsValid())
-		{
-			UE_LOGF(LogAIAssistant, Warning, "Asset not found at path: %ls", *ObjectPath);
-			return;
-		}
-		// SyncBrowserToAssets works from FAssetData, so revealing does not load the asset.
-		IContentBrowserSingleton::Get().SyncBrowserToAssets({ Data });
 	}
 
 	void FWebApplication::OnStopGenerating(const FConversationId& ConversationId)
@@ -809,10 +841,10 @@ namespace UE::AIAssistant
 				OnCultureChanged.AddSP(SharedThis(this), &FWebApplication::OnCultureChanged));
 		}
 
-		// Subscribe to editor mode updates.
-		if (!UefnModeSubscription.IsSet())
+		// Subscribe to assistant profile updates.
+		if (!UefnModeSubscription)
 		{
-			UefnModeSubscription.Emplace(
+			UefnModeSubscription = MakeUnique<FUefnModeSubscription>(
 				[WeakThis = SharedThis(this).ToWeakPtr()](bool bIsUefnMode) -> void
 				{
 					auto This = WeakThis.Pin();
@@ -820,38 +852,10 @@ namespace UE::AIAssistant
 				});
 		}
 
-		// Create the staging backend selected by the dev options JSON. The backend's
-		// presence is the canonical check for whether staging is active. The sandbox
-		// backend is enabled via the EnableSandbox dev option; EnableAgentUndoQueue
-		// wraps whichever file-level backend was selected (or none) in the
-		// per-agent undo queue.
-		if (!StagingBackend.IsValid())
+		// Ask the host to create its staging backend from the dev options.
+		if (!StagingBackend.IsValid() && HostServices.CreateStagingBackend)
 		{
-			bool bEnableSandbox = false;
-			bool bEnableAgentUndoQueue = false;
-			TSharedPtr<FJsonObject> DevOptions;
-			const TSharedRef<TJsonReader<>> Reader =
-				TJsonReaderFactory<>::Create(DevOptionsRawJson);
-			if (FJsonSerializer::Deserialize(Reader, DevOptions) && DevOptions.IsValid())
-			{
-				DevOptions->TryGetBoolField(TEXT("EnableSandbox"), bEnableSandbox);
-				DevOptions->TryGetBoolField(
-					TEXT("EnableAgentUndoQueue"), bEnableAgentUndoQueue);
-			}
-
-			if (bEnableSandbox)
-			{
-				StagingBackend = MakeShared<FAgentSandboxManager>();
-			}
-			if (bEnableAgentUndoQueue)
-			{
-				// Default (CVar false) is the single global undo stack (native
-				// editor undo); the isolated per-agent stack is opt-in.
-				const EAgentUndoMode UndoMode = IsAgentUndoPerAgentStack()
-					? EAgentUndoMode::PerAgentStack
-					: EAgentUndoMode::GlobalStack;
-				StagingBackend = MakeShared<FAgentUndoStagingBackend>(StagingBackend, UndoMode);
-			}
+			StagingBackend = HostServices.CreateStagingBackend(DevOptionsRawJson);
 			// The outermost backend receives the update sink; wrappers rewire
 			// their inner backend's sink through their own merge.
 			if (StagingBackend)
@@ -890,8 +894,7 @@ namespace UE::AIAssistant
 
 	void FWebApplication::RegisterForConversationUpdates()
 	{
-		if (OnConversationUpdateHandle.IsSet() && OnPendingFileDecisionHandle.IsSet()
-			&& OnAssetOpenHandle.IsSet())
+		if (OnConversationUpdateHandle.IsSet() && OnPendingFileDecisionHandle.IsSet() && (!HostServices.RevealAsset || OnAssetOpenHandle.IsSet()))
 		{
 			return;
 		}
@@ -1000,30 +1003,22 @@ namespace UE::AIAssistant
 						});
 				}
 
-				if (!This->OnAssetOpenHandle.IsSet())
+				if (This->HostServices.RevealAsset && !This->OnAssetOpenHandle.IsSet())
 				{
 					WebApi.RegisterOnAssetOpen(
 						[WeakThis](FString AssetPath)
 						{
 							auto This = WeakThis.Pin();
 							if (!This) return;
-
 							This->OnAssetOpen(AssetPath);
-						}).Next([WeakThis](auto HandleOrError) {
+						}).Next([WeakThis](auto HandleOrError)
+						{
 							auto This = WeakThis.Pin();
 							if (!This) return;
-
-							// Degrade gracefully if the frontend predates this callback: a failed
-							// registration (e.g. the eda function is missing) leaves asset-open
-							// disabled but keeps the assistant usable, rather than being a fatal
-							// load error.
+							// A frontend without this callback must keep the assistant usable.
 							if (HandleOrError.HasError())
 							{
-								UE_LOGF(
-									LogAIAssistant, Warning,
-									"registerOnAssetOpen unavailable; opening assets from chat "
-									"links is disabled: %ls",
-									*HandleOrError.GetError());
+								UE_LOGF(LogAIAssistant, Warning, "registerOnAssetOpen unavailable; opening assets from chat links is disabled: %ls", *HandleOrError.GetError());
 								return;
 							}
 							This->OnAssetOpenHandle.Emplace(HandleOrError.GetValue());
@@ -1051,7 +1046,7 @@ namespace UE::AIAssistant
 	void FWebApplication::WithWebApiWhenConversationReady(
 		TFunction<void(FWebApi&)>&& UsingWebApi)
 	{
-		ConversationReadyExecutor.ExecuteWhenReady(
+		ConversationReadyExecutor->ExecuteWhenReady(
 			[WeakThis = SharedThis(this).ToWeakPtr(),
 			UsingWebApi = MoveTemp(UsingWebApi)](EExecuteWhenReadyResult Result) mutable -> void
 			{
@@ -1094,7 +1089,7 @@ namespace UE::AIAssistant
 		MaybeWebApi.Reset();
 		StagingBackend.Reset();
 		bAgentEnvironmentIsUefn.Reset();
-		ConversationReadyExecutor.Reset();
+		ConversationReadyExecutor->Reset();
 		bPageLoaded = false;
 		bApplicationAvailable = false;
 	}
@@ -1134,12 +1129,11 @@ namespace UE::AIAssistant
 		Descriptor.EnvironmentName = bUseUefnMode ? TEXT("UEFN") : TEXT("UE");
 		Descriptor.EnvironmentVersion = FEngineVersion::Current().ToString();
 		Descriptor.DevOptionsRawJson = DevOptionsRawJson.IsEmpty() ? TEXT("{}") : DevOptionsRawJson;
-		Descriptor.UserPreferences.ToolAccessMode =
-			GetDefault<UAIAssistantContextUser>()->DefaultToolAccessPreference;
+		Descriptor.UserPreferences.ToolAccessMode = HostServices.GetDefaultToolAccessPreference ? HostServices.GetDefaultToolAccessPreference() : EAIAssistantToolAccessPreference::None;
 		// Logged because without it, "a tool ran without asking" leaves nothing in the log
 		// to say what mode the assistant was handed to begin with.
 		UE_LOGF(
-			LogAIAssistant, Log, "Sending tool access mode from user settings: %ls",
+			LogAIAssistant, Log, "Sending tool access mode from host settings: %ls",
 			*LexToString(Descriptor.UserPreferences.ToolAccessMode));
 		auto& Schema = AgentEnvironment->Schema.Emplace();
 		Schema.ToolsetsRawJson = UE::ToolsetRegistry::ToJsonArrayString(
@@ -1147,23 +1141,11 @@ namespace UE::AIAssistant
 		return AgentEnvironment;
 	}
 
-	bool FWebApplication::DispatchAssetsDropped(TArrayView<const FAssetData> Assets)
+	bool FWebApplication::DispatchAssetsDropped(TArrayView<const FAssistantAssetRef> Assets)
 	{
 		FDragAndDropPayload Payload;
-		Payload.Assets.Reserve(Assets.Num());
-		for (const FAssetData& Data : Assets)
-		{
-			FAssistantAssetRef Ref;
-			Ref.Name = Data.AssetName.ToString();
-			Ref.Path = Data.GetSoftObjectPath().ToString();
-			Ref.AssetType = Data.AssetClassPath.GetAssetName().ToString();
-			Payload.Assets.Add(MoveTemp(Ref));
-		}
-		return WithWebApi(
-			[Payload = MoveTemp(Payload)](FWebApi& WebApi)
-			{
-				WebApi.ConsumeDragAndDropPayload(Payload);
-			});
+		Payload.Assets.Append(Assets);
+		return WithWebApi([Payload = MoveTemp(Payload)](FWebApi& WebApi) { WebApi.ConsumeDragAndDropPayload(Payload); });
 	}
 
 } // namespace UE::AIAssistant

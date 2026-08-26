@@ -9,12 +9,7 @@
 namespace UE::AIAssistant
 {
 	// UE vs. UEFN assistant mode.
-	extern const FString UefnModeConsoleVariableName;
-
-	// Whether agent tool-call edits use an isolated per-agent undo stack (true) or the
-	// editor's global undo stack (false, the default). Backs the
-	// ai.assistant.agent_undo.per_agent_undo_stack CVar; maps to EAgentUndoMode.
-	bool IsAgentUndoPerAgentStack();
+	AIASSISTANT_API extern const FString UefnModeConsoleVariableName;
 
 	// Receives notifications if the console variable that controls the assistant profile changes.
 	class FUefnModeSubscription
@@ -22,13 +17,13 @@ namespace UE::AIAssistant
 	public:
 		// The supplied function is called once on construction with the current mode and again if
 		// the mode changes.
-		FUefnModeSubscription(TFunction<void(bool)>&& OnUefnModeFunction);
+		AIASSISTANT_API FUefnModeSubscription(TFunction<void(bool)>&& OnUefnModeFunction);
 
 		// Prevent copy.
 		FUefnModeSubscription(const FUefnModeSubscription&) = delete;
 		FUefnModeSubscription& operator=(const FUefnModeSubscription&) = delete;
 
-		~FUefnModeSubscription();
+		AIASSISTANT_API ~FUefnModeSubscription();
 
 	private:
 		// Initializes subscription to console variable changes.

@@ -1,0 +1,33 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
+#include "Misc/Optional.h"
+#include "Templates/Function.h"
+#include "Templates/SharedPointer.h"
+
+#include "AIAssistantAssetTypes.h"
+#include "AIAssistantStagingBackend.h"
+#include "AIAssistantToolAccessPreference.h"
+
+class FDragDropEvent;
+
+namespace UE::ToolsetRegistry
+{
+	class FToolsetRegistry;
+}
+
+namespace UE::AIAssistant
+{
+	struct FWebHostServices
+	{
+		TFunction<EAIAssistantToolAccessPreference()> GetDefaultToolAccessPreference = []() { return EAIAssistantToolAccessPreference::None; };
+		TFunction<TSharedPtr<IAgentStagingBackend>(const FString&)> CreateStagingBackend;
+		TFunction<void()> PrepareSuccessfulToolCompletion;
+		TFunction<TOptional<TArray<FAssistantAssetRef>>(const FDragDropEvent&)> GetDroppedAssets;
+		TFunction<void(const FString&)> RevealAsset;
+		TSharedPtr<UE::ToolsetRegistry::FToolsetRegistry> ToolsetRegistry;
+	};
+}

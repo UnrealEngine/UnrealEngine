@@ -5,7 +5,7 @@
 	"FriendlyName": "AI Assistant",
 	"Description": "",
 	"Category": "Other",
-	"EditorOnly": true,
+	"EditorOnly": false,
 	"CreatedBy": "",
 	"CreatedByURL": "",
 	"DocsURL": "",
@@ -20,6 +20,11 @@
 	"Modules": [
 		{
 			"Name": "AIAssistant",
+			"Type": "EditorAndProgram",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "AIAssistantEditor",
 			"Type": "Editor",
 			"LoadingPhase": "Default",
 			"TargetAllowList": ["Editor"]
@@ -28,11 +33,13 @@
 	"Plugins": [
 		{
 			"Name": "PythonScriptPlugin",
-			"Enabled": true
+			"Enabled": true,
+			"TargetAllowList": ["Editor"]
 		},
 		{
 			"Name": "EditorScriptingUtilities",
-			"Enabled": true
+			"Enabled": true,
+			"TargetAllowList": ["Editor"]
 		},
 		{
 			"Name": "ToolsetRegistry",
@@ -40,7 +47,8 @@
 		},
 		{
 			"Name": "FileSandbox",
-			"Enabled": true
+			"Enabled": true,
+			"TargetAllowList": ["Editor"]
 		}
 	]
 }

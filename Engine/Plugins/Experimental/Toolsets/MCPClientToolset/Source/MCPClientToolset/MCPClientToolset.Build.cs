@@ -16,21 +16,16 @@ public class MCPClientToolset : ModuleRules
 			new string[]
 			{
 				"Core",
+				"HTTP",
+				"HTTPServer",
 				"ToolsetRegistry",
-				"ToolsetRegistryEditor",
 			});
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
 				"CoreUObject",
-				"DeveloperSettings",
-				"EditorSubsystem",
-				"Engine",
-				"HTTP",
-				"HTTPServer",
 				"Json",
-				"UnrealEd",
 			});
 	}
 }

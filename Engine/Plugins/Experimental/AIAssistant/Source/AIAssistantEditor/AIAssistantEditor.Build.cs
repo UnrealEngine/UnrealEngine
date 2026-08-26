@@ -1,0 +1,63 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using UnrealBuildTool;
+
+public class AIAssistantEditor : ModuleRules
+{
+	public AIAssistantEditor(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+		IWYUSupport = IWYUSupport.Full;
+		bUseUnity = true;
+
+		PublicDefinitions.Add("WITH_AIASSISTANT_EPIC_INTERNAL=1");
+
+		PublicDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"AIAssistant",
+				"Core",
+				"CoreUObject",
+				"ToolsetRegistry",
+			}
+		);
+
+		PrivateDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"ApplicationCore",
+				"AssetRegistry",
+				"BlueprintGraph",
+				"ContentBrowser",
+				"ContentBrowserData",
+				"DeveloperSettings",
+				"EditorFramework",
+				"EditorScriptingUtilities",
+				"EditorSubsystem",
+				"Engine",
+				"FileSandboxCore",
+				"GraphEditor",
+				"InputCore",
+				"Json",
+				"JsonUtilities",
+				"JsonUtilitiesEditor",
+				"Kismet",
+				"LevelEditor",
+				"MaterialEditor",
+				"Projects",
+				"PropertyEditor",
+				"PythonScriptPlugin",
+				"Slate",
+				"SlateCore",
+				"StatusBar",
+				"ToolMenus",
+				"ToolsetRegistryEditor",
+				"UMG",
+				"UMGEditor",
+				"UnrealEd",
+			}
+		);
+
+		PrivateIncludePathModuleNames.Add("MainFrame");
+	}
+}

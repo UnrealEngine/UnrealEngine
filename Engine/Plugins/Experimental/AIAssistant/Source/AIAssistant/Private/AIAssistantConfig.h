@@ -39,15 +39,15 @@ namespace UE::AIAssistant
 		// * Engine configuration directory: Engine/Config/
 		// * Engine directory: Engine/
 		// * Engine user directory (if installed): On Windows %LOCALAPPDATA%/UnrealEngine/Common/
-		static TArray<FString> GetDefaultSearchDirectories();
+		static AIASSISTANT_API TArray<FString> GetDefaultSearchDirectories();
 
 		// Search for the assistant configuration file in the specified set of directories.
-		static FString FindConfigFile(const TArray<FString>& SearchDirectories);
+		static AIASSISTANT_API FString FindConfigFile(const TArray<FString>& SearchDirectories);
 
 		// Attempt to the load the configuration from the specified filename. If the filename is empty
 		// return the default configuration. If configuration loading fails, an error is logged and the
 		// default configuration is returned.
-		static FConfig Load(const FString& Filename);
+		static AIASSISTANT_API FConfig Load(const FString& Filename);
 
 		// Load the configuration from a file by searching default search directories.
 		static FConfig Load()
@@ -56,13 +56,13 @@ namespace UE::AIAssistant
 		}
 
 		// Default initial URL when starting the assistant.
-		static const FString DefaultMainUrl;
+		static AIASSISTANT_API const FString DefaultMainUrl;
 
 		// Configuration filename (basename, not the full path).
-		static const FString DefaultFilename;
+		static AIASSISTANT_API const FString DefaultFilename;
 
 		// Default load time in seconds.
-		static const float DefaultLoadTimeoutInSeconds;
+		static AIASSISTANT_API const float DefaultLoadTimeoutInSeconds;
 	};
 
 }

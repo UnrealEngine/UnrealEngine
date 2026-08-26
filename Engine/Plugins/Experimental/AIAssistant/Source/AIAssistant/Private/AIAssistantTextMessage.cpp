@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AIAssistantTextMessage.h"
+#include "AIAssistantMessages.h"
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 
-#include "AIAssistantTypes.h"
+#include "AIAssistantConversationTypes.h"
 #include "AIAssistantWebApi.h"
 
 namespace UE::AIAssistant

@@ -6,7 +6,7 @@
 #include "Templates/SharedPointer.h"
 
 #include "AIAssistantMessageUtils.h"
-#include "AIAssistantToolResponse.h"
+#include "AIAssistantMessages.h"
 #include "AIAssistantWebApi.h"
 #include "AIAssistantWebApplication.h"
 #include "Tests/AIAssistantTestFlags.h"
@@ -20,7 +20,7 @@ using namespace UE::AIAssistant;
 class FToolCallProcessorSpyWebApplication : public FWebApplication
 {
 public:
-	using FWebApplication::FWebApplication;
+	FToolCallProcessorSpyWebApplication() : FWebApplication() {}
 	using FWebApplication::ProcessMessage;
 	using FWebApplication::OnStopGenerating;
 
@@ -53,8 +53,7 @@ public:
 
 static TSharedPtr<FToolCallProcessorSpyWebApplication> CreateSpy()
 {
-	auto Factory = []() -> TSharedPtr<FWebApi> { return nullptr; };
-	return MakeShared<FToolCallProcessorSpyWebApplication>(MoveTemp(Factory));
+	return MakeShared<FToolCallProcessorSpyWebApplication>();
 }
 
 static void EnqueueSuccess(TSharedPtr<FToolCallProcessorSpyWebApplication>& Spy)

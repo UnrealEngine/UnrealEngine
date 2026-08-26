@@ -35,7 +35,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
-#include "MCPClientToolset/Module.h"
+#include "MCPClientToolset/MCPClientToolsetLog.h"
 
 #include <atomic>
 

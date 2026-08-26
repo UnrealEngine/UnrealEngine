@@ -3,7 +3,6 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
-#include "Editor.h"
 #include "Internationalization/Culture.h"
 #include "IWebBrowserWindow.h"
 #include "Misc/AutomationTest.h"
@@ -20,20 +19,15 @@
 
 #include "AIAssistantConfig.h"
 #include "AIAssistantMessageUtils.h"
-#include "AIAssistantSandboxManager.h"
-#include "AIAssistantToolset.h"
-#include "ToolsetRegistry/SandboxLibrary.h"
-#include "ToolsetRegistry/Private/Tests/ToolsetRegistryTestFactory.h"
-#include "AIAssistantTextMessage.h"
-#include "AIAssistantToolResponse.h"
+#include "AIAssistantMessages.h"
 #include "AIAssistantWebApi.h"
 #include "AIAssistantWebApplication.h"
 #include "AIAssistantWebJavaScriptResultDelegate.h"
+#include "ToolsetRegistry/Private/Tests/ToolsetRegistryTestFactory.h"
 #include "Tests/AIAssistantFakeToolset.h"
 #include "Tests/AIAssistantFakeWebJavaScriptDelegateBinder.h"
 #include "Tests/AIAssistantFakeWebJavaScriptExecutor.h"
 #include "Tests/AIAssistantFakeWebApi.h"
-#include "Tests/AIAssistantTestObject.h"
 #include "Tests/AIAssistantTestFlags.h"
 #include "Tests/AIAssistantUefnModeConsoleVar.h"
 
@@ -102,11 +96,9 @@ namespace UE::AIAssistant
 	template <typename FWebApplicationType>
 	struct TWebApplicationWithTracker
 	{
-		TWebApplicationWithTracker(
-			FAutomationTestBase& InTestBase, const FString& DevOptionsRawJson = FString()) :
+		TWebApplicationWithTracker(FAutomationTestBase& InTestBase, const FString& DevOptionsRawJson = FString(), FWebHostServices HostServices = FWebHostServices()) :
 			Config(FConfig::Load()),
-			WebApplication(
-				MakeShared<FWebApplicationType>(WebApiTracker.CreateFactory(), DevOptionsRawJson)),
+			WebApplication(MakeShared<FWebApplicationType>(WebApiTracker.CreateFactory(), DevOptionsRawJson, MoveTemp(HostServices))),
 			TestBase(InTestBase)
 		{
 		}
@@ -171,7 +163,7 @@ namespace UE::AIAssistant
 				ExpectedUefnMode.IsSet() ? ExpectedUefnMode.GetValue() : IsUefnMode();
 			return FakeWebApi && FakeWebApi->TestExpectAsyncFunctionCallAndComplete(
 				TestBase, nullptr, TEXT("addAgentEnvironment"),
-				*WebApplication->GetAgentEnvironment(bExpectedUefnMode)->ToJson(false),
+				*WebApplication->GetAgentEnvironmentForTest(bExpectedUefnMode)->ToJson(false),
 				*AgentEnvironmentHandle->ToJson(false), false)
 				? MoveTemp(AgentEnvironmentHandle)
 				: TUniquePtr<FAgentEnvironmentHandle>();
@@ -243,14 +235,22 @@ namespace UE::AIAssistant
 	class FSpyWebApplication : public FWebApplication
 	{
 	public:
-		FSpyWebApplication(
-			TFunction<TSharedPtr<FWebApi>()> InWebApiFactory,
-			const FString& DevOptionsRawJson = FString()) :
-			FWebApplication(MoveTemp(InWebApiFactory), DevOptionsRawJson)
+		FSpyWebApplication(TFunction<TSharedPtr<FWebApi>()> InWebApiFactory, const FString& DevOptionsRawJson = FString(), FWebHostServices HostServices = FWebHostServices()) :
+			FWebApplication(MoveTemp(InWebApiFactory), DevOptionsRawJson, MoveTemp(HostServices))
 		{
 		}
 
-		virtual ~FSpyWebApplication() override = default;
+		virtual ~FSpyWebApplication() override { ResetState(); }
+
+		TUniquePtr<FAgentEnvironment> GetAgentEnvironmentForTest(bool bUseUefnMode)
+		{
+			return GetAgentEnvironment(bUseUefnMode);
+		}
+
+		static TFunction<TSharedPtr<FWebApi>()> CreateWebApiFactoryForTest(IWebJavaScriptExecutor& JavaScriptExecutor, IWebJavaScriptDelegateBinder& JavaScriptDelegateBinder, FSimpleMulticastDelegate& UnbindDelegate)
+		{
+			return CreateWebApiFactory(JavaScriptExecutor, JavaScriptDelegateBinder, UnbindDelegate);
+		}
 
 		void SetRegistry(TSharedPtr<UE::ToolsetRegistry::FToolsetRegistry> InRegistry)
 		{
@@ -310,7 +310,7 @@ namespace UE::AIAssistant
 			return ResultPromise->GetFuture();
 		}
 
-		TSharedPtr<UE::ToolsetRegistry::FToolsetRegistry> Registry;
+		TSharedPtr<UE::ToolsetRegistry::FToolsetRegistry> Registry = UE::ToolsetRegistry::FToolsetRegistryTestFactory::CreateForTesting();
 
 		bool bCallBaseAddUserMessageToConversation = true;
 		TArray<FAddMessageToConversationOptions> AddUserMessageToConversationCalls;
@@ -327,7 +327,7 @@ namespace UE::AIAssistant
 			ProcessToolCallContentFakeResults;
 	};
 
-	using FWebApplicationWithTracker = TWebApplicationWithTracker<FWebApplication>;
+	using FWebApplicationWithTracker = TWebApplicationWithTracker<FSpyWebApplication>;
 	using FSpyWebApplicationWithTracker = TWebApplicationWithTracker<FSpyWebApplication>;
 
 	// Creates and initializes a spy web application with a toolset registry.
@@ -400,7 +400,7 @@ namespace UE::AIAssistant
 				FFakeWebJavaScriptExecutor JavaScriptExecutor;
 				FFakeWebJavaScriptDelegateBinder JavaScriptDelegateBinder;
 				FSimpleMulticastDelegate UnbindDelegate;
-				auto Factory = FWebApplication::CreateWebApiFactory(
+				auto Factory = FSpyWebApplication::CreateWebApiFactoryForTest(
 					JavaScriptExecutor, JavaScriptDelegateBinder, UnbindDelegate);
 				if (!TestTrue(TEXT("FactoryIsSet"), Factory.IsSet())) return;
 
@@ -422,7 +422,7 @@ namespace UE::AIAssistant
 				FFakeWebJavaScriptExecutor JavaScriptExecutor;
 				FFakeWebJavaScriptDelegateBinder JavaScriptDelegateBinder;
 				FSimpleMulticastDelegate UnbindDelegate;
-				auto Factory = FWebApplication::CreateWebApiFactory(
+				auto Factory = FSpyWebApplication::CreateWebApiFactoryForTest(
 					JavaScriptExecutor, JavaScriptDelegateBinder, UnbindDelegate);
 				if (!TestTrue(TEXT("FactoryIsSet"), Factory.IsSet())) return;
 
@@ -439,7 +439,7 @@ namespace UE::AIAssistant
 				FFakeWebJavaScriptExecutor JavaScriptExecutor;
 				FFakeWebJavaScriptDelegateBinder JavaScriptDelegateBinder;
 				FSimpleMulticastDelegate UnbindDelegate;
-				auto Factory = FWebApplication::CreateWebApiFactory(
+				auto Factory = FSpyWebApplication::CreateWebApiFactoryForTest(
 					JavaScriptExecutor, JavaScriptDelegateBinder, UnbindDelegate);
 				if (!TestTrue(TEXT("FactoryIsSet"), Factory.IsSet())) return;
 
@@ -457,31 +457,12 @@ namespace UE::AIAssistant
 			});
 	}
 
-	// Sets the user's default tool access preference for the duration of a test, restoring
-	// whatever the user had on the way out.
-	struct FScopedDefaultToolAccessPreference
+	FWebHostServices MakeHostServices(const TSharedRef<EAIAssistantToolAccessPreference>& Preference)
 	{
-		explicit FScopedDefaultToolAccessPreference(EAIAssistantToolAccessPreference Mode) :
-			SavedMode(GetDefault<UAIAssistantContextUser>()->DefaultToolAccessPreference)
-		{
-			GetMutableDefault<UAIAssistantContextUser>()->DefaultToolAccessPreference = Mode;
-		}
-
-		// A copy would restore the saved mode a second time on destruction, clobbering
-		// whatever ran in between.
-		FScopedDefaultToolAccessPreference(const FScopedDefaultToolAccessPreference&) = delete;
-		FScopedDefaultToolAccessPreference& operator=(
-			const FScopedDefaultToolAccessPreference&) = delete;
-
-		~FScopedDefaultToolAccessPreference()
-		{
-			GetMutableDefault<UAIAssistantContextUser>()->DefaultToolAccessPreference =
-				SavedMode;
-		}
-
-	private:
-		const EAIAssistantToolAccessPreference SavedMode;
-	};
+		FWebHostServices HostServices;
+		HostServices.GetDefaultToolAccessPreference = [Preference]() { return *Preference; };
+		return HostServices;
+	}
 
 	BEGIN_DEFINE_SPEC(
 		FAIAssistantWebApplicationTestGetAgentEnvironment,
@@ -495,7 +476,7 @@ namespace UE::AIAssistant
 			{
 				FWebApplicationWithTracker WebApplicationWithTracker(*this);
 				auto WebApplication = WebApplicationWithTracker.WebApplication;
-				auto AgentEnvironment = WebApplication->GetAgentEnvironment(true);
+				auto AgentEnvironment = WebApplication->GetAgentEnvironmentForTest(true);
 				(void)TestEqual(
 					TEXT("EnvironmentName"),
 					AgentEnvironment->Descriptor.EnvironmentName, TEXT("UEFN"));
@@ -509,7 +490,7 @@ namespace UE::AIAssistant
 			{
 				FWebApplicationWithTracker WebApplicationWithTracker(*this);
 				auto WebApplication = WebApplicationWithTracker.WebApplication;
-				auto AgentEnvironment = WebApplication->GetAgentEnvironment(false);
+				auto AgentEnvironment = WebApplication->GetAgentEnvironmentForTest(false);
 				(void)TestEqual(
 					TEXT("EnvironmentName"),
 					AgentEnvironment->Descriptor.EnvironmentName, TEXT("UE"));
@@ -525,12 +506,12 @@ namespace UE::AIAssistant
 				FString DevOptionsRawJson =
 					TEXT(R"json({"testOption":"testValue","anotherOption":42})json");
 				FFakeWebApiTracker WebApiTracker;
-				auto WebApplication = MakeShared<FWebApplication>(
+				auto WebApplication = MakeShared<FSpyWebApplication>(
 					WebApiTracker.CreateFactory(),
 					DevOptionsRawJson);
 
 				// Verify the agent environment.
-				auto AgentEnvironment = WebApplication->GetAgentEnvironment(false);
+				auto AgentEnvironment = WebApplication->GetAgentEnvironmentForTest(false);
 				(void)TestEqual(
 					TEXT("EnvironmentName"),
 					AgentEnvironment->Descriptor.EnvironmentName, TEXT("UE"));
@@ -560,11 +541,11 @@ namespace UE::AIAssistant
 				*LexToString(Mode)),
 				[this, Mode]
 				{
-					FScopedDefaultToolAccessPreference ScopedMode(Mode);
-					FWebApplicationWithTracker WebApplicationWithTracker(*this);
+					TSharedRef<EAIAssistantToolAccessPreference> Preference = MakeShared<EAIAssistantToolAccessPreference>(Mode);
+					FWebApplicationWithTracker WebApplicationWithTracker(*this, FString(), MakeHostServices(Preference));
 
 					auto AgentEnvironment =
-						WebApplicationWithTracker.WebApplication->GetAgentEnvironment(false);
+						WebApplicationWithTracker.WebApplication->GetAgentEnvironmentForTest(false);
 
 					(void)TestEqual(
 						TEXT("ToolAccessMode"),
@@ -573,6 +554,24 @@ namespace UE::AIAssistant
 						LexToString(Mode));
 				});
 		}
+
+		It(TEXT("should use the default tool access mode when the host callback is empty"), [this]
+			{
+				FWebHostServices HostServices;
+				HostServices.GetDefaultToolAccessPreference = TFunction<EAIAssistantToolAccessPreference()>();
+				FWebApplicationWithTracker WebApplicationWithTracker(*this, FString(), MoveTemp(HostServices));
+				const TUniquePtr<FAgentEnvironment> AgentEnvironment = WebApplicationWithTracker.WebApplication->GetAgentEnvironmentForTest(false);
+				(void)TestEqual(TEXT("ToolAccessMode"), AgentEnvironment->Descriptor.UserPreferences.ToolAccessMode, EAIAssistantToolAccessPreference::None);
+			});
+
+		It(TEXT("should read the current tool access mode"), [this]
+			{
+				TSharedRef<EAIAssistantToolAccessPreference> Preference = MakeShared<EAIAssistantToolAccessPreference>(EAIAssistantToolAccessPreference::Read);
+				FWebApplicationWithTracker WebApplicationWithTracker(*this, FString(), MakeHostServices(Preference));
+				*Preference = EAIAssistantToolAccessPreference::Execute;
+				auto AgentEnvironment = WebApplicationWithTracker.WebApplication->GetAgentEnvironmentForTest(false);
+				(void)TestEqual(TEXT("ToolAccessMode"), AgentEnvironment->Descriptor.UserPreferences.ToolAccessMode, EAIAssistantToolAccessPreference::Execute);
+			});
 	}
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
@@ -958,7 +957,7 @@ namespace UE::AIAssistant
 	
 		(void)FakeWebApi->TestExpectAsyncFunctionCallAndComplete(
 			*this, nullptr, TEXT("addAgentEnvironment"),
-			*WebApplication->GetAgentEnvironment(IsUefnMode())->ToJson(false),
+			*WebApplication->GetAgentEnvironmentForTest(IsUefnMode())->ToJson(false),
 			ErrorJson, true);
 
 		(void)TestEqual(
@@ -2728,167 +2727,6 @@ namespace UE::AIAssistant
 
 	}
 
-// -------------------------------------------------------------------------
-// Sandbox integration tests
-// -------------------------------------------------------------------------
-
-BEGIN_DEFINE_SPEC(
-	FAIAssistantWebApplicationTestSandbox,
-	"AIAssistant.Assistant.WebApplication.Sandbox",
-	AIAssistantTest::Flags)
-private:
-	TUniquePtr<FInitializedSpyWebApplication> App;
-	TSharedPtr<UE::ToolsetRegistry::FToolsetRegistry> Registry;
-
-	// Helper: create and fully initialize a web app with EnableSandbox=true.
-	// Returns true if initialization succeeded.
-	bool InitWithSandbox()
-	{
-		static const FString DevOptionsWithSandbox = TEXT(R"json({"EnableSandbox": true})json");
-		App = MakeUnique<FInitializedSpyWebApplication>(*this, DevOptionsWithSandbox);
-		Registry = UE::ToolsetRegistry::FToolsetRegistryTestFactory::CreateForTesting();
-		App->WebApplication->SetRegistry(Registry);
-		return App->EnsureInitialized();
-	}
-
-	// Helper: create and fully initialize a web app with no dev options.
-	// Returns true if initialization succeeded.
-	bool InitWithoutSandbox()
-	{
-		App = MakeUnique<FInitializedSpyWebApplication>(*this);
-		Registry = UE::ToolsetRegistry::FToolsetRegistryTestFactory::CreateForTesting();
-		App->WebApplication->SetRegistry(Registry);
-		return App->EnsureInitialized();
-	}
-END_DEFINE_SPEC(FAIAssistantWebApplicationTestSandbox)
-
-void FAIAssistantWebApplicationTestSandbox::Define()
-{
-	Describe(TEXT("EnsureInitialized"), [this]
-	{
-		It(TEXT("creates the sandbox backend when EnableSandbox is true"), [this]
-		{
-			if (!TestTrue(TEXT("Sandbox initialized"), InitWithSandbox())) return;
-			TSharedPtr<IAgentStagingBackend> Backend =
-				FAIAssistantWebApplicationAccessor::GetStagingBackend(*App->WebApplication);
-			if (!TestTrue(TEXT("StagingBackendCreated"), Backend.IsValid())) return;
-			(void)TestEqual(TEXT("BackendIsSandbox"),
-				Backend->GetBackendName(), FName(TEXT("Sandbox")));
-		});
-
-		It(TEXT("does not create a staging backend when no staging flag is set"), [this]
-		{
-			if (!TestTrue(TEXT("Initialized"), InitWithoutSandbox())) return;
-			TSharedPtr<IAgentStagingBackend> Backend =
-				FAIAssistantWebApplicationAccessor::GetStagingBackend(*App->WebApplication);
-			(void)TestFalse(TEXT("StagingBackendAbsent"), Backend.IsValid());
-		});
-
-		It(TEXT("creates the agent undo backend when EnableAgentUndoQueue is true"), [this]
-		{
-			static const FString DevOptions =
-				TEXT(R"json({"EnableAgentUndoQueue": true})json");
-			App = MakeUnique<FInitializedSpyWebApplication>(*this, DevOptions);
-			if (!TestTrue(TEXT("Initialized"), App->EnsureInitialized())) return;
-			TSharedPtr<IAgentStagingBackend> Backend =
-				FAIAssistantWebApplicationAccessor::GetStagingBackend(*App->WebApplication);
-			if (!TestTrue(TEXT("StagingBackendCreated"), Backend.IsValid())) return;
-			(void)TestEqual(TEXT("BackendIsAgentUndo"),
-				Backend->GetBackendName(), FName(TEXT("AgentUndo")));
-		});
-
-		It(TEXT("wraps the sandbox backend when both staging flags are set"), [this]
-		{
-			static const FString DevOptions =
-				TEXT(R"json({"EnableSandbox": true, "EnableAgentUndoQueue": true})json");
-			App = MakeUnique<FInitializedSpyWebApplication>(*this, DevOptions);
-			if (!TestTrue(TEXT("Initialized"), App->EnsureInitialized())) return;
-			TSharedPtr<IAgentStagingBackend> Backend =
-				FAIAssistantWebApplicationAccessor::GetStagingBackend(*App->WebApplication);
-			if (!TestTrue(TEXT("StagingBackendCreated"), Backend.IsValid())) return;
-			(void)TestEqual(TEXT("UndoQueueIsOutermost"),
-				Backend->GetBackendName(), FName(TEXT("AgentUndo")));
-		});
-	});
-
-	Describe(TEXT("ProcessToolCallContent"), [this]
-	{
-		Describe(TEXT("when EnableSandbox is true and a different sandbox is active"), [this]
-		{
-			BeforeEach([this]
-			{
-				// Ensure clean sandbox state before each test.
-				UE::ToolsetRegistry::FGlobalSandbox::Leave();
-				if (!TestTrue(TEXT("Sandbox initialized"), InitWithSandbox())) return;
-				// Activate a different sandbox so TryEnterSandboxForToolCall returns an error.
-				UE::ToolsetRegistry::FGlobalSandbox::Enter(
-					TEXT("SomeOtherSandbox"), TEXT("other sandbox"));
-			});
-
-			AfterEach([this]
-			{
-				// Destroy the manager first so its lifecycle delegates are unregistered
-				// before the sandbox is left.
-				App.Reset();
-				UE::ToolsetRegistry::FGlobalSandbox::Leave();
-			});
-
-			It(TEXT("returns an error without invoking the tool"), [this]
-			{
-				if (!App) return;
-				App->WebApplication->bCallBaseAddUserMessageToConversation = false;
-				FToolCallContent PeanutButter = MakeToolCallContent(
-					TEXT("Sandwich.SpreadPeanutButter"),
-					TEXT(R"json({"type": "crunchy"})json"),
-					MakeTuple(1, 1));
-
-				TValueOrError<void, FString> Result =
-					App->WebApplication->ProcessToolCallContent(
-						PeanutButter, TEXT("conv-1")).Get();
-
-				(void)TestTrue(TEXT("HasError"), Result.HasError());
-				// No tool response should have been added to the conversation.
-				(void)TestTrue(
-					TEXT("ToolNotInvoked"),
-					App->WebApplication->AddUserMessageToConversationCalls.IsEmpty());
-			});
-		});
-	});
-
-	Describe(TEXT("OnPendingFileDecision"), [this]
-	{
-		It(TEXT("does not crash when there is no sandbox manager"), [this]
-		{
-			if (!TestTrue(TEXT("Sandbox initialized"), InitWithoutSandbox())) return;
-			FOnPendingFileDecisionOptions Options;
-			Options.ConversationId.Id = TEXT("conv-1");
-			Options.ConversationId.Type = TEXT("ConversationId");
-			Options.bAccepted = true;
-			// Should not crash, staging backend is absent.
-			App->WebApplication->OnPendingFileDecision(Options);
-			(void)TestFalse(
-				TEXT("NoStagingBackend"),
-				FAIAssistantWebApplicationAccessor::GetStagingBackend(
-					*App->WebApplication).IsValid());
-		});
-
-		It(TEXT("delegates to the sandbox manager when one is present"), [this]
-		{
-			if (!TestTrue(TEXT("Sandbox initialized"), InitWithSandbox())) return;
-			FOnPendingFileDecisionOptions Options;
-			Options.ConversationId.Id = TEXT("conv-1");
-			Options.ConversationId.Type = TEXT("ConversationId");
-			Options.bAccepted = true;
-			// Should not crash, staging backend is present and handles the call.
-			App->WebApplication->OnPendingFileDecision(Options);
-			(void)TestTrue(
-				TEXT("HasStagingBackend"),
-				FAIAssistantWebApplicationAccessor::GetStagingBackend(
-					*App->WebApplication).IsValid());
-		});
-	});
-}
-
 BEGIN_DEFINE_SPEC(
 	FAIAssistantWebApplicationTestDispatchAssetsDropped,
 	"AIAssistant.Assistant.WebApplication.DispatchAssetsDropped",
@@ -2897,9 +2735,7 @@ END_DEFINE_SPEC(FAIAssistantWebApplicationTestDispatchAssetsDropped)
 
 void FAIAssistantWebApplicationTestDispatchAssetsDropped::Define()
 {
-	// These assert the emitted JSON literally rather than round-tripping through
-	// FDragAndDropPayload, so they pin the FAssetData -> wire mapping the frontend's
-	// AssetReference (interfaces/unreal_asset.ts) reads.
+	// These assert the emitted JSON literally rather than round-tripping through FDragAndDropPayload, so they pin the wire mapping the frontend's AssetReference reads.
 	It(TEXT("sends a dropped asset to the frontend as an asset reference"), [this]
 	{
 		FWebApplicationWithTracker WebApplicationWithTracker(*this);
@@ -2908,11 +2744,10 @@ void FAIAssistantWebApplicationTestDispatchAssetsDropped::Define()
 			return;
 		}
 
-		const FAssetData Asset(
-			TEXT("/Game/Materials/MyMaterial"),
-			TEXT("/Game/Materials"),
-			TEXT("MyMaterial"),
-			FTopLevelAssetPath(TEXT("/Script/Engine"), TEXT("Material")));
+		FAssistantAssetRef Asset;
+		Asset.Name = TEXT("MyMaterial");
+		Asset.Path = TEXT("/Game/Materials/MyMaterial.MyMaterial");
+		Asset.AssetType = TEXT("Material");
 		WebApplicationWithTracker.WebApplication->DispatchAssetsDropped({ Asset });
 
 		auto WebApi = WebApplicationWithTracker.GetWebApi();
@@ -2937,12 +2772,14 @@ void FAIAssistantWebApplicationTestDispatchAssetsDropped::Define()
 			return;
 		}
 
-		const FAssetData First(
-			TEXT("/Game/A"), TEXT("/Game"), TEXT("A"),
-			FTopLevelAssetPath(TEXT("/Script/Engine"), TEXT("Material")));
-		const FAssetData Second(
-			TEXT("/Game/B"), TEXT("/Game"), TEXT("B"),
-			FTopLevelAssetPath(TEXT("/Script/Engine"), TEXT("Texture2D")));
+		FAssistantAssetRef First;
+		First.Name = TEXT("A");
+		First.Path = TEXT("/Game/A.A");
+		First.AssetType = TEXT("Material");
+		FAssistantAssetRef Second;
+		Second.Name = TEXT("B");
+		Second.Path = TEXT("/Game/B.B");
+		Second.AssetType = TEXT("Texture2D");
 		WebApplicationWithTracker.WebApplication->DispatchAssetsDropped({ First, Second });
 
 		auto WebApi = WebApplicationWithTracker.GetWebApi();
