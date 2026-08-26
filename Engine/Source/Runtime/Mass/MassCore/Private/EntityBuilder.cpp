@@ -167,9 +167,12 @@ FEntityBuilder& FEntityBuilder::operator=(const FEntityBuilder& Other)
 		}
 
 		Composition = Other.Composition;
+		ArchetypeCreationParams = Other.ArchetypeCreationParams;
 		Fragments = Other.Fragments;
 		SharedFragments = Other.SharedFragments;
 		ConstSharedFragments = Other.ConstSharedFragments;
+		RelationsParams = Other.RelationsParams;
+		InvalidateCachedData();
 
 		State = Composition.IsEmpty() ? EState::Empty : EState::ReadyToCommit;
 		bForceDeferred = Other.bForceDeferred;
@@ -190,9 +193,14 @@ FEntityBuilder& FEntityBuilder::operator=(FEntityBuilder&& Other)
 			ConditionallyReleaseEntityHandle();
 			EntityManager = MoveTemp(Other.EntityManager);
 		}
+		Composition = MoveTemp(Other.Composition);
+		ArchetypeCreationParams = MoveTemp(Other.ArchetypeCreationParams);
 		Fragments = MoveTemp(Other.Fragments);
 		SharedFragments = MoveTemp(Other.SharedFragments);
 		ConstSharedFragments = MoveTemp(Other.ConstSharedFragments);
+		RelationsParams = MoveTemp(Other.RelationsParams);
+		CachedSharedFragmentValues = MoveTemp(Other.CachedSharedFragmentValues);
+		CachedArchetypeHandle = MoveTemp(Other.CachedArchetypeHandle);
 
 		// the main point of the elaborated logic below is to avoid needlessly releasing reserved entities.
 		if (HasReservedEntityHandle())
@@ -216,6 +224,11 @@ FEntityBuilder& FEntityBuilder::operator=(FEntityBuilder&& Other)
 
 		Other.EntityHandle.Reset();
 		Other.State = EState::Invalid;
+		// wipe the carcass so a later SetReservedEntityHandle cannot re-arm it into committing stale data
+		// (that defence only holds when Other kept its EntityManager; the cross-manager branch above leaves that member moved-from)
+		Other.Composition.Reset();
+		Other.RelationsParams.Reset();
+		Other.InvalidateCachedData();
 	}
 
 	return *this;
