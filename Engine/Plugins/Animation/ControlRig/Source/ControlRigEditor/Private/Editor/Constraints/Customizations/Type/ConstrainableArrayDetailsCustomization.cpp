@@ -4,8 +4,8 @@
 
 #include "DetailWidgetRow.h"
 #include "Editor/Constraints/Commands/ControlRigConstraintsCommands.h"
+#include "Editor/Constraints/Data/Constrainable.h"
 #include "Editor/Constraints/Data/ConstrainableArray.h"
-#include "Editor/Constraints/SConstraintsWidget.h"
 #include "IDetailPropertyRow.h"
 #include "PropertyHandle.h"
 #include "Editor/Constraints/Views/Picking/Widgets/SMultiConstraintsTargetPicker.h"

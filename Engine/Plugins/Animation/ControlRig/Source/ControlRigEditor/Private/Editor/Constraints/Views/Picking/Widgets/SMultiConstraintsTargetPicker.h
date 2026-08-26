@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Editor/Constraints/SConstraintsWidget.h"
+#include "Editor/Constraints/Data/Constrainable.h"
 #include "Editor/Constraints/Views/Picking/PickConstraintTargetWorkflow.h"
 #include "Styling/SlateColor.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"

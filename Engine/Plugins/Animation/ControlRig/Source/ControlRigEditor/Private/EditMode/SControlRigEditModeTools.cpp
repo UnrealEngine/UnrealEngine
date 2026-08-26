@@ -40,7 +40,6 @@
 #include "ScopedTransaction.h"
 #include "Transform/TransformConstraint.h"
 #include "EditMode/ControlRigEditModeToolkit.h"
-#include "Editor/Constraints/SConstraintsWidget.h"
 #include "Models/RigSelectionViewModel.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigEditModeTools"

@@ -4,7 +4,7 @@
 
 #include "ControlRigEditorStyle.h"
 #include "DetailLayoutBuilder.h"
-#include "Editor/Constraints/SConstraintsWidget.h"
+#include "Editor/Constraints/Data/ConstraintInfo.h"
 #include "Editor/Constraints/ViewModels/Viewport/ConstraintsViewportSelectionViewModel.h"
 #include "Editor/Constraints/Views/SClickableLabel.h"
 #include "Framework/Application/SlateApplication.h"

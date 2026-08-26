@@ -5,7 +5,6 @@
 #include "DetailWidgetRow.h"
 #include "Editor/Constraints/Commands/ControlRigConstraintsCommands.h"
 #include "Editor/Constraints/Data/Constrainable.h"
-#include "Editor/Constraints/SConstraintsWidget.h"
 #include "Editor/Constraints/Views/Picking/PickConstraintTargetWorkflow.h"
 #include "Editor/Constraints/Views/Picking/Widgets/SSingleConstraintTargetPicker.h"
 #include "IDetailPropertyRow.h"

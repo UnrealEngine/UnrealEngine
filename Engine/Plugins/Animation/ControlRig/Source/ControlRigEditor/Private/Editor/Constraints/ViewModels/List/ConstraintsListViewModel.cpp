@@ -10,7 +10,7 @@
 #include "ConstraintsManager.h"
 #include "EditMode/Models/RigSelectionViewModel.h"
 #include "Editor/Constraints/ConstraintsUtils.h"
-#include "Editor/Constraints/SConstraintsWidget.h"
+#include "Editor/Constraints/Data/ConstraintInfo.h"
 #include "GameFramework/Actor.h"
 #include "ISequencer.h"
 #include "LevelEditor.h"

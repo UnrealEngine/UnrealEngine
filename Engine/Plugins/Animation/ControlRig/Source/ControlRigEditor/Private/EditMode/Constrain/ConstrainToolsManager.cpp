@@ -3,6 +3,8 @@
 #include "ConstrainToolsManager.h"
 
 #include "EditMode/ControlRigEditModeToolkit.h"
+#include "Editor/Constraints/Commands/ConstraintsCommandBinder.h"
+#include "Editor/Constraints/ConstraintsApp.h"
 #include "Framework/Docking/TabManager.h"
 #include "SConstrainToolsRoot.h"
 #include "EditMode/ControlRigEditModeCommands.h"
@@ -25,7 +27,7 @@ FConstrainToolsManager::FConstrainToolsManager(
 	, WeakCommandList(InToolkitCommandList)
 	, OwningEditMode(InOwningEditMode)
 	, SelectionViewModel(InSelectionViewModel)
-	, VisualizationManager(InVisualizationManager)
+	, App(MakeUnique<FConstraintsApp>(FConstraintsAppArgs(InOwningEditMode, InSelectionViewModel, InVisualizationManager)))
 {
 	RegisterTabSpawner(TabManager, InWorkspaceMenuGroup);
 	BindCommands();
@@ -104,7 +106,7 @@ TSharedRef<SDockTab> FConstrainToolsManager::SpawnSnapperTab(const FSpawnTabArgs
 {
 	return SAssignNew(SpawnedTab, SDockTab)
 	[
-		SAssignNew(ConstrainWindowContent, SConstrainToolsRoot, OwningEditMode, SelectionViewModel, VisualizationManager)
+		SAssignNew(ConstrainWindowContent, SConstrainToolsRoot, OwningEditMode, SelectionViewModel, *App)
 		.CommandList(WeakCommandList.Pin())
 		.OnTabSelected_Lambda([](EControlRigConstrainTab NewTab)
 		{
@@ -123,6 +125,10 @@ void FConstrainToolsManager::BindCommands()
 		return;
 	}
 	
+	// Link the constraints commands into the toolkit command list so they keep working while the tab is closed.
+	// Append stores weak references both ways, so this self-cleans when the app (and its binder) is destroyed.
+	CommandListPin->Append(App->GetCommandBinder().GetCommandList());
+
 	FControlRigEditModeCommands& Commands = FControlRigEditModeCommands::Get();
 	CommandListPin->MapAction(Commands.ToggleConstrainTab, FExecuteAction::CreateRaw(this, &FConstrainToolsManager::ToggleVisibility));
 	CommandListPin->MapAction(Commands.OpenSpacesTab, FExecuteAction::CreateRaw(this, &FConstrainToolsManager::HandleOpenTabCommand, EControlRigConstrainTab::Spaces));
