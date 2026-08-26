@@ -50,7 +50,6 @@ class UMaterialInterface;
 class UTexture;
 class UAnimInstance;
 class UAssetUserData;
-class USkeletalMeshLODSettings;
 class UModelResources;
 class ITargetPlatform;
 struct FModelStreamableBulkData;
@@ -335,10 +334,6 @@ struct FMutableRefSkeletalMeshData
 	UPROPERTY()
 	TSoftObjectPtr<USkeletalMesh> SoftSkeletalMesh;
 
-	// Optional USkeletalMeshLODSettings
-	UPROPERTY()
-	TObjectPtr<USkeletalMeshLODSettings> SkeletalMeshLODSettings;
-	
 	// Sockets
 	UPROPERTY()
 	TArray<FMutableRefSocket> Sockets;
@@ -1340,6 +1335,8 @@ enum class ECustomizableObjectVersions : int32
 	PartialRelevantParameterList,
 	
 	ReferenceSkeletalMeshPhysicsAssetsMoved,
+
+	MoveSkeletalMeshLODSettingsCore,
 
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion

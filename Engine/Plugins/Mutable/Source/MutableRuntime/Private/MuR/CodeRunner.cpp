@@ -7864,6 +7864,7 @@ namespace UE::Mutable::Private
 								NewSkeletalMesh->PostProcessAnimClass = LoadAnimClass(FCacheAddress(Args.PostProcessAnimClass, Item));
 								NewSkeletalMesh->PhysicsAsset = FindPassthrough<UPhysicsAsset>(Args.PhysicsAssetId);
 								NewSkeletalMesh->ShadowPhysicsAsset = FindPassthrough<UPhysicsAsset>(Args.ShadowPhysicsAssetId);
+								NewSkeletalMesh->LODSettings = FindPassthrough<USkeletalMeshLODSettings>(Args.LODSettingsId);
 								NewSkeletalMesh->bEnablePerPolyCollision = Args.bEnablePerPolyCollision;
 								NewSkeletalMesh->DefaultUVChannelDensity = Args.DefaultUVChannelDensity;
 

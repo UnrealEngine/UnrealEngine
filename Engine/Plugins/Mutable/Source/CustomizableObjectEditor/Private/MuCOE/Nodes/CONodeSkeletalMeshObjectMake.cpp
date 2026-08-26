@@ -7,8 +7,11 @@
 #include "CustomizableObjectNodeComponent.h"
 #include "CustomizableObjectNodeStaticString.h"
 #include "Engine/SkeletalMesh.h"
+#include "MuCO/CustomizableObject.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
+#include "MuCOE/SkeletalMeshLODSettingsAccess.h"
+#include "Templates/Function.h"
 
 #include "ScopedTransaction.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
@@ -27,7 +30,7 @@ UCONodeSkeletalMeshObjectMake::UCONodeSkeletalMeshObjectMake()
 {
 	const FString CVarName = TEXT("r.SkeletalMesh.MinLodQualityLevel");
 	const FString ScalabilitySectionName = TEXT("ViewDistanceQuality");
-	LODSettings.MinQualityLevelLOD.SetQualityLevelCVarForCooking(*CVarName, *ScalabilitySectionName);
+	LODSettings_DEPRECATED.MinQualityLevelLOD.SetQualityLevelCVarForCooking(*CVarName, *ScalabilitySectionName);
 }
 
 
@@ -199,6 +202,95 @@ void UCONodeSkeletalMeshObjectMake::BackwardsCompatibleFixup(int32 CustomizableO
 					}
 				}
 			}
+		}
+	}
+
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::SkeletalMeshObjectMakeLODSettingsAsset)
+	{
+		// Nodes inside a macro graph have no owning Customizable Object to parent the new asset to. Those cannot reach
+		// a component node either, so there would be nothing to seed the settings with.
+		if (UCustomizableObject* CustomizableObject = GraphTraversal::GetObject(*this))
+		{
+			if (UCustomizableObject* RootCustomizableObject = GraphTraversal::GetRootObject(CustomizableObject))
+			{
+				if (CustomizableObject == RootCustomizableObject)
+				{
+					LODSettings_V2 = NewObject<USkeletalMeshLODSettings>(RootCustomizableObject);
+
+					// Everything FMutableLODSettings never held (LOD groups, reduction settings, optional LOD counts and the
+					// no-ref streaming bias) used to be taken from the reference mesh at compile time, so seed it from there.
+					const UEdGraphPin* OutputPin = PassthroughSkeletalMeshPin.Get();
+					check(OutputPin);
+
+					TSet<const UEdGraphNode*> VisitedNodes;
+
+					// This node is normally wired straight into the component node, but switches, conditionals and macro
+					// instances can sit in between, so every downstream pin of the same category is followed. On fan-out the
+					// first component node found wins: the reference mesh only seeds settings this node never authored, so an
+					// ambiguous graph is not worth failing over.
+					TFunction<const UCONodeComponentSkeletalMesh* (const UEdGraphPin&)> FindDownstreamComponentNode;
+					FindDownstreamComponentNode = [&FindDownstreamComponentNode, &VisitedNodes](const UEdGraphPin& Pin) -> const UCONodeComponentSkeletalMesh*
+					{
+						for (const UEdGraphPin* LinkedPin : FollowOutputPinArray(Pin))
+						{
+							const UEdGraphNode* LinkedNode = LinkedPin->GetOwningNode();
+							if (!LinkedNode || VisitedNodes.Contains(LinkedNode))
+							{
+								continue;
+							}
+
+							VisitedNodes.Add(LinkedNode);
+
+							if (const UCONodeComponentSkeletalMesh* ComponentNode = Cast<UCONodeComponentSkeletalMesh>(LinkedNode))
+							{
+								return ComponentNode;
+							}
+
+							for (const UEdGraphPin* LinkedNodeOutputPin : LinkedNode->Pins)
+							{
+								if (LinkedNodeOutputPin->Direction != EGPD_Output || LinkedNodeOutputPin->PinType.PinCategory != Pin.PinType.PinCategory)
+								{
+									continue;
+								}
+
+								if (const UCONodeComponentSkeletalMesh* ComponentNode = FindDownstreamComponentNode(*LinkedNodeOutputPin))
+								{
+									return ComponentNode;
+								}
+							}
+						}
+
+						return nullptr;
+					};
+
+					if (const UCONodeComponentSkeletalMesh* ComponentNode = FindDownstreamComponentNode(*OutputPin))
+					{
+						if (USkeletalMesh* ReferenceSkeletalMesh = ComponentNode->ReferenceSkeletalMesh)
+						{
+							LODSettings_V2->SetLODSettingsFromMesh(ReferenceSkeletalMesh);
+						}
+					}
+
+					// What this node authored takes precedence over the reference mesh.
+					SkeletalMeshLODSettingsAccess::MinLod(*LODSettings_V2) = LODSettings_DEPRECATED.MinLOD;
+					SkeletalMeshLODSettingsAccess::MinQualityLevelLod(*LODSettings_V2) = LODSettings_DEPRECATED.MinQualityLevelLOD;
+					SkeletalMeshLODSettingsAccess::OverrideLODStreamingSettings(*LODSettings_V2) = LODSettings_DEPRECATED.bOverrideLODStreamingSettings;
+					SkeletalMeshLODSettingsAccess::SupportLODStreaming(*LODSettings_V2) = LODSettings_DEPRECATED.bEnableLODStreaming;
+					SkeletalMeshLODSettingsAccess::MaxNumStreamedLODs(*LODSettings_V2) = LODSettings_DEPRECATED.NumMaxStreamedLODs;
+				}
+				else
+				{
+					UE_LOGF(LogMutable, Warning, "Backwards compatible code could not create LODSettings for node %ls in %ls.", *GetName(), *CustomizableObject->GetName());
+				}
+			}
+			else
+			{
+				UE_LOGF(LogMutable, Warning, "Backwards compatible code could not create LODSettings for node %ls in object %ls. Node does not belong to a root Customizable Object.", *GetName(), *GetOutermost()->GetName());
+			}
+		}
+		else
+		{
+			UE_LOGF(LogMutable, Warning, "Backwards compatible code could not create LODSettings for node %ls in object %ls. Node does not belong to a Customizable Object.", *GetName(), *GetOutermost()->GetName());
 		}
 	}
 }

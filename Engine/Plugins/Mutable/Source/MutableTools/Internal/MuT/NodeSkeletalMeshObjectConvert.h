@@ -37,9 +37,11 @@ namespace UE::Mutable::Private
 		
 		FPerPlatformInt MinLODs;
 		FPerQualityLevelInt MinQualityLevelLODs;
-		
+
+		PASSTHROUGH_ID LODSettingsId = PASSTHROUGH_ID_INVALID;
+
 		TArray<FLODInfo> LODInfos;
-		
+
 		// Node interface
 		virtual const FNodeType* GetType() const override { return &StaticType; }
 		static const FNodeType* GetStaticType() { return &StaticType; }

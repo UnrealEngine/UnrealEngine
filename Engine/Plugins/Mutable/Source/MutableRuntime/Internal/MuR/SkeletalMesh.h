@@ -9,6 +9,7 @@
 
 class UPhysicsAsset;
 class USkeletalMesh;
+class USkeletalMeshLODSettings;
 
 
 namespace UE::Mutable::Private
@@ -51,7 +52,9 @@ namespace UE::Mutable::Private
 			New->LODHysteresis = LODHysteresis;
 			New->bSupportUniformlyDistributedSampling = bSupportUniformlyDistributedSampling;
 			New->bAllowCPUAccess = bAllowCPUAccess;
-			
+
+			New->LODSettings = LODSettings;
+
 			New->Name = Name;
 			
 			return New;
@@ -85,7 +88,10 @@ namespace UE::Mutable::Private
 		TArray<float> LODHysteresis;
 		TArray<bool> bSupportUniformlyDistributedSampling;
 		TArray<bool> bAllowCPUAccess;
-		
+
+		/** LOD settings asset authored on the Skeletal Mesh Object Make node. Optional. */
+		TPassthroughObjectPtr<USkeletalMeshLODSettings> LODSettings;
+
 		FName Name; // TODO SKMPIN SKO Only
 	};
 }

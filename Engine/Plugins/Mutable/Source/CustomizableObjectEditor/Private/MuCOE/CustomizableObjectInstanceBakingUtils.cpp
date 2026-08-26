@@ -1057,14 +1057,9 @@ bool BakeCustomizableObjectInstance(
 				}
 			}
 
-			// Copy LODSettings from the Reference Skeletal Mesh
-			{
-				if (ModelResources->ReferenceSkeletalMeshesData.IsValidIndex(ComponentId))
-				{
-					USkeletalMeshLODSettings* LODSettings = ModelResources->ReferenceSkeletalMeshesData[ComponentId].SkeletalMeshLODSettings;
-					SkeletalMesh->SetLODSettings(LODSettings);
-				}
-			}
+			// AddLODInfo above rebuilt the LOD infos from scratch, so the settings the update already applied to the
+			// generated mesh have to be applied again here.
+			SkeletalMesh->SetLODSettings(Mesh->GetLODSettings());
 
 			// Set the physics asset preview mesh if the SkeletalMesh physics assets has been generated as part of the bake.
 			if (SkeletalMesh->GetPhysicsAsset() && bNewPhysicsAssetCreated)

@@ -2838,13 +2838,13 @@ void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USke
 		}
 	}
 
-	if (RefSkeletalMeshData.SkeletalMeshLODSettings)
+	if (USkeletalMeshLODSettings* LODSettings = Component->SkeletalMesh->LODSettings.Get())
 	{
-#if WITH_EDITORONLY_DATA
-		SkeletalMesh->SetLODSettings(RefSkeletalMeshData.SkeletalMeshLODSettings);
-#else
+		SkeletalMesh->SetLODSettings(LODSettings);
+
+#if !WITH_EDITORONLY_DATA
 		// This is the part from the above SkeletalMesh->SetLODSettings that's available in-game
-		RefSkeletalMeshData.SkeletalMeshLODSettings->SetLODSettingsToMesh(SkeletalMesh);
+		LODSettings->SetLODSettingsToMesh(SkeletalMesh);
 #endif
 	}
 

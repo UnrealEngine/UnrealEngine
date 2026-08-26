@@ -6,6 +6,7 @@
 #include "MuR/MutableTrace.h"
 #include "MuR/Model.h"
 #include "MuR/Operations.h"
+#include "MuR/SkeletalMesh.h"
 #include "MuR/System.h"
 #include "MuR/External/Operation.h"
 
@@ -1033,6 +1034,7 @@ namespace UE::Mutable::Private
 
 					PassthroughObjectLoader->Add<UPhysicsAsset>(Args.PhysicsAssetId);
 					PassthroughObjectLoader->Add<UPhysicsAsset>(Args.ShadowPhysicsAssetId);
+					PassthroughObjectLoader->Add<USkeletalMeshLODSettings>(Args.LODSettingsId);
 
 					StoreNone(Item);
 					break;

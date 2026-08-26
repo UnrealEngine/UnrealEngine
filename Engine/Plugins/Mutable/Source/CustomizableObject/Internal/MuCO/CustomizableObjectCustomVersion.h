@@ -292,6 +292,8 @@ struct FCustomizableObjectCustomVersion
 
 		MoveSkeletalMeshSettingsToSkeletalMeshObjectMakeNode,
 
+		SkeletalMeshObjectMakeLODSettingsAsset, // Skeletal Mesh Object Make node LOD settings moved from FMutableLODSettings to a USkeletalMeshLODSettings asset.
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

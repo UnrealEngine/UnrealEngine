@@ -1309,9 +1309,6 @@ void PopulateReferenceSkeletalMeshesData(FMutableGraphGenerationContext& Generat
 
 		Data.SoftSkeletalMesh = RefSkeletalMesh;
 
-		// Set the optional USkeletalMeshLODSettings that will be applied to the generated transient meshes or the baked meshes
-		Data.SkeletalMeshLODSettings = RefSkeletalMesh->GetLODSettings();
-
 		// Gather SkeletalMesh Sockets;
 		const TArray<USkeletalMeshSocket*>& RefSkeletonSockets = RefSkeletalMesh->GetMeshOnlySocketList();
 		const uint32 SocketCount = RefSkeletonSockets.Num();

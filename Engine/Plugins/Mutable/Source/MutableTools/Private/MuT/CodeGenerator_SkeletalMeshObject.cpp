@@ -157,7 +157,9 @@ namespace UE::Mutable::Private
     	
     	Op->MinLODs = Node->MinLODs;
     	Op->MinQualityLevelLODs = Node->MinQualityLevelLODs;
-    	
+
+    	Op->LODSettingsId = Node->LODSettingsId;
+
     	Op->LODInfos = Node->LODInfos;
     	
     	Result.SkeletalMeshOp = Op;

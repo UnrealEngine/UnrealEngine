@@ -3373,7 +3373,6 @@ FArchive& operator<<(FArchive& Ar, FMutableRefSkeletalMeshData& Data)
 	Ar << Data.Sockets;
 	Ar << Data.Bounds;
 	Ar << Data.SkeletalMesh;
-	Ar << Data.SkeletalMeshLODSettings;
 	Ar << Data.Skeleton;
 
 	return Ar;

@@ -4,6 +4,7 @@
 
 #include "HAL/Platform.h"
 #include "MuR/Operations.h"
+#include "MuR/PassthroughObject.h"
 #include "MuR/Ptr.h"
 #include "MuT/AST.h"
 #include "MuT/LODInfo.h"
@@ -34,9 +35,11 @@ namespace UE::Mutable::Private
 		
 		FPerPlatformInt MinLODs;
 		FPerQualityLevelInt MinQualityLevelLODs;
-		
+
+		PASSTHROUGH_ID LODSettingsId = PASSTHROUGH_ID_INVALID;
+
 		TArray<FLODInfo> LODInfos;
-		
+
 		ASTOpSkeletalMeshObjectConvert();
 		ASTOpSkeletalMeshObjectConvert(const ASTOpSkeletalMeshObjectConvert&) = delete;
 		virtual ~ASTOpSkeletalMeshObjectConvert() override;

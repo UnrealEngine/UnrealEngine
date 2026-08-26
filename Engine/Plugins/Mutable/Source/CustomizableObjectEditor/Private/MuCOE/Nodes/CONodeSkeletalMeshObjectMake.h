@@ -9,6 +9,7 @@
 #include "CONodeSkeletalMeshObjectMake.generated.h"
 
 class UCONodeSkeletalMeshMake_V2;
+class USkeletalMeshLODSettings;
 
 UCLASS()
 class UCONodeSkeletalMeshObjectMake : public UCustomizableObjectNode
@@ -40,9 +41,12 @@ public:
 	
 	UPROPERTY(EditAnywhere, Category=SkeletalMesh, meta = (ClampMin=1))
 	uint16 NumLODs = 1;
-	
-	UPROPERTY(EditAnywhere, Category = SkeletalMesh)
-	FMutableLODSettings LODSettings;
+
+	UPROPERTY()
+	FMutableLODSettings LODSettings_DEPRECATED;
+		
+	UPROPERTY(EditAnywhere, Category = SkeletalMesh, meta = (DisplayName = "LOD Settings"))
+	TObjectPtr<USkeletalMeshLODSettings> LODSettings_V2;
 
 	/** Physics Asset assigned to the generated Skeletal Mesh. */
 	UPROPERTY(EditAnywhere, Category = SkeletalMesh)

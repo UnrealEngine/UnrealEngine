@@ -1634,6 +1634,7 @@ namespace UE::Mutable::Private
     		ADDRESS PostProcessAnimClass;
     		PASSTHROUGH_ID PhysicsAssetId;
     		PASSTHROUGH_ID ShadowPhysicsAssetId;
+    		PASSTHROUGH_ID LODSettingsId;
     		float DefaultUVChannelDensity = 0.f;
     		bool bEnablePerPolyCollision = false;
     		CONSTANT_NAME Name;

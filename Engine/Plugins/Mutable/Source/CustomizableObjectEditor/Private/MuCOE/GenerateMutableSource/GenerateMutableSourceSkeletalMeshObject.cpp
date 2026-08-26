@@ -9,6 +9,7 @@
 #include "GenerateMutableSourceBool.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
+#include "MuCOE/SkeletalMeshLODSettingsAccess.h"
 #include "MuCOE/Nodes/CONodeConditional.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
@@ -51,19 +52,31 @@ namespace UE::Mutable::Private
 		const uint8 NumLODs = Node.NumLODs;
 		
 		uint8 FirstLODResident = 0;
-		
-		// Find the streaming settings for the target platform
-		if (Node.LODSettings.bOverrideLODStreamingSettings)
+
+		FPerPlatformInt MinLODs;
+
+		// The LOD settings asset is optional. Without one nothing is streamed and the platform LOD limits are left at 0.
+		if (USkeletalMeshLODSettings* LODSettings = Node.LODSettings_V2)
 		{
-			if (Node.LODSettings.bEnableLODStreaming.GetValueForPlatform(*PlatformName))
+			// The asset is usually a subobject of the Customizable Object, and the graph owning it does not survive the
+			// cook, so it has to be duplicated into a generated package to still be reachable at runtime.
+			constexpr bool bDuplicate = true;
+			Result->LODSettingsId = GenerationContext.CompilationContext->PassthroughObjectFactory.Add(*LODSettings, bDuplicate);
+
+			// Find the streaming settings for the target platform
+			if (SkeletalMeshLODSettingsAccess::OverrideLODStreamingSettings(*LODSettings))
 			{
-				FirstLODResident = Node.LODSettings.NumMaxStreamedLODs.GetValueForPlatform(*PlatformName);
+				if (SkeletalMeshLODSettingsAccess::SupportLODStreaming(*LODSettings).GetValueForPlatform(*PlatformName))
+				{
+					FirstLODResident = SkeletalMeshLODSettingsAccess::MaxNumStreamedLODs(*LODSettings).GetValueForPlatform(*PlatformName);
+				}
 			}
+
+			MinLODs = SkeletalMeshLODSettingsAccess::MinLod(*LODSettings);
+			Result->MinQualityLevelLODs = SkeletalMeshLODSettingsAccess::MinQualityLevelLod(*LODSettings);
 		}
-		
+
 		FirstLODResident = FMath::Clamp(FirstLODResident, 0, NumLODs - 1);
-		
-		Result->MinQualityLevelLODs = Node.LODSettings.MinQualityLevelLOD;
 
 		// Strip quality levels for cook and when compiling for a platform different than the running platform (debugger)
 		if (GenerationContext.CompilationContext->Options.bIsCooking ||
@@ -71,12 +84,12 @@ namespace UE::Mutable::Private
 		{
 			Result->MinQualityLevelLODs.StripQualityLevelForCooking(*PlatformName);
 			Result->MinQualityLevelLODs.Default = Result->MinQualityLevelLODs.GetValueForPlatform(GenerationContext.CompilationContext->Options.TargetPlatform);
-			Result->MinLODs.Default = Node.LODSettings.MinLOD.GetValueForPlatform(*PlatformName);
+			Result->MinLODs.Default = MinLODs.GetValueForPlatform(*PlatformName);
 		}
 		else
 		{
 			Result->MinQualityLevelLODs.Default = FMath::Min(Result->MinQualityLevelLODs.Default, Result->MinQualityLevelLODs.GetValueForPlatform(GenerationContext.CompilationContext->Options.TargetPlatform));
-			Result->MinLODs = Node.LODSettings.MinLOD;
+			Result->MinLODs = MinLODs;
 		}
 		
 		uint8 FirstLODAvailable = 0;

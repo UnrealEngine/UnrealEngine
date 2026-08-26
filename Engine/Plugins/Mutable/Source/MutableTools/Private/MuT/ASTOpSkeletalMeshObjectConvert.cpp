@@ -46,6 +46,7 @@ namespace UE::Mutable::Private
 				FirstLODResident == Other->FirstLODResident &&
 				MinLODs == Other->MinLODs &&
 				MinQualityLevelLODs == Other->MinQualityLevelLODs &&
+				LODSettingsId == Other->LODSettingsId &&
 				LODInfos == Other->LODInfos;
 		}
 		return false;
@@ -68,6 +69,7 @@ namespace UE::Mutable::Private
 		Result = HashCombineFast(Result, GetTypeHash(FirstLODResident));
 		Result = HashCombineFast(Result, GetTypeHash(MinLODs));
 		Result = HashCombineFast(Result, GetTypeHash(MinQualityLevelLODs));
+		Result = HashCombineFast(Result, GetTypeHash(LODSettingsId));
 		Result = HashCombineFast(Result, GetTypeHash(LODInfos));
 		
 		return Result;
@@ -90,6 +92,7 @@ namespace UE::Mutable::Private
 		New->FirstLODResident = FirstLODResident;
 		New->MinLODs = MinLODs;
 		New->MinQualityLevelLODs = MinQualityLevelLODs;
+		New->LODSettingsId = LODSettingsId;
 		New->LODInfos = LODInfos;
 		
 		return New;
@@ -125,9 +128,9 @@ namespace UE::Mutable::Private
 
 		Args.PhysicsAssetId = PhysicsAssetId;
 		Args.ShadowPhysicsAssetId = ShadowPhysicsAssetId;
+		Args.LODSettingsId = LODSettingsId;
 		Args.bEnablePerPolyCollision = bEnablePerPolyCollision;
 		Args.DefaultUVChannelDensity = DefaultUVChannelDensity;
-
 		Args.Name = Program.AddConstant(Name);
 		Args.NumLODs = NumLODs;
 		Args.FirstLODAvailable = FirstLODAvailable;
