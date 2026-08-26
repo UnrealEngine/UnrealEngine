@@ -2431,6 +2431,7 @@ public:
 			FScene& Scene = SceneCulling.Scene;
 
 			auto Filter = Scene.PrimitiveData.MakeFilter()
+				.Dirty(Scene.PrimitiveData.InstanceData)
 				.Dirty(Scene.PrimitiveData.PrimitiveBounds)
 				.Dirty(Scene.PrimitiveData.InstanceDataAllocations)
 				.IncludeAdded();

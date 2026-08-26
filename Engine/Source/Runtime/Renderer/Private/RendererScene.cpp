@@ -5472,6 +5472,9 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			// Update the Proxy's data.
 			PrimitiveSceneProxy->UpdateInstances_RenderThread(GraphBuilder.RHICmdList, UpdateInstance.WorldBounds, UpdateInstance.LocalBounds);
 
+			// Note, we are marking Dirty explicitly because the data itself is being updated through async tasks (the pointer stays the same).
+			PrimitiveData.InstanceData.MarkDirty(PersistentIndex);
+
 			// TODO: determine if this is needed (perhaps GPU-Scene can track other signals).
 			if (!bInstanceDataAllocationChanged)
 			{
@@ -5488,6 +5491,15 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 			UpdateRayTracingGroupBounds_UpdatePrimitives(UpdatedInstances);
 		}
 #endif
+	}
+
+	// Mark the InstanceData dirty if there is a FUpdateInstanceFromComputeCommand queued.
+	for (const auto& Command : SceneUpdateChangeSetStorage.PrimitiveUpdates.GetRangeView<FUpdateInstanceFromComputeCommand>())
+	{
+		FPersistentPrimitiveIndex ScenePrimitiveId = Command.SceneInfo->GetPersistentIndex();
+		// The compute update will produce GPU-side instance data changes, so we mark InstanceData dirty.
+		// The actual commands are executed during GPU-Scene update.
+		PrimitiveData.InstanceData.MarkDirty(ScenePrimitiveId);
 	}
 
 	// Only QueueAddStaticMeshes writes this, lock to avoid unexpected writes later.
