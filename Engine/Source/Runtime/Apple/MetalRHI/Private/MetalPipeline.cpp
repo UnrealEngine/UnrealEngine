@@ -704,16 +704,22 @@ void FMetalShaderPipeline::InitResourceMask(EMetalShaderFrequency Frequency, uin
                 case MTL::BindingTypeBuffer:
                 {
                     MTL::BufferBinding* BufferBinding = (MTL::BufferBinding*)Binding;
-                    checkf(Binding->index() < ML_MaxBuffers, TEXT("Metal buffer index exceeded!"));
-                    if (NSStringToFString(Binding->name()) != TEXT("BufferSizes") && SideTableBinding != Binding->index())
-                    {
-                        ResourceMask[Frequency].BufferMask |= (1 << Binding->index());
-                        
-                        if(BufferDataSizes[Frequency].Num() < 31)
-                            BufferDataSizes[Frequency].SetNumZeroed(31);
-                        
-                        BufferDataSizes[Frequency][Binding->index()] = BufferBinding->bufferDataSize();
-                    }
+					if (Binding->index() < ML_MaxBuffers)
+					{
+						if (NSStringToFString(Binding->name()) != TEXT("BufferSizes") && SideTableBinding != Binding->index())
+						{
+							ResourceMask[Frequency].BufferMask |= (FMetalBufferMask(1) << FMetalBufferMask(Binding->index()));
+
+							if (BufferDataSizes[Frequency].Num() < 31)
+								BufferDataSizes[Frequency].SetNumZeroed(31);
+
+							BufferDataSizes[Frequency][Binding->index()] = BufferBinding->bufferDataSize();
+						}
+					}
+					else
+					{
+						checkf(false, TEXT("Metal buffer index exceeded!"));
+					}
                     break;
                 }
                 case MTL::BindingTypeThreadgroupMemory:
@@ -723,15 +729,27 @@ void FMetalShaderPipeline::InitResourceMask(EMetalShaderFrequency Frequency, uin
                 case MTL::BindingTypeTexture:
                 {
                     MTL::TextureBinding* TextureBinding = (MTL::TextureBinding*)Bindings->object(i);
-                    checkf(Binding->index() < ML_MaxTextures, TEXT("Metal texture index exceeded!"));
-                    ResourceMask[Frequency].TextureMask |= (FMetalTextureMask(1) << Binding->index());
-                    TextureTypes[Frequency].Add(Binding->index(), (uint8)TextureBinding->textureType());
+					if (Binding->index() < ML_MaxTextures)
+					{
+						ResourceMask[Frequency].TextureMask |= (FMetalTextureMask(1) << FMetalTextureMask(Binding->index()));
+						TextureTypes[Frequency].Add(Binding->index(), (uint8)TextureBinding->textureType());
+					}
+					else
+					{
+						checkf(false, TEXT("Metal texture index exceeded!"));
+					}
                     break;
                 }
                 case MTL::BindingTypeSampler:
                 {
-                    checkf(Binding->index() < ML_MaxSamplers, TEXT("Metal sampler index exceeded!"));
-                    ResourceMask[Frequency].SamplerMask |= (1 << Binding->index());
+					if (Binding->index() < ML_MaxSamplers)
+					{
+						ResourceMask[Frequency].SamplerMask |= (FMetalSamplerMask(1) << FMetalSamplerMask(Binding->index()));
+					}
+					else
+					{
+						checkf(false, TEXT("Metal sampler index exceeded!"));
+					}
                     break;
                 }
                 default:
@@ -782,16 +800,22 @@ void FMetalShaderPipeline::InitResourceMask(EMetalShaderFrequency Frequency, uin
             {
                 case MTL::ArgumentTypeBuffer:
                 {
-                    checkf(Argument->index() < ML_MaxBuffers, TEXT("Metal buffer index exceeded!"));
-                    if (NSStringToFString(Argument->name()) != TEXT("BufferSizes") && SideTableBinding != Argument->index())
-                    {
-                        ResourceMask[Frequency].BufferMask |= (1 << Argument->index());
-                        
-                        if(BufferDataSizes[Frequency].Num() < 31)
-                            BufferDataSizes[Frequency].SetNumZeroed(31);
-                        
-                        BufferDataSizes[Frequency][Argument->index()] = Argument->bufferDataSize();
-                    }
+					if (Argument->index() < ML_MaxBuffers)
+					{
+						if (NSStringToFString(Argument->name()) != TEXT("BufferSizes") && SideTableBinding != Argument->index())
+						{
+							ResourceMask[Frequency].BufferMask |= (FMetalBufferMask(1) << FMetalBufferMask(Argument->index()));
+
+							if (BufferDataSizes[Frequency].Num() < 31)
+								BufferDataSizes[Frequency].SetNumZeroed(31);
+
+							BufferDataSizes[Frequency][Argument->index()] = Argument->bufferDataSize();
+						}
+					}
+					else
+					{
+						checkf(false, TEXT("Metal buffer index exceeded!"));
+					}
                     break;
                 }
                 case MTL::ArgumentTypeThreadgroupMemory:
@@ -800,15 +824,27 @@ void FMetalShaderPipeline::InitResourceMask(EMetalShaderFrequency Frequency, uin
                 }
                 case MTL::ArgumentTypeTexture:
                 {
-                    checkf(Argument->index() < ML_MaxTextures, TEXT("Metal texture index exceeded!"));
-                    ResourceMask[Frequency].TextureMask |= (FMetalTextureMask(1) << Argument->index());
-                    TextureTypes[Frequency].Add(Argument->index(), (uint8)Argument->textureType());
+					if (Argument->index() < ML_MaxTextures)
+					{
+						ResourceMask[Frequency].TextureMask |= (FMetalTextureMask(1) << FMetalTextureMask(Argument->index()));
+						TextureTypes[Frequency].Add(Argument->index(), (uint8)Argument->textureType());
+					}
+					else
+					{
+						checkf(false, TEXT("Metal texture index exceeded!"));
+					}
                     break;
                 }
                 case MTL::ArgumentTypeSampler:
                 {
-                    checkf(Argument->index() < ML_MaxSamplers, TEXT("Metal sampler index exceeded!"));
-                    ResourceMask[Frequency].SamplerMask |= (1 << Argument->index());
+                    if (Argument->index() < ML_MaxSamplers)
+					{
+						ResourceMask[Frequency].SamplerMask |= (FMetalSamplerMask(1) << FMetalSamplerMask(Argument->index()));
+					}
+					else
+					{
+						checkf(false, TEXT("Metal sampler index exceeded!"));
+					}
                     break;
                 }
                 default:

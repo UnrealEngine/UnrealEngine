@@ -1228,7 +1228,13 @@ EPrimitiveType FMetalStateCache::GetPrimitiveType()
 
 void FMetalStateCache::BindUniformBuffer(EMetalShaderStages const Freq, uint32 const BufferIndex, FRHIUniformBuffer* BufferRHI)
 {
-	check(BufferIndex < ML_MaxBuffers);
+	if (UNLIKELY(BufferIndex >= ML_MaxBuffers))
+	{
+		check(false);
+		// skip of out of bounds writes, intsead of corrupting state
+		return;
+	}
+
 	if (BoundUniformBuffers[Freq][BufferIndex] != BufferRHI)
 	{
 		ActiveUniformBuffers.Add(BufferRHI);
@@ -1401,7 +1407,12 @@ void FMetalStateCache::SetShaderBuffer(
 )
 {
 	check(Frequency < EMetalShaderStages::Num);
-	check(Index < ML_MaxBuffers);
+	if (UNLIKELY(Index >= ML_MaxBuffers))
+	{
+		check(false);
+		// skip of out of bounds writes, intsead of corrupting state
+		return;
+	}
 	
 	FMetalBufferBindings& StageBufferBindings = ShaderBuffers[Frequency]; 
 	FMetalBufferBinding& CurrentBufferBinding = StageBufferBindings.Buffers[Index];
@@ -1442,7 +1453,12 @@ void FMetalStateCache::SetShaderBuffer(
 void FMetalStateCache::SetShaderBuffer(EMetalShaderStages const Frequency, FMetalAccelerationStructure* AccelerationStructure, NS::UInteger const Index, TArray<TTuple<MTL::Resource*, MTL::ResourceUsage>> ReferencedResources)
 {
 	check(Frequency < EMetalShaderStages::Num);
-	check(Index < ML_MaxBuffers);
+	if (UNLIKELY(Index >= ML_MaxBuffers))
+	{
+		check(false);
+		// skip of out of bounds writes, intsead of corrupting state
+		return;
+	}
 
 	FMetalBufferBindings& StageBufferBindings = ShaderBuffers[Frequency]; 
 	FMetalBufferBinding& CurrentBufferBinding = StageBufferBindings.Buffers[Index];
@@ -1642,7 +1658,12 @@ void FMetalStateCache::IRBindUniformBuffer(EMetalShaderStages const Frequency, i
 void FMetalStateCache::SetShaderTexture(EMetalShaderStages const Frequency, MTL::Texture* Texture, NS::UInteger const Index, MTL::ResourceUsage const Usage)
 {
 	check(Frequency < EMetalShaderStages::Num);
-	check(Index < ML_MaxTextures);
+	if (UNLIKELY(Index >= ML_MaxTextures))
+	{
+		check(false);
+		// skip of out of bounds writes, intsead of corrupting state
+		return;
+	}
 
 #if (PLATFORM_IOS || PLATFORM_TVOS)
 	UE_CLOGF(Texture->storageMode() == MTL::StorageModeMemoryless, LogMetal, Fatal, "FATAL: Attempting to bind a memoryless texture. Stage %u Index %llu Texture %ls", Frequency, Index, *NSStringToFString(Texture->description()));
@@ -1668,8 +1689,13 @@ void FMetalStateCache::SetShaderTexture(EMetalShaderStages const Frequency, MTL:
 void FMetalStateCache::SetShaderSamplerState(EMetalShaderStages const Frequency, FMetalSamplerState* const Sampler, NS::UInteger const Index)
 {
 	check(Frequency < EMetalShaderStages::Num);
-	check(Index < ML_MaxSamplers);
-	
+	if (UNLIKELY(Index >= ML_MaxSamplers))
+	{
+		check(false);
+		// skip of out of bounds writes, intsead of corrupting state
+		return;
+	}
+
 	if (ShaderSamplers[Frequency].Samplers[Index] != (Sampler ? Sampler->State : nullptr))
 	{
 		if (Sampler)
@@ -1679,12 +1705,12 @@ void FMetalStateCache::SetShaderSamplerState(EMetalShaderStages const Frequency,
 #else
 			ShaderSamplers[Frequency].Samplers[Index] = Sampler->State;
 #endif
-			ShaderSamplers[Frequency].Bound |= (1 << Index);
+			ShaderSamplers[Frequency].Bound |= (FMetalSamplerMask(1) << FMetalSamplerMask(Index));
 		}
 		else
 		{
 			ShaderSamplers[Frequency].Samplers[Index] = nullptr;
-			ShaderSamplers[Frequency].Bound &= ~(1 << Index);
+			ShaderSamplers[Frequency].Bound &= ~(FMetalSamplerMask(1) << FMetalSamplerMask(Index));
 		}
 	}
 }
@@ -2164,7 +2190,13 @@ void FMetalStateCache::SetStateDirty(void)
 
 void FMetalStateCache::SetShaderBufferDirty(EMetalShaderStages const Frequency, NS::UInteger const Index)
 {
-	ShaderBuffers[Frequency].Bound |= (1 << Index);
+	if (UNLIKELY(Index >= ML_MaxBuffers))
+	{
+		check(false);
+		return;
+	}
+
+	ShaderBuffers[Frequency].Bound |= (FMetalBufferMask(1) << FMetalBufferMask(Index));
 }
 
 template<typename TEnc>
