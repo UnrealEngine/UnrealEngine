@@ -3133,6 +3133,11 @@ void UStaticMeshComponent::ComputeHLODHash(FHLODHashBuilder& HashBuilder) const
 	// Static mesh
 	HashBuilder << GetStaticMesh().Get();
 }
+
+FBox UStaticMeshComponent::GetStreamingBounds() const
+{
+	return (GetStaticMesh()) ? Super::GetStreamingBounds() : FBox(ForceInit);
+}
 #endif
 
 bool UStaticMeshComponent::DoCustomNavigableGeometryExport(FNavigableGeometryExport& GeomExport) const

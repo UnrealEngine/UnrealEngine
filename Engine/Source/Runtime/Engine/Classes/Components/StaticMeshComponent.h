@@ -630,6 +630,7 @@ public:
 	ENGINE_API virtual bool IsHLODRelevant() const override;
 #if WITH_EDITOR
 	ENGINE_API virtual void ComputeHLODHash(class FHLODHashBuilder& HashBuilder) const override;
+	ENGINE_API virtual FBox GetStreamingBounds() const override;
 #endif
 	//~ End UActorComponent Interface.
 
