@@ -72,6 +72,14 @@ FString FNetDynamicComponentCreationHeader::ToString() const
 
 namespace UE::Net::Private
 {
+	static bool bMarkForGarbageComponent = true;
+	static FAutoConsoleVariableRef CVarMarkForGarbageComponent(
+		TEXT("Entity.Net.MarkForGarbageComponent"),
+		bMarkForGarbageComponent,
+		TEXT("When false we stop marking for garbage dynamic replicated components when they are no longer relevant to a client."),
+		ECVF_Default);
+
+
 	static FName ComponentFactoryName(TEXT("NetComponentFactory"));
 };
 
@@ -300,8 +308,11 @@ void UNetComponentFactory::DetachedFromReplication(const FDetachContext& Context
 		DetachedComponent->RemoveFromEntity();
 	}
 
-	// Have the NetSubObjectFactory deal with the actual destruction for now
-	Super::DetachedFromReplication(Context, SubObjectContext);
+	if (UE::Net::Private::bMarkForGarbageComponent)
+	{
+		// Have the NetSubObjectFactory deal with the actual destruction for now
+		Super::DetachedFromReplication(Context, SubObjectContext);
+	}
 }
 
 TUniquePtr<UE::Net::FNetObjectCreationHeader> UNetComponentFactory::CreateAndFillHeader(UE::Net::FNetRefHandle Handle)

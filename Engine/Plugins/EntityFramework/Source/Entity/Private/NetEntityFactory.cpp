@@ -84,6 +84,13 @@ namespace UE::Net::Private
 			"instead of being removed and re-added, avoiding a full lifecycle teardown and re-initialization."),
 		ECVF_Default);
 
+	static bool bMarkForGarbageEntity = true;
+	static FAutoConsoleVariableRef CVarMarkForGarbageEntity(
+		TEXT("Entity.Net.MarkForGarbageEntity"),
+		bMarkForGarbageEntity,
+		TEXT("When false we stop marking for garbage dynamic replicated entities that are no longer relevant to the client."),
+		ECVF_Default);
+
 	static FName EntityFactoryName(TEXT("NetEntityFactory"));
 
 } // end namespace UE::Net::Private
@@ -845,7 +852,10 @@ void UNetEntityFactory::OnPostReceiveUpdate()
 			// Dynamic entities and static destroyed entities are marked for garbage until UE-349269 is done
 			if (!Entity->IsNameStableForNetworking() || DetachRequest.bFullyDestroy)
 			{
-				Entity->MarkAsGarbage();
+				if (UE::Net::Private::bMarkForGarbageEntity)
+				{
+					Entity->MarkAsGarbage();
+				}
 			}
 		}
 	}
