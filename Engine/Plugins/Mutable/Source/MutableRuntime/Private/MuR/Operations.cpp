@@ -96,6 +96,8 @@ namespace UE::Mutable::Private
 		case EOpType::SO_PARAMETER:
 		case EOpType::MA_PARAMETER:
 		case EOpType::IS_PARAMETER:
+		case EOpType::PE_CONSTANT:
+		case EOpType::PE_PARAMETER:
 		case EOpType::IM_REFERENCE:
 		case EOpType::ME_REFERENCE:
 		case EOpType::SO_CONSTANT:
@@ -146,6 +148,7 @@ namespace UE::Mutable::Private
 		case EOpType::PR_CONDITIONAL:
 		case EOpType::LD_CONDITIONAL:
         case EOpType::IS_CONDITIONAL:
+		case EOpType::PE_CONDITIONAL:
 		case EOpType::HO_CONDITIONAL:
         {
 			FOperation::ConditionalArgs args = program.GetOpArgs<FOperation::ConditionalArgs>(at);
@@ -168,6 +171,7 @@ namespace UE::Mutable::Private
 		case EOpType::SK_SWITCH:
 		case EOpType::AC_SWITCH:
 		case EOpType::LD_SWITCH:
+		case EOpType::PE_SWITCH:
 		case EOpType::HO_SWITCH:
         {
 			const uint8* Data = program.GetOpArgsPointer(at);
@@ -924,6 +928,16 @@ namespace UE::Mutable::Private
 			break;
 		}
 
+		case EOpType::SK_CLIPWITHPRIMITIVE:
+		{
+			FOperation::FSkeletalMeshClipWithPrimitiveExprArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshClipWithPrimitiveExprArgs>(at);
+
+			f(Args.Source);
+			f(Args.Primitive);
+
+			break;
+		}
+
 		case EOpType::SK_MERGE:
 		{
 			FOperation::FSkeletalMeshMergeArgs Args = program.GetOpArgs<FOperation::FSkeletalMeshMergeArgs>(at);
@@ -1068,7 +1082,27 @@ namespace UE::Mutable::Private
         	f(Args.Source);
         	break;
         }
-        	
+
+        case EOpType::PE_BUILDEXPR:
+        {
+        	// The operand addresses are variable in number, so they trail the args rather than living in them.
+        	const uint8* Data = program.GetOpArgsPointer(at);
+
+        	FOperation::FPrimitiveExprBuildArgs Args = program.GetOpArgs<FOperation::FPrimitiveExprBuildArgs>(at);
+        	Data += sizeof(FOperation::FPrimitiveExprBuildArgs);
+
+        	for (int32 Index = 0; Index < Args.NumOperants; ++Index)
+        	{
+        		FOperation::ADDRESS OperantAt;
+        		FMemory::Memcpy(&OperantAt, Data, sizeof(FOperation::ADDRESS));
+        		Data += sizeof(FOperation::ADDRESS);
+
+        		f(OperantAt);
+        	}
+
+        	break;
+        }
+
         default:
 			check( false );
             break;

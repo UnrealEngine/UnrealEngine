@@ -54,6 +54,7 @@
 #include "MuR/OpMeshTransformWithMesh.h"
 #include "MuR/OpMeshTransformWithBone.h"
 #include "MuR/OpSkeletalMeshMerge.h"
+#include "MuR/OpPrimitiveExprBuild.h"
 #include "MuR/Operations.h"
 #include "MuR/Parameters.h"
 #include "MuR/System.h"
@@ -66,6 +67,10 @@
 #include "MuR/External/VectorAdapter.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Templates/Tuple.h"
+
+#include "MuR/PrimitiveExpr.h"
+#include "MuR/OpPrimitiveSdfExprEval.h"
+
 
 #if MUTABLE_DEBUG_CODERUNNER_TASK_SCHEDULE_CALLSTACK
 #include "GenericPlatform/GenericPlatformStackWalk.h"
@@ -416,6 +421,7 @@ namespace UE::Mutable::Private
             case EDataType::InstancedStruct:	StoreInstancedStruct( cat, LoadInstancedStruct(rat) ); break;
             case EDataType::LOD:				StoreLOD( cat, LoadLOD(rat) ); break;
 			case EDataType::AnimClass:		StoreAnimClass( cat, LoadAnimClass(rat) ); break;
+			case EDataType::PrimitiveExpr:	GetMemory().StorePrimitiveExpr( cat, GetMemory().LoadPrimitiveExpr(rat) ); break;
 			case EDataType::StrongObject:	StoreStrongObject( cat, LoadStrongObject(rat) ); break;
             default:
                 // Not implemented
@@ -476,6 +482,7 @@ namespace UE::Mutable::Private
 				case EDataType::Material:			StoreMaterial(Item, MakeManaged<FMaterial>()); break;
 				case EDataType::InstancedStruct:	StoreInstancedStruct(Item, MakeManaged<FInstancedStruct>()); break;
 				case EDataType::SkeletalMesh:		StoreSkeletalMesh(Item, MakeManaged<FSkeletalMesh>()); break;
+				case EDataType::PrimitiveExpr:		GetMemory().StorePrimitiveExpr(Item, MakeManaged<FPrimitiveExpr>()); break;
 				case EDataType::AnimClass:			StoreAnimClass(Item, MakeManaged<FAnimClass>()); break;
 				case EDataType::StrongObject:		StoreStrongObject(Item, nullptr); break;
 				default:
@@ -567,6 +574,7 @@ namespace UE::Mutable::Private
 			case EDataType::Material:			StoreMaterial(ItemAddress, LoadMaterial(ResultAddress)); break;
 			case EDataType::InstancedStruct:	StoreInstancedStruct(ItemAddress, LoadInstancedStruct(ResultAddress)); break;
 			case EDataType::SkeletalMesh:		StoreSkeletalMesh(ItemAddress, LoadSkeletalMesh(ResultAddress)); break;
+			case EDataType::PrimitiveExpr:		GetMemory().StorePrimitiveExpr(ItemAddress, GetMemory().LoadPrimitiveExpr(ResultAddress)); break;
 			case EDataType::AnimClass:			StoreAnimClass(ItemAddress, LoadAnimClass(ResultAddress)); break;
 			case EDataType::StrongObject:		StoreStrongObject(ItemAddress, LoadStrongObject(ResultAddress)); break;
             default:
@@ -7130,6 +7138,7 @@ namespace UE::Mutable::Private
 		case EOpType::IS_CONDITIONAL:
 		case EOpType::MA_CONDITIONAL:
 		case EOpType::PR_CONDITIONAL:
+		case EOpType::PE_CONDITIONAL:
 		case EOpType::HO_CONDITIONAL:
             RunCode_Conditional(Item);
             break;
@@ -7153,6 +7162,7 @@ namespace UE::Mutable::Private
 		case EOpType::SK_SWITCH:
 		case EOpType::AC_SWITCH:
 		case EOpType::LD_SWITCH:
+		case EOpType::PE_SWITCH:
 		case EOpType::HO_SWITCH:
             RunCode_Switch(Item);
             break;
@@ -8431,7 +8441,104 @@ namespace UE::Mutable::Private
 			};
 			break;
 		}
-			
+		
+		case EOpType::SK_MAKEFROMPRIMITIVE:
+		{
+			break;
+		}
+
+		case EOpType::SK_CLIPWITHPRIMITIVE:
+		{	
+			FOperation::FSkeletalMeshClipWithPrimitiveExprArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshClipWithPrimitiveExprArgs>(Item.At);
+		
+			switch (Item.Stage)
+			{
+				case 0:
+				{
+					AddOp(FScheduledOp(Item.At, Item, 1),
+							FScheduledOp(Args.Source, Item),
+							FScheduledOp(Args.Primitive, Item));
+					break;
+				}
+				case 1:
+				{
+					MUTABLE_CPUPROFILER_SCOPE(SK_CLIPMESHWITHMESH);
+
+					TManagedPtr<const FSkeletalMesh> Source = GetMemory().LoadSkeletalMesh(FScheduledOp(Args.Source, Item));
+					TManagedPtr<const FPrimitiveExpr> ClipPrimitive = GetMemory().LoadPrimitiveExpr(FScheduledOp(Args.Primitive, Item));
+
+					if (Source && ClipPrimitive)
+					{
+						bool bInitialGeneration;
+						uint8 ItemLODIndex;
+						uint8 ItemFirstLODResident;
+						uint8 ItemFirstLODAvailable;
+						uint8 ItemNumLODs;
+						SkeletalMeshOptionsUnpack(Item.ExecutionOptions, bInitialGeneration, ItemLODIndex, ItemFirstLODResident, ItemFirstLODAvailable, ItemNumLODs);
+					
+						const int32 GeometryLODBegin = bInitialGeneration ? ItemFirstLODResident : ItemLODIndex;
+						const int32 GeometryLODEnd   = bInitialGeneration ? ItemNumLODs : ItemLODIndex + 1;
+
+						TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(Source));
+
+						FCompiledPrimitiveSdfExpr CompiledSdfExpr;
+						CompilePrimitiveExprForSdfEvaluation(CompiledSdfExpr, *ClipPrimitive);
+
+						for (int32 LODIndex = GeometryLODBegin; LODIndex < GeometryLODEnd; ++LODIndex)
+						{
+							if (!Result->LODs.IsValidIndex(LODIndex) || !Result->LODs[LODIndex])
+							{
+								continue;
+							}
+							
+							TManagedPtr<FLOD> MutableLOD = UE::Mutable::Private::CloneOrTakeOver<FLOD>(MoveTemp(Result->LODs[LODIndex]));
+
+							const int32 NumMeshes = MutableLOD->Meshes.Num();
+							for (int32 MeshIndex = 0; MeshIndex < NumMeshes; ++MeshIndex)
+							{
+								if (!MutableLOD->Meshes[MeshIndex]) 
+								{
+									continue;
+								}	
+
+								check(!MutableLOD->Meshes[MeshIndex]->GetVertexBuffers().IsDescriptor());
+
+								TBitArray<> VerticesToCull;
+
+								MeshClipClassifyVerticesWithSdfEvaluation(
+										VerticesToCull,
+										TNotNull<const FMesh*>(MutableLOD->Meshes[MeshIndex].Get()),
+										CompiledSdfExpr);
+
+								if (VerticesToCull.Find(true) != INDEX_NONE)
+								{
+									TManagedPtr<FMesh> MutableMesh = CloneOrTakeOver(MoveTemp(MutableLOD->Meshes[MeshIndex]));
+
+									const bool bRemoveIfAllVerticesCulled = Args.FaceCullStrategy == EFaceCullStrategy::AllVerticesCulled;
+									MeshRemoveVerticesWithCullSet(MutableMesh.Get(), VerticesToCull, bRemoveIfAllVerticesCulled);
+
+									MutableLOD->Meshes[MeshIndex] = MutableMesh;
+								}
+							}
+
+							Result->LODs[LODIndex] = MutableLOD;
+						}
+
+						StoreSkeletalMesh(Item, Result);
+					}
+					else
+					{
+						StoreSkeletalMesh(Item, Source);
+					}
+
+					break;
+				}
+				
+				default: 
+					check(false);
+			};
+			break;
+		}
 		case EOpType::SK_TRANSFORM:
 		{
 			MUTABLE_CPUPROFILER_SCOPE(SK_TRANSFORM)
@@ -8511,7 +8618,6 @@ namespace UE::Mutable::Private
 
 			break;
 		}
-
 			
 		case EOpType::SK_TRANSFORMWITHBONE:
 		{
@@ -8582,7 +8688,116 @@ namespace UE::Mutable::Private
 			}
 			break;
 		}
+		
+		case EOpType::PE_CONSTANT:
+		{	
+			FOperation::PrimitiveExprConstantArgs Args = Program.GetOpArgs<FOperation::PrimitiveExprConstantArgs>(Item.At);
+
+			TManagedPtr<FPrimitiveExpr> Result = MakeManaged<FPrimitiveExpr>();
 			
+			if (Program.ConstantPrimitiveExprs.IsValidIndex(Args.Value))
+			{
+				*Result = Program.ConstantPrimitiveExprs[Args.Value];
+			}
+			else
+			{
+				UE_LOGF(LogMutableCore, Error, "Invalid constant Primitive found. Using empty primitive.");
+				*Result = MakeEmpty();
+			}
+
+			GetMemory().StorePrimitiveExpr(Item, Result);
+
+			break;
+		}
+
+		case EOpType::PE_PARAMETER:
+		{
+			FOperation::ParameterArgs Args = Program.GetOpArgs<FOperation::ParameterArgs>(Item.At);
+			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.variable);
+            
+			TManagedPtr<FPrimitiveExpr> V = MakeManaged<FPrimitiveExpr>();
+
+            Parameters.GetPrimitiveValue(Args.variable, *V, Index.Get());
+
+            GetMemory().StorePrimitiveExpr(Item, V);
+
+			break;
+		}
+
+		case EOpType::PE_BUILDEXPR:
+		{
+			FOperation::FPrimitiveExprBuildArgs Args = Program.GetOpArgs<FOperation::FPrimitiveExprBuildArgs>(Item.At);
+			const uint8* OperantsDataBegin = Program.GetOpArgsPointer(Item.At) + sizeof(FOperation::FPrimitiveExprBuildArgs);
+
+			TArray<FOperation::ADDRESS, TInlineAllocator<2>> OperantAddress;
+			OperantAddress.SetNumUninitialized(Args.NumOperants);
+
+			for (int32 I = 0; I < Args.NumOperants; ++I)
+			{
+				const uint8* OperantData = OperantsDataBegin + I*sizeof(FOperation::ADDRESS);
+				FMemory::Memcpy(&OperantAddress[I], OperantData, sizeof(FOperation::ADDRESS)); 
+			}
+
+			switch (Item.Stage)
+			{
+				case 0:
+				{
+					TArray<FScheduledOp, TInlineAllocator<2>> Deps;
+					Deps.SetNum(Args.NumOperants);
+
+					for (int32 I = 0; I < Args.NumOperants; ++I)
+					{
+						Deps[I] = FScheduledOp(OperantAddress[I], Item, 0);
+					}
+
+					AddOp(FScheduledOp(Item.At, Item, 1), Deps);
+
+					break;
+				}
+				case 1:
+				{
+					TArray<TManagedPtr<const FPrimitiveExpr>, TInlineAllocator<2>> Operants;
+					Operants.SetNum(Args.NumOperants);
+
+					for (int32 I = 0; I < Args.NumOperants; ++I)
+					{
+						Operants[I] = GetMemory().LoadPrimitiveExpr(FCacheAddress(OperantAddress[I], Item));
+					}
+
+					TArray<TNotNull<const FPrimitiveExpr*>, TInlineAllocator<2>> SanitizedOperants;
+					
+					const FPrimitiveExpr Empty = MakeEmpty();
+
+					for (TManagedPtr<const FPrimitiveExpr>& ManagedOp : Operants)
+					{
+						if (ManagedOp)
+						{
+							SanitizedOperants.Add(ManagedOp.Get());
+						}
+						else
+						{
+							SanitizedOperants.Add(&Empty);
+						}
+					}
+
+					TManagedPtr<FPrimitiveExpr> Result = MakeManaged<FPrimitiveExpr>();
+					BuildPrimitiveExpr(*Result, static_cast<FPrimitiveExpr::EOpType>(Args.OpType), SanitizedOperants);
+
+					GetMemory().StorePrimitiveExpr(Item, Result);
+
+					break;
+				}
+				default:
+				{
+					unimplemented();
+					break;
+				}
+			};
+
+			break;
+		}
+
+
 		default:
 		{
 			EDataType DataType = GetOpDataType(type);

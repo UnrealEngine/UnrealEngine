@@ -159,6 +159,7 @@ namespace UE::Mutable::Private
 			SkeletalMeshTransform,
 			SkeletalMeshTransformWithBone,
 			SkeletalMeshClipWithSkeletalMesh,
+			SkeletalMeshClipWithPrimitive,
 
 			SkeletalMeshObject,
 			SkeletalMeshObjectCast,
@@ -230,7 +231,14 @@ namespace UE::Mutable::Private
 			ImageMaterialBreak,
 			ScalarMaterialBreak,
 			ColorMaterialBreak,
-			
+
+			Primitive,
+			PrimitiveConstant,
+			PrimitiveParameter,
+			PrimitiveBuildExpr,
+			PrimitiveConditional,
+			PrimitiveSwitch,
+
 			Count
 		};
 

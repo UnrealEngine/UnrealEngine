@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MuR/PrimitiveExpr.h"
 #include "MuR/Serialisation.h"
 #include "MuR/ManagedPointer.h"
 #include "MuR/RefCounted.h"
@@ -30,7 +31,6 @@ namespace UE::Mutable::Private
 	class FParameters;
     class FRangeIndex;
 	class FModel;
-
 
     /** Model parameter types. */
     enum class EParameterType : uint32
@@ -69,6 +69,8 @@ namespace UE::Mutable::Private
     	Matrix,
 
     	InstancedStruct,
+
+		Primitive,
 
 		/** An externally provided Anim Class (a UAnimInstance subclass), carried as a passthrough object. */
 		AnimClass,
@@ -395,6 +397,7 @@ namespace UE::Mutable::Private
 	using FParamStringType = TIndirectObject<FString>;
 	using FParamMatrixType = TIndirectObject<FMatrix44f>;
 	using FParamInstancedStructType = TManagedPtr<const FInstancedStruct>; // TSharedPtr always valid and FInstancedStruct always initialized to its type.
+	using FParamPrimitiveType = TIndirectObject<FPrimitiveExpr>;
 
 	/** Value of every soft object parameter type (\see IsSoftObjectParameterType). The concrete type is
 	  * not part of the value: EParameterType tells the consumers what the referenced object is. */
@@ -409,6 +412,7 @@ namespace UE::Mutable::Private
 		FParamStringType,
 		FParamMatrixType,
 		FParamInstancedStructType,
+		FParamPrimitiveType,
 		FParamSoftObjectType>;
 
     // static_assert to track ParameterValue size changes. It is ok to change if needed.
@@ -755,6 +759,18 @@ namespace UE::Mutable::Private
 		//! \param Value Instanced Struct interface to set as value.
 		//! \param RangeIndex Only for multidimensional parameters: relevant position to set in the ranges
 		UE_API void SetInstancedStructValue(int32 Index, const TManagedPtr<const FInstancedStruct>& Value, const FRangeIndex* RangeIndex = nullptr);
+
+		//! Return the value of an Primitive parameter.
+		//! \param Index Index of the parameter from 0 to GetCount()-1
+		//! \param OutValue Primitive where the value will be stored. Left empty if the parameter has no value set.
+		//! \param RangeIndex Only for multidimensional parameters: relevant position to get in the ranges
+		UE_API void GetPrimitiveValue(int32 Index, FPrimitiveExpr& OutValue, const FRangeIndex* RangeIndex = nullptr) const;
+
+		//! If the parameter is of the Primitive type, set its value.
+		//! \param Index Index of the parameter from 0 to GetCount()-1
+		//! \param Value Primitive to set as value.
+		//! \param RangeIndex Only for multidimensional parameters: relevant position to set in the ranges
+		UE_API void SetPrimitiveValue(int32 Index, const FPrimitiveExpr& Value, const FRangeIndex* RangeIndex = nullptr);
 
         //! Utility method to compare the values of a specific parameter with the values of another
         //! FParameters object. It returns false if type or values are different.

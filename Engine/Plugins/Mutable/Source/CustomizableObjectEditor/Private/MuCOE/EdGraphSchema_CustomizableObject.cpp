@@ -121,9 +121,14 @@
 #include "Nodes/CONodeBoolConstant.h"
 #include "Nodes/CONodeBoolIsNull.h"
 #include "Nodes/CONodeBoolPerPlatform.h"
+#include "Nodes/CONodeConditional.h"
 #include "Nodes/CONodeClipMeshWithMesh.h"
 #include "Nodes/CONodeClipSkeletalMeshWithSkeletalMesh.h"
-#include "Nodes/CONodeConditional.h"
+#include "Nodes/CONodeClipSkeletalMeshWithPrimitive.h"
+#include "Nodes/CONodePrimitiveConstant.h"
+#include "Nodes/CONodePrimitiveOp.h"
+#include "Nodes/CONodePrimitiveParameter.h"
+#include "Nodes/CONodePrimitiveUnaryOp.h"
 #include "Nodes/CONodeExternalOperation.h"
 #include "Nodes/CONodeExternalTypeParameter.h"
 #include "Nodes/CONodeRemoveMesh.h"
@@ -335,6 +340,7 @@ const FName UEdGraphSchema_CustomizableObject::PC_PoseAsset("poseAsset");
 const FName UEdGraphSchema_CustomizableObject::PC_Transform("transform");
 const FName UEdGraphSchema_CustomizableObject::PC_String("string");
 const FName UEdGraphSchema_CustomizableObject::PC_StaticMesh("staticMesh");
+const FName UEdGraphSchema_CustomizableObject::PC_Primitive("primitive");
 
 // DO NOT change the values because it will break the external pin nodes!
 const FName UEdGraphSchema_CustomizableObject::PSC_Material_Override("overrideMaterial");
@@ -343,7 +349,7 @@ const FName UEdGraphSchema_CustomizableObject::PSC_Material_Overlay("overlayMate
 
 // Add more pin types to this array if needed
 const TArray<FName> UEdGraphSchema_CustomizableObject::SupportedMacroPinTypes = { PC_Object, PC_Component, PC_MeshSection, PC_Modifier, PC_Mesh, PC_Texture,
-	PC_Texture_Passthrough, PC_Projector, PC_GroupProjector, PC_Color, PC_Float, PC_Enum, PC_Stack, PC_Material, PC_PoseAsset, PC_Transform, PC_String, PC_SkeletalMesh, PC_SkeletalMesh_Passthrough };
+	PC_Texture_Passthrough, PC_Projector, PC_GroupProjector, PC_Color, PC_Float, PC_Enum, PC_Stack, PC_Material, PC_PoseAsset, PC_Transform, PC_String, PC_SkeletalMesh, PC_SkeletalMesh_Passthrough, PC_Primitive };
 
 
 // Node categories
@@ -592,6 +598,7 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshVariation>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshTransformWithBone>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeClipSkeletalMeshWithSkeletalMesh>(),
+			ContextMenuBuilder.CreateTemplateNode<UCONodeClipSkeletalMeshWithPrimitive>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeSkeletalMeshParameter>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshMake_V2>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshMerge>(),
@@ -727,7 +734,35 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 
 		AddNewNodeCategoryActionsFiltered(TransformTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Transform), GeneralGrouping, Filter);
 	}
-	
+
+	{
+		UCustomizableObjectNode* PrimitiveTemplateNodes[] =
+		{
+			ContextMenuBuilder.CreateTemplateNode<UCONodePrimitiveConstant>(),
+			ContextMenuBuilder.CreateTemplateNode<UCONodePrimitiveParameter>(),
+		};
+
+		AddNewNodeCategoryActionsFiltered(PrimitiveTemplateNodes, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Primitive), GeneralGrouping, Filter);
+
+		const UEnum* OperationEnum = StaticEnum<EMutablePrimitiveOperation>();
+		for (int32 OperationIndex = 0; OperationIndex < OperationEnum->NumEnums() - 1; ++OperationIndex)
+		{
+			UCONodePrimitiveOp* Node = ContextMenuBuilder.CreateTemplateNode<UCONodePrimitiveOp>();
+			Node->Operation = static_cast<EMutablePrimitiveOperation>(OperationEnum->GetValueByIndex(OperationIndex));
+
+			AddNewNodeActionFiltered(Node, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Primitive), GeneralGrouping, Filter);
+		}
+
+		const UEnum* UnaryOperationEnum = StaticEnum<EMutablePrimitiveUnaryOperation>();
+		for (int32 OperationIndex = 0; OperationIndex < UnaryOperationEnum->NumEnums() - 1; ++OperationIndex)
+		{
+			UCONodePrimitiveUnaryOp* Node = ContextMenuBuilder.CreateTemplateNode<UCONodePrimitiveUnaryOp>();
+			Node->Operation = static_cast<EMutablePrimitiveUnaryOperation>(UnaryOperationEnum->GetValueByIndex(OperationIndex));
+
+			AddNewNodeActionFiltered(Node, ContextMenuBuilder, GetPinCategoryFriendlyName(PC_Primitive), GeneralGrouping, Filter);
+		}
+	}
+
 	{
 		UCustomizableObjectNode* ProjectorTemplateNodes[] =
 		{
@@ -836,7 +871,7 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 	}
 	
 	{
-		TArray<FName> PinTypes({ PC_MeshSection, PC_Mesh, PC_Texture, PC_Projector, PC_Color, PC_Float, PC_Transform, PC_Texture_Passthrough, PC_Material, PC_Component, PC_SkeletalMesh, PC_SkeletalMesh_Passthrough, PC_AnimClass });
+		TArray<FName> PinTypes({ PC_MeshSection, PC_Mesh, PC_Texture, PC_Projector, PC_Color, PC_Float, PC_Transform, PC_Texture_Passthrough, PC_Material, PC_Component, PC_SkeletalMesh, PC_SkeletalMesh_Passthrough, PC_AnimClass, PC_Primitive  });
 		
 		// External Types
 		for (const TTuple<FName, TStrongObjectPtr<const UScriptStruct>>& Pair : ExternalPinTypes)
@@ -1030,6 +1065,7 @@ FLinearColor UEdGraphSchema_CustomizableObject::GetPinTypeColor(const FName& Typ
 		PinCategoryColors.Add(PC_Wildcard, FLinearColor(1.000000f, 1.000000f, 1.000000f, 1.000000f));
 		PinCategoryColors.Add(PC_Transform, FLinearColor(FColorList::Orange)); 
 		PinCategoryColors.Add(PC_String, FLinearColor(0.700000f, 0.010000f, 0.660000f, 1.000000f));
+		PinCategoryColors.Add(PC_Primitive, FLinearColor(0.440000f, 0.540000f, 0.950000f, 1.000000f));
 
 		{
 			const FLinearColor Color = AssetDefinitionRegistry->GetAssetDefinitionForClass(UMaterialInterface::StaticClass())->GetAssetColor();
@@ -1806,6 +1842,10 @@ FName UEdGraphSchema_CustomizableObject::GetPinCategoryName(const FName& PinCate
 	{
 		return TEXT("String");
 	}
+	else if (PinCategory == PC_Primitive)
+	{
+		return TEXT("Primitive");
+	}
 	else
 	{
 		for (const FRegisteredCustomizableObjectPinType& PinType : ICustomizableObjectModule::Get().GetExtendedPinTypes())
@@ -2003,7 +2043,11 @@ FText UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(const FName&
 	{
 		return LOCTEXT("String_Pin_Category", "String");
 	}
-	
+	else if (PinCategory == PC_Primitive)
+	{
+		return LOCTEXT("Primitive_Pin_Category", "Primitive");
+	}
+
 	for (const FRegisteredCustomizableObjectPinType& PinType : ICustomizableObjectModule::Get().GetExtendedPinTypes())
 	{
 		if (PinType.PinType.Name == PinCategory)

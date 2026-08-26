@@ -4,6 +4,7 @@
 
 #include "GenerateMutableSource.h"
 #include "GenerateMutableSourceFloat.h"
+#include "GenerateMutableSourcePrimitive.h"
 #include "GenerateMutableSourceBool.h"
 #include "GenerateMutableSourceMacro.h"
 #include "GenerateMutableSourceMaterial.h"
@@ -25,12 +26,14 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 
 #include "GenerateMutableSourceSkeletalMeshObject.h"
+#include "MuCOE/Nodes/CONodeClipSkeletalMeshWithPrimitive.h"
 #include "MuCOE/Nodes/CONodeClipSkeletalMeshWithSkeletalMesh.h"
 #include "MuCOE/Nodes/CONodeConditional.h"
 #include "MuCOE/Nodes/CONodeSkeletalMeshMake_V2.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
 #include "MuR/MutableTrace.h"
 #include "MuT/NodeSkeletalMeshConvert.h"
+#include "MuT/NodeSkeletalMeshClipWithPrimitive.h"
 #include "MuT/NodeSkeletalMeshClipWithSkeletalMesh.h"
 #include "MuT/NodeSkeletalMeshMerge.h"
 #include "MuT/NodeSkeletalMeshModify.h"
@@ -556,7 +559,42 @@ namespace UE::Mutable::Private
 		}
 
 		Result->FaceCullStrategy = Node.FaceCullStrategy;
-		
+
+		return Result;
+	}
+
+	Ptr<NodeSkeletalMesh> GenerateMutableSourceSkeletalMeshClipWithPrimitive(const UCONodeClipSkeletalMeshWithPrimitive& Node, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
+	{
+		Ptr<NodeSkeletalMeshClipWithPrimitive> Result = new NodeSkeletalMeshClipWithPrimitive();
+
+		// Base Mesh
+		const UEdGraphPin* BaseSkeletalMeshPin = Node.BaseSkeletalMeshPin.Get();
+		check(BaseSkeletalMeshPin);
+		if (const UEdGraphPin* ConnectedSkeletalMeshPin = FollowInputPin(*BaseSkeletalMeshPin))
+		{
+			Result->Source = GenerateMutableSourceSkeletalMesh(ConnectedSkeletalMeshPin, GenerationContext, Options);
+		}
+		else
+		{
+			const FText ErrorMsg = LOCTEXT("ClipSkeletalMeshWithPrimitive_Base_Mesh_missing", "This node requires an input base skeletal mesh.");
+			GenerationContext.Log(ErrorMsg, &Node, EMessageSeverity::Warning);
+		}
+
+		// Clipping primitive
+		const UEdGraphPin* ClipPrimitivePin = Node.ClipPrimitivePin.Get();
+		check(ClipPrimitivePin);
+		if (const UEdGraphPin* ConnectedPrimitivePin = FollowInputPin(*ClipPrimitivePin))
+		{
+			Result->ClipPrimitive = GenerateMutableSourcePrimitive(ConnectedPrimitivePin, GenerationContext);
+		}
+		else
+		{
+			const FText ErrorMsg = LOCTEXT("ClipSkeletalMeshWithPrimitive_Clipping_Primitive_missing", "This node requires an input clipping primitive.");
+			GenerationContext.Log(ErrorMsg, &Node, EMessageSeverity::Warning);
+		}
+
+		Result->FaceCullStrategy = Node.FaceCullStrategy;
+
 		return Result;
 	}
 
@@ -603,7 +641,6 @@ namespace UE::Mutable::Private
 		return Result;
 	};
 
-	
 	Ptr<NodeSkeletalMesh> GenerateMutableSourceSkeletalMesh(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext, const FSourceSkeletalMeshOptions& Options)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(GenerateMutableSourceSkeletalMesh);
@@ -667,6 +704,10 @@ namespace UE::Mutable::Private
 		else if (UCONodeClipSkeletalMeshWithSkeletalMesh* SkeletalMeshClipNode = Cast<UCONodeClipSkeletalMeshWithSkeletalMesh>(Node))
 		{
 			Result = GenerateMutableSourceSkeletalMeshClip(*SkeletalMeshClipNode, GenerationContext, Options);
+		}
+		else if (UCONodeClipSkeletalMeshWithPrimitive* SkeletalMeshClipWithPrimitiveNode = Cast<UCONodeClipSkeletalMeshWithPrimitive>(Node))
+		{
+			Result = GenerateMutableSourceSkeletalMeshClipWithPrimitive(*SkeletalMeshClipWithPrimitiveNode, GenerationContext, Options);
 		}
 		else if (UCONodeSkeletalMeshTransformWithBone* SkeletalMeshTransformWithBone = Cast<UCONodeSkeletalMeshTransformWithBone>(Node))
 		{

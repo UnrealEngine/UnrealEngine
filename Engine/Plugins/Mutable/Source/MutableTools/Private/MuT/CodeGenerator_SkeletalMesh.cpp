@@ -10,11 +10,13 @@
 #include "MuT/ASTOpSkeletalMeshMorph.h"
 #include "MuT/ASTOpSkeletalMeshReshape.h"
 #include "MuT/ASTOpSkeletalMeshMerge.h"
+#include "MuT/ASTOpSkeletalMeshClipWithPrimitive.h"
 #include "MuT/ASTOpSkeletalMeshClipWithMesh.h"
 #include "MuT/ASTOpSkeletalMeshToMutable.h"
 #include "MuT/ASTOpSkeletalMeshTransform.h"
 #include "MuT/ASTOpSkeletalMeshTransformWithBone.h"
 #include "MuT/NodeSkeletalMesh.h"
+#include "MuT/NodeSkeletalMeshClipWithPrimitive.h"
 #include "MuT/NodeSkeletalMeshClipWithSkeletalMesh.h"
 #include "MuT/NodeSkeletalMeshConvert.h"
 #include "MuT/NodeSkeletalMeshMorph.h"
@@ -93,6 +95,10 @@ namespace UE::Mutable::Private
 
 		case Node::EType::SkeletalMeshClipWithSkeletalMesh:
 			GenerateSkeletalMesh_ClipWithSkeletalMesh(Result, Options, static_cast<const NodeSkeletalMeshClipWithSkeletalMesh*>(Node.get()));
+			break;
+
+		case Node::EType::SkeletalMeshClipWithPrimitive:
+			GenerateSkeletalMesh_ClipWithPrimitive(Result, Options, static_cast<const NodeSkeletalMeshClipWithPrimitive*>(Node.get()));
 			break;
 			
 		case Node::EType::SkeletalMeshReshape:
@@ -405,6 +411,25 @@ namespace UE::Mutable::Private
 		FSkeletalMeshGenerationResult ClipGenerationResult;
 		GenerateSkeletalMesh(ClipGenerationResult, Options, Node->ClipSkeletalMesh);
 		SkeletalMeshClipOp->Clip = ClipGenerationResult.SkeletalMeshOp;
+
+		SkeletalMeshClipOp->FaceCullStrategy = Node->FaceCullStrategy;
+
+		OutResult.SkeletalMeshOp = SkeletalMeshClipOp;
+	}
+
+
+	void CodeGenerator::GenerateSkeletalMesh_ClipWithPrimitive(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions& Options,
+		const NodeSkeletalMeshClipWithPrimitive* Node)
+	{
+		Ptr<ASTOpSkeletalMeshClipWithPrimitive> SkeletalMeshClipOp = new ASTOpSkeletalMeshClipWithPrimitive();
+
+		FSkeletalMeshGenerationResult SourceGenerationResult;
+		GenerateSkeletalMesh(SourceGenerationResult, Options, Node->Source);
+		SkeletalMeshClipOp->Source = SourceGenerationResult.SkeletalMeshOp;
+
+		FPrimitiveGenerationResult ClipPrimitiveGenerationResult;
+		GeneratePrimitive(ClipPrimitiveGenerationResult, Options.GenericOptions, Node->ClipPrimitive);
+		SkeletalMeshClipOp->ClipPrimitive = ClipPrimitiveGenerationResult.op;
 
 		SkeletalMeshClipOp->FaceCullStrategy = Node->FaceCullStrategy;
 

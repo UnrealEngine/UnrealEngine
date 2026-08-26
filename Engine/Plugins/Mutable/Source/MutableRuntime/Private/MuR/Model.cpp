@@ -125,6 +125,7 @@ namespace UE::Mutable::Private
 		Arch << ConstantLayouts;
 		Arch << ConstantProjectors;
 		Arch << ConstantMatrices;
+		Arch << ConstantPrimitiveExprs;
 		Arch << ConstantShapes;
 		Arch << ConstantCurves;
 		Arch << ConstantSkeletons;
@@ -160,6 +161,7 @@ namespace UE::Mutable::Private
 		Arch >> ConstantLayouts;
 		Arch >> ConstantProjectors;
 		Arch >> ConstantMatrices;
+		Arch >> ConstantPrimitiveExprs;
 		Arch >> ConstantShapes;
 		Arch >> ConstantCurves;
 		Arch >> ConstantSkeletons;
@@ -478,6 +480,21 @@ namespace UE::Mutable::Private
 	    FOperation::ADDRESS Index = FOperation::ADDRESS(ConstantCurves.AddUnique(Constant ));
 	    return Index;
     }
+
+	FOperation::ADDRESS FProgram::AddConstant(const FPrimitiveExpr& Constant)
+	{
+		int32 FoundIndex = ConstantPrimitiveExprs.IndexOfByPredicate(
+				[&Constant](const FPrimitiveExpr& V) { return EqualCompare(V, Constant); });
+
+		if (FoundIndex != INDEX_NONE)
+		{
+			return FOperation::ADDRESS(FoundIndex);
+		}
+		else
+		{
+			return ConstantPrimitiveExprs.Add(Constant);
+		}
+	}
 
 
     FOperation::ADDRESS FProgram::AddConstant(const TManagedPtr<const FMaterial>& Material)
@@ -882,6 +899,14 @@ namespace UE::Mutable::Private
 	        			case EParameterType::InstancedStruct:
 	        				pRes->SetInstancedStructValue(thisP, OldParameters->GetInstancedStructValue(p));
 	        				break;
+
+	        			case EParameterType::Primitive:
+	        			{
+	        				FPrimitiveExpr Primitive;
+	        				OldParameters->GetPrimitiveValue(p, Primitive);
+	        				pRes->SetPrimitiveValue(thisP, Primitive);
+	        				break;
+	        			}
 
                         default:
                             check(false);

@@ -929,6 +929,81 @@ namespace UE::Mutable::Private
     	}
 	}
 
+	void FParameters::GetPrimitiveValue(int32 Index, FPrimitiveExpr& OutValue, const FRangeIndex* RangeIndex) const
+	{
+    	check(Index >= 0 && Index < (int32)Values.Num());
+    	check(GetType(Index) == EParameterType::Primitive);
+
+    	// Early out in case of invalid parameters
+    	if (Index < 0 || Index >= (int32)Values.Num() || GetType(Index) != EParameterType::Primitive)
+    	{
+    		return;
+    	}
+
+    	// Single value case
+		if (!RangeIndex)
+    	{
+    		// Return the single value
+    		OutValue = Values[Index].Get<FParamPrimitiveType>().Get();
+    		return;
+    	}
+
+    	// Multivalue case
+    	check(RangeIndex->Parameter == Index);
+
+    	if (Index < MultiValues.Num())
+    	{
+    		const FParameterValue* Found = MultiValues[Index].Find(RangeIndex->Values);
+    		
+			if (Found)
+    		{
+    			OutValue = Found->Get<FParamPrimitiveType>().Get();
+    			return;
+    		}
+    	}
+
+    	// Multivalue parameter, but no multivalue set. Return single value.
+    	OutValue = Values[Index].Get<FParamPrimitiveType>().Get();
+	}
+
+	void FParameters::SetPrimitiveValue(int32 Index, const FPrimitiveExpr& Value, const FRangeIndex* RangeIndex)
+	{
+    	LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
+
+    	check(Index >= 0 && Index < (int32)Values.Num());
+    	check(GetType(Index) == EParameterType::Primitive);
+
+    	// Early out in case of invalid parameters
+    	if (Index < 0 || Index >= (int32)Values.Num() || GetType(Index) != EParameterType::Primitive)
+    	{
+    		return;
+    	}
+
+    	// Single value case
+    	if (!RangeIndex)
+    	{
+    		// Clear multivalue, if set.
+    		if (Index < MultiValues.Num())
+    		{
+    			MultiValues[Index].Empty();
+    		}
+
+    		Values[Index].Set<FParamPrimitiveType>(Value);
+    	}
+
+    	// Multivalue case
+    	else
+    	{
+    		check(RangeIndex->Parameter == Index);
+
+    		if (Index >= MultiValues.Num())
+    		{
+    			MultiValues.SetNum(Index + 1);
+    		}
+
+    		MultiValues[Index].FindOrAdd(RangeIndex->Values).Set<FParamPrimitiveType>(Value);
+    	}
+	}
 
 	FProjector FParameters::GetProjectorValue( int32 Index, const FRangeIndex* Pos ) const
     {
@@ -971,7 +1046,6 @@ namespace UE::Mutable::Private
         // Multivalue parameter, but no multivalue set. Return single value.
         return Values[Index].Get<FParamProjectorType>();
     }
-
 
 	void FParameters::GetProjectorValue( int32 ParameterIndex,
 		EProjectorType* OutType,

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MuCO/CustomizableObjectParameterTypeDefinitions.h"
 #include "Toolkits/AssetEditorToolkit.h"
 
 class UPointLightComponent;
@@ -82,7 +83,19 @@ public:
 	/** Hide the clipping mesh gizmo from the NodeMeshClipWithMesh.
 	 * Synchronizes all editor widgets so that the selection and the widgets is always consistent. */
 	virtual void HideGizmoClipMesh() {}
-	
+
+	/** Draw the primitive authored on a node, with transform handles on it.
+	 *
+	 * @param Node Selected node.
+	 * @param Primitive The node's own authored primitive, drawn and written to by the transform handles.
+	 * @param bIsParameterDefault True when Primitive is a parameter's default, which an instance is free to replace. */
+	virtual void ShowGizmoPrimitive(UCustomizableObjectNode& Node, TInstancedStruct<FCustomizableObjectPrimitive>* Primitive, bool bIsParameterDefault) {}
+
+	/** Hide the primitive drawing.
+	 * Synchronizes all editor widgets so that the selection and the widgets is always consistent. */
+	virtual void HideGizmoPrimitive() {}
+
+
 	/** Show the light gizmo of the light.
 	 * Synchronizes all editor widgets so that the selection and the widgets is always consistent. */
 	virtual void ShowGizmoLight(ULightComponent& SelectedLight) {}

@@ -1054,6 +1054,7 @@ namespace ProgramCacheInternals
 		static inline const TManagedPtr<const FLOD> NullSkeletalMeshLOD = MakeManagedNull<const FLOD>();
 		static inline const TManagedPtr<const FSkeletalMesh> NullSkeletalMesh = MakeManagedNull<const FSkeletalMesh>();
 		static inline const TManagedPtr<const FAnimClass> NullAnimClass = MakeManagedNull<const FAnimClass>();
+		static inline const TManagedPtr<const FPrimitiveExpr> NullPrimitiveExpr = MakeManagedNull<const FPrimitiveExpr>();
 
 		static inline const TManagedPtr<const FImage> NullImage = MakeManagedNull<const FImage>();
 		static inline const TManagedPtr<const FMesh> NullMesh = MakeManagedNull<const FMesh>();
@@ -1073,6 +1074,7 @@ namespace ProgramCacheInternals
 		TOpCacheData<TManagedPtr<const FLOD>> LODCache;
 		TOpCacheData<TManagedPtr<const FSkeletalMesh>> SkeletalMeshCache;
 		TOpCacheData<TManagedPtr<const FAnimClass>> AnimClassCache;
+		TOpCacheData<TManagedPtr<const FPrimitiveExpr>> PrimitiveExprCache;
 
 		TOpCacheData<TManagedPtr<const FLayout>> LayoutCache;
 		TOpCacheData<TManagedPtr<const FImage>> ImageCache;
@@ -1166,6 +1168,10 @@ namespace ProgramCacheInternals
 			case EDataType::LOD:
 			{
 				return FTypeErasedOpCacheDataRef(Internals->LODCache);
+			}
+			case EDataType::PrimitiveExpr:
+			{
+				return FTypeErasedOpCacheDataRef(Internals->PrimitiveExprCache);
 			}
 			case EDataType::StrongObject:
 			{
@@ -1388,6 +1394,14 @@ namespace ProgramCacheInternals
 		check(Address.At == 0 || GetAddressDataType(Address.At) == EDataType::AnimClass);
 
 		bool bSuccess = GetInternals()->AnimClassCache.SetValue(Address, Value.IsSet() ? Value : ProgramCacheInternals::FProgramCacheInternals::NullAnimClass);
+		check(bSuccess);
+	}
+
+	void FProgramCache::StorePrimitiveExpr(FCacheAddress Address, const TManagedPtr<const FPrimitiveExpr>& Value)
+	{
+		check(Address.At == 0 || GetAddressDataType(Address.At) == EDataType::PrimitiveExpr);
+
+		bool bSuccess = GetInternals()->PrimitiveExprCache.SetValue(Address, Value.IsSet() ? Value : ProgramCacheInternals::FProgramCacheInternals::NullPrimitiveExpr);
 		check(bSuccess);
 	}
 
@@ -1646,6 +1660,17 @@ namespace ProgramCacheInternals
 		return Value;
 	}
 
+	TManagedPtr<const FPrimitiveExpr> FProgramCache::LoadPrimitiveExpr(FCacheAddress Address)
+	{
+		check(Address.At == 0 || GetAddressDataType(Address.At) == EDataType::PrimitiveExpr);
+
+		TManagedPtr<const FPrimitiveExpr> Value;
+		GetInternals()->PrimitiveExprCache.GetValue(Address, Value);
+
+		return Value;
+	}
+
+
 	FExtendedImageDesc FProgramCache::LoadImageDesc(FCacheAddress Address)
 	{
 		//checkSlow(GetAddressDataType(Address.At) == EDataType::Image);
@@ -1702,6 +1727,7 @@ namespace ProgramCacheInternals
 		GetInternals()->LODCache.Clear(ClearFlags);
 		GetInternals()->SkeletalMeshCache.Clear(ClearFlags);
 		GetInternals()->AnimClassCache.Clear(ClearFlags);
+		GetInternals()->PrimitiveExprCache.Clear(ClearFlags);
 
 		GetInternals()->ImageCache.Clear(ClearFlags);
 		GetInternals()->MeshCache.Clear(ClearFlags);

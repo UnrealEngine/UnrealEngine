@@ -10,6 +10,7 @@
 #include "MuCO/MutableProjectorTypeUtils.h"
 #include "MuCO/CustomizableObjectExternalAssetCollector.h"
 #include "MuR/Model.h"
+#include "MuCO/MutablePrimitiveTypeUtils.h"
 #include "MuR/Parameters.h"
 #include "MuR/Ptr.h"
 #include "Engine/Texture2D.h"
@@ -345,6 +346,26 @@ void FCustomizableObjectInstanceDescriptor::SaveDescriptor(FArchive& Ar, bool bU
 			break;
 		}
 			
+		case EMutableParameterType::Primitive:
+		{
+			TInstancedStruct<FCustomizableObjectPrimitive> Value;
+
+			for (const FCustomizableObjectPrimitiveParameterValue& P : PrimitiveParameters)
+			{
+				if (P.ParameterName == Name)
+				{
+					Value = P.ParameterValue;
+					break;
+				}
+			}
+
+			// This writes the struct type alongside the data, so it ignores bUseCompactDescriptor. The same is
+			// already true of the other struct valued parameters.
+			Value.Serialize(Ar);
+
+			break;
+		}
+
 		case EMutableParameterType::None:
 		{
 			UE_LOGF(LogMutable, Warning, "Found unknown parameter [%ls] when saving a Customizable Object Instance Descriptor", *Name);
@@ -651,6 +672,23 @@ void FCustomizableObjectInstanceDescriptor::LoadDescriptor(FArchive& Ar)
 			break;
 		}
 			
+		case EMutableParameterType::Primitive:
+		{
+			TInstancedStruct<FCustomizableObjectPrimitive> Value;
+			Value.Serialize(Ar);
+
+			for (FCustomizableObjectPrimitiveParameterValue& P : PrimitiveParameters)
+			{
+				if (P.ParameterName == Name)
+				{
+					P.ParameterValue = Value;
+					break;
+				}
+			}
+
+			break;
+		}
+
 		case EMutableParameterType::None:
 		{
 			UE_LOGF(LogMutable, Warning, "Found unknown parameter [%ls] when loading a Customizable Object Instance Descriptor", *Name);
@@ -1045,13 +1083,32 @@ TSharedPtr<UE::Mutable::Private::FParameters> FCustomizableObjectInstanceDescrip
 
 			break;
 		}
- 
+
+		case UE::Mutable::Private::EParameterType::Primitive:
+		{
+			for (const FCustomizableObjectPrimitiveParameterValue& PrimitiveParameter : PrimitiveParameters)
+			{
+				if (PrimitiveParameter.ParameterName == Name || (Uid.IsValid() && PrimitiveParameter.Id == Uid))
+				{
+					// An unset value leaves the compiled default in place rather than clearing the primitive.
+					if (PrimitiveParameter.ParameterValue.IsValid())
+					{
+						MutableParameters->SetPrimitiveValue(ParamIndex, PrimitiveUtils::MakePrimitiveExpr(PrimitiveParameter.ParameterValue));
+					}
+
+					break;
+				}
+			}
+
+			break;
+		}
+
 		default:
 			check(false); // Missing case.
 			break;
 		}
 	}
-	
+
 	return MutableParameters;
 }
  
@@ -1098,7 +1155,8 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 	TArray<FCustomizableObjectVectorParameterValue> OldVectorParameters = VectorParameters;
 	TArray<FCustomizableObjectProjectorParameterValue> OldProjectorParameters = ProjectorParameters;
 	TArray<FCustomizableObjectTransformParameterValue> OldTransformParameters = TransformParameters;
- 
+	TArray<FCustomizableObjectPrimitiveParameterValue> OldPrimitiveParameters = PrimitiveParameters;
+
 	BoolParameters.Reset();
 	IntParameters.Reset();
 	FloatParameters.Reset();
@@ -1110,7 +1168,8 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 	VectorParameters.Reset();
 	ProjectorParameters.Reset();
 	TransformParameters.Reset();
-	
+	PrimitiveParameters.Reset();
+
 	if (!CustomizableObject->GetPrivate()->GetModel())
 	{
 		UE_LOGF(LogMutable, Warning, "[ReloadParametersFromObject] No model in object [%ls], generated empty parameters for [%ls] ", *CustomizableObject->GetName(), *CustomizableObject->GetName());
@@ -1563,7 +1622,33 @@ void FCustomizableObjectInstanceDescriptor::ReloadParameters()
 
 			break;
 		}
-			
+
+		case UE::Mutable::Private::EParameterType::Primitive:
+		{
+			FCustomizableObjectPrimitiveParameterValue Param;
+			Param.ParameterName = Name;
+			Param.Id = Uid;
+
+			FCustomizableObjectPrimitiveParameterValue* Found = OldPrimitiveParameters.FindByPredicate(
+				[&Name, &Uid](const FCustomizableObjectPrimitiveParameterValue& P)
+				{
+					return P.ParameterName == Name || (Uid.IsValid() && P.Id == Uid);
+				});
+
+			if (Found)
+			{
+				Param.ParameterValue = Found->ParameterValue;
+			}
+			else
+			{
+				Param.ParameterValue = CustomizableObject->GetPrimitiveParameterDefaultValue(Name);
+			}
+
+			PrimitiveParameters.Add(Param);
+
+			break;
+		}
+
 		default:
 			check(false); // Missing case.
 			break;
@@ -1580,6 +1665,7 @@ bool FCustomizableObjectInstanceDescriptor::HasAnyParameters() const
 		!TextureParameters.IsEmpty() ||
 		!ProjectorParameters.IsEmpty() ||
 		!TransformParameters.IsEmpty() ||
+		!PrimitiveParameters.IsEmpty() ||
 		!VectorParameters.IsEmpty();
 }
  
@@ -2290,8 +2376,55 @@ void FCustomizableObjectInstanceDescriptor::SetTransformParameterSelectedOption(
 	// TODO: Multidimensional parameter support
 	TransformParameters[ParameterIndexInInstance].ParameterValue = TransformValue;
 }
+
+TInstancedStruct<FCustomizableObjectPrimitive> FCustomizableObjectInstanceDescriptor::GetPrimitiveParameterSelectedOption(const FString& PrimitiveParamName) const
+{
+	if (!CustomizableObject)
+	{
+		CustomizableObjectNullErrorMessage();
+		return FCustomizableObjectPrimitiveParameterValue::DEFAULT_PARAMETER_VALUE;
+	}
+
+	const int32 ParameterIndexInObject = CustomizableObject->GetPrivate()->FindParameter(PrimitiveParamName);
+	const int32 PrimitiveParamIndex = FindTypedParameterIndex(PrimitiveParamName, EMutableParameterType::Primitive);
+
+	if (ParameterIndexInObject >= 0 && PrimitiveParameters.IsValidIndex(PrimitiveParamIndex))
+	{
+		// TODO: Multidimensional parameter support
+		return PrimitiveParameters[PrimitiveParamIndex].ParameterValue;
+	}
+
+	LogParameterNotFoundWarning(PrimitiveParamName, ParameterIndexInObject, PrimitiveParamIndex, CustomizableObject, __FUNCTION__);
+
+	return FCustomizableObjectPrimitiveParameterValue::DEFAULT_PARAMETER_VALUE;
+}
+
+
+void FCustomizableObjectInstanceDescriptor::SetPrimitiveParameterSelectedOption(const FString& PrimitiveParamName, const TInstancedStruct<FCustomizableObjectPrimitive>& PrimitiveValue)
+{
+	if (!CustomizableObject)
+	{
+		CustomizableObjectNullErrorMessage();
+		return;
+	}
  
+	RETURN_ON_UNCOMPILED_CO(CustomizableObject, TEXT("Error: Cannot set Primitive parameter "));
  
+	const int32 ParameterIndexInObject = CustomizableObject->GetPrivate()->FindParameter(PrimitiveParamName);
+	const int32 ParameterIndexInInstance = FindTypedParameterIndex(PrimitiveParamName, EMutableParameterType::Primitive);
+ 
+	if (ParameterIndexInObject < 0 || ParameterIndexInInstance < 0)
+	{
+		// Early out since we could not find the parameter to set.
+		LogParameterNotFoundWarning(PrimitiveParamName, ParameterIndexInObject, ParameterIndexInInstance, CustomizableObject, __FUNCTION__);
+		return;
+	}
+ 
+	// TODO: Multidimensional parameter support
+	PrimitiveParameters[ParameterIndexInInstance].ParameterValue = PrimitiveValue;
+}
+
+
 bool FCustomizableObjectInstanceDescriptor::GetBoolParameterSelectedOption(const FString& BoolParamName) const
 {
 	if (!CustomizableObject)
@@ -3034,6 +3167,19 @@ void FCustomizableObjectInstanceDescriptor::SetDefaultValue(int32 ParamIndex)
 			FCustomizableObjectExternalTypeParameterValue& ExternalTypeParameter = ExternalTypeParameters[TypedIndex];
 			ExternalTypeParameter.ParameterValue = DefaultValue;
 			ExternalTypeParameter.ParameterRangeValues.Empty();
+		}
+		break;
+	}
+
+	case EMutableParameterType::Primitive:
+	{
+		TInstancedStruct<FCustomizableObjectPrimitive> DefaultValue = CustomizableObject->GetPrimitiveParameterDefaultValue(ParamName);
+
+		if (ensure(PrimitiveParameters.IsValidIndex(TypedIndex)))
+		{
+			FCustomizableObjectPrimitiveParameterValue& PrimitiveParameter = PrimitiveParameters[TypedIndex];
+			PrimitiveParameter.ParameterValue = DefaultValue;
+			PrimitiveParameter.ParameterRangeValues.Empty();
 		}
 		break;
 	}

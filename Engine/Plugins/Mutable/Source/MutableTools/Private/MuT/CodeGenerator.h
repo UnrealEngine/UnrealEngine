@@ -46,6 +46,7 @@
 namespace UE::Mutable::Private
 {
 	class NodeMaterialSkeletalMeshBreak;
+	class NodeSkeletalMeshClipWithPrimitive;
 	class NodeSkeletalMeshClipWithSkeletalMesh;
 	class NodeImageObject;
 	class NodeSkeletalMeshObjectConvert;
@@ -161,6 +162,12 @@ namespace UE::Mutable::Private
 	class NodeMatrix;
 	class NodeMatrixConstant;
 	class NodeMatrixParameter;
+	class NodePrimitive;
+	class NodePrimitiveConstant;
+	class NodePrimitiveBuildExpr;
+	class NodePrimitiveConditional;
+	class NodePrimitiveParameter;
+	class NodePrimitiveSwitch;
 	class NodeMatrixConditional;
 	class NodeProjectorConditional;
 	class NodeMeshTransformWithBone;
@@ -975,6 +982,7 @@ namespace UE::Mutable::Private
 		void GenerateSkeletalMesh_Transform(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshTransform*);
 		void GenerateSkeletalMesh_TransformWithBone(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshTransformWithBone*);
 		void GenerateSkeletalMesh_ClipWithSkeletalMesh(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshClipWithSkeletalMesh*);
+		void GenerateSkeletalMesh_ClipWithPrimitive(FSkeletalMeshGenerationResult& OutResult, const FSkeletalMeshGenerationOptions&, const NodeSkeletalMeshClipWithPrimitive*);
 
     	//-----------------------------------------------------------------------------------------
     	// Skeletal Mesh Object
@@ -1296,6 +1304,28 @@ namespace UE::Mutable::Private
     	void GenerateMatrix_Constant(FMatrixGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeMatrixConstant>&);
     	void GenerateMatrix_Parameter(FMatrixGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeMatrixParameter>&);
     	void GenerateMatrix_Conditional(FMatrixGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodeMatrixConditional>&);
+
+    	//-----------------------------------------------------------------------------------------
+    	// Primitives
+    	struct FPrimitiveGenerationResult
+    	{
+    		Ptr<ASTOp> op;
+    	};
+
+    	typedef TMap<FGeneratedCacheKey, FPrimitiveGenerationResult> FGeneratedPrimitiveMap;
+		struct FGeneratedPrimitives
+		{
+			UE::FMutex Mutex;
+			FGeneratedPrimitiveMap Map;
+		};
+		FGeneratedPrimitives GeneratedPrimitives;
+
+    	void GeneratePrimitive(FPrimitiveGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodePrimitive>&);
+    	void GeneratePrimitive_Constant(FPrimitiveGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodePrimitiveConstant>&);
+    	void GeneratePrimitive_BuildExpr(FPrimitiveGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodePrimitiveBuildExpr>&);
+    	void GeneratePrimitive_Parameter(FPrimitiveGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodePrimitiveParameter>&);
+    	void GeneratePrimitive_Switch(FPrimitiveGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodePrimitiveSwitch>&);
+    	void GeneratePrimitive_Conditional(FPrimitiveGenerationResult&, const FGenericGenerationOptions&, const Ptr<const NodePrimitiveConditional>&);
 
         //-----------------------------------------------------------------------------------------
         // Ranges

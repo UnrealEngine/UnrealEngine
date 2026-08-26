@@ -3,6 +3,7 @@
 #pragma once
 
 #include "IDetailCustomization.h"
+#include "MuCO/CustomizableObjectParameterTypeDefinitions.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
 #include "GameplayTagContainer.h"
@@ -153,9 +154,31 @@ private:
 	TSharedRef<SWidget> MakeTextureComboEntryWidget(TSharedPtr<FString> InItem) const;
 	TSharedRef<SWidget> OnGenerateWidgetProjectorParameter(TSharedPtr<FString> InItem) const;
 
-	// External Type FParmeter Functions
-	void OnExternalTypeParameterChanged(const FPropertyChangedEvent& PropertyChangedEvent, TSharedPtr<FStructOnScope> StructOnScope, FString ParamName, const int32 RangeIndex);
-	
+	// Instanced Struct Parameter Functions
+
+	/** Parameters carrying an instanced struct are rendered as a property row instead of a custom widget, so that
+	  * the stock instanced struct widget provides the type picker and the properties of the selected struct. */
+	bool IsInstancedStructParameter(int32 ParamIndexInObject) const;
+
+	/** Adds the parameter value under its group. Does nothing for other parameter types. */
+	void GenerateInstancedStructValueRow(IDetailGroup& ParameterGroup, const FString& ParamName, int32 ParamIndexInObject);
+
+	void OnInstancedStructParameterValueChanged(const FPropertyChangedEvent& PropertyChangedEvent, TSharedPtr<FStructOnScope> StructOnScope, FString ParamName, int32 ParamIndexInObject);
+
+	/** The struct the picker may offer, and whether that struct itself is a valid choice. Varies per parameter and
+	  * is only known once the object is compiled, so the row receives it as instance metadata. */
+	const UScriptStruct* GetInstancedStructParameterBaseStruct(const FString& ParamName, int32 ParamIndexInObject, bool& bOutExcludeBaseStruct) const;
+
+	/** The parameter value property the row stands in for, and takes its name from. Null for other parameter types. */
+	const FProperty* GetInstancedStructParameterSourceProperty(int32 ParamIndexInObject) const;
+
+	FInstancedStruct GetInstancedStructParameterValue(const FString& ParamName, int32 ParamIndexInObject) const;
+
+	void SetInstancedStructParameterValue(const FString& ParamName, int32 ParamIndexInObject, const FInstancedStruct& Value);
+
+	/** Value from before an interactive edit started, so the whole drag collapses into a single undo step. */
+	FInstancedStruct InstancedStructSliderStartValue;
+
 	// Parameter Functions
 	FReply OnCopyAllParameters();
 	FReply OnPasteAllParameters();

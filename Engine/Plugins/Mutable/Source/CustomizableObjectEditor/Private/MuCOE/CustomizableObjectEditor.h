@@ -75,6 +75,7 @@ enum class EGizmoType : uint8
 	NodeProjectorParameter,
 	ClipMorph,
 	ClipMesh,
+	Primitive,
 	Light,
 };
 
@@ -151,6 +152,8 @@ public:
 	virtual void HideGizmoClipMorph(bool bClearGraphSelectionSet = true) override;
 	virtual void ShowGizmoClipMesh(UCustomizableObjectNode& Node, FTransform* Transform, const UEdGraphPin& MeshPin) override;
 	virtual void HideGizmoClipMesh() override;
+	virtual void ShowGizmoPrimitive(UCustomizableObjectNode& Node, TInstancedStruct<FCustomizableObjectPrimitive>* Primitive, bool bIsParameterDefault) override;
+	virtual void HideGizmoPrimitive() override;
 	virtual void ShowGizmoLight(ULightComponent& SelectedLight) override;
 	virtual void HideGizmoLight() override;
 	virtual UCustomizableObjectEditorProperties* GetEditorProperties() override;

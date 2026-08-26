@@ -282,6 +282,7 @@ namespace UE::Mutable::Private
 				case EDataType::Material:
 				case EDataType::Matrix:
 				case EDataType::LOD:
+				case EDataType::PrimitiveExpr:
 				case EDataType::StrongObject:
 				case EDataType::SoftObject:
 					break;
@@ -289,7 +290,7 @@ namespace UE::Mutable::Private
 				default:
 					unimplemented();
 				}
-				
+
 				if (!bExecute)
 				{
 					continue;
@@ -303,10 +304,12 @@ namespace UE::Mutable::Private
 			case EOpType::LA_CONSTANT:
 			case EOpType::MA_CONSTANT:
 			case EOpType::PR_CONSTANT:
+			case EOpType::PE_CONSTANT:
 			case EOpType::CO_PARAMETER:
 			case EOpType::MA_PARAMETER:
 			case EOpType::PR_PARAMETER:
 			case EOpType::IS_PARAMETER:
+			case EOpType::PE_PARAMETER:
 				{
 					check(!Item.bEvaluate);
 
@@ -473,6 +476,7 @@ namespace UE::Mutable::Private
 			case EOpType::PR_CONDITIONAL:
 			case EOpType::AC_CONDITIONAL:
 			case EOpType::IS_CONDITIONAL:
+			case EOpType::PE_CONDITIONAL:
 			case EOpType::HO_CONDITIONAL:
 				{
 					FOperation::ConditionalArgs Args = Program.GetOpArgs<FOperation::ConditionalArgs>(Item.At);
@@ -529,6 +533,7 @@ namespace UE::Mutable::Private
 								case EDataType::SkeletalMesh:
 								case EDataType::AnimClass:
 								case EDataType::Matrix:
+								case EDataType::PrimitiveExpr:
 								case EDataType::StrongObject:
 									StoreNone(Item);
 									break;
@@ -568,6 +573,7 @@ namespace UE::Mutable::Private
 			case EOpType::SK_SWITCH:
 			case EOpType::AC_SWITCH:
 			case EOpType::LD_SWITCH:
+			case EOpType::PE_SWITCH:
 			case EOpType::HO_SWITCH:
 				{
 					const uint8* Data = Program.GetOpArgsPointer(Item.At);
@@ -622,9 +628,11 @@ namespace UE::Mutable::Private
 									case EDataType::String:
 									case EDataType::Material:
 									case EDataType::SkeletalMesh:
+									case EDataType::PrimitiveExpr:
 									case EDataType::AnimClass:
 										StoreNone(Item);
 										break;
+
 									case EDataType::StrongObject:
 										StoreBool(Item, false);
 										break;
@@ -731,6 +739,7 @@ namespace UE::Mutable::Private
 								case EDataType::Material:
 								case EDataType::SkeletalMesh:
 								case EDataType::AnimClass:
+								case EDataType::PrimitiveExpr:
 								case EDataType::StrongObject:
 									StoreNone(Item);
 									break;
@@ -997,6 +1006,52 @@ namespace UE::Mutable::Private
 					break;
 				}
 				
+			case EOpType::SK_CLIPWITHPRIMITIVE:
+				{
+					check(!Item.bEvaluate);
+					switch (Item.Stage)
+					{
+					case 0:
+					{
+						MUTABLE_CPUPROFILER_SCOPE(SK_CLIPWITHPRIMITIVE);
+
+						FOperation::FSkeletalMeshClipWithPrimitiveExprArgs Args = Program.GetOpArgs<FOperation::FSkeletalMeshClipWithPrimitiveExprArgs>(Item.At);
+						PushOp(FScheduledOpInline(Args.Source, Item));
+						PushOp(FScheduledOpInline(Args.Primitive, Item));
+
+						StoreNone(Item);
+						break;
+					}
+					default:
+						unimplemented();
+					}
+
+					break;
+				}
+
+			case EOpType::PE_BUILDEXPR:
+				{
+					check(!Item.bEvaluate);
+
+					// The operand addresses are variable in number, so they trail the args rather than living in them.
+					const uint8* Data = Program.GetOpArgsPointer(Item.At);
+
+					FOperation::FPrimitiveExprBuildArgs Args = Program.GetOpArgs<FOperation::FPrimitiveExprBuildArgs>(Item.At);
+					Data += sizeof(FOperation::FPrimitiveExprBuildArgs);
+
+					for (int32 Index = 0; Index < Args.NumOperants; ++Index)
+					{
+						FOperation::ADDRESS OperantAt;
+						FMemory::Memcpy(&OperantAt, Data, sizeof(FOperation::ADDRESS));
+						Data += sizeof(FOperation::ADDRESS);
+
+						PushOp(FScheduledOpInline(OperantAt, Item));
+					}
+
+					StoreNone(Item);
+					break;
+				}
+
 			case EOpType::SK_TRANSFORM:
 				{
 					check(!Item.bEvaluate);

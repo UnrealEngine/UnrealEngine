@@ -883,6 +883,7 @@ namespace UE::Mutable::Private
 			case EOpType::SO_PARAMETER:
 			case EOpType::MA_PARAMETER:
 			case EOpType::IS_PARAMETER:
+			case EOpType::PE_PARAMETER:
             {
 				FOperation::ParameterArgs args = Program.GetOpArgs<FOperation::ParameterArgs>(At);
 				FOperation::ADDRESS ParamIndex = args.variable;
@@ -1633,7 +1634,37 @@ namespace UE::Mutable::Private
 				}
 				break;
 			}
-				
+			
+			case EParameterType::Primitive:
+			{
+				TArray<uint8, TInlineAllocator<256>> ScratchBuffer;
+
+				const FParamPrimitiveType& SingleValue = Params.Values[ParamIndex].Get<FParamPrimitiveType>().Get();
+
+				ScratchBuffer.SetNumUninitialized(BufferSizeSerialize(SingleValue.Get()));
+				BufferSerialize(ScratchBuffer, SingleValue);
+
+				Blob.Serialize(ScratchBuffer.GetData(), ScratchBuffer.Num());
+
+				if (Params.HasMultipleValues(ParamIndex))
+				{
+					const TMap<TArray<int32>, FParameterValue>& Multi = Params.MultiValues[ParamIndex];
+					AddMultiValueKeys(Blob, Multi);
+
+					for (const TPair<TArray<int32>, FParameterValue>& MultiValuePair : Multi)
+					{
+						const FParamPrimitiveType& MultiValue = MultiValuePair.Value.Get<FParamPrimitiveType>().Get();
+
+						ScratchBuffer.SetNumUninitialized(BufferSizeSerialize(MultiValue), EAllowShrinking::No);
+						BufferSerialize(ScratchBuffer, MultiValue);
+
+						Blob.Serialize(ScratchBuffer.GetData(), ScratchBuffer.Num());
+					}
+				}
+
+				break;
+			}
+
 			default:
 				// unsupported parameter type
 				check(false);

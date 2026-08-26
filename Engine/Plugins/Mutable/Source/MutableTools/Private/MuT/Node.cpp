@@ -93,6 +93,12 @@
 #include "MuT/NodeSurfaceModifierMeshTransformInMesh.h"
 #include "MuT/NodeSurfaceModifierMeshTransformWithBone.h"
 #include "MuT/NodeMatrix.h"
+#include "MuT/NodePrimitive.h"
+#include "MuT/NodePrimitiveBuildExpr.h"
+#include "MuT/NodePrimitiveConditional.h"
+#include "MuT/NodePrimitiveConstant.h"
+#include "MuT/NodePrimitiveParameter.h"
+#include "MuT/NodePrimitiveSwitch.h"
 #include "MuT/NodeMatrixConstant.h"
 #include "MuT/NodeMatrixParameter.h"
 #include "MuT/NodeMatrixConditional.h"
@@ -132,6 +138,7 @@
 #include "MuT/NodeMeshRemoveMesh.h"
 #include "MuT/NodeMeshTransformInMesh.h"
 #include "MuT/NodeMeshTransformWithBone.h"
+#include "MuT/NodeSkeletalMeshClipWithPrimitive.h"
 #include "MuT/NodeSkeletalMeshClipWithSkeletalMesh.h"
 #include "MuT/NodeSkeletalMeshSwitch.h"
 #include "MuT/NodeSkeletalMeshConditional.h"
@@ -221,6 +228,7 @@ namespace UE::Mutable::Private
 	FNodeType NodeSkeletalMeshTransform::StaticType = FNodeType(Node::EType::SkeletalMeshTransform, NodeSkeletalMesh::GetStaticType());
 	FNodeType NodeSkeletalMeshTransformWithBone::StaticType = FNodeType(Node::EType::SkeletalMeshTransformWithBone, NodeSkeletalMesh::GetStaticType());
 	FNodeType NodeSkeletalMeshClipWithSkeletalMesh::StaticType = FNodeType(Node::EType::SkeletalMeshClipWithSkeletalMesh, NodeSkeletalMesh::GetStaticType());
+	FNodeType NodeSkeletalMeshClipWithPrimitive::StaticType = FNodeType(Node::EType::SkeletalMeshClipWithPrimitive, NodeSkeletalMesh::GetStaticType());
 
 	FNodeType NodeSkeletalMeshObject::StaticType = FNodeType(Node::EType::SkeletalMeshObject, Node::GetStaticType());
 	FNodeType NodeSkeletalMeshObjectConvert::StaticType = FNodeType(Node::EType::SkeletalMeshObjectConvert, NodeSkeletalMeshObject::GetStaticType());
@@ -320,6 +328,13 @@ namespace UE::Mutable::Private
 	FNodeType NodeSurfaceModifierMeshTransformWithBone::StaticType = FNodeType(Node::EType::SurfaceModifierTransformWithBone, NodeSurfaceModifier::GetStaticType());
 	FNodeType NodeSurfaceModifierSurfaceEdit::StaticType = FNodeType(Node::EType::SurfaceModifierSurfaceEdit, NodeSurfaceModifier::GetStaticType());
 	
+	FNodeType NodePrimitive::StaticType = FNodeType(Node::EType::Primitive, Node::GetStaticType());
+	FNodeType NodePrimitiveConstant::StaticType = FNodeType(Node::EType::PrimitiveConstant, NodePrimitive::GetStaticType());
+	FNodeType NodePrimitiveParameter::StaticType = FNodeType(Node::EType::PrimitiveParameter, NodePrimitive::GetStaticType());
+	FNodeType NodePrimitiveBuildExpr::StaticType = FNodeType(Node::EType::PrimitiveBuildExpr, NodePrimitive::GetStaticType());
+	FNodeType NodePrimitiveConditional::StaticType = FNodeType(Node::EType::PrimitiveConditional, NodePrimitive::GetStaticType());
+	FNodeType NodePrimitiveSwitch::StaticType = FNodeType(Node::EType::PrimitiveSwitch, NodePrimitive::GetStaticType());
+
 	FNodeType NodeMatrix::StaticType = FNodeType(Node::EType::Matrix, Node::GetStaticType());
 	FNodeType NodeMatrixConstant::StaticType = FNodeType(Node::EType::MatrixConstant, Node::GetStaticType());
 	FNodeType NodeMatrixParameter::StaticType = FNodeType(Node::EType::MatrixParameter, Node::GetStaticType());

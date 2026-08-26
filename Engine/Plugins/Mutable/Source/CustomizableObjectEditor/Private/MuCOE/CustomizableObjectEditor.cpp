@@ -64,6 +64,8 @@
 #include "ActorFactories/ActorFactoryBasicShape.h"
 #include "MuCOE/CompilationOptions.h"
 #include "Nodes/CONodeClipSkeletalMeshWithSkeletalMesh.h"
+#include "Nodes/CONodePrimitiveConstant.h"
+#include "Nodes/CONodePrimitiveParameter.h"
 #include "Nodes/CONodeTransformInMesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectEditor)
@@ -645,6 +647,7 @@ void FCustomizableObjectEditor::HideGizmo()
 	HideGizmoProjectorParameter();
 	HideGizmoClipMorph();
 	HideGizmoClipMesh();
+	HideGizmoPrimitive();
 	HideGizmoLight();
 }
 
@@ -846,6 +849,33 @@ void FCustomizableObjectEditor::HideGizmoProjectorParameter()
 	GizmoType = EGizmoType::Hidden;
 
 	FCustomizableObjectInstanceEditor::HideGizmoProjectorParameter(SharedThis(this), Viewport, CustomizableInstanceDetailsView);
+}
+
+
+void FCustomizableObjectEditor::ShowGizmoPrimitive(UCustomizableObjectNode& Node, TInstancedStruct<FCustomizableObjectPrimitive>* Primitive, bool bIsParameterDefault)
+{
+	if (GizmoType != EGizmoType::Primitive)
+	{
+		HideGizmo();
+		GizmoType = EGizmoType::Primitive;
+	}
+
+	SelectSingleNode(Node);
+
+	Viewport->ShowGizmoPrimitive(Node, Primitive, bIsParameterDefault);
+}
+
+
+void FCustomizableObjectEditor::HideGizmoPrimitive()
+{
+	if (GizmoType != EGizmoType::Primitive)
+	{
+		return;
+	}
+
+	GizmoType = EGizmoType::Hidden;
+
+	Viewport->HideGizmoPrimitive();
 }
 
 
@@ -1624,6 +1654,7 @@ void FCustomizableObjectEditor::OnSelectedGraphNodesChanged(const FGraphPanelSel
 		{
 			HideGizmoClipMorph();
 			HideGizmoClipMesh();
+			HideGizmoPrimitive();
 			HideGizmoProjectorNodeProjectorConstant();
 			HideGizmoProjectorNodeProjectorParameter();
 
@@ -1667,6 +1698,14 @@ void FCustomizableObjectEditor::OnSelectedGraphNodesChanged(const FGraphPanelSel
 				// If we do not do this it may happen that the node gets removed 
 				PreviouslySelectedNodeWithPreview = TStrongObjectPtr<UCONodeClipSkeletalMeshWithSkeletalMesh>(NodeClipSkeletalMeshWithSkeletalMesh);
 			}
+		}
+		else if (UCONodePrimitiveConstant* NodePrimitiveConstant = Cast<UCONodePrimitiveConstant>(Objects[0]))
+		{
+			ShowGizmoPrimitive(*NodePrimitiveConstant, &NodePrimitiveConstant->Value, false);
+		}
+		else if (UCONodePrimitiveParameter* NodePrimitiveParameter = Cast<UCONodePrimitiveParameter>(Objects[0]))
+		{
+			ShowGizmoPrimitive(*NodePrimitiveParameter, &NodePrimitiveParameter->DefaultValue, true);
 		}
 		else if (UCustomizableObjectNodeModifierTransformInMesh* NodeModifierTransformInMesh = Cast<UCustomizableObjectNodeModifierTransformInMesh>(Objects[0]))
 		{

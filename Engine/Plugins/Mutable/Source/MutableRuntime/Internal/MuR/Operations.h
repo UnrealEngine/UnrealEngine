@@ -435,11 +435,17 @@ namespace UE::Mutable::Private
 		/** Clip parts of a skeletal mesh inside the volume defined by another SkeletalMesh */
 		SK_CLIPMESHWITHMESH,
     	
+		/** Clip a skeletal mesh with an primitive */
+		SK_CLIPWITHPRIMITIVE,
+
 		/** Apply a transform in a 4x4 matrix to the geometry channels of the Skeletal Mesh */
 		SK_TRANSFORM,
 
 		/** Transform with a 4x4 matrix the geometry channels of a Skeletal Mesh that are skinned to a bone or hierarchy */
 		SK_TRANSFORMWITHBONE,
+
+		/** Makes a mesh representation of an primitive. */
+		SK_MAKEFROMPRIMITIVE,
 
 		/** Convert a FSkeletalMesh to USkeletalMesh. */
     	SKO_CONVERT,
@@ -613,12 +619,29 @@ namespace UE::Mutable::Private
         AC_SWITCH,
 
 		//-----------------------------------------------------------------------------------------
+		// Primitive expression operations
+		//-----------------------------------------------------------------------------------------
+		PE_CONSTANT,
+
+		AC_RANGE_END   = PE_CONSTANT,
+		PE_RANGE_BEGIN = AC_RANGE_END,
+
+		PE_PARAMETER,
+
+		PE_BUILDEXPR,
+
+		/** Select between two primitives based on a boolean condition. */
+		PE_CONDITIONAL,
+
+		PE_SWITCH,
+
+		//-----------------------------------------------------------------------------------------
 		// StrongObjectPtr operations
 		//-----------------------------------------------------------------------------------------
 		HO_LOAD,
 
-        AC_RANGE_END   = HO_LOAD,
-        HO_RANGE_BEGIN = AC_RANGE_END,
+        PE_RANGE_END   = HO_LOAD,
+        HO_RANGE_BEGIN = PE_RANGE_END,
     	
 		/** Select between two objects based on a boolean condition. */
 		HO_CONDITIONAL,
@@ -675,6 +698,7 @@ namespace UE::Mutable::Private
 		SkeletalMesh,
 		LOD,
 		AnimClass,
+		PrimitiveExpr,
 		StrongObject,
 		SoftObject,
 
@@ -741,6 +765,9 @@ namespace UE::Mutable::Private
     	uint8 OpAc = static_cast<uint8>(((OpType >= EOpType::AC_RANGE_BEGIN) & (OpType < EOpType::AC_RANGE_END))
 			? EDataType::AnimClass : EDataType::None);
 
+		uint8 OpPe = static_cast<uint8>(((OpType >= EOpType::PE_RANGE_BEGIN) & (OpType < EOpType::PE_RANGE_END)) 
+			? EDataType::PrimitiveExpr : EDataType::None);
+
     	uint8 OpHo = static_cast<uint8>(((OpType >= EOpType::HO_RANGE_BEGIN) & (OpType < EOpType::HO_RANGE_END))
 			? EDataType::StrongObject : EDataType::None);
 
@@ -748,7 +775,7 @@ namespace UE::Mutable::Private
 			? EDataType::SoftObject : EDataType::None);
 
         return static_cast<EDataType>(
-                OpBo | OpNu | OpSc | OpCo | OpLa | OpIm | OpMe | OpIn | OpPr | OpSt | OpEd | OpMa | OpMi | OpIs | OpSk | OpLd | OpAc | OpHo | OpSo);
+                OpBo | OpNu | OpSc | OpCo | OpLa | OpIm | OpMe | OpIn | OpPr | OpSt | OpEd | OpMa | OpMi | OpIs | OpSk | OpLd | OpAc | OpPe | OpHo | OpSo);
     }
 
 	enum class EMeshBindShapeFlags : uint32
@@ -858,6 +885,10 @@ namespace UE::Mutable::Private
     		PASSTHROUGH_ID ID;
     	};
 
+		struct PrimitiveExprConstantArgs
+		{
+			ADDRESS Value;
+		};
     	
 		struct ParameterArgs
 		{
@@ -1613,7 +1644,15 @@ namespace UE::Mutable::Private
 
 			EFaceCullStrategy FaceCullStrategy;
 		};
-    	
+    
+		struct FSkeletalMeshClipWithPrimitiveExprArgs
+		{
+			ADDRESS Source;
+			ADDRESS Primitive;
+
+			EFaceCullStrategy FaceCullStrategy;
+		};
+
     	struct FSkeletalMeshTransformArgs
     	{
     		ADDRESS Source;
@@ -1767,6 +1806,12 @@ namespace UE::Mutable::Private
     		ADDRESS Material;
     		uint32 NumParameters;
     	};
+
+		struct FPrimitiveExprBuildArgs
+		{
+			uint8 OpType;
+			uint8 NumOperants;
+		};
     };
 
 	void SkeletalMeshOptionsUnpack(uint16 ExecutionOptions, bool& bInitialGeneration, uint8& LODIndex, uint8& FirstLODResident, uint8& FirstLODAvailable, uint8& NumLODs);
@@ -1826,6 +1871,7 @@ namespace UE::Mutable::Private
 		case EDataType::AnimClass: return EOpType::AC_SWITCH;
 		case EDataType::LOD: return EOpType::LD_SWITCH;
 		case EDataType::Material: return EOpType::MI_SWITCH;
+		case EDataType::PrimitiveExpr: return EOpType::PE_SWITCH;
 		case EDataType::StrongObject: return EOpType::HO_SWITCH;
 
 		default:
@@ -1854,6 +1900,7 @@ namespace UE::Mutable::Private
 		case EDataType::Material: return EOpType::MI_CONDITIONAL;
 		case EDataType::Matrix: return EOpType::MA_CONDITIONAL;
 		case EDataType::Projector: return EOpType::PR_CONDITIONAL;
+		case EDataType::PrimitiveExpr: return EOpType::PE_CONDITIONAL;
 		case EDataType::StrongObject: return EOpType::HO_CONDITIONAL;
 
 		default:

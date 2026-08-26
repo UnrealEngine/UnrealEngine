@@ -532,7 +532,15 @@ public:
 	/** Sets the transform value "TransformValue" of a transform parameter with name "TransformParamName". */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API void SetTransformParameterSelectedOption(const FString& TransformParamName, const FTransform& TransformValue);
-	
+
+	/** Sets the transform value "TransformValue" of a transform parameter with name "TransformParamName". */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API void SetPrimitiveParameterSelectedOption(const FString& PrimitiveParamName, const TInstancedStruct<FCustomizableObjectPrimitive>& PrimitiveValue);
+
+	/** Gets the value of an Primitive parameter with name "PrimitiveParamName" */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API TInstancedStruct<FCustomizableObjectPrimitive> GetPrimitiveParameterSelectedOption(const FString& PrimitiveParamName) const;
+
 	/** Sets the projector values of a projector parameter with index "ProjectorParamIndex". */
 	UE_DEPRECATED(5.8, "Use the 'SetProjectorParameterSelectedOption' method that takes a 'FCustomizableObjectProjector' instead.")
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance, meta = (DeprecatedFunction, DeprecationMessage = "Use the 'SetProjectorParameterSelectedOption' method that takes a 'FCustomizableObjectProjector' instead."))
@@ -652,7 +660,11 @@ public:
 	/** Return true if the External Type Parameter exists. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool ContainsExternalTypeParameter(const FString& ParameterName) const;
-	
+
+	/** Return true if the Primitive Parameter exists. */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	CUSTOMIZABLEOBJECT_API bool ContainsPrimitiveParameter(const FString& ParameterName) const;
+
 	/** Return true if the Bool Parameter exists. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool ContainsBoolParameter(const FString& ParameterName) const;

@@ -6,11 +6,15 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "CustomizableObjectInstanceEditor.h"
 #include "ContentBrowserModule.h"
+#include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "IDetailsView.h"
 #include "IDetailGroup.h"
+#include "IDetailPropertyRow.h"
+#include "IStructureDataProvider.h"
+#include "PropertyHandle.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "ScopedTransaction.h"
 #include "Toolkits/ToolkitManager.h"
@@ -22,7 +26,6 @@
 #include "MuCOE/CustomizableObjectEditor.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
 #include "AssetThumbnail.h"
-#include "IStructureDetailsView.h"
 #include "Slate/DeferredCleanupSlateBrush.h"
 #include "Widgets/Input/SSearchableComboBox.h"
 #include "MuCO/LoadUtils.h"
@@ -42,6 +45,8 @@
 #include "Engine/Texture.h"
 #include "Engine/SkeletalMesh.h"
 #include "Nodes/ExternalTypeCustomization.h"
+#include "MuCOE/MutableInstancedStructParameterValue.h"
+#include "StructUtilsMetadata.h"
 #include "UObject/StructOnScope.h"
 
 class UObject;
@@ -656,32 +661,34 @@ void FCustomizableInstanceDetails::RecursivelyAddParamAndChildren(const UCustomi
 			IDetailGroup* CurrentSection = GenerateParameterSection(DetailsCategory, CustomizableObject, ParamName);
 			check(CurrentSection);
 
-			if (Children.Num() == 0 && !IsMultidimensionalProjector(ParamIndexInObject))
+			if (Children.Num() == 0 && !IsMultidimensionalProjector(ParamIndexInObject) && !IsInstancedStructParameter(ParamIndexInObject))
 			{
 				GenerateWidgetRow(CurrentSection->AddWidgetRow(), CustomizableObject, ParamName, ParamIndexInObject);
 			}
 			else
 			{
 				IDetailGroup* ParentGroup = &CurrentSection->AddGroup(FName(*ParamName), FText::GetEmpty());
-				
+
 				// Call Order between the following lines maters.
 				ParentsGroups.Add(ParamName, ParentGroup);
 				GenerateWidgetRow(ParentGroup->HeaderRow(), CustomizableObject, ParamName, ParamIndexInObject);
+				GenerateInstancedStructValueRow(*ParentGroup, ParamName, ParamIndexInObject);
 			}
 		}
 		else
 		{
-			if (Children.Num() == 0 && !IsMultidimensionalProjector(ParamIndexInObject))
+			if (Children.Num() == 0 && !IsMultidimensionalProjector(ParamIndexInObject) && !IsInstancedStructParameter(ParamIndexInObject))
 			{
 				GenerateWidgetRow(DetailsCategory.AddCustomRow(FText::FromString(ParamName)), CustomizableObject, ParamName, ParamIndexInObject);
 			}
 			else
 			{
 				IDetailGroup* ParentGroup = &DetailsCategory.AddGroup(FName(*ParamName), FText::GetEmpty());
-				
+
 				// Call Order between the following lines maters.
 				ParentsGroups.Add(ParamName, ParentGroup);
 				GenerateWidgetRow(ParentGroup->HeaderRow(), CustomizableObject, ParamName, ParamIndexInObject);
+				GenerateInstancedStructValueRow(*ParentGroup, ParamName, ParamIndexInObject);
 			}
 		}
 	}
@@ -689,7 +696,7 @@ void FCustomizableInstanceDetails::RecursivelyAddParamAndChildren(const UCustomi
 	{
 		IDetailGroup* ParentGroup = *ParentsGroups.Find(ParentName);
 
-		if (Children.Num() == 0 && !IsMultidimensionalProjector(ParamIndexInObject))
+		if (Children.Num() == 0 && !IsMultidimensionalProjector(ParamIndexInObject) && !IsInstancedStructParameter(ParamIndexInObject))
 		{
 			GenerateWidgetRow(ParentGroup->AddWidgetRow(), CustomizableObject, ParamName, ParamIndexInObject);
 		}
@@ -699,7 +706,8 @@ void FCustomizableInstanceDetails::RecursivelyAddParamAndChildren(const UCustomi
 
 			// Call Order between the following lines maters
 			ParentsGroups.Add(ParamName, ChildGroup);
-			GenerateWidgetRow(ParentGroup->HeaderRow(), CustomizableObject, ParamName, ParamIndexInObject);
+			GenerateWidgetRow(ChildGroup->HeaderRow(), CustomizableObject, ParamName, ParamIndexInObject);
+			GenerateInstancedStructValueRow(*ChildGroup, ParamName, ParamIndexInObject);
 		}
 	}
 
@@ -807,6 +815,228 @@ bool FCustomizableInstanceDetails::IsMultidimensionalProjector(int32 ParamIndexI
 }
 
 
+bool FCustomizableInstanceDetails::IsInstancedStructParameter(int32 ParamIndexInObject) const
+{
+	const UCustomizableObject* CustomizableObject = CustomInstance->GetCustomizableObject();
+
+	const EMutableParameterType ParameterType = CustomizableObject->GetPrivate()->GetParameterType(ParamIndexInObject);
+
+	return ParameterType == EMutableParameterType::Primitive || ParameterType == EMutableParameterType::InstancedStruct;
+}
+
+
+const UScriptStruct* FCustomizableInstanceDetails::GetInstancedStructParameterBaseStruct(const FString& ParamName, int32 ParamIndexInObject, bool& bOutExcludeBaseStruct) const
+{
+	const UCustomizableObject* CustomizableObject = CustomInstance->GetCustomizableObject();
+
+	bOutExcludeBaseStruct = false;
+
+	switch (CustomizableObject->GetPrivate()->GetParameterType(ParamIndexInObject))
+	{
+	case EMutableParameterType::Primitive:
+	{
+		// The base only exists to give the primitives a common parent, so it is not a primitive a user can pick.
+		bOutExcludeBaseStruct = true;
+
+		return FCustomizableObjectPrimitive::StaticStruct();
+	}
+	case EMutableParameterType::InstancedStruct:
+	{
+		// The descriptor rejects any value that is not a child of the compiled default's struct, and that struct
+		// itself passes, so it stays in the list.
+		return CustomizableObject->GetExternalTypeParameterDefaultValue(ParamName).GetScriptStruct();
+	}
+	default:
+	{
+		return nullptr;
+	}
+	}
+}
+
+
+const FProperty* FCustomizableInstanceDetails::GetInstancedStructParameterSourceProperty(int32 ParamIndexInObject) const
+{
+	const UCustomizableObject* CustomizableObject = CustomInstance->GetCustomizableObject();
+
+	switch (CustomizableObject->GetPrivate()->GetParameterType(ParamIndexInObject))
+	{
+	case EMutableParameterType::Primitive:
+	{
+		return FCustomizableObjectPrimitiveParameterValue::StaticStruct()->FindPropertyByName(
+			GET_MEMBER_NAME_CHECKED(FCustomizableObjectPrimitiveParameterValue, ParameterValue));
+	}
+	case EMutableParameterType::InstancedStruct:
+	{
+		return FCustomizableObjectExternalTypeParameterValue::StaticStruct()->FindPropertyByName(
+			GET_MEMBER_NAME_CHECKED(FCustomizableObjectExternalTypeParameterValue, ParameterValue));
+	}
+	default:
+	{
+		return nullptr;
+	}
+	}
+}
+
+
+FInstancedStruct FCustomizableInstanceDetails::GetInstancedStructParameterValue(const FString& ParamName, int32 ParamIndexInObject) const
+{
+	const UCustomizableObject* CustomizableObject = CustomInstance->GetCustomizableObject();
+
+	switch (CustomizableObject->GetPrivate()->GetParameterType(ParamIndexInObject))
+	{
+	case EMutableParameterType::Primitive:
+	{
+		// Named, because the conversion to FInstancedStruct is deleted for rvalues.
+		const TInstancedStruct<FCustomizableObjectPrimitive> Value = CustomInstance->GetPrimitiveParameterSelectedOption(ParamName);
+
+		return static_cast<const FInstancedStruct&>(Value);
+	}
+	case EMutableParameterType::InstancedStruct:
+	{
+		return CustomInstance->GetExternalTypeParameterSelectedOption(ParamName);
+	}
+	default:
+	{
+		return FInstancedStruct();
+	}
+	}
+}
+
+
+void FCustomizableInstanceDetails::SetInstancedStructParameterValue(const FString& ParamName, int32 ParamIndexInObject, const FInstancedStruct& Value)
+{
+	const UCustomizableObject* CustomizableObject = CustomInstance->GetCustomizableObject();
+
+	switch (CustomizableObject->GetPrivate()->GetParameterType(ParamIndexInObject))
+	{
+	case EMutableParameterType::Primitive:
+	{
+		TInstancedStruct<FCustomizableObjectPrimitive> TypedValue;
+		if (Value.GetScriptStruct())
+		{
+			TypedValue.InitializeAsScriptStruct(Value.GetScriptStruct(), Value.GetMemory());
+		}
+
+		CustomInstance->SetPrimitiveParameterSelectedOption(ParamName, TypedValue);
+		break;
+	}
+	case EMutableParameterType::InstancedStruct:
+	{
+		CustomInstance->SetExternalTypeParameterSelectedOption(ParamName, Value);
+		break;
+	}
+	default:
+	{
+		break;
+	}
+	}
+}
+
+
+void FCustomizableInstanceDetails::GenerateInstancedStructValueRow(IDetailGroup& ParameterGroup, const FString& ParamName, int32 ParamIndexInObject)
+{
+	if (!IsInstancedStructParameter(ParamIndexInObject))
+	{
+		return;
+	}
+
+	// A standalone copy of the parameter value, so the row is rooted at an editable struct. Going through the
+	// descriptor instead would produce a read only row, because Descriptor and the parameter arrays are not
+	// EditAnywhere, and a child property inherits that from its owners. The row keeps the copy alive through
+	// the provider.
+	TSharedPtr<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(FMutableInstancedStructParameterValue::StaticStruct());
+
+	FMutableInstancedStructParameterValue* Value = reinterpret_cast<FMutableInstancedStructParameterValue*>(StructOnScope->GetStructMemory());
+	Value->ParameterValue = GetInstancedStructParameterValue(ParamName, ParamIndexInObject);
+
+	const TSharedPtr<IStructureDataProvider> StructProvider = MakeShared<FStructOnScopeStructureDataProvider>(StructOnScope);
+
+	IDetailPropertyRow& ValueRow = ParameterGroup.AddExternalStructureProperty(
+		StructProvider,
+		GET_MEMBER_NAME_CHECKED(FMutableInstancedStructParameterValue, ParameterValue),
+		EPropertyLocation::Default,
+		FAddPropertyParams());
+
+	const FProperty* SourceProperty = GetInstancedStructParameterSourceProperty(ParamIndexInObject);
+
+	ValueRow.DisplayName(SourceProperty ? SourceProperty->GetDisplayNameText() : LOCTEXT("InstancedStructParameterValue", "Value"))
+		.ShouldAutoExpand(true);
+
+	// The instance only regenerates when told to, so both swapping the struct type and editing one of its
+	// properties have to write the copy back and request an update.
+	if (const TSharedPtr<IPropertyHandle> ValueHandle = ValueRow.GetPropertyHandle())
+	{
+		// Which types the picker may offer cannot be declared on the wrapper, because it varies per parameter.
+		// The picker reads this through the property handle, which prefers instance metadata over the property's.
+		bool bExcludeBaseStruct = false;
+		if (const UScriptStruct* BaseStruct = GetInstancedStructParameterBaseStruct(ParamName, ParamIndexInObject, bExcludeBaseStruct))
+		{
+			ValueHandle->SetInstanceMetaData(UE::StructUtils::Metadata::BaseStructName, BaseStruct->GetPathName());
+
+			if (bExcludeBaseStruct)
+			{
+				// Presence is what the picker tests, so the value is irrelevant.
+				ValueHandle->SetInstanceMetaData(TEXT("ExcludeBaseStruct"), FString());
+			}
+		}
+
+		// The WithData variants are needed to tell an interactive edit, such as a slider being dragged, from a
+		// committed one.
+		const TDelegate<void(const FPropertyChangedEvent&)> OnChanged = TDelegate<void(const FPropertyChangedEvent&)>::CreateSP(
+			this, &FCustomizableInstanceDetails::OnInstancedStructParameterValueChanged, StructOnScope, ParamName, ParamIndexInObject);
+
+		ValueHandle->SetOnPropertyValueChangedWithData(OnChanged);
+		ValueHandle->SetOnChildPropertyValueChangedWithData(OnChanged);
+	}
+}
+
+
+void FCustomizableInstanceDetails::OnInstancedStructParameterValueChanged(const FPropertyChangedEvent& PropertyChangedEvent, TSharedPtr<FStructOnScope> StructOnScope, FString ParamName, int32 ParamIndexInObject)
+{
+	if (!StructOnScope.IsValid() || !StructOnScope->GetStructMemory())
+	{
+		return;
+	}
+
+	const FMutableInstancedStructParameterValue* Value = reinterpret_cast<const FMutableInstancedStructParameterValue*>(StructOnScope->GetStructMemory());
+
+	if ((PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive) != 0)
+	{
+		// A slider being dragged. Letting the instance update refresh the panel would destroy the widget holding
+		// the mouse capture, so flag the drag and keep it out of the undo buffer until it is committed.
+		if (!bUpdatingSlider)
+		{
+			bUpdatingSlider = true;
+			InstancedStructSliderStartValue = GetInstancedStructParameterValue(ParamName, ParamIndexInObject);
+		}
+
+		SetInstancedStructParameterValue(ParamName, ParamIndexInObject, Value->ParameterValue);
+		UpdateInstance();
+
+		return;
+	}
+
+	if (bUpdatingSlider)
+	{
+		// Put the value back to where the drag started, so the transaction below records the whole drag as one step.
+		SetInstancedStructParameterValue(ParamName, ParamIndexInObject, InstancedStructSliderStartValue);
+	}
+
+	{
+		// The row edits a standalone copy, so the property editor's own transaction covers that copy and not the
+		// instance. Without opening one here Modify() has nothing to record and the edit cannot be undone.
+		FScopedTransaction LocalTransaction(FText::Format(LOCTEXT("SetInstancedStructParameter", "Set Parameter: {0}"), FText::FromString(ParamName)));
+
+		CustomInstance->Modify();
+		SetInstancedStructParameterValue(ParamName, ParamIndexInObject, Value->ParameterValue);
+	}
+
+	UpdateInstance();
+
+	bUpdatingSlider = false;
+}
+
+
 IDetailGroup* FCustomizableInstanceDetails::GenerateParameterSection(IDetailCategoryBuilder& DetailsCategory, const UCustomizableObject& CustomizableObject, const FString& ParamName)
 {
 	const FMutableParamUIMetadata UIMetadata = CustomizableObject.GetParameterUIMetadata(ParamName);
@@ -910,40 +1140,12 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateParameterWidget(const 
 				.ObjectPath(ObjectPath);
 		}
 		case EMutableParameterType::InstancedStruct:
+		case EMutableParameterType::Primitive:
 		{
-			FInstancedStruct InstancedStruct = CustomInstance->GetExternalTypeParameterSelectedOption(ParamName);
-
-			const UScriptStruct* ScriptStruct = InstancedStruct.GetScriptStruct();
-			if (!ScriptStruct)
-			{
-				return SNew(STextBlock).Text(LOCTEXT("InstancedStructNoWidgetPreview", "No Widget Preview"));
-			}
-
-			TSharedPtr<FStructOnScope> StructOnScope = MakeShared<FStructOnScope>(ScriptStruct);
-
-			ScriptStruct->CopyScriptStruct(StructOnScope->GetStructMemory(), InstancedStruct.GetMemory());
-
-			FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-
-			FDetailsViewArgs DetailViewArgs;
-			DetailViewArgs.bAllowSearch = false;
-			DetailViewArgs.bShowScrollBar = true;
-			DetailViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
-
-			FStructureDetailsViewArgs StructureDetailsViewArgs;
-			StructureDetailsViewArgs.bShowObjects = false;
-
-			TSharedRef<IStructureDetailsView> Detailsview = PropertyEditorModule.CreateStructureDetailView(DetailViewArgs, StructureDetailsViewArgs, StructOnScope);
-
-			if (const IDetailsView* DetailsView = Detailsview->GetDetailsView();
-				DetailsView && DetailsView->CountRows() == 0)
-			{
-				return SNew(STextBlock).Text(LOCTEXT("InstancedStructNoWidgetPreview", "No Widget Preview"));
-			}
-
-			Detailsview->GetOnFinishedChangingPropertiesDelegate().AddSP(this, &FCustomizableInstanceDetails::OnExternalTypeParameterChanged, StructOnScope, ParamName, -1);
-
-			return Detailsview->GetWidget().ToSharedRef();
+			// The value is a property row under this parameter's group, added by GenerateInstancedStructValueRow,
+			// so that the type picker and the selected struct's properties come from the stock instanced struct
+			// widget. Nothing to put beside the parameter name.
+			return SNullWidget::NullWidget;
 		}
 		case EMutableParameterType::Transform:
 		{
@@ -2184,23 +2386,6 @@ TSharedRef<SWidget> FCustomizableInstanceDetails::GenerateMultidimensionalProjec
 TSharedRef<SWidget> FCustomizableInstanceDetails::OnGenerateWidgetProjectorParameter(TSharedPtr<FString> InItem) const
 {
 	return SNew(STextBlock).Text(FText::FromString(*InItem.Get()));
-}
-
-
-void FCustomizableInstanceDetails::OnExternalTypeParameterChanged(const FPropertyChangedEvent& PropertyChangedEvent, TSharedPtr<FStructOnScope> StructOnScope, FString ParamName, const int32 RangeIndex)
-{
-	if (const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(StructOnScope->GetStructPtr()))
-	{
-		CustomInstance->Modify();
-
-		FInstancedStruct InstancedStruct;
-		InstancedStruct.InitializeAs(ScriptStruct);
-		ScriptStruct->CopyScriptStruct(InstancedStruct.GetMutableMemory(), StructOnScope->GetStructMemory());
-
-		CustomInstance->SetExternalTypeParameterSelectedOption(ParamName, InstancedStruct, RangeIndex);
-
-		UpdateInstance();
-	}
 }
 
 

@@ -15,6 +15,7 @@
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/Optional.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "Modules/ModuleManager.h"
 #include "Tasks/Task.h"
@@ -1966,6 +1967,17 @@ void UCustomizableObjectInstance::SetTransformParameterSelectedOption(const FStr
 	Descriptor.SetTransformParameterSelectedOption(TransformParamName, TransformValue);
 }
 
+void UCustomizableObjectInstance::SetPrimitiveParameterSelectedOption(const FString& PrimitiveParamName, const TInstancedStruct<FCustomizableObjectPrimitive>& PrimitiveValue)
+{
+	Descriptor.SetPrimitiveParameterSelectedOption(PrimitiveParamName, PrimitiveValue);
+}
+
+
+TInstancedStruct<FCustomizableObjectPrimitive> UCustomizableObjectInstance::GetPrimitiveParameterSelectedOption(const FString& PrimitiveParamName) const
+{
+	return Descriptor.GetPrimitiveParameterSelectedOption(PrimitiveParamName);
+}
+
 
 void UCustomizableObjectInstance::SetProjectorValue(const FString& ProjectorParamName,
                                                     const FVector& Pos, const FVector& Direction, const FVector& Up, const FVector& Scale,
@@ -2124,6 +2136,12 @@ bool UCustomizableObjectInstance::ContainsMaterialParameter(const FString& Param
 bool UCustomizableObjectInstance::ContainsExternalTypeParameter(const FString& ParameterName) const
 {
 	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::InstancedStruct) != INDEX_NONE;
+}
+
+
+bool UCustomizableObjectInstance::ContainsPrimitiveParameter(const FString& ParameterName) const
+{
+	return Descriptor.FindTypedParameterIndex(ParameterName, EMutableParameterType::Primitive) != INDEX_NONE;
 }
 
 
@@ -2794,7 +2812,28 @@ void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USke
 			LODRenderData.bIsLODOptional = LODIndex < Context->FirstLODAvailable[ComponentName];
 			LODRenderData.bStreamedDataInlined = LODIndex >= Context->FirstResidentLOD[ComponentName];
 
-			FSkeletalMeshLODInfo& LODInfo = SkeletalMesh->AddLODInfo();
+			// AddLODInfo creates a source model, which creates its bulk data object with RF_Transactional. If a
+			// transaction is open, the engine records that object so undo can destroy it again. The record holds a
+			// strong reference, and garbage collection follows the outer chain, so recording the bulk data keeps
+			// this whole generated mesh alive until the transaction leaves the undo buffer. An update can run
+			// inside a transaction it does not own, for example when a parameter is edited through a property
+			// handle, so the recording is suppressed here rather than assuming no transaction is open.
+			//
+			// Only on the game thread. Objects created on any other thread get EInternalObjectFlags::Async, which
+			// makes the engine skip the recording on its own, and GUndo is a global the game thread owns: writing
+			// it from a worker thread would race, and would stop the game thread recording its own transaction.
+			FSkeletalMeshLODInfo* NewLODInfo = nullptr;
+			{
+				TOptional<TGuardValue<ITransaction*>> SuppressTransaction;
+				if (IsInGameThread())
+				{
+					SuppressTransaction.Emplace(GUndo, nullptr);
+				}
+
+				NewLODInfo = &SkeletalMesh->AddLODInfo();
+			}
+
+			FSkeletalMeshLODInfo& LODInfo = *NewLODInfo;
 			LODInfo.ScreenSize = Component->SkeletalMesh->ScreenSize[LODIndex];
 			LODInfo.LODHysteresis = Component->SkeletalMesh->LODHysteresis[LODIndex];
 			LODInfo.bSupportUniformlyDistributedSampling = Component->SkeletalMesh->bSupportUniformlyDistributedSampling[LODIndex];

@@ -378,7 +378,12 @@ public:
 	  * @param ParameterName The name of the External Type parameter to get the default value of.
 	  * @return The default value of the provided parameter name. */
 	CUSTOMIZABLEOBJECT_API FInstancedStruct GetExternalTypeParameterDefaultValue(const FString& ParameterName) const;
-	
+
+	/** Get the default value of a parameter of type Primitive.
+	  * @param ParameterName The name of the Primitive parameter to get the default value of.
+	  * @return The authored default primitive, unset if the parameter does not exist or was compiled without one. */
+	CUSTOMIZABLEOBJECT_API TInstancedStruct<FCustomizableObjectPrimitive> GetPrimitiveParameterDefaultValue(const FString& ParameterName) const;
+
 	/** Return true if the parameter at the index provided is multidimensional.
 	  * @param InParameterName The name of the parameter to check.
 	  * @return True if the parameter is multidimensional and false if it is not. */

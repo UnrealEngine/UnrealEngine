@@ -1470,6 +1470,7 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 		case UE::Mutable::Private::EOpType::PR_CONDITIONAL:
 		case UE::Mutable::Private::EOpType::AC_CONDITIONAL:
 		case UE::Mutable::Private::EOpType::LD_CONDITIONAL:
+		case UE::Mutable::Private::EOpType::PE_CONDITIONAL:
 		case UE::Mutable::Private::EOpType::HO_CONDITIONAL:
 			{
 				uint32 ChildIndex = 0;

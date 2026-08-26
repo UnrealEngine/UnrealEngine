@@ -53,6 +53,7 @@ public:
 	static UE_API const FName PC_Transform;
 	static UE_API const FName PC_String;
 	static UE_API const FName PC_StaticMesh;
+	static UE_API const FName PC_Primitive;
 
 	static UE_API const FName PSC_Material_Override;
 	static UE_API const FName PSC_Material_Overlay;

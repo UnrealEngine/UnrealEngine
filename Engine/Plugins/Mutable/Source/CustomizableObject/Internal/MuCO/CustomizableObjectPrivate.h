@@ -910,7 +910,10 @@ public:
 
 	UPROPERTY()
 	TMap<FString, FInstancedStruct> ExternalTypeParameterDefaultValues;
-	
+
+	UPROPERTY()
+	TMap<FString, TInstancedStruct<FCustomizableObjectPrimitive>> PrimitiveParameterDefaultValues;
+
 	UPROPERTY()
 	TMap<FString, TObjectPtr<const UScriptStruct>> ExternalTypeParameterTypes;
 	
@@ -1337,6 +1340,8 @@ enum class ECustomizableObjectVersions : int32
 	ReferenceSkeletalMeshPhysicsAssetsMoved,
 
 	MoveSkeletalMeshLODSettingsCore,
+
+	AddedPrimitiveCulling,
 
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion

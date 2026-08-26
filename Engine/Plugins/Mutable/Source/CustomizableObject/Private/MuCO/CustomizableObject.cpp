@@ -1332,6 +1332,12 @@ void UCustomizableObjectPrivate::UpdateParameterPropertiesFromModel(const TShare
 				break;
 			}
 
+			case UE::Mutable::Private::EParameterType::Primitive:
+			{
+				Data.Type = EMutableParameterType::Primitive;
+				break;
+			}
+
 			default:
 				// Unhandled type?
 				check(false);
@@ -1731,6 +1737,19 @@ FInstancedStruct UCustomizableObject::GetExternalTypeParameterDefaultValue(const
 	}
 	
 	return FCustomizableObjectExternalTypeParameterValue::DEFAULT_PARAMETER_VALUE;
+}
+
+
+TInstancedStruct<FCustomizableObjectPrimitive> UCustomizableObject::GetPrimitiveParameterDefaultValue(const FString& ParameterName) const
+{
+	const UModelResources& ModelResources = GetPrivate()->GetModelResourcesChecked();
+
+	if (const TInstancedStruct<FCustomizableObjectPrimitive>* Result = ModelResources.PrimitiveParameterDefaultValues.Find(ParameterName))
+	{
+		return *Result;
+	}
+
+	return FCustomizableObjectPrimitiveParameterValue::DEFAULT_PARAMETER_VALUE;
 }
 
 
@@ -2183,6 +2202,7 @@ void UCustomizableObjectPrivate::SetModel(const TSharedPtr<UE::Mutable::Private:
 			case UE::Mutable::Private::EParameterType::Float:
 			case UE::Mutable::Private::EParameterType::Color:
 			case UE::Mutable::Private::EParameterType::Projector:
+			case UE::Mutable::Private::EParameterType::Primitive:
 				break;
 			default:
 				unimplemented();

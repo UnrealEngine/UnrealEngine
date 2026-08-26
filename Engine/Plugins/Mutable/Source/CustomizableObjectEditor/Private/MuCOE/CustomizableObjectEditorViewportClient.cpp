@@ -12,11 +12,15 @@
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "ContentBrowserModule.h"
+#include "Components/DynamicMeshComponent.h"
 #include "CustomizableObjectEditor.h"
+#include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMeshBuilder.h"
 #include "Editor/EditorPerProjectUserSettings.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Editor/UnrealEdTypes.h"
 #include "EditorModeManager.h"
+#include "EditorModes.h"
 #include "GameFramework/WorldSettings.h"
 #include "IContentBrowserSingleton.h"
 #include "InputKeyEventArgs.h"
@@ -28,16 +32,21 @@
 #include "MuCO/CustomizableObjectInstance.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
 #include "MuCO/CustomizableObjectSystem.h"
+#include "MuCO/MutablePrimitiveTypeUtils.h"
 #include "MuCO/CustomizableSkeletalMeshActor.h"
 #include "MuCO/CustomizableSkeletalComponent.h"
 #include "MuCOE/CustomizableObjectPreviewScene.h"
 #include "MuCOE/ICustomizableObjectInstanceEditor.h"
+#include "MuCOE/MutablePrimitivePreview.h"
+#include "MuCOE/Nodes/CustomizableObjectNode.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierClipMorph.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierClipWithMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierTransformInMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeProjectorConstant.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
+#include "MuR/PrimitiveExpr.h"
 #include "Preferences/PersonaOptions.h"
+#include "PrimitiveDrawingUtils.h"
 #include "SceneView.h"
 #include "SkeletalDebugRendering.h"
 #include "UnrealWidget.h"
@@ -66,6 +75,138 @@ namespace EMutableAnimationPlaybackSpeeds
 {
 	// Speed scales for animation playback, must match EMutableAnimationPlaybackSpeeds::Type
 	float Values[EMutableAnimationPlaybackSpeeds::NumPlaybackSpeeds] = { 0.1f, 0.25f, 0.5f, 0.75f, 1.0f, 2.0f, 5.0f, 10.0f, 0.f };
+}
+
+
+namespace
+{
+	/** Colour the primitive is filled with when the plugin config does not name one.
+	 *
+	 * Kept dark and well short of opaque: the primitive is read against the mesh it clips, which it has to stay out of
+	 * the way of rather than dominate. The material is unlit, so this is emitted as written instead of being brought
+	 * down by the scene's lighting the way a lit surface would be. */
+	const FLinearColor DefaultPrimitiveFillColor(0.02f, 0.02f, 0.02f, 0.40f);
+
+
+	/** The fields of an authored primitive primitive the viewport reads and the transform handles write,
+	 *  resolved in one place so that no caller has to know which primitive keeps what.
+	 *
+	 * A null pointer says the primitive has no such field: a sphere has no orientation, a plane has no size. The
+	 * two ways of orienting a primitive are kept apart rather than unified, because a plane's normal leaves its
+	 * roll free and round tripping it through a rotation would let that roll drift. */
+	struct FPrimitiveFields
+	{
+		FVector3f* Position = nullptr;
+		FRotator3f* Rotation = nullptr;
+		FVector3f* Normal = nullptr;
+
+		/** Half size of a box along each of its axes. */
+		FVector3f* BoxRadius = nullptr;
+
+		/** Girth of a sphere or a capsule. */
+		float* Radius = nullptr;
+
+		float* HalfHeight = nullptr;
+	};
+
+
+	FPrimitiveFields GetPrimitiveFields(TInstancedStruct<FCustomizableObjectPrimitive>& Primitive)
+	{
+		FPrimitiveFields Fields;
+
+		if (FCustomizableObjectPlane* Plane = Primitive.GetMutablePtr<FCustomizableObjectPlane>())
+		{
+			Fields.Position = &Plane->Position;
+			Fields.Normal = &Plane->Normal;
+		}
+		else if (FCustomizableObjectSphere* Sphere = Primitive.GetMutablePtr<FCustomizableObjectSphere>())
+		{
+			Fields.Position = &Sphere->Position;
+			Fields.Radius = &Sphere->Radius;
+		}
+		else if (FCustomizableObjectBox* Box = Primitive.GetMutablePtr<FCustomizableObjectBox>())
+		{
+			Fields.Position = &Box->Position;
+			Fields.Rotation = &Box->Rotation;
+			Fields.BoxRadius = &Box->Radius;
+		}
+		else if (FCustomizableObjectCapsule* Capsule = Primitive.GetMutablePtr<FCustomizableObjectCapsule>())
+		{
+			Fields.Position = &Capsule->Position;
+			Fields.Rotation = &Capsule->Rotation;
+			Fields.Radius = &Capsule->Radius;
+			Fields.HalfHeight = &Capsule->HalfHeight;
+		}
+
+		// FCustomizableObjectEmptyPrimitive, an unset value and a derived struct this does not know about all leave
+		// every field null, which reads as a primitive with nothing to draw and nothing to drag.
+		return Fields;
+	}
+
+
+	/** Apply one frame of a widget drag to the primitive.
+	 *
+	 * The deltas arrive in the basis the handles were drawn with, which is the primitive's own orientation, so
+	 * they are applied to the fields as they come. The rigid primitives have no scale, so the scale handle drives
+	 * whichever size field each one actually has. */
+	void ApplyPrimitiveGizmoDelta(TInstancedStruct<FCustomizableObjectPrimitive>& Primitive, UE::Widget::EWidgetMode WidgetMode, const FVector& Drag, const FRotator& Rot, const FVector& Scale)
+	{
+		const FPrimitiveFields Fields = GetPrimitiveFields(Primitive);
+
+		switch (WidgetMode)
+		{
+		case UE::Widget::WM_Translate:
+			{
+				if (Fields.Position)
+				{
+					*Fields.Position += FVector3f(Drag);
+				}
+
+				break;
+			}
+
+		case UE::Widget::WM_Rotate:
+			{
+				if (Fields.Normal)
+				{
+					*Fields.Normal = FVector3f(Rot.RotateVector(FVector(*Fields.Normal))).GetSafeNormal(UE_SMALL_NUMBER, FVector3f::UpVector);
+				}
+				else if (Fields.Rotation)
+				{
+					const FQuat4f Delta(Rot.Quaternion());
+					*Fields.Rotation = (Delta * Fields.Rotation->Quaternion()).Rotator();
+				}
+
+				break;
+			}
+
+		case UE::Widget::WM_Scale:
+			{
+				if (Fields.BoxRadius)
+				{
+					*Fields.BoxRadius = (*Fields.BoxRadius + FVector3f(Scale)).ComponentMax(FVector3f::ZeroVector);
+				}
+
+				// Along the capsule axis the handle grows the length, across it the girth. A sphere has one size,
+				// so every axis of the handle feeds it.
+				if (Fields.Radius)
+				{
+					const double RadiusDelta = Fields.HalfHeight ? Scale.X + Scale.Y : Scale.X + Scale.Y + Scale.Z;
+					*Fields.Radius = FMath::Max(*Fields.Radius + static_cast<float>(RadiusDelta), 0.0f);
+				}
+
+				if (Fields.HalfHeight)
+				{
+					*Fields.HalfHeight = FMath::Max(*Fields.HalfHeight + static_cast<float>(Scale.Z), 0.0f);
+				}
+
+				break;
+			}
+
+		default:
+			break;
+		}
+	}
 }
 
 
@@ -129,6 +270,19 @@ FCustomizableObjectEditorViewportClient::FCustomizableObjectEditorViewportClient
 	PreviewScene->AddComponent(ClipMeshSkeletalMeshComp, FTransform());
 	ClipMeshStaticMeshComp->SetVisibility(false);
 
+	// Primitive surface
+	PrimitiveMeshComp = NewObject<UDynamicMeshComponent>(GetTransientPackage(), NAME_None, RF_Transactional);
+	PreviewScene->AddComponent(PrimitiveMeshComp, FTransform());
+	PrimitiveMeshComp->SetVisibility(false);
+	PrimitiveMeshComp->SetShadowsEnabled(false);
+
+	// The box primitives are flat faces meeting at hard angles, and shared vertex normals would round off every
+	// one of their edges.
+	PrimitiveMeshComp->SetEnableFlatShading(true);
+
+	FString PrimitiveMaterialName;
+	FString PrimitiveColorText;
+
 	// Assign ClipMesh and ClipMorph Materials from the plugin config
 	FConfigFile* PluginConfig = GConfig->FindConfigFileWithBaseName("Mutable");
 	if (PluginConfig)
@@ -149,6 +303,10 @@ FCustomizableObjectEditorViewportClient::FCustomizableObjectEditorViewportClient
 			ClipMeshMaterial = TStrongObjectPtr<UMaterial>(UE::Mutable::Private::LoadObject<UMaterial>(nullptr, *ClipMeshMaterialName));
 			ensure(ClipMeshMaterial);
 		}
+
+		// Primitive fill material and colour
+		PluginConfig->GetString(TEXT("EditorDefaults"), TEXT("PrimitiveMaterialName"), PrimitiveMaterialName);
+		PluginConfig->GetString(TEXT("EditorDefaults"), TEXT("PrimitiveColor"), PrimitiveColorText);
 	}
 
 	if (!ClipMorphMaterial)
@@ -160,7 +318,43 @@ FCustomizableObjectEditorViewportClient::FCustomizableObjectEditorViewportClient
 	{
 		ClipMeshMaterial = TStrongObjectPtr<UMaterial>(UMaterial::GetDefaultMaterial(MD_Surface));
 	}
-	
+
+	// Unlit is what makes the volume look the same in every view mode, rather than depending on how much light
+	// this preview scene happens to put into the translucency lighting volume, and DebugMeshMaterial drives both
+	// its colour and its opacity from a single vector parameter named Color.
+	if (PrimitiveMaterialName.IsEmpty())
+	{
+		PrimitiveMaterialName = TEXT("/Engine/EngineDebugMaterials/DebugMeshMaterial.DebugMeshMaterial");
+	}
+
+	// InitFromString clears what it writes into before parsing, so a malformed entry has to be kept away from the
+	// default rather than allowed to overwrite it with black.
+	FLinearColor PrimitiveFillColor = DefaultPrimitiveFillColor;
+	if (FLinearColor ConfiguredColor; !PrimitiveColorText.IsEmpty())
+	{
+		if (ConfiguredColor.InitFromString(PrimitiveColorText))
+		{
+			PrimitiveFillColor = ConfiguredColor;
+		}
+		else
+		{
+			ensureMsgf(false, TEXT("Failed to parse the primitive colour '%s'."), *PrimitiveColorText);
+		}
+	}
+
+	if (UMaterialInterface* PrimitiveParent = UE::Mutable::Private::LoadObject<UMaterialInterface>(nullptr, *PrimitiveMaterialName))
+	{
+		PrimitiveMaterial = TStrongObjectPtr<UMaterialInstanceDynamic>(UMaterialInstanceDynamic::Create(PrimitiveParent, GetTransientPackage()));
+		PrimitiveMaterial->SetVectorParameterValue(TEXT("Color"), PrimitiveFillColor);
+
+		PrimitiveMeshComp->SetOverrideRenderMaterial(PrimitiveMaterial.Get());
+	}
+	else
+	{
+		ensureMsgf(false, TEXT("Failed to load the primitive material '%s'."), *PrimitiveMaterialName);
+	}
+
+
 	constexpr float FOVMin = 5.f;
 	constexpr float FOVMax = 170.f;
 	ViewFOV = FMath::Clamp<float>(53.43f, FOVMin, FOVMax);
@@ -255,23 +449,14 @@ void FCustomizableObjectEditorViewportClient::Draw(const FSceneView* View, FPrim
 			
 			break;
 		}
+	case EWidgetType::Primitive:
+		// The primitive surface is a component in the preview scene, so there is nothing to draw here. Rebuilding it
+		// happens in Tick.
+		break;
+
 	case EWidgetType::ClipMorph:
 		{
-			float MaxSphereRadius = 0.f;
-
-			for (const TPair<FName, TWeakObjectPtr<UDebugSkelMeshComponent>>& Key : SkeletalMeshComponents)
-			{
-				const UDebugSkelMeshComponent* Component = Key.Value.Get();
-				if (Component)
-				{
-					MaxSphereRadius = FMath::Max(MaxSphereRadius, Component->Bounds.SphereRadius);
-				}
-			}
-
-			if (MaxSphereRadius <= 0.f)
-			{
-				MaxSphereRadius = 1.f;
-			}
+			const float MaxSphereRadius = GetPreviewMeshRadius();
 
 			float PlaneRadius1 = MaxSphereRadius * 0.1f;
 			float PlaneRadius2 = PlaneRadius1 * 0.5f;
@@ -410,6 +595,18 @@ void FCustomizableObjectEditorViewportClient::Draw(const FSceneView* View, FPrim
 		}
 		
 		CVar->Set(bPreviousValue);
+	}
+}
+
+
+void FCustomizableObjectEditorViewportClient::Tick(float DeltaSeconds)
+{
+	FEditorViewportClient::Tick(DeltaSeconds);
+
+	if (WidgetType == EWidgetType::Primitive)
+	{
+		UpdatePrimitiveWidgetVisibility();
+		UpdatePrimitiveSurface();
 	}
 }
 
@@ -767,6 +964,36 @@ void FCustomizableObjectEditorViewportClient::HideGizmoClipMesh()
 
 			TransformExternallyChangedDelegateHandle.Reset();
 		}
+
+		SetWidgetType(EWidgetType::Hidden);
+	}
+}
+
+
+void FCustomizableObjectEditorViewportClient::ShowGizmoPrimitive(UCustomizableObjectNode& Node, TInstancedStruct<FCustomizableObjectPrimitive>* Primitive, bool bIsParameterDefault)
+{
+	SetWidgetType(EWidgetType::Primitive);
+
+	PrimitiveNode = TStrongObjectPtr<UObject>(&Node);
+	PrimitiveValue = Primitive;
+	bPrimitiveIsParameterDefault = bIsParameterDefault;
+
+	// Force the next Tick to rebuild rather than trust a hash left over from the previously selected node.
+	PrimitiveSurfaceHash = 0;
+	PrimitiveMeshComp->SetVisibility(true);
+
+	UpdatePrimitiveWidgetVisibility();
+}
+
+
+void FCustomizableObjectEditorViewportClient::HideGizmoPrimitive()
+{
+	if (WidgetType == EWidgetType::Primitive)
+	{
+		PrimitiveNode.Reset();
+		PrimitiveValue = nullptr;
+
+		ClearPrimitiveSurface();
 
 		SetWidgetType(EWidgetType::Hidden);
 	}
@@ -1316,6 +1543,18 @@ bool FCustomizableObjectEditorViewportClient::InputWidgetDelta(FViewport* InView
 			return true;
 		}
 		
+	case EWidgetType::Primitive:
+		{
+			if (!PrimitiveValue)
+			{
+				return false;
+			}
+
+			ApplyPrimitiveGizmoDelta(*PrimitiveValue, WidgetMode, Drag, Rot, Scale);
+
+			return true;
+		}
+
 	case EWidgetType::Light:
 		{
 			if (WidgetMode == UE::Widget::WM_Translate)
@@ -1379,6 +1618,7 @@ bool FCustomizableObjectEditorViewportClient::HandleBeginTransform()
 	case EWidgetType::Projector:
 	case EWidgetType::ClipMorph:
 	case EWidgetType::ClipMesh:
+	case EWidgetType::Primitive:
 	case EWidgetType::Light:
 		{
 			bManipulating = true;
@@ -1418,6 +1658,15 @@ bool FCustomizableObjectEditorViewportClient::HandleBeginTransform()
 	case EWidgetType::ClipMesh:
 		ClipMeshNode->Modify();
 		break;
+	case EWidgetType::Primitive:
+		// Capture before the first delta arrives, so the drag runs against the basis the handles were drawn with.
+		PrimitiveDragCoordSystem = ComputePrimitiveCoordSystem();
+
+		if (UObject* Node = PrimitiveNode.Get())
+		{
+			Node->Modify();
+		}
+		break;
 	case EWidgetType::Light:
 		SelectedLightComponent->Modify();
 		break;
@@ -1436,6 +1685,7 @@ bool FCustomizableObjectEditorViewportClient::HandleEndTransform()
 	case EWidgetType::Projector:
 	case EWidgetType::ClipMorph:
 	case EWidgetType::ClipMesh:
+	case EWidgetType::Primitive:
 	case EWidgetType::Light:
 		if (bManipulating)
 		{
@@ -1467,6 +1717,13 @@ FVector FCustomizableObjectEditorViewportClient::GetWidgetLocation() const
 
 	case EWidgetType::ClipMesh:
 		return ClipMeshTransform->GetTranslation();
+
+	case EWidgetType::Primitive:
+		{
+			const FVector3f* Position = PrimitiveValue ? GetPrimitiveFields(*PrimitiveValue).Position : nullptr;
+
+			return Position ? FVector(*Position) : FVector::ZeroVector;
+		}
 
 	case EWidgetType::Light:
 		return SelectedLightComponent->GetComponentLocation();
@@ -1512,9 +1769,13 @@ FMatrix FCustomizableObjectEditorViewportClient::GetWidgetCoordSystem() const
 		
 	case EWidgetType::ClipMesh:
 		{
-			return ClipMeshTransform->ToMatrixNoScale().RemoveTranslation();			
+			return ClipMeshTransform->ToMatrixNoScale().RemoveTranslation();
 		}
-		
+
+	case EWidgetType::Primitive:
+		// Held fixed while dragging so the handles stay where they were grabbed.
+		return bManipulating ? PrimitiveDragCoordSystem : ComputePrimitiveCoordSystem();
+
 	case EWidgetType::Light:
 		{
 			FMatrix Rotation = SelectedLightComponent->GetComponentTransform().ToMatrixNoScale();
@@ -1577,6 +1838,28 @@ void FCustomizableObjectEditorViewportClient::SetViewportType(ELevelViewportType
 
 bool FCustomizableObjectEditorViewportClient::CanSetWidgetMode(UE::Widget::EWidgetMode NewMode) const
 {
+	if (WidgetType == EWidgetType::Primitive)
+	{
+		if (!PrimitiveValue)
+		{
+			return false;
+		}
+
+		const FPrimitiveFields Fields = GetPrimitiveFields(*PrimitiveValue);
+
+		// A plane has no size and a sphere has no orientation. Withhold the handle rather than offer one the user
+		// can grab to no effect.
+		if (NewMode == UE::Widget::WM_Scale)
+		{
+			return Fields.Radius || Fields.BoxRadius;
+		}
+
+		if (NewMode == UE::Widget::WM_Rotate)
+		{
+			return Fields.Normal || Fields.Rotation;
+		}
+	}
+
 	return true;
 }
 
@@ -1943,6 +2226,131 @@ void FCustomizableObjectEditorViewportClient::OnAssetViewerSettingsChanged(const
 
 		Invalidate();
 	}
+}
+
+
+float FCustomizableObjectEditorViewportClient::GetPreviewMeshRadius() const
+{
+	float MaxSphereRadius = 0.0f;
+
+	for (const TPair<FName, TWeakObjectPtr<UDebugSkelMeshComponent>>& Key : SkeletalMeshComponents)
+	{
+		if (const UDebugSkelMeshComponent* Component = Key.Value.Get())
+		{
+			MaxSphereRadius = FMath::Max(MaxSphereRadius, static_cast<float>(Component->Bounds.SphereRadius));
+		}
+	}
+
+	return MaxSphereRadius > 0.0f ? MaxSphereRadius : 1.0f;
+}
+
+
+FMatrix FCustomizableObjectEditorViewportClient::ComputePrimitiveCoordSystem() const
+{
+	if (!PrimitiveValue)
+	{
+		return FMatrix::Identity;
+	}
+
+	const FPrimitiveFields Fields = GetPrimitiveFields(*PrimitiveValue);
+
+	if (Fields.Normal)
+	{
+		// Line the handles up with the normal so the rotate ring turns the plane the way it looks.
+		const FVector Normal = FVector(*Fields.Normal).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+
+		FVector TangentX;
+		FVector TangentY;
+		Normal.FindBestAxisVectors(TangentX, TangentY);
+
+		return FMatrix(TangentX, TangentY, Normal, FVector::ZeroVector);
+	}
+
+	return Fields.Rotation
+		? FRotationMatrix(FRotator(*Fields.Rotation))
+		: FMatrix::Identity;
+}
+
+
+
+FBox FCustomizableObjectEditorViewportClient::GetPrimitiveUniverseBounds(const FVector& PrimitivePosition) const
+{
+	FBox Bounds(ForceInit);
+
+	for (const TPair<FName, TWeakObjectPtr<UDebugSkelMeshComponent>>& Key : SkeletalMeshComponents)
+	{
+		if (const UDebugSkelMeshComponent* Component = Key.Value.Get())
+		{
+			Bounds += Component->Bounds.GetBox();
+		}
+	}
+
+	Bounds += PrimitivePosition;
+
+	if (!Bounds.IsValid)
+	{
+		constexpr double FallbackExtent = 100.0;
+		Bounds = FBox::BuildAABB(FVector::ZeroVector, FVector(FallbackExtent));
+	}
+
+	// A plane sitting on a face of the box would leave the mesh it cuts exactly on the surface of the preview, so
+	// keep the box clear of anything the user placed.
+	constexpr double MarginFraction = 0.1;
+	constexpr double MinMargin = 1.0;
+
+	return Bounds.ExpandBy(FMath::Max(Bounds.GetExtent().GetMax() * MarginFraction, MinMargin));
+}
+
+
+void FCustomizableObjectEditorViewportClient::UpdatePrimitiveWidgetVisibility()
+{
+	// An empty primitive has nowhere to put the handles. Re-evaluated every frame rather than only when the node is
+	// selected, because the primitive type can be picked while the node stays selected, which is what a freshly
+	// created node always does.
+	Widget->SetDefaultVisibility(PrimitiveValue && GetPrimitiveFields(*PrimitiveValue).Position != nullptr);
+}
+
+
+void FCustomizableObjectEditorViewportClient::UpdatePrimitiveSurface()
+{
+	if (!PrimitiveValue)
+	{
+		ClearPrimitiveSurface();
+
+		return;
+	}
+
+	const FVector3f* Position = GetPrimitiveFields(*PrimitiveValue).Position;
+	const FBox UniverseBounds = GetPrimitiveUniverseBounds(Position ? FVector(*Position) : FVector::ZeroVector);
+
+	// Converting the authored struct is cheap; generating the surface from it is what the hash keeps off the frame
+	// while nothing is changing. The bounds size the plane, so a mesh swap that moves them has to rebuild too.
+	const UE::Mutable::Private::FPrimitiveExpr Primitive = PrimitiveUtils::MakePrimitiveExpr(*PrimitiveValue);
+
+	const uint32 Hash = HashCombine(UE::Mutable::Private::ComputeHash(Primitive), GetTypeHash(UniverseBounds));
+	if (Hash == PrimitiveSurfaceHash)
+	{
+		return;
+	}
+
+	PrimitiveSurfaceHash = Hash;
+
+	UE::Geometry::FDynamicMesh3 PrimitiveMesh;
+	BuildPrimitiveMesh(Primitive, UniverseBounds, PrimitiveMesh);
+
+	PrimitiveMeshComp->SetMesh(MoveTemp(PrimitiveMesh));
+}
+
+
+void FCustomizableObjectEditorViewportClient::ClearPrimitiveSurface()
+{
+	PrimitiveSurfaceHash = 0;
+	bPrimitiveIsParameterDefault = false;
+
+	// Emptied rather than just hidden, so selecting another primitive node cannot flash the previous one's surface
+	// for the frame before the rebuild lands.
+	PrimitiveMeshComp->SetMesh(UE::Geometry::FDynamicMesh3());
+	PrimitiveMeshComp->SetVisibility(false);
 }
 
 

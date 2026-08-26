@@ -33,6 +33,7 @@ namespace UE::Mutable::Private
 {    
     class FImage;
 	class FModel;
+	struct FPrimitiveExpr;
 	enum class EDataType : uint8;
 
 #define MUTABLE_DEFINE_POD_SERIALISABLE(Type)									\
@@ -347,6 +348,10 @@ namespace UE::Mutable::Private
 	//---------------------------------------------------------------------------------------------
 	MUTABLERUNTIME_API void operator<<(FOutputArchive&, const FMeshToMeshVertData&);
 	MUTABLERUNTIME_API void operator>>(FInputArchive&, FMeshToMeshVertData&);
+
+	//---------------------------------------------------------------------------------------------
+	MUTABLERUNTIME_API void operator<<(FOutputArchive&, const FPrimitiveExpr&);
+	MUTABLERUNTIME_API void operator>>(FInputArchive&, FPrimitiveExpr&);
 
 	//---------------------------------------------------------------------------------------------
 	template<typename T, typename Alloc> 

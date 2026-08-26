@@ -12,6 +12,7 @@
 #include "MuR/ExtensionData.h"
 #include "MuR/Image.h"
 #include "MuR/Mesh.h"
+#include "MuR/PrimitiveExpr.h"
 #include "MuR/MutableRuntimeModule.h"
 
 #include "Logging/LogMacros.h"
@@ -279,6 +280,9 @@ namespace UE::Mutable::Private
         /** Constant curves */
 		TArray<FRichCurve> ConstantCurves;
 
+		/** Constant primitives */
+		TArray<FPrimitiveExpr> ConstantPrimitiveExprs;
+
         /** Constant skeletons */
 		TArray<TManagedPtr<const FSkeleton>> ConstantSkeletons;
 
@@ -384,6 +388,8 @@ namespace UE::Mutable::Private
         UE_API FOperation::ADDRESS AddConstant(const FProjector& Constant);
     	
         UE_API FOperation::ADDRESS AddConstant(const FRichCurve& Constant);
+
+        UE_API FOperation::ADDRESS AddConstant(const FPrimitiveExpr& Constant);
     	
         UE_API FOperation::ADDRESS AddConstant(const TManagedPtr<const FMaterial>& Material);
     	

@@ -980,6 +980,7 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 		ModelResources->AnimClassParameterDefaultValues = MoveTemp(GenerationContext.AnimClassParameterDefaultValues);
 		ModelResources->MaterialParameterDefaultValues = MoveTemp(GenerationContext.MaterialParameterDefaultValues);
 		ModelResources->ExternalTypeParameterDefaultValues = MoveTemp(GenerationContext.ExternalTypeParameterDefaultValues);
+		ModelResources->PrimitiveParameterDefaultValues = MoveTemp(GenerationContext.PrimitiveParameterDefaultValues);
 
 		ModelResources->ExternalTypeParameterTypes = MoveTemp(GenerationContext.ExternalTypeParameterTypes);
 

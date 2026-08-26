@@ -239,6 +239,7 @@ static const char* MutableNodeNames[] =
 	"SkeletalMeshTransform",
 	"SkeletalMeshTransformWithBone",
 	"SkeletalMeshClipWithSkeletalMesh",
+	"SkeletalMeshClipWithPrimitive",
 
 	"SkeletalMeshObject",
 	"SkeletalMeshObjectConvert",
@@ -310,6 +311,13 @@ static const char* MutableNodeNames[] =
 	"ImageMaterialBreak",
 	"ScalarMaterialBreak",
 	"ColorMaterialBreak",
+
+	"Primitive",
+	"PrimitiveConstant",
+	"PrimitiveParameter",
+	"PrimitiveBuildExpr",
+	"PrimitiveConditional",
+	"PrimitiveSwitch",
 };
 
 static_assert(UE_ARRAY_COUNT(MutableNodeNames) == SIZE_T(UE::Mutable::Private::Node::EType::Count));

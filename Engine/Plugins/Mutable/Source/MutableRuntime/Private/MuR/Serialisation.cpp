@@ -12,6 +12,7 @@
 #include "MuR/Image.h"
 #include "MuR/Serialisation.h"
 
+#include "MuR/PrimitiveExpr.h"
 
 namespace UE::Mutable::Private
 {
@@ -107,6 +108,24 @@ namespace UE::Mutable::Private
     	Ar >> Value.Weight;
     }
 
+	void operator<<(FOutputArchive& Ar, const FPrimitiveExpr& Value)
+	{
+		int32 BufferSize = BufferSizeSerialize(Value);	
+
+		TArray<uint8, TInlineAllocator<256>> Data;
+		Data.SetNumUninitialized(BufferSize);
+		BufferSerialize(Data, Value);
+
+		Ar << Data;
+	}
+
+	void operator>>(FInputArchive& Ar, FPrimitiveExpr& Value)
+	{
+		TArray<uint8, TInlineAllocator<256>> Data;
+		Ar >> Data;
+		
+		BufferUnserialize(Data, Value);
+	}
 
     void operator<<(FOutputArchive& Arch, const bool& T)
     {

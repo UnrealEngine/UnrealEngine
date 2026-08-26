@@ -347,6 +347,7 @@ namespace UE::Mutable::Private
 					case EOpType::MA_PARAMETER:
 					case EOpType::IM_PARAMETER_FROM_MATERIAL:
 					case EOpType::IS_PARAMETER:
+					case EOpType::PE_PARAMETER:
 					case EOpType::HO_LOAD:
 					case EOpType::SO_CONSTANT:
 						bIsConstantSubgraph = false;

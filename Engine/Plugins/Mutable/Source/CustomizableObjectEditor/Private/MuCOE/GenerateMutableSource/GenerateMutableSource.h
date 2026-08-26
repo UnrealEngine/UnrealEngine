@@ -925,6 +925,7 @@ struct FMutableGraphGenerationContext
 	TMap<FString, TSubclassOf<UAnimInstance>> AnimClassParameterDefaultValues;
 	TMap<FString, TObjectPtr<UMaterialInterface>> MaterialParameterDefaultValues;
 	TMap<FString, FInstancedStruct> ExternalTypeParameterDefaultValues;
+	TMap<FString, TInstancedStruct<FCustomizableObjectPrimitive>> PrimitiveParameterDefaultValues;
 
 	TMap<FString, TObjectPtr<const UScriptStruct>> ExternalTypeParameterTypes;
 	

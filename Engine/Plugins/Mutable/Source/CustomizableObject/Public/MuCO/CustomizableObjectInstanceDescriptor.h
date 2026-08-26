@@ -122,7 +122,11 @@ struct FCustomizableObjectInstanceDescriptor
 	UE_API FVector4f GetVectorParameterSelectedOption(const FString& BoolParamName) const;
 	
 	UE_API void SetVectorParameterSelectedOption(const FString& VectorParamName, const FVector4f& VectorValue);
+
+	UE_API TInstancedStruct<FCustomizableObjectPrimitive> GetPrimitiveParameterSelectedOption(const FString& PrimitiveParamName) const;
 	
+	UE_API void SetPrimitiveParameterSelectedOption(const FString& PrimitiveParamName, const TInstancedStruct<FCustomizableObjectPrimitive>& PrimitiveValue);
+
 	UE_API void SetProjectorValue(const FString& ProjectorParamName,
 		const FVector& Pos, const FVector& Direction, const FVector& Up, const FVector& Scale,
 		float Angle,
@@ -257,6 +261,9 @@ struct FCustomizableObjectInstanceDescriptor
 
 	UPROPERTY()
 	TArray<FCustomizableObjectTransformParameterValue> TransformParameters;
+
+	UPROPERTY()
+	TArray<FCustomizableObjectPrimitiveParameterValue> PrimitiveParameters;
 
 	UPROPERTY()
 	TArray<FCustomizableObjectExternalTypeParameterValue> ExternalTypeParameters;

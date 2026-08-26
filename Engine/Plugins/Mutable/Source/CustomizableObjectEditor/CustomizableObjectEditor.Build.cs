@@ -75,6 +75,10 @@ public class CustomizableObjectEditor : ModuleRules
 				"KismetWidgets",
 				"MeshDescription",
 				"StructUtilsEditor",
+
+				"GeometryFramework",
+				"GeometryCore",
+
 				"EditorStyle",
 			}
 		);
