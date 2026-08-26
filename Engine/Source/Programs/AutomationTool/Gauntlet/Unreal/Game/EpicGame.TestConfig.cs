@@ -169,10 +169,10 @@ namespace EpicGame
 			
 			if (string.IsNullOrEmpty(BuildIDOverride))
 			{
-				// pick a default buildid that's the last 4 digits of our IP
-				string LocalIP = Dns.GetHostEntry(Dns.GetHostName()).AddressList.Where(o => o.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork).First().ToString();
-				LocalIP = LocalIP.Replace(".", "");
-				BuildIDOverride = LocalIP.Substring(LocalIP.Length - 4);
+				// Pick a default buildid - use the lower three octets of the machines IP.
+				// Using most of the machine IP allows distinct machines to get distinct ids.
+				byte[] Octets = Dns.GetHostEntry(Dns.GetHostName()).AddressList.Where(o => o.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork).First().GetAddressBytes();
+				BuildIDOverride = (((uint)Octets[1] << 16) | ((uint)Octets[2] << 8) | Octets[3]).ToString();
 			}
 
 			ServerPort = ServerPortStart;
