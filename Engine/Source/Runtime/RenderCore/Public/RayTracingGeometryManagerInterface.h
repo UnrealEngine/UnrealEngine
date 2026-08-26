@@ -53,36 +53,35 @@ public:
 	virtual void AddVisibleGeometry(RayTracing::FGeometryHandle GeometryHandle) = 0;
 
 protected:
-	static const uint32 HandleIndexNumBits = 22;
-	static const uint32 HandleIndexMask = (1 << HandleIndexNumBits) - 1;
-	static const uint32 HandleVersionMask = (1 << (32 - HandleIndexNumBits)) - 1;
 
 	static uint32 GetHandleVersion(const RayTracing::FGeometryManagerHandle& Handle)
 	{
-		return Handle.Internal >> HandleIndexNumBits;
+		return Handle.GetVersion();
 	}
 
 	static uint32 GetHandleIndex(const RayTracing::FGeometryManagerHandle& Handle)
 	{
-		return Handle.Internal & HandleIndexMask;
+		return Handle.GetIndex();
 	}
 
 	static RayTracing::FGeometryHandle MakeGeometryHandle(uint32 Version, uint32 Index)
 	{
-		check(Version <= HandleVersionMask && Index < HandleIndexMask);
-		return RayTracing::FGeometryHandle((Version << HandleIndexNumBits) | (Index & HandleIndexMask));
+		return RayTracing::FGeometryHandle(RayTracing::FGeometryManagerHandle::Pack(Version, Index));
 	}
 
 	static RayTracing::FGeometryGroupHandle MakeGeometryGroupHandle(uint32 Version, uint32 Index)
 	{
-		check(Version <= HandleVersionMask && Index < HandleIndexMask);
-		return RayTracing::FGeometryGroupHandle((Version << HandleIndexNumBits) | (Index & HandleIndexMask));
+		return RayTracing::FGeometryGroupHandle(RayTracing::FGeometryManagerHandle::Pack(Version, Index));
 	}
 
 	static RayTracing::FBuildRequestHandle MakeBuildRequestHandle(uint32 Version, uint32 Index)
 	{
-		check(Version <= HandleVersionMask && Index < HandleIndexMask);
-		return RayTracing::FBuildRequestHandle((Version << HandleIndexNumBits) | (Index & HandleIndexMask));
+		return RayTracing::FBuildRequestHandle(RayTracing::FGeometryManagerHandle::Pack(Version, Index));
+	}
+
+	static uint32 GetNextHandleVersion(uint32 Version)
+	{
+		return RayTracing::FGeometryManagerHandle::GetNextVersion(Version);
 	}
 };
 

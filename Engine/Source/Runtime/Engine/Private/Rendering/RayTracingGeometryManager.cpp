@@ -614,7 +614,7 @@ void FRayTracingGeometryManager::RemoveBuildRequest(RayTracing::FBuildRequestHan
 
 	const uint32 RequestIndex = GetHandleIndex(InRequestHandle);
 	GeometryBuildRequests.RemoveAt(RequestIndex);
-	GeometryBuildRequestsVersions[RequestIndex] = (GeometryBuildRequestsVersions[RequestIndex] + 1) & HandleVersionMask;
+	GeometryBuildRequestsVersions[RequestIndex] = GetNextHandleVersion(GeometryBuildRequestsVersions[RequestIndex]);
 }
 
 bool FRayTracingGeometryManager::IsAlwaysResidentGeometry(const FRayTracingGeometry* InGeometry, const FRayTracingGeometryGroup& Group)
@@ -672,7 +672,7 @@ void FRayTracingGeometryManager::ReleaseRayTracingGeometryGroupReference(RayTrac
 
 		const uint32 GroupIndex = GetHandleIndex(Handle);
 		RegisteredGroups.RemoveAt(GroupIndex);
-		RegisteredGroupsVersions[GroupIndex] = (RegisteredGroupsVersions[GroupIndex] + 1) & HandleVersionMask;
+		RegisteredGroupsVersions[GroupIndex] = GetNextHandleVersion(RegisteredGroupsVersions[GroupIndex]);
 
 		ReferencedGeometryGroups.Remove(Handle);
 		ReferencedGeometryGroupsForDynamicUpdate.Remove(Handle);
@@ -805,7 +805,7 @@ void FRayTracingGeometryManager::ReleaseRayTracingGeometryHandle(RayTracing::FGe
 
 	const uint32 GeometryIndex = GetHandleIndex(Handle);
 	RegisteredGeometries.RemoveAt(GeometryIndex);
-	RegisteredGeometriesVersions[GeometryIndex] = (RegisteredGeometriesVersions[GeometryIndex] + 1) & HandleVersionMask;
+	RegisteredGeometriesVersions[GeometryIndex] = GetNextHandleVersion(RegisteredGeometriesVersions[GeometryIndex]);
 
 	ReferencedGeometries.Remove(Handle);
 	PendingRequiredStreamingRequests.Remove(Handle);
