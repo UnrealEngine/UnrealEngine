@@ -478,7 +478,7 @@ namespace RayTracing
 		TArray<FRelevantPrimitive> StaticPrimitives;
 		TArray<FRelevantCachedPrimitive> CachedStaticPrimitives;
 
-		TArray<TSet<RayTracing::FGeometryGroupHandle>> ReferencedGeometryGroups;
+		RayTracing::FGeometryGroupReferenceMask ReferencedGeometryGroups;
 
 		// This task must complete before accessing StaticPrimitivesIndices/DynamicPrimitivesIndices.
 		UE::Tasks::FTask GatherRelevantPrimitivesTask;
@@ -939,14 +939,14 @@ namespace RayTracing
 			((FRayTracingGeometryManager*)GRayTracingGeometryManager)->AddReferencedGeometryGroupsForDynamicUpdate(RayTracingInstanceCollector.ReferencedGeometryGroupsForDynamicUpdate);
 
 			RayTracingInstanceCollector.ReferencedGeometries.Empty();
-			RayTracingInstanceCollector.ReferencedGeometryGroups.Empty();
-			RayTracingInstanceCollector.ReferencedGeometryGroupsForDynamicUpdate.Empty();
+			RayTracingInstanceCollector.ReferencedGeometryGroups.Reset();
+			RayTracingInstanceCollector.ReferencedGeometryGroupsForDynamicUpdate.Reset();
 		}
 		else
 		{
 			check(RayTracingInstanceCollector.ReferencedGeometries.IsEmpty());
-			check(RayTracingInstanceCollector.ReferencedGeometryGroups.IsEmpty());
-			check(RayTracingInstanceCollector.ReferencedGeometryGroupsForDynamicUpdate.IsEmpty());
+			check(!RayTracingInstanceCollector.ReferencedGeometryGroups.HasAnyReference());
+			check(!RayTracingInstanceCollector.ReferencedGeometryGroupsForDynamicUpdate.HasAnyReference());
 		}
 
 		RayTracingInstanceCollector.Finish();
@@ -1335,7 +1335,7 @@ namespace RayTracing
 				TChunkedArray<int32> StaticPrimitives;
 				TChunkedArray<int32> DynamicPrimitives;
 
-				TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroups;
+				RayTracing::FGeometryGroupReferenceMask ReferencedGeometryGroups;
 			};
 
 			TArray<FGatherRelevantPrimitivesContext> Contexts;
@@ -1425,14 +1425,12 @@ namespace RayTracing
 				TaskData.StaticPrimitivesIndices.Reserve(NumStaticPrimitives);
 				TaskData.DynamicPrimitivesIndices.Reserve(NumDynamicPrimitives);				
 
-				TaskData.ReferencedGeometryGroups.Reserve(Contexts.Num());
-
 				for (auto& Context : Contexts)
 				{
 					Context.StaticPrimitives.CopyToLinearArray(TaskData.StaticPrimitivesIndices);
 					Context.DynamicPrimitives.CopyToLinearArray(TaskData.DynamicPrimitivesIndices);
 
-					TaskData.ReferencedGeometryGroups.Add(MoveTemp(Context.ReferencedGeometryGroups));
+					TaskData.ReferencedGeometryGroups.Append(Context.ReferencedGeometryGroups);
 				}
 			}
 		}
@@ -2023,10 +2021,7 @@ namespace RayTracing
 					FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 					TRACE_CPUPROFILER_EVENT_SCOPE(FinalizeGatherRelevantPrimitives);
 
-					for (const TSet<RayTracing::FGeometryGroupHandle>& ReferencedGeometryGroups : ViewTaskData.ReferencedGeometryGroups)
-					{
-						((FRayTracingGeometryManager*)GRayTracingGeometryManager)->AddReferencedGeometryGroups(ReferencedGeometryGroups);
-					}
+					((FRayTracingGeometryManager*)GRayTracingGeometryManager)->AddReferencedGeometryGroups(ViewTaskData.ReferencedGeometryGroups);
 				}, ViewTaskData.GatherRelevantPrimitivesTask);
 
 			ViewTaskData.GatherRelevantStaticPrimitivesTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&ViewTaskData, LODScaleCVarValue, ForcedLODLevel, bUsingReferenceBasedResidency]
@@ -2226,7 +2221,7 @@ namespace RayTracing
 						ViewTaskData.View.VisibleRayTracingShaderBindings);
 
 #if DO_CHECK
-					for(TSet<RayTracing::FGeometryGroupHandle> GeometryGroupHandles : ViewTaskData.ReferencedGeometryGroupsToCheck)
+					for(const TSet<RayTracing::FGeometryGroupHandle>& GeometryGroupHandles : ViewTaskData.ReferencedGeometryGroupsToCheck)
 					{
 						for (RayTracing::FGeometryGroupHandle GeometryGroupHandle : GeometryGroupHandles)
 						{

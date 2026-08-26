@@ -1627,8 +1627,8 @@ private:
 	TChunkedArray<FRayTracingDynamicGeometryUpdateRequest, 16384, SceneRenderingAllocator> RayTracingGeometriesToUpdate;
 
 	TSet<RayTracing::FGeometryHandle> ReferencedGeometries;
-	TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroups;
-	TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroupsForDynamicUpdate;
+	RayTracing::FGeometryGroupReferenceMask ReferencedGeometryGroups;
+	RayTracing::FGeometryGroupReferenceMask ReferencedGeometryGroupsForDynamicUpdate;
 
 	const bool bTrackReferencedGeometry;
 

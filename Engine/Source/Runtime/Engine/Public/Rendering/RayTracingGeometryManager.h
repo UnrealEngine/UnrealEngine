@@ -52,8 +52,8 @@ public:
 
 	ENGINE_API void AddReferencedGeometry(const FRayTracingGeometry* Geometry);
 	ENGINE_API void AddReferencedGeometries(const TSet<RayTracing::FGeometryHandle>& Geometries);
-	ENGINE_API void AddReferencedGeometryGroups(const TSet<RayTracing::FGeometryGroupHandle>& GeometryGroups);
-	ENGINE_API void AddReferencedGeometryGroupsForDynamicUpdate(const TSet<RayTracing::FGeometryGroupHandle>& GeometryGroups);
+	ENGINE_API void AddReferencedGeometryGroups(const RayTracing::FGeometryGroupReferenceMask& GeometryGroups);
+	ENGINE_API void AddReferencedGeometryGroupsForDynamicUpdate(const RayTracing::FGeometryGroupReferenceMask& GeometryGroups);
 
 #if DO_CHECK
 	ENGINE_API bool IsGeometryReferenced(const FRayTracingGeometry* Geometry) const;
@@ -192,6 +192,10 @@ private:
 	void CheckIntegrity() const;
 #endif // DO_CHECK
 
+#if UE_RAYTRACING_VALIDATE_GROUP_REFERENCES
+	void ValidateReferencedGroups(const RayTracing::FGeometryGroupReferenceMask& InGroups) const;
+#endif // UE_RAYTRACING_VALIDATE_GROUP_REFERENCES
+
 #if !UE_BUILD_SHIPPING
 	bool DumpRayTracingGeometries(TArrayView<RayTracing::FGeometryHandle> Geometries, const FString& Filename) const;
 	void DumpUnreferencedAlwaysResidentRayTracingGeometries() const;
@@ -226,9 +230,9 @@ private:
 	int64 TotalAlwaysResidentSize = 0;
 
 	TSet<RayTracing::FGeometryHandle> ReferencedGeometries;
-	TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroups;
+	RayTracing::FGeometryGroupReferenceMask ReferencedGeometryGroups;
 
-	TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroupsForDynamicUpdate;
+	RayTracing::FGeometryGroupReferenceMask ReferencedGeometryGroupsForDynamicUpdate;
 
 	// set of geometries that require streaming (either because they're always resident or reference based residency is disabled)
 	TSet<RayTracing::FGeometryHandle> PendingRequiredStreamingRequests;

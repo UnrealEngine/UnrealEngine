@@ -235,7 +235,7 @@ struct FReferenceBasedResidencyState
 	};
 
 	FGeometryMetadata& GetGeometryMetadata(RayTracing::FGeometryHandle Handle);
-	FGeometryGroupMetadata& GetGroupMetadata(RayTracing::FGeometryGroupHandle Handle);
+	FGeometryGroupMetadata& GetGroupMetadataByIndex(int32 GroupIndex);
 
 	void Update();
 
@@ -251,8 +251,8 @@ struct FReferenceBasedResidencyState
 	TSet<RayTracing::FGeometryHandle> EvictableGeometries;
 
 	TSet<RayTracing::FGeometryHandle> ReferencedGeometries;
-	TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroups;
-	TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroupsForDynamicUpdate;
+	RayTracing::FGeometryGroupReferenceMask ReferencedGeometryGroups;
+	RayTracing::FGeometryGroupReferenceMask ReferencedGeometryGroupsForDynamicUpdate;
 
 	// Update output
 
@@ -275,13 +275,9 @@ FReferenceBasedResidencyState::FGeometryMetadata& FReferenceBasedResidencyState:
 	return GeometryMetadatas[GeometryIndex];
 }
 
-FReferenceBasedResidencyState::FGeometryGroupMetadata& FReferenceBasedResidencyState::GetGroupMetadata(RayTracing::FGeometryGroupHandle Handle)
+FReferenceBasedResidencyState::FGeometryGroupMetadata& FReferenceBasedResidencyState::GetGroupMetadataByIndex(int32 GroupIndex)
 {
-	checkf(!Handle.IsNull(), TEXT("Must provide valid RayTracing::FGeometryGroupHandle."));
-
-	const uint32 GroupIndex = FRayTracingGeometryManager::GetHandleIndex(Handle);
-
-	checkf(GroupMetadatas.IsValidIndex(GroupIndex), TEXT("Stale RayTracing::FGeometryGroupHandle detected - invalid index %u."), GroupIndex);
+	checkf(GroupMetadatas.IsValidIndex(GroupIndex), TEXT("Referenced ray tracing geometry group slot %d has no metadata."), GroupIndex);
 
 	return GroupMetadatas[GroupIndex];
 }
@@ -333,9 +329,9 @@ void FReferenceBasedResidencyState::Update()
 	//		- need to make all geometries in group resident otherwise might not have valid geometry when reducing LOD
 	//		- TODO: Could track TargetLOD and only make [TargetLOD ... LastLOD] range resident
 	// - also update LastReferencedFrame and calculate memory required to make evicted geometries resident
-	for (RayTracing::FGeometryGroupHandle GroupHandle : ReferencedGeometryGroups)
+	for (TConstSetBitIterator<> GroupSlotIt(ReferencedGeometryGroups.GetBitArray()); GroupSlotIt; ++GroupSlotIt)
 	{
-		const FGeometryGroupMetadata& GroupMetadata = GetGroupMetadata(GroupHandle);
+		const FGeometryGroupMetadata& GroupMetadata = GetGroupMetadataByIndex(GroupSlotIt.GetIndex());
 		const int32 NumGeometriesInGroup = GroupMetadata.GeometryHandles.Num();
 
 		for (int32 LODIndex = GroupMetadata.CurrentFirstLODIdx; LODIndex < NumGeometriesInGroup; ++LODIndex)
@@ -1012,7 +1008,7 @@ void FRayTracingGeometryManager::Tick(FRHICommandList& RHICmdList)
 	const bool bIsRayTracingEnabled = IsRayTracingEnabled();
 	const bool bUsingReferenceBasedResidency = IsRayTracingUsingReferenceBasedResidency();
 
-	checkf(bUsingReferenceBasedResidency || (ReferencedGeometries.IsEmpty() && ReferencedGeometryGroups.IsEmpty() && ReferencedGeometryGroupsForDynamicUpdate.IsEmpty()),
+	checkf(bUsingReferenceBasedResidency || (ReferencedGeometries.IsEmpty() && !ReferencedGeometryGroups.HasAnyReference() && !ReferencedGeometryGroupsForDynamicUpdate.HasAnyReference()),
 		TEXT("ReferencedGeometryHandles, ReferencedGeometryGroups and ReferencedGeometryGroupsForDynamicUpdate are expected to be empty when not using reference based residency"));
 
 	RefreshAlwaysResidentRayTracingGeometries(RHICmdList);
@@ -1076,7 +1072,7 @@ void FRayTracingGeometryManager::Tick(FRHICommandList& RHICmdList)
 		}
 		else
 		{
-			ensureMsgf(ReferencedGeometries.IsEmpty() && ReferencedGeometryGroups.IsEmpty() && ReferencedGeometryGroupsForDynamicUpdate.IsEmpty(),
+			ensureMsgf(ReferencedGeometries.IsEmpty() && !ReferencedGeometryGroups.HasAnyReference() && !ReferencedGeometryGroupsForDynamicUpdate.HasAnyReference(),
 				TEXT("Unexpected entries in ReferencedGeometryHandles/ReferencedGeometryGroups/ReferencedGeometryGroupsForDynamicUpdate. ")
 				TEXT("Missing a call to PreRender() or didn't clear the arrays in the last frame?"));
 		}
@@ -2036,7 +2032,7 @@ void FRayTracingGeometryManager::AddReferencedGeometry(const FRayTracingGeometry
 		if (!Geometry->RayTracingGeometryHandle.IsNull())
 		{
 #if DO_CHECK
-			// try to use handle here in development builds to detect handles as early as possible
+			// try to use handle here in development builds to detect stale handles as early as possible
 			GetRegisteredGeometry(Geometry->RayTracingGeometryHandle);
 #endif
 
@@ -2056,7 +2052,7 @@ void FRayTracingGeometryManager::AddReferencedGeometries(const TSet<RayTracing::
 	if (IsRayTracingUsingReferenceBasedResidency())
 	{
 #if DO_CHECK
-		// try to use handle here in development builds to detect handles as early as possible
+		// try to use handle here in development builds to detect stale handles as early as possible
 		for (RayTracing::FGeometryHandle Handle : Geometries)
 		{
 			GetRegisteredGeometry(Handle);
@@ -2071,47 +2067,41 @@ void FRayTracingGeometryManager::AddReferencedGeometries(const TSet<RayTracing::
 	}
 }
 
-void FRayTracingGeometryManager::AddReferencedGeometryGroups(const TSet<RayTracing::FGeometryGroupHandle>& GeometryGroups)
+void FRayTracingGeometryManager::AddReferencedGeometryGroups(const RayTracing::FGeometryGroupReferenceMask& InGroups)
 {
 	check(IsInRenderingThread() || IsInParallelRenderingThread());
 
 	if (IsRayTracingUsingReferenceBasedResidency())
 	{
-#if DO_CHECK
-		// try to use handle here in development builds to detect handles as early as possible
-		for (RayTracing::FGeometryGroupHandle Handle : GeometryGroups)
-		{
-			GetRegisteredGroup(Handle);
-		}
+#if UE_RAYTRACING_VALIDATE_GROUP_REFERENCES
+		// Validate here in development builds to detect stale references as early as possible.
+		ValidateReferencedGroups(InGroups);
 #endif
 
-		ReferencedGeometryGroups.Append(GeometryGroups);
+		ReferencedGeometryGroups.Append(InGroups);
 	}
 	else
 	{
-		ensureMsgf(GeometryGroups.IsEmpty(), TEXT("Should only track ReferencedGeometryGroups when using reference based residency"));
+		ensureMsgf(!InGroups.HasAnyReference(), TEXT("Should only track ReferencedGeometryGroups when using reference based residency"));
 	}
 }
 
-void FRayTracingGeometryManager::AddReferencedGeometryGroupsForDynamicUpdate(const TSet<RayTracing::FGeometryGroupHandle>& GeometryGroups)
+void FRayTracingGeometryManager::AddReferencedGeometryGroupsForDynamicUpdate(const RayTracing::FGeometryGroupReferenceMask& InGroups)
 {
 	check(IsInRenderingThread() || IsInParallelRenderingThread());
 
 	if (IsRayTracingUsingReferenceBasedResidency())
 	{
-#if DO_CHECK
-		// try to use handle here in development builds to detect handles as early as possible
-		for (RayTracing::FGeometryGroupHandle Handle : GeometryGroups)
-		{
-			GetRegisteredGroup(Handle);
-		}
+#if UE_RAYTRACING_VALIDATE_GROUP_REFERENCES
+		// Validate here in development builds to detect stale references as early as possible.
+		ValidateReferencedGroups(InGroups);
 #endif
 
-		ReferencedGeometryGroupsForDynamicUpdate.Append(GeometryGroups);
+		ReferencedGeometryGroupsForDynamicUpdate.Append(InGroups);
 	}
 	else
 	{
-		ensureMsgf(GeometryGroups.IsEmpty(), TEXT("Should only track ReferencedGeometryGroupsForDynamic when using reference based residency"));
+		ensureMsgf(!InGroups.HasAnyReference(), TEXT("Should only track ReferencedGeometryGroupsForDynamic when using reference based residency"));
 	}
 }
 
@@ -2143,6 +2133,18 @@ bool FRayTracingGeometryManager::IsGeometryGroupReferenced(RayTracing::FGeometry
 	return ReferencedGeometryGroups.Contains(GeometryGroup);
 }
 #endif // DO_CHECK
+
+#if UE_RAYTRACING_VALIDATE_GROUP_REFERENCES
+void FRayTracingGeometryManager::ValidateReferencedGroups(const RayTracing::FGeometryGroupReferenceMask& InGroups) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FRayTracingGeometryManager::ValidateReferencedGroups);
+
+	for (RayTracing::FGeometryGroupHandle Handle : InGroups.GetReferencedHandles())
+	{
+		GetRegisteredGroup(Handle);
+	}
+}
+#endif // UE_RAYTRACING_VALIDATE_GROUP_REFERENCES
 
 #if !UE_BUILD_SHIPPING
 bool FRayTracingGeometryManager::DumpRayTracingGeometries(TArrayView<RayTracing::FGeometryHandle> InGeometries, const FString& Filename) const

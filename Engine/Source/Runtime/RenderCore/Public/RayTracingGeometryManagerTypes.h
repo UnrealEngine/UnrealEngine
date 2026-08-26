@@ -2,15 +2,27 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/BitArray.h"
 #include "RHIDefinitions.h"
 
 #if RHI_RAYTRACING
+
+// Whether to run logic to detect stale handle (only intended for debugging)
+#ifndef UE_RAYTRACING_VALIDATE_GROUP_REFERENCES
+	#define UE_RAYTRACING_VALIDATE_GROUP_REFERENCES DO_CHECK
+#endif
+
+#if UE_RAYTRACING_VALIDATE_GROUP_REFERENCES && !DO_CHECK
+	#error UE_RAYTRACING_VALIDATE_GROUP_REFERENCES requires DO_CHECK - the checks it feeds compile out otherwise.
+#endif
 
 class IRayTracingGeometryManager;
 class FRayTracingScene;
 
 namespace RayTracing
 {
+	struct FGeometryGroupReferenceMask;
+
 	struct FGeometryManagerHandle
 	{
 		FGeometryManagerHandle()
@@ -64,6 +76,7 @@ namespace RayTracing
 		}
 
 		friend class ::IRayTracingGeometryManager;
+		friend struct FGeometryGroupReferenceMask;
 	};
 
 	struct FGeometryHandle : public FGeometryManagerHandle
@@ -122,6 +135,110 @@ namespace RayTracing
 		}
 
 		friend class ::IRayTracingGeometryManager;
+	};
+
+	struct FGeometryGroupReferenceMask
+	{
+		void Add(FGeometryGroupHandle Handle)
+		{
+			if (Handle.IsNull())
+			{
+				// A null handle has no index, and its bit pattern would reserve the entire index range.
+				return;
+			}
+
+			const int32 Index = int32(Handle.GetIndex());
+
+			if (!Bits.IsValidIndex(Index))
+			{
+				GrowToFit(Index);
+			}
+
+#if UE_RAYTRACING_VALIDATE_GROUP_REFERENCES
+			ReferencedHandles.Add(Handle);
+#endif
+
+			Bits[Index] = true;
+		}
+
+		void Remove(FGeometryGroupHandle Handle)
+		{
+			if (Handle.IsNull())
+			{
+				return;
+			}
+
+			const int32 Index = int32(Handle.GetIndex());
+
+			if (Bits.IsValidIndex(Index))
+			{
+				// Note that the corresponding handles are deliberately left behind in ReferencedHandles.
+				Bits[Index] = false;
+			}
+		}
+
+		bool Contains(FGeometryGroupHandle Handle) const
+		{
+			if (Handle.IsNull())
+			{
+				return false;
+			}
+
+			const int32 Index = int32(Handle.GetIndex());
+			return Bits.IsValidIndex(Index) && Bits[Index];
+		}
+
+		void Append(const FGeometryGroupReferenceMask& Other)
+		{
+			Bits.CombineWithBitwiseOR(Other.Bits, EBitwiseOperatorFlags::MaxSize);
+
+#if UE_RAYTRACING_VALIDATE_GROUP_REFERENCES
+			ReferencedHandles.Append(Other.ReferencedHandles);
+#endif
+		}
+
+		// Clears every reference but keeps the allocation, so a per-frame reset costs a memset.
+		void Reset()
+		{
+			Bits.SetRange(0, Bits.Num(), false);
+
+#if UE_RAYTRACING_VALIDATE_GROUP_REFERENCES
+			ReferencedHandles.Reset();
+#endif
+		}
+
+		bool HasAnyReference() const
+		{
+			return Bits.Find(true) != INDEX_NONE;
+		}
+
+#if UE_RAYTRACING_VALIDATE_GROUP_REFERENCES
+		// The distinct handles this mask was built from.
+		const TSet<FGeometryGroupHandle>& GetReferencedHandles() const
+		{
+			return ReferencedHandles;
+		}
+#endif
+
+		UE_INTERNAL const TBitArray<>& GetBitArray() const
+		{
+			return Bits;
+		}
+
+	private:
+
+		void GrowToFit(int32 MaxIndex)
+		{
+			const int32 NumEntries = int32(FMath::RoundUpToPowerOfTwo(uint32(MaxIndex) + 1));
+
+			Bits.SetNum(NumEntries, false);
+		}
+
+		TBitArray<> Bits;
+
+#if UE_RAYTRACING_VALIDATE_GROUP_REFERENCES
+		TSet<FGeometryGroupHandle> ReferencedHandles;
+#endif
 	};
 }
 
