@@ -3,7 +3,9 @@
 #include "UObject/PackageOffsetTable.h"
 #include "UObject/PackageOffsetTableBuilder.h"
 
+#include "HAL/IConsoleManager.h"
 #include "HAL/Platform.h"
+#include "Misc/ScopeExit.h"
 #include "Serialization/Archive.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
@@ -215,6 +217,14 @@ bool FPackageOffsetTable::Read(FArchive& Archive)
 #if WITH_OFFSET_TABLE
 
 ////////////////////////////////////////////////////////////////////////////////
+static bool GPackageOffsetTableEnabled = false;
+static FAutoConsoleVariableRef CVar_PackageOffsetTableEnabled(
+	TEXT("save.PackageOffsetTableEnabled"),
+	GPackageOffsetTableEnabled,
+	TEXT("Enables the writing of an offset table when saving packages")
+);
+
+////////////////////////////////////////////////////////////////////////////////
 FPackageOffsetTableBuilder::FSpanScope::~FSpanScope()
 {
 	if (Index == INDEX_NONE)
@@ -256,6 +266,11 @@ FPackageOffsetTableBuilder::FPackageOffsetTableBuilder(uint32 InPrimaryNum)
 ////////////////////////////////////////////////////////////////////////////////
 FPackageOffsetTableBuilder::FSpanScope FPackageOffsetTableBuilder::Open(FFourCc FourCc, FArchive& Archive)
 {
+	if (!GPackageOffsetTableEnabled)
+	{
+		return {};
+	}
+
 	check(bIsOpen == false);
 	bIsOpen = true;
 
@@ -332,6 +347,11 @@ void FPackageOffsetTableBuilder::WriteRows(FArchive& Archive, TConstArrayView<FR
 ////////////////////////////////////////////////////////////////////////////////
 uint32 FPackageOffsetTableBuilder::WritePrimary(FArchive& Archive)
 {
+	if (!GPackageOffsetTableEnabled)
+	{
+		return 0;
+	}
+
 	// Align to uint32 before writing the table
 	Archive.Seek(Align(Archive.Tell(), alignof(FHeader)));
 	int64 TableStart = Archive.Tell();
@@ -357,6 +377,11 @@ uint32 FPackageOffsetTableBuilder::WritePrimary(FArchive& Archive)
 ////////////////////////////////////////////////////////////////////////////////
 void FPackageOffsetTableBuilder::WriteOverflow(FArchive& Archive)
 {
+	if (!GPackageOffsetTableEnabled)
+	{
+		return;
+	}
+
 	TConstArrayView<FRow> RowsView(Rows);
 	RowsView = RowsView.Mid(PrimaryNum);
 	if (RowsView.IsEmpty())
@@ -382,6 +407,10 @@ void FPackageOffsetTableBuilder::WriteOverflow(FArchive& Archive)
 ////////////////////////////////////////////////////////////////////////////////
 static void SpotTest(uint32 FixedNum)
 {
+	bool EnableStateRestore = GPackageOffsetTableEnabled;
+	GPackageOffsetTableEnabled = true;
+	ON_SCOPE_EXIT { GPackageOffsetTableEnabled = EnableStateRestore; };
+
 	// A set of test FourCc codes
 	static const char Keys[17][5] = {
 		"AA01", "BB02", "CC03", "DD04", "EE05",
