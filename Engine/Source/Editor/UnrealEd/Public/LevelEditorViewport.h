@@ -647,6 +647,18 @@ public:
 		return ActorLocks.CinematicActorLock.HasValidLockedActor();
 	}
 
+	/** Fired when an actor is locked to / unlocked from the viewport */
+	FSimpleMulticastDelegate& OnLockChanged()
+	{
+		return LockChangedDelegate;
+	}
+
+	/** Fired when an actor is locked to / unlocked from the viewport by cinematic tools like Sequencer */
+	FSimpleMulticastDelegate& OnCinematicLockChanged()
+	{
+		return CinematicLockChangedDelegate;
+	}
+
 	UNREALED_API void UpdateHoveredObjects( const TSet<FViewportHoverTarget>& NewHoveredObjects );
 
 	/**
@@ -1066,4 +1078,10 @@ private:
 
 	/** Handle to a timer event raised in ::ReceivedFocus*/
 	FTimerHandle			FocusTimerHandle;
+
+	/** Fired when an element is locked to / unlocked from the viewport */
+	FSimpleMulticastDelegate LockChangedDelegate;
+
+	/** Fired when an element is locked to / unlocked from the viewport by cinematic tools like Sequencer */
+	FSimpleMulticastDelegate CinematicLockChangedDelegate;
 };
