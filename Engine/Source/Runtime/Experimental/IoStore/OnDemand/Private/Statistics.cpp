@@ -22,12 +22,41 @@
 
 LLM_DEFINE_TAG(Ias);
 
+namespace UE::IoStore
+{
+
+FOnDemandIoBackendStats* FOnDemandIoBackendStats::Instance = nullptr;
+
+////////////////////////////////////////////////////////////////////////////////
+
+FOnDemandIoBackendStats::FOnDemandIoBackendStats(FBackendStatus& InStatus)
+#if IAS_WITH_STATISTICS
+	: BackendStatus(InStatus)
+#endif // IAS_WITH_STATISTICS
+{
+	check(Instance == nullptr);
+	Instance = this;
+
+#if IAS_WITH_STATISTICS
+	Construct();
+#endif // IAS_WITH_STATISTICS
+}
+
+FOnDemandIoBackendStats::~FOnDemandIoBackendStats()
+{
+#if IAS_WITH_STATISTICS
+	Destruct();
+#endif // IAS_WITH_STATISTICS
+
+	check(Instance != nullptr);
+	Instance = nullptr;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
 #if IAS_WITH_STATISTICS
 
 #define UE_ENABLE_ANALYTICS_RECORDING 0
-
-namespace UE::IoStore
-{
 
 bool IsDevModeEnabled();
 
@@ -1036,26 +1065,19 @@ struct FInstallCacheCounters
 FInstallCacheCounters::FShared FInstallCacheCounters::Shared;
 
 ////////////////////////////////////////////////////////////////////////////////
-static FOnDemandIoBackendStats* GStatistics = nullptr;
 
-FOnDemandIoBackendStats::FOnDemandIoBackendStats(FBackendStatus& InStatus)
-	: BackendStatus(InStatus)
+void FOnDemandIoBackendStats::Construct()
 {
-	static constexpr float OneOver1024 = 1.0f / 1024.0f;
-
-	check(GStatistics == nullptr);
-	GStatistics = this;
-
 	GAnalyticsStartTiming = FPlatformTime::Seconds();
 
 	OnApplicationResumeHandle = FCoreDelegates::ApplicationHasEnteredForegroundDelegate.AddRaw(this, &FOnDemandIoBackendStats::OnApplicationResume);
 
 	EndFrameDelegateHandle = FCoreDelegates::OnEndFrame.AddLambda([this]()
-	{
-		UpdatePerFrameStats();
-		UpdateCSVValues();
-		PrintPeriodicLogging();
-	});
+		{
+			UpdatePerFrameStats();
+			UpdateCSVValues();
+			PrintPeriodicLogging();
+		});
 
 #if UE_ENABLE_ONSCREEN_STATISTICS
 	ResetStatisticsCommand = FConsoleCommandPtr(IConsoleManager::Get().RegisterConsoleCommand(
@@ -1072,33 +1094,17 @@ FOnDemandIoBackendStats::FOnDemandIoBackendStats(FBackendStatus& InStatus)
 #endif
 }
 
-FOnDemandIoBackendStats::~FOnDemandIoBackendStats()
+void FOnDemandIoBackendStats::Destruct()
 {
 	FCoreDelegates::ApplicationHasEnteredForegroundDelegate.Remove(OnApplicationResumeHandle);
 	FCoreDelegates::OnEndFrame.Remove(EndFrameDelegateHandle);
 #if CSV_PROFILER_STATS
 	FCsvProfiler::Get()->OnCSVProfileEndRequested().Remove(CSVProfileEndRequestedHandle);
 #endif
-
-	GStatistics = nullptr;
 }
-
-FOnDemandIoBackendStats* FOnDemandIoBackendStats::Get()
-{
-	return GStatistics;
-}
-
-const FBackendStatus* FOnDemandIoBackendStats::GetBackendStatus() const
-{
-	return &BackendStatus;
-}
-
-#if IAS_WITH_STATISTICS
 
 void FOnDemandIoBackendStats::UpdateCSVValues()
 {
-	static constexpr float OneOver1024 = 1.0f / 1024.0f;
-
 	// Always-on minimal Iax CSV counters.
 	CSV_CUSTOM_STAT_DEFINED(DiskWriteRateMBps, GCacheWriteRate.Get(), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT_DEFINED(HttpGetBytes, CSV_TRACK_COUNTER_DELTA_INT(HttpCounters.GetBytes), ECsvCustomStatOp::Set);
@@ -1901,8 +1907,6 @@ bool GatherIaxOnScreenStatLines(TArray<FIaxStatLine>& OutLines, const FIaxStatLi
 #endif // UE_ENABLE_ONSCREEN_STATISTICS
 }
 
-#endif // IAS_WITH_STATISTICS
-
 void FOnDemandIoBackendStats::ReportGeneralAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const
 {
 	const double CurrentTime = FPlatformTime::Seconds();
@@ -2409,6 +2413,11 @@ void FOnDemandIoBackendStats::OnHttpUnpaused(EHttpRequestType Type)
 void FOnDemandIoBackendStats::OnGameplayStateChanged(EGameState State)
 {
 	GGameState = State;
+}
+
+const FBackendStatus* FOnDemandIoBackendStats::GetBackendStatus() const
+{
+	return &BackendStatus;
 }
 
 void FOnDemandIoBackendStats::OnApplicationResume()
@@ -2997,8 +3006,8 @@ void FOnDemandInstallCacheStats::OnReadCompleted(EOnDemandInstallCasType CasType
 	}
 }
 
-} // namespace UE::IoStore
-
 #undef UE_ENABLE_ONSCREEN_STATISTICS
 
 #endif // IAS_WITH_STATISTICS
+
+} // namespace UE::IoStore

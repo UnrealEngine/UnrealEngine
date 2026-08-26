@@ -67,10 +67,13 @@ inline void OnDemandSetImmediateAnalyticHandler(FOnDemandImmediateAnalyticHandle
 class FOnDemandIoBackendStats
 {
 public:
-	static FOnDemandIoBackendStats* Get() IAS_STATISTICS_IMPL(nullptr)
+	FOnDemandIoBackendStats(FBackendStatus& InBackendStatus);
+	~FOnDemandIoBackendStats();
 
-	FOnDemandIoBackendStats(FBackendStatus& InBackendStatus) IAS_STATISTICS_IMPL()
-	~FOnDemandIoBackendStats() IAS_STATISTICS_IMPL()
+	static FOnDemandIoBackendStats* Get()
+	{
+		return Instance;
+	}
 
 	/** Report analytics not directly associated with a specific endpoint */
 	void ReportGeneralAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const IAS_STATISTICS_IMPL()
@@ -117,7 +120,11 @@ public:
 
 private:
 
+	static FOnDemandIoBackendStats* Instance;
+
 #if IAS_WITH_STATISTICS
+	void Construct();
+	void Destruct();
 
 	void OnApplicationResume();
 	void OnCSVProfileEndRequested();
