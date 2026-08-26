@@ -394,6 +394,9 @@ bool SHLODCompareWindow::PopulateHLODScene()
 			USceneComponent* DuplicatedComp = DuplicateObject<USceneComponent>(SceneComp, HLODPreviewScene->GetWorld());
 			if (DuplicatedComp)
 			{
+				// Duplicates inherit the HLOD's visibility, which visualization settings may hide, but we want to show it in the comparison.
+				DuplicatedComp->SetVisibility(true);
+
 				HLODPreviewScene->AddComponent(DuplicatedComp, SceneComp->GetComponentTransform());
 				HLODSceneComponents.Add(DuplicatedComp);
 			}
