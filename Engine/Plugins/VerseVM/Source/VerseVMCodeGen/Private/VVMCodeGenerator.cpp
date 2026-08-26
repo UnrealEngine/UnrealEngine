@@ -1787,6 +1787,7 @@ public:
 			case uLang::ETypeKind::Persistable:
 				return CCodeResult(*VPersistableType::Singleton);
 
+			case uLang::ETypeKind::Object:
 			case uLang::ETypeKind::Variable:
 			case uLang::ETypeKind::Named:
 			case uLang::ETypeKind::Unknown:

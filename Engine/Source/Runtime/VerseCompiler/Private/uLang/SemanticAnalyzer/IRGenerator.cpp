@@ -1981,9 +1981,16 @@ private:
                     IrArgument->IrGetResultType(),
                     &IrInstCalleeType->GetParamsType(),
                     UploadedAtFNVersion);
-                ULANG_ASSERTF(
-                    bConstrained,
-                    "`IrArgument->IrGetResultType()` must be a subtype of `IrInstCalleeType->GetParamsType()`");
+                if (!bConstrained)
+                {
+                    AppendGlitch(
+                        *IrArgument,
+                        EDiagnostic::ErrSemantic_Internal,
+                        CUTF8String(
+                            "%s must be a subtype of %s",
+                            IrArgument->IrGetResultType()->AsCode().AsCString(),
+                            IrInstCalleeType->GetParamsType().AsCode().AsCString()));
+                }
                 const CTypeBase& IrInstParamsType = SemanticTypeUtils::AsPositive(
                     IrInstCalleeType->GetParamsType(),
                     SemanticTypeUtils::AsInstantiatedTypeVariables(TypeVariablesSubst));

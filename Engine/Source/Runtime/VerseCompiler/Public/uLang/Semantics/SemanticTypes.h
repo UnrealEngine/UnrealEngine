@@ -86,7 +86,8 @@ class CConcreteType;
     v(Persistable, CPersistableType) \
     v(Castable, CCastableType) \
     v(Concrete, CConcreteType) \
-    v(Union, CUnion)
+    v(Union, CUnion) \
+    v(Object, CObjectType) /* Set of values with UObject* representation.  Only exists after IR generation. */
 
 enum class ETypeKind : uint8_t
 {
@@ -303,6 +304,7 @@ public:
         else if (Kind == ETypeKind::Void)           { return "void";        }
         else if (Kind == ETypeKind::Any)            { return "any";         }
         else if (Kind == ETypeKind::Comparable)     { return "comparable";  }
+        else if (Kind == ETypeKind::Object)         { return "object";      }
         else if (Kind == ETypeKind::Logic)          { return "logic";       }
         else if (Kind == ETypeKind::Rational)       { return "rational";    }
         else if (Kind == ETypeKind::Char8)          { return "char";        }
@@ -316,44 +318,45 @@ public:
     // CNormalType interface.
     virtual EComparability GetComparability() const override
     {
-        if (Kind == ETypeKind::Comparable
-            || Kind == ETypeKind::Logic
-            || Kind == ETypeKind::True
-            || Kind == ETypeKind::Rational
-            || Kind == ETypeKind::Char8
-            || Kind == ETypeKind::Char32
-            || Kind == ETypeKind::False)
+        if (Kind == Cases<
+            ETypeKind::False,
+            ETypeKind::Comparable,
+            ETypeKind::Object,
+            ETypeKind::Logic,
+            ETypeKind::True,
+            ETypeKind::Rational,
+            ETypeKind::Char8,
+            ETypeKind::Char32>)
         {
             return EComparability::ComparableAndHashable;
         }
-        else if (Kind == ETypeKind::True || Kind == ETypeKind::Void)
+        if (Kind == Cases<ETypeKind::True, ETypeKind::Void>)
         {
             return EComparability::Comparable;
         }
-        else
-        {
-            return EComparability::Incomparable;
-        }
+        return EComparability::Incomparable;
     }
 
     virtual bool IsPersistable() const override
     {
         return Kind == Cases<
+            ETypeKind::False,
             ETypeKind::Void,
             ETypeKind::Logic,
             ETypeKind::Char8,
             ETypeKind::Char32,
+            ETypeKind::Object,
             ETypeKind::Persistable>;
     }
 
     virtual bool IsExplicitlyCastable() const override
     {
-        return Kind == ETypeKind::False;
+        return Kind == Cases<ETypeKind::False, ETypeKind::Object>;
     }
 
     virtual bool IsExplicitlyConcrete() const override
     {
-        return Kind == ETypeKind::False;
+        return Kind == Cases<ETypeKind::False, ETypeKind::Object>;
     }
 
     virtual bool CanBeCustomAccessorDataType() const override
@@ -362,15 +365,12 @@ public:
             ETypeKind::Logic,
             ETypeKind::Rational,
             ETypeKind::Char8,
-            ETypeKind::Char32
-            >;
+            ETypeKind::Char32>;
     }
 
     virtual bool CanBePredictsVarDataType() const override
     {
-        return Kind == Cases<
-            ETypeKind::Logic
-            >;
+        return Kind == ETypeKind::Logic;
     }
 
 private:
@@ -384,6 +384,7 @@ using CTrueType = CGlobalType<ETypeKind::True>;
 using CVoidType = CGlobalType<ETypeKind::Void>;
 using CAnyType = CGlobalType<ETypeKind::Any>;
 using CComparableType = CGlobalType<ETypeKind::Comparable>;
+using CObjectType = CGlobalType<ETypeKind::Object>;
 using CLogicType = CGlobalType<ETypeKind::Logic>;
 using CRationalType = CGlobalType<ETypeKind::Rational>;
 using CChar8Type = CGlobalType<ETypeKind::Char8>;

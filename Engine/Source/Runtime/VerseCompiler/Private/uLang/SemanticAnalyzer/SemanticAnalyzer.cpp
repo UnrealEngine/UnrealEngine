@@ -3191,6 +3191,7 @@ public:
         case ETypeKind::Void:
         case ETypeKind::Any:
         case ETypeKind::Comparable:
+        case ETypeKind::Object:
         case ETypeKind::Persistable:
         case ETypeKind::Logic:
         case ETypeKind::Int:
@@ -20609,6 +20610,7 @@ private:
         case ETypeKind::Void:
         case ETypeKind::Any:
         case ETypeKind::Comparable:
+        case ETypeKind::Object:
         case ETypeKind::Persistable:
         case ETypeKind::Logic:
         case ETypeKind::Int:

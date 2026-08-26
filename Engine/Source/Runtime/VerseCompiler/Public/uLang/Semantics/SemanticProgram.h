@@ -314,6 +314,7 @@ public:
     CAnyType            _anyType           {*this};
     CComparableType     _comparableType    {*this};
     CPersistableType    _persistableType   {*this};
+    CObjectType         _objectType        {*this};
     CLogicType          _logicType         {*this};
     CRationalType       _rationalType      {*this};
     CChar8Type          _char8Type         {*this};

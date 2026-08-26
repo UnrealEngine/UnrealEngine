@@ -896,6 +896,7 @@ const CTypeBase* SemanticTypeUtils::Substitute(const CTypeBase& Type, ETypePolar
     case ETypeKind::Void:
     case ETypeKind::Any:
     case ETypeKind::Comparable:
+    case ETypeKind::Object:
     case ETypeKind::Persistable:
     case ETypeKind::Logic:
     case ETypeKind::Int:
@@ -1291,6 +1292,7 @@ namespace {
                 NamedType.HasValue());
         }
         case ETypeKind::Comparable:
+        case ETypeKind::Object:
         case ETypeKind::Persistable:
         case ETypeKind::Class:
         case ETypeKind::Unknown:
@@ -2509,6 +2511,7 @@ namespace {
             }
             return true;
         }
+        case ETypeKind::Object:
         case ETypeKind::Logic:
         case ETypeKind::Rational:
         case ETypeKind::Char8:
@@ -2829,14 +2832,39 @@ namespace {
         return ConstrainImpl(
             Type1,
             Type2,
-            [](const CNormalType& NormalType) -> const CNormalType& {
+            [](this auto&& Self, const CNormalType& NormalType) -> const CNormalType& {
                 if (NormalType.IsA<CComparableType>())
                 {
                     return NormalType.GetProgram()._anyType;
                 }
+                if (const CCastableType* CastableType = NormalType.AsNullable<CCastableType>())
+                {
+                    return Self(CastableType->SuperType().GetNormalType());
+                }
+                if (const CConcreteType* ConcreteType = NormalType.AsNullable<CConcreteType>())
+                {
+                    return Self(ConcreteType->SuperType().GetNormalType());
+                }
+                if (const CTypeVariable* TypeVariable = NormalType.AsNullable<CTypeVariable>())
+                {
+                    const CTypeType& TypeType = TypeVariable->GetPositiveType()->GetNormalType().AsChecked<CTypeType>();
+                    return Self(TypeType.PositiveType()->GetNormalType());
+                }
                 if (const CClass* Class = NormalType.AsNullable<CClass>())
                 {
-                    return *Class->_Generalized;
+                    if (Class->IsStruct())
+                    {
+                        return *Class->_Generalized;
+                    }
+                    return NormalType.GetProgram()._objectType;
+                }
+                if (NormalType.IsA<CIntType>())
+                {
+                    return *NormalType.GetProgram()._intType;
+                }
+                if (NormalType.IsA<CFloatType>())
+                {
+                    return *NormalType.GetProgram()._floatType;
                 }
                 return NormalType;
             },
@@ -3731,6 +3759,9 @@ const CTypeBase* JoinImpl(
             return &Program.GetOrCreateConstrainedFloatType(Min, Max);
         }
 
+        case ETypeKind::Object:
+            return &Program._objectType;
+
         case ETypeKind::Unknown:
         case ETypeKind::False:
         case ETypeKind::True:
@@ -4312,6 +4343,9 @@ const CTypeBase* MeetImpl(const CTypeBase* Type1, const CTypeBase* Type2, UnaryF
 
             return &Program.GetOrCreateConstrainedFloatType(Min, Max);
         }
+
+        case ETypeKind::Object:
+            return &Program._objectType;
 
         case ETypeKind::Unknown:
         case ETypeKind::False:
@@ -4930,6 +4964,7 @@ void SemanticTypeUtils::ForEachType(
     case ETypeKind::Void:
     case ETypeKind::Any:
     case ETypeKind::Comparable:
+    case ETypeKind::Object:
     case ETypeKind::Logic:
     case ETypeKind::Int:
     case ETypeKind::Rational:
@@ -5118,6 +5153,7 @@ void SemanticTypeUtils::VisitAllDefinitions(const CTypeBase* Type, const CAstPac
     case ETypeKind::Range:
     case ETypeKind::Any:
     case ETypeKind::Comparable:
+    case ETypeKind::Object:
     case ETypeKind::Persistable:
         return;
 
@@ -5276,6 +5312,7 @@ void SemanticTypeUtils::ForEachDataType(const CTypeBase* Type, const TFunction<v
     case ETypeKind::Void:
     case ETypeKind::Any:
     case ETypeKind::Comparable:
+    case ETypeKind::Object:
     case ETypeKind::Logic:
     case ETypeKind::Int:
     case ETypeKind::Rational:
@@ -5766,6 +5803,7 @@ void SemanticTypeUtils::FillTypeVariablePolaritiesImpl(
     case ETypeKind::Void:
     case ETypeKind::Any:
     case ETypeKind::Comparable:
+    case ETypeKind::Object:
     case ETypeKind::Persistable:
     case ETypeKind::Logic:
     case ETypeKind::Int:
