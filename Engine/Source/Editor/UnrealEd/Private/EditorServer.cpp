@@ -173,6 +173,7 @@
 #include "EditorBuildUtils.h"
 #include "Subsystems/BrushEditingSubsystem.h"
 #include "EdMode.h"
+#include "EngineAnalytics.h"
 #include "ActorFolders/TedsActorFolderUtils.h"
 #include "Elements/Actor/ActorElementData.h"
 #include "Elements/Component/ComponentElementData.h"
@@ -1302,18 +1303,25 @@ void UEditorEngine::PostUndo(bool)
 	RedrawLevelEditingViewports();
 }
 
-bool UEditorEngine::UndoTransaction(bool bCanRedo)
+bool UEditorEngine::UndoTransaction(bool bCanRedo, const FString& DebugSource)
 {
 	// make sure we're in a valid state to perform this
 	if (UE::IsSavingPackage() || IsGarbageCollecting())
 	{
 		return false;
 	}
-
-	return Trans && Trans->Undo(bCanRedo);
+	bool Result = Trans && Trans->Undo(bCanRedo);
+	if (FEngineAnalytics::IsAvailable())
+	{
+		TArray<FAnalyticsEventAttribute> Attributes;
+		Attributes.Add(FAnalyticsEventAttribute(TEXT("Source"), DebugSource));
+		Attributes.Add(FAnalyticsEventAttribute(TEXT("Success"), Result));
+		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.Transaction.Undo"), Attributes);
+	}
+	return Result;
 }
 
-bool UEditorEngine::RedoTransaction()
+bool UEditorEngine::RedoTransaction(const FString& DebugSource)
 {
 	// make sure we're in a valid state to perform this
 	if (UE::IsSavingPackage() || IsGarbageCollecting())
@@ -1321,7 +1329,15 @@ bool UEditorEngine::RedoTransaction()
 		return false;
 	}
 
-	return Trans && Trans->Redo();
+	bool Result = Trans && Trans->Redo();
+	if (FEngineAnalytics::IsAvailable())
+	{
+		TArray<FAnalyticsEventAttribute> Attributes;
+		Attributes.Add(FAnalyticsEventAttribute(TEXT("Source"), DebugSource));
+		Attributes.Add(FAnalyticsEventAttribute(TEXT("Success"), Result));
+		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.Transaction.Redo"), Attributes);
+	}
+	return Result;
 }
 
 bool UEditorEngine::IsTransactionActive() const
@@ -5557,11 +5573,11 @@ bool UEditorEngine::Exec_Transaction(const TCHAR* Str, FOutputDevice& Ar)
 {
 	if (FParse::Command(&Str,TEXT("REDO")))
 	{
-		RedoTransaction();
+		RedoTransaction(TEXT("Command"));
 	}
 	else if (FParse::Command(&Str,TEXT("UNDO")))
 	{
-		UndoTransaction();
+		UndoTransaction(true, TEXT("Command"));
 	}
 
 	return true;

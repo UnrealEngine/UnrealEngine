@@ -7364,7 +7364,7 @@ void FMaterialEditor::UndoGraphAction()
 	FlushRenderingCommands();
 	
 	int32 NumExpressions = Material->GetExpressions().Num();
-	GEditor->UndoTransaction();
+	GEditor->UndoTransaction(true, TEXT("MaterialEditor"));
 
 	if(NumExpressions != Material->GetExpressions().Num())
 	{
@@ -7377,7 +7377,7 @@ void FMaterialEditor::RedoGraphAction()
 	FlushRenderingCommands();
 
 	int32 NumExpressions = Material->GetExpressions().Num();
-	GEditor->RedoTransaction();
+	GEditor->RedoTransaction(TEXT("MaterialEditor"));
 
 	if (TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin())
 	{

@@ -1093,8 +1093,8 @@ public:
 	UNREALED_API virtual int32 EndTransaction() override;
 	UNREALED_API virtual void CancelTransaction(int32 Index) override;
 	UNREALED_API void ResetTransaction(const FText& Reason);
-	UNREALED_API bool UndoTransaction(bool bCanRedo = true);
-	UNREALED_API bool RedoTransaction();
+	UNREALED_API bool UndoTransaction(bool bCanRedo = true, const FString& DebugSource = TEXT("Unspecified"));
+	UNREALED_API bool RedoTransaction(const FString& DebugSource = TEXT("Unspecified"));
 	UNREALED_API bool IsTransactionActive() const;
 	UNREALED_API FText GetTransactionName() const;
 	UNREALED_API bool IsObjectInTransactionBuffer( const UObject* Object ) const;

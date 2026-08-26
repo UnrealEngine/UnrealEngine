@@ -2907,12 +2907,12 @@ void FStaticMeshEditor::NotifyPostChange( const FPropertyChangedEvent& PropertyC
 
 void FStaticMeshEditor::UndoAction()
 {
-	GEditor->UndoTransaction();
+	GEditor->UndoTransaction(true, TEXT("StaticMeshEditor"));
 }
 
 void FStaticMeshEditor::RedoAction()
 {
-	GEditor->RedoTransaction();
+	GEditor->RedoTransaction(TEXT("StaticMeshEditor"));
 }
 
 void FStaticMeshEditor::PostUndo( bool bSuccess )

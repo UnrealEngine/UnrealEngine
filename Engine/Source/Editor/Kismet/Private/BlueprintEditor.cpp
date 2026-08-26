@@ -4006,7 +4006,7 @@ void FBlueprintEditor::PostRedo(bool bSuccess)
 
 void FBlueprintEditor::UndoGraphAction()
 {
-	GEditor->UndoTransaction();
+	GEditor->UndoTransaction(true, TEXT("BlueprintEditor"));
 }
 
 bool FBlueprintEditor::CanUndoGraphAction() const
@@ -4017,7 +4017,7 @@ bool FBlueprintEditor::CanUndoGraphAction() const
 
 void FBlueprintEditor::RedoGraphAction()
 {
-	GEditor->RedoTransaction();
+	GEditor->RedoTransaction(TEXT("BlueprintEditor"));
 }
 
 bool FBlueprintEditor::CanRedoGraphAction() const

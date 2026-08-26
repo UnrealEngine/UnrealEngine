@@ -522,7 +522,7 @@ bool UToolsetLibrary::UndoTransaction(bool bCanRedo)
 	{
 		return false;
 	}
-	return GEditor->UndoTransaction(bCanRedo);
+	return GEditor->UndoTransaction(bCanRedo, TEXT("ToolsetLibrary"));
 }
 
 int32 UToolsetLibrary::GetActiveUndoCount()
