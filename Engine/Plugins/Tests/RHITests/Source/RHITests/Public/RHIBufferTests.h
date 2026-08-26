@@ -168,6 +168,14 @@ private:
 			return true;
 		}
 
+		// Only a typed view binds the format itself. Raw and structured views address bytes and are unconstrained.
+		const bool bTypedView = !bStructured && !bRawView;
+		if (bTypedView && !UE::PixelFormat::HasCapabilities(Format, EPixelFormatCapabilities::TypedUAVStore))
+		{
+			UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test skipped. \"%ls\". Format cannot be written through a typed UAV.", *TestName);
+			return true;
+		}
+
 		const FRHIBufferCreateDesc Desc =
 			FRHIBufferCreateDesc::Create(*TestName, BufferSize, Stride, BufferFlags | BUF_ShaderResource | BUF_UnorderedAccess | BUF_SourceCopy)
 			.SetInitialState(ERHIAccess::UAVMask);

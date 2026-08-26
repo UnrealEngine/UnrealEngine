@@ -1454,6 +1454,9 @@ bool FRHIClearTextureTests::Test_ClearTexture(FRHICommandListImmediate& RHICmdLi
 			if (RHITextureCreateDesc.Extent.X > 16) return;
 			if (RHITextureCreateDesc.Depth > 1) return;
 
+			// Test still relies on views using a different format/dimension
+			if (!GRHIGlobals.SupportsTextureViews) return;
+
 			// only support write to individual slices
 			RHITextureCreateDesc.Flags |= TexCreate_TargetArraySlicesIndependently;
 		}
@@ -1462,6 +1465,9 @@ bool FRHIClearTextureTests::Test_ClearTexture(FRHICommandListImmediate& RHICmdLi
 		{
 			if (RHITextureCreateDesc.Extent.X > 16) return;
 			if (RHITextureCreateDesc.Depth > 1) return;
+
+			// Test still relies on views using a different format/dimension
+			if (!GRHIGlobals.SupportsTextureViews) return;
 
 			RHITextureCreateDesc.ArraySize = 3;
 			// only support write to individual slices

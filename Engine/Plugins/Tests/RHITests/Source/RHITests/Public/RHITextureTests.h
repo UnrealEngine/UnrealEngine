@@ -107,7 +107,7 @@ public:
 	static bool Test_RHIClearUAV_Texture2D_WithParams(FRHICommandListImmediate& RHICmdList, uint32 NumMips, uint32 NumSlices, uint32 Width, uint32 Height, EPixelFormat Format, const ValueType& ClearValue, void(FRHIComputeCommandList::* ClearPtr)(FRHIUnorderedAccessView*, ValueType const&), const uint8(&TestValue)[NumTestBytes])
 	{
 		bool bResult = true;
-		FString TestName = FString::Printf(TEXT("Test_RHIClearUAV_Texture2D (%dx%d, %d Slice(s), %d Mip(s)) - %s"), Width, Height, NumMips, NumSlices, *ClearValueToString(ClearValue));
+		FString TestName = FString::Printf(TEXT("Test_RHIClearUAV_Texture2D (%dx%d, %d Slice(s), %d Mip(s)) - %s"), Width, Height, NumSlices, NumMips, *ClearValueToString(ClearValue));
 
 		{
 			const FRHITextureCreateDesc Desc =
@@ -611,6 +611,13 @@ public:
 			if (!GPixelFormats[Format].Supported)
 			{
 				UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test skipped (format not supported). \"%ls\"", *TestName);
+				return true;
+			}
+			// This is similar to a check used elsewhere in the engine, we don't have another good flag to indicate this doesn't work
+			if (IsOpenGLPlatform(GMaxRHIShaderPlatform) && Format == PF_R16G16B16A16_SNORM)
+			{
+				// OpenGL maps this to the unsigned GL_RGBA16 because SNORM is not a legal glTexBuffer format, so negative values clamp to zero.
+				UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test skipped (format not supported in OpenGL). \"%ls\"", *TestName);
 				return true;
 			}
 			FRHITextureCreateDesc Desc;
