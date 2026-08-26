@@ -34,6 +34,31 @@ UNiagaraSimCache::FOnCacheEndWrite		UNiagaraSimCache::OnCacheEndWrite;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+namespace NiagaraSimCachePrivate
+{
+	static void ClearBufferInterpMapping(const FNiagaraSimCacheDataBuffersLayout& BufferLayout, FNiagaraSimCacheDataBuffers& Buffer)
+	{
+		if (BufferLayout.bAllowInterpolation)
+		{
+			for (uint32& Mapping : Buffer.InterpMapping)
+			{
+				Mapping = INDEX_NONE;
+			}
+		}
+	}
+
+	static void ClearFrameInterpMappings(const FNiagaraSimCacheLayout& CacheLayout, FNiagaraSimCacheFrame& CacheFrame)
+	{
+		ClearBufferInterpMapping(CacheLayout.SystemLayout, CacheFrame.SystemData.SystemDataBuffers);
+		for (int32 iEmitter = 0; iEmitter < CacheLayout.EmitterLayouts.Num(); ++iEmitter)
+		{
+			ClearBufferInterpMapping(CacheLayout.EmitterLayouts[iEmitter], CacheFrame.EmitterData[iEmitter].ParticleDataBuffers);
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 FNiagaraSimCacheCreateParameters FNiagaraSimCacheCreateParameters::CreateForDebugging()
 {
 	FNiagaraSimCacheCreateParameters CreateParameters;
@@ -533,6 +558,8 @@ bool UNiagaraSimCache::BeginAppend(FNiagaraSimCacheCreateParameters InCreatePara
 
 bool UNiagaraSimCache::BeginAppend(FNiagaraSimCacheCreateParameters InCreateParameters, UNiagaraComponent* NiagaraComponent, FNiagaraSimCacheFeedbackContext& FeedbackContext)
 {
+	using namespace NiagaraSimCachePrivate;
+
 	UE::TWriteScopeLock RWGuard(RWLock);
 
 	check(PendingCommandsInFlight == 0);
@@ -581,6 +608,12 @@ bool UNiagaraSimCache::BeginAppend(FNiagaraSimCacheCreateParameters InCreatePara
 				CaptureTickCount = CacheFrames.Last().SimulationTickCount;
 			}
 		}
+	}
+
+	// The last retained frame's interp mapping points at a frame we may have just culled, it can not be rebuilt so clear it
+	if (CacheFrames.Num() > 0)
+	{
+		ClearFrameInterpMappings(CacheLayout, CacheFrames.Last());
 	}
 
 	// We don't support debug caches when appending
@@ -784,6 +817,8 @@ bool UNiagaraSimCache::WriteFrame(UNiagaraComponent* NiagaraComponent, FNiagaraS
 
 bool UNiagaraSimCache::EndWrite(bool bAllowAnalytics)
 {
+	using namespace NiagaraSimCachePrivate;
+
 	UE::TWriteScopeLock RWGuard(RWLock);
 
 	check(PendingCommandsInFlight == 0);
@@ -834,20 +869,6 @@ bool UNiagaraSimCache::EndWrite(bool bAllowAnalytics)
 				}
 			};
 
-		const auto& ClearInterpMapping =
-			[this](const FNiagaraSimCacheDataBuffersLayout& BufferLayout, FNiagaraSimCacheDataBuffers& BufferA)
-			{
-				if (BufferLayout.bAllowInterpolation == false)
-				{
-					return;
-				}
-
-				for (int32 i = 0; i < BufferA.InterpMapping.Num(); ++i)
-				{
-					BufferA.InterpMapping[i] = INDEX_NONE;
-				}
-			};
-
 		// Do all frames that can Interp first
 		for (int32 iFrame=0; iFrame < CacheFrames.Num() - 1; ++iFrame)
 		{
@@ -862,11 +883,7 @@ bool UNiagaraSimCache::EndWrite(bool bAllowAnalytics)
 		}
 
 		// Final frame is special as we won't Interp
-		ClearInterpMapping(CacheLayout.SystemLayout, CacheFrames.Last().SystemData.SystemDataBuffers);
-		for (int32 iEmitter = 0; iEmitter < CacheLayout.EmitterLayouts.Num(); ++iEmitter)
-		{
-			ClearInterpMapping(CacheLayout.EmitterLayouts[iEmitter], CacheFrames.Last().EmitterData[iEmitter].ParticleDataBuffers);
-		}
+		ClearFrameInterpMappings(CacheLayout, CacheFrames.Last());
 	}
 
 #if WITH_EDITORONLY_DATA
