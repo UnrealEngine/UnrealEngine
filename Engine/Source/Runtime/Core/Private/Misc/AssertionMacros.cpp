@@ -410,7 +410,7 @@ void FDebug::LogFormattedMessageWithCallstack(const FName& InLogName, const ANSI
 
 	if (bWriteUATMarkers)
 	{
-		UE::Logging::Private::LogDebugMessageLine(File, Line, LogName, Verbosity, TEXT("begin: stack for UAT"));
+		UE::Logging::DynamicLog(File, Line, LogName, Verbosity, /*ProgramCounter*/ nullptr, "begin: stack for UAT");
 	}
 
 	if (bLowLevel)
@@ -419,8 +419,8 @@ void FDebug::LogFormattedMessageWithCallstack(const FName& InLogName, const ANSI
 	}
 	else
 	{
-		UE::Logging::Private::LogDebugMessageLine(File, Line, LogName, Verbosity, Heading);
-		UE::Logging::Private::LogDebugMessageLine(File, Line, LogName, Verbosity, TEXT(""));
+		UE::Logging::DynamicLog(File, Line, LogName, Verbosity, /*ProgramCounter*/ nullptr, "%ls", Heading);
+		UE::Logging::DynamicLog(File, Line, LogName, Verbosity, /*ProgramCounter*/ nullptr, "");
 	}
 
 	for (const TCHAR* LineStart = Message;; )
@@ -451,7 +451,7 @@ void FDebug::LogFormattedMessageWithCallstack(const FName& InLogName, const ANSI
 		}
 		else
 		{
-			UE::Logging::Private::LogDebugMessageLine(File, Line, LogName, Verbosity, SingleLine, Prefix);
+			UE::Logging::DynamicLog(File, Line, LogName, Verbosity, /*ProgramCounter*/ nullptr, "%ls%ls", Prefix, SingleLine);
 		}
 		
 		// Quit if this was the last line
@@ -466,7 +466,7 @@ void FDebug::LogFormattedMessageWithCallstack(const FName& InLogName, const ANSI
 
 	if (bWriteUATMarkers)
 	{
-		UE::Logging::Private::LogDebugMessageLine(File, Line, LogName, Verbosity, TEXT("end: stack for UAT"));
+		UE::Logging::DynamicLog(File, Line, LogName, Verbosity, /*ProgramCounter*/ nullptr, "end: stack for UAT");
 	}
 }
 

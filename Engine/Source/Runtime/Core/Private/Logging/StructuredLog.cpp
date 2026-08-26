@@ -1609,15 +1609,27 @@ static FLogTemplate* GetStaticBasicLogTemplate()
 	return Template.Get();
 }
 
-static void AddContextsToBasicLog(TCbWriter<512>& Writer, FAnsiStringView Ignore1, FAnsiStringView Ignore2 = {})
+// Serializing the log to compact binary happens in its own function because that allows stack
+// space for the writer to be returned before calling into the output devices.
+template <UE::CCharType FormatCharType>
+FORCENOINLINE static FCbObject SerializeBasicLogMessage(const FormatCharType* Format, va_list Args)
 {
+	TStringBuilderWithBuffer<FormatCharType, 512> Message;
+	Message.AppendV(Format, Args);
+
+	TCbWriter<512> Writer;
+	Writer.BeginObject();
+
+	const FAnsiStringView MessageName = ANSITEXTVIEW("Message");
+	Writer.AddString(MessageName, Message);
+
 	if (LogContextHead)
 	{
 		// Traverse contexts forward and copy any that Message did not override.
 		for (FLogContext* Node = LogContextHead; Node; Node = Node->Next)
 		{
 			const FAnsiStringView Name = Node->Name;
-			if (!Node->bDisabledByNewerContext && !Name.Equals(Ignore1) && !Name.Equals(Ignore2))
+			if (!Node->bDisabledByNewerContext && !Name.Equals(MessageName))
 			{
 				Writer.AddField(Name, FCbFieldView(Node->Value.GetData()));
 			}
@@ -1634,23 +1646,6 @@ static void AddContextsToBasicLog(TCbWriter<512>& Writer, FAnsiStringView Ignore
 		}
 		Writer.EndArray();
 	}
-}
-
-// Serializing the log to compact binary happens in its own function because that allows stack
-// space for the writer to be returned before calling into the output devices.
-template <UE::CCharType FormatCharType>
-FORCENOINLINE static FCbObject SerializeBasicLogMessage(TStaticBasicLogRecordParam<FormatCharType> Log, va_list Args)
-{
-	TStringBuilderWithBuffer<FormatCharType, 512> Message;
-	Message.AppendV(Log.Format, Args);
-
-	TCbWriter<512> Writer;
-	Writer.BeginObject();
-
-	const FAnsiStringView MessageName = ANSITEXTVIEW("Message");
-	Writer.AddString(MessageName, Message);
-
-	AddContextsToBasicLog(Writer, MessageName);
 
 	Writer.EndObject();
 	return Writer.Save().AsObject();
@@ -1668,7 +1663,7 @@ static void BasicLogV(TStaticBasicLogRecordParam<FormatCharType> Log, const FLog
 	}
 #endif
 
-	FCbObject Fields = SerializeBasicLogMessage(Log, Args);
+	FCbObject Fields = SerializeBasicLogMessage(Log.Format, Args);
 
 	FLogRecord Record;
 	Record.SetFormat(GStaticBasicLogFormat);
@@ -1761,52 +1756,52 @@ template CORE_API void BasicFatalLogWithProgramCounter(TStaticBasicLogRecordPara
 template CORE_API void BasicFatalLogWithProgramCounter(TStaticBasicLogRecordParam<ANSICHAR> Log, const FLogCategoryBase* Category, void* ProgramCounter, ...);
 template CORE_API void BasicFatalLogWithProgramCounter(TStaticBasicLogRecordParam<UTF8CHAR> Log, const FLogCategoryBase* Category, void* ProgramCounter, ...);
 
-#if !NO_LOGGING
-static constexpr const UTF8CHAR* const GDebugMessageLogFormat = UTF8TEXT("{Prefix}{Message}");
-
-static FLogTemplate* GetDebugMessageLogTemplate()
+void DynamicBasicLogV(
+	const ANSICHAR* const File,
+	const int32 Line,
+	const FLogCategoryBase* const Category,
+	const FLogCategoryName& CategoryName,
+	const ELogVerbosity::Type Verbosity,
+	void* ProgramCounter,
+	const UTF8CHAR* const Format,
+	va_list Args)
 {
-	static FInlineLogTemplate Template(GDebugMessageLogFormat);
-	return Template.Get();
+	if (LIKELY(Verbosity != ELogVerbosity::Fatal))
+	{
+	#if !NO_LOGGING
+		FCbObject Fields = SerializeBasicLogMessage(Format, Args);
+
+		FLogRecord Record;
+		Record.SetFormat(GStaticBasicLogFormat);
+		Record.SetTemplate(GetStaticBasicLogTemplate());
+		Record.SetFields(MoveTemp(Fields));
+		Record.SetFile(File);
+		Record.SetLine(Line);
+		Record.SetCategory(Category);
+		Record.SetCategoryName(CategoryName);
+		Record.SetVerbosity(Verbosity);
+		Record.SetTime(FLogTime::Now());
+
+		DispatchDynamicLogRecord(Record);
+	#endif
+	}
+	else
+	{
+		ProgramCounter = ProgramCounter ? ProgramCounter : PLATFORM_RETURN_ADDRESS();
+		StaticFailDebugV(TEXT("Fatal error:"), File, Line, ProgramCounter, Format, Args);
+		UE_DEBUG_BREAK_AND_PROMPT_FOR_REMOTE();
+		FDebug::ProcessFatalError(ProgramCounter);
+	}
 }
 
-// Serializing the log to compact binary happens in its own function because that allows stack
-// space for the writer to be returned before calling into the output devices.
-FORCENOINLINE static FCbObject SerializeDebugLogMessage(const TCHAR* Prefix, const TCHAR* Message)
+FORCENOINLINE void DynamicBasicLog(const ANSICHAR* File, int32 Line, const FLogCategoryBase* Category, const FLogCategoryName& CategoryName, ELogVerbosity::Type Verbosity, void* ProgramCounter, const UTF8CHAR* Format, ...)
 {
-	TCbWriter<512> Writer;
-	Writer.BeginObject();
-
-	const FAnsiStringView PrefixName = ANSITEXTVIEW("Prefix");
-	Writer.AddString(PrefixName, Prefix);
-	const FAnsiStringView MessageName = ANSITEXTVIEW("Message");
-	Writer.AddString(MessageName, Message);
-
-	AddContextsToBasicLog(Writer, MessageName, PrefixName);
-
-	Writer.EndObject();
-	return Writer.Save().AsObject();
+	va_list Args;
+	va_start(Args, Format);
+	DynamicBasicLogV(File, Line, Category, CategoryName, Verbosity, ProgramCounter ? ProgramCounter : PLATFORM_RETURN_ADDRESS(), Format, Args);
+	va_end(Args);
 }
-#endif // !NO_LOGGING
 
-void LogDebugMessageLine(const ANSICHAR* File, int32 Line, const FName& InLogName, ELogVerbosity::Type Verbosity, const TCHAR* Message, const TCHAR* Prefix)
-{
-#if !NO_LOGGING
-	FCbObject Fields = SerializeDebugLogMessage(Prefix, Message);
-
-	FLogRecord Record;
-	Record.SetFormat(GDebugMessageLogFormat);
-	Record.SetTemplate(GetDebugMessageLogTemplate());
-	Record.SetFields(MoveTemp(Fields));
-	Record.SetFile(File);
-	Record.SetLine(Line);
-	Record.SetCategoryName(InLogName);
-	Record.SetVerbosity(Verbosity);
-	Record.SetTime(FLogTime::Now());
-
-	DispatchLogRecord(Record);
-#endif // !NO_LOGGING
-}
 } // UE::Logging::Private
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -178,10 +178,60 @@ CORE_API void BasicFatalLog(TStaticBasicLogRecordParam<FormatCharType> Log, cons
 template <UE::CCharType FormatCharType>
 CORE_API void BasicFatalLogWithProgramCounter(TStaticBasicLogRecordParam<FormatCharType> Log, const FLogCategoryBase* Category, void* ProgramCounter, ...);
 
+CORE_API void DynamicBasicLog(const ANSICHAR* File, int32 Line, const FLogCategoryBase* Category, const FLogCategoryName& CategoryName, ELogVerbosity::Type Verbosity, void* ProgramCounter, const UTF8CHAR* Format, ...);
+AUTORTFM_OPEN CORE_API void DynamicBasicLogV(const ANSICHAR* File, int32 Line, const FLogCategoryBase* Category, const FLogCategoryName& CategoryName, ELogVerbosity::Type Verbosity, void* ProgramCounter, const UTF8CHAR* Format, va_list Args);
+
 UE_DEPRECATED_FORENGINE(6.0, "Use UE_LOGF in place of UE_LOG. Change %s to %ls, %hs to %s, %S to %s.") inline void DeprecatedLog() {}
 UE_DEPRECATED_FORENGINE(6.0, "Use UE_CLOGF in place of UE_CLOG. Change %s to %ls, %hs to %s, %S to %s.") inline void DeprecatedCLog() {}
 
 } // UE::Logging::Private
+
+namespace UE::Logging
+{
+
+/**
+ * Dynamic printf-style logging API. Use the UE_LOGF or UE_LOGFMT families of macros when possible.
+ *
+ * See UE::DispatchDynamicLogRecord for dynamic structured logging.
+ */
+template <typename... ArgTypes>
+UE_REWRITE void DynamicLog(const ANSICHAR* File, int32 Line, const FLogCategoryBase& Category, ELogVerbosity::Type Verbosity, void* ProgramCounter, UE::Core::TCheckedFormatString<ANSICHAR, ArgTypes...> Format, ArgTypes... Args)
+{
+	Private::DynamicBasicLog(File, Line, &Category, Category.GetCategoryName(), Verbosity, ProgramCounter, (const UTF8CHAR*)Format.FormatString, Args...);
+}
+template <typename... ArgTypes>
+UE_REWRITE void DynamicLog(const ANSICHAR* File, int32 Line, const FLogCategoryBase& Category, ELogVerbosity::Type Verbosity, void* ProgramCounter, UE::Core::TCheckedFormatString<UTF8CHAR, ArgTypes...> Format, ArgTypes... Args)
+{
+	Private::DynamicBasicLog(File, Line, &Category, Category.GetCategoryName(), Verbosity, ProgramCounter, Format.FormatString, Args...);
+}
+template <typename... ArgTypes>
+UE_REWRITE void DynamicLog(const ANSICHAR* File, int32 Line, const FLogCategoryName& Category, ELogVerbosity::Type Verbosity, void* ProgramCounter, UE::Core::TCheckedFormatString<ANSICHAR, ArgTypes...> Format, ArgTypes... Args)
+{
+	Private::DynamicBasicLog(File, Line, nullptr, Category, Verbosity, ProgramCounter, (const UTF8CHAR*)Format.FormatString, Args...);
+}
+template <typename... ArgTypes>
+UE_REWRITE void DynamicLog(const ANSICHAR* File, int32 Line, const FLogCategoryName& Category, ELogVerbosity::Type Verbosity, void* ProgramCounter, UE::Core::TCheckedFormatString<UTF8CHAR, ArgTypes...> Format, ArgTypes... Args)
+{
+	Private::DynamicBasicLog(File, Line, nullptr, Category, Verbosity, ProgramCounter, Format.FormatString, Args...);
+}
+
+/**
+ * Dynamic vprintf-style logging API. Use the UE_LOGF or UE_LOGFMT families of macros when possible.
+ *
+ * See UE::DispatchDynamicLogRecord for dynamic structured logging.
+ */
+template <CCompatibleCharType<UTF8CHAR> FormatCharType>
+UE_REWRITE void DynamicLogV(const ANSICHAR* File, int32 Line, const FLogCategoryBase& Category, ELogVerbosity::Type Verbosity, void* ProgramCounter, const FormatCharType* Format, va_list Args)
+{
+	Private::DynamicBasicLogV(File, Line, &Category, Category.GetCategoryName(), Verbosity, ProgramCounter, (const UTF8CHAR*)Format, Args);
+}
+template <CCompatibleCharType<UTF8CHAR> FormatCharType>
+UE_REWRITE void DynamicLogV(const ANSICHAR* File, int32 Line, const FLogCategoryName& Category, ELogVerbosity::Type Verbosity, void* ProgramCounter, const FormatCharType* Format, va_list Args)
+{
+	Private::DynamicBasicLogV(File, Line, nullptr, Category, Verbosity, ProgramCounter, (const UTF8CHAR*)Format, Args);
+}
+
+} // UE::Logging
 
 #if NO_LOGGING
 
