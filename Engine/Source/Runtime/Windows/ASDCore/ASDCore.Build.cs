@@ -18,6 +18,7 @@ public class ASDCore : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"Json",
+			"HTTP",
 		});
 
 		// Pulls AgilitySDK + d3d12.lib + dxgi.lib + dxguid.lib via the central DX12 wrapper.

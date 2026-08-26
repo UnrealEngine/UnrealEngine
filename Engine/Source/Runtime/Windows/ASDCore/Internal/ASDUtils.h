@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+struct FIoHash;
+
 namespace ASDCore
 {
 
@@ -59,5 +61,15 @@ ASDCORE_API FString GetDefaultPSDBDirectory();
  *  download wildcard) and registerpsdb (lookup), so all three agree on the on-disk name -- changing
  *  the mapping invalidates the paths inside already-published builds. */
 ASDCORE_API FString SanitizeAdapterFamilyName(const FString& RawName);
+
+/** Streaming BLAKE3 over a file's contents. Reads in chunks so multi-gigabyte PSDBs never materialize in memory. */
+ASDCORE_API bool HashFileContents(const FString& FilePath, FIoHash& OutHash, int64& OutSize);
+
+/** Accept only an absolute https URL. Applied to both the packaged ASD.ini value and any
+ *  command-line override so the transport policy cannot be widened from outside. */
+ASDCORE_API bool IsAllowedPSDBManifestUrl(const FString& ManifestUrl);
+
+/** Read the packaged ASD.ini manifest URL. Returns empty when it is absent or invalid. */
+ASDCORE_API FString GetConfiguredPSDBManifestUrl();
 
 } // namespace ASDCore

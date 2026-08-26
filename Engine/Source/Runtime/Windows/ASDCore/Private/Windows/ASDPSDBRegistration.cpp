@@ -10,6 +10,7 @@
 
 #include "ASDCoreLog.h"
 #include "ASDUtils.h"
+#include "ASDPSDBDownload.h"
 
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
@@ -589,6 +590,83 @@ bool FShaderCacheRegistration::RegisterApplicationForBoot(const FApplicationDesc
 	UE_LOGF(LogASDCore, Display, "RegisterApplicationForBoot: registered %d PSDB(s) for '%ls' from %ls",
 		Entries.Num(), *Desc.AppName, *ResolvedDir);
 	return true;
+}
+
+
+bool RegisterASDApplication(
+	FShaderCacheRegistration& Registration,
+	const FApplicationDesc& Desc,
+	const FString& PSDBDir,
+	EASDAutoRegisterMode Mode,
+	const FString& ExplicitManifestUrl)
+{
+	if (PSDBDir.IsEmpty())
+	{
+		return false;
+	}
+
+	FString ManifestUrl = ExplicitManifestUrl;
+	ManifestUrl.TrimStartAndEndInline();
+	const bool bExplicitManifestUrlProvided = !ManifestUrl.IsEmpty();
+	bool bHasManifestUrl = IsAllowedPSDBManifestUrl(ManifestUrl);
+	if (bExplicitManifestUrlProvided && !bHasManifestUrl)
+	{
+		UE_LOGF(LogASDCore, Warning, "ASD auto-registration: ignoring explicit manifest URL because it is not an https URL: %ls", *ManifestUrl);
+	}
+	if (!bHasManifestUrl && Mode == EASDAutoRegisterMode::CheckManifest)
+	{
+		ManifestUrl = GetConfiguredPSDBManifestUrl();
+		bHasManifestUrl = !ManifestUrl.IsEmpty();
+		if (!bHasManifestUrl)
+		{
+			UE_LOGF(LogASDCore, Verbose, "ASD auto-registration: PSDBManifestUrl is empty; skipping runtime download");
+		}
+	}
+
+	if (bHasManifestUrl)
+	{
+		FASDDownloadResult DownloadResult;
+		FLocalAdapterInfo LocalAdapter;
+		if (Registration.GetLocalAdapter(Desc, LocalAdapter))
+		{
+			if (!DownloadPSDBForLocalAdapter(ManifestUrl, Desc, LocalAdapter, PSDBDir, DownloadResult))
+			{
+				UE_LOGF(LogASDCore, Warning, "ASD auto-registration: download failed; attempting local PSDB fallback: %ls", *DownloadResult.Error);
+			}
+			UE_LOGF(LogASDCore, Log,
+				"ASD auto-registration: manifest='%ls', adapter='%ls', ABI range=[%llu, %llu], selected ABI=%llu, downloaded=%ls, path='%ls'",
+				*ManifestUrl,
+				*LocalAdapter.AdapterFamily,
+				static_cast<unsigned long long>(LocalAdapter.MinABIVersion),
+				static_cast<unsigned long long>(LocalAdapter.MaxABIVersion),
+				static_cast<unsigned long long>(DownloadResult.SelectedABI),
+				DownloadResult.bDownloaded ? TEXT("true") : TEXT("false"),
+				*DownloadResult.InstalledPath);
+			if (!DownloadResult.Error.IsEmpty())
+			{
+				UE_LOGF(LogASDCore, Warning, "ASD auto-registration: download did not install a PSDB: %ls", *DownloadResult.Error);
+			}
+		}
+		else
+		{
+			UE_LOGF(LogASDCore, Warning, "ASD auto-registration: could not determine the local adapter");
+		}
+	}
+	else
+	{
+		TArray<FString> PSDBFiles;
+		IFileManager::Get().FindFiles(PSDBFiles, *(PSDBDir / TEXT("*.psdb")), true, false);
+		if (PSDBFiles.Num() == 0)
+		{
+			return false;
+		}
+	}
+
+	const bool bRegistered = Registration.RegisterApplicationForBoot(Desc, PSDBDir);
+	UE_LOGF(LogASDCore, Log, "ASD auto-registration: %ls (app='%ls', engine='%ls', engine-version=%llu)",
+		bRegistered ? TEXT("succeeded") : TEXT("no PSDBs registered"),
+		*Desc.AppName, *Desc.EngineName, static_cast<unsigned long long>(Desc.EngineVersion));
+	return bRegistered;
 }
 
 } // namespace ASDCore

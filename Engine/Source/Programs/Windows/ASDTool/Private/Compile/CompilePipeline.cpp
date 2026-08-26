@@ -8,6 +8,7 @@
 #include "ASDFiles/PSDBFile.h"
 #include "ASDFiles/SODBFile.h"
 #include "ASDCompression.h"   // ASDCore::CompressFileInPlace, DefaultCompressChunkSizeMB, PSDBCompressedMagic
+#include "ASDPSDBManifest.h"
 
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
@@ -134,6 +135,12 @@ struct FJobState
 	bool   bWriteOk     = false;
 	bool   bCompressOk  = true;
 	bool   bPartial     = false; // bWriteOk but NumWritten < NumTotalPSOs (some PSOs silently dropped)
+	bool   bIdentityOk  = false;
+	FIoHash SODBId;
+	FIoHash PSDBId;
+	int64   PSDBSize    = 0;
+	FIoHash ArtifactId;
+	int64   ArtifactSize = 0;
 	int32  NumCompiled  = 0;
 	int32  NumDecoded   = 0;
 	int32  NumWritten   = 0;
@@ -151,7 +158,9 @@ struct FJobState
  *  immutable snapshots. All SODBs stay resident for the whole run (decided 2026-06-10: clearer
  *  than a lazy weak-ptr cache; the MaxInFlight window still bounds fetch/compile result memory).
  *  A path that fails to read maps to null and its jobs fail at plan time. */
-static TMap<FString, TSharedPtr<const TArray<FSODBEntry>>> ReadAllSODBs(const FASDCompileJobList& JobList)
+static TMap<FString, TSharedPtr<const TArray<FSODBEntry>>> ReadAllSODBs(
+	const FASDCompileJobList& JobList,
+	TMap<FString, FIoHash>& OutSODBIds)
 {
 	TMap<FString, TSharedPtr<const TArray<FSODBEntry>>> Cache;
 	for (const FASDCompileJobItem& Job : JobList.Jobs)
@@ -164,6 +173,16 @@ static TMap<FString, TSharedPtr<const TArray<FSODBEntry>>> ReadAllSODBs(const FA
 		TSharedPtr<TArray<FSODBEntry>> Entries = MakeShared<TArray<FSODBEntry>>();
 		if (ReadSODBEntries(Job.SODBPath, *Entries))
 		{
+			FIoHash SODBId;
+			int64 SODBSize = 0;
+			if (!ASDCore::HashFileContents(Job.SODBPath, SODBId, SODBSize))
+			{
+				UE_LOGF(LogASDTool, Error, "Failed to hash SODB: %ls", *Job.SODBPath);
+				Cache.Add(Job.SODBPath, nullptr);
+				continue;
+			}
+
+			OutSODBIds.Add(Job.SODBPath, SODBId);
 			Cache.Add(Job.SODBPath, Entries);
 		}
 		else
@@ -617,6 +636,11 @@ static void MergeAndWriteJob(
 	{
 		S.bWriteOk   = true;
 		S.NumWritten = AllEntries.Num();
+		S.bIdentityOk = ASDCore::HashFileContents(Job.OutputPath, S.PSDBId, S.PSDBSize);
+		if (!S.bIdentityOk)
+		{
+			UE_LOGF(LogASDTool, Error, "  Failed to hash uncompressed PSDB: %ls", *Job.OutputPath);
+		}
 		if (S.NumWritten < S.Plan.NumTotalPSOs)
 		{
 			S.bPartial = true;
@@ -741,19 +765,32 @@ static bool SubmitJob(
 	// disabled or the write failed.
 	S.CompressTask = Launch(UE_SOURCE_LOCATION, [&S, &Config]
 	{
-		if (!S.bWriteOk || !Config.bCompress)
+		if (!S.bWriteOk)
 		{
 			return;
 		}
-		const int64 ChunkSize = (Config.CompressChunkSizeMB > 0)
-			? (int64)Config.CompressChunkSizeMB * 1024 * 1024
-			: (int64)ASDCore::DefaultCompressChunkSizeMB * 1024 * 1024;
-		S.bCompressOk = ASDCore::CompressFileInPlace(
-			S.Job->OutputPath, ASDCore::PSDBCompressedMagic, ChunkSize);
-		if (!S.bCompressOk)
+
+		if (Config.bCompress)
 		{
-			UE_LOGF(LogASDTool, Warning,
-				"  Compression failed for %ls (left uncompressed)", *S.Job->OutputPath);
+			const int64 ChunkSize = (Config.CompressChunkSizeMB > 0)
+				? (int64)Config.CompressChunkSizeMB * 1024 * 1024
+				: (int64)ASDCore::DefaultCompressChunkSizeMB * 1024 * 1024;
+			S.bCompressOk = ASDCore::CompressFileInPlace(
+				S.Job->OutputPath, ASDCore::PSDBCompressedMagic, ChunkSize);
+			if (!S.bCompressOk)
+			{
+				UE_LOGF(LogASDTool, Warning,
+					"  Compression failed for %ls (left uncompressed)", *S.Job->OutputPath);
+			}
+		}
+
+		if (S.bCompressOk)
+		{
+			S.bCompressOk = ASDCore::HashFileContents(S.Job->OutputPath, S.ArtifactId, S.ArtifactSize);
+			if (!S.bCompressOk)
+			{
+				UE_LOGF(LogASDTool, Error, "  Failed to hash published PSDB: %ls", *S.Job->OutputPath);
+			}
 		}
 	}, Prerequisites(S.MergeTask));
 
@@ -782,7 +819,7 @@ static int32 LogRunSummary(
 	for (int32 i = 0; i < States.Num(); ++i)
 	{
 		const FJobState& S = *States[i];
-		const bool bJobOk = S.bPlanOk && S.bWriteOk && S.bCompressOk;
+		const bool bJobOk = S.bPlanOk && S.bWriteOk && S.bCompressOk && S.bIdentityOk;
 		if (!bJobOk)         { ++NumFailed;  }
 		else if (S.bPartial) { ++NumPartial; }
 		else                 { ++NumOk;      }
@@ -851,7 +888,8 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 	// Serializes merge+write+put across jobs (see MergeAndWriteJob).
 	FPipe MergePipe{ TEXT("ASDPSDBMerge") };
 
-	TMap<FString, TSharedPtr<const TArray<FSODBEntry>>> SODBCache = ReadAllSODBs(JobList);
+	TMap<FString, FIoHash> SODBIds;
+	TMap<FString, TSharedPtr<const TArray<FSODBEntry>>> SODBCache = ReadAllSODBs(JobList, SODBIds);
 
 	TArray<TUniquePtr<FJobState>> States;
 	States.Reserve(NumJobs);
@@ -868,6 +906,10 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 		FJobState& S  = *States[JobIndex];
 		S.Job         = &Job;
 		S.SODBEntries = SODBCache.FindRef(Job.SODBPath);
+		if (const FIoHash* SODBId = SODBIds.Find(Job.SODBPath))
+		{
+			S.SODBId = *SODBId;
+		}
 
 		// Window: bound concurrently-held job memory. Head-of-line: wait the oldest in-flight
 		// merge before planning the next job.
@@ -907,6 +949,82 @@ int32 RunCompilePSDBPipeline(const FASDCompileJobList& JobList, FCompilePSDBPipe
 	const double PutWaitStart = FPlatformTime::Seconds();
 	PutOwner.Wait();
 	const double PutWaitSeconds = FPlatformTime::Seconds() - PutWaitStart;
+
+	// Publication is opt-in. If no manifest path is provided, compilation succeeds without
+	// attempting to write a manifest. If a path is provided, failures below fail the command.
+	if (!JobList.Jobs.IsEmpty() && !Config.ManifestPath.IsEmpty())
+	{
+		const FString ManifestPath = Config.ManifestPath;
+		ASDCore::FASDPSDBManifest Manifest;
+		Manifest.SourceBuild = Config.SourceBuild;
+		Manifest.Identity = JobList.AppDesc;
+		bool bManifestSODBIdSet = false;
+
+		for (const TUniquePtr<FJobState>& State : States)
+		{
+			const FJobState& S = *State;
+			if (!S.bWriteOk || !S.bCompressOk || !S.bIdentityOk)
+			{
+				continue;
+			}
+			if (S.SODBId.IsZero())
+			{
+				UE_LOGF(LogASDTool, Error, "PSDB manifest entry has no valid SODB ID: %ls", *S.Job->OutputPath);
+				return LogRunSummary(States, PutWaitSeconds, FPlatformTime::Seconds() - RunStart) + 1;
+			}
+
+			ASDCore::FASDPSDBManifestEntry& Entry = Manifest.Files.AddDefaulted_GetRef();
+			Entry.AdapterFamily = S.Job->AdapterFamily;
+			Entry.ABI = S.Job->ABI;
+			// Store paths relative to the manifest so the client can resolve them from its URL.
+			// MakePathRelativeTo strips the last component of its second argument, so it must be
+			// given the manifest FILE path; passing the directory would make paths relative to
+			// the manifest directory's parent.
+			FString RelativePath = S.Job->OutputPath;
+			if (!FPaths::MakePathRelativeTo(RelativePath, *ManifestPath))
+			{
+				UE_LOGF(LogASDTool, Error,
+					"Could not make PSDB path '%ls' relative to manifest file '%ls'",
+					*S.Job->OutputPath, *ManifestPath);
+				return LogRunSummary(States, PutWaitSeconds, FPlatformTime::Seconds() - RunStart) + 1;
+			}
+			Entry.Path = RelativePath;
+			Entry.Path.ReplaceInline(TEXT("\\"), TEXT("/"));
+			Entry.ArtifactSize = S.ArtifactSize;
+			Entry.ArtifactId = S.ArtifactId;
+			Entry.PSDBSize = S.PSDBSize;
+			Entry.PSDBId = S.PSDBId;
+			if (!bManifestSODBIdSet)
+			{
+				Manifest.SODBId = S.SODBId;
+				bManifestSODBIdSet = true;
+			}
+			else if (Manifest.SODBId != S.SODBId)
+			{
+				UE_LOGF(LogASDTool, Error, "PSDB manifest contains multiple source SODB IDs");
+				return LogRunSummary(States, PutWaitSeconds, FPlatformTime::Seconds() - RunStart) + 1;
+			}
+		}
+
+		// A manifest with no entries carries a zero SODBId and is rejected by the client parser, so
+		// publishing one would advertise an artifact set that cannot be consumed.
+		if (Manifest.Files.IsEmpty() || !bManifestSODBIdSet)
+		{
+			UE_LOGF(LogASDTool, Error, "No PSDBs available to publish; not writing manifest: %ls", *ManifestPath);
+			return LogRunSummary(States, PutWaitSeconds, FPlatformTime::Seconds() - RunStart) + 1;
+		}
+
+		FString ManifestError;
+		if (!ASDCore::WriteASDPSDBManifest(ManifestPath, Manifest, ManifestError))
+		{
+			UE_LOGF(LogASDTool, Error, "Failed to write PSDB manifest: %ls", *ManifestError);
+			return LogRunSummary(States, PutWaitSeconds, FPlatformTime::Seconds() - RunStart) + 1;
+		}
+		else
+		{
+			UE_LOGF(LogASDTool, Display, "Wrote PSDB manifest with %d file(s): %ls", Manifest.Files.Num(), *ManifestPath);
+		}
+	}
 
 	return LogRunSummary(States, PutWaitSeconds, FPlatformTime::Seconds() - RunStart);
 }

@@ -46,7 +46,9 @@ struct FCompilePSDBPipelineConfig
 
 	bool  bCompress = true;
 	int32 CompressChunkSizeMB = 0;
-	bool  bUseDDCCache = false;   
+	bool  bUseDDCCache = false;
+	FString ManifestPath;
+	FString SourceBuild;
 
 	int32 MaxInFlight = 0;
 	bool  bSequential = false;

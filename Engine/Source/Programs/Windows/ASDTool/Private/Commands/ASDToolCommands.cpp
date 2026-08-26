@@ -102,7 +102,7 @@ int32 SetupCompileJobs(const ASDCore::FApplicationDesc& AppDesc)
 //          [-DDCCache] [-CompressChunkSize=<MB>] [-NoCompress]
 // Usage (JSON mode): ASDTool compilepsdbs -JobListFile=<path>
 // Shared: [-CompileBackend=InProcess|Exe] [-MaxInFlight=<n>] [-Sequential]
-//         [-NoCompress] [-UBA] [-UBABatchSize=<n>]
+//         [-NoCompress] [-UBA] [-UBABatchSize=<n>] [-ManifestPath=<path>] [-SourceBuild=<id>]
 // ================================================================================================
 int32 CompilePSDBs(const ASDCore::FApplicationDesc& AppDesc)
 {
@@ -155,6 +155,16 @@ int32 CompilePSDBs(const ASDCore::FApplicationDesc& AppDesc)
 		Config.CompressChunkSizeMB = FCString::Atoi(*ChunkSizeStr);
 	}
 	Config.bUseDDCCache = FParse::Param(CmdLine, TEXT("DDCCache"));
+	FParse::Value(CmdLine, TEXT("-ManifestPath="), Config.ManifestPath);
+	FParse::Value(CmdLine, TEXT("-SourceBuild="), Config.SourceBuild);
+	if (Config.ManifestPath.IsEmpty() && !JobList.Jobs.IsEmpty())
+	{
+		Config.ManifestPath = FPaths::GetPath(FPaths::GetPath(FPaths::GetPath(JobList.Jobs[0].OutputPath))) / TEXT("manifest.json");
+	}
+	if (Config.SourceBuild.IsEmpty())
+	{
+		Config.SourceBuild = LexToString(JobList.AppDesc.AppVersion);
+	}
 
 	// Dispatch mode: where the workers run (-UBA = other machines, else this machine).
 	Config.DispatchMode = FParse::Param(CmdLine, TEXT("UBA")) ? EDispatchMode::UBA : EDispatchMode::Local;

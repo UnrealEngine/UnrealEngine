@@ -1425,7 +1425,8 @@ static TAutoConsoleVariable<int32> CVarD3D12AutoRegisterASD(
 	0,
 	TEXT("Auto-register PSDBs found in <ProjectPersistentDownloadDir>/ASD/ with the D3D shader-cache runtime at RHI init.\n")
 	TEXT(" 0: Disabled (BST / external tools must register manually) (Default)\n")
-	TEXT(" 1: Enabled"),
+	TEXT(" 1: Register local PSDBs only\n")
+	TEXT(" 2: Check the published manifest every boot, download when it differs from the installed PSDB, then register"),
 	ECVF_ReadOnly
 );
 
@@ -1437,36 +1438,24 @@ static TAutoConsoleVariable<int32> CVarD3D12AutoRegisterASD(
 static void RegisterASDApplication()
 {
 #if D3D12RHI_USE_ASD
-	if (CVarD3D12AutoRegisterASD.GetValueOnAnyThread() == 0)
+	const int32 AutoRegisterMode = CVarD3D12AutoRegisterASD.GetValueOnAnyThread();
+	if (AutoRegisterMode == 0)
 	{
 		return;
 	}
 
-	// Cheap pre-check: skip COM init / installer creation entirely if there are no PSDBs to
-	// register. GetDefaultPSDBDirectory returns empty when PPDD is unsupported -- bail
-	// immediately in that case to avoid FindFiles searching the CWD with a bare wildcard.
-	// Avoids the per-boot startup hitch on machines without PSDBs.
 	const FString PSDBDir = ASDCore::GetDefaultPSDBDirectory();
 	if (PSDBDir.IsEmpty())
 	{
 		return;
 	}
-	TArray<FString> PSDBFiles;
-	IFileManager::Get().FindFiles(PSDBFiles, *(PSDBDir / TEXT("*.psdb")), /*Files*/ true, /*Directories*/ false);
-	if (PSDBFiles.Num() == 0)
-	{
-		return;
-	}
 
 	FD3D12DynamicRHI* RHI = FD3D12DynamicRHI::GetD3DRHI();
-	if (!RHI)
+	if (RHI == nullptr)
 	{
 		return;
 	}
 
-	// EngineName / AppName / AppVersion / EngineVersion: ASDCore::GetDefault* helpers are the
-	// single source of truth shared with ASDTool so a PSDB registered via either route produces
-	// the same identity tuple at lookup time.
 	ASDCore::FApplicationDesc AppDesc;
 	AppDesc.AppName       = FApp::GetProjectName();
 	AppDesc.EngineName    = ASDCore::GetDefaultEngineName();
@@ -1476,18 +1465,27 @@ static void RegisterASDApplication()
 	AppDesc.EngineVersion = ASDCore::GetDefaultEngineVersion();
 
 	ASDCore::FShaderCacheRegistration* Registration = RHI->GetOrCreateASDShaderCacheRegistration();
+	if (Registration == nullptr)
+	{
+		return;
+	}
 
 	const FString InstallerName = FString::Printf(TEXT("%s_D3D12RHI"), *AppDesc.AppName);
 	if (!Registration->Initialize(InstallerName))
 	{
-		UE_LOGF(LogD3D12RHI, Warning, "ASD auto-registration: FShaderCacheRegistration::Initialize failed; skipping PSDB registration");
+		UE_LOGF(LogD3D12RHI, Warning, "ASD auto-registration: shader-cache initialization failed; skipping PSDB registration");
 		return;
 	}
 
-	const bool bRegistered = Registration->RegisterApplicationForBoot(AppDesc, PSDBDir);
-	UE_LOGF(LogD3D12RHI, Log, "ASD auto-registration: %s (app='%ls', engine='%ls', engine-version=%llu)",
-		bRegistered ? "succeeded" : "no PSDBs registered",
-		*AppDesc.AppName, *AppDesc.EngineName, static_cast<unsigned long long>(AppDesc.EngineVersion));
+	FString ManifestUrl;
+	ASDCore::EASDAutoRegisterMode Mode = ASDCore::EASDAutoRegisterMode::LocalOnly;
+#if !UE_BUILD_SHIPPING
+	FParse::Value(FCommandLine::Get(), TEXT("ASDManifestUrl="), ManifestUrl);
+	Mode = AutoRegisterMode >= 2
+		? ASDCore::EASDAutoRegisterMode::CheckManifest
+		: ASDCore::EASDAutoRegisterMode::LocalOnly;
+#endif // !UE_BUILD_SHIPPING
+	ASDCore::RegisterASDApplication(*Registration, AppDesc, PSDBDir, Mode, ManifestUrl);
 #endif // D3D12RHI_USE_ASD
 }
 
