@@ -6,13 +6,10 @@
 #include "EditMode/ControlRigEditMode.h"
 #include "EditMode/SControlRigSnapper.h"
 #include "EditMode/Settings/ConstraintsTabRestoreState.h"
-#include "Editor/Constraints/Commands/ConstraintsCommandBinder.h"
 #include "Editor/Constraints/ConstraintsApp.h"
-#include "Editor/Constraints/SConstraintsWidget.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Misc/RigEditModeUtils.h"
 #include "Misc/Tab/SInlineTabPanel.h"
-#include "SConstraintsEditionWidget_ConstrainPanel.h"
 #include "SpacePicker/Views/SRigLevelEditorSpacePicker.h"
 
 #define LOCTEXT_NAMESPACE "SConstrainToolsRoot"
@@ -23,7 +20,7 @@ void SConstrainToolsRoot::Construct(
 	const FArguments& InArgs,
 	FControlRigEditMode& InOwningEditMode,
 	const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel,
-	FConstraintVisualizationManager& InVisualizationManager
+	FConstraintsApp& InApp
 	)
 {
 	static_assert(
@@ -35,16 +32,6 @@ void SConstrainToolsRoot::Construct(
 
 	OnTabSelectedDelegate = InArgs._OnTabSelected;
 	CommandList = InArgs._CommandList;
-
-	// Owns the constraints editor (view models and command binder); kept alive for the lifetime of this widget.
-	App = MakeUnique<FConstraintsApp>(FConstraintsAppArgs(InOwningEditMode, InSelectionViewModel, InVisualizationManager));
-
-	// Link the constraints commands into the root command list so OnKeyDown (which processes the root list) reaches them.
-	// Append stores weak references both ways, so this self-cleans when the app (and its binder) is destroyed.
-	if (CommandList)
-	{
-		CommandList->Append(App->GetCommandBinder().GetCommandList());
-	}
 
 	ChildSlot
 	[
@@ -58,8 +45,8 @@ void SConstrainToolsRoot::Construct(
 
 			FInlineTabArgs()
 				.SetLabel(LOCTEXT("Constraints", "Constraints"))
-				.SetContent(CreateConstraintsContent(InOwningEditMode, InSelectionViewModel))
-				.SetOnTabSelected(FSimpleDelegate::CreateSP(this, &SConstrainToolsRoot::OnTabSelected_ConstraintsEditionWidget))
+				.SetContent(InApp.GetViews().ConstraintsEditionWidget)
+				.SetOnTabSelected(FSimpleDelegate::CreateSP(this, &SConstrainToolsRoot::BroadcastOnTabSelected, EControlRigConstrainTab::Constraints))
 				.SetIcon(FSlateIcon(FControlRigEditorStyle::Get().GetStyleSetName(), "ControlRig.Constrain.Constraints")),
 			
 			FInlineTabArgs()
@@ -96,36 +83,9 @@ TSharedRef<SWidget> SConstrainToolsRoot::CreateSpacesContent(FControlRigEditMode
 		.InitialSelection(InitialSelection.WeakHierarchyToControlsMap);
 }
 
-static TAutoConsoleVariable<bool> CVarUseNewConstraintsWidget(TEXT("ControlRig.UseNewConstraintsWidget"), true, TEXT("Whether to use the new constraints widget UI"));
-
-TSharedRef<SWidget> SConstrainToolsRoot::CreateConstraintsContent(
-	FControlRigEditMode& InOwningMode, const TSharedRef<FRigSelectionViewModel>& InSelectionViewModel
-	)
-{
-	return SNew(SWidgetSwitcher)
-		.WidgetIndex_Lambda([]{ return CVarUseNewConstraintsWidget.GetValueOnAnyThread() ? 1 : 0; })
-
-		+SWidgetSwitcher::Slot()
-		[
-			SAssignNew(ConstrainsEditionWidget, SConstraintsEditionWidget_ConstrainPanel, InOwningMode, InSelectionViewModel)
-			.InitiallyCollapsed(false)
-		]
-
-		+SWidgetSwitcher::Slot()
-		[
-			App->GetViews().ConstraintsEditionWidget
-		];
-}
-
 TSharedRef<SWidget> SConstrainToolsRoot::CreateSnapperContent()
 {
 	return SNew(SControlRigSnapper);
-}
-
-void SConstrainToolsRoot::OnTabSelected_ConstraintsEditionWidget() const
-{
-	ConstrainsEditionWidget->RefreshConstraintList();
-	BroadcastOnTabSelected(EControlRigConstrainTab::Constraints);
 }
 }
 

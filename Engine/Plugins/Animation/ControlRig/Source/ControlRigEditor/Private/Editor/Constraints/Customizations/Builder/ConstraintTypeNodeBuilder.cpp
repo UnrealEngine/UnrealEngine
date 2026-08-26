@@ -4,7 +4,7 @@
 
 #include "DetailWidgetRow.h"
 #include "DetailLayoutBuilder.h"
-#include "Editor/Constraints/SConstraintsWidget.h"
+#include "Editor/Constraints/Data/ConstraintInfo.h"
 #include "PropertyHandle.h"
 #include "ScopedTransaction.h"
 #include "UObject/Class.h"

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Templates/SharedPointer.h"
+#include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 
 class FControlRigEditMode;
@@ -16,15 +17,16 @@ enum class EControlRigConstrainTab : uint8;
 
 namespace UE::ControlRigEditor
 {
+class FConstraintsApp;
 class FConstraintVisualizationManager;
 class FRigSelectionViewModel;
 class SConstrainToolsRoot;
-	
+
 /**
  * Manages UI that is used for constraining, namely:
  * - SControlRigSnapper
  * - SRigSpacePickerWidget
- * - SConstraintsEditionWidget
+ * - SConstraintsEdition
  *
  * This class responsibility is spawning & managing a window with tab-like buttons to switch between these widgets. 
  */
@@ -58,8 +60,13 @@ private:
 	FControlRigEditMode& OwningEditMode;
 	/** Handles selection changing. Needed to construct widget hierarchy. */
 	const TSharedRef<FRigSelectionViewModel> SelectionViewModel;
-	/** The in-viewport constraint visualization, passed to the constraints UI so it can enable / disable it. */
-	FConstraintVisualizationManager& VisualizationManager;
+
+	/**
+	 * Owns the constraints editor (view models and command binder).
+	 * Owned here rather than by the widget so that closing the tab does not tear down the view models: their commands
+	 * stay bound and their state survives until the tab is opened again.
+	 */
+	const TUniquePtr<FConstraintsApp> App;
 
 	/** The tab we spawned. Used to detect whether the tab is currently being shown. */
 	TWeakPtr<SDockTab> SpawnedTab;

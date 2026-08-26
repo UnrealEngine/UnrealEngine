@@ -5,7 +5,7 @@
 #include "ConstraintsManager.h"
 #include "ControlRigEditorStyle.h"
 #include "DetailLayoutBuilder.h"
-#include "Editor/Constraints/SConstraintsWidget.h"
+#include "Editor/Constraints/Data/ConstraintInfo.h"
 #include "Editor/Constraints/Views/ConstraintLabelUtils.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBorder.h"

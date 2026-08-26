@@ -3,8 +3,8 @@
 #include "ActorPickingViewModel.h"
 
 #include "SelectionOrderViewModel.h"
+#include "Editor/Constraints/Data/Constrainable.h"
 #include "Editor/Constraints/Data/ConstraintCreationMainOptionsObject.h"
-#include "Editor/Constraints/SConstraintsWidget.h"
 #include "GameFramework/Actor.h"
 #include "ScopedTransaction.h"
 

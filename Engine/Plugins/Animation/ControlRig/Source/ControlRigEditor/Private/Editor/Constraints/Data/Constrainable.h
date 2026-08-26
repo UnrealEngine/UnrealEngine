@@ -2,9 +2,11 @@
 
 #pragma once
 
+#include "Delegates/Delegate.h"
 #include "GameFramework/Actor.h"
 #include "UObject/Object.h"
 #include "UObject/SoftObjectPtr.h"
+#include "UObject/WeakObjectPtr.h"
 #include "Constrainable.generated.h"
 
 /**
@@ -59,3 +61,18 @@ struct FControlRig_Constrainable
 		return !(Left == Right);
 	}
 };
+
+/**
+ * FConstrainable is the transient counterpart of FControlRig_Constrainable: the same UObject/Socket wrapper, but held
+ * weakly and outside of the UPROPERTY system.
+ *
+ * The picking widgets and their view models exchange constrainables through this type; it is converted to and from
+ * FControlRig_Constrainable when it is read out of or written into the options object.
+ */
+struct FConstrainable
+{
+	TWeakObjectPtr<AActor> Actor = nullptr;
+	TWeakObjectPtr<UObject> Object = nullptr;
+	FName Socket = NAME_None;
+};
+DECLARE_DELEGATE_RetVal(FConstrainable, FOnGetConstrainable);

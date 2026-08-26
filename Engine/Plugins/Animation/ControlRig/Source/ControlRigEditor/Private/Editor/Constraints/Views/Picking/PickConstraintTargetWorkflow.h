@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Editor/Constraints/SConstraintsWidget.h"
+#include "Editor/Constraints/Data/Constrainable.h"
 #include "Templates/SharedPointer.h"
 
 class AActor;
