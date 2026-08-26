@@ -1360,6 +1360,12 @@ namespace PV::Export
 		const int32 SourceUVChannels = Attributes ? FMath::Min(Attributes->NumUVLayers(), MaxNumUVChannels) : 0;
 		NumUVChannels = FMath::Max(SourceUVChannels, NumUVChannels);
 
+		const UE::Geometry::FDynamicMeshUVOverlay* UVOverlays[MaxNumUVChannels] = {};
+		for (int32 ChannelIndex = 0; Attributes && ChannelIndex < SourceUVChannels; ++ChannelIndex)
+		{
+			UVOverlays[ChannelIndex] = Attributes->GetUVLayer(ChannelIndex);
+		}
+
 		const int32 VertexOffset = Vertices.Num();
 		Vertices.SetNum(VertexOffset + InMesh.VertexCount());
 
@@ -1396,7 +1402,7 @@ namespace PV::Export
 		TArray<int32> UVElementToIndex[MaxNumUVChannels];
 		for (int32 ChannelIndex = 0; ChannelIndex < SourceUVChannels; ++ChannelIndex)
 		{
-			const UE::Geometry::FDynamicMeshUVOverlay* const UVOverlay = Attributes->GetUVLayer(ChannelIndex);
+			const UE::Geometry::FDynamicMeshUVOverlay* const UVOverlay = UVOverlays[ChannelIndex];
 
 			TArray<int32>& IDMap = UVElementToIndex[ChannelIndex];
 			IDMap.SetNumUninitialized(UVOverlay->MaxElementID());
@@ -1539,7 +1545,7 @@ namespace PV::Export
 
 			for (int32 ChannelIndex = 0; ChannelIndex < SourceUVChannels; ++ChannelIndex)
 			{
-				const UE::Geometry::FDynamicMeshUVOverlay* const UVOverlay = Attributes->GetUVLayer(ChannelIndex);
+				const UE::Geometry::FDynamicMeshUVOverlay* const UVOverlay = UVOverlays[ChannelIndex];
 				if (!UVOverlay->IsSetTriangle(TriangleID))
 				{
 					Triangle.UVIndices[ChannelIndex] = UE::Geometry::FIndex3i::Invalid();
