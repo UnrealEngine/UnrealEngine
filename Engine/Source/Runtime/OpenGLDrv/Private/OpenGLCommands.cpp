@@ -665,6 +665,7 @@ void FOpenGLDynamicRHI::InternalSetShaderBufferUAV(GLint UAVIndex, GLuint Resour
 	PendingState.UAVs[UAVIndex].Access = GL_READ_WRITE;
 	PendingState.UAVs[UAVIndex].Layer = 0;
 	PendingState.UAVs[UAVIndex].bLayered = false;
+	PendingState.UAVs[UAVIndex].Level = 0;
 }
 
 void FOpenGLDynamicRHI::SetupUAVsForDraw()
@@ -815,7 +816,7 @@ void FOpenGLDynamicRHI::CachedSetupUAVStage(GLint UAVIndex, GLenum Format, GLuin
 				ContextState.StorageBufferBound = 0;
 			}
 			
-			check(IsImageTextureFormatSupported(Format));
+			checkf(IsImageTextureFormatSupported(Format), TEXT("Unsupported image format 0x%04X on UAV slot %d"), Format, UAVIndex);
 	
 			FOpenGL::BindImageTexture(UAVIndex, Resource, Level, bLayered ? GL_TRUE : GL_FALSE, Layer, Access, Format);
 	

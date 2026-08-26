@@ -386,9 +386,10 @@ inline void ClearUAVShader_T(FRHIComputeCommandList& RHICmdList, FRHIUnorderedAc
 	}
 }
 
-// Default implementation of ClearUAVShader_T which simply binds the UAV to the compute shader via RHICmdList.SetUAVParameter
+// Default implementation of ClearUAVShader_T which simply binds the UAV to the compute shader via RHICmdList.SetUAVParameter.
+// Clears the region from MinBounds (inclusive) to MaxBounds (exclusive), for platforms that cannot express a partial view in the binding itself.
 template <EClearReplacementResourceType ResourceType, EClearReplacementValueType ValueType, uint32 NumChannels, bool bBarriers>
-inline void ClearUAVShader_T(FRHIComputeCommandList& RHICmdList, FRHIUnorderedAccessView* UAV, uint32 SizeX, uint32 SizeY, uint32 SizeZ, const typename TClearReplacementTypeSelector<ValueType>::Type(&ClearValues)[NumChannels])
+inline void ClearUAVShader_T(FRHIComputeCommandList& RHICmdList, FRHIUnorderedAccessView* UAV, const FUintVector& MinBounds, const FUintVector& MaxBounds, const typename TClearReplacementTypeSelector<ValueType>::Type(&ClearValues)[NumChannels])
 {
 	typedef TClearReplacementCS<ResourceType, TClearReplacementBase<ValueType, NumChannels, false, true>> FClearShader;
 
@@ -399,8 +400,8 @@ inline void ClearUAVShader_T(FRHIComputeCommandList& RHICmdList, FRHIUnorderedAc
 	FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
 
 	SetShaderValue(BatchedParameters, ComputeShader->GetClearValueParam(), ClearValues);
-	SetShaderValue(BatchedParameters, ComputeShader->GetMinBoundsParam(), FUintVector4(0, 0, 0, 0));
-	SetShaderValue(BatchedParameters, ComputeShader->GetMaxBoundsParam(), FUintVector4(SizeX, SizeY, SizeZ, 0));
+	SetShaderValue(BatchedParameters, ComputeShader->GetMinBoundsParam(), FUintVector4(MinBounds.X, MinBounds.Y, MinBounds.Z, 0));
+	SetShaderValue(BatchedParameters, ComputeShader->GetMaxBoundsParam(), FUintVector4(MaxBounds.X, MaxBounds.Y, MaxBounds.Z, 0));
 
 	if (bBarriers)
 	{
@@ -411,7 +412,9 @@ inline void ClearUAVShader_T(FRHIComputeCommandList& RHICmdList, FRHIUnorderedAc
 
 	RHICmdList.SetBatchedShaderParameters(ShaderRHI, BatchedParameters);
 
-	const FIntVector GroupCount = FClearShader::GetGroupCount(SizeX, SizeY, SizeZ);
+	// Sizing from MaxBounds would overrun, because the shader already biases every thread by MinBounds.
+	const FUintVector Extent = MaxBounds - MinBounds;
+	const FIntVector GroupCount = FClearShader::GetGroupCount(Extent.X, Extent.Y, Extent.Z);
 
 	RHICmdList.DispatchComputeShader(GroupCount.X, GroupCount.Y, GroupCount.Z);
 
@@ -426,6 +429,13 @@ inline void ClearUAVShader_T(FRHIComputeCommandList& RHICmdList, FRHIUnorderedAc
 	{
 		RHICmdList.Transition(FRHITransitionInfo(UAV, ERHIAccess::UAVCompute, ERHIAccess::SRVCompute));
 	}
+}
+
+// Clears the whole resource.
+template <EClearReplacementResourceType ResourceType, EClearReplacementValueType ValueType, uint32 NumChannels, bool bBarriers>
+inline void ClearUAVShader_T(FRHIComputeCommandList& RHICmdList, FRHIUnorderedAccessView* UAV, uint32 SizeX, uint32 SizeY, uint32 SizeZ, const typename TClearReplacementTypeSelector<ValueType>::Type(&ClearValues)[NumChannels])
+{
+	ClearUAVShader_T<ResourceType, ValueType, NumChannels, bBarriers>(RHICmdList, UAV, FUintVector::ZeroValue, FUintVector(SizeX, SizeY, SizeZ), ClearValues);
 }
 
 // Helper version of ClearUAVShader_T for determining float vs uint32 at runtime. Uses the above default implementation.

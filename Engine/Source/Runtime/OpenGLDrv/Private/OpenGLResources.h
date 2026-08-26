@@ -1284,11 +1284,6 @@ public:
 	uint8  UnrealFormat = 0;
 	uint8  Level = 0;
 
-	uint32 GetBufferSize() const
-	{
-		return IsBuffer() ? GetBuffer()->GetSize() : 0;
-	}
-
 	bool IsLayered() const
 	{
 		return IsTexture() && (GetTexture()->GetDesc().Dimension == ETextureDimension::Texture3D || GetTexture()->GetDesc().Dimension == ETextureDimension::Texture2DArray);

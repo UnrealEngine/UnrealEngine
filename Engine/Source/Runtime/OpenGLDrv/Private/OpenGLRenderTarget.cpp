@@ -878,7 +878,7 @@ void FOpenGLDynamicRHI::RHIMapStagingSurface_RenderThread(class FRHICommandListI
 	{
 		VERIFY_GL_SCOPE();
 
-		FOpenGLTexture* Texture = ResourceCast(TextureRHI->GetTexture2D());
+		FOpenGLTexture* Texture = ResourceCast(TextureRHI);
 		check(Texture);
 		check(EnumHasAnyFlags(Texture->GetDesc().Flags, TexCreate_CPUReadback));
 
@@ -897,7 +897,7 @@ void FOpenGLDynamicRHI::RHIUnmapStagingSurface_RenderThread(class FRHICommandLis
 	RHICmdList.EnqueueLambda([TextureRHI = TextureRHI](FRHICommandListImmediate&)
 	{
 		VERIFY_GL_SCOPE();
-		FOpenGLTexture* Texture = ResourceCast(TextureRHI->GetTexture2D());
+		FOpenGLTexture* Texture = ResourceCast(TextureRHI);
 		check(Texture);
 		Texture->Unlock( 0, 0 );
 	});

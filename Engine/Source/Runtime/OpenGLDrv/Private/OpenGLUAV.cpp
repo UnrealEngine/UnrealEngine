@@ -198,7 +198,6 @@ void FOpenGLUnorderedAccessView::UpdateView()
 			this->UnrealFormat = Info.Format;
 			this->Format = GLFormat.InternalFormat[0];
 
-			ensureMsgf(Info.SizeInBytes == Buffer->GetDesc().Size && Info.OffsetInBytes == 0, TEXT("Only whole-resource UAVs are currently implemented in OpenGL RHI"));
 			checkf(!Info.bAppendBuffer && !Info.bAtomicCounter, TEXT("Atomic counter / append buffer not implemented in OpenGL RHI."));
 			
 			switch (Info.BufferType)
@@ -209,8 +208,22 @@ void FOpenGLUnorderedAccessView::UpdateView()
 					FOpenGL::GenTextures(1, &TextureID);
 
 					// Use a texture stage that's not likely to be used for draws, to avoid waiting
-					FOpenGLDynamicRHI::Get().CachedSetupTextureStage(FOpenGL::GetMaxCombinedTextureImageUnits() - 1, GL_TEXTURE_BUFFER, TextureID, -1, 1);
-					FOpenGL::TexBuffer(GL_TEXTURE_BUFFER, GLFormat.InternalFormat[0], Buffer->Resource);
+					FOpenGLDynamicRHI::Get().CachedSetupTextureStage(
+						FOpenGL::GetMaxCombinedTextureImageUnits() - 1,
+						GL_TEXTURE_BUFFER,
+						TextureID,
+						-1,
+						1
+					);
+
+					BindGLTexBufferRange(
+						GL_TEXTURE_BUFFER,
+						GLFormat.InternalFormat[0],
+						Buffer->Resource,
+						Info.OffsetInBytes,
+						Info.NumElements,
+						Info.StrideInBytes
+					);
 
 					// No need to restore texture stage; leave it like this,
 					// and the next draw will take care of cleaning it up; or
@@ -253,6 +266,7 @@ void FOpenGLUnorderedAccessView::Invalidate()
 	if (Resource && OwnsResource)
 	{
 		FOpenGLDynamicRHI::Get().InvalidateTextureResourceInCache(Resource);
+		FOpenGLDynamicRHI::Get().InvalidateUAVResourceInCache(Resource);
 		FOpenGL::DeleteTextures(1, &Resource);
 	}
 
@@ -270,6 +284,20 @@ FOpenGLUnorderedAccessView::~FOpenGLUnorderedAccessView()
 	Invalidate();
 }
 
+// The element range a storage buffer view exposes, applied by the clear shader because the whole buffer is bound.
+static void GetStorageBufferClearBounds(const FRHIViewDesc::FBufferUAV::FViewInfo& Info, FUintVector& OutMin, FUintVector& OutMax)
+{
+	// The clear shader addresses the buffer as uint32s, so both ends have to land on that boundary.
+	check(IsAligned(Info.OffsetInBytes, sizeof(uint32)));
+	check(IsAligned(Info.SizeInBytes, sizeof(uint32)));
+
+	const uint32 FirstElement = Info.OffsetInBytes / sizeof(uint32);
+	const uint32 NumElements = Info.SizeInBytes / sizeof(uint32);
+
+	OutMin = FUintVector(FirstElement, 0, 0);
+	OutMax = FUintVector(FirstElement + NumElements, 1, 1);
+}
+
 void FOpenGLDynamicRHI::RHIClearUAVFloat(FRHIUnorderedAccessView* UnorderedAccessViewRHI, const FVector4f& Values)
 {
 	FOpenGLUnorderedAccessView* UAV = ResourceCast(UnorderedAccessViewRHI);
@@ -279,26 +307,62 @@ void FOpenGLDynamicRHI::RHIClearUAVFloat(FRHIUnorderedAccessView* UnorderedAcces
 
 	if (UAV->IsTexture())
 	{
-		FIntVector Size = UAV->GetTexture()->GetSizeXYZ();
+		FRHITexture* Texture = UAV->GetTexture();
+		auto const Info = UAV->GetDesc().Texture.UAV.GetViewInfo(Texture);
 
-		if (UAV->IsLayered())
+		const FIntVector SizeXYZ = Texture->GetMipDimensions(Info.MipLevel);
+
+		switch (Texture->GetDesc().Dimension)
 		{
-			ClearUAVShader_T<EClearReplacementResourceType::Texture3D, EClearReplacementValueType::Float, 4, false>(RHICmdList, UnorderedAccessViewRHI, Size.X, Size.Y, Size.Z, *reinterpret_cast<const float(*)[4]>(&Values));
-		}
-		else
-		{
-			ClearUAVShader_T<EClearReplacementResourceType::Texture2D, EClearReplacementValueType::Float, 4, false>(RHICmdList, UnorderedAccessViewRHI, Size.X, Size.Y, Size.Z, *reinterpret_cast<const float(*)[4]>(&Values));
+		case ETextureDimension::Texture2D:
+			ClearUAVShader_T<EClearReplacementResourceType::Texture2D, EClearReplacementValueType::Float, 4, false>(
+				RHICmdList,
+				UnorderedAccessViewRHI,
+				SizeXYZ.X,
+				SizeXYZ.Y,
+				SizeXYZ.Z,
+				*reinterpret_cast<const float(*)[4]>(&Values)
+			);
+			break;
+
+		case ETextureDimension::Texture2DArray:
+			ClearUAVShader_T<EClearReplacementResourceType::Texture2DArray, EClearReplacementValueType::Float, 4, false>(
+				RHICmdList,
+				UnorderedAccessViewRHI,
+				SizeXYZ.X,
+				SizeXYZ.Y,
+				Info.ArrayRange.Num,
+				*reinterpret_cast<const float(*)[4]>(&Values)
+			);
+			break;
+
+		case ETextureDimension::Texture3D:
+			ClearUAVShader_T<EClearReplacementResourceType::Texture3D, EClearReplacementValueType::Float, 4, false>(
+				RHICmdList,
+				UnorderedAccessViewRHI,
+				SizeXYZ.X,
+				SizeXYZ.Y,
+				SizeXYZ.Z,
+				*reinterpret_cast<const float(*)[4]>(&Values)
+			);
+			break;
+
+		default:
+			checkNoEntry();
+			break;
 		}
 	}
 	else
 	{
+		auto const Info = UAV->GetDesc().Buffer.UAV.GetViewInfo(UAV->GetBuffer());
+
 		if (UAV->UnrealFormat != 0)
 		{
 			// Typed buffer
 			ClearUAVShader_T<EClearReplacementResourceType::Buffer, EClearReplacementValueType::Float, 4, false>(
 				RHICmdList
 				, UnorderedAccessViewRHI
-				, UAV->GetBufferSize() / GPixelFormats[UAV->UnrealFormat].BlockBytes
+				, Info.NumElements
 				, 1
 				, 1
 				, *reinterpret_cast<const float(*)[4]>(&Values)
@@ -307,12 +371,14 @@ void FOpenGLDynamicRHI::RHIClearUAVFloat(FRHIUnorderedAccessView* UnorderedAcces
 		else
 		{
 			// Storage buffer
+			FUintVector MinBounds, MaxBounds;
+			GetStorageBufferClearBounds(Info, MinBounds, MaxBounds);
+
 			ClearUAVShader_T<EClearReplacementResourceType::StructuredBuffer, EClearReplacementValueType::Float, 1, false>(
 				RHICmdList
 				, UnorderedAccessViewRHI
-				, UAV->GetBufferSize() / sizeof(float)
-				, 1
-				, 1
+				, MinBounds
+				, MaxBounds
 				, *reinterpret_cast<const float(*)[1]>(&Values)
 			);
 		}
@@ -327,26 +393,62 @@ void FOpenGLDynamicRHI::RHIClearUAVUint(FRHIUnorderedAccessView* UnorderedAccess
 
 	if (UAV->IsTexture())
 	{
-		FIntVector Size = UAV->GetTexture()->GetSizeXYZ();
-		
-		if (UAV->IsLayered())
+		FRHITexture* Texture = UAV->GetTexture();
+		auto const Info = UAV->GetDesc().Texture.UAV.GetViewInfo(Texture);
+
+		const FIntVector SizeXYZ = Texture->GetMipDimensions(Info.MipLevel);
+
+		switch (Texture->GetDesc().Dimension)
 		{
-			ClearUAVShader_T<EClearReplacementResourceType::Texture3D, EClearReplacementValueType::Uint32, 4, false>(RHICmdList, UnorderedAccessViewRHI, Size.X, Size.Y, Size.Z, *reinterpret_cast<const uint32(*)[4]>(&Values));
-		}
-		else
-		{
-			ClearUAVShader_T<EClearReplacementResourceType::Texture2D, EClearReplacementValueType::Uint32, 4, false>(RHICmdList, UnorderedAccessViewRHI, Size.X, Size.Y, Size.Z, *reinterpret_cast<const uint32(*)[4]>(&Values));
+		case ETextureDimension::Texture2D:
+			ClearUAVShader_T<EClearReplacementResourceType::Texture2D, EClearReplacementValueType::Uint32, 4, false>(
+				RHICmdList,
+				UnorderedAccessViewRHI,
+				SizeXYZ.X,
+				SizeXYZ.Y,
+				SizeXYZ.Z,
+				*reinterpret_cast<const uint32(*)[4]>(&Values)
+			);
+			break;
+
+		case ETextureDimension::Texture2DArray:
+			ClearUAVShader_T<EClearReplacementResourceType::Texture2DArray, EClearReplacementValueType::Uint32, 4, false>(
+				RHICmdList,
+				UnorderedAccessViewRHI,
+				SizeXYZ.X,
+				SizeXYZ.Y,
+				Info.ArrayRange.Num,
+				*reinterpret_cast<const uint32(*)[4]>(&Values)
+			);
+			break;
+
+		case ETextureDimension::Texture3D:
+			ClearUAVShader_T<EClearReplacementResourceType::Texture3D, EClearReplacementValueType::Uint32, 4, false>(
+				RHICmdList,
+				UnorderedAccessViewRHI,
+				SizeXYZ.X,
+				SizeXYZ.Y,
+				SizeXYZ.Z,
+				*reinterpret_cast<const uint32(*)[4]>(&Values)
+			);
+			break;
+
+		default:
+			checkNoEntry();
+			break;
 		}
 	}
 	else
 	{
+		auto const Info = UAV->GetDesc().Buffer.UAV.GetViewInfo(UAV->GetBuffer());
+
 		if (UAV->UnrealFormat != 0)
 		{
 			// Typed buffer
 			ClearUAVShader_T<EClearReplacementResourceType::Buffer, EClearReplacementValueType::Uint32, 4, false>(
 				RHICmdList
 				, UnorderedAccessViewRHI
-				, UAV->GetBufferSize() / GPixelFormats[UAV->UnrealFormat].BlockBytes
+				, Info.NumElements
 				, 1
 				, 1
 				, *reinterpret_cast<const uint32(*)[4]>(&Values)
@@ -355,12 +457,14 @@ void FOpenGLDynamicRHI::RHIClearUAVUint(FRHIUnorderedAccessView* UnorderedAccess
 		else
 		{
 			// Storage buffer
+			FUintVector MinBounds, MaxBounds;
+			GetStorageBufferClearBounds(Info, MinBounds, MaxBounds);
+
 			ClearUAVShader_T<EClearReplacementResourceType::StructuredBuffer, EClearReplacementValueType::Uint32, 1, false>(
 				RHICmdList
 				, UnorderedAccessViewRHI
-				, UAV->GetBufferSize() / sizeof(uint32)
-				, 1
-				, 1
+				, MinBounds
+				, MaxBounds
 				, *reinterpret_cast<const uint32(*)[1]>(&Values)
 			);
 		}

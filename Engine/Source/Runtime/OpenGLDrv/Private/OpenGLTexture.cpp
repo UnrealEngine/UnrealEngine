@@ -482,6 +482,7 @@ void FOpenGLTexture::DeleteGLResource()
 		case GL_TEXTURE_CUBE_MAP_ARRAY:
 		case GL_TEXTURE_EXTERNAL_OES:
 			FOpenGLDynamicRHI::Get().InvalidateTextureResourceInCache(Resource);
+			FOpenGLDynamicRHI::Get().InvalidateUAVResourceInCache(Resource);
 			if (!bAlias)
 			{
 				FOpenGL::DeleteTextures(1, &Resource);
@@ -836,7 +837,9 @@ void FOpenGLDynamicRHI::ResolveTexture(FOpenGLTexture* Texture, uint32 MipIndex,
 	const uint32 MipSizeY = FMath::Max(Texture->GetSizeY() >> MipIndex, BlockSizeY);
 	uint32 NumBlocksX = (MipSizeX + BlockSizeX - 1) / BlockSizeX;
 	uint32 NumBlocksY = (MipSizeY + BlockSizeY - 1) / BlockSizeY;
-	const uint32 MipBytes = NumBlocksX * NumBlocksY * BlockBytes;
+	const uint32 SliceBytes = NumBlocksX * NumBlocksY * BlockBytes;
+
+	const uint32 MipBytes = static_cast<uint32>(UE::RHITextureUtils::CalculateTextureMipSize(Texture->GetDesc(), MipIndex));
 	
 	const int32 BufferIndex = MipIndex * (Texture->bCubemap ? 6 : 1) * Texture->GetEffectiveSizeZ() + ArrayIndex;
 	
@@ -867,9 +870,34 @@ void FOpenGLDynamicRHI::ResolveTexture(FOpenGLTexture* Texture, uint32 MipIndex,
 	{
 		if (Texture->GetDesc().IsTextureArray() || Texture->GetDesc().IsTexture3D())
 		{
-			// apparently it's not possible to retrieve compressed image from GL_TEXTURE_2D_ARRAY in OpenGL for compressed images
-			// and for uncompressed ones it's not possible to specify the image index
-			check(0);
+			// glGetTexImage cannot select a single layer, but attaching one layer at a time to a read framebuffer
+			// can - the same approach RHIReadSurfaceFloatData and RHIRead3DSurfaceFloatData already use. A volume
+			// texture keeps every Z slice in one PBO, so it reads them all; an array has a PBO per slice, so its
+			// mip extent is 1 deep and only the requested layer is read.
+			checkf(!GLFormat.bCompressed, TEXT("Compressed array / volume texture readback is not implemented in OpenGL RHI."));
+
+			const FUintVector3 MipExtents = UE::RHITextureUtils::CalculateMipExtents(Texture->GetDesc(), MipIndex);
+			const uint32 FirstLayer = Texture->GetDesc().IsTexture3D() ? 0 : ArrayIndex;
+
+			// A temporary FBO avoids adding a permutation per layer to the framebuffer cache.
+			GLuint SourceFramebuffer = 0;
+			glGenFramebuffers(1, &SourceFramebuffer);
+			glBindFramebuffer(UGL_READ_FRAMEBUFFER, SourceFramebuffer);
+
+			glPixelStorei(GL_PACK_ALIGNMENT, 1);
+
+			for (uint32 SliceIndex = 0; SliceIndex < MipExtents.Z; ++SliceIndex)
+			{
+				FOpenGL::FramebufferTextureLayer(UGL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, Texture->GetResource(), MipIndex, FirstLayer + SliceIndex);
+				FOpenGL::ReadBuffer(GL_COLOR_ATTACHMENT0);
+
+				glReadPixels(0, 0, MipSizeX, MipSizeY, GLFormat.Format, GLFormat.Type, reinterpret_cast<void*>(static_cast<UPTRINT>(SliceBytes * SliceIndex)));
+			}
+
+			glPixelStorei(GL_PACK_ALIGNMENT, 4);
+
+			glDeleteFramebuffers(1, &SourceFramebuffer);
+			ContextState.Framebuffer = (GLuint)-1;
 		}
 		else
 		{
@@ -1563,28 +1591,36 @@ void FOpenGLDynamicRHI::RHIUpdateTexture2D(FRHICommandListBase& RHICmdList, FRHI
 
 		const FPixelFormatInfo& FormatInfo = GPixelFormats[PixelFormat];
 		const FOpenGLTextureFormat& GLFormat = GOpenGLTextureFormats[PixelFormat];
+		const bool bSRGB = EnumHasAnyFlags(Texture->GetFlags(), TexCreate_SRGB);
 
 		// Use a texture stage that's not likely to be used for draws, to avoid waiting
 		CachedSetupTextureStage(FOpenGL::GetMaxCombinedTextureImageUnits() - 1, Texture->Target, Texture->GetResource(), 0, Texture->GetNumMips());
 		CachedBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
 
-		glPixelStorei(GL_UNPACK_ROW_LENGTH, UpdatePitch / FormatInfo.BlockBytes);
 		glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 
 		if (GLFormat.bCompressed)
 		{
+			// A non-zero GL_UNPACK_ROW_LENGTH makes a compressed upload illegal rather than restriding it, so the
+			// source cannot be wider than the region and imageSize below assumes that.
+			checkf(UpdatePitch == FMath::DivideAndRoundUp<uint32>(UpdateRegion.Width, FormatInfo.BlockSizeX) * FormatInfo.BlockBytes,
+				TEXT("Compressed texture updates require a source tightly packed to the update region. Pitch %u, expected %u for a %u wide region."),
+				UpdatePitch, FMath::DivideAndRoundUp<uint32>(UpdateRegion.Width, FormatInfo.BlockSizeX) * FormatInfo.BlockBytes, UpdateRegion.Width);
+
 			glCompressedTexSubImage2D(
 				Texture->Target,
 				MipIndex,
 				UpdateRegion.DestX, UpdateRegion.DestY,
 				UpdateRegion.Width, UpdateRegion.Height,
-				GLFormat.Format,
+				GLFormat.InternalFormat[bSRGB],
 				UpdatePitch * FMath::DivideAndRoundUp<uint32>(UpdateRegion.Height, FormatInfo.BlockSizeY),
 				UpdateMemory);
 			GL_CHECK();
 		}
 		else
 		{
+			glPixelStorei(GL_UNPACK_ROW_LENGTH, UpdatePitch / FormatInfo.BlockBytes);
+
 			glTexSubImage2D(
 				Texture->Target,
 				MipIndex,
@@ -1594,10 +1630,11 @@ void FOpenGLDynamicRHI::RHIUpdateTexture2D(FRHICommandListBase& RHICmdList, FRHI
 				GLFormat.Type,
 				UpdateMemory);
 			GL_CHECK();
+
+			glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
 		}
 
 		glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-		glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
 
 		// No need to restore texture stage; leave it like this,
 		// and the next draw will take care of cleaning it up; or
@@ -1649,6 +1686,12 @@ void FOpenGLDynamicRHI::RHIUpdateTexture3D(FRHICommandListBase& RHICmdList, FRHI
 
 		if (GLFormat.bCompressed)
 		{
+			// Compressed uploads take their extent from imageSize and ignore the unpack state, so no source stride is expressible.
+			checkf(SourceRowPitch == FMath::DivideAndRoundUp<uint32>(UpdateRegion.Width, FormatInfo.BlockSizeX) * FormatInfo.BlockBytes
+				&& SourceDepthPitch == SourceRowPitch * FMath::DivideAndRoundUp<uint32>(UpdateRegion.Height, FormatInfo.BlockSizeY),
+				TEXT("Compressed volume texture updates require a source tightly packed to the update region. Row pitch %u, depth pitch %u for a %ux%u region."),
+				SourceRowPitch, SourceDepthPitch, UpdateRegion.Width, UpdateRegion.Height);
+
 			FOpenGL::CompressedTexSubImage3D(
 				Texture->Target,
 				MipIndex,
@@ -1660,8 +1703,10 @@ void FOpenGLDynamicRHI::RHIUpdateTexture3D(FRHICommandListBase& RHICmdList, FRHI
 		}
 		else
 		{
-			glPixelStorei(GL_UNPACK_ROW_LENGTH, UpdateRegion.Width / FormatInfo.BlockSizeX);
-			glPixelStorei(GL_UNPACK_IMAGE_HEIGHT, UpdateRegion.Height / FormatInfo.BlockSizeY);
+			// These describe the SOURCE layout, so they come from the caller's pitches rather than the destination region.
+			// RHIBeginUpdateTexture3D sizes its buffer to the region, which makes the two coincide and hides the difference.
+			glPixelStorei(GL_UNPACK_ROW_LENGTH, SourceRowPitch / FormatInfo.BlockBytes);
+			glPixelStorei(GL_UNPACK_IMAGE_HEIGHT, (SourceDepthPitch / SourceRowPitch) * FormatInfo.BlockSizeY);
 
 			FOpenGL::TexSubImage3D(Texture->Target, MipIndex, UpdateRegion.DestX, UpdateRegion.DestY, UpdateRegion.DestZ, UpdateRegion.Width, UpdateRegion.Height, UpdateRegion.Depth, GLFormat.Format, GLFormat.Type, SourceData);
 		}
@@ -1810,8 +1855,9 @@ void FOpenGLDynamicRHI::RHICopyTexture(FRHITexture* SourceTextureRHI, FRHITextur
 		Height = FMath::Max(1, SrcTexSize.Y >> CopyInfo.SourceMipIndex);
 		switch (SourceTexture->Target)
 		{
+		// A zero size means the whole 2D extent, not every face or slice - NumSlices carries those, so the
+		// layered targets are left to SetOffsets below.
 		case GL_TEXTURE_3D:			Depth = FMath::Max(1, SrcTexSize.Z >> CopyInfo.SourceMipIndex); break;
-		case GL_TEXTURE_CUBE_MAP:	Depth = 6; break;
 		default:					Depth = 1; break;
 		}
 		ensure(CopyInfo.SourcePosition == FIntVector::ZeroValue);
@@ -1823,7 +1869,6 @@ void FOpenGLDynamicRHI::RHICopyTexture(FRHITexture* SourceTextureRHI, FRHITextur
 		switch (SourceTexture->Target)
 		{
 			case GL_TEXTURE_3D:			Depth = CopyInfo.Size.Z; break;
-			case GL_TEXTURE_CUBE_MAP:	Depth = CopyInfo.NumSlices; break;
 			default:					Depth = 1; break;
 		}
 	}
@@ -1841,13 +1886,14 @@ void FOpenGLDynamicRHI::RHICopyTexture(FRHITexture* SourceTextureRHI, FRHITextur
 			switch (Target)
 			{
 			case GL_TEXTURE_3D:
-			case GL_TEXTURE_CUBE_MAP:
-				// For cube maps, the Z offsets select the starting faces.
+				// For volume textures, the Z offsets select the starting depth slice.
 				OutOffsets.Z = Position.Z >> MipIndex;
 				break;
+			case GL_TEXTURE_CUBE_MAP:
+			case GL_TEXTURE_CUBE_MAP_ARRAY:
 			case GL_TEXTURE_1D_ARRAY:
 			case GL_TEXTURE_2D_ARRAY:
-				// For texture arrays, the Z offsets and depth actually refer to the range of slices to copy.
+				// Faces and slices come from SliceIndex rather than Position, unlike the depth slices of a volume texture.
 				OutOffsets.Z = SliceIndex;
 				Depth = CopyInfo.NumSlices;
 				break;
