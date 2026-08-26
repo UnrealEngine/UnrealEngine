@@ -13,6 +13,8 @@
 #include "HAL/IConsoleManager.h"
 #include "Mass/EntityManager.h"
 #include "Mass/EntityView.h"
+#include "Mass/Executor.h"
+#include "Mass/ProcessingContext.h"
 #include "Mass/TestableEnsures.h"
 #include "MassCommonFragments.h"
 #include "MassEngineTypes.h"
@@ -20,6 +22,7 @@
 #include "MassEntitySubsystem.h"
 #include "Mass/EntityView.h"
 #include "MassSignalSubsystem.h"
+#include "Materials/Material.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "MeshEntityComponent.h"
 #include "Misc/ScopeExit.h"
@@ -44,6 +47,8 @@
 // LateComponentAddBuildsEntity covers the reentrance gating: a contribution made while adding components to an in-scene entity must still build the Mass entity.
 // The BatchCreation scenarios cover the grouped builds collected by FScopedEntityCreationBatch, with RollbackRestoresPerEntityBuilds covering the SceneGraph.Mass.BatchEntityCreation rollback.
 // The CustomPrimitiveData scenarios cover the bridge from the mesh_component store to FMassCustomPrimitiveDataFragment on a live entity, and the ISM opt-out a non-empty store drives.
+// The ISMBatching scenarios cover the material usage-flag opt-out the auto-ISM batching processor applies, its rollback CVar,
+// and the re-key of a batched instance when a visual property change swaps the shared fragments its group was keyed on.
 namespace SceneGraphMassTests
 {
 
@@ -2126,6 +2131,207 @@ bool FSceneGraphMassCustomPrimitiveDataKillSwitchTest::RunTest(const FString& Pa
 	UTEST_TRUE(TEXT("The mesh child's Mass entity is built"), View.IsValid());
 	UTEST_NULL(TEXT("The kill switch suppresses the fragment delivery"), View.GetFragmentDataPtr<FMassCustomPrimitiveDataFragment>());
 	UTEST_TRUE(TEXT("The kill switch keeps the mesh in ISM batching"), View.HasTag<FMassRenderISMCandidateTag>());
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// The auto-ISM batching processor sends meshes whose materials lack the InstancedStaticMeshes usage flag back to
+// the per-mesh path: through an instanced proxy such materials draw the default material in game sessions.
+//-----------------------------------------------------------------------------
+
+/** Transient material with the ISM usage flag set or cleared, wrapped for a mesh_component slot write; the material stays reachable as the wrapper's outer. */
+static verse::material* CreateWrappedSlotMaterial(const bool bUsableWithInstancedStaticMeshes)
+{
+	UMaterial* Material = NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient);
+	Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, bUsableWithInstancedStaticMeshes);
+
+	verse::material* Wrapper = NewObject<verse::material>(Material, NAME_None, RF_Transient);
+	Wrapper->SetAssetPath(Material->GetPathName());
+	return Wrapper;
+}
+
+/**
+ * Instantiates and initializes one of the Mass render-state processors by class path, so the tests can drive it
+ * deterministically through UE::Mass::Executor instead of depending on world phase ticking.
+ * Resolved by path because the processor classes are not API-exported outside MassEngine.
+ */
+static UMassProcessor* CreateRenderStateProcessor(FAutomationTestBase& Test, FSceneGraphMassTestFixture& Fixture, const TCHAR* ClassPath)
+{
+	UClass* ProcessorClass = FindObject<UClass>(nullptr, ClassPath);
+	if (!ProcessorClass)
+	{
+		Test.AddError(FString::Printf(TEXT("Processor class %s was not found"), ClassPath));
+		return nullptr;
+	}
+	UMassProcessor* Processor = NewObject<UMassProcessor>(GetTransientPackage(), ProcessorClass, NAME_None, RF_Transient);
+	Processor->CallInitialize(Fixture.WorldWrapper.GetTestWorld(), Fixture.EntityManager->AsShared());
+	return Processor;
+}
+
+/** Runs one processor over the fixture's entity manager and flushes its deferred commands. */
+static void RunRenderStateProcessor(FSceneGraphMassTestFixture& Fixture, TNotNull<UMassProcessor*> Processor)
+{
+	UE::Mass::FProcessingContext ProcessingContext(*Fixture.EntityManager, /*InDeltaSeconds*/0.f, /*bInFlushCommandBuffer*/true);
+	UMassProcessor* Processors[] = {Processor};
+	UE::Mass::Executor::RunProcessorsView(Processors, ProcessingContext);
+}
+
+static const TCHAR* BatchingProcessorClassPath = TEXT("/Script/MassEngine.MassInstantiateStaticMeshAndCreateISMRenderStateProcessor");
+static const TCHAR* PerMeshSetupProcessorClassPath = TEXT("/Script/MassEngine.MassStaticMeshSetupRenderStateProcessor");
+static const TCHAR* DirtyInstanceProcessorClassPath = TEXT("/Script/MassEngine.MassDirtyRenderISMInstanceProcessor");
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassISMMaterialUsageOptOutTest, TEST_NAME_ROOT ".ISMBatching.MaterialWithoutUsageFlagOptsOut", WorldTestFlags)
+bool FSceneGraphMassISMMaterialUsageOptOutTest::RunTest(const FString& Parameters)
+{
+	// The exercised opt-out branch warns once per material, and the transient material is fresh every run.
+	AddExpectedMessagePlain(TEXT("is missing the InstancedStaticMeshes usage flag"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	const FScopedBoolCVar EnableMassRendering{UE::SceneGraphConfig::MassRenderingEnabledCVarName, true};
+	const FScopedBoolCVar EnableAutoISM{UE::SceneGraphConfig::MassAutoISMRenderingEnabledCVarName, true};
+	// Pin the requirement the scenario depends on: an ambient rollback value would invert every expectation below.
+	const FScopedBoolCVar EnableUsageFlagRequirement{TEXT("mass.rendering.ISMRequireMaterialUsageFlags"), true};
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	verse::entity* UnflaggedChild = nullptr;
+	verse::mesh_component* UnflaggedMesh = Fixture.CreateDetachedMeshChild(*this, UnflaggedChild);
+	verse::entity* FlaggedChild = nullptr;
+	verse::mesh_component* FlaggedMesh = Fixture.CreateDetachedMeshChild(*this, FlaggedChild);
+	if (!UnflaggedMesh || !FlaggedMesh)
+	{
+		return false;
+	}
+
+	UTEST_TRUE(TEXT("Adding both mesh children outside Mass processing succeeds"), Fixture.RootEntity->AddEntitiesNative({ UnflaggedChild, FlaggedChild }));
+
+	// Written after the scene add: the override fragment swaps on the live entity before the batching
+	// processor first runs, which the test drives explicitly below.
+	UnflaggedMesh->SetMaterial(CreateWrappedSlotMaterial(false), 0);
+	FlaggedMesh->SetMaterial(CreateWrappedSlotMaterial(true), 0);
+
+	UTEST_TRUE(TEXT("The unflagged mesh enters the scene as an ISM candidate"), UE::SceneGraphAPI::Mass::GetEntityView(UnflaggedChild).HasTag<FMassRenderISMCandidateTag>());
+	UTEST_TRUE(TEXT("The flagged mesh enters the scene as an ISM candidate"), UE::SceneGraphAPI::Mass::GetEntityView(FlaggedChild).HasTag<FMassRenderISMCandidateTag>());
+
+	UMassProcessor* BatchingProcessor = CreateRenderStateProcessor(*this, Fixture, BatchingProcessorClassPath);
+	UMassProcessor* PerMeshSetupProcessor = CreateRenderStateProcessor(*this, Fixture, PerMeshSetupProcessorClassPath);
+	if (!BatchingProcessor || !PerMeshSetupProcessor)
+	{
+		return false;
+	}
+
+	// One batching pass decides both fates; the per-mesh setup pass then picks up whatever lost its candidacy,
+	// mirroring the SetupRenderState group order in the world pipeline.
+	RunRenderStateProcessor(Fixture, BatchingProcessor);
+	RunRenderStateProcessor(Fixture, PerMeshSetupProcessor);
+
+	const FMassEntityView UnflaggedView = UE::SceneGraphAPI::Mass::GetEntityView(UnflaggedChild);
+	UTEST_TRUE(TEXT("The unflagged mesh child's Mass entity is still valid"), UnflaggedView.IsValid());
+	UTEST_FALSE(TEXT("A mesh whose material lacks the usage flag loses its ISM candidacy"), UnflaggedView.HasTag<FMassRenderISMCandidateTag>());
+	UTEST_NOT_NULL(TEXT("The opted-out mesh lands on the per-mesh render path"), UnflaggedView.GetFragmentDataPtr<FMassRenderStaticMeshFragment>());
+	UTEST_NULL(TEXT("The opted-out mesh is not linked into an ISM group"), UnflaggedView.GetFragmentDataPtr<FMassRenderISMInstanceFragment>());
+
+	const FMassEntityView FlaggedView = UE::SceneGraphAPI::Mass::GetEntityView(FlaggedChild);
+	UTEST_TRUE(TEXT("The flagged mesh child's Mass entity is still valid"), FlaggedView.IsValid());
+	UTEST_NOT_NULL(TEXT("The flagged mesh links into an ISM group"), FlaggedView.GetFragmentDataPtr<FMassRenderISMInstanceFragment>());
+	UTEST_NULL(TEXT("The batched mesh does not take the per-mesh path"), FlaggedView.GetFragmentDataPtr<FMassRenderStaticMeshFragment>());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassISMMaterialUsageKillSwitchTest, TEST_NAME_ROOT ".ISMBatching.UsageFlagKillSwitchKeepsBatching", WorldTestFlags)
+bool FSceneGraphMassISMMaterialUsageKillSwitchTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	const FScopedBoolCVar EnableMassRendering{UE::SceneGraphConfig::MassRenderingEnabledCVarName, true};
+	const FScopedBoolCVar EnableAutoISM{UE::SceneGraphConfig::MassAutoISMRenderingEnabledCVarName, true};
+	const FScopedBoolCVar DisableUsageFlagRequirement{TEXT("mass.rendering.ISMRequireMaterialUsageFlags"), false};
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	verse::entity* Child = nullptr;
+	verse::mesh_component* MeshComponent = Fixture.CreateDetachedMeshChild(*this, Child);
+	if (!MeshComponent)
+	{
+		return false;
+	}
+
+	UTEST_TRUE(TEXT("Adding the mesh child outside Mass processing succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+	MeshComponent->SetMaterial(CreateWrappedSlotMaterial(false), 0);
+
+	UMassProcessor* BatchingProcessor = CreateRenderStateProcessor(*this, Fixture, BatchingProcessorClassPath);
+	if (!BatchingProcessor)
+	{
+		return false;
+	}
+	RunRenderStateProcessor(Fixture, BatchingProcessor);
+
+	const FMassEntityView View = UE::SceneGraphAPI::Mass::GetEntityView(Child);
+	UTEST_TRUE(TEXT("The mesh child's Mass entity is still valid"), View.IsValid());
+	UTEST_TRUE(TEXT("With the requirement disabled the unflagged mesh keeps its candidacy"), View.HasTag<FMassRenderISMCandidateTag>());
+	UTEST_NOT_NULL(TEXT("With the requirement disabled the unflagged mesh still batches"), View.GetFragmentDataPtr<FMassRenderISMInstanceFragment>());
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// A visual property change on a batched instance swaps the shared fragments its ISM group was keyed on;
+// the dirty-instance processor must re-key the instance into a group matching the new values.
+//-----------------------------------------------------------------------------
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSceneGraphMassISMVisualChangeRekeyTest, TEST_NAME_ROOT ".ISMBatching.VisualChangeRekeysBatchedInstance", WorldTestFlags)
+bool FSceneGraphMassISMVisualChangeRekeyTest::RunTest(const FString& Parameters)
+{
+	const UE::Mass::Test::FInProgressTestScope TestScope;
+	const FScopedBoolCVar EnableMassRendering{UE::SceneGraphConfig::MassRenderingEnabledCVarName, true};
+	const FScopedBoolCVar EnableAutoISM{UE::SceneGraphConfig::MassAutoISMRenderingEnabledCVarName, true};
+	const FScopedBoolCVar EnableUsageFlagRequirement{TEXT("mass.rendering.ISMRequireMaterialUsageFlags"), true};
+	FSceneGraphMassTestFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+
+	verse::entity* Child = nullptr;
+	verse::mesh_component* MeshComponent = Fixture.CreateDetachedMeshChild(*this, Child);
+	if (!MeshComponent)
+	{
+		return false;
+	}
+
+	UTEST_TRUE(TEXT("Adding the mesh child outside Mass processing succeeds"), Fixture.RootEntity->AddEntitiesNative({ Child }));
+	MeshComponent->SetMaterial(CreateWrappedSlotMaterial(true), 0);
+
+	// The dirty processor subscribes to its signals during initialization, so it must exist before the visual
+	// change below raises them; outered to the test world so its initialization can reach the signal subsystem.
+	UClass* DirtyProcessorClass = FindObject<UClass>(nullptr, DirtyInstanceProcessorClassPath);
+	UTEST_NOT_NULL(TEXT("The dirty-instance processor class is found"), DirtyProcessorClass);
+	UMassProcessor* DirtyProcessor = NewObject<UMassProcessor>(Fixture.WorldWrapper.GetTestWorld(), DirtyProcessorClass, NAME_None, RF_Transient);
+	DirtyProcessor->CallInitialize(Fixture.WorldWrapper.GetTestWorld(), Fixture.EntityManager->AsShared());
+
+	UMassProcessor* BatchingProcessor = CreateRenderStateProcessor(*this, Fixture, BatchingProcessorClassPath);
+	if (!BatchingProcessor)
+	{
+		return false;
+	}
+	RunRenderStateProcessor(Fixture, BatchingProcessor);
+	UTEST_NOT_NULL(TEXT("The mesh batches into an ISM group"), UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassRenderISMInstanceFragment>());
+
+	// Swaps the visualization shared fragment and raises MeshVisualPropertyChanged on the entity.
+	MeshComponent->SetCastShadow(!MeshComponent->GetCastShadow());
+
+	RunRenderStateProcessor(Fixture, DirtyProcessor);
+	const FMassEntityView RekeyedView = UE::SceneGraphAPI::Mass::GetEntityView(Child);
+	UTEST_TRUE(TEXT("The mesh child's Mass entity is still valid"), RekeyedView.IsValid());
+	UTEST_NULL(TEXT("The visual change unlinks the instance from its stale group"), RekeyedView.GetFragmentDataPtr<FMassRenderISMInstanceFragment>());
+	UTEST_TRUE(TEXT("The unlinked mesh keeps its ISM candidacy"), RekeyedView.HasTag<FMassRenderISMCandidateTag>());
+
+	RunRenderStateProcessor(Fixture, BatchingProcessor);
+	UTEST_NOT_NULL(TEXT("The mesh re-batches into a group keyed on the new values"),
+		UE::SceneGraphAPI::Mass::GetEntityView(Child).GetFragmentDataPtr<FMassRenderISMInstanceFragment>());
 	return true;
 }
 

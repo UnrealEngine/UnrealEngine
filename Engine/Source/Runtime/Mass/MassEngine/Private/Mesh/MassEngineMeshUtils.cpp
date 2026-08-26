@@ -6,6 +6,7 @@
 #include "Mass/EntityFragments.h"
 #include "Mass/ExecutionContext.h"
 #include "Mass/ObserverProcessor.h"
+#include "Materials/Material.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "StaticMeshSceneProxyDesc.h"
 
@@ -176,5 +177,63 @@ namespace UE::MassEngine::Mesh
 	{
 		InitializeStaticMeshSceneProxyDescFromFragment(StaticMeshFragment, MeshFragment, TransformFragment, ISMSceneProxyDesc);
 	};
+
+	bool DoMeshMaterialsSupportISMRendering(const FMassStaticMeshFragment& StaticMeshFragment, const FMassOverrideMaterialsFragment* OverrideMaterialsFragment, const UMaterialInterface** OutFirstUnsupportedMaterial)
+	{
+		if (OutFirstUnsupportedMaterial)
+		{
+			*OutFirstUnsupportedMaterial = nullptr;
+		}
+
+		const UStaticMesh* StaticMesh = StaticMeshFragment.Mesh.Get();
+		if (!StaticMesh)
+		{
+			return true;
+		}
+
+		// Read the flag directly rather than through CheckMaterialUsage_Concurrent, whose game-thread path
+		// auto-sets missing usage flags in the editor and would make the decision differ between editor and game.
+		auto LacksISMUsage = [](const UMaterialInterface& MaterialToCheck)
+		{
+			const UMaterial* BaseMaterial = MaterialToCheck.GetMaterial_Concurrent();
+			return BaseMaterial && !BaseMaterial->bUsedAsSpecialEngineMaterial && !MaterialToCheck.GetUsageByFlag(MATUSAGE_InstancedStaticMeshes);
+		};
+
+		const TConstArrayView<TObjectPtr<UMaterialInterface>> OverrideMaterials = OverrideMaterialsFragment ? OverrideMaterialsFragment->OverrideMaterials : TConstArrayView<TObjectPtr<UMaterialInterface>>();
+		const TArray<FStaticMaterial>& StaticMaterials = StaticMesh->GetStaticMaterials();
+		for (int32 SlotIndex = 0; SlotIndex < StaticMaterials.Num(); ++SlotIndex)
+		{
+			// Override slot when set, asset slot otherwise - the resolution FStaticMeshComponentHelper::GetMaterial
+			// applies before its Nanite override step, which is mirrored below.
+			const UMaterialInterface* Material = OverrideMaterials.IsValidIndex(SlotIndex) && OverrideMaterials[SlotIndex] ? OverrideMaterials[SlotIndex].Get() : StaticMaterials[SlotIndex].MaterialInterface.Get();
+			if (!Material)
+			{
+				continue;
+			}
+
+			if (LacksISMUsage(*Material))
+			{
+				if (OutFirstUnsupportedMaterial)
+				{
+					*OutFirstUnsupportedMaterial = Material;
+				}
+				return false;
+			}
+
+			// The Nanite material audit validates the resolved Nanite override rather than the slot material
+			// (GetNaniteAuditMaterial applies GetNaniteOverride), so the override needs the flag too.
+			// Checked regardless of whether this mesh takes the Nanite path: an over-approximation that costs batching, never pixels.
+			const UMaterialInterface* NaniteOverride = Material->GetNaniteOverride();
+			if (NaniteOverride && LacksISMUsage(*NaniteOverride))
+			{
+				if (OutFirstUnsupportedMaterial)
+				{
+					*OutFirstUnsupportedMaterial = NaniteOverride;
+				}
+				return false;
+			}
+		}
+		return true;
+	}
 
 }

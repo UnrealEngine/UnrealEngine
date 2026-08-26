@@ -18,6 +18,8 @@ struct FMassRenderStaticMeshFragment;
 struct FMassRenderISMFragment;
 struct FMassExecutionContext;
 struct FInstancedStaticMeshInstanceData;
+struct FMassOverrideMaterialsFragment;
+class UMaterialInterface;
 
 #define UE_API MASSENGINE_API
 
@@ -119,6 +121,18 @@ namespace UE::MassEngine::Mesh
 	 */
 	void InitializeInstanceStaticMeshSceneProxyDescFromFragment(const FMassStaticMeshFragment& StaticMeshFragment, const FMassVisualizationMeshFragment& MeshFragment, const FTransformFragment& TransformFragment, FInstancedStaticMeshSceneProxyDesc& ISMSceneProxyDesc);
 
+	/**
+	 * True when every material the mesh draws with - the override slot when set, the asset slot material otherwise,
+	 * and each material's Nanite override since the Nanite audit validates the resolved override - can go through the instanced static mesh rendering path.
+	 * A material qualifies with the InstancedStaticMeshes usage flag, or when its base material is a special engine
+	 * material, or when its base material cannot be resolved (those slots render the default material on every path, so instancing changes nothing).
+	 * Deliberate over-approximations, which cost batching but never pixels: every slot is checked even when no mesh
+	 * section references it, and Nanite overrides are checked even for meshes that will not take the Nanite path.
+	 * @param StaticMeshFragment fragment carrying the mesh asset whose material slots anchor the resolution
+	 * @param OverrideMaterialsFragment optional per-slot override materials; null resolves every slot from the asset
+	 * @param OutFirstUnsupportedMaterial when returning false, receives the first material that fails the check
+	 */
+	UE_API bool DoMeshMaterialsSupportISMRendering(const FMassStaticMeshFragment& StaticMeshFragment, const FMassOverrideMaterialsFragment* OverrideMaterialsFragment, const UMaterialInterface** OutFirstUnsupportedMaterial = nullptr);
 
 }
 

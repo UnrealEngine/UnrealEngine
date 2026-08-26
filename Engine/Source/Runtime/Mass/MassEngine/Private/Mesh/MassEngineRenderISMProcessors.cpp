@@ -2,10 +2,13 @@
 
 #include "Mesh/MassEngineRenderISMProcessors.h"
 
+#include "HAL/IConsoleManager.h"
 #include "Mass/EntityFragments.h"
 #include "MassEngineTypes.h"
 #include "Mass/ExecutionContext.h"
 #include "MassSignalSubsystem.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInterface.h"
 #include "Mesh/MassDestroyRenderStateContext.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "Mesh/MassEngineMeshUtils.h"
@@ -14,11 +17,38 @@
 #include "Mesh/MassStaticMeshRenderStateHelper.h"
 #include "Misc/HashBuilder.h"
 #include "StaticMeshComponentHelper.h"
+#include "UObject/ObjectKey.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassEngineRenderISMProcessors)
 
 namespace UE::MassEngine::Mesh
 {
+	static bool bISMRequireMaterialUsageFlags = true;
+	static FAutoConsoleVariableRef CVarISMRequireMaterialUsageFlags(
+		TEXT("mass.rendering.ISMRequireMaterialUsageFlags"),
+		bISMRequireMaterialUsageFlags,
+		TEXT("When true, meshes whose materials lack the InstancedStaticMeshes usage flag opt out of auto-ISM batching and render per entity, instead of batching and silently drawing the default material in game sessions.")
+		TEXT(" Consulted when an entity enters the scene: flipping it at runtime only affects entities processed afterwards."));
+
+	// One warning per offending material object, exactly as the predicate reported it (a slot material or its Nanite override).
+	// The unsynchronized ledger is game-thread-only, guaranteed by the batching processor's bRequiresGameThreadExecution (base ctor).
+	static void WarnOnceMaterialUnsupportedForISM(TNotNull<const UMaterialInterface*> Material, TNotNull<const UStaticMesh*> StaticMesh)
+	{
+		static TSet<FObjectKey> WarnedMaterials;
+		bool bAlreadyWarned = false;
+		WarnedMaterials.Add(FObjectKey(Material), &bAlreadyWarned);
+		if (bAlreadyWarned)
+		{
+			return;
+		}
+
+		const UMaterialInterface* OffendingMaterial = Material;
+		UE_LOGF(LogMassEngine, Warning,
+			"Material '%ls' (base material '%ls') on mesh '%ls' is missing the InstancedStaticMeshes usage flag: the mesh renders per entity instead of auto-ISM batching."
+			" Enable Used with Instanced Static Meshes on the material - or clear the instance's usage flag override - and resave it to restore batching.",
+			*OffendingMaterial->GetPathName(), *GetPathNameSafe(OffendingMaterial->GetMaterial_Concurrent()), *StaticMesh->GetPathName());
+	}
+
 	// Returns true when this tombstone removed the group's last live instance, i.e. the caller must defer destruction of the ISM group entity.
 	static bool DecrementLiveInstanceCount(FMassRenderISMFragment& ISMDescFragment)
 	{
@@ -120,6 +150,11 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 
 	TArray<FISMEntityBatch> ISMEntityBatches;
 
+	// Chunks the first pass opted out of batching, keyed on the shared-fragment identity the batches also key on.
+	// The second pass consults this instead of re-evaluating the materials, so the passes cannot disagree -
+	// a disagreement would either trip the ISM-created checkf below or leak an instance-less group entity.
+	TSet<TPair<const FMassStaticMeshFragment*, const FMassOverrideMaterialsFragment*>> OptedOutChunks;
+
 	auto RetrieveISMEntityInfo = [&ISMEntityBatches](
 		const FMassStaticMeshFragment& StaticMeshFragment,
 		const FMassVisualizationMeshFragment& MeshFragment,
@@ -182,7 +217,7 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 	//////////////////////////////////////////////////////////////////////////////
 	// First gather all the different ISM entities we need to create.
 	EntityQuery.ForEachEntityChunk(ExecutionContext,
-		[&RetrieveISMEntityInfo](FMassExecutionContext& Context)
+		[&RetrieveISMEntityInfo, &OptedOutChunks](FMassExecutionContext& Context)
 		{
 			const FMassStaticMeshFragment& StaticMeshFragment = Context.GetConstSharedFragment<FMassStaticMeshFragment>();
 			const FMassVisualizationMeshFragment& MeshFragment = Context.GetConstSharedFragment<FMassVisualizationMeshFragment>();
@@ -192,6 +227,19 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 #else
 			const FMassEditorVisualizationMeshFragment* EditorMeshFragment = nullptr;
 #endif // WITH_EDITOR
+
+			// DoMeshMaterialsSupportISMRendering rejects materials that would draw the default material through this path.
+			// The removal also dispatches UMassISMDestroyRenderStateProcessor (the tag is in its ObservedTypes for removals);
+			// it stays inert for these never-batched entities only because its query requires the ISM instance and link fragments they never had.
+			const UMaterialInterface* UnsupportedMaterial = nullptr;
+			if (UE::MassEngine::Mesh::bISMRequireMaterialUsageFlags
+				&& !UE::MassEngine::Mesh::DoMeshMaterialsSupportISMRendering(StaticMeshFragment, OverrideMaterialsFragment, &UnsupportedMaterial))
+			{
+				UE::MassEngine::Mesh::WarnOnceMaterialUnsupportedForISM(UnsupportedMaterial, StaticMeshFragment.Mesh.Get());
+				Context.Defer().RemoveTag<FMassRenderISMCandidateTag>(Context.GetEntities());
+				OptedOutChunks.Add({&StaticMeshFragment, OverrideMaterialsFragment});
+				return;
+			}
 
 			// Find the batch matching the shared fragment
 			const FMassISMGroupingFragment* ISMGrouping = Context.GetConstSharedFragmentPtr<FMassISMGroupingFragment>();
@@ -241,7 +289,7 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 	//////////////////////////////////////////////////////////////////////////////
 	// Gather all the transforms for each ISM entity and linked them to the created ISM entity
 	EntityQuery.ForEachEntityChunk(ExecutionContext,
-		[&EntityManager, &RetrieveISMEntityInfo](FMassExecutionContext& Context)
+		[&EntityManager, &RetrieveISMEntityInfo, &OptedOutChunks](FMassExecutionContext& Context)
 		{
 			const FMassStaticMeshFragment& StaticMeshFragment = Context.GetConstSharedFragment<FMassStaticMeshFragment>();
 			const FMassVisualizationMeshFragment& MeshFragment = Context.GetConstSharedFragment<FMassVisualizationMeshFragment>();
@@ -253,6 +301,13 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 #else
 			const FMassEditorVisualizationMeshFragment* EditorMeshFragment = nullptr;
 #endif // WITH_EDITOR
+
+			// The first pass's deferred tag removals only flush after this processor finishes, so its opted-out
+			// chunks still match the query here and are skipped through the shared ledger.
+			if (OptedOutChunks.Contains({&StaticMeshFragment, OverrideMaterialsFragment}))
+			{
+				return;
+			}
 
 			FMassEntityHandle ISMEntityHandle;
 			const FMassISMGroupingFragment* ISMGrouping = Context.GetConstSharedFragmentPtr<FMassISMGroupingFragment>();
@@ -348,6 +403,9 @@ void UMassDirtyRenderISMInstanceProcessor::InitializeInternal(UObject& Owner, co
 		if (UMassSignalSubsystem* SignalSubsystem = World->GetSubsystem<UMassSignalSubsystem>())
 		{
 			SubscribeToSignal(*SignalSubsystem, UE::Mass::Signals::TransformChanged);
+			// A visual property change swaps the shared fragments the instance's ISM group was keyed on;
+			// the slow path below re-keys the instance into a group matching the new values.
+			SubscribeToSignal(*SignalSubsystem, UE::Mass::Signals::MeshVisualPropertyChanged);
 #if WITH_EDITOR
 			SubscribeToSignal(*SignalSubsystem, UE::Mass::Signals::SelectionChanged);
 #endif // WITH_EDITOR

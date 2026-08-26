@@ -11,7 +11,7 @@
 #include "SceneGraphMassCVarNames.h"
 #include "UObject/UObjectGlobals.h"
 
-#define TEST_NAME_ROOT "System.Engine.EntityFramework.Component.CustomPrimitiveDataTestGrid"
+#define MESH_CPD_TEST_ROOT "System.Engine.EntityFramework.Component.Mesh.CustomPrimitiveData"
 
 /**
  * Drift guard for the material the custom primitive data test grid renders with.
@@ -40,7 +40,7 @@ static bool TestMaterialMeetsContract(FAutomationTestBase& Test, const UMaterial
 
 #if WITH_EDITOR
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshCustomPrimitiveDataTestGridAuthoredMaterialTest, TEST_NAME_ROOT ".AuthoredMaterialMeetsContract", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshCustomPrimitiveDataTestGridAuthoredMaterialTest, MESH_CPD_TEST_ROOT ".AuthoredMaterialMeetsContract", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FMeshCustomPrimitiveDataTestGridAuthoredMaterialTest::RunTest(const FString& Parameters)
 {
@@ -55,7 +55,7 @@ bool FMeshCustomPrimitiveDataTestGridAuthoredMaterialTest::RunTest(const FString
 
 #endif // WITH_EDITOR
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshCustomPrimitiveDataTestGridConfiguredMaterialTest, TEST_NAME_ROOT ".ConfiguredMaterialMeetsContract", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshCustomPrimitiveDataTestGridConfiguredMaterialTest, MESH_CPD_TEST_ROOT ".ConfiguredMaterialMeetsContract", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FMeshCustomPrimitiveDataTestGridConfiguredMaterialTest::RunTest(const FString& Parameters)
 {
@@ -82,6 +82,6 @@ bool FMeshCustomPrimitiveDataTestGridConfiguredMaterialTest::RunTest(const FStri
 	return true;
 }
 
-#undef TEST_NAME_ROOT
+#undef MESH_CPD_TEST_ROOT
 
 #endif // WITH_DEV_AUTOMATION_TESTS
