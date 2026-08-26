@@ -187,6 +187,10 @@ namespace MovieSceneAudioSectionPrivate
 
 	static bool IsPlayUntilFinishedCompatible(const USoundBase* Sound)
 	{
+		// This call is safe to use on any thread ONLY if !Sound, otherwise it must be called on the game thread.
+		// Specifically, Sound->IsOneShot must be called on the game thread.
+		ensure(IsInGameThread() || !Sound);
+		
 		if (!Sound || !Sound->IsOneShot())
 		{
 			return false;
@@ -506,6 +510,9 @@ void UMovieSceneAudioSection::UpdateCompletionMode()
 
 void UMovieSceneAudioSection::RefreshPlayUntilFinishedCompatibilityAndMigrate()
 {
+	// This call is safe to use on any thread ONLY if !Sound, otherwise it must be called on the game thread, see IsPlayUntilFinishedCompatible();
+	ensure(IsInGameThread() || !Sound);
+
 	bSoundIsPlayUntilFinishedCompatible = MovieSceneAudioSectionPrivate::IsPlayUntilFinishedCompatible(Sound);
 
 	if (GetLinkerCustomVersion(FUE5ReleaseStreamObjectVersion::GUID)
@@ -638,37 +645,47 @@ void UMovieSceneAudioSection::PostLoad()
 		bRepeating = bLooping;
 	}
 
-	if (Sound && !IsInGameThread())
+	if (Sound)
 	{
-		// IsPlayUntilFinishedCompatible calls IsOneShot, which can drive ConditionalPostLoad on child
-		// nodes for certain USoundBase subclasses (e.g. USoundCue) - unsafe under async loading.
-		// Defer the whole refresh-and-migrate step to the game thread.
-		TWeakObjectPtr<UMovieSceneAudioSection> WeakThis(this);
-		AsyncTask(ENamedThreads::GameThread, [WeakThis]()
+		if (IsInGameThread())
 		{
-			if (TStrongObjectPtr<UMovieSceneAudioSection> Section = WeakThis.Pin())
+			RefreshPlayUntilFinishedCompatibilityAndMigrate();
+#if WITH_EDITOR
+			ensure(!OnSoundAssetPreSaveHandle.IsValid());
+			OnSoundAssetPreSaveHandle = FCoreUObjectDelegates::OnObjectPreSave.AddUObject(
+				this, &UMovieSceneAudioSection::OnSoundAssetPreSave);
+#endif
+		}
+		else
+		{
+			// IsPlayUntilFinishedCompatible calls IsOneShot, which can drive ConditionalPostLoad on child
+			// nodes for certain USoundBase subclasses (e.g. USoundCue) - unsafe under async loading.
+			// Defer the whole refresh-and-migrate step to the game thread.
+			TWeakObjectPtr<UMovieSceneAudioSection> WeakThis(this);
+			AsyncTask(ENamedThreads::GameThread, [WeakThis]()
 			{
-				Section->RefreshPlayUntilFinishedCompatibilityAndMigrate();
-			}
-		});
+				if (TStrongObjectPtr<UMovieSceneAudioSection> Section = WeakThis.Pin())
+				{
+					Section->RefreshPlayUntilFinishedCompatibilityAndMigrate();
+#if WITH_EDITOR
+					ensure(!Section->OnSoundAssetPreSaveHandle.IsValid());
+					Section->OnSoundAssetPreSaveHandle = FCoreUObjectDelegates::OnObjectPreSave.AddUObject(
+						Section.Get(), &UMovieSceneAudioSection::OnSoundAssetPreSave);
+#endif
+				}
+			});
+		}
 	}
 	else
 	{
 		RefreshPlayUntilFinishedCompatibilityAndMigrate();
 	}
-
-#if WITH_EDITOR
-	if (Sound)
-	{
-		OnSoundAssetPreSaveHandle = FCoreUObjectDelegates::OnObjectPreSave.AddUObject(
-			this, &UMovieSceneAudioSection::OnSoundAssetPreSave);
-	}
-#endif
 }
 
 void UMovieSceneAudioSection::BeginDestroy()
 {
 #if WITH_EDITOR
+	ensure(IsInGameThread());
 	if (OnSoundAssetPreSaveHandle.IsValid())
 	{
 		FCoreUObjectDelegates::OnObjectPreSave.Remove(OnSoundAssetPreSaveHandle);
