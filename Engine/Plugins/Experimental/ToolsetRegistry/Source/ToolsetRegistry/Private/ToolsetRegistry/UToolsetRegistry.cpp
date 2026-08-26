@@ -262,7 +262,7 @@ FString UToolsetRegistry::GetToolsetJsonSchema(TSubclassOf<UToolsetDefinition> I
 			"Cannot get schema for toolset %ls: not registered", *ToolsetName);
 		return FString();
 	}
-	return Toolset->GetJsonSchema();
+	return Toolset->GetJsonSchema().ToJsonString();
 }
 
 FString UToolsetRegistry::GetAllToolsetJsonSchemas()
@@ -272,7 +272,7 @@ FString UToolsetRegistry::GetAllToolsetJsonSchemas()
 	{
 		return FString();
 	}
-	return Registry->GetToolsetJsonSchemas();
+	return UE::ToolsetRegistry::ToJsonArrayString(Registry->GetToolsetJsonSchemas());
 }
 
 namespace UE::ToolsetRegistry

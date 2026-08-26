@@ -2,6 +2,9 @@
 
 #include "AIAssistantFakeToolset.h"
 
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -37,21 +40,20 @@ namespace UE::AIAssistant
 			});
 	}
 
-	FString FFakeToolset::GetJsonSchemaInternal() const
+	UE::ToolsetRegistry::FToolsetJsonSchema FFakeToolset::GetJsonSchemaInternal() const
 	{
-		// This does not generate actual JSON schema. This is just a simplified form
-		// for testing.
-		FString Tools;
-		bool bFirst = true;
+		// Not a real schema. Tools are bare name strings rather than objects, which is enough for
+		// what these tests assert.
+		TArray<TSharedPtr<FJsonValue>> Tools;
 		for (const auto& [ToolName, ToolPromise] : ToolPromises)
 		{
-			if (!bFirst) Tools += ",";
-			bFirst = false;
-			Tools += FString::Printf(TEXT(R"json("%s.%s")json"), *GetToolsetName(), *ToolName);
+			Tools.Add(MakeShared<FJsonValueString>(GetToolsetName() + TEXT(".") + ToolName));
 		}
-		FString ToolsetSchema = FString::Printf(TEXT(
-			R"json({"name":"%s","tools":[%s]})json"), *GetToolsetName(), *Tools);
-		return ToolsetSchema;
+
+		TSharedRef<FJsonObject> Schema = MakeShared<FJsonObject>();
+		Schema->SetStringField(TEXT("name"), GetToolsetName());
+		Schema->SetArrayField(TEXT("tools"), Tools);
+		return UE::ToolsetRegistry::FToolsetJsonSchema(Schema);
 	}
 
 	FString FFakeToolset::GetToolsetName() const

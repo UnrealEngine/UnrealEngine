@@ -75,7 +75,7 @@ private:
 	void TryConnectToolset(const FMCPServerConfig& ServerConfig, bool bIsManualAttempt = false);
 
 	/** Re-runs the registry's unregister/register pair on Name's already-connected toolset object
-	 *  (its CachedSchemaJson has just been updated in place) so SetNameFilters recomputes
+	 *  (its CachedSchema has just been updated in place) so SetNameFilters recomputes
 	 *  DisabledTools against the new tool list and the registry's rebuild broadcasts fire. Unlike
 	 *  ForceReconnect, this does not tear down or recreate the connection - the toolset is already
 	 *  live, only its advertised schema changed. No-op if Name isn't currently registered. */

@@ -25,6 +25,12 @@ BEGIN_DEFINE_SPEC(FMCPClientToolsetSpec,
 		return Out;
 	}
 
+	// A schema is already parsed, so this hands back its object directly.
+	static TSharedPtr<FJsonObject> ParseObject(const UE::ToolsetRegistry::FToolsetJsonSchema& Schema)
+	{
+		return Schema.GetJsonObject();
+	}
+
 	// Convenience: build an MCP-style tool descriptor `{name, inputSchema:{...extras}, execution:{}}`
 	// for the schema-stripping tests.
 	static TSharedPtr<FJsonValue> MakeToolWithSchemaExtras(const FString& Name)

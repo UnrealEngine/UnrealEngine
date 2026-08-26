@@ -101,7 +101,7 @@ public:
 		TFunction<void()> OnReconnectRequested;
 
 		/** Invoked after a mid-session (not the initial handshake) tools/list refresh updates
-		 *  CachedSchemaJson, so the owning subsystem can re-apply the schema through the registry
+		 *  CachedSchema, so the owning subsystem can re-apply the schema through the registry
 		 *  (recomputing tool filters, firing the registry's rebuild broadcasts) instead of the raw
 		 *  cache write silently drifting out of sync with them. bWentToZero is true when the
 		 *  refresh dropped a previously non-empty tool list to zero - treated as a connection
@@ -132,7 +132,7 @@ public:
 	UE_API virtual TFuture<TValueOrError<FString, FString>> ExecuteToolInternal(
 		const FString& ToolName, const FString& JsonInput,
 		FToolCancellationToken CancellationToken) override;
-	UE_API virtual FString GetJsonSchemaInternal() const override;
+	UE_API virtual UE::ToolsetRegistry::FToolsetJsonSchema GetJsonSchemaInternal() const override;
 	UE_API virtual FString GetToolsetName()    const override;
 	UE_API virtual FString GetToolsetVersion() const override;
 	UE_API virtual FString GetToolsetDescription() const override;
@@ -246,12 +246,12 @@ private:
 	// unqualified name collides (case-insensitively) with the synthetic "reconnect" tool - the
 	// caller needs this to also suppress ExecuteToolInternal's local interception of that name, or
 	// the real tool would be advertised but never actually reachable.
-	static FString BuildSchemaFromMCPTools(
+	static UE::ToolsetRegistry::FToolsetJsonSchema BuildSchemaFromMCPTools(
 		const FString& Name, const FString& Description, const FString& Instructions,
 		const TArray<TSharedPtr<FJsonValue>>& Tools,
 		bool* OutHasReconnectCollision = nullptr);
 
-	// Extracts the tools array from a tools/list JSON-RPC response, rebuilds CachedSchemaJson from
+	// Extracts the tools array from a tools/list JSON-RPC response, rebuilds CachedSchema from
 	// it, and logs the outcome once (Warning if the result is empty, Log otherwise) - shared by all
 	// three transports' initial handshake and the post-refresh re-list. ContextLabel is appended
 	// after "tool(s)" to distinguish the log line's origin, e.g. " over stdio"; pass an empty string
@@ -415,7 +415,7 @@ private:
 	TArray<FPendingRecoveryRetry> PendingRecoveryRetries;
 
 	// ---- Cached schema ----
-	FString CachedSchemaJson;
+	UE::ToolsetRegistry::FToolsetJsonSchema CachedSchema;
 	// Tool count as of the last ApplyToolsListResult call; 0 before the first one. Lets that
 	// function detect a mid-session drop from a previously non-empty list to zero.
 	int32 LastKnownToolCount = 0;

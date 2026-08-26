@@ -8,23 +8,10 @@
 #include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
 
-#include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/NamePatternFilter.h"
 
 namespace UE::ToolsetRegistry
 {
-	static TOptional<FString> TryGetToolName(const TSharedPtr<FJsonValue>& ToolValue)
-	{
-		const TSharedPtr<FJsonObject>* ToolObject;
-		FString Name;
-		if (ToolValue->TryGetObject(ToolObject) &&
-			(*ToolObject)->TryGetStringField(TEXT("name"), Name))
-		{
-			return Name;
-		}
-		return {};
-	}
-
 	FToolset::FToolset() = default;
 
 	FToolset::~FToolset() = default;
@@ -94,39 +81,24 @@ namespace UE::ToolsetRegistry
 
 	TArray<FString> FToolset::ListToolNames() const
 	{
-		TSharedPtr<FJsonObject> Object = Internal::JsonStringToJsonObject(GetJsonSchemaInternal());
-		const TArray<TSharedPtr<FJsonValue>>* Tools = nullptr;
-		if (!Object.IsValid() || !Object->TryGetArrayField(TEXT("tools"), Tools))
-		{
-			return {};
-		}
-
-		TArray<FString> ToolNames;
-		for (const TSharedPtr<FJsonValue>& ToolValue : *Tools)
-		{
-			if (TOptional<FString> Name = TryGetToolName(ToolValue))
-			{
-				ToolNames.Add(Name.GetValue());
-			}
-		}
-		return ToolNames;
+		return GetJsonSchemaInternal().ListToolNames();
 	}
 
-	FString FToolset::GetJsonSchema() const
+	FToolsetJsonSchema FToolset::GetJsonSchema() const
 	{
 		if (!IsEnabled())
 		{
-			return FString();
+			return FToolsetJsonSchema();
 		}
 
-		FString Schema = GetJsonSchemaInternal();
+		const FToolsetJsonSchema Schema = GetJsonSchemaInternal();
 
 		if (DisabledTools.IsEmpty())
 		{
 			return Schema;
 		}
 
-		TSharedPtr<FJsonObject> Object = Internal::JsonStringToJsonObject(Schema);
+		const TSharedPtr<FJsonObject>& Object = Schema.GetJsonObject();
 		const TArray<TSharedPtr<FJsonValue>>* Tools = nullptr;
 		if (!Object.IsValid() || !Object->TryGetArrayField(TEXT("tools"), Tools))
 		{
@@ -136,7 +108,7 @@ namespace UE::ToolsetRegistry
 		TArray<TSharedPtr<FJsonValue>> FilteredTools;
 		for (const TSharedPtr<FJsonValue>& ToolValue : *Tools)
 		{
-			TOptional<FString> ToolName = TryGetToolName(ToolValue);
+			TOptional<FString> ToolName = FToolsetJsonSchema::TryGetToolName(ToolValue);
 			if (!ToolName.IsSet() || IsToolEnabled(ToolName.GetValue()))
 			{
 				FilteredTools.Add(ToolValue);
@@ -150,11 +122,13 @@ namespace UE::ToolsetRegistry
 
 		if (FilteredTools.IsEmpty())
 		{
-			return FString();
+			return FToolsetJsonSchema();
 		}
 
-		Object->SetArrayField(TEXT("tools"), FilteredTools);
-		return Internal::JsonToString(Object.ToSharedRef());
+		// Copy rather than mutate: the schema an implementer hands back may be one it keeps.
+		TSharedRef<FJsonObject> FilteredObject = MakeShared<FJsonObject>(*Object);
+		FilteredObject->SetArrayField(TEXT("tools"), FilteredTools);
+		return FToolsetJsonSchema(FilteredObject);
 	}
 
 }  // namespace UE::ToolsetRegistry

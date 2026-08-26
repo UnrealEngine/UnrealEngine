@@ -10,6 +10,7 @@
 #include "UObject/NameTypes.h"
 
 #include "ToolsetRegistry/ToolCallAsyncResult.h"
+#include "ToolsetRegistry/ToolsetJsonSchema.h"
 
 #define UE_API TOOLSETREGISTRY_API
 
@@ -38,9 +39,9 @@ namespace UE::ToolsetRegistry
 			const FString& ToolName, const FString& JsonInput,
 			FToolCancellationToken CancellationToken = {});
 
-		/// Get the JSON schema the enabled tools in this toolset.
-		/// Returns an empty string if the toolset is disabled or has no enabled tools.
-		UE_API FString GetJsonSchema() const;
+		/// Get the schema for the enabled tools in this toolset.
+		/// Returns an empty schema if the toolset is disabled or has no enabled tools.
+		UE_API FToolsetJsonSchema GetJsonSchema() const;
 
 		/// Returns the name of the toolset
 		virtual FString GetToolsetName() const = 0;
@@ -80,8 +81,8 @@ namespace UE::ToolsetRegistry
 			const FString& ToolName, const FString& JsonInput,
 			FToolCancellationToken CancellationToken) = 0;
 
-		/// Get the JSON schema for all tools in the toolset.
-		virtual FString GetJsonSchemaInternal() const = 0;
+		/// Get the schema for all tools in the toolset, before any filtering.
+		virtual FToolsetJsonSchema GetJsonSchemaInternal() const = 0;
 
 		/// Returns the baked manifest entry for this toolset, or null if the toolset isn't manifest-driven.
 		/// Only accessible to the runtime null-check helper; callers outside the registry should not

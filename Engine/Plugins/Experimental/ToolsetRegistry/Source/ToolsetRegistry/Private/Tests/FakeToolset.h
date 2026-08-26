@@ -46,7 +46,7 @@ protected:
 		const FString& ToolName, const FString& JsonInput,
 		FToolCancellationToken CancellationToken) override;
 
-	UE_API virtual FString GetJsonSchemaInternal() const override;
+	UE_API virtual FToolsetJsonSchema GetJsonSchemaInternal() const override;
 
 private:
 	FString Name;

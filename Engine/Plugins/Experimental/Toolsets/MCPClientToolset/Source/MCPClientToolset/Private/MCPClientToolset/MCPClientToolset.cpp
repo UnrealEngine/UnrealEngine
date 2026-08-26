@@ -724,9 +724,9 @@ FString FMCPClientToolset::GetToolsetDescription() const
 	return BuildToolsetDescription(Config.Description, Config.Name, ServerInstructions);
 }
 
-FString FMCPClientToolset::GetJsonSchemaInternal() const
+UE::ToolsetRegistry::FToolsetJsonSchema FMCPClientToolset::GetJsonSchemaInternal() const
 {
-	return CachedSchemaJson;
+	return CachedSchema;
 }
 
 TFuture<TValueOrError<FString, FString>> FMCPClientToolset::ExecuteToolInternal(
@@ -1385,7 +1385,7 @@ void FMCPClientToolset::FireSSERequest(
 	HttpRequest->ProcessRequest();
 }
 
-FString FMCPClientToolset::BuildSchemaFromMCPTools(
+UE::ToolsetRegistry::FToolsetJsonSchema FMCPClientToolset::BuildSchemaFromMCPTools(
 	const FString& Name, const FString& Description, const FString& Instructions,
 	const TArray<TSharedPtr<FJsonValue>>& Tools,
 	bool* OutHasReconnectCollision)
@@ -1497,10 +1497,7 @@ FString FMCPClientToolset::BuildSchemaFromMCPTools(
 
 	Schema->SetArrayField(TEXT("tools"), ToolsArray);
 
-	FString SchemaStr;
-	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&SchemaStr);
-	FJsonSerializer::Serialize(Schema.ToSharedRef(), Writer);
-	return SchemaStr;
+	return UE::ToolsetRegistry::FToolsetJsonSchema(Schema.ToSharedRef());
 }
 
 int32 FMCPClientToolset::ApplyToolsListResult(
@@ -1517,7 +1514,7 @@ int32 FMCPClientToolset::ApplyToolsListResult(
 		}
 	}
 
-	CachedSchemaJson = BuildSchemaFromMCPTools(
+	CachedSchema = BuildSchemaFromMCPTools(
 		Config.Name, Config.Description, ServerInstructions, Tools, &bServerOwnsReconnectName);
 
 	if (OutWentFromNonEmptyToZero)

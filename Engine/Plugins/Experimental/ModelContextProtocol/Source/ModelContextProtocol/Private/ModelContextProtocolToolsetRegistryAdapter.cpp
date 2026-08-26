@@ -326,7 +326,7 @@ void FToolsetRegistryToolAdapter::RunAsync(const FModelContextProtocolToolReques
 	});
 }
 
-int32 FToolsetRegistryToolAdapterManager::RegisterToolsFromSchema(const FString& ToolsetName, const FString& ToolsetSchemaJson, bool bRegisterAsAdapter)
+int32 FToolsetRegistryToolAdapterManager::RegisterToolsFromSchema(const FString& ToolsetName, const UE::ToolsetRegistry::FToolsetJsonSchema& Schema, bool bRegisterAsAdapter)
 {
 	IModelContextProtocolModule* const Module = bRegisterAsAdapter ? IModelContextProtocolModule::Get() : nullptr;
 	if (bRegisterAsAdapter && !Module)
@@ -334,9 +334,8 @@ int32 FToolsetRegistryToolAdapterManager::RegisterToolsFromSchema(const FString&
 		return 0;
 	}
 
-	TSharedPtr<FJsonObject> ToolsetSchema;
-	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(ToolsetSchemaJson);
-	if (!FJsonSerializer::Deserialize(Reader, ToolsetSchema) || !ToolsetSchema.IsValid())
+	const TSharedPtr<FJsonObject>& ToolsetSchema = Schema.GetJsonObject();
+	if (!ToolsetSchema.IsValid())
 	{
 		return 0;
 	}
@@ -677,5 +676,5 @@ TValueOrError<FString, FString> FToolsetRegistryToolAdapterManager::GetToolsetSc
 			*ToolsetName, *FString::Join(Names, TEXT(", "))));
 	}
 
-	return MakeValue(Toolset->GetJsonSchema());
+	return MakeValue(Toolset->GetJsonSchema().ToJsonString());
 }

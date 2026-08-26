@@ -9,6 +9,7 @@
 #include "Templates/ValueOrError.h"
 #include "ToolsetRegistry/FunctionLibraryToolset.h"
 #include "ToolsetRegistry/ManifestBaker.h"
+#include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/JsonValueOrError.h"
 #include "ToolsetRegistry/ObjectFunctionToolCall.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
@@ -88,7 +89,12 @@ namespace UE::ToolsetRegistry::TestHelpers
 			return Internal::FStringValueOrErrorFuture::MakeError(
 				TEXT("FTestToolset::ExecuteToolInternal is not used; call FObjectFunctionToolCall::Execute directly"));
 		}
-		virtual FString GetJsonSchemaInternal() const override { return Entry.JsonSchema; }
+		virtual FToolsetJsonSchema GetJsonSchemaInternal() const override
+		{
+			// The baked manifest stores schema as text, so this is the one place a parse is needed.
+			TSharedPtr<FJsonObject> Parsed = Internal::JsonStringToJsonObject(Entry.JsonSchema);
+			return Parsed.IsValid() ? FToolsetJsonSchema(Parsed.ToSharedRef()) : FToolsetJsonSchema();
+		}
 
 		virtual const FToolsetManifestEntry* GetManifestEntry() const override
 		{

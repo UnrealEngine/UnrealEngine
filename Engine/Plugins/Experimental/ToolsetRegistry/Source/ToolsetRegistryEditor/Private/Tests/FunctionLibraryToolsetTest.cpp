@@ -370,7 +370,7 @@ bool FFunctionLibraryToolsetTestGetSchema::RunTest(const FString& UnusedParamete
 
 	FString ExpectedSchemaJson =
 		UE::ToolsetRegistry::Internal::JsonToString(ExpectedSchema.ToSharedRef());
-	FString OutputSchemaJson = Toolset->GetJsonSchema();
+	FString OutputSchemaJson = Toolset->GetJsonSchema().ToJsonString();
 	TestEqual("Toolset schema matches expected", OutputSchemaJson, ExpectedSchemaJson);
 	return true;
 }
@@ -392,7 +392,7 @@ bool FFunctionLibraryToolsetTestGetSchemaWithDefaultParams::RunTest(
 
 	FString ExpectedSchemaJson =
 		UE::ToolsetRegistry::Internal::JsonToString(ExpectedSchema.ToSharedRef());
-	FString OutputSchemaJson = Toolset->GetJsonSchema();
+	FString OutputSchemaJson = Toolset->GetJsonSchema().ToJsonString();
 	TestEqual("Toolset schema matches expected", OutputSchemaJson, ExpectedSchemaJson);
 	return true;
 }
@@ -413,7 +413,7 @@ bool FFunctionLibraryToolsetTestGetSchemaWithArrayParams::RunTest(const FString&
 
 	FString ExpectedSchemaJson =
 		UE::ToolsetRegistry::Internal::JsonToString(ExpectedSchema.ToSharedRef());
-	FString OutputSchemaJson = Toolset->GetJsonSchema();
+	FString OutputSchemaJson = Toolset->GetJsonSchema().ToJsonString();
 	TestEqual("Toolset schema matches expected", OutputSchemaJson, ExpectedSchemaJson);
 	return true;
 }
@@ -434,7 +434,7 @@ bool FFunctionLibraryToolsetTestGetSchemaWithMapParams::RunTest(const FString& U
 
 	FString ExpectedSchemaJson =
 		UE::ToolsetRegistry::Internal::JsonToString(ExpectedSchema.ToSharedRef());
-	FString OutputSchemaJson = Toolset->GetJsonSchema();
+	FString OutputSchemaJson = Toolset->GetJsonSchema().ToJsonString();
 	TestEqual("Toolset schema matches expected", OutputSchemaJson, ExpectedSchemaJson);
 	return true;
 }
@@ -455,7 +455,7 @@ bool FFunctionLibraryToolsetTestGetSchemaWithSetParams::RunTest(const FString& U
 
 	FString ExpectedSchemaJson =
 		UE::ToolsetRegistry::Internal::JsonToString(ExpectedSchema.ToSharedRef());
-	FString OutputSchemaJson = Toolset->GetJsonSchema();
+	FString OutputSchemaJson = Toolset->GetJsonSchema().ToJsonString();
 	TestEqual("Toolset schema matches expected", OutputSchemaJson, ExpectedSchemaJson);
 	return true;
 }
@@ -525,9 +525,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
 	if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid())) return false;
 
-	const FString Schema = Toolset->GetJsonSchema();
-	TestFalse(TEXT("Schema omits the withheld tool"), Schema.Contains(QualifiedToolName(HiddenToolName)));
-	TestTrue(TEXT("Schema keeps the sibling tool"), Schema.Contains(QualifiedToolName(VisibleToolName)));
+	const TArray<FString> ToolNames = Toolset->GetJsonSchema().ListToolNames();
+	TestFalse(TEXT("Schema omits the withheld tool"), ToolNames.Contains(QualifiedToolName(HiddenToolName)));
+	TestTrue(TEXT("Schema keeps the sibling tool"), ToolNames.Contains(QualifiedToolName(VisibleToolName)));
 	return true;
 }
 
@@ -605,15 +605,15 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid())) return false;
 
 	TestTrue(TEXT("Nothing withheld: tool is listed"),
-		Toolset->GetJsonSchema().Contains(QualifiedToolName(HiddenToolName)));
+		Toolset->GetJsonSchema().ListToolNames().Contains(QualifiedToolName(HiddenToolName)));
 
 	UFakeToolsetWithHiddenTools::ToolsToHide = {FName(*HiddenToolName)};
 	TestFalse(TEXT("After withholding: tool is gone"),
-		Toolset->GetJsonSchema().Contains(QualifiedToolName(HiddenToolName)));
+		Toolset->GetJsonSchema().ListToolNames().Contains(QualifiedToolName(HiddenToolName)));
 
 	UFakeToolsetWithHiddenTools::ToolsToHide.Reset();
 	TestTrue(TEXT("After releasing: tool is listed again"),
-		Toolset->GetJsonSchema().Contains(QualifiedToolName(HiddenToolName)));
+		Toolset->GetJsonSchema().ListToolNames().Contains(QualifiedToolName(HiddenToolName)));
 	return true;
 }
 
@@ -637,11 +637,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
 	if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid())) return false;
 
-	const FString Schema = Toolset->GetJsonSchema();
-	TestFalse(TEXT("ToolA withheld by ProviderA"), Schema.Contains(Qualified(TEXT("ToolA"))));
-	TestFalse(TEXT("ToolB withheld by ProviderB"), Schema.Contains(Qualified(TEXT("ToolB"))));
-	TestFalse(TEXT("SharedTool withheld by both"), Schema.Contains(Qualified(TEXT("SharedTool"))));
-	TestTrue(TEXT("AlwaysVisibleTool withheld by neither"), Schema.Contains(Qualified(TEXT("AlwaysVisibleTool"))));
+	const TArray<FString> ToolNames = Toolset->GetJsonSchema().ListToolNames();
+	TestFalse(TEXT("ToolA withheld by ProviderA"), ToolNames.Contains(Qualified(TEXT("ToolA"))));
+	TestFalse(TEXT("ToolB withheld by ProviderB"), ToolNames.Contains(Qualified(TEXT("ToolB"))));
+	TestFalse(TEXT("SharedTool withheld by both"), ToolNames.Contains(Qualified(TEXT("SharedTool"))));
+	TestTrue(TEXT("AlwaysVisibleTool withheld by neither"), ToolNames.Contains(Qualified(TEXT("AlwaysVisibleTool"))));
 	return true;
 }
 
@@ -1049,7 +1049,7 @@ void FToolsetRegistryToolsetTestGetAllSchemas::Define()
 {
 	Describe("UToolsetRegistry::GetAllToolsetJsonSchemas", [this]()
 	{
-		It("should return exactly what FToolsetRegistry::GetToolsetJsonSchemas does", [this]()
+		It("should return exactly ToJsonArrayString of FToolsetRegistry::GetToolsetJsonSchemas", [this]()
 		{
 			auto ToolsetRegistrySubsystem = UToolsetRegistrySubsystem::Get();
 			if (!ToolsetRegistrySubsystem.HasValue())
@@ -1057,8 +1057,8 @@ void FToolsetRegistryToolsetTestGetAllSchemas::Define()
 				AddError(TEXT("Toolset Registry subsystem unavailable"));
 				return;
 			}
-			FString AllSchemas =
-				ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.GetToolsetJsonSchemas();
+			FString AllSchemas = UE::ToolsetRegistry::ToJsonArrayString(
+				ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.GetToolsetJsonSchemas());
 			TestEqual(TEXT("Schemas text output"), AllSchemas,
 					  UToolsetRegistry::GetAllToolsetJsonSchemas());
 		});

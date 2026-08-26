@@ -5,7 +5,7 @@
 #include "IModelContextProtocolTool.h"
 #include "ModelContextProtocolToolResults.h"
 
-namespace UE::ToolsetRegistry { struct FToolDescriptor; }
+namespace UE::ToolsetRegistry { struct FToolDescriptor; struct FToolsetJsonSchema; }
 
 namespace UE::ModelContextProtocol::Private
 {
@@ -62,7 +62,7 @@ struct FToolsetRegistryToolAdapterManager
 
 private:
 	/** Parses a toolset schema, caches each tool's `outputSchema` keyed by qualified name, and (when `bRegisterAsAdapter`) creates + registers an `FToolsetRegistryToolAdapter` per tool. Returns the number of adapters registered. */
-	int32 RegisterToolsFromSchema(const FString& ToolsetName, const FString& ToolsetSchemaJson, bool bRegisterAsAdapter);
+	int32 RegisterToolsFromSchema(const FString& ToolsetName, const UE::ToolsetRegistry::FToolsetJsonSchema& Schema, bool bRegisterAsAdapter);
 
 	/** Returns a compact text listing of all toolsets (name + description). */
 	FString GetToolsetCatalogText() const;

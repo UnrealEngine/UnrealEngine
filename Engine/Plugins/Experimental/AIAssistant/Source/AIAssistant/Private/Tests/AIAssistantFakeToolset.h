@@ -30,7 +30,7 @@ public:
 		const FString& ToolName, const FString& JsonInput,
 		UE::ToolsetRegistry::FToolCancellationToken CancellationToken) override;
 
-	FString GetJsonSchemaInternal() const override;
+	UE::ToolsetRegistry::FToolsetJsonSchema GetJsonSchemaInternal() const override;
 
 	FString GetToolsetName() const override;
 

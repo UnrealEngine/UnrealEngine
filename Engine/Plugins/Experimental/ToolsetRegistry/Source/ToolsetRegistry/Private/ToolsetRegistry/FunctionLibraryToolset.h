@@ -60,8 +60,8 @@ namespace UE::ToolsetRegistry
 			const FString& ToolName, const FString& JsonInput,
 			FToolCancellationToken CancellationToken) override;
 
-		// Returns the JSON schema for the toolset, minus any tools the definition withholds.
-		UE_API virtual FString GetJsonSchemaInternal() const override;
+		// Returns the schema for the toolset, minus any tools the definition withholds.
+		UE_API virtual FToolsetJsonSchema GetJsonSchemaInternal() const override;
 
 		virtual const FToolsetManifestEntry* GetManifestEntry() const override
 		{
@@ -71,6 +71,10 @@ namespace UE::ToolsetRegistry
 	private:
 		// Baked metadata for this toolset. Drives description, schema, and per-tool atoms.
 		FToolsetManifestEntry Entry;
+
+		// Entry.JsonSchema parsed on first use. The baked entry is immutable, so this is parsed once
+		// and shared by every reader.
+		mutable FToolsetJsonSchema ParsedEntrySchema;
 
 		// Resolved from Entry.ToolsetClass at construction. Pin'd via TWeakObjectPtr so we
 		// notice when live-coding reloads the class out from under us.

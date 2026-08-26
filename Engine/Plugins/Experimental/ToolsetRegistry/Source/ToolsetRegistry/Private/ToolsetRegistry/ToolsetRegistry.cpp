@@ -331,21 +331,20 @@ namespace UE::ToolsetRegistry
 		}
 	}
 
-	FString FToolsetRegistry::GetToolsetJsonSchemas() const
+	TArray<FToolsetJsonSchema> FToolsetRegistry::GetToolsetJsonSchemas() const
 	{
-		FString Result = TEXT("[");
-		bool bFirst = true;
-		for (const auto& [Name, Toolset]: ToolsetHandlers)
+		TArray<FToolsetJsonSchema> Schemas;
+		Schemas.Reserve(ToolsetHandlers.Num());
+		for (const TPair<FString, TSharedPtr<FToolset>>& Pair : ToolsetHandlers)
 		{
-			FString Schema = Toolset->GetJsonSchema();
-			if (Schema.IsEmpty()) continue;
-
-			if (!bFirst) Result += TEXT(",");
-			bFirst = false;
-			Result += Schema;
+			// An empty schema means the toolset has nothing to advertise.
+			FToolsetJsonSchema Schema = Pair.Value->GetJsonSchema();
+			if (!Schema.IsEmpty())
+			{
+				Schemas.Add(MoveTemp(Schema));
+			}
 		}
-		Result += TEXT("]");
-		return Result;
+		return Schemas;
 	}
 
 	bool FToolsetRegistry::RegisterConverter(TSharedPtr<FToolsetJsonConverter> JsonConverter)

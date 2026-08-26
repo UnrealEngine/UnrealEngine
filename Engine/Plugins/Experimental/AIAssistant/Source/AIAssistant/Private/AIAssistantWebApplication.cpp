@@ -1142,7 +1142,8 @@ namespace UE::AIAssistant
 			LogAIAssistant, Log, "Sending tool access mode from user settings: %ls",
 			*LexToString(Descriptor.UserPreferences.ToolAccessMode));
 		auto& Schema = AgentEnvironment->Schema.Emplace();
-		Schema.ToolsetsRawJson = GetToolsetRegistry().GetToolsetJsonSchemas();
+		Schema.ToolsetsRawJson = UE::ToolsetRegistry::ToJsonArrayString(
+			GetToolsetRegistry().GetToolsetJsonSchemas());
 		return AgentEnvironment;
 	}
 

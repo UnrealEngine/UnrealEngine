@@ -425,7 +425,7 @@ void UMCPClientToolsetSubsystem::ReapplyToolsetSchema(const FString& Name)
 		return;
 	}
 	// Same object, same connection - only the schema changed. Unregister/register it through the
-	// registry (rather than leaving the earlier direct CachedSchemaJson write to stand alone) so
+	// registry (rather than leaving the earlier direct CachedSchema write to stand alone) so
 	// SetNameFilters recomputes DisabledTools against the new tool list and the registry's
 	// broadcasts fire, refreshing any downstream adapter (e.g. the MCP bridge).
 	RegistryResult.GetValue()->ToolsetRegistry.UnregisterToolset(*ExistingPtr);

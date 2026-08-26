@@ -81,21 +81,29 @@ namespace UE::ToolsetRegistry
 		return Hidden;
 	}
 
-	FString FFunctionLibraryToolset::GetJsonSchemaInternal() const
+	FToolsetJsonSchema FFunctionLibraryToolset::GetJsonSchemaInternal() const
 	{
+		if (ParsedEntrySchema.IsEmpty())
+		{
+			if (TSharedPtr<FJsonObject> Parsed = Internal::JsonStringToJsonObject(Entry.JsonSchema))
+			{
+				ParsedEntrySchema = FToolsetJsonSchema(Parsed.ToSharedRef());
+			}
+		}
+
 		const TArray<FName> Hidden = GetToolsToHide();
 		if (Hidden.IsEmpty())
 		{
 			// Nothing withheld: hand back the baked schema untouched. This is the default state, so
-			// the parse below only ever runs for a host that restricts something.
-			return Entry.JsonSchema;
+			// the rebuild below only ever runs for a host that restricts something.
+			return ParsedEntrySchema;
 		}
 
-		TSharedPtr<FJsonObject> Object = Internal::JsonStringToJsonObject(Entry.JsonSchema);
+		const TSharedPtr<FJsonObject>& Object = ParsedEntrySchema.GetJsonObject();
 		const TArray<TSharedPtr<FJsonValue>>* SchemaTools = nullptr;
 		if (!Object.IsValid() || !Object->TryGetArrayField(TEXT("tools"), SchemaTools))
 		{
-			return Entry.JsonSchema;
+			return ParsedEntrySchema;
 		}
 
 		TArray<TSharedPtr<FJsonValue>> VisibleTools;
@@ -125,8 +133,10 @@ namespace UE::ToolsetRegistry
 			VisibleTools.Add(ToolValue);
 		}
 
-		Object->SetArrayField(TEXT("tools"), VisibleTools);
-		return Internal::JsonToString(Object.ToSharedRef());
+		// Copy so the cached baked schema keeps every tool for the next caller.
+		TSharedRef<FJsonObject> VisibleSchema = MakeShared<FJsonObject>(*Object);
+		VisibleSchema->SetArrayField(TEXT("tools"), VisibleTools);
+		return FToolsetJsonSchema(VisibleSchema);
 	}
 
 	void FFunctionLibraryToolset::GenerateToolCallObjects()

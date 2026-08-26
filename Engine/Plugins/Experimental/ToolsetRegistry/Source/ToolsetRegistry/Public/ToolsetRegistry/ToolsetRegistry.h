@@ -120,9 +120,11 @@ namespace UE::ToolsetRegistry
 		UE_API void ForEachToolset(
 			TFunctionRef<void(const FString& Name, const FToolset& Toolset)> Callback) const;
 
-		// Get the JSON schemas for all registered toolsets.
-		// Returns a JSON list concatenating all registered Toolset schemas.
-		UE_API FString GetToolsetJsonSchemas() const;
+		// The schemas of all registered toolsets, omitting any toolset that describes nothing at all.
+		// A toolset that describes itself but declares no tools is still included, so a caller that
+		// cares about tools should check ListToolNames rather than assume a non-empty schema has any.
+		// Use ToJsonArrayString for a transport that needs the whole set as text.
+		UE_API TArray<FToolsetJsonSchema> GetToolsetJsonSchemas() const;
 		
 		// Delegate to be called when the toolset registry changes.
 		DECLARE_MULTICAST_DELEGATE(FOnToolsetRegistryChanged);
@@ -214,7 +216,7 @@ namespace UE::ToolsetRegistry
 		TFuture<TValueOrError<FString, FString>> ExecuteTool(const FString& ToolName, const FString& JsonInput, FToolCancellationToken CancellationToken = {}) const { return FToolsetRegistry::Get()->ExecuteTool(ToolName, JsonInput, MoveTemp(CancellationToken)); }
 		TFuture<TValueOrError<FString, FString>> ExecuteTool(const FToolDescriptor& ToolDescriptor, const FString& JsonInput, FToolCancellationToken CancellationToken = {}) const { return FToolsetRegistry::Get()->ExecuteTool(ToolDescriptor, JsonInput, MoveTemp(CancellationToken)); }
 		void ForEachToolset(TFunctionRef<void(const FString& Name, const FToolset& Toolset)> Callback) const { FToolsetRegistry::Get()->ForEachToolset(Callback); }
-		FString GetToolsetJsonSchemas() const { return FToolsetRegistry::Get()->GetToolsetJsonSchemas(); }
+		TArray<FToolsetJsonSchema> GetToolsetJsonSchemas() const { return FToolsetRegistry::Get()->GetToolsetJsonSchemas(); }
 		FToolsetRegistry::FOnToolsetRegistryChanged& OnToolsetRegistered() const { return FToolsetRegistry::Get()->OnToolsetRegistered(); }
 		bool RegisterConverter(TSharedPtr<FToolsetJsonConverter> JsonConverter) const { return FToolsetRegistry::Get()->RegisterConverter(JsonConverter); }
 		bool UnregisterConverter(TSharedPtr<FToolsetJsonConverter> JsonConverter) const { return FToolsetRegistry::Get()->UnregisterConverter(JsonConverter); }
