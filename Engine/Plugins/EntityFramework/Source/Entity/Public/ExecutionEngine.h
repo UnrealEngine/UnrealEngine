@@ -30,12 +30,34 @@ protected:
 	friend class UWorldExecutionSubsystem;
 
 public:
-	
+
+	/**
+	 * Sets up the tick function and creates the continuable execution phase.
+	 *
+	 * @param Level The level whose tick the phase tick function registers with
+	 * @param InTickGroup The tick group the phase tick function runs in
+	 * @param InPhaseName The tick function phase name, used for diagnostics and the continuation node
+	 * @param ChainAfterPhase The phase this one's continuation runs after, or nullptr for the chain head
+	 * @param ExecutionPhaseName The graph phase name; defaults to InPhaseName when empty
+	 */
+	UE_API void Initialize(ULevel* Level, ETickingGroup InTickGroup, const FString& InPhaseName, FExecutionPhase* ChainAfterPhase, const FString& ExecutionPhaseName = FString());
+
+	/**
+	 * Creates a stand alone execution phase: no tick function, continued through delegates and graph links.
+	 *
+	 * @param InPhaseName The phase name, used for diagnostics and the continuation node
+	 */
+	UE_API void InitializeStandAlone(const FString& InPhaseName);
+
+	/**
+	 * Destroys the execution phase and unregisters the tick function.
+	 */
+	UE_API void Deinitialize(FExecutionManager* Manager);
+
 	FString PhaseName;
-	FExecutionPhase* ExecutionPhase = nullptr;
-	FUpdateConnector ContinuationConnector;
+	FContinuableExecutionPhase* ExecutionPhase = nullptr;
 	// Used for gettting called other moments than tick functions
-	FDelegateHandle DelegateHandle; 
+	FDelegateHandle DelegateHandle;
 };
 
 // It is unsafe to copy FTickFunctions and any subclasses of FTickFunction should specify the type trait WithCopy = false
@@ -76,6 +98,14 @@ public:
 	{
 		return &PrePhysics;
 	}
+	FExecutionPhase* GetTransformComputation() const
+	{
+		return TransformComputation;
+	}
+	FExecutionPhase* GetPrePhysicsTransformUpdated() const
+	{
+		return PrePhysicsTransformUpdated;
+	}
 	FExecutionPhase* GetStartPhysics() const
 	{
 		return StartPhysics.ExecutionPhase;
@@ -107,6 +137,10 @@ protected:
 	TObjectPtr<UExecutionSubsystem>	ExecutionSystem;
 	
 	FWorldExecutionPhase PrePhysics;
+	/** Stand-alone graph computing the transform hierarchy; scheduled between the Gameplay and TransformUpdated windows, and at the entry of the EndFrame window. */
+	FStandAloneExecutionPhase* TransformComputation = nullptr;
+	/** Window at the end of the PrePhysics tick: consumers of the finalized transforms run here, right before the physics simulation. */
+	FExecutionPhase* PrePhysicsTransformUpdated = nullptr;
 	FWorldExecutionPhase StartPhysics;
 	FWorldExecutionPhase DuringPhysics;
 	FWorldExecutionPhase EndPhysics;

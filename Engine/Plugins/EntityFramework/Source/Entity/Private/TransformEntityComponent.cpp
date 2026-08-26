@@ -4,6 +4,7 @@
 #include "Entity.h"
 #include "EntityReplicationUtil.h"
 #include "EntityVerseEngineSubsystem.h"
+#include "ExecutionEngine.h"
 #include "ExecutionManager.h"
 #include "MassEngineTypes.h"
 #include "MassCommonFragments.h"
@@ -121,13 +122,9 @@ FVTransform transform_component::GetGlobalTransform() const
 	// need to update our dependent transform before changing ours
 	if (ensureMsgf(IsInGameThread(), TEXT("Consider using GetGlobalFTransformDirect on other threads")))
 	{
-		for (FUpdateConnectorWeak Dependent : LastDependentTransformUpdateConnectors)
+		if (FExecutionManager::Get().IsSignaled(UpdateTransformsConnector))
 		{
-			if (FExecutionManager::Get().IsSignaled(Dependent))
-			{
-				const_cast<transform_component*>(this)->ReevaluateOriginAndUpdateTransform();
-				break;
-			}
+			const_cast<transform_component*>(this)->ReevaluateOriginAndUpdateTransform();
 		}
 	}
 
@@ -145,13 +142,9 @@ FVTransform transform_component::GetLocalTransform() const
 	// need to update our dependent transform before changing ours
 	if (ensureMsgf(IsInGameThread(), TEXT("Consider using GetLocalFTransformDirect on other threads")))
 	{
-		for (FUpdateConnectorWeak Dependent : LastDependentTransformUpdateConnectors)
+		if (FExecutionManager::Get().IsSignaled(UpdateTransformsConnector))
 		{
-			if (FExecutionManager::Get().IsSignaled(Dependent))
-			{
-				const_cast<transform_component*>(this)->ReevaluateOriginAndUpdateTransform();
-				break;
-			}
+			const_cast<transform_component*>(this)->ReevaluateOriginAndUpdateTransform();
 		}
 	}
 
@@ -651,13 +644,24 @@ void transform_component::ReevaluateOriginAndUpdateTransform(EOriginChangedTrans
 			FUpdateDependencies GlobalTransformDeps;
 			for (const FUpdateConnectorWeak& DependentConnector : NewDependentTransformUpdateConnectors)
 			{
-				GlobalTransformDeps.RunAfter.Add(DependentConnector);
+				GlobalTransformDeps.SignaledBy.Add(DependentConnector);
 			}
 			if (TransformChangedConnector.IsConnected())
 			{
-				GlobalTransformDeps.RunBefore.Add(TransformChangedConnector);
+				GlobalTransformDeps.Signaling.Add(TransformChangedConnector);
 			}
-			UpdateTransformsConnector = FExecutionManager::Get().RegisterObject(this, &transform_component::UpdateTransforms, GlobalTransformDeps);
+
+			// Gather the propagation into the world's stand-alone TransformComputation graph so it runs at explicit points
+			// (between the Gameplay and TransformUpdated windows, and at EndFrame); without a world it stays floating and runs with the signaled graphs.
+			const UWorld* World = GetWorld();
+			if (UWorldExecutionSubsystem* ExecutionSubsystem = World ? World->GetSubsystem<UWorldExecutionSubsystem>() : nullptr)
+			{
+				UpdateTransformsConnector = ExecutionSubsystem->GetTransformComputation()->RegisterObject(this, &transform_component::UpdateTransforms, GlobalTransformDeps);
+			}
+			else
+			{
+				UpdateTransformsConnector = FExecutionManager::Get().RegisterObject(this, &transform_component::UpdateTransforms, GlobalTransformDeps);
+			}
 		}
 	
 		UWorld* World = GetWorld();

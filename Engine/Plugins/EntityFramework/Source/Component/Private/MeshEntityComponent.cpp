@@ -14,6 +14,7 @@
 #include "Entity.h"
 #include "EntityReplicationUtil.h"
 #include "EntityTypedElementSupport.h"
+#include "ExecutionEngine.h"
 #include "ExecutionManager.h"
 #include "Materials/MaterialInterface.h"
 #include "MeshEntityComponentBaseImpl.h"
@@ -127,10 +128,6 @@ namespace verse {
 		TransformComponent = UE::SceneGraphAPI::GetOrCreateComponentByType<transform_component>(Entity);
 		checkf(TransformComponent.IsValid(), TEXT("This mesh component is expecting a transform component"));
 
-		FUpdateDependencies Deps;
-		Deps.RunAfter.Add(TransformComponent->GetTransformChangedConnector());
-		UpdateMeshTransformConnector = FExecutionManager::Get().RegisterObject(this, &mesh_component::UpdateMeshTransform, Deps);
-
 		// If impl is not set, we need to determine the factory from our asset reference
 		const FImplementationFactory* ImplFactory = nullptr;
 		FName SelectedImplKey;
@@ -216,7 +213,6 @@ namespace verse {
 		RigidBodyImpl = nullptr;
 
 		TransformComponent.Reset();
-		FExecutionManager::Get().Unregister(UpdateMeshTransformConnector);
 
 		Super::OnUninitializingInternal();
 	}
@@ -224,6 +220,21 @@ namespace verse {
 	void mesh_component::OnAddedToSceneInternal()
 	{
 		Super::OnAddedToSceneInternal();
+
+		// Anchored in the world's PrePhysicsTransformUpdated window, gated on the transform-changed connector's signal:
+		// the impl and rigid body receive the finalized entity transform right after the TransformComputation graph computed it, before the physics simulation.
+		// Signals raised later in the frame are consumed at the next frame's window.
+		FUpdateDependencies Deps;
+		Deps.SignaledBy.Add(TransformComponent->GetTransformChangedConnector());
+		const UWorld* World = GetWorld();
+		if (UWorldExecutionSubsystem* ExecutionSubsystem = World ? World->GetSubsystem<UWorldExecutionSubsystem>() : nullptr)
+		{
+			UpdateMeshTransformConnector = ExecutionSubsystem->GetPrePhysicsTransformUpdated()->RegisterObject(this, &mesh_component::UpdateMeshTransform, Deps);
+		}
+		else
+		{
+			UpdateMeshTransformConnector = FExecutionManager::Get().RegisterObject(this, &mesh_component::UpdateMeshTransform, Deps);
+		}
 
 		if (Impl)
 		{
@@ -248,6 +259,11 @@ namespace verse {
 
 	void mesh_component::OnRemovingFromSceneInternal()
 	{
+		if (UpdateMeshTransformConnector.IsConnected())
+		{
+			FExecutionManager::Get().Unregister(UpdateMeshTransformConnector);
+		}
+
 		if (IsValid(RigidBodyImpl))
 		{
 			RigidBodyImpl->RemoveFromPhysicsScene();
@@ -588,6 +604,7 @@ namespace verse {
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(mesh_component::UpdateMeshTransform);
 
+		// Impls should prefer connecting directly to the transform component's transform-changed connector (as FMeshEntityComponentImpl does); this callback remains for simple impls.
 		if (Impl)
 		{
 			Impl->UpdateMeshTransform(DeltaTime);
@@ -1092,6 +1109,11 @@ namespace verse {
 		if (bShouldUpdateOverlaps && !OverlapUpdateConnector.IsConnected())
 		{
 			OverlapUpdateConnector = FExecutionManager::Get().RegisterObject(this, &mesh_component::FindOverlaps, FUpdateDependencies());
+			// Need to pre-populate the OldOverlaps cache in rigid body, so we can send correctly produce from now on the entered and exited overlaps events
+			if (RigidBodyImpl)
+			{
+				RigidBodyImpl->GenerateOverlapEvents(GetTransform(),{},{},{},{});
+			}
 		}
 
 		if (!bShouldUpdateOverlaps && OverlapUpdateConnector.IsConnected())
