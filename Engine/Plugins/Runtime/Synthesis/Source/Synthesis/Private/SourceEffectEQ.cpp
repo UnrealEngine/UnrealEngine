@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SourceEffects/SourceEffectEQ.h"
+#include "AudioMixer.h"
 #include "Algo/Transform.h"
 #include "DSP/Filter.h"
 
@@ -11,8 +12,6 @@ FSourceEffectEQ::FSourceEffectEQ()
 	, NumChannels(0)
 	, AudioDeviceId(INDEX_NONE)
 {
-	FMemory::Memzero((void*)InAudioFrame, sizeof(float)*2);
-	FMemory::Memzero((void*)OutAudioFrame, sizeof(float)*2);
 }
 
 void FSourceEffectEQ::Init(const FSoundEffectSourceInitData& InitData)
@@ -219,6 +218,11 @@ void USourceEffectEQPreset::PostLoad()
 		}
 	}
 #endif // WITH_EDITORONLY_DATA
+}
+
+int32 USourceEffectEQPreset::GetMaxSupportedChannels() const
+{
+	return AUDIO_MIXER_MAX_OUTPUT_CHANNELS;
 }
 
 void USourceEffectEQPreset::SetSettings(const FSourceEffectEQSettings& InSettings)

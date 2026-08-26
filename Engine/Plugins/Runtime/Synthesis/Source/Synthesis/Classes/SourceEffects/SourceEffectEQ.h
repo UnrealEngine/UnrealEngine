@@ -107,8 +107,6 @@ protected:
 	TArray<Audio::FModulationDestination> BandwidthMods;
 	TArray<Audio::FModulationDestination> GainMods;
 
-	float InAudioFrame[2];
-	float OutAudioFrame[2];
 	float SampleRate;
 	int32 NumChannels;
 	uint32 AudioDeviceId;
@@ -125,6 +123,9 @@ public:
 	UE_API virtual void OnInit() override;
 
 	UE_API virtual void PostLoad() override;
+
+	// The biquad bank (Audio::FBiquadFilter) and ProcessAudio() already handle arbitrary channel counts;
+	UE_API virtual int32 GetMaxSupportedChannels() const override;
 
 	virtual FColor GetPresetColor() const override { return FColor(53.0f, 158.0f, 153.0f); }
 
