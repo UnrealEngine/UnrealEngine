@@ -140,6 +140,12 @@ namespace UE::InputThread::Private
 	// thread only.
 	static bool GInputSystemInitialized = false;
 
+	static bool AllowHeadlessInputThread()
+	{
+		static const bool bAllowHeadless = FParse::Param(FCommandLine::Get(), TEXT("AllowHeadlessInputThread"));
+		return bAllowHeadless;
+	}
+
 	// Apply -InputThread / -NoInputThread command line overrides to the CVar. Called once
 	// at Startup so the override is in effect when Startup samples the CVar.
 	static void ApplyCommandLineOverrides()
@@ -164,6 +170,17 @@ bool FInputThread::ShouldCreateInputThread()
 		UE_LOGF(LogInputThread, Log, "InputThread disabled: platform has not opted in via FPlatformMisc::AllowInputThread.");
 		return false;
 	}
+	
+#if !UE_BUILD_SHIPPING
+	// -AllowHeadlessInputThread will force the input thread to be created, even in a headless app
+	// This can be useful for automated testing where you want to run a full test process using the input
+	// thread pipeline to validate possession/input processing pipelines
+	if (UE::InputThread::Private::AllowHeadlessInputThread())
+	{
+		UE_LOGF(LogInputThread, Log, "InputThread headless/unattended checks bypassed: -AllowHeadlessInputThread is on the command line.");
+		return true;
+	}
+#endif
 	
 	// Skip apps that can't render or otherwise can't provide input
 	if (!FApp::CanEverRender())
