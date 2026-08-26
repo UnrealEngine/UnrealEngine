@@ -991,6 +991,13 @@ FName FComponentEditorUtils::FindVariableNameGivenComponentInstance(const UActor
 			AActor* OwnerCDO = CastChecked<AActor>(OwnerClass->GetDefaultObject());
 			check(OwnerCDO->HasAnyFlags(RF_ClassDefaultObject));
 
+			// This function can run during blueprint compilation, in which case the CDO can point at
+			// an up to date class - we avoid reading data in that case:
+			if (!OwnerCDO->IsA(OwnerClass))
+			{
+				return nullptr;
+			}
+
 			for (TFieldIterator<FObjectProperty> PropIt(OwnerClass, EFieldIteratorFlags::IncludeSuper); PropIt; ++PropIt)
 			{
 				FObjectProperty* TestProperty = *PropIt;
