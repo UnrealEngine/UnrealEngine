@@ -2998,6 +2998,19 @@ void SRigHierarchy::PostUndo(bool bSuccess)
 FReply SRigHierarchy::OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
 	TArray<FRigHierarchyKey> DraggedElements = GetSelectedKeys();
+
+	// A ctrl + click on an already selected row removes that row from the selection (see STableRow::OnMouseButtonDown),
+	// so the element the user grabbed is no longer part of the selection by the time the drag is detected. MyGeometry is
+	// the geometry of the row the drag started on, so pick up the item under its center and drag that as well.
+	const FVector2f RowCenterInScreenSpace = MyGeometry.LocalToAbsolute(MyGeometry.GetLocalSize() * 0.5f);
+	if (const TSharedPtr<FRigHierarchyTreeElement>* GrabbedItem = TreeView->FindItemAtPosition(FVector2D(RowCenterInScreenSpace)))
+	{
+		if ((*GrabbedItem)->Key.IsValid())
+		{
+			DraggedElements.AddUnique((*GrabbedItem)->Key);
+		}
+	}
+
 	if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton) && DraggedElements.Num() > 0)
 	{
 		if (TSharedPtr<IControlRigBaseEditor> EditorPtr = ControlRigEditor.Pin())
