@@ -62,6 +62,12 @@ namespace MontageCVars
 		TEXT("a.Montage.UseForcedSequencerMontageLoopBehavior"),
 		bUseForcedSequencerMontageLoopBehavior,
 		TEXT(" When true, if a montage is updated from Sequencer by utilising forced positions also handle wrapping correctly when the Sequencer loops"));
+		
+	static bool bSnapPositionToBranchingPointMarkerInAdvance = true;
+	static FAutoConsoleVariableRef CVarSnapPositionToBranchingPointMarkerInAdvance(
+		TEXT("a.Montage.SnapPositionToBranchingPointMarkerInAdvance"),
+		bSnapPositionToBranchingPointMarkerInAdvance,
+		TEXT(" When true, a montage position will be snapped to Branching Point Marker trigger time when advancing during substep."));
 	
 } // end namespace MontageCVars
 
@@ -2329,6 +2335,17 @@ EMontageSubStepResult FMontageSubStepper::Advance(float& InOut_P_Original, const
 		// Note that we don't worry about looping and wrapping around here.
 		// We step per section to simplify code to extract notifies/root motion/etc.
 		InOut_P_Original += DeltaMove;
+
+		if (MontageCVars::bSnapPositionToBranchingPointMarkerInAdvance
+			&& OutBranchingPointMarkerPtr && *OutBranchingPointMarkerPtr)
+		{
+			// Snap position to the branching point marker's trigger time to avoid floating-point precision errors.
+			// We firstly calculate DeltaMove as (BranchingPointTime - CurrentPosition), then add it to the current position.
+			// Float point inaccuracy may happen so the new position could be smaller than the trigger time.
+			// Then at next iteration the branching point search can find the same marker again,
+			// causing the notify to fire twice unexpectedly.
+			InOut_P_Original = (*OutBranchingPointMarkerPtr)->TriggerTime;
+		}
 
 		// Decrease RemainingTime with actual time elapsed 
 		// So we can take more substeps as needed.
