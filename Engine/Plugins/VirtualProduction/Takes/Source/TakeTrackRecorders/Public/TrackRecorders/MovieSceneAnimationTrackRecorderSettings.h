@@ -76,6 +76,13 @@ public:
 	/** The method to record timecode values onto bones */
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Animation Recorder Settings", meta = (ShowOnlyInnerProperties))
 	FTimecodeBoneMethod TimecodeBoneMethod;
+
+	/**
+	 * If true, the track recorder can create more than one AnimSequence if the recorded component's skinned asset or skeleton changes.
+	 * If false, the track recorder will create at most one AnimSequence, and stop recording if the skinned asset or skeleton changes.
+	 */
+	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Animation Recorder Settings")
+	bool bHandleSkeletonChanges;
 };
 
 UCLASS(MinimalAPI, BlueprintType, config = EditorSettings, DisplayName = "Animation Recorder Settings")

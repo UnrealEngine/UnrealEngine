@@ -17,6 +17,7 @@ UMovieSceneAnimationTrackRecorderEditorSettings::UMovieSceneAnimationTrackRecord
 	, TangentMode()
 	, bRemoveRootAnimation(true)
 	, bSetRetargetSourceAsset(true)
+	, bHandleSkeletonChanges(true)
 {
 	TimecodeBoneMethod.BoneMode = ETimecodeBoneMode::Root;
 }
