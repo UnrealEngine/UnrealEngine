@@ -300,18 +300,6 @@ FUtf8StringView GetScopePath(FUtf8StringView QualifiedName)
 	return Qualifier;
 }
 
-FString GetModuleClassName(FUtf8StringView RootPath, FUtf8StringView ScopePath)
-{
-	FString RelativePath(ScopePath);
-	RelativePath.RemoveFromStart(FString(RootPath));
-
-	// Every segment of the module's path within its package, joined up.
-	// ParseIntoArray drops the empty segment left by the leading separator.
-	TArray<FString> Segments;
-	RelativePath.ParseIntoArray(Segments, TEXT("/"));
-	return FString::Join(Segments, TEXT("_"));
-}
-
 template <typename CharType>
 TStringBuilderWithBuffer<CharType, DefaultNameLength> GetVersePackageNameForVni(TStringView<CharType> MountPointName, TStringView<CharType> CppModuleName)
 {

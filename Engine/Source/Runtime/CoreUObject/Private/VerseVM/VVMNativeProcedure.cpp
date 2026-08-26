@@ -19,7 +19,6 @@ template <typename TVisitor>
 void VNativeProcedure::VisitReferencesImpl(TVisitor& Visitor)
 {
 	Visitor.Visit(Name, TEXT("Name"));
-	Visitor.Visit(Package, TEXT("Package"));
 }
 
 void VNativeProcedure::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
@@ -39,7 +38,7 @@ void VNativeProcedure::SerializeLayout(FAllocationContext Context, VNativeProced
 {
 	if (Visitor.IsLoading())
 	{
-		This = new (Context.AllocateFastCell(sizeof(VNativeProcedure))) VNativeProcedure(Context, /*InNumPositionalParameters*/ 0, /*InThunk*/ nullptr, /*InName*/ nullptr, /*InPackage*/ nullptr);
+		This = new (Context.AllocateFastCell(sizeof(VNativeProcedure))) VNativeProcedure(Context, /*InNumPositionalParameters*/ 0, /*InThunk*/ nullptr, /*InName*/ nullptr);
 	}
 }
 
@@ -47,7 +46,6 @@ void VNativeProcedure::SerializeImpl(FAllocationContext Context, FStructuredArch
 {
 	Visitor.Visit(NumPositionalParameters, TEXT("NumPositionalParameters"));
 	Visitor.Visit(Name, TEXT("Name"));
-	Visitor.Visit(Package, TEXT("Package"));
 }
 
 void VNativeProcedure::SetThunk(Verse::VPackage* Package, FUtf8StringView VerseScopePath, FUtf8StringView DecoratedName, FThunkFn NativeThunkPtr)

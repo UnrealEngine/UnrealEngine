@@ -22,7 +22,6 @@ TGlobalTrivialEmergentTypePtr<&VProcedure::StaticCppClassInfo> VProcedure::Globa
 template <typename TVisitor>
 void VProcedure::VisitReferencesImpl(TVisitor& Visitor)
 {
-	Visitor.Visit(Package, TEXT("Package"));
 	Visitor.Visit(FilePath, TEXT("FilePath"));
 	Visitor.Visit(Name, TEXT("Name"));
 	Visitor.Visit(GetNamedParamsBegin(), GetNamedParamsEnd(), TEXT("NamedParams"));
@@ -180,7 +179,6 @@ void VProcedure::SerializeLayout(FAllocationContext Context, VProcedure*& This, 
 
 void VProcedure::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
 {
-	Visitor.Visit(Package, TEXT("Package"));
 	Visitor.Visit(FilePath, TEXT("FilePath"));
 	Visitor.Visit(Name, TEXT("Name"));
 	Visitor.Visit(NumRegisters, TEXT("NumRegisters"));

@@ -184,10 +184,6 @@ inline FUtf8StringView GetQualifier(FUtf8StringView QualifiedName)
 // The inverse of GetDecoratedName. Empty if the name is not a full path.
 COREUOBJECT_API FUtf8StringView GetScopePath(FUtf8StringView QualifiedName);
 
-// The name of the class generated for the module at ScopePath, in a package rooted at RootPath.
-// Nested modules are flattened with '_': ("/A/B", "/A/B/Outer/Inner") -> "Outer_Inner".
-COREUOBJECT_API FString GetModuleClassName(FUtf8StringView RootPath, FUtf8StringView ScopePath);
-
 //--------------------------------------------------------------------------------------------------------------------
 // Property name conversions
 //

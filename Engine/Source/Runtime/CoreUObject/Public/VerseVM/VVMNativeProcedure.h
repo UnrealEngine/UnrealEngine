@@ -11,7 +11,6 @@
 #include "VVMScope.h"
 #include "VVMType.h"
 #include "VerseVM/VVMNames.h"
-#include "VerseVM/VVMPackage.h"
 
 namespace Verse
 {
@@ -41,12 +40,9 @@ struct VNativeProcedure : VCell
 
 	TWriteBarrier<VUniqueString> Name;
 
-	// The package this procedure was compiled into, or null for internal helpers.
-	TWriteBarrier<VPackage> Package;
-
-	AUTORTFM_DISABLE static VNativeProcedure& New(FAllocationContext Context, uint32 NumPositionalParameters, FThunkFn Thunk, VUniqueString& InName, VPackage* InPackage)
+	AUTORTFM_DISABLE static VNativeProcedure& New(FAllocationContext Context, uint32 NumPositionalParameters, FThunkFn Thunk, VUniqueString& InName)
 	{
-		return *new (Context.AllocateFastCell(sizeof(VNativeProcedure))) VNativeProcedure(Context, NumPositionalParameters, Thunk, &InName, InPackage);
+		return *new (Context.AllocateFastCell(sizeof(VNativeProcedure))) VNativeProcedure(Context, NumPositionalParameters, Thunk, &InName);
 	}
 
 	// Lookup a native function and set it's thunk to a C++ function
@@ -57,12 +53,11 @@ struct VNativeProcedure : VCell
 	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
 private:
-	AUTORTFM_DISABLE VNativeProcedure(FAllocationContext Context, uint32 InNumPositionalParameters, FThunkFn InThunk, VUniqueString* InName, VPackage* InPackage)
+	AUTORTFM_DISABLE VNativeProcedure(FAllocationContext Context, uint32 InNumPositionalParameters, FThunkFn InThunk, VUniqueString* InName)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 		, NumPositionalParameters(InNumPositionalParameters)
 		, Thunk(InThunk)
 		, Name(Context, InName)
-		, Package(Context, InPackage)
 	{
 	}
 };

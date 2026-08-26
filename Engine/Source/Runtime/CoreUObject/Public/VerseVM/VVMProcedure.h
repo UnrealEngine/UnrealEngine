@@ -49,15 +49,11 @@ FRegisterName                  RegisterName[1]
 ...
 FRegisterName                  RegisterName[NumRegisterNames - 1]
 */
-struct VPackage;
-
 struct VProcedure : VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	// The package this procedure was compiled into, or null for internal helpers.
-	TWriteBarrier<VPackage> Package;
 	// Used by the debugger when checking breakpoints
 	TWriteBarrier<VUniqueString> FilePath;
 	// Used by the debugger when showing stack frames
