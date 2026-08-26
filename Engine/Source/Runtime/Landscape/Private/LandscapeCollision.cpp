@@ -1178,9 +1178,9 @@ ULandscapeHeightfieldCollisionComponent::FWriteRuntimeDataParams ULandscapeHeigh
 	const FCollisionSampleInfo Info = GetCollisionSampleInfo();
 
 	const uint16* Heights = (const uint16*)CollisionHeightData.LockReadOnly();
-	checkf(Heights != nullptr, TEXT("Unreadable bulk data"));
-	checkf(CollisionHeightData.GetElementCount() == Info.NumSamples + Info.NumSimpleSamples, 
-		TEXT("Invalid collision height data element count : %lld found while there should be (%d samples + %d simple samples)"), CollisionHeightData.GetElementCount(), Info.NumSamples, Info.NumSimpleSamples);
+	checkf(Heights != nullptr, TEXT("Unreadable collision height bulk data on %s"), *GetPathName());
+	checkf(CollisionHeightData.GetElementCount() == Info.NumSamples + Info.NumSimpleSamples,
+		TEXT("Invalid collision height data element count on %s : %lld found while there should be (%d samples + %d simple samples)"), *GetPathName(), CollisionHeightData.GetElementCount(), Info.NumSamples, Info.NumSimpleSamples);
 	const uint16* SimpleHeights = Heights + Info.NumSamples;
 
 	// Physical material data from layer system
@@ -1189,9 +1189,9 @@ ULandscapeHeightfieldCollisionComponent::FWriteRuntimeDataParams ULandscapeHeigh
 	if (DominantLayerData.GetElementCount())
 	{
 		DominantLayers = (const uint8*)DominantLayerData.LockReadOnly();
-		checkf(DominantLayers != nullptr, TEXT("Unreadable bulk data"));
+		checkf(DominantLayers != nullptr, TEXT("Unreadable dominant layer bulk data on %s"), *GetPathName());
 		checkf(DominantLayerData.GetElementCount() == Info.NumSamples + Info.NumSimpleSamples,
-			TEXT("Invalid dominant layer data element count : %lld found while there should be (%d samples + %d simple samples)"), DominantLayerData.GetElementCount(), Info.NumSamples, Info.NumSimpleSamples);
+			TEXT("Invalid dominant layer data element count on %s : %lld found while there should be (%d samples + %d simple samples)"), *GetPathName(), DominantLayerData.GetElementCount(), Info.NumSamples, Info.NumSimpleSamples);
 		SimpleDominantLayers = DominantLayers + Info.NumSamples;
 	}
 
@@ -1201,9 +1201,9 @@ ULandscapeHeightfieldCollisionComponent::FWriteRuntimeDataParams ULandscapeHeigh
 	if (PhysicalMaterialRenderData.GetElementCount())
 	{
 		RenderPhysicalMaterialIds = (const uint8*)PhysicalMaterialRenderData.LockReadOnly();
-		checkf(RenderPhysicalMaterialIds != nullptr, TEXT("Unreadable bulk data"));
+		checkf(RenderPhysicalMaterialIds != nullptr, TEXT("Unreadable physical material render bulk data on %s"), *GetPathName());
 		checkf(PhysicalMaterialRenderData.GetElementCount() == Info.NumSamples + Info.NumSimpleSamples,
-			TEXT("Invalid physical material render data element count : %lld found while there should be (%d samples + %d simple samples)"), PhysicalMaterialRenderData.GetElementCount(), Info.NumSamples, Info.NumSimpleSamples);
+			TEXT("Invalid physical material render data element count on %s : %lld found while there should be (%d samples + %d simple samples)"), *GetPathName(), PhysicalMaterialRenderData.GetElementCount(), Info.NumSamples, Info.NumSimpleSamples);
 		SimpleRenderPhysicalMaterialIds = RenderPhysicalMaterialIds + Info.NumSamples;
 	}
 
