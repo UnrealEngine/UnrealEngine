@@ -811,10 +811,14 @@ void FMaterialRenderProxy::InitRHI(FRHICommandListBase& RHICmdList)
 #endif // WITH_EDITOR
 }
 
+/** Requests waiting for a material rendering-thread shader map. Guarded by DeferredUniformExpressionCacheRequestsMutex. */
+static TSet<FMaterialRenderProxy*> GPendingShaderMapUniformExpressionCacheRequests;
+
 void FMaterialRenderProxy::CancelCacheUniformExpressions()
 {
 	DeferredUniformExpressionCacheRequestsMutex.Lock();
 	DeferredUniformExpressionCacheRequests.Remove(this);
+	GPendingShaderMapUniformExpressionCacheRequests.Remove(this);
 	DeferredUniformExpressionCacheRequestsMutex.Unlock();
 }
 
@@ -830,6 +834,7 @@ void FMaterialRenderProxy::ReleaseRHI()
 
 	DeferredUniformExpressionCacheRequestsMutex.Lock();
 	bool bRemoved = DeferredUniformExpressionCacheRequests.Remove(this) != 0;
+	bRemoved |= GPendingShaderMapUniformExpressionCacheRequests.Remove(this) != 0;
 	DeferredUniformExpressionCacheRequestsMutex.Unlock();
 
 	if (bRemoved)
@@ -903,6 +908,33 @@ const FMaterial& FMaterialRenderProxy::GetIncompleteMaterialWithFallback(ERHIFea
 	return *Material;
 }
 
+static void EvaluateUniformExpressionsForActiveFeatureLevels(FRHICommandListBase& RHICmdList, FMaterialRenderProxy& MaterialProxy, FUniformExpressionCacheAsyncUpdater* Updater, bool& bOutShaderMapPending)
+{
+	bOutShaderMapPending = false;
+
+	UMaterialInterface::IterateOverActiveFeatureLevels([&](ERHIFeatureLevel::Type InFeatureLevel)
+	{
+		// Don't bother caching if we'll be falling back to a different FMaterialRenderProxy for rendering anyway
+		const FMaterial* Material = MaterialProxy.GetMaterialNoFallback(InFeatureLevel);
+		if (!Material || !Material->GetRenderingThreadShaderMap())
+		{
+			// Retiring this request would strand the invalidated cache until an unrelated recache.
+			bOutShaderMapPending = true;
+			return;
+		}
+
+		FUniformExpressionCache& UniformExpressionCache = MaterialProxy.UniformExpressionCache[(int32)InFeatureLevel];
+		if (UniformExpressionCache.CachedUniformExpressionShaderMap == Material->GetRenderingThreadShaderMap())
+		{
+			return;
+		}
+
+		FMaterialRenderContext MaterialRenderContext(&MaterialProxy, *Material, nullptr);
+		MaterialRenderContext.bShowSelection = GIsEditor;
+		MaterialProxy.EvaluateUniformExpressions(RHICmdList, UniformExpressionCache, MaterialRenderContext, Updater);
+	});
+}
+
 void FMaterialRenderProxy::UpdateDeferredCachedUniformExpressions(FRHICommandListBase& RHICmdList, UE::Tasks::FTask* TaskIfAsync)
 {
 	LLM_SCOPE(ELLMTag::Materials);
@@ -924,6 +956,8 @@ void FMaterialRenderProxy::UpdateDeferredCachedUniformExpressions(FRHICommandLis
 
 	DeferredUniformExpressionCacheRequestsMutex.Lock();
 	TSet<FMaterialRenderProxy*> UniformExpressions = MoveTemp(DeferredUniformExpressionCacheRequests);
+	UniformExpressions.Append(MoveTemp(GPendingShaderMapUniformExpressionCacheRequests));
+	GPendingShaderMapUniformExpressionCacheRequests.Reset();
 	DeferredUniformExpressionCacheRequestsMutex.Unlock();
 
 	auto EvaluateUniformExpressionsLambda = [RHICmdListTask, bAllowAsyncUpdate, UniformExpressions = MoveTemp(UniformExpressions)]
@@ -944,19 +978,18 @@ void FMaterialRenderProxy::UpdateDeferredCachedUniformExpressions(FRHICommandLis
 				UE_LOGF(LogMaterial, Fatal, "FMaterialRenderProxy deleted and GC mark was: %i", MaterialProxy->IsMarkedForGarbageCollection());
 			}
 
-			UMaterialInterface::IterateOverActiveFeatureLevels([&](ERHIFeatureLevel::Type InFeatureLevel)
-			{
-				// Don't bother caching if we'll be falling back to a different FMaterialRenderProxy for rendering anyway
-				const FMaterial* Material = MaterialProxy->GetMaterialNoFallback(InFeatureLevel);
-				if (Material && Material->GetRenderingThreadShaderMap())
-				{
-					FMaterialRenderContext MaterialRenderContext(MaterialProxy, *Material, nullptr);
-					MaterialRenderContext.bShowSelection = GIsEditor;
-					MaterialProxy->EvaluateUniformExpressions(*RHICmdListTask, MaterialProxy->UniformExpressionCache[(int32)InFeatureLevel], MaterialRenderContext, UpdaterIfEnabled);
-				}
-			});
+			bool bShaderMapPending = false;
+			EvaluateUniformExpressionsForActiveFeatureLevels(*RHICmdListTask, *MaterialProxy, UpdaterIfEnabled, bShaderMapPending);
 
-			MaterialProxy->FinishCacheUniformExpressions();
+			if (bShaderMapPending)
+			{
+				UE::TScopeLock Lock(DeferredUniformExpressionCacheRequestsMutex);
+				GPendingShaderMapUniformExpressionCacheRequests.Add(MaterialProxy);
+			}
+			else
+			{
+				MaterialProxy->FinishCacheUniformExpressions();
+			}
 		}
 
 		if (UpdaterIfEnabled)
@@ -985,10 +1018,40 @@ void FMaterialRenderProxy::UpdateDeferredCachedUniformExpressions()
 	UpdateDeferredCachedUniformExpressions(FRHICommandListImmediate::Get());
 }
 
+static bool IsWaitingForRenderingThreadShaderMap(const FMaterialRenderProxy& MaterialProxy)
+{
+	bool bWaiting = false;
+
+	UMaterialInterface::IterateOverActiveFeatureLevels([&MaterialProxy, &bWaiting](ERHIFeatureLevel::Type InFeatureLevel)
+	{
+		const FMaterial* Material = MaterialProxy.GetMaterialNoFallback(InFeatureLevel);
+		if (!Material || !Material->GetRenderingThreadShaderMap())
+		{
+			bWaiting = true;
+		}
+	});
+
+	return bWaiting;
+}
+
 bool FMaterialRenderProxy::HasDeferredUniformExpressionCacheRequests()
 {
 	UE::TScopeLock Lock(DeferredUniformExpressionCacheRequestsMutex);
-	return DeferredUniformExpressionCacheRequests.Num() > 0;
+
+	if (DeferredUniformExpressionCacheRequests.Num() > 0)
+	{
+		return true;
+	}
+
+	for (const FMaterialRenderProxy* MaterialProxy : GPendingShaderMapUniformExpressionCacheRequests)
+	{
+		if (!IsWaitingForRenderingThreadShaderMap(*MaterialProxy))
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 #if WITH_EDITOR
