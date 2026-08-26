@@ -367,7 +367,9 @@ void FAudioDeviceManager::UnregisterWorld(UWorld* InWorld, Audio::FDeviceId Devi
 			FAudioDeviceWorldDelegates::OnWorldUnregisteredWithAudioDevice.Broadcast(InWorld, DeviceId);
 		}
 
-		if (MainAudioDeviceHandle.World.Get() == InWorld)
+		// During GC, a WeakObjectPtr::Get() on an unreachable object returns null even when the raw pointers match,
+		// so GetEvenIfUnreachable() is required here to reliably clear the handle.
+		if (MainAudioDeviceHandle.World.GetEvenIfUnreachable() == InWorld)
 		{
 			MainAudioDeviceHandle.World.Reset();
 		}

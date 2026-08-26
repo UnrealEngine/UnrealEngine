@@ -132,14 +132,15 @@ bool UAudioBusSubsystem::IsAudioBusActive(Audio::FAudioBusKey InAudioBusKey) con
 
 Audio::FPatchInput UAudioBusSubsystem::AddPatchInputForAudioBus(Audio::FAudioBusKey InAudioBusKey, int32 InFrames, int32 InChannels, float InGain)
 {
-	Audio::FMixerSourceManager* SourceManager = GetMutableSourceManager();
-	check(SourceManager);
-
+	// MixerDevice can be null during shutdown.
 	Audio::FMixerDevice* MixerDevice = GetMutableMixerDevice();
 	if (!MixerDevice)
 	{
 		return Audio::FPatchInput();
 	}
+
+	Audio::FMixerSourceManager* SourceManager = MixerDevice->GetSourceManager();
+	check(SourceManager);
 
 	Audio::FPatchInput PatchInput = MixerDevice->MakePatch(InFrames, InChannels, InGain);
 	SourceManager->AddPendingAudioBusConnection(InAudioBusKey, InChannels, false, PatchInput);
@@ -148,14 +149,15 @@ Audio::FPatchInput UAudioBusSubsystem::AddPatchInputForAudioBus(Audio::FAudioBus
 
 Audio::FPatchOutputStrongPtr UAudioBusSubsystem::AddPatchOutputForAudioBus(Audio::FAudioBusKey InAudioBusKey, int32 InFrames, int32 InChannels, float InGain)
 {
-	Audio::FMixerSourceManager* SourceManager = GetMutableSourceManager();
-	check(SourceManager);
-
+	// MixerDevice can be null during shutdown.
 	Audio::FMixerDevice* MixerDevice = GetMutableMixerDevice();
 	if (!MixerDevice)
 	{
 		return nullptr;
 	}
+
+	Audio::FMixerSourceManager* SourceManager = MixerDevice->GetSourceManager();
+	check(SourceManager);
 
 	Audio::FPatchOutputStrongPtr PatchOutput = MixerDevice->MakePatch(InFrames, InChannels, InGain);
 	SourceManager->AddPendingAudioBusConnection(InAudioBusKey, InChannels, false, PatchOutput);
