@@ -411,9 +411,9 @@ FSavePackageResultStruct FSaveContext::GetFinalResult()
 		// the package isn't actually in the export map, but that is ok, we add it as export anyway for error checking
 		ResultData.Exports.Reserve(GetExports().Num() + 1);
 		ResultData.Exports.Add(GetPackage());
-		for (const FTaggedExport& ExportData : GetExports())
+		for (const TPair<TObjectPtr<UObject>, FExportData>& ExportPair : GetExports())
 		{
-			UObject* Export = ExportData.Obj.Get();
+			UObject* Export = ExportPair.Key.Get();
 			check(Export);
 			ResultData.Exports.Add(Export);
 		}
@@ -670,6 +670,7 @@ void FSaveContext::UpdateEditorRealmPackageBuildDependencies()
 void FSaveContext::AddExportedClassesToDependencies()
 {
 #if WITH_EDITOR
+	using namespace UE::SavePackageUtilities;
 
 	//first find the list of the existing class in the editor package
 	FName PackageName = GetPackage()->GetFName();
@@ -677,16 +678,16 @@ void FSaveContext::AddExportedClassesToDependencies()
 	IAssetRegistryInterface::GetPtr()->TryGetAssetPackageData(PackageName, AssetPackageData);
 
 	//Retrieve all the UObjects saved in the package
-	const TSet<FTaggedExport>& ExportsSet = GetHarvestedRealm(ESaveRealm::Game).GetExports();
+	const TMap<TObjectPtr<UObject>, FExportData>& ExportsMap = GetHarvestedRealm(ESaveRealm::Game).GetExports();
 
 	//Make a list of unique class saved in the cooked package but not present in the editor package.
 	//Those are the one I want to add as dependencies.
 	TStringBuilder<256> ClassPathName;
 	TSet<FName> ImportedClassesSet(AssetPackageData.ImportedClasses);
 	TSet<const UClass*> UniqueClassesToAdd;
-	for (const FTaggedExport& Export : ExportsSet)
+	for (const TPair<TObjectPtr<UObject>, FExportData>& ExportPair : ExportsMap)
 	{
-		const UClass* ClassToExport = Export.Obj->GetClass();
+		const UClass* ClassToExport = ExportPair.Key->GetClass();
 
 		ClassPathName.Reset();
 		ClassToExport->GetPathName(nullptr, ClassPathName);

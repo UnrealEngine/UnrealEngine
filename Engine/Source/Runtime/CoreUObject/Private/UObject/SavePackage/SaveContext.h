@@ -31,49 +31,6 @@
 
 namespace Verse { struct VCell; }
 
-/**
- * Wraps an object tagged as export along with some of its harvested settings
- */
-struct FTaggedExport
-{
-	TObjectPtr<UObject> Obj;
-	uint32 bNotAlwaysLoadedForEditorGame : 1;
-	/**
-	 * Indicate that this export should have a public hash even if it isn't marked as RF_Public
-	 * This will artificially mark the object RF_Public in the linker tables so the iostore generates the public hash
-	 */
-	uint32 bGeneratePublicHash : 1;
-	/**
-	 * Indicate if the object that directly referenced this export was optional
-	 * Used to determine mandatory objects in the game save realm
-	 */
-	uint32 bFromOptionalReference : 1;
-
-	FTaggedExport()
-		: Obj(nullptr)
-		, bNotAlwaysLoadedForEditorGame(false)
-		, bGeneratePublicHash(false)
-		, bFromOptionalReference(false)
-	{}
-
-	FTaggedExport(TObjectPtr<UObject> InObj, bool bInNotAlwaysLoadedForEditorGame = true, bool bInFromOptionalReference = false)
-		: Obj(InObj)
-		, bNotAlwaysLoadedForEditorGame(bInNotAlwaysLoadedForEditorGame)
-		, bGeneratePublicHash(false)
-		, bFromOptionalReference(bInFromOptionalReference)
-	{}
-
-	inline bool operator == (const FTaggedExport& Other) const
-	{
-		return Obj == Other.Obj;
-	}
-};
-
-inline uint32 GetTypeHash(const FTaggedExport& Export)
-{
-	return GetTypeHash(Export.Obj);
-}
-
 /** 
  * Available save realm during save package harvesting 
  * A realm is the set of objects gathered and referenced for a particular domain/context
@@ -216,6 +173,33 @@ struct FObjectStatus
 	bool bDeclaredSaveBuildDependency : 1;
 };
 
+/** Properties about why a UObject was marked for export and parameters for how it should be written to disk. */
+struct FExportData
+{
+	/**
+	 * The first object we found that referenced the given exported object. If the exported object was itself
+	 * a root object (e.g. due to being RF_Public during cook), this pointer is the object itself. nullptr is
+	 * unexpected and means some missing implementation, but callers need to handle it in case an edge case comes up.
+	 */
+	UObject* Instigator = nullptr;
+
+	/** Allows us to use FindOrAdd and detect whether it is a new addition. */
+	uint32 bInitialized : 1 = false;
+
+	/** Same meaning as the same variable on ::FObjectExport. Whether the export should be always loaded in editor game. */
+	uint32 bNotAlwaysLoadedForEditorGame : 1 = false;
+	/**
+	 * Indicate that this export should have a public hash even if it isn't marked as RF_Public
+	 * This will artificially mark the object RF_Public in the linker tables so the iostore generates the public hash
+	 */
+	uint32 bGeneratePublicHash : 1 = false;
+	/**
+	 * Indicate if the object that directly referenced this export was optional
+	 * Used to determine mandatory objects in the game save realm
+	 */
+	uint32 bFromOptionalReference : 1 = false;
+};
+
 }
 /**
  * Memoized per-object result of ConditionallyExcludeObjectForRealm's exclusion test within a realm.
@@ -256,9 +240,9 @@ struct FHarvestedRealm
 		Imports.Add(InObject);
 	}
 
-	void AddExport(FTaggedExport InTagObj)
+	UE::SavePackageUtilities::FExportData& FindOrAddExport(TObjectPtr<UObject> InObject)
 	{
-		Exports.Add(MoveTemp(InTagObj));
+		return Exports.FindOrAdd(MoveTemp(InObject));
 	}
 
 	void AddExcluded(TObjectPtr<UObject> InObject)
@@ -327,12 +311,12 @@ struct FHarvestedRealm
 		return IsCellImport(InCell) || IsCellExport(InCell);
 	}
 
-	TSet<FTaggedExport>& GetExports()
+	TMap<TObjectPtr<UObject>, UE::SavePackageUtilities::FExportData>& GetExports()
 	{
 		return Exports;
 	}
 
-	const TSet<FTaggedExport>& GetExports() const
+	const TMap<TObjectPtr<UObject>, UE::SavePackageUtilities::FExportData>& GetExports() const
 	{
 		return Exports;
 	}
@@ -567,8 +551,8 @@ private:
 
 	/** Result of ConditionallyExcludeObjectForRealm on objects that have been tested. */
 	TMap<TObjectPtr<UObject>, EObjectExclusionCacheState> ExclusionCache;
-	// Set of objects marked as export
-	TSet<FTaggedExport> Exports;
+	// Map of objects marked as export to their FExportData
+	TMap<TObjectPtr<UObject>, UE::SavePackageUtilities::FExportData> Exports;
 	// Set of objects marked as import
 	TSet<TObjectPtr<UObject>> Imports;
 	// Set of EDL/ZenLoader dependencies that were written into the package for runtime loading
@@ -916,9 +900,9 @@ public:
 		GetHarvestedRealm().AddDirectImport(InObject);
 	}
 
-	void AddExport(FTaggedExport InTagObj)
+	UE::SavePackageUtilities::FExportData& FindOrAddExport(TObjectPtr<UObject> InObject)
 	{
-		GetHarvestedRealm().AddExport(MoveTemp(InTagObj));
+		return GetHarvestedRealm().FindOrAddExport(MoveTemp(InObject));
 	}
 
 	void AddExcluded(UObject* InObject)
@@ -941,7 +925,7 @@ public:
 		return GetHarvestedRealm().IsIncluded(InObject);
 	}
 
-	TSet<FTaggedExport>& GetExports()
+	TMap<TObjectPtr<UObject>, UE::SavePackageUtilities::FExportData>& GetExports()
 	{
 		return GetHarvestedRealm().GetExports();
 	}

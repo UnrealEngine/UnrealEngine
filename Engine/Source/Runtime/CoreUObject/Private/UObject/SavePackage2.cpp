@@ -413,6 +413,8 @@ ESavePackageResult RoutePresave(FSaveContext& SaveContext)
 
 AUTORTFM_DISABLE ESavePackageResult HarvestPackage(FSaveContext& SaveContext)
 {
+	using namespace UE::SavePackageUtilities;
+
 	SCOPED_SAVETIMER(UPackage_Save_HarvestPackage);
 
 	FPackageHarvester Harvester(SaveContext);
@@ -429,13 +431,13 @@ AUTORTFM_DISABLE ESavePackageResult HarvestPackage(FSaveContext& SaveContext)
 			return;
 		}
 
-		Harvester.TryHarvestExport(InRoot, ObjectStatus);
+		Harvester.TryHarvestExport(InRoot, ObjectStatus, InRoot);
 		// if we are automatically generating an optional package output, re-harvest objects with that realm as the default
 		if (SaveContext.IsSaveAutoOptional())
 		{
 			//@todo: FH: the top level might have to be altered to use the editor one when auto harvesting optional data
 			FSaveContext::FSetSaveRealmToSaveScope RealmScope(SaveContext, ESaveRealm::Optional);
-			Harvester.TryHarvestExport(InRoot, ObjectStatus);
+			Harvester.TryHarvestExport(InRoot, ObjectStatus, InRoot);
 		}
 	};
 
@@ -493,22 +495,25 @@ AUTORTFM_DISABLE ESavePackageResult HarvestPackage(FSaveContext& SaveContext)
 		FHarvestedRealm& OptionalContext = SaveContext.GetHarvestedRealm(ESaveRealm::Optional);
 		for (auto It = OptionalContext.GetExports().CreateIterator(); It; ++It)
 		{
-			if (!FPackageHarvester::ShouldObjectBeHarvestedInOptionalRealm(It->Obj, SaveContext))
+			TObjectPtr<UObject> Export = It.Key();
+			FExportData& ExportData = It.Value();
+			if (!FPackageHarvester::ShouldObjectBeHarvestedInOptionalRealm(Export, SaveContext))
 			{
 				// Make sure the export is found in the game context as well
-				if (FTaggedExport* GameExport = SaveContext.GetHarvestedRealm(ESaveRealm::Game).GetExports().Find(It->Obj))
+				if (FExportData* GameExportData
+					= SaveContext.GetHarvestedRealm(ESaveRealm::Game).GetExports().Find(Export))
 				{
 					// Flagging the export in the game context to generate it's public hash isn't necessary anymore
-					//GameExport->bGeneratePublicHash = true; 
+					//GameExportData->bGeneratePublicHash = true; 
 
 					// Transform the export as an import
-					OptionalContext.AddImport(It->Obj);
+					OptionalContext.AddImport(Export);
 					// Flag the package itself to be an import
 					bHasNonOptionalSelfReference = true;
 					It.RemoveCurrent();
 				}
 				// if not found in the game context and the reference directly came from an optional object, record an illegal reference
-				else if (It->bFromOptionalReference)
+				else if (ExportData.bFromOptionalReference)
 				{
 					// TODO: Suppress this error and leave the object in the optional realm on Server builds, because it does not work in
 					// some cases on multiplatform cooks. EditorOptional is a global commandline setting that applies to all platforms in
@@ -520,7 +525,8 @@ AUTORTFM_DISABLE ESavePackageResult HarvestPackage(FSaveContext& SaveContext)
 					// Change EditorOptional to be specifiable per platform, and remove this suppression.
 					if (!SaveContext.GetTargetPlatform()->IsServerOnly())
 					{
-						SaveContext.RecordIllegalReference(nullptr, It->Obj, EIllegalRefReason::ReferenceFromOptionalToMissingGameExport);
+						SaveContext.RecordIllegalReference(ExportData.Instigator, Export,
+							EIllegalRefReason::ReferenceFromOptionalToMissingGameExport);
 						It.RemoveCurrent();
 					}
 				}
@@ -678,6 +684,8 @@ ESavePackageResult ValidateRealms(FSaveContext& SaveContext)
 
 ESavePackageResult ValidateExports(FSaveContext& SaveContext)
 {
+	using namespace UE::SavePackageUtilities;
+
 	SCOPED_SAVETIMER(UPackage_Save_ValidateExports);
 
 	/// Export Validation for optional realm
@@ -703,7 +711,7 @@ ESavePackageResult ValidateExports(FSaveContext& SaveContext)
 	UObject* Asset = SaveContext.GetAsset();
 	if (Asset)
 	{
-		if (!SaveContext.GetExports().Contains(FTaggedExport{ Asset }) &&
+		if (!SaveContext.GetExports().Contains(Asset) &&
 			SaveContext.GetTopLevelFlags() != RF_NoFlags && !Asset->HasAnyFlags(SaveContext.GetTopLevelFlags()))
 		{
 			FString ErrorMessage = FString::Printf(
@@ -726,9 +734,9 @@ ESavePackageResult ValidateExports(FSaveContext& SaveContext)
 	if (SaveContext.GetPackage()->ContainsMap())
 	{
 		bool bContainsMap = false;
-		for (const FTaggedExport& Export : SaveContext.GetExports())
+		for (const TPair<TObjectPtr<UObject>, FExportData>& ExportPair : SaveContext.GetExports())
 		{
-			UObject* Object = Export.Obj;
+			UObject* Object = ExportPair.Key;
 			// Consider redirectors to world/levels as map packages too.
 			while (UObjectRedirector* Redirector = Cast<UObjectRedirector>(Object))
 			{
@@ -762,14 +770,14 @@ ESavePackageResult ValidateExports(FSaveContext& SaveContext)
 		if (!UE::FPropertyBagRepository::IsPropertyBagPlaceholderObjectFeatureEnabled(UE::FPropertyBagRepository::EPlaceholderObjectFeature::AllowSavingPlaceholderExports))
 		{
 			TArray<const UObject*, TInlineAllocator<16>> PlaceholderExports;
-			const TSet<FTaggedExport>& AllExports = SaveContext.GetExports();
-			for (const FTaggedExport& Export : AllExports)
+			const TMap<TObjectPtr<UObject>, FExportData>& AllExports = SaveContext.GetExports();
+			for (const TPair<TObjectPtr<UObject>, FExportData>& ExportPair : AllExports)
 			{
-				if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(Export.Obj))
+				if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(ExportPair.Key))
 				{
-					PlaceholderExports.Add(Export.Obj);
+					PlaceholderExports.Add(ExportPair.Key);
 				}
-				else if (const UStruct* TypeExport = Cast<UStruct>(Export.Obj))
+				else if (const UStruct* TypeExport = Cast<UStruct>(ExportPair.Key))
 				{
 					if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderType(TypeExport))
 					{
@@ -814,7 +822,11 @@ ESavePackageResult ValidateExports(FSaveContext& SaveContext)
 	if (SaveContext.HasExternalExportValidations())
 	{
 		TSet<UObject*> Exports;
-		Algo::Transform(SaveContext.GetExports(), Exports, [](const FTaggedExport& InExport) { return InExport.Obj; });
+		Exports.Reserve(SaveContext.GetExports().Num());
+		for (const TPair<TObjectPtr<UObject>, FExportData>& ExportPair : SaveContext.GetExports())
+		{
+			Exports.Add(ExportPair.Key);
+		}
 
 		FExportsValidationContext::EFlags Flags = SaveContext.IsCooking()
 			? FExportsValidationContext::EFlags::IsCooking
@@ -839,13 +851,18 @@ ESavePackageResult ValidateExports(FSaveContext& SaveContext)
 		if (SaveContext.NameExists(NAME_UniqueObjectNameForCooking))
 		{
 			const FNameEntryId UniqueObjectNameForCookingComparisonId = NAME_UniqueObjectNameForCooking.GetComparisonIndex();
-			for (const FTaggedExport& Export : SaveContext.GetExports())
+			for (const TPair<TObjectPtr<UObject>, FExportData>& ExportPair : SaveContext.GetExports())
 			{
-				const FName NameInUse = Export.Obj->GetFName();
+				const FName NameInUse = ExportPair.Key->GetFName();
 				if (NameInUse.GetComparisonIndex() == UniqueObjectNameForCookingComparisonId)
 				{
-					UObject* Outer = Export.Obj->GetOuter();
-					UE_LOGF(LogSavePackage, Warning, "Saving object into cooked package %ls which was created at cook time, Object Name %ls, Full Path %ls, Class %ls, Outer %ls, Outer class %ls", SaveContext.GetFilename(), *NameInUse.ToString(), *Export.Obj->GetFullName(), *Export.Obj->GetClass()->GetName(), Outer ? *Outer->GetName() : TEXT("None"), Outer ? *Outer->GetClass()->GetName() : TEXT("None"));
+					UObject* Outer = ExportPair.Key->GetOuter();
+					UE_LOGF(LogSavePackage, Warning,
+						"Saving object into cooked package %ls which was created at cook time, Object Name %ls, Full Path %ls, Class %ls, Outer %ls, Outer class %ls",
+						SaveContext.GetFilename(), *NameInUse.ToString(), *ExportPair.Key->GetFullName(),
+						*ExportPair.Key->GetClass()->GetName(),
+						Outer ? *Outer->GetName() : TEXT("None"),
+						Outer ? *Outer->GetClass()->GetName() : TEXT("None"));
 				}
 			}
 		}
@@ -936,6 +953,8 @@ ESavePackageResult ValidateIllegalReferences(FSaveContext& SaveContext, TArray<U
 
 ESavePackageResult ValidateImports(FSaveContext& SaveContext)
 {
+	using namespace UE::SavePackageUtilities;
+
 	SCOPED_SAVETIMER(UPackage_Save_ValidateImports);
 
 	TArray<UObject*> TopLevelObjects;
@@ -997,9 +1016,9 @@ ESavePackageResult ValidateImports(FSaveContext& SaveContext)
 		// If we have at least one export that is outered to an object in the import's package, consider the reference as allowed.
 		// Ideally, we would like to only allow imports from exports that shares an outer in the same package, but this will be ok
 		// for now.
-		for (const FTaggedExport& Export : SaveContext.GetExports())
+		for (const TPair<TObjectPtr<UObject>, FExportData>& ExportPair : SaveContext.GetExports())
 		{
-			if (Export.Obj->GetOuter()->GetPackage() == InImport->GetPackage())
+			if (ExportPair.Key->GetOuter()->GetPackage() == InImport->GetPackage())
 			{
 				return true;
 			}
@@ -1521,10 +1540,14 @@ AUTORTFM_DISABLE ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 	// Build ExportMap & Package Netplay data
 	{
 		SCOPED_SAVETIMER(UPackage_Save_BuildExportMap);
-		for (const FTaggedExport& TaggedExport : SaveContext.GetExports())
+		using namespace UE::SavePackageUtilities;
+
+		for (const TPair<TObjectPtr<UObject>, FExportData>& ExportPair : SaveContext.GetExports())
 		{
-			FObjectExport& Export = Linker->ExportMap.Add_GetRef(FObjectExport(TaggedExport.Obj, TaggedExport.bNotAlwaysLoadedForEditorGame));
-			Export.bGeneratePublicHash = TaggedExport.bGeneratePublicHash;
+			const FExportData& ExportData = ExportPair.Value;
+			FObjectExport& Export = Linker->ExportMap.Add_GetRef(
+				FObjectExport(ExportPair.Key, ExportData.bNotAlwaysLoadedForEditorGame));
+			Export.bGeneratePublicHash = ExportData.bGeneratePublicHash;
 
 			if (UPackage* Package = Cast<UPackage>(Export.Object))
 			{

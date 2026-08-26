@@ -64,7 +64,8 @@ public:
 
 	FExportWithContext PopExportToProcess();
 
-	void TryHarvestExport(UObject* InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus);
+	void TryHarvestExport(UObject* InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus,
+		UObject* Instigator);
 	/** Add objects/names/others that are referenced when an object is being saved */
 	void ProcessExport(const FExportWithContext& InProcessContext);
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
@@ -153,8 +154,9 @@ private:
 
 	void ResolveOverrides();
 
-	void TryHarvestExportInternal(UObject* InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus);
-	void HarvestExport(UObject* InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus);
+	void TryHarvestExportInternal(UObject* InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus,
+		UObject* Instigator);
+	void HarvestExport(UObject* InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus, UObject* Instigator);
 	void TryHarvestImport(TObjectPtr<UObject> InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus);
 	void HarvestImport(TObjectPtr<UObject> InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus);
 	/** Add objects/names/others that are referenced even when an object is just being imported */

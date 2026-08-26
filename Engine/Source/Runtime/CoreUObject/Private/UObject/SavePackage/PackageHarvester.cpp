@@ -689,7 +689,8 @@ void FPackageHarvester::ProcessExport(const FExportWithContext& InProcessContext
 	}
 }
 
-void FPackageHarvester::TryHarvestExport(UObject* InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus)
+void FPackageHarvester::TryHarvestExport(UObject* InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus,
+	UObject* Instigator)
 {
 	check(!HasAnyExportHarvestingRealms());
 
@@ -718,10 +719,11 @@ void FPackageHarvester::TryHarvestExport(UObject* InObject, UE::SavePackageUtili
 	}
 	CurrentExportHarvestingRealms = HarvestingRealms;
 
-	TryHarvestExportInternal(InObject, ObjectStatus);
+	TryHarvestExportInternal(InObject, ObjectStatus, Instigator);
 }
 
-void FPackageHarvester::TryHarvestExportInternal(UObject* InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus)
+void FPackageHarvester::TryHarvestExportInternal(UObject* InObject,
+	UE::SavePackageUtilities::FObjectStatus& ObjectStatus, UObject* Instigator)
 {
 	using namespace UE::SavePackageUtilities;
 
@@ -753,13 +755,15 @@ void FPackageHarvester::TryHarvestExportInternal(UObject* InObject, UE::SavePack
 		return;
 	}
 
-	HarvestExport(InObject, ObjectStatus);
+	HarvestExport(InObject, ObjectStatus, Instigator);
 
 	// @todo: Remove this code once we know that the SubObjectsShadowSerialization works with SceneGraph and it is tested correctly.
 	// Objects that has overridable serialization enabled, needs to separately export their subobject independently of the property serializing it.
 	// This is because it needs to make a difference between the pointer that is overridden vs some properties inside the instanced sub object that are overridden.
-	if (!FOverridableSerializationLogic::HasCapabilities(FOverridableSerializationLogic::ECapabilities::SubObjectsShadowSerialization) && FOverridableManager::Get().IsEnabled(InObject))
+	if (!FOverridableSerializationLogic::HasCapabilities(FOverridableSerializationLogic::ECapabilities::SubObjectsShadowSerialization)
+		&& FOverridableManager::Get().IsEnabled(InObject))
 	{
+		UObject* InstigatorOfChildObjects = InObject;
 		for (TPropertyValueIterator<FObjectProperty> ObjPropIt(InObject->GetClass(), InObject); ObjPropIt; ++ObjPropIt)
 		{
 			const FObjectProperty* ObjProp = ObjPropIt.Key();
@@ -779,7 +783,7 @@ void FPackageHarvester::TryHarvestExportInternal(UObject* InObject, UE::SavePack
 				continue;
 			}
 
-			TryHarvestExportInternal(ObjValue, ObjValueStatus);
+			TryHarvestExportInternal(ObjValue, ObjValueStatus, InstigatorOfChildObjects);
 		}
 	}
 }
@@ -1014,7 +1018,7 @@ FArchive& FPackageHarvester::operator<<(FObjectPtr& ObjBase)
 		FHarvestScope NewRealmsScope = EnterRealmsArrayScope(NewRealms);
 		if (ObjectStatus.IsInSavePackage(Obj, SaveContext.GetPackage()))
 		{
-			TryHarvestExportInternal(Obj, ObjectStatus);
+			TryHarvestExportInternal(Obj, ObjectStatus, CurrentExportDependencies.CurrentExport);
 		}
 		else
 		{
@@ -1464,16 +1468,29 @@ void FPackageHarvester::HarvestSearchableName(TObjectPtr<UObject> TypeObject, FN
 		});
 }
 
-void FPackageHarvester::HarvestExport(UObject* InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus)
+void FPackageHarvester::HarvestExport(UObject* InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus,
+	UObject* Instigator)
 {
-	bool bFromOptionalRef = CurrentExportDependencies.CurrentExport &&
-		CurrentExportDependencies.CurrentExport->GetClass()->HasAnyClassFlags(CLASS_Optional);
-	FTaggedExport TaggedExport(InObject, !DoesObjectNeedLoadForEditorGame(InObject), bFromOptionalRef);
+	using namespace UE::SavePackageUtilities;
 
-	ForEachExportHarvestingRealm([this, &TaggedExport, InObject, &ObjectStatus](ESaveRealm HarvestingRealm)
+	bool bFromOptionalRef = Instigator && Instigator->GetClass()->HasAnyClassFlags(CLASS_Optional);
+	bool bNotAlwaysLoadedForEditorGame = !DoesObjectNeedLoadForEditorGame(InObject);
+
+	ForEachExportHarvestingRealm(
+		[this, InObject, &ObjectStatus, bFromOptionalRef, bNotAlwaysLoadedForEditorGame, Instigator]
+		(ESaveRealm HarvestingRealm)
 		{
 			FHarvestedRealm& RealmData = SaveContext.GetHarvestedRealm(HarvestingRealm);
-			RealmData.AddExport(TaggedExport);
+			FExportData& ExportData = RealmData.FindOrAddExport(InObject);
+			if (!ExportData.bInitialized)
+			{
+				ExportData.Instigator = Instigator;
+				ExportData.bNotAlwaysLoadedForEditorGame = bNotAlwaysLoadedForEditorGame;
+				ExportData.bFromOptionalReference = bFromOptionalRef;
+				// Other fields remain at default and are modified later
+
+				ExportData.bInitialized = true;
+			}
 			RealmData.GetNamesReferencedFromPackageHeader().Add(InObject->GetFName().GetDisplayIndex());
 			SetInstigatorFromProcessingStack(ObjectStatus, HarvestingRealm);
 		});
