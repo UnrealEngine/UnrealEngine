@@ -14,6 +14,12 @@ namespace UE::Audio::WidgetToolkit
 	public:
 		virtual ~IAudioSampleSource() = default;
 
+		// Begins capture (e.g. starts a bus, registers a listener). Idempotent. Default no-op for sources with no acquisition step.
+		virtual void Start() {}
+
+		// Ends capture and releases the tap. Safe to call more than once.
+		virtual void Stop() {}
+
 		// Pops all currently-available interleaved samples into OutSamples. Returns the number of samples written.
 		// Must return whole interleaved frames
 		virtual int32 PopAudio(TArray<float>& OutSamples) = 0;
