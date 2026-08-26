@@ -712,12 +712,42 @@ void FInputDebugCaptureService::OnDeviceConnectionChanged(EInputDeviceConnection
 {
 	UpsertKnownDevice(DeviceId, UserId, NewState);
 	bDeviceSnapshotDirty = true;
+
+	FInputDebugEventRecord Record;
+	Record.FrameNumber           = GFrameNumber;
+	Record.Source                = EInputDebugEventSource::DeviceConnection;
+	Record.InputDeviceId         = DeviceId.GetId();
+	Record.PlatformUserId        = UserId.GetInternalId();
+	Record.DeviceConnectionState = UE::PlayerInputDebugger::ConvertConnectionState(NewState);
+
+	if (const FKnownDeviceState* Device = KnownDevices.Find(DeviceId))
+	{
+		Record.InputClassName               = Device->HardwareId.InputClassName;
+		Record.HardwareDeviceIdentifierName = Device->HardwareId.HardwareDeviceIdentifier;
+	}
+
+	OnEventRecord(MoveTemp(Record));
 }
 
 void FInputDebugCaptureService::OnDevicePairingChanged(FInputDeviceId DeviceId, FPlatformUserId NewUserId, FPlatformUserId OldUserId)
 {
 	UpsertKnownDevice(DeviceId, NewUserId, IPlatformInputDeviceMapper::Get().GetInputDeviceConnectionState(DeviceId));
 	bDeviceSnapshotDirty = true;
+
+	FInputDebugEventRecord Record;
+	Record.FrameNumber            = GFrameNumber;
+	Record.Source                 = EInputDebugEventSource::DevicePairing;
+	Record.InputDeviceId          = DeviceId.GetId();
+	Record.PlatformUserId         = NewUserId.GetInternalId();
+	Record.PreviousPlatformUserId = OldUserId.GetInternalId();
+
+	if (const FKnownDeviceState* Device = KnownDevices.Find(DeviceId))
+	{
+		Record.InputClassName               = Device->HardwareId.InputClassName;
+		Record.HardwareDeviceIdentifierName = Device->HardwareId.HardwareDeviceIdentifier;
+	}
+
+	OnEventRecord(MoveTemp(Record));
 }
 
 void FInputDebugCaptureService::OnHardwareDeviceChanged(FPlatformUserId UserId, FInputDeviceId DeviceId)

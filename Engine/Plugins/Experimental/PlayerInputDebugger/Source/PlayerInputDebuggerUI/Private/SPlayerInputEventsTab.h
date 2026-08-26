@@ -13,8 +13,9 @@ class IInputDebugSession;
 class SBox;
 
 /**
- * Combined Input Events tab: Slate input events and player input events from
- * the attached session in a single clickable log.
+ * Combined Input Events tab: Slate input events, player input events and
+ * device connection/pairing changes from the attached session in a single
+ * clickable log.
  */
 class SPlayerInputEventsTab : public SCompoundWidget
 {

@@ -51,6 +51,39 @@ static FString FormatInputValue(const FVector& V)
 	return FString::Printf(TEXT("%.3f"), V.X);
 }
 
+// Text/color for device connection states; mirrors the Input Devices tab.
+static FText GetDeviceConnectionStateText(EInputDebugDeviceConnectionState State)
+{
+	switch (State)
+	{
+		case EInputDebugDeviceConnectionState::Connected:    return LOCTEXT("DeviceStateConnected",    "Connected");
+		case EInputDebugDeviceConnectionState::Disconnected: return LOCTEXT("DeviceStateDisconnected", "Disconnected");
+		case EInputDebugDeviceConnectionState::Unknown:      return LOCTEXT("DeviceStateUnknown",      "Unknown");
+		default:                                             return LOCTEXT("DeviceStateInvalid",      "Invalid");
+	}
+}
+
+static FLinearColor GetDeviceConnectionStateColor(EInputDebugDeviceConnectionState State)
+{
+	switch (State)
+	{
+		case EInputDebugDeviceConnectionState::Connected:    return FLinearColor(0.2f, 0.9f, 0.2f);
+		case EInputDebugDeviceConnectionState::Disconnected: return FLinearColor(0.9f, 0.2f, 0.2f);
+		case EInputDebugDeviceConnectionState::Unknown:      return FLinearColor(0.9f, 0.5f, 0.1f);
+		default:                                             return FLinearColor(0.9f, 0.1f, 0.1f);
+	}
+}
+
+// Device rows: hardware identifier plus the device id, or just the id when unknown.
+static FString FormatDeviceLabel(const FInputDebugEventRecord& Record)
+{
+	if (!Record.HardwareDeviceIdentifierName.IsNone())
+	{
+		return FString::Printf(TEXT("%s (Id %d)"), *Record.HardwareDeviceIdentifierName.ToString(), Record.InputDeviceId);
+	}
+	return FString::Printf(TEXT("Device Id %d"), Record.InputDeviceId);
+}
+
 // Hyperlink to the asset when host navigation is available, plain text otherwise.
 static TSharedRef<SWidget> MakeAssetWidget(const FString& Name, const FSoftObjectPath& AssetPath,
 	const FInputDebugUIExtensions& Extensions, const FHyperlinkStyle* LinkStyle = nullptr)
@@ -110,9 +143,12 @@ public:
 		const bool bIsFlush        = (Item->Source == EInputDebugEventSource::PlayerFlush);
 		const bool bIsMouseCapture = (Item->Source == EInputDebugEventSource::SlateMouseCapture);
 		const bool bIsPreProcess   = (Item->Source == EInputDebugEventSource::SlatePreProcess);
+		const bool bIsDeviceEvent  = (Item->Source == EInputDebugEventSource::DeviceConnection
+			|| Item->Source == EInputDebugEventSource::DevicePairing);
 		static const FLinearColor FlushColor(0.9f, 0.2f, 0.2f);
 		static const FLinearColor DimColor(0.5f, 0.5f, 0.5f);
 		static const FLinearColor PreProcessColor(1.0f, 0.55f, 0.15f); // orange — pre-processor consumption
+		static const FLinearColor DeviceColor(0.8f, 0.5f, 1.0f);       // purple — device connection/pairing
 
 		// ── Frame ────────────────────────────────────────────────────────────
 		if (ColumnName == TEXT("Frame"))
@@ -146,6 +182,11 @@ public:
 			case EInputDebugEventSource::PlayerFlush:
 				SourceText  = LOCTEXT("SourcePlayer", "Player");
 				SourceColor = FlushColor;
+				break;
+			case EInputDebugEventSource::DeviceConnection:
+			case EInputDebugEventSource::DevicePairing:
+				SourceText  = LOCTEXT("SourceDevice", "Device");
+				SourceColor = DeviceColor;
 				break;
 			}
 			return SNew(STextBlock)
@@ -182,6 +223,24 @@ public:
 					.ColorAndOpacity(PreProcessColor);
 			}
 
+			if (Item->Source == EInputDebugEventSource::DeviceConnection)
+			{
+				return SNew(STextBlock)
+					.Text(FText::Format(LOCTEXT("DeviceConnectionFmt", "Device {0}"),
+						GetDeviceConnectionStateText(Item->DeviceConnectionState)))
+					.Font(FAppStyle::GetFontStyle("NormalFontBold"))
+					.ColorAndOpacity(GetDeviceConnectionStateColor(Item->DeviceConnectionState));
+			}
+
+			if (Item->Source == EInputDebugEventSource::DevicePairing)
+			{
+				return SNew(STextBlock)
+					.Text(FText::Format(LOCTEXT("DevicePairingFmt", "Paired: User {0} -> {1}"),
+						FText::AsNumber(Item->PreviousPlatformUserId), FText::AsNumber(Item->PlatformUserId)))
+					.Font(FAppStyle::GetFontStyle("NormalFontBold"))
+					.ColorAndOpacity(DeviceColor);
+			}
+
 			if (Item->Source == EInputDebugEventSource::Slate)
 			{
 				return SNew(STextBlock)
@@ -196,7 +255,7 @@ public:
 		// ── Key ──────────────────────────────────────────────────────────────
 		if (ColumnName == TEXT("Key"))
 		{
-			if (bIsFlush || bIsMouseCapture || Item->Source == EInputDebugEventSource::Player)
+			if (bIsFlush || bIsMouseCapture || bIsDeviceEvent || Item->Source == EInputDebugEventSource::Player)
 			{
 				return SNew(STextBlock).Text(FText::GetEmpty());
 			}
@@ -209,6 +268,16 @@ public:
 		// ── Player Controller ─────────────────────────────────────────────────
 		if (ColumnName == TEXT("PC"))
 		{
+			if (bIsDeviceEvent)
+			{
+				return SNew(STextBlock)
+					.Text(Item->PlatformUserId >= 0
+						? FText::Format(LOCTEXT("DeviceUserFmt", "User {0}"), FText::AsNumber(Item->PlatformUserId))
+						: FText::GetEmpty())
+					.Font(FAppStyle::GetFontStyle("NormalFont"))
+					.ColorAndOpacity(FLinearColor(0.7f, 0.7f, 0.7f));
+			}
+
 			return SNew(STextBlock)
 				.Text(FText::FromString(Item->PlayerControllerName))
 				.Font(FAppStyle::GetFontStyle("NormalFont"))
@@ -221,6 +290,14 @@ public:
 			if (bIsFlush)
 			{
 				return SNew(STextBlock).Text(FText::GetEmpty());
+			}
+
+			if (bIsDeviceEvent)
+			{
+				return SNew(STextBlock)
+					.Text(FText::FromString(FormatDeviceLabel(*Item)))
+					.Font(FAppStyle::GetFontStyle("NormalFont"))
+					.ColorAndOpacity(DeviceColor);
 			}
 
 			if (bIsMouseCapture)
@@ -731,6 +808,47 @@ void SPlayerInputEventsTab::RebuildDetails()
 				.Text(LOCTEXT("PreProcNoteText", "This event was consumed by an input pre-processor and did not reach Slate widget routing or the player input pipeline."))
 				.ColorAndOpacity(FLinearColor(0.6f, 0.6f, 0.6f))
 				.AutoWrapText(true));
+	}
+	else if (Item->Source == EInputDebugEventSource::DeviceConnection
+		|| Item->Source == EInputDebugEventSource::DevicePairing)
+	{
+		static const FLinearColor DeviceColor(0.8f, 0.5f, 1.0f);
+		const bool bIsPairing = (Item->Source == EInputDebugEventSource::DevicePairing);
+
+		AddRow(LOCTEXT("DetailSource",     "Source:"),
+			SNew(STextBlock).Text(LOCTEXT("SourceDevice", "Device"))
+				.ColorAndOpacity(DeviceColor));
+		if (bIsPairing)
+		{
+			AddRow(LOCTEXT("DetailDeviceEvent", "Event:"),
+				SNew(STextBlock).Text(LOCTEXT("DevicePairingChanged", "Pairing Changed"))
+					.ColorAndOpacity(DeviceColor));
+		}
+		else
+		{
+			AddRow(LOCTEXT("DetailDeviceEvent", "Event:"),
+				SNew(STextBlock)
+					.Text(FText::Format(LOCTEXT("DeviceConnectionFmt", "Device {0}"),
+						GetDeviceConnectionStateText(Item->DeviceConnectionState)))
+					.ColorAndOpacity(GetDeviceConnectionStateColor(Item->DeviceConnectionState)));
+		}
+		AddRow(LOCTEXT("DetailDeviceId",   "Input Device Id:"),
+			SNew(STextBlock).Text(FText::AsNumber(Item->InputDeviceId)));
+		AddRow(LOCTEXT("DetailHardwareId", "Hardware Identifier:"),
+			SNew(STextBlock).Text(FText::FromName(Item->HardwareDeviceIdentifierName)));
+		AddRow(LOCTEXT("DetailInputClass", "Input Class:"),
+			SNew(STextBlock).Text(FText::FromName(Item->InputClassName)));
+		if (bIsPairing)
+		{
+			AddRow(LOCTEXT("DetailPlatformUser", "Platform User:"),
+				SNew(STextBlock).Text(FText::Format(LOCTEXT("PairedUserChangeFmt", "{0} -> {1}"),
+					FText::AsNumber(Item->PreviousPlatformUserId), FText::AsNumber(Item->PlatformUserId))));
+		}
+		else
+		{
+			AddRow(LOCTEXT("DetailPlatformUser", "Platform User:"),
+				SNew(STextBlock).Text(FText::AsNumber(Item->PlatformUserId)));
+		}
 	}
 	else
 	{

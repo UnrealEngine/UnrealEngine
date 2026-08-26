@@ -35,6 +35,10 @@ enum class EInputDebugEventSource : uint8
 	Player,
 	/** Flush marker from UE::Input::FPlayerInputDebugging::OnPlayerInputFlushed */
 	PlayerFlush,
+	/** Device connection change from IPlatformInputDeviceMapper::OnInputDeviceConnectionChange */
+	DeviceConnection,
+	/** Device pairing change from IPlatformInputDeviceMapper::OnInputDevicePairingChange */
+	DevicePairing,
 };
 
 /**
@@ -200,6 +204,30 @@ struct FInputDebugEventRecord
 	/** Blueprint VM callstack captured when the flush happened; empty if not invoked from script. */
 	UPROPERTY()
 	FString ScriptCallstack;
+
+	// ── Device fields ────────────────────────────────────────────────────────
+
+	/** FInputDeviceId internal id of the device that changed. */
+	UPROPERTY()
+	int32 InputDeviceId = INDEX_NONE;
+
+	/** FPlatformUserId internal id the device is (now) assigned to. */
+	UPROPERTY()
+	int32 PlatformUserId = INDEX_NONE;
+
+	/** DevicePairing only: FPlatformUserId internal id the device was paired to before the change. */
+	UPROPERTY()
+	int32 PreviousPlatformUserId = INDEX_NONE;
+
+	UPROPERTY()
+	FName InputClassName;
+
+	UPROPERTY()
+	FName HardwareDeviceIdentifierName;
+
+	/** DeviceConnection only: the connection state the device changed to. */
+	UPROPERTY()
+	EInputDebugDeviceConnectionState DeviceConnectionState = EInputDebugDeviceConnectionState::Unknown;
 };
 
 /** One input hardware device known to the captured instance. */
