@@ -2062,6 +2062,7 @@ public:
 		{
 			check(UniformBuffer == InUpdatedUniformBuffer);
 			ShaderTable.SetLocalShaderParameters(ShaderTableOffset, RecordIndex, OffsetWithinRootSignature, InUpdatedUniformBuffer->ResourceLocation.GetGPUVirtualAddress());
+			ShaderTable.bIsDirty = true;
 
 #if ENABLE_RESIDENCY_MANAGEMENT
 			FD3D12Resource* NewResource = UniformBuffer->ResourceLocation.GetResource();
@@ -2521,6 +2522,13 @@ public:
 
 	void AddReferencedUniformBuffer(uint32 WorkerIndex, uint32 RecordIndex, uint32 ShaderTableOffset, uint32 InOffsetWithinRootSignature, ERayTracingLocalShaderBindingType BindingType, FD3D12UniformBuffer* UniformBuffer)
 	{
+#if ENABLE_RESIDENCY_MANAGEMENT
+		if (BindingType == ERayTracingLocalShaderBindingType::Transient || Lifetime != ERayTracingShaderBindingTableLifetime::Persistent)
+		{
+			AddDynamicReferencedResource(WorkerIndex, UniformBuffer->ResourceLocation.GetResource());
+		}
+		else
+#endif
 		if (Lifetime == ERayTracingShaderBindingTableLifetime::Persistent && BindingType == ERayTracingLocalShaderBindingType::Persistent)
 		{
 			FRecordData& RecordData = HitRecordData[RecordIndex];
@@ -5965,6 +5973,11 @@ struct FD3D12RayTracingGlobalResourceBinder
 		CommandContext.UpdateResidency(UniformBuffer->ResourceLocation.GetResource());
 	}
 
+	static constexpr bool SupportsBindlessUniformBuffers()
+	{
+		return true;
+	}
+
 	void AddRayTracingSceneReference(FD3D12RayTracingScene* D3D12RayTracingScene)
 	{
 		D3D12RayTracingScene->UpdateResidency(CommandContext, true);
@@ -6109,6 +6122,11 @@ struct FD3D12RayTracingLocalResourceBinder
 		return nullptr;
 	}
 #endif
+
+	static constexpr bool SupportsBindlessUniformBuffers()
+	{
+		return false;
+	}
 
 	FD3D12Device& Device;
 	FD3D12RayTracingShaderBindingTableInternal& ShaderTable;
@@ -6324,6 +6342,22 @@ static bool SetRayTracingShaderResources(
 				case FRHIShaderParameterResource::EType::ResourceCollection:
 					Bindings.SetResourceCollection(static_cast<FRHIResourceCollection*>(Resource), BindlessParameterIndex);
 					break;
+				case FRHIShaderParameterResource::EType::UniformBuffer:
+				{
+					checkf(ResourceBinderType::SupportsBindlessUniformBuffers(), TEXT("Bindless uniform buffers are not supported for local ray tracing shader bindings."));
+
+					if constexpr (ResourceBinderType::SupportsBindlessUniformBuffers())
+					{
+						FD3D12UniformBuffer* UniformBuffer = FD3D12CommandContext::RetrieveObject<FD3D12UniformBuffer>(Resource, Bindings.GPUIndex);
+						if (UniformBuffer->ResourceLocation.GetGPUVirtualAddress())
+						{
+							Binder.AddReferencedUniformBuffer(0, 0, UniformBuffer);
+						}
+					}
+
+					UE::RHI::Private::SetAllUniformBufferResourcesForBindless(Bindings, static_cast<FRHIUniformBuffer*>(Resource));
+					break;
+				}
 			}
 		}
 	}
@@ -6475,6 +6509,12 @@ static bool SetRayTracingShaderResources(
 	{
 		if (bUseCBVDescriptorTable && !EnumHasAllFlags(Shader->ResourceCounts.UsageFlags, EShaderResourceUsageFlags::BindlessResources))
 		{
+#if ENABLE_RESIDENCY_MANAGEMENT
+    		// Residency tracking and persistent record patching are not implemented for CBV
+    		// descriptor tables on ray tracing shaders. Enabling EStaticRootSignatureMode::RayTracing
+    		// requires fixing up both before this path can be used.
+    		checkf(false, TEXT("RT CBV descriptor tables are not supported while residency management is enabled."));
+#endif
 			const uint32 DescriptorTableBaseIndex = DescriptorCache.AllocateDeduplicated(Bindings.CBVVersions, Bindings.LocalCBVs, NumCBVs, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, WorkerIndex);
 			const uint32 BindSlot = RootSignature->CBVRDTBindSlot(SF_Compute);
 			check(BindSlot != 0xFF);
@@ -6697,6 +6737,11 @@ static void DispatchRays(FD3D12CommandContext& CommandContext,
 
 		FD3D12RayTracingGlobalResourceBinder ResourceBinder(CommandContext, TransientDescriptorCache);
 		bResourcesBound = SetRayTracingShaderResources(RayGenShader, GlobalRTRootSignature, GlobalBindings, ResourceBinder);
+
+		if (OptShaderTable)
+		{
+			OptShaderTable->UpdateResidency(CommandContext);
+		}
 	}
 
 	// Bind diagnostic buffer to allow asserts in ray generation shaders
@@ -6718,6 +6763,8 @@ static void DispatchRays(FD3D12CommandContext& CommandContext,
 			{
 				const FD3D12ResourceLocation& ResourceLocation = D3D12UniformBuffer->ResourceLocation;
 				CommandContext.GraphicsCommandList()->SetComputeRootConstantBufferView(RootParameterSlotIndex, ResourceLocation.GetGPUVirtualAddress());
+				
+				CommandContext.UpdateResidency(ResourceLocation.GetResource());
 			}
 		}
 	}
