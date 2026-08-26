@@ -52,9 +52,8 @@ private:
 	/** Table storing one ghost row per entity removed from a prefab instance's archetype. */
 	UE::Editor::DataStorage::TableHandle PrefabRemovedEntitiesTable;
 
-	/** Read-only subquery on FPrefabColumn. Used inside observer callbacks to safely read the
-	 *  column from any row (parent entity, or the entity being removed). */
-	UE::Editor::DataStorage::QueryHandle PrefabColumnReadOnlyQuery = UE::Editor::DataStorage::InvalidQueryHandle;
+	/** Read-only subquery used to walk up the editor object hierarchy one row at a time, checking for FPrefabColumn at each step. */
+	UE::Editor::DataStorage::QueryHandle HierarchyWalkSubquery = UE::Editor::DataStorage::InvalidQueryHandle;
 
 	/** Read-only subquery on FTypedElementWorldColumn. Used by the ghost world sync to read the parent prefab instance's world. */
 	UE::Editor::DataStorage::QueryHandle WorldColumnReadOnlyQuery = UE::Editor::DataStorage::InvalidQueryHandle;
