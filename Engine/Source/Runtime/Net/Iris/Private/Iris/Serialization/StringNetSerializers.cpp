@@ -531,6 +531,8 @@ void FNameAsNetTokenNetSerializer::Deserialize(FNetSerializationContext& Context
 	if (const bool bIsString = Reader->ReadBool())
 	{
 		Target.bIsString = 1;
+		Target.ENameOrNumber = 0;
+		Target.bEncodeNumberFromIntMax = 0;
 
 		// Always Read the token
 		FNetToken NetToken = Context.GetNetTokenStore()->ReadNetTokenWithKnownType<FNameTokenStore>(Context);
