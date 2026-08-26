@@ -121,7 +121,6 @@ class BuildOptions {
       const streamId = this.construction.streamId;
       const projectStore = this.construction.projectStore;
       const onClose = this.construction.onClose;
-      const jobDetails = this.construction.jobDetails;
       const jobKey = this.construction.jobKey;
       const readOnly = this.construction.readOnly;
 
@@ -139,6 +138,10 @@ class BuildOptions {
             this.queryShelvedCommitId = queryShelvedParam.trim().toLowerCase();
          }
       }
+
+      // a preflight launched against a specific template is a new build rather than a clone of the
+      // job the redirector landed on, so don't carry that job's name, priority or arguments over
+      const jobDetails = (this.isPreflightSubmit && this.queryTemplateId && !readOnly) ? undefined : this.construction.jobDetails;
 
       this.preflightChange = jobDetails?.jobData?.preflightChange;
       this.preflightCommitId = jobDetails?.jobData?.preflightCommitId;
@@ -163,7 +166,8 @@ class BuildOptions {
       this.readOnly = readOnly ?? false;
       this.projectStore = projectStore;
       this.jobKey = jobKey;
-      this.jobDetails = jobDetails;
+      // template filtering and the read only parameter view still need the job
+      this.jobDetails = this.construction.jobDetails;
       this.updateIssues = jobDetails?.jobData?.updateIssues;
 
       this.showAllTemplates = jobKey === "all" || jobKey === "summary"
@@ -970,40 +974,42 @@ class BuildOptions {
       }
       this.templateIdOverride = undefined;
 
+      // an explicitly requested preflight template wins over the template of a previous
+      // job on the same shelved change
+      if (!t && this.isPreflightSubmit && queryTemplateId) {
+
+         let errorReason = "";
+         t = this.allTemplates?.find(t => t.id === queryTemplateId);
+         if (!t) {
+            errorReason = `Unable to find queryTemplateId ${queryTemplateId} in stream ${this.streamId}`;
+            console.error(errorReason);
+
+         } else if (!t.allowPreflights) {
+            errorReason = `Template does not allow preflights: queryTemplateId ${queryTemplateId} in stream ${this.streamId}`;
+            console.error(errorReason);
+            t = undefined;
+         }
+
+         if (errorReason) {
+            errorDialogStore.set({
+               reason: `${errorReason}`,
+               title: `Preflight Template Error`,
+               message: `There was an issue with the specified preflight template.\n\nReason: ${errorReason}\n\nTime: ${moment.utc().format("MMM Do, HH:mm z")}`
+            }, true);
+         }
+      }
+
       if (!t && jobDetails?.template) {
          t = this.allTemplates.find(t => t.name === jobDetails.template!.name);
       }
+
       // handle preflight redirect case
       if (!t && this.isPreflightSubmit && !jobDetails) {
 
-         if (queryTemplateId) {
-            let errorReason = "";
-            t = this.allTemplates?.find(t => t.id === queryTemplateId);
-            if (!t) {
-               errorReason = `Unable to find queryTemplateId ${queryTemplateId} in stream ${this.streamId}`;
-               console.error(errorReason);
-
-            } else if (!t.allowPreflights) {
-               errorReason = `Template does not allow preflights: queryTemplateId ${queryTemplateId} in stream ${this.streamId}`;
-               console.error(errorReason);
-               t = undefined;
-            }
-
-            if (errorReason) {
-               errorDialogStore.set({
-                  reason: `${errorReason}`,
-                  title: `Preflight Template Error`,
-                  message: `There was an issue with the specified preflight template.\n\nReason: ${errorReason}\n\nTime: ${moment.utc().format("MMM Do, HH:mm z")}`
-               }, true);
-            }
-         }
-
+         const defaultStreamPreflightTemplate = stream.templates.find(t => t.id === stream.defaultPreflight?.templateId);
+         t = defaultStreamPreflightTemplate;
          if (!t) {
-            const defaultStreamPreflightTemplate = stream.templates.find(t => t.id === stream.defaultPreflight?.templateId);
-            t = defaultStreamPreflightTemplate;
-            if (!t) {
-               console.error(`Stream default preflight template cannot be found for stream ${stream.fullname} : stream defaultPreflightTemplate ${stream.defaultPreflight?.templateId}, will use first template in list`);
-            }
+            console.error(`Stream default preflight template cannot be found for stream ${stream.fullname} : stream defaultPreflightTemplate ${stream.defaultPreflight?.templateId}, will use first template in list`);
          }
       }
 
