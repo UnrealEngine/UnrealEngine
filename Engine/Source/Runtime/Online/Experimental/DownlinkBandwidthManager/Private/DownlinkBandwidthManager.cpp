@@ -543,6 +543,11 @@ void FDownlinkBandwidthManager::SetIncomingBandwidthCap(int32 InKbps)
 	}
 }
 
+bool FDownlinkBandwidthManager::IsUsingGameplayPrioritization()
+{
+	return CurrentGameplayPriorityState == UE::BandwidthManager::EBandwidthDistributionPriorityState::InGameplay;
+}
+
 UE::BandwidthManager::FServiceHandleID FDownlinkBandwidthManager::GetServiceHandleByName(const FString& ServiceName)
 {
 	for (TPair<UE::BandwidthManager::FServiceHandleID, FManagedService>& ServicePair : TrackedServices)
