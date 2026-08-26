@@ -4,6 +4,8 @@
 
 #include "Algo/RemoveIf.h"
 
+#include "AutoRTFM.h"
+
 #include "HAL/IConsoleManager.h"
 
 #include "Iris/Core/BitTwiddling.h"
@@ -36,12 +38,14 @@
 #include "Misc/CoreMisc.h"
 #include "Misc/ScopeExit.h"
 
+#include "Net/Core/Misc/NetCVars.h"
 #include "Net/Core/Trace/NetDebugName.h"
 #include "Net/Core/Trace/NetTrace.h"
 
 #include "ProfilingDebugging/CsvProfiler.h"
 
 #include "UObject/Class.h"
+#include "UObject/RemoteExecutor.h"
 
 #if UE_NET_ENABLE_REPLICATIONREADER_LOG
 #	define UE_LOG_REPLICATIONREADER(Format, ...)  UE_LOGF(LogIris, Log, Format, ##__VA_ARGS__)
@@ -145,6 +149,8 @@ static FAutoConsoleVariableRef CVarForceObjectsToStall(
 #endif
 
 static const FName NetError_FailedToFindAttachmentQueue("Failed to find attachment queue");
+static const FName WorkName_EnqueueOOBAttachmentBatches("FReplicationReader::EnqueueOOBAttachmentBatchesByOwner");
+static const FName RegionName_DispatchStateDataRPCs("FReplicationReader::DispatchStateData RPCs");
 
 //------------------------------------------------------------------------
 
@@ -2124,14 +2130,24 @@ void FReplicationReader::ResolveAndDispatchUnresolvedReferencesForObject(FNetSer
 	}
 }
 
+bool FReplicationReader::IsQueueingRpcsForTransactions() const
+{
+#if UE_WITH_TRANSACTIONAL_EXECUTION
+	return Parameters.ReplicationSystem->IsReplicatingTransactionally() && Parameters.ReplicationSystem->IsServer() && UE::Net::bQueueRpcsForTransactions;
+#else
+	return false;
+#endif
+}
+
 // Dispatch all data received for the frame, this includes trying to resolve object references
 void FReplicationReader::DispatchStateData(FNetSerializationContext& Context)
 {
 	IRIS_PROFILER_SCOPE(FReplicationReader::DispatchStateData);
 
-	// In order to execute PostNetRecv/PostRepNotifies after we have applied the actual state 
-	// we need to cache some information during dispatch and execute the logic in multiple passes
-	// Note: Currently all objects received in the packet are treated a a single batch
+	// In order to execute PostNetRecv/PostRepNotifies after we have applied the actual state
+	// we need to cache some information during dispatch and execute the logic in multiple passes.
+	// Note: Currently all objects received in the packet are treated a a single batch, except when
+	// IsQueueingRpcsForTransactions() returns true, where OOB attachments will be treated separately.
 	struct FPostDispatchObjectInfo
 	{
 		FReplicatedObjectInfo* ReplicationInfo;
@@ -2274,9 +2290,13 @@ void FReplicationReader::DispatchStateData(FNetSerializationContext& Context)
 		NumObjectsPendingPostDistpatch = 0U;
 	};
 
-	// In order to properly execute legacy callbacks we need to batch apply state data for owner/subobjects
+	// In order to properly execute legacy callbacks we need to batch apply state data for owner/subobjects. A root object
+	// and its subobjects arrive as a contiguous run, so we flush accumulated callbacks/RPCs at each root-object boundary.
 	FInternalNetRefIndex LastDispatchedRootInternalIndex = 0U;
-	
+
+	// If running with transactional RPC queuing, we queue OOB attachments because only servers run transactionally and server RPCs always arrive OOB.
+	const bool bPartitionOOBAttachmentsByOwner = IsQueueingRpcsForTransactions();
+
 	// Dispatch and apply received state data
 	for (FDispatchObjectInfo& Info : ObjectsToDispatchArray->GetObjectsToDispatch())
 	{
@@ -2289,7 +2309,15 @@ void FReplicationReader::DispatchStateData(FNetSerializationContext& Context)
 			FlushDataForRootObjectBatch(LastDispatchedRootInternalIndex);
 		}
 		LastDispatchedRootInternalIndex = RootInternalIndex;
-		
+
+		// When running with transactional RPC queuing, partition OOB attachments per owner object and enqueue each owner
+		// as its own transaction so they can commit independently while maintaining per-owner execution order.
+		if (bPartitionOOBAttachmentsByOwner && IsObjectIndexForOOBAttachment(RootInternalIndex))
+		{
+			EnqueueOOBAttachmentBatchesByOwner(Context);
+			continue;
+		}
+
 		// This must be done after FlushDataForRootObjectBatch as ReplicatedObjects could be modified
 		FReplicatedObjectInfo* ReplicationInfo = GetReplicatedObjectInfo(Info.InternalIndex);
 		CA_ASSUME(ReplicationInfo != nullptr);
@@ -2430,6 +2458,100 @@ void FReplicationReader::DispatchStateData(FNetSerializationContext& Context)
 	}
 
 	FlushDataForRootObjectBatch(LastDispatchedRootInternalIndex);
+
+	if (bPartitionOOBAttachmentsByOwner)
+	{
+		// Dispatch queued transactional RPCs
+		UE::RemoteExecutor::OnRegionBeginDelegate.ExecuteIfBound(RegionName_DispatchStateDataRPCs);
+		UE::RemoteExecutor::ExecutePendingWork();
+		UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(TEXT(""));
+	}
+}
+
+void FReplicationReader::EnqueueOOBAttachmentBatchesByOwner(FNetSerializationContext& Context)
+{
+	FNetObjectAttachmentReceiveQueue* AttachmentQueue = Attachments.GetQueue(ENetObjectAttachmentType::OutOfBand, ObjectIndexForOOBAttachment);
+	if (AttachmentQueue == nullptr)
+	{
+		return;
+	}
+
+	struct FOOBOwnerBatch
+	{
+		FInternalNetRefIndex AttachmentOwnerInternalIndex = InvalidInternalNetRefIndex;
+		TArray<TRefCountPtr<FNetBlob>> Blobs;
+	};
+	TArray<FOOBOwnerBatch, TInlineAllocator<8>> OwnerBatches;
+	TMap<FInternalNetRefIndex, int32> AttachmentOwnerIndexToBatch;
+
+	auto AddBlobToOwnerBatch = [this, &OwnerBatches, &AttachmentOwnerIndexToBatch](const TRefCountPtr<FNetBlob>& Blob)
+	{
+		const FNetRefHandle AttachmentHandle = Blob->GetNetObjectReference().GetRefHandle();
+		// May be InvalidInternalNetRefIndex; intentional, the blob is still handled safely.
+		const FInternalNetRefIndex AttachmentOwnerInternalIndex = NetRefHandleManager->GetInternalIndex(AttachmentHandle);
+
+		int32 BatchIndex;
+		if (const int32* ExistingBatchIndex = AttachmentOwnerIndexToBatch.Find(AttachmentOwnerInternalIndex))
+		{
+			BatchIndex = *ExistingBatchIndex;
+		}
+		else
+		{
+			BatchIndex = OwnerBatches.Num();
+			OwnerBatches.AddDefaulted_GetRef().AttachmentOwnerInternalIndex = AttachmentOwnerInternalIndex;
+			AttachmentOwnerIndexToBatch.Add(AttachmentOwnerInternalIndex, BatchIndex);
+		}
+
+		OwnerBatches[BatchIndex].Blobs.Add(Blob);
+	};
+
+	while (const TRefCountPtr<FNetBlob>* Attachment = AttachmentQueue->PeekReliable())
+	{
+		AddBlobToOwnerBatch(*Attachment);
+		AttachmentQueue->PopReliable();
+	}
+
+	while (const TRefCountPtr<FNetBlob>* Attachment = AttachmentQueue->PeekUnreliable())
+	{
+		AddBlobToOwnerBatch(*Attachment);
+		AttachmentQueue->PopUnreliable();
+	}
+
+	ensureMsgf(!AttachmentQueue->HasUnprocessed(), TEXT("Expected all OOB attachments to be processed, on the server none should remain due to unresolved references."));
+
+	// Enqueue one transaction per owner, including all its blobs.
+	for (FOOBOwnerBatch& OwnerBatch : OwnerBatches)
+	{
+		const FInternalNetRefIndex AttachmentOwnerInternalIndex = OwnerBatch.AttachmentOwnerInternalIndex;
+
+		constexpr bool bIsTransactional = true;
+		UE::RemoteExecutor::EnqueueWork(WorkName_EnqueueOOBAttachmentBatches, bIsTransactional, [this, &Context, AttachmentOwnerInternalIndex, Blobs = MoveTemp(OwnerBatch.Blobs)]()
+		{
+			// Attribute this batch's transactional execution time to its owner object for DSTM.
+			const UObject* OwnerObject = NetRefHandleManager->GetReplicatedObjectInstance(AttachmentOwnerInternalIndex);
+			UE::RemoteExecutor::OnRegionBeginDelegate.ExecuteIfBound(GetFNameSafe(OwnerObject));
+			UE_AUTORTFM_ONABORT()
+			{
+				UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(TEXT("Abort"));
+			};
+			UE_AUTORTFM_ONCOMMIT()
+			{
+				UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(TEXT("Commit"));
+			};
+
+			Context.GetInternalContext()->RPCDoS = RPCDoS;
+			Context.SetIsInitState(false);
+
+			for (const TRefCountPtr<FNetBlob>& Blob : Blobs)
+			{
+				if (Context.HasError())
+				{
+					return;
+				}
+				NetBlobHandlerManager->OnNetBlobReceived(Context, Blob);
+			}
+		});
+	}
 }
 
 void FReplicationReader::ResolveAndDispatchUnresolvedReferences()

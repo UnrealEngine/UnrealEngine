@@ -22,6 +22,7 @@
 #include "Engine/NetConnection.h"
 #include "Net/NetworkGranularMemoryLogging.h"
 #include "Net/Core/Trace/NetTrace.h"
+#include "Net/Core/Misc/NetCVars.h"
 #include "Net/Core/NetCoreModule.h"
 #include "HAL/LowLevelMemStats.h"
 #include "Net/Core/PushModel/Types/PushModelPerNetDriverState.h"
@@ -83,11 +84,6 @@ FAutoConsoleVariableRef CVarPushModelSkipUndirtiedFastArrays(
 	TEXT("net.PushModelSkipUndirtiedFastArrays"),
 	GbPushModelSkipUndirtiedFastArrays,
 	TEXT("When true, include fast arrays when skipping objects that we can safely see aren't dirty."));
-
-static TAutoConsoleVariable<int32> CVarQueueRpcsForTransactions(
-	TEXT("net.QueueRpcsForTransactions"),
-	1,
-	TEXT("When set to 1, any transactional connection will queue RPCs and execute them in transactions allowing for rescheduling"));
 
 static TAutoConsoleVariable<bool> CVarEnqueueTransactionalRpcs(
 	TEXT("net.EnqueueTransactionalRpcs"),
@@ -999,7 +995,7 @@ bool FObjectReplicator::ReceivedBunch(FNetBitReader& Bunch, const FReplicationFl
     const uint32 DriverReplicationFrame = ConnectionNetDriver->ReplicationFrame;
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	const bool bQueueRpcForTransactions = ConnectionNetDriver->ShouldReplicateTransactionally() && (CVarQueueRpcsForTransactions.GetValueOnGameThread() > 0);
+	const bool bQueueRpcForTransactions = ConnectionNetDriver->ShouldReplicateTransactionally() && UE::Net::bQueueRpcsForTransactions;
 #else
 	constexpr bool bQueueRpcForTransactions = false;
 #endif

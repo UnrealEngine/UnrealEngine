@@ -15,6 +15,11 @@
 #include "Templates/AlignmentTemplates.h"
 #include "AutoRTFM.h"
 
+namespace UE::Net::Private
+{
+static const FNetObjectReference InvalidNetObjectReference;
+}
+
 namespace UE::Net
 {
 
@@ -104,6 +109,11 @@ void FNetBlob::CollectObjectReferences(FNetSerializationContext& Context, FNetRe
 		const FNetSerializerChangeMaskParam InitStateChangeMaskInfo = { 0 };
 		Private::FReplicationStateOperationsInternal::CollectReferences(Context, Collector, InitStateChangeMaskInfo, QuantizedBlobState.GetStateBuffer(), BlobDescriptor);
 	}
+}
+
+const FNetObjectReference& FNetBlob::GetNetObjectReference() const
+{
+	return UE::Net::Private::InvalidNetObjectReference;
 }
 
 void FNetBlob::SerializeBlob(FNetSerializationContext& Context) const

@@ -130,6 +130,9 @@ public:
 	/** Collect object references from quantized data */
 	IRISCORE_API void CollectObjectReferences(FNetSerializationContext& Context, FNetReferenceCollector& Collector) const;
 
+	/** Overridden by attachment blobs to return the owner reference: the target object or its closest replicated outer. Other blob types return an invalid reference. */
+	IRISCORE_API virtual const FNetObjectReference& GetNetObjectReference() const;
+
 	/** Adds a reference. A blob is created with reference count zero. */
 	void AddRef() const
 	{ 
@@ -207,7 +210,7 @@ class FNetObjectAttachment : public FNetBlob
 {
 public:
 	IRISCORE_API FNetObjectAttachment(const FNetBlobCreationInfo&);
-	const FNetObjectReference& GetNetObjectReference() const { return NetObjectReference; }
+	virtual const FNetObjectReference& GetNetObjectReference() const override { return NetObjectReference; }
 	const FNetObjectReference& GetTargetObjectReference() const { return TargetObjectReference; }
 
 protected:

@@ -170,6 +170,9 @@ private:
 
 	bool IsObjectIndexForOOBAttachment(uint32 InternalIndex) const { return InternalIndex == ObjectIndexForOOBAttachment; }
 
+	// True when this is a server, this connection replicates transactionally and net.QueueRpcsForTransactions is enabled.
+	bool IsQueueingRpcsForTransactions() const;
+
 	// Read index part of handle
 	FNetRefHandle ReadNetRefHandleId(FNetSerializationContext& Context, FNetBitStreamReader& Reader) const;
 
@@ -217,6 +220,10 @@ private:
 
 	// Dispatch resolved attachments
 	void ResolveAndDispatchAttachments(FNetSerializationContext& Context, FReplicatedObjectInfo* ReplicationInfo, ENetObjectAttachmentDispatchFlags DispatchFlags);
+
+	// Performs the logic gated by IsQueueingRpcsForTransactions(). Partition the OOB attachment queue by each blob's owner reference
+	// (target object or its closest replicated outer) and enqueue each partition as its own transaction, so they can commit and abort independently.
+	void EnqueueOOBAttachmentBatchesByOwner(FNetSerializationContext& Context);
 
 	// End replication for all objects that the server has told us to destroy or tear off
 	void DispatchEndReplication(FNetSerializationContext& Context);

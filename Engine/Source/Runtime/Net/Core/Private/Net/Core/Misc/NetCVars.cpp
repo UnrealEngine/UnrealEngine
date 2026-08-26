@@ -48,4 +48,11 @@ static FAutoConsoleVariableRef CVarReplicateCustomDeltaPropertiesInRepIndexOrder
 	TEXT("If false (default) custom delta properties will replicate in the same order as they're added to the lifetime property array during the call to GetLifetimeReplicatedProps. If true custom delta properties will be replicated in the property RepIndex order, which is typically in increasing property offset order. Note that custom delta properties are always serialized after regular properties.")
 );
 
+bool bQueueRpcsForTransactions = true;
+static FAutoConsoleVariableRef CVarQueueRpcsForTransactions(
+	TEXT("net.QueueRpcsForTransactions"),
+	bQueueRpcsForTransactions,
+	TEXT("When set to 1, any transactional connection will queue RPCs and execute them in transactions allowing for rescheduling")
+);
+
 }

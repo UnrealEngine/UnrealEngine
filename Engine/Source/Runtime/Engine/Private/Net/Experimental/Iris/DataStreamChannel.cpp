@@ -21,6 +21,7 @@
 
 #include "Net/Core/Trace/NetTrace.h"
 #include "Net/Core/Connection/NetResult.h"
+#include "Net/Core/Misc/NetCVars.h"
 #include "Net/DataChannel.h"
 #include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
@@ -137,8 +138,11 @@ void UDataStreamChannel::ReceivedBunch(FInBunch& Bunch)
 	// For packet stats
 	SerializationContext.SetTraceCollector(Connection->GetInTraceCollector());
 
-	const bool bExecuteTransactionally = Connection->Driver->ShouldReplicateTransactionally();
-	UE::RemoteExecutor::ConditionalExecuteTransactional(bExecuteTransactionally, UE::Net::Private::ReceivedBunchTransactionName, [this, &SerializationContext]()
+	// When net.QueueRpcsForTransactions is enabled, we use more granular transactions in the read path scoped around RPCs.
+	// When it's disabled, we fall back to running the entire read in a transaction.
+	const bool bExecuteEntireReadTransactionally = Connection->Driver->ShouldReplicateTransactionally() && !UE::Net::bQueueRpcsForTransactions;
+
+	UE::RemoteExecutor::ConditionalExecuteTransactional(bExecuteEntireReadTransactionally, UE::Net::Private::ReceivedBunchTransactionName, [this, &SerializationContext]()
 	{
 		DataStreamManager->ReadData(SerializationContext);
 	});

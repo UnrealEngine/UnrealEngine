@@ -64,6 +64,7 @@ static FString NetRPC_GetDebugObjectRefName(FNetSerializationContext& Context, c
 static const FName NetError_InvalidNetObjectReference("Invalid NetObjectRefererence");
 static const FName NetError_UnknownFunction("Unknown RPC");
 static const FName NetError_FunctionCallNotAllowed("RPC call not allowed");
+static const FName WorkName_GetFunctionAndObject("CallGetFunctionAndObject");
 
 FNetRPC::FNetRPC(const FNetBlobCreationInfo& CreationInfo)
 : FNetObjectAttachment(CreationInfo)
@@ -368,12 +369,29 @@ bool FNetRPC::ResolveFunctionAndObject(FNetSerializationContext& Context)
 	}
 
 	const FReplicationStateMemberFunctionDescriptor* FunctionDescriptor = nullptr;
-	if (!NetRPC_GetFunctionAndObject(Context, NetObjectReference, TargetObjectReference, FunctionLocator, FunctionDescriptor, ObjectPtr))
+	bool bResolveFailed = false;
+	auto CallGetFunctionAndObject = [this, &Context, &FunctionDescriptor, &bResolveFailed]()
 	{
-		UObject* RefObject = NetRPC_GetObject(Context, NetObjectReference, TargetObjectReference);
-		UE_LOGF(LogIrisRpc, Warning, "%s FAILED (GetFunctionAndObject): NetRef=%ls TargetRef=%ls ResolvedObject=%ls FuncLocator=(%u:%u)",
-			__FUNCTION__, *NetObjectReference.ToString(), *TargetObjectReference.ToString(), *GetNameSafe(RefObject),
-			FunctionLocator.DescriptorIndex, FunctionLocator.FunctionIndex);
+		if (!NetRPC_GetFunctionAndObject(Context, NetObjectReference, TargetObjectReference, FunctionLocator, FunctionDescriptor, ObjectPtr))
+		{
+			UObject* RefObject = NetRPC_GetObject(Context, NetObjectReference, TargetObjectReference);
+			UE_LOGF(LogIrisRpc, Warning, "%s FAILED (GetFunctionAndObject): NetRef=%ls TargetRef=%ls ResolvedObject=%ls FuncLocator=(%u:%u)",
+				__FUNCTION__, *NetObjectReference.ToString(), *TargetObjectReference.ToString(), *GetNameSafe(RefObject),
+				FunctionLocator.DescriptorIndex, FunctionLocator.FunctionIndex);
+			bResolveFailed = true;
+		}
+	};
+
+#if UE_WITH_TRANSACTIONAL_EXECUTION
+	// With transactional execution, getting the object reference for the RPC may abort so it has to run in a transaction.
+	const bool bResolveTransactionally = Context.GetInternalContext()->ReplicationSystem->IsReplicatingTransactionally();
+	UE::RemoteExecutor::ConditionalExecuteTransactional(bResolveTransactionally, WorkName_GetFunctionAndObject, CallGetFunctionAndObject);
+#else
+	CallGetFunctionAndObject();
+#endif
+
+	if (bResolveFailed)
+	{
 		return false;
 	}
 
