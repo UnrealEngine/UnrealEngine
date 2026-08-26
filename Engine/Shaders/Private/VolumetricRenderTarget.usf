@@ -1396,13 +1396,19 @@ void ComposeVolumetricRTOverScenePS(
 				if (bSampleFront)
 				{
 					DataAcc = SafeLoadVolumetricSecondaryTexture(VolumeCoord);
-					FogDepth = VolumeFrontDepth.z;
+			//		FogDepth = VolumeFrontDepth.z;
 				}
 				else
 				{
 					DataAcc = SafeLoadVolumetricTexture(VolumeCoord);
-					FogDepth = VolumeFrontDepth.w; 
+			//		FogDepth = VolumeFrontDepth.w; 
 				}
+
+				// ==> Disabled the if/else blocks above for depth. Because it seems to not work well with Apply r.VolumetricCloud.ApplyFogLate 1 due to wrong depth (clouds depth is not in VolumeFrontDepth.Z and W)
+				// Instead, we sample cloud depth when combined with max scene depth. That will always give correct for fog on cloud fog evaluation and at depth discontinuities.
+				// We also min the depth with the per pixel scene depth to account for occluder. If there is no cloud, the fog will be removed anyway thanks to coverage=0 anyway.
+				float4 VolumeFrontDepthPixel = SafeSampleVolumetricDepthTexture(VolumeUV);
+				FogDepth = min(PixelDistanceFromViewKm, VolumeFrontDepthPixel.x);
 
 				ValidSampleCount = 1;
 				DataAcc = ApplyFogToCloudFromUVsAndDepth(VolumeCoord * VolumetricTextureSizeAndInvSize.zw, FogDepth, DataAcc);
