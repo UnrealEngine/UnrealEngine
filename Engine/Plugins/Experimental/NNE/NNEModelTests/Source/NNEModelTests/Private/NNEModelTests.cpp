@@ -23,9 +23,9 @@ namespace UE::NNEModelTests::Private
 {
 	bool InsertAdditionalFile(const FString& RelativePath, const FString& AbsolutePath, TMap<FString, TArray<FString>>& AdditionalFiles)
 	{
-		if (!FPaths::FileExists(AbsolutePath))
+		if (!FPaths::FileExists(AbsolutePath) && !FPaths::DirectoryExists(AbsolutePath))
 		{
-			UE_LOGF(LogNNEModelTests, Error, "Unable to find the file %ls", *AbsolutePath);
+			UE_LOGF(LogNNEModelTests, Error, "Unable to find a file or folder at %ls", *AbsolutePath);
 			return false;
 		}
 

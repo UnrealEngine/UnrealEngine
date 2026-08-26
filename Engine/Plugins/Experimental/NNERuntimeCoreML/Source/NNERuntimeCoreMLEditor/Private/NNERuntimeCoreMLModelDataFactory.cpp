@@ -3,8 +3,6 @@
 #include "NNERuntimeCoreMLModelDataFactory.h"
 
 #include "Editor.h"
-#include "Misc/FileHelper.h"
-#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "NNEModelData.h"
 #include "NNERuntimeCoreMLLog.h"
@@ -15,114 +13,47 @@ UNNERuntimeCoreMLModelDataFactory::UNNERuntimeCoreMLModelDataFactory(const FObje
 {
 	bCreateNew = false;
 	bEditorImport = true;
+	bImportDirectory = true;
 	SupportedClass = UNNEModelData::StaticClass();
-	ImportPriority = DefaultImportPriority + 100;
+	ImportPriority = DefaultImportPriority;
 	Formats.Add(TEXT("mlmodel;Core ML model format"));
-	Formats.Add(TEXT("json;Core ML ML Program format"));
 }
 
-UObject* UNNERuntimeCoreMLModelDataFactory::FactoryCreateFile(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, const FString& Filename, const TCHAR* Parms, FFeedbackContext* Warn, bool& bOutOperationCanceled)
+UObject* UNNERuntimeCoreMLModelDataFactory::FactoryCreateBinary(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, UObject* Context, const TCHAR* Type, const uint8*& Buffer, const uint8* BufferEnd, FFeedbackContext* Warn)
 {
-	SCOPED_NAMED_EVENT_TEXT("UNNERuntimeCoreMLModelDataFactory::FactoryCreateFile", FColor::Magenta);
-	
-	using namespace UE::NNERuntimeCoreML;
+	SCOPED_NAMED_EVENT_TEXT("UNNERuntimeCoreMLModelDataFactory::FactoryCreateBinary", FColor::Magenta);
 
-	const FString Extension = FPaths::GetExtension(Filename);
-	check(Extension == TEXT("mlmodel") || Extension == TEXT("json"));
+	GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPreImport(this, InClass, InParent, InName, Type);
 
-	const bool bIsMLModel = Extension == TEXT("mlmodel");
-	const FString Type = bIsMLModel ? TEXT("mlmodel") : TEXT("mlpackage");
-
-	// Determine the correct asset name
-	FString AssetName = InName.ToString();
-	UObject* Parent = InParent;
-
-	const FString ParentPath = FPaths::GetPath(Filename);
-
-	if (!bIsMLModel)
-	{
-		// Extract name from "ModelName.mlpackage"
-		AssetName = FPaths::GetBaseFilename(ParentPath);
-
-		// Create new package with correct name
-		const FString PackageName = FPackageName::GetLongPackagePath(InParent->GetName());
-		const FString NewPackageName = PackageName / AssetName;
-		
-		UPackage* Pkg = CreatePackage(*NewPackageName);
-		if(!ensure(Pkg))
-		{
-			UE_LOGF(LogNNERuntimeCoreML, Error, "Failed to create package '%ls' for asset '%ls'", *NewPackageName, *AssetName);
-			GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
-			return nullptr;
-		}
-
-		Pkg->FullyLoad();
-		Parent = Pkg;
-
-		UObject* ExistingObject = StaticFindObject(UObject::StaticClass(), Pkg, *AssetName);
-		if (ExistingObject)
-		{
-			// Overwrite existing asset if it's the same type, otherwise cancel import to avoid data loss
-			if (DoesSupportClass(ExistingObject->GetClass()))
-			{
-				UE_LOGF(LogNNERuntimeCoreML, Log, "Replaced existing Core ML asset '%ls' in package '%ls'.", *AssetName, *NewPackageName);
-			}
-			else
-			{
-				UE_LOGF(LogNNERuntimeCoreML, Warning, "An asset named '%ls' already exists in package '%ls', will not import.", *AssetName, *NewPackageName);
-
-				bOutOperationCanceled = true;
-
-				GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
-				return nullptr;
-			}
-		}
-	}
-
-	GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPreImport(this, InClass, Parent, FName(*AssetName), *Type);
-	
-	TArray64<uint8> Data;
-	if (bIsMLModel)
-	{
-		if (!FFileHelper::LoadFileToArray(Data, *Filename))
-		{
-			UE_LOGF(LogNNERuntimeCoreML, Error, "Failed to load file '%ls' to array", *Filename);
-			GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
-			return nullptr;
-		}
-	}
-	else
-	{
-		if (!LoadDirectoryToArray(Data, *ParentPath))
-		{
-			UE_LOGF(LogNNERuntimeCoreML, Error, "Failed to load folder '%ls' to array", *ParentPath);
-			GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
-			return nullptr;
-		}
-	}
-
-	UNNEModelData* ModelData = NewObject<UNNEModelData>(Parent, InClass, FName(*AssetName), Flags);
-	check(ModelData)
-
+	TConstArrayView64<uint8> Data{ Buffer, BufferEnd - Buffer };
+	UNNEModelData* ModelData = NewObject<UNNEModelData>(InParent, InClass, InName, Flags);
 	ModelData->Init(Type, Data);
 
 	GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, ModelData);
 	return ModelData;
 }
 
-bool UNNERuntimeCoreMLModelDataFactory::FactoryCanImport(const FString & Filename)
+UObject* UNNERuntimeCoreMLModelDataFactory::FactoryCreateDirectory(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, const FString& DirectoryName, const TCHAR* Parms, FFeedbackContext* Warn, bool& bOutOperationCanceled)
 {
-	if (Filename.EndsWith(TEXT(".mlmodel")))
-	{
-		return true;
-	}
-	
-	const FString CleanFilename = FPaths::GetCleanFilename(Filename);
-	const FString ParentPath = FPaths::GetPath(Filename);
-	if (CleanFilename == TEXT("Manifest.json") && ParentPath.EndsWith(TEXT(".mlpackage")))
-	{
-		return true;
-	}
+	SCOPED_NAMED_EVENT_TEXT("UNNERuntimeCoreMLModelDataFactory::FactoryCreateDirectory", FColor::Magenta);
 
-	return false;
+	TArray64<uint8> Data;
+	if (!UE::NNERuntimeCoreML::LoadDirectoryToArray(Data, *DirectoryName))
+	{
+		UE_LOGF(LogNNERuntimeCoreML, Error, "Failed to load folder '%ls' to array", *DirectoryName);
+		return nullptr;
+	}
+	const uint8* DataPtr = Data.GetData();
+	const FString FileExtension = FPaths::GetExtension(DirectoryName);
+	return FactoryCreateBinary(InClass, InParent, InName, Flags, nullptr, *FileExtension, DataPtr, DataPtr + Data.Num(), Warn);
+}
+
+bool UNNERuntimeCoreMLModelDataFactory::FactoryCanImport(const FString& Filename)
+{
+	return Filename.EndsWith(TEXT(".mlmodel"));
+}
+
+bool UNNERuntimeCoreMLModelDataFactory::FactoryCanImportDirectory(const FString& Directory) const
+{
+	return Directory.EndsWith(TEXT(".mlpackage")) && FPaths::FileExists(Directory / TEXT("Manifest.json"));
 }
