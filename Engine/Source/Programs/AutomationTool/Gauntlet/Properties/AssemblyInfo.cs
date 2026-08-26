@@ -24,6 +24,15 @@ using System.Runtime.InteropServices;
 // The following GUID is for the ID of the typelib if this project is exposed to COM
 [assembly: Guid("be36e4c1-ba0c-4c50-97e0-2994189bcad7")]
 
+// Grant AutomationTool.Tests access to Gauntlet.Automation internals. Applied here rather than
+// via an <InternalsVisibleTo> MSBuild item in Gauntlet.Automation.csproj because that project
+// sets GenerateAssemblyInfo=false — the MSBuild-driven attribute generation is disabled, so the
+// item has no effect. This attribute is compiled into the assembly directly.
+// Reaches:
+//   * internal RpcExecutor(IPEndPoint) test constructor,
+//   * internal GetListenEndpoint() / BoundEndpoint members.
+[assembly: InternalsVisibleTo("AutomationTool.Tests")]
+
 // Version information for an assembly consists of the following four values:
 //
 //      Major Version

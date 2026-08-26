@@ -1,6 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Core;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+
 using Newtonsoft.Json;
 using System;
 using System.Collections.Concurrent;
@@ -17,7 +25,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading;
-using ThreadState = System.Threading.ThreadState;
+using System.Threading.Tasks;
 
 namespace Gauntlet
 {
@@ -71,7 +79,7 @@ namespace Gauntlet
 	/// <summary>
 	/// Description for a route mapping that we are listening on from Gauntlet. 
 	/// </summary>
-	public class RouteMapping
+	public class RouteMapping : IEquatable<RouteMapping>
 	{
 		public string Path;
 		public string Verb;
@@ -86,9 +94,13 @@ namespace Gauntlet
 			return this.Equals(TargetObject as RouteMapping);
 		}
 
+		// IEquatable so dictionary lookups bind to this overload directly instead of routing
+		// through Equals(object) and its cast on every probe.
 		public bool Equals(RouteMapping InMap)
 		{
-			return (InMap.Path.ToLower() == Path.ToLower() && InMap.Verb.ToLower() == Verb.ToLower());
+			return InMap != null
+				&& InMap.Path.ToLower() == Path.ToLower()
+				&& InMap.Verb.ToLower() == Verb.ToLower();
 		}
 
 		public override int GetHashCode()
@@ -112,10 +124,72 @@ namespace Gauntlet
 		private static readonly object ThreadLock = new object();
 		public static GauntletHttpClient ExecutorClient = new GauntletHttpClient();
 
-		protected HttpListener RequestListener;
-		protected Thread HttpListenThread;
 		protected static int GauntletRPCListenPort = 23232;
 		protected RpcTargetRegistry ActiveTargetRegistry = null;
+
+		/// <summary>
+		/// Bounded graceful shutdown budget. StopAsync will be forced to complete within this
+		/// window so <see cref="ShutdownListenThread"/> cannot hang the caller.
+		/// </summary>
+		private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(5);
+
+		/// <summary>
+		/// Bounded startup wait: how long the synchronous <see cref="StartListenThread"/> will block waiting
+		/// for the Kestrel host to bind before it either returns (running) or surfaces the startup error.
+		/// </summary>
+		private static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(10);
+
+		/// <summary>
+		/// Floor applied to the disposal half of <see cref="ShutdownTimeout"/>. A graceful stop that
+		/// consumes the entire budget must still leave a non-zero window to observe host disposal —
+		/// otherwise the disposal task is abandoned and the host can report a completed shutdown while
+		/// its listen socket is still bound, which a subsequent restart on the fixed
+		/// <see cref="GauntletRPCListenPort"/> would then fail to rebind.
+		/// </summary>
+		private static readonly TimeSpan MinimumDisposeTimeout = TimeSpan.FromSeconds(1);
+
+		/// <summary>
+		/// Serializes all lifecycle transitions (start/stop) on a single instance. Distinct from the
+		/// static <see cref="ThreadLock"/> that guards singleton construction.
+		/// </summary>
+		private readonly object LifecycleLock = new object();
+
+		/// <summary>
+		/// Currently-active relay host, or null when stopped. Guarded by <see cref="LifecycleLock"/>.
+		/// </summary>
+		private KestrelRpcRelayHost CurrentRelayHost = null;
+
+		/// <summary>
+		/// Disposal left in flight by a <see cref="ShutdownListenThread"/> that exceeded its budget,
+		/// or null in the normal case where disposal completed before the timeout. Guarded by
+		/// <see cref="LifecycleLock"/>.
+		/// </summary>
+		/// <remarks>
+		/// Bounding the shutdown wait means <see cref="ShutdownListenThread"/> can return while the
+		/// old host is still tearing down, and it releases <see cref="LifecycleLock"/> when it does.
+		/// A <see cref="StartListenThread"/> that then wins the lock would race the dying host for
+		/// the listen socket — invisible in tests, which bind port 0 and get a fresh port every
+		/// time, but on the fixed <see cref="GauntletRPCListenPort"/> the rebind hits address-in-use
+		/// and now fails the whole run. Handing the task forward lets the next start wait it out.
+		/// </remarks>
+		private Task PendingHostDisposal = null;
+
+		/// <summary>
+		/// Optional endpoint override supplied at construction. Non-null iff constructed via the
+		/// internal test constructor. Immutable after construction — a test binds once and reads
+		/// <see cref="BoundEndpoint"/> afterwards. Distinct from the production discovery path in
+		/// <see cref="GetListenAddressAndPort"/> so the production log/child-command-line shape is preserved.
+		/// </summary>
+		private readonly IPEndPoint EndpointOverride;
+
+		/// <summary>
+		/// The actual endpoint the relay host bound to after the most recent successful
+		/// <see cref="StartListenThread"/> (may differ from the requested endpoint when the
+		/// requested port was 0). Null when the executor is not currently running. Internal so
+		/// AutomationTool.Tests can observe the OS-assigned port; not part of the public surface.
+		/// Guarded by <see cref="LifecycleLock"/> for writes.
+		/// </summary>
+		internal IPEndPoint BoundEndpoint { get; private set; }
 
 		public static RpcExecutor Instance
 		{
@@ -134,18 +208,34 @@ namespace Gauntlet
 			}
 		}
 
+		/// <summary>
+		/// Production constructor. Delegates to the endpoint-override constructor with a null
+		/// override so <see cref="GetListenEndpoint"/> falls back to the production discovery path.
+		/// </summary>
 		private RpcExecutor()
+			: this(EndpointOverrideParam: null)
 		{
 		}
-		~RpcExecutor()
+
+		/// <summary>
+		/// Test constructor. Callers in <c>AutomationTool.Tests</c> pass an explicit
+		/// <see cref="IPEndPoint"/> (typically <c>IPAddress.Loopback</c> with port 0) so a real
+		/// Kestrel bind can be exercised without touching the fixed production port. After
+		/// <see cref="StartListenThread"/>, the concrete OS-assigned endpoint is available on
+		/// <see cref="BoundEndpoint"/>. Internal — <see cref="InternalsVisibleToAttribute"/> in
+		/// <c>Properties/AssemblyInfo.cs</c> makes this reachable from the test assembly without
+		/// widening the public API.
+		/// </summary>
+		/// <param name="EndpointOverrideParam">Endpoint to bind (address + port); when null, the
+		/// production discovery path is used.</param>
+		internal RpcExecutor(IPEndPoint EndpointOverrideParam)
 		{
-			ActiveTargetRegistry = null;
-			if (HttpListenThread != null && HttpListenThread.ThreadState == ThreadState.Running)
-			{
-				bHasReceivedTerminationCall = true;
-				RequestListener.Abort();
-			}
+			EndpointOverride = EndpointOverrideParam;
 		}
+
+		// Note: no finalizer. The previous ~RpcExecutor called RequestListener.Abort() from the GC
+		// finalizer thread, which is unsafe (order of finalization, thread-affinity, and Abort()'s
+		// disposed-listener semantics). Deterministic shutdown is done via ShutdownListenThread().
 
 		/// <summary>
 		/// Enables a message queue for each target application in the current test, reducing async lock contention
@@ -160,7 +250,39 @@ namespace Gauntlet
 			ActiveTargetRegistry = CurrentRegistry;
 		}
 
+		/// <summary>
+		/// The "ip:port" the relay advertises to targets, resolved once per process.
+		/// </summary>
+		/// <remarks>
+		/// Memoization is load-bearing, not an optimization. Fortnite passes this string to every
+		/// target as <c>-externalrpclistenaddress</c> from ~20 separate call sites (see
+		/// <c>FortTest.RpcTargetConfiguration.cs</c> and the per-test node configs), and those calls
+		/// happen during role setup — before <see cref="StartListenThread"/> binds. Re-running the
+		/// NIC enumeration per call means a VPN connect/disconnect or adapter flap between two calls
+		/// can hand the client and the server different addresses, or advertise an address that is
+		/// not the one Kestrel went on to bind. Resolving once guarantees every consumer — the
+		/// command line, the log line, and <see cref="GetListenEndpoint"/> — agrees.
+		/// </remarks>
+		private static string CachedListenAddressAndPort = null;
+		private static readonly object ListenAddressLock = new object();
+
 		public static string GetListenAddressAndPort()
+		{
+			lock (ListenAddressLock)
+			{
+				if (CachedListenAddressAndPort == null)
+				{
+					CachedListenAddressAndPort = ResolveListenAddressAndPort();
+				}
+				return CachedListenAddressAndPort;
+			}
+		}
+
+		/// <summary>
+		/// One-shot NIC discovery backing <see cref="GetListenAddressAndPort"/>. Call that instead —
+		/// this is deliberately uncached so the memoization stays in exactly one place.
+		/// </summary>
+		private static string ResolveListenAddressAndPort()
 		{
 			string LocalIP = "127.0.0.1";
 			try
@@ -195,6 +317,35 @@ namespace Gauntlet
 			return String.Format("{0}:{1}", LocalIP, GauntletRPCListenPort);
 		}
 
+		/// <summary>
+		/// Resolves the endpoint the relay will actually bind to for this instance.
+		/// Returns the constructor-supplied override when present (test path); otherwise falls
+		/// back to the production discovery path — parsing the same "ip:port" string
+		/// <see cref="GetListenAddressAndPort"/> exposes for the child command-line contract, so
+		/// production and Kestrel-bind selection stay in lockstep. That lockstep depends on
+		/// <see cref="GetListenAddressAndPort"/> being memoized: both sides must read one
+		/// resolution, not two independent NIC enumerations.
+		/// </summary>
+		internal IPEndPoint GetListenEndpoint()
+		{
+			if (EndpointOverride != null)
+			{
+				return EndpointOverride;
+			}
+
+			string AddressAndPort = GetListenAddressAndPort();
+			int ColonIndex = AddressAndPort.LastIndexOf(':');
+			IPAddress LocalIP = IPAddress.Loopback;
+			if (ColonIndex > 0)
+			{
+				if (!IPAddress.TryParse(AddressAndPort.Substring(0, ColonIndex), out LocalIP))
+				{
+					LocalIP = IPAddress.Loopback;
+				}
+			}
+			return new IPEndPoint(LocalIP, GauntletRPCListenPort);
+		}
+
 		public ConcurrentQueue<GauntletIncomingRpcMessage> IncomingMessageQueue = [];
 		protected ConcurrentDictionary<GauntletRpcDelegateRegistryFilter, GauntletIncomingRpcMessageDelegate> MessageDelegates = [];
 		protected ConcurrentDictionary<RouteMapping, GauntletHttpRouteDelegate> HttpRoutes = [];
@@ -218,50 +369,6 @@ namespace Gauntlet
 				}
 			}
 		}
-		public void ListenLoopThread()
-		{
-
-			RequestListener = new HttpListener();
-
-			try
-			{
-				string ListenUrl = String.Format("http://{0}/", GetListenAddressAndPort());
-				RequestListener.Prefixes.Add(ListenUrl);
-				Log.Info("Base URL is: " + ListenUrl);
-				RegisterHttpRoute(new RouteMapping("/sendmessage"), HandleIncomingMessage, true);
-				RequestListener.Start();
-			}
-			catch (Exception ex)
-			{
-				Log.Warning("Not able to open listener on external port unless running as admin. Error Message:" + ex.Message);
-				return;
-			}
-
-			Console.WriteLine(String.Format("Listening on port {0}...", GauntletRPCListenPort));
-
-			// We always want to be listening for requests on this thread until we kill the loop.
-			while (!bHasReceivedTerminationCall && RequestListener.IsListening)
-			{
-				try
-				{
-					IAsyncResult ListenerContext = RequestListener.BeginGetContext(new AsyncCallback(ReceiveListenRequest), RequestListener);
-					ListenerContext.AsyncWaitHandle.WaitOne();
-				}
-				catch (Exception ex)
-				{
-					if (bHasReceivedTerminationCall)
-					{
-						break;
-					}
-					ThreadPool.GetAvailableThreads(out int AvailableWorkerThreads, out int AvailableIoThreads);
-					Log.Warning($"RPC relay accept error (IsListening={RequestListener.IsListening}, availableWorkerThreads={AvailableWorkerThreads}, availableIoThreads={AvailableIoThreads}); continuing to listen. Error: {ex.Message}");
-					Thread.Sleep(50);
-				}
-			}
-
-			Log.Info($"RPC relay accept loop exited (terminationRequested={bHasReceivedTerminationCall}, IsListening={RequestListener != null && RequestListener.IsListening}).");
-		}
-
 
 		public virtual void HandleIncomingMessage(string MessageBody, ResponseData CallResponse)
 		{
@@ -298,120 +405,6 @@ namespace Gauntlet
 			Log.Verbose(CallResponse.ResponseBody);
 		}
 
-		public void ReceiveListenRequest(IAsyncResult ListenResult)
-		{
-			HttpListener RequestListener = (HttpListener)ListenResult.AsyncState;
-			if (bHasReceivedTerminationCall)
-			{
-				return;
-			}
-			HttpListenerContext ListenerContext;
-			try
-			{
-				ListenerContext = RequestListener.EndGetContext(ListenResult);
-			}
-			catch (Exception ex)
-			{
-				// Surface accept-completion failures (listener aborted/faulted) rather than throwing silently on the
-				// threadpool thread; the loop in ListenLoopThread keeps the relay alive.
-				if (!bHasReceivedTerminationCall)
-				{
-					Log.Warning($"RPC relay accept completion failed (IsListening={RequestListener != null && RequestListener.IsListening}). Error: {ex.Message}");
-				}
-				return;
-			}
-			HttpListenerRequest ListenerRequest = ListenerContext.Request;
-
-
-			RouteMapping CallPath = new RouteMapping(ListenerContext.Request.Url.LocalPath, ListenerContext.Request.HttpMethod);
-			Log.Verbose(string.Format("In ReceiveListenRequest callback for {0} | {1}", CallPath.Path, CallPath.Verb));
-			ResponseData CallResponse = new ResponseData();
-			CallResponse.ResponseBody = "This endpoint is not handled";
-
-			foreach (KeyValuePair<RouteMapping, GauntletHttpRouteDelegate> RouteEntry in HttpRoutes)
-			{
-				if (CallPath.Equals(RouteEntry.Key))
-				{
-					try
-					{
-						using (HttpListenerResponse ListenerResponse = ListenerContext.Response)
-						{
-							if (ListenerResponse == null)
-							{
-								return;
-							}
-							ListenerResponse.Headers.Set("Content-Type", "text/plain");
-
-							using (Stream ResponseStream = ListenerResponse.OutputStream)
-							{
-								if (ResponseStream == null)
-								{
-									return;
-								}
-								StreamReader RequestReader = new StreamReader(ListenerRequest.InputStream, ListenerRequest.ContentEncoding);
-								string RequestBody = RequestReader.ReadToEnd();
-								RouteEntry.Value.Invoke(RequestBody, CallResponse);
-								ListenerContext.Response.StatusCode = CallResponse.ResponseCode;
-								byte[] ResponseBuffer = Encoding.UTF8.GetBytes(CallResponse.ResponseBody);
-								if (ResponseBuffer == null)
-								{
-									return;
-								}
-								ListenerResponse.ContentLength64 = ResponseBuffer.Length;
-								ResponseStream.Write(ResponseBuffer, 0, ResponseBuffer.Length);
-							}
-						}
-					}
-					catch (Exception Error)
-					{
-						if (bHasReceivedTerminationCall)
-						{
-							Log.SuspendECErrorParsing();
-							Log.Info("Prevented Shutdown failure. Discarded response for call to {CallPath} because we are in the process of shutting down. Error: {ErrorMessage}", CallPath.Path, Error.Message);
-							Log.ResumeECErrorParsing();
-						}
-						else
-						{
-							Log.SuspendECErrorParsing();
-							Log.Warning("Call to {CallPath} failed. Error: {ErrorMessage}", CallPath.Path, Error.Message);
-							Log.ResumeECErrorParsing();
-						}
-					}
-					return;
-				}
-			}
-
-			try 
-			{ 
-				using (HttpListenerResponse ListenerResponse = ListenerContext.Response)
-				{
-					ListenerResponse.Headers.Set("Content-Type", "text/plain");
-
-					using (Stream ResponseStream = ListenerResponse.OutputStream)
-					{
-						ListenerContext.Response.StatusCode = (int)HttpStatusCode.NotFound;
-						byte[] ResponseBuffer = Encoding.UTF8.GetBytes(CallResponse.ResponseBody);
-						ListenerResponse.ContentLength64 = ResponseBuffer.Length;
-						ResponseStream.Write(ResponseBuffer, 0, ResponseBuffer.Length);
-					}
-				}
-			}
-			catch (Exception Error)
-			{
-				if (bHasReceivedTerminationCall)
-				{
-					Log.SuspendECErrorParsing();
-					Log.Info("Prevented Shutdown failure. Discarded response for call to {CallPath} because we are in the process of shutting down. Error: {ErrorMessage}", CallPath.Path, Error.Message);
-					Log.ResumeECErrorParsing();
-				}
-				else
-				{
-					Log.SuspendECErrorParsing();
-					Log.Warning("Call to {CallPath} failed. Error: {ErrorMessage}", CallPath.Path, Error.Message);
-					Log.ResumeECErrorParsing();
-				}
-			}
-		}
 		public List<GauntletIncomingRpcMessage> GetNewMessages(bool bClearMessageQueue = true)
 		{
 			List<GauntletIncomingRpcMessage> NewMessages = [];
@@ -872,33 +865,149 @@ namespace Gauntlet
 			}
 		}
 
+		/// <summary>
+		/// Idempotent, synchronous start. Safe to call multiple times; a call while the relay is
+		/// already running is a no-op with a warning. Restartable after a matching
+		/// <see cref="ShutdownListenThread"/>.
+		/// Fails fast with a descriptive message that includes the endpoint and port when the
+		/// bind or startup fails.
+		/// </summary>
 		public void StartListenThread()
 		{
-			if (HttpListenThread == null)
+			lock (LifecycleLock)
 			{
-				HttpListenThread = new Thread(ListenLoopThread);
-				HttpListenThread.Start();
-			}
-			else
-			{
-				Gauntlet.Log.Warning(KnownLogEvents.Gauntlet, "RPC Executor tried to start a new listening thread but there's already an active one in the \"{RPCListeningThreadState}\" state", HttpListenThread.ThreadState);
-				if (HttpListenThread.ThreadState != ThreadState.Running && !RequestListener.IsListening)
+				if (CurrentRelayHost != null && CurrentRelayHost.IsRunning)
 				{
-					Gauntlet.Log.Info("Trying to force start RPC listen thread");
-					bHasReceivedTerminationCall = false;
-					HttpListenThread = new Thread(ListenLoopThread);
-					HttpListenThread.Start();
+					Gauntlet.Log.Warning(KnownLogEvents.Gauntlet,
+						"RPC Executor tried to start a new listening host but one is already running on {Endpoint}",
+						BoundEndpoint != null ? BoundEndpoint.ToString() : GetListenAddressAndPort());
+					return;
+				}
+
+				// Reset termination state so a restart cycle after ShutdownListenThread works.
+				bHasReceivedTerminationCall = false;
+
+				// Clear any stale bound endpoint left over from a prior failed start.
+				BoundEndpoint = null;
+
+				// A prior shutdown may have returned while its host was still disposing. Settle that
+				// before binding, or the two hosts race for the listen socket.
+				WaitForPendingHostDisposal();
+
+				// The /sendmessage route is always the built-in inbound message handler. The
+				// dynamic /updateip route is registered by RpcTargetRegistry via RegisterHttpRoute
+				// once a target registry attaches; the Kestrel middleware dispatches from the
+				// shared HttpRoutes dictionary so no per-route rebind is required.
+				RegisterHttpRoute(new RouteMapping("/sendmessage"), HandleIncomingMessage, true);
+
+				IPEndPoint RequestedEndpoint = GetListenEndpoint();
+
+				KestrelRpcRelayHost NewHost;
+				try
+				{
+					NewHost = new KestrelRpcRelayHost(RequestedEndpoint, HttpRoutes, this);
+					NewHost.Start();
+				}
+				catch (Exception Ex)
+				{
+					// Fail fast with a descriptive, actionable error including endpoint and port.
+					string EndpointStr = $"http://{RequestedEndpoint.Address}:{RequestedEndpoint.Port}/";
+					Log.Error(KnownLogEvents.Gauntlet,
+						"RPC relay failed to start on {Endpoint} (port {Port}): {Error}",
+						EndpointStr, RequestedEndpoint.Port, Ex.Message);
+					throw new InvalidOperationException(
+						$"Failed to start Gauntlet RPC relay on {EndpointStr} (port {RequestedEndpoint.Port}). See inner exception.", Ex);
+				}
+
+				CurrentRelayHost = NewHost;
+				// After a successful Start, the host has resolved the actual bound endpoint from
+				// Kestrel's IServerAddressesFeature. This is the endpoint tests should target
+				// (matters when the requested port was 0).
+				BoundEndpoint = NewHost.BoundEndpoint;
+
+				// Production log messages continue to use the shape callers expect for the child
+				// command-line contract; tests read BoundEndpoint directly.
+				if (EndpointOverride == null)
+				{
+					Console.WriteLine(String.Format("Listening on port {0}...", GauntletRPCListenPort));
+					Log.Info("Base URL is: http://{0}/", GetListenAddressAndPort());
+				}
+				else
+				{
+					Log.Info("Base URL is: http://{0}/ (test override)", BoundEndpoint);
 				}
 			}
 		}
 
+		/// <summary>
+		/// Blocks until a disposal handed forward by a previous <see cref="ShutdownListenThread"/>
+		/// settles, so a restart cannot race the dying host for the listen socket. A no-op in the
+		/// normal case, where shutdown already disposed the host inside its budget.
+		/// Must be called while holding <see cref="LifecycleLock"/>.
+		/// </summary>
+		private void WaitForPendingHostDisposal()
+		{
+			Task Pending = PendingHostDisposal;
+			PendingHostDisposal = null;
+
+			if (Pending == null || Pending.IsCompleted)
+			{
+				return;
+			}
+
+			Log.Info(KnownLogEvents.Gauntlet,
+				"Waiting for the previous RPC relay host to finish disposing before rebinding.");
+			try
+			{
+				Pending.WaitAsync(ShutdownTimeout).GetAwaiter().GetResult();
+			}
+			catch (Exception Ex)
+			{
+				// Bounded on purpose — a wedged disposal must not make startup unbounded. If the
+				// socket really is still held, the bind below fails fast with a descriptive error
+				// rather than hanging here.
+				Log.Warning(KnownLogEvents.Gauntlet,
+					"Previous RPC relay host disposal did not settle before restart: {Error}", Ex.Message);
+			}
+		}
+
+		/// <summary>
+		/// Idempotent, synchronous shutdown. Safe to call multiple times. The graceful stop is
+		/// bounded by <see cref="ShutdownTimeout"/> so a wedged host cannot hang the caller.
+		/// After shutdown the executor can be started again via <see cref="StartListenThread"/>.
+		/// </summary>
 		public void ShutdownListenThread()
 		{
 			Gauntlet.Log.Verbose("RPC Executor shutting down Listen Thread");
-			if (HttpListenThread != null)
+			lock (LifecycleLock)
 			{
 				bHasReceivedTerminationCall = true;
-				RequestListener.Abort();
+
+				if (CurrentRelayHost == null)
+				{
+					// Already stopped: clear any lingering BoundEndpoint from a failed start attempt
+					// so restart semantics are deterministic.
+					BoundEndpoint = null;
+					return;
+				}
+
+				KestrelRpcRelayHost HostToStop = CurrentRelayHost;
+				CurrentRelayHost = null;
+				// Clear BoundEndpoint before Stop so a concurrent observer never sees a stale
+				// endpoint pointing at a torn-down host.
+				BoundEndpoint = null;
+
+				try
+				{
+					// Non-null only when disposal outran the budget; the next StartListenThread
+					// waits on it before rebinding so a restart cannot race the dying host.
+					PendingHostDisposal = HostToStop.Stop(ShutdownTimeout);
+				}
+				catch (Exception Ex)
+				{
+					Log.Warning(KnownLogEvents.Gauntlet,
+						"RPC relay stop encountered an error (continuing): {Error}", Ex.Message);
+				}
 			}
 		}
 
@@ -940,6 +1049,380 @@ namespace Gauntlet
 			else
 			{
 				Log.Info(string.Format("Failed to deregister nonexistant endpoint {0}", Path));
+			}
+		}
+
+		/// <summary>
+		/// Kestrel-backed relay host. Binds a raw socket via <see cref="KestrelServerOptions.Listen(IPAddress,int)"/>
+		/// (no HttpListener, no URL ACLs, no admin required). Uses a single terminal middleware for
+		/// exact case-insensitive path+verb dispatch against the executor's <see cref="HttpRoutes"/>.
+		/// </summary>
+		private sealed class KestrelRpcRelayHost
+		{
+			private readonly IPEndPoint RequestedEndpoint;
+			private readonly ConcurrentDictionary<RouteMapping, GauntletHttpRouteDelegate> Routes;
+			private readonly RpcExecutor Owner;
+			private WebApplication App;
+
+			public bool IsRunning { get; private set; }
+
+			/// <summary>
+			/// Resolved after Start via Kestrel's <c>IServerAddressesFeature</c>. Matters when the
+			/// requested port was 0 — the OS assigns the concrete port on bind, so the requested
+			/// endpoint is not what a client should connect to. Null before Start / after Stop.
+			/// </summary>
+			public IPEndPoint BoundEndpoint { get; private set; }
+
+			public KestrelRpcRelayHost(IPEndPoint InEndpoint, ConcurrentDictionary<RouteMapping, GauntletHttpRouteDelegate> InRoutes, RpcExecutor InOwner)
+			{
+				RequestedEndpoint = InEndpoint;
+				Routes = InRoutes;
+				Owner = InOwner;
+			}
+
+			public void Start()
+			{
+				WebApplicationBuilder Builder = WebApplication.CreateBuilder();
+				// AutomationTool owns process-signal handling. The embedded relay must not install
+				// ConsoleLifetime handlers that intercept Ctrl+C or SIGTERM for the whole process.
+				Builder.Services.RemoveAll<IHostLifetime>();
+				Builder.Services.AddSingleton<IHostLifetime, EmbeddedHostLifetime>();
+
+				// Note: we intentionally do NOT reconfigure Builder.Logging here — the
+				// Microsoft.Extensions.Logging LoggingBuilderExtensions type is exported from two
+				// assemblies in the .NET 10 shared framework (Microsoft.Extensions.Logging and
+				// Microsoft.Extensions.Logging.Configuration), which produces a CS0433 ambiguity in
+				// this assembly. Kestrel's default logging is acceptable for the relay.
+				Builder.WebHost.ConfigureKestrel(Options =>
+				{
+					// Raw socket bind. No URL ACLs. No admin. A port of 0 requests an
+					// ephemeral OS-assigned port that we resolve after StartAsync completes.
+					Options.Listen(RequestedEndpoint.Address, RequestedEndpoint.Port);
+
+					// MinRequestBodyDataRate = null disables Kestrel's minimum-throughput read
+					// timeout so slow test targets on constrained hardware or under heavy IO load
+					// do not have their request bodies aborted with a 408 mid-upload — matching
+					// HttpListener, which had no such rate check. No other limit is relaxed:
+					// MaxRequestBodySize, RequestHeadersTimeout, KeepAliveTimeout,
+					// MaxRequestHeadersTotalSize, MaxRequestLineSize etc. keep their defaults.
+					Options.Limits.MinRequestBodyDataRate = null;
+				});
+
+				App = Builder.Build();
+
+				// Single terminal middleware — no MVC, no controllers, no routing table.
+				// App.Run is terminal by definition: it never calls the next delegate, so ANY
+				// middleware registered after this line (App.Use, App.Map, UseRouting, ...) is dead
+				// code that will never run for any request. New behavior belongs inside
+				// HandleRequestAsync, or must be registered above this call.
+				App.Run(HandleRequestAsync);
+
+				// StartAsync completes only once the socket is bound (or throws with a bind error).
+				// Block synchronously with a bounded timeout so lifecycle stays deterministic.
+				using (CancellationTokenSource StartCts = new CancellationTokenSource(StartupTimeout))
+				{
+					try
+					{
+						App.StartAsync(StartCts.Token).GetAwaiter().GetResult();
+					}
+					catch
+					{
+						// Best-effort cleanup so a failed start doesn't leak a half-initialized host.
+						// Bound the disposal wait: a hung DisposeAsync must not turn a failed Start
+						// into an unbounded hang. Task.WaitAsync surfaces a TimeoutException if the
+						// disposal task does not complete within ShutdownTimeout; both that and any
+						// disposal exception are swallowed because the outer throw preserves the
+						// original start failure as the caller-visible error.
+						try
+						{
+							App.DisposeAsync().AsTask().WaitAsync(ShutdownTimeout).GetAwaiter().GetResult();
+						}
+						catch { /* swallow */ }
+						App = null;
+						throw;
+					}
+				}
+
+				// Resolve the actual bound endpoint. When the caller requested port 0, this is
+				// the OS-assigned port; when a concrete port was requested, it matches. The
+				// feature is populated by Kestrel during StartAsync.
+				BoundEndpoint = ResolveBoundEndpoint(App, RequestedEndpoint);
+
+				IsRunning = true;
+			}
+
+			/// <summary>
+			/// Stops and disposes the host, bounded by <paramref name="Timeout"/> shared across both
+			/// phases. Returns the still-running disposal task when disposal did not finish inside
+			/// that budget so the caller can gate a subsequent <see cref="Start"/> on it; returns
+			/// null in the normal case where teardown completed.
+			/// </summary>
+			public Task Stop(TimeSpan Timeout)
+			{
+				if (App == null)
+				{
+					IsRunning = false;
+					BoundEndpoint = null;
+					return null;
+				}
+
+				Task PendingDisposal = null;
+
+				Stopwatch StopTimer = Stopwatch.StartNew();
+				try
+				{
+					using (CancellationTokenSource StopCts = new CancellationTokenSource(Timeout))
+					{
+						App.StopAsync(StopCts.Token).GetAwaiter().GetResult();
+					}
+				}
+				finally
+				{
+					// Share the caller's deadline with disposal so shutdown cannot consume one full
+					// timeout waiting for StopAsync and another waiting for DisposeAsync. The
+					// remaining share is floored at MinimumDisposeTimeout: a StopAsync that burns the
+					// whole budget must still leave a window to observe disposal, because abandoning
+					// the disposal task while reporting a completed shutdown is what allows a listen
+					// socket to survive into the next StartListenThread and fail the rebind.
+					TimeSpan RemainingTimeout = Timeout - StopTimer.Elapsed;
+					if (RemainingTimeout < MinimumDisposeTimeout)
+					{
+						RemainingTimeout = MinimumDisposeTimeout;
+					}
+
+					Task DisposeTask = App.DisposeAsync().AsTask();
+					try
+					{
+						DisposeTask.WaitAsync(RemainingTimeout).GetAwaiter().GetResult();
+					}
+					catch (TimeoutException)
+					{
+						// Disposal is still running. Hand it back rather than abandoning it: the
+						// listen socket may still be held, and on the fixed GauntletRPCListenPort a
+						// rebind that races a dying host fails with address-in-use.
+						Log.Warning(KnownLogEvents.Gauntlet,
+							"RPC relay host did not complete disposal within {Timeout}; deferring the wait to the next start.",
+							Timeout);
+						PendingDisposal = DisposeTask;
+					}
+					catch (Exception Ex)
+					{
+						Log.Warning(KnownLogEvents.Gauntlet,
+							"RPC relay host disposal failed: {Error}", Ex.Message);
+					}
+
+					// Observe any eventual fault unconditionally so a late failure cannot surface as
+					// an unobserved TaskException on the finalizer thread, whether or not the caller
+					// ends up waiting on the handed-back task. A no-op when disposal succeeded.
+					DisposeTask.ContinueWith(
+						Completed => Log.Verbose($"Late RPC relay host disposal failed: {Completed.Exception?.Message}"),
+						TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously);
+
+					App = null;
+					IsRunning = false;
+					BoundEndpoint = null;
+				}
+
+				return PendingDisposal;
+			}
+
+			private sealed class EmbeddedHostLifetime : IHostLifetime
+			{
+				public Task WaitForStartAsync(CancellationToken CancellationToken)
+				{
+					return Task.CompletedTask;
+				}
+
+				public Task StopAsync(CancellationToken CancellationToken)
+				{
+					return Task.CompletedTask;
+				}
+			}
+
+			/// <summary>
+			/// Reads the actual endpoint Kestrel bound from <c>IServer.Features</c> /
+			/// <c>IServerAddressesFeature</c>. Falls back to the requested endpoint if the
+			/// addresses list is unexpectedly empty (would only happen for a misconfigured host);
+			/// this keeps Start non-fatal on that unlikely path since the socket is already bound.
+			/// </summary>
+			private static IPEndPoint ResolveBoundEndpoint(WebApplication InApp, IPEndPoint InRequested)
+			{
+				try
+				{
+					Microsoft.AspNetCore.Hosting.Server.IServer Server = InApp.Services.GetService(typeof(Microsoft.AspNetCore.Hosting.Server.IServer))
+						as Microsoft.AspNetCore.Hosting.Server.IServer;
+					Microsoft.AspNetCore.Hosting.Server.Features.IServerAddressesFeature AddressesFeature =
+						Server?.Features.Get<Microsoft.AspNetCore.Hosting.Server.Features.IServerAddressesFeature>();
+					if (AddressesFeature != null)
+					{
+						foreach (string Address in AddressesFeature.Addresses)
+						{
+							if (Uri.TryCreate(Address, UriKind.Absolute, out Uri Parsed) && Parsed.Port > 0)
+							{
+								// Prefer the requested IP over Uri.Host, which can be a name like
+								// "localhost" rather than an address; only the port is unknown here.
+								//
+								// The exception is a wildcard request. 0.0.0.0 and [::] are bind-only
+								// addresses — echoing one back would hand callers something they
+								// cannot connect to — so report loopback with the resolved port.
+								// Not reachable today (only IPAddress.Loopback or a concrete NIC
+								// address is ever passed in) but the wildcard is the obvious next
+								// thing someone binds, and the failure would be silent.
+								IPAddress ResolvedAddress = InRequested.Address;
+								if (ResolvedAddress.Equals(IPAddress.Any))
+								{
+									ResolvedAddress = IPAddress.Loopback;
+								}
+								else if (ResolvedAddress.Equals(IPAddress.IPv6Any))
+								{
+									ResolvedAddress = IPAddress.IPv6Loopback;
+								}
+								return new IPEndPoint(ResolvedAddress, Parsed.Port);
+							}
+						}
+					}
+				}
+				catch (Exception Ex)
+				{
+					Log.Verbose($"Could not resolve Kestrel bound endpoint from IServerAddressesFeature, falling back to requested endpoint: {Ex.Message}");
+				}
+				return InRequested;
+			}
+
+			/// <summary>
+			/// Resolve the request-body <see cref="Encoding"/> from a Content-Type header value,
+			/// matching legacy <c>HttpListenerRequest.ContentEncoding</c> semantics: if the
+			/// header declares a valid <c>charset</c> parameter (e.g. <c>text/plain; charset=iso-8859-1</c>)
+			/// return the matching encoding; if the header is absent, has no charset parameter,
+			/// or names a charset that <see cref="Encoding.GetEncoding(string)"/> refuses (unknown
+			/// or malformed), fall back to <see cref="Encoding.UTF8"/> without throwing so the
+			/// listener cannot be crashed by a single malformed request header.
+			/// </summary>
+			private static Encoding ResolveRequestBodyEncoding(string ContentTypeHeader)
+			{
+				if (string.IsNullOrEmpty(ContentTypeHeader))
+				{
+					return Encoding.UTF8;
+				}
+				try
+				{
+					// System.Net.Mime.ContentType parses the RFC-2045 header (media type +
+					// parameters) and normalizes the charset key; failure throws instead of
+					// returning null, so both are handled by the surrounding catch.
+					System.Net.Mime.ContentType Parsed = new System.Net.Mime.ContentType(ContentTypeHeader);
+					if (!string.IsNullOrEmpty(Parsed.CharSet))
+					{
+						return Encoding.GetEncoding(Parsed.CharSet);
+					}
+				}
+				catch (Exception Ex)
+				{
+					Log.Verbose($"Ignoring malformed Content-Type charset '{ContentTypeHeader}', falling back to UTF-8: {Ex.Message}");
+				}
+				return Encoding.UTF8;
+			}
+
+			private async Task HandleRequestAsync(HttpContext Context)
+			{
+				RouteMapping CallPath = new RouteMapping(Context.Request.Path.Value ?? string.Empty, Context.Request.Method);
+				Log.Verbose(string.Format("In relay middleware for {0} | {1}", CallPath.Path, CallPath.Verb));
+
+				ResponseData CallResponse = new ResponseData
+				{
+					// Preserve the legacy HttpListener 404 body verbatim so existing tests /
+					// clients that string-match this response continue to succeed.
+					ResponseBody = "This endpoint is not handled"
+				};
+
+				// Hash lookup rather than a linear scan. RouteMapping lowercases both fields in its
+				// constructor and keys Equals and GetHashCode off the same "path|verb" pair, so the
+				// dictionary resolves exactly the case-insensitive match the previous foreach did.
+				// TryGetValue leaves the out parameter null when the route is not registered.
+				Routes.TryGetValue(CallPath, out GauntletHttpRouteDelegate MatchedDelegate);
+
+				try
+				{
+					if (MatchedDelegate != null)
+					{
+						// Decode the request body using the charset declared on Content-Type when
+						// present and valid (e.g. ISO-8859-1). Legacy HttpListener honored
+						// HttpListenerRequest.ContentEncoding, which was populated from the same
+						// header; existing Gauntlet callers that post non-UTF-8 bodies rely on
+						// that. A malformed / unknown charset must NOT crash the listener — we
+						// fall back to UTF-8, matching the pre-Kestrel behavior when the header
+						// was absent.
+						Encoding RequestEncoding = ResolveRequestBodyEncoding(Context.Request.ContentType);
+
+						string RequestBody;
+						using (StreamReader Reader = new StreamReader(Context.Request.Body, RequestEncoding))
+						{
+							RequestBody = await Reader.ReadToEndAsync();
+						}
+
+						MatchedDelegate.Invoke(RequestBody, CallResponse);
+						Context.Response.StatusCode = CallResponse.ResponseCode;
+					}
+					else
+					{
+						Context.Response.StatusCode = (int)HttpStatusCode.NotFound;
+					}
+
+					// Preserve the pre-Kestrel Content-Type header exactly ("text/plain", no
+					// charset parameter) so downstream clients that string-match the header keep
+					// working. The body bytes are UTF-8 — this matches the legacy behavior where
+					// HttpListenerResponse.OutputStream was written with Encoding.UTF8 bytes while
+					// Content-Type was set to bare "text/plain".
+					Context.Response.ContentType = "text/plain";
+					byte[] ResponseBuffer = Encoding.UTF8.GetBytes(CallResponse.ResponseBody ?? string.Empty);
+					Context.Response.ContentLength = ResponseBuffer.Length;
+					await Context.Response.Body.WriteAsync(ResponseBuffer, 0, ResponseBuffer.Length);
+				}
+				catch (Exception Error)
+				{
+					// Set the status before logging. A throwing route delegate must not read as
+					// success — without this the response completes with Kestrel's default 200 and
+					// an empty body, so the caller cannot distinguish a failed RPC from one that
+					// legitimately returned nothing. Doing it first also means a logging failure
+					// cannot leave the caller with that misleading 200.
+					//
+					// Kestrel reports protocol-level rejections (an oversized body against
+					// MaxRequestBodySize, a malformed request line) by throwing from the body read
+					// inside this try, and those carry their own status — 413, 400 — which is far
+					// more useful to the caller than a blanket 500. Honor it when present.
+					//
+					// HasStarted guards the case where the failure happened during the response
+					// write: the status line is already on the wire and cannot be rewritten.
+					if (!Context.Response.HasStarted)
+					{
+						Context.Response.StatusCode = Error is Microsoft.AspNetCore.Http.BadHttpRequestException BadRequest
+							? BadRequest.StatusCode
+							: (int)HttpStatusCode.InternalServerError;
+					}
+
+					try
+					{
+						if (Owner.bHasReceivedTerminationCall)
+						{
+							Log.SuspendECErrorParsing();
+							Log.Info("Prevented Shutdown failure. Discarded response for call to {CallPath} because we are in the process of shutting down. Error: {ErrorMessage}", CallPath.Path, Error.Message);
+							Log.ResumeECErrorParsing();
+						}
+						else
+						{
+							Log.SuspendECErrorParsing();
+							Log.Warning("Call to {CallPath} failed. Error: {ErrorMessage}", CallPath.Path, Error.Message);
+							Log.ResumeECErrorParsing();
+						}
+					}
+					catch (Exception LoggingError)
+					{
+						// Gauntlet's log plumbing depends on AutomationTool global state that is not
+						// always initialized (CommandUtils.IsBuildMachine throws when it is not).
+						// A logging failure must not escape this terminal middleware and turn a
+						// handled request failure into an aborted connection.
+						Console.WriteLine($"Failed to log RPC relay error for {CallPath.Path}: {LoggingError.Message}");
+					}
+				}
 			}
 		}
 

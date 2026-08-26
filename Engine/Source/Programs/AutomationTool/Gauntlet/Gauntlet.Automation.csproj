@@ -19,6 +19,19 @@
     </Reference>
   </ItemGroup>
 
+  <!-- Needed for the Kestrel-based Gauntlet RPC relay in Framework/RpcFramework/Gauntlet.RpcExecutor.cs.
+       Compile-time only here; the runtime shared framework is resolved by the host process
+       (AutomationTool.exe), which declares the same FrameworkReference so the app's runtimeconfig
+       carries a Microsoft.AspNetCore.App framework entry. -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <!-- Note: InternalsVisibleTo for AutomationTool.Tests is emitted from Properties/AssemblyInfo.cs
+       via [assembly: InternalsVisibleTo("AutomationTool.Tests")]. GenerateAssemblyInfo=false in
+       this project disables MSBuild-driven attribute generation, so an <InternalsVisibleTo>
+       MSBuild item here would be a no-op. -->
+
     <!-- The following will glob all platform extensions' Gauntlet source
   files and include them in the build. They will also appear in VisualStudio -->
   <ItemGroup>

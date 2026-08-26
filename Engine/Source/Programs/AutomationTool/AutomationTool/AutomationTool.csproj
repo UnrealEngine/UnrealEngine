@@ -39,6 +39,14 @@
     </Reference>
   </ItemGroup>
 
+  <!-- Host-side FrameworkReference for Microsoft.AspNetCore.App. AutomationTool is the exe that
+       loads Gauntlet.Automation.dll at runtime, so the ASP.NET Core shared framework must appear
+       in AutomationTool's runtimeconfig.json for Kestrel (used by the Gauntlet RPC relay) to
+       resolve at process startup. -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
   <!-- This set of dependencies should be kept as small as possible -->
   <ItemGroup>
     <Compile Include="..\..\Shared\MetaData.cs">
