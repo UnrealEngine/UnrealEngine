@@ -13,6 +13,7 @@
 struct FMassProcessingPhaseManager;
 class UMassProcessor;
 class UMassCompositeProcessor;
+struct FMassArchetypeHandle;
 struct FMassEntityManager;
 struct FMassCommandBuffer;
 struct FMassProcessingPhaseConfig;
@@ -100,6 +101,31 @@ protected:
 private:
 	FMassProcessingPhaseManager* PhaseManager = nullptr;
 	uint8 SupportedTickTypes = 0;
+
+	//-----------------------------------------------------------------------------
+	// DEPRECATED
+	//-----------------------------------------------------------------------------
+protected:
+	UE_DEPRECATED(5.9, "Parallel-execution completion flows through the owning manager's UE::Mass::FPhaseCoordinator; this function does nothing. Use the manager's GetOnPhaseEnd to run code when a phase completes.")
+	void OnParallelExecutionDone(const float /*DeltaTime*/)
+	{
+	}
+
+	UE_DEPRECATED(5.9, "Execution mode is now decided per phase by UE::Mass::FPhaseCoordinator (registration intent combined with the mass.FullyParallel console variable at phase start) and is no longer reflected here; this always returns the pre-coordinator default of true.")
+	bool IsConfiguredForParallelMode() const
+	{
+		return true;
+	}
+
+	UE_DEPRECATED(5.9, "Execution mode is now decided per phase by UE::Mass::FPhaseCoordinator (registration intent combined with the mass.FullyParallel console variable at phase start); this function does nothing.")
+	void ConfigureForParallelMode()
+	{
+	}
+
+	UE_DEPRECATED(5.9, "Execution mode is now decided per phase by UE::Mass::FPhaseCoordinator (registration intent combined with the mass.FullyParallel console variable at phase start); this function does nothing.")
+	void ConfigureForSingleThreadMode()
+	{
+	}
 };
 
 struct UE_DEPRECATED(6.0, "Use UE::Mass::FPhaseProcessorConfigurationHelper instead; it takes the seed processors "
@@ -324,6 +350,65 @@ protected:
 	TWeakObjectPtr<UObject> Owner;
 
 	EProcessorExecutionFlags ProcessorExecutionFlags = EProcessorExecutionFlags::None;
+
+	//-----------------------------------------------------------------------------
+	// DEPRECATED
+	//-----------------------------------------------------------------------------
+protected:
+	UE_DEPRECATED(6.0, "Use RegisterDynamicProcessor instead. Registration is now deferred to the next phase boundary rather than applied immediately.")
+	void RegisterDynamicProcessorInternal(TNotNull<UMassProcessor*> Processor)
+	{
+		RegisterDynamicProcessor(*Processor);
+	}
+
+	UE_DEPRECATED(6.0, "Use UnregisterDynamicProcessor instead. "
+		"Unregistration is now deferred to the next phase boundary rather than applied immediately.")
+	void UnregisterDynamicProcessorInternal(TNotNull<UMassProcessor*> Processor)
+	{
+		UnregisterDynamicProcessor(*Processor);
+	}
+
+	UE_DEPRECATED(6.0, "Pending dynamic-processor operations are drained by the hosted UE::Mass::FPhaseCoordinator from a single "
+		"cross-phase queue at the start of the next phase execution, whichever phase that is; this function does nothing.")
+	void HandlePendingDynamicProcessorOperations(const int32 /*PhaseIndex*/)
+	{
+	}
+
+	UE_DEPRECATED(6.0, "Phases are registered with the hosted UE::Mass::FPhaseCoordinator during Initialize; this function does nothing.")
+	void CreatePhases()
+	{
+	}
+
+	UE_DEPRECATED(6.0, "Phase start flows through UE::Mass::FPhaseCoordinator::ExecutePhase; this function does nothing. "
+		"Use GetOnPhaseStart to run code when a phase starts.")
+	void OnPhaseStart(FMassProcessingPhase& /*Phase*/)
+	{
+	}
+
+	UE_DEPRECATED(6.0, "Phase end flows through UE::Mass::FPhaseCoordinator::ExecutePhase; this function does nothing. "
+		"Use GetOnPhaseEnd to run code when a phase completes.")
+	void OnPhaseEnd(FMassProcessingPhase& /*Phase*/)
+	{
+	}
+
+	UE_DEPRECATED(6.0, "The hosted UE::Mass::FPhaseCoordinator observes archetype creation itself; this function does nothing.")
+	void OnNewArchetype(const FMassArchetypeHandle& /*NewArchetype*/)
+	{
+	}
+
+#if WITH_MASSENTITY_DEBUG
+	UE_DEPRECATED(6.0, "Vestigial hook: it was already empty in 5.8 and the phase manager no longer subscribes to the debugger's "
+		"entity-manager events. Bind FMassDebugger::OnEntityManagerInitialized directly if you need the notification.")
+	void OnDebugEntityManagerInitialized(const FMassEntityManager&)
+	{
+	}
+
+	UE_DEPRECATED(6.0, "Vestigial hook: it was already empty in 5.8 and the phase manager no longer subscribes to the debugger's "
+		"entity-manager events. Bind FMassDebugger::OnEntityManagerDeinitialized directly if you need the notification.")
+	void OnDebugEntityManagerDeinitialized(const FMassEntityManager&)
+	{
+	}
+#endif // WITH_MASSENTITY_DEBUG
 };
 
 //----------------------------------------------------------------------//
