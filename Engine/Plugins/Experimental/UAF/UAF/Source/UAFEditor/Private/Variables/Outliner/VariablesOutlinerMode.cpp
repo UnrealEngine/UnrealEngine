@@ -1209,9 +1209,12 @@ void FVariablesOutlinerMode::Cut() const
 			const FStringView Category = Entry->GetVariableCategory();
 			if (!Category.IsEmpty())
 			{
-				CategoriesToCheck.FindOrAdd(UncookedOnly::FUtils::GetEditorData(SelectedItem.WeakOwner.Get())).Add(FString(Category));
+				if (UUAFRigVMAssetEditorData* OwnerEditorData = UncookedOnly::FUtils::GetEditorData(SelectedItem.WeakOwner.Get()))
+				{
+					CategoriesToCheck.FindOrAdd(OwnerEditorData).Add(FString(Category));
+				}
 			}
-		
+
 			EntriesToCut.Add(Entry);
 			EditorDatas.AddUnique(Entry->GetTypedOuter<UUAFRigVMAssetEditorData>());
 		}
@@ -1232,21 +1235,13 @@ void FVariablesOutlinerMode::Cut() const
 		CutVariableEntry(VariableEntry);
 	}
 	
-	// Handle categories for cut variables (as the might end up empty)
-	for (TPair<UUAFRigVMAssetEditorData*, TArray<FString>> Pair : CategoriesToCheck)
-	{	
-		TArray<FString>& Categories = Pair.Value;
-		// Remove all non-empty categories
-		Pair.Key->ForEachEntryOfType<UAnimNextVariableEntry>([&Categories](UAnimNextVariableEntry* VariableEntry)
+	// Cutting variables may have emptied their categories - prune each (nested-aware; a category whose child still
+	// holds a variable is kept). Targeted so intentionally-empty categories elsewhere are preserved.
+	for (const TPair<UUAFRigVMAssetEditorData*, TArray<FString>>& Pair : CategoriesToCheck)
+	{
+		for (const FString& CategoryPath : Pair.Value)
 		{
-			Categories.RemoveAll([CategoryPath = VariableEntry->GetVariableCategory()](const FString& PathToCheck) { return PathToCheck == CategoryPath; });
-			return true;
-		});
-		
-		// Now remove all empty categories
-		for (const FString& CategoryPath : Categories)
-		{
-			Pair.Key->RemoveCategory(CategoryPath);
+			Pair.Key->PruneCategory(CategoryPath);
 		}
 	}
 	

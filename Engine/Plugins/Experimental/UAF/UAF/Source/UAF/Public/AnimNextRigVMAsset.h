@@ -100,6 +100,7 @@ public:
 
 	// Get the defaults bag for Input-scope variables.
 	const FInstancedPropertyBag& GetInputVariableDefaults() const { return InputVariableDefaults; }
+	const FInstancedPropertyBag& GetReferencedInputVariableDefaults() const { return ReferencedInputVariableDefaults; }
 
 	// Get the declared scope of a variable compiled into this asset.
 	// Unknown names return Internal (assets compiled before scope data existed only

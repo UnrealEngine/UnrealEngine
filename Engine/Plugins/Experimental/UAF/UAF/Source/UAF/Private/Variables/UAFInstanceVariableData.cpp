@@ -508,8 +508,21 @@ bool FUAFInstanceVariableData::IsInputDomainVariable(const FAnimNextVariableRefe
 		return false;
 	}
 
+	// Check System input variables
 	const UPropertyBag* InputBagStruct = ProviderAsset->GetInputVariableDefaults().GetPropertyBagStruct();
-	return InputBagStruct != nullptr && InputBagStruct->FindPropertyDescByName(InVariable.GetName()) != nullptr;
+	if ( InputBagStruct != nullptr && InputBagStruct->FindPropertyDescByName(InVariable.GetName()) != nullptr)
+	{
+		return true;
+	}
+	
+	// Otherwise check all referenced asset their input variables
+	const UPropertyBag* ReferencedInputBagStruct = ProviderAsset->GetReferencedInputVariableDefaults().GetPropertyBagStruct();
+	if (ReferencedInputBagStruct != nullptr && ReferencedInputBagStruct->FindPropertyDescByName(InVariable.GetName()) != nullptr)
+	{
+		return true;
+	}
+	
+	return false;
 }
 
 EPropertyBagResult FUAFInstanceVariableData::GetInputVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutResult) const
@@ -532,21 +545,40 @@ EPropertyBagResult FUAFInstanceVariableData::GetInputVariable(const FAnimNextVar
 		}
 	}
 
-	// No context reachable (an instance with no owning module root): the compiled
-	// default is still the correct value, as nothing can have written the variable
+	// No context reachable (an instance with no owning module root): the compiled default is still the correct value,
+	// as nothing can have written the variable. IsInputDomainVariable admits both the system and referenced input bags,
+	// so search whichever declares the name (referenced/shared variables live in the referenced bag), and return
+	// PropertyNotFound if the compiled default isn't present rather than asserting.
 	const UUAFRigVMAsset* ProviderAsset = CastChecked<UUAFRigVMAsset>(InVariable.GetObject());
-	const FInstancedPropertyBag& InputDefaults = ProviderAsset->GetInputVariableDefaults();
-	const int32 VariableIndex = InputDefaults.GetPropertyBagStruct()->GetPropertyDescs().IndexOfByPredicate(
-		[&InVariable](const FPropertyBagPropertyDesc& InDesc){ return InDesc.Name == InVariable.GetName(); });
-	check(VariableIndex != INDEX_NONE);
 
-	const FPropertyBagPropertyDesc& Desc = InputDefaults.GetPropertyBagStruct()->GetPropertyDescs()[VariableIndex];
+	const FInstancedPropertyBag* InputDefaults = nullptr;
+	int32 VariableIndex = INDEX_NONE;
+	for (const FInstancedPropertyBag* Candidate : { &ProviderAsset->GetInputVariableDefaults(), &ProviderAsset->GetReferencedInputVariableDefaults() })
+	{
+		if (const UPropertyBag* Struct = Candidate->GetPropertyBagStruct())
+		{
+			VariableIndex = Struct->GetPropertyDescs().IndexOfByPredicate(
+				[&InVariable](const FPropertyBagPropertyDesc& InDesc){ return InDesc.Name == InVariable.GetName(); });
+			if (VariableIndex != INDEX_NONE)
+			{
+				InputDefaults = Candidate;
+				break;
+			}
+		}
+	}
+
+	if (InputDefaults == nullptr)
+	{
+		return EPropertyBagResult::PropertyNotFound;
+	}
+
+	const FPropertyBagPropertyDesc& Desc = InputDefaults->GetPropertyBagStruct()->GetPropertyDescs()[VariableIndex];
 	if (FAnimNextParamType::FromPropertyBagPropertyDesc(Desc) != InType)
 	{
 		return EPropertyBagResult::TypeMismatch;
 	}
 
-	const uint8* SrcMemory = Desc.CachedProperty->ContainerPtrToValuePtr<uint8>(InputDefaults.GetValue().GetMemory());
+	const uint8* SrcMemory = Desc.CachedProperty->ContainerPtrToValuePtr<uint8>(InputDefaults->GetValue().GetMemory());
 	if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(Desc.CachedProperty))
 	{
 		*reinterpret_cast<bool*>(OutResult.GetData()) = BoolProperty->GetPropertyValue(SrcMemory);
