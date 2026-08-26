@@ -5960,6 +5960,7 @@ TArray<URigVMNode*> URigVMController::ExpandLibraryNode(URigVMLibraryNode* InNod
 
 	// Find local variables that need to be added as member variables. If member variables of same name and type already
 	// exist, they will be reused. If a local variable is not used, it will not be created.
+	TMap<FGuid, FName> LocalVariableToMemberVariable;
 	if (URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(InNode))
 	{
 		TArray<FRigVMGraphVariableDescription> LocalVariables = InnerGraph->LocalVariables;
@@ -6013,11 +6014,25 @@ TArray<URigVMNode*> URigVMController::ExpandLibraryNode(URigVMLibraryNode* InNod
 			}
 		}
 
+		// Each local variable is migrated to a member variable - either a pre-existing one or one added below.
+		// Remember the name it ends up under so the expanded variable nodes can be repointed at it.
+		for (const FRigVMGraphVariableDescription& LocalVariable : LocalVariables)
+		{
+			if (LocalVariable.Guid.IsValid())
+			{
+				LocalVariableToMemberVariable.Add(LocalVariable.Guid, LocalVariable.Name);
+			}
+		}
+
 		if (RequestNewExternalVariableDelegate.IsBound())
 		{
 			for (const FRigVMGraphVariableDescription& OldVariable : VariablesToAdd)
 			{
-				RequestNewExternalVariableDelegate.Execute(OldVariable, false, false);
+				const FName AddedVariableName = RequestNewExternalVariableDelegate.Execute(OldVariable, false, false);
+				if (!AddedVariableName.IsNone() && OldVariable.Guid.IsValid())
+				{
+					LocalVariableToMemberVariable.Add(OldVariable.Guid, AddedVariableName);
+				}
 			}
 		}
 	}
@@ -6047,6 +6062,27 @@ TArray<URigVMNode*> URigVMController::ExpandLibraryNode(URigVMLibraryNode* InNod
 			GetActionStack()->CancelAction(ExpandAction);
 		}
 		return TArray<URigVMNode*>();
+	}
+
+	// The expanded nodes still carry the function's local variable Guids, which don't resolve to anything anymore
+	// now that those variables live on the asset. Point them at the member variables they were migrated to so
+	// later Guid based edits (rename, type change) keep reaching these nodes.
+	if (!LocalVariableToMemberVariable.IsEmpty())
+	{
+		for (URigVMNode* ExpandedNode : ExpandedNodes)
+		{
+			if (URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(ExpandedNode))
+			{
+				if (const FName* MemberVariableName = LocalVariableToMemberVariable.Find(VariableNode->GetVariableGuid()))
+				{
+					const FRigVMExternalVariable MemberVariable = GetVariableByName(*MemberVariableName);
+					if (MemberVariable.GetGuid().IsValid())
+					{
+						VariableNode->VariableGuid = MemberVariable.GetGuid();
+					}
+				}
+			}
+		}
 	}
 
 	TMap<FName, FName> NodeNameMap;
@@ -6874,11 +6910,26 @@ URigVMCollapseNode* URigVMController::PromoteFunctionReferenceNodeToCollapseNode
 	FastBreakLinkedPaths(LinkedPaths);
 	RemoveNode(InFunctionRefNode, false, true);
 
+	// Each local variable is migrated to a member variable - either a pre-existing one or one added below.
+	// Remember the name it ends up under so the duplicated variable nodes can be repointed at it.
+	TMap<FGuid, FName> LocalVariableToMemberVariable;
+	for (const FRigVMGraphVariableDescription& LocalVariable : LocalVariables)
+	{
+		if (LocalVariable.Guid.IsValid())
+		{
+			LocalVariableToMemberVariable.Add(LocalVariable.Guid, LocalVariable.Name);
+		}
+	}
+
 	if (RequestNewExternalVariableDelegate.IsBound())
 	{
 		for (const FRigVMGraphVariableDescription& OldVariable : VariablesToAdd)
 		{
-			RequestNewExternalVariableDelegate.Execute(OldVariable, false, false);
+			const FName AddedVariableName = RequestNewExternalVariableDelegate.Execute(OldVariable, false, false);
+			if (!AddedVariableName.IsNone() && OldVariable.Guid.IsValid())
+			{
+				LocalVariableToMemberVariable.Add(OldVariable.Guid, AddedVariableName);
+			}
 		}
 	}
 
@@ -6899,6 +6950,18 @@ URigVMCollapseNode* URigVMController::PromoteFunctionReferenceNodeToCollapseNode
 			{
 				if (URigVMVariableNode* VariableNode = Cast<URigVMVariableNode>(Node))
 				{
+					// The duplicated node still carries the function's local variable Guid, which doesn't resolve
+					// to anything anymore now that the variable lives on the asset. Point it at the member variable
+					// so later Guid based edits (rename, type change) keep reaching this node.
+					if (const FName* MemberVariableName = LocalVariableToMemberVariable.Find(VariableNode->GetVariableGuid()))
+					{
+						const FRigVMExternalVariable MemberVariable = GetVariableByName(*MemberVariableName);
+						if (MemberVariable.GetGuid().IsValid())
+						{
+							VariableNode->VariableGuid = MemberVariable.GetGuid();
+						}
+					}
+
 					const TArray<FLinkedPath> VariableLinkedPaths = GetLinkedPaths(VariableNode);
 					CollapseController->FastBreakLinkedPaths(VariableLinkedPaths);
 					CollapseController->RepopulatePinsOnNode(VariableNode, true, false, true);
