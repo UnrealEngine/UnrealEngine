@@ -65,7 +65,8 @@ public class VerseAssets : ModuleRules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
-					"ControlRigDeveloper"
+					"ControlRigDeveloper",
+					"UAFUncookedOnly"
 				}
 			);
 		}

@@ -12,8 +12,12 @@
 #include "ModifierStack/EntitySkeletonModifierStackImpl.h"
 #include "Module/AnimNextModule.h"
 #include "Module/UAFSystemAssetData.h"
+#include "SpatialMath/Rotation.h"
+#include "SpatialMath/Transform.h"
+#include "SpatialMath/Vector3.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/StructView.h"
+#include "MeshEntityComponentImpl_Skinned.h"
 
 TNotNull<UClass*> UEntityUAFSystemImpl::GetModifierType() const
 {
@@ -81,7 +85,60 @@ void UEntityUAFSystemImpl::EnsureUAFDataPresent(TInterfaceInstance<verse::modifi
 	}
 }
 
-void UEntityUAFSystemImpl::HandleSetPropertyFromVerse(TInterfaceInstance<verse::modifier> InModifier, verse::string const& PropertyName, FVerseValue const& NewValue) const
+template<typename ValueType>
+static void QueueSetVariable(const FUAFWeakSystemReference& InRunningSystem, const FAnimNextVariableReference& InVariable, const ValueType& InValue)
 {
-	// No variables exposed in iteration 1.
+	InRunningSystem.QueueTask([InVariable, InValue](const UE::UAF::FModuleTaskContext& InContext)
+	{
+		if (!InContext.SetVariable(InVariable, InValue))
+		{
+			UE_LOGF(LogEntitySkeletalAnimation, Warning, "SetProperty: could not set UAF system variable '%ls'.", *InVariable.GetName().ToString());
+		}
+	});
+}
+
+void UEntityUAFSystemImpl::HandleSetPropertyFromVerse(TInterfaceInstance<verse::modifier> InModifier, verse::string const& PropertyName, FVerseValue const& NewValue, TNotNull<UObject*> InAsset) const
+{
+	TNonNullPtr<verse::skeletal_animation> SkeletalAnimation = CastChecked<verse::skeletal_animation>(InModifier.GetObject().Get());
+
+	// Setting a public variable writes directly into the running UAF system's variable store
+	const FEntitySkeletonModifierSystemFragment* Fragment = SkeletalAnimation->GetMassFragment<FEntitySkeletonModifierSystemFragment>();
+	const FUAFWeakSystemReference RunningSystem = Fragment ? FUAFWeakSystemReference(Fragment->System) : FUAFWeakSystemReference();
+	if (!RunningSystem.IsValid())
+	{
+		return;
+	}
+
+	// Attempt to reconstruct variable reference from name and owning asset 
+	const FAnimNextVariableReference VariableReference = FAnimNextVariableReference::FromNameUnqualified(FName(PropertyName), InAsset);
+
+	// FVerseValue is not safe to touch off the main thread. Extract the typed value before queuing.
+	if (NewValue.Is<double>())
+	{
+		QueueSetVariable(RunningSystem, VariableReference, NewValue.AsChecked<double>());
+	}
+	else if (NewValue.Is<bool>())
+	{
+		QueueSetVariable(RunningSystem, VariableReference, NewValue.AsChecked<bool>());
+	}
+	else if (NewValue.Is<int64>())
+	{
+		QueueSetVariable(RunningSystem, VariableReference, NewValue.AsChecked<int64>());
+	}
+	else if (NewValue.Is<FVVector3>())
+	{
+		QueueSetVariable(RunningSystem, VariableReference, VerseSpatialMath::ToFVector(NewValue.AsChecked<FVVector3>()));
+	}
+	else if (NewValue.Is<FVRotation>())
+	{
+		QueueSetVariable(RunningSystem, VariableReference, NewValue.AsChecked<FVRotation>().Quaternion.Rotator());
+	}
+	else if (NewValue.Is<FVTransform>())
+	{
+		const FVTransform VerseTransform = NewValue.AsChecked<FVTransform>();
+		const FVector Translation = VerseSpatialMath::ToFVector(VerseTransform.Translation);
+		const FQuat Rotation(VerseTransform.Rotation.Quaternion);
+		const FVector Scale = VerseSpatialMath::ToFVector(VerseTransform.Scale);
+		QueueSetVariable(RunningSystem, VariableReference, FTransform(Rotation, Translation, Scale));
+	}
 }

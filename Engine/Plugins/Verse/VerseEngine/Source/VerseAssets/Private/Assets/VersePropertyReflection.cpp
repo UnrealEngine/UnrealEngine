@@ -177,6 +177,25 @@ namespace IPropertyReflection
 		return false;
 	}
 
+	TArray<FPropertyConversion> InstancedReflection::GetPrimitivePropertyConversions()
+	{
+		TArray<FPropertyConversion> Conversions;
+		Conversions.Add({ "logic", "logic", "logic" });
+		Conversions.Add({ "int", "int", "int" });
+		Conversions.Add({ "float", "float", "float" });
+		Conversions.Add({ "string", "string", "string" });
+		return Conversions;
+	}
+	
+	
+	TArray<FPropertyConversion> InstancedReflection::GetSpatialMathCompositePropertyConversions()
+	{
+		TArray<FPropertyConversion> Conversions;
+		// Composite public vars require per-component ([]char->float) substring accessors alongside the whole-struct getter/setter
+		Conversions.Add({ "vector2", "vector2", "(/UnrealEngine.com/Temporary/SpatialMath:)vector2", "SetProperty", { "X", "Y" }, "float", "0.0" });
+		Conversions.Add({ "vector3", "vector3", "(/Verse.org/SpatialMath:)vector3", "SetProperty", { "Forward", "Left", "Up" }, "float", "0.0" });
+		return Conversions;
+	}
 
 	bool InstancedReflection::CanAccessAssetParameter(const FString& ParameterType, const uint32 VerseUploadedAtFNVersion, const UVerseAssetsConfig* AssetsConfig) const
 	{
@@ -236,6 +255,12 @@ namespace IPropertyReflection
 		TRACE_CPUPROFILER_EVENT_SCOPE(verse::IPropertyReflection::InstancedReflection::ReflectInstanceAsset);
 
 		uLang::CUTF8String GeneratedClassName = TCHAR_TO_UTF8(*Definition.Name);
+
+		// <final> (no subtypes) and <final_super> (the designated super for a subtype) are mutually exclusive; a reflector
+		// that sets both would emit an invalid class attribute list that only surfaces as a cryptic Verse digest error.
+		ensureMsgf(!(IsVerseClassFinal() && IsVerseClassFinalSuper()),
+			TEXT("Verse asset reflector for '%hs' sets both IsVerseClassFinal and IsVerseClassFinalSuper (mutually exclusive)."),
+			GeneratedClassName.AsCString());
 
 		TArray<FPropertyConversion> AvailableConversions;
 		GetAvailableConversions(AvailableConversions);
@@ -352,13 +377,14 @@ namespace IPropertyReflection
 			}
 
 			ClassStringBuilder.AppendFormat(
-				"%s%s%s := class%s%s%s(%s):\n",
+				"%s%s%s := class%s%s%s%s(%s):\n",
 				*Input.Indent,
 				*GeneratedClassName,
 				*AssetAccessSpecifier,
 				IsVerseClassFinal() ? "<final>" : "",
 				IsVerseClassConcrete() ? "<concrete>" : "",
 				*AssetAccessSpecifier,
+				IsVerseClassFinalSuper() ? "<final_super>" : "",
 				*FullInheritanceString
 			);
 
@@ -471,10 +497,23 @@ namespace IPropertyReflection
 								VerseProperties.bRequiresGetterSetterDependencies = true;
 							}
 
+							// <private> (not <epic_internal>) keeps the storage var + accessors out of the digest surface.
+							const uLang::CUTF8String InternalAccess = VerseProperties.bEmitInternalStorageAsPrivate ? "private" : "epic_internal";
+
+							// @editable/@display_name go on the storage var (only it has a backing FProperty); @display_name restores the
+							// original name, as this var's own identifier is the mangled "<name>Internal". Mirrors mesh_component's CollidableInternal.
+							if (VerseProperties.bEmitEditableOnInternalStorage && Entry.bIsEditable)
+							{
+								ClassStringBuilder.AppendFormat("%s@editable\n", *Input.Indent[1]);
+								ClassStringBuilder.AppendFormat("%s@category(\"%s\")\n", *Input.Indent[1], *Entry.Category);
+								ClassStringBuilder.AppendFormat("%s@display_name(\"%s\")\n", *Input.Indent[1], *Entry.Name);
+								VerseProperties.bRequiresSimulationDependencies = true;
+							}
 							ClassStringBuilder.AppendFormat("%s@replicated(\"RepNotify=OnRep_%s\")\n", *Input.Indent[1], *InternalDecl);
-							ClassStringBuilder.AppendFormat("%svar %s<epic_internal>:%s = %s\n",
+							ClassStringBuilder.AppendFormat("%svar %s<%s>:%s = %s\n",
 								*Input.Indent[1],
 								*InternalDecl,
+								*InternalAccess,
 								*Entry.Type,
 								*Entry.Value);
 
@@ -513,13 +552,13 @@ namespace IPropertyReflection
 							const uLang::CUTF8String ElementType = Entry.Type.Replace("[]", "");
 
 							//PropertySetters
-							ClassStringBuilder.AppendFormat("%s%s<epic_internal>(:accessor, %s:%s)<transacts>:void=\n", *Input.Indent[1], *SetterDecl, *ValueArg, *Entry.Type);
+							ClassStringBuilder.AppendFormat("%s%s<%s>(:accessor, %s:%s)<transacts>:void=\n", *Input.Indent[1], *SetterDecl, *InternalAccess, *ValueArg, *Entry.Type);
 							ClassStringBuilder.AppendFormat("%sset %s = %s\n", *Input.Indent[2], *InternalDecl, *ValueArg);
 							AppendSetterCall(Input.Indent[2], ValueArg, true, true);
 
 							if (bRequiresSubstringReflection && !bIsArrayConversion)
 							{
-								ClassStringBuilder.AppendFormat("%s%s<epic_internal>(:accessor, %s:[]char, %s:%s)<transacts>:void=\n", *Input.Indent[1], *SetterDecl, *FieldArg, *FieldValueArg, *AvailableSetConversion->OptionalSubstrings.Type);
+								ClassStringBuilder.AppendFormat("%s%s<%s>(:accessor, %s:[]char, %s:%s)<transacts>:void=\n", *Input.Indent[1], *SetterDecl, *InternalAccess, *FieldArg, *FieldValueArg, *AvailableSetConversion->OptionalSubstrings.Type);
 								ClassStringBuilder.AppendFormat("%svar %s:%s = %s\n", *Input.Indent[2], *ValueArg, *Entry.Type, *InternalDecl);
 								ClassStringBuilder.AppendFormat("%scase(%s):\n", *Input.Indent[2], *FieldArg);
 								for (uLang::CUTF8String& Substring : AvailableSetConversion->OptionalSubstrings.Substrings)
@@ -533,13 +572,13 @@ namespace IPropertyReflection
 							}
 
 							//PropertyGetters
-							ClassStringBuilder.AppendFormat("%s%s<epic_internal>(:accessor)<transacts>:%s=\n", *Input.Indent[1], *GetterDecl, *Entry.Type);
+							ClassStringBuilder.AppendFormat("%s%s<%s>(:accessor)<transacts>:%s=\n", *Input.Indent[1], *GetterDecl, *InternalAccess, *Entry.Type);
 							ClassStringBuilder.AppendFormat("%s%s\n", *Input.Indent[2], *InternalDecl);
 
 							if (bRequiresSubstringReflection && !bIsArrayConversion)
 							{
 								//A default substring return value MUST be specified.
-								ClassStringBuilder.AppendFormat("%s%s<epic_internal>(:accessor, %s:[]char)<transacts>:%s=\n", *Input.Indent[1], *GetterDecl, *FieldArg, *AvailableSetConversion->OptionalSubstrings.Type);
+								ClassStringBuilder.AppendFormat("%s%s<%s>(:accessor, %s:[]char)<transacts>:%s=\n", *Input.Indent[1], *GetterDecl, *InternalAccess, *FieldArg, *AvailableSetConversion->OptionalSubstrings.Type);
 								ClassStringBuilder.AppendFormat("%svar %s:%s = %s\n", *Input.Indent[2], *ExistingValueArg, *Entry.Type, *InternalDecl);
 								ClassStringBuilder.AppendFormat("%scase(%s):\n", *Input.Indent[2], *FieldArg);
 								for (uLang::CUTF8String& Substring : AvailableSetConversion->OptionalSubstrings.Substrings)
@@ -552,16 +591,16 @@ namespace IPropertyReflection
 							// Array element (and element-field) accessors
 							if (bIsArrayConversion)
 							{
-								ClassStringBuilder.AppendFormat("%s%s<epic_internal>(:accessor, %s:int)<decides><transacts>:%s=\n", *Input.Indent[1], *GetterDecl, *IndexArg, *ElementType);
+								ClassStringBuilder.AppendFormat("%s%s<%s>(:accessor, %s:int)<decides><transacts>:%s=\n", *Input.Indent[1], *GetterDecl, *InternalAccess, *IndexArg, *ElementType);
 								ClassStringBuilder.AppendFormat("%s%s[%s]\n", *Input.Indent[2], *InternalDecl, *IndexArg);
 
-								ClassStringBuilder.AppendFormat("%s%s<epic_internal>(:accessor, %s:int, %s:%s)<decides><transacts>:void=\n", *Input.Indent[1], *SetterDecl, *IndexArg, *ValueArg, *ElementType);
+								ClassStringBuilder.AppendFormat("%s%s<%s>(:accessor, %s:int, %s:%s)<decides><transacts>:void=\n", *Input.Indent[1], *SetterDecl, *InternalAccess, *IndexArg, *ValueArg, *ElementType);
 								ClassStringBuilder.AppendFormat("%sset %s[%s] = %s\n", *Input.Indent[2], *InternalDecl, *IndexArg, *ValueArg);
 								AppendSetterCall(Input.Indent[2], InternalDecl, true, true);
 
 								if (bRequiresSubstringReflection)
 								{
-									ClassStringBuilder.AppendFormat("%s%s<epic_internal>(:accessor, %s:int, %s:[]char)<decides><transacts>:%s=\n", *Input.Indent[1], *GetterDecl, *IndexArg, *FieldArg, *AvailableSetConversion->OptionalSubstrings.Type);
+									ClassStringBuilder.AppendFormat("%s%s<%s>(:accessor, %s:int, %s:[]char)<decides><transacts>:%s=\n", *Input.Indent[1], *GetterDecl, *InternalAccess, *IndexArg, *FieldArg, *AvailableSetConversion->OptionalSubstrings.Type);
 									ClassStringBuilder.AppendFormat("%svar %s:%s = %s[%s]\n", *Input.Indent[2], *ExistingValueArg, *ElementType, *InternalDecl, *IndexArg);
 									ClassStringBuilder.AppendFormat("%scase(%s):\n", *Input.Indent[2], *FieldArg);
 									for (uLang::CUTF8String& Substring : AvailableSetConversion->OptionalSubstrings.Substrings)
@@ -570,7 +609,7 @@ namespace IPropertyReflection
 									}
 									ClassStringBuilder.AppendFormat("%s_ => return %s\n", *Input.Indent[3], *AvailableSetConversion->OptionalSubstrings.DefaultReturnValue);
 
-									ClassStringBuilder.AppendFormat("%s%s<epic_internal>(:accessor, %s:int, %s:[]char, %s:%s)<decides><transacts>:void=\n", *Input.Indent[1], *SetterDecl, *IndexArg, *FieldArg, *FieldValueArg, *AvailableSetConversion->OptionalSubstrings.Type);
+									ClassStringBuilder.AppendFormat("%s%s<%s>(:accessor, %s:int, %s:[]char, %s:%s)<decides><transacts>:void=\n", *Input.Indent[1], *SetterDecl, *InternalAccess, *IndexArg, *FieldArg, *FieldValueArg, *AvailableSetConversion->OptionalSubstrings.Type);
 									ClassStringBuilder.AppendFormat("%svar %s:%s = %s[%s]\n", *Input.Indent[2], *ValueArg, *ElementType, *InternalDecl, *IndexArg);
 									ClassStringBuilder.AppendFormat("%scase(%s):\n", *Input.Indent[2], *FieldArg);
 									for (uLang::CUTF8String& Substring : AvailableSetConversion->OptionalSubstrings.Substrings)
@@ -584,7 +623,7 @@ namespace IPropertyReflection
 							}
 
 							//InternalOnRep
-							ClassStringBuilder.AppendFormat("%sOnRep_%s<epic_internal>()<transacts>:void=\n", *Input.Indent[1], *InternalDecl);
+							ClassStringBuilder.AppendFormat("%sOnRep_%s<%s>()<transacts>:void=\n", *Input.Indent[1], *InternalDecl, *InternalAccess);
 							AppendSetterCall(Input.Indent[2], InternalDecl, false, false);
 
 							//Update the SetGetDecl for the property write
@@ -624,7 +663,8 @@ namespace IPropertyReflection
 					*/
 					if (!(AvailableSetConversion && bUsesParent))
 					{
-						if (Entry.bIsEditable)
+						// Skip when the reflector emitted @editable on the storage var above - it'd be inert on this external{} var (no FProperty).
+						if (Entry.bIsEditable && !VerseProperties.bEmitEditableOnInternalStorage)
 						{
 							ClassStringBuilder.AppendFormat("%s@editable\n", *Input.Indent[1]);
 							ClassStringBuilder.AppendFormat("%s@category(\"%s\")\n",

@@ -18,6 +18,7 @@
 #include "Assets.control_rig.gen.h"
 #include "Assets.control_rig_blueprint.gen.h"
 #include "Assets.uaf_system.gen.h"
+#include "Assets.uaf_shared_variables.gen.h"
 #include "Assets.font.gen.h"
 #include "Assets.image_dimensions.gen.h"
 #include "Assets.input_action.gen.h"
@@ -464,6 +465,15 @@ public:
 class uaf_system : public asset
 {
 	UAF_SYSTEM_DEF()
+
+public:
+	UE_API virtual UClass* GetAssetStaticClass() const override;
+};
+
+// Base of every variable-carrying (non-System) UAF asset (AnimGraph, AnimTree, ...)
+class uaf_shared_variables : public asset
+{
+	UAF_SHARED_VARIABLES_DEF()
 
 public:
 	UE_API virtual UClass* GetAssetStaticClass() const override;

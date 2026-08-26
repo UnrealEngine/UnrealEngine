@@ -22,7 +22,7 @@ class UEntityControlRigBaseImpl : public UObject, public IEntitySkeletonModifier
 	virtual void OnModifierCreate(TInterfaceInstance<verse::modifier> InModifier) const override;
 	virtual void OnModifierDestroy(TInterfaceInstance<verse::modifier> InModifier) const override;
 	virtual void EnsureUAFDataPresent(TInterfaceInstance<verse::modifier> InModifier, TNotNull<FMeshEntityComponentImpl_Skinned*> InMeshImpl) const override;
-	virtual void HandleSetPropertyFromVerse(TInterfaceInstance<verse::modifier> InModifier, verse::string const& PropertyName, FVerseValue const& NewValue) const override;
+	virtual void HandleSetPropertyFromVerse(TInterfaceInstance<verse::modifier> InModifier, verse::string const& PropertyName, FVerseValue const& NewValue, TNotNull<UObject*> InAsset) const override;
 	virtual void HandlePlay(TInterfaceInstance<verse::modifier> InModifier) const override;
 	virtual void HandlePause(TInterfaceInstance<verse::modifier> InModifier) const override;
 };

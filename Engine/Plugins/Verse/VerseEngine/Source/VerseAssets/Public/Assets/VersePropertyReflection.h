@@ -215,6 +215,8 @@ namespace IPropertyReflection
 		bool							bRequiresGetterSetterDependencies = false;
 		bool							bRequiresAvailableAttributeDependencies = false;
 		bool							bUseGetterSetterReflection = false;
+		bool							bEmitEditableOnInternalStorage = false;
+		bool							bEmitInternalStorageAsPrivate = false;
 		uLang::CUTF8String				BaseClassOverride;		// Optional base class override, when empty uses the base asset class
 	};
 
@@ -351,6 +353,16 @@ namespace IPropertyReflection
 		virtual void GetAvailableConversions(TArray<FPropertyConversion>& AvailableConversions) const = 0;
 
 		/**
+		* Canonical logic/int/float/string conversions shared by reflectors.
+		*/
+		static UE_API TArray<FPropertyConversion> GetPrimitivePropertyConversions();
+
+		/**
+		* SpatialMath composite conversions (vector2/vector3).
+		*/
+		static UE_API TArray<FPropertyConversion> GetSpatialMathCompositePropertyConversions();
+
+		/**
 		* Designate whether the written verse class for this asset type should be designated as "<final>" or not, i.e. should we block users to extend this class further?
 		*/
 		virtual bool IsVerseClassFinal() const { return true; }
@@ -360,6 +372,11 @@ namespace IPropertyReflection
 		* Designate whether the written verse class for this asset type should be designated as "<concrete>" or not.
 		*/
 		virtual bool IsVerseClassConcrete() const { return false; }
+
+		/**
+		* Designate whether the written verse class should be marked "<final_super>" or not. Required when it derives `component` directly (component is <final_super_base>, so a direct subtype must be <final_super>).
+		*/
+		virtual bool IsVerseClassFinalSuper() const { return false; }
 
 		/**
 		* Similar to CanAccessInstancedAsset above, but this checks if ParameterizedVersion is set, e.g:

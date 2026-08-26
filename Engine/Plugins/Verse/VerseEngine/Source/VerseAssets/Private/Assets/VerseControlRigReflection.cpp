@@ -225,14 +225,14 @@ namespace verse::ControlRigReflection
 			{ "double", FCppToVerseConversion{ .VerseType = "float", .DefaultValue = "0.0" }},
 			{ "bool", FCppToVerseConversion{ .VerseType = "logic", .DefaultValue = "false" }},
 			{ "int32", FCppToVerseConversion{ .VerseType = "int", .DefaultValue = "0" }},
-			{ "FRotator", FCppToVerseConversion{ .VerseType = "(/Verse.org/SpatialMath:)rotation", .DefaultValue = "rotation{}" }},
+			{ "FRotator", FCppToVerseConversion{ .VerseType = "(/Verse.org/SpatialMath:)rotation", .DefaultValue = "(/Verse.org/SpatialMath:)rotation{}" }},
 			{ "FVector", FCppToVerseConversion{
 				.VerseType = "(/Verse.org/SpatialMath:)vector3",
-				.DefaultValue = "vector3{}",
+				.DefaultValue = "(/Verse.org/SpatialMath:)vector3{}",
 				.SetterAccessorOverride = [&](const FVariableWriterContext& Context) -> void
 				{
 					// SetMyParam<private>(:accessor, NewValue: T)<transacts> : void =
-					ClassStringBuilder.AppendFormat("%s%s<private>(:accessor, NewValue: vector3)<transacts> : void =\n",
+					ClassStringBuilder.AppendFormat("%s%s<private>(:accessor, NewValue: (/Verse.org/SpatialMath:)vector3)<transacts> : void =\n",
 						*Input.Indent[1],
 						*Context.VariableSetterFunctionName);
 
@@ -278,7 +278,7 @@ namespace verse::ControlRigReflection
 				.GetterAccessorOverride = [&](const FVariableWriterContext& Context) -> void
 				{
 					// GetMyParam<private>(:accessor)<transacts> : T =
-					ClassStringBuilder.AppendFormat("%s%s<private>(:accessor)<transacts> : vector3 =\n",
+					ClassStringBuilder.AppendFormat("%s%s<private>(:accessor)<transacts> : (/Verse.org/SpatialMath:)vector3 =\n",
 						*Input.Indent[1],
 						*Context.VariableGetterFunctionName);
 
@@ -313,11 +313,11 @@ namespace verse::ControlRigReflection
 			}},
 			{ "FTransform", FCppToVerseConversion{
 				.VerseType = "(/Verse.org/SpatialMath:)transform",
-				.DefaultValue = "transform{}",
+				.DefaultValue = "(/Verse.org/SpatialMath:)transform{}",
 				.SetterAccessorOverride = [&](const FVariableWriterContext& Context) -> void
 				{
 					// SetMyParam<private>(:accessor, NewValue: T)<transacts> : void =
-					ClassStringBuilder.AppendFormat("%s%s<private>(:accessor, NewValue: transform)<transacts> : void =\n",
+					ClassStringBuilder.AppendFormat("%s%s<private>(:accessor, NewValue: (/Verse.org/SpatialMath:)transform)<transacts> : void =\n",
 						*Input.Indent[1],
 						*Context.VariableSetterFunctionName);
 
@@ -340,15 +340,15 @@ namespace verse::ControlRigReflection
 						*Input.Indent[2],
 						*Context.VariableVerseName);
 
-					ClassStringBuilder.AppendFormat("%s\"Translation\" => set %s.Translation = UnsafeCast(NewValue, vector3)\n",
+					ClassStringBuilder.AppendFormat("%s\"Translation\" => set %s.Translation = UnsafeCast(NewValue, (/Verse.org/SpatialMath:)vector3)\n",
 						*Input.Indent[3],
 						*Context.VariableInternalName);
 
-					ClassStringBuilder.AppendFormat("%s\"Rotation\" => set %s.Rotation = UnsafeCast(NewValue, rotation)\n",
+					ClassStringBuilder.AppendFormat("%s\"Rotation\" => set %s.Rotation = UnsafeCast(NewValue, (/Verse.org/SpatialMath:)rotation)\n",
 						*Input.Indent[3],
 						*Context.VariableInternalName);
 
-					ClassStringBuilder.AppendFormat("%s\"Scale\" => set %s.Scale = UnsafeCast(NewValue, vector3)\n",
+					ClassStringBuilder.AppendFormat("%s\"Scale\" => set %s.Scale = UnsafeCast(NewValue, (/Verse.org/SpatialMath:)vector3)\n",
 						*Input.Indent[3],
 						*Context.VariableInternalName);
 
@@ -419,7 +419,7 @@ namespace verse::ControlRigReflection
 				.GetterAccessorOverride = [&](const FVariableWriterContext& Context) -> void
 				{
 					// GetMyParam<private>(:accessor)<transacts> : transform =
-					ClassStringBuilder.AppendFormat("%s%s<private>(:accessor)<transacts> : transform =\n",
+					ClassStringBuilder.AppendFormat("%s%s<private>(:accessor)<transacts> : (/Verse.org/SpatialMath:)transform =\n",
 						*Input.Indent[1],
 						*Context.VariableGetterFunctionName);
 

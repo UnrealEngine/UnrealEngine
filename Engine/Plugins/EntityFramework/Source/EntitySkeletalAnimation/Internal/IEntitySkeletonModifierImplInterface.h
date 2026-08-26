@@ -52,7 +52,7 @@ public:
 	virtual void OnDetachInput(TInterfaceInstance<verse::modifier> InModifier) const;
 
 	// Called when a property has been set in verse on a property contained in a modifier
-	virtual void HandleSetPropertyFromVerse(TInterfaceInstance<verse::modifier> InModifier, verse::string const& PropertyName, FVerseValue const& NewValue) const {}
+	virtual void HandleSetPropertyFromVerse(TInterfaceInstance<verse::modifier> InModifier, verse::string const& PropertyName, FVerseValue const& NewValue, TNotNull<UObject*> InAsset) const {}
 
 	// Called to handle play
 	virtual void HandlePlay(TInterfaceInstance<verse::modifier> InModifier) const {}

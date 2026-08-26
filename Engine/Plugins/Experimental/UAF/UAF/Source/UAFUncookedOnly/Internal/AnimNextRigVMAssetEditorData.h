@@ -85,6 +85,22 @@ namespace UE::UAF::Editor
 	class SUAFCompilerResultsWidget;
 }
 
+namespace UE::UAF::VerseGlue
+{
+	class FUAFRigVMAssetInteropUtilities;
+	class FUAFRigVMAssetTypeDataObserver;
+}
+
+namespace verse::UAFSystemReflection
+{
+	struct FUAFSystemReflection;
+}
+
+namespace verse::UAFSharedVariablesReflection
+{
+	struct FUAFSharedVariablesReflection;
+}
+
 namespace UE::UAF::Tests
 {
 	class FEditor_Graphs;
@@ -227,6 +243,9 @@ public:
 	/** Removes category with provided name */
 	UE_API bool RemoveCategory(const FString CategoryName, bool bInSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
+	/** Removes the given category if no variable still sits in it or a nested child (a populated child keeps its parent). */
+	UE_API void PruneCategory(const FString& InCategory, bool bInSetupUndoRedo = true, bool bPrintPythonCommand = true);
+
 	/** Reorders category entry to appear before provided BeforeCategoryName */
 	UE_API void ReorderCategory(const FString& CategoryName, const FString& BeforeCategoryName, bool bInSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
@@ -248,6 +267,10 @@ public:
 
 protected:
 	friend class SUAFDiff;
+	friend class UE::UAF::VerseGlue::FUAFRigVMAssetInteropUtilities;
+	friend class UE::UAF::VerseGlue::FUAFRigVMAssetTypeDataObserver;
+	friend struct verse::UAFSystemReflection::FUAFSystemReflection;
+	friend struct verse::UAFSharedVariablesReflection::FUAFSharedVariablesReflection;
 	friend class UE::UAF::Editor::SRigVMAssetView;
 	friend class UE::UAF::Editor::SRigVMAssetViewRow;
 	friend class UE::UAF::Editor::SUAFCompilerResultsWidget;
@@ -821,6 +844,10 @@ protected:
 
 	// Delegate to subscribe to modifications to this editor data
 	UE::UAF::UncookedOnly::FOnEditorDataModified ModifiedDelegate;
+
+	// Opaque UObject pointer used for storing VerseType field data when running in Verse-enabled environment
+	UPROPERTY()
+	TObjectPtr<UObject> TypeContainer;
 
 	// Delegate to get notified when an interaction bracket reaches 0
 	UE::UAF::UncookedOnly::FOnInteractionBracketFinished InteractionBracketFinished;

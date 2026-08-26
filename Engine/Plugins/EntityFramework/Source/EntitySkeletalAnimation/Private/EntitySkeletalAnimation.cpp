@@ -405,10 +405,20 @@ void skeletal_animation::NativeConstructInternal()
 
 void skeletal_animation::SetProperty(verse::string const& InPropertyName, FVerseValue const& NewValue)
 {
-	if (const IEntitySkeletonModifierImplInterface* ImplInterface = GetImplForModifier(this))
+	const IEntitySkeletonModifierImplInterface* ImplInterface = GetImplForModifier(this);
+	if (ImplInterface == nullptr)
 	{
-		ImplInterface->HandleSetPropertyFromVerse(this, InPropertyName, NewValue);
+		return;
 	}
+
+	// Pass the resolved UE asset, not GetAsset() (the verse::asset wrapper)
+	const TValueOrError<UObject*, EAssetError> AssetOrError = GetUEAsset();
+	if (!AssetOrError.HasValue())
+	{
+		return;
+	}
+
+	ImplInterface->HandleSetPropertyFromVerse(this, InPropertyName, NewValue, AssetOrError.GetValue());
 }
 
 void skeletal_animation::OnRep_PlayCounter()

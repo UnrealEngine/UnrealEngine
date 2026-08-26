@@ -2329,6 +2329,51 @@ bool UUAFRigVMAssetEditorData::RemoveCategory(const FString CategoryName, bool b
 	return true;
 }
 
+void UUAFRigVMAssetEditorData::PruneCategory(const FString& InCategory, bool bInSetupUndoRedo, bool bPrintPythonCommand)
+{
+	// Skip empty or non-existing categories
+	if (InCategory.IsEmpty() || !VariableAndFunctionCategories.Contains(InCategory))
+	{
+		return;
+	}
+
+	// Nested categories are separate entries carrying the parent as a path prefix, so a populated child keeps its
+	// parent alive - only remove when no variable sits in the category or any of its descendants.
+	const FString ChildPrefix = InCategory + TEXT("|");
+	for (const TObjectPtr<UUAFRigVMAssetEntry>& Entry : GetAllEntries())
+	{
+		if (const UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(Entry.Get()))
+		{
+			const FString Category(VariableEntry->GetVariableCategory());
+			if (Category == InCategory || Category.StartsWith(ChildPrefix))
+			{
+				return;
+			}
+		}
+	}
+
+	// Categories are shared by variables AND functions (VariableAndFunctionCategories), so a function still sitting in the
+	// category (or a descendant) must keep it alive too - functions are library nodes, checked via GetNodeCategory.
+	if (const URigVMFunctionLibrary* FunctionLibrary = GetLocalFunctionLibrary())
+	{
+		for (const URigVMLibraryNode* FunctionNode : FunctionLibrary->GetFunctions())
+		{
+			if (FunctionNode == nullptr)
+			{
+				continue;
+			}
+
+			const FString FunctionCategory = FunctionNode->GetNodeCategory();
+			if (FunctionCategory == InCategory || FunctionCategory.StartsWith(ChildPrefix))
+			{
+				return;
+			}
+		}
+	}
+
+	RemoveCategory(InCategory, bInSetupUndoRedo, bPrintPythonCommand);
+}
+
 void UUAFRigVMAssetEditorData::ReorderCategory(const FString& CategoryName, const FString& BeforeCategoryName, bool bInSetupUndoRedo, bool bPrintPythonCommand)
 {
 	const int32 CategoryIndex = VariableAndFunctionCategories.IndexOfByKey(CategoryName);

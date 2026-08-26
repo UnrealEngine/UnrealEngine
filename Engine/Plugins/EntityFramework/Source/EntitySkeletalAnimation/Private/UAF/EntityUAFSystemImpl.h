@@ -15,6 +15,7 @@ class UEntityUAFSystemImpl : public UObject, public IEntitySkeletonModifierImplI
 {
 	GENERATED_BODY()
 
+public:
 	// IEntitySkeletonModifierImplInterface interface
 	virtual TNotNull<UClass*> GetModifierType() const override;
 	virtual TNotNull<UStruct*> GetValueType() const override;
@@ -22,5 +23,5 @@ class UEntityUAFSystemImpl : public UObject, public IEntitySkeletonModifierImplI
 	virtual void OnModifierCreate(TInterfaceInstance<verse::modifier> InModifier) const override;
 	virtual void OnModifierDestroy(TInterfaceInstance<verse::modifier> InModifier) const override;
 	virtual void EnsureUAFDataPresent(TInterfaceInstance<verse::modifier> InModifier, TNotNull<FMeshEntityComponentImpl_Skinned*> InMeshImpl) const override;
-	virtual void HandleSetPropertyFromVerse(TInterfaceInstance<verse::modifier> InModifier, verse::string const& PropertyName, FVerseValue const& NewValue) const override;
+	virtual void HandleSetPropertyFromVerse(TInterfaceInstance<verse::modifier> InModifier, verse::string const& PropertyName, FVerseValue const& NewValue, TNotNull<UObject*> InAsset) const override;
 };

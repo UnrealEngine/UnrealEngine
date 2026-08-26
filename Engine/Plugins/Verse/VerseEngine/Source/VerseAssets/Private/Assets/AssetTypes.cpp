@@ -12,6 +12,7 @@
 #include "Components/PrimitiveComponent.h"
 #include "ControlRigRuntimeAsset.h"
 #include "Module/AnimNextModule.h"
+#include "Variables/AnimNextSharedVariables.h"
 #include "Core/CameraRigAsset.h"
 #include "Core/CameraVariableAssets.h"
 #include "Engine/AssetManager.h"
@@ -60,6 +61,7 @@
 #include "Assets.control_rig.gen.ipp"
 #include "Assets.control_rig_blueprint.gen.ipp"
 #include "Assets.uaf_system.gen.ipp"
+#include "Assets.uaf_shared_variables.gen.ipp"
 #include "Assets.input_action.gen.ipp"
 #include "Assets.input_mapping.gen.ipp"
 #include "Assets.landscape_mesh.gen.ipp"
@@ -133,6 +135,7 @@ namespace verse {
 	CONTROL_RIG_IMPL()
 	CONTROL_RIG_BLUEPRINT_IMPL()
 	UAF_SYSTEM_IMPL()
+	UAF_SHARED_VARIABLES_IMPL()
 	INPUT_ACTION_IMPL()
 	INPUT_MAPPING_IMPL()
 	MATERIAL_IMPL()
@@ -1391,6 +1394,11 @@ UClass* verse::control_rig_blueprint::GetAssetStaticClass() const
 UClass* verse::uaf_system::GetAssetStaticClass() const
 {
 	return UUAFSystem::StaticClass();
+}
+
+UClass* verse::uaf_shared_variables::GetAssetStaticClass() const
+{
+	return UUAFSharedVariables::StaticClass();
 }
 
 UClass* verse::camera_rig_asset::GetAssetStaticClass() const

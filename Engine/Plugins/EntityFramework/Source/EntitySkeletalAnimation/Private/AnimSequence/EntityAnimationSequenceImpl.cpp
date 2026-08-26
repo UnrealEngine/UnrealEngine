@@ -143,7 +143,7 @@ void UEntityAnimationSequenceImpl::EnsureUAFDataPresent(TInterfaceInstance<verse
 	}
 }
 
-void UEntityAnimationSequenceImpl::HandleSetPropertyFromVerse(TInterfaceInstance<verse::modifier> InModifier, verse::string const& InPropertyName, FVerseValue const& InVerseValue) const
+void UEntityAnimationSequenceImpl::HandleSetPropertyFromVerse(TInterfaceInstance<verse::modifier> InModifier, verse::string const& InPropertyName, FVerseValue const& InVerseValue, TNotNull<UObject*> InAsset) const
 {
 
 }
