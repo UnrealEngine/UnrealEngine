@@ -57,6 +57,8 @@ public:
 	virtual const FText& GetEnableErrorText() const = 0;
 	virtual bool AutomaticallyCompileNewClasses() const = 0;
 
+	virtual bool UsesLazyActivation() const = 0;
+
 	virtual void ShowConsole() = 0;
 	virtual void Compile() = 0;
 	virtual bool Compile(ELiveCodingCompileFlags CompileFlags, ELiveCodingCompileResult* Result) = 0;

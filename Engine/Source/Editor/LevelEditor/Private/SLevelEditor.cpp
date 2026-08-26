@@ -102,6 +102,10 @@
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/CommonActions/LevelEditorCommonActions.h"
 
+#if WITH_LIVE_CODING
+#include "ILiveCodingModule.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "SLevelEditor"
 
 class UViewportOrbitInteraction;
@@ -2336,16 +2340,23 @@ void SLevelEditor::RegisterStatusBarTools()
 	if (!UToolMenus::Get()->IsMenuRegistered("LevelEditor.StatusBar.ToolBar.CompileComboButton"))
 	{
 		UToolMenu* Menu = UToolMenus::Get()->RegisterMenu("LevelEditor.StatusBar.ToolBar.CompileComboButton");
-		{
-			FToolMenuSection& Section = Menu->AddSection("LiveCodingMode", LOCTEXT("LiveCodingMode", "General"));
-			Section.AddMenuEntryWithCommandList(FLevelEditorCommands::Get().LiveCoding_Enable, LevelEditorCommands);
-		}
+		ILiveCodingModule* LiveCoding = FModuleManager::GetModulePtr<ILiveCodingModule>(LIVE_CODING_MODULE_NAME);
+		const bool bUsesLazyActivation = LiveCoding != nullptr && LiveCoding->UsesLazyActivation();
 
+		if (!bUsesLazyActivation)
 		{
+			FToolMenuSection& ModeSection = Menu->AddSection("LiveCodingMode", LOCTEXT("LiveCodingMode", "General"));
+			ModeSection.AddMenuEntryWithCommandList(FLevelEditorCommands::Get().LiveCoding_Enable, LevelEditorCommands);
+
 			FToolMenuSection& Section = Menu->AddSection("LiveCodingActions", LOCTEXT("LiveCodingActions", "Actions"));
 			Section.AddMenuEntryWithCommandList(FLevelEditorCommands::Get().LiveCoding_StartSession, LevelEditorCommands);
 			Section.AddMenuEntryWithCommandList(FLevelEditorCommands::Get().LiveCoding_ShowConsole, LevelEditorCommands);
 			Section.AddMenuEntryWithCommandList(FLevelEditorCommands::Get().LiveCoding_Settings, LevelEditorCommands);
+		}
+		else
+		{
+			FToolMenuSection& Section = Menu->AddSection("LiveCodingActions", LOCTEXT("LiveCodingActions", "Actions"));
+			Section.AddMenuEntryWithCommandList(FLevelEditorCommands::Get().LiveCoding_ShowConsole, LevelEditorCommands);
 		}
 	}
 

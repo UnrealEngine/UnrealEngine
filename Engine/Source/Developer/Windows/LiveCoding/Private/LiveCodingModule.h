@@ -44,6 +44,7 @@ public:
 	virtual bool IsEnabledForSession() const override;
 	virtual const FText& GetEnableErrorText() const override;
 	virtual bool AutomaticallyCompileNewClasses() const override;
+	virtual bool UsesLazyActivation() const override;
 	virtual bool CanEnableForSession() const override;
 	virtual bool HasStarted() const override;
 	virtual void ShowConsole() override;

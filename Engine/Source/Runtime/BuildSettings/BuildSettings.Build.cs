@@ -59,6 +59,7 @@ public class BuildSettings : ModuleRules
 		if (Target.bWithLiveCoding && Target.LinkType == TargetLinkType.Monolithic)
 		{
 			PrivateDefinitions.Add($"UE_LIVE_CODING_ENGINE_DIR=\"{Unreal.EngineDirectory.FullName.Replace("\\", "\\\\")}\"");
+			PrivateDefinitions.Add($"UE_LIVE_CODING_TARGET_NAME=\"{Target.Name}\"");
 			if (Target.ProjectFile != null)
 			{
 				PrivateDefinitions.Add($"UE_LIVE_CODING_PROJECT=\"{Target.ProjectFile.FullName.Replace("\\", "\\\\")}\"");

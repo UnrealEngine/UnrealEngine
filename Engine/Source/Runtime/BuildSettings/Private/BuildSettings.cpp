@@ -158,6 +158,15 @@ namespace BuildSettings
 		#endif
 	}
 
+	const TCHAR* GetLiveCodingTargetName()
+	{
+		#ifdef UE_LIVE_CODING_TARGET_NAME
+		return TEXT(UE_LIVE_CODING_TARGET_NAME);
+		#else
+		return nullptr;
+		#endif
+	}
+
 	uint64 GetPersistentAllocatorReserveSize()
 	{
 		return UE_PERSISTENT_ALLOCATOR_RESERVE_SIZE;

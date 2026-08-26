@@ -160,6 +160,11 @@ namespace BuildSettings
 	BUILDSETTINGS_API const TCHAR* GetLiveCodingProject();
 
 	/**
+	 * Returns the UBT target name. Only set for monolithic targets with Live Coding enabled.
+	 */
+	BUILDSETTINGS_API const TCHAR* GetLiveCodingTargetName();
+
+	/**
 	 * Persistent linear allocator reserve size. Stored here to prevent rebuilds of Core when switching between projects
 	 */
 	BUILDSETTINGS_API uint64 GetPersistentAllocatorReserveSize();

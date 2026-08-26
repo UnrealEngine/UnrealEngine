@@ -1453,6 +1453,12 @@ void FLevelEditorActionCallbacks::RecompileGameCode_Clicked()
 	ILiveCodingModule* LiveCoding = FModuleManager::GetModulePtr<ILiveCodingModule>(LIVE_CODING_MODULE_NAME);
 	if (LiveCoding != nullptr && LiveCoding->IsEnabledByDefault())
 	{
+		if (LiveCoding->UsesLazyActivation())
+		{
+			LiveCoding->Compile();
+			return;
+		}
+
 		LiveCoding->EnableForSession(true);
 		if (LiveCoding->IsEnabledForSession())
 		{
@@ -1555,7 +1561,7 @@ void FLevelEditorActionCallbacks::LiveCoding_ShowConsole_Clicked()
 bool FLevelEditorActionCallbacks::LiveCoding_CanShowConsole()
 {
 	ILiveCodingModule* LiveCoding = FModuleManager::GetModulePtr<ILiveCodingModule>(LIVE_CODING_MODULE_NAME);
-	return LiveCoding!= nullptr && LiveCoding->IsEnabledForSession();
+	return LiveCoding != nullptr && (LiveCoding->UsesLazyActivation() || LiveCoding->IsEnabledForSession());
 }
 
 void FLevelEditorActionCallbacks::LiveCoding_Settings_Clicked()

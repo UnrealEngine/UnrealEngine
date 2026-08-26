@@ -5,10 +5,26 @@
 #include "LiveCodingModule2.h"
 #include "LiveCodingLog.h"
 #include "BuildSettings.h"
+#include "Algo/Sort.h"
+#include "Async/Async.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/DelayedAutoRegister.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/ScopeLock.h"
+#if WITH_EDITOR
+	#include "Kismet2/ReloadUtilities.h"
+#else
+	#include "UObject/Reload.h"
+#endif
+#if WITH_ENGINE
+	#include "Engine/Engine.h"
+	#include "UObject/StrongObjectPtr.h"
+	#include "UObject/UObjectIterator.h"
+#endif
 
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include "LPP_API_x64_CPP.h"
@@ -24,26 +40,361 @@ extern "C" __declspec(dllexport) void LppEpicUnrealEngineMarker()
 
 LLM_DEFINE_TAG(LiveCoding);
 
-static FString FindVfsLocalPath(const TCHAR* VfsEntries, const TCHAR* VirtualPath)
+namespace
 {
-	TArray<FString> Entries;
-	FString(VfsEntries).ParseIntoArray(Entries, TEXT(";"), true);
-	for (int32 Index = 0; Index + 1 < Entries.Num(); Index += 2)
+	TAtomic<bool> GCompileActive = false;
+	TAtomic<bool> GCompileFailed = false;
+	TAtomic<bool> GPatchApplied = false;
+	TAtomic<uint8> GCompileResult = static_cast<uint8>(ELiveCodingCompileResult::NoChanges);
+	TAtomic<FLiveCodingModule*> GLiveCodingModule = nullptr;
+	FCriticalSection GCompileStateCriticalSection;
+
+	constexpr double CompileRequestTimeoutSeconds = 120.0;
+	constexpr DWORD BrokerStartupTimeoutMs = 15000;
+	constexpr DWORD ListenerShutdownTimeoutMs = 20000;
+	constexpr uint32 LiveCodingActivateMessage = WM_APP + 0x31a;
+
+	bool BeginCompileRequest()
 	{
-		if (Entries[Index].Equals(VirtualPath, ESearchCase::IgnoreCase))
+		FScopeLock Lock(&GCompileStateCriticalSection);
+		if (GCompileActive.Load())
 		{
-			return Entries[Index + 1];
+			return false;
+		}
+
+		GCompileFailed = false;
+		GPatchApplied = false;
+		GCompileResult = static_cast<uint8>(ELiveCodingCompileResult::InProgress);
+		GCompileActive = true;
+		return true;
+	}
+
+	void FinishCompileRequest()
+	{
+		// A timed-out request can still receive Live++'s end hook later. Only the first
+		// completion owns the result so a late callback cannot overwrite the failure.
+		FScopeLock Lock(&GCompileStateCriticalSection);
+		if (!GCompileActive.Load())
+		{
+			return;
+		}
+
+		const ELiveCodingCompileResult Result = GCompileFailed.Load()
+			? ELiveCodingCompileResult::Failure
+			: (GPatchApplied.Load() ? ELiveCodingCompileResult::Success : ELiveCodingCompileResult::NoChanges);
+		GCompileResult = static_cast<uint8>(Result);
+		GCompileActive = false;
+	}
+
+	bool ReturnCompileResult(ELiveCodingCompileResult Result, ELiveCodingCompileResult* OutResult)
+	{
+		if (OutResult)
+		{
+			*OutResult = Result;
+		}
+		return Result == ELiveCodingCompileResult::Success || Result == ELiveCodingCompileResult::NoChanges || Result == ELiveCodingCompileResult::InProgress;
+	}
+}
+
+#if !WITH_EDITOR
+class FNullReload : public IReload
+{
+public:
+	FNullReload()
+	{
+		BeginReload(EActiveReloadType::LiveCoding, *this);
+	}
+
+	~FNullReload()
+	{
+		EndReload();
+	}
+
+	virtual EActiveReloadType GetType() const override
+	{
+		return EActiveReloadType::LiveCoding;
+	}
+
+	virtual const TCHAR* GetPrefix() const override
+	{
+		return TEXT("LIVECODING");
+	}
+
+	virtual void NotifyFunctionRemap(FNativeFuncPtr NewFunctionPointer, FNativeFuncPtr OldFunctionPointer) override
+	{
+	}
+
+	virtual void NotifyChange(UClass* New, UClass* Old) override
+	{
+	}
+
+	virtual void NotifyChange(UEnum* New, UEnum* Old) override
+	{
+	}
+
+	virtual void NotifyChange(UScriptStruct* New, UScriptStruct* Old) override
+	{
+	}
+
+	virtual void NotifyChange(UPackage* New, UPackage* Old) override
+	{
+	}
+
+	virtual bool GetEnableReinstancing(bool bHasChanged) const override
+	{
+		if (bHasChanged && !bReportedUnsupportedTypeChange)
+		{
+			bReportedUnsupportedTypeChange = true;
+			bHasReinstancingOccurred = true;
+			static const TCHAR* Message = TEXT("Object structure changes detected. Live Coding re-instancing isn't supported in builds without the editor");
+			UE_LOGF(LogLiveCoding, Error, "%ls", Message);
+#if WITH_ENGINE
+			if (GEngine)
+			{
+				GEngine->AddOnScreenDebugMessage(uint64(uintptr_t(this)), 5.0f, FColor::Red, Message);
+			}
+#endif
+		}
+		return false;
+	}
+
+	bool HasReinstancingOccurred() const
+	{
+		return bHasReinstancingOccurred;
+	}
+
+	virtual void Reinstance() override
+	{
+	}
+
+	virtual UObject* GetReinstancedCDO(UObject* CDO) override
+	{
+		return CDO;
+	}
+
+	virtual const UObject* GetReinstancedCDO(const UObject* CDO) override
+	{
+		return CDO;
+	}
+
+	virtual const TMap<UClass*, UClass*>& GetReinstancedClasses() override
+	{
+		static const TMap<UClass*, UClass*> Empty;
+		return Empty;
+	}
+
+	virtual const TArray<UClass*>& GetNewClasses() override
+	{
+		static const TArray<UClass*> Empty;
+		return Empty;
+	}
+
+private:
+	mutable bool bReportedUnsupportedTypeChange = false;
+	mutable bool bHasReinstancingOccurred = false;
+};
+#endif
+
+template <typename ReloadType>
+static bool CompleteReloadOnGameThread(ReloadType& Reload, ILiveCodingModule::FOnPatchCompleteDelegate& OnPatchCompleteDelegate)
+{
+	check(IsInGameThread());
+
+#if WITH_COREUOBJECT && WITH_ENGINE
+	// Match the established LPP1 flow. Keep newly created objects alive until the old
+	// instances and classes have been collected, since reinstancing deliberately skips GC.
+	TArray<UObject*> StartingObjects;
+	if (Reload.GetEnableReinstancing(false))
+	{
+		StartingObjects.Reserve(1024);
+		for (TObjectIterator<UObject> It(EObjectFlags::RF_NoFlags); It; ++It)
+		{
+			StartingObjects.Add(*It);
+		}
+		Algo::Sort(StartingObjects);
+	}
+
+	// Patched generated-code initializers populated the deferred UObject registries while
+	// this Reload object was active. Processing them detects UHT version/layout changes and
+	// invokes FReload's class, struct, enum, CDO and instance reinstancing machinery.
+	ProcessNewlyLoadedUObjects();
+
+#if WITH_EDITOR
+	Reload.Finalize(false);
+#endif
+
+	TArray<TStrongObjectPtr<UObject>> NewObjects;
+	if (Reload.GetEnableReinstancing(false))
+	{
+		for (TObjectIterator<UObject> It(EObjectFlags::RF_NoFlags); It; ++It)
+		{
+			if (Algo::BinarySearch(StartingObjects, *It) == INDEX_NONE && !It->GetClass()->HasAnyClassFlags(CLASS_NewerVersionExists))
+			{
+				NewObjects.Emplace(*It);
+			}
+		}
+
+		// Old reinstanced classes must never recreate their CDO using the now-patched
+		// constructor and their obsolete Blueprint/reflection layout.
+		static UObject* DummyDefaultObject = UObject::StaticClass()->GetDefaultObject(false);
+		for (TObjectIterator<UClass> It; It; ++It)
+		{
+			UClass* Class = *It;
+			if (Class->GetName().StartsWith(TEXT("LIVECODING_")) || Class->GetName().StartsWith(TEXT("REINST_")))
+			{
+				Class->SetDefaultObject(DummyDefaultObject);
+			}
 		}
 	}
 
+	// Give systems a chance to release stale references before destructors from the old
+	// code/layout run, then collect obsolete instances and classes.
+	FCoreUObjectDelegates::ReloadCompleteDelegate.Broadcast(EReloadCompleteReason::None);
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
+	NewObjects.Empty();
+#endif
+
+	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::LiveCodingReload);
+	OnPatchCompleteDelegate.Broadcast();
+	return Reload.HasReinstancingOccurred();
+}
+
+struct FLiveCodingVfsEntry
+{
+	FString Role;
+	FString VirtualPath;
+	FString LocalPath;
+};
+
+static void NormalizeVfsDirectory(FString& Path)
+{
+	FPaths::NormalizeDirectoryName(Path);
+	FPaths::MakePlatformFilename(Path);
+}
+
+static FString NormalizeVfsFile(FString Path)
+{
+	if (!Path.IsEmpty())
+	{
+		Path = FPaths::ConvertRelativePathToFull(Path);
+		FPaths::NormalizeFilename(Path);
+		FPaths::MakePlatformFilename(Path);
+	}
+	return Path;
+}
+
+static FString InferVfsRole(const FString& VirtualPath)
+{
+	const FString Name = FPaths::GetCleanFilename(VirtualPath);
+	if (Name.Equals(TEXT("Root"), ESearchCase::IgnoreCase))
+	{
+		return TEXT("Root");
+	}
+	if (Name.Equals(TEXT("MSVC"), ESearchCase::IgnoreCase))
+	{
+		return TEXT("Compiler");
+	}
+	if (Name.Equals(TEXT("WinSDK"), ESearchCase::IgnoreCase))
+	{
+		return TEXT("WinSDK");
+	}
 	return FString();
 }
 
-static FString BuildRadLinkerCommandLine(const TCHAR* VfsEntries)
+static void AddVfsEntry(TArray<FLiveCodingVfsEntry>& Entries, FLiveCodingVfsEntry Entry, bool bAuthoritative)
+{
+	NormalizeVfsDirectory(Entry.VirtualPath);
+	NormalizeVfsDirectory(Entry.LocalPath);
+	if (Entry.VirtualPath.IsEmpty() || Entry.LocalPath.IsEmpty())
+	{
+		return;
+	}
+
+	for (FLiveCodingVfsEntry& Existing : Entries)
+	{
+		if (Existing.VirtualPath.Equals(Entry.VirtualPath, ESearchCase::IgnoreCase))
+		{
+			if (bAuthoritative)
+			{
+				Existing = MoveTemp(Entry);
+			}
+			else if (Existing.Role.IsEmpty())
+			{
+				Existing.Role = Entry.Role;
+			}
+			return;
+		}
+	}
+	Entries.Add(MoveTemp(Entry));
+}
+
+static TArray<FLiveCodingVfsEntry> ParseVfsEntries(const TCHAR* VfsEntries)
+{
+	TArray<FLiveCodingVfsEntry> Result;
+	TArray<FString> Fields;
+	FString(VfsEntries).ParseIntoArray(Fields, TEXT(";"), true);
+	for (int32 Index = 0; Index + 1 < Fields.Num(); Index += 2)
+	{
+		AddVfsEntry(Result, { InferVfsRole(Fields[Index]), MoveTemp(Fields[Index]), MoveTemp(Fields[Index + 1]) }, false);
+	}
+	return Result;
+}
+
+static FString SerializeVfsEntries(const TArray<FLiveCodingVfsEntry>& Entries)
+{
+	FString Result;
+	for (const FLiveCodingVfsEntry& Entry : Entries)
+	{
+		if (!Result.IsEmpty())
+		{
+			Result += TEXT(";");
+		}
+		Result += Entry.VirtualPath;
+		Result += TEXT(";");
+		Result += Entry.LocalPath;
+	}
+	return Result;
+}
+
+static const FLiveCodingVfsEntry* FindVfsEntryByRole(const TArray<FLiveCodingVfsEntry>& Entries, const TCHAR* Role)
+{
+	return Entries.FindByPredicate([Role](const FLiveCodingVfsEntry& Entry)
+	{
+		return Entry.Role.Equals(Role, ESearchCase::IgnoreCase);
+	});
+}
+
+static TArray<FLiveCodingVfsEntry> BuildVfsEntries()
+{
+	TArray<FLiveCodingVfsEntry> BuildEntries = ParseVfsEntries(BuildSettings::GetVfsPathsWide());
+	TArray<FLiveCodingVfsEntry> Result;
+
+	// Shared engine modules intentionally contain only target-independent BuildSettings.
+	// Match LPP1 by prepending the actual runtime project so project compilands win over
+	// an enclosing engine root and projects on any drive map to the same VFS namespace.
+	const FString ProjectFile = NormalizeVfsFile(FPaths::GetProjectFilePath());
+	if (!ProjectFile.IsEmpty())
+	{
+		const FLiveCodingVfsEntry* RootEntry = FindVfsEntryByRole(BuildEntries, TEXT("Root"));
+		const FString VfsRoot = RootEntry ? FPaths::GetPath(RootEntry->VirtualPath) : TEXT("Z:\\UEVFS");
+		AddVfsEntry(Result,
+			{ TEXT("Project"), VfsRoot / FPaths::GetBaseFilename(ProjectFile), FPaths::GetPath(ProjectFile) }, true);
+	}
+
+	for (FLiveCodingVfsEntry& Entry : BuildEntries)
+	{
+		AddVfsEntry(Result, MoveTemp(Entry), false);
+	}
+	return Result;
+}
+
+static FString BuildRadLinkerCommandLine(const TArray<FLiveCodingVfsEntry>& VfsEntries)
 {
 	FString CommandLine;
-	const FString MsvcRoot = FindVfsLocalPath(VfsEntries, TEXT("Z:\\UEVFS\\MSVC"));
-	const FString WinSdkRoot = FindVfsLocalPath(VfsEntries, TEXT("Z:\\UEVFS\\WinSDK"));
+	const FLiveCodingVfsEntry* CompilerEntry = FindVfsEntryByRole(VfsEntries, TEXT("Compiler"));
+	const FLiveCodingVfsEntry* WinSdkEntry = FindVfsEntryByRole(VfsEntries, TEXT("WinSDK"));
+	const FString MsvcRoot = CompilerEntry ? CompilerEntry->LocalPath : FString();
+	const FString WinSdkRoot = WinSdkEntry ? WinSdkEntry->LocalPath : FString();
 
 	const FString MsvcLibraryPath = MsvcRoot / TEXT("lib/x64");
 	if (IFileManager::Get().DirectoryExists(*MsvcLibraryPath))
@@ -65,10 +416,97 @@ static FString BuildRadLinkerCommandLine(const TCHAR* VfsEntries)
 		}
 	}
 
+	// RAD Linker's PDB does not retain the original link command line. A patch which
+	// introduces a new imported symbol therefore needs the import libraries belonging
+	// to the DLLs loaded by this process. Resolve them from Unreal's standard per-module
+	// intermediate layout at activation time. This is target-specific without adding
+	// target metadata to UBT or enumerating unrelated platform binaries.
+	const FString Platform = FPlatformMisc::GetUBTPlatform();
+	const FString Architecture = FPlatformMisc::GetUBTArchitecture();
+	const FString Target = FPaths::GetBaseFilename(FPlatformProcess::ExecutablePath());
+	const FString Configuration = LexToString(FApp::GetBuildConfiguration());
+	TArray<FModuleStatus> ModuleStatuses;
+	FModuleManager::Get().QueryModules(ModuleStatuses);
+	int32 ImportLibraryCount = 0;
+	for (const FModuleStatus& ModuleStatus : ModuleStatuses)
+	{
+		if (!ModuleStatus.bIsLoaded || ModuleStatus.FilePath.IsEmpty())
+		{
+			continue;
+		}
+
+		FString ModulePath = FPaths::ConvertRelativePathToFull(ModuleStatus.FilePath);
+		FPaths::NormalizeFilename(ModulePath);
+		const int32 BinariesIndex = ModulePath.Find(TEXT("/Binaries/"), ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+		if (BinariesIndex == INDEX_NONE)
+		{
+			continue;
+		}
+
+		const FString ModuleRoot = ModulePath.Left(BinariesIndex);
+		const FString LibraryName = FPaths::GetBaseFilename(ModulePath) + TEXT(".lib");
+		const FString ImportLibrary = ModuleRoot / TEXT("Intermediate/Build") / Platform / Architecture /
+			Target / Configuration / ModuleStatus.Name / LibraryName;
+		if (IFileManager::Get().FileExists(*ImportLibrary))
+		{
+			CommandLine += FString::Printf(TEXT("\"%s\" "), *ImportLibrary);
+			++ImportLibraryCount;
+		}
+	}
+	UE_LOGF(LogLiveCoding, Display, "Live++ resolved %d loaded-module import libraries for RAD Linker.", ImportLibraryCount);
+
 	return CommandLine;
 }
 
-void PrecompileHook(lpp::LppPrecompileHookId, const wchar_t* const recompiledModulePath, unsigned int filesToCompileCount) { UE_LOGF(LogLiveCoding, Display, "Compiling..."); }
+static bool ShouldEnableLiveCodingModule(void*, const wchar_t* ModulePath)
+{
+	FString NormalizedPath(ModulePath);
+	FPaths::NormalizeFilename(NormalizedPath);
+	const FString ModuleName = FPaths::GetCleanFilename(NormalizedPath);
+
+	static const TCHAR* ConsolePathSegments[] =
+	{
+		TEXT("/PS4/"), TEXT("/PS5/"), TEXT("/XB1/"), TEXT("/XSX/"),
+		TEXT("/XboxCommon/"), TEXT("/Switch/"), TEXT("/Switch2/"),
+		TEXT("/Nintendo/"), TEXT("/Sony/"),
+	};
+	for (const TCHAR* Segment : ConsolePathSegments)
+	{
+		if (NormalizedPath.Contains(Segment, ESearchCase::IgnoreCase))
+		{
+			return false;
+		}
+	}
+
+	static const TCHAR* ConsoleModuleTokens[] =
+	{
+		TEXT("-PS4"), TEXT("-PS5"), TEXT("-XB1"), TEXT("-XSX"),
+		TEXT("-XboxCommon"), TEXT("-Switch"), TEXT("-Switch2"),
+	};
+	for (const TCHAR* Token : ConsoleModuleTokens)
+	{
+		if (ModuleName.Contains(Token, ESearchCase::IgnoreCase))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+void GlobalHotReloadStartHook(lpp::LppGlobalHotReloadStartHookId)
+{
+	BeginCompileRequest();
+}
+LPP_GLOBAL_HOTRELOAD_START_HOOK(GlobalHotReloadStartHook);
+
+void GlobalHotReloadEndHook(lpp::LppGlobalHotReloadEndHookId)
+{
+	FinishCompileRequest();
+}
+LPP_GLOBAL_HOTRELOAD_END_HOOK(GlobalHotReloadEndHook);
+
+void PrecompileHook(lpp::LppPrecompileHookId, const wchar_t* const recompiledModulePath, unsigned int filesToCompileCount) { UE_LOGF(LogLiveCoding, Display, "Compiling %u file(s)...", filesToCompileCount); }
 LPP_PRECOMPILE_HOOK(PrecompileHook);
 
 void CompileSuccessHook(lpp::LppCompileSuccessHookId, const wchar_t* const recompiledModulePath, const wchar_t* const recompiledSourcePath) { UE_LOGF(LogLiveCoding, Display, "Compile success!"); } 
@@ -76,8 +514,9 @@ LPP_COMPILE_SUCCESS_HOOK(CompileSuccessHook);
 
 void CompileErrorHook(lpp::LppCompileErrorHookId, const wchar_t* const recompiledModulePath, const wchar_t* const recompiledSourcePath, const wchar_t* const compilerOutput)
 {
-	UE_LOGF(LogLiveCoding, Display, "Compile error:"); 
-	UE_LOGF(LogLiveCoding, Display, "%ls", WCHAR_TO_TCHAR(compilerOutput)); 
+	GCompileFailed = true;
+	UE_LOGF(LogLiveCoding, Error, "Compile error:");
+	UE_LOGF(LogLiveCoding, Error, "%ls", WCHAR_TO_TCHAR(compilerOutput));
 }
 LPP_COMPILE_ERROR_HOOK(CompileErrorHook);
 
@@ -90,8 +529,9 @@ LPP_LINK_SUCCESS_HOOK(LinkSuccessHook);
 
 void LinkErrorHook(lpp::LppLinkErrorHookId, const wchar_t* const recompiledModulePath, const wchar_t* const linkerOutput)
 {
-	UE_LOGF(LogLiveCoding, Display, "Link error:"); 
-	UE_LOGF(LogLiveCoding, Display, "%ls", WCHAR_TO_TCHAR(linkerOutput)); 
+	GCompileFailed = true;
+	UE_LOGF(LogLiveCoding, Error, "Link error:");
+	UE_LOGF(LogLiveCoding, Error, "%ls", WCHAR_TO_TCHAR(linkerOutput));
 }
 LPP_LINK_ERROR_HOOK(LinkErrorHook);
 
@@ -106,6 +546,7 @@ LPP_HOTRELOAD_PREPATCH_HOOK(PrePatchHook);
 
 void PostPatchHook(lpp::LppHotReloadPostpatchHookId, const wchar_t* const recompiledModulePath, const wchar_t* const* const modifiedFiles, unsigned int modifiedFilesCount, const wchar_t* const* const modifiedClassLayouts, unsigned int modifiedClassLayoutsCount)
 {
+	GPatchApplied = true;
 	UE_LOGF(LogLiveCoding, Display, "Patching done!");
 }
 LPP_HOTRELOAD_POSTPATCH_HOOK(PostPatchHook);
@@ -119,17 +560,40 @@ FLiveCodingModule::~FLiveCodingModule()
 {
 }
 
-uint32 StartBroker()
+uint32 StartBroker(HANDLE ShutdownEvent)
 {
-	// Check if broker is running.. Let's do it every time for now.. don't think it takes long time
-	bool isBrokerRunning = false;
+	auto WaitForBrokerReady = [ShutdownEvent]() -> bool
+	{
+		HANDLE BrokerReadyEvent = CreateEventW(nullptr, 1, 0, L"LPP_BrokerReadyForConnections");
+		if (!BrokerReadyEvent)
+		{
+			UE_LOGF(LogLiveCoding, Error, "CreateEventW failed while waiting for the LiveCoding Broker (error %u).", GetLastError());
+			return false;
+		}
+
+		const HANDLE WaitHandles[] = { ShutdownEvent, BrokerReadyEvent };
+		const DWORD WaitResult = WaitForMultipleObjects(UE_ARRAY_COUNT(WaitHandles), WaitHandles, false, BrokerStartupTimeoutMs);
+		CloseHandle(BrokerReadyEvent);
+		if (WaitResult == WAIT_OBJECT_0)
+		{
+			return false;
+		}
+		if (WaitResult != WAIT_OBJECT_0 + 1)
+		{
+			UE_LOGF(LogLiveCoding, Error, "Timed out waiting for the LiveCoding Broker to accept connections (result %u).", WaitResult);
+			return false;
+		}
+		return true;
+	};
+
+	// Check whether a Broker is already running before starting another process.
 	FPlatformProcess::FProcEnumerator ProcessEnumerator;
 	while (ProcessEnumerator.MoveNext())
 	{
 		const FString ProcessName = ProcessEnumerator.GetCurrent().GetName();
 		if (ProcessName == TEXT("LPP_Broker.exe"))
 		{
-			return ProcessEnumerator.GetCurrent().GetPID();
+			return WaitForBrokerReady() ? ProcessEnumerator.GetCurrent().GetPID() : 0;
 		}
 	}
 
@@ -141,23 +605,53 @@ uint32 StartBroker()
 	uint32 ProcessId;
 	if (FPlatformProcess::CreateProc(*BrokerExe, TEXT(""), true, true, true, &ProcessId, 0, NULL, NULL, NULL).IsValid())
 	{
-		return ProcessId;
+		return WaitForBrokerReady() ? ProcessId : 0;
 	}
 	UE_LOGF(LogLiveCoding, Error, "Failed to start broker '%ls'.", *BrokerExe);
 	return 0;
 }
 
-DWORD WINAPI HookThread(void* ModulePtr)
+static uint32 StartBrokerSerialized(HANDLE ShutdownEvent)
 {
-	FLiveCodingModule& Module = *(FLiveCodingModule*)ModulePtr;
-	HANDLE HotKeyMutex = CreateMutexW(NULL, 0, L"Global\\LiveCodingHotKeyMutex");
+	HANDLE HotKeyMutex = CreateMutexW(nullptr, false, L"Global\\LiveCodingHotKeyMutex");
 	if (!HotKeyMutex)
 	{
-		UE_LOGF(LogLiveCoding, Error, "CreateMutexW failed when setting up listener for hot key");
+		UE_LOGF(LogLiveCoding, Error, "CreateMutexW failed while serializing LiveCoding Broker startup (error %u).", GetLastError());
 		return 0;
 	}
-	ON_SCOPE_EXIT{ CloseHandle(HotKeyMutex); HotKeyMutex = NULL; };
+	ON_SCOPE_EXIT { CloseHandle(HotKeyMutex); };
 
+	const HANDLE WaitHandles[] = { ShutdownEvent, HotKeyMutex };
+	const DWORD WaitResult = WaitForMultipleObjects(UE_ARRAY_COUNT(WaitHandles), WaitHandles, false, BrokerStartupTimeoutMs);
+	if (WaitResult == WAIT_OBJECT_0)
+	{
+		return 0;
+	}
+	if (WaitResult != WAIT_OBJECT_0 + 1 && WaitResult != WAIT_ABANDONED_0 + 1)
+	{
+		UE_LOGF(LogLiveCoding, Error, "Failed to acquire the LiveCoding Broker startup mutex (result %u).", WaitResult);
+		return 0;
+	}
+	ON_SCOPE_EXIT { ReleaseMutex(HotKeyMutex); };
+	return StartBroker(ShutdownEvent);
+}
+
+static BOOL CALLBACK ShowBrokerWindow(HWND Window, LPARAM BrokerPid)
+{
+	DWORD WindowPid = 0;
+	GetWindowThreadProcessId(Window, &WindowPid);
+	if (WindowPid == static_cast<DWORD>(BrokerPid) && GetWindow(Window, GW_OWNER) == nullptr)
+	{
+		ShowWindow(Window, IsIconic(Window) ? SW_RESTORE : SW_SHOW);
+		SetForegroundWindow(Window);
+		return false;
+	}
+	return true;
+}
+
+unsigned long STDCALL FLiveCodingModule::HookThread(void* ModulePtr)
+{
+	FLiveCodingModule& Module = *(FLiveCodingModule*)ModulePtr;
 	WNDCLASSA wc = { };
 	wc.lpfnWndProc   = DefWindowProc;
 	wc.hInstance     = hInstance;
@@ -179,86 +673,185 @@ DWORD WINAPI HookThread(void* ModulePtr)
 		UE_LOGF(LogLiveCoding, Error, "RegisterRawInputDevices failed when setting up listener for hot key");
 		return 1;
 	}
-	
-	MSG msg;
-	while (GetMessageW(&msg, NULL, 0, 0))
+
+	auto ProcessBrokerActivation = [&Module]()
 	{
-		TranslateMessage(&msg);
-		DispatchMessage(&msg);
-		if (msg.message != WM_INPUT || !((GetAsyncKeyState(VK_CONTROL) & 0x8000) && (GetAsyncKeyState(VK_MENU) & 0x8000) && (GetAsyncKeyState(VK_F11) & 0x8000)))
+		// Publish the in-progress state before consuming the pending state. Tick must
+		// never observe both as false while this thread owns an activation request.
+		Module.bBrokerStartupInProgress = true;
+		if (!Module.bPendingBrokerActivation.Exchange(false))
 		{
-			continue;
+			Module.bBrokerStartupInProgress = false;
+			return;
 		}
 
-		DWORD waitResult = WaitForSingleObject(HotKeyMutex, INFINITE);
-		if (waitResult == WAIT_OBJECT_0)
+		FBrokerActivationResult Result;
+		Result.bRequestReload = Module.bPendingReloadRequest.Exchange(false);
+		Result.bShowBroker = Module.bPendingShowBroker.Exchange(false);
+		Result.BrokerPid = StartBrokerSerialized(static_cast<HANDLE>(Module.ListenerShutdownEvent));
+		Module.BrokerActivationResults.Enqueue(Result);
+		Module.bBrokerStartupInProgress = false;
+	};
+
+	Module.bListenerReady = true;
+	ProcessBrokerActivation();
+
+	bool bQuit = false;
+	while (!bQuit)
+	{
+		const HANDLE ShutdownEvent = static_cast<HANDLE>(Module.ListenerShutdownEvent);
+		const DWORD WaitResult = MsgWaitForMultipleObjects(1, &ShutdownEvent, false, INFINITE, QS_ALLINPUT);
+		if (WaitResult == WAIT_OBJECT_0)
 		{
-			uint32 BrokerPid = StartBroker();
-			ReleaseMutex(HotKeyMutex);
-			Module.OnHotKeyPressed(BrokerPid);
+			break;
 		}
-		else if (waitResult == WAIT_ABANDONED)
+		if (WaitResult != WAIT_OBJECT_0 + 1)
 		{
-			UE_LOGF(LogLiveCoding, Error, "HotKeyMutex was abandoned. Press hotkey again");
+			UE_LOGF(LogLiveCoding, Error, "The Live Coding listener message wait failed (result %u, error %u).", WaitResult, GetLastError());
+			break;
 		}
-    }
-    return 0;
+
+		MSG Message;
+		while (PeekMessageW(&Message, nullptr, 0, 0, PM_REMOVE))
+		{
+			if (Message.message == WM_QUIT)
+			{
+				bQuit = true;
+				break;
+			}
+			if (Message.message == LiveCodingActivateMessage)
+			{
+				ProcessBrokerActivation();
+				continue;
+			}
+
+			TranslateMessage(&Message);
+			DispatchMessage(&Message);
+			if (Message.message == WM_INPUT && (GetAsyncKeyState(VK_CONTROL) & 0x8000) && (GetAsyncKeyState(VK_MENU) & 0x8000) && (GetAsyncKeyState(VK_F11) & 0x8000))
+			{
+				Module.OnHotKeyPressed();
+			}
+		}
+	}
+	Module.bListenerReady = false;
+	return 0;
 }
 
-void FLiveCodingModule::OnHotKeyPressed(uint32 BrokerPid)
+void FLiveCodingModule::OnHotKeyPressed()
 {
-	LastSeenBrokerPid = BrokerPid;
-	HotReloadRequested = true;
-
-	if (!EndFrameDelegateHandle.IsValid())
+	// Raw input is delivered on the listener thread. Unreal delegates and all module
+	// lifecycle state are owned by the game thread.
+	AsyncTask(ENamedThreads::GameThread, []()
 	{
-		EndFrameDelegateHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FLiveCodingModule::Tick);
-	}
+		if (FLiveCodingModule* Module = GLiveCodingModule.Load())
+		{
+			Module->Activate(true, false);
+		}
+	});
 }
 
 void FLiveCodingModule::StartupModule()
 {
 	LLM_SCOPE_BYTAG(LiveCoding);
 
-	ListenKeyPressThread = CreateThread(NULL, 0, HookThread, this, 0, NULL);
+	check(IsInGameThread());
+	bShuttingDown = false;
+	GLiveCodingModule = this;
+
+	ListenerShutdownEvent = CreateEventW(nullptr, true, false, nullptr);
+	if (!ListenerShutdownEvent)
+	{
+		GLiveCodingModule = nullptr;
+		UE_LOGF(LogLiveCoding, Error, "CreateEventW failed when setting up the Live Coding listener (error %u).", GetLastError());
+		return;
+	}
+
+	ListenKeyPressThread = CreateThread(NULL, 0, &FLiveCodingModule::HookThread, this, 0, NULL);
+	if (!ListenKeyPressThread)
+	{
+		GLiveCodingModule = nullptr;
+		CloseHandle(static_cast<HANDLE>(ListenerShutdownEvent));
+		ListenerShutdownEvent = nullptr;
+		UE_LOGF(LogLiveCoding, Error, "CreateThread failed when setting up the Live Coding listener (error %u).", GetLastError());
+	}
 }
 
 void FLiveCodingModule::ShutdownModule()
 {
+	check(IsInGameThread());
+	bShuttingDown = true;
+	GLiveCodingModule = nullptr;
+
+	if (ListenerShutdownEvent)
+	{
+		SetEvent(static_cast<HANDLE>(ListenerShutdownEvent));
+	}
+
 	if (ListenKeyPressThread)
 	{
-		PostThreadMessage(GetThreadId(ListenKeyPressThread), WM_QUIT, 0, 0);
-		WaitForSingleObject(ListenKeyPressThread, INFINITE);
+		const DWORD WaitResult = WaitForSingleObject(ListenKeyPressThread, ListenerShutdownTimeoutMs);
+		if (WaitResult != WAIT_OBJECT_0)
+		{
+			// Continuing module teardown would leave the listener with a dangling module
+			// pointer. All of its blocking waits observe ListenerShutdownEvent, so reaching
+			// this guard indicates a broken invariant rather than a recoverable timeout.
+			UE_LOGF(LogLiveCoding, Fatal, "Timed out shutting down the Live Coding listener thread (result %u).", WaitResult);
+		}
 		CloseHandle(ListenKeyPressThread);
+		ListenKeyPressThread = nullptr;
+	}
+
+	if (ListenerShutdownEvent)
+	{
+		CloseHandle(static_cast<HANDLE>(ListenerShutdownEvent));
+		ListenerShutdownEvent = nullptr;
 	}
 
 	FCoreDelegates::OnEndFrame.Remove(EndFrameDelegateHandle);
 	EndFrameDelegateHandle = {};
-
+	bEnableRequested = false;
+	bEnabledForSession = false;
 	if (Agent)
 	{
 		lpp::LppDestroySynchronizedAgent(Agent);
 		delete Agent;
 		Agent = nullptr;
 	}
+
+	if (LiveCodingMutex)
+	{
+		CloseHandle(LiveCodingMutex);
+		LiveCodingMutex = nullptr;
+	}
 }
 
 void FLiveCodingModule::EnableByDefault(bool bEnable)
 {
+	bEnabledByDefault = bEnable;
 }
 
 bool FLiveCodingModule::IsEnabledByDefault() const
 {
-	return true;
+	return bEnabledByDefault;
 }
 
 void FLiveCodingModule::EnableForSession(bool bEnable)
 {
+	if (bEnable)
+	{
+		Activate(false, false);
+	}
+	else
+	{
+		bEnableRequested = false;
+		bEnabledForSession = false;
+		FailCompileRequest(TEXT("Live Coding was disabled while a compile request was pending."));
+	}
 }
 
 bool FLiveCodingModule::IsEnabledForSession() const
 {
-	return true;
+	return bEnabledForSession;
 }
 
 const FText& FLiveCodingModule::GetEnableErrorText() const
@@ -285,11 +878,12 @@ bool FLiveCodingModule::CanEnableForSession() const
 
 bool FLiveCodingModule::HasStarted() const
 {
-	return true;
+	return Agent != nullptr;
 }
 
 void FLiveCodingModule::ShowConsole()
 {
+	Activate(false, true);
 }
 
 void FLiveCodingModule::Compile()
@@ -299,33 +893,169 @@ void FLiveCodingModule::Compile()
 
 bool FLiveCodingModule::Compile(ELiveCodingCompileFlags CompileFlags, ELiveCodingCompileResult* Result)
 {
-	const uint32 BrokerPid = StartBroker();
-	if (BrokerPid == 0)
+	if (IsCompiling())
 	{
-		if (Result)
-		{
-			*Result = ELiveCodingCompileResult::NotStarted;
-		}
-		return false;
+		return ReturnCompileResult(ELiveCodingCompileResult::CompileStillActive, Result);
 	}
 
-	OnHotKeyPressed(BrokerPid);
-	if (Result)
+	if (!Activate(true, false))
 	{
-		*Result = ELiveCodingCompileResult::InProgress;
+		return ReturnCompileResult(ELiveCodingCompileResult::NotStarted, Result);
 	}
-	return true;
+
+	if (!EnumHasAnyFlags(CompileFlags, ELiveCodingCompileFlags::WaitForCompletion))
+	{
+		return ReturnCompileResult(ELiveCodingCompileResult::InProgress, Result);
+	}
+
+	while (IsCompiling())
+	{
+		// A synchronous request on the game thread must service the synchronized-agent
+		// rendezvous itself because OnEndFrame cannot run until this call returns.
+		if (IsInGameThread())
+		{
+			Tick();
+		}
+		FPlatformProcess::Sleep(0.01f);
+	}
+
+	return ReturnCompileResult(static_cast<ELiveCodingCompileResult>(GCompileResult.Load()), Result);
 }
 
 bool FLiveCodingModule::IsCompiling() const
 {
-	return false;
+	return GCompileActive.Load();
+}
+
+bool FLiveCodingModule::Activate(bool bRequestReload, bool bShowBroker)
+{
+	check(IsInGameThread());
+	if (bShuttingDown.Load() || !ListenKeyPressThread || !ListenerShutdownEvent)
+	{
+		return false;
+	}
+
+	if (bRequestReload && !BeginCompileRequest())
+	{
+		return false;
+	}
+	bEnableRequested = true;
+
+	if (bRequestReload)
+	{
+		CompileRequestDeadline = FPlatformTime::Seconds() + CompileRequestTimeoutSeconds;
+	}
+
+	if (bRequestReload)
+	{
+		bPendingReloadRequest = true;
+	}
+	if (bShowBroker)
+	{
+		bPendingShowBroker = true;
+	}
+	bPendingBrokerActivation = true;
+	EnsureTicking();
+
+	if (WaitForSingleObject(static_cast<HANDLE>(ListenKeyPressThread), 0) == WAIT_OBJECT_0)
+	{
+		FailCompileRequest(TEXT("The Live Coding listener thread is not running."));
+		return false;
+	}
+
+	// The listener sets bListenerReady only after its message queue and raw-input
+	// window exist. An early request is picked up by its initial pending-work check.
+	if (bListenerReady.Load() && !PostThreadMessage(GetThreadId(static_cast<HANDLE>(ListenKeyPressThread)), LiveCodingActivateMessage, 0, 0))
+	{
+		FailCompileRequest(TEXT("Could not queue Live Coding Broker activation."));
+		return false;
+	}
+
+	return true;
+}
+
+void FLiveCodingModule::EnsureTicking()
+{
+	check(IsInGameThread());
+	if (!EndFrameDelegateHandle.IsValid())
+	{
+		EndFrameDelegateHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FLiveCodingModule::Tick);
+	}
+}
+
+void FLiveCodingModule::ProcessBrokerActivationResults()
+{
+	check(IsInGameThread());
+	FBrokerActivationResult Result;
+	while (BrokerActivationResults.Dequeue(Result))
+	{
+		if (Result.BrokerPid == 0)
+		{
+			if (Result.bRequestReload)
+			{
+				FailCompileRequest(TEXT("The Live Coding Broker could not be started or did not become ready."));
+			}
+			continue;
+		}
+
+		LastSeenBrokerPid = Result.BrokerPid;
+		bEnabledForSession = bEnableRequested;
+		if (Result.bRequestReload && GCompileActive.Load())
+		{
+			HotReloadRequested = true;
+		}
+		if (Result.bShowBroker)
+		{
+			EnumWindows(ShowBrokerWindow, static_cast<LPARAM>(Result.BrokerPid));
+		}
+	}
+}
+
+void FLiveCodingModule::FailCompileRequest(const TCHAR* Reason)
+{
+	if (!GCompileActive.Load())
+	{
+		return;
+	}
+
+	UE_LOGF(LogLiveCoding, Error, "%ls", Reason);
+	HotReloadRequested = false;
+	CompileRequestDeadline = 0.0;
+	GCompileFailed = true;
+	FinishCompileRequest();
 }
 
 void FLiveCodingModule::Tick()
 {
+	check(IsInGameThread());
+	ProcessBrokerActivationResults();
+
+	if (CompileRequestDeadline > 0.0)
+	{
+		if (!GCompileActive.Load())
+		{
+			CompileRequestDeadline = 0.0;
+		}
+		else if (FPlatformTime::Seconds() >= CompileRequestDeadline)
+		{
+			FailCompileRequest(TEXT("Timed out waiting for Live Coding to finish the compile request."));
+		}
+	}
+
+	if (LastSeenBrokerPid == 0)
+	{
+		if (!bPendingBrokerActivation.Load() && !bBrokerStartupInProgress.Load() && BrokerActivationResults.IsEmpty())
+		{
+			FCoreDelegates::OnEndFrame.Remove(EndFrameDelegateHandle);
+			EndFrameDelegateHandle = {};
+		}
+		return;
+	}
+
 	if (!CreateAgent())
 	{
+		bEnabledForSession = false;
+		FailCompileRequest(TEXT("Failed to create the Live Coding agent."));
 		FCoreDelegates::OnEndFrame.Remove(EndFrameDelegateHandle);
 		EndFrameDelegateHandle = {};
 		return;
@@ -340,9 +1070,36 @@ void FLiveCodingModule::Tick()
 	// listen to hot-reload and hot-restart requests
 	if (Agent->WantsReload(lpp::LPP_RELOAD_OPTION_SYNCHRONIZE_WITH_RELOAD))
 	{
-		// client code can do whatever it wants here, e.g. synchronize across several threads, the network, etc.
-		// ...
+		// WantsReload returns here immediately before patch installation. This is the same
+		// lifetime used by LPP1: generated-code registration runs while the reload context is
+		// active, followed by Unreal's reinstancing and cleanup on the game thread.
+#if WITH_EDITOR
+		FReload Reload(EActiveReloadType::LiveCoding, TEXT("LIVECODING"), *GLog);
+		const bool bEnableReinstancing = GetDefault<ULiveCodingSettings>()->bEnableReinstancing;
+		UE_LOGF(LogLiveCoding, Display, "Live Coding reinstancing is %ls.", bEnableReinstancing ? TEXT("enabled") : TEXT("disabled"));
+		Reload.SetEnableReinstancing(bEnableReinstancing);
+		Reload.SetSendReloadCompleteNotification(false);
+#else
+		FNullReload Reload;
+#endif
+
 		Agent->Reload(lpp::LPP_RELOAD_BEHAVIOUR_WAIT_UNTIL_CHANGES_ARE_APPLIED);
+		const bool bHasReinstancingOccurred = CompleteReloadOnGameThread(Reload, OnPatchCompleteDelegate);
+		if (bHasReinstancingOccurred)
+		{
+#if WITH_EDITOR
+			if (bEnableReinstancing)
+			{
+				UE_LOGF(LogLiveCoding, Warning, "Live coding succeeded; data type changes may cause packaging to fail if assets reference the new or updated data types.");
+			}
+			else
+			{
+				UE_LOGF(LogLiveCoding, Warning, "Live coding succeeded, but data type changes with reinstancing disabled are unsupported and will likely cause a crash.");
+			}
+#else
+			UE_LOGF(LogLiveCoding, Warning, "Live coding succeeded; data type changes may cause unexpected failures in builds without the editor.");
+#endif
+		}
 	}
 
 	if (Agent->WantsRestart())
@@ -367,6 +1124,7 @@ bool FLiveCodingModule::CreateAgent()
 			return true;
 		}
 
+		lpp::LppDestroySynchronizedAgent(Agent);
 		delete Agent;
 		Agent = nullptr;
 	}
@@ -374,13 +1132,14 @@ bool FLiveCodingModule::CreateAgent()
 	AgentBrokerPid = LastSeenBrokerPid;
 
 	FString LivePlusPlusPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Binaries/") / FPlatformProcess::GetBinariesSubdirectory() / TEXT("LivePlusPlus"));
-	const TCHAR* VfsPaths = BuildSettings::GetVfsPathsWide();
-	FString VfsPathsWithExtras(VfsPaths);
+	TArray<FLiveCodingVfsEntry> VfsEntries = BuildVfsEntries();
+
 	const FString SuperLuminalPath(TEXT("C:/Program Files/Superluminal/Performance/API"));
 	if (FPaths::DirectoryExists(SuperLuminalPath))
 	{
-		VfsPathsWithExtras += FString::Printf(TEXT("Z:\\UEVFS\\SuperLuminal;%s;"), *SuperLuminalPath);
+		AddVfsEntry(VfsEntries, { TEXT("Extra"), TEXT("Z:\\UEVFS\\SuperLuminal"), SuperLuminalPath }, false);
 	}
+	FString VfsPathsWithExtras = SerializeVfsEntries(VfsEntries);
 
 	UE_LOGF(LogLiveCoding, Display, "Creating LiveCoding Agent.");
 
@@ -388,18 +1147,62 @@ bool FLiveCodingModule::CreateAgent()
 	LppLocalPreferences LocalPreferences = LppCreateDefaultLocalPreferences();
 
 	LppProjectPreferences ProjectPreferences = LppCreateDefaultProjectPreferences();
-	ProjectPreferences.hotReload.sourcePathFilters = ".gen.cpp";
 	ProjectPreferences.compiler.removeShowIncludes = true;
 	ProjectPreferences.compiler.removeSourceDependencies = true;
 	ProjectPreferences.compiler.captureEnvironment = false; // We have no vcvarsXx in our toolchain dir
 	ProjectPreferences.linker.captureEnvironment = false; // We have no vcvarsXx in our toolchain dir
+
+	// LPP1 delegated compilation to UBT, which ran UHT before compiling a patch. LPP2
+	// compiles directly, so use a conditional pre-build to regenerate .generated.h/.gen.cpp
+	// files when an existing header changed. Ordinary edits to existing .cpp files remain
+	// on Live++'s direct path and never start UBT. Adding or removing physical source files
+	// requires a normal rebuild and restart. -SkipBuild performs target setup and code
+	// generation without racing Live++ by compiling or linking the target.
+	FString UnrealBuildToolPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Binaries/DotNET/UnrealBuildTool/UnrealBuildTool.exe"));
+	FString UnrealBuildToolWorkingDirectory = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Source"));
+	const TCHAR* TargetName = FPlatformMisc::GetUBTTargetName();
+#if IS_MONOLITHIC
+	if (const TCHAR* MonolithicTargetName = BuildSettings::GetLiveCodingTargetName())
+	{
+		TargetName = MonolithicTargetName;
+	}
+#endif
+	// Live++ passes this string directly to CreateProcess as the complete command line.
+	// Include argv[0], otherwise UBT's target name is consumed as the executable token.
+	FString UnrealBuildToolCommandLine = FString::Printf(TEXT("\"%s\" %s %s %s -SkipBuild -NoHotReload -NoHotReloadFromIDE"),
+		*UnrealBuildToolPath, TargetName, FPlatformMisc::GetUBTPlatform(), LexToString(FApp::GetBuildConfiguration()));
+#ifdef BLANKPROGRAM_LIVE_CODING_SMOKE_TEST
+	UnrealBuildToolCommandLine += TEXT(" -LiveCodingSmokeTest");
+#endif
+	const FString ProjectFile = NormalizeVfsFile(FPaths::GetProjectFilePath());
+	if (!ProjectFile.IsEmpty())
+	{
+		UnrealBuildToolCommandLine += FString::Printf(TEXT(" -Project=\"%s\""), *ProjectFile);
+	}
+	FTCHARToUTF8 UnrealBuildToolCommandLineUtf8(*UnrealBuildToolCommandLine);
+	if (FPaths::FileExists(UnrealBuildToolPath))
+	{
+		ProjectPreferences.hotReload.preBuild.executable = *UnrealBuildToolPath;
+		ProjectPreferences.hotReload.preBuild.workingDirectory = *UnrealBuildToolWorkingDirectory;
+		ProjectPreferences.hotReload.preBuild.commandLineOptions = UnrealBuildToolCommandLineUtf8.Get();
+		ProjectPreferences.hotReload.preBuild.isEnabled = true;
+		UE_LOGF(LogLiveCoding, Display, "Live++ UHT pre-build: '%ls' %ls", *UnrealBuildToolPath, *UnrealBuildToolCommandLine);
+	}
+	else
+	{
+		UE_LOGF(LogLiveCoding, Warning, "Live++ cannot regenerate reflected code because UnrealBuildTool was not found at '%ls'.", *UnrealBuildToolPath);
+	}
+
+	// Unreal starts and synchronizes the Broker above, and all Epic binaries share one directory.
+	// Do not let the Bridge also try the product's default ../../Broker layout.
+	ProjectPreferences.general.spawnBrokerForLocalConnection = false;
 
 	// Unreal Windows targets use RAD Linker. Unlike link.exe, RAD Linker's PDB does not contain
 	// the synthetic "* Linker *" module from which Live++ normally recovers the linker path.
 	// Supply the same linker explicitly so both the main module and generated patches use it.
 	FString RadLinkerPath = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Binaries/Win64/RadDebugger/x64/radlink.exe"));
 	FString RadLinkerWorkingDirectory = FPaths::ConvertRelativePathToFull(FPaths::RootDir());
-	FString RadLinkerCommandLine = BuildRadLinkerCommandLine(VfsPaths);
+	FString RadLinkerCommandLine = BuildRadLinkerCommandLine(VfsEntries);
 	FTCHARToUTF8 RadLinkerCommandLineUtf8(*RadLinkerCommandLine);
 	if (FPaths::FileExists(RadLinkerPath))
 	{
@@ -421,8 +1224,16 @@ bool FLiveCodingModule::CreateAgent()
 		return false;
 	}
 
+	if (!CreateLiveCodingMutex())
+	{
+		LppDestroySynchronizedAgent(Agent);
+		delete Agent;
+		Agent = nullptr;
+		return false;
+	}
+
 #if IS_MONOLITHIC
-	Agent->EnableModule(FPlatformProcess::ExecutablePath(), lpp::LPP_MODULES_OPTION_ALL_IMPORT_MODULES, nullptr, nullptr);
+	Agent->EnableModule(FPlatformProcess::ExecutablePath(), lpp::LPP_MODULES_OPTION_ALL_IMPORT_MODULES, nullptr, ShouldEnableLiveCodingModule);
 #else
 	// Enable all prior modules.
 	TArray<FModuleStatus> ModuleStatuses;
@@ -439,10 +1250,36 @@ bool FLiveCodingModule::CreateAgent()
 		}
 	}
 	
-	Agent->EnableModules(ModuleNames.GetData(), ModuleNames.Num(), lpp::LPP_MODULES_OPTION_ALL_IMPORT_MODULES, nullptr, nullptr);
-	Agent->EnableAutomaticHandlingOfDynamicallyLoadedModules(nullptr, nullptr);
+	Agent->EnableModules(ModuleNames.GetData(), ModuleNames.Num(), lpp::LPP_MODULES_OPTION_ALL_IMPORT_MODULES, nullptr, ShouldEnableLiveCodingModule);
+	Agent->EnableAutomaticHandlingOfDynamicallyLoadedModules(nullptr, ShouldEnableLiveCodingModule);
 #endif
 
+	return true;
+}
+
+bool FLiveCodingModule::CreateLiveCodingMutex()
+{
+	if (LiveCodingMutex)
+	{
+		return true;
+	}
+
+	const FString ExecutablePath = FPaths::ConvertRelativePathToFull(FPlatformProcess::ExecutablePath());
+	FString MutexName = TEXT("Global\\LiveCoding_");
+	MutexName.Reserve(MutexName.Len() + ExecutablePath.Len());
+	for (TCHAR Character : ExecutablePath)
+	{
+		MutexName.AppendChar((Character == '/' || Character == '\\' || Character == ':') ? TCHAR('+') : Character);
+	}
+
+	LiveCodingMutex = CreateMutexW(nullptr, false, *MutexName);
+	if (!LiveCodingMutex)
+	{
+		UE_LOGF(LogLiveCoding, Error, "Unable to create Live Coding build guard mutex '%ls' (error %u).", *MutexName, GetLastError());
+		return false;
+	}
+
+	UE_LOGF(LogLiveCoding, Display, "Created Live Coding build guard mutex '%ls'.", *MutexName);
 	return true;
 }
 

@@ -1555,6 +1555,11 @@ bool FLiveCodingModule::AutomaticallyCompileNewClasses() const
 	return Settings->bAutomaticallyCompileNewClasses;
 }
 
+bool FLiveCodingModule::UsesLazyActivation() const
+{
+	return false;
+}
+
 void FLiveCodingModule::OnDllNotification(unsigned int Reason, const void* DataPtr, void* Context)
 {
 	FLiveCodingModule* This = reinterpret_cast<FLiveCodingModule*>(Context);

@@ -6,12 +6,10 @@
 
 #include "ILiveCodingModule.h"
 #include "LiveCodingSettings.h"
+#include "Containers/Queue.h"
 #include "Delegates/Delegate.h"
 #include "Modules/ModuleManager.h"
-#include "Templates/SharedPointer.h"
 #include "Internationalization/Text.h"
-#include "Async/TaskGraphFwd.h"
-#include <atomic>
 
 namespace lpp { struct LppSynchronizedAgent; }
 
@@ -33,6 +31,7 @@ public:
 	virtual bool IsEnabledForSession() const override;
 	virtual const FText& GetEnableErrorText() const override;
 	virtual bool AutomaticallyCompileNewClasses() const override;
+	virtual bool UsesLazyActivation() const override { return true; }
 	virtual bool CanEnableForSession() const override;
 	virtual bool HasStarted() const override;
 	virtual void ShowConsole() override;
@@ -42,20 +41,47 @@ public:
 	virtual void Tick() override;
 	virtual FOnPatchCompleteDelegate& GetOnPatchCompleteDelegate() override;
 
-	void OnHotKeyPressed(uint32 BrokerPid);
 private:
+	struct FBrokerActivationResult
+	{
+		uint32 BrokerPid = 0;
+		bool bRequestReload = false;
+		bool bShowBroker = false;
+	};
+
+	static unsigned long STDCALL HookThread(void* ModulePtr);
+	void OnHotKeyPressed();
+	bool Activate(bool bRequestReload, bool bShowBroker);
+	void EnsureTicking();
+	void ProcessBrokerActivationResults();
+	void FailCompileRequest(const TCHAR* Reason);
 	bool CreateAgent();
+	bool CreateLiveCodingMutex();
 
 	FText EnableErrorText;
 	FDelegateHandle EndFrameDelegateHandle;
 	FOnPatchCompleteDelegate OnPatchCompleteDelegate;
-	TAtomic<uint32> LastSeenBrokerPid = 0;
-	TAtomic<bool> HotReloadRequested = false;
+	uint32 LastSeenBrokerPid = 0;
+	bool HotReloadRequested = false;
+	bool bEnabledByDefault = true;
+	bool bEnabledForSession = false;
+	bool bEnableRequested = false;
+	double CompileRequestDeadline = 0.0;
+
+	TAtomic<bool> bPendingBrokerActivation = false;
+	TAtomic<bool> bPendingReloadRequest = false;
+	TAtomic<bool> bPendingShowBroker = false;
+	TAtomic<bool> bBrokerStartupInProgress = false;
+	TAtomic<bool> bListenerReady = false;
+	TAtomic<bool> bShuttingDown = false;
+	TQueue<FBrokerActivationResult, EQueueMode::Spsc> BrokerActivationResults;
 
 	uint32 AgentBrokerPid = 0;
 	lpp::LppSynchronizedAgent* Agent = nullptr;
 
 	void* ListenKeyPressThread = nullptr;
+	void* ListenerShutdownEvent = nullptr;
+	void* LiveCodingMutex = nullptr;
 };
 
 #endif // LC_VERSION == 2
