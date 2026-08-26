@@ -15,10 +15,12 @@
 #include "Algo/Compare.h"
 #include "Algo/Find.h"
 #include "Containers/PagedArray.h"
+#include "HAL/IConsoleManager.h"
 #include "Hash/xxhash.h"
 #include "Logging/StructuredLog.h"
 #include "Math/PreciseFP.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/DefinePrivateMemberPtr.h"
 #include "Misc/Parse.h"
 #include "Modules/ModuleInterface.h"
@@ -27,6 +29,7 @@
 #include "StructUtils/PropertyBag.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "Templates/SharedPointer.h"
+#include "Serialization/AsyncPackageLoader.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/AnsiStrProperty.h"
@@ -104,6 +107,7 @@ void			SetSerializationHooks(bool bLoad, bool bSave);
 EBatchType		GetBatchTypeFromCommandLine();
 EBindMode		GetBindModeFromCommandLine();
 bool			IsHookingEditor();
+bool			IsNessCommandlineEnabled();
 bool			IsRunningResaveCommandlet();
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -5693,6 +5697,37 @@ void BindUncapturedTypes(TConstArrayView<UField*> Fields)
 	}
 }
 
+static void PatchUeLoadSaveSettings()
+{
+	// Ness currently needs to adjust some operational settings of the
+	// engine, which we do here implicitly.
+
+	if (IsHookingEditor())
+	{
+		FAsyncLoadingThreadSettings::Get().bAsyncLoadingThreadEnabled = false;
+
+		// While there is a CVar, GConfig is also used to set the CVar's storage
+		// and thus overrides. So we adjust config without leaving it dirty
+		if (FConfigFile* EngineConfig = GConfig->FindConfigFile(GEngineIni))
+		{
+			bool bWasDirty = EngineConfig->Dirty;
+			EngineConfig->SetBool(
+				TEXT("/Script/Engine.EditorStreamingSettings"),
+				TEXT("s.AllowMultithreadedLoading"),
+				false);
+			EngineConfig->Dirty = bWasDirty;
+		}
+	}
+
+	if (IsNessCommandlineEnabled())
+	{
+		if (IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(TEXT("save.PackageOffsetTableEnabled")); Var != nullptr)
+		{
+			Var->Set(true);
+		}
+	}
+}
+
 } // namespace UE::Ness
 
 class FNessUObjectModule final
@@ -5725,6 +5760,8 @@ void FNessUObjectModule::StartupModule()
 
 	InitBatchedProperties(BatchType);
 	GDontBind = GetPropertiesToSkip(BindMode);
+
+	PatchUeLoadSaveSettings();
 
 #if NESS_WITH_ENGINE_HOOKS
 	SetSerializationHooks(IsHookingEditor(), IsRunningResaveCommandlet());

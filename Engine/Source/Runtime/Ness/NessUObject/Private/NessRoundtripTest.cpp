@@ -53,7 +53,7 @@ namespace UE::Ness
 
 ////////////////////////////////////////////////////////////////////////////////
 
-static bool IsNessCommandlineEnabled()
+bool IsNessCommandlineEnabled()
 {
 #if WITH_EDITOR
 	if (FStringView Params = FCommandLine::Get(); Params.Find(TEXT("-ness")) != INDEX_NONE)
