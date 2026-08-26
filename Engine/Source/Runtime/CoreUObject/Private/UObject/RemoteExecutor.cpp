@@ -19,6 +19,19 @@ static FAutoConsoleVariableRef CVarRemoteExecutorNewNetPumpBehavior(
 	GRemoteExecutorNewNetPumpBehavior,
 	TEXT("Enable the 'new' net pump behavior"));
 
+int32 GRemoteExecutorLivelockWarningAttempts = 500;
+static FAutoConsoleVariableRef CVarRemoteExecutorLivelockWarningAttempts(
+	TEXT("remoteexecutor.LivelockWarningAttempts"),
+	GRemoteExecutorLivelockWarningAttempts,
+	TEXT("How many times a transaction may be retried before the executor treats it as a livelock: verbose logging "
+		 "is enabled for one attempt, then a callstack may be dumped each time the count is reached again."));
+
+bool GRemoteExecutorLivelockWarningCallstack = true;
+static FAutoConsoleVariableRef CVarRemoteExecutorLivelockWarningCallstack(
+	TEXT("remoteexecutor.LivelockWarningCallstack"),
+	GRemoteExecutorLivelockWarningCallstack,
+	TEXT("Whether the livelock warning also dumps a callstack. A stack walk can take seconds; disable to determine perf issues."));
+
 bool GRemoteExecutorAllowSpeculationMode = true;
 static FAutoConsoleVariableRef CVarRemoteExecutorAllowSpeculationMode(
 	TEXT("remoteexecutor.AllowSpeculationMode"),
@@ -328,30 +341,42 @@ public:
 		for (int32 LocalIterationNumber = 0; ; LocalIterationNumber++)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(ResumeExecutePendingWork)
-
-			double Now = FPlatformTime::Seconds();
 			bool bPrintStall = false;
 
 #if !UE_BUILD_SHIPPING && !NO_LOGGING
-			ELogVerbosity::Type InitialLogVerbosity = LogRemoteExec.GetVerbosity();
-			ON_SCOPE_EXIT
-			{
-				LogRemoteExec.SetVerbosity(InitialLogVerbosity);
-			};
+			const double Now = FPlatformTime::Seconds();
+			bPrintStall = (Now - LastStallPrintTime) > 1.0;
+
+			ELogVerbosity::Type InitialLogRemoteExecVerbosity = LogRemoteExec.GetVerbosity();
+			ELogVerbosity::Type InitialLogRemoteObjectVerbosity = LogRemoteObject.GetVerbosity();
 
 			constexpr int32 MaxIterationsBeforeStall = 100000;
-			if (LocalIterationNumber >= MaxIterationsBeforeStall && !(LocalIterationNumber % MaxIterationsBeforeStall))
+			if (bPrintStall || (LocalIterationNumber >= MaxIterationsBeforeStall && !(LocalIterationNumber % MaxIterationsBeforeStall)))
 			{
 				bPrintStall = true;
-				UE_SET_LOG_VERBOSITY(LogRemoteExec, VeryVerbose);
-			}
-#endif
-
-			if ((Now - LastStallPrintTime) > 1.0)
-			{
 				LastStallPrintTime = Now;
-				bPrintStall = true;
+				LogRemoteExec.SetVerbosity(ELogVerbosity::VeryVerbose);
+				LogRemoteObject.SetVerbosity(ELogVerbosity::VeryVerbose);
+
+				UE_LOGF(LogRemoteExec, VeryVerbose, "%s: Stall Detected (%d iterations). Enabling VeryVerbose Logs for one iteration", __FUNCTION__, LocalIterationNumber);
+
+				// Whatever the subsystems are still waiting on is usually what we are stalled on
+				for (int32 SubsystemIndex = 0; SubsystemIndex < Subsystems.Num(); SubsystemIndex++)
+				{
+					const FRemoteSubsystemBase* Subsystem = Subsystems[SubsystemIndex];
+					UE_LOGF(LogRemoteExec, VeryVerbose, "  %ls: %ls", Subsystem->NameForDebug(), *Subsystem->GetDebugState());
+				}
 			}
+
+			ON_SCOPE_EXIT
+			{
+				if (bPrintStall)
+				{
+					LogRemoteExec.SetVerbosity(InitialLogRemoteExecVerbosity);
+					LogRemoteObject.SetVerbosity(InitialLogRemoteObjectVerbosity);
+				}
+			};
+#endif
 
 			if (!GRemoteExecutorNewNetPumpBehavior)
 			{
@@ -365,13 +390,10 @@ public:
 				check(ActiveRemoteMultiServerCommitServerId.IsValid());
 				check(ActiveRemoteMultiServerCommitPriority.IsValid());
 
-				if (bPrintStall)
-				{
-					UE_LOGF(LogRemoteExec, Verbose, "ExecutePendingWork[LocalIter %d] Waiting on handling remote multi server commit %ls %ls",
-						LocalIterationNumber,
-						*ActiveRemoteMultiServerCommitServerId.ToString(),
-						*ActiveRemoteMultiServerCommitRequestId.ToString());
-				}
+				UE_CLOGF(bPrintStall, LogRemoteExec, VeryVerbose, "ExecutePendingWork[LocalIter %d] Waiting on handling remote multi server commit %ls %ls",
+					LocalIterationNumber,
+					*ActiveRemoteMultiServerCommitServerId.ToString(),
+					*ActiveRemoteMultiServerCommitRequestId.ToString());
 
 				// if we have an active remote multi-server commit that we are servicing, we pump the network and 
 				// pause executing any local work until that is complete
@@ -411,8 +433,8 @@ public:
 				ConditionallyPumpNetwork(bForcePumpNetwork);
 			}
 
-			ExecutePendingWork(PendingMigrationWorks, LastStallPrintTime);
-			ExecutePendingWork(PendingWorks, LastStallPrintTime);
+			ExecutePendingWork(PendingMigrationWorks);
+			ExecutePendingWork(PendingWorks);
 
 			if (bSingleStepModeForTesting)
 			{
@@ -433,7 +455,7 @@ private:
 	void ConditionalSetupLiveLockDetection(FName TransactionName, uint32 ExecutionAttempts)
 	{
 #if !UE_BUILD_SHIPPING && !NO_LOGGING
-		constexpr uint32 MaxExecutionAttemptsBeforeLivelockWarning = 500;
+		const uint32 MaxExecutionAttemptsBeforeLivelockWarning = (uint32)FMath::Max(1, GRemoteExecutorLivelockWarningAttempts);
 		bool bEnableVeryVerboseLogs = (ExecutionAttempts == MaxExecutionAttemptsBeforeLivelockWarning);
 		if (bEnableVeryVerboseLogs)
 		{
@@ -467,9 +489,11 @@ private:
 		bool bIssueLiveLockWarningOnAbort = (ExecutionAttempts >= MaxExecutionAttemptsBeforeLivelockWarning) &&
 			((ExecutionAttempts % MaxExecutionAttemptsBeforeLivelockWarning) == 0);
 
-		if (bIssueLiveLockWarningOnAbort)
+		// Walking the stack costs seconds once symbols are involved - far more than the retry it is reporting -
+		// so it stays opt-in even though the warning above does not.
+		if (bIssueLiveLockWarningOnAbort && GRemoteExecutorLivelockWarningCallstack)
 		{
-			UE_AUTORTFM_ONABORT(ExecutionAttempts, TransactionName)
+			UE_AUTORTFM_ONABORT(ExecutionAttempts, TransactionName, MaxExecutionAttemptsBeforeLivelockWarning)
 			{
 				UE_LOGF(LogRemoteExec, Display, "vvv Transaction %ls Aborted %u Times. Dumping Callstack. vvv", *TransactionName.ToString(), ExecutionAttempts);
 				FDebug::DumpStackTraceToLog(ELogVerbosity::Display);
@@ -480,26 +504,8 @@ private:
 #endif
 	}
 
-	void ExecutePendingWork(TArray<FRemoteExecutorWork>& WorksToExecute, double& LastStallPrintTime)
+	void ExecutePendingWork(TArray<FRemoteExecutorWork>& WorksToExecute)
 	{
-		if (UE_LOG_ACTIVE(LogRemoteExec, VeryVerbose))
-		{
-			UE_CLOGF(WorksToExecute.Num() > 0, LogRemoteExec, VeryVerbose, "ExecutePendingWork Entries: ");
-
-			for (int32 PendingWorkIndex = 0; PendingWorkIndex < WorksToExecute.Num(); PendingWorkIndex++)
-			{
-				FRemoteExecutorWork& PendingWork = WorksToExecute[PendingWorkIndex];
-
-				UE_LOGF(LogRemoteExec, VeryVerbose, "   PendingWork[%d] '%ls' RequestId %ls %ls",
-					   PendingWorkIndex,
-					   *PendingWork.Name.ToString(),
-					   *PendingWork.RequestId.ToString(),
-					   *PendingWork.Priority.ToString());
-			}
-		}
-
-		bool bPrintStall = false;
-
 		// round robin through executing all pending work
 		for (int32 PendingWorkIndex = 0; PendingWorkIndex < WorksToExecute.Num(); )
 		{
@@ -507,7 +513,7 @@ private:
 			TGuardValue<FRemoteExecutorWork*> ExecutingWorkSave(ExecutingWork, &WorksToExecute[PendingWorkIndex]);
 			check(ExecutingWork);
 
-			UE_LOGF(LogRemoteExec, VeryVerbose, "ExecutePendingWork[%ls] : Executing request %ls %ls --",
+			UE_LOGF(LogRemoteExec, VeryVerbose, "ExecutePendingWork[%ls] : Executing request %ls %ls...",
 				*ExecutingWork->RequestId.ToString(),
 				*ExecutingWork->Name.ToString(),
 				*ExecutingWork->Priority.ToString()); // -V522
@@ -522,9 +528,7 @@ private:
 					for (int32 SubsystemIndex = 0; SubsystemIndex < Subsystems.Num(); SubsystemIndex++)
 					{
 						FRemoteSubsystemBase* Subsystem = Subsystems[SubsystemIndex];
-						UE_LOGF(LogRemoteExec, VeryVerbose, "ExecutePendingWork[%ls] : Creating request[%ls]",
-							*ExecutingWork->RequestId.ToString(),
-							Subsystem->NameForDebug());
+						UE_LOGF(LogRemoteExec, VeryVerbose, "  ... Creating request %ls", Subsystem->NameForDebug());
 						Subsystem->CreateRequest(ExecutingWork->RequestId, ExecutingWork->Priority);
 
 						Subsystem->SetActiveRequest(ExecutingWork->RequestId);
@@ -539,13 +543,6 @@ private:
 						FRemoteSubsystemBase* Subsystem = Subsystems[SubsystemIndex];
 						Subsystem->SetActiveRequest(ExecutingWork->RequestId);
 					}
-				}
-
-				double Now = FPlatformTime::Seconds();
-				if ((Now - LastStallPrintTime) > 1.0)
-				{
-					LastStallPrintTime = Now;
-					bPrintStall = true;
 				}
 
 				// tick the subsystems
@@ -565,24 +562,12 @@ private:
 					}
 					else
 					{
-						if (bPrintStall)
-						{
-							UE_LOGF(LogRemoteExec, VeryVerbose, "ExecutePendingWork[%ls] : subsystem %ls not ready...",
-								*ExecutingWork->RequestId.ToString(),
-								Subsystem->NameForDebug());
-						}
+						UE_LOGF(LogRemoteExec, VeryVerbose, "  ... Subsystem %ls not ready (will postpone work)", Subsystem->NameForDebug());
 					}
 				}
 
 				if (SubsystemReadyCount != Subsystems.Num())
 				{
-					if (bPrintStall)
-					{
-						UE_LOGF(LogRemoteExec, VeryVerbose, "ExecutePendingWork[%ls] : %d of %d subsystems not ready...",
-							*ExecutingWork->RequestId.ToString(),
-							Subsystems.Num() - SubsystemReadyCount, Subsystems.Num());
-					}
-
 					PendingWorkIndex++;
 					continue;
 				}
@@ -590,7 +575,7 @@ private:
 				// all of the subsystems are ready, try to perform the work
 				TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(ExecutingWork->Name)
 
-					FRemoteTransactionId RequestId = ExecutingWork->RequestId;
+				FRemoteTransactionId RequestId = ExecutingWork->RequestId;
 				UE::RemoteExecutor::OnTransactionStartingDelegate.Broadcast(RequestId, ExecutingWork->Name);
 				AutoRTFM::ETransactionResult WorkTransactResult =
 					AutoRTFM::Transact(
@@ -637,7 +622,7 @@ private:
 									// first we need to send borrowed objects back
 									// to their owner and ask them if they are ready
 									// to commit or not...
-									UE_LOGF(LogRemoteExec, VeryVerbose, "ExecutePendingWork[%ls] : STARTING multi-server commit because %ls",
+									UE_LOGF(LogRemoteExec, VeryVerbose, "Continued ExecutePendingWork[%ls] : STARTING multi-server commit because %ls...",
 										*ExecutingWork->RequestId.ToString(),
 										*ExecutingWork->RequiresMultiServerCommitReason);
 
@@ -655,39 +640,27 @@ private:
 								TArray<FRemoteServerId> MultiServerCommitRemoteServers;
 								for (int32 SubsystemIndex = 0; SubsystemIndex < Subsystems.Num(); SubsystemIndex++)
 								{
-									UE_LOGF(LogRemoteExec, VeryVerbose, "ExecutePendingWork[%ls] : BeginMultiServerCommit subsystem %d...",
-										*ExecutingWork->RequestId.ToString(),
-										SubsystemIndex);
-
 									FRemoteSubsystemBase* Subsystem = Subsystems[SubsystemIndex];
+
+									UE_LOGF(LogRemoteExec, VeryVerbose, "  ... %ls->BeginMultiServerCommit()", Subsystem->NameForDebug());
 									Subsystem->BeginMultiServerCommit(MultiServerCommitRemoteServers);
-								}
-
-								UE_LOGF(LogRemoteExec, VeryVerbose, "ExecutePendingWork[%ls] : BeginMultiServerCommit DONE (%d servers)",
-									*ExecutingWork->RequestId.ToString(),
-									MultiServerCommitRemoteServers.Num());
-
-								for (FRemoteServerId ServerId : MultiServerCommitRemoteServers)
-								{
-									UE_LOGF(LogRemoteExec, VeryVerbose, "ExecutePendingWork[%ls] : BeginMultiServerCommit server %ls",
-										*ExecutingWork->RequestId.ToString(),
-										*ServerId.ToString());
 								}
 
 								// signal to the relevant servers that they need to help us do a multi-server commit
 								UE_AUTORTFM_OPEN
 								{
+									UE_LOGF(LogRemoteExec, VeryVerbose, "  ... Multiserver Commit involves %d servers",
+											MultiServerCommitRemoteServers.Num());
+
 									Delegates->BeginMultiServerCommitDelegate.ExecuteIfBound(ExecutingWork->RequestId, ExecutingWork->Priority, MultiServerCommitRemoteServers);
 								};
 
 								// ask each subsystem to send any necessary data as part of this commit
 								for (int32 SubsystemIndex = 0; SubsystemIndex < Subsystems.Num(); SubsystemIndex++)
 								{
-									UE_LOGF(LogRemoteExec, VeryVerbose, "ExecutePendingWork[%ls] : ExecuteMultiServerCommit subsystem %d...",
-										*ExecutingWork->RequestId.ToString(),
-										SubsystemIndex);
-
 									FRemoteSubsystemBase* Subsystem = Subsystems[SubsystemIndex];
+
+									UE_LOGF(LogRemoteExec, VeryVerbose, "  ... %ls->ExecuteMultiServerCommit()", Subsystem->NameForDebug());
 									Subsystem->ExecuteMultiServerCommit();
 								}
 
@@ -707,7 +680,7 @@ private:
 									if ((Now - LastPrintTime) > 1.0)
 									{
 										LastPrintTime = Now;
-										UE_LOGF(LogRemoteExec, VeryVerbose, "ExecutePendingWork[%ls] : WAITING for multi-server commit...",
+										UE_LOGF(LogRemoteExec, Warning, "Stall in ExecutePendingWork[%ls]: WAITING for multi-server commit...",
 											*ExecutingWork->RequestId.ToString());
 									}
 
@@ -728,7 +701,7 @@ private:
 
 											if (ServerId != ReadyServerId)
 											{
-												UE_LOGF(LogRemoteExec, VeryVerbose, "ExecutePendingWork[%ls] : Multi-server commit expected server %ls but got %ls",
+												UE_LOGF(LogRemoteExec, Warning, "ExecutePendingWork[%ls]: Multi-server commit expected server %ls but got %ls",
 													*ExecutingWork->RequestId.ToString(),
 													*ServerId.ToString(),
 													*ReadyServerId.ToString());
@@ -739,7 +712,7 @@ private:
 
 										if (bMultiServerCommitRequiresAbort)
 										{
-											UE_LOGF(LogRemoteExec, Verbose, "ExecutePendingWork[%ls] : Multi-server commit ALL servers READY, but we are flagged with ABORT",
+											UE_LOGF(LogRemoteExec, Log, "ExecutePendingWork[%ls]: Multi-server commit ALL servers READY, but we are flagged with ABORT",
 												*ExecutingWork->RequestId.ToString());
 
 											UE_AUTORTFM_OPEN
@@ -766,7 +739,7 @@ private:
 										else
 										{
 											// the commit was accepted by every server, notify each subsystem that we are committing
-											UE_LOGF(LogRemoteExec, VeryVerbose, "ExecutePendingWork[%ls] : Multi-server commit ALL servers READY, COMMITTING",
+											UE_LOGF(LogRemoteExec, Verbose, "ExecutePendingWork[%ls] : Multi-server commit ALL servers READY, COMMITTING",
 												*ExecutingWork->RequestId.ToString());
 
 											for (int32 SubsystemIndex = 0; SubsystemIndex < Subsystems.Num(); SubsystemIndex++)
@@ -785,7 +758,7 @@ private:
 									};
 								}
 
-								UE_LOGF(LogRemoteExec, VeryVerbose, "ExecutePendingWork[%ls] : DONE with multi-server commit", *ExecutingWork->RequestId.ToString());
+								UE_LOGF(LogRemoteExec, Verbose, "ExecutePendingWork[%ls] : DONE with multi-server commit", *ExecutingWork->RequestId.ToString());
 
 								UE_AUTORTFM_OPEN
 								{

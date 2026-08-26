@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UObject/RemoteHeap.h"
+#include "Misc/StringBuilder.h"
 #include "Templates/UnrealTemplate.h"
 #include "AutoRTFM.h"
 
@@ -910,6 +911,139 @@ bool FRemoteHeap::AreDependenciesSatisfied() const
 #endif
 
 	return true;
+}
+
+FString FRemoteHeap::GetDebugState() const
+{
+	// A busy heap tracks a lot of lines, so cap each list. The elided count is always reported.
+	constexpr int32 MaxEntriesToList = 16;
+
+	TStringBuilder<4096> Builder;
+
+	Builder.Appendf(TEXT("%d transaction request(s), holding %d line(s), allocator for %d line(s), %llu byte(s) allocated"),
+		GetRequestCount(), HeapLines.Num(), AllocatorLines.Num(), BuddyAllocator.GetAllocatedBytes());
+
+	// Requester side: a transaction is blocked until every line it asked for is held at the state it needs.
+	for (int32 RequestIndex = 0; RequestIndex < GetRequestCount(); RequestIndex++)
+	{
+		const FRemoteHeapRequest* Request = GetRequestByIndex(RequestIndex);
+
+		int32 UnsatisfiedCount = 0;
+		int32 ListedCount = 0;
+
+		TStringBuilder<2048> UnsatisfiedBuilder;
+
+		for (const TPair<uint64, ERemoteHeapLineState>& RequestedLinePair : Request->RequestedLines)
+		{
+			const uint64 Address = RequestedLinePair.Key;
+			const ERemoteHeapLineState NeededState = RequestedLinePair.Value;
+			const SRemoteHeapLineEntry* HeapLine = FindHeapLine(Address);
+
+			// Exclusive satisfies both needs, Shared satisfies only a Shared need. @see AreDependenciesSatisfied
+			const bool bSatisfied = HeapLine &&
+				((HeapLine->State == ERemoteHeapLineState::Exclusive) ||
+				 ((HeapLine->State == ERemoteHeapLineState::Shared) && (NeededState == ERemoteHeapLineState::Shared)));
+
+			if (bSatisfied)
+			{
+				continue;
+			}
+
+			UnsatisfiedCount++;
+
+			if (ListedCount == MaxEntriesToList)
+			{
+				continue;
+			}
+			ListedCount++;
+
+			const FRemoteHeapOutgoingLineRequest* LastSent = LastSentLineRequest.Find(Address);
+
+			UnsatisfiedBuilder.Appendf(TEXT("\n\t\twaiting on line %llx from %s: need %s, have %s%s"),
+				Address,
+				*RemoteHeapGetOwnerServerId(Address).ToString(),
+				LexToString(NeededState),
+				HeapLine ? LexToString(HeapLine->State) : TEXT("nothing"),
+				LastSent ? *FString::Printf(TEXT(" (last requested readPri=%s writePri=%s)"),
+					*LastSent->ReadPriority.ToString(), *LastSent->WritePriority.ToString()) : TEXT(" (no request sent yet)"));
+		}
+
+		if (UnsatisfiedCount > ListedCount)
+		{
+			UnsatisfiedBuilder.Appendf(TEXT("\n\t\t... and %d more"), UnsatisfiedCount - ListedCount);
+		}
+
+		Builder.Appendf(TEXT("\n\ttransaction %s %s%s: %d requested line(s), %d unsatisfied, %d mutated line(s)%s"),
+			*Request->RequestId.ToString(),
+			*Request->Priority.ToString(),
+			(Request == ActiveRequest) ? TEXT(" (active)") : TEXT(""),
+			Request->RequestedLines.Num(),
+			UnsatisfiedCount,
+			Request->LocalMutatedLines.Num(),
+			Request->bHasSpeculativeWrites ? TEXT(", has speculative writes (will abort at pre-commit)") : TEXT(""));
+
+		Builder.Append(UnsatisfiedBuilder.ToView());
+	}
+
+	// Allocator side: lines we own that cannot be granted until the current holders acknowledge eviction.
+	int32 BlockedLineCount = 0;
+	int32 ListedLineCount = 0;
+
+	TStringBuilder<2048> BlockedBuilder;
+
+	for (const TPair<uint64, FRemoteHeapAllocatorLineEntry>& AllocatorLinePair : AllocatorLines)
+	{
+		const FRemoteHeapAllocatorLineEntry& Entry = AllocatorLinePair.Value;
+
+		if (Entry.PendingEvictionAcks.IsEmpty() && Entry.PendingRequests.IsEmpty())
+		{
+			continue;
+		}
+
+		BlockedLineCount++;
+
+		if (ListedLineCount == MaxEntriesToList)
+		{
+			continue;
+		}
+		ListedLineCount++;
+
+		BlockedBuilder.Appendf(TEXT("\n\tline %llx%s: owner %s, %d shared holder(s)"),
+			AllocatorLinePair.Key,
+			Entry.bDeallocating ? TEXT(" (deallocating)") : TEXT(""),
+			Entry.ExclusiveOwner.IsValid() ? *Entry.ExclusiveOwner.ToString() : TEXT("none"),
+			Entry.SharedHolders.Num());
+
+		if (!Entry.PendingEvictionAcks.IsEmpty())
+		{
+			BlockedBuilder.Append(TEXT("\n\t\twaiting for eviction ack(s) from"));
+			for (const FRemoteServerId& ServerId : Entry.PendingEvictionAcks)
+			{
+				BlockedBuilder.Appendf(TEXT(" %s"), *ServerId.ToString());
+			}
+		}
+
+		for (const TPair<FRemoteServerId, FRemoteHeapOutgoingLineRequest>& PendingRequestPair : Entry.PendingRequests)
+		{
+			BlockedBuilder.Appendf(TEXT("\n\t\t%s is waiting for it (readPri=%s writePri=%s)"),
+				*PendingRequestPair.Key.ToString(),
+				*PendingRequestPair.Value.ReadPriority.ToString(),
+				*PendingRequestPair.Value.WritePriority.ToString());
+		}
+	}
+
+	if (BlockedLineCount > 0)
+	{
+		Builder.Appendf(TEXT("\n\t%d owned line(s) with outstanding evictions or requests:"), BlockedLineCount);
+		Builder.Append(BlockedBuilder.ToView());
+
+		if (BlockedLineCount > ListedLineCount)
+		{
+			Builder.Appendf(TEXT("\n\t... and %d more"), BlockedLineCount - ListedLineCount);
+		}
+	}
+
+	return Builder.ToString();
 }
 
 void FRemoteHeap::EndRequest(bool bTransactionCommitted)

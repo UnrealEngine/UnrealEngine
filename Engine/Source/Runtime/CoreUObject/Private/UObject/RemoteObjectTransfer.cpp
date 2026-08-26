@@ -262,7 +262,192 @@ class FRemoteObjectTransferQueue : public FRemoteSubsystem<FRemoteObjectTransfer
 public:
 	bool bInMultiServerCommit = false;
 
-	const TCHAR* NameForDebug() final { return TEXT("RemoteObjectTransferQueue"); }
+	const TCHAR* NameForDebug() const final { return TEXT("RemoteObjectTransferQueue"); }
+
+	FString GetDebugState() const final
+	{
+		using namespace UE::RemoteObject::Private;
+		using namespace UE::RemoteObject::Handle;
+
+		// A stalled queue can hold thousands of ids, so cap each list. The elided count is always reported.
+		constexpr int32 MaxEntriesToList = 16;
+
+		// Print ids at Id verbosity rather than the ro.IdToStringVerbosity default, which can be raised to a path or
+		// full name and would then duplicate the name printed next to it.
+		auto DescribeObject = [](FRemoteObjectId ObjectId, bool bIncludeResidence = true) -> FString
+		{
+			const UObject* Object = StaticFindObjectFastInternal(ObjectId);
+			const FRemoteObjectStub* Stub = FindRemoteObjectStub(ObjectId);
+
+			const FString Name = Object ? Object->GetName() : (Stub ? Stub->Name.ToString() : FString(TEXT("unknown")));
+
+			FString Description = FString::Printf(TEXT("%s '%s'"), *ObjectId.ToString(ERemoteIdToStringVerbosity::Id), *Name);
+
+			if (bIncludeResidence)
+			{
+				// Without a stub the best guess for who has the object is the server that created it
+				const FRemoteServerId ResidentServerId = Stub ? Stub->ResidentServerId : ObjectId.GetServerId();
+
+				Description += FString::Printf(TEXT(" [%s, on %s]"), EnumToString(GetResidence(ObjectId)), *ResidentServerId.ToString());
+			}
+
+			return Description;
+		};
+
+		auto HasRequestBeenSent = [this](FRemoteObjectId ObjectId)
+		{
+			return PendingObjectRequests.ContainsByPredicate([ObjectId](const FPendingObjectRequest& PendingObjectRequest)
+				{
+					return PendingObjectRequest.ObjectId == ObjectId;
+				});
+		};
+
+		TStringBuilder<4096> Builder;
+
+		Builder.Appendf(TEXT("%d transaction(s), %d request(s) sent, %d migration request(s) in%s"),
+			GetRequestCount(),
+			PendingObjectRequests.Num(),
+			PendingObjectMigrationRequests.Num(),
+			bInMultiServerCommit ? TEXT(", multi-server commit in progress") : TEXT(""));
+
+		// Requests we have sent to other servers and are still waiting to be fulfilled or denied. These are
+		// deduplicated by object across all transactions, so the priority is the highest any transaction asked at.
+		if (PendingObjectRequests.Num())
+		{
+			Builder.Append(TEXT("\n\nrequests sent:"));
+
+			for (int32 Index = 0; Index < PendingObjectRequests.Num(); Index++)
+			{
+				if (Index == MaxEntriesToList)
+				{
+					Builder.Appendf(TEXT("\n\t... and %d more"), PendingObjectRequests.Num() - Index);
+					break;
+				}
+
+				const FPendingObjectRequest& PendingObjectRequest = PendingObjectRequests[Index];
+				Builder.Appendf(TEXT("\n\t%s %s"),
+					*DescribeObject(PendingObjectRequest.ObjectId),
+					*PendingObjectRequest.RequestPriority.ToString());
+			}
+		}
+
+		// Per transaction: how its required objects split up. RequiredObjects accumulates every object the transaction
+		// has touched and all of them have to be resident before it can commit, so anything not local holds it back.
+		// Objects with a request already in flight are listed above rather than repeated under every transaction.
+		for (int32 RequestIndex = 0; RequestIndex < GetRequestCount(); RequestIndex++)
+		{
+			const FRemoteObjectRequest* Request = GetRequestByIndex(RequestIndex);
+
+			int32 LocalCount = 0;
+			int32 SentCount = 0;
+			TArray<FRemoteObjectId> LocalNotReadyObjects;
+			TArray<FRemoteObjectId> UnrequestedObjects;
+
+			for (const FRemoteObjectId& RequiredObjectId : Request->RequiredObjects)
+			{
+				// We request (and therefore wait on) the canonical root when we know it, not the object itself
+				const FRemoteObjectId* CanonicalRootObjectId = Request->RequiredObjectsCanonicalRootByObjectID.Find(RequiredObjectId);
+				const FRemoteObjectId ObjectIdToRequest = CanonicalRootObjectId ? *CanonicalRootObjectId : RequiredObjectId;
+
+				switch (GetResidence(ObjectIdToRequest))
+				{
+				case EResidence::Local:
+					LocalCount++;
+					break;
+
+				case EResidence::LocalNotReady:
+					LocalNotReadyObjects.Add(ObjectIdToRequest);
+					break;
+
+				case EResidence::Remote:
+					// SendRequests() only walks the active transaction, so anything unrequested here is waiting on this
+					// transaction to tick again. On the active transaction it means the object arrived and was granted
+					// away to a higher priority requester before the transaction could commit; the same object showing
+					// up here repeatedly is migration churn.
+					if (HasRequestBeenSent(ObjectIdToRequest))
+					{
+						SentCount++;
+					}
+					else
+					{
+						UnrequestedObjects.Add(ObjectIdToRequest);
+					}
+					break;
+				}
+			}
+
+			Builder.Appendf(TEXT("\n\ntransaction %s %s%s: %d required (%d local, %d sent, %d LocalNotReady, %d unrequested)"),
+				*Request->GetRequestId().ToString(),
+				*Request->GetPriority().ToString(),
+				(Request == ActiveRequest) ? TEXT(" (active)") : TEXT(""),
+				Request->RequiredObjects.Num(),
+				LocalCount,
+				SentCount,
+				LocalNotReadyObjects.Num(),
+				UnrequestedObjects.Num());
+
+			for (int32 Index = 0; Index < LocalNotReadyObjects.Num(); Index++)
+			{
+				if (Index == MaxEntriesToList)
+				{
+					Builder.Appendf(TEXT("\n\t... and %d more LocalNotReady"), LocalNotReadyObjects.Num() - Index);
+					break;
+				}
+
+				// The memory is already here, so there is no resident server worth reporting
+				Builder.Appendf(TEXT("\n\tLocalNotReady %s"), *DescribeObject(LocalNotReadyObjects[Index], /*bIncludeResidence*/ false));
+			}
+
+			for (int32 Index = 0; Index < UnrequestedObjects.Num(); Index++)
+			{
+				if (Index == MaxEntriesToList)
+				{
+					Builder.Appendf(TEXT("\n\t... and %d more unrequested"), UnrequestedObjects.Num() - Index);
+					break;
+				}
+
+				Builder.Appendf(TEXT("\n\tunrequested %s"), *DescribeObject(UnrequestedObjects[Index]));
+			}
+
+			if (Request->NewRequiredObject.IsValid())
+			{
+				Builder.Appendf(TEXT("\n\tlast abort caused by %s"), *DescribeObject(Request->NewRequiredObject));
+			}
+		}
+
+		// Objects other servers want from us. These are held up when a higher priority local transaction needs them.
+		if (PendingObjectMigrationRequests.Num())
+		{
+			Builder.Append(TEXT("\n\nmigration requests in:"));
+
+			for (int32 Index = 0; Index < PendingObjectMigrationRequests.Num(); Index++)
+			{
+				if (Index == MaxEntriesToList)
+				{
+					Builder.Appendf(TEXT("\n\t... and %d more"), PendingObjectMigrationRequests.Num() - Index);
+					break;
+				}
+
+				const FObjectMigrationRequests& MigrationRequests = PendingObjectMigrationRequests[Index];
+				Builder.Appendf(TEXT("\n\t%s wanted by"), *DescribeObject(MigrationRequests.ObjectId));
+
+				for (const FObjectMigrationRequest& MigrationRequest : MigrationRequests.IndividualRequests)
+				{
+					Builder.Appendf(TEXT(" %s %s"), *MigrationRequest.DestinationServerId.ToString(), *MigrationRequest.RequestPriority.ToString());
+				}
+			}
+		}
+
+		if (bInMultiServerCommit)
+		{
+			Builder.Appendf(TEXT("\n\nmulti-server commit: %d object(s) to return, %d sent, %d referenced"),
+				MultiServerCommitObjectsToReturn.Num(),
+				MultiServerCommitSentObjects.Num(),
+				MultiServerCommitReferencedObjects.Num());
+		}
+
+		return Builder.ToString();
+	}
 
 	void BeginRequest() final
 	{
@@ -688,6 +873,7 @@ public:
 		{
 			if (Handle::GetResidence(RequiredObjectId) == EResidence::Remote)
 			{
+				UE_LOGF(LogRemoteObject, VeryVerbose, "FRemoteObjectTransferQueue: AreDependenciesSatisfied(%ls) %ls is Remote", *ActiveRequest->GetRequestId().ToString(), *RequiredObjectId.ToString());
 				return false;
 			}
 		}

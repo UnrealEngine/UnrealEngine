@@ -184,7 +184,8 @@ public:
 	virtual void DeactivateForTesting() = 0;
 
 	// for subsystem implementor to override:
-	virtual const TCHAR* NameForDebug() = 0;
+	virtual const TCHAR* NameForDebug() const = 0;
+	virtual FString GetDebugState() const = 0;
 	virtual void BeginRequest() = 0;
 	virtual void TickSubsystem() = 0;
 	virtual void TickRequest() = 0;

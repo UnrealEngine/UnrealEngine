@@ -222,10 +222,11 @@ public:
 		return AllocatorLines.Num() + HeapLines.Num();
 	}
 
-	const TCHAR* NameForDebug() final
+	const TCHAR* NameForDebug() const final
 	{
 		return TEXT("RemoteHeap");
 	}
+	FString GetDebugState() const final;
 	void BeginRequest() final;
 	void TickSubsystem() final;
 	void TickRequest() final;
