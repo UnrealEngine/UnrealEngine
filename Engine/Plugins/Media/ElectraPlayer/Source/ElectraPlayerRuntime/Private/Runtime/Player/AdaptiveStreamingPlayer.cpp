@@ -5179,9 +5179,10 @@ TSharedPtrTS<FAdaptiveStreamingPlayerWorkerThread> FAdaptiveStreamingPlayerWorke
 		{
 			FAdaptiveStreamingPlayerWorkerThread* Handler = new FAdaptiveStreamingPlayerWorkerThread;
 			Handler->bIsDedicatedWorker = !bUseSharedWorkerThread;
-			Handler->StartWorkerThread();
 			Self = MakeShareable(Handler);
 			SingletonSelf = Self;
+			lock.Unlock();
+			Handler->StartWorkerThread();
 		}
 		return Self;
 	}
@@ -5274,9 +5275,10 @@ TSharedPtrTS<FAdaptiveStreamingPlayerEventHandler> FAdaptiveStreamingPlayerEvent
 		if (!Self.IsValid())
 		{
 			FAdaptiveStreamingPlayerEventHandler* Handler = new FAdaptiveStreamingPlayerEventHandler;
-			Handler->StartWorkerThread();
 			Self = MakeShareable(Handler);
 			SingletonSelf = Self;
+			lock.Unlock();
+			Handler->StartWorkerThread();
 		}
 		return Self;
 	}
