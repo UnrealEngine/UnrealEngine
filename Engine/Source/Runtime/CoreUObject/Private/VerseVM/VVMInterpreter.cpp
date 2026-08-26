@@ -1863,7 +1863,10 @@ class AUTORTFM_DISABLE FInterpreter
 		//
 		// This isn't a fundamental limitation, and we should lift it at some point. But for now, this is the
 		// most expedient path to get to correctly working code.
-		MutableArray.ConvertDataToVValues<EWriteMode::NonTransactional>(Context);
+		{
+			AUTORTFM_SANITIZER_DISABLE_SCOPE();
+			MutableArray.ConvertDataToVValues<EWriteMode::NonTransactional>(Context);
+		}
 		for (uint32 Num = Right->Num(), I = 0; I < Num; ++I)
 		{
 			VValue MeltedValue = VValue::Melt(Context, Right->GetValue(I));
@@ -2440,7 +2443,11 @@ class AUTORTFM_DISABLE FInterpreter
 			{
 				FAIL();
 			}
-			Array->ConvertDataToVValues<EWriteMode::NonTransactional>(Context); // This is needed for live variables to work. See comment above in FastAppendToArrayImpl.
+			{
+				// This is needed for live variables to work. See comment above in FastAppendToArrayImpl.
+				AUTORTFM_SANITIZER_DISABLE_SCOPE();
+				Array->ConvertDataToVValues<EWriteMode::NonTransactional>(Context);
+			}
 			if (VRef* Ref = Array->GetValue(Index).ExtractTransparentRef())
 			{
 				return RefSetImpl(*Ref, ValueToSet, IncomingEffectToken, CurrentBatchedRefs, CurrentLiveTask);
