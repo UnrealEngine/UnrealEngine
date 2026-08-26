@@ -3264,7 +3264,7 @@ void FLevelEditorViewportClient::UpdateViewForLockedActor(float DeltaTime)
 	// We can't be locked to a cinematic actor if this viewport doesn't allow cinematic control
 	if (!bAllowCinematicControl && ActorLocks.CinematicActorLock.HasValidLockedElement())
 	{
-		ActorLocks.CinematicActorLock = FLevelViewportActorLock::None;
+		SetCinematicActorLock(FLevelViewportActorLock::None);
 	}
 
 	bUseControllingActorViewInfo = false;
@@ -4848,6 +4848,7 @@ void FLevelEditorViewportClient::SetActorLock(const FLevelViewportActorLock& InA
 		CachedPilotTransform.Reset();
 	}
 	ActorLocks.ActorLock = MoveTemp(NewLock);
+	LockChangedDelegate.Broadcast();
 
 	if (!bWillBeLocked)
 	{
@@ -4886,6 +4887,7 @@ void FLevelEditorViewportClient::SetCinematicActorLock(const FLevelViewportActor
 		PreviousActorLocks.CinematicActorLock = ActorLocks.CinematicActorLock;
 	}
 	ActorLocks.CinematicActorLock = MoveTemp(NewLock);
+	CinematicLockChangedDelegate.Broadcast();
 }
 
 bool FLevelEditorViewportClient::IsActorLocked(const TWeakObjectPtr<const AActor> InActor) const
@@ -5835,6 +5837,8 @@ void FLevelEditorViewportClient::CopyLayoutFromViewport( const FLevelEditorViewp
 	ViewportType = InViewport.ViewportType;
 	SetOrthoZoom( InViewport.GetOrthoZoom() );
 	ActorLocks = InViewport.ActorLocks;
+	LockChangedDelegate.Broadcast();
+	CinematicLockChangedDelegate.Broadcast();
 	bAllowCinematicControl = InViewport.bAllowCinematicControl;
 }
 
