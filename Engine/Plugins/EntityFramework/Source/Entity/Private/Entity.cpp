@@ -20,6 +20,7 @@
 #include "EntityVerseEngineSubsystem.h"
 #include "Misc/Paths.h"
 #include "ObjectTrace.h"
+#include "PackedEntitiesConfig.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ReplicationEntityComponent.h"
 #include "SimulationEntity.h"
@@ -114,6 +115,28 @@ namespace UE::EntityConfig
 	);
 };
 #endif
+
+namespace UE::EntityPacking
+{
+	static FPackEntitiesForSaveDelegate PackEntitiesForSaveDelegate;
+	static FRestoreEntitiesAfterSaveDelegate RestoreEntitiesAfterSaveDelegate;
+	static FUnpackEntitiesAfterLoadDelegate UnpackEntitiesAfterLoadDelegate;
+
+	FPackEntitiesForSaveDelegate& GetPackEntitiesForSaveDelegate()
+	{
+		return PackEntitiesForSaveDelegate;
+	}
+
+	FRestoreEntitiesAfterSaveDelegate& GetRestoreEntitiesAfterSaveDelegate()
+	{
+		return RestoreEntitiesAfterSaveDelegate;
+	}
+
+	FUnpackEntitiesAfterLoadDelegate& GetUnpackEntitiesAfterLoadDelegate()
+	{
+		return UnpackEntitiesAfterLoadDelegate;
+	}
+}
 
 #if WITH_EDITOR
 namespace UE::Entity::TEDS::Private
@@ -1534,6 +1557,19 @@ void entity::Serialize(FArchive& Ar)
 		}
 	#endif // WITH_EDITOR
 	}
+
+	if (Ar.IsLoading() && Ar.IsPersistent())
+	{
+		// ValidateUnpackOnLoad is a modifier of the real unpack, not an alternative to it: it verifies each
+		// newly-reconstructed entity against the packed manifest right after building it for real. It's a
+		// cvar (unlike the rest of unpacking) because it forces a synchronous mesh load per group to do the
+		// comparison. If SkipUnpackOnLoad is on, nothing gets reconstructed at all, so there is nothing to
+		// validate either way.
+		if (!PackedEntities.IsEmpty() && !UE::EntityPacking::ShouldSkipUnpackOnLoad())
+		{
+			UE::EntityPacking::GetUnpackEntitiesAfterLoadDelegate().ExecuteIfBound(this, UE::EntityPacking::ShouldValidateUnpackOnLoad());
+		}
+	}
 }
 
 void entity::PostLoad()
@@ -1801,21 +1837,53 @@ void entity::PostRenameFromRoot(const FWorldRenameFromRootContext& RenameContext
 void entity::PreSaveFromRoot(FObjectPreSaveRootContext ObjectSaveContext)
 {
 #if WITH_EDITOR
+	// Packing must work for ordinary interactive saves, so it's evaluated unconditionally here rather than
+	// gated on cooking (unlike the cook-only external-package detach/reattach below, which is unrelated and
+	// unchanged) - but it must NOT run during cooking itself: this is an editor-only feature for now, packing
+	// is never something a cook should be doing on its own. Templates/archetypes/CDOs are also excluded:
+	// they're used to instance entities, and packing one could accumulate duplicate groups across multiple
+	// instances trickling PreSaveFromRoot into the same CDO (see the archetype-trickle call below), or
+	// otherwise interact badly with instancing.
+	const bool bStatsOnly = UE::EntityPacking::IsStatsOnlyOnSaveEnabled();
+	const bool bPackingActive = !IsTemplate() && !ObjectSaveContext.IsCooking() && (bStatsOnly || UE::EntityPacking::IsPackOnSaveEnabled());
+
+	if (bPackingActive)
+	{
+		if (!bStatsOnly && UE::EntityPacking::IsPackOnSaveEnabled())
+		{
+			PackedEntities.Reset();
+		}
+
+		UE::EntityPacking::GetPackEntitiesForSaveDelegate().ExecuteIfBound(this, ObjectSaveContext,
+			UE::EntityPacking::FPackForSaveParams{ bStatsOnly, UE::EntityPacking::ShouldRemoveSourceEntitiesOnPack() });
+	}
+
 	if (ObjectSaveContext.IsCooking())
 	{
 		if (verse::entity* Prefab = Cast<verse::entity>(GetArchetype()))
 		{
-			// only invoke for the CDO so that the CDO trickles it down 
+			// only invoke for the CDO so that the CDO trickles it down
 			if (Prefab->HasAllFlags(RF_ClassDefaultObject) && Prefab->GetClass() != StaticClass())
 			{
 				Prefab->PreSaveFromRoot(ObjectSaveContext);
 			}
 		}
+	}
 
-		FEntitySerializedDataAccess::ForEachOwnedEntity(this, [&ObjectSaveContext](entity* Entity)
+	// Recurse whenever packing is active (so nested owned entities are considered too, on any save) or when
+	// cooking (existing behavior, needed for the external-package detach below). Mirrors the equivalent gate
+	// in PostSaveFromRoot - without it, this walks the entire owned-entity tree on every save even with all
+	// packing cvars off.
+	if (bPackingActive || ObjectSaveContext.IsCooking())
+	{
+		const bool bIsCooking = ObjectSaveContext.IsCooking();
+		FEntitySerializedDataAccess::ForEachOwnedEntity(this, [&ObjectSaveContext, bIsCooking](entity* Entity)
 		{
 			Entity->PreSaveFromRoot(ObjectSaveContext);
-			Entity->DetachExternalPackage();
+			if (bIsCooking)
+			{
+				Entity->DetachExternalPackage();
+			}
 			return EIteration::Continue;
 		});
 	}
@@ -1825,23 +1893,43 @@ void entity::PreSaveFromRoot(FObjectPreSaveRootContext ObjectSaveContext)
 void entity::PostSaveFromRoot(FObjectPostSaveRootContext ObjectSaveContext)
 {
 #if WITH_EDITOR
+	// Mirrors the bPackingActive-or-cooking gating (including the cooking and template exclusions) in
+	// PreSaveFromRoot; see the comment there.
+	const bool bPackingActive = !IsTemplate() && !ObjectSaveContext.IsCooking() && (UE::EntityPacking::IsStatsOnlyOnSaveEnabled() || UE::EntityPacking::IsPackOnSaveEnabled());
+
 	if (ObjectSaveContext.IsCooking())
 	{
 		if (verse::entity* Prefab = Cast<verse::entity>(GetArchetype()))
 		{
-			// only invoke for the CDO so that the CDO trickles it down 
+			// only invoke for the CDO so that the CDO trickles it down
 			if (Prefab->HasAllFlags(RF_ClassDefaultObject) && Prefab->GetClass() != StaticClass())
 			{
 				Prefab->PostSaveFromRoot(ObjectSaveContext);
 			}
 		}
+	}
 
-		FEntitySerializedDataAccess::ForEachOwnedEntity(this, [&ObjectSaveContext](entity* Entity)
+	if (bPackingActive || ObjectSaveContext.IsCooking())
+	{
+		const bool bIsCooking = ObjectSaveContext.IsCooking();
+		FEntitySerializedDataAccess::ForEachOwnedEntity(this, [&ObjectSaveContext, bIsCooking](entity* Entity)
 		{
 			Entity->PostSaveFromRoot(ObjectSaveContext);
-			Entity->ReattachExternalPackage();
+			if (bIsCooking)
+			{
+				Entity->ReattachExternalPackage();
+			}
 			return EIteration::Continue;
 		});
+	}
+
+	// Restore any source entities that were only removed for the duration of writing this package (see
+	// UE::EntityPacking::FPackForSaveParams::bRemoveSourceEntities), then discard the packed data - it's a
+	// disk-only format and shouldn't linger as live in-memory state outside of a save.
+	if (bPackingActive)
+	{
+		UE::EntityPacking::GetRestoreEntitiesAfterSaveDelegate().ExecuteIfBound(this, ObjectSaveContext);
+		PackedEntities.Reset();
 	}
 #endif
 }
@@ -2690,6 +2778,16 @@ entity* entity::CreateEntityNative(const TSubclassOf<entity> EntityType, FName N
 
 	verifyf(AddEntityInternal(Entity), TEXT("Expecting the entity to always be added"));
 	return Entity;
+}
+
+void entity::RegisterOwnedEntityRaw(TNotNull<entity*> OwnedEntity)
+{
+	FEntitySerializedDataAccess::AddOwnedEntity(this, OwnedEntity);
+}
+
+void entity::RegisterComponentRaw(TNotNull<component*> Component)
+{
+	FEntitySerializedDataAccess::AddComponent(this, Component);
 }
 
 bool entity::AddEntitiesInternal(TArrayView<const TNotNull<entity*>> Entities)

@@ -81,6 +81,16 @@ public:
 	}
 
 	/**
+	 * Directly initializes the local (and dependent global) transform, bypassing the override/notification
+	 * tracking that SetLocalFTransform goes through (Modify(), property pre/post-initialize events). Intended
+	 * for deterministic bulk-reconstruction paths that want to mimic what ordinary deserialization does to a
+	 * freshly constructed component, not an interactive edit.
+	 * @note Only safe to call while nothing could have observed a prior value of this component's transform
+	 * (e.g. immediately after construction, before the component is exposed to other systems).
+	 */
+	ENTITY_API void InitializeLocalFTransform(const FTransform& NewLocalTransform);
+
+	/**
 	 * Method to get the local transform of an entity, this method will recompute if any of its dependant transform was changed
 	 * @return the local transform of this entity
 	 */

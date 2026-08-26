@@ -5,6 +5,7 @@
 #include "Component.h"
 #include "EntityTypes.h"
 #include "HAL/ConsoleManager.h"
+#include "PackedEntityTypes.h"
 #include "TagKey.h"
 #include "Templates/NonNullSubclassOf.h"
 #include "VersePersistentVarWeakMapKey.h"
@@ -41,9 +42,10 @@ struct FForEachEntityHelper;
 
 namespace verse
 {
+	class entity;
 	class replication_component;
 	class tag;
-	
+
 	struct FScopedEntityOperation;
 
 	extern ENTITY_API TAutoConsoleVariable<bool> CVarRestrictedEntityMoveIsRuntimeError;
@@ -98,6 +100,35 @@ namespace UE::EntityPackage
 	ENTITY_API FName GetDontLoadExternalEntitiesTag();
 };
 #endif
+
+namespace UE::EntityPacking
+{
+	/**
+	 * Parameters controlling a single pack-for-save pass. Resolved from cvars by the Entity module
+	 * (see PackedEntitiesConfig.h) and passed down to the EntityLevel-module implementation, which is a
+	 * pure function of these inputs and never reads cvars itself.
+	 */
+	struct FPackForSaveParams
+	{
+		/** When true, only analyze/log candidates; never mutate PackedEntities or OwnedEntities. */
+		bool bStatsOnly = false;
+		/** When true (and not bStatsOnly), remove packed source entities from OwnedEntities; they are restored in the paired FRestoreEntitiesAfterSaveDelegate call. */
+		bool bRemoveSourceEntities = false;
+	};
+
+	// The Entity module cannot depend on the EntityLevel module (mesh_component/transform_component live
+	// there/in Component, which EntityLevel already depends on), so PreSaveFromRoot/PostSaveFromRoot/Serialize
+	// cannot call into packing logic directly. Instead they invoke these delegates, which the EntityLevel
+	// module binds an implementation to in FEntityLevelModule::StartupModule(). If nothing is bound,
+	// packing/unpacking is a no-op.
+	DECLARE_DELEGATE_ThreeParams(FPackEntitiesForSaveDelegate, TNotNull<verse::entity*> /*Owner*/, FObjectPreSaveRootContext /*ObjectSaveContext*/, FPackForSaveParams /*Params*/);
+	DECLARE_DELEGATE_TwoParams(FRestoreEntitiesAfterSaveDelegate, TNotNull<verse::entity*> /*Owner*/, FObjectPostSaveRootContext /*ObjectSaveContext*/);
+	DECLARE_DELEGATE_TwoParams(FUnpackEntitiesAfterLoadDelegate, TNotNull<verse::entity*> /*Owner*/, bool /*bValidate*/);
+
+	ENTITY_API FPackEntitiesForSaveDelegate& GetPackEntitiesForSaveDelegate();
+	ENTITY_API FRestoreEntitiesAfterSaveDelegate& GetRestoreEntitiesAfterSaveDelegate();
+	ENTITY_API FUnpackEntitiesAfterLoadDelegate& GetUnpackEntitiesAfterLoadDelegate();
+}
 
 /**
  * Temporary base class to declare serializable member variables that are not yet possible to declare in verse or implement native UObject interfaces
@@ -159,6 +190,21 @@ private:
 	 */
 	UPROPERTY(Instanced, ExperimentalOverridableLogic, ExperimentalExternalObjects, ForcePostConstructLink)
 	TArray<TObjectPtr<UObject>> OwnedEntities;
+
+protected:
+	/**
+	 * Disk-only, ISM-like packed representation of groups of sibling owned entities. Populated from a subset
+	 * of OwnedEntities at save time and reconstructed back into OwnedEntities at load time; see
+	 * UE::EntityPacking above and PackedEntityPacking (EntityLevel module) for the code that builds/consumes this.
+	 * Unlike Components/OwnedEntities this holds plain structs (no UObject lifetime concerns), so it doesn't
+	 * need the FEntitySerializedDataAccess friend-accessor treatment.
+	 */
+	UPROPERTY(ExperimentalAlwaysOverriden)
+	TArray<FPackedEntityGroup> PackedEntities;
+
+public:
+	static inline FName GetPackedEntitiesPropertyFName() { return GET_MEMBER_NAME_CHECKED(UBaseEntity, PackedEntities); }
+	static inline FString GetPackedEntitiesPropertyName() { return GetPackedEntitiesPropertyFName().ToString(); }
 };
 
 /**
@@ -236,6 +282,26 @@ public:
 	ENTITY_API void PostRenameFromRoot(const FWorldRenameFromRootContext& RenameContext);
 	ENTITY_API void PreSaveFromRoot(FObjectPreSaveRootContext ObjectSaveContext);
 	ENTITY_API void PostSaveFromRoot(FObjectPostSaveRootContext ObjectSaveContext);
+
+	/**
+	 * Read/write access to PackedEntities for the UE::EntityPacking delegate implementations (EntityLevel module),
+	 * which can't reach the protected UBaseEntity::PackedEntities member directly since they're free functions,
+	 * not members of entity/UBaseEntity.
+	 */
+	const TArray<FPackedEntityGroup>& GetPackedEntities() const { return PackedEntities; }
+	void AddPackedEntityGroup(FPackedEntityGroup&& Group) { PackedEntities.Add(MoveTemp(Group)); }
+	void ResetPackedEntities() { PackedEntities.Reset(); }
+
+	/**
+	 * Minimal, notification-free registration of an already-constructed owned entity/component into this
+	 * entity's serialized arrays (thin wrappers around FEntitySerializedDataAccess, which is a module-private
+	 * type the EntityLevel module can't reach). Unlike AddEntitiesNative/AddComponentsNative, these skip all
+	 * validation, pending-operation queuing, and scene-lifecycle handling - intended only for deterministic
+	 * bulk reconstruction (e.g. unpacking PackedEntities at load time) that wants to mimic what ordinary
+	 * deserialization does to freshly constructed subobjects, not a live add.
+	 */
+	ENTITY_API void RegisterOwnedEntityRaw(TNotNull<entity*> OwnedEntity);
+	ENTITY_API void RegisterComponentRaw(TNotNull<component*> Component);
 
 	/**
 	 * Returns the parent entity of Self.

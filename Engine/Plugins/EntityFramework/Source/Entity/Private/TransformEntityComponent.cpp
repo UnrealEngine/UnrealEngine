@@ -416,6 +416,24 @@ void transform_component::SetLocalTransform(FVTransform const& NewLocalTransform
 	SetLocalFTransform(VerseSpatialMath::GetFTransform(NewLocalTransform));
 }
 
+void transform_component::InitializeLocalFTransform(const FTransform& NewLocalTransform)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(transform_component::InitializeLocalFTransform);
+
+	LocalTransformInternal.MutateSkipPropertyNotification(this, [&NewLocalTransform](FVTransform& Value)
+	{
+		Value = VerseSpatialMath::CreateFromFTransform(NewLocalTransform);
+	});
+
+	const FTransform NewGlobalTransform = NewLocalTransform * LastDependentTransform;
+	GlobalTransformInternal.MutateSkipPropertyNotification(this, [&NewGlobalTransform](FVTransform& Value)
+	{
+		Value = VerseSpatialMath::CreateFromFTransform(NewGlobalTransform);
+	});
+
+	OnTransformUpdated();
+}
+
 void transform_component::OnRep_LocalTransformInternal()
 {
 	EOriginChangedTransformBehavior ChangedTransformBehavior = EOriginChangedTransformBehavior::Default;
