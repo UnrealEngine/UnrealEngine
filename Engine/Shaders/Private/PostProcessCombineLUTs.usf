@@ -459,6 +459,11 @@ float4 CombineLUTsCommon(float3 LUTEncodedColor)
 	else BRANCH if (GetOutputDevice() == TONEMAPPER_OUTPUT_WithToneCurve)
 	{
 		OutDeviceColor = ApplyToneCurve(ColorAP1, AP1_2_Output, INVEOTF_LINEAR);
+		BRANCH if (TonemappingSDRInvEOTF == TONEMAPPING_SDR_INVEOTF_BT1886)
+		{
+			// Adjust "BT.1886 linear" to "sRGB linear" to match expectation.
+			OutDeviceColor = sRGBToLinear(pow(OutDeviceColor, 1. / Bt1886Gamma));
+		}
 	}
 
 	// OutputDevice == TONEMAPPER_OUTPUT_ExplicitGammaMapping
