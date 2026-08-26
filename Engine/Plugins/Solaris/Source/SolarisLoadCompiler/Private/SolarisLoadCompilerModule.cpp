@@ -119,6 +119,7 @@ private:
 	virtual FOnBuildStarted& OnBuildAssetDigestStarted() override { return BuildAssetDigestStarted_Delegate; }
 	virtual FOnBuildAssetDigestComplete& OnBuildAssetDigestComplete() override { return BuildAssetDigestComplete_Delegate; }
 	virtual FOnExportedMetadataReady& OnExportedMetadataReady() override { return ExportedMetadataReady_Delegate; }
+	virtual FOnDeprecatedDefinitionUsageReady& OnDeprecatedDefinitionUsageReady() override { return DeprecatedDefinitionUsageReady_Delegate; }
 	virtual const TSharedPtr<ISolIdeSourceProject>& GetSourceProject() const override { return SourceProject; }
 	AUTORTFM_DISABLE [[nodiscard]] virtual TFuture<TSharedRef<FSolBuildResults>> RequestRebuild(FBuildParams Params) override;
 	AUTORTFM_DISABLE [[nodiscard]] virtual TFuture<TSharedRef<FSolBuildResults>> RequestRebuildWithAdditionalPackages(const FVerseProjectContainer* AdditionalProjectPackages, FBuildParams Params) override;
@@ -152,6 +153,8 @@ private:
 	void DumpMissingEntitlementsToFile(const FSolBuildResults&, const FString& FilePath);
 	void DumpCompileDiagnostics(const TSharedRef<FSolBuildResults>& BuildResults);
 	void SignalExportedMetadataReady();
+	void QueueDeprecatedDefinitionUsageBroadcast(const TSharedRef<FSolBuildResults>& BuildResults);
+	void AccumulateVerseDeprecatedDefinitionUsage(const TSharedRef<FSolBuildResults>& BuildResults);
 	void DumpErrors(const TSharedRef<FSolBuildResults>& BuildResults);
 	AUTORTFM_DISABLE int32 BuildAllPackagesInternal(const TSharedRef<FSolBuildResults>& BuildResults, FBuildParams Params, const FVerseProjectContainer* AdditionalPackages = nullptr);
 	AUTORTFM_DISABLE void BuildAssetDigestInternal(const TSharedRef<FSolBuildResults>& BuildResults);
@@ -174,6 +177,7 @@ private:
 	FAutoConsoleCommand CompileCommand;
 	FDelegateHandle CookFinishedHandle;
 	FDelegateHandle ExportedMetadataCookFinishedHandle;
+	FDelegateHandle DeprecatedDefinitionUsageCookFinishedHandle;
 #endif
 
 	int32 LatestBuildId = VERSE_INVALID_BUILD_ID;
@@ -196,6 +200,7 @@ private:
 	FOnBuildStarted BuildAssetDigestStarted_Delegate;
 	FOnBuildAssetDigestComplete BuildAssetDigestComplete_Delegate;
 	FOnExportedMetadataReady ExportedMetadataReady_Delegate;
+	FOnDeprecatedDefinitionUsageReady DeprecatedDefinitionUsageReady_Delegate;
 	
 	bool bLinkOnLoadComplete = false;
 	/// Set from outside a Verse compile: something in the level uses an experimental definition.
@@ -354,6 +359,11 @@ void FSolarisLoadCompilerModule::ShutdownModule()
 	{
 		UE::Cook::FDelegates::CookFinished.Remove(ExportedMetadataCookFinishedHandle);
 		ExportedMetadataCookFinishedHandle.Reset();
+	}
+	if (DeprecatedDefinitionUsageCookFinishedHandle.IsValid())
+	{
+		UE::Cook::FDelegates::CookFinished.Remove(DeprecatedDefinitionUsageCookFinishedHandle);
+		DeprecatedDefinitionUsageCookFinishedHandle.Reset();
 	}
 #endif
 	EditorIde.Reset();
@@ -592,6 +602,7 @@ void FSolarisLoadCompilerModule::BuildAllPackages(const TSharedRef<FSolBuildResu
 	{
 		DumpMissingEntitlements(*BuildResults);
 		DumpCompileDiagnostics(BuildResults);
+		QueueDeprecatedDefinitionUsageBroadcast(BuildResults);
 		SignalExportedMetadataReady();
 		FString AssetDigestFileName;
 		FString PluginName;
@@ -792,6 +803,57 @@ void FSolarisLoadCompilerModule::SignalExportedMetadataReady()
 #endif
 }
 
+void FSolarisLoadCompilerModule::AccumulateVerseDeprecatedDefinitionUsage(const TSharedRef<FSolBuildResults>& BuildResults)
+{
+	// Each build's BuildStatistics only covers the packages it compiled, so accumulate rather than capture.
+	AccumulatedVerseDeprecatedDefinitions.Append(BuildResults->BuildStatistics.UsedDeprecatedDefinitions);
+	AccumulatedVerseDiscontinuedDefinitions.Append(BuildResults->BuildStatistics.UsedDiscontinuedDefinitions);
+}
+
+void FSolarisLoadCompilerModule::QueueDeprecatedDefinitionUsageBroadcast(const TSharedRef<FSolBuildResults>& BuildResults)
+{
+#if WITH_EDITOR
+	// Same conditions as DumpCompileDiagnostics, minus the -VerseCompileDiagnosticsFile= requirement.
+	if (DLCPluginMounted.IsEmpty())
+	{
+		return;
+	}
+	if (!IsRunningCookCommandlet())
+	{
+		return;
+	}
+	AccumulateVerseDeprecatedDefinitionUsage(BuildResults);
+	if (DeprecatedDefinitionUsageCookFinishedHandle.IsValid())
+	{
+		// The lambda reads every set live, so re-registering cannot change what it reports.
+		return;
+	}
+	DeprecatedDefinitionUsageCookFinishedHandle = UE::Cook::FDelegates::CookFinished.AddLambda(
+		[this](UE::Cook::ICookInfo& CookInfo)
+		{
+			ON_SCOPE_EXIT
+			{
+				UE::Cook::FDelegates::CookFinished.Remove(DeprecatedDefinitionUsageCookFinishedHandle);
+				DeprecatedDefinitionUsageCookFinishedHandle.Reset();
+			};
+			// CookFinished fires for every cook type.
+			if (CookInfo.GetCookType() != UE::Cook::ECookType::ByTheBook)
+			{
+				return;
+			}
+
+			const FVerseDeprecatedDefinitionUsage Usage
+			{
+				AccumulatedVerseDeprecatedDefinitions,
+				AccumulatedVerseDiscontinuedDefinitions,
+				UsedSerializedDeprecatedDefinitions,
+				UsedSerializedDiscontinuedDefinitions
+			};
+			DeprecatedDefinitionUsageReady_Delegate.Broadcast(CookInfo.GetDLCName(), Usage);
+		});
+#endif // WITH_EDITOR
+}
+
 void FSolarisLoadCompilerModule::DumpCompileDiagnostics(const TSharedRef<FSolBuildResults>& BuildResults)
 {
 #if WITH_EDITOR
@@ -814,13 +876,7 @@ void FSolarisLoadCompilerModule::DumpCompileDiagnostics(const TSharedRef<FSolBui
 	{
 		return;
 	}
-	// Union this build's Verse-source deprecated/discontinued usage into the cook-wide accumulators before
-	// (re)registering the cook-finished lambda below. The lambda reads the accumulators live, so usage from
-	// every build in the cook is preserved even though each FSolBuildResults only sees the packages it
-	// compiled. Set-union is idempotent, so the extra calls from NotifyUseOf*Feature (which pass
-	// GetLastResults()) are harmless.
-	AccumulatedVerseDeprecatedDefinitions.Append(BuildResults->BuildStatistics.UsedDeprecatedDefinitions);
-	AccumulatedVerseDiscontinuedDefinitions.Append(BuildResults->BuildStatistics.UsedDiscontinuedDefinitions);
+	AccumulateVerseDeprecatedDefinitionUsage(BuildResults);
 	// Defer writing out the compile diagnostics metadata file until cooking is complete.
 	// This give things other than Verse compilation a chance to call FSolarisLoadCompiler::NotifyUseOfExperimentalFeature.
 	if (CookFinishedHandle.IsValid())
@@ -1394,6 +1450,8 @@ void FSolarisLoadCompilerModule::NotifyUseOfDeprecatedFeature(FUtf8String Qualif
 	{
 		DumpCompileDiagnostics(GetLastResults());
 	}
+	// Outside the if: that flag is a one-shot, and this call can bail out before registering.
+	QueueDeprecatedDefinitionUsageBroadcast(GetLastResults());
 }
 
 void FSolarisLoadCompilerModule::NotifyUseOfDiscontinuedFeature(FUtf8String QualifiedDefinitionName)
@@ -1407,6 +1465,7 @@ void FSolarisLoadCompilerModule::NotifyUseOfDiscontinuedFeature(FUtf8String Qual
 	{
 		DumpCompileDiagnostics(GetLastResults());
 	}
+	QueueDeprecatedDefinitionUsageBroadcast(GetLastResults());
 }
 
 const ISolarisLoadCompilerModule::FDeprecatedVerseTypeUsageMarker* FSolarisLoadCompilerModule::FindDeprecatedVerseTypeUsageMarker(const FTopLevelAssetPath& ReflectedTypePath)
@@ -1527,6 +1586,10 @@ private:
 	{
 		return ExportedMetadataReady_Delegate;
 	}
+	virtual FOnDeprecatedDefinitionUsageReady& OnDeprecatedDefinitionUsageReady() override
+	{
+		return DeprecatedDefinitionUsageReady_Delegate;
+	}
 	virtual const TSharedPtr<ISolIdeSourceProject>& GetSourceProject() const override
 	{
 		return SourceProject;
@@ -1643,6 +1706,7 @@ private:
 	FOnBuildStarted BuildAssetDigestStarted_Delegate;
 	FOnBuildAssetDigestComplete BuildAssetDigestComplete_Delegate;
 	FOnExportedMetadataReady ExportedMetadataReady_Delegate;
+	FOnDeprecatedDefinitionUsageReady DeprecatedDefinitionUsageReady_Delegate;
 };
 
 #endif // WITH_VERSE_COMPILER

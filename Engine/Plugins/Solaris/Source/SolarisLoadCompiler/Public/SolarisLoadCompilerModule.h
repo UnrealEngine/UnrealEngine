@@ -7,6 +7,7 @@
 #include "ISolarisIde.h"
 #include "ISolarisModule.h"
 #include "SolBuildResults.h"
+#include "VerseDeprecatedDefinitionUsage.h"
 #include "Async/Future.h"
 #include "UObject/TopLevelAssetPath.h"
 
@@ -19,6 +20,8 @@ DECLARE_EVENT_TwoParams(FSolarisLoadCompilerModule, FOnBuildDiagnostic, const TS
 DECLARE_EVENT_OneParam(FSolarisLoadCompilerModule, FOnBuildComplete, const TSharedRef<FSolBuildResults>& /*BuildResults*/);
 DECLARE_EVENT_TwoParams(FSolarisLoadCompilerModule, FOnBuildAssetDigestComplete, const TSharedRef<FSolBuildResults>& /*BuildResults*/, const TSharedPtr<ISolIdeSourceProject>& /*Project*/);
 DECLARE_EVENT_TwoParams(FSolarisLoadCompilerModule, FOnExportedMetadataReady, const FString& /*DlcName*/, const uLang::TArray<uLang::SExportedMetadata>& /*ExportedMetadata*/);
+DECLARE_EVENT_TwoParams(FSolarisLoadCompilerModule, FOnDeprecatedDefinitionUsageReady, const FString& /*DlcName*/, const FVerseDeprecatedDefinitionUsage& /*Usage*/);
+
 class ISolarisLoadCompilerModule : public IModuleInterface
 {
 public:
@@ -47,6 +50,9 @@ public:
 	virtual FOnBuildStarted& OnBuildAssetDigestStarted() = 0;
 	virtual FOnBuildAssetDigestComplete& OnBuildAssetDigestComplete() = 0;
 	virtual FOnExportedMetadataReady& OnExportedMetadataReady() = 0;
+
+	/** Broadcast once at the end of a by-the-book cook of a DLC plugin. */
+	virtual FOnDeprecatedDefinitionUsageReady& OnDeprecatedDefinitionUsageReady() = 0;
 
 	/** Gets a handle to the Verse source project */
 	virtual const TSharedPtr<ISolIdeSourceProject>& GetSourceProject() const = 0;
