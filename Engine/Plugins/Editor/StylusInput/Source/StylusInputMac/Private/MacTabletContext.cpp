@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MacTabletContext.h"
+#include "Misc/StringFormatArg.h"
 
 #if PLATFORM_MAC
 #include "Mac/MacSystemIncludes.h"
