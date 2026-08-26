@@ -3,6 +3,7 @@
 #include "ExtensionsHandler.h"
 
 #include "GLTF/JsonUtilities.h"
+#include "GLTFPathUtilities.h"
 #include "GLTFAsset.h"
 #include "GLTFNode.h"
 #include "MaterialUtilities.h"
@@ -202,7 +203,11 @@ namespace GLTF
 								if (LightIES.URI.Len() > 0)
 								{
 									LightIES.URI = FGenericPlatformHttp::UrlDecode(LightIES.URI);
-									LightIES.FilePath = InResourcesPath / LightIES.URI;
+									FString FullPath;
+									if (ResolveExternalResourcePath(InResourcesPath, LightIES.URI, LOCTEXT("IESResourceType", "IES"), Messages, FullPath))
+									{
+										LightIES.FilePath = FullPath;
+									}
 								}
 
 								LightIES.BufferViewIndex = GetIndex(ObjectLightIES, TEXT("bufferView"));
