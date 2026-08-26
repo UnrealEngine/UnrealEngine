@@ -41,7 +41,7 @@
 #include "Templates/Function.h"
 #include <cstdarg>
 
-CSV_DECLARE_CATEGORY_EXTERN(FMsgLogf);
+CSV_DEFINE_CATEGORY(FMsgLogf, true);
 
 void StaticFailDebug (const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const UTF8CHAR* Message);
 void StaticFailDebugV(const TCHAR* Error, const ANSICHAR* File, int32 Line, void* ProgramCounter, const TCHAR* DescriptionFormat, va_list DescriptionArgs);

@@ -33,61 +33,7 @@
 #define UE_PRIVATE_LOG_USE_STATIC_RECORD 0
 #endif
 
-/*----------------------------------------------------------------------------
-	Logging
-----------------------------------------------------------------------------*/
-
 // Define NO_LOGGING to strip out all writing to log files, OutputDebugString(), etc.
-
-/**
- * FMsg 
- * This struct contains functions for messaging with tools or debug logs.
- **/
-struct FMsg
-{
-	template <typename FmtType, typename... Types>
-	UE_REWRITE static void Logf(const ANSICHAR* File, int32 Line, const FLogCategoryBase& Category, ELogVerbosity::Type Verbosity, const FmtType& Fmt, Types... Args)
-	{
-		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a const TCHAR array.");
-		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FMsg::Logf");
-		LogfImpl(File, Line, Category, Verbosity, (const TCHAR*)Fmt, Args...);
-	}
-
-	template <typename FmtType, typename... Types>
-	UE_REWRITE static void Logf(const ANSICHAR* File, int32 Line, const FLogCategoryName& Category, ELogVerbosity::Type Verbosity, const FmtType& Fmt, Types... Args)
-	{
-		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a const TCHAR array.");
-		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FMsg::Logf");
-		LogfImpl(File, Line, Category, Verbosity, (const TCHAR*)Fmt, Args...);
-	}
-
-	AUTORTFM_OPEN CORE_API static void LogV(const ANSICHAR* File, int32 Line, const FLogCategoryBase& Category, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, va_list Args, void* ReturnAddress = nullptr);
-	AUTORTFM_OPEN CORE_API static void LogV(const ANSICHAR* File, int32 Line, const FLogCategoryName& Category, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, va_list Args, void* ReturnAddress = nullptr);
-
-private:
-	CORE_API static void VARARGS LogfImpl(const ANSICHAR* File, int32 Line, const FLogCategoryBase& Category, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, ...);
-	CORE_API static void VARARGS LogfImpl(const ANSICHAR* File, int32 Line, const FLogCategoryName& Category, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, ...);
-
-public:
-	UE_DEPRECATED(6.0, "Use FPlatformMisc::LowLevelOutputDebugString.")
-	CORE_API static void SendNotificationString( const TCHAR* Message );
-
-	template <typename FmtType, typename... Types>
-	UE_DEPRECATED(6.0, "Use FPlatformMisc::LowLevelOutputDebugStringf.")
-	UE_REWRITE static void SendNotificationStringf(const FmtType& Fmt, Types... Args)
-	{
-		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a const TCHAR array.");
-		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FMsg::SendNotificationStringf");
-		SendNotificationStringfImpl((const TCHAR*)Fmt, Args...);
-	}
-
-private:
-	CORE_API static void VARARGS SendNotificationStringfImpl(const TCHAR* Fmt, ...);
-};
-
-/*----------------------------------------------------------------------------
-	Logging suppression
-----------------------------------------------------------------------------*/
 
 #ifndef COMPILED_IN_MINIMUM_VERBOSITY
 	#define COMPILED_IN_MINIMUM_VERBOSITY VeryVerbose
@@ -442,6 +388,21 @@ UE_REWRITE void DynamicLogV(const ANSICHAR* File, int32 Line, const FLogCategory
 		UE_LOG(CategoryName, Verbosity, Format, ##__VA_ARGS__)
 
 #endif // NO_LOGGING
+
+struct FMsg
+{
+	UE_DEPRECATED(6.0, "Use UE::Logging::DynamicLog.")
+	CORE_API static void VARARGS Logf(const ANSICHAR* File, int32 Line, const FLogCategoryName& Category, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, ...);
+
+	UE_DEPRECATED(6.0, "Use UE::Logging::DynamicLogV.")
+	CORE_API static void LogV(const ANSICHAR* File, int32 Line, const FLogCategoryName& Category, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, va_list Args);
+
+	UE_DEPRECATED(6.0, "Use FPlatformMisc::LowLevelOutputDebugString.")
+	CORE_API static void SendNotificationString(const TCHAR* Message);
+
+	UE_DEPRECATED(6.0, "Use FPlatformMisc::LowLevelOutputDebugStringf.")
+	CORE_API static void VARARGS SendNotificationStringf(const TCHAR* Format, ...);
+};
 
 #if UE_BUILD_SHIPPING
 #define NOTIFY_CLIENT_OF_SECURITY_EVENT_IF_NOT_SHIPPING(NetConnection, SecurityPrint) ;
