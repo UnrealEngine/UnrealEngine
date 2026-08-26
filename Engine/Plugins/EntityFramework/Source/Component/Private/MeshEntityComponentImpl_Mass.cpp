@@ -8,6 +8,8 @@
 #include "MassEngineTypes.h"
 #include "EntityMassHelper.h"
 #include "Mass/EntityView.h"
+#include "MaterialDomain.h"
+#include "Materials/Material.h"
 #include "MeshEntityComponent.h"
 #include "Mesh/MassEngineMeshFragments.h"
 #include "ProfilingDebugging/ResourceSize.h"
@@ -292,6 +294,23 @@ bool FMeshEntityComponentImpl_Mass::IsHiddenInEditor() const
 #endif // WITH_EDITOR
 
 
+bool FMeshEntityComponentImpl_Mass::NullOutUnassignedDefaultMaterials(TArray<TObjectPtr<UMaterialInterface>>& InOutOverrideMaterials)
+{
+	UMaterialInterface* UnassignedSlotDefault = UMaterial::GetDefaultMaterial(MD_Surface);
+
+	bool bAnyExplicitOverride = false;
+	for (TObjectPtr<UMaterialInterface>& SlotMaterial : InOutOverrideMaterials)
+	{
+		if (SlotMaterial == UnassignedSlotDefault)
+		{
+			SlotMaterial = nullptr;
+		}
+		bAnyExplicitOverride |= SlotMaterial != nullptr;
+	}
+
+	return bAnyExplicitOverride;
+}
+
 void FMeshEntityComponentImpl_Mass::SetupVisualizationMeshFragment(TNotNull<verse::entity*> Entity, TNotNull<verse::mesh_component*> Component) const
 {
 	// Mesh parameters
@@ -317,13 +336,15 @@ void FMeshEntityComponentImpl_Mass::SetupVisualizationMeshFragment(TNotNull<vers
 	FMassOverrideMaterialsFragment OverrideMaterialsFragment;
 	GetMaterialsFromComponent(OverrideMaterialsFragment.OverrideMaterials);
 
-	const bool bHasMaterials = OverrideMaterialsFragment.OverrideMaterials.Num() > 0;
+	// The component snapshot is slot-aligned and includes untouched Verse field defaults; only explicitly
+	// assigned slots become overrides.
+	const bool bHasExplicitOverrides = NullOutUnassignedDefaultMaterials(OverrideMaterialsFragment.OverrideMaterials);
 
 	// Swap replaces the value in a single archetype/chunk change on a live entity,
 	// covers the pre-creation pending composition through the same call, and absorbs same-value calls internally.
 	UE::SceneGraphAPI::Mass::SwapConstFragmentToShare(Entity, FInstancedStruct::Make(MeshFragment));
 
-	if (bHasMaterials)
+	if (bHasExplicitOverrides)
 	{
 		UE::SceneGraphAPI::Mass::SwapConstFragmentToShare(Entity, FInstancedStruct::Make(OverrideMaterialsFragment));
 	}

@@ -33,6 +33,17 @@ struct FMeshEntityComponentImpl_Mass : public FMeshEntityComponentBaseImpl
 	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 	virtual void FlushCustomPrimitiveDataToScene() override;
 
+	/**
+	 * Nulls every entry of a slot-aligned material snapshot that still holds the default surface material, so the
+	 * slot falls through to the mesh asset's material in the render-state helpers instead of becoming an override.
+	 * Verse mesh reflection defaults unauthored slot fields to UMaterial::GetDefaultMaterial(MD_Surface), so an
+	 * entry equal to it was never explicitly assigned. The legacy impl never promotes untouched fields to
+	 * overrides, and the Mass snapshot must match. An explicit assignment of the default surface material itself
+	 * is indistinguishable from an untouched field and also falls through.
+	 * Returns true when any explicitly assigned entry remains.
+	 */
+	UE_API static bool NullOutUnassignedDefaultMaterials(TArray<TObjectPtr<UMaterialInterface>>& InOutOverrideMaterials);
+
 #if WITH_EDITOR
 	virtual  void SetRenderAsSelected(bool bSelected) override;
 	virtual  void SetLevelInstanceEditingState(bool bInLevelInstanceEditingState) override;

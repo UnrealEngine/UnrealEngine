@@ -6,7 +6,9 @@
 
 #include "Assets/AssetTypes.h"
 #include "Engine/StaticMesh.h"
+#include "MaterialDomain.h"
 #include "Materials/Material.h"
+#include "MeshComponentTestFixtures.h"
 #include "MeshEntityComponent.h"
 #include "MeshEntityComponentImpl_Mass.h"
 #include "MeshEntityComponentImpl_Static.h"
@@ -14,7 +16,7 @@
 #include "SceneTypes.h"
 #include "UObject/Package.h"
 
-#define TEST_NAME_ROOT "System.Engine.EntityFramework.Component.MeshImplParity"
+#define MESH_IMPL_PARITY_TEST_ROOT "System.Engine.EntityFramework.Component.Mesh.ImplParity"
 
 /**
  * Parity suite for mesh_component implementations.
@@ -52,24 +54,7 @@ struct FParityFixture
 	}
 };
 
-static UStaticMesh* CreateStaticMeshWithSlots(const TArray<FName>& SlotNames)
-{
-	UStaticMesh* StaticMesh = NewObject<UStaticMesh>(GetTransientPackage(), NAME_None, RF_Transient);
-
-	TArray<FStaticMaterial> Materials;
-	Materials.Reserve(SlotNames.Num());
-	for (const FName& SlotName : SlotNames)
-	{
-		Materials.Emplace(nullptr, SlotName);
-	}
-	StaticMesh->SetStaticMaterials(Materials);
-
-	// A transient mesh has no render data, so UStaticMesh::GetBounds() reads whatever ExtendedBounds holds.
-	// Keep the sphere radius below BoxExtent.Size() (~374): FBoxSphereBounds::TransformBy clamps to it, even under an identity transform.
-	StaticMesh->SetExtendedBounds(FBoxSphereBounds(FVector(10.0, 20.0, 30.0), FVector(100.0, 200.0, 300.0), 350.0f));
-
-	return StaticMesh;
-}
+using UE::MeshComponentTestFixtures::CreateStaticMeshWithSlotNames;
 
 static void TestBoundsEqual(FAutomationTestBase& Test, const FString& What, const FBoxSphereBounds& Actual, const FBoxSphereBounds& Expected)
 {
@@ -80,14 +65,14 @@ static void TestBoundsEqual(FAutomationTestBase& Test, const FString& What, cons
 
 } // namespace MeshEntityComponentImplParityTests
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshEntityComponentImplParityMaterialSlotsTest, TEST_NAME_ROOT ".MaterialSlots", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshEntityComponentImplParityMaterialSlotsTest, MESH_IMPL_PARITY_TEST_ROOT ".MaterialSlots", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FMeshEntityComponentImplParityMaterialSlotsTest::RunTest(const FString& Parameters)
 {
 	using namespace MeshEntityComponentImplParityTests;
 
 	const TArray<FName> SlotNames = {"SlotA", "SlotB", "SlotC"};
-	UStaticMesh* StaticMesh = CreateStaticMeshWithSlots(SlotNames);
+	UStaticMesh* StaticMesh = CreateStaticMeshWithSlotNames(SlotNames);
 	FParityFixture Fixture(StaticMesh);
 
 	TestEqual(TEXT("Component resolves the static mesh asset"), Fixture.Component->GetUEAsset(), Cast<UObject>(StaticMesh));
@@ -114,13 +99,13 @@ bool FMeshEntityComponentImplParityMaterialSlotsTest::RunTest(const FString& Par
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshEntityComponentImplParityBoundsTest, TEST_NAME_ROOT ".Bounds", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshEntityComponentImplParityBoundsTest, MESH_IMPL_PARITY_TEST_ROOT ".Bounds", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FMeshEntityComponentImplParityBoundsTest::RunTest(const FString& Parameters)
 {
 	using namespace MeshEntityComponentImplParityTests;
 
-	UStaticMesh* StaticMesh = CreateStaticMeshWithSlots({"SlotA"});
+	UStaticMesh* StaticMesh = CreateStaticMeshWithSlotNames({"SlotA"});
 	FParityFixture Fixture(StaticMesh);
 
 	// The Static impl only serves GetBounds/GetLocalBounds once its scene proxy exists, so local-space
@@ -134,13 +119,13 @@ bool FMeshEntityComponentImplParityBoundsTest::RunTest(const FString& Parameters
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshEntityComponentImplParityCustomPrimitiveDataTest, TEST_NAME_ROOT ".CustomPrimitiveData", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshEntityComponentImplParityCustomPrimitiveDataTest, MESH_IMPL_PARITY_TEST_ROOT ".CustomPrimitiveData", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FMeshEntityComponentImplParityCustomPrimitiveDataTest::RunTest(const FString& Parameters)
 {
 	using namespace MeshEntityComponentImplParityTests;
 
-	FParityFixture Fixture(CreateStaticMeshWithSlots({"SlotA"}));
+	FParityFixture Fixture(CreateStaticMeshWithSlotNames({"SlotA"}));
 
 	// The store lives on the component, shared by both impls, so it must be writable regardless of which impl is installed.
 	FCustomPrimitiveData* Data = Fixture.Component->GetCustomPrimitiveDataForWrite();
@@ -159,7 +144,52 @@ bool FMeshEntityComponentImplParityCustomPrimitiveDataTest::RunTest(const FStrin
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshEntityComponentImplParityNonStaticMeshAssetTest, TEST_NAME_ROOT ".NonStaticMeshAsset", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshEntityComponentImplParityUnassignedMaterialDefaultsTest, MESH_IMPL_PARITY_TEST_ROOT ".UnassignedMaterialDefaults", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMeshEntityComponentImplParityUnassignedMaterialDefaultsTest::RunTest(const FString& Parameters)
+{
+	using namespace MeshEntityComponentImplParityTests;
+
+	// Verse mesh reflection defaults unauthored slot fields to the default surface material. The legacy impl
+	// never promotes untouched fields to component overrides (the asset's slot materials render), so the Mass
+	// snapshot must emit no override for them either.
+	UMaterialInterface* UnassignedDefault = UMaterial::GetDefaultMaterial(MD_Surface);
+
+	TArray<TObjectPtr<UMaterialInterface>> Materials = {UnassignedDefault, UnassignedDefault};
+	TestFalse(TEXT("Untouched default fields leave no explicit override"), FMeshEntityComponentImpl_Mass::NullOutUnassignedDefaultMaterials(Materials));
+	TestNull(TEXT("Untouched default slot 0 falls through to the asset material"), Materials[0].Get());
+	TestNull(TEXT("Untouched default slot 1 falls through to the asset material"), Materials[1].Get());
+
+	// A slot with no cached verse material snapshots as null and is not an override either.
+	TArray<TObjectPtr<UMaterialInterface>> SparseMaterials = {nullptr, UnassignedDefault};
+	TestFalse(TEXT("Null and default-only slots leave no explicit override"), FMeshEntityComponentImpl_Mass::NullOutUnassignedDefaultMaterials(SparseMaterials));
+
+	TArray<TObjectPtr<UMaterialInterface>> EmptyMaterials;
+	TestFalse(TEXT("An empty snapshot leaves no explicit override"), FMeshEntityComponentImpl_Mass::NullOutUnassignedDefaultMaterials(EmptyMaterials));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshEntityComponentImplParityPartialMaterialAssignmentTest, MESH_IMPL_PARITY_TEST_ROOT ".PartialMaterialAssignment", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMeshEntityComponentImplParityPartialMaterialAssignmentTest::RunTest(const FString& Parameters)
+{
+	using namespace MeshEntityComponentImplParityTests;
+
+	// A component with slot 0 assigned and slot 1 untouched must override slot 0 alone: the untouched entry
+	// becomes null so the render-state helpers fall through to the asset material for that slot only.
+	UMaterialInterface* UnassignedDefault = UMaterial::GetDefaultMaterial(MD_Surface);
+	UMaterial* AssignedMaterial = NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient);
+
+	TArray<TObjectPtr<UMaterialInterface>> Materials = {AssignedMaterial, UnassignedDefault};
+	TestTrue(TEXT("A partially assigned snapshot keeps its explicit override"), FMeshEntityComponentImpl_Mass::NullOutUnassignedDefaultMaterials(Materials));
+	TestEqual(TEXT("Assigned slot 0 stays an override"), Materials[0].Get(), static_cast<UMaterialInterface*>(AssignedMaterial));
+	TestNull(TEXT("Untouched default slot 1 falls through to the asset material"), Materials[1].Get());
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMeshEntityComponentImplParityNonStaticMeshAssetTest, MESH_IMPL_PARITY_TEST_ROOT ".NonStaticMeshAsset", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FMeshEntityComponentImplParityNonStaticMeshAssetTest::RunTest(const FString& Parameters)
 {
@@ -182,5 +212,7 @@ bool FMeshEntityComponentImplParityNonStaticMeshAssetTest::RunTest(const FString
 
 	return true;
 }
+
+#undef MESH_IMPL_PARITY_TEST_ROOT
 
 #endif // WITH_DEV_AUTOMATION_TESTS
