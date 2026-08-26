@@ -616,6 +616,10 @@ namespace Jupiter.Implementation
 
 				localFile.Directory?.Create();
 				await response.WriteResponseStreamToFileAsync(temporaryPath, append: false, cancellationToken);
+
+				// Retain the last modified time in S3 rather then use the time when it was locally written (now)
+				File.SetLastWriteTimeUtc(temporaryPath, response.LastModified.ToUniversalTime());
+
 				File.Move(temporaryPath, localFile.FullName, overwrite: true);
 			}
 			catch (AmazonS3Exception e)
