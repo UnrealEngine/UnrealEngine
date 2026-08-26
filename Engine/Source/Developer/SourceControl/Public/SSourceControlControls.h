@@ -54,12 +54,18 @@ public:
 	static SOURCECONTROL_API FReply OnSourceControlCheckInChangesClicked();
 
 	/** Restore as latest button */
-	static SOURCECONTROL_API bool IsSourceControlRestoreAsLatestEnabled();
-	static SOURCECONTROL_API EVisibility GetSourceControlRestoreAsLatestVisibility();
-	static SOURCECONTROL_API FText GetSourceControlRestoreAsLatestText();
-	static SOURCECONTROL_API FText GetSourceControlRestoreAsLatestToolTipText();
-	static SOURCECONTROL_API const FSlateBrush* GetSourceControlRestoreAsLatestStatusIcon();
-	static SOURCECONTROL_API FReply OnSourceControlRestoreAsLatestClicked();
+	UE_DEPRECATED(5.9, "This is no longer used.")
+	static bool IsSourceControlRestoreAsLatestEnabled() { return false; }
+	UE_DEPRECATED(5.9, "This is no longer used.")
+	static EVisibility GetSourceControlRestoreAsLatestVisibility() { return EVisibility::Collapsed; }
+	UE_DEPRECATED(5.9, "This is no longer used.")
+	static FText GetSourceControlRestoreAsLatestText() { return FText::GetEmpty(); }
+	UE_DEPRECATED(5.9, "This is no longer used.")
+	static FText GetSourceControlRestoreAsLatestToolTipText() { return FText::GetEmpty(); }
+	UE_DEPRECATED(5.9, "This is no longer used.")
+	static const FSlateBrush* GetSourceControlRestoreAsLatestStatusIcon() { return nullptr; }
+	UE_DEPRECATED(5.9, "This is no longer used.")
+	static FReply OnSourceControlRestoreAsLatestClicked() { return FReply::Handled(); }
 
 public:
 	static SOURCECONTROL_API int32 GetNumConflictsRemaining();
@@ -75,11 +81,13 @@ public:
 
 	static void SetIsSyncLatestVisible(const FIsVisible& InSyncLatestVisible) { IsSyncLatestVisible = InSyncLatestVisible; }
 	static void SetIsCheckInChangesVisible(const FIsVisible& InCheckInChangesVisible) { IsCheckInChangesVisible = InCheckInChangesVisible; }
-	static void SetIsRestoreAsLatestVisible(const FIsVisible& InRestoreAsLatestVisible) { IsRestoreAsLatestVisible = InRestoreAsLatestVisible; }
+	UE_DEPRECATED(5.9, "This is no longer used.")
+	static void SetIsRestoreAsLatestVisible(const FIsVisible& InRestoreAsLatestVisible) { }
 
 	static void SetOnSyncLatestClicked(const FOnClicked& InSyncLatestClicked) { OnSyncLatestClicked = InSyncLatestClicked; }
 	static void SetOnCheckInChangesClicked(const FOnClicked& InCheckInChangesClicked) { OnCheckInChangesClicked = InCheckInChangesClicked; }
-	static void SetOnRestoreAsLatestClicked(const FOnClicked& InRestoreAsLatestClicked) { OnRestoreAsLatestClicked = InRestoreAsLatestClicked; }
+	UE_DEPRECATED(5.9, "This is no longer used.")
+	static void SetOnRestoreAsLatestClicked(const FOnClicked& InRestoreAsLatestClicked) { }
 
 private:
 	
@@ -95,11 +103,9 @@ private:
 
 	static SOURCECONTROL_API FIsVisible IsSyncLatestVisible;
 	static SOURCECONTROL_API FIsVisible IsCheckInChangesVisible;
-	static SOURCECONTROL_API FIsVisible IsRestoreAsLatestVisible;
 
 	static SOURCECONTROL_API FOnClicked OnSyncLatestClicked;
 	static SOURCECONTROL_API FOnClicked OnCheckInChangesClicked;
-	static SOURCECONTROL_API FOnClicked OnRestoreAsLatestClicked;
 };
 
 #endif // SOURCE_CONTROL_WITH_SLATE

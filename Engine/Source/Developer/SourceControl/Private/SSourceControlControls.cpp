@@ -24,11 +24,9 @@ FIsEnabled SSourceControlControls::IsRestoreAsLatestEnabled;
 
 FIsVisible SSourceControlControls::IsSyncLatestVisible;
 FIsVisible SSourceControlControls::IsCheckInChangesVisible;
-FIsVisible SSourceControlControls::IsRestoreAsLatestVisible;
 
 FOnClicked SSourceControlControls::OnSyncLatestClicked;
 FOnClicked SSourceControlControls::OnCheckInChangesClicked;
-FOnClicked SSourceControlControls::OnRestoreAsLatestClicked;
 
 static bool DisplaySyncStatus()
 {
@@ -64,12 +62,6 @@ static bool DisplayCheckInStatus()
 	}
 
 	return false;
-}
-
-static bool DisplayRestoreAsLatestStatus()
-{
-	// The 'Restore as Latest' button is a replacement for the 'Check in Changes' button.
-	return DisplayCheckInStatus();
 }
 
 /**
@@ -115,37 +107,6 @@ void SSourceControlControls::Construct(const FArguments& InArgs)
 				]
 			]
 			.OnClicked_Static(&SSourceControlControls::OnSourceControlCheckInChangesClicked)
-		]
-		+ SHorizontalBox::Slot() // Restore as Latest button
-		.Padding(FMargin(0.0f, 0.0f, 4.0f, 0.0f))
-		.AutoWidth()
-		[
-			SNew(SButton)
-			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-			.ToolTipText_Static(&SSourceControlControls::GetSourceControlRestoreAsLatestToolTipText)
-			.Visibility_Static(&SSourceControlControls::GetSourceControlRestoreAsLatestVisibility)
-			.IsEnabled_Static(&SSourceControlControls::IsSourceControlRestoreAsLatestEnabled)
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.HAlign(HAlign_Center)
-				[
-					SNew(SImage)
-					.Image_Static(&SSourceControlControls::GetSourceControlRestoreAsLatestStatusIcon)
-				]
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(FMargin(5, 0, 0, 0))
-				[
-					SNew(STextBlock)
-					.TextStyle(&FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText"))
-					.Text_Static(&SSourceControlControls::GetSourceControlRestoreAsLatestText)
-				]
-			]
-			.OnClicked_Static(&SSourceControlControls::OnSourceControlRestoreAsLatestClicked)
 		]
 		+SHorizontalBox::Slot() // Check In Kebab Combo button
 		.AutoWidth()
@@ -294,14 +255,14 @@ FText SSourceControlControls::GetSourceControlSyncStatusToolTipText()
 	}
 	if (GetNumConflictsUpcoming() > 0)
 	{
-		return LOCTEXT("SyncLatestButtonNotAtHeadTooltipTextConflictUpcoming", "Some of your local changes conflict with later revisions on the project. Sync Latest or Check In Changes to review and address these issues.");
+		return LOCTEXT("SyncLatestButtonNotAtHeadTooltipTextConflictUpcoming", "Some of your local changes conflict with later revisions. Sync Latest or Check In Changes to review and address these issues.");
 	}
 	if (HasSourceControlChangesToSync())
 	{
-		return LOCTEXT("SyncLatestButtonNotAtHeadTooltipText", "Sync to the latest revision for this project.");
+		return LOCTEXT("SyncLatestButtonNotAtHeadTooltipText", "Sync to the latest revision for this and open projects.");
 	}
 
-	return LOCTEXT("SyncLatestButtonAtHeadTooltipText", "Currently at the latest revision for this project.");
+	return LOCTEXT("SyncLatestButtonAtHeadTooltipText", "Currently at the latest revision for this and open projects.");
 }
 
 const FSlateBrush* SSourceControlControls::GetSourceControlSyncStatusIcon()
@@ -370,6 +331,11 @@ bool SSourceControlControls::IsSourceControlCheckInEnabled()
 		return false;
 	}
 
+	if (IsRestoreAsLatestEnabled.IsBound() && IsRestoreAsLatestEnabled.Execute())
+	{
+		return false;
+	}
+
 	if (IsCheckInChangesEnabled.IsBound())
 	{
 		return IsCheckInChangesEnabled.Execute();
@@ -430,14 +396,18 @@ FText SSourceControlControls::GetSourceControlCheckInStatusToolTipText()
 	}
 	if (GetNumConflictsUpcoming() > 0)
 	{
-		return LOCTEXT("CheckInButtonChangesTooltipTextConflictUpcoming", "Some of your local changes conflict with later revisions on the project. Sync Latest or Check In Changes to review and address these issues.");
+		return LOCTEXT("CheckInButtonChangesTooltipTextConflictUpcoming", "Some of your local changes conflict with later revisions. Sync Latest to address these issues.");
+	}
+	if (IsRestoreAsLatestEnabled.IsBound() && IsRestoreAsLatestEnabled.Execute())
+	{
+		return LOCTEXT("CheckInButtonChangesTooltipTextRestore", "One or more open projects is in a rewound state. Restore its revision using the Branch History panel, or Sync Latest to reset.");
 	}
 	if (HasSourceControlChangesToCheckIn())
 	{
-		return LOCTEXT("CheckInButtonChangesTooltipText", "Check in change(s) to this project.");
+		return LOCTEXT("CheckInButtonChangesTooltipText", "Check-in changes for this and open projects.");
 	}
 
-	return LOCTEXT("CheckInButtonNoChangesTooltipText", "No changes to check in for this project.");
+	return LOCTEXT("CheckInButtonNoChangesTooltipText", "No changes to check in for this and open projects.");
 }
 
 const FSlateBrush* SSourceControlControls::GetSourceControlCheckInStatusIcon()
@@ -482,84 +452,6 @@ FReply SSourceControlControls::OnSourceControlCheckInChangesClicked()
 
 	return FReply::Handled();
 }
-
-/** Restore as Latest */
-
-bool SSourceControlControls::IsSourceControlRestoreAsLatestEnabled()
-{
-	if (IsRestoreAsLatestEnabled.IsBound())
-	{
-		return IsRestoreAsLatestEnabled.Execute();
-	}
-
-	return false;
-}
-
-EVisibility SSourceControlControls::GetSourceControlRestoreAsLatestVisibility()
-{
-	bool bVisibleSourceControlRestoreAsLatestStatus = false;
-	if (IsRestoreAsLatestVisible.IsBound())
-	{
-		bVisibleSourceControlRestoreAsLatestStatus = IsRestoreAsLatestVisible.Execute();
-	}
-
-	bool bDisplaySourceControlRestoreAsLatestStatus = DisplayRestoreAsLatestStatus();
-	if (bVisibleSourceControlRestoreAsLatestStatus && bDisplaySourceControlRestoreAsLatestStatus)
-	{
-		return EVisibility::Visible;
-	}
-
-	return EVisibility::Collapsed;
-}
-
-FText SSourceControlControls::GetSourceControlRestoreAsLatestText()
-{
-	return LOCTEXT("RestoreAsLatestButtonText", "Restore as Latest");
-}
-
-FText SSourceControlControls::GetSourceControlRestoreAsLatestToolTipText()
-{
-	if (GetNumConflictsRemaining() > 0)
-	{
-		return LOCTEXT("RestoreAsLatestTooltipTextConflict", "Some of your local changes are still in conflict. Click here to review these conflicts.");
-	}
-	
-	return LOCTEXT("RestoreAsLatestTooltipText", "Restore this revision to be the latest version of the project for all team members.");
-}
-
-const FSlateBrush* SSourceControlControls::GetSourceControlRestoreAsLatestStatusIcon()
-{
-	static const FSlateBrush* ConflictBrush = FRevisionControlStyleManager::Get().GetBrush("RevisionControl.StatusBar.Conflict");
-	static const FSlateBrush* PromoteBrush = FRevisionControlStyleManager::Get().GetBrush("RevisionControl.StatusBar.Promote");
-
-	if (GetNumConflictsRemaining() > 0)
-	{
-		return ConflictBrush;
-	}
-
-	return PromoteBrush;
-}
-
-FReply SSourceControlControls::OnSourceControlRestoreAsLatestClicked()
-{
-	if (GetNumConflictsRemaining() > 0)
-	{
-		if (IConsoleObject* CObj = IConsoleManager::Get().FindConsoleObject(TEXT("LoreSourceControl.FocusConflictResolution")))
-		{
-			CObj->AsCommand()->Execute(/*Args=*/TArray<FString>(), /*InWorld=*/nullptr, *GLog);
-		}
-	}
-	else
-	{
-		if (OnRestoreAsLatestClicked.IsBound())
-		{
-			OnRestoreAsLatestClicked.Execute();
-		}
-	}
-
-	return FReply::Handled();
-}
-
 
 #undef LOCTEXT_NAMESPACE
 
