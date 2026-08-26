@@ -920,6 +920,14 @@ private:
 	/** Resets the platform type shape to nullptr, to restore it to the OS default. */
 	ENGINE_API void ResetHardwareCursorStates();
 
+#if WITH_EDITOR
+	/** Polls the cursor each tick to arm or disarm fake touch; mouse capture arms regardless of cursor position. */
+	void UpdateFakeTouchFromCursorPosition();
+
+	/** Takes or gives up ownership of Slate's faking; only the owning viewport may drop it. */
+	void SetArmedForFakeTouch(bool bArmed, FVector2D* CursorLocation = nullptr);
+#endif
+
 	/** Set the Software Cursor from the class path. This should stay private to make sure error reporting on loading is done by the caller. */
 	void SetSoftwareCursorFromClassPath(EMouseCursor::Type Cursor, const FSoftClassPath& CursorClass);
 
@@ -1149,7 +1157,7 @@ private:
 	bool bIsMouseOverClient;
 
 #if WITH_EDITOR
-	/** Should the mouse send touch events. */
-	bool bUseMouseForTouchInEditor;
+	/** Owns Slate's game-level fake touch state: the viewport under the cursor, or one holding mouse capture. */
+	static TWeakObjectPtr<UGameViewportClient> ArmedFakeTouchViewport;
 #endif
 };

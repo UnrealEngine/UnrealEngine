@@ -1516,10 +1516,27 @@ public:
 	/** @return true if mouse events are being turned into touch events, and touch UI should be forced on */
 	SLATE_API bool IsFakingTouchEvents() const;
 
-	/** Sets whether the application is treating mouse events as imitating touch events.  Optional CursorLocation can be supplied to override the platform's belief of where the cursor is */
-	SLATE_API void SetGameIsFakingTouchEvents(const bool bIsFaking, FVector2D* CursorLocation = nullptr);
+	/** @return true if a faked touch is currently down, i.e. a mouse press was converted and not yet released */
+	bool IsFakingTouchDown() const { return bIsFakingTouched; }
 
-	/** Sets whether the application is allowed to fake touches or not */
+	/** @return true if faking is permitted at all */
+	bool IsAllowedToFakeTouchEvents() const { return bAllowFakingTouch; }
+
+	/** @return true if the application itself is faking touch, e.g. -simmobile or tablet mode */
+	SLATE_API bool IsAppFakingTouchEvents() const;
+
+	/** @return true if faking was turned on by a game viewport rather than the application; editor-only, false in other builds */
+	SLATE_API bool IsGameFakingTouchEvents() const;
+
+#if WITH_EDITOR
+	/**
+	 * Sets whether the application is treating mouse events as imitating touch events.  Optional CursorLocation can be supplied to override the platform's belief of where the cursor is.
+	 * Callers may re-assert this continuously; use SetGameAllowsFakingTouchEvents to hold faking off.
+	 */
+	SLATE_API void SetGameIsFakingTouchEvents(const bool bIsFaking, FVector2D* CursorLocation = nullptr);
+#endif
+
+	/** Sets whether the application is allowed to fake touches or not. Gates app-level faking too, so unlike the setter above this is not editor-only. */
 	SLATE_API void SetGameAllowsFakingTouchEvents(const bool bAllowFaking);
 
 	/** Set while dispatching relayed input whose gestures are recognized upstream (e.g. RemoteSession). */
@@ -2004,6 +2021,9 @@ private:
 	
 	SLATE_API bool HandleTouchGesture(FPlatformUserId PlatformUserId, FInputDeviceId DeviceId, EGestureEvent GestureType, EGesturePhase GesturePhase, const FVector2D &Delta, const float Value, bool bIsDirectionInvertedFromDevice);
 
+	/** Ends a faked touch that is still down, so whatever it pressed does not stay latched when its up cannot arrive. */
+	SLATE_API void EndFakedTouchIfDown(const FVector2D* CursorLocation = nullptr);
+
 	/** Application singleton */
 	static SLATE_API TSharedPtr< FSlateApplication > CurrentApplication;
 
@@ -2188,8 +2208,10 @@ private:
 	/** For desktop platforms that want to test touch style input, pass -faketouches or -simmobile on the commandline to set this */
 	bool bIsFakingTouch;
 
-	/** For games that want to allow mouse to imitate touch */
+#if WITH_EDITOR
+	/** Mouse-as-touch for PIE; client builds fake touch through bIsFakingTouch instead. */
 	bool bIsGameFakingTouch;
+#endif
 
 	/**For desktop platforms that the touch move event be called when this variable is true */
 	bool bIsFakingTouched;

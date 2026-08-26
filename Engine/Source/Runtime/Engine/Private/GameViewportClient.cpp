@@ -28,6 +28,7 @@
 #include "UnrealEngine.h"
 #include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Layout/WidgetPath.h"
 #include "Engine/Console.h"
 #include "GameFramework/HUD.h"
 #include "FXSystem.h"
@@ -193,6 +194,10 @@ struct FCsvLocalPlayer
 static TMap<uint32, FCsvLocalPlayer> GCsvLocalPlayers;
 #endif
 
+#if WITH_EDITOR
+TWeakObjectPtr<UGameViewportClient> UGameViewportClient::ArmedFakeTouchViewport;
+#endif
+
 void UGameViewportClient::EnableCsvPlayerStats(int32 LocalPlayerCount)
 {
 #if CSV_PROFILER_STATS
@@ -298,9 +303,6 @@ UGameViewportClient::UGameViewportClient(const FObjectInitializer& ObjectInitial
 	, bHideCursorDuringCapture(false)
 	, MouseLockMode(EMouseLockMode::LockOnCapture)
 	, bIsMouseOverClient(false)
-#if WITH_EDITOR
-	, bUseMouseForTouchInEditor(false)
-#endif
 {
 
 	bIsPlayInEditorViewport = false;
@@ -519,8 +521,96 @@ TSharedPtr<class SViewport> UGameViewportClient::GetGameViewportWidget() const
 
 void UGameViewportClient::Tick( float DeltaTime )
 {
+#if WITH_EDITOR
+	UpdateFakeTouchFromCursorPosition();
+#endif
+
 	TickDelegate.Broadcast(DeltaTime);
 }
+
+#if WITH_EDITOR
+
+void UGameViewportClient::SetArmedForFakeTouch(bool bArmed, FVector2D* CursorLocation)
+{
+	FSlateApplication& SlateApp = FSlateApplication::Get();
+
+	if (bArmed)
+	{
+		// Overwriting the owner is how the previous viewport gives it up; it will no-op on its next tick.
+		UGameViewportClient::ArmedFakeTouchViewport = this;
+
+		// The app already fakes touch globally, so there would be nothing for this viewport to drop later.
+		if (!SlateApp.IsAppFakingTouchEvents())
+		{
+			SlateApp.SetGameIsFakingTouchEvents(true);
+		}
+	}
+	// IsStale covers an owner destroyed without teardown; a null owner means nobody armed and nothing to drop.
+	else if (UGameViewportClient::ArmedFakeTouchViewport == this || UGameViewportClient::ArmedFakeTouchViewport.IsStale())
+	{
+		UGameViewportClient::ArmedFakeTouchViewport = nullptr;
+
+		// The global override toggles independently of us, so it cannot tell us whether we set the flag; clearing one we never set is a no-op.
+		SlateApp.SetGameIsFakingTouchEvents(false, CursorLocation);
+	}
+}
+
+void UGameViewportClient::UpdateFakeTouchFromCursorPosition()
+{
+	if (!FPlatformMisc::DesktopTouchScreen() || !FSlateApplication::IsInitialized())
+	{
+		return;
+	}
+
+	FSlateApplication& SlateApp = FSlateApplication::Get();
+
+	// CommonInput holds faking off while a gamepad drives the UI, so do not re-arm behind it.
+	const bool bCanFakeTouch = SlateApp.IsAllowedToFakeTouchEvents() && GetUseMouseForTouch();
+
+	if (!bCanFakeTouch && UGameViewportClient::ArmedFakeTouchViewport != this && !SlateApp.IsGameFakingTouchEvents())
+	{
+		return;
+	}
+
+	// Ending the fake touch mid-drag would cancel the drag/drop operation it belongs to.
+	if (SlateApp.IsDragDropping())
+	{
+		return;
+	}
+
+	// Flipping mid-press desyncs the down/up routing, and a faked press never reaches PressedMouseButtons.
+	if (SlateApp.GetPressedMouseButtons().Contains(EKeys::LeftMouseButton) || SlateApp.IsFakingTouchDown())
+	{
+		return;
+	}
+
+	// Slate's cursor position, not the viewport's cached one, which stalls while faking swallows mouse moves.
+	FVector2D CursorPos = SlateApp.GetCursorPos();
+
+	bool bArmForFakeTouch = false;
+	const FSceneViewport* SceneViewport = GetGameViewport();
+	if (bCanFakeTouch && SceneViewport && !SceneViewport->GetPlayInEditorIsSimulate())
+	{
+		// Capture means the viewport owns the pointer, so disarming would unsuppress the look axes it still accumulates.
+		bArmForFakeTouch = SceneViewport->HasMouseCapture();
+
+		const TSharedPtr<SViewport> ViewportWidget = GetGameViewportWidget();
+		if (!bArmForFakeTouch && ViewportWidget.IsValid())
+		{
+			// Cheap rect reject before the full hit test.
+			if (ViewportWidget->GetTickSpaceGeometry().IsUnderLocation(CursorPos))
+			{
+				// A window floating over the viewport still passes the rect test, so ask Slate who owns the pixel.
+				const FWidgetPath PathUnderCursor = SlateApp.LocateWindowUnderMouse(CursorPos, SlateApp.GetInteractiveTopLevelWindows());
+				bArmForFakeTouch = PathUnderCursor.ContainsWidget(ViewportWidget.Get());
+			}
+		}
+	}
+
+	SetArmedForFakeTouch(bArmForFakeTouch, &CursorPos);
+}
+
+#endif // WITH_EDITOR
 
 FString UGameViewportClient::ConsoleCommand( const FString& Command)
 {
@@ -984,11 +1074,6 @@ bool UGameViewportClient::InputGesture(FViewport* InViewport, const FInputDevice
 
 void UGameViewportClient::SetIsSimulateInEditorViewport(bool bInIsSimulateInEditorViewport)
 {
-	if (FPlatformMisc::DesktopTouchScreen() && GetUseMouseForTouch())
-	{
-		FSlateApplication::Get().SetGameIsFakingTouchEvents(!bInIsSimulateInEditorViewport);
-	}
-
 	for (ULocalPlayer* LocalPlayer : GetOuterUEngine()->GetGamePlayers(this))
 	{
 		if (LocalPlayer->PlayerController)
@@ -1023,11 +1108,6 @@ void UGameViewportClient::MouseEnter(FViewport* InViewport, int32 x, int32 y)
 {
 	Super::MouseEnter(InViewport, x, y);
 
-	if (FPlatformMisc::DesktopTouchScreen() && InViewport && GetUseMouseForTouch() && GetGameViewport() && !GetGameViewport()->GetPlayInEditorIsSimulate())
-	{
-		FSlateApplication::Get().SetGameIsFakingTouchEvents(true);
-	}
-
 	// Replace all the cursors.
 	TSharedPtr<ICursor> PlatformCursor = FSlateApplication::Get().GetPlatformCursor();
 	if ( ICursor* Cursor = PlatformCursor.Get() )
@@ -1045,33 +1125,12 @@ void UGameViewportClient::MouseLeave(FViewport* InViewport)
 {
 	Super::MouseLeave(InViewport);
 
-	FSlateApplication& SlateApp = FSlateApplication::Get();
-
-	if (InViewport && GetUseMouseForTouch())
-	{
-		// Only send the touch end event if we're not drag/dropping, as that will end the drag/drop operation.
-		if ( !SlateApp.IsDragDropping() )
-		{
-			if (FPlatformMisc::DesktopTouchScreen())
-			{
-				TSharedPtr<class SViewport> ViewportWidget = GetGameViewportWidget();
-				if (ViewportWidget.IsValid() && !ViewportWidget->HasFocusedDescendants())
-				{
-					FIntPoint LastViewportCursorPos;
-					InViewport->GetMousePos(LastViewportCursorPos, false);
-					FVector2D CursorPos(LastViewportCursorPos.X, LastViewportCursorPos.Y);
-					SlateApp.SetGameIsFakingTouchEvents(false, &CursorPos);
-				}
-			}
-		}
-	}
-
 #if WITH_EDITOR
 
 	// NOTE: Only do this in editor builds where the editor is running.
 	// We don't care about bothering to clear them otherwise, and it may negatively impact
 	// things like drag/drop, since those would 'leave' the viewport.
-	if ( !SlateApp.IsDragDropping() )
+	if ( !FSlateApplication::Get().IsDragDropping() )
 	{
 		bIsMouseOverClient = false;
 		ResetHardwareCursorStates();
@@ -1365,11 +1424,13 @@ void UGameViewportClient::RemoveAssociation(FViewport& InViewport)
 		GameLayerManager->SetSceneViewport(nullptr);
 	}
 
-	// Without viewport cannot receive MouseLeave to undo the set-to-true from MouseEnter 
-	if (FGenericPlatformMisc::DesktopTouchScreen())
+#if WITH_EDITOR
+	// The poll stops with the viewport, so this is the last chance to give up the arming it took.
+	if (UGameViewportClient::ArmedFakeTouchViewport == this && FSlateApplication::IsInitialized())
 	{
-		FSlateApplication::Get().SetGameIsFakingTouchEvents(false);
+		SetArmedForFakeTouch(false);
 	}
+#endif
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	SetViewport(nullptr);

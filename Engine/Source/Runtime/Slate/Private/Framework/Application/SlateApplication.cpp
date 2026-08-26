@@ -918,7 +918,9 @@ FSlateApplication::FSlateApplication()
 	, bLeaveDebugForSingleStep( false )
 	, bIsExternalUIOpened( false )
 	, bIsFakingTouch(FParse::Param(FCommandLine::Get(), TEXT("simmobile")) || FParse::Param(FCommandLine::Get(), TEXT("faketouches")))
+#if WITH_EDITOR
 	, bIsGameFakingTouch( false )
+#endif
 	, bIsFakingTouched( false )
 	, bAllowFakingTouch( true )
 	, bHandleDeviceInputWhenApplicationNotActive(false)
@@ -2292,6 +2294,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Clear the cached pressed mouse buttons, in case a new modal window has been added between the mouse down and mouse up of another window.
 	PressedMouseButtons.Empty();
 
+	// Clears the faked-touch state; the modal is already pushed, so the synthesized up will not reach the press target.
+	EndFakedTouchIfDown();
+
+#if WITH_EDITOR
+	// The modal loop does not tick the engine, so the viewport poll cannot disarm; hand the cursor back until it resumes.
+	bIsGameFakingTouch = false;
+#endif
+
 	// Also force the platform capture off as the call to ReleaseMouseCapture() above still relies on mouse up messages to clear the capture
 	PlatformApplication->SetCapture( nullptr );
 
@@ -2654,9 +2664,9 @@ void FSlateApplication::UnregisterGameViewport()
 	ResetToDefaultPointerInputSettings();
 
 	bIsFakingTouched = false;
-	bIsGameFakingTouch = false;
 
 #if WITH_EDITOR
+	bIsGameFakingTouch = false;
 	AllGameViewports.Empty();
 #endif
 
@@ -4016,6 +4026,12 @@ void FSlateApplication::EnterDebuggingMode()
 		GameViewportWidget.Reset();
 	}
 
+	// The debug loop does not tick the engine, so the viewport poll cannot disarm; hand the cursor back until it resumes.
+	EndFakedTouchIfDown();
+#if WITH_EDITOR
+	bIsGameFakingTouch = false;
+#endif
+
 	// Find the SWindow that we should not tick while in DebuggingMode.
 	ensureMsgf(!CurrentDebuggingWindow.IsValid(), TEXT("Reentry of EnterDebuggingMode with a valid Debugging Window is not supported"));
 	CurrentDebuggingWindow.Reset();
@@ -5335,33 +5351,73 @@ FKey TranslateMouseButtonToKey( const EMouseButtons::Type Button )
 	return Key;
 }
 
+void FSlateApplication::EndFakedTouchIfDown(const FVector2D* CursorLocation)
+{
+	if (!bIsFakingTouched)
+	{
+		return;
+	}
+
+	const FVector2D TouchLocation = CursorLocation ? *CursorLocation
+		: (PlatformApplication->Cursor.IsValid() ? PlatformApplication->Cursor->GetPosition() : FVector2D(LastPlatformCursorPosition));
+
+	// Cleared before dispatch: the mouse up that would clear it is gated on faking, and OnTouchEnded can re-enter.
+	bIsFakingTouched = false;
+
+	OnTouchEnded(TouchLocation, 0, FSlateApplicationBase::SlateAppPrimaryPlatformUser, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice());
+}
+
+#if WITH_EDITOR
+
 void FSlateApplication::SetGameIsFakingTouchEvents(const bool bIsFaking, FVector2D* CursorLocation)
 {
-	// note, this is usually guarded by FPlatformMisc::DesktopTouchScreen()
-	// the only place this is not guarded is in FPIEPreviewDeviceModule::OnWindowReady()
+	// Callers normally check FPlatformMisc::DesktopTouchScreen() first; FPIEPreviewDeviceModule::OnWindowReady() intentionally does not.
 	if ( bIsGameFakingTouch != bIsFaking )
 	{
-		if (bAllowFakingTouch && bIsFakingTouched && !bIsFaking && bIsGameFakingTouch && !bIsFakingTouch)
+		if (bAllowFakingTouch && !bIsFaking && bIsGameFakingTouch && !bIsFakingTouch)
 		{
-			OnTouchEnded((CursorLocation ? *CursorLocation : PlatformApplication->Cursor->GetPosition()), 0, FSlateApplicationBase::SlateAppPrimaryPlatformUser, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice());
+			EndFakedTouchIfDown(CursorLocation);
 		}
 
 		bIsGameFakingTouch = bIsFaking;
 	}
 }
 
+#endif // WITH_EDITOR
+
 void FSlateApplication::SetGameAllowsFakingTouchEvents(const bool bAllowFaking)
 {
-	bAllowFakingTouch = bAllowFaking;
-	if(!bAllowFaking && IsFakingTouchEvents())
+	// Tear down first: the teardown is gated on bAllowFakingTouch, so clearing it up front skips it.
+	if (!bAllowFaking && IsFakingTouchEvents())
 	{
-		SetGameIsFakingTouchEvents(bAllowFaking);
+		// The mouse up that would end it is gated on faking, which is about to switch off.
+		EndFakedTouchIfDown();
+
+#if WITH_EDITOR
+		SetGameIsFakingTouchEvents(false);
+#endif
 	}
+
+	bAllowFakingTouch = bAllowFaking;
 }
 
 bool FSlateApplication::IsFakingTouchEvents() const
 {
-	return bAllowFakingTouch && (bIsFakingTouch || bIsGameFakingTouch);
+	return IsAppFakingTouchEvents() || IsGameFakingTouchEvents();
+}
+
+bool FSlateApplication::IsAppFakingTouchEvents() const
+{
+	return bAllowFakingTouch && bIsFakingTouch;
+}
+
+bool FSlateApplication::IsGameFakingTouchEvents() const
+{
+#if WITH_EDITOR
+	return bAllowFakingTouch && bIsGameFakingTouch;
+#else
+	return false;
+#endif
 }
 
 bool FSlateApplication::OnMouseDown(const TSharedPtr< FGenericWindow >& PlatformWindow, const EMouseButtons::Type Button)
@@ -6206,6 +6262,13 @@ bool FSlateApplication::OnMouseUp( const EMouseButtons::Type Button, const FVect
 	if (IsFakingTouchEvents() && Button == EMouseButtons::Left)
 	{
 		bIsFakingTouched = false;
+
+		// Faking can turn on between a press and its release, leaving the button stuck down for everyone who polls this.
+		if (GetUserIndexForMouse() == CursorUserIndex)
+		{
+			PressedMouseButtons.Remove(TranslateMouseButtonToKey(Button));
+		}
+
 		return OnTouchEnded(PlatformApplication->Cursor->GetPosition(), 0, FSlateApplicationBase::SlateAppPrimaryPlatformUser, IPlatformInputDeviceMapper::Get().GetDefaultInputDevice());
 	}
 
@@ -6514,7 +6577,7 @@ bool FSlateApplication::ProcessMouseMoveEvent( const FPointerEvent& MouseEvent, 
 {
 	SCOPE_CYCLE_COUNTER(STAT_ProcessMouseMove);
 
-	if (IsFakingTouchEvents() && !bIsGameFakingTouch && !MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+	if (IsFakingTouchEvents() && !IsGameFakingTouchEvents() && !MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
 	{
 		// If we're faking non-game touch events and the left mouse button is not down, do not process the mouse move event
 		return false;
@@ -7484,8 +7547,11 @@ void FSlateApplication::ProcessApplicationActivationEvent(bool InAppActivated)
 
 		// Clear the pressed buttons when we deactivate the application, the button state can no longer be trusted.
 		PressedMouseButtons.Reset();
+
+		// A faked touch tracks the same press, and its up will not arrive either.
+		EndFakedTouchIfDown();
 	}
-	
+
 	// Only broadcast when state has changed
 	if (StateChanged)
 	{

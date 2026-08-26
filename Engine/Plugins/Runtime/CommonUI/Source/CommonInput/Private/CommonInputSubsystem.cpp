@@ -449,7 +449,10 @@ void UCommonInputSubsystem::RecalculateCurrentInputType()
 		case ECommonInputType::Touch:
 			UE_LOGF(LogCommonInput, Log, "UCommonInputSubsystem::RecalculateCurrentInputType(): Using Touch");
 			SlateApplication.SetGameAllowsFakingTouchEvents(true);
+#if WITH_EDITOR
+			// Only PIE drives touch from the mouse; packaged builds get real touch, or -simmobile.
 			SlateApplication.SetGameIsFakingTouchEvents(LocalPlayer && LocalPlayer->ViewportClient && LocalPlayer->ViewportClient->GetUseMouseForTouch());
+#endif
 			break;
 		case ECommonInputType::MouseAndKeyboard:
 		default:				
