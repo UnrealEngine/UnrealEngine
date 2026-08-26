@@ -483,7 +483,7 @@ namespace RayTracing
 		// This task must complete before accessing StaticPrimitivesIndices/DynamicPrimitivesIndices.
 		UE::Tasks::FTask GatherRelevantPrimitivesTask;
 
-		// This task must complete before accessing RayTracingScene/RaytracingSBT when processing dynamic instances.
+		// This task must complete before the logic in FinishGatherInstances.
 		UE::Tasks::FTask FinalizeGatherRelevantPrimitivesTask;
 
 		// This task must complete before accessing StaticPrimitives/CachedStaticPrimitives.
@@ -1702,6 +1702,8 @@ namespace RayTracing
 #endif
 			}
 		}
+
+		INC_DWORD_STAT_BY(STAT_VisibleRayTracingPrimitives, TaskData.StaticPrimitives.Num() + TaskData.CachedStaticPrimitives.Num());
 	}
 
 	struct FAutoInstanceBatch
@@ -2066,6 +2068,8 @@ namespace RayTracing
 					{
 						const FGatherInstancesViewTaskData& ViewTaskData = TaskData.ViewTaskDatas[ViewIndex];
 
+						INC_DWORD_STAT_BY(STAT_VisibleRayTracingPrimitives, ViewTaskData.DynamicPrimitivesIndices.Num());
+
 						DynamicPrimitivesIndices.Reserve(DynamicPrimitivesIndices.Num() + ViewTaskData.DynamicPrimitivesIndices.Num());
 
 						for (int32 PrimitiveIndex : ViewTaskData.DynamicPrimitivesIndices)
@@ -2131,9 +2135,10 @@ namespace RayTracing
 
 		for (FGatherInstancesViewTaskData& ViewTaskData : TaskData.ViewTaskDatas)
 		{
+			// Ensure the finalize tasks have completed before continuing.
+			// They register this frame's referenced geometry groups with GRayTracingGeometryManager, which reference-based residency consumes later on the render thread.
+			// It must also be done before FDynamicRayTracingInstancesContext::Finish(...) which runs below.
 			ViewTaskData.FinalizeGatherRelevantPrimitivesTask.Wait();
-
-			INC_DWORD_STAT_BY(STAT_VisibleRayTracingPrimitives, ViewTaskData.StaticPrimitives.Num() + ViewTaskData.CachedStaticPrimitives.Num() + ViewTaskData.DynamicPrimitivesIndices.Num());
 		}
 
 		// Prepare ray tracing scene instance list
