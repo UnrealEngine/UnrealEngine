@@ -11,6 +11,7 @@
 #include "EdGraph/RigVMEdGraph.h"
 #include "EdGraph/RigVMEdGraphNode.h"
 #include "EdGraph/RigVMEdGraphSchema.h"
+#include "EdGraphSchema_K2.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/UObjectGlobals.h"
@@ -5222,8 +5223,18 @@ bool URigVMEditorAsset::OnPasteVariable(const FString& InText)
 				NewVar.Guid = FGuid::NewGuid();
 				FRigVMExternalVariable ExternalVariable = RigVMVariableUtils::ExternalVariableFromRigVMVariableDescription(NewVar);
 				FName Result = RuntimeAsset->AddHostMemberVariableFromExternal(ExternalVariable, NewVar.DefaultValue);
+				if (Result.IsNone())
+				{
+					return false;
+				}
 
-				return !Result.IsNone();
+				RuntimeAsset->SetVariableCategory(Result, NewVar.Category.ToString());
+				RuntimeAsset->SetVariableTooltip(Result, NewVar.Tooltip);
+				RuntimeAsset->SetVariableExposeOnSpawn(Result, NewVar.bExposedOnSpawn);
+				RuntimeAsset->SetVariableExposeToCinematics(Result, NewVar.bExposeToCinematics);
+				RuntimeAsset->SetVariablePrivate(Result, NewVar.bPrivate);
+
+				return true;
 			}
 		}
 		
@@ -5242,8 +5253,21 @@ bool URigVMEditorAsset::OnPasteVariable(const FString& InText)
 				FRigVMExternalVariable ExternalVariable = RigVMTypeUtils::ExternalVariableFromBPVariableDescription(Description);
 				ExternalVariable.SetName(FRigVMBlueprintUtils::FindUniqueVariableName(this, ExternalVariable.GetName().ToString()));
 				FName Result = RuntimeAsset->AddHostMemberVariableFromExternal(ExternalVariable, Description.DefaultValue);
+				if (Result.IsNone())
+				{
+					return false;
+				}
 
-				return !Result.IsNone();
+				RuntimeAsset->SetVariableCategory(Result, Description.Category.ToString());
+				if (Description.HasMetaData(FBlueprintMetadata::MD_Tooltip))
+				{
+					RuntimeAsset->SetVariableTooltip(Result, FText::FromString(Description.GetMetaData(FBlueprintMetadata::MD_Tooltip)));
+				}
+				RuntimeAsset->SetVariableExposeOnSpawn(Result, Description.HasMetaData(FBlueprintMetadata::MD_ExposeOnSpawn) && Description.GetMetaData(FBlueprintMetadata::MD_ExposeOnSpawn) == TEXT("true"));
+				RuntimeAsset->SetVariableExposeToCinematics(Result, (Description.PropertyFlags & CPF_Interp) != 0);
+				RuntimeAsset->SetVariablePrivate(Result, Description.HasMetaData(FBlueprintMetadata::MD_Private) && Description.GetMetaData(FBlueprintMetadata::MD_Private) == TEXT("true"));
+
+				return true;
 			}
 		}
 	}
