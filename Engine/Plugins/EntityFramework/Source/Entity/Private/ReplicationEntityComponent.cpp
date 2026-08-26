@@ -416,6 +416,11 @@ void replication_component::OnEntityPostNetInit()
 	bIsEntityNetInit = true;
 }
 
+void replication_component::OnEntityDetached()
+{
+	bIsEntityNetInit = false;
+}
+
 bool replication_component::PreloadAllAssets()
 {
 	if (!bEnableNetAsyncLoading)
@@ -438,12 +443,12 @@ bool replication_component::PreloadAllAssets()
 	}
 
 	int32 EntityIndex = 0;
-	TArray<verse::entity*> Entities{ Entity };
+	TArray<entity*> Entities{ Entity };
 
 	while (Entities.IsValidIndex(EntityIndex))
 	{
-		verse::entity* CurrentEntity = Entities[EntityIndex++];
-		FForEachEntityHelper::ForEachEntity(CurrentEntity, [&Entities, CurrentEntity](verse::entity* OwnedEntity)
+		entity* CurrentEntity = Entities[EntityIndex++];
+		FForEachEntityHelper::ForEachEntity(CurrentEntity, [&Entities, CurrentEntity](entity* OwnedEntity)
 		{
 			Entities.Add(OwnedEntity);
 			FEntityNetworkAccess::SetParent(OwnedEntity, CurrentEntity);
@@ -452,7 +457,7 @@ bool replication_component::PreloadAllAssets()
 	}
 
 	TWeakObjectPtr<entity> WeakEntity = Entity;
-	const verse::Assets::FPreloadAssetsAsyncDelegate EntityFinishedLoadingCallback = verse::Assets::FPreloadAssetsAsyncDelegate::CreateWeakLambda(this, [this, WeakEntity](const EAsyncLoadingResult::Type InResult)
+	const Assets::FPreloadAssetsAsyncDelegate EntityFinishedLoadingCallback = Assets::FPreloadAssetsAsyncDelegate::CreateWeakLambda(this, [this, WeakEntity](const EAsyncLoadingResult::Type InResult)
 	{
 		bRunningAsyncLoadRequests = false;
 
@@ -461,14 +466,25 @@ bool replication_component::PreloadAllAssets()
 			return;
 		}
 
-		verse::entity *const LoadedEntity = WeakEntity.Get();
-		if (InResult != EAsyncLoadingResult::Succeeded)
+		entity* LoadedEntity = WeakEntity.Get();
+
+		UE_CLOGF(InResult != EAsyncLoadingResult::Succeeded, LogNetEntity, Warning, "replication_component::PreloadAllAssets failed preloading assets for entity: %ls.", *GetNameSafe(LoadedEntity));
+
+		replication_component* RepComp = LoadedEntity->GetComponentByType<replication_component>();
+		if (!RepComp)
 		{
-			UE_LOGF(LogNetEntity, Warning, "replication_component::PreloadAllAssets failed preloading assets for entity: %ls.", *GetNameSafe(LoadedEntity));
+			UE_LOGF(LogNetEntity, Warning, "replication_component::PreloadAllAssets failed. Entity: %ls is missing its replication_component", *GetNameSafe(LoadedEntity));
+			return;
+		}
+
+		if (!RepComp->bIsEntityNetInit)
+		{
+			// The entity is no longer replicated, we cannot add it to it's parent
+			return;
 		}
 
 		// We know root entities won't get here, so the LoadedEntity must have a parent
-		entity *const ParentAsOuter = UE::SceneGraphUtil::Private::FindInitialParent(LoadedEntity);
+		entity* ParentAsOuter = UE::SceneGraphUtil::Private::FindInitialParent(LoadedEntity);
 		if (ensureMsgf(ParentAsOuter, TEXT("Only root entities can be parentless. Entity: %s with Outer: %s is not setup correctly."), *GetNameSafe(LoadedEntity), *GetNameSafe(LoadedEntity->GetOuter())))
 		{
 			// If this happens to be called twice with the same entity, they will not be duplicated
@@ -598,7 +614,11 @@ bool replication_component::PreloadComponentsAssets(TArrayView<const TNotNull<co
 		{
 			if (component* ValidComponent = WeakComponent.Get())
 			{
-				LoadedComponents.Emplace(ValidComponent);
+				// Only add the component if it is still replicated when the preloading finished
+				if (FComponentNetworkAccess::IsNetRelevant(ValidComponent))
+				{
+					LoadedComponents.Emplace(ValidComponent);
+				}
 			}
 		}
 

@@ -18,13 +18,21 @@
 struct FComponentAutomationAccess;
 struct FComponentEditorAccess;
 struct FComponentInitializerAccess;
+struct FComponentNetworkAccess;
+struct FOverriddenPropertySet;
+
 class ALevelEntity;
 class ASimulationEntity;
-struct FOverriddenPropertySet;
+class UNetComponentFactory;
 
 namespace UE::SceneGraphAPI
 {
 	struct FScopedEntityReferenceCleanup;
+}
+
+namespace verse
+{
+	class replication_component;
 }
 
 #if WITH_EDITOR
@@ -272,13 +280,26 @@ private:
 	 * DO NOT EXPORT THIS SYMBOL. WE WANT TO KEEP USAGE OF THIS HACK ISOLATED.  */
 	UWorld* GetWorldOrOuterWorldInternal() const;
 
-	EEntityNotificationState NotificationState = EEntityNotificationState::Created;
-#if TRACK_SUPER_IS_CALLED
-	bool bSuperCalled = false;
-#endif// TRACK_SUPER_IS_CALLED
-
 	// diagnosable implementation.
 	ENTITY_API TNonNullPtr<verse::diagnostic> GetDiagnostic();
+
+private:
+	friend FComponentNetworkAccess;
+	
+	/** *Client-only* Called when the component is attached by the replication system. This happens BEFORE we apply the initial replicated-data */
+	ENTITY_API void OnNetAttach();
+	/** *Client-only* Called when the component is no-longer attached to the replication system. This means it will no longer receive replicated data from the authority. Stable components may get re-attached and get re-netinitialized later. */
+	ENTITY_API void OnNetDetach();
+
+private:
+
+	EEntityNotificationState NotificationState = EEntityNotificationState::Created;
+
+	/** *Client-only* Set to true while the component is replicated and receiving data from the authority */
+	bool bIsNetRelevant:1 = false;
+#if TRACK_SUPER_IS_CALLED
+	bool bSuperCalled:1 = false;
+#endif// TRACK_SUPER_IS_CALLED
 };
 
 namespace SceneGraph
@@ -322,5 +343,29 @@ struct FComponentInitializerAccess
 	inline static void InitializeEntityProperty(TNotNull<verse::component*> Comp, TNotNull<verse::entity*> Entity)
 	{
 		Comp->InitializeEntityPropertyInternal(Entity);
+	}
+};
+
+/** Gives replication classes access to some private entity functions */
+struct FComponentNetworkAccess
+{
+private:
+	friend verse::replication_component;
+	friend UNetComponentFactory;	
+
+	static void OnNetAttach(verse::component* Component)
+	{
+		Component->OnNetAttach();
+	}
+
+	static void OnNetDetach(verse::component* Component)
+	{
+		Component->OnNetDetach();
+	}
+
+	/** *Client-only* Returns true when the component is replicated and receiving data from the authority */
+	static bool IsNetRelevant(verse::component* Component)
+	{
+		return Component->bIsNetRelevant;
 	}
 };

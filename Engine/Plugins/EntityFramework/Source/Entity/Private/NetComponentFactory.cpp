@@ -102,6 +102,11 @@ UNetObjectFactory::FInstantiateResult UNetComponentFactory::InstantiateReplicate
 
 		return InstantiateResult;
 	}
+
+	auto OnComponentInstantiated = [](verse::component* ReplicatedComponent)
+	{
+		FComponentNetworkAccess::OnNetAttach(ReplicatedComponent);
+	};
 	
 	const FNetBaseSubObjectCreationHeader* BaseHeader = static_cast<const FNetBaseSubObjectCreationHeader*>(Header);
 
@@ -114,7 +119,7 @@ UNetObjectFactory::FInstantiateResult UNetComponentFactory::InstantiateReplicate
 		UObject* StableObject = Bridge->ResolveObjectReference(ComponentHeader->ObjectReference, Context.ResolveContext);
 		if (StableObject == nullptr || IsValid(StableObject) == false)
 		{
-			FInstantiateResult InstantiateResult;
+			FInstantiateResult ErrorResult;
 			if (UE_LOG_ACTIVE(LogNetEntity, Error))
 			{
 				const FString ObjectReferenceStr = Bridge->DescribeObjectReference(ComponentHeader->ObjectReference, Context.ResolveContext);
@@ -124,31 +129,31 @@ UNetObjectFactory::FInstantiateResult UNetComponentFactory::InstantiateReplicate
 				// If we got an invalid object trigger an ensure because this means something is very wrong.
 				ensureMsgf(StableObject == nullptr, TEXT("Received an invalid object via reference: %s"), *ObjectReferenceStr);
 
-				InstantiateResult.FailureDiagnosticMessage = FString::Printf(TEXT("Stable component not found. Reference: %s"), *ObjectReferenceStr);
+				ErrorResult.FailureDiagnosticMessage = FString::Printf(TEXT("Stable component not found. Reference: %s"), *ObjectReferenceStr);
 			}
 			else
 			{
 				// Still ensure even if LogIris Error is disabled.
 				ensureMsgf(StableObject == nullptr, TEXT("Received an invalid object via reference: %s"), *Bridge->DescribeObjectReference(ComponentHeader->ObjectReference, Context.ResolveContext));
 			}
-			return InstantiateResult;
+			return ErrorResult;
 		}
 
 		const TSubclassOf<verse::component> ComponentClass = StableObject->GetClass();
 		if (ComponentClass.Get() == nullptr)
 		{
-			FInstantiateResult InstantiateResult;
+			FInstantiateResult ErrorResult;
 			if (UE_LOG_ACTIVE(LogNetEntity, Error))
 			{
 				const FString ComponentStr = GetNameSafe(StableObject);
 				const FString ComponentClassStr = GetNameSafe(StableObject->GetClass());
 				UE_LOGF(LogNetEntity, Error, "%s %ls: stable component: %ls of class: %ls is not derived from verse::component.", __FUNCTION__, *Context.Handle.ToString(), *ComponentStr, *ComponentClassStr);
-				InstantiateResult.FailureDiagnosticMessage = FString::Printf(TEXT("Stable component not derived from verse::component. Component: %s, ComponentClass: %s"), *ComponentStr, *ComponentClassStr);
+				ErrorResult.FailureDiagnosticMessage = FString::Printf(TEXT("Stable component not derived from verse::component. Component: %s, ComponentClass: %s"), *ComponentStr, *ComponentClassStr);
 			}
 
 			ensure(false);
 
-			return InstantiateResult;
+			return ErrorResult;
 		}
 
 		verse::component* StableComponent = CastChecked<verse::component>(StableObject);
@@ -169,6 +174,8 @@ UNetObjectFactory::FInstantiateResult UNetComponentFactory::InstantiateReplicate
 			*Context.Handle.ToString(),
 			*GetNameSafe(StableComponent), StableComponent,
 			*GetNameSafe(Entity), Entity);
+
+		OnComponentInstantiated(StableComponent);
 		
 		// Attach to this stable component
 		return FInstantiateResult
@@ -185,17 +192,16 @@ UNetObjectFactory::FInstantiateResult UNetComponentFactory::InstantiateReplicate
 	UObject* Template = Bridge->ResolveObjectReference(ComponentHeader->TemplateReference, Context.ResolveContext);
 	if (!Template)
 	{
-		FInstantiateResult InstantiateResult;
+		FInstantiateResult ErrorResult;
 		if (UE_LOG_ACTIVE(LogNetEntity, Error))
 		{
 			const FString TemplateReferenceStr = Bridge->DescribeObjectReference(ComponentHeader->TemplateReference, Context.ResolveContext);
 			UE_LOGF(LogNetEntity, Error, "%s Unable to resolve template: %ls, cannot instantiate dynamic component: %ls", __FUNCTION__, *TemplateReferenceStr, *Context.Handle.ToString());
-			InstantiateResult.FailureDiagnosticMessage = FString::Printf(TEXT("Dynamic component template not found. TemplateReference: %s"), *TemplateReferenceStr);
+			ErrorResult.FailureDiagnosticMessage = FString::Printf(TEXT("Dynamic component template not found. TemplateReference: %s"), *TemplateReferenceStr);
 		}
 
 		ensure(Template);
-
-		return InstantiateResult;
+		return ErrorResult;
 	}
 
 	// Use the template's class to find compatible components.
@@ -204,17 +210,16 @@ UNetObjectFactory::FInstantiateResult UNetComponentFactory::InstantiateReplicate
 	// If the template class is not derived from verse::component
 	if (ComponentClass.Get() == nullptr)
 	{
-		FInstantiateResult InstantiateResult;
+		FInstantiateResult ErrorResult;
 		if (UE_LOG_ACTIVE(LogNetEntity, Error))
 		{
 			const FString TemplateClassStr = GetNameSafe(Template->GetClass());
 			UE_LOGF(LogNetEntity, Error, "%s resolved template: %ls of class: %ls but it isn't a verse::component subclass. Cannot instantiate %ls.", __FUNCTION__, *GetNameSafe(Template), *TemplateClassStr, *Context.Handle.ToString());
-			InstantiateResult.FailureDiagnosticMessage = FString::Printf(TEXT("Dynamic component template isn't a verse::component subclass. TemplateClass: %s"), *TemplateClassStr);
+			ErrorResult.FailureDiagnosticMessage = FString::Printf(TEXT("Dynamic component template isn't a verse::component subclass. TemplateClass: %s"), *TemplateClassStr);
 		}
 
 		ensure(Template->GetClass()->IsChildOf<verse::component>());
-
-		return InstantiateResult;
+		return ErrorResult;
 	}
 
 	// Look if a component of this type already exists in the entity
@@ -231,6 +236,8 @@ UNetObjectFactory::FInstantiateResult UNetComponentFactory::InstantiateReplicate
 		if (bIsAttachable)
 		{
 			UE_LOGF(LogNetEntity, Verbose, "%s %ls: Found existing component: %ls of class: %ls in Entity: %ls. Reusing it instead of spawning a new component", __FUNCTION__, *Context.Handle.ToString(), *GetNameSafe(ExistingComponent), *GetNameSafe(ComponentClass), *Bridge->PrintObjectFromNetRefHandle(Context.RootObjectOfSubObject));
+
+			OnComponentInstantiated(ExistingComponent);
 
 			return FInstantiateResult
 			{
@@ -251,7 +258,13 @@ UNetObjectFactory::FInstantiateResult UNetComponentFactory::InstantiateReplicate
 		*GetNameSafe(ComponentClass),
 		*Bridge->PrintObjectFromNetRefHandle(Context.RootObjectOfSubObject));
 
-	return Super::InstantiateReplicatedObjectFromHeader(Context, Header);
+	const FInstantiateResult Result = Super::InstantiateReplicatedObjectFromHeader(Context, Header);
+	if (Result.Instance)
+	{
+		OnComponentInstantiated(CastChecked<verse::component>(Result.Instance));
+	}
+
+	return Result;
 }
 
 void UNetComponentFactory::DetachedFromReplication(const FDetachContext& Context, const TOptional<FSubObjectDetachContext>& SubObjectContext)
@@ -279,6 +292,7 @@ void UNetComponentFactory::DetachedFromReplication(const FDetachContext& Context
 	}
 
 	verse::component* DetachedComponent = CastChecked<verse::component>(Context.DetachedInstance);
+	FComponentNetworkAccess::OnNetDetach(DetachedComponent);
 
 	if (verse::entity* Entity = DetachedComponent->GetEntity())
 	{

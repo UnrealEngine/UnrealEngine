@@ -835,7 +835,12 @@ void UNetEntityFactory::OnPostReceiveUpdate()
 	{
 		if (verse::entity* Entity = DetachRequest.Entity.Get())
 		{
-			Entity->RemoveFromParent();
+			if (verse::replication_component* RepComp = Entity->GetComponentByType<verse::replication_component>())
+			{
+				RepComp->OnEntityDetached();
+			}
+
+			Entity->RemoveFromParentNative();
 
 			// Dynamic entities and static destroyed entities are marked for garbage until UE-349269 is done
 			if (!Entity->IsNameStableForNetworking() || DetachRequest.bFullyDestroy)

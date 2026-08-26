@@ -228,6 +228,13 @@ private:
 	 * Called on the client when a static or dynamic replicated entity has applied all it's initial replicated properties and instantiated it's replicated subobjects. 
 	 */
 	void OnEntityPostNetInit();
+
+	/**
+	 * Called on the client when the entity is no longer replicated and relevant.
+	 * For stable entities they might become relevant again and get PostNetInit called on them again. 
+	 * For dynamic entities this is a final state.
+	 */
+	void OnEntityDetached();
 	
 	//TODO: Deprecate this along with Entity.Net.AddComponentsInBatch
 	void OnDynamicComponentNetInit(verse::component* Component);

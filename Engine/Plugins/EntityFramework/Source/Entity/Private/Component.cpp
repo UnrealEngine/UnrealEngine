@@ -973,6 +973,16 @@ TNonNullPtr<diagnostic> component::GetDiagnostic()
 	return diagnostic::New(FStringToVerseString(GetFullNameSafe(this)));
 }
 
+void component::OnNetAttach()
+{
+	bIsNetRelevant = true;
+}
+
+void component::OnNetDetach()
+{
+	bIsNetRelevant = false;
+}
+
 namespace SceneGraph
 {
 	TNonNullPtr<entity> GetSelfEntityForComponentInitialization()
