@@ -418,6 +418,10 @@ FReply SConstraintList::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& 
 	if (InKeyEvent.GetKey() == EKeys::Escape)
 	{
 		ListView->ClearSelection();
+		// ClearSelection() broadcasts with ESelectInfo::Direct, which OnListViewSelectionChanged ignores, so the
+		// cleared selection never reaches the view model and the viewport highlights are left behind. Notify an
+		// empty selection explicitly (as a normal full deselect would) so the visualized constraints clear too.
+		ListViewModel->NotifySelectionChange(TArray<TWeakObjectPtr<UTickableConstraint>>());
 		return FReply::Handled();
 	}
 	
