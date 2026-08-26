@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Logging/LogMacros.h"
+#include "Misc/StringFormatArg.h"
 
 THIRD_PARTY_INCLUDES_START
 

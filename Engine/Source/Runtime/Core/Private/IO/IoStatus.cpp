@@ -9,6 +9,7 @@
 #include "Experimental/UnifiedError/UnifiedError.h"
 #include "Experimental/IO/IoStatusError.h"
 #include "Math/UnrealMathUtility.h"
+#include "Misc/StringFormatArg.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogIoStatus, Log, All);
 

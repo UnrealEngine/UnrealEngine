@@ -1450,12 +1450,12 @@ public:
 	 */
 	[[nodiscard]] static UE_STRING_CLASS Format(const FmtCharType* InFormatString, const UE_JOIN(UE_STRING_CLASS, FormatNamedArguments)& InNamedArguments)
 	{
-		return FormatImpl((const ElementType*)InFormatString, InNamedArguments);
+		return FormatNamedImpl((const ElementType*)InFormatString, InNamedArguments);
 	}
 #ifdef UE_STRING_PRINTF_FMT_CHARTYPE2
 	[[nodiscard]] static UE_STRING_CLASS Format(const FmtCharType2* InFormatString, const UE_JOIN(UE_STRING_CLASS, FormatNamedArguments)& InNamedArguments)
 	{
-		return FormatImpl((const ElementType*)InFormatString, InNamedArguments);
+		return FormatNamedImpl((const ElementType*)InFormatString, InNamedArguments);
 	}
 #endif
 
@@ -1467,18 +1467,18 @@ public:
 	 */
 	[[nodiscard]] static UE_STRING_CLASS Format(const FmtCharType* InFormatString, const FStringFormatOrderedArguments& InOrderedArguments)
 	{
-		return FormatImpl((const ElementType*)InFormatString, InOrderedArguments);
+		return FormatOrderedImpl((const ElementType*)InFormatString, InOrderedArguments);
 	}
 #ifdef UE_STRING_PRINTF_FMT_CHARTYPE2
 	[[nodiscard]] static UE_STRING_CLASS Format(const FmtCharType2* InFormatString, const FStringFormatOrderedArguments& InOrderedArguments)
 	{
-		return FormatImpl((const ElementType*)InFormatString, InOrderedArguments);
+		return FormatOrderedImpl((const ElementType*)InFormatString, InOrderedArguments);
 	}
 #endif
 
 private:
-	static CORE_API UE_STRING_CLASS FormatImpl(const ElementType* InFormatString, const UE_JOIN(UE_STRING_CLASS, FormatNamedArguments)& InNamedArguments);
-	static CORE_API UE_STRING_CLASS FormatImpl(const ElementType* InFormatString, const FStringFormatOrderedArguments& InOrderedArguments);
+	static CORE_API UE_STRING_CLASS FormatNamedImpl(const ElementType* InFormatString, const UE_JOIN(UE_STRING_CLASS, FormatNamedArguments)& InNamedArguments);
+	static CORE_API UE_STRING_CLASS FormatOrderedImpl(const ElementType* InFormatString, const FStringFormatOrderedArguments& InOrderedArguments);
 public:
 
 	/** Returns a string containing only the Ch character */

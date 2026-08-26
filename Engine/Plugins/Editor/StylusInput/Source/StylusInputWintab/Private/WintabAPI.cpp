@@ -1,7 +1,7 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WintabAPI.h"
-
+#include "Misc/StringFormatArg.h"
 #include <StylusInputUtils.h>
 #include <Windows/WindowsPlatformProcess.h>
 

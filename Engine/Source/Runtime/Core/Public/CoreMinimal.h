@@ -67,6 +67,7 @@
 #include "Containers/UnrealString.h"
 #include "Containers/Array.h"
 #include "Misc/FrameNumber.h"
+#include "Misc/StringFormatArg.h"
 #include "Misc/Timespan.h"
 #include "Containers/StringConv.h"
 #include "UObject/UnrealNames.h"

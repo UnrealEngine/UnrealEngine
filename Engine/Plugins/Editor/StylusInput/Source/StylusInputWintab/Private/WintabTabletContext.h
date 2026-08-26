@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -6,6 +6,7 @@
 #include <StylusInputTabletContext.h>
 #include <StylusInputUtils.h>
 #include <Math/IntRect.h>
+#include "Misc/StringFormatArg.h"
 
 #include "WintabAPI.h"
 

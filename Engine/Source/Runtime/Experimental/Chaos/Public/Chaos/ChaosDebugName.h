@@ -3,6 +3,7 @@
 
 #include "ChaosDebugNameDefines.h"
 #include "Containers/UnrealString.h"
+#include "Misc/StringFormatArg.h"
 #include "Templates/SharedPointer.h"
 
 #define UE_API CHAOS_API

@@ -2,9 +2,7 @@
 
 #pragma once
 
-// HEADER_UNIT_SKIP - Included through UnrealString.h
-
-#include "Containers/ContainersFwd.h"
+#include "Containers/UnrealString.h"
 
 /** An argument supplied to FString::Format */
 struct FStringFormatArg

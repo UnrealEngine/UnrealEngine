@@ -11,6 +11,7 @@
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
+#include "Misc/StringFormatArg.h"
 #include "Containers/Ticker.h"
 #include "Containers/Queue.h"
 #include "Async/Future.h"

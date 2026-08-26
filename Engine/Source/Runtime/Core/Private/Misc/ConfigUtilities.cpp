@@ -8,6 +8,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/FileHelper.h"
+#include "Misc/StringFormatArg.h"
 #include "Tasks/Pipe.h"
 
 #if PLATFORM_WRITES_ARE_SLOW

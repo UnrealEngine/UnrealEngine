@@ -7,6 +7,7 @@
 #include <Windows/HideWindowsPlatformAtomics.h>
 
 #include <StylusInputUtils.h>
+#include "Misc/StringFormatArg.h"
 
 using namespace UE::StylusInput::Private;
 

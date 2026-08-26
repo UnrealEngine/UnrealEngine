@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Broadcast/OutputDevices/AvaBroadcastDisplayDeviceManager.h"
-
+#include "Misc/StringFormatArg.h"
 #include "Templates/RefCounting.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogAvaDisplayDeviceManager, Log, All);

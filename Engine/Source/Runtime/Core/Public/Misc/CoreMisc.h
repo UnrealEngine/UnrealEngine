@@ -15,6 +15,7 @@
 #include "Math/IntPoint.h"
 #include "Misc/Build.h"
 #include "Misc/Exec.h"
+#include "Misc/StringFormatArg.h"
 #include "Templates/Function.h"
 #include "UObject/NameTypes.h"
 

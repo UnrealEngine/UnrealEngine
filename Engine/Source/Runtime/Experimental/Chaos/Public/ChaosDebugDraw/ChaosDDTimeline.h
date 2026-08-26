@@ -8,6 +8,7 @@
 #include "HAL/CriticalSection.h"
 #include "Math/Sphere.h"
 #include "Misc/ScopeLock.h"
+#include "Misc/StringFormatArg.h"
 
 #if CHAOS_DEBUG_DRAW
 

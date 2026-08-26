@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ControlFlow.h"
+#include "Misc/StringFormatArg.h"
 
 static int32 UnnamedControlFlowBranchCounter = 0;
 

@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CaptureThirdPartyNodeUtils.h"
-
 #include "HAL/PlatformProcess.h"
+#include "Misc/StringFormatArg.h"
 
 namespace UE::CaptureManager
 {

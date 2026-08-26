@@ -5,6 +5,7 @@
 #include "HAL/Platform.h"
 #include "Internationalization/Text.h"
 #include "Memory/SharedBuffer.h"
+#include "Misc/StringFormatArg.h"
 #include "Templates/Function.h"
 #include "TraceServices/Model/AnalysisSession.h"
 #include "UObject/NameTypes.h"

@@ -7,7 +7,7 @@
 #include <StylusInputUtils.h>
 #include <Math/IntRect.h>
 #include <Math/Vector.h>
-
+#include "Misc/StringFormatArg.h"
 #include "RealTimeStylusUtils.h"
 
 // The following includes are needed for 'GUID' type.

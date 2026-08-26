@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Discovery/Communication/DiscoveryPacket.h"
+#include "Misc/StringFormatArg.h"
 
 namespace UE::CaptureManager
 {

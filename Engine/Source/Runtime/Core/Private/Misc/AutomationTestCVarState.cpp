@@ -7,6 +7,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/CString.h"
 #include "Misc/StringBuilder.h"
+#include "Misc/StringFormatArg.h"
 
 DEFINE_LOG_CATEGORY(LogSharedCVarState);
 

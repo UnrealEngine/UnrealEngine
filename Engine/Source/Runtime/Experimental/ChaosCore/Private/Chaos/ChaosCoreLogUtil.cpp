@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Chaos/ChaosCoreLogUtil.h"
 #include "CoreTypes.h"
+#include "Misc/StringFormatArg.h"
 
 namespace Chaos
 {

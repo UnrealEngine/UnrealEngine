@@ -6,7 +6,7 @@
 #include <shtypes.h>
 #include <StylusInputUtils.h>
 #include <Windows/WindowsPlatformProcess.h>
-
+#include "Misc/StringFormatArg.h"
 #include "RealTimeStylusUtils.h"
 
 #define LOG_PREAMBLE "RealTimeStylusAPI"

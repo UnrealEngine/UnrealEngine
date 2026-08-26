@@ -6,6 +6,7 @@
 #include "Containers/Utf8String.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ExpressionParser.h"
+#include "Misc/StringFormatArg.h"
 
 #define LOCTEXT_NAMESPACE "StringFormatter"
 
@@ -511,37 +512,37 @@ TStringFormatter<CharType>& GetDefaultFormatter()
 	return DefaultFormatter;
 }
 
-FAnsiString FAnsiString::FormatImpl(const ANSICHAR* InFormatString, const FAnsiStringFormatNamedArguments& InNamedArguments)
+FAnsiString FAnsiString::FormatNamedImpl(const ANSICHAR* InFormatString, const FAnsiStringFormatNamedArguments& InNamedArguments)
 {
 	TStringFormatter<ANSICHAR>& DefaultFormatter = GetDefaultFormatter<ANSICHAR>();
 	return DefaultFormatter.Format(InFormatString, InNamedArguments);
 }
 
-FAnsiString FAnsiString::FormatImpl(const ANSICHAR* InFormatString, const FStringFormatOrderedArguments& InOrderedArguments)
+FAnsiString FAnsiString::FormatOrderedImpl(const ANSICHAR* InFormatString, const FStringFormatOrderedArguments& InOrderedArguments)
 {
 	TStringFormatter<ANSICHAR>& DefaultFormatter = GetDefaultFormatter<ANSICHAR>();
 	return DefaultFormatter.Format(InFormatString, InOrderedArguments);
 }
 
-FString FString::FormatImpl(const TCHAR* InFormatString, const FStringFormatNamedArguments& InNamedArguments)
+FString FString::FormatNamedImpl(const TCHAR* InFormatString, const FStringFormatNamedArguments& InNamedArguments)
 {
 	TStringFormatter<TCHAR>& DefaultFormatter = GetDefaultFormatter<TCHAR>();
 	return DefaultFormatter.Format(InFormatString, InNamedArguments);
 }
 
-FString FString::FormatImpl(const TCHAR* InFormatString, const FStringFormatOrderedArguments& InOrderedArguments)
+FString FString::FormatOrderedImpl(const TCHAR* InFormatString, const FStringFormatOrderedArguments& InOrderedArguments)
 {
 	TStringFormatter<TCHAR>& DefaultFormatter = GetDefaultFormatter<TCHAR>();
 	return DefaultFormatter.Format(InFormatString, InOrderedArguments);
 }
 
-FUtf8String FUtf8String::FormatImpl(const UTF8CHAR* InFormatString, const FUtf8StringFormatNamedArguments& InNamedArguments)
+FUtf8String FUtf8String::FormatNamedImpl(const UTF8CHAR* InFormatString, const FUtf8StringFormatNamedArguments& InNamedArguments)
 {
 	TStringFormatter<UTF8CHAR>& DefaultFormatter = GetDefaultFormatter<UTF8CHAR>();
 	return DefaultFormatter.Format(InFormatString, InNamedArguments);
 }
 
-FUtf8String FUtf8String::FormatImpl(const UTF8CHAR* InFormatString, const FStringFormatOrderedArguments& InOrderedArguments)
+FUtf8String FUtf8String::FormatOrderedImpl(const UTF8CHAR* InFormatString, const FStringFormatOrderedArguments& InOrderedArguments)
 {
 	TStringFormatter<UTF8CHAR>& DefaultFormatter = GetDefaultFormatter<UTF8CHAR>();
 	return DefaultFormatter.Format(InFormatString, InOrderedArguments);
