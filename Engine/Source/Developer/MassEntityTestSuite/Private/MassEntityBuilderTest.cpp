@@ -369,6 +369,32 @@ namespace UE::Mass::Test::EntityBuilder
 	};
 	IMPLEMENT_AI_INSTANT_TEST(FPassOver, "System.Mass.EntityBuilder.PassOver");
 
+	struct FMoveAssignComposition : FEntityTestBase
+	{
+		virtual bool InstantTest() override
+		{
+			FEntityBuilder SourceBuilder(*EntityManager.Get());
+			SourceBuilder.SetForceDeferredCommit(false)
+				.Add<FTestFragment_Float>();
+
+			FEntityBuilder TargetBuilder(*EntityManager.Get());
+			TargetBuilder.Add<FTestFragment_Int>();
+			// forcing the target's archetype cache so the move has to refresh it, not just the composition
+			(void)TargetBuilder.GetArchetypeHandle();
+
+			TargetBuilder = MoveTemp(SourceBuilder);
+			AITEST_FALSE("The moved-from builder is invalid", SourceBuilder.IsValid());
+
+			const FMassEntityHandle CreatedEntity = TargetBuilder.Commit();
+			AITEST_TRUE("The moved-into builder committed successfully", EntityManager->IsEntityActive(CreatedEntity));
+			AITEST_EQUAL("The created entity's archetype matches the source builder's composition"
+				, EntityManager->GetArchetypeForEntity(CreatedEntity), FloatsArchetype);
+
+			return true;
+		}
+	};
+	IMPLEMENT_AI_INSTANT_TEST(FMoveAssignComposition, "System.Mass.EntityBuilder.MoveAssignComposition");
+
 	struct FBuilderReuse : FEntityTestBase
 	{
 		virtual bool InstantTest() override
