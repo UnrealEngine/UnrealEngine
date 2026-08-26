@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Delegates/Delegate.h"
+#include "Misc/TransactionObjectEvent.h"
 #include "UObject/StructOnScope.h"
 #include "ConcertTransactionEvents.h"
 #include "IdentifierTable/ConcertIdentifierTable.h"
@@ -154,6 +155,26 @@ public:
 
 	/** Callback when a conflict occurs on pending transactions. */
 	virtual FOnConcertConflictResolutionForPendingSend& OnConflictResolutionForPendingSend() = 0;
+
+	/** An object changed by a local transaction, and the delta its author computed for it. */
+	struct FLocalTransactionObject
+	{
+		UObject* Object = nullptr;
+		FTransactionObjectChange ObjectChange;
+	};
+
+	/**
+	 * Push a transaction that only this bridge tracks, bypassing the editor transaction system.
+	 *
+	 * This is for callers that have already computed their own object deltas and deliberately don't want their changes in
+	 * the undo buffer. The update is captured and notified during end-frame processing like any other transaction.
+	 *
+	 * @param InTransactionTitle	The title to report the transaction under.
+	 * @param InChangedObjects		The objects that changed, in the order they should be applied. Every entry must name an
+	 *								object. Objects the caller destroyed must still be listed, recorded while they still had
+	 *								the name and outer they were replicated with.
+	 */
+	virtual void AddLocalTransaction(const FText& InTransactionTitle, TConstArrayView<FLocalTransactionObject> InChangedObjects) = 0;
 
 	/**
 	 * Can we currently apply a remote transaction event to this local instance?

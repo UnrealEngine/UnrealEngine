@@ -26,6 +26,7 @@ public:
 	virtual bool CanApplyRemoteTransaction() const override;
 	virtual FOnApplyTransaction& OnApplyTransaction() override;
 	virtual FOnConcertConflictResolutionForPendingSend& OnConflictResolutionForPendingSend() override;
+	virtual void AddLocalTransaction(const FText& InTransactionTitle, TConstArrayView<FLocalTransactionObject> InChangedObjects) override;
 
 	virtual void ApplyRemoteTransaction(const FConcertTransactionEventBase& InEvent, const FConcertSessionVersionInfo* InVersionInfo, const TArray<FName>& InPackagesToProcess, const FConcertLocalIdentifierTable* InLocalIdentifierTablePtr, const bool bIsSnapshot, FRemoteTransactionResult* ResultInfo = nullptr) override;
 	virtual void ApplyRemoteTransaction(const FConcertTransactionEventBase& InEvent, const FConcertSessionVersionInfo* InVersionInfo, const TArray<FName>& InPackagesToProcess, const FConcertLocalIdentifierTable* InLocalIdentifierTablePtr, const bool bIsSnapshot, const FConcertSyncWorldRemapper& ConcertSyncWorldRemapper, FRemoteTransactionResult* ResultInfo = nullptr) override;

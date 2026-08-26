@@ -843,6 +843,35 @@ FOnConcertConflictResolutionForPendingSend& FConcertClientTransactionBridge::OnC
 	return OnConflictResolutionForPendingSendDelegate;
 }
 
+void FConcertClientTransactionBridge::AddLocalTransaction(const FText& InTransactionTitle, TConstArrayView<FLocalTransactionObject> InChangedObjects)
+{
+	const FTransactionContext TransactionContext(FGuid::NewGuid(), FGuid::NewGuid(), InTransactionTitle, TEXT("AddLocalTransaction"), nullptr);
+
+	HandleTransactionStateChanged(TransactionContext, ETransactionStateEventType::TransactionStarted);
+
+	// The start is dropped while local transactions are being ignored, leaving nothing to report the objects against.
+	if (!OngoingTransactions.Contains(TransactionContext.OperationId))
+	{
+		return;
+	}
+
+	for (const FLocalTransactionObject& ChangedObject : InChangedObjects)
+	{
+		// Reported against the array the caller built, rather than as a null dereference frames deeper where nothing
+		// identifies which entry was left unset.
+		if (!ensureMsgf(ChangedObject.Object, TEXT("'%s' listed a changed object with no object"), *InTransactionTitle.ToString()))
+		{
+			continue;
+		}
+
+		const FTransactionObjectEvent TransactionEvent(TransactionContext.TransactionId, TransactionContext.OperationId, ETransactionObjectEventType::Finalized,
+			ETransactionObjectChangeCreatedBy::TransactionRecord, ChangedObject.ObjectChange, nullptr);
+		HandleObjectTransacted(ChangedObject.Object, TransactionEvent);
+	}
+
+	HandleTransactionStateChanged(TransactionContext, ETransactionStateEventType::TransactionFinalized);
+}
+
 
 void FConcertClientTransactionBridge::ApplyRemoteTransaction(const FConcertTransactionEventBase& InEvent, const FConcertSessionVersionInfo* InVersionInfo, const TArray<FName>& InPackagesToProcess, const FConcertLocalIdentifierTable* InLocalIdentifierTablePtr, const bool bIsSnapshot, FRemoteTransactionResult* ResultInfo)
 {
