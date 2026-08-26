@@ -284,8 +284,14 @@ public:
 
 	UE_API void Init();
 	UE_API void FullRefresh() const;
+
+	// Record rows that were added/removed to be turned into (or removed from) Outliner items.
 	UE_API void OnMonitoredRowsAdded(DataStorage::FRowHandleArrayView InRows);
 	UE_API void OnMonitoredRowsRemoved(DataStorage::FRowHandleArrayView InRows);
+
+	// Broadcast the hierarchy changes for any rows recorded the monitor node. 
+	// Has to run after the query stack has finished updating so that the filters have had a chance to run on the added rows.
+	UE_API void ProcessPendingMonitoredRows();
 
 	// TEDS construct getters
 	UE_API DataStorage::ICoreProvider* GetStorage() const;
@@ -473,9 +479,10 @@ protected:
 	DataStorage::QueryHandle AdditionalAddObserverQuery = DataStorage::InvalidQueryHandle;
 	DataStorage::QueryHandle AdditionalRemoveObserverQuery = DataStorage::InvalidQueryHandle;
 
-	// Pending rows from the additional add observers, combined so that one ticker drains them per frame
-	DataStorage::FRowHandleArray AdditionalObserverPendingAddRows;
-	bool bAdditionalObserverPendingAddRows = false;
+	// Rows recorded by the row monitor node and the additional observer queries that still need to be reflected in the Outliner's tree.
+	// These are processed once per tick by ProcessPendingMonitoredRows(), after the query stack has been updated.
+	DataStorage::FRowHandleArray PendingAddedRows;
+	DataStorage::FRowHandleArray PendingRemovedRows;
 
 	// Handle to keep track of the lifetime of the OnChanged delegate handler for the SelectionSet
 	// This handler is responsible for setting bSelectionDirty

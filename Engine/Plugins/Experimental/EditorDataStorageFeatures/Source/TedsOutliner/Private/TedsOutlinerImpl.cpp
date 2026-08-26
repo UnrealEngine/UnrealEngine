@@ -472,36 +472,73 @@ void FTedsOutlinerImpl::FullRefresh() const
 
 void FTedsOutlinerImpl::OnMonitoredRowsAdded(DataStorage::FRowHandleArrayView InRows)
 {
-	// Refresh queries so that the added rows can pass through the filters if applied
-	RefreshQueries();
-
-	const bool bHasNoActiveFilters = FilterNodes.IsEmpty() && ClassFilterNodes.IsEmpty();
-	for (DataStorage::RowHandle RowToAdd : InRows)
-	{
-		// Don't display the new row unless it is in the filtered row list, but there is no need to check if there are no filters active
-		if (bHasNoActiveFilters || FinalCombinedRowNode->GetRows().Contains(RowToAdd))
-		{
-			// If the row we are adding is selected, we are probably synced to some external selection and the Outliner needs to update selection
-			if (Storage->HasColumns<FTypedElementSelectionColumn>(RowToAdd))
-			{
-				bSelectionDirty = true;
-			}
-			FSceneOutlinerHierarchyChangedData EventData;
-			EventData.Type = FSceneOutlinerHierarchyChangedData::Added;
-			EventData.Items.Add(SceneOutlinerMode->CreateItemFor<FTedsOutlinerTreeItem>(FTedsOutlinerTreeItem(RowToAdd, AsShared())));
-			HierarchyChangedEvent.Broadcast(EventData);
-		}
-	}
+	PendingAddedRows.Append(InRows);
 }
 
 void FTedsOutlinerImpl::OnMonitoredRowsRemoved(DataStorage::FRowHandleArrayView InRows)
 {
-	for (DataStorage::RowHandle RowToRemove : InRows)
+	PendingRemovedRows.Append(InRows);
+}
+
+void FTedsOutlinerImpl::ProcessPendingMonitoredRows()
+{
+	// Move the pending rows out before broadcasting in case a listener ends up recording more rows
+	DataStorage::FRowHandleArray AddedRows = MoveTemp(PendingAddedRows);
+	DataStorage::FRowHandleArray RemovedRows = MoveTemp(PendingRemovedRows);
+	PendingAddedRows.Empty();
+	PendingRemovedRows.Empty();
+
+	if (!AddedRows.IsEmpty())
 	{
-		FSceneOutlinerHierarchyChangedData EventData;
-		EventData.Type = FSceneOutlinerHierarchyChangedData::Removed;
-		EventData.ItemIDs.Add(RowToRemove);
-		HierarchyChangedEvent.Broadcast(EventData);
+		// The same row can be recorded by both the monitor node and the additional observer queries
+		AddedRows.Sort();
+		AddedRows.MakeUnique();
+
+		const bool bHasNoActiveFilters = FilterNodes.IsEmpty() && ClassFilterNodes.IsEmpty();
+		for (DataStorage::RowHandle RowToAdd : AddedRows.GetRows())
+		{
+			// The row could have been destroyed again between the observer recording it and this running
+			if (!Storage->IsRowAvailable(RowToAdd))
+			{
+				continue;
+			}
+
+			// Don't display the new row unless it is in the filtered row list, but there is no need to check if there are no filters active
+			if (bHasNoActiveFilters || FinalCombinedRowNode->GetRows().Contains(RowToAdd))
+			{
+				// If the row we are adding is selected, we are probably synced to some external selection and the Outliner needs to update selection
+				if (Storage->HasColumns<FTypedElementSelectionColumn>(RowToAdd))
+				{
+					bSelectionDirty = true;
+				}
+				
+				FSceneOutlinerHierarchyChangedData EventData;
+				EventData.Type = FSceneOutlinerHierarchyChangedData::Added;
+				EventData.Items.Add(SceneOutlinerMode->CreateItemFor<FTedsOutlinerTreeItem>(FTedsOutlinerTreeItem(RowToAdd, AsShared())));
+				HierarchyChangedEvent.Broadcast(EventData);
+			}
+		}
+	}
+
+	if (!RemovedRows.IsEmpty())
+	{
+		RemovedRows.Sort();
+		RemovedRows.MakeUnique();
+
+		for (DataStorage::RowHandle RowToRemove : RemovedRows.GetRows())
+		{
+			// A monitored column being removed doesn't necessarily mean the row should leave the Outliner, it can still match the query
+			// through another condition so make sure it's not in the results.
+			if (RowHandleSortNode->GetRows().Contains(RowToRemove))
+			{
+				continue;
+			}
+
+			FSceneOutlinerHierarchyChangedData EventData;
+			EventData.Type = FSceneOutlinerHierarchyChangedData::Removed;
+			EventData.ItemIDs.Add(RowToRemove);
+			HierarchyChangedEvent.Broadcast(EventData);
+		}
 	}
 }
 
@@ -1246,8 +1283,19 @@ void FTedsOutlinerImpl::RecompileQueries()
 	// Node to collect all rows matching the composite query
 	CombinedRowCollectorNode = MakeShared<FRowQueryResultsNode>(*Storage, CombinedQueryNode, SyncActions);
 
+	// Node to monitor row addition/removal. 
+	TSharedPtr<IRowNode> MonitoredCollectorNode = CombinedRowCollectorNode;
+
+	if (CreationParams.bUseDefaultObservers)
+	{
+		RowMonitorNode = MakeShared<FRowMonitorNode>(*Storage, CombinedRowCollectorNode, CombinedQueryNode);
+		RowMonitorNode->OnMonitoredRowsAdded().AddRaw(this, &FTedsOutlinerImpl::OnMonitoredRowsAdded);
+		RowMonitorNode->OnMonitoredRowsRemoved().AddRaw(this, &FTedsOutlinerImpl::OnMonitoredRowsRemoved);
+		MonitoredCollectorNode = RowMonitorNode;
+	}
+
 	FilterNodes.Empty();
-	TSharedPtr<IRowNode> PrimaryFilterNode = CombinedRowCollectorNode;
+	TSharedPtr<IRowNode> PrimaryFilterNode = MonitoredCollectorNode;
 	// Combines all active external filters using AND
 	for (const TPair<FName, TConstQueryFunction<bool>>& ExternalQueryFunction : ExternalQueryFunctions)
 	{
@@ -1275,20 +1323,8 @@ void FTedsOutlinerImpl::RecompileQueries()
 		FinalCombinedRowNode = PrimaryFilterNode;
 	}
 
-	// The "actual" collector node passed into other misc nodes is the monitor node if it exists, the collector node otherwise
-	TSharedPtr<IRowNode> ActualCollectorNode = FinalCombinedRowNode;
-	
-	// Node to monitor row addition/removal
-	if (CreationParams.bUseDefaultObservers)
-	{
-		RowMonitorNode = MakeShared<FRowMonitorNode>(*Storage, FinalCombinedRowNode, CombinedQueryNode);
-		RowMonitorNode->OnMonitoredRowsAdded().AddRaw(this, &FTedsOutlinerImpl::OnMonitoredRowsAdded);
-		RowMonitorNode->OnMonitoredRowsRemoved().AddRaw(this, &FTedsOutlinerImpl::OnMonitoredRowsRemoved);
-		ActualCollectorNode = RowMonitorNode;
-	}
-	
 	// We store a copy of the collected rows into an array sorted by row handles for faster lookup
-	TSharedRef<FRowCopyNode> CopyNode = MakeShared<FRowCopyNode>(ActualCollectorNode);
+	TSharedRef<FRowCopyNode> CopyNode = MakeShared<FRowCopyNode>(FinalCombinedRowNode);
 	RowHandleSortNode = MakeShared<FRowHandleSortNode>(CopyNode);
 
 	// Nodes to actually sort the rows by the column the user requested
@@ -1359,39 +1395,7 @@ void FTedsOutlinerImpl::RecompileQueries()
 	
 		AdditionalAddObserverQueryDescription.Callback.Function = [this](const FQueryDescription&, const IQueryContext& Context)
 			{
-				AdditionalObserverPendingAddRows.Append(FRowHandleArrayView(Context.GetRowHandles(), FRowHandleArrayView::EFlags::IsUnique));
-
-				if (bAdditionalObserverPendingAddRows)
-				{
-					return;
-				}
-				bAdditionalObserverPendingAddRows = true;
-
-				// Weak ptr in case the Teds Outliner is destroyed before the next tick
-				TWeakPtr<FTedsOutlinerImpl> WeakThis = AsWeak();
-			
-				// We need to defer the add by one frame so the query stack has a chance to update, otherwise the row won't be in the query stack results
-				// and will get treated as not passing the filters and not get added
-				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis](float)
-				{
-					if (TSharedPtr<FTedsOutlinerImpl> TedsOutlinerImpl = WeakThis.Pin())
-					{
-						// This ticker runs outside SSceneOutliner::Tick, so push the editing scope for the scope-aware filters that run during the add.
-						using namespace UE::Editor::DataStorage;
-						const RowHandle ScopeRow = TedsOutlinerImpl->GetEditingScopeRowIfAvailable();
-						Scope::FPushScopeGuard ScopeGuard(ScopeRow, Scope::EPushScope::OnlyIfValid);
-
-						FRowHandleArray DeferredAddRows = MoveTemp(TedsOutlinerImpl->AdditionalObserverPendingAddRows);
-						TedsOutlinerImpl->bAdditionalObserverPendingAddRows = false;
-						if (!DeferredAddRows.IsEmpty())
-						{
-							DeferredAddRows.Sort();
-							DeferredAddRows.MakeUnique();
-							TedsOutlinerImpl->OnMonitoredRowsAdded(DeferredAddRows.GetRows());
-						}
-					}
-					return false;
-				}));
+				OnMonitoredRowsAdded(FRowHandleArrayView(Context.GetRowHandles(), FRowHandleArrayView::EFlags::IsUnique));
 			};
 	
 		AdditionalAddObserverQuery = Storage->RegisterQuery(MoveTemp(AdditionalAddObserverQueryDescription));
@@ -1502,8 +1506,30 @@ void FTedsOutlinerImpl::Tick()
 		bSelectionDirty = false;
 	}
 
-	// The Sort node is the child most node in all cases, so updating it causes all the nodes in the stack to update
-	QueryStackExecutor->Update();
+	if (!CreationParams.OnCanPopulate.IsBound() || CreationParams.OnCanPopulate.Execute(Storage, OutlinerRowHandle))
+	{
+		// The initial (unfiltered) query results are only collected explicitly, so they only need a refresh when the monitor node is about to merge
+		// in rows that were added/removed since the last update.
+		if (RowMonitorNode && RowMonitorNode->HasPendingChanges())
+		{
+			InitialRowCollectorNode->Refresh();
+
+			/*
+			 * The monitor node can only determine whether a row that lost one of the monitored columns still matches the query when the query
+			 * uses the FConditions syntax. For anything else, recollect the combined results so the query itself decides what matches.
+			 */
+			if (!bUsingQueryConditionsSyntax)
+			{
+				CombinedRowCollectorNode->Refresh();
+			}
+		}
+
+		// The Sort node is the child most node in all cases, so updating it causes all the nodes in the stack to update
+		QueryStackExecutor->Update();
+	
+		// Process any pending monitor node additions AFTER the stack has been updated to ensure our filters/search etc are up to date
+		ProcessPendingMonitoredRows();
+	}
 }
 
 bool FTedsOutlinerImpl::IsSorting() const

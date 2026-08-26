@@ -64,6 +64,8 @@ namespace UE::Editor::DataStorage::QueryStack
 			Revision++;
 		}
 		
+		// If the parent collected its rows again then its row list is already up to date and the recorded changes don't need to be merged
+		// into it. They're still reported below so listeners can respond to them.
 		bool MergeChanges = true;
 		if (ParentNode && ParentNode->GetRevision() != ParentRevision)
 		{
@@ -71,8 +73,8 @@ namespace UE::Editor::DataStorage::QueryStack
 			Revision++;
 			MergeChanges = false;
 		}
-		
-		if (MergeChanges && (!AddedRows.IsEmpty() || !RemovedRows.IsEmpty()))
+
+		if (!AddedRows.IsEmpty() || !RemovedRows.IsEmpty())
 		{
 			AddedRows.Sort();
 			AddedRows.MakeUnique();
@@ -80,20 +82,26 @@ namespace UE::Editor::DataStorage::QueryStack
 			RemovedRows.Sort();
 			RemovedRows.MakeUnique();
 
-			ResolveRemovedRows();
-
-			if (ParentNode)
+			if (MergeChanges)
 			{
-				FRowHandleArray& TargetRows = ParentNode->GetMutableRows();
-				TargetRows.SortedMerge(AddedRows);
-				TargetRows.Remove(RemovedRows.GetRows());
+				ResolveRemovedRows();
+
+				if (ParentNode)
+				{
+					FRowHandleArray& TargetRows = ParentNode->GetMutableRows();
+					TargetRows.SortedMerge(AddedRows);
+					TargetRows.Remove(RemovedRows.GetRows());
+				}
+
+				// The rows stored in this node changed, so anything tracking this node's revision needs to pick that up
+				Revision++;
 			}
 
 			if (!AddedRows.IsEmpty())
 			{
 				RowsAddedEvent.Broadcast(AddedRows.GetRows());
 			}
-			
+
 			if (!RemovedRows.IsEmpty())
 			{
 				RowsRemovedEvent.Broadcast(RemovedRows.GetRows());
@@ -101,8 +109,6 @@ namespace UE::Editor::DataStorage::QueryStack
 
 			AddedRows.Empty();
 			RemovedRows.Empty();
-			
-			Revision++;
 		}
 	}
 
@@ -133,6 +139,11 @@ namespace UE::Editor::DataStorage::QueryStack
 	FRowMonitorNode::FOnRowsChanged& FRowMonitorNode::OnMonitoredRowsRemoved()
 	{
 		return RowsRemovedEvent;
+	}
+
+	bool FRowMonitorNode::HasPendingChanges() const
+	{
+		return !AddedRows.IsEmpty() || !RemovedRows.IsEmpty();
 	}
 
 	void FRowMonitorNode::UpdateColumnsFromQuery()
