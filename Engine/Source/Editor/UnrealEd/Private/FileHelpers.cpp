@@ -3255,6 +3255,7 @@ static void NotifyBSPNeedsRebuild(const FString& PackageName)
 bool FEditorFileUtils::LoadMap(const FString& InFilename, bool LoadAsTemplate, bool bShowProgress)
 {
 	UE_SCOPED_ENGINE_ACTIVITY(TEXT("Loading Map %s"), *InFilename);
+	UE_SCOPED_TIMER(*FString::Printf(TEXT("Loading Map %s"), *InFilename), LogFileHelpers, Log);
 
 	OnLoadMapStart.Broadcast();
 		
