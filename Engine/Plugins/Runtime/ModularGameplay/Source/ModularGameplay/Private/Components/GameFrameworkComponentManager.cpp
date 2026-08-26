@@ -415,7 +415,6 @@ void UGameFrameworkComponentManager::RemoveExtensionHandler(const TSoftClassPtr<
 				if (!IsEngineExitRequested() && ensure(LocalGameInstance))
 				{
 					UWorld* LocalWorld = LocalGameInstance->GetWorld();
-					ensure(GIsEditor || (LocalWorld != nullptr));
 					if (LocalWorld)
 					{
 						for (TActorIterator<AActor> ActorIt(LocalWorld, ReceiverClassPtr); ActorIt; ++ActorIt)
@@ -425,6 +424,10 @@ void UGameFrameworkComponentManager::RemoveExtensionHandler(const TSoftClassPtr<
 								HandlerRef->Execute(*ActorIt, NAME_ExtensionRemoved);
 							}
 						}
+					}
+					else
+					{
+						UE_LOGF(LogModularGameplay, Verbose, "Skipping ExtensionRemoved notifications for '%ls', no world is available (expected during map transitions)", *ReceiverClass.ToString());
 					}
 				}
 			}
