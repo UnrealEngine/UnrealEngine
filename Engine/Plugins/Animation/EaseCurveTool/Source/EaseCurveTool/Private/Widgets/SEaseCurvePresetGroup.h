@@ -4,8 +4,10 @@
 
 #include "Internationalization/Text.h"
 #include "Templates/SharedPointer.h"
+#include "Types/SlateStructs.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SEaseCurvePresetGroupItem.h"
+#include "Widgets/Views/SListView.h"
 
 class STableViewBase;
 struct FEaseCurvePreset;
@@ -58,7 +60,11 @@ protected:
 	TSharedRef<SWidget> ConstructHeader();
 
 	TSharedRef<ITableRow> GeneratePresetWidget(const TSharedPtr<FEaseCurvePreset> InPreset, const TSharedRef<STableViewBase>& InOwnerTable);
-	
+
+	void MeasurePresetItemHeight();
+
+	FOptionalSize GetPresetListHeight() const;
+
 	EVisibility GetEditModeVisibility() const;
 
 	const FSlateBrush* GetBorderImage() const;
@@ -100,7 +106,10 @@ protected:
 	TArray<TSharedPtr<FEaseCurvePreset>> VisiblePresets;
 
 	TSharedPtr<SEditableTextBox> RenameCategoryNameTextBox;
+	TSharedPtr<SListView<TSharedPtr<FEaseCurvePreset>>> PresetListView;
 	TMap<TSharedPtr<FEaseCurvePreset>, TSharedPtr<SEaseCurvePresetGroupItem>> PresetWidgetsMap;
+
+	float PresetItemHeight = 0.f;
 
 	bool bCanBeDroppedOn = false;
 	bool bIsOverDifferentCategory = false;

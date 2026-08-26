@@ -34,7 +34,7 @@ private:
 
 	void PopupToolbarMenu();
 
-	TSharedRef<SWidget> GetToolbarButtonMenuContent();
+	TSharedRef<SWidget> GetToolbarButtonMenuContent() const;
 
 	EVisibility GetToolbarButtonVisibility() const;
 
