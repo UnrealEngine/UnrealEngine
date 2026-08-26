@@ -5,9 +5,8 @@
 #include "InteractiveTool.h"
 #include "InteractiveToolBuilder.h"
 #include "InteractiveToolManager.h"
-#include "Behaviors/ViewportClickBehavior.h"
-#include "Behaviors/ViewportClickDragBehavior.h"
 #include "BaseBehaviors/BehaviorTargetInterfaces.h"
+#include "BaseBehaviors/SingleClickOrDragBehavior.h"
 #include "BaseBehaviors/KeyAsModifierInputBehavior.h"
 #include "DataStorage/Handles.h"
 #include "FrameTypes.h"
@@ -32,7 +31,7 @@ class SWidget;
  * Targets are interacted with indirectly through interfaces registered by external systems.
  */
 UCLASS(MinimalAPI)
-class UVisualizerTool : public UInteractiveTool, public IViewportClickBehaviorTarget, public IViewportClickDragBehaviorTarget, public IInteractiveToolEditorGizmoAPI, public IModifierToggleBehaviorTarget
+class UVisualizerTool : public UInteractiveTool, public IClickBehaviorTarget, public IClickDragBehaviorTarget, public IInteractiveToolEditorGizmoAPI
 {
 	GENERATED_BODY()
 
@@ -53,19 +52,30 @@ private:
 	virtual void DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI) override;
 	virtual void OnTick(float DeltaTime) override;
 
-	/** IViewportClickBehaviorTarget Interface */
+	/** IClickBehaviorTarget Interface */
 	virtual FInputRayHit IsHitByClick(const FInputDeviceRay& InClickPos) override;
-	virtual void OnClickDown(const FInputDeviceRay& InClickPos) override;
-	virtual void OnClickUp(const FInputDeviceRay& InClickPos) override;
+	virtual void OnClicked(const FInputDeviceRay& InClickPos) override;
 
-	/** IViewportClickDragBehaviorTarget Interface */
-	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InClickPos) override;
-	virtual void OnDragStart(const FInputDeviceRay& InDragStartPos) override;
-	virtual void OnDrag(const FDragArgs& InDrag) override;
-	virtual void OnDragEnd(const FInputDeviceRay& InDragEndPos) override;
+	/** IClickDragBehaviorTarget Interface */
+	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;
+	virtual void OnClickPress(const FInputDeviceRay& InPressPos) override;
+	virtual void OnClickDrag(const FInputDeviceRay& InDragPos) override;
+	virtual void OnClickRelease(const FInputDeviceRay& InReleasePos) override;
+	virtual void OnTerminateDragSequence() override;
 
-	// Shared by IViewportClickBehaviorTarget & IViewportClickDragBehaviorTarget
-	virtual void OnStateUpdated(const FInputDeviceState& InInputDeviceState) override;
+	/** Re-tests which selector is under the cursor and drives the hover enter/exit transitions. */
+	void UpdateSelectorHover(const FInputDeviceRay& DevicePos);
+
+	/** Selector owning the closest drag hit for a ray, or null when nothing is under it. */
+	ISelector* FindSelectorDragHit(const FInputDeviceRay& Ray, FInputRayHit& OutHit) const;
+
+	/** World-space axis the selection restricts translation to, when exactly one target asks for a single axis. */
+	TOptional<FVector> GetSelectionConstraintAxis() const;
+
+	/** Ends a direct handle drag, committing or discarding it. Safe to call when no drag is in progress. */
+	void EndHandleDrag(bool bCancel);
+
+	/** IModifierToggleBehaviorTarget Interface */
 	virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
 
 	static constexpr int MoveModifierID = 1;
@@ -73,6 +83,12 @@ private:
 
 	/** Updates the transform gizmo frame. If bSilent is true, the update is performed without invoking any callbacks. */
 	void UpdateGizmo(bool bSilent = false);
+
+	/** Creates the transform gizmo with the given sub-elements, destroying any existing one. */
+	void RebuildGizmo(ETransformGizmoSubElements SubElements);
+
+	/** Sub-elements the current selection wants, defaulting to a full gizmo when nothing asks for less. */
+	ETransformGizmoSubElements GetDesiredGizmoSubElements() const;
 
 	/** IInteractiveToolEditorGizmoAPI Interface */
 	virtual bool GetAllowStandardEditorGizmos() override;
@@ -94,6 +110,26 @@ private:
 	// The primary use case is when a TEDS query callback needs to cause the gizmo position to update.
 	bool bTransformGizmoDirty = false;
 
+	// Sub-elements the live gizmo was built with, and the set it needs to be rebuilt with.
+	// Rebuilding is deferred to OnTick because UpdateGizmo runs inside the transform proxy's end-edit
+	// broadcast, where destroying the gizmo would pull the ground out from under the caller.
+	ETransformGizmoSubElements CurrentGizmoSubElements = ETransformGizmoSubElements::FullTranslateRotateScale;
+	TOptional<ETransformGizmoSubElements> PendingGizmoSubElements;
+
+	// Whether any selector currently holds a selection, refreshed by UpdateGizmo. Cached so the standard-gizmo
+	// query does not have to run a TEDS query per call.
+	bool bHasActiveSelection = false;
+
+	/** State for dragging a selector handle directly. Presence means a drag is in progress. */
+	struct FHandleDragState
+	{
+		FTransform InitialTransform;		// proxy transform at drag start, the base every offset applies to
+		TOptional<FVector> ConstraintAxis;	// world space; unset falls back to screen-plane motion
+		double InitialAxisParameter = 0.0;	// where along the axis the grab landed, so the handle does not jump
+		TOptional<FVector> PlaneOrigin;		// first intersection, for the unconstrained fallback
+	};
+	TOptional<FHandleDragState> HandleDragState;
+
 	/** State for screen-plane mouse transform mode. Presence means the mode is active. */
 	struct FMouseTransformState
 	{
@@ -107,8 +143,10 @@ private:
 
 	/** Tool State: */
 
+	// Owns the whole left-button gesture: a click selects, and moving past the threshold turns the same
+	// press into a handle drag, so manipulation needs no preceding selection click.
 	UPROPERTY()
-	TObjectPtr<UViewportClickBehavior> ClickBehavior = nullptr;
+	TObjectPtr<USingleClickOrDragInputBehavior> ClickOrDragBehavior = nullptr;
 
 	UPROPERTY()
     TObjectPtr<UTransformProxy> TransformProxy = nullptr;

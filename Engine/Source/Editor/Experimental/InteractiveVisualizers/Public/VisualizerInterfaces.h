@@ -7,6 +7,8 @@
 #include "Containers/Array.h"
 #include "FrameTypes.h"
 #include "InputState.h"
+#include "InteractiveGizmo.h"
+#include "Misc/Optional.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/Function.h"
 #include "UObject/NameTypes.h"
@@ -76,6 +78,28 @@ public:
 	virtual void OnHoverUpdate(const FInputDeviceRay& Ray, const IToolsContextQueriesAPI* QueriesAPI) {}
 	virtual void OnHoverExit() {}
 
+	/**
+	 * Where a drag may begin. Defaults to the same pick hover and clicks use, so a selector that only
+	 * drags needs nothing. Override to refuse a handle that acts on click instead: refusing keeps
+	 * USingleClickOrDragInputBehavior from converting the gesture, so it resolves as a click on release
+	 * rather than firing on press.
+	 */
+	virtual FInputRayHit DragHitTest(const FInputDeviceRay& Ray, const IToolsContextQueriesAPI* QueriesAPI) const
+	{
+		FInputRayHit Hit = HoverHitTest(Ray, QueriesAPI);
+		if (!Hit.bHit && HitTest(Ray, QueriesAPI))
+		{
+			// Selectors that only implement the boolean hit test take part without a depth.
+			Hit = FInputRayHit(0.0);
+		}
+
+		return Hit;
+	}
+
+	// Hover is suspended for the duration of the gesture, so manipulation-time feedback keys on these.
+	virtual void OnTransformBegin() {}
+	virtual void OnTransformEnd() {}
+
 	// Selectors support interactive transforms by overriding this function.
 	// The override may provide an arbitrary number of transform targets.
 	virtual void EnumerateTransformTargets(TFunctionRef<void(const FTransformTarget&)>) const {}
@@ -116,6 +140,15 @@ public:
 	TUniqueFunction<TSharedPtr<ITransformer>()> MakeTransformer;
 	UE::Geometry::FFrame3d TargetFrame;														// embedded in local space
 	UE::Geometry::FAxisAlignedBox3d TargetBounds;											// local space
+
+	/**
+	 * Unset leaves the tool's default full translate/rotate/scale gizmo in place; None asks for no gizmo at
+	 * all. Either this or DragConstraintAxis also orients the gizmo from TargetFrame.
+	 */
+	TOptional<ETransformGizmoSubElements> GizmoSubElements;
+
+	/** Local space. Unset lets a direct handle drag move freely in the screen plane. */
+	TOptional<FVector> DragConstraintAxis;
 };
 
 } // UE::InteractiveVisualizers

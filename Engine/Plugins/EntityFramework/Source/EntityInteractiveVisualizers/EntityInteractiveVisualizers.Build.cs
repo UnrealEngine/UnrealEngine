@@ -34,6 +34,7 @@ namespace UnrealBuildTool.Rules
 				"VerseAssets",
 				"VerseEngine",
 				"VerseNative",
+				"VerseSpatialMath",
 				"uLangCore",
 			}
 			);
