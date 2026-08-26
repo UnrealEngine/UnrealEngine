@@ -144,6 +144,31 @@ namespace Jupiter.Tests.Unit
 		}
 
 		[TestMethod]
+		public void StartupCountAccumulatesAndKeepsBeingReported()
+		{
+			// This replaces the hydrate rate that used to come from trace.datastore.hydrate.hits. A counter would be
+			// diffed away exactly like the duration histogram was, so it is a running total on a gauge instead.
+			using CountProbe probe = new CountProbe();
+
+			probe.Collect();
+			long before = probe.ValueFor("datastore.reconcileLocalPrefixes");
+
+			using (s_tracer.BeginDataStoreOperation("datastore.reconcileLocalPrefixes"))
+			{
+			}
+			using (s_tracer.BeginDataStoreOperation("datastore.reconcileLocalPrefixes"))
+			{
+			}
+
+			probe.Collect();
+			Assert.AreEqual(before + 2, probe.ValueFor("datastore.reconcileLocalPrefixes"), "both runs should be counted");
+
+			// nothing further happens - the total must still be reported rather than dropping out
+			probe.Collect();
+			Assert.AreEqual(before + 2, probe.ValueFor("datastore.reconcileLocalPrefixes"), "the total must persist across collections");
+		}
+
+		[TestMethod]
 		public void RecurringOperationsAreNotPutOnTheStartupGauge()
 		{
 			// The gauge exists only for operations a histogram cannot carry. Adding the high volume ones would be a
@@ -225,6 +250,51 @@ namespace Jupiter.Tests.Unit
 			}
 
 			public double ValueFor(string operation) => Observed.TryGetValue(operation, out double v) ? v : -1.0;
+
+			public void Dispose() => _listener.Dispose();
+		}
+
+		/// <summary>Drives the startup count observable gauge on demand and keeps what it reported.</summary>
+		private sealed class CountProbe : IDisposable
+		{
+			private const string GaugeName = "datastore.startup.count";
+
+			private readonly MeterListener _listener;
+
+			public Dictionary<string, long> Observed { get; } = new Dictionary<string, long>();
+
+			public CountProbe()
+			{
+				_listener = new MeterListener
+				{
+					InstrumentPublished = (instrument, listener) =>
+					{
+						if (instrument.Meter.Name == MeterName && instrument.Name == GaugeName)
+						{
+							listener.EnableMeasurementEvents(instrument);
+						}
+					}
+				};
+				_listener.SetMeasurementEventCallback<long>((instrument, measurement, tags, state) =>
+				{
+					foreach (KeyValuePair<string, object?> tag in tags)
+					{
+						if (tag.Key == DataStoreTelemetry.OperationTagName && tag.Value is string operation)
+						{
+							Observed[operation] = measurement;
+						}
+					}
+				});
+				_listener.Start();
+			}
+
+			public void Collect()
+			{
+				Observed.Clear();
+				_listener.RecordObservableInstruments();
+			}
+
+			public long ValueFor(string operation) => Observed.TryGetValue(operation, out long v) ? v : 0L;
 
 			public void Dispose() => _listener.Dispose();
 		}

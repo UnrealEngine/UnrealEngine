@@ -100,7 +100,7 @@ public static class DataStoreTelemetry
 	/// Operations that only run as a burst while a process starts, and so cannot be measured by a histogram alone.
 	/// Datadog's cumulative-to-delta conversion consumes the first point of every new series; each pod is its own
 	/// series, and for these the startup burst IS the whole series, so nothing survives.
-	/// Thus to work around that we also publish on the gauge below, which is never diffed.
+	/// Thus to work around that we also publish on the gauges below, which are never diffed.
 	/// </summary>
 	private static readonly HashSet<string> s_startupOperations = new HashSet<string>(StringComparer.Ordinal)
 	{
@@ -128,6 +128,24 @@ public static class DataStoreTelemetry
 		unit: "ms",
 		description: "Longest wall time this pod has spent in a DataStore startup phase operation. Re-reported on every collection, both so the value outlives the export that would erase a startup only series and so it can still be read long after the pod booted.");
 
+	/// <summary>
+	/// How many times each startup phase operation has run on this pod. A running total rather than a rate, because a
+	/// rate is exactly what cannot survive here - a counter would be diffed away like the histogram was. Take
+	/// <c>diff()</c> of this in Datadog if a rate is what you need; the raw total answers the more common question of
+	/// how many partitions a pod hydrated to get itself serving.
+	/// </summary>
+	private static readonly ConcurrentDictionary<string, long> s_startupOperationCounts = new ConcurrentDictionary<string, long>(StringComparer.Ordinal);
+
+	/// <summary>
+	/// Held only to keep the instrument published for the lifetime of the process; the value is produced by the
+	/// observe callback, so nothing ever reads this field.
+	/// </summary>
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1823:Avoid unused private fields", Justification = "Creating the observable gauge is the point; it is driven by its callback, never read")]
+	private static readonly ObservableGauge<long> s_startupCount = Meter.CreateObservableGauge(
+		"datastore.startup.count",
+		ObserveStartupOperationCounts,
+		description: "Number of times this pod has run a DataStore startup phase operation, counted since the process began. A gauge rather than a counter so that a burst confined to process start is not diffed away before it reaches Datadog.");
+
 	private static IEnumerable<Measurement<double>> ObserveSlowestStartupDurations()
 	{
 		foreach (KeyValuePair<string, double> operation in s_slowestStartupMs)
@@ -136,11 +154,20 @@ public static class DataStoreTelemetry
 		}
 	}
 
+	private static IEnumerable<Measurement<long>> ObserveStartupOperationCounts()
+	{
+		foreach (KeyValuePair<string, long> operation in s_startupOperationCounts)
+		{
+			yield return new Measurement<long>(operation.Value, new KeyValuePair<string, object?>(OperationTagName, operation.Key));
+		}
+	}
+
 	internal static bool IsStartupOperation(string operationName) => s_startupOperations.Contains(operationName);
 
-	internal static void RecordStartupDuration(string operationName, double elapsedMs)
+	internal static void RecordStartupOperation(string operationName, double elapsedMs)
 	{
 		s_slowestStartupMs.AddOrUpdate(operationName, elapsedMs, (_, slowest) => Math.Max(slowest, elapsedMs));
+		s_startupOperationCounts.AddOrUpdate(operationName, 1L, (_, count) => count + 1L);
 	}
 }
 
@@ -175,7 +202,7 @@ public static class DataStoreTraceExtensions
 		// The histogram still records these, as that should work in other OTEL systems that is not Datadog
 		if (DataStoreTelemetry.IsStartupOperation(operationName))
 		{
-			DataStoreTelemetry.RecordStartupDuration(operationName, elapsedMs);
+			DataStoreTelemetry.RecordStartupOperation(operationName, elapsedMs);
 		}
 	}
 }

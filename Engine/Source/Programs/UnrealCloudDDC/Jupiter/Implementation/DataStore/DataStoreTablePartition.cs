@@ -16,14 +16,12 @@ using OpenTelemetry.Trace;
 namespace Jupiter.DataStore;
 
 /// <summary>
-/// A partition key: the twenty bytes of a content hash, held inline rather than behind a <c>byte[]</c>, so that
-/// comparing or hashing one costs no pointer chase and building one costs no allocation.
-///
+/// A partition key: the twenty bytes hash
 /// Stored big endian, so comparing the words in order is the same as comparing the bytes in order.
 /// </summary>
 public readonly struct DataStorePartitionKey : IEquatable<DataStorePartitionKey>, IComparable<DataStorePartitionKey>
 {
-	/// <summary>Bytes in a key. Every key is a content hash, which is this length.</summary>
+	/// <summary>Bytes in a key. Every key is an iohash, which is this length.</summary>
 	public const int Length = 20;
 
 	private readonly ulong _a;
