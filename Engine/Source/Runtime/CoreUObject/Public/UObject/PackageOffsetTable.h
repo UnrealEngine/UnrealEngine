@@ -15,9 +15,12 @@ class FPackageOffsetTable
 public:
 	struct FFourCc;
 	struct FSpan;
+	struct FSlot;
 
 	UE_API			FPackageOffsetTable();
 	UE_API			~FPackageOffsetTable();
+	UE_API uint32	Num() const;
+	UE_API FSlot	Get(uint32 Index) const;
 	UE_API FSpan	Find(FFourCc FourCc) const;
 	UE_API bool		Read(FArchive& Archive);
 
@@ -44,5 +47,13 @@ struct FPackageOffsetTable::FSpan
 	int64			Offset = -1;
 	int64			Size = 0;
 };
+
+////////////////////////////////////////////////////////////////////////////////
+struct FPackageOffsetTable::FSlot
+{
+	decltype(FFourCc::Value)	FourCc;
+	FSpan						Span;
+};
+
 
 #undef UE_API

@@ -144,6 +144,30 @@ FPackageOffsetTable::FPackageOffsetTable() = default;
 FPackageOffsetTable::~FPackageOffsetTable() = default;
 
 ////////////////////////////////////////////////////////////////////////////////
+uint32 FPackageOffsetTable::Num() const
+{
+	return uint32(Rows.Num());
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FPackageOffsetTable::FSlot FPackageOffsetTable::Get(uint32 Index) const
+{
+	static_assert(sizeof(FSlot::FourCc) == sizeof(FRow::FourCc));
+
+	FSlot Ret = {};
+
+	if (Index >= Num())
+	{
+		return Ret;
+	}
+
+	const FRow& Row = Rows[Index];
+	Ret = { .Span = { .Offset = Row.GetOffset(), .Size = Row.GetSize() } };
+	std::memcpy(&Ret.FourCc, Row.FourCc, sizeof(Ret.FourCc));
+	return Ret;
+}
+
+////////////////////////////////////////////////////////////////////////////////
 FPackageOffsetTable::FSpan FPackageOffsetTable::Find(FFourCc FourCc) const
 {
 	for (const FRow& Row : Rows)
