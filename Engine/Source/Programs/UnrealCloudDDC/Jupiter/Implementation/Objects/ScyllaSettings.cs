@@ -44,6 +44,12 @@ public class ScyllaSettings : IValidatableObject
 	public int MaxConnectionForLocalHost { get; set; } = 8;
 
 	/// <summary>
+	/// Number of connections opened by default to scylla
+	/// See https://docs.datastax.com/en/developer/nodejs-driver/4.6/features/connection-pooling/
+	/// </summary>
+	public int DefaultConnectionCountForLocalHost { get; set; } = 8;
+
+	/// <summary>
 	/// Fixed maximum amount of requests in flight for a connection before a new connection is used (thus max requests per node)
 	/// </summary>
 	public int MaxRequestsPerConnection { get; set; } = 4096;
@@ -145,6 +151,14 @@ public class ScyllaSettings : IValidatableObject
 			Validator.TryValidateProperty(CountOfNodes, new ValidationContext(this, null, null) { MemberName = nameof(CountOfNodes) }, results);
 			Validator.TryValidateProperty(CountOfCoresPerNode, new ValidationContext(this, null, null) { MemberName = nameof(CountOfCoresPerNode) }, results);
 		}
+
+		// The driver does not validate this pairing itself - it would simply target a pool size it is never
+		// allowed to grow to, leaving fewer connections open than configured with no error anywhere.
+		if (DefaultConnectionCountForLocalHost > MaxConnectionForLocalHost)
+		{
+			results.Add(new ValidationResult($"{nameof(DefaultConnectionCountForLocalHost)} ({DefaultConnectionCountForLocalHost}) can not be greater than {nameof(MaxConnectionForLocalHost)} ({MaxConnectionForLocalHost})"));
+		}
+
 		return results;
 	}
 }
