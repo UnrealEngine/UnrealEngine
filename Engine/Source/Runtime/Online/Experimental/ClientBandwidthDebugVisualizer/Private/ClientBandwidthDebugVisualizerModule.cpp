@@ -2,6 +2,7 @@
 
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
+#include "Misc/CoreDelegates.h"
 #include "ClientBandwidthDebugVisualizer.h"
 
 // ClientBandwidthDebugVisualizer module
@@ -12,12 +13,26 @@ class FClientBandwidthDebugVisualizerModule : public IModuleInterface
 	void StartupModule()
 	{
 		UClientBandwidthDebugVisualizer::Get().Initialize();
+		bVisualizerInitialized = true;
+		FCoreDelegates::OnPreExit.AddRaw(this, &FClientBandwidthDebugVisualizerModule::ShutdownVisualizer);
 	}
 
 	void ShutdownModule()
 	{
-		UClientBandwidthDebugVisualizer::Get().Shutdown();
+		FCoreDelegates::OnPreExit.RemoveAll(this);
+		ShutdownVisualizer();
 	}
+
+	void ShutdownVisualizer()
+	{
+		if (bVisualizerInitialized)
+		{
+			bVisualizerInitialized = false;
+			UClientBandwidthDebugVisualizer::Get().Shutdown();
+		}
+	}
+
+	bool bVisualizerInitialized = false;
 };
 
 IMPLEMENT_MODULE(FClientBandwidthDebugVisualizerModule, ClientBandwidthDebugVisualizer)
