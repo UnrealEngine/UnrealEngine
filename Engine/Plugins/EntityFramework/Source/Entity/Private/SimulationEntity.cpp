@@ -430,12 +430,22 @@ void ASimulationEntity::OnStopReplicationForIris(const FOnStopReplicationParams&
 
 void ASimulationEntity::StartSimulationInternal()
 {
+	if (GetWorld() && !GetWorld()->IsActorTickAndUserCallbacksEnabled())
+	{
+		return;
+	}
+
 	GetSimulationEntity()->BeginSimulation();
 	bStartedSimulation = true;
 }
 
 void ASimulationEntity::EndSimulationInternal()
 {
+	if (GetWorld() && !GetWorld()->IsActorTickAndUserCallbacksEnabled())
+	{
+		return;
+	}
+
 	GetSimulationEntity()->EndSimulation();
 	bStartedSimulation = false;
 }

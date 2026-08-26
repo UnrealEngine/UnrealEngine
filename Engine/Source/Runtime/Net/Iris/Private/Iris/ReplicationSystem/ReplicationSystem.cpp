@@ -70,6 +70,13 @@ static FAutoConsoleVariableRef CVarSetFilterSetsRequiresFrequentLocationUpdates(
 	TEXT("Call OptionallySetObjectRequiresFrequentWorldLocationUpdate from SetFilter in case the new filter is spatial and the object needs frequent updates. ")
 	TEXT("This being enabled is the intended behavior, only disable in case of an unintended regression."));
 
+static FString NetRefHandleGeneratorClassOverride;
+static FAutoConsoleVariableRef CVarNetRefHandleGeneratorClassOverride(
+	TEXT("net.Iris.NetRefHandleGeneratorClassOverride"),
+	NetRefHandleGeneratorClassOverride,
+	TEXT("Path name of the UNetRefHandleGenerator class ReplicationSystems should use, ex: /Script/IrisCore.MultiServerNetRefHandleGenerator. ")
+	TEXT("When empty, or when the path cannot be resolved, UObjectReplicationBridgeConfig::NetRefHandleGeneratorClass is used instead."));
+
 }
 
 static_assert(!UE::Net::ENetConnectionTraits::None, "UE::Net::ENetConnectionTraits::None must be zero to avoid header include in ReplicationSystem.h");
@@ -1310,7 +1317,19 @@ void UReplicationSystem::InitializeNetRefHandleGenerator(UReplicationSystem::FRe
 		return;
 	}
 
-	const UClass* GeneratorClass = UObjectReplicationBridgeConfig::GetConfig()->GetNetRefHandleGeneratorClass();
+	const UClass* GeneratorClass = nullptr;
+	if (!ReplicationSystemCVars::NetRefHandleGeneratorClassOverride.IsEmpty())
+	{
+		const TCHAR* GeneratorClassPath = *ReplicationSystemCVars::NetRefHandleGeneratorClassOverride;
+		GeneratorClass = StaticLoadClass(UNetRefHandleGenerator::StaticClass(), nullptr, GeneratorClassPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		UE_CLOGF(GeneratorClass == nullptr, LogIris, Warning, "UReplicationSystem::InitializeNetRefHandleGenerator: Unable to resolve net.Iris.NetRefHandleGeneratorClassOverride %ls to a UNetRefHandleGenerator class.", GeneratorClassPath);
+	}
+
+	if (!GeneratorClass)
+	{
+		GeneratorClass = UObjectReplicationBridgeConfig::GetConfig()->GetNetRefHandleGeneratorClass();
+	}
+
 	if (!GeneratorClass)
 	{
 		return;
