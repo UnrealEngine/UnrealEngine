@@ -92,25 +92,6 @@ public:
 		EnqueueCopy(RHICmdList, SourceTexture, SourcePosition, SourceSlice, Size);
 	}
 
-	/**
-	 * Returns the CPU accessible pointer that backs this staging buffer.
-	 * @param NumBytes The maximum number of bytes the host will read from this pointer.
-	 * @returns A CPU accessible pointer to the backing buffer.
-	 */
-	UE_DEPRECATED(5.8, "FRHIGPUMemoryReadback::Lock is deprecated. Please use FRHIGPUBufferReadback::Lock or FRHIGPUTextureReadback::Lock directly.")
-	void* Lock(uint32 NumBytes)
-	{
-		return nullptr;
-	}
-
-	/**
-	 * Signals that the host is finished reading from the backing buffer.
-	 */
-	UE_DEPRECATED(5.8, "FRHIGPUMemoryReadback::Unlock is deprecated. Please use FRHIGPUBufferReadback::Unlock or FRHIGPUTextureReadback::Unlock directly.")
-	void Unlock()
-	{
-	}
-
 	inline const FRHIGPUMask& GetLastCopyGPUMask() const { return LastCopyGPUMask; }
 
 	FName GetName() const { return Fence->GetFName(); }

@@ -643,12 +643,6 @@ public:
 		return Infos[Platform].bSupportsPerPixelDBufferMask;
 	}
 
-	UE_DEPRECATED(5.8, "GetIsHlslcc is always false so it will be removed.")
-	static inline const bool GetIsHlslcc(const FStaticShaderPlatform Platform)
-	{
-		return false;
-	}
-
 	static inline const bool GetSupportsDxc(const FStaticShaderPlatform Platform)
 	{
 		check(IsValid(Platform));
@@ -774,14 +768,6 @@ public:
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsDescriptorRange;
 	}
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.7, "GetBindlessSupport is now GetSupportsBindless")
-	static inline const ERHIBindlessSupport GetBindlessSupport(const FStaticShaderPlatform Platform)
-	{
-		return GetSupportsBindless(Platform) ? ERHIBindlessSupport::AllShaderTypes : ERHIBindlessSupport::Unsupported;
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	static inline const ERHIStaticShaderBindingLayoutSupport GetStaticShaderBindingLayoutSupport(const FStaticShaderPlatform Platform)
 	{
@@ -1044,12 +1030,6 @@ inline bool IsD3DPlatform(const FStaticShaderPlatform Platform)
 	return FDataDrivenShaderPlatformInfo::GetIsLanguageD3D(Platform);
 }
 
-UE_DEPRECATED(5.8, "IsHlslccShaderPlatform is always false so it will be removed.")
-inline bool IsHlslccShaderPlatform(const FStaticShaderPlatform Platform)
-{
-	return false;
-}
-
 inline FStaticFeatureLevel GetMaxSupportedFeatureLevel(const FStaticShaderPlatform InShaderPlatform)
 {
 	return FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(InShaderPlatform);
@@ -1287,14 +1267,6 @@ inline bool RHISupportsConservativeRasterization(const FStaticShaderPlatform Pla
 {
 	return FDataDrivenShaderPlatformInfo::GetSupportsConservativeRasterization(Platform);
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-UE_DEPRECATED(5.7, "RHIGetBindlessSupport is deprecated in favor of FDataDrivenShaderPlatformInfo::GetSupportsBindless")
-inline ERHIBindlessSupport RHIGetBindlessSupport(const FStaticShaderPlatform Platform)
-{
-	return FDataDrivenShaderPlatformInfo::GetBindlessSupport(Platform);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /** True if the given shader platform supports static shader resource tables. */
 inline ERHIStaticShaderBindingLayoutSupport RHIGetStaticShaderBindingLayoutSupport(const FStaticShaderPlatform Platform)

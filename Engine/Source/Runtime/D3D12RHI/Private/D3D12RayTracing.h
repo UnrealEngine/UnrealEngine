@@ -200,13 +200,6 @@ public:
 		return PerGPUData[GPUIndex].AccelerationStructureBuffer->ResourceLocation.GetGPUVirtualAddress();
 	}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	virtual FRayTracingAccelerationStructureAddress GetAccelerationStructureAddress(uint64 GPUIndex) const final override
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	{
-		return GetGPUVirtualAddress(GPUIndex);
-	}
-
 	void SetupHitGroupSystemParameters(uint32 InGPUIndex);
 	void UpdateResidency(FD3D12CommandContext& CommandContext);
 	void CompactAccelerationStructure(FD3D12CommandContext& CommandContext, uint32 InGPUIndex, uint64 InSizeAfterCompaction);

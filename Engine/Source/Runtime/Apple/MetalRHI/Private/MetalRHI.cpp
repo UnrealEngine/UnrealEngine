@@ -1502,16 +1502,6 @@ MTL::Device* FMetalDynamicRHI::RHIGetDevice()
 	return Device->GetDevice();
 }
 
-void* FMetalDynamicRHI::RHIGetNativeGraphicsQueue()
-{
-	return nullptr;
-}
-
-void* FMetalDynamicRHI::RHIGetNativeComputeQueue()
-{
-	return nullptr;
-}
-
 uint16 FMetalDynamicRHI::RHIGetPlatformTextureMaxSampleCount()
 {
 	TArray<ECompositingSampleCount::Type> SamplesArray{ ECompositingSampleCount::Type::One, ECompositingSampleCount::Type::Two, ECompositingSampleCount::Type::Four, ECompositingSampleCount::Type::Eight };

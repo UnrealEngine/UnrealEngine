@@ -2634,12 +2634,6 @@ public:
 
 	virtual FRHITexture* GetOptionalSDRBackBuffer(FRHITexture* BackBuffer) const { return nullptr; }
 
-	/**
-	 * Ticks the viewport on the Game thread
-	 */
-	 UE_DEPRECATED(5.8, "FRHIViewport::Tick is deprecated and unused.")
-	virtual void Tick(float DeltaTime) {}
-
 	virtual void WaitForFrameEventCompletion() { }
 
 	virtual void IssueFrameEvent() { }
@@ -3904,8 +3898,6 @@ protected:
 	FRHIOpacityMicromapArraySize SizeInfo = {};
 };
 
-using FRayTracingAccelerationStructureAddress UE_DEPRECATED(5.7, "FRayTracingAccelerationStructureAddress is deprecated and should no longer be used.") = uint64;
-
 /** Bottom level ray tracing acceleration structure (contains triangles). */
 class FRHIRayTracingGeometry : public FRHIRayTracingAccelerationStructure
 {
@@ -3918,11 +3910,6 @@ public:
 		: FRHIRayTracingAccelerationStructure(false)
 		, Initializer(InInitializer)
 	{}
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.7, "Use RHICmdList.WriteResourceGPUAddresses(...) instead.")
-	virtual FRayTracingAccelerationStructureAddress GetAccelerationStructureAddress(uint64 GPUIndex) const = 0;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	virtual bool IsCompressed() const { return false; }
 
@@ -4522,10 +4509,6 @@ public:
 	// advancement of the backbuffer indices.
 	// @return true if backbuffer index should advance independently from CustomPresent.
 	virtual bool NeedsAdvanceBackbuffer() { return false; };
-
-	// Called from RHI thread when the engine begins drawing to the viewport.
-	UE_DEPRECATED(5.7, "FRHICustomPresent::BeginDrawing is deprecated and never called.")
-	virtual void BeginDrawing() {};
 
 	// Called from RHI thread to perform custom present.
 	// @param InOutSyncInterval - in out param, indicates if vsync is on (>0) or off (==0).

@@ -696,11 +696,6 @@ public:
 		return Texture;
 	}
 
-	virtual uint32 RHIGetHTilePlatformConfig(uint32 DepthWidth, uint32 DepthHeight) const override final
-	{
-		return RHI->RHIGetHTilePlatformConfig(DepthWidth, DepthHeight);
-	}
-
 	virtual uint32 RHIGetHTilePlatformConfig(const FRHITextureDesc& DepthDesc) const override final
 	{
 		return RHI->RHIGetHTilePlatformConfig(DepthDesc);
@@ -841,33 +836,6 @@ public:
 	virtual void* RHIGetNativeDevice() override final
 	{
 		return RHI->RHIGetNativeDevice();
-	}
-
-	/**
-	* Provides access to the native physical device. Generally this should be avoided but is useful for third party plugins.
-	*/
-	// FlushType: Flush RHI Thread
-	virtual void* RHIGetNativePhysicalDevice() override final
-	{
-		return RHI->RHIGetNativePhysicalDevice();
-	}
-
-	/**
-	* Provides access to the native graphics command queue. Generally this should be avoided but is useful for third party plugins.
-	*/
-	// FlushType: Flush RHI Thread
-	virtual void* RHIGetNativeGraphicsQueue() override final
-	{
-		return RHI->RHIGetNativeGraphicsQueue();
-	}
-
-	/**
-	* Provides access to the native compute command queue. Generally this should be avoided but is useful for third party plugins.
-	*/
-	// FlushType: Flush RHI Thread
-	virtual void* RHIGetNativeComputeQueue() override final
-	{
-		return RHI->RHIGetNativeComputeQueue();
 	}
 
 	virtual IRHICommandContext* RHIGetDefaultContext() override final;

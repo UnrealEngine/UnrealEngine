@@ -936,13 +936,7 @@ namespace UE::RHI::GPUProfiler
 		template <>
 		struct TFormatString<0, true>
 		{
-			UE_DEPRECATED(5.6,
-				"Use of the non-\"_F\" versions of the RHI_BREADCRUMB_EVENT family of macros with printf varargs has been deprecated. "
-				"The additional values passed to these macros will be ignored, and the raw printf format string will form the name of the breadcrumb. "
-				"Use the \"_F\" versions of these macros instead (which require both a static name and a format string), or remove the varargs.")
-			TFormatString(std::nullptr_t)
-			{}
-
+			TFormatString(std::nullptr_t) = delete;
 			TFormatString(FForceNoSprintf&&)
 			{}
 

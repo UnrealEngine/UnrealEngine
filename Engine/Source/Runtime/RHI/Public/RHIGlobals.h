@@ -715,11 +715,6 @@ struct FRHIGlobals
 	/** True if the RHI supports pipeline precompiling from any thread. */
 	bool SupportsAsyncPipelinePrecompile = true;
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.7, "BindlessSupport is not used anymore, it is now a bool in bSupportsBindless")
-	ERHIBindlessSupport BindlessSupport = ERHIBindlessSupport::Unsupported;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	/** Whether dynamic (bindless) resources are supported. Can be set even if bindless is not enabled. */
 	bool bSupportsBindless = false;
 
@@ -979,7 +974,6 @@ extern RHI_API FRHIGlobals GRHIGlobals;
 #define GRHISupportsMapWriteNoOverwrite                        GRHIGlobals.SupportsMapWriteNoOverwrite
 #define GRHIDefaultMSAASampleOffsets                           GRHIGlobals.DefaultMSAASampleOffsets
 #define GRHISupportsAsyncPipelinePrecompile                    GRHIGlobals.SupportsAsyncPipelinePrecompile
-#define GRHIBindlessSupport                                    GRHIGlobals.BindlessSupport
 #define GShaderPlatformForFeatureLevel                         GRHIGlobals.ShaderPlatformForFeatureLevel
 #define GRHIIsDebugLayerEnabled                                GRHIGlobals.IsDebugLayerEnabled
 #define GRHISupportsMSAAShaderResolve						   GRHIGlobals.SupportsMSAAShaderResolve

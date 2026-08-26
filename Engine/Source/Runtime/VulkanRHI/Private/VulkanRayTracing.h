@@ -190,10 +190,6 @@ public:
 
 	virtual VkDeviceAddress GetDeviceAddress() const { return Address; }
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	virtual FRayTracingAccelerationStructureAddress GetAccelerationStructureAddress(uint64 GPUIndex) const final override { return GetDeviceAddress(); }
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	void Swap(FVulkanRayTracingGeometry& Other);
 
 	using FRHIRayTracingGeometry::Initializer;

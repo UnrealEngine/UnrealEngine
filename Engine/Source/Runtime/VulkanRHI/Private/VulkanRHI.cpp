@@ -1684,23 +1684,6 @@ void* FVulkanDynamicRHI::RHIGetNativeDevice()
 	return (void*)Device->GetHandle();
 }
 
-void* FVulkanDynamicRHI::RHIGetNativePhysicalDevice()
-{
-	return (void*)Device->GetPhysicalHandle();
-}
-
-void* FVulkanDynamicRHI::RHIGetNativeGraphicsQueue()
-{
-	return (void*)Device->GetGraphicsQueue()->GetHandle();
-}
-
-void* FVulkanDynamicRHI::RHIGetNativeComputeQueue()
-{
-	return Device->HasAsyncComputeQueue() ? 
-		(void*)Device->GetComputeQueue()->GetHandle() :
-		(void*)Device->GetGraphicsQueue()->GetHandle();
-}
-
 void FVulkanDynamicRHI::RHIGetMemoryStats(FRHIMemoryStats& OutStats)
 {
 	if (GetDevice())

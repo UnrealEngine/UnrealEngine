@@ -65,11 +65,6 @@ static_assert(sizeof(void*) <= SHADER_PARAMETER_POINTER_ALIGNMENT, "The alignmen
 #define RHI_RAYTRACING 0
 #endif
 
-#ifdef RHI_NEW_GPU_PROFILER
-#undef RHI_NEW_GPU_PROFILER
-#endif
-#define RHI_NEW_GPU_PROFILER UE_DEPRECATED_MACRO(5.8, "The legacy GPU profiler has been removed. RHI_NEW_GPU_PROFILER is deprecated, and always defined to 1. Remove any remaining uses of this macro.") 1
-
 #ifndef HAS_GPU_STATS
 #define HAS_GPU_STATS ((STATS || CSV_PROFILER_STATS) && (!UE_BUILD_SHIPPING))
 #endif
@@ -165,15 +160,6 @@ enum class ERHIFeatureSupport : uint8
 
 	Num,
 	NumBits = 2,
-};
-
-enum class UE_DEPRECATED(5.7, "ERHIBindlessSupport is not used anymore, it is now a boolean") ERHIBindlessSupport : uint8
-{
-	Unsupported,
-	RayTracingOnly,
-	AllShaderTypes,
-
-	NumBits = 2
 };
 
 enum class ERHIStaticShaderBindingLayoutSupport : uint8
@@ -281,14 +267,6 @@ enum
 	MaxSimultaneousRenderTargets_NumBits = 3,
 };
 static_assert(MaxSimultaneousRenderTargets <= (1 << MaxSimultaneousRenderTargets_NumBits), "MaxSimultaneousRenderTargets will not fit on MaxSimultaneousRenderTargets_NumBits");
-
-enum class UE_DEPRECATED(5.8, "ERHIZBuffer is being removed as the assumption of using an Inverted Z buffer is so ingrained that it could not reasonably be changed.") ERHIZBuffer
-{
-	FarPlane = 0,
-	NearPlane = 1,
-	IsInverted = 1,
-};
-
 
 /**
 * The RHI's currently enabled shading path.
@@ -1043,19 +1021,13 @@ enum ERHIResourceType : uint8
 	RRT_UniformBuffer,
 	RRT_Buffer,
 	RRT_Texture,
-	RRT_Texture2D      UE_DEPRECATED(5.7,      "RRT_Texture2D is unused. Remove any remaining uses of it. There is a single RHI texture type which always uses RRT_Texture. RHI texture references use RRT_TextureReference."),
-	RRT_Texture2DArray UE_DEPRECATED(5.7, "RRT_Texture2DArray is unused. Remove any remaining uses of it. There is a single RHI texture type which always uses RRT_Texture. RHI texture references use RRT_TextureReference."),
-	RRT_Texture3D      UE_DEPRECATED(5.7,      "RRT_Texture3D is unused. Remove any remaining uses of it. There is a single RHI texture type which always uses RRT_Texture. RHI texture references use RRT_TextureReference."),
-	RRT_TextureCube    UE_DEPRECATED(5.7,    "RRT_TextureCube is unused. Remove any remaining uses of it. There is a single RHI texture type which always uses RRT_Texture. RHI texture references use RRT_TextureReference."),
 	RRT_TextureReference,
-	RRT_TimestampCalibrationQuery UE_DEPRECATED(5.8, "RRT_TimestampCalibrationQuery is unused. Remove any remaining uses of it."),
 	RRT_GPUFence,
 	RRT_RenderQuery,
 	RRT_RenderQueryPool,
 	RRT_Viewport,
 	RRT_UnorderedAccessView,
 	RRT_ShaderResourceView,
-	RRT_RayTracingAccelerationStructure UE_DEPRECATED(5.7, "RRT_RayTracingAccelerationStructure is deprecated. Use RRT_RayTracingGeometry or RRT_RayTracingScene instead."),
 	RRT_RayTracingGeometry,
 	RRT_RayTracingScene,
 	RRT_RayTracingOpacityMicromapArray,
@@ -1744,12 +1716,6 @@ inline bool IsWorkGraphShaderFrequency(EShaderFrequency Frequency)
 	default:
 		return false;
 	}
-}
-
-UE_DEPRECATED(5.7, "GetRHIResourceType(ETextureDimension Dimension) is deprecated. There is a single RHI texture type which always uses RRT_Texture now, which makes this function pointless. Remove any remaining uses of this function.")
-inline ERHIResourceType GetRHIResourceType(ETextureDimension /*Dimension*/)
-{
-	return ERHIResourceType::RRT_Texture;
 }
 
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS

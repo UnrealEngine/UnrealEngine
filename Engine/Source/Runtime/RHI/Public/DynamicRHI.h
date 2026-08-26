@@ -635,11 +635,6 @@ public:
 		return nullptr;
 	}
 
-	virtual uint32 RHIGetHTilePlatformConfig(uint32 DepthWidth, uint32 DepthHeight) const
-	{
-		return 0;
-	}
-
 	virtual uint32 RHIGetHTilePlatformConfig(const FRHITextureDesc& DepthDesc) const
 	{
 		return 0;
@@ -768,34 +763,6 @@ public:
 	*/
 	// FlushType: Flush RHI Thread
 	virtual void* RHIGetNativeDevice() = 0;
-
-	/**
-	* Provides access to the native device. Generally this should be avoided but is useful for third party plugins.
-	*/
-	// FlushType: Flush RHI Thread
-	virtual void* RHIGetNativePhysicalDevice() 
-	{
-		// Currently only exists on Vulkan, so no need to force every backend to implement this.
-		return nullptr;
-	}
-
-	/**
-	* Provides access to the native graphics command queue. Generally this should be avoided but is useful for third party plugins.
-	*/
-	// FlushType: Flush RHI Thread
-	virtual void* RHIGetNativeGraphicsQueue() 
-	{
-		return nullptr;
-	}
-
-	/**
-	* Provides access to the native compute command queue. Generally this should be avoided but is useful for third party plugins.
-	*/
-	// FlushType: Flush RHI Thread
-	virtual void* RHIGetNativeComputeQueue() 
-	{
-		return nullptr;
-	}
 
 	/**
 	 * Snapshot of the device-side capability and extension surface this RHI exposes, in a generic RHI-agnostic shape.
@@ -1253,26 +1220,9 @@ inline FTextureRHIRef RHIGetViewportBackBufferAtLayerIndex(FRHIViewport* Viewpor
 	return GDynamicRHI->RHIGetViewportBackBufferAtLayerIndex(Viewport, DrawLayerIndex);
 }
 
-UE_DEPRECATED(5.8, "RHIGetViewportBackBufferUAV has been deprecated and always returns null. Use the standard UAV creation functions instead. The platform must support back buffer UAVs, which is indicated by the TexCreate_UAV flag in the back buffer texture descriptor.")
-inline FUnorderedAccessViewRHIRef RHIGetViewportBackBufferUAV(FRHIViewport* Viewport)
-{
-	return nullptr;
-}
-
-UE_DEPRECATED(5.7, "RHIGetHTilePlatformConfig(uint32,uint32) has been deprecated. Please use RHIGetHTilePlatformConfig(const FRHITextureDesc&) instead.")
-inline uint32 RHIGetHTilePlatformConfig(uint32 DepthWidth, uint32 DepthHeight)
-{
-	return GDynamicRHI->RHIGetHTilePlatformConfig(DepthWidth, DepthHeight);
-}
-
 inline uint32 RHIGetHTilePlatformConfig(const FRHITextureDesc& DepthDesc)
 {
 	return GDynamicRHI->RHIGetHTilePlatformConfig(DepthDesc);
-}
-
-UE_DEPRECATED(5.7, "RHIAdvanceFrameForGetViewportBackBuffer is deprecated. This happens automatically when RHIEndDrawingViewport is called. Remove calls to this function.")
-inline void RHIAdvanceFrameForGetViewportBackBuffer(FRHIViewport* Viewport)
-{
 }
 
 RHI_API uint32 RHIGetGPUFrameCycles(uint32 GPUIndex = 0);
@@ -1293,11 +1243,6 @@ inline void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY
 inline EColorSpaceAndEOTF RHIGetColorSpace(FRHIViewport* Viewport)
 {
 	return EColorSpaceAndEOTF::ERec709_sRGB;
-}
-
-UE_DEPRECATED(5.8, "RHICheckViewportHDRStatus is deprecated and unnecessary. Remove any remaining calls to this function.")
-inline void RHICheckViewportHDRStatus(FRHIViewport* Viewport)
-{
 }
 
 inline void RHIHandleDisplayChange()
@@ -1339,12 +1284,6 @@ inline bool RHIGetAvailableResolutionsForDisplay(FScreenResolutionArray& Resolut
 inline void RHIGetSupportedResolution(uint32& Width, uint32& Height)
 {
 	GDynamicRHI->RHIGetSupportedResolution(Width, Height);
-}
-
-UE_DEPRECATED(5.8, "RHIGetDefaultContext is deprecated. Do not call this function. RHI contexts are a private implementation detail of the platform RHI API, and should not be retrieved by high-level code directly via this function.")
-inline class IRHICommandContext* RHIGetDefaultContext()
-{
-	return GDynamicRHI->RHIGetDefaultContext();
 }
 
 RHI_API FRenderQueryPoolRHIRef RHICreateRenderQueryPool(ERenderQueryType QueryType, uint32 NumQueries = UINT32_MAX);

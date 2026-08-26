@@ -3160,9 +3160,6 @@ public:
 	}
 #endif // WITH_RHI_BREADCRUMBS
 
-	UE_DEPRECATED(5.8, "SubmitCommandsHint is deprecated, and has no effect if called on a non-immediate RHI command list. Consider calling ImmediateFlush(EImmediateFlushType::DispatchToRHIThread) on the immediate command list instead.")
-	inline void SubmitCommandsHint();
-
 	inline void CopyToStagingBuffer(FRHIBuffer* SourceBuffer, FRHIStagingBuffer* DestinationStagingBuffer, uint32 Offset, uint32 NumBytes)
 	{
 		if (Bypass())
@@ -4183,11 +4180,6 @@ public:
 			RHIThreadFence(true);
 		}
 	}
-
-	UE_DEPRECATED(5.8, "ClearShaderBindingTable is deprecated and does nothing. Remove any remaining calls to this function.")
-	inline void ClearShaderBindingTable(FRHIShaderBindingTable* SBT)
-	{
-	}
 	
 	inline void SetBindingsOnShaderBindingTable(
 		FRHIShaderBindingTable* SBT, FRayTracingPipelineState* Pipeline,
@@ -4459,14 +4451,6 @@ public:
 
 	RHI_API void SetInputSampleTime(uint64 Cycles);
 
-	UE_DEPRECATED(5.7, "FRHICommandListImmediate::BeginDrawingViewport is deprecated. Calls to this function are unnecessary and can be removed. There is no replacement.")
-	inline void BeginDrawingViewport(FRHIViewport* Viewport, FRHITexture* RenderTargetRHI) {}
-
-	UE_DEPRECATED(5.7, "FRHICommandListImmediate::EndDrawingViewport(FRHIViewport* Viewport, bool bPresent, bool bLockToVsync) is deprecated. Use FRHIPresentArgs to pass the parameters needed.")
-	inline void EndDrawingViewport(FRHIViewport* Viewport, bool bPresent, bool bLockToVsync)
-	{
-		EndDrawingViewport(Viewport, FRHIPresentArgs(bPresent, bLockToVsync));
-	}
 	RHI_API void EndDrawingViewport(FRHIViewport* Viewport, const FRHIPresentArgs& InPresentArgs);
 
 	RHI_API void EndFrame();
@@ -4729,13 +4713,13 @@ public:
 		GDynamicRHI->RHIBlockUntilGPUIdle();
 	}
 	
-	UE_DEPRECATED(5.9, "BlockUntilGPUIdle() is deprecated. Call SubmitAndBlockUntilGPUIdle() instead.")
+	UE_DEPRECATED(6.0, "BlockUntilGPUIdle() is deprecated. Call SubmitAndBlockUntilGPUIdle() instead.")
 	inline void BlockUntilGPUIdle()
 	{
 		this->SubmitAndBlockUntilGPUIdle();
 	}
 
-	UE_DEPRECATED(5.9, "SubmitCommandsAndFlushGPU() is deprecated. Call SubmitAndBlockUntilGPUIdle() instead.")
+	UE_DEPRECATED(6.0, "SubmitCommandsAndFlushGPU() is deprecated. Call SubmitAndBlockUntilGPUIdle() instead.")
 	inline void SubmitCommandsAndFlushGPU()
 	{
 		this->SubmitAndBlockUntilGPUIdle();
@@ -4773,61 +4757,6 @@ public:
 		ImmediateFlush(EImmediateFlushType::FlushRHIThread); 
 		 
 		return GDynamicRHI->RHIGetNativeDevice();
-	}
-	
-	UE_DEPRECATED(5.8, "GetNativePhysicalDevice is deprecated. Use GetIVulkanDynamicRHI()->RHIGetVkPhysicalDevice().")
-	inline void* GetNativePhysicalDevice()
-	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_RHIMETHOD_GetNativePhysicalDevice_Flush);
-		ImmediateFlush(EImmediateFlushType::FlushRHIThread); 
-		 
-		return GDynamicRHI->RHIGetNativePhysicalDevice();
-	}
-	
-	UE_DEPRECATED(5.8, "GetNativeGraphicsQueue is deprecated. Use platform-specific RHI interfaces instead.")
-	inline void* GetNativeGraphicsQueue()
-	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_RHIMETHOD_GetNativeGraphicsQueue_Flush);
-		ImmediateFlush(EImmediateFlushType::FlushRHIThread); 
-		 
-		return GDynamicRHI->RHIGetNativeGraphicsQueue();
-	}
-	
-	UE_DEPRECATED(5.8, "GetNativeComputeQueue is deprecated. Use platform-specific RHI interfaces instead.")
-	inline void* GetNativeComputeQueue()
-	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_RHIMETHOD_GetNativeComputeQueue_Flush);
-		ImmediateFlush(EImmediateFlushType::FlushRHIThread); 
-		 
-		return GDynamicRHI->RHIGetNativeComputeQueue();
-	}
-	
-	UE_DEPRECATED(5.8, "GetNativeInstance is deprecated. The only useful implementation was in Vulkan RHI. Use GetIVulkanDynamicRHI()->RHIGetVkInstance() instead.")
-	inline void* GetNativeInstance()
-	{
-		return nullptr;
-	}
-	
-	UE_DEPRECATED(5.8,
-		"GetNativeCommandBuffer is dangerous, and has been deprecated. "
-		"Command buffers are owned by RHI contexts, and can therefore only be retrieved by bottom-of-pipe threads (the RHI thread, or parallel translate tasks). "
-		"Use RHI platform-specific interfaces to retrieve the native command buffer from a bottom-of-pipe RHI command list in a typesafe way.")
-	inline void* GetNativeCommandBuffer()
-	{
-		if (ensure(IsBottomOfPipe()))
-		{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			return GetContext().RHIGetNativeCommandBuffer();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		}
-
-		return nullptr;
-	}
-
-	UE_DEPRECATED(5.8, "SubmitCommandsHint is deprecated. Consider calling ImmediateFlush(EImmediateFlushType::DispatchToRHIThread) instead.")
-	inline void SubmitCommandsHint()
-	{
-		ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
 	}
 };
 
@@ -5367,28 +5296,10 @@ inline FRHICommandListImmediate& FRHICommandListExecutor::GetImmediateCommandLis
 	return GRHICommandList.CommandListImmediate;
 }
 
-UE_DEPRECATED(5.7, "RHICreateTextureReference with an implied immediate command list is deprecated")
-inline FTextureReferenceRHIRef RHICreateTextureReference(FRHITexture* InReferencedTexture = nullptr)
-{
-	return FRHICommandListImmediate::Get().CreateTextureReference(InReferencedTexture);
-}
-
-UE_DEPRECATED(5.7, "RHIUpdateTextureReference with an implied immediate command list is deprecated")
-inline void RHIUpdateTextureReference(FRHITextureReference* TextureRef, FRHITexture* NewTexture)
-{
-	FRHICommandListImmediate::Get().UpdateTextureReference(TextureRef, NewTexture);
-}
-
 // Temporary workaround until we figure out if we want to route a command list through ReleaseRHI()
 inline void RHIClearTextureReference(FRHITextureReference* TextureRef)
 {
 	FRHICommandListImmediate::Get().UpdateTextureReference(TextureRef, nullptr);
-}
-
-UE_DEPRECATED(5.8, "RHICreateTexture with an implied immediate command list is deprecated")
-inline FTextureRHIRef RHICreateTexture(const FRHITextureCreateDesc& CreateDesc)
-{
-	return FRHICommandListImmediate::Get().CreateTexture(CreateDesc);
 }
 
 inline FTextureRHIRef RHIAsyncCreateTexture2D(uint32 SizeX, uint32 SizeY, uint8 Format, uint32 NumMips, ETextureCreateFlags Flags, ERHIAccess InResourceState, void** InitialMipData, uint32 NumInitialMips, const TCHAR* DebugName, FGraphEventRef& OutCompletionEvent)
@@ -5396,12 +5307,6 @@ inline FTextureRHIRef RHIAsyncCreateTexture2D(uint32 SizeX, uint32 SizeY, uint8 
 	LLM_SCOPE(EnumHasAnyFlags(Flags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable) ? ELLMTag::RenderTargets : ELLMTag::Textures);
 	const ERHIAccess ResourceState = InResourceState == ERHIAccess::Unknown ? RHIGetDefaultResourceState((ETextureCreateFlags)Flags, InitialMipData != nullptr) : InResourceState;
 	return GDynamicRHI->RHIAsyncCreateTexture2D(SizeX, SizeY, Format, NumMips, Flags, ResourceState, InitialMipData, NumInitialMips, DebugName, OutCompletionEvent);
-}
-
-UE_DEPRECATED(5.8, "RHIAsyncReallocateTexture2D with an implied immediate command list is deprecated")
-inline FTextureRHIRef RHIAsyncReallocateTexture2D(FRHITexture* Texture2D, int32 NewMipCount, int32 NewSizeX, int32 NewSizeY, FThreadSafeCounter* RequestStatus)
-{
-	return FRHICommandListExecutor::GetImmediateCommandList().AsyncReallocateTexture2D(Texture2D, NewMipCount, NewSizeX, NewSizeY, RequestStatus);
 }
 
 // UE_DEPRECATED(5.6, "RHICmdList.LockTexture should be used for all texture type locks.")
@@ -5416,133 +5321,14 @@ inline void RHIUnlockTexture2D(FRHITexture* Texture, uint32 MipIndex, bool bLock
 	FRHICommandListExecutor::GetImmediateCommandList().UnlockTexture2D(Texture, MipIndex, bLockWithinMiptail, bFlushRHIThread);
 }
 
-UE_DEPRECATED(5.8, "RHILockTexture2DArray with an implied immediate command list is deprecated")
-inline void* RHILockTexture2DArray(FRHITexture* Texture, uint32 TextureIndex, uint32 MipIndex, EResourceLockMode LockMode, uint32& DestStride, bool bLockWithinMiptail)
-{
-	return FRHICommandListExecutor::GetImmediateCommandList().LockTexture2DArray(Texture, TextureIndex, MipIndex, LockMode, DestStride, bLockWithinMiptail);
-}
-
-UE_DEPRECATED(5.8, "RHIUnlockTexture2DArray with an implied immediate command list is deprecated")
-inline void RHIUnlockTexture2DArray(FRHITexture* Texture, uint32 TextureIndex, uint32 MipIndex, bool bLockWithinMiptail)
-{
-	 FRHICommandListExecutor::GetImmediateCommandList().UnlockTexture2DArray(Texture, TextureIndex, MipIndex, bLockWithinMiptail);
-}
-
-UE_DEPRECATED(5.8, "RHILockTextureCubeFace with an implied immediate command list is deprecated")
-inline void* RHILockTextureCubeFace(FRHITexture* Texture, uint32 FaceIndex, uint32 ArrayIndex, uint32 MipIndex, EResourceLockMode LockMode, uint32& DestStride, bool bLockWithinMiptail)
-{
-	return FRHICommandListExecutor::GetImmediateCommandList().LockTextureCubeFace(Texture, FaceIndex, ArrayIndex, MipIndex, LockMode, DestStride, bLockWithinMiptail);
-}
-
-UE_DEPRECATED(5.8, "RHIUnlockTextureCubeFace with an implied immediate command list is deprecated")
-inline void RHIUnlockTextureCubeFace(FRHITexture* Texture, uint32 FaceIndex, uint32 ArrayIndex, uint32 MipIndex, bool bLockWithinMiptail)
-{
-	FRHICommandListExecutor::GetImmediateCommandList().UnlockTextureCubeFace(Texture, FaceIndex, ArrayIndex, MipIndex, bLockWithinMiptail);
-}
-
-UE_DEPRECATED(5.8, "RHIUpdateTexture2D with an implied immediate command list is deprecated")
-inline void RHIUpdateTexture2D(FRHITexture* Texture, uint32 MipIndex, const struct FUpdateTextureRegion2D& UpdateRegion, uint32 SourcePitch, const uint8* SourceData)
-{
-	 FRHICommandListExecutor::GetImmediateCommandList().UpdateTexture2D(Texture, MipIndex, UpdateRegion, SourcePitch, SourceData);
-}
-
-UE_DEPRECATED(5.8, "RHIBeginUpdateTexture3D with an implied immediate command list is deprecated")
-inline FUpdateTexture3DData RHIBeginUpdateTexture3D(FRHITexture* Texture, uint32 MipIndex, const struct FUpdateTextureRegion3D& UpdateRegion)
-{
-	return FRHICommandListExecutor::GetImmediateCommandList().BeginUpdateTexture3D(Texture, MipIndex, UpdateRegion);
-}
-
-UE_DEPRECATED(5.8, "RHIEndUpdateTexture3D with an implied immediate command list is deprecated")
-inline void RHIEndUpdateTexture3D(FUpdateTexture3DData& UpdateData)
-{
-	FRHICommandListExecutor::GetImmediateCommandList().EndUpdateTexture3D(UpdateData);
-}
-
-UE_DEPRECATED(5.8, "RHIEndMultiUpdateTexture3D with an implied immediate command list is deprecated")
-inline void RHIEndMultiUpdateTexture3D(TArray<FUpdateTexture3DData>& UpdateDataArray)
-{
-	FRHICommandListExecutor::GetImmediateCommandList().EndMultiUpdateTexture3D(UpdateDataArray);
-}
-
-UE_DEPRECATED(5.8, "RHIUpdateTexture3D with an implied immediate command list is deprecated")
-inline void RHIUpdateTexture3D(FRHITexture* Texture, uint32 MipIndex, const struct FUpdateTextureRegion3D& UpdateRegion, uint32 SourceRowPitch, uint32 SourceDepthPitch, const uint8* SourceData)
-{
-	 FRHICommandListExecutor::GetImmediateCommandList().UpdateTexture3D(Texture, MipIndex, UpdateRegion, SourceRowPitch, SourceDepthPitch, SourceData);
-}
-
-UE_DEPRECATED(5.9, "RHIFlushResources has been deprecated, use ImmediateFlush or SubmitAndBlockUntilGPUIdle(true) instead to block")
-inline void RHIFlushResources()
-{
-	FRHICommandListExecutor::GetImmediateCommandList().ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
-}
-
 inline void* RHIGetNativeDevice()
 {
 	return FRHICommandListExecutor::GetImmediateCommandList().GetNativeDevice();
 }
 
-UE_DEPRECATED(5.8, "RHIGetNativePhysicalDevice is deprecated. Use GetIVulkanDynamicRHI()->RHIGetVkPhysicalDevice().")
-inline void* RHIGetNativePhysicalDevice()
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return FRHICommandListExecutor::GetImmediateCommandList().GetNativePhysicalDevice();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-UE_DEPRECATED(5.8, "RHIGetNativeGraphicsQueue is deprecated. Use platform-specific RHI interfaces instead.")
-inline void* RHIGetNativeGraphicsQueue()
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return FRHICommandListExecutor::GetImmediateCommandList().GetNativeGraphicsQueue();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-UE_DEPRECATED(5.8, "RHIGetNativeComputeQueue is deprecated. Use platform-specific RHI interfaces instead.")
-inline void* RHIGetNativeComputeQueue()
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return FRHICommandListExecutor::GetImmediateCommandList().GetNativeComputeQueue();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-UE_DEPRECATED(5.8, "RHIGetNativeInstance is deprecated. The only useful implementation was in Vulkan RHI. Use GetIVulkanDynamicRHI()->RHIGetVkInstance() instead.")
-inline void* RHIGetNativeInstance()
-{
-	return nullptr;
-}
-
-UE_DEPRECATED(5.8,
-	"GetNativeCommandBuffer is dangerous, and has been deprecated. "
-	"Command buffers are owned by RHI contexts, and can therefore only be retrieved by bottom-of-pipe threads (the RHI thread, or parallel translate tasks). "
-	"Use RHI platform-specific interfaces to retrieve the native command buffer from a bottom-of-pipe RHI command list in a typesafe way.")
-inline void* RHIGetNativeCommandBuffer()
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return FRHICommandListExecutor::GetImmediateCommandList().GetNativeCommandBuffer();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
 inline FRHIShaderLibraryRef RHICreateShaderLibrary(EShaderPlatform Platform, FString const& FilePath, FString const& Name)
 {
     return GDynamicRHI->RHICreateShaderLibrary(Platform, FilePath, Name);
-}
-
-UE_DEPRECATED(5.8, "RHILockStagingBuffer with an implied immediate command list is deprecated")
-inline void* RHILockStagingBuffer(FRHIStagingBuffer* StagingBuffer, uint32 Offset, uint32 Size)
-{
-	return FRHICommandListExecutor::GetImmediateCommandList().LockStagingBuffer(StagingBuffer, Offset, Size);
-}
-
-UE_DEPRECATED(5.8, "RHILockStagingBuffer with an implied immediate command list is deprecated")
-inline void* RHILockStagingBuffer(FRHIStagingBuffer* StagingBuffer, FRHIGPUFence* Fence, uint32 Offset, uint32 Size)
-{
-	return FRHICommandListExecutor::GetImmediateCommandList().LockStagingBuffer(StagingBuffer, Fence, Offset, Size);
-}
-
-UE_DEPRECATED(5.8, "RHIUnlockStagingBuffer with an implied immediate command list is deprecated")
-inline void RHIUnlockStagingBuffer(FRHIStagingBuffer* StagingBuffer)
-{
-	 FRHICommandListExecutor::GetImmediateCommandList().UnlockStagingBuffer(StagingBuffer);
 }
 
 inline FRayTracingGeometryRHIRef RHICreateRayTracingGeometry(const FRayTracingGeometryInitializer& Initializer)
@@ -5575,27 +5361,8 @@ inline FRayTracingAccelerationStructureOfflineMetadata RHIGetRayTracingGeometryO
 	return GDynamicRHI->RHIGetRayTracingGeometryOfflineMetadata(OfflineDataHeader);
 }
 
-UE_DEPRECATED(5.7, "BindDebugLabelName with an implied immediate command list is deprecated")
-inline void RHIBindDebugLabelName(FRHITexture* Texture, const TCHAR* Name)
-{
-	FRHICommandListImmediate::Get().BindDebugLabelName(Texture, Name);
-}
-
-UE_DEPRECATED(5.7, "BindDebugLabelName with an implied immediate command list is deprecated")
-inline void RHIBindDebugLabelName(FRHIBuffer* Buffer, const TCHAR* Name)
-{
-	FRHICommandListImmediate::Get().BindDebugLabelName(Buffer, Name);
-}
-
-UE_DEPRECATED(5.7, "BindDebugLabelName with an implied immediate command list is deprecated")
-inline void RHIBindDebugLabelName(FRHIUnorderedAccessView* UnorderedAccessViewRHI, const TCHAR* Name)
-{
-	FRHICommandListImmediate::Get().BindDebugLabelName(UnorderedAccessViewRHI, Name);
-}
-
 namespace UE::RHI
 {
-
 	//
 	// Copies shared mip levels from one texture to another.
 	// Both textures must have full mip chains, share the same format, and have the same aspect ratio.

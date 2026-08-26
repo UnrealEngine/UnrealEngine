@@ -148,13 +148,6 @@ struct FTextureRWBuffer
 		SRV = RHICmdList.CreateShaderResourceView(Buffer, FRHIViewDesc::CreateTextureSRV().SetDimensionFromTexture(Buffer));
 	}
 
-	UE_DEPRECATED(5.7, "A command list argument is now required")
-	void Initialize2D(const TCHAR* InDebugName, uint32 BytesPerElement, uint32 SizeX, uint32 SizeY, EPixelFormat Format, ETextureCreateFlags Flags = DefaultTextureInitFlag)
-	{
-		FRHICommandListBase& RHICmdList = FRHICommandListImmediate::Get();
-		Initialize2D(RHICmdList, InDebugName, BytesPerElement, SizeX, SizeY, Format, Flags);
-	}
-
 	void Initialize3D(FRHICommandListBase& RHICmdList, const TCHAR* InDebugName, uint32 BytesPerElement, uint32 SizeX, uint32 SizeY, uint32 SizeZ, EPixelFormat Format, ETextureCreateFlags Flags = DefaultTextureInitFlag)
 	{
 		NumBytes = SizeX * SizeY * SizeZ * BytesPerElement;
@@ -166,13 +159,6 @@ struct FTextureRWBuffer
 		Buffer = RHICmdList.CreateTexture(Desc);
 		UAV = RHICmdList.CreateUnorderedAccessView(Buffer, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(Buffer));
 		SRV = RHICmdList.CreateShaderResourceView(Buffer, FRHIViewDesc::CreateTextureSRV().SetDimensionFromTexture(Buffer));
-	}
-
-	UE_DEPRECATED(5.7, "A command list argument is now required")
-	void Initialize3D(const TCHAR* InDebugName, uint32 BytesPerElement, uint32 SizeX, uint32 SizeY, uint32 SizeZ, EPixelFormat Format, ETextureCreateFlags Flags = DefaultTextureInitFlag)
-	{
-		FRHICommandListBase& RHICmdList = FRHICommandListImmediate::Get();
-		Initialize3D(RHICmdList, InDebugName, BytesPerElement, SizeX, SizeY, SizeZ, Format, Flags);
 	}
 
 	void Release()
@@ -347,13 +333,6 @@ struct FTextureReadBuffer2D
 
 		Buffer = RHICmdList.CreateTexture(Desc);
 		SRV = RHICmdList.CreateShaderResourceView(Buffer, FRHIViewDesc::CreateTextureSRV().SetDimensionFromTexture(Buffer));
-	}
-
-	UE_DEPRECATED(5.7, "A command list argument is now required")
-	void Initialize(const TCHAR* InDebugName, uint32 BytesPerElement, uint32 SizeX, uint32 SizeY, EPixelFormat Format, ETextureCreateFlags Flags = DefaultTextureInitFlag, FResourceBulkDataInterface* InBulkData = nullptr)
-	{
-		FRHICommandListBase& RHICmdList = FRHICommandListImmediate::Get();
-		Initialize(RHICmdList, InDebugName, BytesPerElement, SizeX, SizeY, Format, Flags, InBulkData);
 	}
 
 	void Release()
