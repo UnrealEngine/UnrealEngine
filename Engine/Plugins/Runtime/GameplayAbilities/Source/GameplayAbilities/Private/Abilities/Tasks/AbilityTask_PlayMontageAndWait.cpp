@@ -7,6 +7,10 @@
 #include "AbilitySystemLog.h"
 #include "AbilitySystemGlobals.h"
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+#include "UObject/UObjectMigrationContext.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AbilityTask_PlayMontageAndWait)
 
 static bool GUseAggressivePlayMontageAndWaitEndTask = true;
@@ -14,6 +18,11 @@ static FAutoConsoleVariableRef CVarAggressivePlayMontageAndWaitEndTask(TEXT("Abi
 
 static bool GPlayMontageAndWaitFireInterruptOnAnimEndInterrupt = true;
 static FAutoConsoleVariableRef CVarPlayMontageAndWaitFireInterruptOnAnimEndInterrupt(TEXT("AbilitySystem.PlayMontage.FireInterruptOnAnimEndInterrupt"), GPlayMontageAndWaitFireInterruptOnAnimEndInterrupt, TEXT("This is a fix that will cause AbilityTask_PlayMontageAndWait to fire its Interrupt event if the underlying AnimInstance ends in an interrupted"));
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+static bool GPlayMontageAndWaitEndOnOwnershipTransfer = true;
+static FAutoConsoleVariableRef CVarPlayMontageAndWaitEndOnOwnershipTransfer(TEXT("AbilitySystem.PlayMontage.EndOnOwnershipTransfer"), GPlayMontageAndWaitEndOnOwnershipTransfer, TEXT("When true, an AbilityTask_PlayMontageAndWait that arrives under a transfer of ownership ends itself, because the montage it was waiting on does not migrate with it"));
+#endif
 
 void UAbilityTask_PlayMontageAndWait::OnMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted)
 {
@@ -194,6 +203,39 @@ void UAbilityTask_PlayMontageAndWait::ExternalCancel()
 	}
 	Super::ExternalCancel();
 }
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+void UAbilityTask_PlayMontageAndWait::PostMigrate(const FUObjectMigrationContext& MigrationContext)
+{
+	Super::PostMigrate(MigrationContext);
+
+	if (!GPlayMontageAndWaitEndOnOwnershipTransfer || HasAnyFlags(RF_MirroredGarbage))
+	{
+		return;
+	}
+
+	// Only a transfer of ownership strands the task. A returned loan comes back to the server that kept ownership, so
+	// its montage and delegates are still set up here; a borrowed task has to travel home untouched, and ending it
+	// would hand the owner back a garbage task.
+	if (MigrationContext.MigrationSide != EObjectMigrationSide::Receive ||
+		MigrationContext.GetObjectMigrationRecvType(this) != EObjectMigrationRecvType::AssignedOwnership)
+	{
+		return;
+	}
+
+	// The montage instance lives on the avatar's UAnimInstance, which is rebuilt on arrival rather than migrated, so
+	// the delegates that would have ended this task no longer exist. Left alone the task waits forever, and the
+	// ability accumulates another one on every hop.
+	//
+	// It ends without broadcasting, because running Blueprint from inside a migration can reach objects that are not
+	// resident - which also rules out naming the avatar below. An ability that only ends when its montage ends stays
+	// active, and this warning is the only sign of it.
+	ABILITY_LOGF(Warning, "Ending %ls (ability %ls, montage %ls, instance name %ls): its montage did not survive the transfer of ownership, so nothing is left to end it. An ability waiting only on this montage will stay active.",
+		*GetName(), *GetNameSafe(Ability), *GetNameSafe(MontageToPlay), *InstanceName.ToString());
+
+	EndTask();
+}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 void UAbilityTask_PlayMontageAndWait::OnDestroy(bool AbilityEnded)
 {

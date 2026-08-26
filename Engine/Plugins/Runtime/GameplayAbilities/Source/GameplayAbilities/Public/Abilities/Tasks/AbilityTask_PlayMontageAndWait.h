@@ -73,6 +73,10 @@ public:
 
 	UE_API virtual FString GetDebugString() const override;
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	UE_API virtual void PostMigrate(const struct FUObjectMigrationContext& MigrationContext) override;
+#endif
+
 protected:
 
 	UE_API virtual void OnDestroy(bool AbilityEnded) override;
