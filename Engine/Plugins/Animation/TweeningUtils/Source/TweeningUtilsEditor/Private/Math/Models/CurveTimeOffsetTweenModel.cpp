@@ -100,7 +100,11 @@ void FCurveTimeOffsetTweenModel::StartBlendOperation()
 
 		TArray<FKeyAttributes>& Attributes = OriginalKeyAttributes.Add(CurveId);
 		Attributes.SetNum(Pair.Value.AllKeyHandles.Num());
-		Curve->GetKeyAttributesExcludingAutoComputed(Pair.Value.AllKeyHandles, Attributes);
+
+		if (Curve)
+		{
+			Curve->GetKeyAttributesExcludingAutoComputed(Pair.Value.AllKeyHandles, Attributes);
+		}
 	}
 }
 
