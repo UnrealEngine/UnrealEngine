@@ -64,7 +64,7 @@ FNiagaraTransform DecomposeMatrix(float4x4 InMatrix)
 
 	float3 Col0 = InMatrix._m00_m10_m20;
 	float3 Col1 = InMatrix._m01_m11_m21;
-	float3 Col2 = InMatrix._m02_m12_m23;
+	float3 Col2 = InMatrix._m02_m12_m22;
 
 	R.Scale = float3(length(Col0), length(Col1), length(Col2));
 	float3x3 NormalizedRotationMatrix = transpose(float3x3(Col0 / R.Scale.x, Col1 / R.Scale.y, Col2 / R.Scale.z));
