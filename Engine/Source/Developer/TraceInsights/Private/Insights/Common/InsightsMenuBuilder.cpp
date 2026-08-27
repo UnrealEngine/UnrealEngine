@@ -4,6 +4,8 @@
 
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Misc/MessageDialog.h"
+#include "Modules/ModuleManager.h"
 #include "Widgets/Testing/SStarshipSuite.h"
 
 #if WITH_EDITOR
@@ -19,6 +21,7 @@
 #include "Insights/ImportTool/TableImportTool.h"
 #include "Insights/InsightsStyle.h"
 #include "Insights/InsightsManager.h"
+#include "Insights/TraceInsightsModule.h"
 
 #if WITH_LIVE_CODING
 #include "ILiveCodingModule.h"
@@ -120,6 +123,18 @@ void FInsightsMenuBuilder::PopulateMenu(FMenuBuilder& MenuBuilder)
 
 	FGlobalTabmanager::Get()->PopulateLocalTabSpawnerMenu(MenuBuilder);
 
+	MenuBuilder.BeginSection("Layout", LOCTEXT("LayoutSectionHeading", "Layout"));
+
+	MenuBuilder.AddSubMenu(
+		LOCTEXT("LoadLayout_SubMenu", "Load Layout"),
+		LOCTEXT("LoadLayout_SubMenu_Desc", "Replaces the current window layout with a predefined one."),
+		FNewMenuDelegate::CreateSP(this, &FInsightsMenuBuilder::BuildLoadLayoutSubMenu),
+		false,
+		FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.LoadLayout")
+	);
+
+	MenuBuilder.EndSection();
+
 	static FName WidgetReflectorTabId("WidgetReflector");
 	bool bAllowDebugTools = FGlobalTabmanager::Get()->HasTabSpawner(WidgetReflectorTabId);
 	if (bAllowDebugTools)
@@ -195,6 +210,29 @@ void FInsightsMenuBuilder::BuildOpenTraceFileSubMenu(FMenuBuilder& MenuBuilder)
 		LOCTEXT("OpenTraceFile2_ToolTip", "Starts analysis for a specified trace file, replacing the current analysis session."),
 		FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.FolderOpen"),
 		FUIAction(FExecuteAction::CreateLambda([] { FInsightsManager::Get()->LoadTraceFile(); })));
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FInsightsMenuBuilder::BuildLoadLayoutSubMenu(FMenuBuilder& MenuBuilder)
+{
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("LoadDefaultLayout", "Default Unreal Insights Layout"),
+		LOCTEXT("LoadDefaultLayout_ToolTip", "Discards the saved window layout and restores the default Unreal Insights layout."),
+		FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.DefaultLayout"),
+		FUIAction(FExecuteAction::CreateLambda([]
+		{
+			const FText Title = LOCTEXT("LoadDefaultLayout_ConfirmTitle", "Load Default Layout?");
+			const FText Message = LOCTEXT("LoadDefaultLayout_ConfirmMessage",
+				"The window layout will be reset to the default Unreal Insights layout.\n\n"
+				"Any customization of the window layout will be lost. The default panels will be closed and reopened, and panels that are "
+				"not part of the default layout, such as imported tables, will be closed. The current analysis session is not affected.");
+
+			if (FMessageDialog::Open(EAppMsgType::OkCancel, Message, Title) == EAppReturnType::Ok)
+			{
+				FModuleManager::GetModuleChecked<FTraceInsightsModule>("TraceInsights").ResetLayoutToDefault();
+			}
+		})));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -364,6 +364,12 @@ void FInsightsStyle::FStyle::Initialize()
 	Set("Icons.HasGraph.TreeItem", new IMAGE_BRUSH_SVG("RoundedBullet", Icon12x12));
 
 	//////////////////////////////////////////////////
+	// Layout
+
+	Set("Icons.LoadLayout", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Layout", Icon16x16));
+	Set("Icons.DefaultLayout", new CORE_IMAGE_BRUSH_SVG("Starship/Common/ResetToDefault", Icon16x16));
+
+	//////////////////////////////////////////////////
 	// Trace Control
 
 	Set("Icons.TraceControl", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/TraceDataFiltering", Icon16x16));

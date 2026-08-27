@@ -24,6 +24,7 @@ public:
 
 	void PopulateMenu(FMenuBuilder& InOutMenuBuilder);
 	void BuildOpenTraceFileSubMenu(FMenuBuilder& InOutMenuBuilder);
+	void BuildLoadLayoutSubMenu(FMenuBuilder& InOutMenuBuilder);
 
 	// Adds a menu entry with a custom key binding text.
 	static void AddMenuEntry(

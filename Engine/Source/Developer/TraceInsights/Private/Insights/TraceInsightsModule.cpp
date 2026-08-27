@@ -2,6 +2,7 @@
 
 #include "TraceInsightsModule.h"
 
+#include "Containers/Ticker.h"
 #include "Features/IModularFeatures.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/LayoutService.h"
@@ -13,6 +14,7 @@
 #include "Logging/MessageLog.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "Modules/ModuleManager.h"
 
 // TraceAnalysis
@@ -115,6 +117,12 @@ void FTraceInsightsModule::ShutdownModule()
 	LLM_SCOPE_BYTAG(Insights);
 
 #if !WITH_EDITOR || defined(__INTELLISENSE__)
+	if (ResetLayoutTickerHandle.IsValid())
+	{
+		FTSTicker::RemoveTicker(ResetLayoutTickerHandle);
+		ResetLayoutTickerHandle.Reset();
+	}
+
 	if (OnWindowClosedDelegateHandle.IsValid())
 	{
 		if (TSharedPtr<SWindow> RootWindow = RootWindowWeak.Pin())
@@ -292,21 +300,21 @@ void FTraceInsightsModule::UnregisterTabSpawners()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FTraceInsightsModule::CreateSessionViewer(bool bAllowDebugTools)
-{
-	RegisterTabSpawners();
-
 #if !WITH_EDITOR || defined(__INTELLISENSE__)
 
-	//////////////////////////////////////////////////
-	// Create the main window.
-
+bool FTraceInsightsModule::ShouldEmbedTitleAreaContent()
+{
 #if PLATFORM_MAC
-	const bool bEmbedTitleAreaContent = true;
+	return true;
 #else
-	const bool bEmbedTitleAreaContent = false;
+	return false;
 #endif
+}
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedRef<SWindow> FTraceInsightsModule::CreateRootWindow()
+{
 	// Get desktop metrics. It also ensures the correct metrics will be used later in SWindow.
 	FDisplayMetrics DisplayMetrics;
 	FSlateApplication::Get().GetDisplayMetrics(DisplayMetrics);
@@ -318,7 +326,7 @@ void FTraceInsightsModule::CreateSessionViewer(bool bAllowDebugTools)
 
 	TSharedRef<SWindow> RootWindow = SNew(SWindow)
 		.Title(NSLOCTEXT("TraceInsightsModule", "UnrealInsightsAppName", "Unreal Insights"))
-		.CreateTitleBar(!bEmbedTitleAreaContent)
+		.CreateTitleBar(!ShouldEmbedTitleAreaContent())
 		.SupportsMaximize(true)
 		.SupportsMinimize(true)
 		.IsInitiallyMaximized(false)
@@ -336,23 +344,31 @@ void FTraceInsightsModule::CreateSessionViewer(bool bAllowDebugTools)
 
 	FSlateNotificationManager::Get().SetRootWindow(RootWindow);
 
-	//////////////////////////////////////////////////
-	// Setup the window's content.
+	return RootWindow;
+}
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedRef<FTabManager::FLayout> FTraceInsightsModule::CreateDefaultLayout()
+{
 	TSharedRef<FTabManager::FLayout> DefaultLayout = FTabManager::NewLayout("UnrealInsightsLayout_v1.2");
 
 	AddAreaForSessionViewer(DefaultLayout);
 
 	AddAreaForWidgetReflector(DefaultLayout, false);
 
-	// Load layout from ini file.
-	PersistentLayout = FLayoutSaveRestore::LoadFromConfig(UnrealInsightsLayoutIni, DefaultLayout);
+	return DefaultLayout;
+}
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTraceInsightsModule::SetupRootWindowContent(const TSharedRef<SWindow>& InRootWindow, const TSharedRef<FTabManager::FLayout>& InLayout)
+{
 	// Restore application layout.
 	const EOutputCanBeNullptr OutputCanBeNullptr = EOutputCanBeNullptr::Never;
-	TSharedPtr<SWidget> Content = FGlobalTabmanager::Get()->RestoreFrom(PersistentLayout.ToSharedRef(), RootWindow, bEmbedTitleAreaContent, OutputCanBeNullptr);
+	TSharedPtr<SWidget> Content = FGlobalTabmanager::Get()->RestoreFrom(InLayout, InRootWindow, ShouldEmbedTitleAreaContent(), OutputCanBeNullptr);
 
-	RootWindow->SetContent(
+	InRootWindow->SetContent(
 		SNew(SOverlay)
 
 		+ SOverlay::Slot()
@@ -370,11 +386,26 @@ void FTraceInsightsModule::CreateSessionViewer(bool bAllowDebugTools)
 			VersionWidgetVM->CreateWidget()
 		]
 	);
-	RootWindowWeak = RootWindow;
-	OnWindowClosedDelegateHandle = RootWindow->GetOnWindowClosedEvent().AddRaw(this, &FTraceInsightsModule::OnWindowClosedEvent);
+	RootWindowWeak = InRootWindow;
+	OnWindowClosedDelegateHandle = InRootWindow->GetOnWindowClosedEvent().AddRaw(this, &FTraceInsightsModule::OnWindowClosedEvent);
+}
 
-	//////////////////////////////////////////////////
-	// Show the window.
+#endif // !WITH_EDITOR || defined(__INTELLISENSE__)
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTraceInsightsModule::CreateSessionViewer(bool bAllowDebugTools)
+{
+	RegisterTabSpawners();
+
+#if !WITH_EDITOR || defined(__INTELLISENSE__)
+
+	TSharedRef<SWindow> RootWindow = CreateRootWindow();
+
+	// Load layout from ini file, falling back to the code provided default layout.
+	PersistentLayout = FLayoutSaveRestore::LoadFromConfig(UnrealInsightsLayoutIni, CreateDefaultLayout());
+
+	SetupRootWindowContent(RootWindow, PersistentLayout.ToSharedRef());
 
 	RootWindow->ShowWindow();
 	const bool bForceWindowToFront = true;
@@ -443,6 +474,108 @@ void FTraceInsightsModule::AddAreaForWidgetReflector(TSharedRef<FTabManager::FLa
 		)
 	);
 }
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTraceInsightsModule::ResetLayoutToDefault()
+{
+#if !WITH_EDITOR || defined(__INTELLISENSE__)
+	if (ResetLayoutTickerHandle.IsValid())
+	{
+		// A reset is already queued.
+		return;
+	}
+
+	// The rebuild destroys the window hosting the menu widget we are being called from, and that destruction is synchronous
+	// (see FSlateApplication::RequestDestroyWindow). So defer it to the core ticker.
+	ResetLayoutTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateRaw(this, &FTraceInsightsModule::OnResetLayoutTick), 0.0f);
+#endif // !WITH_EDITOR
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+#if !WITH_EDITOR || defined(__INTELLISENSE__)
+
+bool FTraceInsightsModule::OnResetLayoutTick(float DeltaTime)
+{
+	ResetLayoutTickerHandle.Reset();
+
+	RebuildDefaultLayout();
+
+	return false; // one shot
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTraceInsightsModule::RebuildDefaultLayout()
+{
+	TSharedPtr<SWindow> OldRootWindow = RootWindowWeak.Pin();
+	if (!OldRootWindow.IsValid())
+	{
+		return;
+	}
+
+	// Suspend all layout persistence for the duration of the rebuild.
+	FGlobalTabmanager::Get()->SetCanSavePersistentLayouts(false);
+	ON_SCOPE_EXIT
+	{
+		FGlobalTabmanager::Get()->SetCanSavePersistentLayouts(true);
+	};
+
+	// Let the components close their transient tabs (like the imported tables) while the widget tree is still intact,
+	// exactly as they would when the application is closed.
+	OnWindowClosedEvent(OldRootWindow.ToSharedRef());
+
+	// Stop listening on the old root window, so the handler above does not run again during the teardown below.
+	if (OnWindowClosedDelegateHandle.IsValid())
+	{
+		OldRootWindow->GetOnWindowClosedEvent().Remove(OnWindowClosedDelegateHandle);
+		OnWindowClosedDelegateHandle.Reset();
+	}
+	RootWindowWeak.Reset();
+
+	// Discard the persisted layout state, so the root tab manager and each major tab window falls back to its own code
+	// provided default layout.
+	const bool bWasPersistedLayoutDiscarded = FLayoutSaveRestore::ClearConfig(UnrealInsightsLayoutIni);
+	GConfig->Flush(false, UnrealInsightsLayoutIni);
+
+	// Create the new root window before destroying the old one. Slate requests an application exit as soon as the last
+	// regular window is destroyed, so swapping the order of the next two steps makes the application quit instead.
+	TSharedRef<SWindow> NewRootWindow = CreateRootWindow();
+
+	// Destroy the old layout, including any window torn off from the old root window.
+	FGlobalTabmanager::Get()->CloseAllAreas();
+
+	if (FSlateApplication::Get().GetTopLevelWindows().Contains(OldRootWindow.ToSharedRef()))
+	{
+		FSlateApplication::Get().RequestDestroyWindow(OldRootWindow.ToSharedRef());
+	}
+	OldRootWindow.Reset();
+
+	PersistentLayout = CreateDefaultLayout();
+
+	SetupRootWindowContent(NewRootWindow, PersistentLayout.ToSharedRef());
+
+	NewRootWindow->ShowWindow();
+	const bool bForceWindowToFront = true;
+	NewRootWindow->BringToFront(bForceWindowToFront);
+
+	// CreateRootWindow() has set the default window title, so restore the title of the analysis session.
+	UpdateAppTitle();
+
+	if (bWasPersistedLayoutDiscarded)
+	{
+		UE_LOGF(TraceInsights, Log, "The window layout was reset to the default Unreal Insights layout.");
+	}
+	else
+	{
+		UE_LOGF(TraceInsights, Warning, "The window layout was reset to the default Unreal Insights layout, but the persisted layout state"
+			" could not be discarded. The layout of the panels inside each major tab may be restored the next time Unreal Insights starts.");
+	}
+}
+
+#endif // !WITH_EDITOR || defined(__INTELLISENSE__)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 

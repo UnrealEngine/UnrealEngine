@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 
+#include "Containers/Ticker.h"
 #include "Insights/IUnrealInsightsModule.h"
 #include "Framework/Docking/TabManager.h"
 
@@ -104,12 +105,38 @@ public:
 	/** Returns the user annotations extender (for accessing annotation stores). */
 	UE::Insights::TimingProfiler::FUserAnnotationsTimingViewExtender& GetUserAnnotationsExtender() { return UserAnnotationsExtender; }
 
+	/**
+	 * Discards the persisted layout and rebuilds the user interface from the code provided default layout.
+	 * Does nothing in editor builds, where Insights does not own the root window.
+	 */
+	void ResetLayoutToDefault();
+
 private:
 	void RegisterTabSpawners();
 	void UnregisterTabSpawners();
 
 	void AddAreaForSessionViewer(TSharedRef<FTabManager::FLayout> Layout);
 	void AddAreaForWidgetReflector(TSharedRef<FTabManager::FLayout> Layout, bool bAllowDebugTools);
+
+#if !WITH_EDITOR || defined(__INTELLISENSE__)
+	/** Returns true on the platforms where the window content is embedded into the title area. */
+	static bool ShouldEmbedTitleAreaContent();
+
+	/** Creates the application's root window and registers it with Slate, the global tab manager and the notification manager. */
+	TSharedRef<SWindow> CreateRootWindow();
+
+	/** Builds the code provided default layout for the application's root window. */
+	TSharedRef<FTabManager::FLayout> CreateDefaultLayout();
+
+	/** Restores InLayout into InRootWindow, sets the window's content and binds the window closed handler. */
+	void SetupRootWindowContent(const TSharedRef<SWindow>& InRootWindow, const TSharedRef<FTabManager::FLayout>& InLayout);
+
+	/** Deferred worker for ResetLayoutToDefault(). */
+	bool OnResetLayoutTick(float DeltaTime);
+
+	/** Swaps in a new root window restored from the default layout. Must not be called re-entrantly. */
+	void RebuildDefaultLayout();
+#endif // !WITH_EDITOR || defined(__INTELLISENSE__)
 
 	/** Session Info */
 	TSharedRef<SDockTab> SpawnSessionInfoTab(const FSpawnTabArgs& Args);
@@ -147,6 +174,9 @@ private:
 
 	/** Handle to the closed event registered on the root window. */
 	FDelegateHandle OnWindowClosedDelegateHandle;
+
+	/** Valid while a layout reset is queued on the core ticker. */
+	FTSTicker::FDelegateHandle ResetLayoutTickerHandle;
 #endif // !WITH_EDITOR || defined(__INTELLISENSE__)
 };
 
