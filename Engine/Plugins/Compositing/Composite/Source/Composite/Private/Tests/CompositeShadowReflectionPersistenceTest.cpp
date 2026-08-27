@@ -58,8 +58,9 @@ namespace
 			return;
 		}
 
-		GEngine->DestroyWorldContext(InOutWorld);
+		// Keep the context available while world subsystems destroy their actors during cleanup.
 		InOutWorld->DestroyWorld(/*bBroadcastWorldDestroyedEvent=*/true);
+		GEngine->DestroyWorldContext(InOutWorld);
 		InOutWorld->MarkAsGarbage();
 		InOutWorld = nullptr;
 	}
