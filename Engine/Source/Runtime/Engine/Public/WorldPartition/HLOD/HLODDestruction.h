@@ -22,10 +22,7 @@ struct FWorldPartitionHLODDestructionTag
 	{
 	}
 
-	bool IsValid() const
-	{
-		return HLODDestructionComponent != nullptr && ActorIndex != INDEX_NONE;
-	}
+	ENGINE_API bool IsValid() const;
 
 	UPROPERTY()
 	TObjectPtr<UWorldPartitionDestructibleHLODComponent> HLODDestructionComponent;

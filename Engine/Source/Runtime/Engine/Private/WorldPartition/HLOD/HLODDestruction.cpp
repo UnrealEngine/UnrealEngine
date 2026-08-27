@@ -75,6 +75,12 @@ namespace
 	}
 }
 
+bool FWorldPartitionHLODDestructionTag::IsValid() const
+{
+	// FLevelStreamingGCHelper marks the HLOD cell's objects as garbage on stream out, while source actors holding this tag can still be loaded.
+	return ::IsValid(HLODDestructionComponent) && ActorIndex != INDEX_NONE;
+}
+
 void UWorldPartitionDestructibleInHLODSupportLibrary::DestroyInHLOD(const TScriptInterface<IWorldPartitionDestructibleInHLODInterface>& DestructibleInHLOD)
 {
 	AActor* SourceActor = CastChecked<AActor>(DestructibleInHLOD.GetObject());
