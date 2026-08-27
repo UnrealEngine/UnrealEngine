@@ -779,7 +779,7 @@ public:
 		// Read FNames when using Stable Names (InMemoryNames packets have no names section)
 		if (Format == ESchemaFormat::StableNames)
 		{
-			FByteReader It = Packet.GetNameStream();
+			FByteReader It(Packet.GetNameStream());
 			Names = ReadStableNames(It);
 		}
 
@@ -788,7 +788,7 @@ public:
 
 		// Read objects
 		{
-			FByteReader It = Packet.GetValueStream();
+			FByteReader It(Packet.GetValueStream());
 			while (uint64 NumBytes = It.GrabVarIntU())
 			{
 				FByteReader ObjIt(It.GrabSlice(NumBytes));
@@ -800,7 +800,7 @@ public:
 
 		// Read default instances stored on the side, keyed by object index
 		{
-			FByteReader It = Packet.GetDefaultInstanceStream();
+			FByteReader It(Packet.GetDefaultInstanceStream());
 			while (uint64 NumBytes = It.GrabVarIntU())
 			{
 				FByteReader InstanceIt(It.GrabSlice(NumBytes));
@@ -812,7 +812,7 @@ public:
 
 		// Read property bags stored on the side
 		{
-			FByteReader It = Packet.GetPropertyBagStream();
+			FByteReader It(Packet.GetPropertyBagStream());
 			while (uint64 NumBytes = It.GrabVarIntU())
 			{
 				FByteReader BagIt(It.GrabSlice(NumBytes));

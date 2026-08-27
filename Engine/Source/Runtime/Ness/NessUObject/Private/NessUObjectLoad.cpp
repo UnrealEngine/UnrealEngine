@@ -153,7 +153,7 @@ FUObjectBatch::FUObjectBatch(const FUObjectPacket& Packet, TPair<FSensitiveName,
 {
 	// Intern saved names
 	{
-		FByteReader It = Packet.GetNameStream();
+		FByteReader It(Packet.GetNameStream());
 		Names = ReadStableNames(It);
 	}
 
@@ -291,7 +291,7 @@ FBatchLoader::FBatchLoader(FCustomBindings& InCustoms, FUObjectBatch&& InBatch, 
 {
 	// Read objects
 	{
-		FByteReader It = Packet.GetValueStream();
+		FByteReader It(Packet.GetValueStream());
 		while (uint64 NumBytes = It.GrabVarIntU())
 		{
 			FByteReader ObjIt(It.GrabSlice(NumBytes));
@@ -303,7 +303,7 @@ FBatchLoader::FBatchLoader(FCustomBindings& InCustoms, FUObjectBatch&& InBatch, 
 
 	// Read object map
 	{
-		FByteReader It = Packet.GetObjectMapStream();
+		FByteReader It(Packet.GetObjectMapStream());
 		ObjectMap = GrabNumAndArray<uint32>(It);
 	}
 	check(ObjectMap.Num() >= Objects.Num());
@@ -311,7 +311,7 @@ FBatchLoader::FBatchLoader(FCustomBindings& InCustoms, FUObjectBatch&& InBatch, 
 
 	// Read default instances, keyed by object index
 	{
-		FByteReader It = Packet.GetDefaultInstanceStream();
+		FByteReader It(Packet.GetDefaultInstanceStream());
 		while (uint64 NumBytes = It.GrabVarIntU())
 		{
 			FByteReader InstanceIt(It.GrabSlice(NumBytes));
@@ -331,7 +331,7 @@ FBatchLoader::FBatchLoader(FCustomBindings& InCustoms, FUObjectBatch&& InBatch, 
 
 	// Load and bind property bags before any export is loaded
 	{
-		FByteReader It = Packet.GetPropertyBagStream();
+		FByteReader It(Packet.GetPropertyBagStream());
 		LoadAndBindPropertyBags(It);
 	}
 }
