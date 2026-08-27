@@ -176,7 +176,10 @@ EGizmoElementPartialType UGizmoElementCircleBase::GetPartialType() const
 
 void UGizmoElementCircleBase::SetPartialStartAngle(double InPartialStartAngle)
 {
-	PartialStartAngle = InPartialStartAngle;
+	if (ensure(FMath::IsFinite(InPartialStartAngle)))
+	{
+		PartialStartAngle = InPartialStartAngle;
+	}
 }
 
 double UGizmoElementCircleBase::GetPartialStartAngle() const
@@ -186,7 +189,10 @@ double UGizmoElementCircleBase::GetPartialStartAngle() const
 
 void UGizmoElementCircleBase::SetPartialEndAngle(double InPartialEndAngle)
 {
-	PartialEndAngle = InPartialEndAngle;
+	if (ensure(FMath::IsFinite(InPartialEndAngle)))
+	{
+		PartialEndAngle = InPartialEndAngle;
+	}
 }
 
 double UGizmoElementCircleBase::GetPartialEndAngle() const
