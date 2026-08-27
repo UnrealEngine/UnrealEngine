@@ -7430,9 +7430,12 @@ bool UEditorTRSGizmo::OnClickPressRotateArc(
 	// Pull or ScreenArc need to map Screen->World Aligned Plane
 	if (DefaultRotateMode != EAxisRotateMode::Arc)
 	{
-		ComputeAngleInPlaneFromScreen(GizmoViewContext, InPressPos.ScreenPosition, AlignedInteractionPlane, HitPoint, HitAngle);
-
-		AlignedInteractionAngleOffset = InteractionStartAngle - HitAngle;
+		// Only latch the offset on a successful projection. It is captured once per drag and used every
+		// frame thereafter, so a bad value here would persist for the whole interaction.
+		if (ComputeAngleInPlaneFromScreen(GizmoViewContext, InPressPos.ScreenPosition, AlignedInteractionPlane, HitPoint, HitAngle))
+		{
+			AlignedInteractionAngleOffset = InteractionStartAngle - HitAngle;
+		}
 	}
 
 	// Log StartAngle, InteractionStartAngle, AlignedInteractionAngleOffset
