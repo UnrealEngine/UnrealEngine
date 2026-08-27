@@ -97,7 +97,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefInitialSampling)
 			float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.SceneDepth);
 
 			const uint LinearScreenCoord = ScreenCoord.y * (uint)View.ViewRectMinAndSize.z + ScreenCoord.x;
-			FRandomSequence RandSequence = RandomSequenceCreate(LinearScreenCoord, LumenRefFrameIndex);
+			FRandomSequence RandSequence = RandomSequenceCreate(uint3(ScreenCoord, LumenRefFrameIndex), 0, 1);
 
 			FPathState PathState;
 			PathState.TranslatedWorldPosition = TranslatedWorldPosition;

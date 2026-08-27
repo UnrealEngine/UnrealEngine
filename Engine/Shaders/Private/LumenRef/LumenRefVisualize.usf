@@ -56,7 +56,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefVisualizeHardwareRayTracing)
 		Ray.TMax = LumenRefMaxTraceDistance;
 
 		const uint LinearScreenCoord = ScreenCoord.y * OutputViewSize.x + ScreenCoord.x;
-		FRandomSequence RandSequence = RandomSequenceCreate(LinearScreenCoord, LumenRefFrameIndex);
+		FRandomSequence RandSequence = RandomSequenceCreate(uint3(ScreenCoord, LumenRefFrameIndex), 0, 1);
 
 		FRayCone RayCone = (FRayCone)0;
 		FRayTracedLightingContext Context = CreateRayTracedLightingContext(

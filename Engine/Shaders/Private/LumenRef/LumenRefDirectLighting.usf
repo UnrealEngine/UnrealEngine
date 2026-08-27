@@ -71,7 +71,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRefDirectLighting)
 			float3 CameraVector = GetCameraVectorFromTranslatedWorldPosition(TranslatedWorldPosition);
 
 			const uint LinearScreenCoord = ScreenCoord.y * (uint)View.ViewRectMinAndSize.z + ScreenCoord.x;
-			FRandomSequence RandSequence = RandomSequenceCreate(LinearScreenCoord, LumenRefFrameIndex);
+			FRandomSequence RandSequence = RandomSequenceCreate(uint3(ScreenCoord, LumenRefFrameIndex), 0, 1);
 
 			// Pick one light proportionally to its unshadowed contribution to this pixel
 			const uint GridIndex = ComputeLightGridCellIndex(ScreenCoord - (uint2)View.ViewRectMinAndSize.xy, Material.SceneDepth, /*EyeIndex*/ 0);

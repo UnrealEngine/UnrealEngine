@@ -193,6 +193,9 @@ namespace LumenRef
 
 		OutEnvironment.SetDefine(TEXT("USE_LIGHT_FUNCTION_ATLAS"), 1);
 
+		// Enable precomputed error-diffusion texture for FRandomSequence API
+		OutEnvironment.SetDefine(TEXT("RANDSEQ_SFC_TEXTURE"), 1);
+
 		// Enable HitObjects
 		OutEnvironment.SetDefine(TEXT("RAY_TRACING_USE_SER"), 1);
 
@@ -558,7 +561,7 @@ TSharedPtr<FLumenRefFrameTemporaries> LumenRef::InitFrameTemporaries(FRDGBuilder
 						View.GetFeatureLevel(),
 						ESceneTextureSetupMode::SceneDepth | ESceneTextureSetupMode::GBuffers);
 					LumenRefParameters.Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
-
+					LumenRefParameters.RandomSequenceSpaceFillingCurve = GSystemTextures.GetSpaceFillingCurveTexture(GraphBuilder);
 					LumenRefParameters.LumenRefFrameIndex = LumenRef::GetStateFrameIndex(View.ViewState);
 					LumenRefParameters.LumenRefScreenTraces = LumenRef::UseScreenTraces() ? 1 : 0;
 					LumenRefParameters.LumenRefMaxBounces = FMath::Clamp(CVarLumenRefMaxBounces.GetValueOnRenderThread(), 0, 16);
