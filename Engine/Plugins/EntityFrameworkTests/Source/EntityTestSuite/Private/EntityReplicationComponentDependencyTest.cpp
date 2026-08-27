@@ -17,7 +17,6 @@
 #include "CoreGlobals.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/ScopeExit.h"
 #include "Templates/UniquePtr.h"
 #include "Tests/NetTestHelpers.h"
 
@@ -420,14 +419,9 @@ void FEntityReplication_ComponentDependencies::Define()
 				ENTITY_TEST_NOT_NULL(TEXT("Client entity should exist"), ClientEntity);
 
 				// Hold the follower class's preload completion so it cannot resolve inside the next tick,
-				// regardless of whether its asset is already resident. The guard releases the stall even
-				// when an assertion macro returns out of the test.
-				TGuardConsoleVariable<bool> ForceAsyncPreloadStallScope(TEXT("Entity.Net.AsyncLoading.ForceStall"), true);
+				// regardless of whether its asset is already resident.
+				verse::FScopedAsyncPreloadStall ForceAsyncPreloadStallScope;
 				verse::FAsyncPreloadStallSimulator::AddStalledComponentClass(ClientEntity, verse::test_asset_follower_anim::StaticClass());
-				ON_SCOPE_EXIT
-				{
-					verse::FAsyncPreloadStallSimulator::RemoveAllStalledEntities();
-				};
 
 				verse::test_asset_follower_anim* ServerFollower = ServerEntity->CreateComponentNative<verse::test_asset_follower_anim>();
 				ENTITY_TEST_NOT_NULL(TEXT("Server follower should exist"), ServerFollower);

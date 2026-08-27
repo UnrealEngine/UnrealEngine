@@ -11,8 +11,10 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Entity.h"
-#include "HAL/IConsoleManager.h"
+#include "EntityReplicationUtil.h"
 #include "Misc/Optional.h"
+#include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
+#include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/Class.h"
 #include "UObject/WeakObjectPtr.h"
@@ -20,24 +22,17 @@
 namespace UE::SceneGraphUtil::Private
 {
 	static bool bForceAsyncPreloadStall = false;
-	static void OnForceAsyncPreloadStallChanged(IConsoleVariable* Variable)
-	{
-		if (!Variable->GetBool())
-		{
-			verse::FAsyncPreloadStallSimulator::RemoveAllStalledEntities();
-		}
-	}
-
-	static FAutoConsoleVariableRef CVarForceAsyncPreloadStall(
-		TEXT("Entity.Net.AsyncLoading.ForceStall"),
-		bForceAsyncPreloadStall,
-		TEXT("Hold the completion of replication_component asset preloads for the entities and component classes registered in verse::FAsyncPreloadStallSimulator until they are explicitly released. The assets are still async loaded normally, simulating a long loading delay. Clearing the cvar removes all registrations and fires the held completions."),
-		FConsoleVariableDelegate::CreateStatic(&OnForceAsyncPreloadStallChanged));
 
 	/** One preload request whose completion is held by FAsyncPreloadStallSimulator. */
 	struct FStalledPreloadRequest
 	{
 		TWeakObjectPtr<verse::entity> Entity;
+
+		/**
+		 * The entity's replicated handle, captured when the request was queued.
+		 * Detaching the entity from replication clears its handle, so resolving it again at release time would no longer match the registration.
+		 */
+		UE::Net::FNetRefHandle EntityHandle;
 
 		/** Classes of the components in the stalled discovery batch. Empty for a whole-entity preload. */
 		TArray<TWeakObjectPtr<UClass>> BatchComponentClasses;
@@ -50,12 +45,12 @@ namespace UE::SceneGraphUtil::Private
 		bool bReleased = false;
 	};
 
-	static TSet<TWeakObjectPtr<verse::entity>> StalledPreloadEntities;
+	static TSet<UE::Net::FNetRefHandle> StalledPreloadEntityHandles;
 	static TMap<TWeakObjectPtr<verse::entity>, TArray<TWeakObjectPtr<UClass>>> StalledPreloadComponentClasses;
 	static TArray<TSharedPtr<FStalledPreloadRequest>> PendingStalledPreloadRequests;
 
-	/** True when a currently registered stall still applies to the request. ExcludedClass pretends that one class registration is absent. */
-	static bool IsRequestStillHeld(const FStalledPreloadRequest& Request, bool bIgnoreEntityStall, const UClass* ExcludedClass)
+	/** True when a currently registered stall still applies to the request. The Excluded* parameters pretend that one registration is absent. */
+	static bool IsRequestStillHeld(const FStalledPreloadRequest& Request, UE::Net::FNetRefHandle ExcludedEntityHandle, const UClass* ExcludedComponentClass)
 	{
 		verse::entity* RequestEntity = Request.Entity.Get();
 		if (!RequestEntity)
@@ -63,7 +58,7 @@ namespace UE::SceneGraphUtil::Private
 			return false;
 		}
 
-		if (!bIgnoreEntityStall && verse::FAsyncPreloadStallSimulator::IsEntityStalled(RequestEntity))
+		if (Request.EntityHandle.IsValid() && Request.EntityHandle != ExcludedEntityHandle && StalledPreloadEntityHandles.Contains(Request.EntityHandle))
 		{
 			return true;
 		}
@@ -85,7 +80,7 @@ namespace UE::SceneGraphUtil::Private
 			for (const TWeakObjectPtr<UClass>& StalledClassWeak : *StalledClasses)
 			{
 				const UClass* StalledClass = StalledClassWeak.Get();
-				if (StalledClass && StalledClass != ExcludedClass && BatchClass->IsChildOf(StalledClass))
+				if (StalledClass && StalledClass != ExcludedComponentClass && BatchClass->IsChildOf(StalledClass))
 				{
 					return true;
 				}
@@ -99,7 +94,7 @@ namespace UE::SceneGraphUtil::Private
 	 * Fire the held completions of the entity's requests (all entities when null) that no stall registration covers anymore,
 	 * evaluated against the current registries with the given exclusions; completions still in flight pass through when their load finishes.
 	 */
-	static void ReleaseStalledPreloadRequests(const verse::entity* EntityFilter, bool bIgnoreEntityStall, const UClass* ExcludedClass)
+	static void ReleaseStalledPreloadRequests(const verse::entity* EntityFilter, UE::Net::FNetRefHandle ExcludedEntityHandle, const UClass* ExcludedComponentClass)
 	{
 		TArray<TSharedPtr<FStalledPreloadRequest>> RequestsToFinish;
 
@@ -110,7 +105,7 @@ namespace UE::SceneGraphUtil::Private
 				continue;
 			}
 
-			if (IsRequestStillHeld(*Request, bIgnoreEntityStall, ExcludedClass))
+			if (IsRequestStillHeld(*Request, ExcludedEntityHandle, ExcludedComponentClass))
 			{
 				continue;
 			}
@@ -190,6 +185,7 @@ namespace UE::SceneGraphUtil::Private
 	{
 		TSharedPtr<FStalledPreloadRequest> Request = MakeShared<FStalledPreloadRequest>();
 		Request->Entity = Entity;
+		Request->EntityHandle = verse::FAsyncPreloadStallSimulator::GetEntityNetRefHandle(Entity);
 		Request->Callback = FinishedLoadingCallback;
 		for (verse::component* Component : BatchComponents)
 		{
@@ -206,9 +202,59 @@ namespace UE::SceneGraphUtil::Private
 
 using namespace UE::SceneGraphUtil::Private;
 
-void verse::FAsyncPreloadStallSimulator::AddStalledEntity(entity* Entity)
+void verse::FAsyncPreloadStallSimulator::SetForceStall(bool bEnabled)
 {
-	StalledPreloadEntities.Add(Entity);
+	if (bForceAsyncPreloadStall == bEnabled)
+	{
+		return;
+	}
+
+	bForceAsyncPreloadStall = bEnabled;
+
+	if (!bEnabled)
+	{
+		RemoveAllStalledEntities();
+	}
+}
+
+bool verse::FAsyncPreloadStallSimulator::IsForceStallEnabled()
+{
+	return bForceAsyncPreloadStall;
+}
+
+verse::FScopedAsyncPreloadStall::FScopedAsyncPreloadStall()
+{
+	FAsyncPreloadStallSimulator::SetForceStall(true);
+}
+
+verse::FScopedAsyncPreloadStall::~FScopedAsyncPreloadStall()
+{
+	FAsyncPreloadStallSimulator::SetForceStall(false);
+}
+
+UE::Net::FNetRefHandle verse::FAsyncPreloadStallSimulator::GetEntityNetRefHandle(const entity* Entity)
+{
+	using namespace UE::Net;
+
+	if (!Entity)
+	{
+		return FNetRefHandle::GetInvalid();
+	}
+
+	// entity::GetWorld only answers once the entity is in a scene, which a preloading entity is not.
+	const UWorld* World = EntityReplicationUtil::GetAnyWorld(const_cast<entity*>(Entity));
+
+	UEngineReplicationBridge* Bridge = FReplicationSystemUtil::GetEngineReplicationBridge(World);
+
+	return Bridge ? Bridge->GetReplicatedRefHandle(Entity) : FNetRefHandle::GetInvalid();
+}
+
+void verse::FAsyncPreloadStallSimulator::AddStalledEntity(UE::Net::FNetRefHandle EntityHandle)
+{
+	if (ensureMsgf(EntityHandle.IsValid(), TEXT("FAsyncPreloadStallSimulator::AddStalledEntity was given an invalid handle. Register the entity once it started replicating.")))
+	{
+		StalledPreloadEntityHandles.Add(EntityHandle);
+	}
 }
 
 void verse::FAsyncPreloadStallSimulator::AddStalledComponentClass(entity* Entity, UClass* ComponentClass)
@@ -216,10 +262,10 @@ void verse::FAsyncPreloadStallSimulator::AddStalledComponentClass(entity* Entity
 	StalledPreloadComponentClasses.FindOrAdd(Entity).AddUnique(ComponentClass);
 }
 
-void verse::FAsyncPreloadStallSimulator::RemoveStalledEntity(entity* Entity)
+void verse::FAsyncPreloadStallSimulator::RemoveStalledEntity(UE::Net::FNetRefHandle EntityHandle)
 {
-	StalledPreloadEntities.Remove(Entity);
-	ReleaseStalledPreloadRequests(Entity, /*bIgnoreEntityStall*/ false, /*ExcludedClass*/ nullptr);
+	StalledPreloadEntityHandles.Remove(EntityHandle);
+	ReleaseStalledPreloadRequests(nullptr, UE::Net::FNetRefHandle::GetInvalid(), /*ExcludedComponentClass*/ nullptr);
 }
 
 void verse::FAsyncPreloadStallSimulator::RemoveStalledComponentClass(entity* Entity, UClass* ComponentClass)
@@ -233,19 +279,25 @@ void verse::FAsyncPreloadStallSimulator::RemoveStalledComponentClass(entity* Ent
 		}
 	}
 
-	ReleaseStalledPreloadRequests(Entity, /*bIgnoreEntityStall*/ false, /*ExcludedClass*/ nullptr);
+	ReleaseStalledPreloadRequests(Entity, UE::Net::FNetRefHandle::GetInvalid(), /*ExcludedComponentClass*/ nullptr);
 }
 
 void verse::FAsyncPreloadStallSimulator::RemoveAllStalledEntities()
 {
-	StalledPreloadEntities.Empty();
+	StalledPreloadEntityHandles.Empty();
 	StalledPreloadComponentClasses.Empty();
-	ReleaseStalledPreloadRequests(nullptr, /*bIgnoreEntityStall*/ false, /*ExcludedClass*/ nullptr);
+	ReleaseStalledPreloadRequests(nullptr, UE::Net::FNetRefHandle::GetInvalid(), /*ExcludedComponentClass*/ nullptr);
 }
 
 bool verse::FAsyncPreloadStallSimulator::IsEntityStalled(const entity* Entity)
 {
-	return StalledPreloadEntities.Contains(Entity);
+	if (StalledPreloadEntityHandles.IsEmpty())
+	{
+		return false;
+	}
+
+	const UE::Net::FNetRefHandle EntityHandle = GetEntityNetRefHandle(Entity);
+	return EntityHandle.IsValid() && StalledPreloadEntityHandles.Contains(EntityHandle);
 }
 
 bool verse::FAsyncPreloadStallSimulator::IsComponentClassStalled(const entity* Entity, const UClass* ComponentClass)
@@ -268,14 +320,14 @@ bool verse::FAsyncPreloadStallSimulator::IsComponentClassStalled(const entity* E
 	return false;
 }
 
-void verse::FAsyncPreloadStallSimulator::ReleaseStalledEntity(entity* Entity)
+void verse::FAsyncPreloadStallSimulator::ReleaseStalledEntity(UE::Net::FNetRefHandle EntityHandle)
 {
-	ReleaseStalledPreloadRequests(Entity, /*bIgnoreEntityStall*/ true, /*ExcludedClass*/ nullptr);
+	ReleaseStalledPreloadRequests(nullptr, /*ExcludedEntityHandle*/ EntityHandle, /*ExcludedComponentClass*/ nullptr);
 }
 
 void verse::FAsyncPreloadStallSimulator::ReleaseStalledComponentClass(entity* Entity, UClass* ComponentClass)
 {
-	ReleaseStalledPreloadRequests(Entity, /*bIgnoreEntityStall*/ false, /*ExcludedClass*/ ComponentClass);
+	ReleaseStalledPreloadRequests(Entity, UE::Net::FNetRefHandle::GetInvalid(), /*ExcludedComponentClass*/ ComponentClass);
 }
 
 #endif // WITH_REPLICATION_COMPONENT_ASYNC_STALL_DEBUG
